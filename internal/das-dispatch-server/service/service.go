@@ -26,7 +26,3 @@ func NewService() *Service {
 		mqClient: mq,
 	}
 }
-
-func (s *Service) TopoGraphService() TopoGraphService {
-	return newTopoGraphService(s.store.TopoGraphRepository())
-}

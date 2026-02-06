@@ -6,8 +6,8 @@ import (
 )
 
 type TopoGraphReq struct {
-	GraphName   *string            `json:"graphName"`   // 图形名字
-	DirectoryID *string            `json:"directoryId"` // 文件夹id
-	GraphStatus *enums.GraphStatus `json:"graphStatus"` // 图状态
+	GraphName   *string            `json:"graphName"`    // 图形名字
+	DirectoryID *string            `json:"directoryId"`  // 文件夹id
+	GraphStatus *enums.GraphStatus `json:"graphStatus" ` // 图状态
 	matev1.PageNoAndPageSizeQuery
 }

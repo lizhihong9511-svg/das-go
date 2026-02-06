@@ -25,15 +25,15 @@ func newTopoGraphController(srv service.TopoGraphService) *TopoGraphController {
 	return &TopoGraphController{topoGraphService: srv}
 }
 
-// GraphPageQuery GetList
-// @Summary 分页查询图形列表
-// @Schemes
-// @Description 描述
-// @Tags 标签
-// @Param Id query int true "参数描述" 分别表示 ：@Param 参数名 位置（query或path或body） 类型 是否必需 注释
-// @Accept json
-// @Produce json
-// @Router /user [get]
+// GraphPageQuery godoc
+// @Summary      拓扑图分页查询
+// @Description  根据图形名称、目录ID、图状态等条件分页查询拓扑图列表
+// @Tags         拓扑图管理
+// @Accept       json
+// @Produce      json
+// @Param        request body api.TopoGraphReq true "查询条件"
+// @Success      200 {object} core.Response{data=object,meta=v1.ListMeta} "查询成功"
+// @Router       /topoGraph/graphPageQuery [post]
 func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
 	var topoGraphReq api.TopoGraphReq
 	if err := c.ShouldBindBodyWithJSON(&topoGraphReq); err != nil {

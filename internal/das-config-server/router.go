@@ -6,7 +6,6 @@
 package das_config_server
 
 import (
-	swaggerv1 "git.utapp.cn/das-go/api-doc/swagger/das-topo-server/v1"
 	"git.utapp.cn/das-go/internal/pkg/code"
 
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
@@ -38,6 +37,5 @@ func installController(g *gin.Engine) *gin.Engine {
 		core.WriteResponse(c, errors.WithCode(code.ErrPageNotFound, "Page not found."), nil)
 	})
 
-	swaggerv1.InstallSwaggerRouter(g)
 	return g
 }

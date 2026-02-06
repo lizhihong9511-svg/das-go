@@ -6,16 +6,17 @@
 package das_topo_server
 
 import (
-	swaggerv1 "git.utapp.cn/das-go/api-doc/swagger/das-topo-server/v1"
+	_ "git.utapp.cn/das-go/api-doc/swagger/das-topo-server"
 	"git.utapp.cn/das-go/internal/das-topo-server/controller"
 	"git.utapp.cn/das-go/internal/pkg/code"
-
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/middleware"
 	"github.com/SkyAPM/go2sky"
 	v3 "github.com/SkyAPM/go2sky-plugins/gin/v3"
 	"github.com/gin-gonic/gin"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
 // initRouter 初始化路由和中间件
@@ -40,8 +41,7 @@ func installController(g *gin.Engine) *gin.Engine {
 		core.WriteResponse(c, errors.WithCode(code.ErrPageNotFound, "Page not found."), nil)
 	})
 
-	swaggerv1.InstallSwaggerRouter(g)
-
+	g.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	//client, _ := client.New()
 	//storeIns, _ := database.GetMySQLFactoryOr(nil)
 
