@@ -1,0 +1,18 @@
+[credential]
+	helper = store
+[user]
+	name = mowei
+
+[url "ssh://git@git.utapp.cn/"]
+        insteadOf = https://git.utapp.cn/
+
+[url "git.utapp.cn:"]
+	insteadOf = https://git.utapp.cn/
+[core]
+	longpaths = true
+	quotepath = false
+[i18n]
+	commitencoding = utf-8
+	logoutputencoding = utf-8
+[url "git@git.utapp.cn:"]
+	insteadOf = https://git.utapp.cn/

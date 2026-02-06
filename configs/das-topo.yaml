@@ -1,0 +1,111 @@
+# das-topo-server 全配置
+
+# RESTful 服务配置
+server:
+  name: "das-go" # 服务名称，用于服务注册
+  mode: debug # server mode: release, debug, test，默认 release
+  healthz: true # 是否开启健康检查，如果开启会安装 /healthz 路由，默认 true
+  # 注意dump(用于打印请求参数和结果)和链路追踪互斥, 开启了链路追踪就不要添加 dump 中间件
+  middlewares: recovery,logger,secure,nocache,cors # 加载的 gin 中间件列表，多个中间件，逗号(,)隔开,支持: recovery,logger,secure,nocache,cors,dump
+  max-ping-count: 3 # http 服务启动后，自检尝试次数，默认 3
+
+# GRPC 服务配置
+grpc:
+  bind-address: 0.0.0.0 # grpc 安全模式的 IP 地址，默认 0.0.0.0
+  bind-port: 5001 # grpc 安全模式的端口号，默认 8081
+
+# HTTP 配置
+insecure:
+  bind-address: 0.0.0.0 # 绑定的不安全 IP 地址，设置为 0.0.0.0 表示使用全部网络接口，默认为 127.0.0.1
+  bind-port: 5000 # 提供非安全认证的监听端口，默认为 8080
+
+
+# 关系型数据库配置
+rds:
+  database-type: dm8  # 数据库类型，支持 rds, , mssql, dm8, 默认为 rds
+  host: 192.168.52.182:5236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+  username: SYSDBA # MySQL 用户名(建议授权最小权限集)
+  password: DM3tKExa#Iu3wAi0 # MySQL 用户密码
+  database: das_topo_hb # 系统所用的数据库名
+  max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+  max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+  max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
+  log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+  auto-migrate: false
+
+rocketmq:
+  name-srvs:
+    - http://192.168.44.148:9876
+  brokers:
+    - 192.168.44.148:10911
+  log-level: "warn"
+  # 消费者分组前缀
+  # 该配置是为确保不同服务中订阅了相同主题的消费者分在不同的群组(群组名不重复)
+  # 从而不同服务可以各自收到消息并独立地处理消息
+  # 群组的作用是是消费者在集群中起到负载均衡的作用, 对于集群模式的消息, 相同群组的消费者,只要有一个消费了,同群组的消费者就不会再消费了
+  consumer-group-prefix: "das-go"
+
+# Redis 配置
+redis:
+  enable: false  # 是否开启
+  host: 127.0.0.1 # redis 地址，默认 127.0.0.1:6379
+  port: 6379 # redis 端口，默认 6379
+  password:  # redis 密码(无密码则为空
+  username: # redis 登录用户名(无用户名则为空)
+  database: 0 # redis 数据库
+
+# mqtt配置
+mqtt:
+  username: admin
+  password: Unitech@1998
+  url: tcp://192.168.44.148:1883
+  sender:
+    clientId: das-go-server-mqttProducer
+  receiver:
+    clientId: das-go-server-mqttReceiver
+
+log:
+  name: das-go # Logger的名字
+  development: true # 是否是开发模式。如果是开发模式，会对DPanicLevel进行堆栈跟踪。
+  level: info # 日志级别，优先级从低到高依次为：debug, info, warn, error, dpanic, panic, fatal。
+  format: console # 支持的日志输出格式，目前支持console和json两种。console其实就是text格式。
+  enable-color: false # 是否开启颜色输出，true:是，false:否
+  disable-caller: false # 是否开启 caller，如果开启会在日志中显示调用日志所在的文件、函数和行号
+  disable-stacktrace: false # 是否再panic及以上级别禁止打印堆栈信息
+  # 注意使用绝对路径, Windows下加 winfile:///
+  ## linux路径示例:
+  # output-paths: /go/src/app/log/fwpf-service-raildefense.log,stdout # 支持输出到多个输出，逗号分开。支持输出到标准输出（stdout）和文件。
+  # error-output-paths: /go/src/app/log/fwpf-service-raildefense-zap.log # zap内部(非业务)错误日志输出路径，多个输出，逗号分开
+  ## windows路径示例:
+  #  output-paths: winfile:///F:/workspace/src/GDBDS1A-GO/code/bds/log/bds-das-topo-server.log,stdout # 支持输出到多个输出，逗号分开。支持输出到标准输出（stdout）和文件。
+  #  error-output-paths: winfile:///F:/workspace/src/GDBDS1A-GO/code/bds/log/bds-das-topo-server-zap.log # zap内部(非业务)错误日志输出路径，多个输出，逗号分开
+feature:
+  enable-metrics: true # 开启 metrics, router:  /metrics
+  profiling: true # 开启性能分析, 可以通过 <host>:<port>/debug/pprof/地址查看程序栈、线程等系统信息，默认值为 true
+
+# 链路追踪配置
+skywalking:
+  enable-type: 0 # 开关：0：完全关闭；1：打印到本地控制台；2：实际调用链路追踪服务
+  addr:  # 服务地址
+
+# 发送请求客户端配置
+# 部署到生产环境建议使用**服务名+内部端口**作为地址
+client:
+  debug: true
+  # 服务间鉴权(key和secret在"用户中心-客户端管理"菜单获取)
+  authority:
+    app-id: 5fb1d52b4701d658cb2465fe
+    app-secret: 02f545494f7f46b985a844ed5bf71ee0
+  # 用户中心服务
+  usercenter:
+    # 第一个协议为调用时的默认协议，此外可通过上下文切换这个列表所列出的协议，详见topclient readme文件
+    protocol: # 支持的协议, 数组形式表示, 可同时支持多个
+      - http
+    http:
+      base-path: http://192.168.44.148:30001
+    dubbo:
+      base-path: dubbo://192.168.44.148:30201
+    enable-tracer: true # 是否开启链路追踪(依赖于全局的链路追踪是否开启)
+    # 服务发现配置：同时配置了环境变量REGISTRY_TYPE和这里的service-name才会开启，否则使用对应协议的base-path访问服务
+    discovery:
+      service-name:

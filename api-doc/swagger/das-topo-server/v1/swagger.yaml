@@ -1,0 +1,24 @@
+basePath: /v1
+consumes:
+    - application/json
+host: localhost:5000
+info:
+    description: |-
+        提供{服务名}服务API接口文档。
+        错误码code说明： 200：请求成功； -1：参数校验错误， 错误消息包含在msg，其他错误码请参考错误码文档。
+    title: '{服务名}服务API接口.'
+    version: 1.0.0
+paths: {}
+produces:
+    - application/json
+schemes:
+    - http
+    - https
+securityDefinitions:
+    api_key:
+        in: header
+        name: Authorization
+        type: apiKey
+    basic:
+        type: basic
+swagger: "2.0"

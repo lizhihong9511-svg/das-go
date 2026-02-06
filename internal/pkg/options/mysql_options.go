@@ -1,0 +1,66 @@
+// @File
+// @Description
+// @Author  wuhanqin
+// @Create  2023/2/9 16:58
+
+package options
+
+import (
+	"time"
+
+	"gorm.io/gorm"
+
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/db"
+)
+
+// MySQLOptions 定义关系型数据库配置
+type MySQLOptions struct {
+	DatabaseType          db.DatabaseType `json:"database-type"                      mapstructure:"database-type"`
+	Host                  string          `json:"host,omitempty"                     mapstructure:"host"`
+	Username              string          `json:"username,omitempty"                 mapstructure:"username"`
+	Password              string          `json:"-"                                  mapstructure:"password"`
+	Database              string          `json:"database"                           mapstructure:"database"`
+	MaxIdleConnections    int             `json:"max-idle-connections,omitempty"     mapstructure:"max-idle-connections"`
+	MaxOpenConnections    int             `json:"max-open-connections,omitempty"     mapstructure:"max-open-connections"`
+	MaxConnectionLifeTime time.Duration   `json:"max-connection-life-time,omitempty" mapstructure:"max-connection-life-time"`
+	LogLevel              int             `json:"log-level"                          mapstructure:"log-level"`
+}
+
+// NewMySQLOptions create a `zero` value instance.
+func NewMySQLOptions() *MySQLOptions {
+	return &MySQLOptions{
+		DatabaseType:          db.MySQL,
+		Host:                  "127.0.0.1:3306",
+		Username:              "",
+		Password:              "",
+		Database:              "",
+		MaxIdleConnections:    100,
+		MaxOpenConnections:    100,
+		MaxConnectionLifeTime: time.Duration(10) * time.Second,
+		LogLevel:              1, // Silent
+	}
+}
+
+// Validate verifies flags passed to MySQLOptions.
+func (o *MySQLOptions) Validate() []error {
+	errs := []error{}
+
+	return errs
+}
+
+// NewClient create rds store with the given config.
+func (o *MySQLOptions) NewClient() (*gorm.DB, error) {
+	opts := &db.Options{
+		DatabaseType:          o.DatabaseType,
+		Host:                  o.Host,
+		Username:              o.Username,
+		Password:              o.Password,
+		Database:              o.Database,
+		MaxIdleConnections:    o.MaxIdleConnections,
+		MaxOpenConnections:    o.MaxOpenConnections,
+		MaxConnectionLifeTime: o.MaxConnectionLifeTime,
+		LogLevel:              o.LogLevel,
+	}
+
+	return db.New(opts)
+}

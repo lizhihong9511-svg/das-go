@@ -1,0 +1,8 @@
+# More info: https://docs.docker.com/engine/reference/builder/#dockerignore-file
+# Ignore all files which are not go type
+# 请将此文件复制到构建上下文所在目录, 忽略不必要的文件以提高构建速度
+!**/*.go
+!**/*.mod
+!**/*.sum
+!**/*.yaml
+./tools/
