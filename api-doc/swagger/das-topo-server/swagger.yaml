@@ -1,0 +1,109 @@
+definitions:
+  api.TopoGraphReq:
+    properties:
+      directoryId:
+        description: 文件夹id
+        type: string
+      graphName:
+        description: 图形名字
+        type: string
+      graphStatus:
+        allOf:
+        - $ref: '#/definitions/enums.GraphStatus'
+        description: 图状态
+      pageNo:
+        description: 页号
+        type: integer
+      pageSize:
+        description: 页大小
+        type: integer
+    type: object
+  core.Response:
+    properties:
+      code:
+        description: Code 业务错误码
+        type: integer
+      data:
+        description: Data 数据
+      meta:
+        allOf:
+        - $ref: '#/definitions/v1.ListMeta'
+        description: Meta 数据（页数、页大小、总数等）
+      msg:
+        description: Msg 对外展示的信息
+        type: string
+    type: object
+  enums.GraphStatus:
+    enum:
+    - UN_GEN
+    - CLEANING
+    - IN_CHANGING_VERSION
+    - GENERATING
+    - GENERATED_SUCCEED
+    - GENERATED_FAIL
+    type: string
+    x-enum-comments:
+      CLEANING: 模型清理中
+      GENERATED_FAIL: 生成模型失败
+      GENERATED_SUCCEED: 生成模型成功
+      GENERATING: 正在生成模型
+      IN_CHANGING_VERSION: 切换版本中
+      UN_GEN: 模型未生成
+    x-enum-descriptions:
+    - 模型未生成
+    - 模型清理中
+    - 切换版本中
+    - 正在生成模型
+    - 生成模型成功
+    - 生成模型失败
+    x-enum-varnames:
+    - UN_GEN
+    - CLEANING
+    - IN_CHANGING_VERSION
+    - GENERATING
+    - GENERATED_SUCCEED
+    - GENERATED_FAIL
+  v1.ListMeta:
+    properties:
+      hasNext:
+        description: 是否有下一页, nil 的时候不输出
+        type: boolean
+      pageState:
+        description: Cassandra数据库专用, 表示下一页的起始位置 nil 的时候不输出
+        type: string
+      total:
+        type: integer
+    type: object
+info:
+  contact: {}
+paths:
+  /topoGraph/graphPageQuery:
+    post:
+      consumes:
+      - application/json
+      description: 根据图形名称、目录ID、图状态等条件分页查询拓扑图列表
+      parameters:
+      - description: 查询条件
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/api.TopoGraphReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  type: object
+                meta:
+                  $ref: '#/definitions/v1.ListMeta'
+              type: object
+      summary: 拓扑图分页查询
+      tags:
+      - 拓扑图管理
+swagger: "2.0"
