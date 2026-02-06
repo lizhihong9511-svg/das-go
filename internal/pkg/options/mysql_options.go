@@ -48,7 +48,7 @@ func (o *MySQLOptions) Validate() []error {
 	return errs
 }
 
-// NewClient create rds store with the given config.
+// NewClient create database store with the given config.
 func (o *MySQLOptions) NewClient() (*gorm.DB, error) {
 	opts := &db.Options{
 		DatabaseType:          o.DatabaseType,

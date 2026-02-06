@@ -5,7 +5,9 @@
 
 package das_topo_server
 
-import "git.utapp.cn/das-go/internal/das-topo-server/config"
+import (
+	"git.utapp.cn/das-go/internal/das-topo-server/config"
+)
 
 // Run 运行指定的服务, 这里需是阻塞的
 func Run(cfg *config.Config) error {

@@ -7,7 +7,7 @@ package service
 
 import (
 	"git.utapp.cn/das-go/internal/das-topo-server/store"
-	"git.utapp.cn/das-go/internal/das-topo-server/store/rds"
+	"git.utapp.cn/das-go/internal/das-topo-server/store/database"
 	"git.utapp.cn/das-go/internal/das-topo-server/store/rocketmqclient"
 )
 
@@ -19,7 +19,7 @@ type Service struct {
 }
 
 func NewService() *Service {
-	storeIns, _ := rds.GetRDSFactory(nil)
+	storeIns, _ := database.GetRDSFactory(nil)
 	mq, _ := rocketmqclient.GetClientIns(nil)
 	return &Service{
 		store:    storeIns,

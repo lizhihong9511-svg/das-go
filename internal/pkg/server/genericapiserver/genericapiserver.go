@@ -14,18 +14,15 @@ import (
 	"time"
 
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/grpcutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/middleware"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/registry/registryutil"
 	"github.com/gin-contrib/pprof"
 	"github.com/gin-gonic/gin"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
-	"github.com/spf13/viper"
 	ginprometheus "github.com/zsais/go-gin-prometheus"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 // DefaultGRPCGatewayRouterGroup grpc-gateway 默认路由分组
@@ -154,36 +151,36 @@ func (s *GenericAPIServer) Run() error {
 	//	// MaxHeaderBytes: 1 << 20,
 	//}
 
-	// 添加 grpc-gateway
-	mux := grpcutil.GenericMux()
-	// setting up a dail up for gRPC service by specifying endpoint/target url
-	opts := []grpc.DialOption{
-		grpc.WithBlock(),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	}
+	//// 添加 grpc-gateway
+	//mux := grpcutil.GenericMux()
+	//// setting up a dail up for gRPC service by specifying endpoint/target url
+	//opts := []grpc.DialOption{
+	//	grpc.WithBlock(),
+	//	grpc.WithTransportCredentials(insecure.NewCredentials()),
+	//}
 
-	grpcCtx, grpcCancel := context.WithCancel(context.Background())
-	defer grpcCancel()
+	//grpcCtx, grpcCancel := context.WithCancel(context.Background())
+	//defer grpcCancel()
+	//
+	//log.Info("grpc-gateway 连接 grpc 服务开始...")
+	//grpcAddr := fmt.Sprintf("%s:%s", viper.GetString("grpc.bind-address"), viper.GetString("grpc.bind-port"))
 
-	log.Info("grpc-gateway 连接 grpc 服务开始...")
-	grpcAddr := fmt.Sprintf("%s:%s", viper.GetString("grpc.bind-address"), viper.GetString("grpc.bind-port"))
-
-	// grpc-gateway 注册
-	if s.GRPCGatewayRegisterFunc != nil && len(s.GRPCGatewayRegisterFunc) > 0 {
-		for _, f := range s.GRPCGatewayRegisterFunc {
-			if err := f(grpcCtx, mux, grpcAddr, opts); err != nil {
-				log.Errorf("grpc-gateway 连接 grpc 服务错误：%+v", err)
-				return err
-			}
-		}
-	}
-
-	// 添加grpc-gateway的路由
-	gwRouterGroup := DefaultGRPCGatewayRouterGroup
-	if v := viper.GetString("grpc.gateway-router-group"); v != "" {
-		gwRouterGroup = v
-	}
-	s.Group(gwRouterGroup).Any("", gin.WrapH(mux))
+	//// grpc-gateway 注册
+	//if s.GRPCGatewayRegisterFunc != nil && len(s.GRPCGatewayRegisterFunc) > 0 {
+	//	for _, f := range s.GRPCGatewayRegisterFunc {
+	//		if err := f(grpcCtx, mux, grpcAddr, opts); err != nil {
+	//			log.Errorf("grpc-gateway 连接 grpc 服务错误：%+v", err)
+	//			return err
+	//		}
+	//	}
+	//}
+	//
+	//// 添加grpc-gateway的路由
+	//gwRouterGroup := DefaultGRPCGatewayRouterGroup
+	//if v := viper.GetString("grpc.gateway-router-group"); v != "" {
+	//	gwRouterGroup = v
+	//}
+	//s.Group(gwRouterGroup).Any("", gin.WrapH(mux))
 
 	var eg errgroup.Group
 

@@ -10,13 +10,30 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func InstallTopoGraphRouter(router *gin.Engine) {
+	g := router.Group("/topoGraph")
+	topoGraphCtrl := newTopoGraphController(service.NewService().TopoGraphService())
+
+	g.POST("/graphPageQuery", topoGraphCtrl.GraphPageQuery)
+}
+
 type TopoGraphController struct {
 	topoGraphService service.TopoGraphService
 }
 
-func NewTopoGraphController(srv service.TopoGraphService) *TopoGraphController {
+func newTopoGraphController(srv service.TopoGraphService) *TopoGraphController {
 	return &TopoGraphController{topoGraphService: srv}
 }
+
+// GraphPageQuery GetList
+// @Summary 分页查询图形列表
+// @Schemes
+// @Description 描述
+// @Tags 标签
+// @Param Id query int true "参数描述" 分别表示 ：@Param 参数名 位置（query或path或body） 类型 是否必需 注释
+// @Accept json
+// @Produce json
+// @Router /user [get]
 func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
 	var topoGraphReq api.TopoGraphReq
 	if err := c.ShouldBindBodyWithJSON(&topoGraphReq); err != nil {

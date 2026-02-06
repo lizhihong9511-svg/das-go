@@ -5,7 +5,9 @@
 
 package config
 
-import "git.utapp.cn/das-go/internal/das-topo-server/options"
+import (
+	"git.utapp.cn/das-go/internal/das-topo-server/options"
+)
 
 type Config struct {
 	*options.Options

@@ -3,7 +3,7 @@
 // @Author  wuhanqin
 // @Create  2023/2/9 16:58
 
-// Package options contains flags and options for initializing an das-topo-server
+// Package options contains flags and options for initializing an das-topo-server-server
 package options
 
 import (
@@ -19,7 +19,7 @@ type Options struct {
 	GenericServerRunOptions *genericoptions.ServerRunOptions       `json:"server"   mapstructure:"server"`
 	GRPCOptions             *genericoptions.GRPCOptions            `json:"grpc"     mapstructure:"grpc"`
 	InsecureServing         *genericoptions.InsecureServingOptions `json:"insecure" mapstructure:"insecure"`
-	MySQLOptions            *genericoptions.MySQLOptions           `json:"rds"    mapstructure:"rds"`
+	MySQLOptions            *genericoptions.MySQLOptions           `json:"database"    mapstructure:"database"`
 	RedisOptions            *genericoptions.RedisOptions           `json:"redis"    mapstructure:"redis"`
 	Log                     *log.Options                           `json:"log"      mapstructure:"log"`
 	FeatureOptions          *genericoptions.FeatureOptions         `json:"feature"  mapstructure:"feature"`

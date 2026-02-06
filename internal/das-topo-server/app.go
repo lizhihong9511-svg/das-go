@@ -3,7 +3,7 @@
 // @Author  wuhanqin
 // @Create  2023/2/9 16:58
 
-// Package das-topo-server 定义创建服务所需要的方法
+// Package das-topo-server-server 定义创建服务所需要的方法
 package das_topo_server
 
 import (
@@ -14,8 +14,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-topo-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-topo-server/options"
 	"git.utapp.cn/das-go/internal/das-topo-server/store"
+	"git.utapp.cn/das-go/internal/das-topo-server/store/database"
 	"git.utapp.cn/das-go/internal/das-topo-server/store/mqttclient"
-	"git.utapp.cn/das-go/internal/das-topo-server/store/rds"
 	"git.utapp.cn/das-go/internal/das-topo-server/store/rocketmqclient"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
@@ -57,7 +57,7 @@ func run(opts *options.Options) app.RunFunc {
 
 		// 初始化数据库
 		log.Info("初始化数据库...")
-		storeIns, err := rds.GetRDSFactory(opts.MySQLOptions)
+		storeIns, err := database.GetRDSFactory(opts.MySQLOptions)
 		if err != nil {
 			return err
 		}

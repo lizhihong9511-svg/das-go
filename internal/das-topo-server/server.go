@@ -8,7 +8,7 @@ package das_topo_server
 import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-topo-server/config"
-	"git.utapp.cn/das-go/internal/das-topo-server/store/rds"
+	"git.utapp.cn/das-go/internal/das-topo-server/store/database"
 	"git.utapp.cn/das-go/internal/das-topo-server/store/rocketmqclient"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
@@ -19,9 +19,9 @@ import (
 )
 
 type apiServer struct {
-	gs               *shutdown.GracefulShutdown
-	redisOptions     *genericoptions.RedisOptions
-	gRPCAPIServer    *grpcserver.GRPCAPIServer
+	gs           *shutdown.GracefulShutdown
+	redisOptions *genericoptions.RedisOptions
+	//gRPCAPIServer    *grpcserver.GRPCAPIServer
 	genericAPIServer *genericapiserver.GenericAPIServer
 }
 
@@ -39,30 +39,30 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	grpcConfig, err := buildGRPCConfig(cfg)
-	if err != nil {
-		return nil, err
-	}
+	//grpcConfig, err := buildGRPCConfig(cfg)
+	//if err != nil {
+	//	return nil, err
+	//}
 
 	// 完善配置,初始化服务
 	genericServer, err := genericConfig.Complete().New()
 	if err != nil {
 		return nil, err
 	}
-	// 完善配置,初始化grpc服务
-	grpcServer, err := grpcConfig.Complete().New()
-	if err != nil {
-		return nil, err
-	}
+	//// 完善配置,初始化grpc服务
+	//grpcServer, err := grpcConfig.Complete().New()
+	//if err != nil {
+	//	return nil, err
+	//}
 
-	// 注册对外提供的grpc服务接口
-	GRPCRegister(grpcServer.Server)
+	//// 注册对外提供的grpc服务接口
+	//GRPCRegister(grpcServer.Server)
 
 	server := &apiServer{
 		gs: gs,
 		//redisOptions:     cfg.RedisOptions,
 		genericAPIServer: genericServer,
-		gRPCAPIServer:    grpcServer,
+		//gRPCAPIServer:    grpcServer,
 	}
 
 	return server, nil
@@ -74,7 +74,7 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
-		st, _ := rds.GetRDSFactory(nil)
+		st, _ := database.GetRDSFactory(nil)
 		if st != nil {
 			_ = st.Close()
 		}
@@ -82,7 +82,7 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 		rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
 		rocketmqIns.Shutdown()
 
-		s.gRPCAPIServer.Close()
+		//s.gRPCAPIServer.Close()
 		s.genericAPIServer.Close()
 
 		return nil
@@ -92,8 +92,8 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 }
 
 func (s preparedAPIServer) Run() error {
-	log.Info("启动GRPC服务...")
-	go s.gRPCAPIServer.Run()
+	//log.Info("启动GRPC服务...")
+	//go s.gRPCAPIServer.Run()
 
 	// 启动优雅关停管理器
 	if err := s.gs.Start(); err != nil {

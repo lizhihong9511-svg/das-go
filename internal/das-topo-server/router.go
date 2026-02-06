@@ -7,7 +7,7 @@ package das_topo_server
 
 import (
 	swaggerv1 "git.utapp.cn/das-go/api-doc/swagger/das-topo-server/v1"
-	"git.utapp.cn/das-go/internal/das-topo-server/router"
+	"git.utapp.cn/das-go/internal/das-topo-server/controller"
 	"git.utapp.cn/das-go/internal/pkg/code"
 
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
@@ -22,7 +22,7 @@ import (
 func initRouter(g *gin.Engine) {
 	installMiddleware(g)
 	installController(g)
-	router.InstallRouter(g)
+	controller.InstallTopoGraphRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {
@@ -43,7 +43,7 @@ func installController(g *gin.Engine) *gin.Engine {
 	swaggerv1.InstallSwaggerRouter(g)
 
 	//client, _ := client.New()
-	//storeIns, _ := rds.GetMySQLFactoryOr(nil)
+	//storeIns, _ := database.GetMySQLFactoryOr(nil)
 
 	//v1 := g.Group("/v1")
 
