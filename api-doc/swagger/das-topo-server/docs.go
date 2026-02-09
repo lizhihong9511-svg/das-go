@@ -51,7 +51,10 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "object"
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.TopoGraphResp"
+                                            }
                                         },
                                         "meta": {
                                             "$ref": "#/definitions/v1.ListMeta"
@@ -95,6 +98,48 @@ const docTemplate = `{
                 }
             }
         },
+        "api.TopoGraphResp": {
+            "type": "object",
+            "properties": {
+                "createTime": {
+                    "type": "string"
+                },
+                "currentVersion": {
+                    "type": "integer"
+                },
+                "directoryId": {
+                    "type": "string"
+                },
+                "drawType": {
+                    "$ref": "#/definitions/enums.DrawType"
+                },
+                "fullDirectoryPath": {
+                    "type": "string"
+                },
+                "graphName": {
+                    "type": "string"
+                },
+                "graphStatus": {
+                    "$ref": "#/definitions/enums.GraphStatus"
+                },
+                "graphStatusDesc": {
+                    "description": "omitempty 表示为空时不序列化",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "modelFailureReason": {
+                    "type": "string"
+                },
+                "updateBy": {
+                    "type": "string"
+                },
+                "updateTime": {
+                    "type": "string"
+                }
+            }
+        },
         "core.Response": {
             "type": "object",
             "properties": {
@@ -118,6 +163,29 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "enums.DrawType": {
+            "type": "string",
+            "enum": [
+                "FEEDER",
+                "LOWVOLTAGEAREAS",
+                "SUBSTATION",
+                "SYSTEM",
+                "USERLOWVOLTAGEAREAS",
+                "FEEDLOWVOLTAGEAREASUSER",
+                "GEO",
+                "TIE"
+            ],
+            "x-enum-varnames": [
+                "FEEDER",
+                "LOWVOLTAGEAREAS",
+                "SUBSTATION",
+                "SYSTEM",
+                "USERLOWVOLTAGEAREAS",
+                "FEEDLOWVOLTAGEAREASUSER",
+                "GEO",
+                "TIE"
+            ]
         },
         "enums.GraphStatus": {
             "type": "string",
@@ -175,12 +243,12 @@ const docTemplate = `{
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "",
+	Version:          "1.0.0",
 	Host:             "",
 	BasePath:         "",
 	Schemes:          []string{},
-	Title:            "",
-	Description:      "",
+	Title:            "图拓扑管理 API",
+	Description:      "这是一个图拓扑管理微服务，提供拓扑图的创建、查询、更新和删除等 RESTful API 接口",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

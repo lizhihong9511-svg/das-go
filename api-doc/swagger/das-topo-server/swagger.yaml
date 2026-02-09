@@ -18,6 +18,34 @@ definitions:
         description: 页大小
         type: integer
     type: object
+  api.TopoGraphResp:
+    properties:
+      createTime:
+        type: string
+      currentVersion:
+        type: integer
+      directoryId:
+        type: string
+      drawType:
+        $ref: '#/definitions/enums.DrawType'
+      fullDirectoryPath:
+        type: string
+      graphName:
+        type: string
+      graphStatus:
+        $ref: '#/definitions/enums.GraphStatus'
+      graphStatusDesc:
+        description: omitempty 表示为空时不序列化
+        type: string
+      id:
+        type: string
+      modelFailureReason:
+        type: string
+      updateBy:
+        type: string
+      updateTime:
+        type: string
+    type: object
   core.Response:
     properties:
       code:
@@ -33,6 +61,26 @@ definitions:
         description: Msg 对外展示的信息
         type: string
     type: object
+  enums.DrawType:
+    enum:
+    - FEEDER
+    - LOWVOLTAGEAREAS
+    - SUBSTATION
+    - SYSTEM
+    - USERLOWVOLTAGEAREAS
+    - FEEDLOWVOLTAGEAREASUSER
+    - GEO
+    - TIE
+    type: string
+    x-enum-varnames:
+    - FEEDER
+    - LOWVOLTAGEAREAS
+    - SUBSTATION
+    - SYSTEM
+    - USERLOWVOLTAGEAREAS
+    - FEEDLOWVOLTAGEAREASUSER
+    - GEO
+    - TIE
   enums.GraphStatus:
     enum:
     - UN_GEN
@@ -76,6 +124,9 @@ definitions:
     type: object
 info:
   contact: {}
+  description: 这是一个图拓扑管理微服务，提供拓扑图的创建、查询、更新和删除等 RESTful API 接口
+  title: 图拓扑管理 API
+  version: 1.0.0
 paths:
   /topoGraph/graphPageQuery:
     post:
@@ -99,7 +150,9 @@ paths:
             - $ref: '#/definitions/core.Response'
             - properties:
                 data:
-                  type: object
+                  items:
+                    $ref: '#/definitions/api.TopoGraphResp'
+                  type: array
                 meta:
                   $ref: '#/definitions/v1.ListMeta'
               type: object

@@ -8,6 +8,7 @@ import (
 	_ "go.uber.org/automaxprocs"
 )
 
+//go:generate swag init  -d ./,../../internal/das-config-server/controller -o ../../api-doc/swagger/das-config-server   --parseDependency --parseInternal
 func main() {
 	das_topo_server.NewApp("das-config-server").Run()
 }

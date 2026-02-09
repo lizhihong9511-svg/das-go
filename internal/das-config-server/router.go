@@ -6,7 +6,10 @@
 package das_config_server
 
 import (
+	_ "git.utapp.cn/das-go/api-doc/swagger/das-config-server"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
 
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -36,6 +39,6 @@ func installController(g *gin.Engine) *gin.Engine {
 	g.NoRoute(func(c *gin.Context) {
 		core.WriteResponse(c, errors.WithCode(code.ErrPageNotFound, "Page not found."), nil)
 	})
-
+	g.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	return g
 }

@@ -32,7 +32,7 @@ func newTopoGraphController(srv service.TopoGraphService) *TopoGraphController {
 // @Accept       json
 // @Produce      json
 // @Param        request body api.TopoGraphReq true "查询条件"
-// @Success      200 {object} core.Response{data=object,meta=v1.ListMeta} "查询成功"
+// @Success      200 {object} core.Response{data=[]api.TopoGraphResp,meta=v1.ListMeta} "查询成功"
 // @Router       /topoGraph/graphPageQuery [post]
 func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
 	var topoGraphReq api.TopoGraphReq
