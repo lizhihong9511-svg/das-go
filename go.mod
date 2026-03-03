@@ -154,4 +154,4 @@ require (
 	stathat.com/c/consistent v1.0.0 // indirect
 )
 
-replace git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base => git.utapp.cn/dtpw-go/pkg-base.git v0.0.0-20260204070811-d89286641fd0
+replace git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base => git.utapp.cn/dtpw-go/pkg-base.git v0.0.0-20260303074759-9db6226d0229

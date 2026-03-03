@@ -6,7 +6,6 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
-	v1 "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/meta/v1"
 	"github.com/gin-gonic/gin"
 )
 
@@ -27,11 +26,11 @@ func newTopoGraphController(srv service.TopoGraphService) *TopoGraphController {
 
 // GraphPageQuery godoc
 // @Summary      拓扑图分页查询
-// @Description  根据图形名称、目录ID、图状态等条件分页查询拓扑图列表
+// @Description  根据图形名称、目录ID、图状态等条件分页查询拓扑图列表，支持模糊查询和状态筛选
 // @Tags         拓扑图管理
 // @Accept       json
 // @Produce      json
-// @Param        request body api.TopoGraphReq true "查询条件"
+// @Param        request body api.TopoGraphReq true "查询条件（所有字段均为可选）"
 // @Success      200 {object} core.Response{data=[]api.TopoGraphResp,meta=v1.ListMeta} "查询成功"
 // @Router       /topoGraph/graphPageQuery [post]
 func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
@@ -45,5 +44,5 @@ func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
 		core.WriteResponse(c, err, nil)
 		return
 	}
-	core.WriteResponse(c, nil, list, core.WithMeta(&v1.ListMeta{Total: total}))
+	core.WriteYfkResponse(c, nil, list, core.WithYfkResponsePage(10, int(total)))
 }

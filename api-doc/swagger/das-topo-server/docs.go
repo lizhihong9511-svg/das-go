@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/topoGraph/graphPageQuery": {
             "post": {
-                "description": "根据图形名称、目录ID、图状态等条件分页查询拓扑图列表",
+                "description": "根据图形名称、目录ID、图状态等条件分页查询拓扑图列表，支持模糊查询和状态筛选",
                 "consumes": [
                     "application/json"
                 ],
@@ -30,7 +30,7 @@ const docTemplate = `{
                 "summary": "拓扑图分页查询",
                 "parameters": [
                     {
-                        "description": "查询条件",
+                        "description": "查询条件（所有字段均为可选）",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -70,23 +70,27 @@ const docTemplate = `{
     },
     "definitions": {
         "api.TopoGraphReq": {
+            "description": "拓扑图分页查询请求参数，所有字段均为可选",
             "type": "object",
             "properties": {
                 "directoryId": {
-                    "description": "文件夹id",
-                    "type": "string"
+                    "description": "DirectoryID 目录ID，用于筛选指定目录下的拓扑图",
+                    "type": "string",
+                    "example": "12345"
                 },
                 "graphName": {
-                    "description": "图形名字",
-                    "type": "string"
+                    "description": "GraphName 图形名称，支持模糊查询",
+                    "type": "string",
+                    "example": "变电站主接线图"
                 },
                 "graphStatus": {
-                    "description": "图状态",
+                    "description": "GraphStatus 图状态\n可选值：UN_GEN(模型未生成)、CLEANING(模型清理中)、IN_CHANGING_VERSION(切换版本中)、\nGENERATING(正在生成模型)、GENERATED_SUCCEED(生成模型成功)、GENERATED_FAIL(生成模型失败)",
                     "allOf": [
                         {
                             "$ref": "#/definitions/enums.GraphStatus"
                         }
-                    ]
+                    ],
+                    "example": "GENERATED_SUCCEED"
                 },
                 "pageNo": {
                     "description": "页号",
@@ -99,44 +103,76 @@ const docTemplate = `{
             }
         },
         "api.TopoGraphResp": {
+            "description": "拓扑图查询响应对象，包含图形基本信息、状态、版本等",
             "type": "object",
             "properties": {
                 "createTime": {
-                    "type": "string"
+                    "description": "CreateTime 创建时间，ISO8601格式\n@Example \"2024-01-15T09:30:00+08:00\"",
+                    "type": "string",
+                    "example": "2024-01-15T09:30:00+08:00"
                 },
                 "currentVersion": {
-                    "type": "integer"
+                    "description": "CurrentVersion 当前版本号\n@Example 3",
+                    "type": "integer",
+                    "example": 3
                 },
                 "directoryId": {
-                    "type": "string"
+                    "description": "DirectoryID 所属目录ID\n@Example \"12345\"",
+                    "type": "string",
+                    "example": "12345"
                 },
                 "drawType": {
-                    "$ref": "#/definitions/enums.DrawType"
+                    "description": "DrawType 绘图类型\n可选值：FEEDER(馈线)、LOWVOLTAGEAREAS(台区)、SUBSTATION(变电站)、SYSTEM(系统图)、\nUSERLOWVOLTAGEAREAS(用户图)、FEEDLOWVOLTAGEAREASUSER(专变台区图)、GEO(地理图)、TIE(联络图)\n@Example \"SUBSTATION\"",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.DrawType"
+                        }
+                    ],
+                    "example": "SUBSTATION"
                 },
                 "fullDirectoryPath": {
-                    "type": "string"
+                    "description": "FullDirectoryPath 完整目录路径\n@Example \"/变电站/110kV/主接线图/\"",
+                    "type": "string",
+                    "example": "/变电站/110kV/主接线图/"
                 },
                 "graphName": {
-                    "type": "string"
+                    "description": "GraphName 图形名称\n@Example \"110kV变电站主接线图\"",
+                    "type": "string",
+                    "example": "110kV变电站主接线图"
                 },
                 "graphStatus": {
-                    "$ref": "#/definitions/enums.GraphStatus"
+                    "description": "GraphStatus 图状态\n可选值：UN_GEN(模型未生成)、CLEANING(模型清理中)、IN_CHANGING_VERSION(切换版本中)、\nGENERATING(正在生成模型)、GENERATED_SUCCEED(生成模型成功)、GENERATED_FAIL(生成模型失败)\n@Example \"GENERATED_SUCCEED\"",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.GraphStatus"
+                        }
+                    ],
+                    "example": "GENERATED_SUCCEED"
                 },
                 "graphStatusDesc": {
-                    "description": "omitempty 表示为空时不序列化",
-                    "type": "string"
+                    "description": "GraphStatusDesc 图状态中文描述\n@Example \"生成模型成功\"",
+                    "type": "string",
+                    "example": "生成模型成功"
                 },
                 "id": {
-                    "type": "string"
+                    "description": "ID 拓扑图唯一标识\n@Example \"10001\"",
+                    "type": "string",
+                    "example": "10001"
                 },
                 "modelFailureReason": {
-                    "type": "string"
+                    "description": "ModelFailureReason 模型生成失败原因，仅在生成失败时有值\n@Example \"数据不完整，缺少必要的设备关联\"",
+                    "type": "string",
+                    "example": "数据不完整，缺少必要的设备关联"
                 },
                 "updateBy": {
-                    "type": "string"
+                    "description": "UpdateBy 最后更新人\n@Example \"张三\"",
+                    "type": "string",
+                    "example": "张三"
                 },
                 "updateTime": {
-                    "type": "string"
+                    "description": "UpdateTime 最后更新时间，ISO8601格式\n@Example \"2024-02-20T14:22:00+08:00\"",
+                    "type": "string",
+                    "example": "2024-02-20T14:22:00+08:00"
                 }
             }
         },
@@ -243,12 +279,12 @@ const docTemplate = `{
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "1.0.0",
+	Version:          "",
 	Host:             "",
 	BasePath:         "",
 	Schemes:          []string{},
-	Title:            "图拓扑管理 API",
-	Description:      "这是一个图拓扑管理微服务，提供拓扑图的创建、查询、更新和删除等 RESTful API 接口",
+	Title:            "",
+	Description:      "",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",
