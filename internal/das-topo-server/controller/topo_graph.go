@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-topo-server/api"
 	"git.utapp.cn/das-go/internal/das-topo-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
@@ -44,5 +45,5 @@ func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
 		core.WriteResponse(c, err, nil)
 		return
 	}
-	core.WriteYfkResponse(c, nil, list, core.WithYfkResponsePage(10, int(total)))
+	response.WriteYfkResponse(c, nil, list, response.WithYfkResponsePage(10, int(total)))
 }
