@@ -2,8 +2,8 @@ cloud.google.com/go v0.26.0/go.mod h1:aQUYkXzVsufM+DwF1aE+0xfcU+56JwCaLick0ClmMT
 cloud.google.com/go v0.34.0/go.mod h1:aQUYkXzVsufM+DwF1aE+0xfcU+56JwCaLick0ClmMTw=
 filippo.io/edwards25519 v1.1.0 h1:FNf4tywRC1HmFuKW5xopWpigGjJKiJSV0Cqo0cJWDaA=
 filippo.io/edwards25519 v1.1.0/go.mod h1:BxyFTGdWcka3PhytdK4V28tE5sGfRvvvRV7EaN4VDT4=
-git.utapp.cn/dtpw-go/pkg-base.git v0.0.0-20260303090348-1779d4ff1175 h1:SGI0PaU08yVqWvtjYtjzLOeUXewZHJ/2gp53pSrl7M8=
-git.utapp.cn/dtpw-go/pkg-base.git v0.0.0-20260303090348-1779d4ff1175/go.mod h1:B+BdeomnvAV7D0jMTMfAqywoLyRkY2AOJrA/eIeQTsI=
+git.utapp.cn/dtpw-go/pkg-base.git v0.0.0-20260304035223-0aee19c61eee h1:jOvxMBnNDPU34MXLwng6v7DZp8ySWjHoiT39RWExuJM=
+git.utapp.cn/dtpw-go/pkg-base.git v0.0.0-20260304035223-0aee19c61eee/go.mod h1:B+BdeomnvAV7D0jMTMfAqywoLyRkY2AOJrA/eIeQTsI=
 github.com/AlekSi/pointer v1.2.0 h1:glcy/gc4h8HnG2Z3ZECSzZ1IX1x2JxRVuDzaJwQE0+w=
 github.com/AlekSi/pointer v1.2.0/go.mod h1:gZGfd3dpW4vEc/UlyfKKi1roIqcCgwOIvb0tSNSBle0=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.7.0/go.mod h1:bjGvMhVMb+EEm3VRNQawDMUyMMjo+S5ewNjflkep/0Q=
