@@ -39,14 +39,12 @@ func WriteYfkResponse(c *gin.Context, err error, data interface{}, opts ...YfkOp
 
 	if err != nil {
 		log.Errorf("%s%#+v", err.Error(), err)
-		if errors.IsCode(err, code.ErrBusinessCode) {
-			// 业务错误：暴露业务错误码和信息
-			resp.Msg = err.Error()
+		if e, ok := err.(errors.CustomError); ok && e.GetErrCode() == code.ErrBusinessCode {
 			resp.Success = false
 			resp.Code = 500
+			resp.Msg = e.GetErrMessage()
 			c.JSON(http.StatusInternalServerError, resp)
 			return
-
 		}
 		coder := errors.ParseCoder(err)
 		resp.Code = coder.Code()
