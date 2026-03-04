@@ -1,6 +1,8 @@
 package response
 
 import (
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -36,11 +38,20 @@ func WriteYfkResponse(c *gin.Context, err error, data interface{}, opts ...YfkOp
 	}
 
 	if err != nil {
-		log.Errorf("%#+v", err)
-		resp.Code = 500
-		resp.Msg = "服务器内部错误"
-		resp.Success = false
-		c.JSON(http.StatusInternalServerError, resp)
+		log.Errorf("%s%#+v", err.Error(), err)
+		if errors.IsCode(err, code.ErrBusinessCode) {
+			// 业务错误：暴露业务错误码和信息
+			resp.Msg = err.Error()
+			resp.Success = false
+			resp.Code = 500
+			c.JSON(http.StatusInternalServerError, resp)
+			return
+
+		}
+		coder := errors.ParseCoder(err)
+		resp.Code = coder.Code()
+		resp.Msg = coder.String()
+		c.JSON(coder.HTTPStatus(), resp)
 		return
 	}
 

@@ -98,3 +98,7 @@ const (
 	// ErrDecodingYaml - 500: Yaml反序列化错误
 	ErrDecodingYaml
 )
+
+const (
+	ErrBusinessCode = 9999
+)
