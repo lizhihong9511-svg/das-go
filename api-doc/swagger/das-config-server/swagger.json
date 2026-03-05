@@ -3,5 +3,508 @@
     "info": {
         "contact": {}
     },
-    "paths": {}
+    "paths": {
+        "/equipment/delete": {
+            "get": {
+                "description": "根据mrid删除设备",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "设备管理"
+                ],
+                "summary": "删除设备",
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object"
+                                        },
+                                        "meta": {
+                                            "$ref": "#/definitions/v1.ListMeta"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/equipment/pageOne": {
+            "post": {
+                "description": "根据条件分页查询一次设备",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "设备管理"
+                ],
+                "summary": "一次设备分页查询",
+                "parameters": [
+                    {
+                        "description": "查询条件",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.EquipmentReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.EquipmentVO"
+                                            }
+                                        },
+                                        "meta": {
+                                            "$ref": "#/definitions/v1.ListMeta"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/equipment/pageSecond": {
+            "post": {
+                "description": "根据条件分页查询二次设备",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "设备管理"
+                ],
+                "summary": "二次设备分页查询",
+                "parameters": [
+                    {
+                        "description": "查询条件",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.EquipmentReq"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.EquipmentVO"
+                                            }
+                                        },
+                                        "meta": {
+                                            "$ref": "#/definitions/v1.ListMeta"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "api.EquipmentReq": {
+            "type": "object",
+            "properties": {
+                "equipment_small_type": {
+                    "description": "设备小类",
+                    "type": "integer"
+                },
+                "equipment_type": {
+                    "description": "所属设备类型",
+                    "type": "integer"
+                },
+                "equipment_types": {
+                    "description": "设备集合",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "feeder_mrid": {
+                    "description": "所属馈线",
+                    "type": "string"
+                },
+                "keyword": {
+                    "description": "关键字",
+                    "type": "string"
+                },
+                "pageNo": {
+                    "description": "页号",
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "description": "页大小",
+                    "type": "integer"
+                },
+                "parent_mrid": {
+                    "description": "所属父设备",
+                    "type": "string"
+                },
+                "radio_area_mrid": {
+                    "description": "所属台区",
+                    "type": "string"
+                },
+                "sn_id": {
+                    "description": "SN编码",
+                    "type": "string"
+                },
+                "station_mrid": {
+                    "description": "所属厂站",
+                    "type": "string"
+                },
+                "subregion_mrid": {
+                    "description": "所属子区域",
+                    "type": "string"
+                }
+            }
+        },
+        "api.EquipmentVO": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "description": "设备在线状态:1为在线,0为离线",
+                    "type": "integer"
+                },
+                "aggregate": {
+                    "description": "是否为聚合体,布尔值, 设备的单个实例表示作为一个聚合体而建模在一起的多个设备. 如并列运行的电力变压器或同步电动机建模为一个聚合的变压器或同步电动机. 如果设备是由电网生产计划产生的一组互相依赖的设备的一部分, 那么不用该属性表示默认0\nRequired: true",
+                    "type": "integer"
+                },
+                "aliasName": {
+                    "description": "别名",
+                    "type": "string"
+                },
+                "areaMrid": {
+                    "description": "所属责任区",
+                    "type": "string"
+                },
+                "assetID": {
+                    "description": "资产id",
+                    "type": "string"
+                },
+                "bayMrid": {
+                    "description": "所属间隔,t_base_bay(mrid)",
+                    "type": "string"
+                },
+                "cabinetMrid": {
+                    "description": "所属屏柜,t_base_cabinet (mrid)",
+                    "type": "string"
+                },
+                "chipSerialNum": {
+                    "description": "安全芯片序列号",
+                    "type": "string"
+                },
+                "convergenceModel": {
+                    "description": "汇聚模型",
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "integer"
+                },
+                "debugState": {
+                    "type": "string"
+                },
+                "description": {
+                    "description": "描述\nRequired: true",
+                    "type": "string"
+                },
+                "downTime": {
+                    "description": "停运时间",
+                    "type": "integer"
+                },
+                "electricityUserMrid": {
+                    "description": "所属用户",
+                    "type": "string"
+                },
+                "equipmentSmalltype": {
+                    "description": "设备小类",
+                    "type": "integer"
+                },
+                "equipmentType": {
+                    "description": "设备类型,关联设备类型id",
+                    "type": "integer"
+                },
+                "equipmentTypeDescription": {
+                    "description": "设备类型描述",
+                    "type": "string"
+                },
+                "esn": {
+                    "description": "esn号（SCU专用）",
+                    "type": "string"
+                },
+                "feederMrid": {
+                    "description": "所属馈线",
+                    "type": "string"
+                },
+                "fwCheckFlag": {
+                    "description": "防误校验标志; 0:不校验,1:校验; 默认为0",
+                    "type": "integer"
+                },
+                "fwMrid": {
+                    "description": "防误点唯一标识",
+                    "type": "string"
+                },
+                "ip": {
+                    "description": "终端ip地址",
+                    "type": "string"
+                },
+                "ledgerCase": {
+                    "description": "台账实例",
+                    "type": "string"
+                },
+                "ledgerCaseFlag": {
+                    "description": "台账模板变化标识",
+                    "type": "integer"
+                },
+                "madein": {
+                    "description": "生产国家",
+                    "type": "string"
+                },
+                "mainTransformerID": {
+                    "description": "主变id",
+                    "type": "string"
+                },
+                "mainboardManufacturer": {
+                    "description": "终端主板厂家",
+                    "type": "string"
+                },
+                "manageUnit": {
+                    "description": "管辖单位",
+                    "type": "string"
+                },
+                "manufacturer": {
+                    "description": "生产厂家",
+                    "type": "string"
+                },
+                "master": {
+                    "description": "主通道",
+                    "type": "string"
+                },
+                "model": {
+                    "description": "设备型号",
+                    "type": "string"
+                },
+                "mrid": {
+                    "description": "唯一标识\nRequired: true",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "名称,station_mrid+ name唯一\nRequired: true",
+                    "type": "string"
+                },
+                "normallyServiceFlag": {
+                    "description": "是否正常运行,布尔值, 如为 1(True), 表示设备正常运行,默认1\nRequired: true",
+                    "type": "integer"
+                },
+                "objectCase": {
+                    "description": "模型实例",
+                    "type": "string"
+                },
+                "objectCaseFlag": {
+                    "description": "模型模板变化标识",
+                    "type": "integer"
+                },
+                "operationStatus": {
+                    "description": "投运状态",
+                    "type": "integer"
+                },
+                "operationTime": {
+                    "description": "投运时间",
+                    "type": "integer"
+                },
+                "parentMrid": {
+                    "description": "所属父设备",
+                    "type": "string"
+                },
+                "parentName": {
+                    "description": "父设备名",
+                    "type": "string"
+                },
+                "parentNode": {
+                    "description": "父节点（终端需求）",
+                    "type": "string"
+                },
+                "pathAliasName": {
+                    "description": "路径别名,由别名组成的全路径",
+                    "type": "string"
+                },
+                "pathName": {
+                    "description": "路径名,由名称组成的全路径",
+                    "type": "string"
+                },
+                "phyassetID": {
+                    "description": "实物ID",
+                    "type": "string"
+                },
+                "positionX": {
+                    "description": "相对空间位置 x",
+                    "type": "string"
+                },
+                "positionY": {
+                    "description": "相对空间位置 y",
+                    "type": "string"
+                },
+                "powerAreaMrid": {
+                    "description": "所属供区",
+                    "type": "string"
+                },
+                "powerGridMrid": {
+                    "description": "所属网格",
+                    "type": "string"
+                },
+                "powerGridUnitMrid": {
+                    "description": "所属网格单元",
+                    "type": "string"
+                },
+                "prefix": {
+                    "description": "前缀,用于匹配采集点",
+                    "type": "string"
+                },
+                "productionDate": {
+                    "description": "出厂日期",
+                    "type": "string"
+                },
+                "productionNum": {
+                    "description": "出厂编号",
+                    "type": "string"
+                },
+                "professionType": {
+                    "description": "业务类型,t_base_porofession(id)",
+                    "type": "integer"
+                },
+                "professionTypeDescription": {
+                    "description": "所属业务描述",
+                    "type": "string"
+                },
+                "radioAreaMrid": {
+                    "description": "所属台区",
+                    "type": "string"
+                },
+                "regionMrid": {
+                    "description": "所属区域,t_base_region(mrid)",
+                    "type": "string"
+                },
+                "rtuMrid": {
+                    "description": "关联RTU",
+                    "type": "string"
+                },
+                "snID": {
+                    "description": "SN编号",
+                    "type": "string"
+                },
+                "stationMrid": {
+                    "description": "所属变电站,t_base_station (mrid),默认mrid为0的系统站\nRequired: true",
+                    "type": "string"
+                },
+                "subregionMrid": {
+                    "description": "子区域,t_base_subregion(mrid)",
+                    "type": "string"
+                },
+                "superiorUnitEquipID": {
+                    "description": "上级单元设备（供馈线图重新生成模型用）",
+                    "type": "string"
+                },
+                "systemType": {
+                    "description": "系统属性",
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "integer"
+                },
+                "voltageBaseMrid": {
+                    "description": "基准电压",
+                    "type": "integer"
+                },
+                "voltageLevelMrid": {
+                    "description": "所属电压等级,t_base_voltage_level(mrid)",
+                    "type": "string"
+                }
+            }
+        },
+        "core.Response": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Code 业务错误码",
+                    "type": "integer"
+                },
+                "data": {
+                    "description": "Data 数据"
+                },
+                "meta": {
+                    "description": "Meta 数据（页数、页大小、总数等）",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v1.ListMeta"
+                        }
+                    ]
+                },
+                "msg": {
+                    "description": "Msg 对外展示的信息",
+                    "type": "string"
+                }
+            }
+        },
+        "v1.ListMeta": {
+            "type": "object",
+            "properties": {
+                "hasNext": {
+                    "description": "是否有下一页, nil 的时候不输出",
+                    "type": "boolean"
+                },
+                "pageState": {
+                    "description": "Cassandra数据库专用, 表示下一页的起始位置 nil 的时候不输出",
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        }
+    }
 }

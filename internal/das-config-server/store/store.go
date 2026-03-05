@@ -11,6 +11,13 @@ type Factory interface {
 	Close() error
 	GetGORMDB() *gorm.DB
 	WithTransaction(func(Factory) error) error
+	EquipmentRepository() EquipmentRepository
+	EquipmentTypeRepository() EquipmentTypeRepository
+	StationRepository() StationRepository
+	RegionRepository() RegionRepository
+	SubregionRepository() SubregionRepository
+	FeederRepository() FeederRepository
+	RadioAreaRepository() RadioAreaRepository
 }
 
 // Client 返回仓库层实例

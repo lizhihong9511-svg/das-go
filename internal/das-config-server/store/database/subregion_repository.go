@@ -1,0 +1,214 @@
+package database
+
+import (
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+type subregionRepository struct {
+	db *gorm.DB
+}
+
+func NewSubregionRepository(ds *datastore) store.SubregionRepository {
+	return &subregionRepository{
+		db: ds.db,
+	}
+}
+
+func (r *subregionRepository) Add(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error) {
+	result := r.db.WithContext(context).Create(t)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *subregionRepository) Update(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error) {
+	result := r.db.WithContext(context).Save(t)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *subregionRepository) Delete(context *gin.Context, mrid string) (bool, error) {
+	var stationCount int64
+	if err := r.db.WithContext(context).
+		Model(&tbasestation.TBaseStation{}).
+		Where("subregion_mrid = ?", mrid).
+		Count(&stationCount).Error; err != nil {
+		return false, err
+	}
+	if stationCount > 0 {
+		return false, errors.New("存在关联厂站数据")
+	}
+	var equipmentCount int64
+	if err := r.db.WithContext(context).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Where("subregion_mrid = ?", mrid).
+		Count(&equipmentCount).Error; err != nil {
+		return false, err
+	}
+	if equipmentCount > 0 {
+		return false, errors.New("存在关联设备数据")
+	}
+	result := r.db.WithContext(context).Where("mrid = ?", mrid).Delete(&tbasesubregion.TBaseSubregion{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *subregionRepository) BatchDelete(context *gin.Context, mrids []string) (bool, error) {
+	var stationCount int64
+	if err := r.db.WithContext(context).
+		Model(&tbasestation.TBaseStation{}).
+		Where("subregion_mrid in ?", mrids).
+		Count(&stationCount).Error; err != nil {
+		return false, err
+	}
+	if stationCount > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联厂站数据")
+	}
+	var equipmentCount int64
+	if err := r.db.WithContext(context).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Where("subregion_mrid in ?", mrids).
+		Count(&equipmentCount).Error; err != nil {
+		return false, err
+	}
+	if equipmentCount > 0 {
+		return false, errors.New("存在关联设备数据")
+	}
+	result := r.db.WithContext(context).Where("mrid in ?", mrids).Delete(&tbasesubregion.TBaseSubregion{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *subregionRepository) List(context *gin.Context, mrid string, name string, aliasName string) ([]*subregion.SubregionVO, error) {
+	var list []*subregion.SubregionVO
+	query := r.db.WithContext(context).
+		Table("t_base_subregion AS subregion").
+		Select("subregion.*, region.name AS region_name").
+		Joins("LEFT JOIN t_base_region AS region ON subregion.region_mrid = region.mrid").
+		Where("(subregion.parent_mrid = '' OR subregion.parent_mrid IS NULL)")
+	// 动态条件：regionMrid 模糊查询
+	if mrid != "" {
+		query = query.Where("subregion.region_mrid LIKE ?", "%"+mrid+"%")
+	}
+	// 动态条件：name 模糊查询
+	if name != "" {
+		query = query.Where("subregion.name LIKE ?", "%"+name+"%")
+	}
+	// 动态条件：aliasName 模糊查询
+	if aliasName != "" {
+		query = query.Where("subregion.alias_name LIKE ?", "%"+aliasName+"%")
+	}
+	if err := query.Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+func (r *subregionRepository) GetSubregion(context *gin.Context, mrid string) (*subregion.SubregionVO, error) {
+	var subregionVO *subregion.SubregionVO
+	query := r.db.WithContext(context).Table("t_base_subregion").Where("mrid = ?", mrid)
+	if err := query.First(&subregionVO).Error; err != nil {
+		return nil, err
+	}
+	return subregionVO, nil
+}
+
+func (r *subregionRepository) Page(context *gin.Context, dto *subregion.SubregionQueryDTO) ([]*subregion.SubregionVO, int, error) {
+	var list []*subregion.SubregionVO
+	var total int64
+	query := r.db.WithContext(context).Table("t_base_subregion").
+		Where("(parent_mrid = '' OR parent_mrid IS NULL)")
+	if dto.Name != "" {
+		query.Where("name like ?", "%"+dto.Name+"%")
+	}
+	if dto.AliasName != "" {
+		query.Where("alias_name like ?", "%"+dto.AliasName+"%")
+	}
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	pageConf := gormutil.GetLimitAndOffset(dto.Page, dto.Rows)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("mrid desc").
+		Find(&list).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return list, int(total), nil
+}
+
+func (r *subregionRepository) ListSubregion(c *gin.Context, dto *subregion.SubregionQueryDTO) ([]*subregion.SubregionVO, error) {
+	var list []*subregion.SubregionVO
+	query := r.db.WithContext(c).Table("t_base_subregion")
+	if dto.MridSet != nil && len(dto.MridSet) > 0 {
+		query.Where("mrid in ?", dto.MridSet)
+
+	}
+	if dto.RegionMrid != "" {
+		query.Where("region_mrid = ?", dto.RegionMrid)
+	}
+	if dto.Name != "" {
+		query.Where("name like ?", "%"+dto.Name+"%")
+	}
+	if dto.AliasName != "" {
+		query.Where("alias_name like ?", "%"+dto.AliasName+"%")
+	}
+	if err := query.Find(&list).Error; err != nil {
+		return nil, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return list, nil
+}
+
+func (r *subregionRepository) GetSubregionByParentMrid(c *gin.Context, mrid string) ([]*subregion.SubregionVO, error) {
+	var list []*subregion.SubregionVO
+	query := r.db.WithContext(c).Table("t_base_subregion")
+	if mrid != "" {
+		query.Where("parent_mrid = ?", mrid)
+	}
+	if err := query.Find(&list).Error; err != nil {
+		return nil, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return list, nil
+}
+
+func (r *subregionRepository) GetSubregionByStation(c *gin.Context, mrid string) (subregion.SubregionVO, error) {
+	var subregionVO subregion.SubregionVO
+	// 子查询：根据 stationMrid 获取 subregion_child_mrid
+	subQuery := r.db.WithContext(c).
+		Table("t_base_station").
+		Select("subregion_child_mrid").
+		Where("mrid = ?", mrid)
+
+	// 主查询：根据子查询结果查询子区域信息
+	query := r.db.WithContext(c).
+		Table("t_base_subregion AS subregion").
+		Select("subregion.mrid, subregion.name, subregion.alias_name, subregion.description, "+
+			"subregion.path_name, subregion.path_alias_name, subregion.region_mrid, "+
+			"subregion.graph_main, subregion.type, subregion.object_case_flag, "+
+			"subregion.latitude, subregion.longitude, subregion.parent_mrid, subregion.graph_contact").
+		Where("mrid = (?)", subQuery)
+
+	if err := query.First(&subregionVO).Error; err != nil {
+		return subregion.SubregionVO{}, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return subregionVO, nil
+}

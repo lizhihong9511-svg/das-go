@@ -1,0 +1,25 @@
+package tspowertransformer
+
+import (
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/validationx"
+)
+
+func (u *TSPowertransformer) TSPowertransformerValidate() map[string][]string {
+	rules := map[string][]string{
+		"resourceid": {"required"},
+		"substation": {"required"},
+		"name":       {"required"},
+		"model":      {"required"},
+		"ratedmva":   {"required"},
+	}
+
+	messages := map[string][]string{
+		"resourceid": {"required:资源Id为必填项"},
+		"substation": {"required:厂站为必填项"},
+		"name":       {"required:名称为必填项"},
+		"model":      {"required:型号为必填项"},
+		"ratedmva":   {"required:额定容量为必填项"},
+	}
+
+	return validationx.Validate(u, rules, messages)
+}

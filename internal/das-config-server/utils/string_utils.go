@@ -1,0 +1,30 @@
+package utils
+
+import "strings"
+
+// SplitAndTrim 切割字符串并去除空格
+func SplitAndTrim(s, sep string) []string {
+	if s == "" {
+		return []string{}
+	}
+
+	parts := strings.Split(s, sep)
+	result := make([]string, 0, len(parts))
+
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+
+	return result
+}
+
+// SplitToSlice 简单的字符串切割
+func SplitToSlice(s, sep string) []string {
+	if s == "" {
+		return []string{}
+	}
+	return strings.Split(s, sep)
+}

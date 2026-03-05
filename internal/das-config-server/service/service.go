@@ -26,3 +26,31 @@ func NewService() *Service {
 		mqClient: mq,
 	}
 }
+
+func (service *Service) EquipmentService() EquipmentService {
+	return newEquipmentService(service.store.EquipmentRepository(), service.store.EquipmentTypeRepository())
+}
+
+func (service *Service) EquipmentTypeService() EquipmentTypeService {
+	return newEquipmentTypeService(service.store.EquipmentTypeRepository())
+}
+
+func (service *Service) StationService() StationService {
+	return newStationService(service.store.StationRepository())
+}
+
+func (service *Service) RegionService() RegionService {
+	return newRegionService(service.store.RegionRepository())
+}
+
+func (service *Service) SubregionService() SubregionService {
+	return newSubregionService(service.store.SubregionRepository(), service.store.StationRepository(), service.store.FeederRepository(), service.store.RadioAreaRepository())
+}
+
+func (service *Service) FeederService() FeederService {
+	return newFeederService(service.store.FeederRepository())
+}
+
+func (service *Service) RadioAreaService() RadioAreaService {
+	return newRadioAreaService(service.store.RadioAreaRepository())
+}

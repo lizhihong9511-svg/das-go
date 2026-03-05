@@ -87,6 +87,30 @@ func (ds *datastore) WithTransaction(fn func(store.Factory) error) error {
 	})
 }
 
-func (ds *datastore) TopoGraphRepository() store.TopoGraphRepository {
-	return NewTopoGraphRepository(ds)
+func (ds *datastore) EquipmentRepository() store.EquipmentRepository {
+	return NewEquipmentRepository(ds)
+}
+
+func (ds *datastore) EquipmentTypeRepository() store.EquipmentTypeRepository {
+	return NewEquipmentTypeRepository(ds)
+}
+
+func (ds *datastore) StationRepository() store.StationRepository {
+	return NewStationRepository(ds)
+}
+
+func (ds *datastore) RegionRepository() store.RegionRepository {
+	return NewRegionRepository(ds)
+}
+
+func (ds *datastore) SubregionRepository() store.SubregionRepository {
+	return NewSubregionRepository(ds)
+}
+
+func (ds *datastore) FeederRepository() store.FeederRepository {
+	return NewFeederRepository(ds)
+}
+
+func (ds *datastore) RadioAreaRepository() store.RadioAreaRepository {
+	return NewRadioAreaRepository(ds)
 }
