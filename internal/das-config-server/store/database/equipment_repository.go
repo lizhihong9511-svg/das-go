@@ -1,0 +1,210 @@
+package database
+
+import (
+	"context"
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"time"
+)
+
+type equipmentRepository struct {
+	db *gorm.DB
+}
+
+func NewEquipmentRepository(ds *datastore) store.EquipmentRepository {
+	return &equipmentRepository{
+		db: ds.db,
+	}
+}
+
+func (r *equipmentRepository) PageOne(ctx context.Context, filter *api.EquipmentReq) ([]*api.EquipmentVO, int64, error) {
+	query := r.db.WithContext(ctx).
+		Table("t_base_equipment as equipment").
+		Joins("LEFT JOIN t_base_equipment AS ep ON equipment.parent_mrid = ep.mrid " +
+			"LEFT JOIN t_base_equipment_type et on equipment.equipment_type = et.id")
+	query = query.Select("equipment.mrid,equipment.name,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,equipment.normally_service_flag,equipment.model,equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id," +
+		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
+		"equipment.equipment_smalltype,equipment.feeder_mrid,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,equipment.operation_time,equipment.down_time," +
+		"equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id," +
+		"ep.name as parent_name, et.name as equipment_type_description")
+	if filter.Keyword != nil && *filter.Keyword != "" {
+		keyword := "%" + *filter.Keyword + "%"
+		query = query.Where("equipment.name LIKE ? OR equipment.mrid LIKE ? OR equipment.description LIKE ? OR equipment.prefix LIKE ?",
+			keyword, keyword, keyword, keyword)
+	}
+	if filter.EquipmentTypes != nil && len(filter.EquipmentTypes) > 0 {
+		query = query.Where("equipment.equipment_type IN (?)", filter.EquipmentTypes)
+	}
+	if filter.StationMrid != nil && *filter.StationMrid != "" {
+		query = query.Where("equipment.station_mrid = ?", filter.StationMrid)
+	}
+	if filter.SubregionMrid != nil && *filter.SubregionMrid != "" {
+		query = query.Where("equipment.subregion_mrid = ?", filter.SubregionMrid)
+	}
+	if filter.RadioAreaMrid != nil && *filter.RadioAreaMrid != "" {
+		query = query.Where("equipment.radio_area_mrid = ?", filter.RadioAreaMrid)
+	}
+	if filter.FeederMrid != nil && *filter.FeederMrid != "" {
+		query = query.Where("equipment.feeder_mrid = ?", filter.FeederMrid)
+	}
+	if filter.SnId != nil && *filter.SnId != "" {
+		query = query.Where("equipment.sn_id = ?", filter.SnId)
+	}
+	if filter.EquipmentType != nil && *filter.EquipmentType != 0 {
+		query = query.Where("equipment.equipment_type = ?", filter.EquipmentType)
+	}
+	if filter.EquipmentSmallType != nil && *filter.EquipmentSmallType != 0 {
+		query = query.Where("equipment.equipment_small_type = ?", filter.EquipmentSmallType)
+	}
+	if filter.ParentMrid != nil && *filter.ParentMrid != "" {
+		query = query.Where("equipment.parent_mrid = ?", filter.ParentMrid)
+	}
+
+	//获取总数
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	var records []*api.EquipmentVO
+	pageConf := gormutil.GetLimitAndOffset(filter.PageNo, filter.PageSize)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("equipment.updated_at desc").
+		Find(&records).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return records, total, nil
+}
+
+func (r *equipmentRepository) PageSecond(ctx *gin.Context, filter *api.EquipmentReq) ([]*api.EquipmentVO, int64, error) {
+	query := r.db.WithContext(ctx).
+		Table("t_base_equipment as equipment").
+		Joins("LEFT JOIN t_base_equipment AS ep ON equipment.parent_mrid = ep.mrid " +
+			"LEFT JOIN t_base_equipment_type et on equipment.equipment_type = et.id " +
+			"LEFT JOIN t_base_profession_type AS pt ON equipment.profession_type = pt.id")
+	query = query.Select("equipment.mrid,equipment.name,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,equipment.normally_service_flag,equipment.model,equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id," +
+		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
+		"equipment.equipment_smalltype,equipment.feeder_mrid,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,equipment.operation_time,equipment.down_time," +
+		"equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id," +
+		"ep.name as parent_name, et.name as equipment_type_description,pt.description as profession_type_description")
+	if filter.Keyword != nil && *filter.Keyword != "" {
+		keyword := "%" + *filter.Keyword + "%"
+		query = query.Where("equipment.name LIKE ? OR equipment.mrid LIKE ? OR equipment.description LIKE ? OR equipment.prefix LIKE ?",
+			keyword, keyword, keyword, keyword)
+	}
+	if filter.EquipmentTypes != nil && len(filter.EquipmentTypes) > 0 {
+		query = query.Where("equipment.equipment_type IN (?)", filter.EquipmentTypes)
+	}
+	if filter.StationMrid != nil && *filter.StationMrid != "" {
+		query = query.Where("equipment.station_mrid = ?", filter.StationMrid)
+	}
+	if filter.SubregionMrid != nil && *filter.SubregionMrid != "" {
+		query = query.Where("equipment.subregion_mrid = ?", filter.SubregionMrid)
+	}
+	if filter.RadioAreaMrid != nil && *filter.RadioAreaMrid != "" {
+		query = query.Where("equipment.radio_area_mrid = ?", filter.RadioAreaMrid)
+	}
+	if filter.FeederMrid != nil && *filter.FeederMrid != "" {
+		query = query.Where("equipment.feeder_mrid = ?", filter.FeederMrid)
+	}
+	if filter.SnId != nil && *filter.SnId != "" {
+		query = query.Where("equipment.sn_id = ?", filter.SnId)
+	}
+	if filter.EquipmentType != nil && *filter.EquipmentType != 0 {
+		query = query.Where("equipment.equipment_type = ?", filter.EquipmentType)
+	}
+	if filter.EquipmentSmallType != nil && *filter.EquipmentSmallType != 0 {
+		query = query.Where("equipment.equipment_small_type = ?", filter.EquipmentSmallType)
+	}
+	if filter.ParentMrid != nil && *filter.ParentMrid != "" {
+		query = query.Where("equipment.parent_mrid = ?", filter.ParentMrid)
+	}
+
+	//获取总数
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	var records []*api.EquipmentVO
+	pageConf := gormutil.GetLimitAndOffset(filter.PageNo, filter.PageSize)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("equipment.updated_at desc").
+		Find(&records).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return records, total, nil
+}
+
+func (r *equipmentRepository) Delete(c *gin.Context, mrid string) (bool, error) {
+	// 1. 先检查记录是否存在
+	var count int64
+	if err := r.db.WithContext(c).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Where("mrid = ?", mrid).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count == 0 {
+		return false, fmt.Errorf("设备不存在")
+	}
+	// 2. 执行删除操作
+	result := r.db.WithContext(c).
+		Where("mrid = ?", mrid).
+		Delete(&tbaseequipment.TBaseEquipment{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *equipmentRepository) BatchDelete(c *gin.Context, mrids []string) (bool, error) {
+	// 1. 先检查记录是否存在
+	var count int64
+	if err := r.db.WithContext(c).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Where("mrid in (?)", mrids).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count == 0 {
+		return false, fmt.Errorf("设备不存在")
+	}
+	// 2. 执行删除操作
+	result := r.db.WithContext(c).
+		Where("mrid in (?)", mrids).
+		Delete(&tbaseequipment.TBaseEquipment{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *equipmentRepository) Add(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error) {
+	result := r.db.WithContext(c).Create(t)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *equipmentRepository) UpdateEquipment(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error) {
+	*t.UpdatedAt = time.Now().UnixMilli()
+	result := r.db.WithContext(c).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Where("mrid = ?", t.Mrid).
+		Updates(t)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
