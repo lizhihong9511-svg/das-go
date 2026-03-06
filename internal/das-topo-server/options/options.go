@@ -26,6 +26,7 @@ type Options struct {
 	SkywalkingOptions       *genericoptions.SkywalkingOptions      `json:"skywalking" mapstructure:"skywalking"`
 	RocketMQOptions         *rocketmqx.RocketMQOptions             `json:"rocketmq" mapstructure:"rocketmq"`
 	MQTTOptions             *genericoptions.MQTTOptions            `json:"mqtt" mapstructure:"mqtt"`
+	FalkordbOptions         *genericoptions.FalkordbOptions        `json:"falkordb" mapstructure:"falkordb"`
 }
 
 // NewOptions creates a new Options object with default parameters.
@@ -41,6 +42,7 @@ func NewOptions() *Options {
 		SkywalkingOptions:       genericoptions.NewSkywalkingOptions(),
 		RocketMQOptions:         rocketmqx.NewRocketMQOptions(),
 		MQTTOptions:             genericoptions.NewMQTTOptions(),
+		FalkordbOptions:         genericoptions.NewFalkorDBOptions(),
 	}
 
 	return &o

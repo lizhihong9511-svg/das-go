@@ -88,5 +88,9 @@ func (ds *datastore) WithTransaction(fn func(store.Factory) error) error {
 }
 
 func (ds *datastore) TopoGraphRepository() store.TopoGraphRepository {
-	return NewTopoGraphRepository(ds)
+	return newTopoGraphRepository(ds)
+}
+
+func (ds *datastore) FileDirectoryRepository() store.FileDirectoryRepository {
+	return NewFileDirectoryRepository(ds)
 }

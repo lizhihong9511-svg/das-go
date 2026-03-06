@@ -8,12 +8,15 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-topo-server/store"
 	"git.utapp.cn/das-go/internal/das-topo-server/store/database"
+	"git.utapp.cn/das-go/internal/das-topo-server/store/graphdatabase"
 	"git.utapp.cn/das-go/internal/das-topo-server/store/rocketmqclient"
+	"github.com/FalkorDB/falkordb-go/v2"
 )
 
 type Service struct {
 	store    store.Factory
 	mqClient *rocketmqclient.Client // 消息队列客户端
+	graphdb  *falkordb.FalkorDB
 	// 需要的依赖可以继续添加
 	// ...
 }
@@ -24,9 +27,18 @@ func NewService() *Service {
 	return &Service{
 		store:    storeIns,
 		mqClient: mq,
+		graphdb:  graphdatabase.GetGraphDB(),
 	}
 }
 
 func (s *Service) TopoGraphService() TopoGraphService {
 	return newTopoGraphService(s.store.TopoGraphRepository())
+}
+
+func (s *Service) GraphModelService() GraphModelService {
+	return newGraphModelService(s.graphdb)
+}
+
+func (s *Service) FileDirectoryService() FileDirectoryService {
+	return newFileDirectoryService(s.store, s.store.FileDirectoryRepository())
 }

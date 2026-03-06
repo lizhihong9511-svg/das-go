@@ -19,11 +19,16 @@ insecure:
   bind-address: 0.0.0.0 # 绑定的不安全 IP 地址，设置为 0.0.0.0 表示使用全部网络接口，默认为 127.0.0.1
   bind-port: 5000 # 提供非安全认证的监听端口，默认为 8080
 
+falkordb:
+  addr: 192.168.52.189:16380
+  username: ""
+  password: GD5TKExU#Iu2wXm0
+
 
 # 关系型数据库配置
 database:
   database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-  host: 192.168.52.182:5236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+  host: 192.168.52.184:5236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
   username: SYSDBA # MySQL 用户名(建议授权最小权限集)
   password: DM3tKExa#Iu3wAi0 # MySQL 用户密码
   database: das_topo_hb # 系统所用的数据库名

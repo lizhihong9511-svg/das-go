@@ -41,9 +41,12 @@ func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
 		return
 	}
 	list, total, err := ctrl.topoGraphService.GraphPageQuery(c, &topoGraphReq)
+	//err = errors.WithCodeAndMessage(code.ErrBusinessCode, "", "业务错误")
+	err = errors.WithCode(code.ErrBusinessCode, "业务错误")
 	if err != nil {
-		core.WriteResponse(c, err, nil)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
+
 	response.WriteYfkResponse(c, nil, list, response.WithYfkResponsePage(10, int(total)))
 }

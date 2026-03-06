@@ -12,6 +12,7 @@ type Factory interface {
 	GetGORMDB() *gorm.DB
 	WithTransaction(func(Factory) error) error
 	TopoGraphRepository() TopoGraphRepository
+	FileDirectoryRepository() FileDirectoryRepository
 }
 
 // Client 返回仓库层实例
