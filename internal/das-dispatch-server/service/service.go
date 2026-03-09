@@ -26,3 +26,31 @@ func NewService() *Service {
 		mqClient: mq,
 	}
 }
+
+// BalanceConfigService Service工厂的方法，用于创建并返回 BalanceConfigService 实例
+func (s *Service) BalanceConfigService() BalanceConfigService {
+	return newBalanceConfigService(
+		s.store.BalanceConfigRepository(),
+		s.store.BalanceInputRepository(),
+		s.store.BalanceOutputRepository(),
+	)
+}
+
+func (s *Service) ControlAssessService() ControlAssessService {
+	return newControlAssessService(s.store.BalanceControlLogRepository())
+}
+
+// ReactivePowerControlService 创建无功控制服务
+func (s *Service) ReactivePowerControlService() ReactivePowerControlService {
+	return newReactivePowerControlService()
+}
+
+// RunSchemeService 创建线路运行方案服务
+func (s *Service) RunSchemeService() RunSchemeService {
+	return newRunSchemeService()
+}
+
+// LineBalanceService 创建馈线主动平衡服务
+func (s *Service) LineBalanceService() LineBalanceService {
+	return newLineBalanceService()
+}

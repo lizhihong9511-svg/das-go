@@ -36,7 +36,7 @@ func NewApp(basename string) *app.App {
 
 	// 创建一个应用
 	log.Info("开始创建应用...")
-	application := app.NewApp("das-config-server",
+	application := app.NewApp("das-dispatch-server",
 		basename,
 		app.WithOptions(opts),
 		app.WithDescription(commandDesc),

@@ -6,11 +6,15 @@ import (
 
 var client Factory
 
-// Factory defines 定义仓库层接口
+// Factory defines 定义仓库层接口，定义抽象工厂接口（Factory 接口），规定工厂能创建哪些 Repository
 type Factory interface {
 	Close() error
 	GetGORMDB() *gorm.DB
 	WithTransaction(func(Factory) error) error
+	BalanceConfigRepository() BalanceConfigRepository
+	BalanceControlLogRepository() BalanceControlLogRepository
+	BalanceInputRepository() BalanceInputRepository
+	BalanceOutputRepository() BalanceOutputRepository
 }
 
 // Client 返回仓库层实例

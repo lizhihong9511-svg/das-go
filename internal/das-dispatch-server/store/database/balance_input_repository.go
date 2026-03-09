@@ -1,0 +1,50 @@
+package database
+
+import (
+	"context"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
+	"gorm.io/gorm"
+)
+
+// BalanceInputRepository 控制设定输入表 Repository 实现
+type BalanceInputRepository struct {
+	db *gorm.DB
+}
+
+// NewBalanceInputRepository 创建 BalanceInputRepository 实例
+func NewBalanceInputRepository(ds *datastore) *BalanceInputRepository {
+	return &BalanceInputRepository{db: ds.db}
+}
+
+// FindByAreaId 根据区域ID查询输入记录
+func (r *BalanceInputRepository) FindByAreaId(ctx context.Context, areaId string) ([]*api.BalanceInput, error) {
+	var inputs []*api.BalanceInput
+	query := r.db.WithContext(ctx)
+	if areaId != "" {
+		query = query.Where("area_id = ?", areaId)
+	}
+	err := query.Find(&inputs).Error
+	return inputs, err
+}
+
+// Save 保存输入记录
+func (r *BalanceInputRepository) Save(ctx context.Context, input *api.BalanceInput) error {
+	return r.db.WithContext(ctx).Save(input).Error
+}
+
+// GetLatestBalanceInput 查询最新的输入记录
+func (r *BalanceInputRepository) GetLatestBalanceInput(ctx context.Context, areaId string, identifier string) (*api.BalanceInput, error) {
+	var input api.BalanceInput
+	query := r.db.WithContext(ctx)
+	if areaId != "" {
+		query = query.Where("area_id = ?", areaId)
+	}
+	if identifier != "" {
+		query = query.Where("identifier = ?", identifier)
+	}
+	err := query.Order("control_time desc").First(&input).Error
+	if err != nil {
+		return nil, err
+	}
+	return &input, nil
+}

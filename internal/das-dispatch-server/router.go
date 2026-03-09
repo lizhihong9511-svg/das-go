@@ -7,6 +7,7 @@ package das_dispatch_server
 
 import (
 	_ "git.utapp.cn/das-go/api-doc/swagger/das-dispatch-server"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/controller"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -22,6 +23,10 @@ import (
 func initRouter(g *gin.Engine) {
 	installMiddleware(g)
 	installController(g)
+	controller.InstallBalanceConfigRouter(g)
+	controller.InstallControlAssessRouter(g)
+	controller.InstallReactivePowerControlRouter(g)
+	controller.InstallRunSchemeRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

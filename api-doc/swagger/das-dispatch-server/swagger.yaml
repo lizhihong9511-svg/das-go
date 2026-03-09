@@ -1,4 +1,289 @@
+definitions:
+  api.BalanceConfig:
+    properties:
+      allot:
+        allOf:
+        - $ref: '#/definitions/enums.AllotTypeEnum'
+        description: 分配方式
+      areaId:
+        description: 区域id
+        type: string
+      areaName:
+        description: 区域名称
+        type: string
+      id:
+        description: 唯一标识
+        type: string
+      identifier:
+        allOf:
+        - $ref: '#/definitions/enums.IdentifyTypeEnum'
+        description: 标识
+      limitCondition:
+        allOf:
+        - $ref: '#/definitions/enums.ConditionTypeEnum'
+        description: 边界条件
+      limitUnit:
+        description: 边界值单位
+        type: string
+      limitValue:
+        description: 边界值
+        type: number
+      otherInfo:
+        description: 备用
+        type: string
+      parameter:
+        description: 参数（非数据库字段）
+        type: string
+      priorityLevel:
+        allOf:
+        - $ref: '#/definitions/enums.PriorityTypeEnum'
+        description: 优先级
+      regionId:
+        description: 村id
+        type: string
+      runStatus:
+        allOf:
+        - $ref: '#/definitions/enums.StatusTypeEnum'
+        description: 启用状态
+      times:
+        description: 时间段（非数据库字段）
+        type: string
+      type:
+        allOf:
+        - $ref: '#/definitions/enums.AreaTypeEnum'
+        description: 类型
+    type: object
+  enums.AllotTypeEnum:
+    properties:
+      key:
+        type: string
+      value:
+        type: string
+    type: object
+  enums.AreaTypeEnum:
+    properties:
+      description:
+        type: string
+      label:
+        type: string
+    type: object
+  enums.ConditionTypeEnum:
+    enum:
+    - '>'
+    - <
+    - '>='
+    - <=
+    - ==
+    type: string
+    x-enum-comments:
+      ConditionEQ: 等于
+      ConditionGE: 大于
+      ConditionGEEQ: 大于等于
+      ConditionLE: 小于
+      ConditionLEEQ: 小于等于
+    x-enum-descriptions:
+    - 大于
+    - 小于
+    - 大于等于
+    - 小于等于
+    - 等于
+    x-enum-varnames:
+    - ConditionGE
+    - ConditionLE
+    - ConditionGEEQ
+    - ConditionLEEQ
+    - ConditionEQ
+  enums.IdentifyTypeEnum:
+    properties:
+      key:
+        type: string
+      type:
+        type: string
+      value:
+        type: string
+    type: object
+  enums.PriorityTypeEnum:
+    properties:
+      code:
+        type: integer
+      name:
+        type: string
+    type: object
+  enums.StatusTypeEnum:
+    enum:
+    - 投入
+    - 退出
+    type: string
+    x-enum-varnames:
+    - StatusRun
+    - StatusStop
+  response.ApiResult:
+    properties:
+      data:
+        description: Data 返回值（任意类型）
+      message:
+        description: Message 编码对应的文本信息
+        type: string
+      statusCode:
+        description: StatusCode 服务处理结果编码
+        type: integer
+      success:
+        description: Success 请求处理是否成功
+        type: boolean
+    type: object
 info:
   contact: {}
-paths: {}
+paths:
+  /assess/queryActivePower:
+    get:
+      consumes:
+      - application/json
+      description: 根据台区ID获取控制评价信息，包括日控制次数、准确响应率、响应延迟时间、控制精度、投入率、在线率等
+      parameters:
+      - description: 台区ID
+        in: query
+        name: area_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 获取有功控制评价信息
+      tags:
+      - 控制评价管理
+  /assess/queryReactivePower:
+    get:
+      consumes:
+      - application/json
+      description: 根据台区ID获取控制评价信息，包括日控制次数、准确响应率、响应延迟时间、控制精度、投入率、在线率等
+      parameters:
+      - description: 台区ID
+        in: query
+        name: area_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 获取无功控制评价信息
+      tags:
+      - 控制评价管理
+  /balanceConfig/getBalanceConfig:
+    get:
+      consumes:
+      - application/json
+      description: 根据区域ID获取平衡配置信息
+      parameters:
+      - description: 区域ID
+        in: header
+        name: AreaId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 获取平衡配置
+      tags:
+      - 平衡配置管理
+  /balanceConfig/getLastParam:
+    get:
+      consumes:
+      - application/json
+      description: 根据区域ID和区域类型查询最新的平衡配置参数
+      parameters:
+      - description: 区域ID
+        in: query
+        name: areaId
+        required: true
+        type: string
+      - description: 区域类型：Line-线路, Courts-台区, Substation-厂站等，默认为Line
+        in: query
+        name: areaType
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 查询最新主动平衡参数
+      tags:
+      - 平衡配置管理
+  /balanceConfig/saveConfig:
+    post:
+      consumes:
+      - application/json
+      description: 保存控制参数配置列表
+      parameters:
+      - description: 配置列表
+        in: body
+        name: configs
+        required: true
+        schema:
+          items:
+            $ref: '#/definitions/api.BalanceConfig'
+          type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 保存成功
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 保存控制参数
+      tags:
+      - 平衡配置管理
+  /reactive/getCourtsInfo:
+    get:
+      consumes:
+      - application/json
+      description: 根据馈线ID查询该馈线下的台区统计信息
+      parameters:
+      - description: 馈线ID
+        in: query
+        name: lineId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 查询台区统计信息
+      tags:
+      - 无功控制
+  /runScheme/getRunScheme:
+    get:
+      consumes:
+      - application/json
+      description: 根据图形ID获取线路运行方案
+      parameters:
+      - description: 图形ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 获取线路运行方案
+      tags:
+      - 线路运行方案
 swagger: "2.0"
