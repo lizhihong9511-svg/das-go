@@ -15,6 +15,10 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 	topoGraphCtrl := newTopoGraphController(service.NewService().TopoGraphService())
 
 	g.POST("/graphPageQuery", topoGraphCtrl.GraphPageQuery)
+	g.POST("/delGraph", topoGraphCtrl.DelGraph)
+	g.POST("/delGraphs", topoGraphCtrl.DelGraphs)
+	g.POST("/batchImport", topoGraphCtrl.BatchImport)
+
 }
 
 type TopoGraphController struct {
@@ -32,21 +36,102 @@ func newTopoGraphController(srv service.TopoGraphService) *TopoGraphController {
 // @Accept       json
 // @Produce      json
 // @Param        request body api.TopoGraphReq true "查询条件（所有字段均为可选）"
-// @Success      200 {object} core.Response{data=[]api.TopoGraphResp,meta=v1.ListMeta} "查询成功"
+// @Success      200 {object} core.Response{data=[]api.TopoGraphVO,meta=v1.ListMeta} "查询成功"
 // @Router       /topoGraph/graphPageQuery [post]
 func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
-	var topoGraphReq api.TopoGraphReq
-	if err := c.ShouldBindBodyWithJSON(&topoGraphReq); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+	panic("implement me")
+	//var topoGraphReq api.TopoGraphReq
+	//if err := c.ShouldBindBodyWithJSON(&topoGraphReq); err != nil {
+	//	core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+	//	return
+	//}
+	//list, total, err := ctrl.topoGraphService.GraphPageQuery(c, &topoGraphReq)
+	//if err != nil {
+	//	response.WriteDasResponse(c, err, nil)
+	//	return
+	//}
+	//
+	//response.WriteDasResponse(c, nil, list, response.WithYfkResponsePage(10, int(total)))
+}
+
+// DelGraph godoc
+// @Summary      删除图形信息
+// @Description  删除指定的拓扑图信息
+// @Tags         拓扑图管理
+// @Accept       json
+// @Produce      json
+// @Param        request body api.DelGraphDTO true "删除图形请求"
+// @Success      200 {object} core.Response{data=bool}
+// @Router       /topoGraph/delGraph [post]
+func (ctrl *TopoGraphController) DelGraph(c *gin.Context) {
+	var req api.TopoGraphVO
+	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	list, total, err := ctrl.topoGraphService.GraphPageQuery(c, &topoGraphReq)
-	//err = errors.WithCodeAndMessage(code.ErrBusinessCode, "", "业务错误")
-	err = errors.WithCode(code.ErrBusinessCode, "业务错误")
+
+	result, err := ctrl.topoGraphService.DelGraph(c, req)
 	if err != nil {
 		response.WriteYfkResponse(c, err, nil)
 		return
 	}
+	response.WriteYfkResponse(c, nil, result)
+}
 
-	response.WriteYfkResponse(c, nil, list, response.WithYfkResponsePage(10, int(total)))
+// DelGraphs godoc
+// @Summary      批量删除图形信息
+// @Description  批量删除指定的拓扑图信息
+// @Tags         拓扑图管理
+// @Accept       json
+// @Produce      json
+// @Param        request body []string true "图ID列表"
+// @Success      200 {object} core.Response{data=bool}
+// @Router       /topoGraph/delGraphs [post]
+func (ctrl *TopoGraphController) DelGraphs(c *gin.Context) {
+	var graphIds []string
+	if err := c.ShouldBindBodyWithJSON(&graphIds); err != nil {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	result, err := ctrl.topoGraphService.DelGraphs(c, graphIds)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+	response.WriteDasResponse(c, nil, result)
+}
+
+// BatchImport godoc
+// @Summary      批量导入
+// @Description  批量导入拓扑图文件
+// @Tags         拓扑图管理
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        files formData file true "批量文件"
+// @Param        directoryId formData int64 true "目录id"
+// @Param        drawType formData string true "图类型"
+// @Param        toPreHandleSvg formData bool false "预处理svg"
+// @Param        updateBy formData string false "更新人"
+// @Param        isGetCim formData bool false "获取CIM"
+// @Param        isGetSvg formData bool false "获取SVG"
+// @Success      200 {object} core.Response{data=[]string}
+// @Router       /topoGraph/batchImport [post]
+func (ctrl *TopoGraphController) BatchImport(c *gin.Context) {
+	var req api.BatchImportReq
+	if err := c.ShouldBind(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	// 设置默认值
+	if req.UpdateBy == "" {
+		req.UpdateBy = "System"
+	}
+	// 调用service
+	result, err := ctrl.topoGraphService.BatchImport(c, &req)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+	response.WriteDasResponse(c, nil, result)
 }

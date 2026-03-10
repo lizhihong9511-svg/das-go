@@ -71,3 +71,12 @@ type TTopoFile struct {
 func (*TTopoFile) TableName() string {
 	return TableNameTTopoFile
 }
+
+// FileVersionVO 文件版本查询结果VO
+type FileVersionVO struct {
+	// FileType 文件类型
+	FileType string `gorm:"column:file_type"`
+
+	// CurrentVersion 当前版本
+	CurrentVersion int `gorm:"column:current_version"`
+}

@@ -20,7 +20,7 @@ insecure:
   bind-port: 5000 # 提供非安全认证的监听端口，默认为 8080
 
 falkordb:
-  addr: 192.168.52.189:16380
+  addr: 192.168.52.184:6380
   username: ""
   password: GD5TKExU#Iu2wXm0
 
@@ -114,3 +114,6 @@ client:
     # 服务发现配置：同时配置了环境变量REGISTRY_TYPE和这里的service-name才会开启，否则使用对应协议的base-path访问服务
     discovery:
       service-name:
+
+file-sync:
+  local-directory: D://data/graph

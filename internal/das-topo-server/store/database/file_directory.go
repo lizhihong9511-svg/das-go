@@ -13,7 +13,7 @@ type fileDirectoryRepository struct {
 	ds *datastore
 }
 
-func NewFileDirectoryRepository(ds *datastore) store.FileDirectoryRepository {
+func newFileDirectoryRepository(ds *datastore) store.FileDirectoryRepository {
 	return &fileDirectoryRepository{ds: ds}
 }
 
@@ -25,7 +25,7 @@ func (r *fileDirectoryRepository) ListTreeVOs(ctx context.Context) ([]*tfiledire
 		Order("create_time asc").
 		Find(&records).Error
 	if err != nil {
-		return nil, err
+		return nil, errors.WithStack(err)
 	}
 
 	return records, nil
@@ -40,7 +40,7 @@ func (r *fileDirectoryRepository) GetById(ctx context.Context, id int64) (*tfile
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
-		return nil, err
+		return nil, errors.WithStack(err)
 	}
 	return &record, nil
 }
@@ -59,7 +59,7 @@ func (r *fileDirectoryRepository) ExistByParentIdAndName(ctx context.Context, pa
 
 	err := query.Count(&count).Error
 	if err != nil {
-		return false, err
+		return false, errors.WithStack(err)
 	}
 	return count > 0, nil
 }
@@ -67,24 +67,23 @@ func (r *fileDirectoryRepository) ExistByParentIdAndName(ctx context.Context, pa
 func (r *fileDirectoryRepository) UpdateById(ctx context.Context, entity *tfiledirectory.TFileDirectory) (bool, error) {
 	result := r.ds.db.WithContext(ctx).Save(entity)
 	if result.Error != nil {
-		return false, result.Error
+		return false, errors.WithStack(result.Error)
 	}
 	return result.RowsAffected > 0, nil
 }
 func (r *fileDirectoryRepository) Save(ctx context.Context, entity *tfiledirectory.TFileDirectory) (bool, error) {
 	result := r.ds.db.WithContext(ctx).Create(entity)
 	if result.Error != nil {
-		return false, result.Error
+		return false, errors.WithStack(result.Error)
 	}
 	return result.RowsAffected > 0, nil
 }
 func (r *fileDirectoryRepository) RemoveById(ctx context.Context, id int64) (bool, error) {
 	result := r.ds.db.WithContext(ctx).
-		Model(&tfiledirectory.TFileDirectory{}).
 		Where("id = ?", id).
-		Update("del_tag", 1)
+		Delete(&tfiledirectory.TFileDirectory{})
 	if result.Error != nil {
-		return false, result.Error
+		return false, errors.WithStack(result.Error)
 	}
 	return result.RowsAffected > 0, nil
 }
@@ -96,7 +95,7 @@ func (r *fileDirectoryRepository) ExistsByParentId(ctx context.Context, parentId
 		Where("parent_id = ? AND del_tag = ?", parentId, 0).
 		Count(&count).Error
 	if err != nil {
-		return false, err
+		return false, errors.WithStack(err)
 	}
 	return count > 0, nil
 }

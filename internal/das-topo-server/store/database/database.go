@@ -92,5 +92,9 @@ func (ds *datastore) TopoGraphRepository() store.TopoGraphRepository {
 }
 
 func (ds *datastore) FileDirectoryRepository() store.FileDirectoryRepository {
-	return NewFileDirectoryRepository(ds)
+	return newFileDirectoryRepository(ds)
+}
+
+func (ds *datastore) TopoFileRepository() store.TopoFileRepository {
+	return newTopoFileRepository(ds)
 }

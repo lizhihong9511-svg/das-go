@@ -81,7 +81,10 @@ func (s *graphModelService) GenModel(ctx context.Context, graphId string, cimFil
 }
 
 // CleanModel 清理模型
+// 注意: falkordb-go 没有对应的事务，这里并发一旦上来了，非常容易导致错误
+// 这里使用了 TxPipeline 但这里是redis的事务管道不知道是否有效
 func (s *graphModelService) CleanModel(ctx context.Context, graphId string) error {
+	log.Infof("开始清理拓扑模型:[%s]", graphId)
 	graph := s.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH)
 	// 获取该图下的所有节点和不可删除节点
 	query := "MATCH(f:FILE {id:'" + graphId + "'})<-[:FILE_TO]-(n:GRAPH_NODE) " +
@@ -111,8 +114,7 @@ func (s *graphModelService) CleanModel(ctx context.Context, graphId string) erro
 			deleteIds = append(deleteIds, id)
 		}
 	}
-
-	pipe := s.graphdb.Conn.Pipeline()
+	pipe := s.graphdb.Conn.TxPipeline()
 
 	// 删除可删除的节点
 	const BatchSize = 2000

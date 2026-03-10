@@ -6,7 +6,7 @@ import (
 	"log"
 )
 
-const REAL_TIME_GRAPH = "REAL_TIME_GRAPHxxx"
+const REAL_TIME_GRAPH = "REAL_TIME_GRAPH"
 
 var graphDB *falkordb.FalkorDB
 

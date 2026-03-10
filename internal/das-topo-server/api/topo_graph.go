@@ -1,0 +1,144 @@
+package api
+
+import (
+	"git.utapp.cn/das-go/internal/das-topo-server/enums"
+	"git.utapp.cn/das-go/internal/das-topo-server/model/das-topo-hb/ttopograph"
+	matev1 "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/meta/v1"
+	"mime/multipart"
+	"strconv"
+	"time"
+)
+
+// TopoGraphVO 拓扑图视图对象
+// @Description 拓扑图查询响应对象，包含图形基本信息、状态、版本等
+// TopoGraphVO 拓扑图形VO（前端展示用）
+type TopoGraphVO struct {
+	// ID 拓扑图唯一标识
+	ID string `json:"id" example:"10001"`
+
+	// GraphName 图形名称
+	GraphName string `json:"graphName" example:"110kV变电站主接线图"`
+
+	// CurrentVersion 当前版本号
+	CurrentVersion int `json:"currentVersion" example:"3"`
+
+	// DirectoryID 所属目录ID
+	DirectoryID string `json:"directoryId" example:"12345"`
+
+	// GraphStatus 图状态
+	GraphStatus string `json:"graphStatus" example:"GENERATED_SUCCEED"`
+
+	// GraphStatusDesc 图状态中文描述
+	GraphStatusDesc string `json:"graphStatusDesc,omitempty" example:"生成模型成功"`
+
+	// UpdateBy 最后更新人
+	UpdateBy string `json:"updateBy,omitempty" example:"张三"`
+
+	// AutoFlag 自动成图标志：1表示自动成图生成，0表示传统方式
+	AutoFlag int `json:"autoFlag" example:"1"`
+
+	// DrawType 图类型
+	DrawType string `json:"drawType,omitempty" example:"SUBSTATION"`
+
+	// DrawTypeDesc 图类型中文描述
+	DrawTypeDesc string `json:"drawTypeDesc,omitempty" example:"变电站"`
+
+	// ModelFailureReason 生成模型失败原因
+	ModelFailureReason string `json:"modelFailureReason,omitempty" example:"数据不完整"`
+
+	// CreateTime 创建时间
+	CreateTime time.Time `json:"createTime" example:"2024-01-15T09:30:00+08:00"`
+
+	// UpdateTime 最后更新时间
+	UpdateTime time.Time `json:"updateTime" example:"2024-02-20T14:22:00+08:00"`
+}
+
+func (v *TopoGraphVO) FromModel(model *ttopograph.TTopoGraph) *TopoGraphVO {
+	v.ID = strconv.FormatInt(model.ID, 10)
+	v.GraphName = model.GraphName
+	v.CurrentVersion = int(model.CurrentVersion.Int64)
+	v.DirectoryID = strconv.FormatInt(model.DirectoryID.Int64, 10)
+	v.UpdateBy = model.UpdateBy.String
+	v.ModelFailureReason = model.ModelFailureReason.String
+	v.AutoFlag = int(model.AutoFlag.Int64)
+
+	// 状态枚举转换
+	if model.GraphStatus.Valid {
+		status := enums.GraphStatus(model.GraphStatus.String)
+		v.GraphStatus = string(status)
+		v.GraphStatusDesc = status.Desc()
+	}
+
+	// 图类型枚举转换
+	if model.DrawType.Valid {
+		drawType := enums.DrawType(model.DrawType.String)
+		v.DrawType = string(drawType)
+		v.DrawTypeDesc = drawType.Desc()
+	}
+
+	// 时间处理
+	v.CreateTime = model.CreateTime.Time
+	v.UpdateTime = model.UpdateTime.Time
+
+	return v
+}
+
+// TopoGraphReq 拓扑图分页查询请求
+// @Description 拓扑图分页查询请求参数，所有字段均为可选
+type TopoGraphReq struct {
+	// GraphName 图形名称，支持模糊查询
+	GraphName *string `json:"graphName" example:"变电站主接线图"`
+
+	// DirectoryID 目录ID，用于筛选指定目录下的拓扑图
+	DirectoryID *string `json:"directoryId" example:"12345"`
+
+	// GraphStatus 图状态
+	// 可选值：UN_GEN(模型未生成)、CLEANING(模型清理中)、IN_CHANGING_VERSION(切换版本中)、
+	// GENERATING(正在生成模型)、GENERATED_SUCCEED(生成模型成功)、GENERATED_FAIL(生成模型失败)
+	GraphStatus *enums.GraphStatus `json:"graphStatus" example:"GENERATED_SUCCEED"`
+
+	// 分页参数
+	matev1.PageNoAndPageSizeQuery
+}
+
+// BatchImportReq 批量导入请求参数
+type BatchImportReq struct {
+	Files          []*multipart.FileHeader `form:"files" binding:"required"`
+	DirectoryID    int64                   `form:"directoryId" binding:"required"`
+	DrawType       string                  `form:"drawType" binding:"required"`
+	ToPreHandleSvg bool                    `form:"toPreHandleSvg"`
+	UpdateBy       string                  `form:"updateBy"`
+	IsGetCim       *bool                   `form:"isGetCim"`
+	IsGetSvg       *bool                   `form:"isGetSvg"`
+}
+
+// GetIsGetCim 获取IsGetCim，默认true
+func (r *BatchImportReq) GetIsGetCim() bool {
+	if r.IsGetCim == nil {
+		return true
+	}
+	return *r.IsGetCim
+}
+
+// GetIsGetSvg 获取IsGetSvg，默认true
+func (r *BatchImportReq) GetIsGetSvg() bool {
+	if r.IsGetSvg == nil {
+		return true
+	}
+	return *r.IsGetSvg
+}
+
+// SimpleGraphFileInfoVO 简单图形文件信息VO
+type SimpleGraphFileInfoVO struct {
+	// FileName 带后缀的文件名
+	FileName string `json:"fileName"`
+
+	// TopoFileType 对应的拓扑文件类型
+	TopoFileType enums.TopoFileTypeEnum `json:"topoFileType"`
+
+	// Suffix 文件后缀
+	Suffix string `json:"suffix"`
+
+	// File 对应文件
+	File *multipart.FileHeader `json:"-"`
+}

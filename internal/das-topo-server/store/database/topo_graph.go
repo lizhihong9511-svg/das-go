@@ -6,7 +6,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-topo-server/api"
 	"git.utapp.cn/das-go/internal/das-topo-server/model/das-topo-hb/ttopograph"
 	"git.utapp.cn/das-go/internal/das-topo-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/utilx/idutil"
 	"gorm.io/gorm"
 )
 
@@ -43,7 +45,7 @@ func (r *topoGraphRepository) Page(ctx context.Context, filter *api.TopoGraphReq
 		Offset(pageConf.Offset).
 		Order("update_time desc").
 		Find(&records).Error; err != nil {
-		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+		return nil, 0, errors.WithStack(err)
 	}
 	return records, total, nil
 }
@@ -51,10 +53,67 @@ func (r *topoGraphRepository) CountByDirectoryId(ctx context.Context, directoryI
 	var count int64
 	err := r.db.WithContext(ctx).
 		Model(&ttopograph.TTopoGraph{}).
-		Where("directory_id = ? AND del_tag = ?", directoryId, 0).
+		Where("directory_id = ?", directoryId).
 		Count(&count).Error
 	if err != nil {
-		return 0, err
+		return 0, errors.WithStack(err)
 	}
 	return count, nil
+}
+
+func (r *topoGraphRepository) DelGraph(ctx context.Context, graphId int64) (bool, error) {
+	result := r.db.WithContext(ctx).
+		Where("id = ?", graphId).
+		Delete(&ttopograph.TTopoGraph{})
+	if result.Error != nil {
+		return false, errors.WithStack(result.Error)
+	}
+	return result.RowsAffected > 0, nil
+}
+
+func (r *topoGraphRepository) DelGraphs(ctx context.Context, graphIds []string) (bool, error) {
+	result := r.db.WithContext(ctx).
+		Where("id IN ?", graphIds).
+		Delete(&ttopograph.TTopoGraph{})
+	if result.Error != nil {
+		return false, errors.WithStack(result.Error)
+	}
+	return result.RowsAffected > 0, nil
+}
+
+func (r *topoGraphRepository) GetByGraphName(ctx context.Context, graphName string) (*ttopograph.TTopoGraph, error) {
+	var list []*ttopograph.TTopoGraph
+	err := r.db.WithContext(ctx).
+		Where("graph_name = ?", graphName).
+		Find(&list).Error
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if len(list) == 0 {
+		return nil, nil
+	}
+	return list[0], nil
+}
+
+func (r *topoGraphRepository) UpdateById(ctx context.Context, entity *ttopograph.TTopoGraph) (bool, error) {
+	result := r.db.WithContext(ctx).
+		Model(&ttopograph.TTopoGraph{}).
+		Where("id = ?", entity.ID).
+		Updates(entity)
+
+	if result.Error != nil {
+		return false, errors.WithStack(result.Error)
+	}
+	return result.RowsAffected > 0, nil
+}
+
+func (r *topoGraphRepository) Save(ctx context.Context, entity *ttopograph.TTopoGraph) (bool, error) {
+	if entity.ID == 0 {
+		entity.ID = int64(idutil.GetIntID())
+	}
+	result := r.db.WithContext(ctx).Create(entity)
+	if result.Error != nil {
+		return false, errors.WithStack(result.Error)
+	}
+	return result.RowsAffected > 0, nil
 }

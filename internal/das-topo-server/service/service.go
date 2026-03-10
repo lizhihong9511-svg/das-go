@@ -32,7 +32,7 @@ func NewService() *Service {
 }
 
 func (s *Service) TopoGraphService() TopoGraphService {
-	return newTopoGraphService(s.store.TopoGraphRepository())
+	return newTopoGraphService(s.store, s.store.TopoGraphRepository(), s.GraphModelService(), s.TopoFileService())
 }
 
 func (s *Service) GraphModelService() GraphModelService {
@@ -41,4 +41,8 @@ func (s *Service) GraphModelService() GraphModelService {
 
 func (s *Service) FileDirectoryService() FileDirectoryService {
 	return newFileDirectoryService(s.store, s.store.FileDirectoryRepository())
+}
+
+func (s *Service) TopoFileService() TopoFileService {
+	return newTopoFileService(s.store.TopoFileRepository())
 }
