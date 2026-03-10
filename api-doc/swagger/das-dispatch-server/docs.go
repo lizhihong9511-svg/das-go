@@ -14,7 +14,441 @@ const docTemplate = `{
     },
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
-    "paths": {}
+    "paths": {
+        "/assess/queryActivePower": {
+            "get": {
+                "description": "根据台区ID获取控制评价信息，包括日控制次数、准确响应率、响应延迟时间、控制精度、投入率、在线率等",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "控制评价管理"
+                ],
+                "summary": "获取有功控制评价信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "台区ID",
+                        "name": "area_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/assess/queryReactivePower": {
+            "get": {
+                "description": "根据台区ID获取控制评价信息，包括日控制次数、准确响应率、响应延迟时间、控制精度、投入率、在线率等",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "控制评价管理"
+                ],
+                "summary": "获取无功控制评价信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "台区ID",
+                        "name": "area_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/balanceConfig/getBalanceConfig": {
+            "get": {
+                "description": "根据区域ID获取平衡配置信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "平衡配置管理"
+                ],
+                "summary": "获取平衡配置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "区域ID",
+                        "name": "AreaId",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/balanceConfig/getLastParam": {
+            "get": {
+                "description": "根据区域ID和区域类型查询最新的平衡配置参数",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "平衡配置管理"
+                ],
+                "summary": "查询最新主动平衡参数",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "区域ID",
+                        "name": "areaId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "区域类型：Line-线路, Courts-台区, Substation-厂站等，默认为Line",
+                        "name": "areaType",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/balanceConfig/saveConfig": {
+            "post": {
+                "description": "保存控制参数配置列表",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "平衡配置管理"
+                ],
+                "summary": "保存控制参数",
+                "parameters": [
+                    {
+                        "description": "配置列表",
+                        "name": "configs",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/api.BalanceConfig"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/reactive/getCourtsInfo": {
+            "get": {
+                "description": "根据馈线ID查询该馈线下的台区统计信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "无功控制"
+                ],
+                "summary": "查询台区统计信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "馈线ID",
+                        "name": "lineId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/runScheme/getRunScheme": {
+            "get": {
+                "description": "根据图形ID获取线路运行方案",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "线路运行方案"
+                ],
+                "summary": "获取线路运行方案",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图形ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "api.BalanceConfig": {
+            "type": "object",
+            "properties": {
+                "allot": {
+                    "description": "分配方式",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.AllotTypeEnum"
+                        }
+                    ]
+                },
+                "areaId": {
+                    "description": "区域id",
+                    "type": "string"
+                },
+                "areaName": {
+                    "description": "区域名称",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "唯一标识",
+                    "type": "string"
+                },
+                "identifier": {
+                    "description": "标识",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.IdentifyTypeEnum"
+                        }
+                    ]
+                },
+                "limitCondition": {
+                    "description": "边界条件",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.ConditionTypeEnum"
+                        }
+                    ]
+                },
+                "limitUnit": {
+                    "description": "边界值单位",
+                    "type": "string"
+                },
+                "limitValue": {
+                    "description": "边界值",
+                    "type": "number"
+                },
+                "otherInfo": {
+                    "description": "备用",
+                    "type": "string"
+                },
+                "parameter": {
+                    "description": "参数（非数据库字段）",
+                    "type": "string"
+                },
+                "priorityLevel": {
+                    "description": "优先级",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.PriorityTypeEnum"
+                        }
+                    ]
+                },
+                "regionId": {
+                    "description": "村id",
+                    "type": "string"
+                },
+                "runStatus": {
+                    "description": "启用状态",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.StatusTypeEnum"
+                        }
+                    ]
+                },
+                "times": {
+                    "description": "时间段（非数据库字段）",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.AreaTypeEnum"
+                        }
+                    ]
+                }
+            }
+        },
+        "enums.AllotTypeEnum": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "enums.AreaTypeEnum": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                }
+            }
+        },
+        "enums.ConditionTypeEnum": {
+            "type": "string",
+            "enum": [
+                "\u003e",
+                "\u003c",
+                "\u003e=",
+                "\u003c=",
+                "=="
+            ],
+            "x-enum-comments": {
+                "ConditionEQ": "等于",
+                "ConditionGE": "大于",
+                "ConditionGEEQ": "大于等于",
+                "ConditionLE": "小于",
+                "ConditionLEEQ": "小于等于"
+            },
+            "x-enum-descriptions": [
+                "大于",
+                "小于",
+                "大于等于",
+                "小于等于",
+                "等于"
+            ],
+            "x-enum-varnames": [
+                "ConditionGE",
+                "ConditionLE",
+                "ConditionGEEQ",
+                "ConditionLEEQ",
+                "ConditionEQ"
+            ]
+        },
+        "enums.IdentifyTypeEnum": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "enums.PriorityTypeEnum": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "enums.StatusTypeEnum": {
+            "type": "string",
+            "enum": [
+                "投入",
+                "退出"
+            ],
+            "x-enum-varnames": [
+                "StatusRun",
+                "StatusStop"
+            ]
+        },
+        "response.ApiResult": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Data 返回值（任意类型）"
+                },
+                "message": {
+                    "description": "Message 编码对应的文本信息",
+                    "type": "string"
+                },
+                "statusCode": {
+                    "description": "StatusCode 服务处理结果编码",
+                    "type": "integer"
+                },
+                "success": {
+                    "description": "Success 请求处理是否成功",
+                    "type": "boolean"
+                }
+            }
+        }
+    }
 }`
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it

@@ -87,6 +87,26 @@ func (ds *datastore) WithTransaction(fn func(store.Factory) error) error {
 	})
 }
 
-func (ds *datastore) TopoGraphRepository() store.TopoGraphRepository {
-	return NewTopoGraphRepository(ds)
+// BalanceConfigRepository 实现store.go中 Factory 接口
+func (ds *datastore) BalanceConfigRepository() store.BalanceConfigRepository {
+	return NewBalanceConfigRepository(ds)
+}
+
+func (ds *datastore) BalanceControlLogRepository() store.BalanceControlLogRepository {
+	return NewBalanceControlLogRepository(ds)
+}
+
+// BalanceInputRepository 实现store.go中 Factory 接口
+func (ds *datastore) BalanceInputRepository() store.BalanceInputRepository {
+	return NewBalanceInputRepository(ds)
+}
+
+// BalanceOutputRepository 实现store.go中 Factory 接口
+func (ds *datastore) BalanceOutputRepository() store.BalanceOutputRepository {
+	return NewBalanceOutputRepository(ds)
+}
+
+// BalanceManagerRepository 实现store.go中 Factory 接口
+func (ds *datastore) BalanceManagerRepository() BalanceManagerRepository {
+	return NewBalanceManagerRepository(ds.db)
 }
