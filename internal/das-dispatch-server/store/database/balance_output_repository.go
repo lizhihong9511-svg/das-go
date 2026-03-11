@@ -45,3 +45,22 @@ func (r *BalanceOutputRepository) GetBalanceOutputs(ctx context.Context, areaId 
 	err := query.Find(&outputs).Error
 	return outputs, err
 }
+
+// ListByControlManageId 根据控制管理ID查询输出记录
+func (r *BalanceOutputRepository) ListByControlManageId(ctx context.Context, controlManageId string) ([]*api.BalanceOutput, error) {
+	var outputs []*api.BalanceOutput
+	query := r.db.WithContext(ctx)
+	if controlManageId != "" {
+		query = query.Where("control_manage_id = ?", controlManageId)
+	}
+	err := query.Find(&outputs).Error
+	return outputs, err
+}
+
+// BatchSave 批量保存输出记录
+func (r *BalanceOutputRepository) BatchSave(ctx context.Context, outputs []*api.BalanceOutput) error {
+	if len(outputs) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).Create(outputs).Error
+}

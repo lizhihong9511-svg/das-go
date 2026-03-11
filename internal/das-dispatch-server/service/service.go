@@ -33,6 +33,7 @@ func (s *Service) BalanceConfigService() BalanceConfigService {
 		s.store.BalanceConfigRepository(),
 		s.store.BalanceInputRepository(),
 		s.store.BalanceOutputRepository(),
+		s.store.BalanceManagerRepository(),
 	)
 }
 
@@ -53,4 +54,15 @@ func (s *Service) RunSchemeService() RunSchemeService {
 // LineBalanceService 创建馈线主动平衡服务
 func (s *Service) LineBalanceService() LineBalanceService {
 	return newLineBalanceService()
+}
+
+// CourtsBalanceService 创建台区平衡服务
+func (s *Service) CourtsBalanceService() CourtsBalanceService {
+	return newCourtsBalanceService(
+		s.store.BalanceManagerRepository(),
+		s.store.BalanceConfigRepository(),
+		s.store.BalanceInputRepository(),
+		s.store.BalanceOutputRepository(),
+		NewActiveBalanceService(),
+	)
 }

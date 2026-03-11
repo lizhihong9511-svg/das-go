@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
@@ -12,8 +13,6 @@ import (
 
 // BalanceConfigService 主动平衡配置服务接口
 type BalanceConfigService interface {
-	// GetBalanceConfig 获取所有配置（保留原有方法）
-	//GetBalanceConfig() ([]*api.BalanceConfig, error)
 
 	// GetConfigByAreaId 根据区域ID获取配置列表
 	GetConfigByAreaId(ctx context.Context, areaId string) ([]*api.BalanceConfig, error)
@@ -21,23 +20,25 @@ type BalanceConfigService interface {
 	// SaveConfig 保存控制参数配置
 	SaveConfig(ctx context.Context, configs []*api.BalanceConfig, regionId string) error
 
-	// GetLastParam 查询最新主动平衡参数
-	GetLastParam(ctx context.Context, areaId string, areaType enums.AreaTypeEnum) (*api.BalanceParamVo, error)
+	// GetCourtsLastParam 查询台区最新主动平衡参数
+	GetCourtsLastParam(ctx context.Context, areaId string) (*api.BalanceParamVo, error)
 }
 
 // balanceConfigService 实现类
 type balanceConfigService struct {
-	configRepo store.BalanceConfigRepository
-	inputRepo  store.BalanceInputRepository
-	outputRepo store.BalanceOutputRepository
+	configRepo         store.BalanceConfigRepository
+	inputRepo          store.BalanceInputRepository
+	outputRepo         store.BalanceOutputRepository
+	balanceManagerRepo store.BalanceManagerRepository
 }
 
 // NewBalanceConfigService 创建主动平衡配置服务
-func newBalanceConfigService(configRepo store.BalanceConfigRepository, inputRepo store.BalanceInputRepository, outputRepo store.BalanceOutputRepository) BalanceConfigService {
+func newBalanceConfigService(configRepo store.BalanceConfigRepository, inputRepo store.BalanceInputRepository, outputRepo store.BalanceOutputRepository, balanceManagerRepo store.BalanceManagerRepository) BalanceConfigService {
 	return &balanceConfigService{
-		configRepo: configRepo,
-		inputRepo:  inputRepo,
-		outputRepo: outputRepo,
+		configRepo:         configRepo,
+		inputRepo:          inputRepo,
+		outputRepo:         outputRepo,
+		balanceManagerRepo: balanceManagerRepo,
 	}
 }
 
@@ -56,49 +57,111 @@ func (s *balanceConfigService) SaveConfig(ctx context.Context, configs []*api.Ba
 		return nil
 	}
 	for _, config := range configs {
-		config.RegionID = regionId
+		config.RegionId = regionId
 	}
 	return s.configRepo.SaveConfig(ctx, configs)
 }
 
-// GetLastParam 查询最新主动平衡参数
-// 根据区域ID和区域类型查询最新的平衡配置参数
-func (s *balanceConfigService) GetLastParam(ctx context.Context, areaId string, areaType enums.AreaTypeEnum) (*api.BalanceParamVo, error) {
-	// 参数校验
-	if strings.TrimSpace(areaId) == "" {
-		return nil, fmt.Errorf("缺少请求参数areaId")
+// GetCourtsLastParam 获取台区的最新参数
+// 方法作用：查询台区的最新平衡参数，参考getLineLastParam逻辑，使用BalanceManager判断查询最新或历史数据
+// 必要性：为台区提供与线路一致的参数查询机制，支持管理器状态判断和时间间隔控制
+func (s *balanceConfigService) GetCourtsLastParam(ctx context.Context, courtsId string) (*api.BalanceParamVo, error) {
+	paramVo := &api.BalanceParamVo{}
+
+	if strings.TrimSpace(courtsId) == "" {
+		return nil, fmt.Errorf("缺少请求参数courtsId")
 	}
 
-	// 根据区域类型分发处理
-	switch areaType {
-	case enums.AreaTypeLine:
-		return s.getLastParamPlus(ctx, areaId, areaType)
-	case enums.AreaTypeCourts, enums.AreaTypeNetwork:
-		return s.getCourtsLastParam(ctx, areaId, areaType)
-	default:
-		return nil, fmt.Errorf("不支持的业务AreaType")
+	// 查询管理表的状态
+	balanceManager, err := s.balanceManagerRepo.QueryLastManager(ctx, courtsId)
+	if err != nil {
+		return nil, fmt.Errorf("查询管理记录失败: %w", err)
 	}
+
+	if balanceManager != nil && balanceManager.ManagerProcessStatus != enums.ManagerStatusCompleted {
+		paramVo.BalanceDispatchType = balanceManager.BalanceDispatchType
+		paramVo.ManageID = balanceManager.ID
+	}
+
+	// 判断是否查询最新数据
+	queryLast := balanceManager == nil ||
+		balanceManager.BalanceStatus == enums.BalanceStatusHasBalance ||
+		balanceManager.ManagerProcessStatus == enums.ManagerStatusCompleted
+
+	if balanceManager != nil && !queryLast {
+		calTime := balanceManager.UpdateTime
+		if calTime.IsZero() {
+			calTime = balanceManager.CreateTime
+		}
+
+		if !calTime.IsZero() {
+			timeInterval := int(time.Since(calTime).Minutes())
+
+			// 上一次不平衡 -> 手动刷新 -> 新建了manager 超过2分钟，重新计算
+			needToClearManager := timeInterval >= 2 &&
+				balanceManager.BalanceStatus == enums.BalanceStatusNoBalance &&
+				balanceManager.ManagerProcessStatus == enums.ManagerStatusPending
+
+			if needToClearManager {
+				err := s.balanceManagerRepo.ClearBalanceManager(ctx, balanceManager.ID)
+				if err != nil {
+					return nil, err
+				}
+				queryLast = true
+			} else if timeInterval >= 5 {
+				// 判断是否超过5分钟，超过五分钟才查最新
+				queryLast = true
+			}
+		} else {
+			queryLast = true
+		}
+	}
+
+	if queryLast {
+		// 查询最新的 - 调用核心计算方法，但不生成BalanceManager记录
+		calcResult, err := s.doCalcCourts(ctx, courtsId)
+		if err != nil {
+			return nil, fmt.Errorf("计算台区平衡参数失败: %w", err)
+		}
+		if calcResult != nil {
+			paramVo.AreaName = calcResult.AreaName
+			paramVo.Inputs = calcResult.Inputs
+			paramVo.Counts = calcResult.Counts
+			paramVo.Outputs = calcResult.Outputs
+		}
+	} else {
+		// 查询历史数据
+		s.getHistoryCourtsParam(ctx, paramVo, balanceManager)
+	}
+
+	return paramVo, nil
 }
 
-// getCourtsLastParam 获取台区的最新参数
-func (s *balanceConfigService) getCourtsLastParam(ctx context.Context, areaId string, areaType enums.AreaTypeEnum) (*api.BalanceParamVo, error) {
+// doCalcCourts 台区主动平衡核心计算方法
+// 方法作用：计算台区平衡参数，不生成BalanceManager记录
+// 必要性：被getCourtsLastParamPlus调用，分离计算逻辑和记录生成逻辑
+func (s *balanceConfigService) doCalcCourts(ctx context.Context, courtsId string) (*api.BalanceParamVo, error) {
 	paramVo := &api.BalanceParamVo{}
 
 	// 1、查询主动平衡目标参数
-	configList, err := s.configRepo.GetBalanceConfig(ctx, areaId, "RUN")
+	configList, err := s.configRepo.GetBalanceConfig(ctx, courtsId, "RUN")
 	if err != nil {
-		return nil, fmt.Errorf("get balance config failed: %w", err)
+		return nil, fmt.Errorf("查询平衡配置失败: %w", err)
 	}
+
 	if len(configList) == 0 {
 		return paramVo, nil
 	}
 
-	// 2、查询主动平衡输入参数
 	paramVo.AreaName = configList[0].AreaName
 
-	// 构建输入参数列表
+	// 2、查询主动平衡输入参数
 	inputVoList := make([]*api.BalanceInputVo, 0)
 	for _, config := range configList {
+		if config.Identifier.Key == "" {
+			continue
+		}
+
 		vo := &api.BalanceInputVo{
 			Identifier:     config.Identifier,
 			PriorityLevel:  config.PriorityLevel,
@@ -108,7 +171,7 @@ func (s *balanceConfigService) getCourtsLastParam(ctx context.Context, areaId st
 		}
 
 		// 查询当前控制目标的最新值
-		input, err := s.inputRepo.GetLatestBalanceInput(ctx, areaId, config.Identifier.Key)
+		input, err := s.inputRepo.GetLatestBalanceInput(ctx, courtsId, config.Identifier.Key)
 		if err == nil && input != nil {
 			vo.RealValue = fmt.Sprintf("%.2f", input.RealValue)
 			vo.ControlValue = input.ControlValue
@@ -119,7 +182,7 @@ func (s *balanceConfigService) getCourtsLastParam(ctx context.Context, areaId st
 	paramVo.Inputs = inputVoList
 
 	// 3、查询主动平衡输出参数
-	outputList, err := s.outputRepo.FindByAreaId(ctx, areaId)
+	outputList, err := s.outputRepo.FindByAreaId(ctx, courtsId)
 	if err != nil {
 		return nil, err
 	}
@@ -128,79 +191,38 @@ func (s *balanceConfigService) getCourtsLastParam(ctx context.Context, areaId st
 	return paramVo, nil
 }
 
-// getLastParamPlus 获取线路最新参数增强版
-func (s *balanceConfigService) getLastParamPlus(ctx context.Context, areaId string, areaType enums.AreaTypeEnum) (*api.BalanceParamVo, error) {
-	paramVo := &api.BalanceParamVo{}
-
-	if strings.TrimSpace(areaId) == "" {
-		return nil, fmt.Errorf("缺少请求参数areaId")
-	}
-
-	// 1、查询主动平衡目标参数
-	configList, err := s.configRepo.GetBalanceConfig(ctx, areaId, "RUN")
+// getHistoryCourtsParam 获取台区历史参数
+func (s *balanceConfigService) getHistoryCourtsParam(ctx context.Context, paramVo *api.BalanceParamVo, balanceManager *api.BalanceManager) {
+	// 查询输入参数
+	inputList, err := s.inputRepo.ListByControlManageId(ctx, balanceManager.ID)
 	if err != nil {
-		return nil, fmt.Errorf("get balance config failed: %w", err)
-	}
-	if len(configList) == 0 {
-		return paramVo, nil
-	}
-
-	paramVo.AreaName = configList[0].AreaName
-
-	// 收集标识列表
-	identifiers := make([]string, 0)
-	for _, config := range configList {
-		identifiers = append(identifiers, config.Identifier.Key)
-	}
-
-	// 查询每个标识的最新输入
-	inputList := make([]*api.BalanceInput, 0)
-	for _, identify := range identifiers {
-		one, err := s.inputRepo.GetLatestBalanceInput(ctx, areaId, identify)
-		if err == nil && one != nil {
-			inputList = append(inputList, one)
-		}
-	}
-
-	// 构建配置映射
-	keyMap := make(map[string]*api.BalanceConfig)
-	for _, config := range configList {
-		keyMap[config.Identifier.Key] = config
+		return
 	}
 
 	inputVoList := make([]*api.BalanceInputVo, 0)
 	var counts float32 = 0
-	for _, balanceInput := range inputList {
-		config := keyMap[balanceInput.Identifier.Key]
-		if config == nil {
-			continue
-		}
+	for _, input := range inputList {
 		vo := &api.BalanceInputVo{
-			Identifier:     balanceInput.Identifier,
-			PriorityLevel:  config.PriorityLevel,
-			LimitCondition: config.LimitCondition,
-			LimitValue:     config.LimitValue,
-			LimitUnit:      config.LimitUnit,
+			Identifier:     input.Identifier,
+			PriorityLevel:  input.PriorityLevel,
+			LimitCondition: input.LimitCondition,
+			LimitValue:     input.LimitValue,
+			LimitUnit:      input.LimitUnit,
+			ControlValue:   input.ControlValue,
 		}
-
-		value := balanceInput.RealValue
-		vo.RealValue = fmt.Sprintf("%.2f%s", value, config.LimitUnit)
+		if input.RealValue != 0 {
+			vo.RealValue = fmt.Sprintf("%.2f", input.RealValue)
+		}
+		counts += input.ControlValue
 		inputVoList = append(inputVoList, vo)
-
-		counts += balanceInput.ControlValue
 	}
-
 	paramVo.Inputs = inputVoList
 	paramVo.Counts = counts
 
-	// 3、查询主动平衡输出参数
-	if len(inputList) > 0 {
-		outputList, err := s.outputRepo.GetBalanceOutputs(ctx, areaId, inputList[0].ControlManageID)
-		if err != nil {
-			return nil, err
-		}
-		paramVo.Outputs = outputList
+	// 查询输出参数
+	outputList, err := s.outputRepo.ListByControlManageId(ctx, balanceManager.ID)
+	if err != nil {
+		return
 	}
-
-	return paramVo, nil
+	paramVo.Outputs = outputList
 }

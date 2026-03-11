@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"gorm.io/gorm"
 )
 
@@ -46,6 +47,28 @@ func (r *BalanceConfigRepository) GetBalanceConfig(ctx context.Context, areaId s
 	if runStatus != "" {
 		query = query.Where("run_status = ?", runStatus)
 	}
+	err := query.Find(&configs).Error
+	return configs, err
+}
+
+// ListByAreaIdAndType 根据区域ID、区域类型和运行状态查询配置
+func (r *BalanceConfigRepository) ListByAreaIdAndType(ctx context.Context, areaId string, areaType enums.AreaTypeEnum, runStatus enums.StatusTypeEnum) ([]*api.BalanceConfig, error) {
+	var configs []*api.BalanceConfig
+	query := r.db.WithContext(ctx)
+	if areaId != "" {
+		query = query.Where("area_id = ?", areaId)
+	}
+	query = query.Where("type = ?", areaType.Label)
+	query = query.Where("run_status = ?", string(runStatus))
+	err := query.Find(&configs).Error
+	return configs, err
+}
+
+// ListByRunStatus 根据运行状态查询所有配置（用于定时任务）
+func (r *BalanceConfigRepository) ListByRunStatus(ctx context.Context, runStatus enums.StatusTypeEnum) ([]*api.BalanceConfig, error) {
+	var configs []*api.BalanceConfig
+	query := r.db.WithContext(ctx)
+	query = query.Where("run_status = ?", string(runStatus))
 	err := query.Find(&configs).Error
 	return configs, err
 }

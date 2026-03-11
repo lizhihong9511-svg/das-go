@@ -88,6 +88,22 @@ skywalking:
   enable-type: 0 # 开关：0：完全关闭；1：打印到本地控制台；2：实际调用链路追踪服务
   addr:  # 服务地址
 
+# 定时任务配置
+scheduled-task:
+  enable: true  # 是否启用定时任务
+  # 线路平衡计算 cron 表达式（默认每5分钟）
+  line-balance-cron: "0 */5 * * * *"
+  # 台区平衡计算 cron 表达式（默认每5分钟）
+  courts-balance-cron: "0 */5 * * * *"
+  # 主动平衡计算 cron 表达式（默认每15分钟）
+  balance-cron: "0 */15 * * * *"
+  # 夜间储能放电 cron 表达式（默认每天22:00）
+  storage-discharge-cron: "0 0 22 * * *"
+  # 白天储能充电 cron 表达式（默认每天16:00）
+  storage-charge-cron: "0 0 16 * * *"
+  # 清除缓存 cron 表达式（默认每天02:00）
+  clear-cache-cron: "0 0 2 * * *"
+
 # 发送请求客户端配置
 # 部署到生产环境建议使用**服务名+内部端口**作为地址
 client:

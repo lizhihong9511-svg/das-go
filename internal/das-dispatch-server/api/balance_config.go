@@ -9,7 +9,7 @@ import (
 TableName() 方法 对应 @TableName
 gorm:"primaryKey" 对应 @TableId
 gorm:"-" 对应 @TableField(exist = false)
- */
+*/
 
 // BalanceConfig 控制设定参数配置表
 type BalanceConfig struct {
@@ -41,13 +41,13 @@ type BalanceConfig struct {
 	RunStatus enums.StatusTypeEnum `json:"runStatus" gorm:"column:run_status"`
 
 	// 区域id
-	AreaID string `json:"areaId" gorm:"column:area_id"`
+	AreaId string `json:"areaId" gorm:"column:area_id"`
 
 	// 区域名称
 	AreaName string `json:"areaName" gorm:"column:area_name"`
 
 	// 村id
-	RegionID string `json:"regionId" gorm:"column:region_id"`
+	RegionId string `json:"regionId" gorm:"column:region_id"`
 
 	// 备用
 	OtherInfo string `json:"otherInfo" gorm:"column:other_info"`
@@ -98,4 +98,20 @@ type BalanceParamVo struct {
 
 	// 管理id
 	ManageID string `json:"manageId"`
+}
+
+// ControlAreaDto 控制区域DTO
+type ControlAreaDto struct {
+	ControlAreaId   string `json:"controlAreaId"`   // 控制区域ID
+	ControlAreaName string `json:"controlAreaName"` // 控制区域名称
+}
+
+// BalanceDto 平衡计算DTO
+type BalanceDto struct {
+	ControlEquipments []*ControlEquipment    `json:"controlEquipments"` // 控制设备列表
+	AreaType          enums.AreaTypeEnum     `json:"areaType"`          // 区域类型
+	IdentifyType      enums.IdentifyTypeEnum `json:"identifyType"`      // 标识类型
+	AllotType         enums.AllotTypeEnum    `json:"allotType"`         // 分配方式
+	SumI              *float64               `json:"sumI"`              // 总电流调节值
+	SumU              *float64               `json:"sumU"`              // 总电压调节值
 }

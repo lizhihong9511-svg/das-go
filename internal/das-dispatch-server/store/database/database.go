@@ -107,6 +107,6 @@ func (ds *datastore) BalanceOutputRepository() store.BalanceOutputRepository {
 }
 
 // BalanceManagerRepository 实现store.go中 Factory 接口
-func (ds *datastore) BalanceManagerRepository() BalanceManagerRepository {
+func (ds *datastore) BalanceManagerRepository() store.BalanceManagerRepository {
 	return NewBalanceManagerRepository(ds.db)
 }
