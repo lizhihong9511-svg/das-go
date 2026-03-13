@@ -246,3 +246,12 @@ func (s *stationRepository) Update(context *gin.Context, t *tbasestation.TBaseSt
 	}
 	return true, nil
 }
+
+func (s *stationRepository) ListBySubregionChildMrid(c *gin.Context, subregionChildMrid string) ([]*tbasestation.TBaseStation, error) {
+	var stations []*tbasestation.TBaseStation
+	result := s.db.WithContext(c).Where("subregion_child_mrid = ?", subregionChildMrid).Find(&stations)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return stations, nil
+}

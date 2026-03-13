@@ -344,7 +344,7 @@ func (ctrl SubregionController) UpdateSubregionAreaChild(context *gin.Context) {
 // @Produce      json
 // @Param        request body subregion.SubregionQueryDTO true "子区域查询类"
 // @Success      200 {object} "获取成功"
-// @Router       /config/base/subregion/listSubregion [get]
+// @Router       /config/base/subregion/listSubregionAreaChild [get]
 func (ctrl SubregionController) ListSubregionAreaChild(context *gin.Context) {
 	var subregionDTO subregion.SubregionQueryDTO
 	if err := context.ShouldBindQuery(&subregionDTO); err != nil {
@@ -411,7 +411,7 @@ func (ctrl SubregionController) GetSubregionAreaChildList(context *gin.Context) 
 // @Success      200 {object} "获取成功"
 // @Router       /config/base/subregion/getSubregionAreaChildByStation [get]
 func (ctrl SubregionController) GetSubregionAreaChildByStation(context *gin.Context) {
-	mrid := context.Query("mrid")
+	mrid := context.Query("stationMrid")
 	res, err := ctrl.subregionService.GetSubregionAreaChildByStation(context, mrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)

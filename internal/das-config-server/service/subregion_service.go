@@ -141,16 +141,16 @@ func (s *subregionService) GetSubregionTree(context *gin.Context, mrid string) (
 		var feederNodes []*subregion.BaseDataTreeNode
 		for _, feeder := range feeders {
 			// 检查 feeder.StationMrid 是否有效且等于当前厂站
-			if feeder.StationMrid.Valid && feeder.StationMrid.String == station.Mrid {
+			if feeder.StationMrid != "" && feeder.StationMrid == station.Mrid {
 				// 馈线节点
 				feederNode := &subregion.BaseDataTreeNode{
 					Mrid:          feeder.Mrid,
-					Name:          feeder.Name.String,
+					Name:          feeder.Name,
 					SubregionMrid: mrid,
 					StationMrid:   station.Mrid,
 					ParentMrid:    station.Mrid,
 					Type:          "feeder",
-					GraphId:       feeder.MonitorGraph.String,
+					GraphId:       feeder.MonitorGraph,
 					Children:      []*subregion.BaseDataTreeNode{},
 				}
 				feederNodes = append(feederNodes, feederNode)
@@ -227,16 +227,16 @@ func (s *subregionService) GetSubregionTreeForZD(context *gin.Context, mrid stri
 		var feederNodes []*subregion.BaseDataTreeNode
 		for _, feeder := range feeders {
 			// 检查 feeder.StationMrid 是否有效且等于当前厂站
-			if feeder.StationMrid.Valid && feeder.StationMrid.String == station.Mrid {
+			if feeder.StationMrid != "" && feeder.StationMrid == station.Mrid {
 				// 馈线节点
 				feederNode := &subregion.BaseDataTreeNode{
 					Mrid:          feeder.Mrid,
-					Name:          feeder.Name.String,
+					Name:          feeder.Name,
 					SubregionMrid: mrid,
 					StationMrid:   station.Mrid,
 					ParentMrid:    station.Mrid,
 					Type:          "feeder",
-					GraphId:       feeder.MonitorGraph.String,
+					GraphId:       feeder.MonitorGraph,
 					Children:      []*subregion.BaseDataTreeNode{},
 				}
 				feederNodes = append(feederNodes, feederNode)
@@ -469,7 +469,7 @@ func (s *subregionService) GetSubregionAreaTreeRPC(context *gin.Context, mrid st
 		// 4. 如果需要查询子节点（厂站和馈线）
 		if flag {
 			// 查询供区下的厂站列表
-			stations, _, err := s.repoStation.List(context, subregionChildItem.Mrid, 0, "")
+			stations, err := s.repoStation.ListBySubregionChildMrid(context, subregionChildItem.Mrid)
 			if err != nil {
 				return nil, err
 			}
@@ -491,11 +491,11 @@ func (s *subregionService) GetSubregionAreaTreeRPC(context *gin.Context, mrid st
 				for _, feederItem := range feeders {
 					feederNode := &subregion.BaseMonitorTreeNode{
 						Mrid:               feederItem.Mrid,
-						Name:               feederItem.Name.String,
+						Name:               feederItem.Name,
 						Type:               "feeder",
 						ParentMrid:         stationItem.Mrid,
-						GraphId:            feederItem.MonitorGraph.String,
-						ActiveBalanceGraph: feederItem.ActiveBalanceGraph.String,
+						GraphId:            feederItem.MonitorGraph,
+						ActiveBalanceGraph: feederItem.ActiveBalanceGraph,
 					}
 					feederNodes = append(feederNodes, feederNode)
 				}

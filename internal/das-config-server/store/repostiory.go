@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
 	"git.utapp.cn/das-go/internal/das-config-server/api/station"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
@@ -35,6 +36,7 @@ type StationRepository interface {
 	Delete(c *gin.Context, id string) (bool, error)
 	BatchDelete(c *gin.Context, mrids []string) (bool, error)
 	List(c *gin.Context, subregionMrid string, level int, name string) ([]*tbasestation.TBaseStation, int64, error)
+	ListBySubregionChildMrid(c *gin.Context, subregionChildMrid string) ([]*tbasestation.TBaseStation, error)
 	Page(c *gin.Context, dto *station.StationQueryDTO) ([]*station.StationPageVO, int64, error)
 	GetStationList(c *gin.Context, dto *station.StationQueryDTO) ([]*station.StationPageVO, int64, error)
 	BatchCreateOrUpdate(c *gin.Context, stations []tbasestation.TBaseStation) (bool, error)
@@ -69,6 +71,17 @@ type FeederRepository interface {
 	ListAll(c *gin.Context) ([]*tbasefeeder.TBaseFeeder, error)
 	//查询厂站下的馈线
 	ListByStationMrid(c *gin.Context, stationMrid string) ([]*tbasefeeder.TBaseFeeder, error)
+	Add(c *gin.Context, i *tbasefeeder.TBaseFeeder) (bool, error)
+	Update(c *gin.Context, t *tbasefeeder.TBaseFeeder) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, mrids []string) (bool, error)
+	List(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
+	GetFeeder(c *gin.Context, mrid string) (*tbasefeeder.TBaseFeeder, error)
+	GetAllFeeder(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
+	PageNew(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, int, error)
+	BatchCreateOrUpdate(c *gin.Context, feeders []tbasefeeder.TBaseFeeder) (bool, error)
+	ListByMridList(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
+	Page(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, int, error)
 }
 
 type RadioAreaRepository interface {

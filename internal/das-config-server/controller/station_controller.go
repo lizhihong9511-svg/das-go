@@ -9,10 +9,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	v1 "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/meta/v1"
 	"github.com/gin-gonic/gin"
 	"reflect"
 	"strconv"
@@ -55,15 +53,15 @@ func newStationController(srv service.StationService) *StationController {
 func (ctr StationController) Add(context *gin.Context) {
 	var station tbasestation.TBaseStation
 	if err := context.ShouldBindBodyWithJSON(&station); err != nil {
-		core.WriteResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 	res, err := ctr.stationService.Add(context, &station)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	core.WriteResponse(context, nil, res)
+	response.WriteYfkResponse(context, nil, res)
 }
 
 // Delete godoc
@@ -78,29 +76,29 @@ func (ctr StationController) Add(context *gin.Context) {
 func (ctr StationController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		core.WriteResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctr.stationService.Delete(context, id)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	core.WriteResponse(context, nil, res)
+	response.WriteYfkResponse(context, nil, res)
 }
 
 func (ctr StationController) Update(context *gin.Context) {
 	var station tbasestation.TBaseStation
 	if err := context.ShouldBindBodyWithJSON(&station); err != nil {
-		core.WriteResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 	res, err := ctr.stationService.Update(context, &station)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	core.WriteResponse(context, nil, res)
+	response.WriteYfkResponse(context, nil, res)
 }
 
 // BatchDelete godoc
@@ -115,20 +113,20 @@ func (ctr StationController) Update(context *gin.Context) {
 func (ctr StationController) BatchDelete(context *gin.Context) {
 	var batchDeleteMridsDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&batchDeleteMridsDTO); err != nil {
-		core.WriteResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 	mrids := batchDeleteMridsDTO.Mrids
 	if mrids == "" {
-		core.WriteResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctr.stationService.BatchDelete(context, mrids)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	core.WriteResponse(context, nil, res)
+	response.WriteYfkResponse(context, nil, res)
 }
 
 // List godoc
@@ -150,12 +148,12 @@ func (ctr StationController) List(context *gin.Context) {
 		voltageLevel = 0
 	}
 	name := context.Query("name")
-	res, total, err1 := ctr.stationService.List(context, subregionMrid, voltageLevel, name)
+	res, _, err1 := ctr.stationService.List(context, subregionMrid, voltageLevel, name)
 	if err1 != nil {
-		core.WriteResponse(context, err1, nil)
+		response.WriteYfkResponse(context, err1, nil)
 		return
 	}
-	core.WriteResponse(context, nil, res, core.WithMeta(&v1.ListMeta{Total: total}))
+	response.WriteYfkResponse(context, nil, res)
 }
 
 // Page godoc
@@ -170,15 +168,15 @@ func (ctr StationController) List(context *gin.Context) {
 func (ctr StationController) Page(context *gin.Context) {
 	var stationQueryDTO station.StationQueryDTO
 	if err := context.ShouldBindBodyWithJSON(&stationQueryDTO); err != nil {
-		core.WriteResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 	list, total, err := ctr.stationService.Page(context, &stationQueryDTO)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	core.WriteResponse(context, nil, list, core.WithMeta(&v1.ListMeta{Total: total}))
+	response.WriteYfkResponse(context, nil, list, response.WithYfkResponsePage(int(*stationQueryDTO.PageSize), int(total)))
 }
 
 // ListByRegion godoc
@@ -210,11 +208,11 @@ func (ctr StationController) ListByRegion(context *gin.Context) {
 func (ctr StationController) GetStationList(context *gin.Context) {
 	var stationQueryDTO station.StationQueryDTO
 	if err := context.ShouldBindBodyWithJSON(&stationQueryDTO); err != nil {
-		core.WriteResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 	}
 	list, total, err := ctr.stationService.GetStationList(context, &stationQueryDTO)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
 	response.WriteYfkResponse(context, nil, list, response.WithYfkResponsePage(int(*stationQueryDTO.PageSize), int(total)))
@@ -237,7 +235,7 @@ func (ctr StationController) ExcelExport(context *gin.Context) {
 	//fileType := context.Query("fileType")
 	list, total, err := ctr.stationService.List(context, subregionMrid, 0, "")
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
 	log.Infof("导出变电站数据%d条", total)
@@ -270,10 +268,10 @@ func (ctr StationController) ExcelExport(context *gin.Context) {
 		fileName = fileName + ".xlsx"
 	}
 	if err := excelUtil.Export(context, list, fileName); err != nil {
-		core.WriteResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
 		return
 	}
-	core.WriteResponse(context, nil, true)
+	response.WriteYfkResponse(context, nil, true)
 }
 
 // ExcelImport godoc
@@ -289,7 +287,7 @@ func (ctr StationController) ExcelImport(context *gin.Context) {
 	// 获取上传的文件
 	file, err := context.FormFile("file")
 	if err != nil {
-		core.WriteResponse(context, errors.WithCode(400, "请上传文件"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(400, "请上传文件"), nil)
 		return
 	}
 	// 配置导入规则
@@ -323,16 +321,16 @@ func (ctr StationController) ExcelImport(context *gin.Context) {
 			})
 			return
 		}
-		core.WriteResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
 		return
 	}
 	stations := result.([]tbasestation.TBaseStation)
 	res, err := ctr.stationService.BatchCreateOrUpdate(context, stations)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	core.WriteResponse(context, nil, res)
+	response.WriteYfkResponse(context, nil, res)
 }
 
 func (ctr StationController) ListByMridList(context *gin.Context) {
