@@ -66,3 +66,8 @@ func (s *Service) CourtsBalanceService() CourtsBalanceService {
 		NewActiveBalanceService(),
 	)
 }
+
+// SwitchEquipmentStatusService 创建开关设备状态服务
+func (s *Service) SwitchEquipmentStatusService() SwitchEquipmentStatusService {
+	return NewSwitchEquipmentStatusService(s.store.SwitchEquipmentStatusRepository())
+}

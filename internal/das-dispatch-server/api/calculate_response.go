@@ -1,0 +1,491 @@
+package api
+
+import (
+	"math"
+	"time"
+
+	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
+)
+
+// CalculateResponse 计算响应结构体
+type CalculateResponse struct {
+	// ToNext 是否需要下一个
+	ToNext bool `json:"toNext"`
+
+	// Reason 原因
+	Reason string `json:"reason"`
+
+	// Now 当前时间
+	Now time.Time `json:"now"`
+
+	// PassFlag 当前类型是否是平衡，不需要调节标志
+	PassFlag bool `json:"passFlag"`
+
+	// Value 可以是电压合格率，负载率
+	Value float64 `json:"value"`
+
+	// Type 标识类型
+	Type enums.IdentifyTypeEnum `json:"type"`
+
+	// P 计算出来的吊塔p
+	P float64 `json:"p"`
+
+	// SwitchEquipmentStatusList 这个馈线下各个开关的状态
+	SwitchEquipmentStatusList []SwitchEquipmentStatusVO `json:"switchEquipmentStatusList"`
+
+	// SwitchEquipmentStatuses 开关设备状态列表
+	SwitchEquipmentStatuses []*SwitchEquipmentStatus `json:"switchEquipmentStatuses"`
+
+	// ChosenSwitch 选中的开关
+	ChosenSwitch *SwitchEquipmentStatusVO `json:"chosenSwitch"`
+
+	// BalanceConfig 平衡配置
+	BalanceConfig *BalanceConfig `json:"balanceConfig"`
+
+	// LineBalanceManageReq 线路平衡管理请求
+	LineBalanceManageReq *LineBalanceManageReq `json:"lineBalanceManageReq"`
+
+	// BalanceInput 平衡输入
+	BalanceInput *BalanceInput `json:"balanceInput"`
+
+	// NeedToAllocateP 是否需要分配P
+	NeedToAllocateP bool `json:"needToAllocateP"`
+
+	// BalanceManageVO 平衡管理VO
+	BalanceManageVO *BalanceManageVO `json:"balanceManageVO"`
+}
+
+// SwitchEquipmentStatusVO 开关设备状态VO
+type SwitchEquipmentStatusVO struct {
+	// FirstMrid 第一MRID
+	FirstMrid string `json:"firstMrid"`
+
+	// SecondMrid 第二MRID
+	SecondMrid string `json:"secondMrid"`
+
+	// RatedVoltage 额定电压
+	RatedVoltage float64 `json:"ratedVoltage"`
+
+	// FirstEquipmentName 第一设备名称
+	FirstEquipmentName string `json:"firstEquipmentName"`
+
+	// CurrentValue 当前值
+	CurrentValue float64 `json:"currentValue"`
+
+	// CurrentU 当前电压
+	CurrentU float64 `json:"currentU"`
+
+	// CurrentI 当前电流
+	CurrentI float64 `json:"currentI"`
+
+	// CurrentP1 当前有功功率1
+	CurrentP1 float64 `json:"currentP1"`
+
+	// IdentifyType 标识类型
+	IdentifyType enums.IdentifyTypeEnum `json:"identifyType"`
+
+	// CourtsId 台区ID
+	CourtsId string `json:"courtsId"`
+
+	// RatedI 额定电流
+	RatedI float64 `json:"ratedI"`
+
+	// ChosenFlag 选中标志
+	ChosenFlag bool `json:"chosenFlag"`
+}
+
+// SwitchEquipmentStatus 开关设备状态
+type SwitchEquipmentStatus struct {
+	// Id 唯一标识
+	Id string `json:"id"`
+
+	// CreateTime 创建时间
+	CreateTime time.Time `json:"createTime"`
+
+	// FirstMrid 第一MRID
+	FirstMrid string `json:"firstMrid"`
+
+	// FirstEquipmentName 第一设备名称
+	FirstEquipmentName string `json:"firstEquipmentName"`
+
+	// SecondMrid 第二MRID
+	SecondMrid string `json:"secondMrid"`
+
+	// CourtsId 台区ID
+	CourtsId string `json:"courtsId"`
+
+	// CurrentU 当前电压
+	CurrentU float64 `json:"currentU"`
+
+	// CurrentP1 当前有功功率1
+	CurrentP1 float64 `json:"currentP1"`
+
+	// CurrentI 当前电流
+	CurrentI float64 `json:"currentI"`
+
+	// RatedI 额定电流
+	RatedI float64 `json:"ratedI"`
+
+	// RatedVoltage 额定电压
+	RatedVoltage float64 `json:"ratedVoltage"`
+
+	// IdentifyType 标识类型
+	IdentifyType enums.IdentifyTypeEnum `json:"identifyType"`
+
+	// CurrentValue 当前值
+	CurrentValue float64 `json:"currentValue"`
+
+	// ManageId 管理ID
+	ManageId string `json:"manageId"`
+
+	// DataType 数据类型
+	DataType enums.DataType `json:"dataType"`
+
+	// ChosenFlag 选中标志
+	ChosenFlag bool `json:"chosenFlag"`
+}
+
+// LineBalanceManageReq 线路平衡管理请求
+type LineBalanceManageReq struct {
+	// LineId 线路ID
+	LineId string `json:"lineId"`
+
+	// Now 当前时间
+	Now time.Time `json:"now"`
+
+	// BalanceDto 平衡DTO
+	BalanceDto *BalanceDto `json:"balanceDto"`
+
+	// LineInfo 线路信息
+	LineInfo interface{} `json:"lineInfo"`
+
+	// CalculateVoltagePassRateParam 计算电压合格率参数
+	CalculateVoltagePassRateParam *CalculateVoltagePassRateParam `json:"calculateVoltagePassRateParam"`
+}
+
+// CalculateVoltagePassRateParam 计算电压合格率参数
+type CalculateVoltagePassRateParam struct {
+	// CalculateIntervalSeconds 计算间隔秒数
+	CalculateIntervalSeconds int `json:"calculateIntervalSeconds"`
+
+	// IsCurrentDayPoint 是否当前日点
+	IsCurrentDayPoint bool `json:"isCurrentDayPoint"`
+
+	// OverVoltageRate 过电压率
+	OverVoltageRate float64 `json:"overVoltageRate"`
+
+	// LowVoltageRate 低电压率
+	LowVoltageRate float64 `json:"lowVoltageRate"`
+}
+
+// DefaultCalculateVoltagePassRateParam 返回默认的电压合格率计算参数
+func DefaultCalculateVoltagePassRateParam() CalculateVoltagePassRateParam {
+	return CalculateVoltagePassRateParam{
+		CalculateIntervalSeconds: 0,
+		IsCurrentDayPoint:        false,
+		OverVoltageRate:          1.07, // 过电压阈值 107%
+		LowVoltageRate:           0.93, // 低电压阈值 93%
+	}
+}
+
+// CalculateLoadRateParam 负载率计算参数
+type CalculateLoadRateParam struct {
+	// CalculateIntervalSeconds 计算周期，单位为秒
+	CalculateIntervalSeconds int64 `json:"calculateIntervalSeconds"`
+}
+
+// defaultLoadRateParam 默认负载率计算参数（单例）
+var defaultLoadRateParam = CalculateLoadRateParam{
+	CalculateIntervalSeconds: 10 * 60, // 默认十分钟
+}
+
+// DefaultCalculateLoadRateParam 返回默认的负载率计算参数
+func DefaultCalculateLoadRateParam() CalculateLoadRateParam {
+	return defaultLoadRateParam
+}
+
+// LbFirstCalculateResponse 首次计算响应
+type LbFirstCalculateResponse struct {
+	// CalculateResponses 计算响应列表
+	CalculateResponses []*CalculateResponse `json:"calculateResponses"`
+
+	// HasGenInputTypes 已生成输入的类型
+	HasGenInputTypes map[enums.IdentifyTypeEnum]bool `json:"hasGenInputTypes"`
+
+	// CalculateResponseToBalance 需要平衡的响应列表
+	CalculateResponseToBalance []*CalculateResponse `json:"calculateResponseToBalance"`
+}
+
+// SwitchEquipmentVO 开关设备VO
+type SwitchEquipmentVO struct {
+	// FirstMrid 第一MRID
+	FirstMrid string `json:"firstMrid"`
+
+	// Name 名称
+	Name string `json:"name"`
+
+	// RatedVoltage 额定电压
+	RatedVoltage float32 `json:"ratedVoltage"`
+}
+
+// HistoryRecordData 历史记录数据
+type HistoryRecordData struct {
+	// Time 时间
+	Time int64 `json:"time"`
+
+	// Value 值
+	Value float64 `json:"value"`
+}
+
+// HistoryYcVo 历史遥测数据VO
+type HistoryYcVo struct {
+	// Total 总记录数
+	Total int `json:"total"`
+
+	// Data 数据列表
+	Data []HistoryRecordData `json:"data"`
+}
+
+// LineBalanceParamVo 线路平衡参数VO
+type LineBalanceParamVo struct {
+	// Inputs 输入参数列表
+	Inputs []*BalanceInput `json:"inputs"`
+
+	// Outputs 输出参数列表
+	Outputs []*BalanceOutput `json:"outputs"`
+
+	// Counts 调节值
+	Counts *float32 `json:"counts"`
+
+	// ManageId 管理ID
+	ManageId string `json:"manageId"`
+
+	// BalanceDispatchType 平衡调度类型
+	BalanceDispatchType enums.BalanceDispatchType `json:"balanceDispatchType"`
+}
+
+// ControlEquipmentDto 控制设备信息DTO
+type ControlEquipmentDto struct {
+	ControlEquipmentId   string   `json:"controlEquipmentId"`   // 控制元素id
+	ControlEquipmentName string   `json:"controlEquipmentName"` // 控制元素名称
+	RegionId             string   `json:"regionId"`             // 所属台区id
+	U                    *float64 `json:"u"`                    // 需要调节的电压值
+	I                    *float64 `json:"i"`                    // 需要调节的电流值
+	CurrentU             *float64 `json:"currentU"`             // 当前的电压值
+	CurrentI             *float64 `json:"currentI"`             // 当前的电流值
+	CurrentP             *float64 `json:"currentP"`             // 当前配变的有功功率
+	MaxP                 *float64 `json:"maxP"`                 // 当前配变的最大有功功率
+	CurrentQ             *float64 `json:"currentQ"`             // 当前配变的无功功率
+	MaxQ                 *float64 `json:"maxQ"`                 // 当前配变的最大无功功率
+	Sensitivity          *float64 `json:"sensitivity"`          // 可控元素的灵敏度系数
+	NeedRegulateP        *float64 `json:"needRegulateP"`        // 需要调控的有功功率
+	NeedRegulateQ        *float64 `json:"needRegulateQ"`        // 需要调控的无功功率
+}
+
+// BalanceNode 平衡节点
+type BalanceNode struct {
+	// CourtsId 所属台区id
+	CourtsId string `json:"courtsId"`
+
+	// AllocatedP 分配到的功率：+代表需要提供p，-代表需要消耗p
+	AllocatedP float64 `json:"allocatedP"`
+
+	// LackToBalanceP0 剩余还得补差额的平衡的功率
+	LackToBalanceP0 float64 `json:"lackToBalanceP0"`
+
+	// CanToAllocateP 还能分配的功率（剩余可分配功率）
+	CanToAllocateP float64 `json:"canToAllocateP"`
+
+	// RangeDataVO 调节范围
+	RangeDataVO *RangeDataVO `json:"rangeDataVO"`
+
+	// RangeVO 对应该台区的通用可调能力范围
+	RangeVO *RangeVO `json:"rangeVO"`
+}
+
+// RangeDataVO 调节范围数据VO
+// RangeDataVO 调节范围数据VO
+type RangeDataVO struct {
+	// RadioAreaMrid 台区id
+	RadioAreaMrid string `json:"radioAreaMrid"`
+	// SumUp 总上调能力
+	SumUp float64 `json:"sumUp"`
+	// SumDown 总下调能力
+	SumDown float64 `json:"sumDown"`
+	// PhotovoltaicUp 光伏上调能力
+	PhotovoltaicUp float64 `json:"photovoltaicUp"`
+	// PhotovoltaicDown 光伏下调能力
+	PhotovoltaicDown float64 `json:"photovoltaicDown"`
+	// Photovoltaic 光伏功率
+	Photovoltaic float64 `json:"photovoltaic"`
+	// PhotovoltaicRated 光伏额定功率
+	PhotovoltaicRated float64 `json:"photovoltaicRated"`
+	// StorageUp 储能上调能力
+	StorageUp float64 `json:"storageUp"`
+	// StorageDown 储能下调能力
+	StorageDown float64 `json:"storageDown"`
+	// Storage 储能功率
+	Storage float64 `json:"storage"`
+	// StorageRated 储能额定功率
+	StorageRated float64 `json:"storageRated"`
+	// Soc 储能SOC
+	Soc float64 `json:"soc"`
+	// ChargingUp 充电桩上调能力
+	ChargingUp float64 `json:"chargingUp"`
+	// ChargingDown 充电桩下调能力
+	ChargingDown float64 `json:"chargingDown"`
+	// Charging 充电桩功率
+	Charging float64 `json:"charging"`
+	// WindUp 风电上调能力
+	WindUp float64 `json:"windUp"`
+	// WindDown 风电下调能力
+	WindDown float64 `json:"windDown"`
+	// BiogasUp 沼气上调能力
+	BiogasUp float64 `json:"biogasUp"`
+	// BiogasDown 沼气下调能力
+	BiogasDown float64 `json:"biogasDown"`
+	// LoadUp 可控负荷上调能力
+	LoadUp float64 `json:"loadUp"`
+	// LoadDown 可控负荷下调能力
+	LoadDown float64 `json:"loadDown"`
+}
+
+// RangeVO 可调能力范围VO
+type RangeVO struct {
+	// UpValue 可以给外面增加多少功率
+	UpValue float64 `json:"upValue"`
+	// DownValue 可以给外面减少多少功率
+	DownValue float64 `json:"downValue"`
+	// Type 设备类型
+	Type *enums.EquipmentTypeEnum `json:"type"`
+}
+
+// RangeVOFromAll 从所有设备创建 RangeVO（光伏、储能、充电桩）
+func RangeVOFromAll(rangeDataVO *RangeDataVO) *RangeVO {
+	upValue := math.Abs(rangeDataVO.PhotovoltaicUp) + math.Abs(rangeDataVO.StorageUp) + math.Abs(rangeDataVO.ChargingUp)
+	downValueAbs := math.Abs(rangeDataVO.PhotovoltaicDown) + math.Abs(rangeDataVO.StorageDown) + math.Abs(rangeDataVO.ChargingDown)
+	return &RangeVO{
+		UpValue:   upValue,
+		DownValue: 0 - downValueAbs,
+		Type:      nil,
+	}
+}
+
+// RangeVOFromPhotovoltaic 从光伏设备创建 RangeVO
+func RangeVOFromPhotovoltaic(rangeDataVO *RangeDataVO) *RangeVO {
+	return &RangeVO{
+		UpValue:   math.Abs(rangeDataVO.PhotovoltaicUp),
+		DownValue: 0 - math.Abs(rangeDataVO.PhotovoltaicDown),
+		Type:      &enums.EquipmentPhotovoltaic,
+	}
+}
+
+// RangeVOFromStorage 从储能设备创建 RangeVO
+func RangeVOFromStorage(rangeDataVO *RangeDataVO) *RangeVO {
+	// 上限额定值
+	storage := rangeDataVO.StorageRated
+	if storage == 0 {
+		storage = 0.0
+	}
+	reserve := storage - storage*0.9 // LineBalanceHelper.adjustablePowFactor() 默认为 0.9
+	upValue := math.Max(math.Abs(rangeDataVO.StorageUp)-math.Abs(reserve), 0)
+	downValue := (0 - math.Abs(rangeDataVO.StorageDown)) + math.Abs(reserve)
+	return &RangeVO{
+		UpValue:   upValue,
+		DownValue: math.Min(downValue, 0),
+		Type:      &enums.EquipmentEnergyStorage,
+	}
+}
+
+// RangeVOFromCharging 从充电桩设备创建 RangeVO
+func RangeVOFromCharging(rangeDataVO *RangeDataVO) *RangeVO {
+	return &RangeVO{
+		UpValue:   math.Abs(rangeDataVO.ChargingUp),
+		DownValue: 0 - math.Abs(rangeDataVO.ChargingDown),
+		Type:      &enums.EquipmentChargeGun,
+	}
+}
+
+// ZoneInfo 台区信息
+type ZoneInfo struct {
+	// ZoneId 台区ID
+	ZoneId string `json:"zoneId"`
+
+	// ZoneName 台区名称
+	ZoneName string `json:"zoneName"`
+
+	// HasEnergyStorage 是否有储能
+	HasEnergyStorage bool `json:"hasEnergyStorage"`
+
+	// HasPhotovoltaic 是否有光伏
+	HasPhotovoltaic bool `json:"hasPhotovoltaic"`
+
+	// CurrentP 当前功率
+	CurrentP float64 `json:"currentP"`
+
+	// RatedPower 额定功率
+	RatedPower float64 `json:"ratedPower"`
+}
+
+// BalanceManageVO 平衡管理VO
+type BalanceManageVO struct {
+	// EnergyBalanceNodeList 储能的调节点
+	EnergyBalanceNodeList []BalanceNode `json:"energyBalanceNodeList"`
+
+	// PhotovoltaicBalanceNodeList 光伏调节点
+	PhotovoltaicBalanceNodeList []BalanceNode `json:"photovoltaicBalanceNodeList"`
+
+	// Type2BalanceNode 类型 -> List<BalanceNode> (储能的调节点、光伏调节点)
+	Type2BalanceNode map[enums.EquipmentTypeEnum][]BalanceNode `json:"type2BalanceNode"`
+
+	// BalanceDispatchType 平衡调度类型 (0-充电, 1-放电)
+	BalanceDispatchType enums.BalanceDispatchType `json:"balanceDispatchType"`
+
+	// SumNeedToBalanceP 总共需要调节功率p
+	SumNeedToBalanceP float64 `json:"sumNeedToBalanceP"`
+
+	// SumNeedToBalanceEffect 总共需要调节的影响（电压或者电流）
+	SumNeedToBalanceEffect float64 `json:"sumNeedToBalanceEffect"`
+
+	// WillToP 剩余的待调节p
+	WillToP float64 `json:"willToP"`
+
+	// WillToEffect 剩余的待调节的影响
+	WillToEffect float64 `json:"willToEffect"`
+
+	// CurrentP1 当前功率
+	CurrentP1 float32 `json:"currentP1"`
+
+	// CurrentI 当前电流
+	CurrentI float64 `json:"currentI"`
+
+	// CurrentU 当前电压
+	CurrentU float64 `json:"currentU"`
+
+	// OutputMap 台区id -> 输出值
+	OutputMap map[string]BalanceOutput `json:"outputMap"`
+
+	// ControlManageId 控制管理ID
+	ControlManageId string `json:"controlManageId"`
+
+	// BalanceControlLogs 平衡控制日志列表
+	BalanceControlLogs []*BalanceControlLog `json:"balanceControlLogs"`
+
+	// BalanceInput 平衡输入
+	BalanceInput *BalanceInput `json:"balanceInput"`
+
+	// BalanceManager 平衡管理器
+	BalanceManager *BalanceManager `json:"balanceManager"`
+
+	// BreakUp 是否流程中断了，可能是异常了
+	BreakUp bool `json:"breakUp"`
+
+	// Reason 原因
+	Reason string `json:"reason"`
+
+	// MeetZoneIdToZone 符合条件的台区，例如：台区必须有储能
+	MeetZoneIdToZone map[string]ZoneInfo `json:"meetZoneIdToZone"`
+
+	// Now 当前时间
+	Now string `json:"now"`
+}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -22,6 +23,12 @@ type BalanceConfigService interface {
 
 	// GetCourtsLastParam 查询台区最新主动平衡参数
 	GetCourtsLastParam(ctx context.Context, areaId string) (*api.BalanceParamVo, error)
+
+	// SpecialHandleConfig 特殊处理配置（根据线路ID获取启用的平衡配置）
+	SpecialHandleConfig(ctx context.Context, lineId string) ([]*api.BalanceConfig, error)
+
+	// ListRunConfigLineIds 获取所有运行的配置线路ID列表
+	ListRunConfigLineIds(ctx context.Context) ([]string, error)
 }
 
 // balanceConfigService 实现类
@@ -100,7 +107,7 @@ func (s *balanceConfigService) GetCourtsLastParam(ctx context.Context, courtsId 
 			// 上一次不平衡 -> 手动刷新 -> 新建了manager 超过2分钟，重新计算
 			needToClearManager := timeInterval >= 2 &&
 				balanceManager.BalanceStatus == enums.BalanceStatusNoBalance &&
-				balanceManager.ManagerProcessStatus == enums.ManagerStatusPending
+				balanceManager.ManagerProcessStatus == enums.ManagerStatusDataInit
 
 			if needToClearManager {
 				err := s.balanceManagerRepo.ClearBalanceManager(ctx, balanceManager.ID)
@@ -225,4 +232,59 @@ func (s *balanceConfigService) getHistoryCourtsParam(ctx context.Context, paramV
 		return
 	}
 	paramVo.Outputs = outputList
+}
+
+// SpecialHandleConfig 特殊处理配置（根据线路ID获取启用的平衡配置）
+// 方法作用：查询线路的启用状态配置，处理分配方式，并按优先级排序
+// 必要性：为线路平衡提供配置查询和预处理逻辑
+func (s *balanceConfigService) SpecialHandleConfig(ctx context.Context, lineId string) ([]*api.BalanceConfig, error) {
+	// 1. 根据区域ID、类型（LINE）、运行状态（RUN）查询配置
+	configs, err := s.configRepo.ListByAreaIdAndType(ctx, lineId, enums.AreaTypeLine, enums.StatusRun)
+	if err != nil {
+		return nil, fmt.Errorf("查询平衡配置失败: %w", err)
+	}
+
+	if len(configs) == 0 {
+		return []*api.BalanceConfig{}, nil
+	}
+
+	// 2. 按优先级降序排序（先找到 distributionInRun）
+	sort.Slice(configs, func(i, j int) bool {
+		return configs[i].PriorityLevel.Code > configs[j].PriorityLevel.Code
+	})
+
+	// 3. 分离出 identifier 为空的配置（distributionInRun）
+	var res []*api.BalanceConfig
+	var distributionInRun *api.BalanceConfig
+	for _, config := range configs {
+		if config.Identifier.Key == "" {
+			distributionInRun = config
+		} else {
+			res = append(res, config)
+		}
+	}
+
+	// 4. 将 distributionInRun 的 allot 设置给其他配置
+	if distributionInRun != nil {
+		for _, re := range res {
+			re.Allot = distributionInRun.Allot
+		}
+	}
+
+	// 5. 按优先级升序排序返回
+	sort.Slice(res, func(i, j int) bool {
+		return res[i].PriorityLevel.Code < res[j].PriorityLevel.Code
+	})
+
+	return res, nil
+}
+
+// ListRunConfigLineIds 获取所有运行的配置线路ID列表
+func (s *balanceConfigService) ListRunConfigLineIds(ctx context.Context) ([]string, error) {
+	// 查询所有运行状态的线路配置
+	lineIds, err := s.configRepo.ListRunLineIds(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("查询运行配置线路ID失败: %w", err)
+	}
+	return lineIds, nil
 }

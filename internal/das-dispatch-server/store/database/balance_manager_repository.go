@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
@@ -91,4 +92,34 @@ func (r *balanceManagerRepository) UpdateBalanceManager(ctx context.Context, ent
 // ClearBalanceManager 清除平衡管理记录（软删除或标记为完成）
 func (r *balanceManagerRepository) ClearBalanceManager(ctx context.Context, id string) error {
 	return r.db.WithContext(ctx).Where("id = ?", id).Delete(&api.BalanceManager{}).Error
+}
+
+// ListLastNotBalance 查询最近不平衡的管理记录
+// 根据馈线ID查询状态为未平衡且处理状态为已完成或进行中的记录
+func (r *balanceManagerRepository) ListLastNotBalance(ctx context.Context, lineId string, startTime time.Time) ([]*api.BalanceManager, error) {
+	var entities []*api.BalanceManager
+	query := r.db.WithContext(ctx)
+
+	// 馈线ID条件
+	if lineId != "" {
+		query = query.Where("feeder_id = ?", lineId)
+	}
+
+	// 平衡状态为未平衡
+	query = query.Where("balance_status = ?", "NO_BALANCE")
+
+	// 处理状态为已完成或进行中
+	query = query.Where("manager_process_status IN ?", []string{"已完成", "处理中"})
+
+	// 创建时间不为空且大于等于startTime
+	if !startTime.IsZero() {
+		query = query.Where("create_time IS NOT NULL AND create_time >= ?", startTime)
+	}
+
+	// 按创建时间倒序排序
+	err := query.Order("create_time desc").Find(&entities).Error
+	if err != nil {
+		return nil, err
+	}
+	return entities, nil
 }

@@ -72,3 +72,15 @@ func (r *BalanceConfigRepository) ListByRunStatus(ctx context.Context, runStatus
 	err := query.Find(&configs).Error
 	return configs, err
 }
+
+// ListRunLineIds 查询所有运行状态的线路ID列表
+func (r *BalanceConfigRepository) ListRunLineIds(ctx context.Context) ([]string, error) {
+	var lineIds []string
+	err := r.db.WithContext(ctx).
+		Model(&api.BalanceConfig{}).
+		Select("DISTINCT area_id").
+		Where("run_status = ?", "RUN").
+		Where("type = ?", "LINE").
+		Pluck("area_id", &lineIds).Error
+	return lineIds, err
+}

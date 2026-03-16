@@ -3,10 +3,10 @@ package service
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
 	"log"
 	"math"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -38,22 +38,6 @@ const (
 type ActiveBalanceService interface {
 	// AdjustPower 智能调度算法调节功率
 	AdjustPower(ctx context.Context, balanceDto *api.BalanceDto) error
-}
-
-// LineBalanceTask 线路平衡任务接口
-type LineBalanceTask interface {
-	// LineBalance 线路平衡计算
-	LineBalance() error
-}
-
-// LineBalanceHelper 线路平衡辅助接口
-type LineBalanceHelper interface {
-	// StorageDischarge 夜间储能放电
-	StorageDischarge()
-	// StorageCharge 白天储能充电
-	StorageCharge()
-	// Clear 清除本地缓存
-	Clear()
 }
 
 // courtsBalanceService 台区平衡服务实现
@@ -150,7 +134,7 @@ func (s *courtsBalanceService) DoCalcCourts(ctx context.Context, courtsId string
 		if realValue != nil {
 			expression := fmt.Sprintf("%f%s%f", *realValue, config.LimitCondition.Symbol(), config.LimitValue)
 
-			if !expressionBoolEval(expression) && flag {
+			if !utils.ExpressionBoolEval(expression) && flag {
 				list := []api.ControlAreaDto{
 					{
 						ControlAreaId:   config.AreaId,
@@ -250,7 +234,7 @@ func (s *courtsBalanceService) TaskCalcCourts(ctx context.Context, courtsId stri
 	if allBalance {
 		courtsBalanceManager = s.handleCourtsBalanceManagerWhenInBalance(ctx, courtsId, now)
 	} else {
-		courtsBalanceManager = s.genCourtsBalanceManager(courtsId, now, enums.BalanceStatusNoBalance, enums.DataTypeReal)
+		courtsBalanceManager = s.genCourtsBalanceManager(courtsId, now, enums.BalanceStatusNoBalance, enums.DataTypeHistoryPointCount)
 		err := s.balanceManagerRepo.SaveBalanceManager(ctx, courtsBalanceManager)
 		if err != nil {
 			return nil, err
@@ -418,7 +402,7 @@ func (s *courtsBalanceService) handleCourtsBalanceManagerWhenInBalance(ctx conte
 
 	noNeedToGen := balanceManagerLast != nil &&
 		balanceManagerLast.BalanceStatus == enums.BalanceStatusHasBalance &&
-		balanceManagerLast.DataType == enums.DataTypeReal &&
+		balanceManagerLast.DataType == enums.DataTypeHistoryPointCount &&
 		(balanceManagerLast.BalanceDispatchType == "" ||
 			balanceManagerLast.SumCalculateBalanceValue == 0)
 
@@ -431,7 +415,7 @@ func (s *courtsBalanceService) handleCourtsBalanceManagerWhenInBalance(ctx conte
 		return balanceManagerLast
 	}
 
-	balanceManager := s.genCourtsBalanceManager(courtsId, now, enums.BalanceStatusHasBalance, enums.DataTypeReal)
+	balanceManager := s.genCourtsBalanceManager(courtsId, now, enums.BalanceStatusHasBalance, enums.DataTypeHistoryPointCount)
 	err := s.balanceManagerRepo.SaveBalanceManager(ctx, balanceManager)
 	if err != nil {
 		return nil
@@ -441,10 +425,10 @@ func (s *courtsBalanceService) handleCourtsBalanceManagerWhenInBalance(ctx conte
 
 // genCourtsBalanceManager 生成台区BalanceManager
 func (s *courtsBalanceService) genCourtsBalanceManager(courtsId string, now time.Time, balanceStatus enums.BalanceStatus, dataType enums.DataType) *api.BalanceManager {
-	managerId := generateUUID()
+	managerId := utils.GenerateUUID()
 	return &api.BalanceManager{
 		ID:                   managerId,
-		ManagerProcessStatus: enums.ManagerStatusPending,
+		ManagerProcessStatus: enums.ManagerStatusDataInit,
 		BalanceStatus:        balanceStatus,
 		FeederID:             courtsId,
 		CreateTime:           now,
@@ -461,7 +445,7 @@ func (s *courtsBalanceService) saveCourtsBalanceIO(ctx context.Context, courtsId
 	inputList := make([]*api.BalanceInput, 0)
 	for _, inputVo := range paramVo.Inputs {
 		input := &api.BalanceInput{
-			ID:              generateUUID(),
+			ID:              utils.GenerateUUID(),
 			ControlManageID: managerId,
 			AreaID:          courtsId,
 			Identifier:      inputVo.Identifier,
@@ -494,7 +478,7 @@ func (s *courtsBalanceService) saveCourtsBalanceIO(ctx context.Context, courtsId
 	if len(paramVo.Outputs) > 0 {
 		outputList := make([]*api.BalanceOutput, len(paramVo.Outputs))
 		for i, output := range paramVo.Outputs {
-			output.ID = generateUUID()
+			output.ID = utils.GenerateUUID()
 			output.ControlManageID = managerId
 			output.ControlTime = &now
 			outputList[i] = output
@@ -549,78 +533,11 @@ func (s *courtsBalanceService) sendCourtsControlCmd(ctx context.Context, courtsI
 	// 这里需要调用实际的设备控制接口
 
 	// 更新管理记录状态为处理中
-	balanceManager.ManagerProcessStatus = enums.ManagerStatusProcessing
+	balanceManager.ManagerProcessStatus = enums.ManagerStatusInProgress
 	err := s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
 	if err != nil {
 		return
 	}
-}
-
-// expressionBoolEval 表达式布尔求值
-// 使用 evaluate 库执行表达式，支持 >, <, >=, <=, ==, &&, || 等运算符
-func expressionBoolEval(expression string) bool {
-	if expression == "" {
-		return false
-	}
-
-	// 使用 evaluate 表达式引擎
-	result, err := evaluateExpression(expression)
-	if err != nil {
-		log.Printf("表达式执行失败: %s, 错误: %v", expression, err)
-		return false
-	}
-
-	return result
-}
-
-// evaluateExpression 使用 evaluate 评估表达式
-func evaluateExpression(expression string) (bool, error) {
-	// 解析表达式
-	// 支持的格式如: "100.0>90.0", "50.0<=60.0 && 30.0>20.0"
-
-	// 简化实现：处理基本的比较表达式
-	// 实际项目中建议引入 github.com/Knetic/govaluate 或 github.com/expr-lang/expr
-
-	// 这里实现一个简单的表达式解析器
-	return parseSimpleExpression(expression)
-}
-
-// parseSimpleExpression 解析简单表达式
-// 支持格式: "value1 > value2", "value1 >= value2", "value1 < value2", "value1 <= value2", "value1 == value2"
-func parseSimpleExpression(expression string) (bool, error) {
-	expression = strings.TrimSpace(expression)
-
-	// 查找比较运算符
-	operators := []string{">=", "<=", "==", ">", "<"}
-
-	for _, op := range operators {
-		if idx := strings.Index(expression, op); idx != -1 {
-			leftStr := strings.TrimSpace(expression[:idx])
-			rightStr := strings.TrimSpace(expression[idx+len(op):])
-
-			leftVal, err1 := strconv.ParseFloat(leftStr, 64)
-			rightVal, err2 := strconv.ParseFloat(rightStr, 64)
-
-			if err1 != nil || err2 != nil {
-				return false, fmt.Errorf("无法解析数值: left=%s, right=%s", leftStr, rightStr)
-			}
-
-			switch op {
-			case ">=":
-				return leftVal >= rightVal, nil
-			case "<=":
-				return leftVal <= rightVal, nil
-			case "==":
-				return leftVal == rightVal, nil
-			case ">":
-				return leftVal > rightVal, nil
-			case "<":
-				return leftVal < rightVal, nil
-			}
-		}
-	}
-
-	return false, fmt.Errorf("不支持的表达式格式: %s", expression)
 }
 
 // numToFloat32 将float32指针转换为float32
@@ -638,11 +555,6 @@ func isZero(val float32, precision int) bool {
 	}
 	multiplier := math.Pow(10, float64(precision))
 	return math.Abs(float64(val)) < 1/multiplier
-}
-
-// generateUUID 生成UUID
-func generateUUID() string {
-	return fmt.Sprintf("%d-%d", time.Now().Unix(), time.Now().Nanosecond())
 }
 
 // CalcCourtRealValue 计算台区控制目标的真实数值

@@ -16,6 +16,8 @@ type Factory interface {
 	BalanceInputRepository() BalanceInputRepository
 	BalanceOutputRepository() BalanceOutputRepository
 	BalanceManagerRepository() BalanceManagerRepository
+	SwitchEquipmentStatusRepository() SwitchEquipmentStatusRepository
+	CurrentLbStatusRepository() CurrentLbStatusRepository
 }
 
 // Client 返回仓库层实例

@@ -18,6 +18,16 @@ type IYfkAdapterService interface {
 	GetDeviceById(ctx context.Context, tokenId, deviceId string) (*api.DeviceDTO, error)
 	// GetRangeById 获取调节范围信息（从 power_repository.go 合并）
 	GetRangeById(ctx context.Context, tokenId, areaId string) (*api.RangeInfo, error)
+	// GetLineById 根据ID获取线路信息
+	GetLineById(ctx context.Context, tokenId, lineId string) (interface{}, error)
+	// ListSwitch 查询线路下的开关设备
+	ListSwitch(ctx context.Context, lineId string) ([]*api.SwitchEquipmentVO, error)
+	// ListHistoryYc 查询历史遥测数据
+	ListHistoryYc(ctx context.Context, terminalIds []string, propertyName string, startTime, endTime string) (map[string]*api.HistoryYcVo, error)
+	// GetPowerById 根据ID获取功率信息
+	GetPowerById(ctx context.Context, tenantId, tokenId, areaId string) (*api.PowerInfo, error)
+	// SendSetParamCmd 发送设置参数命令
+	SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error
 }
 
 // ==================== 以下方法待统一实现 ====================
@@ -81,4 +91,34 @@ func (s *yfkAdapterService) GetOverLoadValue(ctx context.Context, tokenId, devic
 func (s *yfkAdapterService) GetDeviceById(ctx context.Context, tokenId, deviceId string) (*api.DeviceDTO, error) {
 	// TODO: 实现从云辅控获取设备信息
 	return nil, nil
+}
+
+// GetLineById 根据ID获取线路信息（待实现）
+func (s *yfkAdapterService) GetLineById(ctx context.Context, tokenId, lineId string) (interface{}, error) {
+	// TODO: 实现从云辅控获取线路信息
+	return nil, nil
+}
+
+// ListSwitch 查询线路下的开关设备（待实现）
+func (s *yfkAdapterService) ListSwitch(ctx context.Context, lineId string) ([]*api.SwitchEquipmentVO, error) {
+	// TODO: 实现从云辅控获取开关设备列表
+	return nil, nil
+}
+
+// ListHistoryYc 查询历史遥测数据（待实现）
+func (s *yfkAdapterService) ListHistoryYc(ctx context.Context, terminalIds []string, propertyName string, startTime, endTime string) (map[string]*api.HistoryYcVo, error) {
+	// TODO: 实现从云辅控获取历史遥测数据
+	return nil, nil
+}
+
+// GetPowerById 根据ID获取功率信息（待实现）
+func (s *yfkAdapterService) GetPowerById(ctx context.Context, tenantId, tokenId, areaId string) (*api.PowerInfo, error) {
+	// TODO: 实现从云辅控获取功率信息
+	return nil, nil
+}
+
+// SendSetParamCmd 发送设置参数命令（待实现）
+func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error {
+	// TODO: 实现发送设置参数命令到云辅控
+	return nil
 }

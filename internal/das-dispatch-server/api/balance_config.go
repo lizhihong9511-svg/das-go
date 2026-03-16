@@ -1,6 +1,8 @@
 package api
 
 import (
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 )
 
@@ -114,4 +116,5 @@ type BalanceDto struct {
 	AllotType         enums.AllotTypeEnum    `json:"allotType"`         // 分配方式
 	SumI              *float64               `json:"sumI"`              // 总电流调节值
 	SumU              *float64               `json:"sumU"`              // 总电压调节值
+	Now               *time.Time             `json:"now"`               // 当前时间
 }

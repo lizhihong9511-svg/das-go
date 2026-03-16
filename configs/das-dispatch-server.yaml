@@ -104,6 +104,11 @@ scheduled-task:
   # 清除缓存 cron 表达式（默认每天02:00）
   clear-cache-cron: "0 0 2 * * *"
 
+# 主动平衡配置
+balance:
+  # 电压查询表达式，默认"Ua/Uab1"
+  query-voltage-prop: "Ua/Uab1"
+
 # 发送请求客户端配置
 # 部署到生产环境建议使用**服务名+内部端口**作为地址
 client:
