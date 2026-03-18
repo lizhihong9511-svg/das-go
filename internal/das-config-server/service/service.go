@@ -52,5 +52,17 @@ func (service *Service) FeederService() FeederService {
 }
 
 func (service *Service) RadioAreaService() RadioAreaService {
-	return newRadioAreaService(service.store.RadioAreaRepository())
+	return newRadioAreaService(service.store.RadioAreaRepository(), service.store.RadioAreaTypeRepository(), service.store.StationRepository(), service.store.EquipmentRepository())
+}
+
+func (service *Service) CalculationService() CalculationService {
+	return newCalculationService(service.store.CalculationRepository())
+}
+
+func (service *Service) CalculationYcAlarmService() CalculationYcAlarmService {
+	return newCalculationYcAlarmService(service.store.CalculationYcAlarmRepository())
+}
+
+func (service *Service) CalculationYxAlarmService() CalculationYxAlarmService {
+	return newCalculationYxAlarmService(service.store.CalculationYxAlarmRepository())
 }

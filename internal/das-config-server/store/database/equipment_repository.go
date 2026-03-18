@@ -208,3 +208,14 @@ func (r *equipmentRepository) UpdateEquipment(c *gin.Context, t *tbaseequipment.
 	}
 	return true, nil
 }
+
+func (r *equipmentRepository) GetById(c *gin.Context, mrid string) (*tbaseequipment.TBaseEquipment, error) {
+	var record tbaseequipment.TBaseEquipment
+	result := r.db.WithContext(c).
+		Where("mrid = ?", mrid).
+		First(&record)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return &record, nil
+}

@@ -4,8 +4,6 @@
 
 package tcalculation
 
-import "database/sql"
-
 const TableNameTCalculation = "t_calculation"
 
 const (
@@ -52,9 +50,9 @@ type TCalculation struct {
 	// Required: true
 	Period int32 `gorm:"column:period;not null;comment:计算周期" json:"period" valid:"period"`
 	// 关联厂站
-	StationMrid sql.NullString `gorm:"column:station_mrid;comment:关联厂站" json:"stationMrid" valid:"stationMrid"`
+	StationMrid *string `gorm:"column:station_mrid;comment:关联厂站" json:"stationMrid" valid:"stationMrid"`
 	// 关联设备
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;comment:关联设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid *string `gorm:"column:equipment_mrid;comment:关联设备" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 启动标志0:不启动 1:启动
 	// Required: true
 	EnableFlag int32 `gorm:"column:enable_flag;not null;default:1;comment:启动标志0:不启动 1:启动" json:"enableFlag" valid:"enableFlag"`
@@ -65,13 +63,13 @@ type TCalculation struct {
 	// Required: true
 	SavePeriod int32 `gorm:"column:save_period;not null;comment:存盘间隔:单位为分钟;为0表示不存盘" json:"savePeriod" valid:"savePeriod"`
 	// 延时判断时长单位:秒
-	Delay sql.NullInt64 `gorm:"column:delay;comment:延时判断时长单位:秒" json:"delay" valid:"delay"`
+	Delay int64 `gorm:"column:delay;comment:延时判断时长单位:秒" json:"delay" valid:"delay"`
 	// 是否0点重置
-	Reset sql.NullInt64 `gorm:"column:reset;comment:是否0点重置" json:"reset" valid:"reset"`
+	Reset int64 `gorm:"column:reset;comment:是否0点重置" json:"reset" valid:"reset"`
 	// 是否极值统计
-	ExtremeFlag sql.NullInt64 `gorm:"column:extreme_flag;comment:是否极值统计" json:"extremeFlag" valid:"extremeFlag"`
+	ExtremeFlag int64 `gorm:"column:extreme_flag;comment:是否极值统计" json:"extremeFlag" valid:"extremeFlag"`
 	// 量测类型
-	MeasureType sql.NullInt64 `gorm:"column:measure_type;comment:量测类型" json:"measureType" valid:"measureType"`
+	MeasureType int64 `gorm:"column:measure_type;comment:量测类型" json:"measureType" valid:"measureType"`
 }
 
 // TableName TCalculation's table name

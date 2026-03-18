@@ -1,0 +1,39 @@
+package database
+
+import (
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
+	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+type calculationYcAlarmRepository struct {
+	db *gorm.DB
+}
+
+func NewCalculationYcAlarmRepository(ds *datastore) store.CalculationYcAlarmRepository {
+	return &calculationYcAlarmRepository{db: ds.db}
+}
+
+func (r *calculationYcAlarmRepository) SaveOrUpdateBatch(list []*tcalculationycalarm.TCalculationYcAlarm) (bool, error) {
+	if len(list) == 0 {
+		return true, nil
+	}
+	// 使用 ON CONFLICT 实现批量插入或更新
+	err := r.db.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "mrid"}}, // 根据 MRID 判断冲突
+		DoUpdates: clause.AssignmentColumns([]string{
+			"name", "alarm_dband", "alarm_delay", "join_flag",
+			"forbit_time", "reason_alarm_cfg", "rot_alarm_cfg", "limit1_high_cfg",
+			"limit1_low_cfg", "limit2_high_cfg", "limit2_low_cfg", "limit3_high_cfg", "limit3_low_cfg",
+			"extend", "detail_type", "detail_content",
+		}),
+	}).CreateInBatches(list, 200).Error // 每批 200 条
+
+	if err != nil {
+		return false, fmt.Errorf("批量保存遥测告警失败: %w", err)
+	}
+
+	return true, nil
+}

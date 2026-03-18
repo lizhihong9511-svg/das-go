@@ -253,7 +253,7 @@ func (ctrl FeederController) ExcelExport(context *gin.Context) {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	log.Infof("导出变电站数据%d条", len(list))
+	log.Infof("导出馈线数据%d条", len(list))
 	// 配置 Excel
 	config := &utils.ExcelConfig{
 		SheetName:  "馈线数据",

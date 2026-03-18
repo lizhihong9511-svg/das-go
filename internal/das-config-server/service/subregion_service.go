@@ -159,7 +159,7 @@ func (s *subregionService) GetSubregionTree(context *gin.Context, mrid string) (
 				var radioNodes []*subregion.BaseDataTreeNode
 				for _, radioArea := range radioAreas {
 					// 检查 radioArea.FeederMrid 是否有效且等于当前馈线
-					if radioArea.FeederMrid.Valid && radioArea.FeederMrid.String == feeder.Mrid {
+					if radioArea.FeederMrid != "" && radioArea.FeederMrid == feeder.Mrid {
 						// 台区节点
 						radioNode := &subregion.BaseDataTreeNode{
 							Mrid:          radioArea.Mrid,
@@ -168,7 +168,7 @@ func (s *subregionService) GetSubregionTree(context *gin.Context, mrid string) (
 							StationMrid:   station.Mrid,
 							FeederMrid:    feeder.Mrid,
 							RadioAreaMrid: radioArea.Mrid,
-							GraphId:       radioArea.GraphMain.String,
+							GraphId:       radioArea.GraphMain,
 							Type:          "radio",
 							ParentMrid:    feeder.Mrid,
 						}
@@ -245,7 +245,7 @@ func (s *subregionService) GetSubregionTreeForZD(context *gin.Context, mrid stri
 				var radioNodes []*subregion.BaseDataTreeNode
 				for _, radioArea := range radioAreas {
 					// 检查 radioArea.FeederMrid 是否有效且等于当前馈线
-					if radioArea.FeederMrid.Valid && radioArea.FeederMrid.String == feeder.Mrid {
+					if radioArea.FeederMrid != "" && radioArea.FeederMrid == feeder.Mrid {
 						// 台区节点
 						radioNode := &subregion.BaseDataTreeNode{
 							Mrid:          radioArea.Mrid,
@@ -254,7 +254,7 @@ func (s *subregionService) GetSubregionTreeForZD(context *gin.Context, mrid stri
 							StationMrid:   station.Mrid,
 							FeederMrid:    feeder.Mrid,
 							RadioAreaMrid: radioArea.Mrid,
-							GraphId:       radioArea.GraphMain.String,
+							GraphId:       radioArea.GraphMain,
 							Type:          "radio",
 							ParentMrid:    feeder.Mrid,
 						}

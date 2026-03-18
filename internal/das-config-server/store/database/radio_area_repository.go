@@ -1,10 +1,15 @@
 package database
 
 import (
+	"errors"
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type radioAreaRepository struct {
@@ -19,10 +24,218 @@ func NewRadioAreaRepository(ds *datastore) store.RadioAreaRepository {
 
 func (r *radioAreaRepository) ListAll(c *gin.Context) ([]*tbaseradioarea.TBaseRadioArea, error) {
 	var radioAreas []*tbaseradioarea.TBaseRadioArea
-	query := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{})
+	query := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).
+		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
+			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
+			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
+			"power_grid_unit_mrid, area, type")
 	result := query.Find(&radioAreas)
 	if result.Error != nil {
 		return nil, result.Error
 	}
 	return radioAreas, nil
+}
+
+func (r *radioAreaRepository) Add(c *gin.Context, area tbaseradioarea.TBaseRadioArea) (bool, error) {
+	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Create(&area)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *radioAreaRepository) Update(c *gin.Context, area tbaseradioarea.TBaseRadioArea) (bool, error) {
+	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid = ?", area.Mrid).Updates(area)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *radioAreaRepository) Delete(c *gin.Context, mrid string) (bool, error) {
+	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid = ?", mrid).Delete(&tbaseradioarea.TBaseRadioArea{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *radioAreaRepository) BatchDelete(c *gin.Context, list []string) (bool, error) {
+	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid in ?", list).Delete(&tbaseradioarea.TBaseRadioArea{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *radioAreaRepository) List(c *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error) {
+	var radioAreas []*tbaseradioarea.TBaseRadioArea
+	query := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).
+		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
+			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
+			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
+			"power_grid_unit_mrid, area, `type`")
+	if dto.RegionMrid != "" {
+		query = query.Where("region_mrid = ?", dto.RegionMrid)
+	}
+	if dto.SubregionMrid != "" {
+		query = query.Where("subregion_mrid = ?", dto.SubregionMrid)
+	}
+	if dto.StationMrid != "" {
+		query = query.Where("station_mrid = ?", dto.StationMrid)
+	}
+	if dto.FeederMrid != "" {
+		query = query.Where("feeder_mrid = ?", dto.FeederMrid)
+	}
+	if dto.AreaMrid != "" {
+		query = query.Where("area_mrid = ?", dto.AreaMrid)
+	}
+	if dto.GridMrid != "" {
+		query = query.Where("grid_mrid = ?", dto.GridMrid)
+	}
+	if dto.GridUnitMrid != "" {
+		query = query.Where("grid_unit_mrid = ?", dto.GridUnitMrid)
+	}
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		query = query.Where("name like ? or mrid like ? or alias_name like ? or description like ?", keyword, keyword, keyword, keyword)
+	}
+	if dto.TypeList != nil && len(dto.TypeList) > 0 {
+		query = query.Where(" type is null or type not in ? ", dto.TypeList)
+	}
+	result := query.Find(&radioAreas)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return radioAreas, nil
+}
+
+func (r *radioAreaRepository) Page(c *gin.Context, dto radio_area.RadioAreaPageDTO) ([]*tbaseradioarea.TBaseRadioArea, int, error) {
+	var radioAreas []*tbaseradioarea.TBaseRadioArea
+	query := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).
+		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
+			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
+			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
+			"power_grid_unit_mrid, area, `type`")
+	if dto.RegionMrid != "" {
+		query = query.Where("region_mrid = ?", dto.RegionMrid)
+	}
+	if dto.SubregionMrid != "" {
+		query = query.Where("subregion_mrid = ?", dto.SubregionMrid)
+	}
+	if dto.StationMrid != "" {
+		query = query.Where("station_mrid = ?", dto.StationMrid)
+	}
+	if dto.FeederMrid != "" {
+		query = query.Where("feeder_mrid = ?", dto.FeederMrid)
+	}
+	//用于供区查询
+	if dto.StationList != nil && len(dto.StationList) > 0 {
+		query = query.Where("station_mrid in ? ", dto.StationList)
+	}
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		query = query.Where("name like ? or mrid like ? or alias_name like ? or description like ?", keyword, keyword, keyword, keyword)
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	pageConf := gormutil.GetLimitAndOffset(dto.Page, dto.Rows)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("mrid desc").
+		Find(&radioAreas).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return radioAreas, int(total), nil
+}
+
+func (r *radioAreaRepository) BatchCreateOrUpdate(c *gin.Context, areas []tbaseradioarea.TBaseRadioArea) (bool, error) {
+	// 1. 参数验证
+	if len(areas) == 0 {
+		return false, errors.New("数据列表不能为空")
+	}
+	// 2. 验证必填字段
+	for i, feeder := range areas {
+		if feeder.Mrid == "" {
+			return false, fmt.Errorf("第%d条数据MRID不能为空", i+1)
+		}
+		if feeder.Name == "" {
+			return false, fmt.Errorf("第%d条数据名称不能为空", i+1)
+		}
+	}
+	// 3. 开启事务
+	tx := r.db.WithContext(c).Begin()
+	if tx.Error != nil {
+		return false, fmt.Errorf("开启事务失败: %w", tx.Error)
+	}
+	// 确保事务回滚
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+	// 5. 批量 Upsert
+	err := tx.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "mrid"}}, // 根据 MRID 判断冲突
+		DoUpdates: clause.AssignmentColumns([]string{
+			"name", "alias_name", "description", "graph_fh",
+			"prefix", "region_mrid", "subregion_mrid", "graph_main", "graph_gf", "graph_cn", "graph_zq", "graph_cd",
+			"station_mrid", "feeder_mrid", "power_area_mrid", "power_grid_mrid", "power_grid_unit_mrid", "area", "type",
+		}),
+	}).CreateInBatches(areas, 200).Error // 每批200条
+	if err != nil {
+		tx.Rollback()
+		return false, fmt.Errorf("批量保存失败: %w", err)
+	}
+	// 6. 提交事务
+	if err := tx.Commit().Error; err != nil {
+		return false, fmt.Errorf("提交事务失败: %w", err)
+	}
+	return true, nil
+}
+
+func (r *radioAreaRepository) ListByMridList(c *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error) {
+	var radioAreas []*tbaseradioarea.TBaseRadioArea
+	query := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).
+		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
+			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
+			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
+			"power_grid_unit_mrid, area, `type`")
+	if dto.MridSet != nil && len(dto.MridSet) > 0 {
+		query = query.Where("mrid in ? ", dto.MridSet)
+	}
+	if dto.RegionMrid != "" {
+		query = query.Where("region_mrid = ?", dto.RegionMrid)
+	}
+	if dto.SubregionMrid != "" {
+		query = query.Where("subregion_mrid = ?", dto.SubregionMrid)
+	}
+	if dto.StationMrid != "" {
+		query = query.Where("station_mrid = ?", dto.StationMrid)
+	}
+	if dto.FeederMrid != "" {
+		query = query.Where("feeder_mrid = ?", dto.FeederMrid)
+	}
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		query = query.Where("name like ? or mrid like ? or alias_name like ? or description like ?", keyword, keyword, keyword, keyword)
+	}
+	result := query.Find(&radioAreas)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return radioAreas, nil
+}
+
+func (r *radioAreaRepository) GetById(c *gin.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error) {
+	var radioArea *tbaseradioarea.TBaseRadioArea
+	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid = ?", mrid).First(&radioArea)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return radioArea, nil
 }
