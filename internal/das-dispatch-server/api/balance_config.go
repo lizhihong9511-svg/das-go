@@ -114,7 +114,7 @@ type BalanceDto struct {
 	AreaType          enums.AreaTypeEnum     `json:"areaType"`          // 区域类型
 	IdentifyType      enums.IdentifyTypeEnum `json:"identifyType"`      // 标识类型
 	AllotType         enums.AllotTypeEnum    `json:"allotType"`         // 分配方式
-	SumI              *float64               `json:"sumI"`              // 总电流调节值
-	SumU              *float64               `json:"sumU"`              // 总电压调节值
+	SumI              float64                `json:"sumI"`              // 总电流调节值
+	SumU              float64                `json:"sumU"`              // 总电压调节值
 	Now               *time.Time             `json:"now"`               // 当前时间
 }

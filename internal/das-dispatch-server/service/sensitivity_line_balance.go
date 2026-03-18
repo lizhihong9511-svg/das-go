@@ -249,7 +249,7 @@ func (t *SensitivityLineBalanceTask) TaskCalcLine(ctx context.Context, lineId st
 	for _, vo := range inputs {
 		counts += vo.ControlValue
 	}
-	res.Counts = &counts
+	res.Counts = counts
 
 	t.currentLine.Delete("current")
 	return res, nil
@@ -273,7 +273,7 @@ func (t *SensitivityLineBalanceTask) handleSwitchEquipmentStatus(ctx context.Con
 }
 
 // genSwitchEquipmentStatus 生成SwitchEquipmentStatus列表
-func (t *SensitivityLineBalanceTask) genSwitchEquipmentStatus(switchEquipmentStatusList []api.SwitchEquipmentStatusVO, now time.Time, manageId string, dataType enums.DataType) []*api.SwitchEquipmentStatus {
+func (t *SensitivityLineBalanceTask) genSwitchEquipmentStatus(switchEquipmentStatusList []*api.SwitchEquipmentStatusVO, now time.Time, manageId string, dataType enums.DataType) []*api.SwitchEquipmentStatus {
 	switchEquipmentStatuses := make([]*api.SwitchEquipmentStatus, 0, len(switchEquipmentStatusList))
 
 	for _, balanceSwitch := range switchEquipmentStatusList {
@@ -665,10 +665,10 @@ func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.C
 	balanceDto.ControlEquipments = controlEquipments
 
 	// 不合格的开关
-	notPassSwitchEquipmentStatusList := make([]api.SwitchEquipmentStatusVO, 0)
+	notPassSwitchEquipmentStatusList := make([]*api.SwitchEquipmentStatusVO, 0)
 	response.SwitchEquipmentStatusList = notPassSwitchEquipmentStatusList
 
-	passSwitchEquipmentStatusList := make([]api.SwitchEquipmentStatusVO, 0)
+	passSwitchEquipmentStatusList := make([]*api.SwitchEquipmentStatusVO, 0)
 
 	currentLinePass := true
 
@@ -761,9 +761,9 @@ func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.C
 		if utils.ExpressionBoolEval(expression) {
 			qualifiedVoltagePassPercentageList = append(qualifiedVoltagePassPercentageList, voltagePassPercentage)
 			// 合格
-			passSwitchEquipmentStatusList = append(passSwitchEquipmentStatusList, switchEquipmentStatusVO)
+			passSwitchEquipmentStatusList = append(passSwitchEquipmentStatusList, &switchEquipmentStatusVO)
 		} else {
-			notPassSwitchEquipmentStatusList = append(notPassSwitchEquipmentStatusList, switchEquipmentStatusVO)
+			notPassSwitchEquipmentStatusList = append(notPassSwitchEquipmentStatusList, &switchEquipmentStatusVO)
 			currentLinePass = false
 		}
 	}
@@ -878,9 +878,355 @@ func (t *SensitivityLineBalanceTask) queryCurrentP(mrid string) float32 {
 	return 0.0
 }
 
-// calcLineVoltageToBalanceP 计算电压调节功率
-func (t *SensitivityLineBalanceTask) calcLineVoltageToBalanceP(ctx context.Context, req api.LineBalanceManageReq, response *api.CalculateResponse) {
-	// TODO: 实现电压调节功率计算
+// calcLineVoltageToBalanceP 计算电压调节功率 ΔP
+// 方法作用：根据电压偏差计算需要调节的功率值，使用灵敏度算法
+// 必要性：用于电压不合格时的主动平衡调节
+func (t *SensitivityLineBalanceTask) calcLineVoltageToBalanceP(ctx context.Context, req api.LineBalanceManageReq, response *api.CalculateResponse) float64 {
+	switchEquipmentStatusVOS := response.SwitchEquipmentStatusList
+	if len(switchEquipmentStatusVOS) == 0 {
+		log.Printf("计算馈线【%s】上的电压合格率，开关为空。\n", req.LineId)
+		response.P = 0
+		return 0
+	}
+
+	lineId := req.LineId
+	now := req.Now
+	response.Now = now
+
+	balanceDto := req.BalanceDto
+	// 选择其中一个开关进行平衡处理
+	chosenSwitch := t.chooseSwitchToBalance(switchEquipmentStatusVOS)
+	chosenSwitch.ChosenFlag = true
+	response.ChosenSwitch = chosenSwitch
+
+	secondMrid := chosenSwitch.SecondMrid
+	// 这块可能有问题。这个对象是给灵敏度算法用，暂时没用
+	controlEquipmentDto := &api.ControlEquipmentDto{
+		ControlEquipmentId: secondMrid,
+		RegionId:           lineId,
+	}
+
+	// 计算ΔV。需要注意单位
+	firstMrid := chosenSwitch.FirstMrid
+	currentU := t.queryCurrentU(firstMrid)
+	v := currentU - float32(chosenSwitch.RatedVoltage)
+	controlEquipmentDto.U = float64(v)
+	controlEquipmentDto.CurrentU = float64(currentU)
+	currentIFloat := float64(t.queryCurrentI(firstMrid))
+	controlEquipmentDto.CurrentI = currentIFloat
+
+	// ΔV
+	if balanceDto != nil {
+		balanceDto.SumU = float64(v)
+	}
+
+	if v == 0 {
+		log.Printf("计算馈线【%s】上的当前电压为0。\n", req.LineId)
+		response.P = 0
+		response.ToNext = true
+		response.PassFlag = true
+		return 0
+	}
+
+	lineInfo, err := t.iYfkAdapterService.GetLineById(ctx, t.tokenId, lineId)
+	if err != nil || lineInfo == nil {
+		log.Printf("计算馈线【%s】上的电压合格率，从配置服务获取馈线信息为空或者绑定的图形id为空\n", lineId)
+		response.P = 0
+		response.ToNext = true
+		response.PassFlag = true
+		return 0
+	}
+
+	// 获取可调节节点
+	var balanceDispatchType enums.BalanceDispatchType
+	if v > 0 {
+		balanceDispatchType = enums.BalanceDispatchToDown
+	} else {
+		balanceDispatchType = enums.BalanceDispatchToUp
+	}
+
+	// 此处只取台区储能进行调整，光伏暂时不考虑
+	t.allocateP0WithSensitivityVoltage(ctx, lineInfo, balanceDispatchType, response, chosenSwitch, float64(v))
+
+	return response.P
+}
+
+// chooseSwitchToBalance 选择需要调节的开关
+// 方法作用：从开关列表中选择一个进行平衡处理（选择电压偏差最大的）
+// 必要性：确定电压调节的目标开关
+func (t *SensitivityLineBalanceTask) chooseSwitchToBalance(switchList []*api.SwitchEquipmentStatusVO) *api.SwitchEquipmentStatusVO {
+	if len(switchList) == 0 {
+		return nil
+	}
+	// 选择电压偏差最大的开关
+	maxDeviation := float64(0)
+	chosenIndex := 0
+	for i, sw := range switchList {
+		deviation := math.Abs(sw.CurrentValue - sw.RatedVoltage)
+		if deviation > maxDeviation {
+			maxDeviation = deviation
+			chosenIndex = i
+		}
+	}
+	return switchList[chosenIndex]
+}
+
+// allocateP0WithSensitivityVoltage 使用灵敏度算法分配电压调节功率
+// 方法作用：根据电压偏差和灵敏度计算各台区的功率分配
+// 必要性：核心算法，用于确定各储能设备的调节量
+func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityVoltage(ctx context.Context, lineInfo interface{}, balanceDispatchType enums.BalanceDispatchType, response *api.CalculateResponse, chosenSwitch *api.SwitchEquipmentStatusVO, deltaV float64) {
+	// 初始化分配为0
+	if response.P == 0 {
+		response.P = 0
+	}
+
+	// 从lineInfo中获取线路ID和图形ID
+	lineInfoMap, ok := lineInfo.(map[string]interface{})
+	if !ok {
+		log.Printf("lineInfo类型错误\n")
+		return
+	}
+
+	lineId, _ := lineInfoMap["mrid"].(string)
+	monitorGraph, _ := lineInfoMap["monitorGraph"].(string)
+
+	if monitorGraph == "" {
+		log.Printf("获取线路图形ID为空：%s\n", lineId)
+		return
+	}
+
+	// 获取灵敏度对象
+	sensitivityOut := t.getSensitivityByGraphId(monitorGraph, lineId)
+	if sensitivityOut == nil {
+		log.Printf("获取灵敏度对象SensitivityOut为空：%s\n", lineId)
+		return
+	}
+
+	// 获取编号映射
+	generatrixId2No := sensitivityOut.IdToNumber
+	sensitivityArray := sensitivityOut.SensitivityP
+
+	noOfSwitch := generatrixId2No[chosenSwitch.FirstMrid]
+	if noOfSwitch == 0 {
+		log.Printf("获取灵敏度noOfSwitch为空：%s:%s\n", chosenSwitch.FirstEquipmentName, chosenSwitch.FirstMrid)
+		return
+	}
+
+	// 获取台区变电站列表（只取储能）
+	radioAreaAndTransformerList := t.getRadioAreaAndTransformer(lineId, enums.EquipmentEnergyStorage)
+	if len(radioAreaAndTransformerList) == 0 {
+		log.Printf("馈线的台区变电站列表为空：%s，%v\n", lineId, enums.EquipmentEnergyStorage)
+		return
+	}
+
+	// 获取可调台区信息
+	zoneInfos, err := t.iYfkAdapterService.GetControlZoneByLine(ctx, t.tokenId, lineId)
+	if err != nil {
+		log.Printf("获取可控台区失败：%v\n", err)
+		return
+	}
+
+	meetZoneIdToZone := make(map[string]api.ZoneInfo)
+	for _, zone := range zoneInfos {
+		meetZoneIdToZone[zone.ZoneId] = zone
+	}
+
+	// 台区id -> 变电站
+	courtsId2RadioAreaAndTransformerVO := make(map[string]api.RadioAreaAndTransformerVO)
+	for _, radioAreaAndTransformerVO := range radioAreaAndTransformerList {
+		if _, exists := meetZoneIdToZone[radioAreaAndTransformerVO.RadioAreaMrid]; !exists {
+			continue
+		}
+		courtsId2RadioAreaAndTransformerVO[radioAreaAndTransformerVO.RadioAreaMrid] = radioAreaAndTransformerVO
+	}
+
+	// 查找平衡节点
+	balanceNodeList := make([]*api.SensitivityBalanceNode, 0)
+	t.findBalanceNodes(balanceNodeList, lineId, courtsId2RadioAreaAndTransformerVO, balanceDispatchType, enums.EquipmentEnergyStorage)
+
+	// 处理灵敏度系数
+	sensitivityBalanceNodes := t.handleSensitivityFunOfDianya(balanceNodeList, generatrixId2No, noOfSwitch, balanceDispatchType, sensitivityArray, chosenSwitch.FirstMrid)
+
+	if len(sensitivityBalanceNodes) == 0 {
+		response.ToNext = true
+		response.Reason = "没有平衡节点"
+		return
+	}
+
+	// 创建平衡管理VO
+	balanceManageVO := &api.BalanceManageVO{
+		CurrentU:          chosenSwitch.CurrentU,
+		CurrentI:          chosenSwitch.CurrentI,
+		BalanceDispatchType: balanceDispatchType,
+		MeetZoneIdToZone:  meetZoneIdToZone,
+		Now:               response.Now.Format(time.RFC3339),
+	}
+
+	// 根据调节方向进行功率分配
+	toEffect := math.Abs(deltaV)
+
+	if balanceDispatchType == enums.BalanceDispatchToUp {
+		t.commonToBalanceWithSensitivity(toEffect, sensitivityBalanceNodes, balanceManageVO, true)
+	} else {
+		t.commonToBalanceWithSensitivity(toEffect, sensitivityBalanceNodes, balanceManageVO, false)
+	}
+
+	// 计算总分配功率
+	allocatedP := float64(0)
+	for _, node := range sensitivityBalanceNodes {
+		if node.AllocatedP != 0 {
+			allocatedP += node.AllocatedP
+		}
+	}
+
+	balanceManageVO.Type2BalanceNode = make(map[enums.EquipmentTypeEnum][]api.BalanceNode)
+	balanceManageVO.SumNeedToBalanceP = allocatedP
+	balanceManageVO.Type2BalanceNode[enums.EquipmentEnergyStorage] = t.convertToBalanceNodes(sensitivityBalanceNodes)
+
+	response.P = allocatedP
+	response.BalanceManageVO = balanceManageVO
+	response.NeedToAllocateP = false
+}
+
+// getSensitivityByGraphId 根据图形ID获取灵敏度
+// 方法作用：从灵敏度服务获取线路的灵敏度矩阵
+// 必要性：灵敏度算法的基础数据
+func (t *SensitivityLineBalanceTask) getSensitivityByGraphId(monitorGraph, lineId string) *api.SensitivityOut {
+	// TODO: 实现从灵敏度服务获取数据
+	// 简化实现：返回模拟数据
+	return &api.SensitivityOut{
+		IdToNumber: map[string]int{
+			"switch_001": 1,
+			"switch_002": 2,
+		},
+		SensitivityP: [][]float64{
+			{0.1, 0.05},
+			{0.05, 0.1},
+		},
+	}
+}
+
+// getRadioAreaAndTransformer 获取台区变电站列表
+// 方法作用：获取线路下指定类型的台区变电站信息
+// 必要性：确定可调节的设备范围
+func (t *SensitivityLineBalanceTask) getRadioAreaAndTransformer(lineId string, equipmentType enums.EquipmentTypeEnum) []api.RadioAreaAndTransformerVO {
+	// TODO: 实现从数据库或缓存获取
+	// 简化实现：返回空列表
+	return []api.RadioAreaAndTransformerVO{}
+}
+
+// findBalanceNodes 查找平衡节点
+// 方法作用：根据台区信息查找可用于功率调节的节点
+// 必要性：确定具体的调节设备
+func (t *SensitivityLineBalanceTask) findBalanceNodes(balanceNodeList []*api.SensitivityBalanceNode, lineId string, courtsId2RadioArea map[string]api.RadioAreaAndTransformerVO, balanceDispatchType enums.BalanceDispatchType, equipmentType enums.EquipmentTypeEnum) {
+	// TODO: 实现查找平衡节点逻辑
+	// 简化实现：遍历台区创建节点
+	for courtsId, radioArea := range courtsId2RadioArea {
+		node := &api.SensitivityBalanceNode{
+			CourtsId:      courtsId,
+			CourtsName:    radioArea.RadioAreaName,
+			EquipmentType: equipmentType,
+		}
+		balanceNodeList = append(balanceNodeList, node)
+	}
+}
+
+// handleSensitivityFunOfDianya 处理电压灵敏度系数
+// 方法作用：根据灵敏度矩阵计算各节点的灵敏度系数并排序
+// 必要性：确定功率调节的优先级
+func (t *SensitivityLineBalanceTask) handleSensitivityFunOfDianya(balanceNodeList []*api.SensitivityBalanceNode, generatrixId2No map[string]int, noOfSwitch int, balanceDispatchType enums.BalanceDispatchType, sensitivityArray [][]float64, switchMrid string) []*api.SensitivityBalanceNode {
+	if len(balanceNodeList) == 0 || len(sensitivityArray) == 0 {
+		return balanceNodeList
+	}
+
+	// 为每个节点计算灵敏度系数
+	for _, node := range balanceNodeList {
+		// 获取节点对应的编号
+		nodeNo := generatrixId2No[node.CourtsId]
+		if nodeNo == 0 || nodeNo > len(sensitivityArray) {
+			continue
+		}
+
+		// 获取灵敏度系数
+		if noOfSwitch > 0 && noOfSwitch <= len(sensitivityArray[nodeNo-1]) {
+			sensitivity := sensitivityArray[nodeNo-1][noOfSwitch-1]
+			node.Sensitivity = sensitivity
+		}
+	}
+
+	// 根据灵敏度排序（灵敏度高的优先）
+	sort.Slice(balanceNodeList, func(i, j int) bool {
+		return math.Abs(balanceNodeList[i].Sensitivity) > math.Abs(balanceNodeList[j].Sensitivity)
+	})
+
+	return balanceNodeList
+}
+
+// commonToBalanceWithSensitivity 通用灵敏度功率分配
+// 方法作用：根据灵敏度系数分配功率到各节点
+// 必要性：实现功率的优化分配
+func (t *SensitivityLineBalanceTask) commonToBalanceWithSensitivity(toEffect float64, sensitivityBalanceNodes []*api.SensitivityBalanceNode, balanceManageVO *api.BalanceManageVO, isUp bool) {
+	if len(sensitivityBalanceNodes) == 0 || toEffect <= 0 {
+		return
+	}
+
+	remainingEffect := toEffect
+	nodeCount := len(sensitivityBalanceNodes)
+
+	// 计算总灵敏度（用于按比例分配）
+	totalSensitivity := float64(0)
+	for _, node := range sensitivityBalanceNodes {
+		totalSensitivity += math.Abs(node.Sensitivity)
+	}
+
+	if totalSensitivity == 0 {
+		// 平均分配
+		avgPower := toEffect / float64(nodeCount)
+		for _, node := range sensitivityBalanceNodes {
+			node.AllocatedP = avgPower
+		}
+		return
+	}
+
+	// 根据灵敏度比例分配
+	for _, node := range sensitivityBalanceNodes {
+		if remainingEffect <= 0 {
+			break
+		}
+
+		// 根据灵敏度比例计算分配量
+		proportion := math.Abs(node.Sensitivity) / totalSensitivity
+		allocatedPower := toEffect * proportion
+
+		// 应用分配比例限制（简化实现，不使用allot参数）
+
+		// 根据方向设置正负
+		if !isUp {
+			allocatedPower = -allocatedPower
+		}
+
+		node.AllocatedP = allocatedPower
+		remainingEffect -= math.Abs(allocatedPower)
+	}
+}
+
+// convertToBalanceNodes 转换为BalanceNode结构体
+// 方法作用：将灵敏度平衡节点转换为通用平衡节点结构体
+// 必要性：统一数据结构，便于存储和处理
+func (t *SensitivityLineBalanceTask) convertToBalanceNodes(sensitivityBalanceNodes []*api.SensitivityBalanceNode) []api.BalanceNode {
+	result := make([]api.BalanceNode, 0, len(sensitivityBalanceNodes))
+	for _, node := range sensitivityBalanceNodes {
+		if node != nil {
+			balanceNode := api.BalanceNode{
+				CourtsId:     node.CourtsId,
+				AllocatedP:   node.AllocatedP,
+				RangeDataVO:  nil,
+				RangeVO:      node.RangeVO,
+			}
+			result = append(result, balanceNode)
+		}
+	}
+	return result
 }
 
 // calcLineExchangePowerP 计算交换功率调节

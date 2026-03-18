@@ -17,6 +17,7 @@ func InstallLineBalanceRouter(router *gin.Engine) {
 	g := router.Group("/lineBalance")
 	ctrl := newLineBalanceController(service.NewService().LineBalanceService())
 	g.POST("/mockLineBalance", ctrl.MockLineBalance)
+	g.GET("/getLineLastParam", ctrl.GetLineLastParam)
 }
 
 // newLineBalanceController 创建控制器
@@ -41,6 +42,31 @@ func (c *LineBalanceController) MockLineBalance(ctx *gin.Context) {
 	}
 
 	result, err := c.lineBalanceService.MockLineBalance(ctx, &vo)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
+	response.OkWithData(ctx, result)
+}
+
+// GetLineLastParam godoc
+// @Summary     查询馈线最新的主动平衡参数
+// @Description 查询馈线最新的主动平衡参数
+// @Tags        馈线主动平衡
+// @Accept      json
+// @Produce     json
+// @Param       feederId query string true "馈线ID"
+// @Success     200 {object} response.ApiResult{data=api.LineBalanceParamVo} "查询成功"
+// @Router      /lineBalance/getLineLastParam [get]
+func (c *LineBalanceController) GetLineLastParam(ctx *gin.Context) {
+	feederId := ctx.Query("feederId")
+	if feederId == "" {
+		response.FailWithMessage(ctx, 400, "馈线ID不能为空")
+		return
+	}
+
+	result, err := c.lineBalanceService.GetLineLastParam(ctx, feederId)
 	if err != nil {
 		response.Fail(ctx, err)
 		return

@@ -28,6 +28,9 @@ type IYfkAdapterService interface {
 	GetPowerById(ctx context.Context, tenantId, tokenId, areaId string) (*api.PowerInfo, error)
 	// SendSetParamCmd 发送设置参数命令
 	SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error
+
+	// GetControlZoneByLine 查询线路下的可控台区
+	GetControlZoneByLine(ctx context.Context, tokenId, lineId string) ([]api.ZoneInfo, error)
 }
 
 // ==================== 以下方法待统一实现 ====================
@@ -121,4 +124,10 @@ func (s *yfkAdapterService) GetPowerById(ctx context.Context, tenantId, tokenId,
 func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error {
 	// TODO: 实现发送设置参数命令到云辅控
 	return nil
+}
+
+// GetControlZoneByLine 查询线路下的可控台区（待实现）
+func (s *yfkAdapterService) GetControlZoneByLine(ctx context.Context, tokenId, lineId string) ([]api.ZoneInfo, error) {
+	// TODO: 实现从云辅控获取线路下的可控台区
+	return nil, nil
 }

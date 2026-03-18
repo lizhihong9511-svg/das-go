@@ -47,7 +47,7 @@ func (s *ActiveBalanceServiceImpl) AdjustPower(ctx context.Context, balanceDto *
 		case enums.IdentifyVoltageQualified:
 			s.voltageToPowerBySumU(balanceDto.SumU, balanceDto.ControlEquipments)
 		case enums.IdentifyTransformerNotOver, enums.IdentifyLineNotOverload:
-			s.currentToPowerBySumI(balanceDto.SumI, balanceDto.ControlEquipments)
+			s.currentToPowerBySumI(&balanceDto.SumI, balanceDto.ControlEquipments)
 		case enums.IdentifyGreenPowerSupply:
 			// 绿色供电，暂不处理
 		case enums.IdentifyExchangePower:
@@ -63,10 +63,7 @@ func (s *ActiveBalanceServiceImpl) currentToPower(balanceDto *api.BalanceDto) {
 	log.Println("按可调能力分配时，处理线路重过载")
 	log.Printf("currentToPower ==================== %+v", balanceDto)
 
-	sumI := float64(0)
-	if balanceDto.SumI != nil {
-		sumI = *balanceDto.SumI
-	}
+	sumI := balanceDto.SumI
 
 	for _, dto := range balanceDto.ControlEquipments {
 		if dto.CurrentP == nil || dto.CurrentQ == nil || dto.MaxP == nil || dto.CurrentU == nil {
@@ -137,10 +134,7 @@ func (s *ActiveBalanceServiceImpl) currentToPower(balanceDto *api.BalanceDto) {
 func (s *ActiveBalanceServiceImpl) voltageToPower(balanceDto *api.BalanceDto) {
 	log.Println("按可调能力分配时，处理电压不平衡")
 
-	surplusV := float64(0)
-	if balanceDto.SumU != nil {
-		surplusV = *balanceDto.SumU
-	}
+	surplusV := balanceDto.SumU
 
 	log.Printf("voltageToPower ==================== %+v", balanceDto)
 
@@ -163,7 +157,7 @@ func (s *ActiveBalanceServiceImpl) voltageToPower(balanceDto *api.BalanceDto) {
 
 		var maxP float64
 		if controlEquipment.MaxP != nil && controlEquipment.CurrentP != nil {
-			maxP = math.Min(*controlEquipment.U/ *controlEquipment.Sensitivity, *controlEquipment.MaxP-*controlEquipment.CurrentP)
+			maxP = math.Min(*controlEquipment.U / *controlEquipment.Sensitivity, *controlEquipment.MaxP-*controlEquipment.CurrentP)
 		}
 
 		maxV := maxP * *controlEquipment.Sensitivity
@@ -269,12 +263,12 @@ func (s *ActiveBalanceServiceImpl) currentToPowerBySumI(sumI *float64, controlEq
 }
 
 // voltageToPowerBySumU 按可调能力均分方式下，电压不合格处理流程
-func (s *ActiveBalanceServiceImpl) voltageToPowerBySumU(sumU *float64, controlEquipments []*api.ControlEquipment) {
-	if sumU == nil {
-		panic(errors.New("总电压调节值不能为空"))
+func (s *ActiveBalanceServiceImpl) voltageToPowerBySumU(sumU float64, controlEquipments []*api.ControlEquipment) {
+	if len(controlEquipments) == 0 {
+		panic(errors.New("控制设备列表不能为空"))
 	}
 
-	averageValue := *sumU / float64(len(controlEquipments))
+	averageValue := sumU / float64(len(controlEquipments))
 
 	log.Println("按可调能力均分时，处理电压不合格")
 
@@ -286,13 +280,13 @@ func (s *ActiveBalanceServiceImpl) voltageToPowerBySumU(sumU *float64, controlEq
 		controlEquipment.U = &averageValue
 
 		// 计算需要调节的功率
-		needRegulateP := math.Min(*controlEquipment.U/ *controlEquipment.Sensitivity, *controlEquipment.MaxP-*controlEquipment.CurrentP)
+		needRegulateP := math.Min(*controlEquipment.U / *controlEquipment.Sensitivity, *controlEquipment.MaxP-*controlEquipment.CurrentP)
 		controlEquipment.NeedRegulateP = &needRegulateP
 
 		// 如果有功功率调节之后还不能达到正常范围，就调节无功功率
 		adjustV := *controlEquipment.Sensitivity * *controlEquipment.NeedRegulateP
 		if math.Abs(adjustV) < math.Abs(*controlEquipment.U) {
-			needRegulateQ := math.Min((*controlEquipment.U-adjustV)/ *controlEquipment.Sensitivity, *controlEquipment.MaxQ-*controlEquipment.CurrentQ)
+			needRegulateQ := math.Min((*controlEquipment.U-adjustV) / *controlEquipment.Sensitivity, *controlEquipment.MaxQ-*controlEquipment.CurrentQ)
 			controlEquipment.NeedRegulateQ = &needRegulateQ
 		}
 

@@ -31,7 +31,7 @@ type CalculateResponse struct {
 	P float64 `json:"p"`
 
 	// SwitchEquipmentStatusList 这个馈线下各个开关的状态
-	SwitchEquipmentStatusList []SwitchEquipmentStatusVO `json:"switchEquipmentStatusList"`
+	SwitchEquipmentStatusList []*SwitchEquipmentStatusVO `json:"switchEquipmentStatusList"`
 
 	// SwitchEquipmentStatuses 开关设备状态列表
 	SwitchEquipmentStatuses []*SwitchEquipmentStatus `json:"switchEquipmentStatuses"`
@@ -248,6 +248,9 @@ type HistoryYcVo struct {
 
 // LineBalanceParamVo 线路平衡参数VO
 type LineBalanceParamVo struct {
+	// AreaName 区域名称，如：土店子四组5#
+	AreaName string `json:"areaName"`
+
 	// Inputs 输入参数列表
 	Inputs []*BalanceInput `json:"inputs"`
 
@@ -255,31 +258,40 @@ type LineBalanceParamVo struct {
 	Outputs []*BalanceOutput `json:"outputs"`
 
 	// Counts 调节值
-	Counts *float32 `json:"counts"`
+	Counts float32 `json:"counts"`
+
+	// BalanceDispatchType 平衡调度类型
+	BalanceDispatchType enums.BalanceDispatchType `json:"balanceDispatchType"`
 
 	// ManageId 管理ID
 	ManageId string `json:"manageId"`
 
-	// BalanceDispatchType 平衡调度类型
-	BalanceDispatchType enums.BalanceDispatchType `json:"balanceDispatchType"`
+	// Conclusion 结论
+	Conclusion string `json:"conclusion"`
+
+	// LoadValue 常规负荷
+	LoadValue float32 `json:"loadValue"`
+
+	// PhotovoltaicPower 光伏发电
+	PhotovoltaicPower float32 `json:"photovoltaicPower"`
 }
 
 // ControlEquipmentDto 控制设备信息DTO
 type ControlEquipmentDto struct {
-	ControlEquipmentId   string   `json:"controlEquipmentId"`   // 控制元素id
-	ControlEquipmentName string   `json:"controlEquipmentName"` // 控制元素名称
-	RegionId             string   `json:"regionId"`             // 所属台区id
-	U                    *float64 `json:"u"`                    // 需要调节的电压值
-	I                    *float64 `json:"i"`                    // 需要调节的电流值
-	CurrentU             *float64 `json:"currentU"`             // 当前的电压值
-	CurrentI             *float64 `json:"currentI"`             // 当前的电流值
-	CurrentP             *float64 `json:"currentP"`             // 当前配变的有功功率
-	MaxP                 *float64 `json:"maxP"`                 // 当前配变的最大有功功率
-	CurrentQ             *float64 `json:"currentQ"`             // 当前配变的无功功率
-	MaxQ                 *float64 `json:"maxQ"`                 // 当前配变的最大无功功率
-	Sensitivity          *float64 `json:"sensitivity"`          // 可控元素的灵敏度系数
-	NeedRegulateP        *float64 `json:"needRegulateP"`        // 需要调控的有功功率
-	NeedRegulateQ        *float64 `json:"needRegulateQ"`        // 需要调控的无功功率
+	ControlEquipmentId   string  `json:"controlEquipmentId"`   // 控制元素id
+	ControlEquipmentName string  `json:"controlEquipmentName"` // 控制元素名称
+	RegionId             string  `json:"regionId"`             // 所属台区id
+	U                    float64 `json:"u"`                    // 需要调节的电压值
+	I                    float64 `json:"i"`                    // 需要调节的电流值
+	CurrentU             float64 `json:"currentU"`             // 当前的电压值
+	CurrentI             float64 `json:"currentI"`             // 当前的电流值
+	CurrentP             float64 `json:"currentP"`             // 当前配变的有功功率
+	MaxP                 float64 `json:"maxP"`                 // 当前配变的最大有功功率
+	CurrentQ             float64 `json:"currentQ"`             // 当前配变的无功功率
+	MaxQ                 float64 `json:"maxQ"`                 // 当前配变的最大无功功率
+	Sensitivity          float64 `json:"sensitivity"`          // 可控元素的灵敏度系数
+	NeedRegulateP        float64 `json:"needRegulateP"`        // 需要调控的有功功率
+	NeedRegulateQ        float64 `json:"needRegulateQ"`        // 需要调控的无功功率
 }
 
 // BalanceNode 平衡节点
@@ -488,4 +500,73 @@ type BalanceManageVO struct {
 
 	// Now 当前时间
 	Now string `json:"now"`
+}
+
+// SensitivityOut 灵敏度输出
+// 方法作用：存储灵敏度矩阵和节点映射关系
+// 必要性：灵敏度算法的核心数据结构
+type SensitivityOut struct {
+	// IdToNumber 节点ID到编号的映射
+	IdToNumber map[string]int `json:"idToNumber"`
+
+	// SensitivityP 有功功率灵敏度矩阵
+	SensitivityP [][]float64 `json:"sensitivityP"`
+
+	// SensitivityQ 无功功率灵敏度矩阵
+	SensitivityQ [][]float64 `json:"sensitivityQ"`
+}
+
+// SensitivityBalanceNode 灵敏度平衡节点
+// 方法作用：存储台区储能设备的灵敏度信息和分配功率
+// 必要性：用于功率分配的节点数据结构
+type SensitivityBalanceNode struct {
+	// CourtsId 台区ID
+	CourtsId string `json:"courtsId"`
+
+	// CourtsName 台区名称
+	CourtsName string `json:"courtsName"`
+
+	// EquipmentType 设备类型
+	EquipmentType enums.EquipmentTypeEnum `json:"equipmentType"`
+
+	// Sensitivity 灵敏度系数
+	Sensitivity float64 `json:"sensitivity"`
+
+	// AllocatedP 分配的功率
+	AllocatedP float64 `json:"allocatedP"`
+
+	// RangeVO 调节范围
+	RangeVO *RangeVO `json:"rangeVO"`
+}
+
+// RadioAreaAndTransformerVO 台区和变电站VO
+// 方法作用：存储台区与变电站的关联信息
+// 必要性：用于确定可调节的设备
+type RadioAreaAndTransformerVO struct {
+	// RadioAreaMrid 台区MRID
+	RadioAreaMrid string `json:"radioAreaMrid"`
+
+	// RadioAreaName 台区名称
+	RadioAreaName string `json:"radioAreaName"`
+
+	// TransformerMrid 变电站MRID
+	TransformerMrid string `json:"transformerMrid"`
+
+	// TransformerName 变电站名称
+	TransformerName string `json:"transformerName"`
+}
+
+// GetCourtsId 获取台区ID
+func (n *SensitivityBalanceNode) GetCourtsId() string {
+	return n.CourtsId
+}
+
+// GetAllocatedP 获取分配的功率
+func (n *SensitivityBalanceNode) GetAllocatedP() float64 {
+	return n.AllocatedP
+}
+
+// GetEquipmentType 获取设备类型
+func (n *SensitivityBalanceNode) GetEquipmentType() enums.EquipmentTypeEnum {
+	return n.EquipmentType
 }
