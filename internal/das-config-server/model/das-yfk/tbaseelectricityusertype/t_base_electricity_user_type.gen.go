@@ -4,8 +4,6 @@
 
 package tbaseelectricityusertype
 
-import "database/sql"
-
 const TableNameTBaseElectricityUserType = "t_base_electricity_user_type"
 
 const (
@@ -22,15 +20,15 @@ const (
 type TBaseElectricityUserType struct {
 
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
+	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
 	// Required: true
-	Name      string         `gorm:"column:name;not null;index:INDEX33571893,priority:1" json:"name" valid:"name"`
-	AliasName sql.NullString `gorm:"column:alias_name;default:NULL" json:"aliasName" valid:"aliasName"`
+	Name      string `gorm:"column:name;not null;index:INDEX33571893,priority:1" json:"name" valid:"name"`
+	AliasName string `gorm:"column:alias_name;default:NULL" json:"aliasName" valid:"aliasName"`
 	// Required: true
-	Description   string         `gorm:"column:description;not null" json:"description" valid:"description"`
-	PathName      sql.NullString `gorm:"column:path_name;default:NULL" json:"pathName" valid:"pathName"`
-	PathAliasName sql.NullString `gorm:"column:path_alias_name;default:NULL" json:"pathAliasName" valid:"pathAliasName"`
-	ObjectModel   sql.NullString `gorm:"column:object_model;default:NULL" json:"objectModel" valid:"objectModel"`
+	Description   string `gorm:"column:description;not null" json:"description" valid:"description"`
+	PathName      string `gorm:"column:path_name;default:NULL" json:"pathName" valid:"pathName"`
+	PathAliasName string `gorm:"column:path_alias_name;default:NULL" json:"pathAliasName" valid:"pathAliasName"`
+	ObjectModel   string `gorm:"column:object_model;default:NULL" json:"objectModel" valid:"objectModel"`
 }
 
 // TableName TBaseElectricityUserType's table name

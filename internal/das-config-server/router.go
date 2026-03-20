@@ -30,6 +30,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallSubregionRouter(g)
 	controller.InstallFeederRouter(g)
 	controller.InstallRadioAreaRouter(g)
+	controller.InstallElectricityUserRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {
