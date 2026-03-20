@@ -1,0 +1,94 @@
+package service
+
+import (
+	"context"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
+)
+
+// SwitchEquipmentStatusService 开关设备状态服务接口
+type SwitchEquipmentStatusService interface {
+	// GetByID 根据ID查询
+	GetByID(ctx context.Context, id string) (*api.SwitchEquipmentStatus, error)
+
+	// GetByManageId 根据管理ID查询
+	GetByManageId(ctx context.Context, manageId string) ([]*api.SwitchEquipmentStatus, error)
+
+	// Save 保存
+	Save(ctx context.Context, status *api.SwitchEquipmentStatus) error
+
+	// SaveOrUpdateBatch 批量保存
+	SaveOrUpdateBatch(ctx context.Context, statuses []*api.SwitchEquipmentStatus) error
+
+	// Update 更新
+	Update(ctx context.Context, status *api.SwitchEquipmentStatus) error
+
+	// DeleteByID 根据ID删除
+	DeleteByID(ctx context.Context, id string) error
+
+	// DeleteByManageId 根据管理ID删除
+	DeleteByManageId(ctx context.Context, manageId string) error
+
+	// List 查询列表
+	List(ctx context.Context, conditions map[string]interface{}) ([]*api.SwitchEquipmentStatus, error)
+
+	// RemoveByManageId 根据管理ID删除（别名，与Java代码保持一致）
+	RemoveByManageId(ctx context.Context, manageId string) error
+}
+
+// switchEquipmentStatusService 开关设备状态服务实现
+type switchEquipmentStatusService struct {
+	repo store.SwitchEquipmentStatusRepository
+}
+
+// NewSwitchEquipmentStatusService 创建开关设备状态服务实例
+func NewSwitchEquipmentStatusService(repo store.SwitchEquipmentStatusRepository) SwitchEquipmentStatusService {
+	return &switchEquipmentStatusService{
+		repo: repo,
+	}
+}
+
+// GetByID 根据ID查询
+func (s *switchEquipmentStatusService) GetByID(ctx context.Context, id string) (*api.SwitchEquipmentStatus, error) {
+	return s.repo.GetByID(ctx, id)
+}
+
+// GetByManageId 根据管理ID查询
+func (s *switchEquipmentStatusService) GetByManageId(ctx context.Context, manageId string) ([]*api.SwitchEquipmentStatus, error) {
+	return s.repo.GetByManageId(ctx, manageId)
+}
+
+// Save 保存
+func (s *switchEquipmentStatusService) Save(ctx context.Context, status *api.SwitchEquipmentStatus) error {
+	return s.repo.Save(ctx, status)
+}
+
+// SaveOrUpdateBatch 批量保存
+func (s *switchEquipmentStatusService) SaveOrUpdateBatch(ctx context.Context, statuses []*api.SwitchEquipmentStatus) error {
+	return s.repo.SaveBatch(ctx, statuses)
+}
+
+// Update 更新
+func (s *switchEquipmentStatusService) Update(ctx context.Context, status *api.SwitchEquipmentStatus) error {
+	return s.repo.Update(ctx, status)
+}
+
+// DeleteByID 根据ID删除
+func (s *switchEquipmentStatusService) DeleteByID(ctx context.Context, id string) error {
+	return s.repo.DeleteByID(ctx, id)
+}
+
+// DeleteByManageId 根据管理ID删除
+func (s *switchEquipmentStatusService) DeleteByManageId(ctx context.Context, manageId string) error {
+	return s.repo.DeleteByManageId(ctx, manageId)
+}
+
+// List 查询列表
+func (s *switchEquipmentStatusService) List(ctx context.Context, conditions map[string]interface{}) ([]*api.SwitchEquipmentStatus, error) {
+	return s.repo.List(ctx, conditions)
+}
+
+// RemoveByManageId 根据管理ID删除（与Java代码保持一致的方法名）
+func (s *switchEquipmentStatusService) RemoveByManageId(ctx context.Context, manageId string) error {
+	return s.repo.DeleteByManageId(ctx, manageId)
+}

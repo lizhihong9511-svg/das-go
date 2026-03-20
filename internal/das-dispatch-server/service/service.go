@@ -9,11 +9,13 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/database"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/rocketmqclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
 
 type Service struct {
-	store    store.Factory
-	mqClient *rocketmqclient.Client // 消息队列客户端
+	store       store.Factory
+	mqClient    *rocketmqclient.Client // 消息队列客户端
+	redisClient *redis.Redis           // Redis客户端
 	// 需要的依赖可以继续添加
 	// ...
 }
@@ -22,8 +24,9 @@ func NewService() *Service {
 	storeIns, _ := database.GetRDSFactory(nil)
 	mq, _ := rocketmqclient.GetClientIns(nil)
 	return &Service{
-		store:    storeIns,
-		mqClient: mq,
+		store:       storeIns,
+		mqClient:    mq,
+		redisClient: nil, // Redis客户端在initRedis中初始化，需要通过其他方式获取
 	}
 }
 
@@ -33,6 +36,7 @@ func (s *Service) BalanceConfigService() BalanceConfigService {
 		s.store.BalanceConfigRepository(),
 		s.store.BalanceInputRepository(),
 		s.store.BalanceOutputRepository(),
+		s.store.BalanceManagerRepository(),
 	)
 }
 
@@ -52,5 +56,43 @@ func (s *Service) RunSchemeService() RunSchemeService {
 
 // LineBalanceService 创建馈线主动平衡服务
 func (s *Service) LineBalanceService() LineBalanceService {
-	return newLineBalanceService()
+	return newLineBalanceService(
+		s.store.BalanceManagerRepository(),
+		s.store.BalanceConfigRepository(),
+		s.store.BalanceInputRepository(),
+		s.SensitivityLineBalanceTask(),
+		NewYfkAdapterService(),
+		s.redisClient,
+	)
+}
+
+// SensitivityLineBalanceTask 创建敏感线路平衡任务
+func (s *Service) SensitivityLineBalanceTask() LineBalanceTask {
+	return NewSensitivityLineBalanceTask(
+		s.store.BalanceInputRepository(),
+		s.store.BalanceOutputRepository(),
+		s.store.BalanceManagerRepository(),
+		s.store.BalanceControlLogRepository(),
+		s.BalanceConfigService(),
+		nil,
+		NewYfkAdapterService(),
+		nil,
+		s.SwitchEquipmentStatusService(),
+	)
+}
+
+// CourtsBalanceService 创建台区平衡服务
+func (s *Service) CourtsBalanceService() CourtsBalanceService {
+	return newCourtsBalanceService(
+		s.store.BalanceManagerRepository(),
+		s.store.BalanceConfigRepository(),
+		s.store.BalanceInputRepository(),
+		s.store.BalanceOutputRepository(),
+		NewActiveBalanceService(),
+	)
+}
+
+// SwitchEquipmentStatusService 创建开关设备状态服务
+func (s *Service) SwitchEquipmentStatusService() SwitchEquipmentStatusService {
+	return NewSwitchEquipmentStatusService(s.store.SwitchEquipmentStatusRepository())
 }

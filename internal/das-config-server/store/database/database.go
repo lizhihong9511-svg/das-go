@@ -114,3 +114,19 @@ func (ds *datastore) FeederRepository() store.FeederRepository {
 func (ds *datastore) RadioAreaRepository() store.RadioAreaRepository {
 	return NewRadioAreaRepository(ds)
 }
+
+func (ds *datastore) RadioAreaTypeRepository() store.RadioAreaTypeRepository {
+	return NewRadioAreaTypeRepository(ds)
+}
+
+func (ds *datastore) CalculationRepository() store.CalculationRepository {
+	return NewCalculationRepository(ds)
+}
+
+func (ds *datastore) CalculationYcAlarmRepository() store.CalculationYcAlarmRepository {
+	return NewCalculationYcAlarmRepository(ds)
+}
+
+func (ds *datastore) CalculationYxAlarmRepository() store.CalculationYxAlarmRepository {
+	return NewCalculationYxAlarmRepository(ds)
+}

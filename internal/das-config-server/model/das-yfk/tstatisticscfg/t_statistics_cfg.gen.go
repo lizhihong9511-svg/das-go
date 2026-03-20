@@ -4,8 +4,6 @@
 
 package tstatisticscfg
 
-import "database/sql"
-
 const TableNameTStatisticsCfg = "t_statistics_cfg"
 
 const (
@@ -55,17 +53,17 @@ type TStatisticsCfg struct {
 	// Required: true
 	Type int16 `gorm:"column:type;not null;default:2;comment:统计类型1:厂站个数,2设备个数 3:实时告警点个数,4:逻辑计算数字量点个数,5:遥信个数,6:历史告警个数,默认2" json:"type" valid:"type"`
 	// 主类型为3时:告警级别(0-5),可根据主类型扩展
-	Subtype sql.NullInt64 `gorm:"column:subtype;default:(-99);comment:主类型为3时:告警级别(0-5),可根据主类型扩展" json:"subtype" valid:"subtype"`
+	Subtype int64 `gorm:"column:subtype;default:(-99);comment:主类型为3时:告警级别(0-5),可根据主类型扩展" json:"subtype" valid:"subtype"`
 	// 所属区域t_base_region(mrid)
-	RegionMrid sql.NullString `gorm:"column:region_mrid;comment:所属区域t_base_region(mrid)" json:"regionMrid" valid:"regionMrid"`
+	RegionMrid string `gorm:"column:region_mrid;comment:所属区域t_base_region(mrid)" json:"regionMrid" valid:"regionMrid"`
 	// 子区域t_base_subregion(mrid)
-	SubregionMrid sql.NullString `gorm:"column:subregion_mrid;comment:子区域t_base_subregion(mrid)" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionMrid string `gorm:"column:subregion_mrid;comment:子区域t_base_subregion(mrid)" json:"subregionMrid" valid:"subregionMrid"`
 	// 所属厂站t_base_station (mrid)
-	StationMrid sql.NullString `gorm:"column:station_mrid;comment:所属厂站t_base_station (mrid)" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;comment:所属厂站t_base_station (mrid)" json:"stationMrid" valid:"stationMrid"`
 	// 业务类型t_base_profession_type(id)
-	ProfessionType sql.NullInt64 `gorm:"column:profession_type;comment:业务类型t_base_profession_type(id)" json:"professionType" valid:"professionType"`
+	ProfessionType int64 `gorm:"column:profession_type;comment:业务类型t_base_profession_type(id)" json:"professionType" valid:"professionType"`
 	// 设备t_base_equipment(mrid)
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;comment:设备t_base_equipment(mrid)" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid string `gorm:"column:equipment_mrid;comment:设备t_base_equipment(mrid)" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 计算周期,单位为秒
 	// Required: true
 	Period int32 `gorm:"column:period;not null;comment:计算周期,单位为秒" json:"period" valid:"period"`
@@ -76,52 +74,52 @@ type TStatisticsCfg struct {
 	// Required: true
 	Enable int8 `gorm:"column:enable;not null;default:1;comment:是否启用" json:"enable" valid:"enable"`
 	// 母线电压t_base_voltage_level(mrid)
-	VoltageLevelMrid sql.NullString `gorm:"column:voltage_level_mrid;comment:母线电压t_base_voltage_level(mrid)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
+	VoltageLevelMrid string `gorm:"column:voltage_level_mrid;comment:母线电压t_base_voltage_level(mrid)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
 	// 基准电压t_base_voltage_base(mrid)
-	VoltageBaseMrid sql.NullString `gorm:"column:voltage_base_mrid;comment:基准电压t_base_voltage_base(mrid)" json:"voltageBaseMrid" valid:"voltageBaseMrid"`
+	VoltageBaseMrid string `gorm:"column:voltage_base_mrid;comment:基准电压t_base_voltage_base(mrid)" json:"voltageBaseMrid" valid:"voltageBaseMrid"`
 	// 设备小类t_base_equipment_type(id)
-	EquipmentType sql.NullInt64 `gorm:"column:equipment_type;comment:设备小类t_base_equipment_type(id)" json:"equipmentType" valid:"equipmentType"`
+	EquipmentType int64 `gorm:"column:equipment_type;comment:设备小类t_base_equipment_type(id)" json:"equipmentType" valid:"equipmentType"`
 	// 设备大类t_base_equipment_class(id)
-	EquipmentClass sql.NullInt64 `gorm:"column:equipment_class;comment:设备大类t_base_equipment_class(id)" json:"equipmentClass" valid:"equipmentClass"`
+	EquipmentClass int64 `gorm:"column:equipment_class;comment:设备大类t_base_equipment_class(id)" json:"equipmentClass" valid:"equipmentClass"`
 	// 名称
 	// Required: true
 	Name string `gorm:"column:name;not null;index:INDEX33580707,priority:1;comment:名称" json:"name" valid:"name"`
 	// 告警分类(点类型_告警类型_量测类型)三种类型可以独立
-	AlarmCategory sql.NullString `gorm:"column:alarm_category;comment:告警分类(点类型_告警类型_量测类型)三种类型可以独立" json:"alarmCategory" valid:"alarmCategory"`
+	AlarmCategory string `gorm:"column:alarm_category;comment:告警分类(点类型_告警类型_量测类型)三种类型可以独立" json:"alarmCategory" valid:"alarmCategory"`
 	// 统计周期(1:月;2:年)
-	HistoryPeriod sql.NullInt64 `gorm:"column:history_period;comment:统计周期(1:月;2:年)" json:"historyPeriod" valid:"historyPeriod"`
+	HistoryPeriod int64 `gorm:"column:history_period;comment:统计周期(1:月;2:年)" json:"historyPeriod" valid:"historyPeriod"`
 	// 点值,全部(null)、0、1或其他(2)
-	PointValue sql.NullString `gorm:"column:point_value;default:NULL;comment:点值,全部(null)、0、1或其他(2)" json:"pointValue" valid:"pointValue"`
+	PointValue string `gorm:"column:point_value;default:NULL;comment:点值,全部(null)、0、1或其他(2)" json:"pointValue" valid:"pointValue"`
 	// 量测类型,遥信个数使用
-	MeasureType sql.NullInt64 `gorm:"column:measure_type;comment:量测类型,遥信个数使用" json:"measureType" valid:"measureType"`
+	MeasureType int64 `gorm:"column:measure_type;comment:量测类型,遥信个数使用" json:"measureType" valid:"measureType"`
 	// 间隔t_base_bay(mrid)
-	BayMrid sql.NullString `gorm:"column:bay_mrid;comment:间隔t_base_bay(mrid)" json:"bayMrid" valid:"bayMrid"`
+	BayMrid string `gorm:"column:bay_mrid;comment:间隔t_base_bay(mrid)" json:"bayMrid" valid:"bayMrid"`
 	// 系统类型,1:SCADA配置;2:配网配置
-	SystemType sql.NullInt64 `gorm:"column:system_type;default:NULL;comment:系统类型,1:SCADA配置;2:配网配置" json:"systemType" valid:"systemType"`
+	SystemType int64 `gorm:"column:system_type;default:NULL;comment:系统类型,1:SCADA配置;2:配网配置" json:"systemType" valid:"systemType"`
 	// 馈线t_base_feeder(mrid)
-	FeederMrid sql.NullString `gorm:"column:feeder_mrid;default:NULL;comment:馈线t_base_feeder(mrid)" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid string `gorm:"column:feeder_mrid;default:NULL;comment:馈线t_base_feeder(mrid)" json:"feederMrid" valid:"feederMrid"`
 	// 供电区t_base_power_area(mrid)
-	PowerAreaMrid sql.NullString `gorm:"column:power_area_mrid;default:NULL;comment:供电区t_base_power_area(mrid)" json:"powerAreaMrid" valid:"powerAreaMrid"`
+	PowerAreaMrid string `gorm:"column:power_area_mrid;default:NULL;comment:供电区t_base_power_area(mrid)" json:"powerAreaMrid" valid:"powerAreaMrid"`
 	// 供电网格t_base_power_grid(mrid)
-	PowerGridMrid sql.NullString `gorm:"column:power_grid_mrid;default:NULL;comment:供电网格t_base_power_grid(mrid)" json:"powerGridMrid" valid:"powerGridMrid"`
+	PowerGridMrid string `gorm:"column:power_grid_mrid;default:NULL;comment:供电网格t_base_power_grid(mrid)" json:"powerGridMrid" valid:"powerGridMrid"`
 	// 供电网格单元t_base_power_grid_unit(mrid)
-	PowerGridUnitMrid sql.NullString `gorm:"column:power_grid_unit_mrid;default:NULL;comment:供电网格单元t_base_power_grid_unit(mrid)" json:"powerGridUnitMrid" valid:"powerGridUnitMrid"`
+	PowerGridUnitMrid string `gorm:"column:power_grid_unit_mrid;default:NULL;comment:供电网格单元t_base_power_grid_unit(mrid)" json:"powerGridUnitMrid" valid:"powerGridUnitMrid"`
 	// 供电台区表t_base_radio_area(mrid)
-	RadioAreaMrid sql.NullString `gorm:"column:radio_area_mrid;default:NULL;comment:供电台区表t_base_radio_area(mrid)" json:"radioAreaMrid" valid:"radioAreaMrid"`
+	RadioAreaMrid string `gorm:"column:radio_area_mrid;default:NULL;comment:供电台区表t_base_radio_area(mrid)" json:"radioAreaMrid" valid:"radioAreaMrid"`
 	// 供电用户表t_base_electricity_user(mrid)
-	ElectricityUserMrid sql.NullString `gorm:"column:electricity_user_mrid;default:NULL;comment:供电用户表t_base_electricity_user(mrid)" json:"electricityUserMrid" valid:"electricityUserMrid"`
+	ElectricityUserMrid string `gorm:"column:electricity_user_mrid;default:NULL;comment:供电用户表t_base_electricity_user(mrid)" json:"electricityUserMrid" valid:"electricityUserMrid"`
 	// 设备小类表t_base_equipment_smalltype(id)
-	EquipmentSmallType sql.NullInt64 `gorm:"column:equipment_small_type;default:NULL;comment:设备小类表t_base_equipment_smalltype(id)" json:"equipmentSmallType" valid:"equipmentSmallType"`
+	EquipmentSmallType int64 `gorm:"column:equipment_small_type;default:NULL;comment:设备小类表t_base_equipment_smalltype(id)" json:"equipmentSmallType" valid:"equipmentSmallType"`
 	// 用户等级
-	Grade sql.NullInt64 `gorm:"column:grade;comment:用户等级" json:"grade" valid:"grade"`
+	Grade int64 `gorm:"column:grade;comment:用户等级" json:"grade" valid:"grade"`
 	// 存盘间隔(分钟,0为不统计)
-	SavePeriod sql.NullInt64 `gorm:"column:save_period;comment:存盘间隔(分钟,0为不统计)" json:"savePeriod" valid:"savePeriod"`
+	SavePeriod int64 `gorm:"column:save_period;comment:存盘间隔(分钟,0为不统计)" json:"savePeriod" valid:"savePeriod"`
 	// 极值统计
-	ExtremeFlag sql.NullInt64 `gorm:"column:extreme_flag;comment:极值统计" json:"extremeFlag" valid:"extremeFlag"`
+	ExtremeFlag int64 `gorm:"column:extreme_flag;comment:极值统计" json:"extremeFlag" valid:"extremeFlag"`
 	// 是否进行历史数据存盘(日、月、年数据)
-	HistroyPeriodFlag sql.NullInt64 `gorm:"column:histroy_period_flag;comment:是否进行历史数据存盘(日、月、年数据)" json:"histroyPeriodFlag" valid:"histroyPeriodFlag"`
+	HistroyPeriodFlag int64 `gorm:"column:histroy_period_flag;comment:是否进行历史数据存盘(日、月、年数据)" json:"histroyPeriodFlag" valid:"histroyPeriodFlag"`
 	// 台账属性
-	LedgerAttr sql.NullString `gorm:"column:ledger_attr;comment:台账属性" json:"ledgerAttr" valid:"ledgerAttr"`
+	LedgerAttr string `gorm:"column:ledger_attr;comment:台账属性" json:"ledgerAttr" valid:"ledgerAttr"`
 }
 
 // TableName TStatisticsCfg's table name

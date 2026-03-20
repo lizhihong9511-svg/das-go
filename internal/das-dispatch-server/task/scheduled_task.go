@@ -1,0 +1,222 @@
+package task
+
+import (
+	"git.utapp.cn/das-go/internal/das-dispatch-server/options"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/service"
+	"log"
+	"time"
+)
+
+// ScheduledTask 定时任务
+type ScheduledTask struct {
+	// 依赖服务
+	courtsBalanceService service.CourtsBalanceService
+	balanceConfigService service.BalanceConfigService
+	lineBalanceTask      service.LineBalanceTask
+	lineBalanceHelper    service.LineBalanceHelper
+
+	// 配置
+	config *options.ScheduledTaskOptions
+
+	// 定时器控制
+	timers map[string]*time.Timer
+	done   chan struct{}
+}
+
+// NewScheduledTask 创建定时任务实例
+func NewScheduledTask(
+	courtsBalanceService service.CourtsBalanceService,
+	balanceConfigService service.BalanceConfigService,
+	lineBalanceTask service.LineBalanceTask,
+	lineBalanceHelper service.LineBalanceHelper,
+	config *options.ScheduledTaskOptions,
+) *ScheduledTask {
+	if config == nil {
+		config = options.NewScheduledTaskOptions()
+	}
+	return &ScheduledTask{
+		courtsBalanceService: courtsBalanceService,
+		balanceConfigService: balanceConfigService,
+		lineBalanceTask:      lineBalanceTask,
+		lineBalanceHelper:    lineBalanceHelper,
+		config:               config,
+		timers:               make(map[string]*time.Timer),
+		done:                 make(chan struct{}),
+	}
+}
+
+// Start 启动所有定时任务
+func (t *ScheduledTask) Start() {
+	if t.config == nil || !t.config.Enable {
+		log.Println("定时任务已禁用")
+		return
+	}
+
+	log.Println("启动定时任务...")
+
+	// 线路主动平衡计算 - 从配置读取 cron 表达式
+	//t.startCronTask("lineBalance", t.config.LineBalanceCron, t.scheduledCalculateLineBalance)
+
+	// 台区主动平衡计算 - 从配置读取 cron 表达式
+	t.startCronTask("courtsBalance", t.config.CourtsBalanceCron, t.scheduledCalculateCourtsBalance)
+
+	// 夜间储能放电 - 从配置读取 cron 表达式
+	//t.startCronTask("storageDischarge", t.config.StorageDischargeCron, t.storageDischarge)
+
+	// 白天储能充电 - 从配置读取 cron 表达式
+	//t.startCronTask("storageCharge", t.config.StorageChargeCron, t.storageCharge)
+
+	// 清除本地缓存 - 从配置读取 cron 表达式
+	//t.startCronTask("clear", t.config.ClearCacheCron, t.clear)
+}
+
+// Stop 停止所有定时任务
+func (t *ScheduledTask) Stop() {
+	log.Println("停止定时任务...")
+	close(t.done)
+
+	for name, timer := range t.timers {
+		if timer != nil {
+			timer.Stop()
+			log.Printf("停止定时任务: %s\n", name)
+		}
+	}
+}
+
+// startCronTask 启动一个定时任务
+// cronExpr 格式: "秒 分 时 日 月 周"
+func (t *ScheduledTask) startCronTask(name, cronExpr string, task func()) {
+	interval := t.parseCronToDuration(cronExpr)
+
+	t.runTask(name, task)
+
+	timer := time.AfterFunc(interval, func() {
+		t.runPeriodicTask(name, interval, task)
+	})
+
+	t.timers[name] = timer
+	log.Printf("启动定时任务 [%s], 表达式: %s, 间隔: %v\n", name, cronExpr, interval)
+}
+
+// runPeriodicTask 周期性执行任务
+func (t *ScheduledTask) runPeriodicTask(name string, interval time.Duration, task func()) {
+	select {
+	case <-t.done:
+		return
+	default:
+		t.runTask(name, task)
+
+		timer := time.AfterFunc(interval, func() {
+			t.runPeriodicTask(name, interval, task)
+		})
+		t.timers[name] = timer
+	}
+}
+
+// runTask 执行任务并处理异常
+func (t *ScheduledTask) runTask(name string, task func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("定时任务 [%s] 执行异常: %v\n", name, r)
+		}
+	}()
+
+	log.Printf("执行定时任务 [%s] at %s\n", name, time.Now().Format("2006-01-02 15:04:05"))
+	task()
+}
+
+// parseCronToDuration 将Cron表达式转换为Duration（简化版）
+// 支持的格式: "秒 分 时 日 月 周"
+func (t *ScheduledTask) parseCronToDuration(cronExpr string) time.Duration {
+	// 简化的解析，实际项目中建议使用 github.com/robfig/cron
+	// 这里处理常见的几种情况
+
+	switch cronExpr {
+	case "0 */5 * * * *":
+		// 每5分钟
+		return 5 * time.Minute
+	case "0 */15 * * * *":
+		// 每15分钟
+		return 15 * time.Minute
+	case "0 0 22 * * *":
+		// 每天22:00
+		return 24 * time.Hour
+	case "0 0 16 * * *":
+		// 每天16:00
+		return 24 * time.Hour
+	case "0 0 2 * * *":
+		// 每天02:00
+		return 24 * time.Hour
+	default:
+		// 默认5分钟
+		return 5 * time.Minute
+	}
+}
+
+// ==================== 定时任务方法 ====================
+
+// scheduledCalculateLineBalance 线路主动平衡计算
+// 直接指定时间间隔 5分钟
+func (t *ScheduledTask) scheduledCalculateLineBalance() {
+	if t.lineBalanceTask == nil {
+		log.Println("线路平衡任务未初始化，跳过执行")
+		return
+	}
+
+	err := t.lineBalanceTask.LineBalance()
+	if err != nil {
+		log.Printf("线路主动平衡计算异常: %v\n", err)
+	}
+}
+
+// scheduledCalculateCourtsBalance 台区主动平衡计算
+// 直接指定时间间隔 5分钟
+// 方法作用：定时生成台区BalanceManager记录
+// 必要性：与线路平衡保持一致，支持台区最新/历史数据查询
+func (t *ScheduledTask) scheduledCalculateCourtsBalance() {
+	if t.courtsBalanceService == nil {
+		log.Println("台区平衡服务未初始化，跳过执行")
+		return
+	}
+
+	err := t.courtsBalanceService.CalcCourtsBalance()
+	if err != nil {
+		log.Printf("台区主动平衡计算异常: %v\n", err)
+	}
+}
+
+// storageDischarge 夜间储能放电
+// 定时: 每天22:00
+func (t *ScheduledTask) storageDischarge() {
+	if t.lineBalanceHelper == nil {
+		log.Println("线路平衡辅助器未初始化，跳过执行")
+		return
+	}
+
+	log.Println("执行夜间储能放电...")
+	t.lineBalanceHelper.StorageDischarge()
+}
+
+// storageCharge 白天储能充电
+// 定时: 每天16:00
+func (t *ScheduledTask) storageCharge() {
+	if t.lineBalanceHelper == nil {
+		log.Println("线路平衡辅助器未初始化，跳过执行")
+		return
+	}
+
+	log.Println("执行白天储能充电...")
+	t.lineBalanceHelper.StorageCharge()
+}
+
+// clear 清除本地缓存，保持最佳运行状态
+// 定时: 每天凌晨两点
+func (t *ScheduledTask) clear() {
+	if t.lineBalanceHelper == nil {
+		log.Println("线路平衡辅助器未初始化，跳过执行")
+		return
+	}
+
+	log.Println("执行清除本地缓存...")
+	t.lineBalanceHelper.Clear()
+}

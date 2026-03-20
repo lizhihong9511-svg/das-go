@@ -48,3 +48,31 @@ func (r *BalanceInputRepository) GetLatestBalanceInput(ctx context.Context, area
 	}
 	return &input, nil
 }
+
+// ListByControlManageId 根据控制管理ID查询输入记录
+func (r *BalanceInputRepository) ListByControlManageId(ctx context.Context, controlManageId string) ([]*api.BalanceInput, error) {
+	var inputs []*api.BalanceInput
+	query := r.db.WithContext(ctx)
+	if controlManageId != "" {
+		query = query.Where("control_manage_id = ?", controlManageId)
+	}
+	err := query.Find(&inputs).Error
+	return inputs, err
+}
+
+// BatchSave 批量保存输入记录
+func (r *BalanceInputRepository) BatchSave(ctx context.Context, inputs []*api.BalanceInput) error {
+	if len(inputs) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).Create(inputs).Error
+}
+
+// SaveOrUpdateBatch 批量保存或更新输入记录
+func (r *BalanceInputRepository) SaveOrUpdateBatch(ctx context.Context, inputs []*api.BalanceInput) error {
+	if len(inputs) == 0 {
+		return nil
+	}
+	// 使用 GORM 的 Save 方法批量保存（根据主键判断是插入还是更新）
+	return r.db.WithContext(ctx).Save(inputs).Error
+}

@@ -31,3 +31,23 @@ func (repo *BalanceControlLogRepository) GetByAreaId(ctx context.Context, areaId
 	}
 	return logs, nil
 }
+
+// ListByManagerIds 根据管理ID集合查询控制记录
+func (repo *BalanceControlLogRepository) ListByManagerIds(ctx context.Context, managerIds []string) ([]*api.BalanceControlLog, error) {
+	// 如果管理ID集合为空，返回空列表
+	if len(managerIds) == 0 {
+		return []*api.BalanceControlLog{}, nil
+	}
+
+	var logs []*api.BalanceControlLog
+	query := repo.db.WithContext(ctx)
+
+	// 使用 IN 查询管理ID集合
+	query = query.Where("control_manage_id IN ?", managerIds)
+
+	err := query.Find(&logs).Error
+	if err != nil {
+		return nil, err
+	}
+	return logs, nil
+}

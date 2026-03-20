@@ -125,6 +125,9 @@ func (r *subregionRepository) GetSubregion(context *gin.Context, mrid string) (*
 	var subregionVO *subregion.SubregionVO
 	query := r.db.WithContext(context).Table("t_base_subregion").Where("mrid = ?", mrid)
 	if err := query.First(&subregionVO).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return subregionVO, nil
@@ -135,6 +138,9 @@ func (r *subregionRepository) Page(context *gin.Context, dto *subregion.Subregio
 	var total int64
 	query := r.db.WithContext(context).Table("t_base_subregion").
 		Where("(parent_mrid = '' OR parent_mrid IS NULL)")
+	if dto.RegionMrid != "" {
+		query.Where("region_mrid = ?", dto.RegionMrid)
+	}
 	if dto.Name != "" {
 		query.Where("name like ?", "%"+dto.Name+"%")
 	}

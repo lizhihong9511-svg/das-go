@@ -42,8 +42,8 @@ func (b *BalanceStatus) Scan(value interface{}) error {
 type DataType string
 
 const (
-	DataTypeReal    DataType = "实时"
-	DataTypeHistory DataType = "历史"
+	DataTypeHistoryPointCount DataType = "HISTORY_POINT_COUNT" // 历史点计算
+	DataTypeMock              DataType = "MOCK"                // 模拟的
 )
 
 // Value 实现 driver.Valuer 接口
@@ -71,10 +71,9 @@ func (d *DataType) Scan(value interface{}) error {
 type ManagerProcessStatusEnum string
 
 const (
-	ManagerStatusPending   ManagerProcessStatusEnum = "待处理"
-	ManagerStatusProcessing ManagerProcessStatusEnum = "处理中"
-	ManagerStatusCompleted  ManagerProcessStatusEnum = "已完成"
-	ManagerStatusFailed     ManagerProcessStatusEnum = "失败"
+	ManagerStatusDataInit    ManagerProcessStatusEnum = "DATA_INIT"    // 数据初始化
+	ManagerStatusInProgress  ManagerProcessStatusEnum = "IN_PROGRESS"  // 进行中
+	ManagerStatusCompleted   ManagerProcessStatusEnum = "COMPLETED"    // 流程已经完成
 )
 
 // Value 实现 driver.Valuer 接口

@@ -2,7 +2,6 @@ package controller
 
 import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/service"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"github.com/gin-gonic/gin"
@@ -24,7 +23,7 @@ func InstallBalanceConfigRouter(router *gin.Engine) {
 	g.POST("/saveConfig", balanceConfigCtrl.SaveConfig)
 
 	//注册 GET 路由，查询最新主动平衡参数
-	g.GET("/getLastParam", balanceConfigCtrl.GetLastParam)
+	g.GET("/getLastParam", balanceConfigCtrl.GetCourtsLastParam)
 
 }
 
@@ -85,42 +84,23 @@ func (c *BalanceConfigController) SaveConfig(ctx *gin.Context) {
 	response.OkWithData(ctx, true)
 }
 
-// GetLastParam godoc
-// @Summary     查询最新主动平衡参数
-// @Description 根据区域ID和区域类型查询最新的平衡配置参数
-// @Tags        平衡配置管理
+// GetCourtsLastParam godoc
+// @Summary     获取台区最新主动平衡参数
+// @Description 根据台区ID查询最新的主动平衡参数
+// @Tags        台区平衡管理
 // @Accept      json
 // @Produce     json
-// @Param       areaId query string true "区域ID"
-// @Param       areaType query string false "区域类型：Line-线路, Courts-台区, Substation-厂站等，默认为Line"
-// @Success     200 {object} response.ApiResult "查询成功"
-// @Router      /balanceConfig/getLastParam [get]
-func (c *BalanceConfigController) GetLastParam(ctx *gin.Context) {
-	areaId := ctx.Query("areaId")
-	if areaId == "" {
-		response.FailWithMessage(ctx, 400, "区域ID不能为空")
+// @Param       courtsId query string true "台区ID"
+// @Success     200 {object} response.ApiResult{data=api.BalanceParamVo} "查询成功"
+// @Router      /balanceConfig/getCourtsLastParam [get]
+func (c *BalanceConfigController) GetCourtsLastParam(ctx *gin.Context) {
+	courtsId := ctx.Query("courtsId")
+	if courtsId == "" {
+		response.FailWithMessage(ctx, 400, "台区ID不能为空")
 		return
 	}
 
-	// 获取区域类型，默认为 Line
-	areaTypeStr := ctx.DefaultQuery("areaType", "Line")
-	areaType := enums.AreaTypeLine
-	switch areaTypeStr {
-	case "Line":
-		areaType = enums.AreaTypeLine
-	case "Courts":
-		areaType = enums.AreaTypeCourts
-	case "Substation":
-		areaType = enums.AreaTypeSubstation
-	case "Soft":
-		areaType = enums.AreaTypeSoft
-	case "Network":
-		areaType = enums.AreaTypeNetwork
-	case "Mini_Network":
-		areaType = enums.AreaTypeMiniNetwork
-	}
-
-	result, err := c.balanceConfigService.GetLastParam(ctx, areaId, areaType)
+	result, err := c.balanceConfigService.GetCourtsLastParam(ctx, courtsId)
 	if err != nil {
 		response.Fail(ctx, err)
 		return

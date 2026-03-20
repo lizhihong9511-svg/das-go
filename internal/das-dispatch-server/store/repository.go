@@ -4,6 +4,7 @@ import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
+	"time"
 )
 
 //定义Repository 接口, BalanceConfigRepository 等接口，规定表操作的方法
@@ -14,6 +15,12 @@ type BalanceConfigRepository interface {
 	SaveConfig(ctx context.Context, config []*api.BalanceConfig) error
 	// GetBalanceConfig 根据区域ID和运行状态查询配置
 	GetBalanceConfig(ctx context.Context, areaId string, runStatus string) ([]*api.BalanceConfig, error)
+	// ListByAreaIdAndType 根据区域ID、区域类型和运行状态查询配置（用于台区平衡）
+	ListByAreaIdAndType(ctx context.Context, areaId string, areaType enums.AreaTypeEnum, runStatus enums.StatusTypeEnum) ([]*api.BalanceConfig, error)
+	// ListByRunStatus 根据运行状态查询所有配置（用于定时任务）
+	ListByRunStatus(ctx context.Context, runStatus enums.StatusTypeEnum) ([]*api.BalanceConfig, error)
+	// ListRunLineIds 查询所有运行状态的线路ID列表
+	ListRunLineIds(ctx context.Context) ([]string, error)
 }
 
 // BalanceControlLogRepository 主动平衡控制记录表
@@ -21,6 +28,9 @@ type BalanceControlLogRepository interface {
 	// GetByAreaId 根据区域ID和控制类型查询控制记录
 	// assessType: ACTIVE-有功控制, REACTIVE-无功控制
 	GetByAreaId(ctx context.Context, areaId string, assessType enums.AssessTypeEnum) ([]*api.BalanceControlLog, error)
+
+	// ListByManagerIds 根据管理ID集合查询控制记录
+	ListByManagerIds(ctx context.Context, managerIds []string) ([]*api.BalanceControlLog, error)
 }
 
 // BalanceInputRepository 控制设定输入表
@@ -31,6 +41,12 @@ type BalanceInputRepository interface {
 	Save(ctx context.Context, input *api.BalanceInput) error
 	// GetLatestBalanceInput 查询最新的输入记录
 	GetLatestBalanceInput(ctx context.Context, areaId string, identifier string) (*api.BalanceInput, error)
+	// ListByControlManageId 根据控制管理ID查询输入记录（用于台区平衡）
+	ListByControlManageId(ctx context.Context, controlManageId string) ([]*api.BalanceInput, error)
+	// BatchSave 批量保存输入记录（用于台区平衡）
+	BatchSave(ctx context.Context, inputs []*api.BalanceInput) error
+	// SaveOrUpdateBatch 批量保存或更新输入记录
+	SaveOrUpdateBatch(ctx context.Context, inputs []*api.BalanceInput) error
 }
 
 // BalanceOutputRepository 控制设定输出表
@@ -41,4 +57,96 @@ type BalanceOutputRepository interface {
 	Save(ctx context.Context, output *api.BalanceOutput) error
 	// GetBalanceOutputs 根据区域ID和控制管理ID查询输出记录
 	GetBalanceOutputs(ctx context.Context, areaId string, controlManageId string) ([]*api.BalanceOutput, error)
+	// ListByControlManageId 根据控制管理ID查询输出记录（用于台区平衡）
+	ListByControlManageId(ctx context.Context, controlManageId string) ([]*api.BalanceOutput, error)
+	// BatchSave 批量保存输出记录（用于台区平衡）
+	BatchSave(ctx context.Context, outputs []*api.BalanceOutput) error
+}
+
+// BalanceManagerRepository 平衡管理 Repository 接口
+type BalanceManagerRepository interface {
+	// GetByID 根据ID查询
+	GetByID(ctx context.Context, id string) (*api.BalanceManager, error)
+
+	// GetByFeederID 根据馈线ID查询
+	GetByFeederID(ctx context.Context, feederID string) ([]*api.BalanceManager, error)
+
+	// Save 保存
+	Save(ctx context.Context, entity *api.BalanceManager) error
+
+	// Update 更新
+	Update(ctx context.Context, entity *api.BalanceManager) error
+
+	// Delete 删除
+	Delete(ctx context.Context, id string) error
+
+	// List 查询列表
+	List(ctx context.Context, conditions map[string]interface{}) ([]*api.BalanceManager, error)
+
+	// QueryLastManager 查询最新的管理记录（用于台区平衡）
+	QueryLastManager(ctx context.Context, areaID string) (*api.BalanceManager, error)
+
+	// SaveBalanceManager 保存平衡管理记录（用于台区平衡）
+	SaveBalanceManager(ctx context.Context, entity *api.BalanceManager) error
+
+	// UpdateBalanceManager 更新平衡管理记录（用于台区平衡）
+	UpdateBalanceManager(ctx context.Context, entity *api.BalanceManager) error
+
+	// ClearBalanceManager 清除平衡管理记录（用于台区平衡）
+	ClearBalanceManager(ctx context.Context, id string) error
+
+	// ListLastNotBalance 查询最近不平衡的管理记录
+	// 根据馈线ID查询状态为未平衡且处理状态为已完成或进行中的记录
+	ListLastNotBalance(ctx context.Context, lineId string, startTime time.Time) ([]*api.BalanceManager, error)
+}
+
+// SwitchEquipmentStatusRepository 开关设备状态 Repository 接口
+type SwitchEquipmentStatusRepository interface {
+	// GetByID 根据ID查询
+	GetByID(ctx context.Context, id string) (*api.SwitchEquipmentStatus, error)
+
+	// GetByManageId 根据管理ID查询
+	GetByManageId(ctx context.Context, manageId string) ([]*api.SwitchEquipmentStatus, error)
+
+	// Save 保存
+	Save(ctx context.Context, status *api.SwitchEquipmentStatus) error
+
+	// SaveBatch 批量保存或更新
+	SaveBatch(ctx context.Context, statuses []*api.SwitchEquipmentStatus) error
+
+	// Update 更新
+	Update(ctx context.Context, status *api.SwitchEquipmentStatus) error
+
+	// DeleteByID 根据ID删除
+	DeleteByID(ctx context.Context, id string) error
+
+	// DeleteByManageId 根据管理ID删除
+	DeleteByManageId(ctx context.Context, manageId string) error
+
+	// List 查询列表
+	List(ctx context.Context, conditions map[string]interface{}) ([]*api.SwitchEquipmentStatus, error)
+}
+
+// CurrentLbStatusRepository 当前平衡状态 Repository 接口
+type CurrentLbStatusRepository interface {
+	// GetByID 根据ID查询
+	GetByID(ctx context.Context, id string) (*api.CurrentLbStatus, error)
+
+	// GetByFeederIDAndType 根据馈线ID和类型查询
+	GetByFeederIDAndType(ctx context.Context, feederID string, identifyType enums.IdentifyTypeEnum) (*api.CurrentLbStatus, error)
+
+	// Save 保存（插入或更新）
+	Save(ctx context.Context, status *api.CurrentLbStatus) error
+
+	// SaveOrUpdate 保存或更新
+	SaveOrUpdate(ctx context.Context, status *api.CurrentLbStatus) error
+
+	// DeleteByID 根据ID删除
+	DeleteByID(ctx context.Context, id string) error
+
+	// ListByFeederID 根据馈线ID查询列表
+	ListByFeederID(ctx context.Context, feederID string) ([]*api.CurrentLbStatus, error)
+
+	// SaveOrUpdateCommon 通用保存或更新
+	SaveOrUpdateCommon(ctx context.Context, currentValue float64, feederID string, response *api.CalculateResponse) error
 }

@@ -321,18 +321,39 @@ func (p PriorityTypeEnum) Value() (driver.Value, error) {
 }
 
 // ==================== ConditionTypeEnum 边界条件枚举 ====================
+// 数据库存储值为 GE/LE/GEEQ/LEEQ/EQ，与 Java 枚举保持一致
 
 type ConditionTypeEnum string
 
 const (
-	ConditionGE   ConditionTypeEnum = ">"   // 大于
-	ConditionLE   ConditionTypeEnum = "<"   // 小于
-	ConditionGEEQ ConditionTypeEnum = ">="  // 大于等于
-	ConditionLEEQ ConditionTypeEnum = "<="  // 小于等于
-	ConditionEQ   ConditionTypeEnum = "=="  // 等于
+	ConditionGE   ConditionTypeEnum = "GE"     // 大于 >
+	ConditionLE   ConditionTypeEnum = "LE"     // 小于 <
+	ConditionGEEQ ConditionTypeEnum = "GE_EQ"  // 大于等于 >=
+	ConditionLEEQ ConditionTypeEnum = "LE_EQ"  // 小于等于 <=
+	ConditionEQ   ConditionTypeEnum = "EQ"     // 等于 ==
 )
 
-var conditionTypeEnums = map[string]ConditionTypeEnum{
+// ConditionTypeEnumSymbolMap 枚举值到数学符号的映射
+var ConditionTypeEnumSymbolMap = map[ConditionTypeEnum]string{
+	ConditionGE:   ">",
+	ConditionLE:   "<",
+	ConditionGEEQ: ">=",
+	ConditionLEEQ: "<=",
+	ConditionEQ:   "==",
+}
+
+// ConditionTypeEnumValueMap 支持多种输入格式的映射（用于 JSON 反序列化）
+var ConditionTypeEnumValueMap = map[string]ConditionTypeEnum{
+	// 英文缩写（数据库存储格式，带下划线）
+	"GE":    ConditionGE,
+	"LE":    ConditionLE,
+	"GE_EQ": ConditionGEEQ,
+	"LE_EQ": ConditionLEEQ,
+	"EQ":    ConditionEQ,
+	// 兼容旧格式（不带下划线）
+	"GEEQ": ConditionGEEQ,
+	"LEEQ": ConditionLEEQ,
+	// 数学符号（表达式计算格式）
 	">":  ConditionGE,
 	"<":  ConditionLE,
 	">=": ConditionGEEQ,
@@ -345,7 +366,7 @@ func (c *ConditionTypeEnum) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &name); err != nil {
 		return err
 	}
-	if enum, exists := conditionTypeEnums[name]; exists {
+	if enum, exists := ConditionTypeEnumValueMap[name]; exists {
 		*c = enum
 		return nil
 	}
@@ -356,18 +377,39 @@ func (c ConditionTypeEnum) MarshalJSON() ([]byte, error) {
 	return json.Marshal(string(c))
 }
 
+// Symbol 获取枚举对应的数学符号（用于表达式计算）
+func (c *ConditionTypeEnum) Symbol() string {
+	if c == nil {
+		return ""
+	}
+	if symbol, exists := ConditionTypeEnumSymbolMap[*c]; exists {
+		return symbol
+	}
+	return string(*c)
+}
+
 // ==================== StatusTypeEnum 启用状态枚举 ====================
+// 数据库存储值为 RUN/STOP，与 Java 枚举保持一致
 
 type StatusTypeEnum string
 
 const (
-	StatusRun  StatusTypeEnum = "投入"
-	StatusStop StatusTypeEnum = "退出"
+	StatusRun  StatusTypeEnum = "RUN"
+	StatusStop StatusTypeEnum = "STOP"
 )
 
-var statusTypeEnums = map[string]StatusTypeEnum{
+// StatusTypeEnumNameMap 枚举值到中文名称的映射
+var StatusTypeEnumNameMap = map[StatusTypeEnum]string{
+	StatusRun:  "投入",
+	StatusStop: "退出",
+}
+
+// StatusTypeEnumValueMap 中文名称到枚举值的映射（用于 JSON 反序列化）
+var StatusTypeEnumValueMap = map[string]StatusTypeEnum{
 	"投入": StatusRun,
 	"退出": StatusStop,
+	"RUN":  StatusRun,
+	"STOP": StatusStop,
 }
 
 func (s *StatusTypeEnum) UnmarshalJSON(data []byte) error {
@@ -375,7 +417,7 @@ func (s *StatusTypeEnum) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &name); err != nil {
 		return err
 	}
-	if enum, exists := statusTypeEnums[name]; exists {
+	if enum, exists := StatusTypeEnumValueMap[name]; exists {
 		*s = enum
 		return nil
 	}
@@ -384,6 +426,14 @@ func (s *StatusTypeEnum) UnmarshalJSON(data []byte) error {
 
 func (s StatusTypeEnum) MarshalJSON() ([]byte, error) {
 	return json.Marshal(string(s))
+}
+
+// Name 获取枚举的中文名称
+func (s StatusTypeEnum) Name() string {
+	if name, exists := StatusTypeEnumNameMap[s]; exists {
+		return name
+	}
+	return string(s)
 }
 
 // ==================== RunModeEnum 运行模式枚举 ====================
@@ -691,6 +741,11 @@ func (b *BalanceDispatchType) Scan(value interface{}) error {
 	name, ok := value.(string)
 	if !ok {
 		return fmt.Errorf("无法扫描 BalanceDispatchType: %v", value)
+	}
+	// 处理空字符串情况
+	if name == "" {
+		*b = ""
+		return nil
 	}
 	if enum, exists := balanceDispatchTypeEnums[name]; exists {
 		*b = enum

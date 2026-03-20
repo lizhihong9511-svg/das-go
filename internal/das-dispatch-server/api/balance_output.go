@@ -66,3 +66,53 @@ type BalanceOutput struct {
 func (BalanceOutput) TableName() string {
 	return "t_balance_output"
 }
+
+// DeviceInfo 设备信息
+type DeviceInfo struct {
+	Id          string  `json:"id"`          // 设备id
+	Name        string  `json:"name"`        // 设备名称
+	ActivePower float32 `json:"activePower"` // 有功功率
+	RatedPower  float32 `json:"ratedPower"`  // 额定功率
+}
+
+type DeviceInfoDTO struct {
+	RatedVoltage  *float32 // 额定电压
+	RatedCurrent  *float32 // 额定电流
+	RatedPower    *float32 // 额定功率
+	Voltage       *float32 // 当前电压
+	Current       *float32 // 当前电流
+	Cos           *float32 // 功率因数
+	LoadRate      *float32 // 负载率
+	ActivePower   *float32 // 当前有功功率
+	ReactivePower *float32 // 当前无功功率
+	DiffValue     *float32 // 电压差值
+	DiffCurrent   *float32 // 电流差值
+}
+
+// RangeInfo 调节范围信息
+type RangeInfo struct {
+	StorageUpper         *float32 `json:"storageUpper"`         // 储能上限
+	StorageLower         *float32 `json:"storageLower"`         // 储能下限
+	PhotovoltaicUpper    *float32 `json:"photovoltaicUpper"`    // 光伏上限
+	PhotovoltaicLower    *float32 `json:"photovoltaicLower"`    // 光伏下限
+	ChargingPileGunUpper *float32 `json:"chargingPileGunUpper"` // 充电桩上限
+	ChargingPileGunLower *float32 `json:"chargingPileGunLower"` // 充电桩下限
+}
+
+// ControlEquipment 控制设备信息（对应Java的ControlEquipmentDto）
+type ControlEquipment struct {
+	ControlEquipmentId   string   `json:"controlEquipmentId"`   // 控制元素id
+	ControlEquipmentName string   `json:"controlEquipmentName"` // 控制元素名称
+	RegionId             string   `json:"regionId"`             // 所属台区id
+	U                    *float64 `json:"u"`                    // 需要调节的电压值
+	I                    *float64 `json:"i"`                    // 需要调节的电流值
+	CurrentU             *float64 `json:"currentU"`             // 当前的电压值
+	CurrentI             *float64 `json:"currentI"`             // 当前的电流值
+	CurrentP             *float64 `json:"currentP"`             // 当前配变的有功功率
+	MaxP                 *float64 `json:"maxP"`                 // 当前配变的最大有功功率
+	CurrentQ             *float64 `json:"currentQ"`             // 当前配变的无功功率
+	MaxQ                 *float64 `json:"maxQ"`                 // 当前配变的最大无功功率
+	Sensitivity          *float64 `json:"sensitivity"`          // 可控元素的灵敏度系数
+	NeedRegulateP        *float64 `json:"needRegulateP"`        // 需要调控的有功功率
+	NeedRegulateQ        *float64 `json:"needRegulateQ"`        // 需要调控的无功功率
+}

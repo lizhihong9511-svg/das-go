@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
+	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
 	"git.utapp.cn/das-go/internal/das-config-server/api/station"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
@@ -10,9 +12,13 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationyxalarm"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,6 +30,7 @@ type EquipmentRepository interface {
 	BatchDelete(c *gin.Context, mrids []string) (bool, error)
 	Add(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
 	UpdateEquipment(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
+	GetById(c *gin.Context, mrid string) (*tbaseequipment.TBaseEquipment, error)
 }
 
 type EquipmentTypeRepository interface {
@@ -35,6 +42,7 @@ type StationRepository interface {
 	Delete(c *gin.Context, id string) (bool, error)
 	BatchDelete(c *gin.Context, mrids []string) (bool, error)
 	List(c *gin.Context, subregionMrid string, level int, name string) ([]*tbasestation.TBaseStation, int64, error)
+	ListBySubregionChildMrid(c *gin.Context, subregionChildMrid string) ([]*tbasestation.TBaseStation, error)
 	Page(c *gin.Context, dto *station.StationQueryDTO) ([]*station.StationPageVO, int64, error)
 	GetStationList(c *gin.Context, dto *station.StationQueryDTO) ([]*station.StationPageVO, int64, error)
 	BatchCreateOrUpdate(c *gin.Context, stations []tbasestation.TBaseStation) (bool, error)
@@ -69,8 +77,46 @@ type FeederRepository interface {
 	ListAll(c *gin.Context) ([]*tbasefeeder.TBaseFeeder, error)
 	//查询厂站下的馈线
 	ListByStationMrid(c *gin.Context, stationMrid string) ([]*tbasefeeder.TBaseFeeder, error)
+	Add(c *gin.Context, i *tbasefeeder.TBaseFeeder) (bool, error)
+	Update(c *gin.Context, t *tbasefeeder.TBaseFeeder) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, mrids []string) (bool, error)
+	List(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
+	GetFeeder(c *gin.Context, mrid string) (*tbasefeeder.TBaseFeeder, error)
+	GetAllFeeder(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
+	PageNew(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, int, error)
+	BatchCreateOrUpdate(c *gin.Context, feeders []tbasefeeder.TBaseFeeder) (bool, error)
+	ListByMridList(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
+	Page(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, int, error)
 }
 
 type RadioAreaRepository interface {
 	ListAll(c *gin.Context) ([]*tbaseradioarea.TBaseRadioArea, error)
+	Add(c *gin.Context, area tbaseradioarea.TBaseRadioArea) (bool, error)
+	Update(c *gin.Context, area tbaseradioarea.TBaseRadioArea) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	List(c *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error)
+	Page(c *gin.Context, dto radio_area.RadioAreaPageDTO) ([]*tbaseradioarea.TBaseRadioArea, int, error)
+	BatchCreateOrUpdate(c *gin.Context, areas []tbaseradioarea.TBaseRadioArea) (bool, error)
+	ListByMridList(c *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error)
+	GetById(c *gin.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error)
+}
+
+type RadioAreaTypeRepository interface {
+	ListAll(c *gin.Context) ([]*tbaseradioareatype.TBaseRadioAreaType, error)
+	FindById(c *gin.Context, id int64) (*tbaseradioareatype.TBaseRadioAreaType, error)
+}
+
+type CalculationRepository interface {
+	GetByMrids(set []string) ([]*tcalculation.TCalculation, error)
+	SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error)
+}
+
+type CalculationYcAlarmRepository interface {
+	SaveOrUpdateBatch(list []*tcalculationycalarm.TCalculationYcAlarm) (bool, error)
+}
+
+type CalculationYxAlarmRepository interface {
+	SaveOrUpdateBatch(list []*tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
 }

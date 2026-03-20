@@ -18,6 +18,10 @@ type Factory interface {
 	SubregionRepository() SubregionRepository
 	FeederRepository() FeederRepository
 	RadioAreaRepository() RadioAreaRepository
+	RadioAreaTypeRepository() RadioAreaTypeRepository
+	CalculationRepository() CalculationRepository
+	CalculationYcAlarmRepository() CalculationYcAlarmRepository
+	CalculationYxAlarmRepository() CalculationYxAlarmRepository
 }
 
 // Client 返回仓库层实例
