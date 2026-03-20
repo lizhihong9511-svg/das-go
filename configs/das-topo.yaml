@@ -114,6 +114,25 @@ client:
     # 服务发现配置：同时配置了环境变量REGISTRY_TYPE和这里的service-name才会开启，否则使用对应协议的base-path访问服务
     discovery:
       service-name:
+  yfk-config:
+    http:
+      base-path: http://192.168.52.184:41123
 
 file-sync:
   local-directory: D://data/graph
+
+yt:
+  feederModel: true
+  tenantCode: hb
+  usfConverterUrl: http://${HOST_IP}:30110/graphicsserver/cimTrans/generateCim
+  usfConverterV2Url: http://${HOST_IP}:30110/graphicsserver/cimTrans/v2/generateCim
+  cimConverterUrl: http://${HOST_IP}:30110/graphicsserver/autoDraw/drawBatch
+  rebindAnlogsToUsfUrl: http://${HOST_IP}:30110/graphicsserver/autoDraw/rebindAnlogsToUsf
+  measurementConfigArgsUrl: http://${HOST_IP}:41123/config/param/base/equipment/type/queryModel
+  measurementConfigArgs: 30200002,30600000,30500000,30700000,30900000,321500001
+  priorityOrder: kW,kVar,kV,V,A
+  algorithmType: COMMON_SDRAW
+  algorithmTypeList: BOND,S_BOND,DOWNBOND,COMMON_DRAW,COMMON_SDRAW
+  dontMergeCombineSwitch: true
+  energyConsumerPsrType: PD_321800000
+  skipShapeName:

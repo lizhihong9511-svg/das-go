@@ -2,12 +2,10 @@ package service
 
 import (
 	"bytes"
-	"compress/gzip"
-	"encoding/base64"
 	"encoding/json"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"time"
 )
@@ -24,6 +22,7 @@ type usfConvertData struct {
 	SvgStr string `json:"svgStr"`
 }
 
+// 调用 USF 转换 API
 func callUSFConvertAPI(reqBody *usfConvertRequest) (*usfConvertData, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(reqBody)
@@ -71,69 +70,48 @@ func callUSFConvertAPI(reqBody *usfConvertRequest) (*usfConvertData, error) {
 	}
 	return &respStruct.Data, nil
 }
-
-func createMultipartFile(prefix, suffix, fileContent string) (*multipart.FileHeader, error) {
-	fileName := prefix + suffix
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	part, err := writer.CreateFormFile("file", fileName)
+func callYunTuDrawBatchAPI(args []*api.DrawBatchReq) ([]*api.DrawBatchResp, error) {
+	// 序列化为 JSON
+	jsonData, err := json.Marshal(args)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	part.Write([]byte(fileContent))
-	writer.Close() //切记关闭
 
-	req, _ := http.NewRequest("POST", "", body)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	_, fh, err := req.FormFile("file")
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", "http://192.168.52.184:30110/graphicsserver/autoDraw/drawBatch", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	return fh, nil
-}
-func decodeBase64AndUnzip(encodedString string) (string, error) {
-	// Base64解码
-	decodedBytes, err := base64.StdEncoding.DecodeString(encodedString)
-	if err != nil {
-		return "", err
-	}
-	// Gzip解压
-	reader, err := gzip.NewReader(bytes.NewReader(decodedBytes))
-	if err != nil {
-		return "", err
-	}
-	defer reader.Close()
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		return "", err
-	}
 
-	return string(data), nil
-}
-func compressAndEncodeFile(file *multipart.FileHeader) (string, error) {
-	// 打开文件
-	src, err := file.Open()
+	// 设置请求头
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("tenantcode", "hb")
+	// 发送请求
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return nil, errors.WithStack(err)
 	}
-	defer src.Close()
+	defer resp.Body.Close()
 
-	// 读取文件内容
-	data, err := io.ReadAll(src)
+	// 读取响应
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-
-	var buf bytes.Buffer
-
-	// Gzip压缩
-	gzipWriter := gzip.NewWriter(&buf)
-	if _, err := gzipWriter.Write(data); err != nil {
-		return "", err
+	respStruct := struct {
+		Code     int                  `json:"code"`
+		Data     []*api.DrawBatchResp `json:"data"`
+		DateTime string               `json:"dateTime"`
+		DevMsg   string               `json:"devMsg"`
+		Msg      string               `json:"msg"`
+		Success  bool                 `json:"success"`
+	}{}
+	if err := json.Unmarshal(body, &respStruct); err != nil {
+		return nil, errors.WithStack(err)
 	}
-	if err := gzipWriter.Close(); err != nil {
-		return "", err
+	if respStruct.Code != 200 {
+		return nil, errors.New(respStruct.Msg)
 	}
-	// Base64编码
-	return base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+	return respStruct.Data, nil
 }

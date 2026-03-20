@@ -18,6 +18,7 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 	g.POST("/delGraph", topoGraphCtrl.DelGraph)
 	g.POST("/delGraphs", topoGraphCtrl.DelGraphs)
 	g.POST("/batchImport", topoGraphCtrl.BatchImport)
+	g.POST("/batchUploadCIMFile", topoGraphCtrl.BatchUploadCIMFile)
 
 }
 
@@ -133,5 +134,36 @@ func (ctrl *TopoGraphController) BatchImport(c *gin.Context) {
 		response.WriteDasResponse(c, err, nil)
 		return
 	}
+	response.WriteDasResponse(c, nil, result)
+}
+
+// BatchUploadCIMFile godoc
+// @Summary      批量上传CIM文件
+// @Description  批量上传CIM文件到指定目录
+// @Tags         拓扑图操作接口
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        files formData file true "CIM文件" collectionFormat(multi)
+// @Param        subregionId formData string true "子区域id"
+// @Param        directoryId formData int64 true "目录id"
+// @Param        drawType formData string true "图类型"
+// @Param        updateBy formData string false "更新人"
+// @Param        genUserGraphFlag formData bool false "是否自动生成用户图" default(false)
+// @Param        algorithmType formData string false "算法类型"
+// @Param        userGraphDirectoryId formData int64 false "用户图目录id" default(0)
+// @Success      200 {object} core.Response{data=api.BatchUploadResultVO}
+// @Router       /topoGraph/batchUploadCIMFile [post]
+func (ctrl *TopoGraphController) BatchUploadCIMFile(c *gin.Context) {
+	var req api.BatchUploadCIMFileReq
+	if err := c.ShouldBind(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := ctrl.topoGraphService.UploadCIMFiles(c, &req)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+
 	response.WriteDasResponse(c, nil, result)
 }

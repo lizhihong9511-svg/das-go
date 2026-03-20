@@ -109,3 +109,8 @@ client:
     # 服务发现配置：同时配置了环境变量REGISTRY_TYPE和这里的service-name才会开启，否则使用对应协议的base-path访问服务
     discovery:
       service-name:
+
+  yfk-config-service:
+    http:
+      base-path: http://192.168.44.148:30002
+

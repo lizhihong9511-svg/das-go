@@ -11,13 +11,13 @@ type GraphStatus string
 
 // 枚举值定义
 const (
-	UN_GEN GraphStatus = "UN_GEN" //模型未生成
-
+	UN_GEN              GraphStatus = "UN_GEN"              //模型未生成
 	CLEANING            GraphStatus = "CLEANING"            // 模型清理中
 	IN_CHANGING_VERSION GraphStatus = "IN_CHANGING_VERSION" //切换版本中
 	GENERATING          GraphStatus = "GENERATING"          //正在生成模型
 	GENERATED_SUCCEED   GraphStatus = "GENERATED_SUCCEED"   //生成模型成功
 	GENERATED_FAIL      GraphStatus = "GENERATED_FAIL"      //生成模型失败
+
 )
 
 // graphStatusDescs 枚举值到其中文描述的映射

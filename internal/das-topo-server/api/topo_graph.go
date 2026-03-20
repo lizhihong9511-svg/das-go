@@ -71,7 +71,7 @@ func (v *TopoGraphVO) FromModel(model *ttopograph.TTopoGraph) *TopoGraphVO {
 
 	// 图类型枚举转换
 	if model.DrawType.Valid {
-		drawType := enums.DrawType(model.DrawType.String)
+		drawType := enums.DrawTypeEnum(model.DrawType.String)
 		v.DrawType = string(drawType)
 		v.DrawTypeDesc = drawType.Desc()
 	}
@@ -141,4 +141,28 @@ type SimpleGraphFileInfoVO struct {
 
 	// File 对应文件
 	File *multipart.FileHeader `json:"-"`
+}
+
+// BatchUploadCIMFileReq 批量上传CIM文件请求参数
+type BatchUploadCIMFileReq struct {
+	Files                []*multipart.FileHeader `form:"files" binding:"required"`
+	SubregionId          string                  `form:"subregionId" binding:"required"`
+	DirectoryId          int64                   `form:"directoryId" binding:"required"`
+	DrawType             enums.DrawTypeEnum      `form:"drawType" binding:"required"`
+	UpdateBy             string                  `form:"updateBy"`
+	GenUserGraphFlag     bool                    `form:"genUserGraphFlag"`
+	AlgorithmType        string                  `form:"algorithmType"`
+	UserGraphDirectoryId int64                   `form:"userGraphDirectoryId"`
+}
+
+// BatchUploadResultVO 批量上传结果
+type BatchUploadResultVO struct {
+	// FailureFiles 失败文件列表
+	FailureFiles []string `json:"failureFiles"`
+
+	// SuccessFiles 成功文件列表
+	SuccessFiles []string `json:"successFiles"`
+
+	// Description 描述
+	Description string `json:"description"`
 }
