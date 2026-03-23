@@ -51,3 +51,38 @@ func (repo *BalanceControlLogRepository) ListByManagerIds(ctx context.Context, m
 	}
 	return logs, nil
 }
+
+// SaveOrUpdateBatch 批量保存或更新控制记录
+func (repo *BalanceControlLogRepository) SaveOrUpdateBatch(ctx context.Context, logs []*api.BalanceControlLog) error {
+	if len(logs) == 0 {
+		return nil
+	}
+
+	return repo.db.WithContext(ctx).Save(logs).Error
+}
+
+// UpdateControlStatus 更新控制状态（用于超时检测）
+// 方法作用：根据Redis中的执行结果更新控制日志状态
+// 必要性：完成控制指令的状态追踪和结果记录
+func (repo *BalanceControlLogRepository) UpdateControlStatus(ctx context.Context, logId string) error {
+	// 查询控制记录
+	var controlLog api.BalanceControlLog
+	err := repo.db.WithContext(ctx).Where("id = ?", logId).First(&controlLog).Error
+	if err != nil {
+		return err
+	}
+
+	// 只有运行中的状态才需要更新
+	if controlLog.ControlStatus != enums.ControlStatusRun {
+		return nil
+	}
+
+	// TODO: 从Redis获取执行结果
+	// key := fmt.Sprintf("YT:LOG:RESULT:%s:%s", controlLog.ID, controlLog.ControlID)
+	// resultStr := redisUtil.Get(key)
+	// 简化实现：暂时直接设置为超时
+	controlLog.ControlStatus = enums.ControlStatusTimeOut
+
+	// 更新记录
+	return repo.db.WithContext(ctx).Save(&controlLog).Error
+}

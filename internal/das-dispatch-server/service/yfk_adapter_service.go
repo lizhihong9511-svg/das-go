@@ -31,6 +31,8 @@ type IYfkAdapterService interface {
 
 	// GetControlZoneByLine 查询线路下的可控台区
 	GetControlZoneByLine(ctx context.Context, tokenId, lineId string) ([]api.ZoneInfo, error)
+	// GetRangeData 获取调节范围数据（从Redis或实时数据服务）
+	GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error)
 }
 
 // ==================== 以下方法待统一实现 ====================
@@ -69,12 +71,12 @@ func (s *yfkAdapterService) GetRangeById(ctx context.Context, tokenId, areaId st
 	chargeLower := float32(-300)
 
 	return &api.RangeInfo{
-		StorageUpper:         &storageUpper,
-		StorageLower:         &storageLower,
-		PhotovoltaicUpper:    &pvUpper,
-		PhotovoltaicLower:    &pvLower,
-		ChargingPileGunUpper: &chargeUpper,
-		ChargingPileGunLower: &chargeLower,
+		StorageUpper:         storageUpper,
+		StorageLower:         storageLower,
+		PhotovoltaicUpper:    pvUpper,
+		PhotovoltaicLower:    pvLower,
+		ChargingPileGunUpper: chargeUpper,
+		ChargingPileGunLower: chargeLower,
 	}, nil
 }
 
@@ -130,4 +132,21 @@ func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, toke
 func (s *yfkAdapterService) GetControlZoneByLine(ctx context.Context, tokenId, lineId string) ([]api.ZoneInfo, error) {
 	// TODO: 实现从云辅控获取线路下的可控台区
 	return nil, nil
+}
+
+// GetRangeData 获取调节范围数据（从Redis或实时数据服务）
+func (s *yfkAdapterService) GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error) {
+	// TODO: 实现从云辅控或Redis获取调节范围数据
+	// 目前返回模拟数据
+	return &api.RangeDataVO{
+		RadioAreaMrid:    courtsId,
+		SumUp:            1000,
+		SumDown:          -1000,
+		PhotovoltaicUp:   500,
+		PhotovoltaicDown: 0,
+		StorageUp:        300,
+		StorageDown:      -300,
+		ChargingUp:       200,
+		ChargingDown:     -200,
+	}, nil
 }

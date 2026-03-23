@@ -145,6 +145,11 @@ type SwitchEquipmentStatus struct {
 	ChosenFlag bool `json:"chosenFlag"`
 }
 
+// TableName 指定表名
+func (SwitchEquipmentStatus) TableName() string {
+	return "t_switch_equipment_status"
+}
+
 // LineBalanceManageReq 线路平衡管理请求
 type LineBalanceManageReq struct {
 	// LineId 线路ID
@@ -218,14 +223,44 @@ type LbFirstCalculateResponse struct {
 
 // SwitchEquipmentVO 开关设备VO
 type SwitchEquipmentVO struct {
-	// FirstMrid 第一MRID
-	FirstMrid string `json:"firstMrid"`
-
 	// Name 名称
 	Name string `json:"name"`
 
+	// UpperLimitU 上限电压
+	UpperLimitU float64 `json:"upperLimitU"`
+
+	// LowLimitU 下限电压
+	LowLimitU float64 `json:"lowLimitU"`
+
 	// RatedVoltage 额定电压
 	RatedVoltage float32 `json:"ratedVoltage"`
+
+	// RatedVoltageUnit 额定电压单位
+	RatedVoltageUnit string `json:"ratedVoltageUnit"`
+
+	// RatedCurrent 额定电流
+	RatedCurrent float32 `json:"ratedCurrent"`
+
+	// RatedCurrentUnit 额定电流单位
+	RatedCurrentUnit string `json:"ratedCurrentUnit"`
+
+	// FirstMrid 一次设备的标识
+	FirstMrid string `json:"firstMrid"`
+
+	// SecondMrid 二次设备的标识
+	SecondMrid string `json:"secondMrid"`
+
+	// RadioAreaMrid 所属台区
+	RadioAreaMrid string `json:"radioAreaMrid"`
+
+	// StationMrid 所属变电站
+	StationMrid string `json:"stationMrid"`
+
+	// SecondActive 普通一次设备是否在线
+	SecondActive bool `json:"secondActive"`
+
+	// IsOutputSwitch 是否是出线开关
+	IsOutputSwitch bool `json:"isOutputSwitch"`
 }
 
 // HistoryRecordData 历史记录数据
@@ -506,14 +541,32 @@ type BalanceManageVO struct {
 // 方法作用：存储灵敏度矩阵和节点映射关系
 // 必要性：灵敏度算法的核心数据结构
 type SensitivityOut struct {
-	// IdToNumber 节点ID到编号的映射
-	IdToNumber map[string]int `json:"idToNumber"`
+	// Tree 树形结构
+	Tree map[int][]int `json:"tree"`
 
 	// SensitivityP 有功功率灵敏度矩阵
 	SensitivityP [][]float64 `json:"sensitivityP"`
 
 	// SensitivityQ 无功功率灵敏度矩阵
 	SensitivityQ [][]float64 `json:"sensitivityQ"`
+
+	// EdgeMap 边id与数字id的映射
+	EdgeMap map[string]int `json:"edgeMap"`
+
+	// TopologicalMatrix 拓扑矩阵
+	TopologicalMatrix [][]int `json:"topologicalMatrix"`
+
+	// IdToNumber 节点ID到编号的映射
+	IdToNumber map[string]int `json:"idToNumber"`
+
+	// Resistances 节点间的电阻
+	Resistances []float64 `json:"resistances"`
+
+	// Reactances 节点间的电抗
+	Reactances []float64 `json:"reactances"`
+
+	// Voltages 节点电压
+	Voltages []float64 `json:"voltages"`
 }
 
 // SensitivityBalanceNode 灵敏度平衡节点
@@ -537,6 +590,12 @@ type SensitivityBalanceNode struct {
 
 	// RangeVO 调节范围
 	RangeVO *RangeVO `json:"rangeVO"`
+
+	// RelatedSwitchId 关联的开关ID
+	RelatedSwitchId string `json:"relatedSwitchId"`
+
+	// RangeDataVO 调节范围数据VO
+	RangeDataVO *RangeDataVO `json:"rangeDataVO"`
 }
 
 // RadioAreaAndTransformerVO 台区和变电站VO
@@ -554,6 +613,9 @@ type RadioAreaAndTransformerVO struct {
 
 	// TransformerName 变电站名称
 	TransformerName string `json:"transformerName"`
+
+	// TransformerIds 变压器ID列表
+	TransformerIds []string `json:"transformerIds"`
 }
 
 // GetCourtsId 获取台区ID

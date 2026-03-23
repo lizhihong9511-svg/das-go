@@ -78,7 +78,25 @@ func (s *Service) SensitivityLineBalanceTask() LineBalanceTask {
 		NewYfkAdapterService(),
 		nil,
 		s.SwitchEquipmentStatusService(),
+		s.SensitivityService(),
+		s.BalanceService(),
 	)
+}
+
+// SensitivityService 创建灵敏度服务
+func (s *Service) SensitivityService() SensitivityService {
+	return NewSensitivityServiceImpl(
+		nil, // faultService 需要实现
+		s.BalanceService(),
+		nil, // feederImpedanceRepo 需要实现
+		nil, // deductionDataService 需要实现
+	)
+}
+
+// BalanceService 创建平衡服务
+func (s *Service) BalanceService() BalanceService {
+	// TODO: 实现BalanceService的具体实现类
+	return nil
 }
 
 // CourtsBalanceService 创建台区平衡服务
