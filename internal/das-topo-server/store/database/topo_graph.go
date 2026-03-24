@@ -21,16 +21,17 @@ func newTopoGraphRepository(ds *datastore) store.TopoGraphRepository {
 		db: ds.db,
 	}
 }
-func (r *topoGraphRepository) Page(ctx context.Context, filter *api.TopoGraphReq) ([]*ttopograph.TTopoGraph, int64, error) {
+func (r *topoGraphRepository) Page(ctx context.Context, filter *api.TopoGraphReq, directoryIds []string) ([]*ttopograph.TTopoGraph, int64, error) {
 	query := r.db.WithContext(ctx)
 	if filter.GraphStatus != nil && *filter.GraphStatus != "" {
 		query = query.Where("graph_status = ?", filter.GraphStatus)
 	}
-	if filter.DirectoryID != nil && *filter.DirectoryID != "" {
-		query = query.Where("directory_id = ?", filter.DirectoryID)
-	}
 	if filter.GraphName != nil && *filter.GraphName != "" {
 		query = query.Where("graph_name LIKE ?", "%"+*filter.DirectoryID+"%")
+	}
+	if len(directoryIds) != 0 {
+		// 该目录下的所有子目录
+		query = query.Where("directory_id in ?", directoryIds)
 	}
 	// 获取总数
 	var total int64
@@ -39,7 +40,9 @@ func (r *topoGraphRepository) Page(ctx context.Context, filter *api.TopoGraphReq
 	}
 	// 查询数据
 	var records []*ttopograph.TTopoGraph
-	pageConf := gormutil.GetLimitAndOffset(filter.PageNo, filter.PageSize)
+	pageIdx := int64(filter.PageIndex)
+	pageSize := int64(filter.PageSize)
+	pageConf := gormutil.GetLimitAndOffset(&pageIdx, &pageSize)
 	if err := query.
 		Limit(pageConf.Limit).
 		Offset(pageConf.Offset).
@@ -49,6 +52,7 @@ func (r *topoGraphRepository) Page(ctx context.Context, filter *api.TopoGraphReq
 	}
 	return records, total, nil
 }
+
 func (r *topoGraphRepository) CountByDirectoryId(ctx context.Context, directoryId int64) (int64, error) {
 	var count int64
 	err := r.db.WithContext(ctx).
@@ -116,4 +120,17 @@ func (r *topoGraphRepository) Save(ctx context.Context, entity *ttopograph.TTopo
 		return false, errors.WithStack(result.Error)
 	}
 	return result.RowsAffected > 0, nil
+}
+func (r *topoGraphRepository) GetById(ctx context.Context, id int64) (*ttopograph.TTopoGraph, error) {
+	var entity ttopograph.TTopoGraph
+	err := r.db.WithContext(ctx).
+		Where("id = ?", id).
+		First(&entity).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, errors.WithStack(err)
+	}
+	return &entity, nil
 }

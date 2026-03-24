@@ -4,7 +4,9 @@
 
 package ttopograph
 
-import "database/sql"
+import (
+	"time"
+)
 
 const TableNameTTopoGraph = "t_topo_graph"
 
@@ -20,7 +22,7 @@ const (
 	ColDirectoryID        = "directory_id"
 	ColGraphStatus        = "graph_status"
 	ColAutoFlag           = "auto_flag"
-	ColDrawType           = "draw_Type"
+	ColDrawType           = "draw_type"
 	ColModelFailureReason = "model_failure_reason"
 	ColPsrID              = "psr_id"
 	ColPsrName            = "psr_name"
@@ -37,33 +39,34 @@ type TTopoGraph struct {
 	// Required: true
 	GraphName string `gorm:"column:graph_name;not null;comment:图形名字，唯一值" json:"graphName" valid:"graphName"`
 	// 当前的版本
-	CurrentVersion sql.NullInt64 `gorm:"column:current_version;comment:当前的版本" json:"currentVersion" valid:"currentVersion"`
+	CurrentVersion *int `gorm:"column:current_version;comment:当前的版本" json:"currentVersion" valid:"currentVersion"`
 	// 逻辑删除标志：1-删除，0-不删除
-	DelTag sql.NullInt64 `gorm:"column:del_tag;comment:逻辑删除标志：1-删除，0-不删除" json:"delTag" valid:"delTag"`
+	DelTag *int `gorm:"column:del_tag;comment:逻辑删除标志：1-删除，0-不删除" json:"delTag" valid:"delTag"`
 	// 创建人
-	CreateBy sql.NullString `gorm:"column:create_by;comment:创建人" json:"createBy" valid:"createBy"`
+	CreateBy *string `gorm:"column:create_by;comment:创建人" json:"createBy" valid:"createBy"`
 	// 创建时间
-	CreateTime sql.NullTime `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
+	CreateTime *time.Time `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
 	// 更新人
-	UpdateBy sql.NullString `gorm:"column:update_by;comment:更新人" json:"updateBy" valid:"updateBy"`
+	UpdateBy *string `gorm:"column:update_by;comment:更新人" json:"updateBy" valid:"updateBy"`
 	// 修改时间
-	UpdateTime sql.NullTime `gorm:"column:update_time;autoUpdateTime;comment:修改时间" json:"updateTime" valid:"updateTime"`
+	UpdateTime *time.Time `gorm:"column:update_time;autoUpdateTime;comment:修改时间" json:"updateTime" valid:"updateTime"`
 	// 所在的目录id
-	DirectoryID sql.NullInt64 `gorm:"column:directory_id;comment:所在的目录id" json:"directoryID" valid:"directoryID"`
+	DirectoryID *int64 `gorm:"column:directory_id;comment:所在的目录id" json:"directoryID,string" valid:"directoryID"`
 	// 图状态
-	GraphStatus sql.NullString `gorm:"column:graph_status;comment:图状态" json:"graphStatus" valid:"graphStatus"`
+	GraphStatus *string `gorm:"column:graph_status;comment:图状态" json:"graphStatus" valid:"graphStatus"`
 	// 自动成图标志：1表示自动成图生成
-	AutoFlag sql.NullInt64 `gorm:"column:auto_flag;comment:自动成图标志：1表示自动成图生成" json:"autoFlag" valid:"autoFlag"`
+	AutoFlag *int `gorm:"column:auto_flag;comment:自动成图标志：1表示自动成图生成" json:"autoFlag" valid:"autoFlag"`
 	// 图类型
-	DrawType sql.NullString `gorm:"column:draw_Type;comment:图类型" json:"drawType" valid:"drawType"`
+	DrawType *string `gorm:"column:draw_type;comment:图类型" json:"drawType" valid:"drawType"`
 	// 生成模型失败原因
-	ModelFailureReason sql.NullString `gorm:"column:model_failure_reason;comment:生成模型失败原因" json:"modelFailureReason" valid:"modelFailureReason"`
+	ModelFailureReason *string `gorm:"column:model_failure_reason;comment:生成模型失败原因" json:"modelFailureReason" valid:"modelFailureReason"`
 	// 同源id
-	PsrID sql.NullString `gorm:"column:psr_id;comment:同源id" json:"psrID" valid:"psrID"`
+	PsrID *string `gorm:"column:psr_id;comment:同源id" json:"psrID" valid:"psrID"`
 	// 同源name
-	PsrName sql.NullString `gorm:"column:psr_name;comment:同源name" json:"psrName" valid:"psrName"`
+	PsrName *string `gorm:"column:psr_name;comment:同源name" json:"psrName" valid:"psrName"`
 	// 图类别
-	GraphKind sql.NullString `gorm:"column:graph_kind;comment:图类别" json:"graphKind" valid:"graphKind"`
+	GraphKind *string `gorm:"column:graph_kind;comment:图类别" json:"graphKind" valid:"graphKind"`
+
 }
 
 // TableName TTopoGraph's table name

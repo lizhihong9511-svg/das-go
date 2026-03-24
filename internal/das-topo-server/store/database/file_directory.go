@@ -2,7 +2,6 @@ package database
 
 import (
 	"context"
-	"database/sql"
 	"git.utapp.cn/das-go/internal/das-topo-server/model/das-topo-hb/tfiledirectory"
 	"git.utapp.cn/das-go/internal/das-topo-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -45,16 +44,16 @@ func (r *fileDirectoryRepository) GetById(ctx context.Context, id int64) (*tfile
 	return &record, nil
 }
 
-func (r *fileDirectoryRepository) ExistByParentIdAndName(ctx context.Context, parentId sql.NullInt64, directoryName string) (bool, error) {
+func (r *fileDirectoryRepository) ExistByParentIdAndName(ctx context.Context, parentId int64, directoryName string) (bool, error) {
 	var count int64
 	query := r.ds.db.WithContext(ctx).
 		Model(&tfiledirectory.TFileDirectory{}).
 		Where("directory_name = ? AND del_tag = ?", directoryName, 0)
 
-	if !parentId.Valid || parentId.Int64 == 0 {
+	if parentId == 0 {
 		query = query.Where("parent_id IS NULL")
 	} else {
-		query = query.Where("parent_id = ?", parentId.Int64)
+		query = query.Where("parent_id = ?")
 	}
 
 	err := query.Count(&count).Error

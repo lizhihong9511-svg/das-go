@@ -227,6 +227,18 @@ type LowVoltageAreasInfo struct {
 	Equipment          []*Equipment          `json:"equipment"`
 }
 
+// LowVoltageAreaUserInfo 低压台区用户信息
+type LowVoltageAreaUserInfo struct {
+	// 用户ID
+	PsrId string `json:"psrId"`
+	// 用户名称
+	PsrName string `json:"psrName"`
+	// 用户类型
+	PsrType string `json:"psrType"`
+	// 用户ID列表
+	UserIds []string `json:"userIds"`
+}
+
 // EquipmentContainer 设备容器
 type EquipmentContainer struct {
 	// 名称

@@ -55,3 +55,21 @@ func WriteDasResponse(c *gin.Context, err error, data interface{}, opts ...DasOp
 }
 
 type DasOption func(resp *DasResponse)
+
+func WrapDasResponsePage(rows interface{}, pageIndex int, pageSize int, total int) interface{} {
+	var data = map[string]interface{}{}
+	data["rows"] = rows
+	data["total"] = total
+
+	if pageIndex == 0 {
+		pageIndex = 1
+	}
+	data["pageIndex"] = pageIndex
+	if pageSize == 0 {
+		pageSize = 10
+	}
+	data["pageSize"] = pageSize
+
+	data["pageCount"] = (total + pageSize - 1) / pageSize
+	return data
+}

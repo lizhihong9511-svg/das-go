@@ -25,10 +25,15 @@ type QueryEquipmentService interface {
 }
 
 type BaseElectricityUserService interface {
+	// GetUserDetailByRadioAreaMrid 根据mrid获取用户详情
+	// t = 1 台区
+	// t = 2 变压器
 	GetUserDetailByRadioAreaMrid(mrid string, t int) ([]*api.ElectricityUserGroupDTO, error)
 	GetUserAndEquipmentDetail(mrid string, t int) ([]*api.NewEnergyInfoConfigs, error)
+	GetAllShellBreaker(mrid string, t int) ([]*api.BreakerInfoVO, error)
+	GetUserDetail(userIds []string) ([]*api.ElectricityUserGroupDTO, error)
+	UserBindGraph(electricityUserId string, graphId string) (bool, error)
 }
-
 type EquipmentService interface {
 	QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformerDTO, error)
 }

@@ -19,6 +19,8 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 	g.POST("/delGraphs", topoGraphCtrl.DelGraphs)
 	g.POST("/batchImport", topoGraphCtrl.BatchImport)
 	g.POST("/batchUploadCIMFile", topoGraphCtrl.BatchUploadCIMFile)
+	g.GET("/getModelGenQueueSize", topoGraphCtrl.GetModelGenQueueSize)
+	g.GET("/cleanGraph", topoGraphCtrl.CleanGraph)
 
 }
 
@@ -40,19 +42,18 @@ func newTopoGraphController(srv service.TopoGraphService) *TopoGraphController {
 // @Success      200 {object} core.Response{data=[]api.TopoGraphVO,meta=v1.ListMeta} "查询成功"
 // @Router       /topoGraph/graphPageQuery [post]
 func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
-	panic("implement me")
-	//var topoGraphReq api.TopoGraphReq
-	//if err := c.ShouldBindBodyWithJSON(&topoGraphReq); err != nil {
-	//	core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
-	//	return
-	//}
-	//list, total, err := ctrl.topoGraphService.GraphPageQuery(c, &topoGraphReq)
-	//if err != nil {
-	//	response.WriteDasResponse(c, err, nil)
-	//	return
-	//}
-	//
-	//response.WriteDasResponse(c, nil, list, response.WithYfkResponsePage(10, int(total)))
+	var topoGraphReq api.TopoGraphReq
+	if err := c.ShouldBindBodyWithJSON(&topoGraphReq); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	list, total, err := ctrl.topoGraphService.GraphPageQuery(c, &topoGraphReq)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage(list, topoGraphReq.PageIndex, topoGraphReq.PageSize, int(total)))
 }
 
 // DelGraph godoc
@@ -160,6 +161,45 @@ func (ctrl *TopoGraphController) BatchUploadCIMFile(c *gin.Context) {
 		return
 	}
 	result, err := ctrl.topoGraphService.UploadCIMFiles(c, &req)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+
+	response.WriteDasResponse(c, nil, result)
+}
+
+// GetModelGenQueueSize godoc
+// @Summary      获取生成模型队列大小
+// @Description  获取当前模型生成任务队列中的任务数量
+// @Tags         拓扑图管理
+// @Accept       json
+// @Produce      json
+// @Success      200 {object} core.Response{data=int} "队列大小"
+// @Router       /topoGraph/getModelGenQueueSize [get]
+func (ctrl *TopoGraphController) GetModelGenQueueSize(c *gin.Context) {
+	size := ctrl.topoGraphService.GetModelGenQueueSize(c)
+	response.WriteDasResponse(c, nil, size)
+}
+
+// CleanGraph godoc
+// @Summary      清理图模型
+// @Description  清理指定图形的模型数据
+// @Tags         拓扑图管理
+// @Accept       json
+// @Produce      json
+// @Param        graphId query string true "图ID"
+// @Success      200 {object} core.Response{data=bool}
+// @Router       /topoGraph/cleanGraph [get]
+func (ctrl *TopoGraphController) CleanGraph(c *gin.Context) {
+	graphId := c.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "图ID不能为空"), nil)
+		return
+	}
+
+	// 调用service清理模型
+	result, err := ctrl.topoGraphService.CleanGraphModel(c, graphId)
 	if err != nil {
 		response.WriteDasResponse(c, err, nil)
 		return

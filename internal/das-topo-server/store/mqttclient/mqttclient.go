@@ -1,12 +1,13 @@
 package mqttclient
 
 import (
+	"encoding/json"
 	"fmt"
 	"git.utapp.cn/das-go/internal/pkg/options"
-	"log"
 	"sync"
 
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/mqtt"
 	mt "github.com/eclipse/paho.mqtt.golang"
 )
@@ -30,14 +31,14 @@ func GetClientIns(opts *options.MQTTOptions, messageHandler mt.MessageHandler, c
 	once.Do(func() {
 		clientOptions, err = mqtt.NewMQTTOptions(opts.Username, opts.Password, opts.Url, opts.Sender.ClientId, messageHandler, connectHandler, connectLostHandler)
 		if err != nil {
-			log.Printf("创建MQTT选项失败: %v", err)
+			log.Errorf("创建MQTT选项失败: %v", err)
 			return
 		}
 
 		Cli.Client = mt.NewClient(clientOptions)
 		if token := Cli.Client.Connect(); token.Wait() && token.Error() != nil {
 			err = fmt.Errorf("连接MQTT失败: %w", token.Error())
-			log.Printf("连接MQTT失败: %v", err)
+			log.Errorf("连接MQTT失败: %v", err)
 			return
 		}
 	})
@@ -51,4 +52,28 @@ func GetClientIns(opts *options.MQTTOptions, messageHandler mt.MessageHandler, c
 	}
 
 	return Cli, nil
+}
+
+func SendMessage(topic string, payload interface{}) {
+	if Cli.Client == nil {
+		log.Fatalf("MQTT客户端未初始化")
+		return
+	}
+	var data []byte
+	var err error
+	switch p := payload.(type) {
+	case string:
+		data = []byte(p)
+	case []byte:
+		data = p
+	default:
+		data, err = json.Marshal(payload)
+		if err != nil {
+			log.Errorf("JSON编码失败: %v", err)
+		}
+	}
+	if token := Cli.Client.Publish(topic, 0, false, data); token.Wait() && token.Error() != nil {
+		log.Errorf("发送MQTT消息失败: %v", token.Error())
+		return
+	}
 }

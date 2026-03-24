@@ -24,6 +24,7 @@ func (c *settingClient) Page(page, rows int, code, name, value, groups string) (
 	params := url.Values{}
 	params.Set("page", strconv.Itoa(page))
 	params.Set("rows", strconv.Itoa(rows))
+	params.Set("code", code)
 	params.Set("name", name)
 	params.Set("value", value)
 	params.Set("groups", groups)

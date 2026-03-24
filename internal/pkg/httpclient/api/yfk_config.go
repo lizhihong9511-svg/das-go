@@ -132,3 +132,17 @@ type Setting struct {
 	// 排序
 	Sort int `json:"sort"`
 }
+
+// BreakerInfoVO 断路器信息VO
+type BreakerInfoVO struct {
+	// 设备ID
+	Mrid string `json:"mrid"`
+	// 设备名称
+	PointName string `json:"pointName"`
+	// 上级单元mrid
+	ParentMrid string `json:"parentMrid"`
+	// 设备类型名称
+	ShapeName string `json:"shapeName"`
+	// 电压等级
+	Voltage string `json:"voltage"`
+}

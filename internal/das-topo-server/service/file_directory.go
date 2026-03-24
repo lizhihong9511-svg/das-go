@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"git.utapp.cn/das-go/internal/das-topo-server/api"
 	"git.utapp.cn/das-go/internal/das-topo-server/model/das-topo-hb/tfiledirectory"
 	"git.utapp.cn/das-go/internal/das-topo-server/store"
@@ -11,6 +10,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/utilx/idutil"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -40,7 +40,7 @@ func (s *fileDirectoryService) AddDirectory(ctx context.Context, dto api.AddDire
 		}
 
 		// 2. 检查同名文件夹
-		parentId := converter.Int64PtrToNullInt64(dto.ParentID)
+		parentId := converter.Int64Value(dto.ParentID)
 		exist, err := tx.FileDirectoryRepository().ExistByParentIdAndName(ctx, parentId, dto.DirectoryName)
 		if err != nil {
 			return err
@@ -52,11 +52,10 @@ func (s *fileDirectoryService) AddDirectory(ctx context.Context, dto api.AddDire
 		// 3. 创建实体
 		entity := &tfiledirectory.TFileDirectory{
 			ID:            int64(idutil.GetIntID()),
-			DirectoryName: sql.NullString{String: dto.DirectoryName, Valid: true},
-			ParentID:      parentId,
-			DelTag:        sql.NullInt64{Int64: 0, Valid: true},
+			DirectoryName: converter.StringPtr(dto.DirectoryName),
+			ParentID:      converter.Int64Ptr(parentId),
+			DelTag:        converter.IntPtr(0),
 		}
-
 		// 4. 保存
 		result, err := tx.FileDirectoryRepository().Save(ctx, entity)
 		if err != nil {
@@ -126,7 +125,7 @@ func (s *fileDirectoryService) UpdateDirectory(ctx context.Context, dto api.Upda
 		}
 
 		// 3. 设置新值
-		entity.DirectoryName = converter.StringToNullString(dto.DirectoryName)
+		entity.DirectoryName = converter.StringPtr(dto.DirectoryName)
 
 		// 4. 更新
 		result, err := tx.FileDirectoryRepository().UpdateById(ctx, entity)
@@ -157,8 +156,8 @@ func (s *fileDirectoryService) buildTree(records []*tfiledirectory.TFileDirector
 		id := record.ID
 		node := &api.FileDirectoryTreeVO{
 			ID:            converter.Int64ToString(id),
-			DirectoryName: converter.NullStringToString(record.DirectoryName),
-			ParentID:      converter.NullInt64ToStringPtr(record.ParentID),
+			DirectoryName: converter.StringValue(record.DirectoryName),
+			ParentID:      converter.StringPtr(strconv.FormatInt(converter.Int64Value(record.ParentID), 10)),
 		}
 		nodeMap[id] = node
 	}
@@ -166,11 +165,11 @@ func (s *fileDirectoryService) buildTree(records []*tfiledirectory.TFileDirector
 	for _, record := range records {
 		id := record.ID
 		node := nodeMap[id]
-		if !record.ParentID.Valid || record.ParentID.Int64 == 0 {
+		if record.ParentID == nil {
 			roots = append(roots, node)
 			continue
 		}
-		if parent, ok := nodeMap[record.ParentID.Int64]; ok {
+		if parent, ok := nodeMap[converter.Int64Value(record.ParentID)]; ok {
 			if parent.Children == nil {
 				parent.Children = make([]*api.FileDirectoryTreeVO, 0)
 			}
@@ -202,10 +201,10 @@ func (s *fileDirectoryService) checkParams(ctx context.Context, repo store.FileD
 	if strings.TrimSpace(dto.DirectoryName) == "" {
 		return errors.WithCode(code.ErrBusinessCode, "文件夹不能为空")
 	}
-	if entity.DirectoryName.String == dto.DirectoryName {
+	if converter.StringValue(entity.DirectoryName) == dto.DirectoryName {
 		return errors.WithCode(code.ErrBusinessCode, "前后文件夹同名，不需要修改")
 	}
-	exist, err := repo.ExistByParentIdAndName(ctx, entity.ParentID, dto.DirectoryName)
+	exist, err := repo.ExistByParentIdAndName(ctx, converter.Int64Value(entity.ParentID), dto.DirectoryName)
 	if err != nil {
 		return err
 	}

@@ -3,7 +3,7 @@ package api
 import (
 	"git.utapp.cn/das-go/internal/das-topo-server/enums"
 	"git.utapp.cn/das-go/internal/das-topo-server/model/das-topo-hb/ttopograph"
-	matev1 "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/meta/v1"
+	"git.utapp.cn/das-go/internal/pkg/converter"
 	"mime/multipart"
 	"strconv"
 	"time"
@@ -50,37 +50,39 @@ type TopoGraphVO struct {
 	CreateTime time.Time `json:"createTime" example:"2024-01-15T09:30:00+08:00"`
 
 	// UpdateTime 最后更新时间
-	UpdateTime time.Time `json:"updateTime" example:"2024-02-20T14:22:00+08:00"`
+	UpdateTime        time.Time `json:"updateTime" example:"2024-02-20T14:22:00+08:00"`
+	FullDirectoryPath string    `json:"fullDirectoryPath"`
 }
 
 func (v *TopoGraphVO) FromModel(model *ttopograph.TTopoGraph) *TopoGraphVO {
 	v.ID = strconv.FormatInt(model.ID, 10)
 	v.GraphName = model.GraphName
-	v.CurrentVersion = int(model.CurrentVersion.Int64)
-	v.DirectoryID = strconv.FormatInt(model.DirectoryID.Int64, 10)
-	v.UpdateBy = model.UpdateBy.String
-	v.ModelFailureReason = model.ModelFailureReason.String
-	v.AutoFlag = int(model.AutoFlag.Int64)
+	v.CurrentVersion = converter.IntValue(model.CurrentVersion)
+	v.DirectoryID = strconv.FormatInt(converter.Int64Value(model.DirectoryID), 10)
+	v.UpdateBy = converter.StringValue(model.UpdateBy)
+	v.ModelFailureReason = converter.StringValue(model.ModelFailureReason)
+	v.AutoFlag = converter.IntValue(model.AutoFlag)
 
 	// 状态枚举转换
-	if model.GraphStatus.Valid {
-		status := enums.GraphStatus(model.GraphStatus.String)
+	if model.GraphStatus != nil {
+		status := enums.GraphStatus(*model.GraphStatus)
 		v.GraphStatus = string(status)
 		v.GraphStatusDesc = status.Desc()
 	}
 
 	// 图类型枚举转换
-	if model.DrawType.Valid {
-		drawType := enums.DrawTypeEnum(model.DrawType.String)
+	if model.DrawType != nil {
+		drawType := enums.DrawTypeEnum(*model.DrawType)
 		v.DrawType = string(drawType)
 		v.DrawTypeDesc = drawType.Desc()
 	}
 
 	// 时间处理
-	v.CreateTime = model.CreateTime.Time
-	v.UpdateTime = model.UpdateTime.Time
+	v.CreateTime = converter.TimeValue(model.CreateTime)
+	v.UpdateTime = converter.TimeValue(model.UpdateTime)
 
 	return v
+
 }
 
 // TopoGraphReq 拓扑图分页查询请求
@@ -97,8 +99,8 @@ type TopoGraphReq struct {
 	// GENERATING(正在生成模型)、GENERATED_SUCCEED(生成模型成功)、GENERATED_FAIL(生成模型失败)
 	GraphStatus *enums.GraphStatus `json:"graphStatus" example:"GENERATED_SUCCEED"`
 
-	// 分页参数
-	matev1.PageNoAndPageSizeQuery
+	PageIndex int `json:"pageIndex" `
+	PageSize  int `json:"pageSize"`
 }
 
 // BatchImportReq 批量导入请求参数
@@ -165,4 +167,24 @@ type BatchUploadResultVO struct {
 
 	// Description 描述
 	Description string `json:"description"`
+}
+
+type LowVoltageAreasInfo struct {
+	// 所属变压器id
+	BelongToPowerTransformer string `json:"belongToPowerTransformer"`
+
+	// 所属变压器名称
+	BelongToPowerTransformerName string `json:"belongToPowerTransformerName"`
+
+	// 所属变压器类型
+	BelongToPowerTransformerType string `json:"belongToPowerTransformerType"`
+
+	// 台区id
+	LowVoltageAreaId string `json:"lowVoltageAreaId"`
+
+	// 存量变压器id
+	CompatId string `json:"compatId"`
+
+	// 变压器上面的断路器信息
+	BreakerInfoMap map[string]string `json:"breakerInfoMap"`
 }

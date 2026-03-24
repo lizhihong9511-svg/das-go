@@ -1,6 +1,8 @@
 package yfkclient
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
@@ -11,11 +13,13 @@ import (
 
 type baseElectricityUser struct {
 	*baseClient
+	addr string
 }
 
 func newBaseElectricityUser(c *baseClient) httpclient.BaseElectricityUserService {
 	return &baseElectricityUser{
 		baseClient: c,
+		addr:       c.addr + "/config/base/baseElectricityUser",
 	}
 }
 
@@ -26,7 +30,7 @@ func (c *baseElectricityUser) GetUserDetailByRadioAreaMrid(mrid string, t int) (
 	params.Set("type", fmt.Sprintf("%d", t))
 
 	// 构建完整 URL
-	fullURL := fmt.Sprintf("%s/config/base/baseElectricityUser/getUserDetailByRadioAreaMrid?%s",
+	fullURL := fmt.Sprintf("%s/getUserDetailByRadioAreaMrid?%s",
 		c.addr,
 		params.Encode())
 	req, err := http.NewRequest("GET", fullURL, nil)
@@ -47,9 +51,7 @@ func (c *baseElectricityUser) GetUserAndEquipmentDetail(mrid string, t int) ([]*
 	params.Set("mrid", mrid)
 	params.Set("type", fmt.Sprintf("%d", t))
 
-	fullURL := fmt.Sprintf("%s/config/base/baseElectricityUser/getUserAndEquipmentDetail?%s",
-		c.addr,
-		params.Encode())
+	fullURL := fmt.Sprintf("%s/getUserAndEquipmentDetail?%s", c.addr, params.Encode())
 	req, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, err
@@ -59,6 +61,67 @@ func (c *baseElectricityUser) GetUserAndEquipmentDetail(mrid string, t int) ([]*
 	data, err := executeHttpRequest[[]*api.NewEnergyInfoConfigs](c.httpClient, req)
 	if err != nil {
 		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
+func (c *baseElectricityUser) GetAllShellBreaker(mrid string, t int) ([]*api.BreakerInfoVO, error) {
+	params := url.Values{}
+	params.Set("mrid", mrid)
+	params.Set("type", fmt.Sprintf("%d", t))
+
+	fullURL := fmt.Sprintf("%s/getAllShellBreaker?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*api.BreakerInfoVO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
+func (c *baseElectricityUser) GetUserDetail(userIds []string) ([]*api.ElectricityUserGroupDTO, error) {
+
+	fullURL := fmt.Sprintf("%s/getUserDetail", c.addr)
+	// 将 userIds 直接序列化为 JSON 数组作为请求体
+	jsonBody, err := json.Marshal(userIds)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	req, err := http.NewRequest("POST", fullURL, bytes.NewBuffer(jsonBody))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*api.ElectricityUserGroupDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+func (c *baseElectricityUser) UserBindGraph(electricityUserId string, graphId string) (bool, error) {
+
+	params := url.Values{}
+	params.Set("electricityUserId", electricityUserId)
+	params.Set("graphId", graphId)
+
+	fullURL := fmt.Sprintf("%s/userBindGraph?%s", c.addr, params.Encode())
+
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[bool](c.httpClient, req)
+	if err != nil {
+		return false, errors.WithStack(err)
 	}
 	return data, nil
 }

@@ -4,7 +4,9 @@
 
 package tfiledirectory
 
-import "database/sql"
+import (
+	"time"
+)
 
 const TableNameTFileDirectory = "t_file_directory"
 
@@ -25,19 +27,20 @@ type TFileDirectory struct {
 	// Required: true
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id,string" valid:"id"`
 	// 目录名称
-	DirectoryName sql.NullString `gorm:"column:directory_name;comment:目录名称" json:"directoryName" valid:"directoryName"`
+	DirectoryName *string `gorm:"column:directory_name;comment:目录名称" json:"directoryName" valid:"directoryName"`
 	// 父节点id
-	ParentID sql.NullInt64 `gorm:"column:parent_id;comment:父节点id" json:"parentID" valid:"parentID"`
+	ParentID *int64 `gorm:"column:parent_id;comment:父节点id" json:"parentID,string" valid:"parentID"`
 	// 逻辑删除标志：1-删除，0-不删除
-	DelTag sql.NullInt64 `gorm:"column:del_tag;comment:逻辑删除标志：1-删除，0-不删除" json:"delTag" valid:"delTag"`
+	DelTag *int `gorm:"column:del_tag;comment:逻辑删除标志：1-删除，0-不删除" json:"delTag" valid:"delTag"`
 	// 创建人
-	CreateBy sql.NullString `gorm:"column:create_by;comment:创建人" json:"createBy" valid:"createBy"`
+	CreateBy *string `gorm:"column:create_by;comment:创建人" json:"createBy" valid:"createBy"`
 	// 创建时间
-	CreateTime sql.NullTime `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
+	CreateTime *time.Time `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
 	// 更新人
-	UpdateBy sql.NullString `gorm:"column:update_by;comment:更新人" json:"updateBy" valid:"updateBy"`
+	UpdateBy *string `gorm:"column:update_by;comment:更新人" json:"updateBy" valid:"updateBy"`
 	// 修改时间
-	UpdateTime sql.NullTime `gorm:"column:update_time;autoUpdateTime;comment:修改时间" json:"updateTime" valid:"updateTime"`
+	UpdateTime *time.Time `gorm:"column:update_time;autoUpdateTime;comment:修改时间" json:"updateTime" valid:"updateTime"`
+
 }
 
 // TableName TFileDirectory's table name

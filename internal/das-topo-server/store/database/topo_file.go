@@ -2,10 +2,12 @@ package database
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-topo-server/enums"
 	"git.utapp.cn/das-go/internal/das-topo-server/model/das-topo-hb/ttopofile"
 	"git.utapp.cn/das-go/internal/das-topo-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/utilx/idutil"
+	"gorm.io/gorm"
 )
 
 type topoFileRepository struct {
@@ -19,6 +21,20 @@ func newTopoFileRepository(ds *datastore) store.TopoFileRepository {
 func (r *topoFileRepository) RemoveByGraphId(ctx context.Context, graphId int64) error {
 	err := r.ds.db.WithContext(ctx).
 		Where("graph_id = ?", graphId).
+		Delete(&ttopofile.TTopoFile{}).Error
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	return nil
+}
+
+// RemoveByGraphIds 根据ID列表批量删除文件记录（物理删除）
+func (r *topoFileRepository) RemoveByGraphIds(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	err := r.ds.db.WithContext(ctx).
+		Where("id IN ?", ids).
 		Delete(&ttopofile.TTopoFile{}).Error
 	if err != nil {
 		return errors.WithStack(err)
@@ -43,6 +59,37 @@ func (r *topoFileRepository) SaveBatch(ctx context.Context, files []*ttopofile.T
 		}
 	}
 	err := r.ds.db.WithContext(ctx).CreateInBatches(files, 100).Error
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	return nil
+}
+
+func (r *topoFileRepository) GetByVersionAndType(ctx context.Context, graphId int64, version int, fileType enums.TopoFileTypeEnum) (*ttopofile.TTopoFile, error) {
+	var entity ttopofile.TTopoFile
+	err := r.ds.db.WithContext(ctx).
+		Where("graph_id = ? AND version = ? AND file_type = ? AND del_tag = 0", graphId, version, fileType).
+		First(&entity).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, errors.WithStack(err)
+	}
+	return &entity, nil
+}
+func (r *topoFileRepository) GetByVersionExcludeType(ctx context.Context, graphId int64, version int, excludeType enums.TopoFileTypeEnum) ([]*ttopofile.TTopoFile, error) {
+	var entities []*ttopofile.TTopoFile
+	err := r.ds.db.WithContext(ctx).
+		Where("graph_id = ? AND version = ? AND file_type != ? AND del_tag = 0", graphId, version, excludeType).
+		Find(&entities).Error
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return entities, nil
+}
+func (r *topoFileRepository) UpdateById(ctx context.Context, file *ttopofile.TTopoFile) error {
+	err := r.ds.db.WithContext(ctx).Model(&ttopofile.TTopoFile{}).Where("id = ?", file.ID).Updates(file).Error
 	if err != nil {
 		return errors.WithStack(err)
 	}

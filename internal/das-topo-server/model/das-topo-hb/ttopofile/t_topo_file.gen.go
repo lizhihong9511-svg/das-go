@@ -4,7 +4,9 @@
 
 package ttopofile
 
-import "database/sql"
+import (
+	"time"
+)
 
 const TableNameTTopoFile = "t_topo_file"
 
@@ -40,31 +42,32 @@ type TTopoFile struct {
 	// Required: true
 	FileName string `gorm:"column:file_name;not null;comment:存储在存储中心的名称" json:"fileName" valid:"fileName"`
 	// 文件路径
-	FilePath sql.NullString `gorm:"column:file_path;comment:文件路径" json:"filePath" valid:"filePath"`
+	FilePath *string `gorm:"column:file_path;comment:文件路径" json:"filePath" valid:"filePath"`
 	// 文件目录
-	FileDirectory sql.NullString `gorm:"column:file_directory;comment:文件目录" json:"fileDirectory" valid:"fileDirectory"`
+	FileDirectory *string `gorm:"column:file_directory;comment:文件目录" json:"fileDirectory" valid:"fileDirectory"`
 	// 所在域
-	DomainPath sql.NullString `gorm:"column:domain_path;comment:所在域" json:"domainPath" valid:"domainPath"`
+	DomainPath *string `gorm:"column:domain_path;comment:所在域" json:"domainPath" valid:"domainPath"`
 	// 源名字
-	OriginalName sql.NullString `gorm:"column:original_name;comment:源名字" json:"originalName" valid:"originalName"`
+	OriginalName *string `gorm:"column:original_name;comment:源名字" json:"originalName" valid:"originalName"`
 	// 保存类型
-	SaveType sql.NullString `gorm:"column:save_type;comment:保存类型" json:"saveType" valid:"saveType"`
+	SaveType *string `gorm:"column:save_type;comment:保存类型" json:"saveType" valid:"saveType"`
 	// 文件大小
-	Size sql.NullInt64 `gorm:"column:size;comment:文件大小" json:"size" valid:"size"`
+	Size *int64 `gorm:"column:size;comment:文件大小" json:"size" valid:"size"`
 	// 文件类型：cim、svg、siv
-	FileType sql.NullString `gorm:"column:file_type;comment:文件类型：cim、svg、siv" json:"fileType" valid:"fileType"`
+	FileType *string `gorm:"column:file_type;comment:文件类型：cim、svg、siv" json:"fileType" valid:"fileType"`
 	// 版本
-	Version sql.NullInt64 `gorm:"column:version;comment:版本" json:"version" valid:"version"`
+	Version *int `gorm:"column:version;comment:版本" json:"version" valid:"version"`
 	// 逻辑删除标志：1-删除，0-不删除
-	DelTag sql.NullInt64 `gorm:"column:del_tag;comment:逻辑删除标志：1-删除，0-不删除" json:"delTag" valid:"delTag"`
+	DelTag *int `gorm:"column:del_tag;comment:逻辑删除标志：1-删除，0-不删除" json:"delTag" valid:"delTag"`
 	// 创建人
-	CreateBy sql.NullString `gorm:"column:create_by;comment:创建人" json:"createBy" valid:"createBy"`
+	CreateBy *string `gorm:"column:create_by;comment:创建人" json:"createBy" valid:"createBy"`
 	// 创建时间
-	CreateTime sql.NullTime `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
+	CreateTime *time.Time `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
 	// 更新人
-	UpdateBy sql.NullString `gorm:"column:update_by;comment:更新人" json:"updateBy" valid:"updateBy"`
+	UpdateBy *string `gorm:"column:update_by;comment:更新人" json:"updateBy" valid:"updateBy"`
 	// 修改时间
-	UpdateTime sql.NullTime `gorm:"column:update_time;autoUpdateTime;comment:修改时间" json:"updateTime" valid:"updateTime"`
+	UpdateTime *time.Time `gorm:"column:update_time;autoUpdateTime;comment:修改时间" json:"updateTime" valid:"updateTime"`
+
 }
 
 // TableName TTopoFile's table name
