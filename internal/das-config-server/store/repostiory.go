@@ -3,12 +3,17 @@ package store
 import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
 	"git.utapp.cn/das-go/internal/das-config-server/api/station"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
@@ -31,10 +36,17 @@ type EquipmentRepository interface {
 	Add(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
 	UpdateEquipment(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
 	GetById(c *gin.Context, mrid string) (*tbaseequipment.TBaseEquipment, error)
+	GetOneByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) (*tbaseequipment.TBaseEquipment, error)
+	GetListByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) ([]*tbaseequipment.TBaseEquipment, error)
+	GetEquipmentAndTypeList(c *gin.Context, mrid string) ([]*electricity_user.NewEnergyInfo, error)
 }
 
 type EquipmentTypeRepository interface {
 	GetEquipmentTypeIds(ctx context.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
+}
+
+type EquipmentSmallTypeRepository interface {
+	GetEquipmentSmallTypeIdsByAliasName(ctx context.Context, aliasName []string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
 }
 
 type StationRepository interface {
@@ -119,4 +131,19 @@ type CalculationYcAlarmRepository interface {
 
 type CalculationYxAlarmRepository interface {
 	SaveOrUpdateBatch(list []*tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
+}
+
+type ElectricityUserRepository interface {
+	Save(c *gin.Context, e tbaseelectricityuser.TBaseElectricityUser) (bool, error)
+	Update(c *gin.Context, user tbaseelectricityuser.TBaseElectricityUser) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	List(c *gin.Context, dto electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error)
+	Page(c *gin.Context, dto electricity_user.BaseElectricityUserPageDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, int, error)
+	GetById(c *gin.Context, mrid string) (*tbaseelectricityuser.TBaseElectricityUser, error)
+	BatchCreateOrUpdate(c *gin.Context, users []tbaseelectricityuser.TBaseElectricityUser) (bool, error)
+}
+
+type ElectricityUserTypeRepository interface {
+	ListAll(c *gin.Context) ([]*tbaseelectricityusertype.TBaseElectricityUserType, error)
 }

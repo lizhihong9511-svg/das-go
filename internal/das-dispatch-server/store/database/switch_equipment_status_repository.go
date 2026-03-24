@@ -56,8 +56,8 @@ func (r *switchEquipmentStatusRepository) Save(ctx context.Context, status *api.
 	return r.db.WithContext(ctx).Create(status).Error
 }
 
-// SaveBatch 批量保存或更新（根据ID判断是插入还是更新）
-func (r *switchEquipmentStatusRepository) SaveBatch(ctx context.Context, statuses []*api.SwitchEquipmentStatus) error {
+// SaveOrUpdateBatch 批量保存或更新（根据ID判断是插入还是更新）
+func (r *switchEquipmentStatusRepository) SaveOrUpdateBatch(ctx context.Context, statuses []*api.SwitchEquipmentStatus) error {
 	if len(statuses) == 0 {
 		return nil
 	}

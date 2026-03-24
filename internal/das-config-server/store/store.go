@@ -22,6 +22,9 @@ type Factory interface {
 	CalculationRepository() CalculationRepository
 	CalculationYcAlarmRepository() CalculationYcAlarmRepository
 	CalculationYxAlarmRepository() CalculationYxAlarmRepository
+	ElectricityUserRepository() ElectricityUserRepository
+	ElectricityUserTypeRepository() ElectricityUserTypeRepository
+	EquipmentSmallTypeRepository() EquipmentSmallTypeRepository
 }
 
 // Client 返回仓库层实例

@@ -30,6 +30,7 @@ type lineBalanceService struct {
 	balanceManagerRepo store.BalanceManagerRepository
 	balanceConfigRepo  store.BalanceConfigRepository
 	balanceInputRepo   store.BalanceInputRepository
+	balanceOutputRepo  store.BalanceOutputRepository
 	lineBalanceTask    LineBalanceTask
 	iYfkAdapterService IYfkAdapterService
 	redisClient        *redis.Redis
@@ -201,11 +202,23 @@ func (s *lineBalanceService) handleBalanceLineParam(ctx context.Context, feederI
 			AreaID:          feederId,
 			ControlAreaID:   zoneInfo.ZoneId,
 			ControlAreaName: zoneInfo.ZoneName,
-			UpValue:         500,
-			DownValue:       -500,
 			TargetValue:     0,
 			RealValue:       0,
 		}
+
+		// 获取可调能力数据
+		rangeData, err := s.iYfkAdapterService.GetRangeData(ctx, s.tokenId, feederId, zoneInfo.ZoneId)
+		if err == nil && rangeData != nil {
+			var rangeVO *api.RangeVO
+			if s.onlyStorageEnable() {
+				rangeVO = api.RangeVOFromStorage(rangeData)
+			} else {
+				rangeVO = api.RangeVOFromAll(rangeData)
+			}
+			output.UpValue = float32(rangeVO.UpValue)
+			output.DownValue = float32(rangeVO.DownValue)
+		}
+
 		outputs = append(outputs, output)
 	}
 	paramVo.Outputs = outputs
@@ -896,6 +909,64 @@ func (s *lineBalanceService) calcLineExchangePowerP(ctx context.Context, req api
 	return p
 }
 
+// getHistoryLineParam 查询历史线路参数
+// 方法作用：根据BalanceManager查询历史的输入输出参数
+// 必要性：用于获取已完成的平衡管理记录的输入输出数据
 func (s *lineBalanceService) getHistoryLineParam(ctx context.Context, paramVo *api.LineBalanceParamVo, balanceManager *api.BalanceManager) (*api.LineBalanceParamVo, error) {
+	// 1. 查询输入参数
+	inputList, err := s.balanceInputRepo.ListByControlManageId(ctx, balanceManager.ID)
+	if err != nil {
+		return paramVo, err
+	}
+
+	// 计算调节命令值总和
+	var counts float32 = 0
+	for _, input := range inputList {
+		if input.ControlValue != 0 {
+			counts += input.ControlValue
+		}
+	}
+
+	// 按优先级排序
+	sort.Slice(inputList, func(i, j int) bool {
+		return inputList[i].PriorityLevel.Code < inputList[j].PriorityLevel.Code
+	})
+
+	paramVo.Inputs = inputList
+	paramVo.Counts = counts
+
+	// 2. 查询输出参数
+	outputList, err := s.balanceOutputRepo.ListByControlManageId(ctx, balanceManager.ID)
+	if err != nil {
+		return paramVo, err
+	}
+	paramVo.Outputs = outputList
+
+	// 3. 如果管理状态为已完成，生成结论
+	if balanceManager.ManagerProcessStatus == enums.ManagerStatusCompleted {
+		for _, input := range inputList {
+			if input.ControlValue != 0 && !isZero(input.ControlValue, 2) {
+				conclusion := ""
+				if input.Identifier == enums.IdentifyLineNotOverload {
+					if input.RealValue != 0 && input.AfterBalanceValue != 0 {
+						conclusion = fmt.Sprintf("线路%s在调节前负载率为%.2f%%，调节后负载率为%.2f%%",
+							balanceManager.FeederName,
+							math.Abs(float64(input.RealValue)),
+							math.Abs(float64(input.AfterBalanceValue)))
+					}
+				}
+				paramVo.Conclusion = conclusion
+			}
+		}
+	}
+
 	return paramVo, nil
+}
+
+// onlyStorageEnable 是否仅启用储能
+// 方法作用：判断是否仅使用储能设备进行主动平衡
+// 必要性：根据配置决定可调能力的计算范围（仅储能或全部设备）
+func (s *lineBalanceService) onlyStorageEnable() bool {
+	// TODO: 从配置读取是否仅启用储能
+	return false
 }

@@ -34,12 +34,6 @@ const (
 	ClearManagerIntervalMinutes = 2
 )
 
-// ActiveBalanceService 主动平衡服务接口
-type ActiveBalanceService interface {
-	// AdjustPower 智能调度算法调节功率
-	AdjustPower(ctx context.Context, balanceDto *api.BalanceDto) error
-}
-
 // courtsBalanceService 台区平衡服务实现
 type courtsBalanceService struct {
 	balanceManagerRepo   store.BalanceManagerRepository
@@ -58,6 +52,7 @@ func newCourtsBalanceService(
 	balanceInputRepo store.BalanceInputRepository,
 	balanceOutputRepo store.BalanceOutputRepository,
 	activeBalanceService ActiveBalanceService,
+
 ) CourtsBalanceService {
 	service := &courtsBalanceService{
 		balanceManagerRepo:   balanceManagerRepo,
@@ -149,8 +144,8 @@ func (s *courtsBalanceService) DoCalcCourts(ctx context.Context, courtsId string
 					if err != nil {
 						return nil, err
 					}
-					if balanceDto.ControlEquipments[0].NeedRegulateP != nil {
-						controlValue = float32(*balanceDto.ControlEquipments[0].NeedRegulateP)
+					if balanceDto.ControlEquipments[0].NeedRegulateP != 0 {
+						controlValue = float32(balanceDto.ControlEquipments[0].NeedRegulateP)
 					}
 				}
 				flag = false
@@ -313,18 +308,18 @@ func (s *courtsBalanceService) handleCourtsOutputList(ctx context.Context, areaI
 	}
 
 	// STORAGE_DEVICE 储能
-	storage.UpValue = numToFloat32(rangeInfo.StorageUpper)
-	storage.DownValue = numToFloat32(rangeInfo.StorageLower)
+	storage.UpValue = rangeInfo.StorageUpper
+	storage.DownValue = rangeInfo.StorageLower
 	storage.ControlAreaType = "STORAGE_DEVICE"
 
 	// 光伏发电 PHOTO_VOLTAIC_DEVICE
-	photoVoltaicDevice.UpValue = numToFloat32(rangeInfo.PhotovoltaicUpper)
-	photoVoltaicDevice.DownValue = numToFloat32(rangeInfo.PhotovoltaicLower)
+	photoVoltaicDevice.UpValue = rangeInfo.PhotovoltaicUpper
+	photoVoltaicDevice.DownValue = rangeInfo.PhotovoltaicLower
 	photoVoltaicDevice.ControlAreaType = "PHOTO_VOLTAIC_DEVICE"
 
 	// 充电桩 CHARGING_PILE
-	chotoVoltaicDevice.UpValue = numToFloat32(rangeInfo.ChargingPileGunUpper)
-	chotoVoltaicDevice.DownValue = numToFloat32(rangeInfo.ChargingPileGunLower)
+	chotoVoltaicDevice.UpValue = rangeInfo.ChargingPileGunUpper
+	chotoVoltaicDevice.DownValue = rangeInfo.ChargingPileGunLower
 	chotoVoltaicDevice.ControlAreaType = "CHARGING_PILE"
 
 	return balanceOutputs
@@ -540,14 +535,6 @@ func (s *courtsBalanceService) sendCourtsControlCmd(ctx context.Context, courtsI
 	}
 }
 
-// numToFloat32 将float32指针转换为float32
-func numToFloat32(val *float32) float32 {
-	if val == nil {
-		return 0
-	}
-	return *val
-}
-
 // isZero 判断浮点数是否接近零
 func isZero(val float32, precision int) bool {
 	if precision < 0 {
@@ -691,7 +678,7 @@ func (s *courtsBalanceService) getVolLineBalance(ctx context.Context, tenantId, 
 
 			// 计算需要调节的有功功率
 			needRegulateP := mean
-			equipmentDto.NeedRegulateP = &needRegulateP
+			equipmentDto.NeedRegulateP = needRegulateP
 
 			// 当前有功功率
 			curActivePower := float32(0)
@@ -699,7 +686,7 @@ func (s *courtsBalanceService) getVolLineBalance(ctx context.Context, tenantId, 
 				curActivePower = *deviceInfo.ActivePower
 			}
 			currentP := float64(curActivePower)
-			equipmentDto.CurrentP = &currentP
+			equipmentDto.CurrentP = currentP
 		} else {
 			fmt.Printf("未查询到设备%s%s设备信息\n", area.ControlAreaId, area.ControlAreaName)
 			continue

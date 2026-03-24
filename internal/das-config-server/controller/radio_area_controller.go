@@ -270,6 +270,15 @@ func (ctrl RadioAreaController) ExcelExport(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, "导出成功")
 }
 
+// ExcelIncImport godoc
+// @Summary      导入台区列表
+// @Description  导入台区列表
+// @Tags         台区管理
+// @Accept       json
+// @Produce      json
+// @Param        file formData file true "上传的文件"
+// @Success      200 {object} "导入成功"
+// @Router       /config/base/baseRadioArea/excelIncImport [post]
 func (ctrl RadioAreaController) ExcelIncImport(context *gin.Context) {
 	// 获取上传的文件
 	file, err := context.FormFile("file")
@@ -328,6 +337,15 @@ func (ctrl RadioAreaController) ExcelIncImport(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// ListByMridList godoc
+// @Summary      根据台区ID列表获取台区列表
+// @Description  根据台区ID列表获取台区列表
+// @Tags         台区管理
+// @Accept       json
+// @Produce      json
+// @Param        request body radio_area.RadioAreaQueryDTO true "台区ID列表"
+// @Success      200 {object} "获取成功"
+// @Router       /config/base/baseRadioArea/listByMridList [post]
 func (ctrl RadioAreaController) ListByMridList(context *gin.Context) {
 	var radioAreaQueryDTO radio_area.RadioAreaQueryDTO
 	if err := context.ShouldBindBodyWithJSON(&radioAreaQueryDTO); err != nil {
@@ -338,6 +356,15 @@ func (ctrl RadioAreaController) ListByMridList(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// GetBaseRadioAreaCase godoc
+// @Summary      根据台区ID获取台区物模型
+// @Description  根据台区ID获取台区物模型
+// @Tags         台区管理
+// @Accept       json
+// @Produce      json
+// @Param        mrid query string true "台区ID"
+// @Success      200 {object} "获取成功"
+// @Router       /config/base/baseRadioArea/getBaseRadioAreaCase [get]
 func (ctrl RadioAreaController) GetBaseRadioAreaCase(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
@@ -348,6 +375,16 @@ func (ctrl RadioAreaController) GetBaseRadioAreaCase(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// RadioBindGraph godoc
+// @Summary      绑定台区和图形
+// @Description  绑定台区和图形
+// @Tags         台区管理
+// @Accept       json
+// @Produce      json
+// @Param        powerTransformId query string true "台区ID"
+// @Param        graphId query string true "图形ID"
+// @Success      200 {object} "绑定成功"
+// @Router       /config/base/baseRadioArea/radioBindGraph [get]
 func (ctrl RadioAreaController) RadioBindGraph(context *gin.Context) {
 	powerTransformId := context.Query("powerTransformId")
 	graphId := context.Query("graphId")
@@ -359,6 +396,15 @@ func (ctrl RadioAreaController) RadioBindGraph(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// GetRadioAreaById godoc
+// @Summary      根据台区ID获取台区详情
+// @Description  根据台区ID获取台区详情
+// @Tags         台区管理
+// @Accept       json
+// @Produce      json
+// @Param        mrid query string true "台区ID"
+// @Success      200 {object} "获取成功"
+// @Router       /config/base/baseRadioArea/getRadioAreaById [get]
 func (ctrl RadioAreaController) GetRadioAreaById(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {

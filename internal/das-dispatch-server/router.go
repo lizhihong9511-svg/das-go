@@ -27,6 +27,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallControlAssessRouter(g)
 	controller.InstallReactivePowerControlRouter(g)
 	controller.InstallRunSchemeRouter(g)
+	controller.InstallLineBalanceRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

@@ -14,6 +14,12 @@ type ActiveBalanceServiceImpl struct {
 	// 可以注入其他依赖
 }
 
+// ActiveBalanceService 主动平衡服务接口
+type ActiveBalanceService interface {
+	// AdjustPower 智能调度算法调节功率
+	AdjustPower(ctx context.Context, balanceDto *api.BalanceDto) error
+}
+
 // NewActiveBalanceService 创建主动平衡服务实例
 func NewActiveBalanceService() ActiveBalanceService {
 	return &ActiveBalanceServiceImpl{}
@@ -66,59 +72,50 @@ func (s *ActiveBalanceServiceImpl) currentToPower(balanceDto *api.BalanceDto) {
 	sumI := balanceDto.SumI
 
 	for _, dto := range balanceDto.ControlEquipments {
-		if dto.CurrentP == nil || dto.CurrentQ == nil || dto.MaxP == nil || dto.CurrentU == nil {
-			continue
-		}
-
-		flag := *dto.CurrentP > 0
-
 		// 求视在功率S1
-		apparent1 := math.Sqrt(*dto.CurrentP**dto.CurrentP + *dto.CurrentQ**dto.CurrentQ)
+		apparent1 := math.Sqrt(dto.CurrentP*dto.CurrentP + dto.CurrentQ*dto.CurrentQ)
 
 		// 求功率因数f1
-		factor1 := *dto.CurrentP / apparent1
+		factor1 := dto.CurrentP / apparent1
 
 		// 求视在功率S2
-		apparent2 := math.Sqrt(*dto.MaxP**dto.MaxP + *dto.CurrentQ**dto.CurrentQ)
+		apparent2 := math.Sqrt(dto.MaxP*dto.MaxP + dto.CurrentQ*dto.CurrentQ)
 
 		// 计算功率因数f2
-		factor2 := *dto.MaxP / apparent2
+		factor2 := dto.MaxP / apparent2
 
 		// 临时变量
 		tempValue := math.Sqrt(1 - math.Pow(factor1, 2))
 
 		// 最大调节的电流
-		maxAdjustI := (*dto.CurrentQ / *dto.CurrentU) * ((1 / tempValue) - (1 / math.Sqrt(1-math.Pow(factor2, 2))))
+		maxAdjustI := (dto.CurrentQ / dto.CurrentU) * ((1 / tempValue) - (1 / math.Sqrt(1-math.Pow(factor2, 2))))
 
 		// 如果当前控制元素可以完全消纳掉需要调节的电流
 		if math.Abs(maxAdjustI) >= math.Abs(sumI) {
 			// 计算功率因数f3
-			factor3 := math.Sqrt(1 - math.Pow((*dto.CurrentQ*tempValue)/(math.Abs(*dto.CurrentQ)+math.Abs(sumI**dto.CurrentU*tempValue)), 2))
+			factor3 := math.Sqrt(1 - math.Pow((dto.CurrentQ*tempValue)/(math.Abs(dto.CurrentQ)+math.Abs(sumI*dto.CurrentU*tempValue)), 2))
 
 			// 根据f2求需要调节的有功功率
-			needP := ((factor3 * *dto.CurrentQ) / math.Sqrt(1-math.Pow(factor3, 2))) - math.Abs(*dto.CurrentP)
+			needP := ((factor3 * dto.CurrentQ) / math.Sqrt(1-math.Pow(factor3, 2))) - math.Abs(dto.CurrentP)
 
-			if flag {
+			if dto.CurrentP > 0 {
 				if needP > 0 {
-					dto.NeedRegulateP = &needP
+					dto.NeedRegulateP = needP
 				} else {
-					needP = -needP
-					dto.NeedRegulateP = &needP
+					dto.NeedRegulateP = -needP
 				}
 			} else {
 				if needP < 0 {
-					dto.NeedRegulateP = &needP
+					dto.NeedRegulateP = needP
 				} else {
-					needP = -needP
-					dto.NeedRegulateP = &needP
+					dto.NeedRegulateP = -needP
 				}
 			}
 			break
 			// 否则尽最大能力消纳，并更新剩余需要消纳电流
 		} else {
 			sumI -= maxAdjustI
-			needP := *dto.MaxP - *dto.CurrentP
-			dto.NeedRegulateP = &needP
+			dto.NeedRegulateP = dto.MaxP - dto.CurrentP
 		}
 	}
 
@@ -146,25 +143,13 @@ func (s *ActiveBalanceServiceImpl) voltageToPower(balanceDto *api.BalanceDto) {
 
 		log.Printf("controlEquipment ==================== %+v", controlEquipment)
 
-		if controlEquipment.Sensitivity == nil {
-			continue
-		}
+		maxP := math.Min(controlEquipment.U/controlEquipment.Sensitivity, controlEquipment.MaxP-controlEquipment.CurrentP)
 
-		if controlEquipment.U == nil {
-			avgV := surplusV / float64(len(balanceDto.ControlEquipments))
-			controlEquipment.U = &avgV
-		}
-
-		var maxP float64
-		if controlEquipment.MaxP != nil && controlEquipment.CurrentP != nil {
-			maxP = math.Min(*controlEquipment.U / *controlEquipment.Sensitivity, *controlEquipment.MaxP-*controlEquipment.CurrentP)
-		}
-
-		maxV := maxP * *controlEquipment.Sensitivity
+		maxV := maxP * controlEquipment.Sensitivity
 
 		// 设置当前控制元素需要调节的功率
 		var needRegulateP float64
-		if *controlEquipment.U > 0 {
+		if controlEquipment.U > 0 {
 			if maxP > 0 {
 				needRegulateP = -maxP
 			} else {
@@ -177,12 +162,11 @@ func (s *ActiveBalanceServiceImpl) voltageToPower(balanceDto *api.BalanceDto) {
 				needRegulateP = -maxP
 			}
 		}
-		controlEquipment.NeedRegulateP = &needRegulateP
+		controlEquipment.NeedRegulateP = needRegulateP
 
 		// 更新灵敏度系数
-		if controlEquipment.NeedRegulateP != nil && *controlEquipment.NeedRegulateP != 0 {
-			newSensitivity := 0.4**controlEquipment.Sensitivity + 0.6*(*controlEquipment.U / *controlEquipment.NeedRegulateP)
-			controlEquipment.Sensitivity = &newSensitivity
+		if controlEquipment.NeedRegulateP != 0 {
+			controlEquipment.Sensitivity = 0.4*controlEquipment.Sensitivity + 0.6*(controlEquipment.U/controlEquipment.NeedRegulateP)
 		}
 
 		if math.Abs(surplusV) > math.Abs(maxV) {
@@ -205,21 +189,20 @@ func (s *ActiveBalanceServiceImpl) exchangePower(controlEquipments []*api.Contro
 	log.Printf("exchangePower ==================== %+v", controlEquipments)
 
 	for _, dto := range controlEquipments {
-		if dto == nil || dto.CurrentP == nil || dto.MaxP == nil || dto.CurrentQ == nil || dto.MaxQ == nil {
+		if dto == nil {
 			continue
 		}
 
 		var needRegulateP float64
-		if *dto.CurrentP > *dto.MaxP {
-			needRegulateP = *dto.CurrentP - *dto.MaxP
+		if dto.CurrentP > dto.MaxP {
+			needRegulateP = dto.CurrentP - dto.MaxP
 		} else {
-			needRegulateP = *dto.MaxP - *dto.CurrentP
+			needRegulateP = dto.MaxP - dto.CurrentP
 		}
-		dto.NeedRegulateP = &needRegulateP
+		dto.NeedRegulateP = needRegulateP
 
-		if *dto.CurrentQ > *dto.MaxQ {
-			needRegulateQ := *dto.CurrentQ - *dto.MaxQ
-			dto.NeedRegulateQ = &needRegulateQ
+		if dto.CurrentQ > dto.MaxQ {
+			dto.NeedRegulateQ = dto.CurrentQ - dto.MaxQ
 		}
 	}
 }
@@ -235,30 +218,30 @@ func (s *ActiveBalanceServiceImpl) currentToPowerBySumI(sumI *float64, controlEq
 	log.Println("按可调能力均分时，处理线路重过载")
 
 	for _, dto := range controlEquipments {
-		if dto == nil || dto.CurrentP == nil || dto.CurrentQ == nil || dto.CurrentU == nil {
+		if dto == nil {
 			continue
 		}
 
-		dto.I = &averageValue
+		dto.I = averageValue
 
 		// 求视在功率S1
-		apparent := math.Sqrt(*dto.CurrentP**dto.CurrentP + *dto.CurrentQ**dto.CurrentQ)
+		apparent := math.Sqrt(dto.CurrentP*dto.CurrentP + dto.CurrentQ*dto.CurrentQ)
 
 		// 求功率因数f1
-		factor1 := *dto.CurrentP / apparent
+		factor1 := dto.CurrentP / apparent
 
 		// 临时变量
 		tempValue := math.Sqrt(1 - math.Pow(factor1, 2))
 
 		// 计算功率因数f2
-		factor2 := math.Sqrt(1 - math.Pow((*dto.CurrentQ*tempValue)/(math.Abs(*dto.CurrentQ)+*dto.I**dto.CurrentU*tempValue), 2))
-		if *dto.CurrentP < 0 {
+		factor2 := math.Sqrt(1 - math.Pow((dto.CurrentQ*tempValue)/(math.Abs(dto.CurrentQ)+dto.I*dto.CurrentU*tempValue), 2))
+		if dto.CurrentP < 0 {
 			factor2 = -factor2
 		}
 
 		// 根据f2求需要调节的有功功率
-		needP := ((factor2 * math.Abs(*dto.CurrentQ)) / math.Sqrt(1-math.Pow(factor2, 2))) - *dto.CurrentP
-		dto.NeedRegulateP = &needP
+		needP := ((factor2 * math.Abs(dto.CurrentQ)) / math.Sqrt(1-math.Pow(factor2, 2))) - dto.CurrentP
+		dto.NeedRegulateP = needP
 	}
 }
 
@@ -273,27 +256,25 @@ func (s *ActiveBalanceServiceImpl) voltageToPowerBySumU(sumU float64, controlEqu
 	log.Println("按可调能力均分时，处理电压不合格")
 
 	for _, controlEquipment := range controlEquipments {
-		if controlEquipment == nil || controlEquipment.Sensitivity == nil || controlEquipment.MaxP == nil || controlEquipment.CurrentP == nil || controlEquipment.MaxQ == nil || controlEquipment.CurrentQ == nil {
+		if controlEquipment == nil {
 			continue
 		}
 
-		controlEquipment.U = &averageValue
+		controlEquipment.U = averageValue
 
 		// 计算需要调节的功率
-		needRegulateP := math.Min(*controlEquipment.U / *controlEquipment.Sensitivity, *controlEquipment.MaxP-*controlEquipment.CurrentP)
-		controlEquipment.NeedRegulateP = &needRegulateP
+		needRegulateP := math.Min(controlEquipment.U/controlEquipment.Sensitivity, controlEquipment.MaxP-controlEquipment.CurrentP)
+		controlEquipment.NeedRegulateP = needRegulateP
 
 		// 如果有功功率调节之后还不能达到正常范围，就调节无功功率
-		adjustV := *controlEquipment.Sensitivity * *controlEquipment.NeedRegulateP
-		if math.Abs(adjustV) < math.Abs(*controlEquipment.U) {
-			needRegulateQ := math.Min((*controlEquipment.U-adjustV) / *controlEquipment.Sensitivity, *controlEquipment.MaxQ-*controlEquipment.CurrentQ)
-			controlEquipment.NeedRegulateQ = &needRegulateQ
+		adjustV := controlEquipment.Sensitivity * controlEquipment.NeedRegulateP
+		if math.Abs(adjustV) < math.Abs(controlEquipment.U) {
+			controlEquipment.NeedRegulateQ = math.Min((controlEquipment.U-adjustV)/controlEquipment.Sensitivity, controlEquipment.MaxQ-controlEquipment.CurrentQ)
 		}
 
 		// 更新灵敏度系数
-		if *controlEquipment.NeedRegulateP != 0 {
-			newSensitivity := 0.4**controlEquipment.Sensitivity + 0.6*(*controlEquipment.U / *controlEquipment.NeedRegulateP)
-			controlEquipment.Sensitivity = &newSensitivity
+		if controlEquipment.NeedRegulateP != 0 {
+			controlEquipment.Sensitivity = 0.4*controlEquipment.Sensitivity + 0.6*(controlEquipment.U/controlEquipment.NeedRegulateP)
 		}
 	}
 }

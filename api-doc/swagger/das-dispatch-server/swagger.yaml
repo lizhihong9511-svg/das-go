@@ -53,6 +53,245 @@ definitions:
         - $ref: '#/definitions/enums.AreaTypeEnum'
         description: 类型
     type: object
+  api.BalanceInput:
+    properties:
+      afterBalanceValue:
+        description: 调控后的实际值
+        type: number
+      areaId:
+        description: 区域id
+        type: string
+      controlManageId:
+        description: 平衡控制管理id
+        type: string
+      controlTime:
+        description: 控制命令下发时间
+        type: string
+      controlValue:
+        description: 调节命令值
+        type: number
+      id:
+        description: 唯一标识
+        type: string
+      identifier:
+        allOf:
+        - $ref: '#/definitions/enums.IdentifyTypeEnum'
+        description: 标识
+      limitCondition:
+        allOf:
+        - $ref: '#/definitions/enums.ConditionTypeEnum'
+        description: 边界条件
+      limitUnit:
+        description: 边界值单位
+        type: string
+      limitValue:
+        description: 边界值
+        type: number
+      priorityLevel:
+        allOf:
+        - $ref: '#/definitions/enums.PriorityTypeEnum'
+        description: 优先级
+      realValue:
+        description: 实际值，如负载率
+        type: number
+    type: object
+  api.BalanceInputVo:
+    properties:
+      controlValue:
+        description: 调节命令值
+        type: number
+      identifier:
+        allOf:
+        - $ref: '#/definitions/enums.IdentifyTypeEnum'
+        description: 标识
+      limitCondition:
+        allOf:
+        - $ref: '#/definitions/enums.ConditionTypeEnum'
+        description: 边界条件
+      limitUnit:
+        description: 边界值单位
+        type: string
+      limitValue:
+        description: 边界值
+        type: number
+      parameter:
+        description: 参数
+        type: string
+      priorityLevel:
+        allOf:
+        - $ref: '#/definitions/enums.PriorityTypeEnum'
+        description: 优先级
+      realValue:
+        description: 实际值
+        type: string
+      times:
+        description: 时间段
+        type: string
+    type: object
+  api.BalanceOutput:
+    properties:
+      areaId:
+        description: 区域id
+        type: string
+      balanceDispatchType:
+        description: 平衡方向类型
+        type: string
+      controlAreaId:
+        description: 可控区域id
+        type: string
+      controlAreaName:
+        description: 可控区域名称
+        type: string
+      controlAreaType:
+        description: 可控区域类型（非数据库字段）
+        type: string
+      controlManageId:
+        description: 平衡控制管理id
+        type: string
+      controlTime:
+        description: 控制命令下发时间
+        type: string
+      deviation:
+        description: 偏差率
+        type: number
+      downValue:
+        description: 当前可控下限
+        type: number
+      feederId:
+        description: 馈线id
+        type: string
+      id:
+        description: 唯一标识
+        type: string
+      realValue:
+        description: |-
+          todo 暂时没做
+          实际执行值
+        type: number
+      sensitivity:
+        description: 灵敏度
+        type: number
+      targetValue:
+        description: 控制目标值
+        type: number
+      upValue:
+        description: 当前可控上限
+        type: number
+    type: object
+  api.BalanceParamVo:
+    properties:
+      areaName:
+        description: 如：土店子四组5#
+        type: string
+      balanceDispatchType:
+        allOf:
+        - $ref: '#/definitions/enums.BalanceDispatchType'
+        description: 调节方向
+      counts:
+        description: 馈线或台区调节值
+        type: number
+      courtsValue:
+        description: 台区主动平衡
+        type: number
+      inputs:
+        description: 输入参数
+        items:
+          $ref: '#/definitions/api.BalanceInputVo'
+        type: array
+      lineValue:
+        description: 馈线主动平衡
+        type: number
+      loadValue:
+        description: 常规负荷
+        type: number
+      manageId:
+        description: 管理id
+        type: string
+      nightValue:
+        description: 暂时没用
+        type: number
+      outputs:
+        description: 输出参数
+        items:
+          $ref: '#/definitions/api.BalanceOutput'
+        type: array
+      photovoltaicPower:
+        description: 增加 光伏发电 实际功率 235.00 kW
+        type: number
+    type: object
+  api.LineBalanceParamVo:
+    properties:
+      areaName:
+        description: AreaName 区域名称，如：土店子四组5#
+        type: string
+      balanceDispatchType:
+        allOf:
+        - $ref: '#/definitions/enums.BalanceDispatchType'
+        description: BalanceDispatchType 平衡调度类型
+      conclusion:
+        description: Conclusion 结论
+        type: string
+      counts:
+        description: Counts 调节值
+        type: number
+      inputs:
+        description: Inputs 输入参数列表
+        items:
+          $ref: '#/definitions/api.BalanceInput'
+        type: array
+      loadValue:
+        description: LoadValue 常规负荷
+        type: number
+      manageId:
+        description: ManageId 管理ID
+        type: string
+      outputs:
+        description: Outputs 输出参数列表
+        items:
+          $ref: '#/definitions/api.BalanceOutput'
+        type: array
+      photovoltaicPower:
+        description: PhotovoltaicPower 光伏发电
+        type: number
+    type: object
+  api.MockDevice:
+    properties:
+      currentValue:
+        description: 当前值
+        type: number
+      deviceId:
+        description: 设备ID
+        type: string
+      deviceName:
+        description: 设备名称
+        type: string
+      deviceType:
+        description: 设备类型
+        type: string
+      targetValue:
+        description: 目标值
+        type: number
+    type: object
+  api.MockLineBalanceVO:
+    properties:
+      adjustDirection:
+        description: 调节方向
+        type: string
+      adjustValue:
+        description: 调节值
+        type: number
+      areaId:
+        description: 区域ID
+        type: string
+      areaType:
+        description: 区域类型
+        type: string
+      devices:
+        description: 设备列表
+        items:
+          $ref: '#/definitions/api.MockDevice'
+        type: array
+    type: object
   enums.AllotTypeEnum:
     properties:
       key:
@@ -67,26 +306,40 @@ definitions:
       label:
         type: string
     type: object
-  enums.ConditionTypeEnum:
+  enums.BalanceDispatchType:
     enum:
-    - '>'
-    - <
-    - '>='
-    - <=
-    - ==
+    - TO_DOWN
+    - TO_UP
     type: string
     x-enum-comments:
-      ConditionEQ: 等于
-      ConditionGE: 大于
-      ConditionGEEQ: 大于等于
-      ConditionLE: 小于
-      ConditionLEEQ: 小于等于
+      BalanceDispatchToDown: 下调
+      BalanceDispatchToUp: 上调
     x-enum-descriptions:
-    - 大于
-    - 小于
-    - 大于等于
-    - 小于等于
-    - 等于
+    - 下调
+    - 上调
+    x-enum-varnames:
+    - BalanceDispatchToDown
+    - BalanceDispatchToUp
+  enums.ConditionTypeEnum:
+    enum:
+    - GE
+    - LE
+    - GE_EQ
+    - LE_EQ
+    - EQ
+    type: string
+    x-enum-comments:
+      ConditionEQ: 等于 ==
+      ConditionGE: 大于 >
+      ConditionGEEQ: 大于等于 >=
+      ConditionLE: 小于 <
+      ConditionLEEQ: 小于等于 <=
+    x-enum-descriptions:
+    - 大于 >
+    - 小于 <
+    - 大于等于 >=
+    - 小于等于 <=
+    - 等于 ==
     x-enum-varnames:
     - ConditionGE
     - ConditionLE
@@ -111,8 +364,8 @@ definitions:
     type: object
   enums.StatusTypeEnum:
     enum:
-    - 投入
-    - 退出
+    - RUN
+    - STOP
     type: string
     x-enum-varnames:
     - StatusRun
@@ -195,20 +448,16 @@ paths:
       summary: 获取平衡配置
       tags:
       - 平衡配置管理
-  /balanceConfig/getLastParam:
+  /balanceConfig/getCourtsLastParam:
     get:
       consumes:
       - application/json
-      description: 根据区域ID和区域类型查询最新的平衡配置参数
+      description: 根据台区ID查询最新的主动平衡参数
       parameters:
-      - description: 区域ID
+      - description: 台区ID
         in: query
-        name: areaId
+        name: courtsId
         required: true
-        type: string
-      - description: 区域类型：Line-线路, Courts-台区, Substation-厂站等，默认为Line
-        in: query
-        name: areaType
         type: string
       produces:
       - application/json
@@ -216,10 +465,15 @@ paths:
         "200":
           description: 查询成功
           schema:
-            $ref: '#/definitions/response.ApiResult'
-      summary: 查询最新主动平衡参数
+            allOf:
+            - $ref: '#/definitions/response.ApiResult'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.BalanceParamVo'
+              type: object
+      summary: 获取台区最新主动平衡参数
       tags:
-      - 平衡配置管理
+      - 台区平衡管理
   /balanceConfig/saveConfig:
     post:
       consumes:
@@ -244,6 +498,54 @@ paths:
       summary: 保存控制参数
       tags:
       - 平衡配置管理
+  /lineBalance/getLineLastParam:
+    get:
+      consumes:
+      - application/json
+      description: 查询馈线最新的主动平衡参数
+      parameters:
+      - description: 馈线ID
+        in: query
+        name: feederId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ApiResult'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.LineBalanceParamVo'
+              type: object
+      summary: 查询馈线最新的主动平衡参数
+      tags:
+      - 馈线主动平衡
+  /lineBalance/mockLineBalance:
+    post:
+      consumes:
+      - application/json
+      description: 模拟馈线主动平衡调试
+      parameters:
+      - description: 模拟调试参数
+        in: body
+        name: vo
+        required: true
+        schema:
+          $ref: '#/definitions/api.MockLineBalanceVO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 调试成功
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 模拟馈线主动平衡调试
+      tags:
+      - 馈线主动平衡
   /reactive/getCourtsInfo:
     get:
       consumes:

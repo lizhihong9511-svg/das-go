@@ -31,6 +31,12 @@ type BalanceControlLogRepository interface {
 
 	// ListByManagerIds 根据管理ID集合查询控制记录
 	ListByManagerIds(ctx context.Context, managerIds []string) ([]*api.BalanceControlLog, error)
+
+	// SaveOrUpdateBatch 批量保存或更新控制记录
+	SaveOrUpdateBatch(ctx context.Context, logs []*api.BalanceControlLog) error
+
+	// UpdateControlStatus 更新控制状态（用于超时检测）
+	UpdateControlStatus(ctx context.Context, logId string) error
 }
 
 // BalanceInputRepository 控制设定输入表
@@ -111,8 +117,8 @@ type SwitchEquipmentStatusRepository interface {
 	// Save 保存
 	Save(ctx context.Context, status *api.SwitchEquipmentStatus) error
 
-	// SaveBatch 批量保存或更新
-	SaveBatch(ctx context.Context, statuses []*api.SwitchEquipmentStatus) error
+	// SaveOrUpdateBatch 批量保存或更新
+	SaveOrUpdateBatch(ctx context.Context, statuses []*api.SwitchEquipmentStatus) error
 
 	// Update 更新
 	Update(ctx context.Context, status *api.SwitchEquipmentStatus) error

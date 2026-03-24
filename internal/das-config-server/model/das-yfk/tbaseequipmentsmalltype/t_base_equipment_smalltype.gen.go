@@ -4,8 +4,6 @@
 
 package tbaseequipmentsmalltype
 
-import "database/sql"
-
 const TableNameTBaseEquipmentSmalltype = "t_base_equipment_smalltype"
 
 const (
@@ -27,20 +25,20 @@ const (
 type TBaseEquipmentSmalltype struct {
 
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
+	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
 	// Required: true
-	Name           string         `gorm:"column:name;not null" json:"name" valid:"name"`
-	AliasName      sql.NullString `gorm:"column:alias_name;default:NULL" json:"aliasName" valid:"aliasName"`
-	Description    sql.NullString `gorm:"column:description;default:NULL" json:"description" valid:"description"`
-	PathName       sql.NullString `gorm:"column:path_name;default:NULL" json:"pathName" valid:"pathName"`
-	PathAliasName  sql.NullString `gorm:"column:path_alias_name;default:NULL" json:"pathAliasName" valid:"pathAliasName"`
-	AttributeModel sql.NullString `gorm:"column:attribute_model;default:NULL" json:"attributeModel" valid:"attributeModel"`
-	ObjectModel    sql.NullString `gorm:"column:object_model" json:"objectModel" valid:"objectModel"`
-	LedgerModel    sql.NullString `gorm:"column:ledger_model" json:"ledgerModel" valid:"ledgerModel"`
+	Name           string `gorm:"column:name;not null" json:"name" valid:"name"`
+	AliasName      string `gorm:"column:alias_name;default:NULL" json:"aliasName" valid:"aliasName"`
+	Description    string `gorm:"column:description;default:NULL" json:"description" valid:"description"`
+	PathName       string `gorm:"column:path_name;default:NULL" json:"pathName" valid:"pathName"`
+	PathAliasName  string `gorm:"column:path_alias_name;default:NULL" json:"pathAliasName" valid:"pathAliasName"`
+	AttributeModel string `gorm:"column:attribute_model;default:NULL" json:"attributeModel" valid:"attributeModel"`
+	ObjectModel    string `gorm:"column:object_model" json:"objectModel" valid:"objectModel"`
+	LedgerModel    string `gorm:"column:ledger_model" json:"ledgerModel" valid:"ledgerModel"`
 	// Required: true
-	EquipmentType int32          `gorm:"column:equipment_type;not null" json:"equipmentType" valid:"equipmentType"`
-	PsrtypeID     sql.NullString `gorm:"column:psrtype_id" json:"psrtypeID" valid:"psrtypeID"`
-	ShapeType     sql.NullInt64  `gorm:"column:shape_type" json:"shapeType" valid:"shapeType"`
+	EquipmentType int64  `gorm:"column:equipment_type;not null" json:"equipmentType" valid:"equipmentType"`
+	PsrtypeID     string `gorm:"column:psrtype_id" json:"psrtypeID" valid:"psrtypeID"`
+	ShapeType     int64  `gorm:"column:shape_type" json:"shapeType" valid:"shapeType"`
 }
 
 // TableName TBaseEquipmentSmalltype's table name

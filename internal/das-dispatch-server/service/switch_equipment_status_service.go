@@ -65,7 +65,7 @@ func (s *switchEquipmentStatusService) Save(ctx context.Context, status *api.Swi
 
 // SaveOrUpdateBatch 批量保存
 func (s *switchEquipmentStatusService) SaveOrUpdateBatch(ctx context.Context, statuses []*api.SwitchEquipmentStatus) error {
-	return s.repo.SaveBatch(ctx, statuses)
+	return s.repo.SaveOrUpdateBatch(ctx, statuses)
 }
 
 // Update 更新

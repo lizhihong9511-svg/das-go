@@ -66,3 +66,12 @@ func (service *Service) CalculationYcAlarmService() CalculationYcAlarmService {
 func (service *Service) CalculationYxAlarmService() CalculationYxAlarmService {
 	return newCalculationYxAlarmService(service.store.CalculationYxAlarmRepository())
 }
+
+func (service *Service) ElectricityUserService() ElectricityUserService {
+	return newElectricityUserService(service.store.ElectricityUserRepository(), service.store.ElectricityUserTypeRepository(), service.store.EquipmentRepository(),
+		service.store.RadioAreaRepository(), service.store.EquipmentSmallTypeRepository())
+}
+
+func (service *Service) EquipmentSmallTypeService() EquipmentSmallTypeService {
+	return newEquipmentSmallTypeService(service.store.EquipmentSmallTypeRepository())
+}

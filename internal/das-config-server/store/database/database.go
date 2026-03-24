@@ -94,7 +94,9 @@ func (ds *datastore) EquipmentRepository() store.EquipmentRepository {
 func (ds *datastore) EquipmentTypeRepository() store.EquipmentTypeRepository {
 	return NewEquipmentTypeRepository(ds)
 }
-
+func (ds *datastore) EquipmentSmallTypeRepository() store.EquipmentSmallTypeRepository {
+	return NewEquipmentSmallTypeRepository(ds)
+}
 func (ds *datastore) StationRepository() store.StationRepository {
 	return NewStationRepository(ds)
 }
@@ -129,4 +131,12 @@ func (ds *datastore) CalculationYcAlarmRepository() store.CalculationYcAlarmRepo
 
 func (ds *datastore) CalculationYxAlarmRepository() store.CalculationYxAlarmRepository {
 	return NewCalculationYxAlarmRepository(ds)
+}
+
+func (ds *datastore) ElectricityUserRepository() store.ElectricityUserRepository {
+	return NewElectricityUserRepository(ds)
+}
+
+func (ds *datastore) ElectricityUserTypeRepository() store.ElectricityUserTypeRepository {
+	return NewElectricityUserTypeRepository(ds)
 }
