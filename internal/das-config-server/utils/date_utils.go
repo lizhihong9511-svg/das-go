@@ -1,0 +1,146 @@
+package utils
+
+import (
+	"fmt"
+	"time"
+)
+
+const (
+	// NormDatePattern 标准日期格式 yyyy-MM-dd
+	NormDatePattern = "yyyy-MM-dd"
+	// NormDateTimePattern 标准日期时间格式 yyyy-MM-dd HH:mm:ss
+	NormDateTimePattern = "yyyy-MM-dd HH:mm:ss"
+	// NormDateTimeMsPattern 标准日期时间毫秒格式 yyyy-MM-dd HH:mm:ss.SSS
+	NormDateTimeMsPattern = "yyyy-MM-dd HH:mm:ss.SSS"
+)
+
+// CommonDateUtil 通用日期工具类
+
+// GetDateTimeMsFormatByTimeStamp 根据时间戳获取格式化的日期字符串,格式为：yyyy-MM-dd HH:mm:ss.SSS
+func GetDateTimeMsFormatByTimeStamp(timestamp int64) string {
+	return time.UnixMilli(timestamp).Format(NormDateTimeMsPattern)
+}
+
+// GetDateTimeFormatByTimeStamp 根据时间戳获取格式化的日期字符串,格式为：yyyy-MM-dd HH:mm:ss
+func GetDateTimeFormatByTimeStamp(timestamp int64) string {
+	return time.UnixMilli(timestamp).Format(NormDateTimePattern)
+}
+
+// GetDateFormatByTimeStamp 根据时间戳获取格式化的日期字符串,格式为：yyyy-MM-dd
+func GetDateFormatByTimeStamp(timestamp int64) string {
+	return time.UnixMilli(timestamp).Format(NormDatePattern)
+}
+
+// GetDateTimeMsFormatByDate 根据Time类型获取格式化的日期字符串,格式为：yyyy-MM-dd HH:mm:ss.SSS
+func GetDateTimeMsFormatByDate(t time.Time) string {
+	return t.Format(NormDateTimeMsPattern)
+}
+
+// GetDateTimeFormatByDate 根据Time类型获取格式化的日期字符串,格式为：yyyy-MM-dd HH:mm:ss
+func GetDateTimeFormatByDate(t time.Time) string {
+	return t.Format(NormDateTimePattern)
+}
+
+// GetDateFormatByDate 根据Time类型获取格式化的日期字符串,格式为：yyyy-MM-dd
+func GetDateFormatByDate(t time.Time) string {
+	return t.Format(NormDatePattern)
+}
+
+// ParseStringToDate 将string类型的日期格式转换成Time类型
+func ParseStringToDate(dateFormat string) (time.Time, error) {
+	if dateFormat == "" {
+		return time.Time{}, fmt.Errorf("日期字符串为空")
+	}
+
+	layouts := []string{
+		NormDateTimeMsPattern,
+		NormDateTimePattern,
+		NormDatePattern,
+		"2006/01/02 15:04:05",
+		"2006/01/02",
+		time.RFC3339,
+	}
+
+	for _, layout := range layouts {
+		if t, err := time.ParseInLocation(layout, dateFormat, time.Local); err == nil {
+			return t, nil
+		}
+	}
+
+	return time.Time{}, fmt.Errorf("无法解析日期格式: %s, 只支持%s或者%s的格式",
+		dateFormat, NormDatePattern, NormDateTimePattern)
+}
+
+// ParseDateTimeStringToLong yyyy-MM-dd HH:mm:ss格式的字符串 转换成时间戳（毫秒）
+func ParseDateTimeStringToLong(dateString string) (int64, error) {
+	if &dateString == nil || dateString == "" {
+		return 0, fmt.Errorf("日期字符串为空")
+	}
+
+	t, err := time.ParseInLocation(NormDateTimePattern, dateString, time.Local)
+	if err != nil {
+		return 0, fmt.Errorf("日期格式不正确,只支持%s的格式", NormDateTimePattern)
+	}
+
+	return t.UnixMilli(), nil
+}
+
+// ParseDateTimeMsStringToLong yyyy-MM-dd HH:mm:ss.SSS格式的字符串 转换成时间戳（毫秒）
+func ParseDateTimeMsStringToLong(dateString string) (int64, error) {
+	if dateString == "" {
+		return 0, fmt.Errorf("日期字符串为空")
+	}
+
+	t, err := time.ParseInLocation(NormDateTimeMsPattern, dateString, time.Local)
+	if err != nil {
+		return 0, fmt.Errorf("日期格式不正确,只支持%s的格式", NormDateTimeMsPattern)
+	}
+
+	return t.UnixMilli(), nil
+}
+
+// ParseDateStringToLong yyyy-MM-dd格式的字符串 转换成时间戳（毫秒）
+func ParseDateStringToLong(dateString string) (int64, error) {
+	if dateString == "" {
+		return 0, fmt.Errorf("日期字符串为空")
+	}
+
+	t, err := time.ParseInLocation(NormDatePattern, dateString, time.Local)
+	if err != nil {
+		return 0, fmt.Errorf("日期格式不正确,只支持%s的格式", NormDatePattern)
+	}
+
+	return t.UnixMilli(), nil
+}
+
+// IsLegalDate 校验日期字符串格式是否正确
+func IsLegalDate(dateString string) bool {
+	if dateString == "" {
+		return false
+	}
+
+	_, err := time.ParseInLocation(NormDateTimePattern, dateString, time.Local)
+	if err == nil {
+		return true
+	}
+
+	_, err = time.ParseInLocation(NormDatePattern, dateString, time.Local)
+	return err == nil
+}
+
+// IsNotLegalDate 校验日期字符串格式是否不正确
+func IsNotLegalDate(dateString string) bool {
+	return !IsLegalDate(dateString)
+}
+
+// GetTodayTimeStamp 获取今天日期的时间戳:yyyy-MM-dd
+func GetTodayTimeStamp() int64 {
+	today := time.Now().Format(NormDatePattern)
+	t, _ := time.ParseInLocation(NormDatePattern, today, time.Local)
+	return t.UnixMilli()
+}
+
+// GetToday 获取今天日期字符串:yyyy-MM-dd
+func GetToday() string {
+	return time.Now().Format(NormDatePattern)
+}

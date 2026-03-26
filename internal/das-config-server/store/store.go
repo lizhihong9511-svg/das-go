@@ -25,6 +25,8 @@ type Factory interface {
 	ElectricityUserRepository() ElectricityUserRepository
 	ElectricityUserTypeRepository() ElectricityUserTypeRepository
 	EquipmentSmallTypeRepository() EquipmentSmallTypeRepository
+	BasicAlarmRepository() BasicAlarmRepository
+	HistoryAlarmRepository() HistoryAlarmRepository
 }
 
 // Client 返回仓库层实例

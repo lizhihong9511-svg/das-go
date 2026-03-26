@@ -75,3 +75,11 @@ func (service *Service) ElectricityUserService() ElectricityUserService {
 func (service *Service) EquipmentSmallTypeService() EquipmentSmallTypeService {
 	return newEquipmentSmallTypeService(service.store.EquipmentSmallTypeRepository())
 }
+
+func (service *Service) BasicAlarmService() BasicAlarmService {
+	return newBasicAlarmService(service.store.BasicAlarmRepository())
+}
+
+func (service *Service) HistoryAlarmService() HistoryAlarmService {
+	return newHistoryAlarmService(service.store.HistoryAlarmRepository())
+}
