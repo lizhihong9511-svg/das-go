@@ -36,10 +36,14 @@ type FileDirectoryRepository interface {
 // TopoFileRepository 拓扑文件数据访问接口
 type TopoFileRepository interface {
 	RemoveByGraphId(ctx context.Context, graphId int64) error
+	GetByGraphId(ctx context.Context, graphId int64) ([]*ttopofile.TTopoFile, error)
+	RemoveByGraphIdAndVersion(ctx context.Context, graphId int64, version int) error
+	GetByGraphIdAndVersion(ctx context.Context, graphId int64, version int) ([]*ttopofile.TTopoFile, error)
 	RemoveByGraphIds(ctx context.Context, graphIds []int64) error
 	ListTopoFileVersion(ctx context.Context, graphId int64) ([]*ttopofile.FileVersionVO, error)
 	SaveBatch(ctx context.Context, files []*ttopofile.TTopoFile) error
 	GetByVersionAndType(ctx context.Context, graphId int64, version int, fileType enums.TopoFileTypeEnum) (*ttopofile.TTopoFile, error)
 	GetByVersionExcludeType(ctx context.Context, graphId int64, version int, excludeType enums.TopoFileTypeEnum) ([]*ttopofile.TTopoFile, error)
 	UpdateById(ctx context.Context, file *ttopofile.TTopoFile) error
+	Page(ctx context.Context, filter ttopofile.TTopoFile, pageSize int64, pageIdx int64) ([]*ttopofile.TTopoFile, int64, error)
 }

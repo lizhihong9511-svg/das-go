@@ -61,9 +61,9 @@ redis:
 
 # mqtt配置
 mqtt:
-  username: admin
-  password: Unitech@1998
-  url: tcp://192.168.44.148:1883
+  username: platform
+  password: wW9xziO@0#IsaW1Q
+  url: tcp://192.168.52.184:1883
   sender:
     clientId: das-go-server-mqttProducer
   receiver:
@@ -117,6 +117,9 @@ client:
   yfk-config:
     http:
       base-path: http://192.168.52.184:41123
+  yuntu:
+    http:
+      base-path: http://192.168.52.184:30110
 
 file-sync:
   local-directory: D://data/graph

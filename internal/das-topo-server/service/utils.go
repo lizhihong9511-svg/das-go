@@ -8,6 +8,8 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 )
 
 // FileNameDelimiter 文件名分隔符
@@ -112,6 +114,34 @@ func getMultiLabel(simpleName string) string {
 	}
 	return simpleName
 }
+func createMultipartFileByPath(filePath string) (*multipart.FileHeader, error) {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	fileName := filepath.Base(filePath)
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile("file", fileName)
+	if err != nil {
+		return nil, err
+	}
+	_, err = io.Copy(part, file)
+	if err != nil {
+		return nil, err
+	}
+	writer.Close() //切记关闭
+
+	req, _ := http.NewRequest("POST", "", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	_, fh, err := req.FormFile("file")
+	if err != nil {
+		return nil, err
+	}
+	return fh, nil
+}
 func createMultipartFile(prefix, suffix, fileContent string) (*multipart.FileHeader, error) {
 	fileName := prefix + suffix
 	body := &bytes.Buffer{}
@@ -150,6 +180,20 @@ func decodeBase64AndUnzip(encodedString string) (string, error) {
 
 	return string(data), nil
 }
+func encodeBase64AndZip(data []byte) (string, error) {
+	var buf bytes.Buffer
+
+	// Gzip压缩
+	gzipWriter := gzip.NewWriter(&buf)
+	if _, err := gzipWriter.Write(data); err != nil {
+		return "", err
+	}
+	if err := gzipWriter.Close(); err != nil {
+		return "", err
+	}
+	// Base64编码
+	return base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+}
 func compressAndEncodeFile(file *multipart.FileHeader) (string, error) {
 	// 打开文件
 	src, err := file.Open()
@@ -164,16 +208,5 @@ func compressAndEncodeFile(file *multipart.FileHeader) (string, error) {
 		return "", err
 	}
 
-	var buf bytes.Buffer
-
-	// Gzip压缩
-	gzipWriter := gzip.NewWriter(&buf)
-	if _, err := gzipWriter.Write(data); err != nil {
-		return "", err
-	}
-	if err := gzipWriter.Close(); err != nil {
-		return "", err
-	}
-	// Base64编码
-	return base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+	return encodeBase64AndZip(data)
 }

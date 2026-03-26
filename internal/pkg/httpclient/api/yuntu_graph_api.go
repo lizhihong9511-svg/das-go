@@ -372,3 +372,71 @@ type VerifyMsg struct {
 	// 错误信息
 	ErrMsg string `json:"errMsg"`
 }
+
+// RebindAnalogsDTO 重新绑定模拟量请求
+// @Description 重新绑定模拟量到USF的请求参数
+type RebindAnalogsDTO struct {
+	// 测量信息
+	// @Description 测量信息列表
+	MeasurementConfigs []*MeasurementConfigArgs `json:"measurementConfigs"`
+	// usf文件 先压缩再base64
+	// @Description USF文件内容（先压缩再base64编码）
+	Usf string `json:"usf"`
+	// 是否要获取svg文件
+	// @Description 是否要获取svg文件
+	GetSvg bool `json:"getSvg"`
+	// 是否重置字体
+	// @Description 是否重置字体
+	RefreshFontSize bool `json:"refreshFontSize"`
+}
+
+// RebindAnalogsVO 重新绑定遥测响应
+type RebindAnalogsVO struct {
+	// usf 先压缩再base64后的字符串
+	Usf string `json:"usf"`
+	// svg 先压缩再base64后的字符串
+	Svg string `json:"svg"`
+}
+
+// DrawLowVoltageAreas 低压台区绘图参数
+// @Description 低压台区自动成图请求参数
+type DrawLowVoltageAreas struct {
+	// 模型文件
+	// @Description 模型文件（包含CIM和USF）
+	ModelFile *ModelFileWithUSF `json:"modelFile"`
+	// 配置信息
+	// @Description 配置信息
+	Configs map[string]interface{} `json:"configs"`
+	// 量测信息
+	// @Description 量测信息列表
+	MeasurementConfigs []*MeasurementConfigArgs `json:"measurementConfigs"`
+	// 错误信息
+	// @Description 错误信息
+	ErrorMsg string `json:"errorMsg"`
+}
+
+// ModelFileWithUSF 带USF的模型文件
+// @Description 包含USF文件内容的模型文件
+type ModelFileWithUSF struct {
+	ModelFile
+	// 原usf文件内容,GZIP压缩后的Base64字符串
+	// @Description USF文件内容（GZIP压缩后的Base64字符串）
+	UsfContent string `json:"usfContent"`
+}
+
+// DrawLowVoltageAreasVO 低压台区绘图响应
+// @Description 低压台区自动成图返回结果
+type DrawLowVoltageAreasVO struct {
+	// 文件名
+	// @Description 文件名
+	FileName string `json:"fileName"`
+	// usf文件，需先经过base64 decode,再经过Unzip
+	// @Description USF文件内容（Base64编码+Gzip压缩）
+	Output string `json:"output"`
+	// SVG文件，需先经过base64 decode,再经过Unzip
+	// @Description SVG文件内容（Base64编码+Gzip压缩）
+	SvgGzipBase64 string `json:"svgGzipBase64"`
+	// 错误信息
+	// @Description 错误信息
+	ErrorMsg string `json:"errorMsg"`
+}

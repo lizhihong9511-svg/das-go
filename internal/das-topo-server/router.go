@@ -25,6 +25,7 @@ func initRouter(g *gin.Engine) {
 	installController(g)
 	controller.InstallTopoGraphRouter(g)
 	controller.InstallFileDirectoryRouter(g)
+	controller.InstallTopoFileRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

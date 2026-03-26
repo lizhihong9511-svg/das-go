@@ -188,3 +188,26 @@ type LowVoltageAreasInfo struct {
 	// 变压器上面的断路器信息
 	BreakerInfoMap map[string]string `json:"breakerInfoMap"`
 }
+
+// GraphVersionVO 图形版本信息
+// @Description 图形版本信息视图对象
+type GraphVersionVO struct {
+	// 图形名字
+	// @Description 图形名字
+	GraphName string `json:"graphName" example:"10kV桃71桃隧线单线图"`
+	// 版本
+	// @Description 版本号
+	Version int `json:"version" example:"7"`
+	// 上传时间
+	// @Description 上传时间
+	CreateTime time.Time `json:"createTime" example:"2026-03-20T15:23:28+08:00"`
+	// 图形id
+	// @Description 图形ID（字符串格式）
+	GraphID string `json:"graphId" example:"1889974239409283073"`
+}
+
+type GraphVersionPageQuery struct {
+	GraphID   int64 `json:"graphId,string" example:"1889974239409283073"`
+	PageIndex int   `json:"pageIndex" example:"1"`
+	PageSize  int   `json:"pageSize" example:"1"`
+}

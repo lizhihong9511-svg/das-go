@@ -11,7 +11,17 @@ import (
 	"git.utapp.cn/das-go/internal/das-topo-server/store/graphdatabase"
 	"git.utapp.cn/das-go/internal/das-topo-server/store/rocketmqclient"
 	"github.com/FalkorDB/falkordb-go/v2"
+	"github.com/spf13/viper"
 )
+
+// 获取本地存储目录
+func getLocalDirectory() string {
+	dir := viper.GetString("file-sync.local-directory")
+	if dir == "" {
+		dir = "/graphData"
+	}
+	return dir
+}
 
 type Service struct {
 	store    store.Factory
@@ -44,5 +54,5 @@ func (s *Service) FileDirectoryService() FileDirectoryService {
 }
 
 func (s *Service) TopoFileService() TopoFileService {
-	return newTopoFileService(s.store.TopoFileRepository())
+	return newTopoFileService(s)
 }

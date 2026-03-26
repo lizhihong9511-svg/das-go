@@ -33,6 +33,11 @@ type yfkHTTPClient struct {
 	*baseClient
 }
 
+func NewYfkHttpClient() httpclient.YfkHttpClient {
+	return &yfkHTTPClient{
+		baseClient: newBaseClient(),
+	}
+}
 func (c *yfkHTTPClient) BaseElectricityUserService() httpclient.BaseElectricityUserService {
 	return newBaseElectricityUser(c.baseClient)
 }
@@ -47,11 +52,6 @@ func (c *yfkHTTPClient) QueryEquipmentService() httpclient.QueryEquipmentService
 	}
 }
 
-func NewYfkHttpClient() httpclient.YfkHttpClient {
-	return &yfkHTTPClient{
-		baseClient: newBaseClient(),
-	}
-}
 func (c *yfkHTTPClient) SettingService() httpclient.SettingService {
 	return newSettingClient(c.baseClient)
 }

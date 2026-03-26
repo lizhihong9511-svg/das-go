@@ -19,9 +19,13 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 	g.POST("/delGraphs", topoGraphCtrl.DelGraphs)
 	g.POST("/batchImport", topoGraphCtrl.BatchImport)
 	g.POST("/batchUploadCIMFile", topoGraphCtrl.BatchUploadCIMFile)
+	g.POST("/uploadCIMFile", topoGraphCtrl.BatchUploadCIMFile)
+	g.POST("/changeVersion", topoGraphCtrl.ChangeVersion)
+	g.POST("/updateCIMFile", topoGraphCtrl.UpdateCIMFile)
+
 	g.GET("/getModelGenQueueSize", topoGraphCtrl.GetModelGenQueueSize)
 	g.GET("/cleanGraph", topoGraphCtrl.CleanGraph)
-
+	g.GET("/uploadAndChangeVersion", topoGraphCtrl.UploadAndChangeVersion)
 }
 
 type TopoGraphController struct {
@@ -206,4 +210,101 @@ func (ctrl *TopoGraphController) CleanGraph(c *gin.Context) {
 	}
 
 	response.WriteDasResponse(c, nil, result)
+}
+
+// ChangeVersion godoc
+// @Summary      切换图形版本
+// @Description  根据图ID切换到指定的历史版本，同时指定子区域ID
+// @Tags         拓扑图管理
+// @Accept       json
+// @Produce      json
+// @Param        request body object{graphId=int64,version=int,subRegionId=string} true "切换版本请求"
+// @Success      200 {object} core.Response{data=bool} "切换成功"
+// @Router       /topoGraph/changeVersion [post]
+func (ctrl *TopoGraphController) ChangeVersion(c *gin.Context) {
+	var req = struct {
+		// 图id
+		GraphID int64 `json:"graphId,string"`
+		// 要切换的版本
+		Version int `json:"version"`
+		// 子区域ID
+		SubRegionID string `json:"subRegionId"`
+	}{}
+	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	if err := ctrl.topoGraphService.ChangeVersion(c, req.GraphID, req.SubRegionID, req.Version); err != nil {
+		response.WriteDasResponse(c, err, false)
+	}
+	response.WriteDasResponse(c, nil, true)
+}
+
+// UploadAndChangeVersion godoc
+// @Summary      上传并切换版本
+// @Description  重新绑定模拟量后上传USF和SVG文件，并切换到新版本
+// @Tags         拓扑图管理
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        graphId formData int64 true "图id"
+// @Param        subregionId formData string true "子区域ID"
+// @Param        updateBy formData string false "更新人"
+// @Success      200 {object} core.Response{data=bool} "操作成功"
+// @Router       /topoGraph/uploadAndChangeVersion [post]
+func (ctrl *TopoGraphController) UploadAndChangeVersion(c *gin.Context) {
+	var req = struct {
+		GraphID     int64  `form:"graphId,string"`
+		SubregionId string `form:"subregionId"`
+		UpdateBy    string `form:"updateBy"`
+	}{}
+	if err := c.ShouldBindQuery(&req); err != nil {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	if err := ctrl.topoGraphService.RebindAnalogsToUsf(c, req.GraphID, req.SubregionId, req.UpdateBy); err != nil {
+		response.WriteDasResponse(c, err, false)
+		return
+	}
+	response.WriteDasResponse(c, nil, true)
+}
+
+// UpdateCIMFile godoc
+// @Summary      更新CIM文件
+// @Description  上传新的CIM文件更新图形，支持新增或更新现有图形
+// @Tags         拓扑图管理
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        file formData file true "CIM文件"
+// @Param        directoryId formData int64 true "目录id"
+// @Param        subregionId formData string true "子区域id"
+// @Param        graphId formData int64 false "图id（默认0表示新增）"
+// @Param        updateBy formData string false "更新人"
+// @Success      200 {object} core.Response{data=bool} "更新成功"
+// @Router       /topoGraph/updateCIMFile [post]
+func (ctrl *TopoGraphController) UpdateCIMFile(c *gin.Context) {
+	// 解析表单参数
+	var req = struct {
+		SubregionId string `form:"subregionId"`
+		GraphID     int64  `form:"graphId,string"`
+		UpdateBy    string `form:"updateBy"`
+	}{}
+	if err := c.ShouldBind(&req); err != nil {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	// 获取上传的文件
+	file, err := c.FormFile("file")
+	if err != nil {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "获取文件失败"), nil)
+		return
+	}
+
+	// 调用service
+	err = ctrl.topoGraphService.UpdateCIMFile(c, file, req.SubregionId, req.UpdateBy, req.GraphID)
+	if err != nil {
+		response.WriteDasResponse(c, err, false)
+		return
+	}
+	response.WriteDasResponse(c, nil, true)
 }

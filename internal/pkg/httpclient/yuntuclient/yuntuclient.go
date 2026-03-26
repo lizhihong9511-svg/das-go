@@ -1,0 +1,126 @@
+package yuntuclient
+
+import (
+	"bytes"
+	"encoding/json"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"github.com/spf13/viper"
+	"io"
+	"net/http"
+	"time"
+)
+
+type baseClient struct {
+	addr       string
+	httpClient *http.Client
+}
+
+func newBaseClient() *baseClient {
+	return &baseClient{
+		addr: viper.GetString("client.yuntu.http.base-path"),
+		httpClient: &http.Client{
+			Timeout: 30 * time.Second,
+			Transport: &http.Transport{
+				MaxIdleConns:        100, // 最大空闲连接数
+				MaxIdleConnsPerHost: 10,  // 每个主机的最大空闲连接
+				IdleConnTimeout:     90 * time.Second,
+			},
+		},
+	}
+}
+
+type yuntuHTTPClient struct {
+	*baseClient
+}
+
+func NewYunTuHttpClient() httpclient.YuntuHttpClient {
+	return &yuntuHTTPClient{
+		baseClient: newBaseClient(),
+	}
+}
+func (c *yuntuHTTPClient) RebindAnalogsToUsf(data *api.RebindAnalogsDTO) (*api.RebindAnalogsVO, error) {
+	// 序列化为 JSON
+	jsonData, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/autoDraw/rebindAnlogsToUsf", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, err
+	}
+	respData, err := executeHttpRequest[*api.RebindAnalogsVO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return respData, nil
+}
+func (c *yuntuHTTPClient) DrawLowVoltageAreas(data []*api.DrawLowVoltageAreas) ([]*api.DrawLowVoltageAreasVO, error) {
+	// 序列化为 JSON
+	jsonData, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/autoDraw/drawLowVoltageAreas", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, err
+	}
+	respData, err := executeHttpRequest[[]*api.DrawLowVoltageAreasVO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return respData, nil
+}
+
+// yuntuResponse 通用响应结构体
+type yuntuResponse[T any] struct {
+	// Code 业务错误码
+	Code int `json:"code"`
+
+	// Msg 对外展示的信息
+	Msg string `json:"msg"`
+
+	// Data 数据
+	Data    T    `json:"data"`
+	Success bool `json:"success"`
+	Pages   int  `json:"pages"`
+	Total   int  `json:"total"`
+}
+
+// executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
+func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
+	var result T
+	// 发送请求
+	if contentType := req.Header.Get("Content-Type"); contentType == "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("tenantcode", "hb")
+	resp, err := c.Do(req)
+	if err != nil {
+		return result, err
+	}
+	defer resp.Body.Close()
+
+	// 读取响应
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return result, err
+	}
+
+	var responseData yuntuResponse[T]
+
+	if err := json.Unmarshal(respBody, &responseData); err != nil {
+		return result, err
+	}
+	if responseData.Code != 200 {
+		errMsg := responseData.Msg
+		if errMsg == "" {
+			errMsg = "请求失败:" + req.URL.Path
+		}
+		return result, errors.New(errMsg)
+	}
+	return responseData.Data, nil
+}
