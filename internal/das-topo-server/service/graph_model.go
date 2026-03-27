@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-topo-server/store/graphdatabase"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/FalkorDB/falkordb-go/v2"
@@ -19,8 +21,9 @@ import (
 )
 
 type GraphModelService interface {
-	GenModel(ctx context.Context, graphId string, cimFilePath string) error
-	CleanModel(ctx context.Context, graphId string) error
+	genModel(ctx context.Context, graphId string, cimFilePath string) error
+	cleanModel(ctx context.Context, graphId string) error
+	generateLedgerAndPoint(ctx context.Context, filePath string, graphId string, subregionId string) error
 }
 
 func newGraphModelService(graphdb *falkordb.FalkorDB) GraphModelService {
@@ -32,7 +35,7 @@ type graphModelService struct {
 }
 
 // GenModel 生成模型
-func (s *graphModelService) GenModel(ctx context.Context, graphId string, cimFilePath string) error {
+func (s *graphModelService) genModel(ctx context.Context, graphId string, cimFilePath string) error {
 	// 检查文件是否存在
 	_, err := os.Stat(cimFilePath)
 	if err != nil {
@@ -47,7 +50,7 @@ func (s *graphModelService) GenModel(ctx context.Context, graphId string, cimFil
 	if err != nil {
 		return err
 	}
-	err = s.CleanModel(ctx, graphId)
+	err = s.cleanModel(ctx, graphId)
 	if err != nil {
 		return err
 	}
@@ -83,7 +86,7 @@ func (s *graphModelService) GenModel(ctx context.Context, graphId string, cimFil
 // CleanModel 清理模型
 // 注意: falkordb-go 没有对应的事务，这里并发一旦上来了，非常容易导致错误
 // 这里使用了 TxPipeline 但这里是redis的事务管道不知道是否有效
-func (s *graphModelService) CleanModel(ctx context.Context, graphId string) error {
+func (s *graphModelService) cleanModel(ctx context.Context, graphId string) error {
 	log.Infof("开始清理拓扑模型:[%s]", graphId)
 	graph := s.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH)
 	// 获取该图下的所有节点和不可删除节点
@@ -159,6 +162,83 @@ func (s *graphModelService) CleanModel(ctx context.Context, graphId string) erro
 
 	_, err = pipe.Exec(ctx)
 	return err
+}
+
+func (s *graphModelService) generateLedgerAndPoint(ctx context.Context, filePath string, graphId string, subregionId string) error {
+	_ = ctx
+	fd, err := os.Open(filePath)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	doc := etree.NewDocument()
+	if _, err := doc.ReadFrom(fd); err != nil {
+		return err
+	}
+
+	root := doc.Root()
+	idPropertiesMap := make(map[string]map[string]string)
+
+	for _, element := range root.ChildElements() {
+		m := make(map[string]string)
+		m["fileName"] = graphId
+
+		// 获取类型（去掉命名空间前缀）
+		typeName := element.Tag
+		if idx := strings.Index(typeName, ":"); idx != -1 {
+			typeName = typeName[idx+1:]
+		}
+		m["type"] = typeName
+
+		// 获取 id
+		id := element.SelectAttrValue("rdf:ID", "")
+		m["id"] = id
+
+		// Terminal 特殊处理 sequenceNumber
+		if typeName == "Terminal" {
+			parts := strings.Split(id, "_")
+			if len(parts) > 0 {
+				m["sequenceNumber"] = parts[len(parts)-1]
+			}
+		}
+
+		// 解析子元素
+		for _, child := range element.ChildElements() {
+			key := child.Tag
+			if idx := strings.Index(key, "."); idx != -1 {
+				key = key[idx+1:]
+			}
+
+			value := child.Text()
+			if value == "" {
+				value = child.SelectAttrValue("rdf:resource", "")
+			}
+
+			// 忽略指定属性
+			if _, ok := IgnoreProperties[key]; ok {
+				continue
+			}
+
+			// 处理大写开头且以 # 开头的值
+			if len(key) > 0 && unicode.IsUpper(rune(key[0])) && len(value) > 0 && value[0] == '#' {
+				m[key] = value[1:]
+			} else {
+				m[key] = value
+			}
+		}
+
+		idPropertiesMap[id] = m
+	}
+	importEquipmentDto := &api.ImportEquipmentDto{
+		SubregionId:  subregionId,
+		GraphId:      graphId,
+		EquipmentMap: idPropertiesMap,
+	}
+
+	err = yfkclient.NewYfkHttpClient().EquipmentService().ImportEquipment(importEquipmentDto)
+	if err != nil {
+		return errors.Wrap(err, "调用设备导入Dubbo接口异常")
+	}
+	return nil
 }
 
 func getStringSliceFromResult(record *falkordb.Record, key string) []string {

@@ -32,19 +32,23 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
 
 type TopoGraphService interface {
 	GraphPageQuery(ctx context.Context, req *api.TopoGraphReq) ([]*api.TopoGraphVO, int64, error)
+	GetByIds(ctx context.Context, ids []string) ([]*api.TopoGraphVO, error)
 	DelGraph(ctx context.Context, dto api.TopoGraphVO) (bool, error)
 	DelGraphs(ctx context.Context, graphIds []string) (bool, error)
 	CleanGraphModel(ctx context.Context, graphId string) (bool, error)
 	BatchImport(ctx context.Context, req *api.BatchImportReq) ([]string, error)
 	UploadCIMFiles(ctx context.Context, req *api.BatchUploadCIMFileReq) (*api.BatchUploadResultVO, error)
+	UpdateModelWithoutCIMFile(ctx context.Context, req *api.BatchUploadCIMFileReq) error
+	UpdateModelWithCIMFile(ctx context.Context, req *api.BatchUploadCIMFileReq) error
 	GetModelGenQueueSize(ctx context.Context) int
-	ChangeVersion(ctx context.Context, id int64, regionId string, version int) error
+	ChangeVersionAndGenModel(ctx context.Context, id int64, regionId string, version int, generateLedger bool) error
 	RebindAnalogsToUsf(ctx context.Context, graphId int64, subregionId string, updateBy string) error
 	UpdateCIMFile(ctx context.Context, cimFile *multipart.FileHeader, subregionId string, updateBy string, graphId int64) error
 }
@@ -55,9 +59,10 @@ func init() {
 
 // modelGenQueue 模型生成任务队列（单线程执行）
 type modelGenQueue struct {
-	queue chan func()
-	stop  chan struct{}
-	once  sync.Once
+	queue        chan func()
+	runningCount int32 // 使用原子操作
+	stop         chan struct{}
+	once         sync.Once
 }
 
 var (
@@ -90,6 +95,8 @@ func (q *modelGenQueue) start() {
 							log.Errorf("模型生成队列任务执行出错: %v", r)
 						}
 					}()
+					defer atomic.AddInt32(&q.runningCount, -1)
+					atomic.AddInt32(&q.runningCount, 1)
 					task()
 				}()
 			case <-q.stop:
@@ -291,7 +298,49 @@ func (s *topoGraphService) BatchImport(ctx context.Context, req *api.BatchImport
 
 }
 func (s *topoGraphService) GetModelGenQueueSize(ctx context.Context) int {
-	return len(modelGenQueueInstance.queue)
+	return len(modelGenQueueInstance.queue) + int(atomic.LoadInt32(&modelGenQueueInstance.runningCount))
+}
+
+func (s *topoGraphService) UpdateModelWithoutCIMFile(ctx context.Context, req *api.BatchUploadCIMFileReq) error {
+	entity, err := s.repo.GetById(ctx, req.GraphId)
+	if err != nil || entity == nil {
+		return errors.Wrap(err, "查询不到记录")
+	}
+	cimFile, err := s.store.TopoFileRepository().GetByVersionAndType(ctx, entity.ID, converter.IntValue(entity.CurrentVersion), enums.TopoFileTypeXMLCIM)
+	if err != nil {
+		return errors.Wrap(err, "当前版本不存在cim文件")
+	}
+	fh, err := createMultipartFileByPath(converter.StringValue(cimFile.FilePath))
+	if err != nil {
+		return err
+	}
+	// 这里需要重置文件名，否则会新增一条记录
+	fh.Filename = entity.GraphName + ".xml"
+
+	req.Files = []*multipart.FileHeader{fh}
+	res, err := s.UploadCIMFiles(ctx, req)
+	if err != nil {
+		return err
+	}
+	if len(res.SuccessFiles) != 1 {
+		return errors.New("cim文件更新失败")
+	}
+	return nil
+}
+func (s *topoGraphService) UpdateModelWithCIMFile(ctx context.Context, req *api.BatchUploadCIMFileReq) error {
+	entity, err := s.repo.GetById(ctx, req.GraphId)
+	if err != nil || entity == nil {
+		return errors.Wrap(err, "查询不到记录")
+	}
+	req.Files[0].Filename = entity.GraphName + ".xml"
+	res, err := s.UploadCIMFiles(ctx, req)
+	if err != nil {
+		return err
+	}
+	if len(res.SuccessFiles) != 1 {
+		return errors.New("cim文件更新失败")
+	}
+	return nil
 }
 func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUploadCIMFileReq) (*api.BatchUploadResultVO, error) {
 	successFiles := make([]string, 0)
@@ -402,7 +451,7 @@ func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUpl
 			}
 			successFiles = append(successFiles, fileName)
 			// 更新版本
-			_ = s.ChangeVersion(ctx, graphEntity.ID, req.SubregionId, lastVersion+1)
+			_ = s.ChangeVersionAndGenModel(ctx, graphEntity.ID, req.SubregionId, lastVersion+1, true)
 		} else {
 			log.Errorf("%s 未找到匹配元素", fileName)
 			failedFiles = append(failedFiles, fileName)
@@ -427,20 +476,44 @@ func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUpl
 	return &api.BatchUploadResultVO{SuccessFiles: successFiles, FailureFiles: failedFiles, Description: msg}, nil
 }
 
-// ChangeVersion 变更图版本
-func (s *topoGraphService) ChangeVersion(ctx context.Context, id int64, regionId string, version int) error {
+// ChangeVersionAndGenModel 变更图版本
+func (s *topoGraphService) ChangeVersionAndGenModel(ctx context.Context, id int64, regionId string, version int, generateLedger bool) error {
 	entity, err := s.repo.GetById(ctx, id)
 	if err != nil || entity == nil {
 		return errors.Wrap(err, "该图形不存在")
 	}
+	// 用户图和转变台区图没有CIM直接跳过
+	if converter.StringValue(entity.DrawType) == string(enums.USERLOWVOLTAGEAREAS) ||
+		converter.StringValue(entity.DrawType) == string(enums.FEEDLOWVOLTAGEAREASUSER) {
+		return nil
+	}
 	oldStatus := entity.GraphStatus
 	oldVersion := entity.CurrentVersion
+	tf, _ := s.store.TopoFileRepository().GetByVersionAndType(ctx, id, converter.IntValue(oldVersion), enums.TopoFileTypeXMLCIM)
+	if tf == nil {
+		log.Errorf("当前版本cim文件不存在：%v", entity.ID)
+	}
+	// 如果version为负数，则使用当前版本
+	if version < 0 {
+		version = converter.IntValue(entity.CurrentVersion)
+	}
 	entity.CurrentVersion = converter.IntPtr(version)
 	entity.GraphStatus = converter.StringPtr(string(enums.IN_CHANGING_VERSION))
 	_, err = s.repo.UpdateById(ctx, entity)
 	modelGenQueueInstance.submit(func() {
+		defer func() {
+			// 捕获 panic
+			if r := recover(); r != nil {
+				log.Errorf("genModel panic: %v", r)
+				entity.GraphStatus = converter.StringPtr(string(enums.GENERATED_FAIL))
+				entity.ModelFailureReason = converter.StringPtr(fmt.Sprintf("生成模型异常: %v", r))
+			}
+			// 更新状态
+			_, _ = s.repo.UpdateById(ctx, entity)
+			mqttclient.SendMessage("/UIOT/HB/T31/GENMODEL", entity)
+		}()
 		cleanSuccess := false
-		if err := s.graphModelSrv.CleanModel(ctx, strconv.Itoa(int(entity.ID))); err != nil {
+		if err := s.graphModelSrv.cleanModel(ctx, strconv.Itoa(int(entity.ID))); err != nil {
 			log.Errorf("清理模型异常: %v", err.Error())
 			//切换回旧的版本
 			entity.CurrentVersion = oldVersion
@@ -456,25 +529,24 @@ func (s *topoGraphService) ChangeVersion(ctx context.Context, id int64, regionId
 			if converter.StringValue(entity.DrawType) != string(enums.SYSTEM) && converter.StringValue(entity.DrawType) != string(enums.TIE) {
 				// 记录开始时间
 				startTime := time.Now()
-				tf, _ := s.store.TopoFileRepository().GetByVersionAndType(ctx, id, converter.IntValue(oldVersion), enums.TopoFileTypeXMLCIM)
-				if tf == nil {
-					log.Errorf("cim文件不存在:%v", entity.ID)
-				} else {
-					if err := s.graphModelSrv.GenModel(ctx, strconv.Itoa(int(entity.ID)), converter.StringValue(tf.FilePath)); err != nil {
-						log.Errorf("模型生成失败:%v", err)
-					}
-					// 计算耗时
-					duration := time.Since(startTime).Milliseconds()
-					log.Infof("生成图模型 操作耗时：%d毫秒", duration)
+				if err := s.graphModelSrv.genModel(ctx, strconv.Itoa(int(entity.ID)), converter.StringValue(tf.FilePath)); err != nil {
+					log.Errorf("模型生成失败:%v", err)
 				}
+				// 计算耗时
+				duration := time.Since(startTime).Milliseconds()
+				log.Infof("生成图模型 操作耗时：%d毫秒", duration)
+
 				entity.GraphStatus = converter.StringPtr(string(enums.GENERATED_SUCCEED))
 				entity.ModelFailureReason = converter.StringPtr("")
-				// TODO 生成模型台账和点表
+				// 生成台账
+				if generateLedger && converter.IntValue(entity.AutoFlag) == 1 {
+					err := s.graphModelSrv.generateLedgerAndPoint(ctx, converter.StringValue(tf.FilePath), strconv.FormatInt(entity.ID, 10), regionId)
+					if err != nil {
+						log.Errorf("生成模型台账和点表异常: %v", err)
+					}
+				}
 			}
 		}
-		// 更新状态
-		_, _ = s.repo.UpdateById(ctx, entity)
-		mqttclient.SendMessage("/UIOT/HB/T31/GENMODEL", entity)
 
 	})
 	return err
@@ -542,7 +614,7 @@ func (s *topoGraphService) RebindAnalogsToUsf(ctx context.Context, graphId int64
 	err1 := s.store.TopoFileRepository().UpdateById(ctx, topoUsfFileEntity)
 	err2 := s.store.TopoFileRepository().UpdateById(ctx, topoSvgFileEntity)
 	if err1 == nil && err2 == nil {
-		_ = s.ChangeVersion(ctx, graphId, subregionId, version)
+		_ = s.ChangeVersionAndGenModel(ctx, graphId, subregionId, version, true)
 	}
 	return nil
 }
@@ -611,7 +683,7 @@ func (s *topoGraphService) UpdateCIMFile(ctx context.Context, cimFile *multipart
 	if err := s.store.TopoFileRepository().SaveBatch(ctx, []*ttopofile.TTopoFile{usfFileEntityTemp, svgFileEntityTemp}); err != nil {
 		return err
 	}
-	return s.ChangeVersion(ctx, graphId, subregionId, lastVersion+1)
+	return s.ChangeVersionAndGenModel(ctx, graphId, subregionId, lastVersion+1, true)
 }
 func (s *topoGraphService) drawLowVoltageAreas(fileName string, cimFile *multipart.FileHeader, useFile *multipart.FileHeader, drawType string) (*api2.DrawLowVoltageAreasVO, error) {
 	// 编码

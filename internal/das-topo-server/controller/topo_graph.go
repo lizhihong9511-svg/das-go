@@ -1,39 +1,57 @@
 package controller
 
 import (
+	"archive/zip"
+	"fmt"
 	"git.utapp.cn/das-go/internal/das-topo-server/api"
+	"git.utapp.cn/das-go/internal/das-topo-server/enums"
+	"git.utapp.cn/das-go/internal/das-topo-server/model/das-topo-hb/ttopofile"
 	"git.utapp.cn/das-go/internal/das-topo-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/converter"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 func InstallTopoGraphRouter(router *gin.Engine) {
 	g := router.Group("/topoGraph")
-	topoGraphCtrl := newTopoGraphController(service.NewService().TopoGraphService())
+	topoGraphCtrl := newTopoGraphController(service.NewService())
 
 	g.POST("/graphPageQuery", topoGraphCtrl.GraphPageQuery)
 	g.POST("/delGraph", topoGraphCtrl.DelGraph)
 	g.POST("/delGraphs", topoGraphCtrl.DelGraphs)
 	g.POST("/batchImport", topoGraphCtrl.BatchImport)
 	g.POST("/batchUploadCIMFile", topoGraphCtrl.BatchUploadCIMFile)
-	g.POST("/uploadCIMFile", topoGraphCtrl.BatchUploadCIMFile)
+	g.POST("/uploadCIMFile", topoGraphCtrl.UpdateModelWithCIMFile)
+	g.POST("/uploadCIMNoFile", topoGraphCtrl.UpdateModelWithoutCIMFile)
+	g.POST("/batchRegenerate", topoGraphCtrl.BatchRegenerate)
 	g.POST("/changeVersion", topoGraphCtrl.ChangeVersion)
 	g.POST("/updateCIMFile", topoGraphCtrl.UpdateCIMFile)
+	g.POST("/genModels", topoGraphCtrl.GenModels)
+	g.POST("/batchDownload", topoGraphCtrl.BatchDownload)
 
 	g.GET("/getModelGenQueueSize", topoGraphCtrl.GetModelGenQueueSize)
 	g.GET("/cleanGraph", topoGraphCtrl.CleanGraph)
 	g.GET("/uploadAndChangeVersion", topoGraphCtrl.UploadAndChangeVersion)
+	g.GET("/genModel", topoGraphCtrl.GenModel)
+
 }
 
 type TopoGraphController struct {
 	topoGraphService service.TopoGraphService
+	srv              *service.Service
 }
 
-func newTopoGraphController(srv service.TopoGraphService) *TopoGraphController {
-	return &TopoGraphController{topoGraphService: srv}
+func newTopoGraphController(srv *service.Service) *TopoGraphController {
+	return &TopoGraphController{topoGraphService: srv.TopoGraphService(), srv: srv}
 }
 
 // GraphPageQuery godoc
@@ -169,8 +187,85 @@ func (ctrl *TopoGraphController) BatchUploadCIMFile(c *gin.Context) {
 		response.WriteDasResponse(c, err, nil)
 		return
 	}
-
 	response.WriteDasResponse(c, nil, result)
+}
+
+// UpdateModelWithoutCIMFile godoc
+// @Summary      不更新CIM文件的情况下更新模型
+// @Description  使用现有CIM文件重新生成模型，不更换CIM文件
+// @Tags         拓扑图管理
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        request body api.BatchUploadCIMFileReq true "请求参数"
+// @Success      200 {object} core.Response{data=bool} "更新成功"
+// @Router       /topoGraph/updateModelWithoutCIMFile [post]
+func (ctrl *TopoGraphController) UpdateModelWithoutCIMFile(c *gin.Context) {
+	var req api.BatchUploadCIMFileReq
+	if err := c.ShouldBind(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	err := ctrl.topoGraphService.UpdateModelWithoutCIMFile(c, &req)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+
+	response.WriteDasResponse(c, nil, true)
+}
+
+func (ctrl *TopoGraphController) BatchRegenerate(c *gin.Context) {
+	var req struct {
+		// 图形ID集合
+		GraphIds []string `json:"graphIds"`
+		// 子区域ID
+		SubRegionId string `json:"subRegionId"`
+	}
+	if err := c.ShouldBind(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	graphs, err := ctrl.topoGraphService.GetByIds(c, req.GraphIds)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+	go func() {
+		for _, graph := range graphs {
+			graphId, _ := strconv.ParseInt(graph.ID, 10, 64)
+			_ = ctrl.topoGraphService.UpdateModelWithoutCIMFile(c, &api.BatchUploadCIMFileReq{
+				GraphId:     graphId,
+				DrawType:    enums.DrawTypeEnum(graph.DrawType),
+				SubregionId: req.SubRegionId,
+			})
+		}
+
+	}()
+	response.WriteDasResponse(c, nil, map[string]string{"description": "任务正在处理中..."})
+}
+
+// UpdateModelWithCIMFile godoc
+// @Summary      更新CIM文件并重新生成模型
+// @Description  上传新的CIM文件替换现有文件，并重新生成模型
+// @Tags         拓扑图管理
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        request body api.BatchUploadCIMFileReq true "请求参数（包含新的CIM文件）"
+// @Success      200 {object} core.Response{data=bool} "更新成功"
+// @Router       /topoGraph/updateModelWithCIMFile [post]
+func (ctrl *TopoGraphController) UpdateModelWithCIMFile(c *gin.Context) {
+	var req api.BatchUploadCIMFileReq
+	if err := c.ShouldBind(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	err := ctrl.topoGraphService.UpdateModelWithCIMFile(c, &req)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+
+	response.WriteDasResponse(c, nil, true)
 }
 
 // GetModelGenQueueSize godoc
@@ -234,7 +329,7 @@ func (ctrl *TopoGraphController) ChangeVersion(c *gin.Context) {
 		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	if err := ctrl.topoGraphService.ChangeVersion(c, req.GraphID, req.SubRegionID, req.Version); err != nil {
+	if err := ctrl.topoGraphService.ChangeVersionAndGenModel(c, req.GraphID, req.SubRegionID, req.Version, true); err != nil {
 		response.WriteDasResponse(c, err, false)
 	}
 	response.WriteDasResponse(c, nil, true)
@@ -307,4 +402,159 @@ func (ctrl *TopoGraphController) UpdateCIMFile(c *gin.Context) {
 		return
 	}
 	response.WriteDasResponse(c, nil, true)
+}
+
+// GenModel godoc
+// @Summary      生成模型
+// @Description  根据图ID生成图模型，可选择是否生成台账
+// @Tags         拓扑图管理
+// @Accept       json
+// @Produce      json
+// @Param        graphId query int64 true "图id"
+// @Param        subRegionId query string true "子区域id"
+// @Param        generateLedgerFlag query bool false "是否生成台账" default(false)
+// @Success      200 {object} core.Response{data=bool} "生成成功"
+// @Router       /topoGraph/genModel [get]
+func (ctrl *TopoGraphController) GenModel(c *gin.Context) {
+	var req struct {
+		// 图id
+		GraphId int64 `form:"graphId,string" binding:"required"`
+		// 子区域id
+		SubRegionId string `form:"subRegionId" binding:"required"`
+		// 是否生成台账
+		GenerateLedgerFlag bool `form:"generateLedgerFlag"`
+	}
+
+	if err := c.ShouldBindQuery(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	if err := ctrl.topoGraphService.ChangeVersionAndGenModel(c, req.GraphId, req.SubRegionId, -1, true); err != nil {
+		response.WriteDasResponse(c, err, false)
+		return
+	}
+
+	response.WriteDasResponse(c, nil, true)
+}
+
+// GenModels godoc
+// @Summary      批量生成模型
+// @Description  根据图形ID集合批量生成图模型，可选择是否生成台账
+// @Tags         拓扑图管理
+// @Accept       json
+// @Produce      json
+// @Param        request body object{graphIds=[]string,generateLedgerFlag=bool,subRegionId=string} true "批量生成模型请求"
+// @Success      200 {object} core.Response{data=bool} "操作成功"
+// @Router       /topoGraph/genModels [post]
+func (ctrl *TopoGraphController) GenModels(c *gin.Context) {
+	var req struct {
+		// 图形ID集合
+		GraphIds []string `json:"graphIds"`
+		// 是否生成台账
+		GenerateLedgerFlag bool `json:"generateLedgerFlag"`
+		// 子区域ID
+		SubRegionId string `json:"subRegionId"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	for _, graphId := range req.GraphIds {
+		id, _ := strconv.ParseInt(graphId, 10, 64)
+		_ = ctrl.topoGraphService.ChangeVersionAndGenModel(c, id, req.SubRegionId, -1, req.GenerateLedgerFlag)
+	}
+	response.WriteDasResponse(c, nil, true)
+}
+
+func (ctrl *TopoGraphController) BatchDownload(c *gin.Context) {
+	var req struct {
+		// 图id列表
+		GraphIds []string `json:"graphIds"`
+		// 图类型
+		Type enums.TopoFileTypeEnum `json:"type"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	graphs, err := ctrl.topoGraphService.GetByIds(c, req.GraphIds)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+	var graphModelEntities = make([]*ttopofile.TTopoFile, 0)
+	for _, graph := range graphs {
+		graphId, _ := strconv.ParseInt(graph.ID, 10, 64)
+		fileVoList, err := ctrl.srv.TopoFileService().GetByGraphIdAndVersion(c, graphId, graph.CurrentVersion)
+		if err != nil {
+			log.Error("当前图形没有相关文件")
+			continue
+		}
+		graphModelEntities = append(graphModelEntities, fileVoList...)
+	}
+	// 收集有效的文件
+	fileMap := make(map[string]string)
+	for _, topoFileEntity := range graphModelEntities {
+		if topoFileEntity == nil {
+			log.Errorf("文件实体为空")
+			continue
+		}
+
+		filePath := converter.StringValue(topoFileEntity.FilePath)
+		if filePath == "" {
+			log.Errorf("文件路径不存在: %+v", topoFileEntity)
+			continue
+		}
+		_, err := os.Stat(filePath)
+		if err != nil {
+			continue
+		}
+		key := fmt.Sprintf("%d_%d", topoFileEntity.ID, topoFileEntity.GraphID)
+		fileMap[key] = filePath
+	}
+	// 设置响应头
+	c.Header("Content-Type", "application/zip")
+	c.Header("Content-Disposition", "attachment; filename=files.zip")
+
+	// 创建 ZIP 写入器
+	zw := zip.NewWriter(c.Writer)
+	defer zw.Close()
+	for key, filePath := range fileMap {
+		func() {
+			file, err := os.Open(filePath)
+			defer file.Close()
+			if err != nil {
+				log.Errorf("打开文件失败: %s, error: %v", filePath, err)
+				return
+			}
+			// 获取文件名和后缀
+			fileName := filepath.Base(filePath)
+			ext := filepath.Ext(fileName)
+			name := fileName[:len(fileName)-len(ext)]
+
+			// 构建新的文件名: name_graphId.ext
+			underscoreIdx := strings.Index(key, "_")
+			if underscoreIdx != -1 {
+				fileName = name + key[underscoreIdx:] + ext
+			}
+
+			// 创建 ZIP 条目
+			w, err := zw.Create(fileName)
+			if err != nil {
+				log.Errorf("创建 ZIP 条目失败: %s, error: %v", fileName, err)
+				return
+			}
+
+			// 复制文件内容
+			_, err = io.Copy(w, file)
+			if err != nil {
+				log.Errorf("写入 ZIP 失败: %s, error: %v", fileName, err)
+				return
+			}
+			log.Infof("文件已添加到 ZIP: %s", fileName)
+		}()
+	}
+
 }

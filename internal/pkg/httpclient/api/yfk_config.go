@@ -146,3 +146,17 @@ type BreakerInfoVO struct {
 	// 电压等级
 	Voltage string `json:"voltage"`
 }
+
+// ImportEquipmentDto 设备导入请求
+// @Description 设备导入请求参数
+type ImportEquipmentDto struct {
+	// 图形id
+	// @Description 图形ID
+	GraphId string `json:"graphId" example:"1889974239409283073"`
+	// 子区域id
+	// @Description 子区域ID
+	SubregionId string `json:"subregionId" example:"123456"`
+	// 设备数据
+	// @Description 设备数据映射（key为设备ID，value为设备属性）
+	EquipmentMap map[string]map[string]string `json:"equipmentMap"`
+}

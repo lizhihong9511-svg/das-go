@@ -80,6 +80,35 @@ func (s *topoGraphService) GraphPageQuery(ctx context.Context, req *api.TopoGrap
 	}
 	return result, total, nil
 }
+func (s *topoGraphService) GetByIds(ctx context.Context, ids []string) ([]*api.TopoGraphVO, error) {
+	if len(ids) == 0 {
+		return []*api.TopoGraphVO{}, nil
+	}
+
+	// 将字符串ID转换为int64
+	var idList []int64
+	for _, idStr := range ids {
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			return nil, errors.WithCode(code.ErrBusinessCode, "图ID格式错误: "+idStr)
+		}
+		idList = append(idList, id)
+	}
+
+	// 查询数据库
+	entities, err := s.repo.GetByIds(ctx, idList)
+	if err != nil {
+		return nil, err
+	}
+
+	// 转换为VO
+	var result []*api.TopoGraphVO
+	for _, entity := range entities {
+		result = append(result, (&api.TopoGraphVO{}).FromModel(entity))
+	}
+
+	return result, nil
+}
 func (s *topoGraphService) DelGraph(ctx context.Context, dto api.TopoGraphVO) (bool, error) {
 	if dto.ID == "" {
 		return false, errors.WithCode(code.ErrBusinessCode, "图ID不能为空")
@@ -128,7 +157,7 @@ func (s *topoGraphService) DelGraph(ctx context.Context, dto api.TopoGraphVO) (b
 		}()
 
 		// 先删除原来的图模型
-		if err := s.graphModelSrv.CleanModel(ctx, strconv.FormatInt(graphId, 10)); err != nil {
+		if err := s.graphModelSrv.cleanModel(ctx, strconv.FormatInt(graphId, 10)); err != nil {
 			log.Errorf("删除旧的模型数据失败：%v", err)
 		}
 	}(id)
@@ -148,7 +177,7 @@ func (s *topoGraphService) CleanGraphModel(ctx context.Context, graphId string) 
 	entity.GraphStatus = converter.StringPtr(string(enums.CLEANING))
 	_, _ = s.repo.UpdateById(ctx, entity)
 	go func() {
-		err := s.graphModelSrv.CleanModel(ctx, graphId)
+		err := s.graphModelSrv.cleanModel(ctx, graphId)
 		if err != nil {
 			entity.GraphStatus = oldStatus
 		} else {

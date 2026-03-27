@@ -147,9 +147,10 @@ type SimpleGraphFileInfoVO struct {
 
 // BatchUploadCIMFileReq 批量上传CIM文件请求参数
 type BatchUploadCIMFileReq struct {
-	Files                []*multipart.FileHeader `form:"files" binding:"required"`
+	Files                []*multipart.FileHeader `form:"files"`
 	SubregionId          string                  `form:"subregionId" binding:"required"`
 	DirectoryId          int64                   `form:"directoryId" binding:"required"`
+	GraphId              int64                   `form:"graphId,string" `
 	DrawType             enums.DrawTypeEnum      `form:"drawType" binding:"required"`
 	UpdateBy             string                  `form:"updateBy"`
 	GenUserGraphFlag     bool                    `form:"genUserGraphFlag"`

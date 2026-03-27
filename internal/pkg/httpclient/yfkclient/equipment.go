@@ -11,11 +11,13 @@ import (
 
 type equipment struct {
 	*baseClient
+	addr string
 }
 
 func newEquipment(c *baseClient) httpclient.EquipmentService {
 	return &equipment{
 		baseClient: c,
+		addr:       c.addr + "/config/base/equipment",
 	}
 }
 
@@ -27,7 +29,7 @@ func (c *equipment) QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformer
 	}
 
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/config/base/equipment/queryRadioAreaPTFList", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequest("POST", c.addr+"/queryRadioAreaPTFList", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -51,4 +53,29 @@ func (c *equipment) QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformer
 	}
 
 	return powerTransformerDTOS, nil
+}
+
+func (c *equipment) ImportEquipment(data *api.ImportEquipmentDto) error {
+	// 序列化为 JSON
+	jsonData, err := json.Marshal(data)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", c.addr+"/importEquipment", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	// 发送请求并解析响应
+	ok, err := executeHttpRequest[bool](c.httpClient, req)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	if !ok {
+		return errors.New("生成模型台账、点表失败")
+	}
+	return nil
 }

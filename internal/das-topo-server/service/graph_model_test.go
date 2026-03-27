@@ -14,13 +14,13 @@ func TestGraphModelService_GenModel(t *testing.T) {
 	filepath := "D:\\workspace\\pw-go\\das-go\\10kV桃71桃隧线单线图_1_2026-03-03_04-22-43.xml"
 	graphdatabase.InitGraphDatabase(options.NewFalkorDBOptions())
 	for _, graphId := range graphIds {
-		newGraphModelService(graphdatabase.GetGraphDB()).GenModel(context.Background(), graphId, filepath)
+		newGraphModelService(graphdatabase.GetGraphDB()).genModel(context.Background(), graphId, filepath)
 	}
 }
 func TestGraphModelService_CleanModel(t *testing.T) {
 	graphId := "1988045248775933953"
 	//filepath := "D:\\workspace\\pw-go\\das-go\\10kV桃71桃隧线单线图_1_2026-03-03_04-22-43.xml"
 	graphdatabase.InitGraphDatabase(options.NewFalkorDBOptions())
-	err := newGraphModelService(graphdatabase.GetGraphDB()).CleanModel(context.Background(), graphId)
+	err := newGraphModelService(graphdatabase.GetGraphDB()).cleanModel(context.Background(), graphId)
 	fmt.Println(err)
 }
