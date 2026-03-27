@@ -31,6 +31,8 @@ func initRouter(g *gin.Engine) {
 	controller.InstallFeederRouter(g)
 	controller.InstallRadioAreaRouter(g)
 	controller.InstallElectricityUserRouter(g)
+	controller.InstallBasicAlarmRouter(g)
+	controller.InstallHistoryAlarmRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

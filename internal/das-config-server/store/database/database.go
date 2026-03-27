@@ -140,3 +140,11 @@ func (ds *datastore) ElectricityUserRepository() store.ElectricityUserRepository
 func (ds *datastore) ElectricityUserTypeRepository() store.ElectricityUserTypeRepository {
 	return NewElectricityUserTypeRepository(ds)
 }
+
+func (ds *datastore) BasicAlarmRepository() store.BasicAlarmRepository {
+	return NewBasicAlarmRepository(ds)
+}
+
+func (ds *datastore) HistoryAlarmRepository() store.HistoryAlarmRepository {
+	return NewHistoryAlarmRepository(ds)
+}

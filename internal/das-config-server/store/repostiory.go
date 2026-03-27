@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
@@ -10,6 +11,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
 	"git.utapp.cn/das-go/internal/das-config-server/api/station"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
@@ -146,4 +149,22 @@ type ElectricityUserRepository interface {
 
 type ElectricityUserTypeRepository interface {
 	ListAll(c *gin.Context) ([]*tbaseelectricityusertype.TBaseElectricityUserType, error)
+}
+
+// -----原告警服务相关----------
+type BasicAlarmRepository interface {
+	Add(c *gin.Context, t *t_basic_alarm.TBasicAlarm) (bool, error)
+	Update(c *gin.Context, t *t_basic_alarm.TBasicAlarm) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, mrids []string) (bool, error)
+	List(c *gin.Context, name string, aliasName string) ([]*t_basic_alarm.TBasicAlarm, error)
+	Page(c *gin.Context, req basicAlarm.BasicAlarmReqPage) ([]*t_basic_alarm.TBasicAlarm, int64, error)
+}
+
+type HistoryAlarmRepository interface {
+	Page(c *gin.Context, stationMrid string, beginTimestamp, endTimestamp, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	PageByMrids(c *gin.Context, realAlarm *api.StatisticsDetailRealAlarmReqPage) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	GetRealTimeAlarmTotal(c *gin.Context, mrid string, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp int64) (*api.RealAlarmTotal, error)
+	QueryHistoryAlarmByDeviceMrid(c *gin.Context, deviceMridList []string, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	QueryHistoryAlarmListByFeederId(c *gin.Context, feederId, beginTime, endTime string) ([]*t_history_alarm.THistoryAlarm, error)
 }
