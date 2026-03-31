@@ -85,7 +85,7 @@ func (ctrl *TopoGraphController) graphPageQuery(c *gin.Context) {
 // @Tags         拓扑图管理
 // @Accept       json
 // @Produce      json
-// @Param        request body api.DelGraphDTO true "删除图形请求"
+// @Param        request body api.TopoGraphVO true "删除图形请求"
 // @Success      200 {object} core.Response{data=bool}
 // @Router       /topoGraph/delGraph [post]
 func (ctrl *TopoGraphController) delGraph(c *gin.Context) {
@@ -167,7 +167,7 @@ func (ctrl *TopoGraphController) batchImport(c *gin.Context) {
 // @Tags         拓扑图操作接口
 // @Accept       multipart/form-data
 // @Produce      json
-// @Param        files formData file true "CIM文件" collectionFormat(multi)
+// @Param        files[] formData file true "CIM文件"
 // @Param        subregionId formData string true "子区域id"
 // @Param        directoryId formData int64 true "目录id"
 // @Param        drawType formData string true "图类型"
@@ -215,6 +215,15 @@ func (ctrl *TopoGraphController) updateModelWithoutCIMFile(c *gin.Context) {
 	response.WriteDasResponse(c, nil, true)
 }
 
+// BatchRegenerate godoc
+// @Summary      批量重新生成模型
+// @Description  根据图形ID集合批量重新生成模型
+// @Tags         拓扑图管理
+// @Accept       json
+// @Produce      json
+// @Param        request body object{graphIds=[]string,subRegionId=string} true "批量重新生成请求"
+// @Success      200 {object} core.Response{data=map[string]string}
+// @Router       /topoGraph/batchRegenerate [post]
 func (ctrl *TopoGraphController) batchRegenerate(c *gin.Context) {
 	var req struct {
 		// 图形ID集合
@@ -475,7 +484,7 @@ func (ctrl *TopoGraphController) genModels(c *gin.Context) {
 // @Tags         拓扑图文件管理
 // @Accept       json
 // @Produce      application/zip
-// @Param        request body api.BatchDownloadParamDTO true "批量下载参数"
+// @Param        request body object{graphIds=[]string,type=string} true "批量下载参数"
 // @Success      200 {file} binary "ZIP文件流"
 // @Router       /topoFile/batchDownload [post]
 func (ctrl *TopoGraphController) batchDownload(c *gin.Context) {

@@ -6,7 +6,7 @@
 package das_graph_server
 
 import (
-	_ "git.utapp.cn/das-go/api-doc/swagger/das-topo-server"
+	_ "git.utapp.cn/das-go/api-doc/swagger/das-graph-server"
 	"git.utapp.cn/das-go/internal/das-graph-server/controller"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
