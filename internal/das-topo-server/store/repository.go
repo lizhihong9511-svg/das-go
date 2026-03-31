@@ -12,6 +12,7 @@ import (
 // TopoGraphRepository 图拓扑数据访问接口
 // TopoGraphRepository 图拓扑数据访问接口
 type TopoGraphRepository interface {
+	List(ctx context.Context, filter map[string]interface{}) ([]*ttopograph.TTopoGraph, error)
 	Page(ctx context.Context, filter *api.TopoGraphReq, directoryIds []string) ([]*ttopograph.TTopoGraph, int64, error)
 	GetByIds(ctx context.Context, ids []int64) ([]*ttopograph.TTopoGraph, error)
 	CountByDirectoryId(ctx context.Context, directoryId int64) (int64, error)

@@ -25,24 +25,25 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 	g := router.Group("/topoGraph")
 	topoGraphCtrl := newTopoGraphController(service.NewService())
 
-	g.POST("/graphPageQuery", topoGraphCtrl.GraphPageQuery)
-	g.POST("/delGraph", topoGraphCtrl.DelGraph)
-	g.POST("/delGraphs", topoGraphCtrl.DelGraphs)
-	g.POST("/batchImport", topoGraphCtrl.BatchImport)
-	g.POST("/batchUploadCIMFile", topoGraphCtrl.BatchUploadCIMFile)
-	g.POST("/uploadCIMFile", topoGraphCtrl.UpdateModelWithCIMFile)
-	g.POST("/uploadCIMNoFile", topoGraphCtrl.UpdateModelWithoutCIMFile)
-	g.POST("/batchRegenerate", topoGraphCtrl.BatchRegenerate)
-	g.POST("/changeVersion", topoGraphCtrl.ChangeVersion)
-	g.POST("/updateCIMFile", topoGraphCtrl.UpdateCIMFile)
-	g.POST("/genModels", topoGraphCtrl.GenModels)
-	g.POST("/batchDownload", topoGraphCtrl.BatchDownload)
+	g.POST("/graphPageQuery", topoGraphCtrl.graphPageQuery)
+	g.POST("/delGraph", topoGraphCtrl.delGraph)
+	g.POST("/delGraphs", topoGraphCtrl.delGraphs)
+	g.POST("/batchImport", topoGraphCtrl.batchImport)
+	g.POST("/batchUploadCIMFile", topoGraphCtrl.batchUploadCIMFile)
+	g.POST("/uploadCIMFile", topoGraphCtrl.updateModelWithCIMFile)
+	g.POST("/uploadCIMNoFile", topoGraphCtrl.updateModelWithoutCIMFile)
+	g.POST("/batchRegenerate", topoGraphCtrl.batchRegenerate)
+	g.POST("/changeVersion", topoGraphCtrl.changeVersion)
+	g.POST("/updateCIMFile", topoGraphCtrl.updateCIMFile)
+	g.POST("/genModels", topoGraphCtrl.genModels)
+	g.POST("/batchDownload", topoGraphCtrl.batchDownload)
 
-	g.GET("/getModelGenQueueSize", topoGraphCtrl.GetModelGenQueueSize)
-	g.GET("/cleanGraph", topoGraphCtrl.CleanGraph)
-	g.GET("/uploadAndChangeVersion", topoGraphCtrl.UploadAndChangeVersion)
-	g.GET("/genModel", topoGraphCtrl.GenModel)
-
+	g.GET("/getModelGenQueueSize", topoGraphCtrl.getModelGenQueueSize)
+	g.GET("/cleanGraph", topoGraphCtrl.cleanGraph)
+	g.GET("/uploadAndChangeVersion", topoGraphCtrl.uploadAndChangeVersion)
+	g.GET("/genModel", topoGraphCtrl.genModel)
+	g.GET("/inlineGraphSvg", topoGraphCtrl.inlineGraphSvg)
+	g.GET("/getGraphList", topoGraphCtrl.getGraphList)
 }
 
 type TopoGraphController struct {
@@ -63,7 +64,7 @@ func newTopoGraphController(srv *service.Service) *TopoGraphController {
 // @Param        request body api.TopoGraphReq true "查询条件（所有字段均为可选）"
 // @Success      200 {object} core.Response{data=[]api.TopoGraphVO,meta=v1.ListMeta} "查询成功"
 // @Router       /topoGraph/graphPageQuery [post]
-func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
+func (ctrl *TopoGraphController) graphPageQuery(c *gin.Context) {
 	var topoGraphReq api.TopoGraphReq
 	if err := c.ShouldBindBodyWithJSON(&topoGraphReq); err != nil {
 		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
@@ -87,7 +88,7 @@ func (ctrl *TopoGraphController) GraphPageQuery(c *gin.Context) {
 // @Param        request body api.DelGraphDTO true "删除图形请求"
 // @Success      200 {object} core.Response{data=bool}
 // @Router       /topoGraph/delGraph [post]
-func (ctrl *TopoGraphController) DelGraph(c *gin.Context) {
+func (ctrl *TopoGraphController) delGraph(c *gin.Context) {
 	var req api.TopoGraphVO
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
 		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
@@ -111,7 +112,7 @@ func (ctrl *TopoGraphController) DelGraph(c *gin.Context) {
 // @Param        request body []string true "图ID列表"
 // @Success      200 {object} core.Response{data=bool}
 // @Router       /topoGraph/delGraphs [post]
-func (ctrl *TopoGraphController) DelGraphs(c *gin.Context) {
+func (ctrl *TopoGraphController) delGraphs(c *gin.Context) {
 	var graphIds []string
 	if err := c.ShouldBindBodyWithJSON(&graphIds); err != nil {
 		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
@@ -141,7 +142,7 @@ func (ctrl *TopoGraphController) DelGraphs(c *gin.Context) {
 // @Param        isGetSvg formData bool false "获取SVG"
 // @Success      200 {object} core.Response{data=[]string}
 // @Router       /topoGraph/batchImport [post]
-func (ctrl *TopoGraphController) BatchImport(c *gin.Context) {
+func (ctrl *TopoGraphController) batchImport(c *gin.Context) {
 	var req api.BatchImportReq
 	if err := c.ShouldBind(&req); err != nil {
 		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
@@ -160,7 +161,7 @@ func (ctrl *TopoGraphController) BatchImport(c *gin.Context) {
 	response.WriteDasResponse(c, nil, result)
 }
 
-// BatchUploadCIMFile godoc
+// batchUploadCIMFile godoc
 // @Summary      批量上传CIM文件
 // @Description  批量上传CIM文件到指定目录
 // @Tags         拓扑图操作接口
@@ -176,7 +177,7 @@ func (ctrl *TopoGraphController) BatchImport(c *gin.Context) {
 // @Param        userGraphDirectoryId formData int64 false "用户图目录id" default(0)
 // @Success      200 {object} core.Response{data=api.BatchUploadResultVO}
 // @Router       /topoGraph/batchUploadCIMFile [post]
-func (ctrl *TopoGraphController) BatchUploadCIMFile(c *gin.Context) {
+func (ctrl *TopoGraphController) batchUploadCIMFile(c *gin.Context) {
 	var req api.BatchUploadCIMFileReq
 	if err := c.ShouldBind(&req); err != nil {
 		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
@@ -199,7 +200,7 @@ func (ctrl *TopoGraphController) BatchUploadCIMFile(c *gin.Context) {
 // @Param        request body api.BatchUploadCIMFileReq true "请求参数"
 // @Success      200 {object} core.Response{data=bool} "更新成功"
 // @Router       /topoGraph/updateModelWithoutCIMFile [post]
-func (ctrl *TopoGraphController) UpdateModelWithoutCIMFile(c *gin.Context) {
+func (ctrl *TopoGraphController) updateModelWithoutCIMFile(c *gin.Context) {
 	var req api.BatchUploadCIMFileReq
 	if err := c.ShouldBind(&req); err != nil {
 		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
@@ -214,7 +215,7 @@ func (ctrl *TopoGraphController) UpdateModelWithoutCIMFile(c *gin.Context) {
 	response.WriteDasResponse(c, nil, true)
 }
 
-func (ctrl *TopoGraphController) BatchRegenerate(c *gin.Context) {
+func (ctrl *TopoGraphController) batchRegenerate(c *gin.Context) {
 	var req struct {
 		// 图形ID集合
 		GraphIds []string `json:"graphIds"`
@@ -253,7 +254,7 @@ func (ctrl *TopoGraphController) BatchRegenerate(c *gin.Context) {
 // @Param        request body api.BatchUploadCIMFileReq true "请求参数（包含新的CIM文件）"
 // @Success      200 {object} core.Response{data=bool} "更新成功"
 // @Router       /topoGraph/updateModelWithCIMFile [post]
-func (ctrl *TopoGraphController) UpdateModelWithCIMFile(c *gin.Context) {
+func (ctrl *TopoGraphController) updateModelWithCIMFile(c *gin.Context) {
 	var req api.BatchUploadCIMFileReq
 	if err := c.ShouldBind(&req); err != nil {
 		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
@@ -276,7 +277,7 @@ func (ctrl *TopoGraphController) UpdateModelWithCIMFile(c *gin.Context) {
 // @Produce      json
 // @Success      200 {object} core.Response{data=int} "队列大小"
 // @Router       /topoGraph/getModelGenQueueSize [get]
-func (ctrl *TopoGraphController) GetModelGenQueueSize(c *gin.Context) {
+func (ctrl *TopoGraphController) getModelGenQueueSize(c *gin.Context) {
 	size := ctrl.topoGraphService.GetModelGenQueueSize(c)
 	response.WriteDasResponse(c, nil, size)
 }
@@ -290,7 +291,7 @@ func (ctrl *TopoGraphController) GetModelGenQueueSize(c *gin.Context) {
 // @Param        graphId query string true "图ID"
 // @Success      200 {object} core.Response{data=bool}
 // @Router       /topoGraph/cleanGraph [get]
-func (ctrl *TopoGraphController) CleanGraph(c *gin.Context) {
+func (ctrl *TopoGraphController) cleanGraph(c *gin.Context) {
 	graphId := c.Query("graphId")
 	if graphId == "" {
 		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "图ID不能为空"), nil)
@@ -316,7 +317,7 @@ func (ctrl *TopoGraphController) CleanGraph(c *gin.Context) {
 // @Param        request body object{graphId=int64,version=int,subRegionId=string} true "切换版本请求"
 // @Success      200 {object} core.Response{data=bool} "切换成功"
 // @Router       /topoGraph/changeVersion [post]
-func (ctrl *TopoGraphController) ChangeVersion(c *gin.Context) {
+func (ctrl *TopoGraphController) changeVersion(c *gin.Context) {
 	var req = struct {
 		// 图id
 		GraphID int64 `json:"graphId,string"`
@@ -335,7 +336,7 @@ func (ctrl *TopoGraphController) ChangeVersion(c *gin.Context) {
 	response.WriteDasResponse(c, nil, true)
 }
 
-// UploadAndChangeVersion godoc
+// uploadAndChangeVersion godoc
 // @Summary      上传并切换版本
 // @Description  重新绑定模拟量后上传USF和SVG文件，并切换到新版本
 // @Tags         拓扑图管理
@@ -346,7 +347,7 @@ func (ctrl *TopoGraphController) ChangeVersion(c *gin.Context) {
 // @Param        updateBy formData string false "更新人"
 // @Success      200 {object} core.Response{data=bool} "操作成功"
 // @Router       /topoGraph/uploadAndChangeVersion [post]
-func (ctrl *TopoGraphController) UploadAndChangeVersion(c *gin.Context) {
+func (ctrl *TopoGraphController) uploadAndChangeVersion(c *gin.Context) {
 	var req = struct {
 		GraphID     int64  `form:"graphId,string"`
 		SubregionId string `form:"subregionId"`
@@ -376,7 +377,7 @@ func (ctrl *TopoGraphController) UploadAndChangeVersion(c *gin.Context) {
 // @Param        updateBy formData string false "更新人"
 // @Success      200 {object} core.Response{data=bool} "更新成功"
 // @Router       /topoGraph/updateCIMFile [post]
-func (ctrl *TopoGraphController) UpdateCIMFile(c *gin.Context) {
+func (ctrl *TopoGraphController) updateCIMFile(c *gin.Context) {
 	// 解析表单参数
 	var req = struct {
 		SubregionId string `form:"subregionId"`
@@ -415,7 +416,7 @@ func (ctrl *TopoGraphController) UpdateCIMFile(c *gin.Context) {
 // @Param        generateLedgerFlag query bool false "是否生成台账" default(false)
 // @Success      200 {object} core.Response{data=bool} "生成成功"
 // @Router       /topoGraph/genModel [get]
-func (ctrl *TopoGraphController) GenModel(c *gin.Context) {
+func (ctrl *TopoGraphController) genModel(c *gin.Context) {
 	var req struct {
 		// 图id
 		GraphId int64 `form:"graphId,string" binding:"required"`
@@ -447,7 +448,7 @@ func (ctrl *TopoGraphController) GenModel(c *gin.Context) {
 // @Param        request body object{graphIds=[]string,generateLedgerFlag=bool,subRegionId=string} true "批量生成模型请求"
 // @Success      200 {object} core.Response{data=bool} "操作成功"
 // @Router       /topoGraph/genModels [post]
-func (ctrl *TopoGraphController) GenModels(c *gin.Context) {
+func (ctrl *TopoGraphController) genModels(c *gin.Context) {
 	var req struct {
 		// 图形ID集合
 		GraphIds []string `json:"graphIds"`
@@ -468,7 +469,16 @@ func (ctrl *TopoGraphController) GenModels(c *gin.Context) {
 	response.WriteDasResponse(c, nil, true)
 }
 
-func (ctrl *TopoGraphController) BatchDownload(c *gin.Context) {
+// batchDownload godoc
+// @Summary      批量下载文件
+// @Description  根据图形ID列表批量下载指定类型的文件，打包为ZIP格式返回
+// @Tags         拓扑图文件管理
+// @Accept       json
+// @Produce      application/zip
+// @Param        request body api.BatchDownloadParamDTO true "批量下载参数"
+// @Success      200 {file} binary "ZIP文件流"
+// @Router       /topoFile/batchDownload [post]
+func (ctrl *TopoGraphController) batchDownload(c *gin.Context) {
 	var req struct {
 		// 图id列表
 		GraphIds []string `json:"graphIds"`
@@ -557,4 +567,52 @@ func (ctrl *TopoGraphController) BatchDownload(c *gin.Context) {
 		}()
 	}
 
+}
+
+// inlineGraphSvg godoc
+// @Summary      内联显示图形SVG
+// @Description  根据图形ID获取当前版本的SVG文件内容，直接内联显示在浏览器中
+// @Tags         拓扑图文件管理
+// @Accept       json
+// @Produce      image/svg+xml
+// @Param        graphId query int64 true "图id"
+// @Success      200 {string} string "SVG文件内容"
+// @Router       /topoFile/inlineGraphSvg [get]
+func (ctrl *TopoGraphController) inlineGraphSvg(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	graph, err := ctrl.topoGraphService.GetByIds(ctx, []string{graphId})
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	if len(graph) == 0 {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "图形不存在"), nil)
+		return
+	}
+	gId, _ := strconv.ParseInt(graph[0].ID, 10, 64)
+	file, err := ctrl.srv.TopoFileService().GetByVersionAndType(ctx, gId, graph[0].CurrentVersion, enums.TopoFileTypeSVG)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	if file == nil {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "当前版本没有SVG文件"), nil)
+		return
+	}
+	_, err = os.Stat(converter.StringValue(file.FilePath))
+	if err != nil {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "文件不存在"), nil)
+		return
+	}
+	ctx.File(converter.StringValue(file.FilePath))
+}
+
+func (ctrl *TopoGraphController) getGraphList(ctx *gin.Context) {
+	drawType := ctx.Query("drawType")
+	list, err := ctrl.srv.TopoGraphService().GetGraphList(ctx, drawType)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, list)
 }

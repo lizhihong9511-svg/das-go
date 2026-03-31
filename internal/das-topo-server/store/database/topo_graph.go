@@ -21,6 +21,20 @@ func newTopoGraphRepository(ds *datastore) store.TopoGraphRepository {
 		db: ds.db,
 	}
 }
+func (r *topoGraphRepository) List(ctx context.Context, filter map[string]interface{}) ([]*ttopograph.TTopoGraph, error) {
+	var list []*ttopograph.TTopoGraph
+	query := r.db.WithContext(ctx).
+		Table((&ttopograph.TTopoGraph{}).TableName()).
+		Where("del_tag = 0")
+	for key, val := range filter {
+		query.Where(key+" = ?", val)
+	}
+	err := query.Find(&list).Error
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return list, nil
+}
 func (r *topoGraphRepository) GetByIds(ctx context.Context, ids []int64) ([]*ttopograph.TTopoGraph, error) {
 	var list []*ttopograph.TTopoGraph
 	err := r.db.WithContext(ctx).

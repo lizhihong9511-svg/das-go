@@ -39,6 +39,7 @@ import (
 
 type TopoGraphService interface {
 	GraphPageQuery(ctx context.Context, req *api.TopoGraphReq) ([]*api.TopoGraphVO, int64, error)
+	GetGraphList(ctx context.Context, drawType string) ([]*api.TopoGraphVO, error)
 	GetByIds(ctx context.Context, ids []string) ([]*api.TopoGraphVO, error)
 	DelGraph(ctx context.Context, dto api.TopoGraphVO) (bool, error)
 	DelGraphs(ctx context.Context, graphIds []string) (bool, error)

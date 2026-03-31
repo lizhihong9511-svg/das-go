@@ -16,6 +16,22 @@ import (
 	"strings"
 )
 
+func (s *topoGraphService) GetGraphList(ctx context.Context, drawType string) ([]*api.TopoGraphVO, error) {
+	var result = make([]*api.TopoGraphVO, 0)
+	filter := map[string]interface{}{}
+	if drawType != "" {
+		filter["draw_type"] = drawType
+	}
+	list, err := s.repo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range list {
+		vo := (&api.TopoGraphVO{}).FromModel(item)
+		result = append(result, vo)
+	}
+	return result, nil
+}
 func (s *topoGraphService) GraphPageQuery(ctx context.Context, req *api.TopoGraphReq) ([]*api.TopoGraphVO, int64, error) {
 	// 收集所有子目录ID（包含自身）
 	var allChildIds []string

@@ -27,6 +27,7 @@ type TopoFileService interface {
 	DeleteGraphFile(ctx context.Context, graphId int64, version int) (bool, error)
 	GetFileStoragePath(ctx context.Context, graphId int64, version int, fileType string) (string, error)
 	GetByGraphIdAndVersion(ctx context.Context, graphId int64, version int) ([]*ttopofile.TTopoFile, error)
+	GetByVersionAndType(ctx context.Context, graphId int64, version int, fileType enums.TopoFileTypeEnum) (*ttopofile.TTopoFile, error)
 }
 
 type topoFileService struct {
@@ -41,6 +42,9 @@ func newTopoFileService(srv *Service) TopoFileService {
 		store: srv.store,
 		repo:  srv.store.TopoFileRepository(),
 	}
+}
+func (s *topoFileService) GetByVersionAndType(ctx context.Context, graphId int64, version int, fileType enums.TopoFileTypeEnum) (*ttopofile.TTopoFile, error) {
+	return s.repo.GetByVersionAndType(ctx, graphId, version, enums.TopoFileTypeEnum(fileType))
 }
 
 // GetGraphFileVersion 获取图的文件版本
