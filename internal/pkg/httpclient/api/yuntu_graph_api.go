@@ -1,7 +1,7 @@
 package api
 
 import (
-	"git.utapp.cn/das-go/internal/das-topo-server/enums"
+	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 )
 
 // DrawBatchReq 绘图批处理参数

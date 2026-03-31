@@ -3,7 +3,7 @@
 // @Author  wuhanqin
 // @Create  2023/2/9 16:58
 
-// Package das-topo-server-server 定义创建服务所需要的方法
+// Package das-graph-server-server 定义创建服务所需要的方法
 package das_dispatch_server
 
 import (

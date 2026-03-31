@@ -3,7 +3,7 @@
 // @Author  wuhanqin
 // @Create  2023/2/9 16:58
 
-// Package options contains flags and options for initializing an das-topo-server-server
+// Package options contains flags and options for initializing an das-graph-server-server
 package options
 
 import (
@@ -29,12 +29,12 @@ type ScheduledTaskOptions struct {
 func NewScheduledTaskOptions() *ScheduledTaskOptions {
 	return &ScheduledTaskOptions{
 		Enable:               true,
-		LineBalanceCron:      "0 */5 * * * *",   // 每5分钟
-		CourtsBalanceCron:    "0 */5 * * * *",   // 每5分钟
-		BalanceCron:          "0 */15 * * * *",  // 每15分钟
-		StorageDischargeCron: "0 0 22 * * *",    // 每天22:00
-		StorageChargeCron:    "0 0 16 * * *",    // 每天16:00
-		ClearCacheCron:       "0 0 2 * * *",     // 每天02:00
+		LineBalanceCron:      "0 */5 * * * *",  // 每5分钟
+		CourtsBalanceCron:    "0 */5 * * * *",  // 每5分钟
+		BalanceCron:          "0 */15 * * * *", // 每15分钟
+		StorageDischargeCron: "0 0 22 * * *",   // 每天22:00
+		StorageChargeCron:    "0 0 16 * * *",   // 每天16:00
+		ClearCacheCron:       "0 0 2 * * *",    // 每天02:00
 	}
 }
 
