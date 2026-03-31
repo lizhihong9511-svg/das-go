@@ -81,11 +81,11 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
-		// RocketMQ
-		err = initRocketMQ(opts.RocketMQOptions)
-		if err != nil {
-			return err
-		}
+		//// RocketMQ
+		//err = initRocketMQ(opts.RocketMQOptions)
+		//if err != nil {
+		//	return err
+		//}
 
 		// Redis
 		err = initRedis(opts.RedisOptions)

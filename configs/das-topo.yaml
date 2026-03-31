@@ -1,5 +1,5 @@
 # das-topo-server-server 全配置
-
+DM_HOST: "192.168.52.184"
 # RESTful 服务配置
 server:
   name: "das-go" # 服务名称，用于服务注册
@@ -9,18 +9,13 @@ server:
   middlewares: recovery,logger,secure,nocache,cors # 加载的 gin 中间件列表，多个中间件，逗号(,)隔开,支持: recovery,logger,secure,nocache,cors,dump
   max-ping-count: 3 # http 服务启动后，自检尝试次数，默认 3
 
-# GRPC 服务配置
-grpc:
-  bind-address: 0.0.0.0 # grpc 安全模式的 IP 地址，默认 0.0.0.0
-  bind-port: 5001 # grpc 安全模式的端口号，默认 8081
-
 # HTTP 配置
 insecure:
   bind-address: 0.0.0.0 # 绑定的不安全 IP 地址，设置为 0.0.0.0 表示使用全部网络接口，默认为 127.0.0.1
   bind-port: 5000 # 提供非安全认证的监听端口，默认为 8080
 
 falkordb:
-  addr: 192.168.52.184:6380
+  addr: ${FalkorDB_HOST:192.168.52.184}:${FalkorDB_PORT:6380}
   username: ""
   password: GD5TKExU#Iu2wXm0
 
@@ -28,9 +23,9 @@ falkordb:
 # 关系型数据库配置
 database:
   database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-  host: 192.168.52.184:5236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+  host: ${DM_HOST:192.168.52.184}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
   username: SYSDBA # MySQL 用户名(建议授权最小权限集)
-  password: DM3tKExa#Iu3wAi0 # MySQL 用户密码
+  password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
   database: das_topo_hb # 系统所用的数据库名
   max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
   max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
@@ -38,23 +33,11 @@ database:
   log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
   auto-migrate: false
 
-rocketmq:
-  name-srvs:
-    - http://192.168.44.148:9876
-  brokers:
-    - 192.168.44.148:10911
-  log-level: "warn"
-  # 消费者分组前缀
-  # 该配置是为确保不同服务中订阅了相同主题的消费者分在不同的群组(群组名不重复)
-  # 从而不同服务可以各自收到消息并独立地处理消息
-  # 群组的作用是是消费者在集群中起到负载均衡的作用, 对于集群模式的消息, 相同群组的消费者,只要有一个消费了,同群组的消费者就不会再消费了
-  consumer-group-prefix: "das-go"
-
 # Redis 配置
 redis:
   enable: false  # 是否开启
-  host: 127.0.0.1 # redis 地址，默认 127.0.0.1:6379
-  port: 6379 # redis 端口，默认 6379
+  host: ${REDIS_HOST:192.168.52.184} # redis 地址，默认 127.0.0.1:6379
+  port: ${REDIS_PORT:6379} # redis 端口，默认 6379
   password:  # redis 密码(无密码则为空
   username: # redis 登录用户名(无用户名则为空)
   database: 0 # redis 数据库
@@ -62,8 +45,8 @@ redis:
 # mqtt配置
 mqtt:
   username: platform
-  password: wW9xziO@0#IsaW1Q
-  url: tcp://192.168.52.184:1883
+  password: ${EMQX_PASSWORD:wW9xziO@0#IsaW1Q}
+  url: tcp://${EMQX_HOST:192.168.52.184}:${EMQX_PORT:1883}
   sender:
     clientId: das-go-server-mqttProducer
   receiver:

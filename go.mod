@@ -17,6 +17,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.1
 	github.com/novalagung/gubrak v1.0.0
+	github.com/spf13/viper v1.20.1
 	github.com/swaggo/files v1.0.1
 	github.com/swaggo/gin-swagger v1.6.1
 	github.com/swaggo/swag v1.16.6
@@ -136,7 +137,6 @@ require (
 	github.com/spf13/cast v1.9.2 // indirect
 	github.com/spf13/cobra v1.9.1 // indirect
 	github.com/spf13/pflag v1.0.7 // indirect
-	github.com/spf13/viper v1.20.1 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
 	github.com/tidwall/gjson v1.18.0 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
@@ -170,4 +170,4 @@ require (
 	stathat.com/c/consistent v1.0.0 // indirect
 )
 
-replace git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base => git.utapp.cn/dtpw-go/pkg-base.git v0.0.0-20260304035223-0aee19c61eee
+replace git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base => git.utapp.cn/dtpw-go/pkg-base.git v0.0.0-20260204070811-d89286641fd0

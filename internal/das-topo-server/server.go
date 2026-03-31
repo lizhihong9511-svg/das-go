@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-topo-server/config"
 	"git.utapp.cn/das-go/internal/das-topo-server/store/database"
-	"git.utapp.cn/das-go/internal/das-topo-server/store/rocketmqclient"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
 	"git.utapp.cn/das-go/internal/pkg/server/grpcserver"
@@ -78,9 +77,9 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 		if st != nil {
 			_ = st.Close()
 		}
-		// rocketmq生产者和消费者停止
-		rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
-		rocketmqIns.Shutdown()
+		//// rocketmq生产者和消费者停止
+		//rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
+		//rocketmqIns.Shutdown()
 
 		//s.gRPCAPIServer.Close()
 		s.genericAPIServer.Close()
