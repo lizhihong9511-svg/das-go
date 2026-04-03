@@ -1,0 +1,330 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/das-graph-server/enums"
+	"git.utapp.cn/das-go/internal/das-graph-server/model"
+	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"github.com/FalkorDB/falkordb-go/v2"
+	"sort"
+	"strings"
+)
+
+type TopoAnalysisService interface {
+	IslandColor(ctx context.Context, graphId string) ([]*api.IslandDTO, error)
+	GetPSRTypeMap(ctx context.Context) (map[string]*api.PSRTypeDTO, error)
+	GetEquipmentContainerMap(ctx context.Context) (map[string]*api.EquipmentContainerDTO, error)
+	QueryNode(ctx context.Context, graphId string, label string) ([]map[string]string, error)
+}
+
+// TopoAnalysisService 拓扑分析服务
+type topoAnalysisService struct {
+	srv *Service
+}
+
+// NewTopoAnalysisService 创建拓扑分析服务实例
+func newTopoAnalysisService(srv *Service) *topoAnalysisService {
+	return &topoAnalysisService{srv: srv}
+}
+
+// IslandColor 电气岛着色
+func (t *topoAnalysisService) IslandColor(ctx context.Context, graphId string) ([]*api.IslandDTO, error) {
+	// 获取完整的图结构
+	graph, err := t.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelTwo)
+	if err != nil {
+		return nil, err
+	}
+	islands := t.performDfsPartition(graph)
+	return t.assignElectricalProperties(islands), nil
+}
+
+// performDfsPartition 根据节点的连通性进行电气岛编号分组
+// performDfsPartition 根据节点的连通性进行电气岛编号分组
+func (t *topoAnalysisService) performDfsPartition(graph *model.Graph) map[int][]*model.GraphNode {
+	if graph == nil || len(graph.GraphNodes) == 0 || len(graph.AdjacencyList) == 0 {
+		return make(map[int][]*model.GraphNode)
+	}
+
+	// 1. 构建有效的邻接表：严格切断断开开关的连通性
+	// 规则：只有当 u 和 v 都是闭合状态 (IsClosed() == true) 时，才建立双向边。
+	// 只要任意一端是断开开关，该边直接丢弃，从而实现物理隔离。
+	connectedGraph := make(map[*model.GraphNode][]*model.GraphNode)
+	for nodeID, neighbors := range graph.AdjacencyList {
+		node := graph.GraphNodes[nodeID]
+		if node == nil {
+			continue
+		}
+
+		validNeighbors := make([]*model.GraphNode, 0)
+		for neighborID := range neighbors {
+			neighborNode := graph.GraphNodes[neighborID]
+			if neighborNode == nil || neighborNode == node {
+				continue
+			}
+			// 【关键逻辑】：只有两端都闭合，才视为连通。
+			// 如果 node 是断开开关，或者 neighborNode 是断开开关，条件不成立，边被丢弃。
+			// 这确保了断开开关成为连通性的边界，BFS 无法跨越。
+			if node.IsClosed() && neighborNode.IsClosed() {
+				validNeighbors = append(validNeighbors, neighborNode)
+			}
+		}
+		connectedGraph[node] = validNeighbors
+	}
+
+	// 2. 执行标准的连通分量分组 (BFS)
+	nodeToIsland := make(map[*model.GraphNode]int)
+	visited := make(map[*model.GraphNode]bool)
+	currentIslandId := 0
+
+	// 2.1 优先从 Breaker 开始遍历
+	breakerList := make([]*model.GraphNode, 0)
+	for _, node := range graph.GraphNodes {
+		if node.Type == "Breaker" {
+			breakerList = append(breakerList, node)
+		}
+	}
+
+	for _, startNode := range breakerList {
+		if !visited[startNode] {
+			currentIslandId++
+			t.bfsTraverse(startNode, connectedGraph, visited, nodeToIsland, currentIslandId)
+		}
+	}
+
+	// 2.2 补全遍历：处理不含 Breaker 的孤立子网
+	for _, node := range graph.GraphNodes {
+		if !visited[node] {
+			currentIslandId++
+			t.bfsTraverse(node, connectedGraph, visited, nodeToIsland, currentIslandId)
+		}
+	}
+
+	// 3. 后处理：将断开的开关标记为 -1
+	// 由于在步骤 1 中已经切断了它们的连边，此时它们在 nodeToIsland 中要么是自己单独一个岛，
+	// 要么是依附于其他未闭合逻辑的孤立点。
+	// 现在统一将符合 "Switch" 且 "!IsClosed" 的节点 ID 强制设为 -1。
+	for node := range nodeToIsland {
+		if node.HasLabel("Switch") && !node.IsClosed() {
+			nodeToIsland[node] = -1
+		}
+	}
+
+	// 4. 分组输出
+	result := make(map[int][]*model.GraphNode)
+	for node, islandID := range nodeToIsland {
+		result[islandID] = append(result[islandID], node)
+	}
+
+	return result
+}
+
+// bfsTraverse 执行广度优先搜索遍历
+func (t *topoAnalysisService) bfsTraverse(startNode *model.GraphNode,
+	graph map[*model.GraphNode][]*model.GraphNode,
+	visited map[*model.GraphNode]bool,
+	nodeToIsland map[*model.GraphNode]int,
+	islandID int) {
+
+	queue := []*model.GraphNode{startNode}
+	visited[startNode] = true
+	nodeToIsland[startNode] = islandID
+
+	for len(queue) > 0 {
+		currentNode := queue[0]
+		queue = queue[1:]
+
+		neighbors, exists := graph[currentNode]
+		if !exists {
+			continue
+		}
+
+		for _, neighbor := range neighbors {
+			if !visited[neighbor] {
+				visited[neighbor] = true
+				nodeToIsland[neighbor] = islandID
+				queue = append(queue, neighbor)
+			}
+		}
+	}
+}
+
+// assignElectricalProperties 根据岛内的设备属性赋予电气属性
+func (t *topoAnalysisService) assignElectricalProperties(islands map[int][]*model.GraphNode) []*api.IslandDTO {
+	islandNodes := make(map[string]*api.IslandDTO)
+	electricIslandNoSet := make(map[int]bool)
+	groundDisconnecterIslandNoSet := make(map[int]bool)
+
+	for islandNo, nodes := range islands {
+		for _, node := range nodes {
+			// 跳过连接节点和终端
+			if node.Type == "ConnectivityNode" || node.Type == "Terminal" {
+				continue
+			}
+			// 创建IslandDTO
+			mrid, _ := node.GetProperty("mRID")
+			baseVoltage, _ := node.GetProperty("BaseVoltage")
+			islandNode := &api.IslandDTO{
+				IslandNo:    islandNo,
+				ID:          node.ID,
+				MRID:        mrid,
+				BaseVoltage: baseVoltage,
+				Type:        node.Type,
+				Name:        node.Name,
+			}
+			islandNodes[node.ID] = islandNode
+
+			// 站内母线或发电机
+			if node.IsPowerSource() || node.Type == "SynchronousMachine" {
+				electricIslandNoSet[islandNo] = true
+			}
+			// 兼容变电站模型
+			if node.ID != "" && strings.HasPrefix(node.ID, "BD") &&
+				node.Type == "BusbarSection" &&
+				baseVoltage == "BD_BaseVoltage_32" {
+				electricIslandNoSet[islandNo] = true
+			}
+			// 接地刀闸是闭合的，将该接地刀闸所在的岛标号也标记为接地状态
+			if node.Type == "GroundDisconnector" && node.IsClosed() {
+				groundDisconnecterIslandNoSet[islandNo] = true
+			}
+		}
+	}
+	var result = make([]*api.IslandDTO, 0)
+	for _, node := range islandNodes {
+		no := node.IslandNo
+		// 岛内存在一个节点设备，电气岛接地
+		isGround := groundDisconnecterIslandNoSet[no]
+		// 如果本身就是接地刀闸，那具有接地属性
+		if node.Type == "GroundDisconnector" {
+			isGround = true
+		}
+		// 岛内存在一个电源点，电气岛带电
+		isElectric := electricIslandNoSet[no]
+		if isElectric {
+			if isGround {
+				// 带电接地
+				node.ElectricEnum = "ELECTRIC_GROUND"
+			} else {
+				// 带电不接地
+				node.ElectricEnum = "ELECTRIC"
+			}
+		} else {
+			if isGround {
+				// 不带电接地
+				node.ElectricEnum = "NOT_ELECTRIC_GROUND"
+			} else {
+				// 不带电不接地
+				node.ElectricEnum = "NOT_ELECTRIC"
+			}
+		}
+		result = append(result, node)
+	}
+	return t.sortIslandDTOs(result)
+}
+
+// SortIslandDTOs 对岛屿DTO列表进行排序
+func (t *topoAnalysisService) sortIslandDTOs(islandDTOs []*api.IslandDTO) []*api.IslandDTO {
+	// 定义ElectricEnum的排序优先级
+	electricEnumPriority := map[string]int{
+		"NOT_ELECTRIC_GROUND": 0, // 不带电接地
+		"NOT_ELECTRIC":        1, // 不带电
+		"ELECTRIC":            2, // 带电
+		"ELECTRIC_GROUND":     3, // 带电接地
+	}
+
+	sort.Slice(islandDTOs, func(i, j int) bool {
+		priorityI := electricEnumPriority[islandDTOs[i].ElectricEnum]
+		priorityJ := electricEnumPriority[islandDTOs[j].ElectricEnum]
+		return priorityI < priorityJ
+	})
+
+	return islandDTOs
+}
+
+func (t *topoAnalysisService) GetPSRTypeMap(ctx context.Context) (map[string]*api.PSRTypeDTO, error) {
+	query := "MATCH(n:PSRType) RETURN n.id,n.name,n.type ORDER BY n.id DESC"
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	if err != nil {
+		log.Errorf("查询PSRType失败: %v", err)
+		return nil, err
+	}
+	var psrTypes = make(map[string]*api.PSRTypeDTO)
+	for result.Next() {
+		record := result.Record()
+		name, _ := record.Get("n.name")
+		id, _ := record.Get("n.id")
+		psrType, _ := record.Get("n.type")
+		psrTypeDTO := &api.PSRTypeDTO{
+			Name: name.(string),
+			ID:   id.(string),
+			Type: psrType.(string),
+		}
+		psrTypes[id.(string)] = psrTypeDTO
+	}
+
+	return psrTypes, nil
+}
+
+func (t *topoAnalysisService) GetEquipmentContainerMap(ctx context.Context) (map[string]*api.EquipmentContainerDTO, error) {
+	query := "MATCH(n:EquipmentContainer) RETURN n.id,n.name,n.type,n.BaseVoltage,n.Substation ORDER BY n.id DESC"
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	if err != nil {
+		log.Errorf("查询EquipmentContainer失败: %v", err)
+		return nil, err
+	}
+	containers := make(map[string]*api.EquipmentContainerDTO)
+	for result.Next() {
+		record := result.Record()
+		id, _ := record.Get("n.id")
+		name, _ := record.Get("n.name")
+		containerType, _ := record.Get("n.type")
+		baseVoltage, _ := record.Get("n.BaseVoltage")
+		substation, _ := record.Get("n.Substation")
+
+		containerDTO := &api.EquipmentContainerDTO{
+			ID:          id.(string),
+			Name:        name.(string),
+			Type:        containerType.(string),
+			BaseVoltage: baseVoltage.(string),
+			Substation:  substation.(string),
+		}
+		containers[id.(string)] = containerDTO
+	}
+
+	return containers, nil
+}
+
+func (t *topoAnalysisService) QueryNode(ctx context.Context, graphId string, label string) ([]map[string]string, error) {
+	query := "MATCH(f:FILE {id: $graphId}) WITH f as f \n" +
+		"MATCH(n:GRAPH_NODE)-[:FILE_TO]->(f) \n" +
+		"WHERE n:" + label + "\n" +
+		"RETURN n ORDER BY n.id DESC"
+	params := map[string]interface{}{"graphId": graphId}
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var nodes []map[string]string
+	for result.Next() {
+		record := result.Record()
+		nodeValue, exists := record.Get("n")
+		if !exists {
+			continue
+		}
+		node := nodeValue.(*falkordb.Node)
+		nodeMap := make(map[string]string)
+		for key, value := range node.Properties {
+			if strValue, ok := value.(string); ok {
+				nodeMap[key] = strValue
+			} else {
+				nodeMap[key] = fmt.Sprintf("%v", value)
+			}
+		}
+		nodes = append(nodes, nodeMap)
+	}
+	return nodes, nil
+}

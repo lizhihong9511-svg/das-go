@@ -8,12 +8,13 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
+	"mime/multipart"
 	"os"
 	"strconv"
 )
 
 func InstallTopoFileRouter(router *gin.Engine) {
-	topoFileCtrl := newTopoFileController(service.NewService().TopoFileService())
+	topoFileCtrl := newTopoFileController(service.NewService())
 
 	g := router.Group("/file")
 	g.POST("/graphVersionPageQuery", topoFileCtrl.GraphVersionPageQuery)
@@ -21,14 +22,17 @@ func InstallTopoFileRouter(router *gin.Engine) {
 	g.POST("/delGraphFile", topoFileCtrl.DelGraphFile)
 	g.GET("/getGraphFileDownloadFlag", topoFileCtrl.GetGraphFileDownloadFlag)
 	g.GET("/getGraphFile", topoFileCtrl.GetGraphFile)
+
+	g.POST("/uploadUSFFile", topoFileCtrl.uploadUSFFile)
 }
 
 type topoFileController struct {
+	srv         *service.Service
 	topoFileSrv service.TopoFileService
 }
 
-func newTopoFileController(srv service.TopoFileService) *topoFileController {
-	return &topoFileController{topoFileSrv: srv}
+func newTopoFileController(srv *service.Service) *topoFileController {
+	return &topoFileController{srv: srv, topoFileSrv: srv.TopoFileService()}
 }
 
 // GraphVersionPageQuery godoc
@@ -171,4 +175,32 @@ func (ctrl *topoFileController) GetGraphFile(c *gin.Context) {
 	} else {
 		c.File(filepath)
 	}
+}
+
+// UploadUSFFile godoc
+// @Summary      上传USF文件
+// @Description  上传USF文件并更新指定图形和版本的文件信息
+// @Tags         拓扑图文件管理
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        file formData file true "USF文件"
+// @Param        graphId formData int64 true "图ID"
+// @Param        version formData int true "版本号"
+// @Success      200 {object} core.Response{data=bool} "上传成功"
+// @Router       /topoFile/uploadUSFFile [post]
+func (ctrl *topoFileController) uploadUSFFile(c *gin.Context) {
+	var req = struct {
+		File    *multipart.FileHeader `form:"file"`
+		GraphId int64                 `form:"graphId,string"`
+		Version int                   `form:"version"`
+	}{}
+	if err := c.ShouldBind(&req); err != nil {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	if err := ctrl.srv.TopoGraphService().UpdateUSFFile(c, req.File, req.GraphId, req.Version); err != nil {
+		response.WriteDasResponse(c, err, false)
+		return
+	}
+	response.WriteDasResponse(c, nil, true)
 }

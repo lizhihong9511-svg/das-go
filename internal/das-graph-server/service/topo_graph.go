@@ -52,6 +52,7 @@ type TopoGraphService interface {
 	ChangeVersionAndGenModel(ctx context.Context, id int64, regionId string, version int, generateLedger bool) error
 	RebindAnalogsToUsf(ctx context.Context, graphId int64, subregionId string, updateBy string) error
 	UpdateCIMFile(ctx context.Context, cimFile *multipart.FileHeader, subregionId string, updateBy string, graphId int64) error
+	UpdateUSFFile(ctx context.Context, usfFile *multipart.FileHeader, graphId int64, version int) error
 }
 
 func init() {
@@ -1997,7 +1998,7 @@ func (s *topoGraphService) executeAutoDraw(req *api.BatchUploadCIMFileReq) (map[
 	if err != nil {
 		return nil, err
 	}
-	responseList, err := callYunTuDrawBatchAPI(params)
+	responseList, err := yuntuclient.NewYunTuHttpClient().DrawBatch(params)
 	if err != nil {
 		return nil, err
 	}
@@ -2259,13 +2260,13 @@ func (s *topoGraphService) usfConverter(file *multipart.FileHeader, isGetCim, is
 		return nil, err
 	}
 
-	req := usfConvertRequest{
+	req := api2.UsfConvertRequest{
 		Compress:         true,
 		ReturnCim:        isGetCim,
 		ReturnSvg:        isGetSvg,
 		GzipAndBase64Usf: usfData,
 	}
-	respData, err := callUSFConvertAPI(&req)
+	respData, err := yuntuclient.NewYunTuHttpClient().GenerateCim(&req)
 	if err != nil {
 		return nil, errors.New("云图dubbo接口CimTransService.generateCim()返回为空")
 	}
@@ -2286,7 +2287,6 @@ func (s *topoGraphService) usfConverter(file *multipart.FileHeader, isGetCim, is
 		if err := genFile(".xml", respData.CimStr); err != nil {
 			return nil, err
 		}
-
 	}
 
 	if isGetSvg {
@@ -2295,4 +2295,55 @@ func (s *topoGraphService) usfConverter(file *multipart.FileHeader, isGetCim, is
 		}
 	}
 	return multipartFiles, nil
+}
+func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart.FileHeader, graphId int64, version int) error {
+	// 获取CIM文件记录，确保指定版本的CIM文件存在
+	cimFile, err := s.store.TopoFileRepository().GetByVersionAndType(ctx, graphId, version, enums.TopoFileTypeXMLCIM)
+	if err != nil {
+		return err
+	}
+	if cimFile == nil {
+		return errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("CIM文件版本{%d}不存在！", version), nil)
+	}
+	var files = make([]*multipart.FileHeader, 0)
+
+	f, err := s.usfConverter(usfFile, false, true)
+	if err != nil {
+		log.Error(err.Error())
+		return errors.WithCode(code.ErrBusinessCode, "文件格式错误，请上传USF文件！")
+	}
+	files = append(files, usfFile)
+	files = append(files, f...)
+	// 删除当前版本的旧USF文件和svg文件
+	deleteFiles, err := s.store.TopoFileRepository().GetByVersionExcludeType(ctx, graphId, version, enums.TopoFileTypeXMLCIM)
+	if err != nil {
+		return err
+	}
+	var deleteIds = make([]int64, 0)
+	for _, f := range deleteFiles {
+		deleteIds = append(deleteIds, f.ID)
+		_ = os.Remove(converter.StringValue(f.FilePath))
+	}
+	if err := s.store.TopoFileRepository().RemoveByGraphIds(ctx, deleteIds); err != nil {
+		return err
+	}
+	now := time.Now()
+	fileEntities := make([]*ttopofile.TTopoFile, 0)
+	for _, file := range files {
+		fType, _ := s.suffixToEnum(filepath.Ext(file.Filename))
+		ossFile, _ := s.storeFileLocally(file, fType)
+		fileEntity := createFileEntity(now, ossFile, fType, version, graphId)
+		fileEntity.Size = converter.Int64Ptr(ossFile.Size)
+		fileEntities = append(fileEntities, fileEntity)
+	}
+	cimFile.UpdateTime = converter.TimePtr(now)
+	return s.store.WithTransaction(func(tx store.Factory) error {
+		if err := tx.TopoFileRepository().UpdateById(ctx, cimFile); err != nil {
+			return err
+		}
+		if err := tx.TopoFileRepository().SaveBatch(ctx, fileEntities); err != nil {
+			return err
+		}
+		return nil
+	})
 }

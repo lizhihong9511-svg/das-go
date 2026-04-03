@@ -64,7 +64,7 @@ func run(opts *options.Options) app.RunFunc {
 		}
 		store.SetClient(storeIns)
 		// 初始化图数据库数据库
-		log.Info("初始化数据库...")
+		log.Info("初始化图数据库...")
 		err = graphdatabase.InitGraphDatabase(opts.FalkordbOptions)
 		if err != nil {
 			return err

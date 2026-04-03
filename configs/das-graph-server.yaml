@@ -35,11 +35,11 @@ database:
 
 # Redis 配置
 redis:
-  enable: false  # 是否开启
+  enable: true  # 是否开启
   host: ${REDIS_HOST:192.168.52.184} # redis 地址，默认 127.0.0.1:6379
   port: ${REDIS_PORT:6379} # redis 端口，默认 6379
-  password:  # redis 密码(无密码则为空
-  username: # redis 登录用户名(无用户名则为空)
+  password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1} # redis 密码(无密码则为空
+  username: ""# redis 登录用户名(无用户名则为空)
   database: 0 # redis 数据库
 
 # mqtt配置
@@ -55,7 +55,7 @@ mqtt:
 log:
   name: das-go # Logger的名字
   development: true # 是否是开发模式。如果是开发模式，会对DPanicLevel进行堆栈跟踪。
-  level: info # 日志级别，优先级从低到高依次为：debug, info, warn, error, dpanic, panic, fatal。
+  level: debug # 日志级别，优先级从低到高依次为：debug, info, warn, error, dpanic, panic, fatal。
   format: console # 支持的日志输出格式，目前支持console和json两种。console其实就是text格式。
   enable-color: false # 是否开启颜色输出，true:是，false:否
   disable-caller: false # 是否开启 caller，如果开启会在日志中显示调用日志所在的文件、函数和行号
@@ -79,24 +79,6 @@ skywalking:
 # 发送请求客户端配置
 # 部署到生产环境建议使用**服务名+内部端口**作为地址
 client:
-  debug: true
-  # 服务间鉴权(key和secret在"用户中心-客户端管理"菜单获取)
-  authority:
-    app-id: 5fb1d52b4701d658cb2465fe
-    app-secret: 02f545494f7f46b985a844ed5bf71ee0
-  # 用户中心服务
-  usercenter:
-    # 第一个协议为调用时的默认协议，此外可通过上下文切换这个列表所列出的协议，详见topclient readme文件
-    protocol: # 支持的协议, 数组形式表示, 可同时支持多个
-      - http
-    http:
-      base-path: http://192.168.44.148:30001
-    dubbo:
-      base-path: dubbo://192.168.44.148:30201
-    enable-tracer: true # 是否开启链路追踪(依赖于全局的链路追踪是否开启)
-    # 服务发现配置：同时配置了环境变量REGISTRY_TYPE和这里的service-name才会开启，否则使用对应协议的base-path访问服务
-    discovery:
-      service-name:
   yfk-config:
     http:
       base-path: http://192.168.52.184:41123

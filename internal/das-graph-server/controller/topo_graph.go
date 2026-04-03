@@ -588,6 +588,9 @@ func (ctrl *TopoGraphController) batchDownload(c *gin.Context) {
 // @Success      200 {string} string "SVG文件内容"
 // @Router       /topoFile/inlineGraphSvg [get]
 func (ctrl *TopoGraphController) inlineGraphSvg(ctx *gin.Context) {
+	// TODO 测试使用
+	ctx.File("C:\\Users\\mowei\\Downloads\\10kV桃62津开线单线图_4.svg")
+	return
 	graphId := ctx.Query("graphId")
 	graph, err := ctrl.topoGraphService.GetByIds(ctx, []string{graphId})
 	if err != nil {

@@ -106,7 +106,7 @@ func (s *topoGraphService) GetByIds(ctx context.Context, ids []string) ([]*api.T
 	for _, idStr := range ids {
 		id, err := strconv.ParseInt(idStr, 10, 64)
 		if err != nil {
-			return nil, errors.WithCode(code.ErrBusinessCode, "图ID格式错误: "+idStr)
+			return nil, errors.WithCode(code.ErrBusinessCode, "图ID格式错误: "+idStr, nil)
 		}
 		idList = append(idList, id)
 	}

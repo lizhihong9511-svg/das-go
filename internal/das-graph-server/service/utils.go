@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/base64"
+	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"github.com/FalkorDB/falkordb-go/v2"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -209,4 +211,29 @@ func compressAndEncodeFile(file *multipart.FileHeader) (string, error) {
 	}
 
 	return encodeBase64AndZip(data)
+}
+
+// convertToGraphNode 将数据库查询结果转换为GraphNode对象
+func convertToGraphNode(node interface{}) (*model.GraphNode, error) {
+	// 这里需要根据实际的数据库结构实现转换逻辑
+	// 假设nodeValue是一个包含节点信息的map
+	if nodeValue, ok := node.(*falkordb.Node); ok {
+		nodeMap := nodeValue.Properties
+		id, _ := nodeMap["id"].(string)
+		name, _ := nodeMap["name"].(string)
+		typ, _ := nodeMap["type"].(string)
+		node := model.NewGraphNode(id, name, typ)
+		
+		for _, label := range nodeValue.Labels {
+			node.AddLabel(label)
+		}
+		// 设置其他属性
+		for key, value := range nodeMap {
+			if stringValue, ok := value.(string); ok {
+				node.SetProperty(key, stringValue)
+			}
+		}
+		return node, nil
+	}
+	return nil, errors.New("无法将节点数据转换为GraphNode对象")
 }

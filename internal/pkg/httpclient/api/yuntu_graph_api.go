@@ -322,7 +322,7 @@ type DrawBatchResp struct {
 	// 绘图方式：FEEDER=馈线  LOWVOLTAGEAREAS=台区  SUBSTATION=变电站 SYSTEM=系统图  TIE=联络图
 	DrawType enums.DrawTypeEnum `json:"drawType"`
 	// 源文件类型
-	SrcType enums.SrcTypeEnum `json:"srcType"`
+	SrcType string `json:"srcType"`
 	// 绘图时间(Unix时间戳)
 	DrawTime int64 `json:"drawTime"`
 	// 绘图算法
@@ -439,4 +439,15 @@ type DrawLowVoltageAreasVO struct {
 	// 错误信息
 	// @Description 错误信息
 	ErrorMsg string `json:"errorMsg"`
+}
+
+type UsfConvertRequest struct {
+	Compress         bool   `json:"compress"`
+	GzipAndBase64Usf string `json:"gzipAndBase64Usf"`
+	ReturnCim        bool   `json:"returnCim"`
+	ReturnSvg        bool   `json:"returnSvg"`
+}
+type UsfConvertData struct {
+	CimStr string `json:"cimStr"`
+	SvgStr string `json:"svgStr"`
 }

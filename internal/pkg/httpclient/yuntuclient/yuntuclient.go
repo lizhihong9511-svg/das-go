@@ -40,6 +40,7 @@ func NewYunTuHttpClient() httpclient.YuntuHttpClient {
 		baseClient: newBaseClient(),
 	}
 }
+
 func (c *yuntuHTTPClient) RebindAnalogsToUsf(data *api.RebindAnalogsDTO) (*api.RebindAnalogsVO, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(data)
@@ -75,6 +76,35 @@ func (c *yuntuHTTPClient) DrawLowVoltageAreas(data []*api.DrawLowVoltageAreas) (
 	return respData, nil
 }
 
+func (c *yuntuHTTPClient) GenerateCim(reqBody *api.UsfConvertRequest) (*api.UsfConvertData, error) {
+	jsonData, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, err
+	}
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/cimTrans/v2/generateCim", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, err
+	}
+	data, err := executeHttpRequest[*api.UsfConvertData](c.httpClient, req)
+	return data, err
+}
+func (c *yuntuHTTPClient) DrawBatch(args []*api.DrawBatchReq) ([]*api.DrawBatchResp, error) {
+	// 序列化为 JSON
+	jsonData, err := json.Marshal(args)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/autoDraw/drawBatch", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	data, err := executeHttpRequest[[]*api.DrawBatchResp](c.httpClient, req)
+	return data, err
+}
+
 // yuntuResponse 通用响应结构体
 type yuntuResponse[T any] struct {
 	// Code 业务错误码
@@ -86,8 +116,6 @@ type yuntuResponse[T any] struct {
 	// Data 数据
 	Data    T    `json:"data"`
 	Success bool `json:"success"`
-	Pages   int  `json:"pages"`
-	Total   int  `json:"total"`
 }
 
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
