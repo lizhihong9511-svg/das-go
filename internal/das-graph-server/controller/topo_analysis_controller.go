@@ -13,13 +13,22 @@ func InstallTopoAnalysisRouter(router *gin.Engine) {
 	router.GET("/graph/getPSRTypeMap", topoCtrl.getPSRTypeMap)
 	router.GET("/graph/getEquipmentContainerMap", topoCtrl.getEquipmentContainerMap)
 	router.GET("/graph/queryNode", topoCtrl.queryNode)
-
+	router.GET("/color/powerTrace", topoCtrl.powerTrace)
 }
 
 type topoController struct {
 	srv *service.Service
 }
 
+// @Summary 电气岛着色
+// @Description 对电网模型进行电气岛着色分析
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param fileName query string true "图形文件名"
+// @Success 200 {object} response.DasResponse{data=[]api.IslandDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /color/islandColor [get]
 func (c *topoController) islandColor(ctx *gin.Context) {
 	graphId := ctx.Query("fileName")
 	result, err := c.srv.TopoAnalysisService().IslandColor(ctx, graphId)
@@ -30,6 +39,14 @@ func (c *topoController) islandColor(ctx *gin.Context) {
 	response.WriteDasResponse(ctx, nil, result)
 }
 
+// @Summary 获取基准电压映射
+// @Description 获取系统中基准电压的映射关系
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Success 200 {object} response.DasResponse{data=map[string]interface{}}
+// @Failure 400 {object} response.DasResponse
+// @Router /graph/getBaseVoltageMap [get]
 func (c *topoController) getBaseVoltageMap(ctx *gin.Context) {
 	type voltageInfo struct {
 		Name  string
@@ -52,6 +69,14 @@ func (c *topoController) getBaseVoltageMap(ctx *gin.Context) {
 	response.WriteDasResponse(ctx, nil, voltageMap)
 }
 
+// @Summary 获取PSR类型映射
+// @Description 获取PSR类型的映射关系
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Success 200 {object} response.DasResponse{data=map[string]api.PSRTypeDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /graph/getPSRTypeMap [get]
 func (c *topoController) getPSRTypeMap(ctx *gin.Context) {
 	result, err := c.srv.TopoAnalysisService().GetPSRTypeMap(ctx)
 	if err != nil {
@@ -61,6 +86,14 @@ func (c *topoController) getPSRTypeMap(ctx *gin.Context) {
 	response.WriteDasResponse(ctx, nil, result)
 }
 
+// @Summary 获取设备容器映射
+// @Description 获取设备容器的映射关系
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Success 200 {object} response.DasResponse{data=map[string]api.EquipmentContainerDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /graph/getEquipmentContainerMap [get]
 func (c *topoController) getEquipmentContainerMap(ctx *gin.Context) {
 	result, err := c.srv.TopoAnalysisService().GetEquipmentContainerMap(ctx)
 	if err != nil {
@@ -70,6 +103,16 @@ func (c *topoController) getEquipmentContainerMap(ctx *gin.Context) {
 	response.WriteDasResponse(ctx, nil, result)
 }
 
+// @Summary 查询指定标签的节点
+// @Description 根据图形ID和标签查询节点信息
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图形ID"
+// @Param label query string true "节点标签"
+// @Success 200 {object} response.DasResponse{data=[]map[string]string}
+// @Failure 400 {object} response.DasResponse
+// @Router /graph/queryNode [get]
 func (c *topoController) queryNode(ctx *gin.Context) {
 	graphId := ctx.Query("graphId")
 	label := ctx.Query("label")
@@ -82,6 +125,34 @@ func (c *topoController) queryNode(ctx *gin.Context) {
 
 	response.WriteDasResponse(ctx, nil, result)
 }
+
+// @Summary 电源点追溯
+// @Description 对指定设备进行电源点追溯分析
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param id query string true "设备ID"
+// @Param graphId query string true "图形ID"
+// @Success 200 {object} response.DasResponse{data=[]api.NodeDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /color/powerTrace [get]
+func (c *topoController) powerTrace(ctx *gin.Context) {
+	var req = struct {
+		ID      string `form:"id" binding:"required"`
+		GraphID string `form:"graphId" binding:"required"`
+	}{}
+	if err := ctx.ShouldBindQuery(&req); err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	result, err := c.srv.TopoAnalysisService().PowerTrace(ctx, req.ID, req.GraphID)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
 func newTopoController(srv *service.Service) *topoController {
 	return &topoController{srv: srv}
 }

@@ -7,6 +7,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/converter"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/FalkorDB/falkordb-go/v2"
 	"sort"
@@ -18,6 +21,7 @@ type TopoAnalysisService interface {
 	GetPSRTypeMap(ctx context.Context) (map[string]*api.PSRTypeDTO, error)
 	GetEquipmentContainerMap(ctx context.Context) (map[string]*api.EquipmentContainerDTO, error)
 	QueryNode(ctx context.Context, graphId string, label string) ([]map[string]string, error)
+	PowerTrace(ctx context.Context, id string, graphId string) ([]*api.NodeDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -327,4 +331,76 @@ func (t *topoAnalysisService) QueryNode(ctx context.Context, graphId string, lab
 		nodes = append(nodes, nodeMap)
 	}
 	return nodes, nil
+}
+
+func (t *topoAnalysisService) PowerTrace(ctx context.Context, id string, graphId string) ([]*api.NodeDTO, error) {
+	graph, err := t.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelTwo)
+	if err != nil {
+		return nil, err
+	}
+	startNode, exists := graph.GraphNodes[id]
+	if !exists {
+		return nil, errors.WithCode(code.ErrBusinessCode, "模型中不存在ID为[%s]的设备", id)
+	}
+	path := graph.FindShortestPath(
+		id,
+		func(node *model.GraphNode, path []*model.GraphNode) bool {
+			return !node.IsClosed()
+		},
+		func(node *model.GraphNode, path []*model.GraphNode) bool {
+			return node.IsPowerSource()
+		},
+		converter.IntPtr(200),
+	)
+
+	if path == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "设备[%s]不带电", startNode.Name)
+	}
+
+	resultSet := make(map[*model.GraphNode]bool)
+
+	// 查找目标节点到变电站母线之间的最短路径
+	// 要求路径上的开关节点开关必须是闭合状态
+	// 由于设备节点与设备节点之间的相连是通过 ConnectivityNode 节点相连的，一个 ConnectivityNode 可能会连接多个设备节点
+	// 导致求最短路径的时候会直接通过 ConnectivityNode 去求，从而省略了路径上的母线、出线等类型的节点
+	// 查找满足条件路径上的 ConnectivityNode 节点，将与 ConnectivityNode
+	// 相连的母线节点（BusbarSection）、出线开关（Junction）补充上去
+	for _, node := range path {
+		if node.Type != "ConnectivityNode" {
+			resultSet[node] = true
+		}
+	}
+
+	for _, node := range path {
+		if node.Type != "ConnectivityNode" {
+			continue
+		}
+		neighbors, exists := graph.AdjacencyList[node.ID]
+		if !exists {
+			continue
+		}
+		for neighborID := range neighbors {
+			neighborNode, exists := graph.GraphNodes[neighborID]
+			if !exists {
+				continue
+			}
+			if neighborNode.Type == "BusbarSection" || neighborNode.Type == "Junction" {
+				resultSet[neighborNode] = true
+			}
+		}
+
+	}
+
+	var result []*api.NodeDTO
+	for node := range resultSet {
+		dto := &api.NodeDTO{
+			ID:   node.ID,
+			Name: node.Name,
+			Type: node.Type,
+			MRID: node.Properties["mRID"],
+		}
+		result = append(result, dto)
+	}
+
+	return result, nil
 }

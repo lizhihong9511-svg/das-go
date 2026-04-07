@@ -25,3 +25,10 @@ type EquipmentContainerDTO struct {
 	Name        string `json:"name"`
 	Type        string `json:"type"`
 }
+type NodeDTO struct {
+	ID      string `json:"id"`
+	MRID    string `json:"mRID"`
+	Type    string `json:"type"`
+	Name    string `json:"name"`
+	GraphID string `json:"graphId"`
+}
