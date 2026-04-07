@@ -342,7 +342,8 @@ func (s *topoToolBoxSrv) QueryAllConductiveEquipmentNodeIds(ctx context.Context,
 		// 这里需要先走FILE索引查询到f节点，然后通过f节点查询相关的n节点
 		"MATCH(f:FILE) WHERE f.id in [%s] WITH f as f\n"+
 			"MATCH(n:GRAPH_NODE)-[:FILE_TO]->(f:FILE) \n"+
-			"WHERE (n:PowerSystemResource OR n:ConnectivityNode)\n"+
+			"WHERE (n:PowerSystemResource OR n:ConnectivityNode) \n"+
+			"AND NOT n:Analog AND NOT n:Discrete\n"+
 			"RETURN COLLECT(DISTINCT(n.id)) as ids", graphArrJoined)
 
 	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)

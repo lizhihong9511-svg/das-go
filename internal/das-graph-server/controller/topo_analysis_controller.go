@@ -2,18 +2,22 @@ package controller
 
 import (
 	"git.utapp.cn/das-go/internal/das-graph-server/service"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 )
 
 func InstallTopoAnalysisRouter(router *gin.Engine) {
 	topoCtrl := newTopoController(service.NewService())
 	router.GET("/color/islandColor", topoCtrl.islandColor)
+	router.GET("/color/powerTrace", topoCtrl.powerTrace)
+	router.GET("/color/getSubstationList", topoCtrl.getSubstationList)
+
 	router.GET("/graph/getBaseVoltageMap", topoCtrl.getBaseVoltageMap)
 	router.GET("/graph/getPSRTypeMap", topoCtrl.getPSRTypeMap)
 	router.GET("/graph/getEquipmentContainerMap", topoCtrl.getEquipmentContainerMap)
 	router.GET("/graph/queryNode", topoCtrl.queryNode)
-	router.GET("/color/powerTrace", topoCtrl.powerTrace)
 }
 
 type topoController struct {
@@ -49,9 +53,9 @@ func (c *topoController) islandColor(ctx *gin.Context) {
 // @Router /graph/getBaseVoltageMap [get]
 func (c *topoController) getBaseVoltageMap(ctx *gin.Context) {
 	type voltageInfo struct {
-		Name  string
-		Rgba  string
-		Class string
+		Name  string `json:"name"`
+		Rgba  string `json:"rgba"`
+		Class string `json:"class"`
 	}
 	var voltageMap = map[string]voltageInfo{
 		"PD_BaseVoltage_7":  {Name: "交流220V", Rgba: "255,128,128,128", Class: "KV0_22"},
@@ -153,6 +157,19 @@ func (c *topoController) powerTrace(ctx *gin.Context) {
 	response.WriteDasResponse(ctx, nil, result)
 }
 
+func (c *topoController) getSubstationList(ctx *gin.Context) {
+	fileName := ctx.Query("fileName")
+	if fileName == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "文件名不能为空", nil), nil)
+		return
+	}
+	result, err := c.srv.TopoAnalysisService().GetSubstationList(ctx, fileName)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
 func newTopoController(srv *service.Service) *topoController {
 	return &topoController{srv: srv}
 }

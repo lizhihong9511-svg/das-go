@@ -62,12 +62,11 @@ func (n *GraphBaseNode) SetProperty(key, value string) {
 }
 
 // GetProperty 获取属性
-func (n *GraphBaseNode) GetProperty(key string) (string, bool) {
+func (n *GraphBaseNode) GetProperty(key string) string {
 	if n.Properties == nil {
-		return "", false
+		return ""
 	}
-	value, exists := n.Properties[key]
-	return value, exists
+	return n.Properties[key]
 }
 
 // DeviceYxData 设备遥信数据
@@ -178,7 +177,7 @@ func (n *GraphNode) IsOutputSwitch() bool {
 	if n.Type != "Breaker" {
 		return false
 	}
-	equipmentContainer, _ := n.GetProperty("EquipmentContainer")
+	equipmentContainer := n.GetProperty("EquipmentContainer")
 	return strings.HasPrefix(equipmentContainer, "PD_30000000_")
 }
 
@@ -187,7 +186,7 @@ func (n *GraphNode) IsLinkedSwitch() bool {
 	// type = 'Disconnector' AND ID PD_30600000_开头的是组合开关，不算单独的开关
 	// 这种通常是和断路器类型的开关组合在一起的，type = 'Breaker',ID 以PD_30500000_开头
 	isCombineSwitch := n.Type == "Disconnector" && strings.HasPrefix(n.ID, "PD_30600000_30500000_")
-	hasNormalOpen, _ := n.GetProperty("normalOpen")
+	hasNormalOpen := n.GetProperty("normalOpen")
 	return n.HasLabel("Switch") && !isCombineSwitch && hasNormalOpen == "true"
 }
 
@@ -196,6 +195,6 @@ func (n *GraphNode) IsPowerSource() bool {
 	if n.Type != "BusbarSection" {
 		return false
 	}
-	equipmentContainer, _ := n.GetProperty("EquipmentContainer")
+	equipmentContainer := n.GetProperty("EquipmentContainer")
 	return strings.HasPrefix(equipmentContainer, "PD_30000000_")
 }

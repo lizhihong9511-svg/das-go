@@ -19,9 +19,10 @@ import (
 type TopoAnalysisService interface {
 	IslandColor(ctx context.Context, graphId string) ([]*api.IslandDTO, error)
 	GetPSRTypeMap(ctx context.Context) (map[string]*api.PSRTypeDTO, error)
-	GetEquipmentContainerMap(ctx context.Context) (map[string]*api.EquipmentContainerDTO, error)
+	GetEquipmentContainerMap(ctx context.Context) (map[string]map[string]string, error)
 	QueryNode(ctx context.Context, graphId string, label string) ([]map[string]string, error)
 	PowerTrace(ctx context.Context, id string, graphId string) ([]*api.NodeDTO, error)
+	GetSubstationList(ctx context.Context, fileName string) ([]*api.NodeDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -32,6 +33,15 @@ type topoAnalysisService struct {
 // NewTopoAnalysisService 创建拓扑分析服务实例
 func newTopoAnalysisService(srv *Service) *topoAnalysisService {
 	return &topoAnalysisService{srv: srv}
+}
+func getStringValue(val interface{}, exists bool) string {
+	if !exists || val == nil {
+		return ""
+	}
+	if str, ok := val.(string); ok {
+		return str
+	}
+	return fmt.Sprintf("%v", val)
 }
 
 // IslandColor 电气岛着色
@@ -168,13 +178,11 @@ func (t *topoAnalysisService) assignElectricalProperties(islands map[int][]*mode
 				continue
 			}
 			// 创建IslandDTO
-			mrid, _ := node.GetProperty("mRID")
-			baseVoltage, _ := node.GetProperty("BaseVoltage")
 			islandNode := &api.IslandDTO{
 				IslandNo:    islandNo,
 				ID:          node.ID,
-				MRID:        mrid,
-				BaseVoltage: baseVoltage,
+				MRID:        node.GetProperty("mRID"),
+				BaseVoltage: node.GetProperty("BaseVoltage"),
 				Type:        node.Type,
 				Name:        node.Name,
 			}
@@ -187,7 +195,7 @@ func (t *topoAnalysisService) assignElectricalProperties(islands map[int][]*mode
 			// 兼容变电站模型
 			if node.ID != "" && strings.HasPrefix(node.ID, "BD") &&
 				node.Type == "BusbarSection" &&
-				baseVoltage == "BD_BaseVoltage_32" {
+				node.GetProperty("BaseVoltage") == "BD_BaseVoltage_32" {
 				electricIslandNoSet[islandNo] = true
 			}
 			// 接地刀闸是闭合的，将该接地刀闸所在的岛标号也标记为接地状态
@@ -272,32 +280,26 @@ func (t *topoAnalysisService) GetPSRTypeMap(ctx context.Context) (map[string]*ap
 	return psrTypes, nil
 }
 
-func (t *topoAnalysisService) GetEquipmentContainerMap(ctx context.Context) (map[string]*api.EquipmentContainerDTO, error) {
-	query := "MATCH(n:EquipmentContainer) RETURN n.id,n.name,n.type,n.BaseVoltage,n.Substation ORDER BY n.id DESC"
+func (t *topoAnalysisService) GetEquipmentContainerMap(ctx context.Context) (map[string]map[string]string, error) {
+	query := "MATCH(n:EquipmentContainer) RETURN n.id,n.name,n.type ORDER BY n.id DESC"
 	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
 	if err != nil {
 		log.Errorf("查询EquipmentContainer失败: %v", err)
 		return nil, err
 	}
-	containers := make(map[string]*api.EquipmentContainerDTO)
+	containers := make(map[string]map[string]string)
 	for result.Next() {
 		record := result.Record()
-		id, _ := record.Get("n.id")
-		name, _ := record.Get("n.name")
-		containerType, _ := record.Get("n.type")
-		baseVoltage, _ := record.Get("n.BaseVoltage")
-		substation, _ := record.Get("n.Substation")
+		id := getStringValue(record.Get("n.id"))
+		name := getStringValue(record.Get("n.name"))
+		containerType := getStringValue(record.Get("n.type"))
 
-		containerDTO := &api.EquipmentContainerDTO{
-			ID:          id.(string),
-			Name:        name.(string),
-			Type:        containerType.(string),
-			BaseVoltage: baseVoltage.(string),
-			Substation:  substation.(string),
-		}
-		containers[id.(string)] = containerDTO
+		containerDTO := make(map[string]string)
+		containerDTO["id"] = id
+		containerDTO["name"] = name
+		containerDTO["type"] = containerType
+		containers[id] = containerDTO
 	}
-
 	return containers, nil
 }
 
@@ -397,10 +399,38 @@ func (t *topoAnalysisService) PowerTrace(ctx context.Context, id string, graphId
 			ID:   node.ID,
 			Name: node.Name,
 			Type: node.Type,
-			MRID: node.Properties["mRID"],
+
+			MRID: node.GetProperty("mRID"),
 		}
 		result = append(result, dto)
 	}
 
 	return result, nil
+}
+
+func (t *topoAnalysisService) GetSubstationList(ctx context.Context, fileName string) ([]*api.NodeDTO, error) {
+	query := "MATCH(f:FILE {name: $fileName}) WITH f as f \n" +
+		"MATCH(n:GRAPH_NODE)-[:FILE_TO]->(f) \n" +
+		"WHERE n:Substation AND n.PSRType = 'PD_30000000' \n" +
+		"RETURN n ORDER BY n.id DESC"
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"fileName": fileName}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var nodes []*api.NodeDTO
+	for result.Next() {
+		record := result.Record()
+		node, err := convertToGraphNode(record)
+		if err != nil {
+			return nil, err
+		}
+		nodeDTO := &api.NodeDTO{
+			ID:   node.ID,
+			Name: node.Name,
+			Type: node.Type,
+			MRID: node.GetProperty("mRID"),
+		}
+		nodes = append(nodes, nodeDTO)
+	}
+	return nodes, nil
 }

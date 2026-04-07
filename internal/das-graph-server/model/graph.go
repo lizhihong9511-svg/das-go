@@ -92,7 +92,7 @@ func (g *Graph) UpdateSwitchNodeYxData(data map[string]*DeviceYxData) {
 //
 // 例如从 A 节点到 D 节点有两条路径，仅会返回最短路径 A->B->C->D
 // A->B->C->D
-// A->B1->C1>D1->D
+// A->B1->C1->D1->D
 // A->B->C->E
 // 如果 D、E 都是满足条件的节点，且这两个节点的路径深度一致，则这这两条路径都将返回
 func (g *Graph) FindShortestPaths(start string, exclusion Condition, termination Condition, maxDepth *int, maxNum *int) [][]*GraphNode {
@@ -113,9 +113,10 @@ func (g *Graph) FindShortestPaths(start string, exclusion Condition, termination
 	if maxDepth != nil {
 		defaultDepth = *maxDepth
 	}
-	if defaultDepth == 0 {
+	if defaultDepth <= 0 {
 		defaultDepth = 200
 	}
+
 	count := 0
 	for len(queue) > 0 {
 		count++
