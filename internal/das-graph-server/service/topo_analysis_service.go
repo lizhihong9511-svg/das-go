@@ -23,6 +23,8 @@ type TopoAnalysisService interface {
 	QueryNode(ctx context.Context, graphId string, label string) ([]map[string]string, error)
 	PowerTrace(ctx context.Context, id string, graphId string) ([]*api.NodeDTO, error)
 	GetSubstationList(ctx context.Context, fileName string) ([]*api.NodeDTO, error)
+	GetFeederSupplyRangeColorByDeviceId(ctx context.Context, deviceId string) ([]*api.NodeDTO, error)
+	GetPowerSupplyRangeColor(ctx context.Context, graphId string, stationId string) ([]*api.NodeDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -409,9 +411,9 @@ func (t *topoAnalysisService) PowerTrace(ctx context.Context, id string, graphId
 }
 
 func (t *topoAnalysisService) GetSubstationList(ctx context.Context, fileName string) ([]*api.NodeDTO, error) {
-	query := "MATCH(f:FILE {name: $fileName}) WITH f as f \n" +
+	query := "MATCH(f:FILE {id: $fileName}) WITH f as f \n" +
 		"MATCH(n:GRAPH_NODE)-[:FILE_TO]->(f) \n" +
-		"WHERE n:Substation AND n.PSRType = 'PD_30000000' \n" +
+		"WHERE n:Substation AND n.PSRType = 'PD_30000000' OR n.id STARTS WITH 'PD_30000000_' \n" +
 		"RETURN n ORDER BY n.id DESC"
 	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"fileName": fileName}, nil)
 	if err != nil {
@@ -419,8 +421,8 @@ func (t *topoAnalysisService) GetSubstationList(ctx context.Context, fileName st
 	}
 	var nodes []*api.NodeDTO
 	for result.Next() {
-		record := result.Record()
-		node, err := convertToGraphNode(record)
+		n, _ := result.Record().Get("n")
+		node, err := convertToGraphNode(n)
 		if err != nil {
 			return nil, err
 		}
@@ -433,4 +435,102 @@ func (t *topoAnalysisService) GetSubstationList(ctx context.Context, fileName st
 		nodes = append(nodes, nodeDTO)
 	}
 	return nodes, nil
+}
+
+func (t *topoAnalysisService) GetFeederSupplyRangeColorByDeviceId(ctx context.Context, deviceId string) ([]*api.NodeDTO, error) {
+	var result = make([]*api.NodeDTO, 0)
+	query := "MATCH(n:GRAPH_NODE {id: $id}) RETURN n"
+	records, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": deviceId}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var n interface{}
+	if records.Next() {
+		n, _ = records.Record().Get("n")
+	} else {
+		return nil, errors.WithCode(code.ErrBusinessCode, "模型中找不到id为%s的设备", deviceId)
+	}
+	node, _ := n.(*falkordb.Node)
+	queryFormat := "MATCH (n:ConductingEquipment) WHERE n.EquipmentBelongtoFeeder = $id OR n.EquipmentContainer = $id OPTIONAL MATCH (n)-[:Connect]->(:ConnectivityNode)-[:Connect]->(m:Junction) RETURN n,m"
+	feederId := node.GetProperty("EquipmentBelongtoFeeder")
+	containerId := node.GetProperty("EquipmentContainer")
+	var params map[string]interface{}
+	if feederId != nil {
+		params = map[string]interface{}{"id": feederId}
+	} else if containerId != nil {
+		query = "MATCH(n:Feeder {id: $id}) RETURN n"
+		records, err = t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": containerId}, nil)
+		if err != nil {
+			return nil, err
+		}
+		if records.Empty() {
+			return nil, errors.WithCode(code.ErrBusinessCode, "id为%s的设备上级单元不是馈线类型", deviceId)
+		}
+		params = map[string]interface{}{"id": containerId}
+	}
+	records, err = t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(queryFormat, params, nil)
+	if err != nil {
+		return nil, err
+	}
+	for records.Next() {
+		n, _ = records.Record().Get("n")
+		gNode, err := convertToGraphNode(n)
+		if err != nil {
+			return nil, err
+		}
+		nodeDTO := &api.NodeDTO{
+			ID:   gNode.ID,
+			Name: gNode.Name,
+			Type: gNode.Type,
+			MRID: gNode.GetProperty("mRID"),
+		}
+		result = append(result, nodeDTO)
+	}
+	return result, nil
+}
+
+func (t *topoAnalysisService) GetPowerSupplyRangeColor(ctx context.Context, graphId string, stationId string) ([]*api.NodeDTO, error) {
+	var result = make([]*api.NodeDTO, 0)
+	graph, err := t.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelTwo)
+	if err != nil {
+		return nil, err
+	}
+	var busbarIds = make(map[string]struct{})
+	for _, node := range graph.GraphNodes {
+		if node.IsPowerSource() && node.GetProperty("EquipmentContainer") == stationId {
+			busbarIds[node.ID] = struct{}{}
+		}
+	}
+	visited := make(map[*model.GraphNode]bool)
+	for id := range busbarIds {
+		startNode := graph.GraphNodes[id]
+		// 遍历图节点，找到所有与busbarIds相连的节点
+		queue := []*model.GraphNode{startNode}
+		visited[startNode] = true
+		for len(queue) > 0 {
+			currentNode := queue[0]
+			queue = queue[1:]
+			if !currentNode.IsClosed() {
+				continue
+			}
+			result = append(result, &api.NodeDTO{
+				ID:   currentNode.ID,
+				Name: currentNode.Name,
+				Type: currentNode.Type,
+				MRID: currentNode.GetProperty("mRID"),
+			})
+			neighbors, exists := graph.AdjacencyList[currentNode.ID]
+			if !exists {
+				continue
+			}
+			for neighbor := range neighbors {
+				neighborNode := graph.GraphNodes[neighbor]
+				if !visited[neighborNode] {
+					visited[neighborNode] = true
+					queue = append(queue, neighborNode)
+				}
+			}
+		}
+	}
+	return result, nil
 }

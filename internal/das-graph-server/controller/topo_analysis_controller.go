@@ -13,6 +13,8 @@ func InstallTopoAnalysisRouter(router *gin.Engine) {
 	router.GET("/color/islandColor", topoCtrl.islandColor)
 	router.GET("/color/powerTrace", topoCtrl.powerTrace)
 	router.GET("/color/getSubstationList", topoCtrl.getSubstationList)
+	router.GET("/color/getFeederSupplyRangeColorByDeviceId", topoCtrl.getFeederSupplyRangeColorByDeviceId)
+	router.GET("/color/getPowerSupplyRangeColor", topoCtrl.getPowerSupplyRangeColor)
 
 	router.GET("/graph/getBaseVoltageMap", topoCtrl.getBaseVoltageMap)
 	router.GET("/graph/getPSRTypeMap", topoCtrl.getPSRTypeMap)
@@ -157,6 +159,15 @@ func (c *topoController) powerTrace(ctx *gin.Context) {
 	response.WriteDasResponse(ctx, nil, result)
 }
 
+// @Summary 获取变电站列表
+// @Description 根据图形文件名获取变电站列表
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param fileName query string true "图形文件名"
+// @Success 200 {object} response.DasResponse{data=[]api.NodeDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /color/getSubstationList [get]
 func (c *topoController) getSubstationList(ctx *gin.Context) {
 	fileName := ctx.Query("fileName")
 	if fileName == "" {
@@ -164,6 +175,45 @@ func (c *topoController) getSubstationList(ctx *gin.Context) {
 		return
 	}
 	result, err := c.srv.TopoAnalysisService().GetSubstationList(ctx, fileName)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// @Summary 根据设备ID获取馈线供电范围着色
+// @Description 根据设备ID获取馈线供电范围的颜色信息
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param deviceId query string true "设备ID"
+// @Success 200 {object} response.DasResponse{data=[]api.NodeDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /color/getFeederSupplyRangeColorByDeviceId [get]
+func (c *topoController) getFeederSupplyRangeColorByDeviceId(ctx *gin.Context) {
+	result, err := c.srv.TopoAnalysisService().GetFeederSupplyRangeColorByDeviceId(ctx, ctx.Query("deviceId"))
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// @Summary 获取电源供电范围着色
+// @Description 根据图形文件名和变电站ID获取电源供电范围的颜色信息
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param fileName query string true "图形文件名"
+// @Param substationId query string true "变电站ID"
+// @Success 200 {object} response.DasResponse{data=[]api.NodeDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /color/getPowerSupplyRangeColor [get]
+func (c *topoController) getPowerSupplyRangeColor(ctx *gin.Context) {
+	fileName := ctx.Query("fileName")
+	substationId := ctx.Query("substationId")
+	result, err := c.srv.TopoAnalysisService().GetPowerSupplyRangeColor(ctx, fileName, substationId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
