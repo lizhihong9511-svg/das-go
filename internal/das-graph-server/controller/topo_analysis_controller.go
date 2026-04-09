@@ -97,7 +97,7 @@ func (c *topoController) getPSRTypeMap(ctx *gin.Context) {
 // @Tags 拓扑分析服务
 // @Accept json
 // @Produce json
-// @Success 200 {object} response.DasResponse{data=map[string]api.EquipmentContainerDTO}
+// @Success 200 {object} response.DasResponse{data=map[string]interface{}}
 // @Failure 400 {object} response.DasResponse
 // @Router /graph/getEquipmentContainerMap [get]
 func (c *topoController) getEquipmentContainerMap(ctx *gin.Context) {

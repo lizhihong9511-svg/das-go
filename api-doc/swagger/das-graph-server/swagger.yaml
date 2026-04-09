@@ -109,6 +109,45 @@ definitions:
         example: 7
         type: integer
     type: object
+  api.IslandDTO:
+    properties:
+      baseVoltage:
+        type: string
+      electricEnum:
+        type: string
+      id:
+        type: string
+      islandNo:
+        type: integer
+      mrid:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
+    type: object
+  api.NodeDTO:
+    properties:
+      graphId:
+        type: string
+      id:
+        type: string
+      mRID:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
+    type: object
+  api.PSRTypeDTO:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
+    type: object
   api.TopoGraphReq:
     description: 拓扑图分页查询请求参数，所有字段均为可选
     properties:
@@ -277,6 +316,19 @@ definitions:
         format: int64
         type: integer
     type: object
+  response.DasResponse:
+    properties:
+      data:
+        description: Data 数据
+      message:
+        description: Msg 对外展示的信息
+        type: string
+      statusCode:
+        description: Code 业务错误码
+        type: integer
+      success:
+        type: boolean
+    type: object
   textproto.MIMEHeader:
     additionalProperties:
       items:
@@ -297,6 +349,176 @@ definitions:
 info:
   contact: {}
 paths:
+  /color/getFeederSupplyRangeColorByDeviceId:
+    get:
+      consumes:
+      - application/json
+      description: 根据设备ID获取馈线供电范围的颜色信息
+      parameters:
+      - description: 设备ID
+        in: query
+        name: deviceId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.NodeDTO'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据设备ID获取馈线供电范围着色
+      tags:
+      - 拓扑分析服务
+  /color/getPowerSupplyRangeColor:
+    get:
+      consumes:
+      - application/json
+      description: 根据图形文件名和变电站ID获取电源供电范围的颜色信息
+      parameters:
+      - description: 图形文件名
+        in: query
+        name: fileName
+        required: true
+        type: string
+      - description: 变电站ID
+        in: query
+        name: substationId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.NodeDTO'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 获取电源供电范围着色
+      tags:
+      - 拓扑分析服务
+  /color/getSubstationList:
+    get:
+      consumes:
+      - application/json
+      description: 根据图形文件名获取变电站列表
+      parameters:
+      - description: 图形文件名
+        in: query
+        name: fileName
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.NodeDTO'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 获取变电站列表
+      tags:
+      - 拓扑分析服务
+  /color/islandColor:
+    get:
+      consumes:
+      - application/json
+      description: 对电网模型进行电气岛着色分析
+      parameters:
+      - description: 图形文件名
+        in: query
+        name: fileName
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.IslandDTO'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 电气岛着色
+      tags:
+      - 拓扑分析服务
+  /color/powerTrace:
+    get:
+      consumes:
+      - application/json
+      description: 对指定设备进行电源点追溯分析
+      parameters:
+      - description: 设备ID
+        in: query
+        name: id
+        required: true
+        type: string
+      - description: 图形ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.NodeDTO'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 电源点追溯
+      tags:
+      - 拓扑分析服务
   /fileDirectory/addDirectory:
     post:
       consumes:
@@ -400,6 +622,121 @@ paths:
       summary: 更新文件夹名
       tags:
       - 文件目录树操作接口
+  /graph/getBaseVoltageMap:
+    get:
+      consumes:
+      - application/json
+      description: 获取系统中基准电压的映射关系
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  additionalProperties: true
+                  type: object
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 获取基准电压映射
+      tags:
+      - 拓扑分析服务
+  /graph/getEquipmentContainerMap:
+    get:
+      consumes:
+      - application/json
+      description: 获取设备容器的映射关系
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  additionalProperties: true
+                  type: object
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 获取设备容器映射
+      tags:
+      - 拓扑分析服务
+  /graph/getPSRTypeMap:
+    get:
+      consumes:
+      - application/json
+      description: 获取PSR类型的映射关系
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  additionalProperties:
+                    $ref: '#/definitions/api.PSRTypeDTO'
+                  type: object
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 获取PSR类型映射
+      tags:
+      - 拓扑分析服务
+  /graph/queryNode:
+    get:
+      consumes:
+      - application/json
+      description: 根据图形ID和标签查询节点信息
+      parameters:
+      - description: 图形ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      - description: 节点标签
+        in: query
+        name: label
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    additionalProperties:
+                      type: string
+                    type: object
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 查询指定标签的节点
+      tags:
+      - 拓扑分析服务
   /topoFile/batchDownload:
     post:
       consumes:
@@ -548,6 +885,43 @@ paths:
       summary: 内联显示图形SVG
       tags:
       - 拓扑图文件管理
+  /topoFile/uploadUSFFile:
+    post:
+      consumes:
+      - multipart/form-data
+      description: 上传USF文件并更新指定图形和版本的文件信息
+      parameters:
+      - description: USF文件
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: 图ID
+        format: int64
+        in: formData
+        name: graphId
+        required: true
+        type: integer
+      - description: 版本号
+        in: formData
+        name: version
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 上传成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  type: boolean
+              type: object
+      summary: 上传USF文件
+      tags:
+      - 拓扑图文件管理
   /topoGraph/batchImport:
     post:
       consumes:
@@ -601,6 +975,42 @@ paths:
                   type: array
               type: object
       summary: 批量导入
+      tags:
+      - 拓扑图管理
+  /topoGraph/batchRegenerate:
+    post:
+      consumes:
+      - application/json
+      description: 根据图形ID集合批量重新生成模型
+      parameters:
+      - description: 批量重新生成请求
+        in: body
+        name: request
+        required: true
+        schema:
+          properties:
+            graphIds:
+              items:
+                type: string
+              type: array
+            subRegionId:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  additionalProperties:
+                    type: string
+                  type: object
+              type: object
+      summary: 批量重新生成模型
       tags:
       - 拓扑图管理
   /topoGraph/batchUploadCIMFile:

@@ -33,6 +33,8 @@ func init() {
 type TopoToolbox interface {
 	QueryGraphById(ctx context.Context, graphId string, level enums.GraphLevel) (*model.Graph, error)
 	QueryRelatedGraphIds(ctx context.Context, graphId string) []string
+	GetGraphNodeByIds(ctx context.Context, nodeIds []string) (map[string]*model.GraphNode, error)
+	QueryFeederConnectionTopology(ctx context.Context, feederId string) (*model.Graph, error)
 }
 
 type topoToolBoxSrv struct {
@@ -75,13 +77,6 @@ func (s *topoToolBoxSrv) QueryGraphById(ctx context.Context, graphId string, lev
 	if err != nil {
 		return nil, err
 	}
-	// 获取开关设备
-	switchIds := make(map[string]struct{}, 0)
-	for node := range nodes {
-		if nodes[node].HasLabel("Switch") {
-			switchIds[nodes[node].ID] = struct{}{}
-		}
-	}
 
 	// (FILE)->(n:GRAPH_NODE)-[:Connect]->(m:GRAPH_NODE)
 	// m不一定存在于FILE中，而n一定存在于FILE中
@@ -108,6 +103,12 @@ func (s *topoToolBoxSrv) QueryGraphById(ctx context.Context, graphId string, lev
 		}
 	}
 	// 添加开关实时数据
+	switchIds := make(map[string]struct{}, 0)
+	for node := range nodes {
+		if nodes[node].HasLabel("Switch") {
+			switchIds[nodes[node].ID] = struct{}{}
+		}
+	}
 	queryTime = time.Now()
 	yxData, err := s.batchQueryDeviceYxData(switchIds, ":SwitchPos")
 	log.Debugf("batchQueryDeviceYxData 执行时间: %v", time.Since(queryTime))
@@ -325,6 +326,98 @@ func (s *topoToolBoxSrv) GetGraphNodeByIds(ctx context.Context, nodeIds []string
 	}
 
 	return nodeMap, nil
+}
+func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feederId string) (*model.Graph, error) {
+	// 首先查询馈线对应的主图ID
+	query := "MATCH(f:Feeder) WHERE f.id = $feederId\n" +
+		"RETURN f.mainFeederGraphId"
+	params := map[string]interface{}{"feederId": feederId}
+	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	if err != nil {
+		log.Errorf("查询馈线主图ID失败: %v", err)
+		return nil, err
+	}
+	var graphId string
+	if result.Next() {
+		record := result.Record()
+		graphIdValue, exists := record.Get("f.mainFeederGraphId")
+		if !exists {
+			return nil, fmt.Errorf("没有找到馈线对应的图id,馈线:%s", feederId)
+		}
+		if id, ok := graphIdValue.(string); ok {
+			graphId = id
+		} else {
+			return nil, fmt.Errorf("馈线主图ID不是期望的类型,馈线:%s", feederId)
+		}
+	} else {
+		return nil, fmt.Errorf("没有找到馈线对应的图id,馈线:%s", feederId)
+	}
+	query = "MATCH(f:FILE {id: $graphId}) WITH f as f \n" +
+		"MATCH(n)-[r:Connect]->(m:GRAPH_NODE)-[:FILE_TO]->(f) \n" +
+		"WHERE n.EquipmentContainer = $feederId OR n.EquipmentBelongtoFeeder = $feederId \n" +
+		// 联络开关需要保留,即使不是本馈线上的
+		"OR((n.type = 'Breaker' OR n.type ='LoadBreakSwitch') AND n.normalOpen = 'true')\n" +
+		// 加上出线开关、站内母线
+		// 母线会与其他的馈线相交，因此与母线相连的节点可能不属于馈线下的
+		"OR((n.type = 'Breaker' OR n.type ='BusbarSection')\n" +
+		"   AND n.EquipmentContainer STARTS WITH 'PD_30000000_')\n" +
+		"RETURN n.id,m.id"
+	params = map[string]interface{}{"feederId": feederId, "graphId": graphId}
+	result, err = s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	if err != nil {
+		log.Errorf("查询馈线连接拓扑失败: %v", err)
+		return nil, err
+	}
+
+	adjacencyMap := make(map[string]map[string]struct{})
+	for result.Next() {
+		record := result.Record()
+		id1Value, _ := record.Get("n.id")
+		id2Value, _ := record.Get("m.id")
+
+		id1, _ := id1Value.(string)
+		id2, _ := id2Value.(string)
+
+		// 初始化map如果不存在
+		if _, exists := adjacencyMap[id1]; !exists {
+			adjacencyMap[id1] = make(map[string]struct{})
+		}
+		if _, exists := adjacencyMap[id2]; !exists {
+			adjacencyMap[id2] = make(map[string]struct{})
+		}
+
+		// 添加双向连接
+		adjacencyMap[id1][id2] = struct{}{}
+		adjacencyMap[id2][id1] = struct{}{}
+	}
+
+	// 获取节点ID列表
+	nodeIds := make([]string, 0, len(adjacencyMap))
+	for nodeId := range adjacencyMap {
+		nodeIds = append(nodeIds, nodeId)
+	}
+
+	// 获取节点信息
+	nodeMap, err := s.GetGraphNodeByIds(ctx, nodeIds)
+	if err != nil {
+		log.Errorf("获取馈线节点信息失败: %v", err)
+		return nil, err
+	}
+	// 添加开关实时数据
+	switchIds := make(map[string]struct{}, 0)
+	for node := range nodeMap {
+		if nodeMap[node].HasLabel("Switch") {
+			switchIds[nodeMap[node].ID] = struct{}{}
+		}
+	}
+	yxData, err := s.batchQueryDeviceYxData(switchIds, ":SwitchPos")
+	graph := &model.Graph{
+		GraphID:       graphId,
+		GraphNodes:    nodeMap,
+		AdjacencyList: adjacencyMap,
+	}
+	graph.UpdateSwitchNodeYxData(yxData)
+	return graph, nil
 }
 
 // QueryAllConductiveEquipmentNodeIds 获取所有的导电设备节点ID
