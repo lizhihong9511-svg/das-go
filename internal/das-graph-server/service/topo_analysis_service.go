@@ -26,6 +26,7 @@ type TopoAnalysisService interface {
 	GetFeederSupplyRangeColorByDeviceId(ctx context.Context, deviceId string) ([]*api.NodeDTO, error)
 	GetPowerSupplyRangeColor(ctx context.Context, graphId string, stationId string) ([]*api.NodeDTO, error)
 	QueryOutputSwitchByFeeder(ctx context.Context, feederId string) (*api.NodeDTO, error)
+	GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -626,4 +627,8 @@ func (t *topoAnalysisService) QueryOutputSwitchByFeeder(ctx context.Context, fee
 	}
 
 	return nil, errors.WithCode(code.ErrBusinessCode, "未找到馈线%s的出线开关", feederId)
+}
+
+func (t *topoAnalysisService) GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error) {
+	return nil, nil
 }

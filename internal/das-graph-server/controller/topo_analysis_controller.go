@@ -25,6 +25,8 @@ func InstallTopoAnalysisRouter(router *gin.Engine) {
 
 	// 原故障服务
 	router.GET("/fault/queryOutputSwitchByFeederId", topoCtrl.queryOutputSwitchByFeederId)
+	// 方式切换
+	router.GET("/gda/getRunMode", topoCtrl.getRunMode)
 }
 
 type topoController struct {
@@ -244,6 +246,14 @@ func (c *topoController) queryOutputSwitchByFeederId(ctx *gin.Context) {
 	response.WriteDasResponse(ctx, nil, result)
 }
 
+func (c *topoController) getRunMode(ctx *gin.Context) {
+	result, err := c.srv.TopoAnalysisService().GetRunMode(ctx, ctx.Query("graphId"))
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
 func newTopoController(srv *service.Service) *topoController {
 	return &topoController{srv: srv}
 }
