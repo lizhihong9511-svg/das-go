@@ -25,6 +25,7 @@ type TopoAnalysisService interface {
 	GetSubstationList(ctx context.Context, fileName string) ([]*api.NodeDTO, error)
 	GetFeederSupplyRangeColorByDeviceId(ctx context.Context, deviceId string) ([]*api.NodeDTO, error)
 	GetPowerSupplyRangeColor(ctx context.Context, graphId string, stationId string) ([]*api.NodeDTO, error)
+	QueryOutputSwitchByFeeder(ctx context.Context, feederId string) (*api.NodeDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -437,54 +438,113 @@ func (t *topoAnalysisService) GetSubstationList(ctx context.Context, fileName st
 	return nodes, nil
 }
 
+// 根据设备id查找馈线id
+func (t *topoAnalysisService) resolveFeederByDeviceId(ctx context.Context, deviceId string) (string, error) {
+	nodes, err := t.srv.TopoToolbox().GetGraphNodeByIds(ctx, []string{deviceId})
+	if err != nil {
+		return "", err
+	}
+	if nodes[deviceId] == nil {
+		return "", errors.WithCode(code.ErrBusinessCode, "模型中找不到id为%s的设备", deviceId)
+	}
+	node := nodes[deviceId]
+	feederId := node.GetProperty("EquipmentBelongtoFeeder")
+	if feederId == "" {
+		// 校验上级单元是不是馈线类型
+		feederId = node.GetProperty("EquipmentContainer")
+		nodes, err = t.srv.TopoToolbox().GetGraphNodeByIds(ctx, []string{feederId})
+		if err != nil {
+			return "", err
+		}
+		if nodes[feederId] == nil || nodes[feederId].Type != "Feeder" {
+			return "", errors.WithCode(code.ErrBusinessCode, "设备[%s]的上级单元[%s]不是馈线(Feeder)类型", deviceId, feederId)
+		}
+	}
+	if feederId == "" {
+		return "", errors.WithCode(code.ErrBusinessCode, "设备[%s]无上级馈线单元(EquipmentBelongtoFeeder 或 EquipmentContainer)", deviceId)
+	}
+	return feederId, nil
+}
 func (t *topoAnalysisService) GetFeederSupplyRangeColorByDeviceId(ctx context.Context, deviceId string) ([]*api.NodeDTO, error) {
 	var result = make([]*api.NodeDTO, 0)
-	query := "MATCH(n:GRAPH_NODE {id: $id}) RETURN n"
-	records, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": deviceId}, nil)
+	feederId, err := t.resolveFeederByDeviceId(ctx, deviceId)
 	if err != nil {
 		return nil, err
 	}
-	var n interface{}
-	if records.Next() {
-		n, _ = records.Record().Get("n")
-	} else {
-		return nil, errors.WithCode(code.ErrBusinessCode, "模型中找不到id为%s的设备", deviceId)
-	}
-	node, _ := n.(*falkordb.Node)
-	queryFormat := "MATCH (n:ConductingEquipment) WHERE n.EquipmentBelongtoFeeder = $id OR n.EquipmentContainer = $id OPTIONAL MATCH (n)-[:Connect]->(:ConnectivityNode)-[:Connect]->(m:Junction) RETURN n,m"
-	feederId := node.GetProperty("EquipmentBelongtoFeeder")
-	containerId := node.GetProperty("EquipmentContainer")
-	var params map[string]interface{}
-	if feederId != nil {
-		params = map[string]interface{}{"id": feederId}
-	} else if containerId != nil {
-		query = "MATCH(n:Feeder {id: $id}) RETURN n"
-		records, err = t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": containerId}, nil)
-		if err != nil {
-			return nil, err
-		}
-		if records.Empty() {
-			return nil, errors.WithCode(code.ErrBusinessCode, "id为%s的设备上级单元不是馈线类型", deviceId)
-		}
-		params = map[string]interface{}{"id": containerId}
-	}
-	records, err = t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(queryFormat, params, nil)
+	graph, err := t.srv.TopoToolbox().QueryFeederConnectionTopology(ctx, feederId)
 	if err != nil {
 		return nil, err
 	}
-	for records.Next() {
-		n, _ = records.Record().Get("n")
-		gNode, err := convertToGraphNode(n)
-		if err != nil {
-			return nil, err
+	// 3. 获取出线开关
+	var outputSwitch *model.GraphNode
+	for _, node := range graph.GraphNodes {
+		if node.IsOutputSwitch() {
+			outputSwitch = node
+			break
 		}
-		nodeDTO := &api.NodeDTO{
-			ID:   gNode.ID,
-			Name: gNode.Name,
-			Type: gNode.Type,
-			MRID: gNode.GetProperty("mRID"),
+	}
+	if outputSwitch == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "馈线%s无出线开关", feederId)
+	}
+	// 连通性判断：从出线开关开始BFS，遇到断开的开关停止
+	visited := make(map[*model.GraphNode]bool)
+	var queue []*model.GraphNode
+
+	// 初始化队列
+	if outputSwitch.IsClosed() {
+		queue = append(queue, outputSwitch)
+		visited[outputSwitch] = true
+	}
+
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+
+		// 获取当前节点的邻居节点
+		neighbors, exists := graph.AdjacencyList[current.ID]
+		if !exists || len(neighbors) == 0 {
+			continue
 		}
-		result = append(result, nodeDTO)
+
+		for neighborId := range neighbors {
+			neighborNode := graph.GraphNodes[neighborId]
+			if neighborNode == nil {
+				continue
+			}
+
+			// 如果已经访问过，跳过
+			if visited[neighborNode] {
+				continue
+			}
+
+			// 关键逻辑：如果邻居节点是断开的开关，则不加入队列（停止传播）
+			if !neighborNode.IsClosed() {
+				continue
+			}
+
+			// 如果邻居是闭合的，加入队列和访问集合
+			visited[neighborNode] = true
+			queue = append(queue, neighborNode)
+		}
+	}
+
+	// 【补充站内母线节点】
+	// 从 graph 中获取所有节点，筛选出是电源点（站内母线）的节点，加入 visited 集合
+	for _, node := range graph.GraphNodes {
+		if node.IsPowerSource() {
+			visited[node] = true
+		}
+	}
+
+	// 转换为 DTO 并返回
+	for node := range visited {
+		dto := &api.NodeDTO{
+			ID:   node.ID,
+			Name: node.Name,
+			Type: node.Type,
+			MRID: node.GetProperty("mRID"),
+		}
+		result = append(result, dto)
 	}
 	return result, nil
 }
@@ -533,4 +593,37 @@ func (t *topoAnalysisService) GetPowerSupplyRangeColor(ctx context.Context, grap
 		}
 	}
 	return result, nil
+}
+func (t *topoAnalysisService) QueryOutputSwitchByFeeder(ctx context.Context, feederId string) (*api.NodeDTO, error) {
+	_ = ctx
+	query := "MATCH (a:ACLineSegment{EquipmentContainer:$feederId})-[:Connect]->(:ConnectivityNode)-[:Connect]->(b:Breaker{PSRType:'PD_30500000'})\n" +
+		"WHERE b.EquipmentContainer STARTS WITH 'PD_30000000_' RETURN b"
+	params := map[string]interface{}{"feederId": feederId}
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	for result.Next() {
+		record := result.Record()
+		nodeValue, exists := record.Get("b")
+		if !exists {
+			continue
+		}
+
+		node, err := convertToGraphNode(nodeValue)
+		if err != nil {
+			log.Errorf("转换节点数据失败: %v", err)
+			continue
+		}
+
+		return &api.NodeDTO{
+			ID:   node.ID,
+			Name: node.Name,
+			Type: node.Type,
+			MRID: node.GetProperty("mRID"),
+		}, nil
+	}
+
+	return nil, errors.WithCode(code.ErrBusinessCode, "未找到馈线%s的出线开关", feederId)
 }

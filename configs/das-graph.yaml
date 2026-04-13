@@ -15,7 +15,7 @@ insecure:
   bind-port: 10800 # 提供非安全认证的监听端口，默认为 8080
 
 falkordb:
-  addr: ${FalkorDB_HOST:192.168.52.189}:${FalkorDB_PORT:16380}
+  addr: ${FalkorDB_HOST:192.168.59.161}:${FalkorDB_PORT:16380}
   username: ""
   password: GD5TKExU#Iu2wXm0
 
@@ -23,7 +23,7 @@ falkordb:
 # 关系型数据库配置
 database:
   database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-  host: ${DM_HOST:192.168.52.189}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+  host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
   username: SYSDBA # MySQL 用户名(建议授权最小权限集)
   password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
   database: das_topo_hb # 系统所用的数据库名
@@ -36,8 +36,8 @@ database:
 # Redis 配置
 redis:
   enable: true  # 是否开启
-  host: ${REDIS_HOST:192.168.52.189} # redis 地址，默认 127.0.0.1:6379
-  port: ${REDIS_PORT:16379} # redis 端口，默认 6379
+  host: ${REDIS_HOST:192.168.59.161} # redis 地址，默认 127.0.0.1:6379
+  port: ${REDIS_PORT:6379} # redis 端口，默认 6379
   password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1} # redis 密码(无密码则为空
   username: ""# redis 登录用户名(无用户名则为空)
   database: 0 # redis 数据库
@@ -46,7 +46,7 @@ redis:
 mqtt:
   username: platform
   password: ${EMQX_PASSWORD:wW9xziO@0#IsaW1Q}
-  url: tcp://${EMQX_HOST:192.168.52.189}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.59.161}:${EMQX_PORT:1883}
   sender:
     clientId: das-go-server-mqttProducer
   receiver:

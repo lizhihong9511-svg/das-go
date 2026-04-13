@@ -10,16 +10,21 @@ import (
 
 func InstallTopoAnalysisRouter(router *gin.Engine) {
 	topoCtrl := newTopoController(service.NewService())
+	// 原着色服务
 	router.GET("/color/islandColor", topoCtrl.islandColor)
 	router.GET("/color/powerTrace", topoCtrl.powerTrace)
 	router.GET("/color/getSubstationList", topoCtrl.getSubstationList)
 	router.GET("/color/getFeederSupplyRangeColorByDeviceId", topoCtrl.getFeederSupplyRangeColorByDeviceId)
 	router.GET("/color/getPowerSupplyRangeColor", topoCtrl.getPowerSupplyRangeColor)
 
+	// 原图形服务
 	router.GET("/graph/getBaseVoltageMap", topoCtrl.getBaseVoltageMap)
 	router.GET("/graph/getPSRTypeMap", topoCtrl.getPSRTypeMap)
 	router.GET("/graph/getEquipmentContainerMap", topoCtrl.getEquipmentContainerMap)
 	router.GET("/graph/queryNode", topoCtrl.queryNode)
+
+	// 原故障服务
+	router.GET("/fault/queryOutputSwitchByFeederId", topoCtrl.queryOutputSwitchByFeederId)
 }
 
 type topoController struct {
@@ -97,7 +102,7 @@ func (c *topoController) getPSRTypeMap(ctx *gin.Context) {
 // @Tags 拓扑分析服务
 // @Accept json
 // @Produce json
-// @Success 200 {object} response.DasResponse{data=map[string]api.EquipmentContainerDTO}
+// @Success 200 {object} response.DasResponse{data=map[string]interface{}}
 // @Failure 400 {object} response.DasResponse
 // @Router /graph/getEquipmentContainerMap [get]
 func (c *topoController) getEquipmentContainerMap(ctx *gin.Context) {
@@ -220,6 +225,25 @@ func (c *topoController) getPowerSupplyRangeColor(ctx *gin.Context) {
 	}
 	response.WriteDasResponse(ctx, nil, result)
 }
+
+// @Summary 根据馈线ID查询出线开关
+// @Description 根据馈线ID查询其对应的出线开关信息
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param feederId query string true "馈线ID"
+// @Success 200 {object} response.DasResponse{data=[]api.NodeDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /fault/queryOutputSwitchByFeederId [get]
+func (c *topoController) queryOutputSwitchByFeederId(ctx *gin.Context) {
+	result, err := c.srv.TopoAnalysisService().QueryOutputSwitchByFeeder(ctx, ctx.Query("feederId"))
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
 func newTopoController(srv *service.Service) *topoController {
 	return &topoController{srv: srv}
 }
