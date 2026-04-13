@@ -27,6 +27,7 @@ type Factory interface {
 	EquipmentSmallTypeRepository() EquipmentSmallTypeRepository
 	BasicAlarmRepository() BasicAlarmRepository
 	HistoryAlarmRepository() HistoryAlarmRepository
+	RingAlarmRepository() RingAlarmRepository
 }
 
 // Client 返回仓库层实例

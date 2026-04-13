@@ -148,3 +148,7 @@ func (ds *datastore) BasicAlarmRepository() store.BasicAlarmRepository {
 func (ds *datastore) HistoryAlarmRepository() store.HistoryAlarmRepository {
 	return NewHistoryAlarmRepository(ds)
 }
+
+func (ds *datastore) RingAlarmRepository() store.RingAlarmRepository {
+	return NewRingAlarmRepository(ds)
+}
