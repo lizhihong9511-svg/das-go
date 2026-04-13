@@ -225,7 +225,7 @@ func (s *topoGraphService) BatchImport(ctx context.Context, req *api.BatchImport
 			}
 			// 创建新的记录
 			if graphEntity == nil {
-				graphEntity := &ttopograph.TTopoGraph{
+				graphEntity = &ttopograph.TTopoGraph{
 					GraphName:      graphName,
 					DirectoryID:    converter.Int64Ptr(req.DirectoryID),
 					DelTag:         converter.IntPtr(0),
