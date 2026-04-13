@@ -25,6 +25,7 @@ type TopoAnalysisService interface {
 	GetSubstationList(ctx context.Context, fileName string) ([]*api.NodeDTO, error)
 	GetFeederSupplyRangeColorByDeviceId(ctx context.Context, deviceId string) ([]*api.NodeDTO, error)
 	GetPowerSupplyRangeColor(ctx context.Context, graphId string, stationId string) ([]*api.NodeDTO, error)
+	QueryOutputSwitchByFeeder(ctx context.Context, feederId string) (*api.NodeDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -592,4 +593,37 @@ func (t *topoAnalysisService) GetPowerSupplyRangeColor(ctx context.Context, grap
 		}
 	}
 	return result, nil
+}
+func (t *topoAnalysisService) QueryOutputSwitchByFeeder(ctx context.Context, feederId string) (*api.NodeDTO, error) {
+	_ = ctx
+	query := "MATCH (a:ACLineSegment{EquipmentContainer:$feederId})-[:Connect]->(:ConnectivityNode)-[:Connect]->(b:Breaker{PSRType:'PD_30500000'})\n" +
+		"WHERE b.EquipmentContainer STARTS WITH 'PD_30000000_' RETURN b"
+	params := map[string]interface{}{"feederId": feederId}
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	for result.Next() {
+		record := result.Record()
+		nodeValue, exists := record.Get("b")
+		if !exists {
+			continue
+		}
+
+		node, err := convertToGraphNode(nodeValue)
+		if err != nil {
+			log.Errorf("转换节点数据失败: %v", err)
+			continue
+		}
+
+		return &api.NodeDTO{
+			ID:   node.ID,
+			Name: node.Name,
+			Type: node.Type,
+			MRID: node.GetProperty("mRID"),
+		}, nil
+	}
+
+	return nil, errors.WithCode(code.ErrBusinessCode, "未找到馈线%s的出线开关", feederId)
 }
