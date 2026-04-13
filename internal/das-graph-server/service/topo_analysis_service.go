@@ -483,7 +483,7 @@ func (t *topoAnalysisService) GetFeederSupplyRangeColorByDeviceId(ctx context.Co
 		}
 	}
 	if outputSwitch == nil {
-		return nil, fmt.Errorf("馈线%s无出线开关", feederId)
+		return nil, errors.WithCode(code.ErrBusinessCode, "馈线%s无出线开关", feederId)
 	}
 	// 连通性判断：从出线开关开始BFS，遇到断开的开关停止
 	visited := make(map[*model.GraphNode]bool)

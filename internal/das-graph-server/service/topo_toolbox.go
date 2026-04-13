@@ -330,7 +330,7 @@ func (s *topoToolBoxSrv) GetGraphNodeByIds(ctx context.Context, nodeIds []string
 func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feederId string) (*model.Graph, error) {
 	// 首先查询馈线对应的主图ID
 	query := "MATCH(f:Feeder) WHERE f.id = $feederId\n" +
-		"RETURN f.mainFeederGraphId"
+		"RETURN f.mainFeederGraphId, f.fileName"
 	params := map[string]interface{}{"feederId": feederId}
 	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
 	if err != nil {
@@ -340,16 +340,18 @@ func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feed
 	var graphId string
 	if result.Next() {
 		record := result.Record()
-		graphIdValue, exists := record.Get("f.mainFeederGraphId")
-		if !exists {
-			return nil, fmt.Errorf("没有找到馈线对应的图id,馈线:%s", feederId)
-		}
+		graphIdValue, _ := record.Get("f.mainFeederGraphId")
+		fileNameValue, _ := record.Get("f.fileName")
 		if id, ok := graphIdValue.(string); ok {
 			graphId = id
-		} else {
-			return nil, fmt.Errorf("馈线主图ID不是期望的类型,馈线:%s", feederId)
+		} else if id, ok = fileNameValue.(string); ok {
+			// 没有找到 mainFeederGraphId,但是fileName只有一个图ID
+			if strings.Index(id, FileNameDelimiter) == -1 {
+				graphId = id
+			}
 		}
-	} else {
+	}
+	if graphId == "" {
 		return nil, fmt.Errorf("没有找到馈线对应的图id,馈线:%s", feederId)
 	}
 	query = "MATCH(f:FILE {id: $graphId}) WITH f as f \n" +
