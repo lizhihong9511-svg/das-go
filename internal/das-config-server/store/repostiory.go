@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
@@ -13,6 +14,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_ring_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
@@ -167,4 +169,10 @@ type HistoryAlarmRepository interface {
 	GetRealTimeAlarmTotal(c *gin.Context, mrid string, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp int64) (*api.RealAlarmTotal, error)
 	QueryHistoryAlarmByDeviceMrid(c *gin.Context, deviceMridList []string, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
 	QueryHistoryAlarmListByFeederId(c *gin.Context, feederId, beginTime, endTime string) ([]*t_history_alarm.THistoryAlarm, error)
+}
+
+type RingAlarmRepository interface {
+	Page(c *gin.Context, stationMridList []string, stationMrid, feederMrid, keyword string, startTime, endTime int64, page int64, rows int64) ([]*t_ring_alarm.TRingAlarm, int64, error)
+	// Create 创建合环告警记录
+	Create(c *gin.Context, ringAlarm *t_ring_alarm.TRingAlarm) error
 }

@@ -52,8 +52,8 @@ redis:
 # mqtt配置
 mqtt:
   username: admin
-  password: Unitech@1998
-  url: tcp://192.168.44.148:1883
+  password: wW9xziO@0#IsaW1Q
+  url: tcp://192.168.52.216:11883
   sender:
     clientId: das-go-server-mqttProducer
   receiver:
