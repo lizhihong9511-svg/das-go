@@ -14,6 +14,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_ring_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
@@ -175,4 +176,23 @@ type RingAlarmRepository interface {
 	Page(c *gin.Context, stationMridList []string, stationMrid, feederMrid, keyword string, startTime, endTime int64, page int64, rows int64) ([]*t_ring_alarm.TRingAlarm, int64, error)
 	// Create 创建合环告警记录
 	Create(c *gin.Context, ringAlarm *t_ring_alarm.TRingAlarm) error
+}
+
+type IntelligentAlarmRuleRepository interface {
+	// Page 分页查询智能告警规则
+	Page(c *gin.Context, page, rows int64) ([]*t_intelligent_alarm_rule.TIntelligentAlarmRule, int64, error)
+	// GetByID 根据ID查询规则
+	GetByID(c *gin.Context, id string) (*t_intelligent_alarm_rule.TIntelligentAlarmRule, error)
+	// ListByAlarmTypeAndDeviceType 根据告警类型和设备类型查询规则列表
+	ListByAlarmTypeAndDeviceType(c *gin.Context, alarmType string, deviceType int) ([]*t_intelligent_alarm_rule.TIntelligentAlarmRule, error)
+	// Create 创建规则
+	Create(c *gin.Context, rule *t_intelligent_alarm_rule.TIntelligentAlarmRule) error
+	// Update 更新规则
+	Update(c *gin.Context, rule *t_intelligent_alarm_rule.TIntelligentAlarmRule) error
+	// SaveOrUpdate 保存或更新规则
+	SaveOrUpdate(c *gin.Context, rule *t_intelligent_alarm_rule.TIntelligentAlarmRule) error
+	// Delete 删除规则
+	Delete(c *gin.Context, id string) error
+	// BatchDelete 批量删除规则
+	BatchDelete(c *gin.Context, ids []string) error
 }

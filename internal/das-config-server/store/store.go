@@ -28,6 +28,7 @@ type Factory interface {
 	BasicAlarmRepository() BasicAlarmRepository
 	HistoryAlarmRepository() HistoryAlarmRepository
 	RingAlarmRepository() RingAlarmRepository
+	IntelligentAlarmRuleRepository() IntelligentAlarmRuleRepository
 }
 
 // Client 返回仓库层实例

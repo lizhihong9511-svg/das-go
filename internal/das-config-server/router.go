@@ -34,6 +34,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallBasicAlarmRouter(g)
 	controller.InstallHistoryAlarmRouter(g)
 	controller.InstallRingAlarmRouter(g)
+	controller.InstallIntelligentAlarmRuleRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {
