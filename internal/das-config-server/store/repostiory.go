@@ -173,4 +173,6 @@ type HistoryAlarmRepository interface {
 
 type RingAlarmRepository interface {
 	Page(c *gin.Context, stationMridList []string, stationMrid, feederMrid, keyword string, startTime, endTime int64, page int64, rows int64) ([]*t_ring_alarm.TRingAlarm, int64, error)
+	// Create 创建合环告警记录
+	Create(c *gin.Context, ringAlarm *t_ring_alarm.TRingAlarm) error
 }

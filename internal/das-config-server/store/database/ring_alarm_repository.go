@@ -73,3 +73,11 @@ func (r *ringAlarmRepository) Page(c *gin.Context, stationMridList []string, sta
 
 	return records, total, nil
 }
+
+// Create 创建合环告警记录
+func (r *ringAlarmRepository) Create(c *gin.Context, ringAlarm *t_ring_alarm.TRingAlarm) error {
+	if err := r.db.WithContext(c).Create(ringAlarm).Error; err != nil {
+		return fmt.Errorf("创建合环告警记录失败: %w", err)
+	}
+	return nil
+}
