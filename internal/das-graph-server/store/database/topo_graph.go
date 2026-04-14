@@ -51,7 +51,7 @@ func (r *topoGraphRepository) Page(ctx context.Context, filter *api.TopoGraphReq
 		query = query.Where("graph_status = ?", filter.GraphStatus)
 	}
 	if filter.GraphName != nil && *filter.GraphName != "" {
-		query = query.Where("graph_name LIKE ?", "%"+*filter.DirectoryID+"%")
+		query = query.Where("graph_name LIKE ?", "%"+*filter.GraphName+"%")
 	}
 	if len(directoryIds) != 0 {
 		// 该目录下的所有子目录
