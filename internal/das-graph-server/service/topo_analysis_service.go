@@ -637,7 +637,7 @@ func (t *topoAnalysisService) GetRunMode(ctx context.Context, graphId string) (*
 	// 找出所有的电源点
 	powerNodes := make([]*model.GraphNode, 0)
 	for _, node := range graph.GraphNodes {
-		if node.IsPowerSource() || node.Type == "SynchronousMachine" {
+		if node.Type == "SynchronousMachine" {
 			powerNodes = append(powerNodes, node)
 		}
 	}
@@ -727,7 +727,7 @@ func (t *topoAnalysisService) GetRunMode(ctx context.Context, graphId string) (*
 		}
 	}
 	// 处理交流联网的场景
-	xlgd := calculateLinePowerSupply(allPowerPaths, orderedSwitchIds)
+	xlgd := t.calculateLinePowerSupply(allPowerPaths, orderedSwitchIds)
 	return &api.RunModeDTO{Dlyx: dlyx, Kgs: kgs, Xlgd: xlgd}, nil
 }
 
@@ -768,7 +768,29 @@ func (t *topoAnalysisService) getBfsOrderedSwitches(graph *model.Graph, startNod
 }
 
 // calculateLinePowerSupply 计算各线路供电时的开关状态
-func calculateLinePowerSupply(allPowerPaths [][]*model.GraphNode, orderedSwitchIds []string) []*api.LinePowerSupply {
+func (t *topoAnalysisService) calculateLinePowerSupply(allPowerPaths [][]*model.GraphNode, orderedSwitchIds []string) []*api.LinePowerSupply {
+	var refMap = make(map[string]string)
+	var refIds = make(map[string]struct{})
+	for _, path := range allPowerPaths {
+		for _, n := range path {
+			containerId := n.GetProperty("EquipmentContainer")
+			feederId := n.GetProperty("EquipmentBelongtoFeeder")
+			refIds[feederId] = struct{}{}
+			refIds[containerId] = struct{}{}
+		}
+	}
+	var ids = make([]string, 0)
+	for refId := range refIds {
+		ids = append(ids, refId)
+	}
+	nodes, err := t.srv.TopoToolbox().GetGraphNodeByIds(context.Background(), ids)
+	if err == nil {
+		for _, node := range nodes {
+			refMap[node.ID] = node.Name
+		}
+	} else {
+		log.Errorf("获取引用节点数据失败: %v", err)
+	}
 	var xlgd []*api.LinePowerSupply
 	for pathIdx, path := range allPowerPaths {
 		// 初始化所有开关为闭合状态
@@ -808,9 +830,16 @@ func calculateLinePowerSupply(allPowerPaths [][]*model.GraphNode, orderedSwitchI
 				}
 			}
 		}
-
+		// 线路名称优先获取EquipmentBelongtoFeeder，其次EquipmentContainer，最后获取节点名称
+		lineName := refMap[path[0].GetProperty("EquipmentBelongtoFeeder")]
+		if lineName == "" {
+			lineName = refMap[path[0].GetProperty("EquipmentContainer")]
+		}
+		if lineName == "" {
+			lineName = path[0].Name
+		}
 		line := api.LinePowerSupply{
-			Line:   path[0].Name,
+			Line:   lineName,
 			Status: status,
 		}
 		xlgd = append(xlgd, &line)
