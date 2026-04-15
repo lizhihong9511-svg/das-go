@@ -9,9 +9,9 @@ const (
 	// NormDatePattern 标准日期格式 yyyy-MM-dd
 	NormDatePattern = "yyyy-MM-dd"
 	// NormDateTimePattern 标准日期时间格式 yyyy-MM-dd HH:mm:ss
-	NormDateTimePattern = "yyyy-MM-dd HH:mm:ss"
+	NormDateTimePattern = "2006/01/02 15:04:05"
 	// NormDateTimeMsPattern 标准日期时间毫秒格式 yyyy-MM-dd HH:mm:ss.SSS
-	NormDateTimeMsPattern = "yyyy-MM-dd HH:mm:ss.SSS"
+	NormDateTimeMsPattern = "2006/01/02 15:04:05.000"
 )
 
 // CommonDateUtil 通用日期工具类
