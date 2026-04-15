@@ -48,9 +48,9 @@ mqtt:
   password: ${EMQX_PASSWORD:wW9xziO@0#IsaW1Q}
   url: tcp://${EMQX_HOST:192.168.59.161}:${EMQX_PORT:1883}
   sender:
-    clientId: das-go-server-mqttProducer
+    clientId: das-graph-server-mqttProducer
   receiver:
-    clientId: das-go-server-mqttReceiver
+    clientId: das-graph-server-mqttReceiver
 
 log:
   name: das-go # Logger的名字

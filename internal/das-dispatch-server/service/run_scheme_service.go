@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	dasclient "git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 )
@@ -26,14 +27,75 @@ func newRunSchemeService() RunSchemeService {
 
 // GetRunScheme 获取线路运行方案
 func (s *runSchemeService) GetRunScheme(ctx context.Context, token string, graphId string) (*api.RunSchemeDto, error) {
-	// TODO: 调用外部接口获取运行方案
-	// 示例：调用 yfkAdapter 或其他服务接口
-	// scheme, err := s.yfkAdapter.GetRunScheme(ctx, token, graphId)
+	mode, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().GetRunMode(graphId)
+	if err != nil {
+		return nil, err
+	}
 
+	var topoDevices = make([]*api.RunSchemeDevice, 0)
+	for _, device := range mode.Kgs {
+		topoDevices = append(topoDevices, &api.RunSchemeDevice{
+			DevID:   device.ID,
+			DevName: device.Name,
+			Status:  device.Status,
+		})
+	}
+	var topoLines = make([]*api.RunSchemeLine, 0)
+	for _, linePowerSupply := range mode.Xlgd {
+		line := &api.RunSchemeLine{
+			LineName:            linePowerSupply.Line,
+			MainPowerSupplyName: linePowerSupply.Line,
+			RunMode:             "AC_NETWORK",
+			Invest:              "QUIT",
+		}
+		var tmpDevices []*api.RunSchemeDevice
+		for idx, devsDTO := range mode.Kgs {
+			tmpDev := &api.RunSchemeDevice{
+				DevID:   devsDTO.MRID,
+				DevName: devsDTO.Name,
+			}
+			if idx < len(linePowerSupply.Status) {
+				tmpDev.Status = linePowerSupply.Status[idx]
+			} else {
+				tmpDev.Status = 0 // 默认状态
+			}
+			tmpDevices = append(tmpDevices, tmpDev)
+		}
+		line.Devices = tmpDevices
+		topoLines = append(topoLines, line)
+	}
+	// 处理独立运行线路
+	dlyx := &api.RunSchemeLine{
+		Invest:              "QUIT",
+		RunMode:             "INDEPENDENT", // 假设这是枚举值对应的字符串
+		LineName:            "独立运行",
+		MainPowerSupplyName: "独立运行",
+	}
+
+	var dlyxDevices []*api.RunSchemeDevice
+	for idx, devsDTO := range mode.Kgs {
+		dlyxDev := &api.RunSchemeDevice{
+			DevID:   devsDTO.MRID,
+			DevName: devsDTO.Name,
+		}
+		if idx < len(mode.Dlyx) {
+			dlyxDev.Status = mode.Dlyx[idx]
+		} else {
+			dlyxDev.Status = 0 // 默认状态
+		}
+		dlyxDevices = append(dlyxDevices, dlyxDev)
+	}
+	dlyx.Devices = dlyxDevices
+	topoLines = append(topoLines, dlyx)
+
+	// 设置第一条线路为投入状态
+	if len(topoLines) > 0 {
+		topoLines[0].Invest = "INPUT"
+	}
 	// 模拟返回数据
 	dto := &api.RunSchemeDto{
-		TopoDevices: make([]*api.RunSchemeDevice, 0),
-		Lines:       make([]*api.RunSchemeLine, 0),
+		TopoDevices: topoDevices,
+		Lines:       topoLines,
 	}
 
 	return dto, nil

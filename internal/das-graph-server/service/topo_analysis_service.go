@@ -630,5 +630,190 @@ func (t *topoAnalysisService) QueryOutputSwitchByFeeder(ctx context.Context, fee
 }
 
 func (t *topoAnalysisService) GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error) {
-	return nil, nil
+	graph, err := t.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelOne)
+	if err != nil {
+		return nil, err
+	}
+	// 找出所有的电源点
+	powerNodes := make([]*model.GraphNode, 0)
+	for _, node := range graph.GraphNodes {
+		if node.IsPowerSource() || node.Type == "SynchronousMachine" {
+			powerNodes = append(powerNodes, node)
+		}
+	}
+	if len(powerNodes) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图中无电源点")
+	}
+	// 从电源点开始进行最短路径搜索，直到遇到变压器(遇到台区了)
+	var allPowerPaths [][]*model.GraphNode
+	for _, startNode := range powerNodes {
+		path := graph.FindShortestPath(
+			startNode.ID,
+			nil,
+			func(node *model.GraphNode, path []*model.GraphNode) bool {
+				return node.Type == "PowerTransformer"
+			},
+			converter.IntPtr(200),
+		)
+		if path != nil {
+			// 路径上只留下Breaker节点
+			var filteredPath []*model.GraphNode
+			for _, node := range path {
+				if node.Type == "Breaker" { // 只保留开关类设备
+					filteredPath = append(filteredPath, node)
+				}
+			}
+
+			// 打印路径信息用于调试
+			log.Debugf("找到 %d 条供电路径:", len(allPowerPaths))
+			pathInfo := make([]string, 0)
+			for _, node := range path {
+				if node.Type != "ConnectivityNode" {
+					pathInfo = append(pathInfo, fmt.Sprintf("%s(%s)", node.Name, node.ID))
+				}
+			}
+			log.Debugf("路径: %s", strings.Join(pathInfo, " -> "))
+
+			allPowerPaths = append(allPowerPaths, filteredPath)
+		}
+	}
+	// 罗列出所有路径上的开关集合
+	switchSet := make(map[string]struct{})
+	for _, path := range allPowerPaths {
+		for _, node := range path {
+			if node.Type == "Breaker" {
+				switchSet[node.ID] = struct{}{}
+			}
+		}
+	}
+	// 创建一个有序的开关列表 ，从某一个电源点开始对图形进行BFS遍历，将遍历到的开关按顺序加入列表
+	orderedSwitchIds := t.getBfsOrderedSwitches(graph, powerNodes[0], switchSet)
+	kgs := make([]api.DevsDTO, 0)
+	for _, id := range orderedSwitchIds {
+		node := graph.GraphNodes[id]
+		status := 0
+		if node.IsClosed() {
+			status = 1
+		}
+		kgs = append(kgs, api.DevsDTO{
+			ID:     id,
+			MRID:   node.GetProperty("mRID"),
+			Name:   node.Name,
+			Type:   node.Type,
+			Status: status,
+		})
+	}
+	// 每条路径上的最后一个开关一定是离台区最近的一个开关，独立运行的时候，需要保证所有的这类开关都断开
+	var dlyx = make([]int, 0)
+	// 创建一个集合来存放所有路径上最后一个开关的ID
+	lastSwitchIds := make(map[string]bool)
+	for _, path := range allPowerPaths {
+		if len(path) > 0 {
+			// 获取每条路径上的最后一个开关
+			lastSwitch := path[len(path)-1]
+			lastSwitchIds[lastSwitch.ID] = true
+		}
+	}
+
+	// 根据orderedSwitchIds来复制开关状态
+	for _, switchId := range orderedSwitchIds {
+		node := graph.GraphNodes[switchId]
+		// 如果当前开关ID在任意一条路径的最后一个开关中，则设置为断开状态(0)，否则设置为闭合状态(1)
+		// 或者联络开关也需要断开
+		if lastSwitchIds[switchId] || node.IsLinkedSwitch() {
+			dlyx = append(dlyx, 0) // 路径上的最后一个开关，设置为断开
+		} else {
+			dlyx = append(dlyx, 1) // 其他开关，设置为闭合
+		}
+	}
+	// 处理交流联网的场景
+	xlgd := calculateLinePowerSupply(allPowerPaths, orderedSwitchIds)
+	return &api.RunModeDTO{Dlyx: dlyx, Kgs: kgs, Xlgd: xlgd}, nil
+}
+
+// getBfsOrderedSwitches 从指定电源点开始BFS遍历，返回switchSet中存在的开关的有序列表
+func (t *topoAnalysisService) getBfsOrderedSwitches(graph *model.Graph, startNode *model.GraphNode, switchSet map[string]struct{}) []string {
+	var orderedSwitchIds = make([]string, 0)
+	visited := make(map[string]bool)
+	queue := []*model.GraphNode{startNode}
+	visited[startNode.ID] = true
+
+	for len(queue) > 0 {
+		currentNode := queue[0]
+		queue = queue[1:]
+
+		// 如果当前节点在switchSet中存在，则将其ID添加到有序列表中
+		if _, exists := switchSet[currentNode.ID]; exists {
+			orderedSwitchIds = append(orderedSwitchIds, currentNode.ID)
+		}
+
+		// 获取当前节点的邻居节点
+		neighbors, exists := graph.AdjacencyList[currentNode.ID]
+		if !exists {
+			continue
+		}
+
+		for neighborID := range neighbors {
+			if !visited[neighborID] {
+				visited[neighborID] = true
+				neighborNode := graph.GraphNodes[neighborID]
+				if neighborNode != nil {
+					queue = append(queue, neighborNode)
+				}
+			}
+		}
+	}
+
+	return orderedSwitchIds
+}
+
+// calculateLinePowerSupply 计算各线路供电时的开关状态
+func calculateLinePowerSupply(allPowerPaths [][]*model.GraphNode, orderedSwitchIds []string) []*api.LinePowerSupply {
+	var xlgd []*api.LinePowerSupply
+	for pathIdx, path := range allPowerPaths {
+		// 初始化所有开关为闭合状态
+		status := make([]int, len(orderedSwitchIds))
+		for i := range status {
+			status[i] = 1
+		}
+		// 为了保证该线路独立供电，需要断开其他路径的关键开关
+		// 只断开那些会影响当前供电路径安全的关键开关
+		for otherPathIdx, otherPath := range allPowerPaths {
+			if otherPathIdx != pathIdx && len(otherPath) > 0 {
+				// 从后往前找，找到第一个不在当前路径中的开关，这个开关就是需要断开的关键开关
+				// 这样做是为了阻止其他路径的电流影响当前路径
+				for i := len(otherPath) - 1; i >= 0; i-- {
+					otherPathNode := otherPath[i]
+
+					// 检查这个节点是否在当前路径中
+					inCurrentPath := false
+					for _, pathNode := range path {
+						if pathNode.ID == otherPathNode.ID {
+							inCurrentPath = true
+							break
+						}
+					}
+
+					// 如果这个节点不在当前路径中，那么它就是需要断开的开关
+					if !inCurrentPath {
+						for idx, switchId := range orderedSwitchIds {
+							if switchId == otherPathNode.ID {
+								status[idx] = 0
+								break
+							}
+						}
+						// 找到后就跳出循环，因为只需要断开一个开关来阻止该路径
+						break
+					}
+				}
+			}
+		}
+
+		line := api.LinePowerSupply{
+			Line:   path[0].Name,
+			Status: status,
+		}
+		xlgd = append(xlgd, &line)
+	}
+	return xlgd
 }

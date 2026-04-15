@@ -28,7 +28,7 @@ type NodeDTO struct {
 // RunModeDTO 线路运行方式数据传输对象
 type RunModeDTO struct {
 	// Xlgd 线路供电运行方式
-	Xlgd []LinePowerSupply `json:"xlgd"`
+	Xlgd []*LinePowerSupply `json:"xlgd"`
 
 	// Dlyx 独立运行方式，所有开关的正常状态
 	Dlyx []int `json:"dlyx"`
