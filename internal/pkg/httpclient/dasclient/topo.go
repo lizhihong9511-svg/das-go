@@ -34,7 +34,7 @@ func NewDasGraphHttpClient() httpclient.DasGraphClient {
 }
 
 func (c *dasGraphClient) TopoAnalysisService() httpclient.TopoAnalysisService {
-	return c.TopoAnalysisService()
+	return c
 }
 
 func (c *dasGraphClient) GetRunMode(graphId string) (*api.RunModeDTO, error) {
