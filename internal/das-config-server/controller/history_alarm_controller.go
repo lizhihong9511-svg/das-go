@@ -31,10 +31,12 @@ func InstallHistoryAlarmRouter(router *gin.Engine) {
 	g.POST("/pageByMrids", historyAlarmCtrl.PageByMrids)
 	// 获取实时告警统计
 	g.GET("/realTimeAlarmTotal", historyAlarmCtrl.GetRealTimeAlarmTotal)
-	// 根据设备MRID列表分页查询
-	g.POST("/queryByDeviceMrid", historyAlarmCtrl.QueryHistoryAlarmByDeviceMrid)
+	// 查询历史告警BY设备mrids
+	g.POST("/queryHistoryAlarmByDeviceMrid", historyAlarmCtrl.QueryHistoryAlarmByDeviceMrid)
 	// 根据馈线ID查询
-	g.GET("/queryByFeederId", historyAlarmCtrl.QueryHistoryAlarmListByFeederId)
+	g.POST("/queryHistoryAlarmListByFeederId", historyAlarmCtrl.QueryHistoryAlarmListByFeederId)
+	// 通过条件查询历史告警数据
+	g.GET("/queryHistoryAlarm", historyAlarmCtrl.QueryHistoryAlarm)
 }
 
 // Page 根据时间范围和厂站ID分页查询历史告警
@@ -135,37 +137,36 @@ func (ctrl HistoryAlarmController) GetRealTimeAlarmTotal(c *gin.Context) {
 
 // QueryHistoryAlarmByDeviceMrid 根据设备MRID列表分页查询历史告警
 func (ctrl HistoryAlarmController) QueryHistoryAlarmByDeviceMrid(c *gin.Context) {
-	var req struct {
-		DeviceMridList []string `json:"deviceMridList"`
-		Page           int64    `json:"page"`
-		Rows           int64    `json:"rows"`
-	}
-
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var alarmRequest api.AlarmRequest
+	if err := c.ShouldBindJSON(&alarmRequest); err != nil {
 		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 
-	if len(req.DeviceMridList) == 0 {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "deviceMridList不能为空"), nil)
+	deviceMridList := alarmRequest.EquipmentMrids
+	page := int64(alarmRequest.PageIndex)
+	size := int64(alarmRequest.PageSize)
+
+	// 设置默认值
+	if page <= 0 {
+		page = 1
+	}
+	if size <= 0 {
+		size = 10
+	}
+
+	if len(deviceMridList) == 0 {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "设备mrids不能为空"), nil)
 		return
 	}
 
-	// 默认分页参数
-	if req.Page <= 0 {
-		req.Page = 1
-	}
-	if req.Rows <= 0 {
-		req.Rows = 10
-	}
-
-	res, total, err := ctrl.historyAlarmService.QueryHistoryAlarmByDeviceMrid(c, req.DeviceMridList, req.Page, req.Rows)
+	res, total, err := ctrl.historyAlarmService.QueryHistoryAlarmByDeviceMrid(c, deviceMridList, page, size)
 	if err != nil {
 		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(int(req.Rows), int(total)))
+	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(int(size), int(total)))
 }
 
 // QueryHistoryAlarmListByFeederId 根据馈线ID查询历史告警列表
@@ -178,6 +179,11 @@ func (ctrl HistoryAlarmController) QueryHistoryAlarmListByFeederId(c *gin.Contex
 
 	beginTime := c.Query("beginTime")
 	endTime := c.Query("endTime")
+	// 参数校验
+	if beginTime == "" || endTime == "" {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "时间范围不能为空"), nil)
+		return
+	}
 
 	res, err := ctrl.historyAlarmService.QueryHistoryAlarmListByFeederId(c, feederId, beginTime, endTime)
 	if err != nil {
@@ -186,6 +192,31 @@ func (ctrl HistoryAlarmController) QueryHistoryAlarmListByFeederId(c *gin.Contex
 	}
 
 	response.WriteYfkResponse(c, nil, res)
+}
+
+func (h *HistoryAlarmController) QueryHistoryAlarm(c *gin.Context) {
+	var req api.QueryHistoryAlarmRequest
+	if err := c.ShouldBindQuery(&req); err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	result, err := h.historyAlarmService.QueryHistoryAlarm(
+		c,
+		req.Page,
+		req.Size,
+		req.StartTime,
+		req.EndTime,
+		req.SubregionMrid,
+		req.FeederMrid,
+		req.StationMrid,
+	)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
 }
 
 // parseInt64Param 解析int64类型的查询参数

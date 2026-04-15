@@ -1,0 +1,247 @@
+package api
+
+import "git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
+
+// AlarmMessageCode 告警相关的信息头
+type AlarmMessageCode struct {
+	// 消息code
+	Code *string `json:"code"`
+	// 消息生成时间
+	Time *int64 `json:"time"`
+}
+
+// AlarmMessageInhibitionInfo 告警抑制推送消息
+type AlarmMessageInhibitionInfo struct {
+	// 消息code
+	Code *string `json:"code"`
+	// 消息生成时间
+	Time *int64 `json:"time"`
+	// 告警抑制消息内容队列
+	Data []*InhibitionData `json:"data"`
+}
+
+// InhibitionData 告警抑制数据
+type InhibitionData struct {
+	// 告警抑制点唯一索引号
+	Mrid *string `json:"mrid"`
+	// 告警抑制点类型
+	MridType *int `json:"mridType"`
+	// 厂站ID
+	StationMrid *string `json:"stationMrid"`
+}
+
+// AlarmMessageJoinCtrlInfo 告警联动消息
+type AlarmMessageJoinCtrlInfo struct {
+	// 消息code
+	Code *string `json:"code"`
+	// 消息生成时间
+	Time *int64 `json:"time"`
+	// 联动数据实例
+	Data *JoinData `json:"data"`
+}
+
+// JoinData 联动数据
+type JoinData struct {
+	// 厂站唯一ID
+	StationMrid *string `json:"stationMrid"`
+	// 设备ID
+	EquipmentMrid *string `json:"equipmentMrid"`
+	// 点类型
+	MridType *int `json:"mridType"`
+	// 点唯一ID
+	Mrid *string `json:"mrid"`
+	// 表码值
+	AlarmState *int `json:"alarmState"`
+	// 告警值
+	AlarmValue *int `json:"alarmValue"`
+	// 告警时间,用于匹配历史记录
+	Time *int64 `json:"time"`
+	// 详情类型,0无,1图形文件svg,2照片
+	DetailType *int `json:"detailType"`
+	// 详情参数,svg时为图形文件名,无为空,照片为完整路径
+	DetailContent *string `json:"detailContent"`
+}
+
+// AlarmMessagePushInfo 告警推送队列
+type AlarmMessagePushInfo struct {
+	// 消息code
+	Code *string `json:"code"`
+	// 消息生成时间
+	Time *int64 `json:"time"`
+	// 告警来源
+	Source *string `json:"source"`
+	// 告警推送消息
+	Data *AlarmData `json:"data"`
+}
+
+// AlarmData 告警消息内容
+type AlarmData struct {
+	// 责任区
+	AreaMrid *string `json:"areaMrid"`
+	// 所属区域
+	RegionMrid *string `json:"regionMrid"`
+	// 所属子区域
+	SubregionMrid *string `json:"subregionMrid"`
+	// 厂站唯一标识
+	StationMrid *string `json:"stationMrid"`
+	// 馈线
+	FeederMrid *string `json:"feederMrid"`
+	// 台区
+	RadioAreaMrid *string `json:"radioAreaMrid"`
+	// 点唯一标识
+	Mrid *string `json:"mrid"`
+	// 点类型
+	MridType *int `json:"mridType"`
+	// 测量类型
+	MeasureType *int `json:"measureType"`
+	// 报警值
+	AlarmValue *int `json:"alarmValue"`
+	// 告警描述
+	Desc *string `json:"desc"`
+	// 报警类型
+	AlarmType *int `json:"alarmType"`
+	// 报警级别
+	AlarmLevel *int `json:"alarmLevel"`
+	// 拓展信息,保留
+	Extend *string `json:"extend"`
+	// 告警联动 0 表示不支持 1 表示支持
+	JoinFlag *int `json:"joinFlag"`
+	// 语音告警 0 表示不支持 1 表示支持
+	VoiceFlag *int `json:"voiceFlag"`
+	// 短信告警 0 表示不支持 1 表示支持
+	SmsFlag *int `json:"smsFlag"`
+	// 确认标志 0 表示未确认 1 表示已确认
+	AckFlag *int `json:"ackFlag"`
+	// 确认人,未确认的时候为空
+	AckUser *string `json:"ackUser"`
+	// 确认时间
+	AckTime *int64 `json:"ackTime"`
+	// 告警生成时间
+	Time *int64 `json:"time"`
+	// 1 是告警 0是复归
+	AlarmState *int `json:"alarmState"`
+	// 设备mrid
+	EquipmentMrid *string `json:"equipmentMrid"`
+	// 设备名称
+	EquipmentName *string `json:"equipmentName"`
+	// 业务类型
+	ProfessionType *int `json:"professionType"`
+	// 是否推送
+	PublishFlag *int `json:"publishFlag"`
+	// 存盘标志
+	AlarmSaveFlag *int `json:"alarmSaveFlag"`
+	// 告警类别
+	AlarmCategory *string `json:"alarmCategory"`
+	// 详情类型,0无,1图形文件svg,2照片
+	DetailType *int `json:"detailType"`
+	// 详情参数,svg时为图形文件名,无为空,照片为空
+	DetailContent *string `json:"detailContent"`
+	// 设备小类
+	EquipmentSmalltype *int `json:"equipmentSmalltype"`
+	// 设备大类
+	EquipmentType *int `json:"equipmentType"`
+}
+
+// AlarmMessageSmsInfo 短信告警消息
+type AlarmMessageSmsInfo struct {
+	// 消息code
+	Code *string `json:"code"`
+	// 消息生成时间
+	Time *int64 `json:"time"`
+	// 短信告警内容
+	Data *SmsData `json:"data"`
+}
+
+// SmsData 告警消息实体
+type SmsData struct {
+	// 点类型
+	MridType *int `json:"mridType"`
+	// 告警消息唯一点值
+	Mrid *string `json:"mrid"`
+	// 告警级别
+	AlarmLevel *int `json:"alarmLevel"`
+	// 告警短信内容
+	SmsContext *string `json:"smsContext"`
+	// 厂站唯一ID
+	StationMrid *string `json:"stationMrid"`
+}
+
+// AlarmMessageVoiceInfo 语音告警
+type AlarmMessageVoiceInfo struct {
+	// 消息code
+	Code *string `json:"code"`
+	// 消息生成时间
+	Time *int64 `json:"time"`
+	// 语音告警实体
+	Data *VoiceData `json:"data"`
+}
+
+// VoiceData 语音告警内容
+type VoiceData struct {
+	// 点类型
+	MridType *int `json:"mridType"`
+	// 告警唯一点标识
+	Mrid *string `json:"mrid"`
+	// 厂站唯一ID
+	StationMrid *string `json:"stationMrid"`
+	// 告警级别
+	AlarmLevel *int `json:"alarmLevel"`
+	// 1为文字转语言,2位文件播报
+	Type *int `json:"type"`
+	// 语音播报内容
+	Context *string `json:"context"`
+}
+
+// AlarmMessageOperatorInfo 告警操作消息
+type AlarmMessageOperatorInfo struct {
+	// 消息code
+	Code *string `json:"code"`
+	// 消息生成时间
+	Time *int64 `json:"time"`
+	// 操作数据
+	Data *OperatorInfo `json:"data"`
+}
+
+// OperatorInfo 操作信息
+type OperatorInfo struct {
+	// 操作人
+	Operator *string `json:"operator"`
+	// 操作时间
+	Time *int64 `json:"time"`
+	// 操作点列表
+	OperatorList []*OperatorData `json:"operatorList"`
+}
+
+// OperatorData 操作点信息
+type OperatorData struct {
+	// 点唯一ID
+	Mrid *string `json:"mrid"`
+	// 点类型
+	MridType *int `json:"mridType"`
+	// 厂站唯一ID
+	StationMrid *string `json:"stationMrid"`
+	// 告警时间
+	Time *int64 `json:"time"`
+	// 告警级别
+	AlarmLevel *int `json:"alarmLevel"`
+	// 所属区域
+	RegionMrid *string `json:"regionMrid"`
+	// 所属子区域
+	SubregionMrid *string `json:"subregionMrid"`
+}
+
+// HistoryAlarmMqReqInfo 历史告警记录MQ请求消息
+type HistoryAlarmMqReqInfo struct {
+	// 命令码
+	Code *string `json:"code"`
+	// 时间戳(秒+毫秒,相对于UTC时间)
+	Time *int64 `json:"time"`
+	// 操作人
+	Operator *string `json:"operator"`
+	// 用于返回的唯一标识
+	Uuid *string `json:"uuid"`
+	// 操作用户token
+	Token *string `json:"token"`
+	// 数据列表
+	Data []*t_history_alarm.THistoryAlarm `json:"data"`
+}
