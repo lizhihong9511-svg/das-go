@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
-	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/spf13/viper"
 	"io"
@@ -21,7 +20,7 @@ type dasGraphClient struct {
 
 func NewDasGraphHttpClient() httpclient.DasGraphClient {
 	return &dasGraphClient{
-		addr: viper.GetString("client.dasclient.http.base-path"),
+		addr: viper.GetString("client.das-graph.http.base-path"),
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 			Transport: &http.Transport{
@@ -73,7 +72,12 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 		return result, err
 	}
 
-	var responseData response.DasResponse
+	var responseData struct {
+		Code    int    `json:"statusCode"`
+		Msg     string `json:"message"`
+		Data    T      `json:"data"`
+		Success bool   `json:"success"`
+	}
 
 	if err := json.Unmarshal(respBody, &responseData); err != nil {
 		return result, err
@@ -85,5 +89,5 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 		}
 		return result, errors.New(errMsg)
 	}
-	return responseData.Data.(T), nil
+	return responseData.Data, nil
 }

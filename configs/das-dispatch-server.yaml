@@ -122,7 +122,7 @@ client:
   # 配网图形服务
   das-graph:
     http:
-      base-path: ${DAS_GRAPH_URL:"http://192.168.59.160:10800"}
+      base-path: ${DAS_GRAPH_URL:http://192.168.59.160:10800}
   # 用户中心服务
   usercenter:
     # 第一个协议为调用时的默认协议，此外可通过上下文切换这个列表所列出的协议，详见topclient readme文件
