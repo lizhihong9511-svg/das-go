@@ -75,7 +75,7 @@ func (s *runSchemeService) GetRunScheme(ctx context.Context, token string, graph
 	var dlyxDevices []*api.RunSchemeDevice
 	for idx, devsDTO := range mode.Kgs {
 		dlyxDev := &api.RunSchemeDevice{
-			DevID:   devsDTO.MRID,
+			DevID:   devsDTO.ID,
 			DevName: devsDTO.Name,
 		}
 		if idx < len(mode.Dlyx) {
