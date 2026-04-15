@@ -51,7 +51,7 @@ func (s *runSchemeService) GetRunScheme(ctx context.Context, token string, graph
 		var tmpDevices []*api.RunSchemeDevice
 		for idx, devsDTO := range mode.Kgs {
 			tmpDev := &api.RunSchemeDevice{
-				DevID:   devsDTO.MRID,
+				DevID:   devsDTO.ID,
 				DevName: devsDTO.Name,
 			}
 			if idx < len(linePowerSupply.Status) {
