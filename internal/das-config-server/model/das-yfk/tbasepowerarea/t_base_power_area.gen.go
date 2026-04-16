@@ -4,8 +4,6 @@
 
 package tbasepowerarea
 
-import "database/sql"
-
 const TableNameTBasePowerArea = "t_base_power_area"
 
 const (
@@ -32,31 +30,31 @@ type TBasePowerArea struct {
 	// Required: true
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
-	Name sql.NullString `gorm:"column:name;index:INDEX33571981,priority:1;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;index:INDEX33571981,priority:1;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName sql.NullString `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
 	// 所属馈线t_base_freeder(mrid)
-	FeederMrid sql.NullString `gorm:"column:feeder_mrid;comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid string `gorm:"column:feeder_mrid;comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
 	// 供电范围
-	Area sql.RawBytes `gorm:"column:area;comment:供电范围" json:"area" valid:"area"`
+	Area int `gorm:"column:area;comment:供电范围" json:"area" valid:"area"`
 	// 前缀
-	Prefix sql.NullString `gorm:"column:prefix;comment:前缀" json:"prefix" valid:"prefix"`
+	Prefix string `gorm:"column:prefix;comment:前缀" json:"prefix" valid:"prefix"`
 	// 模型实例
-	ObjectCase sql.NullString `gorm:"column:object_case;comment:模型实例" json:"objectCase" valid:"objectCase"`
+	ObjectCase *string `gorm:"column:object_case;comment:模型实例" json:"objectCase" valid:"objectCase"`
 	// 类型(t_base_power_area_type)
-	Type sql.NullInt64 `gorm:"column:type;comment:类型(t_base_power_area_type)" json:"type" valid:"type"`
+	Type int64 `gorm:"column:type;comment:类型(t_base_power_area_type)" json:"type" valid:"type"`
 	// 模型模板变化标识
-	ObjectCaseFlag sql.NullInt64 `gorm:"column:object_case_flag;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
+	ObjectCaseFlag int64 `gorm:"column:object_case_flag;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
 	// 总览图
-	OverviewGraph sql.NullString `gorm:"column:overview_graph;comment:总览图" json:"overviewGraph" valid:"overviewGraph"`
+	OverviewGraph string `gorm:"column:overview_graph;comment:总览图" json:"overviewGraph" valid:"overviewGraph"`
 	// 单线图
-	SingleGraph sql.NullString `gorm:"column:single_graph;comment:单线图" json:"singleGraph" valid:"singleGraph"`
+	SingleGraph string `gorm:"column:single_graph;comment:单线图" json:"singleGraph" valid:"singleGraph"`
 	// 子区域
-	SubregionMrid sql.NullString `gorm:"column:subregion_mrid;comment:子区域" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionMrid string `gorm:"column:subregion_mrid;comment:子区域" json:"subregionMrid" valid:"subregionMrid"`
 	// 所属台区
-	RadioAreaMrid sql.NullString `gorm:"column:radio_area_mrid;comment:所属台区" json:"radioAreaMrid" valid:"radioAreaMrid"`
+	RadioAreaMrid string `gorm:"column:radio_area_mrid;comment:所属台区" json:"radioAreaMrid" valid:"radioAreaMrid"`
 }
 
 // TableName TBasePowerArea's table name

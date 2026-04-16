@@ -2,14 +2,17 @@ package store
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
+	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/station"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
@@ -22,6 +25,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseregion"
@@ -30,6 +34,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationyxalarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayctype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxtype"
 	"github.com/gin-gonic/gin"
 )
 
@@ -152,6 +159,63 @@ type ElectricityUserRepository interface {
 
 type ElectricityUserTypeRepository interface {
 	ListAll(c *gin.Context) ([]*tbaseelectricityusertype.TBaseElectricityUserType, error)
+}
+
+type PowerAreaRepository interface {
+	Add(c *gin.Context, t *tbasepowerarea.TBasePowerArea) (bool, error)
+	Update(c *gin.Context, t *tbasepowerarea.TBasePowerArea) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	List(c *gin.Context, p *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error)
+	ListByRegion(c *gin.Context, p *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error)
+	Page(c *gin.Context, p *power_area.PowerAreaPageDTO) ([]*tbasepowerarea.TBasePowerArea, int, error)
+	GetById(c *gin.Context, id string) (*tbasepowerarea.TBasePowerArea, error)
+}
+
+type ScadaYcTypeRepository interface {
+	Add(c *gin.Context, t *tscadayctype.TScadaYcType) (bool, error)
+	GetMaxId(c *gin.Context) (*tscadayctype.TScadaYcType, error)
+	Update(c *gin.Context, t *tscadayctype.TScadaYcType) (bool, error)
+	Delete(c *gin.Context, id int64) (bool, error)
+	BatchDelete(c *gin.Context, ids []int64) (bool, error)
+	List(c *gin.Context, keyword string) ([]*tscadayctype.TScadaYcType, error)
+	Page(c *gin.Context, dto scada_api.ScadaYcTypePageDTO) ([]*tscadayctype.TScadaYcType, int, error)
+	ImportAndUpdate(c *gin.Context, list []*tscadayctype.TScadaYcType) (bool, error)
+}
+
+type ScadaYxTypeRepository interface {
+	MaxId(c *gin.Context) (*tscadayxtype.TScadaYxType, error)
+	Add(c *gin.Context, t *tscadayxtype.TScadaYxType) (bool, error)
+	Update(c *gin.Context, t *tscadayxtype.TScadaYxType) (bool, error)
+	Delete(c *gin.Context, id int64) (bool, error)
+	BatchDelete(c *gin.Context, ids []int64) (bool, error)
+	List(c *gin.Context, keyword string) ([]*tscadayxtype.TScadaYxType, error)
+	Page(c *gin.Context, dto scada_api.ScadaYcTypePageDTO) ([]*tscadayxtype.TScadaYxType, int, error)
+	ImportAndUpdate(c *gin.Context, list []*tscadayxtype.TScadaYxType) (bool, error)
+}
+
+type ScadaYcGlossaryRepository interface {
+	DeleteByType(c *gin.Context, id int64) (bool, error)
+	GetMaxId(c *gin.Context) (*tscadaycglossary.TScadaYcGlossary, error)
+	BatchSave(c *gin.Context, list []*tscadaycglossary.TScadaYcGlossary) (bool, error)
+	ListByType(c *gin.Context, id int64) ([]*tscadaycglossary.TScadaYcGlossary, error)
+	BatchUpdate(c *gin.Context, list []*tscadaycglossary.TScadaYcGlossary) (bool, error)
+	ImportAndUpdateGlossary(c *gin.Context, list []*tscadaycglossary.TScadaYcGlossary) (bool, error)
+	DeleteByTypeBatch(c *gin.Context, ids []int64) (bool, error)
+	ListByTypeBatch(c *gin.Context, ids []int64) ([]*tscadaycglossary.TScadaYcGlossary, error)
+	Add(c *gin.Context, t *tscadaycglossary.TScadaYcGlossary) (bool, error)
+	Update(c *gin.Context, t *tscadaycglossary.TScadaYcGlossary) (bool, error)
+	Delete(c *gin.Context, idInt int64) (bool, error)
+}
+
+type ScadaYxGlossaryRepository interface {
+	DeleteByType(c *gin.Context, id int32) (bool, error)
+	GetMaxId(c *gin.Context) (*tscadayxglossary.TScadaYxGlossary, error)
+	BatchSave(c *gin.Context, list []*tscadayxglossary.TScadaYxGlossary) (bool, error)
+	DeleteByTypeBatch(c *gin.Context, ids []int64) (bool, error)
+	ListByType(c *gin.Context, idInt int64) ([]*tscadayxglossary.TScadaYxGlossary, error)
+	ListByTypeBatch(c *gin.Context, ids []int64) ([]*tscadayxglossary.TScadaYxGlossary, error)
+	ImportAndUpdateGlossary(c *gin.Context, list []*tscadayxglossary.TScadaYxGlossary) (bool, error)
 }
 
 // -----原告警服务相关----------

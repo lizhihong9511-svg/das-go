@@ -25,6 +25,11 @@ type Factory interface {
 	ElectricityUserRepository() ElectricityUserRepository
 	ElectricityUserTypeRepository() ElectricityUserTypeRepository
 	EquipmentSmallTypeRepository() EquipmentSmallTypeRepository
+	PowerAreaRepository() PowerAreaRepository
+	ScadaYcTypeRepository() ScadaYcTypeRepository
+	ScadaYxTypeRepository() ScadaYxTypeRepository
+	ScadaYcGlossaryRepository() ScadaYcGlossaryRepository
+	ScadaYxGlossaryRepository() ScadaYxGlossaryRepository
 	BasicAlarmRepository() BasicAlarmRepository
 	HistoryAlarmRepository() HistoryAlarmRepository
 	RingAlarmRepository() RingAlarmRepository

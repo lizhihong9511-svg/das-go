@@ -4,8 +4,6 @@
 
 package tscadayctype
 
-import "database/sql"
-
 const TableNameTScadaYcType = "t_scada_yc_type"
 
 const (
@@ -20,7 +18,7 @@ type TScadaYcType struct {
 
 	// 唯一标识
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一标识" json:"id" valid:"id"`
+	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一标识" json:"id" valid:"id"`
 	// 名称
 	// Required: true
 	Name string `gorm:"column:name;not null;index:INDEX33572060,priority:1;comment:名称" json:"name" valid:"name"`
@@ -28,7 +26,7 @@ type TScadaYcType struct {
 	// Required: true
 	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
 	// 单位
-	Unit sql.NullString `gorm:"column:unit;default:N/A;comment:单位" json:"unit" valid:"unit"`
+	Unit string `gorm:"column:unit;default:N/A;comment:单位" json:"unit" valid:"unit"`
 }
 
 // TableName TScadaYcType's table name

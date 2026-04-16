@@ -3,9 +3,11 @@ package utils
 import (
 	"encoding/json"
 	"fmt"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 	"mime/multipart"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -500,4 +502,271 @@ func (e *ImportError) ToJSON() string {
 		"errors":  e.Errors,
 	})
 	return string(jsonData)
+}
+
+// ==================== 多 Sheet 导入导出 ====================
+
+// MultiSheetExportConfig 多 Sheet 导出配置
+type MultiSheetExportConfig struct {
+	SheetName string      // 工作表名称
+	Headers   []string    // 表头字段名（对应结构体字段名）
+	Titles    []string    // 表头标题
+	Data      interface{} // 数据列表
+}
+
+// ExportMultiSheetWithConfig 带配置的多 Sheet 导出
+func ExportMultiSheetWithConfig(c *gin.Context, configs []MultiSheetExportConfig, filename string) error {
+	f := excelize.NewFile()
+	defer f.Close()
+
+	for i, config := range configs {
+		// 第一个 sheet 使用默认名称，后续创建新 sheet
+		if i == 0 {
+			f.SetSheetName("Sheet1", config.SheetName)
+		} else {
+			_, err := f.NewSheet(config.SheetName)
+			if err != nil {
+				return fmt.Errorf("创建工作表 '%s' 失败: %w", config.SheetName, err)
+			}
+		}
+
+		// 写入表头
+		if err := writeSheetHeaders(f, config.SheetName, config.Titles); err != nil {
+			return fmt.Errorf("写入表头失败: %w", err)
+		}
+
+		// 写入数据
+		if err := writeSheetDataWithHeaders(f, config.SheetName, config.Data, config.Headers); err != nil {
+			return fmt.Errorf("写入工作表 '%s' 失败: %w", config.SheetName, err)
+		}
+	}
+
+	// 设置响应头
+	if filename == "" {
+		filename = fmt.Sprintf("export_%s.xlsx", time.Now().Format("20060102_150405"))
+	}
+	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%s", filename))
+	c.Header("Content-Transfer-Encoding", "binary")
+
+	return f.Write(c.Writer)
+}
+
+// 写入 Sheet 表头
+func writeSheetHeaders(f *excelize.File, sheetName string, titles []string) error {
+	// 创建表头样式
+	headerStyle, err := f.NewStyle(&excelize.Style{
+		Font: &excelize.Font{
+			Bold:  true,
+			Size:  12,
+			Color: "#FFFFFF",
+		},
+		Fill: excelize.Fill{
+			Type:    "pattern",
+			Color:   []string{"#4472C4"},
+			Pattern: 1,
+		},
+		Alignment: &excelize.Alignment{
+			Horizontal: "center",
+			Vertical:   "center",
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	// 写入表头
+	for i, title := range titles {
+		cell := fmt.Sprintf("%c1", 'A'+i)
+		f.SetCellValue(sheetName, cell, title)
+		f.SetCellStyle(sheetName, cell, cell, headerStyle)
+	}
+
+	return nil
+}
+
+// 写入 Sheet 数据（带表头映射）
+func writeSheetDataWithHeaders(f *excelize.File, sheetName string, data interface{}, headers []string) error {
+	sliceValue := reflect.ValueOf(data)
+	if sliceValue.Kind() != reflect.Slice {
+		return fmt.Errorf("data must be a slice")
+	}
+
+	// 写入数据行
+	for i := 0; i < sliceValue.Len(); i++ {
+		rowNum := i + 2 // 从第2行开始（第1行是表头）
+		item := sliceValue.Index(i)
+
+		if item.Kind() == reflect.Ptr {
+			item = item.Elem()
+		}
+
+		// 按 headers 顺序写入字段
+		for j, fieldName := range headers {
+			cell := fmt.Sprintf("%c%d", 'A'+j, rowNum)
+			fieldValue := item.FieldByName(fieldName)
+			if fieldValue.IsValid() {
+				f.SetCellValue(sheetName, cell, fieldValue.Interface())
+			}
+		}
+	}
+
+	return nil
+}
+
+// MultiSheetImportConfig 多 Sheet 导入配置
+type MultiSheetImportConfig struct {
+	SheetName  string       // 工作表名称
+	Headers    []string     // 字段名（对应结构体字段）
+	Titles     []string     // 表头标题
+	TargetType reflect.Type // 目标类型
+	IsLeader   bool         // 是否主表
+}
+
+// MultiSheetImportResult 多 Sheet 导入结果
+type MultiSheetImportResult struct {
+	SheetName string      // 工作表名称
+	Data      interface{} // 解析后的数据
+	Errors    []string    // 错误信息
+}
+
+// ImportMultiSheetWithValidation 带验证的多 Sheet 导入
+func ImportMultiSheetWithValidation(file *multipart.FileHeader, configs []MultiSheetImportConfig) ([]MultiSheetImportResult, error) {
+	// 打开文件
+	src, err := file.Open()
+	if err != nil {
+		return nil, fmt.Errorf("打开文件失败: %w", err)
+	}
+	defer src.Close()
+
+	// 读取 Excel
+	f, err := excelize.OpenReader(src)
+	if err != nil {
+		return nil, fmt.Errorf("读取Excel失败: %w", err)
+	}
+	defer f.Close()
+
+	var results []MultiSheetImportResult
+
+	for _, config := range configs {
+		result := MultiSheetImportResult{
+			SheetName: config.SheetName,
+		}
+
+		// 获取工作表数据
+		rows, err := f.GetRows(config.SheetName)
+		if err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("获取工作表失败: %v", err))
+			results = append(results, result)
+			continue
+		}
+
+		if len(rows) < 2 {
+			result.Errors = append(result.Errors, "工作表没有数据")
+			results = append(results, result)
+			continue
+		}
+
+		// 验证表头
+		if err := validateImportHeaders(rows[0], config.Titles); err != nil {
+			result.Errors = append(result.Errors, err.Error())
+			results = append(results, result)
+			continue
+		}
+
+		// 解析数据
+		sliceValue := reflect.MakeSlice(reflect.SliceOf(reflect.PtrTo(config.TargetType)), 0, len(rows)-1)
+
+		for i := 1; i < len(rows); i++ {
+			row := rows[i]
+			if isEmptyRow(row) {
+				continue
+			}
+
+			// 创建实例
+			item := reflect.New(config.TargetType).Elem()
+
+			// 解析每一列
+			for j, fieldName := range config.Headers {
+				if j >= len(row) {
+					continue
+				}
+
+				value := row[j]
+				if value == "" {
+					continue
+				}
+
+				// 设置字段值
+				field := item.FieldByName(fieldName)
+				if field.IsValid() && field.CanSet() {
+					converted, err := convertImportValue(value, field.Type())
+					if err == nil {
+						field.Set(reflect.ValueOf(converted))
+					}
+				}
+			}
+
+			sliceValue = reflect.Append(sliceValue, item.Addr())
+		}
+
+		result.Data = sliceValue.Interface()
+		results = append(results, result)
+	}
+
+	return results, nil
+}
+
+// validateImportHeaders 验证导入表头
+func validateImportHeaders(headerRow []string, expectedTitles []string) error {
+	if len(headerRow) < len(expectedTitles) {
+		return fmt.Errorf("表头列数不匹配: 期望 %d 列, 实际 %d 列", len(expectedTitles), len(headerRow))
+	}
+
+	for i, title := range expectedTitles {
+		if i < len(headerRow) && headerRow[i] != title {
+			return fmt.Errorf("表头[%d]不匹配: 期望 '%s', 实际 '%s'", i+1, title, headerRow[i])
+		}
+	}
+
+	return nil
+}
+
+// convertImportValue 转换导入值
+func convertImportValue(value string, targetType reflect.Type) (interface{}, error) {
+	switch targetType.Kind() {
+	case reflect.String:
+		return value, nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.ParseInt(value, 10, 64)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return strconv.ParseUint(value, 10, 64)
+	case reflect.Float32, reflect.Float64:
+		return strconv.ParseFloat(value, 64)
+	case reflect.Bool:
+		return strconv.ParseBool(value)
+	}
+	return value, nil
+}
+
+// 判断空行
+func isEmptyRow(row []string) bool {
+	for _, cell := range row {
+		if strings.TrimSpace(cell) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// validateFileType 验证文件类型
+func ValidateFileType(file *multipart.FileHeader) error {
+	ext := strings.ToLower(filepath.Ext(file.Filename))
+	allowed := []string{".xlsx", ".xls", ".csv"}
+	for _, a := range allowed {
+		if ext == a {
+			return nil
+		}
+	}
+	return errors.New("不支持的文件类型，仅支持 xlsx, xls, csv")
 }

@@ -141,6 +141,26 @@ func (ds *datastore) ElectricityUserTypeRepository() store.ElectricityUserTypeRe
 	return NewElectricityUserTypeRepository(ds)
 }
 
+func (ds *datastore) PowerAreaRepository() store.PowerAreaRepository {
+	return NewPowerAreaRepository(ds)
+}
+
+func (ds *datastore) ScadaYcTypeRepository() store.ScadaYcTypeRepository {
+	return NewScadaYcTypeRepository(ds)
+}
+
+func (ds *datastore) ScadaYxTypeRepository() store.ScadaYxTypeRepository {
+	return NewScadaYxTypeRepository(ds)
+}
+
+func (ds *datastore) ScadaYcGlossaryRepository() store.ScadaYcGlossaryRepository {
+	return NewScadaYcGlossaryRepository(ds)
+}
+
+func (ds *datastore) ScadaYxGlossaryRepository() store.ScadaYxGlossaryRepository {
+	return NewScadaYxGlossaryRepository(ds)
+}
+
 func (ds *datastore) BasicAlarmRepository() store.BasicAlarmRepository {
 	return NewBasicAlarmRepository(ds)
 }
