@@ -1,6 +1,9 @@
 package api
 
-import "git.utapp.cn/das-go/internal/das-config-server/enums/alarm_status"
+import (
+	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_status"
+	matev1 "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/meta/v1"
+)
 
 // AlarmRequest 告警请求类
 type AlarmRequest struct {
@@ -23,6 +26,8 @@ type AlarmRequest struct {
 	EquipmentMrids      []string `json:"equipmentMrids" binding:"omitempty"`      // 设备mrids
 	Keyword             string   `json:"keyword" binding:"omitempty"`             // 关键字
 	RegionalAffiliation string   `json:"regionalAffiliation" binding:"omitempty"` // 所属区域(one:一区、three：三区)
+	// 分页参数
+	matev1.PageNoAndPageSizeQuery
 }
 
 // QueryHistoryAlarmRequest 查询历史告警请求参数
