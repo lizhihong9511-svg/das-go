@@ -20,6 +20,8 @@ type HistoryAlarmService interface {
 	QueryHistoryAlarmListByFeederId(c *gin.Context, feederId, beginTime, endTime string) ([]*t_history_alarm.THistoryAlarm, error)
 	// QueryHistoryAlarm 通过条件查询历史告警数据
 	QueryHistoryAlarm(c *gin.Context, page, size int64, startTime, endTime, subregionMrid, feederMrid, stationMrid string) ([]*t_history_alarm.THistoryAlarm, error)
+	// CountByEquipmentMridsAndState 根据设备MRID列表和状态统计告警数量
+	CountByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int) (int64, error)
 }
 
 type historyAlarmService struct {
@@ -63,4 +65,9 @@ func (s *historyAlarmService) QueryHistoryAlarmListByFeederId(c *gin.Context, fe
 
 func (s *historyAlarmService) QueryHistoryAlarm(c *gin.Context, page, size int64, startTime, endTime, subregionMrid, feederMrid, stationMrid string) ([]*t_history_alarm.THistoryAlarm, error) {
 	return s.repo.QueryHistoryAlarm(c, page, size, startTime, endTime, subregionMrid, feederMrid, stationMrid)
+}
+
+// CountByEquipmentMridsAndState 根据设备MRID列表和状态统计告警数量
+func (s *historyAlarmService) CountByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int) (int64, error) {
+	return s.repo.CountByEquipmentMridsAndState(c, equipmentMrids, state)
 }

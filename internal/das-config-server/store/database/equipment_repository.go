@@ -249,18 +249,80 @@ func (r *equipmentRepository) GetListByDTO(c *gin.Context, dto equipment.Equipme
 		"equipment_smalltype,feeder_mrid,power_area_mrid,power_grid_mrid,power_grid_unit_mrid,radio_area_mrid,electricity_user_mrid,voltage_base_mrid,rtu_mrid,operation_status,convergence_model,operation_time,down_time," +
 		"object_case_flag,ledger_case_flag,master,ip,mainboard_manufacturer,manage_unit,chip_serial_num,sn_id,active,esn,created_at,updated_at,debug_state,parent_node,superior_unit_equip_id,main_transformer_id,asset_id")
 
+	// 所属厂站
+	if dto.StationMrid != "" {
+		query = query.Where("station_mrid = ?", dto.StationMrid)
+	}
+	// 所属间隔
+	if dto.BayMrid != "" {
+		query = query.Where("bay_mrid = ?", dto.BayMrid)
+	}
+	// 设备类型
 	if dto.EquipmentType != 0 {
 		query = query.Where("equipment_type = ?", dto.EquipmentType)
 	}
+	// 设备小类型
+	if dto.EquipmentSmallType != nil && *dto.EquipmentSmallType != 0 {
+		query = query.Where("equipment_smalltype = ?", *dto.EquipmentSmallType)
+	}
+	// 所属基准电压
+	if dto.VoltageBaseMrid != "" {
+		query = query.Where("voltage_base_mrid = ?", dto.VoltageBaseMrid)
+	}
+	// 所属业务类型
+	if dto.ProfessionType != nil && *dto.ProfessionType != 0 {
+		query = query.Where("profession_type = ?", *dto.ProfessionType)
+	}
+	// 所属区域
+	if dto.RegionMrid != "" {
+		query = query.Where("region_mrid = ?", dto.RegionMrid)
+	}
+	// 所属子区域
+	if dto.SubregionMrid != "" {
+		query = query.Where("subregion_mrid = ?", dto.SubregionMrid)
+	}
+	// 所属馈线
+	if dto.FeederMrid != "" {
+		query = query.Where("feeder_mrid = ?", dto.FeederMrid)
+	}
+	// 所属供区
+	if dto.AreaMrid != "" {
+		query = query.Where("power_area_mrid = ?", dto.AreaMrid)
+	}
+	// 所属网格
+	if dto.GridMrid != "" {
+		query = query.Where("power_grid_mrid = ?", dto.GridMrid)
+	}
+	// 所属网格单元
+	if dto.GridUnitMrid != "" {
+		query = query.Where("power_grid_unit_mrid = ?", dto.GridUnitMrid)
+	}
+	// 所属台区
 	if dto.RadioAreaMrid != "" {
 		query = query.Where("radio_area_mrid = ?", dto.RadioAreaMrid)
 	}
+	// 所属用户
+	if dto.ElectricityUserMrid != "" {
+		query = query.Where("electricity_user_mrid = ?", dto.ElectricityUserMrid)
+	}
+	// 终端ip地址
+	if dto.Ip != "" {
+		query = query.Where("ip = ?", dto.Ip)
+	}
+	// 设备类型列表
 	if dto.EquipmentTypeList != nil && len(dto.EquipmentTypeList) > 0 {
 		query = query.Where("equipment_type IN (?)", dto.EquipmentTypeList)
 	}
+	// 设备小类型列表
 	if dto.EquipmentSmallTypeList != nil && len(dto.EquipmentSmallTypeList) > 0 {
 		query = query.Where("equipment_smalltype IN (?)", dto.EquipmentSmallTypeList)
 	}
+	// 关键字模糊查询
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		query = query.Where("(name LIKE ? OR prefix LIKE ? OR description LIKE ?)", keyword, keyword, keyword)
+	}
+
 	tx := query.Find(&record)
 	if tx.Error != nil {
 		return nil, tx.Error
