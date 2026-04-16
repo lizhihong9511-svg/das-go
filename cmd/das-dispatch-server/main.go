@@ -9,6 +9,8 @@ import (
 )
 
 //go:generate swag init  -d ./,../../internal/das-dispatch-server/controller -o ../../api-doc/swagger/das-dispatch-server   --parseDependency --parseInternal
+
+//go:generate cmd /V:ON /C "set GOOS=linux&& set GOARCH=arm64&& go build -o das-dispatch-server main.go"
 func main() {
 	das_dispatch_server.NewApp("das-dispatch-server").Run()
 }

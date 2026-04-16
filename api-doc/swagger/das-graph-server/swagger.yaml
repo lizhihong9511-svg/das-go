@@ -519,6 +519,38 @@ paths:
       summary: 电源点追溯
       tags:
       - 拓扑分析服务
+  /fault/queryOutputSwitchByFeederId:
+    get:
+      consumes:
+      - application/json
+      description: 根据馈线ID查询其对应的出线开关信息
+      parameters:
+      - description: 馈线ID
+        in: query
+        name: feederId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.NodeDTO'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据馈线ID查询出线开关
+      tags:
+      - 拓扑分析服务
   /fileDirectory/addDirectory:
     post:
       consumes:

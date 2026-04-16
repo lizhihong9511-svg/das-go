@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -275,18 +276,58 @@ func (r *historyAlarmRepository) QueryHistoryAlarmListByFeederId(c *gin.Context,
 	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
 		Where("feeder_mrid = ?", feederId)
 
-	// 开始时间条件（转换为毫秒时间戳）
+	// 开始时间条件（假设传入的已经是毫秒时间戳）
 	if beginTime != "" {
-		query = query.Where("time >= UNIX_TIMESTAMP(?) * 1000", beginTime)
+		// 如果参数是毫秒时间戳字符串，直接转换为整数比较
+		query = query.Where("time >= ?", beginTime)
 	}
 
 	// 结束时间条件
 	if endTime != "" {
-		query = query.Where("time <= UNIX_TIMESTAMP(?) * 1000", endTime)
+		query = query.Where("time <= ?", endTime)
 	}
 
 	var records []*t_history_alarm.THistoryAlarm
 	if err := query.Order("time desc").Find(&records).Error; err != nil {
+		return nil, fmt.Errorf("查询数据失败: %w", err)
+	}
+
+	return records, nil
+}
+
+// QueryHistoryAlarm 根据多种条件分页查询历史告警
+func (r *historyAlarmRepository) QueryHistoryAlarm(c *gin.Context, page, size int64, startTime, endTime, subregionMrid, feederMrid, stationMrid string) ([]*t_history_alarm.THistoryAlarm, error) {
+	// 将时间字符串转换为时间戳
+	startTimeStamp, err := utils.ParseDateTimeStringToLong(startTime)
+	if err != nil {
+		return nil, fmt.Errorf("开始时间格式错误: %w", err)
+	}
+	endTimeStamp, err := utils.ParseDateTimeStringToLong(endTime)
+	if err != nil {
+		return nil, fmt.Errorf("结束时间格式错误: %w", err)
+	}
+
+	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
+		Where("time BETWEEN ? AND ?", startTimeStamp, endTimeStamp)
+
+	// 子区域MRID条件
+	if subregionMrid != "" {
+		query = query.Where("subregion_mrid = ?", subregionMrid)
+	}
+
+	// 馈线MRID条件
+	if feederMrid != "" {
+		query = query.Where("feeder_mrid = ?", feederMrid)
+	}
+
+	// 厂站MRID条件
+	if stationMrid != "" {
+		query = query.Where("station_mrid = ?", stationMrid)
+	}
+
+	var records []*t_history_alarm.THistoryAlarm
+	// 应用分页和排序
+	if err := query.Order("time desc").Limit(int(size)).Offset(int((page - 1) * size)).Find(&records).Error; err != nil {
 		return nil, fmt.Errorf("查询数据失败: %w", err)
 	}
 

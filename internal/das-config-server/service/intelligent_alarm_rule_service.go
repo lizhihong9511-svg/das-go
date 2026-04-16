@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
-	"git.utapp.cn/das-go/internal/das-config-server/enums/AlarmTypeEnum"
-	"git.utapp.cn/das-go/internal/das-config-server/enums/IntervalUnitEnum"
+	"git.utapp.cn/das-go/internal/das-config-server/enums/Interval_unit_enum"
+	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -120,10 +120,10 @@ func (s *intelligentAlarmRuleService) PageRule(c *gin.Context, page, rows int64)
 	// 在Go中使用枚举转换告警类型描述和时间间隔单位描述
 	for _, rule := range rules {
 		if rule.RelatedPointAlarmType != "" {
-			rule.RelatedPointAlarmTypeDesc = AlarmTypeEnum.GetDescByCode(rule.RelatedPointAlarmType)
+			rule.RelatedPointAlarmTypeDesc = alarm_type_enum.GetDescByCode(rule.RelatedPointAlarmType)
 		}
 		if rule.IntervalUnit != "" {
-			if unit, ok := IntervalUnitEnum.GetByValue(rule.IntervalUnit); ok {
+			if unit, ok := Interval_unit_enum.GetByValue(rule.IntervalUnit); ok {
 				rule.IntervalUnitDesc = unit.GetDesc()
 			}
 		}

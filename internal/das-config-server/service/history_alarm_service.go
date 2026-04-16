@@ -18,6 +18,8 @@ type HistoryAlarmService interface {
 	QueryHistoryAlarmByDeviceMrid(c *gin.Context, deviceMridList []string, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
 	// QueryHistoryAlarmListByFeederId 根据馈线ID查询历史告警列表
 	QueryHistoryAlarmListByFeederId(c *gin.Context, feederId, beginTime, endTime string) ([]*t_history_alarm.THistoryAlarm, error)
+	// QueryHistoryAlarm 通过条件查询历史告警数据
+	QueryHistoryAlarm(c *gin.Context, page, size int64, startTime, endTime, subregionMrid, feederMrid, stationMrid string) ([]*t_history_alarm.THistoryAlarm, error)
 	// CountByEquipmentMridsAndState 根据设备MRID列表和状态统计告警数量
 	CountByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int) (int64, error)
 }
@@ -59,6 +61,10 @@ func (s *historyAlarmService) QueryHistoryAlarmByDeviceMrid(c *gin.Context, devi
 // QueryHistoryAlarmListByFeederId 根据馈线ID查询历史告警列表
 func (s *historyAlarmService) QueryHistoryAlarmListByFeederId(c *gin.Context, feederId, beginTime, endTime string) ([]*t_history_alarm.THistoryAlarm, error) {
 	return s.repo.QueryHistoryAlarmListByFeederId(c, feederId, beginTime, endTime)
+}
+
+func (s *historyAlarmService) QueryHistoryAlarm(c *gin.Context, page, size int64, startTime, endTime, subregionMrid, feederMrid, stationMrid string) ([]*t_history_alarm.THistoryAlarm, error) {
+	return s.repo.QueryHistoryAlarm(c, page, size, startTime, endTime, subregionMrid, feederMrid, stationMrid)
 }
 
 // CountByEquipmentMridsAndState 根据设备MRID列表和状态统计告警数量

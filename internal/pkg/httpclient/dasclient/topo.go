@@ -1,0 +1,93 @@
+package dasclient
+
+import (
+	"encoding/json"
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"github.com/spf13/viper"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+type dasGraphClient struct {
+	addr       string
+	httpClient *http.Client
+}
+
+func NewDasGraphHttpClient() httpclient.DasGraphClient {
+	return &dasGraphClient{
+		addr: viper.GetString("client.das-graph.http.base-path"),
+		httpClient: &http.Client{
+			Timeout: 30 * time.Second,
+			Transport: &http.Transport{
+				MaxIdleConns:        100, // 最大空闲连接数
+				MaxIdleConnsPerHost: 10,  // 每个主机的最大空闲连接
+				IdleConnTimeout:     90 * time.Second,
+			},
+		},
+	}
+}
+
+func (c *dasGraphClient) TopoAnalysisService() httpclient.TopoAnalysisService {
+	return c
+}
+
+func (c *dasGraphClient) GetRunMode(graphId string) (*api.RunModeDTO, error) {
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/gda/getRunMode?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[*api.RunModeDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
+// executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
+func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
+	var result T
+	// 发送请求
+	if contentType := req.Header.Get("Content-Type"); contentType == "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return result, err
+	}
+	defer resp.Body.Close()
+
+	// 读取响应
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return result, err
+	}
+
+	var responseData struct {
+		Code    int    `json:"statusCode"`
+		Msg     string `json:"message"`
+		Data    T      `json:"data"`
+		Success bool   `json:"success"`
+	}
+
+	if err := json.Unmarshal(respBody, &responseData); err != nil {
+		return result, err
+	}
+	if responseData.Code != 200 {
+		errMsg := responseData.Msg
+		if errMsg == "" {
+			errMsg = "请求失败:" + req.URL.Path
+		}
+		return result, errors.New(errMsg)
+	}
+	return responseData.Data, nil
+}

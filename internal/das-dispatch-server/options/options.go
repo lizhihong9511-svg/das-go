@@ -3,7 +3,7 @@
 // @Author  wuhanqin
 // @Create  2023/2/9 16:58
 
-// Package options contains flags and options for initializing an das-graph-server-server
+// Package options contains flags and options for initializing an das-dispatch-server
 package options
 
 import (

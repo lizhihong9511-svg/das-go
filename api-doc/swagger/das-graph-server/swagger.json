@@ -283,6 +283,59 @@
                 }
             }
         },
+        "/fault/queryOutputSwitchByFeederId": {
+            "get": {
+                "description": "根据馈线ID查询其对应的出线开关信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "拓扑分析服务"
+                ],
+                "summary": "根据馈线ID查询出线开关",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "馈线ID",
+                        "name": "feederId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.NodeDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/fileDirectory/addDirectory": {
             "post": {
                 "description": "新增文件夹",

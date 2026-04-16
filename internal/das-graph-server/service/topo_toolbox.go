@@ -59,31 +59,35 @@ func (s *topoToolBoxSrv) QueryGraphById(ctx context.Context, graphId string, lev
 	}
 	// 根据给定的图形id查询图形数据
 	queryTime := time.Now()
+	// 这里只会获取具有连接关系的节点，如果是孤立的节点则无法获取
 	relationships, err := s.QueryNodeConnectRelationshipByGraphIds(ctx, graphIds)
 	log.Debugf("QueryNodeConnectRelationshipByGraphIds 执行时间: %v", time.Since(queryTime))
 	if err != nil {
 		return nil, err
 	}
-	// 获取节点信息
-	queryTime = time.Now()
-	nodeIds, err := s.QueryAllConductiveEquipmentNodeIds(ctx, graphIds)
-	log.Debugf("QueryAllConductiveEquipmentNodeIds 执行时间: %v", time.Since(queryTime))
-	if err != nil {
-		return nil, err
+	// 从relationships中提取所有节点ID
+	nodeIds := make([]string, 0)
+	existingNodeSet := make(map[string]bool)
+
+	// 遍历relationships获取所有节点ID
+	for sourceNodeId, targetNodes := range relationships {
+		if !existingNodeSet[sourceNodeId] {
+			nodeIds = append(nodeIds, sourceNodeId)
+			existingNodeSet[sourceNodeId] = true
+		}
+
+		for targetNodeId := range targetNodes {
+			if !existingNodeSet[targetNodeId] {
+				nodeIds = append(nodeIds, targetNodeId)
+				existingNodeSet[targetNodeId] = true
+			}
+		}
 	}
 	queryTime = time.Now()
 	nodes, err := s.GetGraphNodeByIds(ctx, nodeIds)
 	log.Debugf("GetGraphNodeByIds 执行时间: %v", time.Since(queryTime))
 	if err != nil {
 		return nil, err
-	}
-
-	// (FILE)->(n:GRAPH_NODE)-[:Connect]->(m:GRAPH_NODE)
-	// m不一定存在于FILE中，而n一定存在于FILE中
-	// 所以还需要过滤边的关系，只保留存在的节点之间的边
-	existingNodeSet := make(map[string]bool)
-	for _, nodeId := range nodeIds {
-		existingNodeSet[nodeId] = true
 	}
 
 	filteredRelationships := make(map[string]map[string]struct{})
@@ -437,7 +441,7 @@ func (s *topoToolBoxSrv) QueryAllConductiveEquipmentNodeIds(ctx context.Context,
 		// 这里需要先走FILE索引查询到f节点，然后通过f节点查询相关的n节点
 		"MATCH(f:FILE) WHERE f.id in [%s] WITH f as f\n"+
 			"MATCH(n:GRAPH_NODE)-[:FILE_TO]->(f:FILE) \n"+
-			"WHERE (n:PowerSystemResource OR n:ConnectivityNode) \n"+
+			"WHERE (n:PowerSystemResource OR n:ConnectivityNode OR n:PoleCode) \n"+
 			"AND NOT n:Analog AND NOT n:Discrete\n"+
 			"RETURN COLLECT(DISTINCT(n.id)) as ids", graphArrJoined)
 

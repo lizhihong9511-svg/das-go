@@ -92,9 +92,9 @@ type THistoryAlarm struct {
 	// 告警类别
 	AlarmCategory string `gorm:"column:alarm_category;comment:告警类别" json:"alarmCategory" valid:"alarmCategory"`
 	// 状态：实时、调试、未来
-	Status string `gorm:"column:status;comment:状态：实时、调试、未来" json:"status" valid:"status"`
+	//Status string `gorm:"column:status;comment:状态：实时、调试、未来" json:"status" valid:"status"`
 	// 设备类型:关联设备类型id
-	EquipmentType int `gorm:"column:equipment_type;comment:设备类型:关联设备类型id" json:"equipmentType" valid:"equipmentType"`
+	//EquipmentType int `gorm:"column:equipment_type;comment:设备类型:关联设备类型id" json:"equipmentType" valid:"equipmentType"`
 }
 
 // TableName THistoryAlarm's table name

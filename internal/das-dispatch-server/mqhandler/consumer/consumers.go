@@ -6,7 +6,6 @@
 package consumer
 
 import (
-	//srvv1 "das-go/internal/das-graph-server-server/service/v1"
 	"context"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/rocketmqclient"
 )
