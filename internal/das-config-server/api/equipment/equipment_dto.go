@@ -1,8 +1,23 @@
 package equipment
 
 type EquipmentQueryOneDTO struct {
+	StationMrid            string  `json:"stationMrid" form:"stationMrid"`                       //所属厂站
+	BayMrid                string  `json:"bayMrid" form:"bayMrid"`                               //所属间隔
+	Equclassid             *int64  `json:"equclassid" form:"equclassid"`                         //电气类型
 	EquipmentType          int64   `json:"equipmentType" form:"equipmentType"`                   //设备类型
-	RadioAreaMrid          string  `json:"radioAreaMrid" form:"radioAreaMrid"`                   //台区mrid
+	EquipmentSmallType     *int64  `json:"equipmentSmallType" form:"equipmentSmallType"`         //设备小类型
+	VoltageBaseMrid        string  `json:"voltageBaseMrid" form:"voltageBaseMrid"`               //所属基准电压
+	ProfessionType         *int64  `json:"professionType" form:"professionType"`                 //所属业务类型
+	Keyword                string  `json:"keyword" form:"keyword"`                               //关键字(模糊查询)
+	RegionMrid             string  `json:"regionMrid" form:"regionMrid"`                         //所属区域
+	SubregionMrid          string  `json:"subregionMrid" form:"subregionMrid"`                   //所属子区域
+	FeederMrid             string  `json:"feederMrid" form:"feederMrid"`                         //所属馈线
+	AreaMrid               string  `json:"areaMrid" form:"areaMrid"`                             //所属供区
+	GridMrid               string  `json:"gridMrid" form:"gridMrid"`                             //所属网格
+	GridUnitMrid           string  `json:"gridUnitMrid" form:"gridUnitMrid"`                     //所属网格单元
+	RadioAreaMrid          string  `json:"radioAreaMrid" form:"radioAreaMrid"`                   //所属台区
+	ElectricityUserMrid    string  `json:"electricityUserMrid" form:"electricityUserMrid"`       //所属用户
+	Ip                     string  `json:"ip" form:"ip"`                                         //终端ip地址
 	EquipmentTypeList      []int64 `json:"equipmentTypeList" form:"equipmentTypeList"`           //设备类型列表
 	EquipmentSmallTypeList []int64 `json:"equipmentSmallTypeList" form:"equipmentSmallTypeList"` //设备小类型列表
 }

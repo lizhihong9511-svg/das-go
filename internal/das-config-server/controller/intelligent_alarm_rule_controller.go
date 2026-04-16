@@ -10,6 +10,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+/**
+ * 智能告警规则
+ */
 type IntelligentAlarmRuleController struct {
 	intelligentAlarmRuleService service.IntelligentAlarmRuleService
 }

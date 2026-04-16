@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -17,6 +18,9 @@ type EquipmentService interface {
 	BatchDelete(c *gin.Context, mrids string) (bool, error)
 	Add(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
 	UpdateEquipment(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
+	List(c *gin.Context, stationMrid, bayMrid string, equclassid, equipmentType, equipmentSmallType *int64,
+		voltageBaseMrid string, professionType *int64, keyword, regionMrid, subregionMrid, feederMrid,
+		areaMrid, gridMrid, gridUnitMrid, radioAreaMrid, electricityUserMrid, ip string) ([]*tbaseequipment.TBaseEquipment, error)
 }
 
 type equipmentService struct {
@@ -100,4 +104,52 @@ func (s *equipmentService) UpdateEquipment(c *gin.Context, t *tbaseequipment.TBa
 		return false, err
 	}
 	return res, nil
+}
+
+// List 根据条件查询设备列表
+func (s *equipmentService) List(c *gin.Context, stationMrid, bayMrid string, equclassid, equipmentType, equipmentSmallType *int64,
+	voltageBaseMrid string, professionType *int64, keyword, regionMrid, subregionMrid, feederMrid,
+	areaMrid, gridMrid, gridUnitMrid, radioAreaMrid, electricityUserMrid, ip string) ([]*tbaseequipment.TBaseEquipment, error) {
+
+	dto := equipment.EquipmentQueryOneDTO{
+		StationMrid:         stationMrid,
+		BayMrid:             bayMrid,
+		Equclassid:          equclassid,
+		VoltageBaseMrid:     voltageBaseMrid,
+		ProfessionType:      professionType,
+		Keyword:             keyword,
+		RegionMrid:          regionMrid,
+		SubregionMrid:       subregionMrid,
+		FeederMrid:          feederMrid,
+		AreaMrid:            areaMrid,
+		GridMrid:            gridMrid,
+		GridUnitMrid:        gridUnitMrid,
+		RadioAreaMrid:       radioAreaMrid,
+		ElectricityUserMrid: electricityUserMrid,
+		Ip:                  ip,
+	}
+
+	// 设备类型
+	if equipmentType != nil && *equipmentType != 0 {
+		dto.EquipmentType = *equipmentType
+	}
+
+	// 设备小类型
+	if equipmentSmallType != nil && *equipmentSmallType != 0 {
+		dto.EquipmentSmallType = equipmentSmallType
+	}
+
+	// 如果指定了电气类型(equclassid)，需要查询对应的设备类型列表
+	if equclassid != nil && *equclassid != 0 {
+		equipmentTypeList, err := s.repoType.GetEquipmentTypeIds(c, int(*equclassid))
+		if err == nil && len(equipmentTypeList) > 0 {
+			var typeIds []int64
+			for _, typ := range equipmentTypeList {
+				typeIds = append(typeIds, int64(typ.ID))
+			}
+			dto.EquipmentTypeList = typeIds
+		}
+	}
+
+	return s.repo.GetListByDTO(c, dto)
 }

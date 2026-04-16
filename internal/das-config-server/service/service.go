@@ -91,3 +91,7 @@ func (service *Service) RingAlarmService() RingAlarmService {
 func (service *Service) IntelligentAlarmRuleService() IntelligentAlarmRuleService {
 	return newIntelligentAlarmRuleService(service.store.IntelligentAlarmRuleRepository())
 }
+
+func (service *Service) StatisticAlarmService() StatisticAlarmService {
+	return newStatisticAlarmService(service.EquipmentService(), service.RegionService(), service.EquipmentSmallTypeService(), service.HistoryAlarmService())
+}

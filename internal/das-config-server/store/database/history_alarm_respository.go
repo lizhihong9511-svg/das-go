@@ -292,3 +292,21 @@ func (r *historyAlarmRepository) QueryHistoryAlarmListByFeederId(c *gin.Context,
 
 	return records, nil
 }
+
+// CountByEquipmentMridsAndState 根据设备MRID列表和状态统计告警数量
+func (r *historyAlarmRepository) CountByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int) (int64, error) {
+	if len(equipmentMrids) == 0 {
+		return 0, nil
+	}
+
+	var count int64
+	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
+		Where("equipment_mrid IN ?", equipmentMrids).
+		Where("state = ?", state)
+
+	if err := query.Count(&count).Error; err != nil {
+		return 0, fmt.Errorf("查询告警数量失败: %w", err)
+	}
+
+	return count, nil
+}
