@@ -38,7 +38,7 @@ rocketmq:
   # 该配置是为确保不同服务中订阅了相同主题的消费者分在不同的群组(群组名不重复)
   # 从而不同服务可以各自收到消息并独立地处理消息
   # 群组的作用是是消费者在集群中起到负载均衡的作用, 对于集群模式的消息, 相同群组的消费者,只要有一个消费了,同群组的消费者就不会再消费了
-  consumer-group-prefix: "das-go"
+  consumer-group-prefix: "das-config-go"
 
 # Redis 配置
 redis:
@@ -55,9 +55,9 @@ mqtt:
   password: wW9xziO@0#IsaW1Q
   url: tcp://192.168.52.216:11883
   sender:
-    clientId: das-go-server-mqttProducer
+    clientId: das-config-server-mqttProducer
   receiver:
-    clientId: das-go-server-mqttReceiver
+    clientId: das-config-server-mqttReceiver
 
 log:
   name: das-go-config # Logger的名字
