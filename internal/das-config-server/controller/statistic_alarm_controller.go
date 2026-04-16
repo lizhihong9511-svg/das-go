@@ -75,8 +75,62 @@ func (ctrl *StatisticAlarmController) RecordStatistic(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, common.SuccessData(result))
 }
 
+// PageRecord godoc
+// @Summary      根据条件查询告警分页列表
+// @Description  根据设备类型和子区域查询告警统计分页数据，支持SCU、FTU、DTU设备类型
+// @Tags         告警统计
+// @Accept       json
+// @Produce      json
+// @Param        page query int64 true "页码" example(1)
+// @Param        rows query int64 true "每页条数" example(10)
+// @Param        equipmenttypeId query int64 true "设备类型ID" example(1)
+// @Param        subRegionMrid query string false "子区域MRID" example("subregion001")
+// @Success      200 {object} common.ResultData{data=[]api.AlarmStatisticDto} "成功"
+// @Router       /alarm/statistic/pageRecord [get]
 func (ctrl *StatisticAlarmController) PageRecord(context *gin.Context) {
+	// 获取参数
+	pageStr := context.Query("page")
+	rowsStr := context.Query("rows")
+	equipmenttypeIdStr := context.Query("equipmenttypeId")
+	subRegionMrid := context.Query("subRegionMrid")
 
+	// 参数校验
+	if pageStr == "" || rowsStr == "" || equipmenttypeIdStr == "" {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("分页参数和设备类型ID不能为空"))
+		return
+	}
+
+	page, err := strconv.ParseInt(pageStr, 10, 64)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("页码格式错误"))
+		return
+	}
+
+	rows, err := strconv.ParseInt(rowsStr, 10, 64)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("每页条数格式错误"))
+		return
+	}
+
+	equipmenttypeId, err := strconv.ParseInt(equipmenttypeIdStr, 10, 64)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("设备类型ID格式错误"))
+		return
+	}
+
+	// 调用服务层
+	alarmDtoList, total, pages, err := ctrl.statisticAlarmService.PageRecord(context, page, rows, equipmenttypeId, subRegionMrid)
+	if err != nil {
+		// Service 层返回错误，包装成 ResultData 失败响应
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		return
+	}
+
+	// 返回成功结果（带分页信息）
+	resultData := common.SuccessData(alarmDtoList)
+	resultData.Total = total
+	resultData.Pages = pages
+	response.WriteYfkResponse(context, nil, resultData)
 }
 
 func (ctrl *StatisticAlarmController) AlarmStatistic(context *gin.Context) {

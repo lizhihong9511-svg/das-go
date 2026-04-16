@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -350,4 +351,34 @@ func (r *historyAlarmRepository) CountByEquipmentMridsAndState(c *gin.Context, e
 	}
 
 	return count, nil
+}
+
+// PageByEquipmentMridsAndState 根据设备MRID列表和状态分页查询告警
+func (r *historyAlarmRepository) PageByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error) {
+	if len(equipmentMrids) == 0 {
+		return []*t_history_alarm.THistoryAlarm{}, 0, nil
+	}
+
+	var total int64
+	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
+		Where("equipment_mrid IN ?", equipmentMrids).
+		Where("state = ?", state)
+
+	// 获取总数
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+
+	// 分页查询数据
+	var records []*t_history_alarm.THistoryAlarm
+	pageConf := gormutil.GetLimitAndOffset(&page, &rows)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("time desc").
+		Find(&records).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+
+	return records, total, nil
 }

@@ -22,6 +22,8 @@ type HistoryAlarmService interface {
 	QueryHistoryAlarm(c *gin.Context, page, size int64, startTime, endTime, subregionMrid, feederMrid, stationMrid string) ([]*t_history_alarm.THistoryAlarm, error)
 	// CountByEquipmentMridsAndState 根据设备MRID列表和状态统计告警数量
 	CountByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int) (int64, error)
+	// PageByEquipmentMridsAndState 根据设备MRID列表和状态分页查询告警
+	PageByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
 }
 
 type historyAlarmService struct {
@@ -70,4 +72,9 @@ func (s *historyAlarmService) QueryHistoryAlarm(c *gin.Context, page, size int64
 // CountByEquipmentMridsAndState 根据设备MRID列表和状态统计告警数量
 func (s *historyAlarmService) CountByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int) (int64, error) {
 	return s.repo.CountByEquipmentMridsAndState(c, equipmentMrids, state)
+}
+
+// PageByEquipmentMridsAndState 根据设备MRID列表和状态分页查询告警
+func (s *historyAlarmService) PageByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error) {
+	return s.repo.PageByEquipmentMridsAndState(c, equipmentMrids, state, page, rows)
 }
