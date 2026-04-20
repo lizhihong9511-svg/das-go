@@ -35,7 +35,7 @@ database:
 
 rocketmq:
   name-srvs:
-    - ${ROCKETMQ_HOST:http://192.168.52.189}:${ROCKETMQ_PORT:19876}
+    - ${ROCKETMQ_HOST:http://192.168.59.161}:${ROCKETMQ_PORT:19876}
   credentials:
     AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
     SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}
@@ -46,7 +46,7 @@ rocketmq:
   # 该配置是为确保不同服务中订阅了相同主题的消费者分在不同的群组(群组名不重复)
   # 从而不同服务可以各自收到消息并独立地处理消息
   # 群组的作用是是消费者在集群中起到负载均衡的作用, 对于集群模式的消息, 相同群组的消费者,只要有一个消费了,同群组的消费者就不会再消费了
-  consumer-group-prefix: "das-dispatch-go"
+  consumer-group-prefix: "das-dispatch-go-dev"
 
 
 # Redis 配置
