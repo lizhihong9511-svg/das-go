@@ -8,6 +8,7 @@ package das_config_server
 import (
 	_ "git.utapp.cn/das-go/api-doc/swagger/das-config-server"
 	"git.utapp.cn/das-go/internal/das-config-server/controller"
+	"git.utapp.cn/das-go/internal/das-config-server/controller/baseType"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/scada"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	swaggerFiles "github.com/swaggo/files"
@@ -37,6 +38,8 @@ func initRouter(g *gin.Engine) {
 	scada.InstallScadaYxTypeRouter(g)
 	scada.InstallScadaYkTypeRouter(g)
 	scada.InstallScadaYcGlossaryRouter(g)
+	baseType.InstallSubregionTypeRouter(g)
+	baseType.InstallStationTypeRouter(g)
 	controller.InstallBasicAlarmRouter(g)
 	controller.InstallHistoryAlarmRouter(g)
 	controller.InstallRingAlarmRouter(g)

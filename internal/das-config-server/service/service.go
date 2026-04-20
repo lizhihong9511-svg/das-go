@@ -6,6 +6,7 @@
 package service
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
 	"git.utapp.cn/das-go/internal/das-config-server/service/scada"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/store/database"
@@ -101,6 +102,13 @@ func (service *Service) ScadaYxGlossaryService() scada.ScadaYxGlossaryService {
 
 func (service *Service) ScadaYkGlossaryService() scada.ScadaYkGlossaryService {
 	return scada.NewScadaYkGlossaryService(service.store.ScadaYkGlossaryRepository())
+}
+
+func (service *Service) SubregionTypeService() baseType.SubregionTypeService {
+	return baseType.NewSubregionTypeService(service.store.SubregionTypeRepository())
+}
+func (service *Service) StationTypeService() baseType.StationTypeService {
+	return baseType.NewStationTypeService(service.store.StationTypeRepository())
 }
 
 func (service *Service) BasicAlarmService() BasicAlarmService {

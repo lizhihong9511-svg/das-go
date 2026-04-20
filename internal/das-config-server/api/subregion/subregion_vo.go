@@ -1,5 +1,7 @@
 package subregion
 
+import "git.utapp.cn/das-go/internal/das-config-server/common"
+
 type SubregionVO struct {
 	// 唯一标识
 	// Required: true
@@ -115,4 +117,14 @@ type SubregionChildVo struct {
 	GraphContact string `json:"graphContact"`
 	// 子区域对象列表
 	Children []*SubregionChildVo `json:"children"`
+}
+
+type SubregionTypeVO struct {
+	Id            int32  `json:"id" form:"id"`                       // ID
+	Name          string `json:"name" form:"name"`                   // 名称
+	AliasName     string `json:"aliasName" form:"aliasName"`         // 别名
+	Description   string `json:"description" form:"description"`     // 描述
+	PathName      string `json:"pathName" form:"pathName"`           // 路径名称
+	PathAliasName string `json:"pathAliasName" form:"pathAliasName"` // 路径别名
+	common.XmlTypeDto
 }
