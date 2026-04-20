@@ -30,7 +30,7 @@ database:
 
 rocketmq:
   name-srvs:
-    - http://192.168.44.148:9876
+    - http://192.168.44.148:19876
   brokers:
     - 192.168.44.148:10911
   log-level: "warn"

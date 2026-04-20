@@ -60,3 +60,19 @@ const (
 	RunModeACNetwork   RunModeEnum = "交流联网"
 	RunModeIndependent RunModeEnum = "独立运行"
 )
+
+type YxChangeItem struct {
+	Mrid          string `json:"mrid"`
+	Quality       int    `json:"quality"`
+	Value         int    `json:"value"`
+	StationMrid   string `json:"stationMrid,omitempty"`
+	EquipmentMrid string `json:"equipmentMrid,omitempty"`
+	Type          int    `json:"type,omitempty"`
+	LastTime      int64  `json:"lastTime,omitempty"`
+}
+
+type YxChangeMessage struct {
+	Code string         `json:"code"`
+	Time int64          `json:"time"`
+	Data []YxChangeItem `json:"data"`
+}
