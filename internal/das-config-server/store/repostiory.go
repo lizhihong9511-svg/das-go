@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
@@ -216,6 +218,28 @@ type ScadaYxGlossaryRepository interface {
 	ListByType(c *gin.Context, idInt int64) ([]*tscadayxglossary.TScadaYxGlossary, error)
 	ListByTypeBatch(c *gin.Context, ids []int64) ([]*tscadayxglossary.TScadaYxGlossary, error)
 	ImportAndUpdateGlossary(c *gin.Context, list []*tscadayxglossary.TScadaYxGlossary) (bool, error)
+}
+
+type ScadaYkTypeRepository interface {
+	MaxId(c *gin.Context) (*tscadayktype.TScadaYkType, error)
+	Add(c *gin.Context, t *tscadayktype.TScadaYkType) (bool, error)
+	Update(c *gin.Context, t *tscadayktype.TScadaYkType) (bool, error)
+	Delete(c *gin.Context, id int64) (bool, error)
+	BatchDelete(c *gin.Context, ids []int64) (bool, error)
+	List(c *gin.Context, keyword string) ([]*tscadayktype.TScadaYkType, error)
+	Page(c *gin.Context, dto scada_api.ScadaYcTypePageDTO) ([]*tscadayktype.TScadaYkType, int, error)
+	ImportAndUpdate(c *gin.Context, list []*tscadayktype.TScadaYkType) (bool, error)
+}
+
+type ScadaYkGlossaryRepository interface {
+	DeleteByType(c *gin.Context, id int32) (bool, error)
+	GetMaxId(c *gin.Context) (*tscadaykglossary.TScadaYkGlossary, error)
+	BatchSave(c *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
+	ListByType(c *gin.Context, id int32) ([]*tscadaykglossary.TScadaYkGlossary, error)
+	BatchUpdate(c *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
+	DeleteByTypeBatch(c *gin.Context, ids []int64) (bool, error)
+	ListByTypeBatch(c *gin.Context, ids []int64) ([]*tscadaykglossary.TScadaYkGlossary, error)
+	ImportAndUpdateGlossary(c *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
 }
 
 // -----原告警服务相关----------

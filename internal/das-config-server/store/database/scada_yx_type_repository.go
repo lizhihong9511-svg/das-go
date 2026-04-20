@@ -90,7 +90,7 @@ func (r *scadaYxTypeRepository) Page(c *gin.Context, dto scada_api.ScadaYcTypePa
 	if err := query.
 		Limit(pageConf.Limit).
 		Offset(pageConf.Offset).
-		Order("mrid desc").
+		Order("id asc").
 		Find(&scadaYxTypes).Error; err != nil {
 		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
 	}

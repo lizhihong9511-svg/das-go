@@ -88,12 +88,19 @@ func (service *Service) ScadaYcTypeService() scada.ScadaYcTypeService {
 func (service *Service) ScadaYxTypeService() scada.ScadaYxTypeService {
 	return scada.NewScadaYxTypeService(service.store.ScadaYxTypeRepository(), service.ScadaYxGlossaryService())
 }
+func (service *Service) ScadaYkTypeService() scada.ScadaYkTypeService {
+	return scada.NewScadaYkTypeService(service.store.ScadaYkTypeRepository(), service.ScadaYkGlossaryService())
+}
 
 func (service *Service) ScadaYcGlossaryService() scada.ScadaYcGlossaryService {
 	return scada.NewScadaYcGlossaryService(service.store.ScadaYcGlossaryRepository())
 }
 func (service *Service) ScadaYxGlossaryService() scada.ScadaYxGlossaryService {
 	return scada.NewScadaYxGlossaryService(service.store.ScadaYxGlossaryRepository())
+}
+
+func (service *Service) ScadaYkGlossaryService() scada.ScadaYkGlossaryService {
+	return scada.NewScadaYkGlossaryService(service.store.ScadaYkGlossaryRepository())
 }
 
 func (service *Service) BasicAlarmService() BasicAlarmService {

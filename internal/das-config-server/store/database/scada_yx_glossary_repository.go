@@ -99,10 +99,10 @@ func (r *scadaYxGlossaryRepository) ImportAndUpdateGlossary(c *gin.Context, list
 		}
 	}()
 	// 4. 批量处理：先查询是否存在，再决定插入或更新
-	for _, ycType := range list {
+	for _, yxType := range list {
 		var count int64
 		if err := tx.Model(&tscadayxglossary.TScadaYxGlossary{}).
-			Where("id = ?", ycType.ID).
+			Where("id = ?", yxType.ID).
 			Count(&count).Error; err != nil {
 			tx.Rollback()
 			return false, fmt.Errorf("查询用户是否存在失败: %w", err)
@@ -111,18 +111,18 @@ func (r *scadaYxGlossaryRepository) ImportAndUpdateGlossary(c *gin.Context, list
 		if count > 0 {
 			// 存在则更新
 			if err := tx.Model(&tscadayxglossary.TScadaYxGlossary{}).
-				Where("id = ?", ycType.ID).
+				Where("id = ?", yxType.ID).
 				Updates(map[string]interface{}{
-					"type":  ycType.Type,
-					"value": ycType.Value,
-					"term":  ycType.Term,
+					"type":  yxType.Type,
+					"value": yxType.Value,
+					"term":  yxType.Term,
 				}).Error; err != nil {
 				tx.Rollback()
 				return false, fmt.Errorf("更新用户失败: %w", err)
 			}
 		} else {
 			// 不存在则插入
-			if err := tx.Create(&ycType).Error; err != nil {
+			if err := tx.Create(&yxType).Error; err != nil {
 				tx.Rollback()
 				return false, fmt.Errorf("创建用户失败: %w", err)
 			}

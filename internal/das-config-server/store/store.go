@@ -28,8 +28,11 @@ type Factory interface {
 	PowerAreaRepository() PowerAreaRepository
 	ScadaYcTypeRepository() ScadaYcTypeRepository
 	ScadaYxTypeRepository() ScadaYxTypeRepository
+	ScadaYkTypeRepository() ScadaYkTypeRepository
 	ScadaYcGlossaryRepository() ScadaYcGlossaryRepository
 	ScadaYxGlossaryRepository() ScadaYxGlossaryRepository
+	ScadaYkGlossaryRepository() ScadaYkGlossaryRepository
+
 	BasicAlarmRepository() BasicAlarmRepository
 	HistoryAlarmRepository() HistoryAlarmRepository
 	RingAlarmRepository() RingAlarmRepository

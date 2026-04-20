@@ -33,6 +33,16 @@ type ScadaYxTypeDto struct {
 	AlarmGlossaryDtoList []AlarmGlossaryDto `json:"alarmGlossaryDtoList" form:"alarmGlossaryDtoList"`
 }
 
+// ScadaYkTypeDto 遥控量类型对象
+type ScadaYkTypeDto struct {
+	ID             *int64 `json:"id" form:"id"`
+	Name           string `json:"name" form:"name"`
+	Description    string `json:"description" form:"description"`
+	GlossarySwitch bool   `json:"glossarySwitch" form:"glossarySwitch"`
+	PointValue1    string `json:"pointValue1" form:"pointValue1"`
+	PointValue0    string `json:"pointValue0" form:"pointValue0"`
+}
+
 // AlarmGlossaryDto 遥信量术语对象
 type AlarmGlossaryDto struct {
 	Value int64  `json:"value" form:"value"`

@@ -152,6 +152,12 @@ func (ds *datastore) ScadaYcTypeRepository() store.ScadaYcTypeRepository {
 func (ds *datastore) ScadaYxTypeRepository() store.ScadaYxTypeRepository {
 	return NewScadaYxTypeRepository(ds)
 }
+func (ds *datastore) ScadaYkTypeRepository() store.ScadaYkTypeRepository {
+	return NewScadaYkTypeRepository(ds)
+}
+func (ds *datastore) ScadaYkGlossaryRepository() store.ScadaYkGlossaryRepository {
+	return NewScadaYkGlossaryRepository(ds)
+}
 
 func (ds *datastore) ScadaYcGlossaryRepository() store.ScadaYcGlossaryRepository {
 	return NewScadaYcGlossaryRepository(ds)
