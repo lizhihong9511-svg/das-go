@@ -16,7 +16,7 @@ import (
 	"github.com/apache/rocketmq-client-go/v2/primitive"
 )
 
-const YxChgTopic = "ZNYFK_DTCHG_YYY"
+const YxChgTopic = "ZNYFK_DTCHG"
 
 // RegisterMQConsumers 注册所有的消费者(建议在程序启动的时候运行该方法)
 func RegisterMQConsumers(ctx context.Context, cli *rocketmqclient.Client) {
