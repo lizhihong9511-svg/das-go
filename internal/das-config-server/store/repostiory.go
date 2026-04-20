@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
@@ -174,6 +176,8 @@ type PowerAreaRepository interface {
 	GetById(c *gin.Context, id string) (*tbasepowerarea.TBasePowerArea, error)
 }
 
+/*---------------------量测类型相关接口----------------------------*/
+
 type ScadaYcTypeRepository interface {
 	Add(c *gin.Context, t *tscadayctype.TScadaYcType) (bool, error)
 	GetMaxId(c *gin.Context) (*tscadayctype.TScadaYcType, error)
@@ -240,6 +244,30 @@ type ScadaYkGlossaryRepository interface {
 	DeleteByTypeBatch(c *gin.Context, ids []int64) (bool, error)
 	ListByTypeBatch(c *gin.Context, ids []int64) ([]*tscadaykglossary.TScadaYkGlossary, error)
 	ImportAndUpdateGlossary(c *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
+}
+
+/*---------------------基础数据类型相关接口----------------------------*/
+type SubregionTypeRepository interface {
+	GetMaxId(c *gin.Context) (*tbasesubregiontype.TBaseSubregionType, error)
+	Add(c *gin.Context, subregionType *tbasesubregiontype.TBaseSubregionType) (bool, error)
+	Update(c *gin.Context, subregionType *tbasesubregiontype.TBaseSubregionType) (bool, error)
+	Delete(c *gin.Context, id int64) (bool, error)
+	IsUsedOfSmallType(c *gin.Context, mrid int64) (bool, error)
+	BatchDelete(c *gin.Context, list []int64) (bool, error)
+	List(c *gin.Context) ([]*tbasesubregiontype.TBaseSubregionType, error)
+	QueryModelByid(c *gin.Context, id int64) (*tbasesubregiontype.TBaseSubregionType, error)
+	Page(c *gin.Context, page *int64, size *int64, keyword string) ([]*tbasesubregiontype.TBaseSubregionType, int, error)
+}
+
+type StationTypeRepository interface {
+	GetMaxId(c *gin.Context) (*tbasestationtype.TBaseStationType, error)
+	Add(c *gin.Context, t *tbasestationtype.TBaseStationType) (bool, error)
+	Update(c *gin.Context, t *tbasestationtype.TBaseStationType) (bool, error)
+	Delete(c *gin.Context, newid int64) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	List(c *gin.Context, keyword string) ([]*tbasestationtype.TBaseStationType, error)
+	Page(c *gin.Context, page *int64, rows *int64, keyword string) ([]*tbasestationtype.TBaseStationType, int, error)
+	BatchCreateOrUpdate(c *gin.Context, types []tbasestationtype.TBaseStationType) (bool, error)
 }
 
 // -----原告警服务相关----------

@@ -33,6 +33,9 @@ type Factory interface {
 	ScadaYxGlossaryRepository() ScadaYxGlossaryRepository
 	ScadaYkGlossaryRepository() ScadaYkGlossaryRepository
 
+	SubregionTypeRepository() SubregionTypeRepository
+	StationTypeRepository() StationTypeRepository
+
 	BasicAlarmRepository() BasicAlarmRepository
 	HistoryAlarmRepository() HistoryAlarmRepository
 	RingAlarmRepository() RingAlarmRepository
