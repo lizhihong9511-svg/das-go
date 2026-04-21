@@ -4,8 +4,6 @@
 
 package tbasepowerareatype
 
-import "database/sql"
-
 const TableNameTBasePowerAreaType = "t_base_power_area_type"
 
 const (
@@ -28,16 +26,16 @@ type TBasePowerAreaType struct {
 	// Required: true
 	Name string `gorm:"column:name;not null;index:INDEX33571984,priority:1;comment:名称" json:"name" valid:"name"`
 	// 别名(模板名)
-	AliasName sql.NullString `gorm:"column:alias_name;default:NULL;comment:别名(模板名)" json:"aliasName" valid:"aliasName"`
+	AliasName string `gorm:"column:alias_name;default:NULL;comment:别名(模板名)" json:"aliasName" valid:"aliasName"`
 	// 描述
 	// Required: true
 	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
 	// 路径名
-	PathName sql.NullString `gorm:"column:path_name;default:NULL;comment:路径名" json:"pathName" valid:"pathName"`
+	PathName string `gorm:"column:path_name;default:NULL;comment:路径名" json:"pathName" valid:"pathName"`
 	// 路径别名
-	PathAliasName sql.NullString `gorm:"column:path_alias_name;default:NULL;comment:路径别名" json:"pathAliasName" valid:"pathAliasName"`
+	PathAliasName string `gorm:"column:path_alias_name;default:NULL;comment:路径别名" json:"pathAliasName" valid:"pathAliasName"`
 	// 对象模型(xml)
-	ObjectModel sql.NullString `gorm:"column:object_model;default:NULL;comment:对象模型(xml)" json:"objectModel" valid:"objectModel"`
+	ObjectModel string `gorm:"column:object_model;default:NULL;comment:对象模型(xml)" json:"objectModel" valid:"objectModel"`
 }
 
 // TableName TBasePowerAreaType's table name

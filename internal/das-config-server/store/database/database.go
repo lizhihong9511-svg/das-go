@@ -120,6 +120,9 @@ func (ds *datastore) RadioAreaRepository() store.RadioAreaRepository {
 func (ds *datastore) RadioAreaTypeRepository() store.RadioAreaTypeRepository {
 	return NewRadioAreaTypeRepository(ds)
 }
+func (ds *datastore) PowerAreaTypeRepository() store.PowerAreaTypeRepository {
+	return NewPowerAreaTypeRepository(ds)
+}
 
 func (ds *datastore) CalculationRepository() store.CalculationRepository {
 	return NewCalculationRepository(ds)
@@ -173,6 +176,9 @@ func (ds *datastore) SubregionTypeRepository() store.SubregionTypeRepository {
 
 func (ds *datastore) StationTypeRepository() store.StationTypeRepository {
 	return NewStationTypeRepository(ds)
+}
+func (ds *datastore) FeederTypeRepository() store.FeederTypeRepository {
+	return NewFeederTypeRepository(ds)
 }
 
 func (ds *datastore) BasicAlarmRepository() store.BasicAlarmRepository {

@@ -18,7 +18,6 @@ type Factory interface {
 	SubregionRepository() SubregionRepository
 	FeederRepository() FeederRepository
 	RadioAreaRepository() RadioAreaRepository
-	RadioAreaTypeRepository() RadioAreaTypeRepository
 	CalculationRepository() CalculationRepository
 	CalculationYcAlarmRepository() CalculationYcAlarmRepository
 	CalculationYxAlarmRepository() CalculationYxAlarmRepository
@@ -35,7 +34,9 @@ type Factory interface {
 
 	SubregionTypeRepository() SubregionTypeRepository
 	StationTypeRepository() StationTypeRepository
-
+	FeederTypeRepository() FeederTypeRepository
+	RadioAreaTypeRepository() RadioAreaTypeRepository
+	PowerAreaTypeRepository() PowerAreaTypeRepository
 	BasicAlarmRepository() BasicAlarmRepository
 	HistoryAlarmRepository() HistoryAlarmRepository
 	RingAlarmRepository() RingAlarmRepository

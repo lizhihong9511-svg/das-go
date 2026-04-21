@@ -1,7 +1,6 @@
 package baseType
 
 import (
-	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
@@ -9,14 +8,12 @@ import (
 )
 
 type stationTypeService struct {
-	repo         store.StationTypeRepository
-	xmlModelUtil *common.XmlModelUtil
+	repo store.StationTypeRepository
 }
 
 func NewStationTypeService(repo store.StationTypeRepository) *stationTypeService {
 	return &stationTypeService{
-		repo:         repo,
-		xmlModelUtil: common.NewXmlModelUtil(),
+		repo: repo,
 	}
 }
 

@@ -31,3 +31,13 @@ type BaseRadioAreaDTO struct {
 	AddPointFlag     bool               `json:"addPointFlag" form:"addPointFlag"` // 添加点位标志
 	ObjectCaseObject *common.XmlTypeDto `json:"objectCaseObject" form:"objectCaseObject"`
 }
+type RadioAreaTypeDto struct {
+	Id            int64  `json:"id" form:"id"`
+	Name          string `json:"name" form:"name"`
+	AliasName     string `json:"aliasName" form:"aliasName"`
+	Description   string `json:"description" form:"description"`
+	PathName      string `json:"pathName" form:"pathName"`
+	PathAliasName string `json:"pathAliasName" form:"pathAliasName"`
+	PsrtypeId     string `json:"psrtypeId" form:"psrtypeId"`
+	common.XmlTypeDto
+}

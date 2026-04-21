@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeedertype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
@@ -135,6 +137,25 @@ type RadioAreaRepository interface {
 type RadioAreaTypeRepository interface {
 	ListAll(c *gin.Context) ([]*tbaseradioareatype.TBaseRadioAreaType, error)
 	FindById(c *gin.Context, id int64) (*tbaseradioareatype.TBaseRadioAreaType, error)
+	GetMaxId(c *gin.Context) (*tbaseradioareatype.TBaseRadioAreaType, error)
+	Add(c *gin.Context, areaType *tbaseradioareatype.TBaseRadioAreaType) (bool, error)
+	Update(c *gin.Context, areaType *tbaseradioareatype.TBaseRadioAreaType) (bool, error)
+	Delete(c *gin.Context, id int64) (bool, error)
+	IsUsedOfSmallType(c *gin.Context, id int64) (bool, error)
+	BatchDelete(c *gin.Context, list []int64) (bool, error)
+	Page(c *gin.Context, i *int64, i2 *int64, keyword string) ([]*tbaseradioareatype.TBaseRadioAreaType, int, error)
+}
+
+type PowerAreaTypeRepository interface {
+	ListAll(c *gin.Context) ([]*tbasepowerareatype.TBasePowerAreaType, error)
+	FindById(c *gin.Context, id int64) (*tbasepowerareatype.TBasePowerAreaType, error)
+	GetMaxId(c *gin.Context) (*tbasepowerareatype.TBasePowerAreaType, error)
+	Add(c *gin.Context, areaType *tbasepowerareatype.TBasePowerAreaType) (bool, error)
+	Update(c *gin.Context, areaType *tbasepowerareatype.TBasePowerAreaType) (bool, error)
+	Delete(c *gin.Context, id int64) (bool, error)
+	IsUsedOfSmallType(c *gin.Context, id int64) (bool, error)
+	BatchDelete(c *gin.Context, list []int64) (bool, error)
+	Page(c *gin.Context, i *int64, i2 *int64, keyword string) ([]*tbasepowerareatype.TBasePowerAreaType, int, error)
 }
 
 type CalculationRepository interface {
@@ -163,6 +184,14 @@ type ElectricityUserRepository interface {
 
 type ElectricityUserTypeRepository interface {
 	ListAll(c *gin.Context) ([]*tbaseelectricityusertype.TBaseElectricityUserType, error)
+	GetMaxId(c *gin.Context) (*tbaseelectricityusertype.TBaseElectricityUserType, error)
+	Add(c *gin.Context, userType *tbaseelectricityusertype.TBaseElectricityUserType) (bool, error)
+	Update(c *gin.Context, userType *tbaseelectricityusertype.TBaseElectricityUserType) (bool, error)
+	Delete(c *gin.Context, id int64) (bool, error)
+	IsUsedOfSmallType(c *gin.Context, id int64) (bool, error)
+	BatchDelete(c *gin.Context, list []int64) (bool, error)
+	GetOneById(c *gin.Context, id int64) (*tbaseelectricityusertype.TBaseElectricityUserType, error)
+	Page(c *gin.Context, i *int64, i2 *int64, keyword string) ([]*tbaseelectricityusertype.TBaseElectricityUserType, int, error)
 }
 
 type PowerAreaRepository interface {
@@ -268,6 +297,18 @@ type StationTypeRepository interface {
 	List(c *gin.Context, keyword string) ([]*tbasestationtype.TBaseStationType, error)
 	Page(c *gin.Context, page *int64, rows *int64, keyword string) ([]*tbasestationtype.TBaseStationType, int, error)
 	BatchCreateOrUpdate(c *gin.Context, types []tbasestationtype.TBaseStationType) (bool, error)
+}
+
+type FeederTypeRepository interface {
+	GetMaxId(c *gin.Context) (*tbasefeedertype.TBaseFeederType, error)
+	Add(c *gin.Context, feederType *tbasefeedertype.TBaseFeederType) (bool, error)
+	Update(c *gin.Context, feederType *tbasefeedertype.TBaseFeederType) (bool, error)
+	Delete(c *gin.Context, id int64) (bool, error)
+	IsUsedOfSmallType(c *gin.Context, mrid int64) (bool, error)
+	BatchDelete(c *gin.Context, list []int64) (bool, error)
+	List(c *gin.Context) ([]*tbasefeedertype.TBaseFeederType, error)
+	GetOne(c *gin.Context, id int64) (*tbasefeedertype.TBaseFeederType, error)
+	Page(c *gin.Context, i *int64, i2 *int64, keyword string) ([]*tbasefeedertype.TBaseFeederType, int, error)
 }
 
 // -----原告警服务相关----------

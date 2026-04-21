@@ -38,6 +38,8 @@ func (s *subregionTypeService) Add(context *gin.Context, sDTO *subregion.Subregi
 	var newId int32
 	if maxId != nil {
 		newId = maxId.ID + 1
+	} else {
+		newId = 10001
 	}
 	subregionType.ID = newId
 	subregionType.Name = sDTO.Name
@@ -155,7 +157,7 @@ func (s *subregionTypeService) Page(context *gin.Context, page string, size int6
 	if err != nil {
 		return nil, 0, err
 	}
-	var subregionTypeVOList []*subregion.SubregionTypeVO
+	subregionTypeVOList := []*subregion.SubregionTypeVO{}
 	for _, res := range res {
 		var subregionTypeVO subregion.SubregionTypeVO
 		subregionTypeVO.Id = res.ID

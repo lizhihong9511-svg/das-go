@@ -110,6 +110,20 @@ func (service *Service) SubregionTypeService() baseType.SubregionTypeService {
 func (service *Service) StationTypeService() baseType.StationTypeService {
 	return baseType.NewStationTypeService(service.store.StationTypeRepository())
 }
+func (service *Service) FeederTypeService() baseType.FeederTypeService {
+	return baseType.NewFeederTypeService(service.store.FeederTypeRepository())
+}
+
+func (service *Service) RadioAreaTypeService() baseType.RadioAreaTypeService {
+	return baseType.NewRadioAreaTypeService(service.store.RadioAreaTypeRepository())
+}
+func (service *Service) ElectricityUserTypeService() baseType.ElectricityUserTypeService {
+	return baseType.NewElectricityUserTypeService(service.store.ElectricityUserTypeRepository())
+}
+
+func (service *Service) PowerAreaTypeService() baseType.PowerAreaTypeService {
+	return baseType.NewPowerAreaTypeService(service.store.PowerAreaTypeRepository())
+}
 
 func (service *Service) BasicAlarmService() BasicAlarmService {
 	return newBasicAlarmService(service.store.BasicAlarmRepository())
