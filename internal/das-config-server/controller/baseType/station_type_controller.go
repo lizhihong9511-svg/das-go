@@ -5,7 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
-	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -19,10 +19,10 @@ import (
 
 type stationTypeController struct {
 	//注入服务
-	stationTypeService baseType.StationTypeService
+	stationTypeService srv_interface.StationTypeService
 }
 
-func newStationTypeController(srv baseType.StationTypeService) *stationTypeController {
+func newStationTypeController(srv srv_interface.StationTypeService) *stationTypeController {
 	return &stationTypeController{
 		stationTypeService: srv,
 	}

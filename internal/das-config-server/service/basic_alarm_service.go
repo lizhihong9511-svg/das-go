@@ -3,19 +3,12 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	_ "strings"
 )
 
-type BasicAlarmService interface {
-	Add(c *gin.Context, t *t_basic_alarm.TBasicAlarm) (bool, error)
-	Update(c *gin.Context, t *t_basic_alarm.TBasicAlarm) (bool, error)
-	Delete(c *gin.Context, mrid string) (bool, error)
-	BatchDelete(c *gin.Context, mrids []string) (bool, error)
-	List(c *gin.Context, name string, aliasName string) ([]*t_basic_alarm.TBasicAlarm, error)
-	Page(c *gin.Context, req basicAlarm.BasicAlarmReqPage) ([]*t_basic_alarm.TBasicAlarm, int64, error)
-}
 type basicAlarmService struct {
 	repo store.BasicAlarmRepository
 }
@@ -45,9 +38,9 @@ func (s *basicAlarmService) List(c *gin.Context, name string, aliasName string) 
 	panic("implement me")
 }
 
-func newBasicAlarmService(repo store.BasicAlarmRepository) *basicAlarmService {
+func newBasicAlarmService(srv srv_interface.Service) srv_interface.BasicAlarmService {
 	return &basicAlarmService{
-		repo: repo,
+		repo: srv.Store().BasicAlarmRepository(),
 	}
 }
 

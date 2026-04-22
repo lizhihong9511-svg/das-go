@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseregion"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
@@ -14,10 +15,10 @@ import (
 
 type RegionController struct {
 	//注入服务
-	regionService service.RegionService
+	regionService srv_interface.RegionService
 }
 
-func newRegionController(srv service.RegionService) *RegionController {
+func newRegionController(srv srv_interface.RegionService) *RegionController {
 	return &RegionController{
 		regionService: srv,
 	}

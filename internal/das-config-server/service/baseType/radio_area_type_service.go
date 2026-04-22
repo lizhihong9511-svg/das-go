@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioareatype"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"strconv"
@@ -14,22 +15,11 @@ type radioAreaTypeService struct {
 	xmlModelUtil *common.XmlModelUtil
 }
 
-func NewRadioAreaTypeService(repo store.RadioAreaTypeRepository) *radioAreaTypeService {
+func NewRadioAreaTypeService(srv srv_interface.Service) srv_interface.RadioAreaTypeService {
 	return &radioAreaTypeService{
-		repo:         repo,
+		repo:         srv.Store().RadioAreaTypeRepository(),
 		xmlModelUtil: common.NewXmlModelUtil(),
 	}
-}
-
-type RadioAreaTypeService interface {
-	Add(context *gin.Context, r *radio_area.RadioAreaTypeDto) (bool, error)
-	Update(context *gin.Context, r *radio_area.RadioAreaTypeDto) (bool, error)
-	Delete(context *gin.Context, id string) (bool, error)
-	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
-	List(context *gin.Context) ([]*tbaseradioareatype.TBaseRadioAreaType, error)
-	QueryModelByid(context *gin.Context, id string) (*radio_area.RadioAreaTypeDto, error)
-	Page(context *gin.Context, page string, rows int64, keyword string) ([]*radio_area.RadioAreaTypeDto, int, error)
 }
 
 func (s *radioAreaTypeService) Add(context *gin.Context, r *radio_area.RadioAreaTypeDto) (bool, error) {

@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"strconv"
@@ -14,22 +15,11 @@ type subregionTypeService struct {
 	xmlModelUtil *common.XmlModelUtil
 }
 
-func NewSubregionTypeService(repo store.SubregionTypeRepository) *subregionTypeService {
+func NewSubregionTypeService(srv srv_interface.Service) srv_interface.SubregionTypeService {
 	return &subregionTypeService{
-		repo:         repo,
+		repo:         srv.Store().SubregionTypeRepository(),
 		xmlModelUtil: common.NewXmlModelUtil(),
 	}
-}
-
-type SubregionTypeService interface {
-	Add(context *gin.Context, s *subregion.SubregionTypeDTO) (bool, error)
-	Update(context *gin.Context, s *subregion.SubregionTypeDTO) (bool, error)
-	Delete(context *gin.Context, id string) (bool, error)
-	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
-	List(context *gin.Context) ([]*tbasesubregiontype.TBaseSubregionType, error)
-	QueryModelByid(context *gin.Context, id string) (*subregion.SubregionTypeDTO, error)
-	Page(context *gin.Context, page string, size int64, keyword string) ([]*subregion.SubregionTypeVO, int, error)
 }
 
 func (s *subregionTypeService) Add(context *gin.Context, sDTO *subregion.SubregionTypeDTO) (bool, error) {

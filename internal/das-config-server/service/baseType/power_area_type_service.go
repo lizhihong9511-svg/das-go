@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerareatype"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"strconv"
@@ -14,22 +15,11 @@ type powerAreaTypeService struct {
 	xmlModelUtil *common.XmlModelUtil
 }
 
-func NewPowerAreaTypeService(repo store.PowerAreaTypeRepository) *powerAreaTypeService {
+func NewPowerAreaTypeService(srv srv_interface.Service) srv_interface.PowerAreaTypeService {
 	return &powerAreaTypeService{
-		repo:         repo,
+		repo:         srv.Store().PowerAreaTypeRepository(),
 		xmlModelUtil: common.NewXmlModelUtil(),
 	}
-}
-
-type PowerAreaTypeService interface {
-	Add(context *gin.Context, r *power_area.BasePowerAreaTypeDTO) (bool, error)
-	Update(context *gin.Context, r *power_area.BasePowerAreaTypeDTO) (bool, error)
-	Delete(context *gin.Context, id string) (bool, error)
-	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
-	List(context *gin.Context) ([]*tbasepowerareatype.TBasePowerAreaType, error)
-	QueryModelByid(context *gin.Context, id string) (*power_area.BasePowerAreaTypeDTO, error)
-	Page(context *gin.Context, page string, rows int64, keyword string) ([]*power_area.BasePowerAreaTypeDTO, int, error)
 }
 
 func (s *powerAreaTypeService) Add(context *gin.Context, r *power_area.BasePowerAreaTypeDTO) (bool, error) {

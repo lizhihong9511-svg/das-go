@@ -5,33 +5,22 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"strings"
 )
 
-type EquipmentService interface {
-	PageOne(ctx context.Context, filter *api.EquipmentReq) ([]*api.EquipmentVO, int64, error)
-	PageSecond(ctx *gin.Context, filter *api.EquipmentReq) ([]*api.EquipmentVO, int64, error)
-	Delete(c *gin.Context, mrid string) (bool, error)
-	BatchDelete(c *gin.Context, mrids string) (bool, error)
-	Add(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
-	UpdateEquipment(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
-	List(c *gin.Context, stationMrid, bayMrid string, equclassid, equipmentType, equipmentSmallType *int64,
-		voltageBaseMrid string, professionType *int64, keyword, regionMrid, subregionMrid, feederMrid,
-		areaMrid, gridMrid, gridUnitMrid, radioAreaMrid, electricityUserMrid, ip string) ([]*tbaseequipment.TBaseEquipment, error)
-}
-
 type equipmentService struct {
 	repo     store.EquipmentRepository
 	repoType store.EquipmentTypeRepository
 }
 
-func newEquipmentService(repo store.EquipmentRepository, repoType store.EquipmentTypeRepository) EquipmentService {
+func newEquipmentService(srv srv_interface.Service) srv_interface.EquipmentService {
 	return &equipmentService{
-		repo:     repo,
-		repoType: repoType,
+		repo:     srv.Store().EquipmentRepository(),
+		repoType: srv.Store().EquipmentTypeRepository(),
 	}
 }
 

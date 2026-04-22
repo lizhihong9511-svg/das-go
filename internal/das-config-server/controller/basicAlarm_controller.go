@@ -3,6 +3,7 @@ package controller
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	_ "git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
@@ -12,10 +13,10 @@ import (
 
 type BasicAlarmController struct {
 	//注入服务
-	basicAlarmService service.BasicAlarmService
+	basicAlarmService srv_interface.BasicAlarmService
 }
 
-func newBasicAlarmController(srv service.BasicAlarmService) *BasicAlarmController {
+func newBasicAlarmController(srv srv_interface.BasicAlarmService) *BasicAlarmController {
 	return &BasicAlarmController{
 		basicAlarmService: srv,
 	}

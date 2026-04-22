@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -13,10 +14,10 @@ import (
 
 type PowerAreaController struct {
 	//注入服务
-	powerAreaService service.PowerAreaService
+	powerAreaService srv_interface.PowerAreaService
 }
 
-func newPowerAreaController(srv service.PowerAreaService) *PowerAreaController {
+func newPowerAreaController(srv srv_interface.PowerAreaService) *PowerAreaController {
 	return &PowerAreaController{
 		powerAreaService: srv,
 	}

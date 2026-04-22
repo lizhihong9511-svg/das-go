@@ -4,8 +4,6 @@
 
 package tbaseequipmentclass
 
-import "database/sql"
-
 const TableNameTBaseEquipmentClass = "t_base_equipment_class"
 
 const (
@@ -27,14 +25,14 @@ type TBaseEquipmentClass struct {
 	// Required: true
 	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName sql.NullString `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
 	// Required: true
 	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
 	// 路径名,由名称组成的全路径
-	PathName sql.NullString `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
+	PathName string `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
 	// 路径别名,由别名组成的全路径
-	PathAliasName sql.NullString `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+	PathAliasName string `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
 }
 
 // TableName TBaseEquipmentClass's table name

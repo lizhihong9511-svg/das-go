@@ -4,7 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
-	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -14,10 +14,10 @@ import (
 
 type feederTypeController struct {
 	//注入服务
-	feederTypeService baseType.FeederTypeService
+	feederTypeService srv_interface.FeederTypeService
 }
 
-func newFeederTypeController(srv baseType.FeederTypeService) *feederTypeController {
+func newFeederTypeController(srv srv_interface.FeederTypeService) *feederTypeController {
 	return &feederTypeController{
 		feederTypeService: srv,
 	}

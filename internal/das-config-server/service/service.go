@@ -8,139 +8,146 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
 	"git.utapp.cn/das-go/internal/das-config-server/service/scada"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/store/database"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 )
 
-type Service struct {
+type service struct {
 	store    store.Factory
 	mqClient *rocketmqclient.Client // 消息队列客户端
 	// 需要的依赖可以继续添加
 	// ...
 }
 
-func NewService() *Service {
+func NewService() *service {
 	storeIns, _ := database.GetRDSFactory(nil)
 	mq, _ := rocketmqclient.GetClientIns(nil)
-	return &Service{
+	return &service{
 		store:    storeIns,
 		mqClient: mq,
 	}
 }
-
-func (service *Service) EquipmentService() EquipmentService {
-	return newEquipmentService(service.store.EquipmentRepository(), service.store.EquipmentTypeRepository())
+func (service *service) Store() store.Factory {
+	return service.store
+}
+func (service *service) EquipmentService() srv_interface.EquipmentService {
+	return newEquipmentService(service)
 }
 
-func (service *Service) EquipmentTypeService() EquipmentTypeService {
-	return newEquipmentTypeService(service.store.EquipmentTypeRepository())
+func (service *service) EquipmentTypeService() srv_interface.EquipmentTypeService {
+	return baseType.NewEquipmentTypeService(service)
 }
 
-func (service *Service) StationService() StationService {
-	return newStationService(service.store.StationRepository())
+func (service *service) StationService() srv_interface.StationService {
+	return newStationService(service)
 }
 
-func (service *Service) RegionService() RegionService {
-	return newRegionService(service.store.RegionRepository())
+func (service *service) RegionService() srv_interface.RegionService {
+	return newRegionService(service)
 }
 
-func (service *Service) SubregionService() SubregionService {
-	return newSubregionService(service.store.SubregionRepository(), service.store.StationRepository(), service.store.FeederRepository(), service.store.RadioAreaRepository())
+func (service *service) SubregionService() srv_interface.SubregionService {
+	return newSubregionService(service)
 }
 
-func (service *Service) FeederService() FeederService {
-	return newFeederService(service.store.FeederRepository())
+func (service *service) FeederService() srv_interface.FeederService {
+	return newFeederService(service)
 }
 
-func (service *Service) RadioAreaService() RadioAreaService {
-	return newRadioAreaService(service.store.RadioAreaRepository(), service.store.RadioAreaTypeRepository(), service.store.StationRepository(), service.store.EquipmentRepository())
+func (service *service) RadioAreaService() srv_interface.RadioAreaService {
+	return newRadioAreaService(service)
 }
 
-func (service *Service) CalculationService() CalculationService {
-	return newCalculationService(service.store.CalculationRepository())
+func (service *service) CalculationService() srv_interface.CalculationService {
+	return newCalculationService(service)
 }
 
-func (service *Service) CalculationYcAlarmService() CalculationYcAlarmService {
-	return newCalculationYcAlarmService(service.store.CalculationYcAlarmRepository())
+func (service *service) CalculationYcAlarmService() srv_interface.CalculationYcAlarmService {
+	return newCalculationYcAlarmService(service)
 }
 
-func (service *Service) CalculationYxAlarmService() CalculationYxAlarmService {
-	return newCalculationYxAlarmService(service.store.CalculationYxAlarmRepository())
+func (service *service) CalculationYxAlarmService() srv_interface.CalculationYxAlarmService {
+	return newCalculationYxAlarmService(service)
 }
 
-func (service *Service) ElectricityUserService() ElectricityUserService {
-	return newElectricityUserService(service.store.ElectricityUserRepository(), service.store.ElectricityUserTypeRepository(), service.store.EquipmentRepository(),
-		service.store.RadioAreaRepository(), service.store.EquipmentSmallTypeRepository())
+func (service *service) ElectricityUserService() srv_interface.ElectricityUserService {
+	return newElectricityUserService(service)
 }
 
-func (service *Service) EquipmentSmallTypeService() EquipmentSmallTypeService {
-	return newEquipmentSmallTypeService(service.store.EquipmentSmallTypeRepository())
+func (service *service) EquipmentSmallTypeService() srv_interface.EquipmentSmallTypeService {
+	return baseType.NewEquipmentSmallTypeService(service)
 }
 
-func (service *Service) PowerAreaService() PowerAreaService {
-	return newPowerAreaService(service.store.PowerAreaRepository())
+func (service *service) PowerAreaService() srv_interface.PowerAreaService {
+	return newPowerAreaService(service)
 }
 
-func (service *Service) ScadaYcTypeService() scada.ScadaYcTypeService {
-	return scada.NewScadaYcTypeService(service.store.ScadaYcTypeRepository(), service.ScadaYcGlossaryService())
+func (service *service) ScadaYcTypeService() srv_interface.ScadaYcTypeService {
+	return scada.NewScadaYcTypeService(service)
 }
 
-func (service *Service) ScadaYxTypeService() scada.ScadaYxTypeService {
-	return scada.NewScadaYxTypeService(service.store.ScadaYxTypeRepository(), service.ScadaYxGlossaryService())
-}
-func (service *Service) ScadaYkTypeService() scada.ScadaYkTypeService {
-	return scada.NewScadaYkTypeService(service.store.ScadaYkTypeRepository(), service.ScadaYkGlossaryService())
+func (service *service) ScadaYxTypeService() srv_interface.ScadaYxTypeService {
+	return scada.NewScadaYxTypeService(service)
 }
 
-func (service *Service) ScadaYcGlossaryService() scada.ScadaYcGlossaryService {
-	return scada.NewScadaYcGlossaryService(service.store.ScadaYcGlossaryRepository())
+func (service *service) ScadaYkTypeService() srv_interface.ScadaYkTypeService {
+	return scada.NewScadaYkTypeService(service)
 }
-func (service *Service) ScadaYxGlossaryService() scada.ScadaYxGlossaryService {
-	return scada.NewScadaYxGlossaryService(service.store.ScadaYxGlossaryRepository())
-}
-
-func (service *Service) ScadaYkGlossaryService() scada.ScadaYkGlossaryService {
-	return scada.NewScadaYkGlossaryService(service.store.ScadaYkGlossaryRepository())
+func (service *service) ScadaYcGlossaryService() srv_interface.ScadaYcGlossaryService {
+	return scada.NewScadaYcGlossaryService(service)
 }
 
-func (service *Service) SubregionTypeService() baseType.SubregionTypeService {
-	return baseType.NewSubregionTypeService(service.store.SubregionTypeRepository())
-}
-func (service *Service) StationTypeService() baseType.StationTypeService {
-	return baseType.NewStationTypeService(service.store.StationTypeRepository())
-}
-func (service *Service) FeederTypeService() baseType.FeederTypeService {
-	return baseType.NewFeederTypeService(service.store.FeederTypeRepository())
+func (service *service) ScadaYxGlossaryService() srv_interface.ScadaYxGlossaryService {
+	return scada.NewScadaYxGlossaryService(service)
 }
 
-func (service *Service) RadioAreaTypeService() baseType.RadioAreaTypeService {
-	return baseType.NewRadioAreaTypeService(service.store.RadioAreaTypeRepository())
-}
-func (service *Service) ElectricityUserTypeService() baseType.ElectricityUserTypeService {
-	return baseType.NewElectricityUserTypeService(service.store.ElectricityUserTypeRepository())
+func (service *service) ScadaYkGlossaryService() srv_interface.ScadaYkGlossaryService {
+	return scada.NewScadaYkGlossaryService(service)
 }
 
-func (service *Service) PowerAreaTypeService() baseType.PowerAreaTypeService {
-	return baseType.NewPowerAreaTypeService(service.store.PowerAreaTypeRepository())
+func (service *service) SubregionTypeService() srv_interface.SubregionTypeService {
+	return baseType.NewSubregionTypeService(service)
+}
+func (service *service) StationTypeService() srv_interface.StationTypeService {
+	return baseType.NewStationTypeService(service)
+}
+func (service *service) FeederTypeService() srv_interface.FeederTypeService {
+	return baseType.NewFeederTypeService(service)
 }
 
-func (service *Service) BasicAlarmService() BasicAlarmService {
-	return newBasicAlarmService(service.store.BasicAlarmRepository())
+func (service *service) RadioAreaTypeService() srv_interface.RadioAreaTypeService {
+	return baseType.NewRadioAreaTypeService(service)
+}
+func (service *service) ElectricityUserTypeService() srv_interface.ElectricityUserTypeService {
+	return baseType.NewElectricityUserTypeService(service)
 }
 
-func (service *Service) HistoryAlarmService() HistoryAlarmService {
-	return newHistoryAlarmService(service.store.HistoryAlarmRepository())
+func (service *service) PowerAreaTypeService() srv_interface.PowerAreaTypeService {
+	return baseType.NewPowerAreaTypeService(service)
 }
 
-func (service *Service) RingAlarmService() RingAlarmService {
-	return newRingAlarmService(service.store.RingAlarmRepository(), service.StationService())
+func (service *service) EquipmentClassService() srv_interface.EquipmentClassService {
+	return baseType.NewEquipmentClassService(service)
 }
 
-func (service *Service) IntelligentAlarmRuleService() IntelligentAlarmRuleService {
-	return newIntelligentAlarmRuleService(service.store.IntelligentAlarmRuleRepository())
+func (service *service) BasicAlarmService() srv_interface.BasicAlarmService {
+	return newBasicAlarmService(service)
 }
 
-func (service *Service) StatisticAlarmService() StatisticAlarmService {
-	return newStatisticAlarmService(service.EquipmentService(), service.RegionService(), service.EquipmentSmallTypeService(), service.HistoryAlarmService())
+func (service *service) HistoryAlarmService() srv_interface.HistoryAlarmService {
+	return newHistoryAlarmService(service)
+}
+
+func (service *service) RingAlarmService() srv_interface.RingAlarmService {
+	return newRingAlarmService(service)
+}
+
+func (service *service) IntelligentAlarmRuleService() srv_interface.IntelligentAlarmRuleService {
+	return newIntelligentAlarmRuleService(service)
+}
+
+func (service *service) StatisticAlarmService() srv_interface.StatisticAlarmService {
+	return newStatisticAlarmService(service)
 }

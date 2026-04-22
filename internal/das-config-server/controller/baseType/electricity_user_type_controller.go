@@ -4,7 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
-	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -14,10 +14,10 @@ import (
 
 type electricityUserTypeController struct {
 	//注入服务
-	electricityUserTypeService baseType.ElectricityUserTypeService
+	electricityUserTypeService srv_interface.ElectricityUserTypeService
 }
 
-func newElectricityUserTypeController(srv baseType.ElectricityUserTypeService) *electricityUserTypeController {
+func newElectricityUserTypeController(srv srv_interface.ElectricityUserTypeService) *electricityUserTypeController {
 	return &electricityUserTypeController{
 		electricityUserTypeService: srv,
 	}

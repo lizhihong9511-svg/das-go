@@ -3,6 +3,7 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 )
@@ -11,21 +12,10 @@ type powerAreaService struct {
 	repo store.PowerAreaRepository
 }
 
-func newPowerAreaService(repo store.PowerAreaRepository) *powerAreaService {
+func newPowerAreaService(srv srv_interface.Service) *powerAreaService {
 	return &powerAreaService{
-		repo: repo,
+		repo: srv.Store().PowerAreaRepository(),
 	}
-}
-
-type PowerAreaService interface {
-	Add(context *gin.Context, t *tbasepowerarea.TBasePowerArea) (bool, error)
-	Update(context *gin.Context, t *tbasepowerarea.TBasePowerArea) (bool, error)
-	Delete(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(b *gin.Context, list []string) (bool, error)
-	List(context *gin.Context, p *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error)
-	ListByRegion(context *gin.Context, p *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error)
-	Page(context *gin.Context, p *power_area.PowerAreaPageDTO) ([]*tbasepowerarea.TBasePowerArea, int, error)
-	GetById(context *gin.Context, id string) (*tbasepowerarea.TBasePowerArea, error)
 }
 
 func (s *powerAreaService) Add(context *gin.Context, t *tbasepowerarea.TBasePowerArea) (bool, error) {

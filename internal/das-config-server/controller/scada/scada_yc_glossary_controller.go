@@ -3,7 +3,7 @@ package scada
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
-	"git.utapp.cn/das-go/internal/das-config-server/service/scada"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -13,10 +13,10 @@ import (
 
 type scadaYcGlossaryController struct {
 	//注入服务
-	scadaYcGlossaryService scada.ScadaYcGlossaryService
+	scadaYcGlossaryService srv_interface.ScadaYcGlossaryService
 }
 
-func newScadaYcGlossaryController(srv scada.ScadaYcGlossaryService) *scadaYcGlossaryController {
+func newScadaYcGlossaryController(srv srv_interface.ScadaYcGlossaryService) *scadaYcGlossaryController {
 	return &scadaYcGlossaryController{
 		scadaYcGlossaryService: srv,
 	}

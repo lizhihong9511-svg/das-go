@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/Interval_unit_enum"
@@ -13,26 +14,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type IntelligentAlarmRuleService interface {
-	// Enabled 启用/禁用规则
-	Enabled(c *gin.Context, dto *api.EnableRuleDTO) error
-	// SaveOrUpdateRule 保存或更新规则（保证一个设备类型只有一个关联点告警类型的规则）
-	SaveOrUpdateRule(c *gin.Context, rule *t_intelligent_alarm_rule.TIntelligentAlarmRule) error
-	// PageRule 分页查询规则
-	PageRule(c *gin.Context, page, rows int64) ([]*t_intelligent_alarm_rule.TIntelligentAlarmRule, int64, error)
-	// Delete 删除规则
-	Delete(c *gin.Context, id string) error
-	// BatchDelete 批量删除规则
-	BatchDelete(c *gin.Context, ids []string) error
-}
-
 type intelligentAlarmRuleService struct {
 	repo store.IntelligentAlarmRuleRepository
 }
 
-func newIntelligentAlarmRuleService(repo store.IntelligentAlarmRuleRepository) IntelligentAlarmRuleService {
+func newIntelligentAlarmRuleService(srv srv_interface.Service) srv_interface.IntelligentAlarmRuleService {
 	return &intelligentAlarmRuleService{
-		repo: repo,
+		repo: srv.Store().IntelligentAlarmRuleRepository(),
 	}
 }
 

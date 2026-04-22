@@ -37,6 +37,7 @@ type Factory interface {
 	FeederTypeRepository() FeederTypeRepository
 	RadioAreaTypeRepository() RadioAreaTypeRepository
 	PowerAreaTypeRepository() PowerAreaTypeRepository
+	EquipmentClassRepository() EquipmentClassRepository
 	BasicAlarmRepository() BasicAlarmRepository
 	HistoryAlarmRepository() HistoryAlarmRepository
 	RingAlarmRepository() RingAlarmRepository

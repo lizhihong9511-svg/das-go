@@ -3,6 +3,7 @@ package scada
 import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 )
@@ -11,20 +12,10 @@ type scadaYkGlossaryService struct {
 	repo store.ScadaYkGlossaryRepository
 }
 
-func NewScadaYkGlossaryService(repo store.ScadaYkGlossaryRepository) *scadaYkGlossaryService {
+func NewScadaYkGlossaryService(srv srv_interface.Service) srv_interface.ScadaYkGlossaryService {
 	return &scadaYkGlossaryService{
-		repo: repo,
+		repo: srv.Store().ScadaYkGlossaryRepository(),
 	}
-}
-
-type ScadaYkGlossaryService interface {
-	CheckAndInsertGlossary(context *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
-	ListByType(context *gin.Context, id int32) ([]*tscadaykglossary.TScadaYkGlossary, error)
-	DeleteByType(context *gin.Context, id int32) (bool, error)
-	CheckAndUpdateGlossary(context *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
-	DeleteByTypeBatch(context *gin.Context, ids []int64) (bool, error)
-	ListByTypeBatch(context *gin.Context, ids []int64) ([]*tscadaykglossary.TScadaYkGlossary, error)
-	ImportAndUpdateGlossary(context *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
 }
 
 func (s *scadaYkGlossaryService) CheckAndInsertGlossary(context *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error) {

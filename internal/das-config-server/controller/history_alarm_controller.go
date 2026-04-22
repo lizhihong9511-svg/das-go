@@ -5,6 +5,7 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	_ "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
@@ -13,10 +14,10 @@ import (
 )
 
 type HistoryAlarmController struct {
-	historyAlarmService service.HistoryAlarmService
+	historyAlarmService srv_interface.HistoryAlarmService
 }
 
-func newHistoryAlarmController(srv service.HistoryAlarmService) *HistoryAlarmController {
+func newHistoryAlarmController(srv srv_interface.HistoryAlarmService) *HistoryAlarmController {
 	return &HistoryAlarmController{
 		historyAlarmService: srv,
 	}

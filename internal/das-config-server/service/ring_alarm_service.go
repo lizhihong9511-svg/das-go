@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"strings"
 	"time"
 
@@ -12,22 +13,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type RingAlarmService interface {
-	// Page 根据条件分页查询合环告警
-	Page(c *gin.Context, subregionMrid, stationMrid, feederMrid, keyword, startTime, endTime string, page int64, rows int64) ([]*t_ring_alarm.TRingAlarm, int64, error)
-	// HandleMQTTMessage 处理合环告警MQTT消息
-	HandleMQTTMessage(payload string) error
-}
-
 type ringAlarmService struct {
 	repo           store.RingAlarmRepository
-	stationService StationService
+	stationService srv_interface.StationService
 }
 
-func newRingAlarmService(repo store.RingAlarmRepository, stationService StationService) RingAlarmService {
+func newRingAlarmService(srv srv_interface.Service) srv_interface.RingAlarmService {
 	return &ringAlarmService{
-		repo:           repo,
-		stationService: stationService,
+		repo:           srv.Store().RingAlarmRepository(),
+		stationService: srv.StationService(),
 	}
 }
 

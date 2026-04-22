@@ -3,6 +3,7 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseregion"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"strings"
@@ -12,20 +13,10 @@ type regionService struct {
 	repo store.RegionRepository
 }
 
-func newRegionService(repo store.RegionRepository) *regionService {
+func newRegionService(srv srv_interface.Service) *regionService {
 	return &regionService{
-		repo: repo,
+		repo: srv.Store().RegionRepository(),
 	}
-}
-
-type RegionService interface {
-	Add(context *gin.Context, t *tbaseregion.TBaseRegion) (bool, error)
-	Update(context *gin.Context, t *tbaseregion.TBaseRegion) (bool, error)
-	Delete(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, mrids string) (bool, error)
-	List(context *gin.Context, name string, aliasName string) ([]*tbaseregion.TBaseRegion, error)
-	Page(context *gin.Context, dto region.RegionPageQueryDTO) ([]*tbaseregion.TBaseRegion, int64, error)
-	ListRegion(context *gin.Context, dto region.RegionPageQueryDTO) ([]*tbaseregion.TBaseRegion, error)
 }
 
 func (s *regionService) Add(context *gin.Context, t *tbaseregion.TBaseRegion) (bool, error) {

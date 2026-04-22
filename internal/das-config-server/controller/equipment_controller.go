@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -23,10 +24,10 @@ func InstallEquipmentRouter(router *gin.Engine) {
 }
 
 type EquipmentController struct {
-	equipmentService service.EquipmentService
+	equipmentService srv_interface.EquipmentService
 }
 
-func newEquipmentController(srv service.EquipmentService) *EquipmentController {
+func newEquipmentController(srv srv_interface.EquipmentService) *EquipmentController {
 	return &EquipmentController{equipmentService: srv}
 }
 

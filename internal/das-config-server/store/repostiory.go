@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentclass"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeedertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
@@ -62,6 +63,12 @@ type EquipmentRepository interface {
 
 type EquipmentTypeRepository interface {
 	GetEquipmentTypeIds(ctx context.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
+	GetMaxId(ctx *gin.Context) (*tbaseequipmenttype.TBaseEquipmentType, error)
+	Add(c *gin.Context, equipmentType *tbaseequipmenttype.TBaseEquipmentType) (bool, error)
+	Update(c *gin.Context, equipmentType *tbaseequipmenttype.TBaseEquipmentType) (bool, error)
+	Delete(c *gin.Context, id int64) (bool, error)
+	List(c *gin.Context, id int64, keyword string) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
+	QueryModelByid(c *gin.Context, id int64) (*tbaseequipmenttype.TBaseEquipmentType, error)
 }
 
 type EquipmentSmallTypeRepository interface {
@@ -309,6 +316,10 @@ type FeederTypeRepository interface {
 	List(c *gin.Context) ([]*tbasefeedertype.TBaseFeederType, error)
 	GetOne(c *gin.Context, id int64) (*tbasefeedertype.TBaseFeederType, error)
 	Page(c *gin.Context, i *int64, i2 *int64, keyword string) ([]*tbasefeedertype.TBaseFeederType, int, error)
+}
+
+type EquipmentClassRepository interface {
+	List(c *gin.Context) ([]*tbaseequipmentclass.TBaseEquipmentClass, error)
 }
 
 // -----原告警服务相关----------

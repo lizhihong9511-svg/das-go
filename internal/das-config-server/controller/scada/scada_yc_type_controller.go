@@ -7,7 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayctype"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
-	"git.utapp.cn/das-go/internal/das-config-server/service/scada"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -20,10 +20,10 @@ import (
 
 type scadaYcTypeController struct {
 	//注入服务
-	scadaYcTypeService scada.ScadaYcTypeService
+	scadaYcTypeService srv_interface.ScadaYcTypeService
 }
 
-func newScadaYcTypeController(srv scada.ScadaYcTypeService) *scadaYcTypeController {
+func newScadaYcTypeController(srv srv_interface.ScadaYcTypeService) *scadaYcTypeController {
 	return &scadaYcTypeController{
 		scadaYcTypeService: srv,
 	}

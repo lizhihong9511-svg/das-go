@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -24,32 +25,16 @@ type electricityUserService struct {
 	repoEquipmentSmallType  store.EquipmentSmallTypeRepository
 }
 
-func newElectricityUserService(repo store.ElectricityUserRepository, repoElectricityUserType store.ElectricityUserTypeRepository, repoEquipment store.EquipmentRepository, repoRadioArea store.RadioAreaRepository, repoEquipmentSmallType store.EquipmentSmallTypeRepository) *electricityUserService {
+func newElectricityUserService(srv srv_interface.Service) *electricityUserService {
 	return &electricityUserService{
-		repo:                    repo,
+		repo:                    srv.Store().ElectricityUserRepository(),
+		repoElectricityUserType: srv.Store().ElectricityUserTypeRepository(),
+		repoEquipment:           srv.Store().EquipmentRepository(),
+		repoRadioArea:           srv.Store().RadioAreaRepository(),
+		repoEquipmentSmallType:  srv.Store().EquipmentSmallTypeRepository(),
 		xmlModelUtil:            common.NewXmlModelUtil(),
 		enumFuncUtil:            common.NewEnumFuncUtil(),
-		repoElectricityUserType: repoElectricityUserType,
-		repoEquipment:           repoEquipment,
-		repoRadioArea:           repoRadioArea,
-		repoEquipmentSmallType:  repoEquipmentSmallType,
 	}
-}
-
-type ElectricityUserService interface {
-	Save(context *gin.Context, e *electricity_user.BaseElectricityUserDTO) (bool, error)
-	Update(context *gin.Context, e *electricity_user.BaseElectricityUserDTO) (bool, error)
-	Delete(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
-	List(context *gin.Context, dto electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error)
-	Page(context *gin.Context, dto electricity_user.BaseElectricityUserPageDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, int, error)
-	GetBaseElectricityUserCase(context *gin.Context, mrid string) (common.XmlTypeDto, error)
-	ListBaseElectricityUser(context *gin.Context, dto electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error)
-	BatchCreateOrUpdate(context *gin.Context, users []tbaseelectricityuser.TBaseElectricityUser) (bool, error)
-	GetUserDetailByRadioAreaMrid(context *gin.Context, mrid string, typeInt int) ([]*electricity_user.ElectricityUserGroupVO, error)
-	GetUserAndEquipmentDetail(context *gin.Context, mrid string, typeInt int) ([]*electricity_user.NewEnergyInfoConfigVO, error)
-	GetAllShellBreaker(context *gin.Context, mrid string, typeInt int) ([]*electricity_user.BreakerInfoVO, error)
-	UserBindGraph(context *gin.Context, electricityUserId string, graphId string) (bool, error)
 }
 
 func (s *electricityUserService) Save(context *gin.Context, e *electricity_user.BaseElectricityUserDTO) (bool, error) {

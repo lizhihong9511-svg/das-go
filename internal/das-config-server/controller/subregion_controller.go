@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -13,10 +14,10 @@ import (
 
 type SubregionController struct {
 	//注入服务
-	subregionService service.SubregionService
+	subregionService srv_interface.SubregionService
 }
 
-func newSubregionController(srv service.SubregionService) *SubregionController {
+func newSubregionController(srv srv_interface.SubregionService) *SubregionController {
 	return &SubregionController{
 		subregionService: srv,
 	}

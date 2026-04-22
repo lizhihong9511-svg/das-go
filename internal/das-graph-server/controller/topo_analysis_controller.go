@@ -57,7 +57,7 @@ func (c *topoController) islandColor(ctx *gin.Context) {
 // @Tags 拓扑分析服务
 // @Accept json
 // @Produce json
-// @Success 200 {object} response.DasResponse{data=map[string]interface{}}
+// @Success 200 {object} response.DasResponse{data=map[string]srv_interface{}}
 // @Failure 400 {object} response.DasResponse
 // @Router /graph/getBaseVoltageMap [get]
 func (c *topoController) getBaseVoltageMap(ctx *gin.Context) {
@@ -104,7 +104,7 @@ func (c *topoController) getPSRTypeMap(ctx *gin.Context) {
 // @Tags 拓扑分析服务
 // @Accept json
 // @Produce json
-// @Success 200 {object} response.DasResponse{data=map[string]interface{}}
+// @Success 200 {object} response.DasResponse{data=map[string]srv_interface{}}
 // @Failure 400 {object} response.DasResponse
 // @Router /graph/getEquipmentContainerMap [get]
 func (c *topoController) getEquipmentContainerMap(ctx *gin.Context) {

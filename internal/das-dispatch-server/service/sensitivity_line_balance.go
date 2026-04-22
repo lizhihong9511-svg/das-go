@@ -2493,7 +2493,7 @@ func (t *SensitivityLineBalanceTask) GetCurrentLine() string {
 	return value.(string)
 }
 
-// Ensure SensitivityLineBalanceTask implements LineBalanceTask interface
+// Ensure SensitivityLineBalanceTask implements LineBalanceTask srv_interface
 var _ LineBalanceTask = (*SensitivityLineBalanceTask)(nil)
 
 // LineBalanceTask 线路平衡任务接口（在service/line_balance.go中定义）

@@ -4,7 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
-	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -14,10 +14,10 @@ import (
 
 type radioAreaTypeController struct {
 	//注入服务
-	radioAreaTypeService baseType.RadioAreaTypeService
+	radioAreaTypeService srv_interface.RadioAreaTypeService
 }
 
-func newRadioAreaTypeController(srv baseType.RadioAreaTypeService) *radioAreaTypeController {
+func newRadioAreaTypeController(srv srv_interface.RadioAreaTypeService) *radioAreaTypeController {
 	return &radioAreaTypeController{
 		radioAreaTypeService: srv,
 	}

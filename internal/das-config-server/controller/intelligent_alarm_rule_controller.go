@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -14,10 +15,10 @@ import (
  * 智能告警规则
  */
 type IntelligentAlarmRuleController struct {
-	intelligentAlarmRuleService service.IntelligentAlarmRuleService
+	intelligentAlarmRuleService srv_interface.IntelligentAlarmRuleService
 }
 
-func newIntelligentAlarmRuleController(srv service.IntelligentAlarmRuleService) *IntelligentAlarmRuleController {
+func newIntelligentAlarmRuleController(srv srv_interface.IntelligentAlarmRuleService) *IntelligentAlarmRuleController {
 	return &IntelligentAlarmRuleController{
 		intelligentAlarmRuleService: srv,
 	}

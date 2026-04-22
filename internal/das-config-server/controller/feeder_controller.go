@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -34,10 +35,10 @@ func InstallFeederRouter(router *gin.Engine) {
 }
 
 type FeederController struct {
-	feederService service.FeederService
+	feederService srv_interface.FeederService
 }
 
-func newFeederController(srv service.FeederService) *FeederController {
+func newFeederController(srv srv_interface.FeederService) *FeederController {
 	return &FeederController{feederService: srv}
 }
 

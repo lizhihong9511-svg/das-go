@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxtype"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
@@ -13,29 +14,14 @@ import (
 
 type scadaYxTypeService struct {
 	repo                   store.ScadaYxTypeRepository
-	scadaYxGlossaryService ScadaYxGlossaryService
+	scadaYxGlossaryService srv_interface.ScadaYxGlossaryService
 }
 
-func NewScadaYxTypeService(repo store.ScadaYxTypeRepository, scadaYxGlossaryService ScadaYxGlossaryService) *scadaYxTypeService {
+func NewScadaYxTypeService(srv srv_interface.Service) srv_interface.ScadaYxTypeService {
 	return &scadaYxTypeService{
-		repo:                   repo,
-		scadaYxGlossaryService: scadaYxGlossaryService,
+		repo:                   srv.Store().ScadaYxTypeRepository(),
+		scadaYxGlossaryService: srv.ScadaYxGlossaryService(),
 	}
-}
-
-type ScadaYxTypeService interface {
-	Add(context *gin.Context, t *tscadayxtype.TScadaYxType) (bool, error)
-	AddTypeAndGlossary(context *gin.Context, s *scada_api.ScadaYxTypeDto) (bool, error)
-	Update(context *gin.Context, t *tscadayxtype.TScadaYxType) (bool, error)
-	UpdateTypeAndGlossary(context *gin.Context, s *scada_api.ScadaYxTypeDto) (bool, error)
-	Delete(context *gin.Context, id string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
-	SearchGlossary(context *gin.Context, idInt int64) ([]*tscadayxglossary.TScadaYxGlossary, error)
-	List(context *gin.Context, keyword string) ([]*tscadayxtype.TScadaYxType, error)
-	Page(context *gin.Context, dto scada_api.ScadaYcTypePageDTO) ([]*tscadayxtype.TScadaYxType, int, error)
-	SearchGlossaryList(context *gin.Context, ids []int64) ([]*tscadayxglossary.TScadaYxGlossary, interface{})
-	ImportAndUpdate(context *gin.Context, list []*tscadayxtype.TScadaYxType) (bool, error)
-	ImportAndUpdateGlossary(context *gin.Context, list []*tscadayxglossary.TScadaYxGlossary) (bool, error)
 }
 
 func (s *scadaYxTypeService) Add(context *gin.Context, t *tscadayxtype.TScadaYxType) (bool, error) {

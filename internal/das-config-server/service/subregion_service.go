@@ -3,6 +3,7 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"strings"
@@ -15,31 +16,13 @@ type subregionService struct {
 	repoRadioArea store.RadioAreaRepository
 }
 
-func newSubregionService(repo store.SubregionRepository, repoStation store.StationRepository, repoFeeder store.FeederRepository, repoRadioArea store.RadioAreaRepository) *subregionService {
+func newSubregionService(srv srv_interface.Service) *subregionService {
 	return &subregionService{
-		repo:          repo,
-		repoStation:   repoStation,
-		repoFeeder:    repoFeeder,
-		repoRadioArea: repoRadioArea,
+		repo:          srv.Store().SubregionRepository(),
+		repoStation:   srv.Store().StationRepository(),
+		repoFeeder:    srv.Store().FeederRepository(),
+		repoRadioArea: srv.Store().RadioAreaRepository(),
 	}
-}
-
-type SubregionService interface {
-	Add(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error)
-	Update(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error)
-	Delete(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, mrids string) (bool, error)
-	List(context *gin.Context, mrid string, name string, aliasName string) ([]*subregion.SubregionVO, error)
-	GetSubregion(context *gin.Context, mrid string) (*subregion.SubregionVO, error)
-	Page(context *gin.Context, s *subregion.SubregionQueryDTO) ([]*subregion.SubregionVO, int, error)
-	ListSubregion(context *gin.Context, s *subregion.SubregionQueryDTO) ([]*subregion.SubregionVO, error)
-	GetSubregionTree(context *gin.Context, mrid string) ([]*subregion.BaseDataTreeNode, error)
-	GetSubregionTreeForZD(context *gin.Context, mrid string) (*subregion.BaseDataTreeNode, error)
-	ListSubregionAreaChild(context *gin.Context, s *subregion.SubregionQueryDTO) ([]*subregion.SubregionChildVo, error)
-	ListSubregionAreaChildPage(context *gin.Context, s *subregion.SubregionQueryDTO) ([]*subregion.SubregionChildVo, int, error)
-	GetSubregionAreaChildList(context *gin.Context, mrid string) ([]*subregion.SubregionVO, error)
-	GetSubregionAreaChildByStation(context *gin.Context, mrid string) (subregion.SubregionVO, error)
-	GetSubregionAreaTreeRPC(context *gin.Context, mrid string, flag bool) (*subregion.BaseMonitorTreeNode, error)
 }
 
 func (s *subregionService) Add(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error) {

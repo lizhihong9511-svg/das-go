@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"github.com/gin-gonic/gin"
 	"strconv"
@@ -13,10 +14,10 @@ import (
  * 告警统计
  */
 type StatisticAlarmController struct {
-	statisticAlarmService service.StatisticAlarmService
+	statisticAlarmService srv_interface.StatisticAlarmService
 }
 
-func newStatisticAlarmController(srv service.StatisticAlarmService) *StatisticAlarmController {
+func newStatisticAlarmController(srv srv_interface.StatisticAlarmService) *StatisticAlarmController {
 	return &StatisticAlarmController{
 		statisticAlarmService: srv,
 	}

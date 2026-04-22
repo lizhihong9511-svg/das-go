@@ -7,6 +7,7 @@ package mqtthandler
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -42,7 +43,7 @@ func RegistrySubscribers(ctx context.Context, mtClient mqtt.Client) error {
 
 // handleMqttMessage 处理MQTT消息
 // 对应Java方法: @ServiceActivator(inputChannel = "mqttInputChannel") public void handleMessage(Message<?> message)
-func handleMqttMessage(topic string, payload []byte, ringAlarmService service.RingAlarmService) {
+func handleMqttMessage(topic string, payload []byte, ringAlarmService srv_interface.RingAlarmService) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Errorf("处理MQTT消息发生异常: topic=%s, panic=%v", topic, r)

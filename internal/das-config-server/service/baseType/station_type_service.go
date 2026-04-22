@@ -2,6 +2,7 @@ package baseType
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"strconv"
@@ -11,20 +12,10 @@ type stationTypeService struct {
 	repo store.StationTypeRepository
 }
 
-func NewStationTypeService(repo store.StationTypeRepository) *stationTypeService {
+func NewStationTypeService(srv srv_interface.Service) srv_interface.StationTypeService {
 	return &stationTypeService{
-		repo: repo,
+		repo: srv.Store().StationTypeRepository(),
 	}
-}
-
-type StationTypeService interface {
-	Add(context *gin.Context, t *tbasestationtype.TBaseStationType) (bool, error)
-	Update(context *gin.Context, t *tbasestationtype.TBaseStationType) (bool, error)
-	Delete(context *gin.Context, id string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
-	List(context *gin.Context, keyword string) ([]*tbasestationtype.TBaseStationType, error)
-	Page(context *gin.Context, page string, rows int64, keyword string) ([]*tbasestationtype.TBaseStationType, int, error)
-	BatchCreateOrUpdate(context *gin.Context, types []tbasestationtype.TBaseStationType) (bool, error)
 }
 
 func (s *stationTypeService) Add(context *gin.Context, t *tbasestationtype.TBaseStationType) (bool, error) {

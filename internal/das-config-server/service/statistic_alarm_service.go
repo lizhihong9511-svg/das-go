@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"math"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
@@ -10,41 +11,20 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type StatisticAlarmService interface {
-	//告警统计
-	RecordStatistic(c *gin.Context, equipmenttypeId int64, subRegionMrid string) (map[string]int64, error)
-	// 根据条件查询分页
-	PageRecord(c *gin.Context, page, rows, equipmenttypeId int64, subRegionMrid string) ([]*api.AlarmStatisticDto, int64, int64, error)
-	// 告警统计-配网
-	AlarmStatistic(c *gin.Context)
-	// 根据条件统计告警-配网
-	AlarmStatisticQuery(c *gin.Context)
-	// 查询台区异常数据
-	GetZoneAreaErrors(c *gin.Context, zoneAreaId string)
-	//查询指定时间内台区异常数据
-	GetZoneErrorStaticsByTime(c *gin.Context)
-	//查询台区异常数据
-	GetZoneAreaErrorsByTime(c *gin.Context)
-	//查询用户实时告警数据
-	GetRealTimeAlarm(c *gin.Context, realTimeDTO *api.RealTimeDTO) (*api.PaginateVO, error)
-	//查询用户实时告警统计数据
-	GetRealTimeAlarmTotal(c *gin.Context, mridList []string) (*api.RealAlarmTotal, error)
-}
-
 type statisticAlarmService struct {
 	//repo           store.StatisticAlarmRepository
-	equipmentService          EquipmentService
-	regionService             RegionService
-	equipmentSmallTypeService EquipmentSmallTypeService
-	historyAlarmService       HistoryAlarmService
+	equipmentService          srv_interface.EquipmentService
+	regionService             srv_interface.RegionService
+	equipmentSmallTypeService srv_interface.EquipmentSmallTypeService
+	historyAlarmService       srv_interface.HistoryAlarmService
 }
 
-func newStatisticAlarmService(equipmentService EquipmentService, regionService RegionService, equipmentSmallTypeService EquipmentSmallTypeService, historyAlarmService HistoryAlarmService) StatisticAlarmService {
+func newStatisticAlarmService(srv srv_interface.Service) srv_interface.StatisticAlarmService {
 	return &statisticAlarmService{
-		equipmentService:          equipmentService,
-		regionService:             regionService,
-		equipmentSmallTypeService: equipmentSmallTypeService,
-		historyAlarmService:       historyAlarmService,
+		equipmentService:          srv.EquipmentService(),
+		regionService:             srv.RegionService(),
+		equipmentSmallTypeService: srv.EquipmentSmallTypeService(),
+		historyAlarmService:       srv.HistoryAlarmService(),
 	}
 }
 

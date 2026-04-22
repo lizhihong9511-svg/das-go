@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeedertype"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"strconv"
@@ -14,22 +15,11 @@ type feederTypeService struct {
 	xmlModelUtil *common.XmlModelUtil
 }
 
-func NewFeederTypeService(repo store.FeederTypeRepository) *feederTypeService {
+func NewFeederTypeService(srv srv_interface.Service) srv_interface.FeederTypeService {
 	return &feederTypeService{
-		repo:         repo,
+		repo:         srv.Store().FeederTypeRepository(),
 		xmlModelUtil: common.NewXmlModelUtil(),
 	}
-}
-
-type FeederTypeService interface {
-	Add(context *gin.Context, f *feeder.BaseFeederTypeDTO) (bool, error)
-	Update(context *gin.Context, f *feeder.BaseFeederTypeDTO) (bool, error)
-	Delete(context *gin.Context, id string) (bool, error)
-	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
-	List(context *gin.Context) ([]*tbasefeedertype.TBaseFeederType, error)
-	QueryModelByid(context *gin.Context, id string) (*feeder.BaseFeederTypeDTO, error)
-	Page(context *gin.Context, page string, rows int64, keyword string) ([]*feeder.BaseFeederTypeDTO, int, error)
 }
 
 func (s *feederTypeService) Add(context *gin.Context, f *feeder.BaseFeederTypeDTO) (bool, error) {

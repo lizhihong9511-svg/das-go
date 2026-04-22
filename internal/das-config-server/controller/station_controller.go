@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/station"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -34,10 +35,10 @@ func InstallStationRouter(router *gin.Engine) {
 }
 
 type StationController struct {
-	stationService service.StationService
+	stationService srv_interface.StationService
 }
 
-func newStationController(srv service.StationService) *StationController {
+func newStationController(srv srv_interface.StationService) *StationController {
 	return &StationController{stationService: srv}
 }
 

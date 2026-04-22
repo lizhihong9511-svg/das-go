@@ -181,6 +181,10 @@ func (ds *datastore) FeederTypeRepository() store.FeederTypeRepository {
 	return NewFeederTypeRepository(ds)
 }
 
+func (ds *datastore) EquipmentClassRepository() store.EquipmentClassRepository {
+	return NewEquipmentClassRepository(ds)
+}
+
 func (ds *datastore) BasicAlarmRepository() store.BasicAlarmRepository {
 	return NewBasicAlarmRepository(ds)
 }

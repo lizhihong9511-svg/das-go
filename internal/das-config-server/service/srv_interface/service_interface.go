@@ -1,0 +1,466 @@
+package srv_interface
+
+import (
+	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
+	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
+	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
+	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
+	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
+	"git.utapp.cn/das-go/internal/das-config-server/api/region"
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/station"
+	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_ring_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentclass"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeedertype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerareatype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioareatype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationyxalarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayctype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxtype"
+	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"github.com/gin-gonic/gin"
+)
+
+// Service 总服务接口
+type Service interface {
+	Store() store.Factory
+	EquipmentService() EquipmentService
+	EquipmentTypeService() EquipmentTypeService
+	StationService() StationService
+	RegionService() RegionService
+	SubregionService() SubregionService
+	FeederService() FeederService
+	RadioAreaService() RadioAreaService
+	CalculationService() CalculationService
+	CalculationYcAlarmService() CalculationYcAlarmService
+	CalculationYxAlarmService() CalculationYxAlarmService
+	ElectricityUserService() ElectricityUserService
+	EquipmentSmallTypeService() EquipmentSmallTypeService
+	PowerAreaService() PowerAreaService
+	ScadaYcTypeService() ScadaYcTypeService
+	ScadaYxTypeService() ScadaYxTypeService
+	ScadaYkTypeService() ScadaYkTypeService
+	ScadaYcGlossaryService() ScadaYcGlossaryService
+	ScadaYxGlossaryService() ScadaYxGlossaryService
+	ScadaYkGlossaryService() ScadaYkGlossaryService
+	SubregionTypeService() SubregionTypeService
+	StationTypeService() StationTypeService
+	FeederTypeService() FeederTypeService
+	RadioAreaTypeService() RadioAreaTypeService
+	ElectricityUserTypeService() ElectricityUserTypeService
+	PowerAreaTypeService() PowerAreaTypeService
+	EquipmentClassService() EquipmentClassService
+	BasicAlarmService() BasicAlarmService
+	HistoryAlarmService() HistoryAlarmService
+	RingAlarmService() RingAlarmService
+	IntelligentAlarmRuleService() IntelligentAlarmRuleService
+	StatisticAlarmService() StatisticAlarmService
+}
+
+// EquipmentTypeService 设备类型服务接口
+type EquipmentTypeService interface {
+	GetEquipmentTypeIds(ctx context.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
+	Add(c *gin.Context, e *equipment.BaseEquipmentTypeDTO) (bool, error)
+	Update(c *gin.Context, e *equipment.BaseEquipmentTypeDTO) (bool, error)
+	Delete(c *gin.Context, id string) (bool, error)
+	List(c *gin.Context, class string, keyword string) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
+	QueryModelByid(c *gin.Context, id string) (*equipment.BaseEquipmentTypeDTO, error)
+}
+
+// SubregionTypeService 子区域类型服务接口
+type SubregionTypeService interface {
+	Add(context *gin.Context, s *subregion.SubregionTypeDTO) (bool, error)
+	Update(context *gin.Context, s *subregion.SubregionTypeDTO) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context) ([]*tbasesubregiontype.TBaseSubregionType, error)
+	QueryModelByid(context *gin.Context, id string) (*subregion.SubregionTypeDTO, error)
+	Page(context *gin.Context, page string, size int64, keyword string) ([]*subregion.SubregionTypeVO, int, error)
+}
+
+type EquipmentService interface {
+	PageOne(ctx context.Context, filter *api.EquipmentReq) ([]*api.EquipmentVO, int64, error)
+	PageSecond(ctx *gin.Context, filter *api.EquipmentReq) ([]*api.EquipmentVO, int64, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, mrids string) (bool, error)
+	Add(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
+	UpdateEquipment(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
+	List(c *gin.Context, stationMrid, bayMrid string, equclassid, equipmentType, equipmentSmallType *int64,
+		voltageBaseMrid string, professionType *int64, keyword, regionMrid, subregionMrid, feederMrid,
+		areaMrid, gridMrid, gridUnitMrid, radioAreaMrid, electricityUserMrid, ip string) ([]*tbaseequipment.TBaseEquipment, error)
+}
+
+// StationService 厂站服务接口
+type StationService interface {
+	Add(context *gin.Context, t *tbasestation.TBaseStation) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	List(context *gin.Context, subregionMrid string, level int, name string) ([]*tbasestation.TBaseStation, int64, error)
+	Page(context *gin.Context, s *station.StationQueryDTO) ([]*station.StationPageVO, int64, error)
+	GetStationList(context *gin.Context, s *station.StationQueryDTO) ([]*station.StationPageVO, int64, error)
+	BatchCreateOrUpdate(context *gin.Context, stations []tbasestation.TBaseStation) (bool, error)
+	Update(context *gin.Context, t *tbasestation.TBaseStation) (bool, error)
+}
+
+// RegionService 区域服务接口
+type RegionService interface {
+	Add(context *gin.Context, t *tbaseregion.TBaseRegion) (bool, error)
+	Update(context *gin.Context, t *tbaseregion.TBaseRegion) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	List(context *gin.Context, name string, aliasName string) ([]*tbaseregion.TBaseRegion, error)
+	Page(context *gin.Context, dto region.RegionPageQueryDTO) ([]*tbaseregion.TBaseRegion, int64, error)
+	ListRegion(context *gin.Context, dto region.RegionPageQueryDTO) ([]*tbaseregion.TBaseRegion, error)
+}
+
+// SubregionService 子区域服务接口
+type SubregionService interface {
+	Add(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error)
+	Update(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	List(context *gin.Context, mrid string, name string, aliasName string) ([]*subregion.SubregionVO, error)
+	GetSubregion(context *gin.Context, mrid string) (*subregion.SubregionVO, error)
+	Page(context *gin.Context, s *subregion.SubregionQueryDTO) ([]*subregion.SubregionVO, int, error)
+	ListSubregion(context *gin.Context, s *subregion.SubregionQueryDTO) ([]*subregion.SubregionVO, error)
+	GetSubregionTree(context *gin.Context, mrid string) ([]*subregion.BaseDataTreeNode, error)
+	GetSubregionTreeForZD(context *gin.Context, mrid string) (*subregion.BaseDataTreeNode, error)
+	ListSubregionAreaChild(context *gin.Context, s *subregion.SubregionQueryDTO) ([]*subregion.SubregionChildVo, error)
+	ListSubregionAreaChildPage(context *gin.Context, s *subregion.SubregionQueryDTO) ([]*subregion.SubregionChildVo, int, error)
+	GetSubregionAreaChildList(context *gin.Context, mrid string) ([]*subregion.SubregionVO, error)
+	GetSubregionAreaChildByStation(context *gin.Context, mrid string) (subregion.SubregionVO, error)
+	GetSubregionAreaTreeRPC(context *gin.Context, mrid string, flag bool) (*subregion.BaseMonitorTreeNode, error)
+}
+
+// FeederService 馈线服务接口
+type FeederService interface {
+	Add(context *gin.Context, i *tbasefeeder.TBaseFeeder) (bool, error)
+	Update(context *gin.Context, t *tbasefeeder.TBaseFeeder) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	List(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
+	GetFeeder(context *gin.Context, mrid string) (*tbasefeeder.TBaseFeeder, error)
+	GetAllFeeder(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
+	PageNew(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, int, error)
+	BatchCreateOrUpdate(context *gin.Context, feeders []tbasefeeder.TBaseFeeder) (bool, error)
+	ListByMridList(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
+	TreeByFeederMrid(context *gin.Context, mrid string) ([]*subregion.BaseDataTreeNode, error)
+}
+
+// RadioAreaService 无线区域服务接口
+type RadioAreaService interface {
+	Add(context *gin.Context, area *radio_area.BaseRadioAreaDTO) (bool, error)
+	Update(context *gin.Context, area *radio_area.BaseRadioAreaDTO) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error)
+	ListCommonList(context *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error)
+	Page(context *gin.Context, dto radio_area.RadioAreaPageDTO) ([]*tbaseradioarea.TBaseRadioArea, int, error)
+	PageNew(context *gin.Context, dto radio_area.RadioAreaPageDTO) ([]*tbaseradioarea.TBaseRadioArea, int, error)
+	BatchCreateOrUpdate(context *gin.Context, areas []tbaseradioarea.TBaseRadioArea) (bool, error)
+	ListByMridList(context *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error)
+	GetBaseRadioAreaCase(context *gin.Context, mrid string) (common.XmlTypeDto, error)
+	RadioBindGraph(context *gin.Context, powerTransformId string, graphId string) (bool, error)
+	GetRadioAreaById(context *gin.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error)
+}
+
+// CalculationService 计算服务接口
+type CalculationService interface {
+	GetByMrids(set []string) ([]*tcalculation.TCalculation, error)
+	SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error)
+}
+
+// CalculationYcAlarmService 遥测告警计算服务接口
+type CalculationYcAlarmService interface {
+	SaveOrUpdateBatch(list []*tcalculationycalarm.TCalculationYcAlarm) (bool, error)
+}
+
+// CalculationYxAlarmService 遥信告警计算服务接口
+type CalculationYxAlarmService interface {
+	SaveOrUpdateBatch(list []*tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
+}
+
+// ElectricityUserService 电力用户服务接口
+type ElectricityUserService interface {
+	Save(context *gin.Context, e *electricity_user.BaseElectricityUserDTO) (bool, error)
+	Update(context *gin.Context, e *electricity_user.BaseElectricityUserDTO) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context, dto electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error)
+	Page(context *gin.Context, dto electricity_user.BaseElectricityUserPageDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, int, error)
+	GetBaseElectricityUserCase(context *gin.Context, mrid string) (common.XmlTypeDto, error)
+	ListBaseElectricityUser(context *gin.Context, dto electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error)
+	BatchCreateOrUpdate(context *gin.Context, users []tbaseelectricityuser.TBaseElectricityUser) (bool, error)
+	GetUserDetailByRadioAreaMrid(context *gin.Context, mrid string, typeInt int) ([]*electricity_user.ElectricityUserGroupVO, error)
+	GetUserAndEquipmentDetail(context *gin.Context, mrid string, typeInt int) ([]*electricity_user.NewEnergyInfoConfigVO, error)
+	GetAllShellBreaker(context *gin.Context, mrid string, typeInt int) ([]*electricity_user.BreakerInfoVO, error)
+	UserBindGraph(context *gin.Context, electricityUserId string, graphId string) (bool, error)
+}
+
+// EquipmentSmallTypeService 设备小类型服务接口
+type EquipmentSmallTypeService interface {
+	ListByEquipmentType(c *gin.Context, equipmentType int64, keyword string) ([]*common.BaseEquipmentSmalltypeDto, error)
+}
+
+// PowerAreaService 电源区域服务接口
+type PowerAreaService interface {
+	Add(context *gin.Context, t *tbasepowerarea.TBasePowerArea) (bool, error)
+	Update(context *gin.Context, t *tbasepowerarea.TBasePowerArea) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(b *gin.Context, list []string) (bool, error)
+	List(context *gin.Context, p *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error)
+	ListByRegion(context *gin.Context, p *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error)
+	Page(context *gin.Context, p *power_area.PowerAreaPageDTO) ([]*tbasepowerarea.TBasePowerArea, int, error)
+	GetById(context *gin.Context, id string) (*tbasepowerarea.TBasePowerArea, error)
+}
+
+// ScadaYcTypeService 遥测类型服务接口
+type ScadaYcTypeService interface {
+	Add(context *gin.Context, t *tscadayctype.TScadaYcType) (bool, error)
+	AddTypeAndGlossary(context *gin.Context, dto *scada_api.ScadaYcTypeDTO) (bool, error)
+	Update(context *gin.Context, t *tscadayctype.TScadaYcType) (bool, error)
+	UpdateTypeAndGlossary(context *gin.Context, s *scada_api.ScadaYcTypeDTO) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	SearchGlossary(context *gin.Context, idInt int64) ([]*tscadaycglossary.TScadaYcGlossary, error)
+	List(context *gin.Context, keyword string) ([]*tscadayctype.TScadaYcType, error)
+	Page(context *gin.Context, dto scada_api.ScadaYcTypePageDTO) ([]*tscadayctype.TScadaYcType, int, error)
+	SearchGlossaryList(context *gin.Context, ids []int64) ([]*tscadaycglossary.TScadaYcGlossary, error)
+	ImportAndUpdate(context *gin.Context, list []*tscadayctype.TScadaYcType) (bool, error)
+	ImportAndUpdateGlossary(context *gin.Context, list []*tscadaycglossary.TScadaYcGlossary) (bool, error)
+}
+
+// ScadaYxTypeService 遥信类型服务接口
+type ScadaYxTypeService interface {
+	Add(context *gin.Context, t *tscadayxtype.TScadaYxType) (bool, error)
+	AddTypeAndGlossary(context *gin.Context, s *scada_api.ScadaYxTypeDto) (bool, error)
+	Update(context *gin.Context, t *tscadayxtype.TScadaYxType) (bool, error)
+	UpdateTypeAndGlossary(context *gin.Context, s *scada_api.ScadaYxTypeDto) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	SearchGlossary(context *gin.Context, idInt int64) ([]*tscadayxglossary.TScadaYxGlossary, error)
+	List(context *gin.Context, keyword string) ([]*tscadayxtype.TScadaYxType, error)
+	Page(context *gin.Context, dto scada_api.ScadaYcTypePageDTO) ([]*tscadayxtype.TScadaYxType, int, error)
+	SearchGlossaryList(context *gin.Context, ids []int64) ([]*tscadayxglossary.TScadaYxGlossary, interface{})
+	ImportAndUpdate(context *gin.Context, list []*tscadayxtype.TScadaYxType) (bool, error)
+	ImportAndUpdateGlossary(context *gin.Context, list []*tscadayxglossary.TScadaYxGlossary) (bool, error)
+}
+
+// ScadaYkTypeService 遥控类型服务接口
+type ScadaYkTypeService interface {
+	Add(context *gin.Context, t *tscadayktype.TScadaYkType) (bool, error)
+	AddTypeAndGlossary(context *gin.Context, s *scada_api.ScadaYkTypeDto) (bool, error)
+	Update(context *gin.Context, t *tscadayktype.TScadaYkType) (bool, error)
+	UpdateAndGlossary(context *gin.Context, s *scada_api.ScadaYkTypeDto) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	SearchGlossary(context *gin.Context, idInt int64) ([]*tscadaykglossary.TScadaYkGlossary, error)
+	List(context *gin.Context, keyword string) ([]*tscadayktype.TScadaYkType, error)
+	Page(context *gin.Context, dto scada_api.ScadaYcTypePageDTO) ([]*tscadayktype.TScadaYkType, int, error)
+	SearchGlossaryList(context *gin.Context, ids []int64) ([]*tscadaykglossary.TScadaYkGlossary, error)
+	ImportAndUpdate(context *gin.Context, list []*tscadayktype.TScadaYkType) (bool, error)
+	ImportAndUpdateGlossary(context *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
+}
+
+// ScadaYcGlossaryService 遥测术语服务接口
+type ScadaYcGlossaryService interface {
+	CheckAndInsertGlossary(context *gin.Context, list []*tscadaycglossary.TScadaYcGlossary) (bool, error)
+	ListByType(context *gin.Context, id int64) ([]*tscadaycglossary.TScadaYcGlossary, error)
+	BatchUpdate(context *gin.Context, list []*tscadaycglossary.TScadaYcGlossary) (bool, error)
+	DeleteByType(context *gin.Context, id int64) (bool, error)
+	DeleteByTypeBatch(context *gin.Context, ids []int64) (bool, error)
+	ListByTypeBatch(context *gin.Context, ids []int64) ([]*tscadaycglossary.TScadaYcGlossary, error)
+	ImportAndUpdateGlossary(context *gin.Context, list []*tscadaycglossary.TScadaYcGlossary) (bool, error)
+	Add(context *gin.Context, t *tscadaycglossary.TScadaYcGlossary) (bool, error)
+	Update(context *gin.Context, t *tscadaycglossary.TScadaYcGlossary) (bool, error)
+	Delete(context *gin.Context, idInt int64) (bool, error)
+}
+
+// ScadaYxGlossaryService 遥信术语服务接口
+type ScadaYxGlossaryService interface {
+	CheckAndInsertGlossary(context *gin.Context, list []*tscadayxglossary.TScadaYxGlossary) (bool, error)
+	DeleteByType(context *gin.Context, i int32) (bool, error)
+	DeleteByTypeBatch(context *gin.Context, ids []int64) (bool, error)
+	ListByType(context *gin.Context, idInt int64) ([]*tscadayxglossary.TScadaYxGlossary, error)
+	ListByTypeBatch(context *gin.Context, ids []int64) ([]*tscadayxglossary.TScadaYxGlossary, error)
+	ImportAndUpdateGlossary(context *gin.Context, list []*tscadayxglossary.TScadaYxGlossary) (bool, error)
+}
+
+// ScadaYkGlossaryService 遥控术语服务接口
+type ScadaYkGlossaryService interface {
+	CheckAndInsertGlossary(context *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
+	ListByType(context *gin.Context, id int32) ([]*tscadaykglossary.TScadaYkGlossary, error)
+	DeleteByType(context *gin.Context, id int32) (bool, error)
+	CheckAndUpdateGlossary(context *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
+	DeleteByTypeBatch(context *gin.Context, ids []int64) (bool, error)
+	ListByTypeBatch(context *gin.Context, ids []int64) ([]*tscadaykglossary.TScadaYkGlossary, error)
+	ImportAndUpdateGlossary(context *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
+}
+
+// StationTypeService 厂站类型服务接口
+type StationTypeService interface {
+	Add(context *gin.Context, t *tbasestationtype.TBaseStationType) (bool, error)
+	Update(context *gin.Context, t *tbasestationtype.TBaseStationType) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context, keyword string) ([]*tbasestationtype.TBaseStationType, error)
+	Page(context *gin.Context, page string, rows int64, keyword string) ([]*tbasestationtype.TBaseStationType, int, error)
+	BatchCreateOrUpdate(context *gin.Context, types []tbasestationtype.TBaseStationType) (bool, error)
+}
+
+// FeederTypeService 馈线类型服务接口
+type FeederTypeService interface {
+	Add(context *gin.Context, f *feeder.BaseFeederTypeDTO) (bool, error)
+	Update(context *gin.Context, f *feeder.BaseFeederTypeDTO) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context) ([]*tbasefeedertype.TBaseFeederType, error)
+	QueryModelByid(context *gin.Context, id string) (*feeder.BaseFeederTypeDTO, error)
+	Page(context *gin.Context, page string, rows int64, keyword string) ([]*feeder.BaseFeederTypeDTO, int, error)
+}
+
+// RadioAreaTypeService 无线区域类型服务接口
+type RadioAreaTypeService interface {
+	Add(context *gin.Context, r *radio_area.RadioAreaTypeDto) (bool, error)
+	Update(context *gin.Context, r *radio_area.RadioAreaTypeDto) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context) ([]*tbaseradioareatype.TBaseRadioAreaType, error)
+	QueryModelByid(context *gin.Context, id string) (*radio_area.RadioAreaTypeDto, error)
+	Page(context *gin.Context, page string, rows int64, keyword string) ([]*radio_area.RadioAreaTypeDto, int, error)
+}
+
+// ElectricityUserTypeService 电力用户类型服务接口
+type ElectricityUserTypeService interface {
+	Add(context *gin.Context, dto *electricity_user.BaseElectricityUserTypeDTO) (bool, error)
+	Update(context *gin.Context, dto *electricity_user.BaseElectricityUserTypeDTO) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context) ([]*tbaseelectricityusertype.TBaseElectricityUserType, error)
+	QueryModelByid(context *gin.Context, id string) (*electricity_user.BaseElectricityUserTypeDTO, error)
+	Page(context *gin.Context, page string, rows int64, keyword string) ([]*electricity_user.BaseElectricityUserTypeDTO, int, error)
+}
+
+// PowerAreaTypeService 电源区域类型服务接口
+type PowerAreaTypeService interface {
+	Add(context *gin.Context, r *power_area.BasePowerAreaTypeDTO) (bool, error)
+	Update(context *gin.Context, r *power_area.BasePowerAreaTypeDTO) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context) ([]*tbasepowerareatype.TBasePowerAreaType, error)
+	QueryModelByid(context *gin.Context, id string) (*power_area.BasePowerAreaTypeDTO, error)
+	Page(context *gin.Context, page string, rows int64, keyword string) ([]*power_area.BasePowerAreaTypeDTO, int, error)
+}
+
+// EquipmentClassService 设备分类服务接口
+type EquipmentClassService interface {
+	List(context *gin.Context) ([]*tbaseequipmentclass.TBaseEquipmentClass, error)
+}
+
+// BasicAlarmService 基础告警服务接口
+type BasicAlarmService interface {
+	Add(c *gin.Context, t *t_basic_alarm.TBasicAlarm) (bool, error)
+	Update(c *gin.Context, t *t_basic_alarm.TBasicAlarm) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, mrids []string) (bool, error)
+	List(c *gin.Context, name string, aliasName string) ([]*t_basic_alarm.TBasicAlarm, error)
+	Page(c *gin.Context, req basicAlarm.BasicAlarmReqPage) ([]*t_basic_alarm.TBasicAlarm, int64, error)
+}
+
+// HistoryAlarmService 历史告警服务接口
+type HistoryAlarmService interface {
+	// Page 根据时间范围和厂站ID分页查询历史告警
+	Page(c *gin.Context, stationMrid string, beginTimestamp, endTimestamp, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// PageByMrids 根据条件分页查询历史告警
+	PageByMrids(c *gin.Context, realAlarm *api.StatisticsDetailRealAlarmReqPage) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// GetRealTimeAlarmTotal 获取实时告警统计（批量查询）
+	GetRealTimeAlarmTotal(c *gin.Context, mridList []string, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp int64) (*api.RealAlarmTotal, error)
+	// GetRealTimeAlarm 查询用户实时告警数据（分页）
+	GetRealTimeAlarm(c *gin.Context, mridList []string, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// QueryHistoryAlarmByDeviceMrid 根据设备MRID列表分页查询历史告警
+	QueryHistoryAlarmByDeviceMrid(c *gin.Context, deviceMridList []string, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// QueryHistoryAlarmListByFeederId 根据馈线ID查询历史告警列表
+	QueryHistoryAlarmListByFeederId(c *gin.Context, feederId, beginTime, endTime string) ([]*t_history_alarm.THistoryAlarm, error)
+	// QueryHistoryAlarm 通过条件查询历史告警数据
+	QueryHistoryAlarm(c *gin.Context, page, size int64, startTime, endTime, subregionMrid, feederMrid, stationMrid string) ([]*t_history_alarm.THistoryAlarm, error)
+	// CountByEquipmentMridsAndState 根据设备MRID列表和状态统计告警数量
+	CountByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int) (int64, error)
+	// PageByEquipmentMridsAndState 根据设备MRID列表和状态分页查询告警
+	PageByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
+}
+
+// RingAlarmService 合环告警服务接口
+type RingAlarmService interface {
+	// Page 根据条件分页查询合环告警
+	Page(c *gin.Context, subregionMrid, stationMrid, feederMrid, keyword, startTime, endTime string, page int64, rows int64) ([]*t_ring_alarm.TRingAlarm, int64, error)
+	// HandleMQTTMessage 处理合环告警MQTT消息
+	HandleMQTTMessage(payload string) error
+}
+
+// IntelligentAlarmRuleService 智能告警规则服务接口
+type IntelligentAlarmRuleService interface {
+	// Enabled 启用/禁用规则
+	Enabled(c *gin.Context, dto *api.EnableRuleDTO) error
+	// SaveOrUpdateRule 保存或更新规则（保证一个设备类型只有一个关联点告警类型的规则）
+	SaveOrUpdateRule(c *gin.Context, rule *t_intelligent_alarm_rule.TIntelligentAlarmRule) error
+	// PageRule 分页查询规则
+	PageRule(c *gin.Context, page, rows int64) ([]*t_intelligent_alarm_rule.TIntelligentAlarmRule, int64, error)
+	// Delete 删除规则
+	Delete(c *gin.Context, id string) error
+	// BatchDelete 批量删除规则
+	BatchDelete(c *gin.Context, ids []string) error
+}
+
+// StatisticAlarmService 告警统计服务接口
+
+type StatisticAlarmService interface {
+	//告警统计
+	RecordStatistic(c *gin.Context, equipmenttypeId int64, subRegionMrid string) (map[string]int64, error)
+	// 根据条件查询分页
+	PageRecord(c *gin.Context, page, rows, equipmenttypeId int64, subRegionMrid string) ([]*api.AlarmStatisticDto, int64, int64, error)
+	// 告警统计-配网
+	AlarmStatistic(c *gin.Context)
+	// 根据条件统计告警-配网
+	AlarmStatisticQuery(c *gin.Context)
+	// 查询台区异常数据
+	GetZoneAreaErrors(c *gin.Context, zoneAreaId string)
+	//查询指定时间内台区异常数据
+	GetZoneErrorStaticsByTime(c *gin.Context)
+	//查询台区异常数据
+	GetZoneAreaErrorsByTime(c *gin.Context)
+	//查询用户实时告警数据
+	GetRealTimeAlarm(c *gin.Context, realTimeDTO *api.RealTimeDTO) (*api.PaginateVO, error)
+	//查询用户实时告警统计数据
+	GetRealTimeAlarmTotal(c *gin.Context, mridList []string) (*api.RealAlarmTotal, error)
+}

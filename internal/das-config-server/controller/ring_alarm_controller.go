@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"strings"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
@@ -12,10 +13,10 @@ import (
 )
 
 type RingAlarmController struct {
-	ringAlarmService service.RingAlarmService
+	ringAlarmService srv_interface.RingAlarmService
 }
 
-func newRingAlarmController(srv service.RingAlarmService) *RingAlarmController {
+func newRingAlarmController(srv srv_interface.RingAlarmService) *RingAlarmController {
 	return &RingAlarmController{
 		ringAlarmService: srv,
 	}

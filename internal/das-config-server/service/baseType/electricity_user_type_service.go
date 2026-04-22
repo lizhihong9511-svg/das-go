@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"strconv"
@@ -14,22 +15,11 @@ type electricityUserTypeService struct {
 	xmlModelUtil *common.XmlModelUtil
 }
 
-func NewElectricityUserTypeService(repo store.ElectricityUserTypeRepository) *electricityUserTypeService {
+func NewElectricityUserTypeService(srv srv_interface.Service) srv_interface.ElectricityUserTypeService {
 	return &electricityUserTypeService{
-		repo:         repo,
+		repo:         srv.Store().ElectricityUserTypeRepository(),
 		xmlModelUtil: common.NewXmlModelUtil(),
 	}
-}
-
-type ElectricityUserTypeService interface {
-	Add(context *gin.Context, dto *electricity_user.BaseElectricityUserTypeDTO) (bool, error)
-	Update(context *gin.Context, dto *electricity_user.BaseElectricityUserTypeDTO) (bool, error)
-	Delete(context *gin.Context, id string) (bool, error)
-	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
-	List(context *gin.Context) ([]*tbaseelectricityusertype.TBaseElectricityUserType, error)
-	QueryModelByid(context *gin.Context, id string) (*electricity_user.BaseElectricityUserTypeDTO, error)
-	Page(context *gin.Context, page string, rows int64, keyword string) ([]*electricity_user.BaseElectricityUserTypeDTO, int, error)
 }
 
 func (s *electricityUserTypeService) Add(context *gin.Context, dto *electricity_user.BaseElectricityUserTypeDTO) (bool, error) {

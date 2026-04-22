@@ -4,8 +4,6 @@
 
 package tbaseequipmenttype
 
-import "database/sql"
-
 const TableNameTBaseEquipmentType = "t_base_equipment_type"
 
 const (
@@ -29,19 +27,19 @@ type TBaseEquipmentType struct {
 	// Required: true
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
 	// Required: true
-	Name      string         `gorm:"column:name;not null" json:"name" valid:"name"`
-	AliasName sql.NullString `gorm:"column:alias_name" json:"aliasName" valid:"aliasName"`
+	Name      string `gorm:"column:name;not null" json:"name" valid:"name"`
+	AliasName string `gorm:"column:alias_name" json:"aliasName" valid:"aliasName"`
 	// Required: true
-	Description    string         `gorm:"column:description;not null" json:"description" valid:"description"`
-	PathName       sql.NullString `gorm:"column:path_name" json:"pathName" valid:"pathName"`
-	PathAliasName  sql.NullString `gorm:"column:path_alias_name" json:"pathAliasName" valid:"pathAliasName"`
-	AttributeModel sql.NullString `gorm:"column:attribute_model" json:"attributeModel" valid:"attributeModel"`
+	Description    string `gorm:"column:description;not null" json:"description" valid:"description"`
+	PathName       string `gorm:"column:path_name" json:"pathName" valid:"pathName"`
+	PathAliasName  string `gorm:"column:path_alias_name" json:"pathAliasName" valid:"pathAliasName"`
+	AttributeModel string `gorm:"column:attribute_model" json:"attributeModel" valid:"attributeModel"`
 	// Required: true
-	EquipmentClass int32          `gorm:"column:equipment_class;not null" json:"equipmentClass" valid:"equipmentClass"`
-	ObjectModel    sql.NullString `gorm:"column:object_model" json:"objectModel" valid:"objectModel"`
-	LedgerModel    sql.NullString `gorm:"column:ledger_model" json:"ledgerModel" valid:"ledgerModel"`
-	PsrtypeID      sql.NullString `gorm:"column:psrtype_id" json:"psrtypeID" valid:"psrtypeID"`
-	ShapeType      sql.NullInt64  `gorm:"column:shape_type" json:"shapeType" valid:"shapeType"`
+	EquipmentClass int32   `gorm:"column:equipment_class;not null" json:"equipmentClass" valid:"equipmentClass"`
+	ObjectModel    *string `gorm:"column:object_model" json:"objectModel" valid:"objectModel"`
+	LedgerModel    *string `gorm:"column:ledger_model" json:"ledgerModel" valid:"ledgerModel"`
+	PsrtypeID      string  `gorm:"column:psrtype_id" json:"psrtypeID" valid:"psrtypeID"`
+	ShapeType      int64   `gorm:"column:shape_type" json:"shapeType" valid:"shapeType"`
 }
 
 // TableName TBaseEquipmentType's table name

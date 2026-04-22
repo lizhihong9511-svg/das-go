@@ -2,6 +2,7 @@ package service
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 )
 
@@ -9,15 +10,10 @@ type calculationService struct {
 	repo store.CalculationRepository
 }
 
-func newCalculationService(repo store.CalculationRepository) *calculationService {
+func newCalculationService(srv srv_interface.Service) *calculationService {
 	return &calculationService{
-		repo: repo,
+		repo: srv.Store().CalculationRepository(),
 	}
-}
-
-type CalculationService interface {
-	GetByMrids(set []string) ([]*tcalculation.TCalculation, error)
-	SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error)
 }
 
 func (s *calculationService) GetByMrids(set []string) ([]*tcalculation.TCalculation, error) {

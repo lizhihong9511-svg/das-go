@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -18,10 +19,10 @@ import (
 )
 
 type ElectricityUserController struct {
-	electricityUserService service.ElectricityUserService
+	electricityUserService srv_interface.ElectricityUserService
 }
 
-func newElectricityUserController(srv service.ElectricityUserService) *ElectricityUserController {
+func newElectricityUserController(srv srv_interface.ElectricityUserService) *ElectricityUserController {
 	return &ElectricityUserController{
 		electricityUserService: srv,
 	}

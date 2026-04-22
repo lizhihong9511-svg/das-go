@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -19,30 +20,14 @@ type radioAreaService struct {
 	equipmentRepository store.EquipmentRepository
 }
 
-func newRadioAreaService(repo store.RadioAreaRepository, repoRadioAreaType store.RadioAreaTypeRepository, repoStation store.StationRepository, repoEquipment store.EquipmentRepository) *radioAreaService {
+func newRadioAreaService(srv srv_interface.Service) *radioAreaService {
 	return &radioAreaService{
-		repo:                repo,
-		repoRadioAreaType:   repoRadioAreaType,
-		repoStation:         repoStation,
+		repo:                srv.Store().RadioAreaRepository(),
+		repoRadioAreaType:   srv.Store().RadioAreaTypeRepository(),
+		repoStation:         srv.Store().StationRepository(),
 		xmlModelUtil:        common.NewXmlModelUtil(),
-		equipmentRepository: repoEquipment,
+		equipmentRepository: srv.Store().EquipmentRepository(),
 	}
-}
-
-type RadioAreaService interface {
-	Add(context *gin.Context, area *radio_area.BaseRadioAreaDTO) (bool, error)
-	Update(context *gin.Context, area *radio_area.BaseRadioAreaDTO) (bool, error)
-	Delete(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
-	List(context *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error)
-	ListCommonList(context *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error)
-	Page(context *gin.Context, dto radio_area.RadioAreaPageDTO) ([]*tbaseradioarea.TBaseRadioArea, int, error)
-	PageNew(context *gin.Context, dto radio_area.RadioAreaPageDTO) ([]*tbaseradioarea.TBaseRadioArea, int, error)
-	BatchCreateOrUpdate(context *gin.Context, areas []tbaseradioarea.TBaseRadioArea) (bool, error)
-	ListByMridList(context *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error)
-	GetBaseRadioAreaCase(context *gin.Context, mrid string) (common.XmlTypeDto, error)
-	RadioBindGraph(context *gin.Context, powerTransformId string, graphId string) (bool, error)
-	GetRadioAreaById(context *gin.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error)
 }
 
 func (s *radioAreaService) Add(context *gin.Context, area *radio_area.BaseRadioAreaDTO) (bool, error) {

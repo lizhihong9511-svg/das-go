@@ -21,3 +21,16 @@ type EquipmentQueryOneDTO struct {
 	EquipmentTypeList      []int64 `json:"equipmentTypeList" form:"equipmentTypeList"`           //设备类型列表
 	EquipmentSmallTypeList []int64 `json:"equipmentSmallTypeList" form:"equipmentSmallTypeList"` //设备小类型列表
 }
+
+type BaseEquipmentTypeDTO struct {
+	Id             int64  `json:"id" form:"id"`                         //设备类型ID
+	Name           string `json:"name" form:"name"`                     //设备类型名称
+	AliasName      string `json:"aliasName" form:"aliasName"`           //设备类型别名
+	Description    string `json:"description" form:"description"`       //设备类型描述
+	PathName       string `json:"pathName" form:"pathName"`             //设备类型路径名称
+	PathAliasName  string `json:"pathAliasName" form:"pathAliasName"`   //设备类型路径别名
+	AttributeModel string `json:"attributeModel" form:"attributeModel"` //设备扩展属性模型
+	PsrtypeId      string `json:"psrtypeId" form:"psrtypeId"`           //同源类型编号
+	EquipmentClass int64  `json:"equipmentClass" form:"equipmentClass"` //设备类型
+	ShapeType      int64  `json:"shapeType" form:"shapeType"`           //设备类型形状
+}

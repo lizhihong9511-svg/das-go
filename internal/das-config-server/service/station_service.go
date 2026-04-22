@@ -3,6 +3,7 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/station"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"strings"
@@ -12,21 +13,10 @@ type stationService struct {
 	repo store.StationRepository
 }
 
-func newStationService(repo store.StationRepository) *stationService {
+func newStationService(srv srv_interface.Service) *stationService {
 	return &stationService{
-		repo: repo,
+		repo: srv.Store().StationRepository(),
 	}
-}
-
-type StationService interface {
-	Add(context *gin.Context, t *tbasestation.TBaseStation) (bool, error)
-	Delete(context *gin.Context, id string) (bool, error)
-	BatchDelete(context *gin.Context, mrids string) (bool, error)
-	List(context *gin.Context, subregionMrid string, level int, name string) ([]*tbasestation.TBaseStation, int64, error)
-	Page(context *gin.Context, s *station.StationQueryDTO) ([]*station.StationPageVO, int64, error)
-	GetStationList(context *gin.Context, s *station.StationQueryDTO) ([]*station.StationPageVO, int64, error)
-	BatchCreateOrUpdate(context *gin.Context, stations []tbasestation.TBaseStation) (bool, error)
-	Update(context *gin.Context, t *tbasestation.TBaseStation) (bool, error)
 }
 
 func (s *stationService) Add(context *gin.Context, t *tbasestation.TBaseStation) (bool, error) {

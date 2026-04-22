@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"strings"
@@ -13,24 +14,10 @@ type feederService struct {
 	repo store.FeederRepository
 }
 
-func newFeederService(repo store.FeederRepository) *feederService {
+func newFeederService(srv srv_interface.Service) *feederService {
 	return &feederService{
-		repo: repo,
+		repo: srv.Store().FeederRepository(),
 	}
-}
-
-type FeederService interface {
-	Add(context *gin.Context, i *tbasefeeder.TBaseFeeder) (bool, error)
-	Update(context *gin.Context, t *tbasefeeder.TBaseFeeder) (bool, error)
-	Delete(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, mrids string) (bool, error)
-	List(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
-	GetFeeder(context *gin.Context, mrid string) (*tbasefeeder.TBaseFeeder, error)
-	GetAllFeeder(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
-	PageNew(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, int, error)
-	BatchCreateOrUpdate(context *gin.Context, feeders []tbasefeeder.TBaseFeeder) (bool, error)
-	ListByMridList(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
-	TreeByFeederMrid(context *gin.Context, mrid string) ([]*subregion.BaseDataTreeNode, error)
 }
 
 func (s *feederService) Add(context *gin.Context, i *tbasefeeder.TBaseFeeder) (bool, error) {

@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -18,10 +19,10 @@ import (
 
 type RadioAreaController struct {
 	//注入服务
-	radioAreaService service.RadioAreaService
+	radioAreaService srv_interface.RadioAreaService
 }
 
-func newRadioAreaController(srv service.RadioAreaService) *RadioAreaController {
+func newRadioAreaController(srv srv_interface.RadioAreaService) *RadioAreaController {
 	return &RadioAreaController{
 		radioAreaService: srv,
 	}
