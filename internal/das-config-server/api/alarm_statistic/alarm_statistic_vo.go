@@ -1,4 +1,4 @@
-package api
+package alarm_statistic
 
 // AlarmStatisticVO 告警统计VO
 // @Description 告警统计数据

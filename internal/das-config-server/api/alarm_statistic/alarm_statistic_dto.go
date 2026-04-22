@@ -1,4 +1,4 @@
-package api
+package alarm_statistic
 
 // AlarmStatisticDTO 告警统计DTO
 // @Description 告警列表

@@ -2,9 +2,11 @@ package service
 
 import (
 	"errors"
+	"math"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,9 +26,9 @@ type StatisticAlarmService interface {
 	//查询台区异常数据
 	GetZoneAreaErrorsByTime(c *gin.Context)
 	//查询用户实时告警数据
-	GetRealTimeAlarm(c *gin.Context)
+	GetRealTimeAlarm(c *gin.Context, realTimeDTO *api.RealTimeDTO) (*api.PaginateVO, error)
 	//查询用户实时告警统计数据
-	GetRealTimeAlarmTotal(c *gin.Context)
+	GetRealTimeAlarmTotal(c *gin.Context, mridList []string) (*api.RealAlarmTotal, error)
 }
 
 type statisticAlarmService struct {
@@ -314,12 +316,80 @@ func (s statisticAlarmService) GetZoneAreaErrorsByTime(c *gin.Context) {
 	panic("implement me")
 }
 
-func (s statisticAlarmService) GetRealTimeAlarm(c *gin.Context) {
-	//TODO implement me
-	panic("implement me")
+func (s statisticAlarmService) GetRealTimeAlarm(c *gin.Context, realTimeDTO *api.RealTimeDTO) (*api.PaginateVO, error) {
+	// 1. 校验mridList是否为空
+	if len(realTimeDTO.MridList) == 0 {
+		return &api.PaginateVO{}, nil
+	}
+
+	// 2. 强制页码和页面大小合法
+	page := int64(*realTimeDTO.Page)
+	rows := int64(*realTimeDTO.Rows)
+	if page < 1 {
+		page = 1
+	}
+	if rows < 1 {
+		rows = 1
+	}
+
+	// 3. 调用historyAlarmService分页查询（DAO层直接分页）
+	pageData, total, err := s.historyAlarmService.GetRealTimeAlarm(c, realTimeDTO.MridList, page, rows)
+	if err != nil {
+		return nil, err
+	}
+
+	// 4. 计算总页数
+	var pages int64
+	if total > 0 {
+		pages = int64(math.Ceil(float64(total) / float64(rows)))
+	} else {
+		pages = 0
+	}
+
+	// 5. 构建分页结果
+	dataList := make([]interface{}, len(pageData))
+	for i, alarm := range pageData {
+		dataList[i] = alarm
+	}
+
+	paginateVO := &api.PaginateVO{
+		Page:  int(page),
+		Rows:  int(rows),
+		Total: int(total),
+		Pages: int(pages),
+		Data:  dataList,
+	}
+
+	return paginateVO, nil
 }
 
-func (s statisticAlarmService) GetRealTimeAlarmTotal(c *gin.Context) {
-	//TODO implement me
-	panic("implement me")
+func (s statisticAlarmService) GetRealTimeAlarmTotal(c *gin.Context, mridList []string) (*api.RealAlarmTotal, error) {
+	// 1. 校验mridList是否为空
+	if len(mridList) == 0 {
+		return nil, errors.New("查询用户实时告警统计数据失败, mridList为空!")
+	}
+
+	// 2. 获取默认的时间范围
+	startOfDayTimestamp := utils.GetDayOfStartTimeStamp()     // 获取当天开始时间戳
+	endOfDayTimestamp := utils.GetDayOfEndTimeStamp()         // 获取当天结束时间戳
+	startOfWeekTimestamp := utils.GetWeekOfStartTimeStamp()   // 获取当周开始时间戳
+	endOfWeekTimestamp := utils.GetWeekOfEndTimeStamp()       // 获取当周结束时间戳
+	startOfMonthTimestamp := utils.GetMonthOfStartTimeStamp() // 获取当月开始时间戳
+	endOfMonthTimestamp := utils.GetMonthOfEndTimeStamp()     // 获取当月结束时间戳
+	startOfYearTimestamp := utils.GetYearOfStartTimeStamp()   // 获取当年开始时间戳
+	endOfYearTimestamp := utils.GetYearOfEndTimeStamp()       // 获取当年结束时间戳
+
+	// 3. 直接调用historyAlarmService批量查询
+	return s.historyAlarmService.GetRealTimeAlarmTotal(
+		c,
+		mridList,
+		startOfDayTimestamp,
+		endOfDayTimestamp,
+		startOfWeekTimestamp,
+		endOfWeekTimestamp,
+		startOfMonthTimestamp,
+		endOfMonthTimestamp,
+		startOfYearTimestamp,
+		endOfYearTimestamp,
+	)
 }

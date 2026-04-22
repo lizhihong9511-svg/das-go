@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"strconv"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -8,7 +10,6 @@ import (
 	_ "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
-	"strconv"
 )
 
 type HistoryAlarmController struct {
@@ -29,8 +30,6 @@ func InstallHistoryAlarmRouter(router *gin.Engine) {
 	g.GET("/page", historyAlarmCtrl.Page)
 	// 根据条件分页查询
 	g.POST("/pageByMrids", historyAlarmCtrl.PageByMrids)
-	// 获取实时告警统计
-	g.GET("/realTimeAlarmTotal", historyAlarmCtrl.GetRealTimeAlarmTotal)
 	// 查询历史告警BY设备mrids
 	g.POST("/queryHistoryAlarmByDeviceMrid", historyAlarmCtrl.QueryHistoryAlarmByDeviceMrid)
 	// 根据馈线ID查询
@@ -102,37 +101,6 @@ func (ctrl HistoryAlarmController) PageByMrids(c *gin.Context) {
 	}
 
 	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(int(*req.PageSize), int(total)))
-}
-
-// GetRealTimeAlarmTotal 获取实时告警统计
-func (ctrl HistoryAlarmController) GetRealTimeAlarmTotal(c *gin.Context) {
-	mrid := c.Query("mrid")
-	if mrid == "" {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "mrid不能为空"), nil)
-		return
-	}
-
-	// 解析时间戳参数
-	startOfDayTimestamp := parseInt64Param(c, "startOfDayTimestamp")
-	endOfDayTimestamp := parseInt64Param(c, "endOfDayTimestamp")
-	startOfWeekTimestamp := parseInt64Param(c, "startOfWeekTimestamp")
-	endOfWeekTimestamp := parseInt64Param(c, "endOfWeekTimestamp")
-	startOfMonthTimestamp := parseInt64Param(c, "startOfMonthTimestamp")
-	endOfMonthTimestamp := parseInt64Param(c, "endOfMonthTimestamp")
-	startOfYearTimestamp := parseInt64Param(c, "startOfYearTimestamp")
-	endOfYearTimestamp := parseInt64Param(c, "endOfYearTimestamp")
-
-	res, err := ctrl.historyAlarmService.GetRealTimeAlarmTotal(c, mrid,
-		startOfDayTimestamp, endOfDayTimestamp,
-		startOfWeekTimestamp, endOfWeekTimestamp,
-		startOfMonthTimestamp, endOfMonthTimestamp,
-		startOfYearTimestamp, endOfYearTimestamp)
-	if err != nil {
-		response.WriteYfkResponse(c, err, nil)
-		return
-	}
-
-	response.WriteYfkResponse(c, nil, res)
 }
 
 // QueryHistoryAlarmByDeviceMrid 根据设备MRID列表分页查询历史告警

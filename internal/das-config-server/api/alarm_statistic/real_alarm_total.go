@@ -1,4 +1,4 @@
-package api
+package alarm_statistic
 
 // RealAlarmTotal 用户侧实时告警统计数据类
 type RealAlarmTotal struct {

@@ -43,7 +43,7 @@ rocketmq:
 # Redis 配置
 redis:
   enable: false  # 是否开启
-  host: 192.168.52.184 # redis 地址，默认 127.0.0.1:6379
+  host: 192.168.59.161 # redis 地址，默认 127.0.0.1:6379
   port: 6379 # redis 端口，默认 6379
   password: RD5TKExE#Id2wXs1  # redis 密码(无密码则为空
   username: # redis 登录用户名(无用户名则为空)
@@ -53,7 +53,7 @@ redis:
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://192.168.52.216:11883
+  url: tcp://192.168.59.161:11883
   sender:
     clientId: das-config-server-mqttProducer
   receiver:

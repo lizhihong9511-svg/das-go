@@ -1,4 +1,4 @@
-package api
+package alarm_statistic
 
 // ZoneAreaErrorVO 台区异常数据VO
 type ZoneAreaErrorVO struct {

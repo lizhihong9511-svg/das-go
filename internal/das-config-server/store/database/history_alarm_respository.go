@@ -147,98 +147,149 @@ func (r *historyAlarmRepository) PageByMrids(c *gin.Context, realAlarm *api.Stat
 	return records, total, nil
 }
 
-// GetRealTimeAlarmTotal 获取实时告警统计
+// GetRealTimeAlarmTotal 获取实时告警统计（批量查询）
 // 对应MyBatis: getRealTimeAlarmTotal
-func (r *historyAlarmRepository) GetRealTimeAlarmTotal(c *gin.Context, mrid string, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp int64) (*api.RealAlarmTotal, error) {
+func (r *historyAlarmRepository) GetRealTimeAlarmTotal(c *gin.Context, mridList []string, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp int64) (*api.RealAlarmTotal, error) {
+	if len(mridList) == 0 {
+		return &api.RealAlarmTotal{}, nil
+	}
+
 	var result api.RealAlarmTotal
 
 	// 日异常次数（alarm_category like '%2%'）
 	if err := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
-		Where("equipment_mrid = ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
-			mrid, "%2%", startOfDayTimestamp, endOfDayTimestamp).
+		Where("equipment_mrid IN ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
+			mridList, "%2%", startOfDayTimestamp, endOfDayTimestamp).
 		Count(&result.DayAbnormalTotal).Error; err != nil {
 		return nil, fmt.Errorf("查询日异常次数失败: %w", err)
 	}
 
 	// 日故障次数（alarm_category like '%1%'）
 	if err := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
-		Where("equipment_mrid = ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
-			mrid, "%1%", startOfDayTimestamp, endOfDayTimestamp).
+		Where("equipment_mrid IN ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
+			mridList, "%1%", startOfDayTimestamp, endOfDayTimestamp).
 		Count(&result.DayFaultTotal).Error; err != nil {
 		return nil, fmt.Errorf("查询日故障次数失败: %w", err)
 	}
 
 	// 周异常次数
 	if err := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
-		Where("equipment_mrid = ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
-			mrid, "%2%", startOfWeekTimestamp, endOfWeekTimestamp).
+		Where("equipment_mrid IN ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
+			mridList, "%2%", startOfWeekTimestamp, endOfWeekTimestamp).
 		Count(&result.WeekAbnormalTotal).Error; err != nil {
 		return nil, fmt.Errorf("查询周异常次数失败: %w", err)
 	}
 
 	// 周故障次数
 	if err := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
-		Where("equipment_mrid = ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
-			mrid, "%1%", startOfWeekTimestamp, endOfWeekTimestamp).
+		Where("equipment_mrid IN ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
+			mridList, "%1%", startOfWeekTimestamp, endOfWeekTimestamp).
 		Count(&result.WeekFaultTotal).Error; err != nil {
 		return nil, fmt.Errorf("查询周故障次数失败: %w", err)
 	}
 
 	// 月异常次数
 	if err := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
-		Where("equipment_mrid = ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
-			mrid, "%2%", startOfMonthTimestamp, endOfMonthTimestamp).
+		Where("equipment_mrid IN ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
+			mridList, "%2%", startOfMonthTimestamp, endOfMonthTimestamp).
 		Count(&result.MonthAbnormalTotal).Error; err != nil {
 		return nil, fmt.Errorf("查询月异常次数失败: %w", err)
 	}
 
 	// 月故障次数
 	if err := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
-		Where("equipment_mrid = ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
-			mrid, "%1%", startOfMonthTimestamp, endOfMonthTimestamp).
+		Where("equipment_mrid IN ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
+			mridList, "%1%", startOfMonthTimestamp, endOfMonthTimestamp).
 		Count(&result.MonthFaultTotal).Error; err != nil {
 		return nil, fmt.Errorf("查询月故障次数失败: %w", err)
 	}
 
 	// 年异常次数
 	if err := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
-		Where("equipment_mrid = ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
-			mrid, "%2%", startOfYearTimestamp, endOfYearTimestamp).
+		Where("equipment_mrid IN ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
+			mridList, "%2%", startOfYearTimestamp, endOfYearTimestamp).
 		Count(&result.YearAbnormalTotal).Error; err != nil {
 		return nil, fmt.Errorf("查询年异常次数失败: %w", err)
 	}
 
 	// 年故障次数
 	if err := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
-		Where("equipment_mrid = ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
-			mrid, "%1%", startOfYearTimestamp, endOfYearTimestamp).
+		Where("equipment_mrid IN ? AND value = 1 AND alarm_category LIKE ? AND time BETWEEN ? AND ?",
+			mridList, "%1%", startOfYearTimestamp, endOfYearTimestamp).
 		Count(&result.YearFaultTotal).Error; err != nil {
 		return nil, fmt.Errorf("查询年故障次数失败: %w", err)
 	}
 
-	// 计算正常运行率
-	totalWeek := result.WeekAbnormalTotal + result.WeekFaultTotal
-	if totalWeek > 0 {
-		result.WeekNormalRate = float64(result.WeekAbnormalTotal-result.WeekFaultTotal) / float64(result.WeekAbnormalTotal) * 100
+	// 计算正常运行率（基于时间占比）
+	const oneMinuteTimestamp int64 = 60 * 1000 // 一分钟的毫秒数
+
+	// 周正常运行率
+	weekAbnormalTime := (result.WeekAbnormalTotal + result.WeekFaultTotal) * oneMinuteTimestamp
+	weekTimeRange := endOfWeekTimestamp - startOfWeekTimestamp
+	if weekTimeRange > 0 {
+		result.WeekNormalRate = (1 - float64(weekAbnormalTime)/float64(weekTimeRange)) * 100
+		if result.WeekNormalRate < 0 {
+			result.WeekNormalRate = 0
+		}
 	} else {
 		result.WeekNormalRate = 100.0
 	}
 
-	totalMonth := result.MonthAbnormalTotal + result.MonthFaultTotal
-	if totalMonth > 0 {
-		result.MonthNormalRate = float64(totalMonth-result.MonthFaultTotal) / float64(totalMonth) * 100
+	// 月正常运行率
+	monthAbnormalTime := (result.MonthAbnormalTotal + result.MonthFaultTotal) * oneMinuteTimestamp
+	monthTimeRange := endOfMonthTimestamp - startOfMonthTimestamp
+	if monthTimeRange > 0 {
+		result.MonthNormalRate = (1 - float64(monthAbnormalTime)/float64(monthTimeRange)) * 100
+		if result.MonthNormalRate < 0 {
+			result.MonthNormalRate = 0
+		}
 	} else {
 		result.MonthNormalRate = 100.0
 	}
 
-	totalYear := result.YearAbnormalTotal + result.YearFaultTotal
-	if totalYear > 0 {
-		result.YearNormalRate = float64(totalYear-result.YearFaultTotal) / float64(totalYear) * 100
+	// 年正常运行率
+	yearAbnormalTime := (result.YearAbnormalTotal + result.YearFaultTotal) * oneMinuteTimestamp
+	yearTimeRange := endOfYearTimestamp - startOfYearTimestamp
+	if yearTimeRange > 0 {
+		result.YearNormalRate = (1 - float64(yearAbnormalTime)/float64(yearTimeRange)) * 100
+		if result.YearNormalRate < 0 {
+			result.YearNormalRate = 0
+		}
 	} else {
 		result.YearNormalRate = 100.0
 	}
 
 	return &result, nil
+}
+
+// GetRealTimeAlarm 查询用户实时告警数据（分页）
+// 对应Java: baseMapper.selectPage(page, Wrappers.<HistoryAlarm>lambdaQuery().in(HistoryAlarm::getEquipmentMrid, mridList).orderByDesc(HistoryAlarm::getTime))
+func (r *historyAlarmRepository) GetRealTimeAlarm(c *gin.Context, mridList []string, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error) {
+	if len(mridList) == 0 {
+		return []*t_history_alarm.THistoryAlarm{}, 0, nil
+	}
+
+	var total int64
+	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
+		Where("equipment_mrid IN ?", mridList)
+
+	// 获取总数
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+
+	// 分页查询数据
+	var records []*t_history_alarm.THistoryAlarm
+	pageConf := gormutil.GetLimitAndOffset(&page, &rows)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("time desc").
+		Find(&records).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询实时告警数据失败: %w", err)
+	}
+
+	return records, total, nil
 }
 
 // QueryHistoryAlarmByDeviceMrid 根据设备MRID列表分页查询历史告警

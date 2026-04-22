@@ -12,8 +12,10 @@ type HistoryAlarmService interface {
 	Page(c *gin.Context, stationMrid string, beginTimestamp, endTimestamp, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
 	// PageByMrids 根据条件分页查询历史告警
 	PageByMrids(c *gin.Context, realAlarm *api.StatisticsDetailRealAlarmReqPage) ([]*t_history_alarm.THistoryAlarm, int64, error)
-	// GetRealTimeAlarmTotal 获取实时告警统计
-	GetRealTimeAlarmTotal(c *gin.Context, mrid string, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp int64) (*api.RealAlarmTotal, error)
+	// GetRealTimeAlarmTotal 获取实时告警统计（批量查询）
+	GetRealTimeAlarmTotal(c *gin.Context, mridList []string, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp int64) (*api.RealAlarmTotal, error)
+	// GetRealTimeAlarm 查询用户实时告警数据（分页）
+	GetRealTimeAlarm(c *gin.Context, mridList []string, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
 	// QueryHistoryAlarmByDeviceMrid 根据设备MRID列表分页查询历史告警
 	QueryHistoryAlarmByDeviceMrid(c *gin.Context, deviceMridList []string, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
 	// QueryHistoryAlarmListByFeederId 根据馈线ID查询历史告警列表
@@ -50,9 +52,17 @@ func (s *historyAlarmService) PageByMrids(c *gin.Context, realAlarm *api.Statist
 	return s.repo.PageByMrids(c, realAlarm)
 }
 
-// GetRealTimeAlarmTotal 获取实时告警统计
-func (s *historyAlarmService) GetRealTimeAlarmTotal(c *gin.Context, mrid string, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp int64) (*api.RealAlarmTotal, error) {
-	return s.repo.GetRealTimeAlarmTotal(c, mrid, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp)
+// GetRealTimeAlarmTotal 获取实时告警统计（批量查询）
+func (s *historyAlarmService) GetRealTimeAlarmTotal(c *gin.Context, mridList []string, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp int64) (*api.RealAlarmTotal, error) {
+	return s.repo.GetRealTimeAlarmTotal(c, mridList, startOfDayTimestamp, endOfDayTimestamp, startOfWeekTimestamp, endOfWeekTimestamp, startOfMonthTimestamp, endOfMonthTimestamp, startOfYearTimestamp, endOfYearTimestamp)
+}
+
+// GetRealTimeAlarm 查询用户实时告警数据（分页）
+func (s *historyAlarmService) GetRealTimeAlarm(c *gin.Context, mridList []string, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error) {
+	if len(mridList) == 0 {
+		return []*t_history_alarm.THistoryAlarm{}, 0, nil
+	}
+	return s.repo.GetRealTimeAlarm(c, mridList, page, rows)
 }
 
 // QueryHistoryAlarmByDeviceMrid 根据设备MRID列表分页查询历史告警

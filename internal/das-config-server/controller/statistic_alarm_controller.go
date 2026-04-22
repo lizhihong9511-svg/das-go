@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -154,9 +155,51 @@ func (ctrl *StatisticAlarmController) GetZoneAreaErrorsByTime(context *gin.Conte
 }
 
 func (ctrl *StatisticAlarmController) GetRealTimeAlarm(context *gin.Context) {
+	// 1. 解析请求参数
+	var req api.RealTimeDTO
+	if err := context.ShouldBindJSON(&req); err != nil {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("请求参数解析失败: "+err.Error()))
+		return
+	}
 
+	// 2. 校验mridList是否为空
+	if len(req.MridList) == 0 {
+		response.WriteYfkResponse(context, nil, common.SuccessData(&api.PaginateVO{}))
+		return
+	}
+
+	// 3. 调用服务层获取实时告警数据（带分页）
+	result, err := ctrl.statisticAlarmService.GetRealTimeAlarm(context, &req)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		return
+	}
+
+	// 4. 返回成功结果
+	response.WriteYfkResponse(context, nil, common.SuccessData(result))
 }
 
 func (ctrl *StatisticAlarmController) GetRealTimeAlarmTotal(context *gin.Context) {
+	// 1. 解析请求参数
+	var req api.RealTimeDTO
+	if err := context.ShouldBindJSON(&req); err != nil {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("请求参数解析失败: "+err.Error()))
+		return
+	}
 
+	// 2. 校验mridList是否为空
+	if len(req.MridList) == 0 {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("查询用户实时告警统计数据失败, mridList为空!"))
+		return
+	}
+
+	// 3. 调用服务层获取实时告警统计数据
+	result, err := ctrl.statisticAlarmService.GetRealTimeAlarmTotal(context, req.MridList)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		return
+	}
+
+	// 4. 返回成功结果
+	response.WriteYfkResponse(context, nil, common.SuccessData(result))
 }

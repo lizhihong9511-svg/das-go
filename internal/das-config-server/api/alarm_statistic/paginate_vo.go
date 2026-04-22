@@ -1,4 +1,4 @@
-package api
+package alarm_statistic
 
 // PaginateVO 分页VO
 type PaginateVO struct {
