@@ -159,11 +159,11 @@ func (r *radioAreaRepository) BatchCreateOrUpdate(c *gin.Context, areas []tbaser
 		return false, errors.New("数据列表不能为空")
 	}
 	// 2. 验证必填字段
-	for i, feeder := range areas {
-		if feeder.Mrid == "" {
+	for i, temp := range areas {
+		if temp.Mrid == "" {
 			return false, fmt.Errorf("第%d条数据MRID不能为空", i+1)
 		}
-		if feeder.Name == "" {
+		if temp.Name == "" {
 			return false, fmt.Errorf("第%d条数据名称不能为空", i+1)
 		}
 	}

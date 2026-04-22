@@ -120,6 +120,9 @@ func (ds *datastore) RadioAreaRepository() store.RadioAreaRepository {
 func (ds *datastore) RadioAreaTypeRepository() store.RadioAreaTypeRepository {
 	return NewRadioAreaTypeRepository(ds)
 }
+func (ds *datastore) PowerAreaTypeRepository() store.PowerAreaTypeRepository {
+	return NewPowerAreaTypeRepository(ds)
+}
 
 func (ds *datastore) CalculationRepository() store.CalculationRepository {
 	return NewCalculationRepository(ds)
@@ -139,6 +142,43 @@ func (ds *datastore) ElectricityUserRepository() store.ElectricityUserRepository
 
 func (ds *datastore) ElectricityUserTypeRepository() store.ElectricityUserTypeRepository {
 	return NewElectricityUserTypeRepository(ds)
+}
+
+func (ds *datastore) PowerAreaRepository() store.PowerAreaRepository {
+	return NewPowerAreaRepository(ds)
+}
+
+func (ds *datastore) ScadaYcTypeRepository() store.ScadaYcTypeRepository {
+	return NewScadaYcTypeRepository(ds)
+}
+
+func (ds *datastore) ScadaYxTypeRepository() store.ScadaYxTypeRepository {
+	return NewScadaYxTypeRepository(ds)
+}
+func (ds *datastore) ScadaYkTypeRepository() store.ScadaYkTypeRepository {
+	return NewScadaYkTypeRepository(ds)
+}
+func (ds *datastore) ScadaYkGlossaryRepository() store.ScadaYkGlossaryRepository {
+	return NewScadaYkGlossaryRepository(ds)
+}
+
+func (ds *datastore) ScadaYcGlossaryRepository() store.ScadaYcGlossaryRepository {
+	return NewScadaYcGlossaryRepository(ds)
+}
+
+func (ds *datastore) ScadaYxGlossaryRepository() store.ScadaYxGlossaryRepository {
+	return NewScadaYxGlossaryRepository(ds)
+}
+
+func (ds *datastore) SubregionTypeRepository() store.SubregionTypeRepository {
+	return NewSubregionTypeRepository(ds)
+}
+
+func (ds *datastore) StationTypeRepository() store.StationTypeRepository {
+	return NewStationTypeRepository(ds)
+}
+func (ds *datastore) FeederTypeRepository() store.FeederTypeRepository {
+	return NewFeederTypeRepository(ds)
 }
 
 func (ds *datastore) BasicAlarmRepository() store.BasicAlarmRepository {

@@ -35,15 +35,18 @@ database:
 
 rocketmq:
   name-srvs:
-    - http://192.168.44.148:9876
-  brokers:
-    - 192.168.44.148:10911
+    - ${ROCKETMQ_HOST:http://192.168.59.161}:${ROCKETMQ_PORT:19876}
+  credentials:
+    AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
+    SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}
+  #  brokers:
+  #    - 192.168.44.148:10911
   log-level: "warn"
   # 消费者分组前缀
   # 该配置是为确保不同服务中订阅了相同主题的消费者分在不同的群组(群组名不重复)
   # 从而不同服务可以各自收到消息并独立地处理消息
   # 群组的作用是是消费者在集群中起到负载均衡的作用, 对于集群模式的消息, 相同群组的消费者,只要有一个消费了,同群组的消费者就不会再消费了
-  consumer-group-prefix: "das-dispatch-go"
+  consumer-group-prefix: "das-dispatch-go-dev"
 
 
 # Redis 配置
@@ -58,9 +61,9 @@ redis:
 
 # mqtt配置
 mqtt:
-  username: admin
-  password: Unitech@1998
-  url: tcp://192.168.44.148:1883
+  username: platform
+  password: ${EMQX_PASSWORD:wW9xziO@0#IsaW1Q}
+  url: tcp://${EMQX_HOST:192.168.59.161}:${EMQX_PORT:1883}
   sender:
     clientId: das-dispatch-server-mqttProducer
   receiver:

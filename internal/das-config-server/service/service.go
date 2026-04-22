@@ -6,6 +6,8 @@
 package service
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
+	"git.utapp.cn/das-go/internal/das-config-server/service/scada"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/store/database"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
@@ -74,6 +76,53 @@ func (service *Service) ElectricityUserService() ElectricityUserService {
 
 func (service *Service) EquipmentSmallTypeService() EquipmentSmallTypeService {
 	return newEquipmentSmallTypeService(service.store.EquipmentSmallTypeRepository())
+}
+
+func (service *Service) PowerAreaService() PowerAreaService {
+	return newPowerAreaService(service.store.PowerAreaRepository())
+}
+
+func (service *Service) ScadaYcTypeService() scada.ScadaYcTypeService {
+	return scada.NewScadaYcTypeService(service.store.ScadaYcTypeRepository(), service.ScadaYcGlossaryService())
+}
+
+func (service *Service) ScadaYxTypeService() scada.ScadaYxTypeService {
+	return scada.NewScadaYxTypeService(service.store.ScadaYxTypeRepository(), service.ScadaYxGlossaryService())
+}
+func (service *Service) ScadaYkTypeService() scada.ScadaYkTypeService {
+	return scada.NewScadaYkTypeService(service.store.ScadaYkTypeRepository(), service.ScadaYkGlossaryService())
+}
+
+func (service *Service) ScadaYcGlossaryService() scada.ScadaYcGlossaryService {
+	return scada.NewScadaYcGlossaryService(service.store.ScadaYcGlossaryRepository())
+}
+func (service *Service) ScadaYxGlossaryService() scada.ScadaYxGlossaryService {
+	return scada.NewScadaYxGlossaryService(service.store.ScadaYxGlossaryRepository())
+}
+
+func (service *Service) ScadaYkGlossaryService() scada.ScadaYkGlossaryService {
+	return scada.NewScadaYkGlossaryService(service.store.ScadaYkGlossaryRepository())
+}
+
+func (service *Service) SubregionTypeService() baseType.SubregionTypeService {
+	return baseType.NewSubregionTypeService(service.store.SubregionTypeRepository())
+}
+func (service *Service) StationTypeService() baseType.StationTypeService {
+	return baseType.NewStationTypeService(service.store.StationTypeRepository())
+}
+func (service *Service) FeederTypeService() baseType.FeederTypeService {
+	return baseType.NewFeederTypeService(service.store.FeederTypeRepository())
+}
+
+func (service *Service) RadioAreaTypeService() baseType.RadioAreaTypeService {
+	return baseType.NewRadioAreaTypeService(service.store.RadioAreaTypeRepository())
+}
+func (service *Service) ElectricityUserTypeService() baseType.ElectricityUserTypeService {
+	return baseType.NewElectricityUserTypeService(service.store.ElectricityUserTypeRepository())
+}
+
+func (service *Service) PowerAreaTypeService() baseType.PowerAreaTypeService {
+	return baseType.NewPowerAreaTypeService(service.store.PowerAreaTypeRepository())
 }
 
 func (service *Service) BasicAlarmService() BasicAlarmService {

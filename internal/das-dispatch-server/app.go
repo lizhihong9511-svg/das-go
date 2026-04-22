@@ -136,11 +136,11 @@ func initRocketMQ(opts *rocketmqx.RocketMQOptions) error {
 
 	// 预先创建需要的主题
 	log.Info("创建RocketMQ主题...")
-	log.Infof("rocketmq配置: %+v", opts)
-	err = rocketmqClientIns.BatchCreateTopic(context.Background(), rocketmqclient.TopicList, opts.NameSrvs, opts.Brokers)
-	if err != nil {
-		return err
-	}
+	//log.Infof("rocketmq配置: %+v", opts)
+	//err = rocketmqClientIns.BatchCreateTopic(context.Background(), rocketmqclient.TopicList, opts.NameSrvs, opts.Brokers)
+	//if err != nil {
+	//	return err
+	//}
 
 	// 注册所有消费者
 	log.Info("注册rocketMQ消费者...")

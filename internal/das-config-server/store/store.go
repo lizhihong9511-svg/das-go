@@ -18,13 +18,25 @@ type Factory interface {
 	SubregionRepository() SubregionRepository
 	FeederRepository() FeederRepository
 	RadioAreaRepository() RadioAreaRepository
-	RadioAreaTypeRepository() RadioAreaTypeRepository
 	CalculationRepository() CalculationRepository
 	CalculationYcAlarmRepository() CalculationYcAlarmRepository
 	CalculationYxAlarmRepository() CalculationYxAlarmRepository
 	ElectricityUserRepository() ElectricityUserRepository
 	ElectricityUserTypeRepository() ElectricityUserTypeRepository
 	EquipmentSmallTypeRepository() EquipmentSmallTypeRepository
+	PowerAreaRepository() PowerAreaRepository
+	ScadaYcTypeRepository() ScadaYcTypeRepository
+	ScadaYxTypeRepository() ScadaYxTypeRepository
+	ScadaYkTypeRepository() ScadaYkTypeRepository
+	ScadaYcGlossaryRepository() ScadaYcGlossaryRepository
+	ScadaYxGlossaryRepository() ScadaYxGlossaryRepository
+	ScadaYkGlossaryRepository() ScadaYkGlossaryRepository
+
+	SubregionTypeRepository() SubregionTypeRepository
+	StationTypeRepository() StationTypeRepository
+	FeederTypeRepository() FeederTypeRepository
+	RadioAreaTypeRepository() RadioAreaTypeRepository
+	PowerAreaTypeRepository() PowerAreaTypeRepository
 	BasicAlarmRepository() BasicAlarmRepository
 	HistoryAlarmRepository() HistoryAlarmRepository
 	RingAlarmRepository() RingAlarmRepository

@@ -1,5 +1,7 @@
 package feeder
 
+import "git.utapp.cn/das-go/internal/das-config-server/common"
+
 type FeederQueryDTO struct {
 	RegionMrid         string   `json:"regionMrid" form:"regionMrid"`                 // 区域Mrid
 	SubRegionMrid      string   `json:"subRegionMrid" form:"subRegionMrid"`           // 子区域Mrid
@@ -20,4 +22,14 @@ type FeederExportDTO struct {
 	StationMrid     string `json:"stationMrid" form:"stationMrid"`         // 站点Mrid
 	VoltageBaseMrid string `json:"voltageBaseMrid" form:"voltageBaseMrid"` // 电压等级
 	BusMrid         string `json:"busMrid" form:"busMrid"`                 // 母线Mrid
+}
+
+type BaseFeederTypeDTO struct {
+	Id            int32  `json:"id" form:"id"`                       // ID
+	Name          string `json:"name" form:"name"`                   // 名称
+	AliasName     string `json:"aliasName" form:"aliasName"`         // 别名
+	Description   string `json:"description" form:"description"`     // 描述
+	PathName      string `json:"pathName" form:"pathName"`           // 路径名称
+	PathAliasName string `json:"pathAliasName" form:"pathAliasName"` // 路径别名
+	common.XmlTypeDto
 }

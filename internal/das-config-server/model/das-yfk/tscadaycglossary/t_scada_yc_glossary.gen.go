@@ -4,8 +4,6 @@
 
 package tscadaycglossary
 
-import "database/sql"
-
 const TableNameTScadaYcGlossary = "t_scada_yc_glossary"
 
 const (
@@ -19,11 +17,11 @@ const (
 type TScadaYcGlossary struct {
 
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
+	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
 	// Required: true
-	Type int32 `gorm:"column:type;not null;index:INDEX33572057,priority:1" json:"type" valid:"type"`
+	Type int64 `gorm:"column:type;not null;index:INDEX33572057,priority:1" json:"type" valid:"type"`
 	// 告警类型
-	Almtype sql.NullInt64 `gorm:"column:almtype;index:INDEX33572057,priority:2;comment:告警类型" json:"almtype" valid:"almtype"`
+	Almtype int64 `gorm:"column:almtype;index:INDEX33572057,priority:2;comment:告警类型" json:"almtype" valid:"almtype"`
 	// Required: true
 	Term string `gorm:"column:term;not null" json:"term" valid:"term"`
 }

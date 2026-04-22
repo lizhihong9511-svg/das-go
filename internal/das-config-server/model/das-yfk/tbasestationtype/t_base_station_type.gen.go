@@ -4,8 +4,6 @@
 
 package tbasestationtype
 
-import "database/sql"
-
 const TableNameTBaseStationType = "t_base_station_type"
 
 const (
@@ -26,11 +24,11 @@ type TBaseStationType struct {
 	// Required: true
 	Name string `gorm:"column:name;not null;index:INDEX33576801,priority:1;comment:名称" json:"name" valid:"name"`
 	// 说明
-	Description sql.NullString `gorm:"column:description;comment:说明" json:"description" valid:"description"`
+	Description string `gorm:"column:description;comment:说明" json:"description" valid:"description"`
 	// 备注
-	Remark sql.NullString `gorm:"column:remark;comment:备注" json:"remark" valid:"remark"`
+	Remark string `gorm:"column:remark;comment:备注" json:"remark" valid:"remark"`
 	// 同源类型编号
-	PsrtypeID sql.NullString `gorm:"column:psrtype_id;comment:同源类型编号" json:"psrtypeID" valid:"psrtypeID"`
+	PsrtypeID string `gorm:"column:psrtype_id;comment:同源类型编号" json:"psrtypeID" valid:"psrtypeID"`
 }
 
 // TableName TBaseStationType's table name

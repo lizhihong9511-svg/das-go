@@ -31,7 +31,6 @@ func GetClientIns(opts *rocketmqx.RocketMQOptions) (*Client, error) {
 		cli = &Client{}
 		cli.RocketMQ, err = rocketmqx.NewRocketMQ(opts)
 	})
-
 	if err != nil {
 		return nil, errors.Wrapf(err, "连接RocketMQ失败: %s", err.Error())
 	}

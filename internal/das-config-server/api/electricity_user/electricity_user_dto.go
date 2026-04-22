@@ -41,3 +41,13 @@ type BaseElectricityUserExportDTO struct {
 	FileName      string `json:"fileName" form:"fileName"`           // 文件名
 	FileType      string `json:"fileType" form:"fileType"`           // 文件类型
 }
+
+type BaseElectricityUserTypeDTO struct {
+	Id            int64  `json:"id" form:"id"`
+	Name          string `json:"name" form:"name"`
+	Description   string `json:"description" form:"description"`
+	AliasName     string `json:"aliasName" form:"aliasName"`
+	PathName      string `json:"pathName" form:"pathName"`
+	PathAliasName string `json:"pathAliasName" form:"pathAliasName"`
+	common.XmlTypeDto
+}
