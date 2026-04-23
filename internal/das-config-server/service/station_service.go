@@ -76,6 +76,10 @@ func (s *stationService) BatchCreateOrUpdate(context *gin.Context, stations []tb
 	return res, nil
 }
 
+//func (s *stationService) ListByMridList(context *gin.Context, mrids []string) ([]*tbasestation.TBaseStation, error) {
+//	return s.repo.ListByMridList(context, mrids)
+//}
+
 func (s *stationService) Update(context *gin.Context, t *tbasestation.TBaseStation) (bool, error) {
 	res, err := s.repo.Update(context, t)
 	if err != nil {

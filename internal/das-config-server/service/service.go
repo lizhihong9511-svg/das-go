@@ -151,3 +151,19 @@ func (service *service) IntelligentAlarmRuleService() srv_interface.IntelligentA
 func (service *service) StatisticAlarmService() srv_interface.StatisticAlarmService {
 	return newStatisticAlarmService(service)
 }
+
+func (service *service) AlarmStatisticVOService() srv_interface.AlarmStatisticVOService {
+	return newAlarmStatisticVOService(service)
+}
+
+func (service *service) EquipmentInfoApi() srv_interface.EquipmentInfoApi {
+	return NewEquipmentInfoApiService(service)
+}
+
+func (service *service) FrequentAlarmService() srv_interface.FrequentAlarmService {
+	return newFrequentAlarmService(service)
+}
+
+func (service *service) RadioAreaErrorService() srv_interface.RadioAreaErrorService {
+	return NewRadioAreaErrorService(service)
+}

@@ -2,10 +2,13 @@ package srv_interface
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment_info"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
+	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
@@ -81,6 +84,10 @@ type Service interface {
 	RingAlarmService() RingAlarmService
 	IntelligentAlarmRuleService() IntelligentAlarmRuleService
 	StatisticAlarmService() StatisticAlarmService
+	AlarmStatisticVOService() AlarmStatisticVOService
+	FrequentAlarmService() FrequentAlarmService
+	EquipmentInfoApi() EquipmentInfoApi
+	RadioAreaErrorService() RadioAreaErrorService
 }
 
 // EquipmentTypeService 设备类型服务接口
@@ -476,4 +483,40 @@ type StatisticAlarmService interface {
 	GetRealTimeAlarm(c *gin.Context, realTimeDTO *api.RealTimeDTO) (*api.PaginateVO, error)
 	//查询用户实时告警统计数据
 	GetRealTimeAlarmTotal(c *gin.Context, mridList []string) (*api.RealAlarmTotal, error)
+}
+
+// AlarmStatisticVOService 告警统计服务接口
+type AlarmStatisticVOService interface {
+	// 查询告警统计数据
+	AlarmStatistic(c *gin.Context) (*alarm_statistic.AlarmStatisticVO, error)
+
+	// 根据条件查询告警统计数据
+	AlarmStatisticQuery(c *gin.Context, subregionMrid string, stationMrid string, feederMrid string, radioAreaMrid string, startTime int64, endTime int64) (*alarm_statistic.AlarmStatisticVO, error)
+}
+
+// FrequentAlarmService 频繁告警服务接口
+type FrequentAlarmService interface {
+	// 分页查询频繁告警
+	PageFrequentAlarm(c *gin.Context, query *api.FrequentAlarmQuery) (*frequent_alarm.PageResult, error)
+
+	// 根据ID列表恢复告警
+	RestoreAlarm(c *gin.Context, ids []string) (bool, error)
+}
+
+// EquipmentInfoApi 设备信息API接口
+type EquipmentInfoApi interface {
+	// 获取馈线信息
+	GetFeederInfos(query *equipment_info.FeederQuery) (map[string]string, error)
+
+	// 获取厂站信息
+	GetStationInfos(query *equipment_info.StationQuery) (map[string]string, error)
+}
+
+// RadioAreaErrorService 台区错误信息服务接口
+type RadioAreaErrorService interface {
+	// GetZoneAreaErrors 获取台区错误信息
+	GetZoneAreaErrors(c *gin.Context, zoneAreaId string) ([]*alarm_statistic.ZoneAreaErrorVO, error)
+
+	// GetZoneErrorStaticsByTime 根据时间范围获取台区错误统计
+	GetZoneErrorStaticsByTime(c *gin.Context, dto *api.ZoneErrorDTO) ([]*alarm_statistic.ZoneAreaErrorVO, error)
 }

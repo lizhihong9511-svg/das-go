@@ -1,0 +1,123 @@
+package database
+
+import (
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_status"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_frequent_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+// frequentAlarmRepository 频繁告警仓储实现
+type frequentAlarmRepository struct {
+	db *gorm.DB
+}
+
+// NewFrequentAlarmRepository 创建频繁告警仓储实例
+func NewFrequentAlarmRepository(ds *datastore) store.FrequentAlarmRepository {
+	return &frequentAlarmRepository{db: ds.db}
+}
+
+// PageFrequentAlarm 分页查询频繁告警
+func (r *frequentAlarmRepository) PageFrequentAlarm(c *gin.Context, query *api.FrequentAlarmQuery) (*frequent_alarm.PageResult, error) {
+	var records []*t_frequent_alarm.TFrequentAlarm
+
+	// 构建查询条件
+	db := r.db.WithContext(c).Model(&t_frequent_alarm.TFrequentAlarm{})
+
+	if query.EquipmentName != "" {
+		db = db.Where("equipment_name LIKE ?", "%"+query.EquipmentName+"%")
+	}
+
+	if query.AlarmStatus != nil {
+		db = db.Where("alarm_status = ?", *query.AlarmStatus)
+	}
+
+	if query.SubregionMrid != "" {
+		db = db.Where("subregion_mrid = ?", query.SubregionMrid)
+	}
+
+	if query.RegionMrid != "" {
+		db = db.Where("region_mrid = ?", query.RegionMrid)
+	}
+
+	if query.JitterStartTime != "" {
+		db = db.Where("jitter_start_time >= ?", query.JitterStartTime)
+	}
+
+	if query.JitterLastUpdateTime != "" {
+		db = db.Where("jitter_last_update_time <= ?", query.JitterLastUpdateTime)
+	}
+
+	// 计算总数
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, fmt.Errorf("查询频繁告警总数失败: %w", err)
+	}
+
+	// 设置默认分页参数
+	page := query.Page
+	if page <= 0 {
+		page = 1
+	}
+	rows := query.Rows
+	if rows <= 0 {
+		rows = 20
+	}
+
+	// 分页查询
+	offset := (page - 1) * rows
+	if err := db.Offset(offset).Limit(rows).Order("jitter_start_time DESC").Find(&records).Error; err != nil {
+		return nil, fmt.Errorf("分页查询频繁告警失败: %w", err)
+	}
+
+	// 将指针切片转换为值切片
+	convertedRecords := make([]t_frequent_alarm.TFrequentAlarm, len(records))
+	for i, record := range records {
+		convertedRecords[i] = *record
+	}
+
+	return &frequent_alarm.PageResult{
+		Records: convertedRecords,
+		Page:    page,
+		Size:    rows,
+		Total:   total,
+	}, nil
+}
+
+// RestoreAlarm 根据ID列表恢复告警
+func (r *frequentAlarmRepository) RestoreAlarm(c *gin.Context, ids []string) (bool, error) {
+	if len(ids) == 0 {
+		return false, fmt.Errorf("ID列表不能为空")
+	}
+
+	// 更新告警状态为已恢复
+	status := alarm_status.HAS_RESTORE
+	result := r.db.WithContext(c).Model(&t_frequent_alarm.TFrequentAlarm{}).
+		Where("id IN ?", ids).
+		Update("alarm_status", status)
+
+	if result.Error != nil {
+		return false, fmt.Errorf("更新告警状态失败: %w", result.Error)
+	}
+
+	return result.RowsAffected > 0, nil
+}
+
+// GetFrequentAlarmsByIds 根据ID列表获取频繁告警记录
+func (r *frequentAlarmRepository) GetFrequentAlarmsByIds(c *gin.Context, ids []string) ([]*t_frequent_alarm.TFrequentAlarm, error) {
+	var records []*t_frequent_alarm.TFrequentAlarm
+
+	if len(ids) == 0 {
+		return records, nil
+	}
+
+	if err := r.db.WithContext(c).Where("id IN ?", ids).Find(&records).Error; err != nil {
+		return nil, fmt.Errorf("根据ID列表查询频繁告警失败: %w", err)
+	}
+
+	return records, nil
+}
