@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"context"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/client/yfk"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
 	"log"
 	"strconv"
@@ -31,53 +32,10 @@ type SensitivityService interface {
 	GetSensitivityOfCurrent(ctx context.Context, graphId, feederId string) (*api.SensitivityOut, error)
 }
 
-// TreeNodeDTO 树节点DTO（对应Java的TreeNodeDTO）
-type TreeNodeDTO struct {
-	ID         string            `json:"id"`
-	ParentID   string            `json:"parentId"`
-	Attributes map[string]string `json:"attributes"`
-	Children   []*TreeNodeDTO    `json:"children"`
-}
-
-// SwitchDTO 开关DTO（对应Java的SwitchDTO）
-type SwitchDTO struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	ET     string `json:"et"`
-	Type   string `json:"type"`
-	Closed *bool  `json:"closed"`
-}
-
-// FeederImpedance 馈线阻抗实体
-type FeederImpedance struct {
-	FeederType  string  `json:"feederType"`  // 馈线型号
-	Resistance  float64 `json:"resistance"`  // 单位长度电阻Ω/km
-	Reactance   float64 `json:"reactance"`   // 单位长度电抗Ω/km
-	Source      string  `json:"source"`      // 来源
-	Name        string  `json:"name"`        // 名称
-	CrossArea   float64 `json:"crossArea"`   // 横截面积
-	Capacitance float64 `json:"capacitance"` // 电容
-	MaxCurrent  float64 `json:"maxCurrent"`  // 最大电流
-}
-
-// FaultService 故障服务接口（Dubbo服务）
-type FaultService interface {
-	// QueryOutputSwitchByFeederId 根据馈线ID查询出线开关
-	QueryOutputSwitchByFeederId(ctx context.Context, feederId string) (*SwitchDTO, error)
-}
-
-// BalanceService 平衡服务接口（Dubbo服务）
-type BalanceService interface {
-	// QueryRelationShipByGraphId 根据图形ID查询拓扑关系树
-	QueryRelationShipByGraphId(ctx context.Context, graphId, switchId string) (*TreeNodeDTO, error)
-	// QueryRelatedSwitchByTransformerId 根据变压器ID查询关联的开关
-	QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) (*SwitchDTO, error)
-}
-
 // FeederImpedanceRepository 馈线阻抗仓储接口
 type FeederImpedanceRepository interface {
 	// FindByFeederType 根据馈线型号查询阻抗信息
-	FindByFeederType(ctx context.Context, feederType string) (*FeederImpedance, error)
+	FindByFeederType(ctx context.Context, feederType string) (*api.FeederImpedance, error)
 }
 
 // DeductionDataService 推演数据服务接口
@@ -115,42 +73,39 @@ type Analogs struct {
 
 // SensitivityServiceImpl 灵敏度服务实现
 type SensitivityServiceImpl struct {
-	faultService         FaultService
-	balanceService       BalanceService
+	topoService          yfk.TopoService
 	feederImpedanceRepo  FeederImpedanceRepository
 	deductionDataService DeductionDataService
-	impedanceCache       map[string]*FeederImpedance
+	impedanceCache       map[string]*api.FeederImpedance
 	impedanceCacheMutex  sync.RWMutex
 }
 
 // NewSensitivityServiceImpl 创建灵敏度服务实现实例
 func NewSensitivityServiceImpl(
-	faultService FaultService,
-	balanceService BalanceService,
+	topoService yfk.TopoService,
 	feederImpedanceRepo FeederImpedanceRepository,
 	deductionDataService DeductionDataService,
 ) SensitivityService {
 	return &SensitivityServiceImpl{
-		faultService:         faultService,
-		balanceService:       balanceService,
+		topoService:          topoService,
 		feederImpedanceRepo:  feederImpedanceRepo,
 		deductionDataService: deductionDataService,
-		impedanceCache:       make(map[string]*FeederImpedance),
+		impedanceCache:       make(map[string]*api.FeederImpedance),
 	}
 }
 
 // TestGetNode 测试获取节点
 func (s *SensitivityServiceImpl) TestGetNode(ctx context.Context, graphId, feederId string) (interface{}, error) {
 	// 从topo服务获取出线开关
-	switchDTO, err := s.faultService.QueryOutputSwitchByFeederId(ctx, feederId)
+	switchDTO, err := s.topoService.QueryOutputSwitchByFeederId(feederId)
 	if err != nil || switchDTO == nil {
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.ID
+	switchId := switchDTO.Mrid
 
 	// 从topo服务获取树
-	treeNode, err := s.balanceService.QueryRelationShipByGraphId(ctx, graphId, switchId)
+	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
 	if err != nil || treeNode == nil {
 		log.Printf("馈线%s查询topo树为空", graphId)
 		return nil, err
@@ -161,15 +116,15 @@ func (s *SensitivityServiceImpl) TestGetNode(ctx context.Context, graphId, feede
 // GetSensitivityOfCurrent 获取电流灵敏度矩阵（重过载场景）
 func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, graphId, feederId string) (*api.SensitivityOut, error) {
 	// 从topo服务获取出线开关
-	switchDTO, err := s.faultService.QueryOutputSwitchByFeederId(ctx, feederId)
+	switchDTO, err := s.topoService.QueryOutputSwitchByFeederId(feederId)
 	if err != nil || switchDTO == nil {
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.ID
+	switchId := switchDTO.Mrid
 
 	// 从topo服务获取树
-	treeNode, err := s.balanceService.QueryRelationShipByGraphId(ctx, graphId, switchId)
+	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
 	if err != nil || treeNode == nil {
 		return nil, err
 	}
@@ -200,15 +155,15 @@ func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, gr
 // GetSensitivityByGraphId 根据图形ID获取灵敏度（电压灵敏度）
 func (s *SensitivityServiceImpl) GetSensitivityByGraphId(ctx context.Context, graphId, feederId string) (*api.SensitivityOut, error) {
 	// 从topo服务获取出线开关
-	switchDTO, err := s.faultService.QueryOutputSwitchByFeederId(ctx, feederId)
+	switchDTO, err := s.topoService.QueryOutputSwitchByFeederId(feederId)
 	if err != nil || switchDTO == nil {
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.ID
+	switchId := switchDTO.Mrid
 
 	// 从topo服务获取树
-	treeNode, err := s.balanceService.QueryRelationShipByGraphId(ctx, graphId, switchId)
+	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
 	if err != nil || treeNode == nil {
 		log.Printf("馈线%s查询topo树为空", graphId)
 		return nil, err
@@ -258,7 +213,7 @@ func (s *SensitivityServiceImpl) GetSensitivityByGraphId(ctx context.Context, gr
 }
 
 // processNode 处理树节点，返回处理后的节点（可能为nil如果被过滤）
-func (s *SensitivityServiceImpl) processNode(node *TreeNodeDTO, parentId string, inheritedLength, inheritedResistance, inheritedImpedance float64) *TreeNodeDTO {
+func (s *SensitivityServiceImpl) processNode(node *api.TreeNodeDTO, parentId string, inheritedLength, inheritedResistance, inheritedImpedance float64) *api.TreeNodeDTO {
 	if node == nil {
 		return nil
 	}
@@ -301,7 +256,7 @@ func (s *SensitivityServiceImpl) processNode(node *TreeNodeDTO, parentId string,
 		}
 
 		// 递归处理子节点（继承累加的Length）
-		var result *TreeNodeDTO
+		var result *api.TreeNodeDTO
 		for _, child := range node.Children {
 			processed := s.processNode(child, parentId, totalLength, totalResistance, totalImpedance)
 			if processed != nil {
@@ -317,11 +272,11 @@ func (s *SensitivityServiceImpl) processNode(node *TreeNodeDTO, parentId string,
 	}
 
 	// 处理非ACLineSegment节点
-	newNode := &TreeNodeDTO{
+	newNode := &api.TreeNodeDTO{
 		ID:         node.ID,
 		ParentID:   parentId,
 		Attributes: make(map[string]string),
-		Children:   make([]*TreeNodeDTO, 0),
+		Children:   make([]*api.TreeNodeDTO, 0),
 	}
 	for k, v := range node.Attributes {
 		newNode.Attributes[k] = v
@@ -372,7 +327,7 @@ func (s *SensitivityServiceImpl) processNode(node *TreeNodeDTO, parentId string,
 }
 
 // getFeederImpedance 获取馈线阻抗（带缓存）
-func (s *SensitivityServiceImpl) getFeederImpedance(feederType string) *FeederImpedance {
+func (s *SensitivityServiceImpl) getFeederImpedance(feederType string) *api.FeederImpedance {
 	if feederType == "" || feederType == "null" {
 		return nil
 	}
@@ -417,7 +372,7 @@ func (s *SensitivityServiceImpl) getFeederImpedance(feederType string) *FeederIm
 }
 
 // buildNumericTree 递归构建数字树
-func (s *SensitivityServiceImpl) buildNumericTree(node *TreeNodeDTO, idToNumber map[string]int, numericTree map[int][]int, counter *int) {
+func (s *SensitivityServiceImpl) buildNumericTree(node *api.TreeNodeDTO, idToNumber map[string]int, numericTree map[int][]int, counter *int) {
 	if node == nil {
 		return
 	}
@@ -442,7 +397,7 @@ func (s *SensitivityServiceImpl) buildNumericTree(node *TreeNodeDTO, idToNumber 
 }
 
 // buildImpedanceList 构建阻抗列表
-func (s *SensitivityServiceImpl) buildImpedanceList(tree *TreeNodeDTO, idToNumber map[string]int, impedance, resistance []float64) {
+func (s *SensitivityServiceImpl) buildImpedanceList(tree *api.TreeNodeDTO, idToNumber map[string]int, impedance, resistance []float64) {
 	if tree == nil {
 		return
 	}

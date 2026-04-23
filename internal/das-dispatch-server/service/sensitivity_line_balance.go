@@ -401,7 +401,7 @@ func (t *SensitivityLineBalanceTask) closeStorageWhenInBalance(ctx context.Conte
 	// 遍历处理每个控制记录
 	for _, controlLog := range controlIdToLogMap {
 		// 查看是否已经是关闭状态
-		powerInfo, err := t.iYfkAdapterService.GetPowerById(ctx, t.tenantId, t.tokenId, controlLog.AreaID)
+		powerInfo, err := t.iYfkAdapterService.GetPowerById(ctx, t.tenantId, t.tokenId, controlLog.AreaID, "")
 		if err != nil {
 			log.Printf("获取功率信息失败: %v", err)
 			continue
@@ -680,8 +680,8 @@ func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.C
 	qualifiedVoltagePassPercentageList := make([]float32, 0)
 
 	// 此处有问题，是否按五分钟采上来，未知
-	for key, historyYcVo := range mrid2VoltageHistoryYc {
-		firstMrid := t.getSwitchFromPointKey(key)
+	for _, historyYcVo := range mrid2VoltageHistoryYc {
+		firstMrid := historyYcVo.Mrid
 		totle := historyYcVo.Total
 
 		if totle == 0 {
@@ -704,7 +704,7 @@ func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.C
 		// 额定电压
 		ratedVoltage := vo.RatedVoltage
 		if ratedVoltage == 0 {
-			log.Printf("开关：【%s】未获取到额定电压，忽略。\n", key)
+			log.Printf("开关：【%s】未获取到额定电压，忽略。\n", firstMrid)
 			continue
 		}
 
@@ -1195,7 +1195,7 @@ func (t *SensitivityLineBalanceTask) calcLineExchangePower(ctx context.Context, 
 	}
 
 	// 查询最新交换功率
-	powerInfo, err := t.iYfkAdapterService.GetPowerById(ctx, t.tokenId, "", lineId)
+	powerInfo, err := t.iYfkAdapterService.GetPowerById(ctx, t.tokenId, "", lineId, "")
 	if err != nil || powerInfo == nil {
 		response.Value = 0
 		response.ToNext = true
@@ -1475,7 +1475,7 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityVoltage(ctx contex
 
 	meetZoneIdToZone := make(map[string]api.ZoneInfo)
 	for _, zone := range zoneInfos {
-		meetZoneIdToZone[zone.ZoneId] = zone
+		meetZoneIdToZone[zone.Mrid] = zone
 	}
 
 	// 台区id -> 变电站
@@ -1592,7 +1592,7 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityOverload(ctx conte
 
 	meetZoneIdToZone := make(map[string]api.ZoneInfo)
 	for _, zone := range zoneInfos {
-		meetZoneIdToZone[zone.ZoneId] = zone
+		meetZoneIdToZone[zone.Mrid] = zone
 	}
 
 	// 台区id -> 变电站
@@ -1772,7 +1772,7 @@ func (t *SensitivityLineBalanceTask) queryRelatedSwitchIdByCourtId(radioArea api
 			continue
 		}
 		if switchDTO != nil {
-			return switchDTO.ID
+			return switchDTO.Mrid
 		}
 	}
 
@@ -1973,7 +1973,7 @@ func (t *SensitivityLineBalanceTask) toBalance(ctx context.Context, calculate *a
 
 	zoneIdToZone := make(map[string]api.ZoneInfo)
 	for _, zone := range zoneInfos {
-		zoneIdToZone[zone.ZoneId] = zone
+		zoneIdToZone[zone.Mrid] = zone
 	}
 
 	// 确定调度类型
@@ -2085,7 +2085,7 @@ func (t *SensitivityLineBalanceTask) commonGetRange(ctx context.Context, lineId 
 
 	meetZoneIdToZone := make(map[string]api.ZoneInfo)
 	for _, zone := range zoneInfos {
-		meetZoneIdToZone[zone.ZoneId] = zone
+		meetZoneIdToZone[zone.Mrid] = zone
 	}
 
 	// 台区id -> 变电站
@@ -2244,7 +2244,7 @@ func (t *SensitivityLineBalanceTask) genOrSetOutput(output *api.BalanceOutput, o
 
 	now := time.Now()
 	output.ControlAreaID = balanceNode.CourtsId
-	output.ControlAreaName = zoneInfo.ZoneName
+	output.ControlAreaName = zoneInfo.Name
 	output.TargetValue = float32(balanceNode.AllocatedP)
 	output.BalanceDispatchType = string(balanceDispatchType)
 	output.ControlTime = &now
@@ -2266,7 +2266,7 @@ func (t *SensitivityLineBalanceTask) genBalanceControlLog(balanceNode *api.Balan
 	return &api.BalanceControlLog{
 		ID:              utils.GenerateUUID(),
 		AreaID:          feederId,
-		AreaName:        zoneInfo.ZoneName,
+		AreaName:        zoneInfo.Name,
 		ControlValue:    float32(balanceNode.AllocatedP),
 		ControlType:     enums.AssessTypeEnum(balanceDispatchType),
 		Type:            equipmentType,
@@ -2523,13 +2523,13 @@ func (t *SensitivityLineBalanceTask) getIntervalDataTime(t1 time.Time, interval 
 }
 
 // toTimeTable 将历史数据转换为时间表
-// 方法作用：将历史数据映射转换为以测点key为键的数据表
+// 方法作用：将历史数据数组转换为以mrid为键的数据表
 // 必要性：便于按开关ID查找历史数据
-func (t *SensitivityLineBalanceTask) toTimeTable(mrid2HistoryYc map[string]*api.HistoryYcVo, interval int) map[string][]api.HistoryRecordData {
+func (t *SensitivityLineBalanceTask) toTimeTable(historyYcList []*api.HistoryYcVo, interval int) map[string][]api.HistoryRecordData {
 	result := make(map[string][]api.HistoryRecordData)
-	for key, historyYc := range mrid2HistoryYc {
+	for _, historyYc := range historyYcList {
 		if historyYc != nil {
-			result[key] = historyYc.Data
+			result[historyYc.Mrid] = historyYc.Data
 		}
 	}
 	return result

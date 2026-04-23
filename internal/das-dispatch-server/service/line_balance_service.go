@@ -200,14 +200,14 @@ func (s *lineBalanceService) handleBalanceLineParam(ctx context.Context, feederI
 	for _, zoneInfo := range zoneInfos {
 		output := &api.BalanceOutput{
 			AreaID:          feederId,
-			ControlAreaID:   zoneInfo.ZoneId,
-			ControlAreaName: zoneInfo.ZoneName,
+			ControlAreaID:   zoneInfo.Mrid,
+			ControlAreaName: zoneInfo.Name,
 			TargetValue:     0,
 			RealValue:       0,
 		}
 
 		// 获取可调能力数据
-		rangeData, err := s.iYfkAdapterService.GetRangeData(ctx, s.tokenId, feederId, zoneInfo.ZoneId)
+		rangeData, err := s.iYfkAdapterService.GetRangeData(ctx, s.tokenId, feederId, zoneInfo.Mrid)
 		if err == nil && rangeData != nil {
 			var rangeVO *api.RangeVO
 			if s.onlyStorageEnable() {
@@ -371,8 +371,8 @@ func (s *lineBalanceService) calcLineVoltagePassPercentage(ctx context.Context, 
 	qualifiedVoltagePassPercentageList := make([]float32, 0)
 	currentLinePass := true
 
-	for pointKey, historyYcVo := range mrid2VoltageHistoryYc {
-		firstMrid := s.getSwitchFromPointKey(pointKey)
+	for _, historyYcVo := range mrid2VoltageHistoryYc {
+		firstMrid := historyYcVo.Mrid
 		total := historyYcVo.Total
 
 		if total == 0 {
@@ -768,10 +768,12 @@ func (s *lineBalanceService) getIntervalDataTime(t time.Time, interval int) time
 }
 
 // toTimeTable 将历史数据转换为时间表
-func (s *lineBalanceService) toTimeTable(mrid2HistoryYc map[string]*api.HistoryYcVo, interval int) map[string][]api.HistoryRecordData {
+func (s *lineBalanceService) toTimeTable(historyYcList []*api.HistoryYcVo, interval int) map[string][]api.HistoryRecordData {
 	result := make(map[string][]api.HistoryRecordData)
-	for key, historyYc := range mrid2HistoryYc {
-		result[key] = historyYc.Data
+	for _, historyYc := range historyYcList {
+		if historyYc != nil {
+			result[historyYc.Mrid] = historyYc.Data
+		}
 	}
 	return result
 }
@@ -796,7 +798,7 @@ func (s *lineBalanceService) calcLineExchangePower(ctx context.Context, balanceC
 	}
 
 	// 查询最新交换功率
-	powerInfo, err := s.iYfkAdapterService.GetPowerById(ctx, "", "", lineId)
+	powerInfo, err := s.iYfkAdapterService.GetPowerById(ctx, "", "", lineId, "")
 	if err != nil || powerInfo == nil {
 		response.Value = 0
 		response.ToNext = true

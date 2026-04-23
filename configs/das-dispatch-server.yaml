@@ -142,5 +142,12 @@ client:
 
   yfk-config-service:
     http:
-      base-path: http://192.168.44.148:30002
+      base-path: http://192.168.52.184:41123
+
+  yfk-dataquery-service:
+    http:
+      base-path: http://192.168.52.184:41151
+  das-topo-service:
+    http:
+      base-path: http://192.168.52.184:20080
 
