@@ -1,6 +1,7 @@
 package httpclient
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 )
 
@@ -10,6 +11,7 @@ type YfkHttpClient interface {
 	SettingService() SettingService
 	QueryEquipmentService() QueryEquipmentService
 	EquipmentService() EquipmentService
+	BaseRadioAreaService() BaseRadioAreaService
 }
 
 type SettingService interface {
@@ -24,6 +26,7 @@ type QueryEquipmentService interface {
 	ListAllBindSecondEquipment(params *api.BindSecondFeederDTO) ([]*api.BindSecondEquipment, error)
 }
 
+// BaseElectricityUserService 用户配置服务
 type BaseElectricityUserService interface {
 	// GetUserDetailByRadioAreaMrid 根据mrid获取用户详情
 	// t = 1 台区
@@ -34,7 +37,13 @@ type BaseElectricityUserService interface {
 	GetUserDetail(userIds []string) ([]*api.ElectricityUserGroupDTO, error)
 	UserBindGraph(electricityUserId string, graphId string) (bool, error)
 }
+
+// EquipmentService 设备服务
 type EquipmentService interface {
 	QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformerDTO, error)
 	ImportEquipment(data *api.ImportEquipmentDto) error
+}
+
+type BaseRadioAreaService interface {
+	List(req *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error)
 }

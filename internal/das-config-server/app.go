@@ -17,6 +17,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store/database"
 	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -62,7 +63,9 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 		store.SetClient(storeIns)
-
+		// 初始化数据源
+		log.Info("初始化多数据源")
+		datasource.InitDataSource()
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
 		err = sky.New(&sky.Options{

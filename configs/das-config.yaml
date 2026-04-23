@@ -28,6 +28,31 @@ database:
   log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
   auto-migrate: false
 
+datasource:
+  - name: config
+    database: yfk_basedata # 系统所用的数据库名
+    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    host: 192.168.59.161:5236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: SYSDBA # MySQL 用户名(建议授权最小权限集)
+    password: DM3tKExa#Iu3wAi0 # MySQL 用户密码
+    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
+    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+    auto-migrate: false
+
+  - name: history
+    database: data_server # 系统所用的数据库名
+    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    host: 192.168.59.161:5236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: SYSDBA # MySQL 用户名(建议授权最小权限集)
+    password: DM3tKExa#Iu3wAi0 # MySQL 用户密码
+    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
+    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+    auto-migrate: false
+
 rocketmq:
   name-srvs:
     - http://192.168.44.148:19876
@@ -62,7 +87,7 @@ mqtt:
 log:
   name: das-go-config # Logger的名字
   development: true # 是否是开发模式。如果是开发模式，会对DPanicLevel进行堆栈跟踪。
-  level: info # 日志级别，优先级从低到高依次为：debug, info, warn, error, dpanic, panic, fatal。
+  level: debug # 日志级别，优先级从低到高依次为：debug, info, warn, error, dpanic, panic, fatal。
   format: console # 支持的日志输出格式，目前支持console和json两种。console其实就是text格式。
   enable-color: false # 是否开启颜色输出，true:是，false:否
   disable-caller: false # 是否开启 caller，如果开启会在日志中显示调用日志所在的文件、函数和行号

@@ -60,6 +60,10 @@ func (c *yfkHTTPClient) BaseEquipmentTypeService() httpclient.BaseEquipmentTypeS
 	return newBaseEquipmentType(c.baseClient)
 }
 
+func (c *yfkHTTPClient) BaseRadioAreaService() httpclient.BaseRadioAreaService {
+	return newBaseRadioArea(c.baseClient)
+}
+
 // yfkResponse 通用响应结构体
 type yfkResponse[T any] struct {
 	// Code 业务错误码
