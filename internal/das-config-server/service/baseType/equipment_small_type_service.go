@@ -215,7 +215,7 @@ func (s equipmentSmallTypeService) syncLedgerModel(context *gin.Context, id int6
 		equip.LedgerCase = &ledgerModel
 		flag := int64(1)
 		equip.LedgerCaseFlag = &flag
-		_, err := s.repoEquipment.UpdateEquipment(nil, equip)
+		_, err := s.repoEquipment.UpdateEquipment(context, equip)
 		if err != nil {
 			log.Error(fmt.Sprintf("设备%s更新失败！", equip.Mrid))
 		}
@@ -249,13 +249,13 @@ func (s equipmentSmallTypeService) syncObjectModel(context *gin.Context, id int6
 	for _, equip := range equipmentList {
 		// 更新设备对象模型
 		equip.ObjectCase = &objectModelNew
-		_, err := s.repoEquipment.UpdateEquipment(nil, equip)
+		_, err := s.repoEquipment.UpdateEquipment(context, equip)
 		if err != nil {
 			log.Error(fmt.Sprintf("设备%s对象模型更新失败！", equip.Mrid))
 		}
 
 		// TODO: 删除SCADA点表（根据实际业务需要实现）
-		_, err = s.srv.EquipmentService().DeleteScadaByMrid(equip.Mrid)
+		_, err = s.srv.EquipmentService().DeleteScadaByMrid(context, equip.Mrid)
 		if err != nil {
 			return
 		}

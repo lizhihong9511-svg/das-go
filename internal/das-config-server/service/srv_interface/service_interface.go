@@ -124,7 +124,7 @@ type EquipmentService interface {
 		voltageBaseMrid string, professionType *int64, keyword, regionMrid, subregionMrid, feederMrid,
 		areaMrid, gridMrid, gridUnitMrid, radioAreaMrid, electricityUserMrid, ip string) ([]*tbaseequipment.TBaseEquipment, error)
 	//根据设备mrid删除设备点表
-	DeleteScadaByMrid(mrid string) (bool, error)
+	DeleteScadaByMrid(c *gin.Context, mrid string) (bool, error)
 }
 
 // StationService 厂站服务接口
