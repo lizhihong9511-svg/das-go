@@ -22,7 +22,7 @@ type service struct {
 }
 
 func NewService() *service {
-	storeIns, _ := database.GetRDSFactory(nil)
+	storeIns, _ := database.GetRDSFactory()
 	mq, _ := rocketmqclient.GetClientIns(nil)
 	return &service{
 		store:    storeIns,

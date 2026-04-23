@@ -1,17 +1,12 @@
 package database
 
 import (
-	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/db"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"gorm.io/gorm"
 	"sync"
 
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormloggerx"
-
-	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 )
 
 // 定义一个存储层的实现 使用的是关系型数据库
@@ -40,42 +35,12 @@ var (
 )
 
 // GetRDSFactory 创建关系型数据库实例(单例)
-func GetRDSFactory(opts *genericoptions.MySQLOptions) (store.Factory, error) {
-	if opts == nil && rdsFactory == nil {
-		return nil, fmt.Errorf("failed to get database store fatory")
+func GetRDSFactory() (store.Factory, error) {
+	db, ok := datasource.GetDBInstance("config")
+	if !ok {
+		panic("config db instance not found")
 	}
-
-	var err error
-	var dbIns *gorm.DB
-	once.Do(func() {
-		options := &db.Options{
-			DatabaseType:          opts.DatabaseType,
-			Host:                  opts.Host,
-			Username:              opts.Username,
-			Password:              opts.Password,
-			Database:              opts.Database,
-			MaxIdleConnections:    opts.MaxIdleConnections,
-			MaxOpenConnections:    opts.MaxOpenConnections,
-			MaxConnectionLifeTime: opts.MaxConnectionLifeTime,
-			LogLevel:              opts.LogLevel,
-			Logger:                gormloggerx.New(opts.LogLevel),
-		}
-		dbIns, err = db.New(options)
-
-		// uncomment the following line if you need auto migration the given models
-		// not suggested in production environment.
-		migrateErr := migrateDatabase(dbIns)
-		if migrateErr != nil {
-			log.Errorf("数据库自动迁移错误: %v", migrateErr)
-		}
-
-		rdsFactory = &datastore{dbIns}
-	})
-
-	if rdsFactory == nil || err != nil {
-		return nil, fmt.Errorf("failed to get database store fatory, rdsFactory: %+v, error: %w", rdsFactory, err)
-	}
-
+	rdsFactory = &datastore{db: db}
 	return rdsFactory, nil
 }
 
