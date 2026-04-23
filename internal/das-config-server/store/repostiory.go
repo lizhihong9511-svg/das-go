@@ -2,6 +2,10 @@ package store
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
+	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_frequent_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentclass"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeedertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerareatype"
@@ -85,6 +89,8 @@ type EquipmentSmallTypeRepository interface {
 	ListByEquipmentClass(c *gin.Context, class int64) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
 	ListByEquipmentType(c *gin.Context, etype int64, keyword string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
 	ListNew(c *gin.Context, etype int64, keyword string, eclass int64) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	Page(c *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, int64, error)
+	IsUsedOfSmallType(c *gin.Context, id int64) (bool, error)
 }
 
 type StationRepository interface {
@@ -382,4 +388,38 @@ type IntelligentAlarmRuleRepository interface {
 	Delete(c *gin.Context, id string) error
 	// BatchDelete 批量删除规则
 	BatchDelete(c *gin.Context, ids []string) error
+}
+
+// AlarmStatisticVORepository 告警统计仓储接口
+type AlarmStatisticVORepository interface {
+
+	// 查询告警统计数据
+	AlarmStatistic(c *gin.Context) (*alarm_statistic.AlarmStatisticVO, error)
+
+	// 根据条件查询告警统计数据
+	AlarmStatisticQuery(c *gin.Context, subregionMrid string, stationMrid string, feederMrid string, radioAreaMrid string, startTime int64, endTime int64) (*alarm_statistic.AlarmStatisticVO, error)
+}
+
+// FrequentAlarmRepository 频繁告警仓储接口
+type FrequentAlarmRepository interface {
+	// 分页查询频繁告警
+	PageFrequentAlarm(c *gin.Context, query *api.FrequentAlarmQuery) (*frequent_alarm.PageResult, error)
+
+	// 根据ID列表恢复告警
+	RestoreAlarm(c *gin.Context, ids []string) (bool, error)
+
+	// 根据ID列表获取频繁告警记录
+	GetFrequentAlarmsByIds(c *gin.Context, ids []string) ([]*t_frequent_alarm.TFrequentAlarm, error)
+}
+
+// RadioAreaErrorRepository 台区错误信息仓储接口
+type RadioAreaErrorRepository interface {
+	// GetByZoneAreaId 根据台区ID获取错误信息
+	GetByZoneAreaId(ctx context.Context, zoneAreaId string) ([]*t_radio_area_error.TRadioAreaError, error)
+
+	// GetByZoneIdsAndTime 根据台区ID列表和时间范围获取错误信息
+	GetByZoneIdsAndTime(ctx context.Context, startTime, endTime *string, zoneIds []string) ([]*t_radio_area_error.TRadioAreaError, error)
+
+	// GetByZoneId 根据台区ID获取错误信息
+	GetByZoneId(ctx context.Context, zoneId string) ([]*t_radio_area_error.TRadioAreaError, error)
 }

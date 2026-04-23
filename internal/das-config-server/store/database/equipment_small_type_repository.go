@@ -1,10 +1,13 @@
 package database
 
 import (
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -96,11 +99,13 @@ func (r *equipmentSmallTypeRepository) List(ctx *gin.Context) ([]*tbaseequipment
 }
 func (r *equipmentSmallTypeRepository) ListByEquipmentClass(c *gin.Context, class int64) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error) {
 	var res []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
-	subQuery := r.db.WithContext(c).
-		Table("t_base_equipment_type").
-		Select("id").
-		Where("equipment_class = ?", class)
-	result := r.db.WithContext(c).Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).Where("equipment_class = ?", subQuery).Find(&res)
+	result := r.db.WithContext(c).Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).
+		Where("equipment_type IN (?)",
+			r.db.WithContext(c).
+				Table("t_base_equipment_type").
+				Select("id").
+				Where("equipment_class = ?", class)).
+		Find(&res)
 	return res, result.Error
 }
 func (r *equipmentSmallTypeRepository) ListByEquipmentType(c *gin.Context, etype int64, keyword string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error) {
@@ -119,19 +124,86 @@ func (r *equipmentSmallTypeRepository) ListByEquipmentType(c *gin.Context, etype
 func (r *equipmentSmallTypeRepository) ListNew(c *gin.Context, etype int64, keyword string, eclass int64) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error) {
 	var res []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
 	query := r.db.WithContext(c).Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{})
-	if etype != 0 {
+
+	// 同时指定了电气类型和设备类型
+	if eclass != 0 && etype != 0 {
+		// 验证该设备类型是否属于指定的电气类型
+		query = query.Where("equipment_type = ? AND equipment_type IN (?)",
+			etype,
+			r.db.WithContext(c).
+				Table("t_base_equipment_type").
+				Select("id").
+				Where("equipment_class = ?", eclass))
+	} else if eclass != 0 {
+		// 只指定了电气类型，使用子查询避免IN列表过长
+		query = query.Where("equipment_type IN (?)",
+			r.db.WithContext(c).
+				Table("t_base_equipment_type").
+				Select("id").
+				Where("equipment_class = ?", eclass))
+	} else if etype != 0 {
+		// 只指定了设备类型
 		query = query.Where("equipment_type = ?", etype)
 	}
+
 	if keyword != "" {
 		query = query.Where("name LIKE ? or alias_name LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
 	}
-	if eclass != 0 {
-		subQuery := r.db.WithContext(c).
-			Table("t_base_equipment_type").
-			Select("id").
-			Where("equipment_class = ?", eclass)
-		query = query.Where("equipment_type = ?", subQuery)
-	}
+
 	result := query.Find(&res)
 	return res, result.Error
+}
+
+func (r *equipmentSmallTypeRepository) Page(c *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, int64, error) {
+	var res []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+	query := r.db.WithContext(c).Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{})
+
+	// 同时指定了电气类型和设备类型
+	if dto.EquipmentClass != nil && *dto.EquipmentClass != 0 && dto.EquipmentType != nil && *dto.EquipmentType != 0 {
+		// 验证该设备类型是否属于指定的电气类型
+		query = query.Where("equipment_type = ? AND equipment_type IN (?)",
+			dto.EquipmentType,
+			r.db.WithContext(c).
+				Table("t_base_equipment_type").
+				Select("id").
+				Where("equipment_class = ?", dto.EquipmentClass))
+	} else if dto.EquipmentClass != nil && *dto.EquipmentClass != 0 {
+		// 只指定了电气类型，使用子查询避免IN列表过长
+		query = query.Where("equipment_type IN (?)",
+			r.db.WithContext(c).
+				Table("t_base_equipment_type").
+				Select("id").
+				Where("equipment_class = ?", dto.EquipmentClass))
+	} else if dto.EquipmentType != nil && *dto.EquipmentType != 0 {
+		// 只指定了设备类型
+		query = query.Where("equipment_type = ?", dto.EquipmentType)
+	}
+
+	if dto.Keyword != nil && *dto.Keyword != "" {
+		query = query.Where("name LIKE ? or alias_name LIKE ?", "%"+*dto.Keyword+"%", "%"+*dto.Keyword+"%")
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	pageConf := gormutil.GetLimitAndOffset(dto.Page, dto.Rows)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("id desc").
+		Find(&res).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return res, total, nil
+}
+
+func (r *equipmentSmallTypeRepository) IsUsedOfSmallType(c *gin.Context, id int64) (bool, error) {
+	var count int64
+	result := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("equipment_smalltype = ?", id).Count(&count)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return count > 0, nil
 }

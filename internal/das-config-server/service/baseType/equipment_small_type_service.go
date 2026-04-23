@@ -215,7 +215,7 @@ func (s equipmentSmallTypeService) syncLedgerModel(context *gin.Context, id int6
 		equip.LedgerCase = &ledgerModel
 		flag := int64(1)
 		equip.LedgerCaseFlag = &flag
-		_, err := s.repoEquipment.UpdateEquipment(nil, equip)
+		_, err := s.repoEquipment.UpdateEquipment(context, equip)
 		if err != nil {
 			log.Error(fmt.Sprintf("设备%s更新失败！", equip.Mrid))
 		}
@@ -249,13 +249,13 @@ func (s equipmentSmallTypeService) syncObjectModel(context *gin.Context, id int6
 	for _, equip := range equipmentList {
 		// 更新设备对象模型
 		equip.ObjectCase = &objectModelNew
-		_, err := s.repoEquipment.UpdateEquipment(nil, equip)
+		_, err := s.repoEquipment.UpdateEquipment(context, equip)
 		if err != nil {
 			log.Error(fmt.Sprintf("设备%s对象模型更新失败！", equip.Mrid))
 		}
 
 		// TODO: 删除SCADA点表（根据实际业务需要实现）
-		_, err = s.srv.EquipmentService().DeleteScadaByMrid(equip.Mrid)
+		_, err = s.srv.EquipmentService().DeleteScadaByMrid(context, equip.Mrid)
 		if err != nil {
 			return
 		}
@@ -363,13 +363,8 @@ func (s equipmentSmallTypeService) Delete(context *gin.Context, mrid string) (bo
 	return s.repo.Delete(context, id)
 }
 
-func (s equipmentSmallTypeService) BatchDelete(context *gin.Context, list []string) (bool, error) {
-	var ids []int64
-	for _, mrid := range list {
-		id, _ := strconv.ParseInt(mrid, 10, 64)
-		ids = append(ids, id)
-	}
-	return s.repo.BatchDelete(context, ids)
+func (s equipmentSmallTypeService) BatchDelete(context *gin.Context, list []int64) (bool, error) {
+	return s.repo.BatchDelete(context, list)
 }
 
 func (s equipmentSmallTypeService) List(context *gin.Context) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error) {
@@ -414,13 +409,14 @@ func (s equipmentSmallTypeService) QueryModelByid(context *gin.Context, id strin
 	return equipmentTypeDTO, nil
 }
 
-func (s equipmentSmallTypeService) ListByEquipmentClass(context *gin.Context, class string) ([]*equipment.BaseEquipmentSmalltypeDTO, error) {
+func (s equipmentSmallTypeService) ListByEquipmentClass(context *gin.Context, class string) ([]equipment.BaseEquipmentSmalltypeDTO, error) {
 	intClass, _ := strconv.ParseInt(class, 10, 64)
 	res, err := s.repo.ListByEquipmentClass(context, intClass)
 	if err != nil {
 		return nil, err
 	}
-	var equipmentTypeDTOList []*equipment.BaseEquipmentSmalltypeDTO
+	// 初始化为空数组而不是nil
+	var equipmentTypeDTOList = make([]equipment.BaseEquipmentSmalltypeDTO, 0)
 	for _, v := range res {
 		equipmentTypeDTO := &equipment.BaseEquipmentSmalltypeDTO{
 			Id:             v.ID,
@@ -446,7 +442,7 @@ func (s equipmentSmallTypeService) ListByEquipmentClass(context *gin.Context, cl
 		equipmentTypeDTO.ObjectModelDigital = objectDto.ObjectModelDigital
 		equipmentTypeDTO.ObjectModelSetting = objectDto.ObjectModelSetting
 		equipmentTypeDTO.ObjectModelStatics = objectDto.ObjectModelStatics
-		equipmentTypeDTOList = append(equipmentTypeDTOList, equipmentTypeDTO)
+		equipmentTypeDTOList = append(equipmentTypeDTOList, *equipmentTypeDTO)
 	}
 	return equipmentTypeDTOList, nil
 }
@@ -464,6 +460,44 @@ func (s equipmentSmallTypeService) ListNew(context *gin.Context, equipmentType s
 
 }
 
-func (s equipmentSmallTypeService) Page(context *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]*equipment.BaseEquipmentSmalltypeDTO, error) {
-	return nil, nil
+func (s equipmentSmallTypeService) Page(context *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]equipment.BaseEquipmentSmalltypeDTO, int, error) {
+	res, total, err := s.repo.Page(context, dto)
+	if err != nil {
+		return nil, 0, err
+	}
+	// 初始化为空数组而不是nil
+	var equipmentTypeDTOList = make([]equipment.BaseEquipmentSmalltypeDTO, 0)
+	for _, v := range res {
+		equipmentTypeDTO := &equipment.BaseEquipmentSmalltypeDTO{
+			Id:             v.ID,
+			Name:           v.Name,
+			Description:    v.Description,
+			AliasName:      v.AliasName,
+			PathName:       v.PathName,
+			PathAliasName:  v.PathAliasName,
+			AttributeModel: v.AttributeModel,
+			EquipmentType:  v.EquipmentType,
+			PsrtypeId:      v.PsrtypeID,
+			ShapeType:      v.ShapeType,
+		}
+		objectDto := &common.XmlTypeDto{}
+		ledgerDto := &common.XmlTypeDto{}
+		err = s.xmlModelUtil.ParseXMLToModel(v.LedgerModel, ledgerDto)
+		equipmentTypeDTO.ObjectModelLedger = ledgerDto.ObjectModelLedger
+		err = s.xmlModelUtil.ParseXMLToModel(v.ObjectModel, objectDto)
+		equipmentTypeDTO.ObjectModelAnalog = objectDto.ObjectModelAnalog
+		equipmentTypeDTO.ObjectModelAnalog = objectDto.ObjectModelAnalog
+		equipmentTypeDTO.ObjectModelCalculate = objectDto.ObjectModelCalculate
+		equipmentTypeDTO.ObjectModelControl = objectDto.ObjectModelControl
+		equipmentTypeDTO.ObjectModelDigital = objectDto.ObjectModelDigital
+		equipmentTypeDTO.ObjectModelSetting = objectDto.ObjectModelSetting
+		equipmentTypeDTO.ObjectModelStatics = objectDto.ObjectModelStatics
+		equipmentTypeDTOList = append(equipmentTypeDTOList, *equipmentTypeDTO)
+	}
+	return equipmentTypeDTOList, int(total), nil
+}
+
+func (s equipmentSmallTypeService) IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error) {
+	id, _ := strconv.ParseInt(mrid, 10, 64)
+	return s.repo.IsUsedOfSmallType(context, id)
 }

@@ -46,6 +46,7 @@ func initRouter(g *gin.Engine) {
 	baseType.InstallPowerAreaTypeRouter(g)
 	baseType.InstallEquipmentClassRouter(g)
 	baseType.InstallEquipmentTypeRouter(g)
+	baseType.InstallEquipmentSmallTypeRouter(g)
 	controller.InstallBasicAlarmRouter(g)
 	controller.InstallHistoryAlarmRouter(g)
 	controller.InstallRingAlarmRouter(g)

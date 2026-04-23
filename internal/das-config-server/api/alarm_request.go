@@ -41,22 +41,22 @@ type QueryHistoryAlarmRequest struct {
 	StationMrid   string `form:"stationMrid"`
 }
 
-// FrequentAlarmQuery 频繁告警查询对象
+// FrequentAlarmQuery 频繁告警查询请求参数
 type FrequentAlarmQuery struct {
 	// 设备名称
-	EquipmentName *string `json:"equipmentName"`
+	EquipmentName string `json:"equipmentName"`
 	// 告警状态
 	AlarmStatus *alarm_status.AlarmStatus `json:"alarmStatus"`
 	// 区域
-	RegionMrid *string `json:"regionMrid"`
+	RegionMrid string `json:"regionMrid"`
 	// 子区域
-	SubregionMrid *string `json:"subregionMrid"`
+	SubregionMrid string `json:"subregionMrid"`
 	// 抖动发生开始时间
-	JitterStartTime *string `json:"jitterStartTime"`
+	JitterStartTime string `json:"jitterStartTime"`
 	// 抖动发生最近一次的时间
-	JitterLastUpdateTime *string `json:"jitterLastUpdateTime"`
+	JitterLastUpdateTime string `json:"jitterLastUpdateTime"`
 	// 页码
-	Page *int `json:"page"`
+	Page int `json:"page" default:"1"`
 	// 分页行数
-	Rows *int `json:"rows"`
+	Rows int `json:"rows" default:"20"`
 }

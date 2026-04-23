@@ -129,33 +129,3 @@ type HistoryAlarmVO struct {
 	// 告警类别
 	AlarmCategory *string `json:"alarmCategory"`
 }
-
-// ZoneAreaErrorVO 台区异常数据VO
-type ZoneAreaErrorVO struct {
-	// id
-	Id *string `json:"id"`
-	// 描述
-	Desc *string `json:"desc"`
-	// 发生次数
-	OccurrenceTimes *string `json:"occurrenceTimes"`
-	// 持续时间
-	ContinuousTime *string `json:"continuousTime"`
-	// 台区id
-	RadioAreaMrid *string `json:"radioAreaMrid"`
-}
-
-// AlarmStatisticVO 告警统计数据VO
-type AlarmStatisticVO struct {
-	// 全部
-	AllType *int64 `json:"allType"`
-	// 事故
-	Accident *int64 `json:"accident"`
-	// 异常
-	Abnormal *int64 `json:"abnormal"`
-	// 越限
-	OverLimit *int64 `json:"overLimit"`
-	// 变位
-	Displacement *int64 `json:"displacement"`
-	// 告知
-	Inform *int64 `json:"inform"`
-}

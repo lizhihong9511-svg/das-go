@@ -165,3 +165,15 @@ func (ds *datastore) RingAlarmRepository() store.RingAlarmRepository {
 func (ds *datastore) IntelligentAlarmRuleRepository() store.IntelligentAlarmRuleRepository {
 	return NewIntelligentAlarmRuleRepository(ds)
 }
+
+func (ds *datastore) AlarmStatisticVORepository() store.AlarmStatisticVORepository {
+	return NewAlarmStatisticVORepository(ds)
+}
+
+func (ds *datastore) FrequentAlarmRepository() store.FrequentAlarmRepository {
+	return NewFrequentAlarmRepository(ds)
+}
+
+func (ds *datastore) RadioAreaErrorRepository() store.RadioAreaErrorRepository {
+	return NewRadioAreaErrorRepository(ds)
+}

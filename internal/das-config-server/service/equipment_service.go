@@ -144,8 +144,8 @@ func (s *equipmentService) List(c *gin.Context, stationMrid, bayMrid string, equ
 	return s.repo.GetListByDTO(c, dto)
 }
 
-func (s *equipmentService) DeleteScadaByMrid(mrid string) (bool, error) {
-	resEquipment, _ := s.repo.GetById(nil, mrid)
+func (s *equipmentService) DeleteScadaByMrid(c *gin.Context, mrid string) (bool, error) {
+	resEquipment, _ := s.repo.GetById(c, mrid)
 	if resEquipment == nil {
 		log.Info("设备不存在")
 		return false, nil

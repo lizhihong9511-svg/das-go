@@ -42,6 +42,9 @@ type Factory interface {
 	HistoryAlarmRepository() HistoryAlarmRepository
 	RingAlarmRepository() RingAlarmRepository
 	IntelligentAlarmRuleRepository() IntelligentAlarmRuleRepository
+	AlarmStatisticVORepository() AlarmStatisticVORepository
+	FrequentAlarmRepository() FrequentAlarmRepository
+	RadioAreaErrorRepository() RadioAreaErrorRepository
 }
 
 // Client 返回仓库层实例

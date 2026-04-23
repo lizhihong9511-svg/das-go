@@ -255,3 +255,18 @@ func (s *stationRepository) ListBySubregionChildMrid(c *gin.Context, subregionCh
 	}
 	return stations, nil
 }
+
+func (s *stationRepository) ListByMridList(c *gin.Context, mrids []string) ([]*tbasestation.TBaseStation, error) {
+	var stations []*tbasestation.TBaseStation
+	query := s.db.WithContext(c).Model(&tbasestation.TBaseStation{})
+
+	if mrids != nil && len(mrids) > 0 {
+		query = query.Where("mrid in ?", mrids)
+	}
+
+	result := query.Find(&stations)
+	if result.Error != nil {
+		return nil, fmt.Errorf("查询数据失败: %w", result.Error)
+	}
+	return stations, nil
+}

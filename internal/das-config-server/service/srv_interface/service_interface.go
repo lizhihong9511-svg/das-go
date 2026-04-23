@@ -2,10 +2,13 @@ package srv_interface
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment_info"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
+	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
@@ -81,6 +84,10 @@ type Service interface {
 	RingAlarmService() RingAlarmService
 	IntelligentAlarmRuleService() IntelligentAlarmRuleService
 	StatisticAlarmService() StatisticAlarmService
+	AlarmStatisticVOService() AlarmStatisticVOService
+	FrequentAlarmService() FrequentAlarmService
+	EquipmentInfoApi() EquipmentInfoApi
+	RadioAreaErrorService() RadioAreaErrorService
 }
 
 // EquipmentTypeService 设备类型服务接口
@@ -117,7 +124,7 @@ type EquipmentService interface {
 		voltageBaseMrid string, professionType *int64, keyword, regionMrid, subregionMrid, feederMrid,
 		areaMrid, gridMrid, gridUnitMrid, radioAreaMrid, electricityUserMrid, ip string) ([]*tbaseequipment.TBaseEquipment, error)
 	//根据设备mrid删除设备点表
-	DeleteScadaByMrid(mrid string) (bool, error)
+	DeleteScadaByMrid(c *gin.Context, mrid string) (bool, error)
 }
 
 // StationService 厂站服务接口
@@ -233,12 +240,13 @@ type EquipmentSmallTypeService interface {
 	Add(c *gin.Context, e *equipment.BaseEquipmentSmalltypeDTO) (bool, error)
 	Update(c *gin.Context, e *equipment.BaseEquipmentSmalltypeDTO) (bool, error)
 	Delete(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
+	BatchDelete(context *gin.Context, list []int64) (bool, error)
 	List(context *gin.Context) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
 	QueryModelByid(context *gin.Context, id string) (*equipment.BaseEquipmentSmalltypeDTO, error)
-	ListByEquipmentClass(context *gin.Context, class string) ([]*equipment.BaseEquipmentSmalltypeDTO, error)
+	ListByEquipmentClass(context *gin.Context, class string) ([]equipment.BaseEquipmentSmalltypeDTO, error)
 	ListNew(context *gin.Context, equipmentType string, keyword string, class string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
-	Page(context *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]*equipment.BaseEquipmentSmalltypeDTO, error)
+	Page(context *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]equipment.BaseEquipmentSmalltypeDTO, int, error)
+	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
 }
 
 // PowerAreaService 电源区域服务接口
@@ -458,9 +466,9 @@ type IntelligentAlarmRuleService interface {
 
 type StatisticAlarmService interface {
 	//告警统计
-	RecordStatistic(c *gin.Context, equipmenttypeId int64, subRegionMrid string) (map[string]int64, error)
+	RecordStatistic(c *gin.Context, equipmenttypeId string, subRegionMrid string) (map[string]int64, error)
 	// 根据条件查询分页
-	PageRecord(c *gin.Context, page, rows, equipmenttypeId int64, subRegionMrid string) ([]*api.AlarmStatisticDto, int64, int64, error)
+	PageRecord(c *gin.Context, page int64, rows int64, equipmenttypeId string, subRegionMrid string) ([]*api.AlarmStatisticDto, int64, int64, error)
 	// 告警统计-配网
 	AlarmStatistic(c *gin.Context)
 	// 根据条件统计告警-配网
@@ -475,4 +483,40 @@ type StatisticAlarmService interface {
 	GetRealTimeAlarm(c *gin.Context, realTimeDTO *api.RealTimeDTO) (*api.PaginateVO, error)
 	//查询用户实时告警统计数据
 	GetRealTimeAlarmTotal(c *gin.Context, mridList []string) (*api.RealAlarmTotal, error)
+}
+
+// AlarmStatisticVOService 告警统计服务接口
+type AlarmStatisticVOService interface {
+	// 查询告警统计数据
+	AlarmStatistic(c *gin.Context) (*alarm_statistic.AlarmStatisticVO, error)
+
+	// 根据条件查询告警统计数据
+	AlarmStatisticQuery(c *gin.Context, subregionMrid string, stationMrid string, feederMrid string, radioAreaMrid string, startTime int64, endTime int64) (*alarm_statistic.AlarmStatisticVO, error)
+}
+
+// FrequentAlarmService 频繁告警服务接口
+type FrequentAlarmService interface {
+	// 分页查询频繁告警
+	PageFrequentAlarm(c *gin.Context, query *api.FrequentAlarmQuery) (*frequent_alarm.PageResult, error)
+
+	// 根据ID列表恢复告警
+	RestoreAlarm(c *gin.Context, ids []string) (bool, error)
+}
+
+// EquipmentInfoApi 设备信息API接口
+type EquipmentInfoApi interface {
+	// 获取馈线信息
+	GetFeederInfos(query *equipment_info.FeederQuery) (map[string]string, error)
+
+	// 获取厂站信息
+	GetStationInfos(query *equipment_info.StationQuery) (map[string]string, error)
+}
+
+// RadioAreaErrorService 台区错误信息服务接口
+type RadioAreaErrorService interface {
+	// GetZoneAreaErrors 获取台区错误信息
+	GetZoneAreaErrors(c *gin.Context, zoneAreaId string) ([]*alarm_statistic.ZoneAreaErrorVO, error)
+
+	// GetZoneErrorStaticsByTime 根据时间范围获取台区错误统计
+	GetZoneErrorStaticsByTime(c *gin.Context, dto *api.ZoneErrorDTO) ([]*alarm_statistic.ZoneAreaErrorVO, error)
 }
