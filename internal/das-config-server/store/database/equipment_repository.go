@@ -352,3 +352,19 @@ func (r *equipmentRepository) GetEquipmentAndTypeList(c *gin.Context, mrid strin
 	}
 	return record, nil
 }
+
+func (r *equipmentRepository) GetListByType(c *gin.Context, equipmentType *int64, equipmentSmallType *int64) ([]*tbaseequipment.TBaseEquipment, error) {
+	var record []*tbaseequipment.TBaseEquipment
+	query := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{})
+	if equipmentType != nil && *equipmentType != 0 {
+		query = query.Where("equipment_type = ?", *equipmentType)
+	}
+	if equipmentSmallType != nil && *equipmentSmallType != 0 {
+		query = query.Where("equipment_smalltype = ?", *equipmentSmallType)
+	}
+	result := query.Find(&record)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return record, nil
+}

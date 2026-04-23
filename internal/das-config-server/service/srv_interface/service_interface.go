@@ -1,7 +1,6 @@
 package srv_interface
 
 import (
-	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
@@ -22,6 +21,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentclass"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeedertype"
@@ -85,12 +85,13 @@ type Service interface {
 
 // EquipmentTypeService 设备类型服务接口
 type EquipmentTypeService interface {
-	GetEquipmentTypeIds(ctx context.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
+	GetEquipmentTypeIds(ctx *gin.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
 	Add(c *gin.Context, e *equipment.BaseEquipmentTypeDTO) (bool, error)
 	Update(c *gin.Context, e *equipment.BaseEquipmentTypeDTO) (bool, error)
 	Delete(c *gin.Context, id string) (bool, error)
 	List(c *gin.Context, class string, keyword string) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
 	QueryModelByid(c *gin.Context, id string) (*equipment.BaseEquipmentTypeDTO, error)
+	IsUsedOfSmallType(c *gin.Context, mrid string) (bool, error)
 }
 
 // SubregionTypeService 子区域类型服务接口
@@ -106,7 +107,7 @@ type SubregionTypeService interface {
 }
 
 type EquipmentService interface {
-	PageOne(ctx context.Context, filter *api.EquipmentReq) ([]*api.EquipmentVO, int64, error)
+	PageOne(ctx *gin.Context, filter *api.EquipmentReq) ([]*api.EquipmentVO, int64, error)
 	PageSecond(ctx *gin.Context, filter *api.EquipmentReq) ([]*api.EquipmentVO, int64, error)
 	Delete(c *gin.Context, mrid string) (bool, error)
 	BatchDelete(c *gin.Context, mrids string) (bool, error)
@@ -115,6 +116,8 @@ type EquipmentService interface {
 	List(c *gin.Context, stationMrid, bayMrid string, equclassid, equipmentType, equipmentSmallType *int64,
 		voltageBaseMrid string, professionType *int64, keyword, regionMrid, subregionMrid, feederMrid,
 		areaMrid, gridMrid, gridUnitMrid, radioAreaMrid, electricityUserMrid, ip string) ([]*tbaseequipment.TBaseEquipment, error)
+	//根据设备mrid删除设备点表
+	DeleteScadaByMrid(mrid string) (bool, error)
 }
 
 // StationService 厂站服务接口
@@ -226,7 +229,16 @@ type ElectricityUserService interface {
 
 // EquipmentSmallTypeService 设备小类型服务接口
 type EquipmentSmallTypeService interface {
-	ListByEquipmentType(c *gin.Context, equipmentType int64, keyword string) ([]*common.BaseEquipmentSmalltypeDto, error)
+	ListByEquipmentType(c *gin.Context, equipmentType string, keyword string) ([]*equipment.BaseEquipmentSmalltypeDTO, error)
+	Add(c *gin.Context, e *equipment.BaseEquipmentSmalltypeDTO) (bool, error)
+	Update(c *gin.Context, e *equipment.BaseEquipmentSmalltypeDTO) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	QueryModelByid(context *gin.Context, id string) (*equipment.BaseEquipmentSmalltypeDTO, error)
+	ListByEquipmentClass(context *gin.Context, class string) ([]*equipment.BaseEquipmentSmalltypeDTO, error)
+	ListNew(context *gin.Context, equipmentType string, keyword string, class string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	Page(context *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]*equipment.BaseEquipmentSmalltypeDTO, error)
 }
 
 // PowerAreaService 电源区域服务接口
@@ -268,7 +280,7 @@ type ScadaYxTypeService interface {
 	SearchGlossary(context *gin.Context, idInt int64) ([]*tscadayxglossary.TScadaYxGlossary, error)
 	List(context *gin.Context, keyword string) ([]*tscadayxtype.TScadaYxType, error)
 	Page(context *gin.Context, dto scada_api.ScadaYcTypePageDTO) ([]*tscadayxtype.TScadaYxType, int, error)
-	SearchGlossaryList(context *gin.Context, ids []int64) ([]*tscadayxglossary.TScadaYxGlossary, interface{})
+	SearchGlossaryList(context *gin.Context, ids []int64) ([]*tscadayxglossary.TScadaYxGlossary, error)
 	ImportAndUpdate(context *gin.Context, list []*tscadayxtype.TScadaYxType) (bool, error)
 	ImportAndUpdateGlossary(context *gin.Context, list []*tscadayxglossary.TScadaYxGlossary) (bool, error)
 }

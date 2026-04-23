@@ -62,7 +62,13 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 		store.SetClient(storeIns)
-
+		// 初始化数据库
+		log.Info("初始化数据库...")
+		storeInsAcq, err := database.GetRDSFactory(opts.DatabaseAcqOptions)
+		if err != nil {
+			return err
+		}
+		store.SetClientAcq(storeInsAcq)
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
 		err = sky.New(&sky.Options{

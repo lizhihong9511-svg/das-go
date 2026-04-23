@@ -1,5 +1,7 @@
 package equipment
 
+import "git.utapp.cn/das-go/internal/das-config-server/common"
+
 type EquipmentQueryOneDTO struct {
 	StationMrid            string  `json:"stationMrid" form:"stationMrid"`                       //所属厂站
 	BayMrid                string  `json:"bayMrid" form:"bayMrid"`                               //所属间隔
@@ -33,4 +35,26 @@ type BaseEquipmentTypeDTO struct {
 	PsrtypeId      string `json:"psrtypeId" form:"psrtypeId"`           //同源类型编号
 	EquipmentClass int64  `json:"equipmentClass" form:"equipmentClass"` //设备类型
 	ShapeType      int64  `json:"shapeType" form:"shapeType"`           //设备类型形状
+}
+
+type BaseEquipmentSmalltypeDTO struct {
+	Id                int64  `json:"id" form:"id"`                         //设备小类型ID
+	Name              string `json:"name" form:"name"`                     //设备小类型名称
+	AliasName         string `json:"aliasName" form:"aliasName"`           //设备小类型别名
+	Description       string `json:"description" form:"description"`       //设备小类型描述
+	PathName          string `json:"pathName" form:"pathName"`             //设备小类型路径名称
+	PathAliasName     string `json:"pathAliasName" form:"pathAliasName"`   //设备小类型路径别名
+	AttributeModel    string `json:"attributeModel" form:"attributeModel"` //设备小类型扩展属性模型
+	PsrtypeId         string `json:"psrtypeId" form:"psrtypeId"`           //同源类型编号
+	EquipmentType     int64  `json:"equipmentType" form:"equipmentType"`   //设备大类类型
+	ShapeType         int64  `json:"shapeType" form:"shapeType"`           //设备类型形状
+	common.XmlTypeDto        // XML类型DTO
+}
+
+type EquipmentSmallTypeQueryDTO struct {
+	Page           *int64  `json:"page" form:"page"`                     // 页码
+	Rows           *int64  `json:"rows" form:"rows"`                     // 每页行数
+	Keyword        *string `json:"keyword" form:"keyword"`               // 关键字
+	EquipmentClass *int64  `json:"equipmentClass" form:"equipmentClass"` // 设备类型
+	EquipmentType  *int64  `json:"equipmentType" form:"equipmentType"`   // 设备大类类型
 }

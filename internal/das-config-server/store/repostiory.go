@@ -56,23 +56,35 @@ type EquipmentRepository interface {
 	Add(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
 	UpdateEquipment(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
 	GetById(c *gin.Context, mrid string) (*tbaseequipment.TBaseEquipment, error)
+	GetListByType(c *gin.Context, equipmentType *int64, equipmentSmallType *int64) ([]*tbaseequipment.TBaseEquipment, error)
 	GetOneByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) (*tbaseequipment.TBaseEquipment, error)
 	GetListByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) ([]*tbaseequipment.TBaseEquipment, error)
 	GetEquipmentAndTypeList(c *gin.Context, mrid string) ([]*electricity_user.NewEnergyInfo, error)
 }
 
 type EquipmentTypeRepository interface {
-	GetEquipmentTypeIds(ctx context.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
-	GetMaxId(ctx *gin.Context) (*tbaseequipmenttype.TBaseEquipmentType, error)
+	GetEquipmentTypeIds(ctx *gin.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
+	GetMaxId(ctx *gin.Context, equipmentClass int32) (*tbaseequipmenttype.TBaseEquipmentType, error)
 	Add(c *gin.Context, equipmentType *tbaseequipmenttype.TBaseEquipmentType) (bool, error)
 	Update(c *gin.Context, equipmentType *tbaseequipmenttype.TBaseEquipmentType) (bool, error)
 	Delete(c *gin.Context, id int64) (bool, error)
 	List(c *gin.Context, id int64, keyword string) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
 	QueryModelByid(c *gin.Context, id int64) (*tbaseequipmenttype.TBaseEquipmentType, error)
+	IsUsedOfSmallType(c *gin.Context, id int64) (bool, error)
 }
 
 type EquipmentSmallTypeRepository interface {
-	GetEquipmentSmallTypeIdsByAliasName(ctx context.Context, aliasName []string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	GetEquipmentSmallTypeIdsByAliasName(c *gin.Context, aliasName []string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	GetMaxId(c *gin.Context) (*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	GetOneById(c *gin.Context, id int64) (*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	Add(c *gin.Context, smallType *tbaseequipmentsmalltype.TBaseEquipmentSmalltype) (bool, error)
+	Update(c *gin.Context, smallType *tbaseequipmentsmalltype.TBaseEquipmentSmalltype) (bool, error)
+	Delete(c *gin.Context, id int64) (bool, error)
+	BatchDelete(c *gin.Context, ids []int64) (bool, error)
+	List(c *gin.Context) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	ListByEquipmentClass(c *gin.Context, class int64) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	ListByEquipmentType(c *gin.Context, etype int64, keyword string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	ListNew(c *gin.Context, etype int64, keyword string, eclass int64) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
 }
 
 type StationRepository interface {

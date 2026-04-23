@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
@@ -15,16 +14,18 @@ import (
 type equipmentService struct {
 	repo     store.EquipmentRepository
 	repoType store.EquipmentTypeRepository
+	srv      srv_interface.Service
 }
 
 func newEquipmentService(srv srv_interface.Service) srv_interface.EquipmentService {
 	return &equipmentService{
 		repo:     srv.Store().EquipmentRepository(),
 		repoType: srv.Store().EquipmentTypeRepository(),
+		srv:      srv,
 	}
 }
 
-func (s *equipmentService) PageOne(ctx context.Context, req *api.EquipmentReq) ([]*api.EquipmentVO, int64, error) {
+func (s *equipmentService) PageOne(ctx *gin.Context, req *api.EquipmentReq) ([]*api.EquipmentVO, int64, error) {
 	listTyp, errType := s.repoType.GetEquipmentTypeIds(ctx, 1)
 	if errType != nil {
 		log.Info("未查询到一次设备类型")
@@ -141,4 +142,13 @@ func (s *equipmentService) List(c *gin.Context, stationMrid, bayMrid string, equ
 	}
 
 	return s.repo.GetListByDTO(c, dto)
+}
+
+func (s *equipmentService) DeleteScadaByMrid(mrid string) (bool, error) {
+	resEquipment, _ := s.repo.GetById(nil, mrid)
+	if resEquipment == nil {
+		log.Info("设备不存在")
+		return false, nil
+	}
+	return true, nil
 }

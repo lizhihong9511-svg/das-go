@@ -20,6 +20,7 @@ type Options struct {
 	GRPCOptions             *genericoptions.GRPCOptions            `json:"grpc"     mapstructure:"grpc"`
 	InsecureServing         *genericoptions.InsecureServingOptions `json:"insecure" mapstructure:"insecure"`
 	DatabaseOptions         *genericoptions.MySQLOptions           `json:"database"    mapstructure:"database"`
+	DatabaseAcqOptions      *genericoptions.MySQLOptions           `json:"database_acq"    mapstructure:"database_acq"`
 	RedisOptions            *genericoptions.RedisOptions           `json:"redis"    mapstructure:"redis"`
 	Log                     *log.Options                           `json:"log"      mapstructure:"log"`
 	FeatureOptions          *genericoptions.FeatureOptions         `json:"feature"  mapstructure:"feature"`

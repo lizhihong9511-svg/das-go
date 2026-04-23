@@ -1,7 +1,6 @@
 package baseType
 
 import (
-	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
@@ -20,19 +19,19 @@ func NewEquipmentTypeService(srv srv_interface.Service) srv_interface.EquipmentT
 	}
 }
 
-func (s *equipmentTypeService) GetEquipmentTypeIds(ctx context.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error) {
+func (s *equipmentTypeService) GetEquipmentTypeIds(ctx *gin.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error) {
 	list, err := s.repo.GetEquipmentTypeIds(ctx, equipmentClass)
 	return list, err
 }
 
 func (s *equipmentTypeService) Add(context *gin.Context, dto *equipment.BaseEquipmentTypeDTO) (bool, error) {
 	equipmentType := &tbaseequipmenttype.TBaseEquipmentType{}
-	maxId, _ := s.repo.GetMaxId(context)
+	maxId, _ := s.repo.GetMaxId(context, equipmentType.EquipmentClass)
 	var newId int32
 	if maxId != nil {
 		newId = maxId.ID + 1
 	} else {
-		newId = 10001
+		newId = equipmentType.EquipmentClass*10000 + 1
 	}
 	equipmentType.ID = newId
 	equipmentType.Name = dto.Name
@@ -92,4 +91,9 @@ func (s *equipmentTypeService) QueryModelByid(context *gin.Context, id string) (
 	dto.EquipmentClass = int64(res.EquipmentClass)
 	dto.ShapeType = res.ShapeType
 	return dto, nil
+}
+
+func (s *equipmentTypeService) IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error) {
+	newId, _ := strconv.ParseInt(mrid, 10, 64)
+	return s.repo.IsUsedOfSmallType(context, newId)
 }
