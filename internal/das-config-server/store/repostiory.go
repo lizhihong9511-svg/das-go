@@ -85,6 +85,8 @@ type EquipmentSmallTypeRepository interface {
 	ListByEquipmentClass(c *gin.Context, class int64) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
 	ListByEquipmentType(c *gin.Context, etype int64, keyword string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
 	ListNew(c *gin.Context, etype int64, keyword string, eclass int64) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
+	Page(c *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, int64, error)
+	IsUsedOfSmallType(c *gin.Context, id int64) (bool, error)
 }
 
 type StationRepository interface {

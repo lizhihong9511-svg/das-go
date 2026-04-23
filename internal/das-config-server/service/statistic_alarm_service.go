@@ -28,7 +28,7 @@ func newStatisticAlarmService(srv srv_interface.Service) srv_interface.Statistic
 	}
 }
 
-func (s statisticAlarmService) RecordStatistic(c *gin.Context, equipmenttypeId int64, subRegionMrid string) (map[string]int64, error) {
+func (s statisticAlarmService) RecordStatistic(c *gin.Context, equipmenttypeId string, subRegionMrid string) (map[string]int64, error) {
 	// 1. 查询设备小类列表
 	equipmentTypes, err := s.equipmentSmallTypeService.ListByEquipmentType(c, equipmenttypeId, "")
 	if err != nil {
@@ -59,19 +59,19 @@ func (s statisticAlarmService) RecordStatistic(c *gin.Context, equipmenttypeId i
 
 		// 获取设备类型和设备小类ID
 		equipmentType := equipmentSmalltypeDto.EquipmentType
-		smalltypeId := equipmentSmalltypeDto.ID
+		smalltypeId := equipmentSmalltypeDto.Id
 
 		// 初始化该设备类型的统计值为0
 		smallTypeStatistic[equipmentSmalltypeDto.Name] = 0
 
 		// 如果 equipmentType 或 smalltypeId 为 nil，跳过
-		if equipmentType == nil || smalltypeId == nil {
+		if equipmentType == 0 || smalltypeId == 0 {
 			continue
 		}
 
 		// 转换为 int64
-		equipmentTypeInt64 := int64(*equipmentType)
-		smalltypeIdInt64 := int64(*smalltypeId)
+		equipmentTypeInt64 := equipmentType
+		smalltypeIdInt64 := smalltypeId
 
 		// 6. 查询设备列表（只传必要的参数：设备类型、设备小类型、子区域）
 		// 参数顺序: stationMrid, bayMrid, equclassid, equipmentType, equipmentSmallType,
@@ -117,7 +117,7 @@ func (s statisticAlarmService) RecordStatistic(c *gin.Context, equipmenttypeId i
 	return smallTypeStatistic, nil
 }
 
-func (s statisticAlarmService) PageRecord(c *gin.Context, page, rows, equipmenttypeId int64, subRegionMrid string) ([]*api.AlarmStatisticDto, int64, int64, error) {
+func (s statisticAlarmService) PageRecord(c *gin.Context, page, rows int64, equipmenttypeId string, subRegionMrid string) ([]*api.AlarmStatisticDto, int64, int64, error) {
 	// 1. 查询设备小类列表
 	equipmentTypes, err := s.equipmentSmallTypeService.ListByEquipmentType(c, equipmenttypeId, "")
 	if err != nil {
@@ -148,16 +148,16 @@ func (s statisticAlarmService) PageRecord(c *gin.Context, page, rows, equipmentt
 
 		// 获取设备类型和设备小类ID
 		equipmentType := equipmentSmalltypeDto.EquipmentType
-		smalltypeId := equipmentSmalltypeDto.ID
+		smalltypeId := equipmentSmalltypeDto.Id
 
 		// 如果 equipmentType 或 smalltypeId 为 nil，跳过
-		if equipmentType == nil || smalltypeId == nil {
+		if equipmentType == 0 || smalltypeId == 0 {
 			continue
 		}
 
 		// 转换为 int64
-		equipmentTypeInt64 := int64(*equipmentType)
-		smalltypeIdInt64 := int64(*smalltypeId)
+		equipmentTypeInt64 := equipmentType
+		smalltypeIdInt64 := smalltypeId
 
 		// 6. 查询设备列表（只传必要的参数：设备类型、设备小类型、子区域）
 		// 参数顺序: stationMrid, bayMrid, equclassid, equipmentType, equipmentSmallType,
@@ -206,8 +206,8 @@ func (s statisticAlarmService) PageRecord(c *gin.Context, page, rows, equipmentt
 	// 11. 构建设备小类映射 (id -> name)
 	smallTypeMap := make(map[int64]string)
 	for _, equipmentSmalltypeDto := range equipmentTypes {
-		if equipmentSmalltypeDto.ID != nil {
-			smallTypeMap[int64(*equipmentSmalltypeDto.ID)] = equipmentSmalltypeDto.Name
+		if equipmentSmalltypeDto.Id != 0 {
+			smallTypeMap[equipmentSmalltypeDto.Id] = equipmentSmalltypeDto.Name
 		}
 	}
 

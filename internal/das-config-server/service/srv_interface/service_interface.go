@@ -233,12 +233,13 @@ type EquipmentSmallTypeService interface {
 	Add(c *gin.Context, e *equipment.BaseEquipmentSmalltypeDTO) (bool, error)
 	Update(c *gin.Context, e *equipment.BaseEquipmentSmalltypeDTO) (bool, error)
 	Delete(context *gin.Context, mrid string) (bool, error)
-	BatchDelete(context *gin.Context, list []string) (bool, error)
+	BatchDelete(context *gin.Context, list []int64) (bool, error)
 	List(context *gin.Context) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
 	QueryModelByid(context *gin.Context, id string) (*equipment.BaseEquipmentSmalltypeDTO, error)
-	ListByEquipmentClass(context *gin.Context, class string) ([]*equipment.BaseEquipmentSmalltypeDTO, error)
+	ListByEquipmentClass(context *gin.Context, class string) ([]equipment.BaseEquipmentSmalltypeDTO, error)
 	ListNew(context *gin.Context, equipmentType string, keyword string, class string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
-	Page(context *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]*equipment.BaseEquipmentSmalltypeDTO, error)
+	Page(context *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]equipment.BaseEquipmentSmalltypeDTO, int, error)
+	IsUsedOfSmallType(context *gin.Context, mrid string) (bool, error)
 }
 
 // PowerAreaService 电源区域服务接口
@@ -458,9 +459,9 @@ type IntelligentAlarmRuleService interface {
 
 type StatisticAlarmService interface {
 	//告警统计
-	RecordStatistic(c *gin.Context, equipmenttypeId int64, subRegionMrid string) (map[string]int64, error)
+	RecordStatistic(c *gin.Context, equipmenttypeId string, subRegionMrid string) (map[string]int64, error)
 	// 根据条件查询分页
-	PageRecord(c *gin.Context, page, rows, equipmenttypeId int64, subRegionMrid string) ([]*api.AlarmStatisticDto, int64, int64, error)
+	PageRecord(c *gin.Context, page int64, rows int64, equipmenttypeId string, subRegionMrid string) ([]*api.AlarmStatisticDto, int64, int64, error)
 	// 告警统计-配网
 	AlarmStatistic(c *gin.Context)
 	// 根据条件统计告警-配网

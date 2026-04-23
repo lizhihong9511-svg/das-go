@@ -23,7 +23,7 @@ func newEquipmentSmallTypeController(srv srv_interface.EquipmentSmallTypeService
 }
 
 func InstallEquipmentSmallTypeRouter(router *gin.Engine) {
-	g := router.Group("/config/param/base/equipment/smalltype")
+	g := router.Group("/config/base/equipment/smalltype")
 	equipmentSmallTypeCtrl := newEquipmentSmallTypeController(service.NewService().EquipmentSmallTypeService())
 	g.POST("add", equipmentSmallTypeCtrl.Add)
 	g.PATCH("update", equipmentSmallTypeCtrl.Update)
@@ -35,6 +35,7 @@ func InstallEquipmentSmallTypeRouter(router *gin.Engine) {
 	g.GET("listByEquipmentType", equipmentSmallTypeCtrl.ListByEquipmentType)
 	g.GET("listNew", equipmentSmallTypeCtrl.ListNew)
 	g.GET("page", equipmentSmallTypeCtrl.Page)
+	g.GET("isUsedOfSmallType", equipmentSmallTypeCtrl.IsUsedOfSmallType)
 }
 
 func (ctrl equipmentSmallTypeController) Add(context *gin.Context) {
@@ -84,7 +85,7 @@ func (ctrl equipmentSmallTypeController) BatchDelete(context *gin.Context) {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
 		return
 	}
-	res, err := ctrl.equipmentSmallTypeService.BatchDelete(context, deleteDTO.MridList)
+	res, err := ctrl.equipmentSmallTypeService.BatchDelete(context, deleteDTO.MridIntList)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -151,7 +152,21 @@ func (ctrl equipmentSmallTypeController) Page(context *gin.Context) {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
 		return
 	}
-	res, err := ctrl.equipmentSmallTypeService.Page(context, dto)
+	res, total, err := ctrl.equipmentSmallTypeService.Page(context, dto)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res, response.WithYfkResponsePage(int(*dto.Rows), total))
+}
+
+func (ctrl equipmentSmallTypeController) IsUsedOfSmallType(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, nil, false)
+		return
+	}
+	res, err := ctrl.equipmentSmallTypeService.IsUsedOfSmallType(context, mrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

@@ -59,14 +59,8 @@ func (ctrl *StatisticAlarmController) RecordStatistic(context *gin.Context) {
 		return
 	}
 
-	equipmenttypeId, err := strconv.ParseInt(equipmenttypeIdStr, 10, 64)
-	if err != nil {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]int64]("设备类型ID格式错误"))
-		return
-	}
-
 	// 调用服务层
-	result, err := ctrl.statisticAlarmService.RecordStatistic(context, equipmenttypeId, subRegionMrid)
+	result, err := ctrl.statisticAlarmService.RecordStatistic(context, equipmenttypeIdStr, subRegionMrid)
 	if err != nil {
 		// Service 层返回错误，包装成 ResultData 失败响应
 		response.WriteYfkResponse(context, nil, common.Failure[map[string]int64](err.Error()))
@@ -114,14 +108,8 @@ func (ctrl *StatisticAlarmController) PageRecord(context *gin.Context) {
 		return
 	}
 
-	equipmenttypeId, err := strconv.ParseInt(equipmenttypeIdStr, 10, 64)
-	if err != nil {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("设备类型ID格式错误"))
-		return
-	}
-
 	// 调用服务层
-	alarmDtoList, total, pages, err := ctrl.statisticAlarmService.PageRecord(context, page, rows, equipmenttypeId, subRegionMrid)
+	alarmDtoList, total, pages, err := ctrl.statisticAlarmService.PageRecord(context, page, rows, equipmenttypeIdStr, subRegionMrid)
 	if err != nil {
 		// Service 层返回错误，包装成 ResultData 失败响应
 		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
