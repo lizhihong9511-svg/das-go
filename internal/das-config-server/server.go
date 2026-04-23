@@ -8,7 +8,7 @@ package das_config_server
 import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/config"
-	"git.utapp.cn/das-go/internal/das-config-server/store/database"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
 	"git.utapp.cn/das-go/internal/pkg/server/grpcserver"
@@ -73,9 +73,12 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
-		st, _ := database.GetRDSFactory(nil)
-		if st != nil {
-			_ = st.Close()
+		databases := datasource.GetAllDBInstances()
+		for _, db := range databases {
+			d, _ := db.DB()
+			if d != nil {
+				d.Close()
+			}
 		}
 		//// rocketmq生产者和消费者停止
 		//rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
