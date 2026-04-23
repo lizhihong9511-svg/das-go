@@ -261,22 +261,29 @@ type SwitchEquipmentVO struct {
 
 	// IsOutputSwitch 是否是出线开关
 	IsOutputSwitch bool `json:"isOutputSwitch"`
+
+	// IsFirstActive 一次设备是否在线
+	IsFirstActive bool `json:"isFirstActive"`
 }
 
 // HistoryRecordData 历史记录数据
 type HistoryRecordData struct {
+	// Mrid 设备ID
+	Mrid string `json:"mrid"`
 	// Time 时间
 	Time int64 `json:"time"`
-
+	// TimeStr 时间字符串
+	TimeStr string `json:"timeStr"`
 	// Value 值
 	Value float64 `json:"value"`
 }
 
 // HistoryYcVo 历史遥测数据VO
 type HistoryYcVo struct {
+	// Mrid 设备ID（Java返回数组时，通过此字段标识所属设备）
+	Mrid string `json:"mrid"`
 	// Total 总记录数
 	Total int `json:"total"`
-
 	// Data 数据列表
 	Data []HistoryRecordData `json:"data"`
 }
@@ -456,22 +463,11 @@ func RangeVOFromCharging(rangeDataVO *RangeDataVO) *RangeVO {
 // ZoneInfo 台区信息
 type ZoneInfo struct {
 	// ZoneId 台区ID
-	ZoneId string `json:"zoneId"`
-
-	// ZoneName 台区名称
-	ZoneName string `json:"zoneName"`
-
-	// HasEnergyStorage 是否有储能
-	HasEnergyStorage bool `json:"hasEnergyStorage"`
-
-	// HasPhotovoltaic 是否有光伏
-	HasPhotovoltaic bool `json:"hasPhotovoltaic"`
-
-	// CurrentP 当前功率
-	CurrentP float64 `json:"currentP"`
-
-	// RatedPower 额定功率
-	RatedPower float64 `json:"ratedPower"`
+	Mrid          string `json:"mrid"`
+	Name          string `json:"name"`
+	FeederMrid    string `json:"feederMrid"`
+	StationMrid   string `json:"stationMrid"`
+	SubregionMrid string `json:"subregionMrid"`
 }
 
 // BalanceManageVO 平衡管理VO

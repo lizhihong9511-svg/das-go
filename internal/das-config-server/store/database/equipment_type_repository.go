@@ -1,7 +1,6 @@
 package database
 
 import (
-	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
@@ -21,7 +20,7 @@ func NewEquipmentTypeRepository(ds *datastore) store.EquipmentTypeRepository {
 	}
 }
 
-func (r *equipmentTypeRepository) GetEquipmentTypeIds(ctx context.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error) {
+func (r *equipmentTypeRepository) GetEquipmentTypeIds(ctx *gin.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error) {
 	query := r.db.WithContext(ctx)
 	query = query.Where("equipment_class = ?", equipmentClass)
 	var list []*tbaseequipmenttype.TBaseEquipmentType
@@ -31,9 +30,9 @@ func (r *equipmentTypeRepository) GetEquipmentTypeIds(ctx context.Context, equip
 	return list, nil
 }
 
-func (r *equipmentTypeRepository) GetMaxId(ctx *gin.Context) (*tbaseequipmenttype.TBaseEquipmentType, error) {
+func (r *equipmentTypeRepository) GetMaxId(ctx *gin.Context, equipmentClass int32) (*tbaseequipmenttype.TBaseEquipmentType, error) {
 	var equipmentType tbaseequipmenttype.TBaseEquipmentType
-	result := r.db.WithContext(ctx).Order("id desc").First(&equipmentType)
+	result := r.db.WithContext(ctx).Where("equipment_class = ?", equipmentClass).Order("id desc").First(&equipmentType)
 	if result.Error != nil {
 		return nil, result.Error
 	}
@@ -105,4 +104,13 @@ func (r *equipmentTypeRepository) QueryModelByid(c *gin.Context, id int64) (*tba
 		return nil, result.Error
 	}
 	return &equipmentType, nil
+}
+
+func (r *equipmentTypeRepository) IsUsedOfSmallType(c *gin.Context, id int64) (bool, error) {
+	var count int64
+	result := r.db.WithContext(c).Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).Where("equipment_type = ?", id).Count(&count)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return count > 0, nil
 }

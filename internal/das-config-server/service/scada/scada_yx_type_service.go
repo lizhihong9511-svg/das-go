@@ -215,7 +215,7 @@ func (s *scadaYxTypeService) Page(context *gin.Context, dto scada_api.ScadaYcTyp
 	return s.repo.Page(context, dto)
 }
 
-func (s *scadaYxTypeService) SearchGlossaryList(context *gin.Context, ids []int64) ([]*tscadayxglossary.TScadaYxGlossary, interface{}) {
+func (s *scadaYxTypeService) SearchGlossaryList(context *gin.Context, ids []int64) ([]*tscadayxglossary.TScadaYxGlossary, error) {
 	return s.scadaYxGlossaryService.ListByTypeBatch(context, ids)
 }
 

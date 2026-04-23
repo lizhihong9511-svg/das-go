@@ -160,3 +160,102 @@ type ImportEquipmentDto struct {
 	// @Description 设备数据映射（key为设备ID，value为设备属性）
 	EquipmentMap map[string]map[string]string `json:"equipmentMap"`
 }
+
+// HistoryYcVo 历史遥测数据VO
+type HistoryYcVo struct {
+	// Mrid 设备ID（Java返回数组时，通过此字段标识所属设备）
+	Mrid string `json:"mrid"`
+	// Total 总记录数
+	Total int `json:"total"`
+	// Data 数据列表
+	Data []HistoryRecordData `json:"data"`
+}
+
+// HistoryRecordData 历史记录数据
+type HistoryRecordData struct {
+	// Mrid 设备ID
+	Mrid string `json:"mrid"`
+	// Time 时间戳（Unix时间戳，秒）
+	Time int64 `json:"time"`
+	// TimeStr 时间字符串
+	TimeStr string `json:"timeStr"`
+	// Value 值
+	Value float64 `json:"value"`
+}
+
+// RangeDataVO 调节范围数据VO
+// 作用：定义从 yfk-dataquery-service 获取的台区调节能力数据结构
+type RangeDataVO struct {
+	// RadioAreaMrid 台区ID
+	RadioAreaMrid string `json:"radioAreaMrid"`
+	// SumUp 总上调能力
+	SumUp float64 `json:"sumUp"`
+	// SumDown 总下调能力
+	SumDown float64 `json:"sumDown"`
+	// PhotovoltaicUp 光伏上调能力
+	PhotovoltaicUp float64 `json:"photovoltaicUp"`
+	// PhotovoltaicDown 光伏下调能力
+	PhotovoltaicDown float64 `json:"photovoltaicDown"`
+	// StorageUp 储能上调能力
+	StorageUp float64 `json:"storageUp"`
+	// StorageDown 储能下调能力
+	StorageDown float64 `json:"storageDown"`
+	// ChargingUp 充电桩上调能力
+	ChargingUp float64 `json:"chargingUp"`
+	// ChargingDown 充电桩下调能力
+	ChargingDown float64 `json:"chargingDown"`
+}
+
+// YcPageVo 遥测数据响应结构
+// 作用：表示单个遥测点的实时数据
+// 必要性：与 Java YcPageVo 字段对应
+type YcPageVo struct {
+	Mrid          string `json:"mrid"`          // 点唯一标识
+	Name          string `json:"name"`          // 点名称
+	StationMrid   string `json:"stationMrid"`   // 所属厂站
+	BayMrid       string `json:"bayMrid"`       // 所属间隔
+	EquipmentMrid string `json:"equipmentMrid"` // 关联设备
+	Type          int    `json:"type"`          // 量测类型
+	Unit          string `json:"unit"`          // 单位
+	DtValue       string `json:"dtValue"`       // 实时值
+	DtQuality     string `json:"dtQuality"`     // 质量码
+	UpdateTime    string `json:"updateTime"`    // 更新时间
+	// ... 其他字段根据实际需求添加
+}
+
+// DeviceDTO 设备信息DTO（对应Java的DeviceDTO）
+type DeviceDTO struct {
+	RatedVoltage  *float32 `json:"ratedVoltage"`  // 额定电压
+	RatedCurrent  *float32 `json:"ratedCurrent"`  // 额定电流
+	RatedPower    *float32 `json:"ratedPower"`    // 额定功率
+	Voltage       *float32 `json:"voltage"`       // 当前电压
+	Current       *float32 `json:"current"`       // 当前电流
+	Cos           *float32 `json:"cos"`           // 功率因数
+	LoadRate      *float32 `json:"loadRate"`      // 负载率
+	ActivePower   *float32 `json:"activePower"`   // 当前有功功率
+	ReactivePower *float32 `json:"reactivePower"` // 当前无功功率
+	DiffValue     *float32 `json:"diffValue"`     // 电压差值
+	DiffCurrent   *float32 `json:"diffCurrent"`   // 电流差值
+}
+
+// DeviceObject 设备对象（对应Java的DeviceObject）
+type DeviceObject struct {
+	Mrid         string               `json:"mrid"`         // 设备ID
+	Analogs      []DeviceObjectPoint  `json:"analogs"`      // 遥测点列表
+	Calculations []DeviceObjectPoint  `json:"calculations"` // 逻辑计算点列表
+	Digitals     []DeviceObjectPoint  `json:"digitals"`     // 遥信点列表
+	Ledger       []DeviceObjectLedger `json:"ledger"`       // 台账列表
+	Statics      []DeviceObjectPoint  `json:"statics"`      // 统计点列表
+}
+
+// DeviceObjectPoint 设备对象点（对应Java的DeviceObjectPoint）
+type DeviceObjectPoint struct {
+	Name  string `json:"name"`  // 属性名
+	Value string `json:"value"` // 属性值
+}
+
+// DeviceObjectLedger 设备台账（对应Java的Ledger）
+type DeviceObjectLedger struct {
+	Name  string `json:"name"`  // 属性名
+	Value string `json:"value"` // 属性值
+}

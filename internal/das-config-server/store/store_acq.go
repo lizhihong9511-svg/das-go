@@ -1,0 +1,24 @@
+package store
+
+import (
+	"gorm.io/gorm"
+)
+
+var clientAcq Factory
+
+// Factory defines 定义仓库层接口
+type AcqFactory interface {
+	Close() error
+	GetGORMDB() *gorm.DB
+	WithTransaction(func(AcqFactory) error) error
+}
+
+// Client 返回仓库层实例
+func ClientAcq() Factory {
+	return client
+}
+
+// SetClient 设置仓库层实例
+func SetClientAcq(factory Factory) {
+	clientAcq = factory
+}

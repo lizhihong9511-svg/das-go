@@ -6,6 +6,8 @@
 package service
 
 import (
+	"context"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/database"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/rocketmqclient"
@@ -87,10 +89,14 @@ func (s *Service) SensitivityLineBalanceTask() LineBalanceTask {
 func (s *Service) SensitivityService() SensitivityService {
 	return NewSensitivityServiceImpl(
 		nil, // faultService 需要实现
-		s.BalanceService(),
 		nil, // feederImpedanceRepo 需要实现
 		nil, // deductionDataService 需要实现
 	)
+}
+
+type BalanceService interface {
+	// QueryRelatedSwitchByTransformerId 根据变压器ID查询关联的开关
+	QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) (*api.SwitchDTO, error)
 }
 
 // BalanceService 创建平衡服务

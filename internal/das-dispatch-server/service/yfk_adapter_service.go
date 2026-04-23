@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/client/yfk"
 )
 
 // IYfkAdapterService 云辅控适配器服务接口
@@ -19,13 +20,13 @@ type IYfkAdapterService interface {
 	// GetRangeById 获取调节范围信息（从 power_repository.go 合并）
 	GetRangeById(ctx context.Context, tokenId, areaId string) (*api.RangeInfo, error)
 	// GetLineById 根据ID获取线路信息
-	GetLineById(ctx context.Context, tokenId, lineId string) (interface{}, error)
+	GetLineById(ctx context.Context, tokenId, lineId string) (*api.LineInfo, error)
 	// ListSwitch 查询线路下的开关设备
 	ListSwitch(ctx context.Context, lineId string) ([]*api.SwitchEquipmentVO, error)
 	// ListHistoryYc 查询历史遥测数据
-	ListHistoryYc(ctx context.Context, terminalIds []string, propertyName string, startTime, endTime string) (map[string]*api.HistoryYcVo, error)
+	ListHistoryYc(ctx context.Context, terminalIds []string, propertyName string, startTime, endTime string) ([]*api.HistoryYcVo, error)
 	// GetPowerById 根据ID获取功率信息
-	GetPowerById(ctx context.Context, tenantId, tokenId, areaId string) (*api.PowerInfo, error)
+	GetPowerById(ctx context.Context, tokenId, stationMrid, feederMrid, radioAreaMrid string) (*api.PowerInfo, error)
 	// SendSetParamCmd 发送设置参数命令
 	SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error
 
@@ -37,14 +38,16 @@ type IYfkAdapterService interface {
 
 // ==================== 以下方法待统一实现 ====================
 
-// yfkAdapterService 云辅控适配器服务实现（待实现）
+// yfkAdapterService 云辅控适配器服务实现
 type yfkAdapterService struct {
-	// 后续添加依赖
+	yfkClient yfk.Client
 }
 
 // NewYfkAdapterService 创建云辅控适配器服务实例
 func NewYfkAdapterService() IYfkAdapterService {
-	return &yfkAdapterService{}
+	return &yfkAdapterService{
+		yfkClient: yfk.NewClient(),
+	}
 }
 
 // GetTransformerById 根据ID获取配变信息（从 device_repository.go 合并）
@@ -80,46 +83,49 @@ func (s *yfkAdapterService) GetRangeById(ctx context.Context, tokenId, areaId st
 	}, nil
 }
 
-// GetVoltageOverTime 获取电压合格率（待实现）
+// GetVoltageOverTime 获取电压合格率
+// 作用：从 yfk-dataquery-service 获取设备的电压合格率
+// 必要性：用于线路平衡计算中的电压合格率分析
 func (s *yfkAdapterService) GetVoltageOverTime(ctx context.Context, tokenId, deviceId string) (*float32, error) {
-	// TODO: 实现从云辅控获取电压合格率
-	return nil, nil
+	return s.yfkClient.DataQueryService().GetVoltageOverTime(tokenId, deviceId)
 }
 
-// GetOverLoadValue 获取过载值（待实现）
+// GetOverLoadValue 获取过载值
 func (s *yfkAdapterService) GetOverLoadValue(ctx context.Context, tokenId, deviceId string) (*float32, error) {
-	// TODO: 实现从云辅控获取过载值
-	return nil, nil
+	deviceId = deviceId + ":LoadRate"
+	value, err := s.yfkClient.DataQueryService().GetDtYc(deviceId)
+	if err != nil {
+		return nil, err
+	}
+	return &value, nil
 }
 
-// GetDeviceById 根据ID获取设备信息（待实现）
+// GetDeviceById 根据ID获取设备信息
+// 作用：从 yfk-config-service 获取设备详细信息
 func (s *yfkAdapterService) GetDeviceById(ctx context.Context, tokenId, deviceId string) (*api.DeviceDTO, error) {
-	// TODO: 实现从云辅控获取设备信息
-	return nil, nil
+	return s.yfkClient.ConfigDataService().GetDeviceById(tokenId, deviceId)
 }
 
-// GetLineById 根据ID获取线路信息（待实现）
-func (s *yfkAdapterService) GetLineById(ctx context.Context, tokenId, lineId string) (interface{}, error) {
-	// TODO: 实现从云辅控获取线路信息
-	return nil, nil
+// GetLineById 根据ID获取线路信息
+func (s *yfkAdapterService) GetLineById(ctx context.Context, tokenId, lineId string) (*api.LineInfo, error) {
+	return s.yfkClient.ConfigDataService().GetLineById(tokenId, lineId)
 }
 
-// ListSwitch 查询线路下的开关设备（待实现）
+// ListSwitch 查询线路下的开关设备
 func (s *yfkAdapterService) ListSwitch(ctx context.Context, lineId string) ([]*api.SwitchEquipmentVO, error) {
-	// TODO: 实现从云辅控获取开关设备列表
-	return nil, nil
+	return s.yfkClient.ConfigDataService().ListSwitch(lineId)
 }
 
-// ListHistoryYc 查询历史遥测数据（待实现）
-func (s *yfkAdapterService) ListHistoryYc(ctx context.Context, terminalIds []string, propertyName string, startTime, endTime string) (map[string]*api.HistoryYcVo, error) {
-	// TODO: 实现从云辅控获取历史遥测数据
-	return nil, nil
+// ListHistoryYc 查询历史遥测数据
+// 方法作用：从云辅控服务获取指定终端的历史遥测数据
+// 必要性：用于线路平衡计算中的电压合格率、负载率等历史数据分析
+func (s *yfkAdapterService) ListHistoryYc(ctx context.Context, terminalIds []string, propertyName string, startTime, endTime string) ([]*api.HistoryYcVo, error) {
+	return s.yfkClient.DataQueryService().ListHistoryYc(terminalIds, propertyName, startTime, endTime)
 }
 
-// GetPowerById 根据ID获取功率信息（待实现）
-func (s *yfkAdapterService) GetPowerById(ctx context.Context, tenantId, tokenId, areaId string) (*api.PowerInfo, error) {
-	// TODO: 实现从云辅控获取功率信息
-	return nil, nil
+// GetPowerById 根据ID获取功率信息
+func (s *yfkAdapterService) GetPowerById(ctx context.Context, tokenId, stationMrid, feederMrid, radioAreaMrid string) (*api.PowerInfo, error) {
+	return s.yfkClient.DataQueryService().GetPowerById(tokenId, stationMrid, feederMrid, radioAreaMrid)
 }
 
 // SendSetParamCmd 发送设置参数命令（待实现）
@@ -128,25 +134,12 @@ func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, toke
 	return nil
 }
 
-// GetControlZoneByLine 查询线路下的可控台区（待实现）
+// GetControlZoneByLine 查询线路下的可控台区
 func (s *yfkAdapterService) GetControlZoneByLine(ctx context.Context, tokenId, lineId string) ([]api.ZoneInfo, error) {
-	// TODO: 实现从云辅控获取线路下的可控台区
-	return nil, nil
+	return s.yfkClient.ConfigDataService().GetControlZoneByLine(tokenId, lineId)
 }
 
 // GetRangeData 获取调节范围数据（从Redis或实时数据服务）
 func (s *yfkAdapterService) GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error) {
-	// TODO: 实现从云辅控或Redis获取调节范围数据
-	// 目前返回模拟数据
-	return &api.RangeDataVO{
-		RadioAreaMrid:    courtsId,
-		SumUp:            1000,
-		SumDown:          -1000,
-		PhotovoltaicUp:   500,
-		PhotovoltaicDown: 0,
-		StorageUp:        300,
-		StorageDown:      -300,
-		ChargingUp:       200,
-		ChargingDown:     -200,
-	}, nil
+	return s.yfkClient.DataQueryService().GetRangeData(tenantId, lineId, courtsId)
 }
