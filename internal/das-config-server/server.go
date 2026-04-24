@@ -73,7 +73,7 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
-		datasource.CloseAll()
+		datasource.GetDataSourceManager().CloseAll()
 		//// rocketmq生产者和消费者停止
 		//rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
 		//rocketmqIns.Shutdown()
