@@ -55,15 +55,16 @@ func run(opts *options.Options) app.RunFunc {
 		defer log.Flush()
 		// 初始化数据源
 		log.Info("初始化多数据源")
-		datasource.InitDataSource()
+		if err := datasource.GetDataSourceManager().InitFromViper(); err != nil {
+			return err
+		}
 		// 初始化redis数据源
-		err := datasource.InitRedisManager()
-		if err != nil {
+		if err := datasource.GetRedisManager().InitFromViper(); err != nil {
 			return err
 		}
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
-		err = sky.New(&sky.Options{
+		err := sky.New(&sky.Options{
 			EnableType: opts.SkywalkingOptions.EnableType,
 			Addr:       opts.SkywalkingOptions.Addr,
 			ServerName: basename,

@@ -11,45 +11,76 @@ import (
 	"sync"
 )
 
+// DataSourceManager 数据源管理器
+type DataSourceManager struct {
+	mu          sync.RWMutex
+	dataSources map[string]*options.MySQLOptions // name -> 配置
+	dbInstances map[string]*gorm.DB              // name -> 数据库实例
+}
+
 var (
-	dataSources map[string]*options.MySQLOptions
-	dbInstances map[string]*gorm.DB
-	initOnce    sync.Once
-	mutex       sync.RWMutex
+	dataSourceManagerInstance *DataSourceManager
+	dataSourceManagerOnce     sync.Once
 )
 
-// InitDataSource 初始化数据源配置并创建数据库连接
-func InitDataSource() {
-	initOnce.Do(func() {
-		dataSources = make(map[string]*options.MySQLOptions)
-		dbInstances = make(map[string]*gorm.DB)
-
-		// 使用 viper 读取 redis 配置数组
-		var databaseInstances []*options.MySQLOptions
-		if err := viper.UnmarshalKey("datasource", &databaseInstances); err != nil {
-
-		}
-
-		// 如果没有配置实例，记录警告并返回
-		if len(databaseInstances) == 0 {
-			log.Warn("未配置Datasource实例")
-		}
-		for idx, opt := range databaseInstances {
-			initSingleDataSource(idx, opt)
-		}
-		log.Infof("成功初始化 %d 个数据源", len(dataSources))
-		for name, ds := range dataSources {
-			log.Infof("  - 数据源 [%s]: database=%s, host=%s, type=%s",
-				name, ds.Database, ds.Host, ds.DatabaseType)
+// GetDataSourceManager 获取数据源管理器单例
+func GetDataSourceManager() *DataSourceManager {
+	dataSourceManagerOnce.Do(func() {
+		dataSourceManagerInstance = &DataSourceManager{
+			dataSources: make(map[string]*options.MySQLOptions),
+			dbInstances: make(map[string]*gorm.DB),
 		}
 	})
+	return dataSourceManagerInstance
+}
+
+// InitFromViper 通过Viper读取配置并初始化所有数据源
+func (m *DataSourceManager) InitFromViper() error {
+	// 使用 viper 读取 datasource 配置数组
+	var databaseInstances []*options.MySQLOptions
+	if err := viper.UnmarshalKey("datasource", &databaseInstances); err != nil {
+		return fmt.Errorf("读取datasource配置失败: %w", err)
+	}
+
+	// 如果没有配置实例，记录警告并返回
+	if len(databaseInstances) == 0 {
+		log.Warn("未配置Datasource实例")
+		return nil
+	}
+
+	log.Infof("检测到 %d 个数据源配置", len(databaseInstances))
+
+	for idx, opt := range databaseInstances {
+		if err := m.initSingleDataSource(idx, opt); err != nil {
+			return err
+		}
+	}
+
+	log.Infof("成功初始化 %d 个数据源", len(m.dataSources))
+	for name, ds := range m.dataSources {
+		log.Infof("  - 数据源 [%s]: database=%s, host=%s, type=%s",
+			name, ds.Database, ds.Host, ds.DatabaseType)
+	}
+
+	return nil
 }
 
 // initSingleDataSource 初始化单个数据源
-func initSingleDataSource(index int, opt *options.MySQLOptions) {
+func (m *DataSourceManager) initSingleDataSource(index int, opt *options.MySQLOptions) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	log.Debugf("开始解析第 %d 个数据源配置", index+1)
+
+	// 检查是否已初始化
+	if _, exists := m.dataSources[opt.Name]; exists {
+		log.Warnf("数据源 [%s] 已存在，跳过初始化", opt.Name)
+		return nil
+	}
+
 	// 构建 MySQLOptions
 	opts := &options.MySQLOptions{
+		Name:                  opt.Name,
 		Database:              opt.Database,
 		Host:                  opt.Host,
 		Username:              opt.Username,
@@ -69,19 +100,17 @@ func initSingleDataSource(index int, opt *options.MySQLOptions) {
 	log.Debugf("     - Type: %s", opts.DatabaseType)
 	log.Debugf("     - Connections: idle=%d, open=%d", opts.MaxIdleConnections, opts.MaxOpenConnections)
 
-	// 保存到全局映射
-	dataSources[opt.Name] = opts
-
 	// 创建数据库连接
-	if err := createDBInstance(opt.Name, opts); err != nil {
-		log.Panicf("创建数据源 [%s] 连接失败: %v", opt.Name, err)
+	if err := m.createDBInstance(opt.Name, opts); err != nil {
+		return fmt.Errorf("创建数据源 [%s] 连接失败: %w", opt.Name, err)
 	}
 
 	log.Infof("✓ 数据源 [%s] 初始化完成", opt.Name)
+	return nil
 }
 
 // createDBInstance 创建数据库实例
-func createDBInstance(name string, opts *options.MySQLOptions) error {
+func (m *DataSourceManager) createDBInstance(name string, opts *options.MySQLOptions) error {
 	log.Debugf("正在创建数据源 [%s] 的数据库连接...", name)
 
 	dbOptions := &db.Options{
@@ -102,43 +131,74 @@ func createDBInstance(name string, opts *options.MySQLOptions) error {
 		return fmt.Errorf("连接数据库失败: %w", err)
 	}
 
-	mutex.Lock()
-	dbInstances[name] = dbIns
-	mutex.Unlock()
+	// 保存到管理器中
+	m.dataSources[name] = opts
+	m.dbInstances[name] = dbIns
 
 	log.Infof("数据源 [%s] 连接成功: %s/%s", name, opts.Host, opts.Database)
 	return nil
 }
 
-// GetDBInstance 获取指定名称的数据库实例
-func GetDBInstance(name string) (*gorm.DB, bool) {
-	mutex.RLock()
-	defer mutex.RUnlock()
+// GetInstance 根据名称获取数据库实例
+func (m *DataSourceManager) GetInstance(name string) (*gorm.DB, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
-	dbIns, ok := dbInstances[name]
-	return dbIns, ok
-}
-
-// GetAllDBInstances 获取所有数据库实例
-func GetAllDBInstances() map[string]*gorm.DB {
-	mutex.RLock()
-	defer mutex.RUnlock()
-
-	result := make(map[string]*gorm.DB)
-	for k, v := range dbInstances {
-		result[k] = v
+	dbIns, exists := m.dbInstances[name]
+	if !exists {
+		return nil, fmt.Errorf("数据源 [%s] 不存在", name)
 	}
 
-	return result
+	return dbIns, nil
+}
+
+// GetDefaultInstance 获取默认数据库实例（第一个或名为"default"的实例）
+func (m *DataSourceManager) GetDefaultInstance() (*gorm.DB, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	// 优先返回名为 "default" 的实例
+	if dbIns, exists := m.dbInstances["default"]; exists {
+		return dbIns, nil
+	}
+
+	// 否则返回第一个可用的实例
+	for name, dbIns := range m.dbInstances {
+		log.Debugf("使用默认数据源: %s", name)
+		return dbIns, nil
+	}
+
+	return nil, fmt.Errorf("没有可用的数据源")
+}
+
+// HasInstance 检查指定名称的数据源是否存在
+func (m *DataSourceManager) HasInstance(name string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	_, exists := m.dbInstances[name]
+	return exists
+}
+
+// ListInstances 列出所有已初始化的数据源名称
+func (m *DataSourceManager) ListInstances() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	names := make([]string, 0, len(m.dbInstances))
+	for name := range m.dbInstances {
+		names = append(names, name)
+	}
+	return names
 }
 
 // CloseAll 关闭所有数据库连接
-func CloseAll() error {
-	mutex.Lock()
-	defer mutex.Unlock()
+func (m *DataSourceManager) CloseAll() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	var lastErr error
-	for name, dbIns := range dbInstances {
+	for name, dbIns := range m.dbInstances {
 		sqlDB, err := dbIns.DB()
 		if err != nil {
 			log.Errorf("关闭数据源 [%s] 失败: %v", name, err)
@@ -152,8 +212,10 @@ func CloseAll() error {
 		} else {
 			log.Infof("数据源 [%s] 已关闭", name)
 		}
+
+		delete(m.dbInstances, name)
+		delete(m.dataSources, name)
 	}
 
-	dbInstances = make(map[string]*gorm.DB)
 	return lastErr
 }
