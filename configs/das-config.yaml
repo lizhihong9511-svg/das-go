@@ -67,12 +67,22 @@ rocketmq:
 
 # Redis 配置
 redis:
-  enable: false  # 是否开启
-  host: 192.168.59.161 # redis 地址，默认 127.0.0.1:6379
-  port: 6379 # redis 端口，默认 6379
-  password: RD5TKExE#Id2wXs1  # redis 密码(无密码则为空
-  username: # redis 登录用户名(无用户名则为空)
-  database: 0 # redis 数据库
+  - name: default           # 实例名称，用于代码中获取对应实例
+    enable: false           # 是否开启
+    host: 192.168.59.161   # redis 地址
+    port: 6379             # redis 端口
+    password: RD5TKExE#Id2wXs1  # redis 密码
+    username: ""              # redis 登录用户名
+    database: 0            # redis 数据库
+
+  - name: acq          # 历史数据Redis实例
+    enable: true
+    host: 192.168.59.161
+    port: 6379
+    password: RD5TKExE#Id2wXs1
+    username: ""
+    database: 5
+
 
 # mqtt配置
 mqtt:

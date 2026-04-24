@@ -38,7 +38,7 @@ var (
 func GetRDSFactory() (store.AcqFactory, error) {
 	db, ok := datasource.GetDBInstance("acq")
 	if !ok {
-		panic("config db instance not found")
+		panic("acq db instance not found")
 	}
 	rdsFactory = &datastore{db: db}
 	return rdsFactory, nil

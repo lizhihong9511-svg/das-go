@@ -7,6 +7,7 @@ package options
 
 // RedisOptions defines options for redis cluster.
 type RedisOptions struct {
+	Name                  string   `json:"name" mapstructure:"name"`
 	Enable                bool     `json:"enable" mapstructure:"enable"`
 	Host                  string   `json:"host"                     mapstructure:"host"                     description:"Redis service host address"`
 	Port                  int      `json:"port"`
