@@ -4,8 +4,6 @@
 
 package tbasealarmcategory
 
-import "database/sql"
-
 const TableNameTBaseAlarmCategory = "t_base_alarm_category"
 
 const (
@@ -23,7 +21,7 @@ type TBaseAlarmCategory struct {
 	// Required: true
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一标识,告警类别id" json:"id" valid:"id"`
 	// 告警类别名称
-	Name sql.NullString `gorm:"column:name;comment:告警类别名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;comment:告警类别名称" json:"name" valid:"name"`
 	/*
 		告警类别:
 		mrid_type+"_"+alarm_type+"_"+measure_type
@@ -31,13 +29,13 @@ type TBaseAlarmCategory struct {
 		measure_type为遥信t_scada_yx_typeb(mrid_type为1时)或遥测点类型t_scada_yc_type(mrid_type为2时)表中的id
 	*/
 
-	Category sql.NullString `gorm:"column:category;comment:告警类别:
+	Category string `gorm:"column:category;comment:告警类别:
 mrid_type+"_"+alarm_type+"_"+measure_type
 其中mrid_type和alarm_type分别为t_base_alarm_type表中的mrid_typ和ealarm_type,
 measure_type为遥信t_scada_yx_typeb(mrid_type为1时)或遥测点类型t_scada_yc_type(mrid_type为2时)表中的id" json:"category" valid:"category"`
 	// C端使用标志(0-不使用,1-使用)
 	// Required: true
-	CUseFlag int32 `gorm:"column:c_use_flag;not null;comment:C端使用标志(0-不使用,1-使用)" json:"cUseFlag" valid:"cUseFlag"`
+	ClientUseFlag int32 `gorm:"column:c_use_flag;not null;comment:C端使用标志(0-不使用,1-使用)" json:"clientUseFlag" valid:"clientUseFlag"`
 	// WEB端使用标志(0-不使用,1-使用)
 	// Required: true
 	WebUseFlag int32 `gorm:"column:web_use_flag;not null;comment:WEB端使用标志(0-不使用,1-使用)" json:"webUseFlag" valid:"webUseFlag"`

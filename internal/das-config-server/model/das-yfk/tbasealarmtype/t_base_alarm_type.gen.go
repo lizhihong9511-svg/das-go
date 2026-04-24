@@ -4,8 +4,6 @@
 
 package tbasealarmtype
 
-import "database/sql"
-
 const TableNameTBaseAlarmType = "t_base_alarm_type"
 
 const (
@@ -32,7 +30,7 @@ type TBaseAlarmType struct {
 	// Required: true
 	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
 }
 
 // TableName TBaseAlarmType's table name

@@ -36,9 +36,9 @@ var (
 
 // GetRDSFactory 创建关系型数据库实例(单例)
 func GetRDSFactory() (store.AcqFactory, error) {
-	db, ok := datasource.GetDBInstance("acq")
-	if !ok {
-		panic("config db instance not found")
+	db, err := datasource.GetDataSourceManager().GetInstance("acq")
+	if err != nil {
+		panic("acq db instance not found")
 	}
 	rdsFactory = &datastore{db: db}
 	return rdsFactory, nil

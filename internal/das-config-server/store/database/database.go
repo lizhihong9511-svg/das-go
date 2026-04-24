@@ -36,8 +36,8 @@ var (
 
 // GetRDSFactory 创建关系型数据库实例(单例)
 func GetRDSFactory() (store.Factory, error) {
-	db, ok := datasource.GetDBInstance("config")
-	if !ok {
+	db, err := datasource.GetDataSourceManager().GetInstance("config")
+	if err != nil {
 		panic("config db instance not found")
 	}
 	rdsFactory = &datastore{db: db}
@@ -148,6 +148,22 @@ func (ds *datastore) FeederTypeRepository() store.FeederTypeRepository {
 
 func (ds *datastore) EquipmentClassRepository() store.EquipmentClassRepository {
 	return NewEquipmentClassRepository(ds)
+}
+
+/*--------------------------公共配置相关---------------------------*/
+
+func (ds *datastore) AlarmLevelConfigRepository() store.AlarmLevelConfigRepository {
+	return NewAlarmLevelConfigRepository(ds)
+}
+
+func (ds *datastore) AlarmCategoryConfigRepository() store.AlarmCategoryConfigRepository {
+	return NewAlarmCategoryConfigRepository(ds)
+}
+func (ds *datastore) MridTypeRepository() store.MridTypeRepository {
+	return NewMridTypeRepository(ds)
+}
+func (ds *datastore) AlarmTypeConfigRepository() store.AlarmTypeConfigRepository {
+	return NewAlarmTypeConfigRepository(ds)
 }
 
 func (ds *datastore) BasicAlarmRepository() store.BasicAlarmRepository {

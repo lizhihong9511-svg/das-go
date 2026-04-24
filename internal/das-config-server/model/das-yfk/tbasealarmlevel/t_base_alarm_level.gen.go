@@ -4,8 +4,6 @@
 
 package tbasealarmlevel
 
-import "database/sql"
-
 const TableNameTBaseAlarmLevel = "t_base_alarm_level"
 
 const (
@@ -31,13 +29,13 @@ type TBaseAlarmLevel struct {
 	// Required: true
 	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
 	// 声音文件
-	VoiceFile sql.NullString `gorm:"column:voice_file;comment:声音文件" json:"voiceFile" valid:"voiceFile"`
+	VoiceFile string `gorm:"column:voice_file;comment:声音文件" json:"voiceFile" valid:"voiceFile"`
 	// 告警颜色
-	AlarmColor sql.NullString `gorm:"column:alarm_color;comment:告警颜色" json:"alarmColor" valid:"alarmColor"`
+	AlarmColor string `gorm:"column:alarm_color;comment:告警颜色" json:"alarmColor" valid:"alarmColor"`
 	// 默认告警颜色
-	DefaultAlarmColor sql.NullString `gorm:"column:default_alarm_color;comment:默认告警颜色" json:"defaultAlarmColor" valid:"defaultAlarmColor"`
+	DefaultAlarmColor string `gorm:"column:default_alarm_color;comment:默认告警颜色" json:"defaultAlarmColor" valid:"defaultAlarmColor"`
 }
 
 // TableName TBaseAlarmLevel's table name

@@ -55,8 +55,13 @@ func run(opts *options.Options) app.RunFunc {
 		defer log.Flush()
 		// 初始化数据源
 		log.Info("初始化多数据源")
-		datasource.InitDataSource()
-
+		if err := datasource.GetDataSourceManager().InitFromViper(); err != nil {
+			return err
+		}
+		// 初始化redis数据源
+		if err := datasource.GetRedisManager().InitFromViper(); err != nil {
+			return err
+		}
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
 		err := sky.New(&sky.Options{
@@ -70,12 +75,6 @@ func run(opts *options.Options) app.RunFunc {
 
 		// RocketMQ
 		err = initRocketMQ(opts.RocketMQOptions)
-		if err != nil {
-			return err
-		}
-
-		// Redis
-		err = initRedis(opts.RedisOptions)
 		if err != nil {
 			return err
 		}

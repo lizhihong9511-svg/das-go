@@ -6,8 +6,12 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentclass"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeedertype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasemridtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
@@ -338,6 +342,32 @@ type FeederTypeRepository interface {
 
 type EquipmentClassRepository interface {
 	List(c *gin.Context) ([]*tbaseequipmentclass.TBaseEquipmentClass, error)
+}
+
+/*---------------------公共配置相关接口----------------------------*/
+
+type AlarmLevelConfigRepository interface {
+	List(c *gin.Context) ([]*tbasealarmlevel.TBaseAlarmLevel, error)
+	Page(c *gin.Context, page *int64, rows *int64, name string) ([]*tbasealarmlevel.TBaseAlarmLevel, int, error)
+	Update(c *gin.Context, config tbasealarmlevel.TBaseAlarmLevel) (bool, error)
+	ResetColor(c *gin.Context, id int32) (*tbasealarmlevel.TBaseAlarmLevel, error)
+}
+
+type AlarmCategoryConfigRepository interface {
+	List(c *gin.Context) ([]*tbasealarmcategory.TBaseAlarmCategory, error)
+	SaveOrUpdate(c *gin.Context, category *tbasealarmcategory.TBaseAlarmCategory) (bool, error)
+	GetById(c *gin.Context, id int) (*tbasealarmcategory.TBaseAlarmCategory, error)
+	UpdateCategoryById(c *gin.Context, id int, str string) (bool, error)
+	UpdateWebUseFlag(c *gin.Context, id int32, flag int32) (bool, error)
+	UpdateCUseFlag(c *gin.Context, id int32, flag int32) (bool, error)
+}
+
+type MridTypeRepository interface {
+	List(c *gin.Context) ([]*tbasemridtype.TBaseMridType, error)
+}
+
+type AlarmTypeConfigRepository interface {
+	List(c *gin.Context) ([]*tbasealarmtype.TBaseAlarmType, error)
 }
 
 // -----原告警服务相关----------
