@@ -178,3 +178,11 @@ func (service *service) FrequentAlarmService() srv_interface.FrequentAlarmServic
 func (service *service) RadioAreaErrorService() srv_interface.RadioAreaErrorService {
 	return NewRadioAreaErrorService(service)
 }
+
+func (service *service) MessageHistoryService() srv_interface.MessageHistoryService {
+	return NewMessageHistoryService(service)
+}
+
+func (service *service) HistoryOperateService() srv_interface.HistoryOperateService {
+	return NewHistoryOperateService(service)
+}

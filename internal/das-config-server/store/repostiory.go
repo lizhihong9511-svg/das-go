@@ -5,6 +5,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_frequent_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_message_history"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
@@ -455,4 +457,22 @@ type RadioAreaErrorRepository interface {
 
 	// GetByZoneIdsAndTimeAndType 根据台区ID列表、时间范围和类型获取错误信息
 	GetByZoneIdsAndTimeAndType(ctx context.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error)
+}
+
+// MessageHistoryRepository 消息历史仓储接口
+type MessageHistoryRepository interface {
+	// GetById 根据ID获取消息历史
+	GetById(c *gin.Context, id string) (*t_message_history.TMessageHistory, error)
+	// SaveOrUpdate 保存或更新消息历史
+	SaveOrUpdate(c *gin.Context, messageHistory *t_message_history.TMessageHistory) (bool, error)
+}
+
+// HistoryOperateRepository 遥控历史操作仓储接口
+type HistoryOperateRepository interface {
+	// GetById 根据ID获取遥控历史记录
+	GetById(c *gin.Context, id int64) (*t_history_operate.THistoryOperate, error)
+	// SaveOrUpdate 保存或更新遥控历史记录
+	SaveOrUpdate(c *gin.Context, historyOperate *t_history_operate.THistoryOperate) (bool, error)
+	// SaveBatch 批量保存遥控历史记录
+	SaveBatch(c *gin.Context, historyOperates []*t_history_operate.THistoryOperate) (bool, error)
 }

@@ -193,3 +193,11 @@ func (ds *datastore) FrequentAlarmRepository() store.FrequentAlarmRepository {
 func (ds *datastore) RadioAreaErrorRepository() store.RadioAreaErrorRepository {
 	return NewRadioAreaErrorRepository(ds)
 }
+
+func (ds *datastore) MessageHistoryRepository() store.MessageHistoryRepository {
+	return NewMessageHistoryRepository(ds)
+}
+
+func (ds *datastore) HistoryOperateRepository() store.HistoryOperateRepository {
+	return NewHistoryOperateRepository(ds)
+}

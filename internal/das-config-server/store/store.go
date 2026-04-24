@@ -48,6 +48,8 @@ type Factory interface {
 	AlarmStatisticVORepository() AlarmStatisticVORepository
 	FrequentAlarmRepository() FrequentAlarmRepository
 	RadioAreaErrorRepository() RadioAreaErrorRepository
+	MessageHistoryRepository() MessageHistoryRepository
+	HistoryOperateRepository() HistoryOperateRepository
 }
 
 // Client 返回仓库层实例
