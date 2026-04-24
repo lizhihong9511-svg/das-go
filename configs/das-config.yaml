@@ -67,8 +67,8 @@ rocketmq:
 
 # Redis 配置
 redis:
-  - name: default           # 实例名称，用于代码中获取对应实例
-    enable: false           # 是否开启
+  - name: realtime           # 实例名称，用于代码中获取对应实例
+    enable: true           # 是否开启
     host: 192.168.59.161   # redis 地址
     port: 6379             # redis 端口
     password: RD5TKExE#Id2wXs1  # redis 密码

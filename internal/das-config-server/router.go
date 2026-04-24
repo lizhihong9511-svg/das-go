@@ -9,6 +9,7 @@ import (
 	_ "git.utapp.cn/das-go/api-doc/swagger/das-config-server"
 	"git.utapp.cn/das-go/internal/das-config-server/controller"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/baseType"
+	"git.utapp.cn/das-go/internal/das-config-server/controller/dataquery"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/scada"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	swaggerFiles "github.com/swaggo/files"
@@ -52,6 +53,8 @@ func initRouter(g *gin.Engine) {
 	controller.InstallRingAlarmRouter(g)
 	controller.InstallIntelligentAlarmRuleRouter(g)
 	controller.InstallStatisticAlarmRouter(g)
+	// 通用查询服务路由
+	dataquery.InstallRealtimeDataQueryRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {
