@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
+	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment_info"
@@ -20,6 +21,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_ring_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
@@ -406,6 +409,27 @@ type PowerAreaTypeService interface {
 // EquipmentClassService 设备分类服务接口
 type EquipmentClassService interface {
 	List(context *gin.Context) ([]*tbaseequipmentclass.TBaseEquipmentClass, error)
+}
+
+/*-------------------------------公共配置相关----------------------------------*/
+
+// AlarmLevelConfigService 告警等级配置服务接口
+type AlarmLevelConfigService interface {
+	List(context *gin.Context) ([]*tbasealarmlevel.TBaseAlarmLevel, error)
+	Page(context *gin.Context, page int, rows int, name string) ([]*tbasealarmlevel.TBaseAlarmLevel, int, error)
+	Update(context *gin.Context, config tbasealarmlevel.TBaseAlarmLevel) (bool, error)
+	ResetColor(context *gin.Context, id string) (string, error)
+}
+
+// AlarmCategoryConfigService 告警类别配置服务接口
+type AlarmCategoryConfigService interface {
+	List(context *gin.Context) ([]*tbasealarmcategory.TBaseAlarmCategory, error)
+	Save(context *gin.Context, dto common_config.AlarmCategoryDTO) (bool, error)
+	Delete(context *gin.Context, id string, category string) (bool, error)
+	ListAlarmCategoryById(context *gin.Context, id string) (*common_config.AlarmCategoryVO, error)
+	ListAlarmCategoryByCategory(context *gin.Context, category string) ([]*common_config.CategoryVO, error)
+	UpdateWebUseFlag(context *gin.Context, dto common_config.UpdateAlarmCategoryWebUserFlagDTO) (bool, error)
+	UpdateCUseFlag(context *gin.Context, dto common_config.UpdateAlarmCategoryClientUserFlagDTO) (bool, error)
 }
 
 // BasicAlarmService 基础告警服务接口

@@ -7,6 +7,7 @@ package service
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
+	"git.utapp.cn/das-go/internal/das-config-server/service/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/service/scada"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -130,6 +131,16 @@ func (service *service) PowerAreaTypeService() srv_interface.PowerAreaTypeServic
 
 func (service *service) EquipmentClassService() srv_interface.EquipmentClassService {
 	return baseType.NewEquipmentClassService(service)
+}
+
+/*------------------------公共配置相关-------------------------------*/
+
+func (service *service) AlarmLevelConfigService() srv_interface.AlarmLevelConfigService {
+	return common_config.NewAlarmLevelConfigService(service)
+}
+
+func (service *service) AlarmCategoryConfigService() srv_interface.AlarmCategoryConfigService {
+	return common_config.NewAlarmCategoryConfigService(service)
 }
 
 func (service *service) BasicAlarmService() srv_interface.BasicAlarmService {

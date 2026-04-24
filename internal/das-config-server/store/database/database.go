@@ -150,6 +150,22 @@ func (ds *datastore) EquipmentClassRepository() store.EquipmentClassRepository {
 	return NewEquipmentClassRepository(ds)
 }
 
+/*--------------------------公共配置相关---------------------------*/
+
+func (ds *datastore) AlarmLevelConfigRepository() store.AlarmLevelConfigRepository {
+	return NewAlarmLevelConfigRepository(ds)
+}
+
+func (ds *datastore) AlarmCategoryConfigRepository() store.AlarmCategoryConfigRepository {
+	return NewAlarmCategoryConfigRepository(ds)
+}
+func (ds *datastore) MridTypeRepository() store.MridTypeRepository {
+	return NewMridTypeRepository(ds)
+}
+func (ds *datastore) AlarmTypeConfigRepository() store.AlarmTypeConfigRepository {
+	return NewAlarmTypeConfigRepository(ds)
+}
+
 func (ds *datastore) BasicAlarmRepository() store.BasicAlarmRepository {
 	return NewBasicAlarmRepository(ds)
 }
