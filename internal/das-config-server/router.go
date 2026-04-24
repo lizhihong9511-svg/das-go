@@ -9,6 +9,7 @@ import (
 	_ "git.utapp.cn/das-go/api-doc/swagger/das-config-server"
 	"git.utapp.cn/das-go/internal/das-config-server/controller"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/baseType"
+	"git.utapp.cn/das-go/internal/das-config-server/controller/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/dataquery"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/scada"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -48,6 +49,8 @@ func initRouter(g *gin.Engine) {
 	baseType.InstallEquipmentClassRouter(g)
 	baseType.InstallEquipmentTypeRouter(g)
 	baseType.InstallEquipmentSmallTypeRouter(g)
+	common_config.InstallAlarmLevelConfigRouter(g)
+	common_config.InstallAlarmCategoryConfigRouter(g)
 	controller.InstallBasicAlarmRouter(g)
 	controller.InstallHistoryAlarmRouter(g)
 	controller.InstallRingAlarmRouter(g)

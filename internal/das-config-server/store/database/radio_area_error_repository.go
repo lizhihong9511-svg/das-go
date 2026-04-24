@@ -66,3 +66,31 @@ func (r *RadioAreaErrorRepository) GetByZoneId(ctx context.Context, zoneId strin
 	}
 	return results, nil
 }
+
+// GetByZoneIdsAndTimeAndType 根据台区ID列表、时间范围和类型获取错误信息
+func (r *RadioAreaErrorRepository) GetByZoneIdsAndTimeAndType(ctx context.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error) {
+	if len(zoneAreaIds) == 0 {
+		return nil, errors.New("台区ID列表不能为空")
+	}
+
+	query := r.db.WithContext(ctx).Where("radio_area_mrid IN ?", zoneAreaIds)
+
+	if startTime != "" {
+		query = query.Where("start_time >= ?", startTime)
+	}
+
+	if endTime != "" {
+		query = query.Where("start_time <= ?", endTime)
+	}
+
+	if errorType != "" {
+		query = query.Where("error_type = ?", errorType)
+	}
+
+	var results []*t_radio_area_error.TRadioAreaError
+	err := query.Find(&results).Error
+	if err != nil {
+		return nil, fmt.Errorf("查询台区错误信息失败: %w", err)
+	}
+	return results, nil
+}

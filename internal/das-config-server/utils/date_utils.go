@@ -7,9 +7,9 @@ import (
 
 const (
 	// NormDatePattern 标准日期格式 yyyy-MM-dd
-	NormDatePattern = "yyyy-MM-dd"
+	NormDatePattern = "2006-01-02"
 	// NormDateTimePattern 标准日期时间格式 yyyy-MM-dd HH:mm:ss
-	NormDateTimePattern = "2006/01/02 15:04:05"
+	NormDateTimePattern = "2006-01-02 15:04:05"
 	// NormDateTimeMsPattern 标准日期时间毫秒格式 yyyy-MM-dd HH:mm:ss.SSS
 	NormDateTimeMsPattern = "2006/01/02 15:04:05.000"
 )
@@ -71,18 +71,29 @@ func ParseStringToDate(dateFormat string) (time.Time, error) {
 		dateFormat, NormDatePattern, NormDateTimePattern)
 }
 
-// ParseDateTimeStringToLong yyyy-MM-dd HH:mm:ss格式的字符串 转换成时间戳（毫秒）
+// ParseDateTimeStringToLong 支持多种格式的字符串转换成时间戳（毫秒）
+// 支持格式: yyyy-MM-dd HH:mm:ss, yyyy/MM/dd HH:mm:ss, yyyy-MM-dd
 func ParseDateTimeStringToLong(dateString string) (int64, error) {
-	if &dateString == nil || dateString == "" {
+	if dateString == "" {
 		return 0, fmt.Errorf("日期字符串为空")
 	}
 
-	t, err := time.ParseInLocation(NormDateTimePattern, dateString, time.Local)
-	if err != nil {
-		return 0, fmt.Errorf("日期格式不正确,只支持%s的格式", NormDateTimePattern)
+	// 支持多种日期格式
+	layouts := []string{
+		"2006-01-02 15:04:05", // yyyy-MM-dd HH:mm:ss
+		"2006/01/02 15:04:05", // yyyy/MM/dd HH:mm:ss
+		"2006-01-02",          // yyyy-MM-dd
+		"2006/01/02",          // yyyy/MM/dd
+		time.RFC3339,          // ISO 8601
 	}
 
-	return t.UnixMilli(), nil
+	for _, layout := range layouts {
+		if t, err := time.ParseInLocation(layout, dateString, time.Local); err == nil {
+			return t.UnixMilli(), nil
+		}
+	}
+
+	return 0, fmt.Errorf("日期格式不正确: %s, 支持的格式: yyyy-MM-dd HH:mm:ss 或 yyyy/MM/dd HH:mm:ss", dateString)
 }
 
 // ParseDateTimeMsStringToLong yyyy-MM-dd HH:mm:ss.SSS格式的字符串 转换成时间戳（毫秒）

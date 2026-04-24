@@ -2,29 +2,38 @@ package service
 
 import (
 	"errors"
+	"fmt"
+
+	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/das-config-server/store"
+
 	"math"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"github.com/gin-gonic/gin"
 )
 
 type statisticAlarmService struct {
-	//repo           store.StatisticAlarmRepository
+	repo                      store.AlarmStatisticVORepository
 	equipmentService          srv_interface.EquipmentService
 	regionService             srv_interface.RegionService
 	equipmentSmallTypeService srv_interface.EquipmentSmallTypeService
 	historyAlarmService       srv_interface.HistoryAlarmService
+	radioAreaErrorService     srv_interface.RadioAreaErrorService
 }
 
 func newStatisticAlarmService(srv srv_interface.Service) srv_interface.StatisticAlarmService {
 	return &statisticAlarmService{
+		repo:                      srv.Store().AlarmStatisticVORepository(),
 		equipmentService:          srv.EquipmentService(),
 		regionService:             srv.RegionService(),
 		equipmentSmallTypeService: srv.EquipmentSmallTypeService(),
 		historyAlarmService:       srv.HistoryAlarmService(),
+		radioAreaErrorService:     srv.RadioAreaErrorService(),
 	}
 }
 
@@ -134,9 +143,9 @@ func (s statisticAlarmService) PageRecord(c *gin.Context, page, rows int64, equi
 
 	// 4. 定义需要统计的设备小类名称
 	smalltypeNames := map[string]bool{
-		"SCU": true,
-		"FTU": true,
-		"DTU": true,
+		"台区智能融合终端SCM-1A": true,
+		"台区智能融合终端SCM-2A": true,
+		"DTU":            true,
 	}
 
 	// 5. 遍历设备小类列表
@@ -271,29 +280,43 @@ func (s statisticAlarmService) PageRecord(c *gin.Context, page, rows int64, equi
 	return alarmDtoList, total, pages, nil
 }
 
-func (s statisticAlarmService) AlarmStatistic(c *gin.Context) {
-	//TODO implement me
-	panic("implement me")
+func (s statisticAlarmService) AlarmStatistic(c *gin.Context) (*alarm_statistic.AlarmStatisticVO, error) {
+	return s.repo.AlarmStatistic(c)
 }
 
-func (s statisticAlarmService) AlarmStatisticQuery(c *gin.Context) {
-	//TODO implement me
-	panic("implement me")
+func (s statisticAlarmService) AlarmStatisticQuery(c *gin.Context, request *api.AlarmRequest) (*alarm_statistic.AlarmStatisticVO, error) {
+	// 1. 解析时间参数
+	var startTime, endTime int64
+	var err error
+
+	if request.StartTime != "" {
+		startTime, err = utils.ParseDateTimeStringToLong(request.StartTime)
+		if err != nil {
+			return nil, fmt.Errorf("开始时间格式错误: %w", err)
+		}
+	}
+
+	if request.EndTime != "" {
+		endTime, err = utils.ParseDateTimeStringToLong(request.EndTime)
+		if err != nil {
+			return nil, fmt.Errorf("结束时间格式错误: %w", err)
+		}
+	}
+
+	// 2. 调用仓储层查询
+	return s.repo.AlarmStatisticQuery(c, request.SubregionMrid, request.StationMrid, request.FeederMrid, request.RadioAreaMrid, startTime, endTime)
 }
 
-func (s statisticAlarmService) GetZoneAreaErrors(c *gin.Context, zoneAreaId string) {
-	//TODO implement me
-	panic("implement me")
+func (s statisticAlarmService) GetZoneAreaErrors(c *gin.Context, zoneAreaId string) ([]*alarm_statistic.ZoneAreaErrorVO, error) {
+	return s.radioAreaErrorService.GetZoneAreaErrors(c, zoneAreaId)
 }
 
-func (s statisticAlarmService) GetZoneErrorStaticsByTime(c *gin.Context) {
-	//TODO implement me
-	panic("implement me")
+func (s statisticAlarmService) GetZoneErrorStaticsByTime(c *gin.Context, dto *api.ZoneErrorDTO) ([]*alarm_statistic.ZoneAreaErrorVO, error) {
+	return s.radioAreaErrorService.GetZoneErrorStaticsByTime(c, dto)
 }
 
-func (s statisticAlarmService) GetZoneAreaErrorsByTime(c *gin.Context) {
-	//TODO implement me
-	panic("implement me")
+func (s statisticAlarmService) GetZoneAreaErrorsByTime(c *gin.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error) {
+	return s.radioAreaErrorService.GetZoneAreaErrorsByTime(c, zoneAreaIds, startTime, endTime, errorType)
 }
 
 func (s statisticAlarmService) GetRealTimeAlarm(c *gin.Context, realTimeDTO *api.RealTimeDTO) (*api.PaginateVO, error) {

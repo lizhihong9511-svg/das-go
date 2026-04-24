@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
+	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment_info"
@@ -19,7 +20,10 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_ring_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
@@ -408,6 +412,27 @@ type EquipmentClassService interface {
 	List(context *gin.Context) ([]*tbaseequipmentclass.TBaseEquipmentClass, error)
 }
 
+/*-------------------------------公共配置相关----------------------------------*/
+
+// AlarmLevelConfigService 告警等级配置服务接口
+type AlarmLevelConfigService interface {
+	List(context *gin.Context) ([]*tbasealarmlevel.TBaseAlarmLevel, error)
+	Page(context *gin.Context, page int, rows int, name string) ([]*tbasealarmlevel.TBaseAlarmLevel, int, error)
+	Update(context *gin.Context, config tbasealarmlevel.TBaseAlarmLevel) (bool, error)
+	ResetColor(context *gin.Context, id string) (string, error)
+}
+
+// AlarmCategoryConfigService 告警类别配置服务接口
+type AlarmCategoryConfigService interface {
+	List(context *gin.Context) ([]*tbasealarmcategory.TBaseAlarmCategory, error)
+	Save(context *gin.Context, dto common_config.AlarmCategoryDTO) (bool, error)
+	Delete(context *gin.Context, id string, category string) (bool, error)
+	ListAlarmCategoryById(context *gin.Context, id string) (*common_config.AlarmCategoryVO, error)
+	ListAlarmCategoryByCategory(context *gin.Context, category string) ([]*common_config.CategoryVO, error)
+	UpdateWebUseFlag(context *gin.Context, dto common_config.UpdateAlarmCategoryWebUserFlagDTO) (bool, error)
+	UpdateCUseFlag(context *gin.Context, dto common_config.UpdateAlarmCategoryClientUserFlagDTO) (bool, error)
+}
+
 // BasicAlarmService 基础告警服务接口
 type BasicAlarmService interface {
 	Add(c *gin.Context, t *t_basic_alarm.TBasicAlarm) (bool, error)
@@ -470,15 +495,15 @@ type StatisticAlarmService interface {
 	// 根据条件查询分页
 	PageRecord(c *gin.Context, page int64, rows int64, equipmenttypeId string, subRegionMrid string) ([]*api.AlarmStatisticDto, int64, int64, error)
 	// 告警统计-配网
-	AlarmStatistic(c *gin.Context)
+	AlarmStatistic(c *gin.Context) (*alarm_statistic.AlarmStatisticVO, error)
 	// 根据条件统计告警-配网
-	AlarmStatisticQuery(c *gin.Context)
+	AlarmStatisticQuery(c *gin.Context, request *api.AlarmRequest) (*alarm_statistic.AlarmStatisticVO, error)
 	// 查询台区异常数据
-	GetZoneAreaErrors(c *gin.Context, zoneAreaId string)
+	GetZoneAreaErrors(c *gin.Context, zoneAreaId string) ([]*alarm_statistic.ZoneAreaErrorVO, error)
 	//查询指定时间内台区异常数据
-	GetZoneErrorStaticsByTime(c *gin.Context)
+	GetZoneErrorStaticsByTime(c *gin.Context, dto *api.ZoneErrorDTO) ([]*alarm_statistic.ZoneAreaErrorVO, error)
 	//查询台区异常数据
-	GetZoneAreaErrorsByTime(c *gin.Context)
+	GetZoneAreaErrorsByTime(c *gin.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error)
 	//查询用户实时告警数据
 	GetRealTimeAlarm(c *gin.Context, realTimeDTO *api.RealTimeDTO) (*api.PaginateVO, error)
 	//查询用户实时告警统计数据
@@ -519,4 +544,7 @@ type RadioAreaErrorService interface {
 
 	// GetZoneErrorStaticsByTime 根据时间范围获取台区错误统计
 	GetZoneErrorStaticsByTime(c *gin.Context, dto *api.ZoneErrorDTO) ([]*alarm_statistic.ZoneAreaErrorVO, error)
+
+	// GetZoneAreaErrorsByTime 根据时间范围和类型获取台区错误信息
+	GetZoneAreaErrorsByTime(c *gin.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error)
 }

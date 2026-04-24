@@ -124,23 +124,103 @@ func (ctrl *StatisticAlarmController) PageRecord(context *gin.Context) {
 }
 
 func (ctrl *StatisticAlarmController) AlarmStatistic(context *gin.Context) {
+	// 调用服务层获取告警统计数据
+	result, err := ctrl.statisticAlarmService.AlarmStatistic(context)
+	if err != nil {
+		// Service 层返回错误，包装成 ResultData 失败响应
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		return
+	}
 
+	// 返回成功结果
+	response.WriteYfkResponse(context, nil, common.SuccessData(result))
 }
 
 func (ctrl *StatisticAlarmController) AlarmStatisticQuery(context *gin.Context) {
+	// 1. 解析请求参数
+	var req api.AlarmRequest
+	if err := context.ShouldBindJSON(&req); err != nil {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("请求参数解析失败: "+err.Error()))
+		return
+	}
 
+	// 2. 调用服务层获取告警统计数据
+	result, err := ctrl.statisticAlarmService.AlarmStatisticQuery(context, &req)
+	if err != nil {
+		// Service 层返回错误，包装成 ResultData 失败响应
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		return
+	}
+
+	// 3. 返回成功结果
+	response.WriteYfkResponse(context, nil, common.SuccessData(result))
 }
 
 func (ctrl *StatisticAlarmController) GetZoneAreaErrors(context *gin.Context) {
+	// 1. 获取查询参数
+	zoneAreaId := context.Query("zoneAreaId")
 
+	// 2. 参数校验
+	if zoneAreaId == "" {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("台区ID不能为空"))
+		return
+	}
+
+	// 3. 调用服务层获取台区错误数据
+	result, err := ctrl.statisticAlarmService.GetZoneAreaErrors(context, zoneAreaId)
+	if err != nil {
+		// Service 层返回错误，包装成 ResultData 失败响应
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		return
+	}
+
+	// 4. 返回成功结果
+	response.WriteYfkResponse(context, nil, common.SuccessData(result))
 }
 
 func (ctrl *StatisticAlarmController) GetZoneErrorStaticsByTime(context *gin.Context) {
+	// 1. 解析请求参数
+	var req api.ZoneErrorDTO
+	if err := context.ShouldBindJSON(&req); err != nil {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("请求参数解析失败: "+err.Error()))
+		return
+	}
 
+	// 2. 调用服务层获取台区错误统计数据
+	result, err := ctrl.statisticAlarmService.GetZoneErrorStaticsByTime(context, &req)
+	if err != nil {
+		// Service 层返回错误，包装成 ResultData 失败响应
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		return
+	}
+
+	// 3. 返回成功结果
+	response.WriteYfkResponse(context, nil, common.SuccessData(result))
 }
 
 func (ctrl *StatisticAlarmController) GetZoneAreaErrorsByTime(context *gin.Context) {
+	// 1. 获取查询参数
+	zoneAreaIds := context.QueryArray("zoneAreaIds")
+	startTime := context.Query("startTime")
+	endTime := context.Query("endTime")
+	errorType := context.Query("type")
 
+	// 2. 参数校验
+	if len(zoneAreaIds) == 0 {
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("台区ID列表不能为空"))
+		return
+	}
+
+	// 3. 调用服务层获取台区错误数据
+	result, err := ctrl.statisticAlarmService.GetZoneAreaErrorsByTime(context, zoneAreaIds, startTime, endTime, errorType)
+	if err != nil {
+		// Service 层返回错误，包装成失败响应
+		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		return
+	}
+
+	// 4. 直接返回数据，不使用 ResultData 包装
+	response.WriteYfkResponse(context, nil, result)
 }
 
 func (ctrl *StatisticAlarmController) GetRealTimeAlarm(context *gin.Context) {

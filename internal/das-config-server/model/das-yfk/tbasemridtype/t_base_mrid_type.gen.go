@@ -4,8 +4,6 @@
 
 package tbasemridtype
 
-import "database/sql"
-
 const TableNameTBaseMridType = "t_base_mrid_type"
 
 const (
@@ -24,7 +22,7 @@ type TBaseMridType struct {
 	// Required: true
 	Name string `gorm:"column:name;not null;index:INDEX33571975,priority:1;comment:名称" json:"name" valid:"name"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
 }
 
 // TableName TBaseMridType's table name
