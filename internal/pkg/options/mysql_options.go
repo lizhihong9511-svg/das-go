@@ -15,6 +15,7 @@ import (
 
 // MySQLOptions 定义关系型数据库配置
 type MySQLOptions struct {
+	Name                  string          `json:"name" mapstructure:"name"`
 	DatabaseType          db.DatabaseType `json:"database-type"                      mapstructure:"database-type"`
 	Host                  string          `json:"host,omitempty"                     mapstructure:"host"`
 	Username              string          `json:"username,omitempty"                 mapstructure:"username"`
