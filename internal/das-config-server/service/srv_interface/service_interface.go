@@ -19,6 +19,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_ring_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
@@ -470,15 +471,15 @@ type StatisticAlarmService interface {
 	// 根据条件查询分页
 	PageRecord(c *gin.Context, page int64, rows int64, equipmenttypeId string, subRegionMrid string) ([]*api.AlarmStatisticDto, int64, int64, error)
 	// 告警统计-配网
-	AlarmStatistic(c *gin.Context)
+	AlarmStatistic(c *gin.Context) (*alarm_statistic.AlarmStatisticVO, error)
 	// 根据条件统计告警-配网
-	AlarmStatisticQuery(c *gin.Context)
+	AlarmStatisticQuery(c *gin.Context, request *api.AlarmRequest) (*alarm_statistic.AlarmStatisticVO, error)
 	// 查询台区异常数据
-	GetZoneAreaErrors(c *gin.Context, zoneAreaId string)
+	GetZoneAreaErrors(c *gin.Context, zoneAreaId string) ([]*alarm_statistic.ZoneAreaErrorVO, error)
 	//查询指定时间内台区异常数据
-	GetZoneErrorStaticsByTime(c *gin.Context)
+	GetZoneErrorStaticsByTime(c *gin.Context, dto *api.ZoneErrorDTO) ([]*alarm_statistic.ZoneAreaErrorVO, error)
 	//查询台区异常数据
-	GetZoneAreaErrorsByTime(c *gin.Context)
+	GetZoneAreaErrorsByTime(c *gin.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error)
 	//查询用户实时告警数据
 	GetRealTimeAlarm(c *gin.Context, realTimeDTO *api.RealTimeDTO) (*api.PaginateVO, error)
 	//查询用户实时告警统计数据
@@ -519,4 +520,7 @@ type RadioAreaErrorService interface {
 
 	// GetZoneErrorStaticsByTime 根据时间范围获取台区错误统计
 	GetZoneErrorStaticsByTime(c *gin.Context, dto *api.ZoneErrorDTO) ([]*alarm_statistic.ZoneAreaErrorVO, error)
+
+	// GetZoneAreaErrorsByTime 根据时间范围和类型获取台区错误信息
+	GetZoneAreaErrorsByTime(c *gin.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error)
 }

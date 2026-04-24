@@ -422,4 +422,7 @@ type RadioAreaErrorRepository interface {
 
 	// GetByZoneId 根据台区ID获取错误信息
 	GetByZoneId(ctx context.Context, zoneId string) ([]*t_radio_area_error.TRadioAreaError, error)
+
+	// GetByZoneIdsAndTimeAndType 根据台区ID列表、时间范围和类型获取错误信息
+	GetByZoneIdsAndTimeAndType(ctx context.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error)
 }

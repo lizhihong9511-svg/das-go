@@ -151,3 +151,13 @@ func (s *RadioAreaErrorService) GetZoneErrorStaticsByTime(c *gin.Context, dto *a
 
 	return zoneAreaErrorVos, nil
 }
+
+// GetZoneAreaErrorsByTime 根据时间范围和类型获取台区错误信息
+func (s *RadioAreaErrorService) GetZoneAreaErrorsByTime(c *gin.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error) {
+	if len(zoneAreaIds) == 0 {
+		return nil, fmt.Errorf("台区ID列表不能为空")
+	}
+
+	// 调用仓储层查询
+	return s.repository.GetByZoneIdsAndTimeAndType(c, zoneAreaIds, startTime, endTime, errorType)
+}

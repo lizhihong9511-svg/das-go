@@ -3,6 +3,8 @@ package database
 import (
 	"context"
 	"fmt"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
@@ -11,7 +13,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
-	"time"
 )
 
 type equipmentRepository struct {
@@ -244,7 +245,7 @@ func (r *equipmentRepository) GetOneByDTO(c *gin.Context, dto equipment.Equipmen
 
 func (r *equipmentRepository) GetListByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) ([]*tbaseequipment.TBaseEquipment, error) {
 	var record []*tbaseequipment.TBaseEquipment
-	query := r.db.WithContext(c).Select("mrid,name,alias_name,description,path_name,path_alias_name,equipment_type,aggregate,normally_service_flag,model,manufacturer,madein,production_num,production_date,phyasset_id," +
+	query := r.db.WithContext(c).Select("mrid,name,alias_name,description,path_name,path_alias_name,equipment_type,aggregate,normally_service_flag,'model',manufacturer,madein,production_num,production_date,phyasset_id," +
 		"position_x,position_y,station_mrid,voltage_level_mrid,bay_mrid,region_mrid,cabinet_mrid,profession_type,subregion_mrid,fw_check_flag,prefix,parent_mrid,system_type,fw_mrid,area_mrid," +
 		"equipment_smalltype,feeder_mrid,power_area_mrid,power_grid_mrid,power_grid_unit_mrid,radio_area_mrid,electricity_user_mrid,voltage_base_mrid,rtu_mrid,operation_status,convergence_model,operation_time,down_time," +
 		"object_case_flag,ledger_case_flag,master,ip,mainboard_manufacturer,manage_unit,chip_serial_num,sn_id,active,esn,created_at,updated_at,debug_state,parent_node,superior_unit_equip_id,main_transformer_id,asset_id")
