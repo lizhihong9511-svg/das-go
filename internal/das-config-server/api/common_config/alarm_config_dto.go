@@ -18,3 +18,17 @@ type UpdateAlarmCategoryClientUserFlagDTO struct {
 	Id            int32 `json:"id" form:"id"`                       // 唯一标识,告警类别ID
 	ClientUseFlag int32 `json:"clientUseFlag" form:"clientUseFlag"` // 客户端使用标志,0：不启动,1：启动
 }
+
+type SettingDeleteByIdDTO struct {
+	Code  string `json:"code" form:"code"`
+	Codes string `json:"codes" form:"codes"`
+}
+
+type SettingPageDTO struct {
+	Page   *int64 `json:"page" form:"page"`
+	Rows   *int64 `json:"rows" form:"rows"`
+	Code   string `json:"code" form:"code"`
+	Name   string `json:"name" form:"name"`
+	Value  string `json:"value" form:"value"`
+	Groups string `json:"groups" form:"groups"`
+}

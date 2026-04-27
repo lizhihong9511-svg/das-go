@@ -143,6 +143,16 @@ func (service *service) AlarmCategoryConfigService() srv_interface.AlarmCategory
 	return common_config.NewAlarmCategoryConfigService(service)
 }
 
+func (service *service) SysSettingConfigService() srv_interface.SysSettingConfigService {
+	return common_config.NewSysSettingConfigService(service)
+}
+func (service *service) MapInfoService() srv_interface.MapInfoService {
+	return common_config.NewMapInfoService(service)
+}
+func (service *service) RoleSubregionService() srv_interface.RoleSubregionService {
+	return common_config.NewRoleSubregionService(service)
+}
+
 func (service *service) BasicAlarmService() srv_interface.BasicAlarmService {
 	return newBasicAlarmService(service)
 }

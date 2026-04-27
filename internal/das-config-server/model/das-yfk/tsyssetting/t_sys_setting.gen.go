@@ -4,8 +4,6 @@
 
 package tsyssetting
 
-import "database/sql"
-
 const TableNameTSysSetting = "t_sys_setting"
 
 const (
@@ -30,11 +28,11 @@ type TSysSetting struct {
 	// Required: true
 	Value string `gorm:"column:value;not null;comment:值" json:"value" valid:"value"`
 	// 分组
-	Groups sql.NullString `gorm:"column:groups;default:其他;comment:分组" json:"groups" valid:"groups"`
+	Groups string `gorm:"column:groups;default:其他;comment:分组" json:"groups" valid:"groups"`
 	// 扩展
-	Extend sql.NullString `gorm:"column:extend;comment:扩展" json:"extend" valid:"extend"`
+	Extend string `gorm:"column:extend;comment:扩展" json:"extend" valid:"extend"`
 	// 排序
-	Sort sql.NullInt64 `gorm:"column:sort;default:1;comment:排序" json:"sort" valid:"sort"`
+	Sort int64 `gorm:"column:sort;default:1;comment:排序" json:"sort" valid:"sort"`
 }
 
 // TableName TSysSetting's table name

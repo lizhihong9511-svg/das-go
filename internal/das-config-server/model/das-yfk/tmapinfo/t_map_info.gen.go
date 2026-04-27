@@ -4,8 +4,6 @@
 
 package tmapinfo
 
-import "database/sql"
-
 const TableNameTMapInfo = "t_map_info"
 
 const (
@@ -21,9 +19,9 @@ type TMapInfo struct {
 	// Required: true
 	Adcode string `gorm:"column:adcode;primaryKey;autoIncrement:false;comment:地图编码" json:"adcode" valid:"adcode"`
 	// json值
-	JSONValue sql.NullString `gorm:"column:json_value;comment:json值" json:"jsonValue" valid:"jsonValue"`
+	JSONValue string `gorm:"column:json_value;comment:json值" json:"jsonValue" valid:"jsonValue"`
 	// 地区名称
-	Adname sql.NullString `gorm:"column:adname;comment:地区名称" json:"adname" valid:"adname"`
+	Adname string `gorm:"column:adname;comment:地区名称" json:"adname" valid:"adname"`
 }
 
 // TableName TMapInfo's table name
