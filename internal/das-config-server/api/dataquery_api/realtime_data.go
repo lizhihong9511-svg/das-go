@@ -107,7 +107,7 @@ type RadioAreaAndTransformerVO struct {
 	RadioAreaMrid string `json:"radioAreaMrid"`
 
 	// TransformerIds 配变，变压器id
-	TransformerIds map[string]struct{} `json:"transformerIds"`
+	TransformerIds []string `json:"transformerIds"`
 }
 
 // RadioAreaDTO 台区查询参数
@@ -124,4 +124,86 @@ type RealTimeData struct {
 	Code  string        `json:"code"`
 	Total int           `json:"total"`
 	Data  []interface{} `json:"data"`
+}
+
+// YxPageQueryDTO 遥信分页查询请求参数
+type YxPageQueryDTO struct {
+	// Page 当前页
+	Page int `json:"page" form:"page" binding:"required"`
+	// Rows 每页记录数
+	Rows int `json:"rows" form:"rows" binding:"required"`
+	// StationMrid 所属厂站号
+	StationMrid string `json:"stationMrid" form:"stationMrid"`
+	// BayMrids 间隔(多个用逗号分隔)
+	BayMrids string `json:"bayMrids" form:"bayMrids"`
+	// EquipmentMrids 关联设备(多个用逗号分隔)
+	EquipmentMrids string `json:"equipmentMrids" form:"equipmentMrids"`
+	// Types 量测类型(多个用逗号分隔)
+	Types string `json:"types" form:"types"`
+	// Keyword 关键字(名称或前缀模糊查询)
+	Keyword string `json:"keyword" form:"keyword"`
+	// SourceType 0:采集;1:非采集
+	SourceType int `json:"sourceType" form:"sourceType"`
+}
+
+// YxPageVo 遥信配置分页查询结果对象
+type YxPageVo struct {
+	// Mrid 点ID
+	Mrid string `json:"mrid"`
+	// Prefix 前缀
+	Prefix string `json:"prefix"`
+	// Name 点名
+	Name string `json:"name"`
+	// Description 点描述
+	Description string `json:"description"`
+	// StationMrid 所属厂站号
+	StationMrid string `json:"stationMrid"`
+	// StationName 所属厂站名称
+	StationName string `json:"stationName"`
+	// StationDescription 所属厂站描述
+	StationDescription string `json:"stationDescription"`
+	// EquipmentMrid 所属设备
+	EquipmentMrid string `json:"equipmentMrid"`
+	// EquipmentPrefix 关联设备前缀
+	EquipmentPrefix string `json:"equipmentPrefix"`
+	// EquipmentName 所属设备名称
+	EquipmentName string `json:"equipmentName"`
+	// EquipmentDescription 所属设备描述
+	EquipmentDescription string `json:"equipmentDescription"`
+	// Type 遥信类型,默认1
+	Type int `json:"type"`
+	// ManualFlag 人工置入标志,0表示不可置数,1表示可置数,默认1
+	ManualFlag int `json:"manualFlag"`
+	// ComplementFlag 是否取反,0表示不取反,1表示取反,默认0
+	ComplementFlag int `json:"complementFlag"`
+	// TwoBitsFlag 双位遥信标志,0表示单遥信,1表示双位遥信,默认0
+	TwoBitsFlag int `json:"twoBitsFlag"`
+	// ControlFlag 遥控标志,0表示不可控,1表示可控,默认1
+	ControlFlag int `json:"controlFlag"`
+	// NormalValue 初始化/正常状态值,默认0
+	NormalValue int `json:"normalValue"`
+	// Glossary 术语关系配置
+	Glossary string `json:"glossary"`
+	// SoeRecordFlag 是否记录SOE:0-不记录；1-记录；默认1
+	SoeRecordFlag int `json:"soeRecordFlag"`
+	// DataSource 数据来源
+	DataSource string `json:"dataSource"`
+	// StatisticsFlag 日统计存储标志
+	StatisticsFlag int `json:"statisticsFlag"`
+	// Extend 扩展
+	Extend string `json:"extend"`
+	// BayName 所属间隔名称
+	BayName string `json:"bayName"`
+	// BayDescription 所属间隔描述
+	BayDescription string `json:"bayDescription"`
+	// DtValue 实时值
+	DtValue string `json:"dtValue"`
+	// DtQuality 实时质量码
+	DtQuality string `json:"dtQuality"`
+	// GlossaryName 术语名称
+	GlossaryName string `json:"glossaryName"`
+	// SourceType 0:采集;1:非采集
+	SourceType string `json:"sourceType"`
+	// UpdateTime 更新时间。时间戳字符串格式
+	UpdateTime string `json:"updateTime"`
 }

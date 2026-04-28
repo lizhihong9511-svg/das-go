@@ -8,6 +8,7 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
 	"git.utapp.cn/das-go/internal/das-config-server/service/common_config"
+	"git.utapp.cn/das-go/internal/das-config-server/service/dataquery"
 	"git.utapp.cn/das-go/internal/das-config-server/service/scada"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -185,4 +186,9 @@ func (service *service) MessageHistoryService() srv_interface.MessageHistoryServ
 
 func (service *service) HistoryOperateService() srv_interface.HistoryOperateService {
 	return NewHistoryOperateService(service)
+}
+
+// ------------------------数据查询相关-------------------------------
+func (service *service) DataQueryService() srv_interface.DataQueryService {
+	return dataquery.NewDataQueryService(service)
 }

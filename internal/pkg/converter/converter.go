@@ -40,6 +40,13 @@ func Int64Ptr(i int64) *int64 {
 	return &i
 }
 
+func Float64Value(v *float64) float64 {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
 // Int64Value 将 *int64 转换为 int64，nil 时返回 0
 func Int64Value(i *int64) int64 {
 	if i == nil {

@@ -37,3 +37,35 @@ const (
 	// HVDC_FLEXANA 柔直APP
 	HVDC_FLEXANA EquipmentTypeEnum = "HVDC_FLEXANA"
 )
+
+var allTypes = map[EquipmentTypeEnum]int{
+	TRANSFORMER:  10001,
+	NORMAL_LOAD:  10006,
+	BREAKER:      10007,
+	PHOTOVOLTAIC: 10012,
+	BIOGAS:       10013,
+	STORAGE:      10014,
+	CHARGING:     10017,
+	QYCOMMBOARD:  100002,
+	WIND:         10011,
+	SCU_APP:      100090,
+	HVDC_FLEXANA: 100118,
+}
+
+// GetEquipmentTypeLabel 获取设备类型枚举对应的数据库标签值
+func (e EquipmentTypeEnum) GetEquipmentTypeLabel() int {
+
+	if label, ok := allTypes[e]; ok {
+		return label
+	}
+	return 0
+}
+
+// GetAllEquipmentTypeLabels 获取所有设备类型枚举的标签值列表
+func GetAllEquipmentTypeLabels() []int {
+	labels := make([]int, 0, len(allTypes))
+	for _, t := range allTypes { // 相当于 stream()
+		labels = append(labels, t) // 相当于 map(getLabel)
+	}
+	return labels
+}

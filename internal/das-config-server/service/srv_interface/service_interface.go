@@ -96,6 +96,7 @@ type Service interface {
 	RadioAreaErrorService() RadioAreaErrorService
 	MessageHistoryService() MessageHistoryService
 	HistoryOperateService() HistoryOperateService
+	DataQueryService() DataQueryService
 }
 
 // EquipmentTypeService 设备类型服务接口

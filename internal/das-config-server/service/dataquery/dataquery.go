@@ -3,6 +3,7 @@ package dataquery
 import "git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 
 type dataQueryService struct {
+	dasConfigSrv srv_interface.Service
 }
 
 func (d *dataQueryService) OperationMonitoringService() srv_interface.OperationMonitoringService {
@@ -11,9 +12,11 @@ func (d *dataQueryService) OperationMonitoringService() srv_interface.OperationM
 }
 
 func (d *dataQueryService) RealtimeDataQueryService() srv_interface.RealtimeDataQueryService {
-	return newRealTimDataQueryService(d)
+	return newRealTimDataQueryService(d.dasConfigSrv)
 }
 
-func NewDataQueryService() srv_interface.DataQueryService {
-	return &dataQueryService{}
+func NewDataQueryService(srv srv_interface.Service) srv_interface.DataQueryService {
+	return &dataQueryService{
+		dasConfigSrv: srv,
+	}
 }

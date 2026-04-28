@@ -46,6 +46,8 @@ type RealtimeDataQueryService interface {
 	// GetRealTimeData 获取实时数据
 	GetRealTimeData(ctx context.Context, typeParam string, mridList string) (interface{}, error)
 
+	GetDtYxPage(ctx context.Context, dto *dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error)
+
 	// GetStatisticsData 获取统计数据
 	GetStatisticsData(ctx context.Context, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.StatisticsDataVO, error)
 
