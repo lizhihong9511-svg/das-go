@@ -41,6 +41,9 @@ type Factory interface {
 	AlarmCategoryConfigRepository() AlarmCategoryConfigRepository
 	MridTypeRepository() MridTypeRepository
 	AlarmTypeConfigRepository() AlarmTypeConfigRepository
+	SysSettingConfigRepository() SysSettingConfigRepository
+	MapInfoRepository() MapInfoRepository
+	RoleSubregionRepository() RoleSubregionRepository
 	BasicAlarmRepository() BasicAlarmRepository
 	HistoryAlarmRepository() HistoryAlarmRepository
 	RingAlarmRepository() RingAlarmRepository

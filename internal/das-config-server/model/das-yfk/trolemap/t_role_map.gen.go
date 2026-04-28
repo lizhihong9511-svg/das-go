@@ -4,7 +4,9 @@
 
 package trolemap
 
-import "database/sql"
+import (
+	"time"
+)
 
 const TableNameTRoleMap = "t_role_map"
 
@@ -25,17 +27,17 @@ type TRoleMap struct {
 	// Required: true
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false;comment:自增主键" json:"id,string" valid:"id"`
 	// 角色id
-	RoleID sql.NullInt64 `gorm:"column:role_id;comment:角色id" json:"roleID" valid:"roleID"`
+	RoleID int64 `gorm:"column:role_id;comment:角色id" json:"roleID" valid:"roleID"`
 	// 角色名
-	RoleName sql.NullString `gorm:"column:role_name;comment:角色名" json:"roleName" valid:"roleName"`
+	RoleName string `gorm:"column:role_name;comment:角色名" json:"roleName" valid:"roleName"`
 	// 地图code
-	Adcode sql.NullString `gorm:"column:adcode;comment:地图code" json:"adcode" valid:"adcode"`
+	Adcode string `gorm:"column:adcode;comment:地图code" json:"adcode" valid:"adcode"`
 	// 地图name
-	Adname sql.NullString `gorm:"column:adname;comment:地图name" json:"adname" valid:"adname"`
+	Adname string `gorm:"column:adname;comment:地图name" json:"adname" valid:"adname"`
 	// 创建人
-	CreateUser sql.NullString `gorm:"column:create_user;comment:创建人" json:"createUser" valid:"createUser"`
+	CreateUser string `gorm:"column:create_user;comment:创建人" json:"createUser" valid:"createUser"`
 	// 创建时间
-	CreateTime sql.NullTime `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
+	CreateTime time.Time `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
 }
 
 // TableName TRoleMap's table name

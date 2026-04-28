@@ -46,12 +46,16 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationyxalarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tmapinfo"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolemap"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayctype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxtype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyssetting"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 )
@@ -85,6 +89,11 @@ type Service interface {
 	ElectricityUserTypeService() ElectricityUserTypeService
 	PowerAreaTypeService() PowerAreaTypeService
 	EquipmentClassService() EquipmentClassService
+	AlarmLevelConfigService() AlarmLevelConfigService
+	AlarmCategoryConfigService() AlarmCategoryConfigService
+	SysSettingConfigService() SysSettingConfigService
+	MapInfoService() MapInfoService
+	RoleSubregionService() RoleSubregionService
 	BasicAlarmService() BasicAlarmService
 	HistoryAlarmService() HistoryAlarmService
 	RingAlarmService() RingAlarmService
@@ -436,6 +445,35 @@ type AlarmCategoryConfigService interface {
 	ListAlarmCategoryByCategory(context *gin.Context, category string) ([]*common_config.CategoryVO, error)
 	UpdateWebUseFlag(context *gin.Context, dto common_config.UpdateAlarmCategoryWebUserFlagDTO) (bool, error)
 	UpdateCUseFlag(context *gin.Context, dto common_config.UpdateAlarmCategoryClientUserFlagDTO) (bool, error)
+}
+
+// SysSettingConfigService 系统设置配置服务接口
+type SysSettingConfigService interface {
+	Add(context *gin.Context, setting tsyssetting.TSysSetting) (bool, error)
+	Update(context *gin.Context, setting tsyssetting.TSysSetting) (bool, error)
+	Delete(context *gin.Context, dto common_config.SettingDeleteByIdDTO) (bool, error)
+	BatchDelete(context *gin.Context, dto common_config.SettingDeleteByIdDTO) (bool, error)
+	Page(context *gin.Context, dto common_config.SettingPageDTO) ([]*tsyssetting.TSysSetting, int, error)
+	ListGroups(context *gin.Context) ([]*string, error)
+}
+
+// MapInfoService 地图信息配置服务接口
+type MapInfoService interface {
+	Add(context *gin.Context, info tmapinfo.TMapInfo) (bool, error)
+	Update(context *gin.Context, info tmapinfo.TMapInfo) (bool, error)
+	Delete(context *gin.Context, acode string) (bool, error)
+	GeoJson(context *gin.Context, code string) (*tmapinfo.TMapInfo, error)
+	List(context *gin.Context) ([]*tmapinfo.TMapInfo, error)
+}
+
+// RoleSubregionService 角色子区域服务接口
+type RoleSubregionService interface {
+	Add(context *gin.Context, dto common_config.RoleSubregionDTO) (bool, error)
+	List(context *gin.Context, id string) ([]*trolesubregion.TRoleSubregion, error)
+	SubregionByRoleIds(context *gin.Context, dto common_config.RolesDTO) (common_config.RoleSubregionVO, error)
+	GetRoleList(context *gin.Context, dto common_config.RolesDTO) ([]*int64, error)
+	AddRoleMap(context *gin.Context, dto common_config.RoleMapDTO) (bool, error)
+	GetRoleMapList(context *gin.Context, dto common_config.RolesDTO) ([]*trolemap.TRoleMap, error)
 }
 
 // BasicAlarmService 基础告警服务接口

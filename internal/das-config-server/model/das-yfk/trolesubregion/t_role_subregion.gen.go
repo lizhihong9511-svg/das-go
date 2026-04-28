@@ -26,15 +26,15 @@ type TRoleSubregion struct {
 	// Required: true
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id,string" valid:"id"`
 	// Required: true
-	RoleID   int64          `gorm:"column:role_id;not null" json:"roleID,string" valid:"roleID"`
-	RoleName sql.NullString `gorm:"column:role_name" json:"roleName" valid:"roleName"`
+	RoleID   int64  `gorm:"column:role_id;not null" json:"roleID,string" valid:"roleID"`
+	RoleName string `gorm:"column:role_name" json:"roleName" valid:"roleName"`
 	// Required: true
-	SubregionMrid string         `gorm:"column:subregion_mrid;not null" json:"subregionMrid" valid:"subregionMrid"`
-	SubregionName sql.NullString `gorm:"column:subregion_name" json:"subregionName" valid:"subregionName"`
-	RegionMrid    sql.NullString `gorm:"column:region_mrid" json:"regionMrid" valid:"regionMrid"`
-	RegionName    sql.NullString `gorm:"column:region_name" json:"regionName" valid:"regionName"`
-	CreateUser    sql.NullString `gorm:"column:create_user" json:"createUser" valid:"createUser"`
-	CreateTime    sql.NullTime   `gorm:"column:create_time;autoCreateTime;<-:create" json:"createTime" valid:"createTime"`
+	SubregionMrid string       `gorm:"column:subregion_mrid;not null" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionName string       `gorm:"column:subregion_name" json:"subregionName" valid:"subregionName"`
+	RegionMrid    string       `gorm:"column:region_mrid" json:"regionMrid" valid:"regionMrid"`
+	RegionName    string       `gorm:"column:region_name" json:"regionName" valid:"regionName"`
+	CreateUser    string       `gorm:"column:create_user" json:"createUser" valid:"createUser"`
+	CreateTime    sql.NullTime `gorm:"column:create_time;autoCreateTime;<-:create" json:"createTime" valid:"createTime"`
 }
 
 // TableName TRoleSubregion's table name

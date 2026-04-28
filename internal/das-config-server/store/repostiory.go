@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
+	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
@@ -17,9 +18,13 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tmapinfo"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolemap"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyssetting"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
@@ -370,6 +375,33 @@ type MridTypeRepository interface {
 
 type AlarmTypeConfigRepository interface {
 	List(c *gin.Context) ([]*tbasealarmtype.TBaseAlarmType, error)
+}
+
+type SysSettingConfigRepository interface {
+	Add(c *gin.Context, setting tsyssetting.TSysSetting) (bool, error)
+	Update(c *gin.Context, setting tsyssetting.TSysSetting) (bool, error)
+	Delete(c *gin.Context, code string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	Page(c *gin.Context, dto common_config.SettingPageDTO) ([]*tsyssetting.TSysSetting, int, error)
+	ListGroups(c *gin.Context) ([]*tsyssetting.TSysSetting, error)
+}
+
+type MapInfoRepository interface {
+	Add(c *gin.Context, info tmapinfo.TMapInfo) (bool, error)
+	Update(c *gin.Context, info tmapinfo.TMapInfo) (bool, error)
+	Delete(c *gin.Context, adcode string) (bool, error)
+	GeoJson(c *gin.Context, code string) (*tmapinfo.TMapInfo, error)
+	List(c *gin.Context) ([]*tmapinfo.TMapInfo, error)
+}
+
+type RoleSubregionRepository interface {
+	DeleteByRoleId(c *gin.Context, id int64) (bool, error)
+	BatchCreate(c *gin.Context, subregions []*trolesubregion.TRoleSubregion) (bool, error)
+	List(c *gin.Context, id int64) ([]*trolesubregion.TRoleSubregion, error)
+	GetRoleList(c *gin.Context, ids []int64, mrid string) ([]*int64, error)
+	DeleteMapByRoleId(c *gin.Context, id int64) (bool, error)
+	CreateMap(c *gin.Context, t *trolemap.TRoleMap) (bool, error)
+	GetRoleMapList(c *gin.Context, roles []int64) ([]*trolemap.TRoleMap, error)
 }
 
 // -----原告警服务相关----------

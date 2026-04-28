@@ -165,6 +165,15 @@ func (ds *datastore) MridTypeRepository() store.MridTypeRepository {
 func (ds *datastore) AlarmTypeConfigRepository() store.AlarmTypeConfigRepository {
 	return NewAlarmTypeConfigRepository(ds)
 }
+func (ds *datastore) SysSettingConfigRepository() store.SysSettingConfigRepository {
+	return NewSysSettingConfigRepository(ds)
+}
+func (ds *datastore) MapInfoRepository() store.MapInfoRepository {
+	return NewMapInfoRepository(ds)
+}
+func (ds *datastore) RoleSubregionRepository() store.RoleSubregionRepository {
+	return NewRoleSubregionRepository(ds)
+}
 
 func (ds *datastore) BasicAlarmRepository() store.BasicAlarmRepository {
 	return NewBasicAlarmRepository(ds)
