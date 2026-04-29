@@ -4,8 +4,6 @@
 
 package tscadayx
 
-import "database/sql"
-
 const TableNameTScadaYx = "t_scada_yx"
 
 const (
@@ -41,7 +39,7 @@ type TScadaYx struct {
 	// Required: true
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:点唯一标识" json:"mrid" valid:"mrid"`
 	// 点名称前缀
-	Prefix sql.NullString `gorm:"column:prefix;comment:点名称前缀" json:"prefix" valid:"prefix"`
+	Prefix string `gorm:"column:prefix;comment:点名称前缀" json:"prefix" valid:"prefix"`
 	// 点名
 	// Required: true
 	Name string `gorm:"column:name;not null;comment:点名" json:"name" valid:"name"`
@@ -52,41 +50,41 @@ type TScadaYx struct {
 	// Required: true
 	StationMrid string `gorm:"column:station_mrid;not null;uniqueIndex:idx_t_scada_yx_station_mrid,priority:1;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
 	// 所属设备
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_yx_equipment_mrid,priority:1;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid string `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_yx_equipment_mrid,priority:1;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 遥信类型,t_scada_yx_type(id)
-	Type sql.NullInt64 `gorm:"column:type;default:1;comment:遥信类型,t_scada_yx_type(id)" json:"type" valid:"type"`
+	Type *int64 `gorm:"column:type;default:1;comment:遥信类型,t_scada_yx_type(id)" json:"type" valid:"type"`
 	// 人工置数标志,0表示不可置数,1表示可置数,默认1
-	ManualFlag sql.NullInt64 `gorm:"column:manual_flag;default:1;comment:人工置数标志,0表示不可置数,1表示可置数,默认1" json:"manualFlag" valid:"manualFlag"`
+	ManualFlag *int64 `gorm:"column:manual_flag;default:1;comment:人工置数标志,0表示不可置数,1表示可置数,默认1" json:"manualFlag" valid:"manualFlag"`
 	// 是否取反,0表示不取反,1表示取反,默认0
-	ComplementFlag sql.NullInt64 `gorm:"column:complement_flag;comment:是否取反,0表示不取反,1表示取反,默认0" json:"complementFlag" valid:"complementFlag"`
+	ComplementFlag *int64 `gorm:"column:complement_flag;comment:是否取反,0表示不取反,1表示取反,默认0" json:"complementFlag" valid:"complementFlag"`
 	// 双位遥信标志,0表示单遥信,1表示双位遥信,默认0
-	TwoBitsFlag sql.NullInt64 `gorm:"column:two_bits_flag;comment:双位遥信标志,0表示单遥信,1表示双位遥信,默认0" json:"twoBitsFlag" valid:"twoBitsFlag"`
+	TwoBitsFlag *int64 `gorm:"column:two_bits_flag;comment:双位遥信标志,0表示单遥信,1表示双位遥信,默认0" json:"twoBitsFlag" valid:"twoBitsFlag"`
 	// 遥控标志,0表示不可控,1表示可控,默认1
-	ControlFlag sql.NullInt64 `gorm:"column:control_flag;default:1;comment:遥控标志,0表示不可控,1表示可控,默认1" json:"controlFlag" valid:"controlFlag"`
+	ControlFlag *int64 `gorm:"column:control_flag;default:1;comment:遥控标志,0表示不可控,1表示可控,默认1" json:"controlFlag" valid:"controlFlag"`
 	// 初始化/正常状态值,默认0
 	// Required: true
 	NormalValue int32 `gorm:"column:normal_value;not null;comment:初始化/正常状态值,默认0" json:"normalValue" valid:"normalValue"`
 	// 术语关系配置
-	Glossary sql.NullString `gorm:"column:glossary;comment:术语关系配置" json:"glossary" valid:"glossary"`
+	Glossary string `gorm:"column:glossary;comment:术语关系配置" json:"glossary" valid:"glossary"`
 	// 是否记录SOE,0表示不记录,1表示记录,默认1
-	SoeRecordFlag sql.NullInt64 `gorm:"column:soe_record_flag;default:1;comment:是否记录SOE,0表示不记录,1表示记录,默认1" json:"soeRecordFlag" valid:"soeRecordFlag"`
+	SoeRecordFlag *int64 `gorm:"column:soe_record_flag;default:1;comment:是否记录SOE,0表示不记录,1表示记录,默认1" json:"soeRecordFlag" valid:"soeRecordFlag"`
 	// 数据来源,可能保留用来存储所属设备、厂站等
-	DataSource sql.NullString `gorm:"column:data_source;comment:数据来源,可能保留用来存储所属设备、厂站等" json:"dataSource" valid:"dataSource"`
-	Extend     sql.NullString `gorm:"column:extend" json:"extend" valid:"extend"`
+	DataSource string `gorm:"column:data_source;comment:数据来源,可能保留用来存储所属设备、厂站等" json:"dataSource" valid:"dataSource"`
+	Extend     string `gorm:"column:extend" json:"extend" valid:"extend"`
 	// 日统计存储标志,0:不统计,1:统计
-	StatisticsFlag sql.NullInt64 `gorm:"column:statistics_flag;comment:日统计存储标志,0:不统计,1:统计" json:"statisticsFlag" valid:"statisticsFlag"`
+	StatisticsFlag *int64 `gorm:"column:statistics_flag;comment:日统计存储标志,0:不统计,1:统计" json:"statisticsFlag" valid:"statisticsFlag"`
 	// 0:采集;1:非采集
-	SourceType sql.NullInt64 `gorm:"column:source_type;comment:0:采集;1:非采集" json:"sourceType" valid:"sourceType"`
+	SourceType *int64 `gorm:"column:source_type;comment:0:采集;1:非采集" json:"sourceType" valid:"sourceType"`
 	// 告警无复归标志
-	AlarmNoResetFlag sql.NullInt64 `gorm:"column:alarm_no_reset_flag;comment:告警无复归标志" json:"alarmNoResetFlag" valid:"alarmNoResetFlag"`
+	AlarmNoResetFlag *int64 `gorm:"column:alarm_no_reset_flag;comment:告警无复归标志" json:"alarmNoResetFlag" valid:"alarmNoResetFlag"`
 	// 告警延迟复归时间(秒)
-	AlarmDelayResetTime sql.NullInt64 `gorm:"column:alarm_delay_reset_time;default:60;comment:告警延迟复归时间(秒)" json:"alarmDelayResetTime" valid:"alarmDelayResetTime"`
+	AlarmDelayResetTime *int64 `gorm:"column:alarm_delay_reset_time;default:60;comment:告警延迟复归时间(秒)" json:"alarmDelayResetTime" valid:"alarmDelayResetTime"`
 	// 索引值
-	ModelIndex sql.NullInt64 `gorm:"column:model_index;comment:索引值" json:"modelIndex" valid:"modelIndex"`
+	ModelIndex *int64 `gorm:"column:model_index;comment:索引值" json:"modelIndex" valid:"modelIndex"`
 	// 属性名
-	ProAttr sql.NullString `gorm:"column:pro_attr;comment:属性名" json:"proAttr" valid:"proAttr"`
+	ProAttr string `gorm:"column:pro_attr;comment:属性名" json:"proAttr" valid:"proAttr"`
 	// 属性名称
-	ProAttrName sql.NullString `gorm:"column:pro_attr_name;comment:属性名称" json:"proAttrName" valid:"proAttrName"`
+	ProAttrName string `gorm:"column:pro_attr_name;comment:属性名称" json:"proAttrName" valid:"proAttrName"`
 }
 
 // TableName TScadaYx's table name

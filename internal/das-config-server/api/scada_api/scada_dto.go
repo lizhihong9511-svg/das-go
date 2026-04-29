@@ -1,5 +1,10 @@
 package scada_api
 
+import (
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
+)
+
 // ScadaYcTypeDTO 新增和修改遥测量测类型对象
 type ScadaYcTypeDTO struct {
 	ID               *int64 `json:"id" form:"id"`                             // 唯一标识
@@ -47,4 +52,53 @@ type ScadaYkTypeDto struct {
 type AlarmGlossaryDto struct {
 	Value int64  `json:"value" form:"value"`
 	Term  string `json:"term" form:"term"`
+}
+
+type TmpRedisDTO struct {
+	Time    int64  `json:"time" form:"time"`
+	Version int64  `json:"version" form:"version"`
+	Type    string `json:"type" form:"type"`
+}
+
+type BatchUpdateMarkYXDTO struct {
+	MarkPrefix         bool `json:"markPrefix" form:"markPrefix"`                 //勾选框--前缀
+	MarkStationMrid    bool `json:"markStationMrid" form:"markStationMrid"`       //勾选框--站址
+	MarkEquipmentMrid  bool `json:"markEquipmentMrid" form:"markEquipmentMrid"`   //勾选框--设备
+	MarkType           bool `json:"markType" form:"markType"`                     //勾选框--类型
+	MarkComplementFlag bool `json:"markComplementFlag" form:"markComplementFlag"` //勾选框--补码标志
+	MarkControlFlag    bool `json:"markControlFlag" form:"markControlFlag"`       //勾选框--控制标志
+	MarkStatisticsFlag bool `json:"markStatisticsFlag" form:"markStatisticsFlag"` //勾选框--统计标志
+	MarkManualFlag     bool `json:"markManualFlag" form:"markManualFlag"`         //勾选框--手动标志
+	MarkSoeRecordFlag  bool `json:"markSoeRecordFlag" form:"markSoeRecordFlag"`   //勾选框--SOE记录标志
+	MarkNormalValue    bool `json:"markNormalValue" form:"markNormalValue"`       //勾选框--正常值标志
+}
+
+type BatchUpdateMarkYXAlarmDTO struct {
+	MarkAlarmDelay      bool `json:"markAlarmDelay" form:"markAlarmDelay"`           //勾选框--报警延时
+	MarkForbitTime      bool `json:"markForbitTime" form:"markForbitTime"`           //勾选框--抑制时长
+	MarkJoinFlag        bool `json:"markJoinFlag" form:"markJoinFlag"`               //勾选框--报警关联
+	MarkD01to10AlarmCfg bool `json:"markD01to10AlarmCfg" form:"markD01to10AlarmCfg"` //勾选框--D01to10报警配置
+}
+
+type BatchUpdateYXDTO struct {
+	MridList                  []string                     `json:"mridList" form:"mridList"`
+	Yx                        *tscadayx.TScadaYx           `json:"yx" form:"yx"`
+	StationMrid               string                       `json:"stationMrid" form:"stationMrid"`
+	BatchUpdateMarkYXDTO      *BatchUpdateMarkYXDTO        `json:"batchUpdateMarkYXDTO" form:"batchUpdateMarkYXDTO"`
+	AlarmSwitch               bool                         `json:"alarmSwitch" form:"alarmSwitch"`
+	YxAlarm                   *tscadayxalarm.TScadaYxAlarm `json:"yxAlarm" form:"yxAlarm"`
+	BatchUpdateMarkYXAlarmDTO *BatchUpdateMarkYXAlarmDTO   `json:"batchUpdateMarkYXAlarmDTO" form:"batchUpdateMarkYXAlarmDTO"`
+}
+
+type ScadaYxPageQueryDTO struct {
+	Page          *int64 `json:"page" form:"page"`
+	Rows          *int64 `json:"rows" form:"rows"`
+	StationMrid   string `json:"stationMrid" form:"stationMrid"`
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
+	Type          *int64 `json:"type" form:"type"`
+	EquipmentName string `json:"equipmentName" form:"equipmentName"`
+	SourceType    *int64 `json:"sourceType" form:"sourceType"`
+	FeederMrid    string `json:"feederMrid" form:"feederMrid"`
+	RadioAreaMrid string `json:"radioAreaMrid" form:"radioAreaMrid"`
+	Keyword       string `json:"keyword" form:"keyword"`
 }

@@ -171,6 +171,19 @@ func (ds *datastore) SysSettingConfigRepository() store.SysSettingConfigReposito
 func (ds *datastore) MapInfoRepository() store.MapInfoRepository {
 	return NewMapInfoRepository(ds)
 }
+
+/*--------------------------SCADA相关---------------------------*/
+
+func (ds *datastore) ScadaYxRepository() store.ScadaYxRepository {
+	return NewScadaYxRepository(ds)
+}
+func (ds *datastore) ScadaYxAlarmRepository() store.ScadaYxAlarmRepository {
+	return NewScadaYxAlarmRepository(ds)
+}
+
+func (ds *datastore) SysTableRepository() store.SysTableRepository {
+	return NewSysTableRepository(ds)
+}
 func (ds *datastore) RoleSubregionRepository() store.RoleSubregionRepository {
 	return NewRoleSubregionRepository(ds)
 }

@@ -4,8 +4,6 @@
 
 package tscadayxalarm
 
-import "database/sql"
-
 const TableNameTScadaYxAlarm = "t_scada_yx_alarm"
 
 const (
@@ -42,11 +40,11 @@ type TScadaYxAlarm struct {
 	// Required: true
 	JoinFlag int32 `gorm:"column:join_flag;not null;comment:联动触发标志,0不启动,1为启用, 缺省为0" json:"joinFlag" valid:"joinFlag"`
 	// 拓展字段
-	Extend sql.NullString `gorm:"column:extend;comment:拓展字段" json:"extend" valid:"extend"`
+	Extend string `gorm:"column:extend;comment:拓展字段" json:"extend" valid:"extend"`
 	// 告警详情类型,0是无、1是图形文件、2是照片
-	DetailType sql.NullInt64 `gorm:"column:detail_type;comment:告警详情类型,0是无、1是图形文件、2是照片" json:"detailType" valid:"detailType"`
+	DetailType *int64 `gorm:"column:detail_type;comment:告警详情类型,0是无、1是图形文件、2是照片" json:"detailType" valid:"detailType"`
 	// 详情内容,如果是图形文件,则存图形文件名,其他两个类型为空
-	DetailContent sql.NullString `gorm:"column:detail_content;comment:详情内容,如果是图形文件,则存图形文件名,其他两个类型为空" json:"detailContent" valid:"detailContent"`
+	DetailContent string `gorm:"column:detail_content;comment:详情内容,如果是图形文件,则存图形文件名,其他两个类型为空" json:"detailContent" valid:"detailContent"`
 }
 
 // TableName TScadaYxAlarm's table name

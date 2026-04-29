@@ -53,6 +53,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayctype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyssetting"
@@ -82,6 +83,8 @@ type Service interface {
 	ScadaYcGlossaryService() ScadaYcGlossaryService
 	ScadaYxGlossaryService() ScadaYxGlossaryService
 	ScadaYkGlossaryService() ScadaYkGlossaryService
+	ScadaYxService() ScadaYxService
+	BaseScadaService() BaseScadaService
 	SubregionTypeService() SubregionTypeService
 	StationTypeService() StationTypeService
 	FeederTypeService() FeederTypeService
@@ -463,6 +466,26 @@ type MapInfoService interface {
 	Delete(context *gin.Context, acode string) (bool, error)
 	GeoJson(context *gin.Context, code string) (*tmapinfo.TMapInfo, error)
 	List(context *gin.Context) ([]*tmapinfo.TMapInfo, error)
+}
+
+// ScadaYxService 遥信服务接口
+type ScadaYxService interface {
+	Add(context *gin.Context, yx tscadayx.TScadaYx) (bool, error)
+	Update(context *gin.Context, yx tscadayx.TScadaYx) (bool, error)
+	BatchUpdateDeploy(context *gin.Context, yxdto scada_api.BatchUpdateYXDTO) (bool, error)
+	Delete(context *gin.Context, mrids string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	Page(context *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YxPageVO, int, error)
+	FindByMrid(context *gin.Context, mrids string) (*scada_api.YxPageVO, error)
+	QueryList(context *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
+}
+
+type BaseScadaService interface {
+	SetSaveOrUpdateTmpRedis(context *gin.Context, mrids []string, operation, key, tableName string)
+	SetDelTmpRedis(context *gin.Context, mrids []string, key, tableName string)
+	SetStringSaveOrUpdateTmpRedis(context *gin.Context, mrid, operation, key, tableName string)
+	SetStringDelTmpRedis(context *gin.Context, mrid, key, tableName string)
+	SetAlarmTmpRedis(context *gin.Context, mrids []string, operation, key, tableName string)
 }
 
 // RoleSubregionService 角色子区域服务接口

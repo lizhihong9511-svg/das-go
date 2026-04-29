@@ -85,6 +85,8 @@ func (service *service) PowerAreaService() srv_interface.PowerAreaService {
 	return newPowerAreaService(service)
 }
 
+/**------------------------SCADA相关-------------------------------*/
+
 func (service *service) ScadaYcTypeService() srv_interface.ScadaYcTypeService {
 	return scada.NewScadaYcTypeService(service)
 }
@@ -108,19 +110,26 @@ func (service *service) ScadaYkGlossaryService() srv_interface.ScadaYkGlossarySe
 	return scada.NewScadaYkGlossaryService(service)
 }
 
+func (service *service) ScadaYxService() srv_interface.ScadaYxService {
+	return scada.NewScadaYxService(service)
+}
+func (service *service) BaseScadaService() srv_interface.BaseScadaService {
+	return scada.NewBaseScadaService(service)
+}
 func (service *service) SubregionTypeService() srv_interface.SubregionTypeService {
 	return baseType.NewSubregionTypeService(service)
 }
 func (service *service) StationTypeService() srv_interface.StationTypeService {
 	return baseType.NewStationTypeService(service)
 }
+
 func (service *service) FeederTypeService() srv_interface.FeederTypeService {
 	return baseType.NewFeederTypeService(service)
 }
-
 func (service *service) RadioAreaTypeService() srv_interface.RadioAreaTypeService {
 	return baseType.NewRadioAreaTypeService(service)
 }
+
 func (service *service) ElectricityUserTypeService() srv_interface.ElectricityUserTypeService {
 	return baseType.NewElectricityUserTypeService(service)
 }
@@ -129,11 +138,11 @@ func (service *service) PowerAreaTypeService() srv_interface.PowerAreaTypeServic
 	return baseType.NewPowerAreaTypeService(service)
 }
 
+/*------------------------公共配置相关-------------------------------*/
+
 func (service *service) EquipmentClassService() srv_interface.EquipmentClassService {
 	return baseType.NewEquipmentClassService(service)
 }
-
-/*------------------------公共配置相关-------------------------------*/
 
 func (service *service) AlarmLevelConfigService() srv_interface.AlarmLevelConfigService {
 	return common_config.NewAlarmLevelConfigService(service)
@@ -142,7 +151,6 @@ func (service *service) AlarmLevelConfigService() srv_interface.AlarmLevelConfig
 func (service *service) AlarmCategoryConfigService() srv_interface.AlarmCategoryConfigService {
 	return common_config.NewAlarmCategoryConfigService(service)
 }
-
 func (service *service) SysSettingConfigService() srv_interface.SysSettingConfigService {
 	return common_config.NewSysSettingConfigService(service)
 }
