@@ -23,8 +23,11 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyssetting"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsystable"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
@@ -75,6 +78,7 @@ type EquipmentRepository interface {
 	GetOneByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) (*tbaseequipment.TBaseEquipment, error)
 	GetListByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) ([]*tbaseequipment.TBaseEquipment, error)
 	GetEquipmentAndTypeList(c *gin.Context, mrid string) ([]*electricity_user.NewEnergyInfo, error)
+	ListVO(c *gin.Context, mrid string) (*equipment.EquipmentPageVO, error)
 }
 
 type EquipmentTypeRepository interface {
@@ -392,6 +396,31 @@ type MapInfoRepository interface {
 	Delete(c *gin.Context, adcode string) (bool, error)
 	GeoJson(c *gin.Context, code string) (*tmapinfo.TMapInfo, error)
 	List(c *gin.Context) ([]*tmapinfo.TMapInfo, error)
+}
+
+type ScadaYxRepository interface {
+	Add(c *gin.Context, yx tscadayx.TScadaYx) (bool, error)
+	Update(c *gin.Context, yx tscadayx.TScadaYx) (bool, error)
+	UpdateByMrids(c *gin.Context, yxdto scada_api.BatchUpdateYXDTO) (bool, error)
+	Delete(c *gin.Context, mrids string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	Page(c *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YxPageVO, int, error)
+	FindByMrid(c *gin.Context, mrids string) (*scada_api.YxPageVO, error)
+	QueryList(c *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
+}
+
+type ScadaYxAlarmRepository interface {
+	Update(c *gin.Context, yxAlarm tscadayxalarm.TScadaYxAlarm) (bool, error)
+	ListMridsByMrids(c *gin.Context, mrids []string) ([]string, error)
+	SaveBatch(c *gin.Context, list []*tscadayxalarm.TScadaYxAlarm) (bool, error)
+	DeleteByMrids(c *gin.Context, mrids []string) (bool, error)
+	UpdateByMrids(c *gin.Context, mrids []string, alarm *tscadayxalarm.TScadaYxAlarm, mark *scada_api.BatchUpdateMarkYXAlarmDTO) (bool, error)
+	DeleteByMrid(c *gin.Context, mrids string) (bool, error)
+}
+
+type SysTableRepository interface {
+	GetById(table string) (*tsystable.TSysTable, error)
+	Publish(table string) (bool, error)
 }
 
 type RoleSubregionRepository interface {

@@ -43,6 +43,11 @@ type Factory interface {
 	AlarmTypeConfigRepository() AlarmTypeConfigRepository
 	SysSettingConfigRepository() SysSettingConfigRepository
 	MapInfoRepository() MapInfoRepository
+
+	ScadaYxRepository() ScadaYxRepository
+	ScadaYxAlarmRepository() ScadaYxAlarmRepository
+	SysTableRepository() SysTableRepository
+
 	RoleSubregionRepository() RoleSubregionRepository
 	BasicAlarmRepository() BasicAlarmRepository
 	HistoryAlarmRepository() HistoryAlarmRepository

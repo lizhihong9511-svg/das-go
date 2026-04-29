@@ -1,0 +1,233 @@
+package database
+
+import (
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
+	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+type scadaYxRepository struct {
+	db *gorm.DB
+}
+
+func NewScadaYxRepository(ds *datastore) store.ScadaYxRepository {
+	return &scadaYxRepository{
+		db: ds.db,
+	}
+}
+
+func (r *scadaYxRepository) Add(c *gin.Context, yx tscadayx.TScadaYx) (bool, error) {
+	var count int64
+	if err := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid = ?", yx.Mrid).Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return false, errors.New("mrid重复！")
+	}
+	if err := r.db.WithContext(c).Create(&yx).Error; err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *scadaYxRepository) Update(c *gin.Context, yx tscadayx.TScadaYx) (bool, error) {
+	res := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid = ?", yx.Mrid).Updates(yx)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return true, nil
+}
+
+func (r *scadaYxRepository) UpdateByMrids(c *gin.Context, yxdto scada_api.BatchUpdateYXDTO) (bool, error) {
+	if len(yxdto.MridList) == 0 || yxdto.Yx == nil || yxdto.BatchUpdateMarkYXDTO == nil {
+		return false, errors.New("参数不完整")
+	}
+	yx := yxdto.Yx
+	mark := yxdto.BatchUpdateMarkYXDTO
+
+	// 开始构建 GORM 更新
+	db := r.db.WithContext(c).Table("t_scada_yx").Where("mrid IN (?)", yxdto.MridList)
+
+	// 动态 eq 条件
+	if yxdto.StationMrid != "" {
+		db = db.Where("station_mrid = ?", yxdto.StationMrid)
+	}
+
+	// 用于判断是否有需要更新的字段
+	hasUpdate := false
+
+	// 动态 set （根据 mark 标记）
+	if mark.MarkPrefix {
+		db = db.Update("prefix", yx.Prefix)
+		hasUpdate = true
+	}
+	if mark.MarkStationMrid {
+		db = db.Update("station_mrid", yx.StationMrid)
+		hasUpdate = true
+	}
+	if mark.MarkEquipmentMrid {
+		db = db.Update("equipment_mrid", yx.EquipmentMrid)
+		hasUpdate = true
+	}
+	if mark.MarkType {
+		db = db.Update("type", yx.Type)
+		hasUpdate = true
+	}
+	if mark.MarkComplementFlag {
+		db = db.Update("complement_flag", yx.ComplementFlag)
+		hasUpdate = true
+	}
+	if mark.MarkControlFlag {
+		db = db.Update("control_flag", yx.ControlFlag)
+		hasUpdate = true
+	}
+	if mark.MarkStatisticsFlag {
+		db = db.Update("statistics_flag", yx.StatisticsFlag)
+		hasUpdate = true
+	}
+	if mark.MarkManualFlag {
+		db = db.Update("manual_flag", yx.ManualFlag)
+		hasUpdate = true
+	}
+	if mark.MarkSoeRecordFlag {
+		db = db.Update("soe_record_flag", yx.SoeRecordFlag)
+		hasUpdate = true
+	}
+	if mark.MarkNormalValue {
+		db = db.Update("normal_value", yx.NormalValue)
+		hasUpdate = true
+	}
+
+	// 没有需要更新的字段，直接返回（等价Java判空）
+	if !hasUpdate {
+		return true, nil
+	}
+
+	// 执行更新
+	result := db.UpdateColumns(nil) // 这里必须用 Updates 才会批量生效
+	if result.Error != nil {
+		return false, result.Error
+	}
+
+	return true, nil
+}
+
+func (r *scadaYxRepository) Delete(c *gin.Context, mrids string) (bool, error) {
+	var count int64
+	if err := r.db.WithContext(c).Model(&tscadayk.TScadaYk{}).Where("associate_mrid = ?", mrids).Where("associate_mrid_type = ?", scada_api.POINT_YX.GetCode()).Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return false, errors.New("存在关联【遥控点】数据")
+	}
+	if err := r.db.WithContext(c).Model(&tscadaset.TScadaSet{}).Where("associate_mrid = ?", mrids).Where("associate_mrid_type = ?", scada_api.POINT_YX.GetCode()).Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return false, errors.New("存在关联【设置点】数据")
+	}
+	result := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid = ?", mrids).Delete(&tscadayx.TScadaYx{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *scadaYxRepository) BatchDelete(c *gin.Context, list []string) (bool, error) {
+	var count int64
+	if err := r.db.WithContext(c).Model(&tscadayk.TScadaYk{}).Where("associate_mrid IN ?", list).Where("associate_mrid_type = ?", scada_api.POINT_YX.GetCode()).Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return false, errors.New("存在关联【遥控点】数据")
+	}
+	if err := r.db.WithContext(c).Model(&tscadaset.TScadaSet{}).Where("associate_mrid IN ?", list).Where("associate_mrid_type = ?", scada_api.POINT_YX.GetCode()).Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return false, errors.New("存在关联【设置点】数据")
+	}
+	result := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid IN ?", list).Delete(&tscadayx.TScadaYx{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *scadaYxRepository) Page(c *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YxPageVO, int, error) {
+	db := r.db.WithContext(c).Table("t_scada_yx AS yx").
+		Select("yx.*, equipment.name AS equipment_name").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON yx.equipment_mrid = equipment.mrid")
+
+	if dto.StationMrid != "" {
+		db = db.Where("yx.station_mrid = ?", dto.StationMrid)
+	}
+	if dto.EquipmentMrid != "" {
+		db = db.Where("yx.equipment_mrid = ?", dto.EquipmentMrid)
+	}
+	if dto.Type != nil {
+		db = db.Where("yx.type = ?", *dto.Type)
+	}
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		db = db.Where("yx.mrid LIKE ? OR yx.name LIKE ?", keyword, keyword)
+	}
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	page := int64(1)
+	rows := int64(10)
+	if dto.Page != nil && *dto.Page > 0 {
+		page = *dto.Page
+	}
+	if dto.Rows != nil && *dto.Rows > 0 {
+		rows = *dto.Rows
+	}
+	offset := (page - 1) * rows
+
+	var results []*scada_api.YxPageVO
+	if err := db.Order("yx.mrid DESC").
+		Limit(int(rows)).
+		Offset(int(offset)).
+		Scan(&results).Error; err != nil {
+		return nil, 0, err
+	}
+
+	return results, int(total), nil
+}
+
+func (r *scadaYxRepository) FindByMrid(c *gin.Context, mrids string) (*scada_api.YxPageVO, error) {
+	var result scada_api.YxPageVO
+	if err := r.db.WithContext(c).Table("t_scada_yx AS yx").
+		Select("yx.*, equipment.prefix AS equipment_prefix, equipment.name AS equipment_name, equipment.description AS equipment_description, station.description AS station_description, station.name AS station_name").
+		Joins("LEFT JOIN t_base_station AS station ON yx.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON yx.equipment_mrid = equipment.mrid").
+		Where("yx.mrid = ?", mrids).
+		Scan(&result).Error; err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+func (r *scadaYxRepository) QueryList(c *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error) {
+	var results []*scada_api.YxPageVO
+	query := r.db.WithContext(c).Table("t_scada_yx")
+	if mrid != "" {
+		query = query.Where("mrid = ?", mrid)
+	}
+	if typeNew != 0 {
+		query = query.Where("type = ?", typeNew)
+	}
+	if err := query.Find(&results).Error; err != nil {
+		return nil, err
+	}
+	return results, nil
+}

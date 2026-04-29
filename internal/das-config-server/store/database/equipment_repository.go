@@ -369,3 +369,36 @@ func (r *equipmentRepository) GetListByType(c *gin.Context, equipmentType *int64
 	}
 	return record, nil
 }
+
+func (r *equipmentRepository) ListVO(c *gin.Context, mrid string) (*equipment.EquipmentPageVO, error) {
+	var result equipment.EquipmentPageVO
+	db := r.db.WithContext(c).Table("t_base_equipment AS equipment").
+		Select(`equipment.*,
+			region.description AS regionDescription,
+			subregion.description AS subregionDescription,
+			bay.description AS bayDescription,
+			voltage_level.description AS voltageLevelDescription,
+			station.description AS stationDescription,
+			profession_type.description AS professionTypeDescription,
+			equipment_type.description AS equipmentTypeDescription,
+			(select id from t_base_equipment_class where id = equipment_type.equipment_class) AS equipment_class,
+			(select description from t_base_equipment_class where id = equipment_type.equipment_class) AS equipmentClassDescription,
+			equipment_area.name AS areaName`).
+		Joins("LEFT JOIN t_base_station AS station ON equipment.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_bay AS bay ON equipment.bay_mrid = bay.mrid").
+		Joins("LEFT JOIN t_base_region AS region ON equipment.region_mrid = region.mrid").
+		Joins("LEFT JOIN t_base_subregion AS subregion ON equipment.subregion_mrid = subregion.mrid").
+		Joins("LEFT JOIN t_base_voltage_level AS voltage_level ON equipment.voltage_level_mrid = voltage_level.mrid").
+		Joins("LEFT JOIN t_base_profession_type AS profession_type ON equipment.profession_type = profession_type.id").
+		Joins("LEFT JOIN t_base_equipment_type AS equipment_type ON equipment.equipment_type = equipment_type.id").
+		Joins("LEFT JOIN t_base_equipment_area AS equipment_area ON equipment.area_mrid = equipment_area.mrid")
+
+	if mrid != "" {
+		db = db.Where("equipment.mrid = ?", mrid)
+	}
+
+	if err := db.Scan(&result).Error; err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
