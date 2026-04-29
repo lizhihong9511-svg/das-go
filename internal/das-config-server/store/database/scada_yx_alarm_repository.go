@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -18,9 +19,28 @@ func NewScadaYxAlarmRepository(ds *datastore) store.ScadaYxAlarmRepository {
 	}
 }
 
+func (s scadaYxAlarmRepository) Add(c *gin.Context, alarm tscadayxalarm.TScadaYxAlarm) (bool, error) {
+	var count int64
+	if err := s.db.WithContext(c).Model(&tscadayxalarm.TScadaYxAlarm{}).
+		Where("mrid = ?", alarm.Mrid).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return false, errors.New("遥信告警配置信息:唯一标识重复！") // Changed from return false, "记录已存在"
+	}
+	if err := s.db.WithContext(c).Create(&alarm).Error; err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s scadaYxAlarmRepository) Update(c *gin.Context, yxAlarm tscadayxalarm.TScadaYxAlarm) (bool, error) {
-	//TODO implement me
-	panic("implement me")
+	res := s.db.WithContext(c).Model(&tscadayxalarm.TScadaYxAlarm{}).Where("mrid = ?", yxAlarm.Mrid).Updates(yxAlarm)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return true, nil
 }
 
 func (s scadaYxAlarmRepository) ListMridsByMrids(c *gin.Context, mrids []string) ([]string, error) {
@@ -87,4 +107,14 @@ func (s scadaYxAlarmRepository) UpdateByMrids(c *gin.Context, mrids []string, al
 		return false, err
 	}
 	return true, nil
+}
+
+func (s scadaYxAlarmRepository) GetById(c *gin.Context, mrids string) (*tscadayxalarm.TScadaYxAlarm, error) {
+	var result tscadayxalarm.TScadaYxAlarm
+	if err := s.db.WithContext(c).Model(&tscadayxalarm.TScadaYxAlarm{}).
+		Where("mrid = ?", mrids).
+		First(&result).Error; err != nil {
+		return nil, err
+	}
+	return &result, nil
 }

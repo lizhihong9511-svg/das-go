@@ -41,6 +41,7 @@ func initRouter(g *gin.Engine) {
 	scada.InstallScadaYkTypeRouter(g)
 	scada.InstallScadaYcGlossaryRouter(g)
 	scada.InstallScadaYxRouter(g)
+	scada.InstallScadaYxAlarmRouter(g)
 	baseType.InstallSubregionTypeRouter(g)
 	baseType.InstallStationTypeRouter(g)
 	baseType.InstallFeederTypeRouter(g)

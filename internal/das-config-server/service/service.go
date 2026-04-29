@@ -114,6 +114,9 @@ func (service *service) ScadaYkGlossaryService() srv_interface.ScadaYkGlossarySe
 func (service *service) ScadaYxService() srv_interface.ScadaYxService {
 	return scada.NewScadaYxService(service)
 }
+func (service *service) ScadaYxAlarmService() srv_interface.ScadaYxAlarmService {
+	return scada.NewScadaYxAlarmService(service)
+}
 func (service *service) BaseScadaService() srv_interface.BaseScadaService {
 	return scada.NewBaseScadaService(service)
 }

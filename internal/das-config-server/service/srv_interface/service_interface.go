@@ -54,6 +54,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyssetting"
@@ -84,6 +85,7 @@ type Service interface {
 	ScadaYxGlossaryService() ScadaYxGlossaryService
 	ScadaYkGlossaryService() ScadaYkGlossaryService
 	ScadaYxService() ScadaYxService
+	ScadaYxAlarmService() ScadaYxAlarmService
 	BaseScadaService() BaseScadaService
 	SubregionTypeService() SubregionTypeService
 	StationTypeService() StationTypeService
@@ -479,6 +481,14 @@ type ScadaYxService interface {
 	Page(context *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YxPageVO, int, error)
 	FindByMrid(context *gin.Context, mrids string) (*scada_api.YxPageVO, error)
 	QueryList(context *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
+}
+
+type ScadaYxAlarmService interface {
+	Add(context *gin.Context, alarm tscadayxalarm.TScadaYxAlarm) (bool, error)
+	Update(context *gin.Context, alarm tscadayxalarm.TScadaYxAlarm) (bool, error)
+	Delete(context *gin.Context, mrids string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	GetById(context *gin.Context, mrids string) (*tscadayxalarm.TScadaYxAlarm, error)
 }
 
 type BaseScadaService interface {
