@@ -3,11 +3,13 @@ package dataquery
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -27,7 +29,7 @@ type realtimeDataQueryService struct {
 }
 
 func newRealTimDataQueryService(srv srv_interface.Service) srv_interface.RealtimeDataQueryService {
-	redisCli, _ := datasource.GetRedisManager().GetClient("realtime")
+	redisCli, _ := datasource.GetRedisManager().GetClient("DB0")
 	return &realtimeDataQueryService{
 		dasConfigSrv: srv,
 		dataQuerySrv: srv.DataQueryService(),
@@ -79,9 +81,178 @@ func (r *realtimeDataQueryService) GetRealTimeData(ctx context.Context, typePara
 
 	return realTimeData, nil
 }
-func (r *realtimeDataQueryService) GetDtYxPage(ctx context.Context, dto *dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error) {
-	//TODO implement me
-	panic("implement me")
+func (r *realtimeDataQueryService) GetDtYxPage(ctx context.Context, dto *dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, int, error) {
+	var typeList []string
+	if dto.Types != "" {
+		typeList = strings.Split(dto.Types, ",")
+	}
+	var equipmentMrids []string
+	if dto.EquipmentMrids != "" {
+		equipmentMrids = strings.Split(dto.EquipmentMrids, ",")
+	}
+
+	list, total, err := r.dasConfigSrv.Store().ScadaYxRepository().Page2(ctx, dto.Page, dto.Rows, dto.StationMrid, equipmentMrids, typeList, dto.Keyword, dto.SourceType)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(list) == 0 {
+		return make([]*dataquery_api.YxPageVo, 0), 0, nil
+	}
+
+	ids := make([]string, 0, len(list))
+	for _, vo := range list {
+		ids = append(ids, DT_YX_KEY+vo.Mrid)
+	}
+
+	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	yxGlossaryMap, err := r.getYxGlossaryMap(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	for _, item := range list {
+		redisKey := DT_YX_KEY + item.Mrid
+		if data, exists := dtMap[redisKey]; exists && data != nil {
+			if valueStr, ok := data["value"]; ok {
+				item.DtValue = valueStr
+			}
+			if quality, ok := data["quality"]; ok {
+				item.DtQuality = quality
+			}
+			if timestamp, ok := data["time_stamp"]; ok {
+				item.UpdateTime = timestamp
+			}
+
+			var value *int
+			if item.DtValue != "" {
+				if v, err := strconv.Atoi(item.DtValue); err == nil {
+					value = &v
+				}
+			}
+
+			key := fmt.Sprintf("%d:%v", item.Type, value)
+			if glossaryName, ok := yxGlossaryMap[key]; ok {
+				item.GlossaryName = glossaryName
+			}
+		}
+	}
+	return list, total, nil
+}
+func (r *realtimeDataQueryService) GetDtYx(ctx context.Context, dto *dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error) {
+
+	var typeList []string
+	if dto.Types != "" {
+		typeList = strings.Split(dto.Types, ",")
+	}
+	var equipmentMrids []string
+	if dto.EquipmentMrids != "" {
+		equipmentMrids = strings.Split(dto.EquipmentMrids, ",")
+	}
+
+	list, err := r.dasConfigSrv.Store().ScadaYxRepository().List2(ctx, dto.StationMrid, equipmentMrids, typeList, dto.Keyword, dto.SourceType)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(list) == 0 {
+		return make([]*dataquery_api.YxPageVo, 0), nil
+	}
+
+	ids := make([]string, 0, len(list))
+	for _, vo := range list {
+		ids = append(ids, DT_YX_KEY+vo.Mrid)
+	}
+
+	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	yxGlossaryMap, err := r.getYxGlossaryMap(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, item := range list {
+		redisKey := DT_YX_KEY + item.Mrid
+		if data, exists := dtMap[redisKey]; exists && data != nil {
+			if valueStr, ok := data["value"]; ok {
+				item.DtValue = valueStr
+			}
+			if quality, ok := data["quality"]; ok {
+				item.DtQuality = quality
+			}
+			if timestamp, ok := data["time_stamp"]; ok {
+				item.UpdateTime = timestamp
+			}
+
+			var value *int
+			if item.DtValue != "" {
+				if v, err := strconv.Atoi(item.DtValue); err == nil {
+					value = &v
+				}
+			}
+
+			key := fmt.Sprintf("%d:%v", item.Type, value)
+			if glossaryName, ok := yxGlossaryMap[key]; ok {
+				item.GlossaryName = glossaryName
+			}
+		}
+	}
+	return list, nil
+}
+func (r *realtimeDataQueryService) GetDtCalcPage(ctx context.Context, page int, rows int, stationMrid string, bayMrids string, equipmentMrids string, evalTypes string, keyword string) ([]*dataquery_api.CalcPageVO, int, error) {
+	var evalTypeList []int32
+	if evalTypes != "" {
+		evalTypesArr := strings.Split(evalTypes, ",")
+		for _, et := range evalTypesArr {
+			if val, err := strconv.ParseInt(et, 10, 32); err == nil {
+				evalTypeList = append(evalTypeList, int32(val))
+			}
+		}
+	}
+
+	var equipmentMridList []string
+	if equipmentMrids != "" {
+		equipmentMridList = strings.Split(equipmentMrids, ",")
+	}
+
+	calcPageVos, total, err := r.dasConfigSrv.Store().CalculationRepository().Page2(ctx, converter.Int64Ptr(int64(page)), converter.Int64Ptr(int64(rows)), keyword, stationMrid, equipmentMridList, evalTypeList)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if len(calcPageVos) == 0 {
+		return make([]*dataquery_api.CalcPageVO, 0), 0, nil
+	}
+
+	ids := make([]string, 0, len(calcPageVos))
+	for _, vo := range calcPageVos {
+		ids = append(ids, DT_CALC_KEY+vo.Mrid)
+	}
+
+	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	for _, item := range calcPageVos {
+		redisKey := DT_CALC_KEY + item.Mrid
+		if data, exists := dtMap[redisKey]; exists && data != nil {
+			if valueStr, ok := data["value"]; ok {
+				item.DtValue = valueStr
+			}
+			if quality, ok := data["quality"]; ok {
+				item.DtQuality = quality
+			}
+		}
+	}
+
+	return calcPageVos, total, nil
 }
 
 func (r *realtimeDataQueryService) GetStatisticsData(ctx context.Context, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.StatisticsDataVO, error) {
@@ -512,7 +683,22 @@ func (r *realtimeDataQueryService) GetRangeDataFromRedis(ctx context.Context, st
 
 	return vo, nil
 }
+func (r *realtimeDataQueryService) getYxGlossaryMap(ctx context.Context) (map[string]string, error) {
+	var glossaryList []*tscadayxglossary.TScadaYxGlossary
+	if err := r.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Table("t_scada_yx_glossary").
+		Find(&glossaryList).Error; err != nil {
+		return nil, err
+	}
 
+	glossaryMap := make(map[string]string)
+	for _, g := range glossaryList {
+		key := fmt.Sprintf("%d:%d", g.Type, g.Value)
+		glossaryMap[key] = g.Term
+	}
+
+	return glossaryMap, nil
+}
 func getDtDoubleValue(ycMap map[string]map[string]string, key string, currentValue *float64) *float64 {
 	if data, exists := ycMap[key]; exists && data != nil {
 		if valueStr, ok := data["value"]; ok && valueStr != "" {

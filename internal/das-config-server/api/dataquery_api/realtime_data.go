@@ -207,3 +207,24 @@ type YxPageVo struct {
 	// UpdateTime 更新时间。时间戳字符串格式
 	UpdateTime string `json:"updateTime"`
 }
+type CalcPageVO struct {
+	Mrid                 string `json:"mrid"`
+	Name                 string `json:"name"`
+	Description          string `json:"description"`
+	Expr                 string `json:"expr"`
+	MridType             int    `json:"mridType"`
+	EvalType             int    `json:"evalType"`
+	Type                 int    `json:"type"`
+	Period               int    `json:"period"`
+	StationMrid          string `json:"stationMrid"`
+	StationName          string `json:"stationName"`
+	EquipmentMrid        string `json:"equipmentMrid"`
+	EquipmentPrefix      string `json:"equipmentPrefix"`
+	EquipmentName        string `json:"equipmentName"`
+	EquipmentDescription string `json:"equipmentDescription"`
+	EnableFlag           bool   `json:"enableFlag"`
+	BayName              string `json:"bayName"`
+	BayDescription       string `json:"bayDescription"`
+	DtValue              string `json:"dtValue"`
+	DtQuality            string `json:"dtQuality"`
+}

@@ -1,6 +1,8 @@
 package database
 
 import (
+	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
@@ -230,4 +232,79 @@ func (r *scadaYxRepository) QueryList(c *gin.Context, mrid string, typeNew int64
 		return nil, err
 	}
 	return results, nil
+}
+func (r *scadaYxRepository) List2(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error) {
+	db := r.db.WithContext(ctx)
+
+	query := db.Table("t_scada_yx AS yx").
+		Select("yx.*, " +
+			"equipment.name AS equipment_name, " +
+			"equipment.description AS equipment_description, " +
+			"station.name AS station_name, " +
+			"station.description AS station_description").
+		Joins("LEFT JOIN t_base_station AS station ON yx.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON yx.equipment_mrid = equipment.mrid").
+		Order("yx.mrid asc")
+
+	if stationMrid != "" {
+		query = query.Where("yx.station_mrid = ?", stationMrid)
+	}
+
+	if len(equipmentMrids) != 0 {
+		query = query.Where("yx.equipment_mrid IN ?", equipmentMrids)
+	}
+
+	if len(types) != 0 {
+		query = query.Where("yx.type IN ?", types)
+	}
+
+	if keyword != "" {
+		kw := "%" + keyword + "%"
+		query = query.Where("(yx.name LIKE ? ESCAPE '\\' OR yx.mrid LIKE ? ESCAPE '\\')", kw, kw)
+	}
+	query = query.Where("source_type = ?", sourceType)
+	var yxPageVos []*dataquery_api.YxPageVo
+	query.Order("yx.mrid ASC").Find(&yxPageVos)
+
+	return yxPageVos, nil
+}
+
+func (r *scadaYxRepository) Page2(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error) {
+	db := r.db.WithContext(ctx)
+
+	query := db.Table("t_scada_yx AS yx").
+		Select("yx.*, " +
+			"equipment.name AS equipment_name, " +
+			"equipment.description AS equipment_description, " +
+			"station.name AS station_name, " +
+			"station.description AS station_description").
+		Joins("LEFT JOIN t_base_station AS station ON yx.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON yx.equipment_mrid = equipment.mrid").
+		Order("yx.mrid asc")
+
+	if stationMrid != "" {
+		query = query.Where("yx.station_mrid = ?", stationMrid)
+	}
+
+	if len(equipmentMrids) != 0 {
+		query = query.Where("yx.equipment_mrid IN ?", equipmentMrids)
+	}
+
+	if len(types) != 0 {
+		query = query.Where("yx.type IN ?", types)
+	}
+
+	if keyword != "" {
+		kw := keyword + "%"
+		query = query.Where("(yx.name LIKE ? ESCAPE '\\' OR yx.mrid LIKE ? ESCAPE '\\')", kw, kw)
+	}
+	query = query.Where("source_type = ?", sourceType)
+	var total int64
+	query.Count(&total)
+
+	var yxPageVos []*dataquery_api.YxPageVo
+	offset := (page - 1) * rows
+	query.Offset(offset).Limit(rows).Find(&yxPageVos)
+
+	return yxPageVos, int(total), nil
 }

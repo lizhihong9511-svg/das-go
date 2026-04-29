@@ -1,9 +1,12 @@
 package database
 
 import (
+	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -44,4 +47,64 @@ func (r *calculationRepository) SaveOrUpdateBatch(list []*tcalculation.TCalculat
 	}
 
 	return true, nil
+}
+func (r *calculationRepository) List(c context.Context, keyword string, stationMrid string, equipmentMrid string) ([]*tcalculation.TCalculation, error) {
+	//TODO implement me
+	panic("implement me")
+}
+
+func (r *calculationRepository) Page2(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error) {
+	query := r.db.WithContext(c).Table("t_calculation AS calc").
+		Select("calc.*, " +
+			"equipment.name AS equipment_name, " +
+			"equipment.description AS equipment_description, " +
+			"station.name AS station_name, " +
+			"station.description AS station_description").
+		Joins("LEFT JOIN t_base_station AS station ON calc.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON calc.equipment_mrid = equipment.mrid").
+		Order("calc.mrid asc")
+
+	if stationMrid != "" {
+		query = query.Where("calc.station_mrid = ?", stationMrid)
+	}
+
+	if len(equipmentMrids) > 0 {
+		query = query.Where("calc.equipment_mrid IN ?", equipmentMrids)
+	}
+
+	if len(evalTypes) > 0 {
+		query = query.Where("calc.eval_type IN ?", evalTypes)
+	}
+
+	if keyword != "" {
+		kw := "%" + keyword + "%"
+		query = query.Where("(calc.name LIKE ? ESCAPE '\\' OR calc.mrid LIKE ? ESCAPE '\\')", kw, kw)
+	}
+
+	var total int64
+	countQuery := r.db.WithContext(c).Table("t_calculation AS calc").
+		Joins("LEFT JOIN t_base_station AS station ON calc.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON calc.equipment_mrid = equipment.mrid")
+
+	if stationMrid != "" {
+		countQuery = countQuery.Where("calc.station_mrid = ?", stationMrid)
+	}
+	if len(equipmentMrids) > 0 {
+		countQuery = countQuery.Where("calc.equipment_mrid IN ?", equipmentMrids)
+	}
+	if len(evalTypes) > 0 {
+		countQuery = countQuery.Where("calc.eval_type IN ?", evalTypes)
+	}
+	if keyword != "" {
+		kw := "%" + keyword + "%"
+		countQuery = countQuery.Where("(calc.name LIKE ? ESCAPE '\\' OR calc.mrid LIKE ? ESCAPE '\\')", kw, kw)
+	}
+	countQuery.Count(&total)
+
+	var calculations []*dataquery_api.CalcPageVO
+	pageConf := gormutil.GetLimitAndOffset(page, rows)
+	if err := query.Limit(pageConf.Limit).Offset(pageConf.Offset).Order("calc.mrid ASC").Find(&calculations).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return calculations, int(total), nil
 }

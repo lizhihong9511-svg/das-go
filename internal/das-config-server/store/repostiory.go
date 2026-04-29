@@ -4,6 +4,7 @@ import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
+	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
@@ -201,6 +202,8 @@ type PowerAreaTypeRepository interface {
 type CalculationRepository interface {
 	GetByMrids(set []string) ([]*tcalculation.TCalculation, error)
 	SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error)
+	List(c context.Context, keyword string, stationMrid string, equipmentMrid string) ([]*tcalculation.TCalculation, error)
+	Page2(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error)
 }
 
 type CalculationYcAlarmRepository interface {
@@ -407,6 +410,8 @@ type ScadaYxRepository interface {
 	Page(c *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YxPageVO, int, error)
 	FindByMrid(c *gin.Context, mrids string) (*scada_api.YxPageVO, error)
 	QueryList(c *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
+	List2(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error)
+	Page2(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error)
 }
 
 type ScadaYxAlarmRepository interface {

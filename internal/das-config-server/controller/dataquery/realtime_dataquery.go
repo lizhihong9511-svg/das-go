@@ -15,11 +15,11 @@ func InstallRealtimeDataQueryRouter(router *gin.Engine) {
 	realtimeDataQueryCtrl := NewRealtimeDataQueryController(service.NewService()) // 传入实际的 service
 	g := router.Group("/common/dataquery/realtime")
 	g.GET("/data", realtimeDataQueryCtrl.getRealtimeData)
-	g.GET("/getDtYxPage")
-	g.GET("/getDtYx")
+	g.GET("/getDtYxPage", realtimeDataQueryCtrl.getDtYxPage)
+	g.GET("/getDtYx", realtimeDataQueryCtrl.getDtYx)
 	g.GET("/getDtYcPage")
 	g.GET("/getDtYc")
-	g.GET("/getDtCalcPage")
+	g.GET("/getDtCalcPage", realtimeDataQueryCtrl.getDtCalcPage)
 	g.GET("/getDtStatPage")
 	g.GET("/getSCDtYxPage")
 	g.GET("/pageDtYm")
@@ -98,12 +98,79 @@ func (ctrl *RealtimeDataQueryController) getDtYxPage(c *gin.Context) {
 	}
 
 	// 调用服务层
-	result, err := ctrl.realtimeDataQueryService.GetDtYxPage(c, &req)
+	result, total, err := ctrl.realtimeDataQueryService.GetDtYxPage(c, &req)
 	if err != nil {
 		response.WriteYfkResponse(c, err, nil)
 		return
 	}
+	response.WriteYfkResponse(c, nil, result, response.WithYfkResponsePage(req.Rows, total))
+}
+
+// GetDtYx godoc
+// @Summary 查询实时遥信数据
+// @Description 查询实时遥信数据，支持按厂站、间隔、设备等条件筛选，并补充实时数据和术语
+// @Tags 实时数据查询
+// @Accept json
+// @Produce json
+// @Param stationMrid query string false "所属厂站号"
+// @Param bayMrids query string false "间隔(多个用逗号分隔)"
+// @Param equipmentMrids query string false "关联设备(多个用逗号分隔)"
+// @Param types query string false "量测类型(多个用逗号分隔)"
+// @Param keyword query string false "关键字(名称或前缀模糊查询)"
+// @Param sourceType query int false "0:采集;1:非采集"
+// @Success 200 {object} response.YfkResponse{data=[]dataquery_api.YxPageVo}
+// @Router /common/dataquery/realtime/getDtYx [get]
+func (ctrl *RealtimeDataQueryController) getDtYx(c *gin.Context) {
+	var req dataquery_api.YxPageQueryDTO
+	if err := c.ShouldBindQuery(&req); err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		return
+	}
+
+	result, err := ctrl.realtimeDataQueryService.GetDtYx(c, &req)
+	if err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "操作失败！原因：查询实时遥信发生异常！%v", err), nil)
+		return
+	}
 	response.WriteYfkResponse(c, nil, result)
+}
+
+// GetDtCalcPage godoc
+// @Summary 分页查询实时逻辑计算数据
+// @Description 分页查询实时逻辑计算数据，支持按厂站、设备、计算类型等条件筛选，并补充实时数据
+// @Tags 实时数据查询
+// @Accept json
+// @Produce json
+// @Param page query int true "当前页"
+// @Param rows query int true "每页记录数"
+// @Param stationMrid query string false "所属厂站号"
+// @Param bayMrids query string false "间隔(多个用逗号分隔)"
+// @Param equipmentMrids query string false "关联设备(多个用逗号分隔)"
+// @Param evalTypes query string false "计算类型(多个用逗号分隔);0:表达式;1:凝露点计算"
+// @Param keyword query string false "关键字(名称或描述模糊查询)"
+// @Success 200 {object} response.YfkResponse{data=[]dataquery_api.CalcPageVO}
+// @Router /common/dataquery/realtime/getDtCalcPage [get]
+func (ctrl *RealtimeDataQueryController) getDtCalcPage(c *gin.Context) {
+	var req struct {
+		Page           int    `form:"page" binding:"required"`
+		Rows           int    `form:"rows" binding:"required"`
+		StationMrid    string `form:"stationMrid"`
+		BayMrids       string `form:"bayMrids"`
+		EquipmentMrids string `form:"equipmentMrids"`
+		EvalTypes      string `form:"evalTypes"`
+		Keyword        string `form:"keyword"`
+	}
+	if err := c.ShouldBindQuery(&req); err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		return
+	}
+
+	result, total, err := ctrl.realtimeDataQueryService.GetDtCalcPage(c, req.Page, req.Rows, req.StationMrid, req.BayMrids, req.EquipmentMrids, req.EvalTypes, req.Keyword)
+	if err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "操作失败！原因：查询实时逻辑计算发生异常！%v", err), nil)
+		return
+	}
+	response.WriteYfkResponse(c, nil, result, response.WithYfkResponsePage(req.Rows, total))
 }
 
 // GetRangeData godoc
