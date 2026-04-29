@@ -3,7 +3,6 @@ package response
 import (
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"net/http"
@@ -61,10 +60,10 @@ type YfkOption func(resp *YfkResponse)
 
 func WithYfkResponsePage(pageSize int, total int) YfkOption {
 	return func(resp *YfkResponse) {
-		if pageSize != 0 {
-			pageSize = gormutil.DefaultLimit
-			resp.Pages = (total + pageSize - 1) / pageSize
+		if pageSize == 0 {
+			pageSize = 20
 		}
+		resp.Pages = (total + pageSize - 1) / pageSize
 		resp.Total = total
 	}
 }
