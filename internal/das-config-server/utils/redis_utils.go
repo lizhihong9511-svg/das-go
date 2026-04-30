@@ -133,3 +133,66 @@ func convertToMapStringString(o interface{}) (map[string]string, bool) {
 	log.Warnf("convertToMapStringString 未知类型: %T", o)
 	return nil, false
 }
+
+// ScanKeys 使用SCAN命令匹配Redis key
+// 对应Java的 redisDb0Service.matchKeyToSet(matchKey)
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端（go-redis原生客户端）
+// 参数 pattern: 匹配模式，如 "t_base_station:*"
+// 返回: 匹配到的key列表
+func ScanKeys(ctx context.Context, client *redis.Client, pattern string) ([]string, error) {
+	keys := make([]string, 0)
+	var cursor uint64
+
+	for {
+		batch, nextCursor, err := client.Scan(ctx, cursor, pattern, 100).Result()
+		if err != nil {
+			return keys, err
+		}
+
+		keys = append(keys, batch...)
+		cursor = nextCursor
+
+		if cursor == 0 {
+			break
+		}
+	}
+
+	return keys, nil
+}
+
+// HGetMultiByKey 批量获取Redis Hash数据
+// 对应Java的 redisDb0Service.hGetMutilByKey(tmpKeySet)
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端（go-redis原生客户端）
+// 参数 keys: Redis Key集合
+// 返回: map[key]map[field]value 的嵌套Map
+func HGetMultiByKey(ctx context.Context, client *redis.Client, keys []string) (map[string]map[string]string, error) {
+	if len(keys) == 0 {
+		return make(map[string]map[string]string), nil
+	}
+
+	resultMap := make(map[string]map[string]string)
+
+	// 使用Pipeline批量执行HGETALL
+	pipe := client.Pipeline()
+	cmds := make([]*redis.MapStringStringCmd, len(keys))
+
+	for i, key := range keys {
+		cmds[i] = pipe.HGetAll(ctx, key)
+	}
+
+	if _, err := pipe.Exec(ctx); err != nil {
+		return nil, err
+	}
+
+	// 提取结果
+	for i, cmd := range cmds {
+		valueMap := cmd.Val()
+		if len(valueMap) > 0 {
+			resultMap[keys[i]] = valueMap
+		}
+	}
+
+	return resultMap, nil
+}

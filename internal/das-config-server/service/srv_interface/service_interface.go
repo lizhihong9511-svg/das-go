@@ -667,3 +667,11 @@ type BasicAlarmService interface {
 	// BasicAlarmInfo 获取基础告警信息
 	BasicAlarmInfo(c *gin.Context, pageNum, pageSize int, stationMrid, subregionMrid, radioAreaMrid, feederMrid *string, operationType, alarmState *int, keyword *string) (*api.TBasicAlarmDTO, error)
 }
+
+// CacheService 缓存服务接口
+type CacheService interface {
+	// QueryDataByKey 根据key前缀从缓存中查询数据
+	// 参数 key: 缓存key前缀
+	// 返回: 匹配的缓存数据列表
+	QueryDataByKey(key string) []map[string]interface{}
+}

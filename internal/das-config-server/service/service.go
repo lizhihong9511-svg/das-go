@@ -209,6 +209,10 @@ func (service *service) BasicAlarmService() srv_interface.BasicAlarmService {
 	return NewBasicAlarmService(service)
 }
 
+func (service *service) CacheService() srv_interface.CacheService {
+	return NewCacheService(service)
+}
+
 // ------------------------数据查询相关-------------------------------
 func (service *service) DataQueryService() srv_interface.DataQueryService {
 	return dataquery.NewDataQueryService(service)
