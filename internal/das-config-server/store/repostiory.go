@@ -248,6 +248,10 @@ type PowerAreaRepository interface {
 	GetById(c *gin.Context, id string) (*tbasepowerarea.TBasePowerArea, error)
 }
 
+type StatisticsCfgRepository interface {
+	Page2(ctx context.Context, page int64, rows int64, stationMrid string, equipmentMrids []string, types []int32, keyword string) ([]*dataquery_api.StatisticsPageVO, int, error)
+}
+
 /*---------------------量测类型相关接口----------------------------*/
 
 type ScadaYcTypeRepository interface {
