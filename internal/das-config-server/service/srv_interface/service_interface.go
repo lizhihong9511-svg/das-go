@@ -3,7 +3,6 @@ package srv_interface
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
-	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
@@ -509,16 +508,6 @@ type RoleSubregionService interface {
 	GetRoleMapList(context *gin.Context, dto common_config.RolesDTO) ([]*trolemap.TRoleMap, error)
 }
 
-// BasicAlarmService 基础告警服务接口
-type BasicAlarmService interface {
-	Add(c *gin.Context, t *t_basic_alarm.TBasicAlarm) (bool, error)
-	Update(c *gin.Context, t *t_basic_alarm.TBasicAlarm) (bool, error)
-	Delete(c *gin.Context, mrid string) (bool, error)
-	BatchDelete(c *gin.Context, mrids []string) (bool, error)
-	List(c *gin.Context, name string, aliasName string) ([]*t_basic_alarm.TBasicAlarm, error)
-	Page(c *gin.Context, req basicAlarm.BasicAlarmReqPage) ([]*t_basic_alarm.TBasicAlarm, int64, error)
-}
-
 // HistoryAlarmService 历史告警服务接口
 type HistoryAlarmService interface {
 	// Page 根据时间范围和厂站ID分页查询历史告警
@@ -539,6 +528,22 @@ type HistoryAlarmService interface {
 	CountByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int) (int64, error)
 	// PageByEquipmentMridsAndState 根据设备MRID列表和状态分页查询告警
 	PageByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// GetHistoryAlarmByCondition 根据条件查询告警历史记录,告警分析页面专用
+	GetHistoryAlarmByCondition(c *gin.Context, historyAlarmCondition *api.HistoryAlarmCondition) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// GetHistoryAlarmByIds 根据id列表查询历史告警记录
+	GetHistoryAlarmByIds(c *gin.Context, ids []string, page, size int) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// GetHistoryAlarmByMrids 根据条件查询告警历史记录,统计告警明细页面专用
+	GetHistoryAlarmByMrids(c *gin.Context, statisticsDetailRealAlarmVO *api.StatisticsDetailRealAlarmVO, page, size int) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// GetStatistisc 根据统计点的mrid查询统计告警明细记录,C端要获取统计明细专用
+	GetStatistisc(c *gin.Context, detailDto *api.StatisticsDetailDto) ([]*api.HistoryAlarmVO, int64, error)
+	// QueryHistoryAlarmPage 分页查询历史告警-配网
+	QueryHistoryAlarmPage(c *gin.Context, alarmRequest *api.AlarmRequest) ([]*api.HistoryAlarmVO, int64, error)
+	// GetAlarmByPowerId 根据电源ID获取告警信息
+	GetAlarmByPowerId(c *gin.Context, pageIndex, pageSize int, id string) ([]*api.HistoryAlarmVO, int64, error)
+	// ConfirmAlarm 告警确认
+	ConfirmAlarm(c *gin.Context, alarmConfirmVO *api.AlarmConfirmVO) (bool, error)
+	// GetRealTimeAlarmByMridList 用户侧设备实时告警列表
+	GetRealTimeAlarmByMridList(c *gin.Context, mridList []string) ([]*t_history_alarm.THistoryAlarm, error)
 }
 
 // RingAlarmService 合环告警服务接口
@@ -641,4 +646,24 @@ type HistoryOperateService interface {
 	SaveOrUpdate(c *gin.Context, historyOperate *t_history_operate.THistoryOperate) (bool, error)
 	// SaveBatch 批量保存遥控历史记录
 	SaveBatch(c *gin.Context, historyOperates []*t_history_operate.THistoryOperate) (bool, error)
+}
+
+// BasicAlarmService 基础告警服务接口
+type BasicAlarmService interface {
+	// GetById 根据ID获取基础告警
+	GetById(c *gin.Context, id string) (*t_basic_alarm.TBasicAlarm, error)
+	// GetOne 获取单个基础告警
+	GetOne(c *gin.Context, condition map[string]interface{}) (*t_basic_alarm.TBasicAlarm, error)
+	// Save 保存基础告警
+	Save(c *gin.Context, basicAlarm *t_basic_alarm.TBasicAlarm) (bool, error)
+	// Update 更新基础告警
+	Update(c *gin.Context, basicAlarm *t_basic_alarm.TBasicAlarm) (bool, error)
+	// SaveOrUpdate 保存或更新基础告警
+	SaveOrUpdate(c *gin.Context, basicAlarm *t_basic_alarm.TBasicAlarm) (bool, error)
+	// Page 分页查询基础告警
+	Page(c *gin.Context, pageNum, pageSize int, stationMrid, subregionMrid, radioAreaMrid, feederMrid *string, operationType, alarmState *int, keyword *string) ([]*t_basic_alarm.TBasicAlarm, int64, error)
+	// CountType 统计不同类型的基础告警
+	CountType(c *gin.Context, stationMrid, subregionMrid, radioAreaMrid, feederMrid *string, operationType, alarmState *int, keyword *string) (*api.TBasicAlarmDTO, error)
+	// BasicAlarmInfo 获取基础告警信息
+	BasicAlarmInfo(c *gin.Context, pageNum, pageSize int, stationMrid, subregionMrid, radioAreaMrid, feederMrid *string, operationType, alarmState *int, keyword *string) (*api.TBasicAlarmDTO, error)
 }

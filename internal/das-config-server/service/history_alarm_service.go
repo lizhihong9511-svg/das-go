@@ -68,3 +68,50 @@ func (s *historyAlarmService) CountByEquipmentMridsAndState(c *gin.Context, equi
 func (s *historyAlarmService) PageByEquipmentMridsAndState(c *gin.Context, equipmentMrids []string, state int, page, rows int64) ([]*t_history_alarm.THistoryAlarm, int64, error) {
 	return s.repo.PageByEquipmentMridsAndState(c, equipmentMrids, state, page, rows)
 }
+
+// GetHistoryAlarm 根据条件查询历史告警
+
+// GetHistoryAlarmByCondition 根据条件查询告警历史记录,告警分析页面专用
+func (s *historyAlarmService) GetHistoryAlarmByCondition(c *gin.Context, historyAlarmCondition *api.HistoryAlarmCondition) ([]*t_history_alarm.THistoryAlarm, int64, error) {
+	return s.repo.GetHistoryAlarmByCondition(c, historyAlarmCondition)
+}
+
+// GetHistoryAlarmByIds 根据id列表查询历史告警记录
+func (s *historyAlarmService) GetHistoryAlarmByIds(c *gin.Context, ids []string, page, size int) ([]*t_history_alarm.THistoryAlarm, int64, error) {
+	return s.repo.GetHistoryAlarmByIds(c, ids, page, size)
+}
+
+// GetHistoryAlarmByMrids 根据条件查询告警历史记录,统计告警明细页面专用
+func (s *historyAlarmService) GetHistoryAlarmByMrids(c *gin.Context, statisticsDetailRealAlarmVO *api.StatisticsDetailRealAlarmVO, page, size int) ([]*t_history_alarm.THistoryAlarm, int64, error) {
+	return s.repo.GetHistoryAlarmByMrids(c, statisticsDetailRealAlarmVO, page, size)
+}
+
+// GetStatistisc 根据统计点的mrid查询统计告警明细记录,C端要获取统计明细专用
+func (s *historyAlarmService) GetStatistisc(c *gin.Context, detailDto *api.StatisticsDetailDto) ([]*api.HistoryAlarmVO, int64, error) {
+	return s.repo.GetStatistisc(c, detailDto)
+}
+
+// QueryHistoryAlarmPage 分页查询历史告警-配网
+func (s *historyAlarmService) QueryHistoryAlarmPage(c *gin.Context, alarmRequest *api.AlarmRequest) ([]*api.HistoryAlarmVO, int64, error) {
+	return s.repo.QueryHistoryAlarmPage(c, alarmRequest)
+}
+
+// GetAlarmByPowerId 根据电源ID获取告警信息
+func (s *historyAlarmService) GetAlarmByPowerId(c *gin.Context, pageIndex, pageSize int, id string) ([]*api.HistoryAlarmVO, int64, error) {
+	return s.repo.GetAlarmByPowerId(c, pageIndex, pageSize, id)
+}
+
+// ConfirmAlarm 告警确认
+func (s *historyAlarmService) ConfirmAlarm(c *gin.Context, alarmConfirmVO *api.AlarmConfirmVO) (bool, error) {
+	return s.repo.ConfirmAlarm(c, alarmConfirmVO)
+}
+
+// GetRealTimeAlarmByMridList 用户侧设备实时告警列表
+func (s *historyAlarmService) GetRealTimeAlarmByMridList(c *gin.Context, mridList []string) ([]*t_history_alarm.THistoryAlarm, error) {
+	return s.repo.GetRealTimeAlarmByMridList(c, mridList)
+}
+
+// QueryHistoryAlarmByDeviceMridEx 根据设备MRID列表分页查询历史告警(重载方法)
+func (s *historyAlarmService) QueryHistoryAlarmByDeviceMridEx(c *gin.Context, objectPage interface{}, deviceMridList []string) ([]*t_history_alarm.THistoryAlarm, int64, error) {
+	return s.repo.QueryHistoryAlarmByDeviceMridEx(c, objectPage, deviceMridList)
+}
