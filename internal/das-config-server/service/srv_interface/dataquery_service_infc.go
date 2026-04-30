@@ -49,8 +49,21 @@ type RealtimeDataQueryService interface {
 	GetDtYxPage(ctx context.Context, dto *dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, int, error)
 
 	GetDtYx(ctx context.Context, d *dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error)
+	// GetDtYcPage 分页查询实时遥测数据
+	GetDtYcPage(ctx context.Context, page int, rows int, stationMrid string, bayMrids string, equipmentMrids string, types string, keyword string) ([]*dataquery_api.YcPageVO, int, error)
+
+	// GetDtYc 查询实时遥测数据列表
+	GetDtYc(ctx context.Context, stationMrid string, bayMrids string, equipmentMrids string, types string, keyword string) ([]*dataquery_api.YcPageVO, error)
 
 	GetDtCalcPage(ctx context.Context, page int, rows int, stationMrid string, bayMrids string, equipmentMrids string, evalTypes string, keyword string) ([]*dataquery_api.CalcPageVO, int, error)
+	// GetDtStatPage 分页查询实时统计数据
+	GetDtStatPage(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids string, types string, keyword string) ([]*dataquery_api.StatisticsPageVO, int, error)
+
+	// PageDtYm 分页查询遥脉数据
+	PageDtYm(ctx context.Context, page int, rows int, equipmentMrid string, keyword string) ([]*dataquery_api.DtYmVO, int, error)
+
+	// GetSCDtYxPage 分页查询数采上送原始实时遥信数据
+	GetSCDtYxPage(ctx context.Context, page int, rows int, stationMrid string, bayMrids string, equipmentMrids string, types string, keyword string, sourceType int) ([]*dataquery_api.ScDtYxPageVO, int, error)
 
 	// GetStatisticsData 获取统计数据
 	GetStatisticsData(ctx context.Context, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.StatisticsDataVO, error)

@@ -53,7 +53,7 @@ func (r *calculationRepository) List(c context.Context, keyword string, stationM
 	panic("implement me")
 }
 
-func (r *calculationRepository) Page2(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error) {
+func (r *calculationRepository) PageQuery(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error) {
 	query := r.db.WithContext(c).Table("t_calculation AS calc").
 		Select("calc.*, " +
 			"equipment.name AS equipment_name, " +

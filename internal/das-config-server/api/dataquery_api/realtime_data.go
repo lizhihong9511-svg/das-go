@@ -228,3 +228,249 @@ type CalcPageVO struct {
 	DtValue              string `json:"dtValue"`
 	DtQuality            string `json:"dtQuality"`
 }
+
+// StatisticsPageVO 统计配置分页查询结果对象
+type StatisticsPageVO struct {
+	// Mrid 唯一id
+	Mrid string `json:"mrid"`
+	// Type 统计类型1：厂站个数，2设备个数 3:实时告警点个数,4:逻辑计算数字量点个数,5:遥信个数,6:历史告警个数,默认2
+	Type int `json:"type"`
+	// Subtype 主类型为3时:告警级别（0-5），可根据主类型扩展
+	Subtype int `json:"subtype"`
+	// RegionMrid 所属区域t_base_region(mrid)
+	RegionMrid string `json:"regionMrid"`
+	// SubregionMrid 子区域t_base_subregion(mrid)
+	SubregionMrid string `json:"subregionMrid"`
+	// StationMrid 所属厂站t_base_station (mrid)
+	StationMrid string `json:"stationMrid"`
+	// ProfessionType 业务类型t_base_profession_type(id)
+	ProfessionType int `json:"professionType"`
+	// EquipmentMrid 设备t_base_equipment(mrid)
+	EquipmentMrid string `json:"equipmentMrid"`
+	// Period 计算周期,单位为秒
+	Period int `json:"period"`
+	// Description 描述
+	Description string `json:"description"`
+	// Enable 是否启用
+	Enable int `json:"enable"`
+	// VoltageLevelMrid 母线电压t_base_voltage_level（mrid）
+	VoltageLevelMrid string `json:"voltageLevelMrid"`
+	// VoltageBaseMrid 基准电压t_base_voltage_base（mrid）
+	VoltageBaseMrid string `json:"voltageBaseMrid"`
+	// EquipmentType 设备小类t_base_equipment_type(id)
+	EquipmentType int `json:"equipmentType"`
+	// EquipmentClass 设备大类t_base_equipment_class(id)
+	EquipmentClass int `json:"equipmentClass"`
+	// Name 名称
+	Name string `json:"name"`
+	// AlarmCategory 告警分类(点类型_告警类型_量测类型)三种类型可以独立
+	AlarmCategory string `json:"alarmCategory"`
+	// HistroyPeriod 统计周期(1:月;2:年)
+	HistroyPeriod int `json:"histroyPeriod"`
+	// PointValue 点值,全部(null)、0、1或其他(2)
+	PointValue string `json:"pointValue"`
+	// MeasureType 量测类型,遥信个数使用
+	MeasureType int `json:"measureType"`
+	// BayMrid 间隔t_base_bay(mrid)
+	BayMrid string `json:"bayMrid"`
+	// SystemType 系统类型,1:SCADA配置;2:配网配置
+	SystemType int `json:"systemType"`
+	// FeederMrid 馈线t_base_feeder(mrid)
+	FeederMrid string `json:"feederMrid"`
+	// PowerAreaMrid 供电区t_base_power_area(mrid)
+	PowerAreaMrid string `json:"powerAreaMrid"`
+	// PowerGridMrid 供电网格t_base_power_grid(mrid)
+	PowerGridMrid string `json:"powerGridMrid"`
+	// PowerGridUnitMrid 供电网格单元t_base_power_grid_unit(mrid)
+	PowerGridUnitMrid string `json:"powerGridUnitMrid"`
+	// RadioAreaMrid 供电台区表t_base_radio_area(mrid)
+	RadioAreaMrid string `json:"radioAreaMrid"`
+	// ElectricityUserMrid 供电用户表t_base_electricity_user(mrid)
+	ElectricityUserMrid string `json:"electricityUserMrid"`
+	// EquipmentSmallType 设备小类表t_base_equipment_smalltype(mrid)
+	EquipmentSmallType string `json:"equipmentSmallType"`
+	// DtValue 实时值
+	DtValue string `json:"dtValue"`
+	// DtQuality 实时质量码
+	DtQuality string `json:"dtQuality"`
+}
+
+// YcPageVO 遥测配置分页查询结果对象
+type YcPageVO struct {
+	// Mrid 点ID
+	Mrid string `json:"mrid"`
+
+	// Prefix 前缀
+	Prefix string `json:"prefix"`
+
+	// Name 点名
+	Name string `json:"name"`
+
+	// Description 点描述
+	Description string `json:"description"`
+
+	// StationMrid 所属厂站号
+	StationMrid string `json:"stationMrid"`
+
+	// StationName 所属厂站名称
+	StationName string `json:"stationName"`
+
+	// StationDescription 所属厂站描述
+	StationDescription string `json:"stationDescription"`
+
+	// EquipmentMrid 关联设备
+	EquipmentMrid string `json:"equipmentMrid"`
+
+	// EquipmentPrefix 关联设备前缀
+	EquipmentPrefix string `json:"equipmentPrefix"`
+
+	// EquipmentName 所属设备名称
+	EquipmentName string `json:"equipmentName"`
+
+	// EquipmentDescription 所属设备描述
+	EquipmentDescription string `json:"equipmentDescription"`
+
+	// Type 遥测类型,默认为0
+	Type int `json:"type"`
+
+	// Unit 量程单位编号,默认为0
+	Unit string `json:"unit"`
+
+	// UnitText 单位
+	UnitText string `json:"unitText"`
+
+	// Modulus 工程值转换系数,默认为1
+	Modulus float64 `json:"modulus"`
+
+	// Offset 工程值偏移量,默认为0
+	Offset int `json:"offset"`
+
+	// AbsoluteFlag 绝对值标识;是否取绝对值,0表示不取,1表示取,默认0
+	AbsoluteFlag int `json:"absoluteFlag"`
+
+	// Accuracy 小数位数,默认为2
+	Accuracy int `json:"accuracy"`
+
+	// ManualFlag 人工置数标志,默认为1
+	ManualFlag int `json:"manualFlag"`
+
+	// ControlFlag 是否控制点标志,默认为0
+	ControlFlag int `json:"controlFlag"`
+
+	// MaxEnginerrunit 最大工程值
+	MaxEnginerrunit float64 `json:"maxEnginerrunit"`
+
+	// MinEngineerunit 最小工程值
+	MinEngineerunit float64 `json:"minEngineerunit"`
+
+	// DataSource 点值来源
+	DataSource string `json:"dataSource"`
+
+	// DacDband 模拟量死区
+	DacDband float64 `json:"dacDband"`
+
+	// SavePeriod 存盘间隔,间隔为0,表示不存盘,单位为分钟,默认0
+	SavePeriod int `json:"savePeriod"`
+
+	// StatisticsFlag 日统计存储标志
+	StatisticsFlag int `json:"statisticsFlag"`
+
+	// Extend 扩展
+	Extend string `json:"extend"`
+
+	// BayName 所属间隔名称
+	BayName string `json:"bayName"`
+
+	// BayDescription 所属间隔描述
+	BayDescription string `json:"bayDescription"`
+
+	// DtValue 实时值
+	DtValue string `json:"dtValue"`
+
+	// DtQuality 实时质量码
+	DtQuality string `json:"dtQuality"`
+
+	// UpdateTime 更新时间。时间戳字符串格式
+	UpdateTime string `json:"updateTime"`
+}
+
+// DtYmVO 遥脉数据分页查询结果对象
+type DtYmVO struct {
+	// NameEn 属性标识（从mrid最后一个冒号后提取）
+	NameEn string `json:"nameEn"`
+
+	// NameCn 属性名称
+	NameCn string `json:"nameCn"`
+
+	// LatestValue 最新值（从Redis获取）
+	LatestValue string `json:"latestValue"`
+
+	// UpdateTime 更新时间（从Redis获取）
+	UpdateTime string `json:"updateTime"`
+
+	// Units 单位中文名称（从遥测类型表获取）
+	Units string `json:"units"`
+
+	// Unit 单位数值（从遥测类型表获取）
+	Unit int `json:"unit"`
+
+	// UnitText 单位
+	UnitText string `json:"unitText"`
+
+	// Type 类型
+	Type int `json:"type"`
+
+	// Mrid 点的id
+	Mrid string `json:"mrid"`
+
+	// DtQuality 实时质量码（从Redis获取）
+	DtQuality string `json:"dtQuality"`
+}
+
+// ScDtYxPageVO 数采遥信实际上送值配置分页查询结果对象
+type ScDtYxPageVO struct {
+	// Mrid 点ID
+	Mrid string `json:"mrid"`
+
+	// Prefix 前缀
+	Prefix string `json:"prefix"`
+
+	// Name 点名
+	Name string `json:"name"`
+
+	// Description 点描述
+	Description string `json:"description"`
+
+	// StationMrid 所属厂站号
+	StationMrid string `json:"stationMrid"`
+
+	// StationName 所属厂站名称
+	StationName string `json:"stationName"`
+
+	// StationDescription 所属厂站描述
+	StationDescription string `json:"stationDescription"`
+
+	// EquipmentMrid 所属设备
+	EquipmentMrid string `json:"equipmentMrid"`
+
+	// EquipmentPrefix 关联设备前缀
+	EquipmentPrefix string `json:"equipmentPrefix"`
+
+	// EquipmentName 所属设备名称
+	EquipmentName string `json:"equipmentName"`
+
+	// EquipmentDescription 所属设备描述
+	EquipmentDescription string `json:"equipmentDescription"`
+
+	// DtValue 实时值
+	DtValue int `json:"dtValue"`
+
+	// DtQuality 实时质量码
+	DtQuality int `json:"dtQuality"`
+
+	// UpdateTime 更新时间。时间戳字符串格式
+	UpdateTime string `json:"updateTime"`
+
+	// PointNo 点序号
+	PointNo string `json:"pointNo"`
+}

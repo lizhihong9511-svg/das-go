@@ -92,7 +92,12 @@ func (ds *datastore) PowerAreaTypeRepository() store.PowerAreaTypeRepository {
 func (ds *datastore) CalculationRepository() store.CalculationRepository {
 	return NewCalculationRepository(ds)
 }
-
+func (ds *datastore) YcRepository() store.YcRepository {
+	return NewYcRepository(ds)
+}
+func (ds *datastore) StatisticsCfgRepository() store.StatisticsCfgRepository {
+	return NewStatisticsCfgRepository(ds)
+}
 func (ds *datastore) CalculationYcAlarmRepository() store.CalculationYcAlarmRepository {
 	return NewCalculationYcAlarmRepository(ds)
 }

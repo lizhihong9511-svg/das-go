@@ -91,7 +91,7 @@ func (r *realtimeDataQueryService) GetDtYxPage(ctx context.Context, dto *dataque
 		equipmentMrids = strings.Split(dto.EquipmentMrids, ",")
 	}
 
-	list, total, err := r.dasConfigSrv.Store().ScadaYxRepository().Page2(ctx, dto.Page, dto.Rows, dto.StationMrid, equipmentMrids, typeList, dto.Keyword, dto.SourceType)
+	list, total, err := r.dasConfigSrv.Store().ScadaYxRepository().PageQuery(ctx, dto.Page, dto.Rows, dto.StationMrid, equipmentMrids, typeList, dto.Keyword, dto.SourceType)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -153,7 +153,7 @@ func (r *realtimeDataQueryService) GetDtYx(ctx context.Context, dto *dataquery_a
 		equipmentMrids = strings.Split(dto.EquipmentMrids, ",")
 	}
 
-	list, err := r.dasConfigSrv.Store().ScadaYxRepository().List2(ctx, dto.StationMrid, equipmentMrids, typeList, dto.Keyword, dto.SourceType)
+	list, err := r.dasConfigSrv.Store().ScadaYxRepository().ListQuery(ctx, dto.StationMrid, equipmentMrids, typeList, dto.Keyword, dto.SourceType)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +221,7 @@ func (r *realtimeDataQueryService) GetDtCalcPage(ctx context.Context, page int, 
 		equipmentMridList = strings.Split(equipmentMrids, ",")
 	}
 
-	calcPageVos, total, err := r.dasConfigSrv.Store().CalculationRepository().Page2(ctx, converter.Int64Ptr(int64(page)), converter.Int64Ptr(int64(rows)), keyword, stationMrid, equipmentMridList, evalTypeList)
+	calcPageVos, total, err := r.dasConfigSrv.Store().CalculationRepository().PageQuery(ctx, converter.Int64Ptr(int64(page)), converter.Int64Ptr(int64(rows)), keyword, stationMrid, equipmentMridList, evalTypeList)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -254,15 +254,108 @@ func (r *realtimeDataQueryService) GetDtCalcPage(ctx context.Context, page int, 
 
 	return calcPageVos, total, nil
 }
+func (r *realtimeDataQueryService) GetDtStatPage(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids string, types string, keyword string) ([]*dataquery_api.StatisticsPageVO, int, error) {
+	var typeList []int32
+	if types != "" {
+		typesArr := strings.Split(types, ",")
+		for _, t := range typesArr {
+			if val, err := strconv.ParseInt(t, 10, 32); err == nil {
+				typeList = append(typeList, int32(val))
+			}
+		}
+	}
 
-func (r *realtimeDataQueryService) GetStatisticsData(ctx context.Context, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.StatisticsDataVO, error) {
-	//TODO implement me
-	panic("implement me")
+	var equipmentMridList []string
+	if equipmentMrids != "" {
+		equipmentMridList = strings.Split(equipmentMrids, ",")
+	}
+
+	list, total, err := r.dasConfigSrv.Store().StatisticsCfgRepository().PageQuery(ctx, int64(page), int64(rows), stationMrid, equipmentMridList, typeList, keyword)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if len(list) == 0 {
+		return make([]*dataquery_api.StatisticsPageVO, 0), 0, nil
+	}
+
+	ids := make([]string, 0, len(list))
+	for _, vo := range list {
+		ids = append(ids, DT_STATISTICS_KEY+vo.Mrid)
+	}
+
+	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	for _, item := range list {
+		redisKey := DT_STATISTICS_KEY + item.Mrid
+		if data, exists := dtMap[redisKey]; exists && data != nil {
+			if valueStr, ok := data["value"]; ok {
+				item.DtValue = valueStr
+			}
+			if quality, ok := data["quality"]; ok {
+				item.DtQuality = quality
+			}
+		}
+	}
+
+	return list, total, nil
 }
 
+func (r *realtimeDataQueryService) GetStatisticsData(ctx context.Context, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.StatisticsDataVO, error) {
+	query := r.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "equipment_type", "radio_area_mrid")
+
+	if stationMrid != "" {
+		query = query.Where("station_mrid = ?", stationMrid)
+	}
+	if feederMrid != "" {
+		query = query.Where("feeder_mrid = ?", feederMrid)
+	}
+	if radioAreaMrid != "" {
+		query = query.Where("radio_area_mrid = ?", radioAreaMrid)
+	}
+
+	equipmentTypes := equipment_type_enum.GetAllEquipmentTypeLabels()
+	query = query.Where("equipment_type IN ?", equipmentTypes)
+
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	if err := query.Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	return r.getStatisticsDataVO(ctx, equipmentList)
+}
 func (r *realtimeDataQueryService) GetStatisticDataPlus(ctx context.Context, subregionMrid string, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.StatisticsDataVO, error) {
-	//TODO implement me
-	panic("implement me")
+	query := r.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "equipment_type", "radio_area_mrid")
+
+	if subregionMrid != "" {
+		query = query.Where("subregion_mrid = ?", subregionMrid)
+	}
+	if stationMrid != "" {
+		query = query.Where("station_mrid = ?", stationMrid)
+	}
+	if feederMrid != "" {
+		query = query.Where("feeder_mrid = ?", feederMrid)
+	}
+	if radioAreaMrid != "" {
+		query = query.Where("radio_area_mrid = ?", radioAreaMrid)
+	}
+
+	equipmentTypes := equipment_type_enum.GetAllEquipmentTypeLabels()
+	query = query.Where("equipment_type IN ?", equipmentTypes)
+
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	if err := query.Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	return r.getStatisticsDataVO(ctx, equipmentList)
 }
 
 func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.RangeDataVO, error) {
@@ -683,6 +776,132 @@ func (r *realtimeDataQueryService) GetRangeDataFromRedis(ctx context.Context, st
 
 	return vo, nil
 }
+func (r *realtimeDataQueryService) GetDtYcPage(ctx context.Context, page int, rows int, stationMrid string, bayMrids string, equipmentMrids string, types string, keyword string) ([]*dataquery_api.YcPageVO, int, error) {
+	// 1. 解析types参数
+	var typeList []int
+	if types != "" {
+		typesArr := strings.Split(types, ",")
+		for _, t := range typesArr {
+			if val, err := strconv.Atoi(t); err == nil {
+				typeList = append(typeList, val)
+			}
+		}
+	}
+
+	// 2. 解析equipmentMrids参数
+	var equipmentMridList []string
+	if equipmentMrids != "" {
+		equipmentMridList = strings.Split(equipmentMrids, ",")
+	}
+
+	// 3. 分页查询遥测配置数据
+	list, total, err := r.dasConfigSrv.Store().YcRepository().PageQuery(ctx, int64(page), int64(rows), stationMrid, equipmentMridList, typeList, keyword)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if len(list) == 0 {
+		return make([]*dataquery_api.YcPageVO, 0), 0, nil
+	}
+	if _, err := r.enhanceYcListWithRedisData(ctx, list); err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
+
+func (r *realtimeDataQueryService) GetDtYc(ctx context.Context, stationMrid string, bayMrids string, equipmentMrids string, types string, keyword string) ([]*dataquery_api.YcPageVO, error) {
+	// 1. 解析types参数
+	var typeList []int
+	if types != "" {
+		typesArr := strings.Split(types, ",")
+		for _, t := range typesArr {
+			if val, err := strconv.Atoi(t); err == nil {
+				typeList = append(typeList, val)
+			}
+		}
+	}
+
+	// 2. 解析equipmentMrids参数
+	var equipmentMridList []string
+	if equipmentMrids != "" {
+		equipmentMridList = strings.Split(equipmentMrids, ",")
+	}
+
+	// 3. 列表查询遥测配置数据
+	list, err := r.dasConfigSrv.Store().YcRepository().ListQuery(ctx, stationMrid, equipmentMridList, typeList, keyword)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(list) == 0 {
+		return make([]*dataquery_api.YcPageVO, 0), nil
+	}
+
+	if _, err := r.enhanceYcListWithRedisData(ctx, list); err != nil {
+		return nil, err
+	}
+
+	return list, nil
+}
+
+// enhanceYcListWithRedisData 补充遥测数据的实时值和单位信息
+func (r *realtimeDataQueryService) enhanceYcListWithRedisData(ctx context.Context, list []*dataquery_api.YcPageVO) ([]*dataquery_api.YcPageVO, error) {
+	// 1. 查询遥测类型获取单位映射
+	ycTypeList, err := r.dasConfigSrv.Store().ScadaYcTypeRepository().List(&gin.Context{}, "")
+	if err != nil {
+		return nil, err
+	}
+
+	// 构建映射表
+	ycTypeUnitMap := make(map[int64]string)
+	for _, ycType := range ycTypeList {
+		ycTypeUnitMap[ycType.ID] = ycType.Unit
+	}
+
+	// 2. Redis批量查询实时数据
+	ids := make([]string, 0, len(list))
+	for _, vo := range list {
+		ids = append(ids, DT_YC_KEY+vo.Mrid)
+	}
+
+	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	// 3. 补充实时数据和单位
+	for _, item := range list {
+		redisKey := DT_YC_KEY + item.Mrid
+		if data, exists := dtMap[redisKey]; exists && data != nil {
+			// 设置单位
+			if unit, ok := ycTypeUnitMap[int64(item.Type)]; ok {
+				item.UnitText = unit
+			}
+
+			// 设置实时值
+			if valueStr, ok := data["value"]; ok {
+				item.DtValue = valueStr
+			}
+			if quality, ok := data["quality"]; ok {
+				item.DtQuality = quality
+			}
+			if timestamp, ok := data["time_stamp"]; ok {
+				item.UpdateTime = timestamp
+			}
+		}
+	}
+	return list, nil
+}
+
+func (r *realtimeDataQueryService) PageDtYm(ctx context.Context, page int, rows int, equipmentMrid string, keyword string) ([]*dataquery_api.DtYmVO, int, error) {
+	//TODO implement me
+	panic("implement me")
+}
+
+func (r *realtimeDataQueryService) GetSCDtYxPage(ctx context.Context, page int, rows int, stationMrid string, bayMrids string, equipmentMrids string, types string, keyword string, sourceType int) ([]*dataquery_api.ScDtYxPageVO, int, error) {
+	//TODO implement me
+	panic("implement me")
+}
 func (r *realtimeDataQueryService) getYxGlossaryMap(ctx context.Context) (map[string]string, error) {
 	var glossaryList []*tscadayxglossary.TScadaYxGlossary
 	if err := r.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
@@ -698,6 +917,165 @@ func (r *realtimeDataQueryService) getYxGlossaryMap(ctx context.Context) (map[st
 	}
 
 	return glossaryMap, nil
+}
+
+func (r *realtimeDataQueryService) getStatisticsDataVO(ctx context.Context, equipmentList []*tbaseequipment.TBaseEquipment) (*dataquery_api.StatisticsDataVO, error) {
+	if len(equipmentList) == 0 {
+		return &dataquery_api.StatisticsDataVO{}, nil
+	}
+
+	areaMap := make(map[string][]*tbaseequipment.TBaseEquipment)
+	for _, equipment := range equipmentList {
+		if equipment.RadioAreaMrid != nil && *equipment.RadioAreaMrid != "" {
+			areaMap[*equipment.RadioAreaMrid] = append(areaMap[*equipment.RadioAreaMrid], equipment)
+		}
+	}
+
+	var genPac, photovoltaicPac, storagePac, chargingPac, loadPac, biogasPac, transformerPac, upValuePac, normalLoadPac float64
+
+	for _, areaEquipments := range areaMap {
+		vo := &dataquery_api.StatisticsDataVO{}
+
+		ycKeys := make(map[string]struct{})
+		for _, equipment := range areaEquipments {
+			ycKeys[DT_YC_KEY+equipment.Mrid+":TotW"] = struct{}{}
+			ycKeys[DT_YC_KEY+equipment.Mrid+":ChaW"] = struct{}{}
+			ycKeys[DT_YC_KEY+equipment.Mrid+":TotW_SE"] = struct{}{}
+		}
+
+		ycKeyList := make([]string, 0, len(ycKeys))
+		for key := range ycKeys {
+			ycKeyList = append(ycKeyList, key)
+		}
+
+		ycMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ycKeyList)
+		if err != nil {
+			return nil, err
+		}
+
+		listMap := make(map[int64][]*tbaseequipment.TBaseEquipment)
+		for _, equipment := range areaEquipments {
+			if equipment.EquipmentType != nil {
+				listMap[*equipment.EquipmentType] = append(listMap[*equipment.EquipmentType], equipment)
+			}
+		}
+
+		for equipType, equipments := range listMap {
+			switch int(equipType) {
+			case equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel():
+				transformerPower, upValue := r.getUpValue(equipments, ycMap)
+				vo.TransformerPac = transformerPower
+				vo.UpValuePac = upValue
+
+			case equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel():
+				vo.PhotovoltaicPac = r.getValue(equipType, equipments, ycMap)
+
+			case equipment_type_enum.STORAGE.GetEquipmentTypeLabel():
+				vo.StoragePac = r.getValue(equipType, equipments, ycMap)
+
+			case equipment_type_enum.CHARGING.GetEquipmentTypeLabel():
+				vo.ChargingPac = r.getValue(equipType, equipments, ycMap)
+
+			case equipment_type_enum.BIOGAS.GetEquipmentTypeLabel():
+				vo.BiogasPac = r.getValue(equipType, equipments, ycMap)
+
+			case equipment_type_enum.WIND.GetEquipmentTypeLabel():
+				vo.WindPac = r.getValue(equipType, equipments, ycMap)
+
+			case equipment_type_enum.BREAKER.GetEquipmentTypeLabel():
+				filteredEquipments := make([]*tbaseequipment.TBaseEquipment, 0)
+				for _, e := range equipments {
+					if e.ElectricityUserMrid != nil && *e.ElectricityUserMrid != "" {
+						filteredEquipments = append(filteredEquipments, e)
+					}
+				}
+				vo.NormalLoadPac = r.getValueByEquipments(filteredEquipments, ycMap)
+			}
+		}
+
+		vo.GenPac = vo.PhotovoltaicPac + vo.BiogasPac
+
+		loadValue := vo.GenPac + vo.TransformerPac + vo.StoragePac - vo.ChargingPac
+		if loadValue > 0 {
+			vo.LoadPac = loadValue
+		} else {
+			vo.LoadPac = 0
+		}
+
+		genPac += vo.GenPac
+		photovoltaicPac += vo.PhotovoltaicPac
+		storagePac += vo.StoragePac
+		biogasPac += vo.BiogasPac
+		chargingPac += vo.ChargingPac
+		transformerPac += vo.TransformerPac
+		upValuePac += vo.UpValuePac
+		loadPac += vo.LoadPac
+		normalLoadPac += vo.NormalLoadPac
+	}
+
+	statisticsDataVO := &dataquery_api.StatisticsDataVO{
+		GenPac:          genPac,
+		PhotovoltaicPac: photovoltaicPac,
+		StoragePac:      storagePac,
+		ChargingPac:     chargingPac,
+		LoadPac:         loadPac,
+		BiogasPac:       biogasPac,
+		TransformerPac:  transformerPac,
+		UpValuePac:      upValuePac,
+		WindPac:         0,
+		NormalLoadPac:   loadPac - normalLoadPac,
+	}
+
+	if statisticsDataVO.NormalLoadPac < 0 {
+		statisticsDataVO.NormalLoadPac = 0
+	}
+
+	return statisticsDataVO, nil
+}
+
+func (r *realtimeDataQueryService) getUpValue(equipments []*tbaseequipment.TBaseEquipment, ycMap map[string]map[string]string) (float64, float64) {
+	var result, upValue float64
+	for _, equipment := range equipments {
+		keyValue := DT_YC_KEY + equipment.Mrid + ":TotW"
+		if value := parseYcFloatValue(ycMap, keyValue); value != nil {
+			temp := *value
+			result += temp
+			if temp < 0 {
+				upValue += temp
+			}
+		}
+	}
+	return result, upValue
+}
+
+func (r *realtimeDataQueryService) getValue(equipType int64, equipments []*tbaseequipment.TBaseEquipment, ycMap map[string]map[string]string) float64 {
+	var power float64
+	for _, equipment := range equipments {
+		var keyValue string
+		switch int(equipType) {
+		case equipment_type_enum.CHARGING.GetEquipmentTypeLabel():
+			keyValue = DT_YC_KEY + equipment.Mrid + ":ChaW"
+		case equipment_type_enum.STORAGE.GetEquipmentTypeLabel():
+			keyValue = DT_YC_KEY + equipment.Mrid + ":TotW_SE"
+		default:
+			keyValue = DT_YC_KEY + equipment.Mrid + ":TotW"
+		}
+		if value := parseYcFloatValue(ycMap, keyValue); value != nil {
+			power += *value
+		}
+	}
+	return power
+}
+
+func (r *realtimeDataQueryService) getValueByEquipments(equipments []*tbaseequipment.TBaseEquipment, ycMap map[string]map[string]string) float64 {
+	var power float64
+	for _, equipment := range equipments {
+		keyValue := DT_YC_KEY + equipment.Mrid + ":TotW"
+		if value := parseYcFloatValue(ycMap, keyValue); value != nil {
+			power += *value
+		}
+	}
+	return power
 }
 func getDtDoubleValue(ycMap map[string]map[string]string, key string, currentValue *float64) *float64 {
 	if data, exists := ycMap[key]; exists && data != nil {
@@ -740,6 +1118,10 @@ func extractRatedPower(equipment *tbaseequipment.TBaseEquipment, xmlUtil *common
 func parseYcFloatValue(ycMap map[string]map[string]string, key string) *float64 {
 	if data, exists := ycMap[key]; exists && data != nil {
 		if valueStr, ok := data["value"]; ok && valueStr != "" {
+			quality := data["quality"]
+			if quality == "0" {
+				return nil
+			}
 			if value, err := strconv.ParseFloat(valueStr, 64); err == nil {
 				return &value
 			}

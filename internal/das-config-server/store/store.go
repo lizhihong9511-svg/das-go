@@ -19,7 +19,9 @@ type Factory interface {
 	FeederRepository() FeederRepository
 	RadioAreaRepository() RadioAreaRepository
 	CalculationRepository() CalculationRepository
+	StatisticsCfgRepository() StatisticsCfgRepository
 	CalculationYcAlarmRepository() CalculationYcAlarmRepository
+	YcRepository() YcRepository
 	CalculationYxAlarmRepository() CalculationYxAlarmRepository
 	ElectricityUserRepository() ElectricityUserRepository
 	ElectricityUserTypeRepository() ElectricityUserTypeRepository

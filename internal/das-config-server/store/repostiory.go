@@ -203,7 +203,7 @@ type CalculationRepository interface {
 	GetByMrids(set []string) ([]*tcalculation.TCalculation, error)
 	SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error)
 	List(c context.Context, keyword string, stationMrid string, equipmentMrid string) ([]*tcalculation.TCalculation, error)
-	Page2(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error)
+	PageQuery(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error)
 }
 
 type CalculationYcAlarmRepository interface {
@@ -249,7 +249,14 @@ type PowerAreaRepository interface {
 }
 
 type StatisticsCfgRepository interface {
-	Page2(ctx context.Context, page int64, rows int64, stationMrid string, equipmentMrids []string, types []int32, keyword string) ([]*dataquery_api.StatisticsPageVO, int, error)
+	PageQuery(ctx context.Context, page int64, rows int64, stationMrid string, equipmentMrids []string, types []int32, keyword string) ([]*dataquery_api.StatisticsPageVO, int, error)
+}
+type YcRepository interface {
+	// PageQuery 分页查询遥测配置
+	PageQuery(ctx context.Context, page int64, rows int64, stationMrid string, equipmentMrids []string, types []int, keyword string) ([]*dataquery_api.YcPageVO, int, error)
+
+	// ListQuery 列表查询遥测配置
+	ListQuery(ctx context.Context, stationMrid string, equipmentMrids []string, types []int, keyword string) ([]*dataquery_api.YcPageVO, error)
 }
 
 /*---------------------量测类型相关接口----------------------------*/
@@ -414,8 +421,8 @@ type ScadaYxRepository interface {
 	Page(c *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YxPageVO, int, error)
 	FindByMrid(c *gin.Context, mrids string) (*scada_api.YxPageVO, error)
 	QueryList(c *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
-	List2(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error)
-	Page2(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error)
+	ListQuery(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error)
+	PageQuery(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error)
 }
 
 type ScadaYxAlarmRepository interface {

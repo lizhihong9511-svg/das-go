@@ -18,7 +18,7 @@ func NewStatisticsCfgRepository(ds *datastore) store.StatisticsCfgRepository {
 	return &statisticsCfgRepository{db: ds.db}
 }
 
-func (r *statisticsCfgRepository) Page2(c context.Context, page int64, rows int64, stationMrid string, equipmentMrids []string, types []int32, keyword string) ([]*dataquery_api.StatisticsPageVO, int, error) {
+func (r *statisticsCfgRepository) PageQuery(c context.Context, page int64, rows int64, stationMrid string, equipmentMrids []string, types []int32, keyword string) ([]*dataquery_api.StatisticsPageVO, int, error) {
 	query := r.db.WithContext(c).Table("t_statistics_cfg AS stat").
 		Select("stat.*, " +
 			"equipment.name AS equipment_name, " +

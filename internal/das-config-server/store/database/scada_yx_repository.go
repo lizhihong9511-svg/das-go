@@ -233,7 +233,7 @@ func (r *scadaYxRepository) QueryList(c *gin.Context, mrid string, typeNew int64
 	}
 	return results, nil
 }
-func (r *scadaYxRepository) List2(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error) {
+func (r *scadaYxRepository) ListQuery(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error) {
 	db := r.db.WithContext(ctx)
 
 	query := db.Table("t_scada_yx AS yx").
@@ -269,7 +269,7 @@ func (r *scadaYxRepository) List2(ctx context.Context, stationMrid string, equip
 	return yxPageVos, nil
 }
 
-func (r *scadaYxRepository) Page2(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error) {
+func (r *scadaYxRepository) PageQuery(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error) {
 	db := r.db.WithContext(ctx)
 
 	query := db.Table("t_scada_yx AS yx").
