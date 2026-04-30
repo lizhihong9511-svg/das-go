@@ -16,6 +16,11 @@ const (
 
 // CommonDateUtil 通用日期工具类
 
+// GetMillisecond 获取当前时间戳（毫秒）
+func GetMillisecond() int64 {
+	return time.Now().UnixMilli()
+}
+
 // GetDateTimeMsFormatByTimeStamp 根据时间戳获取格式化的日期字符串,格式为：yyyy-MM-dd HH:mm:ss.SSS
 func GetDateTimeMsFormatByTimeStamp(timestamp int64) string {
 	return time.UnixMilli(timestamp).Format(NormDateTimeMsPattern)

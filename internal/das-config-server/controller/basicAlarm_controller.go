@@ -41,7 +41,30 @@ func (ctrl BasicAlarmController) Page(context *gin.Context) {
 		core.WriteResponse(context, err, nil)
 		return
 	}
-	res, total, err := ctrl.basicAlarmService.Page(context, req)
+
+	// 将BasicAlarmReqPage结构体参数转换为Page方法所需的具体参数
+	pageNum := 1
+	if req.Page != nil && *req.Page > 0 {
+		pageNum = int(*req.Page)
+	}
+
+	pageSize := 10
+	if req.Rows != nil && *req.Rows > 0 {
+		pageSize = int(*req.Rows)
+	}
+
+	res, total, err := ctrl.basicAlarmService.Page(
+		context,
+		pageNum,
+		pageSize,
+		req.StationMrid,
+		req.SubregionMrid,
+		req.RadioAreaMrid,
+		req.FeederMrid,
+		req.OperationType,
+		req.AlarmState,
+		req.Keyword,
+	)
 	if err != nil {
 		core.WriteResponse(context, err, nil)
 		return

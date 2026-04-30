@@ -2,6 +2,11 @@ package utils
 
 import "strings"
 
+// PtrToString 将字符串转换为字符串指针
+func PtrToString(s string) *string {
+	return &s
+}
+
 // SplitAndTrim 切割字符串并去除空格
 func SplitAndTrim(s, sep string) []string {
 	if s == "" {

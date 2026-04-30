@@ -12,7 +12,7 @@ type RcvHistoryAlarmInfo struct {
 	// 时间
 	Time *int64 `json:"time"`
 	// 结果
-	Result *int `json:"result"`
+	Result int `json:"result"`
 	// 原因
 	Reason *string `json:"reason"`
 	// 数据

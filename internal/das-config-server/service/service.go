@@ -165,10 +165,6 @@ func (service *service) RoleSubregionService() srv_interface.RoleSubregionServic
 	return common_config.NewRoleSubregionService(service)
 }
 
-func (service *service) BasicAlarmService() srv_interface.BasicAlarmService {
-	return newBasicAlarmService(service)
-}
-
 func (service *service) HistoryAlarmService() srv_interface.HistoryAlarmService {
 	return newHistoryAlarmService(service)
 }
@@ -207,6 +203,10 @@ func (service *service) MessageHistoryService() srv_interface.MessageHistoryServ
 
 func (service *service) HistoryOperateService() srv_interface.HistoryOperateService {
 	return NewHistoryOperateService(service)
+}
+
+func (service *service) BasicAlarmService() srv_interface.BasicAlarmService {
+	return NewBasicAlarmService(service)
 }
 
 // ------------------------数据查询相关-------------------------------
