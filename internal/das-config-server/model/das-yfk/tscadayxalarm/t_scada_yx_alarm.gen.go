@@ -32,10 +32,10 @@ type TScadaYxAlarm struct {
 	ForbitTime int32 `gorm:"column:forbit_time;not null;comment:抑制告警时长,超时自动解除抑制默认值0" json:"forbitTime" valid:"forbitTime"`
 	// 1->0变位报警配置,json格式
 	// Required: true
-	D1to0AlarmCfg string `gorm:"column:d1to0_alarm_cfg;not null;comment:1->0变位报警配置,json格式" json:"d1to0AlarmCfg" valid:"d1to0AlarmCfg"`
+	D1to0AlarmCfg *string `gorm:"column:d1to0_alarm_cfg;not null;comment:1->0变位报警配置,json格式" json:"d1to0AlarmCfg" valid:"d1to0AlarmCfg"`
 	// 0->1变位报警配置,json格式
 	// Required: true
-	D0to1AlarmCfg string `gorm:"column:d0to1_alarm_cfg;not null;comment:0->1变位报警配置,json格式" json:"d0to1AlarmCfg" valid:"d0to1AlarmCfg"`
+	D0to1AlarmCfg *string `gorm:"column:d0to1_alarm_cfg;not null;comment:0->1变位报警配置,json格式" json:"d0to1AlarmCfg" valid:"d0to1AlarmCfg"`
 	// 联动触发标志,0不启动,1为启用, 缺省为0
 	// Required: true
 	JoinFlag int32 `gorm:"column:join_flag;not null;comment:联动触发标志,0不启动,1为启用, 缺省为0" json:"joinFlag" valid:"joinFlag"`

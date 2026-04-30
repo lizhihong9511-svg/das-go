@@ -172,7 +172,7 @@ func (r *scadaYxRepository) Page(c *gin.Context, dto scada_api.ScadaYxPageQueryD
 	if dto.EquipmentMrid != "" {
 		db = db.Where("yx.equipment_mrid = ?", dto.EquipmentMrid)
 	}
-	if dto.Type != nil {
+	if dto.Type != nil && *dto.Type != 0 {
 		db = db.Where("yx.type = ?", *dto.Type)
 	}
 	if dto.Keyword != "" {

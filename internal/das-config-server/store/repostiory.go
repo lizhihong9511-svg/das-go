@@ -425,6 +425,8 @@ type ScadaYxAlarmRepository interface {
 	DeleteByMrids(c *gin.Context, mrids []string) (bool, error)
 	UpdateByMrids(c *gin.Context, mrids []string, alarm *tscadayxalarm.TScadaYxAlarm, mark *scada_api.BatchUpdateMarkYXAlarmDTO) (bool, error)
 	DeleteByMrid(c *gin.Context, mrids string) (bool, error)
+	Add(c *gin.Context, alarm tscadayxalarm.TScadaYxAlarm) (bool, error)
+	GetById(c *gin.Context, mrids string) (*tscadayxalarm.TScadaYxAlarm, error)
 }
 
 type SysTableRepository interface {
