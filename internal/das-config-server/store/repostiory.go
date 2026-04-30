@@ -328,6 +328,10 @@ type ScadaYkGlossaryRepository interface {
 	ImportAndUpdateGlossary(c *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
 }
 
+type ScadaDdRepository interface {
+	PageByEquipmentMRID(c context.Context, page int64, rows int64, equipmentMRID string, keyword string) ([]*dataquery_api.DtYmVO, int, error)
+}
+
 /*---------------------基础数据类型相关接口----------------------------*/
 type SubregionTypeRepository interface {
 	GetMaxId(c *gin.Context) (*tbasesubregiontype.TBaseSubregionType, error)
