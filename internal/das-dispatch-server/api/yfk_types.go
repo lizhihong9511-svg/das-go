@@ -162,7 +162,7 @@ type Equipment struct {
 	Mrid          string `json:"mrid"`
 	Name          string `json:"name"`
 	RadioAreaMrid string `json:"radioAreaMrid"`
-	EquipmentType string `json:"equipmentType"`
+	EquipmentType int    `json:"equipmentType"`
 }
 
 // BaseRadioArea 基础台区信息（对应Java的BaseRadioArea）

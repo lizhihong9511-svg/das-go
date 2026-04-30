@@ -15,7 +15,7 @@ type BalanceManager struct {
 	BalanceStatus enums.BalanceStatus `json:"balanceStatus" gorm:"column:balance_status"`
 
 	// 调节方向
-	BalanceDispatchType enums.BalanceDispatchType `json:"balanceDispatchType" gorm:"column:balance_dispatch_type"`
+	BalanceDispatchType *enums.BalanceDispatchType `json:"balanceDispatchType" gorm:"column:balance_dispatch_type"`
 
 	// 总的调节值
 	SumCalculateBalanceValue float64 `json:"sumCalculateBalanceValue" gorm:"column:sum_calculate_balance_value"`

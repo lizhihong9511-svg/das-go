@@ -96,7 +96,7 @@ type BalanceParamVo struct {
 	Outputs []*BalanceOutput `json:"outputs"`
 
 	// 调节方向
-	BalanceDispatchType enums.BalanceDispatchType `json:"balanceDispatchType"`
+	BalanceDispatchType *enums.BalanceDispatchType `json:"balanceDispatchType"`
 
 	// 管理id
 	ManageID string `json:"manageId"`
@@ -110,17 +110,17 @@ type ControlAreaDto struct {
 
 // BalanceDto 平衡计算DTO
 type BalanceDto struct {
-	SumU                      float64                      `json:"sumU"`                      // 需要调节的总电压值
-	SumI                      float64                      `json:"sumI"`                      // 需要调节的总电流值
-	IdentifyType              enums.IdentifyTypeEnum       `json:"identifyType"`              // 标识类型
-	AllotType                 enums.AllotTypeEnum          `json:"allotType"`                 // 分配方式
-	AreaType                  enums.AreaTypeEnum           `json:"areaType"`                  // 区域类型
-	ControlEquipments         []*ControlEquipment          `json:"controlEquipments"`         // 控制元素参数信息
-	CurrentP1                 float32                      `json:"currentP1"`                 // 当前功率
-	CurrentI                  float64                      `json:"currentI"`                  // 当前电流
-	CurrentU                  float64                      `json:"currentU"`                  // 当前电压
-	Now                       *time.Time                   `json:"now"`                       // 当前时间
-	BalanceManager            *BalanceManager              `json:"balanceManager"`            // 平衡管理器
-	SwitchEquipmentStatuses   []*SwitchEquipmentStatus     `json:"switchEquipmentStatuses"`   // 开关设备状态列表
-	ChosenSwitch              *SwitchEquipmentStatusVO     `json:"chosenSwitch"`              // 选中的开关
+	SumU                    float64                  `json:"sumU"`                    // 需要调节的总电压值
+	SumI                    float64                  `json:"sumI"`                    // 需要调节的总电流值
+	IdentifyType            enums.IdentifyTypeEnum   `json:"identifyType"`            // 标识类型
+	AllotType               enums.AllotTypeEnum      `json:"allotType"`               // 分配方式
+	AreaType                enums.AreaTypeEnum       `json:"areaType"`                // 区域类型
+	ControlEquipments       []*ControlEquipment      `json:"controlEquipments"`       // 控制元素参数信息
+	CurrentP1               float32                  `json:"currentP1"`               // 当前功率
+	CurrentI                float64                  `json:"currentI"`                // 当前电流
+	CurrentU                float64                  `json:"currentU"`                // 当前电压
+	Now                     *time.Time               `json:"now"`                     // 当前时间
+	BalanceManager          *BalanceManager          `json:"balanceManager"`          // 平衡管理器
+	SwitchEquipmentStatuses []*SwitchEquipmentStatus `json:"switchEquipmentStatuses"` // 开关设备状态列表
+	ChosenSwitch            *SwitchEquipmentStatusVO `json:"chosenSwitch"`            // 选中的开关
 }

@@ -116,7 +116,7 @@ func (s *dataQueryService) GetPowerById(tokenId, stationMrid, feederMrid, radioA
 	params.Set("feederMrid", feederMrid)
 	params.Set("radioAreaMrid", radioAreaMrid)
 
-	fullURL := fmt.Sprintf("%s/common/realtime/getStatisticData?%s", s.addr, params.Encode())
+	fullURL := fmt.Sprintf("%s/common/dataquery/realtime/getStatisticData?%s", s.addr, params.Encode())
 	req, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
@@ -138,4 +138,45 @@ func (s *dataQueryService) GetPowerById(tokenId, stationMrid, feederMrid, radioA
 		PhotovoltaicPac: &data.PhotovoltaicPac,
 		LoadPac:         &data.LoadPac,
 	}, nil
+}
+
+// GetRadioAreaByType 按类型查询台区
+func (s *dataQueryService) GetRadioAreaByType(dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error) {
+	jsonData, err := json.Marshal(dto)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	fullURL := fmt.Sprintf("%s/common/dataquery/realtime/getRadioAreaByType", s.addr)
+	req, err := http.NewRequest("POST", fullURL, bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeRequest[[]*api.RadioAreaAndTransformerVO](s.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
+// TransformerPowerLine 查询馈线下配变功率曲线
+func (s *dataQueryService) TransformerPowerLine(beginTime, endTime, lineId string) ([]*api.HistoryRecordData, error) {
+	params := url.Values{}
+	params.Set("beginTime", beginTime)
+	params.Set("endTime", endTime)
+	params.Set("lineId", lineId)
+
+	fullURL := fmt.Sprintf("%s/common/dataquery/statistics/transformerPowerLine?%s", s.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	data, err := executeRequest[[]*api.HistoryRecordData](s.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }

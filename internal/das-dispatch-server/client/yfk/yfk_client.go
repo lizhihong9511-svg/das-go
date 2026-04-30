@@ -58,6 +58,12 @@ type DataQueryService interface {
 
 	// GetPowerById 根据ID获取功率信息
 	GetPowerById(tokenId, stationMrid, feederMrid, radioAreaMrid string) (*api.PowerInfo, error)
+
+	// TransformerPowerLine 查询馈线下配变功率曲线
+	TransformerPowerLine(beginTime, endTime, lineId string) ([]*api.HistoryRecordData, error)
+
+	// GetRadioAreaByType 按类型查询台区
+	GetRadioAreaByType(dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error)
 }
 
 // TopoService 拓扑服务接口（yfk-topo-service）

@@ -331,6 +331,59 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/yfkAdapter/listHistoryYc": {
+            "get": {
+                "description": "根据终端ID列表、属性名、时间范围查询历史遥测数据",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "云辅控适配器测试"
+                ],
+                "summary": "查询历史遥测数据",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "终端ID列表，逗号分隔",
+                        "name": "terminalIds",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "属性名，如：Ua/Uab1, Ia1",
+                        "name": "propertyName",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "开始时间，格式：2006-01-02 15:04:05",
+                        "name": "startTime",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "结束时间，格式：2006-01-02 15:04:05",
+                        "name": "endTime",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {

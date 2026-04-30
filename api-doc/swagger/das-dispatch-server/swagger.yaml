@@ -588,4 +588,40 @@ paths:
       summary: 获取线路运行方案
       tags:
       - 线路运行方案
+  /yfkAdapter/listHistoryYc:
+    get:
+      consumes:
+      - application/json
+      description: 根据终端ID列表、属性名、时间范围查询历史遥测数据
+      parameters:
+      - description: 终端ID列表，逗号分隔
+        in: query
+        name: terminalIds
+        required: true
+        type: string
+      - description: 属性名，如：Ua/Uab1, Ia1
+        in: query
+        name: propertyName
+        required: true
+        type: string
+      - description: 开始时间，格式：2006-01-02 15:04:05
+        in: query
+        name: startTime
+        required: true
+        type: string
+      - description: 结束时间，格式：2006-01-02 15:04:05
+        in: query
+        name: endTime
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 查询历史遥测数据
+      tags:
+      - 云辅控适配器测试
 swagger: "2.0"

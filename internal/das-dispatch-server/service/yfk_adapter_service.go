@@ -25,6 +25,8 @@ type IYfkAdapterService interface {
 	ListSwitch(ctx context.Context, lineId string) ([]*api.SwitchEquipmentVO, error)
 	// ListHistoryYc 查询历史遥测数据
 	ListHistoryYc(ctx context.Context, terminalIds []string, propertyName string, startTime, endTime string) ([]*api.HistoryYcVo, error)
+	// TransformerPowerLine 查询馈线下交换功率历史数据
+	TransformerPowerLine(ctx context.Context, lineId string, startTime, endTime string) ([]*api.HistoryRecordData, error)
 	// GetPowerById 根据ID获取功率信息
 	GetPowerById(ctx context.Context, tokenId, stationMrid, feederMrid, radioAreaMrid string) (*api.PowerInfo, error)
 	// SendSetParamCmd 发送设置参数命令
@@ -34,6 +36,9 @@ type IYfkAdapterService interface {
 	GetControlZoneByLine(ctx context.Context, tokenId, lineId string) ([]api.ZoneInfo, error)
 	// GetRangeData 获取调节范围数据（从Redis或实时数据服务）
 	GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error)
+
+	// GetRadioAreaByType 按类型查询台区
+	GetRadioAreaByType(ctx context.Context, dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error)
 }
 
 // ==================== 以下方法待统一实现 ====================
@@ -123,6 +128,11 @@ func (s *yfkAdapterService) ListHistoryYc(ctx context.Context, terminalIds []str
 	return s.yfkClient.DataQueryService().ListHistoryYc(terminalIds, propertyName, startTime, endTime)
 }
 
+// TransformerPowerLine 查询馈线下配变功率曲线
+func (s *yfkAdapterService) TransformerPowerLine(ctx context.Context, lineId string, startTime, endTime string) ([]*api.HistoryRecordData, error) {
+	return s.yfkClient.DataQueryService().TransformerPowerLine(startTime, endTime, lineId)
+}
+
 // GetPowerById 根据ID获取功率信息
 func (s *yfkAdapterService) GetPowerById(ctx context.Context, tokenId, stationMrid, feederMrid, radioAreaMrid string) (*api.PowerInfo, error) {
 	return s.yfkClient.DataQueryService().GetPowerById(tokenId, stationMrid, feederMrid, radioAreaMrid)
@@ -142,4 +152,9 @@ func (s *yfkAdapterService) GetControlZoneByLine(ctx context.Context, tokenId, l
 // GetRangeData 获取调节范围数据（从Redis或实时数据服务）
 func (s *yfkAdapterService) GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error) {
 	return s.yfkClient.DataQueryService().GetRangeData(tenantId, lineId, courtsId)
+}
+
+// GetRadioAreaByType 按类型查询台区
+func (s *yfkAdapterService) GetRadioAreaByType(ctx context.Context, dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error) {
+	return s.yfkClient.DataQueryService().GetRadioAreaByType(dto)
 }

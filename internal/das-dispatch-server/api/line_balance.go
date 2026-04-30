@@ -1,37 +1,26 @@
 package api
 
+import "git.utapp.cn/das-go/internal/das-dispatch-server/enums"
+
 // MockLineBalanceVO 模拟馈线主动平衡调试请求参数
+// 与 Java 版本保持一致
 type MockLineBalanceVO struct {
-	// 区域ID
-	AreaID string `json:"areaId"`
+	// LineId 馈线ID
+	LineId string `json:"lineId"`
 
-	// 区域类型
-	AreaType string `json:"areaType"`
+	// LineName 馈线名称
+	LineName string `json:"lineName"`
 
-	// 调节值
-	AdjustValue float32 `json:"adjustValue"`
+	// BalanceConfig 平衡配置（不用传，后端查询）
+	BalanceConfig *BalanceConfig `json:"balanceConfig"`
 
-	// 调节方向
-	AdjustDirection string `json:"adjustDirection"`
+	// IdentifyType 平衡类型（标识类型：电压合格/线路不过载/交换功率）
+	// 默认：电压合格
+	IdentifyType enums.IdentifyTypeEnum `json:"identifyType"`
 
-	// 设备列表
-	Devices []*MockDevice `json:"devices"`
-}
+	// MockValue 模拟值
+	MockValue float32 `json:"mockValue"`
 
-// MockDevice 模拟设备信息
-type MockDevice struct {
-	// 设备ID
-	DeviceID string `json:"deviceId"`
-
-	// 设备名称
-	DeviceName string `json:"deviceName"`
-
-	// 设备类型
-	DeviceType string `json:"deviceType"`
-
-	// 当前值
-	CurrentValue float32 `json:"currentValue"`
-
-	// 目标值
-	TargetValue float32 `json:"targetValue"`
+	// EquipmentStatusVOs 开关状态列表
+	EquipmentStatusVOs []*SwitchEquipmentStatusVO `json:"equipmentStatusVOs"`
 }

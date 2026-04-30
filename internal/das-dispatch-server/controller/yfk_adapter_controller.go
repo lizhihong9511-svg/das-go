@@ -17,6 +17,8 @@ func InstallYfkAdapterRouter(router *gin.Engine) {
 
 	// 注册 GET 路由：查询历史遥测数据
 	g.GET("/listHistoryYc", yfkAdapterCtrl.ListHistoryYc)
+	// 注册 GET 路由：查询馈线下配变功率曲线
+	g.GET("/transformerPowerLine", yfkAdapterCtrl.TransformerPowerLine)
 }
 
 // YfkAdapterController 云辅控适配器测试接口
@@ -33,6 +35,18 @@ type YfkAdapterController struct {
 // 返回值：*YfkAdapterController Controller 实例
 func newYfkAdapterController(yfkAdapterService service.IYfkAdapterService) *YfkAdapterController {
 	return &YfkAdapterController{yfkAdapterService: yfkAdapterService}
+}
+
+// TransformerPowerLineRequest 配变功率曲线查询请求参数
+type TransformerPowerLineRequest struct {
+	// BeginTime 开始时间，格式：2006-01-02 15:04:05
+	BeginTime string `form:"beginTime" binding:"required"`
+
+	// EndTime 结束时间，格式：2006-01-02 15:04:05
+	EndTime string `form:"endTime" binding:"required"`
+
+	// LineId 馈线ID
+	LineId string `form:"lineId" binding:"required"`
 }
 
 // ListHistoryYcRequest 查询历史遥测数据请求参数
@@ -82,6 +96,33 @@ func (c *YfkAdapterController) ListHistoryYc(ctx *gin.Context) {
 
 	// 调用 Service 层查询历史遥测数据
 	result, err := c.yfkAdapterService.ListHistoryYc(ctx, terminalIds, req.PropertyName, req.StartTime, req.EndTime)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
+	response.OkWithData(ctx, result)
+}
+
+// TransformerPowerLine godoc
+// @Summary     配变功率曲线查询-配网
+// @Description 根据馈线ID和时间范围查询配变功率曲线
+// @Tags        云辅控适配器测试
+// @Accept      json
+// @Produce     json
+// @Param       beginTime query string true "开始时间，格式：2006-01-02 15:04:05"
+// @Param       endTime   query string true "结束时间，格式：2006-01-02 15:04:05"
+// @Param       lineId    query string true "馈线id"
+// @Success     200 {object} response.ApiResult "查询成功"
+// @Router      /yfkAdapter/transformerPowerLine [get]
+func (c *YfkAdapterController) TransformerPowerLine(ctx *gin.Context) {
+	var req TransformerPowerLineRequest
+	if err := ctx.ShouldBindQuery(&req); err != nil {
+		response.FailWithMessage(ctx, 400, "请求参数错误："+err.Error())
+		return
+	}
+
+	result, err := c.yfkAdapterService.TransformerPowerLine(ctx, req.LineId, req.BeginTime, req.EndTime)
 	if err != nil {
 		response.Fail(ctx, err)
 		return

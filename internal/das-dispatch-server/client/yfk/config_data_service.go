@@ -4,11 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/url"
-
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"net/http"
+	"net/url"
 )
 
 // configDataService 配置数据服务实现
@@ -270,18 +269,27 @@ func filterOnlineSwitches(switches []*api.SwitchEquipmentVO) []*api.SwitchEquipm
 // GetControlZoneByLine 查询线路下的可控台区
 func (s *configDataService) GetControlZoneByLine(tokenId, lineId string) ([]api.ZoneInfo, error) {
 	// 第一步：获取储能、光伏设备类型对应的台区ID列表
-	equipmentTypes := []string{"STORAGE", "PHOTOVOLTAIC"}
-	equipmentReqBody := map[string]interface{}{
-		"lineId": lineId,
-		"types":  equipmentTypes,
+	//equipmentTypes := []string{"STORAGE", "PHOTOVOLTAIC"}
+	//queryParams := url.Values{}
+	//queryParams.Set("feederMrid", lineId)
+	//queryParams.Set("types", equipmentTypes)
+	//
+	//equipmentURL := fmt.Sprintf("%s/config/base/equipment/getListByTypes?%s", s.addr, queryParams.Encode())
+	//equipmentReq, err := http.NewRequest("GET", equipmentURL, nil)
+	//if err != nil {
+	//	return nil, errors.WithStack(err)
+	//}
+	reqBody := map[string]interface{}{
+		"feederMrid": lineId,
+		"types":      []string{"10012", "10014"},
 	}
-	equipmentJsonData, err := json.Marshal(equipmentReqBody)
+	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
 
 	equipmentURL := fmt.Sprintf("%s/config/base/equipment/getListByTypes", s.addr)
-	equipmentReq, err := http.NewRequest("POST", equipmentURL, bytes.NewBuffer(equipmentJsonData))
+	equipmentReq, err := http.NewRequest("GET", equipmentURL, bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -301,21 +309,13 @@ func (s *configDataService) GetControlZoneByLine(tokenId, lineId string) ([]api.
 	}
 
 	// 第二步：查询线路下的所有台区
-	zoneReqBody := map[string]interface{}{
-		"feederMrid": lineId,
-	}
-	zoneJsonData, err := json.Marshal(zoneReqBody)
+	paramsZone := url.Values{}
+	paramsZone.Set("feederMrid", lineId)
+	fullURL := fmt.Sprintf("%s/config/base/baseRadioArea/list?%s", s.addr, paramsZone.Encode())
+	zoneReq, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-
-	zoneURL := fmt.Sprintf("%s/config/base/baseRadioArea/list", s.addr)
-	zoneReq, err := http.NewRequest("POST", zoneURL, bytes.NewBuffer(zoneJsonData))
-	if err != nil {
-		return nil, errors.WithStack(err)
-	}
-	zoneReq.Header.Set("Content-Type", "application/json")
-
 	radioAreas, err := executeRequest[[]api.BaseRadioArea](s.httpClient, zoneReq)
 	if err != nil {
 		return nil, errors.WithStack(err)
