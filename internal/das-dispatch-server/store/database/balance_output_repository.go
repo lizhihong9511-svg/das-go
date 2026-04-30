@@ -57,10 +57,11 @@ func (r *BalanceOutputRepository) ListByControlManageId(ctx context.Context, con
 	return outputs, err
 }
 
-// BatchSave 批量保存输出记录
-func (r *BalanceOutputRepository) BatchSave(ctx context.Context, outputs []*api.BalanceOutput) error {
+// SaveOrUpdateBatch 批量保存或更新输出记录
+func (r *BalanceOutputRepository) SaveOrUpdateBatch(ctx context.Context, outputs []*api.BalanceOutput) error {
 	if len(outputs) == 0 {
 		return nil
 	}
-	return r.db.WithContext(ctx).Create(outputs).Error
+	// 使用 GORM 的 Save 方法批量保存（根据主键判断是插入还是更新）
+	return r.db.WithContext(ctx).Save(outputs).Error
 }

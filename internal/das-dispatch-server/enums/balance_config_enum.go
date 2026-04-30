@@ -529,53 +529,134 @@ func (c ControlTypeEnum) MarshalJSON() ([]byte, error) {
 // ==================== EquipmentTypeEnum 设备类型枚举 ====================
 
 type EquipmentTypeEnum struct {
-	Name string `json:"name"`
-	Type int    `json:"type"`
-	Key  string `json:"key"`
-	Yc   string `json:"yc"`
+	Label       int    `json:"label"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	JavaName    string `json:"-"`
 }
 
 var (
-	EquipmentPhotovoltaic = EquipmentTypeEnum{
-		Name: "光伏",
-		Type: 10012,
-		Key:  "P_LimVal",
-		Yc:   "TotW",
+	TRANSFORMER = EquipmentTypeEnum{
+		Label:       10001,
+		Name:        "PowerTransformer",
+		Description: "变压器",
+		JavaName:    "TRANSFORMER",
 	}
-	EquipmentEnergyStorage = EquipmentTypeEnum{
-		Name: "储能",
-		Type: 10014,
-		Key:  "PhW_Set",
-		Yc:   "TotW_SE",
+	NORMAL_LOAD = EquipmentTypeEnum{
+		Label:       10006,
+		Name:        "EnergyConsumer",
+		Description: "负荷",
+		JavaName:    "NORMAL_LOAD",
 	}
-	EquipmentChargeGun = EquipmentTypeEnum{
-		Name: "充电枪",
-		Type: 10017,
-		Key:  "P_LimVal",
-		Yc:   "ChaW",
+	BREAKER = EquipmentTypeEnum{
+		Label:       10007,
+		Name:        "Breaker",
+		Description: "断路器",
+		JavaName:    "BREAKER",
+	}
+	PHOTOVOLTAIC = EquipmentTypeEnum{
+		Label:       10012,
+		Name:        "SolarPower",
+		Description: "光伏",
+		JavaName:    "PHOTOVOLTAIC",
+	}
+	BIOGAS = EquipmentTypeEnum{
+		Label:       10013,
+		Name:        "BiogasPower",
+		Description: "沼气",
+		JavaName:    "BIOGAS",
+	}
+	STORAGE = EquipmentTypeEnum{
+		Label:       10014,
+		Name:        "EnergyStorage",
+		Description: "储能",
+		JavaName:    "STORAGE",
+	}
+	CHARGING = EquipmentTypeEnum{
+		Label:       10017,
+		Name:        "ChargingGun",
+		Description: "充电枪",
+		JavaName:    "CHARGING",
+	}
+	QYCOMMBOARD = EquipmentTypeEnum{
+		Label:       100002,
+		Name:        "QYCommBoard",
+		Description: "柔直装置",
+		JavaName:    "QYCOMMBOARD",
+	}
+	WIND = EquipmentTypeEnum{
+		Label:       10011,
+		Name:        "WindPower",
+		Description: "风机",
+		JavaName:    "WIND",
+	}
+	SCU_APP = EquipmentTypeEnum{
+		Label:       100090,
+		Name:        "VisualAnalysis",
+		Description: "SCU可视化APP",
+		JavaName:    "SCU_APP",
+	}
+	HVDC_FLEXANA = EquipmentTypeEnum{
+		Label:       100118,
+		Name:        "HvdcFlexana",
+		Description: "柔直APP",
+		JavaName:    "HVDC_FLEXANA",
 	}
 )
 
 var equipmentTypeEnums = map[int]EquipmentTypeEnum{
-	10012: EquipmentPhotovoltaic,
-	10014: EquipmentEnergyStorage,
-	10017: EquipmentChargeGun,
+	10001:  TRANSFORMER,
+	10006:  NORMAL_LOAD,
+	10007:  BREAKER,
+	10011:  WIND,
+	10012:  PHOTOVOLTAIC,
+	10013:  BIOGAS,
+	10014:  STORAGE,
+	10017:  CHARGING,
+	100002: QYCOMMBOARD,
+	100090: SCU_APP,
+	100118: HVDC_FLEXANA,
+}
+
+var equipmentTypeEnumsByName = map[string]EquipmentTypeEnum{
+	"TRANSFORMER":  TRANSFORMER,
+	"NORMAL_LOAD":  NORMAL_LOAD,
+	"BREAKER":      BREAKER,
+	"PHOTOVOLTAIC": PHOTOVOLTAIC,
+	"BIOGAS":       BIOGAS,
+	"STORAGE":      STORAGE,
+	"CHARGING":     CHARGING,
+	"QYCOMMBOARD":  QYCOMMBOARD,
+	"WIND":         WIND,
+	"SCU_APP":      SCU_APP,
+	"HVDC_FLEXANA": HVDC_FLEXANA,
 }
 
 func (e *EquipmentTypeEnum) UnmarshalJSON(data []byte) error {
+	// 先尝试按 int 解析（兼容旧数据）
 	var typeCode int
-	if err := json.Unmarshal(data, &typeCode); err != nil {
+	if err := json.Unmarshal(data, &typeCode); err == nil {
+		if enum, exists := equipmentTypeEnums[typeCode]; exists {
+			*e = enum
+			return nil
+		}
+		return fmt.Errorf("无效的 EquipmentTypeEnum type: %d", typeCode)
+	}
+
+	// 再尝试按字符串（Java 枚举名）解析
+	var javaName string
+	if err := json.Unmarshal(data, &javaName); err != nil {
 		return err
 	}
-	if enum, exists := equipmentTypeEnums[typeCode]; exists {
+	if enum, exists := equipmentTypeEnumsByName[javaName]; exists {
 		*e = enum
 		return nil
 	}
-	return fmt.Errorf("无效的 EquipmentTypeEnum type: %d", typeCode)
+	return fmt.Errorf("无效的 EquipmentTypeEnum name: %s", javaName)
 }
 
 func (e EquipmentTypeEnum) MarshalJSON() ([]byte, error) {
-	return json.Marshal(e.Type)
+	return json.Marshal(e.JavaName)
 }
 
 func (e *EquipmentTypeEnum) Scan(value interface{}) error {
@@ -599,7 +680,7 @@ func (e *EquipmentTypeEnum) Scan(value interface{}) error {
 }
 
 func (e EquipmentTypeEnum) Value() (driver.Value, error) {
-	return int64(e.Type), nil
+	return int64(e.Label), nil
 }
 
 // ==================== AssessTypeEnum 控制类型枚举（有功/无功控制） ====================

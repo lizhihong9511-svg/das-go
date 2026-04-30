@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"log"
 	"math"
 	"sort"
@@ -29,6 +30,7 @@ type SensitivityLineBalanceTask struct {
 	switchEquipmentStatusService SwitchEquipmentStatusService
 	sensitivityService           SensitivityService
 	balanceService               BalanceService
+	redisClient                  *redis.Redis
 	// 配置参数
 	tenantId                          string
 	tokenId                           string
@@ -72,6 +74,7 @@ func NewSensitivityLineBalanceTask(
 	switchEquipmentStatusService SwitchEquipmentStatusService,
 	sensitivityService SensitivityService,
 	balanceService BalanceService,
+	redisClient *redis.Redis,
 ) *SensitivityLineBalanceTask {
 	return &SensitivityLineBalanceTask{
 		balanceInputRepo:                  balanceInputRepo,
@@ -85,6 +88,7 @@ func NewSensitivityLineBalanceTask(
 		switchEquipmentStatusService:      switchEquipmentStatusService,
 		sensitivityService:                sensitivityService,
 		balanceService:                    balanceService,
+		redisClient:                       redisClient,
 		tenantId:                          "yfk",
 		tokenId:                           "",
 		voltageProp:                       "Ua/Uab1", // 默认值，可从配置文件读取
@@ -451,7 +455,7 @@ func (t *SensitivityLineBalanceTask) handleBalanceManagerWhenInBalance(ctx conte
 	noNeedToGen := err == nil && balanceManagerLast != nil &&
 		balanceManagerLast.BalanceStatus == enums.BalanceStatusHasBalance &&
 		balanceManagerLast.DataType == enums.DataTypeHistoryPointCount &&
-		(balanceManagerLast.BalanceDispatchType == "" ||
+		(balanceManagerLast.BalanceDispatchType == nil ||
 			balanceManagerLast.SumCalculateBalanceValue == 0)
 
 	if noNeedToGen {
@@ -533,13 +537,12 @@ func (t *SensitivityLineBalanceTask) calculateRealValueAndP(ctx context.Context,
 			hasGenInputTypes[enums.IdentifyExchangePower] = true
 
 		case enums.IdentifyGreenPowerSupply:
-			calculateResponse := &api.CalculateResponse{
-				BalanceConfig: balanceConfig,
-				Value:         100,
-				P:             0,
-				PassFlag:      true,
-				ToNext:        true,
-			}
+			calculateResponse := api.NewCalculateResponse()
+			calculateResponse.BalanceConfig = balanceConfig
+			calculateResponse.Value = 100
+			calculateResponse.P = 0
+			calculateResponse.PassFlag = true
+			calculateResponse.ToNext = true
 			calculateResponses = append(calculateResponses, calculateResponse)
 			hasGenInputTypes[enums.IdentifyGreenPowerSupply] = true
 		}
@@ -585,10 +588,9 @@ func (t *SensitivityLineBalanceTask) clearInitManager(ctx context.Context, lineI
 func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.Context, balanceConfig *api.BalanceConfig, req api.LineBalanceManageReq) *api.CalculateResponse {
 	lineId := req.LineId
 
-	response := &api.CalculateResponse{
-		BalanceConfig: balanceConfig,
-		Type:          enums.IdentifyVoltageQualified,
-	}
+	response := api.NewCalculateResponse()
+	response.BalanceConfig = balanceConfig
+	response.Type = enums.IdentifyVoltageQualified
 
 	lineInfo, err := t.iYfkAdapterService.GetLineById(ctx, t.tokenId, lineId)
 	if err != nil || lineInfo == nil {
@@ -681,7 +683,7 @@ func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.C
 
 	// 此处有问题，是否按五分钟采上来，未知
 	for _, historyYcVo := range mrid2VoltageHistoryYc {
-		firstMrid := historyYcVo.Mrid
+		firstMrid := t.getSwitchFromPointKey(historyYcVo.Mrid)
 		totle := historyYcVo.Total
 
 		if totle == 0 {
@@ -733,8 +735,6 @@ func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.C
 			if value >= float64(lowLimitU) && value <= float64(upperLimitU) {
 				passNum++
 				linePassPointSum++
-			} else {
-				log.Printf("有个不合格的电压点：%v\n", record)
 			}
 		}
 
@@ -786,7 +786,7 @@ func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.C
 		response.SwitchEquipmentStatusList = passSwitchEquipmentStatusList
 		err := t.currentLbStatusService.SaveOrUpdateCommon(ctx, response.Value, lineId, response)
 		if err != nil {
-			return &api.CalculateResponse{}
+			return api.NewCalculateResponse()
 		}
 	} else {
 		// 电压不正常的取最不正常的
@@ -806,10 +806,9 @@ func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.C
 // 方法作用：计算馈线下开关设备的负载率，判断是否持续重过载
 // 必要性：用于线路重过载调节的判断依据
 func (t *SensitivityLineBalanceTask) calcLineNotOverLoaded(ctx context.Context, balanceConfig *api.BalanceConfig, req api.LineBalanceManageReq) *api.CalculateResponse {
-	response := &api.CalculateResponse{
-		Type:          enums.IdentifyLineNotOverload,
-		BalanceConfig: balanceConfig,
-	}
+	response := api.NewCalculateResponse()
+	response.Type = enums.IdentifyLineNotOverload
+	response.BalanceConfig = balanceConfig
 
 	lineId := req.LineId
 	now := req.Now
@@ -884,7 +883,7 @@ func (t *SensitivityLineBalanceTask) calcLineNotOverLoaded(ctx context.Context, 
 
 	electricityPropertyName := "Ia1" // 电流属性名
 	mrid2IHistoryYc, _ := t.iYfkAdapterService.ListHistoryYc(ctx, switchIdsUse80List, electricityPropertyName,
-		twoHoursBefore.Format(time.RFC3339), now.Format(time.RFC3339))
+		twoHoursBefore.Format("2006-01-02 15:04:05"), now.Format("2006-01-02 15:04:05"))
 
 	if len(mrid2IHistoryYc) == 0 {
 		log.Printf("馈线下开关的智能终端的电流的历史记录为空，只会使用当前的电流，一次设备的开关id：%v", switchIdsUse80List)
@@ -910,6 +909,9 @@ func (t *SensitivityLineBalanceTask) calcLineNotOverLoaded(ctx context.Context, 
 		over80Num := 0
 		isOverload := false
 		switchEquipmentVO := mrid2Switch[switchMrid]
+		if switchEquipmentVO == nil {
+			continue
+		}
 		ratedCurrent := switchEquipmentVO.RatedCurrent
 		if ratedCurrent == 0 {
 			continue
@@ -1178,12 +1180,11 @@ func (t *SensitivityLineBalanceTask) calculateLoadForecastDiff(ctx context.Conte
 // 方法作用：计算馈线的交换功率变化率，判断是否需要进行功率调节
 // 必要性：用于交换功率调节的判断依据
 func (t *SensitivityLineBalanceTask) calcLineExchangePower(ctx context.Context, balanceConfig *api.BalanceConfig, req api.LineBalanceManageReq) *api.CalculateResponse {
-	response := &api.CalculateResponse{
-		Type:                 balanceConfig.Identifier,
-		BalanceConfig:        balanceConfig,
-		LineBalanceManageReq: &req,
-		Now:                  req.Now,
-	}
+	response := api.NewCalculateResponse()
+	response.Type = balanceConfig.Identifier
+	response.BalanceConfig = balanceConfig
+	response.LineBalanceManageReq = &req
+	response.Now = req.Now
 
 	lineId := req.LineId
 
@@ -1216,10 +1217,10 @@ func (t *SensitivityLineBalanceTask) calcLineExchangePower(ctx context.Context, 
 		return response
 	}
 
-	// 查询上一时刻功率（过去24小时的历史数据）
-	startTime := req.Now.Add(-24 * time.Hour).Format(time.RFC3339)
-	endTime := req.Now.Format(time.RFC3339)
-	historyRecordDataList, err := t.iYfkAdapterService.ListHistoryYc(ctx, []string{lineId}, "transformerPac", startTime, endTime)
+	// 查询上一时刻功率（过去1小时的历史数据）
+	startTime := req.Now.Add(-1 * time.Hour).Format("2006-01-02 15:04:05")
+	endTime := req.Now.Format("2006-01-02 15:04:05")
+	historyRecordDataList, err := t.iYfkAdapterService.TransformerPowerLine(ctx, lineId, startTime, endTime)
 	if err != nil || len(historyRecordDataList) == 0 {
 		log.Printf("馈线下交换功率历史数据为空" + lineId)
 		response.ToNext = true
@@ -1231,10 +1232,7 @@ func (t *SensitivityLineBalanceTask) calcLineExchangePower(ctx context.Context, 
 	// 获取历史数据中的第一个值
 	var lastPower float64
 	for _, historyYc := range historyRecordDataList {
-		if len(historyYc.Data) > 0 {
-			lastPower = historyYc.Data[0].Value
-			break
-		}
+		lastPower = historyYc.Value
 	}
 	if lastPower == 0 {
 		response.ToNext = true
@@ -1291,37 +1289,53 @@ func (t *SensitivityLineBalanceTask) getSwitchFromPointKey(key string) string {
 func (t *SensitivityLineBalanceTask) queryCurrentU(mrid string) float32 {
 	prop := t.voltageProp
 	if prop == "" {
-		prop = "Ua/Uab1" // 默认电压属性
+		prop = "Ua/Uab1"
 	}
-	key := "t_dt_yc:" + mrid + ":" + prop
-
-	// TODO: 实现Redis查询逻辑
-	// 1. 检查模拟缓存
-	// 2. 从Redis获取电压值
-	// 3. 解析并返回
-
-	// 临时返回0，需要接入Redis
-	log.Printf("查询当前电压: key=%s\n", key)
-	return 0.0
+	return t.queryCurrentValue(mrid, prop)
 }
 
 // queryCurrentI 获取当前的电流
 func (t *SensitivityLineBalanceTask) queryCurrentI(mrid string) float32 {
-	prop := "Ia" // 电流属性
-	key := "t_dt_yc:" + mrid + ":" + prop
-
-	// TODO: 实现Redis查询逻辑
-	log.Printf("查询当前电流: key=%s\n", key)
-	return 0.0
+	return t.queryCurrentValue(mrid, "Ia1")
 }
 
 // queryCurrentP 获取当前的有功功率
 func (t *SensitivityLineBalanceTask) queryCurrentP(mrid string) float32 {
-	prop := "P" // 有功功率属性
+	return t.queryCurrentValue(mrid, "P1")
+}
+
+// queryCurrentValue 通用查询当前值（电压/电流/功率）
+func (t *SensitivityLineBalanceTask) queryCurrentValue(mrid, prop string) float32 {
 	key := "t_dt_yc:" + mrid + ":" + prop
 
-	// TODO: 实现Redis查询逻辑
-	log.Printf("查询当前功率: key=%s\n", key)
+	// 1. 检查模拟缓存
+	if isMock, ok := threadLocalMockTag.Load("mock"); ok && isMock.(bool) {
+		if val, exists := localCache.Load(key); exists && val != nil {
+			if f, err := strconv.ParseFloat(fmt.Sprintf("%v", val), 64); err == nil {
+				return float32(f)
+			}
+		}
+	}
+
+	// 2. 从Redis获取实时数据
+	if t.redisClient == nil || t.redisClient.Client == nil {
+		log.Printf("Redis未初始化，返回默认值0: key=%s", key)
+		return 0.0
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second*5)
+	defer cancel()
+
+	val, err := t.redisClient.Client.HGet(ctx, key, "value").Result()
+	if err != nil || val == "" {
+		return 0.0
+	}
+
+	// 3. 解析并返回
+	if f, err := strconv.ParseFloat(val, 64); err == nil {
+		return float32(f)
+	}
+
 	return 0.0
 }
 
@@ -1460,9 +1474,9 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityVoltage(ctx contex
 	}
 
 	// 获取台区变电站列表（只取储能）
-	radioAreaAndTransformerList := t.getRadioAreaAndTransformer(lineId, enums.EquipmentEnergyStorage)
+	radioAreaAndTransformerList := t.getRadioAreaAndTransformer(lineId, enums.STORAGE)
 	if len(radioAreaAndTransformerList) == 0 {
-		log.Printf("馈线的台区变电站列表为空：%s，%v\n", lineId, enums.EquipmentEnergyStorage)
+		log.Printf("馈线的台区变电站列表为空：%s，%v\n", lineId, enums.STORAGE)
 		return
 	}
 
@@ -1489,7 +1503,7 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityVoltage(ctx contex
 
 	// 查找平衡节点
 	balanceNodeList := make([]*api.SensitivityBalanceNode, 0)
-	t.findBalanceNodes(balanceNodeList, lineId, courtsId2RadioAreaAndTransformerVO, balanceDispatchType, api.RangeVOFromStorage, enums.EquipmentEnergyStorage)
+	t.findBalanceNodes(balanceNodeList, lineId, courtsId2RadioAreaAndTransformerVO, balanceDispatchType, api.RangeVOFromStorage, enums.STORAGE)
 
 	// 处理灵敏度系数
 	sensitivityBalanceNodes := t.handleSensitivityFunOfDianya(balanceNodeList, generatrixId2No, noOfSwitch, balanceDispatchType, sensitivityArray, chosenSwitch.FirstMrid)
@@ -1528,7 +1542,7 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityVoltage(ctx contex
 
 	balanceManageVO.Type2BalanceNode = make(map[enums.EquipmentTypeEnum][]api.BalanceNode)
 	balanceManageVO.SumNeedToBalanceP = allocatedP
-	balanceManageVO.Type2BalanceNode[enums.EquipmentEnergyStorage] = t.convertToBalanceNodes(sensitivityBalanceNodes)
+	balanceManageVO.Type2BalanceNode[enums.STORAGE] = t.convertToBalanceNodes(sensitivityBalanceNodes)
 
 	response.P = allocatedP
 	response.BalanceManageVO = balanceManageVO
@@ -1577,9 +1591,9 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityOverload(ctx conte
 	}
 
 	// 获取台区变电站列表（只取储能）
-	radioAreaAndTransformerList := t.getRadioAreaAndTransformer(lineId, enums.EquipmentEnergyStorage)
+	radioAreaAndTransformerList := t.getRadioAreaAndTransformer(lineId, enums.STORAGE)
 	if len(radioAreaAndTransformerList) == 0 {
-		log.Printf("馈线的台区变电站列表为空：%s，%v\n", lineId, enums.EquipmentEnergyStorage)
+		log.Printf("馈线的台区变电站列表为空：%s，%v\n", lineId, enums.STORAGE)
 		return
 	}
 
@@ -1606,7 +1620,7 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityOverload(ctx conte
 
 	// 查找平衡节点
 	balanceNodeList := make([]*api.SensitivityBalanceNode, 0)
-	t.findBalanceNodes(balanceNodeList, lineId, courtsId2RadioAreaAndTransformerVO, balanceDispatchType, api.RangeVOFromStorage, enums.EquipmentEnergyStorage)
+	t.findBalanceNodes(balanceNodeList, lineId, courtsId2RadioAreaAndTransformerVO, balanceDispatchType, api.RangeVOFromStorage, enums.STORAGE)
 
 	// 处理灵敏度系数（重过载场景）
 	sensitivityBalanceNodes := t.handleSensitivityFunOfOverload(balanceNodeList, generatrixId2No, noOfSwitch, balanceDispatchType, sensitivityArray, chosenSwitch.FirstMrid)
@@ -1645,7 +1659,7 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityOverload(ctx conte
 
 	balanceManageVO.Type2BalanceNode = make(map[enums.EquipmentTypeEnum][]api.BalanceNode)
 	balanceManageVO.SumNeedToBalanceP = allocatedP
-	balanceManageVO.Type2BalanceNode[enums.EquipmentEnergyStorage] = t.convertToBalanceNodes(sensitivityBalanceNodes)
+	balanceManageVO.Type2BalanceNode[enums.STORAGE] = t.convertToBalanceNodes(sensitivityBalanceNodes)
 
 	response.P = allocatedP
 	response.BalanceManageVO = balanceManageVO
@@ -1700,9 +1714,23 @@ func (t *SensitivityLineBalanceTask) getSensitivityByGraphId(monitorGraph, lineI
 // 方法作用：获取线路下指定类型的台区变电站信息
 // 必要性：确定可调节的设备范围
 func (t *SensitivityLineBalanceTask) getRadioAreaAndTransformer(lineId string, equipmentType enums.EquipmentTypeEnum) []api.RadioAreaAndTransformerVO {
-	// TODO: 实现从数据库或缓存获取
-	// 简化实现：返回空列表
-	return []api.RadioAreaAndTransformerVO{}
+	ctx := context.Background()
+	dto := &api.RadioAreaDTO{
+		FeederMrid: lineId,
+		Types:      []*enums.EquipmentTypeEnum{&equipmentType},
+	}
+	data, err := t.iYfkAdapterService.GetRadioAreaByType(ctx, dto)
+	if err != nil {
+		log.Printf("获取台区变压器列表失败: %v", err)
+		return []api.RadioAreaAndTransformerVO{}
+	}
+	result := make([]api.RadioAreaAndTransformerVO, 0, len(data))
+	for _, vo := range data {
+		if vo != nil {
+			result = append(result, *vo)
+		}
+	}
+	return result
 }
 
 // findBalanceNodes 查找平衡节点
@@ -1731,7 +1759,7 @@ func (t *SensitivityLineBalanceTask) findBalanceNodes(balanceNodeList []*api.Sen
 		// 创建平衡节点
 		balanceNode := &api.SensitivityBalanceNode{
 			CourtsId:        courtsId,
-			CourtsName:      radioArea.RadioAreaName,
+			CourtsName:      "",
 			EquipmentType:   equipmentType,
 			RelatedSwitchId: relatedSwitchId,
 			RangeDataVO:     rangeData,
@@ -2043,12 +2071,12 @@ func (t *SensitivityLineBalanceTask) toBalanceUseEnergyStorage(ctx context.Conte
 	// 1.获取储能的调节能力
 	if switchMrid == "" {
 		needToGetLimitNum := true
-		t.commonGetRange(ctx, lineId, balanceManageVO, enums.EquipmentEnergyStorage, api.RangeVOFromStorage, needToGetLimitNum)
+		t.commonGetRange(ctx, lineId, balanceManageVO, enums.STORAGE, api.RangeVOFromStorage, needToGetLimitNum)
 	} else {
-		t.commonGetRangeWithTopo(ctx, lineId, balanceManageVO, switchMrid, enums.EquipmentEnergyStorage, api.RangeVOFromStorage)
+		t.commonGetRangeWithTopo(ctx, lineId, balanceManageVO, switchMrid, enums.STORAGE, api.RangeVOFromStorage)
 	}
 
-	balanceNodeList := balanceManageVO.Type2BalanceNode[enums.EquipmentEnergyStorage]
+	balanceNodeList := balanceManageVO.Type2BalanceNode[enums.STORAGE]
 	if len(balanceNodeList) == 0 {
 		log.Printf("暂无可调能力的储能台区，%s，待调节:%f", lineId, balanceManageVO.WillToP)
 		reason := balanceManageVO.Reason
@@ -2243,6 +2271,9 @@ func (t *SensitivityLineBalanceTask) genOrSetOutput(output *api.BalanceOutput, o
 	}
 
 	now := time.Now()
+	if output.ID == "" {
+		output.ID = utils.GenerateUUID()
+	}
 	output.ControlAreaID = balanceNode.CourtsId
 	output.ControlAreaName = zoneInfo.Name
 	output.TargetValue = float32(balanceNode.AllocatedP)
@@ -2350,7 +2381,7 @@ func (t *SensitivityLineBalanceTask) saveThisManage(ctx context.Context, balance
 
 	if balanceManager != nil {
 		balanceManager.SumCalculateBalanceValue = balanceManageVO.SumNeedToBalanceP
-		balanceManager.BalanceDispatchType = balanceManageVO.BalanceDispatchType
+		balanceManager.BalanceDispatchType = &balanceManageVO.BalanceDispatchType
 
 		err := t.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
 		if err != nil {
@@ -2362,11 +2393,12 @@ func (t *SensitivityLineBalanceTask) saveThisManage(ctx context.Context, balance
 	if len(outputMap) > 0 && balanceManager != nil {
 		outputs := make([]*api.BalanceOutput, 0, len(outputMap))
 		for _, value := range outputMap {
-			value.ControlManageID = balanceManager.ID
-			value.ControlTime = &balanceManager.UpdateTime
-			outputs = append(outputs, &value)
+			v := value
+			v.ControlManageID = balanceManager.ID
+			v.ControlTime = &balanceManager.UpdateTime
+			outputs = append(outputs, &v)
 		}
-		err := t.balanceOutputRepo.BatchSave(ctx, outputs)
+		err := t.balanceOutputRepo.SaveOrUpdateBatch(ctx, outputs)
 		if err != nil {
 			return fmt.Errorf("保存输出记录失败: %w", err)
 		}

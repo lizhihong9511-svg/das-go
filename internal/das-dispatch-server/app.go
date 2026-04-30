@@ -12,6 +12,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/options"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/service"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/database"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/mqttclient"
@@ -118,6 +119,9 @@ func initRedis(opts *genericoptions.RedisOptions) error {
 		if err != nil {
 			return err
 		}
+
+		// 注入到service层，供NewService使用
+		service.SetGlobalRedisClient(redisIns)
 	}
 
 	if !opts.Enable {

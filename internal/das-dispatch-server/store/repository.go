@@ -65,8 +65,8 @@ type BalanceOutputRepository interface {
 	GetBalanceOutputs(ctx context.Context, areaId string, controlManageId string) ([]*api.BalanceOutput, error)
 	// ListByControlManageId 根据控制管理ID查询输出记录（用于台区平衡）
 	ListByControlManageId(ctx context.Context, controlManageId string) ([]*api.BalanceOutput, error)
-	// BatchSave 批量保存输出记录（用于台区平衡）
-	BatchSave(ctx context.Context, outputs []*api.BalanceOutput) error
+	// SaveOrUpdateBatch 批量保存或更新输出记录
+	SaveOrUpdateBatch(ctx context.Context, outputs []*api.BalanceOutput) error
 }
 
 // BalanceManagerRepository 平衡管理 Repository 接口

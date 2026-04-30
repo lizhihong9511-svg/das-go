@@ -7,6 +7,14 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 )
 
+// NewCalculateResponse 创建默认的计算响应
+// NeedToAllocateP 默认设置为 true
+func NewCalculateResponse() *CalculateResponse {
+	return &CalculateResponse{
+		NeedToAllocateP: true,
+	}
+}
+
 // CalculateResponse 计算响应结构体
 type CalculateResponse struct {
 	// ToNext 是否需要下一个
@@ -56,20 +64,27 @@ type CalculateResponse struct {
 }
 
 // SwitchEquipmentStatusVO 开关设备状态VO
+// 与 Java 版本保持一致
 type SwitchEquipmentStatusVO struct {
-	// FirstMrid 第一MRID
+	// FirstMrid 一次设备的标识
 	FirstMrid string `json:"firstMrid"`
 
-	// SecondMrid 第二MRID
+	// FirstEquipmentName 一次设备名称
+	FirstEquipmentName string `json:"firstEquipmentName"`
+
+	// SecondMrid 二次设备的标识
 	SecondMrid string `json:"secondMrid"`
+
+	// CourtsId 台区ID
+	CourtsId string `json:"courtsId"`
 
 	// RatedVoltage 额定电压
 	RatedVoltage float64 `json:"ratedVoltage"`
 
-	// FirstEquipmentName 第一设备名称
-	FirstEquipmentName string `json:"firstEquipmentName"`
+	// RatedI 额定电流
+	RatedI float64 `json:"ratedI"`
 
-	// CurrentValue 当前值
+	// CurrentValue 当前计算值（电流比值/电压合格率）
 	CurrentValue float64 `json:"currentValue"`
 
 	// CurrentU 当前电压
@@ -78,71 +93,69 @@ type SwitchEquipmentStatusVO struct {
 	// CurrentI 当前电流
 	CurrentI float64 `json:"currentI"`
 
-	// CurrentP1 当前有功功率1
+	// CurrentP1 当前功率
 	CurrentP1 float64 `json:"currentP1"`
 
-	// IdentifyType 标识类型
+	// IdentifyType 模拟的平衡类型
 	IdentifyType enums.IdentifyTypeEnum `json:"identifyType"`
 
-	// CourtsId 台区ID
-	CourtsId string `json:"courtsId"`
+	// SwitchEquipmentStatus 当前类型下的泛化值（如电压合格率）
+	SwitchEquipmentStatus *SwitchEquipmentStatus `json:"switchEquipmentStatus"`
 
-	// RatedI 额定电流
-	RatedI float64 `json:"ratedI"`
-
-	// ChosenFlag 选中标志
+	// ChosenFlag 是否被选择
 	ChosenFlag bool `json:"chosenFlag"`
 }
 
 // SwitchEquipmentStatus 开关设备状态
+// 对应数据库表：t_switch_equipment_status
 type SwitchEquipmentStatus struct {
 	// Id 唯一标识
-	Id string `json:"id"`
+	Id string `json:"id" gorm:"column:id;primaryKey"`
 
-	// CreateTime 创建时间
-	CreateTime time.Time `json:"createTime"`
+	// FirstMrid 一次设备ID
+	FirstMrid string `json:"firstMrid" gorm:"column:first_mrid"`
 
-	// FirstMrid 第一MRID
-	FirstMrid string `json:"firstMrid"`
+	// FirstEquipmentName 一次设备名称
+	FirstEquipmentName string `json:"firstEquipmentName" gorm:"column:first_equipment_name"`
 
-	// FirstEquipmentName 第一设备名称
-	FirstEquipmentName string `json:"firstEquipmentName"`
-
-	// SecondMrid 第二MRID
-	SecondMrid string `json:"secondMrid"`
+	// SecondMrid 二次设备ID
+	SecondMrid string `json:"secondMrid" gorm:"column:second_mrid"`
 
 	// CourtsId 台区ID
-	CourtsId string `json:"courtsId"`
+	CourtsId string `json:"courtsId" gorm:"column:courts_id"`
 
-	// CurrentU 当前电压
-	CurrentU float64 `json:"currentU"`
-
-	// CurrentP1 当前有功功率1
-	CurrentP1 float64 `json:"currentP1"`
-
-	// CurrentI 当前电流
-	CurrentI float64 `json:"currentI"`
-
-	// RatedI 额定电流
-	RatedI float64 `json:"ratedI"`
-
-	// RatedVoltage 额定电压
-	RatedVoltage float64 `json:"ratedVoltage"`
+	// CurrentValue 当前类型下的泛化值（如电压合格率）
+	CurrentValue float64 `json:"currentValue" gorm:"column:current_value"`
 
 	// IdentifyType 标识类型
-	IdentifyType enums.IdentifyTypeEnum `json:"identifyType"`
+	IdentifyType enums.IdentifyTypeEnum `json:"identifyType" gorm:"column:identify_type"`
 
-	// CurrentValue 当前值
-	CurrentValue float64 `json:"currentValue"`
+	// CurrentP1 当前功率
+	CurrentP1 float64 `json:"currentP1" gorm:"column:current_p1"`
 
-	// ManageId 管理ID
-	ManageId string `json:"manageId"`
+	// CurrentU 当前电压
+	CurrentU float64 `json:"currentU" gorm:"column:current_u"`
+
+	// CurrentI 当前电流
+	CurrentI float64 `json:"currentI" gorm:"column:current_i"`
+
+	// RatedVoltage 额定电压
+	RatedVoltage float64 `json:"ratedVoltage" gorm:"column:rated_voltage"`
+
+	// RatedI 额定电流
+	RatedI float64 `json:"ratedI" gorm:"column:rated_i"`
+
+	// ManageId 管理表ID
+	ManageId string `json:"manageId" gorm:"column:manage_id"`
+
+	// CreateTime 创建时间
+	CreateTime time.Time `json:"createTime" gorm:"column:create_time"`
+
+	// ChosenFlag 是否被选择
+	ChosenFlag bool `json:"chosenFlag" gorm:"column:chosen_flag"`
 
 	// DataType 数据类型
-	DataType enums.DataType `json:"dataType"`
-
-	// ChosenFlag 选中标志
-	ChosenFlag bool `json:"chosenFlag"`
+	DataType enums.DataType `json:"dataType" gorm:"column:data_type"`
 }
 
 // TableName 指定表名
@@ -303,7 +316,7 @@ type LineBalanceParamVo struct {
 	Counts float32 `json:"counts"`
 
 	// BalanceDispatchType 平衡调度类型
-	BalanceDispatchType enums.BalanceDispatchType `json:"balanceDispatchType"`
+	BalanceDispatchType *enums.BalanceDispatchType `json:"balanceDispatchType"`
 
 	// ManageId 管理ID
 	ManageId string `json:"manageId"`
@@ -430,7 +443,7 @@ func RangeVOFromPhotovoltaic(rangeDataVO *RangeDataVO) *RangeVO {
 	return &RangeVO{
 		UpValue:   math.Abs(rangeDataVO.PhotovoltaicUp),
 		DownValue: 0 - math.Abs(rangeDataVO.PhotovoltaicDown),
-		Type:      &enums.EquipmentPhotovoltaic,
+		Type:      &enums.PHOTOVOLTAIC,
 	}
 }
 
@@ -447,7 +460,7 @@ func RangeVOFromStorage(rangeDataVO *RangeDataVO) *RangeVO {
 	return &RangeVO{
 		UpValue:   upValue,
 		DownValue: math.Min(downValue, 0),
-		Type:      &enums.EquipmentEnergyStorage,
+		Type:      &enums.STORAGE,
 	}
 }
 
@@ -456,7 +469,7 @@ func RangeVOFromCharging(rangeDataVO *RangeDataVO) *RangeVO {
 	return &RangeVO{
 		UpValue:   math.Abs(rangeDataVO.ChargingUp),
 		DownValue: 0 - math.Abs(rangeDataVO.ChargingDown),
-		Type:      &enums.EquipmentChargeGun,
+		Type:      &enums.CHARGING,
 	}
 }
 
@@ -594,21 +607,22 @@ type SensitivityBalanceNode struct {
 	RangeDataVO *RangeDataVO `json:"rangeDataVO"`
 }
 
+// RadioAreaDTO 查询台区参数
+// 对应Java的RadioAreaDTO
+type RadioAreaDTO struct {
+	// FeederMrid 馈线ID
+	FeederMrid string `json:"feederMrid"`
+
+	// Types 类型列表：PHOTOVOLTAIC(光伏)、STORAGE(储能)
+	Types []*enums.EquipmentTypeEnum `json:"types"`
+}
+
 // RadioAreaAndTransformerVO 台区和变电站VO
 // 方法作用：存储台区与变电站的关联信息
 // 必要性：用于确定可调节的设备
 type RadioAreaAndTransformerVO struct {
 	// RadioAreaMrid 台区MRID
 	RadioAreaMrid string `json:"radioAreaMrid"`
-
-	// RadioAreaName 台区名称
-	RadioAreaName string `json:"radioAreaName"`
-
-	// TransformerMrid 变电站MRID
-	TransformerMrid string `json:"transformerMrid"`
-
-	// TransformerName 变电站名称
-	TransformerName string `json:"transformerName"`
 
 	// TransformerIds 变压器ID列表
 	TransformerIds []string `json:"transformerIds"`

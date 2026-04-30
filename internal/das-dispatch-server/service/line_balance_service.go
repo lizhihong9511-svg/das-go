@@ -51,11 +51,13 @@ func newLineBalanceService(
 	lineBalanceTask LineBalanceTask,
 	iYfkAdapterService IYfkAdapterService,
 	redisClient *redis.Redis,
+	balanceOutputRepo store.BalanceOutputRepository,
 ) LineBalanceService {
 	return &lineBalanceService{
 		balanceManagerRepo: balanceManagerRepo,
 		balanceConfigRepo:  balanceConfigRepo,
 		balanceInputRepo:   balanceInputRepo,
+		balanceOutputRepo:  balanceOutputRepo,
 		lineBalanceTask:    lineBalanceTask,
 		iYfkAdapterService: iYfkAdapterService,
 		redisClient:        redisClient,
@@ -64,8 +66,131 @@ func newLineBalanceService(
 }
 
 // MockLineBalance 模拟馈线主动平衡调试
+// 方法作用：根据前端传入的开关设备状态，模拟执行主动平衡计算
+// 必要性：用于调试和验证平衡算法，不实际下发控制命令
 func (s *lineBalanceService) MockLineBalance(ctx context.Context, vo *api.MockLineBalanceVO) (string, error) {
-	return "模拟调试成功", nil
+	// 参数校验
+	if vo.LineId == "" {
+		return "", fmt.Errorf("线路ID不能为空")
+	}
+
+	equipmentStatusList := vo.EquipmentStatusVOs
+
+	// 1. 查询平衡配置
+	balanceConfigs, err := s.balanceConfigRepo.ListByAreaIdAndType(ctx, vo.LineId, enums.AreaTypeLine, enums.StatusRun)
+	if err != nil {
+		return "", fmt.Errorf("查询平衡配置失败: %v", err)
+	}
+
+	// 2. 确定标识类型（默认为电压合格）
+	identifyType := vo.IdentifyType
+	if identifyType.Key == "" {
+		identifyType = enums.IdentifyVoltageQualified
+	}
+
+	// 3. 查找对应的配置
+	var balanceConfig *api.BalanceConfig
+	for _, config := range balanceConfigs {
+		if config.Identifier.Key == identifyType.Key {
+			balanceConfig = config
+			break
+		}
+	}
+
+	if balanceConfig == nil {
+		return fmt.Sprintf("没有开启的【%s】配置", identifyType.Value), nil
+	}
+
+	vo.BalanceConfig = balanceConfig
+
+	// 4. 处理开关设备状态
+	var sumMockValue float32
+	var toBalanceSwitch []*api.SwitchEquipmentStatusVO
+	toCalNum := 0
+
+	// 非交换功率类型，处理每个开关
+	if identifyType != enums.IdentifyExchangePower {
+		for _, switchVo := range equipmentStatusList {
+			// 判断是否满足条件
+			expression := fmt.Sprintf("%f %s %f", switchVo.CurrentValue,
+				balanceConfig.LimitCondition.Symbol(), balanceConfig.LimitValue)
+			if utils.ExpressionBoolEval(expression) {
+				continue
+			}
+
+			toCalNum++
+			toBalanceSwitch = append(toBalanceSwitch, switchVo)
+
+			// 处理电流和电压
+			if switchVo.CurrentI == 0 {
+				switchVo.CurrentI = float64(s.queryCurrentI(switchVo.FirstMrid))
+			} else {
+				s.setCurrentI2Local(switchVo.FirstMrid, float32(switchVo.CurrentI))
+			}
+
+			if switchVo.CurrentU == 0 {
+				switchVo.CurrentU = float64(s.queryCurrentU(switchVo.FirstMrid))
+			} else {
+				s.setCurrentU2Local(switchVo.FirstMrid, float32(switchVo.CurrentU))
+			}
+
+			// 设置默认值
+			if switchVo.RatedVoltage == 0 {
+				switchVo.RatedVoltage = 10.0
+			}
+			if switchVo.RatedI == 0 {
+				switchVo.RatedI = 200.0
+			}
+
+			switchVo.IdentifyType = identifyType
+			sumMockValue += float32(switchVo.CurrentValue)
+		}
+
+		if toCalNum > 0 {
+			vo.MockValue = sumMockValue / float32(toCalNum)
+		}
+
+		if len(toBalanceSwitch) == 0 {
+			return "没有不合格的开关，不用调", nil
+		}
+	}
+
+	// 交换功率类型特殊处理
+	if identifyType == enums.IdentifyExchangePower {
+		expression := fmt.Sprintf("%f %s %f", math.Abs(float64(vo.MockValue)),
+			balanceConfig.LimitCondition.Symbol(), balanceConfig.LimitValue)
+		if utils.ExpressionBoolEval(expression) {
+			return "没有合格的交流功率，不用调", nil
+		}
+	}
+
+	// 5. 异步执行平衡计算
+	go func() {
+		// 设置模拟模式标记
+		threadLocalMockTag.Store("mock", true)
+		threadLocalMockTag.Store("currentLine", vo.LineId)
+
+		// TODO: 调用 SensitivityLineBalanceTask 的 mockBalance 方法
+		// 由于该方法尚未实现，这里仅作占位
+
+		// 清除模拟标记
+		threadLocalMockTag.Delete("mock")
+		threadLocalMockTag.Delete("currentLine")
+	}()
+
+	return "执行中了，请等待MQ的返回", nil
+}
+
+// setCurrentI2Local 设置电流到本地缓存（模拟模式）
+func (s *lineBalanceService) setCurrentI2Local(mrid string, currentI float32) {
+	key := "t_dt_yc:" + mrid + ":Ia1"
+	localCache.Store(key, currentI)
+}
+
+// setCurrentU2Local 设置电压到本地缓存（模拟模式）
+func (s *lineBalanceService) setCurrentU2Local(mrid string, currentU float32) {
+	key := "t_dt_yc:" + mrid + ":Ua/Uab1"
+	localCache.Store(key, currentU)
 }
 
 // GetLineLastParam 查询馈线最新的主动平衡参数
@@ -122,7 +247,7 @@ func (s *lineBalanceService) GetLineLastParam(ctx context.Context, feederId stri
 }
 
 func (s *lineBalanceService) queryLastParam(ctx context.Context, feederId string, paramVo *api.LineBalanceParamVo) (*api.LineBalanceParamVo, error) {
-	paramVo.BalanceDispatchType = ""
+	paramVo.BalanceDispatchType = nil
 
 	configs, err := s.balanceConfigRepo.ListByAreaIdAndType(ctx, feederId, enums.AreaTypeLine, enums.StatusRun)
 	if err != nil {
@@ -299,10 +424,9 @@ func (s *lineBalanceService) calcLineVoltagePassPercentage(ctx context.Context, 
 	lineId := req.LineId
 	now := req.Now
 
-	response := &api.CalculateResponse{
-		Type:          enums.IdentifyVoltageQualified,
-		BalanceConfig: balanceConfig,
-	}
+	response := api.NewCalculateResponse()
+	response.Type = enums.IdentifyVoltageQualified
+	response.BalanceConfig = balanceConfig
 
 	// 1. 获取馈线信息
 	lineInfo, err := s.iYfkAdapterService.GetLineById(ctx, s.tokenId, lineId)
@@ -559,10 +683,9 @@ func (s *lineBalanceService) queryCurrentValue(mrid, prop string) float32 {
 // 方法作用：计算馈线下开关设备的负载率，判断是否持续重过载
 // 必要性：用于线路重过载调节的判断依据
 func (s *lineBalanceService) calcLineNotOverLoaded(ctx context.Context, balanceConfig *api.BalanceConfig, req api.LineBalanceManageReq) *api.CalculateResponse {
-	response := &api.CalculateResponse{
-		Type:          enums.IdentifyLineNotOverload,
-		BalanceConfig: balanceConfig,
-	}
+	response := api.NewCalculateResponse()
+	response.Type = enums.IdentifyLineNotOverload
+	response.BalanceConfig = balanceConfig
 
 	lineId := req.LineId
 	now := req.Now
@@ -782,12 +905,11 @@ func (s *lineBalanceService) toTimeTable(historyYcList []*api.HistoryYcVo, inter
 // 方法作用：计算馈线的交换功率变化率，判断是否需要进行功率调节
 // 必要性：用于交换功率调节的判断依据
 func (s *lineBalanceService) calcLineExchangePower(ctx context.Context, balanceConfig *api.BalanceConfig, req api.LineBalanceManageReq) *api.CalculateResponse {
-	response := &api.CalculateResponse{
-		Type:                 balanceConfig.Identifier,
-		BalanceConfig:        balanceConfig,
-		LineBalanceManageReq: &req,
-		Now:                  req.Now,
-	}
+	response := api.NewCalculateResponse()
+	response.Type = balanceConfig.Identifier
+	response.BalanceConfig = balanceConfig
+	response.LineBalanceManageReq = &req
+	response.Now = req.Now
 
 	lineId := req.LineId
 

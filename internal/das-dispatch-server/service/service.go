@@ -11,8 +11,16 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/database"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/rocketmqclient"
+	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
+
+var globalRedisClient *redis.Redis
+
+// SetGlobalRedisClient 设置全局Redis客户端（由app.go的initRedis调用）
+func SetGlobalRedisClient(cli *redis.Redis) {
+	globalRedisClient = cli
+}
 
 type Service struct {
 	store       store.Factory
@@ -22,13 +30,27 @@ type Service struct {
 	// ...
 }
 
-func NewService() *Service {
+func NewService(redisOpts ...*genericoptions.RedisOptions) *Service {
 	storeIns, _ := database.GetRDSFactory(nil)
 	mq, _ := rocketmqclient.GetClientIns(nil)
+
+	var redisCli *redis.Redis
+	if globalRedisClient != nil {
+		redisCli = globalRedisClient
+	} else if len(redisOpts) > 0 && redisOpts[0] != nil && redisOpts[0].Enable {
+		redisCli, _ = redis.GetClient(&redis.Option{
+			Host:     redisOpts[0].Host,
+			Port:     redisOpts[0].Port,
+			Username: redisOpts[0].Username,
+			Password: redisOpts[0].Password,
+			Database: redisOpts[0].Database,
+		})
+	}
+
 	return &Service{
 		store:       storeIns,
 		mqClient:    mq,
-		redisClient: nil, // Redis客户端在initRedis中初始化，需要通过其他方式获取
+		redisClient: redisCli,
 	}
 }
 
@@ -65,6 +87,7 @@ func (s *Service) LineBalanceService() LineBalanceService {
 		s.SensitivityLineBalanceTask(),
 		NewYfkAdapterService(),
 		s.redisClient,
+		s.store.BalanceOutputRepository(),
 	)
 }
 
@@ -76,13 +99,19 @@ func (s *Service) SensitivityLineBalanceTask() LineBalanceTask {
 		s.store.BalanceManagerRepository(),
 		s.store.BalanceControlLogRepository(),
 		s.BalanceConfigService(),
-		nil,
+		nil, // lineBalanceHelper 暂时为nil
 		NewYfkAdapterService(),
-		nil,
+		s.CurrentLbStatusService(), // 修复：传入 CurrentLbStatusService
 		s.SwitchEquipmentStatusService(),
 		s.SensitivityService(),
 		s.BalanceService(),
+		s.redisClient,
 	)
+}
+
+// CurrentLbStatusService 创建当前线路平衡状态服务
+func (s *Service) CurrentLbStatusService() CurrentLbStatusService {
+	return NewCurrentLbStatusService(s.store.CurrentLbStatusRepository())
 }
 
 // SensitivityService 创建灵敏度服务

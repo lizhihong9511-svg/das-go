@@ -58,7 +58,7 @@ func (t *ScheduledTask) Start() {
 	//t.startCronTask("lineBalance", t.config.LineBalanceCron, t.scheduledCalculateLineBalance)
 
 	// 台区主动平衡计算 - 从配置读取 cron 表达式
-	t.startCronTask("courtsBalance", t.config.CourtsBalanceCron, t.scheduledCalculateCourtsBalance)
+	//t.startCronTask("courtsBalance", t.config.CourtsBalanceCron, t.scheduledCalculateCourtsBalance)
 
 	// 夜间储能放电 - 从配置读取 cron 表达式
 	//t.startCronTask("storageDischarge", t.config.StorageDischargeCron, t.storageDischarge)

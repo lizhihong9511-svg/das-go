@@ -398,7 +398,7 @@ func (s *courtsBalanceService) handleCourtsBalanceManagerWhenInBalance(ctx conte
 	noNeedToGen := balanceManagerLast != nil &&
 		balanceManagerLast.BalanceStatus == enums.BalanceStatusHasBalance &&
 		balanceManagerLast.DataType == enums.DataTypeHistoryPointCount &&
-		(balanceManagerLast.BalanceDispatchType == "" ||
+		(balanceManagerLast.BalanceDispatchType == nil ||
 			balanceManagerLast.SumCalculateBalanceValue == 0)
 
 	if noNeedToGen {
@@ -478,7 +478,7 @@ func (s *courtsBalanceService) saveCourtsBalanceIO(ctx context.Context, courtsId
 			output.ControlTime = &now
 			outputList[i] = output
 		}
-		err := s.balanceOutputRepo.BatchSave(ctx, outputList)
+		err := s.balanceOutputRepo.SaveOrUpdateBatch(ctx, outputList)
 		if err != nil {
 			return
 		}
