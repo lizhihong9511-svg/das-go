@@ -894,8 +894,68 @@ func (r *realtimeDataQueryService) enhanceYcListWithRedisData(ctx context.Contex
 }
 
 func (r *realtimeDataQueryService) PageDtYm(ctx context.Context, page int, rows int, equipmentMrid string, keyword string) ([]*dataquery_api.DtYmVO, int, error) {
-	//TODO implement me
-	panic("implement me")
+	// 1. 处理keyword前后模糊匹配
+	if keyword != "" {
+		keyword = "%" + keyword + "%"
+	}
+
+	// 2. 分页查询遥脉配置数据
+	list, total, err := r.dasConfigSrv.Store().ScadaDdRepository().PageByEquipmentMRID(ctx, int64(page), int64(rows), equipmentMrid, keyword)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if len(list) == 0 {
+		return make([]*dataquery_api.DtYmVO, 0), 0, nil
+	}
+
+	// 3. Redis批量查询实时数据（T_DT_DD:{mrid}）
+	ids := make([]string, 0, len(list))
+	for _, vo := range list {
+		ids = append(ids, DT_DD_KEY+vo.Mrid)
+	}
+
+	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	// 4. 查询遥测类型获取单位映射
+	ycTypeList, err := r.dasConfigSrv.Store().ScadaYcTypeRepository().List(&gin.Context{}, "")
+	if err != nil {
+		return nil, 0, err
+	}
+
+	// 构建映射表
+	ycTypeUnitMap := make(map[int64]string)
+	for _, ycType := range ycTypeList {
+		ycTypeUnitMap[ycType.ID] = ycType.Unit
+	}
+
+	// 5. 补充实时数据和单位信息
+	for _, item := range list {
+		// 设置Redis实时数据
+		redisKey := DT_DD_KEY + item.Mrid
+		if data, exists := dtMap[redisKey]; exists && data != nil {
+			item.LatestValue = data["value"]
+			item.DtQuality = data["quality"]
+			item.UpdateTime = data["time_stamp"]
+		}
+
+		// 设置单位
+		if unit, ok := ycTypeUnitMap[int64(item.Type)]; ok {
+			item.Units = unit
+			item.UnitText = unit
+		}
+
+		// 提取NameEn（从mrid最后一个冒号后）
+		if idx := strings.LastIndex(item.Mrid, ":"); idx != -1 {
+			item.NameEn = item.Mrid[idx+1:]
+		} else {
+			item.NameEn = item.Mrid
+		}
+	}
+	return list, total, nil
 }
 
 func (r *realtimeDataQueryService) GetSCDtYxPage(ctx context.Context, page int, rows int, stationMrid string, bayMrids string, equipmentMrids string, types string, keyword string, sourceType int) ([]*dataquery_api.ScDtYxPageVO, int, error) {
