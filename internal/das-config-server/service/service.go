@@ -6,6 +6,7 @@
 package service
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/service/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
 	"git.utapp.cn/das-go/internal/das-config-server/service/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/service/dataquery"
@@ -13,11 +14,13 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/store/database"
+	"git.utapp.cn/das-go/internal/das-config-server/store/database_acq"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 )
 
 type service struct {
 	store    store.Factory
+	acqStore store.AcqFactory
 	mqClient *rocketmqclient.Client // 消息队列客户端
 	// 需要的依赖可以继续添加
 	// ...
@@ -25,15 +28,21 @@ type service struct {
 
 func NewService() *service {
 	storeIns, _ := database.GetRDSFactory()
+	acqStoreIns, _ := database_acq.GetRDSFactory()
 	mq, _ := rocketmqclient.GetClientIns(nil)
 	return &service{
 		store:    storeIns,
+		acqStore: acqStoreIns,
 		mqClient: mq,
 	}
 }
 func (service *service) Store() store.Factory {
 	return service.store
 }
+func (service *service) AcqStore() store.AcqFactory {
+	return service.acqStore
+}
+
 func (service *service) EquipmentService() srv_interface.EquipmentService {
 	return newEquipmentService(service)
 }
@@ -216,4 +225,10 @@ func (service *service) CacheService() srv_interface.CacheService {
 // ------------------------数据查询相关-------------------------------
 func (service *service) DataQueryService() srv_interface.DataQueryService {
 	return dataquery.NewDataQueryService(service)
+}
+
+/*--------------------acq服务相关---------------------------------*/
+
+func (service *service) AcqService() srv_interface.AcqService {
+	return acq.NewAcqService(service)
 }

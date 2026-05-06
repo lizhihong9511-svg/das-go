@@ -58,3 +58,15 @@ func (ds *datastore) WithTransaction(fn func(factory store.AcqFactory) error) er
 		return fn(txDatastore)
 	})
 }
+
+func (ds *datastore) AcqYxRepository() store.AcqYxRepository {
+	return NewAcqYxRepository(ds)
+}
+
+func (ds *datastore) AcqRtuRepository() store.AcqRtuRepository {
+	return NewAcqRtuRepository(ds)
+}
+
+func (ds *datastore) AcqSysTableRepository() store.AcqSysTableRepository {
+	return NewAcqSysTableRepository(ds)
+}

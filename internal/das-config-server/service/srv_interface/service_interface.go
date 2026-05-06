@@ -64,6 +64,7 @@ import (
 // Service 总服务接口
 type Service interface {
 	Store() store.Factory
+	AcqStore() store.AcqFactory
 	EquipmentService() EquipmentService
 	EquipmentTypeService() EquipmentTypeService
 	StationService() StationService
@@ -110,6 +111,7 @@ type Service interface {
 	MessageHistoryService() MessageHistoryService
 	HistoryOperateService() HistoryOperateService
 	DataQueryService() DataQueryService
+	AcqService() AcqService
 }
 
 // EquipmentTypeService 设备类型服务接口

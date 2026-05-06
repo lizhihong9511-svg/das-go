@@ -8,6 +8,7 @@ package das_config_server
 import (
 	_ "git.utapp.cn/das-go/api-doc/swagger/das-config-server"
 	"git.utapp.cn/das-go/internal/das-config-server/controller"
+	"git.utapp.cn/das-go/internal/das-config-server/controller/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/baseType"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/dataquery"
@@ -63,6 +64,8 @@ func initRouter(g *gin.Engine) {
 	controller.InstallStatisticAlarmRouter(g)
 	// 通用查询服务路由
 	dataquery.InstallRealtimeDataQueryRouter(g)
+	//acq服务路由
+	acq.InstallAcqYxRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

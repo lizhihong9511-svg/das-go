@@ -11,6 +11,9 @@ type AcqFactory interface {
 	Close() error
 	GetGORMDB() *gorm.DB
 	WithTransaction(func(AcqFactory) error) error
+	AcqYxRepository() AcqYxRepository
+	AcqRtuRepository() AcqRtuRepository
+	AcqSysTableRepository() AcqSysTableRepository
 }
 
 // Client 返回仓库层实例

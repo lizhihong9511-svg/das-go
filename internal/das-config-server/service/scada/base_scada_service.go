@@ -15,7 +15,7 @@ type baseScadaService struct {
 }
 
 func NewBaseScadaService(srv srv_interface.Service) srv_interface.BaseScadaService {
-	redisCli, _ := datasource.GetRedisManager().GetClient("DB4")
+	redisCli, _ := datasource.GetRedisManager().GetClient("DB5")
 	return &baseScadaService{
 		srv:      srv,
 		redisCli: redisCli,
