@@ -14,6 +14,9 @@ func (d *dataQueryService) OperationMonitoringService() srv_interface.OperationM
 func (d *dataQueryService) RealtimeDataQueryService() srv_interface.RealtimeDataQueryService {
 	return newRealTimDataQueryService(d.dasConfigSrv)
 }
+func (d *dataQueryService) ConventionLoadService() srv_interface.ConventionLoadService {
+	return NewConventionLoadService(d.dasConfigSrv)
+}
 
 func NewDataQueryService(srv srv_interface.Service) srv_interface.DataQueryService {
 	return &dataQueryService{

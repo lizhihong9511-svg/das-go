@@ -160,3 +160,54 @@ func GetTodayTimeStamp() int64 {
 func GetToday() string {
 	return time.Now().Format(NormDatePattern)
 }
+
+// IsThisYearSimple 判断时间是否为今年
+func IsThisYearSimple(timeStr string) bool {
+	if timeStr == "" {
+		return false
+	}
+
+	// 假设时间格式为 "yyyy-MM-dd HH:mm:ss"
+	t, err := time.Parse("2006-01-02 15:04:05", timeStr)
+	if err != nil {
+		return false
+	}
+
+	currentYear := time.Now().Year()
+	return t.Year() == currentYear
+}
+
+// GetDateByStamp 根据时间戳获取格式化日期字符串
+func GetDateByStamp(stamp int64) string {
+	if stamp == 0 {
+		return ""
+	}
+
+	// 将毫秒时间戳转换为秒
+	t := time.UnixMilli(stamp)
+
+	// 格式化为 "yyyy-MM-dd HH:mm:ss"
+	return t.Format("2006-01-02 15:04:05")
+}
+
+// IsToday 判断日期是否为今天
+func IsToday(dateStr string) bool {
+	if dateStr == "" {
+		return false
+	}
+
+	// 解析日期字符串
+	t, err := time.Parse("2006-01-02", dateStr)
+	if err != nil {
+		return false
+	}
+
+	// 获取今天的日期
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+
+	// 获取解析日期的零点
+	checkDate := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+
+	return today.Equal(checkDate)
+}

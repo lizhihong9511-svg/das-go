@@ -133,3 +133,33 @@ func convertToMapStringString(o interface{}) (map[string]string, bool) {
 	log.Warnf("convertToMapStringString 未知类型: %T", o)
 	return nil, false
 }
+
+// HScanAllToMap 获取Hash所有字段到Map
+func HScanAllToMap(ctx context.Context, client *redis.Client, key string) map[string]string {
+	result, err := client.HGetAll(ctx, key).Result()
+	if err != nil {
+		log.Errorf("HGetAll失败 key=%s, err=%v", key, err)
+		return make(map[string]string)
+	}
+
+	if result == nil {
+		return make(map[string]string)
+	}
+
+	return result
+}
+
+// HMSet 批量设置Hash字段
+func HMSet(ctx context.Context, client *redis.Client, key string, mapData map[string]string) bool {
+	if len(mapData) == 0 {
+		return false
+	}
+
+	_, err := client.HMSet(ctx, key, mapData).Result()
+	if err != nil {
+		log.Errorf("HMSet失败 key=%s, err=%v", key, err)
+		return false
+	}
+
+	return true
+}

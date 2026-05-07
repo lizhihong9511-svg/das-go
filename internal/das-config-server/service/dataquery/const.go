@@ -88,3 +88,53 @@ func getRedisPrefixKeyByType(queryType string) string {
 	}
 	return ""
 }
+
+// 监测点常量（包内使用，不导出）
+const (
+	// 变压器类型码
+	transformer_type = 10001
+
+	// 公变相关
+	rev_wh_day         = "RevWh_Day"     // 公变总日用电量模型
+	totw               = "TotW"          // 公变总有功功率模型
+	transformer_sup_wh = "SupWh"         // 公变总下网电量模型
+	load_rate          = "LoadRate"      // 公变负荷率模型
+	linv_phs_ab        = "LinV_phsAB"    // 公变AB线电压模型
+	phv_phs_a          = "PhV_phsA"      // 公变A相电压模型
+	imb_ng_a           = "ImbNgA"        // 公变电流不平衡模型
+	ptov_alm           = "PTUV_Alm"      // 公变欠压告警模型
+	power_off_alm      = "PowerOff_Alm"  // 公变停电告警模型
+	ptoc_hvld_alm      = "PTOC_Hvld_Alm" // 公变过载压告警模型
+	imb_ng_a_alm       = "ImbNgA_Alm"    // 公变电流不平衡告警模型
+
+	// FTU相关
+	ftu_ptov_alm      = "PTOV_Alm"      // FTU过压告警模型
+	ftu_ptoc_hvld_alm = "PTOC_Hvld_Alm" // FTU重载告警模型
+	ftu_ptoc_ovld_alm = "PTOC_Ovld_Alm" // FTU过载告警模型
+	ftu_linv_phs_ab   = "Ua/Uab1"       // FTUAB线电压模型
+	mx_uab            = "Uab"           // 变电站母线AB线电压模型
+	mx_ubc            = "Ubc"           // 变电站母线AB线电压模型
+	mx_uca            = "Uca"           // 变电站母线AB线电压模型
+	ftu_power         = "P1"            // FTU有功功率模型（RPC通用模板）
+	ftu_ia            = "Ia1"           // FTUA相电流模型（RPC通用模板）
+	ftu_ib            = "Ib"            // FTUA相电流模型
+	ftu_ic            = "Ic"            // FTUA相电流模型
+	ftu_load_rate     = "LoadRate"
+
+	// 储能相关
+	energy_storage_totw_se         = "TotW_SE"        // 储能总有功功率模型
+	energy_storage_dis_chad_wh_tot = "DisChad_Wh_Tot" // 储能总放电量模型
+	energy_storage_dis_chad_wh_day = "DisChad_Wh_Day" // 储能日放电量模型
+
+	// 光伏相关
+	solar_power_dwh   = "DWh"   // 光伏日发电量模型
+	solar_power_totwh = "TotWh" // 光伏总发电量模型
+	solar_power_totw  = "TotW"  // 光伏总有功功率模型
+
+	// 量测开关相关
+	smart_measuring_switch_totw   = "TotW"  // 量测开关总有功功率模型
+	smart_measuring_switch_sup_wh = "SupWh" // 量测开关正向有功电量模型
+
+	// 塑壳断路器相关
+	shell_breaker_totw = "TotW" // 塑壳断路器总有功功率模型
+)

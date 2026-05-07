@@ -9,6 +9,7 @@ import (
 type DataQueryService interface {
 	OperationMonitoringService() OperationMonitoringService
 	RealtimeDataQueryService() RealtimeDataQueryService
+	ConventionLoadService() ConventionLoadService
 }
 
 // OperationMonitoringService 操作监控服务接口
@@ -82,4 +83,19 @@ type RealtimeDataQueryService interface {
 
 	// GetRangeDataFromRedis 从Redis获取范围数据
 	GetRangeDataFromRedis(ctx context.Context, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.RangeDataVO, error)
+}
+
+// ConventionLoadService 常规负荷监视服务接口
+type ConventionLoadService interface {
+	// GetStaticsData 获取统计数据
+	GetStaticsData(ctx context.Context, subregionMrid string) (*dataquery_api.ConventionLoadDTO, error)
+
+	// GetGreenEnergySupply 获取本周绿电供应占比
+	GetGreenEnergySupply(ctx context.Context, subregionMrid string) ([]*dataquery_api.GreenPowerBarDTO, error)
+
+	// GetTotalPowerConsumption 获取总用电量占比
+	GetTotalPowerConsumption(ctx context.Context, subregionMrid string) (*dataquery_api.TotalPowerDTO, error)
+
+	// GetUserInfoByRadio 获取台区用户负荷详情
+	GetUserInfoByRadio(ctx context.Context, radioAreaMrid string) ([]*dataquery_api.UserLoadInfoDTO, error)
 }
