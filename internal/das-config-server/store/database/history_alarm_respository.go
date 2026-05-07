@@ -1,8 +1,14 @@
 package database
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
+	goredis "github.com/redis/go-redis/v9"
 	"strings"
 	"sync"
 
@@ -794,114 +800,139 @@ func (r *historyAlarmRepository) PageByMridsEx(c *gin.Context, realAlarm *api.St
 
 // GetStatistisc 根据统计点的mrid查询统计告警明细记录,C端要获取统计明细专用
 func (r *historyAlarmRepository) GetStatistisc(c *gin.Context, detailDto *api.StatisticsDetailDto) ([]*api.HistoryAlarmVO, int64, error) {
-	if detailDto == nil {
-		return nil, 0, fmt.Errorf("detailDto is nil")
+	if detailDto == nil || detailDto.Mrid == nil || *detailDto.Mrid == "" {
+		return []*api.HistoryAlarmVO{}, 0, nil
 	}
 
-	// 构建查询条件
-	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{})
-
-	// 添加基本查询条件
-	if detailDto.Mrid != nil && *detailDto.Mrid != "" {
-		query = query.Where("mrid = ?", *detailDto.Mrid)
+	// 从Redis获取统计数据
+	redisKey := "t_statistic_detail:" + *detailDto.Mrid
+	redisMgr := datasource.GetRedisManager()
+	if redisMgr == nil {
+		log.Warn("Redis管理器未初始化")
+		return []*api.HistoryAlarmVO{}, 0, nil
 	}
 
-	// 厂站ID列表条件
-	if len(detailDto.StationMridList) > 0 {
-		query = query.Where("station_mrid IN ?", detailDto.StationMridList)
+	redisClient, err := redisMgr.GetClient("realtime")
+	if err != nil {
+		log.Warnf("获取Redis realtime实例失败: %v", err)
+		return []*api.HistoryAlarmVO{}, 0, nil
 	}
 
-	// 设备ID列表条件
-	if len(detailDto.EquipmentMridList) > 0 {
-		query = query.Where("equipment_mrid IN ?", detailDto.EquipmentMridList)
+	// 检查key是否存在
+	ctx := c.Request.Context()
+	exists, err := redisClient.Client.Exists(ctx, redisKey).Result()
+	if err != nil || exists == 0 {
+		log.Debugf("Redis key不存在: %s", redisKey)
+		return []*api.HistoryAlarmVO{}, 0, nil
 	}
 
-	// 关键字条件
-	if detailDto.Keyword != nil && *detailDto.Keyword != "" {
-		query = query.Where("content LIKE ?", "%"+*detailDto.Keyword+"%")
+	// 获取Redis中的JSON字符串
+	mridStr, err := redisClient.Client.Get(ctx, redisKey).Result()
+	if err != nil || mridStr == "" {
+		log.Debugf("获取Redis数据失败: %v", err)
+		return []*api.HistoryAlarmVO{}, 0, nil
 	}
 
-	// 设备大类条件
-	if detailDto.EquipClass != nil {
-		query = query.Where("equipment_class = ?", *detailDto.EquipClass)
+	// 解析JSON到StatisticsDetailRealAlarmVO
+	var statisticsDetailRealAlarmVO api.StatisticsDetailRealAlarmVO
+	if err := json.Unmarshal([]byte(mridStr), &statisticsDetailRealAlarmVO); err != nil {
+		log.Errorf("解析Redis JSON数据失败: %v", err)
+		return []*api.HistoryAlarmVO{}, 0, fmt.Errorf("解析Redis数据失败: %w", err)
 	}
 
-	// 设备小类条件
-	if detailDto.EquipType != nil {
-		query = query.Where("equipment_type = ?", *detailDto.EquipType)
+	// 检查是否有有效的mrid列表
+	hasValidMrids := (statisticsDetailRealAlarmVO.YxMrids != nil && len(statisticsDetailRealAlarmVO.YxMrids) > 0) ||
+		(statisticsDetailRealAlarmVO.YcMrids != nil && len(statisticsDetailRealAlarmVO.YcMrids) > 0) ||
+		(statisticsDetailRealAlarmVO.YkMrids != nil && len(statisticsDetailRealAlarmVO.YkMrids) > 0) ||
+		(statisticsDetailRealAlarmVO.CalcMrids != nil && len(statisticsDetailRealAlarmVO.CalcMrids) > 0)
+
+	if !hasValidMrids {
+		log.Debugf("Redis数据中没有有效的mrid列表")
+		return []*api.HistoryAlarmVO{}, 0, nil
 	}
 
-	// 点类型条件
+	// 将detailDto的条件复制到statisticsDetailRealAlarmVO
+	if detailDto.StationMridList != nil {
+		statisticsDetailRealAlarmVO.StationMridList = detailDto.StationMridList
+	}
+	if detailDto.EquipmentMridList != nil {
+		statisticsDetailRealAlarmVO.EquipmentMridList = detailDto.EquipmentMridList
+	}
+	if detailDto.Keyword != nil {
+		statisticsDetailRealAlarmVO.Keyword = detailDto.Keyword
+	}
 	if detailDto.MridType != nil {
-		query = query.Where("mrid_type = ?", *detailDto.MridType)
+		statisticsDetailRealAlarmVO.MridType = detailDto.MridType
 	}
-
-	// 告警类型条件
 	if detailDto.Type != nil {
-		query = query.Where("type = ?", *detailDto.Type)
+		statisticsDetailRealAlarmVO.Type = detailDto.Type
 	}
-
-	// 量测类型条件
 	if detailDto.MeasureType != nil {
-		query = query.Where("measure_type = ?", *detailDto.MeasureType)
+		statisticsDetailRealAlarmVO.MeasureType = detailDto.MeasureType
 	}
-
-	// 告警等级条件
 	if detailDto.AlarmLevel != nil {
-		query = query.Where("level = ?", *detailDto.AlarmLevel)
+		statisticsDetailRealAlarmVO.AlarmLevel = detailDto.AlarmLevel
 	}
 
-	// 时间范围条件
-	if detailDto.BeginTime != nil && detailDto.EndTime != nil && *detailDto.BeginTime <= *detailDto.EndTime {
-		query = query.Where("time BETWEEN ? AND ?", *detailDto.BeginTime, *detailDto.EndTime)
+	// 查询历史告警数据
+	page := 1
+	if detailDto.Page != nil {
+		page = *detailDto.Page
+	}
+	size := 10
+	if detailDto.Rows != nil {
+		size = *detailDto.Rows
 	}
 
-	var total int64
-	var records []*t_history_alarm.THistoryAlarm
-
-	// 计算总数
-	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	historyAlarms, total, err := r.GetHistoryAlarmByMrids(c, &statisticsDetailRealAlarmVO, page, size)
+	if err != nil {
+		return nil, 0, fmt.Errorf("查询历史告警失败: %w", err)
 	}
 
-	// 分页查询数据
-	page := *detailDto.Page
-	pageSize := *detailDto.Rows
-	offset := (page - 1) * pageSize
-
-	if err := query.
-		Limit(pageSize).
-		Offset(offset).
-		Order("time DESC").
-		Find(&records).Error; err != nil {
-		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	if historyAlarms == nil || len(historyAlarms) == 0 {
+		return []*api.HistoryAlarmVO{}, 0, nil
 	}
 
-	// 将 THistoryAlarm 转换为 HistoryAlarmVO
-	results := make([]*api.HistoryAlarmVO, len(records))
-	for i, record := range records {
-		results[i] = &api.HistoryAlarmVO{
-			Id:             &record.Id,
-			Type:           &record.Type,
-			MridType:       &record.MridType,
-			MeasureType:    &record.MeasureType,
-			Mrid:           &record.Mrid,
-			Time:           &record.Time,
-			Content:        &record.Content,
-			AckFlag:        &record.AckFlag,
-			AckUser:        &record.AckUser,
-			AckTime:        &record.AckTime,
-			Level:          &record.Level,
-			StationMrid:    &record.StationMrid,
-			Value:          &record.Value,
-			State:          &record.State,
-			Extend:         &record.Extend,
-			EquipmentMrid:  &record.EquipmentMrid,
-			ProfessionType: &record.ProfessionType,
-			FeederMrid:     &record.FeederMrid,
-			RadioAreaMrid:  &record.RadioAreaMrid,
-			AlarmCategory:  &record.AlarmCategory,
+	// 转换为HistoryAlarmVO并填充名称信息
+	results := make([]*api.HistoryAlarmVO, 0, len(historyAlarms))
+
+	// 批量获取告警类型映射
+	alarmTypeMap := r.getAlarmTypeMap(c, redisClient)
+
+	for _, historyAlarm := range historyAlarms {
+		vo := &api.HistoryAlarmVO{
+			Id:             &historyAlarm.Id,
+			Type:           &historyAlarm.Type,
+			MridType:       &historyAlarm.MridType,
+			MeasureType:    &historyAlarm.MeasureType,
+			Mrid:           &historyAlarm.Mrid,
+			Time:           &historyAlarm.Time,
+			Content:        &historyAlarm.Content,
+			AckFlag:        &historyAlarm.AckFlag,
+			AckUser:        &historyAlarm.AckUser,
+			AckTime:        &historyAlarm.AckTime,
+			Level:          &historyAlarm.Level,
+			StationMrid:    &historyAlarm.StationMrid,
+			Value:          &historyAlarm.Value,
+			State:          &historyAlarm.State,
+			Extend:         &historyAlarm.Extend,
+			EquipmentMrid:  &historyAlarm.EquipmentMrid,
+			ProfessionType: &historyAlarm.ProfessionType,
+			FeederMrid:     &historyAlarm.FeederMrid,
+			RadioAreaMrid:  &historyAlarm.RadioAreaMrid,
+			AlarmCategory:  &historyAlarm.AlarmCategory,
 		}
+
+		// 填充名称信息
+		r.setName(vo, alarmTypeMap, redisClient)
+
+		// 转换时间戳为时间字符串
+		if historyAlarm.Time > 0 {
+			timeStr := utils.GetDateTimeFormatByTimeStamp(historyAlarm.Time)
+			vo.TimeStr = &timeStr
+		}
+
+		results = append(results, vo)
 	}
 
 	return results, total, nil
@@ -1347,4 +1378,209 @@ func (r *historyAlarmRepository) QueryHistoryAlarmByDeviceMridEx(c *gin.Context,
 	}
 
 	return records, total, nil
+}
+
+// getAlarmTypeMap 从Redis获取告警类型映射表
+// 对应Java的 getAlarmTypeMap 方法
+func (r *historyAlarmRepository) getAlarmTypeMap(c *gin.Context, redisClient *redis.Redis) map[string]string {
+	resultMap := make(map[string]string)
+
+	// 使用SCAN命令匹配所有t_base_alarm_type:*的key
+	ctx := c.Request.Context()
+	var cursor uint64
+	var keys []string
+
+	for {
+		var batch []string
+		var err error
+		batch, cursor, err = redisClient.Client.Scan(ctx, cursor, "t_base_alarm_type:*", 100).Result()
+		if err != nil {
+			log.Errorf("扫描Redis key失败: %v", err)
+			break
+		}
+
+		keys = append(keys, batch...)
+		if cursor == 0 {
+			break
+		}
+	}
+
+	if len(keys) == 0 {
+		return resultMap
+	}
+
+	// 批量获取所有key的hash数据
+	pipe := redisClient.Client.Pipeline()
+	cmds := make([]*goredis.MapStringStringCmd, len(keys))
+	for i, key := range keys {
+		cmds[i] = pipe.HGetAll(ctx, key)
+	}
+
+	if _, err := pipe.Exec(ctx); err != nil {
+		log.Errorf("批量获取Redis数据失败: %v", err)
+		return resultMap
+	}
+
+	// 处理结果
+	for i, cmd := range cmds {
+		valueMap := cmd.Val()
+		if len(valueMap) > 0 {
+			mridType := valueMap["mrid_type"]
+			alarmType := valueMap["alarm_type"]
+			name := valueMap["name"]
+
+			if mridType != "" && alarmType != "" && name != "" {
+				resultMap[mridType+":"+alarmType] = name
+			}
+		}
+		_ = i
+	}
+
+	return resultMap
+}
+
+// setName 为HistoryAlarmVO填充名称信息
+// 对应Java的 setName 方法
+func (r *historyAlarmRepository) setName(vo *api.HistoryAlarmVO, alarmTypeMap map[string]string, redisClient *redis.Redis) {
+	if vo == nil {
+		return
+	}
+
+	ctx := context.Background()
+
+	// 告警类型名称
+	if vo.MridType != nil && vo.Type != nil && len(alarmTypeMap) > 0 {
+		key := fmt.Sprintf("%d:%d", *vo.MridType, *vo.Type)
+		if alarmTypeName, ok := alarmTypeMap[key]; ok && alarmTypeName != "" {
+			vo.AlarmTypeName = &alarmTypeName
+		}
+	}
+
+	// 告警等级名称
+	if vo.Level != nil {
+		levelName := r.getLevelName(ctx, *vo.Level, redisClient)
+		if levelName != "" {
+			vo.LevelName = &levelName
+		}
+	}
+
+	// 厂站名称
+	if vo.StationMrid != nil && *vo.StationMrid != "" {
+		stationName := r.getStationName(ctx, *vo.StationMrid, redisClient)
+		if stationName != "" {
+			vo.StationName = &stationName
+		}
+	}
+
+	// 设备名称
+	if vo.EquipmentMrid != nil && *vo.EquipmentMrid != "" {
+		equipmentName := r.getEquipmentName(ctx, *vo.EquipmentMrid, redisClient)
+		if equipmentName != "" {
+			vo.EquipmentName = &equipmentName
+		}
+	}
+
+	// 点名称
+	if vo.Mrid != nil && *vo.Mrid != "" && vo.MridType != nil {
+		pointName := r.getPointName(ctx, *vo.Mrid, *vo.MridType, redisClient)
+		if pointName != "" {
+			vo.MridName = &pointName
+		}
+	}
+
+	// 点类型名称
+	if vo.MridType != nil {
+		mridTypeName := r.getMridTypeName(ctx, *vo.MridType, redisClient)
+		if mridTypeName != "" {
+			vo.MridTypeName = &mridTypeName
+		}
+	}
+
+	// 点量测类型名称
+	if vo.MeasureType != nil && vo.MridType != nil {
+		measureTypeName := r.getMeasureTypeName(ctx, *vo.MridType, *vo.MeasureType, redisClient)
+		if measureTypeName != "" {
+			vo.MeasureTypeName = &measureTypeName
+		}
+	}
+
+	// 业务类型名称
+	if vo.ProfessionType != nil {
+		professionTypeName := r.getProfessionTypeName(ctx, *vo.ProfessionType, redisClient)
+		if professionTypeName != "" {
+			vo.ProfessionTypeName = &professionTypeName
+		}
+	}
+}
+
+// getEquipmentName 从Redis获取设备名称
+func (r *historyAlarmRepository) getEquipmentName(ctx context.Context, mrid string, redisClient *redis.Redis) string {
+	key := "t_base_equipment:" + mrid
+	name, _ := redisClient.Client.HGet(ctx, key, "name").Result()
+	return name
+}
+
+// getStationName 从Redis获取厂站名称
+func (r *historyAlarmRepository) getStationName(ctx context.Context, mrid string, redisClient *redis.Redis) string {
+	key := "t_base_station:" + mrid
+	name, _ := redisClient.Client.HGet(ctx, key, "name").Result()
+	return name
+}
+
+// getMridTypeName 从Redis获取点类型名称
+func (r *historyAlarmRepository) getMridTypeName(ctx context.Context, mridType int, redisClient *redis.Redis) string {
+	key := fmt.Sprintf("t_base_mrid_type:%d", mridType)
+	name, _ := redisClient.Client.HGet(ctx, key, "name").Result()
+	return name
+}
+
+// getPointName 从Redis获取点名称
+func (r *historyAlarmRepository) getPointName(ctx context.Context, mrid string, mridType int, redisClient *redis.Redis) string {
+	var key string
+	switch mridType {
+	case 1:
+		key = "t_scada_yx:" + mrid
+	case 2:
+		key = "t_scada_yc:" + mrid
+	case 3:
+		key = "t_scada_yk:" + mrid
+	default:
+		return ""
+	}
+
+	name, _ := redisClient.Client.HGet(ctx, key, "name").Result()
+	return name
+}
+
+// getMeasureTypeName 从Redis获取量测类型名称
+func (r *historyAlarmRepository) getMeasureTypeName(ctx context.Context, mridType int, measureType int, redisClient *redis.Redis) string {
+	var key string
+	switch mridType {
+	case 1:
+		key = fmt.Sprintf("t_scada_yx_type:%d", measureType)
+	case 2:
+		key = fmt.Sprintf("t_scada_yc_type:%d", measureType)
+	case 3:
+		key = fmt.Sprintf("t_scada_yk_type:%d", measureType)
+	default:
+		return ""
+	}
+
+	name, _ := redisClient.Client.HGet(ctx, key, "name").Result()
+	return name
+}
+
+// getProfessionTypeName 从Redis获取业务类型名称
+func (r *historyAlarmRepository) getProfessionTypeName(ctx context.Context, professionType int, redisClient *redis.Redis) string {
+	key := fmt.Sprintf("t_base_profession_type:%d", professionType)
+	name, _ := redisClient.Client.HGet(ctx, key, "name").Result()
+	return name
+}
+
+// getLevelName 从Redis获取告警等级名称
+func (r *historyAlarmRepository) getLevelName(ctx context.Context, level int, redisClient *redis.Redis) string {
+	// Java中是 mrid - 1，这里level可能就是从0开始的索引
+	key := fmt.Sprintf("t_base_alarm_level:%d", level-1)
+	name, _ := redisClient.Client.HGet(ctx, key, "name").Result()
+	return name
 }
