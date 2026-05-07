@@ -4,8 +4,6 @@
 
 package tscadayc
 
-import "database/sql"
-
 const TableNameTScadaYc = "t_scada_yc"
 
 const (
@@ -47,7 +45,7 @@ type TScadaYc struct {
 	// Required: true
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 点名称前缀
-	Prefix sql.NullString `gorm:"column:prefix;comment:点名称前缀" json:"prefix" valid:"prefix"`
+	Prefix string `gorm:"column:prefix;comment:点名称前缀" json:"prefix" valid:"prefix"`
 	// 点名
 	// Required: true
 	Name string `gorm:"column:name;not null;comment:点名" json:"name" valid:"name"`
@@ -58,55 +56,55 @@ type TScadaYc struct {
 	// Required: true
 	StationMrid string `gorm:"column:station_mrid;not null;uniqueIndex:idx_t_scada_yc_station_mrid,priority:1;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
 	// 关联设备
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_yc_equipment_mrid,priority:1;comment:关联设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid string `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_yc_equipment_mrid,priority:1;comment:关联设备" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 遥测类型,t_scada_yc_type
-	Type sql.NullInt64 `gorm:"column:type;comment:遥测类型,t_scada_yc_type" json:"type" valid:"type"`
+	Type *int64 `gorm:"column:type;comment:遥测类型,t_scada_yc_type" json:"type" valid:"type"`
 	// 量程单位编号
-	Unit sql.NullInt64 `gorm:"column:unit;comment:量程单位编号" json:"unit" valid:"unit"`
+	Unit *int64 `gorm:"column:unit;comment:量程单位编号" json:"unit" valid:"unit"`
 	// 工程值转换系数
-	Modulus sql.RawBytes `gorm:"column:modulus;default:1.;comment:工程值转换系数" json:"modulus" valid:"modulus"`
+	Modulus *float64 `gorm:"column:modulus;default:1.;comment:工程值转换系数" json:"modulus" valid:"modulus"`
 	// 工程值偏移量
-	Offset sql.RawBytes `gorm:"column:offset;default:0.;comment:工程值偏移量" json:"offset" valid:"offset"`
+	Offset *float64 `gorm:"column:offset;default:0.;comment:工程值偏移量" json:"offset" valid:"offset"`
 	// 绝对值标识,是否取绝对值,0表示不取,1表示取,默认0
-	AbsoluteFlag sql.NullInt64 `gorm:"column:absolute_flag;comment:绝对值标识,是否取绝对值,0表示不取,1表示取,默认0" json:"absoluteFlag" valid:"absoluteFlag"`
+	AbsoluteFlag *int64 `gorm:"column:absolute_flag;comment:绝对值标识,是否取绝对值,0表示不取,1表示取,默认0" json:"absoluteFlag" valid:"absoluteFlag"`
 	// 小数位数
 	// Required: true
 	Accuracy int32 `gorm:"column:accuracy;not null;default:2;comment:小数位数" json:"accuracy" valid:"accuracy"`
 	// 人工置数标志
-	ManualFlag sql.NullInt64 `gorm:"column:manual_flag;default:1;comment:人工置数标志" json:"manualFlag" valid:"manualFlag"`
+	ManualFlag *int64 `gorm:"column:manual_flag;default:1;comment:人工置数标志" json:"manualFlag" valid:"manualFlag"`
 	// 是否控制点标志
-	ControlFlag sql.NullInt64 `gorm:"column:control_flag;default:1;comment:是否控制点标志" json:"controlFlag" valid:"controlFlag"`
+	ControlFlag *int64 `gorm:"column:control_flag;default:1;comment:是否控制点标志" json:"controlFlag" valid:"controlFlag"`
 	// 最大工程值
-	MaxEnginerrunit sql.RawBytes `gorm:"column:max_enginerrunit;default:9999.;comment:最大工程值" json:"maxEnginerrunit" valid:"maxEnginerrunit"`
+	MaxEnginerrunit *float64 `gorm:"column:max_enginerrunit;default:9999.;comment:最大工程值" json:"maxEnginerrunit" valid:"maxEnginerrunit"`
 	// 最小工程值
-	MinEngineerunit sql.RawBytes `gorm:"column:min_engineerunit;default:(-9999.);comment:最小工程值" json:"minEngineerunit" valid:"minEngineerunit"`
+	MinEngineerunit *float64 `gorm:"column:min_engineerunit;default:(-9999.);comment:最小工程值" json:"minEngineerunit" valid:"minEngineerunit"`
 	// 点值来源
-	DataSource sql.NullString `gorm:"column:data_source;comment:点值来源" json:"dataSource" valid:"dataSource"`
+	DataSource string `gorm:"column:data_source;comment:点值来源" json:"dataSource" valid:"dataSource"`
 	// 模拟量死区
-	DacDband sql.RawBytes `gorm:"column:dac_dband;default:0.;comment:模拟量死区" json:"dacDband" valid:"dacDband"`
+	DacDband *float64 `gorm:"column:dac_dband;default:0.;comment:模拟量死区" json:"dacDband" valid:"dacDband"`
 	// 存盘间隔,间隔为0,表示不存盘,单位为分钟
 	// Required: true
 	SavePeriod int32 `gorm:"column:save_period;not null;comment:存盘间隔,间隔为0,表示不存盘,单位为分钟" json:"savePeriod" valid:"savePeriod"`
 	// 扩展
-	Extend sql.NullString `gorm:"column:extend;comment:扩展" json:"extend" valid:"extend"`
+	Extend string `gorm:"column:extend;comment:扩展" json:"extend" valid:"extend"`
 	// 日统计存储标志,0:不统计,1:统计
-	StatisticsFlag sql.NullInt64 `gorm:"column:statistics_flag;comment:日统计存储标志,0:不统计,1:统计" json:"statisticsFlag" valid:"statisticsFlag"`
+	StatisticsFlag *int64 `gorm:"column:statistics_flag;comment:日统计存储标志,0:不统计,1:统计" json:"statisticsFlag" valid:"statisticsFlag"`
 	// 0:采集;1:非采集
-	SourceType sql.NullInt64 `gorm:"column:source_type;comment:0:采集;1:非采集" json:"sourceType" valid:"sourceType"`
+	SourceType *int64 `gorm:"column:source_type;comment:0:采集;1:非采集" json:"sourceType" valid:"sourceType"`
 	// 告警手动复归标志
-	AlarmManualResetFlag sql.NullInt64 `gorm:"column:alarm_manual_reset_flag;comment:告警手动复归标志" json:"alarmManualResetFlag" valid:"alarmManualResetFlag"`
+	AlarmManualResetFlag *int64 `gorm:"column:alarm_manual_reset_flag;comment:告警手动复归标志" json:"alarmManualResetFlag" valid:"alarmManualResetFlag"`
 	// 一级标签，默认空
-	FirstTag sql.NullString `gorm:"column:first_tag;comment:一级标签，默认空" json:"firstTag" valid:"firstTag"`
+	FirstTag string `gorm:"column:first_tag;comment:一级标签，默认空" json:"firstTag" valid:"firstTag"`
 	// 二级标签，默认空
-	SecondTag sql.NullString `gorm:"column:second_tag;comment:二级标签，默认空" json:"secondTag" valid:"secondTag"`
+	SecondTag string `gorm:"column:second_tag;comment:二级标签，默认空" json:"secondTag" valid:"secondTag"`
 	// 单位
-	UnitText sql.NullString `gorm:"column:unit_text;comment:单位" json:"unitText" valid:"unitText"`
+	UnitText string `gorm:"column:unit_text;comment:单位" json:"unitText" valid:"unitText"`
 	// 索引值
-	ModelIndex sql.NullInt64 `gorm:"column:model_index;comment:索引值" json:"modelIndex" valid:"modelIndex"`
+	ModelIndex *int64 `gorm:"column:model_index;comment:索引值" json:"modelIndex" valid:"modelIndex"`
 	// 属性名
-	ProAttr sql.NullString `gorm:"column:pro_attr;comment:属性名" json:"proAttr" valid:"proAttr"`
+	ProAttr string `gorm:"column:pro_attr;comment:属性名" json:"proAttr" valid:"proAttr"`
 	// 属性名称
-	ProAttrName sql.NullString `gorm:"column:pro_attr_name;comment:属性名称" json:"proAttrName" valid:"proAttrName"`
+	ProAttrName string `gorm:"column:pro_attr_name;comment:属性名称" json:"proAttrName" valid:"proAttrName"`
 }
 
 // TableName TScadaYc's table name

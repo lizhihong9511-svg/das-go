@@ -43,6 +43,8 @@ func initRouter(g *gin.Engine) {
 	scada.InstallScadaYcGlossaryRouter(g)
 	scada.InstallScadaYxRouter(g)
 	scada.InstallScadaYxAlarmRouter(g)
+	scada.InstallScadaYcRouter(g)
+	scada.InstallScadaYcAlarmRouter(g)
 	baseType.InstallSubregionTypeRouter(g)
 	baseType.InstallStationTypeRouter(g)
 	baseType.InstallFeederTypeRouter(g)
@@ -57,6 +59,7 @@ func initRouter(g *gin.Engine) {
 	common_config.InstallSysSettingConfigRouter(g)
 	common_config.InstallMapInfoRouter(g)
 	common_config.InstallRoleSubregionRouter(g)
+	common_config.InstallAlarmTypeConfigRouter(g)
 	controller.InstallBasicAlarmRouter(g)
 	controller.InstallHistoryAlarmRouter(g)
 	controller.InstallRingAlarmRouter(g)
@@ -67,6 +70,8 @@ func initRouter(g *gin.Engine) {
 	//acq服务路由
 	acq.InstallAcqYxRouter(g)
 	dataquery.InstallConventionLoadRouter(g)
+	acq.InstallAcqYcRouter(g)
+	acq.InstallAcqRtuRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

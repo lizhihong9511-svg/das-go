@@ -134,3 +134,11 @@ func SuccessDataWithPage[T any](data T, total int64, pages int64) *ResultData[T]
 func (r *ResultData[T]) IsSuccess() bool {
 	return r.Code == SUCCESS_CODE
 }
+
+type PageVO struct {
+	Records interface{} `json:"records"`
+	Total   int64       `json:"total"`
+	Size    int64       `json:"size"`
+	Current int64       `json:"current"`
+	Pages   int64       `json:"pages"`
+}

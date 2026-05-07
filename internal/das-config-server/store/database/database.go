@@ -189,6 +189,14 @@ func (ds *datastore) ScadaYxAlarmRepository() store.ScadaYxAlarmRepository {
 	return NewScadaYxAlarmRepository(ds)
 }
 
+func (ds *datastore) ScadaYcRepository() store.ScadaYcRepository {
+	return NewScadaYcRepository(ds)
+}
+
+func (ds *datastore) ScadaYcAlarmRepository() store.ScadaYcAlarmRepository {
+	return NewScadaYcAlarmRepository(ds)
+}
+
 func (ds *datastore) SysTableRepository() store.SysTableRepository {
 	return NewSysTableRepository(ds)
 }

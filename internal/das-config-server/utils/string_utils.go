@@ -1,6 +1,9 @@
 package utils
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // PtrToString 将字符串转换为字符串指针
 func PtrToString(s string) *string {
@@ -32,4 +35,11 @@ func SplitToSlice(s, sep string) []string {
 		return []string{}
 	}
 	return strings.Split(s, sep)
+}
+
+// ... existing code ...
+
+// Int32ToString 将int32转换为字符串
+func Int32ToString(i int32) string {
+	return strconv.FormatInt(int64(i), 10)
 }

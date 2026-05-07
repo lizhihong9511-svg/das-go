@@ -2,12 +2,16 @@ package srv_interface
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyx"
 	"github.com/gin-gonic/gin"
 )
 
 type AcqService interface {
 	AcqYxService() AcqYxService
+	AcqYcService() AcqYcService
+	AcqRtuService() AcqRtuService
 	BaseAcqService() BaseAcqService
 }
 
@@ -26,6 +30,36 @@ type AcqYxService interface {
 	BatchDeleteByEquipment(context *gin.Context, mrid string) (bool, error)
 	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqyx.TacqYx, int64, error)
 	PageDt(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]acq.AcqVO, int64, error)
+	ListByRtuId(context *gin.Context, mrid string) ([]tacqyx.TacqYx, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqyx.TacqYx) (string, error)
+	ListByRtuIds(context *gin.Context, mrids string, keyword string) ([]acq.AcqVO, error)
+	ListByRtuList(context *gin.Context, mrids []string) ([]tacqyx.TacqYx, error)
+	ReplacePrefixAndName(context *gin.Context, list []acq.ReplaceAcqDTO) (int, error)
+}
+
+type AcqYcService interface {
+	NextPointNo(context *gin.Context, mrid string) (int32, error)
+	Add(context *gin.Context, yx tacqyc.TacqYc) (bool, error)
+	BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (bool, error)
+	Update(context *gin.Context, yc tacqyc.TacqYc) (bool, error)
+	UpdateAcqYx(context *gin.Context, point acq.AcqPoint) (bool, error)
+	BatchUpdateListAcqPointPrefix(context *gin.Context, list []acq.AcqPoint) (bool, error)
+	BatchUpdatePrefix(context *gin.Context, list []tacqyc.TacqYc) (bool, error)
+	UpdatePrefix(context *gin.Context, list []tacqyc.TacqYc) (int, error)
+	CascadeDelete(context *gin.Context, mrid string, no string) (bool, error)
+	BatchDelete(context *gin.Context, dtos []acq.AcqPointKeyDTO) (bool, error)
+	BatchDeleteByIds(context *gin.Context, list []string) (bool, error)
+	BatchDeleteByEquipment(context *gin.Context, mrid string) (bool, error)
+	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqyc.TacqYc, int64, error)
+	PageDt(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]acq.AcqVO, int64, error)
+	ListByRtuIds(context *gin.Context, mrid []string, keyword string) ([]tacqyc.TacqYc, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqyc.TacqYc) (string, error)
+	ListDtByRtuIds(context *gin.Context, list []string, keyword string) ([]acq.AcqVO, error)
+	ReplacePrefixAndName(context *gin.Context, list []acq.ReplaceAcqDTO) (int, error)
+}
+
+type AcqRtuService interface {
+	ListExcept12(context *gin.Context, keyword string) ([]tacqrtu.TacqRtu, error)
 }
 
 type BaseAcqService interface {

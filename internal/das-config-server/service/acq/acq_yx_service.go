@@ -22,10 +22,23 @@ type acqYxService struct {
 	redisCli     *redis.Redis
 }
 
+func newAcqYxService(srv srv_interface.Service) srv_interface.AcqYxService {
+	redisCli, _ := datasource.GetRedisManager().GetClient("DB4")
+	return &acqYxService{
+		dasConfigSrv: srv,
+		repo:         srv.AcqStore().AcqYxRepository(),
+		redisCli:     redisCli,
+	}
+}
+
 func (s *acqYxService) PageDt(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]acq.AcqVO, int64, error) {
-	var idList []string
+	var idList []*string
 	if dto.RtuMrids != "" {
-		idList = strings.Split(dto.RtuMrids, ",")
+		idLists := strings.Split(dto.RtuMrids, ",")
+		idList = make([]*string, len(idLists))
+		for i, id := range idLists {
+			idList[i] = &id
+		}
 	}
 	res, total, err := s.repo.Page(context, idList, dto.Page, dto.Rows, dto.Keyword)
 	if err != nil {
@@ -73,7 +86,7 @@ func (s *acqYxService) PageDt(context *gin.Context, dto acq.AcqPointPageQueryDTO
 			// 赋值实时数据
 			for i := range voList {
 				vo := &voList[i]
-				key := "t_acq_dt:" + vo.Mrid
+				key := "t_acq_yx_dt:" + vo.Mrid
 				value, exists := dataMap[key]
 				if !exists {
 					continue
@@ -95,7 +108,14 @@ func (s *acqYxService) PageDt(context *gin.Context, dto acq.AcqPointPageQueryDTO
 
 func (s *acqYxService) Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqyx.TacqYx, int64, error) {
 	// 分割成字符串数组
-	idList := strings.Split(dto.RtuMrids, ",") // 分割成字符串数组
+	var idList []*string
+	if dto.RtuMrids != "" {
+		idLists := strings.Split(dto.RtuMrids, ",") // 分割成字符串数组
+		idList = make([]*string, len(idLists))
+		for i, id := range idLists {
+			idList[i] = &id
+		}
+	}
 	return s.repo.Page(context, idList, dto.Page, dto.Rows, dto.Keyword)
 
 }
@@ -183,7 +203,7 @@ func (s *acqYxService) Add(context *gin.Context, yx tacqyx.TacqYx) (bool, error)
 		return false, errors.New("rtu不存在")
 	}
 	//这一步不知道是干嘛的，感觉得注掉
-	//yx.Mrid = yx.RtuMrid + "_" + string(yx.PointNo)
+	yx.Mrid = yx.RtuMrid + "_" + utils.Int32ToString(yx.PointNo)
 	resAdd, err := s.repo.Add(context, yx)
 	if err != nil {
 		return false, err
@@ -342,12 +362,144 @@ func (s *acqYxService) Update(context *gin.Context, yx tacqyx.TacqYx) (bool, err
 	}
 	return res, nil
 }
-
-func newAcqYxService(srv srv_interface.Service) srv_interface.AcqYxService {
-	redisCli, _ := datasource.GetRedisManager().GetClient("DB4")
-	return &acqYxService{
-		dasConfigSrv: srv,
-		repo:         srv.AcqStore().AcqYxRepository(),
-		redisCli:     redisCli,
+func (s *acqYxService) ListByRtuId(context *gin.Context, mrid string) ([]tacqyx.TacqYx, error) {
+	return s.repo.ListByRtuId(context, mrid)
+}
+func (s *acqYxService) BatchCreateOrUpdate(context *gin.Context, list []tacqyx.TacqYx) (string, error) {
+	if len(list) == 0 {
+		return "表格数据为空！", nil
 	}
+	res, err := s.repo.BatchCreateOrUpdate(context, list)
+	if err != nil {
+		return "批量导入失败！", err
+	}
+	var mrids []string
+	for _, item := range list {
+		mrids = append(mrids, item.Mrid)
+	}
+	s.dasConfigSrv.AcqService().BaseAcqService().SetSaveOrUpdateTmpRedis(context, mrids, scada_api.EDIT.GetOperation(), acq.AcqYX.Key(), acq.AcqTableYX.TableName())
+	return res, nil
+}
+func (s *acqYxService) ListByRtuIds(context *gin.Context, rtuMrids string, keyword string) ([]acq.AcqVO, error) {
+	var idList []string
+	if rtuMrids != "" {
+		idList = strings.Split(rtuMrids, ",")
+	}
+	res, err := s.repo.ListByRtuIds(context, idList, keyword)
+	if err != nil {
+		return nil, err
+	}
+	// 3. 查询所有RTU，构建 mrid -> name 映射
+	rtuList, err := s.dasConfigSrv.AcqStore().AcqRtuRepository().List(context)
+	if err != nil {
+		return nil, err
+	}
+	rtuMap := make(map[string]string)
+	for _, rtu := range rtuList {
+		rtuMap[rtu.Mrid] = rtu.Name
+	}
+
+	// 4. 转换 VO + 收集 mrid 用于查Redis
+	var voList []acq.AcqVO
+	var mrids []string
+	for _, item := range res {
+		vo := acq.AcqVO{}
+		// 属性拷贝
+		vo.Mrid = item.Mrid
+		vo.RtuMrid = item.RtuMrid
+		vo.PointNo = item.PointNo
+		vo.Name = item.Name
+		vo.Prefix = *item.Prefix
+		vo.Description = item.Description
+		// 设RTU名称
+		vo.RtuName = rtuMap[item.RtuMrid]
+		voList = append(voList, vo)
+		mrids = append(mrids, item.Mrid)
+	}
+
+	// 5. 批量查询Redis实时数据
+	if len(mrids) > 0 {
+		var keySet []string
+		for _, mrid := range mrids {
+			keySet = append(keySet, "t_acq_yx_dt:"+mrid)
+		}
+
+		// 批量从Redis获取hash数据
+		dataMap, _ := utils.HPipGetData2Map(context, s.redisCli.Client, keySet)
+		if len(dataMap) > 0 {
+			// 赋值实时数据
+			for i := range voList {
+				vo := &voList[i]
+				key := "t_acq_yx_dt:" + vo.Mrid
+				value, exists := dataMap[key]
+				if !exists {
+					continue
+				}
+
+				// 实时值
+				vo.DtValue = value["value"]
+				// 质量码
+				vo.DtQuality = value["quality"]
+				// 时间戳
+				vo.UpdateTime = value["time_stamp"]
+			}
+		}
+	}
+	return voList, nil
+}
+func (s *acqYxService) ListByRtuList(context *gin.Context, mrids []string) ([]tacqyx.TacqYx, error) {
+	return s.repo.ListByRtuIds(context, mrids, "")
+}
+
+func (s *acqYxService) ReplacePrefixAndName(context *gin.Context, list []acq.ReplaceAcqDTO) (int, error) {
+	if len(list) == 0 {
+		return 0, nil
+	}
+
+	var acqList []*tacqyx.TacqYx
+
+	for _, dto := range list {
+		acq, err := s.repo.GetOneById(context, dto.Mrid)
+		if err != nil {
+			continue
+		}
+		if dto.ReplaceType {
+			// 替换模式 - 替换字段中的特定文本
+			if dto.PrefixBefore != "" || dto.PrefixAfter != "" {
+				// 处理 *string 类型的 Prefix 字段
+				if acq.Prefix != nil {
+					newPrefix := strings.Replace(*acq.Prefix, dto.PrefixBefore, dto.PrefixAfter, -1)
+					acq.Prefix = &newPrefix
+				}
+			}
+			if dto.NameBefore != "" || dto.NameAfter != "" {
+				acq.Name = strings.Replace(acq.Name, dto.NameBefore, dto.NameAfter, -1)
+			}
+			if dto.DescriptionBefore != "" || dto.DescriptionAfter != "" {
+				acq.Description = strings.Replace(acq.Description, dto.DescriptionBefore, dto.DescriptionAfter, -1)
+			}
+		} else {
+			// 覆盖模式 - 当字段值匹配时才替换
+			if dto.PrefixBefore != "" && dto.PrefixAfter != "" && *acq.Prefix == dto.PrefixBefore {
+				acq.Prefix = &dto.PrefixAfter
+			}
+			if dto.NameBefore != "" && dto.NameAfter != "" && acq.Name == dto.NameBefore {
+				acq.Name = dto.NameAfter
+			}
+			if dto.DescriptionBefore != "" && dto.DescriptionAfter != "" && acq.Description == dto.DescriptionBefore {
+				acq.Description = dto.DescriptionAfter
+			}
+		}
+		acqList = append(acqList, acq)
+	}
+
+	if len(acqList) > 0 {
+		// 批量更新
+		_, err := s.repo.BatchUpdate(context, acqList)
+		if err != nil {
+			return 0, err
+		}
+	}
+
+	return len(acqList), nil
 }

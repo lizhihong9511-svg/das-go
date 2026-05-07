@@ -24,3 +24,15 @@ func (r *alarmTypeConfigRepository) List(c *gin.Context) ([]*tbasealarmtype.TBas
 	}
 	return alarmTypes, nil
 }
+
+func (r *alarmTypeConfigRepository) ListByMridType(c *gin.Context, mridType string) ([]*tbasealarmtype.TBaseAlarmType, error) {
+	var alarmTypes []*tbasealarmtype.TBaseAlarmType
+	query := r.db.WithContext(c).Model(&tbasealarmtype.TBaseAlarmType{})
+	if mridType != "" {
+		query.Where("mrid_type = ?", mridType)
+	}
+	if err := query.Find(&alarmTypes).Error; err != nil {
+		return nil, err
+	}
+	return alarmTypes, nil
+}

@@ -126,6 +126,15 @@ func (service *service) ScadaYxService() srv_interface.ScadaYxService {
 func (service *service) ScadaYxAlarmService() srv_interface.ScadaYxAlarmService {
 	return scada.NewScadaYxAlarmService(service)
 }
+
+func (service *service) ScadaYcAlarmService() srv_interface.ScadaYcAlarmService {
+	return scada.NewScadaYcAlarmService(service)
+}
+
+func (service *service) ScadaYcService() srv_interface.ScadaYcService {
+	return scada.NewScadaYcService(service)
+}
+
 func (service *service) BaseScadaService() srv_interface.BaseScadaService {
 	return scada.NewBaseScadaService(service)
 }
@@ -159,6 +168,10 @@ func (service *service) EquipmentClassService() srv_interface.EquipmentClassServ
 
 func (service *service) AlarmLevelConfigService() srv_interface.AlarmLevelConfigService {
 	return common_config.NewAlarmLevelConfigService(service)
+}
+
+func (service *service) AlarmTypeConfigService() srv_interface.AlarmTypeConfigService {
+	return common_config.NewAlarmTypeConfigService(service)
 }
 
 func (service *service) AlarmCategoryConfigService() srv_interface.AlarmCategoryConfigService {

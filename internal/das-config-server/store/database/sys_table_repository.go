@@ -19,7 +19,7 @@ func NewSysTableRepository(ds *datastore) store.SysTableRepository {
 
 func (r *sysTableRepository) GetById(table string) (*tsystable.TSysTable, error) {
 	var result tsystable.TSysTable
-	res := r.db.Table(table).First(&result, "name = ?", table)
+	res := r.db.Model(&tsystable.TSysTable{}).Where("name = ?", table).Take(&result)
 	if res.Error != nil {
 		return nil, res.Error
 	}
@@ -29,7 +29,7 @@ func (r *sysTableRepository) GetById(table string) (*tsystable.TSysTable, error)
 func (r *sysTableRepository) Publish(table string) (bool, error) {
 	var timestamp int64
 	timestamp = time.Now().UnixMilli()
-	result := r.db.Table(table).Model(&tsystable.TSysTable{}).Update("publish_flag", 1).Update("publish_time", timestamp).
+	result := r.db.Model(&tsystable.TSysTable{}).Update("publish_flag", 1).Update("publish_time", timestamp).
 		Where("name = ?", table)
 	if result.Error != nil {
 		return false, result.Error

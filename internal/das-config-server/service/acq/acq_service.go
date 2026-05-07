@@ -9,6 +9,13 @@ type acqService struct {
 func (a acqService) AcqYxService() srv_interface.AcqYxService {
 	return newAcqYxService(a.dasConfigSrv)
 }
+func (a acqService) AcqYcService() srv_interface.AcqYcService {
+	return newAcqYcService(a.dasConfigSrv)
+}
+
+func (a acqService) AcqRtuService() srv_interface.AcqRtuService {
+	return newAcqRtuService(a.dasConfigSrv)
+}
 
 func (a acqService) BaseAcqService() srv_interface.BaseAcqService {
 	return newBaseAcqService(a.dasConfigSrv)

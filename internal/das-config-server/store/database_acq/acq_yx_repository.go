@@ -9,21 +9,30 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"strconv"
 )
 
 type acqYxRepository struct {
 	db *gorm.DB
 }
 
-func (a acqYxRepository) Page(context *gin.Context, list []string, page *int64, rows *int64, keyword string) ([]tacqyx.TacqYx, int64, error) {
+func NewAcqYxRepository(ds *datastore) store.AcqYxRepository {
+	return &acqYxRepository{
+		db: ds.db,
+	}
+}
+
+func (a acqYxRepository) Page(context *gin.Context, list []*string, page *int64, rows *int64, keyword string) ([]tacqyx.TacqYx, int64, error) {
 	var yxList []tacqyx.TacqYx
 	query := a.db.WithContext(context).Model(&tacqyx.TacqYx{})
 	if keyword != "" {
-		query = query.Where("mrid like ?", "%"+keyword+"%")
+		query = query.Where("mrid like ? or name like ?", "%"+keyword+"%", "%"+keyword+"%")
 	}
-	if len(list) > 0 {
-		query = query.Where("mrid in ?", list)
+	if list != nil && len(list) > 0 {
+		query = query.Where("rtu_mrid in ?", list)
 	}
+
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
@@ -57,7 +66,15 @@ func (a acqYxRepository) BatchDeleteByIds(context *gin.Context, list []string) (
 }
 
 func (a acqYxRepository) CascadeDelete(context *gin.Context, mrid string, no string) (bool, error) {
-	result := a.db.WithContext(context).Model(&tacqyx.TacqYx{}).Where("mrid = ?", mrid).Where("point_no = ?", no).Delete(&tacqyx.TacqYx{})
+	var pointNo int32
+	if no != "" {
+		num, err := strconv.ParseInt(no, 10, 32)
+		if err != nil {
+			return false, fmt.Errorf("解析点号失败: %w", err)
+		}
+		pointNo = int32(num)
+	}
+	result := a.db.WithContext(context).Model(&tacqyx.TacqYx{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", pointNo).Delete(&tacqyx.TacqYx{})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -218,12 +235,6 @@ func (a acqYxRepository) ListByMrids(context *gin.Context, list []string) ([]*ta
 	return yxList, nil
 }
 
-func NewAcqYxRepository(ds *datastore) store.AcqYxRepository {
-	return &acqYxRepository{
-		db: ds.db,
-	}
-}
-
 func (a acqYxRepository) NextPointNo(context *gin.Context, mrid string) (int32, error) {
 	var maxPointNo int32
 	if err := a.db.WithContext(context).Table("t_acq_yx").
@@ -252,4 +263,75 @@ func (a acqYxRepository) Add(context *gin.Context, yx tacqyx.TacqYx) (bool, erro
 func (a acqYxRepository) Update(context *gin.Context, yx tacqyx.TacqYx) (bool, error) {
 	result := a.db.WithContext(context).Model(&tacqyx.TacqYx{}).Where("mrid = ?", yx.Mrid).Updates(&yx)
 	return result.Error == nil, result.Error
+}
+
+func (a acqYxRepository) ListByRtuId(context *gin.Context, mrid string) ([]tacqyx.TacqYx, error) {
+	var yxList []tacqyx.TacqYx
+	if err := a.db.WithContext(context).Model(&tacqyx.TacqYx{}).Where("rtu_mrid = ?", mrid).Order("point_no asc").Find(&yxList).Error; err != nil {
+		return nil, err
+	}
+	return yxList, nil
+}
+
+func (a acqYxRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqyx.TacqYx) (string, error) {
+	// 1. 参数验证
+	if len(list) == 0 {
+		return "数据列表不能为空", errors.New("数据列表不能为空")
+	}
+	// 2. 验证必填字段
+	for i, yx := range list {
+		if yx.Mrid == "" {
+			return "数据MRID不能为空", fmt.Errorf("第%d条数据MRID不能为空", i+1)
+		}
+	}
+	// 3. 开启事务
+	tx := a.db.WithContext(context).Begin()
+	if tx.Error != nil {
+		return "开启事务失败", fmt.Errorf("开启事务失败: %w", tx.Error)
+	}
+	// 确保事务回滚
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+	// 5. 批量 Upsert
+	err := tx.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "mrid"}}, // 根据 MRID 判断冲突
+		DoUpdates: clause.AssignmentColumns([]string{
+			"rtu_mrid", "point_no", "prefix",
+			"name", "description",
+		}),
+	}).CreateInBatches(list, 200).Error // 每批200条
+	if err != nil {
+		tx.Rollback()
+		return "批量保存失败", fmt.Errorf("批量保存失败: %w", err)
+	}
+	// 6. 提交事务
+	if err := tx.Commit().Error; err != nil {
+		return "提交事务失败", fmt.Errorf("提交事务失败: %w", err)
+	}
+	return "成功导入!", nil
+}
+func (a acqYxRepository) ListByRtuIds(context *gin.Context, list []string, keyword string) ([]tacqyx.TacqYx, error) {
+	var yxList []tacqyx.TacqYx
+	query := a.db.WithContext(context).Model(&tacqyx.TacqYx{})
+	if keyword != "" {
+		query = query.Where("mrid like ? or name like ?", "%"+keyword+"%", "%"+keyword+"%")
+	}
+	if len(list) > 0 {
+		query = query.Where("rtu_mrid in ?", list)
+	}
+	if err := query.Find(&yxList).Error; err != nil {
+		return nil, err
+	}
+	return yxList, nil
+}
+
+func (a acqYxRepository) GetOneByRtu(context *gin.Context, rtuMrid string, point int32) (*tacqyx.TacqYx, error) {
+	var yx tacqyx.TacqYx
+	if err := a.db.WithContext(context).Model(&tacqyx.TacqYx{}).Where("rtu_mrid = ?", rtuMrid).Where("point_no = ?", point).First(&yx).Error; err != nil {
+		return nil, err
+	}
+	return &yx, nil
 }
