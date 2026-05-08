@@ -3,6 +3,8 @@ package srv_interface
 import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"net/http"
 )
 
 // DataQueryService 数据查询服务接口
@@ -10,6 +12,8 @@ type DataQueryService interface {
 	OperationMonitoringService() OperationMonitoringService
 	RealtimeDataQueryService() RealtimeDataQueryService
 	ConventionLoadService() ConventionLoadService
+	ExportDataService() ExportDataService
+	HistoryService() HistoryService
 }
 
 // OperationMonitoringService 操作监控服务接口
@@ -98,4 +102,32 @@ type ConventionLoadService interface {
 
 	// GetUserInfoByRadio 获取台区用户负荷详情
 	GetUserInfoByRadio(ctx context.Context, radioAreaMrid string) ([]*dataquery_api.UserLoadInfoDTO, error)
+}
+
+// ExportDataService 历史数据导出服务接口
+type ExportDataService interface {
+	// GetPropsByType 查询指定设备类型的属性
+	GetPropsByType(ctx context.Context, equipmentType int, equipmentSmallType int) ([]*common.ModelXML, error)
+	// QueryHistoryListPage 分页查询历史数据
+	QueryHistoryListPage(ctx context.Context, exportDataDTO *dataquery_api.ExportDataDTO) (*dataquery_api.PaginateVO, error)
+
+	// ExportExcel 导出历史遥测数据到excel
+	ExportExcel(ctx context.Context, w http.ResponseWriter, exportDataDTO *dataquery_api.ExportDataDTO) error
+
+	//// GetPropsByBigType 查询设置存盘的设备大类及属性
+	//// Deprecated
+	//GetPropsByBigType(ctx context.Context)
+	//
+	//// GetPropsBySmallType 查询设置存盘的设备小类及属性
+	//// Deprecated
+	//GetPropsBySmallType(ctx context.Context)
+	//
+	//// QueryHistoryListPagePlus 分页查询历史数据Plus
+	//// Deprecated
+	//QueryHistoryListPagePlus(ctx context.Context, exportDataDTO *dataquery_api.ExportDataDTO)
+}
+
+type HistoryService interface {
+	GetNoListByTime(ctx context.Context, startTime, endTime string, prop string) ([]string, error)
+	GetHistoryDataByCondition(ctx context.Context, table string, mridList []string, startOfDayTimestamp int64, endOfDayTimestamp int64) ([]*dataquery_api.HistoryRecord, error)
 }

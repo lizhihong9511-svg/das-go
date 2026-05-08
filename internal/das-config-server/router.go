@@ -67,6 +67,7 @@ func initRouter(g *gin.Engine) {
 	//acq服务路由
 	acq.InstallAcqYxRouter(g)
 	dataquery.InstallConventionLoadRouter(g)
+	dataquery.InstallExportDataRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

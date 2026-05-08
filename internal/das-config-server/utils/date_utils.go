@@ -2,6 +2,7 @@ package utils
 
 import (
 	"fmt"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"time"
 )
 
@@ -210,4 +211,99 @@ func IsToday(dateStr string) bool {
 	checkDate := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 
 	return today.Equal(checkDate)
+}
+
+// DateToDay 将日期字符串转换为 yyyyMMdd 格式
+// 输入格式：yyyy-MM-dd HH:mm:ss
+// 输出格式：yyyyMMdd
+func DateToDay(inputDate string) string {
+	if inputDate == "" {
+		return ""
+	}
+
+	// 解析输入日期
+	t, err := time.Parse("2006-01-02 15:04:05", inputDate)
+	if err != nil {
+		log.Errorf("日期解析失败: %v, 输入: %s", err, inputDate)
+		return ""
+	}
+
+	// 格式化为 yyyyMMdd
+	return t.Format("20060102")
+}
+
+// DateToDayTimestamp 将日期字符串转换为时间戳（毫秒）
+// 输入格式：yyyy-MM-dd HH:mm:ss
+func DateToDayTimestamp(inputDate string) int64 {
+	if inputDate == "" {
+		return 0
+	}
+
+	// 解析输入日期（使用本地时区）
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", inputDate, time.Local)
+	if err != nil {
+		log.Errorf("日期解析失败: %v, 输入: %s", err, inputDate)
+		return 0
+	}
+
+	// 返回毫秒时间戳（兼容 Go 1.17 以下版本）
+	return t.Unix() * 1000
+}
+
+func GetYesterday(dateStr string) string {
+	if dateStr == "" {
+		return ""
+	}
+
+	// 解析日期
+	t, err := time.Parse("20060102", dateStr)
+	if err != nil {
+		log.Errorf("日期解析失败: %v, 输入: %s", err, dateStr)
+		return ""
+	}
+
+	// 减去1天
+	yesterday := t.AddDate(0, 0, -1)
+
+	// 格式化输出
+	return yesterday.Format("20060102")
+}
+
+// AddDaysToDate 给日期添加天数
+// 输入格式：yyyyMMdd
+// 输出格式：yyyyMMdd
+func AddDaysToDate(dateStr string, days int) string {
+	if dateStr == "" {
+		return ""
+	}
+
+	// 解析日期
+	t, err := time.Parse("20060102", dateStr)
+	if err != nil {
+		log.Errorf("日期解析失败: %v, 输入: %s", err, dateStr)
+		return ""
+	}
+
+	// 添加天数
+	t = t.AddDate(0, 0, days)
+
+	// 格式化输出
+	return t.Format("20060102")
+}
+
+// DateFormatTimestamp 将毫秒时间戳格式化为日期字符串
+// 输入：毫秒时间戳
+// 输出：yyyy-MM-dd HH:mm:ss
+func DateFormatTimestamp(timestamp int64) string {
+	if timestamp == 0 {
+		return ""
+	}
+
+	// 转换为秒
+	sec := timestamp / 1000
+	nsec := (timestamp % 1000) * 1000000
+
+	// 格式化时间
+	t := time.Unix(sec, nsec)
+	return t.Format("2006-01-02 15:04:05")
 }

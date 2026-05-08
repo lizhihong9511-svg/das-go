@@ -13,6 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
+	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
 	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
@@ -62,6 +63,8 @@ func run(opts *options.Options) app.RunFunc {
 		if err := datasource.GetRedisManager().InitFromViper(); err != nil {
 			return err
 		}
+
+		constant_cache.InitHistoryTableCache()
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
 		err := sky.New(&sky.Options{

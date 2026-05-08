@@ -6,6 +6,10 @@ type dataQueryService struct {
 	dasConfigSrv srv_interface.Service
 }
 
+func (d *dataQueryService) HistoryService() srv_interface.HistoryService {
+	return NewHistoryService(d.dasConfigSrv)
+}
+
 func (d *dataQueryService) OperationMonitoringService() srv_interface.OperationMonitoringService {
 	//TODO implement me
 	panic("implement me")
@@ -17,7 +21,9 @@ func (d *dataQueryService) RealtimeDataQueryService() srv_interface.RealtimeData
 func (d *dataQueryService) ConventionLoadService() srv_interface.ConventionLoadService {
 	return NewConventionLoadService(d.dasConfigSrv)
 }
-
+func (d *dataQueryService) ExportDataService() srv_interface.ExportDataService {
+	return NewExportDataService(d.dasConfigSrv)
+}
 func NewDataQueryService(srv srv_interface.Service) srv_interface.DataQueryService {
 	return &dataQueryService{
 		dasConfigSrv: srv,
