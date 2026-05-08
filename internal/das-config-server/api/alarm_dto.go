@@ -462,3 +462,30 @@ type SwitchDTO struct {
 	// 是否常开
 	IsNormalOpen *bool `json:"isNormalOpen"`
 }
+
+// MemInhibitionDataInfo 告警抑制数据信息
+// 用来记录实时库中关于告警抑制相关的数据，定时向实时库取以及拿当前的数据
+// 对应Java: MemInhibitionDataInfo
+type MemInhibitionDataInfo struct {
+	// 需要设置的告警抑制时间，由客户端发送过来
+	ForbitTime *int `json:"forbitTime"`
+	// 设置当前告警抑制的时间戳
+	TimeStamp *int64 `json:"timeStamp"`
+	// 厂站唯一索引号
+	StationMrid *string `json:"stationMrid"`
+	// 点唯一索引号
+	Mrid *string `json:"mrid"`
+	// 点类型
+	MridType *int `json:"mridType"`
+}
+
+// ConfigVersionEntity 配置版本实体
+// 对应Java: ConfigVersionEntity
+type ConfigVersionEntity struct {
+	// 版本号
+	Version *int `json:"version"`
+	// 表名
+	TableName *string `json:"name"`
+	// 发布时间(毫秒时间戳)
+	PublishTime *int64 `json:"publish_time"`
+}
