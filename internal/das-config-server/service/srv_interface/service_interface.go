@@ -708,3 +708,36 @@ type CacheService interface {
 	// 返回: 匹配的缓存数据列表
 	QueryDataByKey(key string) []map[string]interface{}
 }
+
+// ConfigVersionDb0Service 配置版本DB0服务接口
+// 针对内存库0号库表版本判断
+// 对应Java: ConfigVersionDb0Service
+type ConfigVersionDb0Service interface {
+	// GetConfiguration 获取单个key的表信息
+	// 参数 tableKey: key
+	// 返回: ConfigVersionEntity表信息类
+	GetConfiguration(tableKey string) *api.ConfigVersionEntity
+
+	// GetConfigurationMatchKey 模糊查询key,获取匹配的所有表的信息
+	// 参数 matchKey: 要匹配的key
+	// 返回: 匹配的所有表的信息
+	GetConfigurationMatchKey(matchKey string) map[string]*api.ConfigVersionEntity
+
+	// GetVersion 获取单个key的表版本
+	// 参数 tableKey: 表名（key）
+	// 返回: 版本
+	GetVersion(tableKey string) *int
+
+	// GetVersionMatchKey 模糊查询key,获取匹配的所有表的版本
+	// 参数 matchKey: 要匹配的key
+	// 返回: 匹配的所有表版本
+	GetVersionMatchKey(matchKey string) map[string]int
+
+	// SetKeyListenerList 设置要关注的表名列表
+	// 参数 tableList: 表名列表,如：t_sys_table:t_alarm_rule
+	SetKeyListenerList(tableList []string)
+
+	// SetCron 重新设置定时器的cron表达式
+	// 参数 cron: 表达式
+	SetCron(cron string)
+}

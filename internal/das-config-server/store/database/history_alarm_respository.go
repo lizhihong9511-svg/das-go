@@ -812,7 +812,7 @@ func (r *historyAlarmRepository) GetStatistisc(c *gin.Context, detailDto *api.St
 		return []*api.HistoryAlarmVO{}, 0, nil
 	}
 
-	redisClient, err := redisMgr.GetClient("realtime")
+	redisClient, err := redisMgr.GetClient("DB0")
 	if err != nil {
 		log.Warnf("获取Redis realtime实例失败: %v", err)
 		return []*api.HistoryAlarmVO{}, 0, nil

@@ -2,6 +2,7 @@ package utils
 
 import (
 	"context"
+	"fmt"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
 	"time"
@@ -225,4 +226,83 @@ func HGetMultiByKey(ctx context.Context, client *redis.Client, keys []string) (m
 	}
 
 	return resultMap, nil
+}
+
+// HSetData 写入Redis Hash数据
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: Redis Key
+// 参数 data: 要写入的数据 map[field]value
+// 返回: 是否成功
+func HSetData(ctx context.Context, client *redis.Client, key string, data map[string]interface{}) bool {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return false
+	}
+
+	if err := client.HSet(ctx, key, data).Err(); err != nil {
+		log.Errorf("写入Redis失败: key=%s, error=%v", key, err)
+		return false
+	}
+
+	return true
+}
+
+// DelKey 删除Redis key
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: 要删除的key
+// 返回: 是否成功
+func DelKey(ctx context.Context, client *redis.Client, key string) bool {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return false
+	}
+
+	if err := client.Del(ctx, key).Err(); err != nil {
+		log.Errorf("删除Redis key失败: key=%s, error=%v", key, err)
+		return false
+	}
+
+	return true
+}
+
+// HasKey 检查Redis key是否存在
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: 要检查的key
+// 返回: 是否存在
+func HasKey(ctx context.Context, client *redis.Client, key string) bool {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return false
+	}
+
+	exists, err := client.Exists(ctx, key).Result()
+	if err != nil {
+		log.Errorf("检查Redis key失败: key=%s, error=%v", key, err)
+		return false
+	}
+
+	return exists > 0
+}
+
+// HGetAllData 获取Redis Hash的所有数据
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: Redis Key
+// 返回: map[field]value 和 error
+func HGetAllData(ctx context.Context, client *redis.Client, key string) (map[string]string, error) {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return nil, fmt.Errorf("Redis客户端未初始化")
+	}
+
+	dataMap, err := client.HGetAll(ctx, key).Result()
+	if err != nil {
+		log.Errorf("获取Redis数据失败: key=%s, error=%v", key, err)
+		return nil, err
+	}
+
+	return dataMap, nil
 }
