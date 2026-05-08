@@ -1,6 +1,7 @@
 package scada
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
@@ -35,12 +36,17 @@ func (s *scadaYxService) Add(context *gin.Context, yx tscadayx.TScadaYx) (bool, 
 }
 
 func (s *scadaYxService) Update(context *gin.Context, yx tscadayx.TScadaYx) (bool, error) {
-	//todo 更新acq-yx数据
 	res, err := s.repo.Update(context, yx)
 	if err != nil {
 		return false, err
 	}
 	if res {
+		acqPoint := acq.AcqPoint{}
+		acqPoint.Mrid = yx.Mrid
+		acqPoint.Name = yx.Name
+		acqPoint.Prefix = yx.Prefix
+		acqPoint.Description = yx.Description
+		_, _ = s.srv.AcqService().AcqYxService().UpdateAcqYx(context, acqPoint)
 		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(context, yx.Mrid, scada_api.DEL.GetOperation(), scada_api.YX.GetKey(), scada_api.TABLE_YX.GetTableName())
 	}
 	return res, err
@@ -60,21 +66,20 @@ func (s *scadaYxService) BatchUpdateDeploy(context *gin.Context, yxdto scada_api
 	}
 
 	// 2 更新采集遥信点前缀
-	//todo acq-yx暂时不处理
-	//if batchMark.MarkPrefix {
-	//	var acqPoints []*entity.AcqPoint
-	//	for _, mrid := range mridList {
-	//		acqPoints = append(acqPoints, &entity.AcqPoint{
-	//			Mrid:   mrid,
-	//			Prefix: yx.Prefix,
-	//		})
-	//	}
-	//	// 批量更新前缀
-	//	ok, err := s.acqYxService.BatchUpdatePrefix(acqPoints)
-	//	if err != nil || !ok {
-	//		return false, errors.New("批量修改采集遥信点失败")
-	//	}
-	//}
+	if batchMark.MarkPrefix {
+		var acqPoints []acq.AcqPoint
+		for _, mrid := range mridList {
+			acqPoints = append(acqPoints, acq.AcqPoint{
+				Mrid:   mrid,
+				Prefix: yx.Prefix,
+			})
+		}
+		// 批量更新前缀
+		ok, err := s.srv.AcqService().AcqYxService().BatchUpdateListAcqPointPrefix(context, acqPoints)
+		if err != nil || !ok {
+			return false, errors.New("批量修改采集遥信点失败")
+		}
+	}
 
 	// 3 批量更新 Yx 主表
 	_, err := s.repo.UpdateByMrids(context, yxdto)

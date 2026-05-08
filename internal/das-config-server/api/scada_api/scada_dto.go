@@ -1,6 +1,8 @@
 package scada_api
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
 )
@@ -101,4 +103,54 @@ type ScadaYxPageQueryDTO struct {
 	FeederMrid    string `json:"feederMrid" form:"feederMrid"`
 	RadioAreaMrid string `json:"radioAreaMrid" form:"radioAreaMrid"`
 	Keyword       string `json:"keyword" form:"keyword"`
+}
+
+type BatchUpdateYCDTO struct {
+	MridList                  []string                     `json:"mridList" form:"mridList"`
+	Yc                        *tscadayc.TScadaYc           `json:"yc" form:"yc"`
+	StationMrid               string                       `json:"stationMrid" form:"stationMrid"`
+	BatchUpdateMarkYCDTO      *BatchUpdateMarkYCDTO        `json:"batchUpdateMarkYCDTO" form:"batchUpdateMarkYCDTO"`
+	AlarmSwitch               bool                         `json:"alarmSwitch" form:"alarmSwitch"`
+	YcAlarm                   *tscadaycalarm.TScadaYcAlarm `json:"ycAlarm" form:"ycAlarm"`
+	BatchUpdateMarkYCAlarmDTO *BatchUpdateMarkYCAlarmDTO   `json:"batchUpdateMarkYCAlarmDTO" form:"batchUpdateMarkYCAlarmDTO"`
+}
+
+type BatchUpdateMarkYCDTO struct {
+	// 勾选框--前缀
+	MarkPrefix bool `json:"markPrefix" form:"markPrefix"`
+	// 勾选框--所属厂站
+	MarkStationMrid bool `json:"markStationMrid" form:"markStationMrid"`
+	// 勾选框--关联设备
+	MarkEquipmentMrid bool `json:"markEquipmentMrid" form:"markEquipmentMrid"`
+	// 勾选框--遥测类型
+	MarkType bool `json:"markType" form:"markType"`
+	// 勾选框--遥控标志
+	MarkControlFlag bool `json:"markControlFlag" form:"markControlFlag"`
+	// 勾选框--人工置数标志
+	MarkManualFlag bool `json:"markManualFlag" form:"markManualFlag"`
+	// 勾选框--小数位数
+	MarkAccuracy bool `json:"markAccuracy" form:"markAccuracy"`
+	// 勾选框--最大工程系数
+	MarkMaxEnginerrunit bool `json:"markMaxEnginerrunit" form:"markMaxEnginerrunit"`
+	// 勾选框--最小工程系数
+	MarkMinEngineerunit bool `json:"markMinEngineerunit" form:"markMinEngineerunit"`
+	// 勾选框--工程值转换系数
+	MarkModulus bool `json:"markModulus" form:"markModulus"`
+	// 勾选框--日存储标志
+	MarkStatisticsFlag bool `json:"markStatisticsFlag" form:"markStatisticsFlag"`
+	// 勾选框--存盘间隔
+	MarkSavePeriod bool `json:"markSavePeriod" form:"markSavePeriod"`
+	// 勾选框--量程单位编号
+	MarkUnit bool `json:"markUnit" form:"markUnit"`
+}
+
+type BatchUpdateMarkYCAlarmDTO struct {
+	// 勾选框--报警延时
+	MarkAlarmDelay bool `json:"markAlarmDelay" form:"markAlarmDelay"`
+	// 勾选框--抑制时长
+	MarkForbitTime bool `json:"markForbitTime" form:"markForbitTime"`
+	// 勾选框--报警关联
+	MarkJoinFlag bool `json:"markJoinFlag" form:"markJoinFlag"`
+	// 勾选框--限值123高限低限配置
+	MarkLimit123HighLowCfg bool `json:"markLimit123HighLowCfg" form:"markLimit123HighLowCfg"`
 }

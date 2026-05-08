@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
+	"math"
 	"mime/multipart"
 	"path/filepath"
 	"reflect"
@@ -203,15 +204,36 @@ func (u *ExcelUtil) getFieldValue(v reflect.Value, fieldPath string) interface{}
 	current := v
 
 	for _, field := range fields {
+		// 先处理指针/接口解包
+		for current.Kind() == reflect.Ptr || current.Kind() == reflect.Interface {
+			if current.IsNil() {
+				return ""
+			}
+			current = current.Elem()
+		}
+
 		if current.Kind() == reflect.Struct {
 			current = current.FieldByName(field)
 		} else {
-			return nil
+			return ""
+		}
+
+		// 字段找不到
+		if !current.IsValid() {
+			return ""
 		}
 	}
 
 	if !current.IsValid() {
-		return nil
+		return ""
+	}
+
+	// 最终如果是指针且为nil
+	for current.Kind() == reflect.Ptr || current.Kind() == reflect.Interface {
+		if current.IsNil() {
+			return ""
+		}
+		current = current.Elem()
 	}
 
 	return current.Interface()
@@ -356,6 +378,11 @@ func (u *ExcelUtil) validateValue(value string, header ExcelHeader) error {
 
 // 转换值类型
 func (u *ExcelUtil) convertValue(value string, targetType reflect.Type) (interface{}, error) {
+	// 🔥 关键：自动解指针！！！
+	for targetType.Kind() == reflect.Ptr {
+		targetType = targetType.Elem()
+	}
+
 	switch targetType.Kind() {
 	case reflect.String:
 		return value, nil
@@ -405,15 +432,247 @@ func (u *ExcelUtil) setFieldValue(v reflect.Value, fieldPath string, value inter
 				fieldValue := current.FieldByName(field)
 				if fieldValue.CanSet() {
 					val := reflect.ValueOf(value)
+					// 检查类型兼容性并进行适当的类型转换
 					if val.Type().AssignableTo(fieldValue.Type()) {
 						fieldValue.Set(val)
+					} else if fieldValue.Kind() == reflect.Ptr && val.Kind() != reflect.Ptr {
+						// 当fieldValue是指针而val不是指针时，需要创建一个指向val的新指针
+						if fieldValue.Type().Elem().AssignableTo(val.Type()) {
+							// 创建新指针并设置其值
+							ptrValue := reflect.New(val.Type())
+							ptrValue.Elem().Set(val)
+							fieldValue.Set(ptrValue)
+						} else if u.isNumericTypeCompatible(val.Type(), fieldValue.Type().Elem()) {
+							// 如果数字类型兼容，则先转换再包装成指针
+							convertedVal := u.convertNumericValue(val, fieldValue.Type().Elem())
+							if convertedVal.IsValid() {
+								ptrValue := reflect.New(fieldValue.Type().Elem())
+								ptrValue.Elem().Set(convertedVal)
+								fieldValue.Set(ptrValue)
+							}
+						}
+					} else if u.isNumericTypeCompatible(val.Type(), fieldValue.Type()) {
+						// 如果是数字类型兼容，则进行转换
+						convertedVal := u.convertNumericValue(val, fieldValue.Type())
+						if convertedVal.IsValid() {
+							fieldValue.Set(convertedVal)
+						}
 					}
 				}
 			} else {
-				current = current.FieldByName(field)
+				fieldValue := current.FieldByName(field)
+				// 处理嵌套结构体中的指针字段
+				for fieldValue.Kind() == reflect.Ptr {
+					if fieldValue.IsNil() {
+						newValue := reflect.New(fieldValue.Type().Elem())
+						fieldValue.Set(newValue)
+					}
+					fieldValue = fieldValue.Elem()
+				}
+				current = fieldValue
 			}
 		}
 	}
+}
+
+// 转换数字值到目标类型
+func (u *ExcelUtil) convertNumericValue(val reflect.Value, targetType reflect.Type) reflect.Value {
+	source := val
+	sourceKind := source.Type().Kind()
+	targetKind := targetType.Kind()
+
+	// 检查源值是否有效
+	if !source.IsValid() {
+		return reflect.Value{}
+	}
+
+	// 如果源值已经是目标类型，直接返回
+	if source.Type().AssignableTo(targetType) {
+		return source
+	}
+
+	// 整数之间的转换
+	if sourceKind >= reflect.Int && sourceKind <= reflect.Int64 &&
+		targetKind >= reflect.Int && targetKind <= reflect.Int64 {
+		intVal := source.Int()
+		switch targetKind {
+		case reflect.Int:
+			return reflect.ValueOf(int(intVal))
+		case reflect.Int8:
+			return reflect.ValueOf(int8(intVal))
+		case reflect.Int16:
+			return reflect.ValueOf(int16(intVal))
+		case reflect.Int32:
+			return reflect.ValueOf(int32(intVal))
+		case reflect.Int64:
+			return reflect.ValueOf(intVal)
+		}
+	}
+
+	// 无符号整数之间的转换
+	if sourceKind >= reflect.Uint && sourceKind <= reflect.Uint64 &&
+		targetKind >= reflect.Uint && targetKind <= reflect.Uint64 {
+		uintVal := source.Uint()
+		switch targetKind {
+		case reflect.Uint:
+			return reflect.ValueOf(uint(uintVal))
+		case reflect.Uint8:
+			return reflect.ValueOf(uint8(uintVal))
+		case reflect.Uint16:
+			return reflect.ValueOf(uint16(uintVal))
+		case reflect.Uint32:
+			return reflect.ValueOf(uint32(uintVal))
+		case reflect.Uint64:
+			return reflect.ValueOf(uintVal)
+		}
+	}
+
+	// 整数转无符号整数
+	if (sourceKind >= reflect.Int && sourceKind <= reflect.Int64) &&
+		(targetKind >= reflect.Uint && targetKind <= reflect.Uint64) {
+		intVal := source.Int()
+		if intVal >= 0 { // 确保非负数
+			uintVal := uint64(intVal)
+			switch targetKind {
+			case reflect.Uint:
+				return reflect.ValueOf(uint(uintVal))
+			case reflect.Uint8:
+				return reflect.ValueOf(uint8(uintVal))
+			case reflect.Uint16:
+				return reflect.ValueOf(uint16(uintVal))
+			case reflect.Uint32:
+				return reflect.ValueOf(uint32(uintVal))
+			case reflect.Uint64:
+				return reflect.ValueOf(uintVal)
+			}
+		}
+	}
+
+	// 无符号整数转整数
+	if (sourceKind >= reflect.Uint && sourceKind <= reflect.Uint64) &&
+		(targetKind >= reflect.Int && targetKind <= reflect.Int64) {
+		uintVal := source.Uint()
+		if uintVal <= math.MaxInt64 { // 确保不会溢出
+			intVal := int64(uintVal)
+			switch targetKind {
+			case reflect.Int:
+				return reflect.ValueOf(int(intVal))
+			case reflect.Int8:
+				return reflect.ValueOf(int8(intVal))
+			case reflect.Int16:
+				return reflect.ValueOf(int16(intVal))
+			case reflect.Int32:
+				return reflect.ValueOf(int32(intVal))
+			case reflect.Int64:
+				return reflect.ValueOf(intVal)
+			}
+		}
+	}
+
+	// 浮点数之间的转换
+	if (sourceKind == reflect.Float32 || sourceKind == reflect.Float64) &&
+		(targetKind == reflect.Float32 || targetKind == reflect.Float64) {
+		floatVal := source.Float()
+		switch targetKind {
+		case reflect.Float32:
+			return reflect.ValueOf(float32(floatVal))
+		case reflect.Float64:
+			return reflect.ValueOf(floatVal)
+		}
+	}
+
+	// 整数转浮点数
+	if (sourceKind >= reflect.Int && sourceKind <= reflect.Int64 ||
+		sourceKind >= reflect.Uint && sourceKind <= reflect.Uint64) &&
+		(targetKind == reflect.Float32 || targetKind == reflect.Float64) {
+		var floatVal float64
+		if sourceKind >= reflect.Int && sourceKind <= reflect.Int64 {
+			floatVal = float64(source.Int())
+		} else {
+			floatVal = float64(source.Uint())
+		}
+		switch targetKind {
+		case reflect.Float32:
+			return reflect.ValueOf(float32(floatVal))
+		case reflect.Float64:
+			return reflect.ValueOf(floatVal)
+		}
+	}
+
+	// 浮点数转整数
+	if (sourceKind == reflect.Float32 || sourceKind == reflect.Float64) &&
+		(targetKind >= reflect.Int && targetKind <= reflect.Int64 ||
+			targetKind >= reflect.Uint && targetKind <= reflect.Uint64) {
+		floatVal := source.Float()
+		if targetKind >= reflect.Int && targetKind <= reflect.Int64 {
+			intVal := int64(floatVal)
+			switch targetKind {
+			case reflect.Int:
+				return reflect.ValueOf(int(intVal))
+			case reflect.Int8:
+				return reflect.ValueOf(int8(intVal))
+			case reflect.Int16:
+				return reflect.ValueOf(int16(intVal))
+			case reflect.Int32:
+				return reflect.ValueOf(int32(intVal))
+			case reflect.Int64:
+				return reflect.ValueOf(intVal)
+			}
+		} else {
+			uintVal := uint64(floatVal)
+			switch targetKind {
+			case reflect.Uint:
+				return reflect.ValueOf(uint(uintVal))
+			case reflect.Uint8:
+				return reflect.ValueOf(uint8(uintVal))
+			case reflect.Uint16:
+				return reflect.ValueOf(uint16(uintVal))
+			case reflect.Uint32:
+				return reflect.ValueOf(uint32(uintVal))
+			case reflect.Uint64:
+				return reflect.ValueOf(uintVal)
+			}
+		}
+	}
+
+	return reflect.Value{}
+}
+
+// 检查数字类型是否兼容
+func (u *ExcelUtil) isNumericTypeCompatible(fromType, toType reflect.Type) bool {
+	fromKind := fromType.Kind()
+	toKind := toType.Kind()
+
+	// 检查是否都是整数类型
+	isFromInt := fromKind >= reflect.Int && fromKind <= reflect.Int64
+	isToInt := toKind >= reflect.Int && toKind <= reflect.Int64
+	if isFromInt && isToInt {
+		return true
+	}
+
+	// 检查是否都是无符号整数类型
+	isFromUint := fromKind >= reflect.Uint && fromKind <= reflect.Uint64
+	isToUint := toKind >= reflect.Uint && toKind <= reflect.Uint64
+	if isFromUint && isToUint {
+		return true
+	}
+
+	// 检查是否都是浮点数类型
+	isFromFloat := fromKind == reflect.Float32 || fromKind == reflect.Float64
+	isToFloat := toKind == reflect.Float32 || toKind == reflect.Float64
+	if isFromFloat && isToFloat {
+		return true
+	}
+
+	// 支持整数和浮点数之间的转换（但要注意精度问题）
+	if (isFromInt || isFromUint) && isToFloat {
+		return true
+	}
+	if isFromFloat && (isToInt || isToUint) {
+		return true
+	}
+
+	return false
 }
 
 // 判断空行

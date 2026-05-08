@@ -25,6 +25,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_ring_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
@@ -48,6 +49,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tmapinfo"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolemap"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayctype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
@@ -86,6 +89,8 @@ type Service interface {
 	ScadaYkGlossaryService() ScadaYkGlossaryService
 	ScadaYxService() ScadaYxService
 	ScadaYxAlarmService() ScadaYxAlarmService
+	ScadaYcAlarmService() ScadaYcAlarmService
+	ScadaYcService() ScadaYcService
 	BaseScadaService() BaseScadaService
 	SubregionTypeService() SubregionTypeService
 	StationTypeService() StationTypeService
@@ -95,6 +100,7 @@ type Service interface {
 	PowerAreaTypeService() PowerAreaTypeService
 	EquipmentClassService() EquipmentClassService
 	AlarmLevelConfigService() AlarmLevelConfigService
+	AlarmTypeConfigService() AlarmTypeConfigService
 	AlarmCategoryConfigService() AlarmCategoryConfigService
 	SysSettingConfigService() SysSettingConfigService
 	MapInfoService() MapInfoService
@@ -442,6 +448,11 @@ type AlarmLevelConfigService interface {
 	ResetColor(context *gin.Context, id string) (string, error)
 }
 
+// AlarmTypeConfigService 告警类型配置服务接口
+type AlarmTypeConfigService interface {
+	List(context *gin.Context, mridType string) ([]*tbasealarmtype.TBaseAlarmType, error)
+}
+
 // AlarmCategoryConfigService 告警类别配置服务接口
 type AlarmCategoryConfigService interface {
 	List(context *gin.Context) ([]*tbasealarmcategory.TBaseAlarmCategory, error)
@@ -490,6 +501,26 @@ type ScadaYxAlarmService interface {
 	Delete(context *gin.Context, mrids string) (bool, error)
 	BatchDelete(context *gin.Context, mrids string) (bool, error)
 	GetById(context *gin.Context, mrids string) (*tscadayxalarm.TScadaYxAlarm, error)
+}
+
+type ScadaYcAlarmService interface {
+	Add(context *gin.Context, alarm tscadaycalarm.TScadaYcAlarm) (bool, error)
+	Update(context *gin.Context, alarm tscadaycalarm.TScadaYcAlarm) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	GetById(context *gin.Context, mrid string) (*tscadaycalarm.TScadaYcAlarm, error)
+}
+
+// ScadaYcService 遥测服务接口
+type ScadaYcService interface {
+	Add(context *gin.Context, yc tscadayc.TScadaYc) (bool, error)
+	Update(context *gin.Context, yc tscadayc.TScadaYc) (bool, error)
+	BatchUpdateDeploy(context *gin.Context, ycdto scada_api.BatchUpdateYCDTO) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	Page(context *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YcPageVO, int, error)
+	FindByMrid(context *gin.Context, mrid string) (*scada_api.YcPageVO, error)
+	FindByMridLists(context *gin.Context, mrids string) ([]*tscadayc.TScadaYc, error)
 }
 
 type BaseScadaService interface {

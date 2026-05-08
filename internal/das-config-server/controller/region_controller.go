@@ -168,7 +168,7 @@ func (ctrl RegionController) List(context *gin.Context) {
 // @Router       /config/base/region/page [get]
 func (ctrl RegionController) Page(context *gin.Context) {
 	var regionQueryDTO region.RegionPageQueryDTO
-	err := context.ShouldBindQuery(regionQueryDTO)
+	err := context.ShouldBindQuery(&regionQueryDTO)
 	if err != nil {
 		core.WriteResponse(context, err, nil)
 		return

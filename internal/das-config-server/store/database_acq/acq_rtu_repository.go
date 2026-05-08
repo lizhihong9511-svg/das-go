@@ -11,6 +11,18 @@ type acqRtuRepository struct {
 	db *gorm.DB
 }
 
+func (a acqRtuRepository) ListExcept12(context *gin.Context, list []string, keyword string) ([]tacqrtu.TacqRtu, error) {
+	var result []tacqrtu.TacqRtu
+	query := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{})
+	if keyword != "" {
+		query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+	}
+	if list != nil && len(list) > 0 {
+		query = query.Where("mrid not in ?", list)
+	}
+	return result, query.Find(&result).Error
+}
+
 func (a acqRtuRepository) List(context *gin.Context) ([]*tacqrtu.TacqRtu, error) {
 	var result []*tacqrtu.TacqRtu
 	err := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Find(&result).Error

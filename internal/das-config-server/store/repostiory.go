@@ -22,6 +22,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tmapinfo"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolemap"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
@@ -396,6 +398,7 @@ type MridTypeRepository interface {
 
 type AlarmTypeConfigRepository interface {
 	List(c *gin.Context) ([]*tbasealarmtype.TBaseAlarmType, error)
+	ListByMridType(c *gin.Context, mridType string) ([]*tbasealarmtype.TBaseAlarmType, error)
 }
 
 type SysSettingConfigRepository interface {
@@ -437,6 +440,28 @@ type ScadaYxAlarmRepository interface {
 	DeleteByMrid(c *gin.Context, mrids string) (bool, error)
 	Add(c *gin.Context, alarm tscadayxalarm.TScadaYxAlarm) (bool, error)
 	GetById(c *gin.Context, mrids string) (*tscadayxalarm.TScadaYxAlarm, error)
+}
+
+type ScadaYcRepository interface {
+	Add(c *gin.Context, yc tscadayc.TScadaYc) (bool, error)
+	Update(c *gin.Context, yc tscadayc.TScadaYc) (bool, error)
+	UpdateByMrids(c *gin.Context, ycdto scada_api.BatchUpdateYCDTO) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	Page(c *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YcPageVO, int, error)
+	FindByMrid(c *gin.Context, mrid string) (*scada_api.YcPageVO, error)
+	FindByMridLists(c *gin.Context, list []string) ([]*tscadayc.TScadaYc, error)
+}
+
+type ScadaYcAlarmRepository interface {
+	UpdateByMrids(c *gin.Context, mrids []string, alarm *tscadaycalarm.TScadaYcAlarm, mark *scada_api.BatchUpdateMarkYCAlarmDTO) (bool, error)
+	SaveBatch(c *gin.Context, alarms []*tscadaycalarm.TScadaYcAlarm) (bool, error)
+	DeleteByMrids(c *gin.Context, list []string) (bool, error)
+	Add(c *gin.Context, alarm tscadaycalarm.TScadaYcAlarm) (bool, error)
+	Update(c *gin.Context, alarm tscadaycalarm.TScadaYcAlarm) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	GetById(c *gin.Context, mrid string) (*tscadaycalarm.TScadaYcAlarm, error)
 }
 
 type SysTableRepository interface {

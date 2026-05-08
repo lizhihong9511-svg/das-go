@@ -12,6 +12,7 @@ type AcqFactory interface {
 	GetGORMDB() *gorm.DB
 	WithTransaction(func(AcqFactory) error) error
 	AcqYxRepository() AcqYxRepository
+	AcqYcRepository() AcqYcRepository
 	AcqRtuRepository() AcqRtuRepository
 	AcqSysTableRepository() AcqSysTableRepository
 }
