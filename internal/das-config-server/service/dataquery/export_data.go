@@ -7,9 +7,11 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"github.com/gin-gonic/gin"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
@@ -121,17 +123,46 @@ func (s *exportDataService) QueryHistoryListPage(ctx context.Context, exportData
 		Pages: 0,
 		Data:  []*dataquery_api.HistoryRecordDataVO{},
 	}
+	list, err := s.queryHistoryList(ctx, exportDataDTO)
+	if err != nil {
+		return nil, err
+	}
+	// 设置分页数据
+	paginateVO.Total = len(list)
+	paginateVO.Pages = 0
+	if exportDataDTO.PageSize > 0 {
+		paginateVO.Pages = paginateVO.Total / exportDataDTO.PageSize
+		if paginateVO.Total%exportDataDTO.PageSize > 0 {
+			paginateVO.Pages++
+		}
+	}
 
+	// 分页切片处理
+	startIndex := (exportDataDTO.PageIndex - 1) * exportDataDTO.PageSize
+	endIndex := startIndex + exportDataDTO.PageSize
+	if startIndex >= len(list) {
+		paginateVO.Data = []*dataquery_api.HistoryRecordDataVO{}
+	} else {
+		if endIndex > len(list) {
+			endIndex = len(list)
+		}
+		paginateVO.Data = list[startIndex:endIndex]
+	}
+
+	return paginateVO, nil
+}
+
+func (s *exportDataService) queryHistoryList(ctx context.Context, exportDataDTO *dataquery_api.ExportDataDTO) ([]*dataquery_api.HistoryRecordDataVO, error) {
 	// 先按照时间筛选NO
 	noList, err := s.historyService.GetNoListByTime(ctx, exportDataDTO.BeginTime, exportDataDTO.EndTime, exportDataDTO.Prop)
 	if err != nil {
 		log.Errorf("查询历史数据NO列表失败: %v", err)
-		return paginateVO, err
+		return nil, err
 	}
 
 	if len(noList) == 0 {
 		log.Infof("该时间段内无历史数据")
-		return paginateVO, nil
+		return []*dataquery_api.HistoryRecordDataVO{}, nil
 	}
 
 	// 查询设备列表
@@ -171,7 +202,7 @@ func (s *exportDataService) QueryHistoryListPage(ctx context.Context, exportData
 
 	if len(equipmentList) == 0 {
 		log.Infof("查询设备列表为空")
-		return paginateVO, nil
+		return []*dataquery_api.HistoryRecordDataVO{}, nil
 	}
 
 	// 筛选掉无效的设备 - 优化版本
@@ -204,7 +235,7 @@ func (s *exportDataService) QueryHistoryListPage(ctx context.Context, exportData
 
 	if len(newEquipmentList) == 0 {
 		log.Infof("查询设备列表对应历史数据为空")
-		return paginateVO, nil
+		return []*dataquery_api.HistoryRecordDataVO{}, nil
 	}
 
 	// 构建设备 MRID 到名称的映射
@@ -240,35 +271,12 @@ func (s *exportDataService) QueryHistoryListPage(ctx context.Context, exportData
 
 	if len(mridList) == 0 {
 		log.Infof("查询设备属性列表对应历史数据为空")
-		return paginateVO, nil
+		return []*dataquery_api.HistoryRecordDataVO{}, nil
 	}
 
 	// 获取历史记录数据
 	list := s.getHistoryRecordDataVOList(stringMap, mridList, exportDataDTO.BeginTime, exportDataDTO.EndTime)
-
-	// 设置分页数据
-	paginateVO.Total = len(list)
-	paginateVO.Pages = 0
-	if exportDataDTO.PageSize > 0 {
-		paginateVO.Pages = paginateVO.Total / exportDataDTO.PageSize
-		if paginateVO.Total%exportDataDTO.PageSize > 0 {
-			paginateVO.Pages++
-		}
-	}
-
-	// 分页切片处理
-	startIndex := (exportDataDTO.PageIndex - 1) * exportDataDTO.PageSize
-	endIndex := startIndex + exportDataDTO.PageSize
-	if startIndex >= len(list) {
-		paginateVO.Data = []*dataquery_api.HistoryRecordDataVO{}
-	} else {
-		if endIndex > len(list) {
-			endIndex = len(list)
-		}
-		paginateVO.Data = list[startIndex:endIndex]
-	}
-
-	return paginateVO, nil
+	return list, nil
 }
 
 // extractMridFromNo 从NO中提取MRID
@@ -441,6 +449,34 @@ func (s *exportDataService) getRightDateRecursive(tableNameList []string, todayS
 
 // ExportExcel 导出历史遥测数据到excel
 func (s *exportDataService) ExportExcel(ctx context.Context, w http.ResponseWriter, exportDataDTO *dataquery_api.ExportDataDTO) error {
-	// TODO: 实现具体业务逻辑
-	return nil
+	// 获取数据
+	s1 := time.Now().UnixMilli()
+	recordDataVOList, err := s.queryHistoryList(ctx, exportDataDTO)
+	if err != nil {
+		log.Errorf("查询数据失败: %v", err)
+		return err
+	}
+	s2 := time.Now().UnixMilli()
+	log.Infof("获取数据耗时:%dms", s2-s1)
+
+	total := int64(len(recordDataVOList))
+	if total > 250000 {
+		return fmt.Errorf("操作失败！原因：导出数据量过大，总数:%d，最大允许:%d", total, 250000)
+	}
+	// 构建文件名
+	fileName := fmt.Sprintf("遥测点历史数据(%s至%s)", exportDataDTO.BeginTime, exportDataDTO.EndTime)
+	// Windows 下文件不能有冒号，需要将冒号替换为下划线
+	fileName = strings.ReplaceAll(fileName, ":", "_")
+	excel := utils.NewExcelUtil(&utils.ExcelConfig{Headers: []utils.ExcelHeader{
+		{Field: "EquipmentId", Title: "设备ID", Width: 50},
+		{Field: "EquipmentName", Title: "设备名称", Width: 50},
+		//{Field: "RadioAreaId", Title: "台区ID", Width: 50},
+		//{Field: "RadioAreaName", Title: "台区名称", Width: 50},
+		//{Field: "FeederId", Title: "馈线ID", Width: 50},
+		//{Field: "FeederName", Title: "馈线名称", Width: 50},
+		{Field: "EquipmentProp", Title: "设备属性", Width: 50},
+		{Field: "TimeStr", Title: "时间", Width: 50},
+		{Field: "Value", Title: "值", Width: 50},
+	}})
+	return excel.Export(ctx.(*gin.Context), recordDataVOList, fileName)
 }
