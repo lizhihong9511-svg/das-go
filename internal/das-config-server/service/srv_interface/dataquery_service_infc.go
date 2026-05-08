@@ -14,6 +14,7 @@ type DataQueryService interface {
 	ConventionLoadService() ConventionLoadService
 	ExportDataService() ExportDataService
 	HistoryService() HistoryService
+	StatisticsService() StatisticsService
 }
 
 // OperationMonitoringService 操作监控服务接口
@@ -130,4 +131,89 @@ type ExportDataService interface {
 type HistoryService interface {
 	GetNoListByTime(ctx context.Context, startTime, endTime string, prop string) ([]string, error)
 	GetHistoryDataByCondition(ctx context.Context, table string, mridList []string, startOfDayTimestamp int64, endOfDayTimestamp int64) ([]*dataquery_api.HistoryRecord, error)
+}
+
+// StatisticsService 统计数据服务接口
+type StatisticsService interface {
+	// GetConvergeData 获取台区聚合数据
+	GetConvergeData(ctx context.Context, ids []string) ([]*dataquery_api.ConvergeData, error)
+
+	// PhotovoltaicList 通过区域mrid获取光伏数据-配网
+	PhotovoltaicList(ctx context.Context, regionMrid string) ([]*dataquery_api.PhotovoltaicVO, error)
+
+	// PhotovoltaicPage 分页获取光伏数据-配网
+	PhotovoltaicPage(ctx context.Context, pageNum, pageSize, regionMrid string) ([]*dataquery_api.PhotovoltaicVO, int64, error)
+
+	// PhotovoltaicStationInfo 查询光伏用户电站运行信息
+	PhotovoltaicStationInfo(ctx context.Context, userMrid string) (*dataquery_api.PhotovoltaicStationVO, error)
+
+	// EnergyStorageList 通过区域mrid获取储能数据-配网
+	EnergyStorageList(ctx context.Context, regionMrid string) (*dataquery_api.EnergyStorageVO, error)
+
+	// EnergyStoragePage 分页获取储能数据-配网
+	EnergyStoragePage(ctx context.Context, pageNum, pageSize, regionMrid string) (*dataquery_api.EnergyStorageVO, int64, error)
+
+	// EnergyStorageInfo 查询储能用户电站运行信息
+	EnergyStorageInfo(ctx context.Context, userMrid string) (*dataquery_api.EnergyStorageUserVO, error)
+
+	// ChargingList 通过用户mrid获取充电桩数据-配网
+	ChargingList(ctx context.Context, userMrid string) (*dataquery_api.ChargingVO, error)
+
+	// ChargingPowerLine 充电桩功率曲线查询-配网
+	ChargingPowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error)
+
+	// UserPowerLine 用户功率曲线查询-配网
+	UserPowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error)
+
+	// StoragePowerLine 储能充放电功率曲线查询-配网
+	StoragePowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error)
+
+	// PhotovoltaicLine 光伏功率曲线查询-配网
+	PhotovoltaicLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error)
+
+	// PhotovoltaicRadioLine 光伏台区功率曲线查询-配网
+	PhotovoltaicRadioLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error)
+
+	// TransformerPowerLine 配变功率曲线查询-配网
+	TransformerPowerLine(ctx context.Context, beginTime, endTime, lineId string) ([]*dataquery_api.HistoryRecordData, error)
+
+	// PowerLineByCondition 按条件查询功率曲线-配网
+	PowerLineByCondition(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid, typeParam string) ([]*dataquery_api.HistoryRecordData, error)
+
+	//// GetRealPowerByFeeders 按馈线列表查询聚合实时功率
+	//GetRealPowerByFeeders(ctx context.Context, dto *dataquery_api.HistoryPowerByFeedersQueryDTO) (*response.ResultData, error)
+	//GetHistoryPowerByFeeders 按馈线列表查询聚合历史功率
+
+	//GetHistoryPowerByFeeders(ctx context.Context, beginTime, endTime string, feeders []string, typeParam string) (*response.ResultData, error)
+	//
+	//// PowerLineBySubregion 查询区域下聚合功率曲线-配网
+	//PowerLineBySubregion(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid string) (*response.ResultData, error)
+	//
+	//// BiogasStationInfo 查询沼气用户电站运行信息
+	//BiogasStationInfo(ctx context.Context, userMrid string) (*response.ResultData, error)
+	//
+	//// WindStationInfo 查询风机用户电站运行信息
+	//WindStationInfo(ctx context.Context, userMrid string) (*response.ResultData, error)
+	//
+	//// GetStateOfCharge 查询剩余电量和运行时间
+	//GetStateOfCharge(ctx context.Context, feeders []string) (*response.ResultData, error)
+	//
+	//// GetHomePageParams 查询系统首页新能源参数
+	//GetHomePageParams(ctx context.Context, subregionMrid string) (*response.ResultData, error)
+	//
+	//// GetConsumeRate 查询台区光伏消纳率
+	//GetConsumeRate(ctx context.Context, radioAreaMrids []string) (*response.ResultData, error)
+	//
+	//// GetConventionLoadLine 查询区域常规负荷曲线
+	//GetConventionLoadLine(ctx context.Context, beginTime, endTime, subregionMrid string) (*response.ResultData, error)
+	//
+	//// GetCourtsList 查询馈线下光伏或负荷台区列表
+	//GetCourtsList(ctx context.Context, feederId, typeParam string) (*response.ResultData, error)
+	//
+	//// GetStorageAdjustment 查询区域下储能台区的上下调节能力
+	//GetStorageAdjustment(ctx context.Context, subregionMrid string) (*response.ResultData, error)
+	//
+	//// GetCourtsListByType 查询馈线下指定类型设备的台区列表
+	//GetCourtsListByType(ctx context.Context, feederId, typeParam string) (*response.ResultData, error)
+
 }

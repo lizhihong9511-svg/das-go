@@ -1,5 +1,7 @@
 package dataquery_api
 
+import "git.utapp.cn/das-go/internal/das-config-server/utils"
+
 // ExportDataDTO 历史数据导出参数
 type ExportDataDTO struct {
 	// 厂站id
@@ -106,4 +108,29 @@ type HistoryRecord struct {
 
 	// 采集值
 	Value float64 `gorm:"column:VALUE" json:"value"`
+}
+
+// HistoryRecordData 历史记录数据
+type HistoryRecordData struct {
+	// 设备MRID
+	Mrid string `json:"mrid"`
+
+	// 时间戳（毫秒）
+	Time int64 `json:"time"`
+
+	// 时间字符串（自动格式化）
+	TimeStr string `json:"timeStr"`
+
+	// 值
+	Value float64 `json:"value"`
+}
+
+// SetTime 设置时间并自动格式化
+func (h *HistoryRecordData) SetTime(time int64) {
+	h.Time = time
+	if time == 0 {
+		return
+	}
+	// 自动格式化为 yyyy-MM-dd HH:mm:ss
+	h.TimeStr = utils.DateFormatTimestamp(time)
 }

@@ -6,6 +6,10 @@ type dataQueryService struct {
 	dasConfigSrv srv_interface.Service
 }
 
+func (d *dataQueryService) StatisticsService() srv_interface.StatisticsService {
+	return NewStatisticsService(d.dasConfigSrv)
+}
+
 func (d *dataQueryService) HistoryService() srv_interface.HistoryService {
 	return NewHistoryService(d.dasConfigSrv)
 }
