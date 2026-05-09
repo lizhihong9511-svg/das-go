@@ -510,6 +510,8 @@ type HistoryAlarmRepository interface {
 	GetRealTimeAlarmByMridList(c *gin.Context, mridList []string) ([]*t_history_alarm.THistoryAlarm, error)
 	// QueryHistoryAlarmByDeviceMridEx 根据设备MRID列表分页查询历史告警(重载方法)
 	QueryHistoryAlarmByDeviceMridEx(c *gin.Context, objectPage interface{}, deviceMridList []string) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// SaveOrUpdate 保存或更新历史告警
+	SaveOrUpdate(c context.Context, historyAlarm *t_history_alarm.THistoryAlarm) (bool, error)
 }
 
 type RingAlarmRepository interface {
