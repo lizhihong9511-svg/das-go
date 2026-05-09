@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
+	"strconv"
 	"time"
 )
 
@@ -305,4 +306,29 @@ func HGetAllData(ctx context.Context, client *redis.Client, key string) (map[str
 	}
 
 	return dataMap, nil
+}
+
+// ParseYcFloatValue 从Redis遥测数据中解析浮点数值
+// 参数 ycMap: Redis遥测数据Map
+// 参数 key: Redis键
+// 返回: 解析后的浮点数值指针，如果数据无效则返回nil
+func ParseYcFloatValue(ycMap map[string]map[string]string, key string) (float64, bool) {
+	ycData, exists := ycMap[key]
+	if !exists || ycData == nil {
+		return 0, false
+	}
+
+	// 校验质量码是否为"1"（有效值）
+	if quality, ok := ycData["quality"]; !ok || quality != "1" {
+		return 0, false
+	}
+
+	// 获取并解析value值
+	if valueStr, ok := ycData["value"]; ok && valueStr != "" {
+		if value, err := strconv.ParseFloat(valueStr, 64); err == nil {
+			return value, true
+		}
+	}
+
+	return 0, false
 }

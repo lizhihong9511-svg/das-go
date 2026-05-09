@@ -488,7 +488,7 @@ func (s *conventionLoadService) processYearMaxLoad(
 	maxLoad := math.Max(totalLoad, conventionLoad)
 
 	if len(yearMap) > 0 {
-		if yearLoad := s.parseRedisValue(map[string]map[string]string{"value": {"value": yearMap["value"]}}, "value"); yearLoad > 0 {
+		if yearLoad := s.parseRedisValue(map[string]map[string]string{"value": {"value": yearMap["value"], "quality": "1"}}, "value"); yearLoad > 0 {
 			timeStr := yearMap["time"]
 			isThisYear := utils.IsThisYearSimple(timeStr)
 
@@ -1278,7 +1278,7 @@ func (s *conventionLoadService) GetTotalPowerConsumption(ctx context.Context, su
 	var equipmentList []*tbaseequipment.TBaseEquipment
 	err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
 		Model(&tbaseequipment.TBaseEquipment{}).
-		Select("mrid", "equipment_type", "ledger_case").
+		Select("mrid", "equipment_type").
 		Where("subregion_mrid = ?", subregionMrid).
 		Find(&equipmentList).Error
 	if err != nil {

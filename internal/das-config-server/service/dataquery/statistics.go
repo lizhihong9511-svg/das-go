@@ -1,0 +1,467 @@
+package dataquery
+
+import (
+	"context"
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
+	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
+	"sort"
+)
+
+// statisticsService 统计数据服务实现
+type statisticsService struct {
+	dasConfigSrv   srv_interface.Service
+	historyService srv_interface.HistoryService
+
+	redisCli *redis.Redis
+}
+
+// NewStatisticsService 创建统计数据服务实例
+func NewStatisticsService(srv srv_interface.Service) srv_interface.StatisticsService {
+	redisCli, _ := datasource.GetRedisManager().GetClient("DB0")
+	return &statisticsService{
+		dasConfigSrv:   srv,
+		historyService: srv.DataQueryService().HistoryService(),
+		redisCli:       redisCli,
+	}
+}
+
+// GetConvergeData 获取台区聚合数据
+func (s *statisticsService) GetConvergeData(ctx context.Context, ids []string) ([]*dataquery_api.ConvergeData, error) {
+	list := make([]*dataquery_api.ConvergeData, 0)
+	// 1. 如果 ids 为空，直接返回
+	if len(ids) == 0 {
+		return list, nil
+	}
+	// 2. 查询设备、台区分类
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Where("radio_area_mrid IN ?", ids)
+
+	// 获取所有设备类型标签
+	equipmentTypes := equipment_type_enum.GetAllEquipmentTypeLabels()
+	query = query.Where("equipment_type IN ?", equipmentTypes)
+
+	if err := query.Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	// 如果设备列表为空，直接返回
+	if len(equipmentList) == 0 {
+		return list, nil
+	}
+	// 按台区MRID分组
+	listMap := make(map[string][]*tbaseequipment.TBaseEquipment)
+	for _, equipment := range equipmentList {
+		if equipment.RadioAreaMrid != nil && *equipment.RadioAreaMrid != "" {
+			listMap[*equipment.RadioAreaMrid] = append(listMap[*equipment.RadioAreaMrid], equipment)
+		}
+	}
+	// 3. 查询实时数据，光储充分类
+	ycKeys := make(map[string]struct{})
+	for _, equipment := range equipmentList {
+		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW"] = struct{}{}
+		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW_SE"] = struct{}{}
+		ycKeys[DT_YC_KEY+equipment.Mrid+":ChaW"] = struct{}{}
+		ycKeys[DT_YC_KEY+equipment.Mrid+":Out_W_Fan"] = struct{}{}
+	}
+
+	ycKeyList := make([]string, 0, len(ycKeys))
+	for key := range ycKeys {
+		ycKeyList = append(ycKeyList, key)
+	}
+	ycMap, err := utils.HPipGetData2Map(ctx, s.redisCli.Client, ycKeyList)
+	if err != nil {
+		return nil, err
+	}
+	// 4. 按台区聚合数据
+	for key, equipments := range listMap {
+		data := &dataquery_api.ConvergeData{
+			Mrid: key,
+		}
+
+		// 如果光储充这些类型的功率不同，可以按类型进行匹配
+		// 如果有类型相同，需要按照类型分类，再进行匹配
+		for _, equipment := range equipments {
+			equipType := equipment.EquipmentType
+			if equipType == nil {
+				continue
+			}
+
+			switch int(*equipType) {
+			case equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel():
+				// 光伏
+				ycKey := DT_YC_KEY + equipment.Mrid + ":TotW"
+				if value, ok := utils.ParseYcFloatValue(ycMap, ycKey); ok {
+					data.Photovoltaic += value
+				}
+
+			case equipment_type_enum.BIOGAS.GetEquipmentTypeLabel():
+				// 沼气
+				ycKey := DT_YC_KEY + equipment.Mrid + ":TotW"
+				if value, ok := utils.ParseYcFloatValue(ycMap, ycKey); ok {
+					data.Biogas += value
+				}
+
+			case equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel():
+				// 变压器
+				ycKey := DT_YC_KEY + equipment.Mrid + ":TotW"
+				if value, ok := utils.ParseYcFloatValue(ycMap, ycKey); ok {
+					data.Transformer += value
+				}
+
+			case equipment_type_enum.CHARGING.GetEquipmentTypeLabel():
+				// 充电枪
+				ycKey := DT_YC_KEY + equipment.Mrid + ":ChaW"
+				if value, ok := utils.ParseYcFloatValue(ycMap, ycKey); ok {
+					data.Charging += value
+				}
+
+			case equipment_type_enum.STORAGE.GetEquipmentTypeLabel():
+				// 储能
+				ycKey := DT_YC_KEY + equipment.Mrid + ":TotW_SE"
+				if value, ok := utils.ParseYcFloatValue(ycMap, ycKey); ok {
+					data.Storage += value
+				}
+
+			case equipment_type_enum.WIND.GetEquipmentTypeLabel():
+				// 风机
+				ycKey := DT_YC_KEY + equipment.Mrid + ":Out_W_Fan"
+				if value, ok := utils.ParseYcFloatValue(ycMap, ycKey); ok {
+					data.Wind += value
+				}
+			}
+		}
+
+		// 5. 计算负荷
+		photovoltaic := data.Photovoltaic
+		transformerPac := data.Transformer
+		storage := data.Storage
+		charging := data.Charging
+		biogas := data.Biogas
+		wind := data.Wind
+
+		loadValue := photovoltaic + wind + transformerPac + storage + biogas - charging
+		if loadValue > 0 {
+			data.NormalLoad = loadValue
+		} else {
+			data.NormalLoad = 0
+		}
+
+		list = append(list, data)
+	}
+
+	return list, nil
+}
+
+// PhotovoltaicList 通过区域mrid获取光伏数据-配网
+func (s *statisticsService) PhotovoltaicList(ctx context.Context, regionMrid string) ([]*dataquery_api.PhotovoltaicVO, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// PhotovoltaicPage 分页获取光伏数据-配网
+func (s *statisticsService) PhotovoltaicPage(ctx context.Context, pageNum, pageSize, regionMrid string) ([]*dataquery_api.PhotovoltaicVO, int64, error) {
+	// TODO: 实现业务逻辑
+	return nil, 0, nil
+}
+
+// PhotovoltaicStationInfo 查询光伏用户电站运行信息
+func (s *statisticsService) PhotovoltaicStationInfo(ctx context.Context, userMrid string) (*dataquery_api.PhotovoltaicStationVO, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// EnergyStorageList 通过区域mrid获取储能数据-配网
+func (s *statisticsService) EnergyStorageList(ctx context.Context, regionMrid string) (*dataquery_api.EnergyStorageVO, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// EnergyStoragePage 分页获取储能数据-配网
+func (s *statisticsService) EnergyStoragePage(ctx context.Context, pageNum, pageSize, regionMrid string) (*dataquery_api.EnergyStorageVO, int64, error) {
+	// TODO: 实现业务逻辑
+	return nil, 0, nil
+}
+
+// EnergyStorageInfo 查询储能用户电站运行信息
+func (s *statisticsService) EnergyStorageInfo(ctx context.Context, userMrid string) (*dataquery_api.EnergyStorageUserVO, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// ChargingList 通过用户mrid获取充电桩数据-配网
+func (s *statisticsService) ChargingList(ctx context.Context, userMrid string) (*dataquery_api.ChargingVO, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// ChargingPowerLine 充电桩功率曲线查询-配网
+func (s *statisticsService) ChargingPowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// UserPowerLine 用户功率曲线查询-配网
+func (s *statisticsService) UserPowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// StoragePowerLine 储能充放电功率曲线查询-配网
+func (s *statisticsService) StoragePowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// PhotovoltaicLine 光伏功率曲线查询-配网
+func (s *statisticsService) PhotovoltaicLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// PhotovoltaicRadioLine 光伏台区功率曲线查询-配网
+func (s *statisticsService) PhotovoltaicRadioLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// TransformerPowerLine 配变功率曲线查询-配网
+func (s *statisticsService) TransformerPowerLine(ctx context.Context, beginTime, endTime, lineId string) ([]*dataquery_api.HistoryRecordData, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+
+// PowerLineByCondition 按条件查询功率曲线-配网
+func (s *statisticsService) PowerLineByCondition(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid, typeParam string) ([]*dataquery_api.HistoryRecordData, error) {
+	// TODO: 实现业务逻辑
+	return nil, nil
+}
+func (s *statisticsService) GetConventionLoadLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error) {
+	// 2. 时间转换为毫秒时间戳
+	beginTimeMs := utils.DateToDayTimestamp(beginTime)
+	if beginTimeMs == 0 {
+		return nil, fmt.Errorf("开始时间格式不正常,只支持格式为:2006-01-02 15:04:05")
+
+	}
+	endTimeMs := utils.DateToDayTimestamp(endTime)
+	if endTimeMs == 0 {
+		return nil, fmt.Errorf("结束时间格式不正常,只支持格式为:2006-01-02 15:04:05")
+	}
+	if beginTimeMs > endTimeMs {
+		return nil, fmt.Errorf("开始时间不能大于结束时间")
+	}
+	// 4. 一次性查询所有设备（智能测量开关、塑壳断路器MD、塑壳断路器HD）
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	aliasConst := constant_cache.GetAliasNameConstant()
+	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "equipment_type", "equipment_smalltype", "subregion_mrid").
+		Where("subregion_mrid = ?", subregionMrid).
+		Where("equipment_smalltype IN ?", []int64{
+			aliasConst.SmartMeasuringSwitchType,
+			aliasConst.BreakerMDType,
+			aliasConst.BreakerHYType,
+		})
+
+	if err := query.Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	// 5. 在内存中按设备类型分组
+	equipmentListSwitch := make([]*tbaseequipment.TBaseEquipment, 0)
+	equipmentListBreakerMD := make([]*tbaseequipment.TBaseEquipment, 0)
+	equipmentListBreakerHD := make([]*tbaseequipment.TBaseEquipment, 0)
+
+	for _, equipment := range equipmentList {
+		if equipment.EquipmentSmalltype == nil {
+			continue
+		}
+		switch *equipment.EquipmentSmalltype {
+		case aliasConst.SmartMeasuringSwitchType:
+			equipmentListSwitch = append(equipmentListSwitch, equipment)
+		case aliasConst.BreakerMDType:
+			equipmentListBreakerMD = append(equipmentListBreakerMD, equipment)
+		case aliasConst.BreakerHYType:
+			equipmentListBreakerHD = append(equipmentListBreakerHD, equipment)
+		}
+	}
+	// 合并塑壳断路器HD到MD列表
+	if len(equipmentListBreakerHD) > 0 {
+		equipmentListBreakerMD = append(equipmentListBreakerMD, equipmentListBreakerHD...)
+	}
+
+	// 7. 获取智能测量开关的功率曲线
+	var smart []*dataquery_api.HistoryRecordData
+	if len(equipmentListSwitch) > 0 {
+		// 构建MRID列表
+		mridListSwitch := make([]string, 0, len(equipmentListSwitch))
+		for _, equipment := range equipmentListSwitch {
+			mridListSwitch = append(mridListSwitch, equipment.Mrid+":TotW")
+		}
+
+		// 查询历史数据
+		historyYcSwitch, err := s.historyService.GetHistoryRecordVoList(ctx, mridListSwitch, beginTime, endTime)
+		if err != nil {
+			log.Errorf("查询智能测量开关历史数据失败: %v", err)
+		} else {
+			// 合并所有数据
+			dataSwitch := make([]*dataquery_api.HistoryRecordData, 0)
+			for _, vo := range historyYcSwitch {
+				dataSwitch = append(dataSwitch, vo.Data...)
+			}
+
+			// 合并同类时间戳的数据
+			smart = s.mergeConvention(dataSwitch)
+
+			// 按时间排序
+			sort.Slice(smart, func(i, j int) bool {
+				return smart[i].Time < smart[j].Time
+			})
+		}
+	} else {
+		log.Infof("未查询到智能测量开关设备")
+	}
+
+	// 8. 获取塑壳断路器的功率曲线
+	var breakerMD []*dataquery_api.HistoryRecordData
+	if len(equipmentListBreakerMD) > 0 {
+		// 构建MRID列表
+		mridListBreaker := make([]string, 0, len(equipmentListBreakerMD))
+		for _, equipment := range equipmentListBreakerMD {
+			mridListBreaker = append(mridListBreaker, equipment.Mrid+":TotW")
+		}
+
+		// 查询历史数据
+		historyYcBreaker, err := s.historyService.GetHistoryRecordVoList(ctx, mridListBreaker, beginTime, endTime)
+		if err != nil {
+			log.Errorf("查询塑壳断路器历史数据失败: %v", err)
+		} else {
+			// 合并所有数据
+			dataBreaker := make([]*dataquery_api.HistoryRecordData, 0)
+			for _, vo := range historyYcBreaker {
+				dataBreaker = append(dataBreaker, vo.Data...)
+			}
+
+			// 合并同类时间戳的数据
+			breakerMD = s.mergeConvention(dataBreaker)
+
+			// 按时间排序
+			sort.Slice(breakerMD, func(i, j int) bool {
+				return breakerMD[i].Time < breakerMD[j].Time
+			})
+		}
+	} else {
+		log.Infof("未查询到塑壳断路器设备")
+	}
+
+	// 9. 集合减法运算（智能开关 - 塑壳断路器 = 常规负荷）
+	result := s.subtractWithTimeMatch(smart, breakerMD)
+
+	return result, nil
+}
+
+// mergeConvention 合并相同时间戳的历史数据（按时间聚合）
+// 过滤掉value < 0的数据，对相同timeStr的数据进行value求和
+func (s *statisticsService) mergeConvention(data []*dataquery_api.HistoryRecordData) []*dataquery_api.HistoryRecordData {
+	if len(data) == 0 {
+		return []*dataquery_api.HistoryRecordData{}
+	}
+
+	// 1. 过滤掉 value < 0 的数据
+	// 2. 按 timeStr 分组，相同的timeStr合并（value求和）
+	timeMap := make(map[string]*dataquery_api.HistoryRecordData)
+
+	for _, item := range data {
+		// 过滤负值
+		if item.Value < 0 {
+			continue
+		}
+
+		// 按timeStr合并
+		if existing, exists := timeMap[item.TimeStr]; exists {
+			// 如果timeStr已存在，累加value
+			existing.Value += item.Value
+		} else {
+			// 如果timeStr不存在，创建新记录
+			newItem := dataquery_api.HistoryRecordData{
+				Mrid:    item.Mrid,
+				Time:    item.Time,
+				TimeStr: item.TimeStr,
+				Value:   item.Value,
+			}
+			timeMap[item.TimeStr] = &newItem
+		}
+	}
+
+	// 3. 转换为结果列表
+	result := make([]*dataquery_api.HistoryRecordData, 0, len(timeMap))
+	for _, item := range timeMap {
+		result = append(result, item)
+	}
+
+	return result
+}
+
+// subtractWithTimeMatch 两个时间序列的匹配运算（集合加法运算输出常规负荷）
+// 如果list1为空返回list2，如果list2为空返回list1
+// 对list1中的每个数据，查找list2中相同时间戳的数据进行value相加
+// 如果相加结果<0，则设置为0
+func (s *statisticsService) subtractWithTimeMatch(list1 []*dataquery_api.HistoryRecordData, list2 []*dataquery_api.HistoryRecordData) []*dataquery_api.HistoryRecordData {
+	// 1. 空列表处理
+	if len(list1) == 0 {
+		return list2
+	}
+	if len(list2) == 0 {
+		return list1
+	}
+
+	// 2. 将list2转换为以time为Key的Map（重复时间戳取第一个）
+	list2ByTime := make(map[int64]*dataquery_api.HistoryRecordData)
+	for _, data := range list2 {
+		if _, exists := list2ByTime[data.Time]; !exists {
+			// 只保留第一个出现的数据
+			list2ByTime[data.Time] = data
+		}
+	}
+
+	// 3. 遍历list1，进行时间戳匹配和value计算
+	result := make([]*dataquery_api.HistoryRecordData, 0, len(list1))
+
+	for _, data1 := range list1 {
+		newData := &dataquery_api.HistoryRecordData{
+			Mrid:    data1.Mrid,
+			Time:    data1.Time,
+			TimeStr: data1.TimeStr,
+		}
+
+		// 检查时间戳是否匹配
+		if data2, exists := list2ByTime[data1.Time]; exists {
+			// 时间戳匹配，进行value相加
+			temp := data1.Value + data2.Value
+
+			// 如果相加结果<0，避免负数情况，赋值为0
+			if temp < 0 {
+				newData.Value = 0
+			} else {
+				newData.Value = temp
+			}
+		} else {
+			// 不匹配时保留原值
+			newData.Value = data1.Value
+			log.Infof("时间戳 %d 未匹配到数据", data1.Time)
+		}
+
+		result = append(result, newData)
+	}
+
+	return result
+}

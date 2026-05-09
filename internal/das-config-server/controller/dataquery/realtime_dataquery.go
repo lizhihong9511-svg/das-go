@@ -14,7 +14,7 @@ import (
 func InstallRealtimeDataQueryRouter(router *gin.Engine) {
 	realtimeDataQueryCtrl := NewRealtimeDataQueryController(service.NewService()) // 传入实际的 service
 	g := router.Group("/common/dataquery/realtime")
-	g.GET("/data", realtimeDataQueryCtrl.getRealtimeData)
+	g.POST("/data", realtimeDataQueryCtrl.getRealtimeData)
 	g.GET("/getDtYxPage", realtimeDataQueryCtrl.getDtYxPage)
 	g.GET("/getDtYx", realtimeDataQueryCtrl.getDtYx)
 	g.GET("/getDtYcPage", realtimeDataQueryCtrl.getDtYcPage)

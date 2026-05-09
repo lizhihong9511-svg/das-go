@@ -67,6 +67,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallStatisticAlarmRouter(g)
 	// 通用查询服务路由
 	dataquery.InstallRealtimeDataQueryRouter(g)
+	dataquery.InstallStatisticsRouter(g)
 	//acq服务路由
 	acq.InstallAcqYxRouter(g)
 	dataquery.InstallConventionLoadRouter(g)

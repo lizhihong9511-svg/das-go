@@ -9,11 +9,171 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"gorm.io/gorm"
+	"strings"
 )
 
 type historyService struct {
 	dasConfigSrv srv_interface.Service
 	db           *gorm.DB
+}
+
+// GetHistoryRecordVoList 获取历史数据记录列表
+// 参数 mridList: MRID列表
+// 参数 beginTime: 开始时间
+// 参数 endTime: 结束时间
+// 返回: 按mrid分组的历史数据VO列表
+func (h *historyService) GetHistoryRecordVoList(ctx context.Context, mridList []string, beginTime, endTime string) ([]*dataquery_api.HistoryRecordVo, error) {
+	// 1. 提取日期
+	beginDay := utils.DateToDay(beginTime)
+	endDay := utils.DateToDay(endTime)
+
+	if beginDay == "" || endDay == "" {
+		log.Errorf("开始时间和结束时间不能为空！")
+		return []*dataquery_api.HistoryRecordVo{}, nil
+	}
+
+	// 2. 获取历史数据表缓存
+	tableNameList := constant_cache.GetHistoryTableCache().GetTables()
+	if len(tableNameList) == 0 {
+		log.Errorf("历史数据表缓存为空，请检查配置！")
+		return []*dataquery_api.HistoryRecordVo{}, nil
+	}
+
+	// 3. 时间转换为时间戳
+	startOfDayTimestamp := utils.DateToDayTimestamp(beginTime)
+	endOfDayTimestamp := utils.DateToDayTimestamp(endTime)
+
+	if startOfDayTimestamp >= endOfDayTimestamp {
+		log.Errorf("开始时间不能大于结束时间！")
+		return []*dataquery_api.HistoryRecordVo{}, nil
+	}
+
+	// 4. 查找起始和结束日期对应的表日期
+	rightDate := h.getRightDate(tableNameList, beginDay, 0)
+	rightDateAfter := h.getRightDate(tableNameList, endDay, 0)
+
+	// 检查是否超过了表格数量
+	if rightDate == "" || rightDateAfter == "" {
+		log.Errorf("数据库分表已经不足，请及时补充！日期范围：%s-%s", beginDay, endDay)
+		return []*dataquery_api.HistoryRecordVo{}, nil
+	}
+
+	// 5. 循环查询每个分表的数据
+	historyRecordDataList := make([]dataquery_api.HistoryRecordData, 0)
+
+	for {
+		// 查询当前日期的数据
+		tableName := "record_" + rightDate
+		historyRecordDataListTemp, err := h.getHistoryRecordDataList(ctx, tableName, mridList, startOfDayTimestamp, endOfDayTimestamp)
+		if err != nil {
+			log.Errorf("查询历史数据表%s失败: %v", tableName, err)
+			// 继续查询下一个表
+		}
+
+		// 如果查询结果不为空，添加到结果列表
+		if len(historyRecordDataListTemp) > 0 {
+			historyRecordDataList = append(historyRecordDataList, historyRecordDataListTemp...)
+		}
+
+		// 如果当前日期等于结束日期，退出循环
+		if rightDate == rightDateAfter {
+			break
+		}
+
+		// 计算下一个表日期（加3天）
+		rightDate = utils.AddDaysToDate(rightDate, 3)
+	}
+
+	if len(historyRecordDataList) == 0 {
+		log.Warnf("未查询到历史数据！,点信息为：%v", mridList)
+		return []*dataquery_api.HistoryRecordVo{}, nil
+	}
+
+	// 6. 按mrid分组
+	mapByMrid := make(map[string][]*dataquery_api.HistoryRecordData)
+	for idx, record := range historyRecordDataList {
+		mapByMrid[record.Mrid] = append(mapByMrid[record.Mrid], &historyRecordDataList[idx])
+	}
+
+	// 7. 转换为HistoryYcVo列表
+	historyRecordVoList := make([]*dataquery_api.HistoryRecordVo, 0, len(mapByMrid))
+	for mrid, records := range mapByMrid {
+		historyRecordVoList = append(historyRecordVoList, &dataquery_api.HistoryRecordVo{
+			Mrid:  mrid,
+			Total: len(records),
+			Data:  records,
+		})
+	}
+
+	return historyRecordVoList, nil
+}
+
+// getHistoryRecordDataList 查询单个历史数据表
+func (h *historyService) getHistoryRecordDataList(ctx context.Context, tableName string, mridList []string, startTime, endTime int64) ([]dataquery_api.HistoryRecordData, error) {
+	var records []dataquery_api.HistoryRecord
+
+	query := h.db.WithContext(ctx).
+		Table(tableName).
+		Select("\"NO\"", "value", "report_time")
+
+	// NO IN 条件
+	if len(mridList) > 0 {
+		query = query.Where("\"NO\" IN ?", mridList)
+	}
+
+	// 时间范围条件
+	if startTime > 0 && endTime > 0 {
+		query = query.Where("report_time BETWEEN ? AND ?", startTime, endTime)
+	}
+
+	if err := query.Find(&records).Error; err != nil {
+		return nil, err
+	}
+
+	// 转换为HistoryRecordData
+	result := make([]dataquery_api.HistoryRecordData, 0, len(records))
+	for _, record := range records {
+		// 从NO字段提取mrid（格式：mrid:property）
+		parts := strings.Split(record.NO, ":")
+		mrid := parts[0]
+
+		historyData := dataquery_api.HistoryRecordData{
+			Mrid:  mrid,
+			Time:  record.ReportTime,
+			Value: record.Value,
+		}
+		// 格式化时间字符串
+		historyData.TimeStr = utils.DateFormatTimestamp(record.ReportTime)
+
+		result = append(result, historyData)
+	}
+
+	return result, nil
+}
+
+// getRightDate 查找最接近目标日期的表日期
+// 参数 tableNameList: 历史数据表名列表
+// 参数 todayString: 目标日期（格式：YYYYMMDD）
+// 参数 count: 递归计数器（防止无限递归）
+// 返回: 匹配的表日期，如果找不到返回空字符串
+func (h *historyService) getRightDate(tableNameList []string, todayString string, count int) string {
+	// 递归超过3次，返回空
+	if count > 3 {
+		return ""
+	}
+
+	// 检查表名列表中是否存在 record_YYYYMMDD
+	targetTableName := "record_" + todayString
+	for _, tableName := range tableNameList {
+		if tableName == targetTableName {
+			return todayString
+		}
+	}
+
+	// 未找到，递归查找昨天的日期
+	count++
+	yesterday := utils.GetYesterday(todayString)
+	return h.getRightDate(tableNameList, yesterday, count)
 }
 
 func (h *historyService) GetHistoryDataByCondition(ctx context.Context, table string, mridList []string, startOfDayTimestamp int64, endOfDayTimestamp int64) ([]*dataquery_api.HistoryRecord, error) {
@@ -63,8 +223,8 @@ func (h *historyService) GetNoListByTime(ctx context.Context, startTime, endTime
 		log.Errorf("开始时间不能大于结束时间！")
 		return []string{}, nil
 	}
-	rightDate := h.getRightDate(tableNameList, beginDay)
-	rightDateAfter := h.getRightDate(tableNameList, endDay)
+	rightDate := h.getRightDate(tableNameList, beginDay, 0)
+	rightDateAfter := h.getRightDate(tableNameList, endDay, 0)
 
 	// 是否超过了表格数量
 	if rightDate == "" || rightDateAfter == "" {
@@ -128,34 +288,6 @@ func (h *historyService) getNoByTime(ctx context.Context, rightTableName string,
 	}
 
 	return noList, nil
-}
-
-// getRightDate 获取正确的表日期
-// 递归查找小于等于 todayString 的最大表日期
-func (h *historyService) getRightDate(tableNameList []string, todayString string) string {
-	return h.getRightDateRecursive(tableNameList, todayString, 0)
-}
-
-// getRightDateRecursive 递归查找表日期
-func (h *historyService) getRightDateRecursive(tableNameList []string, todayString string, count int) string {
-	if count > 3 {
-		return ""
-	}
-
-	// 构建表名
-	tableName := "record_" + todayString
-
-	// 检查表名是否存在
-	for _, name := range tableNameList {
-		if name == tableName {
-			return todayString
-		}
-	}
-
-	// 递归查找前一天的日期
-	count++
-	yesterday := utils.GetYesterday(todayString)
-	return h.getRightDateRecursive(tableNameList, yesterday, count)
 }
 
 // NewHistoryService 创建服务实例

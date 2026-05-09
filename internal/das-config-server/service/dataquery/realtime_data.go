@@ -445,8 +445,8 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 				rated += ratedPower
 
 				keyValue := DT_YC_KEY + equipment.Mrid + ":TotW"
-				if value := parseYcFloatValue(ycMap, keyValue); value != nil {
-					power += *value
+				if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+					power += value
 				}
 			}
 			rangeDO := utils.GetPvAdjustRange(power, rated)
@@ -462,8 +462,8 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 				rated += ratedPower
 
 				keyValue := DT_YC_KEY + equipment.Mrid + ":TotW_SE"
-				if value := parseYcFloatValue(ycMap, keyValue); value != nil {
-					power += *value
+				if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+					power += value
 				}
 			}
 			rangeDO := utils.GetStorageAdjustRange(power, rated)
@@ -479,8 +479,8 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 				rated += ratedPower
 
 				keyValue := DT_YC_KEY + equipment.Mrid + ":ChaW"
-				if value := parseYcFloatValue(ycMap, keyValue); value != nil {
-					power += *value
+				if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+					power += value
 				}
 			}
 			rangeDO := utils.GetChargingPileAdjustRange(power, rated)
@@ -558,8 +558,8 @@ func (r *realtimeDataQueryService) GetRangeDataList(ctx context.Context, radioAr
 					rated += ratedPower
 
 					keyValue := DT_YC_KEY + equipment.Mrid + ":TotW"
-					if value := parseYcFloatValue(ycMap, keyValue); value != nil {
-						power += *value
+					if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+						power += value
 					}
 				}
 				rangeDO := utils.GetPvAdjustRange(power, rated)
@@ -574,8 +574,8 @@ func (r *realtimeDataQueryService) GetRangeDataList(ctx context.Context, radioAr
 					rated += ratedPower
 
 					keyValue := DT_YC_KEY + equipment.Mrid + ":TotW_SE"
-					if value := parseYcFloatValue(ycMap, keyValue); value != nil {
-						power += *value
+					if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+						power += value
 					}
 				}
 				rangeDO := utils.GetStorageAdjustRange(power, rated)
@@ -590,8 +590,8 @@ func (r *realtimeDataQueryService) GetRangeDataList(ctx context.Context, radioAr
 					rated += ratedPower
 
 					keyValue := DT_YC_KEY + equipment.Mrid + ":ChaW"
-					if value := parseYcFloatValue(ycMap, keyValue); value != nil {
-						power += *value
+					if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+						power += value
 					}
 				}
 				rangeDO := utils.GetChargingPileAdjustRange(power, rated)
@@ -986,7 +986,9 @@ func (r *realtimeDataQueryService) getStatisticsDataVO(ctx context.Context, equi
 
 	areaMap := make(map[string][]*tbaseequipment.TBaseEquipment)
 	for _, equipment := range equipmentList {
-		if equipment.RadioAreaMrid != nil && *equipment.RadioAreaMrid != "" {
+		if equipment.RadioAreaMrid != nil {
+			// TODO 这个判断原来的逻辑没有，这里继续保留
+			//&& *equipment.RadioAreaMrid != ""
 			areaMap[*equipment.RadioAreaMrid] = append(areaMap[*equipment.RadioAreaMrid], equipment)
 		}
 	}
@@ -1097,8 +1099,8 @@ func (r *realtimeDataQueryService) getUpValue(equipments []*tbaseequipment.TBase
 	var result, upValue float64
 	for _, equipment := range equipments {
 		keyValue := DT_YC_KEY + equipment.Mrid + ":TotW"
-		if value := parseYcFloatValue(ycMap, keyValue); value != nil {
-			temp := *value
+		if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+			temp := value
 			result += temp
 			if temp < 0 {
 				upValue += temp
@@ -1120,8 +1122,8 @@ func (r *realtimeDataQueryService) getValue(equipType int64, equipments []*tbase
 		default:
 			keyValue = DT_YC_KEY + equipment.Mrid + ":TotW"
 		}
-		if value := parseYcFloatValue(ycMap, keyValue); value != nil {
-			power += *value
+		if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+			power += value
 		}
 	}
 	return power
@@ -1131,8 +1133,8 @@ func (r *realtimeDataQueryService) getValueByEquipments(equipments []*tbaseequip
 	var power float64
 	for _, equipment := range equipments {
 		keyValue := DT_YC_KEY + equipment.Mrid + ":TotW"
-		if value := parseYcFloatValue(ycMap, keyValue); value != nil {
-			power += *value
+		if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+			power += value
 		}
 	}
 	return power
@@ -1174,18 +1176,4 @@ func extractRatedPower(equipment *tbaseequipment.TBaseEquipment, xmlUtil *common
 		}
 	}
 	return 0
-}
-func parseYcFloatValue(ycMap map[string]map[string]string, key string) *float64 {
-	if data, exists := ycMap[key]; exists && data != nil {
-		if valueStr, ok := data["value"]; ok && valueStr != "" {
-			quality := data["quality"]
-			if quality == "0" {
-				return nil
-			}
-			if value, err := strconv.ParseFloat(valueStr, 64); err == nil {
-				return &value
-			}
-		}
-	}
-	return nil
 }

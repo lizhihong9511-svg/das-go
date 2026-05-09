@@ -131,6 +131,7 @@ type ExportDataService interface {
 type HistoryService interface {
 	GetNoListByTime(ctx context.Context, startTime, endTime string, prop string) ([]string, error)
 	GetHistoryDataByCondition(ctx context.Context, table string, mridList []string, startOfDayTimestamp int64, endOfDayTimestamp int64) ([]*dataquery_api.HistoryRecord, error)
+	GetHistoryRecordVoList(ctx context.Context, mridList []string, beginTime, endTime string) ([]*dataquery_api.HistoryRecordVo, error)
 }
 
 // StatisticsService 统计数据服务接口
@@ -204,9 +205,10 @@ type StatisticsService interface {
 	//// GetConsumeRate 查询台区光伏消纳率
 	//GetConsumeRate(ctx context.Context, radioAreaMrids []string) (*response.ResultData, error)
 	//
-	//// GetConventionLoadLine 查询区域常规负荷曲线
-	//GetConventionLoadLine(ctx context.Context, beginTime, endTime, subregionMrid string) (*response.ResultData, error)
-	//
+
+	// GetConventionLoadLine 查询区域常规负荷曲线
+	GetConventionLoadLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error)
+
 	//// GetCourtsList 查询馈线下光伏或负荷台区列表
 	//GetCourtsList(ctx context.Context, feederId, typeParam string) (*response.ResultData, error)
 	//
