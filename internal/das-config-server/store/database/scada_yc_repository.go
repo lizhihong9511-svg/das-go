@@ -247,3 +247,10 @@ func (r *scadaYcRepository) FindByMridLists(c *gin.Context, list []string) ([]*t
 	}
 	return results, nil
 }
+func (r *scadaYcRepository) GetOneById(c *gin.Context, mrid string) (*tscadayc.TScadaYc, error) {
+	var result tscadayc.TScadaYc
+	if err := r.db.WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid = ?", mrid).First(&result).Error; err != nil {
+		return nil, err
+	}
+	return &result, nil
+}

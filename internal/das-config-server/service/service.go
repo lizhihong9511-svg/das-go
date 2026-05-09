@@ -71,10 +71,6 @@ func (service *service) RadioAreaService() srv_interface.RadioAreaService {
 	return newRadioAreaService(service)
 }
 
-func (service *service) CalculationService() srv_interface.CalculationService {
-	return newCalculationService(service)
-}
-
 func (service *service) CalculationYcAlarmService() srv_interface.CalculationYcAlarmService {
 	return newCalculationYcAlarmService(service)
 }
@@ -135,6 +131,14 @@ func (service *service) ScadaYcService() srv_interface.ScadaYcService {
 	return scada.NewScadaYcService(service)
 }
 
+func (service *service) CalculationService() srv_interface.CalculationService {
+	return scada.NewCalculationService(service)
+}
+
+func (service *service) ScadaYkService() srv_interface.ScadaYkService {
+	return scada.NewScadaYkService(service)
+}
+
 func (service *service) BaseScadaService() srv_interface.BaseScadaService {
 	return scada.NewBaseScadaService(service)
 }
@@ -183,6 +187,10 @@ func (service *service) SysSettingConfigService() srv_interface.SysSettingConfig
 func (service *service) MapInfoService() srv_interface.MapInfoService {
 	return common_config.NewMapInfoService(service)
 }
+func (service *service) MridTypeService() srv_interface.MridTypeService {
+	return common_config.NewMridTypeService(service)
+}
+
 func (service *service) RoleSubregionService() srv_interface.RoleSubregionService {
 	return common_config.NewRoleSubregionService(service)
 }

@@ -3,6 +3,7 @@ package scada_api
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
 )
@@ -105,6 +106,20 @@ type ScadaYxPageQueryDTO struct {
 	Keyword       string `json:"keyword" form:"keyword"`
 }
 
+type ScadaYkPageQueryDTO struct {
+	Page          *int64    `json:"page" form:"page"`
+	Rows          *int64    `json:"rows" form:"rows"`
+	StationMrid   string    `json:"stationMrid" form:"stationMrid"`
+	EquipmentMrid string    `json:"equipmentMrid" form:"equipmentMrid"`
+	Type          *int64    `json:"type" form:"type"`
+	MridList      []*string `json:"mridList" form:"mridList"`
+	EquipmentName string    `json:"equipmentName" form:"equipmentName"`
+	SourceType    *int64    `json:"sourceType" form:"sourceType"`
+	FeederMrid    string    `json:"feederMrid" form:"feederMrid"`
+	RadioAreaMrid string    `json:"radioAreaMrid" form:"radioAreaMrid"`
+	Keyword       string    `json:"keyword" form:"keyword"`
+}
+
 type BatchUpdateYCDTO struct {
 	MridList                  []string                     `json:"mridList" form:"mridList"`
 	Yc                        *tscadayc.TScadaYc           `json:"yc" form:"yc"`
@@ -153,4 +168,32 @@ type BatchUpdateMarkYCAlarmDTO struct {
 	MarkJoinFlag bool `json:"markJoinFlag" form:"markJoinFlag"`
 	// 勾选框--限值123高限低限配置
 	MarkLimit123HighLowCfg bool `json:"markLimit123HighLowCfg" form:"markLimit123HighLowCfg"`
+}
+
+type BatchUpdateYkDTO struct {
+	MridList             []string              `json:"mridList" form:"mridList"`
+	Yk                   *tscadayk.TScadaYk    `json:"yk" form:"yk"`
+	StationMrid          string                `json:"stationMrid" form:"stationMrid"`
+	BatchUpdateMarkYkDTO *BatchUpdateMarkYkDTO `json:"batchUpdateMarkYkDTO" form:"batchUpdateMarkYkDTO"`
+}
+
+type BatchUpdateMarkYkDTO struct {
+	MarkPrefix         bool `json:"markPrefix" form:"markPrefix"`
+	MarkStationMrid    bool `json:"markStationMrid" form:"markStationMrid"`
+	MarkEquipmentMrid  bool `json:"markEquipmentMrid" form:"markEquipmentMrid"`
+	MarkType           bool `json:"markType" form:"markType"`
+	MarkCheckFlag      bool `json:"markCheckFlag" form:"markCheckFlag"`
+	MarkJoinFlag       bool `json:"markJoinFlag" form:"markJoinFlag"`
+	MarkModel          bool `json:"markModel" form:"markModel"`
+	MarkStatisticsFlag bool `json:"markStatisticsFlag" form:"markStatisticsFlag"`
+}
+
+type CalculationPageDTO struct {
+	Page              *int64   `json:"page" form:"page"`
+	Rows              *int64   `json:"rows" form:"rows"`
+	StationMrid       string   `json:"stationMrid" form:"stationMrid"`
+	Keyword           string   `json:"keyword" form:"keyword"`
+	EquipmentMrids    string   `json:"equipmentMrids" form:"equipmentMrids"`
+	EquipmentMridList []string `json:"equipmentMridList" form:"equipmentMridList"`
+	EvalTypes         []*int32 `json:"evalTypes" form:"evalTypes"`
 }

@@ -45,6 +45,8 @@ func initRouter(g *gin.Engine) {
 	scada.InstallScadaYxAlarmRouter(g)
 	scada.InstallScadaYcRouter(g)
 	scada.InstallScadaYcAlarmRouter(g)
+	scada.InstallScadaYkRouter(g)
+	scada.InstallScadaCalculationRouter(g)
 	baseType.InstallSubregionTypeRouter(g)
 	baseType.InstallStationTypeRouter(g)
 	baseType.InstallFeederTypeRouter(g)
@@ -60,6 +62,7 @@ func initRouter(g *gin.Engine) {
 	common_config.InstallMapInfoRouter(g)
 	common_config.InstallRoleSubregionRouter(g)
 	common_config.InstallAlarmTypeConfigRouter(g)
+	common_config.InstallMridTypeRouter(g)
 	controller.InstallBasicAlarmRouter(g)
 	controller.InstallHistoryAlarmRouter(g)
 	controller.InstallRingAlarmRouter(g)
@@ -73,6 +76,7 @@ func initRouter(g *gin.Engine) {
 	dataquery.InstallConventionLoadRouter(g)
 	acq.InstallAcqYcRouter(g)
 	acq.InstallAcqRtuRouter(g)
+	acq.InstallAcqYkRouter(g)
 	dataquery.InstallExportDataRouter(g)
 }
 

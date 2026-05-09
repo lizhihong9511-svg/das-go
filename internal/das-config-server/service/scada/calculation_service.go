@@ -1,16 +1,19 @@
-package service
+package scada
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"github.com/gin-gonic/gin"
+	"strings"
 )
 
 type calculationService struct {
 	repo store.CalculationRepository
 }
 
-func newCalculationService(srv srv_interface.Service) *calculationService {
+func NewCalculationService(srv srv_interface.Service) srv_interface.CalculationService {
 	return &calculationService{
 		repo: srv.Store().CalculationRepository(),
 	}
@@ -22,4 +25,12 @@ func (s *calculationService) GetByMrids(set []string) ([]*tcalculation.TCalculat
 
 func (s *calculationService) SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error) {
 	return s.repo.SaveOrUpdateBatch(list)
+}
+func (s *calculationService) SelectDigitalPage(context *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error) {
+	var equipmentMridList []string
+	if dto.EquipmentMrids != "" {
+		equipmentMridList = strings.Split(dto.EquipmentMrids, ",")
+		dto.EquipmentMridList = equipmentMridList
+	}
+	return s.repo.SelectDigitalPage(context, dto)
 }
