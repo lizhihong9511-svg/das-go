@@ -50,6 +50,7 @@ type Factory interface {
 	ScadaYxAlarmRepository() ScadaYxAlarmRepository
 	ScadaYcRepository() ScadaYcRepository
 	ScadaYcAlarmRepository() ScadaYcAlarmRepository
+	ScadaYkRepository() ScadaYkRepository
 
 	ScadaDdRepository() ScadaDdRepository
 	SysTableRepository() SysTableRepository

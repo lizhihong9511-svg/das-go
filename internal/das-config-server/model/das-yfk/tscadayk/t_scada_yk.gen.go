@@ -4,8 +4,6 @@
 
 package tscadayk
 
-import "database/sql"
-
 const TableNameTScadaYk = "t_scada_yk"
 
 const (
@@ -40,7 +38,7 @@ type TScadaYk struct {
 	// Required: true
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 点名称前缀
-	Prefix sql.NullString `gorm:"column:prefix;comment:点名称前缀" json:"prefix" valid:"prefix"`
+	Prefix *string `gorm:"column:prefix;comment:点名称前缀" json:"prefix" valid:"prefix"`
 	// 点名
 	// Required: true
 	Name string `gorm:"column:name;not null;comment:点名" json:"name" valid:"name"`
@@ -51,43 +49,43 @@ type TScadaYk struct {
 	// Required: true
 	AssociateMridType int32 `gorm:"column:associate_mrid_type;not null;default:1;comment:关联点类型,t_base_mrid_type(id)默认值为1" json:"associateMridType" valid:"associateMridType"`
 	// 关联点id
-	AssociateMrid sql.NullString `gorm:"column:associate_mrid;comment:关联点id" json:"associateMrid" valid:"associateMrid"`
+	AssociateMrid *string `gorm:"column:associate_mrid;comment:关联点id" json:"associateMrid" valid:"associateMrid"`
 	// 控前控后加判标志,0表示不加判,1表示加判,默认为0
-	CheckFlag sql.NullInt64 `gorm:"column:check_flag;comment:控前控后加判标志,0表示不加判,1表示加判,默认为0" json:"checkFlag" valid:"checkFlag"`
+	CheckFlag *int64 `gorm:"column:check_flag;comment:控前控后加判标志,0表示不加判,1表示加判,默认为0" json:"checkFlag" valid:"checkFlag"`
 	// 所属厂站号
 	// Required: true
 	StationMrid string `gorm:"column:station_mrid;not null;uniqueIndex:idx_t_scada_yk_station_mrid,priority:1;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
 	// 所属设备
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_yk_equipment_mrid,priority:1;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid *string `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_yk_equipment_mrid,priority:1;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 联动触发标志,是否触发联动,1触发,0不触发,缺省为0
-	JoinFlag sql.NullInt64 `gorm:"column:join_flag;comment:联动触发标志,是否触发联动,1触发,0不触发,缺省为0" json:"joinFlag" valid:"joinFlag"`
+	JoinFlag *int64 `gorm:"column:join_flag;comment:联动触发标志,是否触发联动,1触发,0不触发,缺省为0" json:"joinFlag" valid:"joinFlag"`
 	// 控制方式,1.选择遥控;2.直接遥控;3.双席遥控,默认为1
 	// Required: true
 	Model int32 `gorm:"column:model;not null;default:1;comment:控制方式,1.选择遥控;2.直接遥控;3.双席遥控,默认为1" json:"model" valid:"model"`
 	// 遥控类型,t_scada_yk_type(id)
-	Type sql.NullInt64 `gorm:"column:type;comment:遥控类型,t_scada_yk_type(id)" json:"type" valid:"type"`
+	Type *int64 `gorm:"column:type;comment:遥控类型,t_scada_yk_type(id)" json:"type" valid:"type"`
 	// 控1(合)允许操作条件
-	OnAllow sql.NullString `gorm:"column:on_allow;comment:控1(合)允许操作条件" json:"onAllow" valid:"onAllow"`
+	OnAllow *string `gorm:"column:on_allow;comment:控1(合)允许操作条件" json:"onAllow" valid:"onAllow"`
 	// 控0(分)允许操作条件
-	OffAllow sql.NullString `gorm:"column:off_allow;comment:控0(分)允许操作条件" json:"offAllow" valid:"offAllow"`
+	OffAllow *string `gorm:"column:off_allow;comment:控0(分)允许操作条件" json:"offAllow" valid:"offAllow"`
 	// 操作间隔限值
 	// Required: true
 	Delay int32 `gorm:"column:delay;not null;comment:操作间隔限值" json:"delay" valid:"delay"`
 	// 扩展
-	Extend sql.NullString `gorm:"column:extend;comment:扩展" json:"extend" valid:"extend"`
+	Extend *string `gorm:"column:extend;comment:扩展" json:"extend" valid:"extend"`
 	// 日统计存储标志,0:不统计,1:统计
-	StatisticsFlag sql.NullInt64 `gorm:"column:statistics_flag;comment:日统计存储标志,0:不统计,1:统计" json:"statisticsFlag" valid:"statisticsFlag"`
+	StatisticsFlag *int64 `gorm:"column:statistics_flag;comment:日统计存储标志,0:不统计,1:统计" json:"statisticsFlag" valid:"statisticsFlag"`
 	// 防误校验标志,0:不校验;1:校验
 	// Required: true
 	FwFlag int32 `gorm:"column:fw_flag;not null;comment:防误校验标志,0:不校验;1:校验" json:"fwFlag" valid:"fwFlag"`
 	// 0:采集;1:非采集
-	SourceType sql.NullInt64 `gorm:"column:source_type;comment:0:采集;1:非采集" json:"sourceType" valid:"sourceType"`
+	SourceType *int64 `gorm:"column:source_type;comment:0:采集;1:非采集" json:"sourceType" valid:"sourceType"`
 	// 索引值
-	ModelIndex sql.NullInt64 `gorm:"column:model_index;comment:索引值" json:"modelIndex" valid:"modelIndex"`
+	ModelIndex *int64 `gorm:"column:model_index;comment:索引值" json:"modelIndex" valid:"modelIndex"`
 	// 属性名
-	ProAttr sql.NullString `gorm:"column:pro_attr;comment:属性名" json:"proAttr" valid:"proAttr"`
+	ProAttr *string `gorm:"column:pro_attr;comment:属性名" json:"proAttr" valid:"proAttr"`
 	// 属性名称
-	ProAttrName sql.NullString `gorm:"column:pro_attr_name;comment:属性名称" json:"proAttrName" valid:"proAttrName"`
+	ProAttrName *string `gorm:"column:pro_attr_name;comment:属性名称" json:"proAttrName" valid:"proAttrName"`
 }
 
 // TableName TScadaYk's table name

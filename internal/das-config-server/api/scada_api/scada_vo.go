@@ -67,3 +67,61 @@ type YcPageVO struct {
 	FirstTag             string                     `json:"firstTag"`  // 一级标签
 	SecondTag            string                     `json:"secondTag"` // 二级标签
 }
+
+type YkPageVO struct {
+	Mrid                 string `json:"mrid" form:"mrid"`                                 // 唯一标识
+	Prefix               string `json:"prefix" form:"prefix"`                             // 前缀
+	Name                 string `json:"name" form:"name"`                                 // 点名
+	ModelIndex           int    `json:"modelIndex" form:"modelIndex"`                     // 顺序
+	ProAttr              string `json:"proAttr" form:"proAttr"`                           // 对应属性名
+	ProAttrName          string `json:"proAttrName" form:"proAttrName"`                   // 对应属性名文本
+	Description          string `json:"description" form:"description"`                   // 点描述
+	AssociateMridType    int    `json:"associateMridType" form:"associateMridType"`       // 关联点类型:t_base_mrid_type(id),默认值为1
+	AssociateMrid        string `json:"associateMrid" form:"associateMrid"`               // 关联点id
+	AssociateName        string `json:"associateName" form:"associateName"`               // 关联点名称
+	AssociatePrefix      string `json:"associatePrefix" form:"associatePrefix"`           // 关联点前缀
+	CheckFlag            int    `json:"checkFlag" form:"checkFlag"`                       // 控前控后加判标志,0表示不加判,1表示加判,默认为0
+	StationMrid          string `json:"stationMrid" form:"stationMrid"`                   // 所属厂站号
+	StationDescription   string `json:"stationDescription" form:"stationDescription"`     // 所属厂站
+	EquipmentMrid        string `json:"equipmentMrid" form:"equipmentMrid"`               // 关联设备
+	EquipmentName        string `json:"equipmentName" form:"equipmentName"`               // 所属设备名称
+	EquipmentPrefix      string `json:"equipmentPrefix" form:"equipmentPrefix"`           // 所属设备描述
+	EquipmentDescription string `json:"equipmentDescription" form:"equipmentDescription"` // 所属设备描述
+	JoinFlag             int    `json:"joinFlag" form:"joinFlag"`                         // 联动触发标志,是否触发联动,1触发,0不触发,缺省为0
+	Model                int    `json:"model" form:"model"`                               // 控制方式,1.选择遥控;2.直接遥控;3.双席遥控;默认为1
+	Type                 int    `json:"type" form:"type"`                                 // 遥控类型,t_scada_yk_type（id）,默认0
+	OnAllow              string `json:"onAllow" form:"onAllow"`                           // on（控1）允许操作条件
+	OffAllow             string `json:"offAllow" form:"offAllow"`                         // off（控0）允许操作条件
+	Delay                int    `json:"delay" form:"delay"`                               // 操作间隔限值,默认0
+	StatisticsFlag       int    `json:"statisticsFlag" form:"statisticsFlag"`             // 日统计存储标志
+	FwFlag               int    `json:"fwFlag" form:"fwFlag"`                             // 防误校验类型,0：不校验；1：校验
+	Extend               string `json:"extend" form:"extend"`                             // 扩展
+}
+
+type YkOffOnAllowVo struct {
+	OffAllow string `json:"offAllow" form:"offAllow"` // off（控0）允许操作条件
+	OnAllow  string `json:"onAllow" form:"onAllow"`   // on（控1）允许操作条件
+}
+
+type CalculationPageVO struct {
+	Mrid               string `json:"mrid" form:"mrid"`                             // 点ID
+	Name               string `json:"name" form:"name"`                             // 点名
+	Description        string `json:"description" form:"description"`               // 点描述
+	Expr               string `json:"expr" form:"expr"`                             // 表达式
+	MridType           *int   `json:"mridType" form:"mridType"`                     // 结果类型;1：数字量 2：模拟量
+	EvalType           int    `json:"evalType" form:"evalType"`                     // 计算类型;0:表达式;1:凝露点计算；默认0
+	Type               int    `json:"type" form:"type"`                             // 触发方式;0:周期.1:变化,默认0
+	Period             int    `json:"period" form:"period"`                         // 计算周期（秒）
+	StationMrid        string `json:"stationMrid" form:"stationMrid"`               // 关联厂站
+	StationDescription string `json:"stationDescription" form:"stationDescription"` // 关联厂站描述
+	EquipmentMrid      string `json:"equipmentMrid" form:"equipmentMrid"`           // 关联设备
+	// 👇 重点：加了 gorm 标签，强制映射数据库别名
+	EquipmentPrefix      string `json:"equipmentPrefix" gorm:"column:equipment_prefix"`
+	EquipmentName        string `json:"equipmentName" gorm:"column:equipment_name"`
+	EquipmentDescription string `json:"equipmentDescription" gorm:"column:equipment_description"`
+	EnableFlag           *int   `json:"enableFlag" form:"enableFlag"`   // 启用标志,0:不启动；1:启用,默认1
+	SavePeriod           int    `json:"savePeriod" form:"savePeriod"`   // 存盘间隔,单位分钟,为0表示不存盘
+	Delay                int    `json:"delay" form:"delay"`             // 延时判断时长单位：秒
+	Reset                int    `json:"reset" form:"reset"`             // 是否每日重置
+	ExtremeFlag          int    `json:"extremeFlag" form:"extremeFlag"` // 是否极值统计,0:不启动；1:启用,默认0
+}

@@ -46,7 +46,7 @@ func (s *scadaYcService) Update(context *gin.Context, yc tscadayc.TScadaYc) (boo
 		acqPoint.Name = yc.Name
 		acqPoint.Prefix = yc.Prefix
 		acqPoint.Description = yc.Description
-		_, _ = s.srv.AcqService().AcqYcService().UpdateAcqYx(context, acqPoint)
+		_, _ = s.srv.AcqService().AcqYcService().UpdateAcqYc(context, acqPoint)
 		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(context, yc.Mrid, scada_api.DEL.GetOperation(), scada_api.YC.GetKey(), scada_api.TABLE_YC.GetTableName())
 	}
 	return res, err
@@ -221,4 +221,7 @@ func (s *scadaYcService) FindByMridLists(context *gin.Context, mrids string) ([]
 	}
 	mridList := strings.Split(mrids, ",")
 	return s.repo.FindByMridLists(context, mridList)
+}
+func (s *scadaYcService) GetOneById(context *gin.Context, mrid string) (*tscadayc.TScadaYc, error) {
+	return s.repo.GetOneById(context, mrid)
 }

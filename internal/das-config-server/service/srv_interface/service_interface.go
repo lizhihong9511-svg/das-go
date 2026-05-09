@@ -35,6 +35,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeedertype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasemridtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
@@ -54,6 +55,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayctype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
@@ -92,6 +94,7 @@ type Service interface {
 	ScadaYxAlarmService() ScadaYxAlarmService
 	ScadaYcAlarmService() ScadaYcAlarmService
 	ScadaYcService() ScadaYcService
+	ScadaYkService() ScadaYkService
 	BaseScadaService() BaseScadaService
 	SubregionTypeService() SubregionTypeService
 	StationTypeService() StationTypeService
@@ -105,6 +108,7 @@ type Service interface {
 	AlarmCategoryConfigService() AlarmCategoryConfigService
 	SysSettingConfigService() SysSettingConfigService
 	MapInfoService() MapInfoService
+	MridTypeService() MridTypeService
 	RoleSubregionService() RoleSubregionService
 	BasicAlarmService() BasicAlarmService
 	HistoryAlarmService() HistoryAlarmService
@@ -236,6 +240,7 @@ type RadioAreaService interface {
 type CalculationService interface {
 	GetByMrids(set []string) ([]*tcalculation.TCalculation, error)
 	SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error)
+	SelectDigitalPage(context *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error)
 }
 
 // CalculationYcAlarmService 遥测告警计算服务接口
@@ -484,6 +489,11 @@ type MapInfoService interface {
 	List(context *gin.Context) ([]*tmapinfo.TMapInfo, error)
 }
 
+// MrIdTypeService Mrid类型服务接口
+type MridTypeService interface {
+	List(context *gin.Context) ([]*tbasemridtype.TBaseMridType, error)
+}
+
 // ScadaYxService 遥信服务接口
 type ScadaYxService interface {
 	Add(context *gin.Context, yx tscadayx.TScadaYx) (bool, error)
@@ -494,6 +504,7 @@ type ScadaYxService interface {
 	Page(context *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YxPageVO, int, error)
 	FindByMrid(context *gin.Context, mrids string) (*scada_api.YxPageVO, error)
 	QueryList(context *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
+	GetOneById(context *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
 }
 
 type ScadaYxAlarmService interface {
@@ -522,6 +533,18 @@ type ScadaYcService interface {
 	Page(context *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YcPageVO, int, error)
 	FindByMrid(context *gin.Context, mrid string) (*scada_api.YcPageVO, error)
 	FindByMridLists(context *gin.Context, mrids string) ([]*tscadayc.TScadaYc, error)
+	GetOneById(context *gin.Context, mrid string) (*tscadayc.TScadaYc, error)
+}
+
+type ScadaYkService interface {
+	Add(context *gin.Context, yk tscadayk.TScadaYk) (bool, error)
+	Update(context *gin.Context, yk tscadayk.TScadaYk) (bool, error)
+	BatchUpdateDeploy(context *gin.Context, dto scada_api.BatchUpdateYkDTO) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, int, error)
+	FindByMrid(context *gin.Context, mrid string) (*scada_api.YkPageVO, error)
+	GetOffOnAllowDesc(context *gin.Context, offAllow string, onAllow string) (scada_api.YkOffOnAllowVo, error)
 }
 
 type BaseScadaService interface {

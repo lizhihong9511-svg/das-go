@@ -13,6 +13,7 @@ type AcqFactory interface {
 	WithTransaction(func(AcqFactory) error) error
 	AcqYxRepository() AcqYxRepository
 	AcqYcRepository() AcqYcRepository
+	AcqYkRepository() AcqYkRepository
 	AcqRtuRepository() AcqRtuRepository
 	AcqSysTableRepository() AcqSysTableRepository
 }

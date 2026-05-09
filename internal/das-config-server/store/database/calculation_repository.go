@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -107,4 +109,55 @@ func (r *calculationRepository) PageQuery(c context.Context, page *int64, rows *
 		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
 	}
 	return calculations, int(total), nil
+}
+func (r *calculationRepository) SelectDigitalPage(c *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error) {
+	db := r.db.WithContext(c).Table("t_calculation AS calculation").
+		Select("calculation.*, equipment.prefix AS equipment_prefix, equipment.name AS equipment_name, equipment.description AS equipment_description").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON calculation.equipment_mrid = equipment.mrid")
+
+	if dto.StationMrid != "" {
+		db = db.Where("calculation.station_mrid = ?", dto.StationMrid)
+	}
+	if dto.EvalTypes != nil && len(dto.EvalTypes) > 0 {
+		var evalTypes []int32
+		for _, evalType := range dto.EvalTypes {
+			if evalType != nil {
+				evalTypes = append(evalTypes, *evalType)
+			}
+		}
+		if len(evalTypes) > 0 {
+			db = db.Where("calculation.eval_type IN ?", evalTypes)
+		}
+	}
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		db = db.Where("(calculation.name LIKE ?  OR calculation.description LIKE ? )", keyword, keyword)
+	}
+	if dto.EquipmentMridList != nil && len(dto.EquipmentMridList) > 0 {
+		db = db.Where("equipment.mrid IN ?", dto.EquipmentMridList)
+	}
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	page := int64(1)
+	rows := int64(10)
+	if dto.Page != nil && *dto.Page > 0 {
+		page = *dto.Page
+	}
+	if dto.Rows != nil && *dto.Rows > 0 {
+		rows = *dto.Rows
+	}
+	offset := (page - 1) * rows
+
+	var results []*scada_api.CalculationPageVO
+	if err := db.Order("calculation.mrid ASC").
+		Limit(int(rows)).
+		Offset(int(offset)).
+		Scan(&results).Error; err != nil {
+		return nil, 0, err
+	}
+
+	return results, int(total), nil
 }

@@ -308,3 +308,10 @@ func (r *scadaYxRepository) PageQuery(ctx context.Context, page int, rows int, s
 
 	return yxPageVos, int(total), nil
 }
+func (r *scadaYxRepository) GetOneById(c *gin.Context, mrid string) (*tscadayx.TScadaYx, error) {
+	var result *tscadayx.TScadaYx
+	if err := r.db.WithContext(c).Table("t_scada_yx").Where("mrid = ?", mrid).Find(&result).Error; err != nil {
+		return result, err
+	}
+	return result, nil
+}
