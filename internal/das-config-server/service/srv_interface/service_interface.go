@@ -16,6 +16,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/station"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/event"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
@@ -740,4 +741,8 @@ type ConfigVersionDb0Service interface {
 	// SetCron 重新设置定时器的cron表达式
 	// 参数 cron: 表达式
 	SetCron(cron string)
+
+	// Subscribe 订阅配置版本变化事件
+	// 参数 handler: 事件处理器
+	Subscribe(handler event.ConfigVersionEventHandler)
 }
