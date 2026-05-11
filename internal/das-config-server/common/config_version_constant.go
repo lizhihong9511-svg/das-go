@@ -17,3 +17,9 @@ const (
 	// CONFIG_VERSION_CACHE_KEY 缓存中所有配置版本实体类的key
 	CONFIG_VERSION_CACHE_KEY = "configversion"
 )
+
+// 历史告警命令码
+const (
+	// 更新历史告警确认信息
+	CODE_UPDATE_HISTORY_ALARM_ACK = "updateHistoryAlarmAck"
+)

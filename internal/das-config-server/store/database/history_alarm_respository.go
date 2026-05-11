@@ -1584,3 +1584,20 @@ func (r *historyAlarmRepository) getLevelName(ctx context.Context, level int, re
 	name, _ := redisClient.Client.HGet(ctx, key, "name").Result()
 	return name
 }
+
+// SaveOrUpdate 保存或更新历史告警
+func (r *historyAlarmRepository) SaveOrUpdate(c context.Context, historyAlarm *t_history_alarm.THistoryAlarm) (bool, error) {
+	if historyAlarm == nil {
+		return false, fmt.Errorf("historyAlarm不能为nil")
+	}
+
+	// 使用GORM的Save方法，根据主键存在则更新，不存在则插入
+	result := r.db.WithContext(c).Save(historyAlarm)
+	if result.Error != nil {
+		log.Errorf("保存或更新历史告警失败: %v, error: %v", historyAlarm, result.Error)
+		return false, result.Error
+	}
+
+	log.Infof("保存或更新历史告警成功, id=%d, mrid=%s", historyAlarm.Id, historyAlarm.Mrid)
+	return true, nil
+}

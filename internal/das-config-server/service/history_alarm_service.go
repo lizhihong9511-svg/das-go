@@ -1,20 +1,29 @@
 package service
 
 import (
+	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 )
 
 type historyAlarmService struct {
-	repo store.HistoryAlarmRepository
+	repo        store.HistoryAlarmRepository
+	sendMQUtil  *utils.SendMQUtil
+	idGenerator *utils.Snowflake53Generator
 }
 
 func newHistoryAlarmService(srv srv_interface.Service) srv_interface.HistoryAlarmService {
 	return &historyAlarmService{
-		repo: srv.Store().HistoryAlarmRepository(),
+		repo:        srv.Store().HistoryAlarmRepository(),
+		sendMQUtil:  utils.NewSendMQUtil(),
+		idGenerator: utils.NewSnowflake53Generator(1),
 	}
 }
 
@@ -114,4 +123,105 @@ func (s *historyAlarmService) GetRealTimeAlarmByMridList(c *gin.Context, mridLis
 // QueryHistoryAlarmByDeviceMridEx 根据设备MRID列表分页查询历史告警(重载方法)
 func (s *historyAlarmService) QueryHistoryAlarmByDeviceMridEx(c *gin.Context, objectPage interface{}, deviceMridList []string) ([]*t_history_alarm.THistoryAlarm, int64, error) {
 	return s.repo.QueryHistoryAlarmByDeviceMridEx(c, objectPage, deviceMridList)
+}
+
+// SendSaveHistoryAlarm 发送历史告警消息
+// 对应Java: sendSaveHistoryAlarm
+func (s *historyAlarmService) SendSaveHistoryAlarm(alarmData *alarm_mq.AlarmData) {
+	if alarmData == nil {
+		log.Error("sendSaveHistoryAlarm param is null")
+		return
+	}
+
+	// 将AlarmData转换为THistoryAlarm实体
+	historyAlarm := &t_history_alarm.THistoryAlarm{
+		Type:           alarmData.AlarmType,
+		MridType:       alarmData.MridType,
+		MeasureType:    alarmData.MeasureType,
+		Mrid:           alarmData.Mrid,
+		Time:           alarmData.Time,
+		Content:        alarmData.Desc,
+		AckFlag:        alarmData.AckFlag,
+		AckUser:        alarmData.AckUser,
+		AckTime:        alarmData.AckTime,
+		Level:          alarmData.AlarmLevel,
+		StationMrid:    alarmData.StationMrid,
+		Value:          alarmData.AlarmValue,
+		State:          alarmData.AlarmState,
+		Extend:         alarmData.Extend,
+		EquipmentMrid:  alarmData.EquipmentMrid,
+		ProfessionType: alarmData.ProfessionType,
+		// 20240620添加
+		AreaMrid:      alarmData.AreaMrid,
+		RegionMrid:    alarmData.RegionMrid,
+		SubregionMrid: alarmData.SubregionMrid,
+		// 20241021添加
+		FeederMrid:    alarmData.FeederMrid,
+		RadioAreaMrid: alarmData.RadioAreaMrid,
+		EquipmentName: alarmData.EquipmentName,
+		AlarmCategory: alarmData.AlarmCategory,
+	}
+
+	// 生成唯一ID
+	id, err := s.idGenerator.NextID()
+	if err != nil {
+		log.Errorf("生成历史告警ID失败: %v", err)
+		return
+	}
+	historyAlarm.Id = id
+
+	// 保存或更新历史告警
+	ctx := context.Background()
+	res, err := s.repo.SaveOrUpdate(ctx, historyAlarm)
+	if err != nil || !res {
+		log.Errorf("告警记录入库失败: %v", historyAlarm)
+	}
+}
+
+// SendUpdateHistoryAlarmMqReqInfo 发送更新历史告警确认信息到MQ
+// 对应Java: sendUpdateHistoryAlarmMqReqInfo
+func (s *historyAlarmService) SendUpdateHistoryAlarmMqReqInfo(alarmMessageOperatorInfo *alarm_mq.AlarmMessageOperatorInfo) {
+	if alarmMessageOperatorInfo == nil || alarmMessageOperatorInfo.Data == nil {
+		log.Error("sendUpdateHistoryAlarmMqReqInfo param is null")
+		return
+	}
+
+	// 安全获取操作时间和操作人
+	operatTime := alarmMessageOperatorInfo.Data.Time
+	operator := alarmMessageOperatorInfo.Data.Operator
+
+	// 获取操作数据列表
+	operatorDataList := alarmMessageOperatorInfo.Data.OperatorList
+	if operatorDataList == nil {
+		operatorDataList = []*alarm_mq.OperatorData{}
+	}
+
+	// 构建历史告警列表
+	historyAlarmList := make([]*t_history_alarm.THistoryAlarm, 0, len(operatorDataList))
+	for _, operatorData := range operatorDataList {
+		if operatorData == nil {
+			continue
+		}
+
+		historyAlarm := &t_history_alarm.THistoryAlarm{
+			AckFlag:       1,
+			AckUser:       operator,
+			AckTime:       operatTime,
+			Mrid:          operatorData.Mrid,
+			MridType:      operatorData.MridType,
+			Time:          operatorData.Time,
+			RegionMrid:    operatorData.RegionMrid,
+			SubregionMrid: operatorData.SubregionMrid,
+		}
+		historyAlarmList = append(historyAlarmList, historyAlarm)
+	}
+
+	// 构建MQ请求信息
+	historyAlarmMqReqInfo := &alarm_mq.HistoryAlarmMqReqInfo{
+		Code: common.CODE_UPDATE_HISTORY_ALARM_ACK,
+		Data: historyAlarmList,
+	}
+
+	// 发送到MQ
+	s.sendMQUtil.SendToMQ(historyAlarmMqReqInfo, common.HISTORY_ALARM, alarmMessageOperatorInfo)
 }

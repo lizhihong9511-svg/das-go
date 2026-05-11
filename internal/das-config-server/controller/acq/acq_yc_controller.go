@@ -34,7 +34,7 @@ func InstallAcqYcRouter(router *gin.Engine) {
 	g.POST("/add", acqYxCtrl.Add)
 	g.POST("/batchAdd", acqYxCtrl.BatchAdd)
 	g.POST("/update", acqYxCtrl.Update)
-	g.POST("/updateAcqYx", acqYxCtrl.UpdateAcqYx)
+	g.POST("/updateAcqYc", acqYxCtrl.UpdateAcqYc)
 	g.POST("/batchUpdateListAcqPointPrefix", acqYxCtrl.BatchUpdateListAcqPointPrefix)
 	g.POST("/batchUpdatePrefix", acqYxCtrl.BatchUpdatePrefix)
 	g.PATCH("/updatePrefix", acqYxCtrl.UpdatePrefix)
@@ -107,13 +107,13 @@ func (ctrl AcqYcController) Update(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
-func (ctrl AcqYcController) UpdateAcqYx(context *gin.Context) {
+func (ctrl AcqYcController) UpdateAcqYc(context *gin.Context) {
 	var acqPoint acq.AcqPoint
 	if err := context.ShouldBindBodyWithJSON(&acqPoint); err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	res, err := ctrl.acqYcService.UpdateAcqYx(context, acqPoint)
+	res, err := ctrl.acqYcService.UpdateAcqYc(context, acqPoint)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

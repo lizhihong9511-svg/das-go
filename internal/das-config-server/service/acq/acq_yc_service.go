@@ -204,7 +204,7 @@ func (s acqYcService) Update(context *gin.Context, yc tacqyc.TacqYc) (bool, erro
 	}
 	return res, nil
 }
-func (s acqYcService) UpdateAcqYx(context *gin.Context, point acq.AcqPoint) (bool, error) {
+func (s acqYcService) UpdateAcqYc(context *gin.Context, point acq.AcqPoint) (bool, error) {
 	acqYc := &tacqyc.TacqYc{}
 	acqHave, _ := s.repo.GetOneById(context, point.Mrid)
 	acqYc.Mrid = point.Mrid

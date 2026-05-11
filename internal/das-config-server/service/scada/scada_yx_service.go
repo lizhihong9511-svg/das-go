@@ -235,3 +235,6 @@ func (s *scadaYxService) QueryList(context *gin.Context, mrid string, typeNew in
 	}
 	return yxPageVoList, nil
 }
+func (s *scadaYxService) GetOneById(context *gin.Context, mrid string) (*tscadayx.TScadaYx, error) {
+	return s.repo.GetOneById(context, mrid)
+}

@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyx"
 	"github.com/gin-gonic/gin"
 )
@@ -48,6 +49,25 @@ type AcqYcRepository interface {
 	ListByRtuIds(context *gin.Context, mrid []*string, keyword string) ([]tacqyc.TacqYc, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqyc.TacqYc) (string, error)
 	GetOneByRtu(context *gin.Context, mrid string, no int32) (*tacqyc.TacqYc, error)
+}
+
+type AcqYkRepository interface {
+	GetOneById(context *gin.Context, mrid string) (*tacqyk.TacqYk, error)
+	Update(context *gin.Context, yk tacqyk.TacqYk) (bool, error)
+	BatchUpdateListAcqPointPrefix(context *gin.Context, points []acq.AcqPoint) (bool, error)
+	NextPointNo(context *gin.Context, mrid string) (int32, error)
+	Add(context *gin.Context, yk tacqyk.TacqYk) (bool, error)
+	ListByMrids(context *gin.Context, list []string) ([]*tacqyk.TacqYk, error)
+	BatchAdd(context *gin.Context, batch []*tacqyk.TacqYk) (bool, error)
+	BatchUpdate(context *gin.Context, batch []*tacqyk.TacqYk) (bool, error)
+	BatchUpdatePrefix(context *gin.Context, list []tacqyk.TacqYk) (bool, error)
+	UpdatePrefix(context *gin.Context, list []tacqyk.TacqYk) (int, error)
+	CascadeDelete(context *gin.Context, mrid string, no string) (bool, error)
+	BatchDeleteByIds(context *gin.Context, list []string) (bool, error)
+	GetListLeftLike(context *gin.Context, mrid string) ([]*tacqyk.TacqYk, error)
+	Page(context *gin.Context, list []*string, page *int64, rows *int64, keyword string) ([]tacqyk.TacqYk, int64, error)
+	ListByRtuIds(context *gin.Context, list []*string, keyword string) ([]tacqyk.TacqYk, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqyk.TacqYk) (string, error)
 }
 
 type AcqRtuRepository interface {

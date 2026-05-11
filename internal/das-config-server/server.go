@@ -8,6 +8,9 @@ package das_config_server
 import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/config"
+	"git.utapp.cn/das-go/internal/das-config-server/listener"
+	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
@@ -71,6 +74,9 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 	log.Info("加载路由和中间件...")
 	initRouter(s.genericAPIServer.Engine)
 
+	// 初始化配置版本监听器
+	initConfigVersionListener()
+
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
 		datasource.GetDataSourceManager().CloseAll()
@@ -85,6 +91,29 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 	}))
 
 	return preparedAPIServer{s}
+}
+
+// initConfigVersionListener 初始化配置版本监听器
+func initConfigVersionListener() {
+	log.Info("初始化配置版本监听器...")
+
+	// 获取服务实例
+	srv := service.NewService()
+
+	// 创建配置版本监听器
+	configVersionListener := listener.NewConfigVersionListener(
+		srv.ConfigVersionDb0Service(),
+		utils.GlobalCache,
+	)
+
+	// 订阅配置版本变化事件
+	// 将监听器的ConfigListener方法注册为事件处理器
+	srv.ConfigVersionDb0Service().Subscribe(configVersionListener.ConfigListener)
+
+	// 初始化监听器（设置关注的表名列表和cron表达式）
+	configVersionListener.Init()
+
+	log.Info("配置版本监听器初始化完成")
 }
 
 func (s preparedAPIServer) Run() error {

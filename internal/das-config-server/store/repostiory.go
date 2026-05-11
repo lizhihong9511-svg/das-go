@@ -24,6 +24,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayktype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
@@ -205,6 +206,7 @@ type CalculationRepository interface {
 	SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error)
 	List(c context.Context, keyword string, stationMrid string, equipmentMrid string) ([]*tcalculation.TCalculation, error)
 	PageQuery(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error)
+	SelectDigitalPage(c *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error)
 }
 
 type CalculationYcAlarmRepository interface {
@@ -429,6 +431,7 @@ type ScadaYxRepository interface {
 	QueryList(c *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
 	ListQuery(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error)
 	PageQuery(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error)
+	GetOneById(c *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
 }
 
 type ScadaYxAlarmRepository interface {
@@ -451,6 +454,7 @@ type ScadaYcRepository interface {
 	Page(c *gin.Context, dto scada_api.ScadaYxPageQueryDTO) ([]*scada_api.YcPageVO, int, error)
 	FindByMrid(c *gin.Context, mrid string) (*scada_api.YcPageVO, error)
 	FindByMridLists(c *gin.Context, list []string) ([]*tscadayc.TScadaYc, error)
+	GetOneById(c *gin.Context, mrid string) (*tscadayc.TScadaYc, error)
 }
 
 type ScadaYcAlarmRepository interface {
@@ -462,6 +466,16 @@ type ScadaYcAlarmRepository interface {
 	Delete(c *gin.Context, mrid string) (bool, error)
 	BatchDelete(c *gin.Context, list []string) (bool, error)
 	GetById(c *gin.Context, mrid string) (*tscadaycalarm.TScadaYcAlarm, error)
+}
+
+type ScadaYkRepository interface {
+	Add(c *gin.Context, yk tscadayk.TScadaYk) (bool, error)
+	Update(c *gin.Context, yk tscadayk.TScadaYk) (bool, error)
+	UpdateByMrids(c *gin.Context, dto scada_api.BatchUpdateYkDTO) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, int, error)
+	FindByMrid(c *gin.Context, mrid string) (*scada_api.YkPageVO, error)
 }
 
 type SysTableRepository interface {
@@ -510,6 +524,8 @@ type HistoryAlarmRepository interface {
 	GetRealTimeAlarmByMridList(c *gin.Context, mridList []string) ([]*t_history_alarm.THistoryAlarm, error)
 	// QueryHistoryAlarmByDeviceMridEx 根据设备MRID列表分页查询历史告警(重载方法)
 	QueryHistoryAlarmByDeviceMridEx(c *gin.Context, objectPage interface{}, deviceMridList []string) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// SaveOrUpdate 保存或更新历史告警
+	SaveOrUpdate(c context.Context, historyAlarm *t_history_alarm.THistoryAlarm) (bool, error)
 }
 
 type RingAlarmRepository interface {
