@@ -105,6 +105,124 @@ func HPipGetData(ctx context.Context, client *redis.Client, keys []string) ([]in
 	return results, nil
 }
 
+// PipGetData2Map 批量获取String类型Value并转换为Map
+// 对应Java的 pipGetData2Map 方法
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 keys: Redis键集合
+// 返回: key->value的Map
+func PipGetData2Map(ctx context.Context, client *redis.Client, keys []string) (map[string]string, error) {
+	if len(keys) == 0 {
+		return make(map[string]string), nil
+	}
+
+	startTime := time.Now()
+	log.Debugf("PipGetData2Map 开始执行, keys数量: %d", len(keys))
+
+	resultMap := make(map[string]string)
+
+	// 分批次处理（避免单次操作量过大）
+	const SPLIT_COUNT = 500
+	batchKeysList := splitSlice(keys, SPLIT_COUNT)
+
+	for _, batchKeys := range batchKeysList {
+		// 使用管道批量获取Value
+		batchValues, err := PipGetData(ctx, client, batchKeys)
+		if err != nil {
+			log.Errorf("PipGetData批量获取失败: %v", err)
+			continue
+		}
+
+		// 将结果绑定到Key，并合并到Map
+		for i, key := range batchKeys {
+			if i >= len(batchValues) {
+				break
+			}
+
+			valueObj := batchValues[i]
+			if valueObj == nil {
+				log.Debugf("Key %s 不存在或值为 Null", key)
+				continue
+			}
+
+			// 处理不同类型的值
+			switch v := valueObj.(type) {
+			case string:
+				if v != "" {
+					resultMap[key] = v
+				}
+			case []byte:
+				value := string(v)
+				if value != "" {
+					resultMap[key] = value
+				}
+			default:
+				// 尝试转换为string
+				value := fmt.Sprintf("%v", v)
+				if value != "" {
+					resultMap[key] = value
+				}
+				log.Warnf("Key %s 的Value类型异常，实际类型: %T", key, valueObj)
+			}
+		}
+	}
+
+	elapsed := time.Since(startTime)
+	log.Debugf("PipGetData2Map 执行完成, 耗时: %v, 返回数据量: %d", elapsed, len(resultMap))
+
+	return resultMap, nil
+}
+
+// PipGetData 使用Pipeline批量获取Redis String数据（单批）
+// 对应Java的 pipGetData 方法
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 keys: Redis键集合
+// 返回: 每个key对应的Value列表
+func PipGetData(ctx context.Context, client *redis.Client, keys []string) ([]interface{}, error) {
+	if len(keys) == 0 {
+		return []interface{}{}, nil
+	}
+
+	startTime := time.Now()
+	log.Debugf("PipGetData 开始执行, keys数量: %d", len(keys))
+
+	// 使用Pipeline批量执行GET
+	pipe := client.Pipeline()
+	cmds := make([]*redis.StringCmd, len(keys))
+
+	for i, key := range keys {
+		cmds[i] = pipe.Get(ctx, key)
+	}
+
+	_, err := pipe.Exec(ctx)
+	if err != nil && err != redis.Nil {
+		// redis.Nil表示部分key不存在，这不算错误
+		if err != redis.Nil {
+			return nil, err
+		}
+	}
+
+	// 提取结果
+	results := make([]interface{}, len(keys))
+	for i, cmd := range cmds {
+		val, err := cmd.Result()
+		if err == nil {
+			results[i] = val
+		} else if err == redis.Nil {
+			results[i] = nil
+		} else {
+			log.Errorf("获取key %s 失败: %v", keys[i], err)
+			results[i] = nil
+		}
+	}
+
+	elapsed := time.Since(startTime)
+	log.Debugf("PipGetData 执行完成, 耗时: %v", elapsed)
+
+	return results, nil
+}
+
 // splitSlice 将切片分批
 func splitSlice(slice []string, batchSize int) [][]string {
 	if len(slice) == 0 {

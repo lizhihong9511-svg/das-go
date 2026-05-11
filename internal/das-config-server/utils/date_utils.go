@@ -307,3 +307,22 @@ func DateFormatTimestamp(timestamp int64) string {
 	t := time.Unix(sec, nsec)
 	return t.Format("2006-01-02 15:04:05")
 }
+
+// IsLegalDateTime 校验时间字符串格式是否正确
+// 参数 dateString: 待校验的日期时间字符串
+// 返回: 是否合法
+func IsLegalDateTime(dateString string) bool {
+	if dateString == "" {
+		return false
+	}
+
+	// 使用严格模式解析时间
+	_, err := time.Parse(NORM_DATETIME_PATTERN, dateString)
+	return err == nil
+}
+
+// 时间格式常量
+const (
+	// NORM_DATETIME_PATTERN 标准日期时间格式：yyyy-MM-dd HH:mm:ss
+	NORM_DATETIME_PATTERN = "2006-01-02 15:04:05"
+)

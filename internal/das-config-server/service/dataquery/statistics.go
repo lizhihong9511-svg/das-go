@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
@@ -13,6 +14,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"sort"
+	"strconv"
 )
 
 // statisticsService 统计数据服务实现
@@ -162,89 +164,273 @@ func (s *statisticsService) GetConvergeData(ctx context.Context, ids []string) (
 	return list, nil
 }
 
-// PhotovoltaicList 通过区域mrid获取光伏数据-配网
-func (s *statisticsService) PhotovoltaicList(ctx context.Context, regionMrid string) ([]*dataquery_api.PhotovoltaicVO, error) {
-	// TODO: 实现业务逻辑
-	return nil, nil
-}
+// 更简洁的Go风格（功能等价）
+func getPage[T any](list []*T, pageNum, pageSize int) []*T {
+	if pageNum < 1 || pageSize < 1 || list == nil {
+		return []*T{}
+	}
 
-// PhotovoltaicPage 分页获取光伏数据-配网
-func (s *statisticsService) PhotovoltaicPage(ctx context.Context, pageNum, pageSize, regionMrid string) ([]*dataquery_api.PhotovoltaicVO, int64, error) {
-	// TODO: 实现业务逻辑
-	return nil, 0, nil
-}
+	offset := (pageNum - 1) * pageSize
+	if offset >= len(list) {
+		return []*T{}
+	}
 
-// PhotovoltaicStationInfo 查询光伏用户电站运行信息
-func (s *statisticsService) PhotovoltaicStationInfo(ctx context.Context, userMrid string) (*dataquery_api.PhotovoltaicStationVO, error) {
-	// TODO: 实现业务逻辑
-	return nil, nil
+	endIndex := offset + pageSize
+	if endIndex > len(list) {
+		endIndex = len(list)
+	}
+
+	// 使用切片拷贝，避免修改原数据
+	result := make([]*T, endIndex-offset)
+	copy(result, list[offset:endIndex])
+
+	return result
 }
 
 // EnergyStorageList 通过区域mrid获取储能数据-配网
 func (s *statisticsService) EnergyStorageList(ctx context.Context, regionMrid string) (*dataquery_api.EnergyStorageVO, error) {
 	// TODO: 实现业务逻辑
+	panic("implement me")
 	return nil, nil
 }
 
 // EnergyStoragePage 分页获取储能数据-配网
 func (s *statisticsService) EnergyStoragePage(ctx context.Context, pageNum, pageSize, regionMrid string) (*dataquery_api.EnergyStorageVO, int64, error) {
 	// TODO: 实现业务逻辑
+	panic("implement me")
 	return nil, 0, nil
 }
 
 // EnergyStorageInfo 查询储能用户电站运行信息
 func (s *statisticsService) EnergyStorageInfo(ctx context.Context, userMrid string) (*dataquery_api.EnergyStorageUserVO, error) {
 	// TODO: 实现业务逻辑
+	panic("implement me")
 	return nil, nil
 }
 
 // ChargingList 通过用户mrid获取充电桩数据-配网
 func (s *statisticsService) ChargingList(ctx context.Context, userMrid string) (*dataquery_api.ChargingVO, error) {
 	// TODO: 实现业务逻辑
+	panic("implement me")
 	return nil, nil
 }
 
 // ChargingPowerLine 充电桩功率曲线查询-配网
 func (s *statisticsService) ChargingPowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error) {
 	// TODO: 实现业务逻辑
+	panic("implement me")
 	return nil, nil
 }
 
 // UserPowerLine 用户功率曲线查询-配网
 func (s *statisticsService) UserPowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error) {
-	// TODO: 实现业务逻辑
-	return nil, nil
+
+	// 3. 查询台区下的光储充等设备
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "name").
+		Where("electricity_user_mrid = ?", mrid)
+
+	if err := query.Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	if len(equipmentList) == 0 {
+		return []*dataquery_api.HistoryRecordData{}, nil
+	}
+
+	// 4. 构建MRID列表（充电功率、总有功、储能功率）
+	mridList := make([]string, 0, len(equipmentList)*3)
+	for _, equipment := range equipmentList {
+		mridList = append(mridList, equipment.Mrid+":ChaW")    // 充电功率
+		mridList = append(mridList, equipment.Mrid+":TotW")    // 总有功
+		mridList = append(mridList, equipment.Mrid+":TotW_SE") // 储能功率
+	}
+
+	// 5. 查询历史数据
+	historyYc, err := s.historyService.GetHistoryRecordVoList(ctx, mridList, beginTime, endTime)
+	if err != nil {
+		return nil, err
+	}
+
+	// 6. 合并所有历史数据
+	data := make([]*dataquery_api.HistoryRecordData, 0)
+	for _, vo := range historyYc {
+		data = append(data, vo.Data...)
+	}
+
+	// 7. 按时间戳合并相同时间点的数据
+	result := s.merge(data)
+
+	// 8. 按时间排序
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].Time < result[j].Time
+	})
+
+	return result, nil
 }
 
 // StoragePowerLine 储能充放电功率曲线查询-配网
 func (s *statisticsService) StoragePowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error) {
 	// TODO: 实现业务逻辑
-	return nil, nil
-}
-
-// PhotovoltaicLine 光伏功率曲线查询-配网
-func (s *statisticsService) PhotovoltaicLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error) {
-	// TODO: 实现业务逻辑
+	panic("implement me")
 	return nil, nil
 }
 
 // PhotovoltaicRadioLine 光伏台区功率曲线查询-配网
 func (s *statisticsService) PhotovoltaicRadioLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error) {
 	// TODO: 实现业务逻辑
+	panic("implement me")
 	return nil, nil
 }
 
 // TransformerPowerLine 配变功率曲线查询-配网
 func (s *statisticsService) TransformerPowerLine(ctx context.Context, beginTime, endTime, lineId string) ([]*dataquery_api.HistoryRecordData, error) {
 	// TODO: 实现业务逻辑
+	panic("implement me")
 	return nil, nil
 }
 
 // PowerLineByCondition 按条件查询功率曲线-配网
-func (s *statisticsService) PowerLineByCondition(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid, typeParam string) ([]*dataquery_api.HistoryRecordData, error) {
-	// TODO: 实现业务逻辑
-	return nil, nil
+// 参数 beginTime: 开始时间（格式：yyyy-MM-dd HH:mm:ss）
+// 参数 endTime: 结束时间（格式：yyyy-MM-dd HH:mm:ss）
+// 参数 subregionMrid: 子区域MRID
+// 参数 stationMrid: 厂站MRID
+// 参数 feederMrid: 馈线MRID
+// 参数 radioAreaMrid: 台区MRID
+// 参数 equipmentType: 设备类型枚举
+// 返回: 按时间排序的功率历史数据
+func (s *statisticsService) PowerLineByCondition(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid string, equipmentType equipment_type_enum.EquipmentTypeEnum) ([]*dataquery_api.HistoryRecordData, error) {
+	result := make([]*dataquery_api.HistoryRecordData, 0)
+
+	// 如果设备类型为空，返回空结果
+	if equipmentType == "" {
+		return result, nil
+	}
+
+	// 1. 根据设备类型确定Redis键后缀和查询逻辑
+	var key string
+	var mrids []string
+
+	if equipmentType != equipment_type_enum.NORMAL_LOAD {
+		// 非负荷类型：查询设备
+		switch equipmentType {
+		case equipment_type_enum.STORAGE:
+			key = ":TotW_SE" // 储能
+		case equipment_type_enum.CHARGING:
+			key = ":ChaW" // 充电枪
+		case equipment_type_enum.WIND:
+			key = ":Out_W_Fan" // 风机
+		default:
+			key = ":TotW" // 默认（光伏等）
+		}
+
+		// 构建设备查询条件
+		query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+			Model(&tbaseequipment.TBaseEquipment{}).
+			Select("mrid")
+
+		if subregionMrid != "" {
+			query = query.Where("subregion_mrid = ?", subregionMrid)
+		}
+		if stationMrid != "" {
+			query = query.Where("station_mrid = ?", stationMrid)
+		}
+		if feederMrid != "" {
+			query = query.Where("feeder_mrid = ?", feederMrid)
+		}
+		if radioAreaMrid != "" {
+			query = query.Where("radio_area_mrid = ?", radioAreaMrid)
+		}
+
+		// 添加设备类型条件
+		query = query.Where("equipment_type = ?", equipmentType.GetEquipmentTypeLabel())
+
+		// 查询设备
+		var equipmentList []*tbaseequipment.TBaseEquipment
+		if err := query.Find(&equipmentList).Error; err != nil {
+			return nil, err
+		}
+
+		if len(equipmentList) == 0 {
+			return result, nil
+		}
+
+		// 提取mrid列表
+		mrids = make([]string, 0, len(equipmentList))
+		for _, equipment := range equipmentList {
+			mrids = append(mrids, equipment.Mrid)
+		}
+
+	} else {
+		// 负荷类型：查询台区
+		key = ":loadPac"
+
+		// 构建台区查询条件
+		query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+			Model(&tbaseradioarea.TBaseRadioArea{}).
+			Select("mrid")
+
+		if subregionMrid != "" {
+			query = query.Where("subregion_mrid = ?", subregionMrid)
+		}
+		if stationMrid != "" {
+			query = query.Where("station_mrid = ?", stationMrid)
+		}
+		if feederMrid != "" {
+			query = query.Where("feeder_mrid = ?", feederMrid)
+		}
+		if radioAreaMrid != "" {
+			query = query.Where("mrid = ?", radioAreaMrid)
+		}
+
+		// 查询台区
+		var radioAreaList []*tbaseradioarea.TBaseRadioArea
+		if err := query.Find(&radioAreaList).Error; err != nil {
+			return nil, err
+		}
+
+		if len(radioAreaList) == 0 {
+			return result, nil
+		}
+
+		// 提取mrid列表
+		mrids = make([]string, 0, len(radioAreaList))
+		for _, area := range radioAreaList {
+			mrids = append(mrids, area.Mrid)
+		}
+	}
+
+	// 2. 构建完整的Redis键列表（mrid + key后缀）
+	mridList := make([]string, 0, len(mrids))
+	for _, mrid := range mrids {
+		mridList = append(mridList, mrid+key)
+	}
+
+	// 3. 查询历史数据
+	historyYc, err := s.historyService.GetHistoryRecordVoList(ctx, mridList, beginTime, endTime)
+	if err != nil {
+		return nil, err
+	}
+
+	// 4. 合并所有历史数据
+	data := make([]*dataquery_api.HistoryRecordData, 0)
+	for _, vo := range historyYc {
+		data = append(data, vo.Data...)
+	}
+
+	// 5. 按时间戳合并相同时间点的数据
+	result = s.merge(data)
+
+	// 6. 按时间排序
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].Time < result[j].Time
+	})
+
+	return result, nil
 }
+
 func (s *statisticsService) GetConventionLoadLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error) {
 	// 2. 时间转换为毫秒时间戳
 	beginTimeMs := utils.DateToDayTimestamp(beginTime)
@@ -461,6 +647,99 @@ func (s *statisticsService) subtractWithTimeMatch(list1 []*dataquery_api.History
 		}
 
 		result = append(result, newData)
+	}
+
+	return result
+}
+
+// getDtDoubleValue 查询实时数据Double值并累加
+// 参数 dtMap: Redis数据Map
+// 参数 key: Redis键
+// 参数 result: 当前累加结果（如果为nil则初始化）
+// 返回: 累加后的结果
+func (s *statisticsService) getDtDoubleValue(dtMap map[string]map[string]string, key string, result *float64) *float64 {
+	// 使用已有的parseYcFloatValue函数（包含质量码校验）
+	if value, ok := utils.ParseYcFloatValue(dtMap, key); ok {
+		if result == nil {
+			return &value
+		}
+		*result += value
+		return result
+	}
+
+	return result
+}
+
+// getDtIntegerValuePlus 查询实时数据Integer值并累加
+// 参数 dtMap: Redis数据Map（String类型值）
+// 参数 key: Redis键
+// 参数 result: 当前累加结果
+// 返回: 累加后的结果
+func (s *statisticsService) getDtIntegerValuePlus(dtMap map[string]string, key string, result int) int {
+	if valueStr, exists := dtMap[key]; exists && valueStr != "" {
+		if value, err := strconv.Atoi(valueStr); err == nil {
+			result += value
+		} else {
+			log.Errorf("解析Integer值失败, key=%s, value=%s, err=%v", key, valueStr, err)
+		}
+	}
+
+	return result
+}
+
+// getDtValue 从Redis数据中获取Double值并累加（通用版本）
+// 参数 dtMap: Redis数据Map
+// 参数 key: Redis键
+// 参数 result: 当前累加结果
+// 返回: 累加后的结果
+func (s *statisticsService) getDtValue(dtMap map[string]map[string]string, key string, result *float64) *float64 {
+	if data, exists := dtMap[key]; exists && data != nil {
+		if valueStr, ok := data["value"]; ok && valueStr != "" {
+			if value, err := strconv.ParseFloat(valueStr, 64); err == nil {
+				if result == nil {
+					return &value
+				}
+				*result += value
+				return result
+			}
+		}
+	}
+
+	return result
+}
+
+// merge 合并相同时间戳的历史数据（按时间聚合求和）
+// 参数 data: 历史数据列表
+// 返回: 合并后的数据列表
+func (s *statisticsService) merge(data []*dataquery_api.HistoryRecordData) []*dataquery_api.HistoryRecordData {
+	if len(data) == 0 {
+		return []*dataquery_api.HistoryRecordData{}
+	}
+
+	// 按timeStr分组，相同的timeStr合并（value求和）
+	timeMap := make(map[string]*dataquery_api.HistoryRecordData)
+
+	for _, item := range data {
+		// 按timeStr合并
+		if existing, exists := timeMap[item.TimeStr]; exists {
+			// 如果timeStr已存在，累加value
+			existing.Value += item.Value
+		} else {
+			// 如果timeStr不存在，创建新记录
+			newItem := &dataquery_api.HistoryRecordData{
+				Mrid:    item.Mrid,
+				Time:    item.Time,
+				TimeStr: item.TimeStr,
+				Value:   item.Value,
+			}
+			timeMap[item.TimeStr] = newItem
+		}
+	}
+
+	// 转换为结果列表
+	result := make([]*dataquery_api.HistoryRecordData, 0, len(timeMap))
+	for _, item := range timeMap {
+		result = append(result, item)
 	}
 
 	return result

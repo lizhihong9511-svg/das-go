@@ -1,10 +1,12 @@
 package dataquery
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"github.com/gin-gonic/gin"
+	"strconv"
 )
 
 // InstallStatisticsRouter 【配网光储充】统计数据接口
@@ -108,17 +110,18 @@ func (ctrl *StatisticsController) PhotovoltaicList(c *gin.Context) {
 // @Success 200 {object} response.ResultData
 // @Router /common/dataquery/statistics/photovoltaicPage [get]
 func (ctrl *StatisticsController) PhotovoltaicPage(c *gin.Context) {
-	pageNum := c.DefaultQuery("pageNum", "1")
-	pageSize := c.DefaultQuery("pageSize", "10")
+	pageNumStr := c.DefaultQuery("pageNum", "1")
+	pageSizeStr := c.DefaultQuery("pageSize", "10")
 	regionMrid := c.Query("regionMrid")
-
-	result, total, err := ctrl.StatisticsService.PhotovoltaicPage(c.Request.Context(), pageNum, pageSize, regionMrid)
+	pageNum, _ := strconv.Atoi(pageNumStr)
+	pageSize, _ := strconv.Atoi(pageSizeStr)
+	result, err := ctrl.StatisticsService.PhotovoltaicPage(c.Request.Context(), pageNum, pageSize, regionMrid)
 	if err != nil {
 		response.WriteYfkResponse(c, nil, err)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, result, response.WithYfkResponsePage(20, int(total)))
+	response.WriteYfkResponse(c, nil, result)
 }
 
 // PhotovoltaicStationInfo 查询光伏用户电站运行信息
@@ -419,7 +422,7 @@ func (ctrl *StatisticsController) PowerLineByCondition(c *gin.Context) {
 		c.Request.Context(),
 		beginTime, endTime,
 		subregionMrid, stationMird, feederMrid, radioAreaMrid,
-		typeParam,
+		equipment_type_enum.EquipmentTypeEnum(typeParam),
 	)
 	if err != nil {
 		response.WriteYfkResponse(c, nil, err)

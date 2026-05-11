@@ -4,6 +4,7 @@ import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
 	"net/http"
 )
 
@@ -140,10 +141,10 @@ type StatisticsService interface {
 	GetConvergeData(ctx context.Context, ids []string) ([]*dataquery_api.ConvergeData, error)
 
 	// PhotovoltaicList 通过区域mrid获取光伏数据-配网
-	PhotovoltaicList(ctx context.Context, regionMrid string) ([]*dataquery_api.PhotovoltaicVO, error)
+	PhotovoltaicList(ctx context.Context, regionMrid string) (*dataquery_api.PhotovoltaicVO, error)
 
 	// PhotovoltaicPage 分页获取光伏数据-配网
-	PhotovoltaicPage(ctx context.Context, pageNum, pageSize, regionMrid string) ([]*dataquery_api.PhotovoltaicVO, int64, error)
+	PhotovoltaicPage(ctx context.Context, pageNum int, pageSize int, regionMrid string) (*dataquery_api.PhotovoltaicVO, error)
 
 	// PhotovoltaicStationInfo 查询光伏用户电站运行信息
 	PhotovoltaicStationInfo(ctx context.Context, userMrid string) (*dataquery_api.PhotovoltaicStationVO, error)
@@ -179,7 +180,7 @@ type StatisticsService interface {
 	TransformerPowerLine(ctx context.Context, beginTime, endTime, lineId string) ([]*dataquery_api.HistoryRecordData, error)
 
 	// PowerLineByCondition 按条件查询功率曲线-配网
-	PowerLineByCondition(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid, typeParam string) ([]*dataquery_api.HistoryRecordData, error)
+	PowerLineByCondition(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid string, equipmentType equipment_type_enum.EquipmentTypeEnum) ([]*dataquery_api.HistoryRecordData, error)
 
 	//// GetRealPowerByFeeders 按馈线列表查询聚合实时功率
 	//GetRealPowerByFeeders(ctx context.Context, dto *dataquery_api.HistoryPowerByFeedersQueryDTO) (*response.ResultData, error)
