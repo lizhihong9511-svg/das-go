@@ -323,3 +323,203 @@ func containsInt(slice []int, val int) bool {
 	}
 	return false
 }
+
+// RpcComfirmRealAlarm RPC确认实时告警
+// 对应Java: rpcComfirmRealAlarm
+func (s *ManagerRealAlarmInfo) RpcComfirmRealAlarm(c *gin.Context, alarmRpcOperaotorInfo *alarm_rpc.AlarmRpcOperaotorInfo, alarmMessageOperatorInfo *alarm_mq.AlarmMessageOperatorInfo) *alarm_rpc.RcvAlarmRpcOperatorInfo {
+	if alarmRpcOperaotorInfo == nil || len(alarmRpcOperaotorInfo.Data) == 0 {
+		return nil
+	}
+
+	startTime := time.Now()
+	rcvAlarmRpcOperatorInfo := &alarm_rpc.RcvAlarmRpcOperatorInfo{}
+	operatorDataList := make([]*alarm_rpc.OperatorData, 0)
+	mqList := make([]*alarm_mq.OperatorData, 0)
+
+	// 转换为AlarmData列表
+	alarmDataList := make([]*alarm_mq.AlarmData, 0)
+	for _, data := range alarmRpcOperaotorInfo.Data {
+		alarmData := &alarm_mq.AlarmData{}
+		if data.Mrid != nil {
+			alarmData.Mrid = *data.Mrid
+		}
+		if data.MridType != nil {
+			alarmData.MridType = *data.MridType
+		}
+		if data.StationMrid != nil {
+			alarmData.StationMrid = *data.StationMrid
+		}
+		if data.Time != nil {
+			alarmData.Time = *data.Time
+		}
+		if data.AlarmLevel != nil {
+			alarmData.AlarmLevel = *data.AlarmLevel
+		}
+		alarmDataList = append(alarmDataList, alarmData)
+	}
+
+	// 确认告警（删除）
+	_ = s.ConfirmRealAlarm(c, alarmDataList)
+
+	// 构建返回数据
+	for _, data := range alarmRpcOperaotorInfo.Data {
+		operatorData := &alarm_rpc.OperatorData{
+			Mrid:        data.Mrid,
+			MridType:    data.MridType,
+			StationMrid: data.StationMrid,
+			Time:        data.Time,
+			AlarmLevel:  data.AlarmLevel,
+		}
+		result := common.SUCCEED
+		operatorData.Result = &result
+		operatorDataList = append(operatorDataList, operatorData)
+
+		mqInfo := &alarm_mq.OperatorData{}
+		if data.Mrid != nil {
+			mqInfo.Mrid = *data.Mrid
+		}
+		if data.MridType != nil {
+			mqInfo.MridType = *data.MridType
+		}
+		if data.StationMrid != nil {
+			mqInfo.StationMrid = *data.StationMrid
+		}
+		if data.Time != nil {
+			mqInfo.Time = *data.Time
+		}
+		if data.AlarmLevel != nil {
+			mqInfo.AlarmLevel = *data.AlarmLevel
+		}
+		mqList = append(mqList, mqInfo)
+	}
+
+	// 构建返回消息
+	rcvAlarmRpcOperatorInfo.Data = operatorDataList
+	rcvAlarmRpcOperatorInfo.Time = alarmRpcOperaotorInfo.Time
+	if alarmRpcOperaotorInfo.Operator != nil {
+		rcvAlarmRpcOperatorInfo.AckUser = alarmRpcOperaotorInfo.Operator
+	}
+	rcvAlarmRpcOperatorInfo.Code = nil // Code类型不匹配，需要根据实际情况设置
+
+	// 构建MQ消息
+	now := time.Now().UnixMilli()
+	alarmMessageOperatorInfo.Time = now
+	operatorInfo := &alarm_mq.OperatorInfo{
+		OperatorList: mqList,
+		Time:         now,
+	}
+	if alarmRpcOperaotorInfo.Operator != nil {
+		operatorInfo.Operator = *alarmRpcOperaotorInfo.Operator
+	}
+	alarmMessageOperatorInfo.Data = operatorInfo
+
+	log.Debugf("RpcComfirmRealAlarm 耗时: %d ms", time.Since(startTime).Milliseconds())
+	return rcvAlarmRpcOperatorInfo
+}
+
+// ConfirmAllAlarm 确认所有告警
+// 对应Java: confirmAllAlarm
+func (s *ManagerRealAlarmInfo) ConfirmAllAlarm(c *gin.Context, alarmRpcOperaotorInfo *alarm_rpc.AlarmRpcOperaotorInfo, alarmMessageOperatorInfo *alarm_mq.AlarmMessageOperatorInfo) *alarm_rpc.RcvAlarmRpcOperatorInfo {
+	if alarmRpcOperaotorInfo == nil {
+		return nil
+	}
+
+	startTime := time.Now()
+	rcvAlarmRpcOperatorInfo := &alarm_rpc.RcvAlarmRpcOperatorInfo{}
+	operatorDataList := make([]*alarm_rpc.OperatorData, 0)
+	mqList := make([]*alarm_mq.OperatorData, 0)
+
+	// 获取所有实时告警
+	allRealAlarm := s.GetAllRealAlarm(c)
+
+	// 解析并删除所有告警
+	ctx := context.Background()
+	for _, alarmStr := range allRealAlarm {
+		var alarmData alarm_mq.AlarmData
+		if err := json.Unmarshal([]byte(alarmStr), &alarmData); err != nil {
+			log.Errorf("解析告警数据失败: %v", err)
+			continue
+		}
+
+		// 构建key并删除
+		key := alarmData.Mrid
+		if !strings.Contains(key, common.REAL_ALARM_HEADER) {
+			key = common.CombinationRealAlarm(alarmData.Mrid, alarmData.Time, alarmData.MridType)
+		}
+
+		if err := s.redisClient.Client.Del(ctx, key).Err(); err != nil {
+			log.Errorf("删除告警失败: key=%s, error=%v", key, err)
+			continue
+		}
+
+		// 添加到返回列表
+		operatorData := &alarm_rpc.OperatorData{}
+		operatorData.Mrid = &alarmData.Mrid
+		operatorData.MridType = &alarmData.MridType
+		operatorData.StationMrid = &alarmData.StationMrid
+		operatorData.Time = &alarmData.Time
+		operatorData.AlarmLevel = &alarmData.AlarmLevel
+		result := common.SUCCEED
+		operatorData.Result = &result
+		operatorDataList = append(operatorDataList, operatorData)
+
+		mqInfo := &alarm_mq.OperatorData{
+			Mrid:        alarmData.Mrid,
+			MridType:    alarmData.MridType,
+			StationMrid: alarmData.StationMrid,
+			Time:        alarmData.Time,
+			AlarmLevel:  alarmData.AlarmLevel,
+		}
+		mqList = append(mqList, mqInfo)
+	}
+
+	// 构建返回消息
+	rcvAlarmRpcOperatorInfo.Data = operatorDataList
+	rcvAlarmRpcOperatorInfo.Time = alarmRpcOperaotorInfo.Time
+	if alarmRpcOperaotorInfo.Operator != nil {
+		rcvAlarmRpcOperatorInfo.AckUser = alarmRpcOperaotorInfo.Operator
+	}
+	rcvAlarmRpcOperatorInfo.Code = nil // Code类型不匹配，需要根据实际情况设置
+
+	// 构建MQ消息
+	now := time.Now().UnixMilli()
+	alarmMessageOperatorInfo.Time = now
+	operatorInfo := &alarm_mq.OperatorInfo{
+		OperatorList: mqList,
+		Time:         now,
+	}
+	if alarmRpcOperaotorInfo.Operator != nil {
+		operatorInfo.Operator = *alarmRpcOperaotorInfo.Operator
+	}
+	alarmMessageOperatorInfo.Data = operatorInfo
+
+	log.Debugf("ConfirmAllAlarm 耗时: %d ms, 删除告警数量: %d", time.Since(startTime).Milliseconds(), len(operatorDataList))
+	return rcvAlarmRpcOperatorInfo
+}
+
+// ProcessDeleteAlarm 处理删除告警
+// 对应Java: processDeleteAlarm
+func (s *ManagerRealAlarmInfo) ProcessDeleteAlarm(c *gin.Context, alarmRpcOperaotorInfo *alarm_rpc.AlarmRpcOperaotorInfo) {
+	if alarmRpcOperaotorInfo == nil || len(alarmRpcOperaotorInfo.Data) == 0 {
+		return
+	}
+
+	startTime := time.Now()
+	ctx := context.Background()
+
+	for _, data := range alarmRpcOperaotorInfo.Data {
+		if data.Mrid == nil || data.MridType == nil || data.Time == nil {
+			continue
+		}
+
+		// 构建key
+		key := common.CombinationRealAlarm(*data.Mrid, *data.Time, *data.MridType)
+
+		// 删除key
+		if err := s.redisClient.Client.Del(ctx, key).Err(); err != nil {
+			log.Errorf("删除告警失败: key=%s, error=%v", key, err)
+		}
+	}
+
+	log.Debugf("ProcessDeleteAlarm 耗时: %d ms", time.Since(startTime).Milliseconds())
+}

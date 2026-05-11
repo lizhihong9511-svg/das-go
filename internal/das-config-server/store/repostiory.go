@@ -526,6 +526,8 @@ type HistoryAlarmRepository interface {
 	QueryHistoryAlarmByDeviceMridEx(c *gin.Context, objectPage interface{}, deviceMridList []string) ([]*t_history_alarm.THistoryAlarm, int64, error)
 	// SaveOrUpdate 保存或更新历史告警
 	SaveOrUpdate(c context.Context, historyAlarm *t_history_alarm.THistoryAlarm) (bool, error)
+	// GetHistoryAlarm 根据条件查询历史告警（RPC接口专用）
+	GetHistoryAlarm(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) ([]*t_history_alarm.THistoryAlarm, int64, error)
 }
 
 type RingAlarmRepository interface {

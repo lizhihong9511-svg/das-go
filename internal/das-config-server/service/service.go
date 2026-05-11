@@ -256,3 +256,7 @@ func (service *service) DataQueryService() srv_interface.DataQueryService {
 func (service *service) AcqService() srv_interface.AcqService {
 	return acq.NewAcqService(service)
 }
+
+func (service *service) AlarmService() srv_interface.AlarmService {
+	return NewAlarmService(service)
+}

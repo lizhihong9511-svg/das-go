@@ -2,6 +2,8 @@ package srv_interface
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
+	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_rpc"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
@@ -123,6 +125,7 @@ type Service interface {
 	HistoryOperateService() HistoryOperateService
 	DataQueryService() DataQueryService
 	AcqService() AcqService
+	AlarmService() AlarmService
 }
 
 // EquipmentTypeService 设备类型服务接口
@@ -601,6 +604,12 @@ type HistoryAlarmService interface {
 	ConfirmAlarm(c *gin.Context, alarmConfirmVO *api.AlarmConfirmVO) (bool, error)
 	// GetRealTimeAlarmByMridList 用户侧设备实时告警列表
 	GetRealTimeAlarmByMridList(c *gin.Context, mridList []string) ([]*t_history_alarm.THistoryAlarm, error)
+	// GetHistoryAlarm 根据条件查询历史告警
+	GetHistoryAlarm(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) *alarm_rpc.RcvHistoryAlarmInfo
+	// GetHistoryAlarmFromRepo 从Repository查询历史告警（内部使用）
+	GetHistoryAlarmFromRepo(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// SendUpdateHistoryAlarmMqReqInfo 发送更新历史告警确认信息到MQ
+	SendUpdateHistoryAlarmMqReqInfo(alarmMessageOperatorInfo *alarm_mq.AlarmMessageOperatorInfo)
 }
 
 // RingAlarmService 合环告警服务接口
@@ -725,12 +734,81 @@ type BasicAlarmService interface {
 	BasicAlarmInfo(c *gin.Context, pageNum, pageSize int, stationMrid, subregionMrid, radioAreaMrid, feederMrid *string, operationType, alarmState *int, keyword *string) (*api.TBasicAlarmDTO, error)
 }
 
+// AlarmService 告警服务RPC接口
+// 对应Java: AlarmServiceImpl
+type AlarmService interface {
+	// SetAlarmInhibition 设置告警抑制
+	SetAlarmInhibition(c *gin.Context, jsonStr string) (string, error)
+	// SetAlarmInhibitionCancel 取消告警抑制
+	SetAlarmInhibitionCancel(c *gin.Context, jsonStr string) (string, error)
+	// SetAlarmAck 设置告警确认
+	SetAlarmAck(c *gin.Context, jsonStr string) (string, error)
+	// SetAllAlarmAck 设置全部告警确认
+	SetAllAlarmAck(c *gin.Context, jsonStr string) (string, error)
+	// SetAlarmDelete 设置告警删除
+	SetAlarmDelete(c *gin.Context, jsonStr string) (string, error)
+	// SetAllAlarmDelete 设置全部告警删除
+	SetAllAlarmDelete(c *gin.Context, jsonStr string) (string, error)
+	// GetInhibitionStatus 获取抑制状态
+	GetInhibitionStatus(c *gin.Context, jsonStr string) (string, error)
+	// GetRealAlarm 获取实时告警
+	GetRealAlarm(c *gin.Context, jsonStr string) (string, error)
+	// GetHisAlarm 获取历史告警
+	GetHisAlarm(c *gin.Context, jsonStr string) (string, error)
+	// GetHisAlarmByCondition 根据条件获取历史告警
+	GetHisAlarmByCondition(c *gin.Context, jsonStr string) (string, error)
+	// GetHisAlarmByMrids 根据mrid列表获取历史告警
+	GetHisAlarmByMrids(c *gin.Context, jsonStr string) (string, error)
+	// GetHisAlarmByIds 根据id列表获取历史告警
+	GetHisAlarmByIds(c *gin.Context, jsonStr string) (string, error)
+	// GetStatistics 获取统计数据
+	GetStatistics(c *gin.Context, jsonStr string) (string, error)
+	// GetPageBasicAlarm 分页查询基础告警
+	GetPageBasicAlarm(c *gin.Context, jsonStr string) (string, error)
+}
+
 // CacheService 缓存服务接口
 type CacheService interface {
 	// QueryDataByKey 根据key前缀从缓存中查询数据
 	// 参数 key: 缓存key前缀
 	// 返回: 匹配的缓存数据列表
 	QueryDataByKey(key string) []map[string]interface{}
+}
+
+// ManagerRealAlarmInfoService 实时告警管理服务接口
+type ManagerRealAlarmInfoService interface {
+	// InsertRealAlarm 插入实时告警
+	InsertRealAlarm(c *gin.Context, alarmData *alarm_mq.AlarmData) bool
+	// GetAllRealAlarm 获取所有实时告警值
+	GetAllRealAlarm(c *gin.Context) []string
+	// ConfirmRealAlarm 确认实时告警（删除）
+	ConfirmRealAlarm(c *gin.Context, alarmDataList []*alarm_mq.AlarmData) []*alarm_mq.OperatorData
+	// SelectRealAlarm 查询实时告警
+	SelectRealAlarm(c *gin.Context, getRealAlarmInfo *alarm_rpc.GetRealAlarmInfo) *alarm_rpc.RcvRealAlarmInfo
+	// RpcComfirmRealAlarm RPC确认实时告警
+	RpcComfirmRealAlarm(c *gin.Context, alarmRpcOperaotorInfo *alarm_rpc.AlarmRpcOperaotorInfo, alarmMessageOperatorInfo *alarm_mq.AlarmMessageOperatorInfo) *alarm_rpc.RcvAlarmRpcOperatorInfo
+	// ConfirmAllAlarm 确认所有告警
+	ConfirmAllAlarm(c *gin.Context, alarmRpcOperaotorInfo *alarm_rpc.AlarmRpcOperaotorInfo, alarmMessageOperatorInfo *alarm_mq.AlarmMessageOperatorInfo) *alarm_rpc.RcvAlarmRpcOperatorInfo
+	// ProcessDeleteAlarm 处理删除告警
+	ProcessDeleteAlarm(c *gin.Context, alarmRpcOperaotorInfo *alarm_rpc.AlarmRpcOperaotorInfo)
+}
+
+// ManagerInhibitionInfoService 告警抑制管理服务接口
+type ManagerInhibitionInfoService interface {
+	// InsertInhibitionMessage 插入告警抑制消息
+	InsertInhibitionMessage(c *gin.Context, setAlarmInhibitionInfo *alarm_rpc.SetAlarmInhibitionInfo) *alarm_rpc.RcvAlarmInhibitionInfo
+	// RemoveInhibition 删除告警抑制
+	RemoveInhibition(c *gin.Context, setAlarmInhibitionInfo *alarm_rpc.SetAlarmInhibitionInfo) *alarm_rpc.RcvAlarmInhibitionInfo
+	// SelectAllInhibitionInfoStatus 查询所有告警抑制状态
+	SelectAllInhibitionInfoStatus(c *gin.Context) *alarm_rpc.GetPointInhibitionStatus
+	// GetAllInhibitionInfo 获取所有告警抑制信息
+	GetAllInhibitionInfo(c *gin.Context) map[string]*alarm_rpc.MemInhibitionDataInfo
+	// DeleteOneKey 删除单个key
+	DeleteOneKey(c *gin.Context, mrid string, mridType int) bool
+	// HaveInhibition 检查是否有抑制
+	HaveInhibition(c *gin.Context, mrid string, mridType int) bool
+	// SelectInhibition 查询告警抑制
+	SelectInhibition(c *gin.Context, getPointInhibitionRequest *alarm_rpc.GetPointInhibitionRequest) *alarm_rpc.GetPointInhibitionStatus
 }
 
 // ConfigVersionDb0Service 配置版本DB0服务接口

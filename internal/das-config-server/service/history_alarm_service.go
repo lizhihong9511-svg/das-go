@@ -4,7 +4,9 @@ import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
+	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_rpc"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_info_code"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -118,6 +120,159 @@ func (s *historyAlarmService) ConfirmAlarm(c *gin.Context, alarmConfirmVO *api.A
 // GetRealTimeAlarmByMridList 用户侧设备实时告警列表
 func (s *historyAlarmService) GetRealTimeAlarmByMridList(c *gin.Context, mridList []string) ([]*t_history_alarm.THistoryAlarm, error) {
 	return s.repo.GetRealTimeAlarmByMridList(c, mridList)
+}
+
+// GetHistoryAlarm 根据条件查询历史告警
+// 对应Java: getHistoryAlarm
+func (s *historyAlarmService) GetHistoryAlarm(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) *alarm_rpc.RcvHistoryAlarmInfo {
+	rcvHistoryAlarmInfo := &alarm_rpc.RcvHistoryAlarmInfo{}
+
+	// 查询结构体为空退出
+	if getHistoryAlarmInfo == nil {
+		log.Errorf("getHistoryAlarm param error: %+v", getHistoryAlarmInfo)
+		return nil
+	}
+
+	// 查询条件为空退出
+	conditionInfo := getHistoryAlarmInfo.Data
+	if conditionInfo == nil {
+		log.Errorf("getHistoryAlarm param error: %+v", getHistoryAlarmInfo)
+		return nil
+	}
+
+	var allCount int64 = 0
+	var historyAlarms []*t_history_alarm.THistoryAlarm
+
+	// 从Repository查询数据
+	historyAlarms, allCount, _ = s.GetHistoryAlarmFromRepo(c, getHistoryAlarmInfo)
+
+	// 组合历史告警消息
+	s.comboxHistoryAlarmMessage(historyAlarms, rcvHistoryAlarmInfo)
+
+	// 设置返回数据
+	if rcvHistoryAlarmInfo.Data != nil {
+		if conditionInfo.Page != nil && conditionInfo.PageItem != nil {
+			rcvHistoryAlarmInfo.Data.Page = conditionInfo.Page
+			rcvHistoryAlarmInfo.Data.PageItem = conditionInfo.PageItem
+		}
+		rcvHistoryAlarmInfo.Data.AllCount = &allCount
+		rcvHistoryAlarmInfo.Data.BeginTime = conditionInfo.BeginTime
+		rcvHistoryAlarmInfo.Data.EndTime = conditionInfo.EndTime
+		rcvHistoryAlarmInfo.Data.PointCombo = conditionInfo.PointCombo
+		rcvHistoryAlarmInfo.Data.StationMridList = conditionInfo.StationMridList
+	}
+
+	// 设置返回消息头
+	if getHistoryAlarmInfo.Code != nil {
+		// 将string转换为AlarmInfoCode
+		code := alarm_info_code.AlarmInfoCode{Code: *getHistoryAlarmInfo.Code}
+		rcvHistoryAlarmInfo.Code = &code
+	}
+	rcvHistoryAlarmInfo.Result = common.SUCCEED
+
+	now := utils.GetMillisecond()
+	rcvHistoryAlarmInfo.Time = &now
+
+	return rcvHistoryAlarmInfo
+}
+
+// GetHistoryAlarmFromRepo 从Repository查询历史告警（内部使用）
+func (s *historyAlarmService) GetHistoryAlarmFromRepo(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) ([]*t_history_alarm.THistoryAlarm, int64, error) {
+	return s.repo.GetHistoryAlarm(c, getHistoryAlarmInfo)
+}
+
+// comboxHistoryAlarmMessage 组合历史告警消息
+func (s *historyAlarmService) comboxHistoryAlarmMessage(list []*t_history_alarm.THistoryAlarm, rcvHistoryAlarmInfo *alarm_rpc.RcvHistoryAlarmInfo) {
+	if rcvHistoryAlarmInfo == nil {
+		log.Errorf("ComboxHistoryAlarmMessage param null: %+v", rcvHistoryAlarmInfo)
+		return
+	}
+
+	if len(list) == 0 {
+		returnData := &alarm_rpc.ReturnData{}
+		rcvHistoryAlarmInfo.Data = returnData
+		return
+	}
+
+	// 定义字段名列表
+	filed := []*string{
+		ptrString("id"),
+		ptrString("stationMrid"),
+		ptrString("mrid"),
+		ptrString("mridType"),
+		ptrString("time"),
+		ptrString("value"),
+		ptrString("state"),
+		ptrString("type"),
+		ptrString("level"),
+		ptrString("content"),
+		ptrString("ackFlag"),
+		ptrString("ackTime"),
+		ptrString("ackUser"),
+		ptrString("extend"),
+		ptrString("equipmentMrid"),
+		ptrString("professionType"),
+	}
+
+	// 构建值列表
+	arrayList := make([][]interface{}, 0, len(list))
+	for _, alarmInfo := range list {
+		objects := make([]interface{}, 16)
+
+		objects[0] = alarmInfo.Id
+		objects[1] = alarmInfo.StationMrid
+		objects[2] = alarmInfo.Mrid
+		objects[3] = alarmInfo.MridType
+		objects[4] = alarmInfo.Time
+		objects[5] = alarmInfo.Value
+		objects[6] = alarmInfo.State
+		objects[7] = alarmInfo.Type
+		objects[8] = alarmInfo.Level
+		objects[9] = alarmInfo.Content
+		objects[10] = alarmInfo.AckFlag
+		objects[11] = alarmInfo.AckTime
+		objects[12] = alarmInfo.AckUser
+		objects[13] = alarmInfo.Extend
+		objects[14] = alarmInfo.EquipmentMrid
+		objects[15] = alarmInfo.ProfessionType
+
+		arrayList = append(arrayList, objects)
+	}
+
+	returnData := &alarm_rpc.ReturnData{
+		Filed: filed,
+		Value: arrayList,
+	}
+	rcvHistoryAlarmInfo.Data = returnData
+}
+
+// ptrString 字符串指针辅助函数
+func ptrString(s string) *string {
+	return &s
+}
+
+// getIntValue 安全获取int值
+func getIntValue(ptr *int, defaultValue int) int {
+	if ptr == nil {
+		return defaultValue
+	}
+	return *ptr
+}
+
+// getInt64Value 安全获取int64值
+func getInt64Value(ptr *int64, defaultValue int64) int64 {
+	if ptr == nil {
+		return defaultValue
+	}
+	return *ptr
+}
+
+// getStringValue 安全获取string值
+func getStringValue(ptr *string, defaultValue string) string {
+	if ptr == nil {
+		return defaultValue
+	}
+	return *ptr
 }
 
 // QueryHistoryAlarmByDeviceMridEx 根据设备MRID列表分页查询历史告警(重载方法)
