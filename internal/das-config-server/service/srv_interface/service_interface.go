@@ -53,6 +53,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tmapinfo"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolemap"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
@@ -97,6 +98,7 @@ type Service interface {
 	ScadaYcAlarmService() ScadaYcAlarmService
 	ScadaYcService() ScadaYcService
 	ScadaYkService() ScadaYkService
+	ScadaSetService() ScadaSetService
 	BaseScadaService() BaseScadaService
 	SubregionTypeService() SubregionTypeService
 	StationTypeService() StationTypeService
@@ -244,6 +246,7 @@ type CalculationService interface {
 	GetByMrids(set []string) ([]*tcalculation.TCalculation, error)
 	SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error)
 	SelectDigitalPage(context *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error)
+	GetOneById(context *gin.Context, mrid string) (*tcalculation.TCalculation, error)
 }
 
 // CalculationYcAlarmService 遥测告警计算服务接口
@@ -548,6 +551,16 @@ type ScadaYkService interface {
 	Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, int, error)
 	FindByMrid(context *gin.Context, mrid string) (*scada_api.YkPageVO, error)
 	GetOffOnAllowDesc(context *gin.Context, offAllow string, onAllow string) (scada_api.YkOffOnAllowVo, error)
+}
+
+type ScadaSetService interface {
+	Add(context *gin.Context, set tscadaset.TScadaSet) (bool, error)
+	Update(context *gin.Context, set tscadaset.TScadaSet) (bool, error)
+	BatchUpdateDeploy(context *gin.Context, setdto scada_api.BatchUpdateSetDTO) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.SetPageVo, int, error)
+	FindByMrid(context *gin.Context, mrid string) (*scada_api.SetPageVo, error)
 }
 
 type BaseScadaService interface {

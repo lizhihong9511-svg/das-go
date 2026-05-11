@@ -16,7 +16,7 @@ type AcqPoint struct {
 
 type AcqPointKeyDTO struct {
 	RtuMrid string `json:"rtuMrid" form:"rtuMrid"`
-	PointNo string `json:"pointNo" form:"pointNo"`
+	PointNo int32  `json:"pointNo" form:"pointNo"`
 }
 
 type AcqPointPageQueryDTO struct {

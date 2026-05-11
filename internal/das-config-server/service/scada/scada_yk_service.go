@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -68,15 +69,15 @@ func (s scadaYkService) BatchUpdateDeploy(context *gin.Context, dto scada_api.Ba
 
 	// 2 更新采集遥信点前缀
 	if batchMark.MarkPrefix {
-		var acqPoints []acq.AcqPoint
+		var acqPoints []tacqyk.TacqYk
 		for _, mrid := range mridList {
-			acqPoints = append(acqPoints, acq.AcqPoint{
+			acqPoints = append(acqPoints, tacqyk.TacqYk{
 				Mrid:   mrid,
-				Prefix: *yk.Prefix,
+				Prefix: yk.Prefix,
 			})
 		}
 		//批量更新前缀
-		ok, err := s.srv.AcqService().AcqYkService().BatchUpdateListAcqPointPrefix(context, acqPoints)
+		ok, err := s.srv.AcqService().AcqYkService().BatchUpdatePrefix(context, acqPoints)
 		if err != nil || !ok {
 			return false, errors.New("批量修改采集遥信点失败")
 		}
@@ -161,7 +162,12 @@ func (s scadaYkService) getAssociateInfoByTypeAndMrid(context *gin.Context, asso
 			name = yx.Name
 			prefix = yx.Prefix
 		}
-		// 添加更多类型处理...
+	// 添加更多类型处理...
+	case 6:
+		clc, err := s.srv.CalculationService().GetOneById(context, associateMrid)
+		if err == nil && clc != nil {
+			name = clc.Name
+		}
 	}
 
 	return name, prefix

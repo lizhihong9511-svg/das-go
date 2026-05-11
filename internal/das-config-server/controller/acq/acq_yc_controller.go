@@ -13,6 +13,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -51,6 +52,15 @@ func InstallAcqYcRouter(router *gin.Engine) {
 	g.GET("/acqYcDtExcelExport", acqYxCtrl.AcqYcDtExcelExport)
 }
 
+// NextPointNo godoc
+// @Summary      根据rtuMrid获取下一个可用的点序号
+// @Description  根据rtuMrid获取下一个可用的点序号
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        rtuMrid query string true "rtuMrid"
+// @Success      200 {object} int
+// @Router       /acq/yc/nextPointNo [get]
 func (ctrl AcqYcController) NextPointNo(context *gin.Context) {
 	rtuMrid := context.Query("rtuMrid")
 	if rtuMrid == "" {
@@ -65,6 +75,15 @@ func (ctrl AcqYcController) NextPointNo(context *gin.Context) {
 	response.WriteYfkResponse(context, err, pointNo)
 }
 
+// Add godoc
+// @Summary      新增采集遥测配置信息
+// @Description  新增采集遥测配置信息
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        acqYc body tacqyc.TacqYc true "acqYc"
+// @Success      200 {object}
+// @Router       /acq/yc/add [post]
 func (ctrl AcqYcController) Add(context *gin.Context) {
 	var acqYx tacqyc.TacqYc
 	if err := context.ShouldBindBodyWithJSON(&acqYx); err != nil {
@@ -79,6 +98,15 @@ func (ctrl AcqYcController) Add(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// BatchAdd godoc
+// @Summary      批量新增采集遥测配置信息
+// @Description  批量新增采集遥测配置信息
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        batchAcqPoint body acq.BatchAcqPoint true "batchAcqPoint"
+// @Success      200 {object}
+// @Router       /acq/yc/batchAdd [post]
 func (ctrl AcqYcController) BatchAdd(context *gin.Context) {
 	var batchAcqPoint acq.BatchAcqPoint
 	if err := context.ShouldBindBodyWithJSON(&batchAcqPoint); err != nil {
@@ -93,6 +121,15 @@ func (ctrl AcqYcController) BatchAdd(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// Update godoc
+// @Summary      更新采集遥测配置信息
+// @Description  更新采集遥测配置信息
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        acqYc body tacqyc.TacqYc true "acqYc"
+// @Success      200 {object}
+// @Router       /acq/yc/update [patch]
 func (ctrl AcqYcController) Update(context *gin.Context) {
 	var acqYc tacqyc.TacqYc
 	if err := context.ShouldBindBodyWithJSON(&acqYc); err != nil {
@@ -107,6 +144,15 @@ func (ctrl AcqYcController) Update(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// UpdateAcqYc godoc
+// @Summary      更新采集遥测配置信息
+// @Description  更新采集遥测配置信息
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        acqPoint body acq.AcqPoint true "acqPoint"
+// @Success      200 {object}
+// @Router       /acq/yc/updateAcqYc [post]
 func (ctrl AcqYcController) UpdateAcqYc(context *gin.Context) {
 	var acqPoint acq.AcqPoint
 	if err := context.ShouldBindBodyWithJSON(&acqPoint); err != nil {
@@ -121,6 +167,15 @@ func (ctrl AcqYcController) UpdateAcqYc(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// BatchUpdateListAcqPointPrefix godoc
+// @Summary      批量更新采集遥测配置信息
+// @Description  批量更新采集遥测配置信息
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        acqPointList body acq.BatchAcqPoint true "acqPointList"
+// @Success      200 {object}
+// @Router       /acq/yc/batchUpdateListAcqPointPrefix [post]
 func (ctrl AcqYcController) BatchUpdateListAcqPointPrefix(context *gin.Context) {
 	var acqPointList []acq.AcqPoint
 	if err := context.ShouldBindBodyWithJSON(&acqPointList); err != nil {
@@ -135,6 +190,15 @@ func (ctrl AcqYcController) BatchUpdateListAcqPointPrefix(context *gin.Context) 
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// BatchUpdatePrefix godoc
+// @Summary      批量更新采集遥测配置信息
+// @Description  批量更新采集遥测配置信息
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        acqList body []tacqyc.TacqYc true "acqList"
+// @Success      200 {object}
+// @Router       /acq/yc/batchUpdatePrefix [post]
 func (ctrl AcqYcController) BatchUpdatePrefix(context *gin.Context) {
 	var acqList []tacqyc.TacqYc
 	if err := context.ShouldBindBodyWithJSON(&acqList); err != nil {
@@ -149,6 +213,15 @@ func (ctrl AcqYcController) BatchUpdatePrefix(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// UpdatePrefix godoc
+// @Summary      批量修改采集点前缀
+// @Description  批量修改采集点前缀
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        acqList body []tacqyc.TacqYc true "acqList"
+// @Success      200 {object}
+// @Router       /acq/yc/updatePrefix [patch]
 func (ctrl AcqYcController) UpdatePrefix(context *gin.Context) {
 	var acqList []tacqyc.TacqYc
 	if err := context.ShouldBindBodyWithJSON(&acqList); err != nil {
@@ -167,6 +240,16 @@ func (ctrl AcqYcController) BatchReplacePrefixAndName(context *gin.Context) {
 
 }
 
+// ReplacePrefixAndName godoc
+// @Summary      批量修改采集点前缀和名称
+// @Description  批量修改采集点前缀和名称
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        dtoList body []acq.ReplaceAcqDTO true "dtoList"
+// @Success      200 {object}
+// @Router       /acq/yc/replacePrefixAndName [patch]
+
 func (ctrl AcqYcController) ReplacePrefixAndName(context *gin.Context) {
 	var dtoList []acq.ReplaceAcqDTO
 	if err := context.ShouldBindBodyWithJSON(&dtoList); err != nil {
@@ -181,10 +264,25 @@ func (ctrl AcqYcController) ReplacePrefixAndName(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// CascadeDelete godoc
+// @Summary      根据rtuMrid和pointNo级联删除采集遥测配置信息
+// @Description  根据rtuMrid和pointNo级联删除采集遥测配置信息
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        rtuMrid query string true "rtuMrid"
+// @Param        pointNo query string true "pointNo"
+// @Success      200 {object}
+// @Router       /acq/yc/cascadeDelete [delete]
 func (ctrl AcqYcController) CascadeDelete(context *gin.Context) {
 	rtuMrid := context.Query("rtuMrid")
 	pointNo := context.Query("pointNo")
-	res, err := ctrl.acqYcService.CascadeDelete(context, rtuMrid, pointNo)
+	var pointNoInt32 int32
+	if pointNo != "" {
+		parseNO, _ := strconv.ParseInt(pointNo, 10, 32)
+		pointNoInt32 = int32(parseNO)
+	}
+	res, err := ctrl.acqYcService.CascadeDelete(context, rtuMrid, pointNoInt32)
 	if err != nil {
 		response.WriteYfkResponse(context, err, false)
 		return
@@ -192,6 +290,15 @@ func (ctrl AcqYcController) CascadeDelete(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// BatchDelete godoc
+// @Summary      批量删除采集遥测配置信息
+// @Description  批量删除采集遥测配置信息
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        acqPointKeyDTOS body []acq.AcqPointKeyDTO true "acqPointKeyDTOS"
+// @Success      200 {object}
+// @Router       /acq/yc/batchDelete [delete]
 func (ctrl AcqYcController) BatchDelete(context *gin.Context) {
 	var acqPointKeyDTOS []acq.AcqPointKeyDTO
 	if err := context.ShouldBindBodyWithJSON(&acqPointKeyDTOS); err != nil {
@@ -206,6 +313,15 @@ func (ctrl AcqYcController) BatchDelete(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// BatchDeleteByIds godoc
+// @Summary      根据mrid列表批量删除采集遥测配置信息
+// @Description  根据mrid列表批量删除采集遥测配置信息
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        mridList body []string true "mridList"
+// @Success      200 {object}
+// @Router       /acq/yc/batchDeleteByIds [delete]
 func (ctrl AcqYcController) BatchDeleteByIds(context *gin.Context) {
 	var mridList []string
 	if err := context.ShouldBindBodyWithJSON(&mridList); err != nil {
@@ -220,6 +336,15 @@ func (ctrl AcqYcController) BatchDeleteByIds(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// BatchDeleteByEquipment godoc
+// @Summary      批量删除指定点号采集点通过设备id
+// @Description  批量删除指定点号采集点通过设备id
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        equipmentMrid query string true "equipmentMrid"
+// @Success      200 {object}
+// @Router       /acq/yc/batchDeleteByEquipment [get]
 func (ctrl AcqYcController) BatchDeleteByEquipment(context *gin.Context) {
 	equipmentMrid := context.Query("equipmentMrid")
 	if equipmentMrid == "" {
@@ -234,6 +359,15 @@ func (ctrl AcqYcController) BatchDeleteByEquipment(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// Page godoc
+// @Summary      根据关键字搜（名称、前缀、描述）索多个字段并分页
+// @Description  根据关键字搜（名称、前缀、描述）索多个字段并分页
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        pageDTO body acq.AcqPointPageQueryDTO true "pageDTO"
+// @Success      200 {object} []common.PageVO
+// @Router       /acq/yc/page [get]
 func (ctrl AcqYcController) Page(context *gin.Context) {
 	var pageDTO acq.AcqPointPageQueryDTO
 	if err := context.ShouldBindQuery(&pageDTO); err != nil {
@@ -254,6 +388,15 @@ func (ctrl AcqYcController) Page(context *gin.Context) {
 	response.WriteYfkResponse(context, err, pageVo, response.WithYfkResponsePage(int(*pageDTO.Rows), int(total)))
 }
 
+// PageDt godoc
+// @Summary      分页查询遥测采集点实时数据
+// @Description  分页查询遥测采集点实时数据
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        pageDTO body acq.AcqPointPageQueryDTO true "pageDTO"
+// @Success      200 {object} []acq.AcqVO
+// @Router       /acq/yc/pageDt [get]
 func (ctrl AcqYcController) PageDt(context *gin.Context) {
 	var pageDTO acq.AcqPointPageQueryDTO
 	if err := context.ShouldBindQuery(&pageDTO); err != nil {
@@ -268,6 +411,15 @@ func (ctrl AcqYcController) PageDt(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res, response.WithYfkResponsePage(int(*pageDTO.Rows), int(total)))
 }
 
+// ExcelExport godoc
+// @Summary      导出遥测采集点数据
+// @Description  导出遥测采集点数据
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        excelDTO body acq.AcqExcelDTO true "excelDTO"
+// @Success      200 {object}
+// @Router       /acq/yc/excelExport [post]
 func (ctrl AcqYcController) ExcelExport(context *gin.Context) {
 	var excelDTO acq.AcqExcelDTO
 	if err := context.ShouldBindBodyWithJSON(&excelDTO); err != nil {
@@ -313,6 +465,15 @@ func (ctrl AcqYcController) ExcelExport(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, true)
 }
 
+// ExcelIncImport godoc
+// @Summary      导入遥测采集点数据
+// @Description  导入遥测采集点数据
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        file body file true "file"
+// @Success      200 {object}
+// @Router       /acq/yc/excelIncImport [post]
 func (ctrl AcqYcController) ExcelIncImport(context *gin.Context) {
 	// 获取上传的文件
 	file, err := context.FormFile("file")
@@ -357,6 +518,18 @@ func (ctrl AcqYcController) ExcelIncImport(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// AcqYcDtExcelExport godoc
+// @Summary      导出遥测采集点实时数据
+// @Description  导出遥测采集点实时数据
+// @Tags         acq-yc管理
+// @Accept       json
+// @Produce      json
+// @Param        rtuMrids query string true "rtuMrids"
+// @Param        fileName query string true "fileName"
+// @Param        fileType query string true "fileType"
+// @Param        keyword query string true "keyword"
+// @Success      200 {object}
+// @Router       /acq/yc/acqYcDtExcelExport [get]
 func (ctrl AcqYcController) AcqYcDtExcelExport(context *gin.Context) {
 	rtuMrids := context.Query("rtuMrids")
 	fileName := context.Query("fileName")

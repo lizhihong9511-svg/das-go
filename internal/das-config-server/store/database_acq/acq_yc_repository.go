@@ -10,7 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"strconv"
 )
 
 type acqYcRepository struct {
@@ -204,16 +203,8 @@ func (a acqYcRepository) UpdatePrefix(context *gin.Context, list []tacqyc.TacqYc
 
 	return len(list), nil
 }
-func (a acqYcRepository) CascadeDelete(context *gin.Context, mrid string, no string) (bool, error) {
-	var pointNo int32
-	if no != "" {
-		num, err := strconv.ParseInt(no, 10, 32)
-		if err != nil {
-			return false, fmt.Errorf("解析点号失败: %w", err)
-		}
-		pointNo = int32(num)
-	}
-	result := a.db.WithContext(context).Model(&tacqyc.TacqYc{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", pointNo).Delete(&tacqyc.TacqYc{})
+func (a acqYcRepository) CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error) {
+	result := a.db.WithContext(context).Model(&tacqyc.TacqYc{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", no).Delete(&tacqyc.TacqYc{})
 	if result.Error != nil {
 		return false, result.Error
 	}

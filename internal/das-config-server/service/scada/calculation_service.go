@@ -26,6 +26,7 @@ func (s *calculationService) GetByMrids(set []string) ([]*tcalculation.TCalculat
 func (s *calculationService) SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error) {
 	return s.repo.SaveOrUpdateBatch(list)
 }
+
 func (s *calculationService) SelectDigitalPage(context *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error) {
 	var equipmentMridList []string
 	if dto.EquipmentMrids != "" {
@@ -33,4 +34,7 @@ func (s *calculationService) SelectDigitalPage(context *gin.Context, dto scada_a
 		dto.EquipmentMridList = equipmentMridList
 	}
 	return s.repo.SelectDigitalPage(context, dto)
+}
+func (s *calculationService) GetOneById(context *gin.Context, mrid string) (*tcalculation.TCalculation, error) {
+	return s.repo.GetOneById(context, mrid)
 }

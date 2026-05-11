@@ -2,7 +2,6 @@ package database_acq
 
 import (
 	"fmt"
-	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -11,13 +10,17 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"strconv"
 )
 
 type acqYkRepository struct {
 	db *gorm.DB
 }
 
+func NewAcqYkRepository(ds *datastore) store.AcqYkRepository {
+	return &acqYkRepository{
+		db: ds.db,
+	}
+}
 func (a acqYkRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqyk.TacqYk) (string, error) {
 	// 1. 参数验证
 	if len(list) == 0 {
@@ -115,16 +118,8 @@ func (a acqYkRepository) BatchDeleteByIds(context *gin.Context, list []string) (
 	return true, nil
 }
 
-func (a acqYkRepository) CascadeDelete(context *gin.Context, mrid string, no string) (bool, error) {
-	var pointNo int32
-	if no != "" {
-		num, err := strconv.ParseInt(no, 10, 32)
-		if err != nil {
-			return false, fmt.Errorf("解析点号失败: %w", err)
-		}
-		pointNo = int32(num)
-	}
-	result := a.db.WithContext(context).Model(&tacqyk.TacqYk{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", pointNo).Delete(&tacqyc.TacqYc{})
+func (a acqYkRepository) CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error) {
+	result := a.db.WithContext(context).Model(&tacqyk.TacqYk{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", no).Delete(&tacqyc.TacqYc{})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -265,52 +260,12 @@ func (a acqYkRepository) Update(context *gin.Context, yk tacqyk.TacqYk) (bool, e
 	return result.RowsAffected > 0, result.Error
 }
 
-func (a acqYkRepository) BatchUpdateListAcqPointPrefix(context *gin.Context, points []acq.AcqPoint) (bool, error) {
-	// 空列表直接返回成功
-	if len(points) == 0 {
-		return true, nil
-	}
-
-	// 开启数据库事务（保证全部成功或全部失败）
-	tx := a.db.WithContext(context).Begin()
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
-
-	// 循环根据 mrid 更新 prefix
-	for _, point := range points {
-		err := tx.Model(&tacqyk.TacqYk{}).
-			Where("mrid = ?", point.Mrid).       // 等价 eq(AcqYx::getMrid, mrid)
-			Update("prefix", point.Prefix).Error // 等价 set(AcqYx::getPrefix, prefix)
-
-		if err != nil {
-			tx.Rollback()
-			return false, err
-		}
-	}
-
-	// 提交事务
-	if err := tx.Commit().Error; err != nil {
-		return false, err
-	}
-
-	return true, nil
-}
-
 func (a acqYkRepository) ListByMrids(context *gin.Context, list []string) ([]*tacqyk.TacqYk, error) {
 	var ykList []*tacqyk.TacqYk
 	if err := a.db.WithContext(context).Model(&tacqyk.TacqYk{}).Where("mrid in ?", list).Find(&ykList).Error; err != nil {
 		return nil, err
 	}
 	return ykList, nil
-}
-
-func NewAcqYkRepository(ds *datastore) store.AcqYkRepository {
-	return &acqYkRepository{
-		db: ds.db,
-	}
 }
 
 func (a acqYkRepository) GetOneById(context *gin.Context, mrid string) (*tacqyk.TacqYk, error) {

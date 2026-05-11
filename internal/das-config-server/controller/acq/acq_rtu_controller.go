@@ -23,6 +23,15 @@ func InstallAcqRtuRouter(router *gin.Engine) {
 	g.GET("/listExcept12", acqRtuCtrl.ListExcept12)
 }
 
+// ListExcept12 godoc
+// @Summary      根据条件查询采集点相关的RTU列表（除物联网终端，除RTU组）
+// @Description  列出所有区域
+// @Tags         acq-RTU管理
+// @Accept       json
+// @Produce      json
+// @Param        keyword query string true "关键字"
+// @Success      200 {object} tacqrtu.TacqRtu
+// @Router       /acq/rtu/listExcept12 [get]
 func (c AcqRtuController) ListExcept12(context *gin.Context) {
 	keyword := context.Query("keyword")
 	res, err := c.acqRtuService.ListExcept12(context, keyword)
