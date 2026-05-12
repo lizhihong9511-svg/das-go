@@ -45,6 +45,15 @@ func InstallScadaYkTypeRouter(router *gin.Engine) {
 	g.POST("/importExcel", scadaYkTypeCtrl.ImportExcel)
 }
 
+// Add godoc
+// @Summary      新增遥控点类型配置信息
+// @Description  新增遥控点类型配置信息
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        scadaYkType body tscadayktype.TScadaYkType true "scadaYkType"
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/add [post]
 func (ctrl scadaYkTypeController) Add(context *gin.Context) {
 	var scadaYkType tscadayktype.TScadaYkType
 	if err := context.ShouldBindBodyWithJSON(&scadaYkType); err != nil {
@@ -55,6 +64,15 @@ func (ctrl scadaYkTypeController) Add(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// AddTypeAndGlossary godoc
+// @Summary      新增遥控点类型配置信息及 glossary
+// @Description  新增遥控点类型配置信息及 glossary
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        scadaYkTypeDTO body scada_api.ScadaYkTypeDto true "scadaYkTypeDTO"
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/addTypeAndGlossary [post]
 func (ctrl scadaYkTypeController) AddTypeAndGlossary(context *gin.Context) {
 	var scadaYkTypeDTO scada_api.ScadaYkTypeDto
 	if err := context.ShouldBindBodyWithJSON(&scadaYkTypeDTO); err != nil {
@@ -64,6 +82,16 @@ func (ctrl scadaYkTypeController) AddTypeAndGlossary(context *gin.Context) {
 	res, err := ctrl.scadaYkTypeService.AddTypeAndGlossary(context, &scadaYkTypeDTO)
 	response.WriteYfkResponse(context, err, res)
 }
+
+// Update godoc
+// @Summary      更新遥控点类型配置信息
+// @Description  更新遥控点类型配置信息
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        scadaYkType body tscadayktype.TScadaYkType true "scadaYkType"
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/update [patch]
 func (ctrl scadaYkTypeController) Update(context *gin.Context) {
 	var scadaYkType tscadayktype.TScadaYkType
 	if err := context.ShouldBindBodyWithJSON(&scadaYkType); err != nil {
@@ -74,6 +102,15 @@ func (ctrl scadaYkTypeController) Update(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// UpdateAndGlossary godoc
+// @Summary      更新遥控点类型配置信息及 glossary
+// @Description  更新遥控点类型配置信息及 glossary
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        scadaYkTypeDTO body scada_api.ScadaYkTypeDto true "scadaYkTypeDTO"
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/update [patch]
 func (ctrl scadaYkTypeController) UpdateAndGlossary(context *gin.Context) {
 	var scadaYkTypeDTO scada_api.ScadaYkTypeDto
 	if err := context.ShouldBindBodyWithJSON(&scadaYkTypeDTO); err != nil {
@@ -84,6 +121,15 @@ func (ctrl scadaYkTypeController) UpdateAndGlossary(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Delete godoc
+// @Summary      删除遥控点类型配置信息
+// @Description  删除遥控点类型配置信息
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        id query string true "id"
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/delete [delete]
 func (ctrl scadaYkTypeController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
@@ -98,6 +144,15 @@ func (ctrl scadaYkTypeController) Delete(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// BatchDelete godoc
+// @Summary      批量删除遥控点类型配置信息
+// @Description  批量删除遥控点类型配置信息
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        deleteDTO body api.BatchDeleteMridsDTO true "deleteDTO"
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/batchDelete [post]
 func (ctrl scadaYkTypeController) BatchDelete(context *gin.Context) {
 	var deleteDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&deleteDTO); err != nil {
@@ -113,6 +168,15 @@ func (ctrl scadaYkTypeController) BatchDelete(context *gin.Context) {
 
 }
 
+// SearchGlossary godoc
+// @Summary      查询遥控点类型配置信息的 glossary
+// @Description  查询遥控点类型配置信息的 glossary
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        id query string true "id"
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/searchGlossary [get]
 func (ctrl scadaYkTypeController) SearchGlossary(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
@@ -129,6 +193,15 @@ func (ctrl scadaYkTypeController) SearchGlossary(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// List godoc
+// @Summary      查询遥控点类型配置信息列表
+// @Description  查询遥控点类型配置信息列表
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        keyword query string true "keyword"
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/list [get]
 func (ctrl scadaYkTypeController) List(context *gin.Context) {
 	keyword := context.Query("keyword")
 	res, err := ctrl.scadaYkTypeService.List(context, keyword)
@@ -139,6 +212,15 @@ func (ctrl scadaYkTypeController) List(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Page godoc
+// @Summary      查询遥控点类型配置信息分页列表
+// @Description  查询遥控点类型配置信息分页列表
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        scadaYcTypePageDTO query scada_api.ScadaYcTypePageDTO true "scadaYcTypePageDTO"
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/page [get]
 func (ctrl scadaYkTypeController) Page(context *gin.Context) {
 	var scadaYcTypePageDTO scada_api.ScadaYcTypePageDTO
 	if err := context.ShouldBindQuery(&scadaYcTypePageDTO); err != nil {
@@ -153,6 +235,16 @@ func (ctrl scadaYkTypeController) Page(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res, response.WithYfkResponsePage(int(*scadaYcTypePageDTO.Rows), total))
 }
 
+// ExcelExport godoc
+// @Summary      导出遥控点类型配置信息Excel
+// @Description  导出遥控点类型配置信息Excel
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        fileName query string false "fileName"
+// @Param        fileType query string false "fileType"Enums(csv, xls, xlsx)
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/excelExport [get]
 func (ctrl scadaYkTypeController) ExcelExport(context *gin.Context) {
 	fileName := context.Query("fileName")
 	fileType := context.Query("fileType") // csv, xls, xlsx
@@ -203,6 +295,15 @@ func (ctrl scadaYkTypeController) ExcelExport(context *gin.Context) {
 	}
 }
 
+// ImportExcel godoc
+// @Summary      导入遥控点类型配置信息Excel
+// @Description  导入遥控点类型配置信息Excel
+// @Tags         yk点类型管理
+// @Accept       json
+// @Produce      json
+// @Param        file query string true "file"
+// @Success      200 {object}
+// @Router       /config/param/scadaYkType/importExcel [post]
 func (ctrl scadaYkTypeController) ImportExcel(context *gin.Context) {
 	// 1. 获取上传文件
 	file, err := context.FormFile("file")

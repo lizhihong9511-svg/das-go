@@ -2,6 +2,7 @@ package srv_interface
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqdd"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
@@ -15,6 +16,7 @@ type AcqService interface {
 	AcqYcService() AcqYcService
 	AcqYkService() AcqYkService
 	AcqSetService() AcqSetService
+	AcqDdService() AcqDdService
 	AcqRtuService() AcqRtuService
 	BaseAcqService() BaseAcqService
 }
@@ -97,6 +99,25 @@ type AcqSetService interface {
 	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqset.TacqSet, int64, error)
 	ListByRtuIds(context *gin.Context, mrid []string, s string) ([]tacqset.TacqSet, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqset.TacqSet) (string, error)
+}
+
+type AcqDdService interface {
+	UpdateAcqDd(context *gin.Context, point acq.AcqPoint) (bool, error)
+	BatchDeleteAcqDd(context *gin.Context, list []string) (bool, error)
+	NextPointNo(context *gin.Context, mrid string) (int32, error)
+	Add(context *gin.Context, dd tacqdd.TacqDd) (bool, error)
+	BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (bool, error)
+	Update(context *gin.Context, dd tacqdd.TacqDd) (bool, error)
+	BatchUpdatePrefix(context *gin.Context, list []tacqdd.TacqDd) (bool, error)
+	UpdatePrefix(context *gin.Context, list []tacqdd.TacqDd) (int, error)
+	ReplacePrefixAndName(context *gin.Context, list []acq.ReplaceAcqDTO) (int, error)
+	CascadeDelete(context *gin.Context, mrid string, noInt32 int32) (bool, error)
+	BatchDelete(context *gin.Context, dtos []acq.AcqPointKeyDTO) (bool, error)
+	BatchDeleteByIds(context *gin.Context, list []string) (bool, error)
+	BatchDeleteByEquipment(context *gin.Context, mrid string) (bool, error)
+	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqdd.TacqDd, int64, error)
+	ListByRtuIds(context *gin.Context, mrid []string, keyword string) ([]tacqdd.TacqDd, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqdd.TacqDd) (string, error)
 }
 
 type AcqRtuService interface {

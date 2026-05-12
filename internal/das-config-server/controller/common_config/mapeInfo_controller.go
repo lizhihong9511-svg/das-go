@@ -29,6 +29,15 @@ func InstallMapInfoRouter(router *gin.Engine) {
 	g.GET("list", mapInfoCtrl.List)
 }
 
+// Add godoc
+// @Summary      添加地图类型
+// @Description  添加地图类型
+// @Tags         地图类型管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.MapInfoDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/mapInfo/add [post]
 func (c mapInfoController) Add(context *gin.Context) {
 	var mapInfo tmapinfo.TMapInfo
 	if err := context.ShouldBindBodyWithJSON(&mapInfo); err != nil {
@@ -43,6 +52,15 @@ func (c mapInfoController) Add(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Update godoc
+// @Summary      更新地图类型
+// @Description  更新地图类型
+// @Tags         地图类型管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.MapInfoDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/mapInfo/update [post]
 func (c mapInfoController) Update(context *gin.Context) {
 	var mapInfo tmapinfo.TMapInfo
 	if err := context.ShouldBindBodyWithJSON(&mapInfo); err != nil {
@@ -57,6 +75,15 @@ func (c mapInfoController) Update(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Delete godoc
+// @Summary      删除地图类型
+// @Description  删除地图类型
+// @Tags         地图类型管理
+// @Accept       json
+// @Produce      json
+// @Param        acode query string true "acode"
+// @Success      200 {object} int
+// @Router       /config/mapInfo/delete [get]
 func (c mapInfoController) Delete(context *gin.Context) {
 	acode := context.Query("acode")
 	res, err := c.mapInfoService.Delete(context, acode)
@@ -66,6 +93,16 @@ func (c mapInfoController) Delete(context *gin.Context) {
 	}
 	response.WriteYfkResponse(context, err, res)
 }
+
+// GeoJson godoc
+// @Summary      获取地图类型geojson
+// @Description  获取地图类型geojson
+// @Tags         地图类型管理
+// @Accept       json
+// @Produce      json
+// @Param        code query string true "code"
+// @Success      200 {object} int
+// @Router       /config/mapInfo/geoJson [get]
 func (c mapInfoController) GeoJson(context *gin.Context) {
 	code := context.Query("code")
 	res, err := c.mapInfoService.GeoJson(context, code)
@@ -75,6 +112,15 @@ func (c mapInfoController) GeoJson(context *gin.Context) {
 	}
 	response.WriteYfkResponse(context, err, res)
 }
+
+// List godoc
+// @Summary      列出所有地图类型
+// @Description  列出所有地图类型
+// @Tags         地图类型管理
+// @Accept       json
+// @Produce      json
+// @Success      200 {object} int
+// @Router       /config/mapInfo/list [get]
 func (c mapInfoController) List(context *gin.Context) {
 	res, err := c.mapInfoService.List(context)
 	if err != nil {

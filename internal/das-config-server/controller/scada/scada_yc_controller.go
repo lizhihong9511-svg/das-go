@@ -38,6 +38,15 @@ func InstallScadaYcRouter(router *gin.Engine) {
 
 }
 
+// Add godoc
+// @Summary      新增遥测配置信息
+// @Description  新增遥测配置信息
+// @Tags         yc点管理
+// @Accept       json
+// @Produce      json
+// @Param        acqYc body tscadayc.TScadaYc true "yc"
+// @Success      200 {object}
+// @Router       /config/scada/yc/add [post]
 func (c scadaYcController) Add(context *gin.Context) {
 	var yc tscadayc.TScadaYc
 	if err := context.ShouldBindBodyWithJSON(&yc); err != nil {
@@ -52,6 +61,15 @@ func (c scadaYcController) Add(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// Update godoc
+// @Summary      更新遥测配置信息
+// @Description  更新遥测配置信息
+// @Tags         yc点管理
+// @Accept       json
+// @Produce      json
+// @Param        acqYc body tscadayc.TScadaYc true "yc"
+// @Success      200 {object}
+// @Router       /config/scada/yc/update [patch]
 func (c scadaYcController) Update(context *gin.Context) {
 	var yc tscadayc.TScadaYc
 	if err := context.ShouldBindBodyWithJSON(&yc); err != nil {
@@ -66,6 +84,15 @@ func (c scadaYcController) Update(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// BatchUpdateDeploy godoc
+// @Summary      批量更新遥测配置信息
+// @Description  批量更新遥测配置信息
+// @Tags         yc点管理
+// @Accept       json
+// @Produce      json
+// @Param        batchUpdateYCDTO body scada_api.BatchUpdateYCDTO true "batchUpdateYCDTO"
+// @Success      200 {object}
+// @Router       /config/scada/yc/batchUpdateDeploy [patch]
 func (c scadaYcController) BatchUpdateDeploy(context *gin.Context) {
 	var batchUpdateYCDTO scada_api.BatchUpdateYCDTO
 	if err := context.ShouldBindBodyWithJSON(&batchUpdateYCDTO); err != nil {
@@ -92,6 +119,15 @@ func (c scadaYcController) BatchUpdate(context *gin.Context) {
 	//todo 暂时未发现使用
 }
 
+// Delete godoc
+// @Summary      删除遥测配置信息
+// @Description  删除遥测配置信息
+// @Tags         yc点管理
+// @Accept       json
+// @Produce      json
+// @Param        idDTO body api.BatchDeleteMridsDTO true "idDTO"
+// @Success      200 {object}
+// @Router       /config/scada/yc/delete [post]
 func (c scadaYcController) Delete(context *gin.Context) {
 	var idDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&idDTO); err != nil {
@@ -106,6 +142,15 @@ func (c scadaYcController) Delete(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// BatchDelete godoc
+// @Summary      批量删除遥测配置信息
+// @Description  批量删除遥测配置信息
+// @Tags         yc点管理
+// @Accept       json
+// @Produce      json
+// @Param        idDTO body api.BatchDeleteMridsDTO true "idDTO"
+// @Success      200 {object}
+// @Router       /config/scada/yc/batchDelete [post]
 func (c scadaYcController) BatchDelete(context *gin.Context) {
 	var idDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&idDTO); err != nil {
@@ -120,6 +165,15 @@ func (c scadaYcController) BatchDelete(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// Page godoc
+// @Summary      分页查询遥测配置信息
+// @Description  分页查询遥测配置信息
+// @Tags         yc点管理
+// @Accept       json
+// @Produce      json
+// @Param        pageQueryDTO query scada_api.ScadaYxPageQueryDTO true "pageQueryDTO"
+// @Success      200 {object}
+// @Router       /config/scada/yc/page [get]
 func (c scadaYcController) Page(context *gin.Context) {
 	var pageQueryDTO scada_api.ScadaYxPageQueryDTO
 	if err := context.ShouldBindQuery(&pageQueryDTO); err != nil {
@@ -134,6 +188,15 @@ func (c scadaYcController) Page(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res, response.WithYfkResponsePage(int(*pageQueryDTO.Rows), total))
 }
 
+// FindByMrid godoc
+// @Summary      根据id查询遥测配置信息
+// @Description  根据id查询遥测配置信息
+// @Tags         yc点管理
+// @Accept       json
+// @Produce      json
+// @Param        idDTO body api.BatchDeleteMridsDTO true "idDTO"
+// @Success      200 {object}
+// @Router       /config/scada/yc/findByMrid [post]
 func (c scadaYcController) FindByMrid(context *gin.Context) {
 	var idDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&idDTO); err != nil {
@@ -148,6 +211,15 @@ func (c scadaYcController) FindByMrid(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// FindByMridLists godoc
+// @Summary      根据id列表查询遥测配置信息
+// @Description  根据id列表查询遥测配置信息
+// @Tags         yc点管理
+// @Accept       json
+// @Produce      json
+// @Param        idDTO body api.BatchDeleteMridsDTO true "idDTO"
+// @Success      200 {object}
+// @Router       /config/scada/yc/findByMridLists [post]
 func (c scadaYcController) FindByMridLists(context *gin.Context) {
 	var idDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&idDTO); err != nil {

@@ -20,6 +20,9 @@ func (a acqService) AcqYkService() srv_interface.AcqYkService {
 func (a acqService) AcqSetService() srv_interface.AcqSetService {
 	return newAcqSetService(a.dasConfigSrv)
 }
+func (a acqService) AcqDdService() srv_interface.AcqDdService {
+	return newAcqDdService(a.dasConfigSrv)
+}
 
 func (a acqService) AcqRtuService() srv_interface.AcqRtuService {
 	return newAcqRtuService(a.dasConfigSrv)

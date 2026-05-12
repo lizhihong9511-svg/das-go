@@ -33,6 +33,15 @@ func InstallEquipmentTypeRouter(router *gin.Engine) {
 	g.GET("isUsedOfSmallType", equipmentTypeCtrl.IsUsedOfSmallType)
 }
 
+// Add godoc
+// @Summary      添加设备大类
+// @Description  添加设备大类
+// @Tags         设备大类管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body equipment.BaseEquipmentTypeDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/param/base/equipment/type/add [post]
 func (ctrl equipmentTypeController) Add(context *gin.Context) {
 	var dto equipment.BaseEquipmentTypeDTO
 	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
@@ -47,6 +56,15 @@ func (ctrl equipmentTypeController) Add(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Update godoc
+// @Summary      更新设备大类
+// @Description  更新设备大类
+// @Tags         设备大类管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body equipment.BaseEquipmentTypeDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/param/base/equipment/type/update [patch]
 func (ctrl equipmentTypeController) Update(context *gin.Context) {
 	var dto equipment.BaseEquipmentTypeDTO
 	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
@@ -61,6 +79,15 @@ func (ctrl equipmentTypeController) Update(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Delete godoc
+// @Summary      删除设备大类
+// @Description  删除设备大类
+// @Tags         设备大类管理
+// @Accept       json
+// @Produce      json
+// @Param        id query string true "id"
+// @Success      200 {object} int
+// @Router       /config/param/base/equipment/type/delete [delete]
 func (ctrl equipmentTypeController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
@@ -75,6 +102,16 @@ func (ctrl equipmentTypeController) Delete(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// List godoc
+// @Summary      获取设备大类列表
+// @Description  获取设备大类列表
+// @Tags         设备大类管理
+// @Accept       json
+// @Produce      json
+// @Param        equipmentClass query string true "设备大类"
+// @Param        keyword query string true "关键字"
+// @Success      200 {object} []equipment.BaseEquipmentTypeDTO
+// @Router       /config/param/base/equipment/type/list [get]
 func (ctrl equipmentTypeController) List(context *gin.Context) {
 	equipmentClass := context.Query("equipmentClass")
 	keyword := context.Query("keyword")
@@ -86,6 +123,15 @@ func (ctrl equipmentTypeController) List(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// QueryModelByid godoc
+// @Summary      根据id获取设备大类
+// @Description  根据id获取设备大类
+// @Tags         设备大类管理
+// @Accept       json
+// @Produce      json
+// @Param        id query string true "id"
+// @Success      200 {object} equipment.BaseEquipmentTypeDTO
+// @Router       /config/param/base/equipment/type/queryModelByid [get]
 func (ctrl equipmentTypeController) QueryModelByid(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
@@ -100,6 +146,15 @@ func (ctrl equipmentTypeController) QueryModelByid(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// IsUsedOfSmallType godoc
+// @Summary      判断设备大类是否被设备小类使用
+// @Description  判断设备大类是否被设备小类使用
+// @Tags         设备大类管理
+// @Accept       json
+// @Produce      json
+// @Param        mrid query string true "mrid"
+// @Success      200 {object} bool
+// @Router       /config/param/base/equipment/type/isUsedOfSmallType [get]
 func (ctrl equipmentTypeController) IsUsedOfSmallType(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {

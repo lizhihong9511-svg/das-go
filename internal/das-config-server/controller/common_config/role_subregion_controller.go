@@ -30,6 +30,15 @@ func InstallRoleSubregionRouter(router *gin.Engine) {
 	g.POST("getRoleMapList", roleSubregionCtrl.GetRoleMapList)
 }
 
+// Add godoc
+// @Summary      添加区域权限信息
+// @Description  添加区域权限信息
+// @Tags         区域权限管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.RoleSubregionDTO true "roleSubregionDTO"
+// @Success      200 {object} int
+// @Router       /config/roleSubregion/add [post]
 func (ctrl roleSubregionController) Add(context *gin.Context) {
 	var roleSubregionDTO common_config.RoleSubregionDTO
 	if err := context.ShouldBindBodyWithJSON(&roleSubregionDTO); err != nil {
@@ -43,6 +52,15 @@ func (ctrl roleSubregionController) Add(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// List godoc
+// @Summary      获取区域权限信息列表
+// @Description  获取区域权限信息列表
+// @Tags         区域权限管理
+// @Accept       json
+// @Produce      json
+// @Param        roleId query string true "roleId"
+// @Success      200 {object}
+// @Router       /config/roleSubregion/list [get]
 func (ctrl roleSubregionController) List(context *gin.Context) {
 	roleId := context.Query("roleId")
 	res, err := ctrl.roleSubregionService.List(context, roleId)
@@ -53,6 +71,15 @@ func (ctrl roleSubregionController) List(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// SubregionByRoleIds godoc
+// @Summary      根据角色ID获取区域权限信息
+// @Description  根据角色ID获取区域权限信息
+// @Tags         区域权限管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.RolesDTO true "rolesDTO"
+// @Success      200 {object}
+// @Router       /config/roleSubregion/subregionByRoleIds [post]
 func (ctrl roleSubregionController) SubregionByRoleIds(context *gin.Context) {
 	var roleDTO common_config.RolesDTO
 	if err := context.ShouldBindBodyWithJSON(&roleDTO); err != nil {
@@ -66,6 +93,15 @@ func (ctrl roleSubregionController) SubregionByRoleIds(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// GetRoleList godoc
+// @Summary      根据角色ID获取区域权限信息
+// @Description  根据角色ID获取区域权限信息
+// @Tags         区域权限管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.RolesDTO true "rolesDTO"
+// @Success      200 {object}
+// @Router       /config/roleSubregion/getRoleList [post]
 func (ctrl roleSubregionController) GetRoleList(context *gin.Context) {
 	var roleDTO common_config.RolesDTO
 	if err := context.ShouldBindBodyWithJSON(&roleDTO); err != nil {
@@ -79,6 +115,15 @@ func (ctrl roleSubregionController) GetRoleList(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// AddRoleMap godoc
+// @Summary      添加角色区域权限信息
+// @Description  添加角色区域权限信息
+// @Tags         区域权限管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.RoleMapDTO true "roleMapDTO"
+// @Success      200 {object} int
+// @Router       /config/roleSubregion/addRoleMap [post]
 func (ctrl roleSubregionController) AddRoleMap(context *gin.Context) {
 	var roleMapDTO common_config.RoleMapDTO
 	if err := context.ShouldBindBodyWithJSON(&roleMapDTO); err != nil {
@@ -92,6 +137,15 @@ func (ctrl roleSubregionController) AddRoleMap(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// GetRoleMapList godoc
+// @Summary      根据角色ID获取区域权限信息
+// @Description  根据角色ID获取区域权限信息
+// @Tags         区域权限管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.RolesDTO true "rolesDTO"
+// @Success      200 {object}
+// @Router       /config/roleSubregion/getRoleMapList [post]
 func (ctrl roleSubregionController) GetRoleMapList(context *gin.Context) {
 	var roleDTO common_config.RolesDTO
 	if err := context.ShouldBindBodyWithJSON(&roleDTO); err != nil {

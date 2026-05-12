@@ -53,6 +53,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tmapinfo"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolemap"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadadd"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
@@ -99,6 +100,7 @@ type Service interface {
 	ScadaYcService() ScadaYcService
 	ScadaYkService() ScadaYkService
 	ScadaSetService() ScadaSetService
+	ScadaDdService() ScadaDdService
 	BaseScadaService() BaseScadaService
 	SubregionTypeService() SubregionTypeService
 	StationTypeService() StationTypeService
@@ -561,6 +563,15 @@ type ScadaSetService interface {
 	BatchDelete(context *gin.Context, mrids string) (bool, error)
 	Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.SetPageVo, int, error)
 	FindByMrid(context *gin.Context, mrid string) (*scada_api.SetPageVo, error)
+}
+
+type ScadaDdService interface {
+	Add(context *gin.Context, dd tscadadd.TScadaDd) (bool, error)
+	Update(context *gin.Context, dd tscadadd.TScadaDd) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.DdPageVo, int, error)
+	FindByMrid(context *gin.Context, mrid string) (*scada_api.DdPageVo, error)
 }
 
 type BaseScadaService interface {

@@ -279,7 +279,22 @@ func (s acqSetService) ReplacePrefixAndName(context *gin.Context, list []acq.Rep
 	return len(acqList), nil
 }
 func (s acqSetService) CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error) {
-	return s.repo.CascadeDelete(context, mrid, no)
+	res, err := s.repo.GetListByRtu(context, mrid, no)
+	if err != nil {
+		return false, err
+	}
+	if len(res) == 0 {
+		return true, nil
+	}
+	var mridList []string
+	for _, acqSet := range res {
+		mridList = append(mridList, acqSet.Mrid)
+	}
+	deleteRes, err := s.BatchDeleteByIds(context, mridList)
+	if err != nil {
+		return false, err
+	}
+	return deleteRes, nil
 }
 func (s acqSetService) BatchDelete(context *gin.Context, dtos []acq.AcqPointKeyDTO) (bool, error) {
 	for _, dto := range dtos {

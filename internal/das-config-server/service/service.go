@@ -133,6 +133,9 @@ func (service *service) ScadaYcService() srv_interface.ScadaYcService {
 func (service *service) ScadaSetService() srv_interface.ScadaSetService {
 	return scada.NewScadaSetService(service)
 }
+func (service *service) ScadaDdService() srv_interface.ScadaDdService {
+	return scada.NewScadaDdService(service)
+}
 
 func (service *service) CalculationService() srv_interface.CalculationService {
 	return scada.NewCalculationService(service)

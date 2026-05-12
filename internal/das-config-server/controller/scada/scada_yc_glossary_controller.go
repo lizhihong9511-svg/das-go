@@ -33,6 +33,15 @@ func InstallScadaYcGlossaryRouter(router *gin.Engine) {
 
 }
 
+// Add godoc
+// @Summary      新增遥测术语配置信息
+// @Description  新增遥测术语配置信息
+// @Tags         yc术语管理
+// @Accept       json
+// @Produce      json
+// @Param        acqYc body tscadaycglossary.TScadaYcGlossary true "yc"
+// @Success      200 {object}
+// @Router       /config/param/scadaYcGlossary/add [post]
 func (ctrl scadaYcGlossaryController) Add(context *gin.Context) {
 	var scadaYcGlossary tscadaycglossary.TScadaYcGlossary
 	if err := context.ShouldBindBodyWithJSON(&scadaYcGlossary); err != nil {
@@ -43,6 +52,15 @@ func (ctrl scadaYcGlossaryController) Add(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Update godoc
+// @Summary      更新遥测术语配置信息
+// @Description  更新遥测术语配置信息
+// @Tags         yc术语管理
+// @Accept       json
+// @Produce      json
+// @Param        acqYc body tscadaycglossary.TScadaYcGlossary true "yc"
+// @Success      200 {object}
+// @Router       /config/param/scadaYcGlossary/update [patch]
 func (ctrl scadaYcGlossaryController) Update(context *gin.Context) {
 	var scadaYcGlossary tscadaycglossary.TScadaYcGlossary
 	if err := context.ShouldBindBodyWithJSON(&scadaYcGlossary); err != nil {
@@ -53,6 +71,15 @@ func (ctrl scadaYcGlossaryController) Update(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Delete godoc
+// @Summary      删除遥测术语配置信息
+// @Description  删除遥测术语配置信息
+// @Tags         yc术语管理
+// @Accept       json
+// @Produce      json
+// @Param        id query int true "id"
+// @Success      200 {object}
+// @Router       /config/param/scadaYcGlossary/delete [delete]
 func (ctrl scadaYcGlossaryController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
@@ -65,11 +92,27 @@ func (ctrl scadaYcGlossaryController) Delete(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// AddType godoc
+// @Summary      新增遥测术语配置类型
+// @Description  新增遥测术语配置类型
+// @Tags         yc术语管理
+// @Accept       json
+// @Produce      json
+// @Success      200 {object}
+// @Router       /config/param/scadaYcGlossary/addType [get]
 func (ctrl scadaYcGlossaryController) AddType(context *gin.Context) {
 	//todo 无用暂不开发
 	response.WriteYfkResponse(context, nil, "无用暂不开发")
 }
 
+// UpdateType godoc
+// @Summary      更新遥测术语配置类型
+// @Description  更新遥测术语配置类型
+// @Tags         yc术语管理
+// @Accept       json
+// @Produce      json
+// @Success      200 {object}
+// @Router       /config/param/scadaYcGlossary/updateType [get]
 func (ctrl scadaYcGlossaryController) UpdateType(context *gin.Context) {
 	//todo 无用暂不开发
 	response.WriteYfkResponse(context, nil, "无用暂不开发")

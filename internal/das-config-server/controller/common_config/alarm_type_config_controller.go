@@ -24,6 +24,15 @@ func InstallAlarmTypeConfigRouter(router *gin.Engine) {
 	g.GET("list", alarmTypeConfigCtrl.List)
 }
 
+// List godoc
+// @Summary      列出所有告警类型
+// @Description  列出所有告警类型
+// @Tags         告警类型管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.AlarmTypeDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/base/alarmType/list [get]
 func (ctrl alarmTypeConfigController) List(context *gin.Context) {
 	mridType := context.Query("mridType")
 	res, err := ctrl.alarmTypeConfigService.List(context, mridType)

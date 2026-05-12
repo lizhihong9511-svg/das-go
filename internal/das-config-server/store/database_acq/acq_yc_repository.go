@@ -94,6 +94,7 @@ func (a acqYcRepository) Update(context *gin.Context, yc tacqyc.TacqYc) (bool, e
 	result := a.db.WithContext(context).Model(&tacqyc.TacqYc{}).Where("mrid = ?", yc.Mrid).Updates(&yc)
 	return result.Error == nil, result.Error
 }
+
 func (a acqYcRepository) GetOneById(context *gin.Context, mrid string) (*tacqyc.TacqYc, error) {
 	var yc tacqyc.TacqYc
 	if err := a.db.WithContext(context).Model(&tacqyc.TacqYc{}).Where("mrid = ?", mrid).First(&yc).Error; err != nil {
@@ -134,7 +135,6 @@ func (a acqYcRepository) BatchUpdateListAcqPointPrefix(context *gin.Context, lis
 
 	return true, nil
 }
-
 func (a acqYcRepository) BatchUpdatePrefix(context *gin.Context, list []tacqyc.TacqYc) (bool, error) {
 	// 空列表直接返回成功
 	if len(list) == 0 {
@@ -203,6 +203,7 @@ func (a acqYcRepository) UpdatePrefix(context *gin.Context, list []tacqyc.TacqYc
 
 	return len(list), nil
 }
+
 func (a acqYcRepository) CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error) {
 	result := a.db.WithContext(context).Model(&tacqyc.TacqYc{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", no).Delete(&tacqyc.TacqYc{})
 	if result.Error != nil {
@@ -217,7 +218,6 @@ func (a acqYcRepository) BatchDeleteByIds(context *gin.Context, list []string) (
 	}
 	return true, nil
 }
-
 func (a acqYcRepository) GetListLeftLike(context *gin.Context, mrid string) ([]*tacqyc.TacqYc, error) {
 	var ycList []*tacqyc.TacqYc
 	if err := a.db.WithContext(context).Model(&tacqyc.TacqYc{}).Where("mrid like ?", mrid+":%").Find(&ycList).Error; err != nil {
@@ -225,6 +225,7 @@ func (a acqYcRepository) GetListLeftLike(context *gin.Context, mrid string) ([]*
 	}
 	return ycList, nil
 }
+
 func (a acqYcRepository) Page(context *gin.Context, list []*string, page *int64, rows *int64, keyword string) ([]tacqyc.TacqYc, int64, error) {
 	var ycList []tacqyc.TacqYc
 	query := a.db.WithContext(context).Model(&tacqyc.TacqYc{})
@@ -309,4 +310,11 @@ func (a acqYcRepository) GetOneByRtu(context *gin.Context, mrid string, no int32
 		return nil, err
 	}
 	return yc, nil
+}
+func (a acqYcRepository) GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqyc.TacqYc, error) {
+	var ycList []tacqyc.TacqYc
+	if err := a.db.WithContext(context).Model(&tacqyc.TacqYc{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", no).Find(&ycList).Error; err != nil {
+		return nil, err
+	}
+	return ycList, nil
 }
