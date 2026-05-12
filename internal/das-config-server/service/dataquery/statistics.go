@@ -187,27 +187,6 @@ func getPage[T any](list []*T, pageNum, pageSize int) []*T {
 	return result
 }
 
-// EnergyStorageList 通过区域mrid获取储能数据-配网
-func (s *statisticsService) EnergyStorageList(ctx context.Context, regionMrid string) (*dataquery_api.EnergyStorageVO, error) {
-	// TODO: 实现业务逻辑
-	panic("implement me")
-	return nil, nil
-}
-
-// EnergyStoragePage 分页获取储能数据-配网
-func (s *statisticsService) EnergyStoragePage(ctx context.Context, pageNum, pageSize, regionMrid string) (*dataquery_api.EnergyStorageVO, int64, error) {
-	// TODO: 实现业务逻辑
-	panic("implement me")
-	return nil, 0, nil
-}
-
-// EnergyStorageInfo 查询储能用户电站运行信息
-func (s *statisticsService) EnergyStorageInfo(ctx context.Context, userMrid string) (*dataquery_api.EnergyStorageUserVO, error) {
-	// TODO: 实现业务逻辑
-	panic("implement me")
-	return nil, nil
-}
-
 // ChargingList 通过用户mrid获取充电桩数据-配网
 func (s *statisticsService) ChargingList(ctx context.Context, userMrid string) (*dataquery_api.ChargingVO, error) {
 	// TODO: 实现业务逻辑
@@ -269,13 +248,6 @@ func (s *statisticsService) UserPowerLine(ctx context.Context, beginTime, endTim
 	})
 
 	return result, nil
-}
-
-// StoragePowerLine 储能充放电功率曲线查询-配网
-func (s *statisticsService) StoragePowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error) {
-	// TODO: 实现业务逻辑
-	panic("implement me")
-	return nil, nil
 }
 
 // PhotovoltaicRadioLine 光伏台区功率曲线查询-配网

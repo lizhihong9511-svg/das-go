@@ -323,3 +323,24 @@ type ChargingUserVO struct {
 	// 日充电时长
 	Hours float64 `json:"hours"`
 }
+
+// StorageAdjustmentVO 储能调节能力VO
+type StorageAdjustmentVO struct {
+	// 台区MRID
+	RadioAreaMrid string `json:"radioAreaMrid"`
+
+	// 台区名
+	RadioAreaName string `json:"radioAreaName"`
+
+	// 台区储能总容量
+	RadioAreaCapacity float64 `json:"radioAreaCapacity"`
+
+	// 台区储能总功率
+	RadioAreaPower float64 `json:"radioAreaPower"`
+
+	// 台区储能上调节能力
+	UpAdjustCapacity float64 `json:"upAdjustCapacity"`
+
+	// 台区储能下调节能力
+	DownAdjustCapacity float64 `json:"downAdjustCapacity"`
+}

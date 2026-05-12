@@ -15,18 +15,23 @@ func InstallStatisticsRouter(router *gin.Engine) {
 	statisticsGroup := router.Group("/common/dataquery/statistics")
 	{
 		statisticsGroup.POST("/getConvergeData", statisticsCtrl.GetConvergeData)
+
 		statisticsGroup.GET("/photovoltaicList", statisticsCtrl.PhotovoltaicList)
 		statisticsGroup.GET("/photovoltaicPage", statisticsCtrl.PhotovoltaicPage)
 		statisticsGroup.GET("/photovoltaicStationInfo", statisticsCtrl.PhotovoltaicStationInfo)
+		statisticsGroup.GET("/photovoltaicLine", statisticsCtrl.PhotovoltaicLine)
+		statisticsGroup.GET("/photovoltaicRadioLine", statisticsCtrl.PhotovoltaicRadioLine)
+
 		statisticsGroup.GET("/energyStorageList", statisticsCtrl.EnergyStorageList)
 		statisticsGroup.GET("/energyStoragePage", statisticsCtrl.EnergyStoragePage)
 		statisticsGroup.GET("/energyStorageInfo", statisticsCtrl.EnergyStorageInfo)
+		statisticsGroup.GET("/storagePowerLine", statisticsCtrl.StoragePowerLine)
+		statisticsGroup.GET("/getStorageAdjustment", statisticsCtrl.GetStorageAdjustment)
+
 		statisticsGroup.GET("/chargingList", statisticsCtrl.ChargingList)
 		statisticsGroup.GET("/chargingPowerLine", statisticsCtrl.ChargingPowerLine)
+
 		statisticsGroup.GET("/userPowerLine", statisticsCtrl.UserPowerLine)
-		statisticsGroup.GET("/storagePowerLine", statisticsCtrl.StoragePowerLine)
-		statisticsGroup.GET("/photovoltaicLine", statisticsCtrl.PhotovoltaicLine)
-		statisticsGroup.GET("/photovoltaicRadioLine", statisticsCtrl.PhotovoltaicRadioLine)
 		statisticsGroup.GET("/transformerPowerLine", statisticsCtrl.TransformerPowerLine)
 		statisticsGroup.GET("/powerLineByCondition", statisticsCtrl.PowerLineByCondition)
 		//statisticsGroup.POST("/getRealPowerByFeeders", statisticsCtrl.GetRealPowerByFeeders)
@@ -39,7 +44,6 @@ func InstallStatisticsRouter(router *gin.Engine) {
 		//statisticsGroup.POST("/getConsumeRate", statisticsCtrl.GetConsumeRate)
 		statisticsGroup.GET("/getConventionLoadLine", statisticsCtrl.GetConventionLoadLine)
 		//statisticsGroup.GET("/getCourtsList", statisticsCtrl.GetCourtsList)
-		//statisticsGroup.GET("/getStorageAdjustment", statisticsCtrl.GetStorageAdjustment)
 		//statisticsGroup.GET("/getCourtsListByType", statisticsCtrl.GetCourtsListByType)
 	}
 
@@ -173,17 +177,18 @@ func (ctrl *StatisticsController) EnergyStorageList(c *gin.Context) {
 // @Success 200 {object} response.ResultData
 // @Router /common/dataquery/statistics/energyStoragePage [get]
 func (ctrl *StatisticsController) EnergyStoragePage(c *gin.Context) {
-	pageNum := c.DefaultQuery("pageNum", "1")
-	pageSize := c.DefaultQuery("pageSize", "10")
+	pageNumStr := c.DefaultQuery("pageNum", "1")
+	pageSizeStr := c.DefaultQuery("pageSize", "10")
 	regionMrid := c.Query("regionMrid")
-
-	result, total, err := ctrl.StatisticsService.EnergyStoragePage(c.Request.Context(), pageNum, pageSize, regionMrid)
+	pageNum, _ := strconv.Atoi(pageNumStr)
+	pageSize, _ := strconv.Atoi(pageSizeStr)
+	result, err := ctrl.StatisticsService.EnergyStoragePage(c.Request.Context(), pageNum, pageSize, regionMrid)
 	if err != nil {
 		response.WriteYfkResponse(c, nil, err)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, result, response.WithYfkResponsePage(20, int(total)))
+	response.WriteYfkResponse(c, nil, result)
 }
 
 // EnergyStorageInfo 查询储能用户电站运行信息
@@ -690,28 +695,29 @@ func (ctrl *StatisticsController) GetConventionLoadLine(c *gin.Context) {
 //	response.WriteYfkResponse(c, result, nil)
 //}
 //
-//// GetStorageAdjustment 查询区域下储能台区的上下调节能力
-//// @Summary 查询区域下储能台区的上下调节能力
-//// @Tags 配网光储充统计
-//// @Param subregionMrid query string true "子区域mrid"
-//// @Success 200 {object} response.ResultData
-//// @Router /common/dataquery/statistics/getStorageAdjustment [get]
-//func (ctrl *StatisticsController) GetStorageAdjustment(c *gin.Context) {
-//	subregionMrid := c.Query("subregionMrid")
-//	if subregionMrid == "" {
-//		response.WriteYfkResponse(c, nil, nil)
-//		return
-//	}
-//
-//	result, err := ctrl.StatisticsService.GetStorageAdjustment(c.Request.Context(), subregionMrid)
-//	if err != nil {
-//		response.WriteYfkResponse(c, nil, err)
-//		return
-//	}
-//
-//	response.WriteYfkResponse(c, result, nil)
-//}
-//
+
+// GetStorageAdjustment 查询区域下储能台区的上下调节能力
+// @Summary 查询区域下储能台区的上下调节能力
+// @Tags 配网光储充统计
+// @Param subregionMrid query string true "子区域mrid"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/getStorageAdjustment [get]
+func (ctrl *StatisticsController) GetStorageAdjustment(c *gin.Context) {
+	subregionMrid := c.Query("subregionMrid")
+	if subregionMrid == "" {
+		response.WriteYfkResponse(c, nil, nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.GetStorageAdjustment(c.Request.Context(), subregionMrid)
+	if err != nil {
+		response.WriteYfkResponse(c, nil, err)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
+
 //// GetCourtsListByType 查询馈线下指定类型设备的台区列表
 //// @Summary 查询馈线下指定类型设备的台区列表
 //// @Tags 配网光储充统计
