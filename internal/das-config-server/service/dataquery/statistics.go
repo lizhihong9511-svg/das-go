@@ -187,20 +187,6 @@ func getPage[T any](list []*T, pageNum, pageSize int) []*T {
 	return result
 }
 
-// ChargingList 通过用户mrid获取充电桩数据-配网
-func (s *statisticsService) ChargingList(ctx context.Context, userMrid string) (*dataquery_api.ChargingVO, error) {
-	// TODO: 实现业务逻辑
-	panic("implement me")
-	return nil, nil
-}
-
-// ChargingPowerLine 充电桩功率曲线查询-配网
-func (s *statisticsService) ChargingPowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error) {
-	// TODO: 实现业务逻辑
-	panic("implement me")
-	return nil, nil
-}
-
 // UserPowerLine 用户功率曲线查询-配网
 func (s *statisticsService) UserPowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error) {
 
