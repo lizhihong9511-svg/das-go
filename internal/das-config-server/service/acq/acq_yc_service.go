@@ -232,7 +232,7 @@ func (s acqYcService) BatchUpdatePrefix(context *gin.Context, list []tacqyc.Tacq
 func (s acqYcService) UpdatePrefix(context *gin.Context, list []tacqyc.TacqYc) (int, error) {
 	return s.repo.UpdatePrefix(context, list)
 }
-func (s acqYcService) CascadeDelete(context *gin.Context, mrid string, no string) (bool, error) {
+func (s acqYcService) CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error) {
 	return s.repo.CascadeDelete(context, mrid, no)
 }
 func (s acqYcService) BatchDelete(context *gin.Context, dtos []acq.AcqPointKeyDTO) (bool, error) {

@@ -46,6 +46,7 @@ func initRouter(g *gin.Engine) {
 	scada.InstallScadaYcRouter(g)
 	scada.InstallScadaYcAlarmRouter(g)
 	scada.InstallScadaYkRouter(g)
+	scada.InstallScadaSetRouter(g)
 	scada.InstallScadaCalculationRouter(g)
 	baseType.InstallSubregionTypeRouter(g)
 	baseType.InstallStationTypeRouter(g)
@@ -77,6 +78,7 @@ func initRouter(g *gin.Engine) {
 	acq.InstallAcqYcRouter(g)
 	acq.InstallAcqRtuRouter(g)
 	acq.InstallAcqYkRouter(g)
+	acq.InstallAcqSetRouter(g)
 	dataquery.InstallExportDataRouter(g)
 }
 

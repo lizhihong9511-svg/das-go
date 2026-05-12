@@ -50,11 +50,11 @@ func (r *calculationRepository) SaveOrUpdateBatch(list []*tcalculation.TCalculat
 
 	return true, nil
 }
+
 func (r *calculationRepository) List(c context.Context, keyword string, stationMrid string, equipmentMrid string) ([]*tcalculation.TCalculation, error) {
 	//TODO implement me
 	panic("implement me")
 }
-
 func (r *calculationRepository) PageQuery(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error) {
 	query := r.db.WithContext(c).Table("t_calculation AS calc").
 		Select("calc.*, " +
@@ -110,6 +110,7 @@ func (r *calculationRepository) PageQuery(c context.Context, page *int64, rows *
 	}
 	return calculations, int(total), nil
 }
+
 func (r *calculationRepository) SelectDigitalPage(c *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error) {
 	db := r.db.WithContext(c).Table("t_calculation AS calculation").
 		Select("calculation.*, equipment.prefix AS equipment_prefix, equipment.name AS equipment_name, equipment.description AS equipment_description").
@@ -160,4 +161,11 @@ func (r *calculationRepository) SelectDigitalPage(c *gin.Context, dto scada_api.
 	}
 
 	return results, int(total), nil
+}
+func (r *calculationRepository) GetOneById(c *gin.Context, mrid string) (*tcalculation.TCalculation, error) {
+	var calculation *tcalculation.TCalculation
+	if err := r.db.WithContext(c).First(&calculation, "mrid = ?", mrid).Error; err != nil {
+		return nil, err
+	}
+	return calculation, nil
 }

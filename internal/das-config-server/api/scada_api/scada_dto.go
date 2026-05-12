@@ -1,6 +1,7 @@
 package scada_api
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
@@ -178,13 +179,21 @@ type BatchUpdateYkDTO struct {
 }
 
 type BatchUpdateMarkYkDTO struct {
-	MarkPrefix         bool `json:"markPrefix" form:"markPrefix"`
-	MarkStationMrid    bool `json:"markStationMrid" form:"markStationMrid"`
-	MarkEquipmentMrid  bool `json:"markEquipmentMrid" form:"markEquipmentMrid"`
-	MarkType           bool `json:"markType" form:"markType"`
-	MarkCheckFlag      bool `json:"markCheckFlag" form:"markCheckFlag"`
-	MarkJoinFlag       bool `json:"markJoinFlag" form:"markJoinFlag"`
-	MarkModel          bool `json:"markModel" form:"markModel"`
+	// 勾选框--前缀
+	MarkPrefix bool `json:"markPrefix" form:"markPrefix"`
+	// 勾选框--所属厂站
+	MarkStationMrid bool `json:"markStationMrid" form:"markStationMrid"`
+	// 勾选框--关联设备
+	MarkEquipmentMrid bool `json:"markEquipmentMrid" form:"markEquipmentMrid"`
+	// 勾选框--遥信类型
+	MarkType bool `json:"markType" form:"markType"`
+	// 勾选框--检查标志
+	MarkCheckFlag bool `json:"markCheckFlag" form:"markCheckFlag"`
+	// 勾选框--报警关联
+	MarkJoinFlag bool `json:"markJoinFlag" form:"markJoinFlag"`
+	// 勾选框--模型标志
+	MarkModel bool `json:"markModel" form:"markModel"`
+	// 勾选框--统计标志
 	MarkStatisticsFlag bool `json:"markStatisticsFlag" form:"markStatisticsFlag"`
 }
 
@@ -196,4 +205,36 @@ type CalculationPageDTO struct {
 	EquipmentMrids    string   `json:"equipmentMrids" form:"equipmentMrids"`
 	EquipmentMridList []string `json:"equipmentMridList" form:"equipmentMridList"`
 	EvalTypes         []*int32 `json:"evalTypes" form:"evalTypes"`
+}
+
+type BatchUpdateSetDTO struct {
+	MridList              []string               `json:"mridList" form:"mridList"`
+	Set                   *tscadaset.TScadaSet   `json:"set" form:"set"`
+	StationMrid           string                 `json:"stationMrid" form:"stationMrid"`
+	BatchUpdateMarkSetDto *BatchUpdateMarkSetDTO `json:"batchUpdateMarkSetDto" form:"batchUpdateMarkSetDto"`
+}
+
+type BatchUpdateMarkSetDTO struct {
+	// 勾选框--前缀
+	MarkPrefix bool `json:"markPrefix" form:"markPrefix"`
+	// 勾选框--所属厂站
+	MarkStationMrid bool `json:"markStationMrid" form:"markStationMrid"`
+	// 勾选框--关联设备
+	MarkEquipmentMrid bool `json:"markEquipmentMrid" form:"markEquipmentMrid"`
+	// 勾选框--遥信类型
+	MarkType bool `json:"markType" form:"markType"`
+	// 勾选框--人工置数标志
+	MarkManualFlag bool `json:"markManualFlag" form:"markManualFlag"`
+	// 勾选框--绝对值标志
+	MarkAbsoluteFlag bool `json:"markAbsoluteFlag" form:"markAbsoluteFlag"`
+	// 勾选框--小数位数
+	MarkAccuracy bool `json:"markAccuracy" form:"markAccuracy"`
+	// 勾选框--偏移量标志
+	MarkOffset bool `json:"markOffset" form:"markOffset"`
+	// 勾选框--工程值转换系数
+	MarkModulus bool `json:"markModulus" form:"markModulus"`
+	// 勾选框--存盘间隔
+	MarkSavePeriod bool `json:"markSavePeriod" form:"markSavePeriod"`
+	// 勾选框--量程单位编号
+	MarkUnit bool `json:"markUnit" form:"markUnit"`
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
@@ -22,7 +23,7 @@ type AcqYxRepository interface {
 	BatchUpdateListAcqPointPrefix(context *gin.Context, list []acq.AcqPoint) (bool, error)
 	BatchUpdatePrefix(context *gin.Context, list []tacqyx.TacqYx) (bool, error)
 	UpdatePrefix(context *gin.Context, list []tacqyx.TacqYx) (int, error)
-	CascadeDelete(context *gin.Context, mrid string, no string) (bool, error)
+	CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error)
 	BatchDeleteByIds(context *gin.Context, list []string) (bool, error)
 	GetListLeftLike(context *gin.Context, mrid string) ([]*tacqyx.TacqYx, error)
 	Page(context *gin.Context, list []*string, page *int64, rows *int64, keyword string) ([]tacqyx.TacqYx, int64, error)
@@ -42,7 +43,7 @@ type AcqYcRepository interface {
 	BatchUpdateListAcqPointPrefix(context *gin.Context, list []acq.AcqPoint) (bool, error)
 	BatchUpdatePrefix(context *gin.Context, list []tacqyc.TacqYc) (bool, error)
 	UpdatePrefix(context *gin.Context, list []tacqyc.TacqYc) (int, error)
-	CascadeDelete(context *gin.Context, mrid string, no string) (bool, error)
+	CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error)
 	BatchDeleteByIds(context *gin.Context, list []string) (bool, error)
 	GetListLeftLike(context *gin.Context, mrid string) ([]*tacqyc.TacqYc, error)
 	Page(context *gin.Context, list []*string, page *int64, rows *int64, keyword string) ([]tacqyc.TacqYc, int64, error)
@@ -54,7 +55,6 @@ type AcqYcRepository interface {
 type AcqYkRepository interface {
 	GetOneById(context *gin.Context, mrid string) (*tacqyk.TacqYk, error)
 	Update(context *gin.Context, yk tacqyk.TacqYk) (bool, error)
-	BatchUpdateListAcqPointPrefix(context *gin.Context, points []acq.AcqPoint) (bool, error)
 	NextPointNo(context *gin.Context, mrid string) (int32, error)
 	Add(context *gin.Context, yk tacqyk.TacqYk) (bool, error)
 	ListByMrids(context *gin.Context, list []string) ([]*tacqyk.TacqYk, error)
@@ -62,12 +62,30 @@ type AcqYkRepository interface {
 	BatchUpdate(context *gin.Context, batch []*tacqyk.TacqYk) (bool, error)
 	BatchUpdatePrefix(context *gin.Context, list []tacqyk.TacqYk) (bool, error)
 	UpdatePrefix(context *gin.Context, list []tacqyk.TacqYk) (int, error)
-	CascadeDelete(context *gin.Context, mrid string, no string) (bool, error)
+	CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error)
 	BatchDeleteByIds(context *gin.Context, list []string) (bool, error)
 	GetListLeftLike(context *gin.Context, mrid string) ([]*tacqyk.TacqYk, error)
 	Page(context *gin.Context, list []*string, page *int64, rows *int64, keyword string) ([]tacqyk.TacqYk, int64, error)
 	ListByRtuIds(context *gin.Context, list []*string, keyword string) ([]tacqyk.TacqYk, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqyk.TacqYk) (string, error)
+}
+
+type AcqSetRepository interface {
+	GetOneById(context *gin.Context, mrid string) (*tacqset.TacqSet, error)
+	Update(context *gin.Context, set tacqset.TacqSet) (bool, error)
+	BatchUpdatePrefix(context *gin.Context, points []tacqset.TacqSet) (bool, error)
+	BatchDeleteAcqSet(context *gin.Context, list []string) (bool, error)
+	NextPointNo(context *gin.Context, mrid string) (int32, error)
+	Add(context *gin.Context, set tacqset.TacqSet) (bool, error)
+	ListByMrids(context *gin.Context, list []string) ([]*tacqset.TacqSet, error)
+	BatchAdd(context *gin.Context, batch []*tacqset.TacqSet) (bool, error)
+	BatchUpdate(context *gin.Context, batch []*tacqset.TacqSet) (bool, error)
+	UpdatePrefix(context *gin.Context, list []tacqset.TacqSet) (int, error)
+	CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error)
+	GetListLeftLike(context *gin.Context, mrid string) ([]*tacqset.TacqSet, error)
+	Page(context *gin.Context, list []*string, page *int64, rows *int64, keyword string) ([]tacqset.TacqSet, int64, error)
+	ListByRtuIds(context *gin.Context, list []*string, keyword string) ([]tacqset.TacqSet, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqset.TacqSet) (string, error)
 }
 
 type AcqRtuRepository interface {

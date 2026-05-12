@@ -98,6 +98,47 @@ type YkPageVO struct {
 	Extend               string `json:"extend" form:"extend"`                             // 扩展
 }
 
+type SetPageVo struct {
+	Mrid                 string  `json:"mrid" form:"mrid"`                                 // 唯一标识
+	Prefix               string  `json:"prefix" form:"prefix"`                             // 前缀
+	Name                 string  `json:"name" form:"name"`                                 // 点名
+	ModelIndex           int     `json:"modelIndex" form:"modelIndex"`                     // 顺序
+	ProAttr              string  `json:"proAttr" form:"proAttr"`                           // 对应属性名
+	ProAttrName          string  `json:"proAttrName" form:"proAttrName"`                   // 对应属性名文本
+	AssociateMridType    int     `json:"associateMridType" form:"associateMridType"`       // 关联点类型：t_base_mrid_type(id)默认值为2
+	AssociateMrid        string  `json:"associateMrid" form:"associateMrid"`               // 关联点id
+	AssociateName        string  `json:"associateName" form:"associateName"`               // 关联点名称
+	Value                string  `json:"value" form:"value"`                               // 关联遥测点实时值
+	Description          string  `json:"description" form:"description"`                   // 点描述
+	StationMrid          string  `json:"stationMrid" form:"stationMrid"`                   // 所属厂站号
+	StationDescription   string  `json:"stationDescription" form:"stationDescription"`     // 所属厂站
+	EquipmentMrid        string  `json:"equipmentMrid" form:"equipmentMrid"`               // 关联设备
+	EquipmentName        string  `json:"equipmentName" form:"equipmentName"`               // 所属设备名称
+	EquipmentPrefix      string  `json:"equipmentPrefix" form:"equipmentPrefix"`           // 所属设备描述
+	EquipmentDescription string  `json:"equipmentDescription" form:"equipmentDescription"` // 所属设备描述
+	Type                 int     `json:"type" form:"type"`                                 // 设置点类型,t_scada_set_type（mrid）
+	Unit                 int     `json:"unit" form:"unit"`                                 // 量程单位编号,默认0
+	Modulus              float64 `json:"modulus" form:"modulus"`                           // 工程值转换系数,默认为1
+	Offset               int     `json:"offset" form:"offset"`                             // 工程值偏移量,默认为0
+	Accuracy             int     `json:"accuracy" form:"accuracy"`                         // 小数位数,默认为2
+	AbsoluteFlag         int     `json:"absoluteFlag" form:"absoluteFlag"`                 // 绝对值标识,默认为0
+	ControlFlag          int     `json:"controlFlag" form:"controlFlag"`                   // 是否控制点标志,默认为0
+	ManualFlag           int     `json:"manualFlag" form:"manualFlag"`                     // 人工置数标志,默认为0
+	SavePeriod           int     `json:"savePeriod" form:"savePeriod"`                     // 存盘间隔,默认0,表示不存盘
+	MaxEnginerrunit      float64 `json:"maxEnginerrunit" form:"maxEnginerrunit"`           // 最大工程值
+	MinEngineerunit      float64 `json:"minEngineerunit" form:"minEngineerunit"`           // 最小工程值
+	DataSource           string  `json:"dataSource" form:"dataSource"`                     // 点值来源
+	DacDband             float64 `json:"dacDband" form:"dacDband"`                         // 模拟量死区
+	MaxValueFlag         int     `json:"maxValueFlag" form:"maxValueFlag"`                 // 实时值最大值统计标志,是否统计,0表示不统计,1表示统计,默认0
+	MaxTimeFlag          int     `json:"maxTimeFlag" form:"maxTimeFlag"`                   // 实时值最大值出现时间统计标志,是否统计,0表示不统计,1表示统计,默认0
+	MinValueFlag         int     `json:"minValueFlag" form:"minValueFlag"`                 // 实时值最小值统计标志,是否统计,0表示不统计,1表示统计,默认0
+	MinTimeFlag          int     `json:"minTimeFlag" form:"minTimeFlag"`                   // 实时值最小值出现时间统计标志,是否统计,0表示不统计,1表示统计,默认0
+	AverageValueFlag     int     `json:"averageValueFlag" form:"averageValueFlag"`         // 实时值平均值统计标志,是否统计,0表示不统计,1表示统计,默认0
+	Extend               string  `json:"extend" form:"extend"`                             // 扩展
+	FirstTag             string  `json:"firstTag" form:"firstTag"`                         // 一级标签
+	SecondTag            string  `json:"secondTag" form:"secondTag"`                       // 二级标签
+}
+
 type YkOffOnAllowVo struct {
 	OffAllow string `json:"offAllow" form:"offAllow"` // off（控0）允许操作条件
 	OnAllow  string `json:"onAllow" form:"onAllow"`   // on（控1）允许操作条件

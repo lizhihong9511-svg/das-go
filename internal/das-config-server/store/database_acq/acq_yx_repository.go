@@ -10,7 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"strconv"
 )
 
 type acqYxRepository struct {
@@ -65,16 +64,8 @@ func (a acqYxRepository) BatchDeleteByIds(context *gin.Context, list []string) (
 	return true, nil
 }
 
-func (a acqYxRepository) CascadeDelete(context *gin.Context, mrid string, no string) (bool, error) {
-	var pointNo int32
-	if no != "" {
-		num, err := strconv.ParseInt(no, 10, 32)
-		if err != nil {
-			return false, fmt.Errorf("解析点号失败: %w", err)
-		}
-		pointNo = int32(num)
-	}
-	result := a.db.WithContext(context).Model(&tacqyx.TacqYx{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", pointNo).Delete(&tacqyx.TacqYx{})
+func (a acqYxRepository) CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error) {
+	result := a.db.WithContext(context).Model(&tacqyx.TacqYx{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", no).Delete(&tacqyx.TacqYx{})
 	if result.Error != nil {
 		return false, result.Error
 	}

@@ -156,7 +156,7 @@ func (s *acqYxService) BatchDelete(context *gin.Context, dtos []acq.AcqPointKeyD
 	return true, nil
 }
 
-func (s *acqYxService) CascadeDelete(context *gin.Context, mrid string, no string) (bool, error) {
+func (s *acqYxService) CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error) {
 	return s.repo.CascadeDelete(context, mrid, no)
 }
 

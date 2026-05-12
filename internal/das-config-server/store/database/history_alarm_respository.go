@@ -1601,3 +1601,95 @@ func (r *historyAlarmRepository) SaveOrUpdate(c context.Context, historyAlarm *t
 	log.Infof("保存或更新历史告警成功, id=%d, mrid=%s", historyAlarm.Id, historyAlarm.Mrid)
 	return true, nil
 }
+
+// GetHistoryAlarm 根据条件查询历史告警（RPC接口专用）
+// 对应Java: getHistoryAlarm
+func (r *historyAlarmRepository) GetHistoryAlarm(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) ([]*t_history_alarm.THistoryAlarm, int64, error) {
+	if getHistoryAlarmInfo == nil || getHistoryAlarmInfo.Data == nil {
+		return nil, 0, fmt.Errorf("参数为空")
+	}
+
+	conditionInfo := getHistoryAlarmInfo.Data
+	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{})
+
+	// 设置时间范围条件
+	if conditionInfo.BeginTime != nil && conditionInfo.EndTime != nil && *conditionInfo.BeginTime <= *conditionInfo.EndTime {
+		query = query.Where("time BETWEEN ? AND ?", *conditionInfo.BeginTime, *conditionInfo.EndTime)
+	}
+
+	// 告警类型
+	if conditionInfo.Type != nil {
+		query = query.Where("type = ?", *conditionInfo.Type)
+	}
+
+	// 量测类型
+	if conditionInfo.MeasureType != nil {
+		query = query.Where("measure_type = ?", *conditionInfo.MeasureType)
+	}
+
+	// 点唯一ID和点类型
+	if conditionInfo.PointCombo != nil {
+		if conditionInfo.PointCombo.Mrid != nil {
+			query = query.Where("mrid = ?", *conditionInfo.PointCombo.Mrid)
+		}
+		if conditionInfo.PointCombo.MridType != nil {
+			query = query.Where("mrid_type = ?", *conditionInfo.PointCombo.MridType)
+		}
+	}
+
+	// 区域ID列表
+	if len(conditionInfo.RegionMridList) > 0 {
+		query = query.Where("region_mrid IN ?", conditionInfo.RegionMridList)
+	}
+
+	// 子区域ID列表
+	if len(conditionInfo.SubRegionMridList) > 0 {
+		query = query.Where("subregion_mrid IN ?", conditionInfo.SubRegionMridList)
+	}
+
+	// 厂站ID列表
+	if len(conditionInfo.StationMridList) > 0 {
+		query = query.Where("station_mrid IN ?", conditionInfo.StationMridList)
+	}
+
+	// 设备ID列表
+	if len(conditionInfo.EquipmentMridList) > 0 {
+		query = query.Where("equipment_mrid IN ?", conditionInfo.EquipmentMridList)
+	}
+
+	// 业务类型列表
+	if len(conditionInfo.ProfessionTypeList) > 0 {
+		query = query.Where("profession_type IN ?", conditionInfo.ProfessionTypeList)
+	}
+
+	// 默认按时间降序
+	query = query.Order("time DESC")
+
+	var allCount int64 = 0
+	var historyAlarms []*t_history_alarm.THistoryAlarm
+
+	// 判断是否需要分页
+	if conditionInfo.Page != nil && conditionInfo.PageItem != nil &&
+		*conditionInfo.Page != -1 && *conditionInfo.PageItem != -1 {
+		// 获取总数
+		if err := query.Count(&allCount).Error; err != nil {
+			return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+		}
+
+		// 分页查询
+		page := int64(*conditionInfo.Page)
+		pageItem := int64(*conditionInfo.PageItem)
+		pageConf := gormutil.GetLimitAndOffset(&page, &pageItem)
+		if err := query.Limit(pageConf.Limit).Offset(pageConf.Offset).Find(&historyAlarms).Error; err != nil {
+			return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+		}
+	} else {
+		// 不分页，查询所有数据
+		if err := query.Find(&historyAlarms).Error; err != nil {
+			return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+		}
+		allCount = int64(len(historyAlarms))
+	}
+
+	return historyAlarms, allCount, nil
+}

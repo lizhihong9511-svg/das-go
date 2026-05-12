@@ -22,6 +22,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tmapinfo"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolemap"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
@@ -207,6 +208,7 @@ type CalculationRepository interface {
 	List(c context.Context, keyword string, stationMrid string, equipmentMrid string) ([]*tcalculation.TCalculation, error)
 	PageQuery(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error)
 	SelectDigitalPage(c *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error)
+	GetOneById(c *gin.Context, mrid string) (*tcalculation.TCalculation, error)
 }
 
 type CalculationYcAlarmRepository interface {
@@ -478,6 +480,16 @@ type ScadaYkRepository interface {
 	FindByMrid(c *gin.Context, mrid string) (*scada_api.YkPageVO, error)
 }
 
+type ScadaSetRepository interface {
+	Add(c *gin.Context, set tscadaset.TScadaSet) (bool, error)
+	Update(c *gin.Context, set tscadaset.TScadaSet) (bool, error)
+	UpdateByMrids(c *gin.Context, dto scada_api.BatchUpdateSetDTO) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.SetPageVo, int, error)
+	FindByMrid(c *gin.Context, mrid string) (*scada_api.SetPageVo, error)
+}
+
 type SysTableRepository interface {
 	GetById(table string) (*tsystable.TSysTable, error)
 	Publish(table string) (bool, error)
@@ -526,6 +538,8 @@ type HistoryAlarmRepository interface {
 	QueryHistoryAlarmByDeviceMridEx(c *gin.Context, objectPage interface{}, deviceMridList []string) ([]*t_history_alarm.THistoryAlarm, int64, error)
 	// SaveOrUpdate 保存或更新历史告警
 	SaveOrUpdate(c context.Context, historyAlarm *t_history_alarm.THistoryAlarm) (bool, error)
+	// GetHistoryAlarm 根据条件查询历史告警（RPC接口专用）
+	GetHistoryAlarm(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) ([]*t_history_alarm.THistoryAlarm, int64, error)
 }
 
 type RingAlarmRepository interface {

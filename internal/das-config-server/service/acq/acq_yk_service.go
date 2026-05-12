@@ -7,10 +7,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
-	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"strings"
@@ -19,15 +17,12 @@ import (
 type acqYkService struct {
 	dasConfigSrv srv_interface.Service
 	repo         store.AcqYkRepository
-	redisCli     *redis.Redis
 }
 
 func newAcqYkService(srv srv_interface.Service) srv_interface.AcqYkService {
-	redisCli, _ := datasource.GetRedisManager().GetClient("DB4")
 	return &acqYkService{
 		dasConfigSrv: srv,
 		repo:         srv.AcqStore().AcqYkRepository(),
-		redisCli:     redisCli,
 	}
 }
 
@@ -54,10 +49,6 @@ func (s acqYkService) Add(context *gin.Context, yk tacqyk.TacqYk) (bool, error) 
 		s.dasConfigSrv.AcqService().BaseAcqService().SetStringSaveOrUpdateTmpRedis(context, yk.Mrid, scada_api.ADD.GetOperation(), acq.AcqYK.Key(), acq.AcqTableYK.TableName())
 	}
 	return resAdd, err
-}
-
-func (s acqYkService) BatchUpdateListAcqPointPrefix(context *gin.Context, points []acq.AcqPoint) (bool, error) {
-	return s.repo.BatchUpdateListAcqPointPrefix(context, points)
 }
 
 func (s acqYkService) UpdateAcqYk(context *gin.Context, point acq.AcqPoint) (bool, error) {
@@ -227,7 +218,7 @@ func (s acqYkService) BatchUpdatePrefix(context *gin.Context, list []tacqyk.Tacq
 func (s acqYkService) UpdatePrefix(context *gin.Context, list []tacqyk.TacqYk) (int, error) {
 	return s.repo.UpdatePrefix(context, list)
 }
-func (s acqYkService) CascadeDelete(context *gin.Context, mrid string, no string) (bool, error) {
+func (s acqYkService) CascadeDelete(context *gin.Context, mrid string, no int32) (bool, error) {
 	return s.repo.CascadeDelete(context, mrid, no)
 }
 func (s acqYkService) BatchDelete(context *gin.Context, dtos []acq.AcqPointKeyDTO) (bool, error) {
@@ -301,76 +292,6 @@ func (s acqYkService) BatchCreateOrUpdate(context *gin.Context, list []tacqyk.Ta
 	}
 	s.dasConfigSrv.AcqService().BaseAcqService().SetSaveOrUpdateTmpRedis(context, mrids, scada_api.EDIT.GetOperation(), acq.AcqYK.Key(), acq.AcqTableYK.TableName())
 	return res, nil
-}
-func (s acqYkService) ListDtByRtuIds(context *gin.Context, list []string, keyword string) ([]acq.AcqVO, error) {
-	if len(list) == 0 {
-		return []acq.AcqVO{}, errors.New("参数为空")
-	}
-	listMrid := make([]*string, len(list))
-	for i, m := range list {
-		listMrid[i] = &m
-	}
-	res, err := s.repo.ListByRtuIds(context, listMrid, keyword)
-	if err != nil {
-		return nil, err
-	}
-	// 3. 查询所有RTU，构建 mrid -> name 映射
-	rtuList, err := s.dasConfigSrv.AcqStore().AcqRtuRepository().List(context)
-	if err != nil {
-		return nil, err
-	}
-	rtuMap := make(map[string]string)
-	for _, rtu := range rtuList {
-		rtuMap[rtu.Mrid] = rtu.Name
-	}
-
-	// 4. 转换 VO + 收集 mrid 用于查Redis
-	var voList []acq.AcqVO
-	var mrids []string
-	for _, item := range res {
-		vo := acq.AcqVO{}
-		// 属性拷贝
-		vo.Mrid = item.Mrid
-		vo.RtuMrid = item.RtuMrid
-		vo.PointNo = item.PointNo
-		vo.Name = item.Name
-		vo.Prefix = *item.Prefix
-		vo.Description = item.Description
-		// 设RTU名称
-		vo.RtuName = rtuMap[item.RtuMrid]
-		voList = append(voList, vo)
-		mrids = append(mrids, item.Mrid)
-	}
-
-	// 5. 批量查询Redis实时数据
-	if len(mrids) > 0 {
-		var keySet []string
-		for _, mrid := range mrids {
-			keySet = append(keySet, "t_acq_yc_dt:"+mrid)
-		}
-
-		// 批量从Redis获取hash数据
-		dataMap, _ := utils.HPipGetData2Map(context, s.redisCli.Client, keySet)
-		if len(dataMap) > 0 {
-			// 赋值实时数据
-			for i := range voList {
-				vo := &voList[i]
-				key := "t_acq_yc_dt:" + vo.Mrid
-				value, exists := dataMap[key]
-				if !exists {
-					continue
-				}
-
-				// 实时值
-				vo.DtValue = value["value"]
-				// 质量码
-				vo.DtQuality = value["quality"]
-				// 时间戳
-				vo.UpdateTime = value["time_stamp"]
-			}
-		}
-	}
-	return voList, nil
 }
 func (s acqYkService) ReplacePrefixAndName(context *gin.Context, list []acq.ReplaceAcqDTO) (int, error) {
 	if len(list) == 0 {
