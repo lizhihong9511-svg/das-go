@@ -21,6 +21,7 @@ func NewAcqYkRepository(ds *datastore) store.AcqYkRepository {
 		db: ds.db,
 	}
 }
+
 func (a acqYkRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqyk.TacqYk) (string, error) {
 	// 1. 参数验证
 	if len(list) == 0 {
@@ -61,7 +62,6 @@ func (a acqYkRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqyk
 	}
 	return "成功导入!", nil
 }
-
 func (a acqYkRepository) ListByRtuIds(context *gin.Context, list []*string, keyword string) ([]tacqyk.TacqYk, error) {
 	var ykList []tacqyk.TacqYk
 	query := a.db.WithContext(context).Model(&tacqyk.TacqYk{})
@@ -274,4 +274,12 @@ func (a acqYkRepository) GetOneById(context *gin.Context, mrid string) (*tacqyk.
 		return nil, err
 	}
 	return &yk, nil
+}
+
+func (a acqYkRepository) GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqyk.TacqYk, error) {
+	var ykList []tacqyk.TacqYk
+	if err := a.db.WithContext(context).Model(&tacqyk.TacqYk{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", no).Find(&ykList).Error; err != nil {
+		return nil, err
+	}
+	return ykList, nil
 }

@@ -413,6 +413,15 @@ func (ctrl AcqSetController) ExcelExport(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, true)
 }
 
+// ExcelIncImport godoc
+// @Summary      导入采集设置点配置信息
+// @Description  导入采集设置点配置信息
+// @Tags         acq-set管理
+// @Accept       json
+// @Produce      json
+// @Param        file body file true "file"
+// @Success      200 {object} bool
+// @Router       /acq/set/excelIncImport [post]
 func (ctrl AcqSetController) ExcelIncImport(context *gin.Context) {
 	// 获取上传的文件
 	file, err := context.FormFile("file")

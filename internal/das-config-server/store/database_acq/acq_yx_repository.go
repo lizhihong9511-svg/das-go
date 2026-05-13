@@ -304,6 +304,7 @@ func (a acqYxRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqyx
 	}
 	return "成功导入!", nil
 }
+
 func (a acqYxRepository) ListByRtuIds(context *gin.Context, list []string, keyword string) ([]tacqyx.TacqYx, error) {
 	var yxList []tacqyx.TacqYx
 	query := a.db.WithContext(context).Model(&tacqyx.TacqYx{})
@@ -318,11 +319,18 @@ func (a acqYxRepository) ListByRtuIds(context *gin.Context, list []string, keywo
 	}
 	return yxList, nil
 }
-
 func (a acqYxRepository) GetOneByRtu(context *gin.Context, rtuMrid string, point int32) (*tacqyx.TacqYx, error) {
 	var yx tacqyx.TacqYx
 	if err := a.db.WithContext(context).Model(&tacqyx.TacqYx{}).Where("rtu_mrid = ?", rtuMrid).Where("point_no = ?", point).First(&yx).Error; err != nil {
 		return nil, err
 	}
 	return &yx, nil
+}
+
+func (a acqYxRepository) GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqyx.TacqYx, error) {
+	var yxList []tacqyx.TacqYx
+	if err := a.db.WithContext(context).Model(&tacqyx.TacqYx{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", no).Find(&yxList).Error; err != nil {
+		return nil, err
+	}
+	return yxList, nil
 }

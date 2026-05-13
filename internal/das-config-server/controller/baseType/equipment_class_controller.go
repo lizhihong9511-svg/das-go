@@ -24,6 +24,17 @@ func InstallEquipmentClassRouter(router *gin.Engine) {
 	g.GET("list", equipmentClassCtrl.List)
 }
 
+// List godoc
+// @Summary      获取设备大类列表类型
+// @Description  分页获取设备大类列表
+// @Tags         设备大类管理
+// @Accept       json
+// @Produce      json
+// @Param        page query string true "page"
+// @Param        rows query string true "rows"
+// @Param        keyword query string true "keyword"
+// @Success      200 {object} int
+// @Router       /config/base/equipmentClass/list [get]
 func (ctrl equipmentClassController) List(context *gin.Context) {
 	res, err := ctrl.equipmentClassService.List(context)
 	if err != nil {

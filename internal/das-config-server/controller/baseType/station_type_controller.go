@@ -41,6 +41,15 @@ func InstallStationTypeRouter(router *gin.Engine) {
 	g.POST("/excelImport", stationTypeCtrl.ExcelImport)
 }
 
+// Add godoc
+// @Summary      添加厂站类型
+// @Description  添加厂站类型
+// @Tags         厂站类型管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body radio_area.RadioAreaTypeDto true "dto"
+// @Success      200 {object} int
+// @Router       /config/param/base/station/type/add [post]
 func (ctrl *stationTypeController) Add(context *gin.Context) {
 	var baseStationType tbasestationtype.TBaseStationType
 	if err := context.ShouldBindBodyWithJSON(&baseStationType); err != nil {
@@ -60,6 +69,15 @@ func (ctrl *stationTypeController) Update(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Delete godoc
+// @Summary      删除厂站类型
+// @Description  删除厂站类型
+// @Tags         厂站类型管理
+// @Accept       json
+// @Produce      json
+// @Param        id query string true "id"
+// @Success      200 {object} int
+// @Router       /config/param/base/station/type/delete [delete]
 func (ctrl *stationTypeController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
@@ -70,6 +88,15 @@ func (ctrl *stationTypeController) Delete(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// BatchDelete godoc
+// @Summary      批量删除厂站类型
+// @Description  批量删除厂站类型
+// @Tags         厂站类型管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body api.BatchDeleteMridsDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/param/base/station/type/batchDelete [post]
 func (ctrl *stationTypeController) BatchDelete(context *gin.Context) {
 	var deleteDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&deleteDTO); err != nil {
@@ -80,6 +107,15 @@ func (ctrl *stationTypeController) BatchDelete(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// List godoc
+// @Summary      获取厂站类型列表
+// @Description  获取厂站类型列表
+// @Tags         厂站类型管理
+// @Accept       json
+// @Produce      json
+// @Param        keyword query string false "keyword"
+// @Success      200 {object} []tbasestationtype.TBaseStationType
+// @Router       /config/param/base/station/type/list [get]
 func (ctrl *stationTypeController) List(context *gin.Context) {
 	keyword := context.Query("keyword")
 	res, err := ctrl.stationTypeService.List(context, keyword)
@@ -90,6 +126,17 @@ func (ctrl *stationTypeController) List(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Page godoc
+// @Summary      获取厂站类型分页列表
+// @Description  获取厂站类型分页列表
+// @Tags         厂站类型管理
+// @Accept       json
+// @Produce      json
+// @Param        page query int true "page"
+// @Param        rows query int true "rows"
+// @Param        keyword query string false "keyword"
+// @Success      200 {object} []tbasestationtype.TBaseStationType
+// @Router       /config/param/base/station/type/page [get]
 func (ctrl *stationTypeController) Page(context *gin.Context) {
 	page := context.Query("page")
 	size := context.Query("rows")
@@ -108,6 +155,16 @@ func (ctrl *stationTypeController) Page(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res, response.WithYfkResponsePage(int(rows), total))
 }
 
+// ExcelExport godoc
+// @Summary      导出厂站类型数据
+// @Description  导出厂站类型数据
+// @Tags         厂站类型管理
+// @Accept       json
+// @Produce      json
+// @Param        fileName query string false "fileName"
+// @Param        fileType query string false "fileType"
+// @Success      200 {object} bool
+// @Router       /config/param/base/station/type/excelExport [get]
 func (ctrl *stationTypeController) ExcelExport(context *gin.Context) {
 	fileName := context.Query("fileName")
 	fileType := context.Query("fileType")
@@ -147,6 +204,15 @@ func (ctrl *stationTypeController) ExcelExport(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, true)
 }
 
+// ExcelImport godoc
+// @Summary      导入厂站类型数据
+// @Description  导入厂站类型数据
+// @Tags         厂站类型管理
+// @Accept       json
+// @Produce      json
+// @Param        file query string false "file"
+// @Success      200 {object} bool
+// @Router       /config/param/base/station/type/excelImport [post]
 func (ctrl *stationTypeController) ExcelImport(context *gin.Context) {
 	// 获取上传的文件
 	file, err := context.FormFile("file")

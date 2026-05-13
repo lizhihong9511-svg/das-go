@@ -24,6 +24,14 @@ func InstallMridTypeRouter(router *gin.Engine) {
 	g.GET("list", mapInfoCtrl.List)
 }
 
+// List godoc
+// @Summary      获取mrid类型列表
+// @Description  获取mird类型列表
+// @Tags         地图类型管理
+// @Accept       json
+// @Produce      json
+// @Success      200 {object} model.MridTypeList
+// @Router       /config/base/mridType/list [get]
 func (c mridTypeController) List(context *gin.Context) {
 	res, err := c.mridTypeService.List(context)
 	if err != nil {

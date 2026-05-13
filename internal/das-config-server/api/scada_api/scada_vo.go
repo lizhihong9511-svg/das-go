@@ -139,6 +139,43 @@ type SetPageVo struct {
 	SecondTag            string  `json:"secondTag" form:"secondTag"`                       // 二级标签
 }
 
+type DdPageVo struct {
+	Mrid                 string  `json:"mrid" form:"mrid"`                                 // mrid
+	Prefix               string  `json:"prefix" form:"prefix"`                             // 前缀
+	Name                 string  `json:"name" form:"name"`                                 // 点名
+	ModelIndex           int     `json:"modelIndex" form:"modelIndex"`                     // 顺序
+	ProAttr              string  `json:"proAttr" form:"proAttr"`                           // 对应属性名
+	ProAttrName          string  `json:"proAttrName" form:"proAttrName"`                   // 对应属性名文本
+	Description          string  `json:"description" form:"description"`                   // 点描述
+	StationMrid          string  `json:"stationMrid" form:"stationMrid"`                   // 所属厂站号
+	StationDescription   string  `json:"stationDescription" form:"stationDescription"`     // 所属厂站
+	EquipmentMrid        string  `json:"equipmentMrid" form:"equipmentMrid"`               // 所属设备Mrid
+	EquipmentName        string  `json:"equipmentName" form:"equipmentName"`               // 所属设备名称
+	EquipmentPrefix      string  `json:"equipmentPrefix" form:"equipmentPrefix"`           // 所属设备描述
+	EquipmentDescription string  `json:"equipmentDescription" form:"equipmentDescription"` // 所属设备描述
+	Type                 int     `json:"type" form:"type"`                                 // 电度类型
+	ManEntryFlag         int     `json:"manEntryFlag" form:"manEntryFlag"`                 // 人工置入标志,默认0
+	BaseData             float64 `json:"baseData" form:"baseData"`                         // 基码
+	FullData             float64 `json:"fullData" form:"fullData"`                         // 满码
+	Mark                 float64 `json:"mark" form:"mark"`                                 // 标度
+	Factor               float64 `json:"factor" form:"factor"`                             // 倍率
+	RocLimit             float64 `json:"rocLimit" form:"rocLimit"`                         // 跳变范围
+	Unit                 int     `json:"unit" form:"unit"`                                 // 量程单位编号,默认0
+	UnitText             string  `json:"unitText" form:"unitText"`                         // 单位
+	Accuracy             int     `json:"accuracy" form:"accuracy"`                         // 小数位数,默认为2
+	Modulus              float64 `json:"modulus" form:"modulus"`                           // 工程值转换系数,默认为1
+	BasicValue           int     `json:"basicValue" form:"basicValue"`                     // 脉冲基数,默认0
+	IncrementFlag        int     `json:"incrementFlag" form:"incrementFlag"`               // 电量增量统计标志,按年月日统计;0为累计,默认0
+	MaxIncreFlag         int     `json:"maxIncreFlag" form:"maxIncreFlag"`                 // 电量增量最大值统计标志,按年月日统计;0为累计,默认0
+	MinIncreFlag         int     `json:"minIncreFlag" form:"minIncreFlag"`                 // 电量增量最小值统计标志,按年月日统计;0为累计,默认0
+	MaxTimeFlag          int     `json:"maxTimeFlag" form:"maxTimeFlag"`                   // 电量增量最大值出现时间段统计标志,按年月日统计;0为累计,默认0
+	MinTimeFlag          int     `json:"minTimeFlag" form:"minTimeFlag"`                   // 电量增量最小值出现时间段统计标志,按年月日统计;0为累计,默认0
+	AverageFlag          int     `json:"averageFlag" form:"averageFlag"`                   // 电量增量平均值统计标志,按年月日统计;0为累计,默认0
+	Extend               string  `json:"extend" form:"extend"`                             // 扩展
+	FirstTag             string  `json:"firstTag" form:"firstTag"`                         // 一级标签
+	SecondTag            string  `json:"secondTag" form:"secondTag"`                       // 二级标签
+}
+
 type YkOffOnAllowVo struct {
 	OffAllow string `json:"offAllow" form:"offAllow"` // off（控0）允许操作条件
 	OnAllow  string `json:"onAllow" form:"onAllow"`   // on（控1）允许操作条件

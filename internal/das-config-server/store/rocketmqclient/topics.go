@@ -5,12 +5,17 @@
 
 package rocketmqclient
 
+import "git.utapp.cn/das-go/internal/das-config-server/common"
+
 const (
 	ExampleTopic = "FWPF_EXAMPLE_TOPIC"
+	// BasicAlarmTopic 基础告警主题
+	BasicAlarmTopic = common.MQTOPIC_ZNYFK_BASIC_ALARM
 	// PCMSPFServiceMessageCenterPush 通用主题
 )
 
 // TopicList 该列表的主题程序启动时会创建一遍(已存在的不会重复创建)
 var TopicList = []string{
 	ExampleTopic,
+	BasicAlarmTopic,
 }

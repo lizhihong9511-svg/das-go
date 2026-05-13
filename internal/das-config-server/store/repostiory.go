@@ -22,6 +22,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tmapinfo"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolemap"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadadd"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
@@ -334,10 +335,6 @@ type ScadaYkGlossaryRepository interface {
 	ImportAndUpdateGlossary(c *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error)
 }
 
-type ScadaDdRepository interface {
-	PageByEquipmentMRID(c context.Context, page int64, rows int64, equipmentMRID string, keyword string) ([]*dataquery_api.DtYmVO, int, error)
-}
-
 /*---------------------基础数据类型相关接口----------------------------*/
 type SubregionTypeRepository interface {
 	GetMaxId(c *gin.Context) (*tbasesubregiontype.TBaseSubregionType, error)
@@ -378,14 +375,14 @@ type EquipmentClassRepository interface {
 	List(c *gin.Context) ([]*tbaseequipmentclass.TBaseEquipmentClass, error)
 }
 
-/*---------------------公共配置相关接口----------------------------*/
-
 type AlarmLevelConfigRepository interface {
 	List(c *gin.Context) ([]*tbasealarmlevel.TBaseAlarmLevel, error)
 	Page(c *gin.Context, page *int64, rows *int64, name string) ([]*tbasealarmlevel.TBaseAlarmLevel, int, error)
 	Update(c *gin.Context, config tbasealarmlevel.TBaseAlarmLevel) (bool, error)
 	ResetColor(c *gin.Context, id int32) (*tbasealarmlevel.TBaseAlarmLevel, error)
 }
+
+/*---------------------公共配置相关接口----------------------------*/
 
 type AlarmCategoryConfigRepository interface {
 	List(c *gin.Context) ([]*tbasealarmcategory.TBaseAlarmCategory, error)
@@ -488,6 +485,16 @@ type ScadaSetRepository interface {
 	BatchDelete(c *gin.Context, list []string) (bool, error)
 	Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.SetPageVo, int, error)
 	FindByMrid(c *gin.Context, mrid string) (*scada_api.SetPageVo, error)
+}
+
+type ScadaDdRepository interface {
+	PageByEquipmentMRID(c context.Context, page int64, rows int64, equipmentMRID string, keyword string) ([]*dataquery_api.DtYmVO, int, error)
+	Add(c *gin.Context, dd tscadadd.TScadaDd) (bool, error)
+	Update(c *gin.Context, dd tscadadd.TScadaDd) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.DdPageVo, int, error)
+	FindByMrid(c *gin.Context, mrid string) (*scada_api.DdPageVo, error)
 }
 
 type SysTableRepository interface {

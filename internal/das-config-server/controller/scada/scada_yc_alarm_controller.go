@@ -31,6 +31,15 @@ func InstallScadaYcAlarmRouter(router *gin.Engine) {
 
 }
 
+// Add godoc
+// @Summary      新增遥测点告警配置信息
+// @Description  新增遥测点告警配置信息
+// @Tags         遥测点告警管理
+// @Accept       json
+// @Produce      json
+// @Param        acqYc body tscadaycalarm.TScadaYcAlarm true "ycAlarm"
+// @Success      200 {object}
+// @Router       /config/scada/ycAlarm/add [post]
 func (c scadaYcAlarmController) Add(context *gin.Context) {
 	var ycAlarm tscadaycalarm.TScadaYcAlarm
 	if err := context.ShouldBindBodyWithJSON(&ycAlarm); err != nil {
@@ -45,6 +54,15 @@ func (c scadaYcAlarmController) Add(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// Update godoc
+// @Summary      修改遥测点告警配置信息
+// @Description  修改遥测点告警配置信息
+// @Tags         遥测点告警管理
+// @Accept       json
+// @Produce      json
+// @Param        acqYc body tscadaycalarm.TScadaYcAlarm true "ycAlarm"
+// @Success      200 {object}
+// @Router       /config/scada/ycAlarm/update [patch]
 func (c scadaYcAlarmController) Update(context *gin.Context) {
 	var ycAlarm tscadaycalarm.TScadaYcAlarm
 	if err := context.ShouldBindBodyWithJSON(&ycAlarm); err != nil {
@@ -59,6 +77,15 @@ func (c scadaYcAlarmController) Update(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// Delete godoc
+// @Summary      删除遥测点告警配置信息
+// @Description  删除遥测点告警配置信息
+// @Tags         遥测点告警管理
+// @Accept       json
+// @Produce      json
+// @Param        id body api.BatchDeleteMridsDTO true "id"
+// @Success      200 {object}
+// @Router       /config/scada/ycAlarm/delete [post]
 func (c scadaYcAlarmController) Delete(context *gin.Context) {
 	var idDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&idDTO); err != nil {
@@ -73,6 +100,15 @@ func (c scadaYcAlarmController) Delete(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// BatchDelete godoc
+// @Summary      批量删除遥测点告警配置信息
+// @Description  批量删除遥测点告警配置信息
+// @Tags         遥测点告警管理
+// @Accept       json
+// @Produce      json
+// @Param        ids body api.BatchDeleteMridsDTO true "ids"
+// @Success      200 {object}
+// @Router       /config/scada/ycAlarm/batchDelete [post]
 func (c scadaYcAlarmController) BatchDelete(context *gin.Context) {
 	var idDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&idDTO); err != nil {
@@ -87,6 +123,15 @@ func (c scadaYcAlarmController) BatchDelete(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// GetById godoc
+// @Summary      获取遥测点告警配置信息
+// @Description  获取遥测点告警配置信息
+// @Tags         遥测点告警管理
+// @Accept       json
+// @Produce      json
+// @Param        id body api.BatchDeleteMridsDTO true "id"
+// @Success      200 {object}
+// @Router       /config/scada/ycAlarm/getById [post]
 func (c scadaYcAlarmController) GetById(context *gin.Context) {
 	var idDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&idDTO); err != nil {

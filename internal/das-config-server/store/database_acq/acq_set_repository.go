@@ -89,6 +89,7 @@ func (r acqSetRepository) NextPointNo(context *gin.Context, mrid string) (int32,
 	}
 	return maxPointNo, nil
 }
+
 func (r acqSetRepository) Add(context *gin.Context, set tacqset.TacqSet) (bool, error) {
 	var count int64
 	if err := r.db.WithContext(context).Table("t_acq_set").Where("rtu_mrid = ?", set.RtuMrid).Where("point_no = ?", set.PointNo).Count(&count).Error; err != nil {
@@ -109,7 +110,6 @@ func (r acqSetRepository) ListByMrids(context *gin.Context, list []string) ([]*t
 	}
 	return setList, nil
 }
-
 func (r acqSetRepository) BatchAdd(context *gin.Context, batch []*tacqset.TacqSet) (bool, error) {
 	result := r.db.WithContext(context).Model(&tacqset.TacqSet{}).Create(batch)
 	return result.Error == nil, result.Error
@@ -144,6 +144,7 @@ func (r acqSetRepository) BatchUpdate(context *gin.Context, batch []*tacqset.Tac
 
 	return true, nil
 }
+
 func (r acqSetRepository) UpdatePrefix(context *gin.Context, list []tacqset.TacqSet) (int, error) {
 	// 空列表直接返回成功
 	if len(list) == 0 {
@@ -269,4 +270,11 @@ func (r acqSetRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqs
 		return "提交事务失败", fmt.Errorf("提交事务失败: %w", err)
 	}
 	return "成功导入!", nil
+}
+func (r acqSetRepository) GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqset.TacqSet, error) {
+	var setList []tacqset.TacqSet
+	if err := r.db.WithContext(context).Model(&tacqset.TacqSet{}).Where("rtu_mrid = ?", mrid).Where("point_no = ?", no).Find(&setList).Error; err != nil {
+		return nil, err
+	}
+	return setList, nil
 }

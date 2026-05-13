@@ -4,13 +4,23 @@ import (
 	"context"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadadd"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
 type scadaDdRepository struct {
 	db *gorm.DB
+}
+
+func NewScadaDdRepository(ds *datastore) store.ScadaDdRepository {
+	return &scadaDdRepository{
+		db: ds.db,
+	}
 }
 
 func (r *scadaDdRepository) PageByEquipmentMRID(ctx context.Context, page int64, rows int64, equipmentMrid string, keyword string) ([]*dataquery_api.DtYmVO, int, error) {
@@ -56,8 +66,106 @@ func (r *scadaDdRepository) PageByEquipmentMRID(ctx context.Context, page int64,
 	return ddList, int(total), nil
 }
 
-func NewScadaDdRepository(ds *datastore) store.ScadaDdRepository {
-	return &scadaDdRepository{
-		db: ds.db,
+func (r *scadaDdRepository) Add(c *gin.Context, dd tscadadd.TScadaDd) (bool, error) {
+	if err := r.db.WithContext(c).Create(&dd).Error; err != nil {
+		return false, err
 	}
+	return true, nil
+}
+
+func (r *scadaDdRepository) Update(c *gin.Context, dd tscadadd.TScadaDd) (bool, error) {
+	res := r.db.WithContext(c).Model(&tscadadd.TScadaDd{}).Where("mrid = ?", dd.Mrid).Updates(dd)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return true, nil
+}
+
+func (r *scadaDdRepository) Delete(c *gin.Context, mrid string) (bool, error) {
+	result := r.db.WithContext(c).Where("mrid = ?", mrid).Delete(&tscadadd.TScadaDd{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+func (r *scadaDdRepository) BatchDelete(c *gin.Context, list []string) (bool, error) {
+	result := r.db.WithContext(c).Where("mrid IN (?)", list).Delete(&tscadadd.TScadaDd{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (r *scadaDdRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.DdPageVo, int, error) {
+	db := r.db.WithContext(c)
+
+	query := db.Table("t_scada_dd AS dd").
+		Select("dd.*, equipment.name AS equipment_name").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON dd.equipment_mrid = equipment.mrid")
+
+	// 根据 DTO 添加过滤条件
+	if dto.StationMrid != "" {
+		query = query.Where("dd.station_mrid = ?", dto.StationMrid)
+	}
+
+	if dto.EquipmentMrid != "" {
+		query = query.Where("dd.equipment_mrid = ?", dto.EquipmentMrid)
+	}
+
+	if dto.Type != nil {
+		query = query.Where("dd.type = ?", dto.Type)
+	}
+
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		query = query.Where("(dd.mrid LIKE ? OR dd.name LIKE ? )", keyword, keyword)
+	}
+
+	// 获取总数
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	// 分页查询
+	page := int64(1)
+	rows := int64(10)
+	if dto.Page != nil && *dto.Page > 0 {
+		page = *dto.Page
+	}
+	if dto.Rows != nil && *dto.Rows > 0 {
+		rows = *dto.Rows
+	}
+	offset := (page - 1) * rows
+
+	var results []*scada_api.DdPageVo
+	if err := query.Order("dd.mrid DESC").
+		Limit(int(rows)).
+		Offset(int(offset)).
+		Scan(&results).Error; err != nil {
+		return nil, 0, err
+	}
+	return results, int(total), nil
+}
+func (r *scadaDdRepository) FindByMrid(c *gin.Context, mrid string) (*scada_api.DdPageVo, error) {
+	db := r.db.WithContext(c)
+
+	var dd scada_api.DdPageVo
+	err := db.Table("t_scada_dd AS dd").
+		Select(`dd.*,
+			equipment.prefix AS equipment_prefix,
+			equipment.name AS equipment_name,
+			equipment.description AS equipment_description,
+			station.description AS station_description`).
+		Joins("LEFT JOIN t_base_station AS station ON dd.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON dd.equipment_mrid = equipment.mrid").
+		Where("dd.mrid = ?", mrid).
+		Scan(&dd)
+	if err != nil {
+		if errors.Is(err.Error, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err.Error
+	}
+	return &dd, nil
 }

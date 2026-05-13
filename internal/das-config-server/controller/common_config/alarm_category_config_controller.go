@@ -31,6 +31,15 @@ func InstallAlarmCategoryConfigRouter(router *gin.Engine) {
 	g.PATCH("updateCUseFlag", alarmCategoryConfigCtrl.UpdateCUseFlag)
 }
 
+// List godoc
+// @Summary      列出所有告警等级
+// @Description  列出所有告警等级
+// @Tags         台区类型管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.AlarmCategoryDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/base/alarmCategory/list [get]
 func (c alarmCategoryConfigController) List(context *gin.Context) {
 	res, err := c.alarmCategoryConfigService.List(context)
 	if err != nil {
@@ -40,6 +49,15 @@ func (c alarmCategoryConfigController) List(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// Save godoc
+// @Summary      保存告警等级
+// @Description  保存告警等级
+// @Tags         告警等级管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.AlarmCategoryDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/base/alarmCategory/save [post]
 func (c alarmCategoryConfigController) Save(context *gin.Context) {
 	var alarmCategoryConfigDTO common_config.AlarmCategoryDTO
 	if err := context.ShouldBindBodyWithJSON(&alarmCategoryConfigDTO); err != nil {
@@ -54,6 +72,16 @@ func (c alarmCategoryConfigController) Save(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// Delete godoc
+// @Summary      删除告警等级
+// @Description  删除告警等级
+// @Tags         告警等级管理
+// @Accept       json
+// @Produce      json
+// @Param        id query string true "id"
+// @Param        category query string true "category"
+// @Success      200 {object} int
+// @Router       /config/base/alarmCategory/delete [get]
 func (c alarmCategoryConfigController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	category := context.Query("category")
@@ -65,6 +93,15 @@ func (c alarmCategoryConfigController) Delete(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// ListAlarmCategoryById godoc
+// @Summary      列出告警等级ById
+// @Description  列出告警等级ById
+// @Tags         告警等级管理
+// @Accept       json
+// @Produce      json
+// @Param        id query string true "id"
+// @Success      200 {object} int
+// @Router       /config/base/alarmCategory/listAlarmCategoryById [get]
 func (c alarmCategoryConfigController) ListAlarmCategoryById(context *gin.Context) {
 	id := context.Query("id")
 	res, err := c.alarmCategoryConfigService.ListAlarmCategoryById(context, id)
@@ -75,6 +112,15 @@ func (c alarmCategoryConfigController) ListAlarmCategoryById(context *gin.Contex
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// ListAlarmCategoryByCategory godoc
+// @Summary      列出告警等级ByCategory
+// @Description  列出告警等级ByCategory
+// @Tags         告警等级管理
+// @Accept       json
+// @Produce      json
+// @Param        category query string true "category"
+// @Success      200 {object} int
+// @Router       /config/base/alarmCategory/listAlarmCategoryByCategory [get]
 func (c alarmCategoryConfigController) ListAlarmCategoryByCategory(context *gin.Context) {
 	category := context.Query("category")
 	res, err := c.alarmCategoryConfigService.ListAlarmCategoryByCategory(context, category)
@@ -86,6 +132,15 @@ func (c alarmCategoryConfigController) ListAlarmCategoryByCategory(context *gin.
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// UpdateWebUseFlag godoc
+// @Summary      更新告警等级WebUseFlag
+// @Description  更新告警等级WebUseFlag
+// @Tags         告警等级管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.UpdateAlarmCategoryWebUserFlagDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/base/alarmCategory/updateWebUseFlag [patch]
 func (c alarmCategoryConfigController) UpdateWebUseFlag(context *gin.Context) {
 	var updateAlarmCategoryWebUserFlagDTO common_config.UpdateAlarmCategoryWebUserFlagDTO
 	if err := context.ShouldBindQuery(&updateAlarmCategoryWebUserFlagDTO); err != nil {
@@ -100,6 +155,15 @@ func (c alarmCategoryConfigController) UpdateWebUseFlag(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// UpdateCUseFlag godoc
+// @Summary      更新告警等级CUseFlag
+// @Description  更新告警等级CUseFlag
+// @Tags         告警等级管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body common_config.UpdateAlarmCategoryClientUserFlagDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/base/alarmCategory/updateCUseFlag [patch]
 func (c alarmCategoryConfigController) UpdateCUseFlag(context *gin.Context) {
 	var updateAlarmCategoryClientUserFlagDTO common_config.UpdateAlarmCategoryClientUserFlagDTO
 	if err := context.ShouldBindQuery(&updateAlarmCategoryClientUserFlagDTO); err != nil {

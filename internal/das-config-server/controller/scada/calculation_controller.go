@@ -25,6 +25,15 @@ func InstallScadaCalculationRouter(router *gin.Engine) {
 	g.GET("selectDigitalPage", scadaCalculationCtrl.SelectDigitalPage)
 }
 
+// SelectDigitalPage godoc
+// @Summary      查询数字量分页信息
+// @Description  查询数字量分页信息
+// @Tags         计算点管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body scada_api.CalculationPageDTO true "selectDigitalPageDTO"
+// @Success      200 {object} int
+// @Router       /config/calculation/selectDigitalPage [get]
 func (ctrl calculationController) SelectDigitalPage(context *gin.Context) {
 	var selectDigitalPageDTO scada_api.CalculationPageDTO
 	if err := context.ShouldBindQuery(&selectDigitalPageDTO); err != nil {

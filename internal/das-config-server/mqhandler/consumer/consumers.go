@@ -7,15 +7,16 @@ package consumer
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/basicalarmconsumer"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
 // RegisterMQConsumers 注册所有的消费者(建议在程序启动的时候运行该方法)
-func RegisterMQConsumers(ctx context.Context, cli *rocketmqclient.Client) {
-	//srv := srvv1.NewService()
-	//err := msfwCommClientNotificationTopic.Consume(ctx, cli, srv)
-	//if err != nil {
-	//	log.Error(err.Error())
-	//}
-
+func RegisterMQConsumers(ctx context.Context, cli *rocketmqclient.Client, srv srv_interface.Service) {
+	// 注册基础告警消费者
+	if err := basicalarmconsumer.Consume(ctx, cli, srv); err != nil {
+		log.Errorf("注册基础告警消费者失败: %v", err)
+	}
 }

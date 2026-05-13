@@ -36,6 +36,15 @@ func InstallFeederTypeRouter(router *gin.Engine) {
 	g.GET("page", feederTypeCtrl.Page)
 }
 
+// Add godoc
+// @Summary      添加馈线类型
+// @Description  添加馈线类型
+// @Tags         馈线类型管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body feeder.BaseFeederTypeDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/base/baseFeederType/add [post]
 func (ctrl feederTypeController) Add(context *gin.Context) {
 	var dto feeder.BaseFeederTypeDTO
 	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
@@ -46,6 +55,15 @@ func (ctrl feederTypeController) Add(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Update godoc
+// @Summary      更新馈线类型
+// @Description  更新馈线类型
+// @Tags         馈线类型管理
+// @Accept       json
+// @Produce      json
+// @Param        dto body feeder.BaseFeederTypeDTO true "dto"
+// @Success      200 {object} int
+// @Router       /config/base/baseFeederType/update [patch]
 func (ctrl feederTypeController) Update(context *gin.Context) {
 	var dto feeder.BaseFeederTypeDTO
 	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
@@ -56,12 +74,30 @@ func (ctrl feederTypeController) Update(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Delete godoc
+// @Summary      删除馈线类型
+// @Description  删除馈线类型
+// @Tags         馈线类型管理
+// @Accept       json
+// @Produce      json
+// @Param        id query string true "id"
+// @Success      200 {object} int
+// @Router       /config/base/baseFeederType/delete [delete]
 func (ctrl feederTypeController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	res, err := ctrl.feederTypeService.Delete(context, id)
 	response.WriteYfkResponse(context, err, res)
 }
 
+// IsUsedOfSmallType godoc
+// @Summary      馈线类型是否被使用
+// @Description  馈线类型是否被使用
+// @Tags         馈线类型管理
+// @Accept       json
+// @Produce      json
+// @Param        mrid query string true "mrid"
+// @Success      200 {object} bool
+// @Router       /config/base/baseFeederType/isUsedOfSmallType [get]
 func (ctrl feederTypeController) IsUsedOfSmallType(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
@@ -72,6 +108,15 @@ func (ctrl feederTypeController) IsUsedOfSmallType(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// BatchDelete godoc
+// @Summary      批量删除馈线类型
+// @Description  批量删除馈线类型
+// @Tags         馈线类型管理
+// @Accept       json
+// @Produce      json
+// @Param        deleteDTO body api.BatchDeleteMridsDTO true "deleteDTO"
+// @Success      200 {object} int
+// @Router       /config/base/baseFeederType/batchDelete [post]
 func (ctrl feederTypeController) BatchDelete(context *gin.Context) {
 	var deleteDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&deleteDTO); err != nil {
@@ -82,6 +127,14 @@ func (ctrl feederTypeController) BatchDelete(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// List godoc
+// @Summary      获取馈线类型列表
+// @Description  获取馈线类型列表
+// @Tags         馈线类型管理
+// @Accept       json
+// @Produce      json
+// @Success      200 {object} []feeder.BaseFeederTypeDTO
+// @Router       /config/base/baseFeederType/list [get]
 func (ctrl feederTypeController) List(context *gin.Context) {
 	res, err := ctrl.feederTypeService.List(context)
 	if err != nil {
@@ -91,6 +144,15 @@ func (ctrl feederTypeController) List(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// QueryModelByid godoc
+// @Summary      根据id获取馈线类型
+// @Description  根据id获取馈线类型
+// @Tags         馈线类型管理
+// @Accept       json
+// @Produce      json
+// @Param        id query string true "id"
+// @Success      200 {object} feeder.BaseFeederTypeDTO
+// @Router       /config/base/baseFeederType/queryModelByid [get]
 func (ctrl feederTypeController) QueryModelByid(context *gin.Context) {
 	id := context.Query("id")
 	res, err := ctrl.feederTypeService.QueryModelByid(context, id)
@@ -101,6 +163,17 @@ func (ctrl feederTypeController) QueryModelByid(context *gin.Context) {
 	response.WriteYfkResponse(context, err, res)
 }
 
+// Page godoc
+// @Summary      分页获取馈线类型
+// @Description  分页获取馈线类型
+// @Tags         馈线类型管理
+// @Accept       json
+// @Produce      json
+// @Param        page query string true "page"
+// @Param        rows query string true "rows"
+// @Param        keyword query string true "keyword"
+// @Success      200 {object} []feeder.BaseFeederTypeDTO
+// @Router       /config/base/baseFeederType/page [get]
 func (ctrl feederTypeController) Page(context *gin.Context) {
 	page := context.Query("page")
 	size := context.Query("rows")
