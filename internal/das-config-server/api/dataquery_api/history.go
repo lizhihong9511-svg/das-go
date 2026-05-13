@@ -60,3 +60,30 @@ type HistoryRecordVo struct {
 	// Mrid 设备ID
 	Mrid string `json:"mrid"`
 }
+
+// RadioAreaUserVO 台区用户聚合数据：光储充等
+type RadioAreaUserVO struct {
+	// 用户MRID
+	Mrid string `json:"mrid"`
+
+	// 功率值
+	Value *float64 `json:"value"`
+}
+
+// RadioResourceVO 台区资源
+type RadioResourceVO struct {
+	// 光伏容量（kW）
+	Photovoltaic *float64 `json:"photovoltaic"`
+
+	// 储能容量（kWh）
+	Storage *float64 `json:"storage"`
+
+	// 充电桩容量（kW）
+	ChargingPiles *float64 `json:"chargingPiles"`
+
+	// 风机容量（kW）
+	Wind *float64 `json:"wind"`
+
+	// 沼气容量（kW）
+	Biogas *float64 `json:"biogas"`
+}

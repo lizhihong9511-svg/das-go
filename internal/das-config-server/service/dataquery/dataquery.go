@@ -6,6 +6,10 @@ type dataQueryService struct {
 	dasConfigSrv srv_interface.Service
 }
 
+func (d *dataQueryService) RadioAreaMonitorService() srv_interface.RadioAreaMonitorService {
+	return NewRadioAreaMonitorService(d.dasConfigSrv)
+}
+
 func (d *dataQueryService) StatisticsService() srv_interface.StatisticsService {
 	return NewStatisticsService(d.dasConfigSrv)
 }

@@ -17,6 +17,7 @@ type DataQueryService interface {
 	ExportDataService() ExportDataService
 	HistoryService() HistoryService
 	StatisticsService() StatisticsService
+	RadioAreaMonitorService() RadioAreaMonitorService
 }
 
 // OperationMonitoringService 操作监控服务接口
@@ -215,4 +216,17 @@ type StatisticsService interface {
 	GetCourtsList(ctx context.Context, feederId, typeParam string) ([]*tbaseradioarea.TBaseRadioArea, error)
 	// GetCourtsListByType 查询馈线下指定类型设备的台区列表
 	GetCourtsListByType(ctx context.Context, feederId, typeParam string) ([]*tbaseradioarea.TBaseRadioArea, error)
+}
+
+// RadioAreaMonitorService 台区实时监视服务接口
+type RadioAreaMonitorService interface {
+	// GetRadioUserList 通过用户mrid获取聚合数据-配网
+	GetRadioUserList(ctx context.Context, userIds []string) ([]*dataquery_api.RadioAreaUserVO, error)
+
+	// GetHistoryUserList 通过台区mrid获取历史数据曲线-配网
+	GetHistoryUserList(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordVo, error)
+	// GetHistoryBreakerList 通过馈线id获取出线侧开关历史数据曲线-配网
+	GetHistoryBreakerList(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordVo, error)
+	// GetRadioResource 查询台区资源-配网
+	GetRadioResource(ctx context.Context, mrid string) (*dataquery_api.RadioResourceVO, error)
 }
