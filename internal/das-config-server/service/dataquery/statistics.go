@@ -35,6 +35,68 @@ func NewStatisticsService(srv srv_interface.Service) srv_interface.StatisticsSer
 		redisCli:       redisCli,
 	}
 }
+
+// GetCourtsListByType 按设备类型获取台区列表
+// 参数 feederId: 馈线MRID（可选）
+// 参数 equipmentType: 设备类型（必填，对所有类型生效）
+// 返回: 台区列表
+func (s *statisticsService) GetCourtsListByType(ctx context.Context, feederId string, equipmentType string) ([]*tbaseradioarea.TBaseRadioArea, error) {
+	areaList := make([]*tbaseradioarea.TBaseRadioArea, 0)
+
+	// 1. 查询设备列表
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("radio_area_mrid")
+
+	// 如果指定了馈线ID，则过滤
+	if feederId != "" {
+		query = query.Where("feeder_mrid = ?", feederId)
+	}
+
+	// 如果指定了设备类型，则过滤（对所有类型生效）
+	if equipmentType != "" {
+		query = query.Where("equipment_type = ?", equipment_type_enum.EquipmentTypeEnum(equipmentType).GetEquipmentTypeLabel())
+	}
+
+	if err := query.Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	if len(equipmentList) == 0 {
+		return areaList, nil
+	}
+
+	// 2. 提取台区MRID列表（去重+过滤空值）
+	radioAreaMridSet := make(map[string]bool)
+	for _, equipment := range equipmentList {
+		if equipment.RadioAreaMrid != nil && *equipment.RadioAreaMrid != "" {
+			radioAreaMridSet[*equipment.RadioAreaMrid] = true
+		}
+	}
+
+	// 3. 查询台区列表
+	if len(radioAreaMridSet) > 0 {
+		radioAreaMrids := make([]string, 0, len(radioAreaMridSet))
+		for mrid := range radioAreaMridSet {
+			radioAreaMrids = append(radioAreaMrids, mrid)
+		}
+
+		if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+			Model(&tbaseradioarea.TBaseRadioArea{}).
+			Where("mrid IN ?", radioAreaMrids).
+			Find(&areaList).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	return areaList, nil
+}
+
+// GetCourtsList 获取台区列表
+// 参数 feederId: 馈线MRID（可选）
+// 参数 equipmentType: 设备类型（只针对光伏类型）
+// 返回: 台区列表
 func (s *statisticsService) GetCourtsList(ctx context.Context, feederId string, equipmentType string) ([]*tbaseradioarea.TBaseRadioArea, error) {
 	areaList := make([]*tbaseradioarea.TBaseRadioArea, 0)
 

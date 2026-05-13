@@ -210,13 +210,10 @@ type StatisticsService interface {
 	// GetConventionLoadLine 查询区域常规负荷曲线
 	GetConventionLoadLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error)
 
-	// GetCourtsList 查询馈线下光伏或负荷台区列表
-	GetCourtsList(ctx context.Context, feederId, typeParam string) ([]*tbaseradioarea.TBaseRadioArea, error)
-
 	// GetStorageAdjustment 查询区域下储能台区的上下调节能力
 	GetStorageAdjustment(ctx context.Context, subregionMrid string) ([]*dataquery_api.StorageAdjustmentVO, error)
-
-	//// GetCourtsListByType 查询馈线下指定类型设备的台区列表
-	//GetCourtsListByType(ctx context.Context, feederId, typeParam string) (*response.ResultData, error)
-
+	// GetCourtsList 查询馈线下光伏或负荷台区列表
+	GetCourtsList(ctx context.Context, feederId, typeParam string) ([]*tbaseradioarea.TBaseRadioArea, error)
+	// GetCourtsListByType 查询馈线下指定类型设备的台区列表
+	GetCourtsListByType(ctx context.Context, feederId, typeParam string) ([]*tbaseradioarea.TBaseRadioArea, error)
 }

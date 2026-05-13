@@ -46,7 +46,7 @@ func InstallStatisticsRouter(router *gin.Engine) {
 		//statisticsGroup.POST("/getConsumeRate", statisticsCtrl.GetConsumeRate)
 		statisticsGroup.GET("/getConventionLoadLine", statisticsCtrl.GetConventionLoadLine)
 		statisticsGroup.GET("/getCourtsList", statisticsCtrl.GetCourtsList)
-		//statisticsGroup.GET("/getCourtsListByType", statisticsCtrl.GetCourtsListByType)
+		statisticsGroup.GET("/getCourtsListByType", statisticsCtrl.GetCourtsListByType)
 	}
 
 }
@@ -738,27 +738,27 @@ func (ctrl *StatisticsController) GetStorageAdjustment(c *gin.Context) {
 	response.WriteYfkResponse(c, nil, result)
 }
 
-//// GetCourtsListByType 查询馈线下指定类型设备的台区列表
-//// @Summary 查询馈线下指定类型设备的台区列表
-//// @Tags 配网光储充统计
-//// @Param feederId query string true "馈线id"
-//// @Param type query string true "类型"
-//// @Success 200 {object} response.ResultData
-//// @Router /common/dataquery/statistics/getCourtsListByType [get]
-//func (ctrl *StatisticsController) GetCourtsListByType(c *gin.Context) {
-//	feederId := c.Query("feederId")
-//	typeParam := c.Query("type")
-//
-//	if feederId == "" || typeParam == "" {
-//		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode,"请求参数缺失",nil), nil)
-//		return
-//	}
-//
-//	result, err := ctrl.StatisticsService.GetCourtsListByType(c.Request.Context(), feederId, typeParam)
-//	if err != nil {
-//		response.WriteYfkResponse(c,  err,nil)
-//		return
-//	}
-//
-//	response.WriteYfkResponse(c, result, nil)
-//}
+// GetCourtsListByType 查询馈线下指定类型设备的台区列表
+// @Summary 查询馈线下指定类型设备的台区列表
+// @Tags 配网光储充统计
+// @Param feederId query string true "馈线id"
+// @Param type query string true "类型"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/getCourtsListByType [get]
+func (ctrl *StatisticsController) GetCourtsListByType(c *gin.Context) {
+	feederId := c.Query("feederId")
+	typeParam := c.Query("type")
+
+	if feederId == "" || typeParam == "" {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.GetCourtsListByType(c.Request.Context(), feederId, typeParam)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
