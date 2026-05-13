@@ -15,6 +15,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"sort"
 	"strconv"
+	"sync"
 )
 
 // statisticsService 统计数据服务实现
@@ -33,6 +34,225 @@ func NewStatisticsService(srv srv_interface.Service) srv_interface.StatisticsSer
 		historyService: srv.DataQueryService().HistoryService(),
 		redisCli:       redisCli,
 	}
+}
+func (s *statisticsService) GetCourtsList(ctx context.Context, feederId string, equipmentType string) ([]*tbaseradioarea.TBaseRadioArea, error) {
+	areaList := make([]*tbaseradioarea.TBaseRadioArea, 0)
+
+	// 1. 查询设备列表
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("radio_area_mrid")
+
+	if feederId != "" {
+		query = query.Where("feeder_mrid = ?", feederId)
+	}
+
+	if equipmentType == string(equipment_type_enum.PHOTOVOLTAIC) {
+		query = query.Where("equipment_type = ?", equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel())
+	}
+
+	if err := query.Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	if len(equipmentList) == 0 {
+		return areaList, nil
+	}
+
+	// 2. 提取台区MRID列表（去重+过滤空值）
+	radioAreaMridSet := make(map[string]bool)
+	for _, equipment := range equipmentList {
+		if equipment.RadioAreaMrid != nil && *equipment.RadioAreaMrid != "" {
+			radioAreaMridSet[*equipment.RadioAreaMrid] = true
+		}
+	}
+
+	// 3. 查询台区列表
+	if len(radioAreaMridSet) > 0 {
+		radioAreaMrids := make([]string, 0, len(radioAreaMridSet))
+		for mrid := range radioAreaMridSet {
+			radioAreaMrids = append(radioAreaMrids, mrid)
+		}
+
+		if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+			Model(&tbaseradioarea.TBaseRadioArea{}).
+			Where("mrid IN ?", radioAreaMrids).
+			Find(&areaList).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	return areaList, nil
+}
+
+func (s *statisticsService) PowerLineBySubregion(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid string) (*dataquery_api.HistoryPowerLineVO, error) {
+	res := &dataquery_api.HistoryPowerLineVO{}
+
+	// 定义查询任务
+	type queryTask struct {
+		name          string
+		equipmentType equipment_type_enum.EquipmentTypeEnum
+		result        *[]*dataquery_api.HistoryRecordData
+	}
+
+	tasks := []queryTask{
+		{"transformer", equipment_type_enum.TRANSFORMER, &res.TransformerLine},
+		{"photovoltaic", equipment_type_enum.PHOTOVOLTAIC, &res.PhotovoltaicLine},
+		{"storage", equipment_type_enum.STORAGE, &res.StorageLine},
+		{"charging", equipment_type_enum.CHARGING, &res.ChargingLine},
+		{"biogas", equipment_type_enum.BIOGAS, &res.BiogasLine},
+		{"load", equipment_type_enum.NORMAL_LOAD, &res.LoadLine},
+	}
+
+	// 并发执行查询
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+
+	for _, task := range tasks {
+		wg.Add(1)
+		go func(t queryTask) {
+			defer wg.Done()
+
+			line, err := s.PowerLineByCondition(
+				ctx, beginTime, endTime, subregionMrid, feederMrid, stationMrid, radioAreaMrid,
+				t.equipmentType,
+			)
+			if err == nil && line != nil {
+				mu.Lock()
+				*t.result = line
+				mu.Unlock()
+			}
+		}(task)
+	}
+
+	wg.Wait()
+	return res, nil
+}
+
+// GetHistoryPowerByFeeders 按馈线查询历史功率曲线
+// 参数 beginTime: 开始时间（格式：yyyy-MM-dd HH:mm:ss）
+// 参数 endTime: 结束时间（格式：yyyy-MM-dd HH:mm:ss）
+// 参数 feeders: 馈线MRID列表
+// 参数 equipmentType: 设备类型
+// 返回: 按时间排序的历史功率数据
+func (s *statisticsService) GetHistoryPowerByFeeders(ctx context.Context, beginTime, endTime string, feeders []string, equipmentType equipment_type_enum.EquipmentTypeEnum) ([]*dataquery_api.HistoryRecordData, error) {
+	// 1. 校验馈线参数
+	if len(feeders) == 0 {
+		return []*dataquery_api.HistoryRecordData{}, nil
+	}
+
+	// 2. 校验时间格式
+	if !utils.IsLegalDateTime(beginTime) {
+		return nil, fmt.Errorf("开始时间格式不正确,只支持格式为:%s", utils.NORM_DATETIME_PATTERN)
+	}
+
+	if !utils.IsLegalDateTime(endTime) {
+		return nil, fmt.Errorf("结束时间格式不正确,只支持格式为:%s", utils.NORM_DATETIME_PATTERN)
+	}
+
+	// 3. 时间转换为时间戳
+	beginTimeMs := utils.DateToDayTimestamp(beginTime)
+	endTimeMs := utils.DateToDayTimestamp(endTime)
+
+	if beginTimeMs > endTimeMs {
+		return nil, fmt.Errorf("开始时间不能大于结束时间")
+	}
+
+	// 4. 确定Redis键后缀和查询逻辑
+	key := ":TotW"
+	var mrids []string
+
+	if equipmentType != equipment_type_enum.NORMAL_LOAD {
+		// 非负荷类型：查询设备
+		switch equipmentType {
+		case equipment_type_enum.STORAGE:
+			key = ":TotW_SE"
+		case equipment_type_enum.CHARGING:
+			key = ":ChaW"
+		case equipment_type_enum.WIND:
+			key = ":Out_W_Fan"
+		default:
+			key = ":TotW"
+		}
+
+		// 查询设备
+		var equipmentList []*tbaseequipment.TBaseEquipment
+		query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+			Model(&tbaseequipment.TBaseEquipment{}).
+			Select("mrid").
+			Where("feeder_mrid IN ?", feeders)
+
+		// 如果指定了设备类型，则过滤
+		if equipmentType != "" {
+			query = query.Where("equipment_type = ?", equipmentType.GetEquipmentTypeLabel())
+		}
+
+		if err := query.Find(&equipmentList).Error; err != nil {
+			return nil, err
+		}
+
+		if len(equipmentList) == 0 {
+			return []*dataquery_api.HistoryRecordData{}, nil
+		}
+
+		// 提取MRID列表
+		mrids = make([]string, 0, len(equipmentList))
+		for _, equipment := range equipmentList {
+			mrids = append(mrids, equipment.Mrid)
+		}
+	} else {
+		// 负荷单独处理：查询台区
+		key = ":loadPac"
+
+		var radioAreaList []*tbaseradioarea.TBaseRadioArea
+		query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+			Model(&tbaseradioarea.TBaseRadioArea{}).
+			Select("mrid").
+			Where("feeder_mrid IN ?", feeders)
+
+		if err := query.Find(&radioAreaList).Error; err != nil {
+			return nil, err
+		}
+
+		if len(radioAreaList) == 0 {
+			return []*dataquery_api.HistoryRecordData{}, nil
+		}
+
+		// 提取MRID列表
+		mrids = make([]string, 0, len(radioAreaList))
+		for _, radioArea := range radioAreaList {
+			mrids = append(mrids, radioArea.Mrid)
+		}
+	}
+
+	// 5. 构建完整的Redis键列表
+	mridList := make([]string, 0, len(mrids))
+	for _, mrid := range mrids {
+		mridList = append(mridList, mrid+key)
+	}
+
+	// 6. 查询历史数据
+	historyYc, err := s.historyService.GetHistoryRecordVoList(ctx, mridList, beginTime, endTime)
+	if err != nil {
+		return nil, err
+	}
+
+	// 7. 合并所有历史数据
+	data := make([]*dataquery_api.HistoryRecordData, 0)
+	for _, vo := range historyYc {
+		data = append(data, vo.Data...)
+	}
+
+	// 8. 按时间戳合并相同时间点的数据
+	result := s.merge(data)
+
+	// 9. 按时间排序
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].Time < result[j].Time
+	})
+
+	return result, nil
 }
 
 // GetConvergeData 获取台区聚合数据
@@ -236,11 +456,123 @@ func (s *statisticsService) UserPowerLine(ctx context.Context, beginTime, endTim
 	return result, nil
 }
 
-// PhotovoltaicRadioLine 光伏台区功率曲线查询-配网
-func (s *statisticsService) PhotovoltaicRadioLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error) {
-	// TODO: 实现业务逻辑
-	panic("implement me")
-	return nil, nil
+// PhotovoltaicRadioLine 查询区域下各台区的光伏功率曲线
+// 参数 beginTime: 开始时间（格式：yyyy-MM-dd HH:mm:ss）
+// 参数 endTime: 结束时间（格式：yyyy-MM-dd HH:mm:ss）
+// 参数 subregionMrid: 子区域MRID
+// 返回: 按台区分组的光伏功率曲线列表
+func (s *statisticsService) PhotovoltaicRadioLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.PhotoRadioLineVo, error) {
+	// 1. 校验时间格式
+	if !utils.IsLegalDateTime(beginTime) {
+		return nil, fmt.Errorf("开始时间格式不正常,只支持格式为:%s", utils.NORM_DATETIME_PATTERN)
+	}
+
+	if !utils.IsLegalDateTime(endTime) {
+		return nil, fmt.Errorf("结束时间格式不正常,只支持格式为:%s", utils.NORM_DATETIME_PATTERN)
+	}
+
+	// 2. 时间转换为时间戳
+	beginTimeMs := utils.DateToDayTimestamp(beginTime)
+	endTimeMs := utils.DateToDayTimestamp(endTime)
+
+	if beginTimeMs > endTimeMs {
+		return nil, fmt.Errorf("开始时间不能大于结束时间")
+	}
+
+	// 3. 查询区域下的所有光伏设备
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "radio_area_mrid").
+		Where("subregion_mrid = ?", subregionMrid).
+		Where("equipment_type = ?", equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel()).
+		Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	// 4. 查询区域下的所有台区（排除特定类型）
+	var radioAreaList []*tbaseradioarea.TBaseRadioArea
+	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseradioarea.TBaseRadioArea{}).
+		Select("mrid", "name").
+		Where("subregion_mrid = ?", subregionMrid)
+
+	// 修改：查询 type 不在 typeList 中的数据
+	if len(constant_cache.GetRadioTypeConstant().BaseEquipmentTypeIds) > 0 {
+		query = query.Where("type NOT IN ? OR type IS NULL", constant_cache.GetRadioTypeConstant().BaseEquipmentTypeIds)
+	}
+
+	if err := query.Find(&radioAreaList).Error; err != nil {
+		return nil, err
+	}
+
+	if len(radioAreaList) == 0 || len(equipmentList) == 0 {
+		return []*dataquery_api.PhotoRadioLineVo{}, nil
+	}
+
+	// 5. 将设备按台区分组
+	equipmentMap := make(map[string][]*tbaseequipment.TBaseEquipment)
+	for _, equipment := range equipmentList {
+		if equipment.RadioAreaMrid != nil && *equipment.RadioAreaMrid != "" {
+			equipmentMap[*equipment.RadioAreaMrid] = append(equipmentMap[*equipment.RadioAreaMrid], equipment)
+		}
+	}
+
+	// 6. 将所有台区组装成map，便于查找
+	radioAreaMap := make(map[string]*tbaseradioarea.TBaseRadioArea)
+	for _, radioArea := range radioAreaList {
+		radioAreaMap[radioArea.Mrid] = radioArea
+	}
+
+	// 7. 遍历所有台区，获取台区下的光伏曲线
+	result := make([]*dataquery_api.PhotoRadioLineVo, 0, len(equipmentMap))
+
+	for radioAreaMrid, equipments := range equipmentMap {
+		// 构建MRID列表
+		mridList := make([]string, 0, len(equipments))
+		for _, equipment := range equipments {
+			mridList = append(mridList, equipment.Mrid+":TotW")
+		}
+
+		// 查询历史数据
+		historyYc, err := s.historyService.GetHistoryRecordVoList(ctx, mridList, beginTime, endTime)
+		if err != nil {
+			log.Warnf("查询台区%s的光伏曲线失败: %v", radioAreaMrid, err)
+			continue
+		}
+
+		// 合并所有历史数据
+		data := make([]*dataquery_api.HistoryRecordData, 0)
+		for _, vo := range historyYc {
+			data = append(data, vo.Data...)
+		}
+
+		// 按时间戳合并相同时间点的数据
+		resultData := s.merge(data)
+
+		// 按时间排序
+		sort.Slice(resultData, func(i, j int) bool {
+			return resultData[i].Time < resultData[j].Time
+		})
+
+		// 构建台区光伏曲线VO
+		photoRadioLineVo := &dataquery_api.PhotoRadioLineVo{
+			RadioAreaMrid:         radioAreaMrid,
+			HistoryRecordDataList: resultData,
+		}
+
+		// 设置台区名称
+		if radioArea, exists := radioAreaMap[radioAreaMrid]; exists {
+			photoRadioLineVo.RadioAreaName = radioArea.Name
+		} else {
+			log.Errorf("该台区不存在：%s，请检查配置是否正确！", radioAreaMrid)
+			continue
+		}
+
+		result = append(result, photoRadioLineVo)
+	}
+
+	return result, nil
 }
 
 // TransformerPowerLine 配变功率曲线查询-配网
@@ -698,6 +1030,160 @@ func (s *statisticsService) merge(data []*dataquery_api.HistoryRecordData) []*da
 	result := make([]*dataquery_api.HistoryRecordData, 0, len(timeMap))
 	for _, item := range timeMap {
 		result = append(result, item)
+	}
+
+	return result
+}
+
+func (s *statisticsService) GetRealPowerByFeeders(ctx context.Context, feeders []string) (*dataquery_api.StatisticsDataVO, error) {
+	statisticsDataVO := &dataquery_api.StatisticsDataVO{}
+
+	// 1. 查询馈线下的所有设备
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "equipment_type", "radio_area_mrid").
+		Where("feeder_mrid IN ?", feeders)
+
+	if err := query.Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	if len(equipmentList) == 0 {
+		return statisticsDataVO, nil
+	}
+	// 2. 按台区分组设备
+	areaMap := make(map[string][]*tbaseequipment.TBaseEquipment)
+	for _, equipment := range equipmentList {
+		if equipment.RadioAreaMrid != nil && *equipment.RadioAreaMrid != "" {
+			areaMap[*equipment.RadioAreaMrid] = append(areaMap[*equipment.RadioAreaMrid], equipment)
+		}
+	}
+	// 3. 初始化累加变量
+	var genPac, photovoltaicPac, storagePac, chargingPac, loadPac, biogasPac, transformerPac float64
+	// 4. 遍历每个台区计算功率
+	for _, equipments := range areaMap {
+		vo := &dataquery_api.StatisticsDataVO{}
+
+		// 构建Redis查询键
+		ycSet := make(map[string]bool)
+		for _, equipment := range equipments {
+			// 光伏、配变、沼气
+			ycSet[DT_YC_KEY+equipment.Mrid+":TotW"] = true
+			// 充电枪
+			ycSet[DT_YC_KEY+equipment.Mrid+":ChaW"] = true
+			// 储能
+			ycSet[DT_YC_KEY+equipment.Mrid+":TotW_SE"] = true
+		}
+
+		ycKeys := make([]string, 0, len(ycSet))
+		for key := range ycSet {
+			ycKeys = append(ycKeys, key)
+		}
+
+		// 批量查询Redis
+		ycMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, ycKeys)
+
+		// 按设备类型分组
+		typeMap := make(map[int][]*tbaseequipment.TBaseEquipment)
+		for _, equipment := range equipments {
+			if equipment.EquipmentType != nil {
+				typeMap[int(*equipment.EquipmentType)] = append(typeMap[int(*equipment.EquipmentType)], equipment)
+			}
+		}
+
+		// 按类型聚合数据
+		for equipmentType := range typeMap {
+			var powerValue float64
+			switch equipmentType {
+			case equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel():
+				powerValue = s.getValue(equipmentType, typeMap, ycMap)
+				vo.TransformerPac = powerValue
+			case equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel():
+				powerValue = s.getValue(equipmentType, typeMap, ycMap)
+				vo.PhotovoltaicPac = powerValue
+			case equipment_type_enum.STORAGE.GetEquipmentTypeLabel():
+				powerValue = s.getValue(equipmentType, typeMap, ycMap)
+				vo.StoragePac = powerValue
+			case equipment_type_enum.CHARGING.GetEquipmentTypeLabel():
+				powerValue = s.getValue(equipmentType, typeMap, ycMap)
+				vo.ChargingPac = powerValue
+			case equipment_type_enum.BIOGAS.GetEquipmentTypeLabel():
+				powerValue = s.getValue(equipmentType, typeMap, ycMap)
+				vo.BiogasPac = powerValue
+			}
+		}
+
+		// 计算总发电功率
+		genPacValue := vo.PhotovoltaicPac + vo.BiogasPac
+		vo.GenPac = genPacValue
+
+		// 计算负荷功率
+		loadValue := vo.GenPac + vo.StoragePac + vo.TransformerPac - vo.ChargingPac
+		if loadValue > 0 {
+			vo.LoadPac = loadValue
+		} else {
+			zero := 0.0
+			vo.LoadPac = zero
+		}
+
+		// 累加到总计
+		genPac += vo.GenPac
+		photovoltaicPac += vo.PhotovoltaicPac
+		storagePac += vo.StoragePac
+		biogasPac += vo.BiogasPac
+		chargingPac += vo.ChargingPac
+		transformerPac += vo.TransformerPac
+		loadPac += vo.LoadPac
+	}
+
+	// 5. 设置聚合结果
+	statisticsDataVO.LoadPac = loadPac
+	statisticsDataVO.BiogasPac = biogasPac
+	statisticsDataVO.ChargingPac = chargingPac
+	statisticsDataVO.GenPac = genPac
+	statisticsDataVO.StoragePac = storagePac
+	statisticsDataVO.PhotovoltaicPac = photovoltaicPac
+	statisticsDataVO.TransformerPac = transformerPac
+
+	return statisticsDataVO, nil
+}
+
+// getValue 获取指定类型设备的功率值
+// 参数 equipmentType: 设备类型
+// 参数 typeMap: 按类型分组的设备Map
+// 参数 ycMap: Redis数据Map
+// 返回: 累加后的功率值
+func (s *statisticsService) getValue(equipmentType int, typeMap map[int][]*tbaseequipment.TBaseEquipment, ycMap map[string]map[string]string) float64 {
+	result := 0.0
+
+	// 根据设备类型确定Redis键后缀
+	identify := ":TotW"
+	if equipmentType == equipment_type_enum.STORAGE.GetEquipmentTypeLabel() {
+		identify = ":TotW_SE"
+	} else if equipmentType == equipment_type_enum.CHARGING.GetEquipmentTypeLabel() {
+		identify = ":ChaW"
+	}
+
+	// 遍历该类型的所有设备
+	if equipments, exists := typeMap[equipmentType]; exists {
+		for _, equipment := range equipments {
+			key := DT_YC_KEY + equipment.Mrid + identify
+
+			if data, dataExists := ycMap[key]; dataExists {
+				// 判断质量码
+				if quality, ok := data["quality"]; ok && quality == "0" {
+					continue
+				}
+
+				// 获取功率值
+				if valueStr, ok := data["value"]; ok && valueStr != "" {
+					if value, err := strconv.ParseFloat(valueStr, 64); err == nil {
+						result += value
+					}
+				}
+			}
+		}
 	}
 
 	return result

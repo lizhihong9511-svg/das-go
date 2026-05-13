@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"net/http"
 )
 
@@ -174,7 +175,7 @@ type StatisticsService interface {
 	PhotovoltaicLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error)
 
 	// PhotovoltaicRadioLine 光伏台区功率曲线查询-配网
-	PhotovoltaicRadioLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error)
+	PhotovoltaicRadioLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.PhotoRadioLineVo, error)
 
 	// TransformerPowerLine 配变功率曲线查询-配网
 	TransformerPowerLine(ctx context.Context, beginTime, endTime, lineId string) ([]*dataquery_api.HistoryRecordData, error)
@@ -182,15 +183,14 @@ type StatisticsService interface {
 	// PowerLineByCondition 按条件查询功率曲线-配网
 	PowerLineByCondition(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid string, equipmentType equipment_type_enum.EquipmentTypeEnum) ([]*dataquery_api.HistoryRecordData, error)
 
-	//// GetRealPowerByFeeders 按馈线列表查询聚合实时功率
-	//GetRealPowerByFeeders(ctx context.Context, dto *dataquery_api.HistoryPowerByFeedersQueryDTO) (*response.ResultData, error)
+	// GetRealPowerByFeeders 按馈线列表查询聚合实时功率
+	GetRealPowerByFeeders(ctx context.Context, feederIds []string) (*dataquery_api.StatisticsDataVO, error)
 	//GetHistoryPowerByFeeders 按馈线列表查询聚合历史功率
+	GetHistoryPowerByFeeders(ctx context.Context, beginTime, endTime string, feeders []string, typeParam equipment_type_enum.EquipmentTypeEnum) ([]*dataquery_api.HistoryRecordData, error)
 
-	//GetHistoryPowerByFeeders(ctx context.Context, beginTime, endTime string, feeders []string, typeParam string) (*response.ResultData, error)
-	//
-	//// PowerLineBySubregion 查询区域下聚合功率曲线-配网
-	//PowerLineBySubregion(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid string) (*response.ResultData, error)
-	//
+	// PowerLineBySubregion 查询区域下聚合功率曲线-配网
+	PowerLineBySubregion(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid string) (*dataquery_api.HistoryPowerLineVO, error)
+
 	//// BiogasStationInfo 查询沼气用户电站运行信息
 	//BiogasStationInfo(ctx context.Context, userMrid string) (*response.ResultData, error)
 	//
@@ -210,9 +210,8 @@ type StatisticsService interface {
 	// GetConventionLoadLine 查询区域常规负荷曲线
 	GetConventionLoadLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error)
 
-	//// GetCourtsList 查询馈线下光伏或负荷台区列表
-	//GetCourtsList(ctx context.Context, feederId, typeParam string) (*response.ResultData, error)
-	//
+	// GetCourtsList 查询馈线下光伏或负荷台区列表
+	GetCourtsList(ctx context.Context, feederId, typeParam string) ([]*tbaseradioarea.TBaseRadioArea, error)
 
 	// GetStorageAdjustment 查询区域下储能台区的上下调节能力
 	GetStorageAdjustment(ctx context.Context, subregionMrid string) ([]*dataquery_api.StorageAdjustmentVO, error)

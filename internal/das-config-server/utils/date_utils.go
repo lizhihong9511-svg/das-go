@@ -321,8 +321,10 @@ func IsLegalDateTime(dateString string) bool {
 	return err == nil
 }
 
-// 时间格式常量
 const (
-	// NORM_DATETIME_PATTERN 标准日期时间格式：yyyy-MM-dd HH:mm:ss
+	// NORM_DATETIME_PATTERN 标准日期时间格式
 	NORM_DATETIME_PATTERN = "2006-01-02 15:04:05"
+
+	// NORM_DATE_PATTERN 标准日期格式
+	NORM_DATE_PATTERN = "2006-01-02"
 )

@@ -344,3 +344,36 @@ type StorageAdjustmentVO struct {
 	// 台区储能下调节能力
 	DownAdjustCapacity float64 `json:"downAdjustCapacity"`
 }
+
+// PhotoRadioLineVo 台区光伏曲线VO
+type PhotoRadioLineVo struct {
+	// 历史数据列表
+	HistoryRecordDataList []*HistoryRecordData `json:"historyRecordDataList"`
+
+	// 台区MRID
+	RadioAreaMrid string `json:"radioAreaMrid"`
+
+	// 台区名称
+	RadioAreaName string `json:"radioAreaName"`
+}
+
+// HistoryPowerLineVO 历史功率曲线VO
+type HistoryPowerLineVO struct {
+	// 配变功率曲线
+	TransformerLine []*HistoryRecordData `json:"transformerLine"`
+
+	// 光伏功率曲线
+	PhotovoltaicLine []*HistoryRecordData `json:"photovoltaicLine"`
+
+	// 储能功率曲线
+	StorageLine []*HistoryRecordData `json:"storageLine"`
+
+	// 充电桩功率曲线
+	ChargingLine []*HistoryRecordData `json:"chargingLine"`
+
+	// 沼气功率曲线
+	BiogasLine []*HistoryRecordData `json:"biogasLine"`
+
+	// 负荷功率曲线
+	LoadLine []*HistoryRecordData `json:"loadLine"`
+}

@@ -4,7 +4,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"strconv"
 )
@@ -34,16 +36,16 @@ func InstallStatisticsRouter(router *gin.Engine) {
 		statisticsGroup.GET("/userPowerLine", statisticsCtrl.UserPowerLine)
 		statisticsGroup.GET("/transformerPowerLine", statisticsCtrl.TransformerPowerLine)
 		statisticsGroup.GET("/powerLineByCondition", statisticsCtrl.PowerLineByCondition)
-		//statisticsGroup.POST("/getRealPowerByFeeders", statisticsCtrl.GetRealPowerByFeeders)
-		//statisticsGroup.POST("/getHistoryPowerByFeeders", statisticsCtrl.GetHistoryPowerByFeeders)
-		//statisticsGroup.GET("/powerLineBySubregion", statisticsCtrl.PowerLineBySubregion)
+		statisticsGroup.POST("/getRealPowerByFeeders", statisticsCtrl.GetRealPowerByFeeders)
+		statisticsGroup.GET("/getHistoryPowerByFeeders", statisticsCtrl.GetHistoryPowerByFeeders)
+		statisticsGroup.GET("/powerLineBySubregion", statisticsCtrl.PowerLineBySubregion)
 		//statisticsGroup.GET("/biogasStationInfo", statisticsCtrl.BiogasStationInfo)
 		//statisticsGroup.GET("/windStationInfo", statisticsCtrl.WindStationInfo)
 		//statisticsGroup.GET("/getStateOfCharge", statisticsCtrl.GetStateOfCharge)
 		//statisticsGroup.GET("/getHomePageParams", statisticsCtrl.GetHomePageParams)
 		//statisticsGroup.POST("/getConsumeRate", statisticsCtrl.GetConsumeRate)
 		statisticsGroup.GET("/getConventionLoadLine", statisticsCtrl.GetConventionLoadLine)
-		//statisticsGroup.GET("/getCourtsList", statisticsCtrl.GetCourtsList)
+		statisticsGroup.GET("/getCourtsList", statisticsCtrl.GetCourtsList)
 		//statisticsGroup.GET("/getCourtsListByType", statisticsCtrl.GetCourtsListByType)
 	}
 
@@ -70,13 +72,13 @@ func newStatisticsController(srv srv_interface.Service) *StatisticsController {
 func (ctrl *StatisticsController) GetConvergeData(c *gin.Context) {
 	var ids []string
 	if err := c.ShouldBindBodyWithJSON(&ids); err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.GetConvergeData(c.Request.Context(), ids)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -92,13 +94,13 @@ func (ctrl *StatisticsController) GetConvergeData(c *gin.Context) {
 func (ctrl *StatisticsController) PhotovoltaicList(c *gin.Context) {
 	regionMrid := c.Query("regionMrid")
 	if regionMrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.PhotovoltaicList(c.Request.Context(), regionMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -121,7 +123,7 @@ func (ctrl *StatisticsController) PhotovoltaicPage(c *gin.Context) {
 	pageSize, _ := strconv.Atoi(pageSizeStr)
 	result, err := ctrl.StatisticsService.PhotovoltaicPage(c.Request.Context(), pageNum, pageSize, regionMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -137,13 +139,13 @@ func (ctrl *StatisticsController) PhotovoltaicPage(c *gin.Context) {
 func (ctrl *StatisticsController) PhotovoltaicStationInfo(c *gin.Context) {
 	userMrid := c.Query("userMrid")
 	if userMrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.PhotovoltaicStationInfo(c.Request.Context(), userMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -161,7 +163,7 @@ func (ctrl *StatisticsController) EnergyStorageList(c *gin.Context) {
 
 	result, err := ctrl.StatisticsService.EnergyStorageList(c.Request.Context(), regionMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -184,7 +186,7 @@ func (ctrl *StatisticsController) EnergyStoragePage(c *gin.Context) {
 	pageSize, _ := strconv.Atoi(pageSizeStr)
 	result, err := ctrl.StatisticsService.EnergyStoragePage(c.Request.Context(), pageNum, pageSize, regionMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -200,13 +202,13 @@ func (ctrl *StatisticsController) EnergyStoragePage(c *gin.Context) {
 func (ctrl *StatisticsController) EnergyStorageInfo(c *gin.Context) {
 	userMrid := c.Query("userMrid")
 	if userMrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.EnergyStorageInfo(c.Request.Context(), userMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -222,13 +224,13 @@ func (ctrl *StatisticsController) EnergyStorageInfo(c *gin.Context) {
 func (ctrl *StatisticsController) ChargingList(c *gin.Context) {
 	userMrid := c.Query("userMrid")
 	if userMrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.ChargingList(c.Request.Context(), userMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -249,13 +251,13 @@ func (ctrl *StatisticsController) ChargingPowerLine(c *gin.Context) {
 	mrid := c.Query("mrid")
 
 	if beginTime == "" || endTime == "" || mrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.ChargingPowerLine(c.Request.Context(), beginTime, endTime, mrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -276,13 +278,13 @@ func (ctrl *StatisticsController) UserPowerLine(c *gin.Context) {
 	mrid := c.Query("mrid")
 
 	if beginTime == "" || endTime == "" || mrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.UserPowerLine(c.Request.Context(), beginTime, endTime, mrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -303,13 +305,13 @@ func (ctrl *StatisticsController) StoragePowerLine(c *gin.Context) {
 	mrid := c.Query("mrid")
 
 	if beginTime == "" || endTime == "" || mrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.StoragePowerLine(c.Request.Context(), beginTime, endTime, mrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -330,13 +332,13 @@ func (ctrl *StatisticsController) PhotovoltaicLine(c *gin.Context) {
 	subregionMrid := c.Query("subregionMrid")
 
 	if beginTime == "" || endTime == "" || subregionMrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.PhotovoltaicLine(c.Request.Context(), beginTime, endTime, subregionMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -357,13 +359,13 @@ func (ctrl *StatisticsController) PhotovoltaicRadioLine(c *gin.Context) {
 	subregionMrid := c.Query("subregionMrid")
 
 	if beginTime == "" || endTime == "" || subregionMrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.PhotovoltaicRadioLine(c.Request.Context(), beginTime, endTime, subregionMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -384,13 +386,13 @@ func (ctrl *StatisticsController) TransformerPowerLine(c *gin.Context) {
 	lineId := c.Query("lineId")
 
 	if beginTime == "" || endTime == "" || lineId == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.TransformerPowerLine(c.Request.Context(), beginTime, endTime, lineId)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -419,7 +421,7 @@ func (ctrl *StatisticsController) PowerLineByCondition(c *gin.Context) {
 	typeParam := c.Query("type")
 
 	if beginTime == "" || endTime == "" || typeParam == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
@@ -430,103 +432,123 @@ func (ctrl *StatisticsController) PowerLineByCondition(c *gin.Context) {
 		equipment_type_enum.EquipmentTypeEnum(typeParam),
 	)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
 	response.WriteYfkResponse(c, nil, result)
 }
 
-// // GetRealPowerByFeeders 按馈线列表查询聚合实时功率
-// // @Summary 按馈线列表查询聚合实时功率
-// // @Tags 配网光储充统计
-// // @Param dto body dataquery_api.HistoryPowerByFeedersQueryDTO true "查询参数"
-// // @Success 200 {object} response.ResultData
-// // @Router /common/dataquery/statistics/getRealPowerByFeeders [post]
-//
-//	func (ctrl *StatisticsController) GetRealPowerByFeeders(c *gin.Context) {
-//		var dto dataquery_api.HistoryPowerByFeedersQueryDTO
-//		if err := c.ShouldBindBodyWithJSON(&dto); err != nil {
-//			response.WriteYfkResponse(c, nil, err)
-//			return
-//		}
-//
-//		result, err := ctrl.StatisticsService.GetRealPowerByFeeders(c.Request.Context(), &dto)
-//		if err != nil {
-//			response.WriteYfkResponse(c, nil, err)
-//			return
-//		}
-//
-//		response.WriteYfkResponse(c, result, nil)
-//	}
-//
-// // GetHistoryPowerByFeeders 按馈线列表查询聚合历史功率
-// // @Summary 按馈线列表查询聚合历史功率
-// // @Tags 配网光储充统计
-// // @Param dto body dataquery_api.HistoryPowerByFeedersQueryDTO true "查询参数"
-// // @Success 200 {object} response.ResultData
-// // @Router /common/dataquery/statistics/getHistoryPowerByFeeders [post]
-//
-//	func (ctrl *StatisticsController) GetHistoryPowerByFeeders(c *gin.Context) {
-//		var dto dataquery_api.HistoryPowerByFeedersQueryDTO
-//		if err := c.ShouldBindBodyWithJSON(&dto); err != nil {
-//			response.WriteYfkResponse(c, nil, err)
-//			return
-//		}
-//
-//		result, err := ctrl.StatisticsService.GetHistoryPowerByFeeders(
-//			c.Request.Context(),
-//			dto.BeginTime,
-//			dto.EndTime,
-//			dto.Feeders,
-//			dto.Type,
-//		)
-//		if err != nil {
-//			response.WriteYfkResponse(c, nil, err)
-//			return
-//		}
-//
-//		response.WriteYfkResponse(c, result, nil)
-//	}
-//
-// // PowerLineBySubregion 查询区域下聚合功率曲线-配网
-// // @Summary 查询区域下聚合功率曲线-配网
-// // @Tags 配网光储充统计
-// // @Param beginTime query string true "开始时间" example(2025-03-05 00:00:00)
-// // @Param endTime query string true "结束时间" example(2025-03-05 23:59:59)
-// // @Param subregionMrid query string false "子区域"
-// // @Param stationMird query string false "厂站"
-// // @Param feederMrid query string false "馈线"
-// // @Param radioAreaMrid query string false "台区"
-// // @Success 200 {object} response.ResultData
-// // @Router /common/dataquery/statistics/powerLineBySubregion [get]
-//
-//	func (ctrl *StatisticsController) PowerLineBySubregion(c *gin.Context) {
-//		beginTime := c.Query("beginTime")
-//		endTime := c.Query("endTime")
-//		subregionMrid := c.Query("subregionMrid")
-//		stationMird := c.Query("stationMird")
-//		feederMrid := c.Query("feederMrid")
-//		radioAreaMrid := c.Query("radioAreaMrid")
-//
-//		if beginTime == "" || endTime == "" {
-//			response.WriteYfkResponse(c, nil, nil)
-//			return
-//		}
-//
-//		result, err := ctrl.StatisticsService.PowerLineBySubregion(
-//			c.Request.Context(),
-//			beginTime, endTime,
-//			subregionMrid, stationMird, feederMrid, radioAreaMrid,
-//		)
-//		if err != nil {
-//			response.WriteYfkResponse(c, nil, err)
-//			return
-//		}
-//
-//		response.WriteYfkResponse(c, result, nil)
-//	}
-//
+// GetRealPowerByFeeders 按馈线列表查询聚合实时功率
+// @Summary 按馈线列表查询聚合实时功率
+// @Tags 配网光储充统计
+// @Param dto body dataquery_api.HistoryPowerByFeedersQueryDTO true "查询参数"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/getRealPowerByFeeders [post]
+
+func (ctrl *StatisticsController) GetRealPowerByFeeders(c *gin.Context) {
+	var feeders []string
+	if err := c.ShouldBindBodyWithJSON(&feeders); err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.GetRealPowerByFeeders(c.Request.Context(), feeders)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
+
+// GetHistoryPowerByFeeders 按馈线列表查询聚合历史功率
+// @Summary 按馈线列表查询聚合历史功率
+// @Tags 配网光储充统计
+// @Param dto body dataquery_api.HistoryPowerByFeedersQueryDTO true "查询参数"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/getHistoryPowerByFeeders [post]
+
+func (ctrl *StatisticsController) GetHistoryPowerByFeeders(c *gin.Context) {
+	var dto struct {
+		// BeginTime 开始时间（格式：yyyy-MM-dd HH:mm:ss）
+		// @Description 开始时间
+		// @Example "2024-01-15 00:00:00"
+		BeginTime string `form:"beginTime" binding:"required"`
+
+		// EndTime 结束时间（格式：yyyy-MM-dd HH:mm:ss）
+		// @Description 结束时间
+		// @Example "2024-01-15 23:59:59"
+		EndTime string `form:"endTime" binding:"required"`
+
+		// Feeders 馈线MRID列表
+		// @Description 馈线MRID列表
+		// @Example ["feeder001", "feeder002"]
+		Feeders []string `form:"feeders" binding:"required"`
+
+		// Type 设备类型
+		// @Description 设备类型（可选）
+		// @Enum PHOTOVOLTAIC WIND STORAGE CHARGING TRANSFORMER BIOGAS
+		Type equipment_type_enum.EquipmentTypeEnum `form:"type"`
+	}
+	if err := c.ShouldBindQuery(&dto); err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.GetHistoryPowerByFeeders(
+		c.Request.Context(),
+		dto.BeginTime,
+		dto.EndTime,
+		dto.Feeders,
+		dto.Type,
+	)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
+
+// PowerLineBySubregion 查询区域下聚合功率曲线-配网
+// @Summary 查询区域下聚合功率曲线-配网
+// @Tags 配网光储充统计
+// @Param beginTime query string true "开始时间" example(2025-03-05 00:00:00)
+// @Param endTime query string true "结束时间" example(2025-03-05 23:59:59)
+// @Param subregionMrid query string false "子区域"
+// @Param stationMird query string false "厂站"
+// @Param feederMrid query string false "馈线"
+// @Param radioAreaMrid query string false "台区"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/powerLineBySubregion [get]
+
+func (ctrl *StatisticsController) PowerLineBySubregion(c *gin.Context) {
+	beginTime := c.Query("beginTime")
+	endTime := c.Query("endTime")
+	subregionMrid := c.Query("subregionMrid")
+	stationMird := c.Query("stationMird")
+	feederMrid := c.Query("feederMrid")
+	radioAreaMrid := c.Query("radioAreaMrid")
+
+	if beginTime == "" || endTime == "" {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.PowerLineBySubregion(
+		c.Request.Context(),
+		beginTime, endTime,
+		subregionMrid, stationMird, feederMrid, radioAreaMrid,
+	)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
+
 // // BiogasStationInfo 查询沼气用户电站运行信息
 // // @Summary 查询沼气用户电站运行信息
 // // @Tags 配网光储充统计
@@ -537,13 +559,13 @@ func (ctrl *StatisticsController) PowerLineByCondition(c *gin.Context) {
 //	func (ctrl *StatisticsController) BiogasStationInfo(c *gin.Context) {
 //		userMrid := c.Query("userMrid")
 //		if userMrid == "" {
-//			response.WriteYfkResponse(c, nil, nil)
+//			response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode,"请求参数缺失",nil), nil)
 //			return
 //		}
 //
 //		result, err := ctrl.StatisticsService.BiogasStationInfo(c.Request.Context(), userMrid)
 //		if err != nil {
-//			response.WriteYfkResponse(c, nil, err)
+//			response.WriteYfkResponse(c,  err,nil)
 //			return
 //		}
 //
@@ -560,13 +582,13 @@ func (ctrl *StatisticsController) PowerLineByCondition(c *gin.Context) {
 //	func (ctrl *StatisticsController) WindStationInfo(c *gin.Context) {
 //		userMrid := c.Query("userMrid")
 //		if userMrid == "" {
-//			response.WriteYfkResponse(c, nil, nil)
+//			response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode,"请求参数缺失",nil), nil)
 //			return
 //		}
 //
 //		result, err := ctrl.StatisticsService.WindStationInfo(c.Request.Context(), userMrid)
 //		if err != nil {
-//			response.WriteYfkResponse(c, nil, err)
+//			response.WriteYfkResponse(c,  err,nil)
 //			return
 //		}
 //
@@ -583,13 +605,13 @@ func (ctrl *StatisticsController) PowerLineByCondition(c *gin.Context) {
 //	func (ctrl *StatisticsController) GetStateOfCharge(c *gin.Context) {
 //		feeders := c.QueryArray("feeders")
 //		if len(feeders) == 0 {
-//			response.WriteYfkResponse(c, nil, nil)
+//			response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode,"请求参数缺失",nil), nil)
 //			return
 //		}
 //
 //		result, err := ctrl.StatisticsService.GetStateOfCharge(c.Request.Context(), feeders)
 //		if err != nil {
-//			response.WriteYfkResponse(c, nil, err)
+//			response.WriteYfkResponse(c,  err,nil)
 //			return
 //		}
 //
@@ -606,13 +628,13 @@ func (ctrl *StatisticsController) PowerLineByCondition(c *gin.Context) {
 //	func (ctrl *StatisticsController) GetHomePageParams(c *gin.Context) {
 //		subregionMrid := c.Query("subregionMrid")
 //		if subregionMrid == "" {
-//			response.WriteYfkResponse(c, nil, nil)
+//			response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode,"请求参数缺失",nil), nil)
 //			return
 //		}
 //
 //		result, err := ctrl.StatisticsService.GetHomePageParams(c.Request.Context(), subregionMrid)
 //		if err != nil {
-//			response.WriteYfkResponse(c, nil, err)
+//			response.WriteYfkResponse(c,  err,nil)
 //			return
 //		}
 //
@@ -629,13 +651,13 @@ func (ctrl *StatisticsController) PowerLineByCondition(c *gin.Context) {
 //	func (ctrl *StatisticsController) GetConsumeRate(c *gin.Context) {
 //		var radioAreaMrids []string
 //		if err := c.ShouldBindBodyWithJSON(&radioAreaMrids); err != nil {
-//			response.WriteYfkResponse(c, nil, err)
+//			response.WriteYfkResponse(c,  err,nil)
 //			return
 //		}
 //
 //		result, err := ctrl.StatisticsService.GetConsumeRate(c.Request.Context(), radioAreaMrids)
 //		if err != nil {
-//			response.WriteYfkResponse(c, nil, err)
+//			response.WriteYfkResponse(c,  err,nil)
 //			return
 //		}
 //
@@ -656,45 +678,43 @@ func (ctrl *StatisticsController) GetConventionLoadLine(c *gin.Context) {
 	subregionMrid := c.Query("subregionMrid")
 
 	if beginTime == "" || endTime == "" || subregionMrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.GetConventionLoadLine(c.Request.Context(), beginTime, endTime, subregionMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
 	response.WriteYfkResponse(c, nil, result)
 }
 
-//
-//// GetCourtsList 查询馈线下光伏或负荷台区列表
-//// @Summary 查询光伏或负荷台区列表
-//// @Tags 配网光储充统计
-//// @Param feederId query string true "馈线id"
-//// @Param type query string true "类型"
-//// @Success 200 {object} response.ResultData
-//// @Router /common/dataquery/statistics/getCourtsList [get]
-//func (ctrl *StatisticsController) GetCourtsList(c *gin.Context) {
-//	feederId := c.Query("feederId")
-//	typeParam := c.Query("type")
-//
-//	if feederId == "" || typeParam == "" {
-//		response.WriteYfkResponse(c, nil, nil)
-//		return
-//	}
-//
-//	result, err := ctrl.StatisticsService.GetCourtsList(c.Request.Context(), feederId, typeParam)
-//	if err != nil {
-//		response.WriteYfkResponse(c, nil, err)
-//		return
-//	}
-//
-//	response.WriteYfkResponse(c, result, nil)
-//}
-//
+// GetCourtsList 查询馈线下光伏或负荷台区列表
+// @Summary 查询光伏或负荷台区列表
+// @Tags 配网光储充统计
+// @Param feederId query string true "馈线id"
+// @Param type query string true "类型"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/getCourtsList [get]
+func (ctrl *StatisticsController) GetCourtsList(c *gin.Context) {
+	feederId := c.Query("feederId")
+	typeParam := c.Query("type")
+
+	if feederId == "" || typeParam == "" {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.GetCourtsList(c.Request.Context(), feederId, typeParam)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
 
 // GetStorageAdjustment 查询区域下储能台区的上下调节能力
 // @Summary 查询区域下储能台区的上下调节能力
@@ -705,13 +725,13 @@ func (ctrl *StatisticsController) GetConventionLoadLine(c *gin.Context) {
 func (ctrl *StatisticsController) GetStorageAdjustment(c *gin.Context) {
 	subregionMrid := c.Query("subregionMrid")
 	if subregionMrid == "" {
-		response.WriteYfkResponse(c, nil, nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}
 
 	result, err := ctrl.StatisticsService.GetStorageAdjustment(c.Request.Context(), subregionMrid)
 	if err != nil {
-		response.WriteYfkResponse(c, nil, err)
+		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
@@ -730,13 +750,13 @@ func (ctrl *StatisticsController) GetStorageAdjustment(c *gin.Context) {
 //	typeParam := c.Query("type")
 //
 //	if feederId == "" || typeParam == "" {
-//		response.WriteYfkResponse(c, nil, nil)
+//		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode,"请求参数缺失",nil), nil)
 //		return
 //	}
 //
 //	result, err := ctrl.StatisticsService.GetCourtsListByType(c.Request.Context(), feederId, typeParam)
 //	if err != nil {
-//		response.WriteYfkResponse(c, nil, err)
+//		response.WriteYfkResponse(c,  err,nil)
 //		return
 //	}
 //
