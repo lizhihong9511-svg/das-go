@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -53,4 +54,55 @@ func (r *calculationYcAlarmRepository) RemoveBatchByIds(c *gin.Context, list []s
 		return false, fmt.Errorf("删除遥测告警失败: %w", result.Error)
 	}
 	return true, nil
+}
+
+func (r *calculationYcAlarmRepository) Add(c *gin.Context, alarm tcalculationycalarm.TCalculationYcAlarm) (bool, error) {
+	var count int64
+	result := r.db.WithContext(c).Model(&tcalculationycalarm.TCalculationYcAlarm{}).Where("mrid = ?", alarm.Mrid).Count(&count)
+	if result.Error != nil {
+		return false, fmt.Errorf("查询遥测告警失败: %w", result.Error)
+	}
+	if count > 0 {
+		return false, fmt.Errorf("遥测告警已存在")
+	}
+	result = r.db.WithContext(c).Model(&tcalculationycalarm.TCalculationYcAlarm{}).Create(&alarm)
+	if result.Error != nil {
+		return false, fmt.Errorf("插入遥测告警失败: %w", result.Error)
+	}
+	return true, nil
+}
+
+func (r *calculationYcAlarmRepository) Update(c *gin.Context, alarm tcalculationycalarm.TCalculationYcAlarm) (bool, error) {
+	result := r.db.WithContext(c).Model(&tcalculationycalarm.TCalculationYcAlarm{}).Where("mrid = ?", alarm.Mrid).Updates(&alarm)
+	if result.Error != nil {
+		return false, fmt.Errorf("更新遥测告警失败: %w", result.Error)
+	}
+	return true, nil
+}
+
+func (r *calculationYcAlarmRepository) Delete(c *gin.Context, mrid string) (bool, error) {
+	result := r.db.WithContext(c).Where("mrid = ?", mrid).Delete(&tcalculationycalarm.TCalculationYcAlarm{})
+	if result.Error != nil {
+		return false, fmt.Errorf("删除遥测告警失败: %w", result.Error)
+	}
+	return true, nil
+}
+func (r *calculationYcAlarmRepository) BatchDelete(c *gin.Context, list []string) (bool, error) {
+	result := r.db.WithContext(c).Where("mrid in ?", list).Delete(&tcalculationycalarm.TCalculationYcAlarm{})
+	if result.Error != nil {
+		return false, fmt.Errorf("删除遥测告警失败: %w", result.Error)
+	}
+	return true, nil
+}
+
+func (r *calculationYcAlarmRepository) GetById(c *gin.Context, mrid string) (*tcalculationycalarm.TCalculationYcAlarm, error) {
+	var alarm tcalculationycalarm.TCalculationYcAlarm
+	result := r.db.WithContext(c).Where("mrid = ?", mrid).First(&alarm)
+	if result.Error != nil {
+		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, result.Error
+	}
+	return &alarm, nil
 }

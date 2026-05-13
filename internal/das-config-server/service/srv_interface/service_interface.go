@@ -270,6 +270,11 @@ type CalculationYcAlarmService interface {
 	SaveOrUpdateBatch(list []*tcalculationycalarm.TCalculationYcAlarm) (bool, error)
 	RemoveById(context *gin.Context, mrid string) (bool, error)
 	RemoveBatchByIds(context *gin.Context, list []string) (bool, error)
+	Add(c *gin.Context, alarm tcalculationycalarm.TCalculationYcAlarm) (bool, error)
+	Update(c *gin.Context, alarm tcalculationycalarm.TCalculationYcAlarm) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, mrids string) (bool, error)
+	GetById(c *gin.Context, mrid string) (*tcalculationycalarm.TCalculationYcAlarm, error)
 }
 
 // CalculationYxAlarmService 遥信告警计算服务接口
@@ -277,6 +282,11 @@ type CalculationYxAlarmService interface {
 	SaveOrUpdateBatch(list []*tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
 	RemoveById(context *gin.Context, mrid string) (bool, error)
 	RemoveBatchByIds(context *gin.Context, list []string) (bool, error)
+	Add(c *gin.Context, alarm tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
+	Update(c *gin.Context, alarm tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, mrids string) (bool, error)
+	GetById(c *gin.Context, mrid string) (*tcalculationyxalarm.TCalculationYxAlarm, error)
 }
 
 // ElectricityUserService 电力用户服务接口
