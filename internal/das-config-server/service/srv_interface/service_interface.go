@@ -254,16 +254,29 @@ type CalculationService interface {
 	SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error)
 	SelectDigitalPage(context *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error)
 	GetOneById(context *gin.Context, mrid string) (*tcalculation.TCalculation, error)
+	Check(context *gin.Context, dto scada_api.CheckExpressionDTO) (bool, error)
+	Add(context *gin.Context, calculation tcalculation.TCalculation) (bool, error)
+	Update(context *gin.Context, calculation tcalculation.TCalculation) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	Page(context *gin.Context, dto scada_api.CalculationPageQueryDTO) ([]*scada_api.CalculationPageVO, int, error)
+	SelectPointPage(context *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error)
+	GetExprDesc(context *gin.Context, expr string) (string, error)
+	FindByMrid(context *gin.Context, mrid string) (*scada_api.CalculationPageVO, error)
 }
 
 // CalculationYcAlarmService 遥测告警计算服务接口
 type CalculationYcAlarmService interface {
 	SaveOrUpdateBatch(list []*tcalculationycalarm.TCalculationYcAlarm) (bool, error)
+	RemoveById(context *gin.Context, mrid string) (bool, error)
+	RemoveBatchByIds(context *gin.Context, list []string) (bool, error)
 }
 
 // CalculationYxAlarmService 遥信告警计算服务接口
 type CalculationYxAlarmService interface {
 	SaveOrUpdateBatch(list []*tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
+	RemoveById(context *gin.Context, mrid string) (bool, error)
+	RemoveBatchByIds(context *gin.Context, list []string) (bool, error)
 }
 
 // ElectricityUserService 电力用户服务接口
@@ -518,6 +531,7 @@ type ScadaYxService interface {
 	FindByMrid(context *gin.Context, mrids string) (*scada_api.YxPageVO, error)
 	QueryList(context *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
 	GetOneById(context *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
+	ListByIds(context *gin.Context, list []string) ([]*tscadayx.TScadaYx, error)
 }
 
 type ScadaYxAlarmService interface {
@@ -547,6 +561,7 @@ type ScadaYcService interface {
 	FindByMrid(context *gin.Context, mrid string) (*scada_api.YcPageVO, error)
 	FindByMridLists(context *gin.Context, mrids string) ([]*tscadayc.TScadaYc, error)
 	GetOneById(context *gin.Context, mrid string) (*tscadayc.TScadaYc, error)
+	ListByIds(context *gin.Context, list []string) ([]*tscadayc.TScadaYc, error)
 }
 
 type ScadaYkService interface {
@@ -577,6 +592,7 @@ type ScadaDdService interface {
 	BatchDelete(context *gin.Context, mrids string) (bool, error)
 	Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.DdPageVo, int, error)
 	FindByMrid(context *gin.Context, mrid string) (*scada_api.DdPageVo, error)
+	ListByIds(context *gin.Context, list []string) ([]*tscadadd.TScadaDd, error)
 }
 
 type BaseScadaService interface {

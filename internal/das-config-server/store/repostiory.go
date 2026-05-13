@@ -213,14 +213,24 @@ type CalculationRepository interface {
 	PageQuery(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error)
 	SelectDigitalPage(c *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error)
 	GetOneById(c *gin.Context, mrid string) (*tcalculation.TCalculation, error)
+	Add(c *gin.Context, calculation tcalculation.TCalculation) (bool, error)
+	Update(c *gin.Context, calculation tcalculation.TCalculation) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	Page(c *gin.Context, dto scada_api.CalculationPageQueryDTO) ([]*scada_api.CalculationPageVO, int, error)
+	FindByMrid(c *gin.Context, mrid string) (*scada_api.CalculationPageVO, error)
 }
 
 type CalculationYcAlarmRepository interface {
 	SaveOrUpdateBatch(list []*tcalculationycalarm.TCalculationYcAlarm) (bool, error)
+	RemoveById(c *gin.Context, mrid string) (bool, error)
+	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
 }
 
 type CalculationYxAlarmRepository interface {
 	SaveOrUpdateBatch(list []*tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
+	RemoveById(c *gin.Context, mrid string) (bool, error)
+	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
 }
 
 type ElectricityUserRepository interface {
@@ -434,6 +444,7 @@ type ScadaYxRepository interface {
 	ListQuery(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error)
 	PageQuery(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error)
 	GetOneById(c *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
+	ListByIds(c *gin.Context, list []string) ([]*tscadayx.TScadaYx, error)
 }
 
 type ScadaYxAlarmRepository interface {
@@ -498,6 +509,7 @@ type ScadaDdRepository interface {
 	BatchDelete(c *gin.Context, list []string) (bool, error)
 	Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.DdPageVo, int, error)
 	FindByMrid(c *gin.Context, mrid string) (*scada_api.DdPageVo, error)
+	ListByIds(c *gin.Context, list []string) ([]*tscadadd.TScadaDd, error)
 }
 
 type SysTableRepository interface {

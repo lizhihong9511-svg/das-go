@@ -202,6 +202,7 @@ type CalculationPageDTO struct {
 	Rows              *int64   `json:"rows" form:"rows"`
 	StationMrid       string   `json:"stationMrid" form:"stationMrid"`
 	Keyword           string   `json:"keyword" form:"keyword"`
+	EquipmentMrid     string   `json:"equipmentMrid" form:"equipmentMrid"`
 	EquipmentMrids    string   `json:"equipmentMrids" form:"equipmentMrids"`
 	EquipmentMridList []string `json:"equipmentMridList" form:"equipmentMridList"`
 	EvalTypes         []*int32 `json:"evalTypes" form:"evalTypes"`
@@ -237,4 +238,43 @@ type BatchUpdateMarkSetDTO struct {
 	MarkSavePeriod bool `json:"markSavePeriod" form:"markSavePeriod"`
 	// 勾选框--量程单位编号
 	MarkUnit bool `json:"markUnit" form:"markUnit"`
+}
+
+type CheckExpressionDTO struct {
+	Expression string `json:"expression" form:"expression"` // 表达式
+	Type       int32  `json:"type" form:"type"`             // 表达式类型
+}
+
+type CalculationPageQueryDTO struct {
+	//当前页
+	Page *int64 `json:"page" form:"page"`
+	//每页显示数
+	Rows *int64 `json:"rows" form:"rows"`
+	//所属厂站
+	StationMrid string `json:"stationMrid" form:"stationMrid"`
+	//结果类型1:数字量 2:模拟量
+	MridType string `json:"mridType" form:"mridType"`
+	//计算类型,0:表达式;1:凝露点计算;2:双遥信;
+	EvalType *int32 `json:"evalType" form:"evalType"`
+	//计算类型列表
+	EvalTypes []int32 `json:"evalTypes" form:"evalTypes"`
+	//关键字
+	Keyword string `json:"keyword" form:"keyword"`
+	//设备编号
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
+	//设备编号s
+	EquipmentMrids string `json:"equipmentMrids" form:"equipmentMrids"`
+	//设备编号列表
+	EquipmentMridList []string `json:"equipmentMridList" form:"equipmentMridList"`
+	//启用标志
+	EnabledFlag *int32 `json:"enabledFlag" form:"enabledFlag"`
+	//馈线编号
+	FeederMrid string `json:"feederMrid" form:"feederMrid"`
+	//台区编号
+	RadioAreaMrid string `json:"radioAreaMrid" form:"radioAreaMrid"`
+}
+
+type Expression struct {
+	// 表达式
+	Expr string `json:"expr" form:"expr"`
 }
