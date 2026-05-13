@@ -14,27 +14,13 @@ insecure:
   bind-address: 0.0.0.0 # 绑定的不安全 IP 地址，设置为 0.0.0.0 表示使用全部网络接口，默认为 127.0.0.1
   bind-port: 41123 # 提供非安全认证的监听端口，默认为 8080
 
-
-# 关系型数据库配置
-database:
-  database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-  host: 192.168.59.161:5236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-  username: SYSDBA # MySQL 用户名(建议授权最小权限集)
-  password: DM3tKExa#Iu3wAi0 # MySQL 用户密码
-  database: yfk_basedata # 系统所用的数据库名
-  max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
-  max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
-  max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-  log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-  auto-migrate: false
-
 datasource:
   - name: config
     database: yfk_basedata # 系统所用的数据库名
     database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: 192.168.59.161:5236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-    username: SYSDBA # MySQL 用户名(建议授权最小权限集)
-    password: DM3tKExa#Iu3wAi0 # MySQL 用户密码
+    host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
     max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
     max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
@@ -44,9 +30,9 @@ datasource:
   - name: acq
     database: yfk_acq # 系统所用的数据库名
     database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: 192.168.59.161:5236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-    username: SYSDBA # MySQL 用户名(建议授权最小权限集)
-    password: DM3tKExa#Iu3wAi0 # MySQL 用户密码
+    host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
     max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
     max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
@@ -56,9 +42,9 @@ datasource:
   - name: history
     database: data_server # 系统所用的数据库名
     database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: 192.168.59.161:5236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-    username: SYSDBA # MySQL 用户名(建议授权最小权限集)
-    password: DM3tKExa#Iu3wAi0 # MySQL 用户密码
+    host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
     max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
     max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
@@ -67,7 +53,7 @@ datasource:
 
 rocketmq:
   name-srvs:
-    - http://192.168.44.148:19876
+    - http://${ROCKETMQ_HOST:192.168.44.148}:${ROCKETMQ_PORT:19876}
   brokers:
     - 192.168.44.148:10911
   log-level: "warn"
@@ -81,24 +67,24 @@ rocketmq:
 redis:
   - name: DB0           # 实例名称，用于代码中获取对应实例
     enable: true           # 是否开启
-    host: 192.168.59.161   # redis 地址
-    port: 6379             # redis 端口
-    password: RD5TKExE#Id2wXs1  # redis 密码
+    host: ${REDIS_HOST:192.168.59.161}   # redis 地址
+    port: ${REDIS_PORT:6379}             # redis 端口
+    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
     username: ""              # redis 登录用户名
     database: 0            # redis 数据库
   - name: DB4           # 实例名称，用于代码中获取对应实例
     enable: true           # 是否开启
-    host: 192.168.59.161   # redis 地址
-    port: 6379             # redis 端口
-    password: RD5TKExE#Id2wXs1  # redis 密码
+    host: ${REDIS_HOST:192.168.59.161}   # redis 地址
+    port: ${REDIS_PORT:6379}             # redis 端口
+    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
     username: ""              # redis 登录用户名
     database: 4            # redis 数据库
 
   - name: DB5          # 历史数据Redis实例
     enable: true
-    host: 192.168.59.161
-    port: 6379
-    password: RD5TKExE#Id2wXs1
+    host: ${REDIS_HOST:192.168.59.161}
+    port: ${REDIS_PORT:6379}
+    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}
     username: ""
     database: 5
 
@@ -107,7 +93,7 @@ redis:
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://192.168.59.161:11883
+  url: tcp://${EMQX_HOST:192.168.59.161}:${EMQX_PORT:11883}
   sender:
     clientId: das-config-server-mqttProducer
   receiver:

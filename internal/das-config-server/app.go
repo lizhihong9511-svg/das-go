@@ -13,6 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
+	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
 	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
@@ -131,17 +132,17 @@ func initRocketMQ(opts *rocketmqx.RocketMQOptions) error {
 		return err
 	}
 
-	// 预先创建需要的主题
-	log.Info("创建RocketMQ主题...")
-	log.Infof("rocketmq配置: %+v", opts)
-	err = rocketmqClientIns.BatchCreateTopic(context.Background(), rocketmqclient.TopicList, opts.NameSrvs, opts.Brokers)
-	if err != nil {
-		return err
-	}
+	//// 预先创建需要的主题
+	//log.Info("创建RocketMQ主题...")
+	//log.Infof("rocketmq配置: %+v", opts)
+	//err = rocketmqClientIns.BatchCreateTopic(context.Background(), rocketmqclient.TopicList, opts.NameSrvs, opts.Brokers)
+	//if err != nil {
+	//	return err
+	//}
 
 	// 注册所有消费者
 	log.Info("注册rocketMQ消费者...")
-	consumer.RegisterMQConsumers(context.Background(), rocketmqClientIns)
+	consumer.RegisterMQConsumers(context.Background(), rocketmqClientIns, service.NewService())
 
 	// 启动所有消费者
 	log.Info("启动rocketMQ消费者...")
