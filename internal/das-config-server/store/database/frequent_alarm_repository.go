@@ -121,3 +121,68 @@ func (r *frequentAlarmRepository) GetFrequentAlarmsByIds(c *gin.Context, ids []s
 
 	return records, nil
 }
+
+// GetById 根据ID获取频繁告警
+// 对应Java: getById
+func (r *frequentAlarmRepository) GetById(c *gin.Context, id int64) (*t_frequent_alarm.TFrequentAlarm, error) {
+	var alarm t_frequent_alarm.TFrequentAlarm
+
+	if err := r.db.WithContext(c).Where("id = ?", id).First(&alarm).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, nil // 记录不存在，返回nil
+		}
+		return nil, fmt.Errorf("根据ID查询频繁告警失败: %w", err)
+	}
+
+	return &alarm, nil
+}
+
+// SaveOrUpdate 保存或更新频繁告警
+// 对应Java: saveOrUpdate
+func (r *frequentAlarmRepository) SaveOrUpdate(c *gin.Context, alarm *t_frequent_alarm.TFrequentAlarm) (bool, error) {
+	if alarm == nil {
+		return false, fmt.Errorf("告警对象不能为空")
+	}
+
+	// 如果ID为0，则执行插入操作
+	if alarm.Id == 0 {
+		if err := r.db.WithContext(c).Create(alarm).Error; err != nil {
+			return false, fmt.Errorf("保存频繁告警失败: %w", err)
+		}
+		return true, nil
+	}
+
+	// 如果ID不为0，则执行更新操作
+	result := r.db.WithContext(c).Model(&t_frequent_alarm.TFrequentAlarm{}).
+		Where("id = ?", alarm.Id).
+		Updates(alarm)
+
+	if result.Error != nil {
+		return false, fmt.Errorf("更新频繁告警失败: %w", result.Error)
+	}
+
+	return result.RowsAffected > 0, nil
+}
+
+// UpdateById 根据ID更新频繁告警
+// 对应Java: updateById
+func (r *frequentAlarmRepository) UpdateById(c *gin.Context, alarm *t_frequent_alarm.TFrequentAlarm) (bool, error) {
+	if alarm == nil {
+		return false, fmt.Errorf("告警对象不能为空")
+	}
+
+	if alarm.Id == 0 {
+		return false, fmt.Errorf("ID不能为0")
+	}
+
+	// 使用Updates方法更新非零值字段
+	result := r.db.WithContext(c).Model(&t_frequent_alarm.TFrequentAlarm{}).
+		Where("id = ?", alarm.Id).
+		Updates(alarm)
+
+	if result.Error != nil {
+		return false, fmt.Errorf("根据ID更新频繁告警失败: %w", result.Error)
+	}
+
+	return result.RowsAffected > 0, nil
+}

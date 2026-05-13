@@ -152,3 +152,13 @@ func (s *equipmentService) DeleteScadaByMrid(c *gin.Context, mrid string) (bool,
 	}
 	return true, nil
 }
+
+// ListEquipmentByMrids 根据MRID列表查询设备列表（排除object_case字段）
+// 对应Java: listEquipmentByMrids
+func (s *equipmentService) ListEquipmentByMrids(c *gin.Context, equipmentMridSet []string) ([]*tbaseequipment.TBaseEquipment, error) {
+	// 如果MRID列表为空，返回空列表
+	if len(equipmentMridSet) == 0 {
+		return []*tbaseequipment.TBaseEquipment{}, nil
+	}
+	return s.repo.ListEquipmentByMrids(c, equipmentMridSet)
+}

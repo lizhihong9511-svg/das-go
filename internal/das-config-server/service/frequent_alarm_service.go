@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment_info"
 	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
@@ -110,4 +111,34 @@ func (s *frequentAlarmService) RestoreAlarm(c *gin.Context, ids []string) (bool,
 
 	// 调用仓储层恢复告警
 	return s.repo.RestoreAlarm(c, ids)
+}
+
+// GetById 根据ID获取频繁告警
+// 对应Java: getById
+func (s *frequentAlarmService) GetById(c *gin.Context, id int64) (*t_frequent_alarm.TFrequentAlarm, error) {
+	if id == 0 {
+		return nil, nil
+	}
+	return s.repo.GetById(c, id)
+}
+
+// SaveOrUpdate 保存或更新频繁告警
+// 对应Java: saveOrUpdate
+func (s *frequentAlarmService) SaveOrUpdate(c *gin.Context, alarm *t_frequent_alarm.TFrequentAlarm) (bool, error) {
+	if alarm == nil {
+		return false, nil
+	}
+	return s.repo.SaveOrUpdate(c, alarm)
+}
+
+// UpdateById 根据ID更新频繁告警
+// 对应Java: updateById
+func (s *frequentAlarmService) UpdateById(c *gin.Context, alarm *t_frequent_alarm.TFrequentAlarm) (bool, error) {
+	if alarm == nil {
+		return false, nil
+	}
+	if alarm.Id == 0 {
+		return false, nil
+	}
+	return s.repo.UpdateById(c, alarm)
 }
