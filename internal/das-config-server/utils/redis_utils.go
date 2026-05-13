@@ -426,6 +426,51 @@ func HGetAllData(ctx context.Context, client *redis.Client, key string) (map[str
 	return dataMap, nil
 }
 
+// HGet 获取Redis Hash的单个字段值
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: Redis Key
+// 参数 field: 字段名
+// 返回: 字段值和 error
+func HGet(ctx context.Context, client *redis.Client, key string, field string) (string, error) {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return "", fmt.Errorf("Redis客户端未初始化")
+	}
+
+	value, err := client.HGet(ctx, key, field).Result()
+	if err != nil {
+		if err == redis.Nil {
+			return "", nil // key或field不存在
+		}
+		log.Errorf("获取Redis Hash字段失败: key=%s, field=%s, error=%v", key, field, err)
+		return "", err
+	}
+
+	return value, nil
+}
+
+// HSet 设置Redis Hash的单个字段值
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: Redis Key
+// 参数 field: 字段名
+// 参数 value: 字段值
+// 返回: 是否成功
+func HSet(ctx context.Context, client *redis.Client, key string, field string, value string) bool {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return false
+	}
+
+	if err := client.HSet(ctx, key, field, value).Err(); err != nil {
+		log.Errorf("设置Redis Hash字段失败: key=%s, field=%s, error=%v", key, field, err)
+		return false
+	}
+
+	return true
+}
+
 // ParseYcFloatValue 从Redis遥测数据中解析浮点数值
 // 参数 ycMap: Redis遥测数据Map
 // 参数 key: Redis键

@@ -8,6 +8,7 @@ package consumer
 import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/basicalarmconsumer"
+	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/frequentalarmconsumer"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -18,5 +19,10 @@ func RegisterMQConsumers(ctx context.Context, cli *rocketmqclient.Client, srv sr
 	// 注册基础告警消费者
 	if err := basicalarmconsumer.Consume(ctx, cli, srv); err != nil {
 		log.Errorf("注册基础告警消费者失败: %v", err)
+	}
+
+	// 注册频繁告警消费者
+	if err := frequentalarmconsumer.Consume(ctx, cli, srv); err != nil {
+		log.Errorf("注册频繁告警消费者失败: %v", err)
 	}
 }

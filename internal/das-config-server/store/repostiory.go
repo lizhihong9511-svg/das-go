@@ -84,6 +84,7 @@ type EquipmentRepository interface {
 	GetListByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) ([]*tbaseequipment.TBaseEquipment, error)
 	GetEquipmentAndTypeList(c *gin.Context, mrid string) ([]*electricity_user.NewEnergyInfo, error)
 	ListVO(c *gin.Context, mrid string) (*equipment.EquipmentPageVO, error)
+	ListEquipmentByMrids(c *gin.Context, equipmentMridSet []string) ([]*tbaseequipment.TBaseEquipment, error)
 }
 
 type EquipmentTypeRepository interface {
@@ -594,6 +595,15 @@ type FrequentAlarmRepository interface {
 
 	// 根据ID列表获取频繁告警记录
 	GetFrequentAlarmsByIds(c *gin.Context, ids []string) ([]*t_frequent_alarm.TFrequentAlarm, error)
+
+	// GetById 根据ID获取频繁告警
+	GetById(c *gin.Context, id int64) (*t_frequent_alarm.TFrequentAlarm, error)
+
+	// SaveOrUpdate 保存或更新频繁告警
+	SaveOrUpdate(c *gin.Context, alarm *t_frequent_alarm.TFrequentAlarm) (bool, error)
+
+	// UpdateById 根据ID更新频繁告警
+	UpdateById(c *gin.Context, alarm *t_frequent_alarm.TFrequentAlarm) (bool, error)
 }
 
 // RadioAreaErrorRepository 台区错误信息仓储接口

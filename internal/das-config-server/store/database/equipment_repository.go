@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
@@ -401,4 +402,50 @@ func (r *equipmentRepository) ListVO(c *gin.Context, mrid string) (*equipment.Eq
 		return nil, err
 	}
 	return &result, nil
+}
+
+// ListEquipmentByMrids 根据MRID列表查询设备列表（排除object_case字段）
+// 对应Java: listEquipmentByMrids
+// Java中使用select排除object_case字段，这里也做同样处理
+func (r *equipmentRepository) ListEquipmentByMrids(c *gin.Context, equipmentMridSet []string) ([]*tbaseequipment.TBaseEquipment, error) {
+	// 如果MRID列表为空，返回空列表
+	if len(equipmentMridSet) == 0 {
+		return []*tbaseequipment.TBaseEquipment{}, nil
+	}
+
+	var equipments []*tbaseequipment.TBaseEquipment
+
+	// 查询时排除object_case字段
+	// 对应Java: .select(Equipment.class, field -> !"object_case".equals(field.getColumn()))
+	if err := r.db.WithContext(c).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select(r.getAllColumnsExcept("object_case")).
+		Where("mrid IN ?", equipmentMridSet).
+		Find(&equipments).Error; err != nil {
+		return nil, fmt.Errorf("根据MRID列表查询设备失败: %w", err)
+	}
+
+	return equipments, nil
+}
+
+// getAllColumnsExcept 获取除了指定字段外的所有列名
+func (r *equipmentRepository) getAllColumnsExcept(excludeColumn string) string {
+	// TBaseEquipment的所有列名（除了object_case）
+	columns := []string{
+		"mrid", "name", "alias_name", "description", "path_name", "path_alias_name",
+		"equipment_type", "aggregate", "normally_service_flag", "model", "manufacturer",
+		"madein", "production_num", "production_date", "phyasset_id", "position_x",
+		"position_y", "station_mrid", "voltage_level_mrid", "bay_mrid", "region_mrid",
+		"cabinet_mrid", "profession_type", "subregion_mrid", "fw_check_flag", "prefix",
+		"parent_mrid", "system_type", "fw_mrid", "area_mrid", "equipment_smalltype",
+		"feeder_mrid", "power_area_mrid", "power_grid_mrid", "power_grid_unit_mrid",
+		"radio_area_mrid", "electricity_user_mrid", "voltage_base_mrid", "rtu_mrid",
+		"operation_status", "convergence_model", "operation_time", "down_time",
+		"ledger_case", "object_case_flag", "ledger_case_flag", "master", "ip",
+		"mainboard_manufacturer", "manage_unit", "chip_serial_num", "sn_id", "active",
+		"esn", "created_at", "updated_at", "debug_state", "parent_node",
+		"superior_unit_equip_id", "main_transformer_id", "asset_id",
+	}
+
+	return strings.Join(columns, ",")
 }

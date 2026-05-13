@@ -20,6 +20,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/event"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
@@ -167,6 +168,7 @@ type EquipmentService interface {
 		areaMrid, gridMrid, gridUnitMrid, radioAreaMrid, electricityUserMrid, ip string) ([]*tbaseequipment.TBaseEquipment, error)
 	//根据设备mrid删除设备点表
 	DeleteScadaByMrid(c *gin.Context, mrid string) (bool, error)
+	ListEquipmentByMrids(c *gin.Context, equipmentMridSet []string) ([]*tbaseequipment.TBaseEquipment, error)
 }
 
 // StationService 厂站服务接口
@@ -697,6 +699,15 @@ type FrequentAlarmService interface {
 
 	// 根据ID列表恢复告警
 	RestoreAlarm(c *gin.Context, ids []string) (bool, error)
+
+	// GetById 根据ID获取频繁告警
+	GetById(c *gin.Context, id int64) (*t_frequent_alarm.TFrequentAlarm, error)
+
+	// SaveOrUpdate 保存或更新频繁告警
+	SaveOrUpdate(c *gin.Context, alarm *t_frequent_alarm.TFrequentAlarm) (bool, error)
+
+	// UpdateById 根据ID更新频繁告警
+	UpdateById(c *gin.Context, alarm *t_frequent_alarm.TFrequentAlarm) (bool, error)
 }
 
 // EquipmentInfoApi 设备信息API接口
