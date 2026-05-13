@@ -18,7 +18,112 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 )
+
+func (s *statisticsService) GetConsumeRate(ctx context.Context, radioAreaMrids []string) ([]*dataquery_api.ConsumeRateVO, error) {
+	res := make([]*dataquery_api.ConsumeRateVO, 0)
+	// 1. 校验参数
+	if len(radioAreaMrids) == 0 {
+		return res, nil
+	}
+	// 2. 查询台区下的所有设备
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "equipment_type", "radio_area_mrid").
+		Where("radio_area_mrid IN ?", radioAreaMrids)
+	equipmentTypes := equipment_type_enum.GetAllEquipmentTypeLabels()
+	query = query.Where("equipment_type IN ?", equipmentTypes)
+
+	if err := query.Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	if len(equipmentList) == 0 {
+		return res, nil
+	}
+	// 3. 按台区分组设备
+	areaMap := make(map[string][]*tbaseequipment.TBaseEquipment)
+	for _, equipment := range equipmentList {
+		if equipment.RadioAreaMrid != nil && *equipment.RadioAreaMrid != "" {
+			areaMap[*equipment.RadioAreaMrid] = append(areaMap[*equipment.RadioAreaMrid], equipment)
+		}
+	}
+	// 4. 遍历每个台区计算消纳率
+	for radioAreaMrid, equipments := range areaMap {
+		vo := &dataquery_api.ConsumeRateVO{
+			RadioAreaMrid: radioAreaMrid,
+		}
+
+		if len(equipments) == 0 {
+			res = append(res, vo)
+			continue
+		}
+
+		// 按设备类型分组
+		typeMap := make(map[int][]*tbaseequipment.TBaseEquipment)
+		for _, equipment := range equipments {
+			if equipment.EquipmentType != nil {
+				typeMap[int(*equipment.EquipmentType)] = append(typeMap[int(*equipment.EquipmentType)], equipment)
+			}
+		}
+
+		// 构建Redis查询键
+		ycSet := make(map[string]bool)
+		for equipType, typeEquipments := range typeMap {
+			for _, equipment := range typeEquipments {
+				switch equipType {
+				case equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel():
+					// 光伏日发电量
+					ycSet[DT_YC_KEY+equipment.Mrid+":DWh"] = true
+				case equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel():
+					// 配变反向电量
+					ycSet[DT_STATISTICS_KEY+equipment.Mrid+":RevWh_Day"] = true
+				}
+			}
+		}
+
+		ycKeys := make([]string, 0, len(ycSet))
+		for key := range ycSet {
+			ycKeys = append(ycKeys, key)
+		}
+
+		// 批量查询Redis
+		ycMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, ycKeys)
+
+		// 累加光伏日发电量和配变反向电量
+		var photovoltaicDay, revWh *float64
+		for key, data := range ycMap {
+			if data == nil {
+				continue
+			}
+
+			if strings.Contains(key, ":DWh") {
+				// 光伏日发电量
+				photovoltaicDay = s.getDtDoubleValue(ycMap, key, photovoltaicDay)
+			} else if strings.Contains(key, ":RevWh_Day") {
+				// 配变反向电量
+				revWh = s.getDtDoubleValue(ycMap, key, revWh)
+			}
+		}
+
+		// 计算消纳率
+		// 公式: (今日新能源发电量 - 系统下所有台区变压器反向电量) / 今日新能源发电量 × 100
+		if converter.Float64Value(photovoltaicDay) == 0 || converter.Float64Value(photovoltaicDay) <= converter.Float64Value(revWh) {
+			// 如果新能源发电量为0或小于反向电量，消纳率为100%
+			hundred := 100.0
+			vo.Consume = &hundred
+		} else {
+			consumeRate := (converter.Float64Value(photovoltaicDay) - converter.Float64Value(revWh)) / converter.Float64Value(photovoltaicDay) * 100
+			vo.Consume = &consumeRate
+		}
+
+		res = append(res, vo)
+	}
+
+	return res, nil
+}
 
 // EnergyStorageList 通过区域mrid获取储能数据-配网
 func (s *statisticsService) EnergyStorageList(ctx context.Context, regionMrid string) (*dataquery_api.EnergyStorageVO, error) {

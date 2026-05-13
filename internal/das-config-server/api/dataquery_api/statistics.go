@@ -377,3 +377,36 @@ type HistoryPowerLineVO struct {
 	// 负荷功率曲线
 	LoadLine []*HistoryRecordData `json:"loadLine"`
 }
+
+// ConsumeRateVO 剩余电量和时间VO对象
+type ConsumeRateVO struct {
+	// 台区MRID
+	RadioAreaMrid string `json:"radioAreaMrid"`
+
+	// 剩余时间（小时）
+	Consume *float64 `json:"consume"`
+}
+
+// HomeParamsVO 系统首页新能源参数VO
+type HomeParamsVO struct {
+	// 当日新能源发电量（kWh）
+	DayPower *float64 `json:"dayPower"`
+
+	// 累计新能源发电量（kWh）
+	TotalPower *float64 `json:"totalPower"`
+
+	// 新能源本地消纳率（%）
+	ConsumeRate *float64 `json:"consumeRate"`
+
+	// 绿电供应占比（%）
+	GreenSupplyRate *float64 `json:"greenSupplyRate"`
+}
+
+// ChargeTimeVO 剩余电量和时间VO对象
+type ChargeTimeVO struct {
+	// 剩余电量（kWh）
+	ChargeState *float64 `json:"chargeState"`
+
+	// 剩余时间（小时）
+	TimeState *float64 `json:"timeState"`
+}

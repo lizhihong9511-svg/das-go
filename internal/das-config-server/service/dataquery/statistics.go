@@ -4,17 +4,20 @@ import (
 	"context"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/converter"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -34,6 +37,534 @@ func NewStatisticsService(srv srv_interface.Service) srv_interface.StatisticsSer
 		historyService: srv.DataQueryService().HistoryService(),
 		redisCli:       redisCli,
 	}
+}
+
+// GetStateOfCharge 获取馈线下储能剩余电量和时间
+// 参数 feeders: 馈线MRID列表
+// 返回: 剩余电量和时间VO（剩余电量 = SOC × 容量，剩余时间 = 剩余电量 / 负荷功率）
+func (s *statisticsService) GetStateOfCharge(ctx context.Context, feeders []string) (*dataquery_api.ChargeTimeVO, error) {
+	photovoltaicVO := &dataquery_api.ChargeTimeVO{}
+
+	// 1. 校验参数
+	if len(feeders) == 0 {
+		return photovoltaicVO, nil
+	}
+
+	// 2. 查询馈线下的储能设备
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "name", "ledger_case").
+		Where("feeder_mrid IN ?", feeders).
+		Where("equipment_type = ?", equipment_type_enum.STORAGE.GetEquipmentTypeLabel()).
+		Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	if len(equipmentList) == 0 {
+		return photovoltaicVO, nil
+	}
+
+	// 3. 构建Redis查询键和容量Map
+	ycSet := make(map[string]bool)
+	capacityMap := make(map[string]string)
+
+	xmlModelUtil := common.NewXmlModelUtil()
+
+	for _, equipment := range equipmentList {
+		// 添加SOC查询键
+		ycSet[DT_YC_KEY+equipment.Mrid+":SOC"] = true
+
+		// 解析台账获取额定容量
+		if equipment.LedgerCase != nil && *equipment.LedgerCase != "" {
+			baseEquipmentSmalltypeDto := &common.XmlTypeDto{}
+			xmlModelUtil.ParseXMLToModel(*equipment.LedgerCase, baseEquipmentSmalltypeDto)
+
+			if baseEquipmentSmalltypeDto.ObjectModelLedger != nil {
+				for _, modelXML := range baseEquipmentSmalltypeDto.ObjectModelLedger {
+					if modelXML.Name == "RatedCapacity" {
+						capacityMap[equipment.Mrid] = modelXML.Mrid
+					}
+				}
+			}
+		}
+	}
+
+	// 4. 批量查询Redis SOC数据
+	ycKeys := make([]string, 0, len(ycSet))
+	for key := range ycSet {
+		ycKeys = append(ycKeys, key)
+	}
+
+	ycMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, ycKeys)
+
+	// 5. 计算总剩余电量
+	var totalChargeState float64
+
+	for _, equipment := range equipmentList {
+		// 获取容量
+		capacity, exists := capacityMap[equipment.Mrid]
+		if !exists || capacity == "" {
+			log.Errorf("未查询到%s额定容量", equipment.Name)
+			continue
+		}
+
+		// 获取SOC数据
+		socKey := DT_YC_KEY + equipment.Mrid + ":SOC"
+		mapData, mapExists := ycMap[socKey]
+		if !mapExists || mapData == nil {
+			log.Errorf("未查询到%s SOC", equipment.Name)
+			continue
+		}
+
+		// 校验质量码
+		quality, qualityExists := mapData["quality"]
+		if !qualityExists || quality == "0" {
+			log.Errorf("%s SOC，质量码为0", equipment.Name)
+			continue
+		}
+
+		// 获取SOC值
+		value, valueExists := mapData["value"]
+		if !valueExists || value == "" {
+			log.Errorf("%s SOC，值为空", equipment.Name)
+			continue
+		}
+
+		// 计算剩余电量：SOC × 容量 / 100
+		socValue, err := strconv.ParseFloat(value, 64)
+		if err != nil {
+			log.Errorf("%s SOC，值解析失败: %v", equipment.Name, err)
+			continue
+		}
+
+		capacityValue, err := strconv.ParseFloat(capacity, 64)
+		if err != nil {
+			log.Errorf("%s 额定容量解析失败: %v", equipment.Name, err)
+			continue
+		}
+
+		chargeState := socValue * capacityValue / 100.0
+		totalChargeState += chargeState
+	}
+
+	// 6. 设置剩余电量
+	if totalChargeState == 0 {
+		log.Error("查询的馈线下计算剩余电量为空")
+		return photovoltaicVO, nil
+	}
+
+	totalChargeStatePtr := &totalChargeState
+	photovoltaicVO.ChargeState = totalChargeStatePtr
+
+	// 7. 查询馈线下的负荷功率
+	resultData, err := s.GetRealPowerByFeeders(ctx, feeders)
+	if err != nil {
+		log.Errorf("查询馈线负荷功率失败: %v", err)
+		return photovoltaicVO, nil
+	}
+
+	if resultData.LoadPac == 0 {
+		log.Error("查询的馈线下计算负荷为空")
+		return photovoltaicVO, nil
+	}
+
+	// 8. 计算剩余时间：剩余电量 / 负荷功率
+	remainingTime := totalChargeState / resultData.LoadPac
+	photovoltaicVO.TimeState = &remainingTime
+
+	return photovoltaicVO, nil
+}
+
+// GetHomePageParams 获取首页新能源参数
+// 参数 subregionMrid: 子区域MRID
+// 返回: 首页新能源参数VO（当日发电量、累计发电量、消纳率、绿电占比）
+func (s *statisticsService) GetHomePageParams(ctx context.Context, subregionMrid string) (*dataquery_api.HomeParamsVO, error) {
+	vo := &dataquery_api.HomeParamsVO{}
+
+	// 1. 查询子区域下的所有设备
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "equipment_type").
+		Where("subregion_mrid = ?", subregionMrid).
+		Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	if len(equipmentList) == 0 {
+		return vo, nil
+	}
+
+	// 2. 按设备类型分组
+	equipmentMap := make(map[int][]*tbaseequipment.TBaseEquipment)
+	for _, equipment := range equipmentList {
+		if equipment.EquipmentType != nil {
+			equipmentMap[int(*equipment.EquipmentType)] = append(equipmentMap[int(*equipment.EquipmentType)], equipment)
+		}
+	}
+
+	// 3. 构建Redis查询键
+	ycSet := make(map[string]bool)
+
+	for equipType, temp := range equipmentMap {
+		for _, equipment := range temp {
+			switch equipType {
+			case equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel():
+				// 光伏日发电量和累计发电量
+				ycSet[DT_YC_KEY+equipment.Mrid+":DWh"] = true
+				ycSet[DT_YC_KEY+equipment.Mrid+":TotWh"] = true
+			case equipment_type_enum.BIOGAS.GetEquipmentTypeLabel():
+				// 沼气日发电量和累计发电量
+				ycSet[DT_STATISTICS_KEY+equipment.Mrid+":SupWh_Tm_Day"] = true
+				ycSet[DT_YC_KEY+equipment.Mrid+":SupWh_Tm"] = true
+			case equipment_type_enum.WIND.GetEquipmentTypeLabel():
+				// 风电日发电量和累计发电量
+				ycSet[DT_STATISTICS_KEY+equipment.Mrid+":Wh_Fan_Day"] = true
+				ycSet[DT_YC_KEY+equipment.Mrid+":Wh_Fan"] = true
+			case equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel():
+				// 配变正向和反向电量
+				ycSet[DT_STATISTICS_KEY+equipment.Mrid+":SupWh_Day"] = true
+				ycSet[DT_STATISTICS_KEY+equipment.Mrid+":RevWh_Day"] = true
+			}
+		}
+	}
+
+	ycKeys := make([]string, 0, len(ycSet))
+	for key := range ycSet {
+		ycKeys = append(ycKeys, key)
+	}
+
+	// 4. 批量查询Redis
+	ycMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, ycKeys)
+
+	// 5. 初始化累加变量
+	var photovoltaicDay, biogasDay, photovoltaicTotal, biogasTotal, supWh, revWh, windDay, windTotal *float64
+
+	// 6. 遍历Redis数据累加各项数值
+	for key, data := range ycMap {
+		if data == nil {
+			continue
+		}
+
+		switch {
+		case strings.Contains(key, ":DWh"):
+			// 光伏日发电量
+			photovoltaicDay = s.getDtDoubleValue(ycMap, key, photovoltaicDay)
+		case strings.Contains(key, ":SupWh_Tm_Day"):
+			// 沼气日发电量
+			biogasDay = s.getDtDoubleValue(ycMap, key, biogasDay)
+		case strings.Contains(key, ":TotWh"):
+			// 光伏累计发电量
+			photovoltaicTotal = s.getDtDoubleValue(ycMap, key, photovoltaicTotal)
+		case strings.Contains(key, ":SupWh_Tm"):
+			// 沼气累计发电量
+			biogasTotal = s.getDtDoubleValue(ycMap, key, biogasTotal)
+		case strings.Contains(key, ":SupWh_Day"):
+			// 配变正向电量
+			supWh = s.getDtDoubleValue(ycMap, key, supWh)
+		case strings.Contains(key, ":RevWh_Day"):
+			// 配变反向电量
+			revWh = s.getDtDoubleValue(ycMap, key, revWh)
+		case strings.Contains(key, ":Wh_Fan_Day"):
+			// 风电日发电量
+			windDay = s.getDtDoubleValue(ycMap, key, windDay)
+		case strings.Contains(key, ":Wh_Fan"):
+			// 风电累计发电量
+			windTotal = s.getDtDoubleValue(ycMap, key, windTotal)
+		}
+	}
+
+	// 7. 计算首页参数
+	dayPower := converter.Float64Value(photovoltaicDay) + converter.Float64Value(biogasDay) + converter.Float64Value(windDay)
+	totalPower := converter.Float64Value(photovoltaicTotal) + converter.Float64Value(biogasTotal) + converter.Float64Value(windTotal)
+
+	// 设置当日新能源发电量
+	if dayPower > 0 {
+		vo.DayPower = &dayPower
+	}
+
+	// 设置累计新能源发电量
+	if totalPower > 0 {
+		vo.TotalPower = &totalPower
+	}
+
+	// 计算新能源本地消纳率
+	// 公式：(今日新能源发电量 - 今日系统下所有台区变压器反向电量) / 今日新能源发电量 × 100
+	if dayPower == 0 || dayPower < converter.Float64Value(revWh) {
+		hundred := 100.0
+		vo.ConsumeRate = &hundred
+	} else {
+		consumeRate := (dayPower - converter.Float64Value(revWh)) / dayPower * 100
+		vo.ConsumeRate = &consumeRate
+	}
+
+	// 计算绿电供应占比
+	// 公式：今日新能源发电量 / (今日新能源发电量 + 系统下所有台区变压器正向电量) × 100
+	if dayPower == 0 {
+		zero := 0.0
+		vo.GreenSupplyRate = &zero
+	} else {
+		greenSupplyRate := dayPower / (dayPower + converter.Float64Value(supWh)) * 100
+		vo.GreenSupplyRate = &greenSupplyRate
+	}
+
+	return vo, nil
+}
+
+// BiogasStationInfo 查询用户沼气电站详细信息
+// 参数 userMrid: 用户MRID
+// 返回: 沼气电站运行信息（状态、功率、发电量等）
+func (s *statisticsService) BiogasStationInfo(ctx context.Context, userMrid string) (*dataquery_api.PhotovoltaicStationVO, error) {
+	photovoltaicVO := &dataquery_api.PhotovoltaicStationVO{}
+
+	// 1. 查询用户下的所有沼气设备
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Where("electricity_user_mrid = ? AND equipment_type = ?", userMrid, equipment_type_enum.BIOGAS.GetEquipmentTypeLabel()).
+		Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	if len(equipmentList) == 0 {
+		return photovoltaicVO, nil
+	}
+
+	// 2. 构建Redis查询键
+	yxSet := make(map[string]bool)
+	ycSet := make(map[string]bool)
+	stsSet := make(map[string]bool)
+	calcSet := make(map[string]bool)
+
+	for _, equipment := range equipmentList {
+		yxSet[DT_YX_KEY+equipment.Mrid+":Comm_Failure"] = true
+		ycSet[DT_YC_KEY+equipment.Mrid+":TotW"] = true
+		ycSet[DT_YC_KEY+equipment.Mrid+":SupWh_Tm"] = true
+		stsSet[DT_STATISTICS_KEY+equipment.Mrid+":SupWh_Tm_Day"] = true
+		stsSet[DT_STATISTICS_KEY+equipment.Mrid+":SupWh_Tm_Week"] = true
+		stsSet[DT_STATISTICS_KEY+equipment.Mrid+":SupWh_Tm_Month"] = true
+		calcSet[IOT_KEY+equipment.Mrid] = true
+	}
+
+	yxKeys := make([]string, 0, len(yxSet))
+	for key := range yxSet {
+		yxKeys = append(yxKeys, key)
+	}
+
+	ycKeys := make([]string, 0, len(ycSet))
+	for key := range ycSet {
+		ycKeys = append(ycKeys, key)
+	}
+
+	stsKeys := make([]string, 0, len(stsSet))
+	for key := range stsSet {
+		stsKeys = append(stsKeys, key)
+	}
+
+	calcKeys := make([]string, 0, len(calcSet))
+	for key := range calcSet {
+		calcKeys = append(calcKeys, key)
+	}
+
+	ycMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, ycKeys)
+	weekMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, stsKeys)
+	statusMap, _ := utils.PipGetData2Map(ctx, s.redisCli.Client, calcKeys)
+
+	// 4. 累加各项数据
+	var active, dayPower, weekPower, monthPower, sumPower *float64
+	var status int
+	for _, equipment := range equipmentList {
+		// 有功功率
+		active = s.getDtDoubleValue(ycMap, DT_YC_KEY+equipment.Mrid+":TotW", active)
+
+		// 日发电量
+		dayPower = s.getDtDoubleValue(ycMap, DT_STATISTICS_KEY+equipment.Mrid+":SupWh_Tm_Day", dayPower)
+
+		// 周发电量
+		weekPower = s.getDtDoubleValue(weekMap, DT_STATISTICS_KEY+equipment.Mrid+":SupWh_Tm_Week", weekPower)
+
+		// 月发电量
+		monthPower = s.getDtDoubleValue(ycMap, DT_STATISTICS_KEY+equipment.Mrid+":SupWh_Tm_Month", monthPower)
+
+		// 累计发电量
+		sumPower = s.getDtDoubleValue(ycMap, DT_YC_KEY+equipment.Mrid+":SupWh_Tm", sumPower)
+
+		// 运行状态
+		status = s.getDtIntegerValuePlus(statusMap, IOT_KEY+equipment.Mrid, status)
+	}
+	// 5. 设置状态
+	if status > 0 {
+		runningStatus := 1
+		photovoltaicVO.Status = runningStatus
+	} else {
+		stopStatus := 0
+		photovoltaicVO.Status = stopStatus
+	}
+
+	// 6. 设置功率和发电量数据
+	photovoltaicVO.ActivePower = converter.Float64Value(active)
+
+	// 日发电量
+	if dayPower != nil {
+		photovoltaicVO.TodayPower = converter.Float64Value(dayPower)
+	}
+
+	// 月发电量 = 月发电量 + 日发电量
+	if monthPower != nil && dayPower != nil {
+		monthTotal := *monthPower + *dayPower
+		photovoltaicVO.MonthPower = monthTotal
+	} else if monthPower != nil {
+		photovoltaicVO.MonthPower = converter.Float64Value(monthPower)
+	} else if dayPower != nil {
+		photovoltaicVO.MonthPower = converter.Float64Value(dayPower)
+	}
+
+	// 累计发电量
+	photovoltaicVO.SumPower = converter.Float64Value(sumPower)
+
+	// 周发电量 = 周发电量 + 日发电量
+	if weekPower != nil && dayPower != nil {
+		weekTotal := *weekPower + *dayPower
+		photovoltaicVO.WeekPower = weekTotal
+	} else if weekPower != nil {
+		photovoltaicVO.WeekPower = converter.Float64Value(weekPower)
+	} else if dayPower != nil {
+		photovoltaicVO.WeekPower = converter.Float64Value(dayPower)
+	}
+
+	// 7. 数据修正：如果周发电数据大于月发电数据，将周数据置为月数据
+	if photovoltaicVO.WeekPower > photovoltaicVO.MonthPower {
+		photovoltaicVO.WeekPower = photovoltaicVO.MonthPower
+	}
+
+	return photovoltaicVO, nil
+}
+
+func (s *statisticsService) WindStationInfo(ctx context.Context, userMrid string) (*dataquery_api.PhotovoltaicStationVO, error) {
+	photovoltaicVO := &dataquery_api.PhotovoltaicStationVO{}
+
+	// 1. 查询用户下的所有风电设备
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Where("electricity_user_mrid = ? AND equipment_type = ?", userMrid, equipment_type_enum.WIND.GetEquipmentTypeLabel()).
+		Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+
+	if len(equipmentList) == 0 {
+		return photovoltaicVO, nil
+	}
+	// 2. 构建Redis查询键
+	yxSet := make(map[string]bool)
+	ycSet := make(map[string]bool)
+	stsSet := make(map[string]bool)
+	clcSet := make(map[string]bool)
+
+	for _, equipment := range equipmentList {
+		clcSet[IOT_KEY+equipment.Mrid] = true
+		yxSet[DT_YX_KEY+equipment.Mrid+":Running"] = true
+		ycSet[DT_YC_KEY+equipment.Mrid+":Out_W_Fan"] = true
+		ycSet[DT_YC_KEY+equipment.Mrid+":Wh_Fan"] = true
+		stsSet[DT_STATISTICS_KEY+equipment.Mrid+":Wh_Fan_Day"] = true
+		stsSet[DT_STATISTICS_KEY+equipment.Mrid+":Wh_Fan_Week"] = true
+		stsSet[DT_STATISTICS_KEY+equipment.Mrid+":Wh_Fan_Month"] = true
+	}
+
+	yxKeys := make([]string, 0, len(yxSet))
+	for key := range yxSet {
+		yxKeys = append(yxKeys, key)
+	}
+
+	ycKeys := make([]string, 0, len(ycSet))
+	for key := range ycSet {
+		ycKeys = append(ycKeys, key)
+	}
+
+	stsKeys := make([]string, 0, len(stsSet))
+	for key := range stsSet {
+		stsKeys = append(stsKeys, key)
+	}
+
+	clcKeys := make([]string, 0, len(clcSet))
+	for key := range clcSet {
+		clcKeys = append(clcKeys, key)
+	}
+
+	// 3. 批量查询Redis
+	ycMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, ycKeys)
+	weekMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, stsKeys)
+	clcMap, _ := utils.PipGetData2Map(ctx, s.redisCli.Client, clcKeys)
+	// 4. 累加各项数据
+	var active, dayPower, weekPower, monthPower, sumPower *float64
+	var status int
+
+	for _, equipment := range equipmentList {
+		// 有功功率
+		active = s.getDtDoubleValue(ycMap, DT_YC_KEY+equipment.Mrid+":Out_W_Fan", active)
+
+		// 日发电量
+		dayPower = s.getDtDoubleValue(weekMap, DT_STATISTICS_KEY+equipment.Mrid+":Wh_Fan_Day", dayPower)
+
+		// 周发电量
+		weekPower = s.getDtDoubleValue(weekMap, DT_STATISTICS_KEY+equipment.Mrid+":Wh_Fan_Week", weekPower)
+
+		// 月发电量
+		monthPower = s.getDtDoubleValue(weekMap, DT_STATISTICS_KEY+equipment.Mrid+":Wh_Fan_Month", monthPower)
+
+		// 累计发电量
+		sumPower = s.getDtDoubleValue(ycMap, DT_YC_KEY+equipment.Mrid+":Wh_Fan", sumPower)
+
+		// 运行状态
+		status = s.getDtIntegerValuePlus(clcMap, IOT_KEY+equipment.Mrid, status)
+	}
+	// 5. 设置状态
+	if status > 0 {
+		runningStatus := 1
+		photovoltaicVO.Status = runningStatus
+	} else {
+		stopStatus := 0
+		photovoltaicVO.Status = stopStatus
+	}
+
+	// 6. 设置功率和发电量数据
+	photovoltaicVO.ActivePower = converter.Float64Value(active)
+
+	// 日发电量
+	if dayPower != nil {
+		photovoltaicVO.TodayPower = converter.Float64Value(dayPower)
+	}
+
+	// 月发电量 = 月发电量 + 日发电量
+	if monthPower != nil && dayPower != nil {
+		monthTotal := *monthPower + *dayPower
+		photovoltaicVO.MonthPower = monthTotal
+	} else if monthPower != nil {
+		photovoltaicVO.MonthPower = converter.Float64Value(monthPower)
+	} else if dayPower != nil {
+		photovoltaicVO.MonthPower = converter.Float64Value(dayPower)
+	}
+
+	// 累计发电量
+	photovoltaicVO.SumPower = converter.Float64Value(sumPower)
+
+	// 周发电量 = 周发电量 + 日发电量
+	if weekPower != nil && dayPower != nil {
+		weekTotal := *weekPower + *dayPower
+		photovoltaicVO.WeekPower = weekTotal
+	} else if weekPower != nil {
+		photovoltaicVO.WeekPower = converter.Float64Value(weekPower)
+	} else if dayPower != nil {
+		photovoltaicVO.WeekPower = converter.Float64Value(dayPower)
+	}
+
+	// 7. 数据修正：如果周发电数据大于月发电数据，将周数据置为月数据
+	if photovoltaicVO.WeekPower > photovoltaicVO.MonthPower {
+		photovoltaicVO.WeekPower = photovoltaicVO.MonthPower
+	}
+
+	return photovoltaicVO, nil
 }
 
 // GetCourtsListByType 按设备类型获取台区列表

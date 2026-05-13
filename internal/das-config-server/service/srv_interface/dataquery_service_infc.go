@@ -191,21 +191,20 @@ type StatisticsService interface {
 	// PowerLineBySubregion 查询区域下聚合功率曲线-配网
 	PowerLineBySubregion(ctx context.Context, beginTime, endTime, subregionMrid, stationMrid, feederMrid, radioAreaMrid string) (*dataquery_api.HistoryPowerLineVO, error)
 
-	//// BiogasStationInfo 查询沼气用户电站运行信息
-	//BiogasStationInfo(ctx context.Context, userMrid string) (*response.ResultData, error)
-	//
-	//// WindStationInfo 查询风机用户电站运行信息
-	//WindStationInfo(ctx context.Context, userMrid string) (*response.ResultData, error)
-	//
-	//// GetStateOfCharge 查询剩余电量和运行时间
-	//GetStateOfCharge(ctx context.Context, feeders []string) (*response.ResultData, error)
-	//
-	//// GetHomePageParams 查询系统首页新能源参数
-	//GetHomePageParams(ctx context.Context, subregionMrid string) (*response.ResultData, error)
-	//
-	//// GetConsumeRate 查询台区光伏消纳率
-	//GetConsumeRate(ctx context.Context, radioAreaMrids []string) (*response.ResultData, error)
-	//
+	// BiogasStationInfo 查询沼气用户电站运行信息
+	BiogasStationInfo(ctx context.Context, userMrid string) (*dataquery_api.PhotovoltaicStationVO, error)
+
+	// WindStationInfo 查询风机用户电站运行信息
+	WindStationInfo(ctx context.Context, userMrid string) (*dataquery_api.PhotovoltaicStationVO, error)
+
+	// GetStateOfCharge 查询剩余电量和运行时间
+	GetStateOfCharge(ctx context.Context, feeders []string) (*dataquery_api.ChargeTimeVO, error)
+
+	// GetHomePageParams 查询系统首页新能源参数
+	GetHomePageParams(ctx context.Context, subregionMrid string) (*dataquery_api.HomeParamsVO, error)
+
+	// GetConsumeRate 查询台区光伏消纳率
+	GetConsumeRate(ctx context.Context, radioAreaMrids []string) ([]*dataquery_api.ConsumeRateVO, error)
 
 	// GetConventionLoadLine 查询区域常规负荷曲线
 	GetConventionLoadLine(ctx context.Context, beginTime, endTime, subregionMrid string) ([]*dataquery_api.HistoryRecordData, error)

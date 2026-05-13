@@ -46,6 +46,9 @@ func Float64Value(v *float64) float64 {
 	}
 	return *v
 }
+func Float64Prt(v float64) *float64 {
+	return &v
+}
 
 // Int64Value 将 *int64 转换为 int64，nil 时返回 0
 func Int64Value(i *int64) int64 {

@@ -39,11 +39,11 @@ func InstallStatisticsRouter(router *gin.Engine) {
 		statisticsGroup.POST("/getRealPowerByFeeders", statisticsCtrl.GetRealPowerByFeeders)
 		statisticsGroup.GET("/getHistoryPowerByFeeders", statisticsCtrl.GetHistoryPowerByFeeders)
 		statisticsGroup.GET("/powerLineBySubregion", statisticsCtrl.PowerLineBySubregion)
-		//statisticsGroup.GET("/biogasStationInfo", statisticsCtrl.BiogasStationInfo)
-		//statisticsGroup.GET("/windStationInfo", statisticsCtrl.WindStationInfo)
-		//statisticsGroup.GET("/getStateOfCharge", statisticsCtrl.GetStateOfCharge)
-		//statisticsGroup.GET("/getHomePageParams", statisticsCtrl.GetHomePageParams)
-		//statisticsGroup.POST("/getConsumeRate", statisticsCtrl.GetConsumeRate)
+		statisticsGroup.GET("/biogasStationInfo", statisticsCtrl.BiogasStationInfo)
+		statisticsGroup.GET("/windStationInfo", statisticsCtrl.WindStationInfo)
+		statisticsGroup.GET("/getStateOfCharge", statisticsCtrl.GetStateOfCharge)
+		statisticsGroup.GET("/getHomePageParams", statisticsCtrl.GetHomePageParams)
+		statisticsGroup.POST("/getConsumeRate", statisticsCtrl.GetConsumeRate)
 		statisticsGroup.GET("/getConventionLoadLine", statisticsCtrl.GetConventionLoadLine)
 		statisticsGroup.GET("/getCourtsList", statisticsCtrl.GetCourtsList)
 		statisticsGroup.GET("/getCourtsListByType", statisticsCtrl.GetCourtsListByType)
@@ -549,120 +549,120 @@ func (ctrl *StatisticsController) PowerLineBySubregion(c *gin.Context) {
 	response.WriteYfkResponse(c, nil, result)
 }
 
-// // BiogasStationInfo 查询沼气用户电站运行信息
-// // @Summary 查询沼气用户电站运行信息
-// // @Tags 配网光储充统计
-// // @Param userMrid query string true "用户MRID"
-// // @Success 200 {object} response.ResultData
-// // @Router /common/dataquery/statistics/biogasStationInfo [get]
-//
-//	func (ctrl *StatisticsController) BiogasStationInfo(c *gin.Context) {
-//		userMrid := c.Query("userMrid")
-//		if userMrid == "" {
-//			response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode,"请求参数缺失",nil), nil)
-//			return
-//		}
-//
-//		result, err := ctrl.StatisticsService.BiogasStationInfo(c.Request.Context(), userMrid)
-//		if err != nil {
-//			response.WriteYfkResponse(c,  err,nil)
-//			return
-//		}
-//
-//		response.WriteYfkResponse(c, result, nil)
-//	}
-//
-// // WindStationInfo 查询风机用户电站运行信息
-// // @Summary 查询风机用户电站运行信息
-// // @Tags 配网光储充统计
-// // @Param userMrid query string true "用户MRID"
-// // @Success 200 {object} response.ResultData
-// // @Router /common/dataquery/statistics/windStationInfo [get]
-//
-//	func (ctrl *StatisticsController) WindStationInfo(c *gin.Context) {
-//		userMrid := c.Query("userMrid")
-//		if userMrid == "" {
-//			response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode,"请求参数缺失",nil), nil)
-//			return
-//		}
-//
-//		result, err := ctrl.StatisticsService.WindStationInfo(c.Request.Context(), userMrid)
-//		if err != nil {
-//			response.WriteYfkResponse(c,  err,nil)
-//			return
-//		}
-//
-//		response.WriteYfkResponse(c, result, nil)
-//	}
-//
-// // GetStateOfCharge 查询剩余电量和运行时间
-// // @Summary 查询剩余电量和运行时间
-// // @Tags 配网光储充统计
-// // @Param feeders query []string true "馈线列表"
-// // @Success 200 {object} response.ResultData
-// // @Router /common/dataquery/statistics/getStateOfCharge [get]
-//
-//	func (ctrl *StatisticsController) GetStateOfCharge(c *gin.Context) {
-//		feeders := c.QueryArray("feeders")
-//		if len(feeders) == 0 {
-//			response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode,"请求参数缺失",nil), nil)
-//			return
-//		}
-//
-//		result, err := ctrl.StatisticsService.GetStateOfCharge(c.Request.Context(), feeders)
-//		if err != nil {
-//			response.WriteYfkResponse(c,  err,nil)
-//			return
-//		}
-//
-//		response.WriteYfkResponse(c, result, nil)
-//	}
-//
-// // GetHomePageParams 查询系统首页新能源参数
-// // @Summary 查询系统首页新能源参数
-// // @Tags 配网光储充统计
-// // @Param subregionMrid query string true "子区域mrid"
-// // @Success 200 {object} response.ResultData
-// // @Router /common/dataquery/statistics/getHomePageParams [get]
-//
-//	func (ctrl *StatisticsController) GetHomePageParams(c *gin.Context) {
-//		subregionMrid := c.Query("subregionMrid")
-//		if subregionMrid == "" {
-//			response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode,"请求参数缺失",nil), nil)
-//			return
-//		}
-//
-//		result, err := ctrl.StatisticsService.GetHomePageParams(c.Request.Context(), subregionMrid)
-//		if err != nil {
-//			response.WriteYfkResponse(c,  err,nil)
-//			return
-//		}
-//
-//		response.WriteYfkResponse(c, result, nil)
-//	}
-//
-// // GetConsumeRate 查询台区光伏消纳率
-// // @Summary 查询台区光伏消纳率
-// // @Tags 配网光储充统计
-// // @Param radioAreaMrids body []string true "台区MRID列表"
-// // @Success 200 {object} response.ResultData
-// // @Router /common/dataquery/statistics/getConsumeRate [post]
-//
-//	func (ctrl *StatisticsController) GetConsumeRate(c *gin.Context) {
-//		var radioAreaMrids []string
-//		if err := c.ShouldBindBodyWithJSON(&radioAreaMrids); err != nil {
-//			response.WriteYfkResponse(c,  err,nil)
-//			return
-//		}
-//
-//		result, err := ctrl.StatisticsService.GetConsumeRate(c.Request.Context(), radioAreaMrids)
-//		if err != nil {
-//			response.WriteYfkResponse(c,  err,nil)
-//			return
-//		}
-//
-//		response.WriteYfkResponse(c, result, nil)
-//	}
+// BiogasStationInfo 查询沼气用户电站运行信息
+// @Summary 查询沼气用户电站运行信息
+// @Tags 配网光储充统计
+// @Param userMrid query string true "用户MRID"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/biogasStationInfo [get]
+
+func (ctrl *StatisticsController) BiogasStationInfo(c *gin.Context) {
+	userMrid := c.Query("userMrid")
+	if userMrid == "" {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.BiogasStationInfo(c.Request.Context(), userMrid)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
+
+// WindStationInfo 查询风机用户电站运行信息
+// @Summary 查询风机用户电站运行信息
+// @Tags 配网光储充统计
+// @Param userMrid query string true "用户MRID"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/windStationInfo [get]
+
+func (ctrl *StatisticsController) WindStationInfo(c *gin.Context) {
+	userMrid := c.Query("userMrid")
+	if userMrid == "" {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.WindStationInfo(c.Request.Context(), userMrid)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
+
+// GetStateOfCharge 查询剩余电量和运行时间
+// @Summary 查询剩余电量和运行时间
+// @Tags 配网光储充统计
+// @Param feeders query []string true "馈线列表"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/getStateOfCharge [get]
+
+func (ctrl *StatisticsController) GetStateOfCharge(c *gin.Context) {
+	feeders := c.QueryArray("feeders")
+	if len(feeders) == 0 {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.GetStateOfCharge(c.Request.Context(), feeders)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
+
+// GetHomePageParams 查询系统首页新能源参数
+// @Summary 查询系统首页新能源参数
+// @Tags 配网光储充统计
+// @Param subregionMrid query string true "子区域mrid"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/getHomePageParams [get]
+
+func (ctrl *StatisticsController) GetHomePageParams(c *gin.Context) {
+	subregionMrid := c.Query("subregionMrid")
+	if subregionMrid == "" {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.GetHomePageParams(c.Request.Context(), subregionMrid)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
+
+// GetConsumeRate 查询台区光伏消纳率
+// @Summary 查询台区光伏消纳率
+// @Tags 配网光储充统计
+// @Param radioAreaMrids body []string true "台区MRID列表"
+// @Success 200 {object} response.ResultData
+// @Router /common/dataquery/statistics/getConsumeRate [post]
+
+func (ctrl *StatisticsController) GetConsumeRate(c *gin.Context) {
+	var radioAreaMrids []string
+	if err := c.ShouldBindBodyWithJSON(&radioAreaMrids); err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	result, err := ctrl.StatisticsService.GetConsumeRate(c.Request.Context(), radioAreaMrids)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result)
+}
 
 // GetConventionLoadLine 查询区域常规负荷曲线
 // @Summary 查询区域范围常规负荷曲线
