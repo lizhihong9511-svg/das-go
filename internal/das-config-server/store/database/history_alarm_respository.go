@@ -1693,3 +1693,23 @@ func (r *historyAlarmRepository) GetHistoryAlarm(c *gin.Context, getHistoryAlarm
 
 	return historyAlarms, allCount, nil
 }
+
+// DeleteByTimeRange 根据时间范围删除历史告警记录
+func (r *historyAlarmRepository) DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error) {
+	result := r.db.WithContext(ctx).Where("time BETWEEN ? AND ?", beginTime, endTime).Delete(&t_history_alarm.THistoryAlarm{})
+	if result.Error != nil {
+		return 0, fmt.Errorf("删除历史告警数据失败: %w", result.Error)
+	}
+	return result.RowsAffected, nil
+}
+
+// CountByTimeRange 根据时间范围统计历史告警记录数量
+func (r *historyAlarmRepository) CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error) {
+	var count int64
+	if err := r.db.WithContext(ctx).Model(&t_history_alarm.THistoryAlarm{}).
+		Where("time BETWEEN ? AND ?", beginTime, endTime).
+		Count(&count).Error; err != nil {
+		return 0, fmt.Errorf("统计历史告警数据失败: %w", err)
+	}
+	return count, nil
+}

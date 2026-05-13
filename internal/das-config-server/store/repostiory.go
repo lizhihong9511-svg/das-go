@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
@@ -39,6 +40,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
+	"git.utapp.cn/das-go/internal/das-config-server/api/history"
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
@@ -548,6 +550,10 @@ type HistoryAlarmRepository interface {
 	SaveOrUpdate(c context.Context, historyAlarm *t_history_alarm.THistoryAlarm) (bool, error)
 	// GetHistoryAlarm 根据条件查询历史告警（RPC接口专用）
 	GetHistoryAlarm(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// DeleteByTimeRange 根据时间范围删除历史告警记录
+	DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
+	// CountByTimeRange 根据时间范围统计历史告警记录数量
+	CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 }
 
 type RingAlarmRepository interface {
@@ -637,6 +643,12 @@ type HistoryOperateRepository interface {
 	SaveOrUpdate(c *gin.Context, historyOperate *t_history_operate.THistoryOperate) (bool, error)
 	// SaveBatch 批量保存遥控历史记录
 	SaveBatch(c *gin.Context, historyOperates []*t_history_operate.THistoryOperate) (bool, error)
+
+	GetByCondition(ctx *gin.Context, req *history.OperationReqDTO) ([]*t_history_operate.THistoryOperate, error)
+	// DeleteByTimeRange 根据时间范围删除历史操作记录
+	DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
+	// CountByTimeRange 根据时间范围统计历史操作记录数量
+	CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 }
 
 // BasicAlarmRepository 基础告警仓储接口

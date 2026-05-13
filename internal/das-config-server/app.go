@@ -9,6 +9,8 @@ package das_config_server
 import (
 	"context"
 	"fmt"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-config-server/config"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
@@ -24,7 +26,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/sky"
-	"time"
 )
 
 const commandDesc = `this is a server `

@@ -1,6 +1,8 @@
 package srv_interface
 
 import (
+	"context"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_rpc"
@@ -11,6 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment_info"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/api/history"
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
@@ -636,6 +639,10 @@ type HistoryAlarmService interface {
 	GetHistoryAlarmFromRepo(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) ([]*t_history_alarm.THistoryAlarm, int64, error)
 	// SendUpdateHistoryAlarmMqReqInfo 发送更新历史告警确认信息到MQ
 	SendUpdateHistoryAlarmMqReqInfo(alarmMessageOperatorInfo *alarm_mq.AlarmMessageOperatorInfo)
+	// DeleteByTimeRange 根据时间范围删除历史告警记录（定时任务使用）
+	DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
+	// CountByTimeRange 根据时间范围统计历史告警记录数量（定时任务使用）
+	CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 }
 
 // RingAlarmService 合环告警服务接口
@@ -739,8 +746,14 @@ type MessageHistoryService interface {
 	SaveOrUpdate(c *gin.Context, messageHistory *t_message_history.TMessageHistory) (bool, error)
 }
 
-// HistoryOperateService 遥控历史操作服务接口
+// HistoryOperateService 历史操作服务接口
 type HistoryOperateService interface {
+	// GetByCondition 根据条件查询历史操作记录（Controller 使用）
+	GetByCondition(ctx *gin.Context, req *history.OperationReqDTO) ([]*t_history_operate.THistoryOperate, error)
+	// DeleteByTimeRange 根据时间范围删除历史操作记录（定时任务使用）
+	DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
+	// CountByTimeRange 根据时间范围统计历史操作记录数量（定时任务使用）
+	CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 	// GetById 根据ID获取遥控历史记录
 	GetById(c *gin.Context, id int64) (*t_history_operate.THistoryOperate, error)
 	// SaveOrUpdate 保存或更新遥控历史记录
