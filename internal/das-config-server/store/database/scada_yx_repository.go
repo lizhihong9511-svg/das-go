@@ -195,7 +195,7 @@ func (r *scadaYxRepository) Page(c *gin.Context, dto scada_api.ScadaYxPageQueryD
 	}
 	offset := (page - 1) * rows
 
-	var results []*scada_api.YxPageVO
+	results := make([]*scada_api.YxPageVO, 0)
 	if err := db.Order("yx.mrid DESC").
 		Limit(int(rows)).
 		Offset(int(offset)).
@@ -233,6 +233,7 @@ func (r *scadaYxRepository) QueryList(c *gin.Context, mrid string, typeNew int64
 	}
 	return results, nil
 }
+
 func (r *scadaYxRepository) ListQuery(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error) {
 	db := r.db.WithContext(ctx)
 
@@ -268,7 +269,6 @@ func (r *scadaYxRepository) ListQuery(ctx context.Context, stationMrid string, e
 
 	return yxPageVos, nil
 }
-
 func (r *scadaYxRepository) PageQuery(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error) {
 	db := r.db.WithContext(ctx)
 
@@ -302,15 +302,23 @@ func (r *scadaYxRepository) PageQuery(ctx context.Context, page int, rows int, s
 	var total int64
 	query.Count(&total)
 
-	var yxPageVos []*dataquery_api.YxPageVo
+	yxPageVos := make([]*dataquery_api.YxPageVo, 0)
 	offset := (page - 1) * rows
 	query.Offset(offset).Limit(rows).Find(&yxPageVos)
 
 	return yxPageVos, int(total), nil
 }
+
 func (r *scadaYxRepository) GetOneById(c *gin.Context, mrid string) (*tscadayx.TScadaYx, error) {
 	var result *tscadayx.TScadaYx
 	if err := r.db.WithContext(c).Table("t_scada_yx").Where("mrid = ?", mrid).Find(&result).Error; err != nil {
+		return result, err
+	}
+	return result, nil
+}
+func (r *scadaYxRepository) ListByIds(c *gin.Context, list []string) ([]*tscadayx.TScadaYx, error) {
+	var result []*tscadayx.TScadaYx
+	if err := r.db.WithContext(c).Table("t_scada_yx").Where("mrid IN ?", list).Find(&result).Error; err != nil {
 		return result, err
 	}
 	return result, nil

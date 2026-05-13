@@ -225,3 +225,6 @@ func (s *scadaYcService) FindByMridLists(context *gin.Context, mrids string) ([]
 func (s *scadaYcService) GetOneById(context *gin.Context, mrid string) (*tscadayc.TScadaYc, error) {
 	return s.repo.GetOneById(context, mrid)
 }
+func (s *scadaYcService) ListByIds(context *gin.Context, list []string) ([]*tscadayc.TScadaYc, error) {
+	return s.repo.FindByMridLists(context, list)
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -35,5 +36,21 @@ func (r *calculationYcAlarmRepository) SaveOrUpdateBatch(list []*tcalculationyca
 		return false, fmt.Errorf("批量保存遥测告警失败: %w", err)
 	}
 
+	return true, nil
+}
+
+func (r *calculationYcAlarmRepository) RemoveById(c *gin.Context, mrid string) (bool, error) {
+	result := r.db.WithContext(c).Where("mrid = ?", mrid).Delete(&tcalculationycalarm.TCalculationYcAlarm{})
+	if result.Error != nil {
+		return false, fmt.Errorf("删除遥测告警失败: %w", result.Error)
+	}
+	return true, nil
+}
+
+func (r *calculationYcAlarmRepository) RemoveBatchByIds(c *gin.Context, list []string) (bool, error) {
+	result := r.db.WithContext(c).Where("mrid in ?", list).Delete(&tcalculationycalarm.TCalculationYcAlarm{})
+	if result.Error != nil {
+		return false, fmt.Errorf("删除遥测告警失败: %w", result.Error)
+	}
 	return true, nil
 }

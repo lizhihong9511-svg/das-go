@@ -145,6 +145,9 @@ func (r *scadaDdRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryD
 		Scan(&results).Error; err != nil {
 		return nil, 0, err
 	}
+	if results == nil {
+		results = []*scada_api.DdPageVo{}
+	}
 	return results, int(total), nil
 }
 func (r *scadaDdRepository) FindByMrid(c *gin.Context, mrid string) (*scada_api.DdPageVo, error) {
@@ -168,4 +171,11 @@ func (r *scadaDdRepository) FindByMrid(c *gin.Context, mrid string) (*scada_api.
 		return nil, err.Error
 	}
 	return &dd, nil
+}
+func (r *scadaDdRepository) ListByIds(c *gin.Context, list []string) ([]*tscadadd.TScadaDd, error) {
+	var results []*tscadadd.TScadaDd
+	if err := r.db.WithContext(c).Model(&tscadadd.TScadaDd{}).Where("mrid IN ?", list).Find(&results).Error; err != nil {
+		return nil, err
+	}
+	return results, nil
 }

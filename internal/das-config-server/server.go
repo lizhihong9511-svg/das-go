@@ -7,7 +7,9 @@ package das_config_server
 
 import (
 	"fmt"
+
 	"git.utapp.cn/das-go/internal/das-config-server/config"
+	"git.utapp.cn/das-go/internal/das-config-server/jobs"
 	"git.utapp.cn/das-go/internal/das-config-server/listener"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
@@ -25,6 +27,7 @@ type apiServer struct {
 	redisOptions *genericoptions.RedisOptions
 	//gRPCAPIServer    *grpcserver.GRPCAPIServer
 	genericAPIServer *genericapiserver.GenericAPIServer
+	manager          *jobs.Manager // 定时任务管理器
 }
 
 type preparedAPIServer struct {
@@ -60,11 +63,17 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 	//// 注册对外提供的grpc服务接口
 	//GRPCRegister(grpcServer.Server)
 
+	// 创建业务 Service (内部自动初始化依赖)
+	svc := service.NewService()
+
+	// 创建定时任务管理器
+	manager := jobs.NewManager(svc, cfg.ScheduledTasks)
 	server := &apiServer{
 		gs: gs,
 		//redisOptions:     cfg.RedisOptions,
 		genericAPIServer: genericServer,
 		//gRPCAPIServer:    grpcServer,
+		manager: manager, // 保存定时任务管理器
 	}
 
 	return server, nil
@@ -77,6 +86,11 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 	// 初始化配置版本监听器
 	initConfigVersionListener()
 
+	if s.manager != nil {
+		log.Info("启动定时任务...")
+		s.manager.Start()
+	}
+
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
 		datasource.GetDataSourceManager().CloseAll()
@@ -86,6 +100,12 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 
 		//s.gRPCAPIServer.Close()
 		s.genericAPIServer.Close()
+
+		if s.manager != nil {
+			log.Info("正在停止定时任务...")
+			s.manager.Stop()
+			log.Info("✓ 定时任务已停止")
+		}
 
 		return nil
 	}))

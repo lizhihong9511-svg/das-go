@@ -1,6 +1,8 @@
 package srv_interface
 
 import (
+	"context"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_rpc"
@@ -11,6 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment_info"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/api/history"
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
@@ -251,16 +254,29 @@ type CalculationService interface {
 	SaveOrUpdateBatch(list []*tcalculation.TCalculation) (bool, error)
 	SelectDigitalPage(context *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error)
 	GetOneById(context *gin.Context, mrid string) (*tcalculation.TCalculation, error)
+	Check(context *gin.Context, dto scada_api.CheckExpressionDTO) (bool, error)
+	Add(context *gin.Context, calculation tcalculation.TCalculation) (bool, error)
+	Update(context *gin.Context, calculation tcalculation.TCalculation) (bool, error)
+	Delete(context *gin.Context, mrid string) (bool, error)
+	BatchDelete(context *gin.Context, mrids string) (bool, error)
+	Page(context *gin.Context, dto scada_api.CalculationPageQueryDTO) ([]*scada_api.CalculationPageVO, int, error)
+	SelectPointPage(context *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error)
+	GetExprDesc(context *gin.Context, expr string) (string, error)
+	FindByMrid(context *gin.Context, mrid string) (*scada_api.CalculationPageVO, error)
 }
 
 // CalculationYcAlarmService 遥测告警计算服务接口
 type CalculationYcAlarmService interface {
 	SaveOrUpdateBatch(list []*tcalculationycalarm.TCalculationYcAlarm) (bool, error)
+	RemoveById(context *gin.Context, mrid string) (bool, error)
+	RemoveBatchByIds(context *gin.Context, list []string) (bool, error)
 }
 
 // CalculationYxAlarmService 遥信告警计算服务接口
 type CalculationYxAlarmService interface {
 	SaveOrUpdateBatch(list []*tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
+	RemoveById(context *gin.Context, mrid string) (bool, error)
+	RemoveBatchByIds(context *gin.Context, list []string) (bool, error)
 }
 
 // ElectricityUserService 电力用户服务接口
@@ -515,6 +531,7 @@ type ScadaYxService interface {
 	FindByMrid(context *gin.Context, mrids string) (*scada_api.YxPageVO, error)
 	QueryList(context *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
 	GetOneById(context *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
+	ListByIds(context *gin.Context, list []string) ([]*tscadayx.TScadaYx, error)
 }
 
 type ScadaYxAlarmService interface {
@@ -544,6 +561,7 @@ type ScadaYcService interface {
 	FindByMrid(context *gin.Context, mrid string) (*scada_api.YcPageVO, error)
 	FindByMridLists(context *gin.Context, mrids string) ([]*tscadayc.TScadaYc, error)
 	GetOneById(context *gin.Context, mrid string) (*tscadayc.TScadaYc, error)
+	ListByIds(context *gin.Context, list []string) ([]*tscadayc.TScadaYc, error)
 }
 
 type ScadaYkService interface {
@@ -574,6 +592,7 @@ type ScadaDdService interface {
 	BatchDelete(context *gin.Context, mrids string) (bool, error)
 	Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.DdPageVo, int, error)
 	FindByMrid(context *gin.Context, mrid string) (*scada_api.DdPageVo, error)
+	ListByIds(context *gin.Context, list []string) ([]*tscadadd.TScadaDd, error)
 }
 
 type BaseScadaService interface {
@@ -636,6 +655,10 @@ type HistoryAlarmService interface {
 	GetHistoryAlarmFromRepo(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) ([]*t_history_alarm.THistoryAlarm, int64, error)
 	// SendUpdateHistoryAlarmMqReqInfo 发送更新历史告警确认信息到MQ
 	SendUpdateHistoryAlarmMqReqInfo(alarmMessageOperatorInfo *alarm_mq.AlarmMessageOperatorInfo)
+	// DeleteByTimeRange 根据时间范围删除历史告警记录（定时任务使用）
+	DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
+	// CountByTimeRange 根据时间范围统计历史告警记录数量（定时任务使用）
+	CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 }
 
 // RingAlarmService 合环告警服务接口
@@ -739,8 +762,14 @@ type MessageHistoryService interface {
 	SaveOrUpdate(c *gin.Context, messageHistory *t_message_history.TMessageHistory) (bool, error)
 }
 
-// HistoryOperateService 遥控历史操作服务接口
+// HistoryOperateService 历史操作服务接口
 type HistoryOperateService interface {
+	// GetByCondition 根据条件查询历史操作记录（Controller 使用）
+	GetByCondition(ctx *gin.Context, req *history.OperationReqDTO) ([]*t_history_operate.THistoryOperate, error)
+	// DeleteByTimeRange 根据时间范围删除历史操作记录（定时任务使用）
+	DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
+	// CountByTimeRange 根据时间范围统计历史操作记录数量（定时任务使用）
+	CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 	// GetById 根据ID获取遥控历史记录
 	GetById(c *gin.Context, id int64) (*t_history_operate.THistoryOperate, error)
 	// SaveOrUpdate 保存或更新遥控历史记录

@@ -14,7 +14,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 )
 
-// Options bds server所需要的配置
+// Options bds server 所需要的配置
 type Options struct {
 	GenericServerRunOptions *genericoptions.ServerRunOptions       `json:"server"   mapstructure:"server"`
 	GRPCOptions             *genericoptions.GRPCOptions            `json:"grpc"     mapstructure:"grpc"`
@@ -26,6 +26,7 @@ type Options struct {
 	SkywalkingOptions       *genericoptions.SkywalkingOptions      `json:"skywalking" mapstructure:"skywalking"`
 	RocketMQOptions         *rocketmqx.RocketMQOptions             `json:"rocketmq" mapstructure:"rocketmq"`
 	MQTTOptions             *genericoptions.MQTTOptions            `json:"mqtt" mapstructure:"mqtt"`
+	ScheduledTasks          *ScheduledTaskConfig                   `json:"scheduled-tasks" mapstructure:"scheduled-tasks"`
 }
 
 // NewOptions creates a new Options object with default parameters.
@@ -40,6 +41,7 @@ func NewOptions() *Options {
 		SkywalkingOptions:       genericoptions.NewSkywalkingOptions(),
 		RocketMQOptions:         rocketmqx.NewRocketMQOptions(),
 		MQTTOptions:             genericoptions.NewMQTTOptions(),
+		ScheduledTasks:          NewScheduledTaskConfig(),
 	}
 
 	return &o

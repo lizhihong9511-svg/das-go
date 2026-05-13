@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
@@ -39,6 +40,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
+	"git.utapp.cn/das-go/internal/das-config-server/api/history"
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
@@ -211,14 +213,24 @@ type CalculationRepository interface {
 	PageQuery(c context.Context, page *int64, rows *int64, keyword string, stationMrid string, equipmentMrids []string, evalTypes []int32) ([]*dataquery_api.CalcPageVO, int, error)
 	SelectDigitalPage(c *gin.Context, dto scada_api.CalculationPageDTO) ([]*scada_api.CalculationPageVO, int, error)
 	GetOneById(c *gin.Context, mrid string) (*tcalculation.TCalculation, error)
+	Add(c *gin.Context, calculation tcalculation.TCalculation) (bool, error)
+	Update(c *gin.Context, calculation tcalculation.TCalculation) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	Page(c *gin.Context, dto scada_api.CalculationPageQueryDTO) ([]*scada_api.CalculationPageVO, int, error)
+	FindByMrid(c *gin.Context, mrid string) (*scada_api.CalculationPageVO, error)
 }
 
 type CalculationYcAlarmRepository interface {
 	SaveOrUpdateBatch(list []*tcalculationycalarm.TCalculationYcAlarm) (bool, error)
+	RemoveById(c *gin.Context, mrid string) (bool, error)
+	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
 }
 
 type CalculationYxAlarmRepository interface {
 	SaveOrUpdateBatch(list []*tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
+	RemoveById(c *gin.Context, mrid string) (bool, error)
+	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
 }
 
 type ElectricityUserRepository interface {
@@ -432,6 +444,7 @@ type ScadaYxRepository interface {
 	ListQuery(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error)
 	PageQuery(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error)
 	GetOneById(c *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
+	ListByIds(c *gin.Context, list []string) ([]*tscadayx.TScadaYx, error)
 }
 
 type ScadaYxAlarmRepository interface {
@@ -496,6 +509,7 @@ type ScadaDdRepository interface {
 	BatchDelete(c *gin.Context, list []string) (bool, error)
 	Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.DdPageVo, int, error)
 	FindByMrid(c *gin.Context, mrid string) (*scada_api.DdPageVo, error)
+	ListByIds(c *gin.Context, list []string) ([]*tscadadd.TScadaDd, error)
 }
 
 type SysTableRepository interface {
@@ -548,6 +562,10 @@ type HistoryAlarmRepository interface {
 	SaveOrUpdate(c context.Context, historyAlarm *t_history_alarm.THistoryAlarm) (bool, error)
 	// GetHistoryAlarm 根据条件查询历史告警（RPC接口专用）
 	GetHistoryAlarm(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) ([]*t_history_alarm.THistoryAlarm, int64, error)
+	// DeleteByTimeRange 根据时间范围删除历史告警记录
+	DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
+	// CountByTimeRange 根据时间范围统计历史告警记录数量
+	CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 }
 
 type RingAlarmRepository interface {
@@ -637,6 +655,12 @@ type HistoryOperateRepository interface {
 	SaveOrUpdate(c *gin.Context, historyOperate *t_history_operate.THistoryOperate) (bool, error)
 	// SaveBatch 批量保存遥控历史记录
 	SaveBatch(c *gin.Context, historyOperates []*t_history_operate.THistoryOperate) (bool, error)
+
+	GetByCondition(ctx *gin.Context, req *history.OperationReqDTO) ([]*t_history_operate.THistoryOperate, error)
+	// DeleteByTimeRange 根据时间范围删除历史操作记录
+	DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
+	// CountByTimeRange 根据时间范围统计历史操作记录数量
+	CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 }
 
 // BasicAlarmRepository 基础告警仓储接口

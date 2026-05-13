@@ -72,11 +72,11 @@ func (service *service) RadioAreaService() srv_interface.RadioAreaService {
 }
 
 func (service *service) CalculationYcAlarmService() srv_interface.CalculationYcAlarmService {
-	return newCalculationYcAlarmService(service)
+	return scada.NewCalculationYcAlarmService(service)
 }
 
 func (service *service) CalculationYxAlarmService() srv_interface.CalculationYxAlarmService {
-	return newCalculationYxAlarmService(service)
+	return scada.NewCalculationYxAlarmService(service)
 }
 
 func (service *service) ElectricityUserService() srv_interface.ElectricityUserService {

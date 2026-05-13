@@ -3,10 +3,11 @@ package utils
 import (
 	"context"
 	"fmt"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"github.com/redis/go-redis/v9"
 	"strconv"
 	"time"
+
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"github.com/redis/go-redis/v9"
 )
 
 // SplitCount 分批处理的数量，避免单次请求过大
@@ -494,4 +495,69 @@ func ParseYcFloatValue(ycMap map[string]map[string]string, key string) (float64,
 	}
 
 	return 0, false
+}
+
+// HPipGetValueByFields 使用 Pipeline 批量获取指定 Hash 字段
+// 参数 client: Redis客户端
+// 参数 keys: Redis Key集合
+// 参数 fields: 要获取的字段列表
+// 返回: [][]string，每个子数组对应一个Key的字段值
+func HPipGetValueByFields(ctx context.Context, client *redis.Client, keys []string, fields []string) ([][]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+
+	// 使用 Pipeline 批量执行 HMGET
+	pipe := client.Pipeline()
+	cmds := make([]*redis.SliceCmd, len(keys))
+
+	for i, key := range keys {
+		cmds[i] = pipe.HMGet(ctx, key, fields...)
+	}
+
+	_, err := pipe.Exec(ctx)
+	if err != nil && err != redis.Nil {
+		return nil, fmt.Errorf("pipeline执行失败: %w", err)
+	}
+
+	// 提取结果
+	results := make([][]string, 0, len(keys))
+	for _, cmd := range cmds {
+		vals, err := cmd.Result()
+		if err != nil {
+			// 单个 Key 失败不影响整体
+			log.Warnf("HMGet失败: %v", err)
+			results = append(results, nil)
+			continue
+		}
+
+		// 转换为 []string
+		strVals := make([]string, len(vals))
+		for i, v := range vals {
+			if v != nil {
+				strVals[i] = fmt.Sprintf("%v", v)
+			}
+		}
+		results = append(results, strVals)
+	}
+
+	return results, nil
+}
+
+// BatchSlice 将切片分批（泛型版本）
+func BatchSlice[T any](slice []T, size int) [][]T {
+	if len(slice) == 0 {
+		return nil
+	}
+
+	var batches [][]T
+	for i := 0; i < len(slice); i += size {
+		end := i + size
+		if end > len(slice) {
+			end = len(slice)
+		}
+		batches = append(batches, slice[i:end])
+	}
+
+	return batches
 }

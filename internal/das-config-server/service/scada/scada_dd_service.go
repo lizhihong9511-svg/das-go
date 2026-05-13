@@ -98,3 +98,6 @@ func (s scadaDdService) FindByMrid(context *gin.Context, mrid string) (*scada_ap
 	}
 	return res, nil
 }
+func (s scadaDdService) ListByIds(context *gin.Context, list []string) ([]*tscadadd.TScadaDd, error) {
+	return s.repo.ListByIds(context, list)
+}

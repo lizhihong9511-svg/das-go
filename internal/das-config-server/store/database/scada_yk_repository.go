@@ -168,7 +168,7 @@ func (r scadaYkRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDT
 	}
 	offset := (page - 1) * rows
 
-	var results []*scada_api.YkPageVO
+	results := make([]*scada_api.YkPageVO, 0)
 	if err := db.Order("yk.mrid DESC").
 		Limit(int(rows)).
 		Offset(int(offset)).

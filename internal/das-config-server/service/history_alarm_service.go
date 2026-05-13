@@ -380,3 +380,13 @@ func (s *historyAlarmService) SendUpdateHistoryAlarmMqReqInfo(alarmMessageOperat
 	// 发送到MQ
 	s.sendMQUtil.SendToMQ(historyAlarmMqReqInfo, common.HISTORY_ALARM, alarmMessageOperatorInfo)
 }
+
+// DeleteByTimeRange 根据时间范围删除历史告警记录
+func (s *historyAlarmService) DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error) {
+	return s.repo.DeleteByTimeRange(ctx, beginTime, endTime)
+}
+
+// CountByTimeRange 根据时间范围统计历史告警记录数量
+func (s *historyAlarmService) CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error) {
+	return s.repo.CountByTimeRange(ctx, beginTime, endTime)
+}

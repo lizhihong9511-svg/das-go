@@ -212,7 +212,9 @@ func (r *scadaYcRepository) Page(c *gin.Context, dto scada_api.ScadaYxPageQueryD
 		Scan(&results).Error; err != nil {
 		return nil, 0, err
 	}
-
+	if results == nil {
+		results = make([]*scada_api.YcPageVO, 0)
+	}
 	return results, int(total), nil
 }
 

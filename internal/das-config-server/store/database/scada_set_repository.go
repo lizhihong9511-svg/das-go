@@ -200,6 +200,9 @@ func (r scadaSetRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryD
 		Scan(&results).Error; err != nil {
 		return nil, 0, err
 	}
+	if results == nil {
+		results = []*scada_api.SetPageVo{}
+	}
 	return results, int(total), nil
 }
 func (r scadaSetRepository) FindByMrid(c *gin.Context, mrid string) (*scada_api.SetPageVo, error) {
