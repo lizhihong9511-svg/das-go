@@ -225,12 +225,22 @@ type CalculationYcAlarmRepository interface {
 	SaveOrUpdateBatch(list []*tcalculationycalarm.TCalculationYcAlarm) (bool, error)
 	RemoveById(c *gin.Context, mrid string) (bool, error)
 	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
+	Add(c *gin.Context, alarm tcalculationycalarm.TCalculationYcAlarm) (bool, error)
+	Update(c *gin.Context, alarm tcalculationycalarm.TCalculationYcAlarm) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	GetById(c *gin.Context, mrid string) (*tcalculationycalarm.TCalculationYcAlarm, error)
 }
 
 type CalculationYxAlarmRepository interface {
 	SaveOrUpdateBatch(list []*tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
 	RemoveById(c *gin.Context, mrid string) (bool, error)
 	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
+	Add(c *gin.Context, alarm tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
+	Update(c *gin.Context, alarm tcalculationyxalarm.TCalculationYxAlarm) (bool, error)
+	Delete(c *gin.Context, mrid string) (bool, error)
+	BatchDelete(c *gin.Context, list []string) (bool, error)
+	GetById(c *gin.Context, mrid string) (*tcalculationyxalarm.TCalculationYxAlarm, error)
 }
 
 type ElectricityUserRepository interface {
