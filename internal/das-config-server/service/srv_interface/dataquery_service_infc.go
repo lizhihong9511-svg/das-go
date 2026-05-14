@@ -18,6 +18,7 @@ type DataQueryService interface {
 	HistoryService() HistoryService
 	StatisticsService() StatisticsService
 	RadioAreaMonitorService() RadioAreaMonitorService
+	FeederMonitoringService() FeederMonitoringService
 }
 
 // OperationMonitoringService 操作监控服务接口
@@ -229,4 +230,19 @@ type RadioAreaMonitorService interface {
 	GetHistoryBreakerList(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordVo, error)
 	// GetRadioResource 查询台区资源-配网
 	GetRadioResource(ctx context.Context, mrid string) (*dataquery_api.RadioResourceVO, error)
+}
+
+// FeederMonitoringService 馈线实时监视服务接口
+type FeederMonitoringService interface {
+	// RadioAreaList 通过馈线mrid获取实时台区数据
+	RadioAreaList(ctx context.Context, feederMrid string) ([]*dataquery_api.RadioAreaVO, error)
+
+	// LineOperatingByFeederMrid 通过馈线mrid获取线路运行数据
+	LineOperatingByFeederMrid(ctx context.Context, feederMrid string) (*dataquery_api.LineOperatingVO, error)
+
+	// AreaOperationByFeederMrid 通过馈线mrid获取台区运行状态数据
+	AreaOperationByFeederMrid(ctx context.Context, feederMrid string) (*dataquery_api.RadioAreaTotalVO, error)
+
+	// ElectricityUserByFeederMrid 通过馈线mrid获取用电用户状态数据
+	ElectricityUserByFeederMrid(ctx context.Context, feederMrid string) (*dataquery_api.ElectricityUserVO, error)
 }

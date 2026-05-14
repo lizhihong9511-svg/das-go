@@ -410,3 +410,27 @@ type ChargeTimeVO struct {
 	// 剩余时间（小时）
 	TimeState *float64 `json:"timeState"`
 }
+
+// RadioAreaVO 查询返回的台区信息VO对象
+type RadioAreaVO struct {
+	// 台区MRID
+	RadioAreaMrid string `json:"radioAreaMrid"`
+
+	// 台区名称
+	RadioAreaName string `json:"radioAreaName"`
+
+	// 台区总负荷（kW）
+	SumLoad *float64 `json:"sumLoad"`
+
+	// 台区电压（V）
+	LowVoltage *float64 `json:"lowVoltage"`
+
+	// 台区负载率（%）
+	LoadRate *float64 `json:"loadRate"`
+
+	// 台区电流不平衡率（%）
+	ImbNgA *float64 `json:"imbNgA"`
+
+	// 台区月停电数
+	MonthPowerOffNumber *int `json:"monthPowerOffNumber"`
+}
