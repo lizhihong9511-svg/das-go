@@ -353,8 +353,147 @@ func (s *feederMonitoringService) LineOperatingByFeederMrid(ctx context.Context,
 }
 
 func (s *feederMonitoringService) AreaOperationByFeederMrid(ctx context.Context, feederMrid string) (*dataquery_api.RadioAreaTotalVO, error) {
-	//TODO implement me
-	panic("implement me")
+	radioAreaTotalVO := &dataquery_api.RadioAreaTotalVO{
+		RadioAreaTotal:           0,
+		RadioAreaOffNumber:       0,
+		RadioAreaLowNumber:       0,
+		RadioAreaOverloadNumber:  0,
+		RadioAreaImbalanceNumber: 0,
+	}
+
+	// 查询馈线下的台区列表（排除特定类型）
+	var baseRadioAreaList []*tbaseradioarea.TBaseRadioArea
+	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseradioarea.TBaseRadioArea{}).
+		Where("feeder_mrid = ?", feederMrid)
+
+	// 排除特定类型或类型为null
+	if len(constant_cache.GetRadioTypeConstant().BaseEquipmentTypeIds) > 0 {
+		query = query.Where("type NOT IN ? OR type IS NULL", constant_cache.GetRadioTypeConstant().BaseEquipmentTypeIds)
+	}
+
+	if err := query.Find(&baseRadioAreaList).Error; err != nil {
+		return nil, err
+	}
+	radioAreaTotalVO.RadioAreaTotal = len(baseRadioAreaList)
+	if len(baseRadioAreaList) > 0 {
+		s.updateRadioAreaTotalVOByRedis(ctx, radioAreaTotalVO, baseRadioAreaList)
+	}
+
+	return radioAreaTotalVO, nil
+}
+
+// ... existing code ...
+func (s *feederMonitoringService) updateRadioAreaTotalVOByRedis(ctx context.Context, radioAreaTotalVO *dataquery_api.RadioAreaTotalVO, baseRadioAreaList []*tbaseradioarea.TBaseRadioArea) {
+	radioAreaOffNumber := 0
+	radioAreaLowNumber := 0
+	radioAreaOverloadNumber := 0
+	radioAreaImbalanceNumber := 0 // 初始化
+
+	for _, baseRadioArea := range baseRadioAreaList {
+		equipmentOffNumber := 0
+		equipmentLowNumber := 0
+		equipmentOverloadNumber := 0
+		equipmentImbalanceNumber := 0 // 初始化台区下可能有多个公变
+
+		// 查询台区下的所有公变
+		var equipmentList []*tbaseequipment.TBaseEquipment
+		if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+			Model(&tbaseequipment.TBaseEquipment{}).
+			Where("radio_area_mrid = ? AND equipment_type = ?", baseRadioArea.Mrid, transformer_type).
+			Find(&equipmentList).Error; err != nil {
+			log.Errorf("查询台区%s下的公变设备失败: %v", baseRadioArea.Mrid, err)
+			continue
+		}
+
+		if len(equipmentList) > 0 {
+			for _, equipment := range equipmentList {
+				// 通过Redis获取台区设备是否停电
+				tDtYxPowerOff := s.getTDtYxFromRedis(equipment.Mrid, power_off_alm)
+				// 通过Redis获取台区设备电压低
+				tDtYxLowVoltage := s.getTDtYxFromRedis(equipment.Mrid, ptov_alm)
+				// 通过Redis获取台区设备重载
+				tDtYxOverload := s.getTDtYxFromRedis(equipment.Mrid, ptoc_hvld_alm)
+				// 通过Redis获取台区设备电流不平衡
+				tDtYxImbalance := s.getTDtYxFromRedis(equipment.Mrid, imb_ng_a_alm)
+
+				// 停电遥信有效
+				if tDtYxPowerOff != nil {
+					if valueStr, exists := tDtYxPowerOff["value"]; exists {
+						if value, err := strconv.Atoi(valueStr); err == nil && value == 1 {
+							if qualityStr, exists := tDtYxPowerOff["quality"]; exists && qualityStr == "1" {
+								equipmentOffNumber++
+							}
+						}
+					}
+				}
+
+				// 欠电压遥信有效
+				if tDtYxLowVoltage != nil {
+					if valueStr, exists := tDtYxLowVoltage["value"]; exists {
+						if value, err := strconv.Atoi(valueStr); err == nil && value == 1 {
+							if qualityStr, exists := tDtYxLowVoltage["quality"]; exists && qualityStr == "1" {
+								equipmentLowNumber++
+							}
+						}
+					}
+				}
+
+				// 重载遥信有效
+				if tDtYxOverload != nil {
+					if valueStr, exists := tDtYxOverload["value"]; exists {
+						if value, err := strconv.Atoi(valueStr); err == nil && value == 1 {
+							if qualityStr, exists := tDtYxOverload["quality"]; exists && qualityStr == "1" {
+								equipmentOverloadNumber++
+							}
+						}
+					}
+				}
+
+				// 电流不平衡遥信有效
+				if tDtYxImbalance != nil {
+					if valueStr, exists := tDtYxImbalance["value"]; exists {
+						if value, err := strconv.Atoi(valueStr); err == nil && value == 1 {
+							if qualityStr, exists := tDtYxImbalance["quality"]; exists && qualityStr == "1" {
+								equipmentImbalanceNumber++
+							}
+						}
+					}
+				}
+			}
+
+			// 如果有一个公变设备状态出线则公变状态数加1
+			if equipmentOffNumber > 0 {
+				radioAreaOffNumber++
+			}
+			if equipmentLowNumber > 0 {
+				radioAreaLowNumber++
+			}
+			if equipmentOverloadNumber > 0 {
+				radioAreaOverloadNumber++
+			}
+			if equipmentImbalanceNumber > 0 {
+				radioAreaImbalanceNumber++
+			}
+		} else {
+			log.Infof("%s台区下没有公变设备", baseRadioArea.Mrid)
+		}
+	}
+
+	// 赋值返回对象
+	radioAreaTotalVO.RadioAreaOffNumber = radioAreaOffNumber
+	radioAreaTotalVO.RadioAreaLowNumber = radioAreaLowNumber
+	radioAreaTotalVO.RadioAreaOverloadNumber = radioAreaOverloadNumber
+	radioAreaTotalVO.RadioAreaImbalanceNumber = radioAreaImbalanceNumber
+}
+func (s *feederMonitoringService) getTDtYxFromRedis(mrid, keySuffix string) map[string]string {
+	key := s.getTDKey(DT_YX_KEY, mrid, keySuffix) // 使用 "t_dt_yx:" 作为前缀
+	result, err := s.redisCli.Client.HGetAll(context.Background(), key).Result()
+	if err != nil {
+		log.Errorf("Redis query failed for key: %s, error: %v", key, err)
+		return nil
+	}
+	return result
 }
 
 func (s *feederMonitoringService) ElectricityUserByFeederMrid(ctx context.Context, feederMrid string) (*dataquery_api.ElectricityUserVO, error) {
