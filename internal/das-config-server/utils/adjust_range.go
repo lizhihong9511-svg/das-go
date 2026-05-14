@@ -1,8 +1,10 @@
 package utils
 
+import "git.utapp.cn/das-go/internal/pkg/converter"
+
 type RangeDO struct {
-	DownValue float64
-	UpValue   float64
+	DownValue *float64
+	UpValue   *float64
 }
 
 func GetStorageAdjustRange(totW, ratedPower float64) RangeDO {
@@ -21,7 +23,7 @@ func GetStorageAdjustRange(totW, ratedPower float64) RangeDO {
 		downValue = -ratedPower + totW
 		upValue = ratedPower + totW
 	}
-	return RangeDO{DownValue: downValue, UpValue: upValue}
+	return RangeDO{DownValue: &downValue, UpValue: &upValue}
 }
 
 func GetPvAdjustRange(totW, ratedPower float64) RangeDO {
@@ -30,8 +32,8 @@ func GetPvAdjustRange(totW, ratedPower float64) RangeDO {
 	}
 
 	return RangeDO{
-		DownValue: -totW,
-		UpValue:   0,
+		DownValue: converter.Float64Prt(-totW),
+		UpValue:   converter.Float64Prt(0),
 	}
 }
 
@@ -47,5 +49,5 @@ func GetChargingPileAdjustRange(totW, ratedPower float64) RangeDO {
 	} else {
 		upValue = ratedPower
 	}
-	return RangeDO{DownValue: downValue, UpValue: upValue}
+	return RangeDO{DownValue: &downValue, UpValue: &upValue}
 }

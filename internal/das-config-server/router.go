@@ -75,6 +75,7 @@ func initRouter(g *gin.Engine) {
 	dataquery.InstallStatisticsRouter(g)
 	dataquery.InstallConventionLoadRouter(g)
 	dataquery.InstallExportDataRouter(g)
+	dataquery.InstallRadioAreaMonitorRouter(g)
 	controller.InstallHistoryOperationRouter(g)
 	//acq服务路由
 	acq.InstallAcqYxRouter(g)

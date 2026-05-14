@@ -52,6 +52,22 @@ func (c *dasGraphClient) GetRunMode(graphId string) (*api.RunModeDTO, error) {
 	}
 	return data, nil
 }
+func (c *dasGraphClient) QueryOutputSwitchByFeederId(feederId string) (*api.NodeDTO, error) {
+	params := url.Values{}
+	params.Set("feederId", feederId)
+	fullURL := fmt.Sprintf("%s/fault/queryOutputSwitchByFeederId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[*api.NodeDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
 
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
 func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {

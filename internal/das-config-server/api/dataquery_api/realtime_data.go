@@ -41,64 +41,64 @@ type RangeDataVO struct {
 	RadioAreaMrid string `json:"radioAreaMrid"`
 
 	// SumUp 总上调能力
-	SumUp float64 `json:"sumUp"`
+	SumUp *float64 `json:"sumUp"`
 
 	// SumDown 总下调能力
-	SumDown float64 `json:"sumDown"`
+	SumDown *float64 `json:"sumDown"`
 
 	// PhotovoltaicUp 光伏上调能力
-	PhotovoltaicUp float64 `json:"photovoltaicUp"`
+	PhotovoltaicUp *float64 `json:"photovoltaicUp"`
 
 	// PhotovoltaicDown 光伏下调能力
-	PhotovoltaicDown float64 `json:"photovoltaicDown"`
+	PhotovoltaicDown *float64 `json:"photovoltaicDown"`
 
 	// Photovoltaic 光伏功率
-	Photovoltaic float64 `json:"photovoltaic"`
+	Photovoltaic *float64 `json:"photovoltaic"`
 
 	// PhotovoltaicRated 光伏额定功率
-	PhotovoltaicRated float64 `json:"photovoltaicRated"`
+	PhotovoltaicRated *float64 `json:"photovoltaicRated"`
 
 	// StorageUp 储能上调能力
-	StorageUp float64 `json:"storageUp"`
+	StorageUp *float64 `json:"storageUp"`
 
 	// StorageDown 储能下调能力
-	StorageDown float64 `json:"storageDown"`
+	StorageDown *float64 `json:"storageDown"`
 
 	// Storage 储能功率
-	Storage float64 `json:"storage"`
+	Storage *float64 `json:"storage"`
 
 	// StorageRated 储能额定功率
-	StorageRated float64 `json:"storageRated"`
+	StorageRated *float64 `json:"storageRated"`
 
 	// Soc 储能SOC
-	Soc float64 `json:"soc"`
+	Soc *float64 `json:"soc"`
 
 	// ChargingUp 充电桩上调能力
-	ChargingUp float64 `json:"chargingUp"`
+	ChargingUp *float64 `json:"chargingUp"`
 
 	// ChargingDown 充电桩下调能力
-	ChargingDown float64 `json:"chargingDown"`
+	ChargingDown *float64 `json:"chargingDown"`
 
 	// Charging 充电桩功率
-	Charging float64 `json:"charging"`
+	Charging *float64 `json:"charging"`
 
 	// WindUp 风电上调能力
-	WindUp float64 `json:"windUp"`
+	WindUp *float64 `json:"windUp"`
 
 	// WindDown 风电下调能力
-	WindDown float64 `json:"windDown"`
+	WindDown *float64 `json:"windDown"`
 
 	// BiogasUp 沼气上调能力
-	BiogasUp float64 `json:"biogasUp"`
+	BiogasUp *float64 `json:"biogasUp"`
 
 	// BiogasDown 沼气下调能力
-	BiogasDown float64 `json:"biogasDown"`
+	BiogasDown *float64 `json:"biogasDown"`
 
 	// LoadUp 可控负荷上调能力
-	LoadUp float64 `json:"loadUp"`
+	LoadUp *float64 `json:"loadUp"`
 
 	// LoadDown 可控负荷下调能力
-	LoadDown float64 `json:"loadDown"`
+	LoadDown *float64 `json:"loadDown"`
 }
 
 // RadioAreaAndTransformerVO 台区与变压器关系

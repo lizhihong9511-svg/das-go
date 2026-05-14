@@ -81,10 +81,10 @@ type PhotovoltaicUserVO struct {
 	ReactiveOutput float64 `json:"reactiveOutput"`
 
 	// 上调节能力
-	UpAdjustment float64 `json:"upAdjustment"`
+	UpAdjustment *float64 `json:"upAdjustment"`
 
 	// 下调节能力
-	DownAdjustment float64 `json:"downAdjustment"`
+	DownAdjustment *float64 `json:"downAdjustment"`
 
 	// 今日发电量
 	TodayPower float64 `json:"todayPower"`
@@ -168,10 +168,10 @@ type EnergyStorageVO struct {
 	DischargePower float64 `json:"dischargePower"`
 
 	// 上调节能力
-	UpAdjustment float64 `json:"upAdjustment"`
+	UpAdjustment *float64 `json:"upAdjustment"`
 
 	// 下调节能力
-	DownAdjustment float64 `json:"downAdjustment"`
+	DownAdjustment *float64 `json:"downAdjustment"`
 
 	// 今日充电量
 	TodayCharge float64 `json:"todayCharge"`
@@ -222,10 +222,10 @@ type EnergyStorageUserVO struct {
 	MonthDischarge float64 `json:"monthDischarge"`
 
 	// 上调节能力
-	UpAdjustment float64 `json:"upAdjustment"`
+	UpAdjustment *float64 `json:"upAdjustment"`
 
 	// 下调节能力
-	DownAdjustment float64 `json:"downAdjustment"`
+	DownAdjustment *float64 `json:"downAdjustment"`
 
 	// 剩余容量SOC
 	Soc float64 `json:"soc"`
@@ -339,10 +339,10 @@ type StorageAdjustmentVO struct {
 	RadioAreaPower float64 `json:"radioAreaPower"`
 
 	// 台区储能上调节能力
-	UpAdjustCapacity float64 `json:"upAdjustCapacity"`
+	UpAdjustCapacity *float64 `json:"upAdjustCapacity"`
 
 	// 台区储能下调节能力
-	DownAdjustCapacity float64 `json:"downAdjustCapacity"`
+	DownAdjustCapacity *float64 `json:"downAdjustCapacity"`
 }
 
 // PhotoRadioLineVo 台区光伏曲线VO

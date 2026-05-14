@@ -337,12 +337,9 @@ func (s *statisticsService) EnergyStorageList(ctx context.Context, regionMrid st
 
 		// 调节能力
 		storageAdjustRange := utils.GetStorageAdjustRange(realOutput, installedCapacity)
-		downAdjustment = storageAdjustRange.DownValue
-		upAdjustment = storageAdjustRange.UpValue
-
 		userVO.InstalledCapacity = installedCapacity
-		userVO.DownAdjustment = downAdjustment
-		userVO.UpAdjustment = upAdjustment
+		userVO.DownAdjustment = storageAdjustRange.DownValue
+		userVO.UpAdjustment = storageAdjustRange.UpValue
 		userVO.RealOutput = realOutput
 		userVO.TodayCharge = todayCharge
 		userVO.TodayDischarge = todayDischarge
@@ -419,14 +416,8 @@ func (s *statisticsService) EnergyStorageList(ctx context.Context, regionMrid st
 	}
 
 	energyStorageVO.UserNums = len(userList)
-
-	if upAdjustmentSum != nil {
-		energyStorageVO.UpAdjustment = *upAdjustmentSum
-	}
-
-	if downAdjustmentSum != nil {
-		energyStorageVO.DownAdjustment = *downAdjustmentSum
-	}
+	energyStorageVO.UpAdjustment = upAdjustmentSum
+	energyStorageVO.DownAdjustment = downAdjustmentSum
 
 	if todayChargeSum != nil {
 		energyStorageVO.TodayCharge = *todayChargeSum
