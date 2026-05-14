@@ -25,6 +25,9 @@ type BalanceConfigRepository interface {
 
 // BalanceControlLogRepository 主动平衡控制记录表
 type BalanceControlLogRepository interface {
+	// GetByID 根据ID查询控制记录
+	GetByID(ctx context.Context, id string) (*api.BalanceControlLog, error)
+
 	// GetByAreaId 根据区域ID和控制类型查询控制记录
 	// assessType: ACTIVE-有功控制, REACTIVE-无功控制
 	GetByAreaId(ctx context.Context, areaId string, assessType enums.AssessTypeEnum) ([]*api.BalanceControlLog, error)
@@ -37,6 +40,9 @@ type BalanceControlLogRepository interface {
 
 	// UpdateControlStatus 更新控制状态（用于超时检测）
 	UpdateControlStatus(ctx context.Context, logId string) error
+
+	// UpdateById 根据ID更新控制记录
+	UpdateById(ctx context.Context, log *api.BalanceControlLog) error
 }
 
 // BalanceInputRepository 控制设定输入表
@@ -155,4 +161,40 @@ type CurrentLbStatusRepository interface {
 
 	// SaveOrUpdateCommon 通用保存或更新
 	SaveOrUpdateCommon(ctx context.Context, currentValue float64, feederID string, response *api.CalculateResponse) error
+}
+
+// DeductionDataRepository 推演数据 Repository 接口
+type DeductionDataRepository interface {
+	// SelectLatestDataByEquipmentIds 根据设备ID列表查询最新实时数据
+	SelectLatestDataByEquipmentIds(ctx context.Context, equipmentIds []string) ([]*api.DeductionData, error)
+}
+
+// SimulationLogRepository 仿真日志 Repository 接口
+type SimulationLogRepository interface {
+	// SaveBatch 批量保存仿真日志
+	SaveBatch(ctx context.Context, logs []*api.SimulationLog) error
+
+	// GetByFeederIdAndMockId 根据馈线ID和模拟ID查询仿真日志列表
+	GetByFeederIdAndMockId(ctx context.Context, feederId string, mockId string) ([]*api.SimulationLog, error)
+
+	// QuerySimulationLogPage 分页查询仿真日志
+	QuerySimulationLogPage(ctx context.Context, pageIndex int, pageSize int, feederId string, mockId string, simulateTime string, equipmentName string, mockType enums.MockTypeEnum) ([]*api.SimulationLog, int64, error)
+
+	// QuerySimulationAssessPage 分页查询仿真评估
+	QuerySimulationAssessPage(ctx context.Context, pageIndex int, pageSize int, feederId string, mockId string, simulateTime string, equipmentName string, mockType enums.MockTypeEnum) ([]*api.SimulationLog, int64, error)
+
+	// QueryStatisticsLog 查询统计日志列表（用于Service层统计）
+	QueryStatisticsLog(ctx context.Context, feederId string, mockId string, simulateTime string, mockType enums.MockTypeEnum) ([]*api.SimulationLog, error)
+
+	// GetLastLog 查询指定馈线的最新仿真日志
+	GetLastLog(ctx context.Context, feederId string) (*api.SimulationLog, error)
+
+	// GetSimulationLogList 根据条件查询仿真日志列表
+	GetSimulationLogList(ctx context.Context, feederId string, simulateTime string, mockType enums.MockTypeEnum) ([]*api.SimulationLog, error)
+}
+
+// FeederImpedanceRepository 馈线阻抗 Repository 接口
+type FeederImpedanceRepository interface {
+	// SelectAll 查询所有馈线阻抗
+	SelectAll(ctx context.Context) ([]*api.FeederImpedance, error)
 }

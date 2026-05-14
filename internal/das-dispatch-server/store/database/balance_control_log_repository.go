@@ -2,6 +2,10 @@ package database
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"gorm.io/gorm"
@@ -9,10 +13,11 @@ import (
 
 type BalanceControlLogRepository struct {
 	db *gorm.DB
+	ds *datastore
 }
 
 func NewBalanceControlLogRepository(ds *datastore) *BalanceControlLogRepository {
-	return &BalanceControlLogRepository{db: ds.db}
+	return &BalanceControlLogRepository{db: ds.db, ds: ds}
 }
 
 func (repo *BalanceControlLogRepository) GetByAreaId(ctx context.Context, areaId string, assessType enums.AssessTypeEnum) ([]*api.BalanceControlLog, error) {
@@ -77,12 +82,60 @@ func (repo *BalanceControlLogRepository) UpdateControlStatus(ctx context.Context
 		return nil
 	}
 
-	// TODO: 从Redis获取执行结果
-	// key := fmt.Sprintf("YT:LOG:RESULT:%s:%s", controlLog.ID, controlLog.ControlID)
-	// resultStr := redisUtil.Get(key)
-	// 简化实现：暂时直接设置为超时
-	controlLog.ControlStatus = enums.ControlStatusTimeOut
+	// 从Redis获取执行结果
+	key := fmt.Sprintf("t_tmp_config_peiwang_result:%s:%s", controlLog.ID, controlLog.ControlID)
+	resultStr, err := repo.getRedisValue(ctx, key)
+	if err != nil || resultStr == "" {
+		// Redis中没有结果，设置为超时
+		controlLog.ControlStatus = enums.ControlStatusTimeOut
+	} else {
+		// 解析结果
+		var tmpPWResult api.TmpPWResult
+		if err := json.Unmarshal([]byte(resultStr), &tmpPWResult); err != nil {
+			controlLog.ControlStatus = enums.ControlStatusTimeOut
+		} else {
+			if tmpPWResult.Result == 1 {
+				// 成功
+				controlLog.ControlStatus = enums.ControlStatusSuccess
+				controlLog.ReceiveTime = timeFromTimestamp(tmpPWResult.Time)
+			} else {
+				// 失败
+				controlLog.ControlStatus = enums.ControlStatusFail
+				controlLog.ReceiveTime = timeFromTimestamp(tmpPWResult.Time)
+				controlLog.Reason = tmpPWResult.Reason
+			}
+		}
+	}
 
 	// 更新记录
 	return repo.db.WithContext(ctx).Save(&controlLog).Error
+}
+
+// getRedisValue 从Redis获取值
+func (repo *BalanceControlLogRepository) getRedisValue(ctx context.Context, key string) (string, error) {
+	if repo.ds == nil || repo.ds.redisClient == nil || repo.ds.redisClient.Client == nil {
+		return "", fmt.Errorf("redis客户端未初始化")
+	}
+	return repo.ds.redisClient.Client.Get(ctx, key).Result()
+}
+
+// timeFromTimestamp 将时间戳转换为time.Time指针
+func timeFromTimestamp(ts int64) *time.Time {
+	t := time.Unix(ts, 0)
+	return &t
+}
+
+// GetByID 根据ID查询控制记录
+func (repo *BalanceControlLogRepository) GetByID(ctx context.Context, id string) (*api.BalanceControlLog, error) {
+	var controlLog api.BalanceControlLog
+	err := repo.db.WithContext(ctx).Where("id = ?", id).First(&controlLog).Error
+	if err != nil {
+		return nil, err
+	}
+	return &controlLog, nil
+}
+
+// UpdateById 根据ID更新控制记录
+func (repo *BalanceControlLogRepository) UpdateById(ctx context.Context, log *api.BalanceControlLog) error {
+	return repo.db.WithContext(ctx).Save(log).Error
 }

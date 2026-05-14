@@ -17,6 +17,7 @@ func InstallLineBalanceRouter(router *gin.Engine) {
 	g := router.Group("/lineBalance")
 	ctrl := newLineBalanceController(service.NewService().LineBalanceService())
 	g.POST("/mockLineBalance", ctrl.MockLineBalance)
+	g.POST("/mockLineBalancePlus", ctrl.MockLineBalancePlus)
 	g.GET("/getLineLastParam", ctrl.GetLineLastParam)
 }
 
@@ -42,6 +43,31 @@ func (c *LineBalanceController) MockLineBalance(ctx *gin.Context) {
 	}
 
 	result, err := c.lineBalanceService.MockLineBalance(ctx, &vo)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
+	response.OkWithData(ctx, result)
+}
+
+// MockLineBalancePlus godoc
+// @Summary     模拟馈线主动平衡调试Plus
+// @Description 模拟馈线主动平衡调试Plus
+// @Tags        馈线主动平衡
+// @Accept      json
+// @Produce     json
+// @Param       vo body api.MockPowerVO true "模拟功率注入参数"
+// @Success     200 {object} response.ApiResult{data=boolean} "调试成功"
+// @Router      /lineBalance/mockLineBalancePlus [post]
+func (c *LineBalanceController) MockLineBalancePlus(ctx *gin.Context) {
+	var vo api.MockPowerVO
+	if err := ctx.ShouldBindJSON(&vo); err != nil {
+		response.FailWithMessage(ctx, 400, "参数绑定失败")
+		return
+	}
+
+	result, err := c.lineBalanceService.MockLineBalancePlus(ctx, &vo)
 	if err != nil {
 		response.Fail(ctx, err)
 		return

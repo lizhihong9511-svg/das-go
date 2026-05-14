@@ -63,6 +63,11 @@ func run(opts *options.Options) app.RunFunc {
 		}
 		store.SetClient(storeIns)
 
+		// Redis客户端设置到store层（供Repository使用）
+		if service.GetGlobalRedisClient() != nil {
+			storeIns.SetRedisClient(service.GetGlobalRedisClient())
+		}
+
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
 		err = sky.New(&sky.Options{
@@ -93,7 +98,14 @@ func run(opts *options.Options) app.RunFunc {
 		if err != nil {
 			return err
 		}
-
+		
+		// 设置模拟数据来源配置
+		service.SetSimulationIsDB(opts.SimulationIsDB)
+		// 设置是否仅启用储能配置
+		service.SetOnlyStorageEnable(opts.OnlyStorageEnable)
+		// 设置潮流计算服务地址
+		service.SetCalcUrl(opts.CalcUrl)
+		
 		return Run(cfg)
 	}
 }

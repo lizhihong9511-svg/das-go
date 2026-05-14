@@ -337,6 +337,131 @@ func (t *SensitivityLineBalanceTask) clearMock() {
 	t.currentLine.Delete("current")
 }
 
+// CalcLinePFunc 计算线路 P 的函数类型
+// 方法作用：根据线路平衡管理请求和计算响应，计算线路的调节功率
+// 必要性：用于模拟平衡时注入不同的计算逻辑（电压/电流/交换功率）
+type CalcLinePFunc func(ctx context.Context, req api.LineBalanceManageReq, response *api.CalculateResponse)
+
+// MockBalance 模拟进行平衡处理
+// 方法作用：根据前端传入的模拟参数执行平衡调度
+// 必要性：用于模拟调试平衡算法，不实际下发控制命令
+func (t *SensitivityLineBalanceTask) MockBalance(ctx context.Context, mockLineBalanceVO *api.MockLineBalanceVO, balanceDto *api.BalanceDto, dataType enums.DataType, calcLinePFunc CalcLinePFunc) *api.BalanceManageVO {
+	toBalanceSwitch := mockLineBalanceVO.EquipmentStatusVOs
+	response := api.NewCalculateResponse()
+	lineBalanceManageReq := api.LineBalanceManageReq{}
+
+	// 当前时间
+	now := balanceDto.Now
+	if now == nil {
+		n := time.Now()
+		now = &n
+	}
+	lineBalanceManageReq.Now = *now
+	lineId := mockLineBalanceVO.LineId
+	t.currentLine.Store("current", lineId)
+	lineBalanceManageReq.BalanceDto = balanceDto
+	lineBalanceManageReq.LineId = lineId
+	response.SwitchEquipmentStatusList = toBalanceSwitch
+	response.BalanceConfig = mockLineBalanceVO.BalanceConfig
+	response.Type = mockLineBalanceVO.IdentifyType
+	response.Value = float64(mockLineBalanceVO.MockValue)
+
+	// 计算线路不重过载的ΔI，ΔP;电压合格率等
+	calcLinePFunc(ctx, lineBalanceManageReq, response)
+	if response.PassFlag || response.ToNext {
+		balanceManageVO := &api.BalanceManageVO{
+			BreakUp: true,
+		}
+		return balanceManageVO
+	}
+
+	balanceManager := t.genBalanceManager(lineId, *now, enums.BalanceStatusNoBalance, dataType)
+
+	switchEquipmentStatusList := response.SwitchEquipmentStatusList
+	if len(switchEquipmentStatusList) > 0 {
+		switchEquipmentStatuses := t.genSwitchEquipmentStatus(switchEquipmentStatusList, *now, balanceManager.ID, dataType)
+		response.SwitchEquipmentStatuses = switchEquipmentStatuses
+		err := t.switchEquipmentStatusService.SaveOrUpdateBatch(ctx, switchEquipmentStatuses)
+		if err != nil {
+			log.Printf("保存开关设备状态失败: %v", err)
+		}
+	}
+
+	input := t.genInput(response, balanceManager)
+	err := t.balanceInputRepo.SaveOrUpdateBatch(ctx, []*api.BalanceInput{input})
+	if err != nil {
+		log.Printf("保存输入记录失败: %v", err)
+	}
+
+	var balanceManageVO *api.BalanceManageVO
+	if mockLineBalanceVO.IdentifyType == enums.IdentifyVoltageQualified || mockLineBalanceVO.IdentifyType == enums.IdentifyLineNotOverload {
+		balanceManageVO = response.BalanceManageVO
+		if balanceManageVO == nil || response.ToNext {
+			return nil
+		}
+		balanceManageVO.BalanceManager = balanceManager
+		t.handleBalanceManageVO(ctx, balanceManageVO, true)
+	} else {
+		balanceManageVO = t.toBalance(ctx, response, balanceManager, true)
+	}
+
+	balanceManageVO.BalanceInput = input
+	err = t.saveThisManage(ctx, balanceManageVO, response)
+	if err != nil {
+		log.Printf("保存管理记录失败: %v", err)
+	}
+	t.saveControlAndSendCmd(ctx, balanceManageVO)
+
+	balanceConfigs, _ := t.balanceConfigService.SpecialHandleConfig(ctx, lineId)
+	t.buQuanInput(ctx, balanceConfigs, lineId, map[enums.IdentifyTypeEnum]bool{response.Type: true}, balanceManager.ID, nil)
+
+	return balanceManageVO
+}
+
+// buQuanInput 补全Input，相当于补丁代码
+func (t *SensitivityLineBalanceTask) buQuanInput(ctx context.Context, list []*api.BalanceConfig, lineId string, hasGenInputTypes map[enums.IdentifyTypeEnum]bool, manageId string, historyLastManager *api.BalanceManager) {
+	buDingInputs := make([]*api.BalanceInput, 0)
+
+	for _, balanceConfig := range list {
+		if balanceConfig.Identifier.Key == "" {
+			continue
+		}
+		// 排除已经调节的
+		if hasGenInputTypes[balanceConfig.Identifier] {
+			continue
+		}
+
+		// 此处打一个补丁 todo,后续删除
+		// 按优先级进行执行，执行了一个就跳出。下面要调的等待前面调的
+		vo := &api.BalanceInput{
+			ID:              utils.GenerateUUID(),
+			ControlManageID: manageId,
+			Identifier:      balanceConfig.Identifier,
+			PriorityLevel:   balanceConfig.PriorityLevel,
+			LimitCondition:  balanceConfig.LimitCondition,
+			LimitValue:      balanceConfig.LimitValue,
+			LimitUnit:       balanceConfig.LimitUnit,
+		}
+
+		expression := fmt.Sprintf("0 %s %f", balanceConfig.LimitCondition.Symbol(), balanceConfig.LimitValue)
+
+		if utils.ExpressionBoolEval(expression) {
+			vo.ControlValue = 0.0
+			vo.RealValue = 0.0
+		} else {
+			vo.ControlValue = 0.0
+			vo.RealValue = 100.0
+		}
+
+		buDingInputs = append(buDingInputs, vo)
+	}
+
+	err := t.balanceInputRepo.SaveOrUpdateBatch(ctx, buDingInputs)
+	if err != nil {
+		log.Printf("补全Input保存失败: %v", err)
+	}
+}
+
 // closeStorageWhenInBalance 当发生重过载情况时，调控完成后，关闭储能的充放电
 // 防止一次性储能充(放)完，后续不平衡就无法调控了
 func (t *SensitivityLineBalanceTask) closeStorageWhenInBalance(ctx context.Context, lineId string, now time.Time) {
@@ -1670,31 +1795,147 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityOverload(ctx conte
 // 方法作用：根据灵敏度矩阵计算各节点的灵敏度系数并排序（重过载场景）
 // 必要性：确定功率调节的优先级
 func (t *SensitivityLineBalanceTask) handleSensitivityFunOfOverload(balanceNodeList []*api.SensitivityBalanceNode, generatrixId2No map[string]int, noOfSwitch int, balanceDispatchType enums.BalanceDispatchType, sensitivityArray [][]float64, switchMrid string) []*api.SensitivityBalanceNode {
-	if len(balanceNodeList) == 0 || len(sensitivityArray) == 0 {
-		return balanceNodeList
-	}
+	newNodes := make([]*api.SensitivityBalanceNode, 0)
 
-	// 为每个节点计算灵敏度系数
 	for _, node := range balanceNodeList {
-		// 获取节点对应的编号
-		nodeNo := generatrixId2No[node.CourtsId]
-		if nodeNo == 0 || nodeNo > len(sensitivityArray) {
+		no := generatrixId2No[node.RelatedSwitchId]
+		if no == 0 {
+			log.Printf("平衡节点关联的开关:[%s]对应的灵敏度编号为空，退出生成平衡节点", node.RelatedSwitchId)
 			continue
 		}
+		if no < 0 || no >= len(sensitivityArray) || noOfSwitch < 0 || noOfSwitch >= len(sensitivityArray[no]) {
+			continue
+		}
+		k := sensitivityArray[no][noOfSwitch]
 
-		// 获取灵敏度系数（重过载场景使用电流灵敏度）
-		if noOfSwitch > 0 && noOfSwitch <= len(sensitivityArray[nodeNo-1]) {
-			sensitivity := sensitivityArray[nodeNo-1][noOfSwitch-1]
-			node.Sensitivity = sensitivity
+		if k == 0 {
+			continue
+		}
+		node.K = math.Abs(k)
+
+		if balanceDispatchType == enums.BalanceDispatchToUp {
+			rangeVO := node.RangeVO
+			if rangeVO != nil {
+				node.GenMaxEffect = math.Ceil(math.Abs(rangeVO.UpValue * k))
+			}
+		} else {
+			rangeVO := node.RangeVO
+			if rangeVO != nil {
+				node.GenMaxEffect = math.Ceil(math.Abs(rangeVO.DownValue * k))
+			}
+		}
+		newNodes = append(newNodes, node)
+	}
+
+	if len(newNodes) == 0 {
+		return newNodes
+	}
+
+	// 此处必须保证一个台区对应一个node
+	rawCourstId2BalanceNode := make(map[string]*api.SensitivityBalanceNode)
+	for _, node := range newNodes {
+		if _, exists := rawCourstId2BalanceNode[node.CourtsId]; !exists {
+			rawCourstId2BalanceNode[node.CourtsId] = node
 		}
 	}
 
-	// 根据灵敏度排序（灵敏度高的优先）
-	sort.Slice(balanceNodeList, func(i, j int) bool {
-		return math.Abs(balanceNodeList[i].Sensitivity) > math.Abs(balanceNodeList[j].Sensitivity)
-	})
+	// 先获取台区id
+	zoneIdSet := make(map[string]bool)
+	for _, node := range newNodes {
+		zoneIdSet[node.CourtsId] = true
+	}
 
-	return balanceNodeList
+	orderNearestZoneIdList := t.getOrderNearestZoneIdList(zoneIdSet, enums.STORAGE, switchMrid)
+
+	res := make([]*api.SensitivityBalanceNode, 0, len(rawCourstId2BalanceNode))
+	notMeet := make([]*api.SensitivityBalanceNode, 0)
+
+	// 按照topo按照距离给出的台区id进行对节点进行排序
+	for _, zoneId := range orderNearestZoneIdList {
+		if node, ok := rawCourstId2BalanceNode[zoneId]; ok {
+			res = append(res, node)
+		}
+	}
+	// 对未在topo给出的台区，重新拼接在结果后面
+	for _, node := range rawCourstId2BalanceNode {
+		if !containIn(orderNearestZoneIdList, node.CourtsId) {
+			notMeet = append(notMeet, node)
+		}
+	}
+	res = append(res, notMeet...)
+	return res
+}
+
+// getOrderNearestZoneIdList 获取按拓扑距离排序的台区列表
+// 方法作用：根据拓扑关系获取距离最近的台区顺序
+// 必要性：确定功率调节的优先级
+func (t *SensitivityLineBalanceTask) getOrderNearestZoneIdList(zoneIdSet map[string]bool, equipmentType enums.EquipmentTypeEnum, switchMrid string) []string {
+	value, ok := t.currentLine.Load("current")
+	if !ok {
+		return make([]string, 0)
+	}
+	lineId, ok := value.(string)
+	if !ok || lineId == "" {
+		return make([]string, 0)
+	}
+
+	radioAreaAndTransformerList := t.getRadioAreaAndTransformer(lineId, equipmentType)
+	if len(radioAreaAndTransformerList) == 0 {
+		log.Printf("获取的%s台区列表为空：%s", equipmentType, lineId)
+		return make([]string, 0)
+	}
+
+	transformerId2RadioArea := make(map[string]string)
+	for _, vo := range radioAreaAndTransformerList {
+		if !zoneIdSet[vo.RadioAreaMrid] {
+			continue
+		}
+		for _, transformerId := range vo.TransformerIds {
+			transformerId2RadioArea[transformerId] = vo.RadioAreaMrid
+			break
+		}
+	}
+
+	if len(transformerId2RadioArea) == 0 {
+		log.Printf("满足台区%s的列表为空，馈线%s", equipmentType, lineId)
+		return make([]string, 0)
+	}
+
+	transformerIds := make([]string, 0, len(transformerId2RadioArea))
+	for id := range transformerId2RadioArea {
+		transformerIds = append(transformerIds, id)
+	}
+
+	ctx := context.Background()
+	balanceRespDTOS, err := t.balanceService.OrderNearestTransformerList(ctx, switchMrid, transformerIds)
+	if err != nil {
+		log.Printf("调用topo获取变压器失败: %v", err)
+		return make([]string, 0)
+	}
+
+	res := make([]string, 0, len(balanceRespDTOS))
+	for _, dto := range balanceRespDTOS {
+		if dto == nil || dto.TransformerNodeDTO == nil {
+			continue
+		}
+		transformerId := dto.TransformerNodeDTO.Mrid
+		zoneId := transformerId2RadioArea[transformerId]
+		if zoneId != "" {
+			res = append(res, zoneId)
+		}
+	}
+
+	return res
+}
+
+// containIn 检查字符串是否在切片中
+func containIn(list []string, val string) bool {
+	for _, v := range list {
+		if v == val {
+			return true
+		}
+	}
+	return false
 }
 
 // getSensitivityByGraphId 根据图形ID获取灵敏度
@@ -2060,8 +2301,7 @@ func (t *SensitivityLineBalanceTask) toBalance(ctx context.Context, calculate *a
 
 // onlyStorageEnable 是否仅启用储能
 func (t *SensitivityLineBalanceTask) onlyStorageEnable() bool {
-	// TODO: 从配置读取是否仅启用储能
-	return false
+	return GetOnlyStorageEnable()
 }
 
 // toBalanceUseEnergyStorage 使用储能进行主动平衡
@@ -2532,6 +2772,7 @@ var _ LineBalanceTask = (*SensitivityLineBalanceTask)(nil)
 type LineBalanceTask interface {
 	TaskCalcLine(ctx context.Context, lineId string, needCalc bool) (*api.LineBalanceParamVo, error)
 	LineBalance() error
+	MockBalance(ctx context.Context, mockLineBalanceVO *api.MockLineBalanceVO, balanceDto *api.BalanceDto, dataType enums.DataType, calcLinePFunc CalcLinePFunc) *api.BalanceManageVO
 }
 
 // fromSwitchEquipmentVO 从SwitchEquipmentVO创建SwitchEquipmentStatusVO

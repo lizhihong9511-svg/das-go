@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/db"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"gorm.io/gorm"
 	"sync"
 
@@ -16,8 +17,14 @@ import (
 
 // 定义一个存储层的实现 使用的是关系型数据库
 type datastore struct {
-	db *gorm.DB
+	db          *gorm.DB
+	redisClient *redis.Redis
 	// 这里可以包含多rdb数据库实例
+}
+
+// SetRedisClient 设置Redis客户端
+func (ds *datastore) SetRedisClient(client *redis.Redis) {
+	ds.redisClient = client
 }
 
 func (ds *datastore) Close() error {
@@ -69,7 +76,7 @@ func GetRDSFactory(opts *genericoptions.MySQLOptions) (store.Factory, error) {
 			log.Errorf("数据库自动迁移错误: %v", migrateErr)
 		}
 
-		rdsFactory = &datastore{dbIns}
+		rdsFactory = &datastore{db: dbIns}
 	})
 
 	if rdsFactory == nil || err != nil {
@@ -119,4 +126,19 @@ func (ds *datastore) SwitchEquipmentStatusRepository() store.SwitchEquipmentStat
 // CurrentLbStatusRepository 实现store.go中 Factory 接口
 func (ds *datastore) CurrentLbStatusRepository() store.CurrentLbStatusRepository {
 	return NewCurrentLbStatusRepository(ds)
+}
+
+// DeductionDataRepository 实现store.go中 Factory 接口
+func (ds *datastore) DeductionDataRepository() store.DeductionDataRepository {
+	return NewDeductionDataRepository(ds)
+}
+
+// SimulationLogRepository 实现store.go中 Factory 接口
+func (ds *datastore) SimulationLogRepository() store.SimulationLogRepository {
+	return NewSimulationLogRepository(ds)
+}
+
+// FeederImpedanceRepository 实现store.go中 Factory 接口
+func (ds *datastore) FeederImpedanceRepository() store.FeederImpedanceRepository {
+	return NewFeederImpedanceRepository(ds)
 }

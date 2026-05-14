@@ -51,6 +51,12 @@ type Options struct {
 	RocketMQOptions         *rocketmqx.RocketMQOptions             `json:"rocketmq" mapstructure:"rocketmq"`
 	MQTTOptions             *genericoptions.MQTTOptions            `json:"mqtt" mapstructure:"mqtt"`
 	ScheduledTaskOptions    *ScheduledTaskOptions                  `json:"scheduled-task" mapstructure:"scheduled-task"`
+	// SimulationIsDB 模拟数据来源：true=DB, false=Redis
+	SimulationIsDB bool `json:"simulation-is-db" mapstructure:"simulation-is-db"`
+	// OnlyStorageEnable 是否仅启用储能进行主动平衡
+	OnlyStorageEnable bool `json:"balance-line-only-storage-enable" mapstructure:"balance-line-only-storage-enable"`
+	// CalcUrl 潮流计算服务地址
+	CalcUrl string `json:"calc-url" mapstructure:"calc-url"`
 }
 
 // NewOptions creates a new Options object with default parameters.
@@ -67,6 +73,7 @@ func NewOptions() *Options {
 		RocketMQOptions:         rocketmqx.NewRocketMQOptions(),
 		MQTTOptions:             genericoptions.NewMQTTOptions(),
 		ScheduledTaskOptions:    NewScheduledTaskOptions(),
+		OnlyStorageEnable:       true,
 	}
 
 	return &o

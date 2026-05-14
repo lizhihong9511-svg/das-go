@@ -22,6 +22,47 @@ func SetGlobalRedisClient(cli *redis.Redis) {
 	globalRedisClient = cli
 }
 
+// GetGlobalRedisClient 获取全局Redis客户端
+func GetGlobalRedisClient() *redis.Redis {
+	return globalRedisClient
+}
+
+var simulationIsDB bool
+
+// SetSimulationIsDB 设置模拟数据来源（由app.go调用）
+func SetSimulationIsDB(v bool) {
+	simulationIsDB = v
+}
+
+// GetSimulationIsDB 获取模拟数据来源配置
+func GetSimulationIsDB() bool {
+	return simulationIsDB
+}
+
+var onlyStorageEnable bool
+
+// SetOnlyStorageEnable 设置是否仅启用储能
+func SetOnlyStorageEnable(v bool) {
+	onlyStorageEnable = v
+}
+
+// GetOnlyStorageEnable 获取是否仅启用储能配置
+func GetOnlyStorageEnable() bool {
+	return onlyStorageEnable
+}
+
+var calcUrl string
+
+// SetCalcUrl 设置潮流计算服务地址
+func SetCalcUrl(v string) {
+	calcUrl = v
+}
+
+// GetCalcUrl 获取潮流计算服务地址
+func GetCalcUrl() string {
+	return calcUrl
+}
+
 type Service struct {
 	store       store.Factory
 	mqClient    *rocketmqclient.Client // 消息队列客户端
@@ -68,6 +109,20 @@ func (s *Service) ControlAssessService() ControlAssessService {
 	return newControlAssessService(s.store.BalanceControlLogRepository())
 }
 
+// BalanceControlLogService 创建平衡控制日志服务
+func (s *Service) BalanceControlLogService() BalanceControlLogService {
+	return newBalanceControlLogService(s.store.BalanceControlLogRepository())
+}
+
+// SimulationLogService 创建仿真日志服务
+func (s *Service) SimulationLogService() SimulationLogService {
+	return newSimulationLogService(
+		s.store.SimulationLogRepository(),
+		NewYfkAdapterService(),
+		NewCalculationService(s.store.FeederImpedanceRepository()),
+	)
+}
+
 // ReactivePowerControlService 创建无功控制服务
 func (s *Service) ReactivePowerControlService() ReactivePowerControlService {
 	return newReactivePowerControlService()
@@ -88,6 +143,9 @@ func (s *Service) LineBalanceService() LineBalanceService {
 		NewYfkAdapterService(),
 		s.redisClient,
 		s.store.BalanceOutputRepository(),
+		s.store.DeductionDataRepository(),
+		s.store.SimulationLogRepository(),
+		NewCalculationService(s.store.FeederImpedanceRepository()),
 	)
 }
 
@@ -126,6 +184,8 @@ func (s *Service) SensitivityService() SensitivityService {
 type BalanceService interface {
 	// QueryRelatedSwitchByTransformerId 根据变压器ID查询关联的开关
 	QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) (*api.SwitchDTO, error)
+	// OrderNearestTransformerList 获取按距离排序的变压器列表
+	OrderNearestTransformerList(ctx context.Context, switchMrid string, transformerIds []string) ([]*api.BalanceRespDTO, error)
 }
 
 // BalanceService 创建平衡服务

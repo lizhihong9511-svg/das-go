@@ -1,5 +1,7 @@
 package api
 
+import "time"
+
 // BaseEquipmentTypeDto 基础设备类型DTO
 type BaseEquipmentTypeDto struct {
 	Id                   int         `json:"id"`
@@ -165,6 +167,48 @@ type Equipment struct {
 	EquipmentType int    `json:"equipmentType"`
 }
 
+// DeductionData 推演实时数据（对应Java的DeductionData，表 t_deduction_data）
+type DeductionData struct {
+	// ID 主键
+	ID string `json:"id" gorm:"column:id"`
+	// Mrid 采集点唯一标识
+	Mrid string `json:"mrid" gorm:"column:mrid"`
+	// AttrName 采集点别名
+	AttrName string `json:"attrName" gorm:"column:attr_name"`
+	// Description 采集点描述
+	Description string `json:"description" gorm:"column:description"`
+	// Value 采集点值
+	Value *float64 `json:"value" gorm:"column:value"`
+	// CalcValue 计算值
+	CalcValue *float64 `json:"calcValue" gorm:"column:calc_value"`
+	// Quality 质量码
+	Quality int `json:"quality" gorm:"column:quality"`
+	// ValueSource 数据来源（0:采集数据 1:计算补全数据 2:坏数据标识数据）
+	ValueSource int `json:"valueSource" gorm:"column:value_source"`
+	// CreateTime 数据时间
+	CreateTime time.Time `json:"createTime" gorm:"column:create_time"`
+	// EquipmentMrid 设备mrid
+	EquipmentMrid string `json:"equipmentMrid" gorm:"column:equipment_mrid"`
+}
+
+// EquipmentRatedCurrent 设备额定电流（对应Java的EquipmentRatedCurrent）
+type EquipmentRatedCurrent struct {
+	// EquipmentMrid 设备mrid
+	EquipmentMrid string `json:"equipmentMrid"`
+	// RatedVoltage 额定电压
+	RatedVoltage *string `json:"ratedVoltage"`
+	// RatedCurrent 额定电流
+	RatedCurrent *string `json:"ratedCurrent"`
+}
+
+// SwitchQueryVO 开关查询VO（对应Java的SwitchQueryVO）
+type SwitchQueryVO struct {
+	// FeederMrid 馈线ID
+	FeederMrid string `json:"feederMrid"`
+	// FilterSecondEmpty 是否过滤二次设备为空
+	FilterSecondEmpty bool `json:"filterSecondEmpty"`
+}
+
 // BaseRadioArea 基础台区信息（对应Java的BaseRadioArea）
 type BaseRadioArea struct {
 	Mrid          string `json:"mrid"`
@@ -203,6 +247,11 @@ type SwitchDTO struct {
 	IsNormalOpen *bool `json:"isNormalOpen"`
 	// 所属馈线Id
 	EquipmentBelongtoFeederId string `json:"equipmentBelongtoFeederId"`
+}
+
+// BalanceRespDTO 平衡响应DTO（对应Java的BalanceRespDTO）
+type BalanceRespDTO struct {
+	TransformerNodeDTO *NodeDTO `json:"transformerNodeDTO"`
 }
 
 // TreeNodeDTO 树节点DTO（对应Java的TreeNodeDTO）
