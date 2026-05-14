@@ -150,3 +150,15 @@ scheduled-tasks:
     start-date: "2024-04-18"    # 分表基准日期
     interval-days: 3            # 每3天一张表
     range-years: 3              # 提前维护3年的表
+# 发送请求客户端配置
+# 部署到生产环境建议使用**服务名+内部端口**作为地址
+client:
+  debug: true
+  # 服务间鉴权(key和secret在"用户中心-客户端管理"菜单获取)
+  authority:
+    app-id: 5fb1d52b4701d658cb2465fe
+    app-secret: 02f545494f7f46b985a844ed5bf71ee0
+  # 配网图形服务
+  das-graph:
+    http:
+      base-path: ${DAS_GRAPH_URL:http://192.168.59.160:10800}

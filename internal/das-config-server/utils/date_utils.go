@@ -328,3 +328,30 @@ const (
 	// NORM_DATE_PATTERN 标准日期格式
 	NORM_DATE_PATTERN = "2006-01-02"
 )
+
+// GetFirstDayOfMonth 获取当月第一天（00:00:00）
+// 返回: 格式为"yyyy-MM-dd HH:mm:ss"的字符串
+func GetFirstDayOfMonth() string {
+	// 获取当前时间
+	now := time.Now()
+
+	// 获取当前月的第一天
+	firstDay := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)
+
+	// 格式化为字符串
+	return firstDay.Format(NORM_DATETIME_PATTERN)
+}
+
+// GetLastDayOfMonth 获取当月最后一天（23:59:59）
+// 返回: 格式为"yyyy-MM-dd HH:mm:ss"的字符串
+func GetLastDayOfMonth() string {
+	// 获取当前时间
+	now := time.Now()
+
+	// 获取下个月的第一天，然后减去1秒得到当前月的最后一天
+	nextMonth := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.Local)
+	lastDay := nextMonth.Add(-1 * time.Second)
+
+	// 格式化为字符串
+	return lastDay.Format(NORM_DATETIME_PATTERN)
+}

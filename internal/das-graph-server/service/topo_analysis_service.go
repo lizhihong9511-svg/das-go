@@ -27,6 +27,7 @@ type TopoAnalysisService interface {
 	GetPowerSupplyRangeColor(ctx context.Context, graphId string, stationId string) ([]*api.NodeDTO, error)
 	QueryOutputSwitchByFeeder(ctx context.Context, feederId string) (*api.NodeDTO, error)
 	GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error)
+	QueryAllOutputSwitchBusbarSectionPairMap(ctx context.Context) (*api.OutputSwitchBusbarSectionPair, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -34,8 +35,33 @@ type topoAnalysisService struct {
 	srv *Service
 }
 
+func (t *topoAnalysisService) QueryAllOutputSwitchBusbarSectionPairMap(ctx context.Context) (*api.OutputSwitchBusbarSectionPair, error) {
+	_ = ctx
+	query := "MATCH (n:Switch{type:'Breaker',PSRType:'PD_30500000'})-[:Connect]->(:ConnectivityNode)-[:Connect]->(m:BusbarSection) \n" +
+		" WHERE n.EquipmentContainer STARTS WITH 'PD_30000000_' AND m.EquipmentContainer STARTS WITH 'PD_30000000_' RETURN n,m"
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var outputSwitchBusbarSectionPair = &api.OutputSwitchBusbarSectionPair{
+		Relationship: make(map[string]string),
+		Nodes:        make(map[string]*api.NodeDTO),
+	}
+	for result.Next() {
+		record := result.Record()
+		nNodeValue, _ := record.Get("n")
+		mNodeValue, _ := record.Get("m")
+		n, _ := convertToGraphNode(nNodeValue)
+		m, _ := convertToGraphNode(mNodeValue)
+		outputSwitchBusbarSectionPair.Relationship[n.ID] = m.ID
+		outputSwitchBusbarSectionPair.Nodes[n.ID] = &api.NodeDTO{ID: n.ID, Name: n.Name, Type: n.Type}
+		outputSwitchBusbarSectionPair.Nodes[m.ID] = &api.NodeDTO{ID: m.ID, Name: m.Name, Type: m.Type}
+	}
+	return outputSwitchBusbarSectionPair, nil
+}
+
 // NewTopoAnalysisService 创建拓扑分析服务实例
-func newTopoAnalysisService(srv *Service) *topoAnalysisService {
+func newTopoAnalysisService(srv *Service) TopoAnalysisService {
 	return &topoAnalysisService{srv: srv}
 }
 func getStringValue(val interface{}, exists bool) string {

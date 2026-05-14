@@ -57,3 +57,8 @@ type LinePowerSupply struct {
 	// Status 设备状态
 	Status []int `json:"status"`
 }
+
+type OutputSwitchBusbarSectionPair struct {
+	Relationship map[string]string   `json:"relationship"`
+	Nodes        map[string]*NodeDTO `json:"nodes"`
+}

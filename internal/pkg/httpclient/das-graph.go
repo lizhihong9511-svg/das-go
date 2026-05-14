@@ -11,4 +11,5 @@ type DasGraphClient interface {
 type TopoAnalysisService interface {
 	GetRunMode(graphId string) (*api.RunModeDTO, error)
 	QueryOutputSwitchByFeederId(feederId string) (*api.NodeDTO, error)
+	QueryAllOutputSwitchBusbarSectionPairMap() (*api.OutputSwitchBusbarSectionPair, error)
 }
