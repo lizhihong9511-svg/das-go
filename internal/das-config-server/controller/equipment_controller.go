@@ -21,6 +21,7 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.POST("/updateEquipment", equipmentCtrl.UpdateEquipment)
 	g.POST("/pageOne", equipmentCtrl.PageOne)
 	g.POST("/pageSecond", equipmentCtrl.PageSecond)
+	g.GET("/getChildren", equipmentCtrl.GetChildren)
 }
 
 type EquipmentController struct {
@@ -151,4 +152,31 @@ func (ctrl *EquipmentController) UpdateEquipment(c *gin.Context) {
 		core.WriteResponse(c, err, nil)
 	}
 	core.WriteResponse(c, nil, res)
+}
+
+// GetChildren godoc
+// @Summary      查询子设备列表
+// @Description  根据父设备MRID和厂站MRID查询子设备列表（排除object_case和ledger_case字段）
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param       stationMrid query    string  true  "厂站MRID"
+// @param       mrid query    string  true  "父设备MRID"
+// @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
+// @Router       /equipment/getChildren [get]
+func (ctrl *EquipmentController) GetChildren(c *gin.Context) {
+	stationMrid := c.Query("stationMrid")
+	mrid := c.Query("mrid")
+
+	if stationMrid == "" || mrid == "" {
+		core.WriteResponse(c, errors.WithCode(code.ErrValidation, "厂站MRID和父设备MRID不能为空"), nil)
+		return
+	}
+
+	list, err := ctrl.equipmentService.GetChildren(c, stationMrid, mrid)
+	if err != nil {
+		core.WriteResponse(c, err, nil)
+		return
+	}
+	core.WriteResponse(c, nil, list)
 }

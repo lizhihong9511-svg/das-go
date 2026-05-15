@@ -134,6 +134,7 @@ type Service interface {
 	DataQueryService() DataQueryService
 	AcqService() AcqService
 	AlarmService() AlarmService
+	CacheService() CacheService
 }
 
 // EquipmentTypeService 设备类型服务接口
@@ -172,6 +173,8 @@ type EquipmentService interface {
 	//根据设备mrid删除设备点表
 	DeleteScadaByMrid(c *gin.Context, mrid string) (bool, error)
 	ListEquipmentByMrids(c *gin.Context, equipmentMridSet []string) ([]*tbaseequipment.TBaseEquipment, error)
+	// GetChildren 根据父设备MRID和厂站MRID查询子设备列表
+	GetChildren(c *gin.Context, stationMrid, mrid string) ([]*tbaseequipment.TBaseEquipment, error)
 }
 
 // StationService 厂站服务接口
@@ -665,6 +668,8 @@ type HistoryAlarmService interface {
 	GetHistoryAlarmFromRepo(c *gin.Context, getHistoryAlarmInfo *api.GetHistoryAlarmInfo) ([]*t_history_alarm.THistoryAlarm, int64, error)
 	// SendUpdateHistoryAlarmMqReqInfo 发送更新历史告警确认信息到MQ
 	SendUpdateHistoryAlarmMqReqInfo(alarmMessageOperatorInfo *alarm_mq.AlarmMessageOperatorInfo)
+	// SendSaveHistoryAlarm 发送历史告警消息（保存历史告警）
+	SendSaveHistoryAlarm(alarmData *alarm_mq.AlarmData)
 	// DeleteByTimeRange 根据时间范围删除历史告警记录（定时任务使用）
 	DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 	// CountByTimeRange 根据时间范围统计历史告警记录数量（定时任务使用）
@@ -762,6 +767,9 @@ type RadioAreaErrorService interface {
 
 	// GetZoneAreaErrorsByTime 根据时间范围和类型获取台区错误信息
 	GetZoneAreaErrorsByTime(c *gin.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error)
+
+	// List 获取所有台区错误信息列表（对应MyBatis-Plus的list方法）
+	List(c *gin.Context) ([]*t_radio_area_error.TRadioAreaError, error)
 }
 
 // MessageHistoryService 消息历史服务接口

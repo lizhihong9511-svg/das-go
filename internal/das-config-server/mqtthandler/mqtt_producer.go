@@ -33,11 +33,12 @@ func GetPublisher() *MQTTPublisher {
 	return publisher
 }
 
-// Publish 发送 MQTT 消息
+// Publish 发送 MQTT 消息（异步非阻塞）
 // topic: 主题
 // qos: 服务质量级别 (0, 1, 2)
 // retain: 是否保留消息
 // payload: 消息内容（支持 string、[]byte、struct、map 等）
+// 对应paho.mqtt.golang的client.Publish()方法，原生异步实现
 func (p *MQTTPublisher) Publish(topic string, qos byte, retain bool, payload interface{}) error {
 	if p.client == nil {
 		return fmt.Errorf("MQTT 客户端未初始化")
@@ -59,16 +60,21 @@ func (p *MQTTPublisher) Publish(topic string, qos byte, retain bool, payload int
 		}
 	}
 
-	// 发送消息
+	// 发送消息（paho原生异步方法，立即返回Token）
+	// 对应client.go第748行的Publish方法
 	token := p.client.Publish(topic, qos, retain, msgBytes)
 
-	// 等待完成并检查错误
-	token.Wait()
-	if token.Error() != nil {
-		return fmt.Errorf("发送 MQTT 消息失败：topic=%s, error=%w", topic, token.Error())
-	}
+	// 异步等待完成（不阻塞调用方）
+	go func() {
+		// 等待消息发送完成
+		token.Wait()
+		if token.Error() != nil {
+			log.Errorf("发送 MQTT 消息失败：topic=%s, error=%v", topic, token.Error())
+		} else {
+			log.Debugf("MQTT 消息发送成功：topic=%s, qos=%d, size=%d bytes", topic, qos, len(msgBytes))
+		}
+	}()
 
-	log.Infof("MQTT 消息发送成功：topic=%s, qos=%d, size=%d bytes", topic, qos, len(msgBytes))
 	return nil
 }
 
@@ -107,12 +113,60 @@ func PublishWithRetry(ctx context.Context, topic string, qos byte, payload inter
 	return fmt.Errorf("MQTT 消息发送失败，已重试 %d 次：%w", maxRetries, lastErr)
 }
 
-// PublishAsync 异步发布方法（不阻塞）
+// PublishAsync 异步发布方法（真正的异步，使用Token跟踪）
+// 对应paho.mqtt.golang的异步机制，返回Token用于跟踪投递状态
+// callback: 可选的回调函数，在消息发送完成（成功或失败）时调用
 func PublishAsync(ctx context.Context, topic string, qos byte, payload interface{}, callback func(error)) {
-	go func() {
-		err := GetPublisher().Publish(topic, qos, false, payload)
+	pub := GetPublisher()
+
+	if pub.client == nil {
 		if callback != nil {
-			callback(err)
+			callback(fmt.Errorf("MQTT 客户端未初始化"))
+		}
+		return
+	}
+
+	// 序列化消息体
+	var msgBytes []byte
+	var err error
+
+	switch v := payload.(type) {
+	case string:
+		msgBytes = []byte(v)
+	case []byte:
+		msgBytes = v
+	default:
+		msgBytes, err = json.Marshal(payload)
+		if err != nil {
+			log.Errorf("序列化消息失败：%v", err)
+			if callback != nil {
+				callback(fmt.Errorf("序列化消息失败：%w", err))
+			}
+			return
+		}
+	}
+
+	// 调用paho原生的异步Publish方法（立即返回，不阻塞）
+	// 对应client.go第748-810行的实现
+	token := pub.client.Publish(topic, qos, false, msgBytes)
+
+	// 在后台goroutine中等待完成并调用回调
+	go func() {
+		// 等待消息发送完成（对应client.go的token.Wait()）
+		token.Wait()
+
+		// 检查错误
+		var sendErr error
+		if token.Error() != nil {
+			sendErr = fmt.Errorf("发送 MQTT 消息失败：topic=%s, error=%v", topic, token.Error())
+			log.Errorf("%v", sendErr)
+		} else {
+			log.Debugf("MQTT 异步消息发送成功：topic=%s, qos=%d, size=%d bytes", topic, qos, len(msgBytes))
+		}
+
+		// 调用回调函数
+		if callback != nil {
+			callback(sendErr)
 		}
 	}()
 }
