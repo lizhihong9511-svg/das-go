@@ -149,6 +149,7 @@ func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, gr
 	}
 
 	sensitivityOut := utils.CalculateLoadSensitivityMatrix(numericTree, nodes)
+	sensitivityOut.IdToNumber = idToNumber
 	return sensitivityOut, nil
 }
 

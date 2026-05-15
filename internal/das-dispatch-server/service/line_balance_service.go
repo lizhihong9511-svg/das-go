@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"sort"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
@@ -20,6 +23,9 @@ import (
 type LineBalanceService interface {
 	// MockLineBalance 模拟馈线主动平衡调试
 	MockLineBalance(ctx context.Context, vo *api.MockLineBalanceVO) (string, error)
+
+	// MockLineBalancePlus 模拟馈线主动平衡调试Plus
+	MockLineBalancePlus(ctx context.Context, vo *api.MockPowerVO) (bool, error)
 
 	// GetLineLastParam 查询馈线最新的主动平衡参数
 	GetLineLastParam(ctx context.Context, feederId string) (*api.LineBalanceParamVo, error)
@@ -31,8 +37,11 @@ type lineBalanceService struct {
 	balanceConfigRepo  store.BalanceConfigRepository
 	balanceInputRepo   store.BalanceInputRepository
 	balanceOutputRepo  store.BalanceOutputRepository
+	deductionDataRepo  store.DeductionDataRepository
+	simulationLogRepo  store.SimulationLogRepository
 	lineBalanceTask    LineBalanceTask
 	iYfkAdapterService IYfkAdapterService
+	calculationService CalculationService
 	redisClient        *redis.Redis
 	tokenId            string
 }
@@ -43,6 +52,18 @@ var threadLocalMockTag = &sync.Map{}
 // localCache 本地缓存（模拟模式使用）
 var localCache = &sync.Map{}
 
+// threadLocalMockKeys 记录每个模拟 goroutine 设置的 localCache key（ThreadLocal模拟）
+var threadLocalMockKeys = &sync.Map{}
+
+// recordMockKey 记录模拟 key 到当前 goroutine 的 key 集合（对应Java的THREAD_LOCAL_MOCK_KEY）
+func recordMockKey(key string) {
+	if mockId, ok := threadLocalMockTag.Load("mockId"); ok {
+		if val, ok := threadLocalMockKeys.Load(mockId); ok {
+			val.(map[string]bool)[key] = true
+		}
+	}
+}
+
 // newLineBalanceService 创建馈线主动平衡服务
 func newLineBalanceService(
 	balanceManagerRepo store.BalanceManagerRepository,
@@ -52,14 +73,20 @@ func newLineBalanceService(
 	iYfkAdapterService IYfkAdapterService,
 	redisClient *redis.Redis,
 	balanceOutputRepo store.BalanceOutputRepository,
+	deductionDataRepo store.DeductionDataRepository,
+	simulationLogRepo store.SimulationLogRepository,
+	calculationService CalculationService,
 ) LineBalanceService {
 	return &lineBalanceService{
 		balanceManagerRepo: balanceManagerRepo,
 		balanceConfigRepo:  balanceConfigRepo,
 		balanceInputRepo:   balanceInputRepo,
 		balanceOutputRepo:  balanceOutputRepo,
+		deductionDataRepo:  deductionDataRepo,
+		simulationLogRepo:  simulationLogRepo,
 		lineBalanceTask:    lineBalanceTask,
 		iYfkAdapterService: iYfkAdapterService,
+		calculationService: calculationService,
 		redisClient:        redisClient,
 		tokenId:            "",
 	}
@@ -170,8 +197,43 @@ func (s *lineBalanceService) MockLineBalance(ctx context.Context, vo *api.MockLi
 		threadLocalMockTag.Store("mock", true)
 		threadLocalMockTag.Store("currentLine", vo.LineId)
 
-		// TODO: 调用 SensitivityLineBalanceTask 的 mockBalance 方法
-		// 由于该方法尚未实现，这里仅作占位
+		now := time.Now()
+		balanceDto := &api.BalanceDto{
+			Now: &now,
+		}
+
+		var balanceManageVO *api.BalanceManageVO
+		if task, ok := s.lineBalanceTask.(*SensitivityLineBalanceTask); ok {
+			switch vo.IdentifyType {
+			case enums.IdentifyVoltageQualified:
+				balanceManageVO = task.MockBalance(ctx, vo, balanceDto, enums.DataTypeMock,
+					func(ctx context.Context, req api.LineBalanceManageReq, response *api.CalculateResponse) {
+						task.calcLineVoltageToBalanceP(ctx, req, response)
+					})
+			case enums.IdentifyLineNotOverload:
+				balanceManageVO = task.MockBalance(ctx, vo, balanceDto, enums.DataTypeMock,
+					func(ctx context.Context, req api.LineBalanceManageReq, response *api.CalculateResponse) {
+						task.calcLineOverLoadedP(ctx, req, response)
+					})
+			case enums.IdentifyExchangePower:
+				balanceManageVO = task.MockBalance(ctx, vo, balanceDto, enums.DataTypeMock,
+					func(ctx context.Context, req api.LineBalanceManageReq, response *api.CalculateResponse) {
+						task.calcLineExchangePowerP(ctx, req, response)
+					})
+			}
+			task.clearMock()
+		}
+
+		if balanceManageVO == nil {
+			log.Println("执行出异常了：balanceManageVO 为空")
+			threadLocalMockTag.Delete("mock")
+			threadLocalMockTag.Delete("currentLine")
+			return
+		}
+
+		// 发送MQTT消息
+		s.sendMqttMessage(vo.LineId, balanceManageVO)
+		log.Println("发送MQTT消息成功")
 
 		// 清除模拟标记
 		threadLocalMockTag.Delete("mock")
@@ -181,16 +243,794 @@ func (s *lineBalanceService) MockLineBalance(ctx context.Context, vo *api.MockLi
 	return "执行中了，请等待MQ的返回", nil
 }
 
+// MockLineBalancePlus 模拟馈线主动平衡调试Plus
+// 方法作用：根据前端传入的模拟功率注入参数，执行主动平衡计算
+// 必要性：用于调试和验证功率注入后的平衡算法效果
+func (s *lineBalanceService) MockLineBalancePlus(ctx context.Context, vo *api.MockPowerVO) (bool, error) {
+	if vo.LineId == "" {
+		return false, fmt.Errorf("线路ID不能为空")
+	}
+
+	if GetSimulationIsDB() {
+		return s.getDataByDB(ctx, vo)
+	}
+	return s.getDataByRedis(ctx, vo)
+}
+
+func (s *lineBalanceService) getDataByRedis(ctx context.Context, vo *api.MockPowerVO) (bool, error) {
+	log.Println("开始模拟-redis")
+	context := s.queryBaseEquipmentData(ctx, vo.LineId, true)
+
+	// 从 Redis 批量获取遥测数据
+	ycMap := make(map[string]map[string]string)
+	if s.redisClient != nil && s.redisClient.Client != nil && len(context.ycList) > 0 {
+		for _, key := range context.ycList {
+			data, err := s.redisClient.Client.HGetAll(ctx, key).Result()
+			if err == nil && len(data) > 0 {
+				ycMap[key] = data
+			}
+		}
+	}
+
+	return s.executeSimulationFlow(ctx, vo, context, ycMap, nil)
+}
+
+func (s *lineBalanceService) getDataByDB(ctx context.Context, vo *api.MockPowerVO) (bool, error) {
+	log.Println("开始模拟-db")
+	context := s.queryBaseEquipmentData(ctx, vo.LineId, false)
+	mapMrid := s.queryRealTimeDataFromDB(ctx, context.ycListSimple)
+	return s.executeSimulationFlow(ctx, vo, context, nil, mapMrid)
+}
+
+// equipmentDataContext 设备数据上下文
+type equipmentDataContext struct {
+	// EquipmentNameMap 设备名称映射（key: mrid）
+	equipmentNameMap map[string]*api.Equipment
+	// YcList 遥测key列表
+	ycList []string
+	// YcListSimple 简化版遥测key列表（设备mrid列表）
+	ycListSimple []string
+	// EquipmentList 设备列表
+	equipmentList []*api.Equipment
+}
+
+// queryBaseEquipmentData 查询基础设备数据
+func (s *lineBalanceService) queryBaseEquipmentData(ctx context.Context, lineId string, fromRedis bool) *equipmentDataContext {
+	context := &equipmentDataContext{
+		equipmentNameMap: make(map[string]*api.Equipment),
+		ycList:           make([]string, 0),
+		ycListSimple:     make([]string, 0),
+		equipmentList:    make([]*api.Equipment, 0),
+	}
+
+	types := []string{"10001", "10007"}
+	equipmentList, err := s.iYfkAdapterService.GetListByTypes(ctx, s.tokenId, lineId, types)
+	if err != nil {
+		log.Printf("查询基础设备数据失败: %v", err)
+		return context
+	}
+
+	if len(equipmentList) == 0 {
+		return context
+	}
+
+	context.equipmentList = equipmentList
+	for _, vo := range equipmentList {
+		context.equipmentNameMap[vo.Mrid] = vo
+		if fromRedis {
+			if vo.EquipmentType == 10001 {
+				context.ycList = append(context.ycList, "t_dt_yc:"+vo.Mrid+":TotW")
+				context.ycList = append(context.ycList, "t_dt_yc:"+vo.Mrid+":TotVar")
+				context.ycList = append(context.ycList, "t_dt_yc:"+vo.Mrid+":LinV_phsAB")
+				context.ycList = append(context.ycList, "t_dt_yc:"+vo.Mrid+":A_phsA")
+			} else {
+				context.ycList = append(context.ycList, "t_dt_yc:"+vo.Mrid+":P1")
+				context.ycList = append(context.ycList, "t_dt_yc:"+vo.Mrid+":Q1")
+				context.ycList = append(context.ycList, "t_dt_yc:"+vo.Mrid+":Ua/Uab1")
+				context.ycList = append(context.ycList, "t_dt_yc:"+vo.Mrid+":Ia1")
+			}
+		} else {
+			context.ycListSimple = append(context.ycListSimple, vo.Mrid)
+		}
+	}
+	return context
+}
+
+// queryRealTimeDataFromDB 从数据库查询实时数据
+func (s *lineBalanceService) queryRealTimeDataFromDB(ctx context.Context, ycList []string) map[string]*api.DeductionData {
+	result := make(map[string]*api.DeductionData)
+	if len(ycList) == 0 {
+		return result
+	}
+
+	list, err := s.deductionDataRepo.SelectLatestDataByEquipmentIds(ctx, ycList)
+	if err != nil {
+		log.Printf("从数据库查询实时数据失败: %v", err)
+		return result
+	}
+
+	for _, data := range list {
+		if data.Mrid != "" {
+			result[data.Mrid] = data
+		}
+	}
+	return result
+}
+
+func (s *lineBalanceService) executeSimulationFlow(ctx context.Context, vo *api.MockPowerVO, context *equipmentDataContext, ycMap map[string]map[string]string, mapMrid map[string]*api.DeductionData) (bool, error) {
+	powerMap := make(map[string]*api.MockLinePowerVO)
+	for _, item := range vo.MockLinePowerList {
+		powerMap[item.RadioAreaMrid] = item
+	}
+
+	ids := make([]string, 0)
+	calcReqDTO := s.buildCalcReqDTO(vo, context, ycMap, mapMrid, powerMap, &ids)
+
+	// 调用潮流计算服务
+	calcItemRespDTO := s.calculationService.CalcPowerFlow(ctx, calcReqDTO)
+	if calcItemRespDTO == nil {
+		calcItemRespDTO = &api.CalcItemRespDTO{Data: make([]*api.CalcItemDTO, 0)}
+	}
+	log.Printf("仿真请求: %+v", calcReqDTO)
+
+	ratedCurrentMap := s.queryRatedCurrents(ctx, ids)
+
+	equipmentStatusVOs := s.filterSwitchEquipmentStatus(ctx, vo, calcItemRespDTO, ratedCurrentMap)
+	vo.EquipmentStatusVOs = equipmentStatusVOs
+
+	balanceConfig, err := s.findBalanceConfig(ctx, vo)
+	if err != nil {
+		return false, err
+	}
+	vo.BalanceConfig = balanceConfig
+
+	err = s.checkAndFilterSwitches(vo, equipmentStatusVOs, balanceConfig)
+	if err != nil {
+		return false, err
+	}
+
+	s.executeAsyncSimulation(ctx, vo, context, ycMap, mapMrid, calcItemRespDTO, ratedCurrentMap)
+
+	return true, nil
+}
+
+// buildCalcReqDTO 构建潮流计算请求DTO
+func (s *lineBalanceService) buildCalcReqDTO(vo *api.MockPowerVO, context *equipmentDataContext, ycMap map[string]map[string]string, mapMrid map[string]*api.DeductionData, powerMap map[string]*api.MockLinePowerVO, ids *[]string) *api.CalcReqDTO {
+	calcReqDTO := &api.CalcReqDTO{
+		GraphId:         vo.GraphId,
+		TransformerList: make([]*api.TransformerItemDTO, 0),
+	}
+
+	filteredList := make([]*api.Equipment, 0)
+	for _, equipment := range context.equipmentList {
+		if equipment.EquipmentType == 10001 {
+			filteredList = append(filteredList, equipment)
+		}
+	}
+
+	radioAreaMridMap := make(map[string][]*api.Equipment)
+	for _, equipment := range filteredList {
+		key := equipment.RadioAreaMrid
+		if key == "" {
+			key = "NULL"
+		}
+		radioAreaMridMap[key] = append(radioAreaMridMap[key], equipment)
+	}
+
+	for _, equipmentList := range radioAreaMridMap {
+		for _, vo := range equipmentList {
+			*ids = append(*ids, vo.Mrid)
+			if vo.EquipmentType == 10001 {
+				transformerItemDTO := s.buildTransformerItem(vo, equipmentList, ycMap, mapMrid, powerMap)
+				if transformerItemDTO != nil {
+					calcReqDTO.TransformerList = append(calcReqDTO.TransformerList, transformerItemDTO)
+				}
+			}
+		}
+	}
+
+	return calcReqDTO
+}
+
+// buildTransformerItem 构建变压器项DTO
+func (s *lineBalanceService) buildTransformerItem(vo *api.Equipment, equipmentList []*api.Equipment, ycMap map[string]map[string]string, mapMrid map[string]*api.DeductionData, powerMap map[string]*api.MockLinePowerVO) *api.TransformerItemDTO {
+	transformerItemDTO := &api.TransformerItemDTO{
+		ID: vo.Mrid,
+	}
+
+	if ycMap != nil {
+		mapTotW := ycMap["t_dt_yc:"+vo.Mrid+":TotW"]
+		totW := false
+		if mapTotW != nil {
+			valStr := mapTotW["value"]
+			qualityStr := mapTotW["quality"]
+			if isPositiveNumber(valStr) && qualityStr == "1" {
+				totW = true
+			}
+		}
+		if totW {
+			val, _ := strconv.ParseFloat(mapTotW["value"], 64)
+			p := val / mRate
+			transformerItemDTO.P = &p
+		}
+
+		mapTotVar := ycMap["t_dt_yc:"+vo.Mrid+":TotVar"]
+		totVar := false
+		if mapTotVar != nil {
+			qualityStr := mapTotVar["quality"]
+			valStr := mapTotVar["value"]
+			if qualityStr == "1" && valStr != "0" {
+				totVar = true
+			}
+		}
+		if totVar {
+			val, _ := strconv.ParseFloat(mapTotVar["value"], 64)
+			q := val / mRate
+			transformerItemDTO.Q = &q
+		}
+	} else if mapMrid != nil {
+		data := mapMrid[vo.Mrid+":TotW"]
+		var totW *float64
+		if data != nil && data.Value != nil {
+			v := *data.Value
+			totW = &v
+		} else if data != nil && data.CalcValue != nil {
+			v := *data.CalcValue
+			totW = &v
+		}
+		if totW != nil && *totW != 0 {
+			p := *totW / mRate
+			transformerItemDTO.P = &p
+		}
+
+		data0 := mapMrid[vo.Mrid+":TotVar"]
+		var totVar *float64
+		if data0 != nil && data0.Value != nil {
+			v := *data0.Value
+			totVar = &v
+		} else if data0 != nil && data0.CalcValue != nil {
+			v := *data0.CalcValue
+			totVar = &v
+		}
+		if totVar != nil && *totVar != 0 {
+			q := *totVar / mRate
+			transformerItemDTO.Q = &q
+		}
+	}
+
+	powerVO := powerMap[vo.RadioAreaMrid]
+	if powerVO != nil {
+		sign := 1.0
+		if powerVO.Type.JavaName == "PHOTOVOLTAIC" {
+			sign = -1.0
+		}
+		p := sign * float64(powerVO.MockPower) / mRate / float64(len(equipmentList))
+		transformerItemDTO.P = &p
+		if transformerItemDTO.Q == nil {
+			q := 0.1 * p
+			transformerItemDTO.Q = &q
+		}
+	} else if transformerItemDTO.P == nil || transformerItemDTO.Q == nil {
+		return nil
+	}
+
+	return transformerItemDTO
+}
+
+// isPositiveNumber 判断字符串是否为正数
+func isPositiveNumber(s string) bool {
+	if s == "" {
+		return false
+	}
+	val, err := strconv.ParseFloat(s, 64)
+	return err == nil && val > 0
+}
+
+// queryRatedCurrents 查询设备额定电流
+func (s *lineBalanceService) queryRatedCurrents(ctx context.Context, ids []string) map[string]*api.EquipmentRatedCurrent {
+	ratedCurrentMap := make(map[string]*api.EquipmentRatedCurrent)
+	if len(ids) == 0 {
+		return ratedCurrentMap
+	}
+
+	list, err := s.iYfkAdapterService.QueryEquipmentRatedCurrent(ctx, s.tokenId, ids)
+	if err != nil {
+		log.Printf("查询设备额定电流失败: %v", err)
+		return ratedCurrentMap
+	}
+
+	for _, current := range list {
+		if current.EquipmentMrid != "" {
+			ratedCurrentMap[current.EquipmentMrid] = current
+		}
+	}
+	return ratedCurrentMap
+}
+
+// filterSwitchEquipmentStatus 筛选开关设备状态
+func (s *lineBalanceService) filterSwitchEquipmentStatus(ctx context.Context, mockLineBalanceVO *api.MockPowerVO, calcItemRespDTO *api.CalcItemRespDTO, ratedCurrentMap map[string]*api.EquipmentRatedCurrent) []*api.SwitchEquipmentStatusVO {
+	switchQueryVO := &api.SwitchQueryVO{
+		FeederMrid:        mockLineBalanceVO.LineId,
+		FilterSecondEmpty: true,
+	}
+
+	listSwitch, err := s.iYfkAdapterService.ListSwitchByQuery(ctx, s.tokenId, switchQueryVO)
+	if err != nil {
+		log.Printf("查询开关设备失败: %v", err)
+		return []*api.SwitchEquipmentStatusVO{}
+	}
+
+	equipmentStatusVOs := make([]*api.SwitchEquipmentStatusVO, 0)
+	for _, vo := range listSwitch {
+		statusVO := s.buildSwitchEquipmentStatusVO(vo, calcItemRespDTO, ratedCurrentMap, mockLineBalanceVO.IdentifyType)
+		if statusVO != nil {
+			equipmentStatusVOs = append(equipmentStatusVOs, statusVO)
+		}
+	}
+	return equipmentStatusVOs
+}
+
+// buildSwitchEquipmentStatusVO 构建开关设备状态VO
+func (s *lineBalanceService) buildSwitchEquipmentStatusVO(vo *api.SwitchEquipmentVO, calcItemRespDTO *api.CalcItemRespDTO, ratedCurrentMap map[string]*api.EquipmentRatedCurrent, identifyType enums.IdentifyTypeEnum) *api.SwitchEquipmentStatusVO {
+	switchEquipmentStatusVO := &api.SwitchEquipmentStatusVO{
+		FirstMrid:          vo.FirstMrid,
+		SecondMrid:         vo.SecondMrid,
+		FirstEquipmentName: vo.Name,
+	}
+
+	found := false
+	for _, itemDTO := range calcItemRespDTO.Data {
+		if itemDTO.ID == vo.FirstMrid {
+			switch itemDTO.Name {
+			case "i_ka":
+				switchEquipmentStatusVO.CurrentI = itemDTO.Value * mRate
+				found = true
+			case "vm_to_pu":
+				switchEquipmentStatusVO.CurrentU = itemDTO.Value * hvRate
+				found = true
+			case "p_to_mw":
+				switchEquipmentStatusVO.CurrentP1 = itemDTO.Value * mRate
+				s.setCurrentP1ToLocal(vo.FirstMrid, float32(switchEquipmentStatusVO.CurrentP1))
+				found = true
+			}
+			if found {
+				break
+			}
+		}
+	}
+
+	if !found {
+		return nil
+	}
+
+	voltage := ratedCurrentMap[vo.FirstMrid]
+	if voltage != nil && voltage.RatedVoltage != nil {
+		val, _ := strconv.ParseFloat(*voltage.RatedVoltage, 64)
+		switchEquipmentStatusVO.RatedVoltage = val
+	} else {
+		switchEquipmentStatusVO.RatedVoltage = ratedVolB
+	}
+
+	if voltage != nil && voltage.RatedCurrent != nil {
+		val, _ := strconv.ParseFloat(*voltage.RatedCurrent, 64)
+		switchEquipmentStatusVO.RatedI = val
+	} else {
+		switchEquipmentStatusVO.RatedI = ratedCurB
+	}
+
+	switchEquipmentStatusVO.CurrentValue = switchEquipmentStatusVO.CurrentI / switchEquipmentStatusVO.RatedI * 100
+	switchEquipmentStatusVO.IdentifyType = identifyType
+
+	return switchEquipmentStatusVO
+}
+
+// setCurrentP1ToLocal 设置功率到本地缓存（模拟模式）
+func (s *lineBalanceService) setCurrentP1ToLocal(mrid string, currentP1 float32) {
+	key := "t_dt_yc:" + mrid + ":P1"
+	localCache.Store(key, currentP1)
+	recordMockKey(key)
+}
+
+// findBalanceConfig 查找平衡配置
+func (s *lineBalanceService) findBalanceConfig(ctx context.Context, vo *api.MockPowerVO) (*api.BalanceConfig, error) {
+	balanceConfigs, err := s.balanceConfigRepo.ListByAreaIdAndType(ctx, vo.LineId, enums.AreaTypeLine, enums.StatusRun)
+	if err != nil {
+		return nil, err
+	}
+
+	identifyType := vo.IdentifyType
+	if identifyType.Key == "" {
+		identifyType = enums.IdentifyVoltageQualified
+	}
+
+	for _, config := range balanceConfigs {
+		if config.Identifier.Key == identifyType.Key {
+			return config, nil
+		}
+	}
+
+	return nil, fmt.Errorf("没有开启的【%s】配置", identifyType.Desc)
+}
+
+// checkAndFilterSwitches 检查并筛选需要调节的开关
+func (s *lineBalanceService) checkAndFilterSwitches(vo *api.MockPowerVO, equipmentStatusVOs []*api.SwitchEquipmentStatusVO, balanceConfig *api.BalanceConfig) error {
+	if vo.IdentifyType.Key == enums.IdentifyExchangePower.Key {
+		expression := fmt.Sprintf("%f %s %f", math.Abs(float64(vo.MockValue)),
+			balanceConfig.LimitCondition.Symbol(), balanceConfig.LimitValue)
+		if utils.ExpressionBoolEval(expression) {
+			return fmt.Errorf("没有合格的交流功率，不用调")
+		}
+		return nil
+	}
+
+	var sumMockValue float32
+	toBalanceSwitch := make([]*api.SwitchEquipmentStatusVO, 0)
+
+	for _, switchVo := range equipmentStatusVOs {
+		expression := fmt.Sprintf("%f %s %f", switchVo.CurrentValue,
+			balanceConfig.LimitCondition.Symbol(), balanceConfig.LimitValue)
+		if utils.ExpressionBoolEval(expression) {
+			continue
+		}
+
+		toBalanceSwitch = append(toBalanceSwitch, switchVo)
+		s.processSwitchCurrentAndVoltage(switchVo)
+		switchVo.IdentifyType = vo.IdentifyType
+		sumMockValue += float32(switchVo.CurrentValue)
+	}
+
+	if len(toBalanceSwitch) == 0 {
+		return fmt.Errorf("没有合格的开关，不用调")
+	}
+
+	vo.MockValue = sumMockValue / float32(len(toBalanceSwitch))
+	return nil
+}
+
+// processSwitchCurrentAndVoltage 处理开关电流电压
+func (s *lineBalanceService) processSwitchCurrentAndVoltage(vo *api.SwitchEquipmentStatusVO) {
+	if vo.CurrentI == 0 {
+		vo.CurrentI = float64(s.queryCurrentI(vo.FirstMrid))
+	} else {
+		s.setCurrentI2Local(vo.FirstMrid, float32(vo.CurrentI))
+	}
+
+	if vo.CurrentU == 0 {
+		vo.CurrentU = float64(s.queryCurrentU(vo.FirstMrid))
+	} else {
+		s.setCurrentU2Local(vo.FirstMrid, float32(vo.CurrentU))
+	}
+
+	if vo.RatedVoltage == 0 {
+		vo.RatedVoltage = 10.0
+	}
+	if vo.RatedI == 0 {
+		vo.RatedI = 200.0
+	}
+}
+
+// executeAsyncSimulation 异步执行仿真和保存结果
+func (s *lineBalanceService) executeAsyncSimulation(ctx context.Context, vo *api.MockPowerVO, context *equipmentDataContext, ycMap map[string]map[string]string, mapMrid map[string]*api.DeductionData, calcItemRespDTO *api.CalcItemRespDTO, ratedCurrentMap map[string]*api.EquipmentRatedCurrent) {
+	go func() {
+		mockId := utils.GenerateUUID()
+		mockKeys := make(map[string]bool)
+		threadLocalMockKeys.Store(mockId, mockKeys)
+		threadLocalMockTag.Store("mock", true)
+		threadLocalMockTag.Store("mockId", mockId)
+		defer func() {
+			// 清理本次模拟设置的 localCache key
+			for key := range mockKeys {
+				localCache.Delete(key)
+			}
+			threadLocalMockKeys.Delete(mockId)
+			threadLocalMockTag.Delete("mock")
+			threadLocalMockTag.Delete("mockId")
+		}()
+
+		now := time.Now()
+
+		// 执行平衡计算
+		balanceDto := &api.BalanceDto{
+			Now:          &now,
+			AreaType:     enums.AreaTypeLine,
+			AllotType:    vo.BalanceConfig.Allot,
+			IdentifyType: vo.IdentifyType,
+		}
+		balanceManageVO := s.executeBalanceCalculation(ctx, vo, balanceDto)
+		if balanceManageVO == nil {
+			return
+		}
+
+		// 发送MQTT消息
+		s.sendMqttMessage(vo.LineId, balanceManageVO)
+
+		// 构建仿真日志
+		logList := s.buildSimulationLogs(context.equipmentNameMap, calcItemRespDTO, ratedCurrentMap, ycMap, mapMrid, mockId, now, vo.LineId)
+		log.Printf("仿真日志数量: %d", len(logList))
+
+		// 保存仿真日志到数据库
+		if err := s.simulationLogRepo.SaveBatch(ctx, logList); err != nil {
+			log.Printf("保存仿真日志失败: %v", err)
+		}
+
+		log.Println("异步模拟执行完成")
+	}()
+}
+
+// executeBalanceCalculation 执行平衡计算
+func (s *lineBalanceService) executeBalanceCalculation(ctx context.Context, vo *api.MockPowerVO, balanceDto *api.BalanceDto) *api.BalanceManageVO {
+	// 根据 identifyType 执行不同的平衡计算
+	switch vo.IdentifyType.Key {
+	case enums.IdentifyVoltageQualified.Key:
+		return s.lineBalanceTask.MockBalance(ctx, &vo.MockLineBalanceVO, balanceDto, enums.DataTypeMock,
+			func(ctx context.Context, req api.LineBalanceManageReq, response *api.CalculateResponse) {
+				task := s.lineBalanceTask.(*SensitivityLineBalanceTask)
+				task.calcLineVoltageToBalanceP(ctx, req, response)
+			})
+	case enums.IdentifyLineNotOverload.Key:
+		return s.lineBalanceTask.MockBalance(ctx, &vo.MockLineBalanceVO, balanceDto, enums.DataTypeMock,
+			func(ctx context.Context, req api.LineBalanceManageReq, response *api.CalculateResponse) {
+				task := s.lineBalanceTask.(*SensitivityLineBalanceTask)
+				task.calcLineOverLoadedP(ctx, req, response)
+			})
+	case enums.IdentifyExchangePower.Key:
+		return s.lineBalanceTask.MockBalance(ctx, &vo.MockLineBalanceVO, balanceDto, enums.DataTypeMock,
+			func(ctx context.Context, req api.LineBalanceManageReq, response *api.CalculateResponse) {
+				task := s.lineBalanceTask.(*SensitivityLineBalanceTask)
+				task.calcLineExchangePowerP(ctx, req, response)
+			})
+	}
+	return nil
+}
+
+// sendMqttMessage 发送MQTT消息
+func (s *lineBalanceService) sendMqttMessage(lineId string, balanceManageVO *api.BalanceManageVO) {
+	if balanceManageVO == nil {
+		log.Println("balanceManageVO为空，跳过MQTT发送")
+		return
+	}
+
+	hasControlVO := api.HasControlVO{
+		AreaTypeEnum:    enums.AreaTypeLine,
+		FeederId:        lineId,
+		BreakUp:         balanceManageVO.BreakUp,
+		ControlManageId: balanceManageVO.ControlManageId,
+	}
+
+	if balanceManageVO.BreakUp {
+		hasControlVO.ControlValue = 0.0
+		hasControlVO.BalanceControlLogs = make([]*api.BalanceControlLog, 0)
+		hasControlVO.Reason = balanceManageVO.Reason
+	} else {
+		if balanceManageVO.BalanceInput != nil {
+			hasControlVO.ControlValue = balanceManageVO.BalanceInput.ControlValue
+			hasControlVO.SendControlTime = balanceManageVO.BalanceInput.ControlTime
+		}
+		hasControlVO.BalanceControlLogs = balanceManageVO.BalanceControlLogs
+	}
+
+	topic := "/UIOT/dispatch/lb/ins-send"
+	data, _ := json.Marshal(hasControlVO)
+	token := mqttclient.Cli.Publish(topic, 1, false, data)
+	log.Printf("sendMsg: mqttGateWay.sendToMqtt：mqtt.topic=%s, mqtt.data=%s", topic, string(data))
+	if token.Wait() && token.Error() != nil {
+		log.Printf("MQTT推送失败: %v", token.Error())
+	}
+}
+
+// buildSimulationLogs 构建仿真日志列表
+func (s *lineBalanceService) buildSimulationLogs(equipmentNameMap map[string]*api.Equipment, calcItemRespDTO *api.CalcItemRespDTO, ratedCurrentMap map[string]*api.EquipmentRatedCurrent, ycMap map[string]map[string]string, mapMrid map[string]*api.DeductionData, mockId string, now time.Time, lineId string) []*api.SimulationLog {
+	logList := make([]*api.SimulationLog, 0)
+	for _, itemDTO := range calcItemRespDTO.Data {
+		if equipmentNameMap[itemDTO.ID] == nil {
+			continue
+		}
+
+		simulationLog := s.buildSingleSimulationLog(itemDTO, ratedCurrentMap[itemDTO.ID], equipmentNameMap, ycMap, mapMrid, mockId, now, lineId)
+		if simulationLog != nil {
+			logList = append(logList, simulationLog)
+		}
+	}
+	return logList
+}
+
+// buildSingleSimulationLog 构建单个仿真日志
+func (s *lineBalanceService) buildSingleSimulationLog(itemDTO *api.CalcItemDTO, current *api.EquipmentRatedCurrent, equipmentNameMap map[string]*api.Equipment, ycMap map[string]map[string]string, mapMrid map[string]*api.DeductionData, mockId string, now time.Time, lineId string) *api.SimulationLog {
+	simulationLog := &api.SimulationLog{
+		ID:            utils.GenerateUUID(),
+		EquipmentId:   itemDTO.ID,
+		EquipmentProp: itemDTO.Name,
+		MockId:        mockId,
+		Type:          "STAGE",
+		EquipmentName: equipmentNameMap[itemDTO.ID].Name,
+		RadioArea:     equipmentNameMap[itemDTO.ID].RadioAreaMrid,
+		Feeder:        lineId,
+		SimulateTime:  now,
+	}
+
+	if itemDTO.Type == enums.BREAKER.Label {
+		s.buildBreakerSimulationLog(simulationLog, itemDTO, current, ycMap, mapMrid)
+	} else if itemDTO.Type == enums.TRANSFORMER.Label {
+		s.buildTransformerSimulationLog(simulationLog, itemDTO, current, ycMap, mapMrid)
+	} else {
+		simulationLog.SimulateValue = strconv.FormatFloat(itemDTO.Value, 'f', -1, 64)
+	}
+
+	return simulationLog
+}
+
+// buildBreakerSimulationLog 构建开关仿真日志
+func (s *lineBalanceService) buildBreakerSimulationLog(log *api.SimulationLog, itemDTO *api.CalcItemDTO, current *api.EquipmentRatedCurrent, ycMap map[string]map[string]string, mapMrid map[string]*api.DeductionData) {
+	ratedVol := ratedVolB
+	if current != nil && current.RatedVoltage != nil {
+		ratedVol, _ = strconv.ParseFloat(*current.RatedVoltage, 64)
+	}
+	ratedCur := ratedCurB
+	if current != nil && current.RatedCurrent != nil {
+		ratedCur, _ = strconv.ParseFloat(*current.RatedCurrent, 64)
+	}
+
+	log.EquipmentType = enums.BREAKER.Name
+
+	switch itemDTO.Name {
+	case "vm_to_pu":
+		log.SimulateValue = strconv.FormatFloat(itemDTO.Value*hvRate, 'f', -1, 64)
+		log.EquipmentProp = "Ua/Uab1"
+		log.SimulateStatus = s.getBreakerVol(itemDTO.Value*hvRate, ratedVol*(1+limitVol), ratedVol*(1-limitVol))
+		log.Target = enums.IdentifyVoltageQualified.Key
+		if ycMap != nil {
+			m := ycMap["t_dt_yc:"+itemDTO.ID+":Ua/Uab1"]
+			if m != nil && m["quality"] == "1" {
+				log.RealValue = m["value"]
+				val, _ := strconv.ParseFloat(m["value"], 64)
+				log.RealStatus = s.getBreakerVol(val, ratedVol*(1+limitVol), ratedVol*(1-limitVol))
+			}
+		} else if mapMrid != nil {
+			data := mapMrid[itemDTO.ID+":LinV_phsAB"]
+			if data != nil {
+				var val float64
+				if data.Value != nil {
+					val = *data.Value
+				} else if data.CalcValue != nil {
+					val = *data.CalcValue
+				}
+				log.RealValue = strconv.FormatFloat(val, 'f', -1, 64)
+				log.RealStatus = s.getBreakerVol(val, ratedVol*(1+limitVol), ratedVol*(1-limitVol))
+			}
+		}
+	case "i_ka":
+		log.SimulateValue = strconv.FormatFloat(itemDTO.Value*mRate, 'f', -1, 64)
+		log.EquipmentProp = "Ia1"
+		log.SimulateStatus = s.getBreakerCurrent(itemDTO.Value*mRate, ratedCur, limitCur)
+		log.Target = enums.IdentifyLineNotOverload.Key
+		if ycMap != nil {
+			m := ycMap["t_dt_yc:"+itemDTO.ID+":Ia1"]
+			if m != nil && m["quality"] == "1" {
+				log.RealValue = m["value"]
+				val, _ := strconv.ParseFloat(m["value"], 64)
+				log.RealStatus = s.getBreakerCurrent(val, ratedCur, limitCur)
+			}
+		} else if mapMrid != nil {
+			data := mapMrid[itemDTO.ID+":A_phsA"]
+			if data != nil {
+				var val float64
+				if data.Value != nil {
+					val = *data.Value
+				} else if data.CalcValue != nil {
+					val = *data.CalcValue
+				}
+				log.RealValue = strconv.FormatFloat(val, 'f', -1, 64)
+				log.RealStatus = s.getBreakerCurrent(val, ratedCur, limitCur)
+			}
+		}
+	case "p_to_mw":
+		log.SimulateValue = strconv.FormatFloat(itemDTO.Value*mRate, 'f', -1, 64)
+		log.EquipmentProp = "P1"
+	case "q_to_mvar":
+		log.SimulateValue = strconv.FormatFloat(itemDTO.Value*mRate, 'f', -1, 64)
+		log.EquipmentProp = "Q1"
+	default:
+		log.SimulateValue = strconv.FormatFloat(itemDTO.Value, 'f', -1, 64)
+	}
+}
+
+// buildTransformerSimulationLog 构建变压器仿真日志
+func (s *lineBalanceService) buildTransformerSimulationLog(log *api.SimulationLog, itemDTO *api.CalcItemDTO, current *api.EquipmentRatedCurrent, ycMap map[string]map[string]string, mapMrid map[string]*api.DeductionData) {
+	ratedVol := ratedVolT
+	if current != nil && current.RatedVoltage != nil {
+		ratedVol, _ = strconv.ParseFloat(*current.RatedVoltage, 64)
+	}
+	ratedCur := ratedCurT
+	if current != nil && current.RatedCurrent != nil {
+		ratedCur, _ = strconv.ParseFloat(*current.RatedCurrent, 64)
+	}
+
+	log.EquipmentType = enums.TRANSFORMER.Name
+
+	switch itemDTO.Name {
+	case "vm_lv_pu":
+		log.SimulateValue = strconv.FormatFloat(itemDTO.Value*lvRate*mRate, 'f', -1, 64)
+		log.EquipmentProp = "LinV_phsAB"
+		log.SimulateStatus = s.getBreakerVol(itemDTO.Value*lvRate*mRate, ratedVol*(1+limitVol), ratedVol*(1-limitVol))
+		log.Target = enums.IdentifyVoltageQualified.Key
+		if ycMap != nil {
+			m := ycMap["t_dt_yc:"+itemDTO.ID+":LinV_phsAB"]
+			if m != nil && m["quality"] == "1" {
+				log.RealValue = m["value"]
+				val, _ := strconv.ParseFloat(m["value"], 64)
+				log.RealStatus = s.getBreakerVol(val, ratedVol*(1+limitVol), ratedVol*(1-limitVol))
+			}
+		} else if mapMrid != nil {
+			data := mapMrid[itemDTO.ID+":LinV_phsAB"]
+			if data != nil {
+				var val float64
+				if data.Value != nil {
+					val = *data.Value
+				} else if data.CalcValue != nil {
+					val = *data.CalcValue
+				}
+				log.RealValue = strconv.FormatFloat(val, 'f', -1, 64)
+				log.RealStatus = s.getBreakerVol(val, ratedVol*(1+limitVol), ratedVol*(1-limitVol))
+			}
+		}
+	case "i_lv_ka":
+		log.SimulateValue = strconv.FormatFloat(itemDTO.Value*mRate, 'f', -1, 64)
+		log.EquipmentProp = "A_phsA"
+		log.SimulateStatus = s.getBreakerCurrent(itemDTO.Value*mRate, ratedCur, limitCur)
+		log.Target = enums.IdentifyLineNotOverload.Key
+		if ycMap != nil {
+			m := ycMap["t_dt_yc:"+itemDTO.ID+":A_phsA"]
+			if m != nil && m["quality"] == "1" {
+				log.RealValue = m["value"]
+				val, _ := strconv.ParseFloat(m["value"], 64)
+				log.RealStatus = s.getBreakerCurrent(val, ratedCur, limitCur)
+			}
+		} else if mapMrid != nil {
+			data := mapMrid[itemDTO.ID+":A_phsA"]
+			if data != nil {
+				var val float64
+				if data.Value != nil {
+					val = *data.Value
+				} else if data.CalcValue != nil {
+					val = *data.CalcValue
+				}
+				log.RealValue = strconv.FormatFloat(val, 'f', -1, 64)
+				log.RealStatus = s.getBreakerCurrent(val, ratedCur, limitCur)
+			}
+		}
+	case "p_hv_mw", "p_lv_mw":
+		log.EquipmentProp = "TotW"
+		log.SimulateValue = strconv.FormatFloat(itemDTO.Value*mRate, 'f', -1, 64)
+	case "q_hv_mvar", "q_lv_mvar":
+		log.EquipmentProp = "TotVar"
+		log.SimulateValue = strconv.FormatFloat(itemDTO.Value*mRate, 'f', -1, 64)
+	default:
+		log.SimulateValue = strconv.FormatFloat(itemDTO.Value, 'f', -1, 64)
+	}
+}
+
+// getBreakerVol 获取开关电压状态（委托包级函数）
+func (s *lineBalanceService) getBreakerVol(value, upperLimit, lowerLimit float64) string {
+	return getBreakerVol(value, upperLimit, lowerLimit)
+}
+
+// getBreakerCurrent 获取开关电流状态（委托包级函数）
+func (s *lineBalanceService) getBreakerCurrent(value, ratedCur, limitCur float64) string {
+	return getBreakerCurrent(value, ratedCur, limitCur)
+}
+
 // setCurrentI2Local 设置电流到本地缓存（模拟模式）
 func (s *lineBalanceService) setCurrentI2Local(mrid string, currentI float32) {
 	key := "t_dt_yc:" + mrid + ":Ia1"
 	localCache.Store(key, currentI)
+	recordMockKey(key)
 }
 
 // setCurrentU2Local 设置电压到本地缓存（模拟模式）
 func (s *lineBalanceService) setCurrentU2Local(mrid string, currentU float32) {
 	key := "t_dt_yc:" + mrid + ":Ua/Uab1"
 	localCache.Store(key, currentU)
+	recordMockKey(key)
 }
 
 // GetLineLastParam 查询馈线最新的主动平衡参数
@@ -1091,6 +1931,5 @@ func (s *lineBalanceService) getHistoryLineParam(ctx context.Context, paramVo *a
 // 方法作用：判断是否仅使用储能设备进行主动平衡
 // 必要性：根据配置决定可调能力的计算范围（仅储能或全部设备）
 func (s *lineBalanceService) onlyStorageEnable() bool {
-	// TODO: 从配置读取是否仅启用储能
-	return false
+	return GetOnlyStorageEnable()
 }

@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"gorm.io/gorm"
 )
@@ -29,4 +30,11 @@ func (r *FeederImpedanceRepository) FindByFeederType(ctx context.Context, feeder
 		return nil, err
 	}
 	return &impedance, nil
+}
+
+// SelectAll 查询所有馈线阻抗
+func (r *FeederImpedanceRepository) SelectAll(ctx context.Context) ([]*api.FeederImpedance, error) {
+	var list []*api.FeederImpedance
+	err := r.db.WithContext(ctx).Find(&list).Error
+	return list, err
 }

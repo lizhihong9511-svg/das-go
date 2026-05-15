@@ -594,6 +594,12 @@ type SensitivityBalanceNode struct {
 	// Sensitivity 灵敏度系数
 	Sensitivity float64 `json:"sensitivity"`
 
+	// K 灵敏度系数k
+	K float64 `json:"k"`
+
+	// GenMaxEffect 最大影响值
+	GenMaxEffect float64 `json:"genMaxEffect"`
+
 	// AllocatedP 分配的功率
 	AllocatedP float64 `json:"allocatedP"`
 
@@ -641,4 +647,32 @@ func (n *SensitivityBalanceNode) GetAllocatedP() float64 {
 // GetEquipmentType 获取设备类型
 func (n *SensitivityBalanceNode) GetEquipmentType() enums.EquipmentTypeEnum {
 	return n.EquipmentType
+}
+
+// HasControlVO 控制指令推送VO
+// 对应Java的HasControlVO，用于MQTT推送控制结果
+type HasControlVO struct {
+	// AreaTypeEnum 区域类型
+	AreaTypeEnum enums.AreaTypeEnum `json:"areaTypeEnum"`
+
+	// FeederId 馈线ID
+	FeederId string `json:"feederId"`
+
+	// BreakUp 是否中断
+	BreakUp bool `json:"breakUp"`
+
+	// ControlManageId 控制管理ID
+	ControlManageId string `json:"controlManageId"`
+
+	// ControlValue 控制值
+	ControlValue float32 `json:"controlValue"`
+
+	// SendControlTime 控制下发时间
+	SendControlTime *time.Time `json:"sendControlTime"`
+
+	// BalanceControlLogs 平衡控制日志列表
+	BalanceControlLogs []*BalanceControlLog `json:"balanceControlLogs"`
+
+	// Reason 原因
+	Reason string `json:"reason"`
 }

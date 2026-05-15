@@ -388,6 +388,18 @@ func (c *ConditionTypeEnum) Symbol() string {
 	return string(*c)
 }
 
+// ==================== BreakerStatusTypeEnum 设备状态枚举 ====================
+// 对应Java的StatusType，用于电压/电流状态判断
+
+type BreakerStatusTypeEnum string
+
+const (
+	StatusOverVol    BreakerStatusTypeEnum = "OVER_VOL"
+	StatusOverCur    BreakerStatusTypeEnum = "OVER_CURRENT"
+	StatusLowVol     BreakerStatusTypeEnum = "LOW_VOL"
+	StatusNormal     BreakerStatusTypeEnum = "NORMAL"
+)
+
 // ==================== StatusTypeEnum 启用状态枚举 ====================
 // 数据库存储值为 RUN/STOP，与 Java 枚举保持一致
 

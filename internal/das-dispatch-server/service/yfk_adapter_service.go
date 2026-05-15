@@ -39,6 +39,12 @@ type IYfkAdapterService interface {
 
 	// GetRadioAreaByType 按类型查询台区
 	GetRadioAreaByType(ctx context.Context, dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error)
+	// GetListByTypes 按类型查询设备列表
+	GetListByTypes(ctx context.Context, tokenId, lineId string, types []string) ([]*api.Equipment, error)
+	// QueryEquipmentRatedCurrent 查询设备额定电流
+	QueryEquipmentRatedCurrent(ctx context.Context, tokenId string, ids []string) ([]*api.EquipmentRatedCurrent, error)
+	// ListSwitchByQuery 根据查询条件查询开关设备
+	ListSwitchByQuery(ctx context.Context, tokenId string, queryVO *api.SwitchQueryVO) ([]*api.SwitchEquipmentVO, error)
 }
 
 // ==================== 以下方法待统一实现 ====================
@@ -157,4 +163,22 @@ func (s *yfkAdapterService) GetRangeData(ctx context.Context, tenantId, lineId, 
 // GetRadioAreaByType 按类型查询台区
 func (s *yfkAdapterService) GetRadioAreaByType(ctx context.Context, dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error) {
 	return s.yfkClient.DataQueryService().GetRadioAreaByType(dto)
+}
+
+// GetListByTypes 按类型查询设备列表
+func (s *yfkAdapterService) GetListByTypes(ctx context.Context, tokenId, lineId string, types []string) ([]*api.Equipment, error) {
+	// TODO: 实现从云辅控按类型查询设备列表
+	return nil, nil
+}
+
+// QueryEquipmentRatedCurrent 查询设备额定电流
+func (s *yfkAdapterService) QueryEquipmentRatedCurrent(ctx context.Context, tokenId string, ids []string) ([]*api.EquipmentRatedCurrent, error) {
+	// TODO: 实现从云辅控查询设备额定电流
+	return nil, nil
+}
+
+// ListSwitchByQuery 根据查询条件查询开关设备
+func (s *yfkAdapterService) ListSwitchByQuery(ctx context.Context, tokenId string, queryVO *api.SwitchQueryVO) ([]*api.SwitchEquipmentVO, error) {
+	// TODO: 实现从云辅控按条件查询开关设备
+	return nil, nil
 }
