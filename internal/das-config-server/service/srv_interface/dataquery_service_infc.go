@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"net/http"
 )
@@ -19,6 +20,7 @@ type DataQueryService interface {
 	StatisticsService() StatisticsService
 	RadioAreaMonitorService() RadioAreaMonitorService
 	FeederMonitoringService() FeederMonitoringService
+	MicroNetworkService() MicroNetworkService
 }
 
 // OperationMonitoringService 操作监控服务接口
@@ -245,4 +247,30 @@ type FeederMonitoringService interface {
 
 	// ElectricityUserByFeederMrid 通过馈线mrid获取用电用户状态数据
 	ElectricityUserByFeederMrid(ctx context.Context, feederMrid string) (*dataquery_api.ElectricityUserVO, error)
+}
+
+// MicroNetworkService 微网服务接口
+type MicroNetworkService interface {
+	// GetMonitorData 查询微网监视总览数据
+	GetMonitorData(ctx context.Context, powerAreaMrid string) (*dataquery_api.MonitorDataVO, error)
+	// GetMonitorHistoryData 查询微网监视功率曲线
+	GetMonitorHistoryData(ctx context.Context, beginTime, endTime, powerAreaMrid string) ([]*dataquery_api.HistoryRecordVo, error)
+	// GetNetworkHistoryData 查询微网监视并网点监视曲线
+	GetNetworkHistoryData(ctx context.Context, beginTime, endTime, powerAreaMrid string) ([]*dataquery_api.HistoryRecordVo, error)
+	// GetRunData 查询运行信息-配网
+	GetRunData(ctx context.Context, powerAreaMrid string) (*dataquery_api.StatisticsDataVO, error)
+	// GetAdjustRange 查询可调能力-配网
+	GetAdjustRange(ctx context.Context, powerAreaMrid string) (*dataquery_api.RangeDataVO, error)
+	// GetBreakerStatus 查询可控断路器状态
+	GetBreakerStatus(ctx context.Context, powerAreaMrid string) (*dataquery_api.YxStatusVO, error)
+	// GetRealTimeData 查询微网当前实时数据
+	GetRealTimeData(ctx context.Context, powerAreaMrid string) (*dataquery_api.RealTimeDataVO, error)
+	// GetNetworkDataVo 查询微电网实时数据-彭家沟
+	GetNetworkDataVo(ctx context.Context, powerAreaMrid string) (*dataquery_api.NetworkDataVO, error)
+	// GetNetworkEquipment 查询微电网下绑定的设备-彭家沟
+	GetNetworkEquipment(ctx context.Context, powerAreaMrid string, equipmentType, smallType *int) ([]*tbaseequipment.TBaseEquipment, error)
+	// GetNetworkPower 查询微电网下的用电成本-彭家沟
+	GetNetworkPower(ctx context.Context, powerAreaMrid string) (*dataquery_api.MicroPowerVO, error)
+	// GetStrategyMonitor 查询策略监视详情
+	GetStrategyMonitor(ctx context.Context, powerAreaMrid string) (*dataquery_api.StrategyMonitorVO, error)
 }
