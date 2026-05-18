@@ -46,7 +46,7 @@ func Float64Value(v *float64) float64 {
 	}
 	return *v
 }
-func Float64Prt(v float64) *float64 {
+func Float64Ptr(v float64) *float64 {
 	return &v
 }
 
