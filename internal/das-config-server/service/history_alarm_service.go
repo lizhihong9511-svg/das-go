@@ -390,3 +390,14 @@ func (s *historyAlarmService) DeleteByTimeRange(ctx context.Context, beginTime, 
 func (s *historyAlarmService) CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error) {
 	return s.repo.CountByTimeRange(ctx, beginTime, endTime)
 }
+
+// SaveOrUpdateBatch 批量保存或更新历史告警记录
+// 对应Java: historyAlarmService.saveOrUpdateBatch(alarmDataList)
+func (s *historyAlarmService) SaveOrUpdateBatch(c *gin.Context, alarmList []*t_history_alarm.THistoryAlarm) (bool, error) {
+	if len(alarmList) == 0 {
+		return true, nil
+	}
+
+	// 使用Repository的批量保存方法
+	return s.repo.SaveOrUpdateBatch(c, alarmList)
+}

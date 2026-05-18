@@ -39,10 +39,16 @@ func (j *CreateShardTableJob) Run() {
 
 	log.Info("开始执行分表创建任务")
 
-	// 获取数据库连接（history 实例）
-	gormDB, err := datasource.GetDataSourceManager().GetInstance("history")
+	// 获取数据库连接（使用配置的实例名称）
+	datasourceName := j.config.DatasourceName
+	if datasourceName == "" {
+		log.Error("未配置 datasource-name，无法执行分表创建任务")
+		return
+	}
+
+	gormDB, err := datasource.GetDataSourceManager().GetInstance(datasourceName)
 	if err != nil {
-		log.Errorf("获取数据库连接失败: %v", err)
+		log.Errorf("获取数据库连接 [%s] 失败: %v", datasourceName, err)
 		return
 	}
 
@@ -126,15 +132,17 @@ func loadExistingTables(db *sql.DB, tablePrefix string) (map[string]bool, error)
 func buildCreateTableSQL(tableName string) []string {
 	var sqls []string
 
-	// 建表 SQL（适配 DM 达梦数据库）
+	// 1. 建表
 	createTableSQL := fmt.Sprintf(`
 		CREATE TABLE %s (
-			record_id   NUMBER(20) NOT NULL,
-			NO          VARCHAR2(64) NOT NULL,
-			station     VARCHAR2(64),
-			prop        VARCHAR2(64),
-			report_time NUMBER(20) NOT NULL,
-			PRIMARY KEY (NO, report_time)
+			"record_id"     NUMBER(20) NOT NULL,
+			"no"            VARCHAR2(64) NOT NULL,
+			"station"       VARCHAR2(64),
+			"prop"          VARCHAR2(64),
+			"report_time"   NUMBER(20) NOT NULL,
+			"value"         DOUBLE(53),
+			UNIQUE ("no", "report_time"),
+			PRIMARY KEY ("no", "report_time")
 		)`, tableName)
 
 	sqls = append(sqls, createTableSQL)

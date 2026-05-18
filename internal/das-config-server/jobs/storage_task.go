@@ -3,32 +3,50 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"math"
+	"strconv"
+	"time"
 
+	"git.utapp.cn/das-go/internal/das-config-server/api/history"
 	"git.utapp.cn/das-go/internal/das-config-server/constant"
+	"git.utapp.cn/das-go/internal/das-config-server/enums/mrid_type_enum"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_record"
+	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"github.com/bwmarrin/snowflake"
 	"github.com/redis/go-redis/v9"
+	"github.com/robfig/cron/v3"
 )
+
+// 全局雪花节点（机器ID=1）
+var snowflakeNode *snowflake.Node
+
+func init() {
+	var err error
+	snowflakeNode, err = snowflake.NewNode(1)
+	if err != nil {
+		panic(fmt.Sprintf("初始化雪花算法失败: %v", err))
+	}
+}
 
 // StorageTask 存储任务
 type StorageTask struct {
-	manager     *StorageManager
-	redisClient *redis.Client
-	cronJobs    map[string]*CronJob // 存储已注册的定时任务
-}
-
-// CronJob 定时任务结构
-type CronJob struct {
-	Name     string
-	CronExpr string
-	Interval int64 // 分钟数
+	manager          *StorageManager
+	redisClient      *redis.Client
+	dbDatasourceName string     // 数据库实例名称
+	cronScheduler    *cron.Cron // cron 调度器
+	enable           bool       // 是否启用定时任务
 }
 
 // NewStorageTask 创建 StorageTask 实例
-func NewStorageTask(manager *StorageManager, redisClient *redis.Client) *StorageTask {
+func NewStorageTask(manager *StorageManager, redisClient *redis.Client, dbDatasourceName string, enable bool) *StorageTask {
 	return &StorageTask{
-		manager:     manager,
-		redisClient: redisClient,
-		cronJobs:    make(map[string]*CronJob),
+		manager:          manager,
+		redisClient:      redisClient,
+		dbDatasourceName: dbDatasourceName,
+		cronScheduler:    cron.New(cron.WithSeconds()),
+		enable:           enable,
 	}
 }
 
@@ -65,47 +83,38 @@ func (s *StorageTask) initTask(ctx context.Context) {
 
 		taskName := "save_period_task_" + saveTimeStr
 
-		// 如果任务已存在则跳过
-		if _, exists := s.cronJobs[taskName]; exists {
-			log.Debugf("任务已存在，跳过: %s", taskName)
-			continue
-		}
-
-		// 注册定时任务
-		job := &CronJob{
-			Name:     taskName,
-			CronExpr: cronExpr,
-			Interval: saveTime,
-		}
-		s.cronJobs[taskName] = job
-
 		log.Infof("注册存储任务: %s (cron: %s, 数据量: YC=%d, Calc=%d, Statics=%d)",
 			taskName, cronExpr, len(ycList), len(calcList), len(staticsList))
 
-		// TODO: 接入 cron 调度器后，执行以下逻辑：
-		// cron.AddFunc(cronExpr, func() {
-		//     if len(ycList) > 0 {
-		//         s.DoTask(ctx, ycList, "YC", saveTimeStr)
-		//     }
-		//     if len(calcList) > 0 {
-		//         s.DoTask(ctx, calcList, "CALCULATION", saveTimeStr)
-		//     }
-		//     if len(staticsList) > 0 {
-		//         s.DoTask(ctx, staticsList, "STATICS", saveTimeStr)
-		//     }
-		// })
+		// 接入 cron 调度器（对应 Java CronUtil.schedule）
+		ycListCopy := ycList
+		calcListCopy := calcList
+		staticsListCopy := staticsList
+		s.cronScheduler.AddFunc(cronExpr, func() {
+			ctx := context.Background()
+			if len(ycListCopy) > 0 {
+				s.doTask(ctx, ycListCopy, mrid_type_enum.YC.GetCode(), saveTimeStr)
+			}
+			if len(calcListCopy) > 0 {
+				s.doTask(ctx, calcListCopy, mrid_type_enum.LOGICAL_COMPUTE.GetCode(), saveTimeStr)
+			}
+			if len(staticsListCopy) > 0 {
+				s.doTask(ctx, staticsListCopy, mrid_type_enum.TJ.GetCode(), saveTimeStr)
+			}
+		})
 	}
 
-	log.Infof("定时任务初始化完成，共注册 %d 个任务", len(s.cronJobs))
+	// 启动 cron 调度器（对应 Java CronUtil.start）
+	s.cronScheduler.Start()
+	log.Infof("定时任务初始化完成，共注册 %d 个任务", len(s.cronScheduler.Entries()))
 }
 
-// restartTask 重启任务
+// restartTask 重启任务（对应 Java restartTask）
 func (s *StorageTask) restartTask(ctx context.Context) error {
 	log.Info("重启存储任务")
 
 	// 1. 清空配置
 	s.manager.Clear()
-	s.cronJobs = make(map[string]*CronJob)
 
 	// 2. 重新加载配置
 	reloadFunc := BuildReloadFunc(ctx, s.redisClient, s.manager)
@@ -113,10 +122,25 @@ func (s *StorageTask) restartTask(ctx context.Context) error {
 		return err
 	}
 
-	// 3. 重新初始化任务
-	s.initTask(ctx)
+	// 3. 停止 cron 调度器（如果正在运行）
+	if s.cronScheduler != nil && len(s.cronScheduler.Entries()) > 0 {
+		s.cronScheduler.Stop()
+		s.cronScheduler = cron.New(cron.WithSeconds())
+	}
+
+	// 4. 根据 enable 决定是否启动任务
+	if s.enable {
+		s.initTask(ctx)
+	} else {
+		log.Info("save-task.enable=false,不启动存储分钟级数据的定时任务")
+	}
 
 	return nil
+}
+
+// RestartTask 公开的重启任务方法（供外部调用）
+func (s *StorageTask) RestartTask(ctx context.Context) error {
+	return s.restartTask(ctx)
 }
 
 // doTask 执行任务主方法
@@ -130,52 +154,130 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 
 	log.Infof("开始执行存储任务: code=%s, saveTime=%s, 数据量=%d", code, saveTime, len(cfgList))
 
-	recordCount := 0
+	// 统一时间戳（Java 逻辑）
+	now := time.Now()
+	timeStamp := now.UnixMilli()
 
-	for mrid, cfg := range cfgList {
-		if cfg == nil {
-			continue
-		}
-
-		if mrid == "" || cfg.StationMrid == "" {
-			continue
-		}
-
-		// TODO: 后续优化：从 Redis 读取实时值并存储到数据库
-		// 当前先记录日志，等待存储逻辑实现
-		value, err := s.setValue(ctx, mrid, code)
-		if err != nil {
-			log.Warnf("读取实时值失败 mrid=%s: %v", mrid, err)
-			continue
-		}
-
-		if value != nil {
-			recordCount++
-			// TODO: 构建 Record 对象并发送到 MQ 或存储到数据库
-			// 发送到 MQ 或存储到数据库
-		}
+	// 从缓存获取表名（只查一次）
+	tableName := s.getTableNameFromCache(timeStamp)
+	if tableName == "" {
+		log.Errorf("未找到对应的分表 reportTime=%d", timeStamp)
+		return
 	}
 
-	log.Infof("存储任务执行完成: code=%s, 有效记录数=%d", code, recordCount)
+	// 收集记录并分批存储
+	const batchSize = 2048 // 每批2048条
+	var records []t_record.TRecord
+
+	// 按批次处理
+	mridList := make([]string, 0, len(cfgList))
+	for mrid, cfg := range cfgList {
+		if cfg == nil || mrid == "" || cfg.StationMrid == "" || code == "" || saveTime == "" {
+			continue
+		}
+		mridList = append(mridList, mrid)
+	}
+
+	// 分批读取Redis并插入
+	for i := 0; i < len(mridList); i += batchSize {
+		end := i + batchSize
+		if end > len(mridList) {
+			end = len(mridList)
+		}
+
+		batchMrids := mridList[i:end]
+
+		// 使用Pipeline批量读取Redis
+		pipe := s.redisClient.Pipeline()
+		cmds := make(map[string]*redis.MapStringStringCmd, len(batchMrids))
+
+		for _, mrid := range batchMrids {
+			var redisKey string
+			switch code {
+			case mrid_type_enum.YC.GetCode():
+				redisKey = constant.T_DT_YC + mrid
+			case mrid_type_enum.LOGICAL_COMPUTE.GetCode():
+				redisKey = constant.T_DT_CALC + mrid
+			case mrid_type_enum.TJ.GetCode():
+				redisKey = constant.T_DT_STATISTICS + mrid
+			}
+			cmds[mrid] = pipe.HGetAll(ctx, redisKey)
+		}
+
+		// 执行Pipeline
+		_, err := pipe.Exec(ctx)
+		if err != nil {
+			log.Warnf("Pipeline执行失败: %v", err)
+			continue
+		}
+
+		// 解析结果并构建records
+		for _, mrid := range batchMrids {
+			cfg := cfgList[mrid]
+			result, err := cmds[mrid].Result()
+			if err != nil || len(result) == 0 {
+				continue
+			}
+
+			// 检查质量码
+			if qualityStr, exists := result["quality"]; exists && qualityStr != "" {
+				var quality int
+				if _, err := fmt.Sscanf(qualityStr, "%d", &quality); err == nil && quality != 1 {
+					continue
+				}
+			}
+
+			// 解析value
+			if valueStr, exists := result["value"]; exists && valueStr != "" {
+				value, err := strconv.ParseFloat(valueStr, 64)
+				if err != nil {
+					continue
+				}
+
+				// 保留2位小数
+				value = math.Floor(value*100) / 100
+
+				record := t_record.TRecord{
+					RecordID:   snowflakeNode.Generate().Int64(),
+					No:         mrid,
+					Station:    cfg.StationMrid,
+					Prop:       code,
+					ReportTime: timeStamp,
+					Value:      &value,
+				}
+				records = append(records, record)
+			}
+		}
+
+		// 批量插入
+		if len(records) > 0 {
+			if err := s.batchInsert(ctx, tableName, records); err != nil {
+				log.Errorf("存储到表 %s 失败: %v", tableName, err)
+			} else {
+				log.Infof("成功存储到表 %s: %d 条记录", tableName, len(records))
+			}
+			records = records[:0] // 清空切片，复用内存
+		}
+	}
 }
 
-// setValue 从 Redis 读取实时值
-func (s *StorageTask) setValue(ctx context.Context, mrid string, code string) (*float64, error) {
+// setValue 从 Redis 读取实时值（对应 Java setValue）
+func (s *StorageTask) setValue(ctx context.Context, mrid string, code string, record *t_record.TRecord) (*float64, error) {
 	// 构建 Redis Key
 	var redisKey string
 	switch code {
-	case "YC":
+	case mrid_type_enum.YC.GetCode():
 		redisKey = constant.T_DT_YC + mrid
-	case "CALCULATION":
+	case mrid_type_enum.LOGICAL_COMPUTE.GetCode():
 		redisKey = constant.T_DT_CALC + mrid
-	case "STATICS":
+	case mrid_type_enum.TJ.GetCode():
 		redisKey = constant.T_DT_STATISTICS + mrid
 	default:
 		return nil, nil
 	}
 
-	// 从 Redis 读取 Hash 数据
-	// 从 Redis 读取 Hash 数据
+	// 从 Redis 读取 Hash 数据并反序列化为 DtYc
+	var dtYc history.DtYc
 	result, err := s.redisClient.HGetAll(ctx, redisKey).Result()
 	if err != nil {
 		if err == redis.Nil {
@@ -188,31 +290,97 @@ func (s *StorageTask) setValue(ctx context.Context, mrid string, code string) (*
 		return nil, nil
 	}
 
-	// 检查质量码
-	qualityStr, exists := result["quality"]
-	if !exists {
+	// 解析 quality
+	if qualityStr, exists := result["quality"]; exists && qualityStr != "" {
+		var quality int
+		if _, err := fmt.Sscanf(qualityStr, "%d", &quality); err == nil {
+			dtYc.Quality = &quality
+		}
+	}
+
+	// 检查质量码（quality == 1 表示数据有效）
+	if dtYc.Quality == nil || *dtYc.Quality != 1 {
 		return nil, nil
 	}
 
-	// quality == 1 表示数据有效
-	// TODO: 需要解析 quality 字符串为整数
-	// 简化处理：假设 quality 为 "1"
-	if qualityStr != "1" {
+	// 解析 value
+	if valueStr, exists := result["value"]; exists && valueStr != "" {
+		value, err := strconv.ParseFloat(valueStr, 64)
+		if err != nil {
+			log.Warnf("解析 value 失败 mrid=%s, value=%s: %v", mrid, valueStr, err)
+			return nil, nil
+		}
+
+		// 保留2位小数（对应 Java NumberUtil.roundDown）
+		value = math.Floor(value*100) / 100
+
+		dtYc.Value = &value
+	}
+
+	if dtYc.Value == nil {
 		return nil, nil
 	}
 
-	// 读取 value
-	valueStr, exists := result["value"]
-	if !exists || valueStr == "" {
-		return nil, nil
-	}
+	// 写入 record（对应 Java po.setValue(value)）
+	record.Value = dtYc.Value
 
-	// TODO: 需要解析 valueStr 为 float64 并保留2位小数
-	// 当前返回 nil，等待后续实现
-	return nil, nil
+	return dtYc.Value, nil
 }
 
 // saveTimeStr 将 int64 转换为字符串
 func saveTimeStr(t int64) string {
 	return string(rune('0' + t))
+}
+
+// getTableNameFromCache 从缓存获取表名
+func (s *StorageTask) getTableNameFromCache(reportTime int64) string {
+	// 将毫秒时间戳转换为 time.Time
+	reportTimeMs := time.UnixMilli(reportTime)
+
+	// 从缓存获取所有表名
+	tables := constant_cache.GetHistoryTableCache().GetTables()
+	if len(tables) == 0 {
+		log.Warn("历史表缓存为空")
+		return ""
+	}
+
+	// 从当前日期开始，向前查找 3 天（因为 3 天一张表，最多查 3 次一定能找到）
+	for i := 0; i < 3; i++ {
+		checkDate := reportTimeMs.AddDate(0, 0, -i)
+		tableName := fmt.Sprintf("record_%s", checkDate.Format("20060102"))
+
+		// 在缓存中查找 表数量不多直接缓存遍历就好，
+		//后续如果速度有影响 遍历map
+		for _, table := range tables {
+			if table == tableName {
+				return table
+			}
+		}
+	}
+
+	// 如果 3 天都没找到，说明表可能不存在
+	log.Errorf("缓存中未找到 reportTime=%d 对应的分表", reportTime)
+	return ""
+}
+
+// batchInsert 批量插入记录到分表
+func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records []t_record.TRecord) error {
+	if len(records) == 0 {
+		return nil
+	}
+
+	// 获取数据库实例
+	gormDB, err := datasource.GetDataSourceManager().GetInstance(s.dbDatasourceName)
+	if err != nil {
+		return fmt.Errorf("获取数据库实例 [%s] 失败: %w", s.dbDatasourceName, err)
+	}
+
+	// 批量插入
+	// 使用 Create 批量插入，GORM 会自动优化为单条 INSERT 语句
+	if err := gormDB.Table(tableName).Create(&records).Error; err != nil {
+		return fmt.Errorf("批量插入到表 %s 失败: %w", tableName, err)
+	}
+
+	log.Infof("批量插入 %d 条记录到表 %s 成功", len(records), tableName)
+	return nil
 }

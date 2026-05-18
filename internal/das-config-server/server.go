@@ -25,6 +25,7 @@ import (
 type apiServer struct {
 	gs           *shutdown.GracefulShutdown
 	redisOptions *genericoptions.RedisOptions
+	cfg          *config.Config
 	//gRPCAPIServer    *grpcserver.GRPCAPIServer
 	genericAPIServer *genericapiserver.GenericAPIServer
 	manager          *jobs.Manager // 定时任务管理器
@@ -69,7 +70,8 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 	// 创建定时任务管理器
 	manager := jobs.NewManager(svc, cfg.ScheduledTasks)
 	server := &apiServer{
-		gs: gs,
+		gs:  gs,
+		cfg: cfg,
 		//redisOptions:     cfg.RedisOptions,
 		genericAPIServer: genericServer,
 		//gRPCAPIServer:    grpcServer,
@@ -84,7 +86,7 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 	initRouter(s.genericAPIServer.Engine)
 
 	// 初始化配置版本监听器
-	initConfigVersionListener()
+	initConfigVersionListener(s.cfg)
 
 	if s.manager != nil {
 		log.Info("启动定时任务...")
@@ -114,16 +116,21 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 }
 
 // initConfigVersionListener 初始化配置版本监听器
-func initConfigVersionListener() {
+func initConfigVersionListener(cfg *config.Config) {
 	log.Info("初始化配置版本监听器...")
 
 	// 获取服务实例
 	srv := service.NewService()
 
+	// 启动时初始化StorageTask
+	storageCfg := cfg.ScheduledTasks.StorageTask
+	storageTask := listener.InitStorageTaskOnStartup(srv, storageCfg.DatasourceName, storageCfg.RedisName, storageCfg.Enabled)
+
 	// 创建配置版本监听器
 	configVersionListener := listener.NewConfigVersionListener(
 		srv.ConfigVersionDb0Service(),
 		utils.GlobalCache,
+		storageTask, // 传入storageTask用于配置变化时重启
 	)
 
 	// 订阅配置版本变化事件

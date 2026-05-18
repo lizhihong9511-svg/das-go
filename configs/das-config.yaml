@@ -123,31 +123,39 @@ feature:
 # ===== 定时任务配置 =====
 scheduled-tasks:
   enabled: true  # 定时任务总开关
-
   # 清理历史数据任务
   clear-data-job:
     enabled: true
-    cron: "0 0/1 * * * *"
-    redis-name: DB0    # 使用的Redis实例名称
+    cron: "0 0/15 * * * *"
+    redis-name: DB0
+
+  # 被拒绝任务重试任务
+  rejected-task-retry-job:
+    enabled: true
+    cron: "0/10 * * * * *"  # 每10秒执行一次
+    redis-name: DB0         # 使用的Redis实例名称
 
   # 监听配置变化任务
   update-listen-job:
     enabled: false
-    cron: "0/10 * * * * *"      # 每10秒执行
+    cron: "0 0/15 * * * *"      # 每10分钟执行
     listen-redis-name: DB5      # 监听变化的Redis（DB5）
     config-redis-name: DB0      # 读取配置的Redis（DB0）
+    datasource-name: history
 
-  # 存储调度任务（待实现）
-  storage-dispatch-job:
-    enabled: false
-    realtime-redis-name: realtime
+  # 存储分钟级数据任务
+  storage-task:
+    enabled: true
+    datasource-name: history    # 存储数据使用的数据库实例名称
+    redis-name: DB0
 
   # 创建分表任务
   create-shard-table-job:
     enabled: true
-    cron: "0 0 23 * * *"
+    cron: "0 23 * * * *"
+    datasource-name: history    # 使用的数据库实例名称
     table-prefix: record_       # 表名前缀
-    start-date: "2024-04-18"    # 分表基准日期
+    start-date: "2024-04-18"    # 建表基准时间
     interval-days: 3            # 每3天一张表
     range-years: 3              # 提前维护3年的表
 # 发送请求客户端配置
@@ -162,3 +170,4 @@ client:
   das-graph:
     http:
       base-path: ${DAS_GRAPH_URL:http://192.168.59.160:10800}
+    range-years: 3              # 维护未来3年的表(提前建好)

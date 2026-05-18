@@ -160,11 +160,25 @@ func handleMessage(ctx context.Context, srv srv_interface.Service, msg *primitiv
 		return nil
 	}
 
-	// 处理每条遥信信息
+	// 处理每条遥信信息（对应Java: handleYxInfoWithLocalLock加锁处理）
 	for _, info := range yxInfos {
-		if err := handleYxInfo(info, equipmentMap, timeStamp, equipmentType2Rule, redisClient.Client, srv); err != nil {
-			log.Errorf("处理yx变位消息异常: %v", err)
-		}
+		// 使用分条锁保护每个yxKey的处理（对应Java的StripedLock）
+		func() {
+			yxKey := RedisKeyPrefix + *info.Mrid
+			lockKey := "lock:" + yxKey
+
+			// 获取锁对象（对应Java: StripedLock.getLock(lockKey)）
+			lock := utils.GetGlobalStripedLock().GetLock(lockKey)
+
+			// 尝试加锁（阻塞等待）（对应Java: lock.lock()）
+			lock.Lock()
+			defer lock.Unlock()
+
+			// 执行业务代码（对应Java: handleYxInfo）
+			if err := handleYxInfo(info, equipmentMap, timeStamp, equipmentType2Rule, redisClient.Client, srv); err != nil {
+				log.Errorf("处理yx变位消息异常: %v", err)
+			}
+		}()
 	}
 
 	// 标记消息处理成功

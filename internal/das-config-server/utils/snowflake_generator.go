@@ -4,6 +4,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
 // Snowflake53Generator 53位安全雪花ID生成器（兼容JavaScript精度）
@@ -166,4 +168,19 @@ func (s *Snowflake52Generator) waitForNextMillis(currentTime int64) int64 {
 		newTime = s.currentTime()
 	}
 	return newTime
+}
+
+// 全局雪花ID生成器实例（workerID=1）
+var globalSnowflakeGenerator = NewSnowflake53Generator(1)
+
+// GenerateSnowflakeID 生成雪花ID（线程安全）
+// 对应Java: IDGenerator.nextId()
+func GenerateSnowflakeID() int64 {
+	id, err := globalSnowflakeGenerator.NextID()
+	if err != nil {
+		// 如果生成失败，使用时间戳作为备用方案
+		log.Errorf("生成雪花ID失败: %v，使用时间戳作为备用方案", err)
+		return time.Now().UnixMilli()
+	}
+	return id
 }
