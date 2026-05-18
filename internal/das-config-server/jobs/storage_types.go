@@ -5,6 +5,7 @@ import "sync"
 // StorageData 存储数据结构
 type StorageData struct {
 	Mrid        string `json:"mrid"`
+	ReportTime  int64  `json:"report_time"` // 最后一次存储时间戳
 	StationMrid string `json:"station_mrid"`
 }
 

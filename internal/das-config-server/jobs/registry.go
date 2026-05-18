@@ -6,7 +6,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/robfig/cron/v3"
 )
 
@@ -76,17 +75,6 @@ func init() {
 			return c.UpdateListenJob.BaseJobConfig
 		},
 		Factory: BuildUpdateListenJob,
-	})
-
-	// storage-dispatch-job
-	RegisterJob(JobDefinition{
-		Name:              "storage-dispatch-job",
-		DefaultCron:       "0 * * * * *",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return c.StorageDispatchJob.BaseJobConfig
-		},
-		Factory: BuildStorageDispatchJob,
 	})
 
 	// create-shard-table-job
@@ -159,7 +147,7 @@ func BuildUpdateListenJob(
 	}
 
 	storageManager := NewStorageManager()
-	storageTask := NewStorageTask(storageManager, configRedis.Client)
+	storageTask := NewStorageTask(storageManager, configRedis.Client, cfg.DatasourceName, cfg.Enabled)
 
 	updateListen := NewUpdateListen(
 		listenRedis.Client,
@@ -168,16 +156,6 @@ func BuildUpdateListenJob(
 	)
 
 	return NewUpdateListenJob(updateListen, storageTask), nil
-}
-
-// BuildStorageDispatchJob 构建存储调度任务
-func BuildStorageDispatchJob(
-	svc srv_interface.Service,
-	config *options.ScheduledTaskConfig,
-) (cron.Job, error) {
-	// TODO: 等待业务逻辑整理后再实现
-	log.Warn("storage-dispatch-job 尚未实现，跳过")
-	return nil, nil
 }
 
 // BuildCreateShardTableJob 构建创建分表任务

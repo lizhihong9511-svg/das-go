@@ -3,10 +3,9 @@ package jobs
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"strconv"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-config-server/constant"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
@@ -28,27 +27,67 @@ type EntityData struct {
 
 // UpdateListen 更新监听器
 type UpdateListen struct {
-	redisDB5      *redis.Client // DB5: 监听变化
-	redisDB0      *redis.Client // DB0: 读取配置
-	storageTask   *StorageTask
-	savePeriodMap map[int64]*StorageDataMap
-	setUpdate     map[string]struct{}
+	redisDB5    *redis.Client // DB5: 监听变化
+	redisDB0    *redis.Client // DB0: 读取配置
+	storageTask *StorageTask
 }
 
 // NewUpdateListen 创建 UpdateListen 实例（需要两个 Redis 客户端）
 func NewUpdateListen(redisDB5, redisDB0 *redis.Client, storageTask *StorageTask) *UpdateListen {
 	return &UpdateListen{
-		redisDB5:      redisDB5,
-		redisDB0:      redisDB0,
-		storageTask:   storageTask,
-		savePeriodMap: make(map[int64]*StorageDataMap),
-		setUpdate:     make(map[string]struct{}),
+		redisDB5:    redisDB5,
+		redisDB0:    redisDB0,
+		storageTask: storageTask,
 	}
 }
 
+/*
+Java UpdateListen.java 中有两个定时任务：
+1. executeTask() - 每10分钟执行（已注释废弃）
+2. executeUpdateTask() - 每15分钟执行（启用）- 对应 Go 中的 ExecuteUpdateTask()（已实现）
+
+废弃的 executeTask() 逻辑：
+- 扫描 update_t_scada_yc:* 变化
+- 收集 mrid 到 setUpdate
+- 调用 cacheCfg(setUpdate) 加载配置到 savePeriodMap
+- 调用 initTask() 注册定时任务
+ Java 中已注释废弃，Go 中未实现上述方法，只保留 executeUpdateTask() 的核心逻辑：
+- 扫描变化 → 直接调用 storageTask.restartTask() 重新加载配置
+*/
+
 // ExecuteUpdateTask 执行更新任务
-// 每 15 分钟执行一次，查询变化的点，筛选遥测点
+// 每 15 分钟执行一次，查询 DB5 中变化的遥测点
+// 对应Java: UpdateListen.executeUpdateTask()
 func (ul *UpdateListen) ExecuteUpdateTask(ctx context.Context) error {
+	log.Info("开始执行更新监听任务")
+
+	// 扫描 DB5 中变化的 Key（对应Java: scanAllKey("update_t_scada_yc:*")）
+	matchKey := constant.T_SCADA_YC_UPDATE_KEY // "update_t_scada_yc:*"
+	keys, err := scanAllKeys(ctx, ul.redisDB5, matchKey)
+	if err != nil {
+		return err
+	}
+
+	// 有变化的 Key 就直接重启任务
+	if len(keys) > 0 {
+		log.Infof("检查到遥测点变化，共 %d 个Key", len(keys))
+
+		// 直接重启任务（Java原始逻辑）
+		if err := ul.storageTask.restartTask(ctx); err != nil {
+			log.Errorf("重新加载配置失败: %v", err)
+			return err
+		}
+	} else {
+		log.Debug("未检测到遥测点变化")
+	}
+
+	log.Info("遥测点变化处理完成")
+	return nil
+}
+
+/*
+// 优化前：读取具体数据后只判断是否为空，数据本身未使用
+func (ul *UpdateListen) ExecuteUpdateTaskOld(ctx context.Context) error {
 	log.Info("开始执行更新监听任务")
 
 	// 1. 扫描 DB5 中变化的 Key（update_t_scada_yc:*）
@@ -87,6 +126,7 @@ func (ul *UpdateListen) ExecuteUpdateTask(ctx context.Context) error {
 	log.Info("遥测点变化处理完成")
 	return nil
 }
+*/
 
 // hPipGetData2Bean 批量读取变化的 Key 并解析成 JSON 对象
 // 从 DB5 读取 update_t_scada_yc:* 的具体数据（GET 命令，不是 HGETALL）
@@ -169,128 +209,4 @@ func hPipGetData(ctx context.Context, client *redis.Client, keys []string) ([]in
 	}
 
 	return results, nil
-}
-
-// initTask 初始化更新任务的定时调度
-func (ul *UpdateListen) initTask(ctx context.Context) {
-	log.Info("批量更新存储分钟级数据的定时任务")
-
-	if len(ul.savePeriodMap) == 0 {
-		log.Warn("savePeriodMapUpdate为空，跳过任务初始化")
-		return
-	}
-
-	// TODO: 后续需要接入实际的 cron 调度器
-	// 注册到 cron 调度器
-	for saveTime, dataMap := range ul.savePeriodMap {
-		if dataMap == nil || len(dataMap.YcList) == 0 {
-			continue
-		}
-
-		cronExpr := ParseCronExpression(int(saveTime))
-		if cronExpr == "" {
-			continue
-		}
-
-		taskName := "save_period_update_task_" + fmt.Sprintf("%d", saveTime)
-
-		log.Infof("注册更新任务: %s (cron: %s, 数据量: %d)", taskName, cronExpr, len(dataMap.YcList))
-
-		// TODO: 注册到 cron 调度器
-		// CronUtil.schedule(taskName, cronExpr, func() {
-		//     ul.storageTask.doTask(ctx, dataMap.YcList, "YC", fmt.Sprintf("%d", saveTime))
-		// })
-	}
-
-	log.Info("更新任务初始化完成")
-}
-
-// Clear 清空更新数据
-func (ul *UpdateListen) Clear() {
-	ul.setUpdate = make(map[string]struct{})
-	ul.savePeriodMap = make(map[int64]*StorageDataMap)
-}
-
-// CacheCfg 缓存配置
-// 从 DB0 读取配置数据（对应 Java redisUtil 操作 DB0）
-func (ul *UpdateListen) CacheCfg(ctx context.Context, redisKeys map[string]struct{}) error {
-	if len(redisKeys) == 0 {
-		return nil
-	}
-
-	// 转换为切片
-	keyList := make([]string, 0, len(redisKeys))
-	for key := range redisKeys {
-		keyList = append(keyList, key)
-	}
-
-	// 分批处理（每批 10000 个）
-	const batchSize = 10000
-	totalBatches := (len(keyList) + batchSize - 1) / batchSize
-
-	for i := 0; i < totalBatches; i++ {
-		startIndex := i * batchSize
-		endIndex := startIndex + batchSize
-		if endIndex > len(keyList) {
-			endIndex = len(keyList)
-		}
-
-		batchKeys := keyList[startIndex:endIndex]
-		if err := ul.processBatchCfg(ctx, batchKeys); err != nil {
-			log.Errorf("处理配置批次 %d 失败: %v", i, err)
-			continue
-		}
-	}
-
-	return nil
-}
-
-// processBatchCfg 处理批次配置
-func (ul *UpdateListen) processBatchCfg(ctx context.Context, batchKeys []string) error {
-	fieldList := []string{"mrid", "save_period", "station_mrid"}
-
-	// Pipeline 批量获取（从 DB0 读取配置）
-	dataList, err := utils.HPipGetValueByFields(ctx, ul.redisDB0, batchKeys, fieldList)
-	if err != nil {
-		return err
-	}
-
-	for _, data := range dataList {
-		if len(data) < 3 {
-			continue
-		}
-
-		mrid := data[0]
-		savePeriod := data[1]
-		stationMrid := data[2]
-
-		if mrid == "" || savePeriod == "" {
-			continue
-		}
-
-		if stationMrid == "" {
-			stationMrid = "-1"
-		}
-
-		// 解析保存周期
-		saveTime, err := strconv.ParseInt(savePeriod, 10, 64)
-		if err != nil || saveTime <= 0 {
-			continue
-		}
-
-		storageData := &StorageData{
-			Mrid:        mrid,
-			StationMrid: stationMrid,
-		}
-
-		storageDataMap, exists := ul.savePeriodMap[saveTime]
-		if !exists {
-			storageDataMap = NewStorageDataMap()
-			ul.savePeriodMap[saveTime] = storageDataMap
-		}
-
-		storageDataMap.YcList[mrid] = storageData
-	}
-
-	return nil
 }

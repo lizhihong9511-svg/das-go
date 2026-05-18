@@ -1,0 +1,60 @@
+package listener
+
+import (
+	"context"
+
+	"git.utapp.cn/das-go/internal/das-config-server/jobs"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+)
+
+// StorageTaskInitializer 存储任务初始化器
+// 对应Java: ConfigVersionListen.init() 中的 storageTask.restartTask()
+type StorageTaskInitializer struct {
+	storageTask *jobs.StorageTask
+}
+
+// NewStorageTaskInitializer 创建存储任务初始化器
+func NewStorageTaskInitializer(storageTask *jobs.StorageTask) *StorageTaskInitializer {
+	return &StorageTaskInitializer{
+		storageTask: storageTask,
+	}
+}
+
+// Init 初始化存储任务（程序启动时调用一次）
+// 对应Java: @PostConstruct init() 中的 storageTask.restartTask()
+func (s *StorageTaskInitializer) Init() {
+	log.Info("初始化存储任务（启动时加载配置）...")
+
+	ctx := context.Background()
+	if err := s.storageTask.RestartTask(ctx); err != nil {
+		log.Errorf("启动时初始化存储任务失败: %v", err)
+		return
+	}
+
+	log.Info("存储任务初始化完成")
+}
+
+// InitStorageTaskOnStartup 启动时初始化存储任务的便捷函数
+func InitStorageTaskOnStartup(svc srv_interface.Service, datasourceName string, redisName string, enabled bool) *jobs.StorageTask {
+	log.Info("启动时初始化存储任务...")
+
+	// 获取Redis实例
+	redisMgr := datasource.GetRedisManager()
+	configRedis, err := redisMgr.GetClient(redisName)
+	if err != nil {
+		log.Errorf("获取Redis %s失败: %v", redisName, err)
+		return nil
+	}
+
+	// 创建StorageTask
+	storageManager := jobs.NewStorageManager()
+	storageTask := jobs.NewStorageTask(storageManager, configRedis.Client, datasourceName, enabled)
+
+	// 初始化
+	initializer := NewStorageTaskInitializer(storageTask)
+	initializer.Init()
+
+	return storageTask
+}

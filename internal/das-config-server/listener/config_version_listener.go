@@ -2,15 +2,17 @@ package listener
 
 import (
 	"context"
+	"strings"
+	"sync"
+
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/event"
+	"git.utapp.cn/das-go/internal/das-config-server/jobs"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
-	"strings"
-	"sync"
 )
 
 // ConfigVersionListener 配置版本判断监听器
@@ -19,6 +21,7 @@ type ConfigVersionListener struct {
 	configVersionDb0Service srv_interface.ConfigVersionDb0Service
 	redisClient             *redis.Redis // DB0 - 基础数据
 	cacheUtil               *utils.CacheUtil
+	storageTask             *jobs.StorageTask // 用于配置变化时重启
 	tableList               []string
 	cron                    string
 	once                    sync.Once
@@ -28,6 +31,7 @@ type ConfigVersionListener struct {
 func NewConfigVersionListener(
 	configVersionDb0Service srv_interface.ConfigVersionDb0Service,
 	cacheUtil *utils.CacheUtil,
+	storageTask *jobs.StorageTask,
 ) *ConfigVersionListener {
 	// 获取Redis DB0实例（参考manager_inhibition_info.go的实现）
 	redisMgr := datasource.GetRedisManager()
@@ -45,6 +49,7 @@ func NewConfigVersionListener(
 		configVersionDb0Service: configVersionDb0Service,
 		redisClient:             redisClient,
 		cacheUtil:               cacheUtil,
+		storageTask:             storageTask,
 	}
 }
 
@@ -93,6 +98,27 @@ func (l *ConfigVersionListener) ConfigListener(event *event.ConfigVersionEvent) 
 	configMap := event.ConfigVersionEntityMap
 	if len(configMap) > 0 {
 		log.Infof("监听的配置版本判断事件触发,明细信息:%v", configMap)
+
+		// 判断是否是配置版本表变化（只有这3个表变化才重启storageTask）
+		needRestart := false
+		for key := range configMap {
+			for _, versionKey := range common.ConfigVersionKeys {
+				if strings.Contains(key, versionKey) {
+					needRestart = true
+					break
+				}
+			}
+			if needRestart {
+				break
+			}
+		}
+
+		if needRestart && l.storageTask != nil {
+			ctx := context.Background()
+			if err := l.storageTask.RestartTask(ctx); err != nil {
+				log.Errorf("配置变化后重启存储任务失败: %v", err)
+			}
+		}
 
 		// 检查Redis客户端是否初始化
 		if l.redisClient == nil {

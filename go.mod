@@ -11,6 +11,7 @@ require (
 	github.com/SkyAPM/go2sky-plugins/gin/v3 v3.0.0-20230614023504-1db7dc6350fd
 	github.com/apache/rocketmq-client-go/v2 v2.1.2
 	github.com/beevik/etree v1.6.0
+	github.com/bwmarrin/snowflake v0.3.0
 	github.com/dgraph-io/ristretto v0.2.0
 	github.com/eclipse/paho.mqtt.golang v1.5.0
 	github.com/gin-contrib/pprof v1.5.0

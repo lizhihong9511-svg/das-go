@@ -50,7 +50,7 @@ func LoadConfig(ctx context.Context, redisClient *redis.Client, configKey string
 
 	log.Infof("扫描到 %d 个配置Key", len(keys))
 
-	// 2. 分批处理（每批 10000 个，对应 Java BATCH_SIZE）
+	// 2. 分批处理（每批 10000 个）
 	const batchSize = 10000
 	totalBatches := (len(keys) + batchSize - 1) / batchSize
 
@@ -78,9 +78,9 @@ func LoadConfig(ctx context.Context, redisClient *redis.Client, configKey string
 
 // scanAllKeys 扫描所有匹配的 Redis Key
 func scanAllKeys(ctx context.Context, client *redis.Client, matchKey string) ([]string, error) {
-	var keys []string
+	keySet := make(map[string]struct{}) // 使用 map 去重，对应 Java HashSet
 	var cursor uint64
-	const count = 200 // 每次扫描的提示数量
+	const count = 5000 // 对应 Java finalLimit = 5000L
 
 	startTime := time.Now()
 
@@ -93,7 +93,10 @@ func scanAllKeys(ctx context.Context, client *redis.Client, matchKey string) ([]
 			return nil, fmt.Errorf("scan失败: %w", err)
 		}
 
-		keys = append(keys, scannedKeys...)
+		// 去重添加
+		for _, key := range scannedKeys {
+			keySet[key] = struct{}{}
+		}
 
 		// cursor 为 0 表示扫描完成
 		if cursor == 0 {
@@ -102,6 +105,12 @@ func scanAllKeys(ctx context.Context, client *redis.Client, matchKey string) ([]
 
 		// 释放 CPU
 		time.Sleep(1 * time.Millisecond)
+	}
+
+	// 转换为切片
+	keys := make([]string, 0, len(keySet))
+	for key := range keySet {
+		keys = append(keys, key)
 	}
 
 	elapsed := time.Since(startTime)
@@ -242,12 +251,12 @@ func BuildReloadFunc(ctx context.Context, redisClient *redis.Client, manager *St
 
 		for _, key := range configKeys {
 			if err := LoadConfig(ctx, redisClient, key, manager); err != nil {
-				log.Errorf("加载配置失败 %s: %v", key, err)
+				log.Errorf("点表加载配置失败 %s: %v", key, err)
 				return err
 			}
 		}
 
-		log.Info("配置重新加载完成")
+		log.Info("点表配置重新加载完成")
 		return nil
 	}
 }
