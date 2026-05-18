@@ -87,6 +87,17 @@ func init() {
 		},
 		Factory: BuildCreateShardTableJob,
 	})
+
+	// radio-area-error-sync-job
+	RegisterJob(JobDefinition{
+		Name:              "radio-area-error-sync-job",
+		DefaultCron:       "0 */1 * * * ?",
+		AllowCronOverride: true,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return c.RadioAreaErrorSyncJob.BaseJobConfig
+		},
+		Factory: BuildRadioAreaErrorSyncJob,
+	})
 }
 
 // BuildClearDataJob 构建清理数据任务
@@ -166,4 +177,19 @@ func BuildCreateShardTableJob(
 	cfg := config.CreateShardTableJob
 
 	return NewCreateShardTableJob(cfg), nil
+}
+
+// BuildRadioAreaErrorSyncJob 构建台区错误信息同步任务
+func BuildRadioAreaErrorSyncJob(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+) (cron.Job, error) {
+	cfg := config.RadioAreaErrorSyncJob
+
+	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
+	if err != nil {
+		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
+	}
+
+	return NewRadioAreaErrorSyncJob(svc.RadioAreaErrorService(), redisClient), nil
 }

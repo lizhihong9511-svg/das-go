@@ -772,6 +772,9 @@ type RadioAreaErrorService interface {
 
 	// List 获取所有台区错误信息列表（对应MyBatis-Plus的list方法）
 	List(c *gin.Context) ([]*t_radio_area_error.TRadioAreaError, error)
+
+	// SaveOrUpdateBatch 批量保存或更新台区错误信息
+	SaveOrUpdateBatch(c *gin.Context, errors []*t_radio_area_error.TRadioAreaError) (bool, error)
 }
 
 // MessageHistoryService 消息历史服务接口

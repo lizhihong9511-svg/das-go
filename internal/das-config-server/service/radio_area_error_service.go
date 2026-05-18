@@ -167,3 +167,9 @@ func (s *RadioAreaErrorService) GetZoneAreaErrorsByTime(c *gin.Context, zoneArea
 func (s *RadioAreaErrorService) List(c *gin.Context) ([]*t_radio_area_error.TRadioAreaError, error) {
 	return s.repository.List(c)
 }
+
+// SaveOrUpdateBatch 批量保存或更新台区错误信息
+// 对应Java: radioAreaErrorService.saveOrUpdateBatch()
+func (s *RadioAreaErrorService) SaveOrUpdateBatch(c *gin.Context, errors []*t_radio_area_error.TRadioAreaError) (bool, error) {
+	return s.repository.SaveOrUpdateBatch(c, errors)
+}

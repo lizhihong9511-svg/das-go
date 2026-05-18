@@ -8,6 +8,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // RadioAreaErrorRepository 台区错误信息仓储实现
@@ -121,4 +122,26 @@ func (r *RadioAreaErrorRepository) GetByDeviceAndType(ctx context.Context, devic
 		return nil, fmt.Errorf("查询台区错误信息失败: %w", err)
 	}
 	return results, nil
+}
+
+// SaveOrUpdateBatch 批量保存或更新台区错误信息
+// 对应Java: radioAreaErrorService.saveOrUpdateBatch()
+func (r *RadioAreaErrorRepository) SaveOrUpdateBatch(ctx context.Context, errors []*t_radio_area_error.TRadioAreaError) (bool, error) {
+	if len(errors) == 0 {
+		return true, nil
+	}
+
+	// 使用GORM的CreateInBatches批量插入，遇到主键冲突自动更新
+	err := r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"radio_area_mrid", "equipment_mrid", "error_value", "error_type", "start_time", "end_time", "save_flag"}),
+		}).
+		CreateInBatches(errors, 500).
+		Error
+
+	if err != nil {
+		return false, fmt.Errorf("批量保存台区错误信息失败: %w", err)
+	}
+	return true, nil
 }

@@ -657,6 +657,9 @@ type RadioAreaErrorRepository interface {
 
 	// GetByDeviceAndType 根据设备ID和错误类型获取最新的错误信息（end_time为NULL）
 	GetByDeviceAndType(ctx context.Context, deviceID string, errorType string) ([]*t_radio_area_error.TRadioAreaError, error)
+
+	// SaveOrUpdateBatch 批量保存或更新台区错误信息
+	SaveOrUpdateBatch(ctx context.Context, errors []*t_radio_area_error.TRadioAreaError) (bool, error)
 }
 
 // MessageHistoryRepository 消息历史仓储接口
