@@ -1084,7 +1084,7 @@ func (s *microNetworkService) GetNetworkDataVo(ctx context.Context, powerAreaMri
 	var equipmentList []*tbaseequipment.TBaseEquipment
 	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).Model(&tbaseequipment.TBaseEquipment{})
 	query = query.Where("power_area_mrid = ?", powerAreaMrid)
-	query = query.Select("mrid", "equipment_type", "equipment_small_type", "name", "ledger_case")
+	query = query.Select("mrid", "equipment_type", "equipment_smalltype", "name", "ledger_case")
 
 	if err := query.Find(&equipmentList).Error; err != nil {
 		return nil, err
@@ -1178,7 +1178,7 @@ func (s *microNetworkService) GetNetworkPower(ctx context.Context, powerAreaMrid
 	var equipmentList []*tbaseequipment.TBaseEquipment
 	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).Model(&tbaseequipment.TBaseEquipment{})
 	query = query.Where("power_area_mrid = ?", powerAreaMrid)
-	query = query.Select("mrid", "equipment_type", "equipment_small_type", "name")
+	query = query.Select("mrid", "equipment_type", "equipment_smalltype", "name")
 
 	if err := query.Find(&equipmentList).Error; err != nil {
 		return nil, err

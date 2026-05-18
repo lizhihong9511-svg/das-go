@@ -80,6 +80,7 @@ func initRouter(g *gin.Engine) {
 	dataquery.InstallRadioAreaMonitorRouter(g)
 	dataquery.InstallFeederMonitoringRouter(g)
 	dataquery.InstallMicroNetworkRouter(g)
+	dataquery.InstallOperationMonitoringRouter(g)
 	controller.InstallHistoryOperationRouter(g)
 	//acq服务路由
 	acq.InstallAcqYxRouter(g)
