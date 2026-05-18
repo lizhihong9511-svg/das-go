@@ -1,6 +1,9 @@
 package api
 
-import "git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
+import (
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
+)
 
 // AlarmMessageCode 告警相关的信息头
 type AlarmMessageCode struct {
@@ -244,4 +247,19 @@ type HistoryAlarmMqReqInfo struct {
 	Token *string `json:"token"`
 	// 数据列表
 	Data []*t_history_alarm.THistoryAlarm `json:"data"`
+}
+
+// HistoryOperateMqReqInfo 历史操作MQ请求消息
+// 对应Java: HistoryOperateMqReqInfo
+type HistoryOperateMqReqInfo struct {
+	// 命令码
+	Code string `json:"code"`
+	// 时间戳(毫秒)
+	Time int64 `json:"time"`
+	// 操作人
+	Operator string `json:"operator"`
+	// UUID
+	UUID string `json:"uuid"`
+	// 数据列表
+	Data []*t_history_operate.THistoryOperate `json:"data"`
 }

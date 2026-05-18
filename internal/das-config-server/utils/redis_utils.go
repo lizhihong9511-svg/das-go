@@ -2,6 +2,7 @@ package utils
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
@@ -560,4 +561,146 @@ func BatchSlice[T any](slice []T, size int) [][]T {
 	}
 
 	return batches
+}
+
+// Set 设置Redis String类型的key-value
+// 对应Java: redisUtil.set(key, value)
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: Redis Key
+// 参数 value: 要设置的值（可以是任意类型，会自动序列化）
+// 返回: 是否成功
+func Set(ctx context.Context, client *redis.Client, key string, value interface{}) bool {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return false
+	}
+
+	// 如果不是字符串，需要序列化
+	var strValue string
+	switch v := value.(type) {
+	case string:
+		strValue = v
+	default:
+		// 对于结构体等复杂类型，序列化为JSON
+		jsonBytes, err := json.Marshal(value)
+		if err != nil {
+			log.Errorf("序列化Redis值失败: key=%s, error=%v", key, err)
+			return false
+		}
+		strValue = string(jsonBytes)
+	}
+
+	if err := client.Set(ctx, key, strValue, 0).Err(); err != nil {
+		log.Errorf("设置Redis String失败: key=%s, error=%v", key, err)
+		return false
+	}
+
+	return true
+}
+
+// Get 获取Redis String类型的value
+// 对应Java: redisUtil.get(key, Class)
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: Redis Key
+// 返回: value字符串和 error
+func Get(ctx context.Context, client *redis.Client, key string) (string, error) {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return "", fmt.Errorf("Redis客户端未初始化")
+	}
+
+	value, err := client.Get(ctx, key).Result()
+	if err != nil {
+		if err == redis.Nil {
+			return "", nil // key不存在
+		}
+		log.Errorf("获取Redis String失败: key=%s, error=%v", key, err)
+		return "", err
+	}
+
+	return value, nil
+}
+
+// Del 删除Redis key
+// 对应Java: redisUtil.del(key)
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: 要删除的key
+// 返回: 是否成功
+func Del(ctx context.Context, client *redis.Client, key string) bool {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return false
+	}
+
+	if err := client.Del(ctx, key).Err(); err != nil {
+		log.Errorf("删除Redis key失败: key=%s, error=%v", key, err)
+		return false
+	}
+
+	return true
+}
+
+// LPush 从左侧推入Redis列表
+// 对应Java: redisUtil.lSet(key, value)
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: Redis Key
+// 参数 value: 要推入的值
+// 返回: 是否成功
+func LPush(ctx context.Context, client *redis.Client, key string, value interface{}) bool {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return false
+	}
+
+	// 序列化值
+	var strValue string
+	switch v := value.(type) {
+	case string:
+		strValue = v
+	default:
+		jsonBytes, err := json.Marshal(value)
+		if err != nil {
+			log.Errorf("序列化Redis列表值失败: key=%s, error=%v", key, err)
+			return false
+		}
+		strValue = string(jsonBytes)
+	}
+
+	if err := client.LPush(ctx, key, strValue).Err(); err != nil {
+		log.Errorf("推入Redis列表失败: key=%s, error=%v", key, err)
+		return false
+	}
+
+	return true
+}
+
+// HMGetAll 获取Redis Hash的所有字段和值，返回map[string]interface{}
+// 对应Java: redisDb0Service.hmKv(key)
+// 参数 ctx: 上下文
+// 参数 client: Redis客户端
+// 参数 key: Redis Key
+// 返回: map[field]value
+func HMGetAll(ctx context.Context, client *redis.Client, key string) map[string]interface{} {
+	if client == nil {
+		log.Error("Redis客户端未初始化")
+		return nil
+	}
+
+	dataMap, err := client.HGetAll(ctx, key).Result()
+	if err != nil {
+		log.Errorf("获取Redis Hash失败: key=%s, error=%v", key, err)
+		return nil
+	}
+
+	// 转换为map[string]interface{}
+	result := make(map[string]interface{})
+	for k, v := range dataMap {
+		result[k] = v
+	}
+
+	return result
 }

@@ -162,3 +162,9 @@ func (s *equipmentService) ListEquipmentByMrids(c *gin.Context, equipmentMridSet
 	}
 	return s.repo.ListEquipmentByMrids(c, equipmentMridSet)
 }
+
+// GetChildren 根据父设备MRID和厂站MRID查询子设备列表
+// 对应Java: getChildren
+func (s *equipmentService) GetChildren(c *gin.Context, stationMrid, mrid string) ([]*tbaseequipment.TBaseEquipment, error) {
+	return s.repo.GetChildren(c, stationMrid, mrid)
+}

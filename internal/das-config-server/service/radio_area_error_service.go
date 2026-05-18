@@ -161,3 +161,9 @@ func (s *RadioAreaErrorService) GetZoneAreaErrorsByTime(c *gin.Context, zoneArea
 	// 调用仓储层查询
 	return s.repository.GetByZoneIdsAndTimeAndType(c, zoneAreaIds, startTime, endTime, errorType)
 }
+
+// List 获取所有台区错误信息列表
+// 对应Java MyBatis-Plus: radioAreaErrorService.list()
+func (s *RadioAreaErrorService) List(c *gin.Context) ([]*t_radio_area_error.TRadioAreaError, error) {
+	return s.repository.List(c)
+}

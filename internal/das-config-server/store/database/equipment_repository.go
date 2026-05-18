@@ -449,3 +449,45 @@ func (r *equipmentRepository) getAllColumnsExcept(excludeColumn string) string {
 
 	return strings.Join(columns, ",")
 }
+
+// getEquipmentColumnsWithoutObjectCaseAndLedgerCase 获取排除object_case和ledger_case字段的所有列名
+func getEquipmentColumnsWithoutObjectCaseAndLedgerCase() string {
+	// TBaseEquipment的所有列名（排除object_case和ledger_case）
+	columns := []string{
+		"mrid", "name", "alias_name", "description", "path_name", "path_alias_name",
+		"equipment_type", "aggregate", "normally_service_flag", "model", "manufacturer",
+		"madein", "production_num", "production_date", "phyasset_id", "position_x",
+		"position_y", "station_mrid", "voltage_level_mrid", "bay_mrid", "region_mrid",
+		"cabinet_mrid", "profession_type", "subregion_mrid", "fw_check_flag", "prefix",
+		"parent_mrid", "system_type", "fw_mrid", "area_mrid", "equipment_smalltype",
+		"feeder_mrid", "power_area_mrid", "power_grid_mrid", "power_grid_unit_mrid",
+		"radio_area_mrid", "electricity_user_mrid", "voltage_base_mrid", "rtu_mrid",
+		"operation_status", "convergence_model", "operation_time", "down_time",
+		"object_case_flag", "ledger_case_flag", "master", "ip",
+		"mainboard_manufacturer", "manage_unit", "chip_serial_num", "sn_id", "active",
+		"esn", "created_at", "updated_at", "debug_state", "parent_node",
+		"superior_unit_equip_id", "main_transformer_id", "asset_id",
+	}
+
+	return strings.Join(columns, ",")
+}
+
+// GetChildren 根据父设备MRID和厂站MRID查询子设备列表（排除object_case和ledger_case字段）
+// 对应Java: equipmentService.lambdaQuery().select(...).eq(...).eq(...).list()
+func (r *equipmentRepository) GetChildren(c *gin.Context, stationMrid, mrid string) ([]*tbaseequipment.TBaseEquipment, error) {
+	// 查询子设备列表，排除object_case和ledger_case字段
+	var equipmentList []*tbaseequipment.TBaseEquipment
+
+	err := r.db.WithContext(c).
+		Select(getEquipmentColumnsWithoutObjectCaseAndLedgerCase()).
+		Table("t_base_equipment").
+		Where("parent_mrid = ?", mrid).
+		Where("station_mrid = ?", stationMrid).
+		Find(&equipmentList).Error
+
+	if err != nil {
+		return nil, fmt.Errorf("查询子设备失败: %w", err)
+	}
+
+	return equipmentList, nil
+}

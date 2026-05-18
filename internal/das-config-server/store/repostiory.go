@@ -87,6 +87,8 @@ type EquipmentRepository interface {
 	GetEquipmentAndTypeList(c *gin.Context, mrid string) ([]*electricity_user.NewEnergyInfo, error)
 	ListVO(c *gin.Context, mrid string) (*equipment.EquipmentPageVO, error)
 	ListEquipmentByMrids(c *gin.Context, equipmentMridSet []string) ([]*tbaseequipment.TBaseEquipment, error)
+	// GetChildren 根据父设备MRID和厂站MRID查询子设备列表（排除object_case和ledger_case字段）
+	GetChildren(c *gin.Context, stationMrid, mrid string) ([]*tbaseequipment.TBaseEquipment, error)
 }
 
 type EquipmentTypeRepository interface {
@@ -647,6 +649,12 @@ type RadioAreaErrorRepository interface {
 
 	// GetByZoneIdsAndTimeAndType 根据台区ID列表、时间范围和类型获取错误信息
 	GetByZoneIdsAndTimeAndType(ctx context.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error)
+
+	// List 获取所有台区错误信息列表（对应MyBatis-Plus的list方法）
+	List(c *gin.Context) ([]*t_radio_area_error.TRadioAreaError, error)
+
+	// GetByDeviceAndType 根据设备ID和错误类型获取最新的错误信息（end_time为NULL）
+	GetByDeviceAndType(ctx context.Context, deviceID string, errorType string) ([]*t_radio_area_error.TRadioAreaError, error)
 }
 
 // MessageHistoryRepository 消息历史仓储接口
