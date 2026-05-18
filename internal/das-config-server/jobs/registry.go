@@ -56,6 +56,17 @@ func init() {
 		Factory: BuildClearDataJob,
 	})
 
+	// rejected-task-retry-job
+	RegisterJob(JobDefinition{
+		Name:              "rejected-task-retry-job",
+		DefaultCron:       "0/10 * * * * *", // 每10秒执行一次
+		AllowCronOverride: true,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return c.RejectedTaskRetryJob.BaseJobConfig
+		},
+		Factory: BuildRejectedTaskRetryJob,
+	})
+
 	// update-listen-job
 	RegisterJob(JobDefinition{
 		Name:              "update-listen-job",
@@ -105,6 +116,25 @@ func BuildClearDataJob(
 	return NewClearDataJob(
 		svc.HistoryAlarmService(),
 		svc.HistoryOperateService(),
+		redisClient,
+		cfg,
+	), nil
+}
+
+// BuildRejectedTaskRetryJob 构建被拒绝任务重试任务
+func BuildRejectedTaskRetryJob(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+) (cron.Job, error) {
+	cfg := config.RejectedTaskRetryJob
+
+	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
+	if err != nil {
+		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
+	}
+
+	return NewRejectedTaskRetryJob(
+		svc.HistoryAlarmService(),
 		redisClient,
 		cfg,
 	), nil
