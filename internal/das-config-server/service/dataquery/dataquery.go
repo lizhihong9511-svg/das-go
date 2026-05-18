@@ -27,8 +27,7 @@ func (d *dataQueryService) HistoryService() srv_interface.HistoryService {
 }
 
 func (d *dataQueryService) OperationMonitoringService() srv_interface.OperationMonitoringService {
-	//TODO implement me
-	panic("implement me")
+	return NewOperationMonitorService(d.dasConfigSrv)
 }
 
 func (d *dataQueryService) RealtimeDataQueryService() srv_interface.RealtimeDataQueryService {
