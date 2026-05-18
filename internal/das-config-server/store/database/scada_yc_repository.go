@@ -21,6 +21,14 @@ func NewScadaYcRepository(ds *datastore) store.ScadaYcRepository {
 	}
 }
 
+func (r *scadaYcRepository) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
+	res := r.db.WithContext(c).Model(&tscadayc.TScadaYc{}).Where("equipment_mrid = ?", mrid).Update("station_mrid", station)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return true, nil
+}
+
 func (r *scadaYcRepository) Add(c *gin.Context, yc tscadayc.TScadaYc) (bool, error) {
 	var count int64
 	if err := r.db.WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid = ?", yc.Mrid).Count(&count).Error; err != nil {
@@ -255,4 +263,54 @@ func (r *scadaYcRepository) GetOneById(c *gin.Context, mrid string) (*tscadayc.T
 		return nil, err
 	}
 	return &result, nil
+}
+func (r *scadaYcRepository) ListLeftJoin(c *gin.Context, mrid string) ([]string, error) {
+	var result []string
+	if err := r.db.WithContext(c).Table("t_scada_yc").Where("mrid like ?", mrid+":%").Pluck("mrid", &result).Error; err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+func (r *scadaYcRepository) SaveOrUpdateBatch(c *gin.Context, ycs []*tscadayc.TScadaYc) (bool, error) {
+	if len(ycs) == 0 {
+		return true, nil
+	}
+
+	tx := r.db.WithContext(c).Begin()
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
+	for _, item := range ycs {
+		var existing tscadayc.TScadaYc
+		result := tx.Where("mrid = ?", item.Mrid).First(&existing)
+
+		if result.Error != nil {
+			if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+				// Record doesn't exist, create new
+				if err := tx.Create(item).Error; err != nil {
+					tx.Rollback()
+					return false, err
+				}
+			} else {
+				// Other error occurred
+				tx.Rollback()
+				return false, result.Error
+			}
+		} else {
+			// Record exists, update it
+			if err := tx.Model(&existing).Updates(item).Error; err != nil {
+				tx.Rollback()
+				return false, err
+			}
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return false, err
+	}
+
+	return true, nil
 }

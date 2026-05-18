@@ -19,6 +19,14 @@ func NewScadaSetRepository(ds *datastore) store.ScadaSetRepository {
 	}
 }
 
+func (r scadaSetRepository) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
+	result := r.db.WithContext(c).Model(&tscadaset.TScadaSet{}).Where("equipment_mrid = ?", mrid).Update("station_mrid", station)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
 func (r scadaSetRepository) Add(c *gin.Context, set tscadaset.TScadaSet) (bool, error) {
 	var count int64
 	if err := r.db.WithContext(c).Model(&tscadaset.TScadaSet{}).Where("mrid = ?", set.Mrid).Count(&count).Error; err != nil {
@@ -132,6 +140,7 @@ func (r scadaSetRepository) Delete(c *gin.Context, mrid string) (bool, error) {
 	}
 	return true, nil
 }
+
 func (r scadaSetRepository) BatchDelete(c *gin.Context, list []string) (bool, error) {
 	result := r.db.WithContext(c).Where("mrid IN (?)", list).Delete(&tscadaset.TScadaSet{})
 	if result.Error != nil {
@@ -139,6 +148,7 @@ func (r scadaSetRepository) BatchDelete(c *gin.Context, list []string) (bool, er
 	}
 	return true, nil
 }
+
 func (r scadaSetRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.SetPageVo, int, error) {
 	db := r.db.WithContext(c)
 
@@ -226,4 +236,54 @@ func (r scadaSetRepository) FindByMrid(c *gin.Context, mrid string) (*scada_api.
 		return nil, err.Error
 	}
 	return &set, nil
+}
+func (r scadaSetRepository) ListLeftJoin(c *gin.Context, mrid string) ([]string, error) {
+	var result []string
+	if err := r.db.WithContext(c).Table("t_scada_set").Where("mrid like ?", mrid+":%").Pluck("mrid", &result).Error; err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+func (r scadaSetRepository) SaveOrUpdateBatch(c *gin.Context, sets []*tscadaset.TScadaSet) (bool, error) {
+	if len(sets) == 0 {
+		return true, nil
+	}
+
+	tx := r.db.WithContext(c).Begin()
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
+	for _, item := range sets {
+		var existing tscadaset.TScadaSet
+		result := tx.Where("mrid = ?", item.Mrid).First(&existing)
+
+		if result.Error != nil {
+			if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+				// Record doesn't exist, create new
+				if err := tx.Create(item).Error; err != nil {
+					tx.Rollback()
+					return false, err
+				}
+			} else {
+				// Other error occurred
+				tx.Rollback()
+				return false, result.Error
+			}
+		} else {
+			// Record exists, update it
+			if err := tx.Model(&existing).Updates(item).Error; err != nil {
+				tx.Rollback()
+				return false, err
+			}
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return false, err
+	}
+
+	return true, nil
 }

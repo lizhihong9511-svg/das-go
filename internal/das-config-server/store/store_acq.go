@@ -16,6 +16,9 @@ type AcqFactory interface {
 	AcqYkRepository() AcqYkRepository
 	AcqSetRepository() AcqSetRepository
 	AcqDdRepository() AcqDdRepository
+	AcqProtocolRepository() AcqProtocolRepository
+	AcqNodeRepository() AcqNodeRepository
+	AcqCchRepository() AcqCchRepository
 	AcqRtuRepository() AcqRtuRepository
 	AcqSysTableRepository() AcqSysTableRepository
 }

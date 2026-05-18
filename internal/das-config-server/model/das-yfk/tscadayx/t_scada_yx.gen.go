@@ -56,9 +56,9 @@ type TScadaYx struct {
 	// 人工置数标志,0表示不可置数,1表示可置数,默认1
 	ManualFlag *int64 `gorm:"column:manual_flag;default:1;comment:人工置数标志,0表示不可置数,1表示可置数,默认1" json:"manualFlag" valid:"manualFlag"`
 	// 是否取反,0表示不取反,1表示取反,默认0
-	ComplementFlag *int64 `gorm:"column:complement_flag;comment:是否取反,0表示不取反,1表示取反,默认0" json:"complementFlag" valid:"complementFlag"`
+	ComplementFlag int64 `gorm:"column:complement_flag;comment:是否取反,0表示不取反,1表示取反,默认0" json:"complementFlag" valid:"complementFlag"`
 	// 双位遥信标志,0表示单遥信,1表示双位遥信,默认0
-	TwoBitsFlag *int64 `gorm:"column:two_bits_flag;comment:双位遥信标志,0表示单遥信,1表示双位遥信,默认0" json:"twoBitsFlag" valid:"twoBitsFlag"`
+	TwoBitsFlag int64 `gorm:"column:two_bits_flag;comment:双位遥信标志,0表示单遥信,1表示双位遥信,默认0" json:"twoBitsFlag" valid:"twoBitsFlag"`
 	// 遥控标志,0表示不可控,1表示可控,默认1
 	ControlFlag *int64 `gorm:"column:control_flag;default:1;comment:遥控标志,0表示不可控,1表示可控,默认1" json:"controlFlag" valid:"controlFlag"`
 	// 初始化/正常状态值,默认0
@@ -72,9 +72,9 @@ type TScadaYx struct {
 	DataSource string `gorm:"column:data_source;comment:数据来源,可能保留用来存储所属设备、厂站等" json:"dataSource" valid:"dataSource"`
 	Extend     string `gorm:"column:extend" json:"extend" valid:"extend"`
 	// 日统计存储标志,0:不统计,1:统计
-	StatisticsFlag *int64 `gorm:"column:statistics_flag;comment:日统计存储标志,0:不统计,1:统计" json:"statisticsFlag" valid:"statisticsFlag"`
+	StatisticsFlag int64 `gorm:"column:statistics_flag;comment:日统计存储标志,0:不统计,1:统计" json:"statisticsFlag" valid:"statisticsFlag"`
 	// 0:采集;1:非采集
-	SourceType *int64 `gorm:"column:source_type;comment:0:采集;1:非采集" json:"sourceType" valid:"sourceType"`
+	SourceType int64 `gorm:"column:source_type;comment:0:采集;1:非采集" json:"sourceType" valid:"sourceType"`
 	// 告警无复归标志
 	AlarmNoResetFlag *int64 `gorm:"column:alarm_no_reset_flag;comment:告警无复归标志" json:"alarmNoResetFlag" valid:"alarmNoResetFlag"`
 	// 告警延迟复归时间(秒)

@@ -26,6 +26,14 @@ func NewScadaYkService(srv srv_interface.Service) srv_interface.ScadaYkService {
 	}
 }
 
+func (s scadaYkService) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
+	res, err := s.repo.UpdatePointStation(c, mrid, station)
+	if err != nil {
+		return false, err
+	}
+	return res, err
+}
+
 func (s scadaYkService) Add(context *gin.Context, yk tscadayk.TScadaYk) (bool, error) {
 	res, err := s.repo.Add(context, yk)
 	if err != nil {
@@ -93,6 +101,7 @@ func (s scadaYkService) BatchUpdateDeploy(context *gin.Context, dto scada_api.Ba
 	s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(context, mridList, scada_api.EDIT.GetOperation(), scada_api.YX.GetKey(), scada_api.TABLE_YX.GetTableName())
 	return true, nil
 }
+
 func (s scadaYkService) Delete(context *gin.Context, mrid string) (bool, error) {
 	res, err := s.repo.Delete(context, mrid)
 	if err != nil {
@@ -104,6 +113,16 @@ func (s scadaYkService) Delete(context *gin.Context, mrid string) (bool, error) 
 	return res, nil
 }
 
+func (s scadaYkService) RemoveBatchByIds(context *gin.Context, list []string) (bool, error) {
+	res, err := s.repo.BatchDelete(context, list)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		s.srv.BaseScadaService().SetDelTmpRedis(context, list, scada_api.YK.GetKey(), scada_api.TABLE_YK.GetTableName())
+	}
+	return res, nil
+}
 func (s scadaYkService) BatchDelete(context *gin.Context, mrids string) (bool, error) {
 	if mrids == "" {
 		return false, errors.New("id列表为空")
@@ -172,6 +191,7 @@ func (s scadaYkService) getAssociateInfoByTypeAndMrid(context *gin.Context, asso
 
 	return name, prefix
 }
+
 func (s scadaYkService) FindByMrid(context *gin.Context, mrid string) (*scada_api.YkPageVO, error) {
 	res, err := s.repo.FindByMrid(context, mrid)
 	if err != nil {
@@ -193,7 +213,6 @@ func (s scadaYkService) FindByMrid(context *gin.Context, mrid string) (*scada_ap
 	}
 	return res, nil
 }
-
 func (s scadaYkService) GetOffOnAllowDesc(context *gin.Context, offAllow string, onAllow string) (scada_api.YkOffOnAllowVo, error) {
 	off := s.getOneAllowDesc(context, true, offAllow)
 	on := s.getOneAllowDesc(context, false, onAllow)
@@ -272,4 +291,22 @@ func (s scadaYkService) getOneAllowDesc(context *gin.Context, isOff bool, allow 
 		// 这里应该有日志记录，但Go中我们暂时忽略
 		return allow
 	}
+}
+
+func (s scadaYkService) ListLeftJoin(c *gin.Context, mrid string) ([]string, error) {
+	return s.repo.ListLeftJoin(c, mrid)
+}
+func (s scadaYkService) SaveOrUpdateBatch(c *gin.Context, yks []*tscadayk.TScadaYk) (bool, error) {
+	res, err := s.repo.SaveOrUpdateBatch(c, yks)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		list := make([]string, 0)
+		for _, yk := range yks {
+			list = append(list, yk.Mrid)
+		}
+		s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, list, scada_api.ADD.GetOperation(), scada_api.YK.GetKey(), scada_api.TABLE_YK.GetTableName())
+	}
+	return res, err
 }

@@ -22,6 +22,17 @@ func NewScadaYcAlarmService(srv srv_interface.Service) srv_interface.ScadaYcAlar
 	}
 }
 
+func (s *scadaYcAlarmService) BatchDeleteByList(c *gin.Context, list []string) (bool, error) {
+	res, err := s.repo.BatchDelete(c, list)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		s.srv.BaseScadaService().SetAlarmTmpRedis(c, list, scada_api.DEL.GetOperation(), scada_api.YC_ALARM.GetKey(), scada_api.TABLE_YC_ALARM.GetTableName())
+	}
+	return res, nil
+}
+
 func (s *scadaYcAlarmService) Add(context *gin.Context, alarm tscadaycalarm.TScadaYcAlarm) (bool, error) {
 	res, err := s.repo.Add(context, alarm)
 	if err != nil {

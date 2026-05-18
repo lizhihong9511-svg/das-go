@@ -23,6 +23,22 @@ func NewScadaYxRepository(ds *datastore) store.ScadaYxRepository {
 	}
 }
 
+func (r *scadaYxRepository) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
+	res := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("equipment_mrid = ?", mrid).Update("station_mrid", station)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return true, nil
+}
+
+func (r *scadaYxRepository) RemoveBatchByIds(c *gin.Context, list []string) (bool, error) {
+	res := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid IN ?", list).Delete(&tscadayx.TScadaYx{})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return true, nil
+}
+
 func (r *scadaYxRepository) Add(c *gin.Context, yx tscadayx.TScadaYx) (bool, error) {
 	var count int64
 	if err := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid = ?", yx.Mrid).Count(&count).Error; err != nil {
@@ -269,6 +285,7 @@ func (r *scadaYxRepository) ListQuery(ctx context.Context, stationMrid string, e
 
 	return yxPageVos, nil
 }
+
 func (r *scadaYxRepository) PageQuery(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error) {
 	db := r.db.WithContext(ctx)
 
@@ -308,7 +325,6 @@ func (r *scadaYxRepository) PageQuery(ctx context.Context, page int, rows int, s
 
 	return yxPageVos, int(total), nil
 }
-
 func (r *scadaYxRepository) GetOneById(c *gin.Context, mrid string) (*tscadayx.TScadaYx, error) {
 	var result *tscadayx.TScadaYx
 	if err := r.db.WithContext(c).Table("t_scada_yx").Where("mrid = ?", mrid).Find(&result).Error; err != nil {
@@ -316,10 +332,61 @@ func (r *scadaYxRepository) GetOneById(c *gin.Context, mrid string) (*tscadayx.T
 	}
 	return result, nil
 }
+
 func (r *scadaYxRepository) ListByIds(c *gin.Context, list []string) ([]*tscadayx.TScadaYx, error) {
 	var result []*tscadayx.TScadaYx
 	if err := r.db.WithContext(c).Table("t_scada_yx").Where("mrid IN ?", list).Find(&result).Error; err != nil {
 		return result, err
 	}
 	return result, nil
+}
+func (r *scadaYxRepository) ListLeftJoin(c *gin.Context, mrid string) ([]string, error) {
+	var result []string
+	if err := r.db.WithContext(c).Table("t_scada_yx").Select("mrid").Where("mrid like ?", mrid+":%").Find(&result).Error; err != nil {
+		return result, err
+	}
+	return result, nil
+}
+func (r *scadaYxRepository) SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx) (bool, error) {
+	if len(yxs) == 0 {
+		return true, nil
+	}
+
+	tx := r.db.WithContext(c).Begin()
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
+	for _, yx := range yxs {
+		var existing tscadayx.TScadaYx
+		result := tx.Where("mrid = ?", yx.Mrid).First(&existing)
+
+		if result.Error != nil {
+			if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+				// Record doesn't exist, create new
+				if err := tx.Create(yx).Error; err != nil {
+					tx.Rollback()
+					return false, err
+				}
+			} else {
+				// Other error occurred
+				tx.Rollback()
+				return false, result.Error
+			}
+		} else {
+			// Record exists, update it
+			if err := tx.Model(&existing).Updates(yx).Error; err != nil {
+				tx.Rollback()
+				return false, err
+			}
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return false, err
+	}
+
+	return true, nil
 }

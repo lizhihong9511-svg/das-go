@@ -2,7 +2,9 @@ package store
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqcch"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqdd"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqprotocol"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
@@ -116,8 +118,18 @@ type AcqRtuRepository interface {
 	GetOneById(context *gin.Context, mrid string) (*tacqrtu.TacqRtu, error)
 	List(context *gin.Context) ([]*tacqrtu.TacqRtu, error)
 	ListExcept12(context *gin.Context, list []string, keyword string) ([]tacqrtu.TacqRtu, error)
+	AddRtu(c *gin.Context, rtu *tacqrtu.TacqRtu) (bool, error)
+	GetRTUGroup(context *gin.Context) ([]*acq.AcqGroupDTO, error)
+}
+type AcqProtocolRepository interface {
+	GetOneById(c *gin.Context, temp string) (*tacqprotocol.TacqProtocol, error)
 }
 
+type AcqNodeRepository interface {
+}
+type AcqCchRepository interface {
+	AddChannel(c *gin.Context, channel *tacqcch.TacqCch) (bool, error)
+}
 type AcqSysTableRepository interface {
 	GetById(context *gin.Context, name string) (*tacqsystable.TSysTable, error)
 	Publish(context *gin.Context, name string) error

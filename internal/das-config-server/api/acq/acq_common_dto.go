@@ -45,3 +45,32 @@ type ReplaceAcqDTO struct {
 	DescriptionAfter  string `json:"descriptionAfter" form:"descriptionAfter"`
 	ReplaceType       bool   `json:"replaceType" form:"replaceType"`
 }
+
+type AcqGroupDTO struct {
+	Mrid          string `json:"mrid" form:"mrid"`
+	Name          string `json:"name" form:"name"`
+	Description   string `json:"description" form:"description"`
+	Addr          *int   `json:"addr" form:"addr"`
+	YxCounts      *int   `json:"yxCounts" form:"yxCounts"`
+	YcCounts      *int   `json:"ycCounts" form:"ycCounts"`
+	YkCounts      *int   `json:"ykCounts" form:"ykCounts"`
+	DdCounts      *int   `json:"ddCounts" form:"ddCounts"`
+	SetCounts     *int   `json:"setCounts" form:"setCounts"`
+	FwCounts      *int   `json:"fwCounts" form:"fwCounts"`
+	Master        string `json:"master" form:"master"`
+	Slave1        string `json:"slave1" form:"slave1"`
+	Slave2        string `json:"slave2" form:"slave2"`
+	Slave3        string `json:"slave3" form:"slave3"`
+	Slave4        string `json:"slave4" form:"slave4"`
+	Slave5        string `json:"slave5" form:"slave5"`
+	Extend        string `json:"extend" form:"extend"`
+	Type          *int   `json:"type" form:"type"`
+	ChildRtuFlag  int    `json:"childRtuFlag" form:"childRtuFlag"`
+	ParentRtu     string `json:"parentRtu" form:"parentRtu"`
+	IdentifyCode  string `json:"identifyCode" form:"identifyCode"`
+	ChildRtuCount *int   `json:"childRtuCount" form:"childRtuCount"`
+	RemoteIp      string `json:"remoteIp" form:"remoteIp"`
+	RemotePort    *int   `json:"remotePort" form:"remotePort"`
+	LocalIp       string `json:"localIp" form:"localIp"`
+	LocalPort     *int   `json:"localPort" form:"localPort"`
+}

@@ -19,6 +19,14 @@ func NewScadaYkRepository(ds *datastore) store.ScadaYkRepository {
 	}
 }
 
+func (r scadaYkRepository) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
+	result := r.db.WithContext(c).Model(&tscadayk.TScadaYk{}).Where("equipment_mrid = ?", mrid).Update("station_mrid", station)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
 func (r scadaYkRepository) Add(c *gin.Context, yk tscadayk.TScadaYk) (bool, error) {
 	var count int64
 	r.db.Where("mrid = ?", yk.Mrid).Model(&tscadayk.TScadaYk{}).Count(&count)
@@ -123,6 +131,7 @@ func (r scadaYkRepository) BatchDelete(c *gin.Context, list []string) (bool, err
 	}
 	return true, nil
 }
+
 func (r scadaYkRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, int, error) {
 	db := r.db.WithContext(c).Table("t_scada_yk AS yk").
 		Select("yk.*, equipment.name AS equipment_name").
@@ -194,4 +203,54 @@ func (r scadaYkRepository) FindByMrid(c *gin.Context, mrid string) (*scada_api.Y
 	}
 
 	return &result, nil
+}
+func (r scadaYkRepository) ListLeftJoin(c *gin.Context, mrid string) ([]string, error) {
+	var result []string
+	if err := r.db.WithContext(c).Table("t_scada_yk").Where("mrid like ?", mrid+":%").Pluck("mrid", &result).Error; err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+func (r scadaYkRepository) SaveOrUpdateBatch(c *gin.Context, yks []*tscadayk.TScadaYk) (bool, error) {
+	if len(yks) == 0 {
+		return true, nil
+	}
+
+	tx := r.db.WithContext(c).Begin()
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
+	for _, item := range yks {
+		var existing tscadayk.TScadaYk
+		result := tx.Where("mrid = ?", item.Mrid).First(&existing)
+
+		if result.Error != nil {
+			if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+				// Record doesn't exist, create new
+				if err := tx.Create(item).Error; err != nil {
+					tx.Rollback()
+					return false, err
+				}
+			} else {
+				// Other error occurred
+				tx.Rollback()
+				return false, result.Error
+			}
+		} else {
+			// Record exists, update it
+			if err := tx.Model(&existing).Updates(item).Error; err != nil {
+				tx.Rollback()
+				return false, err
+			}
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return false, err
+	}
+
+	return true, nil
 }

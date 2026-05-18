@@ -80,6 +80,7 @@ type Service interface {
 	Store() store.Factory
 	AcqStore() store.AcqFactory
 	EquipmentService() EquipmentService
+	QueryEquipmentService() QueryEquipmentService
 	EquipmentTypeService() EquipmentTypeService
 	StationService() StationService
 	RegionService() RegionService
@@ -170,11 +171,48 @@ type EquipmentService interface {
 	List(c *gin.Context, stationMrid, bayMrid string, equclassid, equipmentType, equipmentSmallType *int64,
 		voltageBaseMrid string, professionType *int64, keyword, regionMrid, subregionMrid, feederMrid,
 		areaMrid, gridMrid, gridUnitMrid, radioAreaMrid, electricityUserMrid, ip string) ([]*tbaseequipment.TBaseEquipment, error)
+	ListByQueryDTO(c *gin.Context, queryDTO *equipment.EquipmentQueryOneDTO) ([]*equipment.EquipmentVO, error)
 	//根据设备mrid删除设备点表
 	DeleteScadaByMrid(c *gin.Context, mrid string) (bool, error)
 	ListEquipmentByMrids(c *gin.Context, equipmentMridSet []string) ([]*tbaseequipment.TBaseEquipment, error)
-	// GetChildren 根据父设备MRID和厂站MRID查询子设备列表
-	GetChildren(c *gin.Context, stationMrid, mrid string) ([]*tbaseequipment.TBaseEquipment, error)
+	AddAndUpdateCase(c *gin.Context, e *equipment.BaseEquipmentCaseDTO) (bool, error)
+	AddEquipmentAndCaseRPC(c *gin.Context, e *equipment.AddEquipmentRpcDTO) (*tbaseequipment.TBaseEquipment, error)
+	AddEquipmentAndCase(c *gin.Context, e *equipment.AddEquipmentAndCase) (bool, error)
+	AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equipment.AddEquipmentRpcDTO) (*tbaseequipment.TBaseEquipment, error)
+	AddEquipmentAndCaseCipherNew(c *gin.Context, e *equipment.AddEquipmentAndCase) (bool, error)
+	ListCaseByMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error)
+	GetSimpleList(c *gin.Context, subRegionMrid string, name string, countInt64 int64) ([]equipment.EquipmentSimpleVO, error)
+	GetSimpleListByFileds(c *gin.Context, e *equipment.EquipmentSimpleQueryDTO) ([]equipment.EquipmentSimpleVO, error)
+	UpdateEquipmentAndCase(c *gin.Context, e *equipment.UpdataEquipmentAndCase) (bool, error)
+	//这个不会删除acq点
+	DeleteScadaByModelCase(c *gin.Context, mrid string) (string, error)
+	//这个删除会同步删除五遥的acq点
+	DeletePointByModelCase(c *gin.Context, mrid string) (bool, error)
+	AutoAddAcqScadaSync(c *gin.Context, andCase equipment.AddEquipmentAndCase) (bool, error)
+	UpdateEquipmentRPC(c *gin.Context, e *equipment.UpdateEquipmentDTO) (bool, error)
+	BatchUpdate(c *gin.Context, e *equipment.UpdateEquipmentAndStationDTO) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
+	PageOneNew(c *gin.Context, e *equipment.EquipmentQueryNewDTO) ([]*equipment.EquipmentPageVO, int, error)
+	PageSecondNew(c *gin.Context, e *equipment.EquipmentQueryNewDTO) ([]*equipment.EquipmentPageVO, int, error)
+	Clone(c *gin.Context, mrid string) (*equipment.EquipmentPageVO, error)
+	ListVo(c *gin.Context, mrid string) (*equipment.EquipmentPageVO, error)
+	ListByMridList(c *gin.Context, dto equipment.EquipmentQueryDTO) ([]*equipment.EquipmentVO, error)
+	ImportEquipment(c *gin.Context, dto equipment.ImportEquipmentDTO) (bool, error)
+	ListCaseByEquipmentTypeId(c *gin.Context, mrid string) (equipment.BaseEquipmentTypeVO, error)
+	GetChildren(c *gin.Context, stationMrid string, mrid string) ([]*tbaseequipment.TBaseEquipment, error)
+	DeletePointByMrids(c *gin.Context, mrids []string) (bool, error)
+	GetExcelExportList(c *gin.Context, equclassid int, stationMrid string) ([]*tbaseequipment.TBaseEquipment, error)
+}
+
+type QueryEquipmentService interface {
+	ListSwitch(c *gin.Context, vo equipment.SwitchQueryVO) ([]*equipment.SwitchEquipmentVO, error)
+	QueryCourtsScuId(c *gin.Context, id string) ([]*string, error)
+	ListAllBindSecondEquipment(c *gin.Context, dto equipment.BindSecondFeederDTO) ([]*equipment.BindSecondEquipmentVO, error)
+	QuerySeconEquipmentHaveOne(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*tbaseequipment.TBaseEquipment, error)
+	QueryAllMicroSwitch(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*tbaseequipment.TBaseEquipment, error)
+	PageOneNoParent(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*equipment.EquipmentPageVO, int, error)
+	DeleteEquipmentPartPoint(c *gin.Context, dto equipment.DeleteEquipmentPartPointDTO) (bool, error)
+	QueryTerminalSecondLedger(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*equipment.TerminalSecondLedgerVO, error)
 }
 
 // StationService 厂站服务接口
@@ -187,6 +225,7 @@ type StationService interface {
 	GetStationList(context *gin.Context, s *station.StationQueryDTO) ([]*station.StationPageVO, int64, error)
 	BatchCreateOrUpdate(context *gin.Context, stations []tbasestation.TBaseStation) (bool, error)
 	Update(context *gin.Context, t *tbasestation.TBaseStation) (bool, error)
+	GetById(context *gin.Context, mrid string) (*tbasestation.TBaseStation, bool)
 }
 
 // RegionService 区域服务接口
@@ -217,6 +256,7 @@ type SubregionService interface {
 	GetSubregionAreaChildList(context *gin.Context, mrid string) ([]*subregion.SubregionVO, error)
 	GetSubregionAreaChildByStation(context *gin.Context, mrid string) (subregion.SubregionVO, error)
 	GetSubregionAreaTreeRPC(context *gin.Context, mrid string, flag bool) (*subregion.BaseMonitorTreeNode, error)
+	GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, bool)
 }
 
 // FeederService 馈线服务接口
@@ -545,6 +585,10 @@ type ScadaYxService interface {
 	QueryList(context *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
 	GetOneById(context *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
 	ListByIds(context *gin.Context, list []string) ([]*tscadayx.TScadaYx, error)
+	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
+	SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx)
+	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 }
 
 type ScadaYxAlarmService interface {
@@ -553,6 +597,8 @@ type ScadaYxAlarmService interface {
 	Delete(context *gin.Context, mrids string) (bool, error)
 	BatchDelete(context *gin.Context, mrids string) (bool, error)
 	GetById(context *gin.Context, mrids string) (*tscadayxalarm.TScadaYxAlarm, error)
+	BatchDeleteByList(c *gin.Context, list []string) (bool, error)
+	SaveOrUpdateBatch(c *gin.Context, list []*tscadayxalarm.TScadaYxAlarm) (bool, error)
 }
 
 type ScadaYcAlarmService interface {
@@ -561,6 +607,7 @@ type ScadaYcAlarmService interface {
 	Delete(context *gin.Context, mrid string) (bool, error)
 	BatchDelete(context *gin.Context, mrids string) (bool, error)
 	GetById(context *gin.Context, mrid string) (*tscadaycalarm.TScadaYcAlarm, error)
+	BatchDeleteByList(c *gin.Context, list []string) (bool, error)
 }
 
 // ScadaYcService 遥测服务接口
@@ -575,6 +622,10 @@ type ScadaYcService interface {
 	FindByMridLists(context *gin.Context, mrids string) ([]*tscadayc.TScadaYc, error)
 	GetOneById(context *gin.Context, mrid string) (*tscadayc.TScadaYc, error)
 	ListByIds(context *gin.Context, list []string) ([]*tscadayc.TScadaYc, error)
+	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
+	SaveOrUpdateBatch(c *gin.Context, ycs []*tscadayc.TScadaYc) (bool, error)
+	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 }
 
 type ScadaYkService interface {
@@ -586,6 +637,10 @@ type ScadaYkService interface {
 	Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, int, error)
 	FindByMrid(context *gin.Context, mrid string) (*scada_api.YkPageVO, error)
 	GetOffOnAllowDesc(context *gin.Context, offAllow string, onAllow string) (scada_api.YkOffOnAllowVo, error)
+	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
+	SaveOrUpdateBatch(c *gin.Context, yks []*tscadayk.TScadaYk) (bool, error)
+	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 }
 
 type ScadaSetService interface {
@@ -596,6 +651,10 @@ type ScadaSetService interface {
 	BatchDelete(context *gin.Context, mrids string) (bool, error)
 	Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.SetPageVo, int, error)
 	FindByMrid(context *gin.Context, mrid string) (*scada_api.SetPageVo, error)
+	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
+	SaveOrUpdateBatch(c *gin.Context, sets []*tscadaset.TScadaSet) (bool, error)
+	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 }
 
 type ScadaDdService interface {
@@ -606,6 +665,10 @@ type ScadaDdService interface {
 	Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.DdPageVo, int, error)
 	FindByMrid(context *gin.Context, mrid string) (*scada_api.DdPageVo, error)
 	ListByIds(context *gin.Context, list []string) ([]*tscadadd.TScadaDd, error)
+	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
+	SaveOrUpdateBatch(c *gin.Context, dds []*tscadadd.TScadaDd) (bool, error)
+	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 }
 
 type BaseScadaService interface {

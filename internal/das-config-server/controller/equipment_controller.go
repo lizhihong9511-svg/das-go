@@ -1,27 +1,54 @@
 package controller
 
 import (
+	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
-	v1 "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/meta/v1"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
+	"strconv"
+	"time"
 )
 
 func InstallEquipmentRouter(router *gin.Engine) {
-	g := router.Group("/equipment")
+	g := router.Group("/config/base/equipment")
 	equipmentCtrl := newEquipmentController(service.NewService().EquipmentService())
 	g.POST("/add", equipmentCtrl.Add)
-	g.GET("/delete", equipmentCtrl.Delete)
-	g.GET("/batchDelete", equipmentCtrl.BatchDelete)
+	g.POST("/addAndUpdateCase", equipmentCtrl.AddAndUpdateCase)
+	g.POST("/addEquipmentAndCaseRPC", equipmentCtrl.AddEquipmentAndCaseRPC)
+	g.POST("/addEquipmentAndCase", equipmentCtrl.AddEquipmentAndCase)
+	g.POST("/addEquipmentAndCaseCipherRPC", equipmentCtrl.AddEquipmentAndCaseCipherRPC)
+	g.POST("/addEquipmentAndCaseCipherNew", equipmentCtrl.AddEquipmentAndCaseCipherNew)
+	g.GET("/getSimpleList", equipmentCtrl.GetSimpleList)
+	g.GET("/getSimpleListByFileds", equipmentCtrl.GetSimpleListByFileds)
+	g.GET("/listCaseByMrid", equipmentCtrl.ListCaseByMrid)
+	g.POST("/updateEquipmentAndCase", equipmentCtrl.UpdateEquipmentAndCase)
+	g.POST("/updateEquipmentRPC", equipmentCtrl.UpdateEquipmentRPC)
+	g.PATCH("/batchUpdate", equipmentCtrl.BatchUpdate)
+	g.DELETE("/delete", equipmentCtrl.Delete)
+	g.POST("/batchDelete", equipmentCtrl.BatchDelete)
+	g.GET("/list", equipmentCtrl.List)
+	g.GET("/listNotModel", equipmentCtrl.ListNotModel)
 	g.POST("/updateEquipment", equipmentCtrl.UpdateEquipment)
-	g.POST("/pageOne", equipmentCtrl.PageOne)
-	g.POST("/pageSecond", equipmentCtrl.PageSecond)
+	g.GET("/pageOneNew", equipmentCtrl.PageOneNew)
+	g.GET("/pageSecondNew", equipmentCtrl.PageSecondNew)
+	g.GET("/clone", equipmentCtrl.Clone)
+	g.GET("/listVo", equipmentCtrl.ListVo)
+	g.POST("/listByMridList", equipmentCtrl.ListByMridList)
+	g.POST("/listEquipmentByMrids", equipmentCtrl.ListEquipmentByMrids)
+	g.POST("/importEquipment", equipmentCtrl.ImportEquipment)
+	g.GET("/listCaseByEquipmentTypeId", equipmentCtrl.ListCaseByEquipmentTypeId)
 	g.GET("/getChildren", equipmentCtrl.GetChildren)
+	g.GET("/excelExportOne", equipmentCtrl.ExcelExportOne)
+	g.GET("/excelExportSecond", equipmentCtrl.ExcelExportSecond)
 }
 
 type EquipmentController struct {
@@ -32,113 +59,50 @@ func newEquipmentController(srv srv_interface.EquipmentService) *EquipmentContro
 	return &EquipmentController{equipmentService: srv}
 }
 
-// PageOne godoc
-// @Summary      一次设备分页查询
-// @Description  根据条件分页查询一次设备
+// Add godoc
+// @Summary      添加设备
+// @Description  添加设备
 // @Tags         设备管理
 // @Accept       json
 // @Produce      json
-// @Param        request body api.EquipmentReq true "查询条件"
-// @Success      200 {object} core.Response{data=[]api.EquipmentVO,meta=v1.ListMeta} "查询成功"
-// @Router       /equipment/pageOne [post]
-func (ctrl *EquipmentController) PageOne(c *gin.Context) {
-	var equipmentReq api.EquipmentReq
-	if err := c.ShouldBindBodyWithJSON(&equipmentReq); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	list, total, err := ctrl.equipmentService.PageOne(c, &equipmentReq)
-	if err != nil {
-		core.WriteResponse(c, err, nil)
-		return
-	}
-	core.WriteResponse(c, nil, list, core.WithMeta(&v1.ListMeta{Total: total}))
-}
-
-// PageSecond godoc
-// @Summary      二次设备分页查询
-// @Description  根据条件分页查询二次设备
-// @Tags         设备管理
-// @Accept       json
-// @Produce      json
-// @Param        request body api.EquipmentReq true "查询条件"
-// @Success      200 {object} core.Response{data=[]api.EquipmentVO,meta=v1.ListMeta} "查询成功"
-// @Router       /equipment/pageSecond [post]
-func (ctrl *EquipmentController) PageSecond(c *gin.Context) {
-	var equipmentReq api.EquipmentReq
-	if err := c.ShouldBindBodyWithJSON(&equipmentReq); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	list, total, err := ctrl.equipmentService.PageSecond(c, &equipmentReq)
-	if err != nil {
-		core.WriteResponse(c, err, nil)
-		return
-	}
-	core.WriteResponse(c, nil, list, core.WithMeta(&v1.ListMeta{Total: total}))
-}
-
-// Delete godoc
-// @Summary      删除设备
-// @Description  根据mrid删除设备
-// @Tags         设备管理
-// @Accept       json
-// @Produce      json
-// @param       mrid query    string  true  "mrid"
-// @Success      200 {object} core.Response{data=object,meta=v1.ListMeta} "查询成功"
-// @Router       /equipment/delete [get]
-func (ctrl *EquipmentController) Delete(c *gin.Context) {
-	mrid := c.Query("mrid")
-	if mrid == "" {
-		core.WriteResponse(c, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
-		return
-	}
-	res, err := ctrl.equipmentService.Delete(c, mrid)
-	if err != nil {
-		core.WriteResponse(c, err, nil)
-		return
-	}
-	core.WriteResponse(c, nil, res)
-}
-
-// BatchDelete godoc
-// @Summary      删除设备
-// @Description  根据mrid删除设备
-// @Tags         设备管理
-// @Accept       json
-// @Produce      json
-// @param       mrid query    string  true  "mrid"
-// @Success      200 {object} core.Response{data=object,meta=v1.ListMeta} "查询成功"
-// @Router       /equipment/batchDelete [post]
-func (ctrl *EquipmentController) BatchDelete(c *gin.Context) {
-	var batchDeleteMridsDTO api.BatchDeleteMridsDTO
-	if err := c.ShouldBindBodyWithJSON(&batchDeleteMridsDTO); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	mrids := batchDeleteMridsDTO.Mrids
-	if mrids == "" {
-		core.WriteResponse(c, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
-		return
-	}
-	res, err := ctrl.equipmentService.BatchDelete(c, mrids)
-	if err != nil {
-		core.WriteResponse(c, err, nil)
-	}
-	core.WriteResponse(c, nil, res)
-}
-
-func (ctrl *EquipmentController) Add(c *gin.Context) {
+// @Param        request body tbaseequipment.TBaseEquipment true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/add [post]
+func (ctrl *EquipmentController) Add(context *gin.Context) {
 	var equipment tbaseequipment.TBaseEquipment
-	if err := c.ShouldBindJSON(&equipment); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+	if err := context.ShouldBindBodyWithJSON(&equipment); err != nil {
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	res, err := ctrl.equipmentService.Add(c, &equipment)
+	res, err := ctrl.equipmentService.Add(context, &equipment)
 	if err != nil {
-		core.WriteResponse(c, err, nil)
+		response.WriteYfkResponse(context, err, nil)
+		return
 	}
-	core.WriteResponse(c, nil, res)
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// AddAndUpdateCase godoc
+// @Summary      添加设备并更新用例
+// @Description  添加设备并更新用例
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.BaseEquipmentCaseDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/addAndUpdateCase [post]
+func (ctrl *EquipmentController) AddAndUpdateCase(context *gin.Context) {
+	var baseEquipmentCaseDto equipment.BaseEquipmentCaseDTO
+	if err := context.ShouldBindBodyWithJSON(&baseEquipmentCaseDto); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.AddAndUpdateCase(context, &baseEquipmentCaseDto)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
 }
 
 func (ctrl *EquipmentController) UpdateEquipment(c *gin.Context) {
@@ -152,6 +116,497 @@ func (ctrl *EquipmentController) UpdateEquipment(c *gin.Context) {
 		core.WriteResponse(c, err, nil)
 	}
 	core.WriteResponse(c, nil, res)
+}
+
+// AddEquipmentAndCaseRPC godoc
+// @Summary      添加设备并更新用例提供给终端管理服务
+// @Description  添加设备并更新用例提供给终端管理服务
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.AddEquipmentRpcDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/addEquipmentAndCaseRPC [post]
+func (ctrl *EquipmentController) AddEquipmentAndCaseRPC(context *gin.Context) {
+	var addEquipmentRpcDTO equipment.AddEquipmentRpcDTO
+	if err := context.ShouldBindBodyWithJSON(&addEquipmentRpcDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.AddEquipmentAndCaseRPC(context, &addEquipmentRpcDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// AddEquipmentAndCase godoc
+// @Summary      添加设备并更新用例
+// @Description  添加设备并更新用例
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.AddEquipmentAndCase true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/addEquipmentAndCase [post]
+func (ctrl *EquipmentController) AddEquipmentAndCase(context *gin.Context) {
+	var addEquipmentAndCase equipment.AddEquipmentAndCase
+	if err := context.ShouldBindBodyWithJSON(&addEquipmentAndCase); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.AddEquipmentAndCase(context, &addEquipmentAndCase)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// AddEquipmentAndCaseCipherRPC godoc
+// @Summary      【配网】新增设备实例【密文】-提供给终端管理rpc调用
+// @Description  【配网】新增设备实例【密文】-提供给终端管理rpc调用
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.AddEquipmentRpcDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/addEquipmentAndCaseCipherRPC [post]
+func (ctrl *EquipmentController) AddEquipmentAndCaseCipherRPC(context *gin.Context) {
+	var addEquipmentRpcDTO equipment.AddEquipmentRpcDTO
+	if err := context.ShouldBindBodyWithJSON(&addEquipmentRpcDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.AddEquipmentAndCaseCipherRPC(context, &addEquipmentRpcDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// AddEquipmentAndCaseCipherNew godoc
+// @Summary      【配网】新增设备实例【密文】
+// @Description  【配网】新增设备实例【密文】
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.AddEquipmentAndCase true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/addEquipmentAndCaseCipherNew [post]
+func (ctrl *EquipmentController) AddEquipmentAndCaseCipherNew(context *gin.Context) {
+	var addEquipmentAndCase equipment.AddEquipmentAndCase
+	if err := context.ShouldBindBodyWithJSON(&addEquipmentAndCase); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.AddEquipmentAndCaseCipherNew(context, &addEquipmentAndCase)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// ListCaseByMrid godoc
+// @Summary      根据设备ID查询设备的模版实例和台账实例信息（必须配置小类）
+// @Description  根据设备ID查询设备的模版实例和台账实例信息（必须配置小类）
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param       mrid query    string  true  "mrid"
+// @Success      200 {object}
+// @Router       /equipment/listCaseByMrid [get]
+func (ctrl *EquipmentController) ListCaseByMrid(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		return
+	}
+	res, err := ctrl.equipmentService.ListCaseByMrid(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// GetSimpleList godoc
+// @Summary      获取设备列表（简易）
+// @Description  获取设备列表（简易）
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param       subRegionMrid query    string  true  "子区域ID"
+// @param       name query    string  true  "设备名称"
+// @param       returnMaxCount query    string  true  "返回最大数量"
+// @Success      200 {object}
+// @Router       /equipment/getSimpleList [get]
+func (ctrl *EquipmentController) GetSimpleList(context *gin.Context) {
+	subRegionMrid := context.Query("subRegionMrid")
+	name := context.Query("name")
+	returnMaxCount := context.Query("returnMaxCount")
+	returnMaxCountInt64, _ := strconv.ParseInt(returnMaxCount, 10, 64)
+	res, err := ctrl.equipmentService.GetSimpleList(context, subRegionMrid, name, returnMaxCountInt64)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// GetSimpleListByFileds godoc
+// @Summary      获取设备列表（简易）根据字段查询
+// @Description  获取设备列表（简易）根据字段查询
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.EquipmentSimpleQueryDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/getSimpleListByFileds [get]
+func (ctrl *EquipmentController) GetSimpleListByFileds(context *gin.Context) {
+	var equipmentSimpleQueryDTO equipment.EquipmentSimpleQueryDTO
+	if err := context.ShouldBindQuery(&equipmentSimpleQueryDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.GetSimpleListByFileds(context, &equipmentSimpleQueryDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// UpdateEquipmentAndCase godoc
+// @Summary      更新设备信息和用例
+// @Description  更新设备信息和用例
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.UpdataEquipmentAndCase true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/updateEquipmentAndCase [post]
+func (ctrl *EquipmentController) UpdateEquipmentAndCase(context *gin.Context) {
+	var updataEquipmentAndCase equipment.UpdataEquipmentAndCase
+	if err := context.ShouldBindBodyWithJSON(&updataEquipmentAndCase); err != nil {
+		core.WriteResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	res, err := ctrl.equipmentService.UpdateEquipmentAndCase(context, &updataEquipmentAndCase)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// UpdateEquipmentRPC godoc
+// @Summary      更新设备信息提供给终端管理rpc调用
+// @Description  更新设备信息提供给终端管理rpc调用
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.UpdateEquipmentDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/updateEquipmentRPC [post]
+func (ctrl *EquipmentController) UpdateEquipmentRPC(context *gin.Context) {
+	var UpdateEquipmentDTO equipment.UpdateEquipmentDTO
+	if err := context.ShouldBindBodyWithJSON(&UpdateEquipmentDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.UpdateEquipmentRPC(context, &UpdateEquipmentDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// BatchUpdate godoc
+// @Summary      批量更新设备信息
+// @Description  批量更新设备信息
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.UpdateEquipmentAndStationDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/batchUpdate [post]
+func (ctrl *EquipmentController) BatchUpdate(context *gin.Context) {
+	var equipmentAndUpdateStation equipment.UpdateEquipmentAndStationDTO
+	if err := context.ShouldBindBodyWithJSON(&equipmentAndUpdateStation); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.BatchUpdate(context, &equipmentAndUpdateStation)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// Delete godoc
+// @Summary      删除设备
+// @Description  根据mrid删除设备
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param       mrid query    string  true  "id"
+// @Success      200 {object}
+// @Router       /equipment/delete [delete]
+func (ctrl *EquipmentController) Delete(context *gin.Context) {
+	mrid := context.Query("id")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		return
+	}
+	res, err := ctrl.equipmentService.Delete(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// BatchDelete godoc
+// @Summary      批量删除设备
+// @Description  根据mrid批量删除设备
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body api.BatchDeleteMridsDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/batchDelete [post]
+func (ctrl *EquipmentController) BatchDelete(context *gin.Context) {
+	var batchDeleteMridsDTO api.BatchDeleteMridsDTO
+	if err := context.ShouldBindBodyWithJSON(&batchDeleteMridsDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	mrids := batchDeleteMridsDTO.Mrids
+	if mrids == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		return
+	}
+	res, err := ctrl.equipmentService.BatchDelete(context, mrids)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// List godoc
+// @Summary      获取设备列表
+// @Description  获取设备列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.EquipmentQueryOneDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/list [get]
+func (ctrl *EquipmentController) List(context *gin.Context) {
+	var equipmentQueryOneDTO equipment.EquipmentQueryOneDTO
+	if err := context.ShouldBindQuery(&equipmentQueryOneDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.ListByQueryDTO(context, &equipmentQueryOneDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// ListNotModel godoc
+// @Summary      获取设备列表
+// @Description  获取设备列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.EquipmentQueryOneDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/list [get]
+func (ctrl *EquipmentController) ListNotModel(context *gin.Context) {
+	var equipmentQueryOneDTO equipment.EquipmentQueryOneDTO
+	if err := context.ShouldBindQuery(&equipmentQueryOneDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.ListByQueryDTO(context, &equipmentQueryOneDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// PageOneNew godoc
+// @Summary      获取设备列表
+// @Description  获取设备列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.EquipmentQueryNewDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/pageOneNew [get]
+func (ctrl *EquipmentController) PageOneNew(context *gin.Context) {
+	var equipmentQueryDTO equipment.EquipmentQueryNewDTO
+	if err := context.ShouldBindQuery(&equipmentQueryDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, total, err := ctrl.equipmentService.PageOneNew(context, &equipmentQueryDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res, response.WithYfkResponsePage(int(*equipmentQueryDTO.Rows), total))
+}
+
+// PageSecondNew godoc
+// @Summary      获取设备列表
+// @Description  获取设备列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.EquipmentQueryNewDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/pageSecondNew [get]
+func (ctrl *EquipmentController) PageSecondNew(context *gin.Context) {
+	var equipmentQueryDTO equipment.EquipmentQueryNewDTO
+	if err := context.ShouldBindQuery(&equipmentQueryDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, total, err := ctrl.equipmentService.PageSecondNew(context, &equipmentQueryDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res, response.WithYfkResponsePage(int(*equipmentQueryDTO.Rows), total))
+}
+
+// Clone godoc
+// @Summary      克隆设备
+// @Description  克隆设备
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param       mrid query    string  true  "mrid"
+// @Success      200 {object}
+// @Router       /equipment/clone [get]
+func (ctrl *EquipmentController) Clone(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		return
+	}
+	res, err := ctrl.equipmentService.Clone(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// ListVo godoc
+// @Summary      获取设备列表
+// @Description  获取设备列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param       mrid query    string  true  "mrid"
+// @Success      200 {object}
+// @Router       /equipment/listVo [get]
+func (ctrl *EquipmentController) ListVo(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		return
+	}
+	res, err := ctrl.equipmentService.ListVo(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// ListByMridList godoc
+// @Summary      获取设备列表
+// @Description  获取设备列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body equipment.EquipmentQueryDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/listByMridList [post]
+func (ctrl *EquipmentController) ListByMridList(context *gin.Context) {
+	var dto equipment.EquipmentQueryDTO
+	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.ListByMridList(context, dto)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// ListEquipmentByMrids godoc
+// @Summary      获取设备列表
+// @Description  获取设备列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body []string true "设备信息"
+// @Success      200 {object}
+// @Router       /equipment/listEquipmentByMrids [post]
+func (ctrl *EquipmentController) ListEquipmentByMrids(context *gin.Context) {
+	var equipmentMirdSet []string
+	if err := context.ShouldBindBodyWithJSON(&equipmentMirdSet); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.ListEquipmentByMrids(context, equipmentMirdSet)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+func (ctrl *EquipmentController) ImportEquipment(context *gin.Context) {
+	var importEquipmentDto equipment.ImportEquipmentDTO
+	if err := context.ShouldBindBodyWithJSON(&importEquipmentDto); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.equipmentService.ImportEquipment(context, importEquipmentDto)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+func (ctrl *EquipmentController) ListCaseByEquipmentTypeId(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		return
+	}
+	res, err := ctrl.equipmentService.ListCaseByEquipmentTypeId(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
 }
 
 // GetChildren godoc
@@ -179,4 +634,215 @@ func (ctrl *EquipmentController) GetChildren(c *gin.Context) {
 		return
 	}
 	core.WriteResponse(c, nil, list)
+}
+
+// ExcelExportOne godoc
+// @Summary      导出excel一次设备
+// @Description  导出excel一次设备
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param       stationMrid query    string  true  "厂站MRID"
+// @param       fileName query    string  false  "文件名"
+// @param       fileType query    string  false  "文件类型"
+// @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
+// @Router       /equipment/excelExportOne [get]
+
+func (ctrl *EquipmentController) ExcelExportOne(context *gin.Context) {
+	stationMrid := context.Query("stationMrid")
+	fileName := context.Query("fileName")
+	fileType := context.Query("fileType")
+	list, err := ctrl.equipmentService.GetExcelExportList(context, 1, stationMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	log.Infof("导出设备数据%d条", len(list))
+	// 配置 Excel
+	config := &utils.ExcelConfig{
+		SheetName:  "设备数据",
+		AutoFilter: true,
+		FreezePane: "A2",
+		Headers: []utils.ExcelHeader{
+			{Field: "Mrid", Title: "唯一标识", Width: 25},
+			{Field: "Name", Title: "名称", Width: 20},
+			{Field: "AliasName", Title: "别名", Width: 20},
+			{Field: "Description", Title: "描述", Width: 30},
+			{Field: "PathName", Title: "路径名", Width: 30},
+			{Field: "PathAliasName", Title: "路径别名", Width: 30},
+			{Field: "EquipmentType", Title: "设备类型", Width: 30},
+			{Field: "EquipmentClass", Title: "设备大类", Width: 30},
+			{Field: "EquipmentSmallType", Title: "设备小类类型", Width: 30},
+			{Field: "Aggregate", Title: "是否为聚合体", Width: 30},
+			{Field: "NormallyServiceFlag", Title: "是否正常运行", Width: 30},
+			{Field: "Model", Title: "设备型号", Width: 20},
+			{Field: "Manufacturer", Title: "生产厂家", Width: 25},
+			{Field: "Madein", Title: "生产国家", Width: 20},
+			{Field: "ProductionNum", Title: "出厂编号", Width: 20},
+			{Field: "ProductionDate", Title: "出厂日期", Width: 20},
+			{Field: "PhyassetId", Title: "实物ID", Width: 20},
+			{Field: "PositionX", Title: "相对空间位置x", Width: 20},
+			{Field: "PositionY", Title: "相对空间位置y", Width: 20},
+			{Field: "StationMrid", Title: "所属变电站", Width: 30},
+			{Field: "VoltageLevelMrid", Title: "所属电压等级", Width: 25},
+			{Field: "BayMrid", Title: "所属间隔", Width: 20},
+			{Field: "RegionMrid", Title: "所属区域", Width: 20},
+			{Field: "SubregionMrid", Title: "所属子区域", Width: 25},
+			{Field: "CabinetMrid", Title: "所属屏柜", Width: 20},
+			{Field: "ProfessionType", Title: "所属业务类型id", Width: 25},
+			{Field: "FwCheckFlag", Title: "防误校验标志", Width: 20},
+			{Field: "ParentMrid", Title: "所属父设备", Width: 25},
+			{Field: "SystemType", Title: "系统类型", Width: 20},
+			{Field: "FwMrid", Title: "防误点唯一标识", Width: 25},
+			{Field: "ParentNode", Title: "父节点（终端）", Width: 25},
+			{Field: "AreaMrid", Title: "所属责任区", Width: 25},
+			{Field: "VoltageBaseMrid", Title: "基准电压", Width: 20},
+			{Field: "FeederMrid", Title: "所属馈线", Width: 25},
+			{Field: "PowerAreaMrid", Title: "所属供区", Width: 20},
+			{Field: "PowerGridMrid", Title: "所属网格", Width: 20},
+			{Field: "PowerGridUnitMrid", Title: "所属网格单元", Width: 25},
+			{Field: "RadioAreaMrid", Title: "所属台区", Width: 25},
+			{Field: "ElectricityUserMrid", Title: "所属用户", Width: 25},
+			{Field: "ObjectCaseFlag", Title: "模型模板变化标识", Width: 25},
+			{Field: "LedgerCaseFlag", Title: "台账模板变化标识", Width: 25},
+			{Field: "RtuMrid", Title: "关联RTU", Width: 25},
+			{Field: "OperationStatus", Title: "投运状态", Width: 20},
+			{Field: "Active", Title: "设备在线状态", Width: 25},
+			{Field: "ConvergenceModel", Title: "汇聚模型", Width: 25},
+			{Field: "OperationTime", Title: "投运时间", Width: 25},
+			{Field: "DownTime", Title: "停运时间", Width: 20},
+			{Field: "SnId", Title: "SN编号", Width: 20},
+			{Field: "Esn", Title: "esn编号", Width: 20},
+			{Field: "Ip", Title: "终端ip地址", Width: 20},
+			{Field: "Master", Title: "主通道", Width: 20},
+			{Field: "SuperiorUnitEquipId", Title: "上级单元设备Mrid", Width: 30},
+			{Field: "DebugState", Title: "调试状态", Width: 20},
+			{Field: "AssetId", Title: "资产id", Width: 20},
+			{Field: "MainTransformerId", Title: "主变id", Width: 20},
+			{Field: "CreatedAt", Title: "创建时间", Width: 25},
+			{Field: "UpdatedAt", Title: "更新时间", Width: 25},
+		},
+	}
+
+	// 导出
+	excelUtil := utils.NewExcelUtil(config)
+	if fileName == "" {
+		fileName = fmt.Sprintf("一次设备_%s.xlsx", time.Now().Format("20060102"))
+	} else {
+		if fileType != "" {
+			fileName = fileName + "." + fileType
+		} else {
+			fileName = fileName + ".xlsx" // 默认使用 xlsx 格式
+		}
+	}
+	if err := excelUtil.Export(context, list, fileName); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, true)
+}
+
+// ExcelExportSecond godoc
+// @Summary      导出excel二次设备
+// @Description  导出excel二次设备
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param       stationMrid query    string  true  "厂站MRID"
+// @param       fileName query    string  false  "文件名"
+// @param       fileType query    string  false  "文件类型"
+// @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
+// @Router       /equipment/excelExportSecond [get]
+func (ctrl *EquipmentController) ExcelExportSecond(context *gin.Context) {
+	stationMrid := context.Query("stationMrid")
+	fileName := context.Query("fileName")
+	fileType := context.Query("fileType")
+	list, err := ctrl.equipmentService.GetExcelExportList(context, 2, stationMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	log.Infof("导出设备数据%d条", len(list))
+	// 配置 Excel
+	config := &utils.ExcelConfig{
+		SheetName:  "设备数据",
+		AutoFilter: true,
+		FreezePane: "A2",
+		Headers: []utils.ExcelHeader{
+			{Field: "Mrid", Title: "唯一标识", Width: 25},
+			{Field: "Name", Title: "名称", Width: 20},
+			{Field: "AliasName", Title: "别名", Width: 20},
+			{Field: "Description", Title: "描述", Width: 30},
+			{Field: "PathName", Title: "路径名", Width: 30},
+			{Field: "PathAliasName", Title: "路径别名", Width: 30},
+			{Field: "EquipmentType", Title: "设备类型", Width: 30},
+			{Field: "EquipmentClass", Title: "设备大类", Width: 30},
+			{Field: "EquipmentSmallType", Title: "设备小类类型", Width: 30},
+			{Field: "Aggregate", Title: "是否为聚合体", Width: 30},
+			{Field: "NormallyServiceFlag", Title: "是否正常运行", Width: 30},
+			{Field: "Model", Title: "设备型号", Width: 20},
+			{Field: "Manufacturer", Title: "生产厂家", Width: 25},
+			{Field: "Madein", Title: "生产国家", Width: 20},
+			{Field: "ProductionNum", Title: "出厂编号", Width: 20},
+			{Field: "ProductionDate", Title: "出厂日期", Width: 20},
+			{Field: "PhyassetId", Title: "实物ID", Width: 20},
+			{Field: "PositionX", Title: "相对空间位置x", Width: 20},
+			{Field: "PositionY", Title: "相对空间位置y", Width: 20},
+			{Field: "StationMrid", Title: "所属变电站", Width: 30},
+			{Field: "VoltageLevelMrid", Title: "所属电压等级", Width: 25},
+			{Field: "BayMrid", Title: "所属间隔", Width: 20},
+			{Field: "RegionMrid", Title: "所属区域", Width: 20},
+			{Field: "SubregionMrid", Title: "所属子区域", Width: 25},
+			{Field: "CabinetMrid", Title: "所属屏柜", Width: 20},
+			{Field: "ProfessionType", Title: "所属业务类型id", Width: 25},
+			{Field: "FwCheckFlag", Title: "防误校验标志", Width: 20},
+			{Field: "ParentMrid", Title: "所属父设备", Width: 25},
+			{Field: "SystemType", Title: "系统类型", Width: 20},
+			{Field: "FwMrid", Title: "防误点唯一标识", Width: 25},
+			{Field: "ParentNode", Title: "父节点（终端）", Width: 25},
+			{Field: "AreaMrid", Title: "所属责任区", Width: 25},
+			{Field: "VoltageBaseMrid", Title: "基准电压", Width: 20},
+			{Field: "FeederMrid", Title: "所属馈线", Width: 25},
+			{Field: "PowerAreaMrid", Title: "所属供区", Width: 20},
+			{Field: "PowerGridMrid", Title: "所属网格", Width: 20},
+			{Field: "PowerGridUnitMrid", Title: "所属网格单元", Width: 25},
+			{Field: "RadioAreaMrid", Title: "所属台区", Width: 25},
+			{Field: "ElectricityUserMrid", Title: "所属用户", Width: 25},
+			{Field: "ObjectCaseFlag", Title: "模型模板变化标识", Width: 25},
+			{Field: "LedgerCaseFlag", Title: "台账模板变化标识", Width: 25},
+			{Field: "RtuMrid", Title: "关联RTU", Width: 25},
+			{Field: "OperationStatus", Title: "投运状态", Width: 20},
+			{Field: "Active", Title: "设备在线状态", Width: 25},
+			{Field: "ConvergenceModel", Title: "汇聚模型", Width: 25},
+			{Field: "OperationTime", Title: "投运时间", Width: 25},
+			{Field: "DownTime", Title: "停运时间", Width: 20},
+			{Field: "SnId", Title: "SN编号", Width: 20},
+			{Field: "Esn", Title: "esn编号", Width: 20},
+			{Field: "Ip", Title: "终端ip地址", Width: 20},
+			{Field: "Master", Title: "主通道", Width: 20},
+			{Field: "SuperiorUnitEquipId", Title: "上级单元设备Mrid", Width: 30},
+			{Field: "DebugState", Title: "调试状态", Width: 20},
+			{Field: "AssetId", Title: "资产id", Width: 20},
+			{Field: "MainTransformerId", Title: "主变id", Width: 20},
+			{Field: "CreatedAt", Title: "创建时间", Width: 25},
+			{Field: "UpdatedAt", Title: "更新时间", Width: 25},
+		},
+	}
+
+	// 导出
+	excelUtil := utils.NewExcelUtil(config)
+	if fileName == "" {
+		fileName = fmt.Sprintf("二次设备_%s.xlsx", time.Now().Format("20060102"))
+	} else {
+		if fileType != "" {
+			fileName = fileName + "." + fileType
+		} else {
+			fileName = fileName + ".xlsx" // 默认使用 xlsx 格式
+		}
+	}
+	if err := excelUtil.Export(context, list, fileName); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, true)
 }

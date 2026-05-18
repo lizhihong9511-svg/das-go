@@ -55,6 +55,9 @@ func (ds *datastore) WithTransaction(fn func(store.Factory) error) error {
 func (ds *datastore) EquipmentRepository() store.EquipmentRepository {
 	return NewEquipmentRepository(ds)
 }
+func (ds *datastore) VoltageBaseRepository() store.VoltageBaseRepository {
+	return NewVoltageBaseRepository(ds)
+}
 
 func (ds *datastore) EquipmentTypeRepository() store.EquipmentTypeRepository {
 	return NewEquipmentTypeRepository(ds)

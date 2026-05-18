@@ -88,7 +88,8 @@ type TBaseEquipment struct {
 	// 路径名,由名称组成的全路径
 	PathName *string `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
 	// 路径别名,由别名组成的全路径
-	PathAliasName *string `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+	PathAliasName  *string `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+	EquipmentClass *int    `json:"equipmentClass" gorm:"-"`
 	// 设备类型,关联设备类型id
 	EquipmentType *int64 `gorm:"column:equipment_type;comment:设备类型,关联设备类型id" json:"equipmentType" valid:"equipmentType"`
 	// 是否为聚合体,布尔值, 设备的单个实例表示作为一个聚合体而建模在一起的多个设备. 如并列运行的电力变压器或同步电动机建模为一个聚合的变压器或同步电动机. 如果设备是由电网生产计划产生的一组互相依赖的设备的一部分, 那么不用该属性表示默认0
@@ -129,7 +130,7 @@ type TBaseEquipment struct {
 	// 子区域,t_base_subregion(mrid)
 	SubregionMrid *string `gorm:"column:subregion_mrid;comment:子区域,t_base_subregion(mrid)" json:"subregionMrid" valid:"subregionMrid"`
 	// 防误校验标志; 0:不校验,1:校验; 默认为0
-	FwCheckFlag *int64 `gorm:"column:fw_check_flag;comment:防误校验标志; 0:不校验,1:校验; 默认为0" json:"fwCheckFlag" valid:"fwCheckFlag"`
+	//FwCheckFlag *int64 `gorm:"column:fw_check_flag;comment:防误校验标志; 0:不校验,1:校验; 默认为0" json:"fwCheckFlag" valid:"fwCheckFlag"`
 	// 前缀,用于匹配采集点
 	Prefix *string `gorm:"column:prefix;comment:前缀,用于匹配采集点" json:"prefix" valid:"prefix"`
 	// 所属父设备

@@ -21,6 +21,16 @@ func NewRadioAreaTypeRepository(ds *datastore) store.RadioAreaTypeRepository {
 	}
 }
 
+func (r *radioAreaTypeRepository) GetByAliasName(c *gin.Context, typ string) (*tbaseradioareatype.TBaseRadioAreaType, error) {
+	var radioAreaType *tbaseradioareatype.TBaseRadioAreaType
+	query := r.db.WithContext(c).Model(&tbaseradioareatype.TBaseRadioAreaType{})
+	result := query.Where("alias_name = ?", typ).First(&radioAreaType)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return radioAreaType, nil
+}
+
 func (r *radioAreaTypeRepository) ListAll(c *gin.Context) ([]*tbaseradioareatype.TBaseRadioAreaType, error) {
 	var radioAreaTypes []*tbaseradioareatype.TBaseRadioAreaType
 	query := r.db.WithContext(c).Model(&tbaseradioareatype.TBaseRadioAreaType{})

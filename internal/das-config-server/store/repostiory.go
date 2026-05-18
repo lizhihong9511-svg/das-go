@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
@@ -72,6 +73,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type VoltageBaseRepository interface {
+	GetAllMrid(c *gin.Context) []*tbasevoltagebase.TBaseVoltageBase
+}
+
 // 设备表访问接口
 type EquipmentRepository interface {
 	PageOne(ctx context.Context, filter *api.EquipmentReq) ([]*api.EquipmentVO, int64, error)
@@ -89,6 +94,30 @@ type EquipmentRepository interface {
 	ListEquipmentByMrids(c *gin.Context, equipmentMridSet []string) ([]*tbaseequipment.TBaseEquipment, error)
 	// GetChildren 根据父设备MRID和厂站MRID查询子设备列表（排除object_case和ledger_case字段）
 	GetChildren(c *gin.Context, stationMrid, mrid string) ([]*tbaseequipment.TBaseEquipment, error)
+	AddAndUpdateCase(c *gin.Context, mrid string, objectCase string, ledgerCase string) (bool, error)
+	GetSimpleList(c *gin.Context, mrid string, name string, countInt64 int64) ([]equipment.EquipmentSimpleVO, error)
+	GetSimpleListByFileds(c *gin.Context, dto *equipment.EquipmentSimpleQueryDTO) ([]equipment.EquipmentSimpleVO, error)
+	UpdateEquipmentRPC(c *gin.Context, equipmentNew tbaseequipment.TBaseEquipment) (bool, error)
+	BatchUpdate(c *gin.Context, entity tbaseequipment.TBaseEquipment, list []string, dto equipment.UpdateMarkEquipmentAndStationDTO) (bool, error)
+	ListByQueryDTO(c *gin.Context, dto *equipment.EquipmentQueryOneDTO, list []int32) ([]*equipment.EquipmentVO, error)
+	PageOneNew(c *gin.Context, dto *equipment.EquipmentQueryNewDTO, list []int32) ([]*equipment.EquipmentPageVO, int, error)
+	PageSecondNew(c *gin.Context, dto *equipment.EquipmentQueryNewDTO, list []int32) ([]*equipment.EquipmentPageVO, int, error)
+	PageVO(c *gin.Context, mrid string) (*equipment.EquipmentPageVO, error)
+	ListByMridList(c *gin.Context, dto equipment.EquipmentQueryDTO, list []int32) ([]*equipment.EquipmentVO, error)
+	GetAllMrid(c *gin.Context) []*string
+	BatchCreateOrUpdate(c *gin.Context, add []*tbaseequipment.TBaseEquipment) (bool, error)
+	BatchAdd(c *gin.Context, add []*tbaseequipment.TBaseEquipment) (bool, error)
+	ListOneEquipment(c *gin.Context, mrid string, specialType bool, isSpecialType bool, id int) ([]*tbaseequipment.TBaseEquipment, error)
+	ListSecondEquipment(c *gin.Context, parentOfOneMrids []string, switchTeminalEquipmentTypeIds []int64, switchSmallTypeIds []int64) ([]*tbaseequipment.TBaseEquipment, error)
+	QueryCourtsScuId(c *gin.Context, courtsId string, scuEquipmentTypeIds []int64, scuSmallTypeIds []int64) ([]*tbaseequipment.TBaseEquipment, error)
+	ListAllBindSecondEquipment(c *gin.Context, feederMrids []string) ([]*tbaseequipment.TBaseEquipment, error)
+	QuerySeconEquipmentHaveOne(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*tbaseequipment.TBaseEquipment, error)
+	QueryAllMicroSwitch(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*tbaseequipment.TBaseEquipment, error)
+	PageOneNoParent(c *gin.Context, dto equipment.QueryEquipmentDTO, types []int64) ([]*equipment.EquipmentPageVO, int, error)
+	UpdateObjectModel(c *gin.Context, model string, mrids []string) (bool, error)
+	QueryTerminalSecondLedger(c *gin.Context, dto equipment.QueryEquipmentDTO, types []int64) ([]*equipment.EquipmentPageVO, error)
+	QueryTerminalOneLedger(c *gin.Context, dto equipment.QueryEquipmentDTO, types []int64) ([]*equipment.TerminalSecondLedgerVO, error)
+	GetExcelExportList(c *gin.Context, types []int64, stationMrid string) ([]*tbaseequipment.TBaseEquipment, error)
 }
 
 type EquipmentTypeRepository interface {
@@ -100,6 +129,7 @@ type EquipmentTypeRepository interface {
 	List(c *gin.Context, id int64, keyword string) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
 	QueryModelByid(c *gin.Context, id int64) (*tbaseequipmenttype.TBaseEquipmentType, error)
 	IsUsedOfSmallType(c *gin.Context, id int64) (bool, error)
+	GetAllHasPsrtypeId(c *gin.Context) []*tbaseequipmenttype.TBaseEquipmentType
 }
 
 type EquipmentSmallTypeRepository interface {
@@ -116,6 +146,8 @@ type EquipmentSmallTypeRepository interface {
 	ListNew(c *gin.Context, etype int64, keyword string, eclass int64) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
 	Page(c *gin.Context, dto equipment.EquipmentSmallTypeQueryDTO) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, int64, error)
 	IsUsedOfSmallType(c *gin.Context, id int64) (bool, error)
+	GetAllHasPsrtypeId(c *gin.Context) []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+	GetOneByAliasName(c *gin.Context, s string) (*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error)
 }
 
 type StationRepository interface {
@@ -128,6 +160,9 @@ type StationRepository interface {
 	GetStationList(c *gin.Context, dto *station.StationQueryDTO) ([]*station.StationPageVO, int64, error)
 	BatchCreateOrUpdate(c *gin.Context, stations []tbasestation.TBaseStation) (bool, error)
 	Update(c *gin.Context, t *tbasestation.TBaseStation) (bool, error)
+	GetById(c *gin.Context, mrid string) (*tbasestation.TBaseStation, bool)
+	GetAllMrid(c *gin.Context) []*string
+	GetByName(c *gin.Context, name string) (*tbasestation.TBaseStation, bool)
 }
 
 type RegionRepository interface {
@@ -138,6 +173,8 @@ type RegionRepository interface {
 	List(c *gin.Context, name string, aliasName string) ([]*tbaseregion.TBaseRegion, error)
 	Page(c *gin.Context, dto region.RegionPageQueryDTO) ([]*tbaseregion.TBaseRegion, int64, error)
 	ListRegion(c *gin.Context, dto region.RegionPageQueryDTO) ([]*tbaseregion.TBaseRegion, error)
+	GetAllMrid(c *gin.Context) []*string
+	GetByName(c *gin.Context, name string) (*tbaseregion.TBaseRegion, error)
 }
 
 type SubregionRepository interface {
@@ -152,6 +189,9 @@ type SubregionRepository interface {
 	//通过父级mrid查询子区域列表
 	GetSubregionByParentMrid(c *gin.Context, mrid string) ([]*subregion.SubregionVO, error)
 	GetSubregionByStation(c *gin.Context, mrid string) (subregion.SubregionVO, error)
+	GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, bool)
+	GetAllMrid(c *gin.Context) []*string
+	GetByName(c *gin.Context, name string) (*tbasesubregion.TBaseSubregion, bool)
 }
 
 type FeederRepository interface {
@@ -169,6 +209,9 @@ type FeederRepository interface {
 	BatchCreateOrUpdate(c *gin.Context, feeders []tbasefeeder.TBaseFeeder) (bool, error)
 	ListByMridList(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
 	Page(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, int, error)
+	GetAllMrid(c *gin.Context) []*string
+	GetFeederByPsrType(c *gin.Context, psrType string) (*tbasefeeder.TBaseFeeder, error)
+	GetByName(c *gin.Context, name string) (*tbasefeeder.TBaseFeeder, error)
 }
 
 type RadioAreaRepository interface {
@@ -182,6 +225,7 @@ type RadioAreaRepository interface {
 	BatchCreateOrUpdate(c *gin.Context, areas []tbaseradioarea.TBaseRadioArea) (bool, error)
 	ListByMridList(c *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error)
 	GetById(c *gin.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error)
+	GetAllMrid(c *gin.Context) []*string
 }
 
 type RadioAreaTypeRepository interface {
@@ -194,6 +238,7 @@ type RadioAreaTypeRepository interface {
 	IsUsedOfSmallType(c *gin.Context, id int64) (bool, error)
 	BatchDelete(c *gin.Context, list []int64) (bool, error)
 	Page(c *gin.Context, i *int64, i2 *int64, keyword string) ([]*tbaseradioareatype.TBaseRadioAreaType, int, error)
+	GetByAliasName(c *gin.Context, typ string) (*tbaseradioareatype.TBaseRadioAreaType, error)
 }
 
 type PowerAreaTypeRepository interface {
@@ -457,6 +502,10 @@ type ScadaYxRepository interface {
 	PageQuery(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error)
 	GetOneById(c *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
 	ListByIds(c *gin.Context, list []string) ([]*tscadayx.TScadaYx, error)
+	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
+	SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx) (bool, error)
+	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 }
 
 type ScadaYxAlarmRepository interface {
@@ -468,6 +517,7 @@ type ScadaYxAlarmRepository interface {
 	DeleteByMrid(c *gin.Context, mrids string) (bool, error)
 	Add(c *gin.Context, alarm tscadayxalarm.TScadaYxAlarm) (bool, error)
 	GetById(c *gin.Context, mrids string) (*tscadayxalarm.TScadaYxAlarm, error)
+	SaveOrUpdateBatch(c *gin.Context, list []*tscadayxalarm.TScadaYxAlarm) (bool, error)
 }
 
 type ScadaYcRepository interface {
@@ -480,6 +530,9 @@ type ScadaYcRepository interface {
 	FindByMrid(c *gin.Context, mrid string) (*scada_api.YcPageVO, error)
 	FindByMridLists(c *gin.Context, list []string) ([]*tscadayc.TScadaYc, error)
 	GetOneById(c *gin.Context, mrid string) (*tscadayc.TScadaYc, error)
+	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
+	SaveOrUpdateBatch(c *gin.Context, ycs []*tscadayc.TScadaYc) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 }
 
 type ScadaYcAlarmRepository interface {
@@ -501,6 +554,9 @@ type ScadaYkRepository interface {
 	BatchDelete(c *gin.Context, list []string) (bool, error)
 	Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, int, error)
 	FindByMrid(c *gin.Context, mrid string) (*scada_api.YkPageVO, error)
+	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
+	SaveOrUpdateBatch(c *gin.Context, yks []*tscadayk.TScadaYk) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 }
 
 type ScadaSetRepository interface {
@@ -511,6 +567,9 @@ type ScadaSetRepository interface {
 	BatchDelete(c *gin.Context, list []string) (bool, error)
 	Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.SetPageVo, int, error)
 	FindByMrid(c *gin.Context, mrid string) (*scada_api.SetPageVo, error)
+	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
+	SaveOrUpdateBatch(c *gin.Context, sets []*tscadaset.TScadaSet) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 }
 
 type ScadaDdRepository interface {
@@ -522,6 +581,9 @@ type ScadaDdRepository interface {
 	Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.DdPageVo, int, error)
 	FindByMrid(c *gin.Context, mrid string) (*scada_api.DdPageVo, error)
 	ListByIds(c *gin.Context, list []string) ([]*tscadadd.TScadaDd, error)
+	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
+	SaveOrUpdateBatch(c *gin.Context, dds []*tscadadd.TScadaDd) (bool, error)
+	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 }
 
 type SysTableRepository interface {

@@ -24,6 +24,10 @@ func NewScadaSetService(srv srv_interface.Service) srv_interface.ScadaSetService
 	}
 }
 
+func (s scadaSetService) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
+	return s.repo.UpdatePointStation(c, mrid, station)
+}
+
 func (s scadaSetService) Add(context *gin.Context, set tscadaset.TScadaSet) (bool, error) {
 	res, err := s.repo.Add(context, set)
 	if err != nil {
@@ -107,6 +111,17 @@ func (s scadaSetService) Delete(context *gin.Context, mrid string) (bool, error)
 	return res, nil
 }
 
+func (s scadaSetService) RemoveBatchByIds(c *gin.Context, list []string) (bool, error) {
+	res, err := s.repo.BatchDelete(c, list)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		s.srv.BaseScadaService().SetDelTmpRedis(c, list, scada_api.SET.GetKey(), scada_api.TABLE_SET.GetTableName())
+	}
+	return res, nil
+}
+
 func (s scadaSetService) BatchDelete(context *gin.Context, mrids string) (bool, error) {
 	if mrids == "" {
 		return false, errors.New("id列表为空")
@@ -127,6 +142,7 @@ func (s scadaSetService) BatchDelete(context *gin.Context, mrids string) (bool, 
 	}
 	return res, nil
 }
+
 func (s scadaSetService) Page(context *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.SetPageVo, int, error) {
 	res := make([]*scada_api.SetPageVo, 0)
 	res, total, err := s.repo.Page(context, dto)
@@ -180,6 +196,24 @@ func (s scadaSetService) FindByMrid(context *gin.Context, mrid string) (*scada_a
 	res, err := s.repo.FindByMrid(context, mrid)
 	if err != nil {
 		return nil, err
+	}
+	return res, nil
+}
+
+func (s scadaSetService) ListLeftJoin(c *gin.Context, mrid string) ([]string, error) {
+	return s.repo.ListLeftJoin(c, mrid)
+}
+func (s scadaSetService) SaveOrUpdateBatch(c *gin.Context, sets []*tscadaset.TScadaSet) (bool, error) {
+	res, err := s.repo.SaveOrUpdateBatch(c, sets)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		list := make([]string, 0)
+		for _, set := range sets {
+			list = append(list, set.Mrid)
+		}
+		s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, list, scada_api.ADD.GetOperation(), scada_api.SET.GetKey(), scada_api.TABLE_SET.GetTableName())
 	}
 	return res, nil
 }

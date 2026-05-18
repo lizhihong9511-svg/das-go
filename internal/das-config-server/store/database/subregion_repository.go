@@ -24,6 +24,24 @@ func NewSubregionRepository(ds *datastore) store.SubregionRepository {
 	}
 }
 
+func (r *subregionRepository) GetByName(c *gin.Context, name string) (*tbasesubregion.TBaseSubregion, bool) {
+	var t tbasesubregion.TBaseSubregion
+	result := r.db.WithContext(c).First(&t, "name = ?", name)
+	if result.Error != nil {
+		return nil, false
+	}
+	return &t, true
+}
+
+func (r *subregionRepository) GetAllMrid(c *gin.Context) []*string {
+	var mrids []*string
+	result := r.db.WithContext(c).Model(&tbasesubregion.TBaseSubregion{}).Pluck("mrid", &mrids)
+	if result.Error != nil {
+		return nil
+	}
+	return mrids
+}
+
 func (r *subregionRepository) Add(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error) {
 	result := r.db.WithContext(context).Create(t)
 	if result.Error != nil {
@@ -217,4 +235,11 @@ func (r *subregionRepository) GetSubregionByStation(c *gin.Context, mrid string)
 		return subregion.SubregionVO{}, fmt.Errorf("查询数据失败: %w", err)
 	}
 	return subregionVO, nil
+}
+func (r *subregionRepository) GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, bool) {
+	var t tbasesubregion.TBaseSubregion
+	if err := r.db.WithContext(c).First(&t, "mrid = ?", mrid).Error; err != nil {
+		return nil, false
+	}
+	return &t, true
 }
