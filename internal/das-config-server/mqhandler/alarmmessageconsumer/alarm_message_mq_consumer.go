@@ -36,24 +36,36 @@ const (
 	LabelValue = "1"
 	// TenantID 租户ID
 	TenantID = "hb"
+	// PoolName 线程池名称
+	PoolName = "alarm-message-pool"
+	// PoolMaxThreads 线程池最大线程数
+	PoolMaxThreads = 20
 )
 
 // AlarmMessageMQConsumer 告警消息MQ消费者
 // 对应Java: AlarmMessageMQConsumer
 type AlarmMessageMQConsumer struct {
 	srv srv_interface.Service
+	// 告警处理线程池
+	pool *utils.SimpleConnectionPool
 }
 
 // NewAlarmMessageMQConsumer 创建告警消息消费者实例
 func NewAlarmMessageMQConsumer(srv srv_interface.Service) *AlarmMessageMQConsumer {
+	// 创建线程池
+	pool := utils.NewSimpleConnectionPool(PoolName, PoolMaxThreads)
+	// 设置拒绝任务处理器（对应Java的SimpleRejectedExecutionHandler）
+	pool.SetRejectedHandler(utils.CreateAlarmRejectedHandler())
+
 	return &AlarmMessageMQConsumer{
-		srv: srv,
+		srv:  srv,
+		pool: pool,
 	}
 }
 
 // handleMessage 处理单条消息
 // 对应Java: onMessage
-func handleMessage(ctx context.Context, srv srv_interface.Service, msg *primitive.MessageExt) error {
+func handleMessage(ctx context.Context, srv srv_interface.Service, pool *utils.SimpleConnectionPool, msg *primitive.MessageExt) error {
 	message := string(msg.Body)
 	log.Infof("收到MQ消息: %s", message)
 
@@ -66,14 +78,18 @@ func handleMessage(ctx context.Context, srv srv_interface.Service, msg *primitiv
 
 	// 提交告警任务异步处理
 	if alarmMessagePushInfo.Data != nil {
-		// 使用goroutine异步处理（对应Java的SimpleConnectionPool）
-		go func() {
+		// 使用线程池异步处理（对应Java的SimpleConnectionPool）
+		// 创建AlarmTask包装器，便于在拒绝策略中提取告警信息
+		alarmTask := utils.NewAlarmTask(&alarmMessagePushInfo, func() {
 			// 创建空的gin.Context用于调用需要gin.Context的方法
 			c := &gin.Context{}
 			c.Request = nil
 
 			processAlarmAsync(c, srv, &alarmMessagePushInfo)
-		}()
+		})
+
+		// 提交任务到线程池
+		pool.ExecuteWithInfo(alarmTask, alarmTask.Execute)
 	}
 
 	return nil
@@ -87,11 +103,11 @@ func processAlarmAsync(c *gin.Context, srv srv_interface.Service, alarmMessagePu
 		}
 	}()
 
-	// 处理异常数据（停电、过压、低压等）
-	processError(c, srv, alarmMessagePushInfo)
-
-	// 处理告警消息主流程
+	// 处理告警消息主流程（对应Java: processMessage先执行）
 	processMessage(c, srv, alarmMessagePushInfo)
+
+	// 处理异常数据（停电、过压、低压等）（对应Java: processError后执行）
+	processError(c, srv, alarmMessagePushInfo)
 }
 
 // processError 处理异常数据（停电、不平衡、过压、低压异常处理）
@@ -632,16 +648,21 @@ func getSubstring(input string) string {
 func Consume(ctx context.Context, c *rocketmqclient.Client, srv srv_interface.Service) error {
 	log.Infof("监听主题: %s, 消费者组: %s", Topic, ConsumerGroup)
 
-	h := handler(srv)
+	// 创建线程池
+	pool := utils.NewSimpleConnectionPool(PoolName, PoolMaxThreads)
+	// 设置拒绝任务处理器（对应Java的SimpleRejectedExecutionHandler）
+	pool.SetRejectedHandler(utils.CreateAlarmRejectedHandler())
+
+	h := handler(srv, pool)
 	err := c.Consumer(ctx, Topic, h)
 	return err
 }
 
 // handler 创建消息处理器
-func handler(srv srv_interface.Service) func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error) {
+func handler(srv srv_interface.Service, pool *utils.SimpleConnectionPool) func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error) {
 	return func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error) {
 		for _, msg := range msgs {
-			if err := handleMessage(ctx, srv, msg); err != nil {
+			if err := handleMessage(ctx, srv, pool, msg); err != nil {
 				log.Errorf("处理消息失败: %v", err)
 				return consumer.ConsumeRetryLater, err
 			}

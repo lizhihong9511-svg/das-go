@@ -12,6 +12,12 @@ type ClearDataJobConfig struct {
 	RedisName     string `json:"redis-name" mapstructure:"redis-name"`
 }
 
+// RejectedTaskRetryJobConfig 被拒绝任务重试任务配置
+type RejectedTaskRetryJobConfig struct {
+	BaseJobConfig `json:",inline" mapstructure:",squash"`
+	RedisName     string `json:"redis-name" mapstructure:"redis-name"`
+}
+
 // UpdateListenJobConfig 监听更新任务配置
 type UpdateListenJobConfig struct {
 	BaseJobConfig   `json:",inline" mapstructure:",squash"`
@@ -37,11 +43,12 @@ type CreateShardTableJobConfig struct {
 
 // ScheduledTaskConfig 定时任务配置
 type ScheduledTaskConfig struct {
-	Enabled             bool                      `json:"enabled" mapstructure:"enabled"`
-	ClearDataJob        ClearDataJobConfig        `json:"clear-data-job" mapstructure:"clear-data-job"`
-	UpdateListenJob     UpdateListenJobConfig     `json:"update-listen-job" mapstructure:"update-listen-job"`
-	StorageDispatchJob  StorageDispatchJobConfig  `json:"storage-dispatch-job" mapstructure:"storage-dispatch-job"`
-	CreateShardTableJob CreateShardTableJobConfig `json:"create-shard-table-job" mapstructure:"create-shard-table-job"`
+	Enabled              bool                       `json:"enabled" mapstructure:"enabled"`
+	ClearDataJob         ClearDataJobConfig         `json:"clear-data-job" mapstructure:"clear-data-job"`
+	RejectedTaskRetryJob RejectedTaskRetryJobConfig `json:"rejected-task-retry-job" mapstructure:"rejected-task-retry-job"`
+	UpdateListenJob      UpdateListenJobConfig      `json:"update-listen-job" mapstructure:"update-listen-job"`
+	StorageDispatchJob   StorageDispatchJobConfig   `json:"storage-dispatch-job" mapstructure:"storage-dispatch-job"`
+	CreateShardTableJob  CreateShardTableJobConfig  `json:"create-shard-table-job" mapstructure:"create-shard-table-job"`
 }
 
 // NewScheduledTaskConfig 创建默认配置

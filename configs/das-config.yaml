@@ -130,6 +130,12 @@ scheduled-tasks:
     cron: "0 0/1 * * * *"
     redis-name: DB0    # 使用的Redis实例名称
 
+  # 被拒绝任务重试任务
+  rejected-task-retry-job:
+    enabled: true
+    cron: "0/10 * * * * *"  # 每10秒执行一次
+    redis-name: DB0         # 使用的Redis实例名称
+
   # 监听配置变化任务
   update-listen-job:
     enabled: false

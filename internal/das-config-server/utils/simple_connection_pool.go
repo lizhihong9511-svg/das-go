@@ -1,14 +1,42 @@
 package utils
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
+
+// AlarmTask 告警任务包装器（对应Java的AlarmTask）
+// 用于包装告警消息和实际任务，便于在拒绝策略中提取告警信息
+type AlarmTask struct {
+	// 告警消息
+	AlarmInfo *alarm_mq.AlarmMessagePushInfo
+	// 实际执行的任务
+	ActualTask func()
+}
+
+// NewAlarmTask 创建新的告警任务
+func NewAlarmTask(alarmInfo *alarm_mq.AlarmMessagePushInfo, task func()) *AlarmTask {
+	return &AlarmTask{
+		AlarmInfo:  alarmInfo,
+		ActualTask: task,
+	}
+}
+
+// Execute 执行任务
+func (t *AlarmTask) Execute() {
+	if t.ActualTask != nil {
+		t.ActualTask()
+	}
+}
 
 // SimpleConnectionPool Go实现的简单连接池（对应Java的SimpleConnectionPool）
 // 使用goroutine和channel实现类似Java ThreadPoolExecutor的功能
@@ -41,6 +69,24 @@ type SimpleConnectionPool struct {
 
 	// 关闭超时时间
 	shutdownTimeout time.Duration
+
+	// 拒绝任务处理函数（可选）
+	rejectedHandler func(task interface{})
+}
+
+// SetRejectedHandler 设置拒绝任务处理函数（对应Java的SimpleRejectedExecutionHandler）
+// 当任务队列已满时，会调用此函数处理被拒绝的任务
+func (pool *SimpleConnectionPool) SetRejectedHandler(handler func(task interface{})) {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	pool.rejectedHandler = handler
+}
+
+// GetRejectedHandler 获取拒绝任务处理函数
+func (pool *SimpleConnectionPool) GetRejectedHandler() func(task interface{}) {
+	pool.mu.RLock()
+	defer pool.mu.RUnlock()
+	return pool.rejectedHandler
 }
 
 // PoolStatus 连接池状态信息（对应Java的PoolStatus）
@@ -134,6 +180,12 @@ func (pool *SimpleConnectionPool) worker(name string) {
 // Execute 提交任务执行（异步）
 // 对应Java: execute(Runnable task)
 func (pool *SimpleConnectionPool) Execute(task func()) {
+	pool.ExecuteWithInfo(nil, task)
+}
+
+// ExecuteWithInfo 提交任务执行（异步），携带任务信息
+// 对应Java: execute(AlarmTask task)
+func (pool *SimpleConnectionPool) ExecuteWithInfo(taskInfo interface{}, task func()) {
 	if atomic.LoadInt32(&pool.isShutdown) == 1 {
 		log.Warnf("连接池已关闭，拒绝新任务")
 		return
@@ -155,6 +207,12 @@ func (pool *SimpleConnectionPool) Execute(task func()) {
 		status := pool.GetStatus()
 		log.Warnf("任务被拒绝，累计拒绝数: %d, 当前线程池状态: 活跃线程=%d, 队列大小=%d, 最大线程=%d",
 			count, status.ActiveCount, status.QueueSize, status.MaxPoolSize)
+
+		// 调用拒绝任务处理函数（对应Java的SimpleRejectedExecutionHandler）
+		handler := pool.GetRejectedHandler()
+		if handler != nil && taskInfo != nil {
+			go handler(taskInfo)
+		}
 	}
 }
 
@@ -329,4 +387,57 @@ func (pool *SimpleConnectionPool) GetPoolUsage() float64 {
 		return float64(status.ActiveCount) / float64(status.CorePoolSize)
 	}
 	return 0
+}
+
+// RejectedTaskHandler 创建拒绝任务处理器（对应Java的SimpleRejectedExecutionHandler）
+// Redis重试队列Key
+const RedisRejectedKey = "alarm:rejected:task:queue"
+
+// CreateAlarmRejectedHandler 创建告警任务拒绝处理器
+// 当任务被拒绝时，将告警消息存入Redis重试队列
+func CreateAlarmRejectedHandler() func(task interface{}) {
+	return func(task interface{}) {
+		// 提取告警任务
+		alarmTask, ok := task.(*AlarmTask)
+		if !ok || alarmTask == nil || alarmTask.AlarmInfo == nil {
+			log.Error("无法提取被拒绝任务中的告警消息")
+			return
+		}
+
+		alarmInfo := alarmTask.AlarmInfo
+		if alarmInfo.Data == nil {
+			log.Error("告警消息数据为空")
+			return
+		}
+
+		// 获取Redis DB0实例
+		redisMgr := datasource.GetRedisManager()
+		if redisMgr == nil {
+			log.Error("Redis管理器未初始化")
+			return
+		}
+
+		redisClient, err := redisMgr.GetClient("DB0")
+		if err != nil {
+			log.Errorf("获取Redis DB0实例失败: %v", err)
+			return
+		}
+
+		// 序列化告警数据
+		alarmDataJson, err := json.Marshal(alarmInfo.Data)
+		if err != nil {
+			log.Errorf("序列化告警消息失败: %v", err)
+			return
+		}
+
+		// 存入Redis重试队列（使用LPush，FIFO顺序）
+		ctx := context.Background()
+		err = redisClient.Client.LPush(ctx, RedisRejectedKey, string(alarmDataJson)).Err()
+		if err != nil {
+			log.Errorf("存入被拒绝任务到Redis失败: %v", err)
+			return
+		}
+
+		log.Infof("被拒绝的告警消息已存入Redis重试队列，mrid=%s", alarmInfo.Data.Mrid)
+	}
 }
