@@ -4,7 +4,9 @@
 
 package teconomicstrategy
 
-import "database/sql"
+import (
+	"time"
+)
 
 const TableNameTEconomicStrategy = "t_economic_strategy"
 
@@ -28,23 +30,23 @@ type TEconomicStrategy struct {
 	// Required: true
 	ID string `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一id" json:"id" valid:"id"`
 	// 所属微网（台区）
-	MicrogridMrid sql.NullString `gorm:"column:microgrid_mrid;comment:所属微网（台区）" json:"microgridMrid" valid:"microgridMrid"`
+	MicrogridMrid *string `gorm:"column:microgrid_mrid;comment:所属微网（台区）" json:"microgridMrid" valid:"microgridMrid"`
 	// 开始时间
-	StartTime sql.NullString `gorm:"column:start_time;comment:开始时间" json:"startTime" valid:"startTime"`
+	StartTime *string `gorm:"column:start_time;comment:开始时间" json:"startTime" valid:"startTime"`
 	// 结束时间
-	EndTime sql.NullString `gorm:"column:end_time;comment:结束时间" json:"endTime" valid:"endTime"`
+	EndTime *string `gorm:"column:end_time;comment:结束时间" json:"endTime" valid:"endTime"`
 	// 调控目标
-	RegulationTarget sql.NullString `gorm:"column:regulation_target;comment:调控目标" json:"regulationTarget" valid:"regulationTarget"`
+	RegulationTarget *string `gorm:"column:regulation_target;comment:调控目标" json:"regulationTarget" valid:"regulationTarget"`
 	// 实时电价
-	ElectricityPrice sql.NullFloat64 `gorm:"column:electricity_price;comment:实时电价" json:"electricityPrice" valid:"electricityPrice"`
+	ElectricityPrice *float64 `gorm:"column:electricity_price;comment:实时电价" json:"electricityPrice" valid:"electricityPrice"`
 	// 创建时间
-	CreateTime sql.NullTime `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
+	CreateTime *time.Time `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
 	// 更新时间
-	UpdateTime sql.NullTime `gorm:"column:update_time;autoUpdateTime;comment:更新时间" json:"updateTime" valid:"updateTime"`
+	UpdateTime *time.Time `gorm:"column:update_time;autoUpdateTime;comment:更新时间" json:"updateTime" valid:"updateTime"`
 	// 创建人
-	CreateUser sql.NullString `gorm:"column:create_user;comment:创建人" json:"createUser" valid:"createUser"`
+	CreateUser *string `gorm:"column:create_user;comment:创建人" json:"createUser" valid:"createUser"`
 	// 更新人
-	UpdateUser sql.NullString `gorm:"column:update_user;comment:更新人" json:"updateUser" valid:"updateUser"`
+	UpdateUser *string `gorm:"column:update_user;comment:更新人" json:"updateUser" valid:"updateUser"`
 }
 
 // TableName TEconomicStrategy's table name

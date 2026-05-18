@@ -13,7 +13,7 @@ import (
 // InstallMicroNetworkRouter 注册微网服务路由
 func InstallMicroNetworkRouter(router *gin.Engine) {
 	microNetworkCtrl := NewMicroNetworkController(service.NewService())
-	g := router.Group("/common/dataquery/micro-network")
+	g := router.Group("/common/dataquery/network")
 
 	g.GET("/getMonitorData", microNetworkCtrl.getMonitorData)
 	g.GET("/getMonitorHistoryData", microNetworkCtrl.getMonitorHistoryData)

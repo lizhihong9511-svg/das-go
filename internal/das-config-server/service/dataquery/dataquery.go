@@ -6,6 +6,10 @@ type dataQueryService struct {
 	dasConfigSrv srv_interface.Service
 }
 
+func (d *dataQueryService) MicroNetworkService() srv_interface.MicroNetworkService {
+	return NewMicroNetworkService(d.dasConfigSrv)
+}
+
 func (d *dataQueryService) FeederMonitoringService() srv_interface.FeederMonitoringService {
 	return NewFeederMonitoringService(d.dasConfigSrv)
 }

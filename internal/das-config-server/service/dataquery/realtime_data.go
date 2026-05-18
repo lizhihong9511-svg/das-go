@@ -452,8 +452,8 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 			rangeDO := utils.GetPvAdjustRange(power, rated)
 			rangeDataVO.PhotovoltaicUp = rangeDO.UpValue
 			rangeDataVO.PhotovoltaicDown = rangeDO.DownValue
-			rangeDataVO.Photovoltaic = converter.Float64Prt(power)
-			rangeDataVO.PhotovoltaicRated = converter.Float64Prt(rated)
+			rangeDataVO.Photovoltaic = converter.Float64Ptr(power)
+			rangeDataVO.PhotovoltaicRated = converter.Float64Ptr(rated)
 
 		case equipment_type_enum.STORAGE.GetEquipmentTypeLabel():
 			var power, rated float64
@@ -469,8 +469,8 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 			rangeDO := utils.GetStorageAdjustRange(power, rated)
 			rangeDataVO.StorageUp = rangeDO.UpValue
 			rangeDataVO.StorageDown = rangeDO.DownValue
-			rangeDataVO.Storage = converter.Float64Prt(power)
-			rangeDataVO.StorageRated = converter.Float64Prt(rated)
+			rangeDataVO.Storage = converter.Float64Ptr(power)
+			rangeDataVO.StorageRated = converter.Float64Ptr(rated)
 
 		case equipment_type_enum.CHARGING.GetEquipmentTypeLabel():
 			var power, rated float64
@@ -486,7 +486,7 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 			rangeDO := utils.GetChargingPileAdjustRange(power, rated)
 			rangeDataVO.ChargingUp = rangeDO.UpValue
 			rangeDataVO.ChargingDown = rangeDO.DownValue
-			rangeDataVO.Charging = converter.Float64Prt(power)
+			rangeDataVO.Charging = converter.Float64Ptr(power)
 		}
 	}
 	return rangeDataVO, nil
@@ -565,7 +565,7 @@ func (r *realtimeDataQueryService) GetRangeDataList(ctx context.Context, radioAr
 				rangeDO := utils.GetPvAdjustRange(power, rated)
 				rangeDataVO.PhotovoltaicUp = rangeDO.UpValue
 				rangeDataVO.PhotovoltaicDown = rangeDO.DownValue
-				rangeDataVO.Photovoltaic = converter.Float64Prt(power)
+				rangeDataVO.Photovoltaic = converter.Float64Ptr(power)
 
 			case equipment_type_enum.STORAGE.GetEquipmentTypeLabel():
 				var power, rated float64
@@ -581,7 +581,7 @@ func (r *realtimeDataQueryService) GetRangeDataList(ctx context.Context, radioAr
 				rangeDO := utils.GetStorageAdjustRange(power, rated)
 				rangeDataVO.StorageUp = rangeDO.UpValue
 				rangeDataVO.StorageDown = rangeDO.DownValue
-				rangeDataVO.Storage = converter.Float64Prt(power)
+				rangeDataVO.Storage = converter.Float64Ptr(power)
 
 			case equipment_type_enum.CHARGING.GetEquipmentTypeLabel():
 				var power, rated float64

@@ -32,8 +32,8 @@ func GetPvAdjustRange(totW, ratedPower float64) RangeDO {
 	}
 
 	return RangeDO{
-		DownValue: converter.Float64Prt(-totW),
-		UpValue:   converter.Float64Prt(0),
+		DownValue: converter.Float64Ptr(-totW),
+		UpValue:   converter.Float64Ptr(0),
 	}
 }
 
