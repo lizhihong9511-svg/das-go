@@ -22,6 +22,15 @@ func NewRadioAreaRepository(ds *datastore) store.RadioAreaRepository {
 	}
 }
 
+func (r *radioAreaRepository) GetAllMrid(c *gin.Context) []*string {
+	var mridList []*string
+	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Pluck("mrid", &mridList)
+	if result.Error != nil {
+		return nil
+	}
+	return mridList
+}
+
 func (r *radioAreaRepository) ListAll(c *gin.Context) ([]*tbaseradioarea.TBaseRadioArea, error) {
 	var radioAreas []*tbaseradioarea.TBaseRadioArea
 	query := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).

@@ -10,18 +10,14 @@ import (
 )
 
 type subregionService struct {
-	repo          store.SubregionRepository
-	repoStation   store.StationRepository
-	repoFeeder    store.FeederRepository
-	repoRadioArea store.RadioAreaRepository
+	repo store.SubregionRepository
+	srv  srv_interface.Service
 }
 
-func newSubregionService(srv srv_interface.Service) *subregionService {
+func newSubregionService(srv srv_interface.Service) srv_interface.SubregionService {
 	return &subregionService{
-		repo:          srv.Store().SubregionRepository(),
-		repoStation:   srv.Store().StationRepository(),
-		repoFeeder:    srv.Store().FeederRepository(),
-		repoRadioArea: srv.Store().RadioAreaRepository(),
+		repo: srv.Store().SubregionRepository(),
+		srv:  srv,
 	}
 }
 
@@ -94,19 +90,19 @@ func (s *subregionService) ListSubregion(context *gin.Context, dto *subregion.Su
 func (s *subregionService) GetSubregionTree(context *gin.Context, mrid string) ([]*subregion.BaseDataTreeNode, error) {
 	var stationNodes []*subregion.BaseDataTreeNode
 	// 2. 查询厂站列表
-	stations, _, err := s.repoStation.List(context, mrid, 0, "")
+	stations, _, err := s.srv.Store().StationRepository().List(context, mrid, 0, "")
 	if err != nil {
 		return nil, err
 	}
 
 	// 3. 查询所有馈线列表
-	feeders, err := s.repoFeeder.ListAll(context)
+	feeders, err := s.srv.Store().FeederRepository().ListAll(context)
 	if err != nil {
 		return nil, err
 	}
 
 	// 4. 查询所有台区列表
-	radioAreas, err := s.repoRadioArea.ListAll(context)
+	radioAreas, err := s.srv.Store().RadioAreaRepository().ListAll(context)
 	for _, station := range stations {
 		// 厂站节点
 		stationNode := &subregion.BaseDataTreeNode{
@@ -174,19 +170,19 @@ func (s *subregionService) GetSubregionTreeForZD(context *gin.Context, mrid stri
 	}
 
 	// 2. 查询厂站列表
-	stations, _, err := s.repoStation.List(context, mrid, 0, "")
+	stations, _, err := s.srv.Store().StationRepository().List(context, mrid, 0, "")
 	if err != nil {
 		return nil, err
 	}
 
 	// 3. 查询所有馈线列表
-	feeders, err := s.repoFeeder.ListAll(context)
+	feeders, err := s.srv.Store().FeederRepository().ListAll(context)
 	if err != nil {
 		return nil, err
 	}
 
 	// 4. 查询所有台区列表
-	radioAreas, err := s.repoRadioArea.ListAll(context)
+	radioAreas, err := s.srv.Store().RadioAreaRepository().ListAll(context)
 	if err != nil {
 		return nil, err
 	}
@@ -452,7 +448,7 @@ func (s *subregionService) GetSubregionAreaTreeRPC(context *gin.Context, mrid st
 		// 4. 如果需要查询子节点（厂站和馈线）
 		if flag {
 			// 查询供区下的厂站列表
-			stations, err := s.repoStation.ListBySubregionChildMrid(context, subregionChildItem.Mrid)
+			stations, err := s.srv.Store().StationRepository().ListBySubregionChildMrid(context, subregionChildItem.Mrid)
 			if err != nil {
 				return nil, err
 			}
@@ -466,7 +462,7 @@ func (s *subregionService) GetSubregionAreaTreeRPC(context *gin.Context, mrid st
 					Children:   []*subregion.BaseMonitorTreeNode{},
 				}
 				// 查询厂站下的馈线列表
-				feeders, err := s.repoFeeder.ListByStationMrid(context, stationItem.Mrid)
+				feeders, err := s.srv.Store().FeederRepository().ListByStationMrid(context, stationItem.Mrid)
 				if err != nil {
 					return nil, err
 				}
@@ -491,4 +487,7 @@ func (s *subregionService) GetSubregionAreaTreeRPC(context *gin.Context, mrid st
 	}
 	baseMonitorTreeNode.Children = subregionChild
 	return baseMonitorTreeNode, nil
+}
+func (s *subregionService) GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, bool) {
+	return s.repo.GetById(c, mrid)
 }

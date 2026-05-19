@@ -22,6 +22,24 @@ func NewStationRepository(ds *datastore) store.StationRepository {
 	}
 }
 
+func (s *stationRepository) GetByName(c *gin.Context, name string) (*tbasestation.TBaseStation, bool) {
+	var stationRes *tbasestation.TBaseStation
+	result := s.db.WithContext(c).Where("name = ?", name).First(&stationRes)
+	if result.Error != nil {
+		return nil, false
+	}
+	return stationRes, true
+}
+
+func (s *stationRepository) GetAllMrid(c *gin.Context) []*string {
+	var mrids []*string
+	result := s.db.WithContext(c).Model(&tbasestation.TBaseStation{}).Pluck("mrid", &mrids)
+	if result.Error != nil {
+		return nil
+	}
+	return mrids
+}
+
 func (s *stationRepository) Add(context *gin.Context, t *tbasestation.TBaseStation) (bool, error) {
 	result := s.db.WithContext(context).Create(t)
 	if result.Error != nil {
@@ -269,4 +287,13 @@ func (s *stationRepository) ListByMridList(c *gin.Context, mrids []string) ([]*t
 		return nil, fmt.Errorf("查询数据失败: %w", result.Error)
 	}
 	return stations, nil
+}
+
+func (s *stationRepository) GetById(c *gin.Context, mrid string) (*tbasestation.TBaseStation, bool) {
+	var station *tbasestation.TBaseStation
+	result := s.db.WithContext(c).Where("mrid = ?", mrid).First(&station)
+	if result.Error != nil {
+		return nil, false
+	}
+	return station, true
 }

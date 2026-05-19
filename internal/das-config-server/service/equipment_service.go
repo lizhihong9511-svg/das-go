@@ -1,20 +1,46 @@
 package service
 
 import (
+	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqcch"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadadd"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
+	"github.com/spf13/viper"
+	"sort"
 	"strings"
+	"time"
 )
 
 type equipmentService struct {
 	repo     store.EquipmentRepository
 	repoType store.EquipmentTypeRepository
 	srv      srv_interface.Service
+	xmlUtil  common.XmlModelUtil
 }
 
 func newEquipmentService(srv srv_interface.Service) srv_interface.EquipmentService {
@@ -22,7 +48,1003 @@ func newEquipmentService(srv srv_interface.Service) srv_interface.EquipmentServi
 		repo:     srv.Store().EquipmentRepository(),
 		repoType: srv.Store().EquipmentTypeRepository(),
 		srv:      srv,
+		xmlUtil:  common.XmlModelUtil{},
 	}
+}
+
+const (
+	PREFIX = "PREFIX"
+)
+
+func (s *equipmentService) GetExcelExportList(c *gin.Context, equclassid int, stationMrid string) ([]*tbaseequipment.TBaseEquipment, error) {
+	equipmentTypes, _ := s.repoType.GetEquipmentTypeIds(c, equclassid)
+	if equipmentTypes == nil || len(equipmentTypes) == 0 {
+		return []*tbaseequipment.TBaseEquipment{}, errors.New("设备类型不存在")
+	}
+	equipmentTypeIds := make([]int64, 0)
+	for _, equipmentType := range equipmentTypes {
+		equipmentTypeIds = append(equipmentTypeIds, int64(equipmentType.ID))
+	}
+	return s.repo.GetExcelExportList(c, equipmentTypeIds, stationMrid)
+}
+
+func (s *equipmentService) DeletePointByMrids(c *gin.Context, mrids []string) (bool, error) {
+	if mrids == nil || len(mrids) == 0 {
+		return false, errors.New("删除的ID列表为空")
+	}
+	for _, mrid := range mrids {
+		_, _ = s.DeletePointByModelCase(c, mrid)
+	}
+	return true, nil
+}
+
+func (s *equipmentService) ListCaseByEquipmentTypeId(c *gin.Context, mrid string) (equipment.BaseEquipmentTypeVO, error) {
+	equipmentEntity, _ := s.repo.GetById(c, mrid)
+	if equipmentEntity == nil {
+		return equipment.BaseEquipmentTypeVO{}, errors.New("设备类型不存在")
+	}
+	if equipmentEntity.EquipmentType == nil {
+		return equipment.BaseEquipmentTypeVO{}, errors.New("设备类型不存在")
+	}
+	baseEquipmentType, _ := s.repoType.QueryModelByid(c, *equipmentEntity.EquipmentType)
+	baseEquipmenttypeDto := equipment.BaseEquipmentTypeVO{
+		Id:             int64(baseEquipmentType.ID),
+		Name:           baseEquipmentType.Name,
+		AliasName:      baseEquipmentType.AliasName,
+		Description:    baseEquipmentType.Description,
+		PathName:       baseEquipmentType.PathName,
+		PathAliasName:  baseEquipmentType.PathAliasName,
+		AttributeModel: baseEquipmentType.AttributeModel,
+		EquipmentClass: int64(baseEquipmentType.EquipmentClass),
+		PsrtypeId:      baseEquipmentType.PsrtypeID,
+		ShapeType:      baseEquipmentType.ShapeType,
+	}
+	if baseEquipmentType.ObjectModel != nil {
+		_ = s.xmlUtil.ParseXMLToModel(*baseEquipmentType.ObjectModel, &baseEquipmenttypeDto.XmlTypeDto)
+	}
+	if baseEquipmentType.LedgerModel != nil {
+		_ = s.xmlUtil.ParseXMLToModel(*baseEquipmentType.LedgerModel, &baseEquipmenttypeDto.XmlTypeDto)
+	}
+	return baseEquipmenttypeDto, nil
+}
+
+func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportEquipmentDTO) (bool, error) {
+	equipmentListDB := s.repo.GetAllMrid(c)
+	baseFeederMridListDB := s.srv.Store().FeederRepository().GetAllMrid(c)
+	stationMridListDB := s.srv.Store().StationRepository().GetAllMrid(c)
+	baseRadioAreaMridListDB := s.srv.Store().RadioAreaRepository().GetAllMrid(c)
+	regionListDB := s.srv.Store().RegionRepository().GetAllMrid(c)
+	subregionListDB := s.srv.Store().SubregionRepository().GetAllMrid(c)
+	equipmentTypeAllHasPsrtypeId := s.repoType.GetAllHasPsrtypeId(c)
+	equipmentSmalltypeAllHasPsrtypeId := s.srv.Store().EquipmentSmallTypeRepository().GetAllHasPsrtypeId(c)
+	voltageBaseListHasPsrtypeId := s.srv.Store().VoltageBaseRepository().GetAllMrid(c)
+	equipmentTypeListDBStringMap := make(map[string]*tbaseequipmenttype.TBaseEquipmentType)
+	equipmentTypeListDBIntMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
+	equipmentSmalltypeListDBMap := make(map[string]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype)
+	voltageBaseListDBMap := make(map[string]*tbasevoltagebase.TBaseVoltageBase)
+	for _, equipmentType := range equipmentTypeAllHasPsrtypeId {
+		equipmentTypeListDBStringMap[equipmentType.PsrtypeID] = equipmentType
+		equipmentTypeListDBIntMap[equipmentType.ID] = equipmentType
+	}
+	for _, equipmentSmalltype := range equipmentSmalltypeAllHasPsrtypeId {
+		equipmentSmalltypeListDBMap[equipmentSmalltype.PsrtypeID] = equipmentSmalltype
+	}
+	for _, voltageBase := range voltageBaseListHasPsrtypeId {
+		voltageBaseListDBMap[*voltageBase.ResID] = voltageBase
+	}
+	//需要新增的台账
+	equipmentListAdd := make([]*tbaseequipment.TBaseEquipment, 0)
+	baseFeederListAdd := make([]tbasefeeder.TBaseFeeder, 0)
+	stationListAdd := make([]tbasestation.TBaseStation, 0)
+	baseRadioAreaListAdd := make([]tbaseradioarea.TBaseRadioArea, 0)
+	//baseElectricityUserAdd := make([]tbaseelectricityuser.TBaseElectricityUser, 0)
+
+	//需要更新的台账
+	equipmentListUpdate := make([]*tbaseequipment.TBaseEquipment, 0)
+	baseFeederListUpdate := make([]*tbasefeeder.TBaseFeeder, 0)
+	stationListUpdate := make([]tbasestation.TBaseStation, 0)
+	baseRadioAreaListUpdate := make([]tbaseradioarea.TBaseRadioArea, 0)
+	//baseElectricityUserUpdate := make([]tbaseelectricityuser.TBaseElectricityUser, 0)
+	var region tbaseregion.TBaseRegion
+	var subregion tbasesubregion.TBaseSubregion
+	areaType := "KX"
+	// 遍历 map
+	equipmentMap := dto.EquipmentMap
+	graphId := dto.GraphId
+	//subregionId := dto.SubregionId
+	if equipmentMap == nil {
+		return false, errors.New("设备数据为空")
+	}
+	for k, v := range equipmentMap {
+		_ = k // 如果你没用到key，可以这样忽略
+
+		// 从map中获取 type、name、id
+		typeVal := v["type"]
+		nameVal := v["name"]
+		idVal := v["id"]
+
+		// 过滤类型
+		//if typeVal != "GeographicalRegion" && typeVal != "SubGeographicalRegion" {
+		//	continue
+		//}
+		// 赋值逻辑
+		if typeVal == "GeographicalRegion" {
+			region.Mrid = idVal
+			region.Name = nameVal
+			region.Description = nameVal
+			region.PathName = nameVal
+		} else if typeVal == "SubGeographicalRegion" {
+			subregion.Mrid = idVal
+			subregion.Name = nameVal
+			subregion.Description = nameVal
+		}
+	}
+	if region.Name == "" || subregion.Name == "" {
+		return false, errors.New("区域或子区域名称为空")
+	}
+	subregion.PathName = region.PathName + "-" + subregion.Name
+	subregion.RegionMrid = region.Mrid
+	//收集没有所属馈线、变电站的设备
+	exceptionEquipmenIdList := make([]*string, 0)
+	//馈线图的变电站、馈线
+	kxStationId := ""
+	kxFeederId := ""
+	//获取台区图的台区id
+	lowVoltageAreasId := ""
+	lowVoltageAreasFeederId := ""
+	//获取低压台区相关
+	// 遍历找到第一个 LowVoltageAreas
+	for _, val := range equipmentMap {
+		if val["type"] == "LowVoltageAreas" {
+			stringMap := val
+			typ := stringMap["type"]
+			name := stringMap["name"]
+			id := stringMap["id"]
+			fileName := stringMap["fileName"]
+			belongToPowerTransformer := stringMap["BelongToPowerTransformer"]
+
+			areaType = "TQ"
+			lowVoltageAreasId = id
+
+			// 处理所属馈线
+			if transformer, ok := equipmentMap[belongToPowerTransformer]; ok {
+				// 优先取 EquipmentBelongtoFeeder，没有则取 EquipmentContainer
+				feederId := transformer["EquipmentBelongtoFeeder"]
+				if feederId == "" {
+					feederId = transformer["EquipmentContainer"]
+				}
+				lowVoltageAreasFeederId = feederId
+			} else {
+				// 遍历找第一个 PowerTransformer
+				for _, pt := range equipmentMap {
+					if pt["type"] == "PowerTransformer" {
+						lowVoltageAreasFeederId = pt["EquipmentContainer"]
+						break
+					}
+				}
+			}
+
+			// 构建 BaseRadioArea
+			baseRadioArea := &tbaseradioarea.TBaseRadioArea{
+				Mrid:          id,
+				Name:          name,
+				Description:   name,
+				SubregionMrid: subregion.Mrid,
+				RegionMrid:    region.Mrid,
+				FeederMrid:    lowVoltageAreasFeederId,
+				GraphMain:     graphId,
+				Prefix:        PREFIX + "-" + fileName,
+			}
+
+			// 查询台区类型
+			baseRadioAreaType, _ := s.srv.Store().RadioAreaTypeRepository().GetByAliasName(c, typ)
+
+			if baseRadioAreaType != nil {
+				baseRadioArea.Type = baseRadioAreaType.ID
+				baseRadioArea.ObjectCase = *baseRadioAreaType.ObjectModel
+				baseRadioArea.ObjectCaseFlag = 0
+			}
+
+			// 判断新增还是更新
+			exist := false
+			for _, dbMrid := range baseRadioAreaMridListDB {
+				if *dbMrid == baseRadioArea.Mrid {
+					exist = true
+					break
+				}
+			}
+			if !exist {
+				baseRadioAreaListAdd = append(baseRadioAreaListAdd, *baseRadioArea)
+			} else {
+				baseRadioAreaListUpdate = append(baseRadioAreaListUpdate, *baseRadioArea)
+			}
+			break
+		}
+	}
+	// 台区成图
+	if areaType == "TQ" {
+		for _, val := range equipmentMap {
+			if val == nil || val["PSRType"] == "" {
+				continue
+			}
+			stringMap := val
+			typ := stringMap["type"]
+			name := stringMap["name"]
+			aliasname := stringMap["aliasname"]
+			id := stringMap["id"]
+			fileName := stringMap["fileName"]
+			baseVoltage := stringMap["BaseVoltage"]
+			// 分割 PSRType
+			psrType := ""
+			if parts := strings.Split(val["PSRType"], "_"); len(parts) >= 2 {
+				psrType = parts[1]
+			}
+
+			// 跳过类型
+			switch typ {
+			case "Terminal", "EnergyConsumer":
+				continue
+			}
+
+			// ===================== 构建设备 =====================
+			equipment := &tbaseequipment.TBaseEquipment{}
+			equipment.Mrid = id
+			equipment.Name = name
+			equipment.AliasName = &aliasname
+			equipment.Description = name
+			equipment.Aggregate = 0
+			equipment.NormallyServiceFlag = 1
+			equipment.SubregionMrid = &subregion.Mrid
+			equipment.RegionMrid = &region.Mrid
+			equipment.RadioAreaMrid = &lowVoltageAreasId
+			equipment.FeederMrid = &lowVoltageAreasFeederId
+			temp := PREFIX + "-" + fileName
+			equipment.Prefix = &temp
+			//现在成图不需要生成点表，不用默认设置系统rtu
+			// 表箱特殊名称
+			if typ == "MeterBox" {
+				if name != "" {
+					equipment.Name = name
+				} else {
+					equipment.Name = "用户计量箱-" + id
+				}
+			}
+			// 设备类型匹配
+			matched := false
+			//新版改为只有设备小类，取消设备通过设备大类匹配
+			if est, ok := equipmentSmalltypeListDBMap[psrType]; ok {
+				equipment.EquipmentType = &est.EquipmentType
+				equipment.EquipmentSmalltype = &est.ID
+				equipment.LedgerCase = &est.LedgerModel
+				equipment.ObjectCase = &est.ObjectModel
+				matched = true
+			}
+			if !matched {
+				continue
+			}
+			// 电压基准
+			if vb, ok := voltageBaseListDBMap[baseVoltage]; ok && vb.ID != 0 {
+				idInt := int64(vb.ID)
+				equipment.VoltageBaseMrid = &idInt
+			}
+
+			// 新增 or 更新
+			exist := false
+			for _, m := range equipmentListDB {
+				if *m == id {
+					exist = true
+					break
+				}
+			}
+			if exist {
+				// 查询现有设备
+				equipmentHave, _ := s.srv.Store().EquipmentRepository().GetById(c, id)
+
+				if equipmentHave != nil {
+					// 保留原有 RTU
+					if equipmentHave.RtuMrid != nil && *equipmentHave.RtuMrid != "" {
+						equipment.RtuMrid = equipmentHave.RtuMrid
+					}
+					// 保留原有小类
+					if equipmentHave.EquipmentSmalltype != nil && *equipmentHave.EquipmentSmalltype > 0 && equipmentHave.EquipmentSmalltype != equipment.EquipmentSmalltype {
+						equipment.EquipmentSmalltype = equipmentHave.EquipmentSmalltype
+						equipment.LedgerCase = equipmentHave.LedgerCase
+						equipment.ObjectCase = equipmentHave.ObjectCase
+					}
+				}
+				equipmentListUpdate = append(equipmentListUpdate, equipment)
+			} else {
+				equipmentListAdd = append(equipmentListAdd, equipment)
+			}
+		}
+	} else if areaType == "KX" {
+		for _, val := range equipmentMap {
+			if val == nil || val["PSRType"] == "" {
+				continue
+			}
+
+			stringMap := val
+			name := stringMap["name"]
+			aliasname := stringMap["aliasname"]
+			id := stringMap["id"]
+			normalEnergizingSubstation := stringMap["NormalEnergizingSubstation"]
+			fileName := stringMap["fileName"]
+			isCurrentFeeder := stringMap["IsCurrentFeeder"]
+			baseVoltage := stringMap["BaseVoltage"]
+			equipmentBelongtoFeeder := stringMap["EquipmentBelongtoFeeder"]
+			equipmentContainer := stringMap["EquipmentContainer"]
+
+			// 拆分 PSRType
+			psrType := ""
+			if parts := strings.Split(val["PSRType"], "_"); len(parts) >= 2 {
+				psrType = parts[1]
+			}
+
+			// 拆分 Assets
+			assets := ""
+			if val["Assets"] != "" {
+				if parts := strings.Split(val["Assets"], "_"); len(parts) >= 2 {
+					assets = parts[1]
+				}
+			}
+
+			// ===================== Switch 根据 psrType 处理 =====================
+			switch psrType {
+
+			// ===================== 1. 馈线 =====================
+			case "10000100":
+				if isCurrentFeeder == "false" {
+					continue
+				}
+				kxFeederId = id
+				baseFeeder := &tbasefeeder.TBaseFeeder{}
+				baseFeeder.Mrid = id
+				baseFeeder.Name = name
+				baseFeeder.Description = name
+				baseFeeder.SubregionMrid = subregion.Mrid
+				baseFeeder.RegionMrid = region.Mrid
+				baseFeeder.StationMrid = normalEnergizingSubstation
+				baseFeeder.Prefix = PREFIX + "-" + fileName
+				if isCurrentFeeder == "true" {
+					baseFeeder.ActiveBalanceGraph = graphId
+					baseFeeder.MonitorGraph = graphId
+				}
+
+				// 查询馈线类型
+				//baseFeederType, _ := baseFeederTypeService.LambdaQuery().Eq("psrtype_id", psrType).One()
+				baseFeederType, _ := s.srv.Store().FeederRepository().GetFeederByPsrType(c, psrType)
+				if baseFeederType != nil {
+					baseFeeder.ObjectCase = baseFeederType.ObjectCase
+					baseFeeder.ObjectCaseFlag = 0
+					baseFeeder.Type = baseFeederType.Type
+				}
+				// 新增/更新
+				existFeeder := false
+				for _, m := range baseFeederMridListDB {
+					if *m == baseFeeder.Mrid {
+						existFeeder = true
+						break
+					}
+				}
+				if !existFeeder {
+					baseFeederListAdd = append(baseFeederListAdd, *baseFeeder)
+				} else {
+					baseFeederListUpdate = append(baseFeederListUpdate, baseFeeder)
+				}
+
+			// ===================== 2. 变电站 =====================
+			case "30000000":
+				station := &tbasestation.TBaseStation{}
+				kxStationId = id
+				station.Name = name
+				station.Mrid = id
+				station.AssetID = assets
+				station.Description = PREFIX + "-" + fileName
+				station.SubregionMrid = subregion.Mrid
+				station.StationType = 1 // 固定写死
+
+				// 新增/更新
+				existStation := false
+				for _, m := range stationMridListDB {
+					if *m == station.Mrid {
+						existStation = true
+						break
+					}
+				}
+				if !existStation {
+					stationListAdd = append(stationListAdd, *station)
+				} else {
+					stationListUpdate = append(stationListUpdate, *station)
+				}
+
+			// ===================== 3. 默认 → 普通设备 =====================
+			default:
+				equipment := &tbaseequipment.TBaseEquipment{}
+				equipment.Mrid = id
+				equipment.Name = name
+				equipment.AliasName = &aliasname
+				equipment.Description = name
+				equipment.Aggregate = 0
+				equipment.NormallyServiceFlag = 1
+				equipment.SubregionMrid = &subregion.Mrid
+				equipment.RegionMrid = &region.Mrid
+				equipment.AssetID = &assets
+				tempPre := PREFIX + "-" + fileName
+				equipment.Prefix = &tempPre
+				// 匹配设备类型
+				matched := false
+				if est, ok := equipmentSmalltypeListDBMap[psrType]; ok {
+					equipment.EquipmentType = &est.EquipmentType
+					equipment.EquipmentSmalltype = &est.ID
+					equipment.LedgerCase = &est.LedgerModel
+					equipment.ObjectCase = &est.ObjectModel
+					matched = true
+				}
+				if !matched {
+					continue
+				}
+				equipment.FeederMrid = &equipmentBelongtoFeeder
+				// 电压基准
+				if vb, ok := voltageBaseListDBMap[baseVoltage]; ok && vb.ID != 0 {
+					idInt := int64(vb.ID)
+					equipment.VoltageBaseMrid = &idInt
+				}
+
+				// 处理变电站 ID
+				eqContainer, containerOk := equipmentMap[equipmentContainer]
+				if equipmentBelongtoFeeder == "" && containerOk {
+					containerPsrType := ""
+					if parts := strings.Split(eqContainer["PSRType"], "_"); len(parts) >= 2 {
+						containerPsrType = parts[1]
+					}
+					if containerPsrType == "30000000" {
+						equipment.StationMrid = equipmentContainer
+					} else {
+						exceptionEquipmenIdList = append(exceptionEquipmenIdList, &equipment.Mrid)
+					}
+				} else if equipmentBelongtoFeeder != "" {
+					if baseFeederMap, ok := equipmentMap[equipmentBelongtoFeeder]; ok {
+						nes := baseFeederMap["NormalEnergizingSubstation"]
+						if nes != "" {
+							equipment.StationMrid = nes
+							kxStationId = nes
+							kxFeederId = *equipment.FeederMrid
+						}
+					}
+				}
+
+				// 新增 or 更新
+				existEq := false
+				for _, m := range equipmentListDB {
+					if *m == id {
+						existEq = true
+						break
+					}
+				}
+				if existEq {
+					// 查询现有设备
+					equipmentHave, _ := s.srv.Store().EquipmentRepository().GetById(c, id)
+
+					if equipmentHave != nil {
+						// 保留原有 RTU
+						if equipmentHave.RtuMrid != nil && *equipmentHave.RtuMrid != "" {
+							equipment.RtuMrid = equipmentHave.RtuMrid
+						}
+						// 保留原有小类
+						if equipmentHave.EquipmentSmalltype != nil && *equipmentHave.EquipmentSmalltype > 0 && equipmentHave.EquipmentSmalltype != equipment.EquipmentSmalltype {
+							equipment.EquipmentSmalltype = equipmentHave.EquipmentSmalltype
+							equipment.LedgerCase = equipmentHave.LedgerCase
+							equipment.ObjectCase = equipmentHave.ObjectCase
+						}
+					}
+					equipmentListUpdate = append(equipmentListUpdate, equipment)
+				} else {
+					equipmentListAdd = append(equipmentListAdd, equipment)
+				}
+			}
+		}
+	}
+	// 新增区域
+	if !utils.Contains(regionListDB, region.Mrid) {
+		// 查询是否已存在同名 但 不同mrid的区域
+		existRegion, _ := s.srv.Store().RegionRepository().GetByName(c, region.Name)
+		if existRegion != nil && existRegion.Mrid != region.Mrid {
+			log.Error(fmt.Sprintf("区域名-%s已存在，系统区域id为%s，同源模型区域id为%s", region.Name, existRegion.Mrid, region.Mrid))
+			return false, errors.New(fmt.Sprintf("区域名-%s已存在，系统区域id为%s，同源模型区域id为%s", region.Name, existRegion.Mrid, region.Mrid))
+		}
+		// 保存
+		_, _ = s.srv.Store().RegionRepository().Add(c, &region)
+	}
+
+	// 新增子区域
+	if !utils.Contains(subregionListDB, subregion.Mrid) {
+		// 查询是否已存在同名 但 不同mrid的子区域
+		existSubRegion, _ := s.srv.Store().SubregionRepository().GetByName(c, subregion.Name)
+
+		if existSubRegion != nil && existSubRegion.Mrid != subregion.Mrid {
+			log.Error(fmt.Sprintf("子区域-%s已存在，系统子区域id为%s，同源模型子区域id为%s", subregion.Name, existSubRegion.Mrid, subregion.Mrid))
+			return false, errors.New(fmt.Sprintf("子区域-%s已存在，系统子区域id为%s，同源模型子区域id为%s", subregion.Name, existSubRegion.Mrid, subregion.Mrid))
+		}
+		// 保存
+		_, _ = s.srv.Store().SubregionRepository().Add(c, &subregion)
+	}
+	if areaType == "KX" {
+		// ==================== 新增或更新变电站 ====================
+		if len(stationListAdd) > 0 {
+			// 校验重名
+			for _, station := range stationListAdd {
+				existStation, _ := s.srv.Store().StationRepository().GetByName(c, station.Name)
+				if existStation != nil && existStation.Mrid != station.Mrid {
+					log.Error(fmt.Sprintf("变电站-%s已存在，系统变电站id为%s，同源模型变电站id为%s", station.Name, existStation.Mrid, station.Mrid))
+					return false, errors.New(fmt.Sprintf("变电站-%s已存在，系统变电站id为%s，同源模型变电站id为%s", station.Name, existStation.Mrid, station.Mrid))
+				}
+			}
+			// 批量保存
+			_, _ = s.srv.Store().StationRepository().BatchCreateOrUpdate(c, stationListAdd)
+		}
+		// 更新变电站
+		if len(stationListUpdate) > 0 {
+			// 更新变电站
+			_, _ = s.srv.Store().StationRepository().BatchCreateOrUpdate(c, stationListUpdate)
+		}
+
+		// ==================== 新增或更新馈线 ====================
+		if len(baseFeederListAdd) > 0 {
+			// 校验重名
+			for _, feeder := range baseFeederListAdd {
+				existFeeder, _ := s.srv.Store().FeederRepository().GetByName(c, feeder.Name)
+				if existFeeder != nil && existFeeder.Mrid != feeder.Mrid {
+					log.Error(fmt.Sprintf("馈线-%s已存在，系统馈线id为%s，同源模型馈线id为%s", feeder.Name, existFeeder.Mrid, feeder.Mrid))
+					return false, errors.New(fmt.Sprintf("馈线-%s已存在，系统馈线id为%s，同源模型馈线id为%s", feeder.Name, existFeeder.Mrid, feeder.Mrid))
+				}
+			}
+			// 批量保存
+			_, _ = s.srv.Store().FeederRepository().BatchCreateOrUpdate(c, baseFeederListAdd)
+		}
+
+		// 更新馈线
+		if len(baseFeederListUpdate) > 0 {
+			for _, feeder := range baseFeederListUpdate {
+				// 过滤空数据
+				if feeder.StationMrid == "" && feeder.ActiveBalanceGraph == "" {
+					continue
+				}
+				_, _ = s.srv.Store().FeederRepository().Update(c, feeder)
+			}
+		}
+
+		// ==================== 新增或更新设备 ====================
+		if len(equipmentListAdd) > 0 {
+			// 修复异常设备的 馈线/变电站
+			for i := range equipmentListAdd {
+				eq := equipmentListAdd[i]
+				if utils.Contains(exceptionEquipmenIdList, eq.Mrid) {
+					eq.FeederMrid = &kxFeederId
+					eq.StationMrid = kxStationId
+				}
+			}
+
+			// 批量保存
+			_, _ = s.srv.Store().EquipmentRepository().BatchAdd(c, equipmentListAdd)
+
+			// 记录Redis
+			mridList := make([]string, 0, len(equipmentListAdd))
+			for _, eq := range equipmentListAdd {
+				mridList = append(mridList, eq.Mrid)
+			}
+			s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c,
+				mridList,
+				scada_api.ADD.GetOperation(),
+				scada_api.EQUIPMENT.GetKey(),
+				scada_api.TABLE_EQUIPMENT.GetTableName(),
+			)
+		}
+
+		if len(equipmentListUpdate) > 0 {
+			// 修复异常设备
+			for i := range equipmentListUpdate {
+				eq := equipmentListUpdate[i]
+				if utils.Contains(exceptionEquipmenIdList, eq.Mrid) {
+					eq.FeederMrid = &kxFeederId
+					eq.StationMrid = kxStationId
+				}
+			}
+			_, _ = s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentListUpdate)
+
+			// 记录Redis
+			mridList := make([]string, 0, len(equipmentListUpdate))
+			for _, eq := range equipmentListUpdate {
+				mridList = append(mridList, eq.Mrid)
+			}
+			s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c,
+				mridList,
+				scada_api.EDIT.GetOperation(),
+				scada_api.EQUIPMENT.GetKey(),
+				scada_api.TABLE_EQUIPMENT.GetTableName(),
+			)
+		}
+	} else if areaType == "TQ" {
+		// ==================== 新增或更新台区 ====================
+		// 新增台区
+		if len(baseRadioAreaListAdd) > 0 {
+			for i := range baseRadioAreaListAdd {
+				ra := baseRadioAreaListAdd[i]
+				feederDB, _ := s.srv.Store().FeederRepository().GetFeeder(c, ra.FeederMrid)
+				if feederDB != nil {
+					ra.StationMrid = feederDB.StationMrid
+				}
+			}
+			_, _ = s.srv.Store().RadioAreaRepository().BatchCreateOrUpdate(c, baseRadioAreaListAdd)
+		}
+		// 更新台区
+		if len(baseRadioAreaListUpdate) > 0 {
+			for _, ra := range baseRadioAreaListUpdate {
+				feederDB, _ := s.srv.Store().FeederRepository().GetFeeder(c, ra.FeederMrid)
+				if feederDB != nil {
+					ra.StationMrid = feederDB.StationMrid
+				}
+			}
+		}
+		// ==================== 新增或更新设备 ====================
+		// 新增设备
+		if len(equipmentListAdd) > 0 {
+			for i := range equipmentListAdd {
+				eq := equipmentListAdd[i]
+				feederDB, _ := s.srv.Store().FeederRepository().GetFeeder(c, *eq.FeederMrid)
+				if feederDB != nil {
+					eq.StationMrid = feederDB.StationMrid
+				}
+			}
+			// 批量保存
+			_, _ = s.srv.Store().EquipmentRepository().BatchAdd(c, equipmentListAdd)
+
+			// 记录Redis
+			mridList := make([]string, 0, len(equipmentListAdd))
+			for _, eq := range equipmentListAdd {
+				mridList = append(mridList, eq.Mrid)
+			}
+			s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c,
+				mridList,
+				scada_api.ADD.GetOperation(),
+				scada_api.EQUIPMENT.GetKey(),
+				scada_api.TABLE_EQUIPMENT.GetTableName(),
+			)
+		}
+		// 更新设备
+		if len(equipmentListUpdate) > 0 {
+			for _, eq := range equipmentListUpdate {
+				feederDB, _ := s.srv.Store().FeederRepository().GetFeeder(c, *eq.FeederMrid)
+				if feederDB != nil {
+					eq.StationMrid = feederDB.StationMrid
+				}
+			}
+			_, _ = s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentListUpdate)
+
+			// 记录Redis
+			mridList := make([]string, 0, len(equipmentListUpdate))
+			for _, eq := range equipmentListUpdate {
+				mridList = append(mridList, eq.Mrid)
+			}
+			s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c,
+				mridList,
+				scada_api.EDIT.GetOperation(),
+				scada_api.EQUIPMENT.GetKey(),
+				scada_api.TABLE_EQUIPMENT.GetTableName(),
+			)
+		}
+
+		// ==================== 新增或更新用电用户 ====================
+		// 新增用户
+	}
+	return true, nil
+}
+
+func (s *equipmentService) ListByMridList(c *gin.Context, dto equipment.EquipmentQueryDTO) ([]*equipment.EquipmentVO, error) {
+	var equipmentClassList []int32
+	if dto.Equclassid != nil {
+		equipmentClassListRes, _ := s.repoType.GetEquipmentTypeIds(c, int(*dto.Equclassid))
+		if len(equipmentClassListRes) > 0 {
+			for _, equipmentClass := range equipmentClassListRes {
+				equipmentClassList = append(equipmentClassList, equipmentClass.ID)
+			}
+		}
+	}
+	return s.repo.ListByMridList(c, dto, equipmentClassList)
+}
+
+func (s *equipmentService) ListVo(c *gin.Context, mrid string) (*equipment.EquipmentPageVO, error) {
+	return s.repo.PageVO(c, mrid)
+}
+
+func (s *equipmentService) Clone(c *gin.Context, mrid string) (*equipment.EquipmentPageVO, error) {
+	res, err := s.repo.PageVO(c, mrid)
+	if err != nil {
+		log.Error("equipmentService.Clone error")
+		return nil, err
+	}
+	if res == nil {
+		return nil, errors.New("设备不存在")
+	}
+	name := res.Name
+	res.Mrid = utils.GenerateRandomID()
+	res.Name = name + "(克隆设备,请重新修改)"
+	res.CloneEquipmentMrid = mrid
+	res.CloneEquipmentName = name
+	return res, nil
+}
+
+func (s *equipmentService) PageSecondNew(c *gin.Context, dto *equipment.EquipmentQueryNewDTO) ([]*equipment.EquipmentPageVO, int, error) {
+	var equipmentClassList []int32
+	//二次设备
+	equipmentClassListRes, _ := s.repoType.GetEquipmentTypeIds(c, 2)
+	if len(equipmentClassListRes) > 0 {
+		for _, equipmentClass := range equipmentClassListRes {
+			equipmentClassList = append(equipmentClassList, equipmentClass.ID)
+		}
+	} else {
+		return make([]*equipment.EquipmentPageVO, 0), 0, nil
+	}
+	return s.repo.PageSecondNew(c, dto, equipmentClassList)
+}
+
+func (s *equipmentService) PageOneNew(c *gin.Context, dto *equipment.EquipmentQueryNewDTO) ([]*equipment.EquipmentPageVO, int, error) {
+	var equipmentClassList []int32
+	//一次设备
+	equipmentClassListRes, _ := s.repoType.GetEquipmentTypeIds(c, 1)
+	if len(equipmentClassListRes) > 0 {
+		for _, equipmentClass := range equipmentClassListRes {
+			equipmentClassList = append(equipmentClassList, equipmentClass.ID)
+		}
+	} else {
+		return make([]*equipment.EquipmentPageVO, 0), 0, nil
+	}
+	return s.repo.PageOneNew(c, dto, equipmentClassList)
+}
+
+func (s *equipmentService) ListByQueryDTO(c *gin.Context, queryDTO *equipment.EquipmentQueryOneDTO) ([]*equipment.EquipmentVO, error) {
+	var equipmentClassList []int32
+	if queryDTO.Equclassid != nil {
+		equipmentClassListRes, _ := s.repoType.GetEquipmentTypeIds(c, int(*queryDTO.Equclassid))
+		if len(equipmentClassListRes) > 0 {
+			for _, equipmentClass := range equipmentClassListRes {
+				equipmentClassList = append(equipmentClassList, equipmentClass.ID)
+			}
+		}
+	}
+	return s.repo.ListByQueryDTO(c, queryDTO, equipmentClassList)
+}
+
+func (s *equipmentService) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
+	_, _ = s.srv.ScadaYxService().UpdatePointStation(c, mrid, station)
+	_, _ = s.srv.ScadaYcService().UpdatePointStation(c, mrid, station)
+	_, _ = s.srv.ScadaYkService().UpdatePointStation(c, mrid, station)
+	_, _ = s.srv.ScadaSetService().UpdatePointStation(c, mrid, station)
+	_, _ = s.srv.ScadaDdService().UpdatePointStation(c, mrid, station)
+	return true, nil
+}
+
+func (s *equipmentService) BatchUpdate(c *gin.Context, equipmentAndUpdateStation *equipment.UpdateEquipmentAndStationDTO) (bool, error) {
+	equipmentEntity := equipmentAndUpdateStation.Equipment
+	if equipmentEntity.Mrid == "" {
+		return false, errors.New("设备信息为空")
+	}
+	batchUpdateMridListDTO := equipmentAndUpdateStation.BatchUpdateMridListDTO
+	if len(batchUpdateMridListDTO.MridList) == 0 {
+		return false, errors.New("批量更新设备信息失败,id列表为空")
+	}
+	updateMarkEquipmentAndStationDto := equipmentAndUpdateStation.UpdateMarkEquipmentAndStationDto
+	station, _ := s.srv.StationService().GetById(c, equipmentEntity.StationMrid)
+	if station == nil {
+		return false, errors.New("设备所属站不存在")
+	} else {
+		equipmentEntity.SubregionMrid = &station.SubregionMrid
+		subregion, _ := s.srv.SubregionService().GetById(c, station.SubregionMrid)
+		if subregion == nil {
+			return false, errors.New("设备所属子区域不存在")
+		} else {
+			equipmentEntity.RegionMrid = &subregion.RegionMrid
+		}
+	}
+	res, _ := s.repo.BatchUpdate(c, equipmentEntity, batchUpdateMridListDTO.MridList, updateMarkEquipmentAndStationDto)
+	if equipmentAndUpdateStation.NeedUpdateStation {
+		for _, equipmentMrid := range batchUpdateMridListDTO.MridList {
+			_, _ = s.srv.EquipmentService().UpdatePointStation(c, equipmentMrid, equipmentEntity.StationMrid)
+		}
+	}
+	if res {
+		s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, batchUpdateMridListDTO.MridList, scada_api.EDIT.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	}
+	return res, nil
+}
+
+func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO *equipment.UpdateEquipmentDTO) (bool, error) {
+	equipmentNew := updateEquipmentDTO.Equipment
+	equipmentOld, _ := s.repo.GetById(c, equipmentNew.Mrid)
+	if equipmentOld == nil {
+		return false, errors.New("设备不存在")
+	}
+	addPointFlag := updateEquipmentDTO.AddPointFlag
+	if equipmentNew.RtuMrid != nil && *equipmentNew.RtuMrid != *equipmentOld.RtuMrid {
+		addPointFlag = true
+	} else {
+		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%s 有问题无法重新生成采集点", equipmentNew.Mrid, *equipmentNew.RtuMrid))
+	}
+	objectCase := ""
+	var smalltypeDto equipment.BaseEquipmentSmalltypeDTO
+	if equipmentNew.EquipmentSmalltype != nil && *equipmentNew.EquipmentSmalltype != 0 {
+		baseEquipmentSmalltype, _ := s.srv.Store().EquipmentSmallTypeRepository().GetOneById(c, *equipmentNew.EquipmentSmalltype)
+		if baseEquipmentSmalltype != nil {
+			objectCase = baseEquipmentSmalltype.ObjectModel
+		}
+	} else {
+		objectCase = *equipmentOld.ObjectCase
+	}
+	if objectCase != "" {
+		equipmentNew.ObjectCase = &objectCase
+		_ = s.xmlUtil.ParseXMLToModel(objectCase, &smalltypeDto.XmlTypeDto)
+	}
+	var smalltypeOld common.XmlTypeDto
+	if updateEquipmentDTO.ObjectModelLedger != nil && len(updateEquipmentDTO.ObjectModelLedger) > 0 {
+		if equipmentOld.LedgerCase != nil && *equipmentOld.LedgerCase != "" {
+			// 1. 新台账转 map：key=Name, value=ModelXML（覆盖重复key）
+			ledgerMap := make(map[string]*common.ModelXML)
+			for _, model := range updateEquipmentDTO.ObjectModelLedger {
+				ledgerMap[model.Name] = model
+			}
+
+			// 2. 解析旧台账XML -> 实体对象
+			_ = s.xmlUtil.ParseXMLToModel(*equipmentOld.LedgerCase, &smalltypeOld)
+			objectModelLedgerOld := smalltypeOld.ObjectModelLedger
+
+			// 3. 旧台账转 map
+			ledgerMapOld := make(map[string]*common.ModelXML)
+			for _, model := range objectModelLedgerOld {
+				ledgerMapOld[model.Name] = model
+			}
+
+			// 4. 用新值覆盖旧值（只覆盖存在的key）
+			for key, newModel := range ledgerMap {
+				if _, exists := ledgerMapOld[key]; exists {
+					ledgerMapOld[key] = newModel
+				}
+			}
+
+			// 5. map 转 list，并按照 modelIndex 排序（防止乱序）
+			var objectModelLedgerNew []*common.ModelXML
+			for _, v := range ledgerMapOld {
+				objectModelLedgerNew = append(objectModelLedgerNew, v)
+			}
+			// 排序：根据 ModelIndex 升序
+			sort.Slice(objectModelLedgerNew, func(i, j int) bool {
+				return objectModelLedgerNew[i].ModelIndex < objectModelLedgerNew[j].ModelIndex
+			})
+
+			// 6. 设置回旧对象
+			smalltypeOld.ObjectModelLedger = objectModelLedgerNew
+
+			// 7. 序列化为台账XML，设置标记=1
+			ledgerCase, _ := s.xmlUtil.TypeLedgerModel(&smalltypeOld)
+			equipmentNew.LedgerCase = &ledgerCase // 字符串转指针
+			flag := int64(1)
+			equipmentNew.LedgerCaseFlag = &flag
+		}
+	} else {
+		log.Info("无需更新新台账模板")
+		equipmentNew.LedgerCase = equipmentOld.LedgerCase
+	}
+	currentTime := time.Now().UnixMilli()
+	equipmentNew.UpdatedAt = &currentTime
+	res, _ := s.repo.UpdateEquipmentRPC(c, equipmentNew)
+	if res {
+		//增量同步
+		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, equipmentNew.Mrid, scada_api.EDIT.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+		if addPointFlag {
+			addEquipmentAndCase := equipment.AddEquipmentAndCase{
+				Equipment:                 equipmentNew,
+				BaseEquipmentSmalltypeDto: smalltypeDto,
+				AddPointFlag:              &addPointFlag,
+			}
+			go func() {
+				_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentNew.Mrid)
+				resAuto, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
+				if !resAuto {
+					log.Info(equipmentNew.Mrid + "自动添加设备点表失败")
+				}
+			}()
+		}
+	}
+	return res, nil
+}
+
+func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmentAndCase *equipment.UpdataEquipmentAndCase) (bool, error) {
+	baseEquipmentSmalltypeDto := updataEquipmentAndCase.BaseEquipmentSmalltypeDto
+	updateEquipmentAndStationDto := updataEquipmentAndCase.EquipmentAndUpdateStation
+	objectCase := ""
+	ledgerCase := ""
+	if baseEquipmentSmalltypeDto.Id != 0 {
+		objectCase, _ = s.xmlUtil.TypeToObjectModel(&baseEquipmentSmalltypeDto.XmlTypeDto)
+		ledgerCase, _ = s.xmlUtil.TypeToObjectModel(&baseEquipmentSmalltypeDto.XmlTypeDto)
+	} else {
+		var smalltypeDto equipment.BaseEquipmentSmalltypeDTO
+		if updateEquipmentAndStationDto.Equipment.EquipmentSmalltype != nil && *updateEquipmentAndStationDto.Equipment.EquipmentSmalltype != 0 {
+			baseEquipmentSmalltype, _ := s.srv.Store().EquipmentSmallTypeRepository().GetOneById(c, *updateEquipmentAndStationDto.Equipment.EquipmentSmalltype)
+			if baseEquipmentSmalltype != nil {
+				objectCase = baseEquipmentSmalltype.ObjectModel
+				ledgerCase = baseEquipmentSmalltype.LedgerModel
+			}
+			if objectCase != "" {
+				_ = s.xmlUtil.ParseXMLToModel(objectCase, &smalltypeDto.XmlTypeDto)
+			}
+			updataEquipmentAndCase.BaseEquipmentSmalltypeDto = smalltypeDto
+		}
+	}
+	updataEquipmentAndCase.EquipmentAndUpdateStation.Equipment.ObjectCase = &objectCase
+	updataEquipmentAndCase.EquipmentAndUpdateStation.Equipment.LedgerCase = &ledgerCase
+	equipmentAndUpdateStation := updataEquipmentAndCase.EquipmentAndUpdateStation
+	equipmentEntity := equipmentAndUpdateStation.Equipment
+	beforeEquipment, _ := s.srv.Store().EquipmentRepository().GetById(c, equipmentEntity.Mrid)
+	addPointFlag := updataEquipmentAndCase.AddPointFlag
+	hasRtu := false
+	if equipmentEntity.RtuMrid != nil {
+		acqRtu, _ := s.srv.AcqStore().AcqRtuRepository().GetOneById(c, *equipmentEntity.RtuMrid)
+		if acqRtu != nil && acqRtu.Mrid != "" {
+			hasRtu = true
+		} else {
+			log.Error("设备关联的rtu不存在")
+		}
+	}
+	if beforeEquipment != nil && beforeEquipment.Mrid != "" {
+		if equipmentEntity.EquipmentSmalltype != nil && *equipmentEntity.EquipmentSmalltype != 0 {
+			if equipmentEntity.EquipmentSmalltype != beforeEquipment.EquipmentSmalltype {
+				log.Info("设备小类改变，需要更新设备小类")
+				addPointFlag = true
+			}
+		}
+	}
+	equipmentUpdateSendMq := viper.GetBool("equipment.update.sendMq")
+	//如果
+	if equipmentUpdateSendMq {
+		if beforeEquipment == nil || beforeEquipment.ParentMrid != equipmentEntity.ParentMrid {
+			//通知一二次设备转换服务
+			//todo
+		}
+	}
+	res, err := s.repo.UpdateEquipment(c, &equipmentEntity)
+	if err != nil {
+		return false, err
+	}
+	if !res {
+		return false, errors.New("更新设备失败")
+	}
+	if addPointFlag && hasRtu {
+		addEquipmentAndCase := equipment.AddEquipmentAndCase{
+			Equipment:                 equipmentEntity,
+			BaseEquipmentSmalltypeDto: updataEquipmentAndCase.BaseEquipmentSmalltypeDto,
+			AddPointFlag:              &addPointFlag,
+		}
+		//异步方法
+		go func() {
+			_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentEntity.Mrid)
+			resAdd, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
+			if !resAdd {
+				log.Info("自动添加设备点表失败")
+			}
+		}()
+	}
+	//增量同步
+	s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, equipmentEntity.Mrid, scada_api.EDIT.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	return res, nil
+}
+
+func (s *equipmentService) GetSimpleListByFileds(c *gin.Context, dto *equipment.EquipmentSimpleQueryDTO) ([]equipment.EquipmentSimpleVO, error) {
+	if dto.ReturnMaxCount <= 0 {
+		dto.ReturnMaxCount = 200
+	}
+	return s.repo.GetSimpleListByFileds(c, dto)
+}
+
+func (s *equipmentService) GetSimpleList(c *gin.Context, subRegionMrid string, name string, countInt64 int64) ([]equipment.EquipmentSimpleVO, error) {
+	return s.repo.GetSimpleList(c, subRegionMrid, name, countInt64)
 }
 
 func (s *equipmentService) PageOne(ctx *gin.Context, req *api.EquipmentReq) ([]*api.EquipmentVO, int64, error) {
@@ -67,20 +1089,70 @@ func (s *equipmentService) Delete(c *gin.Context, mrid string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if res {
+		_, _ = s.RemovePoints(c, mrid)
+		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, mrid, scada_api.DEL.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	}
 	return res, nil
 }
 
-func (s *equipmentService) BatchDelete(c *gin.Context, mrids string) (bool, error) {
+// RemovePoints
+// 通过设备mrid批量删除点表
+func (s *equipmentService) RemovePoints(c *gin.Context, mrid string) (bool, error) {
+	yxPointList, _ := s.srv.Store().ScadaYxRepository().ListLeftJoin(c, mrid)
+	if yxPointList != nil && len(yxPointList) > 0 {
+		_, _ = s.srv.ScadaYxService().RemoveBatchByIds(c, yxPointList)
+		_, _ = s.srv.ScadaYxAlarmService().BatchDeleteByList(c, yxPointList)
+		_, _ = s.srv.AcqService().AcqYxService().BatchDeleteByIds(c, yxPointList)
+	}
+	ycPointList, _ := s.srv.Store().ScadaYcRepository().ListLeftJoin(c, mrid)
+	if ycPointList != nil && len(ycPointList) > 0 {
+		_, _ = s.srv.ScadaYcService().RemoveBatchByIds(c, ycPointList)
+		_, _ = s.srv.ScadaYcAlarmService().BatchDeleteByList(c, ycPointList)
+		_, _ = s.srv.AcqService().AcqYcService().BatchDeleteByIds(c, ycPointList)
+	}
+	ddPointList, _ := s.srv.Store().ScadaDdRepository().ListLeftJoin(c, mrid)
+	if ddPointList != nil && len(ddPointList) > 0 {
+		_, _ = s.srv.ScadaDdService().RemoveBatchByIds(c, ddPointList)
+		_, _ = s.srv.AcqService().AcqDdService().BatchDeleteByIds(c, ddPointList)
+	}
+	ykPointList, _ := s.srv.Store().ScadaYkRepository().ListLeftJoin(c, mrid)
+	if ykPointList != nil && len(ykPointList) > 0 {
+		_, _ = s.srv.ScadaYkService().RemoveBatchByIds(c, ykPointList)
+		_, _ = s.srv.AcqService().AcqYkService().BatchDeleteByIds(c, ykPointList)
+	}
+	setPointList, _ := s.srv.Store().ScadaSetRepository().ListLeftJoin(c, mrid)
+	if setPointList != nil && len(setPointList) > 0 {
+		_, _ = s.srv.ScadaSetService().RemoveBatchByIds(c, setPointList)
+		_, _ = s.srv.AcqService().AcqSetService().BatchDeleteByIds(c, setPointList)
+	}
+	return true, nil
+}
 
+func (s *equipmentService) BatchDelete(c *gin.Context, mrids string) (bool, error) {
 	equipmentMrids := strings.Split(mrids, ",")
 	res, err := s.repo.BatchDelete(c, equipmentMrids)
 	if err != nil {
 		return false, err
 	}
+	if res {
+		for _, mrid := range equipmentMrids {
+			_, _ = s.RemovePoints(c, mrid)
+		}
+		s.srv.BaseScadaService().SetDelTmpRedis(c, equipmentMrids, scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	}
 	return res, nil
 }
 
 func (s *equipmentService) Add(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error) {
+	station, _ := s.srv.StationService().GetById(c, t.StationMrid)
+	if station != nil {
+		t.SubregionMrid = &station.SubregionMrid
+		subregion, _ := s.srv.SubregionService().GetById(c, station.SubregionMrid)
+		if subregion != nil {
+			t.RegionMrid = &subregion.RegionMrid
+		}
+	}
 	res, err := s.repo.Add(c, t)
 	if err != nil {
 		return false, err
@@ -161,6 +1233,1072 @@ func (s *equipmentService) ListEquipmentByMrids(c *gin.Context, equipmentMridSet
 		return []*tbaseequipment.TBaseEquipment{}, nil
 	}
 	return s.repo.ListEquipmentByMrids(c, equipmentMridSet)
+}
+
+func (s *equipmentService) AddAndUpdateCase(c *gin.Context, e *equipment.BaseEquipmentCaseDTO) (bool, error) {
+	if e == nil {
+		return false, nil
+	}
+	equipmentMrid := e.Mrid
+	baseEquipmentSmalltypeDto := e.BaseEquipmentSmalltypeDto
+	//模板实例
+	objectCase, _ := s.xmlUtil.TypeToObjectModel(&baseEquipmentSmalltypeDto.XmlTypeDto)
+	//台账实例
+	ledgerCase, _ := s.xmlUtil.SmalltypeToLedgerModel(&baseEquipmentSmalltypeDto.XmlTypeDto)
+	return s.repo.AddAndUpdateCase(c, equipmentMrid, objectCase, ledgerCase)
+}
+
+func (s *equipmentService) AddEquipmentAndCaseRPC(c *gin.Context, e *equipment.AddEquipmentRpcDTO) (*tbaseequipment.TBaseEquipment, error) {
+	equipmentEntity := &tbaseequipment.TBaseEquipment{
+		Mrid:               e.Mrid,
+		Name:               e.Name,
+		Description:        e.Description,
+		StationMrid:        e.StationMrid,
+		EquipmentType:      e.EquipmentType,
+		EquipmentSmalltype: e.EquipmentSmallType,
+		SubregionMrid:      &e.SubregionMrid,
+		FeederMrid:         &e.FeederMrid,
+		RadioAreaMrid:      &e.RadioAreaMrid,
+		ParentNode:         &e.ParentNode,
+		Model:              &e.Model,
+		DebugState:         &e.DebugState,
+		RtuMrid:            &e.RtuMrid,
+		SnID:               &e.SnId,
+	}
+	if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
+		equipmentEntity.RtuMrid = &e.Mrid
+	}
+	equipmentType := e.EquipmentType
+	equipmentSmalltype := e.EquipmentSmallType
+	equipmentClass := e.EquipmentClass
+	var objectCase string = ""
+	var ledgerCase string = ""
+	var protocolIdTemp string = ""
+	//改版了一定要有设备小类，不然无法生成点表
+	var baseEquipmentSmalltype tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+	if equipmentType != nil && *equipmentType != 0 && equipmentSmalltype != nil && *equipmentSmalltype != 0 {
+		typeRes, _ := s.srv.Store().EquipmentSmallTypeRepository().GetOneById(c, *equipmentSmalltype)
+		if typeRes != nil {
+			baseEquipmentSmalltype = *typeRes
+			objectCase = baseEquipmentSmalltype.ObjectModel
+			ledgerCase = baseEquipmentSmalltype.LedgerModel
+			protocolIdTemp = baseEquipmentSmalltype.AttributeModel
+		}
+	}
+	equipmentEntity.ObjectCase = &objectCase
+	equipmentEntity.LedgerCase = &ledgerCase
+	var addPointFlag bool
+	addPointFlag = *e.AddPointFlag
+	// 新增二次设备时，并且二级设备类型为SCU、FTU、DTU时，新增RTU与通道
+	if equipmentClass != nil && *equipmentClass == 2 {
+		if *equipmentType == 20002 || *equipmentType == 20005 || *equipmentType == 20004 {
+			rtu := &tacqrtu.TacqRtu{
+				Mrid: e.Mrid,
+				Name: e.Name + "_RTU",
+			}
+			var addr int32 = 1
+			descr := e.Name + "_RTU"   // Description
+			chDescr := e.Name + "_CCH" // Description
+			//默认协议参数
+			protocolParam := "{\"ykType\":\"SCO\",\"devConnStatusTimeout\":\"15\"}"
+			//临时节点MRID
+			nodeMrid := "1821855881994764288"
+			rtu.Addr = &addr
+			rtu.Description = &descr
+			channel := &tacqcch.TacqCch{
+				//随机生成一个mrid
+				Mrid:          utils.GenerateRandomID(),
+				Name:          e.Name + "_CCH",
+				Description:   &chDescr,
+				ProtocolId:    509,
+				ProtocolParam: &protocolParam,
+				NodeMrid:      &nodeMrid,
+				Type:          4,
+				UseFlag:       1,
+				WlglFlag:      1,
+			}
+			if "SCU-1A" == baseEquipmentSmalltype.PathAliasName || "SCU-1A" == baseEquipmentSmalltype.AliasName ||
+				"SCU" == baseEquipmentSmalltype.PathAliasName || "SCU" == baseEquipmentSmalltype.AliasName {
+				channel.ProtocolId = 510
+			} else if protocolIdTemp != "" {
+				protocol, _ := s.srv.AcqStore().AcqProtocolRepository().GetOneById(c, protocolIdTemp)
+				if protocol != nil {
+					channel.ProtocolId = protocol.Id
+					parm, _ := utils.ConvertParamArrayToObject(*protocol.ParamModel)
+					channel.ProtocolParam = &parm
+				}
+			}
+			addChannel, _ := s.srv.AcqStore().AcqCchRepository().AddChannel(c, channel)
+			if addChannel {
+				rtu.Master = &channel.Mrid
+				_, _ = s.srv.AcqStore().AcqRtuRepository().AddRtu(c, rtu)
+			}
+			if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
+				equipmentEntity.RtuMrid = &equipmentEntity.Mrid
+			}
+			addPointFlag = true
+		}
+	}
+	currentTime := time.Now().UnixMilli()
+	equipmentEntity.CreatedAt = &currentTime
+	equipmentEntity.UpdatedAt = &currentTime
+	resAdd, _ := s.repo.Add(c, equipmentEntity)
+	if !resAdd {
+		return nil, errors.New("添加设备失败")
+	}
+	//增量同步
+	s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, e.Mrid, scada_api.ADD.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	baseEquipmentSmalltypeDto := equipment.BaseEquipmentSmalltypeDTO{
+		Id:             baseEquipmentSmalltype.ID,
+		Name:           baseEquipmentSmalltype.Name,
+		Description:    baseEquipmentSmalltype.Description,
+		AliasName:      baseEquipmentSmalltype.AliasName,
+		PathAliasName:  baseEquipmentSmalltype.PathAliasName,
+		PathName:       baseEquipmentSmalltype.PathName,
+		PsrtypeId:      baseEquipmentSmalltype.PsrtypeID,
+		ShapeType:      baseEquipmentSmalltype.ShapeType,
+		AttributeModel: baseEquipmentSmalltype.AttributeModel,
+	}
+	if baseEquipmentSmalltype.ObjectModel != "" {
+		_ = s.xmlUtil.ParseXMLToModel(baseEquipmentSmalltype.ObjectModel, &baseEquipmentSmalltypeDto.XmlTypeDto)
+	}
+	if baseEquipmentSmalltype.LedgerModel != "" {
+		_ = s.xmlUtil.ParseXMLToModel(baseEquipmentSmalltype.LedgerModel, &baseEquipmentSmalltypeDto.XmlTypeDto)
+	}
+	addEquipmentAndCase := equipment.AddEquipmentAndCase{
+		BaseEquipmentSmalltypeDto: baseEquipmentSmalltypeDto,
+		Equipment:                 *equipmentEntity,
+		AddPointFlag:              &addPointFlag,
+	}
+	if addPointFlag {
+		//异步方法
+		go func() {
+			_, _ = s.DeleteScadaByMrid(c, e.Mrid)
+			res, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
+			if !res {
+				log.Info("自动添加设备点表失败")
+			}
+		}()
+	}
+	return equipmentEntity, nil
+}
+
+func (s *equipmentService) AddEquipmentAndCase(c *gin.Context, addEquipmentAndCase *equipment.AddEquipmentAndCase) (bool, error) {
+	equipmentEntity := addEquipmentAndCase.Equipment
+	baseEquipmentSmalltypeDto := addEquipmentAndCase.BaseEquipmentSmalltypeDto
+	var objectCase string = ""
+	var ledgerCase string = ""
+	var protocolIdTemp string = ""
+	var baseEquipmentSmalltype *tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+	if baseEquipmentSmalltypeDto.Id != 0 {
+		objectCase, _ = s.xmlUtil.TypeToObjectModel(&baseEquipmentSmalltypeDto.XmlTypeDto)
+		ledgerCase, _ = s.xmlUtil.SmalltypeToLedgerModel(&baseEquipmentSmalltypeDto.XmlTypeDto)
+		protocolIdTemp = baseEquipmentSmalltypeDto.AttributeModel
+	} else {
+		var smalltypeDto equipment.BaseEquipmentSmalltypeDTO
+		if equipmentEntity.EquipmentSmalltype != nil && *equipmentEntity.EquipmentSmalltype != 0 {
+			baseEquipmentSmalltype, _ = s.srv.Store().EquipmentSmallTypeRepository().GetOneById(c, *equipmentEntity.EquipmentSmalltype)
+			if baseEquipmentSmalltype != nil && baseEquipmentSmalltype.ID != 0 {
+				objectCase, _ = s.xmlUtil.TypeToObjectModel(&smalltypeDto.XmlTypeDto)
+				ledgerCase, _ = s.xmlUtil.SmalltypeToLedgerModel(&smalltypeDto.XmlTypeDto)
+				protocolIdTemp = smalltypeDto.AttributeModel
+			}
+		}
+		if objectCase != "" {
+			_ = s.xmlUtil.ParseXMLToModel(objectCase, &smalltypeDto.XmlTypeDto)
+		}
+		addEquipmentAndCase.BaseEquipmentSmalltypeDto = smalltypeDto
+	}
+	equipmentEntity.ObjectCase = &objectCase
+	equipmentEntity.LedgerCase = &ledgerCase
+	addPointFlag := addEquipmentAndCase.AddPointFlag
+	// 新增二次设备时，并且二级设备类型为SCU、FTU、DTU时，新增RTU与通道
+	if equipmentEntity.EquipmentClass != nil && *equipmentEntity.EquipmentClass == 2 {
+		if equipmentEntity.EquipmentType != nil && (*equipmentEntity.EquipmentType == 20002 || *equipmentEntity.EquipmentType == 20005 || *equipmentEntity.EquipmentType == 20004) {
+			rtu := &tacqrtu.TacqRtu{
+				Mrid: equipmentEntity.Mrid,
+				Name: equipmentEntity.Name + "_RTU",
+			}
+			var addr int32 = 1
+			descr := equipmentEntity.Name + "_RTU"   // Description
+			chDescr := equipmentEntity.Name + "_CCH" // Description
+			//默认协议参数
+			protocolParam := "{\"ykType\":\"SCO\",\"devConnStatusTimeout\":\"15\"}"
+			//临时节点MRID
+			nodeMrid := "1821855881994764288"
+			rtu.Addr = &addr
+			rtu.Description = &descr
+			channel := &tacqcch.TacqCch{
+				//随机生成一个mrid
+				Mrid:          utils.GenerateRandomID(),
+				Name:          equipmentEntity.Name + "_CCH",
+				Description:   &chDescr,
+				ProtocolId:    509,
+				ProtocolParam: &protocolParam,
+				NodeMrid:      &nodeMrid,
+				Type:          4,
+				UseFlag:       1,
+				WlglFlag:      1,
+			}
+			if baseEquipmentSmalltype != nil && ("SCU-1A" == baseEquipmentSmalltype.PathAliasName || "SCU-1A" == baseEquipmentSmalltype.AliasName ||
+				"SCU" == baseEquipmentSmalltype.PathAliasName || "SCU" == baseEquipmentSmalltype.AliasName) {
+				channel.ProtocolId = 510
+			} else if protocolIdTemp != "" {
+				protocol, _ := s.srv.AcqStore().AcqProtocolRepository().GetOneById(c, protocolIdTemp)
+				if protocol != nil {
+					channel.ProtocolId = protocol.Id
+					parm, _ := utils.ConvertParamArrayToObject(*protocol.ParamModel)
+					channel.ProtocolParam = &parm
+				}
+			}
+			addChannel, _ := s.srv.AcqStore().AcqCchRepository().AddChannel(c, channel)
+			if addChannel {
+				rtu.Master = &channel.Mrid
+				_, _ = s.srv.AcqStore().AcqRtuRepository().AddRtu(c, rtu)
+			}
+			if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
+				equipmentEntity.RtuMrid = &equipmentEntity.Mrid
+			}
+			tempAddPointFlag := true
+			addPointFlag = &tempAddPointFlag
+		}
+	}
+	currentTime := time.Now().UnixMilli()
+	equipmentEntity.CreatedAt = &currentTime
+	equipmentEntity.UpdatedAt = &currentTime
+	resAdd, _ := s.repo.Add(c, &equipmentEntity)
+	if !resAdd {
+		return false, errors.New("添加设备失败")
+	}
+	//增量同步
+	s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, equipmentEntity.Mrid, scada_api.ADD.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	if *addPointFlag {
+		//异步方法
+		go func() {
+			_, _ = s.DeleteScadaByMrid(c, equipmentEntity.Mrid)
+			res, _ := s.AutoAddAcqScadaSync(c, *addEquipmentAndCase)
+			if !res {
+				log.Info("自动添加设备点表失败")
+			}
+		}()
+	}
+	return true, nil
+}
+
+func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equipment.AddEquipmentRpcDTO) (*tbaseequipment.TBaseEquipment, error) {
+	equipmentEntity := &tbaseequipment.TBaseEquipment{
+		Mrid:               e.Mrid,
+		Name:               e.Name,
+		Description:        e.Description,
+		StationMrid:        e.StationMrid,
+		EquipmentType:      e.EquipmentType,
+		EquipmentSmalltype: e.EquipmentSmallType,
+		SubregionMrid:      &e.SubregionMrid,
+		FeederMrid:         &e.FeederMrid,
+		RadioAreaMrid:      &e.RadioAreaMrid,
+		ParentNode:         &e.ParentNode,
+		Model:              &e.Model,
+		DebugState:         &e.DebugState,
+		RtuMrid:            &e.RtuMrid,
+		SnID:               &e.SnId,
+	}
+	if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
+		equipmentEntity.RtuMrid = &e.Mrid
+	}
+	equipmentType := e.EquipmentType
+	equipmentSmalltype := e.EquipmentSmallType
+	var objectCase string = ""
+	var ledgerCase string = ""
+	addPointFlag := false
+	var modelXML *common.ModelXML
+	if *equipmentType == 20002 || *equipmentType == 20005 || *equipmentType == 20004 {
+		var addr int32 = 1
+		descr := e.Name + "_RTU" // Description
+		acqRtu := tacqrtu.TacqRtu{
+			Mrid:        e.Mrid,
+			Name:        e.Name + "_RTU",
+			Addr:        &addr,
+			Description: &descr,
+		}
+		resRTUGroup, _ := s.srv.AcqService().AcqRtuService().GetRTUGroup(c)
+		if resRTUGroup != nil && len(resRTUGroup) > 0 {
+			// 1. 过滤：移除 childRtuCount >= 1024 的元素（和Java removeIf 逻辑一致）
+			var filteredList []*acq.AcqGroupDTO // 替换成你实际的结构体类型 acq.TAcqGroup
+			for _, item := range resRTUGroup {
+				if *item.ChildRtuCount < 1024 { // 只保留 <1024 的
+					filteredList = append(filteredList, item)
+				}
+			}
+			if filteredList == nil || len(filteredList) == 0 {
+				return nil, errors.New("没有可用的RTU组")
+			} else {
+				// 3. 获取第一个元素
+				firstRtu := filteredList[0]
+				// 4. 赋值 acqRtu
+				acqRtu.ParentRtu = &firstRtu.Mrid // 绑定父RTU节点
+				acqRtu.Master = &firstRtu.Master  // 绑定父RTU的通道节点
+				acqRtu.ChildRtuFlag = 1           // 是否为子RTU
+				// 5. 赋值 modelXML
+				modelXML.DataType = "String"                          // 数据类型
+				modelXML.Name = "localPort"                           // 属性名
+				modelXML.Desc = "本地端口号"                               // 描述
+				modelXML.Mrid = fmt.Sprintf("%d", firstRtu.LocalPort) // 端口号
+			}
+		}
+		_, _ = s.srv.AcqStore().AcqRtuRepository().AddRtu(c, &acqRtu)
+		if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
+			equipmentEntity.RtuMrid = &e.Mrid
+		}
+		addPointFlag = true
+	}
+	var ledgerDto equipment.BaseEquipmentSmalltypeDTO
+	var baseEquipmentSmalltype tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+	if equipmentType != nil && *equipmentType != 0 && equipmentSmalltype != nil && *equipmentSmalltype != 0 {
+		typeRes, _ := s.srv.Store().EquipmentSmallTypeRepository().GetOneById(c, *equipmentSmalltype)
+		if typeRes != nil {
+			baseEquipmentSmalltype = *typeRes
+			objectCase = baseEquipmentSmalltype.ObjectModel
+			ledgerCase = baseEquipmentSmalltype.LedgerModel
+		}
+	}
+	if ledgerCase != "" {
+		_ = s.xmlUtil.ParseXMLToModel(ledgerCase, &ledgerDto.XmlTypeDto)
+		index := 0
+		if ledgerDto.ObjectModelLedger != nil {
+			index = len(ledgerDto.ObjectModelLedger)
+		}
+		modelXML.ModelIndex = index
+		ledgerDto.ObjectModelLedger = append(ledgerDto.ObjectModelLedger, modelXML)
+		ledgerCase, _ = s.xmlUtil.SmalltypeToLedgerModel(&ledgerDto.XmlTypeDto)
+	}
+	equipmentEntity.ObjectCase = &objectCase
+	equipmentEntity.LedgerCase = &ledgerCase
+	currentTime := time.Now().UnixMilli()
+	equipmentEntity.CreatedAt = &currentTime
+	equipmentEntity.UpdatedAt = &currentTime
+	resAdd, _ := s.repo.Add(c, equipmentEntity)
+	if !resAdd {
+		return nil, errors.New("添加设备失败")
+	}
+	//增量同步
+	s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, e.Mrid, scada_api.ADD.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	baseEquipmentSmalltypeDto := equipment.BaseEquipmentSmalltypeDTO{
+		Id:             baseEquipmentSmalltype.ID,
+		Name:           baseEquipmentSmalltype.Name,
+		Description:    baseEquipmentSmalltype.Description,
+		AliasName:      baseEquipmentSmalltype.AliasName,
+		PathAliasName:  baseEquipmentSmalltype.PathAliasName,
+		PathName:       baseEquipmentSmalltype.PathName,
+		PsrtypeId:      baseEquipmentSmalltype.PsrtypeID,
+		ShapeType:      baseEquipmentSmalltype.ShapeType,
+		AttributeModel: baseEquipmentSmalltype.AttributeModel,
+	}
+	if baseEquipmentSmalltype.ObjectModel != "" {
+		_ = s.xmlUtil.ParseXMLToModel(baseEquipmentSmalltype.ObjectModel, &baseEquipmentSmalltypeDto.XmlTypeDto)
+	}
+	if baseEquipmentSmalltype.LedgerModel != "" {
+		_ = s.xmlUtil.ParseXMLToModel(baseEquipmentSmalltype.LedgerModel, &baseEquipmentSmalltypeDto.XmlTypeDto)
+	}
+	addEquipmentAndCase := equipment.AddEquipmentAndCase{
+		BaseEquipmentSmalltypeDto: baseEquipmentSmalltypeDto,
+		Equipment:                 *equipmentEntity,
+		AddPointFlag:              &addPointFlag,
+	}
+	if addPointFlag {
+		//异步方法
+		go func() {
+			_, _ = s.DeleteScadaByMrid(c, e.Mrid)
+			res, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
+			if !res {
+				log.Info("自动添加设备点表失败")
+			}
+		}()
+	}
+	return equipmentEntity, nil
+}
+func (s *equipmentService) AddEquipmentAndCaseCipherNew(c *gin.Context, addEquipmentAndCase *equipment.AddEquipmentAndCase) (bool, error) {
+	equipmentEntity := addEquipmentAndCase.Equipment
+	baseEquipmentSmalltypeDto := addEquipmentAndCase.BaseEquipmentSmalltypeDto
+	var objectCase string = ""
+	var ledgerCase string = ""
+	addPointFlag := false
+	var modelXML *common.ModelXML
+	if *equipmentEntity.EquipmentType == 20002 || *equipmentEntity.EquipmentType == 20005 || *equipmentEntity.EquipmentType == 20004 {
+		var addr int32 = 1
+		descr := equipmentEntity.Name + "_RTU" // Description
+		acqRtu := tacqrtu.TacqRtu{
+			Mrid:        equipmentEntity.Mrid,
+			Name:        equipmentEntity.Name + "_RTU",
+			Addr:        &addr,
+			Description: &descr,
+		}
+		resRTUGroup, _ := s.srv.AcqService().AcqRtuService().GetRTUGroup(c)
+		if resRTUGroup != nil && len(resRTUGroup) > 0 {
+			// 1. 过滤：移除 childRtuCount >= 1024 的元素（和Java removeIf 逻辑一致）
+			var filteredList []*acq.AcqGroupDTO // 替换成你实际的结构体类型 acq.TAcqGroup
+			for _, item := range resRTUGroup {
+				if *item.ChildRtuCount < 1024 { // 只保留 <1024 的
+					filteredList = append(filteredList, item)
+				}
+			}
+			if filteredList == nil || len(filteredList) == 0 {
+				return false, errors.New("没有可用的RTU组")
+			} else {
+				// 3. 获取第一个元素
+				firstRtu := filteredList[0]
+				// 4. 赋值 acqRtu
+				acqRtu.ParentRtu = &firstRtu.Mrid // 绑定父RTU节点
+				acqRtu.Master = &firstRtu.Master  // 绑定父RTU的通道节点
+				acqRtu.ChildRtuFlag = 1           // 是否为子RTU
+				// 5. 赋值 modelXML
+				modelXML.DataType = "String"                          // 数据类型
+				modelXML.Name = "localPort"                           // 属性名
+				modelXML.Desc = "本地端口号"                               // 描述
+				modelXML.Mrid = fmt.Sprintf("%d", firstRtu.LocalPort) // 端口号
+			}
+		}
+		_, _ = s.srv.AcqStore().AcqRtuRepository().AddRtu(c, &acqRtu)
+		if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
+			equipmentEntity.RtuMrid = &equipmentEntity.Mrid
+		}
+		addPointFlag = true
+	}
+	if baseEquipmentSmalltypeDto.Id != 0 {
+		index := 0
+		if baseEquipmentSmalltypeDto.ObjectModelLedger != nil {
+			index = len(baseEquipmentSmalltypeDto.ObjectModelLedger)
+		}
+		modelXML.ModelIndex = index
+		baseEquipmentSmalltypeDto.ObjectModelLedger = append(baseEquipmentSmalltypeDto.ObjectModelLedger, modelXML)
+		ledgerCase, _ = s.xmlUtil.SmalltypeToLedgerModel(&baseEquipmentSmalltypeDto.XmlTypeDto)
+	} else {
+		var ledgerDto equipment.BaseEquipmentSmalltypeDTO
+		var smalltypeDto equipment.BaseEquipmentSmalltypeDTO
+		if equipmentEntity.EquipmentSmalltype != nil && *equipmentEntity.EquipmentSmalltype != 0 {
+			typeRes, _ := s.srv.Store().EquipmentSmallTypeRepository().GetOneById(c, *equipmentEntity.EquipmentSmalltype)
+			if typeRes != nil {
+				objectCase = typeRes.ObjectModel
+				ledgerCase = typeRes.LedgerModel
+			}
+		}
+		if objectCase != "" {
+			_ = s.xmlUtil.ParseXMLToModel(objectCase, &smalltypeDto.XmlTypeDto)
+		}
+		if ledgerCase != "" {
+			_ = s.xmlUtil.ParseXMLToModel(ledgerCase, &ledgerDto.XmlTypeDto)
+			index := 0
+			if ledgerDto.ObjectModelLedger != nil {
+				index = len(ledgerDto.ObjectModelLedger)
+			}
+			modelXML.ModelIndex = index
+			ledgerDto.ObjectModelLedger = append(ledgerDto.ObjectModelLedger, modelXML)
+			ledgerCase, _ = s.xmlUtil.SmalltypeToLedgerModel(&ledgerDto.XmlTypeDto)
+		}
+		addEquipmentAndCase.BaseEquipmentSmalltypeDto = smalltypeDto
+	}
+	currentTime := time.Now().UnixMilli()
+	equipmentEntity.CreatedAt = &currentTime
+	equipmentEntity.UpdatedAt = &currentTime
+	resAdd, _ := s.repo.Add(c, &equipmentEntity)
+	if !resAdd {
+		return false, errors.New("添加设备失败")
+	}
+	//增量同步
+	s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, equipmentEntity.Mrid, scada_api.ADD.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	if addPointFlag {
+		//异步方法
+		go func() {
+			_, _ = s.DeleteScadaByMrid(c, equipmentEntity.Mrid)
+			res, _ := s.AutoAddAcqScadaSync(c, *addEquipmentAndCase)
+			if !res {
+				log.Info("自动添加设备点表失败")
+			}
+		}()
+	}
+	return true, nil
+}
+func (s *equipmentService) ListCaseByMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error) {
+	equipmentEntity, _ := s.repo.GetById(c, mrid)
+	if equipmentEntity == nil {
+		return nil, errors.New("设备不存在")
+	}
+	if equipmentEntity.EquipmentSmalltype == nil || *equipmentEntity.EquipmentSmalltype == 0 {
+		return nil, errors.New("设备小类不存在")
+	}
+	var baseEquipmentSmalltypeDto equipment.BaseEquipmentSmalltypeDTO
+	baseEquipmentSmalltype, _ := s.srv.Store().EquipmentSmallTypeRepository().GetOneById(c, *equipmentEntity.EquipmentSmalltype)
+	if baseEquipmentSmalltype != nil {
+		baseEquipmentSmalltypeDto.Id = baseEquipmentSmalltype.ID
+		baseEquipmentSmalltypeDto.Name = baseEquipmentSmalltype.Name
+		baseEquipmentSmalltypeDto.Description = baseEquipmentSmalltype.Description
+		baseEquipmentSmalltypeDto.AliasName = baseEquipmentSmalltype.AliasName
+		baseEquipmentSmalltypeDto.PathAliasName = baseEquipmentSmalltype.PathAliasName
+		baseEquipmentSmalltypeDto.PathName = baseEquipmentSmalltype.PathName
+		baseEquipmentSmalltypeDto.PsrtypeId = baseEquipmentSmalltype.PsrtypeID
+		baseEquipmentSmalltypeDto.ShapeType = baseEquipmentSmalltype.ShapeType
+		baseEquipmentSmalltypeDto.AttributeModel = baseEquipmentSmalltype.AttributeModel
+	}
+	if equipmentEntity.ObjectCase != nil && *equipmentEntity.ObjectCase != "" {
+		_ = s.xmlUtil.ParseXMLToModel(*equipmentEntity.ObjectCase, &baseEquipmentSmalltypeDto.XmlTypeDto)
+	}
+	if equipmentEntity.LedgerCase != nil && *equipmentEntity.LedgerCase != "" {
+		_ = s.xmlUtil.ParseXMLToModel(*equipmentEntity.LedgerCase, &baseEquipmentSmalltypeDto.XmlTypeDto)
+	}
+	return &baseEquipmentSmalltypeDto, nil
+}
+
+func (s *equipmentService) DeleteScadaByModelCase(c *gin.Context, mrid string) (string, error) {
+	//处理遥信点
+	yxPointList, _ := s.srv.ScadaYxService().ListLeftJoin(c, mrid)
+	if yxPointList != nil && len(yxPointList) > 0 {
+		yxDelet, _ := s.srv.Store().ScadaYxRepository().BatchDelete(c, yxPointList)
+		if yxDelet {
+			_, _ = s.srv.Store().ScadaYxAlarmRepository().DeleteByMrids(c, yxPointList)
+			s.srv.BaseScadaService().SetDelTmpRedis(c, yxPointList, scada_api.YX.GetKey(), scada_api.TABLE_YX.GetTableName())
+		}
+	}
+	//处理遥测点
+	ycPointList, _ := s.srv.ScadaYcService().ListLeftJoin(c, mrid)
+	if ycPointList != nil && len(ycPointList) > 0 {
+		ycDelet, _ := s.srv.Store().ScadaYcRepository().BatchDelete(c, ycPointList)
+		if ycDelet {
+			_, _ = s.srv.Store().ScadaYcAlarmRepository().DeleteByMrids(c, ycPointList)
+			s.srv.BaseScadaService().SetDelTmpRedis(c, ycPointList, scada_api.YC.GetKey(), scada_api.TABLE_YC.GetTableName())
+		}
+	}
+	//处理遥脉点
+	ddPointList, _ := s.srv.ScadaDdService().ListLeftJoin(c, mrid)
+	if ddPointList != nil && len(ddPointList) > 0 {
+		ddDelet, _ := s.srv.Store().ScadaDdRepository().BatchDelete(c, ddPointList)
+		if ddDelet {
+			s.srv.BaseScadaService().SetDelTmpRedis(c, ddPointList, scada_api.DD.GetKey(), scada_api.TABLE_DD.GetTableName())
+		}
+	}
+	//处理遥控点
+	ykPointList, _ := s.srv.ScadaYkService().ListLeftJoin(c, mrid)
+	if ykPointList != nil && len(ykPointList) > 0 {
+		ykDelet, _ := s.srv.Store().ScadaYkRepository().BatchDelete(c, ykPointList)
+		if ykDelet {
+			s.srv.BaseScadaService().SetDelTmpRedis(c, ykPointList, scada_api.YK.GetKey(), scada_api.TABLE_YK.GetTableName())
+		}
+	}
+	//处理设置点
+	setPointList, _ := s.srv.ScadaSetService().ListLeftJoin(c, mrid)
+	if setPointList != nil && len(setPointList) > 0 {
+		setDelet, _ := s.srv.Store().ScadaSetRepository().BatchDelete(c, setPointList)
+		if setDelet {
+			s.srv.BaseScadaService().SetDelTmpRedis(c, setPointList, scada_api.SET.GetKey(), scada_api.TABLE_SET.GetTableName())
+		}
+	}
+	//统计点逻辑点暂时不处理
+	return "删除成功", nil
+}
+func (s *equipmentService) DeletePointByModelCase(c *gin.Context, mrid string) (bool, error) {
+	yxPointList, _ := s.srv.ScadaYxService().ListLeftJoin(c, mrid)
+	if yxPointList != nil && len(yxPointList) > 0 {
+		log.Info("设备关联的量测点存在，开始删除量测点")
+		_, _ = s.srv.ScadaYxAlarmService().BatchDeleteByList(c, yxPointList)
+		_, _ = s.srv.ScadaYxService().RemoveBatchByIds(c, yxPointList)
+		_, _ = s.srv.AcqService().AcqYxService().BatchDeleteByIds(c, yxPointList)
+	}
+	ycPointList, _ := s.srv.ScadaYcService().ListLeftJoin(c, mrid)
+	if ycPointList != nil && len(ycPointList) > 0 {
+		log.Info("设备关联的量测点存在，开始删除量测点")
+		_, _ = s.srv.ScadaYcAlarmService().BatchDeleteByList(c, ycPointList)
+		_, _ = s.srv.ScadaYcService().RemoveBatchByIds(c, ycPointList)
+		_, _ = s.srv.AcqService().AcqYcService().BatchDeleteByIds(c, ycPointList)
+	}
+	ddPointList, _ := s.srv.ScadaDdService().ListLeftJoin(c, mrid)
+	if ddPointList != nil && len(ddPointList) > 0 {
+		log.Info("设备关联的量测点存在，开始删除量测点")
+		_, _ = s.srv.ScadaDdService().RemoveBatchByIds(c, ddPointList)
+		_, _ = s.srv.AcqService().AcqDdService().BatchDeleteByIds(c, ddPointList)
+	}
+	ykPointList, _ := s.srv.ScadaYkService().ListLeftJoin(c, mrid)
+	if ykPointList != nil && len(ykPointList) > 0 {
+		log.Info("设备关联的量测点存在，开始删除量测点")
+		_, _ = s.srv.ScadaYkService().RemoveBatchByIds(c, ykPointList)
+		_, _ = s.srv.AcqService().AcqYkService().BatchDeleteByIds(c, ykPointList)
+	}
+	setPointList, _ := s.srv.ScadaSetService().ListLeftJoin(c, mrid)
+	if setPointList != nil && len(setPointList) > 0 {
+		log.Info("设备关联的量测点存在，开始删除量测点")
+		_, _ = s.srv.ScadaSetService().RemoveBatchByIds(c, setPointList)
+		_, _ = s.srv.AcqService().AcqSetService().BatchDeleteByIds(c, setPointList)
+	}
+	return true, nil
+}
+func (s *equipmentService) AutoAddAcqScadaSync(c *gin.Context, andCase equipment.AddEquipmentAndCase) (bool, error) {
+	baseEquipmentSmalltypeDto := andCase.BaseEquipmentSmalltypeDto
+	equipmentEntity := andCase.Equipment
+	if baseEquipmentSmalltypeDto.Id == 0 {
+		return false, errors.New("设备小类ID不能为空")
+	}
+	if equipmentEntity.Mrid == "" {
+		return false, errors.New("设备MRID不能为空")
+	}
+	// ===================== 1. 获取各类点位 =====================
+	// 遥测点（模拟量）
+	objectModelAng := baseEquipmentSmalltypeDto.ObjectModelAnalog
+	// 过滤：移除不需要采集的点
+	if len(objectModelAng) > 0 {
+		filtered := make([]*common.ModelXML, 0, len(objectModelAng))
+		for _, model := range objectModelAng {
+			// Optional.ofNullable(model.getAcqFlag()).orElse(true)
+			acqFlag := true
+			if model.AcqFlag != nil {
+				acqFlag = *model.AcqFlag
+			}
+			if acqFlag {
+				filtered = append(filtered, model)
+			}
+		}
+		baseEquipmentSmalltypeDto.ObjectModelAnalog = filtered
+	}
+
+	// 遥信点（数字量）
+	objectModelDig := baseEquipmentSmalltypeDto.ObjectModelDigital
+	if len(objectModelDig) > 0 {
+		filtered := make([]*common.ModelXML, 0, len(objectModelDig))
+		for _, model := range objectModelDig {
+			acqFlag := true
+			if model.AcqFlag != nil {
+				acqFlag = *model.AcqFlag
+			}
+			if acqFlag {
+				filtered = append(filtered, model)
+			}
+		}
+		baseEquipmentSmalltypeDto.ObjectModelDigital = filtered
+	}
+
+	// 遥脉点（累加量）
+	objectModelAccu := baseEquipmentSmalltypeDto.ObjectModelAccumulate
+	if len(objectModelAccu) > 0 {
+		filtered := make([]*common.ModelXML, 0, len(objectModelAccu))
+		for _, model := range objectModelAccu {
+			acqFlag := true
+			if model.AcqFlag != nil {
+				acqFlag = *model.AcqFlag
+			}
+			if acqFlag {
+				filtered = append(filtered, model)
+			}
+		}
+		baseEquipmentSmalltypeDto.ObjectModelAccumulate = filtered
+	}
+
+	// 遥控点（控制量）
+	objectModelCtrl := baseEquipmentSmalltypeDto.ObjectModelControl
+	if len(objectModelCtrl) > 0 {
+		filtered := make([]*common.ModelXML, 0, len(objectModelCtrl))
+		for _, model := range objectModelCtrl {
+			acqFlag := true
+			if model.AcqFlag != nil {
+				acqFlag = *model.AcqFlag
+			}
+			if acqFlag {
+				filtered = append(filtered, model)
+			}
+		}
+		baseEquipmentSmalltypeDto.ObjectModelControl = filtered
+	}
+
+	// 遥调点（参数下装）
+	objectModelSet := baseEquipmentSmalltypeDto.ObjectModelSetting
+	if len(objectModelSet) > 0 {
+		filtered := make([]*common.ModelXML, 0, len(objectModelSet))
+		for _, model := range objectModelSet {
+			acqFlag := true
+			if model.AcqFlag != nil {
+				acqFlag = *model.AcqFlag
+			}
+			if acqFlag {
+				filtered = append(filtered, model)
+			}
+		}
+		baseEquipmentSmalltypeDto.ObjectModelSetting = filtered
+	}
+
+	// ===================== 2. 获取设备信息 =====================
+	equipmentMrid := equipmentEntity.Mrid
+	equipmentName := equipmentEntity.Name
+	stationMrid := equipmentEntity.StationMrid
+	rtuMrid := equipmentEntity.RtuMrid
+
+	// ===================== 3. 校验 RTU 不能为空 =====================
+	if rtuMrid == nil || *rtuMrid == "" {
+		log.Warn("【设备实例-》前置采集点】传入的rtuMrid为空！")
+		return false, errors.New("rtuMrid为空")
+	}
+	//处理处理遥信点
+	if baseEquipmentSmalltypeDto.ObjectModelDigital != nil && len(baseEquipmentSmalltypeDto.ObjectModelDigital) > 0 {
+		s.processYxBatch(c, baseEquipmentSmalltypeDto.ObjectModelDigital, &equipmentEntity, equipmentMrid, equipmentName, stationMrid, rtuMrid)
+	}
+	//处理遥测点
+	if baseEquipmentSmalltypeDto.ObjectModelAnalog != nil && len(baseEquipmentSmalltypeDto.ObjectModelAnalog) > 0 {
+		s.processYcBatch(c, baseEquipmentSmalltypeDto.ObjectModelAnalog, &equipmentEntity, equipmentMrid, equipmentName, stationMrid, rtuMrid)
+	}
+	//处理遥控点
+	if baseEquipmentSmalltypeDto.ObjectModelControl != nil && len(baseEquipmentSmalltypeDto.ObjectModelControl) > 0 {
+		s.processYkBatch(c, baseEquipmentSmalltypeDto.ObjectModelControl, &equipmentEntity, equipmentMrid, equipmentName, stationMrid, rtuMrid)
+	}
+	//处理设置点
+	if baseEquipmentSmalltypeDto.ObjectModelSetting != nil && len(baseEquipmentSmalltypeDto.ObjectModelSetting) > 0 {
+		s.processSetBatch(c, baseEquipmentSmalltypeDto.ObjectModelSetting, &equipmentEntity, equipmentMrid, equipmentName, stationMrid, rtuMrid)
+	}
+	//处理遥脉点
+	if baseEquipmentSmalltypeDto.ObjectModelAccumulate != nil && len(baseEquipmentSmalltypeDto.ObjectModelAccumulate) > 0 {
+		s.processDdBatch(c, baseEquipmentSmalltypeDto.ObjectModelAccumulate, &equipmentEntity, equipmentMrid, equipmentName, stationMrid, rtuMrid)
+	}
+	return true, nil
+}
+
+func (s *equipmentService) processYxBatch(c *gin.Context, points []*common.ModelXML, equipmentEntity *tbaseequipment.TBaseEquipment, equipmentMrid string, equipmentName string, stationMrid string, rtuMrid *string) {
+	batchAcqPoint := s.createBatchAcqPoint(points, equipmentMrid, equipmentName, rtuMrid)
+	if batchAcqPoint != nil {
+		// 调用远程服务批量添加
+		resultData, err := s.srv.AcqService().AcqYxService().BatchAdd(c, *batchAcqPoint)
+		if err != nil {
+			log.Errorf("【设备实例-》前置采集点】调用批量添加接口失败: %v", err)
+			return
+		}
+		if resultData {
+			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥信点成功,数量:%d",
+				stationMrid, equipmentName, len(batchAcqPoint.AcqPointList)))
+		}
+	}
+	// 2. 添加SCADA系统点
+	scadaPoints := s.makeScadaPoints(equipmentEntity, points)
+	yxs := make([]*tscadayx.TScadaYx, 0, len(scadaPoints))
+	for _, dto := range scadaPoints {
+		temp := int64(1)
+		yx := &tscadayx.TScadaYx{
+			Mrid:          dto.Mrid,
+			Name:          dto.Name,
+			Description:   dto.Description,
+			Prefix:        dto.Prefix,
+			StationMrid:   dto.StationMrid,
+			EquipmentMrid: dto.EquipmentMrid,
+			Type:          dto.Type,
+			ManualFlag:    &temp,
+			ControlFlag:   &temp,
+			ModelIndex:    dto.ModelIndex,
+		}
+		yxs = append(yxs, yx)
+	}
+	// 批量保存或更新
+	if len(yxs) > 0 {
+		s.srv.ScadaYxService().SaveOrUpdateBatch(c, yxs)
+	}
+
+	// 4. 处理告警配置
+	var yxAlarmAddList []*tscadayxalarm.TScadaYxAlarm
+	var yxAlarmDelIdList []string
+
+	for _, dto := range scadaPoints {
+		if dto.AlarmFlag != nil && *dto.AlarmFlag {
+			// 构建告警
+			tempDetailType := int64(0)
+			tempD0to1AlarmCfg := `{"alarmType":2,"alarmLevel":1,"alarmSoundFlag":0,"alarmSaveFlag":1,"alarmIntervalFlag":0}`
+			tempD1to0AlarmCfg := `{"alarmType":2,"alarmLevel":0,"alarmSoundFlag":0,"alarmSaveFlag":1,"alarmIntervalFlag":0}`
+			alarm := &tscadayxalarm.TScadaYxAlarm{
+				Mrid:          dto.Mrid,
+				AlarmDelay:    0,
+				JoinFlag:      0,
+				DetailType:    &tempDetailType,
+				ForbitTime:    0,
+				D0to1AlarmCfg: &tempD0to1AlarmCfg,
+				D1to0AlarmCfg: &tempD1to0AlarmCfg,
+			}
+			yxAlarmAddList = append(yxAlarmAddList, alarm)
+		} else {
+			yxAlarmDelIdList = append(yxAlarmDelIdList, dto.Mrid)
+		}
+	}
+
+	// 批量保存告警
+	if len(yxAlarmAddList) > 0 {
+		_, _ = s.srv.ScadaYxAlarmService().SaveOrUpdateBatch(c, yxAlarmAddList)
+	}
+
+	// 批量删除告警
+	if len(yxAlarmDelIdList) > 0 {
+		_, _ = s.srv.ScadaYxAlarmService().BatchDeleteByList(c, yxAlarmDelIdList)
+	}
+}
+
+func (s *equipmentService) processYcBatch(c *gin.Context, points []*common.ModelXML, equipmentEntity *tbaseequipment.TBaseEquipment, equipmentMrid string, equipmentName string, stationMrid string, rtuMrid *string) {
+	batchAcqPoint := s.createBatchAcqPoint(points, equipmentMrid, equipmentName, rtuMrid)
+	if batchAcqPoint != nil {
+		// 调用远程服务批量添加
+		resultData, err := s.srv.AcqService().AcqYcService().BatchAdd(c, *batchAcqPoint)
+		if err != nil {
+			log.Errorf("【设备实例-》前置采集点】调用批量添加接口失败: %v", err)
+			return
+		}
+		if resultData {
+			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥信点成功,数量:%d",
+				stationMrid, equipmentName, len(batchAcqPoint.AcqPointList)))
+		}
+	}
+	// 2. 添加SCADA系统点
+	scadaPoints := s.makeScadaPoints(equipmentEntity, points)
+	ycs := make([]*tscadayc.TScadaYc, 0, len(scadaPoints))
+	for _, dto := range scadaPoints {
+		temp := int64(1)
+		yc := &tscadayc.TScadaYc{
+			Mrid:            dto.Mrid,
+			Name:            dto.Name,
+			Description:     dto.Description,
+			Prefix:          dto.Prefix,
+			StationMrid:     dto.StationMrid,
+			EquipmentMrid:   dto.EquipmentMrid,
+			Type:            dto.Type,
+			ManualFlag:      &temp,
+			ControlFlag:     &temp,
+			ModelIndex:      dto.ModelIndex,
+			SavePeriod:      dto.SavePeriod,
+			MaxEnginerrunit: dto.MaxEnginerrunit,
+			MinEngineerunit: dto.MinEngineerunit,
+			FirstTag:        dto.FirstTag,
+			SecondTag:       dto.SecondTag,
+			UnitText:        dto.UnitText,
+			Accuracy:        dto.Accuracy,
+			Modulus:         dto.Modulus,
+		}
+		ycs = append(ycs, yc)
+	}
+	// 批量保存或更新
+	if len(ycs) > 0 {
+		_, _ = s.srv.ScadaYcService().SaveOrUpdateBatch(c, ycs)
+	}
+}
+
+func (s *equipmentService) processYkBatch(c *gin.Context, control []*common.ModelXML, equipmentEntity *tbaseequipment.TBaseEquipment, equipmentMrid string, equipmentName string, stationMrid string, rtuMrid *string) {
+	batchAcqPoint := s.createBatchAcqPoint(control, equipmentMrid, equipmentName, rtuMrid)
+	if batchAcqPoint != nil {
+		// 调用远程服务批量添加
+		resultData, err := s.srv.AcqService().AcqYkService().BatchAdd(c, *batchAcqPoint)
+		if err != nil {
+			log.Errorf("【设备实例-》前置采集点】调用批量添加接口失败: %v", err)
+			return
+		}
+		if resultData {
+			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥信点成功,数量:%d",
+				stationMrid, equipmentName, len(batchAcqPoint.AcqPointList)))
+		}
+	}
+	// 2. 添加SCADA系统点
+	scadaPoints := s.makeScadaPoints(equipmentEntity, control)
+	yks := make([]*tscadayk.TScadaYk, 0, len(scadaPoints))
+	for _, dto := range scadaPoints {
+		yk := &tscadayk.TScadaYk{
+			Mrid:          dto.Mrid,
+			Name:          dto.Name,
+			Description:   dto.Description,
+			Prefix:        &dto.Prefix,
+			StationMrid:   dto.StationMrid,
+			EquipmentMrid: &dto.EquipmentMrid,
+			Type:          dto.Type,
+			ModelIndex:    dto.ModelIndex,
+		}
+		yks = append(yks, yk)
+	}
+	// 批量保存或更新
+	if len(yks) > 0 {
+		_, _ = s.srv.ScadaYkService().SaveOrUpdateBatch(c, yks)
+	}
+}
+
+func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.ModelXML, equipmentEntity *tbaseequipment.TBaseEquipment, equipmentMrid string, equipmentName string, stationMrid string, rtuMrid *string) {
+	batchAcqPoint := s.createBatchAcqPoint(setting, equipmentMrid, equipmentName, rtuMrid)
+	if batchAcqPoint != nil {
+		// 调用远程服务批量添加
+		resultData, err := s.srv.AcqService().AcqSetService().BatchAdd(c, *batchAcqPoint)
+		if err != nil {
+			log.Errorf("【设备实例-》前置采集点】调用批量添加接口失败: %v", err)
+			return
+		}
+		if resultData {
+			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥信点成功,数量:%d",
+				stationMrid, equipmentName, len(batchAcqPoint.AcqPointList)))
+		}
+	}
+	// 2. 添加SCADA系统点
+	scadaPoints := s.makeScadaPoints(equipmentEntity, setting)
+	sets := make([]*tscadaset.TScadaSet, 0, len(scadaPoints))
+	for _, dto := range scadaPoints {
+		temp := int8(1)
+		set := &tscadaset.TScadaSet{
+			Mrid:            dto.Mrid,
+			Name:            dto.Name,
+			Description:     dto.Description,
+			Prefix:          &dto.Prefix,
+			StationMrid:     dto.StationMrid,
+			EquipmentMrid:   &dto.EquipmentMrid,
+			Type:            1,
+			ManualFlag:      temp,
+			ControlFlag:     temp,
+			ModelIndex:      dto.ModelIndex,
+			SavePeriod:      dto.SavePeriod,
+			MaxEnginerrunit: dto.MaxEnginerrunit,
+			MinEngineerunit: dto.MinEngineerunit,
+			FirstTag:        &dto.FirstTag,
+			SecondTag:       &dto.SecondTag,
+			Accuracy:        dto.Accuracy,
+			Modulus:         int32(*dto.Modulus),
+		}
+		sets = append(sets, set)
+	}
+	// 批量保存或更新
+	if len(sets) > 0 {
+		_, _ = s.srv.ScadaSetService().SaveOrUpdateBatch(c, sets)
+	}
+}
+
+func (s *equipmentService) processDdBatch(c *gin.Context, accumulate []*common.ModelXML, equipmentEntity *tbaseequipment.TBaseEquipment, equipmentMrid string, equipmentName string, stationMrid string, rtuMrid *string) {
+	batchAcqPoint := s.createBatchAcqPoint(accumulate, equipmentMrid, equipmentName, rtuMrid)
+	if batchAcqPoint != nil {
+		// 调用远程服务批量添加
+		resultData, err := s.srv.AcqService().AcqDdService().BatchAdd(c, *batchAcqPoint)
+		if err != nil {
+			log.Errorf("【设备实例-》前置采集点】调用批量添加接口失败: %v", err)
+			return
+		}
+		if resultData {
+			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥信点成功,数量:%d",
+				stationMrid, equipmentName, len(batchAcqPoint.AcqPointList)))
+		}
+	}
+	// 2. 添加SCADA系统点
+	scadaPoints := s.makeScadaPoints(equipmentEntity, accumulate)
+	dds := make([]*tscadadd.TScadaDd, 0, len(scadaPoints))
+	for _, dto := range scadaPoints {
+		tempAccuracy := int64(dto.Accuracy)
+		dd := &tscadadd.TScadaDd{
+			Mrid:          dto.Mrid,
+			Name:          dto.Name,
+			Description:   dto.Description,
+			Prefix:        &dto.Prefix,
+			StationMrid:   dto.StationMrid,
+			EquipmentMrid: &dto.EquipmentMrid,
+			ModelIndex:    dto.ModelIndex,
+			FirstTag:      &dto.FirstTag,
+			SecondTag:     &dto.SecondTag,
+			Accuracy:      &tempAccuracy,
+			Modulus:       dto.Modulus,
+		}
+		dds = append(dds, dd)
+	}
+	// 批量保存或更新
+	if len(dds) > 0 {
+		_, _ = s.srv.ScadaDdService().SaveOrUpdateBatch(c, dds)
+	}
+}
+
+func (s *equipmentService) createBatchAcqPoint(point []*common.ModelXML, equipmentMrid string, equipmentName string, rtuMrid *string) *acq.BatchAcqPoint {
+	if rtuMrid == nil {
+		return nil
+	}
+
+	// 过滤 + 转换
+	var pointList []*acq.AcqPoint
+	for _, modelXML := range point {
+		if !s.isValidModelXML(modelXML) {
+			continue
+		}
+		pointList = append(pointList, s.createAcqPoint(equipmentMrid, equipmentName, modelXML))
+	}
+
+	// 空集合返回 null
+	if len(pointList) == 0 {
+		return nil
+	}
+
+	// 组装返回
+	return &acq.BatchAcqPoint{
+		AcqPointList: pointList,
+		RtuMrid:      *rtuMrid,
+	}
+}
+
+// ===================== 1. 校验 ModelXML 是否有效（和 Java 完全一样） =====================
+func (s *equipmentService) isValidModelXML(modelXML *common.ModelXML) bool {
+	if modelXML == nil {
+		return false
+	}
+	// 校验 name、desc、dataType 都不能为空
+	return modelXML.Name != "" && modelXML.Desc != "" && modelXML.DataType != ""
+}
+
+// ===================== 2. 创建单个采集点（和 Java 逻辑完全一致） =====================
+func (s *equipmentService) createAcqPoint(equipmentMrid string, equipmentName string, modelXML *common.ModelXML) *acq.AcqPoint {
+	acqPoint := &acq.AcqPoint{}
+
+	// 拼接 mrid = equipmentMrid + ":" + modelXML.getName()
+	mrid := equipmentMrid + ":" + modelXML.Name
+	// 拼接 name = equipmentName + "_" + modelXML.getDesc()
+	name := equipmentName + "_" + modelXML.Desc
+
+	acqPoint.Mrid = mrid
+	acqPoint.Name = name
+	acqPoint.Description = name
+	acqPoint.Prefix = "" // 空字符串
+	// PointNo 不设置，保持默认值 0
+
+	return acqPoint
+}
+
+func (s *equipmentService) makeScadaPoints(entity *tbaseequipment.TBaseEquipment, points []*common.ModelXML) []*equipment.AddScadaPointDTO {
+	var scadaPoints []*equipment.AddScadaPointDTO
+
+	// 遍历 + 过滤有效的点位
+	for _, model := range points {
+		// 过滤：只保留有效的 modelXML
+		if !s.isValidModelXML(model) {
+			continue
+		}
+
+		point := &equipment.AddScadaPointDTO{}
+		// 拼接 mrid & name
+		mrid := entity.Mrid + ":" + model.Name
+		name := entity.Name + "_" + model.Desc
+		var tempType int64
+		if model.MeasType != nil {
+			tempType = int64(*model.MeasType)
+		}
+		var tempModelIndex int64
+		tempModelIndex = int64(model.ModelIndex)
+		// 赋值所有字段（和 Java 完全一致）
+		point.Mrid = mrid
+		point.Name = name
+		point.Description = name
+		point.ModelIndex = &tempModelIndex
+		point.ProAttr = model.Name
+		point.ProAttrName = model.Desc
+		point.AlarmFlag = model.AlarmFlag
+		if model.Accuracy != nil {
+			point.Accuracy = int32(*model.Accuracy)
+		}
+		point.FirstTag = model.FirstTag
+		point.SecondTag = model.SecondTag
+		point.Modulus = model.Modulus
+		point.MaxEnginerrunit = model.MaxEnginerrunit
+		point.MinEngineerunit = model.MinEngineerunit
+		point.UnitText = model.Unit
+		point.Prefix = ""
+		point.Type = &tempType
+		point.StationMrid = entity.StationMrid
+		point.EquipmentMrid = entity.Mrid
+		point.FwFlag = 0
+		if model.SavePeriod != nil {
+			point.SavePeriod = int32(*model.SavePeriod)
+		}
+		scadaPoints = append(scadaPoints, point)
+	}
+
+	return scadaPoints
 }
 
 // GetChildren 根据父设备MRID和厂站MRID查询子设备列表

@@ -22,6 +22,36 @@ func NewFeederRepository(ds *datastore) store.FeederRepository {
 	}
 }
 
+func (r *feederRepository) GetByName(c *gin.Context, name string) (*tbasefeeder.TBaseFeeder, error) {
+	var feederRes *tbasefeeder.TBaseFeeder
+	query := r.db.WithContext(c).Model(&tbasefeeder.TBaseFeeder{})
+	result := query.Where("name = ?", name).First(&feederRes)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return feederRes, nil
+}
+
+func (r *feederRepository) GetFeederByPsrType(c *gin.Context, psrType string) (*tbasefeeder.TBaseFeeder, error) {
+	var feederRes *tbasefeeder.TBaseFeeder
+	query := r.db.WithContext(c).Model(&tbasefeeder.TBaseFeeder{})
+	result := query.Where("psr_type = ?", psrType).First(&feederRes)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return feederRes, nil
+}
+
+func (r *feederRepository) GetAllMrid(c *gin.Context) []*string {
+	var mrids []*string
+	query := r.db.WithContext(c).Model(&tbasefeeder.TBaseFeeder{})
+	result := query.Pluck("mrid", &mrids)
+	if result.Error != nil {
+		return nil
+	}
+	return mrids
+}
+
 func (r *feederRepository) ListAll(context *gin.Context) ([]*tbasefeeder.TBaseFeeder, error) {
 	var feeders []*tbasefeeder.TBaseFeeder
 	query := r.db.WithContext(context).Model(&tbasefeeder.TBaseFeeder{})

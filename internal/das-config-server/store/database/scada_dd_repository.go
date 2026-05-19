@@ -23,6 +23,14 @@ func NewScadaDdRepository(ds *datastore) store.ScadaDdRepository {
 	}
 }
 
+func (r *scadaDdRepository) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
+	result := r.db.WithContext(c).Model(&tscadadd.TScadaDd{}).Where("equipment_mrid = ?", mrid).Update("station_mrid", station)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
 func (r *scadaDdRepository) PageByEquipmentMRID(ctx context.Context, page int64, rows int64, equipmentMrid string, keyword string) ([]*dataquery_api.DtYmVO, int, error) {
 	// 1. 构建基础查询
 	query := r.db.WithContext(ctx).Table("t_scada_dd AS dd").
@@ -88,6 +96,7 @@ func (r *scadaDdRepository) Delete(c *gin.Context, mrid string) (bool, error) {
 	}
 	return true, nil
 }
+
 func (r *scadaDdRepository) BatchDelete(c *gin.Context, list []string) (bool, error) {
 	result := r.db.WithContext(c).Where("mrid IN (?)", list).Delete(&tscadadd.TScadaDd{})
 	if result.Error != nil {
@@ -95,7 +104,6 @@ func (r *scadaDdRepository) BatchDelete(c *gin.Context, list []string) (bool, er
 	}
 	return true, nil
 }
-
 func (r *scadaDdRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.DdPageVo, int, error) {
 	db := r.db.WithContext(c)
 
@@ -150,6 +158,7 @@ func (r *scadaDdRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryD
 	}
 	return results, int(total), nil
 }
+
 func (r *scadaDdRepository) FindByMrid(c *gin.Context, mrid string) (*scada_api.DdPageVo, error) {
 	db := r.db.WithContext(c)
 
@@ -178,4 +187,54 @@ func (r *scadaDdRepository) ListByIds(c *gin.Context, list []string) ([]*tscadad
 		return nil, err
 	}
 	return results, nil
+}
+func (r *scadaDdRepository) ListLeftJoin(c *gin.Context, mrid string) ([]string, error) {
+	var result []string
+	if err := r.db.WithContext(c).Table("t_scada_dd").Where("mrid like ?", mrid+":%").Pluck("mrid", &result).Error; err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+func (r *scadaDdRepository) SaveOrUpdateBatch(c *gin.Context, dds []*tscadadd.TScadaDd) (bool, error) {
+	if len(dds) == 0 {
+		return true, nil
+	}
+
+	tx := r.db.WithContext(c).Begin()
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
+	for _, item := range dds {
+		var existing tscadadd.TScadaDd
+		result := tx.Where("mrid = ?", item.Mrid).First(&existing)
+
+		if result.Error != nil {
+			if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+				// Record doesn't exist, create new
+				if err := tx.Create(item).Error; err != nil {
+					tx.Rollback()
+					return false, err
+				}
+			} else {
+				// Other error occurred
+				tx.Rollback()
+				return false, result.Error
+			}
+		} else {
+			// Record exists, update it
+			if err := tx.Model(&existing).Updates(item).Error; err != nil {
+				tx.Rollback()
+				return false, err
+			}
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return false, err
+	}
+
+	return true, nil
 }

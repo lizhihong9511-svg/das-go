@@ -122,6 +122,7 @@ type AcqDdService interface {
 
 type AcqRtuService interface {
 	ListExcept12(context *gin.Context, keyword string) ([]tacqrtu.TacqRtu, error)
+	GetRTUGroup(context *gin.Context) ([]*acq.AcqGroupDTO, error)
 }
 
 type BaseAcqService interface {

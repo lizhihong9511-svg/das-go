@@ -91,6 +91,20 @@ func (s scadaYxAlarmService) BatchDelete(context *gin.Context, mrids string) (bo
 	return res, err
 }
 
+func (s scadaYxAlarmService) BatchDeleteByList(c *gin.Context, list []string) (bool, error) {
+	if len(list) == 0 {
+		return false, errors.New("mrid 列表不能为空")
+	}
+	res, err := s.repo.DeleteByMrids(c, list)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		s.srv.BaseScadaService().SetAlarmTmpRedis(c, list, scada_api.DEL.GetOperation(), scada_api.YX_ALARM.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
+	}
+	return res, err
+}
+
 func (s scadaYxAlarmService) GetById(context *gin.Context, mrids string) (*tscadayxalarm.TScadaYxAlarm, error) {
 	if mrids == "" {
 		return nil, errors.New("mrid 不能为空")
@@ -108,4 +122,19 @@ func (s scadaYxAlarmService) GetById(context *gin.Context, mrids string) (*tscad
 		alarmCfg.D1to0AlarmCfg = nil
 	}
 	return alarmCfg, err
+}
+
+func (s scadaYxAlarmService) SaveOrUpdateBatch(c *gin.Context, list []*tscadayxalarm.TScadaYxAlarm) (bool, error) {
+	res, err := s.repo.SaveOrUpdateBatch(c, list)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		var mridList []string
+		for _, alarm := range list {
+			mridList = append(mridList, alarm.Mrid)
+		}
+		s.srv.BaseScadaService().SetAlarmTmpRedis(c, mridList, scada_api.EDIT.GetOperation(), scada_api.YX_ALARM.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
+	}
+	return res, err
 }

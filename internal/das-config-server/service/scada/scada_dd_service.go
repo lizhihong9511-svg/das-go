@@ -23,6 +23,10 @@ func NewScadaDdService(srv srv_interface.Service) srv_interface.ScadaDdService {
 	}
 }
 
+func (s scadaDdService) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
+	return s.repo.UpdatePointStation(c, mrid, station)
+}
+
 func (s scadaDdService) Add(context *gin.Context, dd tscadadd.TScadaDd) (bool, error) {
 	res, err := s.repo.Add(context, dd)
 	if err != nil {
@@ -33,6 +37,7 @@ func (s scadaDdService) Add(context *gin.Context, dd tscadadd.TScadaDd) (bool, e
 	}
 	return res, nil
 }
+
 func (s scadaDdService) Update(context *gin.Context, dd tscadadd.TScadaDd) (bool, error) {
 	res, err := s.repo.Update(context, dd)
 	if err != nil {
@@ -49,6 +54,7 @@ func (s scadaDdService) Update(context *gin.Context, dd tscadadd.TScadaDd) (bool
 	}
 	return res, err
 }
+
 func (s scadaDdService) Delete(context *gin.Context, mrid string) (bool, error) {
 	res, err := s.repo.Delete(context, mrid)
 	if err != nil {
@@ -60,6 +66,16 @@ func (s scadaDdService) Delete(context *gin.Context, mrid string) (bool, error) 
 			return false, errors.New("批量修改采集遥信点失败")
 		}
 		s.srv.BaseScadaService().SetStringDelTmpRedis(context, mrid, scada_api.DD.GetKey(), scada_api.TABLE_DD.GetTableName())
+	}
+	return res, nil
+}
+func (s scadaDdService) RemoveBatchByIds(c *gin.Context, list []string) (bool, error) {
+	res, err := s.repo.BatchDelete(c, list)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		s.srv.BaseScadaService().SetDelTmpRedis(c, list, scada_api.DD.GetKey(), scada_api.TABLE_DD.GetTableName())
 	}
 	return res, nil
 }
@@ -100,4 +116,21 @@ func (s scadaDdService) FindByMrid(context *gin.Context, mrid string) (*scada_ap
 }
 func (s scadaDdService) ListByIds(context *gin.Context, list []string) ([]*tscadadd.TScadaDd, error) {
 	return s.repo.ListByIds(context, list)
+}
+func (s scadaDdService) ListLeftJoin(c *gin.Context, mrid string) ([]string, error) {
+	return s.repo.ListLeftJoin(c, mrid)
+}
+func (s scadaDdService) SaveOrUpdateBatch(c *gin.Context, dds []*tscadadd.TScadaDd) (bool, error) {
+	res, err := s.repo.SaveOrUpdateBatch(c, dds)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		list := make([]string, 0)
+		for _, dd := range dds {
+			list = append(list, dd.Mrid)
+		}
+		s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, list, scada_api.ADD.GetOperation(), scada_api.DD.GetKey(), scada_api.TABLE_DD.GetTableName())
+	}
+	return res, nil
 }

@@ -20,6 +20,17 @@ func NewEquipmentTypeRepository(ds *datastore) store.EquipmentTypeRepository {
 	}
 }
 
+func (r *equipmentTypeRepository) GetAllHasPsrtypeId(c *gin.Context) []*tbaseequipmenttype.TBaseEquipmentType {
+	var equipmentTypeList []*tbaseequipmenttype.TBaseEquipmentType
+	query := r.db.WithContext(c).Model(&tbaseequipmenttype.TBaseEquipmentType{})
+	query = query.Where("psrtype_id is not null or psrtype_id != ''")
+	result := query.Find(&equipmentTypeList)
+	if result.Error != nil {
+		return nil
+	}
+	return equipmentTypeList
+}
+
 func (r *equipmentTypeRepository) GetEquipmentTypeIds(ctx *gin.Context, equipmentClass int) ([]*tbaseequipmenttype.TBaseEquipmentType, error) {
 	query := r.db.WithContext(ctx)
 	query = query.Where("equipment_class = ?", equipmentClass)

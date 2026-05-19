@@ -13,7 +13,7 @@ type stationService struct {
 	repo store.StationRepository
 }
 
-func newStationService(srv srv_interface.Service) *stationService {
+func newStationService(srv srv_interface.Service) srv_interface.StationService {
 	return &stationService{
 		repo: srv.Store().StationRepository(),
 	}
@@ -76,14 +76,18 @@ func (s *stationService) BatchCreateOrUpdate(context *gin.Context, stations []tb
 	return res, nil
 }
 
-//func (s *stationService) ListByMridList(context *gin.Context, mrids []string) ([]*tbasestation.TBaseStation, error) {
-//	return s.repo.ListByMridList(context, mrids)
-//}
-
 func (s *stationService) Update(context *gin.Context, t *tbasestation.TBaseStation) (bool, error) {
 	res, err := s.repo.Update(context, t)
 	if err != nil {
 		return false, err
 	}
 	return res, nil
+}
+
+//func (s *stationService) ListByMridList(context *gin.Context, mrids []string) ([]*tbasestation.TBaseStation, error) {
+//	return s.repo.ListByMridList(context, mrids)
+//}
+
+func (s *stationService) GetById(context *gin.Context, mrid string) (*tbasestation.TBaseStation, bool) {
+	return s.repo.GetById(context, mrid)
 }

@@ -46,6 +46,9 @@ func (service *service) AcqStore() store.AcqFactory {
 func (service *service) EquipmentService() srv_interface.EquipmentService {
 	return newEquipmentService(service)
 }
+func (service *service) QueryEquipmentService() srv_interface.QueryEquipmentService {
+	return newQueryEquipmentService(service)
+}
 
 func (service *service) EquipmentTypeService() srv_interface.EquipmentTypeService {
 	return baseType.NewEquipmentTypeService(service)

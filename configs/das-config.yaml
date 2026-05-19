@@ -152,12 +152,18 @@ scheduled-tasks:
   # 创建分表任务
   create-shard-table-job:
     enabled: true
-    cron: "0 23 * * * *"
+    cron: "0 0 23 * * *"
     datasource-name: history    # 使用的数据库实例名称
     table-prefix: record_       # 表名前缀
     start-date: "2024-04-18"    # 建表基准时间
     interval-days: 3            # 每3天一张表
     range-years: 3              # 提前维护3年的表
+
+  # 台区错误信息同步任务
+  radio-area-error-sync-job:
+    enabled: true
+    cron: "0 */1 * * * ?"       # 每1分钟执行一次
+    redis-name: DB0             # 使用的Redis实例名称
 # 发送请求客户端配置
 # 部署到生产环境建议使用**服务名+内部端口**作为地址
 client:

@@ -1,6 +1,7 @@
 package acq
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -28,4 +29,8 @@ func (a acqRtuService) ListExcept12(context *gin.Context, keyword string) ([]tac
 	var idList []string
 	idList = append(idList, "1", "2")
 	return a.repo.ListExcept12(context, idList, keyword)
+}
+
+func (a acqRtuService) GetRTUGroup(context *gin.Context) ([]*acq.AcqGroupDTO, error) {
+	return a.repo.GetRTUGroup(context)
 }

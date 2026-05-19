@@ -20,6 +20,25 @@ func NewEquipmentSmallTypeRepository(ds *datastore) store.EquipmentSmallTypeRepo
 	return &equipmentSmallTypeRepository{db: ds.db}
 }
 
+func (r *equipmentSmallTypeRepository) GetOneByAliasName(c *gin.Context, s string) (*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error) {
+	var equipmentSmallType *tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+	result := r.db.WithContext(c).Where("alias_name = ?", s).First(&equipmentSmallType)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return equipmentSmallType, nil
+}
+
+func (r *equipmentSmallTypeRepository) GetAllHasPsrtypeId(c *gin.Context) []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype {
+	var equipmentSmallTypeList []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+	result := r.db.WithContext(c).Where("psrtype_id is not null or psrtype_id != ''")
+	result = result.Find(&equipmentSmallTypeList)
+	if result.Error != nil {
+		return nil
+	}
+	return equipmentSmallTypeList
+}
+
 func (r *equipmentSmallTypeRepository) GetEquipmentSmallTypeIdsByAliasName(ctx *gin.Context, aliasName []string) ([]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error) {
 	var result []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
 	return result, r.db.WithContext(ctx).Where("alias_name IN ?", aliasName).Find(&result).Error

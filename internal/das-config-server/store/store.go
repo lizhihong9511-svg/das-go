@@ -12,6 +12,7 @@ type Factory interface {
 	GetGORMDB() *gorm.DB
 	WithTransaction(func(Factory) error) error
 	EquipmentRepository() EquipmentRepository
+	VoltageBaseRepository() VoltageBaseRepository
 	EquipmentTypeRepository() EquipmentTypeRepository
 	StationRepository() StationRepository
 	RegionRepository() RegionRepository

@@ -75,6 +75,15 @@ func (ds *datastore) AcqSetRepository() store.AcqSetRepository {
 func (ds *datastore) AcqDdRepository() store.AcqDdRepository {
 	return NewAcqDdRepository(ds)
 }
+func (ds *datastore) AcqNodeRepository() store.AcqNodeRepository {
+	return NewAcqNodeRepository(ds)
+}
+func (ds *datastore) AcqProtocolRepository() store.AcqProtocolRepository {
+	return NewAcqProtocolRepository(ds)
+}
+func (ds *datastore) AcqCchRepository() store.AcqCchRepository {
+	return NewAcqCchRepository(ds)
+}
 
 func (ds *datastore) AcqRtuRepository() store.AcqRtuRepository {
 	return NewAcqRtuRepository(ds)

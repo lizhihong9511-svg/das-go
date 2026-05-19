@@ -24,6 +24,25 @@ func NewScadaYcService(srv srv_interface.Service) srv_interface.ScadaYcService {
 	}
 }
 
+func (s *scadaYcService) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
+	res, err := s.repo.UpdatePointStation(c, mrid, station)
+	if err != nil {
+		return false, err
+	}
+	return res, err
+}
+
+func (s *scadaYcService) RemoveBatchByIds(c *gin.Context, list []string) (bool, error) {
+	res, err := s.repo.BatchDelete(c, list)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		s.srv.BaseScadaService().SetDelTmpRedis(c, list, scada_api.YC.GetKey(), scada_api.TABLE_YC.GetTableName())
+	}
+	return res, nil
+}
+
 func (s *scadaYcService) Add(context *gin.Context, yc tscadayc.TScadaYc) (bool, error) {
 	res, err := s.repo.Add(context, yc)
 	if err != nil {
@@ -222,9 +241,27 @@ func (s *scadaYcService) FindByMridLists(context *gin.Context, mrids string) ([]
 	mridList := strings.Split(mrids, ",")
 	return s.repo.FindByMridLists(context, mridList)
 }
+
 func (s *scadaYcService) GetOneById(context *gin.Context, mrid string) (*tscadayc.TScadaYc, error) {
 	return s.repo.GetOneById(context, mrid)
 }
 func (s *scadaYcService) ListByIds(context *gin.Context, list []string) ([]*tscadayc.TScadaYc, error) {
 	return s.repo.FindByMridLists(context, list)
+}
+func (s *scadaYcService) ListLeftJoin(c *gin.Context, mrid string) ([]string, error) {
+	return s.repo.ListLeftJoin(c, mrid)
+}
+func (s *scadaYcService) SaveOrUpdateBatch(c *gin.Context, ycs []*tscadayc.TScadaYc) (bool, error) {
+	res, err := s.repo.SaveOrUpdateBatch(c, ycs)
+	if err != nil {
+		return false, err
+	}
+	if res {
+		list := make([]string, len(ycs))
+		for i, yc := range ycs {
+			list[i] = yc.Mrid
+		}
+		s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, list, scada_api.ADD.GetOperation(), scada_api.YC.GetKey(), scada_api.TABLE_YC.GetTableName())
+	}
+	return res, nil
 }

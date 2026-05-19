@@ -67,8 +67,15 @@ func (s scadaYxAlarmRepository) SaveBatch(c *gin.Context, list []*tscadayxalarm.
 }
 
 func (s scadaYxAlarmRepository) DeleteByMrids(c *gin.Context, mrids []string) (bool, error) {
-	//TODO implement me
-	panic("implement me")
+	if len(mrids) == 0 {
+		return true, nil
+	}
+	if err := s.db.WithContext(c).Model(&tscadayxalarm.TScadaYxAlarm{}).
+		Where("mrid IN ?", mrids).
+		Delete(&tscadayxalarm.TScadaYxAlarm{}).Error; err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s scadaYxAlarmRepository) DeleteByMrid(c *gin.Context, mrids string) (bool, error) {
@@ -117,4 +124,46 @@ func (s scadaYxAlarmRepository) GetById(c *gin.Context, mrids string) (*tscadayx
 		return nil, err
 	}
 	return &result, nil
+}
+func (s scadaYxAlarmRepository) SaveOrUpdateBatch(c *gin.Context, list []*tscadayxalarm.TScadaYxAlarm) (bool, error) {
+	if len(list) == 0 {
+		return true, nil
+	}
+
+	tx := s.db.WithContext(c).Begin()
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
+	for _, item := range list {
+		var existing tscadayxalarm.TScadaYxAlarm
+		result := tx.Where("mrid = ?", item.Mrid).First(&existing)
+
+		if result.Error != nil {
+			if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+				// Record doesn't exist, create new
+				if err := tx.Create(item).Error; err != nil {
+					tx.Rollback()
+					return false, err
+				}
+			} else {
+				// Other error occurred
+				tx.Rollback()
+				return false, result.Error
+			}
+		} else {
+			// Record exists, update it
+			if err := tx.Model(&existing).Updates(item).Error; err != nil {
+				tx.Rollback()
+				return false, err
+			}
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return false, err
+	}
+	return true, nil
 }

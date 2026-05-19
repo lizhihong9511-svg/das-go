@@ -23,6 +23,24 @@ func NewRegionRepository(ds *datastore) store.RegionRepository {
 	}
 }
 
+func (r *regionRepository) GetByName(c *gin.Context, name string) (*tbaseregion.TBaseRegion, error) {
+	var regionRes tbaseregion.TBaseRegion
+	result := r.db.WithContext(c).Where("name = ?", name).First(&regionRes)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return &regionRes, nil
+}
+
+func (r *regionRepository) GetAllMrid(c *gin.Context) []*string {
+	var mrids []*string
+	result := r.db.WithContext(c).Model(&tbaseregion.TBaseRegion{}).Pluck("mrid", &mrids)
+	if result.Error != nil {
+		return nil
+	}
+	return mrids
+}
+
 func (r *regionRepository) Add(context *gin.Context, t *tbaseregion.TBaseRegion) (bool, error) {
 	result := r.db.WithContext(context).Create(t)
 	if result.Error != nil {
