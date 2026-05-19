@@ -704,3 +704,34 @@ func HMGetAll(ctx context.Context, client *redis.Client, key string) map[string]
 
 	return result
 }
+
+// HSetPipelined hash的管道的set方法
+func HSetPipelined(ctx context.Context, redisClient *redis.Client, mapData map[string]map[string]string) error {
+	if len(mapData) == 0 {
+		return nil
+	}
+
+	// 使用pipeline进行批量操作
+	pipe := redisClient.Pipeline()
+
+	for key, val := range mapData {
+		if len(val) > 0 {
+			hashes := make(map[string]interface{})
+			for hashKey, hashVal := range val {
+				hashes[hashKey] = hashVal
+			}
+
+			if len(hashes) > 0 {
+				pipe.HMSet(ctx, key, hashes)
+			}
+		}
+	}
+
+	// 执行管道中的所有命令
+	_, err := pipe.Exec(ctx)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}

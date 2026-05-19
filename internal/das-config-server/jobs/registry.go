@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/jobs/dataquery_task"
 
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
@@ -98,6 +99,61 @@ func init() {
 		},
 		Factory: BuildRadioAreaErrorSyncJob,
 	})
+	// *********************DataQuery 通用查询服务相关定时任务***********************
+	/**
+	 * 任务 1：每天 00:00 执行，将当日数据累加到周数据
+	 * 增加月数据，孝感只有日和累计，周和月都需要计算
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "photovoltaic_AggregateDailyDataToWeekly",
+		DefaultCron:       "0 58 23 * * ?",
+		AllowCronOverride: true,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return c.RadioAreaErrorSyncJob.BaseJobConfig
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewPhotovoltaicTask(svc)
+			return FuncJob(func() {
+				t.AggregateDailyDataToWeekly()
+			}), nil
+		},
+	})
+	/**
+	 * 任务 2：每周一 00:00 清空周数据
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "photovoltaic_ClearWeeklyData",
+		DefaultCron:       "0 0 0 ? * MON",
+		AllowCronOverride: true,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return c.RadioAreaErrorSyncJob.BaseJobConfig
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewPhotovoltaicTask(svc)
+			return FuncJob(func() {
+				t.ClearWeeklyData()
+			}), nil
+		},
+	})
+	/**
+	 * 每月 00:00 执行的定时任务（每月 1 号 00:00）
+	 * 清空月数据
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "photovoltaic_MonthlyTask",
+		DefaultCron:       "0 0 0 1 * ?",
+		AllowCronOverride: true,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return c.RadioAreaErrorSyncJob.BaseJobConfig
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewPhotovoltaicTask(svc)
+			return FuncJob(func() {
+				t.ClearWeeklyData()
+			}), nil
+		},
+	})
+	// *********************DataQuery 通用查询服务相关定时任务***********************
 }
 
 // BuildClearDataJob 构建清理数据任务

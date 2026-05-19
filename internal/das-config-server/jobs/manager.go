@@ -5,7 +5,14 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/robfig/cron/v3"
+	"time"
 )
+
+type FuncJob func()
+
+func (f FuncJob) Run() {
+	f()
+}
 
 // Manager 定时任务管理器（参考 das-dispatch-server）
 type Manager struct {
@@ -98,7 +105,17 @@ func (m *Manager) Start() {
 		}
 
 		// 注册到 cron 调度器
-		entryID, err := m.cron.AddJob(finalCron, job)
+		entryID, err := m.cron.AddJob(finalCron, FuncJob(func() {
+			start := time.Now()
+			defer func() {
+				duration := time.Since(start)
+				log.Debugf("%s 执行完成，耗时: %v", def.Name, duration)
+				if r := recover(); r != nil {
+					log.Errorf("%s 执行异常: %v", def.Name, r)
+				}
+			}()
+			job.Run()
+		}))
 		if err != nil {
 			log.Errorf("注册任务 %s 失败: %v", def.Name, err)
 			continue

@@ -3,8 +3,6 @@ package jobs
 import (
 	"context"
 	"encoding/json"
-	"time"
-
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
@@ -41,15 +39,6 @@ func NewRejectedTaskRetryJob(
 // Run 执行定时任务
 // 对应Java: @Scheduled(fixedRate = 10000) - 每10秒执行一次
 func (j *RejectedTaskRetryJob) Run() {
-	start := time.Now()
-	defer func() {
-		duration := time.Since(start)
-		log.Debugf("rejected-task-retry-job 执行完成，耗时: %v", duration)
-		if r := recover(); r != nil {
-			log.Errorf("rejected-task-retry-job 执行异常: %v", r)
-		}
-	}()
-
 	log.Info("开始执行被拒绝任务重试定时任务")
 
 	// 1. 从Redis中取出所有被拒绝的任务（一次取100条，避免阻塞）
