@@ -109,7 +109,7 @@ func (s *StorageTask) initTask(ctx context.Context) {
 	log.Infof("定时任务初始化完成，共注册 %d 个任务", len(s.cronScheduler.Entries()))
 }
 
-// restartTask 重启任务（对应 Java restartTask）
+// restartTask 重启任务
 func (s *StorageTask) restartTask(ctx context.Context) error {
 	log.Info("重启存储任务")
 
@@ -152,6 +152,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 		return
 	}
 
+	taskStart := time.Now()
 	log.Infof("开始执行存储任务: code=%s, saveTime=%s, 数据量=%d", code, saveTime, len(cfgList))
 
 	// 统一时间戳（Java 逻辑）
@@ -166,8 +167,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	}
 
 	// 收集记录并分批存储
-	const batchSize = 2048 // 每批2048条
-	var records []t_record.TRecord
+	const batchSize = 4096 // 每批4096
 
 	// 按批次处理
 	mridList := make([]string, 0, len(cfgList))
@@ -186,6 +186,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 		}
 
 		batchMrids := mridList[i:end]
+		records := make([]t_record.TRecord, 0, len(batchMrids))
 
 		// 使用Pipeline批量读取Redis
 		pipe := s.redisClient.Pipeline()
@@ -256,9 +257,11 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 			} else {
 				log.Infof("成功存储到表 %s: %d 条记录", tableName, len(records))
 			}
-			records = records[:0] // 清空切片，复用内存
 		}
 	}
+
+	totalDuration := time.Since(taskStart)
+	log.Infof("存储任务完成: code=%s, saveTime=%s, 总耗时: %v", code, saveTime, totalDuration)
 }
 
 // setValue 从 Redis 读取实时值（对应 Java setValue）
@@ -369,18 +372,21 @@ func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records
 		return nil
 	}
 
+	insertStart := time.Now()
+
 	// 获取数据库实例
 	gormDB, err := datasource.GetDataSourceManager().GetInstance(s.dbDatasourceName)
 	if err != nil {
 		return fmt.Errorf("获取数据库实例 [%s] 失败: %w", s.dbDatasourceName, err)
 	}
 
-	// 批量插入
-	// 使用 Create 批量插入，GORM 会自动优化为单条 INSERT 语句
-	if err := gormDB.Table(tableName).Create(&records).Error; err != nil {
+	// 批量插入（分批避免达梦参数超限）
+	// 每批300条
+	if err := gormDB.Table(tableName).CreateInBatches(&records, 300).Error; err != nil {
 		return fmt.Errorf("批量插入到表 %s 失败: %w", tableName, err)
 	}
 
-	log.Infof("批量插入 %d 条记录到表 %s 成功", len(records), tableName)
+	insertDuration := time.Since(insertStart)
+	log.Infof("批量插入 %d 条记录到表 %s 成功，耗时: %v", len(records), tableName, insertDuration)
 	return nil
 }
