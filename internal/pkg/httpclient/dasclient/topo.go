@@ -70,7 +70,7 @@ func (c *dasGraphClient) QueryOutputSwitchByFeederId(feederId string) (*api.Node
 }
 
 func (c *dasGraphClient) QueryAllOutputSwitchBusbarSectionPairMap() (*api.OutputSwitchBusbarSectionPair, error) {
-	fullURL := fmt.Sprintf("%s/fault/QueryAllOutputSwitchBusbarSectionPairMap", c.addr)
+	fullURL := fmt.Sprintf("%s/fault/queryAllOutputSwitchBusbarSectionPairMap", c.addr)
 	req, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, err

@@ -117,31 +117,31 @@ type RadioAreaInfo struct {
 // PowerLineInfo 馈线状态数据展示
 type PowerLineInfo struct {
 	// StationMrid 变电站mrid
-	StationMrid string `json:"stationMrid"`
+	StationMrid *string `json:"stationMrid" gorm:"column:station_mrid"`
 
 	// StationName 变电站名
-	StationName string `json:"stationName"`
+	StationName *string `json:"stationName" gorm:"column:station_name"`
 
 	// FeederMrid 馈线mrid
-	FeederMrid string `json:"feederMrid"`
+	FeederMrid *string `json:"feederMrid" gorm:"column:feeder_mrid"`
 
 	// FeederName 馈线名
-	FeederName string `json:"feederName"`
+	FeederName *string `json:"feederName" gorm:"column:feeder_name"`
 
 	// FeederStatus 馈线状态
-	FeederStatus string `json:"feederStatus"`
+	FeederStatus *string `json:"feederStatus" gorm:"column:feeder_status"`
 
 	// SubregionName 供区名
-	SubregionName string `json:"subregionName"`
+	SubregionName *string `json:"subregionName" gorm:"column:subregion_name"`
 
 	// SubregionMrid 供区mrid
-	SubregionMrid string `json:"subregionMrid"`
+	SubregionMrid *string `json:"subregionMrid" gorm:"column:subregion_mrid"`
 
 	// GraphId 图形id
-	GraphId string `json:"graphId"`
+	GraphId *string `json:"graphId" gorm:"column:graph_id"`
 
 	// Time 时间
-	Time int64 `json:"time"`
+	Time *int64 `json:"time" gorm:"column:time"`
 }
 
 // OffPowerUserInfo 停电用户详情数据展示
@@ -177,34 +177,34 @@ type OffPowerUserInfo struct {
 // UnQualifiedInfo 不合格馈线状态数据展示
 type UnQualifiedInfo struct {
 	// FeederMrid 馈线mrid
-	FeederMrid string `json:"feederMrid"`
+	FeederMrid *string `json:"feederMrid" gorm:"column:feeder_mrid"`
 
 	// FeederName 馈线名
-	FeederName string `json:"feederName"`
+	FeederName *string `json:"feederName" gorm:"column:feeder_name"`
 
 	// StationMrid 变电站mrid
-	StationMrid string `json:"stationMrid"`
+	StationMrid *string `json:"stationMrid" gorm:"column:station_mrid"`
 
 	// StationName 变电站名
-	StationName string `json:"stationName"`
+	StationName *string `json:"stationName" gorm:"column:station_name"`
 
 	// RadioAreaMrid 台区mrid
-	RadioAreaMrid string `json:"radioAreaMrid"`
+	RadioAreaMrid *string `json:"radioAreaMrid" gorm:"column:radio_area_mrid"`
 
 	// RadioAreaName 台区名
-	RadioAreaName string `json:"radioAreaName"`
+	RadioAreaName *string `json:"radioAreaName" gorm:"column:radio_area_name"`
 
 	// EquipmentMrid 设备mrid
-	EquipmentMrid string `json:"equipmentMrid"`
+	EquipmentMrid *string `json:"equipmentMrid" gorm:"column:equipment_mrid"`
 
 	// EquipmentName 设备名
-	EquipmentName string `json:"equipmentName"`
+	EquipmentName *string `json:"equipmentName" gorm:"column:equipment_name"`
 
 	// Voltage 电压
-	Voltage float64 `json:"voltage"`
+	Voltage *float64 `json:"voltage" gorm:"column:voltage"`
 
 	// Time 时间
-	Time int64 `json:"time"`
+	Time *int64 `json:"time" gorm:"column:time"`
 }
 
 // QualifiedInfoVO 合格率以及详情数据VO对象

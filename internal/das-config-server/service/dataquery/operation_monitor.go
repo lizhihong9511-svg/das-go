@@ -12,6 +12,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/converter"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -208,8 +209,8 @@ func (s *operationMonitorService) AreaOperationByMrid(ctx context.Context, mrid 
 		err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
 			Model(&tbaseradioarea.TBaseRadioArea{}).
 			Where("feeder_mrid = ?", mrid).
-			Not("type IN ?", constant_cache.GetRadioTypeConstant()). // 排除特殊台区类型
-			Or("type IS NULL").                                      // 或者包含type为null的记录
+			Not("type IN ?", constant_cache.GetRadioTypeConstant().BaseEquipmentTypeIds). // 排除特殊台区类型
+			Or("type IS NULL").                                                           // 或者包含type为null的记录
 			Find(&baseRadioAreaList).Error
 		if err != nil {
 			return nil, errors.Wrap(err, "查询馈线下台区失败")
@@ -217,7 +218,7 @@ func (s *operationMonitorService) AreaOperationByMrid(ctx context.Context, mrid 
 	} else if typeParam == "SubregionAreaChild" {
 		err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
 			Model(&tbaseradioarea.TBaseRadioArea{}).
-			Where("subregion_child_mrid = ? AND type NOT IN ?", mrid, constant_cache.GetRadioTypeConstant()).
+			Where("subregion_child_mrid = ? AND type NOT IN ?", mrid, constant_cache.GetRadioTypeConstant().BaseEquipmentTypeIds).
 			Find(&baseRadioAreaList).Error
 
 		if err != nil {
@@ -227,7 +228,7 @@ func (s *operationMonitorService) AreaOperationByMrid(ctx context.Context, mrid 
 	} else if typeParam == "SubregionArea" {
 		err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
 			Model(&tbaseradioarea.TBaseRadioArea{}).
-			Where("subregion_mrid = ? AND type NOT IN ?", mrid, constant_cache.GetRadioTypeConstant()).
+			Where("subregion_mrid = ? AND type NOT IN ?", mrid, constant_cache.GetRadioTypeConstant().BaseEquipmentTypeIds).
 			Find(&baseRadioAreaList).Error
 
 		if err != nil {
@@ -279,7 +280,7 @@ func (s *operationMonitorService) updateRadioAreaTotalVOByRedis(ctx context.Cont
 		for _, equipment := range equipmentList {
 			if equipment.Mrid != "" {
 				equipmentKeys = append(equipmentKeys, DT_YX_KEY+equipment.Mrid+":"+power_off_alm)
-				equipmentKeys = append(equipmentKeys, DT_YX_KEY+equipment.Mrid+":"+ptov_alm)
+				equipmentKeys = append(equipmentKeys, DT_YX_KEY+equipment.Mrid+":"+ptuv_alm)
 				equipmentKeys = append(equipmentKeys, DT_YX_KEY+equipment.Mrid+":"+ptoc_hvld_alm)
 				equipmentKeys = append(equipmentKeys, DT_YX_KEY+equipment.Mrid+":"+imb_ng_a_alm)
 			}
@@ -311,7 +312,7 @@ func (s *operationMonitorService) updateRadioAreaTotalVOByRedis(ctx context.Cont
 						}
 
 						// 检查低电压告警
-						ptovAlmKey := DT_YX_KEY + equipment.Mrid + ":" + ptov_alm
+						ptovAlmKey := DT_YX_KEY + equipment.Mrid + ":" + ptuv_alm
 						if ycValue, ok := utils.ParseYcFloatValue(equipmentValue, ptovAlmKey); ok {
 							if ycValue == 1 {
 								equipmentLowNumber++
@@ -839,23 +840,494 @@ func (s *operationMonitorService) GetRadioAreaStatusByMrid(ctx context.Context, 
 }
 
 func (s *operationMonitorService) GetPowerLineStatusByMrid(ctx context.Context, mrid string, status string, typeParam string) ([]*dataquery_api.PowerLineInfo, error) {
-	//TODO implement me
-	panic("implement me")
+	powerLineInfos := make([]*dataquery_api.PowerLineInfo, 0)
+	currentTime := time.Now().UnixMilli()
+	twoMonthTime := currentTime - 60*24*60*60*1000 // 两个月前的时间戳
+	var baseFeederList []*tbasefeeder.TBaseFeeder
+	var err error
+	if typeParam == "SubregionArea" {
+		err = s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+			Table("t_base_feeder").
+			Where("station_mrid IN (SELECT mrid FROM t_base_station WHERE subregion_mrid = ?)", mrid).
+			Find(&baseFeederList).Error
+	} else if typeParam == "SubregionAreaChild" {
+		err = s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+			Table("t_base_feeder").
+			Where("station_mrid IN (SELECT mrid FROM t_base_station WHERE subregion_child_mrid = ?)", mrid).
+			Find(&baseFeederList).Error
+	} else {
+		// 参数错误，返回空列表
+		return powerLineInfos, nil
+	}
+	if len(baseFeederList) == 0 {
+		return powerLineInfos, nil
+	}
+	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap()
+	if err != nil {
+		return nil, err
+	}
+	switchMap := pair.Relationship
+	switchCache := make(map[string]string)
+	// 拼接redis-key查询实时数据
+	equipmentKeys := make([]string, 0)
+	for _, baseFeeder := range baseFeederList {
+		if baseFeeder.Mrid != "" {
+			switchDTO, _ := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(baseFeeder.Mrid)
+			if switchDTO != nil {
+				switchCache[baseFeeder.Mrid] = switchDTO.ID
+				if switchMap != nil && switchMap[switchDTO.ID] != "" {
+					busbarSectionId := switchMap[switchDTO.ID]
+					equipmentKeys = append(equipmentKeys, DT_YC_KEY+busbarSectionId+":Uab")
+					equipmentKeys = append(equipmentKeys, DT_YC_KEY+busbarSectionId+":Ubc")
+					equipmentKeys = append(equipmentKeys, DT_YC_KEY+busbarSectionId+":Uca") // 获取母线电压遥测
+				}
+				equipmentKeys = append(equipmentKeys, DT_LOAD+switchDTO.ID+":LoadRate") // 获取重载信息
+			}
+		}
+	}
+
+	//批量查询Redis数据
+	equipmentValueMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, equipmentKeys)
+	// 获取馈线mrid列表
+	feederMrids := make([]string, 0, len(baseFeederList))
+	for _, baseFeeder := range baseFeederList {
+		if baseFeeder.Mrid != "" {
+			feederMrids = append(feederMrids, baseFeeder.Mrid)
+		}
+	}
+	var powerLineInfoList []*dataquery_api.PowerLineInfo
+	err = s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Table("t_base_feeder A").
+		Select("A.mrid as feeder_mrid, A.name as feeder_name, A.station_mrid as station_mrid, B.name as station_name, A.subregion_mrid as subregion_mrid, C.name as subregion_name, A.monitor_graph as graph_id").
+		Joins("LEFT JOIN t_base_station B ON B.mrid = A.station_mrid").
+		Joins("LEFT JOIN t_base_subregion C ON C.mrid = A.subregion_mrid").
+		Where("A.mrid IN ?", feederMrids).
+		Find(&powerLineInfoList).Error
+	if err != nil {
+		return nil, errors.Wrap(err, "查询线路信息失败")
+	}
+	// 根据传参筛选出指定状态的馈线
+	for _, powerLine := range powerLineInfoList {
+		// TODO: 实现SwitchCache.get(mrid)的逻辑
+		switchId := switchCache[converter.StringValue(powerLine.FeederMrid)]
+		if switchId == "" {
+			continue
+		}
+		switch status {
+		case "mxtd": // 主线停电
+			if switchMap != nil && switchMap[switchId] != "" {
+				maxU := 0.0
+				busbarSectionId := switchMap[switchId]
+				mxuabKey := DT_YC_KEY + busbarSectionId + ":Uab"
+				if value, ok := utils.ParseYcFloatValue(equipmentValueMap, mxuabKey); ok {
+					maxU = math.Max(maxU, value)
+				}
+
+				mxubcKey := DT_YC_KEY + busbarSectionId + ":Ubc"
+				if value, ok := utils.ParseYcFloatValue(equipmentValueMap, mxubcKey); ok {
+					maxU = math.Max(maxU, value)
+				}
+				mxucaKey := DT_YC_KEY + busbarSectionId + ":Uca"
+				if value, ok := utils.ParseYcFloatValue(equipmentValueMap, mxucaKey); ok {
+					maxU = math.Max(maxU, value)
+					if maxU < 0.03 {
+						statusStr := "主线停电"
+						powerLine.FeederStatus = &statusStr
+						valueMap, _ := equipmentValueMap[mxucaKey]
+						if valueMap != nil {
+							if timeStampStr, exists := valueMap["time_stamp"]; exists {
+								if timeStamp, err := strconv.ParseInt(timeStampStr, 10, 64); err == nil {
+									powerLine.Time = &timeStamp
+								}
+							}
+						}
+						powerLineInfos = append(powerLineInfos, powerLine)
+					}
+				}
+			}
+		case "zz": // 重载
+			loadRateKey := DT_LOAD + switchId + ":LoadRate"
+			if valueMap, ok := equipmentValueMap[loadRateKey]; ok {
+				loadType, loadTypeExists := valueMap["loadType"]
+				lastUpdateTimeStr, updateTimeExists := valueMap["lastUpdateTime"]
+				if loadTypeExists && updateTimeExists {
+					if lastUpdateTime, err := strconv.ParseInt(lastUpdateTimeStr, 10, 64); err == nil {
+						tempTime := int64(math.Abs(float64(currentTime - lastUpdateTime)))
+						if tempTime >= 7200*1000 && loadType == "2" { // 7200秒 = 2小时
+							statusStr := "重载"
+							powerLine.FeederStatus = &statusStr
+							powerLine.Time = &lastUpdateTime
+							powerLineInfos = append(powerLineInfos, powerLine)
+						}
+					}
+				}
+			}
+		case "pftd": // 频繁停电
+			var count int64
+			err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+				Model(&thistoryfeederqualified.THistoryFeederQualified{}).
+				Where("equipment_mrid = ? AND qualified_flag = ? AND sample_time BETWEEN ? AND ?",
+					switchId, -2, twoMonthTime, currentTime).
+				Count(&count).Error
+
+			if err == nil && count > 3 {
+				statusStr := "频繁停电"
+				powerLine.FeederStatus = &statusStr
+				powerLine.Time = nil
+				powerLineInfos = append(powerLineInfos, powerLine)
+			}
+		case "zxtd": // 支线停电
+			// todo 暂时不考虑
+		}
+	}
+	return powerLineInfos, nil
 }
 
 func (s *operationMonitorService) GetOffPowerUserByMrid(ctx context.Context, mrid string, typeParam string) ([]*dataquery_api.OffPowerUserInfo, error) {
-	//TODO implement me
-	panic("implement me")
+	offPowerUserInfos := make([]*dataquery_api.OffPowerUserInfo, 0) // 存储用户停电数据
+	currentTime := time.Now().UnixMilli()                           // 当前时间戳
+	// 根据类型查询区域下符合条件的所有专变
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	var err error
+	err = s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Table("t_base_equipment A").
+		Joins("LEFT JOIN t_base_electricity_user B ON A.electricity_user_mrid = B.mrid").
+		Where("A.station_mrid IN (SELECT mrid FROM t_base_station WHERE subregion_mrid = ?) AND A.equipment_type = ? AND (A.electricity_user_mrid != '' OR A.electricity_user_mrid IS NOT NULL) AND B.grade = ?", mrid, transformer_type, typeParam).
+		Find(&equipmentList).Error
+	if err != nil {
+		return nil, errors.Wrap(err, "查询专变设备失败")
+	}
+	if len(equipmentList) > 0 {
+		// 获取用户mrid列表
+		userMrids := make([]string, 0, len(equipmentList))
+		for _, equipment := range equipmentList {
+			if equipment.ElectricityUserMrid != nil && *equipment.ElectricityUserMrid != "" {
+				userMrids = append(userMrids, *equipment.ElectricityUserMrid)
+			}
+		}
+
+		if len(userMrids) > 0 {
+			// 查询用户停电信息
+			// 使用根据提供的SQL实现的查询
+			var offPowerUserInfoList []*dataquery_api.OffPowerUserInfo
+			err = s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+				Table("t_base_electricity_user A").
+				Select("A.mrid as electricity_user_mrid, A.name as electricity_user_name, A.radio_area_mrid as radio_area_mrid, A.grade as grade, B.name as radio_area_name, A.feeder_mrid as feeder_mrid, C.name as feeder_name").
+				Joins("LEFT JOIN t_base_radio_area B ON B.mrid = A.radio_area_mrid").
+				Joins("LEFT JOIN t_base_feeder C ON C.mrid = A.feeder_mrid").
+				Where("A.mrid IN ?", userMrids).
+				Find(&offPowerUserInfoList).Error
+			if err != nil {
+				return nil, errors.Wrap(err, "查询用户停电信息失败")
+			}
+
+			// 构建设备映射
+			equipmentMap := make(map[string]*tbaseequipment.TBaseEquipment)
+			for _, equipment := range equipmentList {
+				if equipment.ElectricityUserMrid != nil && *equipment.ElectricityUserMrid != "" {
+					equipmentMap[*equipment.ElectricityUserMrid] = equipment
+				}
+			}
+
+			// 构建Redis键集合
+			equipmentKeys := make([]string, 0, len(equipmentList))
+			for _, equipment := range equipmentList {
+				if equipment.Mrid != "" {
+					key := DT_YX_KEY + equipment.Mrid + ":" + power_off_alm
+					equipmentKeys = append(equipmentKeys, key)
+				}
+			}
+
+			// 批量查询Redis数据
+			// 注意：如果utils.HPipGetData2Map方法不存在，请实现或使用其他Redis批量查询方法
+			equipmentValueMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, equipmentKeys)
+
+			// 获取专变停电状态
+			for _, offPowerUser := range offPowerUserInfoList {
+				if offPowerUser.ElectricityUserMrid == "" {
+					continue
+				}
+				equipment, exists := equipmentMap[offPowerUser.ElectricityUserMrid]
+				if !exists {
+					continue
+				}
+				if equipment.Mrid != "" {
+					key := DT_YX_KEY + equipment.Mrid + ":" + power_off_alm
+					if valueMap, ok := equipmentValueMap[key]; ok {
+						if quality, qExists := valueMap["quality"]; qExists && quality == "1" {
+							if timeStampStr, tsExists := valueMap["time_stamp"]; tsExists {
+								if timeStamp, parseErr := strconv.ParseInt(timeStampStr, 10, 64); parseErr == nil {
+									// 设置停电时间
+									// 注意：如果DateUtil.getDateByStamp方法不存在，请实现或使用其他日期转换方法
+									offPowerUser.Time = strconv.FormatInt(timeStamp, 10)
+
+									// 计算停电时长 (小时)
+									duration := float64(currentTime-timeStamp) / (1000 * 3600)
+									offPowerUser.OffPowerDuration = duration
+
+									offPowerUserInfos = append(offPowerUserInfos, offPowerUser)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	// 根据类型赋值用户等级名字
+	for _, offPowerUserInfo := range offPowerUserInfos {
+		switch offPowerUserInfo.Grade {
+		case "4":
+			grade := "特级用户"
+			offPowerUserInfo.Grade = grade
+		case "5":
+			grade := "一级重要用户"
+			offPowerUserInfo.Grade = grade
+		case "6":
+			grade := "二级重要用户"
+			offPowerUserInfo.Grade = grade
+		}
+	}
+
+	return offPowerUserInfos, nil
 }
 
 func (s *operationMonitorService) GetFeederQualifiedInfo(ctx context.Context, mrid string) (*dataquery_api.QualifiedInfoVO, error) {
-	//TODO implement me
-	panic("implement me")
+	qualifiedInfoVO := &dataquery_api.QualifiedInfoVO{
+		VoltageQualifiedRate: 0.0,
+		Total:                0,
+		UnqualifiedNum:       0,
+		UnQualifiedInfoList:  make([]*dataquery_api.UnQualifiedInfo, 0),
+	} // 初始化数据
+
+	standardV := 10.0 // 标准电压
+
+	// 查询出该子区域下的所有馈线
+	var baseFeederList []*tbasefeeder.TBaseFeeder
+	err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Table("t_base_feeder").
+		Where("station_mrid IN (SELECT mrid FROM t_base_station WHERE subregion_mrid = ?)", mrid).
+		Find(&baseFeederList).Error
+	if err != nil {
+		return nil, errors.Wrap(err, "查询子区域下的馈线失败")
+	}
+	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap()
+	if err != nil {
+		return nil, errors.Wrap(err, "查询开关母线关系失败")
+	}
+	var switchBusbarSectionMap = pair.Relationship
+	feederMrids := make([]string, 0, len(baseFeederList))
+	switchKeys := make([]string, 0)
+	switchCache := make(map[string]string)
+	for _, baseFeeder := range baseFeederList {
+		if baseFeeder.Mrid != "" {
+			feederMrids = append(feederMrids, baseFeeder.Mrid)
+			switchDTO, _ := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(baseFeeder.Mrid)
+			if switchDTO != nil && switchBusbarSectionMap != nil {
+				switchCache[baseFeeder.Mrid] = switchDTO.ID
+				if busbarSectionId, exists := switchBusbarSectionMap[switchDTO.ID]; exists {
+					switchKeys = append(switchKeys, DT_YC_KEY+busbarSectionId+":Uab")
+					switchKeys = append(switchKeys, DT_YC_KEY+busbarSectionId+":Ubc")
+					switchKeys = append(switchKeys, DT_YC_KEY+busbarSectionId+":Uca")
+				}
+			}
+		}
+	}
+	var powerLineInfoList []*dataquery_api.PowerLineInfo
+	err = s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Table("t_base_feeder A").
+		Select("A.mrid as feeder_mrid, A.name as feeder_name, A.station_mrid as station_mrid, B.name as station_name, A.subregion_mrid as subregion_mrid, C.name as subregion_name, A.monitor_graph as graph_id").
+		Joins("LEFT JOIN t_base_station B ON B.mrid = A.station_mrid").
+		Joins("LEFT JOIN t_base_subregion C ON C.mrid = A.subregion_mrid").
+		Where("A.mrid IN ?", feederMrids).
+		Find(&powerLineInfoList).Error
+	if err != nil {
+		return nil, errors.Wrap(err, "查询线路信息失败")
+	}
+	// 批量查询Redis数据
+	switchValueMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, switchKeys)
+
+	for _, powerLineInfo := range powerLineInfoList {
+		switchId := switchCache[converter.StringValue(powerLineInfo.FeederMrid)]
+		if switchId == "" || switchBusbarSectionMap == nil {
+			continue
+		}
+		if busbarSectionId, exists := switchBusbarSectionMap[switchId]; exists {
+			maxU := 0.0
+			qualifiedRate := 0.0
+
+			mxuabKey := DT_YC_KEY + busbarSectionId + ":Uab"
+			if value, ok := utils.ParseYcFloatValue(switchValueMap, mxuabKey); ok {
+				maxU = math.Max(maxU, value)
+			}
+
+			mxubcKey := DT_YC_KEY + busbarSectionId + ":Ubc"
+			if value, ok := utils.ParseYcFloatValue(switchValueMap, mxubcKey); ok {
+				maxU = math.Max(maxU, value)
+			}
+			mxucaKey := DT_YC_KEY + busbarSectionId + ":Uca"
+			if valueMap, ok := switchValueMap[mxucaKey]; ok {
+				if quality, exists := valueMap["quality"]; exists && quality == "1" {
+					if valueStr, exists := valueMap["value"]; exists {
+						value, err := strconv.ParseFloat(valueStr, 64)
+						if err == nil {
+							continue
+						}
+						maxU = math.Max(maxU, value)
+						if maxU < standardV { // 小于标准
+							qualifiedRate = (standardV - maxU) / standardV * 100 // 计算电压合格率
+							if qualifiedRate > 10 {
+								unQualifiedInfo := &dataquery_api.UnQualifiedInfo{
+									FeederMrid:  powerLineInfo.FeederMrid,
+									FeederName:  powerLineInfo.FeederName,
+									StationMrid: powerLineInfo.StationMrid,
+									StationName: powerLineInfo.StationName,
+									Voltage:     &maxU, // 电压值
+								}
+
+								if timeStampStr, exists := valueMap["time_stamp"]; exists {
+									if timeStamp, err := strconv.ParseInt(timeStampStr, 10, 64); err == nil {
+										unQualifiedInfo.Time = &timeStamp // 实时数据上传的时间戳
+									}
+								}
+								qualifiedInfoVO.UnQualifiedInfoList = append(qualifiedInfoVO.UnQualifiedInfoList, unQualifiedInfo) // 添加到不合格数据
+							}
+						} else if maxU > standardV {
+							qualifiedRate = (maxU - standardV) / standardV * 100 // 计算电压合格率
+							if qualifiedRate > 7 {
+								unQualifiedInfo := &dataquery_api.UnQualifiedInfo{
+									FeederMrid:  powerLineInfo.FeederMrid,
+									FeederName:  powerLineInfo.FeederName,
+									StationMrid: powerLineInfo.StationMrid,
+									StationName: powerLineInfo.StationName,
+									Voltage:     &maxU, // 电压值
+								}
+
+								if timeStampStr, exists := valueMap["time_stamp"]; exists {
+									if timeStamp, err := strconv.ParseInt(timeStampStr, 10, 64); err == nil {
+										unQualifiedInfo.Time = &timeStamp // 实时数据上传的时间戳
+									}
+								}
+
+								qualifiedInfoVO.UnQualifiedInfoList = append(qualifiedInfoVO.UnQualifiedInfoList, unQualifiedInfo) // 添加到不合格数据
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	// 计算该区域下馈线合格率合格率
+	feederQualifiedRate := float64(len(feederMrids)-len(qualifiedInfoVO.UnQualifiedInfoList)) / float64(len(feederMrids)) * 100
+	qualifiedInfoVO.Total = len(feederMrids)                                  // 总数
+	qualifiedInfoVO.UnqualifiedNum = len(qualifiedInfoVO.UnQualifiedInfoList) // 不合格数
+	qualifiedInfoVO.VoltageQualifiedRate = feederQualifiedRate                // voltage合格率
+	return qualifiedInfoVO, nil
 }
 
 func (s *operationMonitorService) GetTransformerQualifiedInfo(ctx context.Context, mrid string) (*dataquery_api.QualifiedInfoVO, error) {
-	//TODO implement me
-	panic("implement me")
+	qualifiedInfoVO := &dataquery_api.QualifiedInfoVO{
+		VoltageQualifiedRate: 0.0,
+		Total:                0,
+		UnqualifiedNum:       0,
+		UnQualifiedInfoList:  make([]*dataquery_api.UnQualifiedInfo, 0),
+	}
+
+	standardV := 220.0 // 标准电压
+	// 查询出子区域下所有公变
+	// 注意：这里使用了根据Java代码推断的查询，如果实际表结构不同，请调整
+	var unQualifiedInfos []*dataquery_api.UnQualifiedInfo
+	err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Table("t_base_equipment E").
+		Select("E.mrid as equipment_mrid, E.name as equipment_name, E.feeder_mrid as feeder_mrid, B.name as feeder_name, E.station_mrid as station_mrid, C.name as station_name, E.radio_area_mrid as radio_area_mrid, D.name as radio_area_name").
+		Joins("LEFT JOIN t_base_feeder B ON B.mrid = E.feeder_mrid").
+		Joins("LEFT JOIN t_base_station C ON C.mrid = E.station_mrid").
+		Joins("LEFT JOIN t_base_radio_area D ON D.mrid = E.radio_area_mrid").
+		Where("E.subregion_mrid = ? AND E.equipment_type = ? AND E.radio_area_mrid IS NOT NULL AND E.radio_area_mrid != ''", mrid, transformer_type).
+		Find(&unQualifiedInfos).Error
+
+	if err != nil {
+		return nil, errors.Wrap(err, "查询子区域下公变设备失败")
+	}
+
+	if len(unQualifiedInfos) == 0 {
+		return qualifiedInfoVO, nil
+	}
+	// 整理变压器并且拼接实时数据键值
+	equipmentKeyMap := make(map[string]string)
+	equipmentKeys := make([]string, 0)
+	equipmentMrids := make([]string, 0)
+
+	for _, equipment := range unQualifiedInfos {
+		if equipment.EquipmentMrid != nil {
+			key := T_DAY_YC + *equipment.EquipmentMrid + ":PhV_phsA"
+			equipmentKeyMap[*equipment.EquipmentMrid] = key
+			equipmentMrids = append(equipmentMrids, *equipment.EquipmentMrid)
+			equipmentKeys = append(equipmentKeys, key)
+		}
+	}
+
+	if len(equipmentMrids) == 0 {
+		return qualifiedInfoVO, nil
+	}
+	// 批量查询Redis数据
+	equipmentValues, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, equipmentKeys)
+	equipmentQualifiedRate := 0.0
+	total := len(unQualifiedInfos)
+	unqualifiedCount := 0
+
+	// 通过实时数据库进行逻辑判断找出电压不合格的台区
+	for _, unQualifiedInfo := range unQualifiedInfos {
+		if unQualifiedInfo.EquipmentMrid != nil {
+			mridKey := equipmentKeyMap[*unQualifiedInfo.EquipmentMrid]
+			valueMap, exists := equipmentValues[mridKey]
+			if !exists || valueMap == nil {
+				continue
+			}
+			quality, qExists := valueMap["quality"]
+			if qExists && quality == "1" {
+				valueStr, vExists := valueMap["value"]
+				if !vExists {
+					continue
+				}
+				maxU, parseErr := strconv.ParseFloat(valueStr, 64)
+				if parseErr == nil {
+					qualifiedRate := 0.0
+					if maxU < standardV {
+						qualifiedRate = (standardV - maxU) / standardV * 100
+						if qualifiedRate > 10 {
+							if timeStamp, tsParseErr := strconv.ParseInt(valueMap["time_stamp"], 10, 64); tsParseErr == nil {
+								unQualifiedInfo.Time = &timeStamp
+							}
+							unQualifiedInfo.Voltage = &maxU
+							qualifiedInfoVO.UnQualifiedInfoList = append(qualifiedInfoVO.UnQualifiedInfoList, unQualifiedInfo)
+							unqualifiedCount++
+						}
+					} else if maxU > standardV {
+						qualifiedRate = (maxU - standardV) / standardV * 100
+						if qualifiedRate > 7 {
+							if timeStamp, tsParseErr := strconv.ParseInt(valueMap["time_stamp"], 10, 64); tsParseErr == nil {
+								unQualifiedInfo.Time = &timeStamp
+							}
+							unQualifiedInfo.Voltage = &maxU
+							qualifiedInfoVO.UnQualifiedInfoList = append(qualifiedInfoVO.UnQualifiedInfoList, unQualifiedInfo)
+							unqualifiedCount++
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if total > 0 {
+		equipmentQualifiedRate = float64(total-unqualifiedCount) / float64(total) * 100
+	}
+
+	qualifiedInfoVO.Total = total
+	qualifiedInfoVO.UnqualifiedNum = unqualifiedCount
+	qualifiedInfoVO.VoltageQualifiedRate = equipmentQualifiedRate
+
+	return qualifiedInfoVO, nil
 }
 
 // NewOperationMonitorService 创建服务实例

@@ -411,7 +411,7 @@ func (s *feederMonitoringService) updateRadioAreaTotalVOByRedis(ctx context.Cont
 				// 通过Redis获取台区设备是否停电
 				tDtYxPowerOff := s.getTDtYxFromRedis(equipment.Mrid, power_off_alm)
 				// 通过Redis获取台区设备电压低
-				tDtYxLowVoltage := s.getTDtYxFromRedis(equipment.Mrid, ptov_alm)
+				tDtYxLowVoltage := s.getTDtYxFromRedis(equipment.Mrid, ptuv_alm)
 				// 通过Redis获取台区设备重载
 				tDtYxOverload := s.getTDtYxFromRedis(equipment.Mrid, ptoc_hvld_alm)
 				// 通过Redis获取台区设备电流不平衡

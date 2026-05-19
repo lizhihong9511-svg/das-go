@@ -103,7 +103,7 @@ const (
 	linv_phs_ab        = "LinV_phsAB"    // 公变AB线电压模型
 	phv_phs_a          = "PhV_phsA"      // 公变A相电压模型
 	imb_ng_a           = "ImbNgA"        // 公变电流不平衡模型
-	ptov_alm           = "PTUV_Alm"      // 公变欠压告警模型
+	ptuv_alm           = "PTUV_Alm"      // 公变欠压告警模型
 	power_off_alm      = "PowerOff_Alm"  // 公变停电告警模型
 	ptoc_hvld_alm      = "PTOC_Hvld_Alm" // 公变过载压告警模型
 	imb_ng_a_alm       = "ImbNgA_Alm"    // 公变电流不平衡告警模型
