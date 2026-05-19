@@ -234,6 +234,94 @@ func init() {
 		},
 	})
 	// #endregion
+	// #region 配变
+	/**
+	 * 任务 1：每天 00:05 执行，将当日正向有功电能和反向有功电能保存，以便于根据日期计算日、周、月有功电能
+	 * 查询有功电能并保存
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "PowerTransformer_SaveDailyData",
+		DefaultCron:       "0 5 0 * * ?",
+		AllowCronOverride: false,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return options.BaseJobConfig{Enabled: true}
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewTransformerTask(svc)
+			return FuncJob(func() {
+				t.SaveDailyData()
+			}), nil
+		},
+	})
+	/**
+	 * 任务 2：每15分钟 计算当日电量
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "PowerTransformer_CalcDailyData",
+		DefaultCron:       "0 0/15 * * * ?",
+		AllowCronOverride: false,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return options.BaseJobConfig{Enabled: true}
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewTransformerTask(svc)
+			return FuncJob(func() {
+				t.CalcDailyData()
+			}), nil
+		},
+	})
+	/**
+	 * 任务 3：每天00:00执行 将当日电量累加到周、月
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "PowerTransformer_AggregateDailyDataToWeekly",
+		DefaultCron:       "0 58 23 * * ?",
+		AllowCronOverride: false,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return options.BaseJobConfig{Enabled: true}
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewTransformerTask(svc)
+			return FuncJob(func() {
+				t.AggregateDailyDataToWeekly()
+			}), nil
+		},
+	})
+	/**
+	 * 任务 4：每周一 00:00 清空周数据
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "PowerTransformer_ClearWeeklyData",
+		DefaultCron:       "0 0 0 ? * MON",
+		AllowCronOverride: false,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return options.BaseJobConfig{Enabled: true}
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewTransformerTask(svc)
+			return FuncJob(func() {
+				t.ClearWeeklyData()
+			}), nil
+		},
+	})
+	/**
+	 * 任务 5：每月 00:00 执行的定时任务（每月 1 号 00:00） 清空月数据
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "PowerTransformer_MonthlyTask",
+		DefaultCron:       "0 0 0 1 * ?",
+		AllowCronOverride: false,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return options.BaseJobConfig{Enabled: true}
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewTransformerTask(svc)
+			return FuncJob(func() {
+				t.MonthlyTask()
+			}), nil
+		},
+	})
+	// #endregion
 	// *********************DataQuery 通用查询服务相关定时任务***********************
 }
 
