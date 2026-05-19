@@ -114,6 +114,7 @@ func (m *Manager) Start() {
 					log.Errorf("%s 执行异常: %v", def.Name, r)
 				}
 			}()
+			log.Debugf("开始执行任务: %s,cron: %s", def.Name, finalCron)
 			job.Run()
 		}))
 		if err != nil {
