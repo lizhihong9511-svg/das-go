@@ -2,9 +2,9 @@ package utils
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -68,20 +68,9 @@ func IsJSONStr(s string) bool {
 // GenerateRandomID 生成一个随机ID
 // 使用时间戳和随机数组合的方式生成唯一ID
 func GenerateRandomID() string {
-	// 获取当前时间戳
-	timestamp := time.Now().UnixNano()
-
-	// 生成一个大随机数
-	max := new(big.Int)
-	max.Exp(big.NewInt(2), big.NewInt(128), nil) // 2^128 是一个非常大的数
-	randomNum, err := rand.Int(rand.Reader, max)
-	if err != nil {
-		// 如果随机数生成失败，使用时间戳加上一个简单随机数
-		return fmt.Sprintf("%d%d", timestamp, time.Now().UnixNano()%1000000)
-	}
-
-	// 组合时间戳和随机数
-	return fmt.Sprintf("%d%s", timestamp, randomNum.String())
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return time.Now().Format("060102150405") + base64.URLEncoding.EncodeToString(b)[:8]
 }
 
 // ConvertParamArrayToObject 将参数数组转换为对象

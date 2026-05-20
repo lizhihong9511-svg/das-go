@@ -31,6 +31,21 @@ func newAcqYcService(srv srv_interface.Service) srv_interface.AcqYcService {
 	}
 }
 
+func (s acqYcService) CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error) {
+	res, err := s.repo.ListByRtuIds(context, []*string{&id}, "")
+	if err != nil {
+		return false, err
+	}
+	if len(res) == 0 {
+		return true, nil
+	}
+	var mridList []string
+	for _, acqYc := range res {
+		mridList = append(mridList, acqYc.Mrid)
+	}
+	return s.BatchDeleteByIds(context, mridList)
+}
+
 func (s acqYcService) NextPointNo(context *gin.Context, mrid string) (int32, error) {
 	res, err := s.repo.NextPointNo(context, mrid)
 	if err != nil {

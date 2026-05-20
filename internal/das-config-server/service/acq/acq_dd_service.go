@@ -26,6 +26,21 @@ func newAcqDdService(srv srv_interface.Service) srv_interface.AcqDdService {
 	}
 }
 
+func (s acqDdService) CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error) {
+	res, err := s.repo.ListByRtuIds(context, []*string{&id}, "")
+	if err != nil {
+		return false, err
+	}
+	if len(res) == 0 {
+		return true, nil
+	}
+	var mridList []string
+	for _, acqDd := range res {
+		mridList = append(mridList, acqDd.Mrid)
+	}
+	return s.BatchDeleteByIds(context, mridList)
+}
+
 func (s acqDdService) UpdateAcqDd(context *gin.Context, point acq.AcqPoint) (bool, error) {
 	acqDd := &tacqdd.TacqDd{}
 	acqHave, _ := s.repo.GetOneById(context, point.Mrid)

@@ -89,6 +89,9 @@ func initRouter(g *gin.Engine) {
 	acq.InstallAcqYkRouter(g)
 	acq.InstallAcqSetRouter(g)
 	acq.InstallAcqDdRouter(g)
+	acq.InstallAcqChannelRouter(g)
+	acq.InstallAcqNodeRouter(g)
+	acq.InstallAcqProtocolRouter(g)
 
 }
 

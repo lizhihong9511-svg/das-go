@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqcch"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqdd"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqnode"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqprotocol"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
@@ -120,15 +121,48 @@ type AcqRtuRepository interface {
 	ListExcept12(context *gin.Context, list []string, keyword string) ([]tacqrtu.TacqRtu, error)
 	AddRtu(c *gin.Context, rtu *tacqrtu.TacqRtu) (bool, error)
 	GetRTUGroup(context *gin.Context) ([]*acq.AcqGroupDTO, error)
+	BatchAddRtu(context *gin.Context, rtus []*tacqrtu.TacqRtu) (bool, error)
+	UpdateRtu(context *gin.Context, t *tacqrtu.TacqRtu) (bool, error)
+	RemoveById(context *gin.Context, id string) (bool, error)
+	ListExceptChildren(context *gin.Context, list []int32, keyword string) ([]*tacqrtu.TacqRtu, error)
+	Count(context *gin.Context) (int64, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqrtu.TacqRtu) (bool, error)
+	Page(context *gin.Context, dto acq.AcqRTUPageDTO) ([]*tacqrtu.TacqRtu, int64, error)
+	ListByType(context *gin.Context, typeTmp int32) ([]*tacqrtu.TacqRtu, error)
+	ListByParentIds(context *gin.Context, list []string) ([]*tacqrtu.TacqRtu, error)
+	ListByIds(context *gin.Context, list []string) ([]*tacqrtu.TacqRtu, error)
+	CountByMaster(context *gin.Context, id string) (int64, error)
 }
 type AcqProtocolRepository interface {
 	GetOneById(c *gin.Context, temp string) (*tacqprotocol.TacqProtocol, error)
+	NextId(context *gin.Context) (int32, error)
+	Add(context *gin.Context, protocol *tacqprotocol.TacqProtocol) (bool, error)
+	Update(context *gin.Context, protocol *tacqprotocol.TacqProtocol) (bool, error)
+	Delete(context *gin.Context, id int32) (bool, error)
+	QueryById(context *gin.Context, id int32) (*tacqprotocol.TacqProtocol, error)
+	List(context *gin.Context) ([]*tacqprotocol.TacqProtocol, error)
+	Page(context *gin.Context, dto acq.AcqCchPageDTO) ([]*tacqprotocol.TacqProtocol, int64, error)
 }
 
 type AcqNodeRepository interface {
+	Add(context *gin.Context, node tacqnode.TacqNode) (bool, error)
+	Update(context *gin.Context, node tacqnode.TacqNode) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context) ([]*tacqnode.TacqNode, error)
+	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]*tacqnode.TacqNode, int64, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqnode.TacqNode) (bool, error)
 }
 type AcqCchRepository interface {
 	AddChannel(c *gin.Context, channel *tacqcch.TacqCch) (bool, error)
+	Add(context *gin.Context, channel tacqcch.TacqCch) (bool, error)
+	Update(context *gin.Context, channel tacqcch.TacqCch) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	ListChannelView(context *gin.Context) ([]*acq.ChannelExcelVo, error)
+	Count(context *gin.Context) (int64, error)
+	Page(context *gin.Context, dto acq.AcqCchPageDTO) ([]*acq.ChannelPageVo, int64, error)
+	ListByIds(context *gin.Context, mrid []string) ([]*tacqcch.TacqCch, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqcch.TacqCch) (bool, error)
 }
 type AcqSysTableRepository interface {
 	GetById(context *gin.Context, name string) (*tacqsystable.TSysTable, error)
