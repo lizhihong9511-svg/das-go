@@ -2,7 +2,10 @@ package jobs
 
 import (
 	"fmt"
+
+	"git.utapp.cn/das-go/internal/das-config-server/jobs/alarm_task"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/dataquery_task"
+	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
 
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
@@ -45,6 +48,8 @@ func ListJobDefinitions() []JobDefinition {
 
 // init 注册内置任务
 func init() {
+
+	// ********************* 历史服务相关定时任务***********************
 	// clear-data-job
 	RegisterJob(JobDefinition{
 		Name:              "clear-data-job",
@@ -54,17 +59,6 @@ func init() {
 			return c.ClearDataJob.BaseJobConfig
 		},
 		Factory: BuildClearDataJob,
-	})
-
-	// rejected-task-retry-job
-	RegisterJob(JobDefinition{
-		Name:              "rejected-task-retry-job",
-		DefaultCron:       "0/10 * * * * *", // 每10秒执行一次
-		AllowCronOverride: true,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return c.RejectedTaskRetryJob.BaseJobConfig
-		},
-		Factory: BuildRejectedTaskRetryJob,
 	})
 
 	// update-listen-job
@@ -89,6 +83,20 @@ func init() {
 		Factory: BuildCreateShardTableJob,
 	})
 
+	// ********************* 历史服务相关定时任务***********************
+
+	// ********************* 告警服务相关定时任务***********************
+	// rejected-task-retry-job
+	RegisterJob(JobDefinition{
+		Name:              "rejected-task-retry-job",
+		DefaultCron:       "0/10 * * * * *", // 每10秒执行一次
+		AllowCronOverride: true,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return c.RejectedTaskRetryJob.BaseJobConfig
+		},
+		Factory: BuildRejectedTaskRetryJob,
+	})
+
 	// radio-area-error-sync-job
 	RegisterJob(JobDefinition{
 		Name:              "radio-area-error-sync-job",
@@ -99,6 +107,9 @@ func init() {
 		},
 		Factory: BuildRadioAreaErrorSyncJob,
 	})
+
+	// ********************* 告警服务相关定时任务***********************
+
 	// *********************DataQuery 通用查询服务相关定时任务***********************
 	// #region 光伏
 	/**
@@ -325,6 +336,8 @@ func init() {
 	// *********************DataQuery 通用查询服务相关定时任务***********************
 }
 
+// ********************* 历史服务相关定时任务***********************
+
 // BuildClearDataJob 构建清理数据任务
 func BuildClearDataJob(
 	svc srv_interface.Service,
@@ -337,28 +350,9 @@ func BuildClearDataJob(
 		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
 	}
 
-	return NewClearDataJob(
+	return history_task.NewClearDataJob(
 		svc.HistoryAlarmService(),
 		svc.HistoryOperateService(),
-		redisClient,
-		cfg,
-	), nil
-}
-
-// BuildRejectedTaskRetryJob 构建被拒绝任务重试任务
-func BuildRejectedTaskRetryJob(
-	svc srv_interface.Service,
-	config *options.ScheduledTaskConfig,
-) (cron.Job, error) {
-	cfg := config.RejectedTaskRetryJob
-
-	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
-	if err != nil {
-		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
-	}
-
-	return NewRejectedTaskRetryJob(
-		svc.HistoryAlarmService(),
 		redisClient,
 		cfg,
 	), nil
@@ -382,16 +376,16 @@ func BuildUpdateListenJob(
 		return nil, fmt.Errorf("获取配置Redis失败: %w", err)
 	}
 
-	storageManager := NewStorageManager()
-	storageTask := NewStorageTask(storageManager, configRedis.Client, cfg.DatasourceName, cfg.Enabled)
+	storageManager := history_task.NewStorageManager()
+	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, cfg.DatasourceName, cfg.Enabled)
 
-	updateListen := NewUpdateListen(
+	updateListen := history_task.NewUpdateListen(
 		listenRedis.Client,
 		configRedis.Client,
 		storageTask,
 	)
 
-	return NewUpdateListenJob(updateListen, storageTask), nil
+	return history_task.NewUpdateListenJob(updateListen, storageTask), nil
 }
 
 // BuildCreateShardTableJob 构建创建分表任务
@@ -401,8 +395,10 @@ func BuildCreateShardTableJob(
 ) (cron.Job, error) {
 	cfg := config.CreateShardTableJob
 
-	return NewCreateShardTableJob(cfg), nil
+	return history_task.NewCreateShardTableJob(cfg), nil
 }
+
+// ********************* 告警服务相关定时任务***********************
 
 // BuildRadioAreaErrorSyncJob 构建台区错误信息同步任务
 func BuildRadioAreaErrorSyncJob(
@@ -416,5 +412,26 @@ func BuildRadioAreaErrorSyncJob(
 		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
 	}
 
-	return NewRadioAreaErrorSyncJob(svc.RadioAreaErrorService(), redisClient), nil
+	return alarm_task.NewRadioAreaErrorSyncJob(svc.RadioAreaErrorService(), redisClient), nil
 }
+
+// BuildRejectedTaskRetryJob 构建被拒绝任务重试任务
+func BuildRejectedTaskRetryJob(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+) (cron.Job, error) {
+	cfg := config.RejectedTaskRetryJob
+
+	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
+	if err != nil {
+		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
+	}
+
+	return alarm_task.NewRejectedTaskRetryJob(
+		svc.HistoryAlarmService(),
+		redisClient,
+		cfg,
+	), nil
+}
+
+// ********************* 告警服务相关定时任务***********************

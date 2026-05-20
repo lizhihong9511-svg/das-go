@@ -3,7 +3,7 @@ package listener
 import (
 	"context"
 
-	"git.utapp.cn/das-go/internal/das-config-server/jobs"
+	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -12,11 +12,11 @@ import (
 // StorageTaskInitializer 存储任务初始化器
 // 对应Java: ConfigVersionListen.init() 中的 storageTask.restartTask()
 type StorageTaskInitializer struct {
-	storageTask *jobs.StorageTask
+	storageTask *history_task.StorageTask
 }
 
 // NewStorageTaskInitializer 创建存储任务初始化器
-func NewStorageTaskInitializer(storageTask *jobs.StorageTask) *StorageTaskInitializer {
+func NewStorageTaskInitializer(storageTask *history_task.StorageTask) *StorageTaskInitializer {
 	return &StorageTaskInitializer{
 		storageTask: storageTask,
 	}
@@ -37,7 +37,7 @@ func (s *StorageTaskInitializer) Init() {
 }
 
 // InitStorageTaskOnStartup 启动时初始化存储任务的便捷函数
-func InitStorageTaskOnStartup(svc srv_interface.Service, datasourceName string, redisName string, enabled bool) *jobs.StorageTask {
+func InitStorageTaskOnStartup(svc srv_interface.Service, datasourceName string, redisName string, enabled bool) *history_task.StorageTask {
 	log.Info("启动时初始化存储任务...")
 
 	// 获取Redis实例
@@ -49,8 +49,8 @@ func InitStorageTaskOnStartup(svc srv_interface.Service, datasourceName string, 
 	}
 
 	// 创建StorageTask
-	storageManager := jobs.NewStorageManager()
-	storageTask := jobs.NewStorageTask(storageManager, configRedis.Client, datasourceName, enabled)
+	storageManager := history_task.NewStorageManager()
+	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, datasourceName, enabled)
 
 	// 初始化
 	initializer := NewStorageTaskInitializer(storageTask)
