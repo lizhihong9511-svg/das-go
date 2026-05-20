@@ -7,7 +7,7 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/event"
-	"git.utapp.cn/das-go/internal/das-config-server/jobs"
+	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
@@ -21,7 +21,7 @@ type ConfigVersionListener struct {
 	configVersionDb0Service srv_interface.ConfigVersionDb0Service
 	redisClient             *redis.Redis // DB0 - 基础数据
 	cacheUtil               *utils.CacheUtil
-	storageTask             *jobs.StorageTask // 用于配置变化时重启
+	storageTask             *history_task.StorageTask // 用于配置变化时重启
 	tableList               []string
 	cron                    string
 	once                    sync.Once
@@ -31,7 +31,7 @@ type ConfigVersionListener struct {
 func NewConfigVersionListener(
 	configVersionDb0Service srv_interface.ConfigVersionDb0Service,
 	cacheUtil *utils.CacheUtil,
-	storageTask *jobs.StorageTask,
+	storageTask *history_task.StorageTask,
 ) *ConfigVersionListener {
 	// 获取Redis DB0实例（参考manager_inhibition_info.go的实现）
 	redisMgr := datasource.GetRedisManager()

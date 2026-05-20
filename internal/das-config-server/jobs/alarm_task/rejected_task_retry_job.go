@@ -1,4 +1,4 @@
-package jobs
+package alarm_task
 
 import (
 	"context"

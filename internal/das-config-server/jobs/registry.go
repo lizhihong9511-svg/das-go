@@ -2,7 +2,11 @@ package jobs
 
 import (
 	"fmt"
+
+	"git.utapp.cn/das-go/internal/das-config-server/jobs/alarm_task"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/dataquery_task"
+	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
+
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
@@ -44,6 +48,8 @@ func ListJobDefinitions() []JobDefinition {
 
 // init 注册内置任务
 func init() {
+
+	// ********************* 历史服务相关定时任务***********************
 	// clear-data-job
 	RegisterJob(JobDefinition{
 		Name:              "clear-data-job",
@@ -53,17 +59,6 @@ func init() {
 			return c.ClearDataJob.BaseJobConfig
 		},
 		Factory: BuildClearDataJob,
-	})
-
-	// rejected-task-retry-job
-	RegisterJob(JobDefinition{
-		Name:              "rejected-task-retry-job",
-		DefaultCron:       "0/10 * * * * *", // 每10秒执行一次
-		AllowCronOverride: true,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return c.RejectedTaskRetryJob.BaseJobConfig
-		},
-		Factory: BuildRejectedTaskRetryJob,
 	})
 
 	// update-listen-job
@@ -88,6 +83,20 @@ func init() {
 		Factory: BuildCreateShardTableJob,
 	})
 
+	// ********************* 历史服务相关定时任务***********************
+
+	// ********************* 告警服务相关定时任务***********************
+	// rejected-task-retry-job
+	RegisterJob(JobDefinition{
+		Name:              "rejected-task-retry-job",
+		DefaultCron:       "0/10 * * * * *", // 每10秒执行一次
+		AllowCronOverride: true,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return c.RejectedTaskRetryJob.BaseJobConfig
+		},
+		Factory: BuildRejectedTaskRetryJob,
+	})
+
 	// radio-area-error-sync-job
 	RegisterJob(JobDefinition{
 		Name:              "radio-area-error-sync-job",
@@ -98,107 +107,11 @@ func init() {
 		},
 		Factory: BuildRadioAreaErrorSyncJob,
 	})
-	// 注册通用数据查询相关定时任务
-	registryDataQueryTask()
-}
 
-// BuildClearDataJob 构建清理数据任务
-func BuildClearDataJob(
-	svc srv_interface.Service,
-	config *options.ScheduledTaskConfig,
-) (cron.Job, error) {
-	cfg := config.ClearDataJob
+	// ********************* 告警服务相关定时任务***********************
 
-	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
-	if err != nil {
-		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
-	}
-
-	return NewClearDataJob(
-		svc.HistoryAlarmService(),
-		svc.HistoryOperateService(),
-		redisClient,
-		cfg,
-	), nil
-}
-
-// BuildRejectedTaskRetryJob 构建被拒绝任务重试任务
-func BuildRejectedTaskRetryJob(
-	svc srv_interface.Service,
-	config *options.ScheduledTaskConfig,
-) (cron.Job, error) {
-	cfg := config.RejectedTaskRetryJob
-
-	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
-	if err != nil {
-		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
-	}
-
-	return NewRejectedTaskRetryJob(
-		svc.HistoryAlarmService(),
-		redisClient,
-		cfg,
-	), nil
-}
-
-// BuildUpdateListenJob 构建监听更新任务
-func BuildUpdateListenJob(
-	svc srv_interface.Service,
-	config *options.ScheduledTaskConfig,
-) (cron.Job, error) {
-	cfg := config.UpdateListenJob
-	redisMgr := datasource.GetRedisManager()
-
-	listenRedis, err := redisMgr.GetClient(cfg.ListenRedisName)
-	if err != nil {
-		return nil, fmt.Errorf("获取监听Redis失败: %w", err)
-	}
-
-	configRedis, err := redisMgr.GetClient(cfg.ConfigRedisName)
-	if err != nil {
-		return nil, fmt.Errorf("获取配置Redis失败: %w", err)
-	}
-
-	storageManager := NewStorageManager()
-	storageTask := NewStorageTask(storageManager, configRedis.Client, cfg.DatasourceName, cfg.Enabled)
-
-	updateListen := NewUpdateListen(
-		listenRedis.Client,
-		configRedis.Client,
-		storageTask,
-	)
-
-	return NewUpdateListenJob(updateListen, storageTask), nil
-}
-
-// BuildCreateShardTableJob 构建创建分表任务
-func BuildCreateShardTableJob(
-	svc srv_interface.Service,
-	config *options.ScheduledTaskConfig,
-) (cron.Job, error) {
-	cfg := config.CreateShardTableJob
-
-	return NewCreateShardTableJob(cfg), nil
-}
-
-// BuildRadioAreaErrorSyncJob 构建台区错误信息同步任务
-func BuildRadioAreaErrorSyncJob(
-	svc srv_interface.Service,
-	config *options.ScheduledTaskConfig,
-) (cron.Job, error) {
-	cfg := config.RadioAreaErrorSyncJob
-
-	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
-	if err != nil {
-		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
-	}
-
-	return NewRadioAreaErrorSyncJob(svc.RadioAreaErrorService(), redisClient), nil
-}
-
-func registryDataQueryTask() {
 	// *********************DataQuery 通用查询服务相关定时任务***********************
-	// *********************光伏
+	// #region 光伏
 	/**
 	 * 任务 1：每天 00:00 执行，将当日数据累加到周数据
 	 * 增加月数据，孝感只有日和累计，周和月都需要计算
@@ -252,8 +165,9 @@ func registryDataQueryTask() {
 			}), nil
 		},
 	})
-	// *********************光伏
-	// *********************储能
+	// #endregion
+
+	// #region 储能
 	/**
 	 * 每15分钟 执行的定时任务
 	 * 日充电次数:Chad_Count_Day、日放电次数:DisChad_Count_Day、存盘
@@ -330,9 +244,8 @@ func registryDataQueryTask() {
 			}), nil
 		},
 	})
-	// *********************储能
-
-	// *********************配变
+	// #endregion
+	// #region 配变
 	/**
 	 * 任务 1：每天 00:05 执行，将当日正向有功电能和反向有功电能保存，以便于根据日期计算日、周、月有功电能
 	 * 查询有功电能并保存
@@ -419,219 +332,106 @@ func registryDataQueryTask() {
 			}), nil
 		},
 	})
-	// *********************配变
-	// *********************风机
-	/**
-	 * 任务 1：每天 00:05 执行，将当日累计电量保存，以便于实时累计电量根据日期计算日、周、月电量
-	 * 查询累计电量并保存
-	 */
-	RegisterJob(JobDefinition{
-		Name:              "WindTask_MonthlyTask",
-		DefaultCron:       "0 5 0 * * ?",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewWindTask(svc)
-			return FuncJob(func() {
-				t.SaveDailyData()
-			}), nil
-		},
-	})
-	/**
-	 * 任务 2：每15分钟 计算当日电量
-	 */
-	RegisterJob(JobDefinition{
-		Name:              "WindTask_CalcDailyData",
-		DefaultCron:       "0 0/15 * * * ?",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewWindTask(svc)
-			return FuncJob(func() {
-				t.CalcDailyData()
-			}), nil
-		},
-	})
-	/**
-	 * 任务 3：每天00:00执行 将当日电量累加到周、月
-	 */
-	RegisterJob(JobDefinition{
-		Name:              "WindTask_AggregateDailyDataToWeekly",
-		DefaultCron:       "0 58 23 * * ?",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewWindTask(svc)
-			return FuncJob(func() {
-				t.AggregateDailyDataToWeekly()
-			}), nil
-		},
-	})
-
-	/**
-	 * 任务 4：每周一 00:00 清空周数据
-	 */
-	RegisterJob(JobDefinition{
-		Name:              "WindTask_ClearWeeklyData",
-		DefaultCron:       "0 0 0 ? * MON",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewWindTask(svc)
-			return FuncJob(func() {
-				t.ClearWeeklyData()
-			}), nil
-		},
-	})
-	/**
-	 * 任务 5：每月 00:00 执行的定时任务（每月 1 号 00:00） 清空月数据
-	 */
-	RegisterJob(JobDefinition{
-		Name:              "WindTask_MonthlyTask",
-		DefaultCron:       "0 0 0 1 * ?",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewWindTask(svc)
-			return FuncJob(func() {
-				t.MonthlyTask()
-			}), nil
-		},
-	})
-	// *********************风机
-	// *********************负荷
-	/**
-	 * 计算今日绿电占用比并且存入redis
-	 */
-	// 每天23:30:00执行（CRON表达式）
-	RegisterJob(JobDefinition{
-		Name:              "ConventionLoadTask_ExecuteDailyTask",
-		DefaultCron:       "0 30 23 * * ?",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewConventionLoadTask(svc)
-			return FuncJob(func() {
-				t.ExecuteDailyTask()
-			}), nil
-		},
-	})
-	// *********************负荷
-	// *********************充电桩
-	RegisterJob(JobDefinition{
-		Name:              "ChargingTask_ExecuteDailyTask",
-		DefaultCron:       "0 0/15 * * * ?",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewChargingTask(svc)
-			return FuncJob(func() {
-				t.ExecuteDailyTask()
-			}), nil
-		},
-	})
-	// *********************充电桩
-	// *********************沼气
-	/**
-	 * 任务 1：每天 00:05 执行，将当日累计电量保存，以便于实时累计电量根据日期计算日、周、月电量
-	 * 查询累计电量并保存
-	 */
-	RegisterJob(JobDefinition{
-		Name:              "BiogasTask_SaveDailyData",
-		DefaultCron:       "0 5 0 * * ?",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewBiogasTask(svc)
-			return FuncJob(func() {
-				t.SaveDailyData()
-			}), nil
-		},
-	})
-	/**
-	 * 任务 2：每15分钟 计算当日电量
-	 */
-	RegisterJob(JobDefinition{
-		Name:              "BiogasTask_CalcDailyData",
-		DefaultCron:       "0 0/15 * * * ?",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewBiogasTask(svc)
-			return FuncJob(func() {
-				t.CalcDailyData()
-			}), nil
-		},
-	})
-	/**
-	 * 任务 3：每天00:00执行 将当日电量累加到周、月
-	 */
-	RegisterJob(JobDefinition{
-		Name:              "BiogasTask_AggregateDailyDataToWeekly",
-		DefaultCron:       "0 58 23 * * ?",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewBiogasTask(svc)
-			return FuncJob(func() {
-				t.AggregateDailyDataToWeekly()
-			}), nil
-		},
-	})
-	/**
-	 * 任务 4：每周一 00:00 清空周数据
-	 */
-	RegisterJob(JobDefinition{
-		Name:              "BiogasTask_ClearWeeklyData",
-		DefaultCron:       "0 0 0 ? * MON",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewBiogasTask(svc)
-			return FuncJob(func() {
-				t.ClearWeeklyData()
-			}), nil
-		},
-	})
-	/**
-	 * 任务 5：每月 00:00 执行的定时任务（每月 1 号 00:00） 清空月数据
-	 */
-	RegisterJob(JobDefinition{
-		Name:              "BiogasTask_MonthlyTask",
-		DefaultCron:       "0 0 0 1 * ?",
-		AllowCronOverride: false,
-		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
-			return options.BaseJobConfig{Enabled: true}
-		},
-		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
-			t := dataquery_task.NewBiogasTask(svc)
-			return FuncJob(func() {
-				t.MonthlyTask()
-			}), nil
-		},
-	})
-	// *********************沼气
+	// #endregion
 	// *********************DataQuery 通用查询服务相关定时任务***********************
 }
+
+// ********************* 历史服务相关定时任务***********************
+
+// BuildClearDataJob 构建清理数据任务
+func BuildClearDataJob(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+) (cron.Job, error) {
+	cfg := config.ClearDataJob
+
+	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
+	if err != nil {
+		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
+	}
+
+	return history_task.NewClearDataJob(
+		svc.HistoryAlarmService(),
+		svc.HistoryOperateService(),
+		redisClient,
+		cfg,
+	), nil
+}
+
+// BuildUpdateListenJob 构建监听更新任务
+func BuildUpdateListenJob(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+) (cron.Job, error) {
+	cfg := config.UpdateListenJob
+	redisMgr := datasource.GetRedisManager()
+
+	listenRedis, err := redisMgr.GetClient(cfg.ListenRedisName)
+	if err != nil {
+		return nil, fmt.Errorf("获取监听Redis失败: %w", err)
+	}
+
+	configRedis, err := redisMgr.GetClient(cfg.ConfigRedisName)
+	if err != nil {
+		return nil, fmt.Errorf("获取配置Redis失败: %w", err)
+	}
+
+	storageManager := history_task.NewStorageManager()
+	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, cfg.DatasourceName, cfg.Enabled)
+
+	updateListen := history_task.NewUpdateListen(
+		listenRedis.Client,
+		configRedis.Client,
+		storageTask,
+	)
+
+	return history_task.NewUpdateListenJob(updateListen, storageTask), nil
+}
+
+// BuildCreateShardTableJob 构建创建分表任务
+func BuildCreateShardTableJob(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+) (cron.Job, error) {
+	cfg := config.CreateShardTableJob
+
+	return history_task.NewCreateShardTableJob(cfg), nil
+}
+
+// ********************* 告警服务相关定时任务***********************
+
+// BuildRadioAreaErrorSyncJob 构建台区错误信息同步任务
+func BuildRadioAreaErrorSyncJob(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+) (cron.Job, error) {
+	cfg := config.RadioAreaErrorSyncJob
+
+	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
+	if err != nil {
+		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
+	}
+
+	return alarm_task.NewRadioAreaErrorSyncJob(svc.RadioAreaErrorService(), redisClient), nil
+}
+
+// BuildRejectedTaskRetryJob 构建被拒绝任务重试任务
+func BuildRejectedTaskRetryJob(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+) (cron.Job, error) {
+	cfg := config.RejectedTaskRetryJob
+
+	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
+	if err != nil {
+		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
+	}
+
+	return alarm_task.NewRejectedTaskRetryJob(
+		svc.HistoryAlarmService(),
+		redisClient,
+		cfg,
+	), nil
+}
+
+// ********************* 告警服务相关定时任务***********************
