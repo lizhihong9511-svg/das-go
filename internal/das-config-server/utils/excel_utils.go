@@ -137,7 +137,7 @@ func (u *ExcelUtil) writeHeaders(f *excelize.File) error {
 
 	// 写入表头
 	for i, header := range u.config.Headers {
-		cell := fmt.Sprintf("%c1", 'A'+i)
+		cell := getColumnLetter(i+1) + "1"
 		f.SetCellValue(u.config.SheetName, cell, header.Title)
 		f.SetCellStyle(u.config.SheetName, cell, cell, headerStyle)
 
@@ -149,6 +149,28 @@ func (u *ExcelUtil) writeHeaders(f *excelize.File) error {
 	}
 
 	return nil
+}
+
+// getColumnLetter 将列索引转换为Excel列标识符 (1->A, 2->B, ..., 26->Z, 27->AA, ...)
+func getColumnLetter(colIndex int) string {
+	if colIndex <= 0 {
+		return ""
+	}
+
+	var result strings.Builder
+	for colIndex > 0 {
+		colIndex-- // 从0开始计数
+		result.WriteString(string(rune('A' + (colIndex % 26))))
+		colIndex /= 26
+	}
+
+	// 反转字符串
+	runes := []rune(result.String())
+	for i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {
+		runes[i], runes[j] = runes[j], runes[i]
+	}
+
+	return string(runes)
 }
 
 // 写入数据
@@ -184,7 +206,7 @@ func (u *ExcelUtil) writeData(f *excelize.File, data interface{}) error {
 
 		// 写入每一列
 		for j, header := range u.config.Headers {
-			cell := fmt.Sprintf("%c%d", 'A'+j, rowNum)
+			cell := getColumnLetter(j+1) + fmt.Sprintf("%d", rowNum)
 
 			// 获取字段值
 			fieldValue := u.getFieldValue(item, header.Field)

@@ -43,6 +43,8 @@ func InstallScadaYcTypeRouter(router *gin.Engine) {
 	g.GET("page", scadaYcTypeCtrl.Page)
 	g.GET("excelExport", scadaYcTypeCtrl.ExcelExport)
 	g.POST("excelImport", scadaYcTypeCtrl.ExcelImport)
+	g2 := router.Group("/config/scada/ycType")
+	g2.GET("/list", scadaYcTypeCtrl.List)
 }
 
 // Add godoc

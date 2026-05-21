@@ -22,6 +22,14 @@ func NewAcqYcRepository(ds *datastore) store.AcqYcRepository {
 	}
 }
 
+func (a acqYcRepository) Count(context *gin.Context) (int64, error) {
+	var count int64
+	if err := a.db.WithContext(context).Table("t_acq_yc").Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 func (a acqYcRepository) NextPointNo(context *gin.Context, mrid string) (int32, error) {
 	var maxPointNo int32
 	if err := a.db.WithContext(context).Table("t_acq_yc").

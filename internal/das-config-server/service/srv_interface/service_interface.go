@@ -202,6 +202,10 @@ type EquipmentService interface {
 	GetChildren(c *gin.Context, stationMrid string, mrid string) ([]*tbaseequipment.TBaseEquipment, error)
 	DeletePointByMrids(c *gin.Context, mrids []string) (bool, error)
 	GetExcelExportList(c *gin.Context, equclassid int, stationMrid string) ([]*tbaseequipment.TBaseEquipment, error)
+	GetBreakerByFeeders(c *gin.Context, feeders []string) ([]*tbaseequipment.TBaseEquipment, error)
+	GetListByTypes(c *gin.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error)
+	BatchUpdateEquipmentLedgerCase(c *gin.Context, dto equipment.BatchUpdateLedgerCaseDTO) (bool, error)
+	QueryBoundEquipmentList(c *gin.Context, dto equipment.QueryBoundEquipmentListDTO) ([]*equipment.EquipmentPageVO, int, error)
 }
 
 type QueryEquipmentService interface {

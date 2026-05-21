@@ -21,6 +21,14 @@ func NewAcqSetRepository(ds *datastore) store.AcqSetRepository {
 	}
 }
 
+func (r acqSetRepository) Count(context *gin.Context) (int64, error) {
+	var count int64
+	if err := r.db.WithContext(context).Model(&tacqset.TacqSet{}).Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 func (r acqSetRepository) GetOneById(context *gin.Context, mrid string) (*tacqset.TacqSet, error) {
 	var set tacqset.TacqSet
 	if err := r.db.WithContext(context).Model(&tacqset.TacqSet{}).Where("mrid = ?", mrid).First(&set).Error; err != nil {

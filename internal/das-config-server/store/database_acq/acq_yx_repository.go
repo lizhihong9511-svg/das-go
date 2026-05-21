@@ -22,6 +22,14 @@ func NewAcqYxRepository(ds *datastore) store.AcqYxRepository {
 	}
 }
 
+func (a acqYxRepository) Count(context *gin.Context) (int64, error) {
+	var count int64
+	if err := a.db.WithContext(context).Model(&tacqyx.TacqYx{}).Count(&count).Error; err != nil {
+		return 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+	return count, nil
+}
+
 func (a acqYxRepository) Page(context *gin.Context, list []*string, page *int64, rows *int64, keyword string) ([]tacqyx.TacqYx, int64, error) {
 	var yxList []tacqyx.TacqYx
 	query := a.db.WithContext(context).Model(&tacqyx.TacqYx{})

@@ -8,6 +8,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqprotocol"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyx"
@@ -25,6 +26,7 @@ type AcqService interface {
 	AcqChannelService() AcqChannelService
 	AcqProtocolService() AcqProtocolService
 	AcqNodeService() AcqNodeService
+	AcqSysTableService() AcqSysTableService
 }
 
 type AcqYxService interface {
@@ -159,6 +161,9 @@ type AcqChannelService interface {
 	Page(context *gin.Context, dto acq.AcqCchPageDTO) ([]*acq.ChannelPageVo, int64, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqcch.TacqCch) (bool, error)
 	ListByIds(context *gin.Context, mrid []string) ([]*tacqcch.TacqCch, error)
+	ListByDb(context *gin.Context, dto acq.AcqDTO) ([]*acq.AcqOnlineVO, error)
+	GetCchStatusCount(context *gin.Context) (acq.StatusCount, error)
+	PointCount(context *gin.Context) (acq.PointCountVo, error)
 }
 
 type AcqProtocolService interface {
@@ -187,4 +192,10 @@ type BaseAcqService interface {
 	SetDelTmpRedis(context *gin.Context, mrids []string, key, tableName string)
 	SetStringSaveOrUpdateTmpRedis(context *gin.Context, mrid, operation, key, tableName string)
 	SetStringDelTmpRedis(context *gin.Context, mrids, key, tableName string)
+}
+
+type AcqSysTableService interface {
+	Publish(context *gin.Context) (bool, error)
+	Page(context *gin.Context, dto acq.AcqCchPageDTO) ([]*tacqsystable.TSysTable, int64, error)
+	AssignRelease(context *gin.Context, dto acq.UpdateSysTableDTO) (bool, error)
 }
