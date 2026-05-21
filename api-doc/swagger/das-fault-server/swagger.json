@@ -1,0 +1,943 @@
+{
+    "swagger": "2.0",
+    "info": {
+        "contact": {}
+    },
+    "paths": {
+        "/assess/queryActivePower": {
+            "get": {
+                "description": "根据台区ID获取控制评价信息，包括日控制次数、准确响应率、响应延迟时间、控制精度、投入率、在线率等",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "控制评价管理"
+                ],
+                "summary": "获取有功控制评价信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "台区ID",
+                        "name": "area_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/assess/queryReactivePower": {
+            "get": {
+                "description": "根据台区ID获取控制评价信息，包括日控制次数、准确响应率、响应延迟时间、控制精度、投入率、在线率等",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "控制评价管理"
+                ],
+                "summary": "获取无功控制评价信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "台区ID",
+                        "name": "area_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/balanceConfig/getBalanceConfig": {
+            "get": {
+                "description": "根据区域ID获取平衡配置信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "平衡配置管理"
+                ],
+                "summary": "获取平衡配置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "区域ID",
+                        "name": "AreaId",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/balanceConfig/getCourtsLastParam": {
+            "get": {
+                "description": "根据台区ID查询最新的主动平衡参数",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "台区平衡管理"
+                ],
+                "summary": "获取台区最新主动平衡参数",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "台区ID",
+                        "name": "courtsId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.BalanceParamVo"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/balanceConfig/saveConfig": {
+            "post": {
+                "description": "保存控制参数配置列表",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "平衡配置管理"
+                ],
+                "summary": "保存控制参数",
+                "parameters": [
+                    {
+                        "description": "配置列表",
+                        "name": "configs",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/api.BalanceConfig"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/lineBalance/getLineLastParam": {
+            "get": {
+                "description": "查询馈线最新的主动平衡参数",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "馈线主动平衡"
+                ],
+                "summary": "查询馈线最新的主动平衡参数",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "馈线ID",
+                        "name": "feederId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.LineBalanceParamVo"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/lineBalance/mockLineBalance": {
+            "post": {
+                "description": "模拟馈线主动平衡调试",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "馈线主动平衡"
+                ],
+                "summary": "模拟馈线主动平衡调试",
+                "parameters": [
+                    {
+                        "description": "模拟调试参数",
+                        "name": "vo",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.MockLineBalanceVO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "调试成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/reactive/getCourtsInfo": {
+            "get": {
+                "description": "根据馈线ID查询该馈线下的台区统计信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "无功控制"
+                ],
+                "summary": "查询台区统计信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "馈线ID",
+                        "name": "lineId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/runScheme/getRunScheme": {
+            "get": {
+                "description": "根据图形ID获取线路运行方案",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "线路运行方案"
+                ],
+                "summary": "获取线路运行方案",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图形ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/yfkAdapter/listHistoryYc": {
+            "get": {
+                "description": "根据终端ID列表、属性名、时间范围查询历史遥测数据",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "云辅控适配器测试"
+                ],
+                "summary": "查询历史遥测数据",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "终端ID列表，逗号分隔",
+                        "name": "terminalIds",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "属性名，如：Ua/Uab1, Ia1",
+                        "name": "propertyName",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "开始时间，格式：2006-01-02 15:04:05",
+                        "name": "startTime",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "结束时间，格式：2006-01-02 15:04:05",
+                        "name": "endTime",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "api.BalanceConfig": {
+            "type": "object",
+            "properties": {
+                "allot": {
+                    "description": "分配方式",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.AllotTypeEnum"
+                        }
+                    ]
+                },
+                "areaId": {
+                    "description": "区域id",
+                    "type": "string"
+                },
+                "areaName": {
+                    "description": "区域名称",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "唯一标识",
+                    "type": "string"
+                },
+                "identifier": {
+                    "description": "标识",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.IdentifyTypeEnum"
+                        }
+                    ]
+                },
+                "limitCondition": {
+                    "description": "边界条件",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.ConditionTypeEnum"
+                        }
+                    ]
+                },
+                "limitUnit": {
+                    "description": "边界值单位",
+                    "type": "string"
+                },
+                "limitValue": {
+                    "description": "边界值",
+                    "type": "number"
+                },
+                "otherInfo": {
+                    "description": "备用",
+                    "type": "string"
+                },
+                "parameter": {
+                    "description": "参数（非数据库字段）",
+                    "type": "string"
+                },
+                "priorityLevel": {
+                    "description": "优先级",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.PriorityTypeEnum"
+                        }
+                    ]
+                },
+                "regionId": {
+                    "description": "村id",
+                    "type": "string"
+                },
+                "runStatus": {
+                    "description": "启用状态",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.StatusTypeEnum"
+                        }
+                    ]
+                },
+                "times": {
+                    "description": "时间段（非数据库字段）",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.AreaTypeEnum"
+                        }
+                    ]
+                }
+            }
+        },
+        "api.BalanceInput": {
+            "type": "object",
+            "properties": {
+                "afterBalanceValue": {
+                    "description": "调控后的实际值",
+                    "type": "number"
+                },
+                "areaId": {
+                    "description": "区域id",
+                    "type": "string"
+                },
+                "controlManageId": {
+                    "description": "平衡控制管理id",
+                    "type": "string"
+                },
+                "controlTime": {
+                    "description": "控制命令下发时间",
+                    "type": "string"
+                },
+                "controlValue": {
+                    "description": "调节命令值",
+                    "type": "number"
+                },
+                "id": {
+                    "description": "唯一标识",
+                    "type": "string"
+                },
+                "identifier": {
+                    "description": "标识",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.IdentifyTypeEnum"
+                        }
+                    ]
+                },
+                "limitCondition": {
+                    "description": "边界条件",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.ConditionTypeEnum"
+                        }
+                    ]
+                },
+                "limitUnit": {
+                    "description": "边界值单位",
+                    "type": "string"
+                },
+                "limitValue": {
+                    "description": "边界值",
+                    "type": "number"
+                },
+                "priorityLevel": {
+                    "description": "优先级",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.PriorityTypeEnum"
+                        }
+                    ]
+                },
+                "realValue": {
+                    "description": "实际值，如负载率",
+                    "type": "number"
+                }
+            }
+        },
+        "api.BalanceInputVo": {
+            "type": "object",
+            "properties": {
+                "controlValue": {
+                    "description": "调节命令值",
+                    "type": "number"
+                },
+                "identifier": {
+                    "description": "标识",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.IdentifyTypeEnum"
+                        }
+                    ]
+                },
+                "limitCondition": {
+                    "description": "边界条件",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.ConditionTypeEnum"
+                        }
+                    ]
+                },
+                "limitUnit": {
+                    "description": "边界值单位",
+                    "type": "string"
+                },
+                "limitValue": {
+                    "description": "边界值",
+                    "type": "number"
+                },
+                "parameter": {
+                    "description": "参数",
+                    "type": "string"
+                },
+                "priorityLevel": {
+                    "description": "优先级",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.PriorityTypeEnum"
+                        }
+                    ]
+                },
+                "realValue": {
+                    "description": "实际值",
+                    "type": "string"
+                },
+                "times": {
+                    "description": "时间段",
+                    "type": "string"
+                }
+            }
+        },
+        "api.BalanceOutput": {
+            "type": "object",
+            "properties": {
+                "areaId": {
+                    "description": "区域id",
+                    "type": "string"
+                },
+                "balanceDispatchType": {
+                    "description": "平衡方向类型",
+                    "type": "string"
+                },
+                "controlAreaId": {
+                    "description": "可控区域id",
+                    "type": "string"
+                },
+                "controlAreaName": {
+                    "description": "可控区域名称",
+                    "type": "string"
+                },
+                "controlAreaType": {
+                    "description": "可控区域类型（非数据库字段）",
+                    "type": "string"
+                },
+                "controlManageId": {
+                    "description": "平衡控制管理id",
+                    "type": "string"
+                },
+                "controlTime": {
+                    "description": "控制命令下发时间",
+                    "type": "string"
+                },
+                "deviation": {
+                    "description": "偏差率",
+                    "type": "number"
+                },
+                "downValue": {
+                    "description": "当前可控下限",
+                    "type": "number"
+                },
+                "feederId": {
+                    "description": "馈线id",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "唯一标识",
+                    "type": "string"
+                },
+                "realValue": {
+                    "description": "todo 暂时没做\n实际执行值",
+                    "type": "number"
+                },
+                "sensitivity": {
+                    "description": "灵敏度",
+                    "type": "number"
+                },
+                "targetValue": {
+                    "description": "控制目标值",
+                    "type": "number"
+                },
+                "upValue": {
+                    "description": "当前可控上限",
+                    "type": "number"
+                }
+            }
+        },
+        "api.BalanceParamVo": {
+            "type": "object",
+            "properties": {
+                "areaName": {
+                    "description": "如：土店子四组5#",
+                    "type": "string"
+                },
+                "balanceDispatchType": {
+                    "description": "调节方向",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.BalanceDispatchType"
+                        }
+                    ]
+                },
+                "counts": {
+                    "description": "馈线或台区调节值",
+                    "type": "number"
+                },
+                "courtsValue": {
+                    "description": "台区主动平衡",
+                    "type": "number"
+                },
+                "inputs": {
+                    "description": "输入参数",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.BalanceInputVo"
+                    }
+                },
+                "lineValue": {
+                    "description": "馈线主动平衡",
+                    "type": "number"
+                },
+                "loadValue": {
+                    "description": "常规负荷",
+                    "type": "number"
+                },
+                "manageId": {
+                    "description": "管理id",
+                    "type": "string"
+                },
+                "nightValue": {
+                    "description": "暂时没用",
+                    "type": "number"
+                },
+                "outputs": {
+                    "description": "输出参数",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.BalanceOutput"
+                    }
+                },
+                "photovoltaicPower": {
+                    "description": "增加 光伏发电 实际功率 235.00 kW",
+                    "type": "number"
+                }
+            }
+        },
+        "api.LineBalanceParamVo": {
+            "type": "object",
+            "properties": {
+                "areaName": {
+                    "description": "AreaName 区域名称，如：土店子四组5#",
+                    "type": "string"
+                },
+                "balanceDispatchType": {
+                    "description": "BalanceDispatchType 平衡调度类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.BalanceDispatchType"
+                        }
+                    ]
+                },
+                "conclusion": {
+                    "description": "Conclusion 结论",
+                    "type": "string"
+                },
+                "counts": {
+                    "description": "Counts 调节值",
+                    "type": "number"
+                },
+                "inputs": {
+                    "description": "Inputs 输入参数列表",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.BalanceInput"
+                    }
+                },
+                "loadValue": {
+                    "description": "LoadValue 常规负荷",
+                    "type": "number"
+                },
+                "manageId": {
+                    "description": "ManageId 管理ID",
+                    "type": "string"
+                },
+                "outputs": {
+                    "description": "Outputs 输出参数列表",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.BalanceOutput"
+                    }
+                },
+                "photovoltaicPower": {
+                    "description": "PhotovoltaicPower 光伏发电",
+                    "type": "number"
+                }
+            }
+        },
+        "api.MockDevice": {
+            "type": "object",
+            "properties": {
+                "currentValue": {
+                    "description": "当前值",
+                    "type": "number"
+                },
+                "deviceId": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "deviceName": {
+                    "description": "设备名称",
+                    "type": "string"
+                },
+                "deviceType": {
+                    "description": "设备类型",
+                    "type": "string"
+                },
+                "targetValue": {
+                    "description": "目标值",
+                    "type": "number"
+                }
+            }
+        },
+        "api.MockLineBalanceVO": {
+            "type": "object",
+            "properties": {
+                "adjustDirection": {
+                    "description": "调节方向",
+                    "type": "string"
+                },
+                "adjustValue": {
+                    "description": "调节值",
+                    "type": "number"
+                },
+                "areaId": {
+                    "description": "区域ID",
+                    "type": "string"
+                },
+                "areaType": {
+                    "description": "区域类型",
+                    "type": "string"
+                },
+                "devices": {
+                    "description": "设备列表",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.MockDevice"
+                    }
+                }
+            }
+        },
+        "enums.AllotTypeEnum": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "enums.AreaTypeEnum": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                }
+            }
+        },
+        "enums.BalanceDispatchType": {
+            "type": "string",
+            "enum": [
+                "TO_DOWN",
+                "TO_UP"
+            ],
+            "x-enum-comments": {
+                "BalanceDispatchToDown": "下调",
+                "BalanceDispatchToUp": "上调"
+            },
+            "x-enum-descriptions": [
+                "下调",
+                "上调"
+            ],
+            "x-enum-varnames": [
+                "BalanceDispatchToDown",
+                "BalanceDispatchToUp"
+            ]
+        },
+        "enums.ConditionTypeEnum": {
+            "type": "string",
+            "enum": [
+                "GE",
+                "LE",
+                "GE_EQ",
+                "LE_EQ",
+                "EQ"
+            ],
+            "x-enum-comments": {
+                "ConditionEQ": "等于 ==",
+                "ConditionGE": "大于 \u003e",
+                "ConditionGEEQ": "大于等于 \u003e=",
+                "ConditionLE": "小于 \u003c",
+                "ConditionLEEQ": "小于等于 \u003c="
+            },
+            "x-enum-descriptions": [
+                "大于 \u003e",
+                "小于 \u003c",
+                "大于等于 \u003e=",
+                "小于等于 \u003c=",
+                "等于 =="
+            ],
+            "x-enum-varnames": [
+                "ConditionGE",
+                "ConditionLE",
+                "ConditionGEEQ",
+                "ConditionLEEQ",
+                "ConditionEQ"
+            ]
+        },
+        "enums.IdentifyTypeEnum": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "enums.PriorityTypeEnum": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "enums.StatusTypeEnum": {
+            "type": "string",
+            "enum": [
+                "RUN",
+                "STOP"
+            ],
+            "x-enum-varnames": [
+                "StatusRun",
+                "StatusStop"
+            ]
+        },
+        "response.ApiResult": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Data 返回值（任意类型）"
+                },
+                "message": {
+                    "description": "Message 编码对应的文本信息",
+                    "type": "string"
+                },
+                "statusCode": {
+                    "description": "StatusCode 服务处理结果编码",
+                    "type": "integer"
+                },
+                "success": {
+                    "description": "Success 请求处理是否成功",
+                    "type": "boolean"
+                }
+            }
+        }
+    }
+}
