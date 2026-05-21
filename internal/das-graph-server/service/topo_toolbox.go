@@ -185,11 +185,15 @@ func (s *topoToolBoxSrv) QueryNodeConnectRelationshipByGraphIds(ctx context.Cont
 		graphArrStr[i] = fmt.Sprintf("'%s'", id)
 	}
 	graphArrJoined := strings.Join(graphArrStr, ",")
-
+	// 如果图形ID数量为1，则添加额外的查询条件，只查询指定的图形ID连接关系
+	cond := ""
+	if len(graphIds) == 1 {
+		cond = " AND m.fileName CONTAINS '" + graphIds[0] + "' "
+	}
 	// 首先查询总的连接关系数量
 	countQuery := fmt.Sprintf(
 		"MATCH (f1:FILE)<-[:FILE_TO]-(n:GRAPH_NODE)-[r:Connect]->(m:GRAPH_NODE)"+
-			" WHERE  f1.id in [%s]"+
+			" WHERE  f1.id in [%s]"+cond+
 			" WITH COLLECT(DISTINCT(id(r))) as relations"+
 			" RETURN SIZE(relations) as total", graphArrJoined)
 
@@ -222,7 +226,7 @@ func (s *topoToolBoxSrv) QueryNodeConnectRelationshipByGraphIds(ctx context.Cont
 	for i := int64(0); i < totalNode; i += batchSize {
 		query := fmt.Sprintf(
 			"MATCH (f1:FILE)<-[:FILE_TO]-(n:GRAPH_NODE)-[r:Connect]->(m:GRAPH_NODE)"+
-				" WHERE f1.id in [%s]"+
+				" WHERE f1.id in [%s]"+cond+
 				" RETURN DISTINCT n.id as nid,m.id as mid ORDER BY n.id SKIP %d LIMIT %d",
 			graphArrJoined, i, batchSize)
 

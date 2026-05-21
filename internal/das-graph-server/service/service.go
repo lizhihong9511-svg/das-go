@@ -67,3 +67,6 @@ func (s *Service) TopoAnalysisService() TopoAnalysisService {
 func (s *Service) TopoToolbox() TopoToolbox {
 	return newTopoToolbox(s)
 }
+func (s *Service) BalanceService() BalanceService {
+	return newBalanceService(s)
+}

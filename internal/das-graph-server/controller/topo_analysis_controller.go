@@ -29,6 +29,7 @@ func InstallTopoAnalysisRouter(router *gin.Engine) {
 	router.GET("/fault/queryAllOutputSwitchBusbarSectionPairMap", topoCtrl.queryAllOutputSwitchBusbarSectionPairMap)
 	// 方式切换
 	router.GET("/gda/getRunMode", topoCtrl.getRunMode)
+
 }
 
 type topoController struct {

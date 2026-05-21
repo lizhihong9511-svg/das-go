@@ -1,0 +1,206 @@
+package service
+
+import (
+	"context"
+	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/das-graph-server/enums"
+	"git.utapp.cn/das-go/internal/das-graph-server/model"
+	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"github.com/FalkorDB/falkordb-go/v2"
+)
+
+type BalanceService interface {
+	QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) ([]*api.NodeDTO, error)
+	OrderNearestTransformerList(ctx context.Context, deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error)
+	QueryRelationShipByGraphId(ctx context.Context, graphId string, outputBreakerId string) (*api.TreeNodeDTO, error)
+}
+
+func (b *balanceService) QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) ([]*api.NodeDTO, error) {
+	query := "MATCH (n:PowerTransformer{id:$transformerId})-[:Connect]->(:ConnectivityNode)-[:Connect]->(m:Switch) RETURN m"
+	param := map[string]interface{}{
+		"transformerId": transformerId,
+	}
+	queryResult, err := b.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, param, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.NodeDTO, 0)
+	for queryResult.Next() {
+		record := queryResult.Record()
+		nodeVal, _ := record.Get("m")
+		node, err := convertToGraphNode(nodeVal)
+		if err != nil {
+			continue
+		}
+		result = append(result, &api.NodeDTO{
+			ID:   node.ID,
+			Type: node.Type,
+			Name: node.Name,
+		})
+	}
+	return result, nil
+}
+
+func (b *balanceService) OrderNearestTransformerList(ctx context.Context, deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error) {
+	query := "MATCH (n{id: $deviceId}),(m:PowerTransformer)\n" +
+		"WHERE m.id IN $transformerIds WITH SHORTESTPATH((n)-[:Connect*1..500]->(m)) AS path,n,m\n" +
+		"WHERE path IS NOT NULL WITH reduce(dist=0,k in [k1 IN nodes(path)\n" +
+		"WHERE k1.type='ACLineSegment' AND k1.Length <> '' | toFloat(k1.Length)] | dist+k) as dist,n,m\n" +
+		"RETURN n, m, dist ORDER BY dist ASC"
+	param := map[string]interface{}{
+		"deviceId":       deviceId,
+		"transformerIds": transformerIds,
+	}
+	queryResult, err := b.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, param, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	var result = make([]*api.BalanceRespDTO, 0)
+	for queryResult.Next() {
+		record := queryResult.Record()
+		nNodeVal, _ := record.Get("n")
+		mNodeVal, _ := record.Get("m")
+		n, _ := convertToGraphNode(nNodeVal)
+		m, _ := convertToGraphNode(mNodeVal)
+		distance, _ := record.Get("dist")
+		distanceValue, _ := distance.(float64)
+		result = append(result, &api.BalanceRespDTO{
+			CurrentNodeDTO:     &api.NodeDTO{ID: n.ID, Type: n.Type, Name: n.Name},
+			TransformerNodeDTO: &api.NodeDTO{ID: m.ID, Type: m.Type, Name: m.Name},
+			Distance:           distanceValue,
+		})
+	}
+	return result, nil
+}
+
+func (b *balanceService) QueryRelationShipByGraphId(ctx context.Context, graphId string, outputBreakerId string) (*api.TreeNodeDTO, error) {
+	graph, err := b.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelOne)
+	if err != nil {
+		return nil, err
+	}
+	var outputBreaker *model.GraphNode
+	if outputBreakerId != "" {
+		outputBreaker, _ = graph.GraphNodes[outputBreakerId]
+	} else {
+		for _, node := range graph.GraphNodes {
+			if node.IsOutputSwitch() {
+				outputBreaker = node
+				break
+			}
+		}
+	}
+	if outputBreaker == nil {
+		return nil, nil
+	}
+	// 获取资产类型映射
+	var assetKindMap = map[string]string{}
+	query := "MATCH(f:FILE {id:$graphId}) WITH f as f \n" +
+		"MATCH(f)<-[:FILE_TO]-(n{type:'ACLineSegment'})-[:Assets]->(k)\n" +
+		"WHERE  k.ProductAssetModel IS NOT NULL \n" +
+		"RETURN DISTINCT n.Assets AS asset,k.ProductAssetModel AS kind"
+	queryResult, err := b.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId}, nil)
+	if err != nil {
+		return nil, err
+	}
+	for queryResult.Next() {
+		record := queryResult.Record()
+		asset, _ := record.Get("asset")
+		kind, _ := record.Get("kind")
+		a, _ := asset.(string)
+		k, _ := kind.(string)
+		assetKindMap[a] = k
+	}
+	rootNode := &api.TreeNodeDTO{
+		ID:       outputBreaker.ID,
+		Children: make([]*api.TreeNodeDTO, 0),
+	}
+	// 使用深度优先搜索构建树
+	visited := make(map[*model.GraphNode]bool)
+	var graphMap = make(map[*model.GraphNode][]*model.GraphNode)
+	for key, refs := range graph.AdjacencyList {
+		kNode, _ := graph.GraphNodes[key]
+		if _, ok := graphMap[kNode]; !ok {
+			graphMap[kNode] = make([]*model.GraphNode, 0)
+		}
+		for refId := range refs {
+			ref, _ := graph.GraphNodes[refId]
+			graphMap[kNode] = append(graphMap[kNode], ref)
+		}
+	}
+	b.buildTreeDFS(outputBreaker, rootNode, graphMap, visited, assetKindMap)
+	return rootNode, nil
+}
+
+// buildTreeDFS 深度优先搜索构建树形结构
+func (b *balanceService) buildTreeDFS(currentNode *model.GraphNode, currentTreeNode *api.TreeNodeDTO,
+	graphMap map[*model.GraphNode][]*model.GraphNode, visited map[*model.GraphNode]bool,
+	assetKindMap map[string]string) {
+
+	visited[currentNode] = true
+
+	neighbors, exists := graphMap[currentNode]
+	if !exists {
+		neighbors = []*model.GraphNode{}
+	}
+
+	for _, neighbor := range neighbors {
+		if visited[neighbor] {
+			continue
+		}
+
+		// 判断是否是关键节点(PowerTransformer/Breaker/ACLineSegment/特殊的ConnectivityNode)
+		isKeyNode := neighbor.Type == "ACLineSegment" ||
+			neighbor.Type == "PowerTransformer" ||
+			neighbor.HasLabel("Switch") ||
+			(neighbor.Type == "ConnectivityNode" && len(graphMap[neighbor]) > 2)
+
+		if isKeyNode {
+			childNode := &api.TreeNodeDTO{ID: neighbor.ID, ParentID: currentTreeNode.ID}
+
+			// 设置属性
+			childNode.Attributes = neighbor.Properties
+
+			// 为ACLineSegment设置kind属性
+			if neighbor.Type == "ACLineSegment" && neighbor.Properties["Kind"] == "" {
+				assets := neighbor.Properties["Assets"]
+				if assets == "" {
+					assets = "null"
+				}
+				kind := assetKindMap[assets]
+				if kind == "" {
+					kind = "null"
+				}
+				childNode.Attributes["kind"] = kind
+			}
+
+			currentTreeNode.Children = append(currentTreeNode.Children, childNode)
+
+			// 断开的联络开关不需要遍历了，该开关下游的节点由另一条馈线供电
+			isSwitch := neighbor.HasLabel("Switch")
+			isBreakerOrLoadBreakSwitch := neighbor.Type == "Breaker" || neighbor.Type == "LoadBreakSwitch"
+			isNormalOpen := neighbor.Properties["normalOpen"] == "true"
+
+			if isSwitch && isBreakerOrLoadBreakSwitch && isNormalOpen && !neighbor.IsClosed() {
+				continue
+			}
+
+			b.buildTreeDFS(neighbor, childNode, graphMap, visited, assetKindMap)
+		} else {
+			// 非关键节点继续遍历但不添加到树中
+			b.buildTreeDFS(neighbor, currentTreeNode, graphMap, visited, assetKindMap)
+		}
+	}
+}
+
+type balanceService struct {
+	graphdb *falkordb.FalkorDB
+	srv     *Service
+}
+
+func newBalanceService(srv *Service) BalanceService {
+	return &balanceService{
+		srv:     srv,
+		graphdb: srv.graphdb,
+	}
+}

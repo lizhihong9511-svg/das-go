@@ -212,3 +212,11 @@ type GraphVersionPageQuery struct {
 	PageIndex int   `json:"pageIndex" example:"1"`
 	PageSize  int   `json:"pageSize" example:"1"`
 }
+
+// TreeNodeDTO 多叉树结构
+type TreeNodeDTO struct {
+	ID         string            `json:"id"`         // 自己的ID
+	ParentID   string            `json:"parentId"`   // 父节点ID
+	Attributes map[string]string `json:"attributes"` // 属性
+	Children   []*TreeNodeDTO    `json:"children"`   // 子节点对象集合
+}

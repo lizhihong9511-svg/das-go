@@ -15,43 +15,44 @@ type Graph struct {
 	AdjacencyList map[string]map[string]struct{}
 }
 
-// AddEdgeToAdjacencyList 向邻接表添加边
-func (g *Graph) AddEdgeToAdjacencyList(source, target string) {
-	if g.AdjacencyList == nil {
-		g.AdjacencyList = make(map[string]map[string]struct{})
-	}
-
-	// 初始化源节点的邻居集合
-	if g.AdjacencyList[source] == nil {
-		g.AdjacencyList[source] = make(map[string]struct{})
-	}
-	// 添加目标节点到源节点的邻居集合
-	g.AdjacencyList[source][target] = struct{}{}
-}
-
-type GraphEdge struct {
-	From string
-	To   string
-}
-
-// GetAllEdgePairs 根据邻接表获取所有的关系对
-func (g *Graph) GetAllEdgePairs() []*GraphEdge {
-	var edgePairs []*GraphEdge
-
-	if g.AdjacencyList == nil {
-		return []*GraphEdge{}
-	}
-	for source, targets := range g.AdjacencyList {
-		for target := range targets {
-			edgePairs = append(edgePairs, &GraphEdge{
-				From: source,
-				To:   target,
-			})
-		}
-	}
-
-	return edgePairs
-}
+//
+//// AddEdgeToAdjacencyList 向邻接表添加边
+//func (g *Graph) AddEdgeToAdjacencyList(source, target string) {
+//	if g.AdjacencyList == nil {
+//		g.AdjacencyList = make(map[string]map[string]struct{})
+//	}
+//
+//	// 初始化源节点的邻居集合
+//	if g.AdjacencyList[source] == nil {
+//		g.AdjacencyList[source] = make(map[string]struct{})
+//	}
+//	// 添加目标节点到源节点的邻居集合
+//	g.AdjacencyList[source][target] = struct{}{}
+//}
+//
+//type GraphEdge struct {
+//	From string
+//	To   string
+//}
+//
+//// GetAllEdgePairs 根据邻接表获取所有的关系对
+//func (g *Graph) GetAllEdgePairs() []*GraphEdge {
+//	var edgePairs []*GraphEdge
+//
+//	if g.AdjacencyList == nil {
+//		return []*GraphEdge{}
+//	}
+//	for source, targets := range g.AdjacencyList {
+//		for target := range targets {
+//			edgePairs = append(edgePairs, &GraphEdge{
+//				From: source,
+//				To:   target,
+//			})
+//		}
+//	}
+//
+//	return edgePairs
+//}
 
 // UpdateSwitchNodeYxData 更新开关节点遥信数据
 func (g *Graph) UpdateSwitchNodeYxData(data map[string]*DeviceYxData) {

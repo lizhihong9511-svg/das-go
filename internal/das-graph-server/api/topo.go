@@ -62,3 +62,28 @@ type OutputSwitchBusbarSectionPair struct {
 	Relationship map[string]string   `json:"relationship"`
 	Nodes        map[string]*NodeDTO `json:"nodes"`
 }
+
+// SwitchDTO 对应Java的SwitchDTO，继承NodeDTO
+type SwitchDTO struct {
+	ID                        string            `json:"id"`
+	MRID                      string            `json:"mRID"`
+	Type                      string            `json:"type"`
+	Name                      string            `json:"name"`
+	GraphID                   string            `json:"graphId"`
+	IsOpen                    *bool             `json:"isOpen"`                    // 是否断开
+	PsrTypeID                 string            `json:"psrTypeId"`                 // 设备子类型ID
+	EquipmentContainerID      string            `json:"equipmentContainerId"`      // 父容器ID
+	PointID                   string            `json:"pointId"`                   // 点位ID
+	PointTypeID               *int              `json:"pointTypeId"`               // 点位类型ID
+	IsNormalOpen              *bool             `json:"isNormalOpen"`              // 是否常开
+	EquipmentBelongtoFeederID string            `json:"equipmentBelongtoFeederId"` // 所属馈线Id
+	Properties                map[string]string `json:"properties"`                // 节点属性
+}
+
+// BalanceRespDTO 主动平衡拓扑查询返回结果
+type BalanceRespDTO struct {
+	CurrentNodeDTO     *NodeDTO `json:"currentNodeDTO"`     // 查询节点DTO
+	TransformerNodeDTO *NodeDTO `json:"transformerNodeDTO"` // 台区变压器节点DTO
+	SubstationDTO      *NodeDTO `json:"substationDTO"`      // 台区容器DTO
+	Distance           float64  `json:"distance"`           // 当前查询节点到变压器的距离
+}
