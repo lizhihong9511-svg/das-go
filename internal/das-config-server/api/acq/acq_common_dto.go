@@ -74,3 +74,43 @@ type AcqGroupDTO struct {
 	LocalIp       string `json:"localIp" form:"localIp"`
 	LocalPort     *int   `json:"localPort" form:"localPort"`
 }
+
+type AddRtuDTO struct {
+	Mrid         string  `json:"mrid" form:"mrid"`                 //唯一编码
+	Name         string  `json:"name" form:"name"`                 //名称
+	Description  string  `json:"description" form:"description"`   //描述
+	Addr         *int32  `json:"addr" form:"addr"`                 //地址
+	YxCounts     *int32  `json:"yxCounts" form:"yxCounts"`         //遥信个数
+	YcCounts     *int32  `json:"ycCounts" form:"ycCounts"`         //遥测个数
+	YkCounts     *int32  `json:"ykCounts" form:"ykCounts"`         //遥控个数
+	DdCounts     *int32  `json:"ddCounts" form:"ddCounts"`         //电度个数
+	SetCounts    *int32  `json:"setCounts" form:"setCounts"`       //设置个数
+	FwCounts     *int32  `json:"fwCounts" form:"fwCounts"`         //防误个数
+	Master       *string `json:"master" form:"master"`             //主通道
+	Slave1       *string `json:"slave1" form:"slave1"`             //从通道1
+	Slave2       *string `json:"slave2" form:"slave2"`             //从通道2
+	Slave3       *string `json:"slave3" form:"slave3"`             //从通道3
+	Slave4       *string `json:"slave4" form:"slave4"`             //从通道4
+	Slave5       *string `json:"slave5" form:"slave5"`             //从通道5
+	Extend       *string `json:"extend" form:"extend"`             //扩展
+	Type         *int32  `json:"type" form:"type"`                 //类型RTU类型,0:61850;1:物联网;2:其他
+	ChildRtuFlag int32   `json:"childRtuFlag" form:"childRtuFlag"` //是否为子RTU（0-不是子RTU，1是子RTU，默认为0）
+	ParentRtu    *string `json:"parentRtu" form:"parentRtu"`       //所属RTU组
+	IdentifyCode *string `json:"identifyCode" form:"identifyCode"` //终端识别码
+}
+
+type AcqRTUPageDTO struct {
+	Page    *int64 `json:"page" form:"page"`
+	Rows    *int64 `json:"rows" form:"rows"`
+	Keyword string `json:"keyword" form:"keyword"`
+	Mrid    string `json:"mrid" form:"mrid"` //唯一编码
+}
+type AcqCchPageDTO struct {
+	Page     *int64 `json:"page" form:"page"`
+	Rows     *int64 `json:"rows" form:"rows"`
+	NodeMrid string `json:"nodeMrid" form:"nodeMrid"`
+	Ip       string `json:"ip" form:"ip"`                               //IP地址
+	Port     string `json:"port" form:"port"`                           //端口
+	UseFlag  *int   `json:"useFlag,omitempty" form:"useFlag,omitempty"` //使用标志
+	Keyword  string `json:"keyword" form:"keyword"`
+}

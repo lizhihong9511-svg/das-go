@@ -2,7 +2,10 @@ package srv_interface
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqcch"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqdd"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqnode"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqprotocol"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
@@ -19,6 +22,9 @@ type AcqService interface {
 	AcqDdService() AcqDdService
 	AcqRtuService() AcqRtuService
 	BaseAcqService() BaseAcqService
+	AcqChannelService() AcqChannelService
+	AcqProtocolService() AcqProtocolService
+	AcqNodeService() AcqNodeService
 }
 
 type AcqYxService interface {
@@ -41,6 +47,7 @@ type AcqYxService interface {
 	ListByRtuIds(context *gin.Context, mrids string, keyword string) ([]acq.AcqVO, error)
 	ListByRtuList(context *gin.Context, mrids []string) ([]tacqyx.TacqYx, error)
 	ReplacePrefixAndName(context *gin.Context, list []acq.ReplaceAcqDTO) (int, error)
+	CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error)
 }
 
 type AcqYcService interface {
@@ -62,6 +69,7 @@ type AcqYcService interface {
 	BatchCreateOrUpdate(context *gin.Context, list []tacqyc.TacqYc) (string, error)
 	ListDtByRtuIds(context *gin.Context, list []string, keyword string) ([]acq.AcqVO, error)
 	ReplacePrefixAndName(context *gin.Context, list []acq.ReplaceAcqDTO) (int, error)
+	CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error)
 }
 
 type AcqYkService interface {
@@ -80,6 +88,7 @@ type AcqYkService interface {
 	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqyk.TacqYk, int64, error)
 	ListByRtuIds(context *gin.Context, mrid []string, s string) ([]tacqyk.TacqYk, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqyk.TacqYk) (string, error)
+	CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error)
 }
 
 type AcqSetService interface {
@@ -99,6 +108,7 @@ type AcqSetService interface {
 	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqset.TacqSet, int64, error)
 	ListByRtuIds(context *gin.Context, mrid []string, s string) ([]tacqset.TacqSet, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqset.TacqSet) (string, error)
+	CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error)
 }
 
 type AcqDdService interface {
@@ -118,11 +128,58 @@ type AcqDdService interface {
 	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqdd.TacqDd, int64, error)
 	ListByRtuIds(context *gin.Context, mrid []string, keyword string) ([]tacqdd.TacqDd, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqdd.TacqDd) (string, error)
+	CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error)
 }
 
 type AcqRtuService interface {
 	ListExcept12(context *gin.Context, keyword string) ([]tacqrtu.TacqRtu, error)
 	GetRTUGroup(context *gin.Context) ([]*acq.AcqGroupDTO, error)
+	AddRtu(context *gin.Context, dto acq.AddRtuDTO) (bool, error)
+	BatchAddRtu(context *gin.Context, rtus []*tacqrtu.TacqRtu) (bool, error)
+	UpdateRtu(context *gin.Context, dto acq.AddRtuDTO) (bool, error)
+	CascadeDelete(context *gin.Context, id string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	ListExceptChildren(context *gin.Context, keyword string) ([]*tacqrtu.TacqRtu, error)
+	Count(context *gin.Context) (int64, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqrtu.TacqRtu) (bool, error)
+	CloneRtu(context *gin.Context, id string) (bool, error)
+	Page(context *gin.Context, dto acq.AcqRTUPageDTO) ([]*tacqrtu.TacqRtu, int64, error)
+	IotRtuList(context *gin.Context) ([]*tacqrtu.TacqRtu, error)
+	HasChildrenRtu(context *gin.Context, mrids string) (bool, error)
+	ListByIds(context *gin.Context, mrid []string) ([]*tacqrtu.TacqRtu, error)
+}
+
+type AcqChannelService interface {
+	Add(context *gin.Context, channel tacqcch.TacqCch) (bool, error)
+	Update(context *gin.Context, channel tacqcch.TacqCch) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	ListChannelView(context *gin.Context) ([]*acq.ChannelExcelVo, error)
+	Count(context *gin.Context) (int64, error)
+	Page(context *gin.Context, dto acq.AcqCchPageDTO) ([]*acq.ChannelPageVo, int64, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqcch.TacqCch) (bool, error)
+	ListByIds(context *gin.Context, mrid []string) ([]*tacqcch.TacqCch, error)
+}
+
+type AcqProtocolService interface {
+	NextId(context *gin.Context) (int32, error)
+	Add(context *gin.Context, protocol *tacqprotocol.TacqProtocol) (bool, error)
+	Update(context *gin.Context, protocol *tacqprotocol.TacqProtocol) (bool, error)
+	Delete(context *gin.Context, id int32) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	QueryById(context *gin.Context, id int32) (*tacqprotocol.TacqProtocol, error)
+	List(context *gin.Context) ([]*tacqprotocol.TacqProtocol, error)
+	Page(context *gin.Context, dto acq.AcqCchPageDTO) ([]*tacqprotocol.TacqProtocol, int64, error)
+}
+
+type AcqNodeService interface {
+	Add(context *gin.Context, node tacqnode.TacqNode) (bool, error)
+	Update(context *gin.Context, node tacqnode.TacqNode) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	List(context *gin.Context) ([]*tacqnode.TacqNode, error)
+	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]*tacqnode.TacqNode, int64, error)
+	BatchCreateOrUpdate(context *gin.Context, list []tacqnode.TacqNode) (bool, error)
 }
 
 type BaseAcqService interface {

@@ -31,6 +31,21 @@ func newAcqYxService(srv srv_interface.Service) srv_interface.AcqYxService {
 	}
 }
 
+func (s *acqYxService) CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error) {
+	res, err := s.repo.ListByRtuIds(context, []string{id}, "")
+	if err != nil {
+		return false, err
+	}
+	if len(res) == 0 {
+		return true, nil
+	}
+	var mridList []string
+	for _, acqYx := range res {
+		mridList = append(mridList, acqYx.Mrid)
+	}
+	return s.BatchDeleteByIds(context, mridList)
+}
+
 func (s *acqYxService) PageDt(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]acq.AcqVO, int64, error) {
 	var idList []*string
 	if dto.RtuMrids != "" {

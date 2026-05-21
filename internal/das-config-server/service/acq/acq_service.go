@@ -27,6 +27,15 @@ func (a acqService) AcqDdService() srv_interface.AcqDdService {
 func (a acqService) AcqRtuService() srv_interface.AcqRtuService {
 	return newAcqRtuService(a.dasConfigSrv)
 }
+func (a acqService) AcqChannelService() srv_interface.AcqChannelService {
+	return newAcqChannelService(a.dasConfigSrv)
+}
+func (a acqService) AcqProtocolService() srv_interface.AcqProtocolService {
+	return newAcqProtocolService(a.dasConfigSrv)
+}
+func (a acqService) AcqNodeService() srv_interface.AcqNodeService {
+	return newAcqNodeService(a.dasConfigSrv)
+}
 
 func (a acqService) BaseAcqService() srv_interface.BaseAcqService {
 	return newBaseAcqService(a.dasConfigSrv)

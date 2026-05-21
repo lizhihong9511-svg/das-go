@@ -23,7 +23,9 @@ func (a acqSysTableRepository) GetById(context *gin.Context, name string) (*tacq
 
 func (a acqSysTableRepository) Publish(context *gin.Context, name string) error {
 	times := time.Now().UnixMilli()
-	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).Where("name = ?", name).Update("publish_flag", 1).Update("publish_time", times)
+	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).Where("name = ?", name).
+		UpdateColumn("publish_flag", 1).UpdateColumn("publish_time", times).
+		UpdateColumn("version", gorm.Expr("version + 1"))
 	if res.Error != nil {
 		return res.Error
 	}

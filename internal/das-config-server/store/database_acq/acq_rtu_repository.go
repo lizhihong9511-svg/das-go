@@ -1,15 +1,186 @@
 package database_acq
 
 import (
+	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
 type acqRtuRepository struct {
 	db *gorm.DB
+}
+
+func NewAcqRtuRepository(ds *datastore) store.AcqRtuRepository {
+	return &acqRtuRepository{
+		db: ds.db,
+	}
+}
+
+func (a acqRtuRepository) CountByMaster(context *gin.Context, id string) (int64, error) {
+	var count int64
+	err := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).
+		Where("master = ? OR slave1 = ? OR slave2 = ? OR slave3 = ? OR slave4 = ? OR slave5 = ?", id, id, id, id, id, id).
+		Count(&count).Error
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+func (a acqRtuRepository) ListByParentIds(context *gin.Context, list []string) ([]*tacqrtu.TacqRtu, error) {
+	var rtuList []*tacqrtu.TacqRtu
+	err := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("parent_rtu in ?", list).Find(&rtuList).Error
+	if err != nil {
+		return nil, err
+	}
+	return rtuList, nil
+}
+
+func (a acqRtuRepository) ListByIds(context *gin.Context, list []string) ([]*tacqrtu.TacqRtu, error) {
+	var rtuList []*tacqrtu.TacqRtu
+	res := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{})
+	if len(list) > 0 {
+		res.Where("mrid in ?", list)
+	}
+	res.Find(&rtuList)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	return rtuList, nil
+}
+
+func (a acqRtuRepository) ListByType(context *gin.Context, typeTmp int32) ([]*tacqrtu.TacqRtu, error) {
+	var rtuList []*tacqrtu.TacqRtu
+	err := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("type = ?", typeTmp).Find(&rtuList).Error
+	if err != nil {
+		return nil, err
+	}
+	return rtuList, nil
+}
+
+func (a acqRtuRepository) Page(context *gin.Context, dto acq.AcqRTUPageDTO) ([]*tacqrtu.TacqRtu, int64, error) {
+	rtuList := make([]*tacqrtu.TacqRtu, 0)
+	query := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{})
+
+	if dto.Mrid != "" {
+		query = query.Where("mrid = ?", dto.Mrid)
+	}
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		query = query.Where("name LIKE ? OR mrid LIKE ?", keyword, keyword)
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+
+	// 查询数据
+	pageConf := gormutil.GetLimitAndOffset(dto.Page, dto.Rows)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("mrid desc").
+		Find(&rtuList).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+
+	return rtuList, total, nil
+}
+
+func (a acqRtuRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqrtu.TacqRtu) (bool, error) {
+	if len(list) == 0 {
+		return true, nil
+	}
+
+	tx := a.db.WithContext(context).Begin()
+	if tx.Error != nil {
+		return false, tx.Error
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
+	for _, rtu := range list {
+		var existing tacqrtu.TacqRtu
+		result := tx.Where("mrid = ?", rtu.Mrid).First(&existing)
+
+		if result.Error != nil {
+			if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+				// 记录不存在，创建新记录
+				if err := tx.Create(&rtu).Error; err != nil {
+					tx.Rollback()
+					return false, err
+				}
+			} else {
+				tx.Rollback()
+				return false, result.Error
+			}
+		} else {
+			// 记录存在，更新记录
+			if err := tx.Model(&existing).Updates(rtu).Error; err != nil {
+				tx.Rollback()
+				return false, err
+			}
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (a acqRtuRepository) Count(context *gin.Context) (int64, error) {
+	var count int64
+	err := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("type not in ?", 1).Count(&count).Error
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+func (a acqRtuRepository) ListExceptChildren(context *gin.Context, list []int32, keyword string) ([]*tacqrtu.TacqRtu, error) {
+	var result []*tacqrtu.TacqRtu
+	query := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{})
+	if keyword != "" {
+		query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+	}
+	if list != nil && len(list) > 0 {
+		query = query.Where("child_rtu_flag not in ?", list)
+	}
+	return result, query.Find(&result).Error
+}
+
+func (a acqRtuRepository) RemoveById(context *gin.Context, id string) (bool, error) {
+	result := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("mrid = ?", id).Delete(&tacqrtu.TacqRtu{})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (a acqRtuRepository) UpdateRtu(context *gin.Context, t *tacqrtu.TacqRtu) (bool, error) {
+	result := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("mrid = ?", t.Mrid).Updates(t)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
+
+func (a acqRtuRepository) BatchAddRtu(context *gin.Context, rtus []*tacqrtu.TacqRtu) (bool, error) {
+	result := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).CreateInBatches(rtus, 100)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
 }
 
 func (a acqRtuRepository) AddRtu(c *gin.Context, rtu *tacqrtu.TacqRtu) (bool, error) {
@@ -65,10 +236,4 @@ func (a acqRtuRepository) GetRTUGroup(context *gin.Context) ([]*acq.AcqGroupDTO,
 		return nil, err
 	}
 	return result, nil
-}
-
-func NewAcqRtuRepository(ds *datastore) store.AcqRtuRepository {
-	return &acqRtuRepository{
-		db: ds.db,
-	}
 }

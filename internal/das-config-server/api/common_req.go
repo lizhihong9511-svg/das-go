@@ -8,4 +8,6 @@ type BatchDeleteMridsDTO struct {
 	MridList []string `json:"mridList" form:"mridList"` //点唯一标识列表
 
 	MridIntList []int64 `json:"mridIntList" form:"mridIntList"` //点唯一标识列表
+
+	IdList []string `json:"idList" form:"idList"` //ID列表
 }
