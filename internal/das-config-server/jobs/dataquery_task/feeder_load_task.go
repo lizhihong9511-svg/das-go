@@ -1,14 +1,9 @@
 package dataquery_task
 
 import (
-	"fmt"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
-	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
-	"time"
 )
 
 type FeederLoadTask struct {
