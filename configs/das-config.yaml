@@ -53,9 +53,9 @@ datasource:
 
 rocketmq:
   name-srvs:
-    - http://${ROCKETMQ_HOST:192.168.44.148}:${ROCKETMQ_PORT:19876}
+    - http://${ROCKETMQ_HOST:192.168.59.161}:${ROCKETMQ_PORT:19876}
   brokers:
-    - 192.168.44.148:10911
+    - 192.168.69.161:10911
   log-level: "warn"
   # 消费者分组前缀
   # 该配置是为确保不同服务中订阅了相同主题的消费者分在不同的群组(群组名不重复)

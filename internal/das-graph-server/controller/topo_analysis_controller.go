@@ -27,6 +27,7 @@ func InstallTopoAnalysisRouter(router *gin.Engine) {
 	router.GET("/fault/queryOutputSwitchByFeederId", topoCtrl.queryOutputSwitchByFeederId)
 	// 原故障服务
 	router.GET("/fault/queryAllOutputSwitchBusbarSectionPairMap", topoCtrl.queryAllOutputSwitchBusbarSectionPairMap)
+	router.GET("/fault/queryAllOutputSwitchList", topoCtrl.queryAllOutputSwitchList)
 	// 方式切换
 	router.GET("/gda/getRunMode", topoCtrl.getRunMode)
 
@@ -267,6 +268,23 @@ func (c *topoController) queryAllOutputSwitchBusbarSectionPairMap(ctx *gin.Conte
 	response.WriteDasResponse(ctx, nil, result)
 }
 
+// queryAllOutputSwitchList 查询所有出线开关列表
+// @Summary 查询所有出线开关列表
+// @Description 查询所有出线开关列表
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Success 200 {object} response.Response{data=[]api.SwitchDTO} "查询成功"
+// @Failure 500 {object} response.Response "内部服务器错误"
+// @Router /topo/queryAllOutputSwitchList [get]
+func (c *topoController) queryAllOutputSwitchList(ctx *gin.Context) {
+	result, err := c.srv.TopoAnalysisService().QueryAllOutputSwitchList(ctx)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
 func newTopoController(srv *service.Service) *topoController {
 	return &topoController{srv: srv}
 }

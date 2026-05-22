@@ -4,8 +4,6 @@
 
 package thistoryfeederqualified
 
-import "database/sql"
-
 const TableNameTHistoryFeederQualified = "t_history_feeder_qualified"
 
 const (
@@ -25,17 +23,17 @@ type THistoryFeederQualified struct {
 	// Required: true
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:自增主键" json:"id" valid:"id"`
 	// 馈线mrid
-	FeederMrid sql.NullString `gorm:"column:feeder_mrid;comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid *string `gorm:"column:feeder_mrid;comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
 	// 采样时间
-	SampleTime sql.NullInt64 `gorm:"column:sample_time;comment:采样时间" json:"sampleTime" valid:"sampleTime"`
+	SampleTime *int64 `gorm:"column:sample_time;comment:采样时间" json:"sampleTime" valid:"sampleTime"`
 	// 合格标志位-1欠电压0合格1过电压
-	QualifiedFlag sql.NullInt64 `gorm:"column:qualified_flag;comment:合格标志位-1欠电压0合格1过电压" json:"qualifiedFlag" valid:"qualifiedFlag"`
+	QualifiedFlag *int64 `gorm:"column:qualified_flag;comment:合格标志位-1欠电压0合格1过电压" json:"qualifiedFlag" valid:"qualifiedFlag"`
 	// 设备mrid
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;comment:设备mrid" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid *string `gorm:"column:equipment_mrid;comment:设备mrid" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 供区mrid
-	SubregionAreaMrid sql.NullString `gorm:"column:subregion_area_mrid;comment:供区mrid" json:"subregionAreaMrid" valid:"subregionAreaMrid"`
+	SubregionAreaMrid *string `gorm:"column:subregion_area_mrid;comment:供区mrid" json:"subregionAreaMrid" valid:"subregionAreaMrid"`
 	// 区域mrid
-	RegionAreaMrid sql.NullString `gorm:"column:region_area_mrid;comment:区域mrid" json:"regionAreaMrid" valid:"regionAreaMrid"`
+	RegionAreaMrid *string `gorm:"column:region_area_mrid;comment:区域mrid" json:"regionAreaMrid" valid:"regionAreaMrid"`
 }
 
 // TableName THistoryFeederQualified's table name

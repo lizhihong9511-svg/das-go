@@ -83,6 +83,20 @@ func (c *dasGraphClient) QueryAllOutputSwitchBusbarSectionPairMap() (*api.Output
 	}
 	return data, nil
 }
+func (c *dasGraphClient) QueryAllOutputSwitchList() ([]*api.SwitchDTO, error) {
+	fullURL := fmt.Sprintf("%s/fault/queryAllOutputSwitchList", c.addr)
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*api.SwitchDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
 
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
 func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {

@@ -651,5 +651,61 @@ func registryDataQueryTask() {
 		},
 	})
 	// *********************沼气
+	// *********************馈线监视定时任务
+	/**
+	 * 馈线负载类型的定时任务
+	 * 每十分钟执行一次
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "FeederLoadTask_SyncCXFTULoad",
+		DefaultCron:       "0 */10 * * * ?",
+		AllowCronOverride: false,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return options.BaseJobConfig{Enabled: true}
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewFeederLoadTask(svc)
+			return FuncJob(func() {
+				t.SyncCXFTULoad()
+			}), nil
+		},
+	})
+	/**
+	 * 每天0点执行一次
+	 * 清楚两个月前的馈线合格率数据
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "FeederLoadTask_ClearFeederQualifiedData",
+		DefaultCron:       "0 0 0 * * ?",
+		AllowCronOverride: false,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return options.BaseJobConfig{Enabled: true}
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewFeederLoadTask(svc)
+			return FuncJob(func() {
+				t.ClearFeederQualifiedData()
+			}), nil
+		},
+	})
+	/**
+	 * 馈线合格率的定时任务
+	 * 每2小时执行一次
+	 */
+	RegisterJob(JobDefinition{
+		Name:              "FeederLoadTask_SyncFeederQualified",
+		DefaultCron:       "0 0 0/2 * * ?",
+		AllowCronOverride: false,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return options.BaseJobConfig{Enabled: true}
+		},
+		Factory: func(svc srv_interface.Service, config *options.ScheduledTaskConfig) (cron.Job, error) {
+			t := dataquery_task.NewFeederLoadTask(svc)
+			return FuncJob(func() {
+				t.SyncFeederQualified()
+			}), nil
+		},
+	})
+	// *********************馈线监视定时任务
 	// *********************DataQuery 通用查询服务相关定时任务***********************
 }
