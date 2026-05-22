@@ -20,7 +20,7 @@ const (
 
 // TopicList 该列表的主题程序启动时会创建一遍(已存在的不会重复创建)
 var TopicList = []string{
-	ExampleTopic,
+	//ExampleTopic,
 	BasicAlarmTopic,
 	FrequentAlarmTopic,
 	AlarmMessageRevTopic,

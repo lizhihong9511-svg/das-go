@@ -54,9 +54,12 @@ datasource:
 rocketmq:
   name-srvs:
     - http://${ROCKETMQ_HOST:192.168.59.161}:${ROCKETMQ_PORT:19876}
-  brokers:
-    - 192.168.69.161:10911
   log-level: "warn"
+  brokers:
+    - 192.168.59.161:10911
+  credentials:
+    AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
+    SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}
   # 消费者分组前缀
   # 该配置是为确保不同服务中订阅了相同主题的消费者分在不同的群组(群组名不重复)
   # 从而不同服务可以各自收到消息并独立地处理消息
@@ -145,13 +148,13 @@ scheduled-tasks:
 
   # 存储分钟级数据任务
   storage-task:
-    enabled: true
+    enabled: false
     datasource-name: history    # 存储数据使用的数据库实例名称
     redis-name: DB0
 
   # 创建分表任务
   create-shard-table-job:
-    enabled: true
+    enabled: false
     cron: "0 0 23 * * *"
     datasource-name: history    # 使用的数据库实例名称
     table-prefix: record_       # 表名前缀

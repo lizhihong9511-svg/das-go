@@ -130,15 +130,26 @@ func initRocketMQ(opts *rocketmqx.RocketMQOptions) error {
 	log.Info("初始化RocketMQ客户端...")
 	rocketmqClientIns, err := rocketmqclient.GetClientIns(opts)
 	if err != nil {
-		return err
+		return fmt.Errorf("初始化RocketMQ客户端失败: %w", err)
 	}
 
 	// 预先创建需要的主题
 	log.Info("创建RocketMQ主题...")
-	log.Infof("rocketmq配置: %+v", opts)
-	err = rocketmqClientIns.BatchCreateTopic(context.Background(), rocketmqclient.TopicList, opts.NameSrvs, opts.Brokers)
-	if err != nil {
-		return err
+	log.Infof("RocketMQ配置: NameSrvs=%v, ConsumerGroupPrefix=%s", opts.NameSrvs, opts.ConsumerGroupPrefix)
+
+	// 尝试自动创建Topic(如果RocketMQ服务器允许自动创建)
+	if len(opts.NameSrvs) > 0 {
+		err = rocketmqClientIns.BatchCreateTopic(context.Background(), rocketmqclient.TopicList, opts.NameSrvs, opts.Brokers)
+		if err != nil {
+			log.Warnf("自动创建Topic失败(可能需要手动在RocketMQ控制台创建): %v", err)
+			log.Warnf("请确保以下Topic已在RocketMQ中创建: %v", rocketmqclient.TopicList)
+			log.Warnf("或者在RocketMQ配置中开启autoCreateTopicEnable=true")
+			// 不阻塞启动,Topic可能已手动创建
+		} else {
+			log.Infof("RocketMQ主题创建成功: %v", rocketmqclient.TopicList)
+		}
+	} else {
+		log.Warn("RocketMQ NameSrvs未配置,跳过Topic创建")
 	}
 
 	// 注册所有消费者
@@ -149,6 +160,7 @@ func initRocketMQ(opts *rocketmqx.RocketMQOptions) error {
 	log.Info("启动rocketMQ消费者...")
 	rocketmqClientIns.StartConsumers()
 
+	log.Info("RocketMQ初始化完成")
 	return nil
 }
 
