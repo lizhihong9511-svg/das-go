@@ -118,6 +118,9 @@ type EquipmentRepository interface {
 	QueryTerminalSecondLedger(c *gin.Context, dto equipment.QueryEquipmentDTO, types []int64) ([]*equipment.EquipmentPageVO, error)
 	QueryTerminalOneLedger(c *gin.Context, dto equipment.QueryEquipmentDTO, types []int64) ([]*equipment.TerminalSecondLedgerVO, error)
 	GetExcelExportList(c *gin.Context, types []int64, stationMrid string) ([]*tbaseequipment.TBaseEquipment, error)
+	GetBreakerByFeeders(c *gin.Context, feeders []string) ([]*tbaseequipment.TBaseEquipment, error)
+	GetListByTypes(c *gin.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error)
+	QueryBoundEquipmentList(c *gin.Context, dto equipment.QueryBoundEquipmentListDTO, ids []int32) ([]*equipment.EquipmentPageVO, int, error)
 }
 
 type EquipmentTypeRepository interface {

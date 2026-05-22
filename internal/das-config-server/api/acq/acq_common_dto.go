@@ -114,3 +114,30 @@ type AcqCchPageDTO struct {
 	UseFlag  *int   `json:"useFlag,omitempty" form:"useFlag,omitempty"` //使用标志
 	Keyword  string `json:"keyword" form:"keyword"`
 }
+
+type AcqDTO struct {
+	Page                  *int64 `json:"page" form:"page"`
+	Rows                  *int64 `json:"rows" form:"rows"`
+	RemoteIp              string `json:"remoteIp" form:"remoteIp"`
+	RemotePort            *int   `json:"remotePort" form:"remotePort"`
+	Status                *int   `json:"status" form:"status"`
+	StatusName            string `json:"statusName" form:"statusName"`
+	RecentLinkTimeBegin   string `json:"recentLinkTimeBegin" form:"recentLinkTimeBegin"`
+	RecentLinkTimeEnd     string `json:"recentLinkTimeEnd" form:"recentLinkTimeEnd"`
+	RecentUnLinkTimeBegin string `json:"recentUnLinkTimeBegin" form:"recentUnLinkTimeBegin"`
+	RecentUnLinkTimeEnd   string `json:"recentUnLinkTimeEnd" form:"recentUnLinkTimeEnd"`
+	NodeMrid              string `json:"nodeMrid" form:"nodeMrid"`
+	ConnectTimes          *int64 `json:"connectTimes" form:"connectTimes"`
+	RtuName               string `json:"rtuName" form:"rtuName"`
+	CchName               string `json:"cchName" form:"cchName"`
+	MasterFlag            string `json:"masterFlag" form:"masterFlag"`
+}
+
+type StatusCount struct {
+	OnlineCount  int64 `json:"onlineCount"`
+	OfflineCount int64 `json:"offlineCount"`
+}
+
+type UpdateSysTableDTO struct {
+	TableNames []string `json:"tableNames" form:"tableNames"`
+}

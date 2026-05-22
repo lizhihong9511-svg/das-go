@@ -30,6 +30,9 @@ func (a acqService) AcqRtuService() srv_interface.AcqRtuService {
 func (a acqService) AcqChannelService() srv_interface.AcqChannelService {
 	return newAcqChannelService(a.dasConfigSrv)
 }
+func (a acqService) AcqSysTableService() srv_interface.AcqSysTableService {
+	return newAcqSysTableService(a.dasConfigSrv)
+}
 func (a acqService) AcqProtocolService() srv_interface.AcqProtocolService {
 	return newAcqProtocolService(a.dasConfigSrv)
 }

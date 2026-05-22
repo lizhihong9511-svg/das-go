@@ -49,6 +49,10 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.GET("/getChildren", equipmentCtrl.GetChildren)
 	g.GET("/excelExportOne", equipmentCtrl.ExcelExportOne)
 	g.GET("/excelExportSecond", equipmentCtrl.ExcelExportSecond)
+	g.GET("/getBreakerByFeeders", equipmentCtrl.GetBreakerByFeeders)
+	g.GET("/getListByTypes", equipmentCtrl.GetListByTypes)
+	g.POST("/batchUpdateEquipmentLedgerCase", equipmentCtrl.BatchUpdateEquipmentLedgerCase)
+	g.GET("/queryBoundEquipmentList", equipmentCtrl.QueryBoundEquipmentList)
 }
 
 type EquipmentController struct {
@@ -845,4 +849,96 @@ func (ctrl *EquipmentController) ExcelExportSecond(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, nil, true)
+}
+
+// GetBreakerByFeeders godoc
+// @Summary      根据馈线获取断路器
+// @Description  根据馈线获取断路器
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param        feeders body    []string  true  "馈线MRID列表"
+// @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
+// @Router       /equipment/getBreakerByFeeders [post]
+func (ctrl *EquipmentController) GetBreakerByFeeders(context *gin.Context) {
+	var feeders []string
+	if err := context.ShouldBind(&feeders); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		return
+	}
+	breakers, err := ctrl.equipmentService.GetBreakerByFeeders(context, feeders)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, breakers)
+}
+
+// GetListByTypes godoc
+// @Summary      根据类型获取设备列表
+// @Description  根据类型获取设备列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param        types query    []string  true  "设备类型列表"
+// @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
+// @Router       /equipment/getListByTypes [get]
+func (ctrl *EquipmentController) GetListByTypes(context *gin.Context) {
+	var getListDTO equipment.GetListByTypesDTO
+	if err := context.ShouldBindQuery(&getListDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		return
+	}
+	list, err := ctrl.equipmentService.GetListByTypes(context, getListDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, list)
+}
+
+// BatchUpdateEquipmentLedgerCase godoc
+// @Summary      批量更新设备台账模板变化标识
+// @Description  批量更新设备台账模板变化标识
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param        batchUpdateDTO body    tbaseequipment.BatchUpdateLedgerCaseDTO  true  "批量更新设备台账模板变化标识DTO"
+// @Success      200 {object} core.Response{data=bool} "更新结果"
+// @Router       /equipment/batchUpdateEquipmentLedgerCase [post]
+func (ctrl *EquipmentController) BatchUpdateEquipmentLedgerCase(context *gin.Context) {
+	var batchUpdateDTO equipment.BatchUpdateLedgerCaseDTO
+	if err := context.ShouldBindBodyWithJSON(&batchUpdateDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		return
+	}
+	res, err := ctrl.equipmentService.BatchUpdateEquipmentLedgerCase(context, batchUpdateDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, res)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// QueryBoundEquipmentList godoc
+// @Summary      适配终端管理查询绑定设备【RPC】
+// @Description  适配终端管理查询绑定设备【RPC】
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param        queryBoundEquipmentListDTO query    tbaseequipment.QueryBoundEquipmentListDTO  true  "查询已绑定的设备列表DTO"
+// @Success      200 {object}
+// @Router       /equipment/queryBoundEquipmentList [get]
+func (ctrl *EquipmentController) QueryBoundEquipmentList(context *gin.Context) {
+	var queryBoundEquipmentListDTO equipment.QueryBoundEquipmentListDTO
+	if err := context.ShouldBindQuery(&queryBoundEquipmentListDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		return
+	}
+	list, total, err := ctrl.equipmentService.QueryBoundEquipmentList(context, queryBoundEquipmentListDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, list, response.WithYfkResponsePage(int(*queryBoundEquipmentListDTO.Rows), total))
 }

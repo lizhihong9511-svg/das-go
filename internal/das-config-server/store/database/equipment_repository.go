@@ -28,6 +28,123 @@ func NewEquipmentRepository(ds *datastore) store.EquipmentRepository {
 	}
 }
 
+func (r *equipmentRepository) QueryBoundEquipmentList(c *gin.Context, dto equipment.QueryBoundEquipmentListDTO, ids []int32) ([]*equipment.EquipmentPageVO, int, error) {
+	db := r.db.WithContext(c).Table("t_base_equipment equipment").
+		Select(`
+			equipment.mrid, equipment.name, equipment.alias_name, equipment.description, equipment.path_name, equipment.path_alias_name,
+			equipment.equipment_type, equipment.aggregate, equipment.normally_service_flag, equipment.model, equipment.manufacturer,
+			equipment.madein, equipment.production_num, equipment.production_date, equipment.phyasset_id, equipment.position_x,
+			equipment.position_y, equipment.station_mrid, equipment.voltage_level_mrid, equipment.bay_mrid, equipment.region_mrid,
+			equipment.cabinet_mrid, equipment.profession_type, equipment.subregion_mrid, equipment.fw_check_flag, equipment.prefix,
+			equipment.parent_mrid, equipment.system_type, equipment.fw_mrid, equipment.area_mrid, equipment.equipment_smalltype as equipment_small_type,
+			equipment.feeder_mrid, equipment.power_area_mrid, equipment.power_grid_mrid, equipment.power_grid_unit_mrid,
+			equipment.radio_area_mrid, equipment.electricity_user_mrid, equipment.voltage_base_mrid, equipment.rtu_mrid,
+			equipment.operation_status, equipment.convergence_model, equipment.operation_time, equipment.down_time,
+			equipment.object_case_flag, equipment.ledger_case_flag, equipment.master, equipment.ip, equipment.mainboard_manufacturer,
+			equipment.manage_unit, equipment.chip_serial_num, equipment.sn_id, equipment.active, equipment.esn, equipment.created_at,
+			equipment.updated_at, equipment.debug_state, equipment.parent_node, equipment.superior_unit_equip_id,
+			equipment.main_transformer_id, equipment.asset_id,
+			et.name as equipment_type_description
+		`).
+		Joins("LEFT JOIN t_base_equipment_type et ON equipment.equipment_type = et.id")
+
+	// 1. 基础条件
+	if dto.StationMrid != "" {
+		db = db.Where("equipment.station_mrid = ?", dto.StationMrid)
+	}
+	if dto.FeederMrid != "" {
+		db = db.Where("equipment.feeder_mrid = ?", dto.FeederMrid)
+	}
+	if dto.RadioAreaMrid != "" {
+		db = db.Where("equipment.radio_area_mrid = ?", dto.RadioAreaMrid)
+	}
+	if dto.RtuMrid != "" {
+		db = db.Where("equipment.rtu_mrid = ?", dto.RtuMrid)
+	}
+	// 2. 【关键】isBound 判断（对应 <choose><when>）
+	if dto.IsBound != nil {
+		if *dto.IsBound == 0 {
+			db = db.Where("equipment.parent_mrid IS NULL OR equipment.parent_mrid = ?", "")
+		} else if *dto.IsBound == 1 {
+			db = db.Where("equipment.parent_mrid IS NOT NULL AND equipment.parent_mrid != ?", "")
+		}
+	}
+	// 3. 关键词模糊
+	if dto.Keyword != "" {
+		db = db.Where("equipment.name LIKE ? OR equipment.mrid LIKE ?", dto.Keyword, dto.Keyword)
+	}
+
+	// 4. 设备类型
+	if dto.EquipmentType != nil {
+		db = db.Where("equipment.equipment_type = ?", *dto.EquipmentType)
+	}
+
+	// 5. 设备类型 IN
+	if len(ids) > 0 {
+		db = db.Where("equipment.equipment_type IN (?)", ids)
+	}
+	// 获取总数
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	// 分页查询
+	page := int64(1)
+	rows := int64(10)
+	if dto.Page != nil && *dto.Page > 0 {
+		page = *dto.Page
+	}
+	if dto.Rows != nil && *dto.Rows > 0 {
+		rows = *dto.Rows
+	}
+	offset := (page - 1) * rows
+
+	var results []*equipment.EquipmentPageVO
+	if err := db.Order("equipment.updated_at DESC").
+		Limit(int(rows)).
+		Offset(int(offset)).
+		Scan(&results).Error; err != nil {
+		return nil, 0, err
+	}
+	if results == nil {
+		results = []*equipment.EquipmentPageVO{}
+	}
+	return results, int(total), nil
+}
+
+func (r *equipmentRepository) GetListByTypes(c *gin.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error) {
+	var list []*tbaseequipment.TBaseEquipment
+	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Select("mrid", "name", "equipment_type", "equipment_smalltype as equipment_small_type", "station_mrid", "feeder_mrid", "radio_area_mrid")
+	if len(dto.Types) > 0 {
+		db = db.Where("equipment_type IN ?", dto.Types)
+	}
+	if dto.StationMrid != "" {
+		db = db.Where("station_mrid = ?", dto.StationMrid)
+	}
+	if dto.FeederMrid != "" {
+		db = db.Where("feeder_mrid = ?", dto.FeederMrid)
+	}
+	if dto.RadioAreaMrid != "" {
+		db = db.Where("radio_area_mrid = ?", dto.RadioAreaMrid)
+	}
+	err := db.Find(&list).Error
+	if err != nil {
+		return nil, err
+	}
+	return list, err
+}
+
+func (r *equipmentRepository) GetBreakerByFeeders(c *gin.Context, feeders []string) ([]*tbaseequipment.TBaseEquipment, error) {
+	var list []*tbaseequipment.TBaseEquipment
+	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Select("mrid", "name")
+	db = db.Where("feeder_mrid IN ?", feeders)
+	db = db.Where("equipment_type = ?", 10007)
+	db = db.Where("parent_mrid IS NOT NULL and parent_mrid != ?", "")
+	err := db.Find(&list).Error
+	return list, err
+}
+
 func (r *equipmentRepository) GetExcelExportList(c *gin.Context, types []int64, stationMrid string) ([]*tbaseequipment.TBaseEquipment, error) {
 	var list []*tbaseequipment.TBaseEquipment
 	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{})

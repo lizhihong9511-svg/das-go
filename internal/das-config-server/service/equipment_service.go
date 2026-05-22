@@ -56,6 +56,109 @@ const (
 	PREFIX = "PREFIX"
 )
 
+func (s *equipmentService) QueryBoundEquipmentList(c *gin.Context, dto equipment.QueryBoundEquipmentListDTO) ([]*equipment.EquipmentPageVO, int, error) {
+	equipmentTypes, _ := s.repoType.GetEquipmentTypeIds(c, 1)
+	equipmentTypeIds := make([]int32, 0)
+	if equipmentTypes == nil || len(equipmentTypes) == 0 {
+		return nil, 0, errors.New("设备类型列表为空")
+	}
+	for _, equipmentType := range equipmentTypes {
+		equipmentTypeIds = append(equipmentTypeIds, equipmentType.ID)
+	}
+	return s.repo.QueryBoundEquipmentList(c, dto, equipmentTypeIds)
+}
+
+func (s *equipmentService) BatchUpdateEquipmentLedgerCase(c *gin.Context, dto equipment.BatchUpdateLedgerCaseDTO) (bool, error) {
+	mrids := dto.Mrids
+	if mrids == nil || len(mrids) == 0 {
+		return false, errors.New("更新的ID列表为空")
+	}
+	ledgerModelXMLs := dto.ObjectModelLedger
+	if ledgerModelXMLs == nil || len(ledgerModelXMLs) == 0 {
+		return false, errors.New("更新的LedgerModelXML列表为空")
+	}
+	equipmentList, _ := s.ListEquipmentByMrids(c, mrids)
+	if equipmentList == nil || len(equipmentList) == 0 {
+		return false, errors.New("更新的设备列表为空")
+	}
+	go func() {
+		for _, equipmentEntity := range equipmentList {
+			ledgerCase := equipmentEntity.LedgerCase
+			var ledgerDto equipment.BaseEquipmentSmalltypeDTO
+			if ledgerCase != nil {
+				// 将旧台账转换为对象
+				var ledgerDtoOld equipment.BaseEquipmentSmalltypeDTO
+				_ = s.xmlUtil.ParseXMLToModel(*ledgerCase, &ledgerDtoOld.XmlTypeDto)
+
+				// 获取新旧台账的ModelXML列表
+				ledgerModelXMLsNew := ledgerModelXMLs
+				ledgerModelXMLsOld := ledgerDtoOld.ObjectModelLedger
+
+				// 创建新旧台账的映射
+				ledgerMapNew := make(map[string]*common.ModelXML)
+				for _, modelXML := range ledgerModelXMLsNew {
+					if modelXML.Name != "" {
+						ledgerMapNew[modelXML.Name] = modelXML
+					}
+				}
+
+				ledgerMapOld := make(map[string]*common.ModelXML)
+				for _, modelXML := range ledgerModelXMLsOld {
+					if modelXML.Name != "" {
+						ledgerMapOld[modelXML.Name] = modelXML
+					}
+				}
+
+				// 以新模板为基准，保留同名的并且有值的旧字段，新增新字段
+				var modelXMLList []*common.ModelXML
+				for key, modelXMLNew := range ledgerMapNew {
+					if modelXMLOld, exists := ledgerMapOld[key]; exists {
+						// 如果新字段的mrid为空，但旧字段的mrid不为空，则保留旧字段
+						if modelXMLOld.Mrid != "" && modelXMLNew.Mrid == "" {
+							modelXMLList = append(modelXMLList, modelXMLOld)
+						} else {
+							modelXMLList = append(modelXMLList, modelXMLNew)
+						}
+					} else {
+						modelXMLList = append(modelXMLList, modelXMLNew)
+					}
+				}
+
+				// 按ModelIndex排序
+				sort.Slice(modelXMLList, func(i, j int) bool {
+					return modelXMLList[i].ModelIndex < modelXMLList[j].ModelIndex
+				})
+
+				ledgerDto.ObjectModelLedger = modelXMLList
+				resLedger, _ := s.xmlUtil.SmalltypeToLedgerModel(&ledgerDto.XmlTypeDto)
+				equipmentEntity.LedgerCase = &resLedger
+
+				// 更新数据库
+				s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+					Where("mrid = ?", equipmentEntity.Mrid).
+					UpdateColumn("ledger_case", equipmentEntity.LedgerCase)
+			} else {
+				// 如果没有旧台账，直接使用新模板
+				ledgerDto.ObjectModelLedger = ledgerModelXMLs
+				resLedger, _ := s.xmlUtil.SmalltypeToLedgerModel(&ledgerDto.XmlTypeDto)
+				equipmentEntity.LedgerCase = &resLedger
+				s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+					Where("mrid = ?", equipmentEntity.Mrid).
+					UpdateColumn("ledger_case", equipmentEntity.LedgerCase)
+			}
+		}
+	}()
+	return true, nil
+}
+
+func (s *equipmentService) GetListByTypes(c *gin.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error) {
+	return s.repo.GetListByTypes(c, dto)
+}
+
+func (s *equipmentService) GetBreakerByFeeders(c *gin.Context, feeders []string) ([]*tbaseequipment.TBaseEquipment, error) {
+	return s.repo.GetBreakerByFeeders(c, feeders)
+}
+
 func (s *equipmentService) GetExcelExportList(c *gin.Context, equclassid int, stationMrid string) ([]*tbaseequipment.TBaseEquipment, error) {
 	equipmentTypes, _ := s.repoType.GetEquipmentTypeIds(c, equclassid)
 	if equipmentTypes == nil || len(equipmentTypes) == 0 {

@@ -35,6 +35,7 @@ type AcqYxRepository interface {
 	BatchCreateOrUpdate(context *gin.Context, list []tacqyx.TacqYx) (string, error)
 	ListByRtuIds(context *gin.Context, list []string, keyword string) ([]tacqyx.TacqYx, error)
 	GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqyx.TacqYx, error)
+	Count(context *gin.Context) (int64, error)
 }
 
 type AcqYcRepository interface {
@@ -56,6 +57,7 @@ type AcqYcRepository interface {
 	BatchCreateOrUpdate(context *gin.Context, list []tacqyc.TacqYc) (string, error)
 	GetOneByRtu(context *gin.Context, mrid string, no int32) (*tacqyc.TacqYc, error)
 	GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqyc.TacqYc, error)
+	Count(context *gin.Context) (int64, error)
 }
 
 type AcqYkRepository interface {
@@ -75,6 +77,7 @@ type AcqYkRepository interface {
 	ListByRtuIds(context *gin.Context, list []*string, keyword string) ([]tacqyk.TacqYk, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqyk.TacqYk) (string, error)
 	GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqyk.TacqYk, error)
+	Count(context *gin.Context) (int64, error)
 }
 
 type AcqSetRepository interface {
@@ -94,6 +97,7 @@ type AcqSetRepository interface {
 	ListByRtuIds(context *gin.Context, list []*string, keyword string) ([]tacqset.TacqSet, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqset.TacqSet) (string, error)
 	GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqset.TacqSet, error)
+	Count(context *gin.Context) (int64, error)
 }
 
 type AcqDdRepository interface {
@@ -113,6 +117,7 @@ type AcqDdRepository interface {
 	ListByRtuIds(context *gin.Context, list []*string, keyword string) ([]tacqdd.TacqDd, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqdd.TacqDd) (string, error)
 	GetListByRtu(context *gin.Context, mrid string, noInt32 int32) ([]tacqdd.TacqDd, error)
+	Count(context *gin.Context) (int64, error)
 }
 
 type AcqRtuRepository interface {
@@ -163,8 +168,13 @@ type AcqCchRepository interface {
 	Page(context *gin.Context, dto acq.AcqCchPageDTO) ([]*acq.ChannelPageVo, int64, error)
 	ListByIds(context *gin.Context, mrid []string) ([]*tacqcch.TacqCch, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqcch.TacqCch) (bool, error)
+	NoPageAcqInfo(context *gin.Context, dto acq.AcqDTO) ([]*acq.AcqOnlineVO, error)
+	ListAll(context *gin.Context) ([]*tacqcch.TacqCch, error)
 }
 type AcqSysTableRepository interface {
 	GetById(context *gin.Context, name string) (*tacqsystable.TSysTable, error)
 	Publish(context *gin.Context, name string) error
+	PublishAll(context *gin.Context) (bool, error)
+	Page(context *gin.Context, dto acq.AcqCchPageDTO) ([]*tacqsystable.TSysTable, int64, error)
+	AssignRelease(context *gin.Context, names []string) (bool, error)
 }

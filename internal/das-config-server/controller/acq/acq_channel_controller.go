@@ -14,6 +14,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"reflect"
+	"strconv"
 	"time"
 )
 
@@ -39,6 +40,14 @@ func InstallAcqChannelRouter(router *gin.Engine) {
 	g.GET("/page", acqChannelCtrl.Page)
 	g.POST("/excelImport", acqChannelCtrl.ExcelImport)
 	g.POST("/excelExport", acqChannelCtrl.ExcelExport)
+	g2 := router.Group("/acq/acq-gui")
+	g2.POST("/listByDb", acqChannelCtrl.ListByDb)
+	g2.GET("/getCchStatusCount", acqChannelCtrl.GetCchStatusCount)
+	g3 := router.Group("/acq/point")
+	g3.GET("/count", acqChannelCtrl.PointCount)
+	g4 := router.Group("/acq/excel")
+	g4.GET("/excelExportCCH", acqChannelCtrl.ExcelExportCCH)
+
 }
 
 // Add godoc
@@ -316,6 +325,134 @@ func (ctrl AcqChannelController) ExcelExport(context *gin.Context) {
 		}
 	}
 	if err := excelUtil.Export(context, list, excelDTO.FileName); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, true)
+}
+
+// ListByDb godoc
+// @Summary      根据数据库条件查询通道列表
+// @Description  根据数据库条件查询通道列表
+// @Tags         acq-通道管理
+// @Accept       json
+// @Produce      json
+// @Param        acqDTO body acq.AcqDTO true "AcqDTO"
+// @Success      200 {object}
+// @Router       /acq/channel/listByDb [post]
+func (ctrl AcqChannelController) ListByDb(context *gin.Context) {
+	var acqDTO acq.AcqDTO
+	if err := context.ShouldBindBodyWithJSON(&acqDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.acqChannelService.ListByDb(context, acqDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	//手动分页
+	records := make([]*acq.AcqOnlineVO, 0)
+	// 计算分页起止
+	start := (*acqDTO.Page - 1) * *acqDTO.Rows
+	end := *acqDTO.Page * *acqDTO.Rows
+	total := int64(len(res))
+	// 防止越界
+	if start <= total {
+		if end > total {
+			end = total
+		}
+		records = res[start:end]
+	}
+	response.WriteYfkResponse(context, nil, records, response.WithYfkResponsePage(int(*acqDTO.Rows), int(total)))
+}
+
+// GetCchStatusCount godoc
+// @Summary      获取通道状态数量
+// @Description  获取通道状态数量
+// @Tags         acq-通道管理
+// @Accept       json
+// @Produce      json
+// @Success      200 {object}
+// @Router       /acq/channel/getCchStatusCount [get]
+func (ctrl AcqChannelController) GetCchStatusCount(context *gin.Context) {
+	res, err := ctrl.acqChannelService.GetCchStatusCount(context)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+
+}
+
+// PointCount godoc
+// @Summary      获取通道点数统计
+// @Description  获取通道点数统计
+// @Tags         acq-通道管理
+// @Accept       json
+// @Produce      json
+// @Success      200 {object}
+// @Router       /acq/channel/pointCount [get]
+func (ctrl AcqChannelController) PointCount(context *gin.Context) {
+	res, err := ctrl.acqChannelService.PointCount(context)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl AcqChannelController) ExcelExportCCH(context *gin.Context) {
+	fileName := context.Query("fileName")
+	fileType := context.Query("fileType")
+	status := context.Query("status")
+	statusInt, _ := strconv.Atoi(status)
+	acqDTO := acq.AcqDTO{Status: &statusInt}
+	res, err := ctrl.acqChannelService.ListByDb(context, acqDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	log.Infof("导出通道在线数据%d条", len(res))
+	// 配置 Excel
+	config := &utils.ExcelConfig{
+		SheetName:  "acqCch数据",
+		AutoFilter: true,
+		FreezePane: "A2",
+		Headers: []utils.ExcelHeader{
+			{Field: "CchId", Title: "通道的id", Width: 25},
+			{Field: "CchName", Title: "通道名称", Width: 20},
+			{Field: "RtuId", Title: "rtu的id", Width: 20},
+			{Field: "RtuName", Title: "所属RTU", Width: 20},
+			{Field: "MasterFlag", Title: "通道类型", Width: 20},
+			{Field: "RemoteIp", Title: "ip", Width: 20},
+			{Field: "RemotePort", Title: "端口", Width: 20},
+			{Field: "Status", Title: "通道状态", Width: 20},
+			{Field: "StatusName", Title: "状态名称", Width: 20},
+			{Field: "RtuStatus", Title: "RTU链路状态", Width: 20},
+			{Field: "RtuStatusName", Title: "RTU状态名称", Width: 20},
+			{Field: "RecentLinkTime", Title: "上线时间", Width: 20},
+			{Field: "RecentUnlinkTime", Title: "离线时间", Width: 20},
+			{Field: "ConnectTimes", Title: "连接次数", Width: 20},
+			{Field: "NodeName", Title: "所属节点", Width: 20},
+			{Field: "NodeMrid", Title: "所属采集节点", Width: 20},
+			{Field: "SubregionMrid", Title: "所属子区域", Width: 20},
+			{Field: "SubregionName", Title: "所属子区域名称", Width: 20},
+		},
+	}
+
+	// 导出
+	excelUtil := utils.NewExcelUtil(config)
+	if fileName == "" {
+		fileName = fmt.Sprintf("通道在线数据_%s.xlsx", time.Now().Format("20060102"))
+	} else {
+		if fileType != "" {
+			fileName = fileName + "." + fileType
+		} else {
+			fileName = fileName + ".xlsx" // 默认使用 xlsx 格式
+		}
+	}
+	if err := excelUtil.Export(context, res, fileName); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
 		return
 	}

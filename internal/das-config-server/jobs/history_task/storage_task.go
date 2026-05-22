@@ -17,6 +17,7 @@ import (
 	"github.com/bwmarrin/snowflake"
 	"github.com/redis/go-redis/v9"
 	"github.com/robfig/cron/v3"
+	"gorm.io/gorm"
 )
 
 // 全局雪花节点（机器ID=1）
@@ -152,46 +153,55 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 		return
 	}
 
-	taskStart := time.Now()
-	log.Infof("开始执行存储任务: code=%s, saveTime=%s, 数据量=%d", code, saveTime, len(cfgList))
-
-	// 统一时间戳（Java 逻辑）
-	now := time.Now()
-	timeStamp := now.UnixMilli()
-
-	// 从缓存获取表名（只查一次）
-	tableName := s.getTableNameFromCache(timeStamp)
-	if tableName == "" {
-		log.Errorf("未找到对应的分表 reportTime=%d", timeStamp)
+	// 提取 mrid 列表
+	originalMrids := make([]string, 0, len(cfgList))
+	for mrid, cfg := range cfgList {
+		if cfg == nil || mrid == "" || cfg.StationMrid == "" {
+			continue
+		}
+		originalMrids = append(originalMrids, mrid)
+	}
+	if len(originalMrids) == 0 {
 		return
 	}
 
-	// 收集记录并分批存储
-	const batchSize = 4096 // 每批4096
+	taskStart := time.Now()
+	log.Infof("开始执行存储任务: code=%s, saveTime=%s, 数据量=%d", code, saveTime, len(originalMrids))
 
-	// 按批次处理
-	mridList := make([]string, 0, len(cfgList))
-	for mrid, cfg := range cfgList {
-		if cfg == nil || mrid == "" || cfg.StationMrid == "" || code == "" || saveTime == "" {
-			continue
-		}
-		mridList = append(mridList, mrid)
+	// 统一时间戳
+	now := time.Now()
+	baseTimeStamp := now.UnixMilli()
+
+	// 从缓存获取表名（只查一次）
+	tableName := s.getTableNameFromCache(baseTimeStamp)
+	if tableName == "" {
+		log.Errorf("未找到对应的分表 reportTime=%d", baseTimeStamp)
+		return
 	}
 
-	// 分批读取Redis并插入
-	for i := 0; i < len(mridList); i += batchSize {
-		end := i + batchSize
-		if end > len(mridList) {
-			end = len(mridList)
+	// 配置参数
+	const redisBatchSize = 4096     // Redis 每次读取的 key 数量
+	const dbCommitThreshold = 20000 // 数据库事务阈值（攒够 2 万条触发一次 DB 事务）
+
+	// 预分配 Buffer，循环复用
+	recordBuffer := make([]t_record.TRecord, 0, dbCommitThreshold+redisBatchSize)
+
+	// 统计信息
+	totalInserted := int64(0)  // 总插入数
+	totalRedisKeys := int64(0) // 总读取 Redis key 数
+
+	// 开始遍历所有 mrid
+	for i := 0; i < len(originalMrids); i += redisBatchSize {
+		end := i + redisBatchSize
+		if end > len(originalMrids) {
+			end = len(originalMrids)
 		}
 
-		batchMrids := mridList[i:end]
-		records := make([]t_record.TRecord, 0, len(batchMrids))
+		batchMrids := originalMrids[i:end]
 
-		// 使用Pipeline批量读取Redis
+		// 1. 批量读取 Redis
 		pipe := s.redisClient.Pipeline()
 		cmds := make(map[string]*redis.MapStringStringCmd, len(batchMrids))
-
 		for _, mrid := range batchMrids {
 			var redisKey string
 			switch code {
@@ -205,16 +215,19 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 			cmds[mrid] = pipe.HGetAll(ctx, redisKey)
 		}
 
-		// 执行Pipeline
-		_, err := pipe.Exec(ctx)
-		if err != nil {
-			log.Warnf("Pipeline执行失败: %v", err)
+		if _, err := pipe.Exec(ctx); err != nil {
+			log.Warnf("Pipeline执行失败，跳过此批 Redis 读取: %v", err)
 			continue
 		}
+		totalRedisKeys += int64(len(batchMrids))
 
-		// 解析结果并构建records
+		// 2. 解析 Redis 结果并写入本地 Buffer
 		for _, mrid := range batchMrids {
 			cfg := cfgList[mrid]
+			if cfg == nil {
+				continue
+			}
+
 			result, err := cmds[mrid].Result()
 			if err != nil || len(result) == 0 {
 				continue
@@ -222,8 +235,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 
 			// 检查质量码
 			if qualityStr, exists := result["quality"]; exists && qualityStr != "" {
-				var quality int
-				if _, err := fmt.Sscanf(qualityStr, "%d", &quality); err == nil && quality != 1 {
+				if quality, err := strconv.Atoi(qualityStr); err == nil && quality != 1 {
 					continue
 				}
 			}
@@ -238,30 +250,43 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 				// 保留2位小数
 				value = math.Floor(value*100) / 100
 
-				record := t_record.TRecord{
+				// 直接追加到复用的内存 Buffer 中
+				recordBuffer = append(recordBuffer, t_record.TRecord{
 					RecordID:   snowflakeNode.Generate().Int64(),
 					No:         mrid,
 					Station:    cfg.StationMrid,
 					Prop:       code,
-					ReportTime: timeStamp,
+					ReportTime: baseTimeStamp,
 					Value:      &value,
-				}
-				records = append(records, record)
+				})
 			}
 		}
 
-		// 批量插入
-		if len(records) > 0 {
-			if err := s.batchInsert(ctx, tableName, records); err != nil {
-				log.Errorf("存储到表 %s 失败: %v", tableName, err)
+		// 判断 Buffer 是否达到刷盘阈值
+		if len(recordBuffer) >= dbCommitThreshold {
+			if err := s.batchInsert(ctx, tableName, recordBuffer); err != nil {
+				log.Errorf("局部事务批次 (大小: %d) 存储表 %s 失败: %v", len(recordBuffer), tableName, err)
 			} else {
-				log.Infof("成功存储到表 %s: %d 条记录", tableName, len(records))
+				totalInserted += int64(len(recordBuffer))
 			}
+			// 清空 Buffer，但保留底层容量！内存不回收，下一批继续用这块内存
+			recordBuffer = recordBuffer[:0]
+		}
+	}
+
+	// 4. 收尾工作：循环结束后，Buffer 里可能还有零头，全部刷入数据库
+	if len(recordBuffer) > 0 {
+		if err := s.batchInsert(ctx, tableName, recordBuffer); err != nil {
+			log.Errorf("尾部批次存储表 %s 失败: %v", tableName, err)
+		} else {
+			totalInserted += int64(len(recordBuffer))
 		}
 	}
 
 	totalDuration := time.Since(taskStart)
-	log.Infof("存储任务完成: code=%s, saveTime=%s, 总耗时: %v", code, saveTime, totalDuration)
+	log.Infof("存储任务完成: code=%s, saveTime=%s, Redis读取量=%d, 成功入库量=%d, 总耗时=%v, 平均每秒=%.0f 条",
+		code, saveTime, totalRedisKeys, totalInserted, totalDuration, float64(totalInserted)/totalDuration.Seconds())
+
 }
 
 // setValue 从 Redis 读取实时值（对应 Java setValue）
@@ -293,11 +318,11 @@ func (s *StorageTask) setValue(ctx context.Context, mrid string, code string, re
 		return nil, nil
 	}
 
-	// 解析 quality
+	// 解析 quality（优化：使用 strconv 替代 fmt.Sscanf，提升性能）
 	if qualityStr, exists := result["quality"]; exists && qualityStr != "" {
-		var quality int
-		if _, err := fmt.Sscanf(qualityStr, "%d", &quality); err == nil {
-			dtYc.Quality = &quality
+		if quality, err := strconv.ParseInt(qualityStr, 10, 64); err == nil {
+			q := int(quality)
+			dtYc.Quality = &q
 		}
 	}
 
@@ -366,7 +391,7 @@ func (s *StorageTask) getTableNameFromCache(reportTime int64) string {
 	return ""
 }
 
-// batchInsert 批量插入记录到分表
+// batchInsert 批量插入记录到分表（安全、原子、具备链路超时控制）
 func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records []t_record.TRecord) error {
 	if len(records) == 0 {
 		return nil
@@ -380,13 +405,31 @@ func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records
 		return fmt.Errorf("获取数据库实例 [%s] 失败: %w", s.dbDatasourceName, err)
 	}
 
-	// 批量插入（分批避免达梦参数超限）
-	// 每批300条
-	if err := gormDB.Table(tableName).CreateInBatches(&records, 300).Error; err != nil {
-		return fmt.Errorf("批量插入到表 %s 失败: %w", tableName, err)
+	// 关键优化：使用 GORM 的 Transaction 闭包机制
+	// 优势：自动处理 Commit/Rollback、自动处理 panic、避免连接泄漏
+	// 加上 WithContext(ctx)，让整个事务生命周期受 ctx 的超时/取消控制
+	err = gormDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+
+		// 批量插入（分批避免达梦参数超限）
+		// 禁用钩子 + 开启预编译语句（等价于 JDBC 的 addBatch/executeBatch）
+		if err := tx.Session(&gorm.Session{
+			SkipHooks:   true, // 禁用钩子，提升性能
+			PrepareStmt: true, // 开启预编译，等价于 JDBC addBatch
+		}).Table(tableName).CreateInBatches(&records, 500).Error; err != nil {
+			// 返回 error，GORM 会自动 Rollback
+			return fmt.Errorf("批量插入到表 %s 失败: %w", tableName, err)
+		}
+
+		// 返回 nil，GORM 会自动 Commit
+		return nil
+	})
+
+	if err != nil {
+		// Transaction 闭包返回的错误（已自动 Rollback）
+		return err
 	}
 
 	insertDuration := time.Since(insertStart)
-	log.Infof("批量插入 %d 条记录到表 %s 成功，耗时: %v", len(records), tableName, insertDuration)
+	log.Infof("批量插入 %d 条记录到表 %s 成功，总耗时: %v", len(records), tableName, insertDuration)
 	return nil
 }

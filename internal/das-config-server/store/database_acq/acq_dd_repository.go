@@ -21,6 +21,14 @@ func NewAcqDdRepository(ds *datastore) store.AcqDdRepository {
 	}
 }
 
+func (r acqDdRepository) Count(context *gin.Context) (int64, error) {
+	var count int64
+	if err := r.db.WithContext(context).Model(&tacqdd.TacqDd{}).Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 func (r acqDdRepository) GetOneById(context *gin.Context, mrid string) (*tacqdd.TacqDd, error) {
 	var dd tacqdd.TacqDd
 	if err := r.db.WithContext(context).Model(&tacqdd.TacqDd{}).Where("mrid = ?", mrid).First(&dd).Error; err != nil {

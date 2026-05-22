@@ -22,6 +22,14 @@ func NewAcqYkRepository(ds *datastore) store.AcqYkRepository {
 	}
 }
 
+func (a acqYkRepository) Count(context *gin.Context) (int64, error) {
+	var count int64
+	if err := a.db.WithContext(context).Model(&tacqyk.TacqYk{}).Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 func (a acqYkRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqyk.TacqYk) (string, error) {
 	// 1. 参数验证
 	if len(list) == 0 {

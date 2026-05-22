@@ -1,5 +1,7 @@
 package equipment
 
+import "git.utapp.cn/das-go/internal/das-config-server/common"
+
 type SwitchQueryVO struct {
 	FeederMrid        string `json:"feederMrid" form:"feederMrid"`
 	FilterSecondEmpty bool   `json:"filterSecondEmpty" form:"filterSecondEmpty"`
@@ -29,4 +31,35 @@ type QueryEquipmentDTO struct {
 type DeleteEquipmentPartPointDTO struct {
 	EquipmentMrids            []string                  `json:"equipmentMrids" form:"equipmentMrids"`
 	BaseEquipmentSmalltypeDTO BaseEquipmentSmalltypeDTO `json:"baseEquipmentSmalltypeDTO" form:"baseEquipmentSmalltypeDTO"`
+}
+
+type GetListByTypesDTO struct {
+	StationMrid   string   `json:"stationMrid" form:"stationMrid"`
+	FeederMrid    string   `json:"feederMrid" form:"feederMrid"`
+	RadioAreaMrid string   `json:"radioAreaMrid" form:"radioAreaMrid"`
+	Types         []string `json:"types" form:"types"`
+}
+
+type BatchUpdateLedgerCaseDTO struct {
+	Mrids []string `json:"mrids" form:"mrids"`
+	common.XmlTypeDto
+}
+
+type QueryBoundEquipmentListDTO struct {
+	Page               *int64 `json:"page" form:"page"`
+	Rows               *int64 `json:"rows" form:"rows"`
+	StationMrid        string `json:"stationMrid" form:"stationMrid"`
+	FeederMrid         string `json:"feederMrid" form:"feederMrid"`
+	RadioAreaMrid      string `json:"radioAreaMrid" form:"radioAreaMrid"`
+	VoltageBaseMrid    string `json:"voltageBaseMrid" form:"voltageBaseMrid"`
+	BayMrid            string `json:"bayMrid" form:"bayMrid"`
+	RtuMrid            string `json:"rtuMrid" form:"rtuMrid"`
+	EquipmentType      *int64 `json:"equipmentType" form:"equipmentType"`
+	EquipmentSmallType *int64 `json:"equipmentSmallType" form:"equipmentSmallType"`
+	OperationStatus    *int64 `json:"operationStatus" form:"operationStatus"`
+	Active             *bool  `json:"active" form:"active"`
+	IsBound            *int64 `json:"isBound" form:"isBound"`
+	Keyword            string `json:"keyword" form:"keyword"`
+	SnId               string `json:"snId" form:"snId"`
+	ParentMrid         string `json:"parentMrid" form:"parentMrid"`
 }

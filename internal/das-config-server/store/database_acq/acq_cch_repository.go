@@ -9,6 +9,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"strconv"
 )
 
 type acqCchRepository struct {
@@ -19,6 +20,62 @@ func NewAcqCchRepository(ds *datastore) store.AcqCchRepository {
 	return &acqCchRepository{
 		db: ds.db,
 	}
+}
+
+func (r acqCchRepository) ListAll(context *gin.Context) ([]*tacqcch.TacqCch, error) {
+	var result []*tacqcch.TacqCch
+	query := r.db.WithContext(context).Model(&tacqcch.TacqCch{})
+	query.Find(&result)
+	if query.Error != nil {
+		return nil, query.Error
+	}
+	return result, nil
+}
+
+func (r acqCchRepository) NoPageAcqInfo(context *gin.Context, dto acq.AcqDTO) ([]*acq.AcqOnlineVO, error) {
+	var result []*acq.AcqOnlineVO
+	query := r.db.WithContext(context).
+		Table("t_acq_cch AS cch").
+		Select(`cch.name AS cch_name,
+				cch.mrid AS cch_id,
+				node.name AS node_name,
+				node.mrid AS node_mrid,
+				rtu.name AS rtu_name,
+				rtu.mrid AS rtu_id,
+				cch.remote_ip AS remote_ip,
+				cch.remote_port AS remote_port`).
+		Joins("LEFT JOIN t_acq_node AS node ON cch.node_mrid = node.mrid").
+		Joins("LEFT JOIN t_acq_rtu AS rtu ON (rtu.master = cch.mrid OR rtu.slave1 = cch.mrid "+
+			"OR rtu.slave2 = cch.mrid OR rtu.slave3 = cch.mrid "+
+			"OR rtu.slave4 = cch.mrid OR rtu.slave5 = cch.mrid)").
+		Where("rtu.child_rtu_flag = ?", 0).
+		Order("cch.mrid")
+
+	// 根据dto中的条件进行动态查询
+	if dto.NodeMrid != "" {
+		query = query.Where("cch.node_mrid = ?", dto.NodeMrid)
+	}
+
+	if dto.RemoteIp != "" {
+		query = query.Where("cch.remote_ip LIKE ? ", "%"+dto.RemoteIp+"%")
+	}
+
+	if dto.RemotePort != nil {
+		query = query.Where("cch.remote_port LIKE ? ", "%"+strconv.Itoa(*dto.RemotePort)+"%")
+	}
+
+	if dto.CchName != "" {
+		query = query.Where("cch.name LIKE ? ", "%"+dto.CchName+"%")
+	}
+
+	if dto.RtuName != "" {
+		query = query.Where("rtu.name LIKE ? ", "%"+dto.RtuName+"%")
+	}
+	err := query.Find(&result).Error
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (r acqCchRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqcch.TacqCch) (bool, error) {

@@ -3,9 +3,12 @@ package datasource
 import (
 	"context"
 	"fmt"
-	"github.com/spf13/viper"
+	"strconv"
 	"sync"
 	"time"
+
+	"github.com/redis/go-redis/v9"
+	"github.com/spf13/viper"
 
 	"git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -76,17 +79,15 @@ func (m *RedisManager) initRedisClients(instances []*options.RedisOptions) error
 		}
 
 		log.Infof("初始化Redis实例 [%s] (%s:%d)...", instance.Name, instance.Host, instance.Port)
-		client, err := redispkg.GetClient(&redispkg.Option{
-			Host:     instance.Host,
-			Port:     instance.Port,
-			Username: instance.Username,
-			Password: instance.Password,
-			Database: instance.Database,
+		redCli := redis.NewClient(&redis.Options{
+			Addr:       instance.Host + ":" + strconv.Itoa(instance.Port), // redis地址
+			Password:   instance.Password,                                 // redis密码，没有则留空
+			DB:         instance.Database,                                 // 默认数据库，默认是0
+			MaxRetries: 3,
 		})
-		if err != nil {
-			return fmt.Errorf("初始化Redis实例 [%s] 失败: %w", instance.Name, err)
+		client := &redispkg.Redis{
+			Client: redCli,
 		}
-
 		// 测试连接
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := client.Client.Ping(ctx).Err(); err != nil {
