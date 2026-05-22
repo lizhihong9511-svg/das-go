@@ -37,6 +37,14 @@ func InstallHistoryAlarmRouter(router *gin.Engine) {
 	g.POST("/queryHistoryAlarmListByFeederId", historyAlarmCtrl.QueryHistoryAlarmListByFeederId)
 	// 通过条件查询历史告警数据
 	g.GET("/queryHistoryAlarm", historyAlarmCtrl.QueryHistoryAlarm)
+	// 分页查询历史告警-配网
+	g.POST("/queryHistoryAlarmPage", historyAlarmCtrl.QueryHistoryAlarmPage)
+	// 查询用户实时告警数据
+	g.POST("/queryRealAlarmPage", historyAlarmCtrl.QueryRealAlarmPage)
+	// 告警确认
+	g.POST("/confirmAlarm", historyAlarmCtrl.ConfirmAlarm)
+	// 根据电源ID获取告警信息
+	g.POST("/getAlarmByPowerId", historyAlarmCtrl.GetAlarmByPowerId)
 }
 
 // Page 根据时间范围和厂站ID分页查询历史告警
@@ -199,4 +207,145 @@ func parseInt64Param(c *gin.Context, key string) int64 {
 		return 0
 	}
 	return v
+}
+
+// QueryHistoryAlarmPage 分页查询历史告警-配网
+// @Summary 分页查询历史告警
+// @Description 根据多种条件分页查询历史告警信息
+// @Tags 历史告警管理
+// @Accept json
+// @Produce json
+// @Param request body api.AlarmRequest true "查询条件"
+// @Success 200 {object} response.YfkResponse{data=[]api.HistoryAlarmVO} "查询成功"
+// @Failure 400 {object} response.YfkResponse "请求错误"
+// @Failure 500 {object} response.YfkResponse "内部服务器错误"
+// @Router /alarm/history/queryHistoryAlarmPage [post]
+func (ctrl *HistoryAlarmController) QueryHistoryAlarmPage(c *gin.Context) {
+	var req api.AlarmRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	// 设置默认分页参数
+	if req.PageIndex <= 0 {
+		req.PageIndex = 1
+	}
+	if req.PageSize <= 0 {
+		req.PageSize = 10
+	}
+
+	res, total, err := ctrl.historyAlarmService.QueryHistoryAlarmPage(c, &req)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(req.PageSize, int(total)))
+}
+
+// QueryRealAlarmPage 查询用户实时告警数据
+// @Summary 查询用户实时告警数据
+// @Description 根据设备MRID列表查询用户侧设备实时告警列表
+// @Tags 历史告警管理
+// @Accept json
+// @Produce json
+// @Param mridList body []string true "设备MRID列表"
+// @Success 200 {object} response.YfkResponse{data=[]t_history_alarm.THistoryAlarm} "查询成功"
+// @Failure 400 {object} response.YfkResponse "请求错误"
+// @Failure 500 {object} response.YfkResponse "内部服务器错误"
+// @Router /alarm/history/queryRealAlarmPage [post]
+func (ctrl *HistoryAlarmController) QueryRealAlarmPage(c *gin.Context) {
+	var mridList []string
+	if err := c.ShouldBindJSON(&mridList); err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	if len(mridList) == 0 {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "设备MRID列表不能为空"), nil)
+		return
+	}
+
+	res, err := ctrl.historyAlarmService.GetRealTimeAlarmByMridList(c, mridList)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, res)
+}
+
+// ConfirmAlarm 告警确认
+// @Summary 告警确认
+// @Description 确认单个或多个历史告警，支持全部确认
+// @Tags 历史告警管理
+// @Accept json
+// @Produce json
+// @Param request body api.AlarmConfirmVO true "确认信息"
+// @Success 200 {object} response.YfkResponse{data=bool} "确认成功"
+// @Failure 400 {object} response.YfkResponse "请求错误"
+// @Failure 500 {object} response.YfkResponse "内部服务器错误"
+// @Router /alarm/history/confirmAlarm [post]
+func (ctrl *HistoryAlarmController) ConfirmAlarm(c *gin.Context) {
+	var req api.AlarmConfirmVO
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	res, err := ctrl.historyAlarmService.ConfirmAlarm(c, &req)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, res)
+}
+
+// GetAlarmByPowerId 根据电源ID获取告警信息
+// @Summary 根据电源ID获取告警信息
+// @Description 根据电源（台区）ID分页查询告警信息
+// @Tags 历史告警管理
+// @Accept json
+// @Produce json
+// @Param id query string true "电源ID（台区MRID）"
+// @Param pageIndex query int false "页码" default(1)
+// @Param pageSize query int false "每页条数" default(10)
+// @Success 200 {object} response.YfkResponse{data=[]api.HistoryAlarmVO} "查询成功"
+// @Failure 400 {object} response.YfkResponse "请求错误"
+// @Failure 500 {object} response.YfkResponse "内部服务器错误"
+// @Router /alarm/history/getAlarmByPowerId [post]
+func (ctrl *HistoryAlarmController) GetAlarmByPowerId(c *gin.Context) {
+	var req struct {
+		Id        string `json:"id" binding:"required"`
+		PageIndex int    `json:"pageIndex"`
+		PageSize  int    `json:"pageSize"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	// 参数校验
+	if req.Id == "" {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "电源ID不能为空"), nil)
+		return
+	}
+
+	// 设置默认分页参数
+	if req.PageIndex <= 0 {
+		req.PageIndex = 1
+	}
+	if req.PageSize <= 0 {
+		req.PageSize = 10
+	}
+
+	res, total, err := ctrl.historyAlarmService.GetAlarmByPowerId(c, req.PageIndex, req.PageSize, req.Id)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(req.PageSize, int(total)))
 }
