@@ -20,7 +20,6 @@ type Options struct {
 	GRPCOptions             *genericoptions.GRPCOptions            `json:"grpc"             mapstructure:"grpc"`
 	InsecureServing         *genericoptions.InsecureServingOptions `json:"insecure"         mapstructure:"insecure"`
 	DatabaseOptions         *genericoptions.MySQLOptions           `json:"database"         mapstructure:"database"`
-	RedisOptions            *genericoptions.RedisOptions           `json:"redis"            mapstructure:"redis"`
 	Log                     *log.Options                           `json:"log"              mapstructure:"log"`
 	FeatureOptions          *genericoptions.FeatureOptions         `json:"feature"          mapstructure:"feature"`
 	SkywalkingOptions       *genericoptions.SkywalkingOptions      `json:"skywalking"       mapstructure:"skywalking"`
@@ -36,11 +35,11 @@ func NewOptions() *Options {
 		GRPCOptions:             genericoptions.NewGRPCOptions(),
 		InsecureServing:         genericoptions.NewInsecureServingOptions(),
 		DatabaseOptions:         genericoptions.NewMySQLOptions(),
-		RedisOptions:            genericoptions.NewRedisOptions(),
 		Log:                     log.NewOptions(),
 		FeatureOptions:          genericoptions.NewFeatureOptions(),
 		RocketMQOptions:         rocketmqx.NewRocketMQOptions(),
 		MQTTOptions:             genericoptions.NewMQTTOptions(),
+		SkywalkingOptions:       genericoptions.NewSkywalkingOptions(),
 	}
 
 	return &o

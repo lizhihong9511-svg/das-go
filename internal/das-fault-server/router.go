@@ -23,15 +23,8 @@ import (
 func initRouter(g *gin.Engine) {
 	installMiddleware(g)
 	installController(g)
-	controller.InstallHelloRoute(g)
+	controller.InstallFaultProcessRecordRouter(g)
 
-	//controller.InstallBalanceConfigRouter(g)
-	//controller.InstallControlAssessRouter(g)
-	//controller.InstallReactivePowerControlRouter(g)
-	//controller.InstallRunSchemeRouter(g)
-	//controller.InstallLineBalanceRouter(g)
-	//controller.InstallYfkAdapterRouter(g)
-	//controller.InstallSimulationLogRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

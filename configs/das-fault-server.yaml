@@ -1,14 +1,19 @@
 # das-fault-server-server 全配置
-HOST_IP: "192.168.52.189"
+HOST_IP: 192.168.52.189
 
-DM_HOST: 192.168.52.189
-DM_PORT: 15236
 
-REDIS_HOST: ${HOST_IP}
-REDIS_PORT: 16379
+# 【所有端口统一在这里定义，方便管理】
+DM_PORT: "15236"
+REDIS_PORT: "16379"
+EMQX_PORT: "1883"
+ROCKETMQ_PORT: "19876"
 
-ROCKETMQ_HOST: ${HOST_IP}
-EMQX_HOST: ${HOST_IP}
+# 【密码统一管理】
+DM_PASSWORD: "DM3tKExa#Iu3wAi0"
+REDIS_PASSWORD: "RD5TKExE#Id2wXs1"
+EMQX_PASSWORD: "wW9xziO@0#IsaW1Q"
+ROCKETMQ_USERNAME: "mqadmin"
+ROCKETMQ_PASSWORD: "UrOc#39KhMUu3P@4"
 
 
 
@@ -30,7 +35,7 @@ insecure:
 # 关系型数据库配置
 database:
   database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-  host: ${DM_HOST:192.168.52.189}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+  host: 192.168.52.189:15236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
   username: SYSDBA # MySQL 用户名(建议授权最小权限集)
   password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
   database: das_fault_hb # 系统所用的数据库名
@@ -43,21 +48,27 @@ database:
 
 # Redis 配置
 redis:
-  enable: true  # 是否开启
-  host: ${REDIS_HOST:192.168.59.161} # redis 地址，默认 127.0.0.1:6379
-  port: ${REDIS_PORT:6379} # redis 端口，默认 6379
-  password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1} # redis 密码(无密码则为空
-  username: ""# redis 登录用户名(无用户名则为空)
-  primary: # 主数据源库
-    database: 1
-  secondary: # 第二数据源
-    database: 0
+  - name: DB0           # 实例名称，用于代码中获取对应实例
+    enable: true           # 是否开启
+    host: ${REDIS_HOST:192.168.52.189}   # redis 地址
+    port: ${REDIS_PORT:16379}             # redis 端口
+    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
+    username: ""              # redis 登录用户名
+    database: 0            # redis 数据库
+
+  - name: DB1           # 实例名称，用于代码中获取对应实例
+    enable: true           # 是否开启
+    host: ${REDIS_HOST:192.168.52.189}   # redis 地址
+    port: ${REDIS_PORT:16379}             # redis 端口
+    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
+    username: ""              # redis 登录用户名
+    database: 1            # redis 数据库
 
 # mqtt配置
 mqtt:
   username: platform
   password: ${EMQX_PASSWORD:wW9xziO@0#IsaW1Q}
-  url: tcp://${EMQX_HOST:192.168.59.161}:${EMQX_PORT:1883}
+  url: tcp://${HOST_IP:192.168.52.189}:${EMQX_PORT:1883}
   sender:
     clientId: das-fault-server-mqttProducer
   receiver:
@@ -65,7 +76,7 @@ mqtt:
 
 rocketmq:
   name-srvs:
-    - ${ROCKETMQ_HOST:http://192.168.52.189}:${ROCKETMQ_PORT:19876}
+    - ${HOST_IP:http://192.168.52.189}:${ROCKETMQ_PORT:19876}
   credentials:
     AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
     SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}

@@ -19,6 +19,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/store/database"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/rocketmqclient"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -64,9 +65,9 @@ func run(opts *options.Options) app.RunFunc {
 		}
 		store.SetClient(storeIns)
 
-		// Redis客户端设置到store层（供Repository使用）
-		if service.GetGlobalRedisClient() != nil {
-			storeIns.SetRedisClient(service.GetGlobalRedisClient())
+		// 初始化redis数据源
+		if err := datasource.GetRedisManager().InitFromViper(); err != nil {
+			return err
 		}
 
 		// 初始化链路追踪
@@ -86,12 +87,6 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
-		// Redis
-		err = initRedis(opts.RedisOptions)
-		if err != nil {
-			return err
-		}
-
 		// MQTT
 		err = initMqtt(opts.MQTTOptions)
 
@@ -99,9 +94,6 @@ func run(opts *options.Options) app.RunFunc {
 		if err != nil {
 			return err
 		}
-
-		// 设置模拟数据来源配置
-		service.SetSimulationIsDB(opts.SimulationIsDB)
 
 		return Run(cfg)
 	}

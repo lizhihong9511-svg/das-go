@@ -94,3 +94,11 @@ func (ds *datastore) WithTransaction(fn func(store.Factory) error) error {
 		return fn(txDatastore)
 	})
 }
+
+func (ds *datastore) OperationRepository() store.OperationRepository {
+	return NewOperationRepository(ds)
+}
+
+func (ds *datastore) FaultRecoveryRecordRepository() store.FaultRecoveryRecordRepository {
+	return NewFaultRecoveryRecordRepository(ds)
+}

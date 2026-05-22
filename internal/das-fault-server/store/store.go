@@ -13,6 +13,8 @@ type Factory interface {
 	GetGORMDB() *gorm.DB
 	WithTransaction(func(Factory) error) error
 	SetRedisClient(client *redis.Redis)
+	FaultRecoveryRecordRepository() FaultRecoveryRecordRepository
+	OperationRepository() OperationRepository
 }
 
 // Client 返回仓库层实例
