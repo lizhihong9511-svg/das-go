@@ -30,6 +30,7 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 
 	//注册 POST 路由，保存控制参数配置
 	g.POST("/queryFaultStageRecord", faultProcessRecordCtrl.queryFaultStageRecord)
+	g.POST("/loadTransferAnalysis", faultProcessRecordCtrl.loadTransferAnalysis)
 
 }
 
@@ -38,11 +39,11 @@ func (c *FaultProcessRecordController) RegisterRoutes(r *gin.Engine) {
 	g := r.Group("/faultProcessRecord")
 	{
 		//g.GET("/list", c.list)
+		g.POST("/loadTransferAnalysis", c.loadTransferAnalysis)
 		g.POST("/queryFaultStageRecord", c.queryFaultStageRecord)
 		//g.POST("/releaseFaultInterval", c.releaseFaultInterval)
 		//g.POST("/faultIsolation", c.faultIsolation)
 		//g.POST("/faultRecovery", c.faultRecovery)
-		//g.POST("/loadTransferAnalysis", c.loadTransferAnalysis)
 		//g.POST("/getOperationTicketSequence", c.getOperationTicketSequence)
 		//g.POST("/confirmScheme", c.confirmScheme)
 		//g.POST("/executeScheme", c.executeScheme)
@@ -89,6 +90,31 @@ func (c *FaultProcessRecordController) queryFaultStageRecord(ctx *gin.Context) {
 	}
 
 	result, err := c.faultProcessRecordService.QueryFaultStageRecord(ctx, req.FaultId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// loadTransferAnalysis 转供方案分析
+// @Summary     转供方案分析
+// @Description 根据故障ID分析负荷转供方案
+// @Tags        故障处理详细记录
+// @Accept      json
+// @Produce     json
+// @Param       faultId query string true "故障ID"
+// @Success     200 {object} core.Response{data=[]dto.LoadTransferAnalysisDTO}
+// @Router      /faultProcessRecord/loadTransferAnalysis [post]
+func (c *FaultProcessRecordController) loadTransferAnalysis(ctx *gin.Context) {
+	var req struct {
+		FaultId string `json:"faultId"`
+	}
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.faultProcessRecordService.LoadTransferAnalysis(ctx, req.FaultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
@@ -148,25 +174,6 @@ func (c *FaultProcessRecordController) queryFaultStageRecord(ctx *gin.Context) {
 //		return
 //	}
 //	core.Success(ctx)
-//}
-
-// loadTransferAnalysis 转供方案分析
-// @Summary     转供方案分析
-// @Description 根据故障ID分析负荷转供方案
-// @Tags        故障处理详细记录
-// @Accept      json
-// @Produce     json
-// @Param       faultId query string true "故障ID"
-// @Success     200 {object} core.Response{data=[]dto.LoadTransferAnalysisDTO}
-// @Router      /faultProcessRecord/loadTransferAnalysis [post]
-//func (c *FaultProcessRecordController) loadTransferAnalysis(ctx *gin.Context) {
-//	faultId := strings.TrimSpace(ctx.Query("faultId"))
-//	data, err := c.faultProcessRecordService.LoadTransferAnalysis(ctx, faultId)
-//	if err != nil {
-//		core.Fail(ctx, err.Error())
-//		return
-//	}
-//	core.SuccessData(ctx, data)
 //}
 
 // getOperationTicketSequence 操作票序列返回

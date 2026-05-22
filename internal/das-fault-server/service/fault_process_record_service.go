@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/json"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/bytedance/gopkg/util/logger"
 	"go.uber.org/zap"
@@ -24,18 +25,21 @@ import (
  * @version 1.0
  */
 
+// FaultProcessRecordService 故障记录处理业务接口
 type FaultProcessRecordService interface {
 	QueryFaultStageRecord(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error)
+	LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error)
 }
 
-// FaultProcessRecordService 业务实现
+// faultProcessRecordService 业务实现
 type faultProcessRecordService struct {
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository
 	operationRepo           store.OperationRepository
 	redisClient             *redis.Redis
 }
 
-func newFaultProcessRecordService(faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
+func newFaultProcessRecordService(
+	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
 	operationRepo store.OperationRepository,
 	redisClient *redis.Redis) *faultProcessRecordService {
 
@@ -46,23 +50,18 @@ func newFaultProcessRecordService(faultRecoveryRecordRepo store.FaultRecoveryRec
 	}
 }
 
-const (
-	FA_PRO_OCCURE    = "FA_PRO_OCCURE"
-	FA_PRO_JUDGE     = "FA_PRO_JUDGE"
-	FA_PRO_INSULATE  = "FA_PRO_INSULATE"
-	FA_PRO_UPRECOVER = "FA_PRO_UPRECOVER"
-	FA_PRO_DORECOVER = "FA_PRO_DORECOVER"
-	FA_PRO_ZIYU      = "FA_PRO_ZIYU"
-
-	FAULTOCCURE  = "FAULTOCCURE"
-	FAULTJUDGE   = "FAULTJUDGE"
-	DOINSULATE   = "DOINSULATE"
-	UPRECOVER    = "UPRECOVER"
-	DOWNRECOVER  = "DOWNRECOVER"
-	ZIYUEND      = "ZIYUEND"
-	UPINSULATE   = "UPINSULATE"
-	FAULTRELEASE = "FAULTRELEASE"
-)
+func (s *faultProcessRecordService) redisDB(dbName string) (*redis.Redis, error) {
+	redisMgr := datasource.GetRedisManager()
+	if redisMgr == nil {
+		logger.Error("Redis管理器实例为空")
+		return nil, fmt.Errorf("redis管理器实例为空")
+	}
+	redisDatabase, err := redisMgr.GetClient(dbName)
+	if err != nil {
+		return nil, err
+	}
+	return redisDatabase, nil
+}
 
 // QueryFaultStageRecord 查询故障阶段记录
 func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error) {
@@ -82,32 +81,24 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		return nil, fmt.Errorf("查询操作票失败: %w", err)
 	}
 
-	redisMgr := datasource.GetRedisManager()
-	if redisMgr == nil {
-		logger.Error("Redis管理器实例为空")
-		return nil, fmt.Errorf("Redis管理器实例为空")
-	}
-
-	redisDatabase, err := redisMgr.GetClient("DB1")
+	redisDatabase, err := s.redisDB("DB1")
 	if err != nil {
-		logger.Error("获取Redis DB1实例失败", zap.Error(err))
 		return nil, fmt.Errorf("获取Redis DB1实例失败: %w", err)
 	}
 	redisClient := redisDatabase.Client
 
 	// 3. 获取故障记录redis数据
 	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
-	log.Any("faultRecordTable", faultRecordTable)
 
 	// 4. 故障阶段集合
 	faultStage := make(map[string]struct{})
 
 	// ====================== 故障发生 ======================
-	keyOccur := fmt.Sprintf("%s:%s", FA_PRO_OCCURE, faultId)
+	keyOccur := fmt.Sprintf("%s:%s", constant.FA_PRO_OCCURE, faultId)
 	dataOccur, _ := redisClient.Get(ctx, keyOccur).Result()
 	var faultOccur *api.ItemDTO
 	if dataOccur != "" {
-		faultStage[FAULTOCCURE] = struct{}{}
+		faultStage[constant.FAULTOCCURE] = struct{}{}
 	}
 	dataOccur = strings.Trim(dataOccur, `"`)
 	faultOccur = &api.ItemDTO{
@@ -118,12 +109,12 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	}
 
 	// ====================== 故障判定 ======================
-	keyJudge := fmt.Sprintf("%s:%s", FA_PRO_JUDGE, faultId)
+	keyJudge := fmt.Sprintf("%s:%s", constant.FA_PRO_JUDGE, faultId)
 	dataJudge, _ := redisClient.Get(ctx, keyJudge).Result()
 	var faultJudge *api.ItemDTO
 	if dataJudge != "" {
 		faultStage = make(map[string]struct{})
-		faultStage[FAULTJUDGE] = struct{}{}
+		faultStage[constant.FAULTJUDGE] = struct{}{}
 	}
 	dataJudge = strings.Trim(dataJudge, `"`)
 	faultJudge = &api.ItemDTO{
@@ -148,7 +139,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	if shouldWriteIsolation {
 		shouldWriteIsolationDesc = "完成故障区间隔离"
 		faultStage = make(map[string]struct{})
-		faultStage[DOINSULATE] = struct{}{}
+		faultStage[constant.DOINSULATE] = struct{}{}
 	}
 
 	isolation := &api.ItemDTO{
@@ -205,11 +196,11 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 
 	if len(faultUpstreamOperations) > 0 {
 		faultStage = make(map[string]struct{})
-		faultStage[UPRECOVER] = struct{}{}
+		faultStage[constant.UPRECOVER] = struct{}{}
 	}
 	if len(faultDownstreamOperations) > 0 {
 		faultStage = make(map[string]struct{})
-		faultStage[DOWNRECOVER] = struct{}{}
+		faultStage[constant.DOWNRECOVER] = struct{}{}
 	}
 
 	loadShift := &api.ItemDTO{
@@ -269,7 +260,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	}
 	if len(faultRecoveryOperations) > 0 {
 		faultStage = make(map[string]struct{})
-		faultStage[ZIYUEND] = struct{}{}
+		faultStage[constant.ZIYUEND] = struct{}{}
 	}
 
 	faultRecovery := &api.ItemDTO{
@@ -298,7 +289,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	}
 	for _, o := range upIsolateOperations {
 		if o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting { // UN_EXECUTE / EXECUTING
-			faultStage[UPINSULATE] = struct{}{}
+			faultStage[constant.UPINSULATE] = struct{}{}
 		}
 	}
 
@@ -311,13 +302,13 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	}
 	for _, o := range downIsolateOperations {
 		if o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting { // UN_EXECUTE / EXECUTING
-			faultStage[DOINSULATE] = struct{}{}
+			faultStage[constant.DOINSULATE] = struct{}{}
 		}
 	}
 
 	// 故障解除标识
 	if faultRecordTable != nil && faultRecordTable.FareMoveArea == "1" {
-		faultStage[FAULTRELEASE] = struct{}{}
+		faultStage[constant.FAULTRELEASE] = struct{}{}
 	}
 
 	// 转成数组返回
@@ -336,6 +327,45 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		LoadShift:     loadShift,
 		FaultRecovery: faultRecovery,
 	}, nil
+}
+
+// LoadTransferAnalysis 转供方案分析
+func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error) {
+	if strings.TrimSpace(faultId) == "" {
+		return nil, fmt.Errorf("faultId为空")
+	}
+
+	redisDatabase, err := s.redisDB("DB1")
+	if err != nil {
+		return nil, fmt.Errorf("获取Redis DB1实例失败: %w", err)
+	}
+	redisClient := redisDatabase.Client
+
+	schemeKey := fmt.Sprintf("%s:%s", constant.FA_LOAD_TRANSFER_SCHEME, faultId)
+	transferSchemeKeys, _ := redisClient.SMembers(ctx, schemeKey).Result()
+
+	var schemeList []*api.LoadTransferAnalysisDTO
+	if len(transferSchemeKeys) == 0 {
+		logger.Infof("未找到转供方案，faultId: %s", faultId)
+		return schemeList, nil
+	}
+
+	for _, schemeKey := range transferSchemeKeys {
+		valStr, err := redisClient.Get(ctx, schemeKey).Result()
+		if err != nil {
+			logger.Error("获取Redis数据失败", zap.Error(err))
+			continue
+		}
+
+		var dto *api.LoadTransferAnalysisDTO
+		if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
+			logger.Error("解析json数据失败", zap.Error(err))
+			continue
+		}
+		schemeList = append(schemeList, dto)
+	}
+
+	return schemeList, nil
 }
 
 // ProcessOperationResult 工具类方法：处理操作结果
