@@ -31,6 +31,8 @@ func InstallEquipmentTypeRouter(router *gin.Engine) {
 	g.GET("list", equipmentTypeCtrl.List)
 	g.GET("queryModelByid", equipmentTypeCtrl.QueryModelByid)
 	g.GET("isUsedOfSmallType", equipmentTypeCtrl.IsUsedOfSmallType)
+	g2 := router.Group("/config/base/equipmentType")
+	g2.GET("list", equipmentTypeCtrl.ListType)
 }
 
 // Add godoc
@@ -115,6 +117,17 @@ func (ctrl equipmentTypeController) Delete(context *gin.Context) {
 func (ctrl equipmentTypeController) List(context *gin.Context) {
 	equipmentClass := context.Query("equipmentClass")
 	keyword := context.Query("keyword")
+	res, err := ctrl.equipmentTypeService.List(context, equipmentClass, keyword)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl equipmentTypeController) ListType(context *gin.Context) {
+	equipmentClass := context.Query("equipmentClass")
+	keyword := context.Query("name")
 	res, err := ctrl.equipmentTypeService.List(context, equipmentClass, keyword)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)

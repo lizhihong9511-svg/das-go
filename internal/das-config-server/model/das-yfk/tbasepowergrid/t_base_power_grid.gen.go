@@ -4,8 +4,6 @@
 
 package tbasepowergrid
 
-import "database/sql"
-
 const TableNameTBasePowerGrid = "t_base_power_grid"
 
 const (
@@ -26,19 +24,19 @@ type TBasePowerGrid struct {
 	// Required: true
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
-	Name sql.NullString `gorm:"column:name;index:INDEX33571987,priority:1;comment:名称" json:"name" valid:"name"`
+	Name *string `gorm:"column:name;index:INDEX33571987,priority:1;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName sql.NullString `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName *string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description *string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
 	// 前缀
-	Prefix sql.NullString `gorm:"column:prefix;comment:前缀" json:"prefix" valid:"prefix"`
+	Prefix *string `gorm:"column:prefix;comment:前缀" json:"prefix" valid:"prefix"`
 	// 所属馈线t_base_freeder(mrid)
-	FeederMrid sql.NullString `gorm:"column:feeder_mrid;comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid *string `gorm:"column:feeder_mrid;comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
 	// 所属供区t_base_power_area(mrid)
-	PowerAreaMrid sql.NullString `gorm:"column:power_area_mrid;comment:所属供区t_base_power_area(mrid)" json:"powerAreaMrid" valid:"powerAreaMrid"`
+	PowerAreaMrid *string `gorm:"column:power_area_mrid;comment:所属供区t_base_power_area(mrid)" json:"powerAreaMrid" valid:"powerAreaMrid"`
 	// 供电范围(平方公里)
-	Area sql.RawBytes `gorm:"column:area;comment:供电范围(平方公里)" json:"area" valid:"area"`
+	Area *float64 `gorm:"column:area;comment:供电范围(平方公里)" json:"area" valid:"area"`
 }
 
 // TableName TBasePowerGrid's table name

@@ -4,8 +4,6 @@
 
 package tbasepowergridunit
 
-import "database/sql"
-
 const TableNameTBasePowerGridUnit = "t_base_power_grid_unit"
 
 const (
@@ -30,19 +28,19 @@ type TBasePowerGridUnit struct {
 	// Required: true
 	Name string `gorm:"column:name;not null;index:INDEX33571990,priority:1;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName sql.NullString `gorm:"column:alias_name;default:NULL;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName *string `gorm:"column:alias_name;default:NULL;comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;default:NULL;comment:描述" json:"description" valid:"description"`
+	Description *string `gorm:"column:description;default:NULL;comment:描述" json:"description" valid:"description"`
 	// 前缀
-	Prefix sql.NullString `gorm:"column:prefix;default:NULL;comment:前缀" json:"prefix" valid:"prefix"`
+	Prefix *string `gorm:"column:prefix;default:NULL;comment:前缀" json:"prefix" valid:"prefix"`
 	// 所属馈线t_base_freeder(mrid)
-	FeederMrid sql.NullString `gorm:"column:feeder_mrid;default:NULL;comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid *string `gorm:"column:feeder_mrid;default:NULL;comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
 	// 所属供区t_base_power_area(mrid)
-	PowerAreaMrid sql.NullString `gorm:"column:power_area_mrid;default:NULL;comment:所属供区t_base_power_area(mrid)" json:"powerAreaMrid" valid:"powerAreaMrid"`
+	PowerAreaMrid *string `gorm:"column:power_area_mrid;default:NULL;comment:所属供区t_base_power_area(mrid)" json:"powerAreaMrid" valid:"powerAreaMrid"`
 	// 所属网格t_base_power_grid(mrid)
-	PowerGridMrid sql.NullString `gorm:"column:power_grid_mrid;default:NULL;comment:所属网格t_base_power_grid(mrid)" json:"powerGridMrid" valid:"powerGridMrid"`
+	PowerGridMrid *string `gorm:"column:power_grid_mrid;default:NULL;comment:所属网格t_base_power_grid(mrid)" json:"powerGridMrid" valid:"powerGridMrid"`
 	// 供电范围(平方公里)
-	Area sql.RawBytes `gorm:"column:area;default:NULL;comment:供电范围(平方公里)" json:"area" valid:"area"`
+	Area *float64 `gorm:"column:area;default:NULL;comment:供电范围(平方公里)" json:"area" valid:"area"`
 }
 
 // TableName TBasePowerGridUnit's table name

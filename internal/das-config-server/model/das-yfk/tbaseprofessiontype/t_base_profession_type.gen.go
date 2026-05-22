@@ -4,8 +4,6 @@
 
 package tbaseprofessiontype
 
-import "database/sql"
-
 const TableNameTBaseProfessionType = "t_base_profession_type"
 
 const (
@@ -25,9 +23,9 @@ type TBaseProfessionType struct {
 	// Required: true
 	Name string `gorm:"column:name;not null;index:INDEX33571993,priority:1;comment:名称" json:"name" valid:"name"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description *string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
 	// 备注
-	Remark sql.NullString `gorm:"column:remark;comment:备注" json:"remark" valid:"remark"`
+	Remark *string `gorm:"column:remark;comment:备注" json:"remark" valid:"remark"`
 }
 
 // TableName TBaseProfessionType's table name

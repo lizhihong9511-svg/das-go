@@ -36,6 +36,10 @@ func InstallPowerAreaRouter(router *gin.Engine) {
 	g.GET("/getBasePowerAreaCase", powerAreaCtrl.GetBasePowerAreaCase)
 	g.GET("/getById", powerAreaCtrl.GetById)
 	g.GET("/treePowerAreaByMrid", powerAreaCtrl.TreePowerAreaByMrid)
+	g2 := router.Group("/config/base/power/grid")
+	g2.GET("/list", powerAreaCtrl.ListGridByRegion)
+	g3 := router.Group("/config/base/power/grid/unit")
+	g3.GET("/list", powerAreaCtrl.ListUnitByGrid)
 }
 
 func (ctrl PowerAreaController) Add(context *gin.Context) {
@@ -117,4 +121,21 @@ func (ctrl PowerAreaController) GetById(context *gin.Context) {
 func (ctrl PowerAreaController) TreePowerAreaByMrid(context *gin.Context) {
 	//TODO 获取树形结构供区模型，无用暂不开发
 	response.WriteYfkResponse(context, nil, nil)
+}
+
+func (ctrl PowerAreaController) ListGridByRegion(context *gin.Context) {
+	regionMrid := context.Query("regionMrid")
+	subRegionMrid := context.Query("subRegionMrid")
+	stationMrid := context.Query("stationMrid")
+	res, err := ctrl.powerAreaService.ListGridByRegion(context, regionMrid, subRegionMrid, stationMrid)
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl PowerAreaController) ListUnitByGrid(context *gin.Context) {
+	regionMrid := context.Query("regionMrid")
+	subRegionMrid := context.Query("subRegionMrid")
+	stationMrid := context.Query("stationMrid")
+	keyword := context.Query("keyword")
+	res, err := ctrl.powerAreaService.ListUnitByGrid(context, regionMrid, subRegionMrid, stationMrid, keyword)
+	response.WriteYfkResponse(context, err, res)
 }

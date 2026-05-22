@@ -59,6 +59,10 @@ func (ds *datastore) VoltageBaseRepository() store.VoltageBaseRepository {
 	return NewVoltageBaseRepository(ds)
 }
 
+func (ds *datastore) VoltageLevelRepository() store.VoltageLevelRepository {
+	return NewVoltageLevelRepository(ds)
+}
+
 func (ds *datastore) EquipmentTypeRepository() store.EquipmentTypeRepository {
 	return NewEquipmentTypeRepository(ds)
 }

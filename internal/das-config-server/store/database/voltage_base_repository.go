@@ -22,3 +22,9 @@ func (v voltageBaseRepository) GetAllMrid(c *gin.Context) []*tbasevoltagebase.TB
 	v.db.WithContext(c).Model(&tbasevoltagebase.TBaseVoltageBase{}).Where("res_id is not null or res_id != ''").Find(&result)
 	return result
 }
+
+func (v voltageBaseRepository) List(c *gin.Context) ([]*tbasevoltagebase.TBaseVoltageBase, error) {
+	var result []*tbasevoltagebase.TBaseVoltageBase
+	v.db.WithContext(c).Model(&tbasevoltagebase.TBaseVoltageBase{}).Find(&result)
+	return result, nil
+}

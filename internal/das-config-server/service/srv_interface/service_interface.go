@@ -2,10 +2,8 @@ package srv_interface
 
 import (
 	"context"
-	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
-
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_rpc"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
@@ -24,6 +22,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/event"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
@@ -46,6 +45,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasemridtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerareatype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowergrid"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowergridunit"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseprofessiontype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseregion"
@@ -53,6 +55,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationyxalarm"
@@ -123,6 +126,9 @@ type Service interface {
 	MapInfoService() MapInfoService
 	MridTypeService() MridTypeService
 	SysTableConfigService() SysTableConfigService
+	VoltageLevelService() VoltageLevelService
+	VoltageBaseService() VoltageBaseService
+	BuiltInService() BuiltInService
 	RoleSubregionService() RoleSubregionService
 	BasicAlarmService() BasicAlarmService
 	HistoryAlarmService() HistoryAlarmService
@@ -386,6 +392,8 @@ type PowerAreaService interface {
 	ListByRegion(context *gin.Context, p *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error)
 	Page(context *gin.Context, p *power_area.PowerAreaPageDTO) ([]*tbasepowerarea.TBasePowerArea, int, error)
 	GetById(context *gin.Context, id string) (*tbasepowerarea.TBasePowerArea, error)
+	ListGridByRegion(c *gin.Context, regionMrid string, subRegionMrid string, stationMrid string) ([]*tbasepowergrid.TBasePowerGrid, error)
+	ListUnitByGrid(c *gin.Context, feederMrid string, powerAreaMrid string, powerGridMrid string, keyword string) ([]*tbasepowergridunit.TBasePowerGridUnit, error)
 }
 
 // ScadaYcTypeService 遥测类型服务接口
@@ -576,6 +584,15 @@ type SysTableConfigService interface {
 	Release(c *gin.Context) (bool, error)
 	AssignRelease(c *gin.Context, dto acq.UpdateSysTableDTO) (bool, error)
 	Page(c *gin.Context, dto api.PageQueryDTO) ([]*tacqsystable.TSysTable, int, error)
+}
+type VoltageLevelService interface {
+}
+type VoltageBaseService interface {
+	List(context *gin.Context) ([]*tbasevoltagebase.TBaseVoltageBase, error)
+}
+
+type BuiltInService interface {
+	List(c *gin.Context, name string) ([]*tbaseprofessiontype.TBaseProfessionType, error)
 }
 
 // MapInfoService 地图信息配置服务接口

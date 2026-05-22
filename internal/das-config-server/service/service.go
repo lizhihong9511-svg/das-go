@@ -202,6 +202,16 @@ func (service *service) MridTypeService() srv_interface.MridTypeService {
 func (service *service) SysTableConfigService() srv_interface.SysTableConfigService {
 	return common_config.NewSysTableConfigService(service)
 }
+func (service *service) VoltageLevelService() srv_interface.VoltageLevelService {
+	return common_config.NewVoltageLevelService(service)
+}
+func (service *service) VoltageBaseService() srv_interface.VoltageBaseService {
+	return common_config.NewVoltageBaseService(service)
+}
+
+func (service *service) BuiltInService() srv_interface.BuiltInService {
+	return common_config.NewBuiltInService(service)
+}
 
 func (service *service) RoleSubregionService() srv_interface.RoleSubregionService {
 	return common_config.NewRoleSubregionService(service)

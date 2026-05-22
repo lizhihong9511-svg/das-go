@@ -13,6 +13,7 @@ type Factory interface {
 	WithTransaction(func(Factory) error) error
 	EquipmentRepository() EquipmentRepository
 	VoltageBaseRepository() VoltageBaseRepository
+	VoltageLevelRepository() VoltageLevelRepository
 	EquipmentTypeRepository() EquipmentTypeRepository
 	StationRepository() StationRepository
 	RegionRepository() RegionRepository

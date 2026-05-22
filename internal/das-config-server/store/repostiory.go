@@ -76,6 +76,10 @@ import (
 
 type VoltageBaseRepository interface {
 	GetAllMrid(c *gin.Context) []*tbasevoltagebase.TBaseVoltageBase
+	List(c *gin.Context) ([]*tbasevoltagebase.TBaseVoltageBase, error)
+}
+
+type VoltageLevelRepository interface {
 }
 
 // 设备表访问接口
