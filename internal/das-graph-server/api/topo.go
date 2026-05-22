@@ -70,12 +70,12 @@ type SwitchDTO struct {
 	Type                      string            `json:"type"`
 	Name                      string            `json:"name"`
 	GraphID                   string            `json:"graphId"`
-	IsOpen                    *bool             `json:"isOpen"`                    // 是否断开
+	IsOpen                    bool              `json:"isOpen"`                    // 是否断开
 	PsrTypeID                 string            `json:"psrTypeId"`                 // 设备子类型ID
 	EquipmentContainerID      string            `json:"equipmentContainerId"`      // 父容器ID
 	PointID                   string            `json:"pointId"`                   // 点位ID
-	PointTypeID               *int              `json:"pointTypeId"`               // 点位类型ID
-	IsNormalOpen              *bool             `json:"isNormalOpen"`              // 是否常开
+	PointTypeID               string            `json:"pointTypeId"`               // 点位类型ID
+	IsNormalOpen              bool              `json:"isNormalOpen"`              // 是否常开
 	EquipmentBelongtoFeederID string            `json:"equipmentBelongtoFeederId"` // 所属馈线Id
 	Properties                map[string]string `json:"properties"`                // 节点属性
 }

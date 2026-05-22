@@ -28,11 +28,42 @@ type TopoAnalysisService interface {
 	QueryOutputSwitchByFeeder(ctx context.Context, feederId string) (*api.NodeDTO, error)
 	GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error)
 	QueryAllOutputSwitchBusbarSectionPairMap(ctx context.Context) (*api.OutputSwitchBusbarSectionPair, error)
+	QueryAllOutputSwitchList(ctx context.Context) ([]*api.SwitchDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
 type topoAnalysisService struct {
 	srv *Service
+}
+
+func (t *topoAnalysisService) QueryAllOutputSwitchList(ctx context.Context) ([]*api.SwitchDTO, error) {
+	query := "MATCH (n:Switch{type:'Breaker',PSRType:'PD_30500000'}) WHERE n.EquipmentContainer STARTS WITH 'PD_30000000_' RETURN n LIMIT 5000"
+	queryResult, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.SwitchDTO, 0)
+	for queryResult.Next() {
+		record := queryResult.Record()
+		nodeValue, _ := record.Get("n")
+		node, _ := convertToGraphNode(nodeValue)
+		result = append(result, &api.SwitchDTO{
+			ID:                        node.ID,
+			MRID:                      node.GetProperty("mRID"),
+			Type:                      node.Type,
+			Name:                      node.Name,
+			GraphID:                   node.GetProperty("fileName"),
+			IsOpen:                    false,
+			PsrTypeID:                 node.GetProperty("PSRType"),
+			EquipmentContainerID:      node.GetProperty("EquipmentContainer"),
+			EquipmentBelongtoFeederID: node.GetProperty("EquipmentBelongtoFeeder"),
+			PointID:                   node.GetProperty("PointID"),
+			PointTypeID:               node.GetProperty("PointTypeID"),
+			IsNormalOpen:              node.GetProperty("normalOpen") == "true",
+			Properties:                node.Properties,
+		})
+	}
+	return result, nil
 }
 
 func (t *topoAnalysisService) QueryAllOutputSwitchBusbarSectionPairMap(ctx context.Context) (*api.OutputSwitchBusbarSectionPair, error) {

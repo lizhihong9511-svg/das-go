@@ -12,4 +12,5 @@ type TopoAnalysisService interface {
 	GetRunMode(graphId string) (*api.RunModeDTO, error)
 	QueryOutputSwitchByFeederId(feederId string) (*api.NodeDTO, error)
 	QueryAllOutputSwitchBusbarSectionPairMap() (*api.OutputSwitchBusbarSectionPair, error)
+	QueryAllOutputSwitchList() ([]*api.SwitchDTO, error)
 }
