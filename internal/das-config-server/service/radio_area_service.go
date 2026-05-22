@@ -3,6 +3,9 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
@@ -18,15 +21,17 @@ type radioAreaService struct {
 	repoStation         store.StationRepository
 	xmlModelUtil        *common.XmlModelUtil
 	equipmentRepository store.EquipmentRepository
+	srv                 srv_interface.Service
 }
 
-func newRadioAreaService(srv srv_interface.Service) *radioAreaService {
+func newRadioAreaService(srv srv_interface.Service) srv_interface.RadioAreaService {
 	return &radioAreaService{
 		repo:                srv.Store().RadioAreaRepository(),
 		repoRadioAreaType:   srv.Store().RadioAreaTypeRepository(),
 		repoStation:         srv.Store().StationRepository(),
 		xmlModelUtil:        common.NewXmlModelUtil(),
 		equipmentRepository: srv.Store().EquipmentRepository(),
+		srv:                 srv,
 	}
 }
 
@@ -154,4 +159,51 @@ func (s *radioAreaService) RadioBindGraph(context *gin.Context, powerTransformId
 
 func (s *radioAreaService) GetRadioAreaById(context *gin.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error) {
 	return s.repo.GetById(context, mrid)
+}
+
+func (s *radioAreaService) GetRadioAreaBreakerNumber(context *gin.Context, mrid string) (radio_area.RadioAreaConfigVO, error) {
+	radioAreaConfigVO := radio_area.RadioAreaConfigVO{}
+	radioAreaConfigVO.RadioAreaMrid = mrid
+	breaker_10KV := 1
+	var transformerTotal int64
+	var breakerTotal int64
+	var sensitiveUserTotal int64
+	var importantUserTotal int64
+	var electricityUserList []*tbaseelectricityuser.TBaseElectricityUser
+	s.srv.Store().GetGORMDB().WithContext(context).Table("t_base_equipment").Where("equipment_type = ?", 10001).Count(&transformerTotal)
+	s.srv.Store().GetGORMDB().WithContext(context).Table("t_base_equipment").Where("equipment_type = ?", 10007).Count(&breakerTotal)
+	s.srv.Store().GetGORMDB().WithContext(context).Table("t_base_electricity_user").Where("radio_area_mrid = ?", mrid).Find(&electricityUserList)
+	if electricityUserList != nil {
+		for _, electricityUser := range electricityUserList {
+			if electricityUser.Grade == 2 {
+				sensitiveUserTotal++
+			} else if electricityUser.Grade == 1 {
+				importantUserTotal++
+			}
+		}
+	}
+	radioAreaConfigVO.Breaker_10KV = int64(breaker_10KV)
+	radioAreaConfigVO.Breaker_400V = breakerTotal
+	radioAreaConfigVO.SensitiveUserTotal = sensitiveUserTotal
+	radioAreaConfigVO.ImportantUserTotal = importantUserTotal
+	radioAreaConfigVO.TransformerTotal = transformerTotal
+	return radioAreaConfigVO, nil
+}
+func (s *radioAreaService) QueryPhotovoltaicRadio(c *gin.Context, mrid string) ([]*tbaseradioarea.TBaseRadioArea, error) {
+	var photovoltaic tbaseequipmenttype.TBaseEquipmentType
+	s.srv.Store().GetGORMDB().Model(&tbaseradioarea.TBaseRadioArea{}).Where("alias_name = ?", "SolarPower").Select("id,name").Find(&photovoltaic)
+	if photovoltaic.ID == 0 {
+		return []*tbaseradioarea.TBaseRadioArea{}, nil
+	}
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("equipment_type = ?", photovoltaic.ID).Where("subregion_mrid = ?", mrid).Find(&equipmentList)
+	var radioAreaMrids []string
+	if equipmentList != nil && len(equipmentList) > 0 {
+		for _, equipment := range equipmentList {
+			radioAreaMrids = append(radioAreaMrids, *equipment.RadioAreaMrid)
+		}
+	}
+	var radioAreaList []*tbaseradioarea.TBaseRadioArea
+	s.srv.Store().GetGORMDB().Model(&tbaseradioarea.TBaseRadioArea{}).Select("mrid,name").Where("mrid in ?", radioAreaMrids).Find(&radioAreaList)
+	return radioAreaList, nil
 }

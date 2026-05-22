@@ -45,6 +45,10 @@ func InstallRadioAreaRouter(router *gin.Engine) {
 	g.GET("/getBaseRadioAreaCase", radioAreaCtrl.GetBaseRadioAreaCase)
 	g.GET("/radioBindGraph", radioAreaCtrl.RadioBindGraph)
 	g.GET("/getRadioAreaById", radioAreaCtrl.GetRadioAreaById)
+	//【武汉配网】根据台区mrid查询相关信息
+	g1 := router.Group("/config/radioArea")
+	g1.GET("/getRadioAreaBreakerNumber", radioAreaCtrl.GetRadioAreaBreakerNumber)
+	g1.GET("/queryPhotovoltaicRadio", radioAreaCtrl.QueryPhotovoltaicRadio)
 }
 
 // Add godoc
@@ -413,5 +417,43 @@ func (ctrl RadioAreaController) GetRadioAreaById(context *gin.Context) {
 		return
 	}
 	res, err := ctrl.radioAreaService.GetRadioAreaById(context, mrid)
+	response.WriteYfkResponse(context, err, res)
+}
+
+// GetRadioAreaBreakerNumber godoc
+// @Summary      根据台区ID获取台区断路器数量
+// @Description  根据台区ID获取台区断路器数量
+// @Tags         台区管理
+// @Accept       json
+// @Produce      json
+// @Param        mrid query string true "台区ID"
+// @Success      200 {object} "获取成功"
+// @Router       /config/base/baseRadioArea/getRadioAreaBreakerNumber [get]
+func (ctrl RadioAreaController) GetRadioAreaBreakerNumber(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		return
+	}
+	res, err := ctrl.radioAreaService.GetRadioAreaBreakerNumber(context, mrid)
+	response.WriteYfkResponse(context, err, res)
+}
+
+// QueryPhotovoltaicRadio godoc
+// @Summary      根据子区域ID获取光伏台区列表
+// @Description  根据子区域ID获取光伏台区列表
+// @Tags         台区管理
+// @Accept       json
+// @Produce      json
+// @Param        subregionMrid query string true "子区域ID"
+// @Success      200 {object} "获取成功"
+// @Router       /config/base/baseRadioArea/queryPhotovoltaicRadio [get]
+func (ctrl RadioAreaController) QueryPhotovoltaicRadio(context *gin.Context) {
+	subregionMrid := context.Query("subregionMrid")
+	if subregionMrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		return
+	}
+	res, err := ctrl.radioAreaService.QueryPhotovoltaicRadio(context, subregionMrid)
 	response.WriteYfkResponse(context, err, res)
 }

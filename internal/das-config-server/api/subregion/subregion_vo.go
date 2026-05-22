@@ -128,3 +128,41 @@ type SubregionTypeVO struct {
 	PathAliasName string `json:"pathAliasName" form:"pathAliasName"` // 路径别名
 	common.XmlTypeDto
 }
+
+type RouteVo struct {
+	FeederMrid        string `json:"feederMrid" form:"feederMrid"`               // 馈线mrid
+	FeederName        string `json:"feederName" form:"feederName"`               // 馈线名称
+	ChildMrid         string `json:"childMrid" form:"childMrid"`                 // 供区mrid
+	ChildName         string `json:"childName" form:"childName"`                 // 供区名称
+	SubregionAreaMrid string `json:"subregionAreaMrid" form:"subregionAreaMrid"` // 子区域mrid
+	SubregionAreaName string `json:"subregionAreaName" form:"subregionAreaName"` // 子区域名称
+	RegionMrid        string `json:"regionMrid" form:"regionMrid"`               // 区域mrid
+	RegionName        string `json:"regionName" form:"regionName"`               // 区域名称
+	RadioAreaMrid     string `json:"radioAreaMrid" form:"radioAreaMrid"`         // 台区mrid
+	RadioAreaName     string `json:"radioAreaName" form:"radioAreaName"`         // 台区名称
+	PowerAreaMrid     string `json:"powerAreaMrid" form:"powerAreaMrid"`         // 微网mrid
+	PowerAreaName     string `json:"powerAreaName" form:"powerAreaName"`         // 微网名称
+	UserMrid          string `json:"userMrid" form:"userMrid"`                   // 用户mrid
+	UserName          string `json:"userName" form:"userName"`                   // 用户名称
+	StationMrid       string `json:"stationMrid" form:"stationMrid"`             // 厂站mrid
+	StationName       string `json:"stationName" form:"stationName"`             // 厂站名称
+}
+
+type EquipmentRouteVO struct {
+	FeederMrid    string `json:"feederMrid" form:"feederMrid"`       // 馈线mrid
+	FeederName    string `json:"feederName" form:"feederName"`       // 馈线名称
+	StationMrid   string `json:"stationMrid" form:"stationMrid"`     // 厂站mrid
+	StationName   string `json:"stationName" form:"stationName"`     // 厂站名称
+	ChildMrid     string `json:"childMrid" form:"childMrid"`         // 供区mrid
+	ChildName     string `json:"childName" form:"childName"`         // 供区名称
+	SubregionMrid string `json:"subregionMrid" form:"subregionMrid"` // 子区域mrid
+	SubregionName string `json:"subregionName" form:"subregionName"` // 子区域名称
+	RegionMrid    string `json:"regionMrid" form:"regionMrid"`       // 区域mrid
+	RegionName    string `json:"regionName" form:"regionName"`       // 区域名称
+	RadioAreaMrid string `json:"radioAreaMrid" form:"radioAreaMrid"` // 台区mrid
+	RadioAreaName string `json:"radioAreaName" form:"radioAreaName"` // 台区名称
+	UserMrid      string `json:"userMrid" form:"userMrid"`           // 用户mrid
+	UserName      string `json:"userName" form:"userName"`           // 用户名称
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"` // 设备mrid
+	EquipmentName string `json:"equipmentName" form:"equipmentName"` // 设备名称
+}

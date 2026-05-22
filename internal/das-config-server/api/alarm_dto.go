@@ -348,6 +348,13 @@ type PageDTO struct {
 	// 每页记录数
 	Rows *int `json:"rows"`
 }
+type PageQueryDTO struct {
+	// 页码
+	Page *int64 `json:"page" form:"page"`
+	// 每页记录数
+	Rows    *int64 `json:"rows" form:"rows"`
+	Keyword string `json:"keyword" form:"keyword"`
+}
 
 // YxInfo 遥信数据类
 type YxInfo struct {

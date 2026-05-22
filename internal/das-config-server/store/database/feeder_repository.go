@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
+	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
@@ -20,6 +21,36 @@ func NewFeederRepository(ds *datastore) store.FeederRepository {
 	return &feederRepository{
 		db: ds.db,
 	}
+}
+
+func (r *feederRepository) GetRouteByMrid(c *gin.Context, mrid string) (subregion.RouteVo, error) {
+	var routeVo subregion.RouteVo
+
+	err := r.db.WithContext(c).
+		Table("t_base_feeder AS A").
+		Select(`
+			A.mrid AS feeder_mrid,
+			A.name AS feeder_name,
+			B.parent_mrid AS subregion_area_mrid,
+			B.name AS child_name,
+			E.subregion_child_mrid AS child_mrid,
+			D.name AS subregion_area_name,
+			A.region_mrid AS region_mrid,
+			C.name AS region_mrid,
+			A.station_mrid AS station_mrid,
+			E.name AS station_name`).
+		Joins("LEFT JOIN t_base_station AS E ON E.mrid = A.station_mrid").
+		Joins("LEFT JOIN t_base_subregion AS B ON B.mrid = E.subregion_child_mrid").
+		Joins("LEFT JOIN t_base_subregion AS D ON D.mrid = B.parent_mrid").
+		Joins("LEFT JOIN t_base_region AS C ON C.mrid = A.region_mrid").
+		Where("A.mrid = ?", mrid).
+		Scan(&routeVo).Error
+
+	if err != nil {
+		return routeVo, err
+	}
+
+	return routeVo, nil
 }
 
 func (r *feederRepository) GetByName(c *gin.Context, name string) (*tbasefeeder.TBaseFeeder, error) {

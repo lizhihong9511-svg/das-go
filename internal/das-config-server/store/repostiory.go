@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
@@ -192,9 +193,11 @@ type SubregionRepository interface {
 	//通过父级mrid查询子区域列表
 	GetSubregionByParentMrid(c *gin.Context, mrid string) ([]*subregion.SubregionVO, error)
 	GetSubregionByStation(c *gin.Context, mrid string) (subregion.SubregionVO, error)
-	GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, bool)
+	GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, error)
 	GetAllMrid(c *gin.Context) []*string
 	GetByName(c *gin.Context, name string) (*tbasesubregion.TBaseSubregion, bool)
+	GetRouteByMrid(c *gin.Context, mrid string) (subregion.RouteVo, error)
+	GetRouteByEquipmentMrid(c *gin.Context, mrids []*string) ([]*subregion.EquipmentRouteVO, error)
 }
 
 type FeederRepository interface {
@@ -215,6 +218,7 @@ type FeederRepository interface {
 	GetAllMrid(c *gin.Context) []*string
 	GetFeederByPsrType(c *gin.Context, psrType string) (*tbasefeeder.TBaseFeeder, error)
 	GetByName(c *gin.Context, name string) (*tbasefeeder.TBaseFeeder, error)
+	GetRouteByMrid(c *gin.Context, mrid string) (subregion.RouteVo, error)
 }
 
 type RadioAreaRepository interface {
@@ -229,6 +233,7 @@ type RadioAreaRepository interface {
 	ListByMridList(c *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error)
 	GetById(c *gin.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error)
 	GetAllMrid(c *gin.Context) []*string
+	GetRouteByMrid(c *gin.Context, mrid string) (subregion.RouteVo, error)
 }
 
 type RadioAreaTypeRepository interface {
@@ -302,6 +307,7 @@ type ElectricityUserRepository interface {
 	Page(c *gin.Context, dto electricity_user.BaseElectricityUserPageDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, int, error)
 	GetById(c *gin.Context, mrid string) (*tbaseelectricityuser.TBaseElectricityUser, error)
 	BatchCreateOrUpdate(c *gin.Context, users []tbaseelectricityuser.TBaseElectricityUser) (bool, error)
+	GetRouteByMrid(c *gin.Context, mrid string) (subregion.RouteVo, error)
 }
 
 type ElectricityUserTypeRepository interface {
@@ -592,6 +598,9 @@ type ScadaDdRepository interface {
 type SysTableRepository interface {
 	GetById(table string) (*tsystable.TSysTable, error)
 	Publish(table string) (bool, error)
+	Release(c *gin.Context) (bool, error)
+	AssignRelease(c *gin.Context, names []string) (bool, error)
+	Page(c *gin.Context, dto api.PageQueryDTO) ([]*tacqsystable.TSysTable, int, error)
 }
 
 type RoleSubregionRepository interface {

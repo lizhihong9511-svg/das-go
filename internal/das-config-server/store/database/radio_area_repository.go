@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
+	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
@@ -20,6 +21,39 @@ func NewRadioAreaRepository(ds *datastore) store.RadioAreaRepository {
 	return &radioAreaRepository{
 		db: ds.db,
 	}
+}
+
+func (r *radioAreaRepository) GetRouteByMrid(c *gin.Context, mrid string) (subregion.RouteVo, error) {
+	var routeVo subregion.RouteVo
+
+	err := r.db.WithContext(c).
+		Table("t_base_radio_area AS A").
+		Select(`
+			A.mrid AS radio_area_mrid,
+			A.name AS radio_area_name,
+			B.mrid AS feeder_mrid,
+			B.name AS feeder_name,
+			C.mrid AS subregion_area_mrid,
+			C.name AS subregion_area_name,
+			D.mrid AS child_mrid,
+			D.name AS child_name,
+			E.mrid AS region_mrid,
+			E.name AS region_name,
+			F.mrid AS station_mrid,
+			F.name AS station_name`).
+		Joins("LEFT JOIN t_base_feeder AS B ON B.mrid = A.feeder_mrid").
+		Joins("LEFT JOIN t_base_station AS F ON F.mrid = A.station_mrid").
+		Joins("LEFT JOIN t_base_subregion AS C ON F.subregion_mrid = C.mrid").
+		Joins("LEFT JOIN t_base_subregion AS D ON D.mrid = F.subregion_child_mrid").
+		Joins("LEFT JOIN t_base_region AS E ON A.region_mrid = E.mrid").
+		Where("A.mrid = ?", mrid).
+		Scan(&routeVo).Error
+
+	if err != nil {
+		return routeVo, err
+	}
+
+	return routeVo, nil
 }
 
 func (r *radioAreaRepository) GetAllMrid(c *gin.Context) []*string {

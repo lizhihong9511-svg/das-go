@@ -2,6 +2,8 @@ package srv_interface
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
@@ -120,6 +122,7 @@ type Service interface {
 	SysSettingConfigService() SysSettingConfigService
 	MapInfoService() MapInfoService
 	MridTypeService() MridTypeService
+	SysTableConfigService() SysTableConfigService
 	RoleSubregionService() RoleSubregionService
 	BasicAlarmService() BasicAlarmService
 	HistoryAlarmService() HistoryAlarmService
@@ -260,7 +263,10 @@ type SubregionService interface {
 	GetSubregionAreaChildList(context *gin.Context, mrid string) ([]*subregion.SubregionVO, error)
 	GetSubregionAreaChildByStation(context *gin.Context, mrid string) (subregion.SubregionVO, error)
 	GetSubregionAreaTreeRPC(context *gin.Context, mrid string, flag bool) (*subregion.BaseMonitorTreeNode, error)
-	GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, bool)
+	GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, error)
+	GetRouteByMrid(c *gin.Context, mrid string, tmp string) (subregion.RouteVo, error)
+	GetRouteByEquipmentMrid(c *gin.Context, mrids []*string) ([]*subregion.EquipmentRouteVO, error)
+	GetSubregionTreeForRZ(c *gin.Context, temp int, mrid string) (subregion.BaseDataTreeNode, error)
 }
 
 // FeederService 馈线服务接口
@@ -293,6 +299,8 @@ type RadioAreaService interface {
 	GetBaseRadioAreaCase(context *gin.Context, mrid string) (common.XmlTypeDto, error)
 	RadioBindGraph(context *gin.Context, powerTransformId string, graphId string) (bool, error)
 	GetRadioAreaById(context *gin.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error)
+	GetRadioAreaBreakerNumber(c *gin.Context, mrid string) (radio_area.RadioAreaConfigVO, error)
+	QueryPhotovoltaicRadio(c *gin.Context, mrid string) ([]*tbaseradioarea.TBaseRadioArea, error)
 }
 
 // CalculationService 计算服务接口
@@ -561,6 +569,13 @@ type SysSettingConfigService interface {
 	BatchDelete(context *gin.Context, dto common_config.SettingDeleteByIdDTO) (bool, error)
 	Page(context *gin.Context, dto common_config.SettingPageDTO) ([]*tsyssetting.TSysSetting, int, error)
 	ListGroups(context *gin.Context) ([]*string, error)
+}
+
+// SysTableConfigService 系统表配置服务接口
+type SysTableConfigService interface {
+	Release(c *gin.Context) (bool, error)
+	AssignRelease(c *gin.Context, dto acq.UpdateSysTableDTO) (bool, error)
+	Page(c *gin.Context, dto api.PageQueryDTO) ([]*tacqsystable.TSysTable, int, error)
 }
 
 // MapInfoService 地图信息配置服务接口

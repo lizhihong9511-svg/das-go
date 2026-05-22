@@ -10,6 +10,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
+	"strconv"
 )
 
 type SubregionController struct {
@@ -44,6 +45,10 @@ func InstallSubregionRouter(router *gin.Engine) {
 	g.GET("/getSubregionAreaChildList", subregionCtrl.GetSubregionAreaChildList)
 	g.GET("/getSubregionAreaChildByStation", subregionCtrl.GetSubregionAreaChildByStation)
 	g.GET("/getSubregionAreaTreeRPC", subregionCtrl.GetSubregionAreaTreeRPC)
+	g2 := router.Group("/config/tree/base")
+	g2.GET("/getRouteByMrid", subregionCtrl.GetRouteByMrid)
+	g2.POST("/getRouteByEquipmentMrid", subregionCtrl.GetRouteByEquipmentMrid)
+	g2.GET("/getSubregionTreeForRZ", subregionCtrl.GetSubregionTreeForRZ)
 
 }
 
@@ -443,6 +448,73 @@ func (ctrl SubregionController) GetSubregionAreaTreeRPC(context *gin.Context) {
 		flag = true
 	}
 	res, err := ctrl.subregionService.GetSubregionAreaTreeRPC(context, mrid, flag)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+// GetRouteByMrid godoc
+// @Summary      根据mrid查询全路径信息
+// @Description  根据mrid查询全路径信息
+// @Tags         区域管理
+// @Accept       json
+// @Produce      json
+// @Param        type query string true "类型"
+// @Param        mrid query string true "mrid"
+// @Success      200 {object} "获取成功"
+// @Router       /config/base/subregion/getRouteByMrid [get]
+func (ctrl SubregionController) GetRouteByMrid(context *gin.Context) {
+	typeTmp := context.Query("type")
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid不能为空"), nil)
+		return
+	}
+	res, err := ctrl.subregionService.GetRouteByMrid(context, mrid, typeTmp)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+// GetRouteByEquipmentMrid godoc
+// @Summary      根据设备mrid查询全路径信息
+// @Description  根据设备mrid查询全路径信息
+// @Tags         区域管理
+// @Accept       json
+// @Produce      json
+// @Param        mrids body []string true "mrids"
+// @Success      200 {object} "获取成功"
+// @Router       /config/base/subregion/getRouteByEquipmentMrid [post]
+func (ctrl SubregionController) GetRouteByEquipmentMrid(context *gin.Context) {
+	var mrids []*string
+	if err := context.ShouldBindBodyWithJSON(&mrids); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	res, err := ctrl.subregionService.GetRouteByEquipmentMrid(context, mrids)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl SubregionController) GetSubregionTreeForRZ(context *gin.Context) {
+	typeTemp := context.Query("type")
+	SubregionAreaMrid := context.Query("SubregionAreaMrid")
+	if SubregionAreaMrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "子区域ID不能为空"), nil)
+		return
+	}
+	var typeInt int
+	if typeTemp != "" {
+		typeInt, _ = strconv.Atoi(typeTemp)
+	}
+	res, err := ctrl.subregionService.GetSubregionTreeForRZ(context, typeInt, SubregionAreaMrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

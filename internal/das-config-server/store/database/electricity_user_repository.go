@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
+	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
@@ -17,6 +18,42 @@ type electricityUserRepository struct {
 
 func NewElectricityUserRepository(ds *datastore) store.ElectricityUserRepository {
 	return &electricityUserRepository{db: ds.db}
+}
+
+func (r *electricityUserRepository) GetRouteByMrid(c *gin.Context, mrid string) (subregion.RouteVo, error) {
+	var routeVo subregion.RouteVo
+
+	err := r.db.WithContext(c).
+		Table("t_base_electricity_user AS A").
+		Select(`
+			A.mrid AS user_Mrid,
+			A.name AS user_name,
+			B.mrid AS radio_area_mrid,
+			B.name AS radio_area_name,
+			C.mrid AS feeder_mrid,
+			C.name AS feeder_name,
+			E.mrid AS child_mrid,
+			E.name AS child_name,
+			F.mrid AS subregion_area_mrid,
+			F.name AS subregion_area_name,
+			G.mrid AS region_mrid,
+			G.name AS region_name,
+			D.mrid AS station_mrid,
+			D.name AS station_name`).
+		Joins("LEFT JOIN t_base_radio_area AS B ON A.radio_area_mrid = B.mrid").
+		Joins("LEFT JOIN t_base_feeder AS C ON A.feeder_mrid = C.mrid").
+		Joins("LEFT JOIN t_base_station AS D ON A.station_mrid = D.mrid").
+		Joins("LEFT JOIN t_base_subregion AS E ON D.subregion_child_mrid = E.mrid").
+		Joins("LEFT JOIN t_base_subregion AS F ON D.subregion_mrid = F.mrid").
+		Joins("LEFT JOIN t_base_region AS G ON A.region_mrid = G.mrid").
+		Where("A.mrid = ?", mrid).
+		Scan(&routeVo).Error
+
+	if err != nil {
+		return routeVo, err
+	}
+
+	return routeVo, nil
 }
 
 func (r *electricityUserRepository) Save(c *gin.Context, e tbaseelectricityuser.TBaseElectricityUser) (bool, error) {

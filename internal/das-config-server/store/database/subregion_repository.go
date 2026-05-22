@@ -24,6 +24,79 @@ func NewSubregionRepository(ds *datastore) store.SubregionRepository {
 	}
 }
 
+func (r *subregionRepository) GetRouteByEquipmentMrid(c *gin.Context, mrids []*string) ([]*subregion.EquipmentRouteVO, error) {
+	var routeVo []*subregion.EquipmentRouteVO
+
+	if len(mrids) == 0 {
+		return routeVo, nil
+	}
+
+	// 将指针切片转换为字符串切片
+	var mridStrings []string
+	for _, mrid := range mrids {
+		if mrid != nil {
+			mridStrings = append(mridStrings, *mrid)
+		}
+	}
+
+	if len(mridStrings) == 0 {
+		return routeVo, nil
+	}
+
+	err := r.db.WithContext(c).
+		Table("t_base_equipment AS A").
+		Select(`
+			A.mrid AS equipment_mrid,
+			A.name AS equipment_name,
+			B.mrid AS station_mrid,
+			B.name AS station_name,
+			C.mrid AS feeder_mrid,
+			C.name AS feeder_name,
+			D.mrid AS radio_area_mrid,
+			D.name AS radio_area_name,
+			E.mrid AS subregion_mrid,
+			E.name AS subregion_name,
+			F.mrid AS region_mrid,
+			F.name AS region_name`).
+		Joins("LEFT JOIN t_base_station AS B ON A.station_mrid = B.mrid").
+		Joins("LEFT JOIN t_base_feeder AS C ON A.feeder_mrid = C.mrid").
+		Joins("LEFT JOIN t_base_radio_area AS D ON A.radio_area_mrid = D.mrid").
+		Joins("LEFT JOIN t_base_subregion AS E ON A.subregion_mrid = E.mrid").
+		Joins("LEFT JOIN t_base_region AS F ON E.region_mrid = F.mrid").
+		Where("A.mrid IN ?", mridStrings).
+		Scan(&routeVo).Error
+
+	if err != nil {
+		return routeVo, err
+	}
+
+	return routeVo, nil
+}
+
+func (r *subregionRepository) GetRouteByMrid(c *gin.Context, mrid string) (subregion.RouteVo, error) {
+	var routeVo subregion.RouteVo
+
+	err := r.db.WithContext(c).
+		Table("t_base_subregion AS A").
+		Select(`
+			A.mrid AS child_mrid,
+			A.name AS child_name,
+			A.region_mrid AS region_mrid,
+			C.name AS region_name,
+			A.parent_mrid AS subregion_area_mrid,
+			B.name AS subregion_area_name`).
+		Joins("LEFT JOIN t_base_subregion AS B ON B.mrid = A.parent_mrid").
+		Joins("LEFT JOIN t_base_region AS C ON C.mrid = A.region_mrid").
+		Where("A.mrid = ?", mrid).
+		Scan(&routeVo).Error
+
+	if err != nil {
+		return routeVo, err
+	}
+
+	return routeVo, nil
+}
+
 func (r *subregionRepository) GetByName(c *gin.Context, name string) (*tbasesubregion.TBaseSubregion, bool) {
 	var t tbasesubregion.TBaseSubregion
 	result := r.db.WithContext(c).First(&t, "name = ?", name)
@@ -236,10 +309,10 @@ func (r *subregionRepository) GetSubregionByStation(c *gin.Context, mrid string)
 	}
 	return subregionVO, nil
 }
-func (r *subregionRepository) GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, bool) {
+func (r *subregionRepository) GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, error) {
 	var t tbasesubregion.TBaseSubregion
 	if err := r.db.WithContext(c).First(&t, "mrid = ?", mrid).Error; err != nil {
-		return nil, false
+		return nil, err
 	}
-	return &t, true
+	return &t, nil
 }

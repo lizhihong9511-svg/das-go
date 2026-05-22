@@ -199,6 +199,9 @@ func (service *service) MapInfoService() srv_interface.MapInfoService {
 func (service *service) MridTypeService() srv_interface.MridTypeService {
 	return common_config.NewMridTypeService(service)
 }
+func (service *service) SysTableConfigService() srv_interface.SysTableConfigService {
+	return common_config.NewSysTableConfigService(service)
+}
 
 func (service *service) RoleSubregionService() srv_interface.RoleSubregionService {
 	return common_config.NewRoleSubregionService(service)

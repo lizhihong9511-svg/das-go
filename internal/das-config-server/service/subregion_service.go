@@ -2,9 +2,11 @@ package service
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"strings"
 )
@@ -19,6 +21,123 @@ func newSubregionService(srv srv_interface.Service) srv_interface.SubregionServi
 		repo: srv.Store().SubregionRepository(),
 		srv:  srv,
 	}
+}
+
+func (s *subregionService) GetSubregionTreeForRZ(c *gin.Context, temp int, mrid string) (subregion.BaseDataTreeNode, error) {
+	var baseDataTreeNode subregion.BaseDataTreeNode
+
+	// 查询子区域
+	subregionObj, err := s.repo.GetById(c, mrid)
+	if err != nil || subregionObj == nil {
+		return baseDataTreeNode, err
+	}
+
+	baseDataTreeNode.Mrid = subregionObj.Mrid
+	baseDataTreeNode.Name = subregionObj.Name
+	baseDataTreeNode.Type = "subregion"
+
+	// 查询厂站列表
+	var stationList []*tbasestation.TBaseStation
+	s.srv.Store().GetGORMDB().Model(&tbasestation.TBaseStation{}).Where("subregion_mrid = ?", mrid).Find(&stationList)
+
+	//if err != nil {
+	//	return baseDataTreeNode, err
+	//}
+	//
+	//var stationNodes []subregion.BaseDataTreeNode
+	//
+	//for _, station := range stationList {
+	//	var stationNode subregion.BaseDataTreeNode
+	//	var feederNodes []subregion.BaseDataTreeNode
+	//
+	//	stationNode.Mrid = station.Mrid
+	//	stationNode.Name = station.Name
+	//	stationNode.ParentMrid = &mrid
+	//	stationNode.SubregionMrid = &mrid
+	//	stationNode.StationMrid = &station.Mrid
+	//	stationNode.Type = subregion.StationType
+	//
+	//	// 查询馈线列表
+	//	feederList, err := s.srv.Store().FeederRepository().List(c, &station.Mrid, nil, nil, "", nil)
+	//	if err != nil {
+	//		continue
+	//	}
+	//
+	//	for _, baseFeeder := range feederList {
+	//		var feederNode subregion.BaseDataTreeNode
+	//		var radioNodes []subregion.BaseDataTreeNode
+	//
+	//		feederNode.Mrid = baseFeeder.Mrid
+	//		feederNode.Name = baseFeeder.Name
+	//		feederNode.ParentMrid = &station.Mrid
+	//		feederNode.FeederMrid = &baseFeeder.Mrid
+	//		feederNode.SubregionMrid = &mrid
+	//		feederNode.StationMrid = &station.Mrid
+	//		feederNode.Type = subregion.FeederType
+	//
+	//		// 查询台区列表，根据馈线ID和类型条件
+	//		radioAreaList, err := s.srv.Store().RadioAreaRepository().ListByFeederAndType(c, baseFeeder.Mrid, nil)
+	//		if err != nil {
+	//			continue
+	//		}
+	//
+	//		for _, baseRadioArea := range radioAreaList {
+	//			var radioNode subregion.BaseDataTreeNode
+	//
+	//			radioNode.Mrid = baseRadioArea.Mrid
+	//			radioNode.Name = baseRadioArea.Name
+	//			radioNode.ParentMrid = &baseFeeder.Mrid
+	//			radioNode.StationMrid = &station.Mrid
+	//			radioNode.FeederMrid = &baseFeeder.Mrid
+	//			radioNode.SubregionMrid = &mrid
+	//			radioNode.RadioAreaMrid = &baseRadioArea.Mrid
+	//			graphMain := baseRadioArea.GraphMain
+	//			radioNode.GraphId = &graphMain
+	//			radioNode.Type = subregion.RadioType
+	//
+	//			radioNodes = append(radioNodes, radioNode)
+	//		}
+	//
+	//		feederNode.Children = radioNodes
+	//		feederNodes = append(feederNodes, feederNode)
+	//	}
+	//
+	//	stationNode.Children = feederNodes
+	//	stationNodes = append(stationNodes, stationNode)
+	//}
+	//
+	//baseDataTreeNode.Children = stationNodes
+
+	return baseDataTreeNode, nil
+}
+
+func (s *subregionService) GetRouteByEquipmentMrid(c *gin.Context, mrids []*string) ([]*subregion.EquipmentRouteVO, error) {
+	if mrids == nil || len(mrids) == 0 {
+		return []*subregion.EquipmentRouteVO{}, nil
+	}
+	return s.repo.GetRouteByEquipmentMrid(c, mrids)
+}
+
+func (s *subregionService) GetRouteByMrid(c *gin.Context, mrid string, tmp string) (subregion.RouteVo, error) {
+	var routeVo subregion.RouteVo
+	switch tmp {
+	case "SubregionArea":
+		routeVo, _ = s.repo.GetRouteByMrid(c, mrid)
+		break
+	case "Feeder":
+		routeVo, _ = s.srv.Store().FeederRepository().GetRouteByMrid(c, mrid)
+		break
+	case "RadioArea":
+		routeVo, _ = s.srv.Store().RadioAreaRepository().GetRouteByMrid(c, mrid)
+		break
+	case "ElectricityUser":
+		routeVo, _ = s.srv.Store().ElectricityUserRepository().GetRouteByMrid(c, mrid)
+		break
+	default:
+		log.Info("参数错误,未知类型")
+		break
+	}
+	return routeVo, nil
 }
 
 func (s *subregionService) Add(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error) {
@@ -488,6 +607,6 @@ func (s *subregionService) GetSubregionAreaTreeRPC(context *gin.Context, mrid st
 	baseMonitorTreeNode.Children = subregionChild
 	return baseMonitorTreeNode, nil
 }
-func (s *subregionService) GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, bool) {
+func (s *subregionService) GetById(c *gin.Context, mrid string) (*tbasesubregion.TBaseSubregion, error) {
 	return s.repo.GetById(c, mrid)
 }

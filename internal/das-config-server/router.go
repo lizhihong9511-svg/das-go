@@ -67,6 +67,7 @@ func initRouter(g *gin.Engine) {
 	common_config.InstallRoleSubregionRouter(g)
 	common_config.InstallAlarmTypeConfigRouter(g)
 	common_config.InstallMridTypeRouter(g)
+	common_config.InstallSysTableConfigRouter(g)
 	controller.InstallBasicAlarmRouter(g)
 	controller.InstallFrequentAlarmRouter(g)
 	controller.InstallHistoryAlarmRouter(g)
