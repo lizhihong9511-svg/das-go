@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -11,7 +13,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
-	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/json"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/bytedance/gopkg/util/logger"
@@ -29,6 +30,7 @@ import (
 type FaultProcessRecordService interface {
 	QueryFaultStageRecord(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error)
 	LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error)
+	GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.Operation, error)
 }
 
 // faultProcessRecordService 业务实现
@@ -50,18 +52,18 @@ func newFaultProcessRecordService(
 	}
 }
 
-func (s *faultProcessRecordService) redisDB(dbName string) (*redis.Redis, error) {
-	redisMgr := datasource.GetRedisManager()
-	if redisMgr == nil {
-		logger.Error("Redis管理器实例为空")
-		return nil, fmt.Errorf("redis管理器实例为空")
-	}
-	redisDatabase, err := redisMgr.GetClient(dbName)
-	if err != nil {
-		return nil, err
-	}
-	return redisDatabase, nil
-}
+//func (s *faultProcessRecordService) redisDB(dbName string) (*redis.Redis, error) {
+//	redisMgr := datasource.GetRedisManager()
+//	if redisMgr == nil {
+//		logger.Error("Redis管理器实例为空")
+//		return nil, fmt.Errorf("redis管理器实例为空")
+//	}
+//	redisDatabase, err := redisMgr.GetClient(dbName)
+//	if err != nil {
+//		return nil, err
+//	}
+//	return redisDatabase, nil
+//}
 
 // QueryFaultStageRecord 查询故障阶段记录
 func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error) {
@@ -81,7 +83,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		return nil, fmt.Errorf("查询操作票失败: %w", err)
 	}
 
-	redisDatabase, err := s.redisDB("DB1")
+	redisDatabase, err := utils.RedisDB("DB1")
 	if err != nil {
 		return nil, fmt.Errorf("获取Redis DB1实例失败: %w", err)
 	}
@@ -105,7 +107,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		Time:          utils.TimeToStringWithMS(faultRecoveryRecord.CreateTime),
 		Id:            faultRecoveryRecord.FeederId,
 		Desc:          dataOccur,
-		OperateResult: "EXECUTED",
+		OperateResult: enums.OperateResultExecuted,
 	}
 
 	// ====================== 故障判定 ======================
@@ -121,14 +123,14 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		Time:          utils.TimeToStringWithMS(faultRecoveryRecord.CreateTime),
 		Id:            faultRecoveryRecord.FeederId,
 		Desc:          dataJudge,
-		OperateResult: "EXECUTED",
+		OperateResult: enums.OperateResultExecuted,
 	}
 
 	// ====================== 故障隔离 ======================
 	var faultIsolationOperations []*api.Operation
 	for _, op := range operations {
 		if op.ProcessType == enums.ProcessTypeFaultIsolation &&
-			(op.OperateResult != enums.OperateResultUnExecute || (op.BlockSchemeSelected != nil && *op.BlockSchemeSelected == 1)) {
+			(op.OperateResult != enums.OperateResultUnExecute || op.BlockSchemeSelected == 1) {
 			faultIsolationOperations = append(faultIsolationOperations, op)
 		}
 	}
@@ -171,7 +173,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	var loadShiftOperations []*api.Operation
 	for _, op := range operations {
 		if op.ProcessType == enums.ProcessTypeLoadShift && // LOAD_SHIFT
-			(op.OperateResult != enums.OperateResultUnExecute || (op.BlockSchemeSelected != nil && *op.BlockSchemeSelected == 1)) {
+			(op.OperateResult != enums.OperateResultUnExecute || op.BlockSchemeSelected == 1) {
 			loadShiftOperations = append(loadShiftOperations, op)
 		}
 	}
@@ -332,10 +334,11 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 // LoadTransferAnalysis 转供方案分析
 func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error) {
 	if strings.TrimSpace(faultId) == "" {
-		return nil, fmt.Errorf("faultId为空")
+		return nil, errors.New("faultId为空")
+
 	}
 
-	redisDatabase, err := s.redisDB("DB1")
+	redisDatabase, err := utils.RedisDB("DB1")
 	if err != nil {
 		return nil, fmt.Errorf("获取Redis DB1实例失败: %w", err)
 	}
@@ -366,6 +369,47 @@ func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, fa
 	}
 
 	return schemeList, nil
+}
+
+func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.Operation, error) {
+
+	if strings.TrimSpace(faultId) == "" {
+		return nil, errors.New("faultId为空")
+	}
+
+	// 查询操作票
+	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+	if err != nil {
+		return nil, fmt.Errorf("查询操作票失败: %w", err)
+	}
+
+	// 3. 按执行状态分组
+	groupedByResult := make(map[enums.OperateResultEnum][]*api.Operation)
+	for _, op := range operationList {
+		groupedByResult[op.OperateResult] = append(groupedByResult[op.OperateResult], op)
+	}
+	result := make([]*api.Operation, 0, len(operationList))
+
+	// 1. 已执行的（按transferBlockNo、blockOperationSeq排序）
+	executedList := groupedByResult[enums.OperateResultExecuted]
+	result = append(result, sortByTransferBlockNoAndSeq(executedList)...)
+
+	// 2. 执行失败的（按transferBlockNo、blockOperationSeq排序）
+	failedList := groupedByResult[enums.OperateResultExecuteFail]
+	result = append(result, sortByTransferBlockNoAndSeq(failedList)...)
+
+	// 3. 执行中的（按transferBlockNo、blockOperationSeq排序）
+	executingList := groupedByResult[enums.OperateResultExecuting]
+	result = append(result, sortByTransferBlockNoAndSeq(executingList)...)
+
+	// 4. 未执行的（按transferBlockNo、blockOperationSeq排序，分前合后）
+	unExecuteList := groupedByResult[enums.OperateResultUnExecute]
+	result = append(result, sortByOpenThenCloseWithTransferBlockNo(unExecuteList)...)
+
+	logger.Infof("获取到已选择操作票数量: %d, 已执行: %d, 执行失败: %d, 执行中: %d, 未执行: %d",
+		len(operationList), len(executedList), len(failedList), len(executingList), len(unExecuteList))
+
+	return result, nil
 }
 
 // ProcessOperationResult 工具类方法：处理操作结果
@@ -413,4 +457,24 @@ func ProcessOperationTime(operationsList []*api.Operation) string {
 		return ""
 	}
 	return ans.Format("2006-01-02 15:04:05.000")
+}
+
+// 按 transferBlockNo 升序，再按 blockOperationSeq 升序
+func sortByTransferBlockNoAndSeq(list []*api.Operation) []*api.Operation {
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].TransferBlockNo != list[j].TransferBlockNo {
+			return list[i].TransferBlockNo < list[j].TransferBlockNo
+		}
+		return list[i].BlockOperationSeq < list[j].BlockOperationSeq
+	})
+	return list
+}
+func sortByOpenThenCloseWithTransferBlockNo(list []*api.Operation) []*api.Operation {
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].TransferBlockNo != list[j].TransferBlockNo {
+			return list[i].TransferBlockNo < list[j].TransferBlockNo
+		}
+		return list[i].BlockOperationSeq < list[j].BlockOperationSeq
+	})
+	return list
 }

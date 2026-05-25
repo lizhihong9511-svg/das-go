@@ -25,4 +25,6 @@ const (
 	ZIYUEND      = "ZIYUEND"
 	UPINSULATE   = "UPINSULATE"
 	FAULTRELEASE = "FAULTRELEASE"
+
+	PTOC_Op_I_Putoperation = "PTOC_Op_I_Putoperation"
 )

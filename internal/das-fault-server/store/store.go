@@ -15,6 +15,7 @@ type Factory interface {
 	SetRedisClient(client *redis.Redis)
 	FaultRecoveryRecordRepository() FaultRecoveryRecordRepository
 	OperationRepository() OperationRepository
+	FaultSimulationRecordRepository() FaultSimulationRecordRepository
 }
 
 // Client 返回仓库层实例

@@ -31,6 +31,7 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 	//注册 POST 路由，保存控制参数配置
 	g.POST("/queryFaultStageRecord", faultProcessRecordCtrl.queryFaultStageRecord)
 	g.POST("/loadTransferAnalysis", faultProcessRecordCtrl.loadTransferAnalysis)
+	g.POST("/getOperationTicketSequence", faultProcessRecordCtrl.getOperationTicketSequence)
 
 }
 
@@ -41,6 +42,7 @@ func (c *FaultProcessRecordController) RegisterRoutes(r *gin.Engine) {
 		//g.GET("/list", c.list)
 		g.POST("/loadTransferAnalysis", c.loadTransferAnalysis)
 		g.POST("/queryFaultStageRecord", c.queryFaultStageRecord)
+		g.POST("/getOperationTicketSequence", c.getOperationTicketSequence)
 		//g.POST("/releaseFaultInterval", c.releaseFaultInterval)
 		//g.POST("/faultIsolation", c.faultIsolation)
 		//g.POST("/faultRecovery", c.faultRecovery)
@@ -122,6 +124,31 @@ func (c *FaultProcessRecordController) loadTransferAnalysis(ctx *gin.Context) {
 	response.WriteDasResponse(ctx, nil, result)
 }
 
+// getOperationTicketSequence 操作票序列返回
+// @Summary     操作票序列返回
+// @Description 根据故障ID获取操作票序列
+// @Tags        故障处理详细记录
+// @Accept      json
+// @Produce     json
+// @Param       faultId query string true "故障ID"
+// @Success     200 {object} core.Response{data=[]model.Operation}
+// @Router      /faultProcessRecord/getOperationTicketSequence [post]
+func (c *FaultProcessRecordController) getOperationTicketSequence(ctx *gin.Context) {
+	var req struct {
+		FaultId string `json:"faultId"`
+	}
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.faultProcessRecordService.GetOperationTicketSequence(ctx, req.FaultId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
 // releaseFaultInterval 解除故障区间
 // @Summary     解除故障区间
 // @Description 根据故障ID解除故障区间
@@ -174,25 +201,6 @@ func (c *FaultProcessRecordController) loadTransferAnalysis(ctx *gin.Context) {
 //		return
 //	}
 //	core.Success(ctx)
-//}
-
-// getOperationTicketSequence 操作票序列返回
-// @Summary     操作票序列返回
-// @Description 根据故障ID获取操作票序列
-// @Tags        故障处理详细记录
-// @Accept      json
-// @Produce     json
-// @Param       faultId query string true "故障ID"
-// @Success     200 {object} core.Response{data=[]model.Operation}
-// @Router      /faultProcessRecord/getOperationTicketSequence [post]
-//func (c *FaultProcessRecordController) getOperationTicketSequence(ctx *gin.Context) {
-//	faultId := strings.TrimSpace(ctx.Query("faultId"))
-//	data, err := c.faultProcessRecordService.GetOperationTicketSequence(ctx, faultId)
-//	if err != nil {
-//		core.Fail(ctx, err.Error())
-//		return
-//	}
-//	core.SuccessData(ctx, data)
 //}
 
 // confirmScheme 方案确认

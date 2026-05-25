@@ -102,3 +102,7 @@ func (ds *datastore) OperationRepository() store.OperationRepository {
 func (ds *datastore) FaultRecoveryRecordRepository() store.FaultRecoveryRecordRepository {
 	return NewFaultRecoveryRecordRepository(ds)
 }
+
+func (ds *datastore) FaultSimulationRecordRepository() store.FaultSimulationRecordRepository {
+	return NewFaultSimulationRecordRepository(ds)
+}
