@@ -20,3 +20,8 @@ type FaultRecoveryRecordRepository interface {
 	// GetFaultRecoveryRecordByFaultId 根据故障ID查询故障自愈记录列表
 	GetFaultRecoveryRecordByFaultId(ctx context.Context, faultId string) (*api.FaultRecoveryRecord, error)
 }
+
+type FaultSimulationRecordRepository interface {
+	ListByGraphId(ctx context.Context, graphId string) ([]*api.FaultSimulationRecord, error)
+	SaveBatch(ctx context.Context, records []*api.FaultSimulationRecord) error
+}
