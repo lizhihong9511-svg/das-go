@@ -56,6 +56,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagelevel"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationyxalarm"
@@ -215,6 +216,7 @@ type EquipmentService interface {
 	GetListByTypes(c *gin.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error)
 	BatchUpdateEquipmentLedgerCase(c *gin.Context, dto equipment.BatchUpdateLedgerCaseDTO) (bool, error)
 	QueryBoundEquipmentList(c *gin.Context, dto equipment.QueryBoundEquipmentListDTO) ([]*equipment.EquipmentPageVO, int, error)
+	ListByBays(c *gin.Context, dto equipment.ListByBaysDTO) ([]*equipment.EquipNameDescriptionVO, error)
 }
 
 type QueryEquipmentService interface {
@@ -239,6 +241,7 @@ type StationService interface {
 	BatchCreateOrUpdate(context *gin.Context, stations []tbasestation.TBaseStation) (bool, error)
 	Update(context *gin.Context, t *tbasestation.TBaseStation) (bool, error)
 	GetById(context *gin.Context, mrid string) (*tbasestation.TBaseStation, bool)
+	ListByRegion(c *gin.Context, regionMrid string, subregionMrid string) ([]*tbasestation.TBaseStation, error)
 }
 
 // RegionService 区域服务接口
@@ -586,6 +589,7 @@ type SysTableConfigService interface {
 	Page(c *gin.Context, dto api.PageQueryDTO) ([]*tacqsystable.TSysTable, int, error)
 }
 type VoltageLevelService interface {
+	ListVoltageLevel(c *gin.Context, mrid string, base *int64, name string) ([]*tbasevoltagelevel.TBaseVoltageLevel, error)
 }
 type VoltageBaseService interface {
 	List(context *gin.Context) ([]*tbasevoltagebase.TBaseVoltageBase, error)

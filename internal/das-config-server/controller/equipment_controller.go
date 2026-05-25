@@ -53,6 +53,7 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.GET("/getListByTypes", equipmentCtrl.GetListByTypes)
 	g.POST("/batchUpdateEquipmentLedgerCase", equipmentCtrl.BatchUpdateEquipmentLedgerCase)
 	g.GET("/queryBoundEquipmentList", equipmentCtrl.QueryBoundEquipmentList)
+	g.GET("/listByBays", equipmentCtrl.ListByBays)
 }
 
 type EquipmentController struct {
@@ -941,4 +942,27 @@ func (ctrl *EquipmentController) QueryBoundEquipmentList(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, err, list, response.WithYfkResponsePage(int(*queryBoundEquipmentListDTO.Rows), total))
+}
+
+// ListByBays godoc
+// @Summary      根据间隔查询设备列表
+// @Description  根据间隔查询设备列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param        queryDTO query    tbaseequipment.ListByBaysDTO  true  "查询设备列表DTO"
+// @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
+// @Router       /equipment/listByBays [get]
+func (ctrl *EquipmentController) ListByBays(context *gin.Context) {
+	var queryDTO equipment.ListByBaysDTO
+	if err := context.ShouldBindQuery(&queryDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		return
+	}
+	list, err := ctrl.equipmentService.ListByBays(context, queryDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, list)
 }

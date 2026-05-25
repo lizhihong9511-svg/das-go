@@ -15,26 +15,26 @@ import "git.utapp.cn/das-go/internal/das-fault-server/enums"
 type Operation struct {
 	BaseModel
 
-	OperationId         uint64                   `gorm:"column:operation_id;primaryKey;comment:操作项operationId"`
-	FaultId             string                   `gorm:"column:fault_id;comment:故障Id"`
-	DeviceId            string                   `gorm:"column:device_id;comment:操作设备ID"`
-	DeviceName          string                   `gorm:"column:device_name;comment:操作设备名称"`
-	MainType            string                   `gorm:"column:main_type;comment:操作设备主类型"`
-	SubType             string                   `gorm:"column:sub_type;comment:操作设备子类型"`
-	OperateContent      enums.OperateContentEnum `gorm:"column:operate_content;comment:操作内容"`
-	OperateArea         enums.OperateAreaEnum    `gorm:"column:operate_area;comment:操作区域"`
-	OperateResult       enums.OperateResultEnum  `gorm:"column:operate_result;comment:操作结果"`
-	IntervalType        enums.IntervalTypeEnum   `gorm:"column:interval_type;comment:区间类型"`
-	FeederId            string                   `gorm:"column:feeder_id;comment:线路ID"`
-	WarnMessage         string                   `gorm:"column:warn_message;comment:告警信息"`
-	ProcessType         enums.ProcessTypeEnum    `gorm:"column:process_type;comment:流程类型"`
-	TryTimes            *int                     `gorm:"column:try_times;comment:自动遥控重试次数;default:0"`
-	OperationVersion    *int                     `gorm:"column:operation_version;comment:操作记录版本"`
-	ControlResults      *int                     `gorm:"column:control_results;comment:遥控结果"`
-	TransferBlockNo     *int                     `gorm:"column:transfer_block_no;comment:转供块编号"`
-	BlockOperationSeq   *int                     `gorm:"column:block_operation_seq;comment:转供块内操作序号"`
-	BlockSchemeNo       string                   `gorm:"column:block_scheme_no;comment:转供块内方案号"`
-	BlockSchemeSelected *int                     `gorm:"column:block_scheme_selected;comment:转供方案是否选择"`
+	OperationId         uint64                   `gorm:"column:operation_id;primaryKey;comment:操作项operationId" json:"operation_id"`
+	FaultId             string                   `gorm:"column:fault_id;comment:故障Id" json:"fault_id"`
+	DeviceId            string                   `gorm:"column:device_id;comment:操作设备ID" json:"device_id"`
+	DeviceName          string                   `gorm:"column:device_name;comment:操作设备名称" json:"device_name"`
+	MainType            string                   `gorm:"column:main_type;comment:操作设备主类型" json:"main_type"`
+	SubType             string                   `gorm:"column:sub_type;comment:操作设备子类型" json:"sub_type"`
+	OperateContent      enums.OperateContentEnum `gorm:"column:operate_content;comment:操作内容" json:"operate_content"`
+	OperateArea         enums.OperateAreaEnum    `gorm:"column:operate_area;comment:操作区域" json:"operate_area"`
+	OperateResult       enums.OperateResultEnum  `gorm:"column:operate_result;comment:操作结果" json:"operate_result"`
+	IntervalType        enums.IntervalTypeEnum   `gorm:"column:interval_type;comment:区间类型" json:"interval_type"`
+	FeederId            string                   `gorm:"column:feeder_id;comment:线路ID" json:"feeder_id"`
+	WarnMessage         string                   `gorm:"column:warn_message;comment:告警信息" json:"warn_message"`
+	ProcessType         enums.ProcessTypeEnum    `gorm:"column:process_type;comment:流程类型" json:"process_type"`
+	TryTimes            int                      `gorm:"column:try_times;comment:自动遥控重试次数;default:0" json:"try_times"`
+	OperationVersion    int                      `gorm:"column:operation_version;comment:操作记录版本" json:"operation_version"`
+	ControlResults      int                      `gorm:"column:control_results;comment:遥控结果" json:"control_results"`
+	TransferBlockNo     int                      `gorm:"column:transfer_block_no;comment:转供块编号" json:"transfer_block_no"`
+	BlockOperationSeq   int                      `gorm:"column:block_operation_seq;comment:转供块内操作序号" json:"block_operation_seq"`
+	BlockSchemeNo       string                   `gorm:"column:block_scheme_no;comment:转供块内方案号" json:"block_scheme_no"`
+	BlockSchemeSelected int                      `gorm:"column:block_scheme_selected;comment:转供方案是否选择" json:"block_scheme_selected"`
 }
 
 // TableName 表名

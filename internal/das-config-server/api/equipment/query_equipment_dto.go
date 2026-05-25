@@ -63,3 +63,14 @@ type QueryBoundEquipmentListDTO struct {
 	SnId               string `json:"snId" form:"snId"`
 	ParentMrid         string `json:"parentMrid" form:"parentMrid"`
 }
+
+type ListByBaysDTO struct {
+	StationMrid        string `json:"stationMrid" form:"stationMrid"`
+	FeederMrid         string `json:"feederMrid" form:"feederMrid"`
+	RadioAreaMrid      string `json:"radioAreaMrid" form:"radioAreaMrid"`
+	EquipmentType      *int64 `json:"equipmentType" form:"equipmentType"`
+	EquipmentSmallType *int64 `json:"equipmentSmallType" form:"equipmentSmallType"`
+	BayMrids           string `json:"bayMrids" form:"bayMrids"`
+	Keyword            string `json:"keyword" form:"keyword"`
+	ReturnMaxCount     *int64 `json:"returnMaxCount" form:"returnMaxCount"`
+}

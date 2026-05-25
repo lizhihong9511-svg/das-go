@@ -4,6 +4,7 @@ import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagelevel"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
@@ -80,6 +81,7 @@ type VoltageBaseRepository interface {
 }
 
 type VoltageLevelRepository interface {
+	ListVoltageLevel(c *gin.Context, mrid string, base *int64, name string) ([]*tbasevoltagelevel.TBaseVoltageLevel, error)
 }
 
 // 设备表访问接口
@@ -171,6 +173,7 @@ type StationRepository interface {
 	GetById(c *gin.Context, mrid string) (*tbasestation.TBaseStation, bool)
 	GetAllMrid(c *gin.Context) []*string
 	GetByName(c *gin.Context, name string) (*tbasestation.TBaseStation, bool)
+	ListByRegion(c *gin.Context, mrid string, mrid2 string) ([]*tbasestation.TBaseStation, error)
 }
 
 type RegionRepository interface {
