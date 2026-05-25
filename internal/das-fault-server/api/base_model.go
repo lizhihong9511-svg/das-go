@@ -1,6 +1,8 @@
 package api
 
-import "time"
+import (
+	"time"
+)
 
 /**
  * @author wangshuo1
@@ -11,8 +13,8 @@ import "time"
 
 // BaseModel 基础实体
 type BaseModel struct {
-	CreateBy   string    `gorm:"column:create_by;comment:创建人"`
-	CreateTime time.Time `gorm:"column:create_time;comment:创建时间"`
-	UpdateTime time.Time `gorm:"column:update_time;comment:更新时间"`
-	UpdateBy   string    `gorm:"column:update_by;comment:更新人"`
+	CreateBy   string    `gorm:"column:create_by;comment:创建人" json:"create_by"`
+	CreateTime time.Time `gorm:"column:create_time;comment:创建时间" json:"create_time"`
+	UpdateTime time.Time `gorm:"column:update_time;comment:更新时间" json:"update_time"`
+	UpdateBy   string    `gorm:"column:update_by;comment:更新人" json:"update_by"`
 }
