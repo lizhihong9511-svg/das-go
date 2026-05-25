@@ -19,6 +19,10 @@ func newStationService(srv srv_interface.Service) srv_interface.StationService {
 	}
 }
 
+func (s *stationService) ListByRegion(c *gin.Context, regionMrid string, subregionMrid string) ([]*tbasestation.TBaseStation, error) {
+	return s.repo.ListByRegion(c, regionMrid, subregionMrid)
+}
+
 func (s *stationService) Add(context *gin.Context, t *tbasestation.TBaseStation) (bool, error) {
 	res, err := s.repo.Add(context, t)
 	if err != nil {

@@ -151,3 +151,9 @@ type BaseEquipmentTypeVO struct {
 	ShapeType         int64  `json:"shapeType" form:"shapeType"`           //设备类型形状
 	common.XmlTypeDto `json:"xmlTypeDto" form:"xmlTypeDto"`
 }
+
+type EquipNameDescriptionVO struct {
+	Mrid        string `json:"mrid" form:"mrid"`               //设备编号
+	Name        string `json:"name" form:"name"`               //设备名称
+	Description string `json:"description" form:"description"` //设备描述
+}

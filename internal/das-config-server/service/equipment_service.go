@@ -56,6 +56,66 @@ const (
 	PREFIX = "PREFIX"
 )
 
+func (s *equipmentService) ListByBays(c *gin.Context, dto equipment.ListByBaysDTO) ([]*equipment.EquipNameDescriptionVO, error) {
+	var bayMridList []string
+	if dto.BayMrids != "" {
+		bayMridList = strings.Split(dto.BayMrids, ",")
+	}
+	if dto.ReturnMaxCount == nil {
+		tempInt := int64(1000)
+		dto.ReturnMaxCount = &tempInt
+	}
+	// 构建查询，只选择需要的字段
+	db := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "name", "description")
+
+	// 添加过滤条件
+	if dto.StationMrid != "" {
+		db = db.Where("station_mrid = ?", dto.StationMrid)
+	}
+	if dto.FeederMrid != "" {
+		db = db.Where("feeder_mrid = ?", dto.FeederMrid)
+	}
+	if dto.RadioAreaMrid != "" {
+		db = db.Where("radio_area_mrid = ?", dto.RadioAreaMrid)
+	}
+	if dto.EquipmentType != nil && *dto.EquipmentType != 0 {
+		db = db.Where("equipment_type = ?", *dto.EquipmentType)
+	}
+	if dto.EquipmentSmallType != nil && *dto.EquipmentSmallType != 0 {
+		db = db.Where("equipment_smalltype = ?", *dto.EquipmentSmallType)
+	}
+	if len(bayMridList) > 0 {
+		db = db.Where("bay_mrid IN (?)", bayMridList)
+	}
+
+	// 关键字模糊查询
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		db = db.Where(db.Or("name LIKE ?", keyword).Or("description LIKE ?", keyword))
+	}
+
+	// 限制返回数量
+	if dto.ReturnMaxCount != nil && *dto.ReturnMaxCount > 0 {
+		db = db.Limit(int(*dto.ReturnMaxCount))
+	}
+
+	// 执行查询
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	if err := db.Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+	var result []*equipment.EquipNameDescriptionVO
+	for _, equipmentTemp := range equipmentList {
+		result = append(result, &equipment.EquipNameDescriptionVO{
+			Mrid:        equipmentTemp.Mrid,
+			Name:        equipmentTemp.Name,
+			Description: equipmentTemp.Description,
+		})
+	}
+	return result, nil
+}
+
 func (s *equipmentService) QueryBoundEquipmentList(c *gin.Context, dto equipment.QueryBoundEquipmentListDTO) ([]*equipment.EquipmentPageVO, int, error) {
 	equipmentTypes, _ := s.repoType.GetEquipmentTypeIds(c, 1)
 	equipmentTypeIds := make([]int32, 0)

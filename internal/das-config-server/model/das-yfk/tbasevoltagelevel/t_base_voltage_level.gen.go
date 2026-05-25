@@ -4,8 +4,6 @@
 
 package tbasevoltagelevel
 
-import "database/sql"
-
 const TableNameTBaseVoltageLevel = "t_base_voltage_level"
 
 const (
@@ -32,25 +30,25 @@ type TBaseVoltageLevel struct {
 	// Required: true
 	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName sql.NullString `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName *string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
 	// Required: true
 	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
 	// 路径名,由名称组成的全路径
-	PathName sql.NullString `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
+	PathName *string `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
 	// 路径别名,由别名组成的全路径
-	PathAliasName sql.NullString `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+	PathAliasName *string `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
 	// 母线的电压上限
-	HighVoltageLimit sql.RawBytes `gorm:"column:high_voltage_limit;default:0.;comment:母线的电压上限" json:"highVoltageLimit" valid:"highVoltageLimit"`
+	HighVoltageLimit *float64 `gorm:"column:high_voltage_limit;default:0.;comment:母线的电压上限" json:"highVoltageLimit" valid:"highVoltageLimit"`
 	// 母线的电压下限
-	LowVoltageLimit sql.RawBytes `gorm:"column:low_voltage_limit;default:0.;comment:母线的电压下限" json:"lowVoltageLimit" valid:"lowVoltageLimit"`
+	LowVoltageLimit *float64 `gorm:"column:low_voltage_limit;default:0.;comment:母线的电压下限" json:"lowVoltageLimit" valid:"lowVoltageLimit"`
 	// 基准电压,t_base_voltage_base(id)
 	// Required: true
 	VoltageBase int32 `gorm:"column:voltage_base;not null;comment:基准电压,t_base_voltage_base(id)" json:"voltageBase" valid:"voltageBase"`
 	// 所属变电站,t_base_station (mrid),默认mrid为0的系统站
-	StationMrid sql.NullString `gorm:"column:station_mrid;comment:所属变电站,t_base_station (mrid),默认mrid为0的系统站" json:"stationMrid" valid:"stationMrid"`
+	StationMrid *string `gorm:"column:station_mrid;comment:所属变电站,t_base_station (mrid),默认mrid为0的系统站" json:"stationMrid" valid:"stationMrid"`
 	// 系统属性
-	SystemType sql.NullInt64 `gorm:"column:system_type;comment:系统属性" json:"systemType" valid:"systemType"`
+	SystemType *int64 `gorm:"column:system_type;comment:系统属性" json:"systemType" valid:"systemType"`
 }
 
 // TableName TBaseVoltageLevel's table name

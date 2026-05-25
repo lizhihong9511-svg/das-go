@@ -22,6 +22,8 @@ func InstallBuiltInRouter(router *gin.Engine) {
 	builtInCtrl := newBuiltInController(service.NewService().BuiltInService())
 	g := router.Group("/config/base/professionType")
 	g.GET("list", builtInCtrl.List)
+	g2 := router.Group("/config/scada/setType")
+	g2.GET("list", builtInCtrl.List)
 }
 
 func (ctrl builtInController) List(context *gin.Context) {

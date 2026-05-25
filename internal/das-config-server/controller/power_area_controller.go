@@ -37,7 +37,7 @@ func InstallPowerAreaRouter(router *gin.Engine) {
 	g.GET("/getById", powerAreaCtrl.GetById)
 	g.GET("/treePowerAreaByMrid", powerAreaCtrl.TreePowerAreaByMrid)
 	g2 := router.Group("/config/base/power/grid")
-	g2.GET("/list", powerAreaCtrl.ListGridByRegion)
+	g2.GET("/listByRegion", powerAreaCtrl.ListGridByRegion)
 	g3 := router.Group("/config/base/power/grid/unit")
 	g3.GET("/list", powerAreaCtrl.ListUnitByGrid)
 }
