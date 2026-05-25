@@ -39,6 +39,9 @@ func InstallStationTypeRouter(router *gin.Engine) {
 	g.GET("/page", stationTypeCtrl.Page)
 	g.GET("/excelExport", stationTypeCtrl.ExcelExport)
 	g.POST("/excelImport", stationTypeCtrl.ExcelImport)
+	g2 := router.Group("config/base/stationType")
+	g2.GET("/list", stationTypeCtrl.List)
+
 }
 
 // Add godoc

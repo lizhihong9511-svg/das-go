@@ -27,7 +27,7 @@ func InstallStationRouter(router *gin.Engine) {
 	g.GET("/list", stationCtrl.List)
 	g.GET("/listByRegion", stationCtrl.ListByRegion)
 	g.POST("/page", stationCtrl.Page)
-	g.POST("/getStationList", stationCtrl.GetStationList)
+	g.GET("/getStationList", stationCtrl.GetStationList)
 	g.GET("/excelExport", stationCtrl.ExcelExport)
 	g.POST("/excelImport", stationCtrl.ExcelImport)
 	g.POST("/update", stationCtrl.Update)
@@ -193,8 +193,12 @@ func (ctr StationController) Page(context *gin.Context) {
 func (ctr StationController) ListByRegion(context *gin.Context) {
 	regionMrid := context.Query("regionMrid")
 	subregionMrid := context.Query("subregionMrid")
-	print(regionMrid, subregionMrid)
-	//todo 可能并没有用到
+	res, err := ctr.stationService.ListByRegion(context, regionMrid, subregionMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
 }
 
 // GetStationList godoc
@@ -205,10 +209,10 @@ func (ctr StationController) ListByRegion(context *gin.Context) {
 // @Produce      json
 // @Param        request body station.StationQueryDTO true "变电站查询类"
 // @Success      200 {object} core.Response{data=[]station.StationPageVO,meta=v1.ListMeta} "查询成功"
-// @Router       /config/base/station/getStationList [post]
+// @Router       /config/base/station/getStationList [get]
 func (ctr StationController) GetStationList(context *gin.Context) {
 	var stationQueryDTO station.StationQueryDTO
-	if err := context.ShouldBindBodyWithJSON(&stationQueryDTO); err != nil {
+	if err := context.ShouldBindQuery(&stationQueryDTO); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 	}
 	list, total, err := ctr.stationService.GetStationList(context, &stationQueryDTO)

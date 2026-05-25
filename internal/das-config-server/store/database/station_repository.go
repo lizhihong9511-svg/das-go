@@ -22,6 +22,35 @@ func NewStationRepository(ds *datastore) store.StationRepository {
 	}
 }
 
+func (s *stationRepository) ListByRegion(c *gin.Context, regionMrid string, subregionMrid string) ([]*tbasestation.TBaseStation, error) {
+	var stations []*tbasestation.TBaseStation
+	if subregionMrid != "" {
+		result := s.db.WithContext(c).Where("subregion_mrid = ?", subregionMrid).Find(&stations)
+		if result.Error != nil {
+			return nil, result.Error
+		}
+		return stations, nil
+	} else if regionMrid != "" {
+		var subregions []string
+		result := s.db.WithContext(c).Table("t_base_subregion").Select("mrid").Where("region_mrid = ?", regionMrid).Find(&subregions)
+		if result.Error != nil {
+			return nil, result.Error
+		}
+		stationRes := s.db.WithContext(c).Where("subregion_mrid in (?)", subregions).Find(&stations)
+		if stationRes.Error != nil {
+			return nil, stationRes.Error
+		}
+		return stations, nil
+	} else {
+		res := s.db.WithContext(c).Find(&stations)
+		if res.Error != nil {
+			return nil, res.Error
+		}
+		return stations, nil
+	}
+
+}
+
 func (s *stationRepository) GetByName(c *gin.Context, name string) (*tbasestation.TBaseStation, bool) {
 	var stationRes *tbasestation.TBaseStation
 	result := s.db.WithContext(c).Where("name = ?", name).First(&stationRes)
