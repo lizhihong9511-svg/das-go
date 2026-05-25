@@ -37,7 +37,7 @@ func InstallStatisticsRouter(router *gin.Engine) {
 		statisticsGroup.GET("/transformerPowerLine", statisticsCtrl.TransformerPowerLine)
 		statisticsGroup.GET("/powerLineByCondition", statisticsCtrl.PowerLineByCondition)
 		statisticsGroup.POST("/getRealPowerByFeeders", statisticsCtrl.GetRealPowerByFeeders)
-		statisticsGroup.GET("/getHistoryPowerByFeeders", statisticsCtrl.GetHistoryPowerByFeeders)
+		statisticsGroup.POST("/getHistoryPowerByFeeders", statisticsCtrl.GetHistoryPowerByFeeders)
 		statisticsGroup.GET("/powerLineBySubregion", statisticsCtrl.PowerLineBySubregion)
 		statisticsGroup.GET("/biogasStationInfo", statisticsCtrl.BiogasStationInfo)
 		statisticsGroup.GET("/windStationInfo", statisticsCtrl.WindStationInfo)
