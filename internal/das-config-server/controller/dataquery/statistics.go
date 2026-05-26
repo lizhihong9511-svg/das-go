@@ -474,24 +474,24 @@ func (ctrl *StatisticsController) GetHistoryPowerByFeeders(c *gin.Context) {
 		// BeginTime 开始时间（格式：yyyy-MM-dd HH:mm:ss）
 		// @Description 开始时间
 		// @Example "2024-01-15 00:00:00"
-		BeginTime string `form:"beginTime" binding:"required"`
+		BeginTime string `json:"beginTime" form:"beginTime" binding:"required"`
 
 		// EndTime 结束时间（格式：yyyy-MM-dd HH:mm:ss）
 		// @Description 结束时间
 		// @Example "2024-01-15 23:59:59"
-		EndTime string `form:"endTime" binding:"required"`
+		EndTime string `json:"endTime" form:"endTime" binding:"required"`
 
 		// Feeders 馈线MRID列表
 		// @Description 馈线MRID列表
 		// @Example ["feeder001", "feeder002"]
-		Feeders []string `form:"feeders" binding:"required"`
+		Feeders []string `json:"feeders" form:"feeders" binding:"required"`
 
 		// Type 设备类型
 		// @Description 设备类型（可选）
 		// @Enum PHOTOVOLTAIC WIND STORAGE CHARGING TRANSFORMER BIOGAS
-		Type equipment_type_enum.EquipmentTypeEnum `form:"type"`
+		Type equipment_type_enum.EquipmentTypeEnum `json:"type" form:"type"`
 	}
-	if err := c.ShouldBindQuery(&dto); err != nil {
+	if err := c.ShouldBindJSON(&dto); err != nil {
 		response.WriteYfkResponse(c, err, nil)
 		return
 	}
