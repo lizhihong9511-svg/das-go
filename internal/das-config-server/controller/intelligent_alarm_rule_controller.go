@@ -64,11 +64,11 @@ func (ctrl *IntelligentAlarmRuleController) ListRule(c *gin.Context) {
 		*req.PageSize,
 	)
 	if err != nil {
-		response.WriteYfkResponse(c, err, nil)
+		response.WriteDasResponse(c, err, nil)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(int(*req.PageSize), int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage(res, int(*req.PageNo), int(*req.PageSize), int(total)))
 }
 
 // SaveOrUpdate 新增或更新规则

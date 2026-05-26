@@ -238,11 +238,11 @@ func (ctrl *HistoryAlarmController) QueryHistoryAlarmPage(c *gin.Context) {
 
 	res, total, err := ctrl.historyAlarmService.QueryHistoryAlarmPage(c, &req)
 	if err != nil {
-		response.WriteYfkResponse(c, err, nil)
+		response.WriteDasResponse(c, err, nil)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(req.PageSize, int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage(res, req.PageIndex, req.PageSize, int(total)))
 }
 
 // QueryRealAlarmPage 查询用户实时告警数据（分页）
@@ -283,11 +283,11 @@ func (ctrl *HistoryAlarmController) QueryRealAlarmPage(c *gin.Context) {
 	// 调用分页查询方法
 	res, total, err := ctrl.historyAlarmService.QueryHistoryAlarmPage(c, &req)
 	if err != nil {
-		response.WriteYfkResponse(c, err, nil)
+		response.WriteDasResponse(c, err, nil)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(req.PageSize, int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage(res, req.PageIndex, req.PageSize, int(total)))
 }
 
 // ConfirmAlarm 告警确认
