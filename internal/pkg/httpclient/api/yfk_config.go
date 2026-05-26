@@ -46,6 +46,13 @@ type ModelXML struct {
 	MeasType int `json:"measType"`
 	// 是否显示
 	Display *bool `json:"display"`
+	// Mrid
+	Mrid string `json:"mrid"`
+}
+
+// BaseEquipmentSmalltypeDto 基础设备小类DTO
+type BaseEquipmentSmalltypeDto struct {
+	ObjectModelLedger []*ModelXML `json:"objectModelLedger"`
 }
 
 // BindSecondFeederDTO 绑定二次设备馈线DTO

@@ -3,14 +3,15 @@ package dasclient
 import (
 	"encoding/json"
 	"fmt"
-	"git.utapp.cn/das-go/internal/das-graph-server/api"
-	"git.utapp.cn/das-go/internal/pkg/httpclient"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
-	"github.com/spf13/viper"
 	"io"
 	"net/http"
 	"net/url"
 	"time"
+
+	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"github.com/spf13/viper"
 )
 
 type dasGraphClient struct {
@@ -96,6 +97,30 @@ func (c *dasGraphClient) QueryAllOutputSwitchList() ([]*api.SwitchDTO, error) {
 		return nil, errors.WithStack(err)
 	}
 	return data, nil
+}
+
+func (c *dasGraphClient) QueryBreakerByGraphId(graphId string) (map[string]map[string]string, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	// 对应 Java: FaultService.queryBreakerByGraphId(graphId)
+	return nil, errors.New("TODO: QueryBreakerByGraphId 需要实现对应的 HTTP 调用")
+}
+
+func (c *dasGraphClient) QueryRelationshipOfSwitchByGraphId(graphId string) ([]*api.SwitchRelationship, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	// 对应 Java: FaultService.queryRelationshipOfSwitchByGraphId(graphId)
+	return nil, errors.New("TODO: QueryRelationshipOfSwitchByGraphId 需要实现对应的 HTTP 调用")
+}
+
+func (c *dasGraphClient) SearchFaultUpstreamBreakerById(graphId, switchId string) ([]*api.SwitchDTO, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	// 对应 Java: FaultService.searchFaultUpstreamBreakerById(graphId, switchId)
+	return nil, errors.New("TODO: SearchFaultUpstreamBreakerById 需要实现对应的 HTTP 调用")
+}
+
+func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId string) ([]*api.SwitchDTO, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	// 对应 Java: FaultService.queryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId)
+	return nil, errors.New("TODO: QueryLowVoltageSwitchByFaultAreaSwitchId 需要实现对应的 HTTP 调用")
 }
 
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据

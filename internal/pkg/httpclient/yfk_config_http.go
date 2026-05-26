@@ -42,6 +42,7 @@ type BaseElectricityUserService interface {
 type EquipmentService interface {
 	QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformerDTO, error)
 	ImportEquipment(data *api.ImportEquipmentDto) error
+	ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType *string) (*api.BaseEquipmentSmalltypeDto, error)
 }
 
 type BaseRadioAreaService interface {
