@@ -56,7 +56,7 @@ rocketmq:
     - http://${ROCKETMQ_HOST:192.168.59.161}:${ROCKETMQ_PORT:19876}
   log-level: "warn"
   brokers:
-    - 192.168.59.161:10911
+    - 192.168.59.161:20909
   credentials:
     AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
     SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}
@@ -96,7 +96,7 @@ redis:
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://${EMQX_HOST:192.168.59.161}:${EMQX_PORT:11883}
+  url: tcp://${EMQX_HOST:192.168.59.161}:${EMQX_PORT:1883}
   sender:
     clientId: das-config-server-mqttProducer
   receiver:

@@ -2,6 +2,7 @@ package controller
 
 import (
 	"strconv"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
@@ -244,36 +245,49 @@ func (ctrl *HistoryAlarmController) QueryHistoryAlarmPage(c *gin.Context) {
 	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(req.PageSize, int(total)))
 }
 
-// QueryRealAlarmPage 查询用户实时告警数据
-// @Summary 查询用户实时告警数据
-// @Description 根据设备MRID列表查询用户侧设备实时告警列表
+// QueryRealAlarmPage 查询用户实时告警数据（分页）
+// @Summary 查询用户实时告警数据（分页）
+// @Description 根据条件查询用户侧设备实时告警列表（当天数据）
 // @Tags 历史告警管理
 // @Accept json
 // @Produce json
-// @Param mridList body []string true "设备MRID列表"
-// @Success 200 {object} response.YfkResponse{data=[]t_history_alarm.THistoryAlarm} "查询成功"
+// @Param alarmRequest body api.AlarmRequest true "告警查询请求"
+// @Success 200 {object} response.YfkResponse{data=[]api.HistoryAlarmVO} "查询成功"
 // @Failure 400 {object} response.YfkResponse "请求错误"
 // @Failure 500 {object} response.YfkResponse "内部服务器错误"
 // @Router /alarm/history/queryRealAlarmPage [post]
 func (ctrl *HistoryAlarmController) QueryRealAlarmPage(c *gin.Context) {
-	var mridList []string
-	if err := c.ShouldBindJSON(&mridList); err != nil {
+	var req api.AlarmRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
 		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 
-	if len(mridList) == 0 {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "设备MRID列表不能为空"), nil)
-		return
+	// 设置当天的开始时间和结束时间（对应Java的LocalDateTime.now().with(LocalTime.MIN/MAX)）
+	now := time.Now()
+	startTime := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	endTime := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location())
+
+	// 格式化为 "yyyy-MM-dd HH:mm:ss" 格式
+	req.StartTime = startTime.Format("2006-01-02 15:04:05")
+	req.EndTime = endTime.Format("2006-01-02 15:04:05")
+
+	// 设置默认分页参数
+	if req.PageIndex <= 0 {
+		req.PageIndex = 1
+	}
+	if req.PageSize <= 0 {
+		req.PageSize = 10
 	}
 
-	res, err := ctrl.historyAlarmService.GetRealTimeAlarmByMridList(c, mridList)
+	// 调用分页查询方法
+	res, total, err := ctrl.historyAlarmService.QueryHistoryAlarmPage(c, &req)
 	if err != nil {
 		response.WriteYfkResponse(c, err, nil)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, res)
+	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(req.PageSize, int(total)))
 }
 
 // ConfirmAlarm 告警确认
