@@ -1,8 +1,9 @@
 package controller
 
 import (
-	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"strings"
+
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
@@ -23,7 +24,7 @@ func newRingAlarmController(srv srv_interface.RingAlarmService) *RingAlarmContro
 }
 
 func InstallRingAlarmRouter(router *gin.Engine) {
-	g := router.Group("/alarm/ring")
+	g := router.Group("/alarm/ringAlarm")
 	ringAlarmCtrl := newRingAlarmController(service.NewService().RingAlarmService())
 
 	// 分页查询合环告警
