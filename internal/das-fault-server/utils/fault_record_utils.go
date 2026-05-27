@@ -55,6 +55,7 @@ func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient 
 	}
 
 	// 类型转换工具函数
+	// todo 处理Redis Key的引号
 	getStrData := func(key string) string {
 		return strings.Trim(recordValue[key], `"`)
 	}
