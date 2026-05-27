@@ -24,7 +24,7 @@ func newFrequentAlarmController(srv srv_interface.FrequentAlarmService) *Frequen
 
 // InstallFrequentAlarmRouter 注册频繁告警路由
 func InstallFrequentAlarmRouter(router *gin.Engine) {
-	g := router.Group("/alarm/frequentAlarm")
+	g := router.Group("/frequentAlarm")
 	frequentAlarmCtrl := newFrequentAlarmController(service.NewService().FrequentAlarmService())
 	// 频繁告警列表（分页查询）
 	g.POST("/page", frequentAlarmCtrl.Page)
@@ -68,7 +68,7 @@ func (ctrl *FrequentAlarmController) Page(context *gin.Context) {
 		pageSize = 10
 	}
 
-	response.WriteDasResponse(context, nil, response.WrapDasResponsePage(res.Records, pageIndex, pageSize, int(res.Total)))
+	response.WriteDasResponse(context, nil, response.WrapDasResponsePage2(res.Records, pageIndex, pageSize, int(res.Total)))
 }
 
 // RestoreAlarm 手动恢复告警

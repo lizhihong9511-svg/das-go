@@ -75,5 +75,5 @@ func (ctrl RingAlarmController) Page(c *gin.Context) {
 		return
 	}
 
-	response.WriteDasResponse(c, nil, response.WrapDasResponsePage(res, int(*req.PageNo), int(*req.PageSize), int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage2(res, int(*req.PageNo), int(*req.PageSize), int(total)))
 }

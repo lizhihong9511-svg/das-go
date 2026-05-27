@@ -71,7 +71,7 @@ func (ctrl BasicAlarmController) Page(context *gin.Context) {
 		response.WriteDasResponse(context, err, nil)
 		return
 	}
-	response.WriteDasResponse(context, nil, response.WrapDasResponsePage(res, pageNum, pageSize, int(total)))
+	response.WriteDasResponse(context, nil, response.WrapDasResponsePage2(res, pageNum, pageSize, int(total)))
 }
 
 // BasicAlarmInfo 基础告警信息查询接口

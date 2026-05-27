@@ -117,7 +117,7 @@ func (ctrl *StatisticAlarmController) PageRecord(context *gin.Context) {
 	}
 
 	// 返回成功结果（带分页信息）
-	response.WriteDasResponse(context, nil, response.WrapDasResponsePage(alarmDtoList, int(page), int(rows), int(total)))
+	response.WriteDasResponse(context, nil, response.WrapDasResponsePage2(alarmDtoList, int(page), int(rows), int(total)))
 }
 
 func (ctrl *StatisticAlarmController) AlarmStatistic(context *gin.Context) {

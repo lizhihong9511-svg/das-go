@@ -73,3 +73,21 @@ func WrapDasResponsePage(rows interface{}, pageIndex int, pageSize int, total in
 	data["pageCount"] = (total + pageSize - 1) / pageSize
 	return data
 }
+
+func WrapDasResponsePage2(rows interface{}, pageIndex int, pageSize int, total int) interface{} {
+	var data = map[string]interface{}{}
+	data["records"] = rows
+	data["total"] = total
+
+	if pageIndex == 0 {
+		pageIndex = 1
+	}
+	data["pageIndex"] = pageIndex
+	if pageSize == 0 {
+		pageSize = 10
+	}
+	data["pageSize"] = pageSize
+
+	data["pageCount"] = (total + pageSize - 1) / pageSize
+	return data
+}
