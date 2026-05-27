@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
+	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -48,9 +49,17 @@ func InitStorageTaskOnStartup(svc srv_interface.Service, datasourceName string, 
 		return nil
 	}
 
+	// 创建默认配置（使用默认值）
+	config := &options.StorageTaskConfig{
+		Enabled:        enabled,
+		DatasourceName: datasourceName,
+		RedisName:      redisName,
+	}
+	config.FillDefaults() // 填充默认值
+
 	// 创建StorageTask
 	storageManager := history_task.NewStorageManager()
-	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, datasourceName, enabled)
+	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, config)
 
 	// 初始化
 	initializer := NewStorageTaskInitializer(storageTask)

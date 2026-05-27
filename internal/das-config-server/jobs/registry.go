@@ -156,7 +156,7 @@ func BuildUpdateListenJob(
 	}
 
 	storageManager := history_task.NewStorageManager()
-	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, cfg.DatasourceName, cfg.Enabled)
+	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, &config.StorageTask)
 
 	updateListen := history_task.NewUpdateListen(
 		listenRedis.Client,
