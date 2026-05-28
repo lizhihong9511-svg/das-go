@@ -89,11 +89,11 @@ func (ctrl HistoryAlarmController) Page(c *gin.Context) {
 
 	res, total, err := ctrl.historyAlarmService.Page(c, stationMrid, beginTimestamp, endTimestamp, page, rows)
 	if err != nil {
-		response.WriteYfkResponse(c, err, nil)
+		response.WriteDasResponse(c, err, nil)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(int(rows), int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage2(res, int(page), int(rows), int(total)))
 }
 
 // PageByMrids 根据条件分页查询历史告警
@@ -106,11 +106,11 @@ func (ctrl HistoryAlarmController) PageByMrids(c *gin.Context) {
 
 	res, total, err := ctrl.historyAlarmService.PageByMrids(c, &req)
 	if err != nil {
-		response.WriteYfkResponse(c, err, nil)
+		response.WriteDasResponse(c, err, nil)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(int(*req.PageSize), int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage2(res, int(*req.PageNo), int(*req.PageSize), int(total)))
 }
 
 // QueryHistoryAlarmByDeviceMrid 根据设备MRID列表分页查询历史告警
@@ -238,11 +238,11 @@ func (ctrl *HistoryAlarmController) QueryHistoryAlarmPage(c *gin.Context) {
 
 	res, total, err := ctrl.historyAlarmService.QueryHistoryAlarmPage(c, &req)
 	if err != nil {
-		response.WriteYfkResponse(c, err, nil)
+		response.WriteDasResponse(c, err, nil)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(req.PageSize, int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage2(res, req.PageIndex, req.PageSize, int(total)))
 }
 
 // QueryRealAlarmPage 查询用户实时告警数据（分页）
@@ -283,11 +283,11 @@ func (ctrl *HistoryAlarmController) QueryRealAlarmPage(c *gin.Context) {
 	// 调用分页查询方法
 	res, total, err := ctrl.historyAlarmService.QueryHistoryAlarmPage(c, &req)
 	if err != nil {
-		response.WriteYfkResponse(c, err, nil)
+		response.WriteDasResponse(c, err, nil)
 		return
 	}
 
-	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(req.PageSize, int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage2(res, req.PageIndex, req.PageSize, int(total)))
 }
 
 // ConfirmAlarm 告警确认

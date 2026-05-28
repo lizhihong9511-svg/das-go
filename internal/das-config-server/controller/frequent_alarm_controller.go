@@ -24,7 +24,7 @@ func newFrequentAlarmController(srv srv_interface.FrequentAlarmService) *Frequen
 
 // InstallFrequentAlarmRouter 注册频繁告警路由
 func InstallFrequentAlarmRouter(router *gin.Engine) {
-	g := router.Group("/alarm/frequentAlarm")
+	g := router.Group("/frequentAlarm")
 	frequentAlarmCtrl := newFrequentAlarmController(service.NewService().FrequentAlarmService())
 	// 频繁告警列表（分页查询）
 	g.POST("/page", frequentAlarmCtrl.Page)
@@ -47,18 +47,28 @@ func (ctrl *FrequentAlarmController) Page(context *gin.Context) {
 	var req api.FrequentAlarmQuery
 	err := context.ShouldBindJSON(&req)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteDasResponse(context, err, nil)
 		return
 	}
 
 	// 调用Service层查询频繁告警
 	res, err := ctrl.frequentAlarmService.PageFrequentAlarm(context, &req)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteDasResponse(context, err, nil)
 		return
 	}
 
-	response.WriteYfkResponse(context, nil, res)
+	// 设置默认分页参数
+	pageIndex := req.Page
+	pageSize := req.Rows
+	if pageIndex <= 0 {
+		pageIndex = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 10
+	}
+
+	response.WriteDasResponse(context, nil, response.WrapDasResponsePage2(res.Records, pageIndex, pageSize, int(res.Total)))
 }
 
 // RestoreAlarm 手动恢复告警

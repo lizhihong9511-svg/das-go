@@ -9,6 +9,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/database"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/rocketmqclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
 
@@ -20,9 +23,11 @@ func SetGlobalRedisClient(cli *redis.Redis) {
 }
 
 type Service struct {
-	store       store.Factory
-	mqClient    *rocketmqclient.Client // 消息队列客户端
-	redisClient *redis.Redis           // Redis客户端
+	store           store.Factory
+	mqClient        *rocketmqclient.Client // 消息队列客户端
+	redisClient     *redis.Redis           // Redis客户端
+	topoClient      httpclient.DasGraphClient
+	equipmentClient httpclient.YfkHttpClient
 	// 需要的依赖可以继续添加
 	// ...
 }
@@ -32,8 +37,10 @@ func NewService() *Service {
 	mq, _ := rocketmqclient.GetClientIns(nil)
 
 	return &Service{
-		store:    storeIns,
-		mqClient: mq,
+		store:           storeIns,
+		mqClient:        mq,
+		topoClient:      dasclient.NewDasGraphHttpClient(),
+		equipmentClient: yfkclient.NewYfkHttpClient(),
 		//redisClient: redisCli,
 	}
 }
@@ -44,5 +51,14 @@ func (s *Service) FaultProcessRecordService() FaultProcessRecordService {
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
 		s.redisClient,
+	)
+}
+
+// FaultSimulationRecordService 创建故障模拟记录服务
+func (s *Service) FaultSimulationRecordService() FaultSimulationRecordService {
+	return newFaultSimulationRecordService(
+		s.store.FaultSimulationRecordRepository(),
+		s.topoClient.TopoAnalysisService(),
+		s.equipmentClient.EquipmentService(),
 	)
 }

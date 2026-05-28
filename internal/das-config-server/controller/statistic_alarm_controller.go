@@ -109,18 +109,15 @@ func (ctrl *StatisticAlarmController) PageRecord(context *gin.Context) {
 	}
 
 	// 调用服务层
-	alarmDtoList, total, pages, err := ctrl.statisticAlarmService.PageRecord(context, page, rows, equipmenttypeIdStr, subRegionMrid)
+	alarmDtoList, total, _, err := ctrl.statisticAlarmService.PageRecord(context, page, rows, equipmenttypeIdStr, subRegionMrid)
 	if err != nil {
 		// Service 层返回错误，包装成 ResultData 失败响应
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		response.WriteDasResponse(context, err, nil)
 		return
 	}
 
 	// 返回成功结果（带分页信息）
-	resultData := common.SuccessData(alarmDtoList)
-	resultData.Total = total
-	resultData.Pages = pages
-	response.WriteYfkResponse(context, nil, resultData)
+	response.WriteDasResponse(context, nil, response.WrapDasResponsePage2(alarmDtoList, int(page), int(rows), int(total)))
 }
 
 func (ctrl *StatisticAlarmController) AlarmStatistic(context *gin.Context) {

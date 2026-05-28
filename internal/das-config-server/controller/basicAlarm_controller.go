@@ -40,7 +40,7 @@ func (ctrl BasicAlarmController) Page(context *gin.Context) {
 	var req basicAlarm.BasicAlarmReqPage
 	err := context.ShouldBindQuery(&req)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteDasResponse(context, err, nil)
 		return
 	}
 
@@ -68,10 +68,10 @@ func (ctrl BasicAlarmController) Page(context *gin.Context) {
 		req.Keyword,
 	)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteDasResponse(context, err, nil)
 		return
 	}
-	response.WriteYfkResponse(context, nil, res, response.WithYfkResponsePage(int(*req.Rows), int(total)))
+	response.WriteDasResponse(context, nil, response.WrapDasResponsePage2(res, pageNum, pageSize, int(total)))
 }
 
 // BasicAlarmInfo 基础告警信息查询接口

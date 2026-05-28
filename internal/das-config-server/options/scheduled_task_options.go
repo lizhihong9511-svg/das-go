@@ -42,6 +42,41 @@ type StorageTaskConfig struct {
 	Enabled        bool   `json:"enabled" mapstructure:"enabled"`
 	DatasourceName string `json:"datasource-name" mapstructure:"datasource-name"`
 	RedisName      string `json:"redis-name" mapstructure:"redis-name"` // 读取配置的Redis实例名称
+
+	// 高级性能调优参数（可选）
+	RedisBatchSize     int            `json:"redis-batch-size" mapstructure:"redis-batch-size"`
+	DbCommitThreshold  int            `json:"db-commit-threshold" mapstructure:"db-commit-threshold"`
+	DbInsertBatchSize  int            `json:"db-insert-batch-size" mapstructure:"db-insert-batch-size"`
+	ChanCapacityFactor int            `json:"chan-capacity-factor" mapstructure:"chan-capacity-factor"`
+	Workers            map[string]int `json:"workers" mapstructure:"workers"`
+}
+
+// FillDefaults 填充默认值（防呆机制）
+func (c *StorageTaskConfig) FillDefaults() {
+	if c.RedisBatchSize <= 0 {
+		c.RedisBatchSize = 4000
+	}
+	if c.DbCommitThreshold <= 0 {
+		c.DbCommitThreshold = 3600
+	}
+	if c.DbInsertBatchSize <= 0 {
+		c.DbInsertBatchSize = 300
+	}
+	if c.ChanCapacityFactor <= 0 {
+		c.ChanCapacityFactor = 1
+	}
+	if c.Workers == nil {
+		c.Workers = make(map[string]int)
+	}
+	if c.Workers["yc"] <= 0 {
+		c.Workers["yc"] = 6
+	}
+	if c.Workers["calc"] <= 0 {
+		c.Workers["calc"] = 1
+	}
+	if c.Workers["statistics"] <= 0 {
+		c.Workers["statistics"] = 1
+	}
 }
 
 // RadioAreaErrorSyncJobConfig 台区错误信息同步任务配置
@@ -63,10 +98,12 @@ type ScheduledTaskConfig struct {
 
 // NewScheduledTaskConfig 创建配置实例
 func NewScheduledTaskConfig() *ScheduledTaskConfig {
-	return &ScheduledTaskConfig{
+	cfg := &ScheduledTaskConfig{
 		Enabled: true,
 		StorageTask: StorageTaskConfig{
 			Enabled: true,
 		},
 	}
+	cfg.StorageTask.FillDefaults() // 填充默认值
+	return cfg
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ type FaultProcessRecordService interface {
 	QueryFaultStageRecord(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error)
 	LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error)
 	GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.Operation, error)
+	ConfirmScheme(ctx context.Context, list []api.LoadTransferAnalysisDTO) (*bool, error)
 }
 
 // faultProcessRecordService 业务实现
@@ -102,6 +104,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	if dataOccur != "" {
 		faultStage[constant.FAULTOCCURE] = struct{}{}
 	}
+	// todo 处理Redis Key的引号
 	dataOccur = strings.Trim(dataOccur, `"`)
 	faultOccur = &api.ItemDTO{
 		Time:          utils.TimeToStringWithMS(faultRecoveryRecord.CreateTime),
@@ -118,6 +121,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		faultStage = make(map[string]struct{})
 		faultStage[constant.FAULTJUDGE] = struct{}{}
 	}
+	// todo 处理Redis Key的引号
 	dataJudge = strings.Trim(dataJudge, `"`)
 	faultJudge = &api.ItemDTO{
 		Time:          utils.TimeToStringWithMS(faultRecoveryRecord.CreateTime),
@@ -335,7 +339,6 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error) {
 	if strings.TrimSpace(faultId) == "" {
 		return nil, errors.New("faultId为空")
-
 	}
 
 	redisDatabase, err := utils.RedisDB("DB1")
@@ -406,10 +409,174 @@ func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Conte
 	unExecuteList := groupedByResult[enums.OperateResultUnExecute]
 	result = append(result, sortByOpenThenCloseWithTransferBlockNo(unExecuteList)...)
 
-	logger.Infof("获取到已选择操作票数量: %d, 已执行: %d, 执行失败: %d, 执行中: %d, 未执行: %d",
-		len(operationList), len(executedList), len(failedList), len(executingList), len(unExecuteList))
-
+	slog.InfoContext(ctx, "获取到已选择操作票数量",
+		"总数量", len(operationList),
+		"已执行", len(executedList),
+		"执行失败", len(failedList),
+		"执行中", len(executingList),
+		"未执行", len(unExecuteList),
+	)
 	return result, nil
+}
+
+func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList []api.LoadTransferAnalysisDTO) (*bool, error) {
+	// ========== 1. 参数校验 ==========
+	if len(dtoList) == 0 {
+		return nil, fmt.Errorf("schemeList为空")
+	}
+
+	firstDto := dtoList[0]
+	if firstDto.FaultId == "" {
+		return nil, fmt.Errorf("faultId为空")
+	}
+	faultId := firstDto.FaultId
+
+	slog.InfoContext(ctx, "方案确认", "faultId", faultId, "scheme数量", len(dtoList))
+
+	// ========== 2. 构建Redis Key，获取方案集合 ==========
+	redisDatabase, err := utils.RedisDB("DB1")
+	if err != nil {
+		return nil, fmt.Errorf("获取Redis DB1实例失败: %w", err)
+	}
+	redisClient := redisDatabase.Client
+
+	schemeKey := fmt.Sprintf("%s:%s", constant.FA_LOAD_TRANSFER_SCHEME, faultId)
+	transferSchemeKeys, err := redisClient.SMembers(ctx, schemeKey).Result()
+	// todo 处理Redis Key的引号
+	transferSchemeKeys = utils.UnwrapStrings(transferSchemeKeys)
+	if err != nil {
+		slog.ErrorContext(ctx, "获取Redis方案集合失败", "err", err, "faultId", faultId)
+		return nil, err
+	}
+	if len(transferSchemeKeys) == 0 {
+		slog.WarnContext(ctx, "未找到转供方案", "faultId", faultId)
+		return nil, nil
+	}
+	existingKeyMap := make(map[string]struct{}, len(transferSchemeKeys))
+	for _, key := range transferSchemeKeys {
+		existingKeyMap[key] = struct{}{}
+	}
+
+	// ========== 3. 查询未执行的操作票 ==========
+	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+	if err != nil {
+		slog.ErrorContext(ctx, "查询未执行操作票失败", "err", err, "faultId", faultId)
+		return nil, err
+	}
+
+	// 2. 过滤出未执行(UN_EXECUTE) 的操作票
+	var unExecuteOperations []*api.Operation
+	for _, op := range operationList {
+		if op != nil && op.OperateResult == enums.OperateResultUnExecute {
+			unExecuteOperations = append(unExecuteOperations, op)
+		}
+	}
+
+	slog.InfoContext(ctx, "未执行操作票数量", "count", len(unExecuteOperations))
+
+	// ========== 4. 遍历操作票数据，更新Redis ==========
+	// 需要更新数据库的方案：planNo -> isSelected
+	updateSchemeMap := make(map[string]bool)
+	for _, frontDto := range dtoList {
+		if frontDto.FaultId == "" {
+			slog.WarnContext(ctx, "方案数据为空，跳过")
+			continue
+		}
+		planNo := frontDto.SeqNo
+
+		// planNo为空则跳过
+		if strings.TrimSpace(planNo) == "" {
+			slog.WarnContext(ctx, "方案planNo为空，跳过")
+			continue
+		}
+
+		// Redis不存在该方案，跳过
+		if _, exists := existingKeyMap[planNo]; !exists {
+			slog.WarnContext(ctx, "Redis中不存在该方案", "planNo", planNo)
+			continue
+		}
+
+		// 从Redis获取原有DTO
+		var redisDto api.LoadTransferAnalysisDTO
+		// todo 处理Redis Key的引号
+		planNoRedis := `"` + planNo + `"`
+		strVal, err := redisClient.Get(ctx, planNoRedis).Result()
+		if err != nil {
+			slog.WarnContext(ctx, "Redis获取失败", "key", planNoRedis, "err", err)
+			continue
+		}
+		if err := json.Unmarshal([]byte(strVal), &redisDto); err != nil {
+			slog.WarnContext(ctx, "Redis数据格式不正确", "key", planNoRedis, "err", err)
+			continue
+		}
+		redisSelected := redisDto.IsSelected
+		frontSelected := frontDto.IsSelected
+		// 状态无变化，跳过
+		if redisSelected == frontSelected {
+			slog.InfoContext(ctx, "方案无变化", "planNo", planNo)
+			continue
+		}
+
+		// ========== 状态有变化：删除旧数据，重新写入 ==========
+		_, delErr := redisClient.Del(ctx, planNo).Result()
+		if delErr != nil {
+			slog.ErrorContext(ctx, "删除Redis旧方案失败", "planNo", planNo, "err", delErr)
+			continue
+		}
+		// 重新写入
+		setErr := redisClient.Set(ctx, planNo, frontDto, 0).Err()
+		if setErr != nil {
+			slog.ErrorContext(ctx, "写入Redis新方案失败", "planNo", planNo, "err", setErr)
+			continue
+		}
+
+		slog.InfoContext(ctx, "方案已更新",
+			"planNo", planNo,
+			"old", redisSelected,
+			"new", frontSelected,
+		)
+		// 加入待更新map
+		updateSchemeMap[planNo] = frontSelected
+	}
+	// ========== 5. 批量更新数据库操作票（与Java逻辑完全一致） ==========
+	if len(updateSchemeMap) > 0 {
+		totalUpdated := 0
+		for _, op := range unExecuteOperations {
+			if op == nil {
+				continue
+			}
+			blockSchemeNo := op.BlockSchemeNo
+			// 不在待更新列表，跳过
+			isSelected, exists := updateSchemeMap[blockSchemeNo]
+			if !exists {
+				continue
+			}
+			// 核心逻辑：选中则取反，未选中则直接设为0
+			if isSelected {
+				original := op.BlockSchemeSelected
+				if original == 1 {
+					op.BlockSchemeSelected = 0
+				} else {
+					op.BlockSchemeSelected = 1
+				}
+			} else {
+				op.BlockSchemeSelected = 0
+			}
+			totalUpdated++
+		}
+		// 批量更新
+		if totalUpdated > 0 {
+			//	operations, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+			err := s.operationRepo.UpdateBlockSchemeSelected(ctx, unExecuteOperations)
+			if err != nil {
+				slog.ErrorContext(ctx, "批量更新操作票失败", "err", err)
+				return nil, err
+			}
+			slog.InfoContext(ctx, "批量更新操作票blockSchemeSelected完成", "更新数量", totalUpdated)
+		}
+	}
+	slog.InfoContext(ctx, "方案确认完成", "faultId", faultId)
+	return nil, nil
 }
 
 // ProcessOperationResult 工具类方法：处理操作结果

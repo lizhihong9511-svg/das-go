@@ -25,6 +25,11 @@ type NodeDTO struct {
 	GraphID string `json:"graphId"`
 }
 
+type SwitchRelationship struct {
+	Parent   *NodeDTO
+	Children []*NodeDTO
+}
+
 // RunModeDTO 线路运行方式数据传输对象
 type RunModeDTO struct {
 	// Xlgd 线路供电运行方式
