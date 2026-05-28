@@ -68,7 +68,7 @@ func (ctrl *IntelligentAlarmRuleController) ListRule(c *gin.Context) {
 		return
 	}
 
-	response.WriteDasResponse(c, nil, response.WrapDasResponsePage(res, int(*req.PageNo), int(*req.PageSize), int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage2(res, int(*req.PageNo), int(*req.PageSize), int(total)))
 }
 
 // SaveOrUpdate 新增或更新规则
