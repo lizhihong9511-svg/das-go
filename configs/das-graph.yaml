@@ -107,11 +107,6 @@ file-sync:
 yt:
   feederModel: true
   tenantCode: hb
-  usfConverterUrl: http://${HOST_IP}:30110/graphicsserver/cimTrans/generateCim
-  usfConverterV2Url: http://${HOST_IP}:30110/graphicsserver/cimTrans/v2/generateCim
-  cimConverterUrl: http://${HOST_IP}:30110/graphicsserver/autoDraw/drawBatch
-  rebindAnlogsToUsfUrl: http://${HOST_IP}:30110/graphicsserver/autoDraw/rebindAnlogsToUsf
-  measurementConfigArgsUrl: http://${HOST_IP}:41123/config/param/base/equipment/type/queryModel
   measurementConfigArgs: 30200002,30600000,30500000,30700000,30900000,321500001
   priorityOrder: kW,kVar,kV,V,A
   algorithmType: COMMON_SDRAW

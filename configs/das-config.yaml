@@ -188,5 +188,5 @@ client:
   # 配网图形服务
   das-graph-server:
     http:
-      base-path: ${DAS_GRAPH_URL:http://192.168.59.160:10800}
+      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.160:10800}
     range-years: 3              # 维护未来3年的表(提前建好)

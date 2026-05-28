@@ -42,7 +42,7 @@ client:
   # 配网图形服务
   das-graph-server:
     http:
-      base-path: ${DAS_GRAPH_URL:http://192.168.59.160:10800}
+      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.160:10800}
 ```
 
 #### 服务调用实例:
