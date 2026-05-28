@@ -17,7 +17,7 @@ type baseClient struct {
 
 func newBaseClient() *baseClient {
 	return &baseClient{
-		addr: viper.GetString("client.yfk-config.http.base-path"),
+		addr: viper.GetString("client.das-config-server.http.base-path"),
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 			Transport: &http.Transport{

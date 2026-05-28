@@ -176,7 +176,7 @@ client:
     app-id: 5fb1d52b4701d658cb2465fe
     app-secret: 02f545494f7f46b985a844ed5bf71ee0
   # 配网图形服务
-  das-graph:
+  das-graph-server:
     http:
       base-path: ${DAS_GRAPH_URL:http://192.168.59.160:10800}
     range-years: 3              # 维护未来3年的表(提前建好)

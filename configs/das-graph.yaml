@@ -94,12 +94,12 @@ skywalking:
 # 发送请求客户端配置
 # 部署到生产环境建议使用**服务名+内部端口**作为地址
 client:
-  yfk-config:
+  das-config-server:
     http:
-      base-path: http://192.168.52.184:41123
-  yuntu:
+      base-path: ${DAS_GRAPH_SERVER:http://192.168.52.184:41123}
+  yuntu-server:
     http:
-      base-path: http://192.168.52.184:30110
+      base-path: ${YUNTU_SERVER:http://192.168.52.184:30110}
 
 file-sync:
   local-directory: D://data/graph

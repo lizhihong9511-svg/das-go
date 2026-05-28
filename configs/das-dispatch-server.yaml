@@ -35,7 +35,7 @@ database:
 
 rocketmq:
   name-srvs:
-    - ${ROCKETMQ_HOST:http://192.168.59.161}:${ROCKETMQ_PORT:19876}
+    - ${ROCKETMQ_HOST:http://192.168.52.189}:${ROCKETMQ_PORT:19876}
   credentials:
     AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
     SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}
@@ -46,18 +46,7 @@ rocketmq:
   # 该配置是为确保不同服务中订阅了相同主题的消费者分在不同的群组(群组名不重复)
   # 从而不同服务可以各自收到消息并独立地处理消息
   # 群组的作用是是消费者在集群中起到负载均衡的作用, 对于集群模式的消息, 相同群组的消费者,只要有一个消费了,同群组的消费者就不会再消费了
-  consumer-group-prefix: "das-dispatch-go-dev"
-
-
-# Redis 配置
-redis:
-  enable: true  # 是否开启
-  host: ${REDIS_HOST:192.168.59.161} # redis 地址，默认 127.0.0.1:6379
-  port: ${REDIS_PORT:6379} # redis 端口，默认 6379
-  password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1} # redis 密码(无密码则为空
-  username: ""# redis 登录用户名(无用户名则为空)
-  database: 0 # redis 数据库
-
+  consumer-group-prefix: "das-dispatch-go"
 
 # mqtt配置
 mqtt:
@@ -68,6 +57,16 @@ mqtt:
     clientId: das-dispatch-server-mqttProducer
   receiver:
     clientId: das-dispatch-server-mqttReceiver
+
+# Redis 配置
+redis:
+  enable: true  # 是否开启
+  host: ${REDIS_HOST:192.168.59.161} # redis 地址，默认 127.0.0.1:6379
+  port: ${REDIS_PORT:6379} # redis 端口，默认 6379
+  password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1} # redis 密码(无密码则为空
+  username: ""# redis 登录用户名(无用户名则为空)
+  database: 0 # redis 数据库
+
 
 log:
   name: das-go # Logger的名字
@@ -118,36 +117,12 @@ balance:
 # 部署到生产环境建议使用**服务名+内部端口**作为地址
 client:
   debug: true
-  # 服务间鉴权(key和secret在"用户中心-客户端管理"菜单获取)
-  authority:
-    app-id: 5fb1d52b4701d658cb2465fe
-    app-secret: 02f545494f7f46b985a844ed5bf71ee0
   # 配网图形服务
-  das-graph:
+  das-graph-server:
     http:
-      base-path: ${DAS_GRAPH_URL:http://192.168.59.160:10800}
-  # 用户中心服务
-  usercenter:
-    # 第一个协议为调用时的默认协议，此外可通过上下文切换这个列表所列出的协议，详见topclient readme文件
-    protocol: # 支持的协议, 数组形式表示, 可同时支持多个
-      - http
-    http:
-      base-path: http://192.168.44.148:30001
-    dubbo:
-      base-path: dubbo://192.168.44.148:30201
-    enable-tracer: true # 是否开启链路追踪(依赖于全局的链路追踪是否开启)
-    # 服务发现配置：同时配置了环境变量REGISTRY_TYPE和这里的service-name才会开启，否则使用对应协议的base-path访问服务
-    discovery:
-      service-name:
+      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.160:10800}
 
-  yfk-config-service:
+  das-config-server:
     http:
-      base-path: http://192.168.52.184:41123
-
-  yfk-dataquery-service:
-    http:
-      base-path: http://192.168.52.184:41151
-  das-topo-service:
-    http:
-      base-path: http://192.168.52.184:20080
+      base-path: ${DAS_CONFIG_SERVER:http://192.168.44.148:30002}
 

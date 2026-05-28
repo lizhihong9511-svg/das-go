@@ -19,7 +19,7 @@ type baseClient struct {
 
 func newBaseClient() *baseClient {
 	return &baseClient{
-		addr: viper.GetString("client.yuntu.http.base-path"),
+		addr: viper.GetString("client.yuntu-server.http.base-path"),
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 			Transport: &http.Transport{

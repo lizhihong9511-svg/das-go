@@ -20,7 +20,7 @@ type dasGraphClient struct {
 
 func NewDasGraphHttpClient() httpclient.DasGraphClient {
 	return &dasGraphClient{
-		addr: viper.GetString("client.das-graph.http.base-path"),
+		addr: viper.GetString("client.das-graph-server.http.base-path"),
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 			Transport: &http.Transport{
