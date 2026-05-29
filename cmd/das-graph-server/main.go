@@ -5,7 +5,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	_ "go.uber.org/automaxprocs"
-	"time"
 )
 
 //go:generate swag init  -d ./,../../internal/das-graph-server/controller -o ../../api-doc/swagger/das-graph-server  --parseDependency --parseInternal
@@ -14,7 +13,7 @@ import (
 
 var (
 	BuildEnv     = "dev"
-	BuildTime    = time.Now().Format("2006-01-02 15:04:05")
+	BuildTime    = "unknow"
 	BuildVersion = "unknown"
 )
 
