@@ -2,13 +2,17 @@ package utils
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/das-fault-server/constant"
+	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
-	"go.uber.org/zap"
 )
 
 /**
@@ -18,38 +22,30 @@ import (
  * @version 1.0
  */
 
-const FA_RECORD = "t_fa_recd:"
-
-// FaultRecordUtils 故障记录工具类
-type FaultRecordUtils struct{}
-
-// 全局日志
-var logger *zap.Logger
+// FaultRedisUtils 故障记录工具类
+type FaultRedisUtils struct{}
 
 // GetSingleFaultRecordTable 从Redis获取单条故障记录
 // 对应 Java static 方法
 func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient *redis.Client) *api.FaultRecordTable {
-	redisKey := FA_RECORD + faultId
+	redisKey := constant.FA_RECORD + faultId
 
 	// 初始化返回对象
 	faultRecordTable := &api.FaultRecordTable{}
 
 	defer func() {
 		if err := recover(); err != nil {
-			logger.Error("GetSingleFaultRecordTable panic",
-				zap.Any("error", err),
-				zap.Stack("stack"))
+			log.Errorf("GetSingleFaultRecordTable panic: %v", err)
+
 		}
 	}()
 
 	// ===================== 获取数据 =====================
 	recordValue, err := redisClient.HGetAll(ctx, redisKey).Result()
-
 	if err != nil {
 		if !errors.Is(err, redis.Nil) {
-			logger.Error("redis hgetall failed",
-				zap.String("key", redisKey),
-				zap.Error(err))
+			log.Errorf("redis hgetall failed, key: %s, err: %v", redisKey, err)
+
 		}
 		return faultRecordTable
 	}
@@ -93,4 +89,62 @@ func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient 
 	faultRecordTable.ExpandIsolation = getIntData("expandIsolation")
 
 	return faultRecordTable
+}
+
+func GetFaultAreaInfo(ctx context.Context, faultId string, redisClient *redis.Client) (map[string][]*graphapi.SwitchDTO, error) {
+	redisKey := constant.FA_AREA_AREAINFO + faultId
+	// todo 处理Redis Key的引号
+	redisKey = `"` + redisKey + `"`
+	areaInfo := make(map[string][]*graphapi.SwitchDTO)
+
+	rawMap, err := redisClient.HGetAll(ctx, redisKey).Result()
+	if err != nil {
+		log.Errorf("GetFaultAreaInfo failed, faultId: %s, err: %v", faultId, err)
+		return areaInfo, nil
+	}
+
+	for key, valStr := range rawMap {
+		key = UnwrapString(key)
+		// 1. 先解析最外层数组 [类型字符串, 真实数据数组]
+		var outerArr []json.RawMessage
+		if err := json.Unmarshal([]byte(valStr), &outerArr); err != nil {
+			log.Errorf("解析外层数组失败 key: %s, err: %v", key, err)
+			continue
+		}
+
+		var switches []*graphapi.SwitchDTO
+
+		// 必须有两个元素
+		if len(outerArr) == 1 {
+			if err := json.Unmarshal(outerArr[1], &switches); err != nil {
+				log.Errorf("解析SwitchDTO失败 key: %s, err: %v", key, err)
+				continue
+			}
+		} else if len(outerArr) == 2 {
+			if err := json.Unmarshal(outerArr[1], &switches); err != nil {
+				log.Errorf("解析SwitchDTO失败 key: %s, err: %v", key, err)
+				continue
+			}
+		} else {
+			log.Errorf("数据格式非法 key: %s", key)
+			continue
+		}
+
+		areaInfo[key] = switches
+	}
+
+	return areaInfo, nil
+}
+
+func SetFaultRecordTable(ctx context.Context, faultId string, fields map[string]interface{}, redisClient *redis.Client) error {
+	redisKey := constant.FA_RECORD + faultId
+	if err := redisClient.HSet(ctx, redisKey, fields).Err(); err != nil {
+		slog.ErrorContext(ctx, "setFaultRecordTable failed",
+			slog.String("faultId", faultId),
+			slog.Any("fields", fields),
+			slog.Any("error", err),
+		)
+		return err
+	}
+	return nil
 }
