@@ -752,7 +752,7 @@ func (s *faultProcessRecordService) getOperationTicketSequenceOwn(ctx context.Co
 	openOperations := make([]*api.Operation, 0)
 	nonOpenOperations := make([]*api.Operation, 0)
 
-	for _, op := range operationList {
+	for _, op := range unExecuteOperations {
 		if op.OperateContent == enums.OperateContentOpen {
 			openOperations = append(openOperations, op)
 		} else {
