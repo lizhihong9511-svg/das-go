@@ -38,6 +38,7 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.GET("/list", equipmentCtrl.List)
 	g.GET("/listNotModel", equipmentCtrl.ListNotModel)
 	g.POST("/updateEquipment", equipmentCtrl.UpdateEquipment)
+	g.GET("/page", equipmentCtrl.PageOneNew)
 	g.GET("/pageOneNew", equipmentCtrl.PageOneNew)
 	g.GET("/pageSecondNew", equipmentCtrl.PageSecondNew)
 	g.GET("/clone", equipmentCtrl.Clone)

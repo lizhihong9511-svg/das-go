@@ -597,6 +597,7 @@ type VoltageBaseService interface {
 
 type BuiltInService interface {
 	List(c *gin.Context, name string) ([]*tbaseprofessiontype.TBaseProfessionType, error)
+	ListPointInfoByDevices(c *gin.Context, data api.ObjectDataDTO) ([]*api.DeviceObject, error)
 }
 
 // MapInfoService 地图信息配置服务接口
