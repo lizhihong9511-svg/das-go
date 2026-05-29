@@ -16,6 +16,7 @@ type Factory interface {
 	FaultRecoveryRecordRepository() FaultRecoveryRecordRepository
 	OperationRepository() OperationRepository
 	FaultSimulationRecordRepository() FaultSimulationRecordRepository
+	FaultConfigRepository() FaultConfigRepository
 }
 
 // Client 返回仓库层实例

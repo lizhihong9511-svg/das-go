@@ -25,6 +25,7 @@ func initRouter(g *gin.Engine) {
 	installController(g)
 	controller.InstallFaultProcessRecordRouter(g)
 	controller.InstallFaultSimulationRouter(g)
+	controller.InstallFaultLineCfgRouter(g)
 
 }
 
