@@ -35,6 +35,8 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 	g.POST("/loadTransferAnalysis", faultProcessRecordCtrl.loadTransferAnalysis)
 	g.POST("/getOperationTicketSequence", faultProcessRecordCtrl.getOperationTicketSequence)
 	g.POST("/confirmScheme", faultProcessRecordCtrl.confirmScheme)
+	g.POST("/executeSchemeOne", faultProcessRecordCtrl.executeSchemeOne)
+	g.POST("/executeScheme", faultProcessRecordCtrl.executeScheme)
 
 }
 
@@ -46,6 +48,8 @@ func (c *FaultProcessRecordController) RegisterRoutes(r *gin.Engine) {
 		g.POST("/queryFaultStageRecord", c.queryFaultStageRecord)
 		g.POST("/getOperationTicketSequence", c.getOperationTicketSequence)
 		g.POST("/confirmScheme", c.confirmScheme)
+		g.POST("/executeSchemeOne", c.executeSchemeOne)
+		g.POST("/executeScheme", c.executeScheme)
 
 	}
 }
@@ -141,7 +145,7 @@ func (c *FaultProcessRecordController) confirmScheme(ctx *gin.Context) {
 	_ = ctx.ShouldBindJSON(&loadTransferAnalysisDTOList)
 
 	if loadTransferAnalysisDTOList == nil {
-		log.Error("方案确认请求体为空，faultId: {}")
+		log.Error("方案确认请求体为空")
 		response.WriteDasResponse(ctx, nil, "方案确认请求体为空")
 		return
 	}
@@ -153,4 +157,56 @@ func (c *FaultProcessRecordController) confirmScheme(ctx *gin.Context) {
 
 	response.WriteDasResponse(ctx, nil, result)
 
+}
+
+// executeSchemeOne 方案执行1单步
+// @Summary     方案执行1单步
+// @Description 单步执行操作票方案
+// @Tags        单步执行操作票方案
+// @Accept      JSON
+// @Produce     JSON
+// @Param       body *api.Operation true "单步执行操作票方案"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultProcessRecord/executeSchemeOne [post]
+func (c *FaultProcessRecordController) executeSchemeOne(ctx *gin.Context) {
+	var operation api.Operation
+
+	if err := ctx.ShouldBindJSON(&operation); err != nil {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	result, err := c.faultProcessRecordService.ExecuteSchemeOne(ctx, operation)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// executeScheme 顺序执行操作票方案
+// @Summary     顺序执行操作票方案
+// @Description 顺序执行操作票方案
+// @Tags        顺序执行操作票方案
+// @Accept      JSON
+// @Produce     JSON
+// @Param       faultId query string true "故障ID" executeMethod query string true "执行方案"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultProcessRecord/executeScheme [post]
+func (c *FaultProcessRecordController) executeScheme(ctx *gin.Context) {
+
+	var req struct {
+		FaultId       string `json:"faultId"`
+		ExecuteMethod string `json:"executeMethod"`
+	}
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.faultProcessRecordService.ExecuteScheme(ctx, req.FaultId, req.ExecuteMethod)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
 }

@@ -14,9 +14,10 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
+	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/json"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/bytedance/gopkg/util/logger"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -33,39 +34,38 @@ type FaultProcessRecordService interface {
 	LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error)
 	GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.Operation, error)
 	ConfirmScheme(ctx context.Context, list []api.LoadTransferAnalysisDTO) (*bool, error)
+	ExecuteSchemeOne(ctx context.Context, operation api.Operation) (*bool, error)
+	ExecuteScheme(ctx context.Context, faultId string, executeMethod string) (*bool, error)
 }
 
 // faultProcessRecordService 业务实现
 type faultProcessRecordService struct {
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository
 	operationRepo           store.OperationRepository
-	redisClient             *redis.Redis
+	redisClientDB0          *redis.Client
+	redisClientDB1          *redis.Client
 }
 
 func newFaultProcessRecordService(
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
-	operationRepo store.OperationRepository,
-	redisClient *redis.Redis) *faultProcessRecordService {
+	operationRepo store.OperationRepository) (*faultProcessRecordService, error) {
 
+	redisDB0, err := utils.RedisDB("DB0")
+	if err != nil {
+		return nil, fmt.Errorf("init redis db0 failed: %w", err)
+	}
+
+	redisDB1, err := utils.RedisDB("DB1")
+	if err != nil {
+		return nil, fmt.Errorf("init redis db1 failed: %w", err)
+	}
 	return &faultProcessRecordService{
 		faultRecoveryRecordRepo: faultRecoveryRecordRepo,
 		operationRepo:           operationRepo,
-		redisClient:             redisClient,
-	}
+		redisClientDB0:          redisDB0,
+		redisClientDB1:          redisDB1,
+	}, nil
 }
-
-//func (s *faultProcessRecordService) redisDB(dbName string) (*redis.Redis, error) {
-//	redisMgr := datasource.GetRedisManager()
-//	if redisMgr == nil {
-//		logger.Error("Redis管理器实例为空")
-//		return nil, fmt.Errorf("redis管理器实例为空")
-//	}
-//	redisDatabase, err := redisMgr.GetClient(dbName)
-//	if err != nil {
-//		return nil, err
-//	}
-//	return redisDatabase, nil
-//}
 
 // QueryFaultStageRecord 查询故障阶段记录
 func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error) {
@@ -85,12 +85,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		return nil, fmt.Errorf("查询操作票失败: %w", err)
 	}
 
-	redisDatabase, err := utils.RedisDB("DB1")
-	if err != nil {
-		return nil, fmt.Errorf("获取Redis DB1实例失败: %w", err)
-	}
-	redisClient := redisDatabase.Client
-
+	redisClient := s.redisClientDB1
 	// 3. 获取故障记录redis数据
 	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
 
@@ -341,11 +336,7 @@ func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, fa
 		return nil, errors.New("faultId为空")
 	}
 
-	redisDatabase, err := utils.RedisDB("DB1")
-	if err != nil {
-		return nil, fmt.Errorf("获取Redis DB1实例失败: %w", err)
-	}
-	redisClient := redisDatabase.Client
+	redisClient := s.redisClientDB1
 
 	schemeKey := fmt.Sprintf("%s:%s", constant.FA_LOAD_TRANSFER_SCHEME, faultId)
 	transferSchemeKeys, _ := redisClient.SMembers(ctx, schemeKey).Result()
@@ -434,11 +425,7 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 	slog.InfoContext(ctx, "方案确认", "faultId", faultId, "scheme数量", len(dtoList))
 
 	// ========== 2. 构建Redis Key，获取方案集合 ==========
-	redisDatabase, err := utils.RedisDB("DB1")
-	if err != nil {
-		return nil, fmt.Errorf("获取Redis DB1实例失败: %w", err)
-	}
-	redisClient := redisDatabase.Client
+	redisClient := s.redisClientDB1
 
 	schemeKey := fmt.Sprintf("%s:%s", constant.FA_LOAD_TRANSFER_SCHEME, faultId)
 	transferSchemeKeys, err := redisClient.SMembers(ctx, schemeKey).Result()
@@ -567,7 +554,7 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 		// 批量更新
 		if totalUpdated > 0 {
 			//	operations, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
-			err := s.operationRepo.UpdateBlockSchemeSelected(ctx, unExecuteOperations)
+			err := s.operationRepo.UpdateOperationList(ctx, unExecuteOperations)
 			if err != nil {
 				slog.ErrorContext(ctx, "批量更新操作票失败", "err", err)
 				return nil, err
@@ -576,6 +563,94 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 		}
 	}
 	slog.InfoContext(ctx, "方案确认完成", "faultId", faultId)
+	return nil, nil
+}
+
+func (s *faultProcessRecordService) ExecuteSchemeOne(ctx context.Context, operation api.Operation) (*bool, error) {
+	faultId := operation.FaultId
+	if strings.TrimSpace(faultId) == "" {
+		return nil, errors.New("faultId为空")
+	}
+
+	redisClient := s.redisClientDB1
+	faRecordKey := fmt.Sprintf("%s:%s", constant.FA_RECORD, faultId)
+	if err := redisClient.HSet(ctx, faRecordKey, "isautos", 1).Err(); err != nil {
+		slog.InfoContext(ctx, "Redis写入isautos失败", "key", faRecordKey, "err", err)
+	}
+	slog.InfoContext(ctx, "方案单步执行", "faultId", faultId, "schemeId", operation.BlockSchemeNo)
+
+	// 构造设备信息
+	switchDTO := graphapi.SwitchDTO{
+		ID:   operation.DeviceId,
+		Name: operation.DeviceName,
+	}
+	// 默认分闸(0)，合闸为1
+	value := 0
+	if operation.OperateContent == enums.OperateContentClose {
+		value = 1
+	}
+	logger.Infof("faultId: %s, schemeId: %s, value: %d ,switchDTO : %s",
+		faultId, operation.BlockSchemeNo, value, switchDTO.Name)
+
+	// 下发遥控命令
+	//if err := s.faBasicFunc.SendYKCmd(switchDTO, 3, value, faultId, operation.OperationId); err != nil {
+	//	slog.ErrorContext(ctx, "下发遥控命令失败", "err", err)
+	//	return nil, err
+	//}
+	return nil, nil
+}
+
+func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId string, executeMethod string) (*bool, error) {
+	if strings.TrimSpace(faultId) == "" {
+		return nil, errors.New("faultId为空")
+	}
+	slog.InfoContext(ctx, "方案执行", "faultId", faultId, "executeMethod", executeMethod)
+
+	redisClient := s.redisClientDB1
+	faRecordKey := fmt.Sprintf("%s:%s", constant.FA_RECORD, faultId)
+	if err := redisClient.HSet(ctx, faRecordKey, "isautos", 1).Err(); err != nil {
+		slog.InfoContext(ctx, "Redis写入isautos失败", "key", faRecordKey, "err", err)
+	}
+	slog.InfoContext(ctx, "方案执行", "faultId", faultId, "executeMethod", executeMethod)
+
+	// 获取所有未执行且已选择的操作票
+	operationList, err := s.getOperationTicketSequenceOwn(ctx, faultId)
+
+	if err != nil {
+		return nil, fmt.Errorf("获取操作票序列失败: %w", err)
+	}
+
+	if len(operationList) == 0 {
+		logger.Warnf("未找到需要执行的操作票, faultId: %s", faultId)
+		return nil, nil
+	}
+	logger.Infof("获取到待执行操作票数量: %d", len(operationList))
+	operation := operationList[0]
+	operation.OperateResult = enums.OperateResultExecuting
+
+	if err := s.operationRepo.UpdateOperationList(ctx, []*api.Operation{operation}); err != nil {
+		logger.Error("更新操作票状态失败", "faultId", faultId, "operationId", operation.OperationId, "err", err)
+		return nil, fmt.Errorf("更新操作票状态失败: %w", err)
+	}
+
+	// 构造设备信息
+	switchDTO := graphapi.SwitchDTO{
+		ID:   operation.DeviceId,
+		Name: operation.DeviceName,
+	}
+	// 默认分闸(0)，合闸为1
+	value := 0
+	if operation.OperateContent == enums.OperateContentClose {
+		value = 1
+	}
+	logger.Infof("faultId: %s, schemeId: %s, value: %d ,switchDTO : %s",
+		faultId, operation.BlockSchemeNo, value, switchDTO.Name)
+
+	// 下发遥控命令
+	//if err := s.faBasicFunc.SendYKCmd(switchDTO, 3, value, faultId, operation.OperationId); err != nil {
+	//	slog.ErrorContext(ctx, "下发遥控命令失败", "err", err)
+	//	return nil, err
+	//}
 	return nil, nil
 }
 
@@ -626,7 +701,7 @@ func ProcessOperationTime(operationsList []*api.Operation) string {
 	return ans.Format("2006-01-02 15:04:05.000")
 }
 
-// 按 transferBlockNo 升序，再按 blockOperationSeq 升序
+// sortByTransferBlockNoAndSeq 按 transferBlockNo 升序，再按 blockOperationSeq 升序
 func sortByTransferBlockNoAndSeq(list []*api.Operation) []*api.Operation {
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].TransferBlockNo != list[j].TransferBlockNo {
@@ -644,4 +719,72 @@ func sortByOpenThenCloseWithTransferBlockNo(list []*api.Operation) []*api.Operat
 		return list[i].BlockOperationSeq < list[j].BlockOperationSeq
 	})
 	return list
+}
+
+// GetOperationTicketSequenceOwn 获取操作票序列
+// 逻辑：查询未执行且已选择的操作票，分闸操作排前面，再按 TransferBlockNo 排序，最后去重合并
+func (s *faultProcessRecordService) getOperationTicketSequenceOwn(ctx context.Context, faultId string) ([]*api.Operation, error) {
+	if strings.TrimSpace(faultId) == "" {
+		return nil, errors.New("faultId为空")
+	}
+
+	logger.Infof("获取操作票序列, faultId: %s", faultId)
+
+	// 1. 查询该 faultId 下所有未执行且已选择的操作票
+	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+	if err != nil {
+		slog.ErrorContext(ctx, "查询未执行操作票失败", "err", err, "faultId", faultId)
+		return nil, err
+	}
+
+	// 2. 过滤出未执行(UN_EXECUTE) 且 已选择 的操作票
+	var unExecuteOperations []*api.Operation
+	for _, op := range operationList {
+		if op != nil && op.OperateResult == enums.OperateResultUnExecute && op.BlockSchemeSelected == 1 {
+			unExecuteOperations = append(unExecuteOperations, op)
+		}
+	}
+	sort.Slice(unExecuteOperations, func(i, j int) bool {
+		return unExecuteOperations[i].BlockOperationSeq < unExecuteOperations[j].BlockOperationSeq
+	})
+
+	// 2. 分离分闸操作和非分闸操作
+	openOperations := make([]*api.Operation, 0)
+	nonOpenOperations := make([]*api.Operation, 0)
+
+	for _, op := range operationList {
+		if op.OperateContent == enums.OperateContentOpen {
+			openOperations = append(openOperations, op)
+		} else {
+			nonOpenOperations = append(nonOpenOperations, op)
+		}
+	}
+
+	// 3. 分别按 TransferBlockNo 升序排序
+	sort.Slice(openOperations, func(i, j int) bool {
+		return openOperations[i].TransferBlockNo < openOperations[j].TransferBlockNo
+	})
+	sort.Slice(nonOpenOperations, func(i, j int) bool {
+		return nonOpenOperations[i].TransferBlockNo < nonOpenOperations[j].TransferBlockNo
+	})
+
+	// 4. 合并，确保不重复（Go 中用 map 去重，对应 Java 的 contains + equals）
+	seen := make(map[uint64]struct{}, len(operationList))
+	combined := make([]*api.Operation, 0, len(operationList))
+
+	for _, op := range openOperations {
+		if _, ok := seen[op.OperationId]; !ok {
+			seen[op.OperationId] = struct{}{}
+			combined = append(combined, op)
+		}
+	}
+	for _, op := range nonOpenOperations {
+		if _, ok := seen[op.OperationId]; !ok {
+			seen[op.OperationId] = struct{}{}
+			combined = append(combined, op)
+		}
+	}
+
+	logger.Infof("获取到已选择操作票数量: %d", len(combined))
+	return combined, nil
 }

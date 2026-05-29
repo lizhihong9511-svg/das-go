@@ -39,7 +39,7 @@ func (r *OperationRepository) GetOperationListByFaultId(ctx context.Context, fau
 	return list, nil
 }
 
-func (r *OperationRepository) UpdateBlockSchemeSelected(ctx context.Context, operations []*api.Operation) error {
+func (r *OperationRepository) UpdateOperationList(ctx context.Context, operations []*api.Operation) error {
 	if len(operations) == 0 {
 		return nil
 	}
