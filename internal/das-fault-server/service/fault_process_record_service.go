@@ -16,7 +16,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/json"
-	"github.com/bytedance/gopkg/util/logger"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
@@ -36,6 +36,7 @@ type FaultProcessRecordService interface {
 	ConfirmScheme(ctx context.Context, list []api.LoadTransferAnalysisDTO) (*bool, error)
 	ExecuteSchemeOne(ctx context.Context, operation api.Operation) (*bool, error)
 	ExecuteScheme(ctx context.Context, faultId string, executeMethod string) (*bool, error)
+	ReleaseFaultInterval(ctx context.Context, faultId string) error
 }
 
 // faultProcessRecordService 业务实现
@@ -343,20 +344,20 @@ func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, fa
 
 	var schemeList []*api.LoadTransferAnalysisDTO
 	if len(transferSchemeKeys) == 0 {
-		logger.Infof("未找到转供方案，faultId: %s", faultId)
+		log.Infof("未找到转供方案，faultId: %s", faultId)
 		return schemeList, nil
 	}
 
 	for _, schemeKey := range transferSchemeKeys {
 		valStr, err := redisClient.Get(ctx, schemeKey).Result()
 		if err != nil {
-			logger.Error("获取Redis数据失败", zap.Error(err))
+			log.Error("获取Redis数据失败", zap.Error(err))
 			continue
 		}
 
 		var dto *api.LoadTransferAnalysisDTO
 		if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
-			logger.Error("解析json数据失败", zap.Error(err))
+			log.Error("解析json数据失败", zap.Error(err))
 			continue
 		}
 		schemeList = append(schemeList, dto)
@@ -575,9 +576,9 @@ func (s *faultProcessRecordService) ExecuteSchemeOne(ctx context.Context, operat
 	redisClient := s.redisClientDB1
 	faRecordKey := fmt.Sprintf("%s:%s", constant.FA_RECORD, faultId)
 	if err := redisClient.HSet(ctx, faRecordKey, "isautos", 1).Err(); err != nil {
-		slog.InfoContext(ctx, "Redis写入isautos失败", "key", faRecordKey, "err", err)
+		log.Infof("Redis写入isautos失败,key: %s,err: %s", faRecordKey, err)
 	}
-	slog.InfoContext(ctx, "方案单步执行", "faultId", faultId, "schemeId", operation.BlockSchemeNo)
+	log.Infof("方案单步执行,faultId: %s, schemeId: %s", faultId, operation.BlockSchemeNo)
 
 	// 构造设备信息
 	switchDTO := graphapi.SwitchDTO{
@@ -589,7 +590,7 @@ func (s *faultProcessRecordService) ExecuteSchemeOne(ctx context.Context, operat
 	if operation.OperateContent == enums.OperateContentClose {
 		value = 1
 	}
-	logger.Infof("faultId: %s, schemeId: %s, value: %d ,switchDTO : %s",
+	log.Infof("faultId: %s, schemeId: %s, value: %d ,switchDTO : %s",
 		faultId, operation.BlockSchemeNo, value, switchDTO.Name)
 
 	// 下发遥控命令
@@ -621,15 +622,15 @@ func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId s
 	}
 
 	if len(operationList) == 0 {
-		logger.Warnf("未找到需要执行的操作票, faultId: %s", faultId)
+		log.Warnf("未找到需要执行的操作票, faultId: %s", faultId)
 		return nil, nil
 	}
-	logger.Infof("获取到待执行操作票数量: %d", len(operationList))
+	log.Infof("获取到待执行操作票数量: %d", len(operationList))
 	operation := operationList[0]
 	operation.OperateResult = enums.OperateResultExecuting
 
 	if err := s.operationRepo.UpdateOperationList(ctx, []*api.Operation{operation}); err != nil {
-		logger.Error("更新操作票状态失败", "faultId", faultId, "operationId", operation.OperationId, "err", err)
+		slog.ErrorContext(ctx, "更新操作票状态失败", "faultId", faultId, "operationId", operation.OperationId, "err", err)
 		return nil, fmt.Errorf("更新操作票状态失败: %w", err)
 	}
 
@@ -643,7 +644,7 @@ func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId s
 	if operation.OperateContent == enums.OperateContentClose {
 		value = 1
 	}
-	logger.Infof("faultId: %s, schemeId: %s, value: %d ,switchDTO : %s",
+	log.Infof("faultId: %s, schemeId: %s, value: %d ,switchDTO : %s",
 		faultId, operation.BlockSchemeNo, value, switchDTO.Name)
 
 	// 下发遥控命令
@@ -652,6 +653,39 @@ func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId s
 	//	return nil, err
 	//}
 	return nil, nil
+}
+
+func (s *faultProcessRecordService) ReleaseFaultInterval(ctx context.Context, faultId string) error {
+	if strings.TrimSpace(faultId) == "" {
+		return errors.New("faultId为空")
+	}
+	redisClient := s.redisClientDB1
+	areaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
+	if err != nil {
+		return fmt.Errorf("获取故障区域信息失败: %w", err)
+	}
+	switchSet, _ := areaInfo["faultAreaAllDEV"]
+	if len(switchSet) == 0 {
+		log.Warnf("未找到故障区域设备,faultId:%s", faultId)
+	} else {
+		// 遍历故障区域设备，从 Redis Hash 中移除
+		for _, sw := range switchSet {
+			if err := redisClient.HDel(ctx, constant.FA_AREA_ALLLSONLINE, sw.ID).Err(); err != nil {
+				log.Infof("删除故障区间设备缓存失败,faultId:%s,deviceId:%s,err:%s", faultId, sw.ID, err)
+			}
+		}
+		// 更新故障记录，标记已解除故障区间
+		faultRecord := map[string]interface{}{
+			"faremovearea": "1",
+		}
+		if err := utils.SetFaultRecordTable(ctx, faultId, faultRecord, redisClient); err != nil {
+			slog.ErrorContext(ctx, "更新故障记录表失败", "faultId", faultId, "err", err)
+		}
+
+		slog.InfoContext(ctx, "解除故障区间", "faultId", faultId)
+	}
+	return nil
+
 }
 
 // ProcessOperationResult 工具类方法：处理操作结果
@@ -728,7 +762,7 @@ func (s *faultProcessRecordService) getOperationTicketSequenceOwn(ctx context.Co
 		return nil, errors.New("faultId为空")
 	}
 
-	logger.Infof("获取操作票序列, faultId: %s", faultId)
+	log.Infof("获取操作票序列, faultId: %s", faultId)
 
 	// 1. 查询该 faultId 下所有未执行且已选择的操作票
 	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
@@ -785,6 +819,6 @@ func (s *faultProcessRecordService) getOperationTicketSequenceOwn(ctx context.Co
 		}
 	}
 
-	logger.Infof("获取到已选择操作票数量: %d", len(combined))
+	log.Infof("获取到已选择操作票数量: %d", len(combined))
 	return combined, nil
 }

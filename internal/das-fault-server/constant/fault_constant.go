@@ -10,6 +10,9 @@ package constant
 const (
 	FA_RECORD = "t_fa_recd:"
 
+	FA_AREA_AREAINFO    = "t_fa_Area_AreaInfo:"
+	FA_AREA_ALLLSONLINE = "t_fa_area_alllsonline"
+
 	FA_PRO_OCCURE    = "FA_PRO_OCCURE"
 	FA_PRO_JUDGE     = "FA_PRO_JUDGE"
 	FA_PRO_INSULATE  = "FA_PRO_INSULATE"

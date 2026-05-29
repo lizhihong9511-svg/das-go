@@ -37,6 +37,7 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 	g.POST("/confirmScheme", faultProcessRecordCtrl.confirmScheme)
 	g.POST("/executeSchemeOne", faultProcessRecordCtrl.executeSchemeOne)
 	g.POST("/executeScheme", faultProcessRecordCtrl.executeScheme)
+	g.POST("/releaseFaultInterval", faultProcessRecordCtrl.releaseFaultInterval)
 
 }
 
@@ -50,6 +51,7 @@ func (c *FaultProcessRecordController) RegisterRoutes(r *gin.Engine) {
 		g.POST("/confirmScheme", c.confirmScheme)
 		g.POST("/executeSchemeOne", c.executeSchemeOne)
 		g.POST("/executeScheme", c.executeScheme)
+		g.POST("/releaseFaultInterval", c.releaseFaultInterval)
 
 	}
 }
@@ -60,7 +62,7 @@ func (c *FaultProcessRecordController) RegisterRoutes(r *gin.Engine) {
 // @Tags        故障处理详细记录
 // @Accept      JSON
 // @Produce     JSON
-// @Param       faultId query string true "故障ID"
+// @Param       faultId query string true "故障Id"
 // @Success     200 {object} response.DasResponse{data=api.FaultMonitorRespDTO}
 // @Router      /faultProcessRecord/queryFaultStageRecord [post]
 func (c *FaultProcessRecordController) queryFaultStageRecord(ctx *gin.Context) {
@@ -86,7 +88,7 @@ func (c *FaultProcessRecordController) queryFaultStageRecord(ctx *gin.Context) {
 // @Tags        故障处理详细记录
 // @Accept      JSON
 // @Produce     JSON
-// @Param       faultId query string true "故障ID"
+// @Param       faultId query string true "故障Id"
 // @Success     200 {object} response.DasResponse{data=[]api.LoadTransferAnalysisDTO}
 // @Router      /faultProcessRecord/loadTransferAnalysis [post]
 func (c *FaultProcessRecordController) loadTransferAnalysis(ctx *gin.Context) {
@@ -111,7 +113,7 @@ func (c *FaultProcessRecordController) loadTransferAnalysis(ctx *gin.Context) {
 // @Tags        故障处理详细记录
 // @Accept      JSON
 // @Produce     JSON
-// @Param       faultId query string true "故障ID"
+// @Param       faultId query string true "故障Id"
 // @Success     200 {object} response.DasResponse{data=[]api.Operation}
 // @Router      /faultProcessRecord/getOperationTicketSequence [post]
 func (c *FaultProcessRecordController) getOperationTicketSequence(ctx *gin.Context) {
@@ -190,7 +192,7 @@ func (c *FaultProcessRecordController) executeSchemeOne(ctx *gin.Context) {
 // @Tags        顺序执行操作票方案
 // @Accept      JSON
 // @Produce     JSON
-// @Param       faultId query string true "故障ID" executeMethod query string true "执行方案"
+// @Param       faultId query string true "故障Id" executeMethod query string true "执行方案"
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/executeScheme [post]
 func (c *FaultProcessRecordController) executeScheme(ctx *gin.Context) {
@@ -209,4 +211,29 @@ func (c *FaultProcessRecordController) executeScheme(ctx *gin.Context) {
 		return
 	}
 	response.WriteDasResponse(ctx, nil, result)
+}
+
+// releaseFaultInterval 解除故障区间
+// @Summary     解除故障区间
+// @Description 解除故障区间
+// @Tags        解除故障区间
+// @Accept      JSON
+// @Produce     JSON
+// @Param       faultId query string true "故障Id"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultProcessRecord/releaseFaultInterval [post]
+func (c *FaultProcessRecordController) releaseFaultInterval(ctx *gin.Context) {
+	var req struct {
+		FaultId string `json:"faultId"`
+	}
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	err := c.faultProcessRecordService.ReleaseFaultInterval(ctx, req.FaultId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, nil)
 }

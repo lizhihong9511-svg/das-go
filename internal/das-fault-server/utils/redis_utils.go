@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -17,7 +18,7 @@ import (
 func RedisDB(dbName string) (*redis.Client, error) {
 	redisMgr := datasource.GetRedisManager()
 	if redisMgr == nil {
-		logger.Error("Redis管理器实例为空")
+		log.Error("Redis管理器实例为空")
 		return nil, fmt.Errorf("redis管理器实例为空")
 	}
 
