@@ -183,22 +183,17 @@ func (s *StorageTask) restartTask(ctx context.Context) error {
 				log.Warn("cron 调度器停止超时，强制继续")
 			}
 		}
-		s.cronScheduler = cron.New(
-			cron.WithSeconds(),
-			cron.WithChain(
-				cron.SkipIfStillRunning(cron.DefaultLogger), // 防止任务重叠执行
-			),
-		)
-	} else {
-		s.cronScheduler = cron.New(
-			cron.WithSeconds(),
-			cron.WithChain(
-				cron.SkipIfStillRunning(cron.DefaultLogger), // 防止任务重叠执行
-			),
-		)
 	}
 
-	// 2. 更新配置
+	// 2. 重新创建 cron 调度器
+	s.cronScheduler = cron.New(
+		cron.WithSeconds(),
+		cron.WithChain(
+			cron.SkipIfStillRunning(cron.DefaultLogger), // 防止任务重叠执行
+		),
+	)
+
+	// 3. 更新配置
 	s.manager.Clear()
 
 	reloadFunc := BuildReloadFunc(ctx, s.redisClient, s.manager)
@@ -206,7 +201,7 @@ func (s *StorageTask) restartTask(ctx context.Context) error {
 		return fmt.Errorf("重新加载配置失败: %w", err)
 	}
 
-	// 3. 根据 enable 决定是否启动任务
+	// 4. 根据 enable 决定是否启动任务
 	if s.config.Enabled {
 		s.initTask(ctx)
 	} else {
@@ -233,8 +228,8 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	// ========================================
 	// 压力测试配置（测试完成后改为 0 即可关闭）
 	// ========================================
-	pressureTestMultiplier := 70               // 数据放大倍数（0=关闭，10=10倍压力）
-	pressureTestTableName := "record_20260529" // 压力测试表名
+	pressureTestMultiplier := 80                                             // 数据放大倍数（0=关闭，10=10倍压力）
+	pressureTestTableName := s.getTableNameFromCache(time.Now().UnixMilli()) // 压力测试表名（动态获取）
 	// ========================================
 
 	// 如果开启了压力测试
@@ -656,11 +651,13 @@ func (s *StorageTask) runPressureTest(ctx context.Context, cfgList map[string]*S
 				continue
 			}
 
-			// 检查质量码
-			if qualityStr, exists := result["quality"]; exists && qualityStr != "" {
-				if quality, err := strconv.Atoi(qualityStr); err == nil && quality != 1 {
-					continue
-				}
+			// 检查质量码（quality == 1 表示数据有效，质量码不存在或不为1时跳过）
+			if qualityStr, exists := result["quality"]; !exists || qualityStr == "" {
+				// 质量码不存在，跳过
+				continue
+			} else if quality, err := strconv.Atoi(qualityStr); err != nil || quality != 1 {
+				// 质量码转换失败或不为1，跳过
+				continue
 			}
 
 			// 解析value

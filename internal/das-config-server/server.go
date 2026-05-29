@@ -10,6 +10,7 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-config-server/config"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs"
+	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
 	"git.utapp.cn/das-go/internal/das-config-server/listener"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
@@ -122,11 +123,16 @@ func initConfigVersionListener(cfg *config.Config) {
 	// 获取服务实例
 	srv := service.NewService()
 
-	// 启动时初始化StorageTask
-	storageCfg := cfg.ScheduledTasks.StorageTask
-	storageTask := listener.InitStorageTaskOnStartup(srv, storageCfg.DatasourceName, storageCfg.RedisName, storageCfg.Enabled)
+	// 启动时初始化StorageTask（受总开关和子开关双重控制）
+	var storageTask *history_task.StorageTask
+	if cfg.ScheduledTasks.Enabled && cfg.ScheduledTasks.StorageTask.Enabled {
+		storageCfg := cfg.ScheduledTasks.StorageTask
+		storageTask = listener.InitStorageTaskOnStartup(srv, storageCfg.DatasourceName, storageCfg.RedisName, storageCfg.Enabled)
+	} else {
+		log.Info("定时任务总开关或 StorageTask 开关已关闭，跳过 StorageTask 初始化")
+	}
 
-	// 创建配置版本监听器
+	// 创建配置版本监听器（始终初始化）
 	configVersionListener := listener.NewConfigVersionListener(
 		srv.ConfigVersionDb0Service(),
 		utils.GlobalCache,

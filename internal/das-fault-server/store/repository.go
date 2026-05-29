@@ -13,7 +13,7 @@ type OperationRepository interface {
 
 	// GetOperationListByFaultId 根据故障ID查询操作票列表
 	GetOperationListByFaultId(ctx context.Context, faultId string) ([]*api.Operation, error)
-	UpdateBlockSchemeSelected(ctx context.Context, operations []*api.Operation) error
+	UpdateOperationList(ctx context.Context, operations []*api.Operation) error
 }
 
 type FaultRecoveryRecordRepository interface {

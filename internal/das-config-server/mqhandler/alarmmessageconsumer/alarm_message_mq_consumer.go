@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -81,11 +82,9 @@ func handleMessage(ctx context.Context, srv srv_interface.Service, pool *utils.S
 		// 使用线程池异步处理（对应Java的SimpleConnectionPool）
 		// 创建AlarmTask包装器，便于在拒绝策略中提取告警信息
 		alarmTask := utils.NewAlarmTask(&alarmMessagePushInfo, func() {
-			// 创建空的gin.Context用于调用需要gin.Context的方法
-			c := &gin.Context{}
-			c.Request = nil
-
-			processAlarmAsync(c, srv, &alarmMessagePushInfo)
+			// 使用context.Background()代替空的gin.Context
+			// 因为异步处理不需要HTTP请求上下文
+			processAlarmAsync(ctx, srv, &alarmMessagePushInfo)
 		})
 
 		// 提交任务到线程池
@@ -96,7 +95,7 @@ func handleMessage(ctx context.Context, srv srv_interface.Service, pool *utils.S
 }
 
 // processAlarmAsync 异步处理告警消息
-func processAlarmAsync(c *gin.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) {
+func processAlarmAsync(ctx context.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) {
 	defer func() {
 		if err := recover(); err != nil {
 			log.Errorf("处理告警消息异常: %v", err)
@@ -104,15 +103,15 @@ func processAlarmAsync(c *gin.Context, srv srv_interface.Service, alarmMessagePu
 	}()
 
 	// 处理告警消息主流程（对应Java: processMessage先执行）
-	processMessage(c, srv, alarmMessagePushInfo)
+	processMessage(ctx, srv, alarmMessagePushInfo)
 
 	// 处理异常数据（停电、过压、低压等）（对应Java: processError后执行）
-	processError(c, srv, alarmMessagePushInfo)
+	processError(ctx, srv, alarmMessagePushInfo)
 }
 
 // processError 处理异常数据（停电、不平衡、过压、低压异常处理）
 // 对应Java: processError
-func processError(c *gin.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) {
+func processError(ctx context.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) {
 	if alarmMessagePushInfo == nil || alarmMessagePushInfo.Data == nil {
 		log.Error("alarm process runnable var exist null")
 		return
@@ -143,7 +142,7 @@ func processError(c *gin.Context, srv srv_interface.Service, alarmMessagePushInf
 		localDateTime := time.UnixMilli(alarmData.Time)
 
 		// 分析台区错误
-		analysisZoneAreaError(c.Request.Context(), srv, TenantID, errorTypeEnum.Label, localDateTime, alarmData.EquipmentMrid, alarmData.RadioAreaMrid, isWarn)
+		analysisZoneAreaError(ctx, srv, TenantID, errorTypeEnum.Label, localDateTime, alarmData.EquipmentMrid, alarmData.RadioAreaMrid, isWarn)
 	}
 }
 
@@ -302,8 +301,8 @@ func getZoneAreaError(ctx context.Context, srv srv_interface.Service, deviceID s
 
 // processMessage 处理告警消息主流程
 // 对应Java: processMessage
-func processMessage(c *gin.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) {
-	alarmData := getAlarmData(c, srv, alarmMessagePushInfo)
+func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) {
+	alarmData := getAlarmData(ctx, srv, alarmMessagePushInfo)
 	if alarmData == nil {
 		return
 	}
@@ -311,7 +310,14 @@ func processMessage(c *gin.Context, srv srv_interface.Service, alarmMessagePushI
 	// 二次转一次
 	equipmentService := srv.EquipmentService()
 	if equipmentService != nil {
-		equipmentList, err := equipmentService.GetChildren(c, alarmData.StationMrid, alarmData.EquipmentMrid)
+		// 创建一个最小的gin.Context用于调用GetChildren
+		// GetChildren内部使用r.db.WithContext(c)，需要gin.Context
+		ginCtx := &gin.Context{}
+		// 创建一个http.Request并附加context
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "", nil)
+		ginCtx.Request = req
+
+		equipmentList, err := equipmentService.GetChildren(ginCtx, alarmData.StationMrid, alarmData.EquipmentMrid)
 		if err == nil && len(equipmentList) > 0 {
 			alarmData.EquipmentMrid = equipmentList[0].Mrid
 			alarmData.EquipmentName = equipmentList[0].Name
@@ -352,7 +358,7 @@ func processMessage(c *gin.Context, srv srv_interface.Service, alarmMessagePushI
 		redisClient, err := redisMgr.GetClient("DB0")
 		if err == nil {
 			settingKey := SysSettingKey + "alarm_mqtt_push"
-			settingMap := utils.HMGetAll(c.Request.Context(), redisClient.Client, settingKey)
+			settingMap := utils.HMGetAll(ctx, redisClient.Client, settingKey)
 			if settingMap == nil || len(settingMap) == 0 {
 				log.Info("告警配置alarm_mqtt_push不存在")
 				return
@@ -394,7 +400,7 @@ func processMessage(c *gin.Context, srv srv_interface.Service, alarmMessagePushI
 
 // getAlarmData 获取并处理告警数据
 // 对应Java: getAlarmData
-func getAlarmData(c *gin.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) *alarm_mq.AlarmData {
+func getAlarmData(ctx context.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) *alarm_mq.AlarmData {
 	alarmData := alarmMessagePushInfo.Data
 
 	if alarmMessagePushInfo == nil || alarmData == nil {
@@ -408,7 +414,7 @@ func getAlarmData(c *gin.Context, srv srv_interface.Service, alarmMessagePushInf
 		redisClient, err := redisMgr.GetClient("DB0")
 		if err == nil {
 			deviceKey := fmt.Sprintf("t_base_equipment:%s", alarmData.EquipmentMrid)
-			deviceMap := utils.HMGetAll(c.Request.Context(), redisClient.Client, deviceKey)
+			deviceMap := utils.HMGetAll(ctx, redisClient.Client, deviceKey)
 			if deviceMap != nil {
 				if name, ok := deviceMap["name"]; ok {
 					alarmData.EquipmentName = fmt.Sprintf("%v", name)

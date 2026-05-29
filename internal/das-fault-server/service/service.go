@@ -47,11 +47,14 @@ func NewService() *Service {
 
 // FaultProcessRecordService 创建故障处理记录服务
 func (s *Service) FaultProcessRecordService() FaultProcessRecordService {
-	return newFaultProcessRecordService(
+	svc, err := newFaultProcessRecordService(
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
-		s.redisClient,
 	)
+	if err != nil {
+		panic("初始化 FaultProcessRecordService 失败: " + err.Error())
+	}
+	return svc
 }
 
 // FaultSimulationRecordService 创建故障模拟记录服务

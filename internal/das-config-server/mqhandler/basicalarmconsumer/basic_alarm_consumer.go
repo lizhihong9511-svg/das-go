@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/gin-gonic/gin"
+	"net/http"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
@@ -174,7 +176,13 @@ func handleBasicMessage(ctx context.Context, srv srv_interface.Service, message 
 		"operation_type": basicAlarm.OperationType,
 	}
 
-	basicAlarmAlready, err := basicAlarmService.GetOne(nil, condition)
+	// 需要创建一个gin.Context来调用GetOne方法
+	// 因为消费者是异步任务，没有HTTP请求上下文
+	ginCtx := &gin.Context{}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "", nil)
+	ginCtx.Request = req
+
+	basicAlarmAlready, err := basicAlarmService.GetOne(ginCtx, condition)
 	if err != nil {
 		log.Errorf("查询未复归告警失败: %v", err)
 		return err
@@ -185,7 +193,7 @@ func handleBasicMessage(ctx context.Context, srv srv_interface.Service, message 
 		basicAlarmAlready.AlarmState = 0
 		basicAlarmAlready.AlarmEndTime = basicAlarm.AlarmTime // 设置告警复归时间
 
-		if _, err := basicAlarmService.Update(nil, basicAlarmAlready); err != nil {
+		if _, err := basicAlarmService.Update(ginCtx, basicAlarmAlready); err != nil {
 			log.Errorf("更新告警复归状态失败: %v", err)
 			return err
 		}
@@ -194,7 +202,7 @@ func handleBasicMessage(ctx context.Context, srv srv_interface.Service, message 
 		// 如果没有未复归告警，设置alarmState=1并保存新告警
 		basicAlarm.AlarmState = 1
 
-		if _, err := basicAlarmService.Save(nil, basicAlarm); err != nil {
+		if _, err := basicAlarmService.Save(ginCtx, basicAlarm); err != nil {
 			log.Errorf("保存新告警失败: %v", err)
 			return err
 		}
