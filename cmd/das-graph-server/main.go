@@ -18,11 +18,14 @@ var (
 	BuildVersion = "unknown"
 )
 
-func main() {
+func init() {
 	log.Infof("**************************************************")
 	log.Infof("发行版本:%s", BuildEnv)
 	log.Infof("构建时间:%s", BuildTime)
 	log.Infof("版本号:%s", BuildVersion)
 	log.Infof("**************************************************")
+}
+func main() {
+
 	das_graph_server.NewApp("das-graph-server").Run()
 }
