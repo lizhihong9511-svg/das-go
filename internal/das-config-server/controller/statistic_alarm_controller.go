@@ -27,6 +27,8 @@ func newStatisticAlarmController(srv srv_interface.StatisticAlarmService) *Stati
 func InstallStatisticAlarmRouter(router *gin.Engine) {
 	g := router.Group("/alarm/statistic")
 	statisticAlarmCtrl := newStatisticAlarmController(service.NewService().StatisticAlarmService())
+	gxjc := router.Group("/config/gxjc/alarm")
+	gxjc.GET("getZoneErrors", statisticAlarmCtrl.GetZoneAreaErrors)
 
 	//告警统计
 	g.GET("/recordStatistic", statisticAlarmCtrl.RecordStatistic)

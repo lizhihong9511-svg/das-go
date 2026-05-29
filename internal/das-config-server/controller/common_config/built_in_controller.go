@@ -26,7 +26,9 @@ func InstallBuiltInRouter(router *gin.Engine) {
 	g2 := router.Group("/config/scada/setType")
 	g2.GET("list", builtInCtrl.SetTypeList)
 	ObjectQuery := router.Group("/config/peiwang/devices/dataquery")
-	ObjectQuery.GET("listPointInfoByDevices", builtInCtrl.ListPointInfoByDevices)
+	ObjectQuery.POST("listPointInfoByDevices", builtInCtrl.ListPointInfoByDevices)
+	bay := router.Group("/config/base/bay")
+	bay.GET("list", builtInCtrl.BayList)
 }
 
 // List godoc
@@ -72,5 +74,22 @@ func (ctrl builtInController) ListPointInfoByDevices(context *gin.Context) {
 }
 
 func (ctrl builtInController) SetTypeList(context *gin.Context) {
+	res, err := ctrl.builtInService.SetTypeList(context)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
 
+func (ctrl builtInController) BayList(context *gin.Context) {
+	stationMrid := context.Query("stationMrid")
+	voltageLevelMrid := context.Query("voltageLevelMrid")
+	name := context.Query("name")
+	res, err := ctrl.builtInService.BayList(context, stationMrid, voltageLevelMrid, name)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
 }

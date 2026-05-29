@@ -38,6 +38,7 @@ func InstallPowerAreaRouter(router *gin.Engine) {
 	g.GET("/treePowerAreaByMrid", powerAreaCtrl.TreePowerAreaByMrid)
 	g2 := router.Group("/config/base/power/grid")
 	g2.GET("/listByRegion", powerAreaCtrl.ListGridByRegion)
+	g2.GET("/list", powerAreaCtrl.GridList)
 	g3 := router.Group("/config/base/power/grid/unit")
 	g3.GET("/list", powerAreaCtrl.ListUnitByGrid)
 }
@@ -137,5 +138,13 @@ func (ctrl PowerAreaController) ListUnitByGrid(context *gin.Context) {
 	stationMrid := context.Query("stationMrid")
 	keyword := context.Query("keyword")
 	res, err := ctrl.powerAreaService.ListUnitByGrid(context, regionMrid, subRegionMrid, stationMrid, keyword)
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl PowerAreaController) GridList(context *gin.Context) {
+	feederMrid := context.Query("feederMrid")
+	powerAreaMrid := context.Query("powerAreaMrid")
+	keyword := context.Query("keyword")
+	res, err := ctrl.powerAreaService.GridList(context, feederMrid, powerAreaMrid, keyword)
 	response.WriteYfkResponse(context, err, res)
 }

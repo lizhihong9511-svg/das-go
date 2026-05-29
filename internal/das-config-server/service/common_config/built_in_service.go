@@ -4,7 +4,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasebay"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseprofessiontype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadasettype"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
@@ -36,6 +38,29 @@ const (
 	T_DT_STATISTICS = "t_dt_statistics:"
 	T_DT_CALC       = "t_dt_calc:"
 )
+
+func (b builtInService) SetTypeList(c *gin.Context) ([]*tscadasettype.TScadaSetType, error) {
+	var list []*tscadasettype.TScadaSetType
+	query := b.srv.Store().GetGORMDB().WithContext(c).Model(&tscadasettype.TScadaSetType{})
+	query.Find(&list)
+	return list, query.Error
+}
+
+func (b builtInService) BayList(c *gin.Context, stationMrid string, voltageLevelMrid string, name string) ([]*tbasebay.TBaseBay, error) {
+	var list []*tbasebay.TBaseBay
+	query := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbasebay.TBaseBay{})
+	if stationMrid != "" {
+		query = query.Where("station_mrid = ?", stationMrid)
+	}
+	if voltageLevelMrid != "" {
+		query = query.Where("voltage_level_mrid = ?", voltageLevelMrid)
+	}
+	if name != "" {
+		query = query.Where("name like ?", "%"+name+"%")
+	}
+	query.Find(&list)
+	return list, query.Error
+}
 
 func (b builtInService) List(c *gin.Context, name string) ([]*tbaseprofessiontype.TBaseProfessionType, error) {
 	var list []*tbaseprofessiontype.TBaseProfessionType
