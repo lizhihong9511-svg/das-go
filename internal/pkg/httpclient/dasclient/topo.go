@@ -3,11 +3,12 @@ package dasclient
 import (
 	"encoding/json"
 	"fmt"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"io"
 	"net/http"
 	"net/url"
 	"time"
+
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
@@ -123,6 +124,26 @@ func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, grap
 	// TODO: 调用 das-graph-server 的 HTTP 接口
 	// 对应 Java: FaultService.queryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId)
 	return nil, errors.New("TODO: QueryLowVoltageSwitchByFaultAreaSwitchId 需要实现对应的 HTTP 调用")
+}
+
+func (c *dasGraphClient) QuerySingleNode(graphId string, propertyMap map[string]string) (*api.NodeDTO, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	return nil, errors.New("TODO: QuerySingleNode 需要实现对应的 HTTP 调用")
+}
+
+func (c *dasGraphClient) SearchFaultAreaSwitchBySwitchId(graphId, switchId string) ([]*api.SwitchDTO, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	return nil, errors.New("TODO: SearchFaultAreaSwitchBySwitchId 需要实现对应的 HTTP 调用")
+}
+
+func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	return nil, errors.New("TODO: SearchFaultDownstreamLinkSwitchById 需要实现对应的 HTTP 调用")
+}
+
+func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId string, switchDTOs []*api.SwitchDTO) (map[string][]*api.SwitchDTO, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	return nil, errors.New("TODO: SearchFaultDownstreamLinkSwitchMapBySwitchDTOList 需要实现对应的 HTTP 调用")
 }
 
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
