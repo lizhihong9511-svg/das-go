@@ -57,7 +57,7 @@ type TTopoGraph struct {
 	// 自动成图标志：1表示自动成图生成
 	AutoFlag *int `gorm:"column:auto_flag;comment:自动成图标志：1表示自动成图生成" json:"autoFlag" valid:"autoFlag"`
 	// 图类型
-	DrawType *string `gorm:"column:draw_type;comment:图类型" json:"drawType" valid:"drawType"`
+	DrawType *string `gorm:"column:draw_Type;comment:图类型" json:"drawType" valid:"drawType"`
 	// 生成模型失败原因
 	ModelFailureReason *string `gorm:"column:model_failure_reason;comment:生成模型失败原因" json:"modelFailureReason" valid:"modelFailureReason"`
 	// 同源id
