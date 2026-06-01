@@ -8,10 +8,20 @@ package constant
  */
 
 const (
-	FA_RECORD = "t_fa_recd:"
+	EQUIPMENT_BK  = "Breaker"
+	EQUIPMENT_LS  = "ACLineSegment"
+	EQUIPMENT_BS  = "BusbarSection"
+	EQUIPMENT_SW  = "LoadBreakSwitch"
+	EQUIPMENT_DC  = "Disconnector"
+	EQUIPMENT_GDC = "GroundDisconnector"
+	EQUIPMENT_PT  = "PowerTransformer"
 
+	FA_TERMINAL_ACTIVE = "iot:device:active:"
+
+	FA_RECORD           = "t_fa_recd:"
 	FA_AREA_AREAINFO    = "t_fa_Area_AreaInfo:"
 	FA_AREA_ALLLSONLINE = "t_fa_area_alllsonline"
+	FA_CONTROL_FAILDEV  = "t_fa_control_faildev:"
 
 	FA_PRO_OCCURE    = "FA_PRO_OCCURE"
 	FA_PRO_JUDGE     = "FA_PRO_JUDGE"

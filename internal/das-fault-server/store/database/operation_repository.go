@@ -52,3 +52,32 @@ func (r *OperationRepository) UpdateOperationList(ctx context.Context, operation
 	}
 	return nil
 }
+
+func (r *OperationRepository) GetMaxOperationVersion(
+	ctx context.Context,
+	faultId string,
+	processType string,
+) (int, error) {
+	var maxVersion int
+
+	err := r.db.WithContext(ctx).
+		Table("operation"). // 表名：对应你的 operation 表
+		Select("MAX(operation_version) as maxVersion").
+		Where("fault_id = ?", faultId).
+		Where("process_type = ?", processType).
+		Where("operate_content != ?", "FAULTPRO").
+		Where("process_type != ?", "FAULT_OVERVIEW").
+		Scan(&maxVersion).Error
+
+	if err != nil {
+		return 0, err
+	}
+	return maxVersion, nil
+}
+
+func (r *OperationRepository) SaveBatch(ctx context.Context, operations []*api.Operation) error {
+	if len(operations) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).CreateInBatches(operations, 100).Error
+}

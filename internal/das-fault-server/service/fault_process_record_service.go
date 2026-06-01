@@ -15,6 +15,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/json"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
@@ -37,19 +38,24 @@ type FaultProcessRecordService interface {
 	ExecuteSchemeOne(ctx context.Context, operation api.Operation) (*bool, error)
 	ExecuteScheme(ctx context.Context, faultId string, executeMethod string) (*bool, error)
 	ReleaseFaultInterval(ctx context.Context, faultId string) error
+	FaultIsolation(ctx context.Context, faultId string) error
 }
 
 // faultProcessRecordService 业务实现
 type faultProcessRecordService struct {
-	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository
-	operationRepo           store.OperationRepository
-	redisClientDB0          *redis.Client
-	redisClientDB1          *redis.Client
+	faultRecoveryStepService FaultRecoveryStepService
+	faultRecoveryRecordRepo  store.FaultRecoveryRecordRepository
+	operationRepo            store.OperationRepository
+	topoService              httpclient.TopoAnalysisService
+	redisClientDB0           *redis.Client
+	redisClientDB1           *redis.Client
 }
 
 func newFaultProcessRecordService(
+	faultRecoveryStepService FaultRecoveryStepService,
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
-	operationRepo store.OperationRepository) (*faultProcessRecordService, error) {
+	operationRepo store.OperationRepository,
+	topoService httpclient.TopoAnalysisService) (*faultProcessRecordService, error) {
 
 	redisDB0, err := utils.RedisDB("DB0")
 	if err != nil {
@@ -61,10 +67,12 @@ func newFaultProcessRecordService(
 		return nil, fmt.Errorf("init redis db1 failed: %w", err)
 	}
 	return &faultProcessRecordService{
-		faultRecoveryRecordRepo: faultRecoveryRecordRepo,
-		operationRepo:           operationRepo,
-		redisClientDB0:          redisDB0,
-		redisClientDB1:          redisDB1,
+		faultRecoveryStepService: faultRecoveryStepService,
+		faultRecoveryRecordRepo:  faultRecoveryRecordRepo,
+		operationRepo:            operationRepo,
+		topoService:              topoService,
+		redisClientDB0:           redisDB0,
+		redisClientDB1:           redisDB1,
 	}, nil
 }
 
@@ -96,13 +104,13 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	// ====================== 故障发生 ======================
 	keyOccur := fmt.Sprintf("%s:%s", constant.FA_PRO_OCCURE, faultId)
 	dataOccur, _ := redisClient.Get(ctx, keyOccur).Result()
-	var faultOccur *api.ItemDTO
+	var faultOccur *api.FaultMonitorItemDTO
 	if dataOccur != "" {
 		faultStage[constant.FAULTOCCURE] = struct{}{}
 	}
 	// todo 处理Redis Key的引号
 	dataOccur = strings.Trim(dataOccur, `"`)
-	faultOccur = &api.ItemDTO{
+	faultOccur = &api.FaultMonitorItemDTO{
 		Time:          utils.TimeToStringWithMS(faultRecoveryRecord.CreateTime),
 		Id:            faultRecoveryRecord.FeederId,
 		Desc:          dataOccur,
@@ -112,14 +120,14 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	// ====================== 故障判定 ======================
 	keyJudge := fmt.Sprintf("%s:%s", constant.FA_PRO_JUDGE, faultId)
 	dataJudge, _ := redisClient.Get(ctx, keyJudge).Result()
-	var faultJudge *api.ItemDTO
+	var faultJudge *api.FaultMonitorItemDTO
 	if dataJudge != "" {
 		faultStage = make(map[string]struct{})
 		faultStage[constant.FAULTJUDGE] = struct{}{}
 	}
 	// todo 处理Redis Key的引号
 	dataJudge = strings.Trim(dataJudge, `"`)
-	faultJudge = &api.ItemDTO{
+	faultJudge = &api.FaultMonitorItemDTO{
 		Time:          utils.TimeToStringWithMS(faultRecoveryRecord.CreateTime),
 		Id:            faultRecoveryRecord.FeederId,
 		Desc:          dataJudge,
@@ -144,7 +152,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		faultStage[constant.DOINSULATE] = struct{}{}
 	}
 
-	isolation := &api.ItemDTO{
+	isolation := &api.FaultMonitorItemDTO{
 		Desc:          shouldWriteIsolationDesc,
 		Id:            faultRecoveryRecord.FeederId,
 		OperateResult: ProcessOperationResult(faultIsolationOperations),
@@ -152,14 +160,14 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	}
 
 	// 子节点
-	var isoChildren []*api.ItemDTO
+	var isoChildren []*api.FaultMonitorItemDTO
 	for _, o := range faultIsolationOperations {
 		isFail := o.OperateResult == enums.OperateResultExecuteFail
 		desc := fmt.Sprintf("%s %s 分闸", utils.TimeToStringWithMS(o.UpdateTime), o.DeviceName)
 		if isFail {
 			desc = fmt.Sprintf("%s %s 分闸遥控失败", utils.TimeToStringWithMS(o.UpdateTime), o.DeviceName)
 		}
-		isoChildren = append(isoChildren, &api.ItemDTO{
+		isoChildren = append(isoChildren, &api.FaultMonitorItemDTO{
 			Id:            o.DeviceId,
 			Desc:          desc,
 			Status:        o.OperateContent.Value(),
@@ -205,23 +213,23 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		faultStage[constant.DOWNRECOVER] = struct{}{}
 	}
 
-	loadShift := &api.ItemDTO{
+	loadShift := &api.FaultMonitorItemDTO{
 		Desc:          shouldWriteLoadShiftDesc,
 		OperateResult: ProcessOperationResult(loadShiftOperations),
 		Time:          ProcessOperationTime(loadShiftOperations),
 	}
 
 	// 拼接上游 + 下游
-	var loadChildren []*api.ItemDTO
+	var loadChildren []*api.FaultMonitorItemDTO
 	if len(faultUpstreamOperations) > 0 {
-		upItem := &api.ItemDTO{
+		upItem := &api.FaultMonitorItemDTO{
 			Desc:          "完成故障上游复电",
 			OperateResult: ProcessOperationResult(faultUpstreamOperations),
 			Time:          ProcessOperationTime(faultUpstreamOperations),
 		}
-		var upChildren []*api.ItemDTO
+		var upChildren []*api.FaultMonitorItemDTO
 		for _, o := range faultUpstreamOperations {
-			upChildren = append(upChildren, &api.ItemDTO{
+			upChildren = append(upChildren, &api.FaultMonitorItemDTO{
 				Id:            o.DeviceId,
 				Desc:          fmt.Sprintf("%s %s 合闸", utils.TimeToStringWithMS(o.UpdateTime), o.DeviceName),
 				Status:        o.OperateContent.Value(),
@@ -233,14 +241,14 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		loadChildren = append(loadChildren, upItem)
 	}
 	if len(faultDownstreamOperations) > 0 {
-		downItem := &api.ItemDTO{
+		downItem := &api.FaultMonitorItemDTO{
 			Desc:          "完成故障下游复电",
 			OperateResult: ProcessOperationResult(faultDownstreamOperations),
 			Time:          ProcessOperationTime(faultDownstreamOperations),
 		}
-		var downChildren []*api.ItemDTO
+		var downChildren []*api.FaultMonitorItemDTO
 		for _, o := range faultDownstreamOperations {
-			downChildren = append(downChildren, &api.ItemDTO{
+			downChildren = append(downChildren, &api.FaultMonitorItemDTO{
 				Id:            o.DeviceId,
 				Desc:          fmt.Sprintf("%s %s 合闸", utils.TimeToStringWithMS(o.UpdateTime), o.DeviceName),
 				Status:        o.OperateContent.Value(),
@@ -265,14 +273,14 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		faultStage[constant.ZIYUEND] = struct{}{}
 	}
 
-	faultRecovery := &api.ItemDTO{
+	faultRecovery := &api.FaultMonitorItemDTO{
 		Desc:          "完成故障恢复",
 		OperateResult: ProcessOperationResult(faultRecoveryOperations),
 		Time:          ProcessOperationTime(faultRecoveryOperations),
 	}
-	var recoveryChildren []*api.ItemDTO
+	var recoveryChildren []*api.FaultMonitorItemDTO
 	for _, o := range faultRecoveryOperations {
-		recoveryChildren = append(recoveryChildren, &api.ItemDTO{
+		recoveryChildren = append(recoveryChildren, &api.FaultMonitorItemDTO{
 			Id:            o.DeviceId,
 			Desc:          fmt.Sprintf("%s %s %s", utils.TimeToStringWithMS(o.UpdateTime), o.OperateContent.Desc(), o.DeviceName),
 			OperateResult: o.OperateResult,
@@ -683,6 +691,232 @@ func (s *faultProcessRecordService) ReleaseFaultInterval(ctx context.Context, fa
 		}
 
 		slog.InfoContext(ctx, "解除故障区间", "faultId", faultId)
+	}
+	return nil
+
+}
+
+func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId string) error {
+
+	if strings.TrimSpace(faultId) == "" {
+		return errors.New("faultId为空")
+	}
+	log.Infof("故障隔离,faultId:%s", faultId)
+
+	i := 0
+	redisClient := s.redisClientDB1
+	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	graphId := faultRecordTable.GraphId
+	faultAreaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
+	if err != nil {
+		slog.ErrorContext(ctx, "获取故障区域信息失败", "faultId", faultId, "err", err)
+	}
+	fstDevSet := faultAreaInfo["FstDev"]
+	faultAreaNodeDTOSet := faultAreaInfo["CriticalDev"]
+	for _, faultAreaNodeDTO := range fstDevSet {
+		// // 获取故障上游开关，只包含断路器
+		faultUpstreamSwitchSet, err := s.topoService.SearchFaultUpstreamBreakerById(graphId, faultAreaNodeDTO.ID)
+		if err != nil {
+			slog.WarnContext(ctx, "调用topo服务,获取故障上游断路器失败", "faultId", faultId, "err", err, "devId", faultAreaNodeDTO.ID)
+			return err
+		}
+		log.Infof("faultId: %s, fstDev: %s, faultUpstreamSwitchSet: %v", faultId, faultAreaNodeDTO.ID, faultUpstreamSwitchSet)
+		// 故障下游  获取馈线上所有联络开关
+		faultDownstreamSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, faultAreaNodeDTO.ID)
+		if err != nil {
+			slog.WarnContext(ctx, "调用topo服务,获取故障下游设备失败", "faultId", faultId, "err", err, "devId", faultAreaNodeDTO.ID)
+			return err
+		}
+		// 获取故障下游各个分支的联络开关
+		branchContactSwitchSet := make(map[string][]*graphapi.SwitchDTO)
+		for _, criticalDev := range faultAreaNodeDTOSet {
+			if criticalDev.ID != faultAreaNodeDTO.ID &&
+				utils.ContainsByFunc(faultDownstreamSet, func(item *graphapi.SwitchDTO) bool {
+					return item.ID == criticalDev.ID
+				}) {
+				branchLinkSwitchSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, criticalDev.ID)
+				if err != nil {
+					slog.WarnContext(ctx, "调用topo服务,获取故障下游设备失败", "faultId", faultId, "err", err, "devId", criticalDev.ID)
+					return err
+				}
+				if len(branchLinkSwitchSet) > 0 {
+					branchContactSwitchSet[criticalDev.ID] = branchLinkSwitchSet
+				}
+			}
+		}
+		// 记录不同隔离方案对应的不同转供路径
+		idPropertyMap, err := s.topoService.QueryBreakerByGraphId(graphId)
+		if err != nil {
+			slog.WarnContext(ctx, "调用topo服务,获取故障隔离方案失败", "faultId", faultId, "err", err)
+			return err
+		}
+
+		// 构造故障区域开关列表
+		faultAreaDevSet := faultAreaInfo["faultAreaDEV"]
+		faultAreaSwitchSet := make([]*graphapi.SwitchDTO, 0, len(faultAreaDevSet))
+		for _, faultAreaDev := range faultAreaDevSet {
+			faultAreaSwitchSet = append(faultAreaSwitchSet, faultAreaDev)
+		}
+
+		// 调用故障隔离处理
+		switchVOSet := make([]*api.SwitchVO, 0)
+		if err := s.faultRecoveryStepService.DealFaultIsolation(ctx, faultAreaSwitchSet, idPropertyMap, switchVOSet,
+			faultId, graphId, faultRecordTable.FeederId); err != nil {
+			slog.ErrorContext(ctx, "执行故障隔离处理失败", "faultId", faultId, "error", err)
+			continue
+		}
+
+		//  提取隔离开关列表
+		allIsolation := make([]*graphapi.SwitchDTO, 0, len(switchVOSet))
+		for _, switchVO := range switchVOSet {
+			allIsolation = append(allIsolation, switchVO.SwitchDTO)
+		}
+
+		// 遍历所有隔离开关，构造隔离方案 FaultMonitorItemDTO
+		allSwitches := make([]*graphapi.SwitchDTO, len(allIsolation))
+		copy(allSwitches, allIsolation)
+
+		for _, switchDTO := range allSwitches {
+			branchSwitches := make(map[string][]*graphapi.SwitchDTO, len(branchContactSwitchSet))
+			for k, v := range branchContactSwitchSet {
+				copied := make([]*graphapi.SwitchDTO, len(v))
+				copy(copied, v)
+				branchSwitches[k] = copied
+			}
+
+			// 若当前开关本身就是联络开关，则跳过（Java 中直接 return，即 continue）
+			if utils.ContainsByFunc(faultDownstreamSet, func(item *graphapi.SwitchDTO) bool {
+				return item.ID == switchDTO.ID
+			}) {
+				continue
+			}
+
+			// 以下两个对象创建后未使用，
+			//_ = &IsolationAndLoadShiftDTO{}
+			//if len(faultUpstreamSwitchSet) > 0 {
+			//	_ = faultUpstreamSwitchSet[len(faultUpstreamSwitchSet)-1]
+			//}
+			//_ = &IsolationAndLoadShiftDTO{}
+
+			// 查询当前开关的故障区域
+			faultAreaSet, err := s.topoService.SearchFaultAreaSwitchBySwitchId(graphId, switchDTO.ID)
+			if err != nil {
+				slog.WarnContext(ctx, "查询故障区域开关失败",
+					slog.String("deviceId", switchDTO.ID), slog.Any("error", err))
+				continue
+			}
+
+			// 当前区域与联络开关的交集
+			// 1. 求交集
+			intersectionSwitchSet := utils.IntersectByFunc(
+				faultAreaSet,
+				faultDownstreamSet,
+				func(a, b *graphapi.SwitchDTO) bool {
+					return a.ID == b.ID // 按ID判断相等
+				},
+			)
+
+			// 当前拒动分支的联络开关，并去除交集
+			nowLinkSwitchSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, switchDTO.ID)
+			if err != nil {
+				slog.WarnContext(ctx, "查询拒动分支联络开关失败",
+					slog.String("deviceId", switchDTO.ID), slog.Any("error", err))
+				continue
+			}
+
+			// 3. 移除交集
+			finalSwitchSet := utils.RemoveAllByFunc(nowLinkSwitchSet, intersectionSwitchSet,
+				func(a, b *graphapi.SwitchDTO) bool {
+					return a.ID == b.ID
+				},
+			)
+
+			removeDuplicateSwitches(branchSwitches, finalSwitchSet)
+			// 去除重复联络开关
+
+			if len(branchSwitches[switchDTO.ID]) > 0 {
+				branchSwitches[switchDTO.ID] = utils.RemoveAllByFunc(branchSwitches[switchDTO.ID], intersectionSwitchSet, func(a, b *graphapi.SwitchDTO) bool {
+					return a.ID == b.ID
+				})
+			}
+
+			// 整合当前隔离方案需要操作的开关（Set 去重）
+			allSwitchSet := make(map[string]*graphapi.SwitchDTO, len(faultAreaNodeDTOSet)+len(faultAreaSet))
+			for _, s := range faultAreaNodeDTOSet {
+				allSwitchSet[s.ID] = s
+			}
+			for _, s := range faultAreaSet {
+				allSwitchSet[s.ID] = s
+			}
+
+			filteredSwitch := make([]graphapi.SwitchDTO, 0, len(allSwitchSet))
+			for _, s := range allSwitchSet {
+				if s.ID == faultAreaNodeDTO.ID || s.ID == switchDTO.ID ||
+					utils.ContainsByFunc(faultDownstreamSet, func(item *graphapi.SwitchDTO) bool {
+						return item.ID == s.ID
+					}) {
+					continue
+				}
+				filteredSwitch = append(filteredSwitch, *s)
+			}
+
+			// 查询剩余开关的下游联络开关映射并合并
+			if len(filteredSwitch) > 0 {
+				switchDTOListMap, err := s.topoService.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId, filteredSwitch)
+				if err != nil {
+					slog.WarnContext(ctx, "查询下游联络开关映射失败", "faultId", faultId, slog.Any("error", err))
+				} else {
+					for k, v := range switchDTOListMap {
+						branchSwitches[k.ID] = v
+					}
+				}
+			}
+
+			ids := make([]string, 0, len(filteredSwitch))
+			for _, s := range filteredSwitch {
+				ids = append(ids, s.ID)
+			}
+
+			// 构造闭锁/分闸子步骤
+			testValue := make([]*api.SimulationRespItemDTO, 0, len(filteredSwitch))
+			for _, s := range filteredSwitch {
+				if s.IsOpen {
+					continue
+				}
+				child := &api.SimulationRespItemDTO{
+					ID:     s.ID,
+					Desc:   s.Name + enums.OperateContentOpen.Desc(),
+					Status: enums.OperateContentOpen.Value(),
+				}
+				testValue = append(testValue, &api.SimulationRespItemDTO{
+					ID:       s.ID,
+					Desc:     s.Name + enums.OperateContentShut.Desc(),
+					Status:   enums.OperateContentShut.Value(),
+					Children: []*api.SimulationRespItemDTO{child},
+				})
+			}
+
+			var itemID = ""
+			if switchDTO.ID != faultAreaNodeDTO.ID {
+				itemID = switchDTO.ID
+			}
+			desc := "完成故障区域隔离"
+			if switchDTO.ID != faultAreaNodeDTO.ID {
+				desc += "(" + switchDTO.Name + "遥控失败)"
+			}
+			j := i
+			i++
+			_ = &api.SimulationRespItemDTO{
+				ID:           itemID,
+				Desc:         desc,
+				Number:       j,
+				FaultAreaIDs: ids,
+				Children:     testValue,
+			}
+
+			slog.InfoContext(ctx, "故障隔离完成", slog.String("faultId", faultId))
+
+		}
 	}
 	return nil
 

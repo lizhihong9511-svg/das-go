@@ -91,9 +91,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	}
 
 	// 整合故障上游的提示信息（过流信号和跳闸信号）
-	faultUpstreamSwitchItemDTOList := make([]*api.SimulationItemDTO, 0, len(faultUpstreamSwitchList))
+	faultUpstreamSwitchItemDTOList := make([]*api.SimulationRespItemDTO, 0, len(faultUpstreamSwitchList))
 	for _, s := range faultUpstreamSwitchList {
-		faultUpstreamSwitchItemDTOList = append(faultUpstreamSwitchItemDTOList, &api.SimulationItemDTO{
+		faultUpstreamSwitchItemDTOList = append(faultUpstreamSwitchItemDTOList, &api.SimulationRespItemDTO{
 			ID:   s.ID,
 			Desc: s.Name + "保护动作",
 		})
@@ -101,7 +101,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	if len(faultUpstreamSwitchList) > 0 {
 		brokenSwitchDTO := tripSwitchDTO
 		brokenSwitchDTO.IsOpen = true
-		faultUpstreamSwitchItemDTOList = append(faultUpstreamSwitchItemDTOList, &api.SimulationItemDTO{
+		faultUpstreamSwitchItemDTOList = append(faultUpstreamSwitchItemDTOList, &api.SimulationRespItemDTO{
 			ID:     brokenSwitchDTO.ID,
 			Desc:   brokenSwitchDTO.Name + "跳闸",
 			Status: int(enums.OperateContentOpen),
@@ -132,11 +132,11 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	}
 
 	// 故障发生阶段信息
-	faultOccur := &api.SimulationItemDTO{
+	faultOccur := &api.SimulationRespItemDTO{
 		ID:           faultAreaNodeDTO.ID,
 		Desc:         "故障区域判定为：" + desc,
 		Children:     faultUpstreamSwitchItemDTOList,
-		FaultAreaIds: faultAreaIds,
+		FaultAreaIDs: faultAreaIds,
 	}
 
 	// 获取馈线上所有联络开关
@@ -213,16 +213,16 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 		}
 
 		if len(allSwitchSet) > 0 {
-			allSwitchList := make([]*graphapi.SwitchDTO, 0, len(allSwitchSet))
+			allSwitchList := make([]graphapi.SwitchDTO, 0, len(allSwitchSet))
 			for _, s := range allSwitchSet {
-				allSwitchList = append(allSwitchList, s)
+				allSwitchList = append(allSwitchList, *s)
 			}
 			switchDTOListMap, err := s.topoService.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId, allSwitchList)
 			if err != nil {
 				log.Warnf("查询下游联络开关映射失败: %v", err)
 			} else {
 				for k, v := range switchDTOListMap {
-					branchSwitches[k] = v
+					branchSwitches[k.ID] = v
 				}
 			}
 		}
@@ -238,24 +238,24 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 		for id := range allSwitchSet {
 			ids = append(ids, id)
 		}
-		testValue := make([]*api.SimulationItemDTO, 0)
+		testValue := make([]*api.SimulationRespItemDTO, 0)
 		for _, s := range allSwitchSet {
 			if !s.IsOpen {
-				testValue = append(testValue, &api.SimulationItemDTO{
+				testValue = append(testValue, &api.SimulationRespItemDTO{
 					ID:     s.ID,
 					Desc:   s.Name + "闭锁",
 					Status: int(enums.OperateContentShut),
-					Children: []*api.SimulationItemDTO{
+					Children: []*api.SimulationRespItemDTO{
 						{ID: s.ID, Desc: s.Name + "分闸", Status: int(enums.OperateContentOpen)},
 					},
 				})
 			}
 		}
 
-		build := &api.SimulationItemDTO{
+		build := &api.SimulationRespItemDTO{
 			Desc:         "完成故障区域隔离" + ternary(switchDTO.ID == faultAreaNodeDTO.ID, "", "("+switchDTO.Name+"遥控失败)"),
 			ID:           ternary(switchDTO.ID == faultAreaNodeDTO.ID, "", switchDTO.ID),
-			FaultAreaIds: ids,
+			FaultAreaIDs: ids,
 			Children:     testValue,
 		}
 
@@ -272,46 +272,46 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 		current := make([]*graphapi.SwitchDTO, 0)
 		getCombinations(nonNullValues, 0, current, &combinations)
 
-		allLoadShift := make([]*api.SimulationItemDTO, 0)
+		allLoadShift := make([]*api.SimulationRespItemDTO, 0)
 		for _, switchList := range combinations {
-			loadShiftPath := &api.SimulationItemDTO{Desc: "完成负荷转供", Children: make([]*api.SimulationItemDTO, 0)}
-			faultupstreamLinkSwitchItemDTO := &api.SimulationItemDTO{Desc: "完成故障上游复电", Children: make([]*api.SimulationItemDTO, 0)}
-			faultdownstreamLinkSwitchItemDTO := &api.SimulationItemDTO{Desc: "完成故障下游复电", Children: make([]*api.SimulationItemDTO, 0)}
+			loadShiftPath := &api.SimulationRespItemDTO{Desc: "完成负荷转供", Children: make([]*api.SimulationRespItemDTO, 0)}
+			faultupstreamLinkSwitchItemDTO := &api.SimulationRespItemDTO{Desc: "完成故障上游复电", Children: make([]*api.SimulationRespItemDTO, 0)}
+			faultdownstreamLinkSwitchItemDTO := &api.SimulationRespItemDTO{Desc: "完成故障下游复电", Children: make([]*api.SimulationRespItemDTO, 0)}
 
-			faultupstreamLinkSwitchItemDTOlist := []*api.SimulationItemDTO{
+			faultupstreamLinkSwitchItemDTOlist := []*api.SimulationRespItemDTO{
 				{
 					ID:     tripSwitchDTONow.ID,
 					Desc:   tripSwitchDTONow.Name + "闭锁",
 					Status: int(enums.OperateContentShut),
-					Children: []*api.SimulationItemDTO{
+					Children: []*api.SimulationRespItemDTO{
 						{ID: tripSwitchDTONow.ID, Desc: tripSwitchDTONow.Name + "合闸", Status: int(enums.OperateContentClose)},
 					},
 				},
 			}
 			faultupstreamLinkSwitchItemDTO.Children = faultupstreamLinkSwitchItemDTOlist
 
-			faultDownstreamLinkSwitchItemDTO := make([]*api.SimulationItemDTO, 0)
+			faultDownstreamLinkSwitchItemDTO := make([]*api.SimulationRespItemDTO, 0)
 			if len(switchList) > 0 {
 				for _, s := range switchList {
-					faultDownstreamLinkSwitchItemDTO = append(faultDownstreamLinkSwitchItemDTO, &api.SimulationItemDTO{
+					faultDownstreamLinkSwitchItemDTO = append(faultDownstreamLinkSwitchItemDTO, &api.SimulationRespItemDTO{
 						ID:     s.ID,
 						Desc:   s.Name + "闭锁",
 						Status: int(enums.OperateContentShut),
-						Children: []*api.SimulationItemDTO{
+						Children: []*api.SimulationRespItemDTO{
 							{ID: s.ID, Desc: s.Name + "合闸", Status: int(enums.OperateContentClose)},
 						},
 					})
 				}
 				faultdownstreamLinkSwitchItemDTO.Children = faultDownstreamLinkSwitchItemDTO
 
-				faultallstreamLinkSwitchItemDTOlist := make([]*api.SimulationItemDTO, 0)
+				faultallstreamLinkSwitchItemDTOlist := make([]*api.SimulationRespItemDTO, 0)
 				if deviceId != tripSwitchDTONow.ID {
 					faultallstreamLinkSwitchItemDTOlist = append(faultallstreamLinkSwitchItemDTOlist, faultupstreamLinkSwitchItemDTO)
 				}
 				faultallstreamLinkSwitchItemDTOlist = append(faultallstreamLinkSwitchItemDTOlist, faultdownstreamLinkSwitchItemDTO)
 				loadShiftPath.Children = faultallstreamLinkSwitchItemDTOlist
 			} else {
-				faultallstreamLinkSwitchItemDTOlist := make([]*api.SimulationItemDTO, 0)
+				faultallstreamLinkSwitchItemDTOlist := make([]*api.SimulationRespItemDTO, 0)
 				if deviceId != tripSwitchDTONow.ID {
 					faultallstreamLinkSwitchItemDTOlist = append(faultallstreamLinkSwitchItemDTOlist, faultupstreamLinkSwitchItemDTO)
 				}
@@ -338,11 +338,11 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	if err != nil {
 		log.Warnf("查询低压开关失败: %v", err)
 	}
-	lowVoltageSwitch := &api.SimulationItemDTO{}
+	lowVoltageSwitch := &api.SimulationRespItemDTO{}
 	if len(lowVoltageSwitches) > 0 {
-		children := make([]*api.SimulationItemDTO, 0, len(lowVoltageSwitches))
+		children := make([]*api.SimulationRespItemDTO, 0, len(lowVoltageSwitches))
 		for _, n := range lowVoltageSwitches {
-			children = append(children, &api.SimulationItemDTO{ID: n.ID, Desc: n.Name})
+			children = append(children, &api.SimulationRespItemDTO{ID: n.ID, Desc: n.Name})
 		}
 		lowVoltageSwitch.Children = children
 	}

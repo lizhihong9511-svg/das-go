@@ -43,8 +43,14 @@ type EquipmentService interface {
 	QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformerDTO, error)
 	ImportEquipment(data *api.ImportEquipmentDto) error
 	ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType *string) (*api.BaseEquipmentSmalltypeDto, error)
+	ListVo(mrid string) (*api.EquipmentPageVO, error)
 }
 
 type BaseRadioAreaService interface {
 	List(req *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error)
+}
+
+// FeederService 馈线服务
+type FeederService interface {
+	GetFeeder(mrid string) (*api.TBaseFeeder, error)
 }

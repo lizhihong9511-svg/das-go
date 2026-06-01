@@ -23,11 +23,12 @@ func SetGlobalRedisClient(cli *redis.Redis) {
 }
 
 type Service struct {
-	store           store.Factory
-	mqClient        *rocketmqclient.Client // 消息队列客户端
-	redisClient     *redis.Redis           // Redis客户端
-	topoClient      httpclient.DasGraphClient
-	equipmentClient httpclient.YfkHttpClient
+	faultRecoveryStepService FaultRecoveryStepService
+	store                    store.Factory
+	mqClient                 *rocketmqclient.Client // 消息队列客户端
+	redisClient              *redis.Redis           // Redis客户端
+	topoClient               httpclient.DasGraphClient
+	equipmentClient          httpclient.YfkHttpClient
 	// 需要的依赖可以继续添加
 	// ...
 }
@@ -48,8 +49,10 @@ func NewService() *Service {
 // FaultProcessRecordService 创建故障处理记录服务
 func (s *Service) FaultProcessRecordService() FaultProcessRecordService {
 	svc, err := newFaultProcessRecordService(
+		s.faultRecoveryStepService,
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
+		s.topoClient.TopoAnalysisService(),
 	)
 	if err != nil {
 		panic("初始化 FaultProcessRecordService 失败: " + err.Error())
