@@ -92,12 +92,12 @@ func (ctrl RegionController) Update(context *gin.Context) {
 // @Success      200 {object} "删除成功"
 // @Router       /config/base/region/delete [delete]
 func (ctrl RegionController) Delete(context *gin.Context) {
-	mrid := context.Query("mrid")
-	if mrid == "" {
+	id := context.Query("id")
+	if id == "" {
 		core.WriteResponse(context, errors.WithCode(code.ErrValidation, "mrid不能为空"), nil)
 		return
 	}
-	res, err := ctrl.regionService.Delete(context, mrid)
+	res, err := ctrl.regionService.Delete(context, id)
 	if err != nil {
 		core.WriteResponse(context, errors.WithCode(code.ErrDatabase, err.Error()), nil)
 		return
