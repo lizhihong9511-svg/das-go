@@ -76,6 +76,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallRingAlarmRouter(g)
 	controller.InstallIntelligentAlarmRuleRouter(g)
 	controller.InstallStatisticAlarmRouter(g)
+	controller.InstallEquipmentImportRouter(g)
 	// 通用查询服务路由
 	dataquery.InstallRealtimeDataQueryRouter(g)
 	dataquery.InstallStatisticsRouter(g)

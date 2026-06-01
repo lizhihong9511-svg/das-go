@@ -2,6 +2,7 @@ package utils
 
 import (
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 
@@ -183,4 +184,16 @@ func GenerateSnowflakeID() int64 {
 		return time.Now().UnixMilli()
 	}
 	return id
+}
+
+// GenerateSnowflakeIDStr 生成雪花ID字符串（线程安全）
+// 对应Java: IDGenerator.nextId()
+func GenerateSnowflakeIDStr() string {
+	id, err := globalSnowflakeGenerator.NextID()
+	if err != nil {
+		// 如果生成失败，使用时间戳作为备用方案
+		log.Errorf("生成雪花ID失败: %v，使用时间戳作为备用方案", err)
+		return strconv.FormatInt(time.Now().UnixMilli(), 10)
+	}
+	return strconv.FormatInt(id, 10)
 }

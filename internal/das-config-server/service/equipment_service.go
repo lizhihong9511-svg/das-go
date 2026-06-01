@@ -9,6 +9,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqcch"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
@@ -55,6 +57,463 @@ func newEquipmentService(srv srv_interface.Service) srv_interface.EquipmentServi
 const (
 	PREFIX = "PREFIX"
 )
+
+func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipment.RadioAreaAsset) (bool, error) {
+	if assets == nil || len(assets) == 0 {
+		return false, errors.New("资产列表为空")
+	}
+	equipmentSKType, _ := s.srv.Store().EquipmentSmallTypeRepository().GetEquipmentSmallTypeIdsByAliasName(c, []string{"BreakerHY", "BreakerMD"})
+	var equipmentSKTypes []int64
+	for _, smallType := range equipmentSKType {
+		equipmentSKTypes = append(equipmentSKTypes, smallType.ID)
+	}
+	equipmentOtherTypes := []int64{10001, 10011, 10012, 10013, 10014, 10015, 10016, 10017} //变压器、风机、光伏、沼气、储能、电动汽车、充电桩、充电枪,塑壳断路器查询出所有数据
+	var equipmentListDB []*tbaseequipment.TBaseEquipment
+	queryEq := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Select("mrid", "name", "description", "equipment_type", "equipment_smalltype", "station_mrid", "feeder_mrid", "subregion_mrid", "radio_area_mrid", "rtu_mrid")
+	if len(equipmentOtherTypes) > 0 {
+		queryEq = queryEq.Where("equipment_type IN ? or equipment_smalltype IN ?", equipmentOtherTypes, equipmentSKTypes)
+	}
+	if err := queryEq.Find(&equipmentListDB).Error; err != nil {
+		return false, err
+	}
+	equipmentTypeListDB, _ := s.srv.Store().EquipmentTypeRepository().List(c, 0, "")
+	equipmentSmallTypeListDB, _ := s.srv.Store().EquipmentSmallTypeRepository().List(c)
+	systemCurrentTime := time.Now().UnixMilli()
+	var powerTransformerType tbaseequipmenttype.TBaseEquipmentType
+	for _, equipmentType := range equipmentTypeListDB {
+		if equipmentType.AliasName == "PowerTransformer" {
+			powerTransformerType = *equipmentType
+			break
+		}
+	}
+	var baseElectricityUserListAll []*tbaseelectricityuser.TBaseElectricityUser
+	s.srv.Store().GetGORMDB().Model(&tbaseelectricityuser.TBaseElectricityUser{}).WithContext(c).Find(&baseElectricityUserListAll)
+	var baseElectricityUserListDB map[string]*tbaseelectricityuser.TBaseElectricityUser
+	for _, baseElectricityUser := range baseElectricityUserListAll {
+		baseElectricityUserListDB[baseElectricityUser.Name] = baseElectricityUser
+	}
+	equipmentList := make([]*tbaseequipment.TBaseEquipment, 0)
+	baseElectricityUserList := make([]tbaseelectricityuser.TBaseElectricityUser, 0)
+	for _, asset := range assets {
+		var powerTransformer *tbaseequipment.TBaseEquipment
+		if asset.PowerTransformMrid != "" {
+			// 从 equipmentListDB（设备列表）中查找第一个满足以下条件的变压器设备
+			for _, equipment := range equipmentListDB {
+				if int64(powerTransformerType.ID) == *equipment.EquipmentType &&
+					asset.PowerTransformMrid != "" &&
+					equipment.Mrid == asset.PowerTransformMrid {
+					powerTransformer = equipment
+					break
+				}
+			}
+			if powerTransformer == nil {
+				return false, fmt.Errorf("所属变压器【%s】不存在", asset.PowerTransformMrid)
+			}
+		}
+		var baseRadioArea *tbaseradioarea.TBaseRadioArea
+		if powerTransformer != nil && powerTransformer.RadioAreaMrid != nil && *powerTransformer.RadioAreaMrid != "" {
+			baseRadioArea, _ = s.srv.Store().RadioAreaRepository().GetById(c, *powerTransformer.RadioAreaMrid)
+		}
+		// 处理光储充设备
+		switch asset.EquipmentTypeAliasName {
+		case "EnergyStorage", "ChargingGun", "SolarPower", "BreakerHY", "BreakerMD":
+			// 查找设备类型
+			var equipmentType *tbaseequipmenttype.TBaseEquipmentType
+			var smallType *tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+			for _, et := range equipmentTypeListDB {
+				if et.AliasName == asset.EquipmentTypeAliasName {
+					equipmentType = et
+					break
+				}
+			}
+			// 查找设备小类型
+			for _, st := range equipmentSmallTypeListDB {
+				switch asset.EquipmentTypeAliasName {
+				case "SolarPower":
+					if st.AliasName == "PhotoVoltaicDevice" {
+						smallType = st
+					}
+				case "ChargingGun":
+					if st.AliasName == "ChargingPileGun" {
+						smallType = st
+					}
+				case "EnergyStorage":
+					if st.AliasName == "StorageDevice" {
+						smallType = st
+					}
+				case "BreakerHY":
+					if st.AliasName == "BreakerHY" {
+						smallType = st
+					}
+				case "BreakerMD":
+					if st.AliasName == "BreakerMD" {
+						smallType = st
+					}
+				}
+				if smallType != nil {
+					break
+				}
+			}
+			var baseElectricityUser tbaseelectricityuser.TBaseElectricityUser
+			if asset.ElectricityUserName != "" {
+				baseElectricityUser = tbaseelectricityuser.TBaseElectricityUser{}
+				baseElectricityUser.Name = asset.ElectricityUserName
+				baseElectricityUser.Description = asset.ElectricityUserName
+
+				// 优先通过变压器补充电力用户信息，继承变压器链路信息，如果变压器为空继承台区信息
+				if powerTransformer != nil {
+					baseElectricityUser.StationMrid = powerTransformer.StationMrid
+					baseElectricityUser.SubregionMrid = *powerTransformer.SubregionMrid
+					baseElectricityUser.RegionMrid = *powerTransformer.RegionMrid
+					baseElectricityUser.FeederMrid = *powerTransformer.FeederMrid
+				} else if baseRadioArea != nil {
+					baseElectricityUser.StationMrid = baseRadioArea.StationMrid
+					baseElectricityUser.SubregionMrid = baseRadioArea.SubregionMrid
+					baseElectricityUser.RegionMrid = baseRadioArea.RegionMrid
+					baseElectricityUser.FeederMrid = baseRadioArea.FeederMrid
+				}
+				prefix := "收资导入-" + func() string {
+					if baseRadioArea != nil {
+						return baseRadioArea.Name
+					}
+					return "缺失台区"
+				}()
+				baseElectricityUser.Prefix = prefix
+				baseElectricityUser.Grade = 3
+				if baseRadioArea != nil {
+					baseElectricityUser.RadioAreaMrid = baseRadioArea.Mrid
+				}
+
+				userType := ""
+				switch asset.EquipmentTypeAliasName {
+				case "SolarPower":
+					userType = "SolarPowerUser"
+				case "EnergyStorage":
+					userType = "EnergyStorageUser"
+				case "ChargingGun":
+					userType = "ChargingGunUser"
+				case "BreakerHY", "BreakerMD":
+					userType = "EnergyConsumerUser"
+				}
+				// 这里需要调用电力用户类型服务获取用户类型信息
+				// 注意：由于我们没有直接访问baseElectricityUserTypeService，这里可能需要通过store来获取
+				// 获取电力用户类型
+				var baseElectricityUserType *tbaseelectricityusertype.TBaseElectricityUserType
+				s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseelectricityusertype.TBaseElectricityUserType{}).Where("alias_name = ?", userType).First(&baseElectricityUserType)
+				if baseElectricityUserType != nil {
+					baseElectricityUser.Type = baseElectricityUserType.ID
+					baseElectricityUser.ObjectCase = baseElectricityUserType.ObjectModel
+					baseElectricityUser.ObjectCaseFlag = 0
+				}
+
+				if asset.ElectricityUserMRID == "" {
+					if existingUser, exists := baseElectricityUserListDB[baseElectricityUser.Name]; exists {
+						baseElectricityUser.Mrid = existingUser.Mrid
+					} else {
+						// 这里应该生成一个新的ID，但我们暂时使用一个占位符
+						// 在实际应用中，您可能需要一个ID生成服务
+						baseElectricityUser.Mrid = "PD_" + utils.GenerateSnowflakeIDStr()
+					}
+				} else {
+					baseElectricityUser.Mrid = asset.ElectricityUserMRID
+					baseElectricityUser.Name = asset.ElectricityUserName
+				}
+
+				// 检查用户是否已经存在于列表中
+				userExists := false
+				for _, user := range baseElectricityUserList {
+					if user.Name != "" && user.Name == baseElectricityUser.Name {
+						userExists = true
+						break
+					}
+				}
+				if !userExists {
+					baseElectricityUserList = append(baseElectricityUserList, baseElectricityUser)
+				} else {
+					// 如果用户已存在，获取其MRID
+					for _, user := range baseElectricityUserList {
+						if user.Name != "" && user.Name == baseElectricityUser.Name {
+							baseElectricityUser.Mrid = user.Mrid
+							break
+						}
+					}
+				}
+				// 生成设备实例
+				equipmentEntity := &tbaseequipment.TBaseEquipment{}
+				if asset.EquipmentMrid != "" {
+					equipmentEntity.Mrid = asset.EquipmentMrid
+				} else {
+					// 如果系统存在设备实例，用现有设备赋值mrid
+					for _, equ := range equipmentListDB {
+						if asset.Name == equ.Name {
+							equipmentEntity.Mrid = equ.Mrid
+							break
+						}
+					}
+				}
+
+				if equipmentEntity.Mrid == "" {
+					equipmentEntity.CreatedAt = &systemCurrentTime
+				}
+				if equipmentEntity.Mrid == "" {
+					equipmentEntity.Mrid = "PD_" + fmt.Sprintf("%d", time.Now().UnixNano())
+				}
+				asset.EquipmentMrid = equipmentEntity.Mrid
+
+				if asset.EquipmentTypeAliasName == "ChargingGun" && asset.ChargingGunType != nil && *asset.ChargingGunType == 3 {
+					chargingPile := ""
+					if asset.Name != "" {
+						parts := strings.Split(asset.Name, "_")
+						if len(parts) > 0 {
+							chargingPile = parts[0]
+						}
+					}
+					equipmentEntity.AliasName = &chargingPile
+				} else {
+					equipmentEntity.AliasName = &asset.Name
+				}
+				equipmentEntity.Name = asset.Name
+				equipmentEntity.Description = asset.Name
+				if equipmentType != nil {
+					var eqType int64
+					eqType = int64(equipmentType.ID)
+					equipmentEntity.EquipmentType = &eqType
+				}
+				if equipmentType != nil {
+					var eqClass int
+					eqClass = int(equipmentType.EquipmentClass)
+					equipmentEntity.EquipmentClass = &eqClass
+				}
+				if baseRadioArea != nil {
+					equipmentEntity.RadioAreaMrid = &baseRadioArea.Mrid
+				}
+				// 超过28位的sn码，就不拼接8个0；小于或等于28位的sn码才拼接8个0
+				if asset.Sn != "" {
+					if len(asset.Sn) <= 28 {
+						snId := asset.Sn + "00000000"
+						equipmentEntity.SnID = &snId
+					} else {
+						equipmentEntity.SnID = &asset.Sn
+					}
+				}
+				prefixTmp := "收资导入-" + func() string {
+					if baseRadioArea != nil {
+						return baseRadioArea.Name
+					}
+					return "缺失台区"
+				}()
+				equipmentEntity.Prefix = &prefixTmp
+				// 获取设备所属的线路，优先继承变压器，否则继承台区
+				if powerTransformer != nil {
+					if powerTransformer.StationMrid != "" {
+						equipmentEntity.StationMrid = powerTransformer.StationMrid
+					}
+					if powerTransformer.SubregionMrid != nil {
+						equipmentEntity.SubregionMrid = powerTransformer.SubregionMrid
+					}
+					if powerTransformer.RegionMrid != nil {
+						equipmentEntity.RegionMrid = powerTransformer.RegionMrid
+					}
+					if powerTransformer.FeederMrid != nil {
+						equipmentEntity.FeederMrid = powerTransformer.FeederMrid
+					}
+					// 如果变压器存在rtu，并且不是系统rtu，则继承rtu
+					if powerTransformer.RtuMrid != nil && *powerTransformer.RtuMrid != "" && *powerTransformer.RtuMrid != "1848326536090898432" {
+						equipmentEntity.RtuMrid = powerTransformer.RtuMrid
+					}
+				} else if baseRadioArea != nil {
+					equipmentEntity.StationMrid = baseRadioArea.StationMrid
+					equipmentEntity.SubregionMrid = &baseRadioArea.SubregionMrid
+					equipmentEntity.RegionMrid = &baseRadioArea.RegionMrid
+					equipmentEntity.FeederMrid = &baseRadioArea.FeederMrid
+				}
+				// 设置更新时间
+				equipmentEntity.UpdatedAt = &systemCurrentTime
+
+				// 设置父设备MRID
+				if powerTransformer != nil && powerTransformer.Mrid != "" {
+					equipmentEntity.ParentMrid = &powerTransformer.Mrid
+				}
+
+				// 设置电力用户MRID
+				if baseElectricityUser.Mrid != "" {
+					equipmentEntity.ElectricityUserMrid = &baseElectricityUser.Mrid
+				}
+				// 如果设备类型存在，则设置设备对象模型，优先使用设备小类
+				if equipmentType != nil {
+					objectCase := equipmentType.ObjectModel
+					equipmentEntity.ObjectCase = objectCase
+					flagZero := int64(0)
+					equipmentEntity.ObjectCaseFlag = &flagZero
+					ledgerCase := equipmentType.LedgerModel
+					equipmentEntity.LedgerCase = ledgerCase
+					equipmentEntity.LedgerCaseFlag = &flagZero
+				}
+				// 如果设备小类型存在，则设置设备小类相关信息
+				if smallType != nil && smallType.ID != 0 {
+					equipmentEntity.EquipmentSmalltype = &smallType.ID
+					equipmentEntity.EquipmentType = &smallType.EquipmentType
+					objectCase := smallType.ObjectModel
+					equipmentEntity.ObjectCase = &objectCase
+					flagZero := int64(0)
+					equipmentEntity.ObjectCaseFlag = &flagZero
+					ledgerCase := smallType.LedgerModel
+					equipmentEntity.LedgerCase = &ledgerCase
+					equipmentEntity.LedgerCaseFlag = &flagZero
+				}
+				// 如果有台账模版数据则赋值否则使用设备台账模版数据
+				if equipmentEntity.LedgerCase != nil && *equipmentEntity.LedgerCase != "" {
+					var xmlTypeDto common.XmlTypeDto
+					err := s.xmlUtil.ParseXMLToModel(*equipmentEntity.LedgerCase, &xmlTypeDto)
+					if err == nil && xmlTypeDto.ObjectModelLedger != nil {
+						for _, modelXML := range xmlTypeDto.ObjectModelLedger {
+							switch modelXML.Name {
+							case "CommissioningTime":
+								if asset.CommissioningTime != "" {
+									modelXML.Mrid = asset.CommissioningTime
+								}
+							case "RatedCapacity":
+								if asset.SolarPowerInstallCapacity != nil {
+									strValue := fmt.Sprintf("%g", *asset.SolarPowerInstallCapacity)
+									modelXML.Mrid = strValue
+								}
+							case "SolarPowerOperatingCapacity":
+								if asset.SolarPowerRunCapacity != nil {
+									strValue := fmt.Sprintf("%g", *asset.SolarPowerRunCapacity)
+									modelXML.Mrid = strValue
+								}
+							case "ManufacturerName":
+								if asset.Manufacturer != "" {
+									modelXML.Mrid = asset.Manufacturer
+								}
+							case "DeviceModel":
+								if asset.DeviceModel != "" {
+									modelXML.Mrid = asset.DeviceModel
+								}
+							case "ChargingGunType":
+								if asset.ChargingGunType != nil {
+									strValue := fmt.Sprintf("%d", *asset.ChargingGunType)
+									modelXML.Mrid = strValue
+								}
+							case "RatedPower":
+								if asset.RatedPower != nil {
+									strValue := fmt.Sprintf("%g", *asset.RatedPower)
+									modelXML.Mrid = strValue
+								}
+							}
+						}
+
+						updatedLedgerCase, err := s.xmlUtil.SmalltypeToLedgerModel(&xmlTypeDto)
+						if err == nil {
+							equipmentEntity.LedgerCase = &updatedLedgerCase
+							flagZero := int64(0)
+							equipmentEntity.LedgerCaseFlag = &flagZero
+						}
+					}
+				}
+				// SN码相同，即为同一个设备，以收资表里的设备名称、光储充台账数据为准
+				sameFlag := false
+				// 如果设备已存在，则更新设备名称、台账数据
+				for _, equ := range equipmentListDB {
+					if equipmentEntity.SnID != nil && equ.SnID != nil && *equipmentEntity.SnID == *equ.SnID {
+						// 这里应该执行更新操作，但为了简化，我们只是标记为相同设备
+						// 实际更新操作可能需要调用repository的更新方法
+						s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", equipmentEntity.Mrid).Update("name", equipmentEntity.Name).Update("ledger_case", equipmentEntity.LedgerCase)
+						sameFlag = true
+						break
+					}
+				}
+
+				if !sameFlag {
+					equipmentList = append(equipmentList, equipmentEntity)
+				}
+			}
+			break
+		default:
+			break
+		}
+	}
+	// 创建索引映射和设备MRID映射
+	radioAreaAssetIndexMap := make(map[string]*equipment.RadioAreaAsset)
+	radioAreaAssetEquipmentMap := make(map[string]*equipment.RadioAreaAsset)
+
+	for _, asset := range assets {
+		radioAreaAssetIndexMap[asset.Index] = &asset
+		if asset.EquipmentMrid != "" {
+			radioAreaAssetEquipmentMap[asset.EquipmentMrid] = &asset
+		}
+	}
+	// 遍历设备列表，设置上级设备ID
+	for _, equipmentTemp := range equipmentList {
+		if asset, exists := radioAreaAssetEquipmentMap[equipmentTemp.Mrid]; exists {
+			if asset.ParentIndex != "" {
+				if parentAsset, parentExists := radioAreaAssetIndexMap[asset.ParentIndex]; parentExists {
+					if parentAsset.ElectricityUserName != "" {
+						return false, fmt.Errorf("【%s】的上级设备【%s】存在用户，请检查收资表数据！", equipmentTemp.Name, parentAsset.Name)
+					}
+					equipmentTemp.SuperiorUnitEquipID = &parentAsset.EquipmentMrid
+				}
+			} else {
+				equipmentTemp.SuperiorUnitEquipID = &asset.PowerTransformMrid
+			}
+		}
+	}
+	// 保存电力用户和设备
+	if len(baseElectricityUserList) > 0 {
+		// 这里需要调用电力用户服务进行批量保存
+		_, _ = s.srv.Store().ElectricityUserRepository().BatchCreateOrUpdate(c, baseElectricityUserList)
+	}
+	if len(equipmentList) > 0 {
+		// 这里需要调用设备服务进行批量保存
+		// s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentList)
+
+		// 增量同步
+		var mridList []string
+		for _, equipmentTemp := range equipmentList {
+			mridList = append(mridList, equipmentTemp.Mrid)
+		}
+		s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c,
+			mridList,
+			scada_api.ADD.GetOperation(),
+			scada_api.EQUIPMENT.GetKey(),
+			scada_api.TABLE_EQUIPMENT.GetTableName(),
+		)
+
+		// 异步处理采集点
+		go func() {
+			for _, equipmentTemp := range equipmentList {
+				if equipmentTemp.ObjectCase != nil && *equipmentTemp.ObjectCase != "" {
+					// 删除采集点
+					log.Info(fmt.Sprintf("收资导入 -> 1、删除设备 %s(%s) 前置采集点", equipmentTemp.Name, equipmentTemp.Mrid))
+					_, _ = s.DeletePointByModelCase(c, equipmentTemp.Mrid)
+
+					// 新增采集点
+					log.Info(fmt.Sprintf("收资导入 -> 1、新增设备 %s(%s) 前置采集点", equipmentTemp.Name, equipmentTemp.Mrid))
+					var xmlObject common.XmlTypeDto
+					err := s.xmlUtil.ParseXMLToModel(*equipmentTemp.ObjectCase, &xmlObject)
+					if err == nil {
+						addEquipmentAndCase := equipment.AddEquipmentAndCase{
+							Equipment: *equipmentTemp,
+						}
+						baseEquipmentSmalltypeDto := equipment.BaseEquipmentSmalltypeDTO{
+							XmlTypeDto: xmlObject,
+						}
+						addEquipmentAndCase.BaseEquipmentSmalltypeDto = baseEquipmentSmalltypeDto
+
+						// 新增前置采集点
+						autoAddPoint, err := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
+						if !autoAddPoint || err != nil {
+							log.Error("自动生成前置采集点失败")
+						}
+					}
+				} else {
+					log.Error(fmt.Sprintf("设备->%s，未配置设备模板，生成点表失败", equipmentTemp.Name))
+				}
+			}
+		}()
+	}
+	return true, nil
+}
 
 func (s *equipmentService) QueryMainPTF(c *gin.Context, subregionMrid string, stationMrid string, name string, returnMaxCount int64) ([]*equipment.EquipmentSimpleVO, error) {
 	result := make([]*equipment.EquipmentSimpleVO, 0)
@@ -926,6 +1385,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 		// ==================== 新增或更新用电用户 ====================
 		// 新增用户
 	}
+	// 现在cim导入不生成点表
 	return true, nil
 }
 

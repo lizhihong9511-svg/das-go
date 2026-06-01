@@ -23,14 +23,14 @@ func InstallStationRouter(router *gin.Engine) {
 	stationCtrl := newStationController(service.NewService().StationService())
 	g.POST("/add", stationCtrl.Add)
 	g.POST("/batchDelete", stationCtrl.BatchDelete)
-	g.GET("/delete", stationCtrl.Delete)
+	g.DELETE("/delete", stationCtrl.Delete)
 	g.GET("/list", stationCtrl.List)
 	g.GET("/listByRegion", stationCtrl.ListByRegion)
 	g.POST("/page", stationCtrl.Page)
 	g.GET("/getStationList", stationCtrl.GetStationList)
 	g.GET("/excelExport", stationCtrl.ExcelExport)
 	g.POST("/excelImport", stationCtrl.ExcelImport)
-	g.POST("/update", stationCtrl.Update)
+	g.PATCH("/update", stationCtrl.Update)
 	g.POST("/listByMridList", stationCtrl.ListByMridList)
 }
 
