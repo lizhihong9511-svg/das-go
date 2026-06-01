@@ -56,6 +56,33 @@ const (
 	PREFIX = "PREFIX"
 )
 
+func (s *equipmentService) QueryMainPTF(c *gin.Context, subregionMrid string, stationMrid string, name string, returnMaxCount int64) ([]*equipment.EquipmentSimpleVO, error) {
+	result := make([]*equipment.EquipmentSimpleVO, 0)
+	smallTypeIds, _ := s.srv.Store().EquipmentSmallTypeRepository().GetEquipmentSmallTypeIdsByAliasName(c, []string{"PowerTransformer-BD3", "PowerTransformer-BD2"})
+	if smallTypeIds == nil || len(smallTypeIds) == 0 {
+		return result, errors.New("设备小类列表为空")
+	}
+	var smTypes []int64
+	for _, smallType := range smallTypeIds {
+		smTypes = append(smTypes, smallType.ID)
+	}
+	res, err := s.repo.QueryMainPTF(c, subregionMrid, stationMrid, name, smTypes, returnMaxCount)
+	if err != nil {
+		return result, err
+	}
+	if res == nil || len(res) == 0 {
+		return result, nil
+	} else {
+		for _, item := range res {
+			result = append(result, &equipment.EquipmentSimpleVO{
+				EquipmentMrid: item.Mrid,
+				EquipmentName: item.Name,
+			})
+		}
+	}
+	return result, nil
+}
+
 func (s *equipmentService) ListByBays(c *gin.Context, dto equipment.ListByBaysDTO) ([]*equipment.EquipNameDescriptionVO, error) {
 	var bayMridList []string
 	if dto.BayMrids != "" {

@@ -28,6 +28,42 @@ func NewEquipmentRepository(ds *datastore) store.EquipmentRepository {
 	}
 }
 
+func (r *equipmentRepository) QueryMainPTF(c *gin.Context, subregionMrid string, stationMrid string, name string, smallTypeIds []int64, count int64) ([]*tbaseequipment.TBaseEquipment, error) {
+	db := r.db.WithContext(c)
+	query := db.Model(&tbaseequipment.TBaseEquipment{}).Select("mrid, name")
+
+	// 添加subregion条件
+	if subregionMrid != "" {
+		query = query.Where("subregion_mrid = ?", subregionMrid)
+	}
+
+	// 添加station条件
+	if stationMrid != "" {
+		query = query.Where("station_mrid = ?", stationMrid)
+	}
+
+	// 添加name模糊查询
+	if name != "" {
+		query = query.Where("name LIKE ?", "%"+name+"%")
+	}
+
+	// 添加smallTypeIds条件
+	if len(smallTypeIds) > 0 {
+		query = query.Where("equipment_small_type IN ?", smallTypeIds)
+	}
+
+	// 添加分页限制
+	if count > 0 {
+		query = query.Limit(int(count))
+	}
+
+	var equipments []*tbaseequipment.TBaseEquipment
+	if err := query.Find(&equipments).Error; err != nil {
+		return nil, err
+	}
+	return equipments, nil
+}
+
 func (r *equipmentRepository) QueryBoundEquipmentList(c *gin.Context, dto equipment.QueryBoundEquipmentListDTO, ids []int32) ([]*equipment.EquipmentPageVO, int, error) {
 	db := r.db.WithContext(c).Table("t_base_equipment equipment").
 		Select(`

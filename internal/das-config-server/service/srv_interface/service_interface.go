@@ -34,6 +34,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmtype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasebay"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
@@ -65,6 +66,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadadd"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadasettype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
@@ -217,6 +219,7 @@ type EquipmentService interface {
 	BatchUpdateEquipmentLedgerCase(c *gin.Context, dto equipment.BatchUpdateLedgerCaseDTO) (bool, error)
 	QueryBoundEquipmentList(c *gin.Context, dto equipment.QueryBoundEquipmentListDTO) ([]*equipment.EquipmentPageVO, int, error)
 	ListByBays(c *gin.Context, dto equipment.ListByBaysDTO) ([]*equipment.EquipNameDescriptionVO, error)
+	QueryMainPTF(c *gin.Context, subregionMrid string, stationMrid string, name string, returnMaxCount int64) ([]*equipment.EquipmentSimpleVO, error)
 }
 
 type QueryEquipmentService interface {
@@ -397,6 +400,7 @@ type PowerAreaService interface {
 	GetById(context *gin.Context, id string) (*tbasepowerarea.TBasePowerArea, error)
 	ListGridByRegion(c *gin.Context, regionMrid string, subRegionMrid string, stationMrid string) ([]*tbasepowergrid.TBasePowerGrid, error)
 	ListUnitByGrid(c *gin.Context, feederMrid string, powerAreaMrid string, powerGridMrid string, keyword string) ([]*tbasepowergridunit.TBasePowerGridUnit, error)
+	GridList(c *gin.Context, feederMrid string, powerAreaMrid string, keyword string) ([]*tbasepowergrid.TBasePowerGrid, error)
 }
 
 // ScadaYcTypeService 遥测类型服务接口
@@ -597,6 +601,9 @@ type VoltageBaseService interface {
 
 type BuiltInService interface {
 	List(c *gin.Context, name string) ([]*tbaseprofessiontype.TBaseProfessionType, error)
+	ListPointInfoByDevices(c *gin.Context, data api.ObjectDataDTO) ([]*api.DeviceObject, error)
+	BayList(c *gin.Context, stationMrid string, voltageLevelMrid string, name string) ([]*tbasebay.TBaseBay, error)
+	SetTypeList(c *gin.Context) ([]*tscadasettype.TScadaSetType, error)
 }
 
 // MapInfoService 地图信息配置服务接口

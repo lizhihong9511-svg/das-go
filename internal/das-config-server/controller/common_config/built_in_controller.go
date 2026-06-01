@@ -1,6 +1,7 @@
 package common_config
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -23,12 +24,69 @@ func InstallBuiltInRouter(router *gin.Engine) {
 	g := router.Group("/config/base/professionType")
 	g.GET("list", builtInCtrl.List)
 	g2 := router.Group("/config/scada/setType")
-	g2.GET("list", builtInCtrl.List)
+	g2.GET("list", builtInCtrl.SetTypeList)
+	ObjectQuery := router.Group("/config/peiwang/devices/dataquery")
+	ObjectQuery.POST("listPointInfoByDevices", builtInCtrl.ListPointInfoByDevices)
+	bay := router.Group("/config/base/bay")
+	bay.GET("list", builtInCtrl.BayList)
 }
 
+// List godoc
+// @Summary 列出所有专业类型
+// @Description 列出所有专业类型
+// @Tags 业务类型
+// @Accept json
+// @Produce json
+// @Param name query string false "名称"
+// @Success 200 {object}
+// @Router /config/base/professionType/list [get]
 func (ctrl builtInController) List(context *gin.Context) {
 	name := context.Query("name")
 	res, err := ctrl.builtInService.List(context, name)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+// ListPointInfoByDevices godoc
+// @Summary 根据设备ID列表获取点信息
+// @Description 根据设备ID列表获取点信息
+// @Tags 设备点信息
+// @Accept json
+// @Produce json
+// @Param objectData body api.ObjectDataDTO true "设备ID列表"
+// @Success 200 {object}
+// @Router /config/peiwang/devices/dataquery/listPointInfoByDevices [get]
+func (ctrl builtInController) ListPointInfoByDevices(context *gin.Context) {
+	var objectData api.ObjectDataDTO
+	if err := context.ShouldBindBodyWithJSON(&objectData); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.builtInService.ListPointInfoByDevices(context, objectData)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl builtInController) SetTypeList(context *gin.Context) {
+	res, err := ctrl.builtInService.SetTypeList(context)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl builtInController) BayList(context *gin.Context) {
+	stationMrid := context.Query("stationMrid")
+	voltageLevelMrid := context.Query("voltageLevelMrid")
+	name := context.Query("name")
+	res, err := ctrl.builtInService.BayList(context, stationMrid, voltageLevelMrid, name)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

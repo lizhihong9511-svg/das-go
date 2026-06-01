@@ -65,3 +65,14 @@ func (s *Service) FaultSimulationRecordService() FaultSimulationRecordService {
 		s.equipmentClient.EquipmentService(),
 	)
 }
+
+// FaultLineConfigService 创建故障线路配置服务
+func (s *Service) FaultLineConfigService() FaultLineConfigService {
+	return newFaultLineConfigService(
+		s.store.FaultConfigRepository(),
+		nil, // deviceFeignService 待对接
+		nil, // treeBaseDubbo 待对接
+		nil, // baseFeederDubbo 待对接
+		nil, // faultTopologyService 待对接
+	)
+}

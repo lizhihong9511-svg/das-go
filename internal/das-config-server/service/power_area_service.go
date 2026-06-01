@@ -16,9 +16,35 @@ type powerAreaService struct {
 	srv  srv_interface.Service
 }
 
+func newPowerAreaService(srv srv_interface.Service) srv_interface.PowerAreaService {
+	return &powerAreaService{
+		repo: srv.Store().PowerAreaRepository(),
+		srv:  srv,
+	}
+}
+
+func (s *powerAreaService) GridList(c *gin.Context, feederMrid string, powerAreaMrid string, keyword string) ([]*tbasepowergrid.TBasePowerGrid, error) {
+	var list []*tbasepowergrid.TBasePowerGrid
+	query := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbasepowergrid.TBasePowerGrid{})
+	if feederMrid != "" {
+		query = query.Where("feeder_mrid = ?", feederMrid)
+	}
+	if powerAreaMrid != "" {
+		query = query.Where("power_area_mrid = ?", powerAreaMrid)
+	}
+	if keyword != "" {
+		query = query.Where("name LIKE ? or alias_name LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+	}
+	err := query.Find(&list).Error
+	if err != nil {
+		return list, err
+	}
+	return list, nil
+}
+
 func (s *powerAreaService) ListUnitByGrid(c *gin.Context, feederMrid string, powerAreaMrid string, powerGridMrid string, keyword string) ([]*tbasepowergridunit.TBasePowerGridUnit, error) {
 	var list []*tbasepowergridunit.TBasePowerGridUnit
-	query := s.srv.Store().GetGORMDB().Model(&tbasepowergridunit.TBasePowerGridUnit{})
+	query := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbasepowergridunit.TBasePowerGridUnit{})
 	if feederMrid != "" {
 		query = query.Where("feeder_mrid = ?", feederMrid)
 	}
@@ -36,13 +62,6 @@ func (s *powerAreaService) ListUnitByGrid(c *gin.Context, feederMrid string, pow
 		return list, err
 	}
 	return list, nil
-}
-
-func newPowerAreaService(srv srv_interface.Service) srv_interface.PowerAreaService {
-	return &powerAreaService{
-		repo: srv.Store().PowerAreaRepository(),
-		srv:  srv,
-	}
 }
 
 func (s *powerAreaService) ListGridByRegion(c *gin.Context, regionMrid string, subRegionMrid string, stationMrid string) ([]*tbasepowergrid.TBasePowerGrid, error) {

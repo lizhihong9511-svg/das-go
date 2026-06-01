@@ -38,6 +38,7 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.GET("/list", equipmentCtrl.List)
 	g.GET("/listNotModel", equipmentCtrl.ListNotModel)
 	g.POST("/updateEquipment", equipmentCtrl.UpdateEquipment)
+	g.GET("/page", equipmentCtrl.PageOneNew)
 	g.GET("/pageOneNew", equipmentCtrl.PageOneNew)
 	g.GET("/pageSecondNew", equipmentCtrl.PageSecondNew)
 	g.GET("/clone", equipmentCtrl.Clone)
@@ -54,6 +55,7 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.POST("/batchUpdateEquipmentLedgerCase", equipmentCtrl.BatchUpdateEquipmentLedgerCase)
 	g.GET("/queryBoundEquipmentList", equipmentCtrl.QueryBoundEquipmentList)
 	g.GET("/listByBays", equipmentCtrl.ListByBays)
+	g.GET("/queryMainPTF", equipmentCtrl.QueryMainPTF)
 }
 
 type EquipmentController struct {
@@ -960,6 +962,25 @@ func (ctrl *EquipmentController) ListByBays(context *gin.Context) {
 		return
 	}
 	list, err := ctrl.equipmentService.ListByBays(context, queryDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, list)
+}
+
+func (ctrl *EquipmentController) QueryMainPTF(context *gin.Context) {
+	subregionMrid := context.Query("subregionMrid")
+	stationMrid := context.Query("stationMrid")
+	name := context.Query("name")
+	returnMaxCount := context.Query("returnMaxCount")
+	var maxCount int64
+	if returnMaxCount == "" {
+		maxCount = 200
+	} else {
+		maxCount, _ = strconv.ParseInt(returnMaxCount, 10, 64)
+	}
+	list, err := ctrl.equipmentService.QueryMainPTF(context, subregionMrid, stationMrid, name, maxCount)
 	if err != nil {
 		response.WriteYfkResponse(context, nil, nil)
 		return

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"gorm.io/gorm"
 )
 
 //定义Repository 接口, OperationRepository 等接口，规定表操作的方法
@@ -25,4 +26,26 @@ type FaultRecoveryRecordRepository interface {
 type FaultSimulationRecordRepository interface {
 	ListByGraphId(ctx context.Context, graphId string) ([]*api.FaultSimulationRecord, error)
 	SaveBatch(ctx context.Context, records []*api.FaultSimulationRecord) error
+}
+
+// FaultConfigRepository 故障线路配置表
+type FaultConfigRepository interface {
+	// Save 保存配置
+	Save(ctx context.Context, cfg *api.FaultConfig) error
+	// Update 更新配置
+	Update(ctx context.Context, cfg *api.FaultConfig) error
+	// GetByID 根据主键id获取配置
+	GetByID(ctx context.Context, id string) (*api.FaultConfig, error)
+	// GetByLineID 根据线路id获取配置
+	GetByLineID(ctx context.Context, lineID string) (*api.FaultConfig, error)
+	// GetByLineName 根据线路名称获取配置
+	GetByLineName(ctx context.Context, lineName string) (*api.FaultConfig, error)
+	// CountByLineID 根据线路id统计已存在的配置数量
+	CountByLineID(ctx context.Context, lineID string) (int64, error)
+	// Page 分页查询配置列表
+	Page(ctx context.Context, pageIndex, pageSize int, conds ...func(*gorm.DB) *gorm.DB) ([]*api.FaultConfig, int64, error)
+	// ListLineIDs 获取所有已配置线路id列表
+	ListLineIDs(ctx context.Context) ([]string, error)
+	// Delete 逻辑删除配置
+	Delete(ctx context.Context, id string) error
 }
