@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/spf13/viper"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ type baseClient struct {
 }
 
 func newBaseClient() *baseClient {
+	log.Debugf("yfkHttpclient.addr: %s", viper.GetString("client.das-config-server.http.base-path"))
 	return &baseClient{
 		addr: viper.GetString("client.das-config-server.http.base-path"),
 		httpClient: &http.Client{

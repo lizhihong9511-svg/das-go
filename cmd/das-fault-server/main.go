@@ -3,6 +3,7 @@ package main
 
 import (
 	"git.utapp.cn/das-go/internal/das-fault-server"
+	_ "git.utapp.cn/das-go/internal/pkg/server/buildinfo"
 	_ "github.com/swaggo/files"
 	_ "github.com/swaggo/gin-swagger"
 	_ "go.uber.org/automaxprocs"

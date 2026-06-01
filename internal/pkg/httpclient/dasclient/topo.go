@@ -3,6 +3,7 @@ package dasclient
 import (
 	"encoding/json"
 	"fmt"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"io"
 	"net/http"
 	"net/url"
@@ -20,6 +21,7 @@ type dasGraphClient struct {
 }
 
 func NewDasGraphHttpClient() httpclient.DasGraphClient {
+	log.Debugf("NewDasGraphHttpClient.addr: %s", viper.GetString("client.das-graph-server.http.base-path"))
 	return &dasGraphClient{
 		addr: viper.GetString("client.das-graph-server.http.base-path"),
 		httpClient: &http.Client{
