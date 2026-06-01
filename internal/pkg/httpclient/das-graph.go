@@ -17,4 +17,9 @@ type TopoAnalysisService interface {
 	QueryRelationshipOfSwitchByGraphId(graphId string) ([]*api.SwitchRelationship, error)
 	SearchFaultUpstreamBreakerById(graphId, switchId string) ([]*api.SwitchDTO, error)
 	QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId string) ([]*api.SwitchDTO, error)
+	// 以下接口供故障模拟使用（待对接 das-graph-server HTTP 接口）
+	QuerySingleNode(graphId string, propertyMap map[string]string) (*api.NodeDTO, error)
+	SearchFaultAreaSwitchBySwitchId(graphId, switchId string) ([]*api.SwitchDTO, error)
+	SearchFaultDownstreamLinkSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error)
+	SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId string, switchDTOs []*api.SwitchDTO) (map[string][]*api.SwitchDTO, error)
 }

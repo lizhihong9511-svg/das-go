@@ -76,3 +76,11 @@ func (s *Service) FaultLineConfigService() FaultLineConfigService {
 		nil, // faultTopologyService 待对接
 	)
 }
+
+// FeederAutomationService 创建馈线自动化服务
+func (s *Service) FeederAutomationService() FeederAutomationService {
+	return newFeederAutomationService(
+		s.topoClient.TopoAnalysisService(),
+		s.equipmentClient.EquipmentService(),
+	)
+}
