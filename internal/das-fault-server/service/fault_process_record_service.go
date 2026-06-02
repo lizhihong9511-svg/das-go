@@ -112,7 +112,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	dataOccur = strings.Trim(dataOccur, `"`)
 	faultOccur = &api.FaultMonitorItemDTO{
 		Time:          utils.TimeToStringWithMS(faultRecoveryRecord.CreateTime),
-		Id:            faultRecoveryRecord.FeederId,
+		ID:            faultRecoveryRecord.FeederId,
 		Desc:          dataOccur,
 		OperateResult: enums.OperateResultExecuted,
 	}
@@ -129,7 +129,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	dataJudge = strings.Trim(dataJudge, `"`)
 	faultJudge = &api.FaultMonitorItemDTO{
 		Time:          utils.TimeToStringWithMS(faultRecoveryRecord.CreateTime),
-		Id:            faultRecoveryRecord.FeederId,
+		ID:            faultRecoveryRecord.FeederId,
 		Desc:          dataJudge,
 		OperateResult: enums.OperateResultExecuted,
 	}
@@ -154,7 +154,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 
 	isolation := &api.FaultMonitorItemDTO{
 		Desc:          shouldWriteIsolationDesc,
-		Id:            faultRecoveryRecord.FeederId,
+		ID:            faultRecoveryRecord.FeederId,
 		OperateResult: ProcessOperationResult(faultIsolationOperations),
 		Time:          ProcessOperationTime(faultIsolationOperations),
 	}
@@ -168,7 +168,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 			desc = fmt.Sprintf("%s %s 分闸遥控失败", utils.TimeToStringWithMS(o.UpdateTime), o.DeviceName)
 		}
 		isoChildren = append(isoChildren, &api.FaultMonitorItemDTO{
-			Id:            o.DeviceId,
+			ID:            o.DeviceID,
 			Desc:          desc,
 			Status:        o.OperateContent.Value(),
 			Time:          utils.TimeToStringWithMS(o.UpdateTime),
@@ -230,7 +230,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		var upChildren []*api.FaultMonitorItemDTO
 		for _, o := range faultUpstreamOperations {
 			upChildren = append(upChildren, &api.FaultMonitorItemDTO{
-				Id:            o.DeviceId,
+				ID:            o.DeviceID,
 				Desc:          fmt.Sprintf("%s %s 合闸", utils.TimeToStringWithMS(o.UpdateTime), o.DeviceName),
 				Status:        o.OperateContent.Value(),
 				Time:          utils.TimeToStringWithMS(o.UpdateTime),
@@ -249,7 +249,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		var downChildren []*api.FaultMonitorItemDTO
 		for _, o := range faultDownstreamOperations {
 			downChildren = append(downChildren, &api.FaultMonitorItemDTO{
-				Id:            o.DeviceId,
+				ID:            o.DeviceID,
 				Desc:          fmt.Sprintf("%s %s 合闸", utils.TimeToStringWithMS(o.UpdateTime), o.DeviceName),
 				Status:        o.OperateContent.Value(),
 				Time:          utils.TimeToStringWithMS(o.UpdateTime),
@@ -281,7 +281,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	var recoveryChildren []*api.FaultMonitorItemDTO
 	for _, o := range faultRecoveryOperations {
 		recoveryChildren = append(recoveryChildren, &api.FaultMonitorItemDTO{
-			Id:            o.DeviceId,
+			ID:            o.DeviceID,
 			Desc:          fmt.Sprintf("%s %s %s", utils.TimeToStringWithMS(o.UpdateTime), o.OperateContent.Desc(), o.DeviceName),
 			OperateResult: o.OperateResult,
 			Time:          utils.TimeToStringWithMS(o.UpdateTime),
@@ -576,7 +576,7 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 }
 
 func (s *faultProcessRecordService) ExecuteSchemeOne(ctx context.Context, operation api.Operation) (*bool, error) {
-	faultId := operation.FaultId
+	faultId := operation.FaultID
 	if strings.TrimSpace(faultId) == "" {
 		return nil, errors.New("faultId为空")
 	}
@@ -590,7 +590,7 @@ func (s *faultProcessRecordService) ExecuteSchemeOne(ctx context.Context, operat
 
 	// 构造设备信息
 	switchDTO := graphapi.SwitchDTO{
-		ID:   operation.DeviceId,
+		ID:   operation.DeviceID,
 		Name: operation.DeviceName,
 	}
 	// 默认分闸(0)，合闸为1
@@ -638,13 +638,13 @@ func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId s
 	operation.OperateResult = enums.OperateResultExecuting
 
 	if err := s.operationRepo.UpdateOperationList(ctx, []*api.Operation{operation}); err != nil {
-		slog.ErrorContext(ctx, "更新操作票状态失败", "faultId", faultId, "operationId", operation.OperationId, "err", err)
+		slog.ErrorContext(ctx, "更新操作票状态失败", "faultId", faultId, "operationId", operation.OperationID, "err", err)
 		return nil, fmt.Errorf("更新操作票状态失败: %w", err)
 	}
 
 	// 构造设备信息
 	switchDTO := graphapi.SwitchDTO{
-		ID:   operation.DeviceId,
+		ID:   operation.DeviceID,
 		Name: operation.DeviceName,
 	}
 	// 默认分闸(0)，合闸为1
@@ -706,7 +706,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 	i := 0
 	redisClient := s.redisClientDB1
 	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
-	graphId := faultRecordTable.GraphId
+	graphId := faultRecordTable.GraphID
 	faultAreaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
 	if err != nil {
 		slog.ErrorContext(ctx, "获取故障区域信息失败", "faultId", faultId, "err", err)
@@ -761,7 +761,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 		// 调用故障隔离处理
 		switchVOSet := make([]*api.SwitchVO, 0)
 		if err := s.faultRecoveryStepService.DealFaultIsolation(ctx, faultAreaSwitchSet, idPropertyMap, switchVOSet,
-			faultId, graphId, faultRecordTable.FeederId); err != nil {
+			faultId, graphId, faultRecordTable.FeederID); err != nil {
 			slog.ErrorContext(ctx, "执行故障隔离处理失败", "faultId", faultId, "error", err)
 			continue
 		}
@@ -1041,14 +1041,14 @@ func (s *faultProcessRecordService) getOperationTicketSequenceOwn(ctx context.Co
 	combined := make([]*api.Operation, 0, len(operationList))
 
 	for _, op := range openOperations {
-		if _, ok := seen[op.OperationId]; !ok {
-			seen[op.OperationId] = struct{}{}
+		if _, ok := seen[op.OperationID]; !ok {
+			seen[op.OperationID] = struct{}{}
 			combined = append(combined, op)
 		}
 	}
 	for _, op := range nonOpenOperations {
-		if _, ok := seen[op.OperationId]; !ok {
-			seen[op.OperationId] = struct{}{}
+		if _, ok := seen[op.OperationID]; !ok {
+			seen[op.OperationID] = struct{}{}
 			combined = append(combined, op)
 		}
 	}

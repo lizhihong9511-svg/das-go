@@ -27,7 +27,7 @@ import (
 type FaultRecoveryStepService interface {
 	DealFaultIsolation(ctx context.Context, faultAreaSwitches []*graphapi.SwitchDTO,
 		idPropertyMap map[string]map[string]string, switchVOList []*api.SwitchVO,
-		graphId string, faultId string, lineId string) error
+		graphID string, faultID string, feederID string) error
 }
 
 // FaultRecoveryStepService 业务实现
@@ -62,9 +62,9 @@ type FaultRecoveryContext struct {
 	StrAllDevJudge    map[string]*graphapi.SwitchDTO
 	AllSwitchDTO      map[string][]*graphapi.SwitchDTO
 	ParentMap         map[string]*graphapi.SwitchDTO
-	IsolationDeviceId map[string]*graphapi.SwitchDTO
-	TrueDeviceId      map[string]*graphapi.SwitchDTO
-	ControlDailDevId  map[string]struct{}
+	IsolationDeviceID map[string]*graphapi.SwitchDTO
+	TrueDeviceID      map[string]*graphapi.SwitchDTO
+	ControlDailDevID  map[string]struct{}
 	MaxLOADShift      int
 }
 
@@ -73,15 +73,15 @@ func NewFaultRecoveryContext() *FaultRecoveryContext {
 		StrAllDevJudge:    make(map[string]*graphapi.SwitchDTO),
 		AllSwitchDTO:      make(map[string][]*graphapi.SwitchDTO),
 		ParentMap:         make(map[string]*graphapi.SwitchDTO),
-		IsolationDeviceId: make(map[string]*graphapi.SwitchDTO),
-		ControlDailDevId:  make(map[string]struct{}),
-		TrueDeviceId:      make(map[string]*graphapi.SwitchDTO),
+		IsolationDeviceID: make(map[string]*graphapi.SwitchDTO),
+		ControlDailDevID:  make(map[string]struct{}),
+		TrueDeviceID:      make(map[string]*graphapi.SwitchDTO),
 	}
 }
 func (s *faultRecoveryStepService) DealFaultIsolation(
 	ctx context.Context, faultAreaSwitches []*graphapi.SwitchDTO,
 	idPropertyMap map[string]map[string]string, switchVOList *[]*api.SwitchVO,
-	graphId string, faultId string, lineId string) error {
+	graphId string, faultId string, feederId string) error {
 
 	redisClient := s.redisClientDB1
 
@@ -89,14 +89,14 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 		StrAllDevJudge:    make(map[string]*graphapi.SwitchDTO),
 		AllSwitchDTO:      make(map[string][]*graphapi.SwitchDTO),
 		ParentMap:         make(map[string]*graphapi.SwitchDTO),
-		IsolationDeviceId: make(map[string]*graphapi.SwitchDTO),
-		TrueDeviceId:      make(map[string]*graphapi.SwitchDTO),
-		ControlDailDevId:  make(map[string]struct{}),
+		IsolationDeviceID: make(map[string]*graphapi.SwitchDTO),
+		TrueDeviceID:      make(map[string]*graphapi.SwitchDTO),
+		ControlDailDevID:  make(map[string]struct{}),
 	}
 
 	// 1. 获取故障记录
 	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
-	tripEquipId := faultRecordTable.TripEquipId
+	tripEquipId := faultRecordTable.TripEquipID
 
 	// 2. 获取区域信息
 	areaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
@@ -112,11 +112,11 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 
 	for _, id := range controlFailDevSet {
-		frctx.ControlDailDevId[id] = struct{}{}
+		frctx.ControlDailDevID[id] = struct{}{}
 	}
 
 	// 4. 获取馈线信息
-	feeder, err := s.feederService.GetFeeder(lineId)
+	feeder, err := s.feederService.GetFeeder(feederId)
 	if err != nil {
 		slog.ErrorContext(ctx, "获取馈线信息失败", slog.Any("error", err))
 	}
@@ -145,7 +145,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	fstDevSet := areaInfo["FstDev"]
 
 	// 6. 查找实时电源点
-	powerSet, err := s.topoService.QueryBusbarSectionPathBySwitchId(faultRecordTable.GraphId, tripEquipId)
+	powerSet, err := s.topoService.QueryBusbarSectionPathBySwitchId(faultRecordTable.GraphID, tripEquipId)
 	if err != nil {
 		slog.ErrorContext(ctx, "查询电源点失败", slog.Any("error", err))
 	}
@@ -158,11 +158,11 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 			fstDev := criDto.ID
 			isTrueProType := s.conBeforeBranchFaultSingle(ctx, fstDev, frctx)
 			if isTrueProType && !criDto.IsOpen {
-				frctx.IsolationDeviceId[fstDev] = criDto
+				frctx.IsolationDeviceID[fstDev] = criDto
 			} else {
 				powerID := s.judgeFaultEndEquipment(ctx, fstDev, frctx)
 				if powerID != "" {
-					frctx.IsolationDeviceId[powerID] = frctx.StrAllDevJudge[powerID]
+					frctx.IsolationDeviceID[powerID] = frctx.StrAllDevJudge[powerID]
 				}
 			}
 		}
@@ -184,7 +184,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 		isTrueProType := s.conBeforeBranchFaultSingle(ctx, devId, frctx)
 		if isTrueProType && !switchDTO.IsOpen {
 			if switchDTO.Type == constant.EQUIPMENT_BK {
-				frctx.TrueDeviceId[devId] = switchDTO
+				frctx.TrueDeviceID[devId] = switchDTO
 			}
 		} else {
 			if _, ok := frctx.StrAllDevJudge[devId]; ok {
@@ -196,15 +196,15 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 
 	// 8. 合并 TrueDeviceId，构造 SwitchVO 列表
-	for k, v := range frctx.TrueDeviceId {
-		frctx.IsolationDeviceId[k] = v
+	for k, v := range frctx.TrueDeviceID {
+		frctx.IsolationDeviceID[k] = v
 	}
-	for _, switchDTO := range frctx.IsolationDeviceId {
+	for _, switchDTO := range frctx.IsolationDeviceID {
 		if !switchDTO.IsOpen {
 			*switchVOList = append(*switchVOList, &api.SwitchVO{
-				FaultId:       faultId,
+				FaultID:       faultId,
 				ProcessType:   enums.ProcessTypeEnum(enums.OperateAreaFaultIsolation),
-				LineId:        lineId,
+				FeederID:      feederId,
 				ControlResult: false,
 				SwitchDTO:     switchDTO,
 			})
@@ -227,13 +227,13 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 		}
 		now := time.Now()
 		loadSideOperations = append(loadSideOperations, &api.Operation{
-			FaultId:          faultId,
+			FaultID:          faultId,
 			IntervalType:     enums.IntervalTypeLoadSide,
 			OperateArea:      enums.OperateAreaFaultIsolation,
-			FeederId:         lineId,
+			FeederID:         feederId,
 			OperateContent:   enums.OperateContentOpen,
 			DeviceName:       switchInfo["name"],
-			DeviceId:         switchInfo["id"],
+			DeviceID:         switchInfo["id"],
 			MainType:         switchInfo["type"],
 			SubType:          switchInfo["PSRType"],
 			OperationVersion: maxIsolation,
@@ -268,8 +268,8 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	leftEndSwitches := make([]*graphapi.SwitchDTO, len(faultAreaSwitches))
 	copy(leftEndSwitches, faultAreaSwitches)
 	loadSideOperationsShift := make([]*api.Operation, 0)
-	s.upStreamSwitchHandle(ctx, graphId, lineId, faultAreaSwitches, faultId, leftEndSwitches, loadSideOperationsShift, *switchVOList, areaInfo, frctx)
-	s.downStreamSwitchHandle(ctx, graphId, faultId, lineId, *switchVOList, leftEndSwitches, loadSideOperationsShift, areaInfo, frctx)
+	s.upStreamSwitchHandle(ctx, graphId, feederId, faultAreaSwitches, faultId, leftEndSwitches, loadSideOperationsShift, *switchVOList, areaInfo, frctx)
+	s.downStreamSwitchHandle(ctx, graphId, faultId, feederId, *switchVOList, leftEndSwitches, loadSideOperationsShift, areaInfo, frctx)
 	return nil
 }
 
@@ -305,17 +305,17 @@ func (s *faultRecoveryStepService) getNextOperationVersion(ctx context.Context, 
 }
 
 // judgeFaultEndEquipment 递归向上游查找真正的故障末端设备
-func (s *faultRecoveryStepService) judgeFaultEndEquipment(ctx context.Context, strEndDevID string, frctx *FaultRecoveryContext) string {
-	switchDTO := frctx.StrAllDevJudge[strEndDevID]
+func (s *faultRecoveryStepService) judgeFaultEndEquipment(ctx context.Context, strEndDevId string, frctx *FaultRecoveryContext) string {
+	switchDTO := frctx.StrAllDevJudge[strEndDevId]
 	if switchDTO == nil || switchDTO.IsOpen {
 		return ""
 	}
 	if switchDTO.Type == constant.EQUIPMENT_BK {
 		if s.conBeforeBranchFaultSingle(ctx, switchDTO.ID, frctx) {
-			return strEndDevID
+			return strEndDevId
 		}
 	}
-	parent, ok := frctx.ParentMap[strEndDevID]
+	parent, ok := frctx.ParentMap[strEndDevId]
 	if !ok || parent == nil {
 		return ""
 	}
@@ -357,7 +357,7 @@ func (s *faultRecoveryStepService) conBeforeBranchFaultSingle(ctx context.Contex
 
 	// 2. 校验是否遥控失败设备
 	boolResult := true
-	if _, ok := frctx.ControlDailDevId[switchDTO.ID]; ok {
+	if _, ok := frctx.ControlDailDevID[switchDTO.ID]; ok {
 		slog.InfoContext(ctx, "开关设备"+switchDTO.Name+"遥控失败设备，不进行隔离")
 		boolResult = false
 	}
@@ -397,19 +397,19 @@ func (s *faultRecoveryStepService) conBeforeBranchFaultSingle(ctx context.Contex
 }
 
 // conAfterBranchFaultSingle 递归遍历下游分支，记录真实故障设备
-func (s *faultRecoveryStepService) conAfterBranchFaultSingle(ctx context.Context, nowDevID string,
+func (s *faultRecoveryStepService) conAfterBranchFaultSingle(ctx context.Context, nowDevId string,
 	switchDTO *graphapi.SwitchDTO, frctx *FaultRecoveryContext) bool {
-	nowDto := frctx.StrAllDevJudge[nowDevID]
+	nowDto := frctx.StrAllDevJudge[nowDevId]
 	if nowDto == nil || nowDto.IsOpen {
 		return false
 	}
 	if nowDto.Type == constant.EQUIPMENT_BK {
-		if s.conBeforeBranchFaultSingle(ctx, nowDevID, frctx) {
-			frctx.TrueDeviceId[nowDevID] = switchDTO
+		if s.conBeforeBranchFaultSingle(ctx, nowDevId, frctx) {
+			frctx.TrueDeviceID[nowDevId] = switchDTO
 			return false
 		}
 	}
-	for _, nextDto := range frctx.AllSwitchDTO[nowDevID] {
+	for _, nextDto := range frctx.AllSwitchDTO[nowDevId] {
 		if nextDto.ID != "" {
 			if s.conAfterBranchFaultSingle(ctx, nextDto.ID, nextDto, frctx) {
 				return true
@@ -429,8 +429,8 @@ func containsString(slice []string, target string) bool {
 }
 
 // upStreamSwitchHandle 处理上游恢复：搜索上游已打开的开关，生成合闸操作票
-func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, graphID string, lineID string,
-	faultAreaSwitchSet []*graphapi.SwitchDTO, faultID string, leftEndSwitches []*graphapi.SwitchDTO, loadSideOperations []*api.Operation,
+func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, graphId string, feederId string,
+	faultAreaSwitchSet []*graphapi.SwitchDTO, faultId string, leftEndSwitches []*graphapi.SwitchDTO, loadSideOperations []*api.Operation,
 	switchVOList []*api.SwitchVO, AreaInfo map[string][]*graphapi.SwitchDTO, context *FaultRecoveryContext,
 ) {
 	if len(faultAreaSwitchSet) == 0 {
@@ -441,7 +441,7 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 	faultStartSwitch := faultAreaSwitchSet[0]
 	slog.InfoContext(ctx, "start 开关的PointId", slog.String("pointId", faultStartSwitch.PointID))
 
-	upstreamOpenSwitches, err := s.topoService.SearchFaultUpstreamOpenSwitchById(graphID, faultStartSwitch.ID)
+	upstreamOpenSwitches, err := s.topoService.SearchFaultUpstreamOpenSwitchById(graphId, faultStartSwitch.ID)
 	if err != nil {
 		slog.WarnContext(ctx, "查询上游打开开关失败",
 			slog.String("deviceId", faultStartSwitch.ID),
@@ -460,7 +460,7 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 
 	// 去除已在隔离列表中的开关
 	upstreamOpenSwitches = filterSwitches(upstreamOpenSwitches, func(item *graphapi.SwitchDTO) bool {
-		_, exists := context.IsolationDeviceId[item.ID]
+		_, exists := context.IsolationDeviceID[item.ID]
 		return !exists
 	})
 
@@ -480,10 +480,10 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 		for _, switchDTO := range upstreamOpenSwitches {
 			switchVO := &api.SwitchVO{
 				SwitchDTO:     switchDTO,
-				FaultId:       faultID,
-				LineId:        lineID,
+				FaultID:       faultId,
+				FeederID:      feederId,
 				ControlResult: false,
-				ProcessType:   "LOAD_SHIFT",
+				ProcessType:   enums.ProcessTypeLoadShift,
 			}
 			switchVOList = append(switchVOList, switchVO)
 		}
@@ -492,12 +492,12 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 		for _, device := range upstreamOpenSwitches {
 			operations = append(operations, &api.Operation{
 				IntervalType:     enums.IntervalTypePowerSide,
-				FaultId:          faultID,
+				FaultID:          faultId,
 				OperateArea:      enums.OperateAreaFaultUpstream,
-				FeederId:         lineID,
+				FeederID:         feederId,
 				OperateContent:   enums.OperateContentClose,
 				DeviceName:       device.Name,
-				DeviceId:         device.ID,
+				DeviceID:         device.ID,
 				MainType:         device.Type,
 				OperationVersion: context.MaxLOADShift,
 				SubType:          device.PsrTypeID,
@@ -526,14 +526,14 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 
 // downStreamSwitchHandle 处理下游恢复：检查下游联络开关并生成合闸操作票
 // 返回 true 表示处理成功（包括无下游方案也视为成功，除非 check 失败）
-func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, graphID string, faultID string, lineID string,
+func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, graphId string, faultId string, feederId string,
 	switchVOList []*api.SwitchVO, leftEndSwitches []*graphapi.SwitchDTO, loadSideOperations []*api.Operation,
-	AreaInfo map[string][]*graphapi.SwitchDTO, context *FaultRecoveryContext,
+	areaInfo map[string][]*graphapi.SwitchDTO, context *FaultRecoveryContext,
 ) bool {
 	// 0、检查下游开关
-	_ = AreaInfo["CriticalDev"]
+	_ = areaInfo["CriticalDev"]
 
-	downLinkSwitches, ok := s.downStreamSwitchCheck(ctx, graphID, leftEndSwitches, context)
+	downLinkSwitches, ok := s.downStreamSwitchCheck(ctx, graphId, leftEndSwitches, context)
 	if !ok {
 		return false
 	}
@@ -550,10 +550,10 @@ func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, g
 		downLinkSwitchItem := downLinkSwitch[0]
 		switchVO := &api.SwitchVO{
 			SwitchDTO:     downLinkSwitchItem,
-			FaultId:       faultID,
-			LineId:        lineID,
+			FaultID:       faultId,
+			FeederID:      feederId,
 			ControlResult: false,
-			ProcessType:   "LOAD_SHIFT",
+			ProcessType:   enums.ProcessTypeLoadShift,
 		}
 		switchVOList = append(switchVOList, switchVO)
 		downOneLinkSwitches = append(downOneLinkSwitches, downLinkSwitchItem)
@@ -563,12 +563,12 @@ func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, g
 	for _, device := range downOneLinkSwitches {
 		operations = append(operations, &api.Operation{
 			IntervalType:     enums.IntervalTypeLoadSide,
-			FaultId:          faultID,
+			FaultID:          faultId,
 			OperateArea:      enums.OperateAreaFaultDownstream,
-			FeederId:         lineID,
+			FeederID:         feederId,
 			OperateContent:   enums.OperateContentClose,
 			DeviceName:       device.Name,
-			DeviceId:         device.ID,
+			DeviceID:         device.ID,
 			MainType:         device.Type,
 			SubType:          device.PsrTypeID,
 			OperationVersion: context.MaxLOADShift,
@@ -598,13 +598,13 @@ func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, g
 }
 
 // downStreamSwitchCheck 检查下游开关的联络开关，返回二维切片（每个下游开关对应一组联络开关）
-func (s *faultRecoveryStepService) downStreamSwitchCheck(ctx context.Context, graphID string,
+func (s *faultRecoveryStepService) downStreamSwitchCheck(ctx context.Context, graphId string,
 	leftEndSwitchSet []*graphapi.SwitchDTO, context *FaultRecoveryContext) ([][]*graphapi.SwitchDTO, bool) {
 	if len(leftEndSwitchSet) == 0 {
 		slog.InfoContext(ctx, "下游的开关 为空，负荷转供流程结束")
 		return nil, false
 	}
-	if len(context.IsolationDeviceId) == 0 {
+	if len(context.IsolationDeviceID) == 0 {
 		slog.InfoContext(ctx, "下游的隔离开关为空，负荷转供流程结束")
 		return nil, false
 	}
@@ -612,7 +612,7 @@ func (s *faultRecoveryStepService) downStreamSwitchCheck(ctx context.Context, gr
 	downLinkSwitches := make([][]*graphapi.SwitchDTO, 0, len(leftEndSwitchSet))
 	for _, switchDTO := range leftEndSwitchSet {
 		// 查询当前开关的下游联络开关集合
-		downLinkSwitch, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphID, switchDTO.ID)
+		downLinkSwitch, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, switchDTO.ID)
 		if err != nil {
 			slog.WarnContext(ctx, "查询下游联络开关失败",
 				slog.String("deviceId", switchDTO.ID),
@@ -625,7 +625,7 @@ func (s *faultRecoveryStepService) downStreamSwitchCheck(ctx context.Context, gr
 			return item.ID != switchDTO.ID
 		})
 
-		if _, isIsolated := context.IsolationDeviceId[switchDTO.ID]; !isIsolated {
+		if _, isIsolated := context.IsolationDeviceID[switchDTO.ID]; !isIsolated {
 			downLinkSwitch = nil
 		}
 
@@ -640,7 +640,7 @@ func (s *faultRecoveryStepService) downStreamSwitchCheck(ctx context.Context, gr
 	return downLinkSwitches, true
 }
 
-// filterSwitches 辅助函数：按条件过滤开关列表（对应 Java removeIf 的逆向保留逻辑）
+// filterSwitches 辅助函数：按条件过滤开关列表
 func filterSwitches(source []*graphapi.SwitchDTO, keep func(*graphapi.SwitchDTO) bool) []*graphapi.SwitchDTO {
 	result := make([]*graphapi.SwitchDTO, 0, len(source))
 	for _, s := range source {

@@ -18,7 +18,6 @@ import (
 type FaultRecoveryRecord struct {
 	BaseModel // 继承基础实体
 
-	// 注意：这里 faultId 是主键，类型为 UUID
 	FaultId          string                      `gorm:"column:fault_id;primaryKey;comment:故障Id"`
 	RecordNumber     string                      `gorm:"column:record_number;comment:记录编号"`
 	CreateTime       time.Time                   `gorm:"column:create_time;comment:故障自愈记录创建时间"`

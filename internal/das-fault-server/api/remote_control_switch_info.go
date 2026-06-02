@@ -21,6 +21,6 @@ type SwitchVO struct {
 	IssueControl  bool                  `json:"issueControl"`  // 开关遥控后状态
 	CtrlTime      time.Time             `json:"ctrlTime"`      // 开关遥控时间
 	ProcessType   enums.ProcessTypeEnum `json:"processType"`   // 故障阶段
-	FaultId       string                `json:"faultId"`       // 故障id
-	LineId        string                `json:"lineId"`        // 馈线id
+	FaultID       string                `json:"faultId"`       // 故障id
+	FeederID      string                `json:"feederId"`      // 馈线id
 }

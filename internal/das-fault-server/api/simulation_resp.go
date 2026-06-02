@@ -24,7 +24,6 @@ type SimulationRespDTO struct {
 }
 
 // SimulationRespItemDTO 子项
-// 注意：ID / Status / Number 在 Java 中为包装类型且可能显式置 null，Go 中用指针表示
 type SimulationRespItemDTO struct {
 	Desc           string                   `json:"desc,omitempty"`
 	FaultDesc      string                   `json:"faultDesc,omitempty"`

@@ -104,7 +104,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 		faultUpstreamSwitchItemDTOList = append(faultUpstreamSwitchItemDTOList, &api.SimulationRespItemDTO{
 			ID:     brokenSwitchDTO.ID,
 			Desc:   brokenSwitchDTO.Name + "跳闸",
-			Status: int(enums.OperateContentOpen),
+			Status: enums.OperateContentOpen.Value(),
 		})
 		// 反转列表
 		for i, j := 0, len(faultUpstreamSwitchItemDTOList)-1; i < j; i, j = i+1, j-1 {
@@ -244,9 +244,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 				testValue = append(testValue, &api.SimulationRespItemDTO{
 					ID:     s.ID,
 					Desc:   s.Name + "闭锁",
-					Status: int(enums.OperateContentShut),
+					Status: enums.OperateContentShut.Value(),
 					Children: []*api.SimulationRespItemDTO{
-						{ID: s.ID, Desc: s.Name + "分闸", Status: int(enums.OperateContentOpen)},
+						{ID: s.ID, Desc: s.Name + "分闸", Status: enums.OperateContentOpen.Value()},
 					},
 				})
 			}
@@ -282,9 +282,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 				{
 					ID:     tripSwitchDTONow.ID,
 					Desc:   tripSwitchDTONow.Name + "闭锁",
-					Status: int(enums.OperateContentShut),
+					Status: enums.OperateContentShut.Value(),
 					Children: []*api.SimulationRespItemDTO{
-						{ID: tripSwitchDTONow.ID, Desc: tripSwitchDTONow.Name + "合闸", Status: int(enums.OperateContentClose)},
+						{ID: tripSwitchDTONow.ID, Desc: tripSwitchDTONow.Name + "合闸", Status: enums.OperateContentClose.Value()},
 					},
 				},
 			}
@@ -296,9 +296,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 					faultDownstreamLinkSwitchItemDTO = append(faultDownstreamLinkSwitchItemDTO, &api.SimulationRespItemDTO{
 						ID:     s.ID,
 						Desc:   s.Name + "闭锁",
-						Status: int(enums.OperateContentShut),
+						Status: enums.OperateContentShut.Value(),
 						Children: []*api.SimulationRespItemDTO{
-							{ID: s.ID, Desc: s.Name + "合闸", Status: int(enums.OperateContentClose)},
+							{ID: s.ID, Desc: s.Name + "合闸", Status: enums.OperateContentClose.Value()},
 						},
 					})
 				}

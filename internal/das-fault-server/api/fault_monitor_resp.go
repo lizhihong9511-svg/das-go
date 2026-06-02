@@ -38,7 +38,7 @@ type FaultMonitorItemDTO struct {
 	// 描述
 	Desc string `json:"desc"`
 	// 设备ID
-	Id string `json:"id"`
+	ID string `json:"id"`
 	// 目标状态
 	Status int `json:"status"`
 	// 执行状态
