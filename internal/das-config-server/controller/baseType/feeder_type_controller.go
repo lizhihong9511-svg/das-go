@@ -155,6 +155,10 @@ func (ctrl feederTypeController) List(context *gin.Context) {
 // @Router       /config/base/baseFeederType/queryModelByid [get]
 func (ctrl feederTypeController) QueryModelByid(context *gin.Context) {
 	id := context.Query("id")
+	if id == "" {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
 	res, err := ctrl.feederTypeService.QueryModelByid(context, id)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)

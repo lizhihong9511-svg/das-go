@@ -45,6 +45,7 @@ func InstallSubregionRouter(router *gin.Engine) {
 	g.GET("/getSubregionAreaChildList", subregionCtrl.GetSubregionAreaChildList)
 	g.GET("/getSubregionAreaChildByStation", subregionCtrl.GetSubregionAreaChildByStation)
 	g.GET("/getSubregionAreaTreeRPC", subregionCtrl.GetSubregionAreaTreeRPC)
+	g.GET("/getSubregionCase", subregionCtrl.GetSubregionCase)
 	g2 := router.Group("/config/tree/base")
 	g2.GET("/getRouteByMrid", subregionCtrl.GetRouteByMrid)
 	g2.POST("/getRouteByEquipmentMrid", subregionCtrl.GetRouteByEquipmentMrid)
@@ -515,6 +516,16 @@ func (ctrl SubregionController) GetSubregionTreeForRZ(context *gin.Context) {
 		typeInt, _ = strconv.Atoi(typeTemp)
 	}
 	res, err := ctrl.subregionService.GetSubregionTreeForRZ(context, typeInt, SubregionAreaMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl SubregionController) GetSubregionCase(context *gin.Context) {
+	mrid := context.Query("mrid")
+	res, err := ctrl.subregionService.GetSubregionCase(context, mrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

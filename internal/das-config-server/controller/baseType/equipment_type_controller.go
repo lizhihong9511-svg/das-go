@@ -148,7 +148,7 @@ func (ctrl equipmentTypeController) ListType(context *gin.Context) {
 func (ctrl equipmentTypeController) QueryModelByid(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, nil, nil)
 		return
 	}
 	res, err := ctrl.equipmentTypeService.QueryModelByid(context, id)

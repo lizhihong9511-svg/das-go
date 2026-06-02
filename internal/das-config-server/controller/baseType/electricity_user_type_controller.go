@@ -159,6 +159,10 @@ func (ctrl *electricityUserTypeController) List(context *gin.Context) {
 // @Router       /config/base/baseElectricityUserType/queryModelByid [get]
 func (ctrl *electricityUserTypeController) QueryModelByid(context *gin.Context) {
 	id := context.Query("id")
+	if id == "" {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
 	res, err := ctrl.electricityUserTypeService.QueryModelByid(context, id)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)

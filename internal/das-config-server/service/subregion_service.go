@@ -2,6 +2,7 @@ package service
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
@@ -14,15 +15,29 @@ import (
 )
 
 type subregionService struct {
-	repo store.SubregionRepository
-	srv  srv_interface.Service
+	repo    store.SubregionRepository
+	srv     srv_interface.Service
+	xmlUtil common.XmlModelUtil
 }
 
 func newSubregionService(srv srv_interface.Service) srv_interface.SubregionService {
 	return &subregionService{
-		repo: srv.Store().SubregionRepository(),
-		srv:  srv,
+		repo:    srv.Store().SubregionRepository(),
+		srv:     srv,
+		xmlUtil: common.XmlModelUtil{},
 	}
+}
+
+func (s *subregionService) GetSubregionCase(c *gin.Context, mrid string) (common.XmlTypeDto, error) {
+	xmlTypeDto := common.XmlTypeDto{}
+	res, _ := s.repo.GetById(c, mrid)
+	if res != nil && res.ObjectCase != "" {
+		err := s.xmlUtil.ParseXMLToModel(res.ObjectCase, &xmlTypeDto)
+		if err != nil {
+			return common.XmlTypeDto{}, err
+		}
+	}
+	return xmlTypeDto, nil
 }
 
 func (s *subregionService) GetSubregionTreeForRZ(c *gin.Context, temp int, mrid string) (subregion.BaseDataTreeNode, error) {

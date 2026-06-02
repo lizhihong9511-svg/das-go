@@ -180,7 +180,7 @@ func (ctrl powerAreaTypeController) List(context *gin.Context) {
 func (ctrl powerAreaTypeController) QueryModelByid(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, nil, nil)
 		return
 	}
 	res, err := ctrl.powerAreaTypeService.QueryModelByid(context, id)
