@@ -14,6 +14,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -212,7 +213,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 
 	// 9. 生成隔离操作票
-	maxIsolation, err := s.getNextOperationVersion(ctx, faultId, string(enums.OperateAreaFaultIsolation))
+	maxIsolation, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeFaultIsolation, s.operationRepo)
 	if err != nil {
 		slog.ErrorContext(ctx, "获取隔离操作版本号失败", slog.Any("error", err))
 	}
@@ -227,6 +228,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 		}
 		now := time.Now()
 		loadSideOperations = append(loadSideOperations, &api.Operation{
+			OperationID:      strings.ReplaceAll(uuid.NewString(), "-", ""),
 			FaultID:          faultId,
 			IntervalType:     enums.IntervalTypeLoadSide,
 			OperateArea:      enums.OperateAreaFaultIsolation,
@@ -259,7 +261,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 
 	// 11. 负荷转供版本号与上下游处理
-	maxLoadShift, err := s.getNextOperationVersion(ctx, faultId, "LOAD_SHIFT")
+	maxLoadShift, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeLoadShift, s.operationRepo)
 	if err != nil {
 		slog.ErrorContext(ctx, "获取负荷转供版本号失败", slog.Any("error", err))
 	}
@@ -271,37 +273,6 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	s.upStreamSwitchHandle(ctx, graphId, feederId, faultAreaSwitches, faultId, leftEndSwitches, loadSideOperationsShift, *switchVOList, areaInfo, frctx)
 	s.downStreamSwitchHandle(ctx, graphId, faultId, feederId, *switchVOList, leftEndSwitches, loadSideOperationsShift, areaInfo, frctx)
 	return nil
-}
-
-// getNextOperationVersion 查询并返回下一个操作版本号
-func (s *faultRecoveryStepService) getNextOperationVersion(ctx context.Context, faultId string, processType string) (int, error) {
-	if faultId == "" {
-		slog.WarnContext(ctx, "getNextOperationVersion: faultId为空")
-		return 1, nil
-	}
-
-	maxIsolation, err := s.operationRepo.GetMaxOperationVersion(ctx, faultId, processType)
-	if err != nil {
-		slog.ErrorContext(ctx, "获取操作版本号失败", slog.Any("error", err))
-		return 1, err
-	}
-
-	// 3. 无数据时返回1
-	if maxIsolation == 0 {
-		slog.DebugContext(ctx, "getNextOperationVersion: 未查询到版本号，使用默认版本1",
-			slog.String("faultId", faultId))
-		return 1, nil
-	}
-
-	// 4. 版本号 +1 返回
-	nextVersion := maxIsolation + 1
-	slog.DebugContext(ctx, "获取下一个操作版本号成功",
-		slog.String("faultId", faultId),
-		slog.Int("currentMaxVersion", maxIsolation),
-		slog.Int("nextVersion", nextVersion))
-
-	return nextVersion, nil
-
 }
 
 // judgeFaultEndEquipment 递归向上游查找真正的故障末端设备
@@ -491,6 +462,7 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 		operations := make([]*api.Operation, 0, len(upstreamOpenSwitches))
 		for _, device := range upstreamOpenSwitches {
 			operations = append(operations, &api.Operation{
+				OperationID:      strings.ReplaceAll(uuid.NewString(), "-", ""),
 				IntervalType:     enums.IntervalTypePowerSide,
 				FaultID:          faultId,
 				OperateArea:      enums.OperateAreaFaultUpstream,
@@ -562,6 +534,7 @@ func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, g
 	operations := make([]*api.Operation, 0, len(downOneLinkSwitches))
 	for _, device := range downOneLinkSwitches {
 		operations = append(operations, &api.Operation{
+			OperationID:      strings.ReplaceAll(uuid.NewString(), "-", ""),
 			IntervalType:     enums.IntervalTypeLoadSide,
 			FaultID:          faultId,
 			OperateArea:      enums.OperateAreaFaultDownstream,

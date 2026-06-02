@@ -18,6 +18,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/json"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
@@ -39,6 +40,7 @@ type FaultProcessRecordService interface {
 	ExecuteScheme(ctx context.Context, faultId string, executeMethod string) (*bool, error)
 	ReleaseFaultInterval(ctx context.Context, faultId string) error
 	FaultIsolation(ctx context.Context, faultId string) error
+	FaultRecovery(ctx context.Context, faultId string) error
 }
 
 // faultProcessRecordService 业务实现
@@ -922,6 +924,186 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 
 }
 
+func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId string) error {
+
+	if strings.TrimSpace(faultId) == "" {
+		return errors.New("faultId为空")
+	}
+	log.Infof("故障恢复,faultId:%s", faultId)
+
+	redisClient := s.redisClientDB1
+	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+
+	faultBeforeStatus, err := utils.GetFaultBeforeStatus(ctx, faultId, redisClient)
+	if err != nil {
+		slog.ErrorContext(ctx, "获取故障前状态失败", "faultId", faultId, "error", err)
+		return err
+	}
+	operationsList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+	if err != nil {
+		slog.ErrorContext(ctx, "获取操作列表失败", "faultId", faultId, "error", err)
+		return err
+	}
+
+	var executedOperations []*api.Operation
+	for _, op := range operationsList {
+		if op.OperateResult == enums.OperateResultExecuted ||
+			op.OperateResult == enums.OperateResultExecuting ||
+			op.OperateResult == enums.OperateResultExecuteFail {
+			executedOperations = append(executedOperations, op)
+		}
+	}
+
+	// 收集设备ID（去重）
+	executedDevIds := make(map[string]struct{}, len(executedOperations))
+	for _, op := range executedOperations {
+		if op.DeviceID != "" {
+			executedDevIds[op.DeviceID] = struct{}{}
+		}
+	}
+
+	// 3. 计算最大 transferBlockNo
+	maxTransferBlockNo := -1
+	for _, op := range executedOperations {
+		if op.TransferBlockNo > maxTransferBlockNo {
+			maxTransferBlockNo = op.TransferBlockNo
+		}
+	}
+	startTransferBlockNo := maxTransferBlockNo + 1
+	slog.InfoContext(ctx, "计算transferBlockNo",
+		slog.Int("maxTransferBlockNo", maxTransferBlockNo),
+		slog.Int("startTransferBlockNo", startTransferBlockNo))
+
+	// 4. 获取故障前拓扑数据，构建设备快速查找Map
+	topoFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(faultRecordTable.FeederID, faultRecordTable.TripEquipID, "REAL_TIME_STATE")
+	if err != nil {
+		return fmt.Errorf("获取故障前拓扑数据失败: %w", err)
+	}
+
+	allDevicesMap := make(map[string]*graphapi.SwitchDTO)
+	for parentID, children := range topoFaData.AdjacencyMap {
+		// 加入父节点
+		if p := topoFaData.ParentMap[parentID]; p != nil {
+			allDevicesMap[parentID] = p
+		}
+		// 加入所有子节点
+		for cid, c := range children {
+			if c != nil {
+				allDevicesMap[cid] = c
+			}
+		}
+	}
+	// 5. 删除该故障下未执行的恢复操作票
+	if err := s.operationRepo.DeleteUnexecutedRecoveryOperations(ctx, faultId); err != nil {
+		slog.ErrorContext(ctx, "删除未执行恢复操作票失败", slog.Any("error", err))
+	}
+
+	// 6. 生成恢复操作票
+	recoveryOperations := make([]*api.Operation, 0)
+	operationSeq := 0
+
+	// 跳闸设备也需要恢复
+	tripDevID := faultRecordTable.TripEquipID
+	executedDevIds[tripDevID] = struct{}{}
+
+	for deviceID := range executedDevIds {
+		switchDTO := allDevicesMap[deviceID]
+		if switchDTO == nil {
+			continue
+		}
+
+		// 只处理断路器和负荷开关
+		strDevType := switchDTO.Type
+		if strDevType != constant.EQUIPMENT_BK && strDevType != constant.EQUIPMENT_SW {
+			continue
+		}
+
+		// 检查该设备在故障前状态中是否存在
+		beforeState, ok := faultBeforeStatus[deviceID]
+		if !ok {
+			continue
+		}
+
+		if switchDTO.IsOpen != false && switchDTO.IsOpen != true {
+			slog.WarnContext(ctx, "设备开关状态未知，跳过", slog.String("deviceId", deviceID))
+			continue
+		}
+
+		// 计算当前状态：true(分闸)=0, false(合闸)=1
+		var currentState string
+		if switchDTO.IsOpen {
+			currentState = "0"
+		} else {
+			currentState = "1"
+		}
+		// 状态一致，无需恢复
+		if currentState == beforeState {
+			slog.InfoContext(ctx, "设备当前状态与故障前一致，无需恢复", slog.String("deviceId", deviceID))
+			continue
+		}
+
+		// 检查是否已处于目标状态
+		needOpen := beforeState == "0" // 故障前分闸(0)，目标就是分闸
+		if switchDTO.IsOpen == needOpen {
+			slog.InfoContext(ctx, "设备已处于目标状态，跳过", slog.String("deviceId", deviceID))
+			continue
+		}
+
+		// 确定操作内容
+		var operateContent enums.OperateContentEnum
+		if beforeState == "1" {
+			operateContent = enums.OperateContentClose // 故障前合闸，现在合闸
+		} else {
+			operateContent = enums.OperateContentOpen // 故障前分闸，现在分闸
+		}
+
+		maxRecoveryVersion, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeFaultRecovery, s.operationRepo)
+		if err != nil {
+			slog.WarnContext(ctx, "获取操作版本号失败",
+				slog.String("deviceId", deviceID), slog.Any("error", err))
+			continue
+		}
+
+		operationSeq++
+		operation := &api.Operation{
+			OperationID:         strings.ReplaceAll(uuid.NewString(), "-", ""),
+			FaultID:             faultId,
+			DeviceID:            deviceID,
+			DeviceName:          switchDTO.Name,
+			MainType:            switchDTO.Type,
+			SubType:             switchDTO.PsrTypeID,
+			OperateContent:      operateContent,
+			OperateArea:         enums.OperateAreaPowerLossInterval,
+			IntervalType:        enums.IntervalTypeLoadSide,
+			FeederID:            faultRecordTable.FeederID,
+			ProcessType:         enums.ProcessTypeFaultRecovery,
+			OperationVersion:    maxRecoveryVersion,
+			ControlResults:      0,
+			OperateResult:       enums.OperateResultUnExecute,
+			TransferBlockNo:     startTransferBlockNo,
+			BlockOperationSeq:   operationSeq,
+			BlockSchemeSelected: 1,
+			BaseModel: api.BaseModel{
+				UpdateBy:   "System",
+				CreateTime: time.Now()},
+		}
+
+		recoveryOperations = append(recoveryOperations, operation)
+	}
+
+	// 7. 批量保存故障恢复操作票
+	if len(recoveryOperations) > 0 {
+		if err := s.operationRepo.SaveBatch(ctx, recoveryOperations); err != nil {
+			return fmt.Errorf("批量保存恢复操作票失败: %w", err)
+		}
+		slog.InfoContext(ctx, "故障恢复操作票生成完成",
+			slog.Int("count", len(recoveryOperations)),
+			slog.Int("transferBlockNo", startTransferBlockNo),
+			slog.Int("maxSeq", operationSeq))
+	}
+	return nil
+}
+
 // ProcessOperationResult 工具类方法：处理操作结果
 func ProcessOperationResult(operationsList []*api.Operation) enums.OperateResultEnum {
 	// 遍历：只要有执行中/失败，直接返回
@@ -1037,7 +1219,7 @@ func (s *faultProcessRecordService) getOperationTicketSequenceOwn(ctx context.Co
 	})
 
 	// 4. 合并，确保不重复（Go 中用 map 去重，对应 Java 的 contains + equals）
-	seen := make(map[uint64]struct{}, len(operationList))
+	seen := make(map[string]struct{}, len(operationList))
 	combined := make([]*api.Operation, 0, len(operationList))
 
 	for _, op := range openOperations {

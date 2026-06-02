@@ -26,4 +26,5 @@ type TopoAnalysisService interface {
 	QuerySingleNode(graphId string, propertyMap map[string]string) (*api.NodeDTO, error)
 	SearchFaultAreaSwitchBySwitchId(graphId, switchId string) ([]*api.SwitchDTO, error)
 	SearchFaultDownstreamLinkSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error)
+	QueryOneFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error)
 }

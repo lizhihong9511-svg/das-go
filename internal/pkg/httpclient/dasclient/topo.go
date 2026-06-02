@@ -148,26 +148,32 @@ func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graph
 
 func (c *dasGraphClient) SearchFaultUpstreamOpenSwitchById(graphId, id string) ([]*api.SwitchDTO, error) {
 	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.SearchFaultUpstreamOpenSwitchById(graphId, id)
+	// 对应 Java: FaultService.searchFaultUpstreamOpenSwitchById(graphId, id)
 	return nil, errors.New("TODO: SearchFaultUpstreamOpenSwitchById 需要实现对应的 HTTP 调用")
 }
 
 func (c *dasGraphClient) QuerySwitchByGraphId(graphId string) ([]*api.SwitchDTO, error) {
 	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.QuerySwitchByGraphId(graphId)
+	// 对应 Java: FaultService.querySwitchByGraphId(graphId)
 	return nil, errors.New("TODO: QuerySwitchByGraphId 需要实现对应的 HTTP 调用")
 }
 
 func (c *dasGraphClient) QueryRelatedOpenSwitchBySwitchId(graphId, switchId string) ([][]*api.SwitchDTO, error) {
 	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.QueryRelatedOpenSwitchBySwitchID(graphId, switchId)
+	// 对应 Java: FaultService.queryRelatedOpenSwitchBySwitchID(graphId, switchId)
 	return nil, errors.New("TODO: QueryRelatedOpenSwitchBySwitchID 需要实现对应的 HTTP 调用")
 }
 
 func (c *dasGraphClient) QueryBusbarSectionPathBySwitchId(graphId, switchId string) ([][]*api.NodeDTO, error) {
 	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.QueryBusbarSectionPathBySwitchId(graphId, switchId)
+	// 对应 Java: FaultService.queryBusbarSectionPathBySwitchId(graphId, switchId)
 	return nil, errors.New("TODO: QueryBusbarSectionPathBySwitchId 需要实现对应的 HTTP 调用")
+}
+
+func (c *dasGraphClient) QueryOneFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	// 对应 Java: FaultService.queryOneFeedRelatedBySwitchId(graphId, switchId,status)
+	return nil, errors.New("TODO: QueryOneFeedRelatedBySwitchId 需要实现对应的 HTTP 调用")
 }
 
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据

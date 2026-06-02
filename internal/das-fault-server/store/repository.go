@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"gorm.io/gorm"
 )
 
@@ -11,17 +12,14 @@ import (
 
 // OperationRepository  操作票表
 type OperationRepository interface {
-
-	// GetOperationListByFaultId 根据故障ID查询操作票列表
 	GetOperationListByFaultId(ctx context.Context, faultId string) ([]*api.Operation, error)
 	UpdateOperationList(ctx context.Context, operations []*api.Operation) error
-	GetMaxOperationVersion(ctx context.Context, faultId string, processType string) (int, error)
+	GetMaxOperationVersion(ctx context.Context, faultId string, processType enums.ProcessTypeEnum) (int, error)
 	SaveBatch(ctx context.Context, operations []*api.Operation) error
+	DeleteUnexecutedRecoveryOperations(ctx context.Context, faultId string) error
 }
 
 type FaultRecoveryRecordRepository interface {
-
-	// GetFaultRecoveryRecordByFaultId 根据故障ID查询故障自愈记录列表
 	GetFaultRecoveryRecordByFaultId(ctx context.Context, faultId string) (*api.FaultRecoveryRecord, error)
 }
 

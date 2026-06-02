@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"gorm.io/gorm"
 )
 
@@ -56,7 +57,7 @@ func (r *OperationRepository) UpdateOperationList(ctx context.Context, operation
 func (r *OperationRepository) GetMaxOperationVersion(
 	ctx context.Context,
 	faultId string,
-	processType string,
+	processType enums.ProcessTypeEnum,
 ) (int, error) {
 	var maxVersion int
 
@@ -65,8 +66,8 @@ func (r *OperationRepository) GetMaxOperationVersion(
 		Select("MAX(operation_version) as maxVersion").
 		Where("fault_id = ?", faultId).
 		Where("process_type = ?", processType).
-		Where("operate_content != ?", "FAULTPRO").
-		Where("process_type != ?", "FAULT_OVERVIEW").
+		Where("operate_content != ?", enums.OperateContentFaultPro).
+		Where("process_type != ?", enums.ProcessTypeFaultOverview).
 		Scan(&maxVersion).Error
 
 	if err != nil {
@@ -80,4 +81,13 @@ func (r *OperationRepository) SaveBatch(ctx context.Context, operations []*api.O
 		return nil
 	}
 	return r.db.WithContext(ctx).CreateInBatches(operations, 100).Error
+}
+
+// DeleteUnexecutedRecoveryOperations 删除未执行的故障恢复操作
+func (r *OperationRepository) DeleteUnexecutedRecoveryOperations(ctx context.Context, faultId string) error {
+	return r.db.WithContext(ctx).
+		Where("fault_id = ?", faultId).
+		Where("operate_result = ?", enums.OperateResultUnExecute). // 未执行枚举值
+		Where("process_type = ?", enums.ProcessTypeFaultRecovery). // 故障恢复枚举值
+		Delete(&api.Operation{}).Error
 }

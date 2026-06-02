@@ -22,6 +22,7 @@ const (
 	FA_AREA_AREAINFO    = "t_fa_Area_AreaInfo:"
 	FA_AREA_ALLLSONLINE = "t_fa_area_alllsonline"
 	FA_CONTROL_FAILDEV  = "t_fa_control_faildev:"
+	FA_KEEP_BEFORE      = "t_fa_keep_before:"
 
 	FA_PRO_OCCURE    = "FA_PRO_OCCURE"
 	FA_PRO_JUDGE     = "FA_PRO_JUDGE"

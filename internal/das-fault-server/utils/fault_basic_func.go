@@ -10,6 +10,8 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
+	"git.utapp.cn/das-go/internal/das-fault-server/enums"
+	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
@@ -147,4 +149,48 @@ func SetFaultRecordTable(ctx context.Context, faultId string, fields map[string]
 		return err
 	}
 	return nil
+}
+
+func GetFaultBeforeStatus(ctx context.Context, faultId string, redisClient *redis.Client) (map[string]string, error) {
+	redisKey := constant.FA_KEEP_BEFORE + faultId
+	rawMap, err := redisClient.HGetAll(ctx, redisKey).Result()
+	if err != nil {
+		slog.ErrorContext(ctx, "t_fa_keep_before：查询 Redis 失败",
+			slog.String("key", redisKey),
+			slog.Any("error", err))
+
+		return nil, err
+	}
+	return rawMap, nil
+}
+
+// GetNextOperationVersion 查询并返回下一个操作版本号
+func GetNextOperationVersion(ctx context.Context, faultId string, processType enums.ProcessTypeEnum, op store.OperationRepository) (int, error) {
+	if faultId == "" {
+		slog.WarnContext(ctx, "GetNextOperationVersion: faultId为空")
+		return 1, nil
+	}
+
+	maxIsolation, err := op.GetMaxOperationVersion(ctx, faultId, processType)
+	if err != nil {
+		slog.ErrorContext(ctx, "获取操作版本号失败", slog.Any("error", err))
+		return 1, err
+	}
+
+	// 3. 无数据时返回1
+	if maxIsolation == 0 {
+		slog.DebugContext(ctx, "GetNextOperationVersion: 未查询到版本号，使用默认版本1",
+			slog.String("faultId", faultId))
+		return 1, nil
+	}
+
+	// 4. 版本号 +1 返回
+	nextVersion := maxIsolation + 1
+	slog.DebugContext(ctx, "获取下一个操作版本号成功",
+		slog.String("faultId", faultId),
+		slog.Int("currentMaxVersion", maxIsolation),
+		slog.Int("nextVersion", nextVersion))
+
+	return nextVersion, nil
+
 }

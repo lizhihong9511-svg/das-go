@@ -15,7 +15,7 @@ import "git.utapp.cn/das-go/internal/das-fault-server/enums"
 type Operation struct {
 	BaseModel
 
-	OperationID         uint64                   `gorm:"column:operation_id;primaryKey;comment:操作项operationId" json:"operation_id"`
+	OperationID         string                   `gorm:"column:operation_id;primaryKey;comment:操作项operationId" json:"operation_id"`
 	FaultID             string                   `gorm:"column:fault_id;comment:故障Id" json:"fault_id"`
 	DeviceID            string                   `gorm:"column:device_id;comment:操作设备ID" json:"device_id"`
 	DeviceName          string                   `gorm:"column:device_name;comment:操作设备名称" json:"device_name"`
