@@ -54,9 +54,9 @@ type TBaseSubregion struct {
 	// 模型模板变化标识
 	ObjectCaseFlag int64 `gorm:"column:object_case_flag;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
 	// 维度
-	Latitude float64 `gorm:"column:latitude;comment:维度" json:"latitude,string" valid:"latitude"`
+	Latitude float64 `gorm:"column:latitude;comment:维度" json:"latitude" valid:"latitude"`
 	// 经度
-	Longitude float64 `gorm:"column:longitude;comment:经度" json:"longitude,string" valid:"longitude"`
+	Longitude float64 `gorm:"column:longitude;comment:经度" json:"longitude" valid:"longitude"`
 	// 父节点
 	ParentMrid string `gorm:"column:parent_mrid;comment:父节点" json:"parentMrid" valid:"parentMrid"`
 	// 附图

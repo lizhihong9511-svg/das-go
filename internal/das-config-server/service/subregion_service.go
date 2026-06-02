@@ -458,7 +458,7 @@ func (s *subregionService) ListSubregionAreaChildPage(context *gin.Context, dto 
 	}
 
 	// 2. 初始化返回列表
-	var listVo []*subregion.SubregionChildVo
+	listVo := make([]*subregion.SubregionChildVo, 0)
 	if len(list) == 0 {
 		return listVo, 0, nil
 	}
