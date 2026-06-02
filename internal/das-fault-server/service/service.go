@@ -87,3 +87,10 @@ func (s *Service) FeederAutomationService() FeederAutomationService {
 		s.equipmentClient.EquipmentService(),
 	)
 }
+
+// FaultRecoveryRecordService 创建故障自愈记录服务
+func (s *Service) FaultRecoveryRecordService() FaultRecoveryRecordService {
+	return newFaultRecoveryRecordService(
+		s.store.FaultRecoveryRecordRepository(),
+	)
+}

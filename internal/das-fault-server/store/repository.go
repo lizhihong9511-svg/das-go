@@ -21,6 +21,10 @@ type OperationRepository interface {
 
 type FaultRecoveryRecordRepository interface {
 	GetFaultRecoveryRecordByFaultId(ctx context.Context, faultId string) (*api.FaultRecoveryRecord, error)
+	// Page 分页查询故障自愈记录
+	Page(ctx context.Context, pageIndex, pageSize int, conds ...func(*gorm.DB) *gorm.DB) ([]*api.FaultRecoveryRecord, int64, error)
+	// ListExecuting 查询执行中的自愈记录（自动模式+真实故障+指定区域）
+	ListExecuting(ctx context.Context, region string) ([]*api.FaultRecoveryRecord, error)
 }
 
 type FaultSimulationRecordRepository interface {
