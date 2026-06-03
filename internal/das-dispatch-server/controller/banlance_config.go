@@ -11,7 +11,7 @@ import (
 // 入参：router *gin.Engine Gin 引擎实例，HTTP 服务器的核心，负责路由分发
 func InstallBalanceConfigRouter(router *gin.Engine) {
 	//路由分组，创建 /balanceConfig 前缀的路由组，所有接口路径都会带上此前缀
-	g := router.Group("/balanceConfig")
+	g := router.Group("/balance")
 	//service.NewService() Service工厂，创建 Service层实例（包含所有业务服务）
 	//BalanceConfigService() 获取具体服务，从 Service 工厂中获取 BalanceConfigService 实例
 	balanceConfigCtrl := newBalanceConfigController(service.NewService().BalanceConfigService())
@@ -22,8 +22,8 @@ func InstallBalanceConfigRouter(router *gin.Engine) {
 	//注册 POST 路由，保存控制参数配置
 	g.POST("/saveConfig", balanceConfigCtrl.SaveConfig)
 
-	//注册 GET 路由，查询最新主动平衡参数
-	g.GET("/getLastParam", balanceConfigCtrl.GetCourtsLastParam)
+	//注册 GET 路由，查询台区最新主动平衡参数
+	g.GET("/getLastParam", balanceConfigCtrl.GetLastParam)
 
 }
 
@@ -49,7 +49,7 @@ func newBalanceConfigController(balanceConfigService service.BalanceConfigServic
 // @Produce     json
 // @Param       AreaId header string true "区域ID"
 // @Success     200 {object} response.ApiResult "查询成功"
-// @Router      /balanceConfig/getConfigByAreaId [get]
+// @Router      /balance/getConfigByAreaId [get]
 func (c *BalanceConfigController) GetBalanceConfig(ctx *gin.Context) {
 	list, err := c.balanceConfigService.GetConfigByAreaId(ctx, ctx.GetHeader("AreaId"))
 	if err != nil {
@@ -67,7 +67,7 @@ func (c *BalanceConfigController) GetBalanceConfig(ctx *gin.Context) {
 // @Produce     json
 // @Param       configs body []api.BalanceConfig true "配置列表"
 // @Success     200 {object} response.ApiResult "保存成功"
-// @Router      /balanceConfig/saveConfig [post]
+// @Router      /balance/saveConfig [post]
 func (c *BalanceConfigController) SaveConfig(ctx *gin.Context) {
 	var configs []*api.BalanceConfig
 	if err := ctx.ShouldBindJSON(&configs); err != nil {
@@ -84,7 +84,7 @@ func (c *BalanceConfigController) SaveConfig(ctx *gin.Context) {
 	response.OkWithData(ctx, true)
 }
 
-// GetCourtsLastParam godoc
+// GetLastParam godoc
 // @Summary     获取台区最新主动平衡参数
 // @Description 根据台区ID查询最新的主动平衡参数
 // @Tags        台区平衡管理
@@ -92,8 +92,8 @@ func (c *BalanceConfigController) SaveConfig(ctx *gin.Context) {
 // @Produce     json
 // @Param       courtsId query string true "台区ID"
 // @Success     200 {object} response.ApiResult{data=api.BalanceParamVo} "查询成功"
-// @Router      /balanceConfig/getCourtsLastParam [get]
-func (c *BalanceConfigController) GetCourtsLastParam(ctx *gin.Context) {
+// @Router      /balance/getLastParam [get]
+func (c *BalanceConfigController) GetLastParam(ctx *gin.Context) {
 	courtsId := ctx.Query("courtsId")
 	if courtsId == "" {
 		response.FailWithMessage(ctx, 400, "台区ID不能为空")

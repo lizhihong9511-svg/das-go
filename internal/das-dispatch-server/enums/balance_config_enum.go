@@ -77,56 +77,48 @@ type IdentifyTypeEnum struct {
 
 var (
 	IdentifyVoltageQualified = IdentifyTypeEnum{
-		Key:  "voltageQualified",
+		Key:  "VOLTAGE_QUALIFIED",
 		Desc: "电压合格",
 		Type: "Substation",
 	}
 	IdentifyLineNotOverload = IdentifyTypeEnum{
-		Key:  "LineNotOverload",
+		Key:  "LINE_NOT_OVERLOAD",
 		Desc: "线路不过载",
 		Type: "Line",
 	}
 	IdentifyGreenPowerSupply = IdentifyTypeEnum{
-		Key:  "greenPowerSupply",
+		Key:  "GREEN_POWER_SUPPLY",
 		Desc: "100%绿电供应",
 		Type: "Substation",
 	}
 	IdentifyNightGreen = IdentifyTypeEnum{
-		Key:  "nightGreen",
+		Key:  "NIGHT_GREEN",
 		Desc: "夜间绿电",
 		Type: "",
 	}
 	IdentifyExchangePower = IdentifyTypeEnum{
-		Key:  "exchangePower",
+		Key:  "EXCHANGE_POWER",
 		Desc: "交换功率平滑",
 		Type: "Line",
 	}
 	IdentifyTransformerNotOver = IdentifyTypeEnum{
-		Key:  "transformerNotOver",
+		Key:  "TRANSFORMER_NOT_OVER",
 		Desc: "配变不重过载",
 		Type: "Courts",
 	}
 	IdentifyEnergyConsumption = IdentifyTypeEnum{
-		Key:  "energyConsumption",
+		Key:  "ENERGY_CONSUMPTION",
 		Desc: "新能源消纳",
 		Type: "Courts",
 	}
 	IdentifyEconomicObjectives = IdentifyTypeEnum{
-		Key:  "economicObjectives",
+		Key:  "ECONOMIC_OBJECTIVES",
 		Desc: "经济性目标",
 		Type: "Mini_Network",
 	}
 )
 
 var identifyTypeEnums = map[string]IdentifyTypeEnum{
-	"voltageQualified":   IdentifyVoltageQualified,
-	"LineNotOverload":    IdentifyLineNotOverload,
-	"greenPowerSupply":   IdentifyGreenPowerSupply,
-	"nightGreen":         IdentifyNightGreen,
-	"exchangePower":      IdentifyExchangePower,
-	"transformerNotOver": IdentifyTransformerNotOver,
-	"energyConsumption":  IdentifyEnergyConsumption,
-	"economicObjectives": IdentifyEconomicObjectives,
 	// 数据库下划线格式兼容
 	"VOLTAGE_QUALIFIED":    IdentifyVoltageQualified,
 	"LINE_NOT_OVERLOAD":    IdentifyLineNotOverload,
@@ -249,14 +241,7 @@ var (
 	PriorityFour  = PriorityTypeEnum{Name: "优先级(4)", Code: 4}
 )
 
-var priorityTypeEnums = map[int]PriorityTypeEnum{
-	1: PriorityOne,
-	2: PriorityTwo,
-	3: PriorityThree,
-	4: PriorityFour,
-}
-
-// 字符串到枚举的映射（用于数据库字符串格式）
+// 字符串到枚举的映射（用于 JSON 和数据库字符串格式）
 var priorityTypeEnumsByString = map[string]PriorityTypeEnum{
 	"ONE":   PriorityOne,
 	"TWO":   PriorityTwo,
@@ -264,54 +249,38 @@ var priorityTypeEnumsByString = map[string]PriorityTypeEnum{
 	"FOUR":  PriorityFour,
 }
 
+// 枚举到字符串的映射（用于序列化和数据库存储）
+var priorityTypeEnumToString = map[PriorityTypeEnum]string{
+	PriorityOne:   "ONE",
+	PriorityTwo:   "TWO",
+	PriorityThree: "THREE",
+	PriorityFour:  "FOUR",
+}
+
 func (p *PriorityTypeEnum) UnmarshalJSON(data []byte) error {
-	// 先尝试解析为 int（Code）
-	var code int
-	if err := json.Unmarshal(data, &code); err == nil {
-		if enum, exists := priorityTypeEnums[code]; exists {
-			*p = enum
-			return nil
-		}
-		return fmt.Errorf("无效的 PriorityTypeEnum code: %d", code)
-	}
-
-	// 再尝试解析为字符串（Name）
 	var name string
-	if err := json.Unmarshal(data, &name); err == nil {
-		if enum, exists := priorityTypeEnumsByString[name]; exists {
-			*p = enum
-			return nil
-		}
-		return fmt.Errorf("无效的 PriorityTypeEnum name: %s", name)
+	if err := json.Unmarshal(data, &name); err != nil {
+		return err
 	}
-
-	return fmt.Errorf("无效的 PriorityTypeEnum: %s", string(data))
+	if enum, exists := priorityTypeEnumsByString[name]; exists {
+		*p = enum
+		return nil
+	}
+	return fmt.Errorf("无效的 PriorityTypeEnum: %s", name)
 }
 
 func (p PriorityTypeEnum) MarshalJSON() ([]byte, error) {
-	return json.Marshal(p.Code)
+	if str, exists := priorityTypeEnumToString[p]; exists {
+		return json.Marshal(str)
+	}
+	return json.Marshal("")
 }
 
 func (p *PriorityTypeEnum) Scan(value interface{}) error {
 	if value == nil {
 		return nil
 	}
-	var code int
 	switch v := value.(type) {
-	case int64:
-		code = int(v)
-		if enum, exists := priorityTypeEnums[code]; exists {
-			*p = enum
-			return nil
-		}
-		return fmt.Errorf("无效的 PriorityTypeEnum code: %d", code)
-	case int:
-		code = v
-		if enum, exists := priorityTypeEnums[code]; exists {
-			*p = enum
-			return nil
-		}
-		return fmt.Errorf("无效的 PriorityTypeEnum code: %d", code)
 	case string:
 		if enum, exists := priorityTypeEnumsByString[v]; exists {
 			*p = enum
@@ -324,10 +293,10 @@ func (p *PriorityTypeEnum) Scan(value interface{}) error {
 }
 
 func (p PriorityTypeEnum) Value() (driver.Value, error) {
-	if p.Code == 0 {
-		return nil, nil
+	if str, exists := priorityTypeEnumToString[p]; exists {
+		return str, nil
 	}
-	return int64(p.Code), nil
+	return nil, nil
 }
 
 // ==================== ConditionTypeEnum 边界条件枚举 ====================

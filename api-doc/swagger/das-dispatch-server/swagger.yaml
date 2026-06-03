@@ -27,7 +27,8 @@ definitions:
         type: string
       limitValue:
         description: 边界值
-        type: number
+        example: "0"
+        type: string
       otherInfo:
         description: 备用
         type: string
@@ -254,43 +255,279 @@ definitions:
         description: PhotovoltaicPower 光伏发电
         type: number
     type: object
-  api.MockDevice:
-    properties:
-      currentValue:
-        description: 当前值
-        type: number
-      deviceId:
-        description: 设备ID
-        type: string
-      deviceName:
-        description: 设备名称
-        type: string
-      deviceType:
-        description: 设备类型
-        type: string
-      targetValue:
-        description: 目标值
-        type: number
-    type: object
   api.MockLineBalanceVO:
     properties:
-      adjustDirection:
-        description: 调节方向
-        type: string
-      adjustValue:
-        description: 调节值
-        type: number
-      areaId:
-        description: 区域ID
-        type: string
-      areaType:
-        description: 区域类型
-        type: string
-      devices:
-        description: 设备列表
+      balanceConfig:
+        allOf:
+        - $ref: '#/definitions/api.BalanceConfig'
+        description: BalanceConfig 平衡配置（不用传，后端查询）
+      equipmentStatusVOs:
+        description: EquipmentStatusVOs 开关状态列表
         items:
-          $ref: '#/definitions/api.MockDevice'
+          $ref: '#/definitions/api.SwitchEquipmentStatusVO'
         type: array
+      identifyType:
+        allOf:
+        - $ref: '#/definitions/enums.IdentifyTypeEnum'
+        description: |-
+          IdentifyType 平衡类型（标识类型：电压合格/线路不过载/交换功率）
+          默认：电压合格
+      lineId:
+        description: LineId 馈线ID
+        type: string
+      lineName:
+        description: LineName 馈线名称
+        type: string
+      mockValue:
+        description: MockValue 模拟值
+        type: number
+    type: object
+  api.MockLinePowerVO:
+    properties:
+      curPower:
+        description: CurPower 当前功率
+        type: number
+      mockPower:
+        description: MockPower 模拟功率
+        type: number
+      radioAreaMrid:
+        description: RadioAreaMrid 台区id
+        type: string
+      type:
+        allOf:
+        - $ref: '#/definitions/enums.EquipmentTypeEnum'
+        description: Type 设备类型
+    type: object
+  api.MockPowerVO:
+    properties:
+      balanceConfig:
+        allOf:
+        - $ref: '#/definitions/api.BalanceConfig'
+        description: BalanceConfig 平衡配置（不用传，后端查询）
+      equipmentStatusVOs:
+        description: EquipmentStatusVOs 开关状态列表
+        items:
+          $ref: '#/definitions/api.SwitchEquipmentStatusVO'
+        type: array
+      graphId:
+        description: GraphId 图形id
+        type: string
+      identifyType:
+        allOf:
+        - $ref: '#/definitions/enums.IdentifyTypeEnum'
+        description: |-
+          IdentifyType 平衡类型（标识类型：电压合格/线路不过载/交换功率）
+          默认：电压合格
+      lineId:
+        description: LineId 馈线ID
+        type: string
+      lineName:
+        description: LineName 馈线名称
+        type: string
+      mockId:
+        description: MockId 模拟id
+        type: string
+      mockLinePowerList:
+        description: MockLinePowerList 模拟注入功率列表
+        items:
+          $ref: '#/definitions/api.MockLinePowerVO'
+        type: array
+      mockValue:
+        description: MockValue 模拟值
+        type: number
+    type: object
+  api.SimulationLog:
+    properties:
+      equipmentId:
+        description: EquipmentId 设备ID
+        type: string
+      equipmentName:
+        description: EquipmentName 设备名称
+        type: string
+      equipmentProp:
+        description: EquipmentProp 设备属性
+        type: string
+      equipmentType:
+        description: EquipmentType 设备类型
+        type: string
+      feeder:
+        description: Feeder 馈线id
+        type: string
+      id:
+        description: ID 主键
+        type: string
+      mockId:
+        description: MockId 模拟id
+        type: string
+      radioArea:
+        description: RadioArea 台区id
+        type: string
+      realStatus:
+        description: RealStatus 实际状态
+        type: string
+      realValue:
+        description: RealValue 实际值
+        type: string
+      simulateStatus:
+        description: SimulateStatus 仿真状态
+        type: string
+      simulateTime:
+        description: SimulateTime 时间
+        type: string
+      simulateValue:
+        description: SimulateValue 仿真值
+        type: string
+      target:
+        description: Target 目标
+        type: string
+      type:
+        allOf:
+        - $ref: '#/definitions/enums.MockTypeEnum'
+        description: Type 仿真类型
+    type: object
+  api.SimulationLogPageResult:
+    properties:
+      page:
+        description: Page 当前页码
+        type: integer
+      records:
+        description: Records 数据列表
+        items:
+          $ref: '#/definitions/api.SimulationLog'
+        type: array
+      size:
+        description: Size 每页大小
+        type: integer
+      total:
+        description: Total 总记录数
+        type: integer
+    type: object
+  api.StatisticsLogVO:
+    properties:
+      abnormalBreaker:
+        description: AbnormalBreaker 异常开关数
+        type: integer
+      abnormalRadioArea:
+        description: AbnormalRadioArea 异常台区数（变压器）
+        type: integer
+      failCount:
+        description: FailCount 失败记录数
+        type: integer
+      normalBreaker:
+        description: NormalBreaker 正常开关数
+        type: integer
+      normalRadioArea:
+        description: NormalRadioArea 正常台区数（变压器）
+        type: integer
+      simulateTime:
+        description: SimulateTime 仿真时间
+        type: string
+      successCount:
+        description: SuccessCount 成功记录数
+        type: integer
+      successRate:
+        description: SuccessRate 成功率
+        type: number
+      totalCount:
+        description: TotalCount 总记录数
+        type: integer
+    type: object
+  api.SwitchEquipmentStatus:
+    properties:
+      chosenFlag:
+        description: ChosenFlag 是否被选择
+        type: boolean
+      courtsId:
+        description: CourtsId 台区ID
+        type: string
+      createTime:
+        description: CreateTime 创建时间
+        type: string
+      currentI:
+        description: CurrentI 当前电流
+        type: number
+      currentP1:
+        description: CurrentP1 当前功率
+        type: number
+      currentU:
+        description: CurrentU 当前电压
+        type: number
+      currentValue:
+        description: CurrentValue 当前类型下的泛化值（如电压合格率）
+        type: number
+      dataType:
+        allOf:
+        - $ref: '#/definitions/enums.DataType'
+        description: DataType 数据类型
+      firstEquipmentName:
+        description: FirstEquipmentName 一次设备名称
+        type: string
+      firstMrid:
+        description: FirstMrid 一次设备ID
+        type: string
+      id:
+        description: Id 唯一标识
+        type: string
+      identifyType:
+        allOf:
+        - $ref: '#/definitions/enums.IdentifyTypeEnum'
+        description: IdentifyType 标识类型
+      manageId:
+        description: ManageId 管理表ID
+        type: string
+      ratedI:
+        description: RatedI 额定电流
+        type: number
+      ratedVoltage:
+        description: RatedVoltage 额定电压
+        type: number
+      secondMrid:
+        description: SecondMrid 二次设备ID
+        type: string
+    type: object
+  api.SwitchEquipmentStatusVO:
+    properties:
+      chosenFlag:
+        description: ChosenFlag 是否被选择
+        type: boolean
+      courtsId:
+        description: CourtsId 台区ID
+        type: string
+      currentI:
+        description: CurrentI 当前电流
+        type: number
+      currentP1:
+        description: CurrentP1 当前功率
+        type: number
+      currentU:
+        description: CurrentU 当前电压
+        type: number
+      currentValue:
+        description: CurrentValue 当前计算值（电流比值/电压合格率）
+        type: number
+      firstEquipmentName:
+        description: FirstEquipmentName 一次设备名称
+        type: string
+      firstMrid:
+        description: FirstMrid 一次设备的标识
+        type: string
+      identifyType:
+        allOf:
+        - $ref: '#/definitions/enums.IdentifyTypeEnum'
+        description: IdentifyType 模拟的平衡类型
+      ratedI:
+        description: RatedI 额定电流
+        type: number
+      ratedVoltage:
+        description: RatedVoltage 额定电压
+        type: number
+      secondMrid:
+        description: SecondMrid 二次设备的标识
+        type: string
+      switchEquipmentStatus:
+        allOf:
+        - $ref: '#/definitions/api.SwitchEquipmentStatus'
+        description: SwitchEquipmentStatus 当前类型下的泛化值（如电压合格率）
     type: object
   enums.AllotTypeEnum:
     properties:
@@ -346,6 +583,29 @@ definitions:
     - ConditionGEEQ
     - ConditionLEEQ
     - ConditionEQ
+  enums.DataType:
+    enum:
+    - HISTORY_POINT_COUNT
+    - MOCK
+    type: string
+    x-enum-comments:
+      DataTypeHistoryPointCount: 历史点计算
+      DataTypeMock: 模拟的
+    x-enum-descriptions:
+    - 历史点计算
+    - 模拟的
+    x-enum-varnames:
+    - DataTypeHistoryPointCount
+    - DataTypeMock
+  enums.EquipmentTypeEnum:
+    properties:
+      description:
+        type: string
+      label:
+        type: integer
+      name:
+        type: string
+    type: object
   enums.IdentifyTypeEnum:
     properties:
       key:
@@ -355,6 +615,14 @@ definitions:
       value:
         type: string
     type: object
+  enums.MockTypeEnum:
+    enum:
+    - STAGE
+    - RESULT
+    type: string
+    x-enum-varnames:
+    - MockTypeStage
+    - MockTypeResult
   enums.PriorityTypeEnum:
     properties:
       code:
@@ -427,7 +695,7 @@ paths:
       summary: 获取无功控制评价信息
       tags:
       - 控制评价管理
-  /balanceConfig/getBalanceConfig:
+  /balance/getConfigByAreaId:
     get:
       consumes:
       - application/json
@@ -448,7 +716,7 @@ paths:
       summary: 获取平衡配置
       tags:
       - 平衡配置管理
-  /balanceConfig/getCourtsLastParam:
+  /balance/getLastParam:
     get:
       consumes:
       - application/json
@@ -474,7 +742,7 @@ paths:
       summary: 获取台区最新主动平衡参数
       tags:
       - 台区平衡管理
-  /balanceConfig/saveConfig:
+  /balance/saveConfig:
     post:
       consumes:
       - application/json
@@ -546,6 +814,33 @@ paths:
       summary: 模拟馈线主动平衡调试
       tags:
       - 馈线主动平衡
+  /lineBalance/mockLineBalancePlus:
+    post:
+      consumes:
+      - application/json
+      description: 模拟馈线主动平衡调试Plus
+      parameters:
+      - description: 模拟功率注入参数
+        in: body
+        name: vo
+        required: true
+        schema:
+          $ref: '#/definitions/api.MockPowerVO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 调试成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ApiResult'
+            - properties:
+                data:
+                  type: boolean
+              type: object
+      summary: 模拟馈线主动平衡调试Plus
+      tags:
+      - 馈线主动平衡
   /reactive/getCourtsInfo:
     get:
       consumes:
@@ -588,6 +883,244 @@ paths:
       summary: 获取线路运行方案
       tags:
       - 线路运行方案
+  /simulation/log/getSimulationLogList:
+    get:
+      consumes:
+      - application/json
+      description: 查询指定线路仿真记录
+      parameters:
+      - description: 馈线id
+        in: query
+        name: feederId
+        required: true
+        type: string
+      - description: 时间
+        in: query
+        name: simulateTime
+        type: string
+      - description: 类型（STAGE/RESULT）
+        in: query
+        name: type
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ApiResult'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.SimulationLog'
+                  type: array
+              type: object
+      summary: 查询指定线路仿真记录
+      tags:
+      - 仿真记录
+  /simulation/log/querySimulationAssessPage:
+    get:
+      consumes:
+      - application/json
+      description: 分页查询仿真评估列表
+      parameters:
+      - description: 分页索引
+        in: query
+        name: pageIndex
+        required: true
+        type: integer
+      - description: 每页显示数量
+        in: query
+        name: pageSize
+        required: true
+        type: integer
+      - description: 馈线id
+        in: query
+        name: feederId
+        required: true
+        type: string
+      - description: 时间
+        in: query
+        name: simulateTime
+        type: string
+      - description: 模拟id
+        in: query
+        name: mockId
+        type: string
+      - description: 设备名称
+        in: query
+        name: equipmentName
+        type: string
+      - description: 类型（STAGE/RESULT）
+        in: query
+        name: type
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ApiResult'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.SimulationLogPageResult'
+              type: object
+      summary: 分页查询仿真评估列表
+      tags:
+      - 仿真记录
+  /simulation/log/querySimulationLogPage:
+    get:
+      consumes:
+      - application/json
+      description: 分页查询仿真结果列表
+      parameters:
+      - description: 分页索引
+        in: query
+        name: pageIndex
+        required: true
+        type: integer
+      - description: 每页显示数量
+        in: query
+        name: pageSize
+        required: true
+        type: integer
+      - description: 馈线id
+        in: query
+        name: feederId
+        required: true
+        type: string
+      - description: 时间
+        in: query
+        name: simulateTime
+        type: string
+      - description: 模拟id
+        in: query
+        name: mockId
+        type: string
+      - description: 设备名称
+        in: query
+        name: equipmentName
+        type: string
+      - description: 类型（STAGE/RESULT）
+        in: query
+        name: type
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ApiResult'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.SimulationLogPageResult'
+              type: object
+      summary: 分页查询仿真结果列表
+      tags:
+      - 仿真记录
+  /simulation/log/queryStatisticsLog:
+    get:
+      consumes:
+      - application/json
+      description: 查询仿真记录统计结果
+      parameters:
+      - description: 馈线id
+        in: query
+        name: feederId
+        required: true
+        type: string
+      - description: 模拟id
+        in: query
+        name: mockId
+        type: string
+      - description: 时间
+        in: query
+        name: simulateTime
+        type: string
+      - description: 类型（STAGE/RESULT）
+        in: query
+        name: type
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ApiResult'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.StatisticsLogVO'
+              type: object
+      summary: 查询仿真记录统计结果
+      tags:
+      - 仿真记录
+  /simulation/log/saveSimulationLog:
+    get:
+      consumes:
+      - application/json
+      description: 保存仿真记录
+      parameters:
+      - description: 图形id
+        in: query
+        name: graphId
+        type: string
+      - description: 馈线id
+        in: query
+        name: feederId
+        type: string
+      - description: 模拟id
+        in: query
+        name: mockId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 保存成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ApiResult'
+            - properties:
+                data:
+                  type: boolean
+              type: object
+      summary: 保存仿真记录
+      tags:
+      - 仿真记录
+  /simulation/log/saveSimulationLogPlus:
+    post:
+      consumes:
+      - application/json
+      description: 保存仿真记录Plus
+      parameters:
+      - description: 模拟功率注入参数
+        in: body
+        name: vo
+        required: true
+        schema:
+          $ref: '#/definitions/api.MockPowerVO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 保存成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ApiResult'
+            - properties:
+                data:
+                  type: boolean
+              type: object
+      summary: 保存仿真记录Plus
+      tags:
+      - 仿真记录
   /yfkAdapter/listHistoryYc:
     get:
       consumes:
@@ -622,6 +1155,37 @@ paths:
           schema:
             $ref: '#/definitions/response.ApiResult'
       summary: 查询历史遥测数据
+      tags:
+      - 云辅控适配器测试
+  /yfkAdapter/transformerPowerLine:
+    get:
+      consumes:
+      - application/json
+      description: 根据馈线ID和时间范围查询配变功率曲线
+      parameters:
+      - description: 开始时间，格式：2006-01-02 15:04:05
+        in: query
+        name: beginTime
+        required: true
+        type: string
+      - description: 结束时间，格式：2006-01-02 15:04:05
+        in: query
+        name: endTime
+        required: true
+        type: string
+      - description: 馈线id
+        in: query
+        name: lineId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 配变功率曲线查询-配网
       tags:
       - 云辅控适配器测试
 swagger: "2.0"

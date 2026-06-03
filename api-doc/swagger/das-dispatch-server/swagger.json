@@ -66,7 +66,7 @@
                 }
             }
         },
-        "/balanceConfig/getBalanceConfig": {
+        "/balance/getConfigByAreaId": {
             "get": {
                 "description": "根据区域ID获取平衡配置信息",
                 "consumes": [
@@ -98,7 +98,7 @@
                 }
             }
         },
-        "/balanceConfig/getCourtsLastParam": {
+        "/balance/getLastParam": {
             "get": {
                 "description": "根据台区ID查询最新的主动平衡参数",
                 "consumes": [
@@ -142,7 +142,7 @@
                 }
             }
         },
-        "/balanceConfig/saveConfig": {
+        "/balance/saveConfig": {
             "post": {
                 "description": "保存控制参数配置列表",
                 "consumes": [
@@ -257,6 +257,52 @@
                 }
             }
         },
+        "/lineBalance/mockLineBalancePlus": {
+            "post": {
+                "description": "模拟馈线主动平衡调试Plus",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "馈线主动平衡"
+                ],
+                "summary": "模拟馈线主动平衡调试Plus",
+                "parameters": [
+                    {
+                        "description": "模拟功率注入参数",
+                        "name": "vo",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.MockPowerVO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "调试成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/reactive/getCourtsInfo": {
             "get": {
                 "description": "根据馈线ID查询该馈线下的台区统计信息",
@@ -321,6 +367,392 @@
                 }
             }
         },
+        "/simulation/log/getSimulationLogList": {
+            "get": {
+                "description": "查询指定线路仿真记录",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "仿真记录"
+                ],
+                "summary": "查询指定线路仿真记录",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "馈线id",
+                        "name": "feederId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "时间",
+                        "name": "simulateTime",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "类型（STAGE/RESULT）",
+                        "name": "type",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.SimulationLog"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/simulation/log/querySimulationAssessPage": {
+            "get": {
+                "description": "分页查询仿真评估列表",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "仿真记录"
+                ],
+                "summary": "分页查询仿真评估列表",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "分页索引",
+                        "name": "pageIndex",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页显示数量",
+                        "name": "pageSize",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "馈线id",
+                        "name": "feederId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "时间",
+                        "name": "simulateTime",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "模拟id",
+                        "name": "mockId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "设备名称",
+                        "name": "equipmentName",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "类型（STAGE/RESULT）",
+                        "name": "type",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.SimulationLogPageResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/simulation/log/querySimulationLogPage": {
+            "get": {
+                "description": "分页查询仿真结果列表",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "仿真记录"
+                ],
+                "summary": "分页查询仿真结果列表",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "分页索引",
+                        "name": "pageIndex",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页显示数量",
+                        "name": "pageSize",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "馈线id",
+                        "name": "feederId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "时间",
+                        "name": "simulateTime",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "模拟id",
+                        "name": "mockId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "设备名称",
+                        "name": "equipmentName",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "类型（STAGE/RESULT）",
+                        "name": "type",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.SimulationLogPageResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/simulation/log/queryStatisticsLog": {
+            "get": {
+                "description": "查询仿真记录统计结果",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "仿真记录"
+                ],
+                "summary": "查询仿真记录统计结果",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "馈线id",
+                        "name": "feederId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "模拟id",
+                        "name": "mockId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "时间",
+                        "name": "simulateTime",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "类型（STAGE/RESULT）",
+                        "name": "type",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.StatisticsLogVO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/simulation/log/saveSimulationLog": {
+            "get": {
+                "description": "保存仿真记录",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "仿真记录"
+                ],
+                "summary": "保存仿真记录",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图形id",
+                        "name": "graphId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "馈线id",
+                        "name": "feederId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "模拟id",
+                        "name": "mockId",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/simulation/log/saveSimulationLogPlus": {
+            "post": {
+                "description": "保存仿真记录Plus",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "仿真记录"
+                ],
+                "summary": "保存仿真记录Plus",
+                "parameters": [
+                    {
+                        "description": "模拟功率注入参数",
+                        "name": "vo",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.MockPowerVO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/yfkAdapter/listHistoryYc": {
             "get": {
                 "description": "根据终端ID列表、属性名、时间范围查询历史遥测数据",
@@ -360,6 +792,52 @@
                         "type": "string",
                         "description": "结束时间，格式：2006-01-02 15:04:05",
                         "name": "endTime",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/yfkAdapter/transformerPowerLine": {
+            "get": {
+                "description": "根据馈线ID和时间范围查询配变功率曲线",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "云辅控适配器测试"
+                ],
+                "summary": "配变功率曲线查询-配网",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "开始时间，格式：2006-01-02 15:04:05",
+                        "name": "beginTime",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "结束时间，格式：2006-01-02 15:04:05",
+                        "name": "endTime",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "馈线id",
+                        "name": "lineId",
                         "in": "query",
                         "required": true
                     }
@@ -421,7 +899,8 @@
                 },
                 "limitValue": {
                     "description": "边界值",
-                    "type": "number"
+                    "type": "string",
+                    "example": "0"
                 },
                 "otherInfo": {
                     "description": "备用",
@@ -758,56 +1237,399 @@
                 }
             }
         },
-        "api.MockDevice": {
+        "api.MockLineBalanceVO": {
             "type": "object",
             "properties": {
-                "currentValue": {
-                    "description": "当前值",
-                    "type": "number"
+                "balanceConfig": {
+                    "description": "BalanceConfig 平衡配置（不用传，后端查询）",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.BalanceConfig"
+                        }
+                    ]
                 },
-                "deviceId": {
-                    "description": "设备ID",
+                "equipmentStatusVOs": {
+                    "description": "EquipmentStatusVOs 开关状态列表",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.SwitchEquipmentStatusVO"
+                    }
+                },
+                "identifyType": {
+                    "description": "IdentifyType 平衡类型（标识类型：电压合格/线路不过载/交换功率）\n默认：电压合格",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.IdentifyTypeEnum"
+                        }
+                    ]
+                },
+                "lineId": {
+                    "description": "LineId 馈线ID",
                     "type": "string"
                 },
-                "deviceName": {
-                    "description": "设备名称",
+                "lineName": {
+                    "description": "LineName 馈线名称",
                     "type": "string"
                 },
-                "deviceType": {
-                    "description": "设备类型",
-                    "type": "string"
-                },
-                "targetValue": {
-                    "description": "目标值",
+                "mockValue": {
+                    "description": "MockValue 模拟值",
                     "type": "number"
                 }
             }
         },
-        "api.MockLineBalanceVO": {
+        "api.MockLinePowerVO": {
             "type": "object",
             "properties": {
-                "adjustDirection": {
-                    "description": "调节方向",
-                    "type": "string"
-                },
-                "adjustValue": {
-                    "description": "调节值",
+                "curPower": {
+                    "description": "CurPower 当前功率",
                     "type": "number"
                 },
-                "areaId": {
-                    "description": "区域ID",
+                "mockPower": {
+                    "description": "MockPower 模拟功率",
+                    "type": "number"
+                },
+                "radioAreaMrid": {
+                    "description": "RadioAreaMrid 台区id",
                     "type": "string"
                 },
-                "areaType": {
-                    "description": "区域类型",
-                    "type": "string"
+                "type": {
+                    "description": "Type 设备类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.EquipmentTypeEnum"
+                        }
+                    ]
+                }
+            }
+        },
+        "api.MockPowerVO": {
+            "type": "object",
+            "properties": {
+                "balanceConfig": {
+                    "description": "BalanceConfig 平衡配置（不用传，后端查询）",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.BalanceConfig"
+                        }
+                    ]
                 },
-                "devices": {
-                    "description": "设备列表",
+                "equipmentStatusVOs": {
+                    "description": "EquipmentStatusVOs 开关状态列表",
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/api.MockDevice"
+                        "$ref": "#/definitions/api.SwitchEquipmentStatusVO"
                     }
+                },
+                "graphId": {
+                    "description": "GraphId 图形id",
+                    "type": "string"
+                },
+                "identifyType": {
+                    "description": "IdentifyType 平衡类型（标识类型：电压合格/线路不过载/交换功率）\n默认：电压合格",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.IdentifyTypeEnum"
+                        }
+                    ]
+                },
+                "lineId": {
+                    "description": "LineId 馈线ID",
+                    "type": "string"
+                },
+                "lineName": {
+                    "description": "LineName 馈线名称",
+                    "type": "string"
+                },
+                "mockId": {
+                    "description": "MockId 模拟id",
+                    "type": "string"
+                },
+                "mockLinePowerList": {
+                    "description": "MockLinePowerList 模拟注入功率列表",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.MockLinePowerVO"
+                    }
+                },
+                "mockValue": {
+                    "description": "MockValue 模拟值",
+                    "type": "number"
+                }
+            }
+        },
+        "api.SimulationLog": {
+            "type": "object",
+            "properties": {
+                "equipmentId": {
+                    "description": "EquipmentId 设备ID",
+                    "type": "string"
+                },
+                "equipmentName": {
+                    "description": "EquipmentName 设备名称",
+                    "type": "string"
+                },
+                "equipmentProp": {
+                    "description": "EquipmentProp 设备属性",
+                    "type": "string"
+                },
+                "equipmentType": {
+                    "description": "EquipmentType 设备类型",
+                    "type": "string"
+                },
+                "feeder": {
+                    "description": "Feeder 馈线id",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID 主键",
+                    "type": "string"
+                },
+                "mockId": {
+                    "description": "MockId 模拟id",
+                    "type": "string"
+                },
+                "radioArea": {
+                    "description": "RadioArea 台区id",
+                    "type": "string"
+                },
+                "realStatus": {
+                    "description": "RealStatus 实际状态",
+                    "type": "string"
+                },
+                "realValue": {
+                    "description": "RealValue 实际值",
+                    "type": "string"
+                },
+                "simulateStatus": {
+                    "description": "SimulateStatus 仿真状态",
+                    "type": "string"
+                },
+                "simulateTime": {
+                    "description": "SimulateTime 时间",
+                    "type": "string"
+                },
+                "simulateValue": {
+                    "description": "SimulateValue 仿真值",
+                    "type": "string"
+                },
+                "target": {
+                    "description": "Target 目标",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "Type 仿真类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.MockTypeEnum"
+                        }
+                    ]
+                }
+            }
+        },
+        "api.SimulationLogPageResult": {
+            "type": "object",
+            "properties": {
+                "page": {
+                    "description": "Page 当前页码",
+                    "type": "integer"
+                },
+                "records": {
+                    "description": "Records 数据列表",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.SimulationLog"
+                    }
+                },
+                "size": {
+                    "description": "Size 每页大小",
+                    "type": "integer"
+                },
+                "total": {
+                    "description": "Total 总记录数",
+                    "type": "integer"
+                }
+            }
+        },
+        "api.StatisticsLogVO": {
+            "type": "object",
+            "properties": {
+                "abnormalBreaker": {
+                    "description": "AbnormalBreaker 异常开关数",
+                    "type": "integer"
+                },
+                "abnormalRadioArea": {
+                    "description": "AbnormalRadioArea 异常台区数（变压器）",
+                    "type": "integer"
+                },
+                "failCount": {
+                    "description": "FailCount 失败记录数",
+                    "type": "integer"
+                },
+                "normalBreaker": {
+                    "description": "NormalBreaker 正常开关数",
+                    "type": "integer"
+                },
+                "normalRadioArea": {
+                    "description": "NormalRadioArea 正常台区数（变压器）",
+                    "type": "integer"
+                },
+                "simulateTime": {
+                    "description": "SimulateTime 仿真时间",
+                    "type": "string"
+                },
+                "successCount": {
+                    "description": "SuccessCount 成功记录数",
+                    "type": "integer"
+                },
+                "successRate": {
+                    "description": "SuccessRate 成功率",
+                    "type": "number"
+                },
+                "totalCount": {
+                    "description": "TotalCount 总记录数",
+                    "type": "integer"
+                }
+            }
+        },
+        "api.SwitchEquipmentStatus": {
+            "type": "object",
+            "properties": {
+                "chosenFlag": {
+                    "description": "ChosenFlag 是否被选择",
+                    "type": "boolean"
+                },
+                "courtsId": {
+                    "description": "CourtsId 台区ID",
+                    "type": "string"
+                },
+                "createTime": {
+                    "description": "CreateTime 创建时间",
+                    "type": "string"
+                },
+                "currentI": {
+                    "description": "CurrentI 当前电流",
+                    "type": "number"
+                },
+                "currentP1": {
+                    "description": "CurrentP1 当前功率",
+                    "type": "number"
+                },
+                "currentU": {
+                    "description": "CurrentU 当前电压",
+                    "type": "number"
+                },
+                "currentValue": {
+                    "description": "CurrentValue 当前类型下的泛化值（如电压合格率）",
+                    "type": "number"
+                },
+                "dataType": {
+                    "description": "DataType 数据类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.DataType"
+                        }
+                    ]
+                },
+                "firstEquipmentName": {
+                    "description": "FirstEquipmentName 一次设备名称",
+                    "type": "string"
+                },
+                "firstMrid": {
+                    "description": "FirstMrid 一次设备ID",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "Id 唯一标识",
+                    "type": "string"
+                },
+                "identifyType": {
+                    "description": "IdentifyType 标识类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.IdentifyTypeEnum"
+                        }
+                    ]
+                },
+                "manageId": {
+                    "description": "ManageId 管理表ID",
+                    "type": "string"
+                },
+                "ratedI": {
+                    "description": "RatedI 额定电流",
+                    "type": "number"
+                },
+                "ratedVoltage": {
+                    "description": "RatedVoltage 额定电压",
+                    "type": "number"
+                },
+                "secondMrid": {
+                    "description": "SecondMrid 二次设备ID",
+                    "type": "string"
+                }
+            }
+        },
+        "api.SwitchEquipmentStatusVO": {
+            "type": "object",
+            "properties": {
+                "chosenFlag": {
+                    "description": "ChosenFlag 是否被选择",
+                    "type": "boolean"
+                },
+                "courtsId": {
+                    "description": "CourtsId 台区ID",
+                    "type": "string"
+                },
+                "currentI": {
+                    "description": "CurrentI 当前电流",
+                    "type": "number"
+                },
+                "currentP1": {
+                    "description": "CurrentP1 当前功率",
+                    "type": "number"
+                },
+                "currentU": {
+                    "description": "CurrentU 当前电压",
+                    "type": "number"
+                },
+                "currentValue": {
+                    "description": "CurrentValue 当前计算值（电流比值/电压合格率）",
+                    "type": "number"
+                },
+                "firstEquipmentName": {
+                    "description": "FirstEquipmentName 一次设备名称",
+                    "type": "string"
+                },
+                "firstMrid": {
+                    "description": "FirstMrid 一次设备的标识",
+                    "type": "string"
+                },
+                "identifyType": {
+                    "description": "IdentifyType 模拟的平衡类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.IdentifyTypeEnum"
+                        }
+                    ]
+                },
+                "ratedI": {
+                    "description": "RatedI 额定电流",
+                    "type": "number"
+                },
+                "ratedVoltage": {
+                    "description": "RatedVoltage 额定电压",
+                    "type": "number"
+                },
+                "secondMrid": {
+                    "description": "SecondMrid 二次设备的标识",
+                    "type": "string"
+                },
+                "switchEquipmentStatus": {
+                    "description": "SwitchEquipmentStatus 当前类型下的泛化值（如电压合格率）",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.SwitchEquipmentStatus"
+                        }
+                    ]
                 }
             }
         },
@@ -883,6 +1705,39 @@
                 "ConditionEQ"
             ]
         },
+        "enums.DataType": {
+            "type": "string",
+            "enum": [
+                "HISTORY_POINT_COUNT",
+                "MOCK"
+            ],
+            "x-enum-comments": {
+                "DataTypeHistoryPointCount": "历史点计算",
+                "DataTypeMock": "模拟的"
+            },
+            "x-enum-descriptions": [
+                "历史点计算",
+                "模拟的"
+            ],
+            "x-enum-varnames": [
+                "DataTypeHistoryPointCount",
+                "DataTypeMock"
+            ]
+        },
+        "enums.EquipmentTypeEnum": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "enums.IdentifyTypeEnum": {
             "type": "object",
             "properties": {
@@ -896,6 +1751,17 @@
                     "type": "string"
                 }
             }
+        },
+        "enums.MockTypeEnum": {
+            "type": "string",
+            "enum": [
+                "STAGE",
+                "RESULT"
+            ],
+            "x-enum-varnames": [
+                "MockTypeStage",
+                "MockTypeResult"
+            ]
         },
         "enums.PriorityTypeEnum": {
             "type": "object",
