@@ -119,7 +119,7 @@ func (r *subregionRepository) Add(context *gin.Context, t *tbasesubregion.TBaseS
 	var count int64
 	r.db.WithContext(context).Model(&tbasesubregion.TBaseSubregion{}).Where("name = ?", t.Name).Count(&count)
 	if count > 0 {
-		return false, errors.New("名称已存在")
+		return false, errors.WithCode(code.ErrBusinessCode, "名称已存在")
 	}
 	result := r.db.WithContext(context).Create(t)
 	if result.Error != nil {
