@@ -292,12 +292,12 @@ func (ctrl SubregionController) GetSubregionTreeForZD(context *gin.Context) {
 // @Success      200 {object} "获取成功"
 // @Router       /config/base/subregion/addSubregionAreaChild [post]
 func (ctrl SubregionController) AddSubregionAreaChild(context *gin.Context) {
-	var subregion tbasesubregion.TBaseSubregion
-	if err := context.ShouldBindBodyWithJSON(&subregion); err != nil {
+	var subregionEntity tbasesubregion.TBaseSubregion
+	if err := context.ShouldBindBodyWithJSON(&subregionEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.subregionService.Add(context, &subregion)
+	res, err := ctrl.subregionService.AddSubregionAreaChild(context, &subregionEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

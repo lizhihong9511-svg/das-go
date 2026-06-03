@@ -282,6 +282,7 @@ type SubregionService interface {
 	GetRouteByEquipmentMrid(c *gin.Context, mrids []*string) ([]*subregion.EquipmentRouteVO, error)
 	GetSubregionTreeForRZ(c *gin.Context, temp int, mrid string) (subregion.BaseDataTreeNode, error)
 	GetSubregionCase(c *gin.Context, mrid string) (common.XmlTypeDto, error)
+	AddSubregionAreaChild(c *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error)
 }
 
 // FeederService 馈线服务接口

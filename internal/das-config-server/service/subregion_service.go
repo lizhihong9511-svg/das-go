@@ -9,6 +9,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"strings"
@@ -26,6 +28,16 @@ func newSubregionService(srv srv_interface.Service) srv_interface.SubregionServi
 		srv:     srv,
 		xmlUtil: common.XmlModelUtil{},
 	}
+}
+
+func (s *subregionService) AddSubregionAreaChild(c *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error) {
+	sub, _ := s.repo.GetById(c, t.ParentMrid)
+	if sub != nil {
+		if sub.RegionMrid != t.RegionMrid {
+			return false, errors.WithCode(code.ErrBusinessCode, "供区所属区域与父区域不一致")
+		}
+	}
+	return s.repo.Add(c, t)
 }
 
 func (s *subregionService) GetSubregionCase(c *gin.Context, mrid string) (common.XmlTypeDto, error) {
