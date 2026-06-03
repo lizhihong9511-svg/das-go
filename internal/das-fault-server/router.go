@@ -28,6 +28,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallFaultLineCfgRouter(g)
 	controller.InstallFeederAutomationRouter(g)
 	controller.InstallFaultRecoveryRecordRouter(g)
+	controller.InstallFaultAreaColorRouter(g)
 
 }
 

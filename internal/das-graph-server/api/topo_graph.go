@@ -224,8 +224,9 @@ type TreeNodeDTO struct {
 
 // GraphFaData : ut.das.module.topo.api.toolbox.dto.GraphFaData
 type GraphFaData struct {
-	// 邻接表：key 为当前开关ID，value 为下游开关ID -> 开关对象的映射（实现 Set 去重语义）
-	AdjacencyMap map[string]map[string]*SwitchDTO `json:"adjacencyMap"`
-	// 父节点映射：key 为子开关ID，value 为父开关对象
-	ParentMap map[string]*SwitchDTO `json:"parentMap"`
+	// 邻接表：SwitchDTO -> 下游设备集合
+	AdjacencyMap map[*SwitchDTO][]*SwitchDTO `json:"adjacencyMap"`
+
+	// 父节点映射：子节点 -> 父节点
+	ParentMap map[*SwitchDTO]*SwitchDTO `json:"parentMap"`
 }

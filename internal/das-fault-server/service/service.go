@@ -94,3 +94,18 @@ func (s *Service) FaultRecoveryRecordService() FaultRecoveryRecordService {
 		s.store.FaultRecoveryRecordRepository(),
 	)
 }
+
+func (s *Service) FaultAreaColorService() FaultAreaColorService {
+	svc, err := newFaultAreaColorService(
+		s.FaultRecoveryRecordService(),
+		s.FaultProcessRecordService(),
+		s.store.FaultRecoveryRecordRepository(),
+		s.store.OperationRepository(),
+		s.topoClient.TopoAnalysisService(),
+	)
+
+	if err != nil {
+		panic("初始化 FaultAreaColorService 失败: " + err.Error())
+	}
+	return svc
+}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -81,19 +80,22 @@ func newFaultProcessRecordService(
 // QueryFaultStageRecord 查询故障阶段记录
 func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error) {
 	if strings.TrimSpace(faultId) == "" {
-		return nil, fmt.Errorf("faultId为空")
+		log.Error("faultId为空")
+		return nil, nil
 	}
 
 	// 1. 获取故障记录
 	faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
 	if err != nil {
-		return nil, fmt.Errorf("查询故障记录失败: %w", err)
+		log.Error("查询故障记录失败", zap.Error(err))
+		return nil, nil
 	}
 
 	// 2. 获取操作票
 	operations, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
 	if err != nil {
-		return nil, fmt.Errorf("查询操作票失败: %w", err)
+		log.Error("查询操作票失败", zap.Error(err))
+		return nil, nil
 	}
 
 	redisClient := s.redisClientDB1
@@ -344,7 +346,8 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 // LoadTransferAnalysis 转供方案分析
 func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error) {
 	if strings.TrimSpace(faultId) == "" {
-		return nil, errors.New("faultId为空")
+		log.Error("faultId为空")
+		return nil, nil
 	}
 
 	redisClient := s.redisClientDB1
@@ -354,20 +357,20 @@ func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, fa
 
 	var schemeList []*api.LoadTransferAnalysisDTO
 	if len(transferSchemeKeys) == 0 {
-		log.Infof("未找到转供方案，faultId: %s", faultId)
+		log.Warn("未找到转供方案", zap.String("faultId", faultId))
 		return schemeList, nil
 	}
 
 	for _, schemeKey := range transferSchemeKeys {
 		valStr, err := redisClient.Get(ctx, schemeKey).Result()
 		if err != nil {
-			log.Error("获取Redis数据失败", zap.Error(err))
+			log.Error("获取Redis数据失败", zap.Error(err), zap.String("schemeKey", schemeKey))
 			continue
 		}
 
 		var dto *api.LoadTransferAnalysisDTO
 		if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
-			log.Error("解析json数据失败", zap.Error(err))
+			log.Error("解析json数据失败", zap.Error(err), zap.String("schemeKey", schemeKey))
 			continue
 		}
 		schemeList = append(schemeList, dto)
@@ -379,13 +382,15 @@ func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, fa
 func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.Operation, error) {
 
 	if strings.TrimSpace(faultId) == "" {
-		return nil, errors.New("faultId为空")
+		log.Error("faultId为空")
+		return nil, nil
 	}
 
 	// 查询操作票
 	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
 	if err != nil {
-		return nil, fmt.Errorf("查询操作票失败: %w", err)
+		log.Error("查询操作票失败", zap.Error(err), zap.String("faultId", faultId))
+		return nil, nil
 	}
 
 	// 3. 按执行状态分组
@@ -411,29 +416,31 @@ func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Conte
 	unExecuteList := groupedByResult[enums.OperateResultUnExecute]
 	result = append(result, sortByOpenThenCloseWithTransferBlockNo(unExecuteList)...)
 
-	slog.InfoContext(ctx, "获取到已选择操作票数量",
-		"总数量", len(operationList),
-		"已执行", len(executedList),
-		"执行失败", len(failedList),
-		"执行中", len(executingList),
-		"未执行", len(unExecuteList),
-	)
+	log.Info("获取操作票顺序",
+		zap.Int("total", len(operationList)),
+		zap.Int("executed", len(executedList)),
+		zap.Int("failed", len(failedList)),
+		zap.Int("executing", len(executingList)),
+		zap.Int("unExecute", len(unExecuteList)))
+
 	return result, nil
 }
 
 func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList []api.LoadTransferAnalysisDTO) (*bool, error) {
 	// ========== 1. 参数校验 ==========
 	if len(dtoList) == 0 {
-		return nil, fmt.Errorf("schemeList为空")
+		log.Error("参数为空")
+		return nil, nil
 	}
 
 	firstDto := dtoList[0]
 	if firstDto.FaultId == "" {
-		return nil, fmt.Errorf("faultId为空")
+		log.Error("faultId为空")
+		return nil, nil
 	}
 	faultId := firstDto.FaultId
 
-	slog.InfoContext(ctx, "方案确认", "faultId", faultId, "scheme数量", len(dtoList))
+	log.Info("方案确认", zap.String("faultId", faultId), zap.Int("scheme数量", len(dtoList)))
 
 	// ========== 2. 构建Redis Key，获取方案集合 ==========
 	redisClient := s.redisClientDB1
@@ -443,11 +450,11 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 	// todo 处理Redis Key的引号
 	transferSchemeKeys = utils.UnwrapStrings(transferSchemeKeys)
 	if err != nil {
-		slog.ErrorContext(ctx, "获取Redis方案集合失败", "err", err, "faultId", faultId)
+		log.Error("获取Redis方案集合失败", zap.Error(err), zap.String("faultId", faultId))
 		return nil, err
 	}
 	if len(transferSchemeKeys) == 0 {
-		slog.WarnContext(ctx, "未找到转供方案", "faultId", faultId)
+		log.Warn("未找到转供方案", zap.String("faultId", faultId))
 		return nil, nil
 	}
 	existingKeyMap := make(map[string]struct{}, len(transferSchemeKeys))
@@ -458,7 +465,7 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 	// ========== 3. 查询未执行的操作票 ==========
 	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
 	if err != nil {
-		slog.ErrorContext(ctx, "查询未执行操作票失败", "err", err, "faultId", faultId)
+		log.Error("查询未执行操作票失败", zap.Error(err), zap.String("faultId", faultId))
 		return nil, err
 	}
 
@@ -470,27 +477,27 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 		}
 	}
 
-	slog.InfoContext(ctx, "未执行操作票数量", "count", len(unExecuteOperations))
+	log.Info("未执行操作票数量", zap.Int("count", len(unExecuteOperations)))
 
 	// ========== 4. 遍历操作票数据，更新Redis ==========
 	// 需要更新数据库的方案：planNo -> isSelected
 	updateSchemeMap := make(map[string]bool)
 	for _, frontDto := range dtoList {
 		if frontDto.FaultId == "" {
-			slog.WarnContext(ctx, "方案数据为空，跳过")
+			log.Warn("方案数据为空，跳过")
 			continue
 		}
 		planNo := frontDto.SeqNo
 
 		// planNo为空则跳过
 		if strings.TrimSpace(planNo) == "" {
-			slog.WarnContext(ctx, "方案planNo为空，跳过")
+			log.Warn("方案planNo为空，跳过")
 			continue
 		}
 
 		// Redis不存在该方案，跳过
 		if _, exists := existingKeyMap[planNo]; !exists {
-			slog.WarnContext(ctx, "Redis中不存在该方案", "planNo", planNo)
+			log.Warn("Redis中不存在该方案", zap.String("planNo", planNo))
 			continue
 		}
 
@@ -500,39 +507,39 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 		planNoRedis := `"` + planNo + `"`
 		strVal, err := redisClient.Get(ctx, planNoRedis).Result()
 		if err != nil {
-			slog.WarnContext(ctx, "Redis获取失败", "key", planNoRedis, "err", err)
+			log.Warn("Redis获取失败", zap.Error(err), zap.String("key", planNoRedis))
 			continue
 		}
 		if err := json.Unmarshal([]byte(strVal), &redisDto); err != nil {
-			slog.WarnContext(ctx, "Redis数据格式不正确", "key", planNoRedis, "err", err)
+			log.Warn("Redis数据格式不正确", zap.Error(err), zap.String("key", planNoRedis))
 			continue
 		}
 		redisSelected := redisDto.IsSelected
 		frontSelected := frontDto.IsSelected
 		// 状态无变化，跳过
 		if redisSelected == frontSelected {
-			slog.InfoContext(ctx, "方案无变化", "planNo", planNo)
+			log.Info("方案无变化", zap.String("planNo", planNo))
 			continue
 		}
 
 		// ========== 状态有变化：删除旧数据，重新写入 ==========
 		_, delErr := redisClient.Del(ctx, planNo).Result()
 		if delErr != nil {
-			slog.ErrorContext(ctx, "删除Redis旧方案失败", "planNo", planNo, "err", delErr)
+			log.Error("删除Redis旧方案失败", zap.Error(delErr), zap.String("planNo", planNo))
 			continue
 		}
 		// 重新写入
 		setErr := redisClient.Set(ctx, planNo, frontDto, 0).Err()
 		if setErr != nil {
-			slog.ErrorContext(ctx, "写入Redis新方案失败", "planNo", planNo, "err", setErr)
+			log.Error("写入Redis新方案失败", zap.Error(setErr), zap.String("planNo", planNo))
 			continue
 		}
 
-		slog.InfoContext(ctx, "方案已更新",
-			"planNo", planNo,
-			"old", redisSelected,
-			"new", frontSelected,
-		)
+		log.Info("方案已更新",
+			zap.String("planNo", planNo),
+			zap.Bool("old", redisSelected),
+			zap.Bool("new", frontSelected))
+
 		// 加入待更新map
 		updateSchemeMap[planNo] = frontSelected
 	}
@@ -567,13 +574,13 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 			//	operations, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
 			err := s.operationRepo.UpdateOperationList(ctx, unExecuteOperations)
 			if err != nil {
-				slog.ErrorContext(ctx, "批量更新操作票失败", "err", err)
+				log.Error("批量更新操作票失败", zap.Error(err))
 				return nil, err
 			}
-			slog.InfoContext(ctx, "批量更新操作票blockSchemeSelected完成", "更新数量", totalUpdated)
+			log.Info("批量更新操作票blockSchemeSelected完成", zap.Int("更新数量", totalUpdated))
 		}
 	}
-	slog.InfoContext(ctx, "方案确认完成", "faultId", faultId)
+	log.Info("方案确认完成", zap.String("faultId", faultId))
 	return nil, nil
 }
 
@@ -586,9 +593,9 @@ func (s *faultProcessRecordService) ExecuteSchemeOne(ctx context.Context, operat
 	redisClient := s.redisClientDB1
 	faRecordKey := fmt.Sprintf("%s:%s", constant.FA_RECORD, faultId)
 	if err := redisClient.HSet(ctx, faRecordKey, "isautos", 1).Err(); err != nil {
-		log.Infof("Redis写入isautos失败,key: %s,err: %s", faRecordKey, err)
+		log.Warn("Redis写入isautos失败", zap.Error(err), zap.String("key", faRecordKey))
 	}
-	log.Infof("方案单步执行,faultId: %s, schemeId: %s", faultId, operation.BlockSchemeNo)
+	log.Info("方案单步执行", zap.String("faultId", faultId), zap.String("schemeId", operation.BlockSchemeNo))
 
 	// 构造设备信息
 	switchDTO := graphapi.SwitchDTO{
@@ -605,7 +612,7 @@ func (s *faultProcessRecordService) ExecuteSchemeOne(ctx context.Context, operat
 
 	// 下发遥控命令
 	//if err := s.faBasicFunc.SendYKCmd(switchDTO, 3, value, faultId, operation.OperationId); err != nil {
-	//	slog.ErrorContext(ctx, "下发遥控命令失败", "err", err)
+	//	log.Error("下发遥控命令失败", zap.Error(err))
 	//	return nil, err
 	//}
 	return nil, nil
@@ -613,35 +620,37 @@ func (s *faultProcessRecordService) ExecuteSchemeOne(ctx context.Context, operat
 
 func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId string, executeMethod string) (*bool, error) {
 	if strings.TrimSpace(faultId) == "" {
-		return nil, errors.New("faultId为空")
+		log.Error("faultId为空")
+		return nil, fmt.Errorf("faultId为空")
 	}
-	slog.InfoContext(ctx, "方案执行", "faultId", faultId, "executeMethod", executeMethod)
+	log.Info("方案执行", zap.String("faultId", faultId), zap.String("executeMethod", executeMethod))
 
 	redisClient := s.redisClientDB1
 	faRecordKey := fmt.Sprintf("%s:%s", constant.FA_RECORD, faultId)
 	if err := redisClient.HSet(ctx, faRecordKey, "isautos", 1).Err(); err != nil {
-		slog.InfoContext(ctx, "Redis写入isautos失败", "key", faRecordKey, "err", err)
+		log.Warn("Redis写入isautos失败", zap.Error(err), zap.String("key", faRecordKey))
 	}
-	slog.InfoContext(ctx, "方案执行", "faultId", faultId, "executeMethod", executeMethod)
+	log.Info("方案执行", zap.String("faultId", faultId), zap.String("executeMethod", executeMethod))
 
 	// 获取所有未执行且已选择的操作票
 	operationList, err := s.getOperationTicketSequenceOwn(ctx, faultId)
 
 	if err != nil {
-		return nil, fmt.Errorf("获取操作票序列失败: %w", err)
+		log.Error("获取操作票序列失败", zap.Error(err))
+		return nil, err
 	}
 
 	if len(operationList) == 0 {
-		log.Warnf("未找到需要执行的操作票, faultId: %s", faultId)
-		return nil, nil
+		log.Warn("未找到需要执行的操作票", zap.String("faultId", faultId))
+		return nil, err
 	}
 	log.Infof("获取到待执行操作票数量: %d", len(operationList))
 	operation := operationList[0]
 	operation.OperateResult = enums.OperateResultExecuting
 
 	if err := s.operationRepo.UpdateOperationList(ctx, []*api.Operation{operation}); err != nil {
-		slog.ErrorContext(ctx, "更新操作票状态失败", "faultId", faultId, "operationId", operation.OperationID, "err", err)
-		return nil, fmt.Errorf("更新操作票状态失败: %w", err)
+		log.Error("更新操作票状态失败", zap.Error(err), zap.String("faultId", faultId), zap.String("operationId", operation.OperationID))
+		return nil, err
 	}
 
 	// 构造设备信息
@@ -659,7 +668,7 @@ func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId s
 
 	// 下发遥控命令
 	//if err := s.faBasicFunc.SendYKCmd(switchDTO, 3, value, faultId, operation.OperationId); err != nil {
-	//	slog.ErrorContext(ctx, "下发遥控命令失败", "err", err)
+	//	log.Error("下发遥控命令失败", zap.Error(err))
 	//	return nil, err
 	//}
 	return nil, nil
@@ -672,16 +681,17 @@ func (s *faultProcessRecordService) ReleaseFaultInterval(ctx context.Context, fa
 	redisClient := s.redisClientDB1
 	areaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
 	if err != nil {
+		log.Error("获取故障区域信息失败", zap.Error(err))
 		return fmt.Errorf("获取故障区域信息失败: %w", err)
 	}
 	switchSet, _ := areaInfo["faultAreaAllDEV"]
 	if len(switchSet) == 0 {
-		log.Warnf("未找到故障区域设备,faultId:%s", faultId)
+		log.Warn("未找到故障区域设备", zap.String("faultId", faultId))
 	} else {
 		// 遍历故障区域设备，从 Redis Hash 中移除
 		for _, sw := range switchSet {
 			if err := redisClient.HDel(ctx, constant.FA_AREA_ALLLSONLINE, sw.ID).Err(); err != nil {
-				log.Infof("删除故障区间设备缓存失败,faultId:%s,deviceId:%s,err:%s", faultId, sw.ID, err)
+				log.Error("删除故障区间设备缓存失败", zap.Error(err), zap.String("faultId", faultId), zap.String("deviceId", sw.ID))
 			}
 		}
 		// 更新故障记录，标记已解除故障区间
@@ -689,10 +699,10 @@ func (s *faultProcessRecordService) ReleaseFaultInterval(ctx context.Context, fa
 			"faremovearea": "1",
 		}
 		if err := utils.SetFaultRecordTable(ctx, faultId, faultRecord, redisClient); err != nil {
-			slog.ErrorContext(ctx, "更新故障记录表失败", "faultId", faultId, "err", err)
+			log.Error("更新故障记录表失败", zap.Error(err), zap.String("faultId", faultId))
 		}
 
-		slog.InfoContext(ctx, "解除故障区间", "faultId", faultId)
+		log.Info("解除故障区间", zap.String("faultId", faultId))
 	}
 	return nil
 
@@ -703,7 +713,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 	if strings.TrimSpace(faultId) == "" {
 		return errors.New("faultId为空")
 	}
-	log.Infof("故障隔离,faultId:%s", faultId)
+	log.Info("故障隔离", zap.String("faultId", faultId))
 
 	i := 0
 	redisClient := s.redisClientDB1
@@ -711,7 +721,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 	graphId := faultRecordTable.GraphID
 	faultAreaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
 	if err != nil {
-		slog.ErrorContext(ctx, "获取故障区域信息失败", "faultId", faultId, "err", err)
+		log.Error("获取故障区域信息失败", zap.Error(err), zap.String("faultId", faultId))
 	}
 	fstDevSet := faultAreaInfo["FstDev"]
 	faultAreaNodeDTOSet := faultAreaInfo["CriticalDev"]
@@ -719,14 +729,14 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 		// // 获取故障上游开关，只包含断路器
 		faultUpstreamSwitchSet, err := s.topoService.SearchFaultUpstreamBreakerById(graphId, faultAreaNodeDTO.ID)
 		if err != nil {
-			slog.WarnContext(ctx, "调用topo服务,获取故障上游断路器失败", "faultId", faultId, "err", err, "devId", faultAreaNodeDTO.ID)
+			log.Error("调用topo服务,获取故障上游断路器失败", zap.Error(err), zap.String("faultId", faultId), zap.String("devId", faultAreaNodeDTO.ID))
 			return err
 		}
 		log.Infof("faultId: %s, fstDev: %s, faultUpstreamSwitchSet: %v", faultId, faultAreaNodeDTO.ID, faultUpstreamSwitchSet)
 		// 故障下游  获取馈线上所有联络开关
 		faultDownstreamSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, faultAreaNodeDTO.ID)
 		if err != nil {
-			slog.WarnContext(ctx, "调用topo服务,获取故障下游设备失败", "faultId", faultId, "err", err, "devId", faultAreaNodeDTO.ID)
+			log.Error("调用topo服务,获取故障下游设备失败", zap.Error(err), zap.String("faultId", faultId), zap.String("devId", faultAreaNodeDTO.ID))
 			return err
 		}
 		// 获取故障下游各个分支的联络开关
@@ -738,7 +748,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 				}) {
 				branchLinkSwitchSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, criticalDev.ID)
 				if err != nil {
-					slog.WarnContext(ctx, "调用topo服务,获取故障下游设备失败", "faultId", faultId, "err", err, "devId", criticalDev.ID)
+					log.Error("调用topo服务,获取故障下游设备失败", zap.Error(err), zap.String("faultId", faultId), zap.String("devId", criticalDev.ID))
 					return err
 				}
 				if len(branchLinkSwitchSet) > 0 {
@@ -749,7 +759,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 		// 记录不同隔离方案对应的不同转供路径
 		idPropertyMap, err := s.topoService.QueryBreakerByGraphId(graphId)
 		if err != nil {
-			slog.WarnContext(ctx, "调用topo服务,获取故障隔离方案失败", "faultId", faultId, "err", err)
+			log.Error("调用topo服务,获取故障隔离方案失败", zap.Error(err), zap.String("faultId", faultId))
 			return err
 		}
 
@@ -764,7 +774,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 		switchVOSet := make([]*api.SwitchVO, 0)
 		if err := s.faultRecoveryStepService.DealFaultIsolation(ctx, faultAreaSwitchSet, idPropertyMap, switchVOSet,
 			faultId, graphId, faultRecordTable.FeederID); err != nil {
-			slog.ErrorContext(ctx, "执行故障隔离处理失败", "faultId", faultId, "error", err)
+			log.Error("执行故障隔离处理失败", zap.Error(err), zap.String("faultId", faultId))
 			continue
 		}
 
@@ -803,8 +813,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 			// 查询当前开关的故障区域
 			faultAreaSet, err := s.topoService.SearchFaultAreaSwitchBySwitchId(graphId, switchDTO.ID)
 			if err != nil {
-				slog.WarnContext(ctx, "查询故障区域开关失败",
-					slog.String("deviceId", switchDTO.ID), slog.Any("error", err))
+				log.Error("查询故障区域开关失败", zap.Error(err), zap.String("deviceId", switchDTO.ID))
 				continue
 			}
 
@@ -821,8 +830,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 			// 当前拒动分支的联络开关，并去除交集
 			nowLinkSwitchSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, switchDTO.ID)
 			if err != nil {
-				slog.WarnContext(ctx, "查询拒动分支联络开关失败",
-					slog.String("deviceId", switchDTO.ID), slog.Any("error", err))
+				log.Error("查询拒动分支联络开关失败", zap.Error(err), zap.String("deviceId", switchDTO.ID))
 				continue
 			}
 
@@ -866,7 +874,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 			if len(filteredSwitch) > 0 {
 				switchDTOListMap, err := s.topoService.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId, filteredSwitch)
 				if err != nil {
-					slog.WarnContext(ctx, "查询下游联络开关映射失败", "faultId", faultId, slog.Any("error", err))
+					log.Error("查询下游联络开关映射失败", zap.Error(err), zap.String("faultId", faultId))
 				} else {
 					for k, v := range switchDTOListMap {
 						branchSwitches[k.ID] = v
@@ -916,7 +924,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 				Children:     testValue,
 			}
 
-			slog.InfoContext(ctx, "故障隔离完成", slog.String("faultId", faultId))
+			log.Info("故障隔离完成", zap.String("faultId", faultId))
 
 		}
 	}
@@ -929,19 +937,19 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 	if strings.TrimSpace(faultId) == "" {
 		return errors.New("faultId为空")
 	}
-	log.Infof("故障恢复,faultId:%s", faultId)
+	log.Info("故障恢复", zap.String("faultId", faultId))
 
 	redisClient := s.redisClientDB1
 	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
 
 	faultBeforeStatus, err := utils.GetFaultBeforeStatus(ctx, faultId, redisClient)
 	if err != nil {
-		slog.ErrorContext(ctx, "获取故障前状态失败", "faultId", faultId, "error", err)
+		log.Error("获取故障前状态失败", zap.Error(err), zap.String("faultId", faultId))
 		return err
 	}
 	operationsList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
 	if err != nil {
-		slog.ErrorContext(ctx, "获取操作列表失败", "faultId", faultId, "error", err)
+		log.Error("获取操作列表失败", zap.Error(err), zap.String("faultId", faultId))
 		return err
 	}
 
@@ -970,9 +978,9 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		}
 	}
 	startTransferBlockNo := maxTransferBlockNo + 1
-	slog.InfoContext(ctx, "计算transferBlockNo",
-		slog.Int("maxTransferBlockNo", maxTransferBlockNo),
-		slog.Int("startTransferBlockNo", startTransferBlockNo))
+	log.Info("计算transferBlockNo",
+		zap.Int("maxTransferBlockNo", maxTransferBlockNo),
+		zap.Int("startTransferBlockNo", startTransferBlockNo))
 
 	// 4. 获取故障前拓扑数据，构建设备快速查找Map
 	topoFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(faultRecordTable.FeederID, faultRecordTable.TripEquipID, "REAL_TIME_STATE")
@@ -981,21 +989,20 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 	}
 
 	allDevicesMap := make(map[string]*graphapi.SwitchDTO)
-	for parentID, children := range topoFaData.AdjacencyMap {
-		// 加入父节点
-		if p := topoFaData.ParentMap[parentID]; p != nil {
-			allDevicesMap[parentID] = p
+	for parent, children := range topoFaData.AdjacencyMap {
+		if parent != nil {
+			allDevicesMap[parent.ID] = parent
 		}
-		// 加入所有子节点
-		for cid, c := range children {
-			if c != nil {
-				allDevicesMap[cid] = c
+		for _, child := range children {
+			if child != nil {
+				allDevicesMap[child.ID] = child
 			}
 		}
 	}
+
 	// 5. 删除该故障下未执行的恢复操作票
 	if err := s.operationRepo.DeleteUnexecutedRecoveryOperations(ctx, faultId); err != nil {
-		slog.ErrorContext(ctx, "删除未执行恢复操作票失败", slog.Any("error", err))
+		log.Error("删除未执行恢复操作票失败", zap.Error(err))
 	}
 
 	// 6. 生成恢复操作票
@@ -1025,7 +1032,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		}
 
 		if switchDTO.IsOpen != false && switchDTO.IsOpen != true {
-			slog.WarnContext(ctx, "设备开关状态未知，跳过", slog.String("deviceId", deviceID))
+			log.Warn("设备开关状态未知，跳过", zap.String("deviceId", deviceID))
 			continue
 		}
 
@@ -1038,14 +1045,14 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		}
 		// 状态一致，无需恢复
 		if currentState == beforeState {
-			slog.InfoContext(ctx, "设备当前状态与故障前一致，无需恢复", slog.String("deviceId", deviceID))
+			log.Info("设备当前状态与故障前一致，无需恢复", zap.String("deviceId", deviceID))
 			continue
 		}
 
 		// 检查是否已处于目标状态
 		needOpen := beforeState == "0" // 故障前分闸(0)，目标就是分闸
 		if switchDTO.IsOpen == needOpen {
-			slog.InfoContext(ctx, "设备已处于目标状态，跳过", slog.String("deviceId", deviceID))
+			log.Info("设备已处于目标状态，跳过", zap.String("deviceId", deviceID))
 			continue
 		}
 
@@ -1059,8 +1066,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 
 		maxRecoveryVersion, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeFaultRecovery, s.operationRepo)
 		if err != nil {
-			slog.WarnContext(ctx, "获取操作版本号失败",
-				slog.String("deviceId", deviceID), slog.Any("error", err))
+			log.Warn("获取操作版本号失败", zap.Error(err), zap.String("deviceId", deviceID))
 			continue
 		}
 
@@ -1096,10 +1102,10 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		if err := s.operationRepo.SaveBatch(ctx, recoveryOperations); err != nil {
 			return fmt.Errorf("批量保存恢复操作票失败: %w", err)
 		}
-		slog.InfoContext(ctx, "故障恢复操作票生成完成",
-			slog.Int("count", len(recoveryOperations)),
-			slog.Int("transferBlockNo", startTransferBlockNo),
-			slog.Int("maxSeq", operationSeq))
+		log.Info("故障恢复操作票生成完成",
+			zap.Int("count", len(recoveryOperations)),
+			zap.Int("transferBlockNo", startTransferBlockNo),
+			zap.Int("maxSeq", operationSeq))
 	}
 	return nil
 }
@@ -1183,7 +1189,7 @@ func (s *faultProcessRecordService) getOperationTicketSequenceOwn(ctx context.Co
 	// 1. 查询该 faultId 下所有未执行且已选择的操作票
 	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
 	if err != nil {
-		slog.ErrorContext(ctx, "查询未执行操作票失败", "err", err, "faultId", faultId)
+		log.Error("查询未执行操作票失败", zap.Error(err), zap.String("faultId", faultId))
 		return nil, err
 	}
 
@@ -1235,6 +1241,6 @@ func (s *faultProcessRecordService) getOperationTicketSequenceOwn(ctx context.Co
 		}
 	}
 
-	log.Infof("获取到已选择操作票数量: %d", len(combined))
+	log.Info("获取到已选择操作票数量", zap.Int("count", len(combined)))
 	return combined, nil
 }

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -14,8 +13,10 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 )
 
 /**
@@ -47,6 +48,7 @@ func newFaultRecoveryStepService(operationRepo store.OperationRepository, topoSe
 
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
+		log.Error("init redis db1 failed", zap.Error(err))
 		return nil, fmt.Errorf("init redis db1 failed: %w", err)
 	}
 
@@ -102,14 +104,14 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	// 2. 获取区域信息
 	areaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
 	if err != nil {
-		slog.ErrorContext(ctx, "获取故障区域信息失败", slog.Any("error", err))
+		log.Error("获取故障区域信息失败", zap.Error(err))
 	}
 
 	// 3. 获取遥控失败设备集合
 	redisKey := constant.FA_CONTROL_FAILDEV + faultId
 	controlFailDevSet, err := redisClient.SMembers(ctx, redisKey).Result()
 	if err != nil {
-		slog.WarnContext(ctx, "获取遥控失败设备集合失败", slog.Any("error", err))
+		log.Warn("获取遥控失败设备集合失败", zap.Error(err))
 	}
 
 	for _, id := range controlFailDevSet {
@@ -119,13 +121,13 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	// 4. 获取馈线信息
 	feeder, err := s.feederService.GetFeeder(feederId)
 	if err != nil {
-		slog.ErrorContext(ctx, "获取馈线信息失败", slog.Any("error", err))
+		log.Error("获取馈线信息失败", zap.Error(err))
 	}
 
 	// 5. 获取故障前合分状态，构建邻接表和父节点映射
 	allDevOnOffListBefore, err := s.topoService.QueryRelatedOpenSwitchBySwitchId(feeder.MonitorGraph, tripEquipId)
 	if err != nil {
-		slog.ErrorContext(ctx, "获取故障前开关状态失败", slog.Any("error", err))
+		log.Error("获取故障前开关状态失败", zap.Error(err))
 	}
 
 	for _, list := range allDevOnOffListBefore {
@@ -148,10 +150,10 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	// 6. 查找实时电源点
 	powerSet, err := s.topoService.QueryBusbarSectionPathBySwitchId(faultRecordTable.GraphID, tripEquipId)
 	if err != nil {
-		slog.ErrorContext(ctx, "查询电源点失败", slog.Any("error", err))
+		log.Error("查询电源点失败", zap.Error(err))
 	}
 	if len(powerSet) == 0 {
-		slog.InfoContext(ctx, tripEquipId+"设备无实时电源点")
+		log.Info(tripEquipId + "设备无实时电源点")
 	}
 
 	if len(powerSet) == 1 {
@@ -170,7 +172,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 
 	if len(powerSet) > 1 {
-		slog.InfoContext(ctx, tripEquipId+"设备所在馈线存在合环运行")
+		log.Info(tripEquipId + "设备所在馈线存在合环运行")
 	}
 
 	// 7. 遍历 CriticalDev，处理非首端设备
@@ -215,7 +217,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	// 9. 生成隔离操作票
 	maxIsolation, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeFaultIsolation, s.operationRepo)
 	if err != nil {
-		slog.ErrorContext(ctx, "获取隔离操作版本号失败", slog.Any("error", err))
+		log.Error("获取隔离操作版本号失败", zap.Error(err))
 	}
 
 	for _, switchVO := range *switchVOList {
@@ -250,20 +252,20 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 
 	if len(loadSideOperations) > 0 {
 		if err := s.operationRepo.SaveBatch(ctx, loadSideOperations); err != nil {
-			slog.ErrorContext(ctx, "批量保存隔离操作票失败", slog.Any("error", err))
+			log.Error("批量保存隔离操作票失败", zap.Error(err))
 		}
 	}
 
 	// 10. 检查故障区域开关
 	if len(faultAreaSwitches) == 0 {
-		slog.ErrorContext(ctx, "开关数量为空,结束负荷转供流程")
+		log.Error("开关数量为空,结束负荷转供流程")
 		return fmt.Errorf("开关数量为空,结束负荷转供流程")
 	}
 
 	// 11. 负荷转供版本号与上下游处理
 	maxLoadShift, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeLoadShift, s.operationRepo)
 	if err != nil {
-		slog.ErrorContext(ctx, "获取负荷转供版本号失败", slog.Any("error", err))
+		log.Error("获取负荷转供版本号失败", zap.Error(err))
 	}
 	frctx.MaxLOADShift = maxLoadShift
 
@@ -315,21 +317,19 @@ func (s *faultRecoveryStepService) conBeforeBranchFaultSingle(ctx context.Contex
 	// 1. 获取设备信息，校验是否自动化
 	device, err := s.equipmentService.ListVo(strEndDevId)
 	if err != nil {
-		slog.WarnContext(ctx, "获取设备信息失败",
-			slog.String("deviceId", strEndDevId),
-			slog.Any("error", err))
+		log.Warn("获取设备信息失败", zap.String("deviceId", strEndDevId), zap.Error(err))
 		return false
 	}
 	parentMrid := device.ParentMrid
 	if parentMrid == "" {
-		slog.InfoContext(ctx, "开关设备"+switchDTO.Name+"非自动化，不进行隔离")
+		log.Info("开关设备" + switchDTO.Name + "非自动化，不进行隔离")
 		return false
 	}
 
 	// 2. 校验是否遥控失败设备
 	boolResult := true
 	if _, ok := frctx.ControlDailDevID[switchDTO.ID]; ok {
-		slog.InfoContext(ctx, "开关设备"+switchDTO.Name+"遥控失败设备，不进行隔离")
+		log.Info("开关设备" + switchDTO.Name + "遥控失败设备，不进行隔离")
 		boolResult = false
 	}
 
@@ -338,12 +338,12 @@ func (s *faultRecoveryStepService) conBeforeBranchFaultSingle(ctx context.Contex
 	termMrid := constant.FA_TERMINAL_ACTIVE + parentMrid
 	exists, err := redisClientDB1.Exists(ctx, termMrid).Result()
 	if err != nil || exists == 0 {
-		slog.InfoContext(ctx, "开关设备"+switchDTO.Name+parentMrid+"终端不在线，不进行区间判定")
+		log.Info("开关设备" + switchDTO.Name + parentMrid + "终端不在线，不进行区间判定")
 		return false
 	}
 	value, err := redisClientDB1.Get(ctx, termMrid).Result()
 	if err != nil || value == "0" {
-		slog.InfoContext(ctx, "开关设备"+switchDTO.Name+parentMrid+"终端不在线，不进行隔离")
+		log.Info("开关设备" + switchDTO.Name + parentMrid + "终端不在线，不进行隔离")
 		return false
 	}
 
@@ -351,13 +351,13 @@ func (s *faultRecoveryStepService) conBeforeBranchFaultSingle(ctx context.Contex
 	//if !isconsw {
 	//	endDevTagInfo, err := s.tagService.QueryTagsByDeviceID(ctx, strEndDevId)
 	//	if err != nil {
-	//		slog.WarnContext(ctx, "查询设备挂牌信息失败",
-	//			slog.String("deviceId", strEndDevId),
-	//			slog.Any("error", err))
+	//		log.Warn("查询设备挂牌信息失败",
+	//			zap.String("deviceId", strEndDevId),
+	//			zap.Error(err))
 	//	}
 	//	for _, tagDTO := range endDevTagInfo {
 	//		if containsString(tagList, tagDTO.TagName) {
-	//			slog.InfoContext(ctx, switchDTO.Name+"不进行隔离"+tagDTO.TagName)
+	//			log.Info("开关设备" + switchDTO.Name + "不进行隔离" + tagDTO.TagName)
 	//			return false
 	//		}
 	//	}
@@ -405,21 +405,21 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 	switchVOList []*api.SwitchVO, AreaInfo map[string][]*graphapi.SwitchDTO, context *FaultRecoveryContext,
 ) {
 	if len(faultAreaSwitchSet) == 0 {
-		slog.WarnContext(ctx, "faultAreaSwitches 为空，无法处理上游恢复")
+		log.Warn("faultAreaSwitches 为空，无法处理上游恢复")
 		return
 	}
 
 	faultStartSwitch := faultAreaSwitchSet[0]
-	slog.InfoContext(ctx, "start 开关的PointId", slog.String("pointId", faultStartSwitch.PointID))
+	log.Info("start 开关的PointId", zap.String("pointId", faultStartSwitch.PointID))
 
 	upstreamOpenSwitches, err := s.topoService.SearchFaultUpstreamOpenSwitchById(graphId, faultStartSwitch.ID)
 	if err != nil {
-		slog.WarnContext(ctx, "查询上游打开开关失败",
-			slog.String("deviceId", faultStartSwitch.ID),
-			slog.Any("error", err))
+		log.Warn("查询上游打开开关失败",
+			zap.String("deviceId", faultStartSwitch.ID),
+			zap.Error(err))
 		return
 	}
-	slog.InfoContext(ctx, "上游打开的开关", slog.Any("switches", upstreamOpenSwitches))
+	log.Info("上游打开的开关", zap.Any("switches", upstreamOpenSwitches))
 
 	// FstDto 目前在这段逻辑中未实际使用（被注释掉了），保留取值以备扩展
 	_ = AreaInfo["FstDev"]
@@ -435,10 +435,10 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 		return !exists
 	})
 
-	slog.InfoContext(ctx, "剩下的开关", slog.Any("switches", upstreamOpenSwitches))
+	log.Info("剩下的开关", zap.Any("switches", upstreamOpenSwitches))
 
 	if len(upstreamOpenSwitches) == 0 {
-		slog.WarnContext(ctx, "上游无开闸开关, 无上游恢复方案")
+		log.Warn("上游无开闸开关, 无上游恢复方案")
 	} else {
 		// 合闸开关，恢复上游供电
 		names := make([]string, 0, len(upstreamOpenSwitches))
@@ -446,7 +446,7 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 			names = append(names, sw.Name)
 		}
 		openUpstreamNames := strings.Join(names, ", ")
-		slog.InfoContext(ctx, "合闸开关恢复故障上游供电", slog.String("switches", openUpstreamNames))
+		log.Info("合闸开关恢复故障上游供电", zap.String("switches", openUpstreamNames))
 
 		for _, switchDTO := range upstreamOpenSwitches {
 			switchVO := &api.SwitchVO{
@@ -483,7 +483,7 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 		}
 
 		if err := s.operationRepo.SaveBatch(ctx, operations); err != nil {
-			slog.ErrorContext(ctx, "保存上游恢复操作票失败", slog.Any("error", err))
+			log.Error("保存上游恢复操作票失败", zap.Error(err))
 		} else {
 			loadSideOperations = append(loadSideOperations, operations...)
 		}
@@ -493,7 +493,7 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 	leftEndSwitches = filterSwitches(leftEndSwitches, func(item *graphapi.SwitchDTO) bool {
 		return item.ID != faultStartSwitch.ID
 	})
-	slog.InfoContext(ctx, "获取下游的开关", slog.Any("switches", leftEndSwitches))
+	log.Info("获取下游的开关", zap.Any("switches", leftEndSwitches))
 }
 
 // downStreamSwitchHandle 处理下游恢复：检查下游联络开关并生成合闸操作票
@@ -514,7 +514,7 @@ func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, g
 	downOneLinkSwitches := make([]*graphapi.SwitchDTO, 0, len(downLinkSwitches))
 	for _, downLinkSwitch := range downLinkSwitches {
 		if len(downLinkSwitch) == 0 {
-			slog.WarnContext(ctx, "馈线末梢故障, 无当前开关下游恢复方案")
+			log.Warn("馈线末梢故障, 无当前开关下游恢复方案")
 			continue
 		}
 
@@ -555,7 +555,7 @@ func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, g
 	}
 
 	if err := s.operationRepo.SaveBatch(ctx, operations); err != nil {
-		slog.ErrorContext(ctx, "保存下游恢复操作票失败", slog.Any("error", err))
+		log.Error("保存下游恢复操作票失败", zap.Error(err))
 	} else {
 		loadSideOperations = append(loadSideOperations, operations...)
 	}
@@ -565,7 +565,7 @@ func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, g
 		names = append(names, sw.Name)
 	}
 	linkGateString := strings.Join(names, ",")
-	slog.InfoContext(ctx, "合闸联络开关恢复故障下游供电", slog.String("switches", linkGateString))
+	log.Info("合闸联络开关恢复故障下游供电", zap.String("switches", linkGateString))
 
 	return true
 }
@@ -574,11 +574,11 @@ func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, g
 func (s *faultRecoveryStepService) downStreamSwitchCheck(ctx context.Context, graphId string,
 	leftEndSwitchSet []*graphapi.SwitchDTO, context *FaultRecoveryContext) ([][]*graphapi.SwitchDTO, bool) {
 	if len(leftEndSwitchSet) == 0 {
-		slog.InfoContext(ctx, "下游的开关 为空，负荷转供流程结束")
+		log.Info("下游的开关 为空，负荷转供流程结束")
 		return nil, false
 	}
 	if len(context.IsolationDeviceID) == 0 {
-		slog.InfoContext(ctx, "下游的隔离开关为空，负荷转供流程结束")
+		log.Info("下游的隔离开关为空，负荷转供流程结束")
 		return nil, false
 	}
 
@@ -587,9 +587,9 @@ func (s *faultRecoveryStepService) downStreamSwitchCheck(ctx context.Context, gr
 		// 查询当前开关的下游联络开关集合
 		downLinkSwitch, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, switchDTO.ID)
 		if err != nil {
-			slog.WarnContext(ctx, "查询下游联络开关失败",
-				slog.String("deviceId", switchDTO.ID),
-				slog.Any("error", err))
+			log.Warn("查询下游联络开关失败",
+				zap.String("deviceId", switchDTO.ID),
+				zap.Error(err))
 			continue
 		}
 
@@ -603,11 +603,11 @@ func (s *faultRecoveryStepService) downStreamSwitchCheck(ctx context.Context, gr
 		}
 
 		downLinkSwitches = append(downLinkSwitches, downLinkSwitch)
-		slog.InfoContext(ctx, "下游的联络开关", slog.Any("downLinkSwitches", downLinkSwitches))
+		log.Info("下游的联络开关", zap.Any("downLinkSwitches", downLinkSwitches))
 	}
 
 	if len(downLinkSwitches) == 0 {
-		slog.InfoContext(ctx, "下游的联络开关 为空，负荷转供流程结束")
+		log.Info("下游的联络开关 为空，负荷转供流程结束")
 		return downLinkSwitches, false
 	}
 	return downLinkSwitches, true
