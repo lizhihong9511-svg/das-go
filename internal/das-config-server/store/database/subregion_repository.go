@@ -145,7 +145,7 @@ func (r *subregionRepository) Delete(context *gin.Context, mrid string) (bool, e
 		return false, err
 	}
 	if stationCount > 0 {
-		return false, errors.New("存在关联厂站数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联厂站数据")
 	}
 	var equipmentCount int64
 	if err := r.db.WithContext(context).
@@ -155,7 +155,7 @@ func (r *subregionRepository) Delete(context *gin.Context, mrid string) (bool, e
 		return false, err
 	}
 	if equipmentCount > 0 {
-		return false, errors.New("存在关联设备数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
 	result := r.db.WithContext(context).Where("mrid = ?", mrid).Delete(&tbasesubregion.TBaseSubregion{})
 	if result.Error != nil {
@@ -183,7 +183,7 @@ func (r *subregionRepository) BatchDelete(context *gin.Context, mrids []string) 
 		return false, err
 	}
 	if equipmentCount > 0 {
-		return false, errors.New("存在关联设备数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
 	result := r.db.WithContext(context).Where("mrid in ?", mrids).Delete(&tbasesubregion.TBaseSubregion{})
 	if result.Error != nil {
