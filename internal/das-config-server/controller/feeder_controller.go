@@ -100,7 +100,7 @@ func (ctrl FeederController) Update(context *gin.Context) {
 func (ctrl FeederController) Delete(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.feederService.Delete(context, mrid)
@@ -174,7 +174,7 @@ func (ctrl FeederController) List(context *gin.Context) {
 func (ctrl FeederController) GetFeeder(context *gin.Context) {
 	feedrId := context.Query("feedrId")
 	if feedrId == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.feederService.GetFeeder(context, feedrId)

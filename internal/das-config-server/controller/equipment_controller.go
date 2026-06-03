@@ -227,7 +227,7 @@ func (ctrl *EquipmentController) AddEquipmentAndCaseCipherNew(context *gin.Conte
 func (ctrl *EquipmentController) ListCaseByMrid(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctrl.equipmentService.ListCaseByMrid(context, mrid)
@@ -366,7 +366,7 @@ func (ctrl *EquipmentController) BatchUpdate(context *gin.Context) {
 func (ctrl *EquipmentController) Delete(context *gin.Context) {
 	mrid := context.Query("id")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctrl.equipmentService.Delete(context, mrid)
@@ -394,7 +394,7 @@ func (ctrl *EquipmentController) BatchDelete(context *gin.Context) {
 	}
 	mrids := batchDeleteMridsDTO.Mrids
 	if mrids == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctrl.equipmentService.BatchDelete(context, mrids)
@@ -508,7 +508,7 @@ func (ctrl *EquipmentController) PageSecondNew(context *gin.Context) {
 func (ctrl *EquipmentController) Clone(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctrl.equipmentService.Clone(context, mrid)
@@ -531,7 +531,7 @@ func (ctrl *EquipmentController) Clone(context *gin.Context) {
 func (ctrl *EquipmentController) ListVo(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctrl.equipmentService.ListVo(context, mrid)
@@ -605,7 +605,7 @@ func (ctrl *EquipmentController) ImportEquipment(context *gin.Context) {
 func (ctrl *EquipmentController) ListCaseByEquipmentTypeId(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctrl.equipmentService.ListCaseByEquipmentTypeId(context, mrid)
@@ -631,7 +631,7 @@ func (ctrl *EquipmentController) GetChildren(c *gin.Context) {
 	mrid := c.Query("mrid")
 
 	if stationMrid == "" || mrid == "" {
-		core.WriteResponse(c, errors.WithCode(code.ErrValidation, "厂站MRID和父设备MRID不能为空"), nil)
+		core.WriteResponse(c, errors.WithCode(code.ErrBusinessCode, "厂站MRID和父设备MRID不能为空"), nil)
 		return
 	}
 
@@ -958,7 +958,7 @@ func (ctrl *EquipmentController) QueryBoundEquipmentList(context *gin.Context) {
 func (ctrl *EquipmentController) ListByBays(context *gin.Context) {
 	var queryDTO equipment.ListByBaysDTO
 	if err := context.ShouldBindQuery(&queryDTO); err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return
 	}
 	list, err := ctrl.equipmentService.ListByBays(context, queryDTO)

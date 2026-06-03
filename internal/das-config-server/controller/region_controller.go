@@ -93,7 +93,7 @@ func (ctrl RegionController) Update(context *gin.Context) {
 func (ctrl RegionController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "mrid不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid不能为空"), nil)
 		return
 	}
 	res, err := ctrl.regionService.Delete(context, id)
@@ -121,7 +121,7 @@ func (ctrl RegionController) BatchDelete(context *gin.Context) {
 	}
 	mrids := batchDeleteMridsDTO.Mrids
 	if mrids == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctrl.regionService.BatchDelete(context, mrids)

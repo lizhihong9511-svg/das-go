@@ -179,7 +179,7 @@ func (ctrl subregionTypeController) Page(context *gin.Context) {
 	size := context.Query("rows")
 	keyword := context.Query("keyword")
 	if page == "" || size == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	var rows int64

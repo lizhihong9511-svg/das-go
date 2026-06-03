@@ -94,7 +94,7 @@ func (ctrl powerAreaTypeController) Update(context *gin.Context) {
 func (ctrl powerAreaTypeController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.powerAreaTypeService.Delete(context, id)
@@ -117,7 +117,7 @@ func (ctrl powerAreaTypeController) Delete(context *gin.Context) {
 func (ctrl powerAreaTypeController) IsUsedOfSmallType(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, nil, false)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), false)
 		return
 	}
 	res, err := ctrl.powerAreaTypeService.IsUsedOfSmallType(context, mrid)
@@ -180,7 +180,7 @@ func (ctrl powerAreaTypeController) List(context *gin.Context) {
 func (ctrl powerAreaTypeController) QueryModelByid(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		response.WriteYfkResponse(context, nil, nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.powerAreaTypeService.QueryModelByid(context, id)
@@ -207,7 +207,7 @@ func (ctrl powerAreaTypeController) Page(context *gin.Context) {
 	size := context.Query("rows")
 	keyword := context.Query("keyword")
 	if page == "" || size == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	var rows int64

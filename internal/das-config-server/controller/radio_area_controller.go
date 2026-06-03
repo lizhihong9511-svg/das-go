@@ -101,7 +101,7 @@ func (ctrl RadioAreaController) Update(context *gin.Context) {
 func (ctrl RadioAreaController) Delete(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.radioAreaService.Delete(context, mrid)
@@ -373,7 +373,7 @@ func (ctrl RadioAreaController) ListByMridList(context *gin.Context) {
 func (ctrl RadioAreaController) GetBaseRadioAreaCase(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.radioAreaService.GetBaseRadioAreaCase(context, mrid)
@@ -394,7 +394,7 @@ func (ctrl RadioAreaController) RadioBindGraph(context *gin.Context) {
 	powerTransformId := context.Query("powerTransformId")
 	graphId := context.Query("graphId")
 	if powerTransformId == "" || graphId == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.radioAreaService.RadioBindGraph(context, powerTransformId, graphId)
@@ -413,7 +413,7 @@ func (ctrl RadioAreaController) RadioBindGraph(context *gin.Context) {
 func (ctrl RadioAreaController) GetRadioAreaById(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.radioAreaService.GetRadioAreaById(context, mrid)
@@ -432,7 +432,7 @@ func (ctrl RadioAreaController) GetRadioAreaById(context *gin.Context) {
 func (ctrl RadioAreaController) GetRadioAreaBreakerNumber(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.radioAreaService.GetRadioAreaBreakerNumber(context, mrid)
@@ -451,7 +451,7 @@ func (ctrl RadioAreaController) GetRadioAreaBreakerNumber(context *gin.Context) 
 func (ctrl RadioAreaController) QueryPhotovoltaicRadio(context *gin.Context) {
 	subregionMrid := context.Query("subregionMrid")
 	if subregionMrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.radioAreaService.QueryPhotovoltaicRadio(context, subregionMrid)

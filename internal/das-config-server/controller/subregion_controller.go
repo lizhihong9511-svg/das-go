@@ -69,7 +69,7 @@ func (ctrl SubregionController) Add(context *gin.Context) {
 		return
 	}
 	if subregionEntity.Mrid == "" {
-		response.WriteYfkResponse(context, errors.New("mrid不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid不能为空"), nil)
 		return
 	}
 	res, err := ctrl.subregionService.Add(context, &subregionEntity)
@@ -115,7 +115,7 @@ func (ctrl SubregionController) Update(context *gin.Context) {
 func (ctrl SubregionController) Delete(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.subregionService.Delete(context, mrid)

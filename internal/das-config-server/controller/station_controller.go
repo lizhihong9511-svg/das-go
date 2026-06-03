@@ -77,7 +77,7 @@ func (ctr StationController) Add(context *gin.Context) {
 func (ctr StationController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctr.stationService.Delete(context, id)
@@ -119,7 +119,7 @@ func (ctr StationController) BatchDelete(context *gin.Context) {
 	}
 	mrids := batchDeleteMridsDTO.Mrids
 	if mrids == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctr.stationService.BatchDelete(context, mrids)

@@ -4,7 +4,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 )
 
@@ -60,7 +62,7 @@ func (ctrl QueryEquipmentController) ListSwitch(context *gin.Context) {
 func (ctrl QueryEquipmentController) QueryCourtsScuId(context *gin.Context) {
 	courtsId := context.Query("courtsId")
 	if courtsId == "" {
-		response.WriteYfkResponse(context, nil, nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "ID不能为空"), nil)
 		return
 	}
 	res, err := ctrl.queryEquipmentService.QueryCourtsScuId(context, courtsId)
