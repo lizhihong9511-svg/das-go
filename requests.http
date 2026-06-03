@@ -1,0 +1,88 @@
+### 健康检查
+GET http://localhost:41123/healthz
+
+###
+
+### 获取所有馈线
+GET http://localhost:41123/config/base/feeder/getAllFeeder
+Content-Type: application/json
+
+###
+
+### 根据 mrid 获取馈线详情
+GET http://localhost:41123/config/base/feeder/getFeeder?feedrId=your-mrid-here
+Content-Type: application/json
+
+###
+
+### 根据 MRID 列表查询馈线 (POST + JSON Body)
+POST http://localhost:41123/config/base/feeder/listByMridList
+Content-Type: application/json
+
+{
+  "mridSet": ["PD_2027589314003701760"]
+}
+
+###
+
+### 馈线分页查询
+POST http://localhost:41123/config/base/feeder/pageNew
+Content-Type: application/json
+
+{
+  "page": 1,
+  "rows": 10
+}
+
+###
+
+### 删除馈线
+GET http://localhost:41123/config/base/feeder/delete?mrid=your-mrid-here
+Content-Type: application/json
+
+###
+
+### 批量删除馈线
+POST http://localhost:41123/config/base/feeder/batchDelete
+Content-Type: application/json
+
+{
+  "mrids": "mrid1,mrid2,mrid3"
+}
+
+###
+
+### 馈线树查询
+GET http://localhost:41123/config/base/feeder/treeByFeederMrid?feederMrid=your-mrid-here
+Content-Type: application/json
+
+###
+
+### 查询设备列表额定电流信息 (POST + JSON Body)
+POST http://localhost:41123/config/base/equipment/queryEquipmentRatedCurrent
+Content-Type: application/json
+
+[
+  "PD_2030886347890417664",
+  "Vs0UdcF0gJE"
+]
+
+###
+
+### 列出所有开关设备
+POST http://localhost:41123/queryEquipment/listSwitch
+Content-Type: application/json
+
+{
+  "feederMrid": "PD_2027589314003701760",
+  "filterSecondEmpty": true
+}
+
+###
+
+### 查询可调能力数据-配网
+GET http://localhost:41123/common/dataquery/realtime/getRangeData?stationMrid=&feederMrid=&radioAreaMrid=2027590143469260800
+Content-Type: application/json
+
+###
+

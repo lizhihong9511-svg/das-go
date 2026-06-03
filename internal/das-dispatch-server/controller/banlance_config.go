@@ -90,11 +90,11 @@ func (c *BalanceConfigController) SaveConfig(ctx *gin.Context) {
 // @Tags        台区平衡管理
 // @Accept      json
 // @Produce     json
-// @Param       courtsId query string true "台区ID"
+// @Param       areaId query string true "台区ID"
 // @Success     200 {object} response.ApiResult{data=api.BalanceParamVo} "查询成功"
 // @Router      /balance/getLastParam [get]
 func (c *BalanceConfigController) GetLastParam(ctx *gin.Context) {
-	courtsId := ctx.Query("courtsId")
+	courtsId := ctx.Query("areaId")
 	if courtsId == "" {
 		response.FailWithMessage(ctx, 400, "台区ID不能为空")
 		return

@@ -42,6 +42,7 @@ type balanceConfigService struct {
 	balanceManagerRepo   store.BalanceManagerRepository
 	baseFeederService    httpclient.BaseFeederService
 	baseRadioAreaService httpclient.BaseRadioAreaClient
+	yfkAdapter           IYfkAdapterService
 }
 
 // NewBalanceConfigService 创建主动平衡配置服务
@@ -53,6 +54,7 @@ func newBalanceConfigService(configRepo store.BalanceConfigRepository, inputRepo
 		balanceManagerRepo:   balanceManagerRepo,
 		baseFeederService:    baseFeederService,
 		baseRadioAreaService: baseRadioAreaService,
+		yfkAdapter:           NewYfkAdapterService(),
 	}
 }
 
@@ -215,9 +217,39 @@ func (s *balanceConfigService) doCalcCourts(ctx context.Context, courtsId string
 	paramVo.Inputs = inputVoList
 
 	// 3、查询主动平衡输出参数
-	outputList, err := s.outputRepo.FindByAreaId(ctx, courtsId)
-	if err != nil {
-		return nil, err
+	outputList := s.handleCourtsOutputList(ctx, courtsId)
+
+	// 处理台区平衡控制值
+	s.calculateCourtsCounts(paramVo, outputList)
+
+	// 设置线路值为0
+	paramVo.LineValue = 0
+
+	// 台区总的调节
+	paramVo.Counts = paramVo.Counts + paramVo.LineValue
+
+	// 分配调节值
+	if paramVo.CourtsValue != 0 {
+		balanceOutput := s.getStoredBalanceOutput(outputList)
+		if balanceOutput != nil {
+			counts := paramVo.Counts
+			balanceOutput.TargetValue = counts
+			balanceOutput.RealValue = counts
+
+			if balanceOutput.DownValue <= counts && counts <= balanceOutput.UpValue {
+				balanceOutput.Deviation = 0
+			} else {
+				var controlledDeviation float32
+				if counts > 0 {
+					controlledDeviation = counts - balanceOutput.UpValue
+				} else if counts < 0 {
+					controlledDeviation = counts - balanceOutput.DownValue
+				} else {
+					controlledDeviation = 0
+				}
+				balanceOutput.Deviation = controlledDeviation
+			}
+		}
 	}
 	paramVo.Outputs = outputList
 
@@ -313,4 +345,91 @@ func (s *balanceConfigService) ListRunConfigLineIds(ctx context.Context) ([]stri
 		return nil, fmt.Errorf("查询运行配置线路ID失败: %w", err)
 	}
 	return lineIds, nil
+}
+
+// handleCourtsOutputList 处理台区输出列表
+func (s *balanceConfigService) handleCourtsOutputList(ctx context.Context, areaId string) []*api.BalanceOutput {
+	balanceOutputs := make([]*api.BalanceOutput, 0)
+
+	// 创建储能、光伏、充电桩输出
+	storage := s.genBalanceOutput("STORAGE_DEVICE", areaId)
+	photoVoltaicDevice := s.genBalanceOutput("PHOTO_VOLTAIC_DEVICE", areaId)
+	chotoVoltaicDevice := s.genBalanceOutput("CHARGING_PILE", areaId)
+
+	balanceOutputs = append(balanceOutputs, storage, photoVoltaicDevice, chotoVoltaicDevice)
+
+	// 获取调节范围信息
+	rangeInfo, err := s.yfkAdapter.GetRangeById(ctx, "", areaId)
+	if err != nil || rangeInfo == nil {
+		return balanceOutputs
+	}
+
+	// STORAGE_DEVICE 储能
+	storage.UpValue = rangeInfo.StorageUpper
+	storage.DownValue = rangeInfo.StorageLower
+	storage.ControlAreaType = "STORAGE_DEVICE"
+
+	// 光伏发电 PHOTO_VOLTAIC_DEVICE
+	photoVoltaicDevice.UpValue = rangeInfo.PhotovoltaicUpper
+	photoVoltaicDevice.DownValue = rangeInfo.PhotovoltaicLower
+	photoVoltaicDevice.ControlAreaType = "PHOTO_VOLTAIC_DEVICE"
+
+	// 充电桩 CHARGING_PILE
+	chotoVoltaicDevice.UpValue = rangeInfo.ChargingPileGunUpper
+	chotoVoltaicDevice.DownValue = rangeInfo.ChargingPileGunLower
+	chotoVoltaicDevice.ControlAreaType = "CHARGING_PILE"
+
+	return balanceOutputs
+}
+
+// genBalanceOutput 生成平衡输出
+func (s *balanceConfigService) genBalanceOutput(xnyType string, areaId string) *api.BalanceOutput {
+	return &api.BalanceOutput{
+		TargetValue:     0,
+		RealValue:       0,
+		Deviation:       0,
+		AreaID:          areaId,
+		ControlAreaName: getXnyTypeDescription(xnyType),
+		ControlAreaID:   xnyType,
+		ControlAreaType: xnyType,
+	}
+}
+
+// getStoredBalanceOutput 获取储能输出
+func (s *balanceConfigService) getStoredBalanceOutput(outputList []*api.BalanceOutput) *api.BalanceOutput {
+	if len(outputList) == 0 {
+		return nil
+	}
+	for i := range outputList {
+		if strings.HasPrefix(outputList[i].ControlAreaName, "储能") {
+			return outputList[i]
+		}
+	}
+	return nil
+}
+
+// calculateCourtsCounts 计算台区控制值
+func (s *balanceConfigService) calculateCourtsCounts(paramVo *api.BalanceParamVo, outputList []*api.BalanceOutput) {
+	if len(outputList) == 0 {
+		return
+	}
+
+	var counts float32 = 0
+
+	// 前4个 Counts = 0
+	for _, input := range paramVo.Inputs {
+		if input.ControlValue != 0 {
+			counts += input.ControlValue
+			break
+		}
+	}
+
+	if counts == 0 {
+		if paramVo.PhotovoltaicPower != 0 && paramVo.LoadValue != 0 {
+			counts = paramVo.PhotovoltaicPower - paramVo.LoadValue
+		}
+	}
+
+	paramVo.CourtsValue = counts
+	paramVo.Counts = counts
 }

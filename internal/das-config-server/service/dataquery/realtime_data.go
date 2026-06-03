@@ -378,39 +378,11 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 		Where("radio_area_mrid IS NOT NULL").
 		Where("equipment_type != ?", equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel())
 
-	if stationMrid != "" {
-		query = query.Where("station_mrid = ?", stationMrid)
-	}
-	if feederMrid != "" {
-		if baseFeeder.Type == 100012 {
-			query = query.Where("power_grid_unit_mrid = ?", feederMrid)
-		} else {
-			query = query.Where("feeder_mrid = ?", feederMrid)
-		}
-	}
-	if radioAreaMrid != "" {
-		query = query.Where("radio_area_mrid = ?", radioAreaMrid)
-	}
-
-	equipmentTypes := []int{
-		equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel(),
-		equipment_type_enum.NORMAL_LOAD.GetEquipmentTypeLabel(),
-		equipment_type_enum.BREAKER.GetEquipmentTypeLabel(),
-		equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel(),
-		equipment_type_enum.BIOGAS.GetEquipmentTypeLabel(),
-		equipment_type_enum.STORAGE.GetEquipmentTypeLabel(),
-		equipment_type_enum.CHARGING.GetEquipmentTypeLabel(),
-		equipment_type_enum.QYCOMMBOARD.GetEquipmentTypeLabel(),
-		equipment_type_enum.WIND.GetEquipmentTypeLabel(),
-		equipment_type_enum.SCU_APP.GetEquipmentTypeLabel(),
-		equipment_type_enum.HVDC_FLEXANA.GetEquipmentTypeLabel(),
-	}
-	query = query.Where("equipment_type IN ?", equipmentTypes)
-
 	var equipmentList []*tbaseequipment.TBaseEquipment
 	if err := query.Find(&equipmentList).Error; err != nil {
 		return nil, err
 	}
+
 	ycKeys := make(map[string]struct{})
 	for _, equipment := range equipmentList {
 		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW"] = struct{}{}

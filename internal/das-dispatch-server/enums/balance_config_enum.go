@@ -216,6 +216,9 @@ func (a *AllotTypeEnum) Scan(value interface{}) error {
 	if !ok {
 		return fmt.Errorf("无法扫描 AllotTypeEnum: %v", value)
 	}
+	if key == "" {
+		return nil
+	}
 	if enum, exists := allotTypeEnums[key]; exists {
 		*a = enum
 		return nil
@@ -282,6 +285,9 @@ func (p *PriorityTypeEnum) Scan(value interface{}) error {
 	}
 	switch v := value.(type) {
 	case string:
+		if v == "" {
+			return nil
+		}
 		if enum, exists := priorityTypeEnumsByString[v]; exists {
 			*p = enum
 			return nil
