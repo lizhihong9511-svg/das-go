@@ -116,6 +116,11 @@ func (r *subregionRepository) GetAllMrid(c *gin.Context) []*string {
 }
 
 func (r *subregionRepository) Add(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error) {
+	var count int64
+	r.db.WithContext(context).Model(&tbasesubregion.TBaseSubregion{}).Where("name = ?", t.Name).Count(&count)
+	if count > 0 {
+		return false, errors.New("名称已存在")
+	}
 	result := r.db.WithContext(context).Create(t)
 	if result.Error != nil {
 		return false, result.Error
@@ -230,13 +235,13 @@ func (r *subregionRepository) Page(context *gin.Context, dto *subregion.Subregio
 	query := r.db.WithContext(context).Table("t_base_subregion").
 		Where("(parent_mrid = '' OR parent_mrid IS NULL)")
 	if dto.RegionMrid != "" {
-		query.Where("region_mrid = ?", dto.RegionMrid)
+		query = query.Where("region_mrid = ?", dto.RegionMrid)
 	}
 	if dto.Name != "" {
-		query.Where("name like ?", "%"+dto.Name+"%")
+		query = query.Where("name like ?", "%"+dto.Name+"%")
 	}
 	if dto.AliasName != "" {
-		query.Where("alias_name like ?", "%"+dto.AliasName+"%")
+		query = query.Where("alias_name like ?", "%"+dto.AliasName+"%")
 	}
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
@@ -276,10 +281,12 @@ func (r *subregionRepository) ListSubregion(c *gin.Context, dto *subregion.Subre
 }
 
 func (r *subregionRepository) GetSubregionByParentMrid(c *gin.Context, mrid string) ([]*subregion.SubregionVO, error) {
-	var list []*subregion.SubregionVO
+	list := make([]*subregion.SubregionVO, 0)
 	query := r.db.WithContext(c).Table("t_base_subregion")
 	if mrid != "" {
 		query.Where("parent_mrid = ?", mrid)
+	} else {
+		return list, nil
 	}
 	if err := query.Find(&list).Error; err != nil {
 		return nil, fmt.Errorf("查询数据失败: %w", err)

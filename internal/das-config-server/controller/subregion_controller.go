@@ -63,12 +63,16 @@ func InstallSubregionRouter(router *gin.Engine) {
 // @Success      200 {object} "新增成功"
 // @Router       /config/base/subregion/add [post]
 func (ctrl SubregionController) Add(context *gin.Context) {
-	var subregion tbasesubregion.TBaseSubregion
-	if err := context.ShouldBindBodyWithJSON(&subregion); err != nil {
+	var subregionEntity tbasesubregion.TBaseSubregion
+	if err := context.ShouldBindBodyWithJSON(&subregionEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.subregionService.Add(context, &subregion)
+	if subregionEntity.Mrid == "" {
+		response.WriteYfkResponse(context, errors.New("mrid不能为空"), nil)
+		return
+	}
+	res, err := ctrl.subregionService.Add(context, &subregionEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -86,12 +90,12 @@ func (ctrl SubregionController) Add(context *gin.Context) {
 // @Success      200 {object} "更新成功"
 // @Router       /config/base/subregion/update [post]
 func (ctrl SubregionController) Update(context *gin.Context) {
-	var subregion tbasesubregion.TBaseSubregion
-	if err := context.ShouldBindBodyWithJSON(&subregion); err != nil {
+	var subregionEntity tbasesubregion.TBaseSubregion
+	if err := context.ShouldBindBodyWithJSON(&subregionEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.subregionService.Update(context, &subregion)
+	res, err := ctrl.subregionService.Update(context, &subregionEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -330,12 +334,12 @@ func (ctrl SubregionController) DeleteSubregionAreaChild(context *gin.Context) {
 // @Success      200 {object} "获取成功"
 // @Router       /config/base/subregion/updateSubregionAreaChild [post]
 func (ctrl SubregionController) UpdateSubregionAreaChild(context *gin.Context) {
-	var subregion tbasesubregion.TBaseSubregion
-	if err := context.ShouldBindBodyWithJSON(&subregion); err != nil {
+	var subregionEntity tbasesubregion.TBaseSubregion
+	if err := context.ShouldBindBodyWithJSON(&subregionEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.subregionService.Update(context, &subregion)
+	res, err := ctrl.subregionService.Update(context, &subregionEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
