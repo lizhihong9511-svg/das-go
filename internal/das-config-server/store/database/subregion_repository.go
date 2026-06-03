@@ -116,6 +116,11 @@ func (r *subregionRepository) GetAllMrid(c *gin.Context) []*string {
 }
 
 func (r *subregionRepository) Add(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error) {
+	var countMrid int64
+	r.db.WithContext(context).Model(&tbasesubregion.TBaseSubregion{}).Where("mrid = ?", t.Mrid).Count(&countMrid)
+	if countMrid > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "mrid已存在")
+	}
 	var count int64
 	r.db.WithContext(context).Model(&tbasesubregion.TBaseSubregion{}).Where("name = ?", t.Name).Count(&count)
 	if count > 0 {

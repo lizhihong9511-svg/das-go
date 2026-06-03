@@ -1,12 +1,13 @@
 package database
 
 import (
-	"errors"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -104,6 +105,13 @@ func (r *feederRepository) ListByStationMrid(context *gin.Context, stationMrid s
 }
 
 func (r *feederRepository) Add(context *gin.Context, i *tbasefeeder.TBaseFeeder) (bool, error) {
+	var countMrid int64
+	var countName int64
+	r.db.WithContext(context).Model(&tbasefeeder.TBaseFeeder{}).Where("mrid = ?", i.Mrid).Count(&countMrid)
+	r.db.WithContext(context).Model(&tbasefeeder.TBaseFeeder{}).Where("name = ?", i.Name).Count(&countName)
+	if countMrid > 0 || countName > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "mrid或name已存在")
+	}
 	result := r.db.WithContext(context).Model(&tbasefeeder.TBaseFeeder{}).Create(i)
 	if result.Error != nil {
 		return false, result.Error

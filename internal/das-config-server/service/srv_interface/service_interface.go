@@ -298,6 +298,7 @@ type FeederService interface {
 	BatchCreateOrUpdate(context *gin.Context, feeders []tbasefeeder.TBaseFeeder) (bool, error)
 	ListByMridList(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
 	TreeByFeederMrid(context *gin.Context, mrid string) ([]*subregion.BaseDataTreeNode, error)
+	GetBaseFeederCase(c *gin.Context, mrid string) (common.XmlTypeDto, error)
 }
 
 // RadioAreaService 无线区域服务接口

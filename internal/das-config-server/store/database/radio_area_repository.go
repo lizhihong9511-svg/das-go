@@ -1,12 +1,13 @@
 package database
 
 import (
-	"errors"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -80,6 +81,13 @@ func (r *radioAreaRepository) ListAll(c *gin.Context) ([]*tbaseradioarea.TBaseRa
 }
 
 func (r *radioAreaRepository) Add(c *gin.Context, area tbaseradioarea.TBaseRadioArea) (bool, error) {
+	var countName int64
+	var countMrid int64
+	r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("name = ?", area.Name).Count(&countName)
+	r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid = ?", area.Mrid).Count(&countMrid)
+	if countName > 0 || countMrid > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "名称或MRID已存在")
+	}
 	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Create(&area)
 	if result.Error != nil {
 		return false, result.Error
@@ -199,7 +207,7 @@ func (r *radioAreaRepository) Page(c *gin.Context, dto radio_area.RadioAreaPageD
 func (r *radioAreaRepository) BatchCreateOrUpdate(c *gin.Context, areas []tbaseradioarea.TBaseRadioArea) (bool, error) {
 	// 1. 参数验证
 	if len(areas) == 0 {
-		return false, errors.New("数据列表不能为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "数据列表不能为空")
 	}
 	// 2. 验证必填字段
 	for i, temp := range areas {
