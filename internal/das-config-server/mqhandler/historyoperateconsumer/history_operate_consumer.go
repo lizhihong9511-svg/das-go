@@ -4,11 +4,14 @@
 // @Create  2026/05/06
 // @Note    对应Java: HistoryOperateComsumer.java
 
+// 最小化部署第一版不需要，还没加上运行操作的业务，后续如果加上运行操作，再次基础上修改就行，或者运行操作的服务自己存。
 package historyoperateconsumer
 
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/operate_type_enum"
@@ -18,8 +21,10 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 	"github.com/apache/rocketmq-client-go/v2/consumer"
 	"github.com/apache/rocketmq-client-go/v2/primitive"
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -42,11 +47,12 @@ func init() {
 		return func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error) {
 			for _, msg := range msgs {
 				if err := handleMessage(ctx, srv, msg); err != nil {
-					log.Errorf("消费历史操作消息出错: %v", err)
-					// 返回重试，让消息重新消费
-					return consumer.ConsumeRetryLater, err
+					log.Errorf("消费历史操作消息失败，跳过: %v, MsgId: %s", err, msg.MsgId)
+					// 跳过失败消息，继续处理下一条
+					continue
 				}
 			}
+			// 所有消息都确认（包括失败的）
 			return consumer.ConsumeSuccess, nil
 		}
 	}
@@ -138,7 +144,11 @@ func addHistoryOperate(ctx context.Context, srv srv_interface.Service, message s
 	}
 
 	// 批量保存历史操作记录
-	success, err := historyOperateService.SaveBatch(nil, historyOperateMqReqInfo.Data)
+	// 创建有效的 gin.Context 用于 Service 层调用
+	ginCtx := &gin.Context{}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "", nil)
+	ginCtx.Request = req
+	success, err := historyOperateService.SaveBatch(ginCtx, historyOperateMqReqInfo.Data)
 	if err != nil || !success {
 		log.Errorf("保存历史操作记录失败！记录: %v, 错误: %v", historyOperateMqReqInfo.Data, err)
 		return err
@@ -171,8 +181,12 @@ func Consume(ctx context.Context, c *rocketmqclient.Client, srv srv_interface.Se
 	// 使用自定义handler
 	h := handler(srv)
 
-	// 使用默认的Consumer方法
-	err := c.Consumer(ctx, Topic, h)
+	// 使用 rocketmqx.WithConsumerGroupName 指定消费者组
+	// 使用 rocketmqx.WithTagExpression 指定标签表达式
+	err := c.Consumer(ctx, Topic, h,
+		rocketmqx.WithConsumerGroupName(ConsumerGroup),
+		rocketmqx.WithTagExpression(TagExpression),
+	)
 	if err != nil {
 		return err
 	}

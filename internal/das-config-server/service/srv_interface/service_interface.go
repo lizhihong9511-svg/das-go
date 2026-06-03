@@ -2,6 +2,7 @@ package srv_interface
 
 import (
 	"context"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
@@ -888,8 +889,8 @@ type RadioAreaErrorService interface {
 	// List 获取所有台区错误信息列表（对应MyBatis-Plus的list方法）
 	List(c *gin.Context) ([]*t_radio_area_error.TRadioAreaError, error)
 
-	// SaveOrUpdateBatch 批量保存或更新台区错误信息
-	SaveOrUpdateBatch(c *gin.Context, errors []*t_radio_area_error.TRadioAreaError) (bool, error)
+	// SaveOrUpdateBatch 批量保存或更新台区错误信息（定时任务/MQ消费者使用）
+	SaveOrUpdateBatch(c context.Context, errors []*t_radio_area_error.TRadioAreaError) (bool, error)
 }
 
 // MessageHistoryService 消息历史服务接口

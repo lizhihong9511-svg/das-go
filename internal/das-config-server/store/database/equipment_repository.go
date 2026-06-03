@@ -1680,9 +1680,10 @@ func (r *equipmentRepository) getAllColumnsExcept(excludeColumn string) string {
 // getEquipmentColumnsWithoutObjectCaseAndLedgerCase 获取排除object_case和ledger_case字段的所有列名
 func getEquipmentColumnsWithoutObjectCaseAndLedgerCase() string {
 	// TBaseEquipment的所有列名（排除object_case和ledger_case）
+	// 注意：达梦数据库保留字需要用双引号包裹（如 model）
 	columns := []string{
 		"mrid", "name", "alias_name", "description", "path_name", "path_alias_name",
-		"equipment_type", "aggregate", "normally_service_flag", "model", "manufacturer",
+		"equipment_type", "aggregate", "normally_service_flag", "\"model\"", "manufacturer",
 		"madein", "production_num", "production_date", "phyasset_id", "position_x",
 		"position_y", "station_mrid", "voltage_level_mrid", "bay_mrid", "region_mrid",
 		"cabinet_mrid", "profession_type", "subregion_mrid", "fw_check_flag", "prefix",
@@ -1690,7 +1691,7 @@ func getEquipmentColumnsWithoutObjectCaseAndLedgerCase() string {
 		"feeder_mrid", "power_area_mrid", "power_grid_mrid", "power_grid_unit_mrid",
 		"radio_area_mrid", "electricity_user_mrid", "voltage_base_mrid", "rtu_mrid",
 		"operation_status", "convergence_model", "operation_time", "down_time",
-		"object_case_flag", "ledger_case_flag", "master", "ip",
+		"object_case_flag", "ledger_case_flag", "\"master\"", "ip",
 		"mainboard_manufacturer", "manage_unit", "chip_serial_num", "sn_id", "active",
 		"esn", "created_at", "updated_at", "debug_state", "parent_node",
 		"superior_unit_equip_id", "main_transformer_id", "asset_id",
@@ -1705,8 +1706,9 @@ func (r *equipmentRepository) GetChildren(c *gin.Context, stationMrid, mrid stri
 	// 查询子设备列表，排除object_case和ledger_case字段
 	var equipmentList []*tbaseequipment.TBaseEquipment
 
+	// 使用 Omit 排除指定字段（和 Java 的 select(Equipment.class, field -> !"object_case".equals(field.getColumn())) 效果相同）
 	err := r.db.WithContext(c).
-		Select(getEquipmentColumnsWithoutObjectCaseAndLedgerCase()).
+		Omit("object_case", "ledger_case").
 		Table("t_base_equipment").
 		Where("parent_mrid = ?", mrid).
 		Where("station_mrid = ?", stationMrid).

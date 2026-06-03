@@ -19,6 +19,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/apache/rocketmq-client-go/v2/consumer"
 	"github.com/apache/rocketmq-client-go/v2/primitive"
@@ -29,8 +30,8 @@ import (
 const (
 	// ConsumerGroup 消费者组
 	ConsumerGroup = common.ALARM_MESSAGE_REV_CONSUMERGROUP
-	// Topic 主题
-	Topic = common.ALARM_MESSAGE_REV
+	// Topic 主题（生产环境）
+	Topic = common.ALARM_MESSAGE_REV // 生产主题: ZNYFK_ALARMMESSAGE_REV
 	// SysSettingKey 系统配置key前缀
 	SysSettingKey = "t_sys_setting:"
 	// LabelValue 标签值
@@ -191,14 +192,24 @@ func analysisZoneAreaError(ctx context.Context, srv srv_interface.Service, tenan
 	}
 
 	// 异常持续时间
+	// 对应Java: Duration duration = Duration.between(oldZoneAreaError.getStartTime(), LocalDateTime.now());
 	var duration time.Duration
-	// 接收到正常的信号
+
+	// 先计算当前持续时间（用当前时间）
+	// 注意：使用 ParseInLocation 指定本地时区，避免 UTC 与本地时间混用导致负数
+	startTime, err := time.ParseInLocation("2006-01-02 15:04:05", oldZoneAreaError.StartTime, time.Local)
+	if err != nil {
+		log.Errorf("解析开始时间失败: %v", err)
+		return false
+	}
+
+	now := time.Now()
+	log.Infof("计算持续时间: now=%v, startTime=%v, 时区=%v", now, startTime, time.Local)
+	duration = now.Sub(startTime)
+	log.Infof("持续时间: %v (%.2f 分钟)", duration, duration.Minutes())
+
+	// 接收到正常的信号，重新计算
 	if !isWarn {
-		startTime, err := time.Parse("2006-01-02 15:04:05", oldZoneAreaError.StartTime)
-		if err != nil {
-			log.Errorf("解析开始时间失败: %v", err)
-			return false
-		}
 		duration = sampleTime.Sub(startTime)
 		oldZoneAreaError.EndTime = sampleTime.Format("2006-01-02 15:04:05")
 		oldZoneAreaError.ErrorValue = int64(duration.Minutes())
@@ -256,6 +267,7 @@ func getLatestWarningByDeviceIDAndDesc(ctx context.Context, srv srv_interface.Se
 		if err != nil {
 			log.Errorf("从Redis获取台区错误失败: %v", err)
 		} else if cacheZoneAreaErrorStr != "" {
+
 			// 反序列化JSON字符串为TRadioAreaError
 			cacheZoneAreaError := &t_radio_area_error.TRadioAreaError{}
 			if err := json.Unmarshal([]byte(cacheZoneAreaErrorStr), cacheZoneAreaError); err != nil {
@@ -652,7 +664,7 @@ func getSubstring(input string) string {
 // Consume 注册消费者
 // 对应Java: @RocketMQMessageListener注解的配置
 func Consume(ctx context.Context, c *rocketmqclient.Client, srv srv_interface.Service) error {
-	log.Infof("监听主题: %s, 消费者组: %s", Topic, ConsumerGroup)
+	log.Infof("监听主题: %s, 消费者组: %s（由配置前缀自动生成）", Topic, ConsumerGroup)
 
 	// 创建线程池
 	pool := utils.NewSimpleConnectionPool(PoolName, PoolMaxThreads)
@@ -660,7 +672,13 @@ func Consume(ctx context.Context, c *rocketmqclient.Client, srv srv_interface.Se
 	pool.SetRejectedHandler(utils.CreateAlarmRejectedHandler())
 
 	h := handler(srv, pool)
-	err := c.Consumer(ctx, Topic, h)
+
+	// 使用 rocketmqx.WithConsumerGroupName 指定消费者组
+	// 使用 rocketmqx.WithTagExpression 指定标签表达式（* 表示消费所有标签）
+	err := c.Consumer(ctx, Topic, h,
+		rocketmqx.WithConsumerGroupName(ConsumerGroup),
+		rocketmqx.WithTagExpression("*"),
+	)
 	return err
 }
 
@@ -669,10 +687,12 @@ func handler(srv srv_interface.Service, pool *utils.SimpleConnectionPool) func(c
 	return func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error) {
 		for _, msg := range msgs {
 			if err := handleMessage(ctx, srv, pool, msg); err != nil {
-				log.Errorf("处理消息失败: %v", err)
-				return consumer.ConsumeRetryLater, err
+				log.Errorf("处理告警消息失败，跳过: %v, MsgId: %s", err, msg.MsgId)
+				// 跳过失败消息，继续处理下一条
+				continue
 			}
 		}
+		// 所有消息都确认（包括失败的）
 		return consumer.ConsumeSuccess, nil
 	}
 }
