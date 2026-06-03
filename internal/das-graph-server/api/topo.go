@@ -92,3 +92,8 @@ type BalanceRespDTO struct {
 	SubstationDTO      *NodeDTO `json:"substationDTO"`      // 台区容器DTO
 	Distance           float64  `json:"distance"`           // 当前查询节点到变压器的距离
 }
+
+type FeederDTO struct {
+	NodeDTO
+	MainFeederGraphId string `json:"mainFeederGraphId"`
+}

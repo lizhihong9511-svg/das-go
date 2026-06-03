@@ -72,9 +72,5 @@ type BaseRadioAreaClient interface {
 // BaseFeederService 馈线基础数据服务
 type BaseFeederService interface {
 	ListByMridList(data *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
-}
-
-// FeederService 馈线服务
-type FeederService interface {
-	GetFeeder(mrid string) (*api.TBaseFeeder, error)
+	GetFeeder(mrid string) (*tbasefeeder.TBaseFeeder, error)
 }

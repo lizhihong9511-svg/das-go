@@ -44,3 +44,8 @@ func (c *baseFeeder) ListByMridList(data *feeder.FeederQueryDTO) ([]*tbasefeeder
 	}
 	return resp, nil
 }
+
+func (c *baseFeeder) GetFeeder(mrid string) (*tbasefeeder.TBaseFeeder, error) {
+	// TODO implement GetFeeder
+	return nil, errors.New("not implemented")
+}

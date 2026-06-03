@@ -2,13 +2,14 @@ package yfkclient
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"time"
+
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/spf13/viper"
-	"io"
-	"net/http"
-	"time"
 )
 
 type baseClient struct {

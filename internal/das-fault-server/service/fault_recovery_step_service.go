@@ -34,15 +34,15 @@ type FaultRecoveryStepService interface {
 
 // FaultRecoveryStepService 业务实现
 type faultRecoveryStepService struct {
-	operationRepo    store.OperationRepository
-	topoService      httpclient.TopoAnalysisService
-	equipmentService httpclient.EquipmentService
-	feederService    httpclient.FeederService
-	redisClientDB1   *redis.Client
+	operationRepo     store.OperationRepository
+	topoService       httpclient.TopoAnalysisService
+	equipmentService  httpclient.EquipmentService
+	baseFeederService httpclient.BaseFeederService
+	redisClientDB1    *redis.Client
 }
 
 func newFaultRecoveryStepService(operationRepo store.OperationRepository, topoService httpclient.TopoAnalysisService,
-	feederService httpclient.FeederService,
+	baseFeederService httpclient.BaseFeederService,
 	equipmentService httpclient.EquipmentService,
 ) (*faultRecoveryStepService, error) {
 
@@ -53,11 +53,11 @@ func newFaultRecoveryStepService(operationRepo store.OperationRepository, topoSe
 	}
 
 	return &faultRecoveryStepService{
-		operationRepo:    operationRepo,
-		topoService:      topoService,
-		equipmentService: equipmentService,
-		feederService:    feederService,
-		redisClientDB1:   redisDB1,
+		operationRepo:     operationRepo,
+		topoService:       topoService,
+		equipmentService:  equipmentService,
+		baseFeederService: baseFeederService,
+		redisClientDB1:    redisDB1,
 	}, nil
 }
 
@@ -119,7 +119,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 
 	// 4. 获取馈线信息
-	feeder, err := s.feederService.GetFeeder(feederId)
+	feeder, err := s.baseFeederService.GetFeeder(feederId)
 	if err != nil {
 		log.Error("获取馈线信息失败", zap.Error(err))
 	}

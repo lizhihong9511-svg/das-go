@@ -197,6 +197,13 @@ func (c *dasGraphClient) QueryOneFeedRelatedBySwitchId(feederId, switchId, statu
 	return nil, errors.New("TODO: QueryOneFeedRelatedBySwitchId 需要实现对应的 HTTP 调用")
 }
 
+func (c *dasGraphClient) QueryFeederByOutputSwitchId(switchId string) (*api.FeederDTO, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	// 对应 Java: FaultService.queryFeederByOutputSwitchId(graphId, switchId,status)
+	return nil, errors.New("TODO: QueryFeederByOutputSwitchId 需要实现对应的 HTTP 调用")
+
+}
+
 func (c *dasGraphClient) QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error) {
 	params := url.Values{}
 	params.Set("transformerId", transformerId)

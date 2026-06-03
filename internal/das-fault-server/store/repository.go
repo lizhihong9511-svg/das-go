@@ -25,6 +25,7 @@ type FaultRecoveryRecordRepository interface {
 	Page(ctx context.Context, pageIndex, pageSize int, conds ...func(*gorm.DB) *gorm.DB) ([]*api.FaultRecoveryRecord, int64, error)
 	// ListExecuting 查询执行中的自愈记录（自动模式+真实故障+指定区域）
 	ListExecuting(ctx context.Context, region string) ([]*api.FaultRecoveryRecord, error)
+	ListExecutingRecords(ctx context.Context) ([]*api.FaultRecoveryRecord, error)
 }
 
 type FaultSimulationRecordRepository interface {

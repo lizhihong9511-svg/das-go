@@ -28,6 +28,7 @@ type TopoAnalysisService interface {
 	SearchFaultAreaSwitchBySwitchId(graphId, switchId string) ([]*api.SwitchDTO, error)
 	SearchFaultDownstreamLinkSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error)
 	QueryOneFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error)
+	QueryFeederByOutputSwitchId(switchId string) (*api.FeederDTO, error)
 	QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error)
 	OrderNearestTransformerList(deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error)
 }

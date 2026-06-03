@@ -5,11 +5,20 @@ import (
 	"encoding/json"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/das-fault-server/constant"
+	"git.utapp.cn/das-go/internal/das-fault-server/service"
+	"git.utapp.cn/das-go/internal/das-fault-server/store"
+	"git.utapp.cn/das-go/internal/das-fault-server/store/database"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/rocketmqclient"
+	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 	"github.com/apache/rocketmq-client-go/v2/consumer"
 	"github.com/apache/rocketmq-client-go/v2/primitive"
+	"go.uber.org/zap"
 )
 
 /**
@@ -22,10 +31,12 @@ import (
 //对应：OnOffrRocketMQListener
 
 const (
-	// 消费者组名称
-	ConsumerGroup = "FaChangeYXConsumerGroup"
-	// 主题名称
+	// ConsumerGroup 消费者组名称
+	ConsumerGroup = "FaChangeYXConsumerGroup-go"
+	// FaultYxChangeTopic 主题名称
 	FaultYxChangeTopic = "ZNYFK_DTCHG"
+	// BreakerType 断路器设备类型
+	BreakerType = 10007
 )
 
 var handler = func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error) {
@@ -45,32 +56,129 @@ var handler = func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer
 			return consumer.ConsumeRetryLater, err
 		}
 
-		processSignal(yxChangeSignal)
+		srv := service.NewService()
+		store, _ := database.GetRDSFactory(nil)
+		processSignal(ctx, yxChangeSignal, srv, store)
 
 	}
 
 	return consumer.ConsumeSuccess, nil
 }
 
-func processSignal(yxChangeSignal api.YxChangeSignal) {
+func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *service.Service, store store.Factory) {
 	if yxChangeSignal.Code != "YXCHG" {
 		return
 	}
 
 	yxItemData := yxChangeSignal.Data
 	for _, item := range yxItemData {
-		if item.Type != 5 || item.Quality == 0 {
+		if item.Type != 5 || item.Quality == 0 || len(item.EquipmentMrid) <= 3 || item.EquipmentMrid[:3] != "PD_" {
 			continue
 		}
+		log.Infof("----收到遥信变位信息RocketMQ，完整的信息为：%+v", item)
+		yfkHttpClient := yfkclient.NewYfkHttpClient()
+		dasGraphClient := dasclient.NewDasGraphHttpClient()
 
-		var result string
-		if len(item.EquipmentMrid) >= 3 {
-			result = item.EquipmentMrid[:3]
-		} else {
-			result = item.EquipmentMrid
-		}
-		if result == "PD_" {
-			log.Infof("----收到遥信变位信息RocketMQ，完整的信息为：%+v", item)
+		equipmentMrid := item.EquipmentMrid
+		yxValue := item.Value
+
+		if yxValue == 0 {
+
+		} else if yxValue == 1 {
+			equipment, err := yfkHttpClient.EquipmentService().ListVo(equipmentMrid)
+			if err != nil {
+				log.Error("调用配置服务查询设备信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
+				continue
+			}
+			equipmentType := equipment.EquipmentType
+			if BreakerType != equipmentType {
+				log.Info("设备类型不属于断路器", zap.String("equipmentMrid", equipmentMrid), zap.Int("equipmentType", equipmentType))
+				continue
+			}
+			// 馈线信息
+			feederMrid := equipment.FeederMrid
+			baseFeeder, err := yfkHttpClient.BaseFeederService().GetFeeder(feederMrid)
+			if err != nil {
+				log.Error("调用配置服务查询馈线信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
+				continue
+			}
+			if feederMrid == "" {
+				feederMrid = baseFeeder.Mrid
+			}
+			// 图形信息
+			graphId := baseFeeder.MonitorGraph
+			busbarSectionPath, err := dasGraphClient.TopoAnalysisService().QueryBusbarSectionPathBySwitchId(graphId, equipmentMrid)
+			if err != nil {
+				log.Error("调用图形服务查询拓扑信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
+				continue
+			}
+			log.Info("电源点信息", zap.Any("busbarSectionPath", busbarSectionPath))
+			if len(busbarSectionPath) <= 0 {
+				log.Info("设备无实时电源点", zap.String("equipmentMrid", equipmentMrid))
+				continue
+			}
+			if len(busbarSectionPath) > 1 {
+				log.Info("设备所在馈线存在合环运行", zap.String("equipmentMrid", equipmentMrid))
+				continue
+			}
+
+			//获取故障前合分状态
+			relatedOpenSwitches, err := dasGraphClient.TopoAnalysisService().QueryRelatedOpenSwitchBySwitchId(graphId, equipmentMrid)
+			if err != nil {
+				log.Error("调用图形服务查询合分状态失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
+				continue
+			}
+
+			switchSet := make(map[string]*graphapi.SwitchDTO)
+			for _, list := range relatedOpenSwitches {
+				for _, dto := range list {
+					if dto != nil {
+						switchSet[dto.ID] = dto
+					}
+				}
+			}
+
+			// 获取Redis DB0实例
+			redisMgr := datasource.GetRedisManager()
+			if redisMgr == nil {
+				log.Warn("Redis管理器未初始化")
+				return
+			}
+
+			redisClient, err := redisMgr.GetClient("DB1")
+			if err != nil {
+				log.Error("获取 Redis 客户端失败", zap.Error(err))
+				return
+			}
+			ids := make([]string, 0, len(switchSet))
+			for _, sw := range switchSet {
+				ids = append(ids, sw.ID)
+			}
+			if len(ids) > 0 {
+				if err := redisClient.Client.HDel(ctx, constant.FA_AREA_ALLLSONLINE, ids...).Err(); err != nil {
+					log.Error("批量删除Redis Hash失败", zap.Error(err))
+				}
+			}
+
+			powerPath := busbarSectionPath[0]
+			if len(powerPath) < 2 {
+				log.Warn("powerPath 长度不足，无法获取 fcbDev")
+				return
+			}
+			fcbDev := powerPath[len(powerPath)-2]
+			fcbDevId := fcbDev.ID
+			if fcbDevId == equipmentMrid {
+				executingRecords, err := store.FaultRecoveryRecordRepository().ListExecutingRecords(ctx)
+				if err != nil {
+					log.Error("查询执行中的自愈记录失败", zap.Error(err))
+				}
+				if len(executingRecords) > 0 {
+					//store.FaultRecoveryRecordRepository().
+
+				}
+
+			}
+
 		}
 
 	}
