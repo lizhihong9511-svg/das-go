@@ -34,7 +34,7 @@ type BalanceConfig struct {
 	LimitCondition enums.ConditionTypeEnum `json:"limitCondition" gorm:"column:limit_condition"`
 
 	// 边界值
-	LimitValue float32 `json:"limitValue" gorm:"column:limit_value"`
+	LimitValue float32 `json:"limitValue,string" gorm:"column:limit_value"`
 
 	// 边界值单位
 	LimitUnit string `json:"limitUnit" gorm:"column:limit_unit"`

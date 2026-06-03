@@ -7,9 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
 )
 
 // BalanceConfigService 主动平衡配置服务接口
@@ -33,19 +36,23 @@ type BalanceConfigService interface {
 
 // balanceConfigService 实现类
 type balanceConfigService struct {
-	configRepo         store.BalanceConfigRepository
-	inputRepo          store.BalanceInputRepository
-	outputRepo         store.BalanceOutputRepository
-	balanceManagerRepo store.BalanceManagerRepository
+	configRepo           store.BalanceConfigRepository
+	inputRepo            store.BalanceInputRepository
+	outputRepo           store.BalanceOutputRepository
+	balanceManagerRepo   store.BalanceManagerRepository
+	baseFeederService    httpclient.BaseFeederService
+	baseRadioAreaService httpclient.BaseRadioAreaClient
 }
 
 // NewBalanceConfigService 创建主动平衡配置服务
-func newBalanceConfigService(configRepo store.BalanceConfigRepository, inputRepo store.BalanceInputRepository, outputRepo store.BalanceOutputRepository, balanceManagerRepo store.BalanceManagerRepository) BalanceConfigService {
+func newBalanceConfigService(configRepo store.BalanceConfigRepository, inputRepo store.BalanceInputRepository, outputRepo store.BalanceOutputRepository, balanceManagerRepo store.BalanceManagerRepository, baseFeederService httpclient.BaseFeederService, baseRadioAreaService httpclient.BaseRadioAreaClient) BalanceConfigService {
 	return &balanceConfigService{
-		configRepo:         configRepo,
-		inputRepo:          inputRepo,
-		outputRepo:         outputRepo,
-		balanceManagerRepo: balanceManagerRepo,
+		configRepo:           configRepo,
+		inputRepo:            inputRepo,
+		outputRepo:           outputRepo,
+		balanceManagerRepo:   balanceManagerRepo,
+		baseFeederService:    baseFeederService,
+		baseRadioAreaService: baseRadioAreaService,
 	}
 }
 
@@ -63,8 +70,27 @@ func (s *balanceConfigService) SaveConfig(ctx context.Context, configs []*api.Ba
 	if len(configs) == 0 {
 		return nil
 	}
+	areaName := ""
+	if configs[0].Type == enums.AreaTypeLine {
+		dto := &feeder.FeederQueryDTO{
+			MridSet: []string{configs[0].AreaId},
+		}
+		feeders, err := s.baseFeederService.ListByMridList(dto)
+		if err == nil && len(feeders) > 0 {
+			areaName = feeders[0].Name
+		}
+	} else if configs[0].Type == enums.AreaTypeCourts || configs[0].Type == enums.AreaTypeNetwork {
+		radioArea, err := s.baseRadioAreaService.GetRadioAreaById(configs[0].AreaId)
+		if err == nil && radioArea != nil {
+			areaName = radioArea.Name
+		}
+	}
 	for _, config := range configs {
 		config.RegionId = regionId
+		config.AreaName = areaName
+		if config.ID == "" {
+			config.ID = utils.GenerateUUID()
+		}
 	}
 	return s.configRepo.SaveConfig(ctx, configs)
 }

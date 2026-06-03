@@ -157,3 +157,12 @@ type EquipNameDescriptionVO struct {
 	Name        string `json:"name" form:"name"`               //设备名称
 	Description string `json:"description" form:"description"` //设备描述
 }
+
+type EquipmentRatedCurrent struct {
+	EquipmentMrid    string `json:"equipmentMrid"`
+	EquipmentName    string `json:"equipmentName"`
+	RatedCurrent     string `json:"ratedCurrent"`
+	RatedCurrentUnit string `json:"ratedCurrentUnit"`
+	RatedVoltage     string `json:"ratedVoltage"`
+	RatedVoltageUnit string `json:"ratedVoltageUnit"`
+}

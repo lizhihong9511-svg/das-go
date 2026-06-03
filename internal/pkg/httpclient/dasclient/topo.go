@@ -1,6 +1,7 @@
 package dasclient
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -102,6 +103,26 @@ func (c *dasGraphClient) QueryAllOutputSwitchList() ([]*api.SwitchDTO, error) {
 	return data, nil
 }
 
+func (c *dasGraphClient) QueryRelationShipByGraphId(graphId, outputBreakerId string) (*api.TreeNodeDTO, error) {
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	if outputBreakerId != "" {
+		params.Set("outputBreakerId", outputBreakerId)
+	}
+	fullURL := fmt.Sprintf("%s/balance/queryRelationShipByGraphId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[*api.TreeNodeDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
 func (c *dasGraphClient) QueryBreakerByGraphId(graphId string) (map[string]map[string]string, error) {
 	// TODO: 调用 das-graph-server 的 HTTP 接口
 	// 对应 Java: FaultService.queryBreakerByGraphId(graphId)
@@ -174,6 +195,46 @@ func (c *dasGraphClient) QueryOneFeedRelatedBySwitchId(feederId, switchId, statu
 	// TODO: 调用 das-graph-server 的 HTTP 接口
 	// 对应 Java: FaultService.queryOneFeedRelatedBySwitchId(graphId, switchId,status)
 	return nil, errors.New("TODO: QueryOneFeedRelatedBySwitchId 需要实现对应的 HTTP 调用")
+}
+
+func (c *dasGraphClient) QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error) {
+	params := url.Values{}
+	params.Set("transformerId", transformerId)
+	fullURL := fmt.Sprintf("%s/balance/queryRelatedSwitchByTransformerId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*api.NodeDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
+func (c *dasGraphClient) OrderNearestTransformerList(deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error) {
+	body := map[string]interface{}{
+		"deviceId":       deviceId,
+		"transformerIds": transformerIds,
+	}
+	bodyBytes, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	fullURL := fmt.Sprintf("%s/balance/orderNearestTransformerList", c.addr)
+	req, err := http.NewRequest("POST", fullURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*api.BalanceRespDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据

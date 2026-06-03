@@ -4,8 +4,9 @@ import (
 	"container/list"
 	"context"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/client/yfk"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
+	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	httpclient "git.utapp.cn/das-go/internal/pkg/httpclient"
 	"log"
 	"strconv"
 	"strings"
@@ -73,7 +74,7 @@ type Analogs struct {
 
 // SensitivityServiceImpl 灵敏度服务实现
 type SensitivityServiceImpl struct {
-	topoService          yfk.TopoService
+	topoService          httpclient.TopoAnalysisService
 	feederImpedanceRepo  FeederImpedanceRepository
 	deductionDataService DeductionDataService
 	impedanceCache       map[string]*api.FeederImpedance
@@ -82,7 +83,7 @@ type SensitivityServiceImpl struct {
 
 // NewSensitivityServiceImpl 创建灵敏度服务实现实例
 func NewSensitivityServiceImpl(
-	topoService yfk.TopoService,
+	topoService httpclient.TopoAnalysisService,
 	feederImpedanceRepo FeederImpedanceRepository,
 	deductionDataService DeductionDataService,
 ) SensitivityService {
@@ -102,7 +103,7 @@ func (s *SensitivityServiceImpl) TestGetNode(ctx context.Context, graphId, feede
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.Mrid
+	switchId := switchDTO.MRID
 
 	// 从topo服务获取树
 	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
@@ -113,6 +114,26 @@ func (s *SensitivityServiceImpl) TestGetNode(ctx context.Context, graphId, feede
 	return treeNode, nil
 }
 
+// convertGraphTreeNode 将 graph-server 的 TreeNodeDTO 转换为 dispatch-server 的 TreeNodeDTO
+func convertGraphTreeNode(node *graphapi.TreeNodeDTO) *api.TreeNodeDTO {
+	if node == nil {
+		return nil
+	}
+	result := &api.TreeNodeDTO{
+		ID:         node.ID,
+		ParentID:   node.ParentID,
+		Attributes: make(map[string]string),
+		Children:   make([]*api.TreeNodeDTO, 0, len(node.Children)),
+	}
+	for k, v := range node.Attributes {
+		result.Attributes[k] = v
+	}
+	for _, child := range node.Children {
+		result.Children = append(result.Children, convertGraphTreeNode(child))
+	}
+	return result
+}
+
 // GetSensitivityOfCurrent 获取电流灵敏度矩阵（重过载场景）
 func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, graphId, feederId string) (*api.SensitivityOut, error) {
 	// 从topo服务获取出线开关
@@ -121,7 +142,7 @@ func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, gr
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.Mrid
+	switchId := switchDTO.MRID
 
 	// 从topo服务获取树
 	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
@@ -130,7 +151,7 @@ func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, gr
 	}
 
 	// 处理树
-	processedTree := s.processNode(treeNode, "", 0, 0, 0)
+	processedTree := s.processNode(convertGraphTreeNode(treeNode), "", 0, 0, 0)
 	if processedTree == nil {
 		return nil, nil
 	}
@@ -161,7 +182,7 @@ func (s *SensitivityServiceImpl) GetSensitivityByGraphId(ctx context.Context, gr
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.Mrid
+	switchId := switchDTO.MRID
 
 	// 从topo服务获取树
 	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
@@ -171,7 +192,7 @@ func (s *SensitivityServiceImpl) GetSensitivityByGraphId(ctx context.Context, gr
 	}
 
 	// 处理树
-	processedTree := s.processNode(treeNode, "", 0, 0, 0)
+	processedTree := s.processNode(convertGraphTreeNode(treeNode), "", 0, 0, 0)
 	if processedTree == nil {
 		return nil, nil
 	}

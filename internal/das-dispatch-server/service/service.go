@@ -6,13 +6,14 @@
 package service
 
 import (
-	"context"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
+
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/database"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/rocketmqclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
+	yfkclient "git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
 
 var globalRedisClient *redis.Redis
@@ -102,6 +103,8 @@ func (s *Service) BalanceConfigService() BalanceConfigService {
 		s.store.BalanceInputRepository(),
 		s.store.BalanceOutputRepository(),
 		s.store.BalanceManagerRepository(),
+		yfkclient.NewYfkHttpClient().BaseFeederService(),
+		yfkclient.NewYfkHttpClient().BaseRadioAreaService(),
 	)
 }
 
@@ -146,6 +149,7 @@ func (s *Service) LineBalanceService() LineBalanceService {
 		s.store.DeductionDataRepository(),
 		s.store.SimulationLogRepository(),
 		NewCalculationService(s.store.FeederImpedanceRepository()),
+		yfkclient.NewYfkHttpClient().BaseFeederService(),
 	)
 }
 
@@ -162,8 +166,9 @@ func (s *Service) SensitivityLineBalanceTask() LineBalanceTask {
 		s.CurrentLbStatusService(), // 修复：传入 CurrentLbStatusService
 		s.SwitchEquipmentStatusService(),
 		s.SensitivityService(),
-		s.BalanceService(),
+		dasclient.NewDasGraphHttpClient().TopoAnalysisService(),
 		s.redisClient,
+		yfkclient.NewYfkHttpClient().BaseFeederService(),
 	)
 }
 
@@ -179,19 +184,6 @@ func (s *Service) SensitivityService() SensitivityService {
 		nil, // feederImpedanceRepo 需要实现
 		nil, // deductionDataService 需要实现
 	)
-}
-
-type BalanceService interface {
-	// QueryRelatedSwitchByTransformerId 根据变压器ID查询关联的开关
-	QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) (*api.SwitchDTO, error)
-	// OrderNearestTransformerList 获取按距离排序的变压器列表
-	OrderNearestTransformerList(ctx context.Context, switchMrid string, transformerIds []string) ([]*api.BalanceRespDTO, error)
-}
-
-// BalanceService 创建平衡服务
-func (s *Service) BalanceService() BalanceService {
-	// TODO: 实现BalanceService的具体实现类
-	return nil
 }
 
 // CourtsBalanceService 创建台区平衡服务

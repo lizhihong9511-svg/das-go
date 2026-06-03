@@ -11,12 +11,12 @@ import (
 // 入参：router *gin.Engine Gin 引擎实例，HTTP 服务器的核心，负责路由分发
 func InstallBalanceConfigRouter(router *gin.Engine) {
 	//路由分组，创建 /balanceConfig 前缀的路由组，所有接口路径都会带上此前缀
-	g := router.Group("/balance")
+	g := router.Group("/balanceConfig")
 	//service.NewService() Service工厂，创建 Service层实例（包含所有业务服务）
 	//BalanceConfigService() 获取具体服务，从 Service 工厂中获取 BalanceConfigService 实例
 	balanceConfigCtrl := newBalanceConfigController(service.NewService().BalanceConfigService())
 
-	//注册 GET 路由，将 URL /balanceConfig/getBalanceConfig 映射到 GetBalanceConfig 方法
+	//注册 GET 路由，将 URL /balanceConfig/getConfigByAreaId 映射到 GetBalanceConfig 方法
 	g.GET("/getConfigByAreaId", balanceConfigCtrl.GetBalanceConfig)
 
 	//注册 POST 路由，保存控制参数配置
@@ -49,7 +49,7 @@ func newBalanceConfigController(balanceConfigService service.BalanceConfigServic
 // @Produce     json
 // @Param       AreaId header string true "区域ID"
 // @Success     200 {object} response.ApiResult "查询成功"
-// @Router      /balanceConfig/getBalanceConfig [get]
+// @Router      /balanceConfig/getConfigByAreaId [get]
 func (c *BalanceConfigController) GetBalanceConfig(ctx *gin.Context) {
 	list, err := c.balanceConfigService.GetConfigByAreaId(ctx, ctx.GetHeader("AreaId"))
 	if err != nil {

@@ -337,7 +337,7 @@ func (r *feederRepository) ListByMridList(c *gin.Context, f *feeder.FeederQueryD
 	var feeders []*tbasefeeder.TBaseFeeder
 	query := r.db.WithContext(c).Model(&tbasefeeder.TBaseFeeder{})
 	if f.MridSet != nil && len(f.MridSet) > 0 {
-		query.Where("mrid in ?", f.MridSet)
+		query = query.Where("mrid in ?", f.MridSet)
 	}
 	if f.RegionMrid != "" {
 		query = query.Where("region_mrid = ?", f.RegionMrid)

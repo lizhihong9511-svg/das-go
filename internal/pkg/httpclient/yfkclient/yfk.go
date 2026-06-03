@@ -35,7 +35,7 @@ type yfkHTTPClient struct {
 	*baseClient
 }
 
-func NewYfkHttpClient() httpclient.YfkHttpClient {
+func NewYfkHttpClient() *yfkHTTPClient {
 	return &yfkHTTPClient{
 		baseClient: newBaseClient(),
 	}
@@ -62,8 +62,12 @@ func (c *yfkHTTPClient) BaseEquipmentTypeService() httpclient.BaseEquipmentTypeS
 	return newBaseEquipmentType(c.baseClient)
 }
 
-func (c *yfkHTTPClient) BaseRadioAreaService() httpclient.BaseRadioAreaService {
+func (c *yfkHTTPClient) BaseRadioAreaService() httpclient.BaseRadioAreaClient {
 	return newBaseRadioArea(c.baseClient)
+}
+
+func (c *yfkHTTPClient) BaseFeederService() httpclient.BaseFeederService {
+	return newBaseFeeder(c.baseClient)
 }
 
 // yfkResponse 通用响应结构体

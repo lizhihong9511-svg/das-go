@@ -13,19 +13,19 @@ import (
  * @version 1.0
  */
 
-type feeder struct {
+type feederClient struct {
 	*baseClient
 	addr string
 }
 
 func newFeeder(c *baseClient) httpclient.FeederService {
-	return &feeder{
+	return &feederClient{
 		baseClient: c,
 		addr:       c.addr + "/config/base/feeder",
 	}
 }
 
-func (c *feeder) GetFeeder(mrid string) (*api.TBaseFeeder, error) {
+func (c *feederClient) GetFeeder(mrid string) (*api.TBaseFeeder, error) {
 	return nil, errors.New("TODO: GetFeeder 需要实现对应的 HTTP 调用")
 
 }

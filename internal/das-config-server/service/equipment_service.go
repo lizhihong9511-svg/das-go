@@ -2956,3 +2956,66 @@ func (s *equipmentService) makeScadaPoints(entity *tbaseequipment.TBaseEquipment
 func (s *equipmentService) GetChildren(c *gin.Context, stationMrid, mrid string) ([]*tbaseequipment.TBaseEquipment, error) {
 	return s.repo.GetChildren(c, stationMrid, mrid)
 }
+
+// QueryEquipmentRatedCurrent 查询设备列表额定电流信息
+func (s *equipmentService) QueryEquipmentRatedCurrent(c *gin.Context, equipmentIdList []string) ([]equipment.EquipmentRatedCurrent, error) {
+	if len(equipmentIdList) == 0 {
+		return nil, errors.New("设备id列表不能为空")
+	}
+
+	var equipmentListDB []*tbaseequipment.TBaseEquipment
+	if err := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+		Where("mrid IN ?", equipmentIdList).
+		Select("mrid", "name", "ledger_case").
+		Find(&equipmentListDB).Error; err != nil {
+		return nil, err
+	}
+
+	equipmentMap := make(map[string]*tbaseequipment.TBaseEquipment)
+	for _, eq := range equipmentListDB {
+		equipmentMap[eq.Mrid] = eq
+	}
+
+	var result []equipment.EquipmentRatedCurrent
+	for _, equipmentId := range equipmentIdList {
+		eq, exists := equipmentMap[equipmentId]
+		if !exists || eq == nil {
+			continue
+		}
+
+		if eq.LedgerCase == nil || *eq.LedgerCase == "" {
+			continue
+		}
+
+		var xmlDto common.XmlTypeDto
+		if err := s.xmlUtil.ParseXMLToModel(*eq.LedgerCase, &xmlDto); err != nil {
+			log.Warnf("设备%s XML解析失败: %v", equipmentId, err)
+			continue
+		}
+
+		currentInfo := equipment.EquipmentRatedCurrent{
+			EquipmentMrid: equipmentId,
+			EquipmentName: eq.Name,
+		}
+
+		for _, ledger := range xmlDto.ObjectModelLedger {
+			if ledger == nil {
+				continue
+			}
+			if ledger.Name == "RatedCurrent" && ledger.Mrid != "" {
+				currentInfo.RatedCurrent = ledger.Mrid
+			} else if ledger.Name == "RatedCurrentUnit" && ledger.Mrid != "" {
+				currentInfo.RatedCurrentUnit = ledger.Mrid
+			}
+			if ledger.Name == "RatedVoltage" && ledger.Mrid != "" {
+				currentInfo.RatedVoltage = ledger.Mrid
+			} else if ledger.Name == "RatedVoltageUnit" && ledger.Mrid != "" {
+				currentInfo.RatedVoltageUnit = ledger.Mrid
+			}
+		}
+
+		result = append(result, currentInfo)
+	}
+
+	return result, nil
+}

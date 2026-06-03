@@ -221,6 +221,7 @@ type EquipmentService interface {
 	ListByBays(c *gin.Context, dto equipment.ListByBaysDTO) ([]*equipment.EquipNameDescriptionVO, error)
 	QueryMainPTF(c *gin.Context, subregionMrid string, stationMrid string, name string, returnMaxCount int64) ([]*equipment.EquipmentSimpleVO, error)
 	ImportRadioAssetFile(c *gin.Context, assets []equipment.RadioAreaAsset) (bool, error)
+	QueryEquipmentRatedCurrent(c *gin.Context, equipmentIdList []string) ([]equipment.EquipmentRatedCurrent, error)
 }
 
 type QueryEquipmentService interface {

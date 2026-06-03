@@ -3,11 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"log"
 	"math"
 	"sort"
@@ -15,6 +10,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
 
 // SensitivityLineBalanceTask 线路平衡灵敏度计算任务
@@ -29,7 +33,8 @@ type SensitivityLineBalanceTask struct {
 	currentLbStatusService       CurrentLbStatusService
 	switchEquipmentStatusService SwitchEquipmentStatusService
 	sensitivityService           SensitivityService
-	balanceService               BalanceService
+	topoService                  httpclient.TopoAnalysisService
+	baseFeederService            httpclient.BaseFeederService
 	redisClient                  *redis.Redis
 	// 配置参数
 	tenantId                          string
@@ -73,8 +78,9 @@ func NewSensitivityLineBalanceTask(
 	currentLbStatusService CurrentLbStatusService,
 	switchEquipmentStatusService SwitchEquipmentStatusService,
 	sensitivityService SensitivityService,
-	balanceService BalanceService,
+	topoService httpclient.TopoAnalysisService,
 	redisClient *redis.Redis,
+	baseFeederService httpclient.BaseFeederService,
 ) *SensitivityLineBalanceTask {
 	return &SensitivityLineBalanceTask{
 		balanceInputRepo:                  balanceInputRepo,
@@ -87,7 +93,8 @@ func NewSensitivityLineBalanceTask(
 		currentLbStatusService:            currentLbStatusService,
 		switchEquipmentStatusService:      switchEquipmentStatusService,
 		sensitivityService:                sensitivityService,
-		balanceService:                    balanceService,
+		topoService:                       topoService,
+		baseFeederService:                 baseFeederService,
 		redisClient:                       redisClient,
 		tenantId:                          "yfk",
 		tokenId:                           "",
@@ -530,17 +537,17 @@ func (t *SensitivityLineBalanceTask) closeStorageWhenInBalance(ctx context.Conte
 	// 遍历处理每个控制记录
 	for _, controlLog := range controlIdToLogMap {
 		// 查看是否已经是关闭状态
-		powerInfo, err := t.iYfkAdapterService.GetPowerById(ctx, t.tenantId, t.tokenId, controlLog.AreaID, "")
+		powerInfo, err := t.iYfkAdapterService.GetStatisticData(ctx, t.tokenId, controlLog.AreaID, "")
 		if err != nil {
 			log.Printf("获取功率信息失败: %v", err)
 			continue
 		}
-		if powerInfo == nil || powerInfo.StoragePac == nil {
+		if powerInfo == nil {
 			continue
 		}
 
 		// 判断储能功率是否为零
-		if !utils.IsZeroFloat64(*powerInfo.StoragePac, 2) {
+		if !utils.IsZeroFloat64(powerInfo.StoragePac, 2) {
 			log.Printf("关闭储能充电: areaId=%s, areaName=%s", controlLog.AreaID, controlLog.AreaName)
 			t.setHasClosedStorageManagerIdToCache(lineId, lastNotBalanceManager.ID)
 
@@ -717,15 +724,15 @@ func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.C
 	response.BalanceConfig = balanceConfig
 	response.Type = enums.IdentifyVoltageQualified
 
-	lineInfo, err := t.iYfkAdapterService.GetLineById(ctx, t.tokenId, lineId)
-	if err != nil || lineInfo == nil {
+	feeders, err := t.baseFeederService.ListByMridList(&feeder.FeederQueryDTO{MridSet: []string{lineId}})
+	if err != nil || len(feeders) == 0 {
 		response.ToNext = true
 		response.Value = 0
 		response.Reason = "馈线信息为空"
 		return response
 	}
 
-	req.LineInfo = lineInfo
+	req.LineInfo = feeders[0]
 	balanceDto := req.BalanceDto
 
 	calculateVoltagePassRateParam := req.CalculateVoltagePassRateParam
@@ -1236,8 +1243,8 @@ func (t *SensitivityLineBalanceTask) calcLineOverLoadedP(ctx context.Context, re
 		response.PassFlag = true
 	}
 
-	lineInfo, err := t.iYfkAdapterService.GetLineById(ctx, t.tokenId, lineId)
-	if err != nil || lineInfo == nil {
+	feeders, err := t.baseFeederService.ListByMridList(&feeder.FeederQueryDTO{MridSet: []string{lineId}})
+	if err != nil || len(feeders) == 0 {
 		log.Printf("计算馈线的线路【%s】上的负载率，从配置服务获取馈线信息为空或者绑定的图形id为空", lineId)
 		response.P = 0
 		response.ToNext = true
@@ -1246,7 +1253,7 @@ func (t *SensitivityLineBalanceTask) calcLineOverLoadedP(ctx context.Context, re
 	}
 
 	// 此处只取台区储能进行调整，光伏暂时不考虑
-	t.allocateP0WithSensitivityOverload(ctx, lineInfo, balanceDispatchType, response, chosenSwitch, math.Abs(p))
+	t.allocateP0WithSensitivityOverload(ctx, feeders[0], balanceDispatchType, response, chosenSwitch, math.Abs(p))
 
 	return response.P
 }
@@ -1321,7 +1328,7 @@ func (t *SensitivityLineBalanceTask) calcLineExchangePower(ctx context.Context, 
 	}
 
 	// 查询最新交换功率
-	powerInfo, err := t.iYfkAdapterService.GetPowerById(ctx, t.tokenId, "", lineId, "")
+	powerInfo, err := t.iYfkAdapterService.GetStatisticData(ctx, "", lineId, "")
 	if err != nil || powerInfo == nil {
 		response.Value = 0
 		response.ToNext = true
@@ -1330,10 +1337,7 @@ func (t *SensitivityLineBalanceTask) calcLineExchangePower(ctx context.Context, 
 		return response
 	}
 
-	nowPower := float64(0)
-	if powerInfo.TransformerPac != nil {
-		nowPower = *powerInfo.TransformerPac
-	}
+	nowPower := powerInfo.TransformerPac
 	if nowPower == 0 {
 		response.Value = 0
 		response.ToNext = true
@@ -1514,8 +1518,8 @@ func (t *SensitivityLineBalanceTask) calcLineVoltageToBalanceP(ctx context.Conte
 		return 0
 	}
 
-	lineInfo, err := t.iYfkAdapterService.GetLineById(ctx, t.tokenId, lineId)
-	if err != nil || lineInfo == nil {
+	feeders, err := t.baseFeederService.ListByMridList(&feeder.FeederQueryDTO{MridSet: []string{lineId}})
+	if err != nil || len(feeders) == 0 {
 		log.Printf("计算馈线【%s】上的电压合格率，从配置服务获取馈线信息为空或者绑定的图形id为空\n", lineId)
 		response.P = 0
 		response.ToNext = true
@@ -1532,7 +1536,7 @@ func (t *SensitivityLineBalanceTask) calcLineVoltageToBalanceP(ctx context.Conte
 	}
 
 	// 此处只取台区储能进行调整，光伏暂时不考虑
-	t.allocateP0WithSensitivityVoltage(ctx, lineInfo, balanceDispatchType, response, chosenSwitch, float64(v))
+	t.allocateP0WithSensitivityVoltage(ctx, feeders[0], balanceDispatchType, response, chosenSwitch, float64(v))
 
 	return response.P
 }
@@ -1560,21 +1564,19 @@ func (t *SensitivityLineBalanceTask) chooseSwitchToBalance(switchList []*api.Swi
 // allocateP0WithSensitivityVoltage 使用灵敏度算法分配电压调节功率
 // 方法作用：根据电压偏差和灵敏度计算各台区的功率分配
 // 必要性：核心算法，用于确定各储能设备的调节量
-func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityVoltage(ctx context.Context, lineInfo interface{}, balanceDispatchType enums.BalanceDispatchType, response *api.CalculateResponse, chosenSwitch *api.SwitchEquipmentStatusVO, deltaV float64) {
+func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityVoltage(ctx context.Context, lineInfo *tbasefeeder.TBaseFeeder, balanceDispatchType enums.BalanceDispatchType, response *api.CalculateResponse, chosenSwitch *api.SwitchEquipmentStatusVO, deltaV float64) {
 	// 初始化分配为0
 	if response.P == 0 {
 		response.P = 0
 	}
 
-	// 从lineInfo中获取线路ID和图形ID
-	lineInfoMap, ok := lineInfo.(map[string]interface{})
-	if !ok {
-		log.Printf("lineInfo类型错误\n")
+	if lineInfo == nil {
+		log.Printf("lineInfo为空\n")
 		return
 	}
 
-	lineId, _ := lineInfoMap["mrid"].(string)
-	monitorGraph, _ := lineInfoMap["monitorGraph"].(string)
+	lineId := lineInfo.Mrid
+	monitorGraph := lineInfo.MonitorGraph
 
 	if monitorGraph == "" {
 		log.Printf("获取线路图形ID为空：%s\n", lineId)
@@ -1677,21 +1679,19 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityVoltage(ctx contex
 // allocateP0WithSensitivityOverload 使用灵敏度算法分配重过载调节功率
 // 方法作用：根据电流偏差和灵敏度计算各台区的功率分配（重过载场景）
 // 必要性：核心算法，用于确定各储能设备在重过载时的调节量
-func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityOverload(ctx context.Context, lineInfo interface{}, balanceDispatchType enums.BalanceDispatchType, response *api.CalculateResponse, chosenSwitch *api.SwitchEquipmentStatusVO, p float64) {
+func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityOverload(ctx context.Context, lineInfo *tbasefeeder.TBaseFeeder, balanceDispatchType enums.BalanceDispatchType, response *api.CalculateResponse, chosenSwitch *api.SwitchEquipmentStatusVO, p float64) {
 	// 初始化分配为0
 	if response.P == 0 {
 		response.P = 0
 	}
 
-	// 从lineInfo中获取线路ID和图形ID
-	lineInfoMap, ok := lineInfo.(map[string]interface{})
-	if !ok {
-		log.Printf("lineInfo类型错误\n")
+	if lineInfo == nil {
+		log.Printf("lineInfo为空\n")
 		return
 	}
 
-	lineId, _ := lineInfoMap["mrid"].(string)
-	monitorGraph, _ := lineInfoMap["monitorGraph"].(string)
+	lineId := lineInfo.Mrid
+	monitorGraph := lineInfo.MonitorGraph
 
 	if monitorGraph == "" {
 		log.Printf("获取线路图形ID为空：%s\n", lineId)
@@ -1906,8 +1906,7 @@ func (t *SensitivityLineBalanceTask) getOrderNearestZoneIdList(zoneIdSet map[str
 		transformerIds = append(transformerIds, id)
 	}
 
-	ctx := context.Background()
-	balanceRespDTOS, err := t.balanceService.OrderNearestTransformerList(ctx, switchMrid, transformerIds)
+	balanceRespDTOS, err := t.topoService.OrderNearestTransformerList(switchMrid, transformerIds)
 	if err != nil {
 		log.Printf("调用topo获取变压器失败: %v", err)
 		return make([]string, 0)
@@ -1918,7 +1917,7 @@ func (t *SensitivityLineBalanceTask) getOrderNearestZoneIdList(zoneIdSet map[str
 		if dto == nil || dto.TransformerNodeDTO == nil {
 			continue
 		}
-		transformerId := dto.TransformerNodeDTO.Mrid
+		transformerId := dto.TransformerNodeDTO.MRID
 		zoneId := transformerId2RadioArea[transformerId]
 		if zoneId != "" {
 			res = append(res, zoneId)
@@ -2033,15 +2032,16 @@ func (t *SensitivityLineBalanceTask) queryRelatedSwitchIdByCourtId(radioArea api
 		return ""
 	}
 
-	ctx := context.Background()
 	for _, transformerId := range radioArea.TransformerIds {
-		switchDTO, err := t.balanceService.QueryRelatedSwitchByTransformerId(ctx, transformerId)
+		switchDTOList, err := t.topoService.QueryRelatedSwitchByTransformerId(transformerId)
 		if err != nil {
 			log.Printf("查询变压器[%s]关联的开关失败: %v", transformerId, err)
 			continue
 		}
-		if switchDTO != nil {
-			return switchDTO.Mrid
+		for _, switchDTO := range switchDTOList {
+			if switchDTO != nil && switchDTO.MRID != "" {
+				return switchDTO.MRID
+			}
 		}
 	}
 
