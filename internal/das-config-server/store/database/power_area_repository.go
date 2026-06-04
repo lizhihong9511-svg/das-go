@@ -5,6 +5,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -21,6 +23,13 @@ func NewPowerAreaRepository(ds *datastore) store.PowerAreaRepository {
 }
 
 func (r *powerAreaRepository) Add(c *gin.Context, t *tbasepowerarea.TBasePowerArea) (bool, error) {
+	var countMrid int64
+	var countName int64
+	r.db.WithContext(c).Model(&tbasepowerarea.TBasePowerArea{}).Where("mrid = ?", t.Mrid).Count(&countMrid)
+	r.db.WithContext(c).Model(&tbasepowerarea.TBasePowerArea{}).Where("name = ?", t.Name).Count(&countName)
+	if countMrid > 0 || countName > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "MRID或名称已存在")
+	}
 	result := r.db.WithContext(c).Create(t)
 	if result.Error != nil {
 		return false, result.Error
