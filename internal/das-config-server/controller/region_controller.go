@@ -45,12 +45,12 @@ func InstallRegionRouter(router *gin.Engine) {
 // @Success      200 {object} "新增成功"
 // @Router       /config/base/region/add [post]
 func (ctrl RegionController) Add(context *gin.Context) {
-	var region tbaseregion.TBaseRegion
-	if err := context.ShouldBindBodyWithJSON(&region); err != nil {
+	var regionEntity tbaseregion.TBaseRegion
+	if err := context.ShouldBindBodyWithJSON(&regionEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.regionService.Add(context, &region)
+	res, err := ctrl.regionService.Add(context, &regionEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -68,12 +68,12 @@ func (ctrl RegionController) Add(context *gin.Context) {
 // @Success      200 {object} "更新成功"
 // @Router       /config/base/region/update [patch]
 func (ctrl RegionController) Update(context *gin.Context) {
-	var region tbaseregion.TBaseRegion
-	if err := context.ShouldBindBodyWithJSON(&region); err != nil {
+	var regionEntity tbaseregion.TBaseRegion
+	if err := context.ShouldBindBodyWithJSON(&regionEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.regionService.Update(context, &region)
+	res, err := ctrl.regionService.Update(context, &regionEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
