@@ -10,6 +10,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/database"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/rocketmqclient"
+	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
@@ -145,17 +146,18 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 				return
 			}
 
-			redisClient, err := redisMgr.GetClient("DB1")
+			client, err := redisMgr.GetClient("DB1")
 			if err != nil {
 				log.Error("获取 Redis 客户端失败", zap.Error(err))
 				return
 			}
+			redisClient := client.Client
 			ids := make([]string, 0, len(switchSet))
 			for _, sw := range switchSet {
 				ids = append(ids, sw.ID)
 			}
 			if len(ids) > 0 {
-				if err := redisClient.Client.HDel(ctx, constant.FA_AREA_ALLLSONLINE, ids...).Err(); err != nil {
+				if err := redisClient.HDel(ctx, constant.FA_AREA_ALLLSONLINE, ids...).Err(); err != nil {
 					log.Error("批量删除Redis Hash失败", zap.Error(err))
 				}
 			}
@@ -173,8 +175,43 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 					log.Error("查询执行中的自愈记录失败", zap.Error(err))
 				}
 				if len(executingRecords) > 0 {
-					//store.FaultRecoveryRecordRepository().
+					err := store.FaultRecoveryRecordRepository().UpdateExecutingRecordByFeederId(ctx, feederMrid)
+					if err != nil {
+						log.Error("更新执行中的自愈记录失败", zap.Error(err))
+						return
+					}
+					log.Info("更新执行中的自愈记录成功", zap.String("feederMrid", feederMrid), zap.Int("recordCount", len(executingRecords)))
 
+					faultId := executingRecords[0].FaultId
+
+					singleFaultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+					if singleFaultRecordTable != nil {
+						feederId := singleFaultRecordTable.FeederID
+						feederTopology, err := dasGraphClient.TopoAnalysisService().QueryAdjacentFaGraphAndFeederTopology(feederId, constant.REAL_TIME_STATE)
+						if err != nil {
+							log.Error("查询馈线拓扑信息失败", zap.String("feederId", feederId), zap.Error(err))
+							return
+						}
+
+						// 组装需要释放的锁集合
+						lockedFeeders := make(map[string]struct{})
+						for _, v := range feederTopology {
+							lockedFeeders[v] = struct{}{}
+						}
+						lockedFeeders[feederId] = struct{}{}
+
+						// 转成数组批量删除 Redis lock
+						var delKeys []string
+						for k := range lockedFeeders {
+							delKeys = append(delKeys, k)
+						}
+						if len(delKeys) > 0 {
+							if err := redisClient.HDel(ctx, constant.FA_LOCK_DEALFEEDS, delKeys...).Err(); err != nil {
+								log.Error("批量删除Redis Hash失败", zap.String("key", constant.FA_LOCK_DEALFEEDS), zap.Error(err))
+							}
+						}
+						log.Info("故障操作完成，已释放馈线锁定", zap.String("faultId", faultId), zap.Any("lockedFeeders", lockedFeeders))
+					}
 				}
 
 			}

@@ -116,7 +116,7 @@ func (r *FaultRecoveryRecordRepository) ListExecutingRecords(
 // UpdateExecutingRecordByFeederId 根据馈线ID更新执行中的记录为已完成
 func (r *FaultRecoveryRecordRepository) UpdateExecutingRecordByFeederId(
 	ctx context.Context,
-	feederId string, // 根据你的实际类型修改（int/string）
+	feederId string,
 ) error {
 	// 构建更新条件 + 更新字段
 	err := r.db.WithContext(ctx).

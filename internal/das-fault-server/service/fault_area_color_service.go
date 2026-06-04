@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
@@ -123,7 +124,7 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 	}
 
 	//  拓扑数据
-	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(feederId, outputSwitch.ID, "REAL_TIME_STATE")
+	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(feederId, outputSwitch.ID, constant.REAL_TIME_STATE)
 	if err != nil {
 		log.Error("获取拓扑关系数据异常", zap.Error(err))
 		return nil, nil

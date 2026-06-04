@@ -8,6 +8,9 @@ package constant
  */
 
 const (
+	REAL_TIME_STATE = "RealTimeState"
+	FUTURE_STATE    = "FutureState"
+
 	EQUIPMENT_BK  = "Breaker"
 	EQUIPMENT_LS  = "ACLineSegment"
 	EQUIPMENT_BS  = "BusbarSection"
@@ -23,6 +26,7 @@ const (
 	FA_AREA_ALLLSONLINE = "t_fa_area_alllsonline"
 	FA_CONTROL_FAILDEV  = "t_fa_control_faildev:"
 	FA_KEEP_BEFORE      = "t_fa_keep_before:"
+	FA_LOCK_DEALFEEDS   = "t_fa_lock_dealfeeds"
 
 	FA_PRO_OCCURE    = "FA_PRO_OCCURE"
 	FA_PRO_JUDGE     = "FA_PRO_JUDGE"
