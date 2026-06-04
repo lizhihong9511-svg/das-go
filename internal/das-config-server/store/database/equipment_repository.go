@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"gorm.io/gorm/clause"
 	"strings"
@@ -1421,6 +1422,13 @@ func (r *equipmentRepository) BatchDelete(c *gin.Context, mrids []string) (bool,
 }
 
 func (r *equipmentRepository) Add(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error) {
+	var countMrid int64
+	var countName int64
+	r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", t.Mrid).Count(&countMrid)
+	r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("name = ?", t.Name).Count(&countName)
+	if countMrid > 0 || countName > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "mrid或名称已存在")
+	}
 	result := r.db.WithContext(c).Create(t)
 	if result.Error != nil {
 		return false, result.Error

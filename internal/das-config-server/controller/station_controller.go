@@ -52,12 +52,12 @@ func newStationController(srv srv_interface.StationService) *StationController {
 // @Success      200 {object} "新增成功"
 // @Router       /config/base/station/add [post]
 func (ctr StationController) Add(context *gin.Context) {
-	var station tbasestation.TBaseStation
-	if err := context.ShouldBindBodyWithJSON(&station); err != nil {
+	var stationEntity tbasestation.TBaseStation
+	if err := context.ShouldBindBodyWithJSON(&stationEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctr.stationService.Add(context, &station)
+	res, err := ctr.stationService.Add(context, &stationEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

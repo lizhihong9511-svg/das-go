@@ -1,11 +1,12 @@
 package database
 
 import (
-	"errors"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/station"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -70,6 +71,13 @@ func (s *stationRepository) GetAllMrid(c *gin.Context) []*string {
 }
 
 func (s *stationRepository) Add(context *gin.Context, t *tbasestation.TBaseStation) (bool, error) {
+	var countName int64
+	var countMrid int64
+	s.db.WithContext(context).Model(&tbasestation.TBaseStation{}).Where("name = ?", t.Name).Count(&countName)
+	s.db.WithContext(context).Model(&tbasestation.TBaseStation{}).Where("mrid = ?", t.Mrid).Count(&countMrid)
+	if countName > 0 || countMrid > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "名称或mrid已存在")
+	}
 	result := s.db.WithContext(context).Create(t)
 	if result.Error != nil {
 		return false, result.Error
@@ -87,7 +95,7 @@ func (s *stationRepository) Delete(context *gin.Context, id string) (bool, error
 		return false, err
 	}
 	if count == 0 {
-		return false, fmt.Errorf("设备不存在")
+		return false, errors.WithCode(code.ErrBusinessCode, "厂站不存在")
 	}
 	// 2. 执行删除操作
 	result := s.db.WithContext(context).
@@ -109,7 +117,7 @@ func (s *stationRepository) BatchDelete(context *gin.Context, mrids []string) (b
 		return false, err
 	}
 	if count == 0 {
-		return false, fmt.Errorf("厂站不存在")
+		return false, errors.WithCode(code.ErrBusinessCode, "厂站不存在")
 	}
 	// 2. 执行删除操作
 	result := s.db.WithContext(context).
