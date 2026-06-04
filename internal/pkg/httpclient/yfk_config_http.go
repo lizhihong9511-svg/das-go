@@ -1,7 +1,10 @@
 package httpclient
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 )
 
@@ -12,6 +15,7 @@ type YfkHttpClient interface {
 	QueryEquipmentService() QueryEquipmentService
 	EquipmentService() EquipmentService
 	BaseRadioAreaService() BaseRadioAreaService
+	BaseFeederService() BaseFeederService
 }
 
 type SettingService interface {
@@ -36,6 +40,7 @@ type BaseElectricityUserService interface {
 	GetAllShellBreaker(mrid string, t int) ([]*api.BreakerInfoVO, error)
 	GetUserDetail(userIds []string) ([]*api.ElectricityUserGroupDTO, error)
 	UserBindGraph(electricityUserId string, graphId string) (bool, error)
+	ListBaseElectricityUser(*electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error)
 }
 
 // EquipmentService 设备服务
@@ -47,4 +52,8 @@ type EquipmentService interface {
 
 type BaseRadioAreaService interface {
 	List(req *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error)
+}
+
+type BaseFeederService interface {
+	GetFeeder(mrid string) (*tbasefeeder.TBaseFeeder, error)
 }

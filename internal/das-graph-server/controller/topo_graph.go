@@ -24,7 +24,7 @@ import (
 func InstallTopoGraphRouter(router *gin.Engine) {
 	g := router.Group("/topoGraph")
 	topoGraphCtrl := newTopoGraphController(service.NewService())
-
+	g.POST("/queryGraphInfoByFeeder", topoGraphCtrl.queryGraphInfoByFeeder)
 	g.POST("/graphPageQuery", topoGraphCtrl.graphPageQuery)
 	g.POST("/delGraph", topoGraphCtrl.delGraph)
 	g.POST("/delGraphs", topoGraphCtrl.delGraphs)
@@ -44,6 +44,8 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 	g.GET("/genModel", topoGraphCtrl.genModel)
 	g.GET("/inlineGraphSvg", topoGraphCtrl.inlineGraphSvg)
 	g.GET("/getGraphList", topoGraphCtrl.getGraphList)
+
+	g.POST("/bindUsfFileToLedger", topoGraphCtrl.bindUsfFileToLedger)
 }
 
 type TopoGraphController struct {
@@ -624,4 +626,45 @@ func (ctrl *TopoGraphController) getGraphList(ctx *gin.Context) {
 		return
 	}
 	response.WriteDasResponse(ctx, nil, list)
+}
+
+// 查询馈线下的图形信息
+func (ctrl *TopoGraphController) queryGraphInfoByFeeder(c *gin.Context) {
+	var req struct {
+		// GraphName 图形名称，支持模糊查询
+		GraphName *string `json:"graphName" example:"变电站主接线图"`
+		// FeederId 目录ID，用于筛选指定目录下的拓扑图
+		FeederId string `json:"feederId"`
+	}
+	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	tree, err := ctrl.topoGraphService.QueryGraphInfoByFeeder(c, req.FeederId)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+
+	response.WriteDasResponse(c, nil, tree)
+}
+
+func (ctrl *TopoGraphController) bindUsfFileToLedger(c *gin.Context) {
+	var req api.BindUsfFileToLedgerReq
+	if err := c.ShouldBind(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	// 设置默认值
+	if req.UpdateBy == "" {
+		req.UpdateBy = "System"
+	}
+
+	// 调用service
+	err := ctrl.topoGraphService.BindUsfFileToLedger(c, &req)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+	response.WriteDasResponse(c, nil, true)
 }

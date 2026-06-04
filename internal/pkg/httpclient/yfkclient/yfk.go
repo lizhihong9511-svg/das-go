@@ -35,6 +35,10 @@ type yfkHTTPClient struct {
 	*baseClient
 }
 
+func (c *yfkHTTPClient) BaseFeederService() httpclient.BaseFeederService {
+	return newBaseFeeder(c.baseClient)
+}
+
 func NewYfkHttpClient() httpclient.YfkHttpClient {
 	return &yfkHTTPClient{
 		baseClient: newBaseClient(),

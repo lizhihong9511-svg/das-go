@@ -54,7 +54,7 @@ mqtt:
 
 rocketmq:
   name-srvs:
-    - ${ROCKETMQ_HOST:http://192.168.52.189}:${ROCKETMQ_PORT:19876}
+    - ${ROCKETMQ_HOST:http://192.168.59.161}:${ROCKETMQ_PORT:19876}
   credentials:
     AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
     SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}
@@ -96,10 +96,10 @@ skywalking:
 client:
   das-config-server:
     http:
-      base-path: ${DAS_GRAPH_SERVER:http://192.168.52.184:41123}
+      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.161:41123}
   yuntu-server:
     http:
-      base-path: ${YUNTU_SERVER:http://192.168.52.184:30110}
+      base-path: ${YUNTU_SERVER:http://192.168.59.161:30110}
 
 file-sync:
   local-directory: D://data/graph

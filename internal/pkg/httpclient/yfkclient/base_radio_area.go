@@ -1,12 +1,13 @@
 package yfkclient
 
 import (
-	"bytes"
-	"encoding/json"
+	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"net/http"
+	"net/url"
+	"strconv"
 )
 
 type baseRadioArea struct {
@@ -22,14 +23,34 @@ func newBaseRadioArea(c *baseClient) httpclient.BaseRadioAreaService {
 }
 
 func (c *baseRadioArea) List(data *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error) {
-	// 序列化为 JSON
-	jsonData, err := json.Marshal(data)
-	if err != nil {
-		return nil, errors.WithStack(err)
+	params := url.Values{}
+	params.Set("regionMrid", data.RegionMrid)
+	params.Set("subregionMrid", data.SubregionMrid)
+	params.Set("stationMrid", data.StationMrid)
+	params.Set("feederMrid", data.FeederMrid)
+	params.Set("areaMrid", data.AreaMrid)
+	params.Set("subregionChildMrid", data.SubregionChildMrid)
+	params.Set("gridMrid", data.GridMrid)
+	params.Set("gridUnitMrid", data.GridUnitMrid)
+	params.Set("keyword", data.Keyword)
+
+	// 处理切片类型的参数
+	for _, v := range data.TypeList {
+		params.Add("typeList", strconv.FormatInt(*v, 10))
+	}
+	for _, v := range data.StationList {
+		params.Add("stationList", v)
+	}
+	for _, v := range data.MridSet {
+		params.Add("mridSet", v)
 	}
 
+	// 构建完整 URL
+	fullURL := fmt.Sprintf("%s/list?%s",
+		c.addr,
+		params.Encode())
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/list", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

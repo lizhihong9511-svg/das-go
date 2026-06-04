@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
+	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/tfiledirectory"
@@ -9,13 +11,164 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/converter"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
+func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId string) (*api.TopoGraphVOTree, error) {
+	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(feederId)
+	if err != nil {
+		return nil, err
+	}
+	if feeder == nil {
+		return &api.TopoGraphVOTree{}, err
+	}
+	areaList, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().List(&radio_area.RadioAreaQueryDTO{FeederMrid: feederId})
+	if err != nil {
+		return nil, err
+	}
+
+	userList, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().ListBaseElectricityUser(&electricity_user.BaseElectricityUserQueryDTO{FeederMrid: feederId})
+	if err != nil {
+		return nil, err
+	}
+	// 图形id映射
+	mRIDGraphIdMap := make(map[string]string)
+	mRIDGraphIdMap[feeder.Mrid] = feeder.MonitorGraph
+	for _, area := range areaList {
+		mRIDGraphIdMap[area.Mrid] = area.GraphMain
+	}
+	for _, user := range userList {
+		mRIDGraphIdMap[user.Mrid] = user.GraphMain
+
+	}
+	// 根据图形id获取图形信息
+	graphIds := make([]string, 0)
+	for _, graphId := range mRIDGraphIdMap {
+		if graphId != "" {
+			graphIds = append(graphIds, graphId)
+		}
+	}
+	type topoGraphFileInfo struct {
+		ID             int64      `json:"id" gorm:"column:id"`
+		GraphName      string     `json:"graph_name" gorm:"column:graph_name"`
+		CurrentVersion int64      `json:"current_version" gorm:"column:current_version"`
+		DrawType       string     `json:"draw_type" gorm:"column:draw_type"`
+		UpdateTime     *time.Time `json:"update_time" gorm:"column:update_time"`
+		UpdateBy       string     `json:"update_by" gorm:"column:update_by"`
+		CimFileId      *int64     `json:"cim_file_id" gorm:"column:cim_file_id"`
+	}
+	var graphFileInfos []*topoGraphFileInfo
+	if err := s.store.GetGORMDB().Table("t_topo_graph as t1").
+		Joins(`left join t_topo_file as t2 on t1."id" = t2."graph_id" AND t1."current_version" = t2."version" AND t2."file_type"='XML_CIM'`).
+		Where("t1.id in ?", graphIds).
+		Select("t1.id, t1.graph_name, t1.current_version, t1.draw_Type, t1.update_time, t1.update_by, t2.id as cim_file_id").
+		Scan(&graphFileInfos).Error; err != nil {
+		return nil, err
+	}
+	graphInfoMap := make(map[string]*topoGraphFileInfo)
+	for _, info := range graphFileInfos {
+		graphInfoMap[strconv.Itoa(int(info.ID))] = info
+	}
+	// 构造馈线->台区、用户台账层级树
+	var treeNodes = make([]*api.TopoGraphVOTree, 0)
+	treeNodes = append(treeNodes, &api.TopoGraphVOTree{
+		ParentId: "",
+		Mrid:     feeder.Mrid,
+		Name:     feeder.Name,
+		NodeType: "feeder",
+		GraphId:  mRIDGraphIdMap[feeder.Mrid],
+		Children: make([]*api.TopoGraphVOTree, 0),
+	})
+	for _, area := range areaList {
+		treeNodes = append(treeNodes, &api.TopoGraphVOTree{
+			ParentId: feederId,
+			Mrid:     area.Mrid,
+			Name:     area.Name,
+			NodeType: "radio",
+			GraphId:  mRIDGraphIdMap[area.Mrid],
+			Children: make([]*api.TopoGraphVOTree, 0),
+		})
+	}
+	for _, user := range userList {
+		treeNodes = append(treeNodes, &api.TopoGraphVOTree{
+			ParentId: user.RadioAreaMrid,
+			Mrid:     user.Mrid,
+			Name:     user.Name,
+			NodeType: "electricityUser",
+			GraphId:  mRIDGraphIdMap[user.Mrid],
+			Children: make([]*api.TopoGraphVOTree, 0),
+		})
+	}
+	// 填充图形信息
+	for _, node := range treeNodes {
+		graphInfo := graphInfoMap[node.GraphId]
+		if graphInfo != nil {
+			node.HasCimFile = graphInfo.CimFileId != nil
+			node.GraphName = graphInfo.GraphName
+			node.GraphId = strconv.Itoa(int(graphInfo.ID))
+			node.DrawType = graphInfo.DrawType
+			node.CurrentVersion = int(graphInfo.CurrentVersion)
+			node.UpdateTime = graphInfo.UpdateTime
+			node.UpdateBy = graphInfo.UpdateBy
+		}
+	}
+	return buildTreeStructure(treeNodes), nil
+}
+
+// buildTreeStructure 构建树形结构
+func buildTreeStructure(nodes []*api.TopoGraphVOTree) *api.TopoGraphVOTree {
+	if len(nodes) == 0 {
+		return nil
+	}
+
+	// 创建节点映射，便于查找
+	nodeMap := make(map[string]*api.TopoGraphVOTree)
+	for _, node := range nodes {
+		nodeMap[node.Mrid] = node
+	}
+
+	// 查找根节点（ParentId为空的节点）
+	var root *api.TopoGraphVOTree
+	for _, node := range nodes {
+		if node.ParentId == "" {
+			root = node
+			break
+		}
+	}
+
+	// 如果没有找到根节点，则返回第一个节点
+	if root == nil {
+		root = nodes[0]
+	}
+
+	// 重新组织树结构
+	for _, node := range nodes {
+		if node.ParentId != "" {
+			parentNode, exists := nodeMap[node.ParentId]
+			if exists {
+				// 检查是否已存在相同Mrid的子节点，避免重复添加
+				existsInChildren := false
+				for _, child := range parentNode.Children {
+					if child.Mrid == node.Mrid {
+						existsInChildren = true
+						break
+					}
+				}
+				if !existsInChildren {
+					parentNode.Children = append(parentNode.Children, node)
+				}
+			}
+		}
+	}
+
+	return root
+}
 func (s *topoGraphService) GetGraphList(ctx context.Context, drawType string) ([]*api.TopoGraphVO, error) {
 	var result = make([]*api.TopoGraphVO, 0)
 	filter := map[string]interface{}{}
@@ -88,7 +241,7 @@ func (s *topoGraphService) GraphPageQuery(ctx context.Context, req *api.TopoGrap
 		if item.CurrentVersion != nil {
 			cimFile, _ := s.store.TopoFileRepository().GetByVersionAndType(ctx, item.ID, converter.IntValue(item.CurrentVersion), enums.TopoFileTypeXMLCIM)
 			if cimFile != nil && cimFile.UpdateTime != nil {
-				vo.CreateTime = *cimFile.UpdateTime
+				vo.CreateTime = cimFile.UpdateTime
 			}
 		}
 		vo.FullDirectoryPath = s.buildDirectoryPath(*item.DirectoryID, directoryMap)

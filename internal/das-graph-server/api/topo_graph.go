@@ -9,6 +9,27 @@ import (
 	"time"
 )
 
+type TopoGraphVOTree struct {
+	ParentId string `json:"-"`
+	Name     string `json:"name"`
+	Mrid     string `json:"mrid"`
+	NodeType string `json:"nodeType"`
+	// GraphId 拓扑图唯一标识
+	GraphId string `json:"graphId" example:"10001"`
+	// GraphName 图形名称
+	GraphName string `json:"graphName" example:"110kV变电站主接线图"`
+	// DrawType 图类型
+	DrawType string `json:"drawType,omitempty" example:"SUBSTATION"`
+	// CurrentVersion 当前版本号
+	CurrentVersion int `json:"currentVersion" example:"3"`
+	// UpdateBy 最后更新人
+	UpdateBy string `json:"updateBy,omitempty" example:"张三"`
+	// UpdateTime 最后更新时间
+	UpdateTime *time.Time         `json:"updateTime" example:"2024-02-20T14:22:00+08:00"`
+	Children   []*TopoGraphVOTree `json:"children"`
+	HasCimFile bool               `json:"hasCimFile"`
+}
+
 // TopoGraphVO 拓扑图视图对象
 // @Description 拓扑图查询响应对象，包含图形基本信息、状态、版本等
 // TopoGraphVO 拓扑图形VO（前端展示用）
@@ -47,11 +68,11 @@ type TopoGraphVO struct {
 	ModelFailureReason string `json:"modelFailureReason,omitempty" example:"数据不完整"`
 
 	// CreateTime 创建时间
-	CreateTime time.Time `json:"createTime" example:"2024-01-15T09:30:00+08:00"`
+	CreateTime *time.Time `json:"createTime" example:"2024-01-15T09:30:00+08:00"`
 
 	// UpdateTime 最后更新时间
-	UpdateTime        time.Time `json:"updateTime" example:"2024-02-20T14:22:00+08:00"`
-	FullDirectoryPath string    `json:"fullDirectoryPath"`
+	UpdateTime        *time.Time `json:"updateTime" example:"2024-02-20T14:22:00+08:00"`
+	FullDirectoryPath string     `json:"fullDirectoryPath"`
 }
 
 func (v *TopoGraphVO) FromModel(model *ttopograph.TTopoGraph) *TopoGraphVO {
@@ -78,8 +99,8 @@ func (v *TopoGraphVO) FromModel(model *ttopograph.TTopoGraph) *TopoGraphVO {
 	}
 
 	// 时间处理
-	v.CreateTime = converter.TimeValue(model.CreateTime)
-	v.UpdateTime = converter.TimeValue(model.UpdateTime)
+	v.CreateTime = model.CreateTime
+	v.UpdateTime = model.UpdateTime
 
 	return v
 
@@ -112,6 +133,15 @@ type BatchImportReq struct {
 	UpdateBy       string                  `form:"updateBy"`
 	IsGetCim       *bool                   `form:"isGetCim"`
 	IsGetSvg       *bool                   `form:"isGetSvg"`
+}
+
+type BindUsfFileToLedgerReq struct {
+	File     *multipart.FileHeader `form:"file" binding:"required"`
+	Mrid     string                `form:"mrid" binding:"required"`
+	DrawType string                `form:"drawType" binding:"required"`
+	UpdateBy string                `form:"updateBy"`
+	IsGetCim bool                  `form:"isGetCim"`
+	IsGetSvg bool                  `form:"isGetSvg"`
 }
 
 // GetIsGetCim 获取IsGetCim，默认true

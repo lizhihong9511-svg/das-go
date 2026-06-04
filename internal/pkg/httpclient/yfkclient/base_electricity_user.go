@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -124,4 +126,21 @@ func (c *baseElectricityUser) UserBindGraph(electricityUserId string, graphId st
 		return false, errors.WithStack(err)
 	}
 	return data, nil
+}
+func (c *baseElectricityUser) ListBaseElectricityUser(dto *electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error) {
+	// 序列化为 JSON
+	jsonData, err := json.Marshal(dto)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", c.addr+"/listBaseElectricityUser", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	// 发送请求并解析响应
+	return executeHttpRequest[[]*tbaseelectricityuser.TBaseElectricityUser](c.httpClient, req)
 }

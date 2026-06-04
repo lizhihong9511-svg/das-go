@@ -39,6 +39,7 @@ import (
 
 type TopoGraphService interface {
 	GraphPageQuery(ctx context.Context, req *api.TopoGraphReq) ([]*api.TopoGraphVO, int64, error)
+	QueryGraphInfoByFeeder(ctx context.Context, feederId string) (*api.TopoGraphVOTree, error)
 	GetGraphList(ctx context.Context, drawType string) ([]*api.TopoGraphVO, error)
 	GetByIds(ctx context.Context, ids []string) ([]*api.TopoGraphVO, error)
 	DelGraph(ctx context.Context, dto api.TopoGraphVO) (bool, error)
@@ -48,6 +49,7 @@ type TopoGraphService interface {
 	UploadCIMFiles(ctx context.Context, req *api.BatchUploadCIMFileReq) (*api.BatchUploadResultVO, error)
 	UpdateModelWithoutCIMFile(ctx context.Context, req *api.BatchUploadCIMFileReq) error
 	UpdateModelWithCIMFile(ctx context.Context, req *api.BatchUploadCIMFileReq) error
+	BindUsfFileToLedger(ctx context.Context, req *api.BindUsfFileToLedgerReq) error
 	GetModelGenQueueSize(ctx context.Context) int
 	ChangeVersionAndGenModel(ctx context.Context, id int64, regionId string, version int, generateLedger bool) error
 	RebindAnalogsToUsf(ctx context.Context, graphId int64, subregionId string, updateBy string) error
@@ -138,6 +140,105 @@ func newTopoGraphService(srv *Service) TopoGraphService {
 	}
 }
 
+// BindUsfFileToLedger 上传usf文件并绑定到台账
+func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.BindUsfFileToLedgerReq) error {
+	suffix := filepath.Ext(req.File.Filename)
+	topoFileTypeEnum, ok := s.suffixToEnum(suffix)
+	if !ok || topoFileTypeEnum != enums.TopoFileTypeUSF {
+		return errors.WithCode(code.ErrBusinessCode, "文件格式不支持")
+	}
+	files, err := s.usfConverter(req.File, req.IsGetCim, req.IsGetSvg)
+	if err != nil {
+		return errors.Wrapf(err, "调用usf转换接口出错")
+	}
+	// 添加上文件自身
+	files = append(files, req.File)
+	// 开启事务
+	graphName := strings.TrimSuffix(req.File.Filename, suffix)
+	now := time.Now()
+	fileEntityList := make([]*ttopofile.TTopoFile, 0)
+	graphId := int64(0)
+	err = s.store.WithTransaction(func(tx store.Factory) error {
+		graphEntity, err := tx.TopoGraphRepository().GetByGraphName(ctx, graphName)
+		if err != nil {
+			return err
+		}
+		// 创建新的记录
+		if graphEntity == nil {
+			graphId = int64(idutil.GetIntID())
+			graphEntity = &ttopograph.TTopoGraph{
+				ID:             graphId,
+				GraphName:      graphName,
+				DirectoryID:    converter.Int64Ptr(-1),
+				DelTag:         converter.IntPtr(0),
+				CurrentVersion: converter.IntPtr(1),
+				DrawType:       converter.StringPtr(req.DrawType),
+				GraphStatus:    converter.StringPtr(string(enums.UN_GEN)),
+				UpdateTime:     converter.TimePtr(now),
+				CreateTime:     converter.TimePtr(now),
+			}
+			if req.UpdateBy != "" {
+				graphEntity.UpdateBy = converter.StringPtr(req.UpdateBy)
+			}
+			if _, err := tx.TopoGraphRepository().Save(ctx, graphEntity); err != nil {
+				return err
+			}
+		} else {
+			// 更新记录
+			if converter.Int64Value(graphEntity.DirectoryID) != -1 {
+				return errors.WithCode(code.ErrBusinessCode, "图【%s】存在于其他文件夹", graphName)
+			}
+		}
+
+		typeVersionMap, err := s.topoFileSrv.GetGraphFileVersion(ctx, graphEntity.ID)
+		if err != nil {
+			return err
+		}
+		lastVersion := s.getLastVersion(typeVersionMap)
+		// 更新图形的版本号
+		graphId = graphEntity.ID
+		graphEntity.UpdateTime = converter.TimePtr(now)
+		graphEntity.UpdateBy = converter.StringPtr(req.UpdateBy)
+		graphEntity.CurrentVersion = converter.IntPtr(lastVersion + 1)
+		if _, err := tx.TopoGraphRepository().UpdateById(ctx, graphEntity); err != nil {
+			return err
+		}
+		for _, file := range files {
+			topoFileType, _ := s.suffixToEnum(filepath.Ext(file.Filename))
+			ossFile, err := s.storeFileLocally(file, topoFileType)
+			if err != nil {
+				return err
+			}
+			fileEntityList = append(fileEntityList, &ttopofile.TTopoFile{
+				GraphID:       graphEntity.ID,
+				FileName:      ossFile.Name,
+				FilePath:      converter.StringPtr(ossFile.FilePath),
+				FileDirectory: converter.StringPtr(ossFile.FileDirectory),
+				OriginalName:  converter.StringPtr(ossFile.OriginalName),
+				SaveType:      converter.StringPtr("File"),
+				Size:          converter.Int64Ptr(ossFile.Size),
+				DomainPath:    converter.StringPtr(ossFile.Domain),
+				Version:       converter.IntPtr(lastVersion + 1),
+				FileType:      converter.StringPtr(string(topoFileType)),
+				DelTag:        converter.IntPtr(0),
+				CreateTime:    converter.TimePtr(now),
+				UpdateTime:    converter.TimePtr(now),
+			})
+		}
+		if len(fileEntityList) > 0 {
+			if err := tx.TopoFileRepository().SaveBatch(ctx, fileEntityList); err != nil {
+				return err
+			}
+		}
+		// TODO 调用配置服务API将图形id绑定到台账信息上
+		return nil
+	})
+	return err
+}
+
+// BatchImport 批量上传文件
+// 支持 svg+xml 成对出现的条目
+// 支持 usf 文件， usf 文件转换会先转换成 cim 文件和 svg 文件
 func (s *topoGraphService) BatchImport(ctx context.Context, req *api.BatchImportReq) ([]string, error) {
 	var tips []string
 	// 处理文件列表
@@ -2232,13 +2333,13 @@ func (s *topoGraphService) getDirectory(topoFileType enums.TopoFileTypeEnum) str
 
 func (s *topoGraphService) suffixToEnum(suffix string) (enums.TopoFileTypeEnum, bool) {
 	switch strings.ToLower(suffix) {
-	case "svg":
+	case "svg", ".svg":
 		return enums.TopoFileTypeSVG, true
-	case "xml":
+	case "xml", ".xml":
 		return enums.TopoFileTypeXMLCIM, true
-	case "siv":
+	case "siv", ".siv":
 		return enums.TopoFileTypeSIV, true
-	case "usf":
+	case "usf", ".usf":
 		return enums.TopoFileTypeUSF, true
 	default:
 		return "", false
@@ -2332,7 +2433,8 @@ func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart
 	for _, file := range files {
 		fType, _ := s.suffixToEnum(filepath.Ext(file.Filename))
 		ossFile, _ := s.storeFileLocally(file, fType)
-		fileEntity := createFileEntity(now, ossFile, fType, version, graphId)
+		// 这里的版本号会自动加1，为了不修改版本号，这里需要-1
+		fileEntity := createFileEntity(now, ossFile, fType, version-1, graphId)
 		fileEntity.Size = converter.Int64Ptr(ossFile.Size)
 		fileEntities = append(fileEntities, fileEntity)
 	}
