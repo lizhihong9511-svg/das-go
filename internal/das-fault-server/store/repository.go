@@ -15,6 +15,7 @@ type OperationRepository interface {
 	GetOperationListByFaultId(ctx context.Context, faultId string) ([]*api.Operation, error)
 	UpdateOperationList(ctx context.Context, operations []*api.Operation) error
 	GetMaxOperationVersion(ctx context.Context, faultId string, processType enums.ProcessTypeEnum) (int, error)
+	Save(ctx context.Context, operation *api.Operation) error
 	SaveBatch(ctx context.Context, operations []*api.Operation) error
 	DeleteUnexecutedRecoveryOperations(ctx context.Context, faultId string) error
 }

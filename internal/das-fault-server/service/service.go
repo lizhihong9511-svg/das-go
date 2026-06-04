@@ -22,6 +22,11 @@ func SetGlobalRedisClient(cli *redis.Redis) {
 	globalRedisClient = cli
 }
 
+// GlobalRedisClient 获取全局Redis客户端
+func GlobalRedisClient() *redis.Redis {
+	return globalRedisClient
+}
+
 type Service struct {
 	faultRecoveryStepService FaultRecoveryStepService
 	store                    store.Factory
@@ -37,13 +42,19 @@ func NewService() *Service {
 	storeIns, _ := database.GetRDSFactory(nil)
 	mq, _ := rocketmqclient.GetClientIns(nil)
 
-	return &Service{
+	s := &Service{
 		store:           storeIns,
 		mqClient:        mq,
 		topoClient:      dasclient.NewDasGraphHttpClient(),
 		equipmentClient: yfkclient.NewYfkHttpClient(),
-		//redisClient: redisCli,
+		redisClient:     globalRedisClient,
 	}
+	return s
+}
+
+// OperationService 创建操作票服务
+func (s *Service) OperationService() OperationService {
+	return newOperationService(s.store.OperationRepository())
 }
 
 // FaultProcessRecordService 创建故障处理记录服务
@@ -108,4 +119,9 @@ func (s *Service) FaultAreaColorService() FaultAreaColorService {
 		panic("初始化 FaultAreaColorService 失败: " + err.Error())
 	}
 	return svc
+}
+
+// FaBasicFunction 创建故障基础功能工具类实例
+func (s *Service) FaBasicFunction() *FaBasicFunction {
+	return NewFaBasicFunction(s.redisClient, nil, s.OperationService())
 }

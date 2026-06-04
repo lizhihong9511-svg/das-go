@@ -76,6 +76,13 @@ func (r *OperationRepository) GetMaxOperationVersion(
 	return maxVersion, nil
 }
 
+func (r *OperationRepository) Save(ctx context.Context, operation *api.Operation) error {
+	if operation == nil {
+		return nil
+	}
+	return r.db.WithContext(ctx).Create(operation).Error
+}
+
 func (r *OperationRepository) SaveBatch(ctx context.Context, operations []*api.Operation) error {
 	if len(operations) == 0 {
 		return nil

@@ -1,0 +1,410 @@
+// @File fa_basic_function.go
+// @Description 故障基础功能工具类（对应Java的FaBaiscfunction）
+// @Author  yangdingming
+// @Create  2026/5/26
+
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"git.utapp.cn/das-go/internal/das-fault-server/enums"
+	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
+	goredis "github.com/redis/go-redis/v9"
+)
+
+// ==================== 常量定义 ====================
+
+const (
+	AccidentGeneral   = 10006
+	OverCurrent       = 10008
+	InstantaneousTrip = 10009
+	ZeroSequence      = 10010
+	Grounding         = 10011
+)
+
+const (
+	EQUIPMENT_BK = "Breaker"
+	EQUIPMENT_SW = "LoadBreakSwitch"
+	EQUIPMENT_DC = "Disconnector"
+)
+
+const (
+	FA_AREA_AREAINFO               = "FA_AREA_AREAINFO:"
+	FA_DEV_ALLSWITCHDTO            = "FA_DEV_ALLSWITCHDTO:"
+	FA_DEV_PARENTMAP               = "FA_DEV_PARENTMAP:"
+	FA_KEEP_BEFORE                 = "FA_KEEP_BEFORE:"
+	FA_AREA_ALLLSONLINE            = "FA_AREA_ALLLSONLINE"
+	FA_Terminal_ACTIVE             = "FA_Terminal_ACTIVE:"
+	FA_Isolation_LoadShiftINFO     = "FA_Isolation_LoadShiftINFO:"
+	FA_Isolation_LoadShiftINFO_NOW = "FA_Isolation_LoadShiftINFO_NOW:"
+	FA_RECORD                      = "FA_RECORD:"
+	putdevstatus                   = "DEBUGGED"
+)
+
+// ==================== DTO定义 ====================
+
+// FaAreaOnlineVO 区域在线着色VO（对应Java的FaAreaOnlineVO）
+type FaAreaOnlineVO struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// DeviceInfo 设备信息（对应Java的DeviceInfo，用于IYfkAdapterService）
+type DeviceInfo struct {
+	Id       string `json:"id"`
+	Name     string `json:"name"`
+	ParentId string `json:"parentId"`
+}
+
+// YxPageVo 遥信分页VO（对应Java的YxPageVo）
+type YxPageVo struct {
+	Mrid string `json:"mrid"`
+	Type int    `json:"type"`
+}
+
+// YxChangeItem 遥信变化项（对应Java的YxChangeWrapper.Item）
+type YxChangeItem struct {
+	Mrid          string `json:"mrid"`
+	Type          int    `json:"type"`
+	Time          int64  `json:"time"`
+	EquipmentMrid string `json:"equipmentMrid"`
+}
+
+// ==================== IYfkAdapterService 局部接口 ====================
+// 注：以下接口方法在Go项目中暂无对应的HTTP封装，暂标记为TODO
+// 待后续yfk-client扩展后替换为真实调用
+
+type IFaYfkAdapterService interface {
+	// GetDeviceInfo 根据设备ID获取设备信息（含parentId）
+	// TODO: 当前项目中无对应HTTP接口，需后续对接
+	GetDeviceInfo(ctx context.Context, equipmentId string) (*DeviceInfo, error)
+
+	// SendYxPage 查询设备遥信分页列表
+	// TODO: 当前项目中无对应HTTP接口，需后续对接
+	SendYxPage(ctx context.Context, equipmentId string, page, rows int, yxType *int) ([]*YxPageVo, error)
+
+	// QueryYxDataListById 根据设备ID查询遥信变化数据列表
+	// TODO: 当前项目中无对应HTTP接口，需后续对接（原Java通过redisOperationSupport.queryYxDataListById实现）
+	QueryYxDataListById(ctx context.Context, equipmentId string) ([]*YxChangeItem, error)
+}
+
+// ==================== FaBasicFunction ====================
+
+// FaBasicFunction 故障基础功能工具类
+type FaBasicFunction struct {
+	redisClient      *goredis.Client
+	yfkAdapter       IFaYfkAdapterService
+	operationService OperationService
+}
+
+// NewFaBasicFunction 创建故障基础功能工具类实例
+func NewFaBasicFunction(redisIns *redis.Redis, yfkAdapter IFaYfkAdapterService, operationService OperationService) *FaBasicFunction {
+	var cli *goredis.Client
+	if redisIns != nil {
+		cli = redisIns.Client
+	}
+	return &FaBasicFunction{
+		redisClient:      cli,
+		yfkAdapter:       yfkAdapter,
+		operationService: operationService,
+	}
+}
+
+// GetMapBef 获取故障前设备状态映射（对应Java的getmapBef）
+// 从Redis读取 FA_KEEP_BEFORE:faultRecordId 的hash数据
+func (f *FaBasicFunction) GetMapBef(faultRecordId string) (map[string]string, error) {
+	key := FA_KEEP_BEFORE + faultRecordId
+	result := make(map[string]string)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	rawMap, err := f.redisClient.HGetAll(ctx, key).Result()
+	if err != nil {
+		log.Errorf("GetMapBef: 读取Redis失败, key=%s, err=%v", key, err)
+		return result, nil
+	}
+
+	for k, v := range rawMap {
+		result[k] = v
+	}
+	return result, nil
+}
+
+// GetParentMap 获取设备父子关系映射（对应Java的getparentMap）
+// 从Redis读取 FA_DEV_PARENTMAP:faultRecordId 的hash数据
+// 返回 map[设备ID]父设备DTO
+func (f *FaBasicFunction) GetParentMap(faultRecordId string) (map[string]*graphapi.SwitchDTO, error) {
+	key := FA_DEV_PARENTMAP + faultRecordId
+	result := make(map[string]*graphapi.SwitchDTO)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	rawMap, err := f.redisClient.HGetAll(ctx, key).Result()
+	if err != nil {
+		log.Errorf("GetParentMap: 读取Redis失败, key=%s, err=%v", key, err)
+		return result, nil
+	}
+
+	for k, v := range rawMap {
+		var dto graphapi.SwitchDTO
+		if err := json.Unmarshal([]byte(k), &dto); err == nil {
+			var parent graphapi.SwitchDTO
+			if err := json.Unmarshal([]byte(v), &parent); err == nil {
+				result[dto.ID] = &parent
+			}
+		}
+	}
+	return result, nil
+}
+
+// GetAllSwitchDTO 获取所有开关DTO拓扑关系（对应Java的getALLSWITCHDTO）
+// 从Redis读取 FA_DEV_ALLSWITCHDTO:faultRecordId 的hash数据
+// 返回 map[设备ID]下游设备列表
+func (f *FaBasicFunction) GetAllSwitchDTO(faultRecordId string) (map[string][]*graphapi.SwitchDTO, error) {
+	key := FA_DEV_ALLSWITCHDTO + faultRecordId
+	result := make(map[string][]*graphapi.SwitchDTO)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	rawMap, err := f.redisClient.HGetAll(ctx, key).Result()
+	if err != nil {
+		log.Errorf("GetAllSwitchDTO: 读取Redis失败, key=%s, err=%v", key, err)
+		return result, nil
+	}
+
+	for k, v := range rawMap {
+		var dto graphapi.SwitchDTO
+		if err := json.Unmarshal([]byte(k), &dto); err == nil {
+			var children []*graphapi.SwitchDTO
+			if err := json.Unmarshal([]byte(v), &children); err == nil {
+				result[dto.ID] = children
+			}
+		}
+	}
+	return result, nil
+}
+
+// GetLsColour 获取区域着色列表（对应Java的getlsColour）
+// 从Redis读取 FA_AREA_ALLLSONLINE 的hash数据
+func (f *FaBasicFunction) GetLsColour() ([]*FaAreaOnlineVO, error) {
+	result := make([]*FaAreaOnlineVO, 0)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	rawMap, err := f.redisClient.HGetAll(ctx, FA_AREA_ALLLSONLINE).Result()
+	if err != nil {
+		log.Errorf("GetLsColour: 读取Redis失败, key=%s, err=%v", FA_AREA_ALLLSONLINE, err)
+		return result, nil
+	}
+
+	for k, v := range rawMap {
+		result = append(result, &FaAreaOnlineVO{
+			Key:   k,
+			Value: v,
+		})
+	}
+	return result, nil
+}
+
+// DevYxMap 获取设备遥信保护信号类型映射（对应Java的DevYxMap）
+// 返回 map[测点mrid]保护类型
+func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, error) {
+	result := make(map[string]int)
+
+	if f.yfkAdapter == nil {
+		log.Warnf("DevYxMap: yfkAdapter未初始化，跳过外部调用, equipmentId=%s", equipmentId)
+		return result, nil
+	}
+
+	ctx := context.Background()
+
+	// TODO: 获取设备信息，判断是否需要查询父设备遥信
+	device, err := f.yfkAdapter.GetDeviceInfo(ctx, equipmentId)
+	if err != nil {
+		log.Warnf("DevYxMap: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
+		return result, nil
+	}
+
+	queryId := equipmentId
+	if equipmentId != fcbId && device != nil && device.ParentId != "" {
+		queryId = device.ParentId
+	}
+
+	// TODO: 调用遥信分页查询（当前项目中无对应HTTP接口）
+	yxList, err := f.yfkAdapter.SendYxPage(ctx, queryId, 1, 100, nil)
+	if err != nil {
+		log.Warnf("DevYxMap: 查询遥信分页失败, queryId=%s, err=%v", queryId, err)
+		return result, nil
+	}
+
+	for _, yx := range yxList {
+		switch yx.Type {
+		case AccidentGeneral:
+			result[yx.Mrid] = AccidentGeneral
+		case OverCurrent:
+			result[yx.Mrid] = OverCurrent
+		case InstantaneousTrip:
+			result[yx.Mrid] = InstantaneousTrip
+		case ZeroSequence:
+			result[yx.Mrid] = ZeroSequence
+		case Grounding:
+			result[yx.Mrid] = Grounding
+		}
+	}
+	return result, nil
+}
+
+// GetFaPromrid 获取设备保护信号测点MRID（对应Java的getFaPromrid）
+// 返回保护类型最小的测点mrid（事故总优先排除后取最小）
+func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error) {
+	if f.yfkAdapter == nil {
+		log.Warnf("GetFaPromrid: yfkAdapter未初始化，跳过外部调用, equipmentId=%s", equipmentId)
+		return "", nil
+	}
+
+	ctx := context.Background()
+
+	// TODO: 获取设备信息，判断是否需要查询父设备遥信
+	device, err := f.yfkAdapter.GetDeviceInfo(ctx, equipmentId)
+	if err != nil {
+		log.Warnf("GetFaPromrid: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
+		return "", nil
+	}
+
+	queryId := equipmentId
+	if equipmentId != fcbId && device != nil && device.ParentId != "" {
+		queryId = device.ParentId
+	}
+
+	// TODO: 调用遥信变化数据查询（当前项目中无对应HTTP接口）
+	yxList, err := f.yfkAdapter.QueryYxDataListById(ctx, queryId)
+	if err != nil {
+		log.Warnf("GetFaPromrid: 查询遥信数据失败, queryId=%s, err=%v", queryId, err)
+		return "", nil
+	}
+
+	if len(yxList) == 0 {
+		log.Infof("GetFaPromrid: 设备保护信号信息为空, equipmentId=%s", equipmentId)
+		return "", nil
+	}
+
+	devPro := make(map[string]int)
+	proYx := make([]int, 0)
+	for _, item := range yxList {
+		proYx = append(proYx, item.Type)
+		devPro[item.Mrid] = item.Type
+	}
+
+	// 如果包含事故总且有多个保护信号，排除事故总后取最小
+	minType := proYx[0]
+	for _, t := range proYx {
+		if t < minType {
+			minType = t
+		}
+	}
+	if minType == AccidentGeneral && len(proYx) > 1 {
+		newMin := proYx[0]
+		found := false
+		for _, t := range proYx {
+			if t != AccidentGeneral {
+				if !found || t < newMin {
+					newMin = t
+					found = true
+				}
+			}
+		}
+		if found {
+			minType = newMin
+		}
+	}
+
+	for devId, t := range devPro {
+		if t == minType {
+			return devId, nil
+		}
+	}
+	return "", nil
+}
+
+// SetFaultdevProRecord 记录故障设备保护信号到操作票（对应Java的setFaultdevProRecord）
+func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId string) error {
+	if f.yfkAdapter == nil {
+		log.Warnf("SetFaultdevProRecord: yfkAdapter未初始化，跳过, equipmentId=%s", equipmentId)
+		return nil
+	}
+
+	ctx := context.Background()
+
+	// TODO: 获取设备信息
+	device, err := f.yfkAdapter.GetDeviceInfo(ctx, equipmentId)
+	if err != nil {
+		log.Warnf("SetFaultdevProRecord: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
+		return nil
+	}
+
+	queryId := equipmentId
+	if equipmentId != fcbId && device != nil && device.ParentId != "" {
+		queryId = device.ParentId
+	}
+
+	// TODO: 查询遥信变化数据列表
+	yxList, err := f.yfkAdapter.QueryYxDataListById(ctx, queryId)
+	if err != nil {
+		log.Warnf("SetFaultdevProRecord: 查询遥信数据失败, queryId=%s, err=%v", queryId, err)
+		return nil
+	}
+
+	log.Infof("SetFaultdevProRecord: 设备保护信号信息, equipmentId=%s, yxList=%+v", equipmentId, yxList)
+
+	// 写入操作票记录
+	for _, item := range yxList {
+		if item.Type != 0 {
+			dateTime := time.UnixMilli(item.Time).Format("2006/01/02 15:04:05.000")
+			parseTime, _ := time.Parse("2006/01/02 15:04:05.000", dateTime)
+			if f.operationService != nil {
+				err := f.operationService.WriteOneOnOffRecord(ctx, faultId, equipmentId, device.Name, 1, parseTime, enums.OperateContentFaultPro, enums.ProcessTypeFaultOverview)
+				if err != nil {
+					log.Warnf("SetFaultdevProRecord: 写入操作票失败, faultId=%s, equipmentId=%s, err=%v", faultId, equipmentId, err)
+				}
+			} else {
+				log.Warnf("SetFaultdevProRecord: operationService未初始化, 跳过写入操作票, faultId=%s, equipmentId=%s", faultId, equipmentId)
+			}
+		}
+	}
+
+	return nil
+}
+
+// GetFaultTypeByCode 根据故障代码返回故障类型描述（对应Java的getFaultTypeByCode）
+func GetFaultTypeByCode(faultCode int) string {
+	switch faultCode {
+	case AccidentGeneral:
+		return "事故总"
+	case OverCurrent:
+		return "过流"
+	case InstantaneousTrip:
+		return "速断"
+	case ZeroSequence:
+		return "零序"
+	case Grounding:
+		return "接地"
+	default:
+		return ""
+	}
+}
+
+// GetStrFaRecordId 生成故障记录ID（对应Java的getStrFaRecordId）
+func GetStrFaRecordId(lCurTime int64, dev string) string {
+	strDateTime := time.UnixMilli(lCurTime).Format("20060102150405")
+	return fmt.Sprintf("%s:%s", strDateTime, dev)
+}
