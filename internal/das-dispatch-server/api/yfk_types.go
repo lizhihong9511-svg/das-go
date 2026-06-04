@@ -140,23 +140,18 @@ type BaseFeeder struct {
 	ReactivePowerControlGraph string `json:"reactivePowerControlGraph"`
 }
 
-// LineInfo 线路信息（对应Java的LineInfo）
-type LineInfo struct {
-	Mrid                      string `json:"mrid"`
-	Name                      string `json:"name"`
-	StationMrid               string `json:"stationMrid"`
-	SubregionMrid             string `json:"subregionMrid"`
-	MonitorGraph              string `json:"monitorGraph"`
-	ActiveBalanceGraph        string `json:"activeBalanceGraph"`
-	ReactivePowerControlGraph string `json:"reactivePowerControlGraph"`
-}
-
 // StatisticsDataVO 统计数据VO（对应Java的StatisticsDataVO）
 type StatisticsDataVO struct {
-	TransformerPac  float64 `json:"transformerPac"`
-	StoragePac      float64 `json:"storagePac"`
+	GenPac          float64 `json:"genPac"`
 	PhotovoltaicPac float64 `json:"photovoltaicPac"`
+	WindPac         float64 `json:"windPac"`
+	StoragePac      float64 `json:"storagePac"`
+	ChargingPac     float64 `json:"chargingPac"`
 	LoadPac         float64 `json:"loadPac"`
+	NormalLoadPac   float64 `json:"normalLoadPac"`
+	BiogasPac       float64 `json:"biogasPac"`
+	TransformerPac  float64 `json:"transformerPac"`
+	UpValuePac      float64 `json:"upValuePac"`
 }
 
 // Equipment 设备信息（对应Java的Equipment）

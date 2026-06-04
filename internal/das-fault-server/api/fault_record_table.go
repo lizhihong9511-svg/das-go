@@ -15,17 +15,17 @@ type FaultRecordTable struct {
 	TripEquipmentName string `json:"tripequipname"`
 	FeederName        string `json:"feedername"`
 	StationName       string `json:"stationname"`
-	RecordId          string `json:"recordid"`
+	RecordID          string `json:"recordid"`
 	HappenTime        string `json:"happentime"`
-	FeederId          string `json:"feederid"`
+	FeederID          string `json:"feederid"`
 	Protype           string `json:"protype"`
-	TripEquipId       string `json:"tripequipid"`
+	TripEquipID       string `json:"tripequipid"`
 	ProtypeMax        int    `json:"protypemax"`
 	SubregionAreaMrid string `json:"subregionAreaMrid"`
-	GraphId           string `json:"graphId"` // 对应图片 graphId
+	GraphID           string `json:"graphId"` // 对应图片 graphId
 	IsFormal          string `json:"isformal"`
 	Status            int    `json:"status"`
-	StationId         string `json:"stationid"`
+	StationID         string `json:"stationid"`
 	KeepClose         int    `json:"keepclose"`
 	JudgeTime         string `json:"judgetime"`
 	AreaDescribe      string `json:"areadescribe"`

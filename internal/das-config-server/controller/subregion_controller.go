@@ -28,8 +28,8 @@ func InstallSubregionRouter(router *gin.Engine) {
 	g := router.Group("/config/base/subregion")
 	subregionCtrl := newSubregionController(service.NewService().SubregionService())
 	g.POST("/add", subregionCtrl.Add)
-	g.POST("/update", subregionCtrl.Update)
-	g.GET("/delete", subregionCtrl.Delete)
+	g.PATCH("/update", subregionCtrl.Update)
+	g.DELETE("/delete", subregionCtrl.Delete)
 	g.POST("/batchDelete", subregionCtrl.BatchDelete)
 	g.GET("/list", subregionCtrl.List)
 	g.GET("/getSubregion", subregionCtrl.GetSubregion)
@@ -45,6 +45,7 @@ func InstallSubregionRouter(router *gin.Engine) {
 	g.GET("/getSubregionAreaChildList", subregionCtrl.GetSubregionAreaChildList)
 	g.GET("/getSubregionAreaChildByStation", subregionCtrl.GetSubregionAreaChildByStation)
 	g.GET("/getSubregionAreaTreeRPC", subregionCtrl.GetSubregionAreaTreeRPC)
+	g.GET("/getSubregionCase", subregionCtrl.GetSubregionCase)
 	g2 := router.Group("/config/tree/base")
 	g2.GET("/getRouteByMrid", subregionCtrl.GetRouteByMrid)
 	g2.POST("/getRouteByEquipmentMrid", subregionCtrl.GetRouteByEquipmentMrid)
@@ -62,12 +63,16 @@ func InstallSubregionRouter(router *gin.Engine) {
 // @Success      200 {object} "新增成功"
 // @Router       /config/base/subregion/add [post]
 func (ctrl SubregionController) Add(context *gin.Context) {
-	var subregion tbasesubregion.TBaseSubregion
-	if err := context.ShouldBindBodyWithJSON(&subregion); err != nil {
+	var subregionEntity tbasesubregion.TBaseSubregion
+	if err := context.ShouldBindBodyWithJSON(&subregionEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.subregionService.Add(context, &subregion)
+	if subregionEntity.Mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid不能为空"), nil)
+		return
+	}
+	res, err := ctrl.subregionService.Add(context, &subregionEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -85,12 +90,12 @@ func (ctrl SubregionController) Add(context *gin.Context) {
 // @Success      200 {object} "更新成功"
 // @Router       /config/base/subregion/update [post]
 func (ctrl SubregionController) Update(context *gin.Context) {
-	var subregion tbasesubregion.TBaseSubregion
-	if err := context.ShouldBindBodyWithJSON(&subregion); err != nil {
+	var subregionEntity tbasesubregion.TBaseSubregion
+	if err := context.ShouldBindBodyWithJSON(&subregionEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.subregionService.Update(context, &subregion)
+	res, err := ctrl.subregionService.Update(context, &subregionEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -110,7 +115,7 @@ func (ctrl SubregionController) Update(context *gin.Context) {
 func (ctrl SubregionController) Delete(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.subregionService.Delete(context, mrid)
@@ -287,12 +292,12 @@ func (ctrl SubregionController) GetSubregionTreeForZD(context *gin.Context) {
 // @Success      200 {object} "获取成功"
 // @Router       /config/base/subregion/addSubregionAreaChild [post]
 func (ctrl SubregionController) AddSubregionAreaChild(context *gin.Context) {
-	var subregion tbasesubregion.TBaseSubregion
-	if err := context.ShouldBindBodyWithJSON(&subregion); err != nil {
+	var subregionEntity tbasesubregion.TBaseSubregion
+	if err := context.ShouldBindBodyWithJSON(&subregionEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.subregionService.Add(context, &subregion)
+	res, err := ctrl.subregionService.AddSubregionAreaChild(context, &subregionEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -329,12 +334,12 @@ func (ctrl SubregionController) DeleteSubregionAreaChild(context *gin.Context) {
 // @Success      200 {object} "获取成功"
 // @Router       /config/base/subregion/updateSubregionAreaChild [post]
 func (ctrl SubregionController) UpdateSubregionAreaChild(context *gin.Context) {
-	var subregion tbasesubregion.TBaseSubregion
-	if err := context.ShouldBindBodyWithJSON(&subregion); err != nil {
+	var subregionEntity tbasesubregion.TBaseSubregion
+	if err := context.ShouldBindBodyWithJSON(&subregionEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.subregionService.Update(context, &subregion)
+	res, err := ctrl.subregionService.Update(context, &subregionEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -515,6 +520,16 @@ func (ctrl SubregionController) GetSubregionTreeForRZ(context *gin.Context) {
 		typeInt, _ = strconv.Atoi(typeTemp)
 	}
 	res, err := ctrl.subregionService.GetSubregionTreeForRZ(context, typeInt, SubregionAreaMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl SubregionController) GetSubregionCase(context *gin.Context) {
+	mrid := context.Query("mrid")
+	res, err := ctrl.subregionService.GetSubregionCase(context, mrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

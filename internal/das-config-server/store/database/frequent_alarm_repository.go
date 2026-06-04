@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_status"
@@ -137,14 +138,15 @@ func (r *frequentAlarmRepository) GetById(c *gin.Context, id int64) (*t_frequent
 	return &alarm, nil
 }
 
-// SaveOrUpdate 保存或更新频繁告警
-// 对应Java: saveOrUpdate
+// SaveOrUpdate 保存或更新频繁告警（对应Java: saveOrUpdate）
+// 逻辑：ID为空 或 数据库中不存在 → INSERT；ID存在 → UPDATE
 func (r *frequentAlarmRepository) SaveOrUpdate(c *gin.Context, alarm *t_frequent_alarm.TFrequentAlarm) (bool, error) {
 	if alarm == nil {
 		return false, fmt.Errorf("告警对象不能为空")
 	}
 
-	// 如果ID为0，则执行插入操作
+	// 对应Java: StringUtils.checkValNull(idVal)
+	// 如果ID为0（空），直接插入
 	if alarm.Id == 0 {
 		if err := r.db.WithContext(c).Create(alarm).Error; err != nil {
 			return false, fmt.Errorf("保存频繁告警失败: %w", err)
@@ -152,16 +154,32 @@ func (r *frequentAlarmRepository) SaveOrUpdate(c *gin.Context, alarm *t_frequent
 		return true, nil
 	}
 
-	// 如果ID不为0，则执行更新操作
-	result := r.db.WithContext(c).Model(&t_frequent_alarm.TFrequentAlarm{}).
-		Where("id = ?", alarm.Id).
-		Updates(alarm)
-
-	if result.Error != nil {
-		return false, fmt.Errorf("更新频繁告警失败: %w", result.Error)
+	// 对应Java: Objects.isNull(getById((Serializable) idVal))
+	// 查询数据库中是否存在该记录
+	existingAlarm, err := r.GetById(c, alarm.Id)
+	if err != nil {
+		return false, fmt.Errorf("查询频繁告警失败: %w", err)
 	}
 
-	return result.RowsAffected > 0, nil
+	// 判断：记录不存在 → INSERT；记录存在 → UPDATE
+	if existingAlarm == nil {
+		// INSERT（对应Java: save(entity)）
+		// 模型中配置 autoIncrement:false，GORM不会尝试SET IDENTITY_INSERT
+		if err := r.db.WithContext(c).Create(alarm).Error; err != nil {
+			return false, fmt.Errorf("保存频繁告警失败: %w", err)
+		}
+	} else {
+		// UPDATE（对应Java: updateById(entity)）
+		result := r.db.WithContext(c).Model(&t_frequent_alarm.TFrequentAlarm{}).
+			Where("id = ?", alarm.Id).
+			Updates(alarm)
+
+		if result.Error != nil {
+			return false, fmt.Errorf("更新频繁告警失败: %w", result.Error)
+		}
+	}
+
+	return true, nil
 }
 
 // UpdateById 根据ID更新频繁告警

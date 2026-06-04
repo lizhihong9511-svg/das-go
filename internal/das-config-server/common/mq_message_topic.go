@@ -31,8 +31,8 @@ const (
 	// 告警服务监听端口,由别的服务进行推送,告警服务负责处理
 	ALARM_MESSAGE_REV = "ZNYFK_ALARMMESSAGE_REV"
 
-	// 测试用
-	ALARM_MESSAGE_REV_TEST = "ZNYFK_ALARMMESSAGE_REV:TEST"
+	// 测试用（将冒号改为下划线，符合RocketMQ命名规范）
+	ALARM_MESSAGE_REV_TEST = "ZNYFK_ALARMMESSAGE_REV_TEST"
 )
 
 // 数据处理服务

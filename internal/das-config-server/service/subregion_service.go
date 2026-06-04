@@ -2,27 +2,54 @@ package service
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"strings"
 )
 
 type subregionService struct {
-	repo store.SubregionRepository
-	srv  srv_interface.Service
+	repo    store.SubregionRepository
+	srv     srv_interface.Service
+	xmlUtil common.XmlModelUtil
 }
 
 func newSubregionService(srv srv_interface.Service) srv_interface.SubregionService {
 	return &subregionService{
-		repo: srv.Store().SubregionRepository(),
-		srv:  srv,
+		repo:    srv.Store().SubregionRepository(),
+		srv:     srv,
+		xmlUtil: common.XmlModelUtil{},
 	}
+}
+
+func (s *subregionService) AddSubregionAreaChild(c *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error) {
+	sub, _ := s.repo.GetById(c, t.ParentMrid)
+	if sub != nil {
+		if sub.RegionMrid != t.RegionMrid {
+			return false, errors.WithCode(code.ErrBusinessCode, "供区所属区域与父区域不一致")
+		}
+	}
+	return s.repo.Add(c, t)
+}
+
+func (s *subregionService) GetSubregionCase(c *gin.Context, mrid string) (common.XmlTypeDto, error) {
+	xmlTypeDto := common.XmlTypeDto{}
+	res, _ := s.repo.GetById(c, mrid)
+	if res != nil && res.ObjectCase != "" {
+		err := s.xmlUtil.ParseXMLToModel(res.ObjectCase, &xmlTypeDto)
+		if err != nil {
+			return common.XmlTypeDto{}, err
+		}
+	}
+	return xmlTypeDto, nil
 }
 
 func (s *subregionService) GetSubregionTreeForRZ(c *gin.Context, temp int, mrid string) (subregion.BaseDataTreeNode, error) {
@@ -392,6 +419,7 @@ func (s *subregionService) ListSubregionAreaChild(context *gin.Context, dto *sub
 			RegionMrid:     subregionItem.RegionMrid,
 			GraphMain:      subregionItem.GraphMain,
 			Longitude:      subregionItem.Longitude,
+			ParentMrid:     subregionItem.ParentMrid,
 			Latitude:       subregionItem.Latitude,
 			Type:           int(subregionItem.Type),
 			ObjectCase:     subregionItem.ObjectCase,
@@ -418,6 +446,7 @@ func (s *subregionService) ListSubregionAreaChild(context *gin.Context, dto *sub
 					PathName:       child.PathName,
 					PathAliasName:  child.PathAliasName,
 					RegionMrid:     child.RegionMrid,
+					ParentMrid:     child.ParentMrid,
 					GraphMain:      child.GraphMain,
 					Longitude:      child.Longitude,
 					Latitude:       child.Latitude,
@@ -443,7 +472,7 @@ func (s *subregionService) ListSubregionAreaChildPage(context *gin.Context, dto 
 	}
 
 	// 2. 初始化返回列表
-	var listVo []*subregion.SubregionChildVo
+	listVo := make([]*subregion.SubregionChildVo, 0)
 	if len(list) == 0 {
 		return listVo, 0, nil
 	}

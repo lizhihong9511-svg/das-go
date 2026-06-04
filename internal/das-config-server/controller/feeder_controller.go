@@ -21,8 +21,8 @@ func InstallFeederRouter(router *gin.Engine) {
 	g := router.Group("/config/base/feeder")
 	feederCtrl := newFeederController(service.NewService().FeederService())
 	g.POST("/add", feederCtrl.Add)
-	g.POST("/update", feederCtrl.Update)
-	g.GET("/delete", feederCtrl.Delete)
+	g.PATCH("/update", feederCtrl.Update)
+	g.DELETE("/delete", feederCtrl.Delete)
 	g.POST("/batchDelete", feederCtrl.BatchDelete)
 	g.GET("/list", feederCtrl.List)
 	g.GET("/getFeeder", feederCtrl.GetFeeder)
@@ -32,6 +32,7 @@ func InstallFeederRouter(router *gin.Engine) {
 	g.POST("/excelIncImport", feederCtrl.ExcelIncImport)
 	g.POST("/listByMridList", feederCtrl.ListByMridList)
 	g.GET("/treeByFeederMrid", feederCtrl.TreeByFeederMrid)
+	g.GET("/getBaseFeederCase", feederCtrl.GetBaseFeederCase)
 }
 
 type FeederController struct {
@@ -52,12 +53,12 @@ func newFeederController(srv srv_interface.FeederService) *FeederController {
 // @Success      200 {object} "新增成功"
 // @Router       /config/base/feeder/add [post]
 func (ctrl FeederController) Add(context *gin.Context) {
-	var feeder tbasefeeder.TBaseFeeder
-	if err := context.ShouldBindBodyWithJSON(&feeder); err != nil {
+	var feederEntity tbasefeeder.TBaseFeeder
+	if err := context.ShouldBindBodyWithJSON(&feederEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.feederService.Add(context, &feeder)
+	res, err := ctrl.feederService.Add(context, &feederEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -75,12 +76,12 @@ func (ctrl FeederController) Add(context *gin.Context) {
 // @Success      200 {object} "修改成功"
 // @Router       /config/base/feeder/update [post]
 func (ctrl FeederController) Update(context *gin.Context) {
-	var feeder tbasefeeder.TBaseFeeder
-	if err := context.ShouldBindBodyWithJSON(&feeder); err != nil {
+	var feederEntity tbasefeeder.TBaseFeeder
+	if err := context.ShouldBindBodyWithJSON(&feederEntity); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.feederService.Update(context, &feeder)
+	res, err := ctrl.feederService.Update(context, &feederEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -100,7 +101,7 @@ func (ctrl FeederController) Update(context *gin.Context) {
 func (ctrl FeederController) Delete(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.feederService.Delete(context, mrid)
@@ -174,7 +175,7 @@ func (ctrl FeederController) List(context *gin.Context) {
 func (ctrl FeederController) GetFeeder(context *gin.Context) {
 	feedrId := context.Query("feedrId")
 	if feedrId == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.feederService.GetFeeder(context, feedrId)
@@ -395,6 +396,20 @@ func (ctrl FeederController) TreeByFeederMrid(context *gin.Context) {
 	//todo 已停止使用
 	feederMrid := context.Query("feederMrid")
 	res, err := ctrl.feederService.TreeByFeederMrid(context, feederMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+func (ctrl FeederController) GetBaseFeederCase(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid不能为空"), nil)
+		return
+	}
+	res, err := ctrl.feederService.GetBaseFeederCase(context, mrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

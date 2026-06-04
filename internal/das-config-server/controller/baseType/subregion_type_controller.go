@@ -156,7 +156,7 @@ func (ctrl subregionTypeController) List(context *gin.Context) {
 func (ctrl subregionTypeController) QueryModelByid(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, nil, nil)
 		return
 	}
 	res, err := ctrl.subregionTypeService.QueryModelByid(context, id)
@@ -179,7 +179,7 @@ func (ctrl subregionTypeController) Page(context *gin.Context) {
 	size := context.Query("rows")
 	keyword := context.Query("keyword")
 	if page == "" || size == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	var rows int64

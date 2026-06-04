@@ -116,6 +116,16 @@ func (r *subregionRepository) GetAllMrid(c *gin.Context) []*string {
 }
 
 func (r *subregionRepository) Add(context *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error) {
+	var countMrid int64
+	r.db.WithContext(context).Model(&tbasesubregion.TBaseSubregion{}).Where("mrid = ?", t.Mrid).Count(&countMrid)
+	if countMrid > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "mrid已存在")
+	}
+	var count int64
+	r.db.WithContext(context).Model(&tbasesubregion.TBaseSubregion{}).Where("name = ?", t.Name).Count(&count)
+	if count > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "名称已存在")
+	}
 	result := r.db.WithContext(context).Create(t)
 	if result.Error != nil {
 		return false, result.Error
@@ -140,7 +150,7 @@ func (r *subregionRepository) Delete(context *gin.Context, mrid string) (bool, e
 		return false, err
 	}
 	if stationCount > 0 {
-		return false, errors.New("存在关联厂站数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联厂站数据")
 	}
 	var equipmentCount int64
 	if err := r.db.WithContext(context).
@@ -150,7 +160,7 @@ func (r *subregionRepository) Delete(context *gin.Context, mrid string) (bool, e
 		return false, err
 	}
 	if equipmentCount > 0 {
-		return false, errors.New("存在关联设备数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
 	result := r.db.WithContext(context).Where("mrid = ?", mrid).Delete(&tbasesubregion.TBaseSubregion{})
 	if result.Error != nil {
@@ -178,7 +188,7 @@ func (r *subregionRepository) BatchDelete(context *gin.Context, mrids []string) 
 		return false, err
 	}
 	if equipmentCount > 0 {
-		return false, errors.New("存在关联设备数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
 	result := r.db.WithContext(context).Where("mrid in ?", mrids).Delete(&tbasesubregion.TBaseSubregion{})
 	if result.Error != nil {
@@ -230,13 +240,13 @@ func (r *subregionRepository) Page(context *gin.Context, dto *subregion.Subregio
 	query := r.db.WithContext(context).Table("t_base_subregion").
 		Where("(parent_mrid = '' OR parent_mrid IS NULL)")
 	if dto.RegionMrid != "" {
-		query.Where("region_mrid = ?", dto.RegionMrid)
+		query = query.Where("region_mrid = ?", dto.RegionMrid)
 	}
 	if dto.Name != "" {
-		query.Where("name like ?", "%"+dto.Name+"%")
+		query = query.Where("name like ?", "%"+dto.Name+"%")
 	}
 	if dto.AliasName != "" {
-		query.Where("alias_name like ?", "%"+dto.AliasName+"%")
+		query = query.Where("alias_name like ?", "%"+dto.AliasName+"%")
 	}
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
@@ -276,10 +286,10 @@ func (r *subregionRepository) ListSubregion(c *gin.Context, dto *subregion.Subre
 }
 
 func (r *subregionRepository) GetSubregionByParentMrid(c *gin.Context, mrid string) ([]*subregion.SubregionVO, error) {
-	var list []*subregion.SubregionVO
-	query := r.db.WithContext(c).Table("t_base_subregion")
+	list := make([]*subregion.SubregionVO, 0)
+	query := r.db.WithContext(c).Table("t_base_subregion").Where("parent_mrid != '' and parent_mrid IS NOT NULL")
 	if mrid != "" {
-		query.Where("parent_mrid = ?", mrid)
+		query = query.Where("parent_mrid = ?", mrid)
 	}
 	if err := query.Find(&list).Error; err != nil {
 		return nil, fmt.Errorf("查询数据失败: %w", err)

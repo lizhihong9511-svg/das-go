@@ -11,11 +11,13 @@ import (
 	"sync"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
 
@@ -42,6 +44,7 @@ type lineBalanceService struct {
 	lineBalanceTask    LineBalanceTask
 	iYfkAdapterService IYfkAdapterService
 	calculationService CalculationService
+	baseFeederService  httpclient.BaseFeederService
 	redisClient        *redis.Redis
 	tokenId            string
 }
@@ -76,6 +79,7 @@ func newLineBalanceService(
 	deductionDataRepo store.DeductionDataRepository,
 	simulationLogRepo store.SimulationLogRepository,
 	calculationService CalculationService,
+	baseFeederService httpclient.BaseFeederService,
 ) LineBalanceService {
 	return &lineBalanceService{
 		balanceManagerRepo: balanceManagerRepo,
@@ -87,6 +91,7 @@ func newLineBalanceService(
 		lineBalanceTask:    lineBalanceTask,
 		iYfkAdapterService: iYfkAdapterService,
 		calculationService: calculationService,
+		baseFeederService:  baseFeederService,
 		redisClient:        redisClient,
 		tokenId:            "",
 	}
@@ -549,12 +554,8 @@ func (s *lineBalanceService) queryRatedCurrents(ctx context.Context, ids []strin
 
 // filterSwitchEquipmentStatus 筛选开关设备状态
 func (s *lineBalanceService) filterSwitchEquipmentStatus(ctx context.Context, mockLineBalanceVO *api.MockPowerVO, calcItemRespDTO *api.CalcItemRespDTO, ratedCurrentMap map[string]*api.EquipmentRatedCurrent) []*api.SwitchEquipmentStatusVO {
-	switchQueryVO := &api.SwitchQueryVO{
-		FeederMrid:        mockLineBalanceVO.LineId,
-		FilterSecondEmpty: true,
-	}
 
-	listSwitch, err := s.iYfkAdapterService.ListSwitchByQuery(ctx, s.tokenId, switchQueryVO)
+	listSwitch, err := s.iYfkAdapterService.ListSwitch(ctx, mockLineBalanceVO.LineId)
 	if err != nil {
 		log.Printf("查询开关设备失败: %v", err)
 		return []*api.SwitchEquipmentStatusVO{}
@@ -1069,7 +1070,10 @@ func (s *lineBalanceService) GetLineLastParam(ctx context.Context, feederId stri
 				balanceManager.ManagerProcessStatus == enums.ManagerStatusDataInit
 
 			if needToClearManager {
-				s.balanceManagerRepo.ClearBalanceManager(ctx, balanceManager.ID)
+				err := s.balanceManagerRepo.ClearBalanceManager(ctx, balanceManager.ID)
+				if err != nil {
+					return nil, err
+				}
 				queryLast = true
 			} else if timeInterval >= 5 {
 				queryLast = true
@@ -1269,13 +1273,13 @@ func (s *lineBalanceService) calcLineVoltagePassPercentage(ctx context.Context, 
 	response.BalanceConfig = balanceConfig
 
 	// 1. 获取馈线信息
-	lineInfo, err := s.iYfkAdapterService.GetLineById(ctx, s.tokenId, lineId)
-	if err != nil || lineInfo == nil {
+	feeders, err := s.baseFeederService.ListByMridList(&feeder.FeederQueryDTO{MridSet: []string{lineId}})
+	if err != nil || len(feeders) == 0 {
 		response.ToNext = true
 		response.Reason = "馈线信息为空"
 		return response
 	}
-	req.LineInfo = lineInfo
+	req.LineInfo = feeders[0]
 
 	// 2. 获取计算参数
 	calculateParam := req.CalculateVoltagePassRateParam
@@ -1760,7 +1764,7 @@ func (s *lineBalanceService) calcLineExchangePower(ctx context.Context, balanceC
 	}
 
 	// 查询最新交换功率
-	powerInfo, err := s.iYfkAdapterService.GetPowerById(ctx, "", "", lineId, "")
+	powerInfo, err := s.iYfkAdapterService.GetStatisticData(ctx, "", lineId, "")
 	if err != nil || powerInfo == nil {
 		response.Value = 0
 		response.ToNext = true
@@ -1768,10 +1772,7 @@ func (s *lineBalanceService) calcLineExchangePower(ctx context.Context, balanceC
 		return response
 	}
 
-	nowPower := float64(0)
-	if powerInfo.TransformerPac != nil {
-		nowPower = *powerInfo.TransformerPac
-	}
+	nowPower := powerInfo.TransformerPac
 	if nowPower == 0 {
 		response.Value = 0
 		response.ToNext = true

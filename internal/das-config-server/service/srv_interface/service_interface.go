@@ -2,6 +2,7 @@ package srv_interface
 
 import (
 	"context"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
@@ -94,6 +95,7 @@ type Service interface {
 	RegionService() RegionService
 	SubregionService() SubregionService
 	FeederService() FeederService
+	GraphConfigService() GraphConfigService
 	RadioAreaService() RadioAreaService
 	CalculationService() CalculationService
 	CalculationYcAlarmService() CalculationYcAlarmService
@@ -220,6 +222,8 @@ type EquipmentService interface {
 	QueryBoundEquipmentList(c *gin.Context, dto equipment.QueryBoundEquipmentListDTO) ([]*equipment.EquipmentPageVO, int, error)
 	ListByBays(c *gin.Context, dto equipment.ListByBaysDTO) ([]*equipment.EquipNameDescriptionVO, error)
 	QueryMainPTF(c *gin.Context, subregionMrid string, stationMrid string, name string, returnMaxCount int64) ([]*equipment.EquipmentSimpleVO, error)
+	ImportRadioAssetFile(c *gin.Context, assets []equipment.RadioAreaAsset) (bool, error)
+	QueryEquipmentRatedCurrent(c *gin.Context, equipmentIdList []string) ([]equipment.EquipmentRatedCurrent, error)
 }
 
 type QueryEquipmentService interface {
@@ -279,6 +283,8 @@ type SubregionService interface {
 	GetRouteByMrid(c *gin.Context, mrid string, tmp string) (subregion.RouteVo, error)
 	GetRouteByEquipmentMrid(c *gin.Context, mrids []*string) ([]*subregion.EquipmentRouteVO, error)
 	GetSubregionTreeForRZ(c *gin.Context, temp int, mrid string) (subregion.BaseDataTreeNode, error)
+	GetSubregionCase(c *gin.Context, mrid string) (common.XmlTypeDto, error)
+	AddSubregionAreaChild(c *gin.Context, t *tbasesubregion.TBaseSubregion) (bool, error)
 }
 
 // FeederService 馈线服务接口
@@ -294,6 +300,11 @@ type FeederService interface {
 	BatchCreateOrUpdate(context *gin.Context, feeders []tbasefeeder.TBaseFeeder) (bool, error)
 	ListByMridList(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
 	TreeByFeederMrid(context *gin.Context, mrid string) ([]*subregion.BaseDataTreeNode, error)
+	GetBaseFeederCase(c *gin.Context, mrid string) (common.XmlTypeDto, error)
+}
+
+// GraphConfigService 图形配置服务接口
+type GraphConfigService interface {
 }
 
 // RadioAreaService 无线区域服务接口
@@ -883,8 +894,8 @@ type RadioAreaErrorService interface {
 	// List 获取所有台区错误信息列表（对应MyBatis-Plus的list方法）
 	List(c *gin.Context) ([]*t_radio_area_error.TRadioAreaError, error)
 
-	// SaveOrUpdateBatch 批量保存或更新台区错误信息
-	SaveOrUpdateBatch(c *gin.Context, errors []*t_radio_area_error.TRadioAreaError) (bool, error)
+	// SaveOrUpdateBatch 批量保存或更新台区错误信息（定时任务/MQ消费者使用）
+	SaveOrUpdateBatch(c context.Context, errors []*t_radio_area_error.TRadioAreaError) (bool, error)
 }
 
 // MessageHistoryService 消息历史服务接口

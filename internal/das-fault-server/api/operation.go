@@ -15,9 +15,9 @@ import "git.utapp.cn/das-go/internal/das-fault-server/enums"
 type Operation struct {
 	BaseModel
 
-	OperationId         uint64                   `gorm:"column:operation_id;primaryKey;comment:操作项operationId" json:"operation_id"`
-	FaultId             string                   `gorm:"column:fault_id;comment:故障Id" json:"fault_id"`
-	DeviceId            string                   `gorm:"column:device_id;comment:操作设备ID" json:"device_id"`
+	OperationID         string                   `gorm:"column:operation_id;primaryKey;comment:操作项operationId" json:"operation_id"`
+	FaultID             string                   `gorm:"column:fault_id;comment:故障Id" json:"fault_id"`
+	DeviceID            string                   `gorm:"column:device_id;comment:操作设备ID" json:"device_id"`
 	DeviceName          string                   `gorm:"column:device_name;comment:操作设备名称" json:"device_name"`
 	MainType            string                   `gorm:"column:main_type;comment:操作设备主类型" json:"main_type"`
 	SubType             string                   `gorm:"column:sub_type;comment:操作设备子类型" json:"sub_type"`
@@ -25,7 +25,7 @@ type Operation struct {
 	OperateArea         enums.OperateAreaEnum    `gorm:"column:operate_area;comment:操作区域" json:"operate_area"`
 	OperateResult       enums.OperateResultEnum  `gorm:"column:operate_result;comment:操作结果" json:"operate_result"`
 	IntervalType        enums.IntervalTypeEnum   `gorm:"column:interval_type;comment:区间类型" json:"interval_type"`
-	FeederId            string                   `gorm:"column:feeder_id;comment:线路ID" json:"feeder_id"`
+	FeederID            string                   `gorm:"column:feeder_id;comment:线路ID" json:"feeder_id"`
 	WarnMessage         string                   `gorm:"column:warn_message;comment:告警信息" json:"warn_message"`
 	ProcessType         enums.ProcessTypeEnum    `gorm:"column:process_type;comment:流程类型" json:"process_type"`
 	TryTimes            int                      `gorm:"column:try_times;comment:自动遥控重试次数;default:0" json:"try_times"`

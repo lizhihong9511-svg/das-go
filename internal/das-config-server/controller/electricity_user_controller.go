@@ -32,8 +32,8 @@ func InstallElectricityUserRouter(router *gin.Engine) {
 	g := router.Group("/config/base/baseElectricityUser")
 	electricityUserCtrl := newElectricityUserController(service.NewService().ElectricityUserService())
 	g.POST("/save", electricityUserCtrl.Save)
-	g.POST("/update", electricityUserCtrl.Update)
-	g.GET("/delete", electricityUserCtrl.Delete)
+	g.PATCH("/update", electricityUserCtrl.Update)
+	g.DELETE("/delete", electricityUserCtrl.Delete)
 	g.POST("/batchDelete", electricityUserCtrl.BatchDelete)
 	g.GET("/list", electricityUserCtrl.List)
 	g.GET("/page", electricityUserCtrl.Page)
@@ -100,7 +100,7 @@ func (ctrl ElectricityUserController) Update(context *gin.Context) {
 func (ctrl ElectricityUserController) Delete(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.electricityUserService.Delete(context, mrid)
@@ -180,7 +180,7 @@ func (ctrl ElectricityUserController) Page(context *gin.Context) {
 func (ctrl ElectricityUserController) GetBaseElectricityUserCase(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.electricityUserService.GetBaseElectricityUserCase(context, mrid)
@@ -397,7 +397,7 @@ func (ctrl ElectricityUserController) GetUserDetailByRadioAreaMrid(context *gin.
 	mrid := context.Query("mrid")       //台区mrid
 	typeString := context.Query("type") //参数类型
 	if mrid == "" || typeString == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	typeInt, _ := strconv.Atoi(typeString) // 用户类型
@@ -423,7 +423,7 @@ func (ctrl ElectricityUserController) GetUserAndEquipmentDetail(context *gin.Con
 	mrid := context.Query("mrid")       //台区mrid
 	typeString := context.Query("type") //参数类型
 	if mrid == "" || typeString == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	typeInt, _ := strconv.Atoi(typeString)
@@ -449,7 +449,7 @@ func (ctrl ElectricityUserController) GetAllShellBreaker(context *gin.Context) {
 	mrid := context.Query("mrid")       //台区mrid
 	typeString := context.Query("type") //参数类型
 	if mrid == "" || typeString == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	typeInt, _ := strconv.Atoi(typeString)
@@ -475,7 +475,7 @@ func (ctrl ElectricityUserController) UserBindGraph(context *gin.Context) {
 	electricityUserId := context.Query("electricityUserId")
 	graphId := context.Query("graphId")
 	if electricityUserId == "" || graphId == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.electricityUserService.UserBindGraph(context, electricityUserId, graphId)

@@ -1,12 +1,13 @@
 package api
 
 import (
-	"git.utapp.cn/das-go/internal/das-graph-server/enums"
-	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopograph"
-	"git.utapp.cn/das-go/internal/pkg/converter"
 	"mime/multipart"
 	"strconv"
 	"time"
+
+	"git.utapp.cn/das-go/internal/das-graph-server/enums"
+	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopograph"
+	"git.utapp.cn/das-go/internal/pkg/converter"
 )
 
 type TopoGraphVOTree struct {
@@ -249,4 +250,13 @@ type TreeNodeDTO struct {
 	ParentID   string            `json:"parentId"`   // 父节点ID
 	Attributes map[string]string `json:"attributes"` // 属性
 	Children   []*TreeNodeDTO    `json:"children"`   // 子节点对象集合
+}
+
+// GraphFaData : ut.das.module.topo.api.toolbox.dto.GraphFaData
+type GraphFaData struct {
+	// 邻接表：SwitchDTO -> 下游设备集合
+	AdjacencyMap map[*SwitchDTO][]*SwitchDTO `json:"adjacencyMap"`
+
+	// 父节点映射：子节点 -> 父节点
+	ParentMap map[*SwitchDTO]*SwitchDTO `json:"parentMap"`
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"gorm.io/gorm"
 )
 
@@ -11,16 +12,22 @@ import (
 
 // OperationRepository  操作票表
 type OperationRepository interface {
-
-	// GetOperationListByFaultId 根据故障ID查询操作票列表
 	GetOperationListByFaultId(ctx context.Context, faultId string) ([]*api.Operation, error)
 	UpdateOperationList(ctx context.Context, operations []*api.Operation) error
+	GetMaxOperationVersion(ctx context.Context, faultId string, processType enums.ProcessTypeEnum) (int, error)
+	Save(ctx context.Context, operation *api.Operation) error
+	SaveBatch(ctx context.Context, operations []*api.Operation) error
+	DeleteUnexecutedRecoveryOperations(ctx context.Context, faultId string) error
 }
 
 type FaultRecoveryRecordRepository interface {
-
-	// GetFaultRecoveryRecordByFaultId 根据故障ID查询故障自愈记录列表
 	GetFaultRecoveryRecordByFaultId(ctx context.Context, faultId string) (*api.FaultRecoveryRecord, error)
+	// Page 分页查询故障自愈记录
+	Page(ctx context.Context, pageIndex, pageSize int, conds ...func(*gorm.DB) *gorm.DB) ([]*api.FaultRecoveryRecord, int64, error)
+	// ListExecuting 查询执行中的自愈记录（自动模式+真实故障+指定区域）
+	ListExecuting(ctx context.Context, region string) ([]*api.FaultRecoveryRecord, error)
+	ListExecutingRecords(ctx context.Context) ([]*api.FaultRecoveryRecord, error)
+	UpdateExecutingRecordByFeederId(ctx context.Context, feederId string) error
 }
 
 type FaultSimulationRecordRepository interface {

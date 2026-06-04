@@ -84,7 +84,7 @@ func (ctrl *stationTypeController) Update(context *gin.Context) {
 func (ctrl *stationTypeController) Delete(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.stationTypeService.Delete(context, id)
@@ -145,7 +145,7 @@ func (ctrl *stationTypeController) Page(context *gin.Context) {
 	size := context.Query("rows")
 	keyword := context.Query("keyword")
 	if page == "" || size == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	var rows int64

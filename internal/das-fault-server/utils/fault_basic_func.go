@@ -7,12 +7,16 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
+	"git.utapp.cn/das-go/internal/das-fault-server/enums"
+	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 )
 
 /**
@@ -22,11 +26,10 @@ import (
  * @version 1.0
  */
 
-// FaultRedisUtils 故障记录工具类
-type FaultRedisUtils struct{}
+// FaultBasicFunc 故障记录工具类
+type FaultBasicFunc struct{}
 
 // GetSingleFaultRecordTable 从Redis获取单条故障记录
-// 对应 Java static 方法
 func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient *redis.Client) *api.FaultRecordTable {
 	redisKey := constant.FA_RECORD + faultId
 
@@ -65,26 +68,26 @@ func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient 
 	}
 
 	// ===================== 字段映射 =====================
-	faultRecordTable.RecordId = getStrData("recordid")
+	faultRecordTable.RecordID = getStrData("recordid")
 	faultRecordTable.Status = getIntData("status")
 	faultRecordTable.ProtypeMax = getIntData("protypemax")
 	faultRecordTable.FeederType = getIntData("feedertype")
 	faultRecordTable.LoginTime = getLongData("logintime")
 	faultRecordTable.HappenTime = getStrData("happentime")
 	faultRecordTable.JudgeTime = getStrData("judgetime")
-	faultRecordTable.TripEquipId = getStrData("tripequipid")
+	faultRecordTable.TripEquipID = getStrData("tripequipid")
 	faultRecordTable.TripEquipmentName = getStrData("tripequipname")
 	faultRecordTable.Protype = getStrData("protype")
-	faultRecordTable.StationId = getStrData("stationid")
+	faultRecordTable.StationID = getStrData("stationid")
 	faultRecordTable.StationName = getStrData("stationname")
-	faultRecordTable.FeederId = getStrData("feederid")
+	faultRecordTable.FeederID = getStrData("feederid")
 	faultRecordTable.FeederName = getStrData("feedername")
 	faultRecordTable.AreaDescribe = getStrData("areadescribe")
 	faultRecordTable.FareMoveArea = getStrData("faremovearea")
 	faultRecordTable.IsFormal = getStrData("isformal")
 	faultRecordTable.IsAutos = getIntData("isautos")
 	faultRecordTable.KeepClose = getIntData("keepclose")
-	faultRecordTable.GraphId = getStrData("graphId")
+	faultRecordTable.GraphID = getStrData("graphId")
 	faultRecordTable.SubregionAreaMrid = getStrData("subregionAreaMrid")
 	faultRecordTable.ExpandIsolation = getIntData("expandIsolation")
 
@@ -147,4 +150,72 @@ func SetFaultRecordTable(ctx context.Context, faultId string, fields map[string]
 		return err
 	}
 	return nil
+}
+
+func GetFaultBeforeStatus(ctx context.Context, faultId string, redisClient *redis.Client) (map[string]string, error) {
+	redisKey := constant.FA_KEEP_BEFORE + faultId
+	rawMap, err := redisClient.HGetAll(ctx, redisKey).Result()
+	if err != nil {
+		slog.ErrorContext(ctx, "t_fa_keep_before：查询 Redis 失败",
+			slog.String("key", redisKey),
+			slog.Any("error", err))
+
+		return nil, err
+	}
+	return rawMap, nil
+}
+
+// GetNextOperationVersion 查询并返回下一个操作版本号
+func GetNextOperationVersion(ctx context.Context, faultId string, processType enums.ProcessTypeEnum, op store.OperationRepository) (int, error) {
+	if faultId == "" {
+		slog.WarnContext(ctx, "GetNextOperationVersion: faultId为空")
+		return 1, nil
+	}
+
+	maxIsolation, err := op.GetMaxOperationVersion(ctx, faultId, processType)
+	if err != nil {
+		slog.ErrorContext(ctx, "获取操作版本号失败", slog.Any("error", err))
+		return 1, err
+	}
+
+	// 3. 无数据时返回1
+	if maxIsolation == 0 {
+		slog.DebugContext(ctx, "GetNextOperationVersion: 未查询到版本号，使用默认版本1",
+			slog.String("faultId", faultId))
+		return 1, nil
+	}
+
+	// 4. 版本号 +1 返回
+	nextVersion := maxIsolation + 1
+	slog.DebugContext(ctx, "获取下一个操作版本号成功",
+		slog.String("faultId", faultId),
+		slog.Int("currentMaxVersion", maxIsolation),
+		slog.Int("nextVersion", nextVersion))
+
+	return nextVersion, nil
+
+}
+
+// GetStrFaRecordId 根据时间戳和设备号生成故障记录ID
+// 逻辑：yyyyMMddHHmmss + : + dev
+func GetStrFaRecordId(lCurTime int64, dev string) string {
+	t := time.UnixMilli(lCurTime)
+
+	// 格式化：yyyyMMddHHmmss（
+	strDateTime := t.Format("20060102150405")
+
+	// 拼接字符串
+	var bufFaultRecordId strings.Builder
+	bufFaultRecordId.WriteString(strDateTime)
+	bufFaultRecordId.WriteString(":")
+	bufFaultRecordId.WriteString(dev)
+
+	result := bufFaultRecordId.String()
+
+	log.Info("生成故障记录ID成功",
+		zap.String("curTime", strconv.FormatInt(lCurTime, 10)),
+		zap.String("dev", dev),
+		zap.String("recordId", result))
+
+	return result
 }

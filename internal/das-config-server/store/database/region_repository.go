@@ -1,13 +1,14 @@
 package database
 
 import (
-	"errors"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -42,6 +43,13 @@ func (r *regionRepository) GetAllMrid(c *gin.Context) []*string {
 }
 
 func (r *regionRepository) Add(context *gin.Context, t *tbaseregion.TBaseRegion) (bool, error) {
+	var countMrid int64
+	var countName int64
+	r.db.WithContext(context).Model(&tbaseregion.TBaseRegion{}).Where("mrid = ?", t.Mrid).Count(&countMrid)
+	r.db.WithContext(context).Model(&tbaseregion.TBaseRegion{}).Where("name = ?", t.Name).Count(&countName)
+	if countMrid > 0 || countName > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "MRID或名称已存在")
+	}
 	result := r.db.WithContext(context).Create(t)
 	if result.Error != nil {
 		return false, result.Error
@@ -66,7 +74,7 @@ func (r *regionRepository) Delete(context *gin.Context, mrid string) (bool, erro
 		return false, err
 	}
 	if subCount > 0 {
-		return false, errors.New("存在关联子区域数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联子区域数据")
 	}
 	var equipmentCount int64
 	if err := r.db.WithContext(context).
@@ -76,7 +84,7 @@ func (r *regionRepository) Delete(context *gin.Context, mrid string) (bool, erro
 		return false, err
 	}
 	if equipmentCount > 0 {
-		return false, errors.New("存在关联设备数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
 	result := r.db.WithContext(context).Where("mrid = ?", mrid).Delete(&tbaseregion.TBaseRegion{})
 	if result.Error != nil {
@@ -94,7 +102,7 @@ func (r *regionRepository) BatchDelete(context *gin.Context, mrids []string) (bo
 		return false, err
 	}
 	if subCount > 0 {
-		return false, errors.New("存在关联子区域数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联子区域数据")
 	}
 	var equipmentCount int64
 	if err := r.db.WithContext(context).
@@ -104,7 +112,7 @@ func (r *regionRepository) BatchDelete(context *gin.Context, mrids []string) (bo
 		return false, err
 	}
 	if equipmentCount > 0 {
-		return false, errors.New("存在关联设备数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
 	result := r.db.WithContext(context).Where("mrid in ?", mrids).Delete(&tbaseregion.TBaseRegion{})
 	if result.Error != nil {

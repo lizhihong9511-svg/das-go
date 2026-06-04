@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/gin-gonic/gin"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
@@ -14,12 +15,15 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 	"github.com/apache/rocketmq-client-go/v2/consumer"
 	"github.com/apache/rocketmq-client-go/v2/primitive"
 )
 
 var handler func(srv srv_interface.Service) func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error)
 var idGenerator *utils.Snowflake53Generator
+
+//最小化部署  不用了，功能废弃
 
 func init() {
 	// 初始化雪花ID生成器，workerID设为1
@@ -29,11 +33,12 @@ func init() {
 		return func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error) {
 			for i := range msgs {
 				if err := handleMessage(ctx, srv, msgs[i]); err != nil {
-					log.Errorf("消费告警消息出错: %v", err)
-					// 返回重试，让消息重新进入队列
-					return consumer.ConsumeRetryLater, nil
+					log.Errorf("消费基础告警消息失败，跳过: %v, MsgId: %s", err, msgs[i].MsgId)
+					// 跳过失败消息，继续处理下一条
+					continue
 				}
 			}
+			// 所有消息都确认（包括失败的）
 			return consumer.ConsumeSuccess, nil
 		}
 	}
@@ -219,9 +224,12 @@ func Consume(ctx context.Context, c *rocketmqclient.Client, srv srv_interface.Se
 	// 使用自定义handler
 	h := handler(srv)
 
-	// 注意：当前Consumer方法不支持指定消费者组，使用默认消费者组
-	// 如果需要指定消费者组，需要修改rocketmqx包的实现
-	err := c.Consumer(ctx, common.MQTOPIC_ZNYFK_BASIC_ALARM, h)
+	// 使用 rocketmqx.WithConsumerGroupName 指定消费者组
+	// 使用 rocketmqx.WithTagExpression 指定标签表达式（* 表示消费所有标签）
+	err := c.Consumer(ctx, common.MQTOPIC_ZNYFK_BASIC_ALARM, h,
+		rocketmqx.WithConsumerGroupName(common.MQ_CONSUMERGROUP_ZNYFK_BASIC_ALARM),
+		rocketmqx.WithTagExpression("*"),
+	)
 	if err != nil {
 		return err
 	}

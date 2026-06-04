@@ -8,22 +8,21 @@ package consumer
 import (
 	"context"
 
+	"git.utapp.cn/das-go/internal/das-fault-server/mqhandler/faultdeviceyxchangeconsumer"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/rocketmqclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
 const YxChgTopic = "ZNYFK_DTCHG"
 
-// OperationWrapper 操作MQ包装类
-type OperationWrapper struct {
-	Code      string `json:"code"`      // 类型代码
-	Timestamp int64  `json:"timestamp"` // 时间戳
-	DeviceId  string `json:"deviceId"`  // 设备ID
-	OtherId   string `json:"otherId"`   // 牌ID, 遥测遥信点位ID, 跳接线ID
-	Operator  string `json:"operator"`  // 操作人
-	Value     int    `json:"value"`     // 操作后的值
-}
-
 // RegisterMQConsumers 注册所有的消费者(建议在程序启动的时候运行该方法)
 func RegisterMQConsumers(ctx context.Context, cli *rocketmqclient.Client) {
+	log.Info("开始注册RocketMQ消费者...")
 
+	// 注册FA消息消费者
+	log.Info("注册FA消息消费者...")
+	if err := faultdeviceyxchangeconsumer.Consume(ctx, cli); err != nil {
+		log.Errorf("注册FA消息消费者失败(服务将继续启动): %v", err)
+		log.Warnf("请检查: 1) Topic是否已创建 2) ACL配置是否正确 3) RocketMQ服务是否可达")
+	}
 }

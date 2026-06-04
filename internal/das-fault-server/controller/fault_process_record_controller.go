@@ -38,6 +38,8 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 	g.POST("/executeSchemeOne", faultProcessRecordCtrl.executeSchemeOne)
 	g.POST("/executeScheme", faultProcessRecordCtrl.executeScheme)
 	g.POST("/releaseFaultInterval", faultProcessRecordCtrl.releaseFaultInterval)
+	g.POST("/faultIsolation", faultProcessRecordCtrl.faultIsolation)
+	g.POST("/faultRecovery", faultProcessRecordCtrl.faultRecovery)
 
 }
 
@@ -52,6 +54,8 @@ func (c *FaultProcessRecordController) RegisterRoutes(r *gin.Engine) {
 		g.POST("/executeSchemeOne", c.executeSchemeOne)
 		g.POST("/executeScheme", c.executeScheme)
 		g.POST("/releaseFaultInterval", c.releaseFaultInterval)
+		g.POST("/faultIsolation", c.faultIsolation)
+		g.POST("/faultRecovery", c.faultRecovery)
 
 	}
 }
@@ -231,6 +235,56 @@ func (c *FaultProcessRecordController) releaseFaultInterval(ctx *gin.Context) {
 		return
 	}
 	err := c.faultProcessRecordService.ReleaseFaultInterval(ctx, req.FaultId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, nil)
+}
+
+// faultIsolation 隔离故障
+// @Summary     隔离故障
+// @Description 隔离故障
+// @Tags        隔离故障
+// @Accept      JSON
+// @Produce     JSON
+// @Param       faultId query string true "故障Id"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultProcessRecord/faultIsolation [post]
+func (c *FaultProcessRecordController) faultIsolation(ctx *gin.Context) {
+	var req struct {
+		FaultId string `json:"faultId"`
+	}
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	err := c.faultProcessRecordService.FaultIsolation(ctx, req.FaultId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, nil)
+}
+
+// faultRecovery 故障恢复
+// @Summary     恢复故障前状态
+// @Description 恢复故障前状态
+// @Tags        恢复故障前状态
+// @Accept      JSON
+// @Produce     JSON
+// @Param       faultId query string true "故障Id"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultProcessRecord/faultRecovery [post]
+func (c *FaultProcessRecordController) faultRecovery(ctx *gin.Context) {
+	var req struct {
+		FaultId string `json:"faultId"`
+	}
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	err := c.faultProcessRecordService.FaultRecovery(ctx, req.FaultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

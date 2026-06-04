@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"github.com/gin-gonic/gin"
 )
@@ -29,6 +30,8 @@ func InstallBuiltInRouter(router *gin.Engine) {
 	ObjectQuery.POST("listPointInfoByDevices", builtInCtrl.ListPointInfoByDevices)
 	bay := router.Group("/config/base/bay")
 	bay.GET("list", builtInCtrl.BayList)
+	commonConfig := router.Group("/config/common")
+	commonConfig.GET("id", builtInCtrl.Id) //获取雪花id
 }
 
 // List godoc
@@ -92,4 +95,8 @@ func (ctrl builtInController) BayList(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl builtInController) Id(context *gin.Context) {
+	response.WriteYfkResponse(context, nil, utils.GenerateSnowflakeIDStr())
 }

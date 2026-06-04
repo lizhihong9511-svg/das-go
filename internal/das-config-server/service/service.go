@@ -69,6 +69,9 @@ func (service *service) SubregionService() srv_interface.SubregionService {
 func (service *service) FeederService() srv_interface.FeederService {
 	return newFeederService(service)
 }
+func (service *service) GraphConfigService() srv_interface.GraphConfigService {
+	return newGraphConfigService(service)
+}
 
 func (service *service) RadioAreaService() srv_interface.RadioAreaService {
 	return newRadioAreaService(service)

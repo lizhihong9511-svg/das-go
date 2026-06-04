@@ -2,9 +2,13 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 
+	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/client/yfk"
+	httpclientApi "git.utapp.cn/das-go/internal/pkg/httpclient/api"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 )
 
 // IYfkAdapterService 云辅控适配器服务接口
@@ -19,16 +23,14 @@ type IYfkAdapterService interface {
 	GetDeviceById(ctx context.Context, tokenId, deviceId string) (*api.DeviceDTO, error)
 	// GetRangeById 获取调节范围信息（从 power_repository.go 合并）
 	GetRangeById(ctx context.Context, tokenId, areaId string) (*api.RangeInfo, error)
-	// GetLineById 根据ID获取线路信息
-	GetLineById(ctx context.Context, tokenId, lineId string) (*api.LineInfo, error)
 	// ListSwitch 查询线路下的开关设备
 	ListSwitch(ctx context.Context, lineId string) ([]*api.SwitchEquipmentVO, error)
 	// ListHistoryYc 查询历史遥测数据
 	ListHistoryYc(ctx context.Context, terminalIds []string, propertyName string, startTime, endTime string) ([]*api.HistoryYcVo, error)
 	// TransformerPowerLine 查询馈线下交换功率历史数据
 	TransformerPowerLine(ctx context.Context, lineId string, startTime, endTime string) ([]*api.HistoryRecordData, error)
-	// GetPowerById 根据ID获取功率信息
-	GetPowerById(ctx context.Context, tokenId, stationMrid, feederMrid, radioAreaMrid string) (*api.PowerInfo, error)
+	// GetStatisticData 查询统计数据
+	GetStatisticData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.StatisticsDataVO, error)
 	// SendSetParamCmd 发送设置参数命令
 	SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error
 
@@ -43,31 +45,31 @@ type IYfkAdapterService interface {
 	GetListByTypes(ctx context.Context, tokenId, lineId string, types []string) ([]*api.Equipment, error)
 	// QueryEquipmentRatedCurrent 查询设备额定电流
 	QueryEquipmentRatedCurrent(ctx context.Context, tokenId string, ids []string) ([]*api.EquipmentRatedCurrent, error)
-	// ListSwitchByQuery 根据查询条件查询开关设备
-	ListSwitchByQuery(ctx context.Context, tokenId string, queryVO *api.SwitchQueryVO) ([]*api.SwitchEquipmentVO, error)
 }
 
 // ==================== 以下方法待统一实现 ====================
 
 // yfkAdapterService 云辅控适配器服务实现
 type yfkAdapterService struct {
-	yfkClient yfk.Client
 }
 
 // NewYfkAdapterService 创建云辅控适配器服务实例
 func NewYfkAdapterService() IYfkAdapterService {
-	return &yfkAdapterService{
-		yfkClient: yfk.NewClient(),
-	}
+	return &yfkAdapterService{}
 }
 
 // GetTransformerById 根据ID获取配变信息（从 device_repository.go 合并）
 func (s *yfkAdapterService) GetTransformerById(ctx context.Context, tokenId, areaId string) (*api.DeviceInfo, error) {
-	// TODO: 实现从云辅控获取配变信息
-	// 目前返回模拟数据
+	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+		RadioAreaMrid: areaId,
+		Types:         []string{"10001"},
+	})
+	if err != nil {
+		return nil, err
+	}
 	return &api.DeviceInfo{
-		Id:          areaId,
-		Name:        "配变-" + areaId,
+		Id:          equipments[0].Mrid,
+		Name:        equipments[0].Name,
 		ActivePower: 0,
 		RatedPower:  1000,
 	}, nil
@@ -75,22 +77,17 @@ func (s *yfkAdapterService) GetTransformerById(ctx context.Context, tokenId, are
 
 // GetRangeById 获取调节范围信息（从 power_repository.go 合并）
 func (s *yfkAdapterService) GetRangeById(ctx context.Context, tokenId, areaId string) (*api.RangeInfo, error) {
-	// TODO: 实现从云辅控获取调节范围信息
-	// 目前返回模拟数据
-	storageUpper := float32(500)
-	storageLower := float32(-500)
-	pvUpper := float32(1000)
-	pvLower := float32(0)
-	chargeUpper := float32(300)
-	chargeLower := float32(-300)
-
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetRangeData("", "", areaId)
+	if err != nil {
+		return nil, err
+	}
 	return &api.RangeInfo{
-		StorageUpper:         storageUpper,
-		StorageLower:         storageLower,
-		PhotovoltaicUpper:    pvUpper,
-		PhotovoltaicLower:    pvLower,
-		ChargingPileGunUpper: chargeUpper,
-		ChargingPileGunLower: chargeLower,
+		StorageUpper:         float32(data.StorageUp),
+		StorageLower:         float32(data.StorageDown),
+		PhotovoltaicUpper:    float32(data.PhotovoltaicUp),
+		PhotovoltaicLower:    float32(data.PhotovoltaicDown),
+		ChargingPileGunUpper: float32(data.ChargingUp),
+		ChargingPileGunLower: float32(data.ChargingDown),
 	}, nil
 }
 
@@ -98,50 +95,211 @@ func (s *yfkAdapterService) GetRangeById(ctx context.Context, tokenId, areaId st
 // 作用：从 yfk-dataquery-service 获取设备的电压合格率
 // 必要性：用于线路平衡计算中的电压合格率分析
 func (s *yfkAdapterService) GetVoltageOverTime(ctx context.Context, tokenId, deviceId string) (*float32, error) {
-	return s.yfkClient.DataQueryService().GetVoltageOverTime(tokenId, deviceId)
+	deviceId = deviceId + ":PhVPassDay_phsA"
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetDtYc("", "", deviceId, "", "")
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > 0 && data[0].DtValue != "" {
+		var value float64
+		if _, err := fmt.Sscanf(data[0].DtValue, "%f", &value); err == nil {
+			v := float32(value)
+			return &v, nil
+		}
+	}
+	return nil, nil
 }
 
 // GetOverLoadValue 获取过载值
 func (s *yfkAdapterService) GetOverLoadValue(ctx context.Context, tokenId, deviceId string) (*float32, error) {
 	deviceId = deviceId + ":LoadRate"
-	value, err := s.yfkClient.DataQueryService().GetDtYc(deviceId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetDtYc("", "", deviceId, "", "")
 	if err != nil {
 		return nil, err
 	}
-	return &value, nil
+	if len(data) > 0 && data[0].DtValue != "" {
+		var value float64
+		if _, err := fmt.Sscanf(data[0].DtValue, "%f", &value); err == nil {
+			v := float32(value)
+			return &v, nil
+		}
+	}
+	return nil, nil
 }
 
 // GetDeviceById 根据ID获取设备信息
 // 作用：从 yfk-config-service 获取设备详细信息
 func (s *yfkAdapterService) GetDeviceById(ctx context.Context, tokenId, deviceId string) (*api.DeviceDTO, error) {
-	return s.yfkClient.ConfigDataService().GetDeviceById(tokenId, deviceId)
-}
-
-// GetLineById 根据ID获取线路信息
-func (s *yfkAdapterService) GetLineById(ctx context.Context, tokenId, lineId string) (*api.LineInfo, error) {
-	return s.yfkClient.ConfigDataService().GetLineById(tokenId, lineId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().ListPointInfoByDevices(&httpclientApi.ObjectDataDTO{
+		Type: "data_device",
+		Data: []*httpclientApi.DevicesObjectDTO{
+			{
+				Mrid:    deviceId,
+				Analogs: []string{"A_phsA", "PhV_phsA", "LinV_phsAB", "TotW", "TotVar", "TotPF", "LoadRate"},
+				Ledger:  []string{"RatedVoltage", "RatedCurrent", "RatedPower"},
+			},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, nil
+	}
+	device := data[0]
+	dto := &api.DeviceDTO{}
+	for _, analog := range device.Analogs {
+		switch analog.AttrName {
+		case "A_phsA":
+			v := float32(analog.Value)
+			dto.Current = &v
+		case "PhV_phsA", "LinV_phsAB":
+			v := float32(analog.Value)
+			dto.Voltage = &v
+		case "TotW":
+			v := float32(analog.Value)
+			dto.ActivePower = &v
+		case "TotVar":
+			v := float32(analog.Value)
+			dto.ReactivePower = &v
+		case "TotPF":
+			v := float32(analog.Value)
+			dto.Cos = &v
+		case "LoadRate":
+			v := float32(analog.Value)
+			dto.LoadRate = &v
+		}
+	}
+	for _, led := range device.Ledger {
+		switch led.Name {
+		case "RatedVoltage":
+			v, _ := strconv.ParseFloat(led.Value, 64)
+			fv := float32(v)
+			dto.RatedVoltage = &fv
+		case "RatedCurrent":
+			v, _ := strconv.ParseFloat(led.Value, 64)
+			fv := float32(v)
+			dto.RatedCurrent = &fv
+		case "RatedPower":
+			v, _ := strconv.ParseFloat(led.Value, 64)
+			fv := float32(v)
+			dto.RatedPower = &fv
+		}
+	}
+	return dto, nil
 }
 
 // ListSwitch 查询线路下的开关设备
 func (s *yfkAdapterService) ListSwitch(ctx context.Context, lineId string) ([]*api.SwitchEquipmentVO, error) {
-	return s.yfkClient.ConfigDataService().ListSwitch(lineId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().ListSwitch(&httpclientApi.SwitchQueryVO{
+		FeederMrid:        lineId,
+		FilterSecondEmpty: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// 过滤掉不在线的开关（SecondActive为true的保留）
+	res := make([]*api.SwitchEquipmentVO, 0)
+	for _, vo := range data {
+		if vo != nil && vo.SecondActive {
+			//if vo != nil {
+			res = append(res, &api.SwitchEquipmentVO{
+				Name:             vo.Name,
+				UpperLimitU:      vo.UpperLimitU,
+				LowLimitU:        vo.LowLimitU,
+				RatedVoltage:     float32(vo.RatedVoltage),
+				RatedVoltageUnit: vo.RatedVoltageUnit,
+				RatedCurrent:     float32(vo.RatedCurrent),
+				RatedCurrentUnit: vo.RatedCurrentUnit,
+				FirstMrid:        vo.FirstMrid,
+				SecondMrid:       vo.SecondMrid,
+				RadioAreaMrid:    vo.RadioAreaMrid,
+				StationMrid:      vo.StationMrid,
+				SecondActive:     vo.SecondActive,
+				IsOutputSwitch:   vo.IsOutputSwitch,
+			})
+		}
+	}
+	return res, nil
 }
 
 // ListHistoryYc 查询历史遥测数据
 // 方法作用：从云辅控服务获取指定终端的历史遥测数据
 // 必要性：用于线路平衡计算中的电压合格率、负载率等历史数据分析
 func (s *yfkAdapterService) ListHistoryYc(ctx context.Context, terminalIds []string, propertyName string, startTime, endTime string) ([]*api.HistoryYcVo, error) {
-	return s.yfkClient.DataQueryService().ListHistoryYc(terminalIds, propertyName, startTime, endTime)
+	mridList := make([]string, 0, len(terminalIds))
+	for _, terminalId := range terminalIds {
+		mridList = append(mridList, terminalId+":"+propertyName)
+	}
+
+	records, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetHistoryRecordVoList(mridList, startTime, endTime)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]*api.HistoryYcVo, 0, len(records))
+	for _, r := range records {
+		data := make([]api.HistoryRecordData, 0, len(r.Data))
+		for _, d := range r.Data {
+			if d != nil {
+				data = append(data, api.HistoryRecordData{
+					Mrid:    d.Mrid,
+					Time:    d.Time,
+					TimeStr: d.TimeStr,
+					Value:   d.Value,
+				})
+			}
+		}
+		result = append(result, &api.HistoryYcVo{
+			Mrid:  r.Mrid,
+			Total: r.Total,
+			Data:  data,
+		})
+	}
+	return result, nil
 }
 
 // TransformerPowerLine 查询馈线下配变功率曲线
 func (s *yfkAdapterService) TransformerPowerLine(ctx context.Context, lineId string, startTime, endTime string) ([]*api.HistoryRecordData, error) {
-	return s.yfkClient.DataQueryService().TransformerPowerLine(startTime, endTime, lineId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().TransformerPowerLine(startTime, endTime, lineId)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*api.HistoryRecordData, 0, len(data))
+	for _, d := range data {
+		if d != nil {
+			result = append(result, &api.HistoryRecordData{
+				Mrid:    d.Mrid,
+				Time:    d.Time,
+				TimeStr: d.TimeStr,
+				Value:   d.Value,
+			})
+		}
+	}
+	return result, nil
 }
 
-// GetPowerById 根据ID获取功率信息
-func (s *yfkAdapterService) GetPowerById(ctx context.Context, tokenId, stationMrid, feederMrid, radioAreaMrid string) (*api.PowerInfo, error) {
-	return s.yfkClient.DataQueryService().GetPowerById(tokenId, stationMrid, feederMrid, radioAreaMrid)
+// GetStatisticData 查询统计数据
+func (s *yfkAdapterService) GetStatisticData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.StatisticsDataVO, error) {
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetStatisticData(stationMrid, feederMrid, radioAreaMrid)
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		return nil, nil
+	}
+	return &api.StatisticsDataVO{
+		GenPac:          data.GenPac,
+		PhotovoltaicPac: data.PhotovoltaicPac,
+		WindPac:         data.WindPac,
+		StoragePac:      data.StoragePac,
+		ChargingPac:     data.ChargingPac,
+		LoadPac:         data.LoadPac,
+		NormalLoadPac:   data.NormalLoadPac,
+		BiogasPac:       data.BiogasPac,
+		TransformerPac:  data.TransformerPac,
+		UpValuePac:      data.UpValuePac,
+	}, nil
 }
 
 // SendSetParamCmd 发送设置参数命令（待实现）
@@ -152,33 +310,128 @@ func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, toke
 
 // GetControlZoneByLine 查询线路下的可控台区
 func (s *yfkAdapterService) GetControlZoneByLine(ctx context.Context, tokenId, lineId string) ([]api.ZoneInfo, error) {
-	return s.yfkClient.ConfigDataService().GetControlZoneByLine(tokenId, lineId)
+	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+		FeederMrid: lineId,
+		Types:      []string{"10012", "10014"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	// 收集有储能或光伏设备的台区ID
+	radioAreaIds := make(map[string]bool)
+	for _, eq := range equipments {
+		if eq.RadioAreaMrid != "" {
+			radioAreaIds[eq.RadioAreaMrid] = true
+		}
+	}
+	radioAreas, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().List(&radio_area.RadioAreaQueryDTO{
+		FeederMrid: lineId,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// 过滤出有储能或光伏设备的台区
+	res := make([]api.ZoneInfo, 0)
+	for _, area := range radioAreas {
+		if radioAreaIds[area.Mrid] {
+			res = append(res, api.ZoneInfo{
+				Mrid:          area.Mrid,
+				Name:          area.Name,
+				FeederMrid:    area.FeederMrid,
+				StationMrid:   area.StationMrid,
+				SubregionMrid: area.SubregionMrid,
+			})
+		}
+	}
+	return res, nil
 }
 
 // GetRangeData 获取调节范围数据（从Redis或实时数据服务）
 func (s *yfkAdapterService) GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error) {
-	return s.yfkClient.DataQueryService().GetRangeData(tenantId, lineId, courtsId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetRangeData("", lineId, courtsId)
+	if err != nil {
+		return nil, err
+	}
+	return &api.RangeDataVO{
+		StorageUp:        data.StorageUp,
+		StorageDown:      data.StorageDown,
+		PhotovoltaicUp:   data.PhotovoltaicUp,
+		PhotovoltaicDown: data.PhotovoltaicDown,
+		ChargingUp:       data.ChargingUp,
+		ChargingDown:     data.ChargingDown,
+	}, nil
 }
 
 // GetRadioAreaByType 按类型查询台区
 func (s *yfkAdapterService) GetRadioAreaByType(ctx context.Context, dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error) {
-	return s.yfkClient.DataQueryService().GetRadioAreaByType(dto)
+	types := make([]string, 0, len(dto.Types))
+	for _, t := range dto.Types {
+		if t != nil {
+			types = append(types, t.JavaName)
+		}
+	}
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetRadioAreaByType(&httpclientApi.RadioAreaDTO{
+		FeederMrid: dto.FeederMrid,
+		Types:      types,
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*api.RadioAreaAndTransformerVO, 0, len(data))
+	for _, d := range data {
+		if d != nil {
+			result = append(result, &api.RadioAreaAndTransformerVO{
+				RadioAreaMrid:  d.RadioAreaMrid,
+				TransformerIds: d.TransformerIds,
+			})
+		}
+	}
+	return result, nil
 }
 
 // GetListByTypes 按类型查询设备列表
 func (s *yfkAdapterService) GetListByTypes(ctx context.Context, tokenId, lineId string, types []string) ([]*api.Equipment, error) {
-	// TODO: 实现从云辅控按类型查询设备列表
-	return nil, nil
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+		FeederMrid: lineId,
+		Types:      types,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]*api.Equipment, 0, len(data))
+	for _, item := range data {
+		if item != nil {
+			res = append(res, &api.Equipment{
+				Mrid:          item.Mrid,
+				Name:          item.Name,
+				RadioAreaMrid: item.RadioAreaMrid,
+				EquipmentType: int(item.EquipmentType),
+			})
+		}
+	}
+	return res, nil
 }
 
 // QueryEquipmentRatedCurrent 查询设备额定电流
 func (s *yfkAdapterService) QueryEquipmentRatedCurrent(ctx context.Context, tokenId string, ids []string) ([]*api.EquipmentRatedCurrent, error) {
-	// TODO: 实现从云辅控查询设备额定电流
-	return nil, nil
-}
-
-// ListSwitchByQuery 根据查询条件查询开关设备
-func (s *yfkAdapterService) ListSwitchByQuery(ctx context.Context, tokenId string, queryVO *api.SwitchQueryVO) ([]*api.SwitchEquipmentVO, error) {
-	// TODO: 实现从云辅控按条件查询开关设备
-	return nil, nil
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().QueryEquipmentRatedCurrent(ids)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*api.EquipmentRatedCurrent, 0, len(data))
+	for _, d := range data {
+		if d != nil {
+			item := &api.EquipmentRatedCurrent{
+				EquipmentMrid: d.EquipmentMrid,
+			}
+			if d.RatedVoltage != "" {
+				item.RatedVoltage = &d.RatedVoltage
+			}
+			if d.RatedCurrent != "" {
+				item.RatedCurrent = &d.RatedCurrent
+			}
+			result = append(result, item)
+		}
+	}
+	return result, nil
 }

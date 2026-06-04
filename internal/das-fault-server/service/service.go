@@ -22,12 +22,18 @@ func SetGlobalRedisClient(cli *redis.Redis) {
 	globalRedisClient = cli
 }
 
+// GlobalRedisClient 获取全局Redis客户端
+func GlobalRedisClient() *redis.Redis {
+	return globalRedisClient
+}
+
 type Service struct {
-	store           store.Factory
-	mqClient        *rocketmqclient.Client // 消息队列客户端
-	redisClient     *redis.Redis           // Redis客户端
-	topoClient      httpclient.DasGraphClient
-	equipmentClient httpclient.YfkHttpClient
+	faultRecoveryStepService FaultRecoveryStepService
+	store                    store.Factory
+	mqClient                 *rocketmqclient.Client // 消息队列客户端
+	redisClient              *redis.Redis           // Redis客户端
+	topoClient               httpclient.DasGraphClient
+	equipmentClient          httpclient.YfkHttpClient
 	// 需要的依赖可以继续添加
 	// ...
 }
@@ -36,20 +42,28 @@ func NewService() *Service {
 	storeIns, _ := database.GetRDSFactory(nil)
 	mq, _ := rocketmqclient.GetClientIns(nil)
 
-	return &Service{
+	s := &Service{
 		store:           storeIns,
 		mqClient:        mq,
 		topoClient:      dasclient.NewDasGraphHttpClient(),
 		equipmentClient: yfkclient.NewYfkHttpClient(),
-		//redisClient: redisCli,
+		redisClient:     globalRedisClient,
 	}
+	return s
+}
+
+// OperationService 创建操作票服务
+func (s *Service) OperationService() OperationService {
+	return newOperationService(s.store.OperationRepository())
 }
 
 // FaultProcessRecordService 创建故障处理记录服务
 func (s *Service) FaultProcessRecordService() FaultProcessRecordService {
 	svc, err := newFaultProcessRecordService(
+		s.faultRecoveryStepService,
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
+		s.topoClient.TopoAnalysisService(),
 	)
 	if err != nil {
 		panic("初始化 FaultProcessRecordService 失败: " + err.Error())
@@ -83,4 +97,31 @@ func (s *Service) FeederAutomationService() FeederAutomationService {
 		s.topoClient.TopoAnalysisService(),
 		s.equipmentClient.EquipmentService(),
 	)
+}
+
+// FaultRecoveryRecordService 创建故障自愈记录服务
+func (s *Service) FaultRecoveryRecordService() FaultRecoveryRecordService {
+	return newFaultRecoveryRecordService(
+		s.store.FaultRecoveryRecordRepository(),
+	)
+}
+
+func (s *Service) FaultAreaColorService() FaultAreaColorService {
+	svc, err := newFaultAreaColorService(
+		s.FaultRecoveryRecordService(),
+		s.FaultProcessRecordService(),
+		s.store.FaultRecoveryRecordRepository(),
+		s.store.OperationRepository(),
+		s.topoClient.TopoAnalysisService(),
+	)
+
+	if err != nil {
+		panic("初始化 FaultAreaColorService 失败: " + err.Error())
+	}
+	return svc
+}
+
+// FaBasicFunction 创建故障基础功能工具类实例
+func (s *Service) FaBasicFunction() *FaBasicFunction {
+	return NewFaBasicFunction(s.redisClient, nil, s.OperationService())
 }

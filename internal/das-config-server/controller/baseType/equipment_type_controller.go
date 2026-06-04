@@ -148,7 +148,7 @@ func (ctrl equipmentTypeController) ListType(context *gin.Context) {
 func (ctrl equipmentTypeController) QueryModelByid(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.equipmentTypeService.QueryModelByid(context, id)
@@ -171,7 +171,7 @@ func (ctrl equipmentTypeController) QueryModelByid(context *gin.Context) {
 func (ctrl equipmentTypeController) IsUsedOfSmallType(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, nil, false)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.equipmentTypeService.IsUsedOfSmallType(context, mrid)

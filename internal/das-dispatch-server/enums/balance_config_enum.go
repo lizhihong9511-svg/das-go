@@ -14,21 +14,15 @@ type AreaTypeEnum struct {
 }
 
 var (
-	AreaTypeSubstation = AreaTypeEnum{Label: "Substation", Description: "厂站"}
-	AreaTypeLine       = AreaTypeEnum{Label: "Line", Description: "线路"}
-	AreaTypeCourts     = AreaTypeEnum{Label: "Courts", Description: "台区"}
-	AreaTypeSoft       = AreaTypeEnum{Label: "Soft", Description: "柔直"}
-	AreaTypeNetwork    = AreaTypeEnum{Label: "Network", Description: "微网"}
-	AreaTypeMiniNetwork = AreaTypeEnum{Label: "Mini_Network", Description: "微电网"}
+	AreaTypeSubstation  = AreaTypeEnum{Label: "SUBSTATION", Description: "厂站"}
+	AreaTypeLine        = AreaTypeEnum{Label: "LINE", Description: "线路"}
+	AreaTypeCourts      = AreaTypeEnum{Label: "COURTS", Description: "台区"}
+	AreaTypeSoft        = AreaTypeEnum{Label: "SOFT", Description: "柔直"}
+	AreaTypeNetwork     = AreaTypeEnum{Label: "NETWORK", Description: "微网"}
+	AreaTypeMiniNetwork = AreaTypeEnum{Label: "MINI_NETWORK", Description: "微电网"}
 )
 
 var areaTypeEnums = map[string]AreaTypeEnum{
-	"Substation":   AreaTypeSubstation,
-	"Line":         AreaTypeLine,
-	"Courts":       AreaTypeCourts,
-	"Soft":         AreaTypeSoft,
-	"Network":      AreaTypeNetwork,
-	"Mini_Network": AreaTypeMiniNetwork,
 	// 数据库大写格式兼容
 	"SUBSTATION":   AreaTypeSubstation,
 	"LINE":         AreaTypeLine,
@@ -76,72 +70,64 @@ func (a AreaTypeEnum) Value() (driver.Value, error) {
 // ==================== IdentifyTypeEnum 标识类型枚举 ====================
 
 type IdentifyTypeEnum struct {
-	Key   string `json:"key"`
+	Key  string `json:"key"`
 	Desc string `json:"value"`
-	Type  string `json:"type"`
+	Type string `json:"type"`
 }
 
 var (
 	IdentifyVoltageQualified = IdentifyTypeEnum{
-		Key:   "voltageQualified",
+		Key:  "VOLTAGE_QUALIFIED",
 		Desc: "电压合格",
-		Type:  "Substation",
+		Type: "Substation",
 	}
 	IdentifyLineNotOverload = IdentifyTypeEnum{
-		Key:   "LineNotOverload",
+		Key:  "LINE_NOT_OVERLOAD",
 		Desc: "线路不过载",
-		Type:  "Line",
+		Type: "Line",
 	}
 	IdentifyGreenPowerSupply = IdentifyTypeEnum{
-		Key:   "greenPowerSupply",
+		Key:  "GREEN_POWER_SUPPLY",
 		Desc: "100%绿电供应",
-		Type:  "Substation",
+		Type: "Substation",
 	}
 	IdentifyNightGreen = IdentifyTypeEnum{
-		Key:   "nightGreen",
+		Key:  "NIGHT_GREEN",
 		Desc: "夜间绿电",
-		Type:  "",
+		Type: "",
 	}
 	IdentifyExchangePower = IdentifyTypeEnum{
-		Key:   "exchangePower",
+		Key:  "EXCHANGE_POWER",
 		Desc: "交换功率平滑",
-		Type:  "Line",
+		Type: "Line",
 	}
 	IdentifyTransformerNotOver = IdentifyTypeEnum{
-		Key:   "transformerNotOver",
+		Key:  "TRANSFORMER_NOT_OVER",
 		Desc: "配变不重过载",
-		Type:  "Courts",
+		Type: "Courts",
 	}
 	IdentifyEnergyConsumption = IdentifyTypeEnum{
-		Key:   "energyConsumption",
+		Key:  "ENERGY_CONSUMPTION",
 		Desc: "新能源消纳",
-		Type:  "Courts",
+		Type: "Courts",
 	}
 	IdentifyEconomicObjectives = IdentifyTypeEnum{
-		Key:   "economicObjectives",
+		Key:  "ECONOMIC_OBJECTIVES",
 		Desc: "经济性目标",
-		Type:  "Mini_Network",
+		Type: "Mini_Network",
 	}
 )
 
 var identifyTypeEnums = map[string]IdentifyTypeEnum{
-	"voltageQualified":   IdentifyVoltageQualified,
-	"LineNotOverload":    IdentifyLineNotOverload,
-	"greenPowerSupply":   IdentifyGreenPowerSupply,
-	"nightGreen":         IdentifyNightGreen,
-	"exchangePower":      IdentifyExchangePower,
-	"transformerNotOver": IdentifyTransformerNotOver,
-	"energyConsumption":  IdentifyEnergyConsumption,
-	"economicObjectives": IdentifyEconomicObjectives,
 	// 数据库下划线格式兼容
-	"VOLTAGE_QUALIFIED":   IdentifyVoltageQualified,
-	"LINE_NOT_OVERLOAD":   IdentifyLineNotOverload,
-	"GREEN_POWER_SUPPLY":  IdentifyGreenPowerSupply,
-	"NIGHT_GREEN":         IdentifyNightGreen,
-	"EXCHANGE_POWER":      IdentifyExchangePower,
+	"VOLTAGE_QUALIFIED":    IdentifyVoltageQualified,
+	"LINE_NOT_OVERLOAD":    IdentifyLineNotOverload,
+	"GREEN_POWER_SUPPLY":   IdentifyGreenPowerSupply,
+	"NIGHT_GREEN":          IdentifyNightGreen,
+	"EXCHANGE_POWER":       IdentifyExchangePower,
 	"TRANSFORMER_NOT_OVER": IdentifyTransformerNotOver,
-	"ENERGY_CONSUMPTION":  IdentifyEnergyConsumption,
-	"ECONOMIC_OBJECTIVES": IdentifyEconomicObjectives,
+	"ENERGY_CONSUMPTION":   IdentifyEnergyConsumption,
+	"ECONOMIC_OBJECTIVES":  IdentifyEconomicObjectives,
 }
 
 func (i *IdentifyTypeEnum) UnmarshalJSON(data []byte) error {
@@ -168,6 +154,9 @@ func (i *IdentifyTypeEnum) Scan(value interface{}) error {
 	if !ok {
 		return fmt.Errorf("无法扫描 IdentifyTypeEnum: %v", value)
 	}
+	if key == "" {
+		return nil
+	}
 	if enum, exists := identifyTypeEnums[key]; exists {
 		*i = enum
 		return nil
@@ -182,24 +171,22 @@ func (i IdentifyTypeEnum) Value() (driver.Value, error) {
 // ==================== AllotTypeEnum 分配方式枚举 ====================
 
 type AllotTypeEnum struct {
-	Key   string `json:"key"`
+	Key  string `json:"key"`
 	Desc string `json:"value"`
 }
 
 var (
 	AllotAdjustAllot = AllotTypeEnum{
-		Key:   "AdjustAllot",
+		Key:  "ADJUST_ALLOT",
 		Desc: "按可调能力分配",
 	}
 	AllotAdjustMean = AllotTypeEnum{
-		Key:   "AdjustMean",
+		Key:  "ADJUST_MEAN",
 		Desc: "按可调能力轮控",
 	}
 )
 
 var allotTypeEnums = map[string]AllotTypeEnum{
-	"AdjustAllot": AllotAdjustAllot,
-	"AdjustMean":  AllotAdjustMean,
 	// 数据库下划线格式兼容
 	"ADJUST_ALLOT": AllotAdjustAllot,
 	"ADJUST_MEAN":  AllotAdjustMean,
@@ -229,6 +216,9 @@ func (a *AllotTypeEnum) Scan(value interface{}) error {
 	if !ok {
 		return fmt.Errorf("无法扫描 AllotTypeEnum: %v", value)
 	}
+	if key == "" {
+		return nil
+	}
 	if enum, exists := allotTypeEnums[key]; exists {
 		*a = enum
 		return nil
@@ -254,14 +244,7 @@ var (
 	PriorityFour  = PriorityTypeEnum{Name: "优先级(4)", Code: 4}
 )
 
-var priorityTypeEnums = map[int]PriorityTypeEnum{
-	1: PriorityOne,
-	2: PriorityTwo,
-	3: PriorityThree,
-	4: PriorityFour,
-}
-
-// 字符串到枚举的映射（用于数据库字符串格式）
+// 字符串到枚举的映射（用于 JSON 和数据库字符串格式）
 var priorityTypeEnumsByString = map[string]PriorityTypeEnum{
 	"ONE":   PriorityOne,
 	"TWO":   PriorityTwo,
@@ -269,43 +252,42 @@ var priorityTypeEnumsByString = map[string]PriorityTypeEnum{
 	"FOUR":  PriorityFour,
 }
 
+// 枚举到字符串的映射（用于序列化和数据库存储）
+var priorityTypeEnumToString = map[PriorityTypeEnum]string{
+	PriorityOne:   "ONE",
+	PriorityTwo:   "TWO",
+	PriorityThree: "THREE",
+	PriorityFour:  "FOUR",
+}
+
 func (p *PriorityTypeEnum) UnmarshalJSON(data []byte) error {
-	var code int
-	if err := json.Unmarshal(data, &code); err != nil {
+	var name string
+	if err := json.Unmarshal(data, &name); err != nil {
 		return err
 	}
-	if enum, exists := priorityTypeEnums[code]; exists {
+	if enum, exists := priorityTypeEnumsByString[name]; exists {
 		*p = enum
 		return nil
 	}
-	return fmt.Errorf("无效的 PriorityTypeEnum code: %d", code)
+	return fmt.Errorf("无效的 PriorityTypeEnum: %s", name)
 }
 
 func (p PriorityTypeEnum) MarshalJSON() ([]byte, error) {
-	return json.Marshal(p.Code)
+	if str, exists := priorityTypeEnumToString[p]; exists {
+		return json.Marshal(str)
+	}
+	return json.Marshal("")
 }
 
 func (p *PriorityTypeEnum) Scan(value interface{}) error {
 	if value == nil {
 		return nil
 	}
-	var code int
 	switch v := value.(type) {
-	case int64:
-		code = int(v)
-		if enum, exists := priorityTypeEnums[code]; exists {
-			*p = enum
-			return nil
-		}
-		return fmt.Errorf("无效的 PriorityTypeEnum code: %d", code)
-	case int:
-		code = v
-		if enum, exists := priorityTypeEnums[code]; exists {
-			*p = enum
-			return nil
-		}
-		return fmt.Errorf("无效的 PriorityTypeEnum code: %d", code)
 	case string:
+		if v == "" {
+			return nil
+		}
 		if enum, exists := priorityTypeEnumsByString[v]; exists {
 			*p = enum
 			return nil
@@ -317,7 +299,10 @@ func (p *PriorityTypeEnum) Scan(value interface{}) error {
 }
 
 func (p PriorityTypeEnum) Value() (driver.Value, error) {
-	return int64(p.Code), nil
+	if str, exists := priorityTypeEnumToString[p]; exists {
+		return str, nil
+	}
+	return nil, nil
 }
 
 // ==================== ConditionTypeEnum 边界条件枚举 ====================
@@ -326,11 +311,11 @@ func (p PriorityTypeEnum) Value() (driver.Value, error) {
 type ConditionTypeEnum string
 
 const (
-	ConditionGE   ConditionTypeEnum = "GE"     // 大于 >
-	ConditionLE   ConditionTypeEnum = "LE"     // 小于 <
-	ConditionGEEQ ConditionTypeEnum = "GE_EQ"  // 大于等于 >=
-	ConditionLEEQ ConditionTypeEnum = "LE_EQ"  // 小于等于 <=
-	ConditionEQ   ConditionTypeEnum = "EQ"     // 等于 ==
+	ConditionGE   ConditionTypeEnum = "GE"    // 大于 >
+	ConditionLE   ConditionTypeEnum = "LE"    // 小于 <
+	ConditionGEEQ ConditionTypeEnum = "GE_EQ" // 大于等于 >=
+	ConditionLEEQ ConditionTypeEnum = "LE_EQ" // 小于等于 <=
+	ConditionEQ   ConditionTypeEnum = "EQ"    // 等于 ==
 )
 
 // ConditionTypeEnumSymbolMap 枚举值到数学符号的映射
@@ -394,10 +379,10 @@ func (c *ConditionTypeEnum) Symbol() string {
 type BreakerStatusTypeEnum string
 
 const (
-	StatusOverVol    BreakerStatusTypeEnum = "OVER_VOL"
-	StatusOverCur    BreakerStatusTypeEnum = "OVER_CURRENT"
-	StatusLowVol     BreakerStatusTypeEnum = "LOW_VOL"
-	StatusNormal     BreakerStatusTypeEnum = "NORMAL"
+	StatusOverVol BreakerStatusTypeEnum = "OVER_VOL"
+	StatusOverCur BreakerStatusTypeEnum = "OVER_CURRENT"
+	StatusLowVol  BreakerStatusTypeEnum = "LOW_VOL"
+	StatusNormal  BreakerStatusTypeEnum = "NORMAL"
 )
 
 // ==================== StatusTypeEnum 启用状态枚举 ====================
@@ -418,8 +403,8 @@ var StatusTypeEnumNameMap = map[StatusTypeEnum]string{
 
 // StatusTypeEnumValueMap 中文名称到枚举值的映射（用于 JSON 反序列化）
 var StatusTypeEnumValueMap = map[string]StatusTypeEnum{
-	"投入": StatusRun,
-	"退出": StatusStop,
+	"投入":   StatusRun,
+	"退出":   StatusStop,
 	"RUN":  StatusRun,
 	"STOP": StatusStop,
 }
@@ -700,7 +685,7 @@ func (e EquipmentTypeEnum) Value() (driver.Value, error) {
 type AssessTypeEnum string
 
 const (
-	AssessActive  AssessTypeEnum = "ACTIVE"  // 有功控制
+	AssessActive   AssessTypeEnum = "ACTIVE"   // 有功控制
 	AssessReactive AssessTypeEnum = "REACTIVE" // 无功控制
 )
 
@@ -756,10 +741,10 @@ const (
 )
 
 var controlStatusEnums = map[string]ControlStatusEnum{
-	"SUCCESS":   ControlStatusSuccess,
-	"FAIL":      ControlStatusFail,
-	"RUN":       ControlStatusRun,
-	"TIME_OUT":  ControlStatusTimeOut,
+	"SUCCESS":  ControlStatusSuccess,
+	"FAIL":     ControlStatusFail,
+	"RUN":      ControlStatusRun,
+	"TIME_OUT": ControlStatusTimeOut,
 }
 
 func (c *ControlStatusEnum) UnmarshalJSON(data []byte) error {

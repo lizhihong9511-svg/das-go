@@ -18,31 +18,31 @@ type FaultMonitorRespDTO struct {
 	// 当前故障阶段
 	FaultStage []string `json:"faultStage"`
 	// 故障发生
-	FaultOccur *ItemDTO `json:"faultOccur"`
+	FaultOccur *FaultMonitorItemDTO `json:"faultOccur"`
 	// 区间判定
-	FaultJudge *ItemDTO `json:"faultJudge"`
+	FaultJudge *FaultMonitorItemDTO `json:"faultJudge"`
 	// 故障隔离
-	Isolation *ItemDTO `json:"isolation"`
+	Isolation *FaultMonitorItemDTO `json:"isolation"`
 	// 负荷转供
-	LoadShift *ItemDTO `json:"loadShift"`
+	LoadShift *FaultMonitorItemDTO `json:"loadShift"`
 	// 故障恢复
-	FaultRecovery *ItemDTO `json:"faultRecovery"`
+	FaultRecovery *FaultMonitorItemDTO `json:"faultRecovery"`
 	// 独立供电
-	IndependentPowerSupplyList *ItemDTO `json:"independentPowerSupplyList"`
+	IndependentPowerSupplyList *FaultMonitorItemDTO `json:"independentPowerSupplyList"`
 }
 
-// ItemDTO 子项
-type ItemDTO struct {
+// FaultMonitorItemDTO 子项
+type FaultMonitorItemDTO struct {
 	// 时间
 	Time string `json:"time"`
 	// 描述
 	Desc string `json:"desc"`
 	// 设备ID
-	Id string `json:"id"`
+	ID string `json:"id"`
 	// 目标状态
 	Status int `json:"status"`
 	// 执行状态
 	OperateResult enums.OperateResultEnum `json:"operateResult"`
 	// 子节点
-	Children []*ItemDTO `json:"children"`
+	Children []*FaultMonitorItemDTO `json:"children"`
 }

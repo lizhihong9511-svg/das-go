@@ -260,3 +260,26 @@ type ImportEquipmentDTO struct {
 	SubregionId  string                       `json:"subregionId" form:"subregionId"`   // 子区域id
 	EquipmentMap map[string]map[string]string `json:"equipmentMap" form:"equipmentMap"` // 设备数据
 }
+
+type RadioAreaAsset struct {
+	Index                        string   `json:"index" form:"index"`                                                   // 序号
+	ParentIndex                  string   `json:"parentIndex" form:"parentIndex"`                                       // 拓扑上级序列号
+	PowerTransformMrid           string   `json:"powerTransformMrid" form:"powerTransformMrid"`                         // 主站系统变压器MRID
+	PowerTransformName           string   `json:"powerTransformName" form:"powerTransformName"`                         // 主站系统变压器名称
+	EquipmentMrid                string   `json:"equipmentMrid" form:"equipmentMrid"`                                   // 主站系统设备MRID
+	Name                         string   `json:"name" form:"name"`                                                     // 主站系统设备名称
+	ElectricityUserType          string   `json:"electricityUserType" form:"electricityUserType"`                       // 用户类型
+	ElectricityUserMRID          string   `json:"electricityUserMRID" form:"electricityUserMRID"`                       // 用电用户MRID
+	ElectricityUserName          string   `json:"electricityUserName" form:"electricityUserName"`                       // 用电用户名称
+	ElectricityUserTypeAliasName string   `json:"electricityUserTypeAliasName" form:"electricityUserTypeAliasName"`     // 用户类型别名
+	EquipmentType                string   `json:"equipmentType" form:"equipmentType"`                                   // 设备类型
+	EquipmentTypeAliasName       string   `json:"equipmentTypeAliasName" form:"equipmentTypeAliasName"`                 // 设备类型别名
+	Sn                           string   `json:"sn" form:"sn"`                                                         // SN号
+	SolarPowerInstallCapacity    *float64 `json:"solarPowerInstallCapacity,omitempty" form:"solarPowerInstallCapacity"` // 光伏装机容量(kW)
+	SolarPowerRunCapacity        *float64 `json:"solarPowerRunCapacity,omitempty" form:"solarPowerRunCapacity"`         // 光伏运行容量(kW)
+	Manufacturer                 string   `json:"manufacturer" form:"manufacturer"`                                     // 厂家
+	DeviceModel                  string   `json:"deviceModel" form:"deviceModel"`                                       // 型号
+	ChargingGunType              *int     `json:"chargingGunType,omitempty" form:"chargingGunType"`                     // 充电枪类型
+	CommissioningTime            string   `json:"commissioningTime" form:"commissioningTime"`                           // 投运时间
+	RatedPower                   *float64 `json:"ratedPower,omitempty" form:"ratedPower"`                               // 设备额定功率
+}

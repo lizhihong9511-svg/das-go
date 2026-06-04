@@ -42,7 +42,7 @@ func WriteYfkResponse(c *gin.Context, err error, data interface{}, opts ...YfkOp
 			resp.Success = false
 			resp.Code = 500
 			resp.Msg = e.GetErrMessage()
-			c.JSON(http.StatusInternalServerError, resp)
+			c.JSON(http.StatusOK, resp)
 			return
 		}
 		coder := errors.ParseCoder(err)

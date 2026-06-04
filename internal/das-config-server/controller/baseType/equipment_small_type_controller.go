@@ -96,7 +96,7 @@ func (ctrl equipmentSmallTypeController) Update(context *gin.Context) {
 func (ctrl equipmentSmallTypeController) Delete(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), false)
 		return
 	}
 	res, err := ctrl.equipmentSmallTypeService.Delete(context, mrid)
@@ -159,7 +159,7 @@ func (ctrl equipmentSmallTypeController) List(context *gin.Context) {
 func (ctrl equipmentSmallTypeController) QueryModelByid(context *gin.Context) {
 	id := context.Query("id")
 	if id == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "参数错误"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
 		return
 	}
 	res, err := ctrl.equipmentSmallTypeService.QueryModelByid(context, id)
@@ -268,7 +268,7 @@ func (ctrl equipmentSmallTypeController) Page(context *gin.Context) {
 func (ctrl equipmentSmallTypeController) IsUsedOfSmallType(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, nil, false)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), false)
 		return
 	}
 	res, err := ctrl.equipmentSmallTypeService.IsUsedOfSmallType(context, mrid)

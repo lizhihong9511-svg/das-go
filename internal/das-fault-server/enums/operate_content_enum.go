@@ -1,22 +1,25 @@
 package enums
 
 /**
- * @author yangdingming
- * @description 开关开合类枚举
+ * @author wangshuo1
+ * @time 2026/5/21 13:51
+ * @desc 开关开合类枚举
+ * @version 1.0
  */
 
-// OperateContentEnum 开关操作内容枚举
-type OperateContentEnum int
+// OperateContentEnum 开关开合类枚举
+type OperateContentEnum string
 
+// 枚举定义
 const (
-	OperateContentOpen     OperateContentEnum = 0 // 分闸
-	OperateContentClose    OperateContentEnum = 1 // 合闸
-	OperateContentShut     OperateContentEnum = 2 // 闭锁
-	OperateContentFaultPro OperateContentEnum = 3 // 过流动作
+	OperateContentOpen     OperateContentEnum = "OPEN"      // 分闸
+	OperateContentClose    OperateContentEnum = "CLOSE"     // 合闸
+	OperateContentShut     OperateContentEnum = "SHUT"      // 闭锁
+	OperateContentFaultPro OperateContentEnum = "FAULT_PRO" // 过流动作
 )
 
-// String 获取中文描述
-func (e OperateContentEnum) String() string {
+// Desc 获取描述
+func (e OperateContentEnum) Desc() string {
 	switch e {
 	case OperateContentOpen:
 		return "分闸"
@@ -27,16 +30,41 @@ func (e OperateContentEnum) String() string {
 	case OperateContentFaultPro:
 		return "过流动作"
 	default:
-		return "未知操作"
+		return "未知"
 	}
 }
 
-// Value 获取枚举整数值
 func (e OperateContentEnum) Value() int {
-	return int(e)
+	switch e {
+	case OperateContentOpen:
+		return 0
+	case OperateContentClose:
+		return 1
+	case OperateContentShut:
+		return 2
+	case OperateContentFaultPro:
+		return 3
+	default:
+		return -1
+	}
 }
 
-// Desc 获取中文描述（与String一致）
-func (e OperateContentEnum) Desc() string {
-	return e.String()
+func (e OperateContentEnum) StringToValue() int {
+	switch e {
+	case "OPEN":
+		return 0
+	case "CLOSE":
+		return 1
+	case "SHUT":
+		return 2
+	case "FAULT_PRO":
+		return 3
+	default:
+		return -1
+	}
+}
+
+// String 实现 Stringer 接口，返回枚举值字符串
+func (e OperateContentEnum) String() string {
+	return string(e)
 }

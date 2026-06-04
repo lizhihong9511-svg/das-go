@@ -3,6 +3,7 @@ package alarm_task
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
@@ -27,7 +28,10 @@ func NewRadioAreaErrorSyncJob(service srv_interface.RadioAreaErrorService, redis
 
 // Run 执行任务（实现cron.Job接口）
 func (j *RadioAreaErrorSyncJob) Run() {
-	ctx := context.Background()
+	// 设置 60 秒超时（调试场景下避免断点调试导致超时）
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel() // 确保资源释放
+
 	log.Info("开始执行台区错误信息同步任务")
 
 	keyHis := "hb:device_warn_list"
@@ -59,7 +63,7 @@ func (j *RadioAreaErrorSyncJob) Run() {
 		return
 	}
 
-	success, err := j.service.SaveOrUpdateBatch(nil, zoneAreaErrors)
+	success, err := j.service.SaveOrUpdateBatch(ctx, zoneAreaErrors)
 	if err != nil || !success {
 		log.Errorf("批量保存台区错误信息失败: %v", err)
 		return

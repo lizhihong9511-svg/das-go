@@ -2,13 +2,14 @@ package yfkclient
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"time"
+
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/spf13/viper"
-	"io"
-	"net/http"
-	"time"
 )
 
 type baseClient struct {
@@ -35,11 +36,7 @@ type yfkHTTPClient struct {
 	*baseClient
 }
 
-func (c *yfkHTTPClient) BaseFeederService() httpclient.BaseFeederService {
-	return newBaseFeeder(c.baseClient)
-}
-
-func NewYfkHttpClient() httpclient.YfkHttpClient {
+func NewYfkHttpClient() *yfkHTTPClient {
 	return &yfkHTTPClient{
 		baseClient: newBaseClient(),
 	}
@@ -66,8 +63,12 @@ func (c *yfkHTTPClient) BaseEquipmentTypeService() httpclient.BaseEquipmentTypeS
 	return newBaseEquipmentType(c.baseClient)
 }
 
-func (c *yfkHTTPClient) BaseRadioAreaService() httpclient.BaseRadioAreaService {
+func (c *yfkHTTPClient) BaseRadioAreaService() httpclient.BaseRadioAreaClient {
 	return newBaseRadioArea(c.baseClient)
+}
+
+func (c *yfkHTTPClient) BaseFeederService() httpclient.BaseFeederService {
+	return newBaseFeeder(c.baseClient)
 }
 
 // yfkResponse 通用响应结构体

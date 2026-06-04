@@ -42,6 +42,11 @@ type StorageTask struct {
 	cronScheduler *cron.Cron
 	mu            sync.Mutex
 	config        *options.StorageTaskConfig
+
+	// 防止不同周期(1分/5分)的同一类任务互相踩踏的排队锁
+	ycMu      sync.Mutex // YC 任务互斥锁
+	calcMu    sync.Mutex // CALC 任务互斥锁
+	staticsMu sync.Mutex // STATISTICS 任务互斥锁
 }
 
 // NewStorageTask 创建 StorageTask 实例
@@ -118,42 +123,57 @@ func (s *StorageTask) initTask(ctx context.Context) {
 		}
 
 		s.cronScheduler.AddFunc(cronExpr, func() {
-			// 共享 10 分钟超时 Context
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			defer cancel()
 
-			// 并行执行三类数据存储任务
 			var wg sync.WaitGroup
 
-			// YC 任务
+			log.Infof("[定时任务] 开始执行 saveTime=%s", saveTimeStr)
+
+			// ================= YC 任务 (遥测) =================
 			if len(ycListCopy) > 0 {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
+
+					// 拿锁进房，拿不到就在门外排队，绝不给数据库添乱
+					s.ycMu.Lock()
+					defer s.ycMu.Unlock()
+
 					s.doTask(ctx, ycListCopy, mrid_type_enum.YC.GetCode(), saveTimeStr)
 				}()
 			}
 
-			// CALC 任务
+			// ================= CALC 任务 (计算) =================
 			if len(calcListCopy) > 0 {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
+
+					s.calcMu.Lock()
+					defer s.calcMu.Unlock()
+
 					s.doTask(ctx, calcListCopy, mrid_type_enum.LOGICAL_COMPUTE.GetCode(), saveTimeStr)
 				}()
 			}
 
-			// TJ 任务
+			// ================= TJ 任务 (统计) =================
 			if len(staticsListCopy) > 0 {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
+
+					s.staticsMu.Lock()
+					defer s.staticsMu.Unlock()
+
 					s.doTask(ctx, staticsListCopy, mrid_type_enum.TJ.GetCode(), saveTimeStr)
 				}()
 			}
 
-			// 等待所有任务完成
+			// 等待三类任务全部完成
 			wg.Wait()
+
+			log.Infof("[定时任务] 执行完成 saveTime=%s", saveTimeStr)
 		})
 	}
 
@@ -228,15 +248,15 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	// ========================================
 	// 压力测试配置（测试完成后改为 0 即可关闭）
 	// ========================================
-	pressureTestMultiplier := 80                                             // 数据放大倍数（0=关闭，10=10倍压力）
-	pressureTestTableName := s.getTableNameFromCache(time.Now().UnixMilli()) // 压力测试表名（动态获取）
-	// ========================================
-
-	// 如果开启了压力测试
-	if pressureTestMultiplier > 0 {
-		s.runPressureTest(ctx, cfgList, code, saveTime, pressureTestMultiplier, pressureTestTableName)
-		return // 压力测试完成，直接返回，不执行正常逻辑
-	}
+	//pressureTestMultiplier := 80                                             // 数据放大倍数（0=关闭，10=10倍压力）
+	//pressureTestTableName := s.getTableNameFromCache(time.Now().UnixMilli()) // 压力测试表名（动态获取）
+	//// ========================================
+	//
+	//// 如果开启了压力测试
+	//if pressureTestMultiplier > 0 {
+	//	s.runPressureTest(ctx, cfgList, code, saveTime, pressureTestMultiplier, pressureTestTableName)
+	//	return // 压力测试完成，直接返回，不执行正常逻辑
+	//}
 	// ========================================
 	// 压力测试配置（测试完成后改为 0 即可关闭）
 	// ========================================
@@ -262,8 +282,8 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 
 	// 从缓存获取表名（只查一次）
 	// TODO: 测试用，写死表名
-	tableName := "record_20260529"
-	// tableName := s.getTableNameFromCache(baseTimeStamp)
+	//tableName := "record_20260529"
+	tableName := s.getTableNameFromCache(baseTimeStamp)
 	if tableName == "" {
 		log.Errorf("未找到对应的分表 reportTime=%d", baseTimeStamp)
 		return

@@ -8,7 +8,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 )
@@ -28,8 +27,8 @@ func InstallRegionRouter(router *gin.Engine) {
 	g := router.Group("/config/base/region")
 	regionCtrl := newRegionController(service.NewService().RegionService())
 	g.POST("/add", regionCtrl.Add)
-	g.POST("/update", regionCtrl.Update)
-	g.GET("/delete", regionCtrl.Delete)
+	g.PATCH("/update", regionCtrl.Update)
+	g.DELETE("/delete", regionCtrl.Delete)
 	g.POST("/batchDelete", regionCtrl.BatchDelete)
 	g.GET("/list", regionCtrl.List)
 	g.GET("/page", regionCtrl.Page)
@@ -46,17 +45,17 @@ func InstallRegionRouter(router *gin.Engine) {
 // @Success      200 {object} "新增成功"
 // @Router       /config/base/region/add [post]
 func (ctrl RegionController) Add(context *gin.Context) {
-	var region tbaseregion.TBaseRegion
-	if err := context.ShouldBindBodyWithJSON(&region); err != nil {
-		core.WriteResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+	var regionEntity tbaseregion.TBaseRegion
+	if err := context.ShouldBindBodyWithJSON(&regionEntity); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.regionService.Add(context, &region)
+	res, err := ctrl.regionService.Add(context, &regionEntity)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	core.WriteResponse(context, err, res)
+	response.WriteYfkResponse(context, err, res)
 }
 
 // Update godoc
@@ -67,19 +66,19 @@ func (ctrl RegionController) Add(context *gin.Context) {
 // @Produce      json
 // @Param        request body tbaseregion.TBaseRegion true "区域类"
 // @Success      200 {object} "更新成功"
-// @Router       /config/base/region/update [post]
+// @Router       /config/base/region/update [patch]
 func (ctrl RegionController) Update(context *gin.Context) {
-	var region tbaseregion.TBaseRegion
-	if err := context.ShouldBindBodyWithJSON(&region); err != nil {
-		core.WriteResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+	var regionEntity tbaseregion.TBaseRegion
+	if err := context.ShouldBindBodyWithJSON(&regionEntity); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.regionService.Update(context, &region)
+	res, err := ctrl.regionService.Update(context, &regionEntity)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	core.WriteResponse(context, err, res)
+	response.WriteYfkResponse(context, err, res)
 }
 
 // Delete godoc
@@ -90,19 +89,19 @@ func (ctrl RegionController) Update(context *gin.Context) {
 // @Produce      json
 // @Param        mrid query string true "查询条件"
 // @Success      200 {object} "删除成功"
-// @Router       /config/base/region/delete [get]
+// @Router       /config/base/region/delete [delete]
 func (ctrl RegionController) Delete(context *gin.Context) {
-	mrid := context.Query("mrid")
-	if mrid == "" {
-		core.WriteResponse(context, errors.WithCode(code.ErrValidation, "mrid不能为空"), nil)
+	id := context.Query("id")
+	if id == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid不能为空"), nil)
 		return
 	}
-	res, err := ctrl.regionService.Delete(context, mrid)
+	res, err := ctrl.regionService.Delete(context, id)
 	if err != nil {
-		core.WriteResponse(context, errors.WithCode(code.ErrDatabase, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrDatabase, err.Error()), nil)
 		return
 	}
-	core.WriteResponse(context, err, res)
+	response.WriteYfkResponse(context, err, res)
 }
 
 // BatchDelete godoc
@@ -117,20 +116,20 @@ func (ctrl RegionController) Delete(context *gin.Context) {
 func (ctrl RegionController) BatchDelete(context *gin.Context) {
 	var batchDeleteMridsDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&batchDeleteMridsDTO); err != nil {
-		core.WriteResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 	mrids := batchDeleteMridsDTO.Mrids
 	if mrids == "" {
-		core.WriteResponse(context, errors.WithCode(code.ErrValidation, "入参不能为空"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "入参不能为空"), nil)
 		return
 	}
 	res, err := ctrl.regionService.BatchDelete(context, mrids)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	core.WriteResponse(context, nil, res)
+	response.WriteYfkResponse(context, nil, res)
 }
 
 // List godoc
@@ -148,10 +147,10 @@ func (ctrl RegionController) List(context *gin.Context) {
 	aliasName := context.Query("aliasName")
 	res, err := ctrl.regionService.List(context, name, aliasName)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	core.WriteResponse(context, nil, res)
+	response.WriteYfkResponse(context, nil, res)
 }
 
 // Page godoc
@@ -170,12 +169,12 @@ func (ctrl RegionController) Page(context *gin.Context) {
 	var regionQueryDTO region.RegionPageQueryDTO
 	err := context.ShouldBindQuery(&regionQueryDTO)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
 	res, total, err := ctrl.regionService.Page(context, regionQueryDTO)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
 	response.WriteYfkResponse(context, nil, res, response.WithYfkResponsePage(int(*regionQueryDTO.Rows), int(total)))
@@ -193,13 +192,13 @@ func (ctrl RegionController) Page(context *gin.Context) {
 func (ctrl RegionController) ListRegion(context *gin.Context) {
 	var regionQueryDTO region.RegionPageQueryDTO
 	if err := context.ShouldBindBodyWithJSON(&regionQueryDTO); err != nil {
-		core.WriteResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 	res, err := ctrl.regionService.ListRegion(context, regionQueryDTO)
 	if err != nil {
-		core.WriteResponse(context, err, res)
+		response.WriteYfkResponse(context, err, res)
 		return
 	}
-	core.WriteResponse(context, nil, res)
+	response.WriteYfkResponse(context, nil, res)
 }

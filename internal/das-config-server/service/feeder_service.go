@@ -3,6 +3,7 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -11,13 +12,31 @@ import (
 )
 
 type feederService struct {
-	repo store.FeederRepository
+	repo    store.FeederRepository
+	xmlUtil common.XmlModelUtil
 }
 
-func newFeederService(srv srv_interface.Service) *feederService {
+func newFeederService(srv srv_interface.Service) srv_interface.FeederService {
 	return &feederService{
-		repo: srv.Store().FeederRepository(),
+		repo:    srv.Store().FeederRepository(),
+		xmlUtil: common.XmlModelUtil{},
 	}
+}
+
+func (s *feederService) GetBaseFeederCase(c *gin.Context, mrid string) (common.XmlTypeDto, error) {
+	res, _ := s.GetFeeder(c, mrid)
+	if res == nil {
+		return common.XmlTypeDto{}, nil
+	}
+	if res.ObjectCase != "" {
+		xmlTypeDto := common.XmlTypeDto{}
+		err := s.xmlUtil.ParseXMLToModel(res.ObjectCase, &xmlTypeDto)
+		if err != nil {
+			return common.XmlTypeDto{}, err
+		}
+		return xmlTypeDto, nil
+	}
+	return common.XmlTypeDto{}, nil
 }
 
 func (s *feederService) Add(context *gin.Context, i *tbasefeeder.TBaseFeeder) (bool, error) {

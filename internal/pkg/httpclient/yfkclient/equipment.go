@@ -86,3 +86,9 @@ func (c *equipment) ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType 
 	// 对应 Java: EquipmentDubbo.listLedgerCaseByEquipmentMrid(equipmentMrid, psrType)
 	return nil, errors.New("TODO: ListLedgerCaseByEquipmentMrid 需要实现对应的 HTTP 调用")
 }
+
+func (c *equipment) ListVo(mrid string) (*api.EquipmentPageVO, error) {
+	// TODO: 调用 yfk-config-server 的 HTTP 接口
+	// 对应 Java: EquipmentDubbo.listVo(mrid)
+	return nil, errors.New("TODO: ListVo 需要实现对应的 HTTP 调用")
+}

@@ -4,11 +4,10 @@ const TableNameTFrequentAlarm = "t_frequent_alarm"
 
 const (
 	ColId                   = "id"
-	ColRuleId               = "rule_id"
 	ColSubstationId         = "substation_id"
-	ColSubstationName       = "substation_name"
+	ColSubstationName       = "substation_name" // 非数据库字段，仅用于查询返回
 	ColLineId               = "line_id"
-	ColLineName             = "line_name"
+	ColLineName             = "line_name" // 非数据库字段，仅用于查询返回
 	ColEquipmentId          = "equipment_id"
 	ColEquipmentName        = "equipment_name"
 	ColRegionMrid           = "region_mrid"
@@ -22,24 +21,21 @@ const (
 	ColJitterCountLimit     = "jitter_count_limit"
 	ColJitterStartTime      = "jitter_start_time"
 	ColJitterLastUpdateTime = "jitter_last_update_time"
-	ColAlarmReasonDeduction = "alarm_reason_deduction"
 )
 
 // TFrequentAlarm mapped from table <t_frequent_alarm>
 type TFrequentAlarm struct {
 	// 记录编号
 	// Required: true
-	Id int64 `gorm:"column:id;primaryKey;autoIncrement:true;comment:记录编号" json:"id" valid:"id"`
-	// 规则id
-	RuleId string `gorm:"column:rule_id;comment:规则id" json:"ruleId" valid:"ruleId"`
+	Id int64 `gorm:"column:id;primaryKey;autoIncrement:false;comment:记录编号" json:"id" valid:"id"`
 	// 变电站
 	SubstationId string `gorm:"column:substation_id;comment:变电站" json:"substationId" valid:"substationId"`
-	// 变电站名称
-	SubstationName string `gorm:"column:substation_name;comment:变电站名称" json:"substationName" valid:"substationName"`
+	// 变电站名称（非数据库字段，关联查询返回）
+	SubstationName string `gorm:"-" json:"substationName" valid:"substationName"`
 	// 配电线
 	LineId string `gorm:"column:line_id;comment:配电线" json:"lineId" valid:"lineId"`
-	// 馈线名称
-	LineName string `gorm:"column:line_name;comment:馈线名称" json:"lineName" valid:"lineName"`
+	// 馈线名称（非数据库字段，关联查询返回）
+	LineName string `gorm:"-" json:"lineName" valid:"lineName"`
 	// 设备id
 	EquipmentId string `gorm:"column:equipment_id;comment:设备id" json:"equipmentId" valid:"equipmentId"`
 	// 设备名称
@@ -66,8 +62,6 @@ type TFrequentAlarm struct {
 	JitterStartTime string `gorm:"column:jitter_start_time;comment:抖动发生开始时间" json:"jitterStartTime" valid:"jitterStartTime"`
 	// 抖动发生最近一次的时间
 	JitterLastUpdateTime string `gorm:"column:jitter_last_update_time;comment:抖动发生最近一次的时间" json:"jitterLastUpdateTime" valid:"jitterLastUpdateTime"`
-	// 一次设备故障可能
-	AlarmReasonDeduction string `gorm:"column:alarm_reason_deduction;comment:一次设备故障可能" json:"alarmReasonDeduction" valid:"alarmReasonDeduction"`
 }
 
 // TableName TFrequentAlarm's table name

@@ -1,10 +1,10 @@
 package httpclient
 
 import (
-	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
+	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 )
 
@@ -14,7 +14,7 @@ type YfkHttpClient interface {
 	SettingService() SettingService
 	QueryEquipmentService() QueryEquipmentService
 	EquipmentService() EquipmentService
-	BaseRadioAreaService() BaseRadioAreaService
+	BaseRadioAreaService() BaseRadioAreaClient
 	BaseFeederService() BaseFeederService
 }
 
@@ -27,7 +27,17 @@ type BaseEquipmentTypeService interface {
 }
 
 type QueryEquipmentService interface {
+	ListSwitch(params *api.SwitchQueryVO) ([]*api.SwitchEquipmentVO, error)
+	GetListByTypes(params *api.GetListByTypesDTO) ([]*api.BaseEquipment, error)
 	ListAllBindSecondEquipment(params *api.BindSecondFeederDTO) ([]*api.BindSecondEquipment, error)
+	GetStatisticData(stationMrid, feederMrid, radioAreaMrid string) (*api.StatisticsDataVO, error)
+	ListPointInfoByDevices(params *api.ObjectDataDTO) ([]*api.DeviceObject, error)
+	GetDtYc(stationMrid, bayMrids, equipmentMrids, types, keyword string) ([]*api.YcPageVo, error)
+	GetRangeData(stationMrid, feederMrid, radioAreaMrid string) (*api.RangeDataVO, error)
+	GetHistoryRecordVoList(mridList []string, beginTime, endTime string) ([]*api.HistoryRecordVo, error)
+	TransformerPowerLine(beginTime, endTime, lineId string) ([]*api.HistoryRecordData, error)
+	QueryEquipmentRatedCurrent(ids []string) ([]*api.EquipmentRatedCurrent, error)
+	GetRadioAreaByType(dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error)
 }
 
 // BaseElectricityUserService 用户配置服务
@@ -48,12 +58,23 @@ type EquipmentService interface {
 	QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformerDTO, error)
 	ImportEquipment(data *api.ImportEquipmentDto) error
 	ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType *string) (*api.BaseEquipmentSmalltypeDto, error)
+	ListVo(mrid string) (*api.EquipmentPageVO, error)
 }
 
 type BaseRadioAreaService interface {
 	List(req *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error)
 }
 
+// BaseRadioAreaClient 台区基础数据客户端（扩展 BaseRadioAreaService）
+type BaseRadioAreaClient interface {
+	BaseRadioAreaService
+	GetRadioAreaById(mrid string) (*tbaseradioarea.TBaseRadioArea, error)
+}
+
+// BaseFeederService 馈线基础数据服务
 type BaseFeederService interface {
+	ListByMridList(data *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
 	GetFeeder(mrid string) (*tbasefeeder.TBaseFeeder, error)
 }
+
+
