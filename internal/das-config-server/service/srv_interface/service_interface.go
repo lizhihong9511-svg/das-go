@@ -95,6 +95,7 @@ type Service interface {
 	RegionService() RegionService
 	SubregionService() SubregionService
 	FeederService() FeederService
+	GraphConfigService() GraphConfigService
 	RadioAreaService() RadioAreaService
 	CalculationService() CalculationService
 	CalculationYcAlarmService() CalculationYcAlarmService
@@ -300,6 +301,10 @@ type FeederService interface {
 	ListByMridList(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
 	TreeByFeederMrid(context *gin.Context, mrid string) ([]*subregion.BaseDataTreeNode, error)
 	GetBaseFeederCase(c *gin.Context, mrid string) (common.XmlTypeDto, error)
+}
+
+// GraphConfigService 图形配置服务接口
+type GraphConfigService interface {
 }
 
 // RadioAreaService 无线区域服务接口

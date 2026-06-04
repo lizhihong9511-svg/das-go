@@ -287,11 +287,9 @@ func (r *subregionRepository) ListSubregion(c *gin.Context, dto *subregion.Subre
 
 func (r *subregionRepository) GetSubregionByParentMrid(c *gin.Context, mrid string) ([]*subregion.SubregionVO, error) {
 	list := make([]*subregion.SubregionVO, 0)
-	query := r.db.WithContext(c).Table("t_base_subregion")
+	query := r.db.WithContext(c).Table("t_base_subregion").Where("parent_mrid != '' and parent_mrid IS NOT NULL")
 	if mrid != "" {
-		query.Where("parent_mrid = ?", mrid)
-	} else {
-		return list, nil
+		query = query.Where("parent_mrid = ?", mrid)
 	}
 	if err := query.Find(&list).Error; err != nil {
 		return nil, fmt.Errorf("查询数据失败: %w", err)
