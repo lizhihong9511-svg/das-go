@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
@@ -15,6 +16,7 @@ import (
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 )
 
 /**
@@ -24,11 +26,10 @@ import (
  * @version 1.0
  */
 
-// FaultRedisUtils 故障记录工具类
-type FaultRedisUtils struct{}
+// FaultBasicFunc 故障记录工具类
+type FaultBasicFunc struct{}
 
 // GetSingleFaultRecordTable 从Redis获取单条故障记录
-// 对应 Java static 方法
 func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient *redis.Client) *api.FaultRecordTable {
 	redisKey := constant.FA_RECORD + faultId
 
@@ -193,4 +194,28 @@ func GetNextOperationVersion(ctx context.Context, faultId string, processType en
 
 	return nextVersion, nil
 
+}
+
+// GetStrFaRecordId 根据时间戳和设备号生成故障记录ID
+// 逻辑：yyyyMMddHHmmss + : + dev
+func GetStrFaRecordId(lCurTime int64, dev string) string {
+	t := time.UnixMilli(lCurTime)
+
+	// 格式化：yyyyMMddHHmmss（
+	strDateTime := t.Format("20060102150405")
+
+	// 拼接字符串
+	var bufFaultRecordId strings.Builder
+	bufFaultRecordId.WriteString(strDateTime)
+	bufFaultRecordId.WriteString(":")
+	bufFaultRecordId.WriteString(dev)
+
+	result := bufFaultRecordId.String()
+
+	log.Info("生成故障记录ID成功",
+		zap.String("curTime", strconv.FormatInt(lCurTime, 10)),
+		zap.String("dev", dev),
+		zap.String("recordId", result))
+
+	return result
 }
