@@ -724,7 +724,7 @@ paths:
       parameters:
       - description: 台区ID
         in: query
-        name: courtsId
+        name: areaId
         required: true
         type: string
       produces:

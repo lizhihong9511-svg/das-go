@@ -108,6 +108,15 @@ scheduled-task:
   # 清除缓存 cron 表达式（默认每天02:00）
   clear-cache-cron: "0 0 2 * * *"
 
+# 模拟数据来源配置：true=从数据库读取，false=从Redis读取（默认false）
+simulation-is-db: false
+
+# 是否仅启用储能进行主动平衡（默认true）
+balance-line-only-storage-enable: true
+
+# 潮流计算服务地址
+calc-url: "localhost:5000/calc"
+
 # 主动平衡配置
 balance:
   # 电压查询表达式，默认"Ua/Uab1"
@@ -120,9 +129,9 @@ client:
   # 配网图形服务
   das-graph-server:
     http:
-      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.160:10800}
+      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.161:10800}
 
   das-config-server:
     http:
-      base-path: ${DAS_CONFIG_SERVER:http://192.168.44.148:30002}
+      base-path: ${DAS_CONFIG_SERVER:http://localhost:41123}
 

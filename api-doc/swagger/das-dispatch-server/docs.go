@@ -126,7 +126,7 @@ const docTemplate = `{
                     {
                         "type": "string",
                         "description": "台区ID",
-                        "name": "courtsId",
+                        "name": "areaId",
                         "in": "query",
                         "required": true
                     }

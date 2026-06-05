@@ -82,33 +82,33 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 		return []*equipment.SwitchEquipmentVO{}, nil
 	}
 	// 1. 收集一次设备的 parentMrid（去重）
-	parentOfOneMrids := make(map[string]struct{})
-	for _, eq := range oneEquipments {
-		if pm := eq.ParentMrid; pm != nil && *pm != "" {
-			parentOfOneMrids[*pm] = struct{}{}
-		}
-	}
+	//parentOfOneMrids := make(map[string]struct{})
+	//for _, eq := range oneEquipments {
+	//	if pm := eq.ParentMrid; pm != nil && *pm != "" {
+	//		parentOfOneMrids[*pm] = struct{}{}
+	//	}
+	//}
 
 	// 4. 查询二次设备
-	secondMap := make(map[string]*tbaseequipment.TBaseEquipment)
-	if len(parentOfOneMrids) > 0 {
-		var parentIds []string
-		for id := range parentOfOneMrids {
-			parentIds = append(parentIds, id)
-		}
-		// 提取类型ID切片
-		var typeIds = []int64{
-			20004,
-		}
-		var smallIds = []int64{
-			100018,
-		}
-		// 查询二次设备
-		seconds, _ := s.repo.ListSecondEquipment(c, parentIds, typeIds, smallIds)
-		for _, sec := range seconds {
-			secondMap[sec.Mrid] = sec
-		}
-	}
+	//secondMap := make(map[string]*tbaseequipment.TBaseEquipment)
+	//if len(parentOfOneMrids) > 0 {
+	//	var parentIds []string
+	//	for id := range parentOfOneMrids {
+	//		parentIds = append(parentIds, id)
+	//	}
+	//	// 提取类型ID切片
+	//	var typeIds = []int64{
+	//		20004,
+	//	}
+	//	var smallIds = []int64{
+	//		100018,
+	//	}
+	//	// 查询二次设备
+	//	seconds, _ := s.repo.ListSecondEquipment(c, parentIds, typeIds, smallIds)
+	//	for _, sec := range seconds {
+	//		secondMap[sec.Mrid] = sec
+	//	}
+	//}
 
 	// 5. 组装返回结果
 	var res []*equipment.SwitchEquipmentVO
@@ -121,12 +121,12 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 		}
 
 		// 6. 匹配二次设备
-		second := secondMap[*one.ParentMrid]
-		if second != nil {
-			vo.SecondMrid = second.Mrid
+		//second := secondMap[*one.ParentMrid]
+		if one.ParentMrid != nil {
+			vo.SecondMrid = *one.ParentMrid
 
 			// 从Redis获取二次设备状态
-			key := fmt.Sprintf("iot:device:active:%s", second.Mrid)
+			key := fmt.Sprintf("iot:device:active:%s", *one.ParentMrid)
 			val, _ := s.redisCli.Client.Get(c, key).Result()
 			vo.SecondActive = val == "1" // Convert string to bool
 		}

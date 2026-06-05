@@ -36,6 +36,8 @@ type IYfkAdapterService interface {
 
 	// GetControlZoneByLine 查询线路下的可控台区
 	GetControlZoneByLine(ctx context.Context, tokenId, lineId string) ([]api.ZoneInfo, error)
+	// GetZoneByLine 查询线路下的台区
+	GetZoneByLine(ctx context.Context, lineId string, subregionMrid string) ([]api.ZoneInfo, error)
 	// GetRangeData 获取调节范围数据（从Redis或实时数据服务）
 	GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error)
 
@@ -342,6 +344,30 @@ func (s *yfkAdapterService) GetControlZoneByLine(ctx context.Context, tokenId, l
 				SubregionMrid: area.SubregionMrid,
 			})
 		}
+	}
+	return res, nil
+}
+
+// GetZoneByLine 查询线路下的台区
+func (s *yfkAdapterService) GetZoneByLine(ctx context.Context, lineId, subregionMrid string) ([]api.ZoneInfo, error) {
+
+	radioAreas, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().List(&radio_area.RadioAreaQueryDTO{
+		SubregionMrid: subregionMrid,
+		FeederMrid:    lineId,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// 过滤出有储能或光伏设备的台区
+	res := make([]api.ZoneInfo, 0)
+	for _, area := range radioAreas {
+		res = append(res, api.ZoneInfo{
+			Mrid:          area.Mrid,
+			Name:          area.Name,
+			FeederMrid:    area.FeederMrid,
+			StationMrid:   area.StationMrid,
+			SubregionMrid: area.SubregionMrid,
+		})
 	}
 	return res, nil
 }

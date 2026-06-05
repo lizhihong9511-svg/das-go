@@ -34,8 +34,8 @@ func newControlAssessController(controlAssessService service.ControlAssessServic
 // @Success     200 {object} response.ApiResult "查询成功"
 // @Router      /assess/queryActivePower [get]
 func (c *ControlAssessController) GetActiveControlAssess(ctx *gin.Context) {
-	id := ctx.Query("area_id")
-	result, err := c.controlAssessService.GetActiveControlAssess(ctx, id, enums.AssessActive)
+	regionId := ctx.GetHeader("region")
+	result, err := c.controlAssessService.GetActiveControlAssess(ctx, regionId, enums.AssessActive)
 	if err != nil {
 		response.Fail(ctx, err)
 		return
@@ -53,8 +53,8 @@ func (c *ControlAssessController) GetActiveControlAssess(ctx *gin.Context) {
 // @Success     200 {object} response.ApiResult "查询成功"
 // @Router      /assess/queryReactivePower [get]
 func (c *ControlAssessController) GetReactiveControlAssess(ctx *gin.Context) {
-	id := ctx.Query("area_id")
-	result, err := c.controlAssessService.GetReactiveControlAssess(ctx, id, enums.AssessReactive)
+	regionId := ctx.GetHeader("region")
+	result, err := c.controlAssessService.GetReactiveControlAssess(ctx, regionId, enums.AssessReactive)
 	if err != nil {
 		response.Fail(ctx, err)
 		return

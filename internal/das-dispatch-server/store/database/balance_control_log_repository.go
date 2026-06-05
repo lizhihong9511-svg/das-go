@@ -20,16 +20,22 @@ func NewBalanceControlLogRepository(ds *datastore) *BalanceControlLogRepository 
 	return &BalanceControlLogRepository{db: ds.db, ds: ds}
 }
 
-func (repo *BalanceControlLogRepository) GetByAreaId(ctx context.Context, areaId string, assessType enums.AssessTypeEnum) ([]*api.BalanceControlLog, error) {
+func (repo *BalanceControlLogRepository) GetByAreaId(ctx context.Context, areaIds []string, assessType enums.AssessTypeEnum) ([]*api.BalanceControlLog, error) {
 	var logs []*api.BalanceControlLog
 	query := repo.db.WithContext(ctx)
-	if areaId != "" {
-		query = query.Where("area_id = ?", areaId)
+	if len(areaIds) > 0 {
+		query = query.Where("area_id IN ?", areaIds)
 	}
 	// 根据控制类型筛选：ACTIVE-有功控制, REACTIVE-无功控制
 	if assessType != "" {
 		query = query.Where("control_type = ?", assessType)
 	}
+	// 只查询当天的记录
+	now := time.Now()
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	tomorrowStart := todayStart.Add(24 * time.Hour)
+	query = query.Where("send_time >= ?", todayStart).Where("send_time < ?", tomorrowStart)
+
 	err := query.Find(&logs).Error
 	if err != nil {
 		return nil, err
