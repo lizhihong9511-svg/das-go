@@ -319,11 +319,7 @@ func (ctr StationController) ExcelImport(context *gin.Context) {
 	result, err := excelUtil.Import(file, reflect.TypeOf(tbasestation.TBaseStation{}))
 	if err != nil {
 		if importErr, ok := err.(*utils.ImportError); ok {
-			context.JSON(400, gin.H{
-				"code":    400,
-				"message": importErr.Error(),
-				"errors":  importErr.Errors,
-			})
+			response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, importErr.Error()), nil)
 			return
 		}
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "导入失败,文件格式错误"), nil)
