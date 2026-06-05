@@ -28,11 +28,18 @@ type FaultRecoveryRecordRepository interface {
 	ListExecuting(ctx context.Context, region string) ([]*api.FaultRecoveryRecord, error)
 	ListExecutingRecords(ctx context.Context) ([]*api.FaultRecoveryRecord, error)
 	UpdateExecutingRecordByFeederId(ctx context.Context, feederId string) error
+	// UpdateFaultAreaDesc 更新故障区域描述
+	UpdateFaultAreaDesc(ctx context.Context, faultId, faultAreaDesc, updateBy string) error
 }
 
 type FaultSimulationRecordRepository interface {
 	ListByGraphId(ctx context.Context, graphId string) ([]*api.FaultSimulationRecord, error)
 	SaveBatch(ctx context.Context, records []*api.FaultSimulationRecord) error
+}
+
+// BaseEquipmentRepository 基础设备查询
+type BaseEquipmentRepository interface {
+	GetById(ctx context.Context, mrid string) (*api.BaseEquipment, error)
 }
 
 // FaultConfigRepository 故障线路配置表

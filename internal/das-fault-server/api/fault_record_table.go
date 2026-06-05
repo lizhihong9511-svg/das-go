@@ -9,26 +9,44 @@ package api
 
 // FaultRecordTable 故障记录表实体
 type FaultRecordTable struct {
-	LoginTime         int64  `json:"logintime"`
-	ExpandIsolation   int    `json:"expandIsolation"` // 对应图片 expandIsolation
-	IsAutos           int    `json:"isautos"`
-	TripEquipmentName string `json:"tripequipname"`
-	FeederName        string `json:"feedername"`
-	StationName       string `json:"stationname"`
 	RecordID          string `json:"recordid"`
-	HappenTime        string `json:"happentime"`
-	FeederID          string `json:"feederid"`
-	Protype           string `json:"protype"`
-	TripEquipID       string `json:"tripequipid"`
-	ProtypeMax        int    `json:"protypemax"`
-	SubregionAreaMrid string `json:"subregionAreaMrid"`
-	GraphID           string `json:"graphId"` // 对应图片 graphId
-	IsFormal          string `json:"isformal"`
 	Status            int    `json:"status"`
-	StationID         string `json:"stationid"`
-	KeepClose         int    `json:"keepclose"`
+	LoginTime         int64  `json:"logintime"`
+	HappenTime        string `json:"happentime"`
 	JudgeTime         string `json:"judgetime"`
-	AreaDescribe      string `json:"areadescribe"`
+	FailoverTime      string `json:"failovertime"`
+	RecoveryTime      string `json:"recoverytime"`
+	TripEquipID       string `json:"tripequipid"`
+	TripEquipmentName string `json:"tripequipname"`
 	FeederType        int    `json:"feedertype"`
+	FaultType         int    `json:"faulttype"`
+	ProtypeMax        int    `json:"protypemax"`
+	IsCon             int    `json:"iscon"`
+	Protype           string `json:"protype"`
+	StationID         string `json:"stationid"`
+	StationName       string `json:"stationname"`
+	PowerTransferID   string `json:"powertransferid"`
+	PowerTransferName string `json:"powertransfername"`
+	FeederID          string `json:"feederid"`
+	FeederName        string `json:"feedername"`
+	BreakerID         string `json:"breakerid"`
+	BreakerName       string `json:"breakername"`
+	JudgeSu           int    `json:"judgesu"`
+	AreaDescribe      string `json:"areadescribe"`
+	AutoTransferSu    string `json:"autotransfersu"`
+	MainFailSu        int    `json:"mainfailsu"`
+	LoadFailSu        int    `json:"loadfailsu"`
+	BothFailSu        int    `json:"bothfailsu"`
+	InsFailSu         int    `json:"insfailsu"`
+	Dsptak            int    `json:"ndsptak"`
 	FareMoveArea      string `json:"faremovearea"`
+	KeepClose         int    `json:"keepclose"`
+	ZiyuSuccess       int    `json:"ziyusuccess"`
+	IsAutos           int    `json:"isautos"`
+	ZiyuTime          string `json:"ziyutime"`
+	RecoverTime       string `json:"recovertime"`
+	IsFormal          string `json:"isformal"`
+	GraphID           string `json:"graphId"`
+	SubregionAreaMrid string `json:"subregionAreaMrid"`
+	ExpandIsolation   int    `json:"expandIsolation"`
 }

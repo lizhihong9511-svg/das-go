@@ -152,6 +152,12 @@ func (c *dasGraphClient) QuerySingleNode(graphId string, propertyMap map[string]
 	return nil, errors.New("TODO: QuerySingleNode 需要实现对应的 HTTP 调用")
 }
 
+func (c *dasGraphClient) QuerySwitchesByIds(ids []string) ([]*api.SwitchDTO, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	// 对应 Java: GraphOperationService.querySwitchesByIds(ids)
+	return nil, errors.New("TODO: QuerySwitchesByIds 需要实现对应的 HTTP 调用")
+}
+
 func (c *dasGraphClient) SearchFaultAreaSwitchBySwitchId(graphId, switchId string) ([]*api.SwitchDTO, error) {
 	// TODO: 调用 das-graph-server 的 HTTP 接口
 	return nil, errors.New("TODO: SearchFaultAreaSwitchBySwitchId 需要实现对应的 HTTP 调用")

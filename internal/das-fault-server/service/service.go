@@ -125,3 +125,21 @@ func (s *Service) FaultAreaColorService() FaultAreaColorService {
 func (s *Service) FaBasicFunction() *FaBasicFunction {
 	return NewFaBasicFunction(s.redisClient, nil, s.OperationService())
 }
+
+// FaultProcessService 创建故障处理过程服务
+func (s *Service) FaultProcessService() FaultProcessService {
+	return newFaultProcessService(s.redisClient.Client)
+}
+
+// FaultSectionJudgeService 创建故障区间判断服务
+func (s *Service) FaultSectionJudgeService() FaultSectionJudgeService {
+	return newFaultSectionJudgeService(
+		s.redisClient.Client,
+		s.FaBasicFunction(),
+		s.topoClient.TopoAnalysisService(),
+		s.store.FaultRecoveryRecordRepository(),
+		s.store.BaseEquipmentRepository(),
+		s.FaultProcessService(),
+		nil, // mqttService 待对接
+	)
+}
