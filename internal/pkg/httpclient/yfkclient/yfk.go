@@ -71,6 +71,14 @@ func (c *yfkHTTPClient) BaseFeederService() httpclient.BaseFeederService {
 	return newBaseFeeder(c.baseClient)
 }
 
+func (c *yfkHTTPClient) BaseStationService() httpclient.BaseStationService {
+	return newBaseStation(c.baseClient)
+}
+
+func (c *yfkHTTPClient) RealtimeDataQueryService() httpclient.RealtimeDataQueryService {
+	return newRealtimeDataQuery(c.baseClient)
+}
+
 // yfkResponse 通用响应结构体
 type yfkResponse[T any] struct {
 	// Code 业务错误码

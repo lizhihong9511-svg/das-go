@@ -2,10 +2,12 @@ package database
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -97,4 +99,33 @@ func (r *OperationRepository) DeleteUnexecutedRecoveryOperations(ctx context.Con
 		Where("operate_result = ?", enums.OperateResultUnExecute). // 未执行枚举值
 		Where("process_type = ?", enums.ProcessTypeFaultRecovery). // 故障恢复枚举值
 		Delete(&api.Operation{}).Error
+}
+
+// SaveFaultOperation 保存故障操作票记录
+func (r *OperationRepository) SaveFaultOperation(
+	ctx context.Context,
+	faultId string,
+	deviceId string,
+	devName string,
+	actionTime time.Time,
+	operateContent enums.OperateContentEnum,
+	processType enums.ProcessTypeEnum,
+) error {
+	// 构建 Operation 对象
+	operation := &api.Operation{
+		OperationID:    strings.ReplaceAll(uuid.NewString(), "-", ""),
+		FaultID:        faultId,
+		DeviceID:       deviceId,
+		DeviceName:     devName,
+		OperateContent: operateContent,
+		OperateArea:    enums.OperateAreaFaultArea,   // 对应 FAULT_AREA
+		OperateResult:  enums.OperateResultUnExecute, // 对应 UN_EXECUTE
+		WarnMessage:    "warnMessage",
+		ProcessType:    processType,
+		BaseModel: api.BaseModel{
+			CreateTime: actionTime,
+			CreateBy:   "System"},
+	}
+	// 单条保存（GORM）
+	return r.db.WithContext(ctx).Create(operation).Error
 }

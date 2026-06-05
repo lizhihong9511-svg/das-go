@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	dataqueryapi "git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
@@ -218,4 +221,193 @@ func GetStrFaRecordId(lCurTime int64, dev string) string {
 		zap.String("recordId", result))
 
 	return result
+}
+
+// GetFaProTripMrid 获取故障相关设备保护跳闸信号的点表信息（mrid）
+func GetFaProTripMrid(ctx context.Context, tripTime int64,
+	equipmentMrid string, protectTripTime int, redisClient *redis.Client) (string, error) {
+	proTripType := ""
+
+	yxList, err := queryYxDataListById(ctx, redisClient, equipmentMrid)
+	if err != nil {
+		log.Errorf("查询设备遥信数据失败: %v", err)
+		return proTripType, err
+	}
+	log.Info("设备保护信号信息", zap.Any("yx", yxList))
+
+	// 2. 定义集合
+	var proYx []int
+	allYx := make(map[string]int)
+
+	// 最大允许时间差（毫秒）
+	maxDiffMs := int64(protectTripTime) * 1000
+
+	// 3. 遍历过滤时间窗口内的数据
+	for _, item := range yxList {
+		proTime := item.LastTime
+		timeDiff := proTime - tripTime
+
+		log.Info("信号信息",
+			zap.Any("proTime", proTime),
+			zap.Any("tripTime", tripTime),
+			zap.Any("protectTripTime", protectTripTime))
+
+		// 时间差 <= 设定时间
+		if timeDiff <= maxDiffMs {
+			proYx = append(proYx, item.Type)
+			allYx[item.Mrid] = item.Type
+		} else {
+			log.Info("时间差超过设置时间", zap.Any("item", item))
+		}
+	}
+
+	// 4. 空判断
+	if len(proYx) == 0 {
+		log.Error("未收集到保护信号", zap.Any("保护信号", proYx))
+		return proTripType, nil
+	}
+
+	// 5. 如果最小值是事故总且数量>1，则移除事故总
+	minVal := slices.Min(proYx)
+	if minVal == enums.AccidentGeneral.Value() && len(proYx) > 1 {
+		// 移除第一个事故总
+		for i, v := range proYx {
+			if v == enums.AccidentGeneral.Value() {
+				proYx = append(proYx[:i], proYx[i+1:]...)
+				break
+			}
+		}
+	}
+	// 6. 取最小值并转字符串
+	if len(proYx) > 0 {
+		proTripType = strconv.Itoa(minVal)
+	}
+
+	return proTripType, nil
+}
+
+func queryYxDataListById(ctx context.Context, rdb *redis.Client, equipmentId string) ([]*api.YxItem, error) {
+	// 拼接前缀
+	prefix := constant.YX_DATA_PREFIX_KEY + equipmentId + ":"
+	// 扫描所有key
+	keys, err := scanKeysWithPrefix(ctx, rdb, prefix)
+	if err != nil {
+		return nil, err
+	}
+
+	// 遍历key → 获取数据
+	var items []*api.YxItem
+	for _, key := range keys {
+		item, err := getYxData(ctx, rdb, key)
+		if err != nil {
+			continue
+		}
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
+func scanKeysWithPrefix(ctx context.Context, rdb *redis.Client, prefix string) ([]string, error) {
+	var keys []string
+	match := prefix + "*" // 前缀匹配
+
+	// SCAN 游标迭代
+	cursor := uint64(0)
+	for {
+		// 每次 scan 1000 条
+		scanCmd := rdb.Scan(ctx, cursor, match, 1000)
+		keysPage, nextCursor, err := scanCmd.Result()
+		if err != nil {
+			return nil, err
+		}
+
+		keys = append(keys, keysPage...)
+		cursor = nextCursor
+
+		// 游标=0 表示遍历结束
+		if cursor == 0 {
+			break
+		}
+	}
+
+	return keys, nil
+}
+
+// saveYxData 保存遥信数据到 Redis Hash + 设置180秒过期
+func saveYxData(ctx context.Context, rdb *redis.Client, key string, item *api.YxItem) error {
+	// 1. 结构体 转 map[string]string (Redis Hash 只接受字符串)
+	itemBytes, _ := json.Marshal(item)
+	var itemMap map[string]string
+	_ = json.Unmarshal(itemBytes, &itemMap)
+
+	// 2. 批量写入 Redis Hash
+	err := rdb.HSet(ctx, key, itemMap).Err()
+	if err != nil {
+		return err
+	}
+
+	// 3. 设置过期时间 180s
+	err = rdb.Expire(ctx, key, 180*time.Second).Err()
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func getYxData(ctx context.Context, rdb *redis.Client, key string) (*api.YxItem, error) {
+	data, err := rdb.Get(ctx, key).Bytes()
+	if err != nil {
+		return nil, err
+	}
+
+	var item api.YxItem
+	if err := json.Unmarshal(data, &item); err != nil {
+		return nil, err
+	}
+
+	return &item, nil
+}
+
+// DevYxMap 获取设备遥信保护信号类型映射
+// 返回 map[测点mrid]保护类型
+func DevYxMap(equipmentId, fcbId string) (map[string]int, error) {
+	yfkHttpClient := yfkclient.NewYfkHttpClient()
+	result := make(map[string]int)
+	if equipmentId != fcbId {
+		log.Info("设备ID与FCB ID不一致，查询父设备", zap.String("equipmentId", equipmentId), zap.String("fcbId", fcbId))
+		equipment, err := yfkHttpClient.EquipmentService().ListVo(equipmentId)
+		if err != nil {
+			log.Error("调用配置服务查询设备信息失败", zap.String("equipmentId", equipmentId), zap.Error(err))
+			return result, nil
+		}
+		equipmentId = equipment.ParentMrid
+	}
+
+	var yxPageQueryDTO = dataqueryapi.YxPageQueryDTO{
+		EquipmentMrids: equipmentId,
+	}
+
+	yxList, err := yfkHttpClient.RealtimeDataQueryService().GetDtYxPage(yxPageQueryDTO)
+	if err != nil {
+		log.Error("调用配置服务查询实时遥信数据失败", zap.String("equipmentId", equipmentId), zap.Error(err))
+		return result, nil
+	}
+
+	for _, yx := range yxList {
+		switch yx.Type {
+		case enums.AccidentGeneral.Value():
+			result[yx.Mrid] = enums.AccidentGeneral.Value()
+		case enums.OverCurrent.Value():
+			result[yx.Mrid] = enums.OverCurrent.Value()
+		case enums.InstantaneousTrip.Value():
+			result[yx.Mrid] = enums.InstantaneousTrip.Value()
+		case enums.ZeroSequence.Value():
+			result[yx.Mrid] = enums.ZeroSequence.Value()
+		case enums.Grounding.Value():
+			result[yx.Mrid] = enums.Grounding.Value()
+		}
+	}
+	return result, nil
 }

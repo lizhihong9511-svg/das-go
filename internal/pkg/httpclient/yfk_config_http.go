@@ -1,10 +1,14 @@
 package httpclient
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 )
 
@@ -16,6 +20,8 @@ type YfkHttpClient interface {
 	EquipmentService() EquipmentService
 	BaseRadioAreaService() BaseRadioAreaClient
 	BaseFeederService() BaseFeederService
+	BaseStationService() BaseStationService
+	RealtimeDataQueryService() RealtimeDataQueryService
 }
 
 type SettingService interface {
@@ -77,4 +83,10 @@ type BaseFeederService interface {
 	GetFeeder(mrid string) (*tbasefeeder.TBaseFeeder, error)
 }
 
+type BaseStationService interface {
+	GetById(mrid string) (*tbasestation.TBaseStation, bool)
+}
 
+type RealtimeDataQueryService interface {
+	GetDtYxPage(dto dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error)
+}

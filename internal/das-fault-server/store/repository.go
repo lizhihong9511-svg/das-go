@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
@@ -18,6 +19,8 @@ type OperationRepository interface {
 	Save(ctx context.Context, operation *api.Operation) error
 	SaveBatch(ctx context.Context, operations []*api.Operation) error
 	DeleteUnexecutedRecoveryOperations(ctx context.Context, faultId string) error
+	SaveFaultOperation(ctx context.Context, faultId string, deviceId string,
+		devName string, actionTime time.Time, operateContent enums.OperateContentEnum, processType enums.ProcessTypeEnum) error
 }
 
 type FaultRecoveryRecordRepository interface {

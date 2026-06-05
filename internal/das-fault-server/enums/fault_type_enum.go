@@ -25,8 +25,8 @@ const (
 	FaultTypeSuspected    FaultTypeEnum = "SUSPECTED_FAULT"     // 疑似故障
 )
 
-// String 获取中文描述
-func (e FaultTypeEnum) String() string {
+// Desc 获取中文描述
+func (e FaultTypeEnum) Desc() string {
 	switch e {
 	case FaultTypeOpenCircuit:
 		return "断路故障"
