@@ -292,7 +292,7 @@ func (ctr StationController) ExcelImport(context *gin.Context) {
 	// 获取上传的文件
 	file, err := context.FormFile("file")
 	if err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(400, "请上传文件"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "请上传文件"), nil)
 		return
 	}
 	// 配置导入规则
@@ -326,7 +326,7 @@ func (ctr StationController) ExcelImport(context *gin.Context) {
 			})
 			return
 		}
-		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "导入失败,文件格式错误"), nil)
 		return
 	}
 	stations := result.([]tbasestation.TBaseStation)
