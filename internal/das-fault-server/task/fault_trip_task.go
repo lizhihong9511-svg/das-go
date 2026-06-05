@@ -99,7 +99,7 @@ func (t *TripTask) Run() {
 		log.Error("设备信息不存在", zap.String("equipmentMrid", equipmentMrid))
 		return
 	}
-	log.Info("设备信息", zap.String("equipmentMrid", equipmentMrid))
+	log.Info("设备信息", zap.String("equipmentMrid", equipmentMrid), zap.String("equipmentName", equipment.Name))
 	equipmentType := equipment.EquipmentType
 	if equipmentType != constant.BreakerType {
 		log.Error("设备类型不属于断路器", zap.String("equipmentMrid", equipmentMrid), zap.Int("equipmentType", equipmentType))
@@ -130,8 +130,11 @@ func (t *TripTask) Run() {
 		log.Error("调用配置服务查询馈线信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 		return
 	}
+	log.Info("馈线信息",
+		zap.String("equipmentMrid", equipmentMrid),
+		zap.String("feederMrid", feederMrid),
+		zap.String("feederName", baseFeeder.Name))
 
-	log.Info("馈线信息", zap.String("equipmentMrid", equipmentMrid), zap.String("feederMrid", feederMrid))
 	// 图形信息
 	graphId := baseFeeder.MonitorGraph
 	intGraphId, err := strconv.ParseInt(graphId, 10, 64)
@@ -371,44 +374,3 @@ func (t *TripTask) Run() {
 	}
 
 }
-
-//
-//func (t *TripTask) delayLoginJudge(strFaultRecordID, tripEquipmentId, fcbDevId string,
-//	tripProTime, protectTripTime, currentFaultIntervalJudgeTime int,
-//	faultInfoDTO *api.FaultInfoDTO, mapFaultRecord map[string]interface{}) {
-//
-//	log.Info("故障延迟判定,delayLoginJudge start",
-//		zap.String("faultRecordId", strFaultRecordID),
-//		zap.String("tripEquipment", tripEquipmentId),
-//		zap.Int("delaySec", tripProTime))
-//
-//	// 延时判断
-//	time.Sleep(time.Duration(tripProTime) * time.Second)
-//
-//	equipmentInfo, err := t.yfkHttpClient.EquipmentService().ListVo(tripEquipmentId)
-//	if err != nil {
-//		log.Error("调用配置服务获取设备信息失败", zap.Error(err))
-//		return
-//	}
-//
-//	// 获取故障记录表
-//	table := utils.GetSingleFaultRecordTable(t.ctx, strFaultRecordID, t.redisClient)
-//	if table == nil {
-//		log.Error("获取故障记录表失败", zap.String("faultRecordId", strFaultRecordID))
-//		return
-//	}
-//
-//	// 获取保护信号
-//	proTripMrid := ""
-//	queryDevId := tripEquipmentId
-//	if queryDevId != fcbDevId {
-//		queryDevId = equipmentInfo.ParentMrid
-//	}
-//	proTripMrid, err = utils.GetFaProTripMrid(t.ctx, t.tripTime, queryDevId, protectTripTime, t.redisClient)
-//	if err != nil {
-//		log.Error("获取故障前跳闸设备失败", zap.Error(err), zap.String("faultId", strFaultRecordID))
-//		return
-//	}
-//	log.Info("保护信号跳闸设备信息", zap.Any("proTripMrid", proTripMrid))
-//
-//}

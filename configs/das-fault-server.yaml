@@ -113,3 +113,19 @@ skywalking:
   enable-type: 0 # 开关：0：完全关闭；1：打印到本地控制台；2：实际调用链路追踪服务
   addr:  # 服务地址
 
+# 发送请求客户端配置
+# 部署到生产环境建议使用**服务名+内部端口**作为地址
+client:
+  debug: true
+  # 服务间鉴权(key和secret在"用户中心-客户端管理"菜单获取)
+  authority:
+    app-id: 5fb1d52b4701d658cb2465fe
+    app-secret: 02f545494f7f46b985a844ed5bf71ee0
+  # 配网图形服务
+  das-graph-server:
+    http:
+      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.160:10800}
+    range-years: 3              # 维护未来3年的表(提前建好)client.das-config-server.http.base-path"))
+  das-config-server:
+    http:
+      base-path: ${DAS_CONFIG_SERVER:http://192.168.59.249:41123}
