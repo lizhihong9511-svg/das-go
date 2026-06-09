@@ -71,8 +71,8 @@ func (r *intelligentAlarmRuleRepository) ListByAlarmTypeAndDeviceType(c *gin.Con
 
 // Create 创建规则
 func (r *intelligentAlarmRuleRepository) Create(c *gin.Context, rule *t_intelligent_alarm_rule.TIntelligentAlarmRule) error {
-	// 达梦数据库自增列处理：排除ID字段，让数据库自动生成
-	if err := r.db.WithContext(c).Omit("id").Create(rule).Error; err != nil {
+	// 直接创建,包含ID字段(使用雪花ID)
+	if err := r.db.WithContext(c).Create(rule).Error; err != nil {
 		return fmt.Errorf("创建规则失败: %w", err)
 	}
 	return nil

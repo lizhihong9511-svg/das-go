@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/Interval_unit_enum"
@@ -54,10 +55,10 @@ func (s *intelligentAlarmRuleService) SaveOrUpdateRule(c *gin.Context, rule *t_i
 		return errors.New("请选择关联点告警类型")
 	}
 
-	id := rule.ID
+	id := rule.Id
 
 	// 2. 查询是否存在相同告警类型和设备类型的规则
-	existRules, err := s.repo.ListByAlarmTypeAndDeviceType(c, rule.RelatedPointAlarmType, rule.RelatedDeviceType)
+	existRules, err := s.repo.ListByAlarmTypeAndDeviceType(c, rule.RelatedPointAlarmType, int(rule.RelatedDeviceType))
 	if err != nil {
 		return fmt.Errorf("查询规则列表失败: %w", err)
 	}
@@ -85,9 +86,11 @@ func (s *intelligentAlarmRuleService) SaveOrUpdateRule(c *gin.Context, rule *t_i
 		log.Warnf("规则ID=%s不存在，将创建新规则", id)
 	}
 
-	// 5. 创建新规则（ID由数据库自动生成）
-	// 清空ID字段，避免达梦数据库自增列冲突
-	rule.ID = ""
+	// 5. 创建新规则（生成雪花ID）
+	// 如果Id为空，生成新的雪花ID
+	if rule.Id == "" {
+		rule.Id = utils.GenerateSnowflakeIDStr()
+	}
 	if err := s.repo.Create(c, rule); err != nil {
 		return fmt.Errorf("创建规则失败: %w", err)
 	}
@@ -124,15 +127,15 @@ func (s *intelligentAlarmRuleService) PageRule(c *gin.Context, page, rows int64)
 // 对应Java方法: private Boolean checkExist(List<IntelligentAlarmRuleEntity> list, IntelligentAlarmRuleEntity raw)
 func (s *intelligentAlarmRuleService) checkExist(list []*t_intelligent_alarm_rule.TIntelligentAlarmRule, raw *t_intelligent_alarm_rule.TIntelligentAlarmRule) bool {
 	for _, entity := range list {
-		// 如果ID不同，但设备类型和告警类型相同，则存在冲突
-		if entity.ID != raw.ID &&
+		// 如果Id不同，但设备类型和告警类型相同，则存在冲突
+		if entity.Id != raw.Id &&
 			entity.RelatedDeviceType == raw.RelatedDeviceType &&
 			entity.RelatedPointAlarmType == raw.RelatedPointAlarmType {
 			return true
 		}
 
-		// 如果ID相同，且设备类型和告警类型相同，则是同一条规则，不冲突
-		if entity.ID == raw.ID &&
+		// 如果Id相同，且设备类型和告警类型相同，则是同一条规则，不冲突
+		if entity.Id == raw.Id &&
 			entity.RelatedDeviceType == raw.RelatedDeviceType &&
 			entity.RelatedPointAlarmType == raw.RelatedPointAlarmType {
 			return false

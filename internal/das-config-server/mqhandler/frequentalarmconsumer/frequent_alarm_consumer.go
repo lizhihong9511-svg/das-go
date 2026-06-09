@@ -129,10 +129,10 @@ func handleMessage(ctx context.Context, srv srv_interface.Service, msg *primitiv
 	// 过滤频繁告警类型的规则，构建设备类型到规则的映射
 	equipmentType2Rule := make(map[int]*t_intelligent_alarm_rule.TIntelligentAlarmRule)
 	for _, rule := range rules {
-		log.Infof("规则ID: %d, 告警类型: %s, 设备类型: %d", rule.ID, rule.RelatedPointAlarmType, rule.RelatedDeviceType)
+		log.Infof("规则ID: %s, 告警类型: %s, 设备类型: %d", rule.Id, rule.RelatedPointAlarmType, rule.RelatedDeviceType)
 		if rule.RelatedPointAlarmType == alarm_type_enum.FREQUENT_ALARM.Code {
-			equipmentType2Rule[rule.RelatedDeviceType] = rule
-			log.Infof("添加频繁告警规则: 设备类型=%d, 规则ID=%d", rule.RelatedDeviceType, rule.ID)
+			equipmentType2Rule[int(rule.RelatedDeviceType)] = rule
+			log.Infof("添加频繁告警规则: 设备类型=%d, 规则ID=%s", rule.RelatedDeviceType, rule.Id)
 		}
 	}
 	log.Infof("频繁告警规则映射表大小: %d, 内容: %+v", len(equipmentType2Rule), equipmentType2Rule)
@@ -300,11 +300,11 @@ func handleYxInfo(info *api.YxInfo, equipmentMap map[string]*tbaseequipment.TBas
 	// 非第一次抖动,需要判断是否超出限制的间隔时间
 	var limitIntervalTimeSeconds int
 	if alarmRule.IntervalUnit == string(Interval_unit_enum.HOUR) {
-		limitIntervalTimeSeconds = alarmRule.MergeIntervalTimes * 60 * 60
+		limitIntervalTimeSeconds = int(alarmRule.MergeIntervalTimes) * 60 * 60
 	} else if alarmRule.IntervalUnit == string(Interval_unit_enum.MINUTES) {
-		limitIntervalTimeSeconds = alarmRule.MergeIntervalTimes * 60
+		limitIntervalTimeSeconds = int(alarmRule.MergeIntervalTimes) * 60
 	} else {
-		limitIntervalTimeSeconds = alarmRule.MergeIntervalTimes
+		limitIntervalTimeSeconds = int(alarmRule.MergeIntervalTimes)
 	}
 
 	// 超出限制的间隔时间
@@ -361,8 +361,8 @@ func handleYxInfo(info *api.YxInfo, equipmentMap map[string]*tbaseequipment.TBas
 			ScadaYxId:            *info.Mrid,
 			CurrentStatus:        getIntValue(info.Value),
 			ActionCount:          actionCount,
-			JitterTimeLimit:      alarmRule.ActionTimeLimit,
-			JitterCountLimit:     alarmRule.ActionCount,
+			JitterTimeLimit:      int(alarmRule.ActionTimeLimit),
+			JitterCountLimit:     int(alarmRule.ActionCount),
 			JitterStartTime:      timestampToString(firstJitterTime),
 			JitterLastUpdateTime: timestampToString(timeStamp),
 			AlarmStatus:          1, // 1表示告警中，对应Java的AlarmStatus.IN_ALARMING
