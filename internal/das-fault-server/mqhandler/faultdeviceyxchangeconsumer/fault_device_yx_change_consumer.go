@@ -9,10 +9,11 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/service"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/database"
+	"git.utapp.cn/das-go/internal/das-fault-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/rocketmqclient"
+	"git.utapp.cn/das-go/internal/das-fault-server/task"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
-	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -77,14 +78,47 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 			continue
 		}
 		log.Infof("----收到遥信变位信息RocketMQ，完整的信息为：%+v", item)
+
 		yfkHttpClient := yfkclient.NewYfkHttpClient()
 		dasGraphClient := dasclient.NewDasGraphHttpClient()
+		redisClient, err := utils.RedisDB("DB1")
+		if err != nil {
+			log.Error("获取 Redis 客户端失败", zap.Error(err))
+			return
+		}
+		mqttClient := mqttclient.Cli.Client
 
+		tripTime := yxChangeSignal.Time
 		equipmentMrid := item.EquipmentMrid
 		yxValue := item.Value
 
 		if yxValue == 0 {
+			// 开启异步任务
+			tripTask := task.NewTripTask(
+				ctx,
+				equipmentMrid,
+				tripTime,
+				srv.FaultProcessRecordService(),
+				srv.FaultLineConfigService(),
+				store.OperationRepository(),
+				redisClient,
+				yfkHttpClient,
+				dasGraphClient,
+				mqttClient,
+			)
+			// 启动异步协程
+			go func(t *task.TripTask) {
+				// 防止 panic 导致服务宕机
+				defer func() {
+					if err := recover(); err != nil {
+						log.Error("异步跳闸任务执行异常", zap.Any("panic", err))
+					}
+				}()
+				// 执行任务
+				t.Run()
+			}(tripTask)
 
+			log.Info("已异步启动跳闸任务", zap.String("equipmentMrid", equipmentMrid))
 		} else if yxValue == 1 {
 			equipment, err := yfkHttpClient.EquipmentService().ListVo(equipmentMrid)
 			if err != nil {
@@ -98,14 +132,20 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 			}
 			// 馈线信息
 			feederMrid := equipment.FeederMrid
+			if feederMrid == "" {
+				feederDTO, err := dasGraphClient.TopoAnalysisService().QueryFeederByOutputSwitchId(equipmentMrid)
+				if err != nil {
+					log.Error("调用拓扑分析服务查询馈线信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
+					return
+				}
+				feederMrid = feederDTO.ID
+			}
 			baseFeeder, err := yfkHttpClient.BaseFeederService().GetFeeder(feederMrid)
 			if err != nil {
 				log.Error("调用配置服务查询馈线信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 				continue
 			}
-			if feederMrid == "" {
-				feederMrid = baseFeeder.Mrid
-			}
+
 			// 图形信息
 			graphId := baseFeeder.MonitorGraph
 			busbarSectionPath, err := dasGraphClient.TopoAnalysisService().QueryBusbarSectionPathBySwitchId(graphId, equipmentMrid)
@@ -139,32 +179,19 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 				}
 			}
 
-			// 获取Redis DB0实例
-			redisMgr := datasource.GetRedisManager()
-			if redisMgr == nil {
-				log.Warn("Redis管理器未初始化")
-				return
-			}
-
-			client, err := redisMgr.GetClient("DB1")
-			if err != nil {
-				log.Error("获取 Redis 客户端失败", zap.Error(err))
-				return
-			}
-			redisClient := client.Client
 			ids := make([]string, 0, len(switchSet))
 			for _, sw := range switchSet {
 				ids = append(ids, sw.ID)
 			}
 			if len(ids) > 0 {
 				if err := redisClient.HDel(ctx, constant.FA_AREA_ALLLSONLINE, ids...).Err(); err != nil {
-					log.Error("批量删除Redis Hash失败", zap.Error(err))
+					log.Error("批量删除Redis Hash失败", zap.String("key", constant.FA_AREA_ALLLSONLINE), zap.Error(err))
 				}
 			}
 
 			powerPath := busbarSectionPath[0]
 			if len(powerPath) < 2 {
-				log.Warn("powerPath 长度不足，无法获取 fcbDev")
+				log.Warn("电源点长度不足", zap.Any("powerPath", powerPath))
 				return
 			}
 			fcbDev := powerPath[len(powerPath)-2]

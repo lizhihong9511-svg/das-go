@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
@@ -18,6 +19,8 @@ type OperationRepository interface {
 	Save(ctx context.Context, operation *api.Operation) error
 	SaveBatch(ctx context.Context, operations []*api.Operation) error
 	DeleteUnexecutedRecoveryOperations(ctx context.Context, faultId string) error
+	SaveFaultOperation(ctx context.Context, faultId string, deviceId string,
+		devName string, actionTime time.Time, operateContent enums.OperateContentEnum, processType enums.ProcessTypeEnum) error
 }
 
 type FaultRecoveryRecordRepository interface {
@@ -28,11 +31,18 @@ type FaultRecoveryRecordRepository interface {
 	ListExecuting(ctx context.Context, region string) ([]*api.FaultRecoveryRecord, error)
 	ListExecutingRecords(ctx context.Context) ([]*api.FaultRecoveryRecord, error)
 	UpdateExecutingRecordByFeederId(ctx context.Context, feederId string) error
+	// UpdateFaultAreaDesc 更新故障区域描述
+	UpdateFaultAreaDesc(ctx context.Context, faultId, faultAreaDesc, updateBy string) error
 }
 
 type FaultSimulationRecordRepository interface {
 	ListByGraphId(ctx context.Context, graphId string) ([]*api.FaultSimulationRecord, error)
 	SaveBatch(ctx context.Context, records []*api.FaultSimulationRecord) error
+}
+
+// BaseEquipmentRepository 基础设备查询
+type BaseEquipmentRepository interface {
+	GetById(ctx context.Context, mrid string) (*api.BaseEquipment, error)
 }
 
 // FaultConfigRepository 故障线路配置表

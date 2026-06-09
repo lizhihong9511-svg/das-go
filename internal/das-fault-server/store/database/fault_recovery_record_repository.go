@@ -129,3 +129,14 @@ func (r *FaultRecoveryRecordRepository) UpdateExecutingRecordByFeederId(
 
 	return err
 }
+
+// UpdateFaultAreaDesc 更新故障区域描述
+func (r *FaultRecoveryRecordRepository) UpdateFaultAreaDesc(ctx context.Context, faultId, faultAreaDesc, updateBy string) error {
+	return r.db.WithContext(ctx).
+		Model(&api.FaultRecoveryRecord{}).
+		Where("fault_id = ?", faultId).
+		Updates(map[string]interface{}{
+			"fault_area_desc": faultAreaDesc,
+			"update_by":       updateBy,
+		}).Error
+}

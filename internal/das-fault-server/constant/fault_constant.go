@@ -22,11 +22,14 @@ const (
 	FA_TERMINAL_ACTIVE = "iot:device:active:"
 
 	FA_RECORD           = "t_fa_recd:"
+	FA_RECORD_LIST      = "t_fa_recd:list"
 	FA_AREA_AREAINFO    = "t_fa_Area_AreaInfo:"
 	FA_AREA_ALLLSONLINE = "t_fa_area_alllsonline"
 	FA_CONTROL_FAILDEV  = "t_fa_control_faildev:"
 	FA_KEEP_BEFORE      = "t_fa_keep_before:"
 	FA_LOCK_DEALFEEDS   = "t_fa_lock_dealfeeds"
+	FA_DEV_ALLSWITCHDTO = "t_fa_dev_allSwitchDTO:"
+	FA_DEV_PARENTMAP    = "t_fa_dev_parentMap"
 
 	FA_PRO_OCCURE    = "FA_PRO_OCCURE"
 	FA_PRO_JUDGE     = "FA_PRO_JUDGE"
@@ -34,6 +37,17 @@ const (
 	FA_PRO_UPRECOVER = "FA_PRO_UPRECOVER"
 	FA_PRO_DORECOVER = "FA_PRO_DORECOVER"
 	FA_PRO_ZIYU      = "FA_PRO_ZIYU"
+
+	YX_DATA_PREFIX_KEY = "t_fa_yx_data:"
+
+	BreakerType = 10007
+
+	FaRecordStateTemp    = 1
+	FaRecordStateJudge   = 2
+	FaRecordStateAuto    = 3
+	FaRecordStateRecover = 4
+	FaRecordStateAll     = 5
+	FaRecordStateEnd     = 6
 
 	FA_LOAD_TRANSFER_SCHEME = "FA_LOAD_TRANSFER_SCHEME"
 

@@ -30,7 +30,7 @@ type BalanceControlLogRepository interface {
 
 	// GetByAreaId 根据区域ID和控制类型查询控制记录
 	// assessType: ACTIVE-有功控制, REACTIVE-无功控制
-	GetByAreaId(ctx context.Context, areaId string, assessType enums.AssessTypeEnum) ([]*api.BalanceControlLog, error)
+	GetByAreaId(ctx context.Context, areaIds []string, assessType enums.AssessTypeEnum) ([]*api.BalanceControlLog, error)
 
 	// ListByManagerIds 根据管理ID集合查询控制记录
 	ListByManagerIds(ctx context.Context, managerIds []string) ([]*api.BalanceControlLog, error)

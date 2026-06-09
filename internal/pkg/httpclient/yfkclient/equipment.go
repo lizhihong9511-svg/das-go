@@ -88,7 +88,25 @@ func (c *equipment) ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType 
 }
 
 func (c *equipment) ListVo(mrid string) (*api.EquipmentPageVO, error) {
-	// TODO: 调用 yfk-config-server 的 HTTP 接口
-	// 对应 Java: EquipmentDubbo.listVo(mrid)
-	return nil, errors.New("TODO: ListVo 需要实现对应的 HTTP 调用")
+	// 1. 拼接GET请求地址（把mrid作为URL参数传递）
+	url := c.addr + "/listVo?mrid=" + mrid
+
+	// 2. 创建GET请求
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	// 3. 发送请求并解析响应为 EquipmentPageVO 结构体
+	resp, err := executeHttpRequest[*api.EquipmentPageVO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	// 4. 校验返回结果
+	if resp == nil {
+		return nil, errors.New("获取设备列表信息为空")
+	}
+
+	return resp, nil
 }

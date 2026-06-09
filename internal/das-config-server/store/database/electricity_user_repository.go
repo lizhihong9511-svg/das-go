@@ -204,11 +204,48 @@ func (r *electricityUserRepository) BatchCreateOrUpdate(c *gin.Context, users []
 	// 2. 验证必填字段
 	for i, temp := range users {
 		if temp.Mrid == "" {
-			return false, fmt.Errorf("第%d条数据MRID不能为空", i+1)
+			return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("第%d条数据MRID不能为空", i+1))
 		}
 		if temp.Name == "" {
-			return false, fmt.Errorf("第%d条数据名称不能为空", i+1)
+			return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("第%d条数据名称不能为空", i+1))
 		}
+	}
+
+	// ===================== 【新增：不同MRID 同名判断】 =====================
+	nameMap := make(map[string]string) // key=名称, value=mrid
+	for _, s := range users {
+		name := s.Name
+		mrid := s.Mrid
+
+		// 检查名称是否已存在
+		if existMrid, exists := nameMap[name]; exists {
+			// 同名 != 同MRID → 报错
+			if existMrid != mrid {
+				return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("名称【%s】重复，不允许不同MRID使用相同名称", name))
+			}
+		} else {
+			nameMap[name] = mrid
+		}
+	}
+
+	// 可选：同时校验数据库中已存在的同名不同mrid
+	var existCount int64
+	nameList := make([]string, 0, len(users))
+	for _, s := range users {
+		nameList = append(nameList, s.Name)
+	}
+	txTemp := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).
+		Where("name IN ?", nameList).
+		Where("mrid NOT IN ?", func() []string {
+			mrids := make([]string, 0, len(users))
+			for _, s := range users {
+				mrids = append(mrids, s.Mrid)
+			}
+			return mrids
+		}()).Count(&existCount)
+
+	if txTemp.Error == nil && existCount > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "数据库中已存在相同名称（不同MRID），请修改后重试")
 	}
 	// 3. 开启事务
 	tx := r.db.WithContext(c).Begin()

@@ -8,8 +8,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
-	"git.utapp.cn/das-go/internal/pkg/code"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
@@ -21,24 +19,45 @@ type ControlAssessService interface {
 
 // controlAssessService 控制评价相关服务实现
 type controlAssessService struct {
-	store store.BalanceControlLogRepository
+	store      store.BalanceControlLogRepository
+	yfkAdapter IYfkAdapterService
 }
 
 // NewControlAssessService 创建控制评价服务,用于创建 controlAssessService 实例并注入依赖
 func newControlAssessService(repo store.BalanceControlLogRepository) ControlAssessService {
-	return &controlAssessService{store: repo}
+	return &controlAssessService{
+		store:      repo,
+		yfkAdapter: NewYfkAdapterService(),
+	}
 }
 
 // GetActiveControlAssess 实现 ControlAssessService 接口
 // 根据区域ID获取有功控制评价数据，包括日控制次数、响应率、延迟时间、控制精度等
 func (s *controlAssessService) GetActiveControlAssess(ctx context.Context, id string, assessType enums.AssessTypeEnum) (*api.ControlAssess, error) {
+	apiResult, err := s.yfkAdapter.GetZoneByLine(ctx, "", id)
+	if err != nil {
+		return nil, err
+	}
+	if len(apiResult) == 0 {
+		return nil, nil
+	}
+
+	idLists := make([]string, 0, len(apiResult))
+	mapArea := make(map[string]string)
+	for _, zone := range apiResult {
+		idLists = append(idLists, zone.Mrid)
+		mapArea[zone.Mrid] = zone.Name
+	}
+
+	log.Infof("Zone ids: %v, mapArea: %v", idLists, mapArea)
+
 	// 1、查询有功控制记录数据（AssessTypeEnum = ACTIVE）
-	logs, err := s.store.GetByAreaId(ctx, id, assessType)
+	logs, err := s.store.GetByAreaId(ctx, idLists, assessType)
 	if err != nil {
 		return nil, err
 	}
 	if len(logs) == 0 {
-		return nil, errors.WithCode(code.ErrRecordNotFound, "记录为空")
+		return nil, nil
 	}
 
 	// 2、组装数据
@@ -59,13 +78,29 @@ func (s *controlAssessService) GetActiveControlAssess(ctx context.Context, id st
 // GetReactiveControlAssess 实现 ControlAssessService 接口
 // 根据区域ID获取有功控制评价数据，包括日控制次数、响应率、延迟时间、控制精度等
 func (s *controlAssessService) GetReactiveControlAssess(ctx context.Context, id string, assessType enums.AssessTypeEnum) (*api.ControlAssess, error) {
+	apiResult, err := s.yfkAdapter.GetZoneByLine(ctx, "", id)
+	if err != nil {
+		return nil, err
+	}
+	if len(apiResult) == 0 {
+		return nil, nil
+	}
+
+	idLists := make([]string, 0, len(apiResult))
+	mapArea := make(map[string]string)
+	for _, zone := range apiResult {
+		idLists = append(idLists, zone.Mrid)
+		mapArea[zone.Mrid] = zone.Name
+	}
+
+	log.Infof("Zone ids: %v, mapArea: %v", idLists, mapArea)
 	// 1、查询有功控制记录数据（AssessTypeEnum = ACTIVE）
-	logs, err := s.store.GetByAreaId(ctx, id, assessType)
+	logs, err := s.store.GetByAreaId(ctx, idLists, assessType)
 	if err != nil {
 		return nil, err
 	}
 	if len(logs) == 0 {
-		return nil, errors.WithCode(code.ErrRecordNotFound, "记录为空")
+		return nil, nil
 	}
 
 	// 2、组装数据

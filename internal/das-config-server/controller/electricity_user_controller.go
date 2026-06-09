@@ -336,11 +336,7 @@ func (ctrl ElectricityUserController) ExcelImportIncrement(context *gin.Context)
 	result, err := excelUtil.Import(file, reflect.TypeOf(tbaseelectricityuser.TBaseElectricityUser{}))
 	if err != nil {
 		if importErr, ok := err.(*utils.ImportError); ok {
-			context.JSON(400, gin.H{
-				"code":    400,
-				"message": importErr.Error(),
-				"errors":  importErr.Errors,
-			})
+			response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, importErr.Error()), nil)
 			return
 		}
 		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)

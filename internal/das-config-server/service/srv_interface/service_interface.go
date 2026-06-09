@@ -306,6 +306,7 @@ type FeederService interface {
 // GraphConfigService 图形配置服务接口
 type GraphConfigService interface {
 	UpdateGraphId(c *gin.Context, dto api.UpdateGraphIdDTO) (bool, error)
+	GetBalanceConfig(c *gin.Context, dto api.ActiveBalanceDTO) (*api.ActiveBalanceVO, error)
 }
 
 // RadioAreaService 无线区域服务接口

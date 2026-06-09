@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -45,6 +46,16 @@ const (
 	FA_Isolation_LoadShiftINFO_NOW = "FA_Isolation_LoadShiftINFO_NOW:"
 	FA_RECORD                      = "FA_RECORD:"
 	putdevstatus                   = "DEBUGGED"
+
+	// 故障处理过程Redis表名常量
+	FA_PRO_LIST      = "FA_PRO_LIST"
+	FA_PRO_STAGE     = "FA_PRO_STAGE"
+	FA_PRO_OCCURE    = "FA_PRO_OCCURE"
+	FA_PRO_JUDGE     = "FA_PRO_JUDGE"
+	FA_PRO_INSULATE  = "FA_PRO_INSULATE"
+	FA_PRO_UPRECOVER = "FA_PRO_UPRECOVER"
+	FA_PRO_DORECOVER = "FA_PRO_DORECOVER"
+	FA_PRO_ZIYU      = "FA_PRO_ZIYU"
 )
 
 // ==================== DTO定义 ====================
@@ -407,4 +418,148 @@ func GetFaultTypeByCode(faultCode int) string {
 func GetStrFaRecordId(lCurTime int64, dev string) string {
 	strDateTime := time.UnixMilli(lCurTime).Format("20060102150405")
 	return fmt.Sprintf("%s:%s", strDateTime, dev)
+}
+
+// GetDeviceInfo 获取设备信息（封装yfkAdapter的GetDeviceInfo）
+func (f *FaBasicFunction) GetDeviceInfo(ctx context.Context, equipmentId string) (*DeviceInfo, error) {
+	if f.yfkAdapter == nil {
+		return nil, nil
+	}
+	return f.yfkAdapter.GetDeviceInfo(ctx, equipmentId)
+}
+
+// GetSingleFaultRecordTable 从Redis获取单个故障记录表（对应Java的FaultRecord.getSingleFaultRecordTable）
+func (f *FaBasicFunction) GetSingleFaultRecordTable(faultRecordId string) (*api.FaultRecordTable, error) {
+	key := FA_RECORD + faultRecordId
+	table := &api.FaultRecordTable{}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	rawMap, err := f.redisClient.HGetAll(ctx, key).Result()
+	if err != nil {
+		log.Errorf("GetSingleFaultRecordTable: 读取Redis失败, key=%s, err=%v", key, err)
+		return table, nil
+	}
+
+	if len(rawMap) == 0 {
+		return table, nil
+	}
+
+	table.RecordID = getStrData(rawMap["recordid"])
+	table.Status = getIntData(rawMap["status"])
+	table.LoginTime = getLongData(rawMap["logintime"])
+	table.HappenTime = getStrData(rawMap["happentime"])
+	table.JudgeTime = getStrData(rawMap["judgetime"])
+	table.FailoverTime = getStrData(rawMap["failovertime"])
+	table.RecoveryTime = getStrData(rawMap["recoverytime"])
+	table.TripEquipID = getStrData(rawMap["tripequipid"])
+	table.TripEquipmentName = getStrData(rawMap["tripequipname"])
+	table.FeederType = getIntData(rawMap["feedertype"])
+	table.ProtypeMax = getIntData(rawMap["protypemax"])
+	table.FaultType = getIntData(rawMap["faulttype"])
+	table.IsCon = getIntData(rawMap["iscon"])
+	table.Protype = getStrData(rawMap["protype"])
+	table.StationID = getStrData(rawMap["stationid"])
+	table.StationName = getStrData(rawMap["stationname"])
+	table.PowerTransferID = getStrData(rawMap["powertransferid"])
+	table.PowerTransferName = getStrData(rawMap["powertransfername"])
+	table.FeederID = getStrData(rawMap["feederid"])
+	table.FeederName = getStrData(rawMap["feedername"])
+	table.BreakerID = getStrData(rawMap["breakerid"])
+	table.BreakerName = getStrData(rawMap["breakername"])
+	table.JudgeSu = getIntData(rawMap["judgesu"])
+	table.AreaDescribe = getStrData(rawMap["areadescribe"])
+	table.AutoTransferSu = getStrData(rawMap["autotransfersu"])
+	table.MainFailSu = getIntData(rawMap["mainfailsu"])
+	table.LoadFailSu = getIntData(rawMap["loadfailsu"])
+	table.BothFailSu = getIntData(rawMap["bothfailsu"])
+	table.InsFailSu = getIntData(rawMap["insfailsu"])
+	table.Dsptak = getIntData(rawMap["ndsptak"])
+	table.FareMoveArea = getStrData(rawMap["faremovearea"])
+	table.ZiyuTime = getStrData(rawMap["ziyutime"])
+	table.RecoverTime = getStrData(rawMap["recovertime"])
+	table.IsFormal = getStrData(rawMap["isformal"])
+	table.IsAutos = getIntData(rawMap["isautos"])
+	table.KeepClose = getIntData(rawMap["keepclose"])
+	table.ZiyuSuccess = getIntData(rawMap["ziyusuccess"])
+	table.GraphID = getStrData(rawMap["graphId"])
+	table.SubregionAreaMrid = getStrData(rawMap["subregionAreaMrid"])
+	table.ExpandIsolation = getIntData(rawMap["expandIsolation"])
+
+	return table, nil
+}
+
+// SetFaultRecordTable 向Redis写入故障记录表字段（对应Java的FaultRecord.setFaultRecordTable）
+func (f *FaBasicFunction) SetFaultRecordTable(faultRecordId string, data map[string]string) error {
+	key := FA_RECORD + faultRecordId
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if len(data) == 0 {
+		return nil
+	}
+
+	_, err := f.redisClient.HSet(ctx, key, data).Result()
+	if err != nil {
+		log.Errorf("SetFaultRecordTable: 写入Redis失败, key=%s, err=%v", key, err)
+		return err
+	}
+	return nil
+}
+
+// getStrData 获取字符串值（对应Java的getStrData）
+func getStrData(data interface{}) string {
+	if data == nil {
+		return ""
+	}
+	switch v := data.(type) {
+	case string:
+		return v
+	default:
+		return fmt.Sprintf("%v", v)
+	}
+}
+
+// getIntData 获取整数值（对应Java的getIntData）
+func getIntData(data interface{}) int {
+	if data == nil {
+		return 0
+	}
+	switch v := data.(type) {
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case string:
+		var result int
+		fmt.Sscanf(v, "%d", &result)
+		return result
+	default:
+		var result int
+		fmt.Sscanf(fmt.Sprintf("%v", v), "%d", &result)
+		return result
+	}
+}
+
+// getLongData 获取长整数值（对应Java的getLongData）
+func getLongData(data interface{}) int64 {
+	if data == nil {
+		return 0
+	}
+	switch v := data.(type) {
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	case string:
+		var result int64
+		fmt.Sscanf(v, "%d", &result)
+		return result
+	default:
+		var result int64
+		fmt.Sscanf(fmt.Sprintf("%v", v), "%d", &result)
+		return result
+	}
 }

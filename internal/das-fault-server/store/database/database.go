@@ -107,6 +107,10 @@ func (ds *datastore) FaultSimulationRecordRepository() store.FaultSimulationReco
 	return NewFaultSimulationRecordRepository(ds)
 }
 
+func (ds *datastore) BaseEquipmentRepository() store.BaseEquipmentRepository {
+	return NewBaseEquipmentRepository(ds)
+}
+
 func (ds *datastore) FaultConfigRepository() store.FaultConfigRepository {
 	return NewFaultConfigRepository(ds)
 }

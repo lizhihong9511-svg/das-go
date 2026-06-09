@@ -14,7 +14,7 @@ func InstallGraphConfigRouter(router *gin.Engine) {
 	g := router.Group("/config/base/graph")
 	graphCtrl := newGraphConfigController(service.NewService().GraphConfigService())
 	g.POST("/updateGraphId", graphCtrl.UpdateGraphId)
-	g.GET("/getBalanceConfig", graphCtrl.GetBalanceConfig)
+	g.POST("/getBalanceConfig", graphCtrl.GetBalanceConfig)
 }
 
 type GraphConfigController struct {
@@ -49,15 +49,15 @@ func (c GraphConfigController) UpdateGraphId(context *gin.Context) {
 }
 
 func (c GraphConfigController) GetBalanceConfig(context *gin.Context) {
-	feeder := context.Query("feeder")
-	if feeder == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "馈线mrid异常"), nil)
+	var dto api.ActiveBalanceDTO
+	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "数据类型错误"), nil)
 		return
 	}
-	//result, err := c.graphConfigService.GetBalanceConfig(context, feeder)
-	//if err != nil {
-	//	response.WriteYfkResponse(context, err, nil)
-	//	return
-	//}
-	response.WriteYfkResponse(context, nil, nil)
+	result, err := c.graphConfigService.GetBalanceConfig(context, dto)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
 }
