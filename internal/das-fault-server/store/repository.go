@@ -37,6 +37,7 @@ type FaultRecoveryRecordRepository interface {
 	UpdateFaultAreaDesc(ctx context.Context, faultId, faultAreaDesc, updateBy string) error
 	// Update 更新故障自愈记录
 	Update(ctx context.Context, record *api.FaultRecoveryRecord) error
+	CreateFaultRecoveryRecord(ctx context.Context, faultRecoveryRecord *api.FaultRecoveryRecord) error
 }
 
 type FaultSimulationRecordRepository interface {

@@ -411,3 +411,33 @@ func DevYxMap(equipmentId, fcbId string) (map[string]int, error) {
 	}
 	return result, nil
 }
+
+// GetAllDevFaProTripType 获取有保护信号的设备ID
+func GetAllDevFaProTripType(ctx context.Context, fcbId string, allDevId []string, rdb *redis.Client) ([]string, error) {
+	var protectInfoDevices []string
+
+	// 遍历所有设备ID
+	for _, devID := range allDevId {
+		var yxList []*api.YxItem
+
+		if devID == fcbId {
+			// 是 fcbId，直接查
+			yxList, _ = queryYxDataListById(ctx, rdb, devID)
+		} else {
+			// 不是，获取设备信息 → 取父ID查询
+			equipmentInfo, err := yfkclient.NewYfkHttpClient().EquipmentService().ListVo(devID)
+			if err != nil {
+				log.Error("调用配置服务查询设备信息失败", zap.String("equipmentId", devID), zap.Error(err))
+				continue
+			}
+			yxList, _ = queryYxDataListById(ctx, rdb, equipmentInfo.ParentMrid)
+		}
+
+		// 有数据就加入结果
+		if len(yxList) > 0 {
+			protectInfoDevices = append(protectInfoDevices, devID)
+		}
+	}
+
+	return protectInfoDevices, nil
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	equipmentapi "git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -87,7 +88,7 @@ func (c *equipment) ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType 
 	return nil, errors.New("TODO: ListLedgerCaseByEquipmentMrid 需要实现对应的 HTTP 调用")
 }
 
-func (c *equipment) ListVo(mrid string) (*api.EquipmentPageVO, error) {
+func (c *equipment) ListVo(mrid string) (*equipmentapi.EquipmentPageVO, error) {
 	// 1. 拼接GET请求地址（把mrid作为URL参数传递）
 	url := c.addr + "/listVo?mrid=" + mrid
 
@@ -98,7 +99,7 @@ func (c *equipment) ListVo(mrid string) (*api.EquipmentPageVO, error) {
 	}
 
 	// 3. 发送请求并解析响应为 EquipmentPageVO 结构体
-	resp, err := executeHttpRequest[*api.EquipmentPageVO](c.httpClient, req)
+	resp, err := executeHttpRequest[*equipmentapi.EquipmentPageVO](c.httpClient, req)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

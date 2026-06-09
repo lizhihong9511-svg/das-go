@@ -34,7 +34,7 @@ func NewFaultDTO() *FaultInfoDTO {
 	}
 }
 
-// NewFaultDTOWithParams 带参构造函数（对应Java有参构造）
+// NewFaultDTOWithParams 带参构造函数
 func NewFaultDTOWithParams(faultId string, faultMsg enums.FaultTypeEnum, graphId int64, graphName string, errList []FaultListDTO) *FaultInfoDTO {
 	return &FaultInfoDTO{
 		FaultID:   faultId,

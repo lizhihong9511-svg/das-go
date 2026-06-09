@@ -145,3 +145,7 @@ func (r *FaultRecoveryRecordRepository) UpdateFaultAreaDesc(ctx context.Context,
 			"update_by":       updateBy,
 		}).Error
 }
+
+func (r *FaultRecoveryRecordRepository) CreateFaultRecoveryRecord(ctx context.Context, faultRecoveryRecord *api.FaultRecoveryRecord) error {
+	return r.db.WithContext(ctx).Create(faultRecoveryRecord).Error
+}

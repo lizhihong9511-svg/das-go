@@ -19,7 +19,7 @@ type TopoAnalysisService interface {
 	SearchFaultUpstreamBreakerById(graphId, switchId string) ([]*api.SwitchDTO, error)
 	QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId string) ([]*api.SwitchDTO, error)
 	SearchFaultUpstreamOpenSwitchById(switchId, graphId string) ([]*api.SwitchDTO, error)
-	QuerySwitchByGraphId(graphId string) ([]*api.SwitchDTO, error)
+	QuerySwitchByGraphId(graphId string) (map[string]map[string]string, error)
 	QueryRelatedOpenSwitchBySwitchId(graphId, switchId string) ([][]*api.SwitchDTO, error)
 	QueryBusbarSectionPathBySwitchId(graphId, switchId string) ([][]*api.NodeDTO, error)
 	SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId string,
@@ -30,7 +30,9 @@ type TopoAnalysisService interface {
 	SearchFaultDownstreamLinkSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error)
 	QueryOneFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error)
 	QueryFeederByOutputSwitchId(switchId string) (*api.FeederDTO, error)
+	QueryAllFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error)
 	QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error)
 	OrderNearestTransformerList(deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error)
 	QueryAdjacentFaGraphAndFeederTopology(feederId, status string) (map[string]string, error)
+	QueryNodeMapByIds(ids []string) (map[string]*api.NodeDTO, error)
 }

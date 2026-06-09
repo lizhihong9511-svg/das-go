@@ -179,7 +179,7 @@ func (c *dasGraphClient) SearchFaultUpstreamOpenSwitchById(graphId, id string) (
 	return nil, errors.New("TODO: SearchFaultUpstreamOpenSwitchById 需要实现对应的 HTTP 调用")
 }
 
-func (c *dasGraphClient) QuerySwitchByGraphId(graphId string) ([]*api.SwitchDTO, error) {
+func (c *dasGraphClient) QuerySwitchByGraphId(graphId string) (map[string]map[string]string, error) {
 	// TODO: 调用 das-graph-server 的 HTTP 接口
 	// 对应 Java: FaultService.querySwitchByGraphId(graphId)
 	return nil, errors.New("TODO: QuerySwitchByGraphId 需要实现对应的 HTTP 调用")
@@ -203,6 +203,12 @@ func (c *dasGraphClient) QueryOneFeedRelatedBySwitchId(feederId, switchId, statu
 	return nil, errors.New("TODO: QueryOneFeedRelatedBySwitchId 需要实现对应的 HTTP 调用")
 }
 
+func (c *dasGraphClient) QueryAllFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error) {
+	// TODO: 调用 das-graph-server 的 HTTP 接口
+	// 对应 Java: FaultService.queryAllFeedRelatedBySwitchId(graphId, switchId,status)
+	return nil, errors.New("TODO: QueryAllFeedRelatedBySwitchId 需要实现对应的 HTTP 调用")
+}
+
 func (c *dasGraphClient) QueryFeederByOutputSwitchId(switchId string) (*api.FeederDTO, error) {
 	// TODO: 调用 das-graph-server 的 HTTP 接口
 	// 对应 Java: FaultService.queryFeederByOutputSwitchId(graphId, switchId,status)
@@ -213,6 +219,10 @@ func (c *dasGraphClient) QueryAdjacentFaGraphAndFeederTopology(feederId, status 
 	// TODO: 调用 das-graph-server 的 HTTP 接口
 	// 对应 Java: FaultService.queryAdjacentFaGraphAndFeederTopology(graphId, switchId,status)
 	return nil, errors.New("TODO: QueryAdjacentFaGraphAndFeederTopology 需要实现对应的 HTTP 调用")
+}
+
+func (c *dasGraphClient) QueryNodeMapByIds(ids []string) (map[string]*api.NodeDTO, error) {
+	panic("TODO: QueryNodeMapByIds 需要实现对应的 HTTP 调用")
 }
 
 func (c *dasGraphClient) QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error) {

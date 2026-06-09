@@ -8,12 +8,21 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
+	"git.utapp.cn/das-go/internal/das-fault-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -21,17 +30,25 @@ import (
 type FaultRecoveryRecordService interface {
 	QueryFaultRecoveryRecordPage(ctx context.Context, dto *api.FaultRecoveryRecordPageReqDTO, region string) (*PageResult[*api.FaultRecoveryRecordDTO], error)
 	QueryExecutingRecoveryRecordList(ctx context.Context, region string) ([]*api.FaultRecoveryRecordDTO, error)
+	CreateFaultRecoveryRecord(ctx context.Context, graphId, tripEquipId string,
+		faultInfoDTO api.FaultInfoDTO, protectInfoDevIDs []string, faultType enums.FaultRecoveryTypeEnum) error
 }
 
 type faultRecoveryRecordService struct {
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository
+	redisClientDB1          *redis.Client
 }
 
 func newFaultRecoveryRecordService(
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
 ) *faultRecoveryRecordService {
+	redisDB1, err := utils.RedisDB("DB1")
+	if err != nil {
+		log.Error("init redis db1 failed", zap.Error(err))
+	}
 	return &faultRecoveryRecordService{
 		faultRecoveryRecordRepo: faultRecoveryRecordRepo,
+		redisClientDB1:          redisDB1,
 	}
 }
 
@@ -139,6 +156,99 @@ func buildFaultRecoveryRecordQueryConds(
 	}
 
 	return conds
+}
+
+func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Context, graphId, tripEquipId string,
+	faultInfoDTO api.FaultInfoDTO, protectInfoDevIDs []string, faultType enums.FaultRecoveryTypeEnum) error {
+
+	if graphId == "" || tripEquipId == "" {
+		return fmt.Errorf("参数错误,图id/设备id为空")
+	}
+	faultId := faultInfoDTO.FaultID
+	if faultId == "" {
+		return fmt.Errorf("faultId为空")
+	}
+	feederId := faultInfoDTO.FeederID
+	regionId := faultInfoDTO.RegionId
+	redisClient := s.redisClientDB1
+	faultRecord := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+
+	dasGraphHttpClient := dasclient.NewDasGraphHttpClient()
+	// 查询节点间topo关系
+	proDevNodeMap, err := dasGraphHttpClient.TopoAnalysisService().QueryNodeMapByIds(protectInfoDevIDs)
+	if proDevNodeMap == nil || err != nil {
+		return fmt.Errorf("查询节点间topo关系失败: %w", err)
+	}
+	// 获取故障开关信息
+	yfkHttpClient := yfkclient.NewYfkHttpClient()
+	faultEquipmentInfo, err := yfkHttpClient.EquipmentService().ListVo(tripEquipId)
+	if faultEquipmentInfo == nil || err != nil {
+		return fmt.Errorf("获取故障开关信息失败: %w", err)
+	}
+
+	// 1. 遍历保护开关，构建 保护动作 判定依据
+	var judgeBasisItemDTOList []api.JudgeBasisItemDTO
+	now := time.Now().Format("2006-01-02 15:04:05")
+	for _, node := range proDevNodeMap {
+		judgeBasisItemDTOList = append(judgeBasisItemDTOList, api.JudgeBasisItemDTO{
+			Time:       now,
+			SignalType: enums.SignalProtectAction,
+			DeviceId:   node.ID,
+			DeviceName: node.Name,
+		})
+	}
+
+	judgeBasisItemDTOList = append(judgeBasisItemDTOList, api.JudgeBasisItemDTO{
+		Time:       now,
+		SignalType: enums.SignalBreakerOpen,
+		DeviceId:   faultEquipmentInfo.Mrid,
+		DeviceName: faultEquipmentInfo.Name,
+	})
+	startCondition := faultRecord.Protype
+	// 跳闸描述
+	faTripDesc := fmt.Sprintf("%s %s跳闸", faultRecord.HappenTime, faultRecord.TripEquipmentName)
+	faultTypeEnum := enums.FaultTypeTrip
+	if faultRecord.KeepClose == 1 {
+		faultTypeEnum = enums.FaultTypeTransient
+	}
+
+	faultTime := faultInfoDTO.FaultList[0].Datetime
+	parseTime, err := time.Parse("2006-01-02 15:04:05", faultTime)
+	if err != nil {
+		return fmt.Errorf("解析故障时间失败: %w", err)
+	}
+
+	intGraphId, _ := strconv.ParseUint(graphId, 10, 64)
+	judgeBasisJSON, _ := json.Marshal(judgeBasisItemDTOList)
+
+	faultRecoveryRecord := api.FaultRecoveryRecord{
+		FaultId:          faultId,
+		RecordNumber:     faultRecord.RecordID,
+		ErrorMessage:     faTripDesc,
+		StartCondition:   startCondition,
+		SnapName:         faultRecord.AreaDescribe,
+		RegionId:         regionId,
+		StationId:        faultRecord.StationID,
+		StationName:      faultRecord.StationName,
+		FeederId:         feederId,
+		FeederName:       faultRecord.FeederName,
+		GraphId:          intGraphId,
+		OperateResult:    enums.OperateResultUnExecute,
+		ExecuteMethod:    enums.ExecuteMethodAutomatic,
+		TripGateId:       faultEquipmentInfo.Mrid,
+		TripGateName:     faultEquipmentInfo.Name,
+		OperationVersion: 1,
+		FaultType:        faultType,
+		FaultTypeEnum:    faultTypeEnum,
+		JudgeBasisJson:   string(judgeBasisJSON),
+		CreateTime:       parseTime,
+		InversionStatus:  "UN_EXECUTE",
+	}
+	err = s.faultRecoveryRecordRepo.CreateFaultRecoveryRecord(ctx, &faultRecoveryRecord)
+	if err != nil {
+		return fmt.Errorf("创建故障自愈记录失败: %w", err)
+	}
+	return nil
 }
 
 // convertToFaultRecoveryRecordDTO Entity 转 DTO

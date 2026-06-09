@@ -28,12 +28,16 @@ func GlobalRedisClient() *redis.Redis {
 }
 
 type Service struct {
-	faultRecoveryStepService FaultRecoveryStepService
-	store                    store.Factory
-	mqClient                 *rocketmqclient.Client // 消息队列客户端
-	redisClient              *redis.Redis           // Redis客户端
-	topoClient               httpclient.DasGraphClient
-	equipmentClient          httpclient.YfkHttpClient
+	faultRecoveryStepService   FaultRecoveryStepService
+	faultProcessService        FaultProcessService
+	faultLineConfigService     FaultLineConfigService
+	faultSectionJudgeService   FaultSectionJudgeService
+	faultRecoveryRecordService FaultRecoveryRecordService
+	store                      store.Factory
+	mqClient                   *rocketmqclient.Client // 消息队列客户端
+	redisClient                *redis.Redis           // Redis客户端
+	topoClient                 httpclient.DasGraphClient
+	equipmentClient            httpclient.YfkHttpClient
 	// 需要的依赖可以继续添加
 	// ...
 }
@@ -61,6 +65,10 @@ func (s *Service) OperationService() OperationService {
 func (s *Service) FaultProcessRecordService() FaultProcessRecordService {
 	svc, err := newFaultProcessRecordService(
 		s.faultRecoveryStepService,
+		s.faultProcessService,
+		s.faultLineConfigService,
+		s.faultSectionJudgeService,
+		s.faultRecoveryRecordService,
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
 		s.topoClient.TopoAnalysisService(),

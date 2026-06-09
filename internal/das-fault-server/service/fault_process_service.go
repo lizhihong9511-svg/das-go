@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -17,6 +18,8 @@ import (
 type FaultProcessService interface {
 	// WriteFaultJudgeData 写入故障判定数据（对应Java的writeFaultJudgeData）
 	WriteFaultJudgeData(faultId, data string) error
+	// WriteFaultOccurrenceData 写入故障发生数据
+	WriteFaultOccurrenceData(ctx context.Context, faultId, data string) error
 }
 
 type faultProcessService struct {
@@ -50,5 +53,17 @@ func (s *faultProcessService) WriteFaultJudgeData(faultId, data string) error {
 	}
 
 	log.Infof("WriteFaultJudgeData: 写入故障判定数据成功, key=%s", key)
+	return nil
+}
+
+func (s *faultProcessService) WriteFaultOccurrenceData(ctx context.Context, faultId, data string) error {
+	key := FA_PRO_OCCURE + ":" + faultId
+	redisClient, _ := utils.RedisDB("db1")
+	result, err := redisClient.Set(ctx, key, data, 0).Result()
+	if err != nil {
+		log.Errorf("WriteFaultOccurrenceData:故障发生时刻数据写入redis失败: , key=%s, err=%v", key, err)
+		return err
+	}
+	log.Infof("WriteFaultOccurrenceData: 故障发生数据写入redis成功, key=%s, result=%v", key, result)
 	return nil
 }
