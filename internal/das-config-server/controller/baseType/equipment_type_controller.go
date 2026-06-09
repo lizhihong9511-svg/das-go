@@ -31,6 +31,7 @@ func InstallEquipmentTypeRouter(router *gin.Engine) {
 	g.GET("list", equipmentTypeCtrl.List)
 	g.GET("queryModelByid", equipmentTypeCtrl.QueryModelByid)
 	g.GET("isUsedOfSmallType", equipmentTypeCtrl.IsUsedOfSmallType)
+	g.GET("queryModel", equipmentTypeCtrl.QueryModel)
 	g2 := router.Group("/config/base/equipmentType")
 	g2.GET("list", equipmentTypeCtrl.ListType)
 }
@@ -175,6 +176,15 @@ func (ctrl equipmentTypeController) IsUsedOfSmallType(context *gin.Context) {
 		return
 	}
 	res, err := ctrl.equipmentTypeService.IsUsedOfSmallType(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl equipmentTypeController) QueryModel(context *gin.Context) {
+	res, err := ctrl.equipmentTypeService.QueryModel(context)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

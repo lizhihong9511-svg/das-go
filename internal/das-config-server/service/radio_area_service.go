@@ -35,6 +35,30 @@ func newRadioAreaService(srv srv_interface.Service) srv_interface.RadioAreaServi
 	}
 }
 
+func (s *radioAreaService) ListByFeederHasTransfer(c *gin.Context, feederMrid string) ([]*radio_area.RadioAreaTransformerVO, error) {
+	var radioAreaTransformerVOList []*radio_area.RadioAreaTransformerVO
+	s.srv.Store().GetGORMDB().WithContext(c).Table("t_base_radio_area").
+		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, "+
+			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, "+
+			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, "+
+			"power_grid_unit_mrid, area, `type`").Where("feeder_mrid = ?", feederMrid).Find(&radioAreaTransformerVOList)
+	if radioAreaTransformerVOList == nil {
+		return make([]*radio_area.RadioAreaTransformerVO, 0), nil
+	}
+	for _, radioAreaTransformerVO := range radioAreaTransformerVOList {
+		radioMrid := radioAreaTransformerVO.Mrid
+		var equipmentTransfer tbaseequipment.TBaseEquipment
+		err := s.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment").Select("mrid, name").Where("equipment_type = ?", 10001).Where("radio_area_mrid = ?", radioMrid).First(&equipmentTransfer).Error
+		if err != nil {
+			log.Error(err.Error())
+			continue
+		}
+		radioAreaTransformerVO.TransformerMrid = equipmentTransfer.Mrid
+		radioAreaTransformerVO.TransformerName = equipmentTransfer.Name
+	}
+	return radioAreaTransformerVOList, nil
+}
+
 func (s *radioAreaService) Add(context *gin.Context, area *radio_area.BaseRadioAreaDTO) (bool, error) {
 	if area.ObjectCaseObject != nil {
 		res, err := s.xmlModelUtil.TypeToObjectModel(area.ObjectCaseObject)

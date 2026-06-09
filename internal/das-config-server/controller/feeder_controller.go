@@ -403,7 +403,7 @@ func (ctrl FeederController) TreeByFeederMrid(context *gin.Context) {
 func (ctrl FeederController) GetBaseFeederCase(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid不能为空"), nil)
+		response.WriteYfkResponse(context, nil, nil)
 		return
 	}
 	res, err := ctrl.feederService.GetBaseFeederCase(context, mrid)

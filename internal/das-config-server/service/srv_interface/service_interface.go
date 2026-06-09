@@ -161,6 +161,7 @@ type EquipmentTypeService interface {
 	List(c *gin.Context, class string, keyword string) ([]*tbaseequipmenttype.TBaseEquipmentType, error)
 	QueryModelByid(c *gin.Context, id string) (*equipment.BaseEquipmentTypeDTO, error)
 	IsUsedOfSmallType(c *gin.Context, mrid string) (bool, error)
+	QueryModel(c *gin.Context) ([]*equipment.EquipmentTypeModelDTO, error)
 }
 
 // SubregionTypeService 子区域类型服务接口
@@ -224,6 +225,7 @@ type EquipmentService interface {
 	QueryMainPTF(c *gin.Context, subregionMrid string, stationMrid string, name string, returnMaxCount int64) ([]*equipment.EquipmentSimpleVO, error)
 	ImportRadioAssetFile(c *gin.Context, assets []equipment.RadioAreaAsset) (bool, error)
 	QueryEquipmentRatedCurrent(c *gin.Context, equipmentIdList []string) ([]equipment.EquipmentRatedCurrent, error)
+	ImportPowerTransformerAssetFile(c *gin.Context, assets []equipment.PowerTransformerAsset) (bool, error)
 }
 
 type QueryEquipmentService interface {
@@ -326,6 +328,7 @@ type RadioAreaService interface {
 	GetRadioAreaById(context *gin.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error)
 	GetRadioAreaBreakerNumber(c *gin.Context, mrid string) (radio_area.RadioAreaConfigVO, error)
 	QueryPhotovoltaicRadio(c *gin.Context, mrid string) ([]*tbaseradioarea.TBaseRadioArea, error)
+	ListByFeederHasTransfer(c *gin.Context, feederMrid string) ([]*radio_area.RadioAreaTransformerVO, error)
 }
 
 // CalculationService 计算服务接口
