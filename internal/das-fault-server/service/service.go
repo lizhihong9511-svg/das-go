@@ -143,3 +143,17 @@ func (s *Service) FaultSectionJudgeService() FaultSectionJudgeService {
 		nil, // mqttService 待对接
 	)
 }
+
+// RemoteControlResultService 创建遥控结果处理服务
+func (s *Service) RemoteControlResultService() RemoteControlResultService {
+	return newRemoteControlResultService(
+		s.redisClient.Client,
+		s.store.OperationRepository(),
+		s.store.FaultRecoveryRecordRepository(),
+		s.FaBasicFunction(),
+		s.topoClient.TopoAnalysisService(),
+		s.FaultLineConfigService(),
+		s.FaultProcessRecordService(),
+		s.FaultAreaColorService(),
+	)
+}

@@ -92,6 +92,18 @@ func (r *OperationRepository) SaveBatch(ctx context.Context, operations []*api.O
 	return r.db.WithContext(ctx).CreateInBatches(operations, 100).Error
 }
 
+// GetByOperationID 根据操作项ID查询操作票
+func (r *OperationRepository) GetByOperationID(ctx context.Context, operationId string) (*api.Operation, error) {
+	var op api.Operation
+	err := r.db.WithContext(ctx).
+		Where("operation_id = ?", operationId).
+		First(&op).Error
+	if err != nil {
+		return nil, err
+	}
+	return &op, nil
+}
+
 // DeleteUnexecutedRecoveryOperations 删除未执行的故障恢复操作
 func (r *OperationRepository) DeleteUnexecutedRecoveryOperations(ctx context.Context, faultId string) error {
 	return r.db.WithContext(ctx).

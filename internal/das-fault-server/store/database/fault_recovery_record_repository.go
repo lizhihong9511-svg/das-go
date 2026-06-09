@@ -130,6 +130,11 @@ func (r *FaultRecoveryRecordRepository) UpdateExecutingRecordByFeederId(
 	return err
 }
 
+// Update 更新故障自愈记录
+func (r *FaultRecoveryRecordRepository) Update(ctx context.Context, record *api.FaultRecoveryRecord) error {
+	return r.db.WithContext(ctx).Save(record).Error
+}
+
 // UpdateFaultAreaDesc 更新故障区域描述
 func (r *FaultRecoveryRecordRepository) UpdateFaultAreaDesc(ctx context.Context, faultId, faultAreaDesc, updateBy string) error {
 	return r.db.WithContext(ctx).

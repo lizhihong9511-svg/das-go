@@ -33,6 +33,7 @@ import (
 type FaultProcessRecordService interface {
 	QueryFaultStageRecord(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error)
 	LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error)
+	LoadTransfer(ctx context.Context, faultId string) error
 	GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.Operation, error)
 	ConfirmScheme(ctx context.Context, list []api.LoadTransferAnalysisDTO) (*bool, error)
 	ExecuteSchemeOne(ctx context.Context, operation api.Operation) (*bool, error)
@@ -377,6 +378,19 @@ func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, fa
 	}
 
 	return schemeList, nil
+}
+
+// LoadTransfer 负荷转供（对应Java的loadTransfer）
+// TODO: 需要实现完整的负荷转供计算逻辑
+func (s *faultProcessRecordService) LoadTransfer(ctx context.Context, faultId string) error {
+	log.Info("执行负荷转供计算", zap.String("faultId", faultId))
+	// 先清除已有方案，重新计算
+	redisClient := s.redisClientDB1
+	schemeKey := fmt.Sprintf("%s:%s", constant.FA_LOAD_TRANSFER_SCHEME, faultId)
+	if err := redisClient.Del(ctx, schemeKey).Err(); err != nil {
+		log.Warn("清除已有转供方案失败", zap.Error(err), zap.String("faultId", faultId))
+	}
+	return nil
 }
 
 func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.Operation, error) {
