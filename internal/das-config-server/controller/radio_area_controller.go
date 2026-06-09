@@ -45,6 +45,7 @@ func InstallRadioAreaRouter(router *gin.Engine) {
 	g.GET("/getBaseRadioAreaCase", radioAreaCtrl.GetBaseRadioAreaCase)
 	g.GET("/radioBindGraph", radioAreaCtrl.RadioBindGraph)
 	g.GET("/getRadioAreaById", radioAreaCtrl.GetRadioAreaById)
+	g.GET("/listByFeederHasTransfer", radioAreaCtrl.ListByFeederHasTransfer)
 	//【武汉配网】根据台区mrid查询相关信息
 	g1 := router.Group("/config/radioArea")
 	g1.GET("/getRadioAreaBreakerNumber", radioAreaCtrl.GetRadioAreaBreakerNumber)
@@ -369,7 +370,7 @@ func (ctrl RadioAreaController) ListByMridList(context *gin.Context) {
 func (ctrl RadioAreaController) GetBaseRadioAreaCase(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
+		response.WriteYfkResponse(context, nil, nil)
 		return
 	}
 	res, err := ctrl.radioAreaService.GetBaseRadioAreaCase(context, mrid)
@@ -451,5 +452,24 @@ func (ctrl RadioAreaController) QueryPhotovoltaicRadio(context *gin.Context) {
 		return
 	}
 	res, err := ctrl.radioAreaService.QueryPhotovoltaicRadio(context, subregionMrid)
+	response.WriteYfkResponse(context, err, res)
+}
+
+// ListByFeederHasTransfer godoc
+// @Summary      根据馈线ID获取有转供的台区列表包含变压器
+// @Description  根据馈线ID获取有转供的台区列表
+// @Tags         台区管理
+// @Accept       json
+// @Produce      json
+// @Param        feederMrid query string true "馈线ID"
+// @Success      200 {object} "获取成功"
+// @Router       /config/base/baseRadioArea/listByFeederHasTransfer [get]
+func (ctrl RadioAreaController) ListByFeederHasTransfer(context *gin.Context) {
+	feederMrid := context.Query("feederMrid")
+	if feederMrid == "" {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
+	res, err := ctrl.radioAreaService.ListByFeederHasTransfer(context, feederMrid)
 	response.WriteYfkResponse(context, err, res)
 }

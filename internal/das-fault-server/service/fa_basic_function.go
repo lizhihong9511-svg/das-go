@@ -428,6 +428,15 @@ func (f *FaBasicFunction) GetDeviceInfo(ctx context.Context, equipmentId string)
 	return f.yfkAdapter.GetDeviceInfo(ctx, equipmentId)
 }
 
+// SendYKCmd 发送遥控命令（对应Java的FaBaiscfunction.sendYKCmd）
+// TODO: 需要对接YFK或MQTT遥控命令下发接口
+func (f *FaBasicFunction) SendYKCmd(switchDTO *graphapi.SwitchDTO, cmdType, value int, faultId, operationId string) error {
+	log.Infof("SendYKCmd: 发送遥控命令, device=%s, cmdType=%d, value=%d, faultId=%s, operationId=%s",
+		switchDTO.Name, cmdType, value, faultId, operationId)
+	// TODO: 实现实际的遥控命令下发逻辑
+	return nil
+}
+
 // GetSingleFaultRecordTable 从Redis获取单个故障记录表（对应Java的FaultRecord.getSingleFaultRecordTable）
 func (f *FaBasicFunction) GetSingleFaultRecordTable(faultRecordId string) (*api.FaultRecordTable, error) {
 	key := FA_RECORD + faultRecordId

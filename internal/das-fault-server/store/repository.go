@@ -21,6 +21,8 @@ type OperationRepository interface {
 	DeleteUnexecutedRecoveryOperations(ctx context.Context, faultId string) error
 	SaveFaultOperation(ctx context.Context, faultId string, deviceId string,
 		devName string, actionTime time.Time, operateContent enums.OperateContentEnum, processType enums.ProcessTypeEnum) error
+	// GetByOperationID 根据操作项ID查询操作票
+	GetByOperationID(ctx context.Context, operationId string) (*api.Operation, error)
 }
 
 type FaultRecoveryRecordRepository interface {
@@ -33,6 +35,8 @@ type FaultRecoveryRecordRepository interface {
 	UpdateExecutingRecordByFeederId(ctx context.Context, feederId string) error
 	// UpdateFaultAreaDesc 更新故障区域描述
 	UpdateFaultAreaDesc(ctx context.Context, faultId, faultAreaDesc, updateBy string) error
+	// Update 更新故障自愈记录
+	Update(ctx context.Context, record *api.FaultRecoveryRecord) error
 }
 
 type FaultSimulationRecordRepository interface {

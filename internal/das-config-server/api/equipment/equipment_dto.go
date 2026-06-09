@@ -55,6 +55,19 @@ type BaseEquipmentTypeDTO struct {
 	ShapeType      int64  `json:"shapeType" form:"shapeType"`           //设备类型形状
 }
 
+type EquipmentTypeModelDTO struct {
+	Id                int64  `json:"id" form:"id"`                         //设备类型ID
+	Name              string `json:"name" form:"name"`                     //设备类型名称
+	AliasName         string `json:"aliasName" form:"aliasName"`           //设备类型别名
+	Description       string `json:"description" form:"description"`       //设备类型描述
+	PathName          string `json:"pathName" form:"pathName"`             //设备类型路径名称
+	PathAliasName     string `json:"pathAliasName" form:"pathAliasName"`   //设备类型路径别名
+	AttributeModel    string `json:"attributeModel" form:"attributeModel"` //设备扩展属性模型
+	PsrtypeId         string `json:"psrtypeId" form:"psrtypeId"`           //同源类型编号
+	EquipmentClass    int64  `json:"equipmentClass" form:"equipmentClass"` //设备类型
+	common.XmlTypeDto        // XML类型DTO
+}
+
 type BaseEquipmentSmalltypeDTO struct {
 	Id                int64  `json:"id" form:"id"`                         //设备小类型ID
 	Name              string `json:"name" form:"name"`                     //设备小类型名称
@@ -282,4 +295,19 @@ type RadioAreaAsset struct {
 	ChargingGunType              *int     `json:"chargingGunType,omitempty" form:"chargingGunType"`                     // 充电枪类型
 	CommissioningTime            string   `json:"commissioningTime" form:"commissioningTime"`                           // 投运时间
 	RatedPower                   *float64 `json:"ratedPower,omitempty" form:"ratedPower"`                               // 设备额定功率
+}
+
+type PowerTransformerAsset struct {
+	Index                    string   `json:"index" form:"index"`                                                 // 序号
+	StationMrid              string   `json:"stationMrid" form:"stationMrid"`                                     // 所属厂站
+	StationName              string   `json:"stationName" form:"stationName"`                                     // 所属厂站名称
+	FeederMrid               string   `json:"feederMrid" form:"feederMrid"`                                       // 所属馈线
+	FeederName               string   `json:"feederName" form:"feederName"`                                       // 所属馈线名称
+	SuperiorUnitEquipId      string   `json:"superiorUnitEquipId" form:"superiorUnitEquipId"`                     // 上级单元设备ID
+	SuperiorUnitEquipName    string   `json:"superiorUnitEquipName" form:"superiorUnitEquipName"`                 // 上级单元设备名称
+	PowerTransformerMrid     string   `json:"powerTransformerMrid" form:"powerTransformerMrid"`                   // 变压器MRID
+	PowerTransformerName     string   `json:"powerTransformerName" form:"powerTransformerName"`                   // 变压器名称
+	EquipmentType            string   `json:"equipmentType" form:"equipmentType"`                                 // 设备类型
+	EquipmentTypeAliasName   string   `json:"equipmentTypeAliasName" form:"equipmentTypeAliasName"`               // 设备类型别名
+	PowerTransformerCapacity *float64 `json:"powerTransformerCapacity,omitempty" form:"powerTransformerCapacity"` // 变压器容量
 }

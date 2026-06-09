@@ -25,6 +25,10 @@ func InstallEquipmentImportRouter(router *gin.Engine) {
 	//excel导入
 	g.POST("/importRadioAssetFile", equipmentCtrl.ImportRadioAssetFile)
 	g.GET("/exportRadioAssetFile", equipmentCtrl.ExportRadioAssetFile)
+	//专变收资导入
+	g.POST("/importPowerTransformerAssetFile", equipmentCtrl.ImportPowerTransformerAssetFile)
+	g.GET("/exportPowerTransformerAssetFile", equipmentCtrl.ExportPowerTransformerAssetFile)
+
 }
 
 // ImportRadioAssetFile godoc
@@ -134,4 +138,88 @@ func (c EquipmentImportController) ExportRadioAssetFile(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, nil, true)
+}
+
+// ExportPowerTransformerAssetFile godoc
+// @Summary 专变收资导出模板
+// @Description 专变收资导出
+// @Tags 专变收资导出
+// @Accept json
+// @Produce json
+// @Success 200 {object} response.YfkResponse
+// @Router /config/equipmentImport/exportPowerTransformerAssetFile [get]
+func (c EquipmentImportController) ExportPowerTransformerAssetFile(context *gin.Context) {
+	asset := make([]equipment.PowerTransformerAsset, 0)
+	// 配置 Excel
+	config := &utils.ExcelConfig{
+		SheetName:  "专变收资数据",
+		AutoFilter: true,
+		FreezePane: "A2",
+		Headers: []utils.ExcelHeader{
+			{Field: "Index", Title: "序号", Width: 25},
+			{Field: "StationMrid", Title: "系统变电站MRID", Width: 20},
+			{Field: "StationName", Title: "系统变电站名称", Width: 30},
+			{Field: "FeederMrid", Title: "系统馈线MRID", Width: 20},
+			{Field: "FeederName", Title: "系统馈线名称", Width: 30},
+			{Field: "SuperiorUnitEquipId", Title: "上级单元设备MRID", Width: 20},
+			{Field: "SuperiorUnitEquipName", Title: "上级单元设备名称", Width: 30},
+			{Field: "PowerTransformMrid", Title: "主站系统变压器MRID", Width: 20},
+			{Field: "PowerTransformName", Title: "主站系统变压器名称", Width: 30},
+			{Field: "EquipmentType", Title: "设备类型", Width: 15},
+			{Field: "EquipmentTypeAliasName", Title: "设备类型别名", Width: 30},
+			{Field: "PowerTransformerCapacity", Title: "变压器容量(kVA)", Width: 30},
+		},
+	}
+	// 导出
+	fileName := "专变收资导入模板"
+	fileType := "xlsx"
+	excelUtil := utils.NewExcelUtil(config)
+	fileName = fileName + "." + fileType
+	if err := excelUtil.Export(context, asset, fileName); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, true)
+}
+
+func (c EquipmentImportController) ImportPowerTransformerAssetFile(context *gin.Context) {
+	// 获取上传的文件
+	file, err := context.FormFile("file")
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(400, "请上传文件"), nil)
+		return
+	}
+	// 配置导入规则
+	config := &utils.ExcelConfig{
+		SheetName:    "专变收资数据",
+		DataStartRow: 2,
+		Headers: []utils.ExcelHeader{
+			{Field: "Index", Title: "序号", Width: 25},
+			{Field: "StationMrid", Title: "系统变电站MRID", Width: 20},
+			{Field: "StationName", Title: "系统变电站名称", Width: 30},
+			{Field: "FeederMrid", Title: "系统馈线MRID", Width: 20},
+			{Field: "FeederName", Title: "系统馈线名称", Width: 30},
+			{Field: "SuperiorUnitEquipId", Title: "上级单元设备MRID", Width: 20},
+			{Field: "SuperiorUnitEquipName", Title: "上级单元设备名称", Width: 30},
+			{Field: "PowerTransformMrid", Title: "主站系统变压器MRID", Width: 20},
+			{Field: "PowerTransformName", Title: "主站系统变压器名称", Width: 30},
+			{Field: "EquipmentType", Title: "设备类型", Width: 15},
+			{Field: "EquipmentTypeAliasName", Title: "设备类型别名", Width: 30},
+			{Field: "PowerTransformerCapacity", Title: "变压器容量(kVA)", Width: 30},
+		},
+	}
+	// 导入
+	excelUtil := utils.NewExcelUtil(config)
+	result, err := excelUtil.Import(file, reflect.TypeOf(equipment.PowerTransformerAsset{}))
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		return
+	}
+	powerTransformerAssets := result.([]equipment.PowerTransformerAsset)
+	res, err := c.equipmentService.ImportPowerTransformerAssetFile(context, powerTransformerAssets)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
 }

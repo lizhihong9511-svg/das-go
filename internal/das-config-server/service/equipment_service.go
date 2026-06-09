@@ -29,11 +29,13 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/viper"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -57,6 +59,308 @@ func newEquipmentService(srv srv_interface.Service) srv_interface.EquipmentServi
 const (
 	PREFIX = "PREFIX"
 )
+
+func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, assets []equipment.PowerTransformerAsset) (bool, error) {
+	if assets == nil || len(assets) == 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "资产列表为空")
+	}
+	var powerTransformerType *tbaseequipmenttype.TBaseEquipmentType
+	s.srv.Store().GetGORMDB().Model(&tbaseequipmenttype.TBaseEquipmentType{}).WithContext(c).Where("alias_name = ?", "PowerTransformer").Find(&powerTransformerType)
+	var stationListDB []*tbasestation.TBaseStation
+	s.srv.Store().GetGORMDB().Model(&tbasestation.TBaseStation{}).WithContext(c).Find(&stationListDB)
+	var feederListDB []*tbasefeeder.TBaseFeeder
+	s.srv.Store().GetGORMDB().Model(&tbasefeeder.TBaseFeeder{}).WithContext(c).Find(&feederListDB)
+	var radioAreaListDB []*tbaseradioarea.TBaseRadioArea
+	s.srv.Store().GetGORMDB().Model(&tbaseradioarea.TBaseRadioArea{}).WithContext(c).Find(&radioAreaListDB)
+	equipmentSKType, _ := s.srv.Store().EquipmentSmallTypeRepository().GetEquipmentSmallTypeIdsByAliasName(c, []string{"BreakerHY", "BreakerMD"})
+	var equipmentSKTypes []int64
+	for _, smallType := range equipmentSKType {
+		equipmentSKTypes = append(equipmentSKTypes, smallType.ID)
+	}
+	equipmentOtherTypes := []int64{10001, 10011, 10012, 10013, 10014, 10015, 10016, 10017} //变压器、风机、光伏、沼气、储能、电动汽车、充电桩、充电枪,塑壳断路器查询出所有数据
+	var equipmentListDB []*tbaseequipment.TBaseEquipment
+	queryEq := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Select("mrid", "name", "description", "equipment_type", "equipment_smalltype", "station_mrid", "feeder_mrid", "subregion_mrid", "radio_area_mrid", "rtu_mrid")
+	if len(equipmentOtherTypes) > 0 {
+		queryEq = queryEq.Where("equipment_type IN ? or equipment_smalltype IN ?", equipmentOtherTypes, equipmentSKTypes)
+	}
+	if err := queryEq.Find(&equipmentListDB).Error; err != nil {
+		return false, err
+	}
+	var stationsAdd []tbasestation.TBaseStation
+	var feederListAdd []tbasefeeder.TBaseFeeder
+	var radioAreaListAdd []tbaseradioarea.TBaseRadioArea
+	var stationsUpdate []tbasestation.TBaseStation
+	var feederListUpdate []tbasefeeder.TBaseFeeder
+	var radioAreaListUpdate []tbaseradioarea.TBaseRadioArea
+	var equipmentsAdd []*tbaseequipment.TBaseEquipment
+	var equipmentsUpdate []*tbaseequipment.TBaseEquipment
+	var powerTransformIdList []string
+	var feederMap map[string]*tbasefeeder.TBaseFeeder
+	var xmlTypeDto common.XmlTypeDto
+	for _, asset := range assets {
+		// ==================== 变电站 ====================
+		tmpStation := &tbasestation.TBaseStation{
+			Mrid: asset.StationMrid,
+		}
+		if asset.StationMrid == "" && asset.StationName != "" {
+			tmpStation.Name = asset.StationName
+			for _, station := range stationListDB {
+				if station.Name == asset.StationName {
+					tmpStation.Mrid = station.Mrid
+					stationsUpdate = append(stationsUpdate, *tmpStation)
+					break
+				}
+			}
+			if tmpStation.Mrid == "" {
+				tmpStation.StationType = 1
+				tmpStation.Mrid = "PD_" + utils.GenerateSnowflakeIDStr()
+				tmpStation.AliasName = asset.StationName
+				tmpStation.Description = asset.StationName
+				stationsAdd = append(stationsAdd, *tmpStation)
+			}
+		} else if asset.StationMrid != "" && asset.StationName != "" {
+			tmpStation.Name = asset.StationName
+			tmpStation.Mrid = asset.StationMrid
+			stationsUpdate = append(stationsUpdate, *tmpStation)
+		}
+		// ==================== 馈线 ====================
+		tmpFeeder := &tbasefeeder.TBaseFeeder{Mrid: asset.FeederMrid}
+		if asset.FeederMrid == "" && asset.FeederName != "" {
+			tmpFeeder.Name = asset.FeederName
+			for _, feeder := range feederListDB {
+				if asset.FeederName == feeder.Name {
+					tmpFeeder.Mrid = feeder.Mrid
+					feederListUpdate = append(feederListUpdate, *tmpFeeder)
+				}
+			}
+			if tmpFeeder.Mrid == "" {
+				tmpFeeder.Mrid = "PD_" + utils.GenerateSnowflakeIDStr()
+				tmpFeeder.StationMrid = tmpStation.Mrid
+				tmpFeeder.AliasName = asset.FeederName
+				tmpFeeder.Description = asset.FeederName
+				feederListAdd = append(feederListAdd, *tmpFeeder)
+			}
+		} else if asset.FeederMrid != "" && asset.FeederName != "" {
+			tmpFeeder.Name = asset.FeederName
+			tmpFeeder.Mrid = asset.FeederMrid
+			feederListUpdate = append(feederListUpdate, *tmpFeeder)
+		}
+		// ==================== 台区 ====================
+		tmpRadioArea := &tbaseradioarea.TBaseRadioArea{}
+		if asset.PowerTransformerMrid == "" && asset.PowerTransformerName != "" {
+			for _, radioArea := range radioAreaListDB {
+				if asset.PowerTransformerName == radioArea.Name {
+					tmpRadioArea.Mrid = radioArea.Mrid
+					tmpRadioArea.Name = radioArea.Name
+					if asset.FeederMrid != "" {
+						tmpRadioArea.FeederMrid = asset.FeederMrid
+					}
+					radioAreaListUpdate = append(radioAreaListUpdate, *tmpRadioArea)
+				}
+			}
+			if tmpRadioArea.Mrid == "" {
+				tmpRadioArea.Mrid = "PD_" + utils.GenerateSnowflakeIDStr()
+				tmpRadioArea.StationMrid = tmpStation.Mrid
+				tmpRadioArea.FeederMrid = tmpFeeder.Mrid
+				tmpRadioArea.Name = asset.PowerTransformerName
+				tmpRadioArea.AliasName = asset.PowerTransformerName
+				tmpRadioArea.Description = asset.PowerTransformerName
+				radioAreaListAdd = append(radioAreaListAdd, *tmpRadioArea)
+			}
+		} else if asset.PowerTransformerMrid != "" {
+			for _, pt := range equipmentListDB {
+				tmpRadioArea.Name = asset.PowerTransformerName
+				tmpRadioArea.Description = asset.PowerTransformerName
+				tmpRadioArea.RegionMrid = *pt.RegionMrid
+				tmpRadioArea.SubregionMrid = *pt.SubregionMrid
+				tmpRadioArea.StationMrid = pt.StationMrid
+				tmpRadioArea.FeederMrid = *pt.FeederMrid
+
+				if pt.Mrid == asset.PowerTransformerMrid {
+					if pt.RadioAreaMrid != nil && *pt.RadioAreaMrid != "" {
+						tmpRadioArea.Mrid = *pt.RadioAreaMrid
+						for _, ra := range radioAreaListDB {
+							if *pt.RadioAreaMrid == ra.Mrid {
+								tmpRadioArea.Mrid = ra.Mrid
+								if tmpRadioArea.Name != "" {
+									tmpRadioArea.Name = ra.Name
+								}
+								if tmpRadioArea.Description != "" {
+									tmpRadioArea.Description = ra.Name
+								}
+								radioAreaListUpdate = append(radioAreaListUpdate, *tmpRadioArea)
+							}
+						}
+					} else {
+						tmpRadioArea.Mrid = asset.PowerTransformerMrid
+					}
+					if tmpRadioArea.Name != "" {
+						tmpRadioArea.Name = pt.Name
+						tmpRadioArea.Description = pt.Name
+					}
+					break
+				}
+			}
+
+			existFlag := false
+			for _, ra := range radioAreaListDB {
+				if ra.Name == tmpRadioArea.Name {
+					existFlag = true
+					break
+				}
+			}
+			existFlagT := false
+			for _, rp := range powerTransformIdList {
+				if rp == tmpRadioArea.Mrid {
+					existFlagT = true
+					break
+				}
+			}
+			if !existFlag && !existFlagT {
+				powerTransformIdList = append(powerTransformIdList, tmpRadioArea.Mrid)
+				radioAreaListAdd = append(radioAreaListAdd, *tmpRadioArea)
+			}
+		}
+		// ==================== 变压器设备 ====================
+		tmpPowerTransformer := &tbaseequipment.TBaseEquipment{}
+		if powerTransformerType.LedgerModel != nil && *powerTransformerType.LedgerModel != "" {
+			_ = s.xmlUtil.ParseXMLToModel(*powerTransformerType.LedgerModel, &xmlTypeDto)
+			for i := range xmlTypeDto.ObjectModelLedger {
+				model := &xmlTypeDto.ObjectModelLedger[i]
+				tempModel := *model
+				if tempModel.Name == "RatedCapacity" {
+					if asset.PowerTransformerCapacity != nil {
+						tempModel.Mrid = strconv.FormatFloat(*asset.PowerTransformerCapacity, 'f', -1, 64)
+					}
+				}
+				model = &tempModel
+			}
+			flag := int64(0)
+			leadCase, _ := s.xmlUtil.SmalltypeToLedgerModel(&xmlTypeDto)
+			tmpPowerTransformer.LedgerCase = &leadCase
+			tmpPowerTransformer.LedgerCaseFlag = &flag
+		}
+		tmpPowerTransformer.SuperiorUnitEquipID = &asset.SuperiorUnitEquipId
+
+		if asset.PowerTransformerMrid == "" && asset.PowerTransformerName != "" {
+			tmpPowerTransformer.Name = asset.PowerTransformerName
+			for _, equ := range equipmentListDB {
+				if equ.EquipmentType != nil && *equ.EquipmentType != int64(powerTransformerType.ID) {
+					continue
+				}
+				if asset.PowerTransformerName == equ.Name {
+					tmpPowerTransformer.Mrid = equ.Mrid
+					if tmpFeeder.Mrid != "" {
+						tmpPowerTransformer.FeederMrid = &tmpFeeder.Mrid
+						feeder, ok := feederMap[tmpFeeder.Mrid]
+						if !ok {
+							feeder, _ = s.srv.FeederService().GetFeeder(c, tmpFeeder.Mrid)
+							feederMap[tmpFeeder.Mrid] = feeder
+						}
+						if feeder.Mrid != "" {
+							tmpPowerTransformer.RegionMrid = &feeder.RegionMrid
+							tmpPowerTransformer.SubregionMrid = &feeder.SubregionMrid
+							tmpRadioArea.RegionMrid = feeder.RegionMrid
+							tmpRadioArea.SubregionMrid = feeder.SubregionMrid
+							if tmpPowerTransformer.StationMrid == "" {
+								tmpPowerTransformer.StationMrid = feeder.StationMrid
+							}
+							if tmpRadioArea.StationMrid == "" {
+								tmpRadioArea.StationMrid = feeder.StationMrid
+							}
+						}
+					}
+					equipmentsUpdate = append(equipmentsUpdate, tmpPowerTransformer)
+				}
+			}
+
+			if tmpPowerTransformer.Mrid == "" {
+				tmpPowerTransformer.Mrid = "PD_zb_30200002_" + utils.GenerateSnowflakeIDStr()
+				if tmpStation.Mrid != "" {
+					tmpPowerTransformer.StationMrid = tmpStation.Mrid
+				}
+				if tmpFeeder.Mrid != "" {
+					tmpPowerTransformer.FeederMrid = &tmpFeeder.Mrid
+					feeder, ok := feederMap[tmpFeeder.Mrid]
+					if !ok {
+						feeder, _ = s.srv.FeederService().GetFeeder(c, tmpFeeder.Mrid)
+						feederMap[tmpFeeder.Mrid] = feeder
+					}
+					if feeder.Mrid != "" {
+						tmpPowerTransformer.RegionMrid = &feeder.RegionMrid
+						tmpPowerTransformer.SubregionMrid = &feeder.SubregionMrid
+						tmpRadioArea.RegionMrid = feeder.RegionMrid
+						tmpRadioArea.SubregionMrid = feeder.SubregionMrid
+						if tmpPowerTransformer.StationMrid == "" {
+							tmpPowerTransformer.StationMrid = feeder.StationMrid
+						}
+						if tmpRadioArea.StationMrid == "" {
+							tmpRadioArea.StationMrid = feeder.StationMrid
+						}
+					}
+				} else if tmpStation.Mrid != "" {
+					station, _ := s.srv.StationService().GetById(c, tmpStation.Mrid)
+					if station.Mrid != "" {
+						tmpPowerTransformer.SubregionMrid = &station.SubregionMrid
+					}
+				}
+				tempType := int64(powerTransformerType.ID)
+				tmpPowerTransformer.EquipmentType = &tempType
+				tmpPowerTransformer.ObjectCase = powerTransformerType.ObjectModel
+				tempFlag := int64(0)
+				tmpPowerTransformer.ObjectCaseFlag = &tempFlag
+				tmpPowerTransformer.RadioAreaMrid = &tmpRadioArea.Mrid
+				tmpPowerTransformer.AliasName = &asset.PowerTransformerName
+				tmpPowerTransformer.Description = asset.PowerTransformerName
+				equipmentsAdd = append(equipmentsAdd, tmpPowerTransformer)
+			}
+		} else if asset.PowerTransformerMrid != "" {
+			if tmpStation.Mrid != "" {
+				tmpPowerTransformer.StationMrid = tmpStation.Mrid
+			}
+			if tmpFeeder.Mrid != "" {
+				tmpPowerTransformer.FeederMrid = &tmpFeeder.Mrid
+			}
+			if asset.PowerTransformerName != "" {
+				tmpPowerTransformer.Name = asset.PowerTransformerName
+			}
+			tmpPowerTransformer.Mrid = asset.PowerTransformerMrid
+			tmpPowerTransformer.RadioAreaMrid = &tmpRadioArea.Mrid
+			equipmentsUpdate = append(equipmentsUpdate, tmpPowerTransformer)
+		}
+		// 统一设置前缀
+		tmpStation.Description = "收资导入-" + tmpRadioArea.Name
+		tmpFeeder.Prefix = "收资导入-" + tmpRadioArea.Name
+		tmpRadioArea.Prefix = "收资导入-" + tmpRadioArea.Name
+		tempEqFix := "收资导入-" + tmpRadioArea.Name
+		tmpPowerTransformer.Prefix = &tempEqFix
+	}
+	if len(stationsAdd) > 0 {
+		_, _ = s.srv.Store().StationRepository().BatchCreateOrUpdate(c, stationsAdd)
+	}
+	if len(stationsUpdate) > 0 {
+		_, _ = s.srv.Store().StationRepository().BatchCreateOrUpdate(c, stationsUpdate)
+	}
+	if len(feederListAdd) > 0 {
+		_, _ = s.srv.Store().FeederRepository().BatchCreateOrUpdate(c, feederListAdd)
+	}
+	if len(feederListUpdate) > 0 {
+		_, _ = s.srv.Store().FeederRepository().BatchCreateOrUpdate(c, feederListUpdate)
+	}
+	if len(radioAreaListAdd) > 0 {
+		_, _ = s.srv.Store().RadioAreaRepository().BatchCreateOrUpdate(c, radioAreaListAdd)
+	}
+	if len(radioAreaListUpdate) > 0 {
+		_, _ = s.srv.Store().RadioAreaRepository().BatchCreateOrUpdate(c, radioAreaListUpdate)
+	}
+	if len(equipmentsAdd) > 0 {
+		_, _ = s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentsAdd)
+	}
+	if len(equipmentsUpdate) > 0 {
+		_, _ = s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentsUpdate)
+	}
+	return true, nil
+}
 
 func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipment.RadioAreaAsset) (bool, error) {
 	if assets == nil || len(assets) == 0 {

@@ -71,6 +71,10 @@ func (c *yfkHTTPClient) BaseFeederService() httpclient.BaseFeederService {
 	return newBaseFeeder(c.baseClient)
 }
 
+func (c *yfkHTTPClient) GraphConfigService() httpclient.GraphConfigService {
+	return newGraphConfig(c.baseClient)
+}
+
 func (c *yfkHTTPClient) BaseStationService() httpclient.BaseStationService {
 	return newBaseStation(c.baseClient)
 }

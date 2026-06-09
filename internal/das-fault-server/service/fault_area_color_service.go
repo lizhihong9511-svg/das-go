@@ -194,6 +194,13 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 		return extractIds(faultDownstreamEquipments), nil
 	}
 
+	// ========== colorType == 4: 故障负荷设备 ==========
+	if colorType == 4 {
+		faultLoadDEV := areaInfoMap[FaultLoadDev]
+		log.Info("故障负荷设备数量", zap.Int("count", len(faultLoadDEV)))
+		return extractIds(faultLoadDEV), nil
+	}
+
 	return nil, nil
 }
 

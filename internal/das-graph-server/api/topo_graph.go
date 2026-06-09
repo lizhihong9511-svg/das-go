@@ -11,10 +11,11 @@ import (
 )
 
 type TopoGraphVOTree struct {
-	ParentId string `json:"-"`
-	Name     string `json:"name"`
-	Mrid     string `json:"mrid"`
-	NodeType string `json:"nodeType"`
+	ParentId    string  `json:"-"`
+	Name        string  `json:"name"`
+	Mrid        string  `json:"mrid"`
+	NodeType    string  `json:"nodeType"`
+	DirectoryId *string `json:"directoryId"`
 	// GraphId 拓扑图唯一标识
 	GraphId string `json:"graphId" example:"10001"`
 	// GraphName 图形名称
@@ -139,6 +140,7 @@ type BatchImportReq struct {
 type BindUsfFileToLedgerReq struct {
 	File     *multipart.FileHeader `form:"file" binding:"required"`
 	Mrid     string                `form:"mrid" binding:"required"`
+	Type     string                `json:"type" form:"type"` //站线台用户类型
 	DrawType string                `form:"drawType" binding:"required"`
 	UpdateBy string                `form:"updateBy"`
 	IsGetCim bool                  `form:"isGetCim"`
@@ -180,7 +182,7 @@ type SimpleGraphFileInfoVO struct {
 type BatchUploadCIMFileReq struct {
 	Files                []*multipart.FileHeader `form:"files"`
 	SubregionId          string                  `form:"subregionId" binding:"required"`
-	DirectoryId          int64                   `form:"directoryId" binding:"required"`
+	DirectoryId          int64                   `form:"directoryId"`
 	GraphId              int64                   `form:"graphId,string" `
 	DrawType             enums.DrawTypeEnum      `form:"drawType" binding:"required"`
 	UpdateBy             string                  `form:"updateBy"`
@@ -259,4 +261,8 @@ type GraphFaData struct {
 
 	// 父节点映射：子节点 -> 父节点
 	ParentMap map[*SwitchDTO]*SwitchDTO `json:"parentMap"`
+}
+type GenerateDedicatedAreaDiagramReq struct {
+	RadioName string `json:"radioName"`
+	RadioMrid string `json:"radioMrid"`
 }
