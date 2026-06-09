@@ -1,8 +1,11 @@
 package httpclient
 
 import (
+	das_config_api "git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
@@ -16,6 +19,7 @@ type YfkHttpClient interface {
 	EquipmentService() EquipmentService
 	BaseRadioAreaService() BaseRadioAreaClient
 	BaseFeederService() BaseFeederService
+	GraphConfigService() GraphConfigService
 }
 
 type SettingService interface {
@@ -77,4 +81,7 @@ type BaseFeederService interface {
 	GetFeeder(mrid string) (*tbasefeeder.TBaseFeeder, error)
 }
 
-
+// GraphConfigService 图形配置服务
+type GraphConfigService interface {
+	UpdateGraphId(dto *das_config_api.UpdateGraphIdDTO) (bool, error)
+}
