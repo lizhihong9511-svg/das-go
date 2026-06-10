@@ -1192,9 +1192,12 @@ func (s *topoGraphService) buildDedicatedAreaModelFiles(req *api.GenerateDedicat
 	}
 
 	// 获取专变新能源设备配置信息
-	newEnergyInfoConfigs, err := s.buildNewEnergyInfoConfigs(req.RadioMrid, 1)
-	if err != nil {
-		return nil, err
+	var newEnergyInfoConfigs []*api2.NewEnergyInfoConfigs
+	if req.IsUpdateUserGraph {
+		newEnergyInfoConfigs, err = s.buildNewEnergyInfoConfigs(req.RadioMrid, 1)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// 获取塑壳断路器连接关系
 	allShellBreaker, err := s.getAllShellBreaker(req.RadioMrid, 1)

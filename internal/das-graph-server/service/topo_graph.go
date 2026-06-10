@@ -1330,9 +1330,6 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 				GraphName:      graphData.SrcName,
 				CurrentVersion: converter.IntPtr(1),
 				DelTag:         converter.IntPtr(0),
-				CreateBy:       converter.StringPtr(req.UpdateBy),
-				CreateTime:     converter.TimePtr(now),
-				UpdateBy:       converter.StringPtr(req.UpdateBy),
 				UpdateTime:     converter.TimePtr(now),
 				DirectoryID:    converter.Int64Ptr(-1),
 				GraphStatus:    converter.StringPtr(string(enums.UN_GEN)),
@@ -1366,6 +1363,9 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 					return err
 				}
 			}
+			graphRecord.CreateBy = converter.StringPtr(req.UpdateBy)
+			graphRecord.CreateTime = converter.TimePtr(now)
+			graphRecord.UpdateBy = converter.StringPtr(req.UpdateBy)
 			typeVersionMap, err := s.topoFileSrv.GetGraphFileVersion(ctx, graphRecord.ID)
 			if err != nil {
 				continue

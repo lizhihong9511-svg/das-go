@@ -268,5 +268,8 @@ type GenerateDedicatedAreaDiagramReq struct {
 	RadioMrid       string `json:"radioMrid"`
 	TransformerName string `json:"transformerName"`
 	TransformerMrid string `json:"transformerMrid"`
-	UpdateBy        string `json:"updateBy"`
+	// 操作人
+	UpdateBy string `json:"updateBy"`
+	// 是否更新用户图
+	IsUpdateUserGraph bool `json:"isUpdateUserGraph"`
 }
