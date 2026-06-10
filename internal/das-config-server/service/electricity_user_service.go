@@ -253,7 +253,7 @@ func (s *electricityUserService) GetUserAndEquipmentDetail(context *gin.Context,
 		// 处理关联设备
 		if userNewEnergyList, exists := mapInfoXny[electricityUser.Mrid]; exists && len(userNewEnergyList) > 0 {
 			newEnergyInfoTemp := userNewEnergyList[0]
-			if equip, ok := equipmentMap[newEnergyInfoTemp.NewEnergyMrid]; ok && equip.SuperiorUnitEquipID != nil {
+			if equip, ok := equipmentMap[newEnergyInfoTemp.NewEnergyMrid]; ok && equip.SuperiorUnitEquipID != nil && *equip.SuperiorUnitEquipID != "" {
 				vo.PsrId = *equip.SuperiorUnitEquipID
 				if parentEquip, ok := equipmentMap[vo.PsrId]; ok {
 					vo.PsrName = parentEquip.Name
