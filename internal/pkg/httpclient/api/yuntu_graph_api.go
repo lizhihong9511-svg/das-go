@@ -222,9 +222,21 @@ type EquipmentConfigs struct {
 
 // LowVoltageAreasInfo 台区信息
 type LowVoltageAreasInfo struct {
-	EquipmentContainer []*EquipmentContainer `json:"equipmentContainer"`
-	BaseVoltage        []*BaseVoltage        `json:"baseVoltage"`
-	Equipment          []*Equipment          `json:"equipment"`
+	//EquipmentContainer []*EquipmentContainer `json:"equipmentContainer"`
+	//BaseVoltage        []*BaseVoltage        `json:"baseVoltage"`
+	//Equipment          []*Equipment          `json:"equipment"`
+	// 所属变压器id
+	BelongToPowerTransformer string `json:"belongToPowerTransformer"`
+	// 所属变压器名称
+	BelongToPowerTransformerName string `json:"belongToPowerTransformerName"`
+	// 所属变压器类型
+	BelongToPowerTransformerType string `json:"belongToPowerTransformerType"`
+	// 台区id
+	LowVoltageAreaId string `json:"lowVoltageAreaId"`
+	// 存量变压器id
+	CompatId string `json:"compatId"`
+	// 变压器上面的断路器信息
+	BreakerInfoMap map[string]string `json:"breakerInfoMap"`
 }
 
 // LowVoltageAreaUserInfo 低压台区用户信息

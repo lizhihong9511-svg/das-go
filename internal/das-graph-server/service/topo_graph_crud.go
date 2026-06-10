@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
-	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/tfiledirectory"
@@ -20,7 +19,7 @@ import (
 	"time"
 )
 
-func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId string) (*api.TopoGraphVOTree, error) {
+func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId string, name string) (*api.TopoGraphVOTree, error) {
 	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(feederId)
 	if err != nil {
 		return nil, err
@@ -28,7 +27,7 @@ func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId 
 	if feeder == nil {
 		return &api.TopoGraphVOTree{}, err
 	}
-	areaList, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().List(&radio_area.RadioAreaQueryDTO{FeederMrid: feederId})
+	areaList, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().ListByFeederHasTransfer(feederId)
 	if err != nil {
 		return nil, err
 	}
@@ -55,19 +54,20 @@ func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId 
 		}
 	}
 	type topoGraphFileInfo struct {
-		ID             int64      `json:"id" gorm:"column:id"`
-		GraphName      string     `json:"graph_name" gorm:"column:graph_name"`
-		CurrentVersion int64      `json:"current_version" gorm:"column:current_version"`
-		DrawType       string     `json:"draw_type" gorm:"column:draw_type"`
-		UpdateTime     *time.Time `json:"update_time" gorm:"column:update_time"`
-		UpdateBy       string     `json:"update_by" gorm:"column:update_by"`
-		CimFileId      *int64     `json:"cim_file_id" gorm:"column:cim_file_id"`
+		ID             int64      `gorm:"column:id"`
+		GraphName      string     `gorm:"column:graph_name"`
+		CurrentVersion int64      `gorm:"column:current_version"`
+		DrawType       string     `gorm:"column:draw_Type"`
+		UpdateTime     *time.Time `gorm:"column:update_time"`
+		UpdateBy       string     `gorm:"column:update_by"`
+		CimFileId      *int64     `gorm:"column:cim_file_id"`
+		DirectoryId    *string    `gorm:"column:directory_id"`
 	}
 	var graphFileInfos []*topoGraphFileInfo
 	if err := s.store.GetGORMDB().Table("t_topo_graph as t1").
 		Joins(`left join t_topo_file as t2 on t1."id" = t2."graph_id" AND t1."current_version" = t2."version" AND t2."file_type"='XML_CIM'`).
 		Where("t1.id in ?", graphIds).
-		Select("t1.id, t1.graph_name, t1.current_version, t1.draw_Type, t1.update_time, t1.update_by, t2.id as cim_file_id").
+		Select("t1.id, t1.graph_name, t1.current_version,t1.directory_id, t1.draw_Type, t1.update_time, t1.update_by, t2.id as cim_file_id").
 		Scan(&graphFileInfos).Error; err != nil {
 		return nil, err
 	}
@@ -90,6 +90,10 @@ func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId 
 			ParentId: feederId,
 			Mrid:     area.Mrid,
 			Name:     area.Name,
+			ExtendProp: map[string]string{
+				"transformerName": area.TransformerName,
+				"transformerMrid": area.TransformerMrid,
+			},
 			NodeType: "radio",
 			GraphId:  mRIDGraphIdMap[area.Mrid],
 			Children: make([]*api.TopoGraphVOTree, 0),
@@ -116,9 +120,11 @@ func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId 
 			node.CurrentVersion = int(graphInfo.CurrentVersion)
 			node.UpdateTime = graphInfo.UpdateTime
 			node.UpdateBy = graphInfo.UpdateBy
+			node.DirectoryId = graphInfo.DirectoryId
 		}
 	}
-	return buildTreeStructure(treeNodes), nil
+	treeNode := buildTreeStructure(treeNodes)
+	return filterTreeByName(treeNode, name), nil
 }
 
 // buildTreeStructure 构建树形结构
@@ -169,6 +175,53 @@ func buildTreeStructure(nodes []*api.TopoGraphVOTree) *api.TopoGraphVOTree {
 
 	return root
 }
+
+// filterTreeByName 根据名称过滤树，返回包含匹配节点及其完整路径的树
+func filterTreeByName(root *api.TopoGraphVOTree, name string) *api.TopoGraphVOTree {
+	if root == nil {
+		return nil
+	}
+
+	// 创建一个新的节点副本用于结果
+	resultNode := &api.TopoGraphVOTree{
+		ParentId:       root.ParentId,
+		Name:           root.Name,
+		Mrid:           root.Mrid,
+		NodeType:       root.NodeType,
+		DirectoryId:    root.DirectoryId,
+		GraphId:        root.GraphId,
+		GraphName:      root.GraphName,
+		DrawType:       root.DrawType,
+		CurrentVersion: root.CurrentVersion,
+		UpdateBy:       root.UpdateBy,
+		UpdateTime:     root.UpdateTime,
+		Children:       make([]*api.TopoGraphVOTree, 0),
+		HasCimFile:     root.HasCimFile,
+		ExtendProp:     root.ExtendProp,
+	}
+
+	// 检查当前节点是否匹配名称
+	isMatch := strings.Contains(strings.ToLower(root.Name), strings.ToLower(name))
+
+	// 递归处理子节点，获取匹配的子树
+	var matchedChildren []*api.TopoGraphVOTree
+	for _, child := range root.Children {
+		filteredChild := filterTreeByName(child, name)
+		if filteredChild != nil {
+			matchedChildren = append(matchedChildren, filteredChild)
+		}
+	}
+
+	// 如果当前节点匹配或有任何匹配的子节点，则返回当前节点（可能修剪过的子树）
+	if isMatch || len(matchedChildren) > 0 {
+		resultNode.Children = matchedChildren
+		return resultNode
+	}
+
+	// 如果当前节点不匹配且没有匹配的子节点，则返回nil
+	return nil
+}
+
 func (s *topoGraphService) GetGraphList(ctx context.Context, drawType string) ([]*api.TopoGraphVO, error) {
 	var result = make([]*api.TopoGraphVO, 0)
 	filter := map[string]interface{}{}
@@ -368,4 +421,49 @@ func (s *topoGraphService) DelGraphs(ctx context.Context, graphIds []string) (bo
 		}
 	}
 	return true, nil
+}
+
+// buildDirectoryPath 构建目录完整路径
+// 使用已加载的目录映射，逐级向上查找父目录，避免重复查询数据库
+func (s *topoGraphService) buildDirectoryPath(directoryId int64, directoryMap map[int64]*tfiledirectory.TFileDirectory) string {
+	if directoryId <= 0 {
+		return ""
+	}
+
+	var pathSegments []string
+	visitedIds := make(map[int64]bool)
+	currentId := directoryId
+
+	// 使用循环代替递归，逐级向上查找父目录
+	for currentId > 0 && !visitedIds[currentId] {
+		visitedIds[currentId] = true
+
+		current, ok := directoryMap[currentId]
+		if !ok {
+			break // 遇到无效ID时终止
+		}
+
+		// 将目录名插入到路径最前面
+		if current.DirectoryName != nil {
+			pathSegments = append([]string{*current.DirectoryName}, pathSegments...)
+		}
+
+		// 获取父目录ID
+		if current.ParentID != nil {
+			currentId = *current.ParentID
+		} else {
+			currentId = 0
+		}
+
+		// 防御循环引用
+		if currentId > 0 && visitedIds[currentId] {
+			log.Errorf("目录结构存在循环引用，循环节点ID：%d", currentId)
+			break
+		}
+	}
+
+	if len(pathSegments) == 0 {
+		return ""
+	}
+	return strings.Join(pathSegments, "/")
 }

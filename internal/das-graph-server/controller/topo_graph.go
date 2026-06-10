@@ -46,6 +46,7 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 	g.GET("/getGraphList", topoGraphCtrl.getGraphList)
 
 	g.POST("/bindUsfFileToLedger", topoGraphCtrl.bindUsfFileToLedger)
+	g.POST("/generateDedicatedAreaDiagram", topoGraphCtrl.generateDedicatedAreaDiagram)
 }
 
 type TopoGraphController struct {
@@ -632,7 +633,7 @@ func (ctrl *TopoGraphController) getGraphList(ctx *gin.Context) {
 func (ctrl *TopoGraphController) queryGraphInfoByFeeder(c *gin.Context) {
 	var req struct {
 		// GraphName 图形名称，支持模糊查询
-		GraphName *string `json:"graphName" example:"变电站主接线图"`
+		Name string `json:"name"`
 		// FeederId 目录ID，用于筛选指定目录下的拓扑图
 		FeederId string `json:"feederId"`
 	}
@@ -640,7 +641,7 @@ func (ctrl *TopoGraphController) queryGraphInfoByFeeder(c *gin.Context) {
 		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	tree, err := ctrl.topoGraphService.QueryGraphInfoByFeeder(c, req.FeederId)
+	tree, err := ctrl.topoGraphService.QueryGraphInfoByFeeder(c, req.FeederId, req.Name)
 	if err != nil {
 		response.WriteDasResponse(c, err, nil)
 		return
@@ -649,6 +650,7 @@ func (ctrl *TopoGraphController) queryGraphInfoByFeeder(c *gin.Context) {
 	response.WriteDasResponse(c, nil, tree)
 }
 
+// 绑定USF文件到台账
 func (ctrl *TopoGraphController) bindUsfFileToLedger(c *gin.Context) {
 	var req api.BindUsfFileToLedgerReq
 	if err := c.ShouldBind(&req); err != nil {
@@ -666,5 +668,20 @@ func (ctrl *TopoGraphController) bindUsfFileToLedger(c *gin.Context) {
 		response.WriteDasResponse(c, err, nil)
 		return
 	}
+	response.WriteDasResponse(c, nil, true)
+}
+
+func (ctrl *TopoGraphController) generateDedicatedAreaDiagram(c *gin.Context) {
+	var req api.GenerateDedicatedAreaDiagramReq
+	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	err := ctrl.topoGraphService.GenerateDedicatedAreaDiagram(c, &req)
+	if err != nil {
+		response.WriteDasResponse(c, err, false)
+		return
+	}
+
 	response.WriteDasResponse(c, nil, true)
 }

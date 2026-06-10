@@ -22,7 +22,26 @@ func newBaseRadioArea(c *baseClient) httpclient.BaseRadioAreaClient {
 		addr:       c.addr + "/config/base/baseRadioArea",
 	}
 }
+func (c *baseRadioArea) ListByFeederHasTransfer(feederMrid string) ([]*radio_area.RadioAreaTransformerVO, error) {
+	u := c.addr + "/listByFeederHasTransfer"
+	queryParams := url.Values{}
+	queryParams.Set("feederMrid", feederMrid)
 
+	if len(queryParams) > 0 {
+		u = u + "?" + queryParams.Encode()
+	}
+
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	resp, err := executeHttpRequest[[]*radio_area.RadioAreaTransformerVO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return resp, nil
+}
 func (c *baseRadioArea) List(data *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error) {
 	u := c.addr + "/list"
 	queryParams := url.Values{}

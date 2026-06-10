@@ -30,6 +30,7 @@ type TopoGraphVOTree struct {
 	UpdateTime *time.Time         `json:"updateTime" example:"2024-02-20T14:22:00+08:00"`
 	Children   []*TopoGraphVOTree `json:"children"`
 	HasCimFile bool               `json:"hasCimFile"`
+	ExtendProp map[string]string  `json:"extend_prop" `
 }
 
 // TopoGraphVO 拓扑图视图对象
@@ -263,6 +264,9 @@ type GraphFaData struct {
 	ParentMap map[*SwitchDTO]*SwitchDTO `json:"parentMap"`
 }
 type GenerateDedicatedAreaDiagramReq struct {
-	RadioName string `json:"radioName"`
-	RadioMrid string `json:"radioMrid"`
+	RadioName       string `json:"radioName"`
+	RadioMrid       string `json:"radioMrid"`
+	TransformerName string `json:"transformerName"`
+	TransformerMrid string `json:"transformerMrid"`
+	UpdateBy        string `json:"updateBy"`
 }

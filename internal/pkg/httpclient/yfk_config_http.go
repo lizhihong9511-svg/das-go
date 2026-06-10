@@ -72,6 +72,7 @@ type EquipmentService interface {
 
 type BaseRadioAreaService interface {
 	List(req *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error)
+	ListByFeederHasTransfer(feederMrid string) ([]*radio_area.RadioAreaTransformerVO, error)
 }
 
 // BaseRadioAreaClient 台区基础数据客户端（扩展 BaseRadioAreaService）
