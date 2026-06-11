@@ -98,4 +98,5 @@ type RealtimeDataQueryService interface {
 // GraphConfigService 图形配置服务
 type GraphConfigService interface {
 	UpdateGraphId(dto *das_config_api.UpdateGraphIdDTO) (bool, error)
+	GetBalanceConfig(dto *das_config_api.ActiveBalanceDTO) (*das_config_api.ActiveBalanceVO, error)
 }

@@ -55,7 +55,7 @@ func WriteYfkResponse(c *gin.Context, err error, data interface{}, opts ...YfkOp
 	resp.Data = data
 	c.JSON(http.StatusOK, resp)
 }
-
+	
 type YfkOption func(resp *YfkResponse)
 
 func WithYfkResponsePage(pageSize int, total int) YfkOption {

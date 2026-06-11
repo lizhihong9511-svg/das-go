@@ -44,3 +44,24 @@ func (c *graphConfig) UpdateGraphId(dto *das_config_api.UpdateGraphIdDTO) (bool,
 	}
 	return true, nil
 }
+func (c *graphConfig) GetBalanceConfig(dto *das_config_api.ActiveBalanceDTO) (*das_config_api.ActiveBalanceVO, error) {
+	// 序列化为 JSON
+	jsonData, err := json.Marshal(dto)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", c.addr+"/getBalanceConfig", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	// 发送请求并解析响应
+	data, err := executeHttpRequest[*das_config_api.ActiveBalanceVO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}

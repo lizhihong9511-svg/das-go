@@ -107,6 +107,22 @@ func (c *yuntuHTTPClient) DrawBatch(args []*api.DrawBatchReq) ([]*api.DrawBatchR
 	return data, err
 }
 
+func (c *yuntuHTTPClient) AutoDrawForActiveBalance(args *api.AutoDrawForActiveBalanceReq) (string, error) {
+	// 序列化为 JSON
+	jsonData, err := json.Marshal(args)
+	if err != nil {
+		return "", errors.WithStack(err)
+	}
+
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/autoDraw/autoDrawForActiveBalance", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return "", errors.WithStack(err)
+	}
+	data, err := executeHttpRequest[string](c.httpClient, req)
+	return data, err
+}
+
 // yuntuResponse 通用响应结构体
 type yuntuResponse[T any] struct {
 	// Code 业务错误码
@@ -133,7 +149,9 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 		return result, err
 	}
 	defer resp.Body.Close()
-
+	if resp.StatusCode != http.StatusOK {
+		return result, errors.New("http request failed with status: " + resp.Status)
+	}
 	// 读取响应
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {

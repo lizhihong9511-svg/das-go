@@ -1,6 +1,7 @@
 package api
 
 import (
+	das_config_api "git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 )
 
@@ -462,4 +463,10 @@ type UsfConvertRequest struct {
 type UsfConvertData struct {
 	CimStr string `json:"cimStr"`
 	SvgStr string `json:"svgStr"`
+}
+
+// AutoDrawForActiveBalanceReq 馈线平衡成图请求参数
+type AutoDrawForActiveBalanceReq struct {
+	BusinessType string                          `json:"businessType"`
+	Json         *das_config_api.ActiveBalanceVO `json:"json"`
 }

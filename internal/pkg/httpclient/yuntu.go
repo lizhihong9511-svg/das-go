@@ -7,4 +7,5 @@ type YuntuHttpClient interface {
 	DrawLowVoltageAreas(data []*api.DrawLowVoltageAreas) ([]*api.DrawLowVoltageAreasVO, error)
 	GenerateCim(reqBody *api.UsfConvertRequest) (*api.UsfConvertData, error)
 	DrawBatch(args []*api.DrawBatchReq) ([]*api.DrawBatchResp, error)
+	AutoDrawForActiveBalance(args *api.AutoDrawForActiveBalanceReq) (string, error)
 }
