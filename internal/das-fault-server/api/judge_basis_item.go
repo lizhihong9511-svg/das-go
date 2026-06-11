@@ -9,7 +9,6 @@ import "git.utapp.cn/das-go/internal/das-fault-server/enums"
  * @version 1.0
  */
 
-// JudgeBasisItemDTO 故障判断依据项
 type JudgeBasisItemDTO struct {
 	Time       string               `json:"time"`
 	DeviceName string               `json:"deviceName"`

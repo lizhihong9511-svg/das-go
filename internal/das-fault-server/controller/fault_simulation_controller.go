@@ -29,12 +29,14 @@ func InstallFaultSimulationRouter(router *gin.Engine) {
 	g := router.Group("/newSimulation")
 	faultSimulationCtrl := newFaultSimulationController(service.NewService().FaultSimulationRecordService())
 	g.POST("/saveFaultSimulationScheme", faultSimulationCtrl.saveFaultSimulationScheme)
+	g.POST("/updateFaultSimulationScheme", faultSimulationCtrl.updateFaultSimulationScheme)
 }
 
 func (c *FaultSimulationController) RegisterRoutes(r *gin.Engine) {
 	g := r.Group("/newSimulation")
 	{
 		g.POST("/saveFaultSimulationScheme", c.saveFaultSimulationScheme)
+		g.POST("/updateFaultSimulationScheme", c.updateFaultSimulationScheme)
 	}
 }
 
@@ -46,6 +48,21 @@ func (c *FaultSimulationController) saveFaultSimulationScheme(ctx *gin.Context) 
 	}
 
 	result, err := c.faultSimulationRecordService.SaveFaultSimulationScheme(ctx, &req)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+func (c *FaultSimulationController) updateFaultSimulationScheme(ctx *gin.Context) {
+	var req api.OperationInfoVO
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	result, err := c.faultSimulationRecordService.UpdateFaultSimulationScheme(ctx, &req)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

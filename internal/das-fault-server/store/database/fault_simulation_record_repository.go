@@ -37,3 +37,16 @@ func (r *FaultSimulationRecordRepository) SaveBatch(ctx context.Context, records
 	}
 	return r.db.WithContext(ctx).CreateInBatches(records, 100).Error
 }
+
+func (r *FaultSimulationRecordRepository) GetByFaultId(ctx context.Context, faultId string) (*api.FaultSimulationRecord, error) {
+	var record api.FaultSimulationRecord
+	err := r.db.WithContext(ctx).Where("fault_id = ?", faultId).First(&record).Error
+	if err != nil {
+		return nil, err
+	}
+	return &record, nil
+}
+
+func (r *FaultSimulationRecordRepository) Update(ctx context.Context, record *api.FaultSimulationRecord) error {
+	return r.db.WithContext(ctx).Save(record).Error
+}

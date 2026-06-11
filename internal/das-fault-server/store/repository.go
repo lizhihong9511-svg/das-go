@@ -43,6 +43,10 @@ type FaultRecoveryRecordRepository interface {
 type FaultSimulationRecordRepository interface {
 	ListByGraphId(ctx context.Context, graphId string) ([]*api.FaultSimulationRecord, error)
 	SaveBatch(ctx context.Context, records []*api.FaultSimulationRecord) error
+	// GetByFaultId 根据故障ID查询故障模拟记录
+	GetByFaultId(ctx context.Context, faultId string) (*api.FaultSimulationRecord, error)
+	// Update 更新故障模拟记录
+	Update(ctx context.Context, record *api.FaultSimulationRecord) error
 }
 
 // BaseEquipmentRepository 基础设备查询

@@ -26,6 +26,7 @@ import (
 
 type FaultSimulationRecordService interface {
 	SaveFaultSimulationScheme(ctx context.Context, graphInfoVO *api.GraphInfoVO) ([]*api.FaultSimulationRecord, error)
+	UpdateFaultSimulationScheme(ctx context.Context, operationInfoVO *api.OperationInfoVO) (bool, error)
 }
 
 type faultSimulationRecordService struct {
@@ -215,4 +216,49 @@ func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Con
 	}
 
 	return faultSimulationRecordList, nil
+}
+
+func (s *faultSimulationRecordService) UpdateFaultSimulationScheme(ctx context.Context, operationInfoVO *api.OperationInfoVO) (bool, error) {
+	if strings.TrimSpace(operationInfoVO.FaultId) == "" {
+		return false, fmt.Errorf("故障id不能为空")
+	}
+
+	record, err := s.faultSimulationRecordRepo.GetByFaultId(ctx, operationInfoVO.FaultId)
+	if err != nil {
+		return false, fmt.Errorf("查询故障模拟记录失败: %w", err)
+	}
+	if record == nil {
+		return false, fmt.Errorf("未找到对应的故障记录，对应的故障id为：%s", operationInfoVO.FaultId)
+	}
+
+	now := time.Now()
+
+	switch operationInfoVO.CheckTypeEnum {
+	case enums.CheckTypeEnumTest:
+		if operationInfoVO.CheckStage == 0 {
+			record.TestUserId = operationInfoVO.CheckUserId
+			record.TestUserName = operationInfoVO.CheckUserName
+			record.TestTime = &now
+			record.ChargeUserId = operationInfoVO.ChargeUserId
+			record.ChargeUserName = operationInfoVO.ChargeUserName
+			record.TestStartTime = &now
+		} else if operationInfoVO.CheckStage == 1 {
+			record.IsTest = enums.CheckEnumYes
+			record.TestEndTime = &now
+			record.ApproveTime = &now
+		}
+	case enums.CheckTypeEnumDriving:
+		if operationInfoVO.CheckStage == 0 {
+			record.DrivingStartTime = &now
+		} else if operationInfoVO.CheckStage == 1 {
+			record.IsDriving = enums.CheckEnumYes
+			record.DrivingEndTime = &now
+		}
+	}
+
+	if err := s.faultSimulationRecordRepo.Update(ctx, record); err != nil {
+		return false, fmt.Errorf("更新故障模拟记录失败: %w", err)
+	}
+
+	return true, nil
 }
