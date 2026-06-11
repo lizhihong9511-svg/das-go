@@ -145,7 +145,7 @@ func makeDatas(businessType string) []*api.DataTypeDTO {
 }
 
 func (g graphConfigService) UpdateGraphId(c *gin.Context, dto api.UpdateGraphIdDTO) (bool, error) {
-	if dto.GraphId == "" || dto.Mrid == "" || dto.Type == "" {
+	if dto.Mrid == "" || dto.Type == "" {
 		return false, errors.WithCode(code.ErrBusinessCode, "参数错误")
 	}
 	switch dto.Type {

@@ -95,6 +95,7 @@ type Service interface {
 	RegionService() RegionService
 	SubregionService() SubregionService
 	FeederService() FeederService
+	IotLedgerService() IotLedgerService
 	GraphConfigService() GraphConfigService
 	RadioAreaService() RadioAreaService
 	CalculationService() CalculationService
@@ -304,6 +305,9 @@ type FeederService interface {
 	ListByMridList(context *gin.Context, f *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
 	TreeByFeederMrid(context *gin.Context, mrid string) ([]*subregion.BaseDataTreeNode, error)
 	GetBaseFeederCase(c *gin.Context, mrid string) (common.XmlTypeDto, error)
+}
+
+type IotLedgerService interface {
 }
 
 // GraphConfigService 图形配置服务接口

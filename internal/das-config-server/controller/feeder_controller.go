@@ -327,7 +327,7 @@ func (ctrl FeederController) ExcelIncImport(context *gin.Context) {
 			{Field: "Prefix", Title: "前缀", Width: 30},
 			{Field: "RegionMrid", Title: "所属区域", Width: 30},
 			{Field: "StationMrid", Title: "所属变电站", Width: 20},
-			{Field: "SubregionMrid", Title: "所属的子区域", Required: true, Width: 20},
+			{Field: "SubregionMrid", Title: "所属的子区域", Width: 20},
 			{Field: "VoltageBaseMrid", Title: "基准电压等级", Width: 15},
 			{Field: "BusMrid", Title: "所属母线", Width: 15},
 			{Field: "MonitorGraph", Title: "监视图", Width: 30},
@@ -342,7 +342,6 @@ func (ctrl FeederController) ExcelIncImport(context *gin.Context) {
 	if err != nil {
 		if importErr, ok := err.(*utils.ImportError); ok {
 			response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, importErr.Error()), nil)
-			return
 			return
 		}
 		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)

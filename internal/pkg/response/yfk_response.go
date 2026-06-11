@@ -26,7 +26,7 @@ type YfkResponse struct {
 func WriteYfkResponse(c *gin.Context, err error, data interface{}, opts ...YfkOption) {
 	resp := &YfkResponse{
 		Code:    200,
-		Msg:     "",
+		Msg:     "成功",
 		Success: true,
 	}
 	// 添加可选参数
@@ -55,7 +55,7 @@ func WriteYfkResponse(c *gin.Context, err error, data interface{}, opts ...YfkOp
 	resp.Data = data
 	c.JSON(http.StatusOK, resp)
 }
-	
+
 type YfkOption func(resp *YfkResponse)
 
 func WithYfkResponsePage(pageSize int, total int) YfkOption {
