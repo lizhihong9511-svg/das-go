@@ -263,6 +263,8 @@ type GraphFaData struct {
 	// 父节点映射：子节点 -> 父节点
 	ParentMap map[*SwitchDTO]*SwitchDTO `json:"parentMap"`
 }
+
+// GenerateDedicatedAreaDiagramReq 生成专变台区图请求参数
 type GenerateDedicatedAreaDiagramReq struct {
 	RadioName       string `json:"radioName"`
 	RadioMrid       string `json:"radioMrid"`
@@ -272,4 +274,13 @@ type GenerateDedicatedAreaDiagramReq struct {
 	UpdateBy string `json:"updateBy"`
 	// 是否更新用户图
 	IsUpdateUserGraph bool `json:"isUpdateUserGraph"`
+}
+type GenerateFeederBalanceDiagramReq struct {
+	// 馈线id
+	FeederMrid string `json:"feederMrid" binding:"required"`
+	FeederName string `json:"feederName"`
+	// 无功控制图存储目录
+	ReactiveControlDiagramDirectory string `json:"reactiveControlDiagramDirectory"`
+	// 平衡图存储目录
+	BalanceDiagramDirectory string `json:"balanceDiagramDirectory"`
 }
