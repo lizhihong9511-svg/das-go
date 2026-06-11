@@ -30,6 +30,7 @@ const (
 	FA_LOCK_DEALFEEDS   = "t_fa_lock_dealfeeds"
 	FA_DEV_ALLSWITCHDTO = "t_fa_dev_allSwitchDTO:"
 	FA_DEV_PARENTMAP    = "t_fa_dev_parentMap"
+	YX_DATA_PREFIX_KEY  = "t_fa_yx_data:"
 
 	FA_PRO_OCCURE    = "FA_PRO_OCCURE"
 	FA_PRO_JUDGE     = "FA_PRO_JUDGE"
@@ -38,7 +39,7 @@ const (
 	FA_PRO_DORECOVER = "FA_PRO_DORECOVER"
 	FA_PRO_ZIYU      = "FA_PRO_ZIYU"
 
-	YX_DATA_PREFIX_KEY = "t_fa_yx_data:"
+	LOAD_SECTION_REDIS_KEY_PREFIX = "load:section:"
 
 	BreakerType = 10007
 

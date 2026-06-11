@@ -60,6 +60,18 @@ const (
 	PREFIX = "PREFIX"
 )
 
+func (s *equipmentService) ListLedgerCaseByEquipmentMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error) {
+	equipmentEntity, _ := s.repo.GetById(c, mrid)
+	var baseEquipmentSmalltypeDto equipment.BaseEquipmentSmalltypeDTO
+	if equipmentEntity != nil && equipmentEntity.LedgerCase != nil {
+		lc := *equipmentEntity.LedgerCase
+		if lc != "" {
+			_ = s.xmlUtil.ParseXMLToModel(lc, &baseEquipmentSmalltypeDto.XmlTypeDto)
+		}
+	}
+	return &baseEquipmentSmalltypeDto, nil
+}
+
 func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, assets []equipment.PowerTransformerAsset) (bool, error) {
 	if assets == nil || len(assets) == 0 {
 		return false, errors.WithCode(code.ErrBusinessCode, "资产列表为空")

@@ -57,6 +57,7 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.GET("/listByBays", equipmentCtrl.ListByBays)
 	g.GET("/queryMainPTF", equipmentCtrl.QueryMainPTF)
 	g.POST("/queryEquipmentRatedCurrent", equipmentCtrl.QueryEquipmentRatedCurrent)
+	g.GET("/listLedgerCaseByEquipmentMrid", equipmentCtrl.ListLedgerCaseByEquipmentMrid)
 }
 
 type EquipmentController struct {
@@ -1014,4 +1015,28 @@ func (ctrl *EquipmentController) QueryEquipmentRatedCurrent(context *gin.Context
 		return
 	}
 	response.WriteYfkResponse(context, nil, list)
+}
+
+// ListLedgerCaseByEquipmentMrid godoc
+// @Summary      根据设备Mrid查询台账模板列表
+// @Description  根据设备Mrid查询台账模板列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param        mrid query    string  true  "设备Mrid"
+// @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipmentLedgerCase} "查询成功"
+// @Router       /equipment/listLedgerCaseByEquipmentMrid [get]
+func (ctrl *EquipmentController) ListLedgerCaseByEquipmentMrid(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid不能为空"), nil)
+		return
+	}
+	list, err := ctrl.equipmentService.ListLedgerCaseByEquipmentMrid(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, list)
+
 }

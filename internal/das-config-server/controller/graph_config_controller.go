@@ -48,6 +48,15 @@ func (c GraphConfigController) UpdateGraphId(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, result)
 }
 
+// GetBalanceConfig godoc
+// @Summary 获取设备对应的图表id
+// @Description 获取设备对应的图表id
+// @Tags config/base/graph
+// @Accept json
+// @Produce json
+// @Param body api.ActiveBalanceDTO true "body"
+// @Success 200 {object} response.YfkResponse{data=bool}
+// @Router /config/base/graph/getBalanceConfig [post]
 func (c GraphConfigController) GetBalanceConfig(context *gin.Context) {
 	var dto api.ActiveBalanceDTO
 	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {

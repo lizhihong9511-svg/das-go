@@ -114,3 +114,7 @@ func (ds *datastore) BaseEquipmentRepository() store.BaseEquipmentRepository {
 func (ds *datastore) FaultConfigRepository() store.FaultConfigRepository {
 	return NewFaultConfigRepository(ds)
 }
+
+func (ds *datastore) LoadStatisticsStatusRepository() store.LoadStatisticsStatusRepository {
+	return NewLoadStatisticsStatusRepository(ds)
+}

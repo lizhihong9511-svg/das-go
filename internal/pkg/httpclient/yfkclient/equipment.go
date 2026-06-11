@@ -3,6 +3,7 @@ package yfkclient
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	equipmentapi "git.utapp.cn/das-go/internal/das-config-server/api/equipment"
@@ -110,4 +111,25 @@ func (c *equipment) ListVo(mrid string) (*equipmentapi.EquipmentPageVO, error) {
 	}
 
 	return resp, nil
+}
+
+func (c *equipment) QueryEquipmentRatedCurrent(equipmentIdList []string) ([]*equipmentapi.EquipmentRatedCurrent, error) {
+	fullURL := fmt.Sprintf("%s/queryEquipmentRatedCurrent", c.addr)
+	// 将 userIds 直接序列化为 JSON 数组作为请求体
+	jsonBody, err := json.Marshal(equipmentIdList)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	req, err := http.NewRequest("POST", fullURL, bytes.NewBuffer(jsonBody))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*equipmentapi.EquipmentRatedCurrent](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }

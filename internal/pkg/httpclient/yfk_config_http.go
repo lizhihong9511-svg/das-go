@@ -68,6 +68,7 @@ type EquipmentService interface {
 	ImportEquipment(data *api.ImportEquipmentDto) error
 	ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType *string) (*api.BaseEquipmentSmalltypeDto, error)
 	ListVo(mrid string) (*equipment.EquipmentPageVO, error)
+	QueryEquipmentRatedCurrent(equipmentIdList []string) ([]*equipment.EquipmentRatedCurrent, error)
 }
 
 type BaseRadioAreaService interface {

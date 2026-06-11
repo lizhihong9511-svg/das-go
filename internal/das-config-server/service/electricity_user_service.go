@@ -38,7 +38,7 @@ func newElectricityUserService(srv srv_interface.Service) *electricityUserServic
 }
 
 func (s *electricityUserService) Save(context *gin.Context, e *electricity_user.BaseElectricityUserDTO) (bool, error) {
-	if e.ObjectCaseObject != nil {
+	if e.ObjectCaseObject != nil && e.AddPointFlag {
 		res, err := s.xmlModelUtil.TypeToObjectModel(e.ObjectCaseObject)
 		if err != nil {
 			return false, err
