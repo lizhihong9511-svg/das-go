@@ -113,6 +113,8 @@ func (r *topoGraphRepository) GetByGraphName(ctx context.Context, graphName stri
 	var list []*ttopograph.TTopoGraph
 	err := r.db.WithContext(ctx).
 		Where("graph_name = ?", graphName).
+		Order("id desc").
+		Limit(1).
 		Find(&list).Error
 	if err != nil {
 		return nil, errors.WithStack(err)

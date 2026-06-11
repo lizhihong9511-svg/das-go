@@ -15,6 +15,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/converter"
 	api2 "git.utapp.cn/das-go/internal/pkg/httpclient/api"
+	pkg_api "git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yuntuclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -52,6 +53,7 @@ type TopoGraphService interface {
 	UpdateCIMFile(ctx context.Context, cimFile *multipart.FileHeader, subregionId string, updateBy string, graphId int64) error
 	UpdateUSFFile(ctx context.Context, usfFile *multipart.FileHeader, graphId int64, version int) error
 	GenerateDedicatedAreaDiagram(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) error
+	GenerateFeederBalanceDiagram(ctx context.Context, req *api.GenerateFeederBalanceDiagramReq) error
 }
 
 func init() {
@@ -793,6 +795,165 @@ func (s *topoGraphService) UpdateCIMFile(ctx context.Context, cimFile *multipart
 	}
 	return s.ChangeVersionAndGenModel(ctx, graphId, subregionId, lastVersion+1, true)
 }
+func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart.FileHeader, graphId int64, version int) error {
+	// 获取CIM文件记录，确保指定版本的CIM文件存在
+	cimFile, err := s.store.TopoFileRepository().GetByVersionAndType(ctx, graphId, version, enums.TopoFileTypeXMLCIM)
+	if err != nil {
+		return err
+	}
+	if cimFile == nil {
+		return errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("CIM文件版本{%d}不存在！", version), nil)
+	}
+	var files = make([]*multipart.FileHeader, 0)
+
+	f, err := s.usfConverter(usfFile, false, true)
+	if err != nil {
+		log.Error(err.Error())
+		return errors.WithCode(code.ErrBusinessCode, "文件格式错误，请上传USF文件！")
+	}
+	files = append(files, usfFile)
+	files = append(files, f...)
+	// 删除当前版本的旧USF文件和svg文件
+	deleteFiles, err := s.store.TopoFileRepository().GetByVersionExcludeType(ctx, graphId, version, enums.TopoFileTypeXMLCIM)
+	if err != nil {
+		return err
+	}
+	var deleteIds = make([]int64, 0)
+	for _, f := range deleteFiles {
+		deleteIds = append(deleteIds, f.ID)
+		_ = os.Remove(converter.StringValue(f.FilePath))
+	}
+	if err := s.store.TopoFileRepository().RemoveByGraphIds(ctx, deleteIds); err != nil {
+		return err
+	}
+	now := time.Now()
+	fileEntities := make([]*ttopofile.TTopoFile, 0)
+	for _, file := range files {
+		fType, _ := s.suffixToEnum(filepath.Ext(file.Filename))
+		ossFile, _ := s.storeFileLocally(file, fType)
+		// 这里的版本号会自动加1，为了不修改版本号，这里需要-1
+		fileEntity := createFileEntity(now, ossFile, fType, version-1, graphId)
+		fileEntity.Size = converter.Int64Ptr(ossFile.Size)
+		fileEntities = append(fileEntities, fileEntity)
+	}
+	cimFile.UpdateTime = converter.TimePtr(now)
+	return s.store.WithTransaction(func(tx store.Factory) error {
+		if err := tx.TopoFileRepository().UpdateById(ctx, cimFile); err != nil {
+			return err
+		}
+		if err := tx.TopoFileRepository().SaveBatch(ctx, fileEntities); err != nil {
+			return err
+		}
+		return nil
+	})
+}
+
+// GenerateDedicatedAreaDiagram 生成专变台区拓扑图
+func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) error {
+	args, err := s.buildDedicatedAreaDiagramParams(req)
+	if err != nil {
+		return err
+	}
+	responseList, err := yuntuclient.NewYunTuHttpClient().DrawBatch(args)
+	if err != nil {
+		return err
+	}
+	if len(responseList) == 0 {
+		return errors.New("自动成图接口返回数据内容为空")
+	}
+	now := time.Now()
+	fileEntities := make([]*ttopofile.TTopoFile, 0)
+	return s.store.WithTransaction(func(tx store.Factory) error {
+		for idx := range responseList {
+			graphData := responseList[idx]
+			var graphIdStr string
+			var nodeType string
+			var graphRecord = &ttopograph.TTopoGraph{
+				ID:             int64(idutil.GetIntID()),
+				GraphName:      graphData.SrcName,
+				CurrentVersion: converter.IntPtr(1),
+				DelTag:         converter.IntPtr(0),
+				UpdateTime:     converter.TimePtr(now),
+				DirectoryID:    converter.Int64Ptr(-1),
+				GraphStatus:    converter.StringPtr(string(enums.UN_GEN)),
+				AutoFlag:       converter.IntPtr(1),
+			}
+			if graphData.PsrId == req.RadioMrid {
+				nodeType = "radio"
+				graphRecord.DrawType = converter.StringPtr(string(enums.FEEDLOWVOLTAGEAREASUSER))
+			} else {
+				nodeType = "electricityUser"
+				graphRecord.DrawType = converter.StringPtr(string(enums.USERLOWVOLTAGEAREAS))
+			}
+			graphIdStr = s.getBoundGraphRecordId(ctx, graphData.PsrId, nodeType)
+
+			// 查询是否有绑定的图形记录
+			if graphIdStr != "" {
+				graphId, _ := strconv.ParseInt(graphIdStr, 10, 64)
+				record, err := tx.TopoGraphRepository().GetById(ctx, graphId)
+				if err != nil {
+					return err
+				}
+				if record != nil {
+					graphRecord = record
+				} else {
+					if _, err := tx.TopoGraphRepository().Save(ctx, graphRecord); err != nil {
+						return err
+					}
+				}
+			} else {
+				if _, err := tx.TopoGraphRepository().Save(ctx, graphRecord); err != nil {
+					return err
+				}
+			}
+			graphRecord.CreateBy = converter.StringPtr(req.UpdateBy)
+			graphRecord.CreateTime = converter.TimePtr(now)
+			graphRecord.UpdateBy = converter.StringPtr(req.UpdateBy)
+			typeVersionMap, err := s.topoFileSrv.GetGraphFileVersion(ctx, graphRecord.ID)
+			if err != nil {
+				continue
+			}
+			lastVersion := s.getLastVersion(typeVersionMap)
+			graphRecord.CurrentVersion = converter.IntPtr(lastVersion + 1)
+			// 本地存储图形文件
+			cimData, _ := decodeBase64AndUnzip(graphData.CimGzipBase64)
+			usfData, _ := decodeBase64AndUnzip(graphData.Output)
+			svgData, _ := decodeBase64AndUnzip(graphData.SvgGzipBase64)
+
+			cimFile, _ := createMultipartFile(graphData.SrcName, ".xml", cimData)
+			usfFile, _ := createMultipartFile(graphData.SrcName, ".usf", usfData)
+			svgFile, _ := createMultipartFile(graphData.SrcName, ".svg", svgData)
+
+			cimFileTmp, _ := s.storeFileLocally(cimFile, enums.TopoFileTypeXMLCIM)
+			usfFileTmp, _ := s.storeFileLocally(usfFile, enums.TopoFileTypeUSF)
+			svgFileTmp, _ := s.storeFileLocally(svgFile, enums.TopoFileTypeSVG)
+
+			cimFileEntity := createFileEntity(now, cimFileTmp, enums.TopoFileTypeXMLCIM, lastVersion, graphRecord.ID)
+			usfFileEntity := createFileEntity(now, usfFileTmp, enums.TopoFileTypeUSF, lastVersion, graphRecord.ID)
+			svgFileEntity := createFileEntity(now, svgFileTmp, enums.TopoFileTypeSVG, lastVersion, graphRecord.ID)
+			// 新增文件记录
+			fileEntities = append(fileEntities, cimFileEntity)
+			fileEntities = append(fileEntities, usfFileEntity)
+			fileEntities = append(fileEntities, svgFileEntity)
+			if _, err := tx.TopoGraphRepository().UpdateById(ctx, graphRecord); err != nil {
+				return err
+			}
+			if _, err := yfkclient.NewYfkHttpClient().GraphConfigService().UpdateGraphId(&das_config_api.UpdateGraphIdDTO{
+				GraphId: strconv.Itoa(int(graphRecord.ID)),
+				Mrid:    graphData.PsrId,
+				Type:    nodeType,
+			},
+			); err != nil {
+				return err
+			}
+
+		}
+		if err := tx.TopoFileRepository().SaveBatch(ctx, fileEntities); err != nil {
+			return err
+		}
+		return nil
+	})
+}
 
 func createFileEntity(now time.Time, ossFile *api.OssFile, fileType enums.TopoFileTypeEnum, lastVersion int, graphId int64) *ttopofile.TTopoFile {
 	fileEntity := &ttopofile.TTopoFile{
@@ -1252,166 +1413,6 @@ func (s *topoGraphService) suffixToEnum(suffix string) (enums.TopoFileTypeEnum, 
 	}
 }
 
-func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart.FileHeader, graphId int64, version int) error {
-	// 获取CIM文件记录，确保指定版本的CIM文件存在
-	cimFile, err := s.store.TopoFileRepository().GetByVersionAndType(ctx, graphId, version, enums.TopoFileTypeXMLCIM)
-	if err != nil {
-		return err
-	}
-	if cimFile == nil {
-		return errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("CIM文件版本{%d}不存在！", version), nil)
-	}
-	var files = make([]*multipart.FileHeader, 0)
-
-	f, err := s.usfConverter(usfFile, false, true)
-	if err != nil {
-		log.Error(err.Error())
-		return errors.WithCode(code.ErrBusinessCode, "文件格式错误，请上传USF文件！")
-	}
-	files = append(files, usfFile)
-	files = append(files, f...)
-	// 删除当前版本的旧USF文件和svg文件
-	deleteFiles, err := s.store.TopoFileRepository().GetByVersionExcludeType(ctx, graphId, version, enums.TopoFileTypeXMLCIM)
-	if err != nil {
-		return err
-	}
-	var deleteIds = make([]int64, 0)
-	for _, f := range deleteFiles {
-		deleteIds = append(deleteIds, f.ID)
-		_ = os.Remove(converter.StringValue(f.FilePath))
-	}
-	if err := s.store.TopoFileRepository().RemoveByGraphIds(ctx, deleteIds); err != nil {
-		return err
-	}
-	now := time.Now()
-	fileEntities := make([]*ttopofile.TTopoFile, 0)
-	for _, file := range files {
-		fType, _ := s.suffixToEnum(filepath.Ext(file.Filename))
-		ossFile, _ := s.storeFileLocally(file, fType)
-		// 这里的版本号会自动加1，为了不修改版本号，这里需要-1
-		fileEntity := createFileEntity(now, ossFile, fType, version-1, graphId)
-		fileEntity.Size = converter.Int64Ptr(ossFile.Size)
-		fileEntities = append(fileEntities, fileEntity)
-	}
-	cimFile.UpdateTime = converter.TimePtr(now)
-	return s.store.WithTransaction(func(tx store.Factory) error {
-		if err := tx.TopoFileRepository().UpdateById(ctx, cimFile); err != nil {
-			return err
-		}
-		if err := tx.TopoFileRepository().SaveBatch(ctx, fileEntities); err != nil {
-			return err
-		}
-		return nil
-	})
-}
-
-// GenerateDedicatedAreaDiagram 生成专变台区拓扑图
-func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) error {
-	args, err := s.buildDedicatedAreaDiagramParams(ctx, req)
-	if err != nil {
-		return err
-	}
-	responseList, err := yuntuclient.NewYunTuHttpClient().DrawBatch(args)
-	if err != nil {
-		return err
-	}
-	if len(responseList) == 0 {
-		return errors.New("自动成图接口返回数据内容为空")
-	}
-	now := time.Now()
-	fileEntities := make([]*ttopofile.TTopoFile, 0)
-	return s.store.WithTransaction(func(tx store.Factory) error {
-		for idx := range responseList {
-			graphData := responseList[idx]
-			var graphIdStr string
-			var nodeType string
-			var graphRecord = &ttopograph.TTopoGraph{
-				ID:             int64(idutil.GetIntID()),
-				GraphName:      graphData.SrcName,
-				CurrentVersion: converter.IntPtr(1),
-				DelTag:         converter.IntPtr(0),
-				UpdateTime:     converter.TimePtr(now),
-				DirectoryID:    converter.Int64Ptr(-1),
-				GraphStatus:    converter.StringPtr(string(enums.UN_GEN)),
-				AutoFlag:       converter.IntPtr(1),
-			}
-			if graphData.PsrId == req.RadioMrid {
-				nodeType = "radio"
-				graphRecord.DrawType = converter.StringPtr(string(enums.FEEDLOWVOLTAGEAREASUSER))
-			} else {
-				nodeType = "electricityUser"
-				graphRecord.DrawType = converter.StringPtr(string(enums.USERLOWVOLTAGEAREAS))
-			}
-			graphIdStr = s.getBoundGraphRecordId(ctx, graphData.PsrId, nodeType)
-
-			// 查询是否有绑定的图形记录
-			if graphIdStr != "" {
-				graphId, _ := strconv.ParseInt(graphIdStr, 10, 64)
-				record, err := tx.TopoGraphRepository().GetById(ctx, graphId)
-				if err != nil {
-					return err
-				}
-				if record != nil {
-					graphRecord = record
-				} else {
-					if _, err := tx.TopoGraphRepository().Save(ctx, graphRecord); err != nil {
-						return err
-					}
-				}
-			} else {
-				if _, err := tx.TopoGraphRepository().Save(ctx, graphRecord); err != nil {
-					return err
-				}
-			}
-			graphRecord.CreateBy = converter.StringPtr(req.UpdateBy)
-			graphRecord.CreateTime = converter.TimePtr(now)
-			graphRecord.UpdateBy = converter.StringPtr(req.UpdateBy)
-			typeVersionMap, err := s.topoFileSrv.GetGraphFileVersion(ctx, graphRecord.ID)
-			if err != nil {
-				continue
-			}
-			lastVersion := s.getLastVersion(typeVersionMap)
-			graphRecord.CurrentVersion = converter.IntPtr(lastVersion + 1)
-			// 本地存储图形文件
-			cimData, _ := decodeBase64AndUnzip(graphData.CimGzipBase64)
-			usfData, _ := decodeBase64AndUnzip(graphData.Output)
-			svgData, _ := decodeBase64AndUnzip(graphData.SvgGzipBase64)
-
-			cimFile, _ := createMultipartFile(graphData.SrcName, ".xml", cimData)
-			usfFile, _ := createMultipartFile(graphData.SrcName, ".usf", usfData)
-			svgFile, _ := createMultipartFile(graphData.SrcName, ".svg", svgData)
-
-			cimFileTmp, _ := s.storeFileLocally(cimFile, enums.TopoFileTypeXMLCIM)
-			usfFileTmp, _ := s.storeFileLocally(usfFile, enums.TopoFileTypeUSF)
-			svgFileTmp, _ := s.storeFileLocally(svgFile, enums.TopoFileTypeSVG)
-
-			cimFileEntity := createFileEntity(now, cimFileTmp, enums.TopoFileTypeXMLCIM, lastVersion, graphRecord.ID)
-			usfFileEntity := createFileEntity(now, usfFileTmp, enums.TopoFileTypeUSF, lastVersion, graphRecord.ID)
-			svgFileEntity := createFileEntity(now, svgFileTmp, enums.TopoFileTypeSVG, lastVersion, graphRecord.ID)
-			// 新增文件记录
-			fileEntities = append(fileEntities, cimFileEntity)
-			fileEntities = append(fileEntities, usfFileEntity)
-			fileEntities = append(fileEntities, svgFileEntity)
-			if _, err := tx.TopoGraphRepository().UpdateById(ctx, graphRecord); err != nil {
-				return err
-			}
-			if _, err := yfkclient.NewYfkHttpClient().GraphConfigService().UpdateGraphId(&das_config_api.UpdateGraphIdDTO{
-				GraphId: strconv.Itoa(int(graphRecord.ID)),
-				Mrid:    graphData.PsrId,
-				Type:    nodeType,
-			},
-			); err != nil {
-				return err
-			}
-
-		}
-		if err := tx.TopoFileRepository().SaveBatch(ctx, fileEntities); err != nil {
-			return err
-		}
-		return nil
-	})
-}
-
 // 根据台账记录获取绑定的图形记录Id
 func (s *topoGraphService) getBoundGraphRecordId(ctx context.Context, mrid string, t string) string {
 	if t == "radio" {
@@ -1432,42 +1433,96 @@ func (s *topoGraphService) getBoundGraphRecordId(ctx context.Context, mrid strin
 	return ""
 }
 
-// 构建专变台区成图参数
-func (s *topoGraphService) buildDedicatedAreaDiagramParams(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) ([]*api2.DrawBatchReq, error) {
-	var drawBatchArgsList []*api2.DrawBatchReq
-
-	// 为每个 CIM 文件创建参数
-	args := &api2.DrawBatchReq{}
-	// 设置 algorithmConfig
-	algoConfig := map[string]interface{}{
-		"DONT_MERGE_COMBINE_SWITCH": viper.GetBool("yt.dontMergeCombineSwitch"),
-		"SKIP_SHAPE_NAME":           viper.GetString("yt.skipShapeName"),
-	}
-	args.AlgorithmConfig = algoConfig
-	args.AlgorithmType = "FEEDER_LOWVOLTAGEAREAS"
-	// 设置 drawType
-	args.DrawType = "FEEDLOWVOLTAGEAREASUSER"
-
-	// 设置 measurementConfigs
-	measurementConfigs, err := s.buildCommonMeasurementConfigArgs(false)
+func (s *topoGraphService) GenerateFeederBalanceDiagram(ctx context.Context, req *api.GenerateFeederBalanceDiagramReq) error {
+	balanceDirectoryId, err := strconv.ParseInt(req.BalanceDiagramDirectory, 10, 64)
 	if err != nil {
-		return nil, err
+		return errors.WithCode(code.ErrBusinessCode, "馈线平衡图目录ID格式错误")
 	}
-	log.Infof("自动成图量测传参：%v", measurementConfigs)
-	args.MeasurementConfigs = measurementConfigs
-
-	// 设置 modelFiles
-	modelFiles, err := s.buildDedicatedAreaModelFiles(req)
+	reactCtrlDirectoryId, err := strconv.ParseInt(req.ReactiveControlDiagramDirectory, 10, 64)
 	if err != nil {
-		return nil, err
+		return errors.WithCode(code.ErrBusinessCode, "无功控制图目录ID格式错误")
 	}
-	args.ModelFiles = modelFiles
+	balanceGraphId, err := s.autoDrawBalanceGraph(req.FeederMrid, req.FeederName, balanceDirectoryId, "KXZDPH")
+	if err != nil {
+		return err
+	}
 
-	// 设置返回选项
-	args.ReturnOutput = true
-	args.ReturnSvg = true
-	args.ReturnCim = true
+	reactCtrlGraphId, err := s.autoDrawBalanceGraph(req.FeederMrid, req.FeederName, reactCtrlDirectoryId, "WGKZ")
+	if err != nil {
+		return err
+	}
 
-	drawBatchArgsList = append(drawBatchArgsList, args)
-	return drawBatchArgsList, nil
+	_, err = yfkclient.NewYfkHttpClient().GraphConfigService().UpdateGraphId(&das_config_api.UpdateGraphIdDTO{
+		Mrid:                      req.FeederMrid,
+		Type:                      "feeder",
+		ActiveBalanceGraph:        balanceGraphId,
+		ReactivePowerControlGraph: reactCtrlGraphId,
+	})
+	return err
+}
+
+func (s *topoGraphService) autoDrawBalanceGraph(feederMrid string, feederName string, directoryId int64, businessType string) (string, error) {
+	var suffixMap = map[string]string{
+		"WGKZ":   "无功控制图",
+		"KXZDPH": "平衡图",
+	}
+	graphName := feederName + "_" + suffixMap[businessType]
+
+	config, err := yfkclient.NewYfkHttpClient().GraphConfigService().GetBalanceConfig(&das_config_api.ActiveBalanceDTO{FeederMrid: feederMrid, BusinessType: businessType})
+	if err != nil {
+		return "", err
+	}
+	if len(config.Datas) == 0 || config.Datas[0].Datas == nil || len(config.Datas[0].Datas) == 0 {
+		return "", errors.WithCode(code.ErrBusinessCode, "馈线下没有台区数据")
+	}
+	graphDataBase64, err := yuntuclient.NewYunTuHttpClient().AutoDrawForActiveBalance(&pkg_api.AutoDrawForActiveBalanceReq{
+		BusinessType: businessType,
+		Json:         config,
+	})
+	if err != nil {
+		return "", err
+	}
+	graphData, _ := decodeBase64AndUnzip(graphDataBase64)
+	file, err := createMultipartFile(graphName, ".svg", graphData)
+	if err != nil {
+		return "", err
+	}
+	oFile, err := s.storeFileLocally(file, enums.TopoFileTypeSVG)
+	if err != nil {
+		return "", err
+	}
+	// 创建图形记录
+	graphId := idutil.GetIntID()
+	now := time.Now()
+	graphEntity := &ttopograph.TTopoGraph{
+		ID:             int64(graphId),
+		GraphName:      graphName,
+		DirectoryID:    converter.Int64Ptr(directoryId),
+		DelTag:         converter.IntPtr(0),
+		CurrentVersion: converter.IntPtr(1),
+		DrawType:       converter.StringPtr(string(enums.SYSTEM)),
+		GraphStatus:    converter.StringPtr(string(enums.UN_GEN)),
+		UpdateTime:     converter.TimePtr(now),
+		CreateTime:     converter.TimePtr(now),
+	}
+	err = s.store.WithTransaction(func(tx store.Factory) error {
+		// 自动生成的图形不做版本管理，这里将图形删除了
+		graphRecord, _ := tx.TopoGraphRepository().GetByGraphName(context.Background(), graphName)
+		if graphRecord != nil {
+			_, _ = s.DelGraph(context.Background(), api.TopoGraphVO{ID: strconv.Itoa(int(graphRecord.ID))})
+		}
+		if _, err := tx.TopoGraphRepository().Save(context.Background(), graphEntity); err != nil {
+			return err
+		}
+
+		fileEntity := createFileEntity(time.Now(), oFile, enums.TopoFileTypeSVG, 0, int64(graphId))
+		if err := tx.TopoFileRepository().SaveBatch(context.Background(), []*ttopofile.TTopoFile{fileEntity}); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return "", nil
+	}
+	return strconv.Itoa(int(graphId)), nil
 }

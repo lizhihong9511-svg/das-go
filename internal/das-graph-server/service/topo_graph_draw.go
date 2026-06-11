@@ -1211,3 +1211,43 @@ func (s *topoGraphService) buildDedicatedAreaModelFiles(req *api.GenerateDedicat
 
 	return modelFiles, nil
 }
+
+// 构建专变台区成图参数
+func (s *topoGraphService) buildDedicatedAreaDiagramParams(req *api.GenerateDedicatedAreaDiagramReq) ([]*api2.DrawBatchReq, error) {
+	var drawBatchArgsList []*api2.DrawBatchReq
+
+	// 为每个 CIM 文件创建参数
+	args := &api2.DrawBatchReq{}
+	// 设置 algorithmConfig
+	algoConfig := map[string]interface{}{
+		"DONT_MERGE_COMBINE_SWITCH": viper.GetBool("yt.dontMergeCombineSwitch"),
+		"SKIP_SHAPE_NAME":           viper.GetString("yt.skipShapeName"),
+	}
+	args.AlgorithmConfig = algoConfig
+	args.AlgorithmType = "FEEDER_LOWVOLTAGEAREAS"
+	// 设置 drawType
+	args.DrawType = "FEEDLOWVOLTAGEAREASUSER"
+
+	// 设置 measurementConfigs
+	measurementConfigs, err := s.buildCommonMeasurementConfigArgs(false)
+	if err != nil {
+		return nil, err
+	}
+	log.Infof("自动成图量测传参：%v", measurementConfigs)
+	args.MeasurementConfigs = measurementConfigs
+
+	// 设置 modelFiles
+	modelFiles, err := s.buildDedicatedAreaModelFiles(req)
+	if err != nil {
+		return nil, err
+	}
+	args.ModelFiles = modelFiles
+
+	// 设置返回选项
+	args.ReturnOutput = true
+	args.ReturnSvg = true
+	args.ReturnCim = true
+
+	drawBatchArgsList = append(drawBatchArgsList, args)
+	return drawBatchArgsList, nil
+}

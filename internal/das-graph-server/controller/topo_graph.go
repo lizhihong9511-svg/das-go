@@ -47,6 +47,7 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 
 	g.POST("/bindUsfFileToLedger", topoGraphCtrl.bindUsfFileToLedger)
 	g.POST("/generateDedicatedAreaDiagram", topoGraphCtrl.generateDedicatedAreaDiagram)
+	g.POST("/generateFeederBalanceDiagram", topoGraphCtrl.generateFeederBalanceDiagram)
 }
 
 type TopoGraphController struct {
@@ -671,6 +672,7 @@ func (ctrl *TopoGraphController) bindUsfFileToLedger(c *gin.Context) {
 	response.WriteDasResponse(c, nil, true)
 }
 
+// 台账收资成图
 func (ctrl *TopoGraphController) generateDedicatedAreaDiagram(c *gin.Context) {
 	var req api.GenerateDedicatedAreaDiagramReq
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
@@ -678,6 +680,21 @@ func (ctrl *TopoGraphController) generateDedicatedAreaDiagram(c *gin.Context) {
 		return
 	}
 	err := ctrl.topoGraphService.GenerateDedicatedAreaDiagram(c, &req)
+	if err != nil {
+		response.WriteDasResponse(c, err, false)
+		return
+	}
+
+	response.WriteDasResponse(c, nil, true)
+}
+
+func (ctrl *TopoGraphController) generateFeederBalanceDiagram(c *gin.Context) {
+	var req api.GenerateFeederBalanceDiagramReq
+	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	err := ctrl.topoGraphService.GenerateFeederBalanceDiagram(c, &req)
 	if err != nil {
 		response.WriteDasResponse(c, err, false)
 		return
