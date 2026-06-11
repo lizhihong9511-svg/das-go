@@ -71,3 +71,9 @@ type FaultConfigRepository interface {
 	// Delete 逻辑删除配置
 	Delete(ctx context.Context, id string) error
 }
+
+type LoadStatisticsStatusRepository interface {
+	SelectLatestCompletedDataTime() (time.Time, error)
+	SelectByDataTimeRange(startTime, endTime time.Time) (*api.LoadStatisticsStatus, error)
+	SelectLastCompletedRecord() (*api.LoadStatisticsStatus, error)
+}

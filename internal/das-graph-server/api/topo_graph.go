@@ -273,3 +273,18 @@ type GenerateDedicatedAreaDiagramReq struct {
 	// 是否更新用户图
 	IsUpdateUserGraph bool `json:"isUpdateUserGraph"`
 }
+
+// DeviceElectricSide 设备电气侧信息 (对应Java: ut.das.module.topo.api.dto.DeviceElectricSide)
+type DeviceElectricSide struct {
+	Id            string   `json:"id"`
+	Type          SideType `json:"type"`
+	PowerDeviceId string   `json:"powerDeviceId"`
+}
+
+// SideType 侧类型枚举 (POWER_SIDE-电源侧, LOAD_SIDE-负荷侧)
+type SideType string
+
+const (
+	SideTypePowerSide SideType = "POWER_SIDE" // 电源侧
+	SideTypeLoadSide  SideType = "LOAD_SIDE"  // 负荷侧
+)

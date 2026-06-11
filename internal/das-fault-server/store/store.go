@@ -18,6 +18,7 @@ type Factory interface {
 	FaultSimulationRecordRepository() FaultSimulationRecordRepository
 	BaseEquipmentRepository() BaseEquipmentRepository
 	FaultConfigRepository() FaultConfigRepository
+	LoadStatisticsStatusRepository() LoadStatisticsStatusRepository
 }
 
 // Client 返回仓库层实例

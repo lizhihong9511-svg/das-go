@@ -35,4 +35,5 @@ type TopoAnalysisService interface {
 	OrderNearestTransformerList(deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error)
 	QueryAdjacentFaGraphAndFeederTopology(feederId, status string) (map[string]string, error)
 	QueryNodeMapByIds(ids []string) (map[string]*api.NodeDTO, error)
+	GetDeviceElectricSides(graphId, switchId string) ([]*api.DeviceElectricSide, error)
 }
