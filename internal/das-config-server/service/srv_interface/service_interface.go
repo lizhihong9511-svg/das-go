@@ -226,6 +226,7 @@ type EquipmentService interface {
 	ImportRadioAssetFile(c *gin.Context, assets []equipment.RadioAreaAsset) (bool, error)
 	QueryEquipmentRatedCurrent(c *gin.Context, equipmentIdList []string) ([]equipment.EquipmentRatedCurrent, error)
 	ImportPowerTransformerAssetFile(c *gin.Context, assets []equipment.PowerTransformerAsset) (bool, error)
+	ListLedgerCaseByEquipmentMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error)
 }
 
 type QueryEquipmentService interface {

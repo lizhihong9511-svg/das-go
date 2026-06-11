@@ -7,7 +7,7 @@ import (
 
 type BaseElectricityUserDTO struct {
 	tbaseelectricityuser.TBaseElectricityUser
-	AddPointFlag     int                `json:"addPointFlag" form:"addPointFlag"`         // 是否生成点
+	AddPointFlag     bool               `json:"addPointFlag" form:"addPointFlag"`         // 是否生成点
 	ObjectCaseObject *common.XmlTypeDto `json:"objectCaseObject" form:"objectCaseObject"` // 模型实例
 }
 

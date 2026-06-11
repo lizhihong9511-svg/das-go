@@ -150,7 +150,22 @@ func (g graphConfigService) UpdateGraphId(c *gin.Context, dto api.UpdateGraphIdD
 	}
 	switch dto.Type {
 	case "feeder":
-		g.srv.Store().GetGORMDB().WithContext(c).Model(&tbasefeeder.TBaseFeeder{}).Where("mrid = ?", dto.Mrid).Update("monitor_graph", dto.GraphId)
+		updates := make(map[string]interface{})
+		if dto.GraphId != "" {
+			updates["monitor_graph"] = dto.GraphId
+		}
+		if dto.ActiveBalanceGraph != "" {
+			updates["active_balance_graph"] = dto.ActiveBalanceGraph
+		}
+		if dto.ReactivePowerControlGraph != "" {
+			updates["reactive_power_control_graph"] = dto.ReactivePowerControlGraph
+		}
+		if len(updates) > 0 {
+			result := g.srv.Store().GetGORMDB().WithContext(c).Model(&tbasefeeder.TBaseFeeder{}).Where("mrid = ?", dto.Mrid).Updates(updates)
+			if result.Error != nil {
+				return false, result.Error
+			}
+		}
 		break
 	case "radio":
 		g.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid = ?", dto.Mrid).Update("graph_main", dto.GraphId)

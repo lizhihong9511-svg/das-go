@@ -1,9 +1,11 @@
 package api
 
 type UpdateGraphIdDTO struct {
-	Mrid    string `json:"mrid" form:"mrid"`       //站线台用户mrid
-	Type    string `json:"type" form:"type"`       //站线台用户类型
-	GraphId string `json:"graphId" form:"graphId"` //图id
+	Mrid                      string `json:"mrid" form:"mrid"`                                           //站线台用户mrid
+	Type                      string `json:"type" form:"type"`                                           //站线台用户类型
+	GraphId                   string `json:"graphId" form:"graphId"`                                     //图id
+	ActiveBalanceGraph        string `json:"activeBalanceGraph" form:"activeBalanceGraph"`               //主动平衡图
+	ReactivePowerControlGraph string `json:"reactivePowerControlGraph" form:"reactivePowerControlGraph"` //无功控制图
 }
 
 type ActiveBalanceDTO struct {
