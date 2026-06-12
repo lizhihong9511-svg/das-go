@@ -694,6 +694,7 @@ type ScadaYcService interface {
 	SaveOrUpdateBatch(c *gin.Context, ycs []*tscadayc.TScadaYc) (bool, error)
 	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
 	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
+	BatchUpdate(c *gin.Context, attr scada_api.BatchUpdateYcAttr) (bool, error)
 }
 
 type ScadaYkService interface {

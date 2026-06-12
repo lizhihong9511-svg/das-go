@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"strings"
@@ -22,6 +23,38 @@ func NewScadaYcService(srv srv_interface.Service) srv_interface.ScadaYcService {
 		repo: srv.Store().ScadaYcRepository(),
 		srv:  srv,
 	}
+}
+
+func (s *scadaYcService) BatchUpdate(c *gin.Context, attr scada_api.BatchUpdateYcAttr) (bool, error) {
+	mrids := attr.MridList
+	if len(mrids) == 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "id列表为空")
+	}
+	shouldUpdate := false
+	if attr.EquipmentMridIsModified || attr.SavePeriodIsModified || attr.SourceTypeIsModified || attr.TypeIsModified || attr.UnitIsModified {
+		shouldUpdate = true
+	}
+	if !shouldUpdate {
+		return false, errors.WithCode(code.ErrBusinessCode, "没有需要更新的字段")
+	}
+	updates := make(map[string]interface{})
+	if attr.EquipmentMridIsModified {
+		updates["equipment_mrid"] = attr.EquipmentMrid
+	}
+	if attr.SavePeriodIsModified {
+		updates["save_period"] = attr.SavePeriod
+	}
+	if attr.TypeIsModified {
+		updates["type"] = attr.Type
+	}
+	if attr.UnitIsModified {
+		updates["unit"] = attr.Unit
+	}
+	result := s.srv.Store().GetGORMDB().WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid in ?", mrids).Where("source_type != ?", 0).Updates(updates)
+	if result.Error != nil {
+		return false, errors.WithCode(code.ErrBusinessCode, result.Error.Error())
+	}
+	return true, nil
 }
 
 func (s *scadaYcService) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
