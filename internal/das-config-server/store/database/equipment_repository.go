@@ -1437,7 +1437,12 @@ func (r *equipmentRepository) Add(c *gin.Context, t *tbaseequipment.TBaseEquipme
 }
 
 func (r *equipmentRepository) UpdateEquipment(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error) {
-	*t.UpdatedAt = time.Now().UnixMilli()
+	currentTime := time.Now().UnixMilli()
+	if t.UpdatedAt == nil {
+		t.UpdatedAt = &currentTime
+	} else {
+		*t.UpdatedAt = currentTime
+	}
 	result := r.db.WithContext(c).
 		Model(&tbaseequipment.TBaseEquipment{}).
 		Where("mrid = ?", t.Mrid).
