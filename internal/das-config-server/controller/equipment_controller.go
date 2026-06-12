@@ -78,12 +78,12 @@ func newEquipmentController(srv srv_interface.EquipmentService) *EquipmentContro
 // @Success      200 {object}
 // @Router       /equipment/add [post]
 func (ctrl *EquipmentController) Add(context *gin.Context) {
-	var equipment tbaseequipment.TBaseEquipment
-	if err := context.ShouldBindBodyWithJSON(&equipment); err != nil {
+	var equipmentEntity tbaseequipment.TBaseEquipment
+	if err := context.ShouldBindBodyWithJSON(&equipmentEntity); err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	res, err := ctrl.equipmentService.Add(context, &equipment)
+	res, err := ctrl.equipmentService.Add(context, &equipmentEntity)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -115,12 +115,12 @@ func (ctrl *EquipmentController) AddAndUpdateCase(context *gin.Context) {
 }
 
 func (ctrl *EquipmentController) UpdateEquipment(c *gin.Context) {
-	var equipment tbaseequipment.TBaseEquipment
-	if err := c.ShouldBindJSON(&equipment); err != nil {
+	var equipmentEntity tbaseequipment.TBaseEquipment
+	if err := c.ShouldBindJSON(&equipmentEntity); err != nil {
 		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	res, err := ctrl.equipmentService.UpdateEquipment(c, &equipment)
+	res, err := ctrl.equipmentService.UpdateEquipment(c, &equipmentEntity)
 	if err != nil {
 		core.WriteResponse(c, err, nil)
 	}
@@ -135,7 +135,7 @@ func (ctrl *EquipmentController) UpdateEquipment(c *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.AddEquipmentRpcDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/addEquipmentAndCaseRPC [post]
+// @Router       /config/base/equipment/addEquipmentAndCaseRPC [post]
 func (ctrl *EquipmentController) AddEquipmentAndCaseRPC(context *gin.Context) {
 	var addEquipmentRpcDTO equipment.AddEquipmentRpcDTO
 	if err := context.ShouldBindBodyWithJSON(&addEquipmentRpcDTO); err != nil {
@@ -157,7 +157,7 @@ func (ctrl *EquipmentController) AddEquipmentAndCaseRPC(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.AddEquipmentAndCase true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/addEquipmentAndCase [post]
+// @Router       /config/base/equipment/addEquipmentAndCase [post]
 func (ctrl *EquipmentController) AddEquipmentAndCase(context *gin.Context) {
 	var addEquipmentAndCase equipment.AddEquipmentAndCase
 	if err := context.ShouldBindBodyWithJSON(&addEquipmentAndCase); err != nil {
@@ -202,7 +202,7 @@ func (ctrl *EquipmentController) AddEquipmentAndCaseCipherRPC(context *gin.Conte
 // @Produce      json
 // @Param        request body equipment.AddEquipmentAndCase true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/addEquipmentAndCaseCipherNew [post]
+// @Router       /config/base/equipment/addEquipmentAndCaseCipherNew [post]
 func (ctrl *EquipmentController) AddEquipmentAndCaseCipherNew(context *gin.Context) {
 	var addEquipmentAndCase equipment.AddEquipmentAndCase
 	if err := context.ShouldBindBodyWithJSON(&addEquipmentAndCase); err != nil {
@@ -225,7 +225,7 @@ func (ctrl *EquipmentController) AddEquipmentAndCaseCipherNew(context *gin.Conte
 // @Produce      json
 // @param       mrid query    string  true  "mrid"
 // @Success      200 {object}
-// @Router       /equipment/listCaseByMrid [get]
+// @Router       /config/base/equipment/listCaseByMrid [get]
 func (ctrl *EquipmentController) ListCaseByMrid(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
@@ -529,7 +529,7 @@ func (ctrl *EquipmentController) Clone(context *gin.Context) {
 // @Produce      json
 // @param       mrid query    string  true  "mrid"
 // @Success      200 {object}
-// @Router       /equipment/listVo [get]
+// @Router       /config/base/equipment/listVo [get]
 func (ctrl *EquipmentController) ListVo(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {

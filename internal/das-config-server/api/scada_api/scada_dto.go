@@ -120,7 +120,19 @@ type ScadaYkPageQueryDTO struct {
 	RadioAreaMrid string    `json:"radioAreaMrid" form:"radioAreaMrid"`
 	Keyword       string    `json:"keyword" form:"keyword"`
 }
-
+type BatchUpdateYcAttr struct {
+	MridList                []string `json:"mridList" form:"mridList"`                               //待修改的遥测点mrid列表
+	EquipmentMridIsModified bool     `json:"equipmentMridIsModified" form:"equipmentMridIsModified"` //所属设备->是否需要修改
+	EquipmentMrid           string   `json:"equipmentMrid" form:"equipmentMrid"`                     //所属设备
+	TypeIsModified          bool     `json:"typeIsModified" form:"typeIsModified"`                   //遥测类型(或量测类型)->是否需要修改
+	Type                    string   `json:"type" form:"type"`                                       //遥测类型(或量测类型)
+	SavePeriodIsModified    bool     `json:"savePeriodIsModified" form:"savePeriodIsModified"`       //存盘间隔->是否需要修改
+	SavePeriod              int64    `json:"savePeriod" form:"savePeriod"`                           //存盘间隔
+	UnitIsModified          bool     `json:"unitIsModified" form:"unitIsModified"`                   //量程单位编号->是否需要修改
+	Unit                    int64    `json:"unit" form:"unit"`                                       //量程单位编号
+	SourceTypeIsModified    bool     `json:"sourceTypeIsModified" form:"sourceTypeIsModified"`       //数据源类型->是否需要修改
+	SourceType              int64    `json:"sourceType" form:"sourceType"`                           //数据源类型
+}
 type BatchUpdateYCDTO struct {
 	MridList                  []string                     `json:"mridList" form:"mridList"`
 	Yc                        *tscadayc.TScadaYc           `json:"yc" form:"yc"`
