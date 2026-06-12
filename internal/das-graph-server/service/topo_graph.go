@@ -1442,12 +1442,12 @@ func (s *topoGraphService) GenerateFeederBalanceDiagram(ctx context.Context, req
 	if err != nil {
 		return errors.WithCode(code.ErrBusinessCode, "无功控制图目录ID格式错误")
 	}
-	balanceGraphId, err := s.autoDrawBalanceGraph(req.FeederMrid, req.FeederName, balanceDirectoryId, "KXZDPH")
+	balanceGraphId, err := s.autoDrawBalanceGraph(req.FeederMrid, req.FeederName, balanceDirectoryId, "KXZDPH", req.UpdateBy)
 	if err != nil {
 		return err
 	}
 
-	reactCtrlGraphId, err := s.autoDrawBalanceGraph(req.FeederMrid, req.FeederName, reactCtrlDirectoryId, "WGKZ")
+	reactCtrlGraphId, err := s.autoDrawBalanceGraph(req.FeederMrid, req.FeederName, reactCtrlDirectoryId, "WGKZ", req.UpdateBy)
 	if err != nil {
 		return err
 	}
@@ -1461,7 +1461,7 @@ func (s *topoGraphService) GenerateFeederBalanceDiagram(ctx context.Context, req
 	return err
 }
 
-func (s *topoGraphService) autoDrawBalanceGraph(feederMrid string, feederName string, directoryId int64, businessType string) (string, error) {
+func (s *topoGraphService) autoDrawBalanceGraph(feederMrid string, feederName string, directoryId int64, businessType string, updateBy string) (string, error) {
 	var suffixMap = map[string]string{
 		"WGKZ":   "无功控制图",
 		"KXZDPH": "平衡图",
@@ -1503,6 +1503,8 @@ func (s *topoGraphService) autoDrawBalanceGraph(feederMrid string, feederName st
 		DrawType:       converter.StringPtr(string(enums.SYSTEM)),
 		GraphStatus:    converter.StringPtr(string(enums.UN_GEN)),
 		UpdateTime:     converter.TimePtr(now),
+		UpdateBy:       converter.StringPtr(updateBy),
+		CreateBy:       converter.StringPtr(updateBy),
 		CreateTime:     converter.TimePtr(now),
 	}
 	err = s.store.WithTransaction(func(tx store.Factory) error {

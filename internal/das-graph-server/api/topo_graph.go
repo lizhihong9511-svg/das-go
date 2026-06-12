@@ -283,6 +283,7 @@ type GenerateFeederBalanceDiagramReq struct {
 	ReactiveControlDiagramDirectory string `json:"reactiveControlDiagramDirectory"`
 	// 平衡图存储目录
 	BalanceDiagramDirectory string `json:"balanceDiagramDirectory"`
+	UpdateBy                string `json:"updateBy"`
 }
 
 // DeviceElectricSide 设备电气侧信息 (对应Java: ut.das.module.topo.api.dto.DeviceElectricSide)

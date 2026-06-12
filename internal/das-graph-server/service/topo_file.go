@@ -77,7 +77,7 @@ func (s *topoFileService) GraphVersionPageQuery(ctx context.Context, req *api.Gr
 	if graphEntity == nil {
 		return []*api.GraphVersionVO{}, 0, nil
 	}
-	records, total, err := s.repo.Page(ctx, ttopofile.TTopoFile{GraphID: req.GraphID, FileType: converter.StringPtr(string(enums.TopoFileTypeXMLCIM))}, int64(req.PageSize), int64(req.PageIndex))
+	records, total, err := s.repo.Page(ctx, ttopofile.TTopoFile{GraphID: req.GraphID, FileType: converter.StringPtr(string(enums.TopoFileTypeSVG))}, int64(req.PageSize), int64(req.PageIndex))
 	if err != nil {
 		return nil, 0, err
 	}
