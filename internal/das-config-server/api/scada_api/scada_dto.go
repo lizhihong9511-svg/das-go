@@ -125,7 +125,7 @@ type BatchUpdateYcAttr struct {
 	EquipmentMridIsModified bool     `json:"equipmentMridIsModified" form:"equipmentMridIsModified"` //所属设备->是否需要修改
 	EquipmentMrid           string   `json:"equipmentMrid" form:"equipmentMrid"`                     //所属设备
 	TypeIsModified          bool     `json:"typeIsModified" form:"typeIsModified"`                   //遥测类型(或量测类型)->是否需要修改
-	Type                    string   `json:"type" form:"type"`                                       //遥测类型(或量测类型)
+	Type                    int64    `json:"type" form:"type"`                                       //遥测类型(或量测类型)
 	SavePeriodIsModified    bool     `json:"savePeriodIsModified" form:"savePeriodIsModified"`       //存盘间隔->是否需要修改
 	SavePeriod              int64    `json:"savePeriod" form:"savePeriod"`                           //存盘间隔
 	UnitIsModified          bool     `json:"unitIsModified" form:"unitIsModified"`                   //量程单位编号->是否需要修改
