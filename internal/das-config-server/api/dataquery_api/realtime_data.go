@@ -129,9 +129,9 @@ type RealTimeData struct {
 // YxPageQueryDTO 遥信分页查询请求参数
 type YxPageQueryDTO struct {
 	// Page 当前页
-	Page int `json:"page" form:"page" binding:"required"`
+	Page int `json:"page" form:"page"`
 	// Rows 每页记录数
-	Rows int `json:"rows" form:"rows" binding:"required"`
+	Rows int `json:"rows" form:"rows"`
 	// StationMrid 所属厂站号
 	StationMrid string `json:"stationMrid" form:"stationMrid"`
 	// BayMrids 间隔(多个用逗号分隔)
