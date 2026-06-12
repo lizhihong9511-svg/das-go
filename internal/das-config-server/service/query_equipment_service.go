@@ -68,12 +68,12 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 			key := fmt.Sprintf("t_dt_yc:%s:Ia1", switchDTO.ID)
 			val := s.redisCli.Client.HGet(c, key, "quality")
 			res, _ := strconv.Atoi(val.Val())
-			temp1 := int64(1)
-			temp0 := int64(0)
+			temp1 := true
+			temp0 := false
 			if res == 1 {
-				outputEquipment.Active = &temp1
+				outputEquipment.Active = (*tbaseequipment.IntBool)(&temp1)
 			} else {
-				outputEquipment.Active = &temp0
+				outputEquipment.Active = (*tbaseequipment.IntBool)(&temp0)
 			}
 			oneEquipments = append(oneEquipments, outputEquipment)
 		}
@@ -126,7 +126,7 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 			vo.SecondMrid = *one.ParentMrid
 
 			// 从Redis获取二次设备状态
-			key := fmt.Sprintf("iot:device:active:%s", *one.ParentMrid)
+			key := fmt.Sprintf("iot_api:device:active:%s", *one.ParentMrid)
 			val, _ := s.redisCli.Client.Get(c, key).Result()
 			vo.SecondActive = val == "1" // Convert string to bool
 		}
@@ -154,7 +154,7 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 		if one.Mrid == switchDTO.ID {
 			vo.IsOutputSwitch = true
 			if one.Active != nil {
-				vo.SecondActive = *one.Active == 1
+				vo.SecondActive = *one.Active == true
 			}
 		}
 		res = append(res, vo)
@@ -343,7 +343,7 @@ func (s queryEquipmentService) QueryTerminalSecondLedger(c *gin.Context, dto equ
 	// 7. 构建Redis查询键
 	equipmentKeys := make(map[string]bool)
 	for _, v := range terminalSecondLedgerVOS {
-		equipmentKeys["iot:device:active:"+v.TerminalEquipmentId] = true
+		equipmentKeys["iot_api:device:active:"+v.TerminalEquipmentId] = true
 	}
 	redisKeys := make([]string, 0)
 	for key := range equipmentKeys {
@@ -352,7 +352,7 @@ func (s queryEquipmentService) QueryTerminalSecondLedger(c *gin.Context, dto equ
 	data2Map, _ := utils.PipGetData2Map(c, s.redisCli.Client, redisKeys)
 	for _, vo := range terminalSecondLedgerVOS {
 		// 1. 从 redisMap 中获取设备状态 active
-		redisKey := fmt.Sprintf("iot:device:active:%s", vo.TerminalEquipmentId)
+		redisKey := fmt.Sprintf("iot_api:device:active:%s", vo.TerminalEquipmentId)
 		if val, ok := data2Map[redisKey]; ok {
 			vo.Active = val == "1" // 值为1则设置为true
 		}

@@ -1,15 +1,719 @@
 package service
 
 import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
+	"git.utapp.cn/das-go/internal/das-config-server/api/iot_api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
+	"github.com/gin-gonic/gin"
+	"github.com/tjfoc/gmsm/sm4"
+	"gorm.io/gorm"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
 )
 
 type iotLedgerService struct {
-	srv srv_interface.Service
+	srv      srv_interface.Service
+	redisCli *redis.Redis
+	xmlUtil  common.XmlModelUtil
 }
 
 func newIotLedgerService(srv srv_interface.Service) srv_interface.IotLedgerService {
+	redisCli, _ := datasource.GetRedisManager().GetClient("DB0")
 	return &iotLedgerService{
-		srv: srv,
+		srv:      srv,
+		redisCli: redisCli,
+		xmlUtil:  common.XmlModelUtil{},
 	}
+}
+
+const (
+	iot_device      = "iot:device:active:"
+	iot_device_time = "iot:device:properties:"
+	DEBUGGED        = "DEBUGGED" //投运
+	algorithm       = "SM4"
+	modePadding     = "SM4/ECB/PKCS5Padding"
+	// 和 Java 一致的密钥
+	sm4Key = "XDbbB4YkSq8G472Q"
+)
+
+func (i iotLedgerService) BatchDeleteEdgeEquipments(c *gin.Context, list []string) (bool, error) {
+	i.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid IN ?", list).Update("parent_mrid", nil)
+	res, _ := i.srv.Store().EquipmentRepository().BatchDelete(c, list)
+	if res {
+		i.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, list, scada_api.DEL.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	}
+	return res, nil
+}
+
+func (i iotLedgerService) TerminalAccountExportExcel(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) ([]*iot_api.IotEquipmentVO, error) {
+	equipmentTypes, _ := i.srv.EquipmentTypeService().GetEquipmentTypeIds(c, 2)
+	var equipmentTypeIds []int32
+	for _, equipmentType := range equipmentTypes {
+		equipmentTypeIds = append(equipmentTypeIds, equipmentType.ID)
+	}
+	var iotEquipmentVOs []*iot_api.IotEquipmentVO
+	// 构建查询
+	query := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
+		Select(`
+			equipment.mrid,equipment.name,equipment.region_mrid,equipment.subregion_mrid,equipment.feeder_mrid,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,
+			equipment.normally_service_flag,equipment."model",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
+			equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.cabinet_mrid,
+			equipment.profession_type,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,
+			equipment.area_mrid,equipment.equipment_smalltype,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,
+			equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,
+			equipment.operation_time,equipment.down_time,equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,
+			equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id,
+			et.name as equipment_type_description,
+			est.alias_name as equipment_small_type_alias_name,
+			est.name as equipment_small_type_description`).
+		Joins("LEFT JOIN t_base_equipment AS equipment_parent ON equipment.parent_mrid = equipment_parent.mrid").
+		Joins("LEFT JOIN t_base_equipment_type et ON equipment.equipment_type = et.id").
+		Joins("LEFT JOIN t_base_equipment_smalltype est ON equipment.equipment_smalltype = est.id").
+		Order("equipment.mrid DESC")
+
+	// 根据设备类型过滤
+	if len(equipmentTypeIds) > 0 {
+		query = query.Where("equipment.equipment_type IN ?", equipmentTypeIds)
+	}
+
+	// 添加其他过滤条件
+	if dto.StationMrid != "" {
+		query = query.Where("equipment.station_mrid = ?", dto.StationMrid)
+	}
+
+	if dto.SubregionMrid != "" {
+		query = query.Where("equipment.subregion_mrid = ?", dto.SubregionMrid)
+	}
+
+	if dto.RadioAreaMrid != "" {
+		query = query.Where("equipment.radio_area_mrid = ?", dto.RadioAreaMrid)
+	}
+
+	if dto.FeederMrid != "" {
+		query = query.Where("equipment.feeder_mrid = ?", dto.FeederMrid)
+	}
+
+	if dto.EquipmentType != nil {
+		query = query.Where("equipment.equipment_type = ?", *dto.EquipmentType)
+	}
+
+	if dto.EquipmentSubType != nil {
+		query = query.Where("equipment.equipment_smalltype = ?", *dto.EquipmentSubType)
+	}
+
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		query = query.Where("equipment.name LIKE ? ", keyword)
+	}
+
+	if dto.DebugState != "" {
+		query = query.Where("equipment.debug_state = ?", dto.DebugState)
+	}
+
+	if dto.SnId != "" {
+		query = query.Where("equipment.sn_id = ?", dto.SnId)
+	}
+
+	// 执行查询
+	err := query.Find(&iotEquipmentVOs).Error
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, iotEquipmentVO := range iotEquipmentVOs {
+		keys = append(keys, iot_device+iotEquipmentVO.Mrid)
+	}
+	valueMap, _ := utils.PipGetData2Map(c, i.redisCli.Client, keys)
+	// 处理设备在线状态和调试状态
+	for _, iotEquipmentInfo := range iotEquipmentVOs {
+		// 默认设置为离线
+		iotEquipmentInfo.ActiveDescription = "离线"
+
+		// 检查Redis中的设备状态
+		deviceKey := iot_device + iotEquipmentInfo.Mrid
+		if status, exists := valueMap[deviceKey]; exists {
+			if status == "1" {
+				active := true
+				iotEquipmentInfo.Active = &active
+				iotEquipmentInfo.ActiveDescription = "在线"
+			}
+		}
+
+		// 处理调试状态
+		switch iotEquipmentInfo.DebugState {
+		case "DEBUGGING":
+			iotEquipmentInfo.DebugState = "调试中"
+		case "DEBUGGED":
+			iotEquipmentInfo.DebugState = "投运"
+		}
+	}
+	return iotEquipmentVOs, nil
+}
+
+func (i iotLedgerService) GetEdgeEquipmentConfig(c *gin.Context, mrid string) (iot_api.IotEquipmentConfigVO, error) {
+	var iotEquipmentConfigVO iot_api.IotEquipmentConfigVO
+	legderCase := ""
+	equipmentEntity := tbaseequipment.TBaseEquipment{}
+	i.srv.Store().GetGORMDB().WithContext(c).Model(&equipmentEntity).Where("mrid = ?", mrid).First(&equipmentEntity)
+	if equipmentEntity.Mrid == "" {
+		return iotEquipmentConfigVO, errors.WithCode(code.ErrBusinessCode, "设备不存在")
+	}
+	if equipmentEntity.LedgerCase != nil {
+		legderCase = *equipmentEntity.LedgerCase
+	} else {
+		return iotEquipmentConfigVO, errors.WithCode(code.ErrBusinessCode, "设备台账模板不存在")
+	}
+	// 解析XML
+	var xmlTypeDto common.XmlTypeDto
+	if err := i.xmlUtil.ParseXMLToModel(legderCase, &xmlTypeDto); err != nil {
+		return iotEquipmentConfigVO, errors.Wrap(err, "解析设备台账XML失败")
+	}
+
+	// 如果台账模型不为空，则遍历其中的项目并设置相应值
+	if xmlTypeDto.ObjectModelLedger != nil {
+		for _, item := range xmlTypeDto.ObjectModelLedger {
+			name := item.Name
+			value := item.Mrid
+
+			switch name {
+			case "iotHostPort":
+				if intValue, err := strconv.Atoi(value); err == nil {
+					iotEquipmentConfigVO.IotHostPort = &intValue
+				}
+			case "hostPort":
+				if intValue, err := strconv.Atoi(value); err == nil {
+					iotEquipmentConfigVO.HostPort = &intValue
+				}
+			case "fileTransferType":
+				if intValue, err := strconv.Atoi(value); err == nil {
+					iotEquipmentConfigVO.IotMqttManagementChannelState = &intValue
+				}
+			case "localPort":
+				if intValue, err := strconv.Atoi(value); err == nil {
+					iotEquipmentConfigVO.LocalPort = &intValue
+				}
+			case "applyEncryptQrcode":
+				if value == "1" {
+					applyEncryptQrcode := true
+					iotEquipmentConfigVO.ApplyEncryptQrcode = &applyEncryptQrcode
+				} else {
+					applyEncryptQrcode := false
+					iotEquipmentConfigVO.ApplyEncryptQrcode = &applyEncryptQrcode
+				}
+			case "keyRule":
+				iotEquipmentConfigVO.KeyRules = value
+			case "object":
+				iotEquipmentConfigVO.Object = value
+			case "getUrl":
+				iotEquipmentConfigVO.GetUrl = value
+			case "gatewayId":
+				iotEquipmentConfigVO.GatewayId = value
+			case "hostIp":
+				iotEquipmentConfigVO.HostIp = value
+			case "clientId":
+				iotEquipmentConfigVO.ClientId = value
+			case "username":
+				iotEquipmentConfigVO.Username = value
+			case "password":
+				iotEquipmentConfigVO.Password = value
+			case "iotHostIp":
+				iotEquipmentConfigVO.IotHostIp = value
+			case "iotUsername":
+				iotEquipmentConfigVO.IotUsername = value
+			case "iotPassword":
+				iotEquipmentConfigVO.IotPassword = value
+			case "plaintext":
+				iotEquipmentConfigVO.Plaintext = value
+			case "ciphertext":
+				iotEquipmentConfigVO.Ciphertext = value
+			}
+		}
+	}
+	// 如果启用了二维码加密，则生成密文
+	if iotEquipmentConfigVO.ApplyEncryptQrcode != nil && *iotEquipmentConfigVO.ApplyEncryptQrcode {
+		// 准备明文数据
+		hostIp := iotEquipmentConfigVO.HostIp
+		hostPortStr := ""
+		if iotEquipmentConfigVO.HostPort != nil {
+			hostPortStr = strconv.Itoa(*iotEquipmentConfigVO.HostPort)
+		}
+		localPort := 0
+		if iotEquipmentConfigVO.LocalPort != nil {
+			localPort = *iotEquipmentConfigVO.LocalPort
+		}
+		clientId := iotEquipmentConfigVO.ClientId
+		username := iotEquipmentConfigVO.Username
+		password := iotEquipmentConfigVO.Password
+		fileTransferTypeStr := ""
+		if iotEquipmentConfigVO.IotMqttManagementChannelState != nil {
+			fileTransferTypeStr = strconv.Itoa(*iotEquipmentConfigVO.IotMqttManagementChannelState)
+		}
+		gatewayId := iotEquipmentConfigVO.GatewayId
+		object := iotEquipmentConfigVO.Object
+		keyRules := iotEquipmentConfigVO.KeyRules
+		getUrl := iotEquipmentConfigVO.GetUrl
+
+		enc := GenerateQRCode(hostIp, hostPortStr, localPort, clientId, username, password, fileTransferTypeStr, gatewayId, object, keyRules, getUrl)
+		// 拼接明文，用"|"分隔
+
+		// 生成加密后的二维码内容
+		plain, _ := DecryptQrCode(enc)
+		// 设置加密相关字段
+		iotEquipmentConfigVO.Plaintext = "unused"
+		iotEquipmentConfigVO.Ciphertext = plain
+	}
+	return iotEquipmentConfigVO, nil
+}
+
+// 手动实现 PKCS5 填充
+func pkcs5Padding(data []byte, blockSize int) []byte {
+	padLen := blockSize - len(data)%blockSize
+	padBytes := bytes.Repeat([]byte{byte(padLen)}, padLen)
+	return append(data, padBytes...)
+}
+
+// 手动去除 PKCS5 填充
+func pkcs5UnPadding(data []byte) ([]byte, error) {
+	if len(data) == 0 {
+		return nil, errors.New("empty data")
+	}
+	padLen := int(data[len(data)-1])
+	if padLen <= 0 || padLen > len(data) {
+		return nil, errors.New("invalid pkcs5 padding")
+	}
+	return data[:len(data)-padLen], nil
+}
+
+// 手动实现 SM4-ECB 加密（PKCS5Padding）
+func sm4EcbEncryptManual(key, data []byte) ([]byte, error) {
+	block, err := sm4.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	blockSize := block.BlockSize()
+
+	// 1. PKCS5 填充（和 Java PKCS5Padding 一致）
+	paddedData := pkcs5Padding(data, blockSize)
+	out := make([]byte, len(paddedData))
+
+	// 2. ECB 分组加密
+	for i := 0; i < len(paddedData); i += blockSize {
+		block.Encrypt(out[i:i+blockSize], paddedData[i:i+blockSize])
+	}
+	return out, nil
+}
+
+// 手动实现 SM4-ECB 解密
+func sm4EcbDecryptManual(key, cipherData []byte) ([]byte, error) {
+	block, err := sm4.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	blockSize := block.BlockSize()
+
+	if len(cipherData)%blockSize != 0 {
+		return nil, errors.New("cipher data not aligned with block size")
+	}
+
+	out := make([]byte, len(cipherData))
+	// ECB 分组解密
+	for i := 0; i < len(cipherData); i += blockSize {
+		block.Decrypt(out[i:i+blockSize], cipherData[i:i+blockSize])
+	}
+
+	// 去除 PKCS5 填充
+	return pkcs5UnPadding(out)
+}
+
+// 业务入口
+func GenerateQRCode(
+	hostIp, originHostPortStr string,
+	localPort int,
+	clientId, username, password,
+	fileTransferType, gatewayId, object, keyRules, getUrl string,
+) string {
+	parts := []string{
+		hostIp, originHostPortStr, fmt.Sprintf("%d", localPort),
+		clientId, username, password, fileTransferType,
+		gatewayId, object, keyRules, getUrl,
+	}
+	plaintext := strings.Join(parts, "|")
+	keyBytes := []byte(sm4Key)
+	plainBytes := []byte(plaintext)
+
+	encBytes, err := sm4EcbEncryptManual(keyBytes, plainBytes)
+	if err != nil {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(encBytes)
+}
+func DecryptQrCode(cipherBase64 string) (string, error) {
+	cipherBytes, err := base64.StdEncoding.DecodeString(cipherBase64)
+	if err != nil {
+		return "", err
+	}
+	keyBytes := []byte(sm4Key)
+	plainBytes, err := sm4EcbDecryptManual(keyBytes, cipherBytes)
+	if err != nil {
+		return "", err
+	}
+	return string(plainBytes), nil
+}
+
+func (i iotLedgerService) PutEquipmentIntoOperation(c *gin.Context, mrid string) (bool, error) {
+	updateTime := time.Now().UnixMilli()
+	i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment").Where("mrid = ?", mrid).Update("debug_state", DEBUGGED).Update("operation_time", updateTime).Update("update_at", updateTime)
+	return true, nil
+}
+
+func (i iotLedgerService) UpdateEquipmentInfo(c *gin.Context, dto equipment.UpdateEquipmentDTO) (bool, error) {
+	equipmentNew := dto.Equipment
+	var equipmentOld tbaseequipment.TBaseEquipment
+	i.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", equipmentNew.Mrid).First(&equipmentOld)
+	if equipmentOld.Mrid == "" {
+		return false, errors.WithCode(code.ErrBusinessCode, "设备不存在")
+	}
+	addPointFlag := dto.AddPointFlag
+	if equipmentNew.RtuMrid != nil && equipmentNew.RtuMrid != equipmentOld.RtuMrid {
+		addPointFlag = true
+	}
+	objectCase := ""
+	var smalltypeDto equipment.BaseEquipmentSmalltypeDTO
+	if equipmentNew.EquipmentType != nil && equipmentNew.EquipmentSmalltype != nil {
+		var baseEquipmentSmalltype *tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+		i.srv.Store().GetGORMDB().WithContext(c).Model(&baseEquipmentSmalltype).
+			Where("mrid = ?", equipmentNew.EquipmentSmalltype).First(&baseEquipmentSmalltype)
+		if baseEquipmentSmalltype == nil {
+			return false, errors.WithCode(code.ErrBusinessCode, "设备小类不存在")
+		}
+		if baseEquipmentSmalltype.ObjectModel != "" {
+			objectCase = baseEquipmentSmalltype.ObjectModel
+		}
+	} else {
+		objectCase = *equipmentOld.ObjectCase
+	}
+	if objectCase != "" {
+		equipmentNew.ObjectCase = &objectCase
+		_ = i.xmlUtil.ParseXMLToModel(objectCase, &smalltypeDto.XmlTypeDto)
+	}
+	// 指定更新台账模板
+	if len(dto.ObjectModelLedger) > 0 {
+		if equipmentOld.LedgerCase != nil && *equipmentOld.LedgerCase != "" {
+			// 更新需要更新的属性
+			objectModelLedger := dto.ObjectModelLedger
+			// 创建新的ledgerMap
+			ledgerMap := make(map[string]*common.ModelXML)
+			for _, model := range objectModelLedger {
+				ledgerMap[model.Name] = model
+			}
+
+			// 创建一个临时结构体用于解析旧的台账
+			var smalltypeOld common.XmlTypeDto
+			err := i.xmlUtil.ParseXMLToModel(*equipmentOld.LedgerCase, &smalltypeOld)
+			if err != nil {
+				return false, errors.WithCode(code.ErrBusinessCode, "解析旧台账失败")
+			}
+
+			// 获取旧的台账属性列表
+			objectModelLedgerOld := smalltypeOld.ObjectModelLedger
+			ledgerMapOld := make(map[string]*common.ModelXML)
+			for _, model := range objectModelLedgerOld {
+				ledgerMapOld[model.Name] = model
+			}
+
+			// 更新台账属性
+			for key := range ledgerMap {
+				if oldModel, exists := ledgerMapOld[key]; exists {
+					// 保持ModelIndex不变，只更新其他属性
+					ledgerMap[key].ModelIndex = oldModel.ModelIndex
+					ledgerMapOld[key] = ledgerMap[key]
+				} else {
+					// 如果是新增的属性，设置ModelIndex
+					// 这里可以给新增的属性分配一个合适的ModelIndex
+					maxIndex := 0
+					for _, model := range ledgerMapOld {
+						if model.ModelIndex > maxIndex {
+							maxIndex = model.ModelIndex
+						}
+					}
+					ledgerMap[key].ModelIndex = int(int32(maxIndex + 1))
+					ledgerMapOld[key] = ledgerMap[key]
+				}
+			}
+
+			// 更新后按照ModelIndex排序，防止乱序
+			var objectModelLedgerNew []*common.ModelXML
+			for _, model := range ledgerMapOld {
+				objectModelLedgerNew = append(objectModelLedgerNew, model)
+			}
+
+			// 按ModelIndex排序
+			sort.Slice(objectModelLedgerNew, func(i, j int) bool {
+				return objectModelLedgerNew[i].ModelIndex < objectModelLedgerNew[j].ModelIndex
+			})
+
+			// 更新smalltypeOld中的台账模型
+			smalltypeOld.ObjectModelLedger = objectModelLedgerNew
+
+			// 生成新的台账Case
+			newLedgerCase, err := i.xmlUtil.TypeLedgerModel(&smalltypeOld)
+			if err != nil {
+				return false, errors.WithCode(code.ErrBusinessCode, "生成新台账失败")
+			}
+			equipmentNew.LedgerCase = &newLedgerCase
+		} else {
+			log.Info("设备未查询到台账模板=>" + equipmentOld.Mrid + ", 设备名称: " + equipmentOld.Name)
+		}
+	} else {
+		log.Info("无需更新新台账模板=>" + equipmentOld.Mrid + ", 设备名称: " + equipmentOld.Name)
+	}
+	if equipmentNew.Name == "" {
+		equipmentNew.Name = equipmentOld.Name
+	}
+	if equipmentNew.StationMrid == "" {
+		equipmentNew.StationMrid = equipmentOld.StationMrid
+	}
+	result, _ := i.srv.Store().EquipmentRepository().UpdateEquipment(c, &equipmentNew)
+	i.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, equipmentNew.Mrid, scada_api.EDIT.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	if addPointFlag {
+		go func() {
+			addEquipmentAndCase := equipment.AddEquipmentAndCase{
+				AddPointFlag:              &addPointFlag,
+				BaseEquipmentSmalltypeDto: smalltypeDto,
+				Equipment:                 equipmentNew,
+			}
+			autoAddPoint, _ := i.srv.EquipmentService().AutoAddAcqScadaSync(c, addEquipmentAndCase)
+			if !autoAddPoint {
+				log.Info("自动添加设备点表失败=>" + equipmentNew.Mrid)
+			}
+		}()
+	}
+	return result, nil
+}
+
+func (i iotLedgerService) EdgeEquipmentsByMrid(c *gin.Context, mrid string) (iot_api.IotEquipmentVO, error) {
+	var iotEquipmentVO iot_api.IotEquipmentVO
+	err := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
+		Select(`
+			equipment.mrid,equipment.name,equipment.region_mrid,equipment.subregion_mrid,equipment.feeder_mrid,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,
+			equipment.normally_service_flag,equipment."model",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
+			equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.cabinet_mrid,
+			equipment.profession_type,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,
+			equipment.area_mrid,equipment.equipment_smalltype,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,
+			equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,
+			equipment.operation_time,equipment.down_time,equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,
+			equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id,
+			equipment_parent.name as parent_name,
+			et.name as equipment_type_description,
+			station.name AS station_name,
+			feeder.name AS feeder_name,
+			baseRadioArea.name AS radio_area_name,
+			est.alias_name as equipment_small_type_alias_name,
+			est.name as equipment_small_type_description`).
+		Joins("LEFT JOIN t_base_equipment AS equipment_parent ON equipment.parent_mrid = equipment_parent.mrid").
+		Joins("LEFT JOIN t_base_equipment_type et ON equipment.equipment_type = et.id").
+		Joins("LEFT JOIN t_base_equipment_smalltype est ON equipment.equipment_smalltype = est.id").
+		Joins("LEFT JOIN t_base_station AS station ON equipment.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_feeder AS feeder ON equipment.feeder_mrid = feeder.mrid").
+		Joins("LEFT JOIN t_base_radio_area AS baseRadioArea ON equipment.radio_area_mrid = baseRadioArea.mrid").
+		Where("equipment.mrid = ?", mrid).
+		First(&iotEquipmentVO).Error
+
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return iotEquipmentVO, errors.New("未找到对应的边缘设备")
+		}
+	}
+	// 从Redis获取设备在线状态
+	deviceActiveKey := "iot_api:device:active:" + iotEquipmentVO.Mrid
+	deviceActiveStatus, err := i.redisCli.Client.Get(c, deviceActiveKey).Result()
+	if err == nil {
+		if deviceActiveStatus == "1" {
+			iotEquipmentVO.Active = func() *bool { b := true; return &b }()
+			iotEquipmentVO.ActiveDescription = "在线"
+		} else {
+			iotEquipmentVO.Active = func() *bool { b := false; return &b }()
+			iotEquipmentVO.ActiveDescription = "离线"
+		}
+	} else {
+		// Redis中没有该设备的状态，默认为离线
+		iotEquipmentVO.Active = func() *bool { b := false; return &b }()
+		iotEquipmentVO.ActiveDescription = "离线"
+	}
+	return iotEquipmentVO, nil
+}
+
+func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) (*iot_api.IotEquipmentInfoVO, error) {
+	equipmentTypes, _ := i.srv.EquipmentTypeService().GetEquipmentTypeIds(c, 2)
+	var equipmentTypeIds []int32
+	for _, equipmentType := range equipmentTypes {
+		equipmentTypeIds = append(equipmentTypeIds, equipmentType.ID)
+	}
+	var iotEquipmentInfoVO *iot_api.IotEquipmentInfoVO
+	var iotEquipmentInfos []iot_api.IotEquipmentInfo
+	// 构建查询
+	query := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
+		Select(`
+			equipment.mrid,equipment.name,equipment.region_mrid,equipment.subregion_mrid,equipment.feeder_mrid,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,
+			equipment.normally_service_flag,equipment."model",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
+			equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.cabinet_mrid,
+			equipment.profession_type,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,
+			equipment.area_mrid,equipment.equipment_smalltype,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,
+			equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,
+			equipment.operation_time,equipment.down_time,equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,
+			equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id,
+			equipment_parent.name as parent_name,
+			est.alias_name as equipment_smallType_aliasName,
+			et.name as equipment_type_description,
+			est.name as equipment_small_type_description`).
+		Joins("LEFT JOIN t_base_equipment AS equipment_parent ON equipment.parent_mrid = equipment_parent.mrid").
+		Joins("LEFT JOIN t_base_equipment_type et ON equipment.equipment_type = et.id").
+		Joins("LEFT JOIN t_base_equipment_smalltype est ON equipment.equipment_smalltype = est.id").
+		Order("equipment.mrid DESC")
+	// 根据DTO条件添加WHERE子句
+	if len(equipmentTypeIds) > 0 {
+		query = query.Where("equipment.equipment_type IN ?", equipmentTypeIds)
+	}
+
+	if dto.StationMrid != "" {
+		query = query.Where("equipment.station_mrid = ?", dto.StationMrid)
+	}
+
+	if dto.SubregionMrid != "" {
+		query = query.Where("equipment.subregion_mrid = ?", dto.SubregionMrid)
+	}
+
+	if dto.RadioAreaMrid != "" {
+		query = query.Where("equipment.radio_area_mrid = ?", dto.RadioAreaMrid)
+	}
+
+	if dto.FeederMrid != "" {
+		query = query.Where("equipment.feeder_mrid = ?", dto.FeederMrid)
+	}
+
+	if dto.EquipmentType != nil {
+		query = query.Where("equipment.equipment_type = ?", *dto.EquipmentType)
+	}
+
+	if dto.EquipmentSubType != nil {
+		query = query.Where("equipment.equipment_smalltype = ?", *dto.EquipmentSubType)
+	}
+
+	if dto.Keyword != "" {
+		keyword := "%" + dto.Keyword + "%"
+		query = query.Where("equipment.name LIKE ? ", keyword)
+	}
+
+	if dto.DebugState != "" {
+		query = query.Where("equipment.debug_state = ?", dto.DebugState)
+	}
+
+	if dto.SnId != "" {
+		query = query.Where("equipment.sn_id = ?", dto.SnId)
+	}
+
+	// 执行查询
+	err := query.Find(&iotEquipmentInfos).Error
+	if err != nil {
+		return &iot_api.IotEquipmentInfoVO{}, err
+	}
+	if len(iotEquipmentInfos) == 0 {
+		return &iot_api.IotEquipmentInfoVO{}, errors.WithCode(code.ErrBusinessCode, "No data found")
+	}
+	var keys []string
+	var timeKeys []string
+	for _, iotEquipmentInfo := range iotEquipmentInfos {
+		keys = append(keys, iot_device+iotEquipmentInfo.Mrid)
+		timeKeys = append(timeKeys, iot_device_time+iotEquipmentInfo.Mrid)
+	}
+	valueMap, _ := utils.PipGetData2Map(c, i.redisCli.Client, keys)
+	timeValueMap, _ := utils.HPipGetData2Map(c, i.redisCli.Client, timeKeys)
+	// 根据在线状态对设备进行分类
+	var activeIotEquipmentInfos []iot_api.IotEquipmentInfo
+	var inactiveIotEquipmentInfos []iot_api.IotEquipmentInfo
+
+	for i := range iotEquipmentInfos {
+		// 检查设备在线状态
+		deviceKey := "iot_api:device:active:" + iotEquipmentInfos[i].Mrid
+		if val, exists := valueMap[deviceKey]; exists {
+			if val == "1" {
+				// 在线
+				iotEquipmentInfos[i].Active = func() *bool { b := true; return &b }()
+				iotEquipmentInfos[i].ActiveDescription = "在线"
+				activeIotEquipmentInfos = append(activeIotEquipmentInfos, iotEquipmentInfos[i])
+			} else {
+				// 离线
+				iotEquipmentInfos[i].ActiveDescription = "离线"
+				inactiveIotEquipmentInfos = append(inactiveIotEquipmentInfos, iotEquipmentInfos[i])
+			}
+		} else {
+			// 离线
+			iotEquipmentInfos[i].ActiveDescription = "离线"
+			inactiveIotEquipmentInfos = append(inactiveIotEquipmentInfos, iotEquipmentInfos[i])
+		}
+
+		// 设置最后活跃时间
+		timeKey := "iot_api:device:last_active_time:" + iotEquipmentInfos[i].Mrid
+		if timeMap, exists := timeValueMap[timeKey]; exists {
+			if lastActiveTime, hasTime := timeMap["lastActivityTime"]; hasTime {
+				iotEquipmentInfos[i].LastActiveTime = lastActiveTime
+			}
+		}
+	}
+
+	// 组装分页数据
+	totalCount := len(iotEquipmentInfos)
+	iotEquipmentInfoVO.TotalCount = int64(totalCount)
+
+	// 根据激活状态筛选设备
+	if dto.Active != nil {
+		if *dto.Active == 1 {
+			iotEquipmentInfos = activeIotEquipmentInfos
+		} else if *dto.Active == 0 {
+			iotEquipmentInfos = inactiveIotEquipmentInfos
+		}
+	}
+
+	// 计算分页起始索引
+	pageNumber := int64(1)
+	pageSize := int64(10)
+	if dto.PageNumber != nil && *dto.PageNumber > 0 {
+		pageNumber = *dto.PageNumber
+	}
+	if dto.PageSize != nil && *dto.PageSize > 0 {
+		pageSize = *dto.PageSize
+	}
+
+	startIndex := (pageNumber - 1) * pageSize
+	endIndex := startIndex + pageSize
+
+	if startIndex > int64(len(iotEquipmentInfos)) {
+		startIndex = int64(len(iotEquipmentInfos))
+	}
+	if endIndex > int64(len(iotEquipmentInfos)) {
+		endIndex = int64(len(iotEquipmentInfos))
+	}
+
+	if startIndex < endIndex {
+		iotEquipmentInfos = iotEquipmentInfos[startIndex:endIndex]
+	} else {
+		iotEquipmentInfos = []iot_api.IotEquipmentInfo{}
+	}
+	iotEquipmentInfoVO.IotEquipmentInfo = iotEquipmentInfos
+	return iotEquipmentInfoVO, nil
 }

@@ -1,25 +1,217 @@
 package controller
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
+	"git.utapp.cn/das-go/internal/das-config-server/api/iot_api"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/response"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
+	"strings"
 )
 
 func InstallIotLedgerRouter(router *gin.Engine) {
 	g := router.Group("/iot/ledger/")
 	iotLedgerCtrl := newIotLedgerController(service.NewService().IotLedgerService())
-	g.POST("/add", iotLedgerCtrl.Add)
+	g.GET("/listEdgeEquipmentsByFilter", iotLedgerCtrl.ListEdgeEquipmentsByFilter)
+	g.GET("/edgeEquipmentsByMrid", iotLedgerCtrl.EdgeEquipmentsByMrid)
+	g.POST("/updateEquipmentInfo", iotLedgerCtrl.UpdateEquipmentInfo)
+	g.GET("/putEquipmentIntoOperation", iotLedgerCtrl.PutEquipmentIntoOperation)
+	g.GET("/getEdgeEquipmentConfig", iotLedgerCtrl.GetEdgeEquipmentConfig)
+	g.GET("/terminalAccountExportExcel", iotLedgerCtrl.TerminalAccountExportExcel)
+	g.GET("/batchDeleteEdgeEquipments", iotLedgerCtrl.BatchDeleteEdgeEquipments)
 }
 
 type IotLedgerController struct {
 	iotLedgerService srv_interface.IotLedgerService
 }
 
-func (c IotLedgerController) Add(context *gin.Context) {
-
-}
-
 func newIotLedgerController(srv srv_interface.IotLedgerService) *IotLedgerController {
 	return &IotLedgerController{iotLedgerService: srv}
+}
+
+// ListEdgeEquipmentsByFilter godoc
+// @Summary 通过二次设备获取其下挂载的边设备
+// @Description 通过二次设备获取其下挂载的边设备
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        iot_api.ListEdgeEquipmentFilterDTO body iot_api.ListEdgeEquipmentFilterDTO true "查询条件"
+// @Success      200 {object}
+// @Router       /iot/ledger/updateEquipmentOperationStatus [get]
+
+func (c IotLedgerController) ListEdgeEquipmentsByFilter(context *gin.Context) {
+	var listEdgeEquipmentFilterDTO iot_api.ListEdgeEquipmentFilterDTO
+	if err := context.ShouldBindQuery(&listEdgeEquipmentFilterDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.iotLedgerService.ListEdgeEquipmentsByFilter(context, listEdgeEquipmentFilterDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// EdgeEquipmentsByMrid godoc
+// @Summary 通过二次设备ID获取其下挂载的边设备
+// @Description 通过二次设备ID获取其下挂载的边设备
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        mrid query string true "二次设备ID"
+// @Success      200 {object}
+// @Router       /iot/ledger/edgeEquipmentsByMrid [get]
+func (c IotLedgerController) EdgeEquipmentsByMrid(context *gin.Context) {
+	mrid := context.Query("mrid")
+	result, err := c.iotLedgerService.EdgeEquipmentsByMrid(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// UpdateEquipmentInfo godoc
+// @Summary 更新设备信息
+// @Description 更新设备信息
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        equipment.UpdateEquipmentDTO body equipment.UpdateEquipmentDTO true "设备信息"
+// @Success      200 {object}
+// @Router       /iot/ledger/updateEquipmentInfo [get]
+func (c IotLedgerController) UpdateEquipmentInfo(context *gin.Context) {
+	var updateEquipmentInfoDTO equipment.UpdateEquipmentDTO
+	if err := context.ShouldBindBodyWithJSON(&updateEquipmentInfoDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.iotLedgerService.UpdateEquipmentInfo(context, updateEquipmentInfoDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// PutEquipmentIntoOperation godoc
+// @Summary 设备手动投运
+// @Description 设备手动投运
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        mrid query string true "设备ID"
+// @Success      200 {object}
+// @Router       /iot/ledger/putEquipmentIntoOperation [get]
+func (c IotLedgerController) PutEquipmentIntoOperation(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid is empty"), nil)
+		return
+	}
+	result, err := c.iotLedgerService.PutEquipmentIntoOperation(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// GetEdgeEquipmentConfig godoc
+// @Summary 设备二维码信息获取
+// @Description 设备二维码信息获取
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        mrid query string true "设备ID"
+// @Success      200 {object}
+// @Router       /iot/ledger/getEdgeEquipmentConfig [get]
+func (c IotLedgerController) GetEdgeEquipmentConfig(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid is empty"), nil)
+		return
+	}
+	result, err := c.iotLedgerService.GetEdgeEquipmentConfig(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// TerminalAccountExportExcel godoc
+// @Summary 终端台账导出
+// @Description 终端台账导出
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        iot_api.ListEdgeEquipmentFilterDTO body iot_api.ListEdgeEquipmentFilterDTO true "查询条件"
+// @Success      200 {object}
+// @Router       /iot/ledger/terminalAccountExportExcel [get]
+func (c IotLedgerController) TerminalAccountExportExcel(context *gin.Context) {
+	var listEdgeEquipmentFilterDTO iot_api.ListEdgeEquipmentFilterDTO
+	if err := context.ShouldBindQuery(&listEdgeEquipmentFilterDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.iotLedgerService.TerminalAccountExportExcel(context, listEdgeEquipmentFilterDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	log.Infof("导出终端数据%d条", len(result))
+	// 配置 Excel
+	config := &utils.ExcelConfig{
+		SheetName:  "终端数据",
+		AutoFilter: true,
+		FreezePane: "A2",
+		Headers: []utils.ExcelHeader{
+			{Field: "Mrid", Title: "唯一标识", Width: 25},
+			{Field: "Name", Title: "设备名称", Width: 20},
+			{Field: "EquipmentTypeDescription", Title: "设备大类", Width: 20},
+			{Field: "EquipmentSmallTypeDescription", Title: "设备小类", Width: 20},
+			{Field: "SnId", Title: "设备sn", Width: 20},
+			{Field: "ActiveDescription", Title: "在离线状态", Width: 20},
+		},
+	}
+
+	// 导出
+	fileName := "台账导出.xlsx"
+	excelUtil := utils.NewExcelUtil(config)
+	if err := excelUtil.Export(context, result, fileName); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, true)
+}
+
+// BatchDeleteEdgeEquipments godoc
+// @Summary 批量删除边设备
+// @Description 批量删除边设备
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        mrids query string true "设备ID列表"
+// @Success      200 {object}
+// @Router       /iot/ledger/batchDeleteEdgeEquipments [get]
+func (c IotLedgerController) BatchDeleteEdgeEquipments(context *gin.Context) {
+	mrids := context.Query("mrids")
+	if mrids == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrids is empty"), nil)
+		return
+	}
+	mridsList := strings.Split(mrids, ",")
+	result, err := c.iotLedgerService.BatchDeleteEdgeEquipments(context, mridsList)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
 }

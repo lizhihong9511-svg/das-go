@@ -60,6 +60,12 @@ const (
 	PREFIX = "PREFIX"
 )
 
+func (s *equipmentService) UpdateEquipmentOperationStatus(c *gin.Context, list []string, status string) (bool, error) {
+	operationTime := time.Now().UnixMilli()
+	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid IN ?", list).Update("operation_status", status).Update("operation_time", operationTime)
+	return true, nil
+}
+
 func (s *equipmentService) ListLedgerCaseByEquipmentMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error) {
 	equipmentEntity, _ := s.repo.GetById(c, mrid)
 	var baseEquipmentSmalltypeDto equipment.BaseEquipmentSmalltypeDTO

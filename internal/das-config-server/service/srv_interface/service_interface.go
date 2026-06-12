@@ -2,6 +2,7 @@ package srv_interface
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/api/iot_api"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
@@ -228,6 +229,7 @@ type EquipmentService interface {
 	QueryEquipmentRatedCurrent(c *gin.Context, equipmentIdList []string) ([]equipment.EquipmentRatedCurrent, error)
 	ImportPowerTransformerAssetFile(c *gin.Context, assets []equipment.PowerTransformerAsset) (bool, error)
 	ListLedgerCaseByEquipmentMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error)
+	UpdateEquipmentOperationStatus(c *gin.Context, list []string, status string) (bool, error)
 }
 
 type QueryEquipmentService interface {
@@ -308,6 +310,13 @@ type FeederService interface {
 }
 
 type IotLedgerService interface {
+	ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) (*iot_api.IotEquipmentInfoVO, error)
+	EdgeEquipmentsByMrid(c *gin.Context, mrid string) (iot_api.IotEquipmentVO, error)
+	UpdateEquipmentInfo(c *gin.Context, dto equipment.UpdateEquipmentDTO) (bool, error)
+	PutEquipmentIntoOperation(c *gin.Context, mrid string) (bool, error)
+	GetEdgeEquipmentConfig(c *gin.Context, mrid string) (iot_api.IotEquipmentConfigVO, error)
+	TerminalAccountExportExcel(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) ([]*iot_api.IotEquipmentVO, error)
+	BatchDeleteEdgeEquipments(c *gin.Context, list []string) (bool, error)
 }
 
 // GraphConfigService 图形配置服务接口

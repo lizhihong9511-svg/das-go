@@ -21,10 +21,10 @@ func newSysTableConfigController(srv srv_interface.SysTableConfigService) *sysTa
 }
 
 func InstallSysTableConfigRouter(router *gin.Engine) {
-	g := router.Group("/config/sys/setting")
+	g := router.Group("/config/sys/sysTable")
 	sysTableConfigCtrl := newSysTableConfigController(service.NewService().SysTableConfigService())
 	g.POST("release", sysTableConfigCtrl.Release)
-	g.PATCH("page", sysTableConfigCtrl.Page)
+	g.GET("page", sysTableConfigCtrl.Page)
 	g.POST("assignRelease", sysTableConfigCtrl.AssignRelease)
 }
 

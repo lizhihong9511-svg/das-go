@@ -19,7 +19,7 @@ const (
 	EQUIPMENT_GDC = "GroundDisconnector"
 	EQUIPMENT_PT  = "PowerTransformer"
 
-	FA_TERMINAL_ACTIVE = "iot:device:active:"
+	FA_TERMINAL_ACTIVE = "iot_api:device:active:"
 
 	FA_RECORD           = "t_fa_recd:"
 	FA_RECORD_LIST      = "t_fa_recd:list"

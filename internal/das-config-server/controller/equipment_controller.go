@@ -15,6 +15,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -58,6 +59,7 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.GET("/queryMainPTF", equipmentCtrl.QueryMainPTF)
 	g.POST("/queryEquipmentRatedCurrent", equipmentCtrl.QueryEquipmentRatedCurrent)
 	g.GET("/listLedgerCaseByEquipmentMrid", equipmentCtrl.ListLedgerCaseByEquipmentMrid)
+	g.GET("/updateEquipmentOperationStatus", equipmentCtrl.UpdateEquipmentOperationStatus)
 }
 
 type EquipmentController struct {
@@ -76,7 +78,7 @@ func newEquipmentController(srv srv_interface.EquipmentService) *EquipmentContro
 // @Produce      json
 // @Param        request body tbaseequipment.TBaseEquipment true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/add [post]
+// @Router       /config/base/equipment/add [post]
 func (ctrl *EquipmentController) Add(context *gin.Context) {
 	var equipmentEntity tbaseequipment.TBaseEquipment
 	if err := context.ShouldBindBodyWithJSON(&equipmentEntity); err != nil {
@@ -99,7 +101,7 @@ func (ctrl *EquipmentController) Add(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.BaseEquipmentCaseDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/addAndUpdateCase [post]
+// @Router       /config/base	/equipment/addAndUpdateCase [post]
 func (ctrl *EquipmentController) AddAndUpdateCase(context *gin.Context) {
 	var baseEquipmentCaseDto equipment.BaseEquipmentCaseDTO
 	if err := context.ShouldBindBodyWithJSON(&baseEquipmentCaseDto); err != nil {
@@ -114,6 +116,15 @@ func (ctrl *EquipmentController) AddAndUpdateCase(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// UpdateEquipment godoc
+// @Summary      更新设备
+// @Description  更新设备
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @Param        request body tbaseequipment.TBaseEquipment true "设备信息"
+// @Success      200 {object}
+// @Router       /config/base/equipment/updateEquipment [post]
 func (ctrl *EquipmentController) UpdateEquipment(c *gin.Context) {
 	var equipmentEntity tbaseequipment.TBaseEquipment
 	if err := c.ShouldBindJSON(&equipmentEntity); err != nil {
@@ -180,7 +191,7 @@ func (ctrl *EquipmentController) AddEquipmentAndCase(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.AddEquipmentRpcDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/addEquipmentAndCaseCipherRPC [post]
+// @Router       /config/base/equipment/addEquipmentAndCaseCipherRPC [post]
 func (ctrl *EquipmentController) AddEquipmentAndCaseCipherRPC(context *gin.Context) {
 	var addEquipmentRpcDTO equipment.AddEquipmentRpcDTO
 	if err := context.ShouldBindBodyWithJSON(&addEquipmentRpcDTO); err != nil {
@@ -250,7 +261,7 @@ func (ctrl *EquipmentController) ListCaseByMrid(context *gin.Context) {
 // @param       name query    string  true  "设备名称"
 // @param       returnMaxCount query    string  true  "返回最大数量"
 // @Success      200 {object}
-// @Router       /equipment/getSimpleList [get]
+// @Router       /config/base/equipment/getSimpleList [get]
 func (ctrl *EquipmentController) GetSimpleList(context *gin.Context) {
 	subRegionMrid := context.Query("subRegionMrid")
 	name := context.Query("name")
@@ -272,7 +283,7 @@ func (ctrl *EquipmentController) GetSimpleList(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.EquipmentSimpleQueryDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/getSimpleListByFileds [get]
+// @Router       /config/base/equipment/getSimpleListByFileds [get]
 func (ctrl *EquipmentController) GetSimpleListByFileds(context *gin.Context) {
 	var equipmentSimpleQueryDTO equipment.EquipmentSimpleQueryDTO
 	if err := context.ShouldBindQuery(&equipmentSimpleQueryDTO); err != nil {
@@ -295,7 +306,7 @@ func (ctrl *EquipmentController) GetSimpleListByFileds(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.UpdataEquipmentAndCase true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/updateEquipmentAndCase [post]
+// @Router       /config/base/equipment/updateEquipmentAndCase [post]
 func (ctrl *EquipmentController) UpdateEquipmentAndCase(context *gin.Context) {
 	var updataEquipmentAndCase equipment.UpdataEquipmentAndCase
 	if err := context.ShouldBindBodyWithJSON(&updataEquipmentAndCase); err != nil {
@@ -318,7 +329,7 @@ func (ctrl *EquipmentController) UpdateEquipmentAndCase(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.UpdateEquipmentDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/updateEquipmentRPC [post]
+// @Router       /config/base/equipment/updateEquipmentRPC [post]
 func (ctrl *EquipmentController) UpdateEquipmentRPC(context *gin.Context) {
 	var UpdateEquipmentDTO equipment.UpdateEquipmentDTO
 	if err := context.ShouldBindBodyWithJSON(&UpdateEquipmentDTO); err != nil {
@@ -341,7 +352,7 @@ func (ctrl *EquipmentController) UpdateEquipmentRPC(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.UpdateEquipmentAndStationDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/batchUpdate [post]
+// @Router       /config/base/equipment/batchUpdate [post]
 func (ctrl *EquipmentController) BatchUpdate(context *gin.Context) {
 	var equipmentAndUpdateStation equipment.UpdateEquipmentAndStationDTO
 	if err := context.ShouldBindBodyWithJSON(&equipmentAndUpdateStation); err != nil {
@@ -364,7 +375,7 @@ func (ctrl *EquipmentController) BatchUpdate(context *gin.Context) {
 // @Produce      json
 // @param       mrid query    string  true  "id"
 // @Success      200 {object}
-// @Router       /equipment/delete [delete]
+// @Router       /config/base/equipment/delete [delete]
 func (ctrl *EquipmentController) Delete(context *gin.Context) {
 	mrid := context.Query("id")
 	if mrid == "" {
@@ -387,7 +398,7 @@ func (ctrl *EquipmentController) Delete(context *gin.Context) {
 // @Produce      json
 // @Param        request body api.BatchDeleteMridsDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/batchDelete [post]
+// @Router       /config/base/equipment/batchDelete [post]
 func (ctrl *EquipmentController) BatchDelete(context *gin.Context) {
 	var batchDeleteMridsDTO api.BatchDeleteMridsDTO
 	if err := context.ShouldBindBodyWithJSON(&batchDeleteMridsDTO); err != nil {
@@ -414,7 +425,7 @@ func (ctrl *EquipmentController) BatchDelete(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.EquipmentQueryOneDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/list [get]
+// @Router       /config/base/equipment/list [get]
 func (ctrl *EquipmentController) List(context *gin.Context) {
 	var equipmentQueryOneDTO equipment.EquipmentQueryOneDTO
 	if err := context.ShouldBindQuery(&equipmentQueryOneDTO); err != nil {
@@ -437,7 +448,7 @@ func (ctrl *EquipmentController) List(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.EquipmentQueryOneDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/list [get]
+// @Router       /config/base/equipment/list [get]
 func (ctrl *EquipmentController) ListNotModel(context *gin.Context) {
 	var equipmentQueryOneDTO equipment.EquipmentQueryOneDTO
 	if err := context.ShouldBindQuery(&equipmentQueryOneDTO); err != nil {
@@ -460,7 +471,7 @@ func (ctrl *EquipmentController) ListNotModel(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.EquipmentQueryNewDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/pageOneNew [get]
+// @Router       /config/base/equipment/pageOneNew [get]
 func (ctrl *EquipmentController) PageOneNew(context *gin.Context) {
 	var equipmentQueryDTO equipment.EquipmentQueryNewDTO
 	if err := context.ShouldBindQuery(&equipmentQueryDTO); err != nil {
@@ -483,7 +494,7 @@ func (ctrl *EquipmentController) PageOneNew(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.EquipmentQueryNewDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/pageSecondNew [get]
+// @Router       /config/base/equipment/pageSecondNew [get]
 func (ctrl *EquipmentController) PageSecondNew(context *gin.Context) {
 	var equipmentQueryDTO equipment.EquipmentQueryNewDTO
 	if err := context.ShouldBindQuery(&equipmentQueryDTO); err != nil {
@@ -506,7 +517,7 @@ func (ctrl *EquipmentController) PageSecondNew(context *gin.Context) {
 // @Produce      json
 // @param       mrid query    string  true  "mrid"
 // @Success      200 {object}
-// @Router       /equipment/clone [get]
+// @Router       /config/base/equipment/clone [get]
 func (ctrl *EquipmentController) Clone(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
@@ -552,7 +563,7 @@ func (ctrl *EquipmentController) ListVo(context *gin.Context) {
 // @Produce      json
 // @Param        request body equipment.EquipmentQueryDTO true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/listByMridList [post]
+// @Router       /config/base/equipment/listByMridList [post]
 func (ctrl *EquipmentController) ListByMridList(context *gin.Context) {
 	var dto equipment.EquipmentQueryDTO
 	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
@@ -575,7 +586,7 @@ func (ctrl *EquipmentController) ListByMridList(context *gin.Context) {
 // @Produce      json
 // @Param        request body []string true "设备信息"
 // @Success      200 {object}
-// @Router       /equipment/listEquipmentByMrids [post]
+// @Router       /config/base/equipment/listEquipmentByMrids [post]
 func (ctrl *EquipmentController) ListEquipmentByMrids(context *gin.Context) {
 	var equipmentMirdSet []string
 	if err := context.ShouldBindBodyWithJSON(&equipmentMirdSet); err != nil {
@@ -590,6 +601,15 @@ func (ctrl *EquipmentController) ListEquipmentByMrids(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// ImportEquipment godoc
+// @Summary      导入设备
+// @Description  导入设备
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param       importEquipmentDto body    equipment.ImportEquipmentDTO  true  "导入设备DTO"
+// @Success      200 {object}
+// @Router       /config/base/equipment/importEquipment [post]
 func (ctrl *EquipmentController) ImportEquipment(context *gin.Context) {
 	var importEquipmentDto equipment.ImportEquipmentDTO
 	if err := context.ShouldBindBodyWithJSON(&importEquipmentDto); err != nil {
@@ -604,6 +624,15 @@ func (ctrl *EquipmentController) ImportEquipment(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// ListCaseByEquipmentTypeId godoc
+// @Summary      获取设备台账列表
+// @Description  获取设备台账列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param       mrid query    string  true  "设备类型MRID"
+// @Success      200 {object}
+// @Router       /config/base/equipment/listCaseByEquipmentTypeId [get]
 func (ctrl *EquipmentController) ListCaseByEquipmentTypeId(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
@@ -627,7 +656,7 @@ func (ctrl *EquipmentController) ListCaseByEquipmentTypeId(context *gin.Context)
 // @param       stationMrid query    string  true  "厂站MRID"
 // @param       mrid query    string  true  "父设备MRID"
 // @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
-// @Router       /equipment/getChildren [get]
+// @Router       /config/base/equipment/getChildren [get]
 func (ctrl *EquipmentController) GetChildren(c *gin.Context) {
 	stationMrid := c.Query("stationMrid")
 	mrid := c.Query("mrid")
@@ -655,7 +684,7 @@ func (ctrl *EquipmentController) GetChildren(c *gin.Context) {
 // @param       fileName query    string  false  "文件名"
 // @param       fileType query    string  false  "文件类型"
 // @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
-// @Router       /equipment/excelExportOne [get]
+// @Router       /config/base/equipment/excelExportOne [get]
 
 func (ctrl *EquipmentController) ExcelExportOne(context *gin.Context) {
 	stationMrid := context.Query("stationMrid")
@@ -761,7 +790,7 @@ func (ctrl *EquipmentController) ExcelExportOne(context *gin.Context) {
 // @param       fileName query    string  false  "文件名"
 // @param       fileType query    string  false  "文件类型"
 // @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
-// @Router       /equipment/excelExportSecond [get]
+// @Router       /config/base/equipment/excelExportSecond [get]
 func (ctrl *EquipmentController) ExcelExportSecond(context *gin.Context) {
 	stationMrid := context.Query("stationMrid")
 	fileName := context.Query("fileName")
@@ -864,7 +893,7 @@ func (ctrl *EquipmentController) ExcelExportSecond(context *gin.Context) {
 // @Produce      json
 // @param        feeders body    []string  true  "馈线MRID列表"
 // @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
-// @Router       /equipment/getBreakerByFeeders [post]
+// @Router       /config/base/equipment/getBreakerByFeeders [post]
 func (ctrl *EquipmentController) GetBreakerByFeeders(context *gin.Context) {
 	var feeders []string
 	if err := context.ShouldBind(&feeders); err != nil {
@@ -887,7 +916,7 @@ func (ctrl *EquipmentController) GetBreakerByFeeders(context *gin.Context) {
 // @Produce      json
 // @param        types query    []string  true  "设备类型列表"
 // @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
-// @Router       /equipment/getListByTypes [get]
+// @Router       /config/base/equipment/getListByTypes [get]
 func (ctrl *EquipmentController) GetListByTypes(context *gin.Context) {
 	var getListDTO equipment.GetListByTypesDTO
 	if err := context.ShouldBindQuery(&getListDTO); err != nil {
@@ -910,7 +939,7 @@ func (ctrl *EquipmentController) GetListByTypes(context *gin.Context) {
 // @Produce      json
 // @param        batchUpdateDTO body    tbaseequipment.BatchUpdateLedgerCaseDTO  true  "批量更新设备台账模板变化标识DTO"
 // @Success      200 {object} core.Response{data=bool} "更新结果"
-// @Router       /equipment/batchUpdateEquipmentLedgerCase [post]
+// @Router       /config/base/equipment/batchUpdateEquipmentLedgerCase [post]
 func (ctrl *EquipmentController) BatchUpdateEquipmentLedgerCase(context *gin.Context) {
 	var batchUpdateDTO equipment.BatchUpdateLedgerCaseDTO
 	if err := context.ShouldBindBodyWithJSON(&batchUpdateDTO); err != nil {
@@ -933,7 +962,7 @@ func (ctrl *EquipmentController) BatchUpdateEquipmentLedgerCase(context *gin.Con
 // @Produce      json
 // @param        queryBoundEquipmentListDTO query    tbaseequipment.QueryBoundEquipmentListDTO  true  "查询已绑定的设备列表DTO"
 // @Success      200 {object}
-// @Router       /equipment/queryBoundEquipmentList [get]
+// @Router       /config/base/equipment/queryBoundEquipmentList [get]
 func (ctrl *EquipmentController) QueryBoundEquipmentList(context *gin.Context) {
 	var queryBoundEquipmentListDTO equipment.QueryBoundEquipmentListDTO
 	if err := context.ShouldBindQuery(&queryBoundEquipmentListDTO); err != nil {
@@ -956,7 +985,7 @@ func (ctrl *EquipmentController) QueryBoundEquipmentList(context *gin.Context) {
 // @Produce      json
 // @param        queryDTO query    tbaseequipment.ListByBaysDTO  true  "查询设备列表DTO"
 // @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipment} "查询成功"
-// @Router       /equipment/listByBays [get]
+// @Router       /config/base/equipment/listByBays [get]
 func (ctrl *EquipmentController) ListByBays(context *gin.Context) {
 	var queryDTO equipment.ListByBaysDTO
 	if err := context.ShouldBindQuery(&queryDTO); err != nil {
@@ -998,7 +1027,7 @@ func (ctrl *EquipmentController) QueryMainPTF(context *gin.Context) {
 // @Produce      json
 // @Param        request body []string true "设备ID列表"
 // @Success      200 {object} core.Response{data=[]equipment.EquipmentRatedCurrent} "查询成功"
-// @Router       /equipment/queryEquipmentRatedCurrent [post]
+// @Router       /config/base/equipment/queryEquipmentRatedCurrent [post]
 func (ctrl *EquipmentController) QueryEquipmentRatedCurrent(context *gin.Context) {
 	var equipmentIdList []string
 	if err := context.ShouldBindBodyWithJSON(&equipmentIdList); err != nil {
@@ -1025,7 +1054,7 @@ func (ctrl *EquipmentController) QueryEquipmentRatedCurrent(context *gin.Context
 // @Produce      json
 // @param        mrid query    string  true  "设备Mrid"
 // @Success      200 {object} core.Response{data=[]tbaseequipment.TBaseEquipmentLedgerCase} "查询成功"
-// @Router       /equipment/listLedgerCaseByEquipmentMrid [get]
+// @Router       /config/base/equipment/updateEquipmentOperationStatus [get]
 func (ctrl *EquipmentController) ListLedgerCaseByEquipmentMrid(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
@@ -1039,4 +1068,20 @@ func (ctrl *EquipmentController) ListLedgerCaseByEquipmentMrid(context *gin.Cont
 	}
 	response.WriteYfkResponse(context, nil, list)
 
+}
+
+func (ctrl *EquipmentController) UpdateEquipmentOperationStatus(context *gin.Context) {
+	mrids := context.Query("mrids")
+	operationStatus := context.Query("operationStatus")
+	if mrids == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrids不能为空"), nil)
+		return
+	}
+	idList := strings.Split(mrids, ",")
+	res, err := ctrl.equipmentService.UpdateEquipmentOperationStatus(context, idList, operationStatus)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
 }

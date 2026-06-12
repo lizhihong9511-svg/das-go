@@ -333,7 +333,7 @@ func (s *faultRecoveryStepService) conBeforeBranchFaultSingle(ctx context.Contex
 		boolResult = false
 	}
 
-	// 3. 校验终端是否在线（Redis Key: iot:device:active:{parentId}）
+	// 3. 校验终端是否在线（Redis Key: iot_api:device:active:{parentId}）
 	redisClientDB1 := s.redisClientDB1
 	termMrid := constant.FA_TERMINAL_ACTIVE + parentMrid
 	exists, err := redisClientDB1.Exists(ctx, termMrid).Result()
