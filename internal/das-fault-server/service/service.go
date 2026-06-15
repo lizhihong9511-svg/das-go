@@ -73,6 +73,7 @@ func (s *Service) FaultProcessRecordService() FaultProcessRecordService {
 		s.faultLineConfigService,
 		s.faultSectionJudgeService,
 		s.faultRecoveryRecordService,
+		s.faLoadTransferService,
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
 		s.topoClient.TopoAnalysisService(),

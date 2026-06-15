@@ -51,6 +51,7 @@ type faultProcessRecordService struct {
 	faultLineConfigService     FaultLineConfigService
 	faultSectionJudgeService   FaultSectionJudgeService
 	faultRecoveryRecordService FaultRecoveryRecordService
+	faLoadTransferService      FaLoadTransferService
 	faultRecoveryRecordRepo    store.FaultRecoveryRecordRepository
 	operationRepo              store.OperationRepository
 	topoService                httpclient.TopoAnalysisService
@@ -64,6 +65,7 @@ func newFaultProcessRecordService(
 	faultLineConfigService FaultLineConfigService,
 	faultSectionJudgeService FaultSectionJudgeService,
 	faultRecoveryRecordService FaultRecoveryRecordService,
+	faLoadTransferService FaLoadTransferService,
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
 	operationRepo store.OperationRepository,
 	topoService httpclient.TopoAnalysisService) (*faultProcessRecordService, error) {
@@ -83,6 +85,7 @@ func newFaultProcessRecordService(
 		faultLineConfigService:     faultLineConfigService,
 		faultSectionJudgeService:   faultSectionJudgeService,
 		faultRecoveryRecordService: faultRecoveryRecordService,
+		faLoadTransferService:      faLoadTransferService,
 		faultRecoveryRecordRepo:    faultRecoveryRecordRepo,
 		operationRepo:              operationRepo,
 		topoService:                topoService,
@@ -399,9 +402,59 @@ func (s *faultProcessRecordService) LoadTransfer(ctx context.Context, faultId st
 	log.Info("执行负荷转供计算", zap.String("faultId", faultId))
 	// 先清除已有方案，重新计算
 	redisClient := s.redisClientDB1
+
+	singleFaultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+
 	schemeKey := fmt.Sprintf("%s:%s", constant.FA_LOAD_TRANSFER_SCHEME, faultId)
 	if err := redisClient.Del(ctx, schemeKey).Err(); err != nil {
 		log.Warn("清除已有转供方案失败", zap.Error(err), zap.String("faultId", faultId))
+	}
+
+	// 删除该故障所有未执行的操作票
+	var operationList []*api.Operation
+	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+	if err != nil {
+		log.Error("查询操作票失败", zap.Error(err), zap.String("faultId", faultId))
+		return err
+	}
+
+	// 2. 过滤出未执行(UN_EXECUTE) 的操作票
+	var unExecuteOperations []*api.Operation
+	for _, op := range operationList {
+		if op != nil && op.OperateResult == enums.OperateResultUnExecute {
+			unExecuteOperations = append(unExecuteOperations, op)
+		}
+	}
+
+	if len(unExecuteOperations) > 0 {
+		var operationIds []string
+		for _, op := range unExecuteOperations {
+			operationIds = append(operationIds, op.OperationID)
+		}
+		err := s.operationRepo.DeleteOperationByIds(ctx, operationIds)
+		if err != nil {
+			log.Error("删除操作票失败", zap.Error(err), zap.String("faultId", faultId))
+		}
+		log.Info("已删除故障的未执行操作票", zap.String("faultId", faultId), zap.Int("count", len(unExecuteOperations)))
+	}
+
+	faLoadTransferDto := &api.FaLoadTransferDTO{
+		NService:        1,
+		NReqKind:        4,
+		FaultId:         faultId,
+		FeederID:        singleFaultRecordTable.FeederID,
+		FeederName:      singleFaultRecordTable.FeederName,
+		StationName:     singleFaultRecordTable.StationName,
+		GraphID:         singleFaultRecordTable.GraphID,
+		TripDevID:       singleFaultRecordTable.TripEquipID,
+		StrDelAreaID:    "",
+		StrTransferList: "",
+		StrDelEquip:     "",
+		IsAutos:         1,
+	}
+
+	if err := s.faLoadTransferService.MainLoadTransfer(ctx, faLoadTransferDto); err != nil {
+		return err
 	}
 	return nil
 }

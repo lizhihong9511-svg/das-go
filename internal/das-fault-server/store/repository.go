@@ -30,6 +30,7 @@ type OperationRepository interface {
 	Save(ctx context.Context, operation *api.Operation) error
 	SaveBatch(ctx context.Context, operations []*api.Operation) error
 	DeleteUnexecutedRecoveryOperations(ctx context.Context, faultId string) error
+	DeleteOperationByIds(ctx context.Context, operationIds []string) error
 	SaveFaultOperation(ctx context.Context, faultId string, deviceId string,
 		devName string, actionTime time.Time, operateContent enums.OperateContentEnum, processType enums.ProcessTypeEnum) error
 	// GetByOperationID 根据操作项ID查询操作票

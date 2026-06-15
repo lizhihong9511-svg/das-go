@@ -113,6 +113,16 @@ func (r *OperationRepository) DeleteUnexecutedRecoveryOperations(ctx context.Con
 		Delete(&api.Operation{}).Error
 }
 
+// DeleteOperationByIds 批量根据操作ID删除操作票
+func (r *OperationRepository) DeleteOperationByIds(ctx context.Context, operationIds []string) error {
+	if len(operationIds) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).
+		Where("operation_id IN (?)", operationIds).
+		Delete(&api.Operation{}).Error
+}
+
 // SaveFaultOperation 保存故障操作票记录
 func (r *OperationRepository) SaveFaultOperation(
 	ctx context.Context,

@@ -41,6 +41,7 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 	g.POST("/faultIsolation", faultProcessRecordCtrl.faultIsolation)
 	g.POST("/faultRecovery", faultProcessRecordCtrl.faultRecovery)
 	g.GET("/monitor", faultProcessRecordCtrl.monitor)
+	g.GET("/loadTransfer", faultProcessRecordCtrl.loadTransfer)
 
 }
 
@@ -57,6 +58,7 @@ func (c *FaultProcessRecordController) RegisterRoutes(r *gin.Engine) {
 		g.POST("/releaseFaultInterval", c.releaseFaultInterval)
 		g.POST("/faultIsolation", c.faultIsolation)
 		g.POST("/faultRecovery", c.faultRecovery)
+		g.POST("/loadTransfer", c.loadTransfer)
 
 	}
 }
@@ -311,4 +313,29 @@ func (c *FaultProcessRecordController) monitor(ctx *gin.Context) {
 		return
 	}
 	response.WriteDasResponse(ctx, nil, res)
+}
+
+// loadTransfer 负荷转供
+// @Summary     计算负荷转供
+// @Description 计算负荷转供
+// @Tags        计算负荷转供
+// @Accept      JSON
+// @Produce     JSON
+// @Param       faultId query string true "故障Id"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultProcessRecord/loadTransfer [post]
+func (c *FaultProcessRecordController) loadTransfer(ctx *gin.Context) {
+	var req struct {
+		FaultId string `json:"faultId"`
+	}
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	err := c.faultProcessRecordService.LoadTransfer(ctx, req.FaultId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, nil)
 }
