@@ -157,6 +157,14 @@ func (s *Service) FaultSectionJudgeService() FaultSectionJudgeService {
 	)
 }
 
+// FaultYKService 创建故障遥控命令服务
+func (s *Service) FaultYKService() FaultYKService {
+	return newFaultYKService(
+		s.store.OperationRepository(),
+		s.FaBasicFunction(),
+	)
+}
+
 // RemoteControlResultService 创建遥控结果处理服务
 func (s *Service) RemoteControlResultService() RemoteControlResultService {
 	return newRemoteControlResultService(
