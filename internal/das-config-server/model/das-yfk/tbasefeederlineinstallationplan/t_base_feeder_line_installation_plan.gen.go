@@ -4,8 +4,6 @@
 
 package tbasefeederlineinstallationplan
 
-import "database/sql"
-
 const TableNameTBaseFeederLineInstallationPlan = "t_base_feeder_line_installation_plan"
 
 const (
@@ -25,16 +23,16 @@ const (
 type TBaseFeederLineInstallationPlan struct {
 
 	// Required: true
-	ID             int64          `gorm:"column:id;primaryKey;autoIncrement:false" json:"id,string" valid:"id"`
-	FeederLineMrid sql.NullString `gorm:"column:feeder_line_mrid" json:"feederLineMrid" valid:"feederLineMrid"`
-	ScuCnt         sql.NullInt64  `gorm:"column:scu_cnt" json:"scuCnt" valid:"scuCnt"`
-	FtuCnt         sql.NullInt64  `gorm:"column:ftu_cnt" json:"ftuCnt" valid:"ftuCnt"`
-	DtuCnt         sql.NullInt64  `gorm:"column:dtu_cnt" json:"dtuCnt" valid:"dtuCnt"`
-	Qy1683Cnt      sql.NullInt64  `gorm:"column:qy1683_cnt" json:"qy1683Cnt" valid:"qy1683Cnt"`
-	CreatedAt      sql.NullInt64  `gorm:"column:created_at" json:"createdAt" valid:"createdAt"`
-	CreatedBy      sql.NullString `gorm:"column:created_by" json:"createdBy" valid:"createdBy"`
-	UpdatedAt      sql.NullInt64  `gorm:"column:updated_at" json:"updatedAt" valid:"updatedAt"`
-	UpdatedBy      sql.NullString `gorm:"column:updated_by" json:"updatedBy" valid:"updatedBy"`
+	ID             int64   `gorm:"column:id;primaryKey;autoIncrement:false" json:"id,string" valid:"id"`
+	FeederLineMrid *string `gorm:"column:feeder_line_mrid" json:"feederLineMrid" valid:"feederLineMrid"`
+	ScuCnt         *int64  `gorm:"column:scu_cnt" json:"scuCnt" valid:"scuCnt"`
+	FtuCnt         *int64  `gorm:"column:ftu_cnt" json:"ftuCnt" valid:"ftuCnt"`
+	DtuCnt         *int64  `gorm:"column:dtu_cnt" json:"dtuCnt" valid:"dtuCnt"`
+	Qy1683Cnt      *int64  `gorm:"column:qy1683_cnt" json:"qy1683Cnt" valid:"qy1683Cnt"`
+	CreatedAt      *int64  `gorm:"column:created_at" json:"createdAt" valid:"createdAt"`
+	CreatedBy      *string `gorm:"column:created_by" json:"createdBy" valid:"createdBy"`
+	UpdatedAt      *int64  `gorm:"column:updated_at" json:"updatedAt" valid:"updatedAt"`
+	UpdatedBy      *string `gorm:"column:updated_by" json:"updatedBy" valid:"updatedBy"`
 }
 
 // TableName TBaseFeederLineInstallationPlan's table name

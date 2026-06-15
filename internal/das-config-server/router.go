@@ -80,6 +80,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallStatisticAlarmRouter(g)
 	controller.InstallEquipmentImportRouter(g)
 	controller.InstallQueryEquipmentRouter(g)
+	controller.InstallIotLedgerRouter(g)
 	// 通用查询服务路由
 	dataquery.InstallRealtimeDataQueryRouter(g)
 	dataquery.InstallStatisticsRouter(g)

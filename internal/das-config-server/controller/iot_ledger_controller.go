@@ -24,6 +24,12 @@ func InstallIotLedgerRouter(router *gin.Engine) {
 	g.GET("/getEdgeEquipmentConfig", iotLedgerCtrl.GetEdgeEquipmentConfig)
 	g.GET("/terminalAccountExportExcel", iotLedgerCtrl.TerminalAccountExportExcel)
 	g.GET("/batchDeleteEdgeEquipments", iotLedgerCtrl.BatchDeleteEdgeEquipments)
+	g.GET("/getHomeFeederStatic", iotLedgerCtrl.GetHomeFeederStatic)
+	g.POST("/updateEquipmentObjectModelLedger", iotLedgerCtrl.UpdateEquipmentObjectModelLedger)
+	g.GET("/getEdgeRunInfo", iotLedgerCtrl.GetEdgeRunInfo)
+	g.GET("/listTerminalEquipments", iotLedgerCtrl.ListTerminalEquipments)
+	g.GET("/listPageEquipments", iotLedgerCtrl.ListPageEquipments)
+	g.GET("/getEquipmentProperties", iotLedgerCtrl.GetEquipmentProperties)
 }
 
 type IotLedgerController struct {
@@ -209,6 +215,145 @@ func (c IotLedgerController) BatchDeleteEdgeEquipments(context *gin.Context) {
 	}
 	mridsList := strings.Split(mrids, ",")
 	result, err := c.iotLedgerService.BatchDeleteEdgeEquipments(context, mridsList)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// GetHomeFeederStatic godoc
+// @Summary 获取家庭台区静态信息
+// @Description 获取家庭台区静态信息
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        feederMrid query string true "台区ID"
+// @Param        stationMrid query string true "站ID"
+// @Success      200 {object}
+// @Router       /iot/ledger/getHomeFeederStatic [get]
+func (c IotLedgerController) GetHomeFeederStatic(context *gin.Context) {
+	feederMrid := context.Query("feederMrid")
+	stationMrid := context.Query("stationMrid")
+	result, err := c.iotLedgerService.GetHomeFeederStatic(context, feederMrid, stationMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// UpdateEquipmentObjectModelLedger godoc
+// @Summary 更新设备对象模型台账
+// @Description 更新设备对象模型台账
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        iot_api.UpdateEquipmentObjectModelLedgerDTO body iot_api.UpdateEquipmentObjectModelLedgerDTO true "设备对象模型台账信息"
+// @Success      200 {object}
+// @Router       /iot/ledger/updateEquipmentObjectModelLedger [post]
+func (c IotLedgerController) UpdateEquipmentObjectModelLedger(context *gin.Context) {
+	var updateEquipmentObjectModelLedgerDTO iot_api.UpdateEquipmentObjectModelLedgerDTO
+	if err := context.ShouldBindBodyWithJSON(&updateEquipmentObjectModelLedgerDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
+		return
+	}
+	result, err := c.iotLedgerService.UpdateEquipmentObjectModelLedger(context, updateEquipmentObjectModelLedgerDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// GetEdgeRunInfo godoc
+// @Summary 查询终端下的控制终端数量
+// @Description 查询终端下的控制终端数量
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        mrid query string true "设备ID"
+// @Success      200 {object}
+// @Router       /iot/ledger/getEdgeRunInfo [get]
+func (c IotLedgerController) GetEdgeRunInfo(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid is empty"), nil)
+		return
+	}
+	result, err := c.iotLedgerService.GetEdgeRunInfo(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// ListTerminalEquipments godoc
+// @Summary 查询馈线下一次设备信息
+// @Description 查询馈线下一次设备信息
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        iot_api.ListEdgeEquipmentFilterDTO body iot_api.ListEdgeEquipmentFilterDTO true "查询条件"
+// @Success      200 {object}
+// @Router       /iot/ledger/listTerminalEquipments [get]
+func (c IotLedgerController) ListTerminalEquipments(context *gin.Context) {
+	var listEdgeEquipmentFilterDTO iot_api.ListEdgeEquipmentFilterDTO
+	if err := context.ShouldBindQuery(&listEdgeEquipmentFilterDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.iotLedgerService.ListTerminalEquipments(context, listEdgeEquipmentFilterDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// ListPageEquipments godoc
+// @Summary 设备二次设备列表
+// @Description 设备二次设备列表
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        iot_api.ListEdgeEquipmentFilterDTO body iot_api.ListEdgeEquipmentFilterDTO true "查询条件"
+// @Success      200 {object}
+// @Router       /iot/ledger/listPageEquipments [get]
+func (c IotLedgerController) ListPageEquipments(context *gin.Context) {
+	var listEdgeEquipmentFilterDTO iot_api.ListEdgeEquipmentFilterDTO
+	if err := context.ShouldBindQuery(&listEdgeEquipmentFilterDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.iotLedgerService.ListPageEquipments(context, listEdgeEquipmentFilterDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+
+}
+
+// GetEquipmentProperties godoc
+// @Summary 获取设备属性
+// @Description 获取设备属性
+// @Tags         终端管理
+// @Accept       json
+// @Produce      json
+// @Param        equipmentId query string true "设备ID"
+// @Param        controlType query string true "控制类型"
+// @Success      200 {object}
+// @Router       /iot/ledger/getEquipmentProperties [get]
+func (c IotLedgerController) GetEquipmentProperties(context *gin.Context) {
+	equipmentId := context.Query("equipmentId")
+	controlType := context.Query("controlType")
+	if equipmentId == "" || controlType == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "equipmentId or controlType is empty"), nil)
+		return
+	}
+	result, err := c.iotLedgerService.GetEquipmentProperties(context, equipmentId, controlType)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
