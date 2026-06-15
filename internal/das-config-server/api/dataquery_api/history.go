@@ -45,7 +45,7 @@ type HistoryRecord struct {
 	ReportTime int64 `gorm:"column:report_time" json:"reportTime"`
 
 	// 采集值
-	Value float64 `gorm:"column:VALUE" json:"value"`
+	Value float64 `gorm:"column:value" json:"value"`
 }
 
 // HistoryRecordVo 历史数据记录VO
