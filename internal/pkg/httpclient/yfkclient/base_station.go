@@ -3,6 +3,7 @@ package yfkclient
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 )
 
 /**
@@ -24,7 +25,8 @@ func newBaseStation(c *baseClient) httpclient.BaseStationService {
 	}
 }
 
-func (b baseStation) GetById(mrid string) (*tbasestation.TBaseStation, bool) {
+func (b baseStation) GetById(mrid string) (*tbasestation.TBaseStation, error) {
+
 	//TODO implement me
-	panic("implement me")
+	return nil, errors.New("<GetById>This method is not implemented")
 }

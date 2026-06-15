@@ -33,24 +33,24 @@ const (
 )
 
 type TripTask struct {
-	ctx                       context.Context
-	equipmentMrid             string
-	tripTime                  int64 // 毫秒时间戳
-	faultProcessRecordService service.FaultProcessRecordService
-	faultLineConfigService    service.FaultLineConfigService
-	operationRepository       store.OperationRepository
-	redisClient               *redis.Client
-	yfkHttpClient             httpclient.YfkHttpClient
-	dasGraphClient            httpclient.DasGraphClient
-	mqttClient                mqtt.Client
+	ctx                         context.Context
+	equipmentMrid               string
+	tripTime                    int64 // 毫秒时间戳
+	faultLineConfigService      service.FaultLineConfigService
+	faultRecoveryProcessService service.FaultRecoveryProcessService
+	operationRepository         store.OperationRepository
+	redisClient                 *redis.Client
+	yfkHttpClient               httpclient.YfkHttpClient
+	dasGraphClient              httpclient.DasGraphClient
+	mqttClient                  mqtt.Client
 }
 
 // NewTripTask 构造函数
 func NewTripTask(ctx context.Context,
 	equipmentMrid string,
 	tripTime int64,
-	faultProcessRecordService service.FaultProcessRecordService,
 	faultLineConfigService service.FaultLineConfigService,
+	faultRecoveryProcessService service.FaultRecoveryProcessService,
 	operationRepository store.OperationRepository,
 	redisClient *redis.Client,
 	yfkHttpClient httpclient.YfkHttpClient,
@@ -58,16 +58,16 @@ func NewTripTask(ctx context.Context,
 	mqttClient mqtt.Client) *TripTask {
 
 	return &TripTask{
-		ctx:                       ctx,
-		equipmentMrid:             equipmentMrid,
-		tripTime:                  tripTime,
-		faultProcessRecordService: faultProcessRecordService,
-		faultLineConfigService:    faultLineConfigService,
-		operationRepository:       operationRepository,
-		redisClient:               redisClient,
-		yfkHttpClient:             yfkHttpClient,
-		dasGraphClient:            dasGraphClient,
-		mqttClient:                mqttClient,
+		ctx:                         ctx,
+		equipmentMrid:               equipmentMrid,
+		tripTime:                    tripTime,
+		faultLineConfigService:      faultLineConfigService,
+		faultRecoveryProcessService: faultRecoveryProcessService,
+		operationRepository:         operationRepository,
+		redisClient:                 redisClient,
+		yfkHttpClient:               yfkHttpClient,
+		dasGraphClient:              dasGraphClient,
+		mqttClient:                  mqttClient,
 	}
 }
 
@@ -86,7 +86,6 @@ func (t *TripTask) Run() {
 	protectTripTime := ProtectTripTimeDefault
 	tripProtectTime := TripProtectTimeDefault
 	currentFaultIntervalJudgeTime := CurrentFaultIntervalJudgeDefault
-	//faultStage := enums.FaultStageIsolateUpDownRecovery.String()
 	strFaultRecordId := utils.GetStrFaRecordId(t.tripTime, t.equipmentMrid)
 
 	// 设备信息
@@ -108,8 +107,8 @@ func (t *TripTask) Run() {
 
 	// 变电站信息
 	stationMrid := equipment.StationMrid
-	baseStation, b := yfkHttpClient.BaseStationService().GetById(stationMrid)
-	if !b {
+	baseStation, err := yfkHttpClient.BaseStationService().GetById(stationMrid)
+	if err != nil {
 		log.Error("调用配置服务获取变电站信息失败", zap.String("stationMrid", stationMrid))
 		return
 	}
@@ -362,7 +361,12 @@ func (t *TripTask) Run() {
 		time.Sleep(time.Duration(currentFaultIntervalJudgeTime) * time.Second)
 		// 推送故障处理
 		log.Info("推送故障处理", zap.String("faultId", strFaultRecordId))
-		//boolean result = faultRecoveryProcess.run(errorDTO, TenantContextHolder.getTenantId());
+		result, err := t.faultRecoveryProcessService.FaultRecoveryProcessRun(t.ctx, faultInfoDto)
+		if err != nil {
+			log.Error("推送故障处理失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
+			return
+		}
+		log.Info("调用故障服务FaultRecoveryProcessRun结果:", zap.Bool("result", result))
 
 		log.Info("推送给前端刷新数据mq：/UIOT/FAULT_RECOVERY/" + enums.MsgTypeRefreshProcessMonitoring.String())
 		t.mqttClient.Publish("/UIOT/FAULT_RECOVERY/"+enums.MsgTypeRefreshProcessMonitoring.String(), 0, false,

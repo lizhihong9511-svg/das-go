@@ -36,21 +36,28 @@ import (
 
 // LoadStatisticsService 故障自愈记录服务接口
 type LoadStatisticsService interface {
-	GetLatestSectionDataFromRedis(currentTime time.Time, sectionMrids []string) ([]*api.LoadStatisticsVO, error)
+	GetLatestSectionDataFromRedis(ctx context.Context, currentTime time.Time, sectionMrids []string) ([]*api.LoadStatisticsVO, error)
+	GetLatestLoadStatisticsByEquipmentMrids(equipmentMrids []string, currentTime string) ([]*api.LoadStatisticsVO, error)
 }
 
 type loadStatisticsService struct {
 	loadStatisticsStatusRepository store.LoadStatisticsStatusRepository
+	loadStatisticsRepository       store.LoadStatisticsRepository
 	redisClientDB1                 *redis.Client
 }
 
-func newLoadStatisticsService() *loadStatisticsService {
+func newLoadStatisticsService(
+	loadStatisticsStatusRepository store.LoadStatisticsStatusRepository,
+	loadStatisticsRepository store.LoadStatisticsRepository,
+) *loadStatisticsService {
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
 		log.Error("init redis db1 failed", zap.Error(err))
 	}
 	return &loadStatisticsService{
-		redisClientDB1: redisDB1,
+		loadStatisticsStatusRepository: loadStatisticsStatusRepository,
+		loadStatisticsRepository:       loadStatisticsRepository,
+		redisClientDB1:                 redisDB1,
 	}
 }
 
@@ -133,13 +140,13 @@ func (s *loadStatisticsService) GetLatestSectionDataFromRedis(ctx context.Contex
 
 			// 找出负荷最大的一条
 			var maxLoadData map[string]interface{}
-			var maxValue float32 = 0
+			var maxValue float64 = 0
 
 			for _, data := range completedDataList {
 				if data == nil {
 					continue
 				}
-				// 解析出 float32 类型的值
+				// 解析出 float64 类型的值
 				val := s.parseValue(data["value"])
 				if val == 0 {
 					continue
@@ -176,6 +183,70 @@ func (s *loadStatisticsService) GetLatestSectionDataFromRedis(ctx context.Contex
 	return resultList, nil
 }
 
+// GetLatestLoadStatisticsByEquipmentMrids 获取指定设备列表在当前时刻的最新负荷统计值
+func (s *loadStatisticsService) GetLatestLoadStatisticsByEquipmentMrids(equipmentMrids []string, currentTime string) ([]*api.LoadStatisticsVO, error) {
+	if len(equipmentMrids) == 0 {
+		return nil, fmt.Errorf("设备MRID列表不能为空")
+	}
+
+	// 调整时间，确保只查询已完成写入的数据
+	adjustedTime := s.adjustEndTimeToCompleted(currentTime)
+
+	// 查询指定设备列表在调整后时刻之前的最新负荷数据
+	records, err := s.loadStatisticsRepository.SelectLatestValuesByEquipmentMridsAndTime(equipmentMrids, adjustedTime)
+	if err != nil {
+		log.Errorf("查询最新负荷统计数据异常:%v", err)
+		return nil, fmt.Errorf("查询最新负荷统计数据异常")
+	}
+
+	// 将查询到的记录按设备MRID建立映射关系
+	recordMap := make(map[string]*api.LoadStatistics, len(records))
+	for _, record := range records {
+		if record != nil {
+			recordMap[record.Mrid] = record
+		}
+	}
+
+	// 遍历设备列表，确保每个设备都有对应的记录（即使没有数据也返回空记录）
+	filteredRecords := make([]*api.LoadStatistics, 0, len(equipmentMrids))
+	for _, mrid := range equipmentMrids {
+		record, exists := recordMap[mrid]
+		if !exists {
+			// 创建新记录，Value设为nil
+			record = &api.LoadStatistics{
+				Mrid:  mrid,
+				Value: 0.0,
+				Time:  s.parseDataTime(adjustedTime), // 设置时间为调整后的时间
+			}
+		}
+		filteredRecords = append(filteredRecords, record)
+	}
+
+	return s.convertToVOList(filteredRecords), nil
+}
+
+// convertToVOList 将实体列表转换为VO列表（对应Java BeanUtils.copyProperties）
+func (s *loadStatisticsService) convertToVOList(records []*api.LoadStatistics) []*api.LoadStatisticsVO {
+	vos := make([]*api.LoadStatisticsVO, 0, len(records))
+	for _, record := range records {
+		if record == nil {
+			continue
+		}
+		vos = append(vos, &api.LoadStatisticsVO{
+			ID:            record.Id,
+			Mrid:          record.Mrid,
+			Name:          record.Name,
+			FeederMrid:    record.FeederMrid,
+			FeederName:    record.FeederName,
+			Value:         record.Value,
+			EquipmentType: record.EquipmentType,
+			Time:          record.Time,
+			RatedCurrent:  record.RatedCurrent,
+		})
+	}
+	return vos
+}
+
 // parseDataTime 解析时间
 func (s *loadStatisticsService) parseDataTime(timeVal interface{}) time.Time {
 	if timeVal == nil {
@@ -190,7 +261,7 @@ func (s *loadStatisticsService) parseDataTime(timeVal interface{}) time.Time {
 }
 
 // parseValue 解析负荷值
-func (s *loadStatisticsService) parseValue(val interface{}) float32 {
+func (s *loadStatisticsService) parseValue(val interface{}) float64 {
 	if val == nil {
 		return 0
 	}
@@ -206,9 +277,9 @@ func (s *loadStatisticsService) parseValue(val interface{}) float32 {
 	if _, ok := f.SetString(str); !ok {
 		return 0
 	}
-	// 转 float32
-	f32, _ := f.Float32()
-	return f32
+	// 转 float64
+	f64, _ := f.Float64()
+	return f64
 }
 
 // adjustEndTimeToCompleted 调整结束时间，确保只查询已完成写入的数据时间点
@@ -252,7 +323,6 @@ func (s *loadStatisticsService) adjustEndTimeToCompleted(endTime string) string 
 }
 
 // getSectionDataFromRedis 从Redis获取区段数据
-// 等价 Java：自动判断 String / 对象，JSON 解析 List<Map<String,Object>>
 func (s *loadStatisticsService) getSectionDataFromRedis(ctx context.Context, redisKey string) []map[string]interface{} {
 	redisClient := s.redisClientDB1
 	// 1. 从 Redis 获取值

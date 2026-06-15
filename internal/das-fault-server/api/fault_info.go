@@ -74,3 +74,11 @@ func (e *FaultListDTO) DatetimeString() string {
 	}
 	return string(result)
 }
+
+// JudgeBasisItemDTO 故障判断依据项
+type JudgeBasisItemDTO struct {
+	Time       string               `json:"time"`
+	DeviceName string               `json:"deviceName"`
+	DeviceId   string               `json:"deviceId"`
+	SignalType enums.SignalTypeEnum `json:"signalType"`
+}

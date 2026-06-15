@@ -1,4 +1,4 @@
-package faultdeviceyxchangeconsumer
+package fault_device_yx_change_consumer
 
 import (
 	"context"
@@ -58,16 +58,16 @@ func TestSendYxChangeMessage(t *testing.T) {
 	// 构造消息体
 	msgData := api.YxChangeSignal{
 		Code: "YXCHG",
-		Time: 1779522052000,
+		Time: 1780648027000,
 		Data: []api.YxItem{
 			{
-				Mrid:          "PD_1977740077962973184:SwitchPos",
+				Mrid:          "PD_2027670448031064064:SwitchPos",
 				Quality:       1,
 				Value:         0,
-				StationMrid:   "PD_30000000_1977730158891192320",
-				EquipmentMrid: "PD_1977740077962973184",
+				StationMrid:   "PD_2027589069609996288",
+				EquipmentMrid: "PD_2027670448031064064",
 				Type:          5,
-				LastTime:      1779522052000,
+				LastTime:      1780648027000,
 			},
 		},
 	}

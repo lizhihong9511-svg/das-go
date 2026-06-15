@@ -342,7 +342,7 @@ func (s *FaultAreaLoadSideSearcher) getLoadSideNeighbors(devID string) map[strin
 		return result
 	}
 
-	for _, child := range children {
+	for child := range children {
 		result[child.ID] = struct{}{}
 	}
 	return result
@@ -358,7 +358,7 @@ func (s *FaultAreaLoadSideSearcher) findSwitchByID(devID string) *graphapi.Switc
 	}
 	// 查找value
 	for _, swList := range s.graphFaData.AdjacencyMap {
-		for _, sw := range swList {
+		for sw := range swList {
 			if sw.ID == devID {
 				return sw
 			}

@@ -3,6 +3,8 @@ package utils
 import (
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 /**
@@ -32,4 +34,8 @@ func UnwrapStrings(list []string) []string {
 		res = append(res, UnwrapString(s))
 	}
 	return res
+}
+
+func NewUUID() string {
+	return strings.ReplaceAll(uuid.NewString(), "-", "")
 }

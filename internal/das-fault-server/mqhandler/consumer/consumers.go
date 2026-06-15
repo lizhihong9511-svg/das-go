@@ -8,7 +8,7 @@ package consumer
 import (
 	"context"
 
-	"git.utapp.cn/das-go/internal/das-fault-server/mqhandler/faultdeviceyxchangeconsumer"
+	"git.utapp.cn/das-go/internal/das-fault-server/mqhandler/fault_device_yx_change_consumer"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/rocketmqclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
@@ -21,7 +21,7 @@ func RegisterMQConsumers(ctx context.Context, cli *rocketmqclient.Client) {
 
 	// 注册FA消息消费者
 	log.Info("注册FA消息消费者...")
-	if err := faultdeviceyxchangeconsumer.Consume(ctx, cli); err != nil {
+	if err := fault_device_yx_change_consumer.Consume(ctx, cli); err != nil {
 		log.Errorf("注册FA消息消费者失败(服务将继续启动): %v", err)
 		log.Warnf("请检查: 1) Topic是否已创建 2) ACL配置是否正确 3) RocketMQ服务是否可达")
 	}

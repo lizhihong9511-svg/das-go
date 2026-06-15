@@ -28,16 +28,20 @@ func GlobalRedisClient() *redis.Redis {
 }
 
 type Service struct {
-	faultRecoveryStepService   FaultRecoveryStepService
-	faultProcessService        FaultProcessService
-	faultLineConfigService     FaultLineConfigService
-	faultSectionJudgeService   FaultSectionJudgeService
-	faultRecoveryRecordService FaultRecoveryRecordService
-	store                      store.Factory
-	mqClient                   *rocketmqclient.Client // 消息队列客户端
-	redisClient                *redis.Redis           // Redis客户端
-	topoClient                 httpclient.DasGraphClient
-	equipmentClient            httpclient.YfkHttpClient
+	faultRecoveryStepService    FaultRecoveryStepService
+	faultProcessService         FaultProcessService
+	faultLineConfigService      FaultLineConfigService
+	faultSectionJudgeService    FaultSectionJudgeService
+	faultRecoveryRecordService  FaultRecoveryRecordService
+	faLoadTransferService       FaLoadTransferService
+	faultProcessRecordService   FaultProcessRecordService
+	faultRecoveryProcessService FaultRecoveryProcessService
+	store                       store.Factory
+	faRepo                      store.FaultRepository
+	mqClient                    *rocketmqclient.Client // 消息队列客户端
+	redisClient                 *redis.Redis           // Redis客户端
+	topoClient                  httpclient.DasGraphClient
+	yfkHttpClient               httpclient.YfkHttpClient
 	// 需要的依赖可以继续添加
 	// ...
 }
@@ -47,11 +51,11 @@ func NewService() *Service {
 	mq, _ := rocketmqclient.GetClientIns(nil)
 
 	s := &Service{
-		store:           storeIns,
-		mqClient:        mq,
-		topoClient:      dasclient.NewDasGraphHttpClient(),
-		equipmentClient: yfkclient.NewYfkHttpClient(),
-		redisClient:     globalRedisClient,
+		store:         storeIns,
+		mqClient:      mq,
+		topoClient:    dasclient.NewDasGraphHttpClient(),
+		yfkHttpClient: yfkclient.NewYfkHttpClient(),
+		redisClient:   globalRedisClient,
 	}
 	return s
 }
@@ -84,7 +88,7 @@ func (s *Service) FaultSimulationRecordService() FaultSimulationRecordService {
 	return newFaultSimulationRecordService(
 		s.store.FaultSimulationRecordRepository(),
 		s.topoClient.TopoAnalysisService(),
-		s.equipmentClient.EquipmentService(),
+		s.yfkHttpClient.EquipmentService(),
 	)
 }
 
@@ -103,7 +107,7 @@ func (s *Service) FaultLineConfigService() FaultLineConfigService {
 func (s *Service) FeederAutomationService() FeederAutomationService {
 	return newFeederAutomationService(
 		s.topoClient.TopoAnalysisService(),
-		s.equipmentClient.EquipmentService(),
+		s.yfkHttpClient.EquipmentService(),
 	)
 }
 
@@ -164,4 +168,34 @@ func (s *Service) RemoteControlResultService() RemoteControlResultService {
 		s.FaultProcessRecordService(),
 		s.FaultAreaColorService(),
 	)
+}
+
+func (s *Service) FaultRecoveryStepService() FaultRecoveryStepService {
+	svc, err := newFaultRecoveryStepService(
+		s.store.OperationRepository(),
+		s.topoClient.TopoAnalysisService(),
+		s.yfkHttpClient.BaseFeederService(),
+		s.yfkHttpClient.EquipmentService(),
+	)
+
+	if err != nil {
+		panic("初始化 FaultRecoveryStepService 失败: " + err.Error())
+	}
+	return svc
+}
+
+func (s *Service) FaultRecoveryProcessService() FaultRecoveryProcessService {
+	svc, err := newFaultRecoveryProcessService(s.faLoadTransferService,
+		s.faultProcessRecordService,
+		s.faultLineConfigService,
+		s.faultProcessService,
+		s.faultRecoveryRecordService,
+		s.faultSectionJudgeService,
+		s.faRepo,
+	)
+
+	if err != nil {
+		panic("初始化 FaultRecoveryProcessService 失败: " + err.Error())
+	}
+	return svc
 }

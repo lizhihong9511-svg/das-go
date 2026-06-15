@@ -11,6 +11,17 @@ import (
 
 //定义Repository 接口, OperationRepository 等接口，规定表操作的方法
 
+type FaultRepository struct {
+	OperationRepository             OperationRepository
+	FaultRecoveryRecordRepository   FaultRecoveryRecordRepository
+	FaultSimulationRecordRepository FaultSimulationRecordRepository
+	BaseEquipmentRepository         BaseEquipmentRepository
+	FaultConfigRepository           FaultConfigRepository
+	LoadStatisticsStatusRepository  LoadStatisticsStatusRepository
+	LoadStatisticsRepository        LoadStatisticsRepository
+	TransferLinePriorityRepository  TransferLinePriorityRepository
+}
+
 // OperationRepository  操作票表
 type OperationRepository interface {
 	GetOperationListByFaultId(ctx context.Context, faultId string) ([]*api.Operation, error)
@@ -80,4 +91,12 @@ type LoadStatisticsStatusRepository interface {
 	SelectLatestCompletedDataTime() (time.Time, error)
 	SelectByDataTimeRange(startTime, endTime time.Time) (*api.LoadStatisticsStatus, error)
 	SelectLastCompletedRecord() (*api.LoadStatisticsStatus, error)
+}
+
+type LoadStatisticsRepository interface {
+	SelectLatestValuesByEquipmentMridsAndTime(equipmentMrids []string, currentTime string) ([]*api.LoadStatistics, error)
+}
+
+type TransferLinePriorityRepository interface {
+	List() ([]*api.TransferLinePriority, error)
 }

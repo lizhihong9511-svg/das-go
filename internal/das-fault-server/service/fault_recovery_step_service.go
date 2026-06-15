@@ -83,7 +83,7 @@ func NewFaultRecoveryContext() *FaultRecoveryContext {
 }
 func (s *faultRecoveryStepService) DealFaultIsolation(
 	ctx context.Context, faultAreaSwitches []*graphapi.SwitchDTO,
-	idPropertyMap map[string]map[string]string, switchVOList *[]*api.SwitchVO,
+	idPropertyMap map[string]map[string]string, switchVOList []*api.SwitchVO,
 	graphId string, faultId string, feederId string) error {
 
 	redisClient := s.redisClientDB1
@@ -204,7 +204,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 	for _, switchDTO := range frctx.IsolationDeviceID {
 		if !switchDTO.IsOpen {
-			*switchVOList = append(*switchVOList, &api.SwitchVO{
+			switchVOList = append(switchVOList, &api.SwitchVO{
 				FaultID:       faultId,
 				ProcessType:   enums.ProcessTypeEnum(enums.OperateAreaFaultIsolation),
 				FeederID:      feederId,
@@ -220,7 +220,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 		log.Error("获取隔离操作版本号失败", zap.Error(err))
 	}
 
-	for _, switchVO := range *switchVOList {
+	for _, switchVO := range switchVOList {
 		if switchVO.SwitchDTO.IsOpen {
 			continue
 		}
@@ -272,8 +272,8 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	leftEndSwitches := make([]*graphapi.SwitchDTO, len(faultAreaSwitches))
 	copy(leftEndSwitches, faultAreaSwitches)
 	loadSideOperationsShift := make([]*api.Operation, 0)
-	s.upStreamSwitchHandle(ctx, graphId, feederId, faultAreaSwitches, faultId, leftEndSwitches, loadSideOperationsShift, *switchVOList, areaInfo, frctx)
-	s.downStreamSwitchHandle(ctx, graphId, faultId, feederId, *switchVOList, leftEndSwitches, loadSideOperationsShift, areaInfo, frctx)
+	s.upStreamSwitchHandle(ctx, graphId, feederId, faultAreaSwitches, faultId, leftEndSwitches, loadSideOperationsShift, switchVOList, areaInfo, frctx)
+	s.downStreamSwitchHandle(ctx, graphId, faultId, feederId, switchVOList, leftEndSwitches, loadSideOperationsShift, areaInfo, frctx)
 	return nil
 }
 

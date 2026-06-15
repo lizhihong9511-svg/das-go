@@ -203,7 +203,7 @@ func (c *FaultProcessRecordController) executeScheme(ctx *gin.Context) {
 
 	var req struct {
 		FaultId       string `json:"faultId"`
-		ExecuteMethod string `json:"executeMethod"`
+		ExecuteMethod int    `json:"executeMethod"`
 	}
 	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
 		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)

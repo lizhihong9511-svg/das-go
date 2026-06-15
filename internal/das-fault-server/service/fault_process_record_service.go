@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
-	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/json"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/google/uuid"
@@ -39,11 +37,10 @@ type FaultProcessRecordService interface {
 	GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.Operation, error)
 	ConfirmScheme(ctx context.Context, list []api.LoadTransferAnalysisDTO) (*bool, error)
 	ExecuteSchemeOne(ctx context.Context, operation api.Operation) (*bool, error)
-	ExecuteScheme(ctx context.Context, faultId string, executeMethod string) (*bool, error)
+	ExecuteScheme(ctx context.Context, faultId string, executeMethod int) (*bool, error)
 	ReleaseFaultInterval(ctx context.Context, faultId string) error
 	FaultIsolation(ctx context.Context, faultId string) error
 	FaultRecovery(ctx context.Context, faultId string) error
-	FaultRecoveryProcessRun(ctx context.Context, faultInfoDto api.FaultInfoDTO) (bool, error)
 }
 
 // faultProcessRecordService 业务实现
@@ -647,19 +644,19 @@ func (s *faultProcessRecordService) ExecuteSchemeOne(ctx context.Context, operat
 	return nil, nil
 }
 
-func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId string, executeMethod string) (*bool, error) {
+func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId string, executeMethod int) (*bool, error) {
 	if strings.TrimSpace(faultId) == "" {
 		log.Error("faultId为空")
 		return nil, fmt.Errorf("faultId为空")
 	}
-	log.Info("方案执行", zap.String("faultId", faultId), zap.String("executeMethod", executeMethod))
+	log.Info("方案执行", zap.String("faultId", faultId), zap.Int("executeMethod", executeMethod))
 
 	redisClient := s.redisClientDB1
 	faRecordKey := fmt.Sprintf("%s:%s", constant.FA_RECORD, faultId)
 	if err := redisClient.HSet(ctx, faRecordKey, "isautos", 1).Err(); err != nil {
 		log.Warn("Redis写入isautos失败", zap.Error(err), zap.String("key", faRecordKey))
 	}
-	log.Info("方案执行", zap.String("faultId", faultId), zap.String("executeMethod", executeMethod))
+	log.Info("方案执行", zap.String("faultId", faultId), zap.Int("executeMethod", executeMethod))
 
 	// 获取所有未执行且已选择的操作票
 	operationList, err := s.getOperationTicketSequenceOwn(ctx, faultId)
@@ -1022,7 +1019,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		if parent != nil {
 			allDevicesMap[parent.ID] = parent
 		}
-		for _, child := range children {
+		for child := range children {
 			if child != nil {
 				allDevicesMap[child.ID] = child
 			}
@@ -1137,145 +1134,6 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 			zap.Int("maxSeq", operationSeq))
 	}
 	return nil
-}
-
-func (s *faultProcessRecordService) FaultRecoveryProcessRun(ctx context.Context, faultInfoDto api.FaultInfoDTO) (bool, error) {
-	faultId := faultInfoDto.FaultID
-	if strings.TrimSpace(faultId) == "" {
-		log.Error("faultId为空")
-		return false, errors.New("faultId为空")
-	}
-	graphId := strconv.FormatInt(faultInfoDto.GraphID, 10)
-	redisClient := s.redisClientDB1
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
-	if faultRecordTable == nil {
-		log.Error("无故障记录", zap.String("faultId", faultId))
-		return false, errors.New("无故障记录")
-	}
-	// 获取线路上的全部开关
-	dasGraphHttpClient := dasclient.NewDasGraphHttpClient()
-	idPropertyMap, err := dasGraphHttpClient.TopoAnalysisService().QuerySwitchByGraphId(graphId)
-	if err != nil {
-		log.Error("获取线路上全部开关失败", zap.Error(err))
-		return false, err
-	}
-	// 获取线路配置文件
-	faultConfigParamDTO := &api.FaultConfigParamDTO{LineID: faultRecordTable.FeederID}
-	lineCfg, err := s.faultLineConfigService.GetLineCfg(ctx, faultConfigParamDTO)
-	if err != nil {
-		log.Error("获取线路配置失败",
-			zap.Error(err),
-			zap.String("feederMrid", faultRecordTable.FeederID),
-			zap.String("faultId", faultId))
-		return false, err
-	}
-	if lineCfg == nil {
-		log.Error("线路配置为空",
-			zap.String("feederMrid", faultRecordTable.FeederID),
-			zap.String("faultId", faultId))
-		return false, errors.New("线路配置为空")
-	}
-
-	log.Info("线路配置信息",
-		zap.String("线路名", lineCfg.LineName),
-		zap.String("FA阶段", lineCfg.FaStage.String()),
-		zap.String("启动条件", lineCfg.FaStartDTO.StartCondition.String()))
-
-	if lineCfg.FaStage == enums.FaultStageClose {
-		return false, fmt.Errorf("%s配置为%s", lineCfg.LineName, enums.FaultStageClose.String())
-	}
-	log.Info("故障自愈流程开始", zap.String("faultId", faultId), zap.Any("faultInfoDto", faultInfoDto))
-
-	// 获取所有开关设备
-	// 10. 获取所有设备ID
-	allDevId := make([]string, 0, len(idPropertyMap))
-	for k := range idPropertyMap {
-		allDevId = append(allDevId, k)
-	}
-	protectInfoDevIDs, err := utils.GetAllDevFaProTripType(ctx, faultRecordTable.FeederID, allDevId, redisClient)
-	if protectInfoDevIDs == nil || err != nil {
-		log.Error("获取有保护信号的设备ID失败", zap.Error(err))
-		return false, err
-	}
-
-	// 5. 写入故障发生数据
-	strValue := fmt.Sprintf("%s %s %s “%s断路器跳闸”+%s故障发生",
-		faultRecordTable.HappenTime,
-		faultRecordTable.StationName,
-		faultRecordTable.FeederName,
-		faultRecordTable.TripEquipmentName,
-		faultRecordTable.Protype)
-	err = s.faultProcessService.WriteFaultOccurrenceData(ctx, faultId, strValue)
-	if err != nil {
-		log.Error("写入故障发生数据失败", zap.Error(err))
-		return false, err
-	}
-	//tripEquipId := faultRecordTable.TripEquipID
-	//推送事件告警
-	tm := time.Now().UnixMilli()
-	if len(faultInfoDto.FaultList) > 0 && faultInfoDto.FaultList[0].Datetime != "" {
-		t, err := faultInfoDto.FaultList[0].GetLocalDatetime()
-		if err == nil {
-			tm = t.UnixMilli()
-		}
-	}
-	log.Info("推送事件告警 ", zap.Any("告警内容", strValue), zap.Any("time", tm))
-
-	tripEquipId := faultRecordTable.TripEquipID
-	// 生成故障记录
-	err = s.faultRecoveryRecordService.CreateFaultRecoveryRecord(ctx, graphId, tripEquipId, faultInfoDto, protectInfoDevIDs, enums.FaultRecoveryTypeReal)
-	if err != nil {
-		log.Error("生成故障记录失败", zap.Error(err))
-		return false, err
-	}
-
-	if faultRecordTable.KeepClose == 1 {
-		log.Info("瞬时故障", zap.String("faultId", faultId))
-		return true, nil
-
-	}
-
-	// 获取图上所有开关的挂牌信息
-
-	// 根据过流信号进行故障定位，获取故障区间
-	faultSection, err := s.faultSectionJudgeService.CurFaultSectionJudge(faultId)
-	if faultSection == nil || err != nil {
-		log.Error("获取故障区间失败", zap.Error(err))
-		return false, err
-	}
-	log.Info("获取故障定位成功：", zap.String("faultId", faultId), zap.Any("faultSection", faultSection))
-
-	if lineCfg.FaStage == enums.FaultStageOpen {
-		log.Info("该馈线设置为故障启动自愈（启动FA）无隔离转供方案，之后转人工模式",
-			zap.String("faultId", faultId),
-			zap.String("lineName", lineCfg.LineName),
-			zap.String("faStage", lineCfg.FaStage.String()))
-		return true, nil
-	}
-	switch lineCfg.FaStage {
-	case enums.FaultStageOpen:
-		log.Info("该馈线设置为故障启动自愈（启动FA）,无隔离转供方案，之后转人工模式",
-			zap.String("faultId", faultId),
-			zap.String("feederName", lineCfg.LineName),
-			zap.String("faStage", lineCfg.FaStage.String()))
-		return true, nil
-	case enums.FaultStagePosition:
-		log.Info("该馈线设置为只到故障定位(自动定位),生成未执行隔离转供方案，之后转人工模式",
-			zap.String("faultId", faultId),
-			zap.String("feederName", lineCfg.LineName),
-			zap.String("faStage", lineCfg.FaStage.String()))
-		var isAutos = 0
-		if lineCfg.FaIsolateDTO.ExecuteMethod == enums.ExecuteMethodManual {
-			isAutos = 1
-			redisKey := FA_RECORD + faultId
-			if err := redisClient.HSet(ctx, redisKey, "isautos", isAutos).Err(); err != nil {
-				log.Error("设置isautos失败", zap.Error(err))
-			}
-		}
-		// 调用负荷转供方法
-	}
-
-	return true, nil
 }
 
 // ProcessOperationResult 工具类方法：处理操作结果

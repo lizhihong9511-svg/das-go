@@ -171,32 +171,29 @@ func GetFaultBeforeStatus(ctx context.Context, faultId string, redisClient *redi
 // GetNextOperationVersion 查询并返回下一个操作版本号
 func GetNextOperationVersion(ctx context.Context, faultId string, processType enums.ProcessTypeEnum, op store.OperationRepository) (int, error) {
 	if faultId == "" {
-		slog.WarnContext(ctx, "GetNextOperationVersion: faultId为空")
+		log.Warn("GetNextOperationVersion: faultId为空")
 		return 1, nil
 	}
 
 	maxIsolation, err := op.GetMaxOperationVersion(ctx, faultId, processType)
 	if err != nil {
-		slog.ErrorContext(ctx, "获取操作版本号失败", slog.Any("error", err))
+		log.Error("获取操作版本号失败", zap.Error(err))
 		return 1, err
 	}
 
 	// 3. 无数据时返回1
 	if maxIsolation == 0 {
-		slog.DebugContext(ctx, "GetNextOperationVersion: 未查询到版本号，使用默认版本1",
-			slog.String("faultId", faultId))
+		log.Warnf("GetNextOperationVersion: 未查询到版本号，使用默认版本1,faultId:%s", faultId)
 		return 1, nil
 	}
 
 	// 4. 版本号 +1 返回
 	nextVersion := maxIsolation + 1
-	slog.DebugContext(ctx, "获取下一个操作版本号成功",
-		slog.String("faultId", faultId),
-		slog.Int("currentMaxVersion", maxIsolation),
-		slog.Int("nextVersion", nextVersion))
-
+	log.Info("获取下一个操作版本号成功",
+		zap.String("faultId", faultId),
+		zap.Int("currentMaxVersion", maxIsolation),
+		zap.Int("nextVersion", nextVersion))
 	return nextVersion, nil
-
 }
 
 // GetStrFaRecordId 根据时间戳和设备号生成故障记录ID
