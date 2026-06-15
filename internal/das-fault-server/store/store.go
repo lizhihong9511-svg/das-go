@@ -19,6 +19,8 @@ type Factory interface {
 	BaseEquipmentRepository() BaseEquipmentRepository
 	FaultConfigRepository() FaultConfigRepository
 	LoadStatisticsStatusRepository() LoadStatisticsStatusRepository
+	LoadStatisticsRepository() LoadStatisticsRepository
+	TransferLinePriorityRepository() TransferLinePriorityRepository
 }
 
 // Client 返回仓库层实例

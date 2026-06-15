@@ -29,6 +29,10 @@ type FaultMonitorRespDTO struct {
 	FaultRecovery *FaultMonitorItemDTO `json:"faultRecovery"`
 	// 独立供电
 	IndependentPowerSupplyList *FaultMonitorItemDTO `json:"independentPowerSupplyList"`
+
+	IsolationAndLoadShift []*IsolationAndLoadShiftDTO `json:"isolationAndLoadShift,omitempty"`
+	ExpandIsolation       int                         `json:"expandIsolation"` // 0=正常自动流程, 1=扩大隔离, 2=转交互模式
+
 }
 
 // FaultMonitorItemDTO 子项

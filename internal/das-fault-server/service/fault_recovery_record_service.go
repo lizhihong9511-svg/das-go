@@ -31,7 +31,7 @@ type FaultRecoveryRecordService interface {
 	QueryFaultRecoveryRecordPage(ctx context.Context, dto *api.FaultRecoveryRecordPageReqDTO, region string) (*PageResult[*api.FaultRecoveryRecordDTO], error)
 	QueryExecutingRecoveryRecordList(ctx context.Context, region string) ([]*api.FaultRecoveryRecordDTO, error)
 	CreateFaultRecoveryRecord(ctx context.Context, graphId, tripEquipId string,
-		faultInfoDTO api.FaultInfoDTO, protectInfoDevIDs []string, faultType enums.FaultRecoveryTypeEnum) error
+		faultInfoDTO *api.FaultInfoDTO, protectInfoDevIDs []string, faultType enums.FaultRecoveryTypeEnum) error
 }
 
 type faultRecoveryRecordService struct {
@@ -159,7 +159,7 @@ func buildFaultRecoveryRecordQueryConds(
 }
 
 func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Context, graphId, tripEquipId string,
-	faultInfoDTO api.FaultInfoDTO, protectInfoDevIDs []string, faultType enums.FaultRecoveryTypeEnum) error {
+	faultInfoDTO *api.FaultInfoDTO, protectInfoDevIDs []string, faultType enums.FaultRecoveryTypeEnum) error {
 
 	if graphId == "" || tripEquipId == "" {
 		return fmt.Errorf("参数错误,图id/设备id为空")

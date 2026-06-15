@@ -11,6 +11,17 @@ import (
 
 //定义Repository 接口, OperationRepository 等接口，规定表操作的方法
 
+type FaultRepository struct {
+	OperationRepository             OperationRepository
+	FaultRecoveryRecordRepository   FaultRecoveryRecordRepository
+	FaultSimulationRecordRepository FaultSimulationRecordRepository
+	BaseEquipmentRepository         BaseEquipmentRepository
+	FaultConfigRepository           FaultConfigRepository
+	LoadStatisticsStatusRepository  LoadStatisticsStatusRepository
+	LoadStatisticsRepository        LoadStatisticsRepository
+	TransferLinePriorityRepository  TransferLinePriorityRepository
+}
+
 // OperationRepository  操作票表
 type OperationRepository interface {
 	GetOperationListByFaultId(ctx context.Context, faultId string) ([]*api.Operation, error)
@@ -19,6 +30,7 @@ type OperationRepository interface {
 	Save(ctx context.Context, operation *api.Operation) error
 	SaveBatch(ctx context.Context, operations []*api.Operation) error
 	DeleteUnexecutedRecoveryOperations(ctx context.Context, faultId string) error
+	DeleteOperationByIds(ctx context.Context, operationIds []string) error
 	SaveFaultOperation(ctx context.Context, faultId string, deviceId string,
 		devName string, actionTime time.Time, operateContent enums.OperateContentEnum, processType enums.ProcessTypeEnum) error
 	// GetByOperationID 根据操作项ID查询操作票
@@ -80,4 +92,12 @@ type LoadStatisticsStatusRepository interface {
 	SelectLatestCompletedDataTime() (time.Time, error)
 	SelectByDataTimeRange(startTime, endTime time.Time) (*api.LoadStatisticsStatus, error)
 	SelectLastCompletedRecord() (*api.LoadStatisticsStatus, error)
+}
+
+type LoadStatisticsRepository interface {
+	SelectLatestValuesByEquipmentMridsAndTime(equipmentMrids []string, currentTime string) ([]*api.LoadStatistics, error)
+}
+
+type TransferLinePriorityRepository interface {
+	List() ([]*api.TransferLinePriority, error)
 }

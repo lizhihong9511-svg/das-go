@@ -118,3 +118,11 @@ func (ds *datastore) FaultConfigRepository() store.FaultConfigRepository {
 func (ds *datastore) LoadStatisticsStatusRepository() store.LoadStatisticsStatusRepository {
 	return NewLoadStatisticsStatusRepository(ds)
 }
+
+func (ds *datastore) LoadStatisticsRepository() store.LoadStatisticsRepository {
+	return NewLoadStatisticsRepository(ds)
+}
+
+func (ds *datastore) TransferLinePriorityRepository() store.TransferLinePriorityRepository {
+	return NewTransferLinePriorityRepository(ds)
+}

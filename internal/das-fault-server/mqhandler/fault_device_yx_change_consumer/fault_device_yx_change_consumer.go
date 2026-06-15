@@ -1,4 +1,4 @@
-package faultdeviceyxchangeconsumer
+package fault_device_yx_change_consumer
 
 import (
 	"context"
@@ -34,7 +34,7 @@ import (
 
 const (
 	// ConsumerGroup 消费者组名称
-	ConsumerGroup = "FaChangeYXConsumerGroup-go"
+	ConsumerGroup = "FaChangeYXConsumerGroupGo"
 	// FaultYxChangeTopic 主题名称
 	FaultYxChangeTopic = "ZNYFK_DTCHG"
 	// BreakerType 断路器设备类型
@@ -43,12 +43,7 @@ const (
 
 var handler = func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error) {
 	for _, msg := range msgs {
-		log.Infof("========== 收到消息 ==========\n")
-		log.Infof("Topic: %s\n", msg.Topic)
-		log.Infof("消息ID: %s\n", msg.MsgId)
-		log.Infof("消息内容: %s\n", string(msg.Body))
-		log.Infof("重试次数: %d\n", msg.ReconsumeTimes)
-
+		log.Info("收到故障相关消息", zap.Any("message", msg))
 		var yxChangeSignal api.YxChangeSignal
 		// 反序列化：msg.Body是JSON数组
 		err := json.Unmarshal(msg.Body, &yxChangeSignal)
@@ -98,8 +93,8 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 				ctx,
 				equipmentMrid,
 				tripTime,
-				srv.FaultProcessRecordService(),
 				srv.FaultLineConfigService(),
+				srv.FaultRecoveryProcessService(),
 				store.OperationRepository(),
 				redisClient,
 				yfkHttpClient,
@@ -108,12 +103,6 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 			)
 			// 启动异步协程
 			go func(t *task.TripTask) {
-				// 防止 panic 导致服务宕机
-				defer func() {
-					if err := recover(); err != nil {
-						log.Error("异步跳闸任务执行异常", zap.Any("panic", err))
-					}
-				}()
 				// 执行任务
 				t.Run()
 			}(tripTask)

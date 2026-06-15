@@ -52,12 +52,12 @@ func FindUpstreamEquipments(parentMap map[*graphapi.SwitchDTO]*graphapi.SwitchDT
 
 // FindDownstreamEquipments
 // ===================== 2. 查找所有下游设备（BFS 广度优先）=====================
-func FindDownstreamEquipments(adjacencyMap map[*graphapi.SwitchDTO][]*graphapi.SwitchDTO,
+func FindDownstreamEquipments(adjacencyMap map[*graphapi.SwitchDTO]map[*graphapi.SwitchDTO]struct{},
 	startSwitch *graphapi.SwitchDTO) []*graphapi.SwitchDTO {
 
 	downstreamSet := make(map[string]*graphapi.SwitchDTO)
 	visited := make(map[string]struct{})
-	idAdjacencyMap := make(map[string][]*graphapi.SwitchDTO)
+	idAdjacencyMap := make(map[string]map[*graphapi.SwitchDTO]struct{})
 
 	// 构建 ID -> 子节点列表 映射
 	for node, children := range adjacencyMap {
@@ -81,7 +81,7 @@ func FindDownstreamEquipments(adjacencyMap map[*graphapi.SwitchDTO][]*graphapi.S
 
 		// 遍历子节点
 		children := idAdjacencyMap[currentID]
-		for _, child := range children {
+		for child := range children {
 			childID := child.ID
 			if _, ok := visited[childID]; !ok {
 				visited[childID] = struct{}{}

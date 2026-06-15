@@ -258,7 +258,7 @@ type TreeNodeDTO struct {
 // GraphFaData : ut.das.module.topo.api.toolbox.dto.GraphFaData
 type GraphFaData struct {
 	// 邻接表：SwitchDTO -> 下游设备集合
-	AdjacencyMap map[*SwitchDTO][]*SwitchDTO `json:"adjacencyMap"`
+	AdjacencyMap map[*SwitchDTO]map[*SwitchDTO]struct{} `json:"adjacencyMap"`
 
 	// 父节点映射：子节点 -> 父节点
 	ParentMap map[*SwitchDTO]*SwitchDTO `json:"parentMap"`

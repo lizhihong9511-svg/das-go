@@ -89,7 +89,7 @@ type BaseFeederService interface {
 }
 
 type BaseStationService interface {
-	GetById(mrid string) (*tbasestation.TBaseStation, bool)
+	GetById(mrid string) (*tbasestation.TBaseStation, error)
 }
 
 type RealtimeDataQueryService interface {

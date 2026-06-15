@@ -1,5 +1,7 @@
 package api
 
+import "time"
+
 /**
  * @author wangshuo1
  * @time 2026/6/9 14:38
@@ -50,4 +52,156 @@ type FaLoadTransferDTO struct {
 	// 是否自动标识
 	// =1此时为自动模式=0此时为手动模式
 	IsAutos int `json:"isAutos"`
+}
+
+// TransferLinePriority 转供线路优先级表
+type TransferLinePriority struct {
+	Id       string `gorm:"primaryKey;column:id;comment:id"`
+	Priority int    `gorm:"column:priority;comment:优先级"`
+	LineName string `gorm:"column:line_name;comment:线路名称"`
+}
+
+// TableName 指定表名
+func (TransferLinePriority) TableName() string {
+	return "t_transfer_line_priority"
+}
+
+// LoadStatisticsVO 负荷信息统计VO
+type LoadStatisticsVO struct {
+	// 记录ID
+	ID string `json:"id"`
+	// 设备ID
+	Mrid string `json:"mrid"`
+	// 设备名称。区段名称为首设备名称_下游区段
+	Name string `json:"name"`
+	// 馈线ID
+	FeederMrid string `json:"feederMrid"`
+	// 馈线名称
+	FeederName string `json:"feederName"`
+	// 负荷值(A)
+	Value float64 `json:"value"`
+	// 设备类型
+	EquipmentType int `json:"equipmentType"`
+	// 设备类型名称
+	EquipmentTypeName string `json:"equipmentTypeName"`
+	// 所属子区域ID
+	SubregionMrid string `json:"subregionMrid"`
+	// 负荷时间
+	Time time.Time `json:"time"`
+	// 额定电流
+	RatedCurrent float64 `json:"ratedCurrent"`
+}
+
+// LoadStatisticsStatus 负荷统计状态表
+// 对应表：load_statistics_status
+type LoadStatisticsStatus struct {
+	// 主键ID
+	ID string `gorm:"column:id;primaryKey"` // 对应 @TableId(type = IdType.INPUT)
+
+	// 数据时间点
+	DataTime time.Time `gorm:"column:data_time"`
+
+	// 状态：0-写入中，1-写入完成
+	Status int `gorm:"column:status"`
+
+	// 应写入的图数量
+	GraphCount int `gorm:"column:graph_count"`
+
+	// 已完成写入的图数量
+	CompletedGraphCount int `gorm:"column:completed_graph_count"`
+
+	// 开始写入时间
+	StartTime time.Time `gorm:"column:start_time"`
+
+	// 完成写入时间
+	EndTime time.Time `gorm:"column:end_time"`
+}
+
+// TableName 指定表名
+func (LoadStatisticsStatus) TableName() string {
+	return "load_statistics_status"
+}
+
+const TableNameLoadStatistics = "load_statistics"
+
+// LoadStatistics 负荷信息统计表（对应Java @TableName load_statistics）
+type LoadStatistics struct {
+	// id
+	Id string `gorm:"column:id;primaryKey" json:"id"`
+
+	// 设备id
+	Mrid string `gorm:"column:mrid" json:"mrid"`
+
+	// 设备名称。区段名称为首设备名称_下游区段
+	Name string `gorm:"column:name" json:"name"`
+
+	// 馈线id
+	FeederMrid string `gorm:"column:feeder_mrid" json:"feederMrid"`
+
+	// 馈线名称
+	FeederName string `gorm:"column:feeder_name" json:"feederName"`
+
+	// 负荷值(A)，对应Java BigDecimal，指针表示数据库可为NULL
+	Value float64 `gorm:"column:value" json:"value"`
+
+	// 设备类型，对应Java Integer，指针表示数据库可为NULL
+	EquipmentType int `gorm:"column:equipment_type" json:"equipmentType"`
+
+	// 设备类型名称
+	EquipmentTypeName string `gorm:"column:equipment_type_name" json:"equipmentTypeName"`
+
+	// 所属子区域id
+	SubregionMrid string `gorm:"column:subregion_mrid" json:"subregionMrid"`
+
+	// 负荷时间
+	Time time.Time `gorm:"column:time" json:"time"`
+
+	// 额定电流，对应Java BigDecimal
+	RatedCurrent float64 `gorm:"column:rated_current" json:"ratedCurrent"`
+
+	// 创建时间
+	CreateTime time.Time `gorm:"column:create_time" json:"createTime"`
+}
+
+// TableName 返回表名
+func (LoadStatistics) TableName() string {
+	return TableNameLoadStatistics
+}
+
+// LoadTransferAnalysisDTO 转供方案分析DTO
+type LoadTransferAnalysisDTO struct {
+	// 序号
+	SeqNo string `json:"seqNo"`
+	// 待转区域
+	PendingTransferArea string `json:"pendingTransferArea"`
+	// 故障id
+	FaultId string `json:"faultId"`
+	// 变电站
+	SubstationName string `json:"substationName"`
+	// 配电线
+	FeederName string `json:"feederName"`
+	// 实际转代区域
+	TransferArea string `json:"transferArea"`
+	// 转出负荷(A)
+	TransferLoad float64 `json:"transferLoad"`
+	// 转供用户数
+	TransferUserCount int `json:"transferUserCount"`
+	// 转代线路
+	ReplacementFeeder string `json:"replacementFeeder"`
+	// 联络开关
+	TieSwitch string `json:"tieSwitch"`
+	// 当前负载(%)
+	CurrentLoadRate float64 `json:"currentLoadRate"`
+	// 转供后负载(%)
+	AfterTransferLoadRate float64 `json:"afterTransferLoadRate"`
+	// 是否允许环网
+	AllowLoopNetwork bool `json:"allowLoopNetwork"`
+	// 是否选择方案
+	IsSelected bool `json:"isSelected"`
+	// 转供区域方案号
+	TransferAreaPlanNo string `json:"transferAreaPlanNo"`
+	// 转供区域编号
+	TransferAreaNo int `json:"transferAreaNo"`
+	// 是否负荷拆分方案
+	IsLoadSplitter bool `json:"isloadSplitter"`
 }

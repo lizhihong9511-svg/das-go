@@ -4,8 +4,8 @@ import (
 	"container/list"
 	"log/slog"
 
-	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
+	"git.utapp.cn/das-go/internal/das-fault-server/service/load_transfer/dto"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -50,7 +50,7 @@ type TopoTransferBlockAndRoute struct {
 	AllTopoSearchKey  map[string]interface{}
 
 	// ========== 搜索结果 ==========
-	RouteAndBlock *api.RouteAndBlock
+	RouteAndBlock *dto.RouteAndBlock
 
 	// ========== 内部状态 ==========
 	VisitedDevs        map[string]struct{} // 已访问设备
@@ -102,7 +102,7 @@ func NewTopoTransferBlockAndRoute(
 		ConnectedEquipIds:  connectedEquipIds,
 		ProcessedEquipIds:  processedEquipIds,
 		AllTopoSearchKey:   allTopoSearchKey,
-		RouteAndBlock:      api.NewRouteAndBlock(),
+		RouteAndBlock:      dto.NewRouteAndBlock(),
 		VisitedDevs:        make(map[string]struct{}),
 		DevParentMap:       make(map[string]string),
 		DevLevelMap:        make(map[string]int),
@@ -254,7 +254,7 @@ func (t *TopoTransferBlockAndRoute) getNeighbors(devId string) []string {
 	// 负荷侧方向
 	if t.SearchDirection == 2 || t.SearchDirection == 3 {
 		children := adjacencyMap[currentSwitch]
-		for _, child := range children {
+		for child := range children {
 			neighbors = append(neighbors, child.ID)
 		}
 	}
@@ -267,7 +267,7 @@ func (t *TopoTransferBlockAndRoute) getNeighbors(devId string) []string {
 			if _, visited := t.VisitedDevs[parent.ID]; !visited {
 				neighbors = append(neighbors, parent.ID)
 				parentChildren := adjacencyMap[parent]
-				for _, sibling := range parentChildren {
+				for sibling := range parentChildren {
 					if sibling.ID != devId {
 						neighbors = append(neighbors, sibling.ID)
 					}
@@ -278,7 +278,7 @@ func (t *TopoTransferBlockAndRoute) getNeighbors(devId string) []string {
 			// 父节点已访问：只添加子节点
 			if _, visited := t.VisitedDevs[parent.ID]; visited {
 				children := adjacencyMap[currentSwitch]
-				for _, child := range children {
+				for child := range children {
 					neighbors = append(neighbors, child.ID)
 				}
 			}
@@ -301,7 +301,7 @@ func (t *TopoTransferBlockAndRoute) findSwitchById(devId string) *graphapi.Switc
 
 	// 查找value
 	for _, children := range adjacencyMap {
-		for _, sw := range children {
+		for sw := range children {
 			if sw.ID == devId {
 				return sw
 			}

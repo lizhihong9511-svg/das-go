@@ -350,7 +350,7 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 		if err := s.faultProcessRecordService.LoadTransfer(ctx, faultId); err != nil {
 			log.Error("重新创建故障转供计算失败", zap.Error(err), zap.String("faultId", faultId))
 		}
-		if _, err := s.faultProcessRecordService.ExecuteScheme(ctx, faultId, "2"); err != nil {
+		if _, err := s.faultProcessRecordService.ExecuteScheme(ctx, faultId, 2); err != nil {
 			log.Error("执行转供方案失败", zap.Error(err), zap.String("faultId", faultId))
 		}
 	}
@@ -386,7 +386,7 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 		if err := s.faultProcessRecordService.LoadTransfer(ctx, faultId); err != nil {
 			log.Error("重新创建故障转供计算失败", zap.Error(err), zap.String("faultId", faultId))
 		}
-		if _, err := s.faultProcessRecordService.ExecuteScheme(ctx, faultId, "2"); err != nil {
+		if _, err := s.faultProcessRecordService.ExecuteScheme(ctx, faultId, 2); err != nil {
 			log.Error("执行转供方案失败", zap.Error(err), zap.String("faultId", faultId))
 		}
 	}

@@ -1,4 +1,4 @@
-package api
+package dto
 
 /**
  * @author wangshuo1
@@ -17,8 +17,8 @@ type RouteAndBlock struct {
 	InsEquipIds             map[string]struct{}   // 隔离开关集合
 	AllEquipIds             map[string]struct{}   // 所有搜索到的设备集合
 	MapRouteInfo            map[string]*RouteInfo // 路径连接关系：父设备 -> 子设备集合
-	Fblockfuk               float32               // 块负荷
-	RealOneFeedBlockfuk     float32               // 真实单馈线块负荷
+	Fblockfuk               float64               // 块负荷
+	RealOneFeedBlockfuk     float64               // 真实单馈线块负荷
 }
 
 // NewRouteAndBlock 构造函数：初始化所有集合
@@ -34,15 +34,15 @@ func NewRouteAndBlock() *RouteAndBlock {
 }
 
 // RouteInfo 路径信息结构体
-// 对应Java类：ut.pw.das.fault.service.FaLoadTransfer.Dto.RouteInfo
+// 对应Java类：ut.pw.das.fault.service.FaLoadTransferServer.Dto.RouteInfo
 type RouteInfo struct {
 	StrFeederId       string  // 所属馈线ID
 	StrSourceFeederId string  // 源馈线ID
 	NDgFlag           int     // 电源点标志：1=电源侧，0=负荷侧
-	FfdrMaxCur        float32 // 配电线最大允许电流
-	Fcurfuk           float32 // 配电线当前电流
-	Ffdryb            float32 // 配电线预备力（最大电流 - 当前电流）
-	Fblockfuk         float32 // 转供块负荷
+	FfdrMaxCur        float64 // 配电线最大允许电流
+	Fcurfuk           float64 // 配电线当前电流
+	Ffdryb            float64 // 配电线预备力（最大电流 - 当前电流）
+	Fblockfuk         float64 // 转供块负荷
 	StrRutDevId       string  // 联络开关ID
 	StrRutDgDevId     string  // 电源点设备ID
 	StrFeederName     string  // 配电线名称
@@ -129,4 +129,31 @@ func sliceToSet(s []string) map[string]struct{} {
 		m[id] = struct{}{}
 	}
 	return m
+}
+
+// BlockInfo 块信息
+type BlockInfo struct {
+	BlockNo                 int                 // 转供块编号，唯一id
+	TransferFlag            int                 // 是否已转供 =0 未计算 =1 已转供 =2 已被排除转供 3= 预备力不足无法转供
+	FinalTransferRouteDevId string              // 最终转供路径设备，记录对应转供路径的联络开关id
+	MinRouteEquipIds        map[string]struct{} // 该小块的联络开关
+	UserCount               int                 // 用户数
+	MajorUserCount          int                 // 重要用户数
+	MinBlockLoad            float64             // 块负荷
+	MinBlockEquipIds        map[string]struct{} // 块设备
+	AutoDevIds              map[string]struct{} // 可以遥控的围成设备
+	TransferRouteCount      int                 // 转供的路径数
+	TransferRouteDevIds     map[string]struct{} // 转供的路径key
+	ExcludedRouteDevIds     map[string]struct{} // 排除的路径key
+}
+
+// NewBlockInfo 创建 BlockInfo 并初始化集合字段
+func NewBlockInfo() *BlockInfo {
+	return &BlockInfo{
+		MinRouteEquipIds:    make(map[string]struct{}),
+		MinBlockEquipIds:    make(map[string]struct{}),
+		AutoDevIds:          make(map[string]struct{}),
+		TransferRouteDevIds: make(map[string]struct{}),
+		ExcludedRouteDevIds: make(map[string]struct{}),
+	}
 }

@@ -222,11 +222,11 @@ func (c *dasGraphClient) QueryAdjacentFaGraphAndFeederTopology(feederId, status 
 }
 
 func (c *dasGraphClient) QueryNodeMapByIds(ids []string) (map[string]*api.NodeDTO, error) {
-	panic("TODO: QueryNodeMapByIds 需要实现对应的 HTTP 调用")
+	return nil, errors.New("TODO: QueryNodeMapByIds 需要实现对应的 HTTP 调用")
 }
 
 func (c *dasGraphClient) GetDeviceElectricSides(graphId, switchId string) ([]*api.DeviceElectricSide, error) {
-	panic("TODO: GetDeviceElectricSides 需要实现对应的 HTTP 调用")
+	return nil, errors.New("TODO: GetDeviceElectricSides 需要实现对应的 HTTP 调用")
 }
 func (c *dasGraphClient) QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error) {
 	params := url.Values{}
