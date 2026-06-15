@@ -32,6 +32,7 @@ const (
 	FA_DEV_PARENTMAP             = "t_fa_dev_parentMap"
 	YX_DATA_PREFIX_KEY           = "t_fa_yx_data:"
 	FA_LOAD_TRANSFER_DELAY_RETRY = "t_fa_load_transfer_delay_retry"
+	FA_Isolation_LoadShiftINFO   = "t_fa_Isolation_LoadShiftInfo:"
 
 	FA_PRO_OCCURE    = "FA_PRO_OCCURE"
 	FA_PRO_JUDGE     = "FA_PRO_JUDGE"

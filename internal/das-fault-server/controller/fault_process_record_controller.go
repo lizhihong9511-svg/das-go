@@ -40,6 +40,7 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 	g.POST("/releaseFaultInterval", faultProcessRecordCtrl.releaseFaultInterval)
 	g.POST("/faultIsolation", faultProcessRecordCtrl.faultIsolation)
 	g.POST("/faultRecovery", faultProcessRecordCtrl.faultRecovery)
+	g.GET("/monitor", faultProcessRecordCtrl.monitor)
 
 }
 
@@ -290,4 +291,24 @@ func (c *FaultProcessRecordController) faultRecovery(ctx *gin.Context) {
 		return
 	}
 	response.WriteDasResponse(ctx, nil, nil)
+}
+
+// monitor 自愈记录监视
+// @Summary     自愈记录监视
+// @Description 自愈记录监视
+// @Tags        自愈记录监视
+// @Accept      JSON
+// @Produce     JSON
+// @Param       faultId query string true "故障Id"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultProcessRecord/monitor [get]
+func (c *FaultProcessRecordController) monitor(ctx *gin.Context) {
+	FaultId := ctx.Query("faultId")
+
+	res, err := c.faultProcessRecordService.Monitor(ctx, FaultId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, res)
 }

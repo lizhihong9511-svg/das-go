@@ -438,3 +438,22 @@ func GetAllDevFaProTripType(ctx context.Context, fcbId string, allDevId []string
 
 	return protectInfoDevices, nil
 }
+
+// JudgeBasisToJsonStr 等价 Java toJsonStr
+func JudgeBasisToJsonStr(list []*api.JudgeBasisItemDTO) (string, error) {
+	data, err := json.Marshal(list)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// JsonToJudgeBasisList 等价 Java toJudgeBasisItemDTOList
+func JsonToJudgeBasisList(jsonArray string) ([]*api.JudgeBasisItemDTO, error) {
+	if jsonArray == "" {
+		return nil, nil
+	}
+	var list []*api.JudgeBasisItemDTO
+	err := json.Unmarshal([]byte(jsonArray), &list)
+	return list, err
+}

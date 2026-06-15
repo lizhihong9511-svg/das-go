@@ -17,8 +17,8 @@ const (
 	OperateResultExecuteFail OperateResultEnum = "EXECUTE_FAIL" // 执行失败
 )
 
-// String 实现 Stringer 接口，打印时显示 desc
-func (o OperateResultEnum) String() string {
+// Desc 实现 Stringer 接口，打印时显示 desc
+func (o OperateResultEnum) Desc() string {
 	switch o {
 	case OperateResultUnExecute:
 		return "未执行"
