@@ -125,7 +125,7 @@ feature:
 
 # ===== 定时任务配置 =====
 scheduled-tasks:
-  enabled: true  # 定时任务总开关
+  enabled: false  # 定时任务总开关
   # 清理历史数据任务
   clear-data-job:
     enabled: true
@@ -148,7 +148,7 @@ scheduled-tasks:
 
   # 存储分钟级数据任务
   storage-task:
-    enabled: true  # 改为 true 启用定时任务
+    enabled: false  # 改为 true 启用定时任务
     datasource-name: history    # 存储数据使用的数据库实例名称
     redis-name: DB0
     # 高级性能调优参数（可选，不配置则使用默认值）
