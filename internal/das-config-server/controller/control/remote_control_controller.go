@@ -1,0 +1,263 @@
+package control
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"time"
+
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/config"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
+	myMqtt "git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/service"
+	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/response"
+	"github.com/gin-gonic/gin"
+)
+
+// RemoteControlController 遥控控制器
+type RemoteControlController struct {
+	MQMsgHandler *service.MQMsgHandler
+}
+
+func newRemoteControlController() *RemoteControlController {
+	// 获取 Redis 客户端（使用项目公共组件）
+	redisClient, err := datasource.GetRedisManager().GetClient("DB0")
+	if err != nil {
+		log.Printf("获取 Redis 客户端失败: %v", err)
+		return nil
+	}
+
+	// 包装为 go-control/redis.Client 类型
+	goControlRedis := redis.NewClient(redisClient.Client)
+
+	// 获取 MQTT 生产者（使用项目公共组件）
+	mqttProducer := mqtthandler.GetPublisher()
+
+	// 包装已有的MQTT客户端为 go-control/mqtt.Client
+	mqttClient := myMqtt.NewClientWithExisting(mqttProducer.GetClient())
+
+	// 初始化 YKTaskListManager（单例）
+	taskManager := service.GetInstance(goControlRedis)
+
+	// 初始化 YKPointLocker
+	ykPointLocker := service.NewYKPointLocker(goControlRedis, taskManager)
+
+	// 初始化 TaskSubmitter
+	taskSubmitter := service.NewTaskSubmitter(goControlRedis, mqttClient)
+
+	// 初始化 UserRpcService
+	userRpcService := service.NewUserRpcServiceImpl()
+
+	// 创建并返回 RemoteControlController
+	return &RemoteControlController{
+		MQMsgHandler: service.NewMQMsgHandler(
+			mqttClient,
+			goControlRedis,
+			ykPointLocker,
+			taskManager,
+			taskSubmitter,
+			userRpcService,
+		),
+	}
+}
+
+// InstallControlTestRouter 控制测试路由注册（兼容已有引用）
+func InstallControlTestRouter(router *gin.Engine) {
+	// 控制测试路由占位
+}
+
+// InstallRemoteControlRouter 注册遥控路由
+func InstallRemoteControlRouter(router *gin.Engine) {
+	g := router.Group("/control")
+	ctrl := newRemoteControlController()
+	g.POST("/sendControl", ctrl.sendControl)
+	g.POST("/sendPWCallCmd", ctrl.sendPWCallCmd)
+	g.POST("/sendPWParamCmd", ctrl.sendPWParamCmd)
+}
+
+// sendControl 发送遥控请求
+// @Summary 发送遥控请求
+// @Description 接收遥控请求参数并下发遥控指令
+// @Tags 遥控控制
+// @Accept json
+// @Produce json
+// @Param request body model.CtrlReqInfo true "遥控请求参数"
+// @Success 200 {object} response.ApiResult "请求成功"
+// @Router /control/sendControl [post]
+func (ctrl *RemoteControlController) sendControl(c *gin.Context) {
+	var req model.CtrlReqInfo
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+
+	if req.Operator == "" {
+		response.FailWithMessage(c, 400, "操作人不能为空")
+		return
+	}
+	if req.UUID == "" {
+		response.FailWithMessage(c, 400, "UUID不能为空")
+		return
+	}
+	if len(req.Data) == 0 {
+		response.FailWithMessage(c, 400, "遥控数据不能为空")
+		return
+	}
+
+	// 将请求对象转换为JSON字符串
+	reqJson, err := json.Marshal(req)
+	if err != nil {
+		log.Printf("序列化遥控请求失败: %v", err)
+		response.FailWithMessage(c, 500, "序列化遥控请求失败")
+		return
+	}
+
+	ctrl.MQMsgHandler.HandleMsg(config.MQTagTypeControl, string(reqJson))
+	response.OkWithData(c, gin.H{
+		"message": "遥控请求已接收",
+		"uuid":    req.UUID,
+	})
+}
+
+// sendPWCallCmd 发送配网总召请求命令
+// @Summary 发送配网总召请求命令
+// @Description 发送配网总召请求命令（总召遥信/总召遥测）
+// @Tags 遥控控制
+// @Accept json
+// @Produce json
+// @Param request body model.PWCallReqInfo true "总召请求参数"
+// @Success 200 {object} response.ApiResult "请求成功"
+// @Router /control/sendPWCallCmd [post]
+func (ctrl *RemoteControlController) sendPWCallCmd(c *gin.Context) {
+	var req model.PWCallReqInfo
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+
+	if req.UUID == "" {
+		response.FailWithMessage(c, 400, "传入的【客户端请求UUID唯一编号】不能为空")
+		return
+	}
+
+	if req.Data.DeviceId == "" {
+		response.FailWithMessage(c, 400, "传入的具体总召信息(data)为空！")
+		return
+	}
+
+	// 操作类型：0-总召遥信,1-总召遥测
+	operDesc := ""
+	switch req.Data.Type {
+	case 0: // 总召遥信
+		operDesc = "总召遥信"
+		req.Code = config.YkCodePwCallYxReq
+		if len(req.Data.Paras) == 0 {
+			response.FailWithMessage(c, 400, "传入的量测参数(paras)为空！")
+			return
+		}
+	case 1: // 总召遥测
+		operDesc = "总召遥测"
+		req.Code = config.YkCodePwCallYcReq
+		if len(req.Data.Paras) == 0 {
+			response.FailWithMessage(c, 400, "传入的量测参数(paras)为空！")
+			return
+		}
+	default:
+		response.FailWithMessage(c, 400, "传入的操作类型(type)不支持！")
+		return
+	}
+
+	// 设置时间戳
+	req.Time = time.Now().UnixMilli()
+
+	// 将请求对象转换为JSON字符串
+	reqJson, err := json.Marshal(req)
+	if err != nil {
+		log.Printf("序列化总召请求失败: %v", err)
+		response.FailWithMessage(c, 500, "序列化总召请求失败")
+		return
+	}
+
+	// 处理消息
+	ctrl.MQMsgHandler.HandleMsg(config.MQTagTypePwcall, string(reqJson))
+	response.OkWithData(c, gin.H{
+		"message": fmt.Sprintf("发送【配网%s】请求命令成功！", operDesc),
+		"uuid":    req.UUID,
+	})
+}
+
+// sendPWParamCmd 发送配网参数相关请求命令
+// @Summary 发送配网参数相关请求命令
+// @Description 发送配网参数相关（参数查询、参数设置、参数激活、撤销参数设置）请求命令
+// @Tags 遥控控制
+// @Accept json
+// @Produce json
+// @Param request body model.PWParamReqInfo true "参数请求参数"
+// @Success 200 {object} response.ApiResult "请求成功"
+// @Router /control/sendPWParamCmd [post]
+func (ctrl *RemoteControlController) sendPWParamCmd(c *gin.Context) {
+	var req model.PWParamReqInfo
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+
+	if req.UUID == "" {
+		response.FailWithMessage(c, 400, "传入的【客户端请求UUID唯一编号】不能为空")
+		return
+	}
+
+	if req.Data.DeviceId == "" {
+		response.FailWithMessage(c, 400, "传入的具体信息(data)为空！")
+		return
+	}
+
+	// 操作类型：0-参数查询,1-参数设置,2-参数激活,3-撤销参数设置
+	operDesc := ""
+	switch req.Data.Type {
+	case 0: // 参数查询
+		operDesc = "参数查询"
+		req.Code = config.YkCodePwParamGetReq
+		if len(req.Data.Paras) == 0 {
+			response.FailWithMessage(c, 400, "传入的量测参数(paras)为空！")
+			return
+		}
+	case 1: // 参数设置
+		operDesc = "参数设置"
+		req.Code = config.YkCodePwParamSetReq
+		if len(req.Data.Paras) == 0 {
+			response.FailWithMessage(c, 400, "传入的量测参数(paras)为空！")
+			return
+		}
+	case 2: // 参数激活
+		operDesc = "参数激活"
+		req.Code = config.YkCodePwParamActivateReq
+	case 3: // 撤销参数设置
+		operDesc = "撤销参数设置"
+		req.Code = config.YkCodePwParamCancelReq
+	default:
+		response.FailWithMessage(c, 400, "传入的操作类型(type)不支持！")
+		return
+	}
+
+	// 设置时间戳
+	req.Time = time.Now().UnixMilli()
+
+	// 将请求对象转换为JSON字符串
+	reqJson, err := json.Marshal(req)
+	if err != nil {
+		log.Printf("序列化参数请求失败: %v", err)
+		response.FailWithMessage(c, 500, "序列化参数请求失败")
+		return
+	}
+
+	// 处理消息
+	ctrl.MQMsgHandler.HandleMsg(config.MQTagTypePwparam, string(reqJson))
+	response.OkWithData(c, gin.H{
+		"message": fmt.Sprintf("发送【配网%s】请求命令成功！", operDesc),
+		"uuid":    req.UUID,
+	})
+}

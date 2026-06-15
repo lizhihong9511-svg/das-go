@@ -1,0 +1,153 @@
+package mqtt
+
+import (
+	"encoding/json"
+	"fmt"
+	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
+	"log"
+
+	"github.com/eclipse/paho.mqtt.golang"
+)
+
+// Client MQTT客户端
+type Client struct {
+	client          mqtt.Client
+	opts            *mqtt.ClientOptions
+	messageHandlers map[string]mqtt.MessageHandler
+}
+
+// NewClient 创建新的MQTT客户端
+func NewClient(brokerURL string, clientID string) (*Client, error) {
+	opts := mqtt.NewClientOptions()
+	opts.AddBroker(brokerURL)
+	opts.SetClientID(clientID)
+	opts.SetAutoReconnect(true)
+
+	client := mqtt.NewClient(opts)
+	if token := client.Connect(); token.Wait() && token.Error() != nil {
+		return nil, token.Error()
+	}
+
+	return &Client{
+		client:          client,
+		opts:            opts,
+		messageHandlers: make(map[string]mqtt.MessageHandler),
+	}, nil
+}
+
+// NewClientWithExisting 使用已有的MQTT客户端创建包装实例
+func NewClientWithExisting(existingClient mqtt.Client) *Client {
+	return &Client{
+		client:          existingClient,
+		messageHandlers: make(map[string]mqtt.MessageHandler),
+	}
+}
+
+// Publish 发布消息
+func (c *Client) Publish(topic string, payload interface{}) error {
+	var message string
+	switch v := payload.(type) {
+	case string:
+		message = v
+	case []byte:
+		message = string(v)
+	default:
+		bytes, err := json.Marshal(payload)
+		if err != nil {
+			return fmt.Errorf("failed to marshal payload: %w", err)
+		}
+		message = string(bytes)
+	}
+
+	token := c.client.Publish(topic, 1, false, message)
+	token.Wait()
+
+	return token.Error()
+}
+
+// Subscribe 订阅主题
+func (c *Client) Subscribe(topic string, callback mqtt.MessageHandler) error {
+	token := c.client.Subscribe(topic, 1, callback)
+	token.Wait()
+
+	return token.Error()
+}
+
+// Disconnect 断开连接
+func (c *Client) Disconnect() {
+	c.client.Disconnect(250)
+}
+
+// SendYKRequest 发送遥控请求到采集服务
+func (c *Client) SendYKRequest(reqInfo *model.AcqCtrlReqInfo) error {
+	log.Printf("Sending YK request via MQTT: %+v", reqInfo)
+
+	topic := conf.MqttTopicZNYFKAcqYkReq
+	return c.Publish(topic, reqInfo)
+}
+
+// SendPWCallRequest 发送总召请求到采集服务
+func (c *Client) SendPWCallRequest(taskInfo *model.YKTaskInfo, reqData *model.AcqPWCallReqData) (*model.AcqPWCallReqInfo, error) {
+	reqInfo := &model.AcqPWCallReqInfo{
+		Code:   taskInfo.Code,
+		Time:   taskInfo.Time,
+		TaskID: taskInfo.TaskID,
+		Data:   *reqData,
+	}
+	log.Printf("Sending PWCall request via MQTT: %+v", reqInfo)
+
+	topic := conf.MqttTopicZNYFKAcqCallReq
+	err := c.Publish(topic, reqInfo)
+	if err != nil {
+		return nil, err
+	}
+	return reqInfo, nil
+}
+
+// SendPWParamRequest 发送参数请求到采集服务
+func (c *Client) SendPWParamRequest(taskInfo *model.YKTaskInfo, reqData *model.AcqPWParamReqData) (*model.AcqPWParamReqInfo, error) {
+	reqInfo := &model.AcqPWParamReqInfo{
+		Code:   taskInfo.Code,
+		Time:   taskInfo.Time,
+		TaskID: taskInfo.TaskID,
+		Data:   *reqData,
+	}
+	log.Printf("Sending PWParam request via MQTT: %+v", reqInfo)
+
+	topic := conf.MqttTopicZNYFKAcqDown
+	err := c.Publish(topic, reqInfo)
+	if err != nil {
+		return nil, err
+	}
+	return reqInfo, nil
+}
+
+// HandleAcqResponse 处理采集服务响应
+func (c *Client) HandleAcqResponse(topic string, message mqtt.Message) {
+	log.Printf("Received message on topic %s: %s", topic, string(message.Payload()))
+
+	// 解析响应消息
+	var rspInfo model.AcqCtrlRspInfo
+	err := json.Unmarshal(message.Payload(), &rspInfo)
+	if err != nil {
+		log.Printf("Failed to unmarshal response: %v", err)
+		return
+	}
+
+	log.Printf("Parsed response: %+v", rspInfo)
+
+	// 处理响应数据
+	for _, data := range rspInfo.Data {
+		result := &model.AcqCtrlRspResult{
+			Code:   rspInfo.Code,
+			MRID:   data.MRID,
+			Result: data.Result,
+			Reason: data.Reason,
+			TaskID: rspInfo.TaskID,
+		}
+
+		// TODO: 这里可以将结果存储到Redis或其他地方
+		log.Printf("Processing result for MRID %s: %+v", data.MRID, result)
+	}
+}

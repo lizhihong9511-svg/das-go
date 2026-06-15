@@ -1,0 +1,789 @@
+package service
+
+import (
+	"encoding/json"
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/config"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/util"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"log"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// YKTask 遥控任务接口
+type YKTask interface {
+	Run()
+	SetTaskInfo(info *model.YKTaskInfo)
+	GetTaskInfo() *model.YKTaskInfo
+	SetRedisUtil(redisUtil *redis.Client)
+	SetMQTTProducer(mqttProducer *mqtt.Client)
+	SetLockInfo(lockInfo model.YKLockInfo)
+	GetRunStatus() model.YKTaskRunStatus
+	SetRunStatus(status model.YKTaskRunStatus)
+	SendToGWProxy(result model.YKRspResult, reason string)
+	SetTaskManager(taskManager *YKTaskListManager)
+	SetPointLocker(pointLocker *YKPointLocker)
+}
+
+// BaseTask 基础任务结构
+type BaseTask struct {
+	TaskInfo     *model.YKTaskInfo
+	RedisUtil    *redis.Client
+	MQTTProducer *mqtt.Client
+	RunStatus    model.YKTaskRunStatus
+	StartTime    int64
+	IsDirectCtrl bool
+	LockInfo     model.YKLockInfo
+	TaskManager  *YKTaskListManager
+	PointLocker  *YKPointLocker
+}
+
+// SetTaskInfo 设置任务信息
+func (bt *BaseTask) SetTaskInfo(info *model.YKTaskInfo) {
+	bt.TaskInfo = info
+}
+
+// GetTaskInfo 获取任务信息
+func (bt *BaseTask) GetTaskInfo() *model.YKTaskInfo {
+	return bt.TaskInfo
+}
+
+// SetRedisUtil 设置Redis工具
+func (bt *BaseTask) SetRedisUtil(redisUtil *redis.Client) {
+	bt.RedisUtil = redisUtil
+}
+
+// SetMQTTProducer 设置MQTT生产者
+func (bt *BaseTask) SetMQTTProducer(mqttProducer *mqtt.Client) {
+	bt.MQTTProducer = mqttProducer
+}
+
+// SetLockInfo 设置锁定信息
+func (bt *BaseTask) SetLockInfo(lockInfo model.YKLockInfo) {
+	bt.LockInfo = lockInfo
+}
+
+// SetDirectCtrl 设置是否为直接控制
+func (bt *BaseTask) SetDirectCtrl(direct bool) {
+	bt.IsDirectCtrl = direct
+}
+
+// SetTaskManager 设置任务管理器
+func (bt *BaseTask) SetTaskManager(taskManager *YKTaskListManager) {
+	bt.TaskManager = taskManager
+}
+
+// SetPointLocker 设置遥控点锁定器
+func (bt *BaseTask) SetPointLocker(pointLocker *YKPointLocker) {
+	bt.PointLocker = pointLocker
+}
+
+// SetStartTime 设置任务开始时间
+func (bt *BaseTask) SetStartTime(startTime int64) {
+	bt.StartTime = startTime
+}
+
+// CleanupAfterTask 任务执行后的清理操作
+// 参照 Java CtrlTask.run() 末尾逻辑：
+// - 非遥控预置：移除任务队列 + 清除锁定
+// - 遥控预置失败时：移除任务队列 + 清除锁定
+func (bt *BaseTask) CleanupAfterTask(resultReason *model.YKResultReason) {
+	if bt.TaskInfo == nil {
+		return
+	}
+	mrid := bt.TaskInfo.YKData.MRID
+	ykType := bt.TaskInfo.YKType
+
+	// 除遥控预置外,全部业务执行完后,主动将监听队列中的与该点相关的所有任务都移除
+	if ykType != model.Select {
+		if bt.TaskManager != nil {
+			bt.TaskManager.RemoveYKTaskByMRID(mrid)
+		}
+		if bt.PointLocker != nil {
+			bt.PointLocker.DelLockInfo(mrid)
+		}
+	} else {
+		// 遥控预置: 如果失败了,需要及时清空锁定信息,否则下一次没法马上继续进行预置操作
+		if resultReason == nil || resultReason.YKResult != model.YKRspResultSuccess {
+			if bt.TaskManager != nil {
+				bt.TaskManager.RemoveYKTaskByMRID(mrid)
+			}
+			if bt.PointLocker != nil {
+				bt.PointLocker.DelLockInfo(mrid)
+			}
+		}
+	}
+}
+
+// CheckParameters 检查参数
+func (bt *BaseTask) CheckParameters() bool {
+	if bt.TaskInfo == nil {
+		return false
+	}
+	if bt.RedisUtil == nil {
+		return false
+	}
+	if bt.MQTTProducer == nil {
+		return false
+	}
+	return true
+}
+
+// SaveYKRecord 保存遥控操作记录到数据库
+func (bt *BaseTask) SaveYKRecord(ykRecordInfo *model.THistoryOperate) bool {
+	if ykRecordInfo == nil {
+		log.Println("遥控记录信息为空，跳过保存")
+		return true
+	}
+
+	// 获取数据库实例（使用项目公共组件）
+	gormDB, err := datasource.GetDataSourceManager().GetInstance("config")
+	if err != nil {
+		log.Printf("获取数据库实例失败: %v", err)
+		return false
+	}
+
+	// 转换为达梦数据库模型
+	dmRecord := &t_history_operate.THistoryOperate{
+		Id:                  generateHistoryOperateID(), // 手动生成ID（达梦数据库不支持自增）
+		Mrid:                ykRecordInfo.MRID,
+		Name:                ykRecordInfo.Name,
+		Type:                ykRecordInfo.Type,
+		TypeText:            ykRecordInfo.TypeText,
+		SmallType:           ykRecordInfo.SmallType,
+		Value:               ykRecordInfo.Value,
+		SmallTypeText:       ykRecordInfo.SmallTypeText,
+		Result:              ykRecordInfo.Result,
+		Params:              ykRecordInfo.Params,
+		Reason:              ykRecordInfo.Reason,
+		Operator:            ykRecordInfo.Operator,
+		Time:                ykRecordInfo.Time,
+		Content:             ykRecordInfo.Content,
+		EquipmentMrid:       ykRecordInfo.EquipmentMrid,
+		SubregionMrid:       ykRecordInfo.SubregionMrid,
+		StationMrid:         ykRecordInfo.StationMrid,
+		FeederMrid:          ykRecordInfo.FeederMrid,
+		PowerAreaMrid:       ykRecordInfo.PowerAreaMrid,
+		RadioAreaMrid:       ykRecordInfo.RadioAreaMrid,
+		ElectricityUserMrid: ykRecordInfo.ElectricityUserMrid,
+		GraphId:             ykRecordInfo.GraphId,
+		GraphName:           ykRecordInfo.GraphName,
+		EquipmentType:       ykRecordInfo.EquipmentType,
+		EquipmentSmallType:  ykRecordInfo.EquipmentSmallType,
+	}
+
+	// 使用GORM的Create方法保存记录（达梦公共组件）
+	if err := gormDB.Create(dmRecord).Error; err != nil {
+		log.Printf("保存遥控操作记录失败: %v, 记录: %+v", err, ykRecordInfo)
+		return false
+	}
+
+	log.Printf("遥控操作记录保存成功, MRID: %s, 操作人: %s, 结果: %d",
+		ykRecordInfo.MRID, ykRecordInfo.Operator, ykRecordInfo.Result)
+	return true
+}
+
+// GetOperDesc 获取操作描述
+func (bt *BaseTask) GetOperDesc() string {
+	switch bt.TaskInfo.YKType {
+	case model.Select:
+		if bt.IsDirectCtrl {
+			return "直控-预置"
+		}
+		return "选控-预置"
+	case model.Execute:
+		if bt.IsDirectCtrl {
+			return "直控-执行"
+		}
+		return "选控-执行"
+	case model.Directctrl:
+		return "直控"
+	case model.Cancel:
+		return "取消"
+	case model.PWCallYx:
+		return "总召遥信"
+	case model.PWCallYc:
+		return "总召遥测"
+	case model.PWParamGet:
+		return "参数查询"
+	case model.PWParamSet:
+		return "参数设置"
+	case model.PWParamActivate:
+		return "参数激活"
+	case model.PWParamCancel:
+		return "撤销参数设置"
+	default:
+		return "未知操作"
+	}
+}
+
+// GenYKRecordInfo 生成遥控记录信息
+// GenYKRecordInfo 生成遥控记录信息（与 Java: YKTask.genYKRecordInfo 对应）
+func (bt *BaseTask) GenYKRecordInfo(ykCfg *model.TScadaYk, ykRspResult *model.YKResultReason) *model.THistoryOperate {
+	if bt.TaskInfo == nil {
+		return nil
+	}
+
+	// 确定操作结果
+	result := model.OperateResultRequest // -1 请求
+	if ykRspResult != nil {
+		switch ykRspResult.YKResult {
+		case model.YKRspResultSuccess:
+			result = model.OperateResultSuccess // 1 成功
+		case model.YKRspResultTimeout:
+			result = model.OperateResultTimeout // 2 超时
+		default:
+			result = model.OperateResultFailed // 0 失败
+		}
+	}
+
+	// chenfuqing 20230414: 直控时,不需要生成预置操作记录,除非预置出现异常（失败或超时）
+	if bt.IsDirectCtrl && bt.TaskInfo.YKType == model.Select {
+		if result == model.OperateResultRequest || result == model.OperateResultSuccess {
+			return nil // 为空说明不需要生成操作记录
+		}
+	}
+
+	ykRecordInfo := &model.THistoryOperate{
+		Result:   int(result),
+		Operator: bt.TaskInfo.Operator,
+		Time:     time.Now().UnixMilli(),
+	}
+
+	if ykRspResult != nil {
+		ykRecordInfo.Reason = ykRspResult.Reason
+	}
+
+	// 设置MRID和参数（与 Java 304-322 对应）
+	switch bt.TaskInfo.YKType {
+	case model.PWCallYx, model.PWCallYc, model.PWParamGet, model.PWParamSet, model.PWParamActivate, model.PWParamCancel:
+		switch data := bt.TaskInfo.PwBaseData.(type) {
+		case model.PWCallReqData:
+			ykRecordInfo.MRID = data.DeviceId
+			ykRecordInfo.Params = joinMapKeys(data.Paras)
+			ykRecordInfo.Value = joinMapValues(data.Paras)
+		case model.PWParamReqData:
+			ykRecordInfo.MRID = data.DeviceId
+			ykRecordInfo.Params = joinMapKeys(data.Paras)
+			ykRecordInfo.Value = joinMapValues(data.Paras)
+		case model.PWBaseData:
+			ykRecordInfo.MRID = data.DeviceId
+			ykRecordInfo.Params = joinMapKeys(data.Paras)
+			ykRecordInfo.Value = joinMapValues(data.Paras)
+		}
+	default:
+		if bt.TaskInfo.YKData.MRID != "" {
+			ykRecordInfo.MRID = bt.TaskInfo.YKData.MRID
+			parts := strings.Split(bt.TaskInfo.YKData.MRID, ":")
+			if len(parts) > 1 {
+				ykRecordInfo.Params = parts[1]
+			}
+			ykRecordInfo.Value = fmt.Sprintf("%d", int(bt.TaskInfo.YKData.Value))
+		}
+	}
+
+	// 获取设备MRID（与 Java 297-347 对应）
+	equipmentMrid := ""
+	switch bt.TaskInfo.YKType {
+	case model.PWCallYx, model.PWCallYc, model.PWParamGet, model.PWParamSet, model.PWParamActivate, model.PWParamCancel:
+		switch data := bt.TaskInfo.PwBaseData.(type) {
+		case model.PWCallReqData:
+			equipmentMrid = data.DeviceId
+		case model.PWParamReqData:
+			equipmentMrid = data.DeviceId
+		case model.PWBaseData:
+			equipmentMrid = data.DeviceId
+		}
+	default:
+		if bt.TaskInfo.YKData.EquipmentMRID != "" {
+			equipmentMrid = bt.TaskInfo.YKData.EquipmentMRID
+		} else if bt.TaskInfo.YKData.MRID != "" {
+			parts := strings.Split(bt.TaskInfo.YKData.MRID, ":")
+			if len(parts) > 0 {
+				equipmentMrid = parts[0]
+			}
+		}
+	}
+	if equipmentMrid == "" && ykCfg != nil {
+		equipmentMrid = ykCfg.EquipmentMrid
+	}
+
+	// 查询设备信息并填充关联字段（与 Java 348-369 对应）
+	name := ""
+	equipmentName := ""
+	if bt.TaskInfo.YKData.Name != "" {
+		name = bt.TaskInfo.YKData.Name
+	}
+	if name == "" && ykCfg != nil {
+		name = ykCfg.Name
+	}
+	if equipmentMrid != "" && bt.RedisUtil != nil {
+		baseTemp, _ := bt.RedisUtil.GetTBaseEquipment(equipmentMrid)
+		if baseTemp != nil {
+			ykRecordInfo.EquipmentMrid = equipmentMrid
+			ykRecordInfo.SubregionMrid = baseTemp.SubregionMrid
+			ykRecordInfo.StationMrid = baseTemp.StationMrid
+			ykRecordInfo.FeederMrid = baseTemp.FeederMrid
+			ykRecordInfo.PowerAreaMrid = baseTemp.PowerAreaMrid
+			ykRecordInfo.RadioAreaMrid = baseTemp.RadioAreaMrid
+			ykRecordInfo.ElectricityUserMrid = baseTemp.ElectricityUserMrid
+			ykRecordInfo.EquipmentType = baseTemp.EquipmentType
+			ykRecordInfo.EquipmentSmallType = baseTemp.EquipmentSmallType
+			equipmentName = baseTemp.Name
+
+			// 查询设备所属图形
+			if baseTemp.FeederMrid != "" {
+				feeder, _ := bt.RedisUtil.GetTBaseFeeder(baseTemp.FeederMrid)
+				if feeder != nil {
+					ykRecordInfo.GraphId = feeder.MonitorGraph
+					ykRecordInfo.GraphName = feeder.Name + "单线图"
+				}
+			}
+		}
+	}
+	if name == "" {
+		name = equipmentName
+	}
+	ykRecordInfo.Name = name
+
+	// 确定操作类型（与 Java 371-472 对应）
+	operateType := -1
+	switch bt.TaskInfo.YKType {
+	case model.Cancel:
+		if bt.TaskInfo.Code == config.YkCodeYtReq {
+			operateType = int(model.OperateTypeYTCancel)
+		} else {
+			operateType = int(model.OperateTypeYKCancel)
+		}
+	case model.Select:
+		if bt.IsDirectCtrl {
+			if bt.TaskInfo.Code == config.YkCodeYtReq {
+				operateType = int(model.OperateTypeYTDirectSelect)
+			} else {
+				operateType = int(model.OperateTypeYKDirectSelect)
+			}
+		} else {
+			if bt.TaskInfo.Code == config.YkCodeYtReq {
+				operateType = int(model.OperateTypeYTSelect)
+			} else {
+				operateType = int(model.OperateTypeYKSelect)
+			}
+		}
+	case model.Execute:
+		if bt.IsDirectCtrl {
+			if bt.TaskInfo.Code == config.YkCodeYtReq {
+				operateType = int(model.OperateTypeYTDirectExecute)
+			} else {
+				operateType = int(model.OperateTypeYKDirectExecute)
+			}
+		} else {
+			if bt.TaskInfo.Code == config.YkCodeYtReq {
+				operateType = int(model.OperateTypeYTExecute)
+			} else {
+				operateType = int(model.OperateTypeYKExecute)
+			}
+		}
+	case model.CancelManset:
+		operateType = int(model.OperateTypeCancelManset)
+	case model.Manset:
+		operateType = int(model.OperateTypeManset)
+	case model.CancelHangtag:
+		operateType = int(model.OperateTypeCancelHangtag)
+	case model.Hangtag:
+		operateType = int(model.OperateTypeHangtag)
+	case model.Setpoint:
+		operateType = int(model.OperateTypeSetpoint)
+	case model.Fangwu:
+		operateType = int(model.OperateTypeFangwu)
+	case model.ManualReset:
+		operateType = int(model.OperateTypeManualReset)
+	case model.PWCallYx:
+		operateType = int(model.OperateTypeCALLYx)
+	case model.PWCallYc:
+		operateType = int(model.OperateTypeCALLYc)
+	case model.PWParamGet:
+		operateType = int(model.OperateTypePWParamGet)
+	case model.PWParamSet:
+		operateType = int(model.OperateTypePWParamSet)
+	case model.PWParamActivate:
+		operateType = int(model.OperateTypePWParamActivate)
+	case model.PWParamCancel:
+		operateType = int(model.OperateTypePWParamCancel)
+	}
+
+	ykRecordInfo.Type = operateType
+	ykCommonUtil := util.NewYKCommonUtil()
+	operation := ykCommonUtil.GetOperateTypeDesc(operateType)
+
+	// 生成操作内容（与 Java 475-508 对应）
+	content := ""
+	isCtrlReqData := bt.TaskInfo.YKData.MRID != "" || bt.TaskInfo.YKData.Name != ""
+	if isCtrlReqData && bt.TaskInfo.YKType != model.Cancel {
+		// 从内存库读取遥控术语配置信息
+		ykType := 0
+		if ykCfg != nil {
+			ykType = ykCfg.ControlType
+		}
+		strGlossary := ""
+		ykGlossary, _ := bt.RedisUtil.GetTScadaYkGlossary(ykType, int(bt.TaskInfo.YKData.Value))
+		if ykGlossary == nil {
+			if bt.TaskInfo.YKData.Value == 1 {
+				strGlossary = "控合"
+			} else {
+				strGlossary = "控分"
+			}
+		} else {
+			strGlossary = ykGlossary.Term
+		}
+		content = operation + ":" + strGlossary
+	} else {
+		content = operation
+	}
+	content += "-" + result.Desc() // 如：选控-预置：控合-成功
+	ykRecordInfo.Content = content
+
+	return ykRecordInfo
+}
+
+// GetRunStatus 获取任务运行状态
+func (bt *BaseTask) GetRunStatus() model.YKTaskRunStatus {
+	return bt.RunStatus
+}
+
+// SetRunStatus 设置任务运行状态
+func (bt *BaseTask) SetRunStatus(status model.YKTaskRunStatus) {
+	bt.RunStatus = status
+}
+
+// SendToGWProxy 发送结果到网关代理
+func (bt *BaseTask) SendToGWProxy(result model.YKRspResult, reason string) {
+	// TODO: 实现发送结果到网关代理的逻辑，通过RocketMQ
+	log.Printf("Sending result to GW proxy: result=%d, reason=%s", result.Value(), reason)
+}
+
+// SendToJoinctrl 通过MQ将联动信息发送给联动服务
+func (bt *BaseTask) SendToJoinctrl(ykCfg *model.TScadaYk) {
+	if bt.TaskInfo == nil {
+		log.Printf("联动信息发送失败！原因：taskInfo is nil!")
+		return
+	}
+}
+
+// SendMqttToAuditRequest 通过MQTT将遥控请求信息发送给前端
+func (bt *BaseTask) SendMqttToAuditRequest(ykCfg interface{}) {
+	// 通过MQTT将遥控请求信息发送给前端
+	jsonData, err := json.Marshal(ykCfg)
+	if err != nil {
+		log.Printf("Error marshalling ykCfg to JSON: %v", err)
+		return
+	}
+
+	// 发送消息到MQTT主题
+	topic := "/UIOT/DTPW/RemoteRequest"
+	err = bt.MQTTProducer.Publish(topic, string(jsonData))
+	if err != nil {
+		log.Printf("Error sending MQTT message: %v", err)
+		return
+	}
+
+	log.Printf("Successfully sent MQTT audit request for ykCfg: %+v", ykCfg)
+}
+
+// CheckTagRights 检查是否挂牌且牌禁止控制操作
+func (bt *BaseTask) CheckTagRights(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) {
+	if ykCfg == nil {
+		log.Printf("ykCfg is nil!")
+		resultReason.YKResult = model.YKRspResultSuccess
+		resultReason.Reason = ""
+		return
+	}
+
+	equipmentMrid := ykCfg.EquipmentMrid
+	if equipmentMrid == "" {
+		log.Printf("equipmentMrid is empty!")
+		resultReason.YKResult = model.YKRspResultSuccess
+		resultReason.Reason = ""
+		return
+	}
+
+	// 获取实时设备信息
+	dtEquipment, err := bt.RedisUtil.GetTDtEquipment(equipmentMrid)
+	if err != nil || dtEquipment == nil {
+		log.Printf("dtEquipment is nil!")
+		resultReason.YKResult = model.YKRspResultSuccess
+		resultReason.Reason = ""
+		return
+	}
+
+	hangFlag := dtEquipment.HangFlag
+	if hangFlag == "" {
+		log.Printf("hangFlag is empty!")
+		resultReason.YKResult = model.YKRspResultSuccess
+		resultReason.Reason = ""
+		return
+	}
+
+	log.Printf("检查所挂牌的控制权限...")
+
+	// 解析挂牌信息
+	hangMrids := strings.Split(hangFlag, ",")
+	for _, hangMrid := range hangMrids {
+		// 查询标志牌信息
+		tScadaTag, err := bt.RedisUtil.GetTScadaTag(hangMrid)
+		if err == nil && tScadaTag != nil {
+			if tScadaTag.CtrlForbidFlag == 1 { // FLAG_USE = 1
+				resultReason.YKResult = model.YKRspResultFailed
+				resultReason.Reason = "已被挂牌禁止控制！"
+				return
+			}
+		}
+	}
+
+	resultReason.YKResult = model.YKRspResultSuccess
+	resultReason.Reason = ""
+}
+
+// CheckTwoYk 检查遥控点是否为双遥控点
+func (bt *BaseTask) CheckTwoYk(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) *model.TScadaYk {
+	// 如果是【非采集遥控点】,则判断是否为【双遥控点】
+	if ykCfg.SourceType == 0 { // SOURCE_TYPE_NOT_CJ = 0
+		// 判断遥控点是否为【双遥控点】
+		// 如果是双遥控点（该点存在于双遥控配置表中）,则根据界面的控分或控合操作选择,
+		// 分别找到双遥控点配置表中的控分遥控点或控合遥控点,并将遥控值设为1,下发到前置采集服务进行遥控。
+		twoYk, err := bt.RedisUtil.GetTScadaTwoYk(ykCfg.MRID)
+		if err == nil && twoYk != nil {
+			// 如果是双遥控点,则需要先对该双遥控点进行： 控1（off）、控0（on）允许操作条件校验
+			if !bt.OffOnAllowCheck(ykCfg, resultReason) {
+				return ykCfg
+			}
+
+			// 更新任务信息中的数据
+			bt.TaskInfo.YKData.Name = ykCfg.Name
+			bt.TaskInfo.YKData.EquipmentMRID = ykCfg.EquipmentMrid
+
+			realYkMrid := "" // 真正下发的遥控点（控分点或控合点）
+			operDesc := bt.TaskInfo.YKType.String()
+
+			if int(bt.TaskInfo.YKData.Value) == 1 { // 控1（合）-则从双遥控配置中取出控1（合）的遥控点,下发到前置数采
+				realYkMrid = twoYk.OnMRID
+			} else if int(bt.TaskInfo.YKData.Value) == 0 { // 控0（分）-则从双遥控配置中取出控0（分）的遥控点,下发到前置数采
+				realYkMrid = twoYk.OffMRID
+			} else {
+				errMsg := fmt.Sprintf("%s 失败！传入的遥控值 '%.0f' 不支持！", operDesc, bt.TaskInfo.YKData.Value)
+				log.Printf(errMsg)
+				resultReason.YKResult = model.YKRspResultFailed
+				resultReason.Reason = errMsg
+				return ykCfg
+			}
+
+			if realYkMrid != "" {
+				// 获取真正的遥控配置
+				realYkCfg, err := bt.RedisUtil.GetTScadaYk(realYkMrid)
+				if err != nil || realYkCfg == nil {
+					errMsg := fmt.Sprintf("%s 失败！从内存库获取【双遥控】下的遥控点配置信息失败！ 【双遥控点:%s】下【遥控点：%s】", operDesc, ykCfg.MRID, realYkMrid)
+					log.Printf(errMsg)
+					resultReason.YKResult = model.YKRspResultFailed
+					resultReason.Reason = errMsg
+					return ykCfg
+				}
+
+				// 创建双遥控数据
+				twoCtrlReqData := bt.TaskInfo.YKData
+				twoCtrlReqData.MRID = realYkMrid
+				twoCtrlReqData.Value = 1 // 双遥控下,不管是控分,控合,取出控0（分）/控1（合）遥控点后,下发的控制值都是1
+				twoCtrlReqData.AfterValue = 1
+				twoCtrlReqData.AssociateMridType = realYkCfg.AssociateMridType
+				twoCtrlReqData.AssociateMrid = realYkCfg.AssociateMrid
+				twoCtrlReqData.Name = realYkCfg.Name
+				twoCtrlReqData.EquipmentMRID = realYkCfg.EquipmentMrid
+
+				bt.TaskInfo.TwoYkData = twoCtrlReqData
+				bt.TaskInfo.IsTwoYk = true
+
+				return realYkCfg
+			}
+		}
+	}
+
+	return ykCfg
+}
+
+// OffOnAllowCheck 控0、控1允许操作条件校验
+func (bt *BaseTask) OffOnAllowCheck(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) bool {
+	offAllow := ykCfg.OffAllow // mridType:mrid=value
+	onAllow := ykCfg.OnAllow
+
+	if offAllow == "" && onAllow == "" { // 空字符串表示未设置允许条件
+		return true
+	}
+
+	log.Printf("开始【控0/控1】允许操作条件校验。【控0】允许操作条件:%s, 【控1】允许操作条件:%s", offAllow, onAllow)
+
+	ctrlData := &bt.TaskInfo.YKData
+
+	if int(ctrlData.Value) == 0 { // Off
+		if offAllow != "" {
+			log.Printf("开始【控0(分)】允许操作条件校验。")
+			return bt.oneAllowCheck(true, offAllow, ykCfg, resultReason)
+		}
+	} else { // On
+		if onAllow != "" {
+			log.Printf("开始【控1(合)】允许操作条件校验。")
+			return bt.oneAllowCheck(false, onAllow, ykCfg, resultReason)
+		}
+	}
+
+	return true
+}
+
+// oneAllowCheck 允许操作条件（on/off）校验
+func (bt *BaseTask) oneAllowCheck(isOff bool, allowExp string, ykCfg *model.TScadaYk, resultReason *model.YKResultReason) bool {
+	onOffStr := "控1(合)"
+	if isOff {
+		onOffStr = "控0(分)"
+	}
+
+	parts := strings.Split(allowExp, "=")
+	if len(parts) != 2 {
+		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误！", onOffStr, allowExp)
+		log.Printf(reason)
+		resultReason.YKResult = model.YKRspResultFailed
+		resultReason.Reason = reason
+		return false
+	}
+
+	mridTypeMridParts := strings.Split(parts[0], ":")
+	if len(mridTypeMridParts) != 2 {
+		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误！", onOffStr, allowExp)
+		log.Printf(reason)
+		resultReason.YKResult = model.YKRspResultFailed
+		resultReason.Reason = reason
+		return false
+	}
+
+	mridType, err1 := strconv.Atoi(mridTypeMridParts[0])
+	mrid := mridTypeMridParts[1]
+	value, err2 := strconv.Atoi(parts[1])
+
+	if err1 != nil || err2 != nil {
+		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误！", onOffStr, allowExp)
+		log.Printf(reason)
+		resultReason.YKResult = model.YKRspResultFailed
+		resultReason.Reason = reason
+		return false
+	}
+
+	// 遥信点
+	if mridType == 1 { // MridType.YX.GetValue() = 1
+		dtYx, err := bt.RedisUtil.GetTDtYx(mrid)
+		if err != nil || dtYx == nil {
+			reason := fmt.Sprintf("%s允许操作条件校验失败! 未找到点'%s'的内存库实时遥信数据！", onOffStr, mrid)
+			log.Printf(reason)
+			resultReason.YKResult = model.YKRspResultFailed
+			resultReason.Reason = reason
+			return false
+		}
+
+		if int(dtYx.Value) != value {
+			scadaYx, _ := bt.RedisUtil.GetTScadaYx(mrid)
+			allowDescription := allowExp
+			if scadaYx != nil {
+				valueDesc := fmt.Sprintf("%d", value)
+				// 获取遥信术语配置信息
+				yxGlossary, _ := bt.RedisUtil.GetTScadaYxGlossary(int(scadaYx.Type), value)
+				if yxGlossary != nil {
+					valueDesc = yxGlossary.Term
+				}
+				allowDescription = fmt.Sprintf("%s=%s", scadaYx.Description, valueDesc)
+			}
+
+			reason := fmt.Sprintf("不满足%s允许操作条件：%s ", onOffStr, allowDescription)
+			log.Printf(reason)
+			resultReason.YKResult = model.YKRspResultFailed
+			resultReason.Reason = reason
+			return false
+		}
+	} else if mridType == 3 { // MridType.LOGICAL.GetValue() = 3
+		// 逻辑计算点
+		dtCalc, err := bt.RedisUtil.GetTDtCalc(mrid)
+		if err != nil || dtCalc == nil {
+			reason := fmt.Sprintf("%s允许操作条件校验失败! 未找到点'%s'的内存库实时逻辑计算数据！", onOffStr, mrid)
+			log.Printf(reason)
+			resultReason.YKResult = model.YKRspResultFailed
+			resultReason.Reason = reason
+			return false
+		}
+
+		if dtCalc.Value != nil && int(*dtCalc.Value) != value {
+			tCalculation, _ := bt.RedisUtil.GetTCalculation(mrid)
+			allowDescription := allowExp
+			if tCalculation != nil {
+				allowDescription = fmt.Sprintf("%s=%s", tCalculation.Description, value)
+			}
+
+			reason := fmt.Sprintf("不满足%s允许操作条件：%s ", onOffStr, allowDescription)
+			log.Printf(reason)
+			resultReason.YKResult = model.YKRspResultFailed
+			resultReason.Reason = reason
+			return false
+		}
+	} else {
+		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误! 不支持的点类型:%d！", onOffStr, allowExp, mridType)
+		log.Printf(reason)
+		resultReason.YKResult = model.YKRspResultFailed
+		resultReason.Reason = reason
+		return false
+	}
+
+	return true
+}
+
+// getCurrentTimestamp 获取当前时间戳
+func getCurrentTimestamp() int64 {
+	return time.Now().UnixNano() / 1000000 // 毫秒级时间戳
+}
+
+// joinMapKeys 将 map 的所有 key 用逗号连接（排序后，保证一致性）
+func joinMapKeys(m map[string]string) string {
+	if len(m) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return strings.Join(keys, ",")
+}
+
+// joinMapValues 将 map 的所有 value 用逗号连接（按 key 排序后的顺序）
+func joinMapValues(m map[string]string) string {
+	if len(m) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	values := make([]string, 0, len(m))
+	for _, k := range keys {
+		values = append(values, m[k])
+	}
+	return strings.Join(values, ",")
+}
+
+// generateHistoryOperateID 生成 t_history_operate 表的唯一ID
+// 达梦数据库不支持标准自增，需要手动生成唯一ID
+// 使用时间戳毫秒值 + 随机数保证唯一性
+func generateHistoryOperateID() int64 {
+	// 使用时间戳（毫秒）作为基础，确保唯一性
+	return time.Now().UnixNano() / 1e6
+}

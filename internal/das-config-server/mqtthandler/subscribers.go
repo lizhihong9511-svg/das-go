@@ -7,7 +7,12 @@ package mqtthandler
 
 import (
 	"context"
+	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
+	goControlMqtt "git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
+	goControlRedis "git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
+	goControlService "git.utapp.cn/das-go/internal/das-config-server/go-control/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
 
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -38,8 +43,48 @@ func RegistrySubscribers(ctx context.Context, mtClient mqtt.Client) error {
 		log.Infof("成功订阅主题: %s, QoS: %d", topic, qos)
 	}
 
+	// 订阅遥控响应主题（go-control模块）- 统一处理所有数采响应（遥控、总召、参数）
+	if err := subscribeYkResponse(mtClient); err != nil {
+		return err
+	}
+
 	return nil
 }
+
+// subscribeYkResponse 订阅数采遥控响应消息
+func subscribeYkResponse(mtClient mqtt.Client) error {
+	// 获取Redis工具实例
+	redisCli, err := datasource.GetRedisManager().GetClient("DB0")
+	if err != nil {
+		log.Errorf("获取Redis客户端失败: %v", err)
+		return err
+	}
+
+	// 创建go-control的Redis客户端包装器（使用底层原生Redis Client）
+	redisUtil := goControlRedis.NewClient(redisCli.Client)
+
+	// 创建MQTT客户端包装器
+	mqttClient := goControlMqtt.NewClientWithExisting(mtClient)
+
+	// 创建数采服务实例
+	acqService := goControlService.NewAcqService(redisUtil, mqttClient)
+
+	// 订阅数采响应主题
+	handler := func(client mqtt.Client, message mqtt.Message) {
+		acqService.HandleAcqResponse(message)
+	}
+
+	token := mtClient.Subscribe(conf.MqttTopicZNYFKAcqYkRsp, 1, handler)
+	if token.Wait() && token.Error() != nil {
+		log.Errorf("订阅数采响应主题 %s 失败: %v", conf.MqttTopicZNYFKAcqYkRsp, token.Error())
+		return token.Error()
+	}
+
+	log.Infof("成功订阅数采响应主题: %s, QoS: 1", conf.MqttTopicZNYFKAcqYkRsp)
+	return nil
+}
+
+
 
 // handleMqttMessage 处理MQTT消息
 // 对应Java方法: @ServiceActivator(inputChannel = "mqttInputChannel") public void handleMessage(Message<?> message)

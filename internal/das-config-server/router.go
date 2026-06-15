@@ -11,6 +11,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/controller/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/baseType"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/common_config"
+	"git.utapp.cn/das-go/internal/das-config-server/controller/control"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/dataquery"
 	"git.utapp.cn/das-go/internal/das-config-server/controller/scada"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -90,6 +91,9 @@ func initRouter(g *gin.Engine) {
 	dataquery.InstallOperationMonitoringRouter(g)
 	dataquery.InstallHistoryDataRouter(g)
 	controller.InstallHistoryOperationRouter(g)
+	// 控制测试路由
+	control.InstallControlTestRouter(g)
+	control.InstallRemoteControlRouter(g)
 	//acq服务路由
 	acq.InstallAcqYxRouter(g)
 	acq.InstallAcqYcRouter(g)

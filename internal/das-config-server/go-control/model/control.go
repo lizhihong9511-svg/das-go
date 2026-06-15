@@ -1,0 +1,700 @@
+package model
+
+// ReqInfo 请求信息基类
+type ReqInfo struct {
+	Code     string `json:"code"`
+	Time     int64  `json:"time"`
+	Operator string `json:"operator"`
+	UUID     string `json:"uuid"`
+	Token    string `json:"token"`
+}
+
+// CtrlReqInfo 遥控请求信息
+type CtrlReqInfo struct {
+	ReqInfo
+	Data []CtrlReqData `json:"data"`
+}
+
+// CtrlReqData 遥控请求数据
+type CtrlReqData struct {
+	MRID              string  `json:"mrid"`
+	Value             float64 `json:"value"`
+	Type              int     `json:"type"`
+	OutTime           int     `json:"outTime"`
+	CheckFlag         int     `json:"checkFlag"`         // 判断对应点值标志,1判断,0不判断
+	AssociateMridType int     `json:"associateMridType"` // 对应点类型,可为空
+	AssociateMrid     string  `json:"associateMrid"`     // 对应点id,可为空
+	BeforeValue       int     `json:"beforeValue"`       // 遥控前值,可为空
+	AfterValue        int     `json:"afterValue"`        // 遥控后值,可为空
+	Extend            string  `json:"extend"`            // 扩展
+	BeforeYcDtValue   float64 `json:"-"`                 // 遥控前的遥测实时值
+	Name              string  `json:"name"`              // 名称
+	EquipmentMRID     string  `json:"equipmentMrid"`     // 设备MRID
+}
+
+// RspInfo 响应信息
+type RspInfo struct {
+	Result int    `json:"result"`
+	Reason string `json:"reason"`
+	Code   string `json:"code,omitempty"`
+	Time   int64  `json:"time,omitempty"`
+	UUID   string `json:"uuid,omitempty"`
+}
+
+// CtrlRspInfo 遥控响应信息
+type CtrlRspInfo struct {
+	RspInfo
+	Data []CtrlRspData `json:"data"`
+}
+
+// CtrlRspData 遥控响应数据
+type CtrlRspData struct {
+	Result int    `json:"result"`
+	Reason string `json:"reason"`
+	Extend string `json:"extend,omitempty"`
+	MRID   string `json:"mrid"`
+}
+
+// AcqCtrlReqInfo 采集遥控请求信息
+type AcqCtrlReqInfo struct {
+	Code   string         `json:"code"`
+	Time   int64          `json:"time"`
+	TaskID string         `json:"taskId"`
+	Data   []AcqYKReqData `json:"data"`
+}
+
+// AcqYKReqData 采集遥控请求数据
+type AcqYKReqData struct {
+	MRID  string `json:"mrid"`
+	Value int    `json:"value"`
+	Type  int    `json:"type"`
+}
+
+// AcqCtrlRspInfo 采集遥控响应信息
+type AcqCtrlRspInfo struct {
+	Code   string         `json:"code"`
+	TaskID string         `json:"taskId"`
+	Data   []AcqYKRspData `json:"data"`
+}
+
+// AcqYKRspData 采集遥控响应数据
+type AcqYKRspData struct {
+	MRID   string `json:"mrid"`
+	Result int    `json:"result"`
+	Reason string `json:"reason"`
+}
+
+// AcqCtrlRspResult 采集遥控响应结果
+type AcqCtrlRspResult struct {
+	Code   string `json:"code"`
+	MRID   string `json:"mrid"`
+	Result int    `json:"result"`
+	Reason string `json:"reason"`
+	TaskID string `json:"taskId"`
+}
+
+// YKTaskInfo 遥控任务信息
+type YKTaskInfo struct {
+	Code       string          `json:"code"`
+	Time       int64           `json:"time"`
+	Operator   string          `json:"operator"`
+	UUID       string          `json:"uuid"`
+	Token      string          `json:"token"`
+	YKType     YKReqType       `json:"ykType"`
+	YKData     CtrlReqData     `json:"ykData"`
+	PwBaseData interface{}     `json:"pwBaseData"` // 配网总召/参数相关数据
+	UserInfo   UserInfo        `json:"userInfo"`
+	Timeout    int             `json:"timeout"`
+	TaskID     string          `json:"taskId"`
+	IsTwoYk    bool            `json:"isTwoYk"`
+	TwoYkData  CtrlReqData     `json:"twoYkData"`
+	RunStatus  YKTaskRunStatus `json:"runStatus"` // 任务运行状态
+}
+
+// UserPermissionInfo 用户权限信息
+type UserPermissionInfo struct {
+	PermissionID   int    `json:"permissionId"`
+	PermissionName string `json:"permissionName"`
+	Resources      string `json:"resources"` // 权限编码
+}
+
+// UserInfo 用户信息
+type UserInfo struct {
+	UserName           string               `json:"userName"`
+	UserID             string               `json:"userId"`
+	Level              int                  `json:"level"`              // 服务优先级（安全）,1级为最低,最高无限制
+	UserType           int                  `json:"userType"`           // 用户类型
+	ValidFlag          int                  `json:"validFlag"`          // 用户状态 0已注销 1正常 2休眠
+	UserPermissionList []UserPermissionInfo `json:"userPermissionList"` // 用户权限列表
+}
+
+// YKResultReason 遥控结果原因
+type YKResultReason struct {
+	Reason   string
+	YKResult YKRspResult
+}
+
+// NewYKResultReason 创建一个新的 YKResultReason，并初始化默认值
+// 对应 Java: public YKResultReason() { reason = ""; ykResult = ControlConstant.YKRspResult.Success; }
+func NewYKResultReason() *YKResultReason {
+	return &YKResultReason{
+		Reason:   "",
+		YKResult: YKRspResultSuccess,
+	}
+}
+
+// Error 实现 error 接口
+func (e *YKResultReason) Error() string {
+	return e.Reason
+}
+
+// ReqInfoInterface 定义 ReqInfo 的接口
+type ReqInfoInterface interface {
+	GetCode() string
+	GetTime() int64
+	GetOperator() string
+	GetUUID() string
+	GetToken() string
+}
+
+// Getter 方法
+func (r *ReqInfo) GetCode() string {
+	return r.Code
+}
+
+func (r *ReqInfo) GetTime() int64 {
+	return r.Time
+}
+
+func (r *ReqInfo) GetOperator() string {
+	return r.Operator
+}
+
+func (r *ReqInfo) GetUUID() string {
+	return r.UUID
+}
+
+func (r *ReqInfo) GetToken() string {
+	return r.Token
+}
+
+// YKReqType 遥控请求类型
+type YKReqType int
+
+const (
+	Cancel          YKReqType = iota // 取消
+	Select                           // 预置
+	Execute                          // 执行
+	Directctrl                       // 直接控制
+	CancelManset                     // 取消人工置数
+	Manset                           // 人工置数
+	CancelHangtag                    // 取消挂牌
+	Hangtag                          // 挂牌
+	Setpoint                         // 设点
+	Fangwu                           // 防误校验
+	BingKong                         // 并控
+	ManualReset                      // 手动复归
+	PWCallYx                         // 总召遥信
+	PWCallYc                         // 总召遥测
+	Audit                            // 遥控审批
+	PWParamGet                       // 参数查询
+	PWParamSet                       // 参数设置
+	PWParamActivate                  // 参数激活
+	PWParamCancel                    // 撤销参数设置
+)
+
+func (t YKReqType) String() string {
+	switch t {
+	case Cancel:
+		return "Cancel"
+	case Select:
+		return "Select"
+	case Execute:
+		return "Execute"
+	case Directctrl:
+		return "Directctrl"
+	case CancelManset:
+		return "CancelManset"
+	case Manset:
+		return "Manset"
+	case CancelHangtag:
+		return "CancelHangtag"
+	case Hangtag:
+		return "Hangtag"
+	case Setpoint:
+		return "Setpoint"
+	case Fangwu:
+		return "Fangwu"
+	case BingKong:
+		return "BingKong"
+	case ManualReset:
+		return "ManualReset"
+	case PWCallYx:
+		return "PWCallYx"
+	case PWCallYc:
+		return "PWCallYc"
+	case Audit:
+		return "Audit"
+	case PWParamGet:
+		return "PWParamGet"
+	case PWParamSet:
+		return "PWParamSet"
+	case PWParamActivate:
+		return "PWParamActivate"
+	case PWParamCancel:
+		return "PWParamCancel"
+	default:
+		return "Unknown"
+	}
+}
+
+// YKRspResult 遥控响应结果
+type YKRspResult int
+
+const (
+	YKRspResultUnknown YKRspResult = -1 // 未知
+	YKRspResultFailed  YKRspResult = 0  // 失败
+	YKRspResultSuccess YKRspResult = 1  // 成功
+	YKRspResultTimeout YKRspResult = 2  // 超时
+)
+
+func (r YKRspResult) Value() int {
+	return int(r)
+}
+
+// YKTaskRunStatus 遥控任务运行状态
+type YKTaskRunStatus int
+
+const (
+	YKTaskRunStatusNotstart YKTaskRunStatus = iota // 未开始
+	YKTaskRunStatusDoing                           // 运行中
+	YKTaskRunStatusTimeout                         // 超时
+	YKTaskRunStatusEnd                             // 结束
+)
+
+// TScadaYk 遥控配置信息
+type TScadaYk struct {
+	MRID              string `json:"mrid"`
+	Description       string `json:"description"`
+	ControlType       int    `json:"controlType"`       // 控制方式：1选择遥控 2直接遥控 3简单直控 4双席遥控
+	EquipmentMrid     string `json:"equipmentMrid"`     // 关联设备
+	FwFlag            int    `json:"fwFlag"`            // 防误校验标志（0：不校验；1：校验）
+	AssociateMrid     string `json:"associateMrid"`     // 关联点ID
+	AssociateMridType int    `json:"associateMridType"` // 关联点类型
+	Checkflag         int    `json:"checkflag"`         // 控后状态开关
+	OffAllow          string `json:"offAllow"`          // 允许控分
+	OnAllow           string `json:"onAllow"`           // 允许控合
+	Name              string `json:"name"`              // 名称
+	SourceType        int    `json:"sourceType"`        // 数据源类型
+	StationMRID       string `json:"stationMrid"`       // 站点MRID
+}
+
+// TDtYx 遥信实时数据
+type TDtYx struct {
+	MRID  string  `json:"mrid"`
+	Value float64 `json:"value"`
+}
+
+// TBaseEquipment 基础设备信息（与Java端保持一致）
+type TBaseEquipment struct {
+	MRID                string `json:"mrid"`                // 设备唯一标识
+	Name                string `json:"name"`                // 设备名
+	AliasName           string `json:"aliasName"`           // 设备别名
+	Description         string `json:"description"`         // 设备描述
+	FwCheckFlag         int    `json:"fwCheckFlag"`         // 防误校验标志; 0：不校验,1：校验; 默认为0
+	FwMrid              string `json:"fwMrid"`              // 防误点唯一标识
+	SubregionMrid       string `json:"subregionMrid"`       // 子区域MRID
+	StationMrid         string `json:"stationMrid"`         // 厂站MRID
+	FeederMrid          string `json:"feederMrid"`          // 馈线MRID
+	PowerAreaMrid       string `json:"powerAreaMrid"`       // 供区MRID
+	RadioAreaMrid       string `json:"radioAreaMrid"`       // 台区MRID
+	ElectricityUserMrid string `json:"electricityUserMrid"` // 用户MRID
+	RtuMrid             string `json:"rtuMrid"`             // RTU MRID
+	EquipmentType       int    `json:"equipmentType"`       // 设备类型
+	EquipmentSmallType  int    `json:"equipmentSmallType"`  // 设备小类
+}
+
+// TBaseFeeder 馈线信息
+type TBaseFeeder struct {
+	MRID         string `json:"mrid"`         // 馈线唯一标识
+	Name         string `json:"name"`         // 馈线名称
+	MonitorGraph string `json:"monitorGraph"` // 监视图
+}
+
+// YKStatics 遥控总统计数据
+type YKStatics struct {
+	OnCount         int     `json:"on_count"`          // on操作次数统计
+	OffCount        int     `json:"off_count"`         // off操作次数统计
+	OnSuccessCount  int     `json:"on_success_count"`  // on操作成功次数统计
+	OffSuccessCount int     `json:"off_success_count"` // off操作成功次数统计
+	SuccessRate     float64 `json:"success_rate"`      // 操作成功率统计
+	TimeStamp       int64   `json:"times_stamp"`       // 最近操作时间时间
+}
+
+// TScadaTwoYk 双遥控配置信息
+type TScadaTwoYk struct {
+	MRID              string `json:"mrid"`
+	Description       string `json:"description"`
+	ControlType       int    `json:"controlType"`       // 控制方式：1选择遥控 2直接遥控 3简单直控 4双席遥控
+	EquipmentMrid     string `json:"equipmentMrid"`     // 关联设备
+	FwFlag            int    `json:"fwFlag"`            // 防误校验标志（0：不校验；1：校验）
+	AssociateMrid     string `json:"associateMrid"`     // 关联点ID
+	AssociateMridType int    `json:"associateMridType"` // 关联点类型
+	Checkflag         int    `json:"checkflag"`         // 控后状态开关
+	OffAllow          int    `json:"offAllow"`          // 允许控分
+	OnAllow           int    `json:"onAllow"`           // 允许控合
+	FirstControlMRID  string `json:"firstControlMrid"`  // 第一遥控MRID
+	SecondControlMRID string `json:"secondControlMrid"` // 第二遥控MRID
+	OnMRID            string `json:"onMrid"`            // 合闸遥控MRID
+	OffMRID           string `json:"offMrid"`           // 分闸遥控MRID
+}
+
+// TDtEquipment 实时设备信息
+type TDtEquipment struct {
+	MRID        string  `json:"mrid"`
+	Description string  `json:"description"`
+	Value       float64 `json:"value"`             // 设备当前值
+	Status      int     `json:"status"`            // 设备状态
+	UpdateTime  int64   `json:"updateTime"`        // 更新时间戳
+	Quality     int     `json:"quality"`           // 数据质量
+	Voltage     float64 `json:"voltage,omitempty"` // 电压值(可选)
+	Current     float64 `json:"current,omitempty"` // 电流值(可选)
+	Power       float64 `json:"power,omitempty"`   // 功率值(可选)
+	HangFlag    string  `json:"hangFlag"`          // 挂牌标识
+}
+
+// TScadaTag 挂牌信息
+type TScadaTag struct {
+	MRID           string `json:"mrid"`
+	Description    string `json:"description"`
+	TagType        int    `json:"tagType"`        // 挂牌类型：1检修 2警告 3接地 4隔离等
+	EquipmentMrid  string `json:"equipmentMrid"`  // 关联设备MRID
+	TagStatus      int    `json:"tagStatus"`      // 挂牌状态：0无 1有
+	Operator       string `json:"operator"`       // 操作员
+	OperateTime    int64  `json:"operateTime"`    // 操作时间
+	Remark         string `json:"remark"`         // 备注
+	CtrlForbidFlag int    `json:"ctrlForbidFlag"` // 控制禁止标志：0不禁控 1禁控
+}
+
+// TScadaYx 遥信配置信息
+type TScadaYx struct {
+	MRID            string  `json:"mrid"`
+	Description     string  `json:"description"`
+	EquipmentMrid   string  `json:"equipmentMrid"`   // 关联设备MRID
+	YxType          int     `json:"yxType"`          // 遥信类型
+	YxValueType     int     `json:"yxValueType"`     // 遥信值类型：1单点 2双点
+	Threshold       float64 `json:"threshold"`       // 阈值
+	AlarmEnable     int     `json:"alarmEnable"`     // 是否启用告警：0否 1是
+	AlarmDelay      int     `json:"alarmDelay"`      // 告警延时(毫秒)
+	YxArea          string  `json:"yxArea"`          // 遥信区域
+	YxGroup         string  `json:"yxGroup"`         // 遥信组别
+	DisplayPriority int     `json:"displayPriority"` // 显示优先级
+	Type            int     `json:"type"`            // 类型
+}
+
+// TDtCalc 逻辑计算实时数据
+type TDtCalc struct {
+	MRID        string    `json:"mrid"`
+	Description string    `json:"description"`
+	Value       *float64  `json:"value"`             // 计算结果值
+	CalcMethod  string    `json:"calcMethod"`        // 计算方法
+	InputValues []float64 `json:"inputValues"`       // 输入值数组
+	UpdateTime  int64     `json:"updateTime"`        // 更新时间
+	Quality     int       `json:"quality"`           // 数据质量
+	Formula     string    `json:"formula,omitempty"` // 计算公式
+}
+
+// TCalculation 逻辑计算配置信息
+type TCalculation struct {
+	MRID          string   `json:"mrid"`
+	Description   string   `json:"description"`
+	CalcName      string   `json:"calcName"`      // 计算名称
+	CalcMethod    string   `json:"calcMethod"`    // 计算方法
+	Formula       string   `json:"formula"`       // 计算公式
+	InputPoints   []string `json:"inputPoints"`   // 输入点数组
+	OutputPoint   string   `json:"outputPoint"`   // 输出点
+	CalcInterval  int      `json:"calcInterval"`  // 计算间隔(秒)
+	Enable        int      `json:"enable"`        // 是否启用：0否 1是
+	ThresholdHigh float64  `json:"thresholdHigh"` // 高阈值
+	ThresholdLow  float64  `json:"thresholdLow"`  // 低阈值
+	AlarmEnable   int      `json:"alarmEnable"`   // 是否启用告警
+}
+
+// TScadaYxGlossary 遥信术语配置信息
+type TScadaYxGlossary struct {
+	TypeVal     int    `json:"typeVal"`     // 类型值
+	Value       int    `json:"value"`       // 状态值
+	Description string `json:"description"` // 描述
+	Text        string `json:"text"`        // 显示文本
+	Color       string `json:"color"`       // 显示颜色
+	Icon        string `json:"icon"`        // 图标标识
+	Priority    int    `json:"priority"`    // 优先级
+	GroupName   string `json:"groupName"`   // 组名
+	Term        string `json:"term"`        // 术语
+}
+
+// JoinCtrlInfo 遥控联动信息
+type JoinCtrlInfo struct {
+	Code string        `json:"code"`
+	Time int64         `json:"time"`
+	Data *JoinCtrlData `json:"data"`
+}
+
+// TScadaYkGlossary 遥控术语配置信息
+type TScadaYkGlossary struct {
+	ID    int    `json:"id"`    // 唯一标识
+	Type  int    `json:"type"`  // 遥控类型
+	Value int    `json:"value"` // 遥控值
+	Term  string `json:"term"`  // 术语
+}
+
+// JoinCtrlData 遥控联动数据
+type JoinCtrlData struct {
+	MRID        string `json:"mrid"`        // 点唯一标识
+	MRIDType    int    `json:"mridType"`    // 点类型
+	StationMRID string `json:"stationMrid"` // 厂站
+	State       int    `json:"state"`
+	Value       int    `json:"value"`
+}
+
+// TDtYc 遥测实时数据
+type TDtYc struct {
+	MRID        string   `json:"mrid"`
+	Description string   `json:"description"`
+	Value       float64  `json:"value"`                 // 遥测值
+	Status      int      `json:"status"`                // 状态
+	UpdateTime  int64    `json:"updateTime"`            // 更新时间戳
+	Quality     int      `json:"quality"`               // 数据质量
+	Unit        string   `json:"unit,omitempty"`        // 单位
+	Coefficient *float64 `json:"coefficient,omitempty"` // 系数
+	BaseValue   *float64 `json:"baseValue,omitempty"`   // 基准值
+}
+
+// YKLockInfo 遥控锁定信息
+type YKLockInfo struct {
+	YKType    int    `json:"yktype"`    // 遥控操作类型
+	MRID      string `json:"mrid"`      // 点唯一标志
+	Operator  string `json:"operator"`  // 操作者
+	UserID    int    `json:"userId"`    // 操作者用户ID号
+	Token     string `json:"token"`     // 操作者用户token
+	Timeout   int    `json:"timeout"`   // 超时时间
+	ProcessID int    `json:"processId"` // 执行的进程ID号
+	TaskID    string `json:"taskId"`    // 任务ID
+}
+
+// THistoryOperate 遥控操作记录信息
+type THistoryOperate struct {
+	ID                  int64  `gorm:"column:id;primaryKey;autoIncrement:false;type:bigint unsigned;not null;comment:记录ID" json:"id"` // 记录ID
+	MRID                string `json:"mrid"`                                                                                            // 遥控点标识
+	Name                string `json:"name"`                                                                                            // 遥控点名称
+	Type                int    `json:"type"`                                                                                            // 操作类型
+	TypeText            string `json:"typeText"`                                                                                        // 操作大类文本值
+	SmallType           string `json:"smallType"`                                                                                       // 操作小类
+	Value               string `json:"value"`                                                                                           // 动作/值
+	SmallTypeText       string `json:"smallTypeText"`                                                                                   // 操作小类文本值
+	Result              int    `json:"result"`                                                                                          // 操作结果: -1请求,0失败,1成功,2超时
+	Params              string `json:"params"`                                                                                          // 参数
+	Reason              string `json:"reason"`                                                                                          // 操作理由
+	Operator            string `json:"operator"`                                                                                        // 操作人
+	Time                int64  `json:"time"`                                                                                            // 确认时间
+	Content             string `json:"content"`                                                                                         // 操作内容
+	EquipmentMrid       string `json:"equipmentMrid"`                                                                                   // 设备
+	SubregionMrid       string `json:"subregionMrid"`                                                                                   // 所属子区域
+	StationMrid         string `json:"stationMrid"`                                                                                     // 所属厂站
+	FeederMrid          string `json:"feederMrid"`                                                                                      // 所属馈线
+	PowerAreaMrid       string `json:"powerAreaMrid"`                                                                                   // 所属供区
+	RadioAreaMrid       string `json:"radioAreaMrid"`                                                                                   // 所属台区
+	ElectricityUserMrid string `json:"electricityUserMrid"`                                                                             // 所属用户
+	GraphId             string `json:"graphId"`                                                                                         // 图id
+	GraphName           string `json:"graphName"`                                                                                       // 图名称
+	EquipmentType       int    `json:"equipmentType"`                                                                                   // 设备类型
+	EquipmentSmallType  int    `json:"equipmentSmallType"`                                                                              // 设备小类
+}
+
+// OperateType 操作类型枚举
+type OperateType int
+
+const (
+	OperateTypeYKCancel        OperateType = 0  // 遥控取消
+	OperateTypeYKSelect        OperateType = 1  // 选控预置
+	OperateTypeYKExecute       OperateType = 2  // 选控执行
+	OperateTypeYKDirectSelect  OperateType = 3  // 直控预置
+	OperateTypeYKDirectExecute OperateType = 4  // 直控执行
+	OperateTypeCancelManset    OperateType = 5  // 取消人工置数
+	OperateTypeManset          OperateType = 6  // 人工置数
+	OperateTypeCancelHangtag   OperateType = 7  // 取消挂牌
+	OperateTypeHangtag         OperateType = 8  // 挂牌
+	OperateTypeSetpoint        OperateType = 9  // 设点
+	OperateTypeFangwu          OperateType = 10 // 防误校验
+	OperateTypeManualReset     OperateType = 11 // 手动复归
+	OperateTypeCALLYx          OperateType = 12 // 总召遥信
+	OperateTypeCALLYc          OperateType = 13 // 总召遥测
+	OperateTypePWParamGet      OperateType = 14 // 参数查询
+	OperateTypePWParamSet      OperateType = 15 // 参数设置
+	OperateTypePWParamActivate OperateType = 16 // 参数激活
+	OperateTypePWParamCancel   OperateType = 17 // 撤销参数设置
+	OperateTypeYTCancel        OperateType = 18 // 遥调取消
+	OperateTypeYTSelect        OperateType = 19 // 遥调预置
+	OperateTypeYTExecute       OperateType = 20 // 遥调执行
+	OperateTypeYTDirectSelect  OperateType = 21 // 遥调直控预置
+	OperateTypeYTDirectExecute OperateType = 22 // 遥调直控执行
+)
+
+// OperateResult 操作结果枚举
+type OperateResult int
+
+const (
+	OperateResultRequest OperateResult = -1 // 请求
+	OperateResultFailed  OperateResult = 0  // 失败
+	OperateResultSuccess OperateResult = 1  // 成功
+	OperateResultTimeout OperateResult = 2  // 超时
+)
+
+func (r OperateResult) Desc() string {
+	switch r {
+	case OperateResultRequest:
+		return "请求"
+	case OperateResultFailed:
+		return "失败"
+	case OperateResultSuccess:
+		return "成功"
+	case OperateResultTimeout:
+		return "超时"
+	default:
+		return "未知"
+	}
+}
+
+// PWBaseData 配网基础数据
+type PWBaseData struct {
+	DeviceId string            `json:"deviceId"`
+	Paras    map[string]string `json:"paras"`
+}
+
+// PWCallReqInfo 总召请求信息
+type PWCallReqInfo struct {
+	ReqInfo
+	Data PWCallReqData `json:"data"`
+}
+
+// PWCallReqData 总召请求数据
+type PWCallReqData struct {
+	PWBaseData
+	Type int `json:"type"` // 操作类型：0-总召遥信,1-总召遥测
+}
+
+// PWParamReqInfo 参数请求信息
+type PWParamReqInfo struct {
+	ReqInfo
+	Data PWParamReqData `json:"data"`
+}
+
+// PWParamReqData 参数请求数据
+type PWParamReqData struct {
+	PWBaseData
+	Area       string `json:"area"`
+	IsActivate int    `json:"isActivate"`
+	Type       int    `json:"type"` // 操作类型：0-参数查询,1-参数设置,2-参数激活,3-撤销参数设置
+}
+
+// PWCallRspInfo 总召响应信息
+type PWCallRspInfo struct {
+	Code string        `json:"code"`
+	Data PWCallRspData `json:"data"`
+}
+
+// PWCallRspData 总召响应数据
+type PWCallRspData struct {
+	PWBaseData
+}
+
+// PWParamRspInfo 参数响应信息
+type PWParamRspInfo struct {
+	Code string         `json:"code"`
+	Data PWParamRspData `json:"data"`
+}
+
+// PWParamRspData 参数响应数据
+type PWParamRspData struct {
+	PWBaseData
+	Area       string `json:"area"`
+	IsActivate int    `json:"isActivate"`
+}
+
+// AcqPWCallReqInfo 采集总召请求信息
+type AcqPWCallReqInfo struct {
+	Code   string           `json:"code"`
+	Time   int64            `json:"time"`
+	TaskID string           `json:"taskId"`
+	Data   AcqPWCallReqData `json:"data"`
+}
+
+// AcqPWCallReqData 采集总召请求数据
+type AcqPWCallReqData struct {
+	DeviceId string            `json:"deviceId"`
+	RtuId    string            `json:"rtuId"`
+	Paras    map[string]string `json:"paras"`
+}
+
+// AcqPWParamReqInfo 采集参数请求信息
+type AcqPWParamReqInfo struct {
+	Code   string            `json:"code"`
+	Time   int64             `json:"time"`
+	TaskID string            `json:"taskId"`
+	Data   AcqPWParamReqData `json:"data"`
+}
+
+// AcqPWParamReqData 采集参数请求数据
+type AcqPWParamReqData struct {
+	DeviceId   string            `json:"deviceId"`
+	RtuId      string            `json:"rtuId"`
+	Area       string            `json:"area"`
+	IsActivate int               `json:"isActivate"`
+	Paras      map[string]string `json:"paras"`
+}
+
+// AcqPWUpRspResult 采集配网上行响应结果
+type AcqPWUpRspResult struct {
+	Code   string `json:"code"`
+	Result int    `json:"result"`
+	Reason string `json:"reason"`
+	Data   string `json:"data"`
+	TaskID string `json:"taskId"`
+	MRID   string `json:"mrid"`
+}
+
+// AcqPWCallRspInfo 采集总召响应信息（数采返回的原始消息）
+type AcqPWCallRspInfo struct {
+	Code   string           `json:"code"`
+	Time   int64            `json:"time"`
+	TaskID string           `json:"taskId"`
+	Data   AcqPWCallRspData `json:"data"`
+}
+
+// AcqPWCallRspData 采集总召响应数据
+type AcqPWCallRspData struct {
+	DeviceId string            `json:"deviceId"`
+	RtuId    string            `json:"rtuId"`
+	Result   int               `json:"result"`
+	Reason   string            `json:"reason"`
+	Paras    map[string]string `json:"paras"`
+}
+
+// AcqPWParamRspInfo 采集参数响应信息（数采返回的原始消息）
+type AcqPWParamRspInfo struct {
+	Code   string            `json:"code"`
+	Time   int64             `json:"time"`
+	TaskID string            `json:"taskId"`
+	Data   AcqPWParamRspData `json:"data"`
+}
+
+// AcqPWParamRspData 采集参数响应数据
+type AcqPWParamRspData struct {
+	DeviceId   string            `json:"deviceId"`
+	RtuId      string            `json:"rtuId"`
+	Area       string            `json:"area"`
+	IsActivate int               `json:"isActivate"`
+	Result     int               `json:"result"`
+	Reason     string            `json:"reason"`
+	Paras      map[string]string `json:"paras"`
+}

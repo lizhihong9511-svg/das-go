@@ -34,7 +34,7 @@ const (
 type THistoryOperate struct {
 	// 记录ID
 	// Required: true
-	Id int64 `gorm:"column:id;primaryKey;type:bigint unsigned;not null;comment:记录ID" json:"id" valid:"id"`
+	Id int64 `gorm:"column:id;primaryKey;autoIncrement:false;type:bigint unsigned;not null;comment:记录ID" json:"id" valid:"id"`
 	// 遥控点标识
 	Mrid string `gorm:"column:mrid;type:varchar(255);comment:遥控点标识" json:"mrid" valid:"mrid"`
 	// 遥控点名称
