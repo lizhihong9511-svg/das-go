@@ -45,6 +45,12 @@ const (
 
 	BreakerType = 10007
 
+	AccidentGeneral   = 10006 //量测类型（主站配置的）事故总
+	OverCurrent       = 10008 //量测类型（主站配置的）过流
+	InstantaneousTrip = 10009 //量测类型（主站配置的）速断
+	ZeroSequence      = 10010 //量测类型（主站配置的）零序
+	Grounding         = 10011 //量测类型（主站配置的）接地
+
 	FaRecordStateTemp    = 1
 	FaRecordStateJudge   = 2
 	FaRecordStateAuto    = 3
