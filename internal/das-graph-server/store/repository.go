@@ -21,6 +21,7 @@ type TopoGraphRepository interface {
 	GetByGraphName(ctx context.Context, graphName string) (*ttopograph.TTopoGraph, error)
 	UpdateById(ctx context.Context, entity *ttopograph.TTopoGraph) (bool, error)
 	Save(ctx context.Context, entity *ttopograph.TTopoGraph) (bool, error)
+	SaveBatch(ctx context.Context, entity []*ttopograph.TTopoGraph) error
 	GetById(ctx context.Context, id int64) (*ttopograph.TTopoGraph, error)
 }
 

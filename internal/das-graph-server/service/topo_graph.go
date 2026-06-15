@@ -40,12 +40,14 @@ type TopoGraphService interface {
 	GetGraphList(ctx context.Context, drawType string) ([]*api.TopoGraphVO, error)
 	GetByIds(ctx context.Context, ids []string) ([]*api.TopoGraphVO, error)
 	DelGraph(ctx context.Context, dto api.TopoGraphVO) (bool, error)
+	DelGraphByGraphName(ctx context.Context, graphName string) (bool, error)
 	DelGraphs(ctx context.Context, graphIds []string) (bool, error)
 	CleanGraphModel(ctx context.Context, graphId string) (bool, error)
 	BatchImport(ctx context.Context, req *api.BatchImportReq) ([]string, error)
 	UploadCIMFiles(ctx context.Context, req *api.BatchUploadCIMFileReq) (*api.BatchUploadResultVO, error)
 	UpdateModelWithoutCIMFile(ctx context.Context, req *api.BatchUploadCIMFileReq) error
 	UpdateModelWithCIMFile(ctx context.Context, req *api.BatchUploadCIMFileReq) error
+	UploadCIMFileOnly(ctx context.Context, req *api.BatchUploadCIMFileReq) error
 	BindUsfFileToLedger(ctx context.Context, req *api.BindUsfFileToLedgerReq) error
 	GetModelGenQueueSize(ctx context.Context) int
 	ChangeVersionAndGenModel(ctx context.Context, id int64, regionId string, version int, generateLedger bool) error
@@ -650,7 +652,7 @@ func (s *topoGraphService) ChangeVersionAndGenModel(ctx context.Context, id int6
 				entity.ModelFailureReason = converter.StringPtr("")
 				// 生成台账
 				if generateLedger && converter.IntValue(entity.AutoFlag) == 1 {
-					err := s.graphModelSrv.generateLedgerAndPoint(ctx, converter.StringValue(tf.FilePath), strconv.FormatInt(entity.ID, 10), regionId)
+					_, err := s.graphModelSrv.generateLedgerAndPoint(ctx, converter.StringValue(tf.FilePath), strconv.FormatInt(entity.ID, 10), regionId)
 					if err != nil {
 						log.Errorf("生成模型台账和点表异常: %v", err)
 					}
@@ -795,6 +797,62 @@ func (s *topoGraphService) UpdateCIMFile(ctx context.Context, cimFile *multipart
 	}
 	return s.ChangeVersionAndGenModel(ctx, graphId, subregionId, lastVersion+1, true)
 }
+
+// UploadCIMFileOnly 只上传CIM文件不成图
+func (s *topoGraphService) UploadCIMFileOnly(ctx context.Context, req *api.BatchUploadCIMFileReq) error {
+	graphEntities := make([]*ttopograph.TTopoGraph, 0)
+	graphFileEntities := make([]*ttopofile.TTopoFile, 0)
+	for _, file := range req.Files {
+		graphId := int64(idutil.GetIntID())
+		// 生成虚拟的图形记录
+		// 默认是馈线类型
+		graphEntity := &ttopograph.TTopoGraph{
+			ID:             graphId,
+			DirectoryID:    converter.Int64Ptr(-1),
+			DelTag:         converter.IntPtr(0),
+			CurrentVersion: converter.IntPtr(1),
+			AutoFlag:       converter.IntPtr(1),
+			DrawType:       converter.StringPtr(string(enums.FEEDER)),
+			GraphStatus:    converter.StringPtr("UN_GEN"),
+			UpdateTime:     converter.TimePtr(time.Now()),
+			CreateTime:     converter.TimePtr(time.Now()),
+		}
+		f, _ := s.storeFileLocally(file, enums.TopoFileTypeXMLCIM)
+		fileEntity := createFileEntity(time.Now(), f, enums.TopoFileTypeXMLCIM, 0, graphId)
+		equipments, err := s.graphModelSrv.generateLedgerAndPoint(ctx, converter.StringValue(fileEntity.FilePath), strconv.FormatInt(graphEntity.ID, 10), req.SubregionId)
+		if err != nil {
+			return err
+		}
+		for _, val := range equipments.EquipmentMap {
+			if val["type"] == "LowVoltageAreas" {
+				// 台区的cim
+				graphEntity.DrawType = converter.StringPtr(string(enums.LOWVOLTAGEAREAS))
+				graphEntity.GraphName = val["name"] + "_AUTO_GEN"
+
+			}
+			if val["PSRType"] == "PD_10000100" && val["IsCurrentFeeder"] == "true" {
+				// 馈线图的cim
+				graphEntity.DrawType = converter.StringPtr(string(enums.FEEDER))
+				graphEntity.GraphName = val["name"] + "_AUTO_GEN"
+			}
+		}
+		// 根据图形名称删除旧的历史记录
+		_, _ = s.DelGraphByGraphName(ctx, graphEntity.GraphName)
+		graphEntities = append(graphEntities, graphEntity)
+		graphFileEntities = append(graphFileEntities, fileEntity)
+
+	}
+	return s.store.WithTransaction(func(tx store.Factory) error {
+		if err := tx.TopoGraphRepository().SaveBatch(ctx, graphEntities); err != nil {
+			return err
+		}
+		if err := tx.TopoFileRepository().SaveBatch(ctx, graphFileEntities); err != nil {
+			return err
+		}
+		return nil
+	})
+}
+
 func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart.FileHeader, graphId int64, version int) error {
 	// 获取CIM文件记录，确保指定版本的CIM文件存在
 	cimFile, err := s.store.TopoFileRepository().GetByVersionAndType(ctx, graphId, version, enums.TopoFileTypeXMLCIM)

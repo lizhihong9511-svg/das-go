@@ -32,6 +32,7 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 	g.POST("/batchUploadCIMFile", topoGraphCtrl.batchUploadCIMFile)
 	g.POST("/uploadCIMFile", topoGraphCtrl.updateModelWithCIMFile)
 	g.POST("/uploadCIMNoFile", topoGraphCtrl.updateModelWithoutCIMFile)
+	g.POST("/uploadCIMFileOnly", topoGraphCtrl.uploadCIMFileOnly)
 	g.POST("/batchRegenerate", topoGraphCtrl.batchRegenerate)
 	g.POST("/changeVersion", topoGraphCtrl.changeVersion)
 	g.POST("/updateCIMFile", topoGraphCtrl.updateCIMFile)
@@ -48,6 +49,7 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 	g.POST("/bindUsfFileToLedger", topoGraphCtrl.bindUsfFileToLedger)
 	g.POST("/generateDedicatedAreaDiagram", topoGraphCtrl.generateDedicatedAreaDiagram)
 	g.POST("/generateFeederBalanceDiagram", topoGraphCtrl.generateFeederBalanceDiagram)
+
 }
 
 type TopoGraphController struct {
@@ -274,6 +276,21 @@ func (ctrl *TopoGraphController) updateModelWithCIMFile(c *gin.Context) {
 		return
 	}
 	err := ctrl.topoGraphService.UpdateModelWithCIMFile(c, &req)
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+
+	response.WriteDasResponse(c, nil, true)
+}
+
+func (ctrl *TopoGraphController) uploadCIMFileOnly(c *gin.Context) {
+	var req api.BatchUploadCIMFileReq
+	if err := c.ShouldBind(&req); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	err := ctrl.topoGraphService.UploadCIMFileOnly(c, &req)
 	if err != nil {
 		response.WriteDasResponse(c, err, nil)
 		return

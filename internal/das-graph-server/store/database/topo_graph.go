@@ -147,6 +147,13 @@ func (r *topoGraphRepository) Save(ctx context.Context, entity *ttopograph.TTopo
 	}
 	return result.RowsAffected > 0, nil
 }
+func (r *topoGraphRepository) SaveBatch(ctx context.Context, entities []*ttopograph.TTopoGraph) error {
+	result := r.db.WithContext(ctx).Create(entities)
+	if result.Error != nil {
+		return errors.WithStack(result.Error)
+	}
+	return nil
+}
 func (r *topoGraphRepository) GetById(ctx context.Context, id int64) (*ttopograph.TTopoGraph, error) {
 	var entity ttopograph.TTopoGraph
 	err := r.db.WithContext(ctx).

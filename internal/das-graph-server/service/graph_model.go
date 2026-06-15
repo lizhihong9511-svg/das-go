@@ -23,7 +23,7 @@ import (
 type GraphModelService interface {
 	genModel(ctx context.Context, graphId string, cimFilePath string) error
 	cleanModel(ctx context.Context, graphId string) error
-	generateLedgerAndPoint(ctx context.Context, filePath string, graphId string, subregionId string) error
+	generateLedgerAndPoint(ctx context.Context, filePath string, graphId string, subregionId string) (*api.ImportEquipmentDto, error)
 }
 
 func newGraphModelService(graphdb *falkordb.FalkorDB) GraphModelService {
@@ -164,15 +164,15 @@ func (s *graphModelService) cleanModel(ctx context.Context, graphId string) erro
 	return err
 }
 
-func (s *graphModelService) generateLedgerAndPoint(ctx context.Context, filePath string, graphId string, subregionId string) error {
+func (s *graphModelService) generateLedgerAndPoint(ctx context.Context, filePath string, graphId string, subregionId string) (*api.ImportEquipmentDto, error) {
 	_ = ctx
 	fd, err := os.Open(filePath)
 	if err != nil {
-		return errors.WithStack(err)
+		return nil, errors.WithStack(err)
 	}
 	doc := etree.NewDocument()
 	if _, err := doc.ReadFrom(fd); err != nil {
-		return err
+		return nil, err
 	}
 
 	root := doc.Root()
@@ -236,9 +236,9 @@ func (s *graphModelService) generateLedgerAndPoint(ctx context.Context, filePath
 
 	err = yfkclient.NewYfkHttpClient().EquipmentService().ImportEquipment(importEquipmentDto)
 	if err != nil {
-		return errors.Wrap(err, "调用设备导入Dubbo接口异常")
+		return nil, errors.Wrap(err, "调用设备导入Dubbo接口异常")
 	}
-	return nil
+	return importEquipmentDto, nil
 }
 
 func getStringSliceFromResult(record *falkordb.Record, key string) []string {
