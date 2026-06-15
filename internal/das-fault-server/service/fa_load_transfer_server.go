@@ -128,11 +128,37 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		log.Error("调用拓扑服务查询馈线关系数据失败", zap.Error(err))
 		return fmt.Errorf("调用拓扑服务查询馈线关系数据失败: %w", err)
 	}
+	log.Info("调用拓扑服务获取本线路馈线拓扑图成功", zap.Any("graphFaData", s.graphFaData))
 
 	s.graphFaDataAll, err = topoAnalysisService.QueryAllFeedRelatedBySwitchId(feederId, outputSwitch.ID, constant.REAL_TIME_STATE)
 	if err != nil {
 		log.Error("调用拓扑服务查询所有馈线关系数据失败", zap.Error(err))
 		return fmt.Errorf("调用拓扑服务查询所有馈线关系数据失败: %w", err)
+	}
+
+	idAdjacencyMap := make(map[string]map[string]struct{})
+	adjacencyMapAll := s.graphFaDataAll.AdjacencyMap
+
+	// 遍历邻接表转换为设备ID映射
+	for srcSwitch, dstSet := range adjacencyMapAll {
+		srcId := srcSwitch.ID
+		// 初始化当前源设备的邻接ID集合
+		idSet := make(map[string]struct{})
+		for dstSwitch := range dstSet {
+			idSet[dstSwitch.ID] = struct{}{}
+		}
+		idAdjacencyMap[srcId] = idSet
+	}
+	log.Info("获取所有馈线拓扑图的ID映射关系成功", zap.Any("idAdjacencyMap", idAdjacencyMap))
+
+	// 获取线路配置
+	faultConfigParamDTO := &api.FaultConfigParamDTO{
+		LineID: feederId,
+	}
+	lineCfg, err := s.faultLineConfigService.GetLineCfg(ctx, faultConfigParamDTO)
+	if lineCfg == nil || err != nil {
+		log.Error("获取线路配置失败", zap.Error(err), zap.Any("线路配置", lineCfg))
+		return err
 	}
 
 	allSwitchDTOs := getAllSwitchDTOs(s.graphFaData)
@@ -176,6 +202,11 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 	for _, sw := range faultAreaCriticalDevSet {
 		faultAreaCriticalDevIds[sw.ID] = struct{}{}
 	}
+
+	for devId := range faultAreaCriticalDevIds {
+		faultAreaAllDevIds[devId] = struct{}{}
+	}
+
 	for _, sw := range faultAreaInfo[FstDev] {
 		delete(faultAreaCriticalDevIds, sw.ID)
 	}
@@ -375,16 +406,9 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 			)
 		}
 	}
-	s.ProcessRouteAndBlocks(mapRouteBlock, faLoadTransferDTO, outputSwitch)
+	s.ProcessRouteAndBlocks(ctx, mapRouteBlock, faLoadTransferDTO, outputSwitch)
 	mapRouteBlock = s.AdjustBlockNumbers(mapRouteBlock)
-	faultConfigParamDTO := &api.FaultConfigParamDTO{
-		LineID: feederId,
-	}
-	lineCfg, err := s.faultLineConfigService.GetLineCfg(ctx, faultConfigParamDTO)
-	if lineCfg == nil || err != nil {
-		log.Error("获取线路配置失败", zap.Error(err), zap.Any("线路配置", lineCfg))
-		return err
-	}
+
 	// 获取FA自动隔离参数配置
 	faIsolateDTO := lineCfg.FaIsolateDTO
 	// 判断是否等于MANUAL（手动模式）
@@ -546,16 +570,24 @@ func (s *faLoadTransferService) CalculateBlockLoadFromRedis(ctx context.Context,
 	return fblockfuk
 }
 
-func (s *faLoadTransferService) ProcessRouteAndBlocks(mapRouteBlock map[int]*dto.RouteAndBlock,
-	faLoadTransferDto *api.FaLoadTransferDTO, fcbDevbef *graphapi.NodeDTO) {
+func (s *faLoadTransferService) ProcessRouteAndBlocks(ctx context.Context, mapRouteBlock map[int]*dto.RouteAndBlock,
+	faLoadTransferDto *api.FaLoadTransferDTO, fcbDevBef *graphapi.NodeDTO) {
+	redisClient := s.redisClientDB1
 	// 空map判断
 	if mapRouteBlock == nil || len(mapRouteBlock) == 0 {
+		hashKey := FA_RECORD + faLoadTransferDto.FaultId
+		// redis string客户端 删除hash中指定field
+		err := redisClient.HDel(ctx, hashKey, "delayRetryCount").Err()
+		if err != nil {
+			log.Error("删除hash字段delayRetryCount失败", zap.Error(err), zap.String("hashKey", hashKey))
+		}
 		log.Info("无转供块需要处理")
 		return
 	}
 
 	// 提取基础故障信息
 
+	faultId := faLoadTransferDto.FaultId
 	feederId := faLoadTransferDto.FeederID
 
 	// 遍历所有转供块
@@ -582,9 +614,8 @@ func (s *faLoadTransferService) ProcessRouteAndBlocks(mapRouteBlock map[int]*dto
 			if !exist || strPowerSourceId == "" {
 				continue
 			}
-
 			// 构建转供路径信息
-			routeInfo := s.BuildRouteInfo(strTieSwitch, strPowerSourceId, fblockfuk, feederId, fcbDevbef)
+			routeInfo := s.BuildRouteInfo(strTieSwitch, strPowerSourceId, fblockfuk, feederId, fcbDevBef)
 			if routeInfo == nil {
 				continue
 			}
@@ -599,6 +630,24 @@ func (s *faLoadTransferService) ProcessRouteAndBlocks(mapRouteBlock map[int]*dto
 			routeAndBlock.MapRouteInfo = mapRouteInfo
 		} else {
 			log.Infof("转供块 %d 未找到有效转供路径", blockNum)
+			faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faLoadTransferDto.FaultId, redisClient)
+			success := faultRecordTable.ZiyuSuccess != 1
+			if success {
+				// 当前毫秒 +30秒
+				nextRetryTime := time.Now().UnixMilli() + 30000
+				redisClient.ZAdd(ctx, constant.FA_LOAD_TRANSFER_DELAY_RETRY, redis.Z{
+					Score:  float64(nextRetryTime),
+					Member: faultId,
+				})
+				log.Info("进行转供设备延迟重试")
+
+			} else {
+				hashKey := FA_RECORD + faultId
+				redisClient.HDel(ctx, hashKey, "delayRetryCount")
+				redisClient.ZRem(ctx, constant.FA_LOAD_TRANSFER_DELAY_RETRY, faultId)
+				log.Info("转供设备延迟重试次数达到上限，进行故障记录")
+			}
+
 		}
 	}
 }
@@ -1147,14 +1196,25 @@ func (s *faLoadTransferService) SingleAreaTransferCalc(ctx context.Context, faLo
 
 		if strRouteDevId == "" {
 			slog.Info("无满足条件的单条转供设备")
+			s.isDelayRetry = true
 			if s.isDelayRetry {
-				nextRetryTime := time.Now().UnixMilli() + 30_000
-				redisClient.ZAdd(ctx, constant.FA_LOAD_TRANSFER_DELAY_RETRY, redis.Z{
-					Score:  float64(nextRetryTime),
-					Member: faultId,
-				})
-				log.Info("进行转供设备延迟重试")
-				return true
+				faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+				success := faultRecordTable.ZiyuSuccess != 1
+				if success {
+					// 当前毫秒 +30秒
+					nextRetryTime := time.Now().UnixMilli() + 30000
+					redisClient.ZAdd(ctx, constant.FA_LOAD_TRANSFER_DELAY_RETRY, redis.Z{
+						Score:  float64(nextRetryTime),
+						Member: faultId,
+					})
+					log.Info("进行转供设备延迟重试")
+
+				} else {
+					hashKey := FA_RECORD + faultId
+					redisClient.HDel(ctx, hashKey, "delayRetryCount")
+					redisClient.ZRem(ctx, constant.FA_LOAD_TRANSFER_DELAY_RETRY, faultId)
+					log.Info("转供设备延迟重试次数达到上限，进行故障记录")
+				}
 			}
 			if len(mapRouteInfo) >= 2 {
 
@@ -1188,7 +1248,7 @@ func (s *faLoadTransferService) SingleAreaTransferCalc(ctx context.Context, faLo
 					for _, v := range allFeedSwitchDTOMap {
 						allSwitchSet[v] = struct{}{}
 					}
-					rutBlockArls := s.RutBlockArl(ctx, routeAndBlock, s.graphFaDataAll, allSwitchSet, insEquipId)
+					rutBlockArls := s.RutBlockArl(ctx, routeAndBlock, s.graphFaData, allSwitchSet, insEquipId)
 					rutBlockArlsLen := 0
 					if rutBlockArls != nil {
 						rutBlockArlsLen = len(rutBlockArls)
@@ -1224,7 +1284,7 @@ func (s *faLoadTransferService) SingleAreaTransferCalc(ctx context.Context, faLo
 				isSelect = 1
 			}
 
-			ops := s.MakeOperateTicket(faLoadTransferDto, routeAndBlock, allFeedSwitchDTOMap, isSelect,
+			ops := s.MakeOperateTicket(ctx, faLoadTransferDto, routeAndBlock, allFeedSwitchDTOMap, isSelect,
 				routelinkTransferAreaPlanNoMap[routeDevId], routeDevId)
 			operations = append(operations, ops...)
 		}
@@ -1266,15 +1326,15 @@ func areaMinBlockInfo(setBlockEquip map[string]struct{},
 }
 
 func (s *faLoadTransferService) FaCheck(routeDevId, StrSourceFeederId, strRutDgDevId string, faLoadTransferDto *api.FaLoadTransferDTO) bool {
-	if lockedFaultId, ok := s.lockedFeedFaultMap[StrSourceFeederId]; ok && lockedFaultId != faLoadTransferDto.FaultId {
-		s.isDelayRetry = true
-		return false
-	}
-	switchDTO := s.allFeedSwitchDTOMap[strRutDgDevId]
-	if switchDTO != nil && switchDTO.IsOpen && routeDevId != strRutDgDevId {
-		slog.Info("设备为分闸不作为转供电源点，该方向停止搜索", "devId", strRutDgDevId, "isOpen", switchDTO.IsOpen)
-		return false
-	}
+	//if lockedFaultId, ok := s.lockedFeedFaultMap[StrSourceFeederId]; ok && lockedFaultId != faLoadTransferDto.FaultId {
+	//	s.isDelayRetry = true
+	//	return false
+	//}
+	//switchDTO := s.allFeedSwitchDTOMap[strRutDgDevId]
+	//if switchDTO != nil && switchDTO.IsOpen && routeDevId != strRutDgDevId {
+	//	slog.Info("设备为分闸不作为转供电源点，该方向停止搜索", "devId", strRutDgDevId, "isOpen", switchDTO.IsOpen)
+	//	return false
+	//}
 	return true
 }
 
@@ -1637,7 +1697,7 @@ func (s *faLoadTransferService) ThreeStageLoadDistribution(ctx context.Context, 
 		allFeedSwitchDTOMap, faLoadTransferDto, transBlockNo)
 }
 
-func (s *faLoadTransferService) MakeOperateTicket(faLoadTransferDto *api.FaLoadTransferDTO,
+func (s *faLoadTransferService) MakeOperateTicket(ctx context.Context, faLoadTransferDto *api.FaLoadTransferDTO,
 	routeAndBlock *dto.RouteAndBlock,
 	allFeedSwitchDTOMap map[string]*graphapi.SwitchDTO,
 	isSelect int,
@@ -1657,7 +1717,16 @@ func (s *faLoadTransferService) MakeOperateTicket(faLoadTransferDto *api.FaLoadT
 	}
 
 	nDgFlg := routeInfo.NDgFlag
-	blockOperationSeq := 0
+	blockOperationSeq := 0 // 块内操作序号
+
+	// 获取线路配置
+	faultConfigParamDTO := &api.FaultConfigParamDTO{
+		LineID: feederId,
+	}
+	lineCfg, err := s.faultLineConfigService.GetLineCfg(ctx, faultConfigParamDTO)
+	if err != nil {
+		log.Error("获取线路配置异常", zap.Error(err), zap.Any("线路配置", lineCfg))
+	}
 
 	// 1. 生成分闸操作票（隔离设备）- 先分闸
 	for devId := range setInsEquip {
@@ -1711,7 +1780,25 @@ func (s *faLoadTransferService) MakeOperateTicket(faLoadTransferDto *api.FaLoadT
 			BlockSchemeSelected: isSelect,
 		}
 
-		operations = append(operations, operation)
+		if lineCfg != nil {
+			if lineCfg.FaStage == enums.FaultStageIsolateUpRecovery {
+				if nDgFlg == 1 && transferBlockNo == 0 {
+					operations = append(operations, operation)
+				}
+			}
+			if lineCfg.FaStage == enums.FaultStageIsolateDownRecovery {
+				if nDgFlg != 1 && transferBlockNo != 0 {
+					operations = append(operations, operation)
+				}
+			}
+			if lineCfg.FaStage == enums.FaultStageIsolateUpDownRecovery {
+				operations = append(operations, operation)
+			}
+		} else {
+			log.Warn("线路配置为空，生成隔离操作票直接保存", zap.String("feederId", feederId))
+			operations = append(operations, operation)
+		}
+
 		log.Info("隔离操作票",
 			zap.String("devId", devId),
 			zap.String("deviceName", switchDTO.Name))
@@ -1758,7 +1845,25 @@ func (s *faLoadTransferService) MakeOperateTicket(faLoadTransferDto *api.FaLoadT
 				BlockSchemeSelected: isSelect,
 			}
 
-			operations = append(operations, operation)
+			if lineCfg != nil {
+				if lineCfg.FaStage == enums.FaultStageIsolateUpRecovery {
+					if nDgFlg == 1 && transferBlockNo == 0 {
+						operations = append(operations, operation)
+					}
+				}
+				if lineCfg.FaStage == enums.FaultStageIsolateDownRecovery {
+					if nDgFlg != 1 && transferBlockNo != 0 {
+						operations = append(operations, operation)
+					}
+				}
+				if lineCfg.FaStage == enums.FaultStageIsolateUpDownRecovery {
+					operations = append(operations, operation)
+				}
+			} else {
+				log.Warn("线路配置为空，转供合闸操作票直接保存", zap.String("feederId", feederId))
+				operations = append(operations, operation)
+			}
+
 			log.Info("转供合闸操作票",
 				zap.String("routeDevId", routeDevId),
 				zap.String("deviceName", tieSwitch.Name))
@@ -2128,6 +2233,7 @@ func (s *faLoadTransferService) GenerateOperationsForAggregatedBlock(ctx context
 	tempBlock.MapRouteInfo = singlePathMap
 
 	operations := s.MakeOperateTicket(
+		ctx,
 		faLoadTransferDto,
 		tempBlock,
 		allFeedSwitchDTOMap,
