@@ -18,13 +18,15 @@ import (
 
 type subregionConfig struct {
 	*baseClient
-	addr string
+	addr1 string
+	addr2 string
 }
 
 func newSubregionConfig(c *baseClient) httpclient.BaseSubregionService {
 	return &subregionConfig{
 		baseClient: c,
-		addr:       c.addr + "/config/base/subregion",
+		addr1:      c.addr + "/config/base/subregion",
+		addr2:      c.addr + "/config/tree/base",
 	}
 }
 
@@ -35,7 +37,7 @@ func (s subregionConfig) GetRouteByMrid(mrid string, tmp string) (*subregion.Rou
 	params.Set("type", tmp)
 	// 构建完整 URL
 	fullURL := fmt.Sprintf("%s/getRouteByMrid?%s",
-		s.addr,
+		s.addr2,
 		params.Encode())
 
 	req, err := http.NewRequest("GET", fullURL, nil)
