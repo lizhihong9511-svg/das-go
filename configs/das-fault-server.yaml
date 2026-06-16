@@ -1,21 +1,6 @@
 # das-fault-server-server 全配置
-HOST_IP: 192.168.52.189
-
-
-# 【所有端口统一在这里定义，方便管理】
-DM_PORT: "15236"
-REDIS_PORT: "16379"
-EMQX_PORT: "1883"
-ROCKETMQ_PORT: "19876"
-
-# 【密码统一管理】
-DM_PASSWORD: "DM3tKExa#Iu3wAi0"
-REDIS_PASSWORD: "RD5TKExE#Id2wXs1"
-EMQX_PASSWORD: "wW9xziO@0#IsaW1Q"
-ROCKETMQ_USERNAME: "mqadmin"
-ROCKETMQ_PASSWORD: "UrOc#39KhMUu3P@4"
-
-
+HOST_IP: "192.168.52.189"
+DM_HOST: "192.168.52.189"
 
 # RESTful 服务配置
 server:
@@ -35,7 +20,7 @@ insecure:
 # 关系型数据库配置
 database:
   database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-  host: 192.168.52.189:15236 # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+  host: ${DM_HOST:192.168.52.189}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
   username: SYSDBA # MySQL 用户名(建议授权最小权限集)
   password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
   database: das_fault_hb # 系统所用的数据库名
@@ -68,7 +53,7 @@ redis:
 mqtt:
   username: platform
   password: ${EMQX_PASSWORD:wW9xziO@0#IsaW1Q}
-  url: tcp://${HOST_IP:192.168.52.189}:${EMQX_PORT:1883}
+  url: tcp://${HOST_IP:192.168.52.189}:${EMQX_PORT:11883}
   sender:
     clientId: das-fault-server-mqttProducer
   receiver:

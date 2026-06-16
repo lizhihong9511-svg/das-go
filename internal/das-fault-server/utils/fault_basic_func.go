@@ -331,8 +331,8 @@ func scanKeysWithPrefix(ctx context.Context, rdb *redis.Client, prefix string) (
 	return keys, nil
 }
 
-// saveYxData 保存遥信数据到 Redis Hash + 设置180秒过期
-func saveYxData(ctx context.Context, rdb *redis.Client, key string, item *api.YxItem) error {
+// SaveYxData 保存遥信数据到 Redis Hash + 设置180秒过期
+func SaveYxData(ctx context.Context, rdb *redis.Client, key string, item *api.YxItem) error {
 	// 1. 结构体 转 map[string]string (Redis Hash 只接受字符串)
 	itemBytes, _ := json.Marshal(item)
 	var itemMap map[string]string

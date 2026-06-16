@@ -93,6 +93,7 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 				ctx,
 				equipmentMrid,
 				tripTime,
+				srv.FaultRecoveryRecordService(),
 				srv.FaultLineConfigService(),
 				srv.FaultRecoveryProcessService(),
 				store.OperationRepository(),

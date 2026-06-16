@@ -34,8 +34,10 @@ func (r *sysTableRepository) GetById(table string) (*tsystable.TSysTable, error)
 func (r *sysTableRepository) Publish(table string) (bool, error) {
 	var timestamp int64
 	timestamp = time.Now().UnixMilli()
-	result := r.db.Model(&tsystable.TSysTable{}).Update("publish_flag", 1).Update("publish_time", timestamp).
-		Where("name = ?", table)
+	result := r.db.Model(&tsystable.TSysTable{}).Where("name = ?", table).Updates(map[string]interface{}{
+		"publish_flag": 1,
+		"publish_time": timestamp,
+	})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -46,7 +48,10 @@ func (r *sysTableRepository) Publish(table string) (bool, error) {
 func (r *sysTableRepository) Release(c *gin.Context) (bool, error) {
 	var timestamp int64
 	timestamp = time.Now().UnixMilli()
-	result := r.db.Model(&tsystable.TSysTable{}).Update("publish_flag", 1).Update("publish_time", timestamp)
+	result := r.db.WithContext(c).Model(&tsystable.TSysTable{}).Updates(map[string]interface{}{
+		"publish_flag": 1,
+		"publish_time": timestamp,
+	})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -56,8 +61,10 @@ func (r *sysTableRepository) Release(c *gin.Context) (bool, error) {
 func (r *sysTableRepository) AssignRelease(c *gin.Context, names []string) (bool, error) {
 	var timestamp int64
 	timestamp = time.Now().UnixMilli()
-	result := r.db.Model(&tsystable.TSysTable{}).Update("publish_flag", 1).Update("publish_time", timestamp).
-		Where("name in ?", names)
+	result := r.db.WithContext(c).Model(&tsystable.TSysTable{}).Where("name in ?", names).Updates(map[string]interface{}{
+		"publish_flag": 1,
+		"publish_time": timestamp,
+	})
 	if result.Error != nil {
 		return false, result.Error
 	}

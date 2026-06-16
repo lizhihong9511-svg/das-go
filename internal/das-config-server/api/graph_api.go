@@ -17,10 +17,18 @@ type ActiveBalanceVO struct {
 	StationId   string           `json:"stationId" form:"stationId"`     //站id
 	Datas       []ActiveFeederVO `json:"datas" form:"datas"`             //数据
 }
+type TotalPower struct {
+	Key    string  `json:"key" form:"key"`       //数据类型名称
+	Value  float64 `json:"value" form:"value"`   //默认值
+	Unit   string  `json:"unit" form:"unit"`     //单位
+	Suffix string  `json:"suffix" form:"suffix"` //后缀，用于参数绑定的后缀,比如Totw
+	CimId  string  `json:"cimId" form:"cimId"`   //cimid
+}
 
 type ActiveFeederVO struct {
 	FeederLineName string          `json:"feederLineName" form:"feederLineName"` //馈线名称
 	FeederLineId   string          `json:"feederLineId" form:"feederLineId"`     //馈线id
+	TotalPower     TotalPower      `json:"totalPower" form:"totalPower"`         //总功率
 	Datas          []ActiveRadioVO `json:"datas" form:"datas"`                   //数据
 }
 
@@ -33,8 +41,23 @@ type ActiveRadioVO struct {
 }
 
 type DataTypeDTO struct {
-	Key    string  `json:"key" form:"key"`       //数据类型名称
-	Value  float64 `json:"value" form:"value"`   //默认值
-	Unit   string  `json:"unit" form:"unit"`     //单位
-	Suffix string  `json:"suffix" form:"suffix"` //后缀，用于参数绑定的后缀,比如Totw
+	Key       string      `json:"key" form:"key"`             //数据类型名称
+	Value     float64     `json:"value" form:"value"`         //默认值
+	Unit      string      `json:"unit" form:"unit"`           //单位
+	Suffix    string      `json:"suffix" form:"suffix"`       //后缀，用于参数绑定的后缀,比如Totw
+	CimId     string      `json:"cimId" form:"cimId"`         //cimid
+	DataParas []DataParas `json:"dataParas" form:"dataParas"` //拓展属性
+}
+
+type DataParas struct {
+	StationName string `json:"stationName" form:"stationName"` //站名
+	StationId   string `json:"stationId" form:"stationId"`     //站id
+	Desc        string `json:"desc" form:"desc"`               //描述
+	Name        string `json:"name" form:"name"`               //名称
+	Id          string `json:"id" form:"id"`                   //id
+	TypeId      string `json:"typeId" form:"typeId"`           //类型id
+	TypeName    string `json:"typeName" form:"typeName"`       //类型名称
+	Prefix      string `json:"prefix" form:"prefix"`           //前缀
+	TypePro     string `json:"typePro" form:"typePro"`         //类型
+	SubTypeId   string `json:"subTypeId" form:"subTypeId"`     //子类型id
 }

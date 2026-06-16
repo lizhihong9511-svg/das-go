@@ -33,6 +33,11 @@ func GetPublisher() *MQTTPublisher {
 	return publisher
 }
 
+// GetClient 获取底层MQTT客户端
+func (p *MQTTPublisher) GetClient() mt.Client {
+	return p.client
+}
+
 // Publish 发送 MQTT 消息（异步非阻塞）
 // topic: 主题
 // qos: 服务质量级别 (0, 1, 2)

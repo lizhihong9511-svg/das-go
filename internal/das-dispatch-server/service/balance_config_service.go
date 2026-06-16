@@ -352,9 +352,9 @@ func (s *balanceConfigService) handleCourtsOutputList(ctx context.Context, areaI
 	balanceOutputs := make([]*api.BalanceOutput, 0)
 
 	// 创建储能、光伏、充电桩输出
-	storage := s.genBalanceOutput("STORAGE_DEVICE", areaId)
-	photoVoltaicDevice := s.genBalanceOutput("PHOTO_VOLTAIC_DEVICE", areaId)
-	chotoVoltaicDevice := s.genBalanceOutput("CHARGING_PILE", areaId)
+	storage := s.genBalanceOutput("StorageDevice", areaId)
+	photoVoltaicDevice := s.genBalanceOutput("PhotoVoltaicDevice", areaId)
+	chotoVoltaicDevice := s.genBalanceOutput("ChargingGun", areaId)
 
 	balanceOutputs = append(balanceOutputs, storage, photoVoltaicDevice, chotoVoltaicDevice)
 
@@ -364,20 +364,20 @@ func (s *balanceConfigService) handleCourtsOutputList(ctx context.Context, areaI
 		return balanceOutputs
 	}
 
-	// STORAGE_DEVICE 储能
+	// StorageDevice 储能
 	storage.UpValue = rangeInfo.StorageUpper
 	storage.DownValue = rangeInfo.StorageLower
-	storage.ControlAreaType = "STORAGE_DEVICE"
+	storage.ControlAreaType = "StorageDevice"
 
-	// 光伏发电 PHOTO_VOLTAIC_DEVICE
+	// 光伏发电 PhotoVoltaicDevice
 	photoVoltaicDevice.UpValue = rangeInfo.PhotovoltaicUpper
 	photoVoltaicDevice.DownValue = rangeInfo.PhotovoltaicLower
-	photoVoltaicDevice.ControlAreaType = "PHOTO_VOLTAIC_DEVICE"
+	photoVoltaicDevice.ControlAreaType = "PhotoVoltaicDevice"
 
-	// 充电桩 CHARGING_PILE
+	// 充电桩 ChargingGun
 	chotoVoltaicDevice.UpValue = rangeInfo.ChargingPileGunUpper
 	chotoVoltaicDevice.DownValue = rangeInfo.ChargingPileGunLower
-	chotoVoltaicDevice.ControlAreaType = "CHARGING_PILE"
+	chotoVoltaicDevice.ControlAreaType = "ChargingGun"
 
 	return balanceOutputs
 }

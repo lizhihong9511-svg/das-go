@@ -35,7 +35,7 @@ func InstallSysTableConfigRouter(router *gin.Engine) {
 // @Accept       json
 // @Produce      json
 // @Success      200 {object}
-// @Router       /config/sys/setting/release [post]
+// @Router       /config/sys/sysTable/release [post]
 func (ctrl sysTableConfigController) Release(context *gin.Context) {
 	res, err := ctrl.sysTableConfigService.Release(context)
 	if err != nil {
@@ -52,7 +52,7 @@ func (ctrl sysTableConfigController) Release(context *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Success      200 {object}
-// @Router       /config/sys/setting/page [get]
+// @Router       /config/sys/sysTable/page [get]
 func (ctrl sysTableConfigController) Page(context *gin.Context) {
 	var pageDTO api.PageQueryDTO
 	if err := context.ShouldBindQuery(&pageDTO); err != nil {
@@ -75,7 +75,7 @@ func (ctrl sysTableConfigController) Page(context *gin.Context) {
 // @Produce      json
 // @Param        body  acq.UpdateSysTableDTO  true  "指定发布"
 // @Success      200 {object}
-// @Router       /config/sys/setting/assignRelease [post]
+// @Router       /config/sys/sysTable/assignRelease [post]
 func (ctrl sysTableConfigController) AssignRelease(context *gin.Context) {
 	var assignReleaseDTO acq.UpdateSysTableDTO
 	if err := context.ShouldBindBodyWithJSON(&assignReleaseDTO); err != nil {

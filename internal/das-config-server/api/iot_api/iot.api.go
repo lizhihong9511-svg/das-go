@@ -1,5 +1,7 @@
 package iot_api
 
+import "git.utapp.cn/das-go/internal/das-config-server/common"
+
 type ListEdgeEquipmentFilterDTO struct {
 	PageNumber       *int64 `json:"pageNumber" form:"pageNumber"`             // 页码
 	PageSize         *int64 `json:"pageSize" form:"pageSize"`                 // 每页大小
@@ -13,6 +15,7 @@ type ListEdgeEquipmentFilterDTO struct {
 	DebugState       string `json:"debugState" form:"debugState"`             // 调试状态
 	SnId             string `json:"snId" form:"snId"`                         // 设备序列号
 	Keyword          string `json:"keyword" form:"keyword"`                   // 关键字
+	RtuMrid          string `json:"rtuMrid" form:"rtuMrid"`                   // RTU ID
 }
 
 type IotEquipmentInfoVO struct {
@@ -166,4 +169,53 @@ type IotEquipmentConfigVO struct {
 	LocalPort                     *int   `json:"localPort,omitempty" form:"localPort"`                                         // 本地端口
 	Plaintext                     string `json:"plaintext,omitempty" form:"plaintext"`                                         // 明文
 	Ciphertext                    string `json:"ciphertext,omitempty" form:"ciphertext"`                                       // 密文
+}
+
+type IotFeederStaticVO struct {
+	ScuPlanNum       int64 `json:"scuPlanNum" form:"scuPlanNum"`             //scu计划安装数
+	FtuPlanNum       int64 `json:"ftuPlanNum" form:"ftuPlanNum"`             //ftu计划安装数
+	DtuPlanNum       int64 `json:"dtuPlanNum" form:"dtuPlanNum"`             //dtu计划安装数
+	Qy1683Num        int64 `json:"qy1683Num" form:"qy1683Num"`               //控制终端计划安装数
+	ScuOnlineNum     int64 `json:"scuOnlineNum" form:"scuOnlineNum"`         //scu在线数
+	FtuOnlineNum     int64 `json:"ftuOnlineNum" form:"ftuOnlineNum"`         //ftu在线数
+	DtuOnlineNum     int64 `json:"dtuOnlineNum" form:"dtuOnlineNum"`         //dtu在线数
+	ScuOfflineNum    int64 `json:"scuOfflineNum" form:"scuOfflineNum"`       //scu离线数
+	FtuOfflineNum    int64 `json:"ftuOfflineNum" form:"ftuOfflineNum"`       //ftu离线数
+	DtuOfflineNum    int64 `json:"dtuOfflineNum" form:"dtuOfflineNum"`       //dtu离线数
+	Qy1683OnlineNum  int64 `json:"qy1683OnlineNum" form:"qy1683OnlineNum"`   //控制终端在线数
+	Qy1683OfflineNum int64 `json:"qy1683OfflineNum" form:"qy1683OfflineNum"` //控制终端离线数
+}
+
+type UpdateEquipmentObjectModelLedgerDTO struct {
+	EquipmentMrid     string             `json:"equipmentMrid" form:"equipmentMrid"`
+	ObjectModelLedger []*common.ModelXML `json:"objectModelLedger" form:"objectModelLedger"`
+}
+
+type IotI6183nfo struct {
+	Mrid               string `json:"mrid" form:"mrid"`                             //终端编号
+	Name               string `json:"name" form:"name"`                             //终端名称
+	Active             int32  `json:"active" form:"active"`                         //激活状态
+	DebugState         string `json:"debugState" form:"debugState"`                 //调试状态
+	DebugTime          int64  `json:"debugTime" form:"debugTime"`                   //调试时间
+	ControlTerminalNum int64  `json:"controlTerminalNum" form:"controlTerminalNum"` //6183数量
+}
+
+type IotTerminalEquipments struct {
+	TotalCount   int64             `json:"totalCount" form:"totalCount"`     //总数
+	Items        []*IotEquipmentVO `json:"items" form:"items"`               //设备列表
+	OnlineCount  int64             `json:"onlineCount" form:"onlineCount"`   //在线数
+	OfflineCount int64             `json:"offlineCount" form:"offlineCount"` //离线数
+}
+
+type IotEquipmentPropertiesVO struct {
+	Mrid           string `json:"mrid" form:"mrid"`                     // 点mrid
+	NameCn         string `json:"nameCn" form:"nameCn"`                 // 中文名
+	NameEn         string `json:"nameEn" form:"nameEn"`                 // 英文名
+	LatestValue    string `json:"latestValue" form:"latestValue"`       // 最新值
+	Unit           string `json:"unit" form:"unit"`                     // 单位
+	UpdateTs       string `json:"updateTs" form:"updateTs"`             // 更新时间
+	FirstTag       string `json:"firstTag" form:"firstTag"`             // 第一个标签
+	SecondTag      string `json:"secondTag" form:"secondTag"`           // 第二个标签
+	GroupTag       string `json:"groupTag" form:"groupTag"`             // 组标签
+	RemotePulseTag string `json:"remotePulseTag" form:"remotePulseTag"` // 增强标识
 }

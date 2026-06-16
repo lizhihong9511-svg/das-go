@@ -12,6 +12,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/service"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
+	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -36,6 +37,7 @@ type TripTask struct {
 	ctx                         context.Context
 	equipmentMrid               string
 	tripTime                    int64 // 毫秒时间戳
+	faultRecoveryRecordService  service.FaultRecoveryRecordService
 	faultLineConfigService      service.FaultLineConfigService
 	faultRecoveryProcessService service.FaultRecoveryProcessService
 	operationRepository         store.OperationRepository
@@ -49,6 +51,7 @@ type TripTask struct {
 func NewTripTask(ctx context.Context,
 	equipmentMrid string,
 	tripTime int64,
+	faultRecoveryRecordService service.FaultRecoveryRecordService,
 	faultLineConfigService service.FaultLineConfigService,
 	faultRecoveryProcessService service.FaultRecoveryProcessService,
 	operationRepository store.OperationRepository,
@@ -61,6 +64,7 @@ func NewTripTask(ctx context.Context,
 		ctx:                         ctx,
 		equipmentMrid:               equipmentMrid,
 		tripTime:                    tripTime,
+		faultRecoveryRecordService:  faultRecoveryRecordService,
 		faultLineConfigService:      faultLineConfigService,
 		faultRecoveryProcessService: faultRecoveryProcessService,
 		operationRepository:         operationRepository,
@@ -267,6 +271,7 @@ func (t *TripTask) Run() {
 	mapFaultRecord["stationname"] = baseStation.Name
 	mapFaultRecord["stationid"] = baseStation.Mrid
 	mapFaultRecord["tripequipname"] = equipment.Name
+	mapFaultRecord["ziyusuccess"] = 0
 
 	// 获取线路配置
 	faultConfigParamDTO := &api.FaultConfigParamDTO{LineID: feederMrid}
@@ -280,7 +285,9 @@ func (t *TripTask) Run() {
 	}
 	log.Info("馈线故障处理设置信息", zap.String("feederMrid", feederMrid), zap.Any("lineCfg", lineCfg))
 
-	if lineCfg != nil {
+	if lineCfg == nil {
+		log.Warn("线路配置为空", zap.String("feederMrid", feederMrid))
+	} else {
 		protectTripTime = lineCfg.FaStartDTO.ProtectTripTime
 		tripProtectTime = lineCfg.FaStartDTO.TripProtectTime
 		currentFaultIntervalJudgeTime = lineCfg.FaPositionDTO.CurrentFaultIntervalJudgeTime
@@ -291,12 +298,58 @@ func (t *TripTask) Run() {
 	if equipmentMrid != fcbDevId {
 		queryDevId = equipment.ParentMrid
 	}
+	// 获取故障信号
 	proTripMrid, err := utils.GetFaProTripMrid(t.ctx, tripTime, queryDevId, protectTripTime, redisClient)
 	if err != nil {
 		log.Error("获取故障前跳闸设备失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 		return
 	}
 	if proTripMrid == "" {
+		if lineCfg != nil && lineCfg.FaStartDTO.IsFaultNoProJudge == 1 {
+			log.Info("ProTripMrid信息start:getIsFaultNoProJudge", zap.String("faultId", strFaultRecordId))
+			var startSwitch *graphapi.SwitchDTO
+			for s := range adjacencyMap {
+				if equipmentMrid == s.ID {
+					startSwitch = s
+					break
+				}
+			}
+			if startSwitch != nil {
+				log.Info("startSwitch信息", zap.String("id", startSwitch.ID), zap.String("name", startSwitch.Name))
+				signalCounts := countProtectionSignalTypes(t.ctx, startSwitch, adjacencyMap, tripTime, protectTripTime)
+				totalSignalCount := 0
+				for _, count := range signalCounts {
+					totalSignalCount += count
+				}
+				log.Info("totalSignalCount信息", zap.Int("count", totalSignalCount))
+
+				if totalSignalCount > 1 {
+					proTripMrid = strconv.Itoa(constant.OverCurrent)
+
+					item := &api.YxItem{
+						Quality:       1,
+						Value:         1,
+						StationMrid:   equipment.StationMrid,
+						LastTime:      time.Now().UnixMilli(),
+						Type:          constant.OverCurrent,
+						Mrid:          equipmentMrid + ":PTOC_Op_I",
+						EquipmentMrid: equipmentMrid,
+					}
+
+					key := constant.YX_DATA_PREFIX_KEY + item.Mrid
+					log.Info("key信息", zap.String("key", key))
+					log.Info("item信息", zap.Any("item", item))
+
+					err := utils.SaveYxData(t.ctx, t.redisClient, key, item)
+					if err != nil {
+						log.Error("保存保护信号数据失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
+						return
+					}
+					log.Info("ProTripMrid信息end:getIsFaultNoProJudge", zap.String("ProTripMrid", proTripMrid))
+				}
+			}
+		}
+
 		log.Info("故障延迟判定,delayLoginJudge start",
 			zap.String("faultId", strFaultRecordId),
 			zap.String("跳闸设备", equipmentMrid),
@@ -357,6 +410,39 @@ func (t *TripTask) Run() {
 			return
 		}
 
+		// 获取设备关系
+		idPropertyMap, err := dasGraphClient.TopoAnalysisService().QuerySwitchByGraphId(graphId)
+		if err != nil {
+			log.Error("调用拓扑查询设备关系失败", zap.Error(err), zap.String("graphId", graphId))
+			return
+		}
+
+		// 提取所有设备ID key集合
+		var allDevIdSet []string
+		for devID := range idPropertyMap {
+			allDevIdSet = append(allDevIdSet, devID)
+		}
+
+		// 获取保护设备列表
+		proTripTypeDevs, err := utils.GetAllDevFaProTripType(t.ctx, faultInfoDto.FcbID, allDevIdSet, redisClient)
+		if err != nil {
+			log.Error("获取保护设备列表失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
+			return
+		}
+		err = t.faultRecoveryRecordService.CreateFaultRecoveryRecord(t.ctx, graphId, equipmentMrid, faultInfoDto, proTripTypeDevs, enums.FaultRecoveryTypeReal)
+		if err != nil {
+			log.Error("创建故障恢复记录失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
+			return
+		}
+		log.Info("创建故障恢复记录成功", zap.String("faultId", strFaultRecordId))
+
+		//---------------------------------------------------------
+		// 推送跳转监视界面
+		t.mqttClient.Publish("/UIOT/JUMP_TO_PROCESS_MONITORING", 0, false,
+			fmt.Sprintf(`{"faultExecWaitTime":"%d","subregionId":"%s"}`, 0, subregionMrid))
+		log.Info("推送前端数据成功")
+
+		//-------------------------------------------------------
 		// 故障区间判定时间
 		time.Sleep(time.Duration(currentFaultIntervalJudgeTime) * time.Second)
 		// 推送故障处理
@@ -368,13 +454,77 @@ func (t *TripTask) Run() {
 		}
 		log.Info("调用故障服务FaultRecoveryProcessRun结果:", zap.Bool("result", result))
 
+		//---------------------------------------------------------
 		log.Info("推送给前端刷新数据mq：/UIOT/FAULT_RECOVERY/" + enums.MsgTypeRefreshProcessMonitoring.String())
 		t.mqttClient.Publish("/UIOT/FAULT_RECOVERY/"+enums.MsgTypeRefreshProcessMonitoring.String(), 0, false,
 			"刷新故障监视界面")
-		t.mqttClient.Publish("/UIOT/JUMP_TO_PROCESS_MONITORING", 0, false,
-			fmt.Sprintf(`{"faultExecWaitTime":"%d","subregionId":"%s"}`, currentFaultIntervalJudgeTime, subregionMrid))
-		log.Info("推送前端数据成功")
 
 	}
 
+}
+
+func countProtectionSignalTypes(ctx context.Context, startSwitch *graphapi.SwitchDTO,
+	adjacencyMap map[*graphapi.SwitchDTO]map[*graphapi.SwitchDTO]struct{},
+	triptime int64,
+	protectTripTime int) map[string]int {
+
+	typeCountMap := make(map[string]int)
+	visited := make(map[*graphapi.SwitchDTO]struct{})
+	countProtectionSignalTypesRecursive(ctx, startSwitch, adjacencyMap, triptime, protectTripTime, typeCountMap, visited)
+	return typeCountMap
+}
+
+func countProtectionSignalTypesRecursive(ctx context.Context, current *graphapi.SwitchDTO,
+	adjacencyMap map[*graphapi.SwitchDTO]map[*graphapi.SwitchDTO]struct{},
+	tripTime int64,
+	protectTripTime int,
+	typeCountMap map[string]int,
+	visited map[*graphapi.SwitchDTO]struct{}) {
+
+	downstreamSwitches, ok := adjacencyMap[current]
+	if !ok || len(downstreamSwitches) == 0 {
+		return
+	}
+
+	log.Info("当前设备下游节点数",
+		zap.Int("count", len(downstreamSwitches)),
+		zap.String("id", current.ID),
+		zap.String("name", current.Name))
+
+	for downstreamSwitch := range downstreamSwitches {
+		if _, exists := visited[downstreamSwitch]; exists {
+			continue
+		}
+		visited[downstreamSwitch] = struct{}{}
+
+		devType := downstreamSwitch.Type
+		log.Info("下游设备类型", zap.String("type", devType), zap.String("id", downstreamSwitch.ID))
+
+		redisClient, err := utils.RedisDB("DB1")
+		if err != nil {
+			log.Error("获取 Redis 客户端失败", zap.Error(err))
+			return
+		}
+
+		if devType == constant.EQUIPMENT_BK || devType == constant.EQUIPMENT_SW {
+			proTripMrid, err := utils.GetFaProTripMrid(ctx, tripTime, downstreamSwitch.ID, protectTripTime, redisClient)
+			if err != nil {
+				log.Error("获取保护跳闸信息失败",
+					zap.String("deviceId", downstreamSwitch.ID),
+					zap.Error(err))
+			} else if proTripMrid != "" {
+				proTripMridInt, err := strconv.Atoi(proTripMrid)
+				if err != nil {
+					log.Error("解析保护跳闸ID失败",
+						zap.String("proTripMrid", proTripMrid),
+						zap.Error(err))
+				} else {
+					typeName := enums.ProtectionType(proTripMridInt).Desc()
+					typeCountMap[typeName]++
+				}
+			}
+		}
+
+		countProtectionSignalTypesRecursive(ctx, downstreamSwitch, adjacencyMap, tripTime, protectTripTime, typeCountMap, visited)
+	}
 }

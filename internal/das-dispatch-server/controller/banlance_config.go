@@ -17,7 +17,7 @@ func InstallBalanceConfigRouter(router *gin.Engine) {
 	balanceConfigCtrl := newBalanceConfigController(service.NewService().BalanceConfigService())
 
 	//注册 GET 路由，将 URL /balanceConfig/getConfigByAreaId 映射到 GetBalanceConfig 方法
-	g.GET("/getConfigByAreaId", balanceConfigCtrl.GetBalanceConfig)
+	g.GET("/getConfigByAreaId", balanceConfigCtrl.GetConfigByAreaId)
 
 	//注册 POST 路由，保存控制参数配置
 	g.POST("/saveConfig", balanceConfigCtrl.SaveConfig)
@@ -41,7 +41,7 @@ func newBalanceConfigController(balanceConfigService service.BalanceConfigServic
 	return &BalanceConfigController{balanceConfigService: balanceConfigService}
 }
 
-// GetBalanceConfig godoc
+// GetConfigByAreaId godoc
 // @Summary     获取平衡配置
 // @Description 根据区域ID获取平衡配置信息
 // @Tags        平衡配置管理
@@ -50,8 +50,9 @@ func newBalanceConfigController(balanceConfigService service.BalanceConfigServic
 // @Param       AreaId header string true "区域ID"
 // @Success     200 {object} response.ApiResult "查询成功"
 // @Router      /balance/getConfigByAreaId [get]
-func (c *BalanceConfigController) GetBalanceConfig(ctx *gin.Context) {
-	list, err := c.balanceConfigService.GetConfigByAreaId(ctx, ctx.GetHeader("AreaId"))
+func (c *BalanceConfigController) GetConfigByAreaId(ctx *gin.Context) {
+	areaId := ctx.Query("areaId")
+	list, err := c.balanceConfigService.GetConfigByAreaId(ctx, areaId)
 	if err != nil {
 		response.Fail(ctx, err)
 		return

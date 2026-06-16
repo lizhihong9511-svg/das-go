@@ -31,6 +31,16 @@ func InstallFaultAreaColorRouter(router *gin.Engine) {
 	g.GET("/getAreaColor", faultAreaColorCtrl.getAreaColor)
 }
 
+// getAreaColor 获取区域着色
+// @Summary     获取区域着色
+// @Description 根据故障id和着色类型获取区域着色结果
+// @Tags        故障区域着色
+// @Accept      json
+// @Produce     json
+// @Param       faultId query string true "故障Id"
+// @Param       type query string true "着色类型，1-故障区间，2-故障上游，3-故障下游，4-转供路径"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultAreaColor/getAreaColor [get]
 func (c *FaultAreaColorController) getAreaColor(ctx *gin.Context) {
 	faultId := ctx.Query("faultId")
 	typeVal, err := strconv.Atoi(ctx.Query("type"))

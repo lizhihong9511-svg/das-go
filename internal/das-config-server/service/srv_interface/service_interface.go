@@ -317,6 +317,12 @@ type IotLedgerService interface {
 	GetEdgeEquipmentConfig(c *gin.Context, mrid string) (iot_api.IotEquipmentConfigVO, error)
 	TerminalAccountExportExcel(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) ([]*iot_api.IotEquipmentVO, error)
 	BatchDeleteEdgeEquipments(c *gin.Context, list []string) (bool, error)
+	GetHomeFeederStatic(c *gin.Context, feederMrid string, stationMrid string) (*iot_api.IotFeederStaticVO, error)
+	UpdateEquipmentObjectModelLedger(c *gin.Context, dto iot_api.UpdateEquipmentObjectModelLedgerDTO) (bool, error)
+	GetEdgeRunInfo(c *gin.Context, mrid string) (*iot_api.IotI6183nfo, error)
+	ListTerminalEquipments(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) (*iot_api.IotTerminalEquipments, error)
+	ListPageEquipments(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) (*iot_api.IotTerminalEquipments, error)
+	GetEquipmentProperties(c *gin.Context, id string, controlType string) ([]*iot_api.IotEquipmentPropertiesVO, error)
 }
 
 // GraphConfigService 图形配置服务接口

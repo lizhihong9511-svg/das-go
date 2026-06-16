@@ -623,7 +623,7 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 		// 加入待更新map
 		updateSchemeMap[planNo] = frontSelected
 	}
-	// ========== 5. 批量更新数据库操作票（与Java逻辑完全一致） ==========
+	// ============= 5. 批量更新数据库操作票================
 	if len(updateSchemeMap) > 0 {
 		totalUpdated := 0
 		for _, op := range unExecuteOperations {
@@ -1021,7 +1021,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 
 	redisClient := s.redisClientDB1
 	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
-
+	feederId := faultRecordTable.FeederID
 	faultBeforeStatus, err := utils.GetFaultBeforeStatus(ctx, faultId, redisClient)
 	if err != nil {
 		log.Error("获取故障前状态失败", zap.Error(err), zap.String("faultId", faultId))
@@ -1050,7 +1050,20 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		}
 	}
 
-	// 3. 计算最大 transferBlockNo
+	executedDevMap := make(map[string]*api.Operation, len(executedOperations))
+	for _, op := range executedOperations {
+		devID := op.DeviceID
+		if devID == "" {
+			continue
+		}
+		executedDevIds[devID] = struct{}{}
+		// map冲突策略：已有key则保留原有，不覆盖，
+		if _, exists := executedDevMap[devID]; !exists {
+			executedDevMap[devID] = op
+		}
+	}
+
+	// 计算最大 transferBlockNo
 	maxTransferBlockNo := -1
 	for _, op := range executedOperations {
 		if op.TransferBlockNo > maxTransferBlockNo {
@@ -1062,8 +1075,8 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		zap.Int("maxTransferBlockNo", maxTransferBlockNo),
 		zap.Int("startTransferBlockNo", startTransferBlockNo))
 
-	// 4. 获取故障前拓扑数据，构建设备快速查找Map
-	topoFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(faultRecordTable.FeederID, faultRecordTable.TripEquipID, constant.REAL_TIME_STATE)
+	// 获取故障前拓扑数据，构建设备快速查找Map
+	topoFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(feederId, faultRecordTable.TripEquipID, constant.REAL_TIME_STATE)
 	if err != nil {
 		return fmt.Errorf("获取故障前拓扑数据失败: %w", err)
 	}
@@ -1080,12 +1093,29 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		}
 	}
 
-	// 5. 删除该故障下未执行的恢复操作票
+	// 删除该故障下未执行的恢复操作票
 	if err := s.operationRepo.DeleteUnexecutedRecoveryOperations(ctx, faultId); err != nil {
 		log.Error("删除未执行恢复操作票失败", zap.Error(err))
 	}
 
-	// 6. 生成恢复操作票
+	// 获取线路配置
+	faultConfigParamDTO := &api.FaultConfigParamDTO{
+		LineID: feederId,
+	}
+	lineCfg, err := s.faultLineConfigService.GetLineCfg(ctx, faultConfigParamDTO)
+	if lineCfg == nil || err != nil {
+		log.Error("获取线路配置失败", zap.Error(err), zap.Any("线路配置", lineCfg))
+		return err
+	}
+	isLineConfigNoLocal := true
+	if lineCfg.FaultFeedConfigDTO != nil {
+		if lineCfg.FaultFeedConfigDTO.FeederAutomationPattern == enums.FeedStageLocalIntelligent {
+			isLineConfigNoLocal = false
+		}
+	}
+	log.Info("获取线路配置成功", zap.Bool("isLineConfigNoLocal", isLineConfigNoLocal))
+
+	// 生成恢复操作票
 	recoveryOperations := make([]*api.Operation, 0)
 	operationSeq := 0
 
@@ -1093,64 +1123,100 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 	tripDevID := faultRecordTable.TripEquipID
 	executedDevIds[tripDevID] = struct{}{}
 
+	op := &api.Operation{
+		FaultID:        faultId,
+		OperateContent: enums.OperateContentOpen,
+		DeviceID:       tripDevID,
+	}
+	executedDevMap[tripDevID] = op
+
+	// 外层遍历执行过的设备ID集合
 	for deviceID := range executedDevIds {
 		switchDTO := allDevicesMap[deviceID]
 		if switchDTO == nil {
 			continue
 		}
 
-		// 只处理断路器和负荷开关
+		// 只处理断路器、负荷开关
 		strDevType := switchDTO.Type
 		if strDevType != constant.EQUIPMENT_BK && strDevType != constant.EQUIPMENT_SW {
 			continue
 		}
 
-		// 检查该设备在故障前状态中是否存在
-		beforeState, ok := faultBeforeStatus[deviceID]
-		if !ok {
-			continue
-		}
-
-		if switchDTO.IsOpen != false && switchDTO.IsOpen != true {
-			log.Warn("设备开关状态未知，跳过", zap.String("deviceId", deviceID))
-			continue
-		}
-
-		// 计算当前状态：true(分闸)=0, false(合闸)=1
-		var currentState string
-		if switchDTO.IsOpen {
-			currentState = "0"
-		} else {
-			currentState = "1"
-		}
-		// 状态一致，无需恢复
-		if currentState == beforeState {
-			log.Info("设备当前状态与故障前一致，无需恢复", zap.String("deviceId", deviceID))
-			continue
-		}
-
-		// 检查是否已处于目标状态
-		needOpen := beforeState == "0" // 故障前分闸(0)，目标就是分闸
-		if switchDTO.IsOpen == needOpen {
-			log.Info("设备已处于目标状态，跳过", zap.String("deviceId", deviceID))
-			continue
-		}
-
-		// 确定操作内容
 		var operateContent enums.OperateContentEnum
-		if beforeState == "1" {
-			operateContent = enums.OperateContentClose // 故障前合闸，现在合闸
+		isOpen := switchDTO.IsOpen // 类型 *bool，对应Java Boolean可null
+
+		if isLineConfigNoLocal {
+			// 本地智能模式分支：依赖故障前状态faultBeforeStatus
+			beforeState, ok := faultBeforeStatus[deviceID]
+			if !ok {
+				continue
+			}
+
+			// 计算当前状态字符串 true=0分闸，false=1合闸
+			var currentState string
+			if isOpen {
+				currentState = "0"
+			} else {
+				currentState = "1"
+			}
+
+			// 当前和故障前状态一致，跳过
+			if currentState == beforeState {
+				log.Info("设备 {} 当前状态与故障前一致，无需恢复", zap.String("deviceId", deviceID))
+				continue
+			}
+
+			// 故障前是0分闸，则需要分闸
+			needOpen := beforeState == "0"
+			// isOpen不为空且等于目标状态，直接跳过
+			if isOpen == needOpen {
+				log.Info("设备 {} 已处于目标状态，跳过", zap.String("deviceId", deviceID))
+				continue
+			}
+
+			// 确定恢复操作：故障前合闸则合闸，分闸则分闸
+			if beforeState == "1" {
+				operateContent = enums.OperateContentClose
+			} else {
+				operateContent = enums.OperateContentOpen
+			}
 		} else {
-			operateContent = enums.OperateContentOpen // 故障前分闸，现在分闸
+			// else分支：非本地智能，反向执行历史操作
+			executedOp, hasOp := executedDevMap[deviceID]
+			if !hasOp || executedOp == nil {
+				log.Warn("设备 {} 无历史操作记录，跳过恢复", zap.String("deviceId", deviceID))
+				continue
+			}
+
+			// 反向操作：原来合就分，原来分就合
+			if executedOp.OperateContent == enums.OperateContentClose {
+				operateContent = enums.OperateContentOpen
+			} else {
+				operateContent = enums.OperateContentClose
+			}
+
+			needOpen := operateContent == enums.OperateContentOpen
+			if isOpen == needOpen {
+				log.Info("设备 {} 已处于目标状态，跳过", zap.String("deviceId", deviceID))
+				continue
+			}
 		}
 
-		maxRecoveryVersion, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeFaultRecovery, s.operationRepo)
+		// 获取下一个操作版本号
+		maxRecoveryVersion, err := utils.GetNextOperationVersion(
+			ctx,
+			faultId,
+			enums.ProcessTypeFaultRecovery,
+			s.operationRepo,
+		)
 		if err != nil {
 			log.Warn("获取操作版本号失败", zap.Error(err), zap.String("deviceId", deviceID))
 			continue
 		}
 
 		operationSeq++
+		// 构建Operation对象，对齐Java builder所有字段
 		operation := &api.Operation{
 			OperationID:         strings.ReplaceAll(uuid.NewString(), "-", ""),
 			FaultID:             faultId,
@@ -1171,10 +1237,20 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 			BlockSchemeSelected: 1,
 			BaseModel: api.BaseModel{
 				UpdateBy:   "System",
-				CreateTime: time.Now()},
+				CreateTime: time.Now(),
+			},
 		}
 
 		recoveryOperations = append(recoveryOperations, operation)
+
+		// 对齐Java完整打印日志
+		log.Info("故障恢复操作票：设备 {} ({}), 操作: {}, transferBlockNo: {}, 序号: {}",
+			zap.String("deviceId", deviceID),
+			zap.String("deviceName", switchDTO.Name),
+			zap.String("operateContent", operateContent.Desc()),
+			zap.Int("transferBlockNo", startTransferBlockNo),
+			zap.Int("operationSeq", operationSeq),
+		)
 	}
 
 	// 7. 批量保存故障恢复操作票

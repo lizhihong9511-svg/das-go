@@ -1,0 +1,594 @@
+package redis
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+
+	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"github.com/redis/go-redis/v9"
+)
+
+var ctx = context.Background()
+
+// toSnakeCase 将驼峰命名转换为下划线命名
+func toSnakeCase(s string) string {
+	var result strings.Builder
+	for i, r := range s {
+		if i > 0 && r >= 'A' && r <= 'Z' {
+			result.WriteByte('_')
+		}
+		result.WriteRune(r)
+	}
+	return strings.ToLower(result.String())
+}
+
+// HashToStruct 将Redis Hash数据自动映射到结构体
+// 支持 json tag 映射，自动处理类型转换
+// 支持下划线命名(snake_case)和驼峰命名(camelCase)的自动匹配
+func HashToStruct(hashData map[string]string, target interface{}) error {
+	if target == nil {
+		return fmt.Errorf("target cannot be nil")
+	}
+
+	val := reflect.ValueOf(target)
+	if val.Kind() != reflect.Ptr || val.IsNil() {
+		return fmt.Errorf("target must be a non-nil pointer")
+	}
+
+	elem := val.Elem()
+	if elem.Kind() != reflect.Struct {
+		return fmt.Errorf("target must be a pointer to struct")
+	}
+
+	typ := elem.Type()
+
+	// 遍历结构体的所有字段
+	for i := 0; i < elem.NumField(); i++ {
+		field := typ.Field(i)
+		fieldValue := elem.Field(i)
+
+		// 跳过不可导出的字段
+		if !fieldValue.CanSet() {
+			continue
+		}
+
+		// 获取字段名（优先使用 json tag，其次使用字段名）
+		fieldName := field.Name
+		if tag := field.Tag.Get("json"); tag != "" && tag != "-" {
+			// 处理 json tag，可能有选项如 json:"name,omitempty"
+			parts := strings.Split(tag, ",")
+			if parts[0] != "" {
+				fieldName = parts[0]
+			}
+		}
+
+		// 从 Hash 数据中获取值（忽略大小写，支持snake_case和camelCase）
+		value, ok := hashData[fieldName]
+		if !ok {
+			// 尝试下划线命名匹配（camelCase -> snake_case）
+			snakeName := toSnakeCase(fieldName)
+			if v, ok2 := hashData[snakeName]; ok2 {
+				value = v
+				ok = true
+			} else {
+				// 尝试忽略大小写匹配
+				for k, v := range hashData {
+					if strings.EqualFold(k, fieldName) || strings.EqualFold(k, snakeName) {
+						value = v
+						ok = true
+						break
+					}
+				}
+			}
+		}
+
+		if !ok || value == "" {
+			continue
+		}
+
+		// 根据字段类型设置值
+		if err := setFieldValue(fieldValue, value); err != nil {
+			return fmt.Errorf("failed to set field %s: %v", field.Name, err)
+		}
+	}
+
+	return nil
+}
+
+// setFieldValue 设置字段值（处理类型转换）
+func setFieldValue(field reflect.Value, value string) error {
+	switch field.Kind() {
+	case reflect.String:
+		field.SetString(value)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if v, err := strconv.ParseInt(value, 10, 64); err == nil {
+			field.SetInt(v)
+		}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if v, err := strconv.ParseUint(value, 10, 64); err == nil {
+			field.SetUint(v)
+		}
+	case reflect.Float32, reflect.Float64:
+		if v, err := strconv.ParseFloat(value, 64); err == nil {
+			field.SetFloat(v)
+		}
+	case reflect.Bool:
+		if v, err := strconv.ParseBool(value); err == nil {
+			field.SetBool(v)
+		}
+	case reflect.Ptr:
+		// 处理指针类型
+		if field.IsNil() {
+			field.Set(reflect.New(field.Type().Elem()))
+		}
+		return setFieldValue(field.Elem(), value)
+	}
+	return nil
+}
+
+// Client Redis客户端
+type Client struct {
+	rdb *redis.Client
+}
+
+// NewClient 创建新的Redis客户端
+func NewClient(redisClient *redis.Client) *Client {
+	return &Client{
+		rdb: redisClient,
+	}
+}
+
+// Close 关闭Redis连接
+func (c *Client) Close() error {
+	return c.rdb.Close()
+}
+
+// GetTScadaYk 获取遥控配置信息
+func (c *Client) GetTScadaYk(mrid string) (*model.TScadaYk, error) {
+	key := fmt.Sprintf("t_scada_yk:%s", mrid)
+
+	// 使用项目公共方法获取 Hash 数据
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var ykCfg model.TScadaYk
+	// 使用自动映射将 Hash 数据转换为结构体
+	if err := HashToStruct(result, &ykCfg); err != nil {
+		return nil, err
+	}
+
+	return &ykCfg, nil
+}
+
+// GetTDtYx 获取遥信实时数据
+func (c *Client) GetTDtYx(mrid string) (*model.TDtYx, error) {
+	key := fmt.Sprintf("t_dt_yx:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var yxData model.TDtYx
+	if err := HashToStruct(result, &yxData); err != nil {
+		return nil, err
+	}
+
+	return &yxData, nil
+}
+
+// GetTBaseEquipment 获取基础设备信息
+func (c *Client) GetTBaseEquipment(mrid string) (*model.TBaseEquipment, error) {
+	key := fmt.Sprintf("t_base_equipment:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var equipment model.TBaseEquipment
+	if err := HashToStruct(result, &equipment); err != nil {
+		return nil, err
+	}
+
+	return &equipment, nil
+}
+
+// GetTBaseFeeder 获取馈线信息
+func (c *Client) GetTBaseFeeder(mrid string) (*model.TBaseFeeder, error) {
+	if mrid == "" {
+		return nil, nil
+	}
+	key := fmt.Sprintf("t_base_feeder:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		if err == redis.Nil {
+			return nil, nil // 键不存在
+		}
+		return nil, err
+	}
+
+	var feeder model.TBaseFeeder
+	if err := HashToStruct(result, &feeder); err != nil {
+		return nil, err
+	}
+
+	return &feeder, nil
+}
+
+// GetTScadaYkGlossary 获取遥控术语配置信息
+func (c *Client) GetTScadaYkGlossary(ykType int, value int) (*model.TScadaYkGlossary, error) {
+	key := fmt.Sprintf("t_scada_yx_glossary:%d:%d", ykType, value)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		if err == redis.Nil {
+			return nil, nil // 键不存在
+		}
+		return nil, err
+	}
+
+	var glossary model.TScadaYkGlossary
+	if err := HashToStruct(result, &glossary); err != nil {
+		return nil, err
+	}
+
+	return &glossary, nil
+}
+
+// SetYKAcqRspResult 设置遥控采集响应结果
+func (c *Client) SetYKAcqRspResult(result *model.AcqCtrlRspResult) error {
+	key := fmt.Sprintf("%s:%s", conf.RedisKeyYkAcqRspResult, result.MRID)
+	jsonBytes, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+
+	// 设置过期时间为30秒
+	return c.rdb.Set(ctx, key, jsonBytes, 30*time.Second).Err()
+}
+
+// GetYKAcqRspResult 获取遥控采集响应结果
+func (c *Client) GetYKAcqRspResult(mrid string) (*model.AcqCtrlRspResult, error) {
+	key := fmt.Sprintf("%s:%s", conf.RedisKeyYkAcqRspResult, mrid)
+	result, err := c.rdb.Get(ctx, key).Result()
+	if err != nil {
+		if err == redis.Nil {
+			return nil, nil // 键不存在
+		}
+		return nil, err
+	}
+
+	var rspResult model.AcqCtrlRspResult
+	err = json.Unmarshal([]byte(result), &rspResult)
+	if err != nil {
+		return nil, err
+	}
+
+	return &rspResult, nil
+}
+
+// GetYkExecuteTimeout 获取遥控执行超时时间
+func (c *Client) GetYkExecuteTimeout() int {
+	result, err := c.rdb.Get(ctx, conf.RedisKeySysSettingYkExecuteTimeout).Int()
+	if err != nil {
+		return 30 // 默认30秒
+	}
+	return result
+}
+
+// GetYkSelectTimeout 获取遥控预置超时时间
+func (c *Client) GetYkSelectTimeout() int {
+	result, err := c.rdb.Get(ctx, conf.RedisKeySysSettingYkExecuteTimeout).Int() // 使用执行超时作为预置超时
+	if err != nil {
+		return 30 // 默认30秒
+	}
+	return result
+}
+
+// GetYKLockInfo 获取遥控锁定信息
+func (c *Client) GetYKLockInfo(key string) (*model.YKLockInfo, error) {
+	result, err := c.rdb.Get(ctx, key).Result()
+	if err != nil {
+		if err == redis.Nil {
+			return nil, nil // 键不存在
+		}
+		return nil, err
+	}
+
+	var lockInfo model.YKLockInfo
+	err = json.Unmarshal([]byte(result), &lockInfo)
+	if err != nil {
+		return nil, err
+	}
+
+	return &lockInfo, nil
+}
+
+// SetYKLockInfo 设置遥控锁定信息
+func (c *Client) SetYKLockInfo(key string, lockInfo *model.YKLockInfo, expiration time.Duration) error {
+	jsonBytes, err := json.Marshal(lockInfo)
+	if err != nil {
+		return err
+	}
+
+	return c.rdb.Set(ctx, key, jsonBytes, time.Duration(expiration)*time.Second).Err()
+}
+
+// HasKey 检查键是否存在
+func (c *Client) HasKey(key string) (bool, error) {
+	count, err := c.rdb.Exists(ctx, key).Result()
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// GetTScadaTwoYk 获取双遥控配置信息
+func (c *Client) GetTScadaTwoYk(mrid string) (*model.TScadaTwoYk, error) {
+	key := fmt.Sprintf("t_scada_two_yk:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var twoYk model.TScadaTwoYk
+	if err := HashToStruct(result, &twoYk); err != nil {
+		return nil, err
+	}
+
+	return &twoYk, nil
+}
+
+// GetTDtEquipment 获取实时设备信息
+func (c *Client) GetTDtEquipment(mrid string) (*model.TDtEquipment, error) {
+	key := fmt.Sprintf("t_dt_equipment:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var dtEquipment model.TDtEquipment
+	if err := HashToStruct(result, &dtEquipment); err != nil {
+		return nil, err
+	}
+
+	return &dtEquipment, nil
+}
+
+// GetTScadaTag 获取挂牌信息
+func (c *Client) GetTScadaTag(mrid string) (*model.TScadaTag, error) {
+	key := fmt.Sprintf("t_scada_tag:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var scadaTag model.TScadaTag
+	if err := HashToStruct(result, &scadaTag); err != nil {
+		return nil, err
+	}
+
+	return &scadaTag, nil
+}
+
+// GetTScadaYx 获取遥信配置信息
+func (c *Client) GetTScadaYx(mrid string) (*model.TScadaYx, error) {
+	key := fmt.Sprintf("t_scada_yx:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var yx model.TScadaYx
+	if err := HashToStruct(result, &yx); err != nil {
+		return nil, err
+	}
+
+	return &yx, nil
+}
+
+// GetTDtCalc 获取逻辑计算实时数据
+func (c *Client) GetTDtCalc(mrid string) (*model.TDtCalc, error) {
+	key := fmt.Sprintf("t_dt_calc:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var calc model.TDtCalc
+	if err := HashToStruct(result, &calc); err != nil {
+		return nil, err
+	}
+
+	return &calc, nil
+}
+
+// GetTCalculation 获取逻辑计算配置信息
+func (c *Client) GetTCalculation(mrid string) (*model.TCalculation, error) {
+	key := fmt.Sprintf("t_calculation:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var calculation model.TCalculation
+	if err := HashToStruct(result, &calculation); err != nil {
+		return nil, err
+	}
+
+	return &calculation, nil
+}
+
+// GetTScadaYxGlossary 获取遥信术语配置信息
+func (c *Client) GetTScadaYxGlossary(typeVal, value int) (*model.TScadaYxGlossary, error) {
+	key := fmt.Sprintf("t_scada_yx_glossary:type_%d_value_%d", typeVal, value)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var yxGlossary model.TScadaYxGlossary
+	if err := HashToStruct(result, &yxGlossary); err != nil {
+		return nil, err
+	}
+
+	return &yxGlossary, nil
+}
+
+// GetCALLTimeout 获取总召/参数超时时间
+func (c *Client) GetCALLTimeout() int {
+	result, err := c.rdb.Get(ctx, conf.RedisKeySysSettingYkExecuteTimeout).Int()
+	if err != nil {
+		return 30 // 默认30秒
+	}
+	return result
+}
+
+// GetPWUpAcqRspResult 获取配网上行响应结果（总召/参数共用）
+func (c *Client) GetPWUpAcqRspResult(redisKey string, taskId string) (*model.AcqPWUpRspResult, error) {
+	key := fmt.Sprintf("%s:%s", redisKey, taskId)
+	result, err := c.rdb.Get(ctx, key).Result()
+	if err != nil {
+		if err == redis.Nil {
+			return nil, nil // 键不存在
+		}
+		return nil, err
+	}
+
+	var rspResult model.AcqPWUpRspResult
+	err = json.Unmarshal([]byte(result), &rspResult)
+	if err != nil {
+		return nil, err
+	}
+
+	return &rspResult, nil
+}
+
+// SetPWUpAcqRspResult 设置配网上行响应结果（总召/参数共用）
+func (c *Client) SetPWUpAcqRspResult(redisKey string, taskId string, result *model.AcqPWUpRspResult) error {
+	key := fmt.Sprintf("%s:%s", redisKey, taskId)
+	jsonBytes, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+
+	// 设置过期时间为60秒
+	return c.rdb.Set(ctx, key, jsonBytes, 60*time.Second).Err()
+}
+
+// GetYcDt 获取遥测实时数据
+func (c *Client) GetYcDt(mrid string) (*model.TDtYc, error) {
+	key := fmt.Sprintf("t_dt_yc:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var ycData model.TDtYc
+	if err := HashToStruct(result, &ycData); err != nil {
+		return nil, err
+	}
+
+	return &ycData, nil
+}
+
+// GetObject 通用获取对象方法
+func (c *Client) GetObject(key string, obj interface{}) error {
+	result, err := c.rdb.Get(ctx, key).Result()
+	if err != nil {
+		if err == redis.Nil {
+			return nil // 键不存在
+		}
+		return err
+	}
+
+	err = json.Unmarshal([]byte(result), obj)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// SetObject 通用设置对象方法
+func (c *Client) SetObject(key string, obj interface{}) error {
+	jsonBytes, err := json.Marshal(obj)
+	if err != nil {
+		return err
+	}
+	return c.rdb.Set(ctx, key, jsonBytes, 0).Err()
+}
+
+// ScanKeys 扫描符合模式的键
+func (c *Client) ScanKeys(pattern string) ([]string, error) {
+	var cursor uint64
+	var keys []string
+	for {
+		newKeys, nextCursor, err := c.rdb.Scan(ctx, cursor, pattern, 0).Result()
+		if err != nil {
+			return nil, err
+		}
+		if len(newKeys) > 0 {
+			keys = append(keys, newKeys...)
+		}
+		cursor = nextCursor
+		if cursor == 0 {
+			break
+		}
+	}
+	return keys, nil
+}
+
+// DelKeys 删除多个键
+func (c *Client) DelKeys(keys []string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	_, err := c.rdb.Del(ctx, keys...).Result()
+	return err
+}
+
+// Del 删除单个键
+func (c *Client) Del(key string) error {
+	return c.rdb.Del(ctx, key).Err()
+}
