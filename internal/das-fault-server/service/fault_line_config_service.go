@@ -12,10 +12,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
+	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"gorm.io/gorm"
 )
@@ -126,6 +128,7 @@ func (s *faultLineConfigService) SaveLineCfg(ctx context.Context, dto *api.Fault
 		}
 
 		faultConfig := &api.FaultConfig{
+			ID:                  utils.NewUUID(),
 			FaStage:             dto.FaStage,
 			FaStartJSON:         string(faStart),
 			FaPositionJSON:      string(faPosition),
@@ -140,6 +143,10 @@ func (s *faultLineConfigService) SaveLineCfg(ctx context.Context, dto *api.Fault
 			SubstationName:      lineDTO.SubstationName,
 			SubregionID:         subregionID,
 			Status:              1,
+			CreateTime:          time.Now(),
+			UpdateTime:          time.Now(),
+			CreateBy:            "System",
+			UpdateBy:            "System",
 		}
 		if err := s.faultConfigRepo.Save(ctx, faultConfig); err != nil {
 			return fmt.Errorf("保存配置失败: %w", err)
