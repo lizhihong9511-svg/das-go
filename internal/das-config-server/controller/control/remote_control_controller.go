@@ -86,16 +86,16 @@ func InstallControlTestRouter(router *gin.Engine) {
 
 // InstallRemoteControlRouter 注册遥控路由
 func InstallRemoteControlRouter(router *gin.Engine) {
-	g := router.Group("/control")
+	g := router.Group("/config/gxjc/control")
 	ctrl := newRemoteControlController()
-	g.POST("/sendControl", ctrl.sendControl)
+	g.POST("/sendYkCmd", ctrl.sendYkCmd)
 	g.POST("/sendPwYkCmd", ctrl.sendPwYkCmd)
 	g.POST("/sendPWCallCmd", ctrl.sendPWCallCmd)
 	g.POST("/sendPWParamCmd", ctrl.sendPWParamCmd)
 	g.GET("/getPWCmdResult", ctrl.getPWCmdResult)
 }
 
-// sendControl 发送遥控请求
+// sendYkCmd 发送遥控请求
 // @Summary 发送遥控请求
 // @Description 接收遥控请求参数并下发遥控指令
 // @Tags 遥控控制
@@ -103,8 +103,8 @@ func InstallRemoteControlRouter(router *gin.Engine) {
 // @Produce json
 // @Param request body model.CtrlReqInfo true "遥控请求参数"
 // @Success 200 {object} response.ApiResult "请求成功"
-// @Router /control/sendControl [post]
-func (ctrl *RemoteControlController) sendControl(c *gin.Context) {
+// @Router /config/gxjc/control/sendYkCmd [post]
+func (ctrl *RemoteControlController) sendYkCmd(c *gin.Context) {
 	var req model.CtrlReqInfo
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
@@ -147,7 +147,7 @@ func (ctrl *RemoteControlController) sendControl(c *gin.Context) {
 // @Produce json
 // @Param request body model.CtrlReqInfo true "遥控请求参数"
 // @Success 200 {object} response.ApiResult "请求成功"
-// @Router /control/sendPwYkCmd [post]
+// @Router /config/gxjc/control/sendPwYkCmd [post]
 func (ctrl *RemoteControlController) sendPwYkCmd(c *gin.Context) {
 	var req model.CtrlReqInfo
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -254,7 +254,7 @@ func (ctrl *RemoteControlController) sendPwYkCmd(c *gin.Context) {
 // @Produce json
 // @Param request body model.PWCallReqInfo true "总召请求参数"
 // @Success 200 {object} response.ApiResult "请求成功"
-// @Router /control/sendPWCallCmd [post]
+// @Router /config/gxjc/control/sendPWCallCmd [post]
 func (ctrl *RemoteControlController) sendPWCallCmd(c *gin.Context) {
 	var req model.PWCallReqInfo
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -321,7 +321,7 @@ func (ctrl *RemoteControlController) sendPWCallCmd(c *gin.Context) {
 // @Produce json
 // @Param request body model.PWParamReqInfo true "参数请求参数"
 // @Success 200 {object} response.ApiResult "请求成功"
-// @Router /control/sendPWParamCmd [post]
+// @Router /config/gxjc/control/sendPWParamCmd [post]
 func (ctrl *RemoteControlController) sendPWParamCmd(c *gin.Context) {
 	var req model.PWParamReqInfo
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -405,7 +405,7 @@ type pwCmdResult struct {
 // @Param uuid query string true "客户端请求UUID唯一编号"
 // @Param mrids query string true "设备Mrid列表(用逗号分割)"
 // @Success 200 {object} response.ApiResult{data=[]pwCmdResult} "查询成功"
-// @Router /control/getPWCmdResult [get]
+// @Router /config/gxjc/control/getPWCmdResult [get]
 func (ctrl *RemoteControlController) getPWCmdResult(c *gin.Context) {
 	uuid := c.Query("uuid")
 	mrids := c.Query("mrids")

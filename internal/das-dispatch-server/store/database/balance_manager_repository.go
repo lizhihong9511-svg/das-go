@@ -74,6 +74,9 @@ func (r *balanceManagerRepository) QueryLastManager(ctx context.Context, areaID 
 	}
 	err := query.Order("create_time desc").First(&entity).Error
 	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return &entity, nil
