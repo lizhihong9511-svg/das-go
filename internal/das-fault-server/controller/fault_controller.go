@@ -37,8 +37,17 @@ func (c *FaultController) RegisterRoutes(r *gin.Engine) {
 	}
 }
 
+// faultYKCmd 下发遥控命令
+// @Summary     下发遥控命令
+// @Description 根据faultId和faultStepType下发遥控命令
+// @Tags        故障处理
+// @Accept      json
+// @Produce     json
+// @Param       body body object true "请求参数：faultId,faultStepType"
+// @Success     200 {object} response.DasResponse
+// @Router      /fault/faultYKCmd [post]
 func (c *FaultController) faultYKCmd(ctx *gin.Context) {
-	faultID := ctx.Query("faultID")
+	faultID := ctx.Query("faultId")
 	faultStepType := ctx.Query("faultStepType")
 
 	if faultID == "" {

@@ -32,14 +32,15 @@ func InstallFaultSimulationRouter(router *gin.Engine) {
 	g.POST("/updateFaultSimulationScheme", faultSimulationCtrl.updateFaultSimulationScheme)
 }
 
-func (c *FaultSimulationController) RegisterRoutes(r *gin.Engine) {
-	g := r.Group("/newSimulation")
-	{
-		g.POST("/saveFaultSimulationScheme", c.saveFaultSimulationScheme)
-		g.POST("/updateFaultSimulationScheme", c.updateFaultSimulationScheme)
-	}
-}
-
+// saveFaultSimulationScheme 生成自愈总览记录
+// @Summary     生成自愈总览记录
+// @Description 生成自愈总览记录
+// @Tags        故障模拟
+// @Accept      json
+// @Produce     json
+// @Param       body body api.GraphInfoVO true "请求参数"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultSimulation/saveFaultSimulationScheme [post]
 func (c *FaultSimulationController) saveFaultSimulationScheme(ctx *gin.Context) {
 	var req api.GraphInfoVO
 	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
@@ -55,6 +56,15 @@ func (c *FaultSimulationController) saveFaultSimulationScheme(ctx *gin.Context) 
 	response.WriteDasResponse(ctx, nil, result)
 }
 
+// updateFaultSimulationScheme 更新自愈总览记录
+// @Summary     更新自愈总览记录
+// @Description 更新自愈总览记录
+// @Tags        故障模拟
+// @Accept      json
+// @Produce     json
+// @Param       body body api.OperationInfoVO true "请求参数"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultSimulation/updateFaultSimulationScheme [post]
 func (c *FaultSimulationController) updateFaultSimulationScheme(ctx *gin.Context) {
 	var req api.OperationInfoVO
 	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
