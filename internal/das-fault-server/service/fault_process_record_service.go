@@ -623,7 +623,7 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 		// 加入待更新map
 		updateSchemeMap[planNo] = frontSelected
 	}
-	// ========== 5. 批量更新数据库操作票（与Java逻辑完全一致） ==========
+	// ============= 5. 批量更新数据库操作票================
 	if len(updateSchemeMap) > 0 {
 		totalUpdated := 0
 		for _, op := range unExecuteOperations {

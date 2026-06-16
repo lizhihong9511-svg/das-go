@@ -79,10 +79,6 @@ func NewTripTask(ctx context.Context,
 func (t *TripTask) Run() {
 	log.Infof("故障跳闸任务已启动 Start: equipmentId=%s, tripTime=%d", t.equipmentMrid, t.tripTime)
 
-	t.mqttClient.Publish("/UIOT/JUMP_TO_PROCESS_MONITORING_TEST", 0, false,
-		fmt.Sprintf(`{"faultExecWaitTime":"%d","subregionId":"%s"}`, 0, "test"))
-	log.Info("推送前端数据成功")
-
 	tripTime := t.tripTime
 	equipmentMrid := t.equipmentMrid
 	yfkHttpClient := t.yfkHttpClient

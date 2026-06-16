@@ -142,7 +142,7 @@ func (ctr StationController) BatchDelete(context *gin.Context) {
 // @Success      200 {object} "新增成功"
 // @Router       /config/base/station/list [get]
 func (ctr StationController) List(context *gin.Context) {
-	subregionMrid := context.Query("id")
+	subregionMrid := context.Query("subregionMrid")
 	voltageLevelStr := context.Query("voltageLevel")
 	voltageLevel, err := strconv.Atoi(voltageLevelStr)
 	if err != nil {

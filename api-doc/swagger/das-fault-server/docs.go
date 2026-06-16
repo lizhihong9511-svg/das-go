@@ -3,6 +3,2581 @@ package das_fault_server
 
 import "github.com/swaggo/swag"
 
+const docTemplate = `{
+    "schemes": {{ marshal .Schemes }},
+    "swagger": "2.0",
+    "info": {
+        "description": "{{escape .Description}}",
+        "title": "{{.Title}}",
+        "contact": {},
+        "version": "{{.Version}}"
+    },
+    "host": "{{.Host}}",
+    "basePath": "{{.BasePath}}",
+    "paths": {
+        "/fault/faultYKCmd": {
+            "post": {
+                "description": "根据faultId和faultStepType下发遥控命令",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "下发遥控命令",
+                "parameters": [
+                    {
+                        "description": "请求参数：faultId,faultStepType",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultAreaColor/getAreaColor": {
+            "get": {
+                "description": "根据故障id和着色类型获取区域着色结果",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障区域着色"
+                ],
+                "summary": "获取区域着色",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "故障Id",
+                        "name": "faultId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "着色类型，1-故障区间，2-故障上游，3-故障下游，4-转供路径",
+                        "name": "type",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultLineCfg/delLineCfg": {
+            "get": {
+                "description": "删除馈线自动化线路配置（逻辑删除）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障自愈方式配置"
+                ],
+                "summary": "删除配置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "配置ID",
+                        "name": "configId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultLineCfg/getByFeedId": {
+            "post": {
+                "description": "根据馈线ID获取关联馈线配置",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障自愈方式配置"
+                ],
+                "summary": "根据feedid获取关联feedid的配置",
+                "parameters": [
+                    {
+                        "description": "馈线ID列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultLineCfg/getById": {
+            "get": {
+                "description": "根据配置id获取馈线自动化线路配置详情",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障自愈方式配置"
+                ],
+                "summary": "根据主键id获取配置",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "配置ID",
+                        "name": "configId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.FaultConfigVO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultLineCfg/getByLineId": {
+            "post": {
+                "description": "根据线路id或名称获取馈线自动化配置",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障自愈方式配置"
+                ],
+                "summary": "根据线路id或名称获取配置",
+                "parameters": [
+                    {
+                        "description": "查询参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.FaultConfigParamDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.FaultConfigVO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultLineCfg/getLineTree": {
+            "get": {
+                "description": "获取变电站-线路树形结构信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障自愈方式配置"
+                ],
+                "summary": "获取变电站-线路树形结构信息",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.DataTreeNode"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultLineCfg/queryPage": {
+            "post": {
+                "description": "分页获取馈线自动化线路配置列表",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障自愈方式配置"
+                ],
+                "summary": "分页查询配置列表",
+                "parameters": [
+                    {
+                        "description": "分页查询参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.FaultConfigPageDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.PageResult-api_FaultConfigVO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultLineCfg/saveLineCfg": {
+            "post": {
+                "description": "保存馈线自动化线路配置",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障自愈方式配置"
+                ],
+                "summary": "保存配置",
+                "parameters": [
+                    {
+                        "description": "配置参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.FaultConfigDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultLineCfg/updateLineCfg": {
+            "post": {
+                "description": "修改馈线自动化线路配置",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障自愈方式配置"
+                ],
+                "summary": "修改配置",
+                "parameters": [
+                    {
+                        "description": "配置参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.FaultConfigDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/confirmScheme": {
+            "post": {
+                "description": "确认负荷转供方案",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "方案确认",
+                "parameters": [
+                    {
+                        "description": "转供方案列表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/api.LoadTransferAnalysisDTO"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/executeScheme": {
+            "post": {
+                "description": "顺序执行操作票方案",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "顺序执行操作票方案",
+                "parameters": [
+                    {
+                        "description": "请求参数：faultId,executeMethod",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/executeSchemeOne": {
+            "post": {
+                "description": "单步执行操作票方案",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "方案执行1单步",
+                "parameters": [
+                    {
+                        "description": "单步执行操作票方案",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.Operation"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/faultIsolation": {
+            "post": {
+                "description": "隔离故障",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "隔离故障",
+                "parameters": [
+                    {
+                        "description": "请求参数：faultId",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/faultRecovery": {
+            "post": {
+                "description": "恢复故障前状态",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "恢复故障前状态",
+                "parameters": [
+                    {
+                        "description": "请求参数：faultId",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/getOperationTicketSequence": {
+            "post": {
+                "description": "根据故障ID获取操作票序列",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "操作票序列返回",
+                "parameters": [
+                    {
+                        "description": "请求参数：faultId",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.Operation"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/loadTransfer": {
+            "post": {
+                "description": "计算负荷转供",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "计算负荷转供",
+                "parameters": [
+                    {
+                        "description": "请求参数：faultId",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/loadTransferAnalysis": {
+            "post": {
+                "description": "根据故障ID分析负荷转供方案",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "转供方案分析",
+                "parameters": [
+                    {
+                        "description": "请求参数：faultId",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.LoadTransferAnalysisDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/monitor": {
+            "get": {
+                "description": "自愈记录监视",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "自愈记录监视",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "故障Id",
+                        "name": "faultId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/queryFaultStageRecord": {
+            "post": {
+                "description": "根据故障ID查询故障可视化监视信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "获取故障可视化过程",
+                "parameters": [
+                    {
+                        "description": "请求参数：faultId",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.FaultMonitorRespDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultProcessRecord/releaseFaultInterval": {
+            "post": {
+                "description": "解除故障区间",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "解除故障区间",
+                "parameters": [
+                    {
+                        "description": "请求参数：faultId",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecoveryRecord/queryExecutingRecoveryRecordList": {
+            "get": {
+                "description": "查询当前区域下执行中的自愈记录列表",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障自愈记录"
+                ],
+                "summary": "查询执行中的自愈记录",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.FaultRecoveryRecordDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecoveryRecord/queryFaultRecoveryRecordPage": {
+            "post": {
+                "description": "分页查询故障自愈记录列表",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障自愈记录"
+                ],
+                "summary": "分页查询故障记录",
+                "parameters": [
+                    {
+                        "description": "分页查询参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.FaultRecoveryRecordPageReqDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.PageResult-api_FaultRecoveryRecordDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultSimulation/saveFaultSimulationScheme": {
+            "post": {
+                "description": "生成自愈总览记录",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障模拟"
+                ],
+                "summary": "生成自愈总览记录",
+                "parameters": [
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.GraphInfoVO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultSimulation/updateFaultSimulationScheme": {
+            "post": {
+                "description": "更新自愈总览记录",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障模拟"
+                ],
+                "summary": "更新自愈总览记录",
+                "parameters": [
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.OperationInfoVO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/feeder/faultSimulation": {
+            "get": {
+                "description": "根据拓扑图ID和设备ID进行故障模拟",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "馈线自动化"
+                ],
+                "summary": "故障模拟",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "拓扑图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "设备ID",
+                        "name": "deviceId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.SimulationRespDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "api.AutoProcessDTO": {
+            "type": "object",
+            "properties": {
+                "devRemoteControlTimeOut": {
+                    "description": "遥控结果意向过期时间(s)",
+                    "type": "integer"
+                },
+                "devRemoteControlTimes": {
+                    "description": "设备遥控操作允许次数",
+                    "type": "integer"
+                }
+            }
+        },
+        "api.DataTreeNode": {
+            "type": "object",
+            "properties": {
+                "assign": {
+                    "description": "是否分配",
+                    "type": "boolean"
+                },
+                "children": {
+                    "description": "子节点",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.DataTreeNode"
+                    }
+                },
+                "hasChild": {
+                    "description": "是否有子节点",
+                    "type": "boolean"
+                },
+                "id": {
+                    "description": "Id",
+                    "type": "string"
+                },
+                "label": {
+                    "description": "名称",
+                    "type": "string"
+                },
+                "otherInfo": {
+                    "description": "其他信息"
+                },
+                "parentId": {
+                    "description": "父Id",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "类型",
+                    "type": "string"
+                }
+            }
+        },
+        "api.FaDownRecoveryDTO": {
+            "type": "object",
+            "properties": {
+                "distributePowerEnable": {
+                    "description": "分布式电源是否作为转供源",
+                    "type": "boolean"
+                },
+                "isolateFailStrategy": {
+                    "description": "隔离失败策略",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.IsolateFailStrategy"
+                        }
+                    ]
+                },
+                "loadRejectStrategy": {
+                    "description": "甩负荷策略",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.LoadRejectStrategy"
+                        }
+                    ]
+                },
+                "transferDeviceOpt": {
+                    "description": "参与转供设备",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.TransferDeviceOpt"
+                        }
+                    ]
+                },
+                "transferFailStrategy": {
+                    "description": "转供失败策略",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.TransferFailStrategy"
+                        }
+                    ]
+                },
+                "transferLoadType": {
+                    "description": "转供负荷设置",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.TransferLoadType"
+                        }
+                    ]
+                },
+                "transferRetryTimes": {
+                    "description": "转供失败启动负荷转供计算次数",
+                    "type": "integer"
+                },
+                "transferStrategy": {
+                    "description": "转供策略",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.TransferStrategy"
+                        }
+                    ]
+                }
+            }
+        },
+        "api.FaIsolateDTO": {
+            "type": "object",
+            "properties": {
+                "executeMethod": {
+                    "description": "故障执行模式设置",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.ExecuteMethodEnum"
+                        }
+                    ]
+                }
+            }
+        },
+        "api.FaPositionDTO": {
+            "type": "object",
+            "properties": {
+                "currentFaultIntervalJudgeTime": {
+                    "description": "电流型故障区间判定时间",
+                    "type": "integer"
+                }
+            }
+        },
+        "api.FaStartDTO": {
+            "type": "object",
+            "properties": {
+                "continueFaultTime": {
+                    "description": "相继故障时间",
+                    "type": "integer"
+                },
+                "isFaultNoProJudge": {
+                    "description": "是否允许跳闸开关无保护启动策略",
+                    "type": "integer"
+                },
+                "protectTripTime": {
+                    "description": "保护跳闸配合时间",
+                    "type": "integer"
+                },
+                "startCondition": {
+                    "description": "启动条件",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.StartConditionEnum"
+                        }
+                    ]
+                },
+                "towTripRangeTime": {
+                    "description": "两次跳闸时间范围",
+                    "type": "integer"
+                },
+                "tripAccidentTime": {
+                    "description": "跳闸事故总配合时间",
+                    "type": "integer"
+                },
+                "tripProtectTime": {
+                    "description": "跳闸保护配合时间",
+                    "type": "integer"
+                }
+            }
+        },
+        "api.FaUpRecoveryDTO": {
+            "type": "object",
+            "properties": {
+                "faultExecWaitTime": {
+                    "description": "故障执行等待时间",
+                    "type": "integer"
+                }
+            }
+        },
+        "api.FaultConfigDTO": {
+            "type": "object",
+            "properties": {
+                "autoProcessDTO": {
+                    "$ref": "#/definitions/api.AutoProcessDTO"
+                },
+                "faDownRecoveryDTO": {
+                    "$ref": "#/definitions/api.FaDownRecoveryDTO"
+                },
+                "faIsolateDTO": {
+                    "$ref": "#/definitions/api.FaIsolateDTO"
+                },
+                "faPositionDTO": {
+                    "$ref": "#/definitions/api.FaPositionDTO"
+                },
+                "faStage": {
+                    "$ref": "#/definitions/enums.FaultStageEnum"
+                },
+                "faStartDTO": {
+                    "$ref": "#/definitions/api.FaStartDTO"
+                },
+                "faUpRecoveryDTO": {
+                    "$ref": "#/definitions/api.FaUpRecoveryDTO"
+                },
+                "faultFeedConfigDTO": {
+                    "$ref": "#/definitions/api.FaultFeedConfigDTO"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lineDTOs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.FaultLineDTO"
+                    }
+                }
+            }
+        },
+        "api.FaultConfigPageDTO": {
+            "type": "object",
+            "properties": {
+                "executeMethodEnum": {
+                    "$ref": "#/definitions/enums.ExecuteMethodEnum"
+                },
+                "feederId": {
+                    "type": "string"
+                },
+                "pageIndex": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "startConditionEnum": {
+                    "$ref": "#/definitions/enums.StartConditionEnum"
+                },
+                "stationId": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.FaultConfigParamDTO": {
+            "type": "object",
+            "properties": {
+                "lineId": {
+                    "type": "string"
+                },
+                "lineName": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.FaultConfigVO": {
+            "type": "object",
+            "properties": {
+                "autoProcessDTO": {
+                    "$ref": "#/definitions/api.AutoProcessDTO"
+                },
+                "faDownRecoveryDTO": {
+                    "$ref": "#/definitions/api.FaDownRecoveryDTO"
+                },
+                "faIsolateDTO": {
+                    "$ref": "#/definitions/api.FaIsolateDTO"
+                },
+                "faPositionDTO": {
+                    "$ref": "#/definitions/api.FaPositionDTO"
+                },
+                "faStage": {
+                    "$ref": "#/definitions/enums.FaultStageEnum"
+                },
+                "faStartDTO": {
+                    "$ref": "#/definitions/api.FaStartDTO"
+                },
+                "faUpRecoveryDTO": {
+                    "$ref": "#/definitions/api.FaUpRecoveryDTO"
+                },
+                "faultFeedConfigDTO": {
+                    "$ref": "#/definitions/api.FaultFeedConfigDTO"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lineId": {
+                    "type": "string"
+                },
+                "lineName": {
+                    "type": "string"
+                },
+                "substationId": {
+                    "type": "string"
+                },
+                "substationName": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.FaultFeedConfigDTO": {
+            "type": "object",
+            "properties": {
+                "feederAutomationFlag": {
+                    "description": "馈线自动化标识",
+                    "type": "integer"
+                },
+                "feederAutomationPattern": {
+                    "description": "馈线自动化模式",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.FeedStageEnum"
+                        }
+                    ]
+                },
+                "isClosedLoop": {
+                    "description": "是否合环",
+                    "type": "boolean"
+                },
+                "isMissingInformation": {
+                    "description": "是否信息缺失",
+                    "type": "boolean"
+                }
+            }
+        },
+        "api.FaultLineDTO": {
+            "type": "object",
+            "properties": {
+                "lineId": {
+                    "type": "string"
+                },
+                "lineName": {
+                    "type": "string"
+                },
+                "substationId": {
+                    "type": "string"
+                },
+                "substationName": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.FaultMonitorItemDTO": {
+            "type": "object",
+            "properties": {
+                "children": {
+                    "description": "子节点",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.FaultMonitorItemDTO"
+                    }
+                },
+                "desc": {
+                    "description": "描述",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "operateResult": {
+                    "description": "执行状态",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.OperateResultEnum"
+                        }
+                    ]
+                },
+                "status": {
+                    "description": "目标状态",
+                    "type": "integer"
+                },
+                "time": {
+                    "description": "时间",
+                    "type": "string"
+                }
+            }
+        },
+        "api.FaultMonitorRespDTO": {
+            "type": "object",
+            "properties": {
+                "expandIsolation": {
+                    "description": "0=正常自动流程, 1=扩大隔离, 2=转交互模式",
+                    "type": "integer"
+                },
+                "faultJudge": {
+                    "description": "区间判定",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.FaultMonitorItemDTO"
+                        }
+                    ]
+                },
+                "faultOccur": {
+                    "description": "故障发生",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.FaultMonitorItemDTO"
+                        }
+                    ]
+                },
+                "faultOverview": {
+                    "description": "当前故障概述",
+                    "type": "string"
+                },
+                "faultRecovery": {
+                    "description": "故障恢复",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.FaultMonitorItemDTO"
+                        }
+                    ]
+                },
+                "faultStage": {
+                    "description": "当前故障阶段",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "independentPowerSupplyList": {
+                    "description": "独立供电",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.FaultMonitorItemDTO"
+                        }
+                    ]
+                },
+                "isolation": {
+                    "description": "故障隔离",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.FaultMonitorItemDTO"
+                        }
+                    ]
+                },
+                "isolationAndLoadShift": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.IsolationAndLoadShiftDTO"
+                    }
+                },
+                "loadShift": {
+                    "description": "负荷转供",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.FaultMonitorItemDTO"
+                        }
+                    ]
+                }
+            }
+        },
+        "api.FaultRecoveryRecordDTO": {
+            "type": "object",
+            "properties": {
+                "createTime": {
+                    "description": "故障发生时间",
+                    "type": "string"
+                },
+                "errorMessage": {
+                    "description": "故障信息",
+                    "type": "string"
+                },
+                "executeMethod": {
+                    "description": "执行方式（中文描述）",
+                    "type": "string"
+                },
+                "faultId": {
+                    "description": "故障Id",
+                    "type": "string"
+                },
+                "faultTypeEnum": {
+                    "description": "故障类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.FaultTypeEnum"
+                        }
+                    ]
+                },
+                "feederId": {
+                    "description": "故障线路名称",
+                    "type": "string"
+                },
+                "feederName": {
+                    "description": "线路名称",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "图形文件Id",
+                    "type": "string"
+                },
+                "graphName": {
+                    "description": "图形文件名称",
+                    "type": "string"
+                },
+                "inversionStatus": {
+                    "description": "反演状态",
+                    "type": "string"
+                },
+                "operateResult": {
+                    "description": "操作结果",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.OperateResultEnum"
+                        }
+                    ]
+                },
+                "recordNumber": {
+                    "description": "记录编号",
+                    "type": "string"
+                },
+                "regionId": {
+                    "description": "区域ID",
+                    "type": "string"
+                },
+                "snapName": {
+                    "description": "原始断面名称",
+                    "type": "string"
+                },
+                "startCondition": {
+                    "description": "故障启动条件",
+                    "type": "string"
+                },
+                "stationId": {
+                    "description": "变电站id",
+                    "type": "string"
+                },
+                "stationName": {
+                    "description": "变电站名称",
+                    "type": "string"
+                },
+                "tripGateId": {
+                    "description": "跳闸开关ID",
+                    "type": "string"
+                }
+            }
+        },
+        "api.FaultRecoveryRecordPageReqDTO": {
+            "type": "object",
+            "properties": {
+                "beginTime": {
+                    "description": "开始时间",
+                    "type": "string"
+                },
+                "endTime": {
+                    "description": "结束时间",
+                    "type": "string"
+                },
+                "executeMethod": {
+                    "description": "执行方式",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.ExecuteMethodEnum"
+                        }
+                    ]
+                },
+                "faultDevice": {
+                    "description": "设备名称（用于模糊查询跳闸开关名称）",
+                    "type": "string"
+                },
+                "faultRecoveryTypeEnum": {
+                    "description": "故障来源类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.FaultRecoveryTypeEnum"
+                        }
+                    ]
+                },
+                "faultTypeEnum": {
+                    "description": "故障类型",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.FaultTypeEnum"
+                        }
+                    ]
+                },
+                "feederId": {
+                    "description": "故障线路id",
+                    "type": "string"
+                },
+                "feederName": {
+                    "description": "故障线路名称",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "图形文件Id",
+                    "type": "integer"
+                },
+                "operateResult": {
+                    "description": "操作结果",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.OperateResultEnum"
+                        }
+                    ]
+                },
+                "pageIndex": {
+                    "description": "页码",
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "description": "每页大小",
+                    "type": "integer"
+                },
+                "stationId": {
+                    "description": "变电站id",
+                    "type": "string"
+                },
+                "stationName": {
+                    "description": "变电站名称",
+                    "type": "string"
+                }
+            }
+        },
+        "api.GraphInfoVO": {
+            "type": "object",
+            "properties": {
+                "createUserId": {
+                    "description": "创建人id",
+                    "type": "string"
+                },
+                "createUserName": {
+                    "description": "创建人名称",
+                    "type": "string"
+                },
+                "feederId": {
+                    "description": "馈线id",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "图id",
+                    "type": "string"
+                },
+                "graphName": {
+                    "description": "图名称",
+                    "type": "string"
+                },
+                "regionId": {
+                    "description": "区域id",
+                    "type": "string"
+                }
+            }
+        },
+        "api.IsolationAndLoadShiftDTO": {
+            "type": "object",
+            "properties": {
+                "isolationSchema": {
+                    "$ref": "#/definitions/api.SimulationRespItemDTO"
+                },
+                "loadShiftSchema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.SimulationRespItemDTO"
+                    }
+                }
+            }
+        },
+        "api.LoadTransferAnalysisDTO": {
+            "type": "object",
+            "properties": {
+                "afterTransferLoadRate": {
+                    "description": "转供后负载(%)",
+                    "type": "number"
+                },
+                "allowLoopNetwork": {
+                    "description": "是否允许环网",
+                    "type": "boolean"
+                },
+                "currentLoadRate": {
+                    "description": "当前负载(%)",
+                    "type": "number"
+                },
+                "faultId": {
+                    "description": "故障id",
+                    "type": "string"
+                },
+                "feederName": {
+                    "description": "配电线",
+                    "type": "string"
+                },
+                "isSelected": {
+                    "description": "是否选择方案",
+                    "type": "boolean"
+                },
+                "isloadSplitter": {
+                    "description": "是否负荷拆分方案",
+                    "type": "boolean"
+                },
+                "pendingTransferArea": {
+                    "description": "待转区域",
+                    "type": "string"
+                },
+                "replacementFeeder": {
+                    "description": "转代线路",
+                    "type": "string"
+                },
+                "seqNo": {
+                    "description": "序号",
+                    "type": "string"
+                },
+                "substationName": {
+                    "description": "变电站",
+                    "type": "string"
+                },
+                "tieSwitch": {
+                    "description": "联络开关",
+                    "type": "string"
+                },
+                "transferArea": {
+                    "description": "实际转代区域",
+                    "type": "string"
+                },
+                "transferAreaNo": {
+                    "description": "转供区域编号",
+                    "type": "integer"
+                },
+                "transferAreaPlanNo": {
+                    "description": "转供区域方案号",
+                    "type": "string"
+                },
+                "transferLoad": {
+                    "description": "转出负荷(A)",
+                    "type": "number"
+                },
+                "transferUserCount": {
+                    "description": "转供用户数",
+                    "type": "integer"
+                }
+            }
+        },
+        "api.Operation": {
+            "type": "object",
+            "properties": {
+                "block_operation_seq": {
+                    "type": "integer"
+                },
+                "block_scheme_no": {
+                    "type": "string"
+                },
+                "block_scheme_selected": {
+                    "type": "integer"
+                },
+                "control_results": {
+                    "type": "integer"
+                },
+                "create_by": {
+                    "type": "string"
+                },
+                "create_time": {
+                    "type": "string"
+                },
+                "device_id": {
+                    "type": "string"
+                },
+                "device_name": {
+                    "type": "string"
+                },
+                "fault_id": {
+                    "type": "string"
+                },
+                "feeder_id": {
+                    "type": "string"
+                },
+                "interval_type": {
+                    "$ref": "#/definitions/enums.IntervalTypeEnum"
+                },
+                "main_type": {
+                    "type": "string"
+                },
+                "operate_area": {
+                    "$ref": "#/definitions/enums.OperateAreaEnum"
+                },
+                "operate_content": {
+                    "$ref": "#/definitions/enums.OperateContentEnum"
+                },
+                "operate_result": {
+                    "$ref": "#/definitions/enums.OperateResultEnum"
+                },
+                "operation_id": {
+                    "type": "string"
+                },
+                "operation_version": {
+                    "type": "integer"
+                },
+                "process_type": {
+                    "$ref": "#/definitions/enums.ProcessTypeEnum"
+                },
+                "sub_type": {
+                    "type": "string"
+                },
+                "transfer_block_no": {
+                    "type": "integer"
+                },
+                "try_times": {
+                    "type": "integer"
+                },
+                "update_by": {
+                    "type": "string"
+                },
+                "update_time": {
+                    "type": "string"
+                },
+                "warn_message": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.OperationInfoVO": {
+            "type": "object",
+            "properties": {
+                "chargeUserId": {
+                    "description": "负责人id",
+                    "type": "string"
+                },
+                "chargeUserName": {
+                    "description": "负责人姓名",
+                    "type": "string"
+                },
+                "checkStage": {
+                    "description": "操作阶段，0表示开始，1表示结束",
+                    "type": "integer"
+                },
+                "checkTypeEnum": {
+                    "description": "校核类型。DRIVING表示传动,TEST表示调试",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/enums.CheckTypeEnum"
+                        }
+                    ]
+                },
+                "checkUserId": {
+                    "description": "操作人id",
+                    "type": "string"
+                },
+                "checkUserName": {
+                    "description": "操作人姓名",
+                    "type": "string"
+                },
+                "faultId": {
+                    "description": "故障id",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "图id",
+                    "type": "string"
+                }
+            }
+        },
+        "api.SimulationRespDTO": {
+            "type": "object",
+            "properties": {
+                "abnormalCondition": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.SimulationRespItemDTO"
+                    }
+                },
+                "allLoadShift": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.SimulationRespItemDTO"
+                    }
+                },
+                "faultId": {
+                    "type": "string"
+                },
+                "faultOccur": {
+                    "$ref": "#/definitions/api.SimulationRespItemDTO"
+                },
+                "faultRecovery": {
+                    "$ref": "#/definitions/api.SimulationRespItemDTO"
+                },
+                "independentPowerSupplyList": {
+                    "$ref": "#/definitions/api.SimulationRespItemDTO"
+                },
+                "isolation": {
+                    "$ref": "#/definitions/api.SimulationRespItemDTO"
+                },
+                "isolationAndLoadShift": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.IsolationAndLoadShiftDTO"
+                    }
+                },
+                "lineId": {
+                    "type": "string"
+                },
+                "lineName": {
+                    "type": "string"
+                },
+                "loadShift": {
+                    "$ref": "#/definitions/api.SimulationRespItemDTO"
+                },
+                "outLineSwitchId": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.SimulationRespItemDTO": {
+            "type": "object",
+            "properties": {
+                "branchSwitchId": {
+                    "type": "string"
+                },
+                "children": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.SimulationRespItemDTO"
+                    }
+                },
+                "desc": {
+                    "type": "string"
+                },
+                "faultAreaIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "faultDesc": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "integer"
+                }
+            }
+        },
+        "core.Response": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Code 业务错误码",
+                    "type": "integer"
+                },
+                "data": {
+                    "description": "Data 数据"
+                },
+                "meta": {
+                    "description": "Meta 数据（页数、页大小、总数等）",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v1.ListMeta"
+                        }
+                    ]
+                },
+                "msg": {
+                    "description": "Msg 对外展示的信息",
+                    "type": "string"
+                }
+            }
+        },
+        "enums.CheckTypeEnum": {
+            "type": "string",
+            "enum": [
+                "TEST",
+                "DRIVING"
+            ],
+            "x-enum-comments": {
+                "CheckTypeEnumDriving": "传动",
+                "CheckTypeEnumTest": "调试"
+            },
+            "x-enum-descriptions": [
+                "调试",
+                "传动"
+            ],
+            "x-enum-varnames": [
+                "CheckTypeEnumTest",
+                "CheckTypeEnumDriving"
+            ]
+        },
+        "enums.ExecuteMethodEnum": {
+            "type": "string",
+            "enum": [
+                "AUTOMATIC",
+                "MANUAL"
+            ],
+            "x-enum-comments": {
+                "ExecuteMethodAutomatic": "自动模式",
+                "ExecuteMethodManual": "交互模式"
+            },
+            "x-enum-descriptions": [
+                "自动模式",
+                "交互模式"
+            ],
+            "x-enum-varnames": [
+                "ExecuteMethodAutomatic",
+                "ExecuteMethodManual"
+            ]
+        },
+        "enums.FaultRecoveryTypeEnum": {
+            "type": "string",
+            "enum": [
+                "REAL_FAULT",
+                "TRANSMISSION_FAULT"
+            ],
+            "x-enum-comments": {
+                "FaultRecoveryTypeReal": "真实故障",
+                "FaultRecoveryTypeTransmission": "传动故障"
+            },
+            "x-enum-descriptions": [
+                "真实故障",
+                "传动故障"
+            ],
+            "x-enum-varnames": [
+                "FaultRecoveryTypeReal",
+                "FaultRecoveryTypeTransmission"
+            ]
+        },
+        "enums.FaultStageEnum": {
+            "type": "string",
+            "enum": [
+                "FAULT_CLOSE",
+                "FAULT_OPEN",
+                "FAULT_POSITION",
+                "FAULT_ISOLATE",
+                "FAULT_ISOLATE_UPRECOVERY",
+                "FAULT_ISOLATE_DOWNRECOVERY",
+                "FAULT_ISOLATE_UPRECOVERY_DOWNRECOVERY"
+            ],
+            "x-enum-comments": {
+                "FaultStageClose": "不启动FA",
+                "FaultStageIsolate": "自动隔离",
+                "FaultStageIsolateDownRecovery": "故障下游隔离恢复",
+                "FaultStageIsolateUpDownRecovery": "故障上下游隔离恢复",
+                "FaultStageIsolateUpRecovery": "故障上游隔离恢复",
+                "FaultStageOpen": "启动FA",
+                "FaultStagePosition": "自动定位"
+            },
+            "x-enum-descriptions": [
+                "不启动FA",
+                "启动FA",
+                "自动定位",
+                "自动隔离",
+                "故障上游隔离恢复",
+                "故障下游隔离恢复",
+                "故障上下游隔离恢复"
+            ],
+            "x-enum-varnames": [
+                "FaultStageClose",
+                "FaultStageOpen",
+                "FaultStagePosition",
+                "FaultStageIsolate",
+                "FaultStageIsolateUpRecovery",
+                "FaultStageIsolateDownRecovery",
+                "FaultStageIsolateUpDownRecovery"
+            ]
+        },
+        "enums.FaultTypeEnum": {
+            "type": "string",
+            "enum": [
+                "OPEN_CIRCUIT_FAULT",
+                "SHORT_CIRCUIT_FAULT",
+                "OVERLOAD_FAULT",
+                "GROUND_FAULT",
+                "LEAKAGE_FAULT",
+                "OVERFLOW_FAULT",
+                "TRIP_FAULT",
+                "TRANSIENT_FAULT",
+                "SIMULATE_FAULT",
+                "UNKNOWN_FAULT",
+                "SUSPECTED_FAULT"
+            ],
+            "x-enum-comments": {
+                "FaultTypeGround": "接地故障",
+                "FaultTypeLeakage": "漏电故障",
+                "FaultTypeOpenCircuit": "断路故障",
+                "FaultTypeOverflow": "过流故障",
+                "FaultTypeOverload": "过载故障",
+                "FaultTypeShortCircuit": "短路故障",
+                "FaultTypeSimulate": "模拟故障",
+                "FaultTypeSuspected": "疑似故障",
+                "FaultTypeTransient": "瞬时故障",
+                "FaultTypeTrip": "跳闸故障",
+                "FaultTypeUnknown": "未知故障"
+            },
+            "x-enum-descriptions": [
+                "断路故障",
+                "短路故障",
+                "过载故障",
+                "接地故障",
+                "漏电故障",
+                "过流故障",
+                "跳闸故障",
+                "瞬时故障",
+                "模拟故障",
+                "未知故障",
+                "疑似故障"
+            ],
+            "x-enum-varnames": [
+                "FaultTypeOpenCircuit",
+                "FaultTypeShortCircuit",
+                "FaultTypeOverload",
+                "FaultTypeGround",
+                "FaultTypeLeakage",
+                "FaultTypeOverflow",
+                "FaultTypeTrip",
+                "FaultTypeTransient",
+                "FaultTypeSimulate",
+                "FaultTypeUnknown",
+                "FaultTypeSuspected"
+            ]
+        },
+        "enums.FeedStageEnum": {
+            "type": "string",
+            "enum": [
+                "VOLTAGE_TIME",
+                "CURRENT",
+                "DIFFERENTIAL",
+                "LOCAL_INTELLIGENT",
+                "HYBRID"
+            ],
+            "x-enum-comments": {
+                "FeedStageCurrent": "电流型",
+                "FeedStageDifferential": "差动型",
+                "FeedStageHybrid": "混合型",
+                "FeedStageLocalIntelligent": "本地智能分布式",
+                "FeedStageVoltageTime": "电压时间型"
+            },
+            "x-enum-descriptions": [
+                "电压时间型",
+                "电流型",
+                "差动型",
+                "本地智能分布式",
+                "混合型"
+            ],
+            "x-enum-varnames": [
+                "FeedStageVoltageTime",
+                "FeedStageCurrent",
+                "FeedStageDifferential",
+                "FeedStageLocalIntelligent",
+                "FeedStageHybrid"
+            ]
+        },
+        "enums.IntervalTypeEnum": {
+            "type": "string",
+            "enum": [
+                "POWER_SIDE",
+                "LOAD_SIDE"
+            ],
+            "x-enum-comments": {
+                "IntervalTypeLoadSide": "负荷侧",
+                "IntervalTypePowerSide": "电源侧"
+            },
+            "x-enum-descriptions": [
+                "电源侧",
+                "负荷侧"
+            ],
+            "x-enum-varnames": [
+                "IntervalTypePowerSide",
+                "IntervalTypeLoadSide"
+            ]
+        },
+        "enums.IsolateFailStrategy": {
+            "type": "string",
+            "enum": [
+                "AUTO_TO_MANUAL",
+                "EXPAND_ISOLATE_RANGE"
+            ],
+            "x-enum-comments": {
+                "IsolateFailStrategyAutoToManual": "转交互模式",
+                "IsolateFailStrategyExpandIsolateRange": "扩大隔离"
+            },
+            "x-enum-descriptions": [
+                "转交互模式",
+                "扩大隔离"
+            ],
+            "x-enum-varnames": [
+                "IsolateFailStrategyAutoToManual",
+                "IsolateFailStrategyExpandIsolateRange"
+            ]
+        },
+        "enums.LoadRejectStrategy": {
+            "type": "string",
+            "enum": [
+                "MIN_LOAD_REJECT",
+                "IMPORTANT_USER_LEVEL_RESERVE"
+            ],
+            "x-enum-comments": {
+                "LoadRejectStrategyImportantUserLevelReserve": "按重要用户等级保留",
+                "LoadRejectStrategyMinLoadReject": "按最小甩负荷值"
+            },
+            "x-enum-descriptions": [
+                "按最小甩负荷值",
+                "按重要用户等级保留"
+            ],
+            "x-enum-varnames": [
+                "LoadRejectStrategyMinLoadReject",
+                "LoadRejectStrategyImportantUserLevelReserve"
+            ]
+        },
+        "enums.OperateAreaEnum": {
+            "type": "string",
+            "enum": [
+                "FAULT_AREA",
+                "FAULT_ISOLATION",
+                "FAULT_UP_ISOLATION",
+                "FAULT_DOWN_ISOLATION",
+                "FAULT_UPSTREAM",
+                "FAULT_DOWNSTREAM",
+                "POWER_LOSS_INTERVAL",
+                "INDEPENDENT_POWER_SUPPLY"
+            ],
+            "x-enum-comments": {
+                "OperateAreaFaultArea": "识别故障区域",
+                "OperateAreaFaultDownIsolation": "故障下游隔离",
+                "OperateAreaFaultDownstream": "故障下游恢复",
+                "OperateAreaFaultIsolation": "故障区间隔离",
+                "OperateAreaFaultUpIsolation": "故障上游隔离",
+                "OperateAreaFaultUpstream": "故障上游恢复",
+                "OperateAreaIndependentPowerSupply": "独立供电",
+                "OperateAreaPowerLossInterval": "故障前状态恢复"
+            },
+            "x-enum-descriptions": [
+                "识别故障区域",
+                "故障区间隔离",
+                "故障上游隔离",
+                "故障下游隔离",
+                "故障上游恢复",
+                "故障下游恢复",
+                "故障前状态恢复",
+                "独立供电"
+            ],
+            "x-enum-varnames": [
+                "OperateAreaFaultArea",
+                "OperateAreaFaultIsolation",
+                "OperateAreaFaultUpIsolation",
+                "OperateAreaFaultDownIsolation",
+                "OperateAreaFaultUpstream",
+                "OperateAreaFaultDownstream",
+                "OperateAreaPowerLossInterval",
+                "OperateAreaIndependentPowerSupply"
+            ]
+        },
+        "enums.OperateContentEnum": {
+            "type": "string",
+            "enum": [
+                "OPEN",
+                "CLOSE",
+                "SHUT",
+                "FAULT_PRO"
+            ],
+            "x-enum-comments": {
+                "OperateContentClose": "合闸",
+                "OperateContentFaultPro": "过流动作",
+                "OperateContentOpen": "分闸",
+                "OperateContentShut": "闭锁"
+            },
+            "x-enum-descriptions": [
+                "分闸",
+                "合闸",
+                "闭锁",
+                "过流动作"
+            ],
+            "x-enum-varnames": [
+                "OperateContentOpen",
+                "OperateContentClose",
+                "OperateContentShut",
+                "OperateContentFaultPro"
+            ]
+        },
+        "enums.OperateResultEnum": {
+            "type": "string",
+            "enum": [
+                "UN_EXECUTE",
+                "EXECUTING",
+                "EXECUTED",
+                "EXECUTE_FAIL"
+            ],
+            "x-enum-comments": {
+                "OperateResultExecuteFail": "执行失败",
+                "OperateResultExecuted": "已执行",
+                "OperateResultExecuting": "执行中",
+                "OperateResultUnExecute": "未执行"
+            },
+            "x-enum-descriptions": [
+                "未执行",
+                "执行中",
+                "已执行",
+                "执行失败"
+            ],
+            "x-enum-varnames": [
+                "OperateResultUnExecute",
+                "OperateResultExecuting",
+                "OperateResultExecuted",
+                "OperateResultExecuteFail"
+            ]
+        },
+        "enums.ProcessTypeEnum": {
+            "type": "string",
+            "enum": [
+                "FAULT_OVERVIEW",
+                "FAULT_ISOLATION",
+                "LOAD_SHIFT",
+                "FAULT_RECOVERY",
+                "INDEPENDENT_POWER_SUPPLY",
+                "FINISH"
+            ],
+            "x-enum-comments": {
+                "ProcessTypeFaultIsolation": "故障隔离",
+                "ProcessTypeFaultOverview": "故障概述",
+                "ProcessTypeFaultRecovery": "故障恢复",
+                "ProcessTypeFinish": "处理结束",
+                "ProcessTypeIndependentPowerSupply": "独立供电",
+                "ProcessTypeLoadShift": "负荷转供"
+            },
+            "x-enum-descriptions": [
+                "故障概述",
+                "故障隔离",
+                "负荷转供",
+                "故障恢复",
+                "独立供电",
+                "处理结束"
+            ],
+            "x-enum-varnames": [
+                "ProcessTypeFaultOverview",
+                "ProcessTypeFaultIsolation",
+                "ProcessTypeLoadShift",
+                "ProcessTypeFaultRecovery",
+                "ProcessTypeIndependentPowerSupply",
+                "ProcessTypeFinish"
+            ]
+        },
+        "enums.StartConditionEnum": {
+            "type": "string",
+            "enum": [
+                "TRIP_PROTECT",
+                "TRIP_CLOSE_TRIP",
+                "TRIP_ONLY",
+                "TRIP_ACCIDENT"
+            ],
+            "x-enum-comments": {
+                "StartConditionTripAccident": "跳闸+事故总",
+                "StartConditionTripCloseTrip": "跳闸+合+跳闸",
+                "StartConditionTripOnly": "跳闸",
+                "StartConditionTripProtect": "跳闸+保护"
+            },
+            "x-enum-descriptions": [
+                "跳闸+保护",
+                "跳闸+合+跳闸",
+                "跳闸",
+                "跳闸+事故总"
+            ],
+            "x-enum-varnames": [
+                "StartConditionTripProtect",
+                "StartConditionTripCloseTrip",
+                "StartConditionTripOnly",
+                "StartConditionTripAccident"
+            ]
+        },
+        "enums.TransferDeviceOpt": {
+            "type": "string",
+            "enum": [
+                "ALL",
+                "AUTOMATION"
+            ],
+            "x-enum-comments": {
+                "TransferDeviceOptAll": "全部",
+                "TransferDeviceOptAutomation": "自动化"
+            },
+            "x-enum-descriptions": [
+                "全部",
+                "自动化"
+            ],
+            "x-enum-varnames": [
+                "TransferDeviceOptAll",
+                "TransferDeviceOptAutomation"
+            ]
+        },
+        "enums.TransferFailStrategy": {
+            "type": "string",
+            "enum": [
+                "AUTO_TO_MANUAL",
+                "CHOOSE_OTHER_ROUTE"
+            ],
+            "x-enum-comments": {
+                "TransferFailStrategyAutoToManual": "转为交互模式",
+                "TransferFailStrategyChooseOtherRoute": "选择其他路径转供"
+            },
+            "x-enum-descriptions": [
+                "转为交互模式",
+                "选择其他路径转供"
+            ],
+            "x-enum-varnames": [
+                "TransferFailStrategyAutoToManual",
+                "TransferFailStrategyChooseOtherRoute"
+            ]
+        },
+        "enums.TransferLoadType": {
+            "type": "string",
+            "enum": [
+                "REALTIME_LOAD",
+                "PREDICT_LOAD"
+            ],
+            "x-enum-comments": {
+                "TransferLoadTypePredict": "预测负荷",
+                "TransferLoadTypeRealtime": "实时负荷"
+            },
+            "x-enum-descriptions": [
+                "实时负荷",
+                "预测负荷"
+            ],
+            "x-enum-varnames": [
+                "TransferLoadTypeRealtime",
+                "TransferLoadTypePredict"
+            ]
+        },
+        "enums.TransferStrategy": {
+            "type": "string",
+            "enum": [
+                "PRIORITY",
+                "BALANCED"
+            ],
+            "x-enum-comments": {
+                "TransferStrategyBalanced": "均衡转供",
+                "TransferStrategyPriority": "按优先级转供"
+            },
+            "x-enum-descriptions": [
+                "按优先级转供",
+                "均衡转供"
+            ],
+            "x-enum-varnames": [
+                "TransferStrategyPriority",
+                "TransferStrategyBalanced"
+            ]
+        },
+        "response.DasResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "description": "Data 数据"
+                },
+                "message": {
+                    "description": "Msg 对外展示的信息",
+                    "type": "string"
+                },
+                "statusCode": {
+                    "description": "Code 业务错误码",
+                    "type": "integer"
+                },
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "service.PageResult-api_FaultConfigVO": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.FaultConfigVO"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "service.PageResult-api_FaultRecoveryRecordDTO": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.FaultRecoveryRecordDTO"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "v1.ListMeta": {
+            "type": "object",
+            "properties": {
+                "hasNext": {
+                    "description": "是否有下一页, nil 的时候不输出",
+                    "type": "boolean"
+                },
+                "pageState": {
+                    "description": "Cassandra数据库专用, 表示下一页的起始位置 nil 的时候不输出",
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        }
+    }
+}`
+
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
 	Version:          "",
@@ -12,9 +2587,9 @@ var SwaggerInfo = &swag.Spec{
 	Title:            "",
 	Description:      "",
 	InfoInstanceName: "swagger",
-	//SwaggerTemplate:  docTemplate,
-	LeftDelim:  "{{",
-	RightDelim: "}}",
+	SwaggerTemplate:  docTemplate,
+	LeftDelim:        "{{",
+	RightDelim:       "}}",
 }
 
 func init() {

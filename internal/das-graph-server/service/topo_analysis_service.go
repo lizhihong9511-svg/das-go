@@ -694,7 +694,7 @@ func (t *topoAnalysisService) GetRunMode(ctx context.Context, graphId string) (*
 	// 找出所有的电源点
 	powerNodes := make([]*model.GraphNode, 0)
 	for _, node := range graph.GraphNodes {
-		if node.Type == "SynchronousMachine" {
+		if node.Type == "SynchronousMachine" || node.IsPowerSource() || node.IsLinkedSwitch() {
 			powerNodes = append(powerNodes, node)
 		}
 	}

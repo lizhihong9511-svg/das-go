@@ -15,6 +15,8 @@ func InstallHistoryDataRouter(router *gin.Engine) {
 	routeGroup := router.Group("/common/dataquery/history")
 	{
 		routeGroup.POST("/listHisYcByCondition", ctrl.listHisYcByCondition)
+		routeGroup.POST("/getYxStatisticData", ctrl.getYxStatisticData)
+		routeGroup.GET("/getHisotryYcLine", ctrl.getHisotryYcLine)
 	}
 
 }
@@ -67,4 +69,72 @@ func (ctrl *historyDataController) listHisYcByCondition(c *gin.Context) {
 
 	// 返回成功响应
 	response.WriteYfkResponse(c, nil, result)
+}
+
+// getYxStatisticData 获取遥信统计数据
+// @Summary 获取遥信统计数据
+// @Description 根据点mrid列表和时间范围获取遥信统计数据
+// @Tags 历史数据查询
+// @Accept json
+// @Produce json
+// @Param statisticReqInfo body dataquery_api.StatisticReqInfo true "遥信统计数据查询参数"
+// @Success 200 {object} response.YfkResponse{data=[]dataquery_api.StatisticVo}
+// @Router /common/dataquery/history/getYxStatisticData [post]
+func (ctrl *historyDataController) getYxStatisticData(context *gin.Context) {
+	var statisticReqInfo struct {
+		// 点mrid列表,英文逗号分隔
+		Ids string `json:"ids"`
+		//统计周期(1->日统计,2->月统计,3->年统计)
+		StatCycle string `json:"statCycle"`
+
+		// 开始时间(2023-03-09 00:00:00)
+		BeginTime string `json:"beginTime"`
+
+		// 结束时间(2023-03-09 00:00:00)
+		EndTime string `json:"endTime"`
+	}
+	if err := context.ShouldBindBodyWithJSON(&statisticReqInfo); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数绑定失败"), nil)
+		return
+	}
+	result, err := ctrl.historyService.GetYxStatisticData(context, statisticReqInfo.Ids, statisticReqInfo.StatCycle, statisticReqInfo.BeginTime, statisticReqInfo.EndTime)
+	if err != nil {
+		response.WriteYfkResponse(context, errors.Wrap(err, "查询统计数据失败"), nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// getHisotryYcLine 获取历史遥测数据折线图数据
+// @Summary 获取历史遥测数据折线图数据
+// @Description 根据点mrid和时间范围获取历史遥测数据折线图数据
+// @Tags 历史数据查询
+// @Accept json
+// @Produce json
+// @Param resq query dataquery_api.HisotryYcLineReq true "历史遥测数据折线图数据查询参数"
+// @Success 200 {object} response.YfkResponse{data=dataquery_api.HisotryYcLineVo}
+// @Router /common/dataquery/history/getHisotryYcLine [get]
+func (ctrl *historyDataController) getHisotryYcLine(context *gin.Context) {
+	var resq struct {
+		//最大点数量
+		MaxCount int64 `json:"maxCount"`
+		// 点mrid
+		Mrid string `json:"mrid"`
+
+		// 开始时间(2023-03-09)
+		BeginTime string `json:"beginTime"`
+
+		// 结束时间(2023-03-09)
+		EndTime string `json:"endTime"`
+	}
+	if err := context.ShouldBindQuery(&resq); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数绑定失败"), nil)
+		return
+	}
+	result, err := ctrl.historyService.GetHisotryYcLine(context, resq.MaxCount, resq.Mrid, resq.BeginTime, resq.EndTime)
+	if err != nil {
+		response.WriteYfkResponse(context, errors.Wrap(err, "查询历史数据失败"), nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
 }
