@@ -614,7 +614,7 @@ func (s *feederMonitoringService) getTDKey(keyType, mrid, keySuffix string) stri
 	if mrid == "" {
 		return ""
 	}
-	return keyType + ":" + mrid + ":" + keySuffix
+	return keyType + mrid + ":" + keySuffix
 }
 func (s *feederMonitoringService) queryComplianceRate(ctx context.Context, mrid string, lowerTime, tempTime int64) (float64, error) {
 	var voltageComplianceRate float64

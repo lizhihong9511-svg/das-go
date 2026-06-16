@@ -215,12 +215,12 @@ func (s *radioAreaService) GetRadioAreaBreakerNumber(context *gin.Context, mrid 
 }
 func (s *radioAreaService) QueryPhotovoltaicRadio(c *gin.Context, mrid string) ([]*tbaseradioarea.TBaseRadioArea, error) {
 	var photovoltaic tbaseequipmenttype.TBaseEquipmentType
-	s.srv.Store().GetGORMDB().Model(&tbaseradioarea.TBaseRadioArea{}).Where("alias_name = ?", "SolarPower").Select("id,name").Find(&photovoltaic)
+	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipmenttype.TBaseEquipmentType{}).Where("alias_name = ?", "SolarPower").Select("id,name").Find(&photovoltaic)
 	if photovoltaic.ID == 0 {
 		return []*tbaseradioarea.TBaseRadioArea{}, nil
 	}
 	var equipmentList []*tbaseequipment.TBaseEquipment
-	s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("equipment_type = ?", photovoltaic.ID).Where("subregion_mrid = ?", mrid).Find(&equipmentList)
+	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("equipment_type = ?", photovoltaic.ID).Where("subregion_mrid = ?", mrid).Find(&equipmentList)
 	var radioAreaMrids []string
 	if equipmentList != nil && len(equipmentList) > 0 {
 		for _, equipment := range equipmentList {
@@ -228,6 +228,6 @@ func (s *radioAreaService) QueryPhotovoltaicRadio(c *gin.Context, mrid string) (
 		}
 	}
 	var radioAreaList []*tbaseradioarea.TBaseRadioArea
-	s.srv.Store().GetGORMDB().Model(&tbaseradioarea.TBaseRadioArea{}).Select("mrid,name").Where("mrid in ?", radioAreaMrids).Find(&radioAreaList)
+	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Select("mrid,name").Where("mrid in ?", radioAreaMrids).Find(&radioAreaList)
 	return radioAreaList, nil
 }
