@@ -17,6 +17,7 @@ import (
 
 type historyAlarmService struct {
 	repo        store.HistoryAlarmRepository
+	srv         srv_interface.Service
 	sendMQUtil  *utils.SendMQUtil
 	idGenerator *utils.Snowflake53Generator
 }
@@ -24,6 +25,7 @@ type historyAlarmService struct {
 func newHistoryAlarmService(srv srv_interface.Service) srv_interface.HistoryAlarmService {
 	return &historyAlarmService{
 		repo:        srv.Store().HistoryAlarmRepository(),
+		srv:         srv,
 		sendMQUtil:  utils.NewSendMQUtil(),
 		idGenerator: utils.NewSnowflake53Generator(1),
 	}
@@ -324,6 +326,19 @@ func (s *historyAlarmService) SendSaveHistoryAlarm(alarmData *alarm_mq.AlarmData
 		return
 	}
 	historyAlarm.Id = id
+
+	// 如果SubregionMrid为空，根据EquipmentMrid查询设备信息获取SubregionMrid
+	if historyAlarm.SubregionMrid == "" && historyAlarm.EquipmentMrid != "" {
+		// 创建一个空的gin.Context用于查询
+		ginCtx, _ := gin.CreateTestContext(nil)
+		equipment, err := s.srv.Store().EquipmentRepository().GetById(ginCtx, historyAlarm.EquipmentMrid)
+		if err != nil {
+			log.Warnf("根据EquipmentMrid=%s查询设备信息失败: %v", historyAlarm.EquipmentMrid, err)
+		} else if equipment != nil && equipment.SubregionMrid != nil {
+			historyAlarm.SubregionMrid = *equipment.SubregionMrid
+			log.Infof("从设备信息中获取SubregionMrid=%s (EquipmentMrid=%s)", historyAlarm.SubregionMrid, historyAlarm.EquipmentMrid)
+		}
+	}
 
 	// 保存或更新历史告警
 	ctx := context.Background()
