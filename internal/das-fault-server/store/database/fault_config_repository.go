@@ -94,3 +94,9 @@ func (r *faultConfigRepository) Delete(ctx context.Context, id string) error {
 		Where("id = ?", id).
 		Update("status", 0).Error
 }
+
+func (r *faultConfigRepository) UpdateByLineId(ctx context.Context, lineID string, updates map[string]interface{}) error {
+	return r.db.WithContext(ctx).Model(&api.FaultConfig{}).
+		Where("line_id = ?", lineID).
+		Updates(updates).Error
+}

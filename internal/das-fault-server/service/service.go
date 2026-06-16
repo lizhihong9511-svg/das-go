@@ -97,10 +97,8 @@ func (s *Service) FaultSimulationRecordService() FaultSimulationRecordService {
 func (s *Service) FaultLineConfigService() FaultLineConfigService {
 	return newFaultLineConfigService(
 		s.store.FaultConfigRepository(),
-		nil, // deviceFeignService 待对接
-		nil, // treeBaseDubbo 待对接
-		nil, // baseFeederDubbo 待对接
-		nil, // faultTopologyService 待对接
+		s.topoClient.TopoAnalysisService(),
+		s.yfkHttpClient,
 	)
 }
 

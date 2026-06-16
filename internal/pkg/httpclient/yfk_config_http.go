@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
+	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
@@ -25,6 +26,7 @@ type YfkHttpClient interface {
 	GraphConfigService() GraphConfigService
 	BaseStationService() BaseStationService
 	RealtimeDataQueryService() RealtimeDataQueryService
+	BaseSubregionService() BaseSubregionService
 }
 
 type SettingService interface {
@@ -100,4 +102,8 @@ type RealtimeDataQueryService interface {
 type GraphConfigService interface {
 	UpdateGraphId(dto *das_config_api.UpdateGraphIdDTO) (bool, error)
 	GetBalanceConfig(dto *das_config_api.ActiveBalanceDTO) (*das_config_api.ActiveBalanceVO, error)
+}
+
+type BaseSubregionService interface {
+	GetRouteByMrid(mrid string, tmp string) (*subregion.RouteVo, error)
 }

@@ -83,6 +83,10 @@ func (c *yfkHTTPClient) RealtimeDataQueryService() httpclient.RealtimeDataQueryS
 	return newRealtimeDataQuery(c.baseClient)
 }
 
+func (c *yfkHTTPClient) BaseSubregionService() httpclient.BaseSubregionService {
+	return newSubregionConfig(c.baseClient)
+}
+
 // yfkResponse 通用响应结构体
 type yfkResponse[T any] struct {
 	// Code 业务错误码

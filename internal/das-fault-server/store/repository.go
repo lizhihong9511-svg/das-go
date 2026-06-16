@@ -86,6 +86,7 @@ type FaultConfigRepository interface {
 	ListLineIDs(ctx context.Context) ([]string, error)
 	// Delete 逻辑删除配置
 	Delete(ctx context.Context, id string) error
+	UpdateByLineId(ctx context.Context, id string, updates map[string]interface{}) error
 }
 
 type LoadStatisticsStatusRepository interface {

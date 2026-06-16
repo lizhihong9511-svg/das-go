@@ -18,6 +18,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"gorm.io/gorm"
 )
@@ -43,58 +45,21 @@ type PageResult[T any] struct {
 	PageCount int64 `json:"pageCount"`
 }
 
-// 外部服务依赖接口（待后续对接实现）
-
-type deviceFeignService interface {
-	GetSubsLineTree(tenantID string) ([]*api.DataTreeNode, error)
-}
-
-type treeBaseDubbo interface {
-	GetRouteByMrid(mrid, objType string) (*RouteVO, error)
-}
-
-type baseFeederDubbo interface {
-	Update(dto *BaseFeederDTO, state string) error
-}
-
-type faultTopologyService interface {
-	QueryAdjacentFaGraphAndFeederTopology(feedID, state string) (map[string]string, error)
-}
-
-// RouteVO 线路路由信息
-type RouteVO struct {
-	SubregionAreaMrid string `json:"subregionAreaMrid"`
-}
-
-// BaseFeederDTO 馈线基础信息 DTO
-type BaseFeederDTO struct {
-	Mrid                    string `json:"mrid"`
-	Name                    string `json:"name"`
-	FeederAutomationFlag    int    `json:"feederAutomationFlag"`
-	FeederAutomationPattern string `json:"feederAutomationPattern"`
-}
-
 type faultLineConfigService struct {
-	faultConfigRepo   store.FaultConfigRepository
-	deviceService     deviceFeignService
-	treeBaseService   treeBaseDubbo
-	baseFeederService baseFeederDubbo
-	faultTopoService  faultTopologyService
+	faultConfigRepo store.FaultConfigRepository
+	topoService     httpclient.TopoAnalysisService
+	yfkHttpClient   httpclient.YfkHttpClient
 }
 
 func newFaultLineConfigService(
 	faultConfigRepo store.FaultConfigRepository,
-	deviceService deviceFeignService,
-	treeBaseService treeBaseDubbo,
-	baseFeederService baseFeederDubbo,
-	faultTopoService faultTopologyService,
+	topoService httpclient.TopoAnalysisService,
+	yfkHttpClient httpclient.YfkHttpClient,
 ) *faultLineConfigService {
 	return &faultLineConfigService{
-		faultConfigRepo:   faultConfigRepo,
-		deviceService:     deviceService,
-		treeBaseService:   treeBaseService,
-		baseFeederService: baseFeederService,
-		faultTopoService:  faultTopoService,
+		faultConfigRepo: faultConfigRepo,
+		topoService:     topoService,
+		yfkHttpClient:   yfkHttpClient,
 	}
 }
 
@@ -110,8 +75,8 @@ func (s *faultLineConfigService) SaveLineCfg(ctx context.Context, dto *api.Fault
 
 	for _, lineDTO := range dto.LineDTOs {
 		subregionID := ""
-		if s.treeBaseService != nil {
-			routeData, err := s.treeBaseService.GetRouteByMrid(lineDTO.LineID, "Feeder")
+		if s.yfkHttpClient != nil {
+			routeData, err := s.yfkHttpClient.BaseSubregionService().GetRouteByMrid(lineDTO.LineID, "Feeder")
 			if err != nil {
 				log.Warnf("获取线路 %s 所属区域信息失败: %v", lineDTO.LineID, err)
 			} else if routeData != nil {
@@ -152,17 +117,6 @@ func (s *faultLineConfigService) SaveLineCfg(ctx context.Context, dto *api.Fault
 			return fmt.Errorf("保存配置失败: %w", err)
 		}
 
-		if s.baseFeederService != nil && dto.FaultFeedConfigDTO != nil {
-			baseFeederDTO := &BaseFeederDTO{
-				Mrid:                    lineDTO.LineID,
-				Name:                    lineDTO.LineName,
-				FeederAutomationFlag:    dto.FaultFeedConfigDTO.FeederAutomationFlag,
-				FeederAutomationPattern: fmt.Sprintf("%v", dto.FaultFeedConfigDTO.FeederAutomationPattern),
-			}
-			if err := s.baseFeederService.Update(baseFeederDTO, "REAL_TIME_STATE"); err != nil {
-				log.Warnf("更新馈线基础信息失败: %v", err)
-			}
-		}
 	}
 	return nil
 }
@@ -241,8 +195,8 @@ func (s *faultLineConfigService) GetByKey(ctx context.Context, id string) (*api.
 func (s *faultLineConfigService) GetByFeedID(ctx context.Context, feedIDs []string) ([]string, error) {
 	feedIDSet := make(map[string]struct{})
 	for _, feedID := range feedIDs {
-		if s.faultTopoService != nil {
-			adjacentFeeds, err := s.faultTopoService.QueryAdjacentFaGraphAndFeederTopology(feedID, "REAL_TIME_STATE")
+		if s.topoService != nil {
+			adjacentFeeds, err := s.topoService.QueryAdjacentFaGraphAndFeederTopology(feedID, "REAL_TIME_STATE")
 			if err != nil {
 				log.Warnf("查询相邻拓扑失败: %v", err)
 				continue
@@ -260,42 +214,65 @@ func (s *faultLineConfigService) GetByFeedID(ctx context.Context, feedIDs []stri
 }
 
 // UpdateLineCfg 修改配置
-func (s *faultLineConfigService) UpdateLineCfg(ctx context.Context, dto *api.FaultConfigDTO) error {
-	updates := make(map[string]interface{})
-	if dto.FaStage != "" {
-		updates["fa_stage"] = dto.FaStage
+func (s *faultLineConfigService) UpdateLineCfg(ctx context.Context, faultConfigDTO *api.FaultConfigDTO) error {
+
+	faultLineDTOS := faultConfigDTO.LineDTOs
+	if faultLineDTOS == nil || len(faultLineDTOS) == 0 {
+		return errors.New("（LineDTOs）线路参数为空")
 	}
-	if dto.FaStartDTO != nil {
-		data, _ := json.Marshal(dto.FaStartDTO)
-		updates["fa_start_json"] = string(data)
-	}
-	if dto.FaPositionDTO != nil {
-		data, _ := json.Marshal(dto.FaPositionDTO)
-		updates["fa_position_json"] = string(data)
-	}
-	if dto.FaIsolateDTO != nil {
-		data, _ := json.Marshal(dto.FaIsolateDTO)
-		updates["fa_isolate_json"] = string(data)
-	}
-	if dto.FaUpRecoveryDTO != nil {
-		data, _ := json.Marshal(dto.FaUpRecoveryDTO)
-		updates["fa_up_recovery_json"] = string(data)
-	}
-	if dto.FaDownRecoveryDTO != nil {
-		data, _ := json.Marshal(dto.FaDownRecoveryDTO)
-		updates["fa_down_recovery_json"] = string(data)
-	}
-	if dto.AutoProcessDTO != nil {
-		data, _ := json.Marshal(dto.AutoProcessDTO)
-		updates["auto_process_json"] = string(data)
-	}
-	if dto.FaultFeedConfigDTO != nil {
-		data, _ := json.Marshal(dto.FaultFeedConfigDTO)
-		updates["fault_feed_config_json"] = string(data)
+	for _, lineDTO := range faultLineDTOS {
+		updates := make(map[string]interface{})
+		if faultConfigDTO.FaStage != "" {
+			updates["fa_stage"] = faultConfigDTO.FaStage
+		}
+		if faultConfigDTO.FaStartDTO != nil {
+			data, _ := json.Marshal(faultConfigDTO.FaStartDTO)
+			updates["fa_start_json"] = string(data)
+		}
+		if faultConfigDTO.FaPositionDTO != nil {
+			data, _ := json.Marshal(faultConfigDTO.FaPositionDTO)
+			updates["fa_position_json"] = string(data)
+		}
+		if faultConfigDTO.FaIsolateDTO != nil {
+			data, _ := json.Marshal(faultConfigDTO.FaIsolateDTO)
+			updates["fa_isolate_json"] = string(data)
+		}
+		if faultConfigDTO.FaUpRecoveryDTO != nil {
+			data, _ := json.Marshal(faultConfigDTO.FaUpRecoveryDTO)
+			updates["fa_up_recovery_json"] = string(data)
+		}
+		if faultConfigDTO.FaDownRecoveryDTO != nil {
+			data, _ := json.Marshal(faultConfigDTO.FaDownRecoveryDTO)
+			updates["fa_down_recovery_json"] = string(data)
+		}
+		if faultConfigDTO.AutoProcessDTO != nil {
+			data, _ := json.Marshal(faultConfigDTO.AutoProcessDTO)
+			updates["auto_process_json"] = string(data)
+		}
+		if faultConfigDTO.FaultFeedConfigDTO != nil {
+			data, _ := json.Marshal(faultConfigDTO.FaultFeedConfigDTO)
+			updates["fault_feed_config_json"] = string(data)
+		}
+		if lineDTO.SubstationID != "" {
+			updates["substation_id"] = lineDTO.SubstationID
+		}
+		if lineDTO.SubstationName != "" {
+			updates["substation_name"] = lineDTO.SubstationName
+		}
+		if lineDTO.LineID != "" {
+			updates["line_id"] = lineDTO.LineID
+		}
+		if lineDTO.LineName != "" {
+			updates["line_name"] = lineDTO.LineName
+		}
+
+		err := s.faultConfigRepo.UpdateByLineId(ctx, lineDTO.LineID, updates)
+		if err != nil {
+			return errors.Errorf("更新线路配置失败: %w", err)
+		}
 	}
 
-	cfg := &api.FaultConfig{ID: dto.ID}
-	return s.faultConfigRepo.Update(ctx, cfg)
+	return nil
 }
 
 // DelLineCfg 删除馈线自动化线路配置（逻辑删除）
@@ -368,36 +345,37 @@ func (s *faultLineConfigService) GetLineCfg(ctx context.Context, dto *api.FaultC
 
 // GetLineTree 获取变电站-线路树形结构信息
 func (s *faultLineConfigService) GetLineTree(ctx context.Context, tenantID, regionID, tokenID string) ([]*api.DataTreeNode, error) {
-	if s.deviceService == nil {
-		return nil, fmt.Errorf("设备服务未初始化")
-	}
-	subsLineTree, err := s.deviceService.GetSubsLineTree(tenantID)
-	if err != nil {
-		return nil, fmt.Errorf("获取变电站-线路树失败: %w", err)
-	}
-
-	lineIDs, err := s.faultConfigRepo.ListLineIDs(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("获取已配置线路失败: %w", err)
-	}
-	lineIDSet := make(map[string]struct{}, len(lineIDs))
-	for _, id := range lineIDs {
-		lineIDSet[id] = struct{}{}
-	}
-
-	for _, subs := range subsLineTree {
-		subs.OtherInfo = false
-		if subs.Children != nil {
-			for _, line := range subs.Children {
-				if _, exists := lineIDSet[line.ID]; exists {
-					line.OtherInfo = false
-				} else {
-					line.OtherInfo = true
-				}
-			}
-		}
-	}
-	return subsLineTree, nil
+	//if s.yfkHttpClient.EquipmentService() == nil {
+	//	return nil, fmt.Errorf("设备服务未初始化")
+	//}
+	//subsLineTree, err := s.yfkHttpClient.EquipmentService().GetSubsLineTree(tenantID)
+	//if err != nil {
+	//	return nil, fmt.Errorf("获取变电站-线路树失败: %w", err)
+	//}
+	//
+	//lineIDs, err := s.faultConfigRepo.ListLineIDs(ctx)
+	//if err != nil {
+	//	return nil, fmt.Errorf("获取已配置线路失败: %w", err)
+	//}
+	//lineIDSet := make(map[string]struct{}, len(lineIDs))
+	//for _, id := range lineIDs {
+	//	lineIDSet[id] = struct{}{}
+	//}
+	//
+	//for _, subs := range subsLineTree {
+	//	subs.OtherInfo = false
+	//	if subs.Children != nil {
+	//		for _, line := range subs.Children {
+	//			if _, exists := lineIDSet[line.ID]; exists {
+	//				line.OtherInfo = false
+	//			} else {
+	//				line.OtherInfo = true
+	//			}
+	//		}
+	//	}
+	//}
+	//return subsLineTree, nil
+	return nil, nil
 }
 
 // toVO 将 Model 转换为 VO
