@@ -525,19 +525,21 @@ const (
 	OperateTypeCancelHangtag   OperateType = 7  // 取消挂牌
 	OperateTypeHangtag         OperateType = 8  // 挂牌
 	OperateTypeSetpoint        OperateType = 9  // 设点
-	OperateTypeFangwu          OperateType = 10 // 防误校验
-	OperateTypeManualReset     OperateType = 11 // 手动复归
-	OperateTypeCALLYx          OperateType = 12 // 总召遥信
-	OperateTypeCALLYc          OperateType = 13 // 总召遥测
-	OperateTypePWParamGet      OperateType = 14 // 参数查询
-	OperateTypePWParamSet      OperateType = 15 // 参数设置
-	OperateTypePWParamActivate OperateType = 16 // 参数激活
-	OperateTypePWParamCancel   OperateType = 17 // 撤销参数设置
-	OperateTypeYTCancel        OperateType = 18 // 遥调取消
-	OperateTypeYTSelect        OperateType = 19 // 遥调预置
-	OperateTypeYTExecute       OperateType = 20 // 遥调执行
-	OperateTypeYTDirectSelect  OperateType = 21 // 遥调直控预置
-	OperateTypeYTDirectExecute OperateType = 22 // 遥调直控执行
+	OperateTypeYTCancel        OperateType = 10 // 遥调取消
+	OperateTypeYTSelect        OperateType = 11 // 遥调预置
+	OperateTypeYTExecute       OperateType = 12 // 遥调执行
+	OperateTypeYTDirectSelect  OperateType = 13 // 遥调直控预置
+	OperateTypeYTDirectExecute OperateType = 14 // 遥调直控执行
+	OperateTypeFangwu          OperateType = 15 // 防误校验
+	OperateTypeManualReset     OperateType = 16 // 手动复归
+	OperateTypeCALL            OperateType = 17 // 总召
+	OperateTypeCALLYx          OperateType = 18 // 总召遥信
+	OperateTypeCALLYc          OperateType = 19 // 总召遥测
+	OperateTypeAUDIT           OperateType = 20 // 遥控审批
+	OperateTypePWParamGet      OperateType = 21 // 参数查询
+	OperateTypePWParamSet      OperateType = 22 // 参数设置
+	OperateTypePWParamActivate OperateType = 23 // 参数激活
+	OperateTypePWParamCancel   OperateType = 24 // 撤销参数设置
 )
 
 // OperateResult 操作结果枚举

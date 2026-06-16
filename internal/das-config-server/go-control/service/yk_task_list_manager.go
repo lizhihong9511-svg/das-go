@@ -118,7 +118,7 @@ func (m *YKTaskListManager) CheckTaskStatus() {
 		mrid := taskInfo.YKData.MRID
 		ykLockKey := ykCommonUtil.GetYkLockKey(mrid)
 
-		log.Printf("Checking task status: taskInfo=%+v, runStatus=%d", taskInfo, taskInfo.RunStatus)
+		log.Printf("Checking task status: taskInfo=%+v, runStatus=%d", taskInfo, ykTask.GetRunStatus())
 
 		// 检查Redis中的任务锁定信息是否过期（key不存在了），如果过期了则将任务从监听列表中移除
 		// 同时如果对应的任务未完成，则发送超时提示到界面
@@ -128,7 +128,7 @@ func (m *YKTaskListManager) CheckTaskStatus() {
 		}
 		if err != nil || !hasKey {
 			// 任务锁定信息已过期
-			if taskInfo.RunStatus != model.YKTaskRunStatusEnd { // 任务未完成,但已经超时,提示操作超时到界面
+			if ykTask.GetRunStatus() != model.YKTaskRunStatusEnd { // 任务未完成,但已经超时,提示操作超时到界面
 				ykTask.SetRunStatus(model.YKTaskRunStatusTimeout) // 设置为超时
 				ykOperation := ykCommonUtil.GetYkOperationDesc(int(taskInfo.YKType))
 				reason := ykOperation + " 在规定时间(" + fmt.Sprintf("%d", taskInfo.Timeout) + " 秒)内未完成,操作已超时！"
@@ -141,7 +141,7 @@ func (m *YKTaskListManager) CheckTaskStatus() {
 			log.Printf("从监控列表中移除任务:%s,原因：任务锁定信息已过期（锁定key不存在了）！任务超时未完成！", taskInfo.TaskID)
 		} else {
 			// 除【遥控预置】外,如果任务未过期,但任务已经完成,也需要将任务从监听列表移除
-			if taskInfo.RunStatus == model.YKTaskRunStatusEnd {
+			if ykTask.GetRunStatus() == model.YKTaskRunStatusEnd {
 				// 【遥控预置】任务不能移除,因为接下来的【遥控执行】还需要用到
 				if taskInfo.YKType != model.Select {
 					m.ykTasks = append(m.ykTasks[:i], m.ykTasks[i+1:]...)
@@ -163,7 +163,7 @@ func (m *YKTaskListManager) GetYKTaskRunStatusByTaskId(taskId string) model.YKTa
 		taskInfo := ykTask.GetTaskInfo()
 		if taskInfo.TaskID == taskId {
 			log.Printf("Found task. ykTask = %+v", ykTask)
-			return taskInfo.RunStatus
+			return ykTask.GetRunStatus()
 		}
 	}
 

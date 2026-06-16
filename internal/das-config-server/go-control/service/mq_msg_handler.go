@@ -225,7 +225,7 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 		log.Printf("准备执行任务! 任务信息=%+v", taskInfo)
 
 		// 设置任务开始时间
-		taskInfo.RunStatus = model.YKTaskRunStatusDoing
+		task.SetRunStatus(model.YKTaskRunStatusDoing)
 		if baseTask, ok := task.(interface{ SetStartTime(int64) }); ok {
 			baseTask.SetStartTime(time.Now().UnixMilli())
 		}

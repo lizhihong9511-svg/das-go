@@ -341,7 +341,7 @@ func (bt *BaseTask) GenYKRecordInfo(ykCfg *model.TScadaYk, ykRspResult *model.YK
 			// 查询设备所属图形
 			if baseTemp.FeederMrid != "" {
 				feeder, _ := bt.RedisUtil.GetTBaseFeeder(baseTemp.FeederMrid)
-				if feeder != nil {
+				if feeder.MonitorGraph != "" {
 					ykRecordInfo.GraphId = feeder.MonitorGraph
 					ykRecordInfo.GraphName = feeder.Name + "单线图"
 				}

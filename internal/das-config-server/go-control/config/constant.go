@@ -125,6 +125,7 @@ const (
 	RedisKeyYkDataprocManualresetRspResult = "t_tmp_yk_dataproc_manualreset_rsp_result"    // 数据处理返回的手动复归信息
 	RedisKeyPwcallAcqRspResult             = "t_tmp_pwcall_acq_rsp_result"                 // 前置采集的配网总召返回信息
 	RedisKeyPwparamAcqRspResult            = "t_tmp_pwparam_acq_rsp_result"                // 前置采集的配网参数相关返回信息
+	RedisKeyTmpPeiwangResult               = "t_tmp_peiwang_result"                        // 配网遥控结果临时缓存
 	RedisKeyYxDt                           = "t_dt_yx"                                     // 遥信实时信息
 	RedisKeyYcDt                           = "t_dt_yc"                                     // 遥测实时信息
 	RedisKeyYkDt                           = "t_dt_yk"                                     // 遥控实时信息

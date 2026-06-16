@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/config"
@@ -12,6 +13,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/service"
 	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
+	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/das-config-server/store/database"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"github.com/gin-gonic/gin"
@@ -19,7 +22,9 @@ import (
 
 // RemoteControlController 遥控控制器
 type RemoteControlController struct {
-	MQMsgHandler *service.MQMsgHandler
+	MQMsgHandler  *service.MQMsgHandler
+	equipmentRepo store.EquipmentRepository
+	redisClient   *redis.Client
 }
 
 func newRemoteControlController() *RemoteControlController {
@@ -51,6 +56,14 @@ func newRemoteControlController() *RemoteControlController {
 	// 初始化 UserRpcService
 	userRpcService := service.NewUserRpcServiceImpl()
 
+	// 初始化设备查询Repository（用于配网遥控MRID解析）
+	var equipmentRepo store.EquipmentRepository
+	if factory, err := database.GetRDSFactory(); err == nil {
+		equipmentRepo = factory.EquipmentRepository()
+	} else {
+		log.Printf("初始化设备查询Repository失败: %v", err)
+	}
+
 	// 创建并返回 RemoteControlController
 	return &RemoteControlController{
 		MQMsgHandler: service.NewMQMsgHandler(
@@ -61,6 +74,8 @@ func newRemoteControlController() *RemoteControlController {
 			taskSubmitter,
 			userRpcService,
 		),
+		equipmentRepo: equipmentRepo,
+		redisClient:   goControlRedis,
 	}
 }
 
@@ -74,8 +89,10 @@ func InstallRemoteControlRouter(router *gin.Engine) {
 	g := router.Group("/control")
 	ctrl := newRemoteControlController()
 	g.POST("/sendControl", ctrl.sendControl)
+	g.POST("/sendPwYkCmd", ctrl.sendPwYkCmd)
 	g.POST("/sendPWCallCmd", ctrl.sendPWCallCmd)
 	g.POST("/sendPWParamCmd", ctrl.sendPWParamCmd)
+	g.GET("/getPWCmdResult", ctrl.getPWCmdResult)
 }
 
 // sendControl 发送遥控请求
@@ -118,6 +135,113 @@ func (ctrl *RemoteControlController) sendControl(c *gin.Context) {
 	ctrl.MQMsgHandler.HandleMsg(config.MQTagTypeControl, string(reqJson))
 	response.OkWithData(c, gin.H{
 		"message": "遥控请求已接收",
+		"uuid":    req.UUID,
+	})
+}
+
+// sendPwYkCmd 发送配网遥控请求命令
+// @Summary 发送配网遥控请求命令
+// @Description 发送配网遥控请求命令（根据设备类型解析MRID）
+// @Tags 遥控控制
+// @Accept json
+// @Produce json
+// @Param request body model.CtrlReqInfo true "遥控请求参数"
+// @Success 200 {object} response.ApiResult "请求成功"
+// @Router /control/sendPwYkCmd [post]
+func (ctrl *RemoteControlController) sendPwYkCmd(c *gin.Context) {
+	var req model.CtrlReqInfo
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+
+	if req.Operator == "" {
+		response.FailWithMessage(c, 400, "操作人不能为空")
+		return
+	}
+	if req.UUID == "" {
+		response.FailWithMessage(c, 400, "UUID不能为空")
+		return
+	}
+	if len(req.Data) == 0 {
+		response.FailWithMessage(c, 400, "遥控数据不能为空")
+		return
+	}
+
+	if ctrl.equipmentRepo == nil {
+		response.FailWithMessage(c, 500, "设备查询服务未初始化")
+		return
+	}
+
+	// 遍历每个遥控数据，根据设备类型解析MRID
+	for i := range req.Data {
+		ctrlReqData := &req.Data[i]
+		mrid := ctrlReqData.MRID
+
+		parts := strings.Split(mrid, ":")
+		if len(parts) <= 1 || parts[1] == "" {
+			response.FailWithMessage(c, 400, "传参遥控点异常")
+			return
+		}
+		id := parts[0]
+
+		// 查询设备
+		equipment, err := ctrl.equipmentRepo.GetById(c, id)
+		if err != nil {
+			response.FailWithMessage(c, 400, "设备查询为空")
+			return
+		}
+
+		log.Printf("equipment: %+v", equipment)
+
+		ykMrid := ""
+		if equipment.ParentMrid == nil || *equipment.ParentMrid == "" {
+			ykMrid = equipment.Mrid + ":" + parts[1]
+		} else {
+			// 查询绑定的RTU
+			rtu, err := ctrl.equipmentRepo.GetById(c, *equipment.ParentMrid)
+			if err != nil {
+				response.FailWithMessage(c, 400, "设备绑定的rtu查询为空")
+				return
+			}
+
+			var rtuEquipType, rtuEquipSmallType int64
+			if rtu.EquipmentType != nil {
+				rtuEquipType = *rtu.EquipmentType
+			}
+			if rtu.EquipmentSmalltype != nil {
+				rtuEquipSmallType = *rtu.EquipmentSmalltype
+			}
+			log.Printf("rtu: equipmentType=%d, equipmentSmallType=%d", rtuEquipType, rtuEquipSmallType)
+
+			isDtu := rtu.EquipmentType != nil && *rtu.EquipmentType == 20003 &&
+				rtu.EquipmentSmalltype != nil && *rtu.EquipmentSmalltype == 100024
+			isFtu := rtu.EquipmentType != nil && *rtu.EquipmentType == 20004 &&
+				rtu.EquipmentSmalltype != nil && *rtu.EquipmentSmalltype == 100018
+
+			if isFtu || isDtu {
+				id = rtu.Mrid
+			} else {
+				// SCU控制自身
+				id = equipment.Mrid
+			}
+			ykMrid = id + ":" + parts[1]
+		}
+
+		ctrlReqData.MRID = ykMrid
+	}
+
+	// 将请求对象转换为JSON字符串，调用通用遥控下发逻辑
+	reqJson, err := json.Marshal(req)
+	if err != nil {
+		log.Printf("序列化遥控请求失败: %v", err)
+		response.FailWithMessage(c, 500, "序列化遥控请求失败")
+		return
+	}
+
+	ctrl.MQMsgHandler.HandleMsg(config.MQTagTypeControl, string(reqJson))
+	response.OkWithData(c, gin.H{
+		"message": "配网遥控请求已接收",
 		"uuid":    req.UUID,
 	})
 }
@@ -259,5 +383,78 @@ func (ctrl *RemoteControlController) sendPWParamCmd(c *gin.Context) {
 	response.OkWithData(c, gin.H{
 		"message": fmt.Sprintf("发送【配网%s】请求命令成功！", operDesc),
 		"uuid":    req.UUID,
+	})
+}
+
+// pwCmdResult 配网命令结果
+// 对应Java的 TmpPWResult（UUID、MRID为查询时填充的字段）
+type pwCmdResult struct {
+	UUID   string `json:"uuid"`
+	MRID   string `json:"mrid"`
+	Result int    `json:"result"`
+	Time   int64  `json:"time"`
+	Reason string `json:"reason"`
+}
+
+// getPWCmdResult 获取配网相关请求命令结果
+// @Summary 获取配网相关请求命令结果
+// @Description 获取配网相关（总召，参数查询、设置等）请求命令结果
+// @Tags 遥控控制
+// @Accept json
+// @Produce json
+// @Param uuid query string true "客户端请求UUID唯一编号"
+// @Param mrids query string true "设备Mrid列表(用逗号分割)"
+// @Success 200 {object} response.ApiResult{data=[]pwCmdResult} "查询成功"
+// @Router /control/getPWCmdResult [get]
+func (ctrl *RemoteControlController) getPWCmdResult(c *gin.Context) {
+	uuid := c.Query("uuid")
+	mrids := c.Query("mrids")
+
+	if uuid == "" {
+		response.FailWithMessage(c, 400, "传入的【客户端请求UUID唯一编号】不能为空")
+		return
+	}
+	if mrids == "" {
+		response.FailWithMessage(c, 400, "传入的【设备Mrid列表】不能为空")
+		return
+	}
+
+	if ctrl.redisClient == nil {
+		response.FailWithMessage(c, 500, "Redis客户端未初始化")
+		return
+	}
+
+	mridArr := strings.Split(mrids, ",")
+	resultList := make([]pwCmdResult, 0, len(mridArr))
+
+	for _, mrid := range mridArr {
+		if mrid == "" {
+			continue
+		}
+
+		result := pwCmdResult{
+			UUID:   uuid,
+			MRID:   mrid,
+			Result: 0,
+			Reason: "未找到遥控结果,请确认是否发起过遥控操作！",
+		}
+
+		key := fmt.Sprintf("%s:%s:%s", config.RedisKeyTmpPeiwangResult, uuid, mrid)
+		err := ctrl.redisClient.GetObject(key, &result)
+		if err != nil {
+			log.Printf("获取遥控结果失败! 原因：从内存库获取遥控结果失败！key=%s, err=%v", key, err)
+			response.FailWithMessage(c, 500, "获取遥控结果失败! 原因：从内存库获取遥控结果失败！")
+			return
+		}
+
+		// 如果Redis中没有该key，GetObject返回nil，result保持默认值
+		resultList = append(resultList, result)
+	}
+
+	// 自定义返回，message为空字符串（与Java保持一致）
+	response.OkWithData(c, gin.H{
+		"message": fmt.Sprintf("查询请求命令成功！"),
+		"uuid":    uuid,
+		"data":    resultList,
 	})
 }
