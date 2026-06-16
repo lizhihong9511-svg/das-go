@@ -323,6 +323,7 @@ type IotLedgerService interface {
 	ListTerminalEquipments(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) (*iot_api.IotTerminalEquipments, error)
 	ListPageEquipments(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) (*iot_api.IotTerminalEquipments, error)
 	GetEquipmentProperties(c *gin.Context, id string, controlType string) ([]*iot_api.IotEquipmentPropertiesVO, error)
+	GetSubregionTreeForZD(c *gin.Context, mrid string) (*subregion.BaseDataTreeNode, error)
 }
 
 // GraphConfigService 图形配置服务接口
@@ -946,6 +947,7 @@ type HistoryOperateService interface {
 	SaveOrUpdate(c *gin.Context, historyOperate *t_history_operate.THistoryOperate) (bool, error)
 	// SaveBatch 批量保存遥控历史记录
 	SaveBatch(c *gin.Context, historyOperates []*t_history_operate.THistoryOperate) (bool, error)
+	GetHisOperateData(c *gin.Context, dto history.OperationHistoryDTO) (*history.IPageTHistoryOperateVO, error)
 }
 
 // BasicAlarmService 基础告警服务接口

@@ -2,6 +2,11 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
+	"strconv"
+	"strings"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/history"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
@@ -11,13 +16,133 @@ import (
 )
 
 type historyOperateService struct {
+	srv  srv_interface.Service
 	repo store.HistoryOperateRepository
 }
 
 func NewHistoryOperateService(srv srv_interface.Service) srv_interface.HistoryOperateService {
 	return &historyOperateService{
+		srv:  srv,
 		repo: srv.Store().HistoryOperateRepository(),
 	}
+}
+
+func (s *historyOperateService) GetHisOperateData(c *gin.Context, dto history.OperationHistoryDTO) (*history.IPageTHistoryOperateVO, error) {
+	beginTimeStr := dto.BeginTime
+	endTimeStr := dto.EndTime
+	query := s.srv.Store().GetGORMDB().Model(&t_history_operate.THistoryOperate{})
+	if beginTimeStr != "" && endTimeStr != "" {
+		// 3. 时间转换为时间戳
+		startOfDayTimestamp := utils.DateToDayTimestamp(beginTimeStr)
+		endOfDayTimestamp := utils.DateToDayTimestamp(endTimeStr)
+		query = query.Where("time >= ? AND time <= ?", startOfDayTimestamp, endOfDayTimestamp)
+	}
+	if dto.Mrids != "" {
+		mrids := strings.Split(dto.Mrids, ",")
+		query = query.Where("mrids IN ?", mrids)
+	}
+	if dto.EquipmentMrids != "" {
+		equipmentMrids := strings.Split(dto.EquipmentMrids, ",")
+		query = query.Where("equipment_mrid IN ?", equipmentMrids)
+	}
+	if dto.TypeListStr != "" {
+		typeList := strings.Split(dto.TypeListStr, ",")
+		var typesList []int64
+		for _, typeStr := range typeList {
+			typeInt, _ := strconv.ParseInt(typeStr, 10, 64)
+			typesList = append(typesList, typeInt)
+		}
+		query = query.Where("type IN ?", typeList)
+	}
+	if dto.SubregionMrid != "" {
+		subregionMrids := strings.Split(dto.SubregionMrid, ",")
+		query = query.Where("subregion_mrid IN ?", subregionMrids)
+	}
+	if dto.FeederMrid != "" {
+		feederMrids := strings.Split(dto.FeederMrid, ",")
+		query = query.Where("feeder_mrid IN ?", feederMrids)
+	}
+	if dto.StationMrid != "" {
+		stationMrids := strings.Split(dto.StationMrid, ",")
+		query = query.Where("station_mrid IN ?", stationMrids)
+	}
+	if dto.Operator != "" {
+		query = query.Where("operator like ?", "%"+dto.Operator+"%")
+	}
+	if dto.AreaMrid != "" {
+		AreaMrids := strings.Split(dto.AreaMrid, ",")
+		query = query.Where("power_area_mrid IN ?", AreaMrids)
+	}
+	if dto.RadioAreaMrid != "" {
+		radioAreaMrids := strings.Split(dto.RadioAreaMrid, ",")
+		query = query.Where("radio_area_mrid IN ?", radioAreaMrids)
+	}
+	if dto.ElectricityUserMrid != "" {
+		electricityUserMrids := strings.Split(dto.ElectricityUserMrid, ",")
+		query = query.Where("electricity_user_mrid IN ?", electricityUserMrids)
+	}
+	if dto.EquipmentType != 0 {
+		query = query.Where("equipment_type = ?", dto.EquipmentType)
+	}
+	if dto.EquipmentSmallType != 0 {
+		query = query.Where("equipment_small_type = ?", dto.EquipmentSmallType)
+	}
+	if dto.Keyword != "" {
+		query = query.Where("name like ? or equipment_mrid like ?", "%"+dto.Keyword+"%", "%"+dto.Keyword+"%")
+	}
+	var total int64
+	var resultPage []*t_history_operate.THistoryOperate
+	if err := query.Count(&total).Error; err != nil {
+		return nil, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	pageConf := gormutil.GetLimitAndOffset(dto.Page, dto.Rows)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("time desc").
+		Find(&resultPage).Error; err != nil {
+		return nil, fmt.Errorf("查询数据失败: %w", err)
+	}
+	//总页码
+	totalPages := (total + int64(pageConf.Limit) - 1) / int64(pageConf.Limit)
+	var recordPage *history.IPageTHistoryOperateVO
+	var voList []*history.THistoryOperateVO
+	for _, record := range resultPage {
+		var vo *history.THistoryOperateVO
+		vo.Id = &record.Id
+		vo.Mrid = record.Mrid
+		vo.Time = strconv.FormatInt(record.Time, 10)
+		vo.Type = history.OperateType(record.Type).GetOperateTypeDesc()
+		vo.Result = history.OperateResult(record.Result).GetOperateResultDesc()
+		vo.Operator = record.Operator
+		vo.Value = record.Value
+		vo.Content = record.Content
+		vo.EquipmentMrid = record.EquipmentMrid
+		vo.SubregionMrid = record.SubregionMrid
+		vo.FeederMrid = record.FeederMrid
+		vo.StationMrid = record.StationMrid
+		vo.AreaMrid = record.PowerAreaMrid
+		vo.RadioAreaMrid = record.RadioAreaMrid
+		vo.ElectricityUserMrid = record.ElectricityUserMrid
+		vo.GraphId = record.GraphId
+		vo.GraphName = record.GraphName
+		vo.Reason = record.Reason
+		vo.Params = record.Params
+		vo.EquipmentType = record.EquipmentType
+		vo.EquipmentSmallType = record.EquipmentSmallType
+		vo.Name = record.Name
+		actionTime := record.Time
+		actionTimeFormatter := utils.GetDateByStamp(actionTime)
+		vo.Time = actionTimeFormatter
+		voList = append(voList, vo)
+	}
+	recordPage = &history.IPageTHistoryOperateVO{
+		Total:   total,
+		Pages:   totalPages,
+		Records: voList,
+	}
+	return recordPage, nil
 }
 
 // GetByCondition 根据条件查询历史操作记录（Controller 使用）

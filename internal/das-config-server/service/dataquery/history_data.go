@@ -8,6 +8,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"strings"
 )
@@ -15,6 +16,85 @@ import (
 type historyService struct {
 	dasConfigSrv srv_interface.Service
 	db           *gorm.DB
+}
+
+func (h *historyService) GetHisotryYcLine(c *gin.Context, count int64, mrid string, beginTime string, endTime string) ([]*dataquery_api.GwMetaHistoryRecord, error) {
+	if count < 3 {
+		log.Errorf("最大点数量不能小于3！")
+		return nil, nil
+	}
+	if count > 2000 {
+		log.Errorf("最大点数量不能大于2000！")
+		return nil, nil
+	}
+	if beginTime == "" || endTime == "" {
+		log.Errorf("开始时间和结束时间不能为空！")
+		return nil, nil
+	}
+	beginTime = beginTime + " 00:00:00"
+	endTime = endTime + " 00:00:00"
+	// 3. 时间转换为时间戳
+	startOfDayTimestamp := utils.DateToDayTimestamp(beginTime)
+	endOfDayTimestamp := utils.DateToDayTimestamp(endTime)
+	if startOfDayTimestamp >= endOfDayTimestamp {
+		log.Errorf("开始时间不能大于结束时间！")
+		return nil, nil
+	}
+	historyData, _ := h.GetHistoryRecordVoList(c, []string{mrid}, beginTime, endTime)
+	var historyDataList []*dataquery_api.GwMetaHistoryRecord
+	for _, v := range historyData[0].Data {
+		dataGw := &dataquery_api.GwMetaHistoryRecord{
+			Mrid:    v.Mrid,
+			Time:    v.Time,
+			TimeStr: v.TimeStr,
+			Value:   v.Value,
+		}
+		historyDataList = append(historyDataList, dataGw)
+	}
+	return historyDataList, nil
+}
+
+func (h *historyService) GetYxStatisticData(c *gin.Context, ids string, cycle string, beginTime string, endTime string) (*dataquery_api.QueryRespThrift, error) {
+	if beginTime == "" || endTime == "" {
+		log.Errorf("开始时间和结束时间不能为空！")
+		return nil, nil
+	}
+	beginTime = beginTime + " 00:00:00"
+	endTime = endTime + " 23:59:59"
+	// 3. 时间转换为时间戳
+	startOfDayTimestamp := utils.DateToDayTimestamp(beginTime)
+	endOfDayTimestamp := utils.DateToDayTimestamp(endTime)
+
+	if startOfDayTimestamp >= endOfDayTimestamp {
+		log.Errorf("开始时间不能大于结束时间！")
+		return nil, nil
+	}
+	if ids == "" {
+		log.Errorf("ID不能为空！")
+		return nil, nil
+	}
+	idsArray := strings.Split(ids, ",")
+	var statisticsDigitalDayVO []dataquery_api.StatisticsDigitalVO
+	query := h.dasConfigSrv.Store().GetGORMDB().WithContext(c).Table("t_statistics_digital_day")
+
+	// 添加时间范围条件
+	query = query.Where("`date` BETWEEN ? AND ?", startOfDayTimestamp, endOfDayTimestamp)
+
+	// 添加MRID列表条件
+	if len(idsArray) > 0 {
+		query = query.Where("mrid IN ?", idsArray)
+	}
+	query.Limit(10000)
+	query.Order("date Asc")
+	query.Find(&statisticsDigitalDayVO)
+	var queryResp *dataquery_api.QueryRespThrift
+	queryResp.BeginTime = beginTime
+	queryResp.EndTime = endTime
+	queryResp.Reason = "success"
+	queryResp.Result = 1
+	queryResp.Data = statisticsDigitalDayVO
+	queryResp.Total = int64(len(statisticsDigitalDayVO))
+	return queryResp, nil
 }
 
 // GetHistoryRecordVoList 获取历史数据记录列表

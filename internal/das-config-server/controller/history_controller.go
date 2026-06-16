@@ -21,6 +21,7 @@ func InstallHistoryOperationRouter(router *gin.Engine) {
 	g := router.Group("/history/operation")
 	historyOperationCtrl := newHistoryOperationController(service.NewService().HistoryOperateService())
 	g.POST("/getByCondition", historyOperationCtrl.getByCondition)
+	g.GET("/getHisOperateData", historyOperationCtrl.getHisOperateData)
 
 	g.POST("/test-mqtt", historyOperationCtrl.testMQTT)
 }
@@ -154,4 +155,28 @@ func (ctrl *HistoryOperationController) testMQTT(c *gin.Context) {
 
 	log.Info("=== MQTT 测试完成 ===")
 	core.WriteResponse(c, nil, response)
+}
+
+// getHisOperateData godoc
+// @Summary      获取历史操作数据
+// @Description  根据条件获取历史操作数据
+// @Tags         操作记录管理
+// @Accept       json
+// @Produce      json
+// @Param        request query history.OperationHistoryDTO true "查询条件"
+// @Success      200 {object} core.Response{data=[]thistoryoperate.THistoryOperate} "查询成功"
+// @Router       /history/operation/getHisOperateData [Get]
+func (ctrl *HistoryOperationController) getHisOperateData(c *gin.Context) {
+	var resDTO history.OperationHistoryDTO
+	if err := c.ShouldBindQuery(&resDTO); err != nil {
+		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	list, err := ctrl.historyOperateService.GetHisOperateData(c, resDTO)
+	if err != nil {
+		core.WriteResponse(c, err, nil)
+		return
+	}
+
+	core.WriteResponse(c, nil, list)
 }

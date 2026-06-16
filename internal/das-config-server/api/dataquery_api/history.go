@@ -87,3 +87,36 @@ type RadioResourceVO struct {
 	// 沼气容量（kW）
 	Biogas *float64 `json:"biogas"`
 }
+
+type StatisticsDigitalVO struct {
+	Mrid        string `json:"mrid" form:"mrid"`
+	Id          int64  `json:"id" form:"id"`
+	Name        string `json:"name" form:"name"`
+	StationMrid string `json:"stationMrid" form:"stationMrid"`
+	Digit1Count int64  `json:"digit1Count" form:"digit1Count"`
+	Digit0Count int64  `json:"digit0Count" form:"digit0Count"`
+	D0to1Count  int64  `json:"d0to1Count" form:"d0to1Count"`
+	D1to0Count  int64  `json:"d1to0Count" form:"d1to0Count"`
+	Date        string `json:"date" form:"date"`
+	DateStr     string `json:"dateStr" form:"dateStr"`
+}
+
+type QueryRespThrift struct {
+	Code      string                `json:"code" form:"code"`
+	Result    int                   `json:"result" form:"result"`
+	Reason    string                `json:"reason" form:"reason"`
+	BeginTime string                `json:"beginTime" form:"beginTime"`
+	EndTime   string                `json:"endTime" form:"endTime"`
+	Data      []StatisticsDigitalVO `json:"data" form:"data"`
+	Page      int64                 `json:"page" form:"page"`
+	PageItem  int64                 `json:"pageItem" form:"pageItem"`
+	Total     int64                 `json:"total" form:"total"`
+	Pages     int64                 `json:"pages" form:"pages"`
+}
+
+type GwMetaHistoryRecord struct {
+	Mrid    string  `json:"mrid"`
+	Time    int64   `json:"time"`
+	TimeStr string  `json:"timeStr"`
+	Value   float64 `json:"value"`
+}

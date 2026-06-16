@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/iot_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
@@ -58,6 +59,11 @@ const (
 	// 和 Java 一致的密钥
 	sm4Key = "XDbbB4YkSq8G472Q"
 )
+
+func (i iotLedgerService) GetSubregionTreeForZD(c *gin.Context, mrid string) (*subregion.BaseDataTreeNode, error) {
+	res, _ := i.srv.SubregionService().GetSubregionTreeForZD(c, mrid)
+	return res, nil
+}
 
 func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, controlType string) ([]*iot_api.IotEquipmentPropertiesVO, error) {
 	var equipmentEntity *tbaseequipment.TBaseEquipment
