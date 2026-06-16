@@ -168,7 +168,6 @@ func (s *Service) FaultYKService() FaultYKService {
 // RemoteControlResultService 创建遥控结果处理服务
 func (s *Service) RemoteControlResultService() RemoteControlResultService {
 	return newRemoteControlResultService(
-		s.redisClient.Client,
 		s.store.OperationRepository(),
 		s.store.FaultRecoveryRecordRepository(),
 		s.FaBasicFunction(),

@@ -751,7 +751,7 @@ func (s *faultSectionJudgeService) istrueFaTermSingle(strEndDevId string, sectio
 	if EndDevDTO == nil {
 		return false
 	}
-	bool := true
+	res := true
 	strDevType := EndDevDTO.Type
 
 	Prokind := make(map[int]struct{})
@@ -767,62 +767,62 @@ func (s *faultSectionJudgeService) istrueFaTermSingle(strEndDevId string, sectio
 
 	if len(Prokind) == 0 {
 		log.Infof("开关设备%s设备没有配置事故遥信点号，不进行区间判定", strEndDevId)
-		bool = false
-		return bool
+		res = false
+		return res
 	}
 
 	if sectionCtx.TripeqpFaSingle == OverCurrent || sectionCtx.TripeqpFaSingle == InstantaneousTrip {
 		if !(containsIntKey(Prokind, OverCurrent) || containsIntKey(Prokind, InstantaneousTrip)) {
 			log.Infof("开关设备%s设备没有之前配置过流与速断遥信点号一致，不进行区间判定", strEndDevId)
-			bool = false
-			return bool
+			res = false
+			return res
 		}
 	}
 	if sectionCtx.TripeqpFaSingle == ZeroSequence {
 		if !containsIntKey(Prokind, ZeroSequence) {
 			log.Infof("开关设备%s设备没有之前配置零序遥信点号一致，不进行区间判定", strEndDevId)
-			bool = false
-			return bool
+			res = false
+			return res
 		}
 	}
 	if sectionCtx.TripeqpFaSingle == Grounding {
 		if !containsIntKey(Prokind, Grounding) {
 			log.Infof("开关设备%s设备没有之前配置接地遥信点号一致，不进行区间判定", strEndDevId)
-			bool = false
-			return bool
+			res = false
+			return res
 		}
 	}
 	if sectionCtx.TripeqpFaSingle == AccidentGeneral {
 		if sectionCtx.FeedDevFaSingle == OverCurrent || sectionCtx.FeedDevFaSingle == InstantaneousTrip {
 			if !(containsIntKey(Prokind, OverCurrent) || containsIntKey(Prokind, InstantaneousTrip)) {
 				log.Infof("开关设备%s跳闸保护事故总，设备没有之前配置过流与速断遥信点号一致，不进行区间判定", strEndDevId)
-				bool = false
-				return bool
+				res = false
+				return res
 			}
 		}
 		if sectionCtx.FeedDevFaSingle == ZeroSequence {
 			if !containsIntKey(Prokind, ZeroSequence) {
 				log.Infof("开关设备%s跳闸保护事故总，设备没有之前配置零序遥信点号一致，不进行区间判定", strEndDevId)
-				bool = false
-				return bool
+				res = false
+				return res
 			}
 		}
 		if sectionCtx.FeedDevFaSingle == Grounding {
 			if !containsIntKey(Prokind, Grounding) {
 				log.Infof("开关设备%s跳闸保护事故总，设备没有之前配置接地遥信点号一致，不进行区间判定", strEndDevId)
-				bool = false
-				return bool
+				res = false
+				return res
 			}
 		}
 		if sectionCtx.FeedDevFaSingle == AccidentGeneral {
 			if !containsIntKey(Prokind, AccidentGeneral) {
 				log.Infof("开关设备%s跳闸保护事故总，设备没有之前配置事故总遥信点号一致，不进行区间判定", strEndDevId)
-				bool = false
-				return bool
+				res = false
+				return res
 			}
 		}
 	}
-	return bool
+	return res
 }
 
 // contains 判断字符串切片是否包含指定元素

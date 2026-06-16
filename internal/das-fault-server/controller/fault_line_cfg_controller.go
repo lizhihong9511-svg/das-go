@@ -201,8 +201,11 @@ func (c *FaultLineCfgController) getLineCfg(ctx *gin.Context) {
 // @Success     200 {object} core.Response{data=[]api.DataTreeNode}
 // @Router      /faultLineCfg/getLineTree [get]
 func (c *FaultLineCfgController) getLineTree(ctx *gin.Context) {
-	// TODO: 从上下文中获取 tenantId, regionId, tokenId
-	result, err := c.faultLineConfigService.GetLineTree(ctx, "", "", "")
+	// 从上下文中获取 tenantId, regionId, tokenId
+	regionID := ctx.GetHeader("region")
+	tenantID := ctx.GetHeader("tenantId")
+	tokenID := ctx.GetHeader("tokenId")
+	result, err := c.faultLineConfigService.GetLineTree(ctx, tenantID, regionID, tokenID)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

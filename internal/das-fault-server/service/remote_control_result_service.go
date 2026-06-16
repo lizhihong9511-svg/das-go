@@ -44,7 +44,7 @@ type RemoteControlResultService interface {
 }
 
 type remoteControlResultService struct {
-	redisClient               *redis.Client
+	redisClientDB1            *redis.Client
 	operationRepo             store.OperationRepository
 	faultRecoveryRecordRepo   store.FaultRecoveryRecordRepository
 	faBasicFunction           *FaBasicFunction
@@ -55,7 +55,6 @@ type remoteControlResultService struct {
 }
 
 func newRemoteControlResultService(
-	redisClient *redis.Client,
 	operationRepo store.OperationRepository,
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
 	faBasicFunction *FaBasicFunction,
@@ -63,9 +62,15 @@ func newRemoteControlResultService(
 	faultLineConfigService FaultLineConfigService,
 	faultProcessRecordService FaultProcessRecordService,
 	faultAreaColorService FaultAreaColorService,
-) RemoteControlResultService {
+) *remoteControlResultService {
+
+	redisDB1, err := utils.RedisDB("DB1")
+	if err != nil {
+		log.Error("init redis db1 failed", zap.Error(err))
+	}
+
 	return &remoteControlResultService{
-		redisClient:               redisClient,
+		redisClientDB1:            redisDB1,
 		operationRepo:             operationRepo,
 		faultRecoveryRecordRepo:   faultRecoveryRecordRepo,
 		faBasicFunction:           faBasicFunction,
@@ -107,7 +112,7 @@ func (s *remoteControlResultService) HandleRemoteControlResult(msg string) error
 	ctx := context.Background()
 
 	// 获取故障相关信息
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClient)
+	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClientDB1)
 	deviceInfo, err := s.topoService.QuerySingleNode(faultRecordTable.GraphID, map[string]string{"id": deviceId})
 	if err != nil {
 		log.Error("查询设备信息失败", zap.Error(err), zap.String("deviceId", deviceId))
@@ -202,12 +207,17 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 	}
 	log.Info("获取到操作票序列", zap.Int("count", len(remainingOperations)))
 
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClient)
+	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClientDB1)
 	expandIsolation := faultRecordTable.ExpandIsolation
 
 	if len(remainingOperations) == 0 {
 		log.Info("----故障 " + faultId + " 的所有操作已完成，剩余操作数为 0")
-		tryReleaseFeederLock(ctx, s.redisClient, s.topoService, faultId, faultRecordTable.FeederID)
+		tryReleaseFeederLock(ctx, s.redisClientDB1, s.topoService, faultId, faultRecordTable.FeederID)
+		// 更新故障记录，标记已解除故障区间
+		faultRecord := map[string]interface{}{
+			"ziyusuccess": "1",
+		}
+		_ = utils.SetFaultRecordTable(ctx, faultId, faultRecord, s.redisClientDB1)
 
 		faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
 		if err != nil {
@@ -247,7 +257,7 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 				jsonBytes, _ := json.Marshal(v)
 				areaInfoData[k] = string(jsonBytes)
 			}
-			if err := s.redisClient.HSet(ctx, areaInfoKey, areaInfoData).Err(); err != nil {
+			if err := s.redisClientDB1.HSet(ctx, areaInfoKey, areaInfoData).Err(); err != nil {
 				log.Error("保存故障区域信息失败", zap.Error(err), zap.String("faultId", faultId))
 			}
 		}
@@ -288,7 +298,7 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 func (s *remoteControlResultService) handleFailedControl(ctx context.Context, faultId, deviceId string, deviceInfo *graphapi.NodeDTO, currentOperation *api.Operation, result int, faultProcessMessage api.FaultProcessMessage) {
 	log.Info("----开关 " + deviceInfo.Name + " 遥控失败")
 
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClient)
+	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClientDB1)
 	faultConfigParamDTO := &api.FaultConfigParamDTO{LineID: faultRecordTable.FeederID}
 	lineCfg, err := s.faultLineConfigService.GetLineCfg(ctx, faultConfigParamDTO)
 	if err != nil {
@@ -300,7 +310,7 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 
 	// 将遥控失败的设备ID存入Redis
 	redisKey := constant.FA_CONTROL_FAILDEV + ":" + faultId
-	currentCountStr, err := s.redisClient.HGet(ctx, redisKey, deviceInfo.ID).Result()
+	currentCountStr, err := s.redisClientDB1.HGet(ctx, redisKey, deviceInfo.ID).Result()
 	currentCount := 0
 	if err == nil && currentCountStr != "" {
 		if c, err := strconv.Atoi(currentCountStr); err == nil {
@@ -311,7 +321,7 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 	} else {
 		currentCount = 1
 	}
-	s.redisClient.HSet(ctx, redisKey, deviceId, strconv.Itoa(currentCount))
+	s.redisClientDB1.HSet(ctx, redisKey, deviceId, strconv.Itoa(currentCount))
 
 	devRemoteControlTimes := 3
 	if lineCfg.AutoProcessDTO != nil {
@@ -319,13 +329,13 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 	}
 	if currentCount >= devRemoteControlTimes {
 		failDevKey := constant.FA_CONTROL_FAILDEV + faultId
-		s.redisClient.SAdd(ctx, failDevKey, deviceId)
+		s.redisClientDB1.SAdd(ctx, failDevKey, deviceId)
 		log.Info("遥控失败超过" + strconv.Itoa(devRemoteControlTimes) + "次，终止遥控，故障ID: " + faultId)
 		return
 	}
 
 	faRecordKey := constant.FA_RECORD + faultId
-	s.redisClient.HSet(ctx, faRecordKey, "expandIsolation", "1")
+	s.redisClientDB1.HSet(ctx, faRecordKey, "expandIsolation", "1")
 
 	// 向前端推送故障自愈失败消息
 	faultProcessMessage.Data = api.FaultProcessMessageData{
@@ -342,7 +352,7 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 	if lineCfg.FaDownRecoveryDTO != nil && lineCfg.FaDownRecoveryDTO.IsolateFailStrategy == enums.IsolateFailStrategyAutoToManual &&
 		currentOperation.ProcessType == enums.ProcessTypeFaultIsolation {
 		// 配置为自动转手动
-		s.redisClient.HSet(ctx, faRecordKey, "isautos", "1")
+		s.redisClientDB1.HSet(ctx, faRecordKey, "isautos", "1")
 		log.Info("隔离遥控失败，根据配置转为人工处理模式，故障ID: " + faultId)
 	} else {
 		// 扩大隔离范围，重新生成转供方案
@@ -359,20 +369,20 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 	if lineCfg.FaDownRecoveryDTO != nil && lineCfg.FaDownRecoveryDTO.TransferFailStrategy == enums.TransferFailStrategyAutoToManual &&
 		currentOperation.ProcessType == enums.ProcessTypeLoadShift {
 		// 配置为自动转手动
-		s.redisClient.HSet(ctx, faRecordKey, "isautos", "1")
+		s.redisClientDB1.HSet(ctx, faRecordKey, "isautos", "1")
 		log.Info("转供遥控失败，根据配置转为人工处理模式，故障ID: " + faultId)
 	} else {
 		// 扩大隔离范围，重新生成转供方案
 		log.Info("转供遥控失败，执行多次转供策略，故障ID: " + faultId)
 		loadfailsu := 0
-		hasKey, _ := s.redisClient.HExists(ctx, faRecordKey, "loadfailsu").Result()
+		hasKey, _ := s.redisClientDB1.HExists(ctx, faRecordKey, "loadfailsu").Result()
 		if hasKey {
-			valStr, _ := s.redisClient.HGet(ctx, faRecordKey, "loadfailsu").Result()
+			valStr, _ := s.redisClientDB1.HGet(ctx, faRecordKey, "loadfailsu").Result()
 			loadfailsu = getIntData(valStr) + 1
 		} else {
 			loadfailsu = 1
 		}
-		s.redisClient.HSet(ctx, faRecordKey, "loadfailsu", strconv.Itoa(loadfailsu))
+		s.redisClientDB1.HSet(ctx, faRecordKey, "loadfailsu", strconv.Itoa(loadfailsu))
 
 		transferRetryTimes := 3
 		if lineCfg.FaDownRecoveryDTO != nil {

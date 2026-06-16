@@ -12,7 +12,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
-	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
@@ -87,13 +86,7 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 		log.Error("无故障记录", zap.String("faultId", faultId))
 		return false, errors.New("无故障记录")
 	}
-	// 获取线路上的全部开关
-	dasGraphHttpClient := dasclient.NewDasGraphHttpClient()
-	idPropertyMap, err := dasGraphHttpClient.TopoAnalysisService().QuerySwitchByGraphId(graphId)
-	if err != nil {
-		log.Error("获取线路上全部开关失败", zap.Error(err))
-		return false, err
-	}
+
 	// 获取线路配置文件
 	faultConfigParamDTO := &api.FaultConfigParamDTO{LineID: faultRecordTable.FeederID}
 	lineCfg, err := s.faultLineConfigService.GetLineCfg(ctx, faultConfigParamDTO)
@@ -121,19 +114,9 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 	}
 	log.Info("故障自愈流程开始", zap.String("faultId", faultId), zap.Any("faultInfoDto", faultInfoDto))
 
-	// 获取所有开关设备
-	// 10. 获取所有设备ID
-	allDevId := make([]string, 0, len(idPropertyMap))
-	for k := range idPropertyMap {
-		allDevId = append(allDevId, k)
-	}
-	protectInfoDevIDs, err := utils.GetAllDevFaProTripType(ctx, faultRecordTable.FeederID, allDevId, redisClient)
-	if protectInfoDevIDs == nil || err != nil {
-		log.Error("获取有保护信号的设备ID失败", zap.Error(err))
-		return false, err
-	}
+	tripEquipId := faultRecordTable.TripEquipID
 
-	// 5. 写入故障发生数据
+	// 写入故障发生数据
 	strValue := fmt.Sprintf("%s %s %s “%s断路器跳闸”+%s故障发生",
 		faultRecordTable.HappenTime,
 		faultRecordTable.StationName,
@@ -145,7 +128,7 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 		log.Error("写入故障发生数据失败", zap.Error(err))
 		return false, err
 	}
-	//tripEquipId := faultRecordTable.TripEquipID
+
 	//推送事件告警
 	tm := time.Now().UnixMilli()
 	if len(faultInfoDto.FaultList) > 0 && faultInfoDto.FaultList[0].Datetime != "" {
@@ -156,22 +139,6 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 	}
 	log.Info("推送事件告警 ", zap.Any("告警内容", strValue), zap.Any("time", tm))
 
-	tripEquipId := faultRecordTable.TripEquipID
-	// 生成故障记录
-	err = s.faultRecoveryRecordService.CreateFaultRecoveryRecord(ctx, graphId, tripEquipId, faultInfoDto, protectInfoDevIDs, enums.FaultRecoveryTypeReal)
-	if err != nil {
-		log.Error("生成故障记录失败", zap.Error(err))
-		return false, err
-	}
-
-	if faultRecordTable.KeepClose == 1 {
-		log.Info("瞬时故障", zap.String("faultId", faultId))
-		return true, nil
-
-	}
-
-	// 获取图上所有开关的挂牌信息
-
 	// 根据过流信号进行故障定位，获取故障区间
 	faultSection, err := s.faultSectionJudgeService.CurFaultSectionJudge(faultId)
 	if faultSection == nil || err != nil {
@@ -179,6 +146,27 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 		return false, err
 	}
 	log.Info("获取故障定位成功：", zap.String("faultId", faultId), zap.Any("faultSection", faultSection))
+	faultRecordTable = utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+
+	faultTypeEnum := enums.FaultTypeTrip
+	if faultRecordTable.KeepClose == 1 {
+		faultTypeEnum = enums.FaultTypeTransient
+	}
+
+	err = s.faultRecoveryRecordRepo.Update(ctx, &api.FaultRecoveryRecord{
+		FaultId:       faultId,
+		SnapName:      faultRecordTable.AreaDescribe,
+		FaultTypeEnum: faultTypeEnum,
+		BaseModel: api.BaseModel{
+			UpdateBy:   "System",
+			UpdateTime: time.Now(),
+		},
+	})
+
+	if faultRecordTable.KeepClose == 1 {
+		log.Info("瞬时故障", zap.String("faultId", faultId))
+		return true, nil
+	}
 
 	switch lineCfg.FaStage {
 	case enums.FaultStageOpen:
