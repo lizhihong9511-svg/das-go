@@ -34,10 +34,11 @@ type FaultLineConfigService interface {
 
 // PageResult 通用分页结果
 type PageResult[T any] struct {
-	List     []T   `json:"list"`
-	Total    int64 `json:"total"`
-	Page     int64 `json:"page"`
-	PageSize int64 `json:"pageSize"`
+	List      []T   `json:"rows"`
+	Total     int64 `json:"total"`
+	Page      int64 `json:"pageIndex"`
+	PageSize  int64 `json:"pageSize"`
+	PageCount int64 `json:"pageCount"`
 }
 
 // 外部服务依赖接口（待后续对接实现）
@@ -198,11 +199,22 @@ func (s *faultLineConfigService) QueryPage(ctx context.Context, dto *api.FaultCo
 		voList = append(voList, s.toVO(cfg))
 	}
 
+	// 计算总页数 PageCount
+	var pageCount int64
+	pageSize := int64(dto.PageSize)
+	if pageSize <= 0 {
+		pageCount = 0
+	} else {
+		// 向上取整：(总数 + 每页条数 - 1) / 每页条数
+		pageCount = (total + pageSize - 1) / pageSize
+	}
+
 	return &PageResult[*api.FaultConfigVO]{
-		List:     voList,
-		Total:    total,
-		Page:     int64(dto.PageIndex),
-		PageSize: int64(dto.PageSize),
+		List:      voList,
+		Total:     total,
+		Page:      int64(dto.PageIndex),
+		PageSize:  pageSize,
+		PageCount: pageCount,
 	}, nil
 }
 

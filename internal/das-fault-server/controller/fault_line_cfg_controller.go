@@ -75,8 +75,11 @@ func (c *FaultLineCfgController) queryPage(ctx *gin.Context) {
 		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
-	// TODO: 从上下文中获取 regionId, tenantId, tokenId
-	result, err := c.faultLineConfigService.QueryPage(ctx, &req, "", "", "")
+	// 从上下文中获取 regionId, tenantId, tokenId
+	regionID := ctx.GetHeader("region")
+	tenantID := ctx.GetHeader("tenantId")
+	tokenID := ctx.GetHeader("tokenId")
+	result, err := c.faultLineConfigService.QueryPage(ctx, &req, regionID, tenantID, tokenID)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
