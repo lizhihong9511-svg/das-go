@@ -26,7 +26,7 @@ const (
 	T_YEAR_YC         = "t_year_yc:"
 	T_HISTORY_YC      = "t_history_yc:"
 	DT_STATISTICS_KEY = "t_dt_statistics_key:"
-	IOT_KEY           = "iot_api:device:active:"
+	IOT_KEY           = "iot:device:active:"
 )
 
 // 配置相关 Key 模式

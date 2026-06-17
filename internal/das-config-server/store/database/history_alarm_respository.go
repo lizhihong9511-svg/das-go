@@ -236,36 +236,36 @@ func (r *historyAlarmRepository) GetRealTimeAlarmTotal(c *gin.Context, mridList 
 	weekAbnormalTime := (result.WeekAbnormalTotal + result.WeekFaultTotal) * oneMinuteTimestamp
 	weekTimeRange := endOfWeekTimestamp - startOfWeekTimestamp
 	if weekTimeRange > 0 {
-		result.WeekNormalRate = (1 - float64(weekAbnormalTime)/float64(weekTimeRange)) * 100
+		result.WeekNormalRate = 1 - float64(weekAbnormalTime)/float64(weekTimeRange)
 		if result.WeekNormalRate < 0 {
 			result.WeekNormalRate = 0
 		}
 	} else {
-		result.WeekNormalRate = 100.0
+		result.WeekNormalRate = 1.0
 	}
 
 	// 月正常运行率
 	monthAbnormalTime := (result.MonthAbnormalTotal + result.MonthFaultTotal) * oneMinuteTimestamp
 	monthTimeRange := endOfMonthTimestamp - startOfMonthTimestamp
 	if monthTimeRange > 0 {
-		result.MonthNormalRate = (1 - float64(monthAbnormalTime)/float64(monthTimeRange)) * 100
+		result.MonthNormalRate = 1 - float64(monthAbnormalTime)/float64(monthTimeRange)
 		if result.MonthNormalRate < 0 {
 			result.MonthNormalRate = 0
 		}
 	} else {
-		result.MonthNormalRate = 100.0
+		result.MonthNormalRate = 1.0
 	}
 
 	// 年正常运行率
 	yearAbnormalTime := (result.YearAbnormalTotal + result.YearFaultTotal) * oneMinuteTimestamp
 	yearTimeRange := endOfYearTimestamp - startOfYearTimestamp
 	if yearTimeRange > 0 {
-		result.YearNormalRate = (1 - float64(yearAbnormalTime)/float64(yearTimeRange)) * 100
+		result.YearNormalRate = 1 - float64(yearAbnormalTime)/float64(yearTimeRange)
 		if result.YearNormalRate < 0 {
 			result.YearNormalRate = 0
 		}
 	} else {
-		result.YearNormalRate = 100.0
+		result.YearNormalRate = 1.0
 	}
 
 	return &result, nil
