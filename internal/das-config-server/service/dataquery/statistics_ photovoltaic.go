@@ -432,14 +432,17 @@ func (s *statisticsService) PhotovoltaicStationInfo(ctx context.Context, userMri
 
 	// 2. 构建Redis查询键列表
 	ycList := make([]string, 0, len(equipmentList)*4)
-	yxList := make([]string, 0, len(equipmentList))
-
+	//yxList := make([]string, 0, len(equipmentList))
+	stsList := make([]string, 0, len(equipmentList))
+	calcList := make([]string, 0, len(equipmentList))
 	for _, equipment := range equipmentList {
-		yxList = append(yxList, equipment.Mrid+":OpSt")
-		ycList = append(ycList, equipment.Mrid+":TotW")
-		ycList = append(ycList, equipment.Mrid+":DWh")
-		ycList = append(ycList, equipment.Mrid+":MonthWh")
-		ycList = append(ycList, equipment.Mrid+":TotWh")
+		//yxList = append(yxList, equipment.Mrid+":OpSt")
+		ycList = append(ycList, DT_YC_KEY+equipment.Mrid+":TotW")
+		ycList = append(ycList, DT_YC_KEY+equipment.Mrid+":DWh")
+		stsList = append(stsList, DT_STATISTICS_KEY+equipment.Mrid+":MonthWh")
+		ycList = append(ycList, DT_YC_KEY+equipment.Mrid+":TotWh")
+		stsList = append(stsList, DT_STATISTICS_KEY+equipment.Mrid+":WeekWh")
+		calcList = append(calcList, IOT_KEY+equipment.Mrid)
 	}
 
 	// 3. 批量查询Redis数据
@@ -450,29 +453,32 @@ func (s *statisticsService) PhotovoltaicStationInfo(ctx context.Context, userMri
 	}
 
 	// 遥信数据（YX）
-	dtYxMap, err := utils.HPipGetData2Map(ctx, s.redisCli.Client, yxList)
+	dtWeekMap, err := utils.HPipGetData2Map(ctx, s.redisCli.Client, stsList)
+	statusMap, err := utils.PipGetData2Map(ctx, s.redisCli.Client, calcList)
 	if err != nil {
 		return nil, err
 	}
 
 	// 4. 累加统计值
-	var active, monthWh, dayPower, sumPower, status *float64
-
+	var active, monthWh, dayPower, sumPower, weekPower *float64
+	var status int
 	for _, equipment := range equipmentList {
 		// 有功
-		active = s.getDtValue(dtYcMap, equipment.Mrid+":TotW", active)
+		active = s.getDtValue(dtYcMap, DT_YC_KEY+equipment.Mrid+":TotW", active)
 		// 日发电
-		dayPower = s.getDtValue(dtYcMap, equipment.Mrid+":DWh", dayPower)
+		dayPower = s.getDtValue(dtYcMap, DT_YC_KEY+equipment.Mrid+":DWh", dayPower)
+		// 周发电
+		weekPower = s.getDtValue(dtWeekMap, DT_STATISTICS_KEY+equipment.Mrid+":WeekWh", weekPower)
 		// 月发电
-		monthWh = s.getDtValue(dtYcMap, equipment.Mrid+":MonthWh", monthWh)
+		monthWh = s.getDtValue(dtWeekMap, DT_STATISTICS_KEY+equipment.Mrid+":MonthWh", monthWh)
 		// 累计发电
-		sumPower = s.getDtValue(dtYcMap, equipment.Mrid+":TotWh", sumPower)
+		sumPower = s.getDtValue(dtYcMap, DT_YC_KEY+equipment.Mrid+":TotWh", sumPower)
 		// 状态
-		status = s.getDtValue(dtYxMap, equipment.Mrid+":OpSt", status)
+		status = s.getDtIntegerValuePlus(statusMap, IOT_KEY+equipment.Mrid, status)
 	}
 
 	// 5. 设置运行状态（全部正常才算正常）
-	if status != nil && *status > 0 {
+	if status > 0 {
 		photovoltaicVO.Status = 1
 	} else {
 		photovoltaicVO.Status = 0
@@ -488,13 +494,30 @@ func (s *statisticsService) PhotovoltaicStationInfo(ctx context.Context, userMri
 	}
 
 	if monthWh != nil {
-		photovoltaicVO.MonthPower = *monthWh
+		if dayPower != nil {
+			photovoltaicVO.MonthPower = *monthWh + *dayPower
+		} else {
+			photovoltaicVO.MonthPower = *monthWh
+		}
 	}
-
+	if weekPower != nil {
+		if dayPower != nil {
+			photovoltaicVO.WeekPower = *weekPower + *dayPower
+		} else {
+			photovoltaicVO.WeekPower = *weekPower
+		}
+	}
 	if sumPower != nil {
 		photovoltaicVO.SumPower = *sumPower
 	}
-
+	//如果周发电数据大于月发电数据，将月数据置为周
+	if photovoltaicVO.WeekPower > photovoltaicVO.MonthPower {
+		photovoltaicVO.MonthPower = photovoltaicVO.WeekPower
+	}
+	//如果月发电数据大于总发电数据，将总数据置为月
+	if photovoltaicVO.MonthPower > photovoltaicVO.SumPower {
+		photovoltaicVO.SumPower = photovoltaicVO.MonthPower
+	}
 	return photovoltaicVO, nil
 }
 

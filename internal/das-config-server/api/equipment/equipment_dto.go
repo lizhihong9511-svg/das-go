@@ -28,18 +28,19 @@ type EquipmentQueryOneDTO struct {
 }
 
 type EquipmentQueryNewDTO struct {
-	Page               *int64 `json:"page" form:"page"`                             // 页码
-	Rows               *int64 `json:"rows" form:"rows"`                             // 每页行数
-	SubregionMrid      string `json:"subregionMrid" form:"subregionMrid"`           // 所属子区域
-	StationMrid        string `json:"stationMrid" form:"stationMrid"`               // 所属厂站
-	FeederMrid         string `json:"feederMrid" form:"feederMrid"`                 // 所属馈线
-	RadioAreaMrid      string `json:"radioAreaMrid" form:"radioAreaMrid"`           // 所属台区
-	ParentMrid         string `json:"parentMrid" form:"parentMrid"`                 // 所属父设备
-	RtuMrid            string `json:"rtuMrid" form:"rtuMrid"`                       // 所属rtu
-	EquipmentType      *int64 `json:"equipmentType" form:"equipmentType"`           // 设备类型
-	SnId               string `json:"snId" form:"snId"`                             // 设备SN码
-	EquipmentSmallType *int64 `json:"equipmentSmallType" form:"equipmentSmallType"` // 设备小类型
-	Keyword            string `json:"keyword" form:"keyword"`                       // 关键字
+	Page                *int64 `json:"page" form:"page"`                               // 页码
+	Rows                *int64 `json:"rows" form:"rows"`                               // 每页行数
+	SubregionMrid       string `json:"subregionMrid" form:"subregionMrid"`             // 所属子区域
+	StationMrid         string `json:"stationMrid" form:"stationMrid"`                 // 所属厂站
+	FeederMrid          string `json:"feederMrid" form:"feederMrid"`                   // 所属馈线
+	RadioAreaMrid       string `json:"radioAreaMrid" form:"radioAreaMrid"`             // 所属台区
+	ParentMrid          string `json:"parentMrid" form:"parentMrid"`                   // 所属父设备
+	RtuMrid             string `json:"rtuMrid" form:"rtuMrid"`                         // 所属rtu
+	EquipmentType       *int64 `json:"equipmentType" form:"equipmentType"`             // 设备类型
+	SnId                string `json:"snId" form:"snId"`                               // 设备SN码
+	EquipmentSmallType  *int64 `json:"equipmentSmallType" form:"equipmentSmallType"`   // 设备小类型
+	ElectricityUserMrid string `json:"electricityUserMrid" form:"electricityUserMrid"` // 所属用户
+	Keyword             string `json:"keyword" form:"keyword"`                         // 关键字
 }
 
 type BaseEquipmentTypeDTO struct {
