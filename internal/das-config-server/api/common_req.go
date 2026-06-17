@@ -54,3 +54,23 @@ type Ledger struct {
 	Desc       string `json:"desc" form:"desc"`
 	Value      string `json:"value" form:"value"`
 }
+
+type EconomicStrategyVo struct {
+	Id                    string                     `json:"id" form:"id"`                             //主键
+	MicrogridMrid         string                     `json:"microgridMrid" form:"microgridMrid"`       //微电网唯一标识
+	StartTime             string                     `json:"startTime" form:"startTime"`               //开始时间
+	EndTime               string                     `json:"endTime" form:"endTime"`                   //结束时间
+	RegulationTarget      string                     `json:"regulationTarget" form:"regulationTarget"` //调节目标
+	ElectricityPrice      float64                    `json:"electricityPrice" form:"electricityPrice"` //电价
+	OperationUser         string                     `json:"operationUser" form:"operationUser"`       //操作用户
+	EconomicStrategyInfos []*EconomicStrategyInfoDTO `json:"economicStrategyInfos" form:"economicStrategyInfos"`
+}
+
+type EconomicStrategyInfoDTO struct {
+	Id                 string `json:"id" form:"id"`                                 //主键
+	StrategyId         string `json:"strategyId" form:"strategyId"`                 //策略ID
+	RegulationResource string `json:"regulationResource" form:"regulationResource"` //调节资源
+	TargetStatus       string `json:"targetStatus" form:"targetStatus"`             //目标状态
+	Priority           int64  `json:"priority" form:"priority"`                     //优先级
+	OperationUser      string `json:"operationUser" form:"operationUser"`           //操作用户
+}
