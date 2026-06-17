@@ -123,6 +123,8 @@ const (
 	RedisKeyYkDataprocHangtagRspResult     = "t_tmp_yk_dataproc_hangtag_rsp_result"        // 数据处理返回的挂牌信息
 	RedisKeyFwAcqRspResult                 = "t_tmp_fw_acq_rsp_result"                     // 前置采集的防误返回信息
 	RedisKeyYkDataprocManualresetRspResult = "t_tmp_yk_dataproc_manualreset_rsp_result"    // 数据处理返回的手动复归信息
+	RedisKeyTmpPWResult                    = "t_tmp_peiwang_result"                        // 配网临时结果
+	RedisKeyTmpControlResult               = "t_tmp_control_result"                        // 控制结果临时缓存
 	RedisKeyPwcallAcqRspResult             = "t_tmp_pwcall_acq_rsp_result"                 // 前置采集的配网总召返回信息
 	RedisKeyPwparamAcqRspResult            = "t_tmp_pwparam_acq_rsp_result"                // 前置采集的配网参数相关返回信息
 	RedisKeyTmpPeiwangResult               = "t_tmp_peiwang_result"                        // 配网遥控结果临时缓存
@@ -159,12 +161,12 @@ const (
 	YKRspResultTimeout = 2  // 超时
 
 	// MQ标签类型定义（别名）
-	MQTagTypeControl   = MqTagControl
-	MQTagTypeManset    = MqTagManset
-	MQTagTypeHangtag   = MqTagHangtag
-	MQTagTypeSetpoint  = MqTagSetpoint
-	MQTagTypeFangwu    = MqTagFangwu
-	MQTagTypePwcall    = MqTagPwcall
-	MQTagTypePwparam   = MqTagPwparam
+	MQTagTypeControl     = MqTagControl
+	MQTagTypeManset      = MqTagManset
+	MQTagTypeHangtag     = MqTagHangtag
+	MQTagTypeSetpoint    = MqTagSetpoint
+	MQTagTypeFangwu      = MqTagFangwu
+	MQTagTypePwcall      = MqTagPwcall
+	MQTagTypePwparam     = MqTagPwparam
 	MQTagTypeManualreset = MqTagManualreset
 )

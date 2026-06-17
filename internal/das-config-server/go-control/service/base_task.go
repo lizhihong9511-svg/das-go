@@ -464,8 +464,220 @@ func (bt *BaseTask) SetRunStatus(status model.YKTaskRunStatus) {
 
 // SendToGWProxy 发送结果到网关代理
 func (bt *BaseTask) SendToGWProxy(result model.YKRspResult, reason string) {
-	// TODO: 实现发送结果到网关代理的逻辑，通过RocketMQ
-	log.Printf("Sending result to GW proxy: result=%d, reason=%s", result.Value(), reason)
+	if bt.TaskInfo == nil {
+		log.Printf("遥控响应结果发送失败！原因：taskInfo is null!")
+		return
+	}
+
+	// 根据任务信息生成响应信息
+	rspInfo := NewRspInfoFactory().CreateRspInfo(bt.TaskInfo, result.Value(), reason)
+	if rspInfo == nil {
+		log.Printf("遥控响应结果发送失败！原因：rspInfo is null!")
+		return
+	}
+
+	// 根据响应实体类型路由到对应的主题和标签（预留，不执行实际发送）
+	bt.sendRspInfoToGWProxy(rspInfo)
+}
+
+// sendRspInfoToGWProxy 根据响应实体类型判断转换并预留发送
+// 参照 Java GWProxyMQProducer.sendMsg 实现
+func (bt *BaseTask) sendRspInfoToGWProxy(rspInfo interface{}) {
+	var dest string
+	switch r := rspInfo.(type) {
+	case *model.CtrlRspInfo:
+		dest = config.MqTopicControlRespond + ":" + config.MqTagControl
+		log.Printf("预留发送遥控响应结果到主题: %s, rspInfo=%+v", dest, r)
+		bt.handleCtrlRspInfo(r)
+	case *model.PWCallRspInfo:
+		dest = config.MqTopicControlRespond + ":" + config.MqTagPwcall
+		log.Printf("预留发送配网总召响应结果到主题: %s, rspInfo=%+v", dest, r)
+		bt.handlePWCallRspInfo(r)
+	case *model.PWParamRspInfo:
+		dest = config.MqTopicControlRespond + ":" + config.MqTagPwparam
+		log.Printf("预留发送配网参数响应结果到主题: %s, rspInfo=%+v", dest, r)
+		bt.handlePWParamRspInfo(r)
+	default:
+		log.Printf("遥控响应结果发送失败！原因: rspInfo 是未知类型! type=%T, value=%+v", rspInfo, rspInfo)
+		return
+	}
+
+	// TODO: 接入实际的消息发送（RocketMQ / MQTT）
+	log.Printf("遥控 '%s' 响应结果已准备就绪，待发送到网关代理: dest=%s", bt.TaskInfo.Code, dest)
+}
+
+// handleCtrlRspInfo 处理遥控响应并推送给前端
+// 参照 Java ControlMQConsumer.handleMsg 实现
+func (bt *BaseTask) handleCtrlRspInfo(rspInfo *model.CtrlRspInfo) {
+	if rspInfo == nil || len(rspInfo.Data) == 0 {
+		log.Printf("【遥控响应】消息中的data为空！过滤掉！ rspInfo=%+v", rspInfo)
+		return
+	}
+
+	/*将结果存放到内存库中,以便随时获取*/
+	tmpControlResultList := make([]model.TmpControlResult, 0)
+	for _, ctrlRspData := range rspInfo.Data {
+		// TODO: 这里将二次设备转一次设备（简化版：取mrid冒号前部分作为deviceId）
+		deviceId := ""
+		if idx := strings.Index(ctrlRspData.MRID, ":"); idx > 0 {
+			deviceId = ctrlRspData.MRID[:idx]
+		} else {
+			deviceId = ctrlRspData.MRID
+		}
+
+		// 保存临时控制结果到Redis
+		tmpResultKey := fmt.Sprintf("%s:%s:%s", config.RedisKeyTmpControlResult, rspInfo.UUID, ctrlRspData.MRID)
+		tmpResult := model.TmpControlResult{
+			UUID:     rspInfo.UUID,
+			Mrid:     ctrlRspData.MRID,
+			DeviceId: deviceId,
+			Result:   ctrlRspData.Result,
+			Reason:   ctrlRspData.Reason,
+			FaultId:  rspInfo.FaultId,
+			Type:     ctrlRspData.Type,
+		}
+		if err := bt.RedisUtil.SetObject(tmpResultKey, tmpResult); err != nil {
+			log.Printf("保存临时控制结果到Redis失败: %v", err)
+		}
+
+		tmpControlResultList = append(tmpControlResultList, tmpResult)
+	}
+
+	/*发送遥控响应到WEB界面*/
+	if len(tmpControlResultList) > 0 {
+		resultData := model.ResultData{
+			Code:    200,
+			Msg:     "",
+			Data:    tmpControlResultList,
+			Success: true,
+		}
+		resultMsg, err := json.Marshal(resultData)
+		if err != nil {
+			log.Printf("序列化响应结果失败: %v", err)
+			return
+		}
+		topic := "/UIOT/Yk/Response/" + rspInfo.UUID
+		if err := bt.MQTTProducer.Publish(topic, string(resultMsg)); err != nil {
+			log.Printf("推送遥控响应到前端失败: %v", err)
+		} else {
+			log.Printf("\n\n======> 推送前端 ”遥控“ 消息:%s", string(resultMsg))
+		}
+	}
+}
+
+// handlePWCallRspInfo 处理配网总召响应并推送给前端
+// 参照 Java PWCallMQConsumer.handleMsg 实现
+func (bt *BaseTask) handlePWCallRspInfo(rspInfo *model.PWCallRspInfo) {
+	if rspInfo == nil {
+		log.Printf("【配网总召响应】rspInfo 为空，过滤掉！")
+		return
+	}
+
+	if rspInfo.Data.DeviceId == "" {
+		log.Printf("【配网总召响应】消息中的data为空！过滤掉！ rspInfo=%+v", rspInfo)
+		return
+	}
+
+	/*将结果存放到内存库中,以便随时获取*/
+	tmpResult := model.TmpPWResult{
+		UUID:     rspInfo.UUID,
+		DeviceId: rspInfo.Data.DeviceId,
+		Result:   rspInfo.Data.Result,
+		Reason:   rspInfo.Data.Reason,
+		Time:     rspInfo.Time,
+		Paras:    rspInfo.Data.PWBaseData.Paras,
+	}
+	tmpResultKey := fmt.Sprintf("%s:%s:%s", config.RedisKeyTmpPWResult, rspInfo.UUID, rspInfo.Data.DeviceId)
+	if err := bt.RedisUtil.SetObject(tmpResultKey, tmpResult); err != nil {
+		log.Printf("保存临时配网结果到Redis失败: %v", err)
+	}
+
+	/*发送配网总召响应到WEB界面*/
+	var resultData model.ResultData
+	if config.YKRspResultSuccess == rspInfo.Result {
+		resultData = model.ResultData{
+			Code:    200,
+			Msg:     "",
+			Data:    rspInfo,
+			Success: true,
+		}
+	} else {
+		resultData = model.ResultData{
+			Code:    500,
+			Msg:     rspInfo.Reason,
+			Data:    rspInfo,
+			Success: false,
+		}
+	}
+	resultMsg, err := json.Marshal(resultData)
+	if err != nil {
+		log.Printf("序列化配网总召响应结果失败: %v", err)
+		return
+	}
+	topic := "/UIOT/PWCall/Response/" + rspInfo.UUID
+	if err := bt.MQTTProducer.Publish(topic, string(resultMsg)); err != nil {
+		log.Printf("推送配网总召响应到前端失败: %v", err)
+	} else {
+		log.Printf("\n\n======> 推送前端 ”配网总召“ 消息:%s", string(resultMsg))
+	}
+}
+
+// handlePWParamRspInfo 处理配网参数响应并推送给前端
+// 参照 Java PWParamMQConsumer.handleMsg 实现
+func (bt *BaseTask) handlePWParamRspInfo(rspInfo *model.PWParamRspInfo) {
+	if rspInfo == nil {
+		log.Printf("【配网参数响应】rspInfo 为空，过滤掉！")
+		return
+	}
+
+	if rspInfo.Data.DeviceId == "" {
+		log.Printf("【配网参数响应】消息中的data为空！过滤掉！ rspInfo=%+v", rspInfo)
+		return
+	}
+
+	/*将结果存放到内存库中,以便随时获取*/
+	tmpResult := model.TmpPWResult{
+		UUID:     rspInfo.UUID,
+		DeviceId: rspInfo.Data.DeviceId,
+		Result:   rspInfo.Data.Result,
+		Reason:   rspInfo.Data.Reason,
+		Time:     rspInfo.Time,
+		Paras:    rspInfo.Data.PWBaseData.Paras,
+	}
+	tmpResultKey := fmt.Sprintf("%s:%s:%s", config.RedisKeyTmpPWResult, rspInfo.UUID, rspInfo.Data.DeviceId)
+	if err := bt.RedisUtil.SetObject(tmpResultKey, tmpResult); err != nil {
+		log.Printf("保存临时配网参数结果到Redis失败: %v", err)
+	}
+
+	/*发送配网参数相关响应到WEB界面*/
+	var resultData model.ResultData
+	if config.YKRspResultSuccess == rspInfo.Result {
+		resultData = model.ResultData{
+			Code:    200,
+			Msg:     "",
+			Data:    rspInfo,
+			Success: true,
+		}
+	} else {
+		resultData = model.ResultData{
+			Code:    500,
+			Msg:     rspInfo.Reason,
+			Data:    rspInfo,
+			Success: false,
+		}
+	}
+	resultMsg, err := json.Marshal(resultData)
+	if err != nil {
+		log.Printf("序列化配网参数响应结果失败: %v", err)
+		return
+	}
+	// MQTT 推送给前端（参照 Java mqttGateWay.sendToMqtt("/UIOT/Yt/Response/" + rspInfo.getUuid(), resultMsg)）
+	topic := "/UIOT/Yt/Response/" + rspInfo.UUID
+	if err := bt.MQTTProducer.Publish(topic, string(resultMsg)); err != nil {
+		log.Printf("推送配网参数响应到前端失败: %v", err)
+	} else {
+		log.Printf("\n\n======> 推送前端 ”配网参数“ 消息:%s", string(resultMsg))
+	}
 }
 
 // SendToJoinctrl 通过MQ将联动信息发送给联动服务
@@ -474,26 +686,6 @@ func (bt *BaseTask) SendToJoinctrl(ykCfg *model.TScadaYk) {
 		log.Printf("联动信息发送失败！原因：taskInfo is nil!")
 		return
 	}
-}
-
-// SendMqttToAuditRequest 通过MQTT将遥控请求信息发送给前端
-func (bt *BaseTask) SendMqttToAuditRequest(ykCfg interface{}) {
-	// 通过MQTT将遥控请求信息发送给前端
-	jsonData, err := json.Marshal(ykCfg)
-	if err != nil {
-		log.Printf("Error marshalling ykCfg to JSON: %v", err)
-		return
-	}
-
-	// 发送消息到MQTT主题
-	topic := "/UIOT/DTPW/RemoteRequest"
-	err = bt.MQTTProducer.Publish(topic, string(jsonData))
-	if err != nil {
-		log.Printf("Error sending MQTT message: %v", err)
-		return
-	}
-
-	log.Printf("Successfully sent MQTT audit request for ykCfg: %+v", ykCfg)
 }
 
 // CheckTagRights 检查是否挂牌且牌禁止控制操作

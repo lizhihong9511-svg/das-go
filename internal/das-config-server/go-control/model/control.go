@@ -34,11 +34,14 @@ type CtrlReqData struct {
 
 // RspInfo 响应信息
 type RspInfo struct {
-	Result int    `json:"result"`
-	Reason string `json:"reason"`
-	Code   string `json:"code,omitempty"`
-	Time   int64  `json:"time,omitempty"`
-	UUID   string `json:"uuid,omitempty"`
+	Result   int    `json:"result"`
+	Reason   string `json:"reason"`
+	Code     string `json:"code,omitempty"`
+	Time     int64  `json:"time,omitempty"`
+	UUID     string `json:"uuid,omitempty"`
+	Operator string `json:"operator,omitempty"`
+	Token    string `json:"token,omitempty"`
+	FaultId  string `json:"faultId,omitempty"`
 }
 
 // CtrlRspInfo 遥控响应信息
@@ -53,6 +56,7 @@ type CtrlRspData struct {
 	Reason string `json:"reason"`
 	Extend string `json:"extend,omitempty"`
 	MRID   string `json:"mrid"`
+	Type   int    `json:"type"`
 }
 
 // AcqCtrlReqInfo 采集遥控请求信息
@@ -601,26 +605,32 @@ type PWParamReqData struct {
 
 // PWCallRspInfo 总召响应信息
 type PWCallRspInfo struct {
-	Code string        `json:"code"`
+	RspInfo
 	Data PWCallRspData `json:"data"`
 }
 
 // PWCallRspData 总召响应数据
 type PWCallRspData struct {
 	PWBaseData
+	Paras  map[string]string `json:"paras"`
+	Result int               `json:"result"`
+	Reason string            `json:"reason"`
 }
 
 // PWParamRspInfo 参数响应信息
 type PWParamRspInfo struct {
-	Code string         `json:"code"`
+	RspInfo
 	Data PWParamRspData `json:"data"`
 }
 
 // PWParamRspData 参数响应数据
 type PWParamRspData struct {
 	PWBaseData
-	Area       string `json:"area"`
-	IsActivate int    `json:"isActivate"`
+	Area       string            `json:"area"`
+	IsActivate int               `json:"isActivate"`
+	Paras      map[string]string `json:"paras"`
+	Result     int               `json:"result"`
+	Reason     string            `json:"reason"`
 }
 
 // AcqPWCallReqInfo 采集总召请求信息
@@ -629,6 +639,23 @@ type AcqPWCallReqInfo struct {
 	Time   int64            `json:"time"`
 	TaskID string           `json:"taskId"`
 	Data   AcqPWCallReqData `json:"data"`
+}
+
+// BaseData 基础数据（与Java端BaseData对齐）
+type BaseData struct {
+	MRID          string  `json:"mrid"`
+	Value         float64 `json:"value"`
+	Type          int     `json:"type"`
+	Name          string  `json:"name"`
+	EquipmentMRID string  `json:"equipmentMrid"`
+	Extend        string  `json:"extend"`
+}
+
+// BaseDataWithResult 带结果的基础数据（与Java端BaseDataWithResult对齐）
+type BaseDataWithResult struct {
+	BaseData
+	Result int    `json:"result"`
+	Reason string `json:"reason"`
 }
 
 // AcqPWCallReqData 采集总召请求数据
@@ -699,4 +726,44 @@ type AcqPWParamRspData struct {
 	Result     int               `json:"result"`
 	Reason     string            `json:"reason"`
 	Paras      map[string]string `json:"paras"`
+}
+
+// PwCmdResult 配网命令结果
+// 对应Java的 TmpPWResult（UUID、MRID为查询时填充的字段）
+type PwCmdResult struct {
+	UUID   string            `json:"uuid"`
+	MRID   string            `json:"mrid"`
+	Result int               `json:"result"`
+	Time   int64             `json:"time"`
+	Reason string            `json:"reason"`
+	Paras  map[string]string `json:"paras"`
+}
+
+// TmpControlResult 控制临时结果（与Java端保持一致）
+type TmpControlResult struct {
+	UUID     string `json:"uuid"`
+	Mrid     string `json:"mrid"`
+	DeviceId string `json:"deviceId"`
+	Result   int    `json:"result"`
+	Reason   string `json:"reason"`
+	FaultId  string `json:"faultId"`
+	Type     int    `json:"type"`
+}
+
+// ResultData 通用响应包装结构（与Java端保持一致）
+type ResultData struct {
+	Code    int         `json:"code"`
+	Msg     string      `json:"msg"`
+	Data    interface{} `json:"data"`
+	Success bool        `json:"success"`
+}
+
+// TmpPWResult 临时配网结果（与Java端保持一致）
+type TmpPWResult struct {
+	UUID     string            `json:"uuid"`
+	DeviceId string            `json:"deviceId"`
+	Result   int               `json:"result"`
+	Reason   string            `json:"reason"`
+	Time     int64             `json:"time"`
+	Paras    map[string]string `json:"paras"`
 }

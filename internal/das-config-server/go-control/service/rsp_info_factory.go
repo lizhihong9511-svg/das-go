@@ -1,6 +1,10 @@
 package service
 
 import (
+	"log"
+	"time"
+
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 )
 
@@ -33,12 +37,172 @@ func (f *RspInfoFactory) CreateCtrlRspInfo(reqInfo *model.CtrlReqInfo, resultRea
 	return rspInfo
 }
 
+// CreateRspInfo 根据任务信息生成遥控响应信息
+// 参照 Java RspInfoFactory.create(YKTaskInfo taskInfo, int result, String reason)
+func (f *RspInfoFactory) CreateRspInfo(taskInfo *model.YKTaskInfo, result int, reason string) interface{} {
+	if taskInfo == nil {
+		log.Println("CreateRspInfo failed: taskInfo is nil")
+		return nil
+	}
+
+	var rspInfo interface{}
+	switch taskInfo.YKType {
+	case model.Cancel, model.Select, model.Execute, model.Directctrl:
+		rspInfo = f.createCtrlRspInfo(taskInfo, result, reason)
+	case model.PWCallYx:
+		rspInfo = f.createPWCallRspInfo(taskInfo, result, reason, config.YkCodePwCallYxRsp, "总召遥信")
+	case model.PWCallYc:
+		rspInfo = f.createPWCallRspInfo(taskInfo, result, reason, config.YkCodePwCallYcRsp, "总召遥测")
+	case model.PWParamGet, model.PWParamSet, model.PWParamActivate, model.PWParamCancel:
+		rspInfo = f.createPWParamRspInfo(taskInfo, result, reason)
+	default:
+		log.Printf("CreateRspInfo failed: wrong ykType '%s'", taskInfo.YKType.String())
+		return nil
+	}
+
+	if rspInfo != nil {
+		f.fillRspInfoCommonFields(rspInfo, taskInfo)
+	}
+	return rspInfo
+}
+
+// createCtrlRspInfo 创建遥控响应信息（取消/预置/执行/直控）
+func (f *RspInfoFactory) createCtrlRspInfo(taskInfo *model.YKTaskInfo, result int, reason string) *model.CtrlRspInfo {
+	code := config.YkCodeYkRsp
+	if taskInfo.Code == config.YkCodeYtReq {
+		code = config.YkCodeYtRsp
+	}
+	rspInfo := &model.CtrlRspInfo{
+		RspInfo: model.RspInfo{Code: code},
+	}
+	rspInfo.Data = append(rspInfo.Data, f.toControlRspData(taskInfo.YKData, result, reason))
+	return rspInfo
+}
+
+// createPWCallRspInfo 创建配网总召响应信息
+func (f *RspInfoFactory) createPWCallRspInfo(taskInfo *model.YKTaskInfo, result int, reason string, code string, oper string) *model.PWCallRspInfo {
+	rspInfo := &model.PWCallRspInfo{
+		RspInfo: model.RspInfo{Code: code},
+	}
+	callRspData := model.PWCallRspData{Paras: make(map[string]string)}
+	if taskInfo.PwBaseData != nil {
+		switch pwData := taskInfo.PwBaseData.(type) {
+		case model.PWCallReqData:
+			callRspData.PWBaseData = pwData.PWBaseData
+		case *model.PWCallReqData:
+			callRspData.PWBaseData = pwData.PWBaseData
+		case model.PWBaseData:
+			callRspData.PWBaseData = pwData
+		case *model.PWBaseData:
+			callRspData.PWBaseData = *pwData
+		}
+	}
+	callRspData.Result = result
+	if result == config.YKRspResultSuccess {
+		callRspData.Reason = oper + "-成功"
+	} else {
+		callRspData.Reason = reason
+	}
+	rspInfo.Data = callRspData
+	return rspInfo
+}
+
+// createPWParamRspInfo 创建配网参数响应信息
+func (f *RspInfoFactory) createPWParamRspInfo(taskInfo *model.YKTaskInfo, result int, reason string) *model.PWParamRspInfo {
+	var code, oper string
+	switch taskInfo.YKType {
+	case model.PWParamGet:
+		code = config.YkCodePwParamGetRsp
+		oper = "参数查询"
+	case model.PWParamSet:
+		code = config.YkCodePwParamSetRsp
+		oper = "参数设置"
+	case model.PWParamActivate:
+		code = config.YkCodePwParamActivateRsp
+		oper = "参数激活"
+	case model.PWParamCancel:
+		code = config.YkCodePwParamCancelRsp
+		oper = "取消参数设置"
+	}
+	rspInfo := &model.PWParamRspInfo{
+		RspInfo: model.RspInfo{Code: code},
+	}
+	paramRspData := model.PWParamRspData{Paras: make(map[string]string), Area: "0"}
+	if taskInfo.PwBaseData != nil {
+		switch pwData := taskInfo.PwBaseData.(type) {
+		case model.PWParamReqData:
+			paramRspData.PWBaseData = pwData.PWBaseData
+		case *model.PWParamReqData:
+			paramRspData.PWBaseData = pwData.PWBaseData
+		case model.PWBaseData:
+			paramRspData.PWBaseData = pwData
+		case *model.PWBaseData:
+			paramRspData.PWBaseData = *pwData
+		}
+	}
+	paramRspData.Result = result
+	if result == config.YKRspResultSuccess {
+		paramRspData.Reason = oper + "-成功"
+	} else {
+		paramRspData.Reason = reason
+	}
+	rspInfo.Data = paramRspData
+	return rspInfo
+}
+
+// ctrlReqDataToBaseDataWithResult 将 CtrlReqData 转换为 BaseDataWithResult
+func (f *RspInfoFactory) ctrlReqDataToBaseDataWithResult(reqData model.CtrlReqData, result int, reason string) model.BaseDataWithResult {
+	return f.baseDataToBaseDataWithResult(model.BaseData{
+		MRID:          reqData.MRID,
+		Value:         reqData.Value,
+		Type:          reqData.Type,
+		Name:          reqData.Name,
+		EquipmentMRID: reqData.EquipmentMRID,
+		Extend:        reqData.Extend,
+	}, result, reason)
+}
+
+// baseDataToBaseDataWithResult 将 BaseData 转换为 BaseDataWithResult
+func (f *RspInfoFactory) baseDataToBaseDataWithResult(baseData model.BaseData, result int, reason string) model.BaseDataWithResult {
+	bdwr := model.BaseDataWithResult{BaseData: baseData, Result: result}
+	if result == config.YKRspResultSuccess {
+		bdwr.Reason = "成功"
+	} else {
+		bdwr.Reason = reason
+	}
+	return bdwr
+}
+
+// fillRspInfoCommonFields 填充响应信息公共字段
+// 参照 Java: BeanUtil.copyProperties(taskInfo, rspInfo) + setTime + setResult(Success) + setReason("")
+func (f *RspInfoFactory) fillRspInfoCommonFields(rspInfo interface{}, taskInfo *model.YKTaskInfo) {
+	now := time.Now().UnixMilli()
+	fill := func(r *model.RspInfo) {
+		r.Operator = taskInfo.Operator
+		r.UUID = taskInfo.UUID
+		r.Token = taskInfo.Token
+		r.FaultId = ""
+		r.Time = now
+		r.Result = config.YKRspResultSuccess
+		r.Reason = ""
+	}
+	switch r := rspInfo.(type) {
+	case *model.CtrlRspInfo:
+		fill(&r.RspInfo)
+	case *model.PWCallRspInfo:
+		fill(&r.RspInfo)
+	case *model.PWParamRspInfo:
+		fill(&r.RspInfo)
+	}
+}
+
 // toControlRspData 将遥控请求数据转换成响应数据
 func (f *RspInfoFactory) toControlRspData(reqData model.CtrlReqData, result int, reason string) model.CtrlRspData {
 	rspData := model.CtrlRspData{
 		MRID:   reqData.MRID,
 		Result: result,
 		Extend: reqData.Extend,
+		Type:   reqData.Type,
 	}
 
 	// 根据结果设置响应原因

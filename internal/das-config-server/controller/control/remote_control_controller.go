@@ -93,6 +93,7 @@ func InstallRemoteControlRouter(router *gin.Engine) {
 	g.POST("/sendPWCallCmd", ctrl.sendPWCallCmd)
 	g.POST("/sendPWParamCmd", ctrl.sendPWParamCmd)
 	g.GET("/getPWCmdResult", ctrl.getPWCmdResult)
+	g.GET("/getYkCmdResult", ctrl.getYkCmdResult)
 }
 
 // sendYkCmd 发送遥控请求
@@ -133,10 +134,8 @@ func (ctrl *RemoteControlController) sendYkCmd(c *gin.Context) {
 	}
 
 	ctrl.MQMsgHandler.HandleMsg(config.MQTagTypeControl, string(reqJson))
-	response.OkWithData(c, gin.H{
-		"message": "遥控请求已接收",
-		"uuid":    req.UUID,
-	})
+	response.WriteYfkResponse(c, nil, "发送遥控请求命令成功！")
+
 }
 
 // sendPwYkCmd 发送配网遥控请求命令
@@ -240,10 +239,7 @@ func (ctrl *RemoteControlController) sendPwYkCmd(c *gin.Context) {
 	}
 
 	ctrl.MQMsgHandler.HandleMsg(config.MQTagTypeControl, string(reqJson))
-	response.OkWithData(c, gin.H{
-		"message": "配网遥控请求已接收",
-		"uuid":    req.UUID,
-	})
+	response.WriteYfkResponse(c, nil, "发送配网遥控请求命令成功！")
 }
 
 // sendPWCallCmd 发送配网总召请求命令
@@ -307,10 +303,7 @@ func (ctrl *RemoteControlController) sendPWCallCmd(c *gin.Context) {
 
 	// 处理消息
 	ctrl.MQMsgHandler.HandleMsg(config.MQTagTypePwcall, string(reqJson))
-	response.OkWithData(c, gin.H{
-		"message": fmt.Sprintf("发送【配网%s】请求命令成功！", operDesc),
-		"uuid":    req.UUID,
-	})
+	response.WriteYfkResponse(c, nil, fmt.Sprintf("发送【配网%s】请求命令成功！", operDesc))
 }
 
 // sendPWParamCmd 发送配网参数相关请求命令
@@ -380,20 +373,7 @@ func (ctrl *RemoteControlController) sendPWParamCmd(c *gin.Context) {
 
 	// 处理消息
 	ctrl.MQMsgHandler.HandleMsg(config.MQTagTypePwparam, string(reqJson))
-	response.OkWithData(c, gin.H{
-		"message": fmt.Sprintf("发送【配网%s】请求命令成功！", operDesc),
-		"uuid":    req.UUID,
-	})
-}
-
-// pwCmdResult 配网命令结果
-// 对应Java的 TmpPWResult（UUID、MRID为查询时填充的字段）
-type pwCmdResult struct {
-	UUID   string `json:"uuid"`
-	MRID   string `json:"mrid"`
-	Result int    `json:"result"`
-	Time   int64  `json:"time"`
-	Reason string `json:"reason"`
+	response.WriteYfkResponse(c, nil, fmt.Sprintf("发送【配网%s】请求命令成功！", operDesc))
 }
 
 // getPWCmdResult 获取配网相关请求命令结果
@@ -425,17 +405,18 @@ func (ctrl *RemoteControlController) getPWCmdResult(c *gin.Context) {
 	}
 
 	mridArr := strings.Split(mrids, ",")
-	resultList := make([]pwCmdResult, 0, len(mridArr))
+	resultList := make([]model.PwCmdResult, 0, len(mridArr))
 
 	for _, mrid := range mridArr {
 		if mrid == "" {
 			continue
 		}
 
-		result := pwCmdResult{
+		result := model.PwCmdResult{
 			UUID:   uuid,
 			MRID:   mrid,
 			Result: 0,
+			Paras:  nil,
 			Reason: "未找到遥控结果,请确认是否发起过遥控操作！",
 		}
 
@@ -451,10 +432,63 @@ func (ctrl *RemoteControlController) getPWCmdResult(c *gin.Context) {
 		resultList = append(resultList, result)
 	}
 
-	// 自定义返回，message为空字符串（与Java保持一致）
-	response.OkWithData(c, gin.H{
-		"message": fmt.Sprintf("查询请求命令成功！"),
-		"uuid":    uuid,
-		"data":    resultList,
-	})
+	response.WriteYfkResponse(c, nil, resultList)
+
+}
+
+// getYkCmdResult 获取遥控请求命令结果
+// @Summary 获取遥控请求命令结果
+// @Description 获取遥控（控分/控合）请求命令结果
+// @Tags 遥控控制
+// @Accept json
+// @Produce json
+// @Param uuid query string true "客户端请求UUID唯一编号"
+// @Param mrids query string true "遥控点Mrid列表(用逗号分割)"
+// @Success 200 {object} response.ApiResult{data=[]model.TmpControlResult} "查询成功"
+// @Router /config/gxjc/control/getYkCmdResult [get]
+func (ctrl *RemoteControlController) getYkCmdResult(c *gin.Context) {
+	uuid := c.Query("uuid")
+	mrids := c.Query("mrids")
+
+	if uuid == "" {
+		response.FailWithMessage(c, 400, "传入的【客户端请求UUID唯一编号】不能为空")
+		return
+	}
+	if mrids == "" {
+		response.FailWithMessage(c, 400, "传入的【遥控点Mrid列表】不能为空")
+		return
+	}
+
+	if ctrl.redisClient == nil {
+		response.FailWithMessage(c, 500, "Redis客户端未初始化")
+		return
+	}
+
+	mridArr := strings.Split(mrids, ",")
+	resultList := make([]model.TmpControlResult, 0, len(mridArr))
+
+	for _, mrid := range mridArr {
+		if mrid == "" {
+			continue
+		}
+
+		result := model.TmpControlResult{
+			UUID:   uuid,
+			Mrid:   mrid,
+			Result: 0,
+			Reason: "未找到遥控结果,请确认是否发起过遥控操作！",
+		}
+
+		key := fmt.Sprintf("%s:%s:%s", config.RedisKeyTmpControlResult, uuid, mrid)
+		err := ctrl.redisClient.GetObject(key, &result)
+		if err != nil {
+			log.Printf("获取遥控结果失败! 原因：从内存库获取遥控结果失败！key=%s, err=%v", key, err)
+			response.FailWithMessage(c, 500, "获取遥控结果失败! 原因：从内存库获取遥控结果失败！")
+			return
+		}
+
+		resultList = append(resultList, result)
+	}
+
+	response.WriteYfkResponse(c, nil, resultList)
 }

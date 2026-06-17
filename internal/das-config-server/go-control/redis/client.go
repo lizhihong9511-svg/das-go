@@ -592,3 +592,8 @@ func (c *Client) DelKeys(keys []string) error {
 func (c *Client) Del(key string) error {
 	return c.rdb.Del(ctx, key).Err()
 }
+
+// Expire 设置键的过期时间
+func (c *Client) Expire(key string, seconds int) error {
+	return c.rdb.Expire(ctx, key, time.Duration(seconds)*time.Second).Err()
+}
