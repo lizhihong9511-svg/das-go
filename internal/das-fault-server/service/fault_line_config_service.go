@@ -27,22 +27,13 @@ import (
 // FaultLineConfigService 故障处理功能配置（线路）服务接口
 type FaultLineConfigService interface {
 	SaveLineCfg(ctx context.Context, dto *api.FaultConfigDTO) error
-	QueryPage(ctx context.Context, dto *api.FaultConfigPageDTO, regionID, tenantID, tokenID string) (*PageResult[*api.FaultConfigVO], error)
+	QueryPage(ctx context.Context, dto *api.FaultConfigPageDTO, regionID, tenantID, tokenID string) ([]*api.FaultConfigVO, int, error)
 	GetByKey(ctx context.Context, id string) (*api.FaultConfigVO, error)
 	GetByFeedID(ctx context.Context, feedIDs []string) ([]string, error)
 	UpdateLineCfg(ctx context.Context, dto *api.FaultConfigDTO) error
 	DelLineCfg(ctx context.Context, configID string) error
 	GetLineCfg(ctx context.Context, dto *api.FaultConfigParamDTO) (*api.FaultConfigVO, error)
 	GetLineTree(ctx context.Context, tenantID, regionID, tokenID string) ([]*api.DataTreeNode, error)
-}
-
-// PageResult 通用分页结果
-type PageResult[T any] struct {
-	List      []T   `json:"rows"`
-	Total     int64 `json:"total"`
-	Page      int64 `json:"pageIndex"`
-	PageSize  int64 `json:"pageSize"`
-	PageCount int64 `json:"pageCount"`
 }
 
 type faultLineConfigService struct {
@@ -122,7 +113,7 @@ func (s *faultLineConfigService) SaveLineCfg(ctx context.Context, dto *api.Fault
 }
 
 // QueryPage 分页获取馈线自动化线路配置列表
-func (s *faultLineConfigService) QueryPage(ctx context.Context, dto *api.FaultConfigPageDTO, regionID, tenantID, tokenID string) (*PageResult[*api.FaultConfigVO], error) {
+func (s *faultLineConfigService) QueryPage(ctx context.Context, dto *api.FaultConfigPageDTO, regionID, tenantID, tokenID string) ([]*api.FaultConfigVO, int, error) {
 	conds := make([]func(*gorm.DB) *gorm.DB, 0)
 	if dto.ExecuteMethodEnum != "" {
 		conds = append(conds, func(db *gorm.DB) *gorm.DB {
@@ -152,7 +143,7 @@ func (s *faultLineConfigService) QueryPage(ctx context.Context, dto *api.FaultCo
 
 	list, total, err := s.faultConfigRepo.Page(ctx, dto.PageIndex, dto.PageSize, conds...)
 	if err != nil {
-		return nil, fmt.Errorf("分页查询配置失败: %w", err)
+		return nil, 0, fmt.Errorf("分页查询配置失败: %w", err)
 	}
 
 	voList := make([]*api.FaultConfigVO, 0, len(list))
@@ -160,23 +151,7 @@ func (s *faultLineConfigService) QueryPage(ctx context.Context, dto *api.FaultCo
 		voList = append(voList, s.toVO(cfg))
 	}
 
-	// 计算总页数 PageCount
-	var pageCount int64
-	pageSize := int64(dto.PageSize)
-	if pageSize <= 0 {
-		pageCount = 0
-	} else {
-		// 向上取整：(总数 + 每页条数 - 1) / 每页条数
-		pageCount = (total + pageSize - 1) / pageSize
-	}
-
-	return &PageResult[*api.FaultConfigVO]{
-		List:      voList,
-		Total:     total,
-		Page:      int64(dto.PageIndex),
-		PageSize:  pageSize,
-		PageCount: pageCount,
-	}, nil
+	return voList, int(total), nil
 }
 
 // GetByKey 根据主键id获取配置

@@ -40,7 +40,7 @@ func InstallFaultRecoveryRecordRouter(router *gin.Engine) {
 // @Accept      json
 // @Produce     json
 // @Param       body body api.FaultRecoveryRecordPageReqDTO true "分页查询参数"
-// @Success     200 {object} core.Response{data=service.PageResult[api.FaultRecoveryRecordDTO]}
+// @Success     200 {object} core.Response{data=[]api.FaultRecoveryRecordDTO,meta=v1.ListMeta} "查询成功"
 // @Router      /faultRecoveryRecord/queryFaultRecoveryRecordPage [post]
 func (c *FaultRecoveryRecordController) queryFaultRecoveryRecordPage(ctx *gin.Context) {
 	var req api.FaultRecoveryRecordPageReqDTO
@@ -48,13 +48,13 @@ func (c *FaultRecoveryRecordController) queryFaultRecoveryRecordPage(ctx *gin.Co
 		response.WriteDasResponse(ctx, err, nil)
 		return
 	}
-	// TODO: 从上下文中获取 region（当前先传空字符串）
-	result, err := c.faultRecoveryRecordService.QueryFaultRecoveryRecordPage(ctx, &req, "")
+	region := ctx.GetHeader("region")
+	result, total, err := c.faultRecoveryRecordService.QueryFaultRecoveryRecordPage(ctx, &req, region)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
 	}
-	response.WriteDasResponse(ctx, nil, result)
+	response.WriteDasResponse(ctx, nil, response.WrapDasResponsePage(result, req.PageIndex, req.PageSize, total))
 }
 
 // queryExecutingRecoveryRecordList 查询执行中的自愈记录
@@ -66,8 +66,8 @@ func (c *FaultRecoveryRecordController) queryFaultRecoveryRecordPage(ctx *gin.Co
 // @Success     200 {object} core.Response{data=[]api.FaultRecoveryRecordDTO}
 // @Router      /faultRecoveryRecord/queryExecutingRecoveryRecordList [get]
 func (c *FaultRecoveryRecordController) queryExecutingRecoveryRecordList(ctx *gin.Context) {
-	// TODO: 从上下文中获取 region（当前先传空字符串）
-	result, err := c.faultRecoveryRecordService.QueryExecutingRecoveryRecordList(ctx, "")
+	region := ctx.GetHeader("region")
+	result, err := c.faultRecoveryRecordService.QueryExecutingRecoveryRecordList(ctx, region)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

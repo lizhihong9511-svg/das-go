@@ -20,6 +20,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
@@ -28,7 +29,7 @@ import (
 
 // FaultRecoveryRecordService 故障自愈记录服务接口
 type FaultRecoveryRecordService interface {
-	QueryFaultRecoveryRecordPage(ctx context.Context, dto *api.FaultRecoveryRecordPageReqDTO, region string) (*PageResult[*api.FaultRecoveryRecordDTO], error)
+	QueryFaultRecoveryRecordPage(ctx context.Context, dto *api.FaultRecoveryRecordPageReqDTO, region string) ([]*api.FaultRecoveryRecordDTO, int, error)
 	QueryExecutingRecoveryRecordList(ctx context.Context, region string) ([]*api.FaultRecoveryRecordDTO, error)
 	CreateFaultRecoveryRecord(ctx context.Context, graphId, tripEquipId string,
 		faultInfoDTO *api.FaultInfoDTO, protectInfoDevIDs []string, faultType enums.FaultRecoveryTypeEnum) error
@@ -57,12 +58,12 @@ func (s *faultRecoveryRecordService) QueryFaultRecoveryRecordPage(
 	ctx context.Context,
 	dto *api.FaultRecoveryRecordPageReqDTO,
 	region string,
-) (*PageResult[*api.FaultRecoveryRecordDTO], error) {
+) ([]*api.FaultRecoveryRecordDTO, int, error) {
 	conds := buildFaultRecoveryRecordQueryConds(dto, region)
 
 	list, total, err := s.faultRecoveryRecordRepo.Page(ctx, dto.PageIndex, dto.PageSize, conds...)
 	if err != nil {
-		return nil, fmt.Errorf("分页查询故障自愈记录失败: %w", err)
+		return nil, 0, errors.Errorf("分页查询故障自愈记录失败: %w", err)
 	}
 
 	dtoList := make([]*api.FaultRecoveryRecordDTO, 0, len(list))
@@ -70,12 +71,7 @@ func (s *faultRecoveryRecordService) QueryFaultRecoveryRecordPage(
 		dtoList = append(dtoList, convertToFaultRecoveryRecordDTO(record))
 	}
 
-	return &PageResult[*api.FaultRecoveryRecordDTO]{
-		List:     dtoList,
-		Total:    total,
-		Page:     int64(dto.PageIndex),
-		PageSize: int64(dto.PageSize),
-	}, nil
+	return dtoList, int(total), nil
 }
 
 // QueryExecutingRecoveryRecordList 查询执行中的自愈记录

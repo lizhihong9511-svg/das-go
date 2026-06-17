@@ -67,7 +67,7 @@ func (c *FaultLineCfgController) saveLineCfg(ctx *gin.Context) {
 // @Accept      json
 // @Produce     json
 // @Param       body body api.FaultConfigPageDTO true "分页查询参数"
-// @Success     200 {object} core.Response{data=service.PageResult[api.FaultConfigVO]}
+// @Success     200 {object} core.Response{data=[]api.FaultConfigVO,meta=v1.ListMeta} "查询成功"
 // @Router      /faultLineCfg/queryPage [post]
 func (c *FaultLineCfgController) queryPage(ctx *gin.Context) {
 	var req api.FaultConfigPageDTO
@@ -79,12 +79,12 @@ func (c *FaultLineCfgController) queryPage(ctx *gin.Context) {
 	regionID := ctx.GetHeader("region")
 	tenantID := ctx.GetHeader("tenantId")
 	tokenID := ctx.GetHeader("tokenId")
-	result, err := c.faultLineConfigService.QueryPage(ctx, &req, regionID, tenantID, tokenID)
+	res, total, err := c.faultLineConfigService.QueryPage(ctx, &req, regionID, tenantID, tokenID)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
 	}
-	response.WriteDasResponse(ctx, nil, result)
+	response.WriteDasResponse(ctx, nil, response.WrapDasResponsePage(res, req.PageIndex, req.PageSize, total))
 }
 
 // getById 根据主键id获取配置
