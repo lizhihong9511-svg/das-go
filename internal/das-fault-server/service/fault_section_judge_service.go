@@ -629,7 +629,7 @@ func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string,
 	device, _ := s.faBasicFunction.GetDeviceInfo(context.Background(), strEndDevId)
 	ParentId := ""
 	if device != nil {
-		ParentId = device.ParentId
+		ParentId = device.ParentMrid
 	}
 
 	// 判断设备是否自动化,是否在线

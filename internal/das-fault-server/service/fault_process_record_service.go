@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/json"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/google/uuid"
@@ -72,12 +72,12 @@ func newFaultProcessRecordService(
 
 	redisDB0, err := utils.RedisDB("DB0")
 	if err != nil {
-		return nil, fmt.Errorf("init redis db0 failed: %w", err)
+		return nil, errors.Errorf("init redis db0 failed: %w", err)
 	}
 
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
-		return nil, fmt.Errorf("init redis db1 failed: %w", err)
+		return nil, errors.Errorf("init redis db1 failed: %w", err)
 	}
 	return &faultProcessRecordService{
 		faultRecoveryStepService:   faultRecoveryStepService,
@@ -112,7 +112,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	operations, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
 	if err != nil {
 		log.Error("查询操作票失败", zap.Error(err))
-		return nil, nil
+		return nil, errors.Errorf("查询操作票失败: %w", err)
 	}
 
 	redisClient := s.redisClientDB1
@@ -364,7 +364,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error) {
 	if strings.TrimSpace(faultId) == "" {
 		log.Error("faultId为空")
-		return nil, nil
+		return nil, errors.New("faultId为空")
 	}
 
 	redisClient := s.redisClientDB1

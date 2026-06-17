@@ -106,7 +106,7 @@ func (s *Service) FaultLineConfigService() FaultLineConfigService {
 func (s *Service) FeederAutomationService() FeederAutomationService {
 	return newFeederAutomationService(
 		s.topoClient.TopoAnalysisService(),
-		s.yfkHttpClient.EquipmentService(),
+		s.yfkHttpClient,
 	)
 }
 
@@ -134,7 +134,10 @@ func (s *Service) FaultAreaColorService() FaultAreaColorService {
 
 // FaBasicFunction 创建故障基础功能工具类实例
 func (s *Service) FaBasicFunction() *FaBasicFunction {
-	return NewFaBasicFunction(s.redisClient, nil, s.OperationService())
+	return NewFaBasicFunction(
+		s.OperationService(),
+		s.yfkHttpClient,
+	)
 }
 
 // FaultProcessService 创建故障处理过程服务

@@ -11,12 +11,17 @@ import (
 	"fmt"
 	"time"
 
+	dataqueryapi "git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
+	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	goredis "github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 )
 
 // ==================== 常量定义 ====================
@@ -66,64 +71,29 @@ type FaAreaOnlineVO struct {
 	Value string `json:"value"`
 }
 
-// DeviceInfo 设备信息（对应Java的DeviceInfo，用于IYfkAdapterService）
-type DeviceInfo struct {
-	Id       string `json:"id"`
-	Name     string `json:"name"`
-	ParentId string `json:"parentId"`
-}
-
-// YxPageVo 遥信分页VO（对应Java的YxPageVo）
-type YxPageVo struct {
-	Mrid string `json:"mrid"`
-	Type int    `json:"type"`
-}
-
-// YxChangeItem 遥信变化项（对应Java的YxChangeWrapper.Item）
-type YxChangeItem struct {
-	Mrid          string `json:"mrid"`
-	Type          int    `json:"type"`
-	Time          int64  `json:"time"`
-	EquipmentMrid string `json:"equipmentMrid"`
-}
-
-// ==================== IYfkAdapterService 局部接口 ====================
-// 注：以下接口方法在Go项目中暂无对应的HTTP封装，暂标记为TODO
-// 待后续yfk-client扩展后替换为真实调用
-
-type IFaYfkAdapterService interface {
-	// GetDeviceInfo 根据设备ID获取设备信息（含parentId）
-	// TODO: 当前项目中无对应HTTP接口，需后续对接
-	GetDeviceInfo(ctx context.Context, equipmentId string) (*DeviceInfo, error)
-
-	// SendYxPage 查询设备遥信分页列表
-	// TODO: 当前项目中无对应HTTP接口，需后续对接
-	SendYxPage(ctx context.Context, equipmentId string, page, rows int, yxType *int) ([]*YxPageVo, error)
-
-	// QueryYxDataListById 根据设备ID查询遥信变化数据列表
-	// TODO: 当前项目中无对应HTTP接口，需后续对接（原Java通过redisOperationSupport.queryYxDataListById实现）
-	QueryYxDataListById(ctx context.Context, equipmentId string) ([]*YxChangeItem, error)
-}
-
 // ==================== FaBasicFunction ====================
 
 // FaBasicFunction 故障基础功能工具类
 type FaBasicFunction struct {
-	redisClient      *goredis.Client
-	yfkAdapter       IFaYfkAdapterService
 	operationService OperationService
+	redisClientDB1   *goredis.Client
+	ykfHttpClient    httpclient.YfkHttpClient
 }
 
 // NewFaBasicFunction 创建故障基础功能工具类实例
-func NewFaBasicFunction(redisIns *redis.Redis, yfkAdapter IFaYfkAdapterService, operationService OperationService) *FaBasicFunction {
-	var cli *goredis.Client
-	if redisIns != nil {
-		cli = redisIns.Client
+func NewFaBasicFunction(operationService OperationService,
+	ykfHttpClient httpclient.YfkHttpClient,
+) *FaBasicFunction {
+	redisClientDB1, err := utils.RedisDB("DB1")
+	if err != nil {
+		log.Error("init redis db1 failed", zap.Error(err))
+		return nil
 	}
+
 	return &FaBasicFunction{
-		redisClient:      cli,
-		yfkAdapter:       yfkAdapter,
 		operationService: operationService,
+		redisClientDB1:   redisClientDB1,
+		ykfHttpClient:    ykfHttpClient,
 	}
 }
 
@@ -136,7 +106,7 @@ func (f *FaBasicFunction) GetMapBef(faultRecordId string) (map[string]string, er
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	rawMap, err := f.redisClient.HGetAll(ctx, key).Result()
+	rawMap, err := f.redisClientDB1.HGetAll(ctx, key).Result()
 	if err != nil {
 		log.Errorf("GetMapBef: 读取Redis失败, key=%s, err=%v", key, err)
 		return result, nil
@@ -158,7 +128,7 @@ func (f *FaBasicFunction) GetParentMap(faultRecordId string) (map[string]*grapha
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	rawMap, err := f.redisClient.HGetAll(ctx, key).Result()
+	rawMap, err := f.redisClientDB1.HGetAll(ctx, key).Result()
 	if err != nil {
 		log.Errorf("GetParentMap: 读取Redis失败, key=%s, err=%v", key, err)
 		return result, nil
@@ -186,7 +156,7 @@ func (f *FaBasicFunction) GetAllSwitchDTO(faultRecordId string) (map[string][]*g
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	rawMap, err := f.redisClient.HGetAll(ctx, key).Result()
+	rawMap, err := f.redisClientDB1.HGetAll(ctx, key).Result()
 	if err != nil {
 		log.Errorf("GetAllSwitchDTO: 读取Redis失败, key=%s, err=%v", key, err)
 		return result, nil
@@ -212,7 +182,7 @@ func (f *FaBasicFunction) GetLsColour() ([]*FaAreaOnlineVO, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	rawMap, err := f.redisClient.HGetAll(ctx, FA_AREA_ALLLSONLINE).Result()
+	rawMap, err := f.redisClientDB1.HGetAll(ctx, FA_AREA_ALLLSONLINE).Result()
 	if err != nil {
 		log.Errorf("GetLsColour: 读取Redis失败, key=%s, err=%v", FA_AREA_ALLLSONLINE, err)
 		return result, nil
@@ -232,27 +202,30 @@ func (f *FaBasicFunction) GetLsColour() ([]*FaAreaOnlineVO, error) {
 func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, error) {
 	result := make(map[string]int)
 
-	if f.yfkAdapter == nil {
-		log.Warnf("DevYxMap: yfkAdapter未初始化，跳过外部调用, equipmentId=%s", equipmentId)
+	if f.ykfHttpClient.EquipmentService() == nil {
+		log.Warnf("DevYxMap: equipmentService，跳过外部调用, equipmentId=%s", equipmentId)
 		return result, nil
 	}
 
-	ctx := context.Background()
-
 	// TODO: 获取设备信息，判断是否需要查询父设备遥信
-	device, err := f.yfkAdapter.GetDeviceInfo(ctx, equipmentId)
+	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
 	if err != nil {
 		log.Warnf("DevYxMap: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
 		return result, nil
 	}
 
 	queryId := equipmentId
-	if equipmentId != fcbId && device != nil && device.ParentId != "" {
-		queryId = device.ParentId
+	if equipmentId != fcbId && device != nil && device.ParentMrid != "" {
+		queryId = device.ParentMrid
+	}
+	var yxPageQueryDTO = dataqueryapi.YxPageQueryDTO{
+		Page:           1,
+		Rows:           100,
+		EquipmentMrids: queryId,
 	}
 
 	// TODO: 调用遥信分页查询（当前项目中无对应HTTP接口）
-	yxList, err := f.yfkAdapter.SendYxPage(ctx, queryId, 1, 100, nil)
+	yxList, err := f.ykfHttpClient.RealtimeDataQueryService().GetDtYxPage(yxPageQueryDTO)
 	if err != nil {
 		log.Warnf("DevYxMap: 查询遥信分页失败, queryId=%s, err=%v", queryId, err)
 		return result, nil
@@ -278,27 +251,27 @@ func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, e
 // GetFaPromrid 获取设备保护信号测点MRID（对应Java的getFaPromrid）
 // 返回保护类型最小的测点mrid（事故总优先排除后取最小）
 func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error) {
-	if f.yfkAdapter == nil {
+	if f.ykfHttpClient == nil {
 		log.Warnf("GetFaPromrid: yfkAdapter未初始化，跳过外部调用, equipmentId=%s", equipmentId)
 		return "", nil
 	}
+	redisClient := f.redisClientDB1
 
 	ctx := context.Background()
 
 	// TODO: 获取设备信息，判断是否需要查询父设备遥信
-	device, err := f.yfkAdapter.GetDeviceInfo(ctx, equipmentId)
+	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
 	if err != nil {
 		log.Warnf("GetFaPromrid: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
 		return "", nil
 	}
 
 	queryId := equipmentId
-	if equipmentId != fcbId && device != nil && device.ParentId != "" {
-		queryId = device.ParentId
+	if equipmentId != fcbId && device != nil && device.ParentMrid != "" {
+		queryId = device.ParentMrid
 	}
 
-	// TODO: 调用遥信变化数据查询（当前项目中无对应HTTP接口）
-	yxList, err := f.yfkAdapter.QueryYxDataListById(ctx, queryId)
+	yxList, err := queryYxDataListById(ctx, redisClient, queryId)
 	if err != nil {
 		log.Warnf("GetFaPromrid: 查询遥信数据失败, queryId=%s, err=%v", queryId, err)
 		return "", nil
@@ -349,7 +322,7 @@ func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error
 
 // SetFaultdevProRecord 记录故障设备保护信号到操作票（对应Java的setFaultdevProRecord）
 func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId string) error {
-	if f.yfkAdapter == nil {
+	if f.ykfHttpClient == nil {
 		log.Warnf("SetFaultdevProRecord: yfkAdapter未初始化，跳过, equipmentId=%s", equipmentId)
 		return nil
 	}
@@ -357,19 +330,20 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 	ctx := context.Background()
 
 	// TODO: 获取设备信息
-	device, err := f.yfkAdapter.GetDeviceInfo(ctx, equipmentId)
+	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
 	if err != nil {
 		log.Warnf("SetFaultdevProRecord: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
 		return nil
 	}
+	redisClient := f.redisClientDB1
 
 	queryId := equipmentId
-	if equipmentId != fcbId && device != nil && device.ParentId != "" {
-		queryId = device.ParentId
+	if equipmentId != fcbId && device != nil && device.ParentMrid != "" {
+		queryId = device.ParentMrid
 	}
 
 	// TODO: 查询遥信变化数据列表
-	yxList, err := f.yfkAdapter.QueryYxDataListById(ctx, queryId)
+	yxList, err := queryYxDataListById(ctx, redisClient, queryId)
 	if err != nil {
 		log.Warnf("SetFaultdevProRecord: 查询遥信数据失败, queryId=%s, err=%v", queryId, err)
 		return nil
@@ -380,7 +354,7 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 	// 写入操作票记录
 	for _, item := range yxList {
 		if item.Type != 0 {
-			dateTime := time.UnixMilli(item.Time).Format("2006/01/02 15:04:05.000")
+			dateTime := time.UnixMilli(item.LastTime).Format("2006/01/02 15:04:05.000")
 			parseTime, _ := time.Parse("2006/01/02 15:04:05.000", dateTime)
 			if f.operationService != nil {
 				err := f.operationService.WriteOneOnOffRecord(ctx, faultId, equipmentId, device.Name, 1, parseTime, enums.OperateContentFaultPro, enums.ProcessTypeFaultOverview)
@@ -394,6 +368,68 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 	}
 
 	return nil
+}
+
+func queryYxDataListById(ctx context.Context, rdb *goredis.Client, equipmentId string) ([]*api.YxItem, error) {
+	// 拼接前缀
+	prefix := constant.YX_DATA_PREFIX_KEY + equipmentId + ":"
+	// 扫描所有key
+	keys, err := scanKeysWithPrefix(ctx, rdb, prefix)
+	if err != nil {
+		return nil, err
+	}
+
+	// 遍历key → 获取数据
+	var items []*api.YxItem
+	for _, key := range keys {
+		item, err := getYxData(ctx, rdb, key)
+		if err != nil {
+			continue
+		}
+		items = append(items, item)
+	}
+
+	return items, nil
+}
+
+func scanKeysWithPrefix(ctx context.Context, rdb *goredis.Client, prefix string) ([]string, error) {
+	var keys []string
+	match := prefix + "*" // 前缀匹配
+
+	// SCAN 游标迭代
+	cursor := uint64(0)
+	for {
+		// 每次 scan 1000 条
+		scanCmd := rdb.Scan(ctx, cursor, match, 1000)
+		keysPage, nextCursor, err := scanCmd.Result()
+		if err != nil {
+			return nil, err
+		}
+
+		keys = append(keys, keysPage...)
+		cursor = nextCursor
+
+		// 游标=0 表示遍历结束
+		if cursor == 0 {
+			break
+		}
+	}
+
+	return keys, nil
+}
+
+func getYxData(ctx context.Context, rdb *goredis.Client, key string) (*api.YxItem, error) {
+	data, err := rdb.Get(ctx, key).Bytes()
+	if err != nil {
+		return nil, err
+	}
+
+	var item api.YxItem
+	if err := json.Unmarshal(data, &item); err != nil {
+		return nil, err
+	}
+
+	return &item, nil
 }
 
 // GetFaultTypeByCode 根据故障代码返回故障类型描述（对应Java的getFaultTypeByCode）
@@ -420,12 +456,17 @@ func GetStrFaRecordId(lCurTime int64, dev string) string {
 	return fmt.Sprintf("%s:%s", strDateTime, dev)
 }
 
-// GetDeviceInfo 获取设备信息（封装yfkAdapter的GetDeviceInfo）
-func (f *FaBasicFunction) GetDeviceInfo(ctx context.Context, equipmentId string) (*DeviceInfo, error) {
-	if f.yfkAdapter == nil {
+// GetDeviceInfo 获取设备信息
+func (f *FaBasicFunction) GetDeviceInfo(ctx context.Context, equipmentId string) (*equipment.EquipmentPageVO, error) {
+	if f.ykfHttpClient == nil {
 		return nil, nil
 	}
-	return f.yfkAdapter.GetDeviceInfo(ctx, equipmentId)
+	deviceInfo, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
+	if err != nil {
+		log.Warnf("GetDeviceInfo: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
+		return nil, nil
+	}
+	return deviceInfo, nil
 }
 
 // SendYKCmd 发送遥控命令（对应Java的FaBaiscfunction.sendYKCmd）
@@ -445,7 +486,7 @@ func (f *FaBasicFunction) GetSingleFaultRecordTable(faultRecordId string) (*api.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	rawMap, err := f.redisClient.HGetAll(ctx, key).Result()
+	rawMap, err := f.redisClientDB1.HGetAll(ctx, key).Result()
 	if err != nil {
 		log.Errorf("GetSingleFaultRecordTable: 读取Redis失败, key=%s, err=%v", key, err)
 		return table, nil
@@ -510,7 +551,7 @@ func (f *FaBasicFunction) SetFaultRecordTable(faultRecordId string, data map[str
 		return nil
 	}
 
-	_, err := f.redisClient.HSet(ctx, key, data).Result()
+	_, err := f.redisClientDB1.HSet(ctx, key, data).Result()
 	if err != nil {
 		log.Errorf("SetFaultRecordTable: 写入Redis失败, key=%s, err=%v", key, err)
 		return err

@@ -25,17 +25,17 @@ type FeederAutomationService interface {
 }
 
 type feederAutomationService struct {
-	topoService      httpclient.TopoAnalysisService
-	equipmentService httpclient.EquipmentService
+	topoService   httpclient.TopoAnalysisService
+	ykfHttpClient httpclient.YfkHttpClient
 }
 
 func newFeederAutomationService(
 	topoService httpclient.TopoAnalysisService,
-	equipmentService httpclient.EquipmentService,
+	ykfHttpClient httpclient.YfkHttpClient,
 ) *feederAutomationService {
 	return &feederAutomationService{
-		topoService:      topoService,
-		equipmentService: equipmentService,
+		topoService:   topoService,
+		ykfHttpClient: ykfHttpClient,
 	}
 }
 
@@ -65,7 +65,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 			break
 		}
 		switchDTO := faultUpstreamSwitchList[i]
-		baseEquipmentSmalltypeDto, err := s.equipmentService.ListLedgerCaseByEquipmentMrid(switchDTO.ID, nil)
+		baseEquipmentSmalltypeDto, err := s.ykfHttpClient.EquipmentService().ListLedgerCaseByEquipmentMrid(switchDTO.ID, nil)
 		if err != nil {
 			log.Warnf("查询设备台账失败: %v", err)
 			continue
