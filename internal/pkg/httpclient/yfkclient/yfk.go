@@ -86,6 +86,12 @@ func (c *yfkHTTPClient) RealtimeDataQueryService() httpclient.RealtimeDataQueryS
 func (c *yfkHTTPClient) BaseSubregionService() httpclient.BaseSubregionService {
 	return newSubregionConfig(c.baseClient)
 }
+func (c *yfkHTTPClient) ScadaYkService() httpclient.ScadaYkService {
+	return newScadaYk(c.baseClient)
+}
+func (c *yfkHTTPClient) RemoteControlService() httpclient.RemoteControlService {
+	return newRemoteControl(c.baseClient)
+}
 
 // yfkResponse 通用响应结构体
 type yfkResponse[T any] struct {

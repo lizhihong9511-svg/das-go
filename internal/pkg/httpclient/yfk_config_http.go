@@ -7,11 +7,12 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 )
 
@@ -27,6 +28,8 @@ type YfkHttpClient interface {
 	BaseStationService() BaseStationService
 	RealtimeDataQueryService() RealtimeDataQueryService
 	BaseSubregionService() BaseSubregionService
+	ScadaYkService() ScadaYkService
+	RemoteControlService() RemoteControlService
 }
 
 type SettingService interface {
@@ -91,7 +94,6 @@ type BaseFeederService interface {
 }
 
 type BaseStationService interface {
-	GetById(mrid string) (*tbasestation.TBaseStation, error)
 }
 
 type RealtimeDataQueryService interface {
@@ -106,4 +108,11 @@ type GraphConfigService interface {
 
 type BaseSubregionService interface {
 	GetRouteByMrid(mrid string, tmp string) (*subregion.RouteVo, error)
+}
+type ScadaYkService interface {
+	Page(dto *scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, error)
+}
+
+type RemoteControlService interface {
+	SendPwYkCmd(ctrlReqInfo *model.CtrlReqInfo) (string, error)
 }

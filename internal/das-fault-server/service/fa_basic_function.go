@@ -13,12 +13,15 @@ import (
 
 	dataqueryapi "git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	goredis "github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
@@ -474,7 +477,61 @@ func (f *FaBasicFunction) GetDeviceInfo(ctx context.Context, equipmentId string)
 func (f *FaBasicFunction) SendYKCmd(switchDTO *graphapi.SwitchDTO, cmdType, value int, faultId, operationId string) error {
 	log.Infof("SendYKCmd: 发送遥控命令, device=%s, cmdType=%d, value=%d, faultId=%s, operationId=%s",
 		switchDTO.Name, cmdType, value, faultId, operationId)
-	// TODO: 实现实际的遥控命令下发逻辑
+
+	//type遥控类型：0-遥控取消,1-遥控选择,2-遥控执行,3-直接控制,14遥控审批
+	//value 0是控分、1是控合。
+
+	pageNum := int64(1)
+	pageSize := int64(100)
+	ykType := int64(4)
+	var dto = &scada_api.ScadaYkPageQueryDTO{
+		Page:          &pageNum,
+		Rows:          &pageSize,
+		Type:          &ykType,
+		EquipmentMrid: switchDTO.MRID,
+	}
+
+	ykPage, _ := f.ykfHttpClient.ScadaYkService().Page(dto)
+	if ykPage == nil {
+		log.Error("获取遥控点信息失败", zap.String("equipmentId", switchDTO.ID))
+		return errors.New("获取遥控点信息失败")
+	}
+	YkPageVo := ykPage[0]
+	reMid := ""
+	if YkPageVo != nil && YkPageVo.Mrid != "" {
+		reMid = YkPageVo.Mrid
+	}
+
+	if reMid == "" {
+		log.Error("获取不到设备ID的遥控点", zap.String("deviceId", switchDTO.ID))
+		return errors.New("获取不到设备ID的遥控点")
+	}
+
+	ctrlReqData := model.CtrlReqData{
+		MRID:  reMid,
+		Type:  cmdType,
+		Value: float64(value),
+	}
+	data := []model.CtrlReqData{ctrlReqData}
+
+	ctrlReqInfo := &model.CtrlReqInfo{
+		ReqInfo: model.ReqInfo{
+			Operator: "@@FAULT@@",
+			UUID:     operationId,
+			FaultID:  faultId,
+		},
+		Data: data,
+	}
+
+	result, err := f.ykfHttpClient.RemoteControlService().SendPwYkCmd(ctrlReqInfo)
+	if err != nil {
+		log.Error("下发遥控命令失败", zap.String("deviceName", switchDTO.Name), zap.Error(err))
+		return err
+	}
+
+	log.Info("result", zap.String("result", result))
+	log.Info("下发设备遥控命令完成", zap.String("deviceName", switchDTO.Name))
+
 	return nil
 }
 

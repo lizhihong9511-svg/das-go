@@ -179,7 +179,6 @@ func (s *faultYKService) storeYkCmdMapping(faultID, uuid string, dto *api.YkCmdD
 }
 
 // sendYKCmd 发送单个遥控命令（简化调用层，直接复用FaBasicFunction）
-// TODO: 当前缺少getREMid（需YFK适配器支持），SendYKCmd为stub实现
 func (s *faultYKService) sendYKCmd(ctx context.Context, ykCmdDTO *api.YkCmdDTO) (bool, error) {
 	if ykCmdDTO == nil {
 		return false, fmt.Errorf("遥控命令DTO为空")
