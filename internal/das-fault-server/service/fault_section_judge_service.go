@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
@@ -158,46 +159,55 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 
 	log.Infof("curFaultAreaJudge:00 strAlldevjudge=%v", sectionCtx.strAlldevjudge)
 
-	// 查询开关实时状态
-	var deviceStatusMap map[string]bool
-	AllOnOffNow, err := s.topoService.QuerySwitchesByIds(queryNodeList)
+	startTime := time.Now()
+	log.Infof("start2: faultService.queryOneFeedRelatedBySwitchId：%s", startTime.Format("2006-01-02 15:04:05"))
+
+	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(faultRecordTable.FeederID, Tripeqpid, constant.REAL_TIME_STATE)
 	if err != nil {
-		log.Warnf("CurFaultSectionJudge: QuerySwitchesByIds失败, err=%v", err)
-		deviceStatusMap = make(map[string]bool)
-	} else {
-		deviceStatusMap = make(map[string]bool, len(AllOnOffNow))
-		for _, dto := range AllOnOffNow {
-			if dto != nil {
-				deviceStatusMap[dto.ID] = dto.IsOpen
-			}
+		log.Errorf("调用拓扑服务查询queryOneFeedRelatedBySwitchId失败, err=%v", err)
+		return nil, err
+	}
+
+	endTime := time.Now()
+	log.Infof("end2: faultService.queryOneFeedRelatedBySwitchId：%s", endTime.Format("2006-01-02 15:04:05"))
+
+	// 从邻接表拿到所有开关key，构建设备状态map
+	adjacencyMap := graphFaData.AdjacencyMap
+	deviceStatusMap1 := make(map[string]bool)
+	for switchDTO := range adjacencyMap {
+		if switchDTO != nil {
+			deviceStatusMap1[switchDTO.ID] = switchDTO.IsOpen
 		}
 	}
+	// 获取跳闸开关分合闸状态
+	onOff := deviceStatusMap1[Tripeqpid]
+	log.Infof("电源点信息keepclose%v", onOff)
 
-	onoff := deviceStatusMap[Tripeqpid]
-
-	if onoff {
-		mapFaultRecord["keepclose"] = "1"
-	} else {
+	if onOff {
 		mapFaultRecord["keepclose"] = "0"
+	} else {
+		mapFaultRecord["keepclose"] = "1"
 	}
+
+	//写入Redis故障记录
 	_ = s.faBasicFunction.SetFaultRecordTable(faultRecordId, mapFaultRecord)
 
 	// 查找实时电源点
-	powerlist, err := s.topoService.QueryBusbarSectionPathBySwitchId(faultRecordTable.GraphID, Tripeqpid)
+	powerList, err := s.topoService.QueryBusbarSectionPathBySwitchId(faultRecordTable.GraphID, Tripeqpid)
 	if err != nil {
 		log.Errorf("CurFaultSectionJudge: QueryBusbarSectionPathBySwitchId失败, graphId=%s, switchId=%s, err=%v",
 			faultRecordTable.GraphID, Tripeqpid, err)
 		return nil, err
 	}
 
-	if len(powerlist) <= 0 {
+	if len(powerList) <= 0 {
 		log.Infof("%s设备无实时电源点", Tripeqpid)
 		return nil, nil
-	} else if len(powerlist) != 1 {
+	} else if len(powerList) != 1 {
 		log.Infof("%s设备不止一个电源点，合环运行", Tripeqpid)
 	}
 
-	lastPath := powerlist[len(powerlist)-1]
+	lastPath := powerList[len(powerList)-1]
 	if len(lastPath) >= 2 {
 		sectionCtx.strfcbid = lastPath[len(lastPath)-2].ID
 	} else if len(lastPath) >= 1 {
@@ -303,7 +313,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	var strBuffer strings.Builder
 	FstDevDto := make(map[string]*graphapi.SwitchDTO)
 	CriticalDevDto := make(map[string]*graphapi.SwitchDTO)
-
+	topoListAll := make([]*graphapi.SwitchDTO, 0)
 	for _, strKey := range faultDev {
 		var strtmpBorder strings.Builder
 		var strtmpCon strings.Builder
@@ -362,10 +372,10 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 		}
 
 		// 把故障区域连接的馈线段着黄色
-		if !onoff {
+		if onOff {
 			for _, FaAreaEnddevCon := range topoList {
 				devType := FaAreaEnddevCon.Type
-
+				topoListAll = append(topoListAll, FaAreaEnddevCon)
 				_ = s.redisClient.HSet(ctx, FA_AREA_ALLLSONLINE, FaAreaEnddevCon.ID, FaAreaEnddevCon.Name).Err()
 
 				nconpsu++
@@ -433,7 +443,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 
 	// 保存故障区域信息到Redis
 	topoSet := make(map[string]*graphapi.SwitchDTO)
-	for _, switchDTO := range topoList {
+	for _, switchDTO := range topoListAll {
 		if switchDTO != nil {
 			topoSet[switchDTO.ID] = switchDTO
 		}
