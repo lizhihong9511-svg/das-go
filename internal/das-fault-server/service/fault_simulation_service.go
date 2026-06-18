@@ -9,11 +9,12 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/bytedance/gopkg/util/logger"
 	"github.com/google/uuid"
 
@@ -49,13 +50,13 @@ func newFaultSimulationRecordService(
 
 func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Context, graphInfoVO *api.GraphInfoVO) ([]*api.FaultSimulationRecord, error) {
 	if strings.TrimSpace(graphInfoVO.GraphId) == "" {
-		return nil, fmt.Errorf("graphId为空")
+		return nil, errors.WithCode(code.ErrBusinessCode, "graphId为空")
 	}
 
 	// 先检查是否已存在记录
 	existingRecords, err := s.faultSimulationRecordRepo.ListByGraphId(ctx, graphInfoVO.GraphId)
 	if err != nil {
-		return nil, fmt.Errorf("查询故障模拟记录失败: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障模拟记录失败: %v", err)
 	}
 	if len(existingRecords) > 0 {
 		return existingRecords, nil
@@ -64,7 +65,7 @@ func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Con
 	// 取出馈线上所有的开关
 	idPropertyMap, err := s.topoService.QueryBreakerByGraphId(graphInfoVO.GraphId)
 	if err != nil {
-		return nil, fmt.Errorf("查询馈线开关失败: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询馈线开关失败: %v", err)
 	}
 	logger.Infof("saveFaultSimulationScheme:00 idPropertyMap=%+v", idPropertyMap)
 
@@ -80,7 +81,7 @@ func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Con
 	// 获取故障区间，不包括馈线末梢
 	relationships, err := s.topoService.QueryRelationshipOfSwitchByGraphId(graphInfoVO.GraphId)
 	if err != nil {
-		return nil, fmt.Errorf("查询开关关系失败: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询开关关系失败: %v", err)
 	}
 	logger.Infof("saveFaultSimulationScheme:00 relationships=%+v", relationships)
 
@@ -212,7 +213,7 @@ func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Con
 	}
 
 	if err := s.faultSimulationRecordRepo.SaveBatch(ctx, faultSimulationRecordList); err != nil {
-		return nil, fmt.Errorf("批量保存故障模拟记录失败: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "批量保存故障模拟记录失败: %v", err)
 	}
 
 	return faultSimulationRecordList, nil
@@ -220,15 +221,15 @@ func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Con
 
 func (s *faultSimulationRecordService) UpdateFaultSimulationScheme(ctx context.Context, operationInfoVO *api.OperationInfoVO) (bool, error) {
 	if strings.TrimSpace(operationInfoVO.FaultId) == "" {
-		return false, fmt.Errorf("故障id不能为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "故障id不能为空")
 	}
 
 	record, err := s.faultSimulationRecordRepo.GetByFaultId(ctx, operationInfoVO.FaultId)
 	if err != nil {
-		return false, fmt.Errorf("查询故障模拟记录失败: %w", err)
+		return false, errors.WithCode(code.ErrBusinessCode, "查询故障模拟记录失败: %v", err)
 	}
 	if record == nil {
-		return false, fmt.Errorf("未找到对应的故障记录，对应的故障id为：%s", operationInfoVO.FaultId)
+		return false, errors.WithCode(code.ErrBusinessCode, "未找到对应的故障记录，对应的故障id为：%s", operationInfoVO.FaultId)
 	}
 
 	now := time.Now()
@@ -257,7 +258,7 @@ func (s *faultSimulationRecordService) UpdateFaultSimulationScheme(ctx context.C
 	}
 
 	if err := s.faultSimulationRecordRepo.Update(ctx, record); err != nil {
-		return false, fmt.Errorf("更新故障模拟记录失败: %w", err)
+		return false, errors.WithCode(code.ErrBusinessCode, "更新故障模拟记录失败: %v", err)
 	}
 
 	return true, nil

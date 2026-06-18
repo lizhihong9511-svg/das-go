@@ -16,7 +16,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
@@ -88,12 +90,12 @@ func (s *remoteControlResultService) HandleRemoteControlResult(msg string) error
 	var resultMsg api.RemoteControlResultMessage
 	if err := json.Unmarshal([]byte(msg), &resultMsg); err != nil {
 		log.Error("解析遥控返回消息失败", zap.Error(err), zap.String("msg", msg))
-		return err
+		return errors.WithCode(code.ErrBusinessCode, "解析遥控返回消息失败")
 	}
 
 	if len(resultMsg.Data) == 0 {
 		log.Warn("遥控返回消息data为空")
-		return nil
+		return errors.WithCode(code.ErrBusinessCode, "遥控返回消息data为空")
 	}
 
 	data := resultMsg.Data[0]
@@ -106,7 +108,7 @@ func (s *remoteControlResultService) HandleRemoteControlResult(msg string) error
 	// 如果消息不关联故障，直接返回
 	if faultId == "" {
 		log.Info("----接收到遥控上送非故障消息返回：对应的遥控设备id为 -> " + deviceId + "，原因：" + reason)
-		return nil
+		return errors.WithCode(code.ErrBusinessCode, "接收到遥控上送非故障消息返回")
 	}
 
 	ctx := context.Background()
@@ -127,11 +129,11 @@ func (s *remoteControlResultService) HandleRemoteControlResult(msg string) error
 	currentOperation, err := s.operationRepo.GetByOperationID(ctx, uuid)
 	if err != nil {
 		log.Warn("未找到对应的操作票，设备ID: "+deviceId+"，故障ID: "+faultId, zap.Error(err))
-		return nil
+		return errors.WithCode(code.ErrBusinessCode, "未找到对应的操作票，设备ID: "+deviceId+"，故障ID: "+faultId)
 	}
 	if currentOperation == nil {
 		log.Warn("未找到对应的操作票，设备ID: " + deviceId + "，故障ID: " + faultId)
-		return nil
+		return errors.WithCode(code.ErrBusinessCode, "未找到对应的操作票，设备ID: "+deviceId+"，故障ID: "+faultId)
 	}
 
 	// 根据遥控结果更新操作票状态

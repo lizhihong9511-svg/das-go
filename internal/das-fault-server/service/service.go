@@ -12,6 +12,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
 
@@ -79,7 +80,7 @@ func (s *Service) FaultProcessRecordService() FaultProcessRecordService {
 		s.topoClient.TopoAnalysisService(),
 	)
 	if err != nil {
-		panic("初始化 FaultProcessRecordService 失败: " + err.Error())
+		log.Errorf("初始化 FaultProcessRecordService 失败:%v ", err)
 	}
 	return svc
 }
@@ -127,7 +128,7 @@ func (s *Service) FaultAreaColorService() FaultAreaColorService {
 	)
 
 	if err != nil {
-		panic("初始化 FaultAreaColorService 失败: " + err.Error())
+		log.Errorf("初始化 FaultAreaColorService 失败: %v ", err)
 	}
 	return svc
 }
@@ -188,7 +189,7 @@ func (s *Service) FaultRecoveryStepService() FaultRecoveryStepService {
 	)
 
 	if err != nil {
-		panic("初始化 FaultRecoveryStepService 失败: " + err.Error())
+		log.Errorf("初始化 FaultRecoveryStepService 失败: %v ", err)
 	}
 	return svc
 }
@@ -204,7 +205,7 @@ func (s *Service) FaultRecoveryProcessService() FaultRecoveryProcessService {
 	)
 
 	if err != nil {
-		panic("初始化 FaultRecoveryProcessService 失败: " + err.Error())
+		log.Errorf("初始化 FaultRecoveryProcessService 失败: %v ", err)
 	}
 	return svc
 }

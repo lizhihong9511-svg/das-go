@@ -12,6 +12,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/google/uuid"
 )
@@ -55,7 +57,7 @@ func (s *operationService) WriteOneOnOffRecord(ctx context.Context, faultId, dev
 
 	if err := s.operationRepo.Save(ctx, operation); err != nil {
 		log.Errorf("WriteOneOnOffRecord: 保存操作票失败, faultId=%s, deviceId=%s, err=%v", faultId, deviceId, err)
-		return err
+		return errors.WithCode(code.ErrBusinessCode, "WriteOneOnOffRecord,faultId:%s, deviceId:%s 保存操作票失败:%v", faultId, deviceId, err)
 	}
 	return nil
 }

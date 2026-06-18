@@ -18,6 +18,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -65,18 +67,18 @@ func newFaultYKService(
 // 对应Java: FaultController.faultYKCmd -> FaultServiceStep.faultYKCmd -> FaultRecoveryProcess.faultYKCmd -> sendYkCmdByOperation
 func (s *faultYKService) FaultYKCmd(ctx context.Context, faultID, faultStepType string) (bool, error) {
 	if strings.TrimSpace(faultID) == "" {
-		return false, fmt.Errorf("故障ID不能为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "故障ID不能为空")
 	}
 
 	// 1. 查询该故障的所有操作记录
 	operations, err := s.operationRepo.GetOperationListByFaultId(ctx, faultID)
 	if err != nil {
 		log.Error("查询操作记录失败", zap.Error(err), zap.String("faultId", faultID))
-		return false, fmt.Errorf("查询操作记录失败: %w", err)
+		return false, errors.WithCode(code.ErrBusinessCode, "查询操作记录失败: %v", err)
 	}
 	if len(operations) == 0 {
 		log.Error("无法查询到操作记录", zap.String("faultId", faultID))
-		return false, fmt.Errorf("无法查询%s的操作记录", faultID)
+		return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("无法查询%s的操作记录", faultID))
 	}
 
 	// 2. 根据 faultStepType 确定流程类型
@@ -100,7 +102,7 @@ func (s *faultYKService) FaultYKCmd(ctx context.Context, faultID, faultStepType 
 
 	if len(typeOperations) == 0 {
 		log.Warn("未找到对应流程类型的操作记录", zap.String("faultId", faultID), zap.String("faultStepType", faultStepType))
-		return false, nil
+		return false, errors.WithCode(code.ErrBusinessCode, "未找到对应流程类型的操作记录")
 	}
 
 	// 4. 构建 YkCmdDTO 并存储 UUID 映射
@@ -200,7 +202,7 @@ func (s *faultYKService) sendYKCmd(ctx context.Context, ykCmdDTO *api.YkCmdDTO) 
 
 	if err := s.faBasicFunction.SendYKCmd(switchDTO, ykCmdDTO.Type, ykCmdDTO.Value, "", ykCmdDTO.UUID); err != nil {
 		log.Error("发送遥控命令失败", zap.Error(err), zap.String("deviceId", ykCmdDTO.ID))
-		return false, err
+		return false, errors.WithCode(code.ErrBusinessCode, "发送遥控命令失败: %v", err)
 	}
 
 	return true, nil

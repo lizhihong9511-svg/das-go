@@ -12,6 +12,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
@@ -54,7 +55,7 @@ func newFaultRecoveryProcessService(
 
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
-		return nil, fmt.Errorf("init redis db1 failed: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "init redis db1 failed: %v", err)
 	}
 	return &faultRecoveryProcessService{
 		faLoadTransferService:      faLoadTransferService,
@@ -73,18 +74,18 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 	faultId := faultInfoDto.FaultID
 	if strings.TrimSpace(faultId) == "" {
 		log.Error("faultId为空")
-		return false, errors.New("faultId为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "faultId为空")
 	}
 	if faultInfoDto.GraphID == 0 {
 		log.Error("graphId为空")
-		return false, errors.New("graphId为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "graphId为空")
 	}
 	graphId := strconv.FormatInt(faultInfoDto.GraphID, 10)
 	redisClient := s.redisClientDB1
 	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
 	if faultRecordTable == nil {
 		log.Error("无故障记录", zap.String("faultId", faultId))
-		return false, errors.New("无故障记录")
+		return false, errors.WithCode(code.ErrBusinessCode, "无故障记录")
 	}
 
 	// 获取线路配置文件
@@ -101,7 +102,7 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 		log.Error("线路配置为空",
 			zap.String("feederMrid", faultRecordTable.FeederID),
 			zap.String("faultId", faultId))
-		return false, errors.New("线路配置为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "线路配置为空")
 	}
 
 	log.Info("线路配置信息",
@@ -110,7 +111,7 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 		zap.String("启动条件", lineCfg.FaStartDTO.StartCondition.String()))
 
 	if lineCfg.FaStage == enums.FaultStageClose {
-		return false, fmt.Errorf("%s配置为%s", lineCfg.LineName, enums.FaultStageClose.String())
+		return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("%s配置为%s", lineCfg.LineName, enums.FaultStageClose.String()))
 	}
 	log.Info("故障自愈流程开始", zap.String("faultId", faultId), zap.Any("faultInfoDto", faultInfoDto))
 
@@ -126,7 +127,7 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 	err = s.faultProcessService.WriteFaultOccurrenceData(ctx, faultId, strValue)
 	if err != nil {
 		log.Error("写入故障发生数据失败", zap.Error(err))
-		return false, err
+		return false, errors.WithCode(code.ErrBusinessCode, "写入故障发生数据失败:%v", err)
 	}
 
 	//推送事件告警
@@ -143,7 +144,7 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 	faultSection, err := s.faultSectionJudgeService.CurFaultSectionJudge(faultId)
 	if faultSection == nil || err != nil {
 		log.Error("获取故障区间失败", zap.Error(err))
-		return false, err
+		return false, errors.WithCode(code.ErrBusinessCode, "获取故障区间失败:%v", err)
 	}
 	log.Info("获取故障定位成功：", zap.String("faultId", faultId), zap.Any("faultSection", faultSection))
 	faultRecordTable = utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
