@@ -30,6 +30,7 @@ func InstallRealtimeDataQueryRouter(router *gin.Engine) {
 
 	g.POST("/getRadioAreaByType", realtimeDataQueryCtrl.getRadioAreaByType)
 	g.POST("/getRangeDataList", realtimeDataQueryCtrl.getRangeDataList)
+	g.GET("/getEquipmentFiveValue", realtimeDataQueryCtrl.getEquipmentFiveValue)
 
 }
 
@@ -503,4 +504,27 @@ func (ctrl *RealtimeDataQueryController) getStatisticData(c *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(c, nil, result)
+}
+
+// getEquipmentFiveValue godoc
+// @Summary 查询设备五遥数据-配网
+// @Description 查询设备五遥数据-配网
+// @Tags 实时数据查询
+// @Accept json
+// @Produce json
+// @Param dto query dataquery_api.FiveValueDateDTO true "设备五遥数据查询参数"
+// @Success 200 {object} response.YfkResponse{data=[]dataquery_api.EquipmentFiveValueVO}
+// @Router /common/dataquery/realtime/getEquipmentFiveValue [get]
+func (ctrl *RealtimeDataQueryController) getEquipmentFiveValue(context *gin.Context) {
+	var dto dataquery_api.FiveValueDateDTO
+	if err := context.ShouldBindQuery(&dto); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		return
+	}
+	result, total, err := ctrl.realtimeDataQueryService.GetEquipmentFiveValue(context, &dto)
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "操作失败！原因：查询设备五值数据发生异常！%v", err), nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result, response.WithYfkResponsePage(int(*dto.Rows), int(total)))
 }

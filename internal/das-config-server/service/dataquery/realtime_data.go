@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
@@ -35,6 +36,202 @@ func newRealTimDataQueryService(srv srv_interface.Service) srv_interface.Realtim
 		dataQuerySrv: srv.DataQueryService(),
 		redisCli:     redisCli,
 	}
+}
+
+func (r *realtimeDataQueryService) GetEquipmentFiveValue(c *gin.Context, dto *dataquery_api.FiveValueDateDTO) ([]*dataquery_api.FiveValueDate, int64, error) {
+	if dto.EquipmentMrid == "" {
+		return nil, 0, errors.WithCode(code.ErrBusinessCode, "设备ID不能为空")
+	}
+	resVo := make([]*dataquery_api.FiveValueDate, 0)
+	var total int
+	switch dto.Type {
+	case "YX":
+		yxTypes, _ := r.dasConfigSrv.Store().ScadaYxTypeRepository().List(c, "")
+		yxTypeMap := make(map[int64]string)
+		for _, yxType := range yxTypes {
+			yxTypeMap[yxType.ID] = yxType.Name
+		}
+		var queryDto scada_api.ScadaYxPageQueryDTO
+		queryDto.EquipmentMrid = dto.EquipmentMrid
+		queryDto.Page = dto.Page
+		queryDto.Rows = dto.Rows
+		yxList, totalYx, _ := r.dasConfigSrv.Store().ScadaYxRepository().Page(c, queryDto)
+		total = totalYx
+		if len(yxList) == 0 {
+			return make([]*dataquery_api.FiveValueDate, 0), 0, nil
+		}
+
+		var keys []string
+		for _, yx := range yxList {
+			keys = append(keys, DT_YX_KEY+yx.Mrid)
+		}
+		dataMap, _ := utils.HPipGetData2Map(c, r.redisCli.Client, keys)
+		for _, yx := range yxList {
+			vo := &dataquery_api.FiveValueDate{}
+			vo.Mrid = yx.Mrid
+			vo.Name = yx.Name
+			vo.Type = yxTypeMap[int64(yx.Type)]
+			if data, exists := dataMap[DT_YX_KEY+yx.Mrid]; exists && data != nil {
+				if valueStr, ok := data["value"]; ok {
+					vo.Value = valueStr
+				}
+				if quality, ok := data["quality"]; ok {
+					vo.Quality = quality
+				}
+				if timestamp, ok := data["time_stamp"]; ok {
+					//将时间戳转换为时间
+					timestampInt, _ := strconv.ParseInt(timestamp, 10, 64)
+					timestamp = utils.DateFormatTimestamp(timestampInt)
+					vo.LastTime = timestamp
+				}
+			}
+			resVo = append(resVo, vo)
+		}
+		break
+	case "YC":
+		ycTypes, _ := r.dasConfigSrv.Store().ScadaYcTypeRepository().List(c, "")
+		ycTypeMap := make(map[int64]string)
+		for _, ycType := range ycTypes {
+			ycTypeMap[ycType.ID] = ycType.Name
+		}
+		var queryDto scada_api.ScadaYxPageQueryDTO
+		queryDto.EquipmentMrid = dto.EquipmentMrid
+		queryDto.Page = dto.Page
+		queryDto.Rows = dto.Rows
+		ycList, totalYc, _ := r.dasConfigSrv.Store().ScadaYcRepository().Page(c, queryDto)
+		if len(ycList) == 0 {
+			return make([]*dataquery_api.FiveValueDate, 0), 0, nil
+		}
+		total = totalYc
+		var keys []string
+		for _, yc := range ycList {
+			keys = append(keys, DT_YC_KEY+yc.Mrid)
+		}
+		dataMap, _ := utils.HPipGetData2Map(c, r.redisCli.Client, keys)
+		for _, yc := range ycList {
+			vo := &dataquery_api.FiveValueDate{}
+			vo.Mrid = yc.Mrid
+			vo.Name = yc.Name
+			vo.Type = ycTypeMap[int64(yc.Type)]
+			if data, exists := dataMap[DT_YC_KEY+yc.Mrid]; exists && data != nil {
+				if valueStr, ok := data["value"]; ok {
+					vo.Value = valueStr + yc.UnitText
+				}
+				if quality, ok := data["quality"]; ok {
+					vo.Quality = quality
+				}
+				if timestamp, ok := data["time_stamp"]; ok {
+					//将时间戳转换为时间
+					timestampInt, _ := strconv.ParseInt(timestamp, 10, 64)
+					timestamp = utils.DateFormatTimestamp(timestampInt)
+					vo.LastTime = timestamp
+				}
+			}
+			resVo = append(resVo, vo)
+		}
+		break
+	case "YK":
+		ykTypes, _ := r.dasConfigSrv.Store().ScadaYkTypeRepository().List(c, "")
+		ykTypeMap := make(map[int32]string)
+		for _, ykType := range ykTypes {
+			ykTypeMap[ykType.ID] = ykType.Name
+		}
+		var queryDto scada_api.ScadaYkPageQueryDTO
+		queryDto.EquipmentMrid = dto.EquipmentMrid
+		queryDto.Page = dto.Page
+		queryDto.Rows = dto.Rows
+		ykList, totalYk, _ := r.dasConfigSrv.Store().ScadaYkRepository().Page(c, queryDto)
+		if len(ykList) == 0 {
+			return make([]*dataquery_api.FiveValueDate, 0), 0, nil
+		}
+		total = totalYk
+		var keys []string
+		for _, yk := range ykList {
+			keys = append(keys, DT_YK_KEY+yk.Mrid)
+		}
+		dataMap, _ := utils.HPipGetData2Map(c, r.redisCli.Client, keys)
+		for _, yk := range ykList {
+			vo := &dataquery_api.FiveValueDate{}
+			vo.Mrid = yk.Mrid
+			vo.Name = yk.Name
+			vo.Type = ykTypeMap[int32(yk.Type)]
+			if data, exists := dataMap[DT_YK_KEY+yk.Mrid]; exists && data != nil {
+				if valueStr, ok := data["value"]; ok {
+					vo.Value = valueStr
+				}
+				if quality, ok := data["quality"]; ok {
+					vo.Quality = quality
+				}
+				//遥控点时间不同
+				if timestamp, ok := data["time_stamp"]; ok {
+					//将时间戳转换为时间
+					timestampInt, _ := strconv.ParseInt(timestamp, 10, 64)
+					timestamp = utils.DateFormatTimestamp(timestampInt)
+					vo.LastTime = timestamp
+				}
+			}
+			resVo = append(resVo, vo)
+		}
+		break
+	case "SET":
+		var queryDto scada_api.ScadaYkPageQueryDTO
+		queryDto.EquipmentMrid = dto.EquipmentMrid
+		queryDto.Page = dto.Page
+		queryDto.Rows = dto.Rows
+		setList, totalSet, _ := r.dasConfigSrv.Store().ScadaSetRepository().Page(c, queryDto)
+		if len(setList) == 0 {
+			return make([]*dataquery_api.FiveValueDate, 0), 0, nil
+		}
+		total = totalSet
+		//设置点没有实时数据
+		for _, set := range setList {
+			vo := &dataquery_api.FiveValueDate{}
+			vo.Mrid = set.Mrid
+			vo.Name = set.Name
+			resVo = append(resVo, vo)
+		}
+		break
+	case "DD":
+		var queryDto scada_api.ScadaYkPageQueryDTO
+		queryDto.EquipmentMrid = dto.EquipmentMrid
+		queryDto.Page = dto.Page
+		queryDto.Rows = dto.Rows
+		ddList, totalDd, _ := r.dasConfigSrv.Store().ScadaDdRepository().Page(c, queryDto)
+		if len(ddList) == 0 {
+			return make([]*dataquery_api.FiveValueDate, 0), 0, nil
+		}
+		total = totalDd
+		var keys []string
+		for _, dd := range ddList {
+			keys = append(keys, DT_YK_KEY+dd.Mrid)
+		}
+		dataMap, _ := utils.HPipGetData2Map(c, r.redisCli.Client, keys)
+		for _, dd := range ddList {
+			vo := &dataquery_api.FiveValueDate{}
+			vo.Mrid = dd.Mrid
+			vo.Name = dd.Name
+			if data, exists := dataMap[DT_YK_KEY+dd.Mrid]; exists && data != nil {
+				if valueStr, ok := data["value"]; ok {
+					vo.Value = valueStr
+				}
+				if quality, ok := data["quality"]; ok {
+					vo.Quality = quality
+				}
+				//遥控点时间不同
+				if timestamp, ok := data["time_stamp"]; ok {
+					//将时间戳转换为时间
+					timestampInt, _ := strconv.ParseInt(timestamp, 10, 64)
+					timestamp = utils.DateFormatTimestamp(timestampInt)
+					vo.LastTime = timestamp
+				}
+			}
+			resVo = append(resVo, vo)
+		}
+		break
+	default:
+		break
+	}
+	return resVo, int64(total), nil
 }
 func (r *realtimeDataQueryService) GetRealTimeData(ctx context.Context, typeParam string, mridList string) (interface{}, error) {
 	redisPrefixKey := getRedisPrefixKeyByType(typeParam)

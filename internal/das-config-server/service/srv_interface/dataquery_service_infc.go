@@ -95,6 +95,7 @@ type RealtimeDataQueryService interface {
 
 	// GetRangeDataFromRedis 从Redis获取范围数据
 	GetRangeDataFromRedis(ctx context.Context, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.RangeDataVO, error)
+	GetEquipmentFiveValue(c *gin.Context, dto *dataquery_api.FiveValueDateDTO) ([]*dataquery_api.FiveValueDate, int64, error)
 }
 
 // ConventionLoadService 常规负荷监视服务接口

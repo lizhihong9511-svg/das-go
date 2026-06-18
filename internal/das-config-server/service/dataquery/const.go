@@ -22,6 +22,7 @@ const (
 	DT_CALC_KEY       = "t_dt_calc:"
 	DT_LOAD           = "t_dt_load:"
 	DT_DD_KEY         = "t_dt_dd:"
+	DT_YK_KEY         = "t_dt_yk:"
 	T_DAY_YC          = "t_day_yc:"
 	T_YEAR_YC         = "t_year_yc:"
 	T_HISTORY_YC      = "t_history_yc:"
