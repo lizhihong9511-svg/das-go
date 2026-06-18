@@ -84,9 +84,22 @@ func (c *equipment) ImportEquipment(data *api.ImportEquipmentDto) error {
 }
 
 func (c *equipment) ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType *string) (*api.BaseEquipmentSmalltypeDto, error) {
-	// TODO: 调用 yfk-config-server 的 HTTP 接口
-	// 对应 Java: EquipmentDubbo.listLedgerCaseByEquipmentMrid(equipmentMrid, psrType)
-	return nil, errors.New("TODO: ListLedgerCaseByEquipmentMrid 需要实现对应的 HTTP 调用")
+	url := c.addr + "/listLedgerCaseByEquipmentMrid?mrid=" + equipmentMrid
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	resp, err := executeHttpRequest[*api.BaseEquipmentSmalltypeDto](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	if resp == nil {
+		return nil, errors.New("获取设备台账模板信息为空")
+	}
+
+	return resp, nil
 }
 
 func (c *equipment) ListVo(mrid string) (*equipmentapi.EquipmentPageVO, error) {
