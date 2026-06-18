@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
@@ -186,7 +187,7 @@ func (c EquipmentImportController) ImportPowerTransformerAssetFile(context *gin.
 	// 获取上传的文件
 	file, err := context.FormFile("file")
 	if err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(400, "请上传文件"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "请上传文件"), nil)
 		return
 	}
 	// 配置导入规则
@@ -212,7 +213,7 @@ func (c EquipmentImportController) ImportPowerTransformerAssetFile(context *gin.
 	excelUtil := utils.NewExcelUtil(config)
 	result, err := excelUtil.Import(file, reflect.TypeOf(equipment.PowerTransformerAsset{}))
 	if err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return
 	}
 	powerTransformerAssets := result.([]equipment.PowerTransformerAsset)

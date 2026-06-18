@@ -55,6 +55,7 @@ func (r *realtimeDataQueryService) GetEquipmentFiveValue(c *gin.Context, dto *da
 		queryDto.EquipmentMrid = dto.EquipmentMrid
 		queryDto.Page = dto.Page
 		queryDto.Rows = dto.Rows
+		queryDto.Keyword = dto.Keyword
 		yxList, totalYx, _ := r.dasConfigSrv.Store().ScadaYxRepository().Page(c, queryDto)
 		total = totalYx
 		if len(yxList) == 0 {
@@ -98,6 +99,7 @@ func (r *realtimeDataQueryService) GetEquipmentFiveValue(c *gin.Context, dto *da
 		queryDto.EquipmentMrid = dto.EquipmentMrid
 		queryDto.Page = dto.Page
 		queryDto.Rows = dto.Rows
+		queryDto.Keyword = dto.Keyword
 		ycList, totalYc, _ := r.dasConfigSrv.Store().ScadaYcRepository().Page(c, queryDto)
 		if len(ycList) == 0 {
 			return make([]*dataquery_api.FiveValueDate, 0), 0, nil
@@ -140,6 +142,7 @@ func (r *realtimeDataQueryService) GetEquipmentFiveValue(c *gin.Context, dto *da
 		queryDto.EquipmentMrid = dto.EquipmentMrid
 		queryDto.Page = dto.Page
 		queryDto.Rows = dto.Rows
+		queryDto.Keyword = dto.Keyword
 		ykList, totalYk, _ := r.dasConfigSrv.Store().ScadaYkRepository().Page(c, queryDto)
 		if len(ykList) == 0 {
 			return make([]*dataquery_api.FiveValueDate, 0), 0, nil
@@ -178,6 +181,7 @@ func (r *realtimeDataQueryService) GetEquipmentFiveValue(c *gin.Context, dto *da
 		queryDto.EquipmentMrid = dto.EquipmentMrid
 		queryDto.Page = dto.Page
 		queryDto.Rows = dto.Rows
+		queryDto.Keyword = dto.Keyword
 		setList, totalSet, _ := r.dasConfigSrv.Store().ScadaSetRepository().Page(c, queryDto)
 		if len(setList) == 0 {
 			return make([]*dataquery_api.FiveValueDate, 0), 0, nil
@@ -196,6 +200,7 @@ func (r *realtimeDataQueryService) GetEquipmentFiveValue(c *gin.Context, dto *da
 		queryDto.EquipmentMrid = dto.EquipmentMrid
 		queryDto.Page = dto.Page
 		queryDto.Rows = dto.Rows
+		queryDto.Keyword = dto.Keyword
 		ddList, totalDd, _ := r.dasConfigSrv.Store().ScadaDdRepository().Page(c, queryDto)
 		if len(ddList) == 0 {
 			return make([]*dataquery_api.FiveValueDate, 0), 0, nil
