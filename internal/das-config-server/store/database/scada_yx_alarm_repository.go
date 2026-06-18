@@ -121,7 +121,11 @@ func (s scadaYxAlarmRepository) GetById(c *gin.Context, mrids string) (*tscadayx
 	if err := s.db.WithContext(c).Model(&tscadayxalarm.TScadaYxAlarm{}).
 		Where("mrid = ?", mrids).
 		First(&result).Error; err != nil {
-		return nil, err
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		} else {
+			return nil, err
+		}
 	}
 	return &result, nil
 }
