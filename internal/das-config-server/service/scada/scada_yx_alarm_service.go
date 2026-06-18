@@ -115,6 +115,9 @@ func (s scadaYxAlarmService) GetById(context *gin.Context, mrids string) (*tscad
 	if err != nil {
 		return nil, err
 	}
+	if alarmCfg == nil {
+		return nil, nil
+	}
 	// 把 '' 清空为 null
 	if alarmCfg.D0to1AlarmCfg != nil && *alarmCfg.D0to1AlarmCfg == "''" {
 		alarmCfg.D0to1AlarmCfg = nil
