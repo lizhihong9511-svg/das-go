@@ -364,10 +364,6 @@ func (r *equipmentRepository) PageOneNoParent(c *gin.Context, dto equipment.Quer
 	if dto.EquipmentType != nil && *dto.EquipmentType != 0 {
 		db = db.Where("equipment.equipment_type = ?", *dto.EquipmentType)
 	}
-	// 小类型为空 条件
-	if dto.EquipmentType != nil && *dto.EquipmentType != 0 && dto.EquipmentSmallType == nil {
-		db = db.Where("(equipment.equipment_smalltype IS NULL OR equipment.equipment_smalltype = ?)", "")
-	}
 	if dto.EquipmentSmallType != nil && *dto.EquipmentSmallType != 0 {
 		db = db.Where("equipment.equipment_smalltype = ?", *dto.EquipmentSmallType)
 	}

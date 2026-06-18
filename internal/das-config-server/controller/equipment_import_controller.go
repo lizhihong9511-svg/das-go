@@ -79,7 +79,7 @@ func (c EquipmentImportController) ImportRadioAssetFile(context *gin.Context) {
 	excelUtil := utils.NewExcelUtil(config)
 	result, err := excelUtil.Import(file, reflect.TypeOf(equipment.RadioAreaAsset{}))
 	if err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return
 	}
 	radioAssets := result.([]equipment.RadioAreaAsset)
@@ -135,7 +135,7 @@ func (c EquipmentImportController) ExportRadioAssetFile(context *gin.Context) {
 	excelUtil := utils.NewExcelUtil(config)
 	fileName = fileName + "." + fileType
 	if err := excelUtil.Export(context, asset, fileName); err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return
 	}
 	response.WriteYfkResponse(context, nil, true)
@@ -177,7 +177,7 @@ func (c EquipmentImportController) ExportPowerTransformerAssetFile(context *gin.
 	excelUtil := utils.NewExcelUtil(config)
 	fileName = fileName + "." + fileType
 	if err := excelUtil.Export(context, asset, fileName); err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return
 	}
 	response.WriteYfkResponse(context, nil, true)

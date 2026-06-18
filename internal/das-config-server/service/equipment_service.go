@@ -1965,7 +1965,7 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 		} else {
 			log.Error("设备关联的rtu不存在")
 		}
-		if equipmentEntity.RtuMrid != beforeEquipment.RtuMrid {
+		if *equipmentEntity.RtuMrid != *beforeEquipment.RtuMrid {
 			log.Info("设备关联的rtu改变，需要更新设备关联的rtu")
 			addPointFlag = true
 			removeFlag = true
