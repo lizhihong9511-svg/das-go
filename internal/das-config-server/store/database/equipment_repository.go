@@ -1445,7 +1445,7 @@ func (r *equipmentRepository) UpdateEquipment(c *gin.Context, t *tbaseequipment.
 	result := r.db.WithContext(c).
 		Model(&tbaseequipment.TBaseEquipment{}).
 		Where("mrid = ?", t.Mrid).
-		Updates(t)
+		Save(t)
 	if result.Error != nil {
 		return false, result.Error
 	}
