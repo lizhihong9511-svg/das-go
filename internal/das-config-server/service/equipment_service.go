@@ -1797,22 +1797,22 @@ func (s *equipmentService) UpdatePointStation(c *gin.Context, mrid string, stati
 
 func (s *equipmentService) BatchUpdate(c *gin.Context, equipmentAndUpdateStation *equipment.UpdateEquipmentAndStationDTO) (bool, error) {
 	equipmentEntity := equipmentAndUpdateStation.Equipment
-	if equipmentEntity.Mrid == "" {
-		return false, errors.New("设备信息为空")
-	}
+	//if equipmentEntity.Mrid == "" {
+	//	return false, errors.New("设备信息为空")
+	//}
 	batchUpdateMridListDTO := equipmentAndUpdateStation.BatchUpdateMridListDTO
 	if len(batchUpdateMridListDTO.MridList) == 0 {
-		return false, errors.New("批量更新设备信息失败,id列表为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "批量更新设备信息失败,id列表为空")
 	}
 	updateMarkEquipmentAndStationDto := equipmentAndUpdateStation.UpdateMarkEquipmentAndStationDto
 	station, _ := s.srv.StationService().GetById(c, equipmentEntity.StationMrid)
 	if station == nil {
-		return false, errors.New("设备所属站不存在")
+		return false, errors.WithCode(code.ErrBusinessCode, "设备所属站不存在")
 	} else {
 		equipmentEntity.SubregionMrid = &station.SubregionMrid
 		subregion, _ := s.srv.SubregionService().GetById(c, station.SubregionMrid)
 		if subregion == nil {
-			return false, errors.New("设备所属子区域不存在")
+			return false, errors.WithCode(code.ErrBusinessCode, "设备所属子区域不存在")
 		} else {
 			equipmentEntity.RegionMrid = &subregion.RegionMrid
 		}
