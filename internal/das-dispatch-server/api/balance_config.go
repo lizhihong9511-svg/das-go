@@ -102,6 +102,81 @@ type BalanceParamVo struct {
 	ManageID string `json:"manageId"`
 }
 
+// NetWorkBalanceParamVo 微电网主动平衡参数展示数据
+type NetWorkBalanceParamVo struct {
+	// 如：土店子四组5#
+	AreaName string `json:"areaName"`
+
+	// 输入参数
+	Inputs []*BalanceInputVo `json:"inputs"`
+
+	// 馈线调节值
+	Counts float32 `json:"counts"`
+
+	// 调节方向
+	BalanceDispatchType *enums.BalanceDispatchType `json:"balanceDispatchType"`
+
+	// 管理id
+	ManageID string `json:"manageId"`
+
+	// 输出参数
+	Outputs []*BalanceOutput `json:"outputs"`
+
+	// 结论
+	Conclusion string `json:"conclusion"`
+
+	// 常规负荷
+	LoadValue float32 `json:"loadValue"`
+
+	// 光伏发电
+	PhotovoltaicPower float32 `json:"photovoltaicPower"`
+
+	// 台区主动平衡
+	CourtsValue float32 `json:"courtsValue"`
+}
+
+// NetworkDataVO 微电网实时数据VO对象
+type NetworkDataVO struct {
+	// PhotovoltaicPac 光伏功率
+	PhotovoltaicPac *float64 `json:"photovoltaicPac"`
+	// PhotovoltaicRatePac 光伏额定功率
+	PhotovoltaicRatePac *float64 `json:"photovoltaicRatePac"`
+	// StoragePac 储能功率
+	StoragePac *float64 `json:"storagePac"`
+	// StorageSoc 储能SOC
+	StorageSoc *float64 `json:"storageSoc"`
+	// StorageRatePac 储能额定功率
+	StorageRatePac *float64 `json:"storageRatePac"`
+	// LoadPac 可控负荷功率
+	LoadPac *float64 `json:"loadPac"`
+	// LoadMinPac 可控负荷最小功率
+	LoadMinPac *float64 `json:"loadMinPac"`
+	// LoadMaxPac 可控负荷最大功率
+	LoadMaxPac *float64 `json:"loadMaxPac"`
+	// BiogasPac 沼气功率
+	BiogasPac *float64 `json:"biogasPac"`
+	// BiogasRatePac 沼气额定功率
+	BiogasRatePac *float64 `json:"biogasRatePac"`
+	// TransformerPac 配变功率
+	TransformerPac *float64 `json:"transformerPac"`
+}
+
+// EconomicStrategyVo 经济策略VO
+type EconomicStrategyVo struct {
+	// ID 策略ID
+	ID string `json:"id"`
+	// AreaId 微电网ID
+	AreaId string `json:"areaId"`
+	// RegulationTarget 调控目标
+	RegulationTarget string `json:"regulationTarget"`
+	// StartTime 开始时间 HH:mm
+	StartTime string `json:"startTime"`
+	// EndTime 结束时间 HH:mm
+	EndTime string `json:"endTime"`
+	// Priority 优先级
+	Priority int `json:"priority"`
+}
+
 // ControlAreaDto 控制区域DTO
 type ControlAreaDto struct {
 	ControlAreaId   string `json:"controlAreaId"`   // 控制区域ID

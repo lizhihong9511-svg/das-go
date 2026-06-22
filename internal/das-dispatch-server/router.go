@@ -8,6 +8,7 @@ package das_dispatch_server
 import (
 	_ "git.utapp.cn/das-go/api-doc/swagger/das-dispatch-server"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/controller"
+	energyController "git.utapp.cn/das-go/internal/das-dispatch-server/energy/controller"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -30,6 +31,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallLineBalanceRouter(g)
 	controller.InstallYfkAdapterRouter(g)
 	controller.InstallSimulationLogRouter(g)
+	energyController.InstallEnergyRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

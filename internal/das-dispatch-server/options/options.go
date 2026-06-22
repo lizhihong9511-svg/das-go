@@ -23,6 +23,7 @@ type ScheduledTaskOptions struct {
 	StorageDischargeCron string `json:"storage-discharge-cron" mapstructure:"storage-discharge-cron"`
 	StorageChargeCron    string `json:"storage-charge-cron"    mapstructure:"storage-charge-cron"`
 	ClearCacheCron       string `json:"clear-cache-cron"       mapstructure:"clear-cache-cron"`
+	EnergyRegulateCron   string `json:"energy-regulate-cron"   mapstructure:"energy-regulate-cron"`
 }
 
 // NewScheduledTaskOptions 创建默认的定时任务配置
@@ -35,6 +36,7 @@ func NewScheduledTaskOptions() *ScheduledTaskOptions {
 		StorageDischargeCron: "0 0 22 * * *",   // 每天22:00
 		StorageChargeCron:    "0 0 16 * * *",   // 每天16:00
 		ClearCacheCron:       "0 0 2 * * *",    // 每天02:00
+		EnergyRegulateCron:   "0 */5 * * * *",  // 每5分钟
 	}
 }
 

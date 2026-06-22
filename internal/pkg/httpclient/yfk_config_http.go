@@ -6,12 +6,14 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
+	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 )
@@ -24,6 +26,7 @@ type YfkHttpClient interface {
 	EquipmentService() EquipmentService
 	BaseRadioAreaService() BaseRadioAreaClient
 	BaseFeederService() BaseFeederService
+	BasePowerAreaService() BasePowerAreaClient
 	GraphConfigService() GraphConfigService
 	BaseStationService() BaseStationService
 	RealtimeDataQueryService() RealtimeDataQueryService
@@ -52,6 +55,8 @@ type QueryEquipmentService interface {
 	TransformerPowerLine(beginTime, endTime, lineId string) ([]*api.HistoryRecordData, error)
 	QueryEquipmentRatedCurrent(ids []string) ([]*api.EquipmentRatedCurrent, error)
 	GetRadioAreaByType(dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error)
+	StrategyList(microgridMrid string) ([]*das_config_api.EconomicStrategyVo, error)
+	GetNetworkDataVo(powerAreaMrid string) (*dataquery_api.NetworkDataVO, error)
 }
 
 // BaseElectricityUserService 用户配置服务
@@ -74,6 +79,7 @@ type EquipmentService interface {
 	ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType *string) (*api.BaseEquipmentSmalltypeDto, error)
 	ListVo(mrid string) (*equipment.EquipmentPageVO, error)
 	QueryEquipmentRatedCurrent(equipmentIdList []string) ([]*equipment.EquipmentRatedCurrent, error)
+	List(dto *equipment.EquipmentQueryOneDTO) ([]*equipment.EquipmentVO, error)
 }
 
 type BaseRadioAreaService interface {
@@ -108,6 +114,11 @@ type GraphConfigService interface {
 
 type BaseSubregionService interface {
 	GetRouteByMrid(mrid string, tmp string) (*subregion.RouteVo, error)
+}
+
+// BasePowerAreaClient 供区基础数据客户端
+type BasePowerAreaClient interface {
+	List(data *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error)
 }
 type ScadaYkService interface {
 	Page(dto *scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, error)

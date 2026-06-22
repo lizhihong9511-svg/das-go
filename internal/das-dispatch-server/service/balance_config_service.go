@@ -27,6 +27,9 @@ type BalanceConfigService interface {
 	// GetCourtsLastParam 查询台区最新主动平衡参数
 	GetCourtsLastParam(ctx context.Context, areaId string) (*api.BalanceParamVo, error)
 
+	// GetLastNetParam 查询微电网最新主动平衡参数
+	GetLastNetParam(ctx context.Context, areaId string, areaType enums.AreaTypeEnum) (*api.NetWorkBalanceParamVo, error)
+
 	// SpecialHandleConfig 特殊处理配置（根据线路ID获取启用的平衡配置）
 	SpecialHandleConfig(ctx context.Context, lineId string) ([]*api.BalanceConfig, error)
 
@@ -95,6 +98,352 @@ func (s *balanceConfigService) SaveConfig(ctx context.Context, configs []*api.Ba
 		}
 	}
 	return s.configRepo.SaveConfig(ctx, configs)
+}
+
+// GetLastNetParam 查询微电网最新主动平衡参数
+// 方法作用：查询微电网的最新平衡参数，与台区逻辑不同，有专门的数据源和计算逻辑
+func (s *balanceConfigService) GetLastNetParam(ctx context.Context, areaId string, areaType enums.AreaTypeEnum) (*api.NetWorkBalanceParamVo, error) {
+	paramVo := &api.NetWorkBalanceParamVo{}
+
+	if strings.TrimSpace(areaId) == "" {
+		return nil, fmt.Errorf("缺少请求参数areaId")
+	}
+
+	// 查询管理表的状态
+	balanceManager, err := s.balanceManagerRepo.QueryLastManager(ctx, areaId)
+	if err != nil {
+		return nil, fmt.Errorf("查询管理记录失败: %w", err)
+	}
+
+	if balanceManager != nil && balanceManager.ManagerProcessStatus != enums.ManagerStatusCompleted {
+		paramVo.BalanceDispatchType = balanceManager.BalanceDispatchType
+		paramVo.ManageID = balanceManager.ID
+	}
+
+	// 判断是否查询最新数据
+	queryLast := balanceManager == nil ||
+		balanceManager.BalanceStatus == enums.BalanceStatusHasBalance ||
+		balanceManager.ManagerProcessStatus == enums.ManagerStatusCompleted
+
+	if balanceManager != nil && !queryLast {
+		calTime := balanceManager.UpdateTime
+		if calTime.IsZero() {
+			calTime = balanceManager.CreateTime
+		}
+
+		if !calTime.IsZero() {
+			timeInterval := int(time.Since(calTime).Minutes())
+			// 判断是否超过5分钟，超过五分钟才查最新
+			if timeInterval >= 5 {
+				queryLast = true
+			}
+		} else {
+			queryLast = true
+		}
+	}
+
+	if queryLast {
+		// 查询最新的
+		configList, err := s.configRepo.GetBalanceConfig(ctx, areaId, "RUN")
+		if err != nil {
+			return nil, fmt.Errorf("查询平衡配置失败: %w", err)
+		}
+		if len(configList) == 0 {
+			return paramVo, nil
+		}
+
+		// 查询微电网功率数据
+		powerInfo, err := s.yfkAdapter.GetPowerByNetId(ctx, "", areaId)
+		if err != nil {
+			return nil, fmt.Errorf("查询微电网功率数据失败: %w", err)
+		}
+
+		// 设置负荷和光伏发电
+		if powerInfo != nil {
+			paramVo.LoadValue = float32(powerInfo.LoadPac)
+			paramVo.PhotovoltaicPower = float32(powerInfo.PhotovoltaicPac)
+		}
+
+		// 查询微电网下配变
+		deviceInfo, err := s.yfkAdapter.GetTransformerByNetId(ctx, "", areaId)
+		if err != nil {
+			return nil, fmt.Errorf("查询微电网配变失败: %w", err)
+		}
+
+		// 构建输入参数列表
+		inputVoList := make([]*api.BalanceInputVo, 0)
+		for _, config := range configList {
+			// 经济目标特殊处理
+			if config.Identifier.Key == enums.IdentifyEconomicObjectives.Key {
+				vo := &api.BalanceInputVo{
+					Identifier:    config.Identifier,
+					PriorityLevel: config.PriorityLevel,
+				}
+
+				// 查询经济策略列表
+				strategies, err := s.yfkAdapter.GetEconomicStrategies(ctx, areaId)
+				if err != nil || len(strategies) == 0 {
+					// 未配置策略，跳过
+					continue
+				}
+
+				// 查找当前时间匹配的策略
+				currentStrategy := s.findMatchedStrategy(strategies)
+				if currentStrategy == nil {
+					// 当前时段未配置策略
+					inputVoList = append(inputVoList, vo)
+					continue
+				}
+
+				// 查询当前时间的目标
+				vo.Parameter = currentStrategy.RegulationTarget
+				vo.Times = currentStrategy.StartTime + "~" + currentStrategy.EndTime
+
+				// 查询微电网实时数据
+				networkData, err := s.yfkAdapter.GetNetworkDataVo(ctx, areaId)
+				if err == nil && networkData != nil {
+					// 根据调控目标设置实时值
+					if currentStrategy.RegulationTarget == "STORAGE_TARGET" {
+						if networkData.StoragePac != nil {
+							vo.RealValue = fmt.Sprintf("%.2f", *networkData.StoragePac)
+						}
+					} else if currentStrategy.RegulationTarget == "SWITCH_TARGET" {
+						if networkData.TransformerPac != nil {
+							vo.RealValue = fmt.Sprintf("%.2f", *networkData.TransformerPac)
+						}
+					}
+				} else {
+					// 查询实时数据失败
+				}
+
+				inputVoList = append(inputVoList, vo)
+				continue
+			}
+
+			paramVo.AreaName = config.AreaName
+			vo := &api.BalanceInputVo{
+				Identifier:     config.Identifier,
+				PriorityLevel:  config.PriorityLevel,
+				LimitCondition: config.LimitCondition,
+				LimitValue:     config.LimitValue,
+				LimitUnit:      config.LimitUnit,
+			}
+
+			// 查询当前控制目标的最新值
+			if deviceInfo != nil && deviceInfo.Id != "" {
+				realValue, err := s.calcNetRealValue(ctx, deviceInfo.Id, config.Identifier)
+				if err == nil && realValue != nil {
+					vo.RealValue = fmt.Sprintf("%.2f", *realValue)
+				} else {
+					vo.RealValue = "--"
+				}
+			} else {
+				vo.RealValue = "--"
+			}
+
+			inputVoList = append(inputVoList, vo)
+		}
+		paramVo.Inputs = inputVoList
+
+		// 查询输出参数
+		outputList := s.handleNetOutputList(ctx, areaId)
+		paramVo.Outputs = outputList
+
+		// 计算微电网控制值
+		s.calculateNetCounts(paramVo, outputList)
+	} else {
+		// 查询历史数据
+		s.getHistoryNetParam(ctx, paramVo, balanceManager)
+	}
+
+	// 根据调节值生成结论
+	if paramVo.Counts > 0 {
+		paramVo.Conclusion = fmt.Sprintf("微电网需要向上调节 %.2f kW", paramVo.Counts)
+	} else if paramVo.Counts < 0 {
+		paramVo.Conclusion = fmt.Sprintf("微电网需要向下调节 %.2f kW", -paramVo.Counts)
+	} else {
+		paramVo.Conclusion = "微电网当前处于平衡状态"
+	}
+
+	return paramVo, nil
+}
+
+// calcNetRealValue 计算微电网控制目标的真实数值
+func (s *balanceConfigService) calcNetRealValue(ctx context.Context, deviceId string, identifier enums.IdentifyTypeEnum) (*float32, error) {
+	var realValue *float32
+
+	if s.yfkAdapter == nil {
+		value := api.CTL_VALUE
+		return &value, nil
+	}
+
+	switch identifier.Key {
+	case enums.IdentifyVoltageQualified.Key:
+		value, err := s.yfkAdapter.GetVoltageOverTime(ctx, "", deviceId)
+		if err != nil {
+			return nil, err
+		}
+		realValue = value
+
+	case enums.IdentifyTransformerNotOver.Key:
+		value, err := s.yfkAdapter.GetOverLoadValue(ctx, "", deviceId)
+		if err != nil {
+			return nil, err
+		}
+		realValue = value
+
+	case enums.IdentifyGreenPowerSupply.Key:
+		value := api.CTL_VALUE
+		realValue = &value
+
+	case enums.IdentifyEnergyConsumption.Key:
+		value := api.CTL_VALUE
+		realValue = &value
+
+	default:
+		return nil, fmt.Errorf("不支持的标识类型: %s", identifier.Key)
+	}
+
+	return realValue, nil
+}
+
+// handleNetOutputList 处理微电网输出列表
+func (s *balanceConfigService) handleNetOutputList(ctx context.Context, areaId string) []*api.BalanceOutput {
+	balanceOutputs := make([]*api.BalanceOutput, 0)
+
+	// 创建储能、光伏、充电桩输出
+	storage := s.genBalanceOutput("StorageDevice", areaId)
+	photoVoltaicDevice := s.genBalanceOutput("PhotoVoltaicDevice", areaId)
+	chotoVoltaicDevice := s.genBalanceOutput("ChargingGun", areaId)
+
+	balanceOutputs = append(balanceOutputs, storage, photoVoltaicDevice, chotoVoltaicDevice)
+
+	// 获取调节范围信息
+	rangeInfo, err := s.yfkAdapter.GetRangeById(ctx, "", areaId)
+	if err != nil || rangeInfo == nil {
+		return balanceOutputs
+	}
+
+	// StorageDevice 储能
+	storage.UpValue = rangeInfo.StorageUpper
+	storage.DownValue = rangeInfo.StorageLower
+	storage.ControlAreaType = "StorageDevice"
+
+	// 光伏发电 PhotoVoltaicDevice
+	photoVoltaicDevice.UpValue = rangeInfo.PhotovoltaicUpper
+	photoVoltaicDevice.DownValue = rangeInfo.PhotovoltaicLower
+	photoVoltaicDevice.ControlAreaType = "PhotoVoltaicDevice"
+
+	// 充电桩 ChargingGun
+	chotoVoltaicDevice.UpValue = rangeInfo.ChargingPileGunUpper
+	chotoVoltaicDevice.DownValue = rangeInfo.ChargingPileGunLower
+	chotoVoltaicDevice.ControlAreaType = "ChargingGun"
+
+	return balanceOutputs
+}
+
+// calculateNetCounts 计算微电网控制值
+func (s *balanceConfigService) calculateNetCounts(paramVo *api.NetWorkBalanceParamVo, outputList []*api.BalanceOutput) {
+	if len(outputList) == 0 {
+		return
+	}
+
+	var counts float32 = 0
+
+	// 前4个 Counts = 0
+	for _, input := range paramVo.Inputs {
+		if input.ControlValue != 0 {
+			counts += input.ControlValue
+			break
+		}
+	}
+
+	if counts == 0 {
+		if paramVo.PhotovoltaicPower != 0 && paramVo.LoadValue != 0 {
+			counts = paramVo.PhotovoltaicPower - paramVo.LoadValue
+		}
+	}
+
+	paramVo.CourtsValue = counts
+	paramVo.Counts = counts
+}
+
+// getHistoryNetParam 获取微电网历史参数
+func (s *balanceConfigService) getHistoryNetParam(ctx context.Context, paramVo *api.NetWorkBalanceParamVo, balanceManager *api.BalanceManager) {
+	// 查询输入参数
+	inputList, err := s.inputRepo.ListByControlManageId(ctx, balanceManager.ID)
+	if err != nil {
+		return
+	}
+
+	inputVoList := make([]*api.BalanceInputVo, 0)
+	var counts float32 = 0
+	for _, input := range inputList {
+		vo := &api.BalanceInputVo{
+			Identifier:     input.Identifier,
+			PriorityLevel:  input.PriorityLevel,
+			LimitCondition: input.LimitCondition,
+			LimitValue:     input.LimitValue,
+			LimitUnit:      input.LimitUnit,
+			ControlValue:   input.ControlValue,
+		}
+		if input.RealValue != 0 {
+			vo.RealValue = fmt.Sprintf("%.2f", input.RealValue)
+		}
+		counts += input.ControlValue
+		inputVoList = append(inputVoList, vo)
+	}
+	paramVo.Inputs = inputVoList
+	paramVo.Counts = counts
+
+	// 查询输出参数
+	outputList, err := s.outputRepo.ListByControlManageId(ctx, balanceManager.ID)
+	if err != nil {
+		return
+	}
+	paramVo.Outputs = outputList
+}
+
+// findMatchedStrategy 查找当前时间匹配的策略
+func (s *balanceConfigService) findMatchedStrategy(strategies []*api.EconomicStrategyVo) *api.EconomicStrategyVo {
+	now := time.Now()
+	for _, strategy := range strategies {
+		if s.isTimeInPeriod(now, strategy) {
+			return strategy
+		}
+	}
+	return nil
+}
+
+// isTimeInPeriod 判断目标时间是否在策略定义的时段内（支持跨天）
+// 时段格式：startTime和endTime为"HH:mm"格式的字符串（如"06:00"、"22:30"）
+func (s *balanceConfigService) isTimeInPeriod(targetTime time.Time, strategy *api.EconomicStrategyVo) bool {
+	// 解析时段的起止时间
+	startTime, err := time.Parse("15:04", strategy.StartTime)
+	if err != nil {
+		return false
+	}
+	endTime, err := time.Parse("15:04", strategy.EndTime)
+	if err != nil {
+		return false
+	}
+
+	// 提取目标时间的时分部分
+	targetHour := targetTime.Hour()
+	targetMinute := targetTime.Minute()
+	targetMinutes := targetHour*60 + targetMinute
+
+	startMinutes := startTime.Hour()*60 + startTime.Minute()
+	endMinutes := endTime.Hour()*60 + endTime.Minute()
+
+	// 判断是否在时段内（支持跨天）
+	if startMinutes > endMinutes {
+		// 跨天场景（如22:00-06:00）：目标时间 >= 开始时间 或 <= 结束时间
+		return targetMinutes >= startMinutes || targetMinutes <= endMinutes
+	} else {
+		// 非跨天场景（如06:00-18:00）：目标时间 >= 开始时间 且 <= 结束时间
+		return targetMinutes >= startMinutes && targetMinutes <= endMinutes
+	}
 }
 
 // GetCourtsLastParam 获取台区的最新参数

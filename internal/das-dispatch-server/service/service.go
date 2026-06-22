@@ -11,6 +11,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/database"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/rocketmqclient"
+	energyService "git.utapp.cn/das-go/internal/das-dispatch-server/energy/service"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	yfkclient "git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
@@ -200,4 +201,17 @@ func (s *Service) CourtsBalanceService() CourtsBalanceService {
 // SwitchEquipmentStatusService 创建开关设备状态服务
 func (s *Service) SwitchEquipmentStatusService() SwitchEquipmentStatusService {
 	return NewSwitchEquipmentStatusService(s.store.SwitchEquipmentStatusRepository())
+}
+
+// RegulationService 创建能源调控服务
+func (s *Service) RegulationService() energyService.RegulationService {
+	return energyService.NewRegulationService(
+		s.store.BalanceManagerRepository(),
+		s.store.BalanceConfigRepository(),
+		s.store.BalanceInputRepository(),
+		s.store.BalanceOutputRepository(),
+		s.store.BalanceControlLogRepository(),
+		NewYfkAdapterService(),
+		yfkclient.NewYfkHttpClient().BasePowerAreaService(),
+	)
 }

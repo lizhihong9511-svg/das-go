@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	equipmentapi "git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
@@ -145,4 +147,81 @@ func (c *equipment) QueryEquipmentRatedCurrent(equipmentIdList []string) ([]*equ
 		return nil, errors.WithStack(err)
 	}
 	return data, nil
+}
+
+func (c *equipment) List(dto *equipmentapi.EquipmentQueryOneDTO) ([]*equipmentapi.EquipmentVO, error) {
+	u := c.addr + "/list"
+	queryParams := url.Values{}
+	if dto.StationMrid != "" {
+		queryParams.Set("stationMrid", dto.StationMrid)
+	}
+	if dto.BayMrid != "" {
+		queryParams.Set("bayMrid", dto.BayMrid)
+	}
+	if dto.Equclassid != nil {
+		queryParams.Set("equclassid", strconv.FormatInt(*dto.Equclassid, 10))
+	}
+	if dto.EquipmentType != 0 {
+		queryParams.Set("equipmentType", strconv.FormatInt(dto.EquipmentType, 10))
+	}
+	if dto.EquipmentSmallType != nil {
+		queryParams.Set("equipmentSmallType", strconv.FormatInt(*dto.EquipmentSmallType, 10))
+	}
+	if dto.VoltageBaseMrid != "" {
+		queryParams.Set("voltageBaseMrid", dto.VoltageBaseMrid)
+	}
+	if dto.ProfessionType != nil {
+		queryParams.Set("professionType", strconv.FormatInt(*dto.ProfessionType, 10))
+	}
+	if dto.Keyword != "" {
+		queryParams.Set("keyword", dto.Keyword)
+	}
+	if dto.RegionMrid != "" {
+		queryParams.Set("regionMrid", dto.RegionMrid)
+	}
+	if dto.SubregionMrid != "" {
+		queryParams.Set("subregionMrid", dto.SubregionMrid)
+	}
+	if dto.FeederMrid != "" {
+		queryParams.Set("feederMrid", dto.FeederMrid)
+	}
+	if dto.AreaMrid != "" {
+		queryParams.Set("areaMrid", dto.AreaMrid)
+	}
+	if dto.GridMrid != "" {
+		queryParams.Set("gridMrid", dto.GridMrid)
+	}
+	if dto.GridUnitMrid != "" {
+		queryParams.Set("gridUnitMrid", dto.GridUnitMrid)
+	}
+	if dto.RadioAreaMrid != "" {
+		queryParams.Set("radioAreaMrid", dto.RadioAreaMrid)
+	}
+	if dto.ElectricityUserMrid != "" {
+		queryParams.Set("electricityUserMrid", dto.ElectricityUserMrid)
+	}
+	if dto.Ip != "" {
+		queryParams.Set("ip", dto.Ip)
+	}
+	for _, v := range dto.EquipmentTypeList {
+		queryParams.Add("equipmentTypeList", strconv.FormatInt(v, 10))
+	}
+	for _, v := range dto.EquipmentSmallTypeList {
+		queryParams.Add("equipmentSmallTypeList", strconv.FormatInt(v, 10))
+	}
+	if len(queryParams) > 0 {
+		u = u + "?" + queryParams.Encode()
+	}
+
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	resp, err := executeHttpRequest[[]*equipmentapi.EquipmentVO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	return resp, nil
 }

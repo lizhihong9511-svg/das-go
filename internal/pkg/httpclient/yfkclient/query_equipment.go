@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 
+	das_config_api "git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -244,4 +246,34 @@ func (c *queryEquipment) QueryEquipmentRatedCurrent(ids []string) ([]*api.Equipm
 		return nil, errors.WithStack(err)
 	}
 	return data, nil
+}
+
+func (c *queryEquipment) GetNetworkDataVo(powerAreaMrid string) (*dataquery_api.NetworkDataVO, error) {
+	u := c.addr + "/common/dataquery/network/getNetworkDataVo?powerAreaMrid=" + powerAreaMrid
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	resp, err := executeHttpRequest[*dataquery_api.NetworkDataVO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	return resp, nil
+}
+
+func (c *queryEquipment) StrategyList(microgridMrid string) ([]*das_config_api.EconomicStrategyVo, error) {
+	u := c.addr + "/microgrid/config/strategyList?microgridMrid=" + microgridMrid
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	resp, err := executeHttpRequest[[]*das_config_api.EconomicStrategyVo](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	return resp, nil
 }
