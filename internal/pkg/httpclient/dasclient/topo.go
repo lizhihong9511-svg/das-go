@@ -124,32 +124,96 @@ func (c *dasGraphClient) QueryRelationShipByGraphId(graphId, outputBreakerId str
 }
 
 func (c *dasGraphClient) QueryBreakerByGraphId(graphId string) (map[string]map[string]string, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.queryBreakerByGraphId(graphId)
-	return nil, errors.New("TODO: QueryBreakerByGraphId 需要实现对应的 HTTP 调用")
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/fault/queryBreakerByGraphId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[map[string]map[string]string](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
 func (c *dasGraphClient) QueryRelationshipOfSwitchByGraphId(graphId string) ([]*api.SwitchRelationship, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.queryRelationshipOfSwitchByGraphId(graphId)
-	return nil, errors.New("TODO: QueryRelationshipOfSwitchByGraphId 需要实现对应的 HTTP 调用")
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/fault/queryRelationshipOfSwitchByGraphId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*api.SwitchRelationship](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
 func (c *dasGraphClient) SearchFaultUpstreamBreakerById(graphId, switchId string) ([]*api.SwitchDTO, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.searchFaultUpstreamBreakerById(graphId, switchId)
-	return nil, errors.New("TODO: SearchFaultUpstreamBreakerById 需要实现对应的 HTTP 调用")
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	params.Set("switchId", switchId)
+	fullURL := fmt.Sprintf("%s/fault/searchFaultUpstreamBreakerById?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*api.SwitchDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
 func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId string) ([]*api.SwitchDTO, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.queryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId)
-	return nil, errors.New("TODO: QueryLowVoltageSwitchByFaultAreaSwitchId 需要实现对应的 HTTP 调用")
+	params := url.Values{}
+	params.Set("switchId", switchId)
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/fault/queryLowVoltageSwitchByFaultAreaSwitchId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*api.SwitchDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
 func (c *dasGraphClient) QuerySingleNode(graphId string, propertyMap map[string]string) (*api.NodeDTO, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	return nil, errors.New("TODO: QuerySingleNode 需要实现对应的 HTTP 调用")
+	body := map[string]interface{}{
+		"graphId":     graphId,
+		"propertyMap": propertyMap,
+	}
+	bodyBytes, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	fullURL := fmt.Sprintf("%s/fault/querySingleNode", c.addr)
+	req, err := http.NewRequest("POST", fullURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[*api.NodeDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
 func (c *dasGraphClient) QuerySwitchesByIds(ids []string) ([]*api.SwitchDTO, error) {

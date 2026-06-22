@@ -26,8 +26,8 @@ type NodeDTO struct {
 }
 
 type SwitchRelationship struct {
-	Parent   *NodeDTO
-	Children []*NodeDTO
+	Parent   *NodeDTO   `json:"parent"`
+	Children []*NodeDTO `json:"children"`
 }
 
 // RunModeDTO 线路运行方式数据传输对象

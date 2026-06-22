@@ -31,6 +31,13 @@ func InstallTopoAnalysisRouter(router *gin.Engine) {
 	// 方式切换
 	router.GET("/gda/getRunMode", topoCtrl.getRunMode)
 
+	// 故障分析相关接口
+	router.GET("/fault/queryBreakerByGraphId", topoCtrl.queryBreakerByGraphId)
+	router.GET("/fault/queryRelationshipOfSwitchByGraphId", topoCtrl.queryRelationshipOfSwitchByGraphId)
+	router.GET("/fault/searchFaultUpstreamBreakerById", topoCtrl.searchFaultUpstreamBreakerById)
+	router.GET("/fault/queryLowVoltageSwitchByFaultAreaSwitchId", topoCtrl.queryLowVoltageSwitchByFaultAreaSwitchId)
+	router.POST("/fault/querySingleNode", topoCtrl.querySingleNode)
+
 }
 
 type topoController struct {
@@ -285,6 +292,129 @@ func (c *topoController) queryAllOutputSwitchList(ctx *gin.Context) {
 	}
 	response.WriteDasResponse(ctx, nil, result)
 }
+
+// @Summary 根据图形ID查询所有断路器节点
+// @Description 根据图形ID查询所有断路器节点信息
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图形ID"
+// @Success 200 {object} response.DasResponse{data=map[string]map[string]string}
+// @Failure 400 {object} response.DasResponse
+// @Router /fault/queryBreakerByGraphId [get]
+func (c *topoController) queryBreakerByGraphId(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "图形ID不能为空"), nil)
+		return
+	}
+	result, err := c.srv.TopoAnalysisService().QueryBreakerByGraphId(ctx, graphId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// @Summary 根据图形ID查询开关的上下游关系
+// @Description 根据图形ID查询开关的上下游关系
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图形ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchRelationship}
+// @Failure 400 {object} response.DasResponse
+// @Router /fault/queryRelationshipOfSwitchByGraphId [get]
+func (c *topoController) queryRelationshipOfSwitchByGraphId(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "图形ID不能为空"), nil)
+		return
+	}
+	result, err := c.srv.TopoAnalysisService().QueryRelationshipOfSwitchByGraphId(ctx, graphId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// @Summary 根据故障开关ID查找上游断路器
+// @Description 根据故障开关ID查找上游断路器
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图形ID"
+// @Param switchId query string true "开关ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /fault/searchFaultUpstreamBreakerById [get]
+func (c *topoController) searchFaultUpstreamBreakerById(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	switchId := ctx.Query("switchId")
+	if graphId == "" || switchId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "图形ID和开关ID不能为空"), nil)
+		return
+	}
+	result, err := c.srv.TopoAnalysisService().SearchFaultUpstreamBreakerById(ctx, graphId, switchId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// @Summary 根据故障区域开关ID查找低压进线侧开关
+// @Description 根据故障区域开关ID查找有分布式电源的低压进线侧开关
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param switchId query string true "开关ID"
+// @Param graphId query string true "图形ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /fault/queryLowVoltageSwitchByFaultAreaSwitchId [get]
+func (c *topoController) queryLowVoltageSwitchByFaultAreaSwitchId(ctx *gin.Context) {
+	switchId := ctx.Query("switchId")
+	graphId := ctx.Query("graphId")
+	if switchId == "" || graphId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "开关ID和图形ID不能为空"), nil)
+		return
+	}
+	result, err := c.srv.TopoAnalysisService().QueryLowVoltageSwitchByFaultAreaSwitchId(ctx, switchId, graphId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// @Summary 根据属性查询单个节点
+// @Description 根据图形ID和属性查询单个节点
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param request body object{graphId=string,propertyMap=object} true "查询参数"
+// @Success 200 {object} response.DasResponse{data=api.NodeDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /fault/querySingleNode [post]
+func (c *topoController) querySingleNode(ctx *gin.Context) {
+	var req struct {
+		GraphID     string            `json:"graphId" binding:"required"`
+		PropertyMap map[string]string `json:"propertyMap" binding:"required"`
+	}
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	result, err := c.srv.TopoAnalysisService().QuerySingleNode(ctx, req.GraphID, req.PropertyMap)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
 func newTopoController(srv *service.Service) *topoController {
 	return &topoController{srv: srv}
 }
