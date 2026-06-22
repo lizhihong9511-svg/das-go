@@ -59,26 +59,39 @@ type faLoadTransferService struct {
 func newFaLoadTransferService(
 	faultLineConfigService FaultLineConfigService,
 	loadStatisticsService LoadStatisticsService,
-	faultAreaLoadSideSearcher *FaultAreaLoadSideSearcher,
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
 	operationRepo store.OperationRepository,
 	transferLinePriorityRepo store.TransferLinePriorityRepository,
 	topoService httpclient.TopoAnalysisService,
 	yfkHttpClient httpclient.YfkHttpClient,
-	allFeederSwitchDTOMap map[string]*graphapi.SwitchDTO,
-	graphFaDataAll *graphapi.GraphFaData,
-	graphFaData *graphapi.GraphFaData,
-	controlFailDevIds []string,
-	transferLinePriorityMap map[string]*api.TransferLinePriority,
-	lockedFeedFaultMap map[string]string,
-	allFeedSwitchDTOMap map[string]*graphapi.SwitchDTO,
-	isDelayRetry bool,
 ) (*faLoadTransferService, error) {
 
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "init redis db1 failed: %v", err)
 	}
+
+	allFeederSwitchDTOMap := make(map[string]*graphapi.SwitchDTO)
+	allFeedSwitchDTOMap := make(map[string]*graphapi.SwitchDTO)
+	transferLinePriorityMap := make(map[string]*api.TransferLinePriority)
+	lockedFeedFaultMap := make(map[string]string)
+	controlFailDevIds := make([]string, 0)
+	graphFaDataAll := &graphapi.GraphFaData{}
+	graphFaData := &graphapi.GraphFaData{}
+	isDelayRetry := false
+
+	// 创建FaultAreaLoadSideSearcher
+	criticalSwitchIDs := make(map[string]struct{})
+	allLineDevIDs := make(map[string]struct{})
+	controlFailDevIDs := make(map[string]struct{})
+
+	faultAreaLoadSideSearcher := NewFaultAreaLoadSideSearcher(
+		graphFaData,
+		criticalSwitchIDs,
+		allLineDevIDs,
+		controlFailDevIDs,
+		redisDB1,
+	)
 
 	return &faLoadTransferService{
 		faultLineConfigService:    faultLineConfigService,

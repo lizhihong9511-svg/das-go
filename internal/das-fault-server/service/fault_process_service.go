@@ -28,7 +28,8 @@ type faultProcessService struct {
 	redisClient *goredis.Client
 }
 
-func newFaultProcessService(redisClient *goredis.Client) FaultProcessService {
+func newFaultProcessService() *faultProcessService {
+	redisClient, _ := utils.RedisDB("DB1")
 	return &faultProcessService{
 		redisClient: redisClient,
 	}

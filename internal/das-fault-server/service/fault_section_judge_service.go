@@ -14,6 +14,7 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
+	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
@@ -59,14 +60,14 @@ type FaultSectionContext struct {
 }
 
 func newFaultSectionJudgeService(
-	redisClient *goredis.Client,
 	faBasicFunction *FaBasicFunction,
 	topoService httpclient.TopoAnalysisService,
 	faultRecoveryRepo store.FaultRecoveryRecordRepository,
 	baseEquipmentRepo store.BaseEquipmentRepository,
 	faultProcess FaultProcessService,
 	mqttService IMqttService,
-) FaultSectionJudgeService {
+) *faultSectionJudgeService {
+	redisClient, _ := utils.RedisDB("DB1")
 	return &faultSectionJudgeService{
 		redisClient:       redisClient,
 		faBasicFunction:   faBasicFunction,

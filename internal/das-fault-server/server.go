@@ -9,8 +9,11 @@ import (
 	"fmt"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/config"
+	"git.utapp.cn/das-go/internal/das-fault-server/service"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/database"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/rocketmqclient"
+	"git.utapp.cn/das-go/internal/das-fault-server/task"
+
 	//"git.utapp.cn/das-go/internal/das-fault-server/task"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
@@ -25,7 +28,7 @@ type apiServer struct {
 	redisOptions     *genericoptions.RedisOptions
 	gRPCAPIServer    *grpcserver.GRPCAPIServer
 	genericAPIServer *genericapiserver.GenericAPIServer
-	//scheduledTask    *task.ScheduledTask // 定时任务
+	scheduledTask    *task.ScheduledTask // 定时任务
 }
 
 type preparedAPIServer struct {
@@ -61,24 +64,22 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 	//// 注册对外提供的grpc服务接口
 	//GRPCRegister(grpcServer.Server)
 
-	// 创建服务实例
-	//srv := service.NewService()
+	//创建服务实例
+	srv := service.NewService()
 
 	// 创建定时任务
-	//scheduledTask := task.NewScheduledTask(
-	//	srv.CourtsBalanceService(),
-	//	srv.BalanceConfigService(),
-	//	nil, // lineBalanceTask 需要实现
-	//	nil, // lineBalanceHelper 需要实现
-	//	cfg.ScheduledTaskOptions,
-	//)
+	scheduledTask := task.NewScheduledTask(
+		srv.FaultDelayProcessService(),
+
+		cfg.ScheduledTaskOptions,
+	)
 
 	server := &apiServer{
 		gs: gs,
 		//redisOptions:     cfg.RedisOptions,
 		genericAPIServer: genericServer,
 		//gRPCAPIServer:    grpcServer,
-		//scheduledTask: scheduledTask,
+		scheduledTask: scheduledTask,
 	}
 
 	return server, nil
@@ -89,18 +90,18 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 	initRouter(s.genericAPIServer.Engine)
 
 	// 启动定时任务
-	//if s.scheduledTask != nil {
-	//	log.Info("启动定时任务...")
-	//	s.scheduledTask.Start()
-	//}
+	if s.scheduledTask != nil {
+		log.Info("启动定时任务...")
+		s.scheduledTask.Start()
+	}
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
 		// 停止定时任务
-		//if s.scheduledTask != nil {
-		//	log.Info("停止定时任务...")
-		//	s.scheduledTask.Stop()
-		//}
+		if s.scheduledTask != nil {
+			log.Info("停止定时任务...")
+			s.scheduledTask.Stop()
+		}
 
 		st, _ := database.GetRDSFactory(nil)
 		if st != nil {
@@ -154,7 +155,6 @@ func buildGenericConfig(cfg *config.Config) (genericConfig *genericapiserver.Con
 	return
 }
 
-// nolint: unparam
 func buildGRPCConfig(cfg *config.Config) (*grpcserver.GRPCConfig, error) {
 	return &grpcserver.GRPCConfig{
 		Name:       cfg.GenericServerRunOptions.Name,
