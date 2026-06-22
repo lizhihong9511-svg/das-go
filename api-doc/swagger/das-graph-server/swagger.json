@@ -4,6 +4,200 @@
         "contact": {}
     },
     "paths": {
+        "/balance/orderNearestTransformerList": {
+            "post": {
+                "description": "查询最近变压器列表，按距离排序",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "主动平衡拓扑"
+                ],
+                "summary": "查询最近变压器列表",
+                "parameters": [
+                    {
+                        "description": "设备ID",
+                        "name": "deviceId",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "变压器ID列表",
+                        "name": "transformerIds",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.BalanceRespDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求错误",
+                        "schema": {
+                            "$ref": "#/definitions/core.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/core.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/balance/queryRelatedSwitchByTransformerId": {
+            "get": {
+                "description": "根据变压器ID查询相关开关",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "主动平衡拓扑"
+                ],
+                "summary": "根据变压器ID查询相关开关",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "变压器ID",
+                        "name": "transformerId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.NodeDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求错误",
+                        "schema": {
+                            "$ref": "#/definitions/core.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/core.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/balance/queryRelationShipByGraphId": {
+            "get": {
+                "description": "根据图ID查询关系树",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "主动平衡拓扑"
+                ],
+                "summary": "根据图ID查询关系",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "输出断路器ID",
+                        "name": "outputBreakerId",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.TreeNodeDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求错误",
+                        "schema": {
+                            "$ref": "#/definitions/core.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/core.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/color/getFeederSupplyRangeColorByDeviceId": {
             "get": {
                 "description": "根据设备ID获取馈线供电范围的颜色信息",
@@ -278,6 +472,124 @@
                         "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/fault-recovery/query-breaker-by-graph-id": {
+            "get": {
+                "description": "根据图ID查询断路器信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据图ID查询断路器",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "object",
+                                                "additionalProperties": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/core.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/core.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fault-recovery/query-relationship-of-switch-by-graph-id": {
+            "get": {
+                "description": "根据图ID查询开关之间的关系",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据图ID查询开关关系",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.TopoRelationshipDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/core.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/core.Response"
                         }
                     }
                 }
@@ -580,7 +892,12 @@
                                     "properties": {
                                         "data": {
                                             "type": "object",
-                                            "additionalProperties": true
+                                            "additionalProperties": {
+                                                "type": "object",
+                                                "additionalProperties": {
+                                                    "type": "string"
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -696,6 +1013,48 @@
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/topo/queryAllOutputSwitchList": {
+            "get": {
+                "description": "查询所有出线开关列表",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "拓扑分析服务"
+                ],
+                "summary": "查询所有出线开关列表",
+                "responses": {
+                    "200": {
+                        "description": "查询成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {}
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
                         "schema": {
                             "$ref": "#/definitions/response.DasResponse"
                         }
@@ -1924,11 +2283,42 @@
                 }
             }
         },
+        "api.BalanceRespDTO": {
+            "type": "object",
+            "properties": {
+                "currentNodeDTO": {
+                    "description": "查询节点DTO",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.NodeDTO"
+                        }
+                    ]
+                },
+                "distance": {
+                    "description": "当前查询节点到变压器的距离",
+                    "type": "number"
+                },
+                "substationDTO": {
+                    "description": "台区容器DTO",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.NodeDTO"
+                        }
+                    ]
+                },
+                "transformerNodeDTO": {
+                    "description": "台区变压器节点DTO",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/api.NodeDTO"
+                        }
+                    ]
+                }
+            }
+        },
         "api.BatchUploadCIMFileReq": {
             "type": "object",
             "required": [
-                "directoryId",
-                "drawType",
                 "subregionId"
             ],
             "properties": {
@@ -2221,6 +2611,53 @@
                     "description": "UpdateTime 最后更新时间",
                     "type": "string",
                     "example": "2024-02-20T14:22:00+08:00"
+                }
+            }
+        },
+        "api.TopoRelationshipDTO": {
+            "type": "object",
+            "properties": {
+                "nodes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/api.NodeDTO"
+                    }
+                },
+                "relationship": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "boolean"
+                        }
+                    }
+                }
+            }
+        },
+        "api.TreeNodeDTO": {
+            "type": "object",
+            "properties": {
+                "attributes": {
+                    "description": "属性",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "children": {
+                    "description": "子节点对象集合",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.TreeNodeDTO"
+                    }
+                },
+                "id": {
+                    "description": "自己的ID",
+                    "type": "string"
+                },
+                "parentId": {
+                    "description": "父节点ID",
+                    "type": "string"
                 }
             }
         },

@@ -1,0 +1,185 @@
+package service
+
+import (
+	"context"
+	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/das-graph-server/enums"
+	"git.utapp.cn/das-go/internal/das-graph-server/model"
+	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/collection"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"strings"
+)
+
+type FaultRecoveryService interface {
+	QueryBreakerByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error)
+	QueryRelationshipOfSwitchByGraphId(ctx context.Context, graphId string) (*api.TopoRelationshipDTO, error)
+	SearchFaultUpstreamBreakerById(ctx context.Context, id string) (*api.SwitchDTO, error)
+	QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, graphId string, switchId string) ([]*api.SwitchDTO, error)
+	QuerySingleNode(ctx context.Context, id string) (*api.NodeDTO, error)
+}
+
+// faultRecoveryServiceImpl 故障恢复服务实现
+type faultRecoveryServiceImpl struct {
+	srv *Service
+}
+
+// NewFaultRecoveryService 创建新的故障恢复服务实例
+func NewFaultRecoveryService(srv *Service) FaultRecoveryService {
+	return &faultRecoveryServiceImpl{
+		srv: srv,
+	}
+}
+
+// QueryBreakerByGraphId 根据图ID查询断路器节点
+func (f *faultRecoveryServiceImpl) QueryBreakerByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error) {
+	var result = make(map[string]map[string]string)
+	query := "MATCH(n:Breaker)-[:FILE_TO]->(:FILE {id: $graphId}) RETURN n LIMIT 5000"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId}, nil)
+	if err != nil {
+		return nil, err
+	}
+	for queryResult.Next() {
+		record := queryResult.Record()
+		n, _ := record.Get("n")
+		node, _ := convertToGraphNode(n)
+		result[node.ID] = node.Properties
+	}
+	return result, nil
+}
+func (f *faultRecoveryServiceImpl) QueryRelationshipOfSwitchByGraphId(ctx context.Context, graphId string) (*api.TopoRelationshipDTO, error) {
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "graphId不能为空")
+	}
+	graph, err := f.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelOne)
+	if err != nil {
+		return nil, err
+	}
+	var breakerNodes = make(map[string]*model.GraphNode)
+	// 查找出出线开关
+	for _, node := range graph.GraphNodes {
+		// 对应Java过滤逻辑
+		if node.Properties["type"] == "Breaker" &&
+			node.Properties["PSRType"] == "PD_30500000" &&
+			node.Properties["EquipmentContainer"] != "" &&
+			strings.HasPrefix(node.Properties["EquipmentContainer"], "PD_30000000_") {
+			breakerNodes[node.ID] = node
+		}
+	}
+	if len(breakerNodes) == 0 {
+		return &api.TopoRelationshipDTO{}, nil
+	}
+	var tmpResult = make(map[string]map[string]bool)
+	for _, breakerNode := range breakerNodes {
+		stack := collection.NewStack[string]()
+		nodeToPreSwitchIdMap := make(map[string]string)
+		stack.Push(breakerNode.ID)
+		visited := make(map[string]struct{})
+		for !stack.IsEmpty() {
+			currentNodeId, _ := stack.Pop()
+			currentNode := graph.GraphNodes[currentNodeId]
+			currentPreSwitchNodeId := nodeToPreSwitchIdMap[currentNodeId]
+			if _, exists := visited[currentNodeId]; !exists {
+				visited[currentNodeId] = struct{}{}
+				if currentNode.Type == "Breaker" || currentNode.Type == "LoadBreakSwitch" {
+					// 排除出线开关自身
+					if currentNode.ID != breakerNode.ID {
+						if _, exists := tmpResult[currentPreSwitchNodeId]; !exists {
+							tmpResult[currentPreSwitchNodeId] = map[string]bool{
+								currentNode.ID: true,
+							}
+						} else {
+							tmpResult[currentPreSwitchNodeId][currentNode.ID] = true
+						}
+					}
+					if currentNode.GetProperty("normalOpen") == "true" {
+						continue
+					}
+					currentPreSwitchNodeId = currentNodeId
+				}
+				for neighborId := range graph.AdjacencyList[currentNodeId] {
+					if _, exists := visited[neighborId]; !exists {
+						stack.Push(neighborId)
+						nodeToPreSwitchIdMap[neighborId] = currentPreSwitchNodeId
+					}
+
+				}
+			}
+		}
+	}
+	nodes := make(map[string]*api.NodeDTO)
+	for preSwitchNodeId, nodesIds := range tmpResult {
+		preSwitchNode := graph.GraphNodes[preSwitchNodeId]
+		nodes[preSwitchNode.ID] = &api.NodeDTO{
+			ID:      preSwitchNode.ID,
+			MRID:    preSwitchNode.Properties["mRID"],
+			Name:    preSwitchNode.Name,
+			Type:    preSwitchNode.Type,
+			GraphID: graphId,
+		}
+		for nodeId := range nodesIds {
+			node := graph.GraphNodes[nodeId]
+			nodes[node.ID] = &api.NodeDTO{
+				ID:      node.ID,
+				MRID:    node.Properties["mRID"],
+				Name:    node.Name,
+				Type:    node.Type,
+				GraphID: graphId,
+			}
+		}
+	}
+	return &api.TopoRelationshipDTO{Nodes: nodes, Relationship: tmpResult}, nil
+}
+
+func (f *faultRecoveryServiceImpl) SearchFaultUpstreamBreakerById(ctx context.Context, id string) (*api.SwitchDTO, error) {
+	query := "MATCH path = (a {id: $id})-[:Connect*]->(b:Breaker {PSRType:'PD_30500000'})\n" +
+		"WHERE a.fileName=b.fileName AND ALL(node IN nodes(path) WHERE NOT EXISTS(node.normalOpen) OR (EXISTS(node.normalOpen) AND node.normalOpen = 'false'))\n" +
+		"RETURN b"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if queryResult.Next() {
+		record := queryResult.Record()
+		b, _ := record.Get("b")
+		node, _ := convertToGraphNode(b)
+		return (&api.SwitchDTO{}).FromMap(node.Properties), nil
+	}
+	return nil, errors.WithCode(code.ErrBusinessCode, "未找到上游断路器")
+}
+func (f *faultRecoveryServiceImpl) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, graphId string, switchId string) ([]*api.SwitchDTO, error) {
+	query := "MATCH (a:Breaker {PSRType: 'PD_30500000'}),(b:EnergySource) WHERE a.fileName CONTAINS $graphId AND b.fileName CONTAINS $graphId \n" +
+		" WITH shortestPath((a)-[:Connect*]->(b)) AS path WITH nodes(path) AS nodes WHERE any(node in nodes WHERE node.type='Breaker' AND node.id=$switchId) AND any(node IN nodes WHERE node.type='Breaker' AND node.BaseVoltage<>'PD_BaseVoltage_22')\n" +
+		" RETURN DISTINCT last([node IN nodes WHERE node.type='Breaker' AND node.BaseVoltage<>'PD_BaseVoltage_22']) AS lowLevelBreaker"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"switchId": switchId, "graphId": graphId}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.SwitchDTO, 0)
+	if queryResult.Next() {
+		record := queryResult.Record()
+		b, _ := record.Get("lowLevelBreaker")
+		node, _ := convertToGraphNode(b)
+		result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+	}
+	return result, nil
+}
+
+func (f *faultRecoveryServiceImpl) QuerySingleNode(ctx context.Context, id string) (*api.NodeDTO, error) {
+	nodes, err := f.srv.TopoToolbox().GetGraphNodeByIds(ctx, []string{id})
+	if err != nil {
+		return nil, err
+	}
+	if len(nodes) != 1 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "节点不存在")
+	}
+	node := nodes[id]
+	return &api.NodeDTO{
+		ID:      id,
+		MRID:    node.Properties["mRID"],
+		Name:    node.Name,
+		Type:    node.Type,
+		GraphID: node.GetProperty("fileName"),
+	}, nil
+}

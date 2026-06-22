@@ -7,6 +7,24 @@ definitions:
         example: "0"
         type: string
     type: object
+  api.BalanceRespDTO:
+    properties:
+      currentNodeDTO:
+        allOf:
+        - $ref: '#/definitions/api.NodeDTO'
+        description: 查询节点DTO
+      distance:
+        description: 当前查询节点到变压器的距离
+        type: number
+      substationDTO:
+        allOf:
+        - $ref: '#/definitions/api.NodeDTO'
+        description: 台区容器DTO
+      transformerNodeDTO:
+        allOf:
+        - $ref: '#/definitions/api.NodeDTO'
+        description: 台区变压器节点DTO
+    type: object
   api.BatchUploadCIMFileReq:
     properties:
       algorithmType:
@@ -30,8 +48,6 @@ definitions:
       userGraphDirectoryId:
         type: integer
     required:
-    - directoryId
-    - drawType
     - subregionId
     type: object
   api.BatchUploadResultVO:
@@ -230,6 +246,38 @@ definitions:
         example: "2024-02-20T14:22:00+08:00"
         type: string
     type: object
+  api.TopoRelationshipDTO:
+    properties:
+      nodes:
+        additionalProperties:
+          $ref: '#/definitions/api.NodeDTO'
+        type: object
+      relationship:
+        additionalProperties:
+          additionalProperties:
+            type: boolean
+          type: object
+        type: object
+    type: object
+  api.TreeNodeDTO:
+    properties:
+      attributes:
+        additionalProperties:
+          type: string
+        description: 属性
+        type: object
+      children:
+        description: 子节点对象集合
+        items:
+          $ref: '#/definitions/api.TreeNodeDTO'
+        type: array
+      id:
+        description: 自己的ID
+        type: string
+      parentId:
+        description: 父节点ID
+        type: string
+    type: object
   api.UpdateDirectoryDTO:
     properties:
       directoryId:
@@ -349,6 +397,125 @@ definitions:
 info:
   contact: {}
 paths:
+  /balance/orderNearestTransformerList:
+    post:
+      consumes:
+      - application/json
+      description: 查询最近变压器列表，按距离排序
+      parameters:
+      - description: 设备ID
+        in: body
+        name: deviceId
+        required: true
+        schema:
+          type: string
+      - description: 变压器ID列表
+        in: body
+        name: transformerIds
+        required: true
+        schema:
+          items:
+            type: string
+          type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.BalanceRespDTO'
+                  type: array
+              type: object
+        "400":
+          description: 请求错误
+          schema:
+            $ref: '#/definitions/core.Response'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/core.Response'
+      summary: 查询最近变压器列表
+      tags:
+      - 主动平衡拓扑
+  /balance/queryRelatedSwitchByTransformerId:
+    get:
+      consumes:
+      - application/json
+      description: 根据变压器ID查询相关开关
+      parameters:
+      - description: 变压器ID
+        in: query
+        name: transformerId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.NodeDTO'
+                  type: array
+              type: object
+        "400":
+          description: 请求错误
+          schema:
+            $ref: '#/definitions/core.Response'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/core.Response'
+      summary: 根据变压器ID查询相关开关
+      tags:
+      - 主动平衡拓扑
+  /balance/queryRelationShipByGraphId:
+    get:
+      consumes:
+      - application/json
+      description: 根据图ID查询关系树
+      parameters:
+      - description: 图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      - description: 输出断路器ID
+        in: query
+        name: outputBreakerId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.TreeNodeDTO'
+              type: object
+        "400":
+          description: 请求错误
+          schema:
+            $ref: '#/definitions/core.Response'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/core.Response'
+      summary: 根据图ID查询关系
+      tags:
+      - 主动平衡拓扑
   /color/getFeederSupplyRangeColorByDeviceId:
     get:
       consumes:
@@ -519,6 +686,78 @@ paths:
       summary: 电源点追溯
       tags:
       - 拓扑分析服务
+  /fault-recovery/query-breaker-by-graph-id:
+    get:
+      consumes:
+      - application/json
+      description: 根据图ID查询断路器信息
+      parameters:
+      - description: 图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  additionalProperties:
+                    additionalProperties:
+                      type: string
+                    type: object
+                  type: object
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/core.Response'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/core.Response'
+      summary: 根据图ID查询断路器
+      tags:
+      - 故障恢复
+  /fault-recovery/query-relationship-of-switch-by-graph-id:
+    get:
+      consumes:
+      - application/json
+      description: 根据图ID查询开关之间的关系
+      parameters:
+      - description: 图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.TopoRelationshipDTO'
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/core.Response'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/core.Response'
+      summary: 根据图ID查询开关关系
+      tags:
+      - 故障恢复
   /fault/queryOutputSwitchByFeederId:
     get:
       consumes:
@@ -694,7 +933,10 @@ paths:
             - $ref: '#/definitions/response.DasResponse'
             - properties:
                 data:
-                  additionalProperties: true
+                  additionalProperties:
+                    additionalProperties:
+                      type: string
+                    type: object
                   type: object
               type: object
         "400":
@@ -767,6 +1009,31 @@ paths:
           schema:
             $ref: '#/definitions/response.DasResponse'
       summary: 查询指定标签的节点
+      tags:
+      - 拓扑分析服务
+  /topo/queryAllOutputSwitchList:
+    get:
+      consumes:
+      - application/json
+      description: 查询所有出线开关列表
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 查询成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items: {}
+                  type: array
+              type: object
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 查询所有出线开关列表
       tags:
       - 拓扑分析服务
   /topoFile/batchDownload:

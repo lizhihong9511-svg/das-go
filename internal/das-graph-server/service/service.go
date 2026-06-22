@@ -70,3 +70,7 @@ func (s *Service) TopoToolbox() TopoToolbox {
 func (s *Service) BalanceService() BalanceService {
 	return newBalanceService(s)
 }
+
+func (s *Service) FaultRecoveryService() FaultRecoveryService {
+	return NewFaultRecoveryService(s)
+}

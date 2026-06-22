@@ -85,6 +85,22 @@ type SwitchDTO struct {
 	Properties                map[string]string `json:"properties"`                // 节点属性
 }
 
+func (s *SwitchDTO) FromMap(prop map[string]string) *SwitchDTO {
+	s.ID = prop["id"]
+	s.MRID = prop["mRID"]
+	s.Name = prop["name"]
+	s.Type = prop["type"]
+	s.IsOpen = prop["open"] == "true"
+	s.PsrTypeID = prop["PSRType"]
+	s.EquipmentContainerID = prop["EquipmentContainer"]
+	s.EquipmentBelongtoFeederID = prop["EquipmentBelongtoFeeder"]
+	s.GraphID = prop["fileName"]
+	s.PointID = prop["pointID"]
+	s.PointTypeID = prop["pointTypeID"]
+	s.IsNormalOpen = prop["normalOpen"] == "true"
+	return s
+}
+
 // BalanceRespDTO 主动平衡拓扑查询返回结果
 type BalanceRespDTO struct {
 	CurrentNodeDTO     *NodeDTO `json:"currentNodeDTO"`     // 查询节点DTO
@@ -96,4 +112,9 @@ type BalanceRespDTO struct {
 type FeederDTO struct {
 	NodeDTO
 	MainFeederGraphId string `json:"mainFeederGraphId"`
+}
+
+type TopoRelationshipDTO struct {
+	Nodes        map[string]*NodeDTO        `json:"nodes"`
+	Relationship map[string]map[string]bool `json:"relationship"`
 }

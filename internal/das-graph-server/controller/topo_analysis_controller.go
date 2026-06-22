@@ -61,7 +61,7 @@ func (c *topoController) islandColor(ctx *gin.Context) {
 // @Tags 拓扑分析服务
 // @Accept json
 // @Produce json
-// @Success 200 {object} response.DasResponse{data=map[string]srv_interface{}}
+// @Success 200 {object} response.DasResponse{data=map[string]interface{}}
 // @Failure 400 {object} response.DasResponse
 // @Router /graph/getBaseVoltageMap [get]
 func (c *topoController) getBaseVoltageMap(ctx *gin.Context) {
@@ -108,7 +108,7 @@ func (c *topoController) getPSRTypeMap(ctx *gin.Context) {
 // @Tags 拓扑分析服务
 // @Accept json
 // @Produce json
-// @Success 200 {object} response.DasResponse{data=map[string]srv_interface{}}
+// @Success 200 {object} response.DasResponse{data=map[string]map[string]string{}}
 // @Failure 400 {object} response.DasResponse
 // @Router /graph/getEquipmentContainerMap [get]
 func (c *topoController) getEquipmentContainerMap(ctx *gin.Context) {
@@ -274,8 +274,8 @@ func (c *topoController) queryAllOutputSwitchBusbarSectionPairMap(ctx *gin.Conte
 // @Tags 拓扑分析服务
 // @Accept json
 // @Produce json
-// @Success 200 {object} response.Response{data=[]api.SwitchDTO} "查询成功"
-// @Failure 500 {object} response.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=[]interface{}} "查询成功"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /topo/queryAllOutputSwitchList [get]
 func (c *topoController) queryAllOutputSwitchList(ctx *gin.Context) {
 	result, err := c.srv.TopoAnalysisService().QueryAllOutputSwitchList(ctx)

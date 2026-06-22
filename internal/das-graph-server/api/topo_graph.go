@@ -185,7 +185,7 @@ type BatchUploadCIMFileReq struct {
 	SubregionId          string                  `form:"subregionId" binding:"required"`
 	DirectoryId          int64                   `form:"directoryId"`
 	GraphId              int64                   `form:"graphId,string" `
-	DrawType             enums.DrawTypeEnum      `form:"drawType" binding:"required"`
+	DrawType             enums.DrawTypeEnum      `form:"drawType"`
 	UpdateBy             string                  `form:"updateBy"`
 	GenUserGraphFlag     bool                    `form:"genUserGraphFlag"`
 	AlgorithmType        string                  `form:"algorithmType"`

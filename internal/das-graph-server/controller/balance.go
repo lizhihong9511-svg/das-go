@@ -64,7 +64,8 @@ func (ctrl *BalanceController) QueryRelatedSwitchByTransformerId(c *gin.Context)
 // @Tags 主动平衡拓扑
 // @Accept json
 // @Produce json
-// @Param request body orderNearestTransformerListRequest true "查询参数"
+// @Param deviceId body string true "设备ID"
+// @Param transformerIds body []string true "变压器ID列表"
 // @Success 200 {object} core.Response{data=[]api.BalanceRespDTO} "查询成功"
 // @Failure 400 {object} core.Response "请求错误"
 // @Failure 500 {object} core.Response "内部服务器错误"
