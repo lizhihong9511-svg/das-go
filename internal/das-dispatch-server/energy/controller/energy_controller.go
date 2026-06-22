@@ -32,12 +32,12 @@ func InstallEnergyRouter(router *gin.Engine) {
 	ctrl := newEnergyController(regulationSvc, opt)
 	g := router.Group("/energy")
 	{
-		g.POST("/simulate", ctrl.Simulate)
+		g.POST("/getSimulationResult", ctrl.GetSimulationResult)
 		g.POST("/regulate", ctrl.Regulate)
 	}
 }
 
-// Simulate godoc
+// GetSimulationResult
 // @Summary     能源优化模拟
 // @Description 根据负荷和光伏数据执行能源优化模拟
 // @Tags        能源调控
@@ -45,8 +45,8 @@ func InstallEnergyRouter(router *gin.Engine) {
 // @Produce     json
 // @Param       dto body api.SimulationReqDTO true "模拟请求参数"
 // @Success     200 {object} response.ApiResult{data=api.SimulationRspDTO} "模拟成功"
-// @Router      /energy/simulate [post]
-func (c *EnergyController) Simulate(ctx *gin.Context) {
+// @Router      /energy/getSimulationResult [post]
+func (c *EnergyController) GetSimulationResult(ctx *gin.Context) {
 	var dto api.SimulationReqDTO
 	if err := ctx.ShouldBindJSON(&dto); err != nil {
 		response.FailWithMessage(ctx, 400, "参数绑定失败")
