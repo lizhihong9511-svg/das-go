@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -43,6 +44,9 @@ func (s scadaYxAlarmRepository) Update(c *gin.Context, yxAlarm tscadayxalarm.TSc
 		return false, err
 	}
 	if count == 0 {
+		if yxAlarm.Mrid == "" {
+			return false, errors.WithCode(code.ErrBusinessCode, "遥信告警配置信息:唯一标识为空！")
+		}
 		s.db.WithContext(c).Model(&tscadayxalarm.TScadaYxAlarm{}).Create(&yxAlarm)
 		return true, nil
 	}
