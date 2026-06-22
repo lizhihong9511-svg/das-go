@@ -308,7 +308,7 @@ func (r *equipmentRepository) UpdateObjectModel(c *gin.Context, model string, mr
 	if mrids == nil || len(mrids) == 0 {
 		return false, errors.New("更新的ID列表为空")
 	}
-	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid IN ?", mrids).Update("object_model", model)
+	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid IN ?", mrids).Update("object_case", model)
 	if db.Error != nil {
 		return false, db.Error
 	}
