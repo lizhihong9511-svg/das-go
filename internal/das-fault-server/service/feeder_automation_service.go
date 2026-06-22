@@ -15,7 +15,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
@@ -25,17 +27,17 @@ type FeederAutomationService interface {
 }
 
 type feederAutomationService struct {
-	topoService      httpclient.TopoAnalysisService
-	equipmentService httpclient.EquipmentService
+	topoService   httpclient.TopoAnalysisService
+	ykfHttpClient httpclient.YfkHttpClient
 }
 
 func newFeederAutomationService(
 	topoService httpclient.TopoAnalysisService,
-	equipmentService httpclient.EquipmentService,
+	ykfHttpClient httpclient.YfkHttpClient,
 ) *feederAutomationService {
 	return &feederAutomationService{
-		topoService:      topoService,
-		equipmentService: equipmentService,
+		topoService:   topoService,
+		ykfHttpClient: ykfHttpClient,
 	}
 }
 
@@ -44,16 +46,16 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	// 获取故障开关信息
 	faultAreaNodeDTO, err := s.topoService.QuerySingleNode(graphId, map[string]string{"id": deviceId})
 	if err != nil {
-		return nil, fmt.Errorf("查询故障节点失败: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障节点失败: %v", err)
 	}
 	if faultAreaNodeDTO == nil {
-		return nil, fmt.Errorf("未找到故障节点: %s", deviceId)
+		return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("未找到故障节点: %s", deviceId))
 	}
 
 	// 获取故障上游开关，只包含断路器
 	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(graphId, deviceId)
 	if err != nil {
-		return nil, fmt.Errorf("查询故障上游断路器失败: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障上游断路器失败: %v", err)
 	}
 	log.Infof("faultSimulation faultUpstreamSwitchList: %+v", faultUpstreamSwitchList)
 
@@ -65,7 +67,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 			break
 		}
 		switchDTO := faultUpstreamSwitchList[i]
-		baseEquipmentSmalltypeDto, err := s.equipmentService.ListLedgerCaseByEquipmentMrid(switchDTO.ID, nil)
+		baseEquipmentSmalltypeDto, err := s.ykfHttpClient.EquipmentService().ListLedgerCaseByEquipmentMrid(switchDTO.ID, nil)
 		if err != nil {
 			log.Warnf("查询设备台账失败: %v", err)
 			continue
@@ -142,7 +144,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	// 获取馈线上所有联络开关
 	faultDownstreamNodeDTOList, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, deviceId)
 	if err != nil {
-		return nil, fmt.Errorf("查询故障下游联络开关失败: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障下游联络开关失败: %v", err)
 	}
 
 	// 获取故障下游各个分支的联络开关

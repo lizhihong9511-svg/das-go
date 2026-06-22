@@ -22,11 +22,12 @@ const (
 	DT_CALC_KEY       = "t_dt_calc:"
 	DT_LOAD           = "t_dt_load:"
 	DT_DD_KEY         = "t_dt_dd:"
+	DT_YK_KEY         = "t_dt_yk:"
 	T_DAY_YC          = "t_day_yc:"
 	T_YEAR_YC         = "t_year_yc:"
 	T_HISTORY_YC      = "t_history_yc:"
 	DT_STATISTICS_KEY = "t_dt_statistics_key:"
-	IOT_KEY           = "iot_api:device:active:"
+	IOT_KEY           = "iot:device:active:"
 )
 
 // 配置相关 Key 模式

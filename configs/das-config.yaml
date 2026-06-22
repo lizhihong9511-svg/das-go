@@ -101,6 +101,7 @@ mqtt:
     clientId: das-config-server-mqttProducer
   receiver:
     clientId: das-config-server-mqttReceiver
+  topic: ZNYFK_ACQ_YKRSP,ZNYFK_ACQ_CALLRSP  #MQTT-默认的消息推送主题,实际可在调用接口时指定；多个主题,用逗号分割
 
 log:
   name: das-go-config # Logger的名字
@@ -188,5 +189,5 @@ client:
   # 配网图形服务
   das-graph-server:
     http:
-      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.160:10800}
+      base-path: ${DAS_GRAPH_SERVER:http://localhost:10800}
     range-years: 3              # 维护未来3年的表(提前建好)

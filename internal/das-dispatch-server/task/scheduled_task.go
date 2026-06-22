@@ -1,8 +1,10 @@
 package task
 
 import (
+	"context"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/energy/service"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/options"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/service"
+	dispatchService "git.utapp.cn/das-go/internal/das-dispatch-server/service"
 	"log"
 	"time"
 )
@@ -10,10 +12,11 @@ import (
 // ScheduledTask 定时任务
 type ScheduledTask struct {
 	// 依赖服务
-	courtsBalanceService service.CourtsBalanceService
-	balanceConfigService service.BalanceConfigService
-	lineBalanceTask      service.LineBalanceTask
-	lineBalanceHelper    service.LineBalanceHelper
+	courtsBalanceService dispatchService.CourtsBalanceService
+	balanceConfigService dispatchService.BalanceConfigService
+	lineBalanceTask      dispatchService.LineBalanceTask
+	lineBalanceHelper    dispatchService.LineBalanceHelper
+	regulationService    service.RegulationService
 
 	// 配置
 	config *options.ScheduledTaskOptions
@@ -25,10 +28,11 @@ type ScheduledTask struct {
 
 // NewScheduledTask 创建定时任务实例
 func NewScheduledTask(
-	courtsBalanceService service.CourtsBalanceService,
-	balanceConfigService service.BalanceConfigService,
-	lineBalanceTask service.LineBalanceTask,
-	lineBalanceHelper service.LineBalanceHelper,
+	courtsBalanceService dispatchService.CourtsBalanceService,
+	balanceConfigService dispatchService.BalanceConfigService,
+	lineBalanceTask dispatchService.LineBalanceTask,
+	lineBalanceHelper dispatchService.LineBalanceHelper,
+	regulationService service.RegulationService,
 	config *options.ScheduledTaskOptions,
 ) *ScheduledTask {
 	if config == nil {
@@ -39,6 +43,7 @@ func NewScheduledTask(
 		balanceConfigService: balanceConfigService,
 		lineBalanceTask:      lineBalanceTask,
 		lineBalanceHelper:    lineBalanceHelper,
+		regulationService:    regulationService,
 		config:               config,
 		timers:               make(map[string]*time.Timer),
 		done:                 make(chan struct{}),
@@ -68,6 +73,9 @@ func (t *ScheduledTask) Start() {
 
 	// 清除本地缓存 - 从配置读取 cron 表达式
 	//t.startCronTask("clear", t.config.ClearCacheCron, t.clear)
+
+	// 能源调控 - 从配置读取 cron 表达式
+	t.startCronTask("energyRegulate", t.config.EnergyRegulateCron, t.scheduledEnergyRegulate)
 }
 
 // Stop 停止所有定时任务
@@ -219,4 +227,19 @@ func (t *ScheduledTask) clear() {
 
 	log.Println("执行清除本地缓存...")
 	t.lineBalanceHelper.Clear()
+}
+
+// scheduledEnergyRegulate 能源调控定时任务
+// 定时: 每5分钟
+func (t *ScheduledTask) scheduledEnergyRegulate() {
+	if t.regulationService == nil {
+		log.Println("能源调控服务未初始化，跳过执行")
+		return
+	}
+
+	ctx := context.Background()
+	err := t.regulationService.RegulateEnergy(ctx)
+	if err != nil {
+		log.Printf("能源调控执行异常: %v\n", err)
+	}
 }

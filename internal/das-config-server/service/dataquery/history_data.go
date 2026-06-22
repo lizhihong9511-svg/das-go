@@ -214,11 +214,11 @@ func (h *historyService) getHistoryRecordDataList(ctx context.Context, tableName
 	result := make([]dataquery_api.HistoryRecordData, 0, len(records))
 	for _, record := range records {
 		// 从NO字段提取mrid（格式：mrid:property）
-		parts := strings.Split(record.NO, ":")
-		mrid := parts[0]
+		//parts := strings.Split(record.NO, ":")
+		//mrid := parts[0]
 
 		historyData := dataquery_api.HistoryRecordData{
-			Mrid:  mrid,
+			Mrid:  record.NO,
 			Time:  record.ReportTime,
 			Value: record.Value,
 		}

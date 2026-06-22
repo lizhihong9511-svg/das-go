@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"strings"
@@ -107,12 +108,15 @@ func (s scadaYxAlarmService) BatchDeleteByList(c *gin.Context, list []string) (b
 
 func (s scadaYxAlarmService) GetById(context *gin.Context, mrids string) (*tscadayxalarm.TScadaYxAlarm, error) {
 	if mrids == "" {
-		return nil, errors.New("mrid 不能为空")
+		return nil, errors.WithCode(code.ErrBusinessCode, "mrid 不能为空")
 	}
 	alarmCfg := &tscadayxalarm.TScadaYxAlarm{}
 	alarmCfg, err := s.repo.GetById(context, mrids)
 	if err != nil {
 		return nil, err
+	}
+	if alarmCfg == nil {
+		return nil, nil
 	}
 	// 把 '' 清空为 null
 	if alarmCfg.D0to1AlarmCfg != nil && *alarmCfg.D0to1AlarmCfg == "''" {

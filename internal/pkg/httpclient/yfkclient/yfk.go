@@ -71,6 +71,10 @@ func (c *yfkHTTPClient) BaseFeederService() httpclient.BaseFeederService {
 	return newBaseFeeder(c.baseClient)
 }
 
+func (c *yfkHTTPClient) BasePowerAreaService() httpclient.BasePowerAreaClient {
+	return newBasePowerArea(c.baseClient)
+}
+
 func (c *yfkHTTPClient) GraphConfigService() httpclient.GraphConfigService {
 	return newGraphConfig(c.baseClient)
 }
@@ -85,6 +89,12 @@ func (c *yfkHTTPClient) RealtimeDataQueryService() httpclient.RealtimeDataQueryS
 
 func (c *yfkHTTPClient) BaseSubregionService() httpclient.BaseSubregionService {
 	return newSubregionConfig(c.baseClient)
+}
+func (c *yfkHTTPClient) ScadaYkService() httpclient.ScadaYkService {
+	return newScadaYk(c.baseClient)
+}
+func (c *yfkHTTPClient) RemoteControlService() httpclient.RemoteControlService {
+	return newRemoteControl(c.baseClient)
 }
 
 // yfkResponse 通用响应结构体

@@ -12,6 +12,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
@@ -89,7 +91,7 @@ func (s *loadStatisticsService) GetLatestSectionDataFromRedis(ctx context.Contex
 	adjustedEndTime, err := time.ParseInLocation(timeFormat, adjustedEndTimeStr, time.Local)
 	if err != nil {
 		log.Errorf("解析调整后时间失败: %v", err)
-		return nil, fmt.Errorf("从Redis获取区段负荷数据失败")
+		return nil, errors.WithCode(code.ErrBusinessCode, "从Redis获取区段负荷数据失败")
 	}
 
 	log.Infof("从指定区段列表获取负荷数据，共%d个区段", len(sectionMrids))
@@ -186,7 +188,7 @@ func (s *loadStatisticsService) GetLatestSectionDataFromRedis(ctx context.Contex
 // GetLatestLoadStatisticsByEquipmentMrids 获取指定设备列表在当前时刻的最新负荷统计值
 func (s *loadStatisticsService) GetLatestLoadStatisticsByEquipmentMrids(equipmentMrids []string, currentTime string) ([]*api.LoadStatisticsVO, error) {
 	if len(equipmentMrids) == 0 {
-		return nil, fmt.Errorf("设备MRID列表不能为空")
+		return nil, errors.WithCode(code.ErrBusinessCode, "设备MRID列表不能为空")
 	}
 
 	// 调整时间，确保只查询已完成写入的数据
@@ -196,7 +198,7 @@ func (s *loadStatisticsService) GetLatestLoadStatisticsByEquipmentMrids(equipmen
 	records, err := s.loadStatisticsRepository.SelectLatestValuesByEquipmentMridsAndTime(equipmentMrids, adjustedTime)
 	if err != nil {
 		log.Errorf("查询最新负荷统计数据异常:%v", err)
-		return nil, fmt.Errorf("查询最新负荷统计数据异常")
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询最新负荷统计数据异常")
 	}
 
 	// 将查询到的记录按设备MRID建立映射关系

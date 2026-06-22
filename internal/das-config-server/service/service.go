@@ -72,6 +72,9 @@ func (service *service) FeederService() srv_interface.FeederService {
 func (service *service) IotLedgerService() srv_interface.IotLedgerService {
 	return newIotLedgerService(service)
 }
+func (service *service) MicrogridConfigService() srv_interface.MicrogridConfigService {
+	return newMicrogridConfigService(service)
+}
 func (service *service) GraphConfigService() srv_interface.GraphConfigService {
 	return newGraphConfigService(service)
 }

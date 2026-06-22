@@ -4,6 +4,7 @@ import (
 	"context"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
@@ -15,6 +16,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
+	"github.com/gin-gonic/gin"
 	"math"
 	"math/rand"
 	"strconv"
@@ -27,7 +29,7 @@ type feederMonitoringService struct {
 	redisCli       *redis.Redis
 }
 
-func (s *feederMonitoringService) RadioAreaList(ctx context.Context, feederMrid string) ([]*dataquery_api.RadioAreaVO, error) {
+func (s *feederMonitoringService) RadioAreaList(ctx *gin.Context, feederMrid string) ([]*dataquery_api.RadioAreaVO, error) {
 	radioAreaVOS := make([]*dataquery_api.RadioAreaVO, 0)
 
 	// 1. 查询馈线下的台区列表（排除特定类型）
@@ -57,10 +59,14 @@ func (s *feederMonitoringService) RadioAreaList(ctx context.Context, feederMrid 
 	}
 
 	//// 3. 获取月份第一天和最后一天
-	//monthOneDay := utils.GetFirstDayOfMonth()
-	//monthLastDay := utils.GetLastDayOfMonth()
-	// TODO  4. 通过RPC调用告警服务，查询台区月停电数据
-
+	monthOneDay := utils.GetFirstDayOfMonth()
+	monthLastDay := utils.GetLastDayOfMonth()
+	// 4. 通过RPC调用告警服务，查询台区月停电数据
+	radioAreaErrorList, _ := s.dasConfigSrv.StatisticAlarmService().GetZoneAreaErrorsByTime(ctx, radioMrids, monthOneDay, monthLastDay, power_off_alm)
+	var radioAreaErrorMap = make(map[string][]*t_radio_area_error.TRadioAreaError)
+	for _, errorT := range radioAreaErrorList {
+		radioAreaErrorMap[errorT.RadioAreaMrid] = append(radioAreaErrorMap[errorT.RadioAreaMrid], errorT)
+	}
 	// 5. 查询台区下的变压器设备
 	var equipmentList []*tbaseequipment.TBaseEquipment
 	if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
@@ -104,7 +110,7 @@ func (s *feederMonitoringService) RadioAreaList(ctx context.Context, feederMrid 
 		}
 
 		var sumLoad, loadRate, imbNgA, lowVoltage float64
-		var monthPowerOffNumber int
+		monthPowerOffNumber := 0
 
 		if equipments, exists := radioAreaEquipmentMap[baseRadioArea.Mrid]; exists && len(equipments) > 0 {
 			for _, equipment := range equipments {
@@ -134,9 +140,9 @@ func (s *feederMonitoringService) RadioAreaList(ctx context.Context, feederMrid 
 			}
 
 			//// TODO 查询月停电数
-			//if radioAreaErrors, exists := radioAreaErrorMap[baseRadioArea.Mrid]; exists {
-			//	monthPowerOffNumber = len(radioAreaErrors)
-			//}
+			if radioAreaErrors, exists := radioAreaErrorMap[baseRadioArea.Mrid]; exists {
+				monthPowerOffNumber = len(radioAreaErrors)
+			}
 
 			// 计算平均值并赋值
 			equipmentCount := float64(len(equipments))

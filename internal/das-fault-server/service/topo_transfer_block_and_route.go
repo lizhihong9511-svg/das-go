@@ -113,10 +113,10 @@ func NewTopoTransferBlockAndRoute(
 
 // Swknsrh 执行拓扑搜索（入口方法）
 func (t *TopoTransferBlockAndRoute) Swknsrh(startDevId string) {
-	slog.Info("TopTransferBlockAndRoute: 开始拓扑搜索",
-		"startDev", startDevId,
-		"searchKind", t.SearchKind,
-		"searchDirection", t.SearchDirection)
+	log.Info("TopTransferBlockAndRoute: 开始拓扑搜索",
+		zap.String("startDev", startDevId),
+		zap.Int("searchKind", t.SearchKind),
+		zap.Int("searchDirection", t.SearchDirection))
 
 	if !t.conchk(startDevId) {
 		slog.Warn("TopTransferBlockAndRoute: 起始设备无效或已被排除", "devId", startDevId)

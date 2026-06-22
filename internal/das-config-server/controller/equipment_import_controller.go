@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
@@ -78,7 +79,7 @@ func (c EquipmentImportController) ImportRadioAssetFile(context *gin.Context) {
 	excelUtil := utils.NewExcelUtil(config)
 	result, err := excelUtil.Import(file, reflect.TypeOf(equipment.RadioAreaAsset{}))
 	if err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return
 	}
 	radioAssets := result.([]equipment.RadioAreaAsset)
@@ -134,7 +135,7 @@ func (c EquipmentImportController) ExportRadioAssetFile(context *gin.Context) {
 	excelUtil := utils.NewExcelUtil(config)
 	fileName = fileName + "." + fileType
 	if err := excelUtil.Export(context, asset, fileName); err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return
 	}
 	response.WriteYfkResponse(context, nil, true)
@@ -163,8 +164,8 @@ func (c EquipmentImportController) ExportPowerTransformerAssetFile(context *gin.
 			{Field: "FeederName", Title: "系统馈线名称", Width: 30},
 			{Field: "SuperiorUnitEquipId", Title: "上级单元设备MRID", Width: 20},
 			{Field: "SuperiorUnitEquipName", Title: "上级单元设备名称", Width: 30},
-			{Field: "PowerTransformMrid", Title: "主站系统变压器MRID", Width: 20},
-			{Field: "PowerTransformName", Title: "主站系统变压器名称", Width: 30},
+			{Field: "PowerTransformerMrid", Title: "主站系统变压器MRID", Width: 20},
+			{Field: "PowerTransformerName", Title: "主站系统变压器名称", Width: 30},
 			{Field: "EquipmentType", Title: "设备类型", Width: 15},
 			{Field: "EquipmentTypeAliasName", Title: "设备类型别名", Width: 30},
 			{Field: "PowerTransformerCapacity", Title: "变压器容量(kVA)", Width: 30},
@@ -176,7 +177,7 @@ func (c EquipmentImportController) ExportPowerTransformerAssetFile(context *gin.
 	excelUtil := utils.NewExcelUtil(config)
 	fileName = fileName + "." + fileType
 	if err := excelUtil.Export(context, asset, fileName); err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return
 	}
 	response.WriteYfkResponse(context, nil, true)
@@ -186,7 +187,7 @@ func (c EquipmentImportController) ImportPowerTransformerAssetFile(context *gin.
 	// 获取上传的文件
 	file, err := context.FormFile("file")
 	if err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(400, "请上传文件"), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "请上传文件"), nil)
 		return
 	}
 	// 配置导入规则
@@ -201,8 +202,8 @@ func (c EquipmentImportController) ImportPowerTransformerAssetFile(context *gin.
 			{Field: "FeederName", Title: "系统馈线名称", Width: 30},
 			{Field: "SuperiorUnitEquipId", Title: "上级单元设备MRID", Width: 20},
 			{Field: "SuperiorUnitEquipName", Title: "上级单元设备名称", Width: 30},
-			{Field: "PowerTransformMrid", Title: "主站系统变压器MRID", Width: 20},
-			{Field: "PowerTransformName", Title: "主站系统变压器名称", Width: 30},
+			{Field: "PowerTransformerMrid", Title: "主站系统变压器MRID", Width: 20},
+			{Field: "PowerTransformerName", Title: "主站系统变压器名称", Width: 30},
 			{Field: "EquipmentType", Title: "设备类型", Width: 15},
 			{Field: "EquipmentTypeAliasName", Title: "设备类型别名", Width: 30},
 			{Field: "PowerTransformerCapacity", Title: "变压器容量(kVA)", Width: 30},
@@ -212,7 +213,7 @@ func (c EquipmentImportController) ImportPowerTransformerAssetFile(context *gin.
 	excelUtil := utils.NewExcelUtil(config)
 	result, err := excelUtil.Import(file, reflect.TypeOf(equipment.PowerTransformerAsset{}))
 	if err != nil {
-		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return
 	}
 	powerTransformerAssets := result.([]equipment.PowerTransformerAsset)

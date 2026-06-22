@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -12,7 +11,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -49,7 +50,7 @@ func newFaultRecoveryStepService(operationRepo store.OperationRepository, topoSe
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
 		log.Error("init redis db1 failed", zap.Error(err))
-		return nil, fmt.Errorf("init redis db1 failed: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "init redis db1 failed: %v", err)
 	}
 
 	return &faultRecoveryStepService{
@@ -105,6 +106,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	areaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
 	if err != nil {
 		log.Error("获取故障区域信息失败", zap.Error(err))
+		return errors.WithCode(code.ErrBusinessCode, "获取故障区域信息失败: %v", err)
 	}
 
 	// 3. 获取遥控失败设备集合
@@ -112,6 +114,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	controlFailDevSet, err := redisClient.SMembers(ctx, redisKey).Result()
 	if err != nil {
 		log.Warn("获取遥控失败设备集合失败", zap.Error(err))
+		return errors.WithCode(code.ErrBusinessCode, "获取遥控失败设备集合失败: %v", err)
 	}
 
 	for _, id := range controlFailDevSet {
@@ -122,12 +125,14 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	feeder, err := s.baseFeederService.GetFeeder(feederId)
 	if err != nil {
 		log.Error("获取馈线信息失败", zap.Error(err))
+		return errors.WithCode(code.ErrBusinessCode, "获取馈线信息失败: %v", err)
 	}
 
 	// 5. 获取故障前合分状态，构建邻接表和父节点映射
 	allDevOnOffListBefore, err := s.topoService.QueryRelatedOpenSwitchBySwitchId(feeder.MonitorGraph, tripEquipId)
 	if err != nil {
 		log.Error("获取故障前开关状态失败", zap.Error(err))
+		return errors.WithCode(code.ErrBusinessCode, "获取故障前开关状态失败: %v", err)
 	}
 
 	for _, list := range allDevOnOffListBefore {
@@ -151,6 +156,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	powerSet, err := s.topoService.QueryBusbarSectionPathBySwitchId(faultRecordTable.GraphID, tripEquipId)
 	if err != nil {
 		log.Error("查询电源点失败", zap.Error(err))
+		return errors.WithCode(code.ErrBusinessCode, "查询电源点失败: %v", err)
 	}
 	if len(powerSet) == 0 {
 		log.Info(tripEquipId + "设备无实时电源点")
@@ -218,6 +224,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	maxIsolation, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeFaultIsolation, s.operationRepo)
 	if err != nil {
 		log.Error("获取隔离操作版本号失败", zap.Error(err))
+		return errors.WithCode(code.ErrBusinessCode, "获取隔离操作版本号失败: %v", err)
 	}
 
 	for _, switchVO := range switchVOList {
@@ -253,19 +260,21 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	if len(loadSideOperations) > 0 {
 		if err := s.operationRepo.SaveBatch(ctx, loadSideOperations); err != nil {
 			log.Error("批量保存隔离操作票失败", zap.Error(err))
+			return errors.WithCode(code.ErrBusinessCode, "批量保存隔离操作票失败: %v", err)
 		}
 	}
 
 	// 10. 检查故障区域开关
 	if len(faultAreaSwitches) == 0 {
 		log.Error("开关数量为空,结束负荷转供流程")
-		return fmt.Errorf("开关数量为空,结束负荷转供流程")
+		return errors.WithCode(code.ErrBusinessCode, "开关数量为空,结束负荷转供流程")
 	}
 
 	// 11. 负荷转供版本号与上下游处理
 	maxLoadShift, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeLoadShift, s.operationRepo)
 	if err != nil {
 		log.Error("获取负荷转供版本号失败", zap.Error(err))
+		return errors.WithCode(code.ErrBusinessCode, "获取负荷转供版本号失败: %v", err)
 	}
 	frctx.MaxLOADShift = maxLoadShift
 

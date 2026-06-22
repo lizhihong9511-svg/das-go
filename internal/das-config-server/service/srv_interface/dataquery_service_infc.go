@@ -95,6 +95,7 @@ type RealtimeDataQueryService interface {
 
 	// GetRangeDataFromRedis 从Redis获取范围数据
 	GetRangeDataFromRedis(ctx context.Context, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.RangeDataVO, error)
+	GetEquipmentFiveValue(c *gin.Context, dto *dataquery_api.FiveValueDateDTO) ([]*dataquery_api.FiveValueDate, int64, error)
 }
 
 // ConventionLoadService 常规负荷监视服务接口
@@ -240,7 +241,7 @@ type RadioAreaMonitorService interface {
 // FeederMonitoringService 馈线实时监视服务接口
 type FeederMonitoringService interface {
 	// RadioAreaList 通过馈线mrid获取实时台区数据
-	RadioAreaList(ctx context.Context, feederMrid string) ([]*dataquery_api.RadioAreaVO, error)
+	RadioAreaList(ctx *gin.Context, feederMrid string) ([]*dataquery_api.RadioAreaVO, error)
 
 	// LineOperatingByFeederMrid 通过馈线mrid获取线路运行数据
 	LineOperatingByFeederMrid(ctx context.Context, feederMrid string) (*dataquery_api.LineOperatingVO, error)

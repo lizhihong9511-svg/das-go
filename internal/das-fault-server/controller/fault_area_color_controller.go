@@ -51,6 +51,6 @@ func (c *FaultAreaColorController) getAreaColor(ctx *gin.Context) {
 		return
 	}
 
-	// 4. 返回成功结果（等价 ApiResult.ok）
+	// 4. 返回成功结果
 	response.WriteDasResponse(ctx, nil, colorList)
 }

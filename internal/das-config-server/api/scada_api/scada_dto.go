@@ -59,9 +59,9 @@ type AlarmGlossaryDto struct {
 }
 
 type TmpRedisDTO struct {
-	Time    int64  `json:"time" form:"time"`
-	Version int64  `json:"version" form:"version"`
-	Type    string `json:"type" form:"type"`
+	Time    int64  `json:"time" form:"time" redis:"time"`
+	Version int64  `json:"version" form:"version" redis:"version"`
+	Type    string `json:"type" form:"type" redis:"type"`
 }
 
 type BatchUpdateMarkYXDTO struct {

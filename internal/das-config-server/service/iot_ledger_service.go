@@ -403,13 +403,13 @@ func (i iotLedgerService) ListTerminalEquipments(c *gin.Context, dto iot_api.Lis
 	}
 	if len(equipmentList) > 0 {
 		for _, equipmentT := range equipmentList {
-			if *equipmentT.ParentEquipmentType == 20002 {
+			if equipmentT.ParentEquipmentType != nil && *equipmentT.ParentEquipmentType == 20002 {
 				equipmentT.RtuType = "SCU"
-			} else if *equipmentT.ParentEquipmentType == 20003 {
+			} else if equipmentT.ParentEquipmentType != nil && *equipmentT.ParentEquipmentType == 20003 {
 				equipmentT.RtuType = "6183"
-			} else if *equipmentT.ParentEquipmentType == 20004 {
+			} else if equipmentT.ParentEquipmentType != nil && *equipmentT.ParentEquipmentType == 20004 {
 				equipmentT.RtuType = "FTU"
-			} else if *equipmentT.ParentEquipmentType == 20005 {
+			} else if equipmentT.ParentEquipmentType != nil && *equipmentT.ParentEquipmentType == 20005 {
 				equipmentT.RtuType = "DTU"
 			}
 		}

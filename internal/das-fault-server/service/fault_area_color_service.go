@@ -8,7 +8,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
@@ -71,33 +73,33 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 	// ========== 1. 参数校验 ==========
 	if faultId == "" || colorType == 0 {
 		log.Error("入参不合法", zap.String("faultId", faultId), zap.Int("type", colorType))
-		return nil, nil
+		return nil, errors.WithCode(code.ErrBusinessCode, "入参不合法")
 	}
 
 	// ========== 2. 故障记录判空 ==========
 	faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
 	if err != nil || faultRecoveryRecord == nil {
-		log.Error("故障记录不存在", zap.String("faultId", faultId))
-		return nil, nil
+		log.Error("查询故障记录失败", zap.String("faultId", faultId))
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障记录失败：%v", err)
 	}
 
 	feederId := faultRecoveryRecord.FeederId
 	if feederId == "" {
 		log.Error("feederId为空", zap.String("faultId", faultId))
-		return nil, nil
+		return nil, errors.WithCode(code.ErrBusinessCode, "feederId为空")
 	}
 
 	graphId := faultRecoveryRecord.GraphId
 	if graphId == 0 {
 		log.Error("graphId为空", zap.String("faultId", faultId))
-		return nil, nil
+		return nil, errors.WithCode(code.ErrBusinessCode, "graphId为空")
 	}
 
 	redisClient := s.redisClientDB1
 	areaInfoMap, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
 	if err != nil {
 		log.Error("Redis故障信息查询失败", zap.String("faultId", faultId), zap.Any("error", err))
-		return nil, err
+		return nil, errors.WithCode(code.ErrBusinessCode, "Redis故障信息查询失败：%v", err)
 	}
 
 	firstDevSet := areaInfoMap[FstDev]
@@ -116,22 +118,22 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 	outputSwitch, err := s.topoService.QueryOutputSwitchByFeederId(feederId)
 	if err != nil {
 		log.Error("获取出线开关异常", zap.Error(err))
-		return nil, nil
+		return nil, errors.WithCode(code.ErrBusinessCode, "获取出线开关异常：%v", err)
 	}
 	if outputSwitch == nil || outputSwitch.ID == "" {
 		log.Error("出线开关不存在", zap.String("feederId", feederId))
-		return nil, nil
+		return nil, errors.WithCode(code.ErrBusinessCode, "出线开关不存在")
 	}
 
 	//  拓扑数据
 	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(feederId, outputSwitch.ID, constant.REAL_TIME_STATE)
 	if err != nil {
 		log.Error("获取拓扑关系数据异常", zap.Error(err))
-		return nil, nil
+		return nil, errors.WithCode(code.ErrBusinessCode, "获取拓扑关系数据异常：%v", err)
 	}
 	if graphFaData == nil {
 		log.Error("GraphFaData为空", zap.String("feederId", feederId))
-		return nil, nil
+		return nil, errors.WithCode(code.ErrBusinessCode, "GraphFaData为空")
 	}
 
 	// ========== colorType == 2: 故障上游 ==========
@@ -143,7 +145,7 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 			upstreamEquipments := utils.FindUpstreamEquipments(parentMap, switchDTO)
 			if upstreamEquipments == nil {
 				log.Error("上游设备遍历异常", zap.String("switchId", switchDTO.ID))
-				return nil, nil
+				return nil, errors.WithCode(code.ErrBusinessCode, "上游设备遍历异常：%v", err)
 			}
 			for _, equipment := range upstreamEquipments {
 				if equipment != nil && equipment.ID != "" {
@@ -181,7 +183,7 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 			downstreamEquipments := utils.FindDownstreamEquipments(adjacencyMap, switchDTO)
 			if downstreamEquipments == nil {
 				log.Error("下游设备遍历异常", zap.String("switchDTO.ID", switchDTO.ID))
-				return nil, nil
+				return nil, errors.WithCode(code.ErrBusinessCode, "下游设备遍历异常：%v", err)
 			}
 			for _, e := range downstreamEquipments {
 				if e != nil && e.ID != "" {

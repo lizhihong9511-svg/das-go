@@ -2,6 +2,7 @@ package controller
 
 import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/service"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"github.com/gin-gonic/gin"
@@ -24,6 +25,9 @@ func InstallBalanceConfigRouter(router *gin.Engine) {
 
 	//注册 GET 路由，查询台区最新主动平衡参数
 	g.GET("/getLastParam", balanceConfigCtrl.GetLastParam)
+
+	//注册 GET 路由，查询微电网最新主动平衡参数
+	g.GET("/getLastNetParam", balanceConfigCtrl.GetLastNetParam)
 
 }
 
@@ -102,6 +106,43 @@ func (c *BalanceConfigController) GetLastParam(ctx *gin.Context) {
 	}
 
 	result, err := c.balanceConfigService.GetCourtsLastParam(ctx, courtsId)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+	response.OkWithData(ctx, result)
+}
+
+// GetLastNetParam godoc
+// @Summary     获取微电网最新主动平衡参数
+// @Description 根据区域ID和区域类型查询微电网最新的主动平衡参数
+// @Tags        微电网平衡管理
+// @Accept      json
+// @Produce     json
+// @Param       areaId query string true "区域ID"
+// @Param       areaType query string true "区域类型(NETWORK/MINI_NETWORK)"
+// @Success     200 {object} response.ApiResult{data=api.NetWorkBalanceParamVo} "查询成功"
+// @Router      /balance/getLastNetParam [get]
+func (c *BalanceConfigController) GetLastNetParam(ctx *gin.Context) {
+	areaId := ctx.Query("areaId")
+	if areaId == "" {
+		response.FailWithMessage(ctx, 400, "区域ID不能为空")
+		return
+	}
+
+	areaTypeStr := ctx.Query("areaType")
+	if areaTypeStr == "" {
+		response.FailWithMessage(ctx, 400, "区域类型不能为空")
+		return
+	}
+
+	var areaType enums.AreaTypeEnum
+	if err := areaType.UnmarshalJSON([]byte(`"` + areaTypeStr + `"`)); err != nil {
+		response.FailWithMessage(ctx, 400, "无效的区域类型: "+areaTypeStr)
+		return
+	}
+
+	result, err := c.balanceConfigService.GetLastNetParam(ctx, areaId, areaType)
 	if err != nil {
 		response.Fail(ctx, err)
 		return

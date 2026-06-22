@@ -12,6 +12,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
 
@@ -28,20 +29,27 @@ func GlobalRedisClient() *redis.Redis {
 }
 
 type Service struct {
-	faultRecoveryStepService    FaultRecoveryStepService
-	faultProcessService         FaultProcessService
-	faultLineConfigService      FaultLineConfigService
-	faultSectionJudgeService    FaultSectionJudgeService
-	faultRecoveryRecordService  FaultRecoveryRecordService
-	faLoadTransferService       FaLoadTransferService
-	faultProcessRecordService   FaultProcessRecordService
-	faultRecoveryProcessService FaultRecoveryProcessService
-	store                       store.Factory
-	faRepo                      store.FaultRepository
-	mqClient                    *rocketmqclient.Client // 消息队列客户端
-	redisClient                 *redis.Redis           // Redis客户端
-	topoClient                  httpclient.DasGraphClient
-	yfkHttpClient               httpclient.YfkHttpClient
+	faultRecoveryStepService     FaultRecoveryStepService
+	faultSimulationRecordService FaultSimulationRecordService
+	faultProcessService          FaultProcessService
+	faultLineConfigService       FaultLineConfigService
+	feederAutomationService      FeederAutomationService
+	faultSectionJudgeService     FaultSectionJudgeService
+	faultRecoveryRecordService   FaultRecoveryRecordService
+	faLoadTransferService        FaLoadTransferService
+	faultProcessRecordService    FaultProcessRecordService
+	faultRecoveryProcessService  FaultRecoveryProcessService
+	faultDelayProcessService     FaultDelayProcessService
+	faBasicFunction              FaBasicFunction
+	faultYKService               FaultYKService
+	loadStatisticsService        LoadStatisticsService
+	remoteControlResultService   RemoteControlResultService
+	store                        store.Factory
+	faRepo                       store.FaultRepository
+	mqClient                     *rocketmqclient.Client // 消息队列客户端
+	redisClient                  *redis.Redis           // Redis客户端
+	topoClient                   httpclient.DasGraphClient
+	yfkHttpClient                httpclient.YfkHttpClient
 	// 需要的依赖可以继续添加
 	// ...
 }
@@ -68,18 +76,18 @@ func (s *Service) OperationService() OperationService {
 // FaultProcessRecordService 创建故障处理记录服务
 func (s *Service) FaultProcessRecordService() FaultProcessRecordService {
 	svc, err := newFaultProcessRecordService(
-		s.faultRecoveryStepService,
-		s.faultProcessService,
-		s.faultLineConfigService,
-		s.faultSectionJudgeService,
-		s.faultRecoveryRecordService,
-		s.faLoadTransferService,
+		s.FaultRecoveryStepService(),
+		s.FaultProcessService(),
+		s.FaultLineConfigService(),
+		s.FaultSectionJudgeService(),
+		s.FaultRecoveryRecordService(),
+		s.FaLoadTransferService(),
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
 		s.topoClient.TopoAnalysisService(),
 	)
 	if err != nil {
-		panic("初始化 FaultProcessRecordService 失败: " + err.Error())
+		log.Errorf("初始化 FaultProcessRecordService 失败:%v ", err)
 	}
 	return svc
 }
@@ -106,7 +114,7 @@ func (s *Service) FaultLineConfigService() FaultLineConfigService {
 func (s *Service) FeederAutomationService() FeederAutomationService {
 	return newFeederAutomationService(
 		s.topoClient.TopoAnalysisService(),
-		s.yfkHttpClient.EquipmentService(),
+		s.yfkHttpClient,
 	)
 }
 
@@ -127,25 +135,27 @@ func (s *Service) FaultAreaColorService() FaultAreaColorService {
 	)
 
 	if err != nil {
-		panic("初始化 FaultAreaColorService 失败: " + err.Error())
+		log.Errorf("初始化 FaultAreaColorService 失败: %v ", err)
 	}
 	return svc
 }
 
 // FaBasicFunction 创建故障基础功能工具类实例
 func (s *Service) FaBasicFunction() *FaBasicFunction {
-	return NewFaBasicFunction(s.redisClient, nil, s.OperationService())
+	return NewFaBasicFunction(
+		s.OperationService(),
+		s.yfkHttpClient,
+	)
 }
 
 // FaultProcessService 创建故障处理过程服务
 func (s *Service) FaultProcessService() FaultProcessService {
-	return newFaultProcessService(s.redisClient.Client)
+	return newFaultProcessService()
 }
 
 // FaultSectionJudgeService 创建故障区间判断服务
 func (s *Service) FaultSectionJudgeService() FaultSectionJudgeService {
 	return newFaultSectionJudgeService(
-		s.redisClient.Client,
 		s.FaBasicFunction(),
 		s.topoClient.TopoAnalysisService(),
 		s.store.FaultRecoveryRecordRepository(),
@@ -185,7 +195,7 @@ func (s *Service) FaultRecoveryStepService() FaultRecoveryStepService {
 	)
 
 	if err != nil {
-		panic("初始化 FaultRecoveryStepService 失败: " + err.Error())
+		log.Errorf("初始化 FaultRecoveryStepService 失败: %v ", err)
 	}
 	return svc
 }
@@ -201,7 +211,47 @@ func (s *Service) FaultRecoveryProcessService() FaultRecoveryProcessService {
 	)
 
 	if err != nil {
-		panic("初始化 FaultRecoveryProcessService 失败: " + err.Error())
+		log.Errorf("初始化 FaultRecoveryProcessService 失败: %v ", err)
+	}
+	return svc
+}
+
+func (s *Service) LoadStatisticsService() LoadStatisticsService {
+	svc := newLoadStatisticsService(
+		s.store.LoadStatisticsStatusRepository(),
+		s.store.LoadStatisticsRepository(),
+	)
+	return svc
+
+}
+
+func (s *Service) FaLoadTransferService() FaLoadTransferService {
+	svc, err := newFaLoadTransferService(
+		s.FaultLineConfigService(),
+		s.LoadStatisticsService(),
+		s.store.FaultRecoveryRecordRepository(),
+		s.store.OperationRepository(),
+		s.store.TransferLinePriorityRepository(),
+		s.topoClient.TopoAnalysisService(),
+		s.yfkHttpClient,
+	)
+	if err != nil {
+		log.Errorf("初始化 FaLoadTransferService 失败: %v ", err)
+	}
+	return svc
+
+}
+
+// FaultDelayProcessService 创建故障模拟记录服务
+func (s *Service) FaultDelayProcessService() FaultDelayProcessService {
+	svc, err := newFaultDelayProcessService(
+		s.FaultProcessRecordService(),
+		s.store.OperationRepository(),
+		s.topoClient.TopoAnalysisService(),
+		s.yfkHttpClient,
+	)
+	if err != nil {
+		log.Errorf("初始化 FaultDelayProcessService 失败: %v ", err)
 	}
 	return svc
 }

@@ -1,6 +1,11 @@
 package yfkclient
 
 import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 )
@@ -24,7 +29,45 @@ func newRealtimeDataQuery(c *baseClient) httpclient.RealtimeDataQueryService {
 	}
 }
 
-func (r realtimeDataQuery) GetDtYxPage(dto dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error) {
-	//TODO implement me
-	panic("implement me")
+func (r realtimeDataQuery) GetDtYxPage(yxPageQueryDTO dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error) {
+	// 1. 拼接请求查询参数
+	params := url.Values{}
+	params.Set("page", strconv.Itoa(yxPageQueryDTO.Page))
+	params.Set("rows", strconv.Itoa(yxPageQueryDTO.Rows))
+
+	if yxPageQueryDTO.StationMrid != "" {
+		params.Set("stationMrid", yxPageQueryDTO.StationMrid)
+	}
+	if yxPageQueryDTO.BayMrids != "" {
+		params.Set("bayMrids", yxPageQueryDTO.BayMrids)
+	}
+	if yxPageQueryDTO.EquipmentMrids != "" {
+		params.Set("equipmentMrids", yxPageQueryDTO.EquipmentMrids)
+	}
+	if yxPageQueryDTO.Types != "" {
+		params.Set("types", yxPageQueryDTO.Types)
+	}
+	if yxPageQueryDTO.Keyword != "" {
+		params.Set("keyword", yxPageQueryDTO.Keyword)
+	}
+	if yxPageQueryDTO.SourceType != 0 {
+		params.Set("sourceType", strconv.Itoa(yxPageQueryDTO.SourceType))
+	}
+
+	// 2. 拼接完整请求地址
+	fullURL := fmt.Sprintf("%s/getDtYxPage?%s", r.addr, params.Encode())
+
+	// 3. 构建GET请求
+	req, err := http.NewRequest(http.MethodGet, fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	// 4. 发起请求，泛型解析返回统一分页结果
+	respData, err := executeHttpRequest[[]*dataquery_api.YxPageVo](r.httpClient, req)
+	if err != nil {
+		return nil, err
+	}
+
+	return respData, nil
 }

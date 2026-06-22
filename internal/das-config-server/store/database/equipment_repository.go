@@ -308,7 +308,7 @@ func (r *equipmentRepository) UpdateObjectModel(c *gin.Context, model string, mr
 	if mrids == nil || len(mrids) == 0 {
 		return false, errors.New("更新的ID列表为空")
 	}
-	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid IN ?", mrids).Update("object_model", model)
+	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid IN ?", mrids).Update("object_case", model)
 	if db.Error != nil {
 		return false, db.Error
 	}
@@ -363,10 +363,6 @@ func (r *equipmentRepository) PageOneNoParent(c *gin.Context, dto equipment.Quer
 	}
 	if dto.EquipmentType != nil && *dto.EquipmentType != 0 {
 		db = db.Where("equipment.equipment_type = ?", *dto.EquipmentType)
-	}
-	// 小类型为空 条件
-	if dto.EquipmentType != nil && *dto.EquipmentType != 0 && dto.EquipmentSmallType == nil {
-		db = db.Where("(equipment.equipment_smalltype IS NULL OR equipment.equipment_smalltype = ?)", "")
 	}
 	if dto.EquipmentSmallType != nil && *dto.EquipmentSmallType != 0 {
 		db = db.Where("equipment.equipment_smalltype = ?", *dto.EquipmentSmallType)
@@ -887,6 +883,12 @@ func (r *equipmentRepository) PageOneNew(c *gin.Context, dto *equipment.Equipmen
 	// 无线区域
 	if dto.RadioAreaMrid != "" {
 		query = query.Where("equipment.radio_area_mrid = ?", dto.RadioAreaMrid)
+	}
+	if dto.ElectricityUserMrid != "" {
+		query = query.Where("equipment.electricity_user_mrid = ?", dto.ElectricityUserMrid)
+	}
+	if dto.RtuMrid != "" {
+		query = query.Where("equipment.rtu_mrid = ?", dto.RtuMrid)
 	}
 	// 馈线
 	if dto.FeederMrid != "" {
@@ -1446,7 +1448,7 @@ func (r *equipmentRepository) UpdateEquipment(c *gin.Context, t *tbaseequipment.
 	result := r.db.WithContext(c).
 		Model(&tbaseequipment.TBaseEquipment{}).
 		Where("mrid = ?", t.Mrid).
-		Updates(t)
+		Save(t)
 	if result.Error != nil {
 		return false, result.Error
 	}

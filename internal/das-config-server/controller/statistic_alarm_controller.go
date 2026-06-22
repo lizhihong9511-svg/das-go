@@ -269,5 +269,5 @@ func (ctrl *StatisticAlarmController) GetRealTimeAlarmTotal(context *gin.Context
 	}
 
 	// 4. 返回成功结果
-	response.WriteYfkResponse(context, nil, common.SuccessData(result))
+	response.WriteYfkResponse(context, nil, result)
 }

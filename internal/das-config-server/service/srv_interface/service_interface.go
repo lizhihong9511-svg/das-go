@@ -2,8 +2,6 @@ package srv_interface
 
 import (
 	"context"
-	"git.utapp.cn/das-go/internal/das-config-server/api/iot_api"
-
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
@@ -16,6 +14,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/api/frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/api/history"
+	"git.utapp.cn/das-go/internal/das-config-server/api/iot_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/region"
@@ -97,6 +96,7 @@ type Service interface {
 	SubregionService() SubregionService
 	FeederService() FeederService
 	IotLedgerService() IotLedgerService
+	MicrogridConfigService() MicrogridConfigService
 	GraphConfigService() GraphConfigService
 	RadioAreaService() RadioAreaService
 	CalculationService() CalculationService
@@ -324,6 +324,11 @@ type IotLedgerService interface {
 	ListPageEquipments(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) (*iot_api.IotTerminalEquipments, error)
 	GetEquipmentProperties(c *gin.Context, id string, controlType string) ([]*iot_api.IotEquipmentPropertiesVO, error)
 	GetSubregionTreeForZD(c *gin.Context, mrid string) (*subregion.BaseDataTreeNode, error)
+}
+
+type MicrogridConfigService interface {
+	StrategyAdd(c *gin.Context, list []*api.EconomicStrategyVo) (bool, error)
+	StrategyList(c *gin.Context, microgridMrid string) ([]*api.EconomicStrategyVo, error)
 }
 
 // GraphConfigService 图形配置服务接口

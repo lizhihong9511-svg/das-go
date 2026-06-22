@@ -1,0 +1,48 @@
+package yfkclient
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+)
+
+/**
+ * @author wangshuo1
+ * @time 2026/6/17 15:56
+ * @desc
+ * @version 1.0
+ */
+
+type remoteControl struct {
+	*baseClient
+	addr string
+}
+
+func newRemoteControl(c *baseClient) httpclient.RemoteControlService {
+	return &remoteControl{
+		baseClient: c,
+		addr:       c.addr + "/config/gxjc/control",
+	}
+}
+
+func (c *remoteControl) SendPwYkCmd(ctrlReqInfo *model.CtrlReqInfo) (string, error) {
+	// 序列化为 JSON
+	jsonData, err := json.Marshal(ctrlReqInfo)
+	if err != nil {
+		return "发送遥控请求命令失败", err
+	}
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", c.addr+"/sendPwYkCmd", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return "发送遥控请求命令失败", err
+	}
+	data, err := executeHttpRequest[string](c.httpClient, req)
+	if err != nil {
+		return "发送遥控请求命令失败", errors.WithStack(err)
+	}
+	return data, nil
+}

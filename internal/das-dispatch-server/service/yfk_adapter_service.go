@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	equipmentapi "git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	httpclientApi "git.utapp.cn/das-go/internal/pkg/httpclient/api"
@@ -47,6 +48,14 @@ type IYfkAdapterService interface {
 	GetListByTypes(ctx context.Context, tokenId, lineId string, types []string) ([]*api.Equipment, error)
 	// QueryEquipmentRatedCurrent 查询设备额定电流
 	QueryEquipmentRatedCurrent(ctx context.Context, tokenId string, ids []string) ([]*api.EquipmentRatedCurrent, error)
+	// GetPowerByNetId 获取微电网功率数据
+	GetPowerByNetId(ctx context.Context, tokenId, netId string) (*api.StatisticsDataVO, error)
+	// GetTransformerByNetId 获取微电网下配变信息
+	GetTransformerByNetId(ctx context.Context, tokenId, netId string) (*api.DeviceInfo, error)
+	// GetNetworkDataVo 获取微电网实时数据
+	GetNetworkDataVo(ctx context.Context, areaId string) (*api.NetworkDataVO, error)
+	// GetEconomicStrategies 获取经济策略列表
+	GetEconomicStrategies(ctx context.Context, areaId string) ([]*api.EconomicStrategyVo, error)
 }
 
 // ==================== 以下方法待统一实现 ====================
@@ -385,6 +394,10 @@ func (s *yfkAdapterService) GetRangeData(ctx context.Context, tenantId, lineId, 
 		PhotovoltaicDown: data.PhotovoltaicDown,
 		ChargingUp:       data.ChargingUp,
 		ChargingDown:     data.ChargingDown,
+		BiogasUp:         data.BiogasUp,
+		BiogasDown:       data.BiogasDown,
+		LoadUp:           data.LoadUp,
+		LoadDown:         data.LoadDown,
 	}, nil
 }
 
@@ -424,6 +437,16 @@ func (s *yfkAdapterService) GetListByTypes(ctx context.Context, tokenId, lineId 
 	if err != nil {
 		return nil, err
 	}
+	// 如果按FeederMrid查不到，尝试按RadioAreaMrid查询（兼容台区ID传入）
+	if len(data) == 0 && lineId != "" {
+		data, err = yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+			RadioAreaMrid: lineId,
+			Types:         types,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	res := make([]*api.Equipment, 0, len(data))
 	for _, item := range data {
 		if item != nil {
@@ -458,6 +481,101 @@ func (s *yfkAdapterService) QueryEquipmentRatedCurrent(ctx context.Context, toke
 			}
 			result = append(result, item)
 		}
+	}
+	return result, nil
+}
+
+// GetPowerByNetId 获取微电网功率数据
+// 作用：从 yfk-dataquery-service 获取微电网的负荷、光伏等功率数据
+func (s *yfkAdapterService) GetPowerByNetId(ctx context.Context, tokenId, netId string) (*api.StatisticsDataVO, error) {
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetStatisticData("", netId, "")
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		return nil, nil
+	}
+	return &api.StatisticsDataVO{
+		GenPac:          data.GenPac,
+		PhotovoltaicPac: data.PhotovoltaicPac,
+		WindPac:         data.WindPac,
+		StoragePac:      data.StoragePac,
+		ChargingPac:     data.ChargingPac,
+		LoadPac:         data.LoadPac,
+		NormalLoadPac:   data.NormalLoadPac,
+		BiogasPac:       data.BiogasPac,
+		TransformerPac:  data.TransformerPac,
+		UpValuePac:      data.UpValuePac,
+	}, nil
+}
+
+// GetTransformerByNetId 获取微电网下配变信息
+// 作用：查询微电网下的配变设备
+func (s *yfkAdapterService) GetTransformerByNetId(ctx context.Context, tokenId, netId string) (*api.DeviceInfo, error) {
+	equipments, err := yfkclient.NewYfkHttpClient().EquipmentService().List(&equipmentapi.EquipmentQueryOneDTO{
+		AreaMrid:      netId,
+		EquipmentType: 10001,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(equipments) == 0 || equipments[0] == nil {
+		return nil, nil
+	}
+	return &api.DeviceInfo{
+		Id:          equipments[0].Mrid,
+		Name:        equipments[0].Name,
+		ActivePower: 0,
+		RatedPower:  1000,
+	}, nil
+}
+
+// GetNetworkDataVo 获取微电网实时数据
+// 作用：查询微电网的储能功率、交换功率等实时数据
+func (s *yfkAdapterService) GetNetworkDataVo(ctx context.Context, areaId string) (*api.NetworkDataVO, error) {
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetNetworkDataVo(areaId)
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		return nil, nil
+	}
+	return &api.NetworkDataVO{
+		PhotovoltaicPac:     data.PhotovoltaicPac,
+		PhotovoltaicRatePac: data.PhotovoltaicRatePac,
+		StoragePac:          data.StoragePac,
+		StorageSoc:          data.StorageSoc,
+		StorageRatePac:      data.StorageRatePac,
+		LoadPac:             data.LoadPac,
+		LoadMinPac:          data.LoadMinPac,
+		LoadMaxPac:          data.LoadMaxPac,
+		BiogasPac:           data.BiogasPac,
+		BiogasRatePac:       data.BiogasRatePac,
+		TransformerPac:      data.TransformerPac,
+	}, nil
+}
+
+// GetEconomicStrategies 获取经济策略列表
+// 作用：查询微电网的经济策略配置
+func (s *yfkAdapterService) GetEconomicStrategies(ctx context.Context, areaId string) ([]*api.EconomicStrategyVo, error) {
+	list, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().StrategyList(areaId)
+	if err != nil {
+		return nil, err
+	}
+
+	var result []*api.EconomicStrategyVo
+	for _, item := range list {
+		vo := &api.EconomicStrategyVo{
+			ID:               item.Id,
+			AreaId:           item.MicrogridMrid,
+			RegulationTarget: item.RegulationTarget,
+			StartTime:        item.StartTime,
+			EndTime:          item.EndTime,
+		}
+		if len(item.EconomicStrategyInfos) > 0 {
+			vo.Priority = int(item.EconomicStrategyInfos[0].Priority)
+		}
+		result = append(result, vo)
 	}
 	return result, nil
 }

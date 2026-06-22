@@ -18,6 +18,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -77,10 +78,10 @@ func (s *faultLineConfigService) SaveLineCfg(ctx context.Context, dto *api.Fault
 
 		count, err := s.faultConfigRepo.CountByLineID(ctx, lineDTO.LineID)
 		if err != nil {
-			return fmt.Errorf("查询线路配置失败: %w", err)
+			return errors.WithCode(code.ErrBusinessCode, "查询线路配置失败: %v", err)
 		}
 		if count > 0 {
-			return fmt.Errorf("线路【%s】已有配置，请选择其他线路", lineDTO.LineName)
+			return errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("线路%s已有配置，请选择其他线路", lineDTO.LineName))
 		}
 
 		faultConfig := &api.FaultConfig{
@@ -105,7 +106,7 @@ func (s *faultLineConfigService) SaveLineCfg(ctx context.Context, dto *api.Fault
 			UpdateBy:            "System",
 		}
 		if err := s.faultConfigRepo.Save(ctx, faultConfig); err != nil {
-			return fmt.Errorf("保存配置失败: %w", err)
+			return errors.WithCode(code.ErrBusinessCode, "保存配置失败: %v", err)
 		}
 
 	}
@@ -143,7 +144,7 @@ func (s *faultLineConfigService) QueryPage(ctx context.Context, dto *api.FaultCo
 
 	list, total, err := s.faultConfigRepo.Page(ctx, dto.PageIndex, dto.PageSize, conds...)
 	if err != nil {
-		return nil, 0, fmt.Errorf("分页查询配置失败: %w", err)
+		return nil, 0, errors.WithCode(code.ErrBusinessCode, "分页查询配置失败: %v", err)
 	}
 
 	voList := make([]*api.FaultConfigVO, 0, len(list))
@@ -158,7 +159,7 @@ func (s *faultLineConfigService) QueryPage(ctx context.Context, dto *api.FaultCo
 func (s *faultLineConfigService) GetByKey(ctx context.Context, id string) (*api.FaultConfigVO, error) {
 	cfg, err := s.faultConfigRepo.GetByID(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("查询配置失败: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询配置失败: %v", err)
 	}
 	if cfg == nil {
 		return nil, nil
@@ -243,7 +244,7 @@ func (s *faultLineConfigService) UpdateLineCfg(ctx context.Context, faultConfigD
 
 		err := s.faultConfigRepo.UpdateByLineId(ctx, lineDTO.LineID, updates)
 		if err != nil {
-			return errors.Errorf("更新线路配置失败: %w", err)
+			return errors.WithCode(code.ErrBusinessCode, "更新线路配置失败: %v", err)
 		}
 	}
 
@@ -253,7 +254,7 @@ func (s *faultLineConfigService) UpdateLineCfg(ctx context.Context, faultConfigD
 // DelLineCfg 删除馈线自动化线路配置（逻辑删除）
 func (s *faultLineConfigService) DelLineCfg(ctx context.Context, configID string) error {
 	if strings.TrimSpace(configID) == "" {
-		return fmt.Errorf("配置id不能为空")
+		return errors.New("配置id不能为空")
 	}
 	return s.faultConfigRepo.Delete(ctx, configID)
 }
@@ -261,7 +262,7 @@ func (s *faultLineConfigService) DelLineCfg(ctx context.Context, configID string
 // GetLineCfg 根据线路id或名称，获取配置
 func (s *faultLineConfigService) GetLineCfg(ctx context.Context, dto *api.FaultConfigParamDTO) (*api.FaultConfigVO, error) {
 	if strings.TrimSpace(dto.LineID) == "" && strings.TrimSpace(dto.LineName) == "" {
-		return nil, fmt.Errorf("线路id或名称不能都为空")
+		return nil, errors.New("线路id或名称不能都为空")
 	}
 
 	// 默认配置
@@ -310,7 +311,7 @@ func (s *faultLineConfigService) GetLineCfg(ctx context.Context, dto *api.FaultC
 		cfg, err = s.faultConfigRepo.GetByLineName(ctx, dto.LineName)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("查询配置失败: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询配置失败: %v", err)
 	}
 	if cfg == nil {
 		return defaultCfg, nil
@@ -325,12 +326,12 @@ func (s *faultLineConfigService) GetLineTree(ctx context.Context, tenantID, regi
 	//}
 	//subsLineTree, err := s.yfkHttpClient.EquipmentService().GetSubsLineTree(tenantID)
 	//if err != nil {
-	//	return nil, fmt.Errorf("获取变电站-线路树失败: %w", err)
+	//	return nil, errors.WithCode(code.ErrBusinessCode, "获取变电站-线路树失败: %v", err)
 	//}
 	//
 	//lineIDs, err := s.faultConfigRepo.ListLineIDs(ctx)
 	//if err != nil {
-	//	return nil, fmt.Errorf("获取已配置线路失败: %w", err)
+	//	return nil, errors.WithCode(code.ErrBusinessCode, "获取已配置线路失败: %v", err)
 	//}
 	//lineIDSet := make(map[string]struct{}, len(lineIDs))
 	//for _, id := range lineIDs {

@@ -14,8 +14,11 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
+	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
@@ -57,14 +60,14 @@ type FaultSectionContext struct {
 }
 
 func newFaultSectionJudgeService(
-	redisClient *goredis.Client,
 	faBasicFunction *FaBasicFunction,
 	topoService httpclient.TopoAnalysisService,
 	faultRecoveryRepo store.FaultRecoveryRecordRepository,
 	baseEquipmentRepo store.BaseEquipmentRepository,
 	faultProcess FaultProcessService,
 	mqttService IMqttService,
-) FaultSectionJudgeService {
+) *faultSectionJudgeService {
+	redisClient, _ := utils.RedisDB("DB1")
 	return &faultSectionJudgeService{
 		redisClient:       redisClient,
 		faBasicFunction:   faBasicFunction,
@@ -92,7 +95,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	faultRecordTable, err := s.faBasicFunction.GetSingleFaultRecordTable(faultRecordId)
 	if err != nil {
 		log.Errorf("CurFaultSectionJudge: 读取故障记录表失败, faultRecordId=%s, err=%v", faultRecordId, err)
-		return nil, err
+		return nil, errors.WithCode(code.ErrBusinessCode, "CurFaultSectionJudge读取故障记录表失败:%v", err)
 	}
 
 	mapFaultRecord := make(map[string]string)
@@ -165,7 +168,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(faultRecordTable.FeederID, Tripeqpid, constant.REAL_TIME_STATE)
 	if err != nil {
 		log.Errorf("调用拓扑服务查询queryOneFeedRelatedBySwitchId失败, err=%v", err)
-		return nil, err
+		return nil, errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询queryOneFeedRelatedBySwitchId失败:%v", err)
 	}
 
 	endTime := time.Now()
@@ -197,12 +200,12 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	if err != nil {
 		log.Errorf("CurFaultSectionJudge: QueryBusbarSectionPathBySwitchId失败, graphId=%s, switchId=%s, err=%v",
 			faultRecordTable.GraphID, Tripeqpid, err)
-		return nil, err
+		return nil, errors.WithCode(code.ErrBusinessCode, "CurFaultSectionJudge查询BusbarSectionPathBySwitchId失败:%v", err)
 	}
 
 	if len(powerList) <= 0 {
 		log.Infof("%s设备无实时电源点", Tripeqpid)
-		return nil, nil
+		return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("%s设备无实时电源点", Tripeqpid))
 	} else if len(powerList) != 1 {
 		log.Infof("%s设备不止一个电源点，合环运行", Tripeqpid)
 	}
@@ -629,7 +632,7 @@ func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string,
 	device, _ := s.faBasicFunction.GetDeviceInfo(context.Background(), strEndDevId)
 	ParentId := ""
 	if device != nil {
-		ParentId = device.ParentId
+		ParentId = device.ParentMrid
 	}
 
 	// 判断设备是否自动化,是否在线

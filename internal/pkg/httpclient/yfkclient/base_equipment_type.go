@@ -1,10 +1,11 @@
 package yfkclient
 
 import (
+	"net/http"
+
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
-	"net/http"
 )
 
 type baseEquipmentType struct {

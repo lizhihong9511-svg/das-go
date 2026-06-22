@@ -474,3 +474,18 @@ type ScDtYxPageVO struct {
 	// PointNo 点序号
 	PointNo string `json:"pointNo"`
 }
+type FiveValueDateDTO struct {
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"` //设备ID
+	Type          string `json:"type" form:"type"`                   //类型YX、YC、YK、SET、DD
+	Keyword       string `json:"keyword" form:"keyword"`             //关键字
+	Page          *int64 `json:"page" form:"page"`                   //页码
+	Rows          *int64 `json:"rows" form:"rows"`                   //每页行数
+}
+type FiveValueDate struct {
+	Mrid     string `json:"mrid"`     //点值
+	Name     string `json:"name"`     //点名称
+	Value    string `json:"value"`    //最新上报数据
+	LastTime string `json:"lastTime"` //最新上报时间
+	Quality  string `json:"quality"`  //质量码
+	Type     string `json:"type"`     //量测类型
+}

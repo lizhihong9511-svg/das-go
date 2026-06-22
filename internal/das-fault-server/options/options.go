@@ -3,7 +3,7 @@
 // @Author  wangshuo1
 // @Create  2026/05/20 16:58
 
-// Package options contains flags and options for initializing an das-fault-server
+// Package options contains flags and options for initializing a das-fault-server
 package options
 
 import (
@@ -13,6 +13,20 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 )
+
+// ScheduledTaskOptions 定时任务配置
+type ScheduledTaskOptions struct {
+	Enable                bool   `json:"enable"                        mapstructure:"enable"`
+	DelayProcessFaultCron string `json:"delay-process-fault-cron"      mapstructure:"delay-process-fault-cron"`
+}
+
+// NewScheduledTaskOptions 创建默认的定时任务配置
+func NewScheduledTaskOptions() *ScheduledTaskOptions {
+	return &ScheduledTaskOptions{
+		Enable:                true,
+		DelayProcessFaultCron: "0 */30 * * * *", // 默认 每30分钟
+	}
+}
 
 // Options bds server所需要的配置
 type Options struct {
@@ -25,7 +39,7 @@ type Options struct {
 	SkywalkingOptions       *genericoptions.SkywalkingOptions      `json:"skywalking"       mapstructure:"skywalking"`
 	RocketMQOptions         *rocketmqx.RocketMQOptions             `json:"rocketmq"         mapstructure:"rocketmq"`
 	MQTTOptions             *genericoptions.MQTTOptions            `json:"mqtt"             mapstructure:"mqtt"`
-	SimulationIsDB          bool                                   `json:"simulation-is-db" mapstructure:"simulation-is-db"`
+	ScheduledTaskOptions    *ScheduledTaskOptions                  `json:"scheduled-task"   mapstructure:"scheduled-task"`
 }
 
 // NewOptions creates a new Options object with default parameters.
@@ -40,6 +54,7 @@ func NewOptions() *Options {
 		RocketMQOptions:         rocketmqx.NewRocketMQOptions(),
 		MQTTOptions:             genericoptions.NewMQTTOptions(),
 		SkywalkingOptions:       genericoptions.NewSkywalkingOptions(),
+		ScheduledTaskOptions:    NewScheduledTaskOptions(),
 	}
 
 	return &o

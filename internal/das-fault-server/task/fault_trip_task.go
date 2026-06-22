@@ -109,15 +109,6 @@ func (t *TripTask) Run() {
 		return
 	}
 
-	// 变电站信息
-	stationMrid := equipment.StationMrid
-	baseStation, err := yfkHttpClient.BaseStationService().GetById(stationMrid)
-	if err != nil {
-		log.Error("调用配置服务获取变电站信息失败", zap.String("stationMrid", stationMrid))
-		return
-	}
-	log.Info("变电站信息", zap.String("stationMrid", stationMrid), zap.String("stationName", baseStation.Name))
-
 	// 馈线信息
 	feederMrid := equipment.FeederMrid
 	if feederMrid == "" {
@@ -268,8 +259,8 @@ func (t *TripTask) Run() {
 	mapFaultRecord["expandIsolation"] = 0
 	mapFaultRecord["isautos"] = 0
 	mapFaultRecord["feedername"] = baseFeeder.Name
-	mapFaultRecord["stationname"] = baseStation.Name
-	mapFaultRecord["stationid"] = baseStation.Mrid
+	mapFaultRecord["stationname"] = equipment.StationName
+	mapFaultRecord["stationid"] = equipment.StationMrid
 	mapFaultRecord["tripequipname"] = equipment.Name
 	mapFaultRecord["ziyusuccess"] = 0
 

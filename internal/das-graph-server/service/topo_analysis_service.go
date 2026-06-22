@@ -29,6 +29,16 @@ type TopoAnalysisService interface {
 	GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error)
 	QueryAllOutputSwitchBusbarSectionPairMap(ctx context.Context) (*api.OutputSwitchBusbarSectionPair, error)
 	QueryAllOutputSwitchList(ctx context.Context) ([]*api.SwitchDTO, error)
+	// QueryBreakerByGraphId 根据图形ID查询所有断路器节点
+	QueryBreakerByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error)
+	// QueryRelationshipOfSwitchByGraphId 根据图形ID查询开关的上下游关系
+	QueryRelationshipOfSwitchByGraphId(ctx context.Context, graphId string) ([]*api.SwitchRelationship, error)
+	// SearchFaultUpstreamBreakerById 根据故障开关ID查找上游断路器
+	SearchFaultUpstreamBreakerById(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error)
+	// QueryLowVoltageSwitchByFaultAreaSwitchId 根据故障区域开关ID查找低压进线侧开关
+	QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, switchId, graphId string) ([]*api.SwitchDTO, error)
+	// QuerySingleNode 根据属性查询单个节点
+	QuerySingleNode(ctx context.Context, graphId string, propertyMap map[string]string) (*api.NodeDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -902,4 +912,316 @@ func (t *topoAnalysisService) calculateLinePowerSupply(allPowerPaths [][]*model.
 		xlgd = append(xlgd, &line)
 	}
 	return xlgd
+}
+
+// graphNodeToSwitchDTO 将GraphNode转换为SwitchDTO
+func graphNodeToSwitchDTO(node *model.GraphNode) *api.SwitchDTO {
+	if node == nil {
+		return nil
+	}
+	pointTypeID := node.GetProperty("pointTypeID")
+	return &api.SwitchDTO{
+		ID:                        node.ID,
+		MRID:                      node.GetProperty("mRID"),
+		Type:                      node.Type,
+		Name:                      node.Name,
+		GraphID:                   node.GetProperty("fileName"),
+		IsOpen:                    !node.IsClosed(),
+		PsrTypeID:                 node.GetProperty("PSRType"),
+		EquipmentContainerID:      node.GetProperty("EquipmentContainer"),
+		PointID:                   node.GetProperty("pointID"),
+		PointTypeID:               pointTypeID,
+		IsNormalOpen:              node.GetProperty("normalOpen") == "true",
+		EquipmentBelongtoFeederID: node.GetProperty("EquipmentBelongtoFeeder"),
+		Properties:                node.Properties,
+	}
+}
+
+// QueryBreakerByGraphId 根据图形ID查询所有断路器节点
+func (t *topoAnalysisService) QueryBreakerByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error) {
+	_ = ctx
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图形ID为空")
+	}
+	query := "MATCH (f:FILE {id: $graphId})<-[:FILE_TO]-(n:Breaker) RETURN n LIMIT 5000"
+	params := map[string]interface{}{"graphId": graphId}
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	if err != nil {
+		return nil, err
+	}
+	breakers := make(map[string]map[string]string)
+	for result.Next() {
+		record := result.Record()
+		nodeValue, exists := record.Get("n")
+		if !exists {
+			continue
+		}
+		node, err := convertToGraphNode(nodeValue)
+		if err != nil {
+			continue
+		}
+		propMap := make(map[string]string)
+		for key, value := range node.Properties {
+			propMap[key] = value
+		}
+		propMap["id"] = node.ID
+		propMap["name"] = node.Name
+		propMap["type"] = node.Type
+		breakers[node.ID] = propMap
+	}
+	return breakers, nil
+}
+
+// QueryRelationshipOfSwitchByGraphId 根据图形ID查询开关的上下游关系
+func (t *topoAnalysisService) QueryRelationshipOfSwitchByGraphId(ctx context.Context, graphId string) ([]*api.SwitchRelationship, error) {
+	_ = ctx
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图形ID为空")
+	}
+	query := "MATCH (n)-[:Connect]->(m) WHERE n.fileName CONTAINS $graphId AND m.fileName CONTAINS $graphId RETURN n, m"
+	params := map[string]interface{}{"graphId": graphId}
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	adjacencyMap := make(map[string][]string)
+	nodeMap := make(map[string]*model.GraphNode)
+
+	for result.Next() {
+		record := result.Record()
+		nValue, _ := record.Get("n")
+		mValue, _ := record.Get("m")
+		n, err1 := convertToGraphNode(nValue)
+		m, err2 := convertToGraphNode(mValue)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		nodeMap[n.ID] = n
+		nodeMap[m.ID] = m
+		adjacencyMap[n.ID] = append(adjacencyMap[n.ID], m.ID)
+	}
+
+	// 找到所有出线开关
+	var outputSwitchIds []string
+	for _, node := range nodeMap {
+		if node.Type != "Breaker" {
+			continue
+		}
+		if node.GetProperty("PSRType") != "PD_30500000" {
+			continue
+		}
+		equipmentContainer := node.GetProperty("EquipmentContainer")
+		if !strings.HasPrefix(equipmentContainer, "PD_30000000_") {
+			continue
+		}
+		outputSwitchIds = append(outputSwitchIds, node.ID)
+	}
+
+	if len(outputSwitchIds) == 0 {
+		return []*api.SwitchRelationship{}, nil
+	}
+
+	// parent -> child set
+	parentChildMap := make(map[string]map[string]bool)
+
+	for _, breakerId := range outputSwitchIds {
+		stack := []string{breakerId}
+		nodeToPreSwitchMap := make(map[string]string)
+		visited := make(map[string]bool)
+		nodeToPreSwitchMap[breakerId] = breakerId
+
+		for len(stack) > 0 {
+			currentId := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			currentPreSwitchId := nodeToPreSwitchMap[currentId]
+
+			if visited[currentId] {
+				continue
+			}
+			visited[currentId] = true
+
+			currentNode := nodeMap[currentId]
+			if currentNode == nil {
+				continue
+			}
+
+			if currentNode.Type == "Breaker" || currentNode.Type == "LoadBreakSwitch" {
+				// 排除出线开关本身
+				isOutputSwitch := currentNode.GetProperty("PSRType") == "PD_30500000" &&
+					strings.HasPrefix(currentNode.GetProperty("EquipmentContainer"), "PD_30000000_")
+				if !(isOutputSwitch && currentId == currentPreSwitchId) {
+					if parentChildMap[currentPreSwitchId] == nil {
+						parentChildMap[currentPreSwitchId] = make(map[string]bool)
+					}
+					parentChildMap[currentPreSwitchId][currentId] = true
+				}
+				if currentNode.GetProperty("normalOpen") == "true" {
+					continue
+				}
+				currentPreSwitchId = currentId
+			}
+
+			for _, neighborId := range adjacencyMap[currentId] {
+				if !visited[neighborId] {
+					stack = append(stack, neighborId)
+					nodeToPreSwitchMap[neighborId] = currentPreSwitchId
+				}
+			}
+		}
+	}
+
+	// 转换为SwitchRelationship列表
+	var relationships []*api.SwitchRelationship
+	for parentId, childSet := range parentChildMap {
+		parentNode := nodeMap[parentId]
+		if parentNode == nil {
+			continue
+		}
+		parentDTO := &api.NodeDTO{
+			ID:   parentNode.ID,
+			Name: parentNode.Name,
+			Type: parentNode.Type,
+			MRID: parentNode.GetProperty("mRID"),
+		}
+		var children []*api.NodeDTO
+		for childId := range childSet {
+			childNode := nodeMap[childId]
+			if childNode == nil {
+				continue
+			}
+			children = append(children, &api.NodeDTO{
+				ID:   childNode.ID,
+				Name: childNode.Name,
+				Type: childNode.Type,
+				MRID: childNode.GetProperty("mRID"),
+			})
+		}
+		if len(children) > 0 {
+			relationships = append(relationships, &api.SwitchRelationship{
+				Parent:   parentDTO,
+				Children: children,
+			})
+		}
+	}
+
+	return relationships, nil
+}
+
+// SearchFaultUpstreamBreakerById 根据故障开关ID查找上游断路器
+func (t *topoAnalysisService) SearchFaultUpstreamBreakerById(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error) {
+	_ = ctx
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图形ID为空")
+	}
+	if switchId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "开关ID为空")
+	}
+	query := fmt.Sprintf("MATCH (a {id: '%s'}), (b:BusbarSection) WHERE a.fileName CONTAINS '%s' AND b.fileName CONTAINS '%s' AND b.EquipmentContainer STARTS WITH 'PD_30000000_' WITH shortestPath((a)-[:Connect*1..200]->(b)) as path WHERE ALL(node IN nodes(path) WHERE NOT EXISTS(node.normalOpen) OR (EXISTS(node.normalOpen) AND node.normalOpen = 'false')) WITH nodes(path) AS pathNodes WITH [node IN pathNodes WHERE 'Switch' IN labels(node)] AS switchNodes RETURN switchNodes", switchId, graphId, graphId)
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !result.Next() {
+		return []*api.SwitchDTO{}, nil
+	}
+	record := result.Record()
+	switchNodesValue, exists := record.Get("switchNodes")
+	if !exists {
+		return []*api.SwitchDTO{}, nil
+	}
+	switchNodes, ok := switchNodesValue.([]interface{})
+	if !ok {
+		return []*api.SwitchDTO{}, nil
+	}
+
+	nodeSet := make(map[string]*model.GraphNode)
+	for _, sn := range switchNodes {
+		node, err := convertToGraphNode(sn)
+		if err != nil {
+			continue
+		}
+		nodeSet[node.ID] = node
+	}
+
+	var switchDTOs []*api.SwitchDTO
+	for _, node := range nodeSet {
+		if node.Type != "Breaker" && node.Type != "LoadBreakSwitch" {
+			continue
+		}
+		switchDTOs = append(switchDTOs, graphNodeToSwitchDTO(node))
+	}
+	return switchDTOs, nil
+}
+
+// QueryLowVoltageSwitchByFaultAreaSwitchId 根据故障区域开关ID查找低压进线侧开关
+func (t *topoAnalysisService) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, switchId, graphId string) ([]*api.SwitchDTO, error) {
+	_ = ctx
+	if switchId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "开关ID为空")
+	}
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图形ID为空")
+	}
+	query := fmt.Sprintf("MATCH (a:Breaker {PSRType: 'PD_30500000'}),(b:EnergySource) WHERE a.fileName CONTAINS '%s' AND b.fileName CONTAINS '%s' WITH shortestPath((a)-[:Connect*]->(b)) AS path WITH nodes(path) AS nodes WHERE any(node in nodes WHERE node.type='Breaker' AND node.id='%s') AND any(node IN nodes WHERE node.type='Breaker' AND node.BaseVoltage<>'PD_BaseVoltage_22') RETURN DISTINCT last([node IN nodes WHERE node.type='Breaker' AND node.BaseVoltage<>'PD_BaseVoltage_22']) AS lowLevelBreaker", graphId, graphId, switchId)
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var switchDTOs []*api.SwitchDTO
+	for result.Next() {
+		record := result.Record()
+		nodeValue, exists := record.Get("lowLevelBreaker")
+		if !exists {
+			continue
+		}
+		node, err := convertToGraphNode(nodeValue)
+		if err != nil {
+			continue
+		}
+		switchDTOs = append(switchDTOs, graphNodeToSwitchDTO(node))
+	}
+	return switchDTOs, nil
+}
+
+// QuerySingleNode 根据属性查询单个节点
+func (t *topoAnalysisService) QuerySingleNode(ctx context.Context, graphId string, propertyMap map[string]string) (*api.NodeDTO, error) {
+	_ = ctx
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图形ID为空")
+	}
+	// 构建查询条件
+	var conditions []string
+	for key, value := range propertyMap {
+		if key != "fileName" {
+			conditions = append(conditions, fmt.Sprintf("n.%s = '%s'", key, value))
+		}
+	}
+	whereClause := ""
+	if len(conditions) > 0 {
+		whereClause = " AND " + strings.Join(conditions, " AND ")
+	}
+	query := fmt.Sprintf("MATCH (n) WHERE n.fileName CONTAINS '%s'%s RETURN n LIMIT 1", graphId, whereClause)
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !result.Next() {
+		return nil, nil
+	}
+	record := result.Record()
+	nodeValue, exists := record.Get("n")
+	if !exists {
+		return nil, nil
+	}
+	node, err := convertToGraphNode(nodeValue)
+	if err != nil {
+		return nil, err
+	}
+	return &api.NodeDTO{
+		ID:   node.ID,
+		Name: node.Name,
+		Type: node.Type,
+		MRID: node.GetProperty("mRID"),
+	}, nil
 }

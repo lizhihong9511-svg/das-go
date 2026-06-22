@@ -18,6 +18,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -63,7 +64,7 @@ func (s *faultRecoveryRecordService) QueryFaultRecoveryRecordPage(
 
 	list, total, err := s.faultRecoveryRecordRepo.Page(ctx, dto.PageIndex, dto.PageSize, conds...)
 	if err != nil {
-		return nil, 0, errors.Errorf("分页查询故障自愈记录失败: %w", err)
+		return nil, 0, errors.WithCode(code.ErrBusinessCode, "分页查询故障自愈记录失败: %v", err)
 	}
 
 	dtoList := make([]*api.FaultRecoveryRecordDTO, 0, len(list))
@@ -81,7 +82,7 @@ func (s *faultRecoveryRecordService) QueryExecutingRecoveryRecordList(
 ) ([]*api.FaultRecoveryRecordDTO, error) {
 	list, err := s.faultRecoveryRecordRepo.ListExecuting(ctx, region)
 	if err != nil {
-		return nil, fmt.Errorf("查询执行中自愈记录失败: %w", err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询执行中自愈记录失败: %v", err)
 	}
 
 	dtoList := make([]*api.FaultRecoveryRecordDTO, 0, len(list))
@@ -158,11 +159,11 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 	faultInfoDTO *api.FaultInfoDTO, protectInfoDevIDs []string, faultType enums.FaultRecoveryTypeEnum) error {
 
 	if graphId == "" || tripEquipId == "" {
-		return fmt.Errorf("参数错误,图id/设备id为空")
+		return errors.WithCode(code.ErrBusinessCode, "参数错误,图id/设备id为空")
 	}
 	faultId := faultInfoDTO.FaultID
 	if faultId == "" {
-		return fmt.Errorf("faultId为空")
+		return errors.WithCode(code.ErrBusinessCode, "faultId为空")
 	}
 	feederId := faultInfoDTO.FeederID
 	regionId := faultInfoDTO.RegionId
@@ -173,13 +174,13 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 	// 查询节点间topo关系
 	proDevNodeMap, err := dasGraphHttpClient.TopoAnalysisService().QueryNodeMapByIds(protectInfoDevIDs)
 	if proDevNodeMap == nil || err != nil {
-		return fmt.Errorf("查询节点间topo关系失败: %w", err)
+		return errors.WithCode(code.ErrBusinessCode, "查询节点间topo关系失败: %v", err)
 	}
 	// 获取故障开关信息
 	yfkHttpClient := yfkclient.NewYfkHttpClient()
 	faultEquipmentInfo, err := yfkHttpClient.EquipmentService().ListVo(tripEquipId)
 	if faultEquipmentInfo == nil || err != nil {
-		return fmt.Errorf("获取故障开关信息失败: %w", err)
+		return errors.WithCode(code.ErrBusinessCode, "获取故障开关信息失败: %v", err)
 	}
 
 	// 1. 遍历保护开关，构建 保护动作 判定依据
@@ -211,7 +212,7 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 	faultTime := faultInfoDTO.FaultList[0].Datetime
 	parseTime, err := time.Parse("2006-01-02 15:04:05", faultTime)
 	if err != nil {
-		return fmt.Errorf("解析故障时间失败: %w", err)
+		return errors.WithCode(code.ErrBusinessCode, "解析故障时间失败: %v", err)
 	}
 
 	intGraphId, _ := strconv.ParseUint(graphId, 10, 64)
@@ -242,7 +243,7 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 	}
 	err = s.faultRecoveryRecordRepo.CreateFaultRecoveryRecord(ctx, &faultRecoveryRecord)
 	if err != nil {
-		return fmt.Errorf("创建故障自愈记录失败: %w", err)
+		return errors.WithCode(code.ErrBusinessCode, "创建故障自愈记录失败: %v", err)
 	}
 	return nil
 }

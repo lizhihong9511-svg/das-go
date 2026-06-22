@@ -39,6 +39,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallElectricityUserRouter(g)
 	controller.InstallPowerAreaRouter(g)
 	controller.InstallGraphConfigRouter(g)
+	controller.InstallMicrogridConfigRouter(g)
 	scada.InstallScadaYcTypeRouter(g)
 	scada.InstallScadaYxTypeRouter(g)
 	scada.InstallScadaYkTypeRouter(g)

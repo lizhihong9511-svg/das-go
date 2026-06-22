@@ -382,7 +382,7 @@ func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, asset
 
 func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipment.RadioAreaAsset) (bool, error) {
 	if assets == nil || len(assets) == 0 {
-		return false, errors.New("资产列表为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "资产列表为空")
 	}
 	equipmentSKType, _ := s.srv.Store().EquipmentSmallTypeRepository().GetEquipmentSmallTypeIdsByAliasName(c, []string{"BreakerHY", "BreakerMD"})
 	var equipmentSKTypes []int64
@@ -429,7 +429,7 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 				}
 			}
 			if powerTransformer == nil {
-				return false, fmt.Errorf("所属变压器【%s】不存在", asset.PowerTransformMrid)
+				return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("所属变压器【%s】不存在", asset.PowerTransformMrid))
 			}
 		}
 		var baseRadioArea *tbaseradioarea.TBaseRadioArea
@@ -771,7 +771,7 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 			if asset.ParentIndex != "" {
 				if parentAsset, parentExists := radioAreaAssetIndexMap[asset.ParentIndex]; parentExists {
 					if parentAsset.ElectricityUserName != "" {
-						return false, fmt.Errorf("【%s】的上级设备【%s】存在用户，请检查收资表数据！", equipmentTemp.Name, parentAsset.Name)
+						return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("【%s】的上级设备【%s】存在用户，请检查收资表数据！", equipmentTemp.Name, parentAsset.Name))
 					}
 					equipmentTemp.SuperiorUnitEquipID = &parentAsset.EquipmentMrid
 				}
@@ -1797,22 +1797,22 @@ func (s *equipmentService) UpdatePointStation(c *gin.Context, mrid string, stati
 
 func (s *equipmentService) BatchUpdate(c *gin.Context, equipmentAndUpdateStation *equipment.UpdateEquipmentAndStationDTO) (bool, error) {
 	equipmentEntity := equipmentAndUpdateStation.Equipment
-	if equipmentEntity.Mrid == "" {
-		return false, errors.New("设备信息为空")
-	}
+	//if equipmentEntity.Mrid == "" {
+	//	return false, errors.New("设备信息为空")
+	//}
 	batchUpdateMridListDTO := equipmentAndUpdateStation.BatchUpdateMridListDTO
 	if len(batchUpdateMridListDTO.MridList) == 0 {
-		return false, errors.New("批量更新设备信息失败,id列表为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "批量更新设备信息失败,id列表为空")
 	}
 	updateMarkEquipmentAndStationDto := equipmentAndUpdateStation.UpdateMarkEquipmentAndStationDto
 	station, _ := s.srv.StationService().GetById(c, equipmentEntity.StationMrid)
 	if station == nil {
-		return false, errors.New("设备所属站不存在")
+		return false, errors.WithCode(code.ErrBusinessCode, "设备所属站不存在")
 	} else {
 		equipmentEntity.SubregionMrid = &station.SubregionMrid
 		subregion, _ := s.srv.SubregionService().GetById(c, station.SubregionMrid)
 		if subregion == nil {
-			return false, errors.New("设备所属子区域不存在")
+			return false, errors.WithCode(code.ErrBusinessCode, "设备所属子区域不存在")
 		} else {
 			equipmentEntity.RegionMrid = &subregion.RegionMrid
 		}
@@ -1956,6 +1956,7 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 	equipmentEntity := equipmentAndUpdateStation.Equipment
 	beforeEquipment, _ := s.srv.Store().EquipmentRepository().GetById(c, equipmentEntity.Mrid)
 	addPointFlag := updataEquipmentAndCase.AddPointFlag
+	removeFlag := updataEquipmentAndCase.RemovePointFlag
 	hasRtu := false
 	if equipmentEntity.RtuMrid != nil {
 		acqRtu, _ := s.srv.AcqStore().AcqRtuRepository().GetOneById(c, *equipmentEntity.RtuMrid)
@@ -1963,6 +1964,11 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 			hasRtu = true
 		} else {
 			log.Error("设备关联的rtu不存在")
+		}
+		if *equipmentEntity.RtuMrid != *beforeEquipment.RtuMrid {
+			log.Info("设备关联的rtu改变，需要更新设备关联的rtu")
+			addPointFlag = true
+			removeFlag = true
 		}
 	}
 	if beforeEquipment != nil && beforeEquipment.Mrid != "" {
@@ -1996,7 +2002,9 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 		}
 		//异步方法
 		go func() {
-			_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentEntity.Mrid)
+			if removeFlag {
+				_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentEntity.Mrid)
+			}
 			resAdd, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
 			if !resAdd {
 				log.Info("自动添加设备点表失败")

@@ -240,6 +240,14 @@ type RangeDataVO struct {
 	ChargingUp float64 `json:"chargingUp"`
 	// ChargingDown 充电桩下调能力
 	ChargingDown float64 `json:"chargingDown"`
+	// BiogasUp 沼气上调能力
+	BiogasUp float64 `json:"biogasUp"`
+	// BiogasDown 沼气下调能力
+	BiogasDown float64 `json:"biogasDown"`
+	// LoadUp 可控负荷上调能力
+	LoadUp float64 `json:"loadUp"`
+	// LoadDown 可控负荷下调能力
+	LoadDown float64 `json:"loadDown"`
 }
 
 // YcPageVo 遥测数据响应结构

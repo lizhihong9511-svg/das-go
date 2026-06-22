@@ -6,6 +6,7 @@ type ReqInfo struct {
 	Time     int64  `json:"time"`
 	Operator string `json:"operator"`
 	UUID     string `json:"uuid"`
+	FaultID  string `json:"faultId"`
 	Token    string `json:"token"`
 }
 
@@ -489,30 +490,30 @@ type YKLockInfo struct {
 // THistoryOperate 遥控操作记录信息
 type THistoryOperate struct {
 	ID                  int64  `gorm:"column:id;primaryKey;autoIncrement:false;type:bigint unsigned;not null;comment:记录ID" json:"id"` // 记录ID
-	MRID                string `json:"mrid"`                                                                                            // 遥控点标识
-	Name                string `json:"name"`                                                                                            // 遥控点名称
-	Type                int    `json:"type"`                                                                                            // 操作类型
-	TypeText            string `json:"typeText"`                                                                                        // 操作大类文本值
-	SmallType           string `json:"smallType"`                                                                                       // 操作小类
-	Value               string `json:"value"`                                                                                           // 动作/值
-	SmallTypeText       string `json:"smallTypeText"`                                                                                   // 操作小类文本值
-	Result              int    `json:"result"`                                                                                          // 操作结果: -1请求,0失败,1成功,2超时
-	Params              string `json:"params"`                                                                                          // 参数
-	Reason              string `json:"reason"`                                                                                          // 操作理由
-	Operator            string `json:"operator"`                                                                                        // 操作人
-	Time                int64  `json:"time"`                                                                                            // 确认时间
-	Content             string `json:"content"`                                                                                         // 操作内容
-	EquipmentMrid       string `json:"equipmentMrid"`                                                                                   // 设备
-	SubregionMrid       string `json:"subregionMrid"`                                                                                   // 所属子区域
-	StationMrid         string `json:"stationMrid"`                                                                                     // 所属厂站
-	FeederMrid          string `json:"feederMrid"`                                                                                      // 所属馈线
-	PowerAreaMrid       string `json:"powerAreaMrid"`                                                                                   // 所属供区
-	RadioAreaMrid       string `json:"radioAreaMrid"`                                                                                   // 所属台区
-	ElectricityUserMrid string `json:"electricityUserMrid"`                                                                             // 所属用户
-	GraphId             string `json:"graphId"`                                                                                         // 图id
-	GraphName           string `json:"graphName"`                                                                                       // 图名称
-	EquipmentType       int    `json:"equipmentType"`                                                                                   // 设备类型
-	EquipmentSmallType  int    `json:"equipmentSmallType"`                                                                              // 设备小类
+	MRID                string `json:"mrid"`                                                                                          // 遥控点标识
+	Name                string `json:"name"`                                                                                          // 遥控点名称
+	Type                int    `json:"type"`                                                                                          // 操作类型
+	TypeText            string `json:"typeText"`                                                                                      // 操作大类文本值
+	SmallType           string `json:"smallType"`                                                                                     // 操作小类
+	Value               string `json:"value"`                                                                                         // 动作/值
+	SmallTypeText       string `json:"smallTypeText"`                                                                                 // 操作小类文本值
+	Result              int    `json:"result"`                                                                                        // 操作结果: -1请求,0失败,1成功,2超时
+	Params              string `json:"params"`                                                                                        // 参数
+	Reason              string `json:"reason"`                                                                                        // 操作理由
+	Operator            string `json:"operator"`                                                                                      // 操作人
+	Time                int64  `json:"time"`                                                                                          // 确认时间
+	Content             string `json:"content"`                                                                                       // 操作内容
+	EquipmentMrid       string `json:"equipmentMrid"`                                                                                 // 设备
+	SubregionMrid       string `json:"subregionMrid"`                                                                                 // 所属子区域
+	StationMrid         string `json:"stationMrid"`                                                                                   // 所属厂站
+	FeederMrid          string `json:"feederMrid"`                                                                                    // 所属馈线
+	PowerAreaMrid       string `json:"powerAreaMrid"`                                                                                 // 所属供区
+	RadioAreaMrid       string `json:"radioAreaMrid"`                                                                                 // 所属台区
+	ElectricityUserMrid string `json:"electricityUserMrid"`                                                                           // 所属用户
+	GraphId             string `json:"graphId"`                                                                                       // 图id
+	GraphName           string `json:"graphName"`                                                                                     // 图名称
+	EquipmentType       int    `json:"equipmentType"`                                                                                 // 设备类型
+	EquipmentSmallType  int    `json:"equipmentSmallType"`                                                                            // 设备小类
 }
 
 // OperateType 操作类型枚举
