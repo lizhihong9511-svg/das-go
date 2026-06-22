@@ -36,7 +36,7 @@ func (s scadaYxAlarmRepository) Add(c *gin.Context, alarm tscadayxalarm.TScadaYx
 }
 
 func (s scadaYxAlarmRepository) Update(c *gin.Context, yxAlarm tscadayxalarm.TScadaYxAlarm) (bool, error) {
-	res := s.db.WithContext(c).Model(&tscadayxalarm.TScadaYxAlarm{}).Where("mrid = ?", yxAlarm.Mrid).Updates(yxAlarm)
+	res := s.db.WithContext(c).Model(&tscadayxalarm.TScadaYxAlarm{}).Save(yxAlarm)
 	if res.Error != nil {
 		return false, res.Error
 	}
