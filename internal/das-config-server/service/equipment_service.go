@@ -113,7 +113,8 @@ func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, asset
 	var equipmentsAdd []*tbaseequipment.TBaseEquipment
 	var equipmentsUpdate []*tbaseequipment.TBaseEquipment
 	var powerTransformIdList []string
-	var feederMap map[string]*tbasefeeder.TBaseFeeder
+	// 在使用feederMap之前必须先初始化
+	feederMap := make(map[string]*tbasefeeder.TBaseFeeder) // 初始化map
 	var xmlTypeDto common.XmlTypeDto
 	for _, asset := range assets {
 		// ==================== 变电站 ====================
@@ -189,7 +190,12 @@ func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, asset
 			for _, pt := range equipmentListDB {
 				tmpRadioArea.Name = asset.PowerTransformerName
 				tmpRadioArea.Description = asset.PowerTransformerName
-				tmpRadioArea.RegionMrid = *pt.RegionMrid
+				// 使用三元运算符样式的函数来处理nil值
+				if pt.RegionMrid != nil {
+					tmpRadioArea.RegionMrid = *pt.RegionMrid
+				} else {
+					tmpRadioArea.RegionMrid = "" // 或其他默认值
+				}
 				tmpRadioArea.SubregionMrid = *pt.SubregionMrid
 				tmpRadioArea.StationMrid = pt.StationMrid
 				tmpRadioArea.FeederMrid = *pt.FeederMrid
@@ -410,7 +416,7 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 	}
 	var baseElectricityUserListAll []*tbaseelectricityuser.TBaseElectricityUser
 	s.srv.Store().GetGORMDB().Model(&tbaseelectricityuser.TBaseElectricityUser{}).WithContext(c).Find(&baseElectricityUserListAll)
-	var baseElectricityUserListDB map[string]*tbaseelectricityuser.TBaseElectricityUser
+	baseElectricityUserListDB := make(map[string]*tbaseelectricityuser.TBaseElectricityUser)
 	for _, baseElectricityUser := range baseElectricityUserListAll {
 		baseElectricityUserListDB[baseElectricityUser.Name] = baseElectricityUser
 	}
@@ -420,11 +426,11 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 		var powerTransformer *tbaseequipment.TBaseEquipment
 		if asset.PowerTransformMrid != "" {
 			// 从 equipmentListDB（设备列表）中查找第一个满足以下条件的变压器设备
-			for _, equipment := range equipmentListDB {
-				if int64(powerTransformerType.ID) == *equipment.EquipmentType &&
+			for _, equipmentTEMP := range equipmentListDB {
+				if int64(powerTransformerType.ID) == *equipmentTEMP.EquipmentType &&
 					asset.PowerTransformMrid != "" &&
-					equipment.Mrid == asset.PowerTransformMrid {
-					powerTransformer = equipment
+					equipmentTEMP.Mrid == asset.PowerTransformMrid {
+					powerTransformer = equipmentTEMP
 					break
 				}
 			}
