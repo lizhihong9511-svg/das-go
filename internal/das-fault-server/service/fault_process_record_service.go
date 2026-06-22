@@ -397,8 +397,7 @@ func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, fa
 	return schemeList, nil
 }
 
-// LoadTransfer 负荷转供（对应Java的loadTransfer）
-// TODO: 需要实现完整的负荷转供计算逻辑
+// LoadTransfer 负荷转供
 func (s *faultProcessRecordService) LoadTransfer(ctx context.Context, faultId string) error {
 	log.Info("执行负荷转供计算", zap.String("faultId", faultId))
 	// 先清除已有方案，重新计算
