@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -91,6 +92,19 @@ func (s scadaYcAlarmRepository) Add(c *gin.Context, alarm tscadaycalarm.TScadaYc
 }
 
 func (s scadaYcAlarmRepository) Update(c *gin.Context, alarm tscadaycalarm.TScadaYcAlarm) (bool, error) {
+	var count int64
+	if err := s.db.WithContext(c).Model(&tscadaycalarm.TScadaYcAlarm{}).
+		Where("mrid = ?", alarm.Mrid).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	if count == 0 {
+		if alarm.Mrid == "" {
+			return false, errors.WithCode(code.ErrBusinessCode, "遥测告警配置信息:唯一标识为空！")
+		}
+		s.db.WithContext(c).Model(&tscadaycalarm.TScadaYcAlarm{}).Create(&alarm)
+		return true, nil
+	}
 	if err := s.db.WithContext(c).Model(&tscadaycalarm.TScadaYcAlarm{}).
 		Where("mrid = ?", alarm.Mrid).
 		Updates(alarm).Error; err != nil {
