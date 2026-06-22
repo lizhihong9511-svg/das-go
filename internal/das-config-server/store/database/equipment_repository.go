@@ -887,6 +887,9 @@ func (r *equipmentRepository) PageOneNew(c *gin.Context, dto *equipment.Equipmen
 	if dto.ElectricityUserMrid != "" {
 		query = query.Where("equipment.electricity_user_mrid = ?", dto.ElectricityUserMrid)
 	}
+	if dto.RtuMrid != "" {
+		query = query.Where("equipment.rtu_mrid = ?", dto.RtuMrid)
+	}
 	// 馈线
 	if dto.FeederMrid != "" {
 		query = query.Where("equipment.feeder_mrid = ?", dto.FeederMrid)
