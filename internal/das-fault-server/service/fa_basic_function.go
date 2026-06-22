@@ -210,7 +210,7 @@ func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, e
 		return result, nil
 	}
 
-	// TODO: 获取设备信息，判断是否需要查询父设备遥信
+	// 获取设备信息，判断是否需要查询父设备遥信
 	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
 	if err != nil {
 		log.Warnf("DevYxMap: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
@@ -227,7 +227,7 @@ func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, e
 		EquipmentMrids: queryId,
 	}
 
-	// TODO: 调用遥信分页查询（当前项目中无对应HTTP接口）
+	// 调用遥信分页查询（当前项目中无对应HTTP接口）
 	yxList, err := f.ykfHttpClient.RealtimeDataQueryService().GetDtYxPage(yxPageQueryDTO)
 	if err != nil {
 		log.Warnf("DevYxMap: 查询遥信分页失败, queryId=%s, err=%v", queryId, err)
@@ -262,7 +262,7 @@ func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error
 
 	ctx := context.Background()
 
-	// TODO: 获取设备信息，判断是否需要查询父设备遥信
+	// 获取设备信息，判断是否需要查询父设备遥信
 	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
 	if err != nil {
 		log.Warnf("GetFaPromrid: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
@@ -332,7 +332,7 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 
 	ctx := context.Background()
 
-	// TODO: 获取设备信息
+	// 获取设备信息
 	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
 	if err != nil {
 		log.Warnf("SetFaultdevProRecord: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
@@ -345,7 +345,7 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 		queryId = device.ParentMrid
 	}
 
-	// TODO: 查询遥信变化数据列表
+	// 查询遥信变化数据列表
 	yxList, err := queryYxDataListById(ctx, redisClient, queryId)
 	if err != nil {
 		log.Warnf("SetFaultdevProRecord: 查询遥信数据失败, queryId=%s, err=%v", queryId, err)
@@ -473,7 +473,6 @@ func (f *FaBasicFunction) GetDeviceInfo(ctx context.Context, equipmentId string)
 }
 
 // SendYKCmd 发送遥控命令（对应Java的FaBaiscfunction.sendYKCmd）
-// TODO: 需要对接YFK或MQTT遥控命令下发接口
 func (f *FaBasicFunction) SendYKCmd(switchDTO *graphapi.SwitchDTO, cmdType, value int, faultId, operationId string) error {
 	log.Infof("SendYKCmd: 发送遥控命令, device=%s, cmdType=%d, value=%d, faultId=%s, operationId=%s",
 		switchDTO.Name, cmdType, value, faultId, operationId)

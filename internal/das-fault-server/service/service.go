@@ -8,6 +8,7 @@ package service
 import (
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/database"
+	"git.utapp.cn/das-go/internal/das-fault-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
@@ -161,7 +162,7 @@ func (s *Service) FaultSectionJudgeService() FaultSectionJudgeService {
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.BaseEquipmentRepository(),
 		s.FaultProcessService(),
-		nil, // mqttService 待对接
+		mqttclient.Cli.Client,
 	)
 }
 

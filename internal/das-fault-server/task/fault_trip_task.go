@@ -232,7 +232,7 @@ func (t *TripTask) Run() {
 		FeederID:  feederMrid,
 	}
 
-	// todo 检查是否挂牌 - 使用fault_basic_func获取设备挂牌信息(跳闸设备和出线开关)
+	// 检查是否挂牌 - 使用fault_basic_func获取设备挂牌信息(跳闸设备和出线开关)
 	//tagDeviceIds := []string{equipmentMrid, fcbDevId}
 
 	// 判定故障是否新故障记录

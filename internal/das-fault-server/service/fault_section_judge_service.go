@@ -20,15 +20,10 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
 )
-
-// IMqttService MQTT服务局部接口（对应Java的MqttServiceWrapSyncProxy）
-// TODO: 当前项目中无对应MQTT封装，需后续对接
-type IMqttService interface {
-	PublishMQTTMsg(topic string, payload string) error
-}
 
 // FaultSectionJudgeService 故障区间判断服务接口
 type FaultSectionJudgeService interface {
@@ -43,7 +38,7 @@ type faultSectionJudgeService struct {
 	faultRecoveryRepo store.FaultRecoveryRecordRepository
 	baseEquipmentRepo store.BaseEquipmentRepository
 	faultProcess      FaultProcessService
-	mqttService       IMqttService
+	mqttClient        mqtt.Client
 }
 
 // FaultSectionContext 故障区间判断的上下文对象，用于存储线程本地状态
@@ -65,7 +60,7 @@ func newFaultSectionJudgeService(
 	faultRecoveryRepo store.FaultRecoveryRecordRepository,
 	baseEquipmentRepo store.BaseEquipmentRepository,
 	faultProcess FaultProcessService,
-	mqttService IMqttService,
+	mqttClient mqtt.Client,
 ) *faultSectionJudgeService {
 	redisClient, _ := utils.RedisDB("DB1")
 	return &faultSectionJudgeService{
@@ -75,7 +70,7 @@ func newFaultSectionJudgeService(
 		faultRecoveryRepo: faultRecoveryRepo,
 		baseEquipmentRepo: baseEquipmentRepo,
 		faultProcess:      faultProcess,
-		mqttService:       mqttService,
+		mqttClient:        mqttClient,
 	}
 }
 
@@ -493,8 +488,8 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	}
 	mqttPayload, _ := json.Marshal(mqttData)
 
-	if s.mqttService != nil {
-		_ = s.mqttService.PublishMQTTMsg("/UIOT/HB/T30/NOTIFY_FAULT_AREA_COLOR", string(mqttPayload))
+	if s.mqttClient != nil {
+		_ = s.mqttClient.Publish("/UIOT/HB/T30/NOTIFY_FAULT_AREA_COLOR", 0, false, mqttPayload)
 	} else {
 		log.Warnf("CurFaultSectionJudge: mqttService未初始化，跳过MQTT发布")
 	}
