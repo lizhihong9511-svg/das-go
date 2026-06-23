@@ -18,7 +18,7 @@ type TopoAnalysisService interface {
 	QueryRelationshipOfSwitchByGraphId(graphId string) ([]*api.SwitchRelationship, error)
 	SearchFaultUpstreamBreakerById(graphId, switchId string) ([]*api.SwitchDTO, error)
 	QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId string) ([]*api.SwitchDTO, error)
-	SearchFaultUpstreamOpenSwitchById(switchId, graphId string) ([]*api.SwitchDTO, error)
+	SearchFaultUpstreamOpenSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error)
 	QuerySwitchByGraphId(graphId string) (map[string]map[string]string, error)
 	QueryRelatedOpenSwitchBySwitchId(graphId, switchId string) ([][]*api.SwitchDTO, error)
 	QueryBusbarSectionPathBySwitchId(graphId, switchId string) ([][]*api.NodeDTO, error)
