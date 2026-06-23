@@ -527,8 +527,8 @@ func (uo *UnifiedOptimizer) prepareSystemParameters(systemParams map[string]floa
 	params.PkkMin = getFloat64(systemParams, "pkkMin", 50.0)
 	params.PzqMax = getFloat64(systemParams, "pzqMax", 150.0)
 	params.PvMax = getFloat64(systemParams, "pvMax", 200.0)
-	params.EtaCh = getFloat64(systemParams, "etaCh", 0.95)
-	params.EtaDis = getFloat64(systemParams, "etaDis", 0.95)
+	params.EtaCh = getFloat64(systemParams, "etaCh", 0.85)
+	params.EtaDis = getFloat64(systemParams, "etaDis", 0.85)
 	return params
 }
 
@@ -553,8 +553,8 @@ func (uo *UnifiedOptimizer) generateSimulationData(dto *energyApi.SimulationReqD
 	}
 	data["systemParams"] = systemParams
 
-	// 初始SOC需在(socMin, socMax)开区间内，避免边界值导致数值不稳定
-	initialSOC := (systemParams["socMin"] + systemParams["socMax"]) / 2.0
+	// 初始SOC固定为20.0，与Java版本对齐
+	initialSOC := 20.0
 	if initialSOC < systemParams["socMin"]+1.0 {
 		initialSOC = systemParams["socMin"] + 1.0
 	} else if initialSOC > systemParams["socMax"]-1.0 {

@@ -88,16 +88,6 @@ func (cb *ConstraintBuilder) BuildConstraints(
 		}
 	}
 
-	// 5.5. Pkk下界约束（必须添加，适应动态负荷）
-	for i := 0; i <= T; i++ {
-		// Pkk >= min(PkkMin, loadData[i]) 避免约束过紧
-		effectiveMin := params.PkkMin
-		if loadData[i] < effectiveMin {
-			effectiveMin = loadData[i] // 允许Pkk低至负荷值
-		}
-		cb.addUb(map[int]float64{cb.vi.Pkk(i): -1.0}, -effectiveMin)
-	}
-
 	// 6. 充电恒定约束
 	if _, ok := strategy.EnabledConstraints[enums.ConstraintChargeFix]; ok {
 		for i := 1; i <= T; i++ {
@@ -119,10 +109,15 @@ func (cb *ConstraintBuilder) BuildConstraints(
 		}
 	}
 
-	// 8. 降负荷约束（已在5.5中统一处理）
-	// if _, ok := strategy.EnabledConstraints[enums.ConstraintLoadDown]; ok {
-	// 	// 逻辑已合并到5.5节
-	// }
+	// 8. 降负荷约束：Pkk + PkkMin*Pbuy >= PkkMin（与Java LOAD_DOWN对齐）
+	if _, ok := strategy.EnabledConstraints[enums.ConstraintLoadDown]; ok {
+		for i := 0; i <= T; i++ {
+			cb.addUb(map[int]float64{
+				cb.vi.Pkk(i):  -1.0,
+				cb.vi.Pbuy(i): -params.PkkMin,
+			}, -params.PkkMin+1e-3)
+		}
+	}
 
 	// 9. 充电平滑约束
 	if _, ok := strategy.EnabledConstraints[enums.ConstraintChargeSmooth]; ok {

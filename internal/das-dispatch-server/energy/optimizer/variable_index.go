@@ -63,8 +63,8 @@ func (vi *VariableIndex) BuildBounds(params *SystemParameters) ([]float64, []flo
 		// Pbuy: [0, 3600]
 		lb[vi.Pbuy(i)] = 0
 		ub[vi.Pbuy(i)] = 3600.0
-		// Pkk: [0, PkkMax]（下界通过约束动态控制，避免与低负荷冲突）
-		lb[vi.Pkk(i)] = 0
+		// Pkk: [PkkMin, PkkMax]（与Java版本对齐）
+		lb[vi.Pkk(i)] = params.PkkMin
 		ub[vi.Pkk(i)] = params.PkkMax
 		// Ppv: [0, PvMax]
 		lb[vi.Ppv(i)] = 0
