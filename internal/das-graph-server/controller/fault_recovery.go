@@ -17,7 +17,13 @@ func InstallFaultRecoveryRouter(router *gin.Engine) {
 		faultRecoveryGroup.GET("/queryRelationshipOfSwitchByGraphId", faultRecoveryCtrl.QueryRelationshipOfSwitchByGraphId)
 		faultRecoveryGroup.GET("/searchFaultUpstreamBreakerById", faultRecoveryCtrl.SearchFaultUpstreamBreakerById)
 		faultRecoveryGroup.GET("/queryLowVoltageSwitchByFaultAreaSwitchId", faultRecoveryCtrl.QueryLowVoltageSwitchByFaultAreaSwitchId)
-		faultRecoveryGroup.GET("/querySingleNode", faultRecoveryCtrl.QuerySingleNode)
+		faultRecoveryGroup.GET("/searchFaultDownstreamLinkSwitchById", faultRecoveryCtrl.SearchFaultDownstreamLinkSwitchById)
+		faultRecoveryGroup.GET("/querySwitchByGraphId", faultRecoveryCtrl.QuerySwitchByGraphId)
+		faultRecoveryGroup.GET("/searchFaultUpstreamOpenSwitchById", faultRecoveryCtrl.SearchFaultUpstreamOpenSwitchById)
+		faultRecoveryGroup.GET("/searchFaultAreaSwitchBySwitchId", faultRecoveryCtrl.SearchFaultAreaSwitchBySwitchId)
+
+		faultRecoveryGroup.POST("/queryNodeByIds", faultRecoveryCtrl.QueryNodeByIds)
+		faultRecoveryGroup.POST("/searchFaultDownstreamLinkSwitchMapBySwitchDTOList", faultRecoveryCtrl.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList)
 	}
 
 }
@@ -136,13 +142,157 @@ func (f *FaultRecoveryController) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx *
 	}
 	response.WriteDasResponse(ctx, nil, result)
 }
-func (f *FaultRecoveryController) QuerySingleNode(ctx *gin.Context) {
+
+// QueryNodeByIds 根据ID列表查询节点
+// @Summary 根据ID列表查询节点
+// @Description 根据节点ID列表批量查询节点信息
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param request body struct{Ids []string} true "节点ID列表"
+// @Success 200 {object} response.DasResponse{data=[]api.NodeDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/queryNodeByIds [post]
+func (f *FaultRecoveryController) QueryNodeByIds(ctx *gin.Context) {
+	var req struct {
+		Ids []string `json:"ids"`
+	}
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := f.faultSrv.QueryNodeByIds(ctx, req.Ids)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// SearchFaultDownstreamLinkSwitchById 根据ID搜索下游链接开关
+// @Summary 根据ID搜索下游链接开关
+// @Description 根据开关ID搜索下游链接开关
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图ID"
+// @Param id query string true "开关ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/searchFaultDownstreamLinkSwitchById [get]
+func (f *FaultRecoveryController) SearchFaultDownstreamLinkSwitchById(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "graphId不能为空"), nil)
+		return
+	}
 	id := ctx.Query("id")
 	if id == "" {
 		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "id不能为空"), nil)
 		return
 	}
-	result, err := f.faultSrv.QuerySingleNode(ctx, id)
+	result, err := f.faultSrv.SearchFaultDownstreamLinkSwitchById(ctx, graphId, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// QuerySwitchByGraphId 根据图ID查询开关
+// @Summary 根据图ID查询开关
+// @Description 根据图ID查询开关信息
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/querySwitchByGraphId [get]
+func (f *FaultRecoveryController) QuerySwitchByGraphId(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "graphId不能为空"), nil)
+		return
+	}
+
+	result, err := f.faultSrv.QuerySwitchByGraphId(ctx, graphId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+func (f *FaultRecoveryController) SearchFaultUpstreamOpenSwitchById(ctx *gin.Context) {
+	id := ctx.Query("id")
+	if id == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "id不能为空"), nil)
+		return
+	}
+
+	result, err := f.faultSrv.SearchFaultUpstreamOpenSwitchById(ctx, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// SearchFaultAreaSwitchBySwitchId 根据开关ID搜索故障区域开关
+// @Summary 根据开关ID搜索故障区域开关
+// @Description 根据开关ID搜索故障区域开关
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图ID"
+// @Param switchId query string true "开关ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/searchFaultAreaSwitchBySwitchId [get]
+func (f *FaultRecoveryController) SearchFaultAreaSwitchBySwitchId(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "graphId不能为空"), nil)
+		return
+	}
+	id := ctx.Query("switchId")
+	if id == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "switchId不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.SearchFaultAreaSwitchBySwitchId(ctx, graphId, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// SearchFaultDownstreamLinkSwitchMapBySwitchDTOList 根据开关列表搜索下游链接开关映射
+// @Summary 根据开关列表搜索下游链接开关映射
+// @Description 根据开关列表搜索下游链接开关映射关系
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param request body struct{Ids []string,GraphId string} true "开关ID列表和图ID"
+// @Success 200 {object} response.DasResponse{data=api.TopoRelationshipDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/searchFaultDownstreamLinkSwitchMapBySwitchDTOList [post]
+func (f *FaultRecoveryController) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx *gin.Context) {
+	var req struct {
+		Ids     []string `json:"ids" binding:"required"`
+		GraphId string   `json:"graphId" binding:"required"`
+	}
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := f.faultSrv.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx, req.GraphId, req.Ids)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

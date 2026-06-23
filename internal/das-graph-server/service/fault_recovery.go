@@ -17,7 +17,12 @@ type FaultRecoveryService interface {
 	QueryRelationshipOfSwitchByGraphId(ctx context.Context, graphId string) (*api.TopoRelationshipDTO, error)
 	SearchFaultUpstreamBreakerById(ctx context.Context, id string) (*api.SwitchDTO, error)
 	QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, graphId string, switchId string) ([]*api.SwitchDTO, error)
-	QuerySingleNode(ctx context.Context, id string) (*api.NodeDTO, error)
+	QueryNodeByIds(ctx context.Context, ids []string) ([]*api.NodeDTO, error)
+	SearchFaultDownstreamLinkSwitchById(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error)
+	QuerySwitchByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error)
+	SearchFaultUpstreamOpenSwitchById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
+	SearchFaultAreaSwitchBySwitchId(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error)
+	SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx context.Context, graphId string, ids []string) (*api.TopoRelationshipDTO, error)
 }
 
 // faultRecoveryServiceImpl 故障恢复服务实现
@@ -166,20 +171,134 @@ func (f *faultRecoveryServiceImpl) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx 
 	return result, nil
 }
 
-func (f *faultRecoveryServiceImpl) QuerySingleNode(ctx context.Context, id string) (*api.NodeDTO, error) {
-	nodes, err := f.srv.TopoToolbox().GetGraphNodeByIds(ctx, []string{id})
+func (f *faultRecoveryServiceImpl) QueryNodeByIds(ctx context.Context, ids []string) ([]*api.NodeDTO, error) {
+	nodes, err := f.srv.TopoToolbox().GetGraphNodeByIds(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	if len(nodes) != 1 {
-		return nil, errors.WithCode(code.ErrBusinessCode, "节点不存在")
+	var result = make([]*api.NodeDTO, 0)
+	for _, node := range nodes {
+		result = append(result, &api.NodeDTO{
+			ID:      node.ID,
+			MRID:    node.Properties["mRID"],
+			Name:    node.Name,
+			Type:    node.Type,
+			GraphID: node.GetProperty("fileName"),
+		})
 	}
-	node := nodes[id]
-	return &api.NodeDTO{
-		ID:      id,
-		MRID:    node.Properties["mRID"],
-		Name:    node.Name,
-		Type:    node.Type,
-		GraphID: node.GetProperty("fileName"),
-	}, nil
+	return result, nil
+}
+
+func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchById(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error) {
+	query := "MATCH (a:BusbarSection), (b:Breaker {normalOpen:'true', open:'true'})\n" +
+		"WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId \n" +
+		"WITH shortestPath((a)-[:Connect*1..200]->(b)) as path,b\n" +
+		"WHERE path IS NOT NULL AND ANY(n IN nodes(path) WHERE n.id=$id) AND single(n IN nodes(path) WHERE n.type='Breaker' AND n.normalOpen IS NOT NULL AND n.normalOpen = 'true')\n" +
+		"RETURN DISTINCT b ORDER BY LENGTH(path) ASC"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId, "id": id}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.SwitchDTO, 0)
+	if queryResult.Next() {
+		record := queryResult.Record()
+		b, _ := record.Get("b")
+		node, _ := convertToGraphNode(b)
+		result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+	}
+	return result, nil
+}
+
+func (f *faultRecoveryServiceImpl) QuerySwitchByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error) {
+	query := "MATCH(n:Switch)-[:FILE_TO]->(:FILE {id: $graphId}) RETURN n LIMIT 5000"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make(map[string]map[string]string)
+	for queryResult.Next() {
+		record := queryResult.Record()
+		n, _ := record.Get("n")
+		node, _ := convertToGraphNode(n)
+		result[node.ID] = node.Properties
+	}
+	return result, nil
+}
+
+func (f *faultRecoveryServiceImpl) SearchFaultUpstreamOpenSwitchById(ctx context.Context, id string) ([]*api.SwitchDTO, error) {
+	query := "MATCH path = (a {id: $id})-[:Connect*]->(b:Breaker {PSRType:'PD_30500000'})\n" +
+		"WHERE a.fileName=b.fileName AND ALL(node IN nodes(path) WHERE NOT EXISTS(node.normalOpen) OR (EXISTS(node.normalOpen) AND node.normalOpen = 'false'))\n" +
+		"WITH nodes(path) AS pathNodes WITH [node IN pathNodes WHERE 'Switch' IN labels(node)] AS switchNodes RETURN switchNodes"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.SwitchDTO, 0)
+	if queryResult.Next() {
+		record := queryResult.Record()
+		switchNodes, _ := record.Get("switchNodes")
+		for _, node := range switchNodes.([]interface{}) {
+			n, _ := convertToGraphNode(node)
+			result = append(result, (&api.SwitchDTO{}).FromMap(n.Properties))
+		}
+	}
+	return result, nil
+}
+
+func (f *faultRecoveryServiceImpl) SearchFaultAreaSwitchBySwitchId(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error) {
+	query := "MATCH (a:BusbarSection), (b) WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId AND (b.type='Breaker' OR b.type='LoadBreakSwitch')\n" +
+		"WITH SHORTESTPATH((a)-[:Connect*1..200]->(b)) as path\n" +
+		"WHERE path IS NOT NULL WITH nodes(path) AS pathNodes\n" +
+		"WITH [node IN pathNodes WHERE 'Breaker'=node.type OR 'LoadBreakSwitch'=node.type] AS breakerNodes\n" +
+		"WHERE none(n in breakerNodes WHERE n.normalOpen IS NOT NULL AND n.normalOpen = 'true' AND n <> last(breakerNodes)) UNWIND range(0, size(breakerNodes) - 2) AS i\n" +
+		"WITH breakerNodes[i] AS currentBreaker, breakerNodes[i + 1] AS b WHERE currentBreaker.id = $id RETURN b"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId, "id": id}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.SwitchDTO, 0)
+	if queryResult.Empty() {
+		query = "MATCH (b:GRAPH_NODE {id: $id}) RETURN b"
+		queryResult, err = f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if queryResult.Next() {
+		record := queryResult.Record()
+		b, _ := record.Get("b")
+		node, _ := convertToGraphNode(b)
+		result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+	}
+	return result, nil
+}
+
+func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx context.Context, graphId string, ids []string) (*api.TopoRelationshipDTO, error) {
+	var result = api.TopoRelationshipDTO{Nodes: make(map[string]*api.NodeDTO), Relationship: make(map[string]map[string]bool)}
+	for _, id := range ids {
+		query := "MATCH (a:BusbarSection), (b:Breaker {normalOpen:'true', open:'true'})\n" +
+			"WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId\n" +
+			"WITH shortestPath((a)-[:Connect*1..200]->(b)) as path,b\n" +
+			"WHERE path IS NOT NULL AND ANY(n IN nodes(path) WHERE n.id=$id) AND single(n IN nodes(path) WHERE n.type='Breaker' AND n.normalOpen IS NOT NULL AND n.normalOpen = 'true')\n" +
+			"RETURN DISTINCT b ORDER BY LENGTH(path) ASC"
+		queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId, "id": id}, nil)
+		if err != nil {
+			return &api.TopoRelationshipDTO{}, err
+		}
+		if queryResult.Next() {
+			record := queryResult.Record()
+			b, _ := record.Get("b")
+			node, _ := convertToGraphNode(b)
+			result.Nodes[node.ID] = &api.NodeDTO{
+				ID:      node.ID,
+				MRID:    node.Properties["mRID"],
+				Name:    node.Name,
+				Type:    node.Type,
+				GraphID: node.GetProperty("fileName"),
+			}
+			result.Relationship[node.ID] = make(map[string]bool)
+			result.Relationship[node.ID][id] = true
+		}
+	}
+	return &result, nil
 }
