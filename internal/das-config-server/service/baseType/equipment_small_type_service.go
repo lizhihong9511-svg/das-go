@@ -377,6 +377,10 @@ func (s equipmentSmallTypeService) QueryModelByid(context *gin.Context, id strin
 	if err != nil {
 		return nil, err
 	}
+	if res == nil {
+		log.Error(fmt.Sprintf("设备小类%d不存在！", id))
+		return nil, nil
+	}
 	equipmentTypeDTO := &equipment.BaseEquipmentSmalltypeDTO{}
 	equipmentTypeDTO.Id = res.ID
 	equipmentTypeDTO.Name = res.Name
