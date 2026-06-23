@@ -25,6 +25,7 @@ func InstallTopoAnalysisRouter(router *gin.Engine) {
 
 	// 原故障服务
 	router.GET("/fault/queryOutputSwitchByFeederId", topoCtrl.queryOutputSwitchByFeederId)
+	router.GET("/fault/queryFeederByOutputSwitchId", topoCtrl.queryFeederByOutputSwitchId)
 	// 原故障服务
 	router.GET("/fault/queryAllOutputSwitchBusbarSectionPairMap", topoCtrl.queryAllOutputSwitchBusbarSectionPairMap)
 	router.GET("/fault/queryAllOutputSwitchList", topoCtrl.queryAllOutputSwitchList)
@@ -250,6 +251,23 @@ func (c *topoController) queryOutputSwitchByFeederId(ctx *gin.Context) {
 	response.WriteDasResponse(ctx, nil, result)
 }
 
+// @Summary 根据出线开关ID查询馈线
+// @Description 根据出线开关ID查询其对应的馈线信息
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param outputSwitchId query string true "出线开关ID"
+// @Success 200 {object} response.DasResponse{data=[]api.FeederDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /fault/queryFeederByOutputSwitchId [get]
+func (c *topoController) queryFeederByOutputSwitchId(ctx *gin.Context) {
+	result, err := c.srv.TopoAnalysisService().QueryFeederByOutputSwitchId(ctx, ctx.Query("outputSwitchId"))
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
 func (c *topoController) getRunMode(ctx *gin.Context) {
 	result, err := c.srv.TopoAnalysisService().GetRunMode(ctx, ctx.Query("graphId"))
 	if err != nil {

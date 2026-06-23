@@ -30,6 +30,7 @@ type TopoAnalysisService interface {
 	GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error)
 	QueryAllOutputSwitchBusbarSectionPairMap(ctx context.Context) (*api.OutputSwitchBusbarSectionPair, error)
 	QueryAllOutputSwitchList(ctx context.Context) ([]*api.SwitchDTO, error)
+	QueryFeederByOutputSwitchId(ctx context.Context, switchId string) (*api.FeederDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -685,6 +686,52 @@ func (t *topoAnalysisService) QueryOutputSwitchByFeeder(ctx context.Context, fee
 	}
 
 	return nil, errors.WithCode(code.ErrBusinessCode, "未找到馈线%s的出线开关", feederId)
+}
+
+func (t *topoAnalysisService) QueryFeederByOutputSwitchId(ctx context.Context, outputSwitchId string) (*api.FeederDTO, error) {
+
+	_ = ctx
+	if outputSwitchId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "开关id不能为空")
+	}
+	query := `MATCH (c:Feeder)<-[:EquipmentContainer]-(a:ACLineSegment)-[:Connect]->(:ConnectivityNode)-[:Connect]->(b:Breaker{PSRType:'PD_30500000'})
+WHERE b.id = $outputSwitchId AND b.EquipmentContainer STARTS WITH 'PD_30000000_' RETURN c`
+
+	params := map[string]interface{}{
+		"outputSwitchId": outputSwitchId,
+	}
+
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	if err != nil {
+		return nil, err
+	}
+	for result.Next() {
+		record := result.Record()
+		nodeVal, exists := record.Get("c")
+		if !exists {
+			continue
+		}
+
+		node, err := convertToGraphNode(nodeVal)
+		if err != nil {
+			log.Errorf("转换馈线节点数据失败: %v", err)
+			continue
+		}
+
+		// 转换为FeederDTO
+		feederDTO := &api.FeederDTO{
+			MainFeederGraphId: node.GetProperty("mainFeederGraphId"),
+			NodeDTO: api.NodeDTO{
+				ID:      node.ID,
+				MRID:    node.GetProperty("mRID"),
+				Type:    node.Type,
+				Name:    node.Name,
+				GraphID: node.GetProperty("fileName"),
+			},
+		}
+		return feederDTO, nil
+	}
+	return nil, errors.WithCode(code.ErrBusinessCode, "未找到%s开关所属的馈线", outputSwitchId)
 }
 
 func (t *topoAnalysisService) GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error) {
