@@ -126,7 +126,7 @@ func (c *dasGraphClient) QueryRelationShipByGraphId(graphId, outputBreakerId str
 func (c *dasGraphClient) QueryBreakerByGraphId(graphId string) (map[string]map[string]string, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
-	fullURL := fmt.Sprintf("%s/fault/queryBreakerByGraphId?%s", c.addr, params.Encode())
+	fullURL := fmt.Sprintf("%s/faultRecovery/queryBreakerByGraphId?%s", c.addr, params.Encode())
 	req, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, err
@@ -143,43 +143,65 @@ func (c *dasGraphClient) QueryBreakerByGraphId(graphId string) (map[string]map[s
 func (c *dasGraphClient) QueryRelationshipOfSwitchByGraphId(graphId string) ([]*api.SwitchRelationship, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
-	fullURL := fmt.Sprintf("%s/fault/queryRelationshipOfSwitchByGraphId?%s", c.addr, params.Encode())
+	fullURL := fmt.Sprintf("%s/faultRecovery/queryRelationshipOfSwitchByGraphId?%s", c.addr, params.Encode())
 	req, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	data, err := executeHttpRequest[[]*api.SwitchRelationship](c.httpClient, req)
+	topoData, err := executeHttpRequest[*api.TopoRelationshipDTO](c.httpClient, req)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	return data, nil
+	if topoData == nil || len(topoData.Relationship) == 0 {
+		return nil, nil
+	}
+	var result []*api.SwitchRelationship
+	for parentId, childrenMap := range topoData.Relationship {
+		parent := topoData.Nodes[parentId]
+		if parent == nil {
+			continue
+		}
+		var children []*api.NodeDTO
+		for childId := range childrenMap {
+			if child := topoData.Nodes[childId]; child != nil {
+				children = append(children, child)
+			}
+		}
+		result = append(result, &api.SwitchRelationship{
+			Parent:   parent,
+			Children: children,
+		})
+	}
+	return result, nil
 }
 
 func (c *dasGraphClient) SearchFaultUpstreamBreakerById(graphId, switchId string) ([]*api.SwitchDTO, error) {
 	params := url.Values{}
-	params.Set("graphId", graphId)
-	params.Set("switchId", switchId)
-	fullURL := fmt.Sprintf("%s/fault/searchFaultUpstreamBreakerById?%s", c.addr, params.Encode())
+	params.Set("id", switchId)
+	fullURL := fmt.Sprintf("%s/faultRecovery/searchFaultUpstreamBreakerById?%s", c.addr, params.Encode())
 	req, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	data, err := executeHttpRequest[[]*api.SwitchDTO](c.httpClient, req)
+	data, err := executeHttpRequest[*api.SwitchDTO](c.httpClient, req)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	return data, nil
+	if data == nil {
+		return nil, nil
+	}
+	return []*api.SwitchDTO{data}, nil
 }
 
 func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId string) ([]*api.SwitchDTO, error) {
 	params := url.Values{}
 	params.Set("switchId", switchId)
 	params.Set("graphId", graphId)
-	fullURL := fmt.Sprintf("%s/fault/queryLowVoltageSwitchByFaultAreaSwitchId?%s", c.addr, params.Encode())
+	fullURL := fmt.Sprintf("%s/faultRecovery/queryLowVoltageSwitchByFaultAreaSwitchId?%s", c.addr, params.Encode())
 	req, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, err
@@ -194,16 +216,14 @@ func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, grap
 }
 
 func (c *dasGraphClient) QuerySingleNode(graphId string, propertyMap map[string]string) (*api.NodeDTO, error) {
-	body := map[string]interface{}{
-		"graphId":     graphId,
-		"propertyMap": propertyMap,
+	id := propertyMap["id"]
+	if id == "" {
+		return nil, errors.New("id不能为空")
 	}
-	bodyBytes, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	fullURL := fmt.Sprintf("%s/fault/querySingleNode", c.addr)
-	req, err := http.NewRequest("POST", fullURL, bytes.NewReader(bodyBytes))
+	params := url.Values{}
+	params.Set("id", id)
+	fullURL := fmt.Sprintf("%s/faultRecovery/querySingleNode?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
