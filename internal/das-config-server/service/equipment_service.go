@@ -84,6 +84,8 @@ func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, asset
 	}
 	var powerTransformerType *tbaseequipmenttype.TBaseEquipmentType
 	s.srv.Store().GetGORMDB().Model(&tbaseequipmenttype.TBaseEquipmentType{}).WithContext(c).Where("alias_name = ?", "PowerTransformer").Find(&powerTransformerType)
+	var powerTransformerSmallType *tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+	s.srv.Store().GetGORMDB().Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).WithContext(c).Where("alias_name = ?", "transformer2").Find(&powerTransformerSmallType)
 	var stationListDB []*tbasestation.TBaseStation
 	s.srv.Store().GetGORMDB().Model(&tbasestation.TBaseStation{}).WithContext(c).Find(&stationListDB)
 	var feederListDB []*tbasefeeder.TBaseFeeder
@@ -247,8 +249,8 @@ func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, asset
 		}
 		// ==================== 变压器设备 ====================
 		tmpPowerTransformer := &tbaseequipment.TBaseEquipment{}
-		if powerTransformerType.LedgerModel != nil && *powerTransformerType.LedgerModel != "" {
-			_ = s.xmlUtil.ParseXMLToModel(*powerTransformerType.LedgerModel, &xmlTypeDto)
+		if powerTransformerSmallType.LedgerModel != "" {
+			_ = s.xmlUtil.ParseXMLToModel(powerTransformerSmallType.LedgerModel, &xmlTypeDto)
 			for i := range xmlTypeDto.ObjectModelLedger {
 				model := &xmlTypeDto.ObjectModelLedger[i]
 				tempModel := *model
@@ -330,7 +332,8 @@ func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, asset
 				}
 				tempType := int64(powerTransformerType.ID)
 				tmpPowerTransformer.EquipmentType = &tempType
-				tmpPowerTransformer.ObjectCase = powerTransformerType.ObjectModel
+				tmpPowerTransformer.EquipmentSmalltype = &powerTransformerSmallType.ID
+				tmpPowerTransformer.ObjectCase = &powerTransformerSmallType.ObjectModel
 				tempFlag := int64(0)
 				tmpPowerTransformer.ObjectCaseFlag = &tempFlag
 				tmpPowerTransformer.RadioAreaMrid = &tmpRadioArea.Mrid
