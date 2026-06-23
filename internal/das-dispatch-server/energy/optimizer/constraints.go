@@ -88,6 +88,16 @@ func (cb *ConstraintBuilder) BuildConstraints(
 		}
 	}
 
+	// 5.5. Pkk下界约束（必须添加，适应动态负荷）
+	for i := 0; i <= T; i++ {
+		// Pkk >= min(PkkMin, loadData[i]) 避免约束过紧
+		effectiveMin := params.PkkMin
+		if loadData[i] < effectiveMin {
+			effectiveMin = loadData[i] // 允许Pkk低至负荷值
+		}
+		cb.addUb(map[int]float64{cb.vi.Pkk(i): -1.0}, -effectiveMin)
+	}
+
 	// 6. 充电恒定约束
 	if _, ok := strategy.EnabledConstraints[enums.ConstraintChargeFix]; ok {
 		for i := 1; i <= T; i++ {
@@ -109,17 +119,10 @@ func (cb *ConstraintBuilder) BuildConstraints(
 		}
 	}
 
-	// 8. 降负荷优先约束
-	if _, ok := strategy.EnabledConstraints[enums.ConstraintLoadDown]; ok {
-		EPS := 1e-3
-		PKK_MIN := params.PkkMin
-		for i := 0; i <= T; i++ {
-			cb.addUb(map[int]float64{
-				cb.vi.Pkk(i):  -1.0,
-				cb.vi.Pbuy(i): -PKK_MIN,
-			}, -(PKK_MIN - EPS))
-		}
-	}
+	// 8. 降负荷约束（已在5.5中统一处理）
+	// if _, ok := strategy.EnabledConstraints[enums.ConstraintLoadDown]; ok {
+	// 	// 逻辑已合并到5.5节
+	// }
 
 	// 9. 充电平滑约束
 	if _, ok := strategy.EnabledConstraints[enums.ConstraintChargeSmooth]; ok {
@@ -158,17 +161,23 @@ func (cb *ConstraintBuilder) BuildConstraints(
 		}
 	}
 
-	// 12. 购售电互斥约束
+	// 12. 购售电互斥约束（连续变量近似）
 	if _, ok := strategy.EnabledConstraints[enums.ConstraintBuySellMutex]; ok {
 		M := math.Max(3600.0, 3600.0) + 1.0
 		for i := 0; i <= T; i++ {
-			// 不需要额外变量，直接用大M法近似
-			// Psell <= M * (1 - flag) 这种形式需要整数变量
-			// 在连续变量近似下，简化为：
-			// Psell * Pbuy <= epsilon (近似互斥)
-			// 但这不是线性约束，所以跳过精确互斥
-			// 仅添加单独的边界约束
-			_ = M
+			// 使用连续标志变量 isSelling[i] ∈ [0,1] 近似
+			// isSelling ≈ 0 时：允许购电，禁止售电
+			// isSelling ≈ 1 时：允许售电，禁止购电
+			// Psell <= M * isSelling
+			cb.addUb(map[int]float64{
+				cb.vi.Psell(i):    1.0,
+				cb.vi.IsSelling(i): -M,
+			}, 0)
+			// Pbuy <= M * (1 - isSelling)  =>  Pbuy + M * isSelling <= M
+			cb.addUb(map[int]float64{
+				cb.vi.Pbuy(i):     1.0,
+				cb.vi.IsSelling(i): M,
+			}, M)
 		}
 	}
 

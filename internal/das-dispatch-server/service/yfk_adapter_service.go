@@ -571,9 +571,20 @@ func (s *yfkAdapterService) GetEconomicStrategies(ctx context.Context, areaId st
 			RegulationTarget: item.RegulationTarget,
 			StartTime:        item.StartTime,
 			EndTime:          item.EndTime,
+			ElectricityPrice: item.ElectricityPrice,
 		}
 		if len(item.EconomicStrategyInfos) > 0 {
 			vo.Priority = int(item.EconomicStrategyInfos[0].Priority)
+		}
+		for _, info := range item.EconomicStrategyInfos {
+			vo.EconomicStrategyInfos = append(vo.EconomicStrategyInfos, &api.EconomicStrategyInfoDTO{
+				Id:                 info.Id,
+				StrategyId:         info.StrategyId,
+				RegulationResource: info.RegulationResource,
+				TargetStatus:       info.TargetStatus,
+				Priority:           int(info.Priority),
+				OperationUser:      info.OperationUser,
+			})
 		}
 		result = append(result, vo)
 	}

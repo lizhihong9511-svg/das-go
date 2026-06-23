@@ -57,6 +57,9 @@ func (r *equipmentSmallTypeRepository) GetOneById(ctx *gin.Context, id int64) (*
 	var equipmentSmallType *tbaseequipmentsmalltype.TBaseEquipmentSmalltype
 	result := r.db.WithContext(ctx).First(&equipmentSmallType, id)
 	if result.Error != nil {
+		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
 		return nil, result.Error
 	}
 	return equipmentSmallType, nil

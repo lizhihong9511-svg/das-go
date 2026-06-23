@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sort"
 	"strconv"
 	"time"
 
@@ -240,8 +241,27 @@ func (s *regulationService) collectSystemStatus(ctx context.Context, areaId stri
 
 // sortStrategiesByPriority 按优先级排序资源策略
 func (s *regulationService) sortStrategiesByPriority(strategy *api.EconomicStrategyVo) []*energyApi.EconomicStrategyInfoDTO {
-	// TODO: 实际应从策略的 EconomicStrategyInfos 中解析
-	return []*energyApi.EconomicStrategyInfoDTO{}
+	if strategy == nil || len(strategy.EconomicStrategyInfos) == 0 {
+		return []*energyApi.EconomicStrategyInfoDTO{}
+	}
+
+	// 按优先级升序排序（priority值越小优先级越高）
+	sorted := make([]*api.EconomicStrategyInfoDTO, len(strategy.EconomicStrategyInfos))
+	copy(sorted, strategy.EconomicStrategyInfos)
+	sort.Slice(sorted, func(i, j int) bool {
+		return sorted[i].Priority < sorted[j].Priority
+	})
+
+	// 转换为 energyApi 类型
+	result := make([]*energyApi.EconomicStrategyInfoDTO, len(sorted))
+	for i, info := range sorted {
+		result[i] = &energyApi.EconomicStrategyInfoDTO{
+			RegulationResource: info.RegulationResource,
+			TargetStatus:       info.TargetStatus,
+			Priority:           info.Priority,
+		}
+	}
+	return result
 }
 
 // executeResourceStrategies 执行资源调控策略
@@ -518,10 +538,6 @@ func (s *regulationService) sendControlCommands(ctx context.Context, areaId, are
 		return
 	}
 
-	// 更新manager的总调控值
-	manager.SumCalculateBalanceValue = float64(sumCtlValue)
-	s.balanceManagerRepo.UpdateBalanceManager(ctx, manager)
-
 	// 保存控制日志
 	if len(controlLogs) > 0 {
 		err := s.balanceControlRepo.SaveOrUpdateBatch(ctx, controlLogs)
@@ -542,10 +558,36 @@ func (s *regulationService) sendControlCommands(ctx context.Context, areaId, are
 
 	// 下发控制命令
 	for _, controlLog := range controlLogs {
-		err := s.yfkAdapter.SendSetParamCmd(ctx, controlLog.ControlID, "", "targetPower", fmt.Sprintf("%f", controlLog.PlanValue), 1, scuApp.Mrid, "AUTO")
+		propertyName := s.getControlPropertyName(controlLog.ControlID)
+		planValueStr := fmt.Sprintf("%.2f", controlLog.PlanValue)
+		err := s.yfkAdapter.SendSetParamCmd(ctx, controlLog.ControlID, "", propertyName, planValueStr, 1, scuApp.Mrid, "AUTO")
 		if err != nil {
 			log.Printf("下发控制命令失败: %v", err)
+		} else {
+			// 设置已发送标志和发送时间
+			now := time.Now()
+			controlLog.HasSendYkCmd = true
+			controlLog.SendTime = &now
+			// 3分钟后超时检测
+			go func(logId string) {
+				time.AfterFunc(3*time.Minute, func() {
+					timeoutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					log.Printf("3分钟后对下发的平衡控制指令进行超时检测: %s", logId)
+					s.balanceControlRepo.UpdateControlStatus(timeoutCtx, logId)
+				})
+			}(controlLog.ID)
 		}
+	}
+
+	// 更新manager状态
+	manager.SumCalculateBalanceValue = float64(sumCtlValue)
+	manager.ManagerProcessStatus = dispatchEnums.ManagerStatusInProgress
+	s.balanceManagerRepo.UpdateBalanceManager(ctx, manager)
+
+	// 更新控制日志（发送状态和发送时间）
+	if len(controlLogs) > 0 {
+		s.balanceControlRepo.SaveOrUpdateBatch(ctx, controlLogs)
 	}
 
 	// MQTT推送
@@ -563,6 +605,20 @@ func (s *regulationService) sendControlCommands(ctx context.Context, areaId, are
 	log.Printf("sendMsg: mqttGateWay.sendToMqtt：mqtt.topic=%s, mqtt.data=%s", topic, string(data))
 	if token.Wait() && token.Error() != nil {
 		log.Printf("MQTT推送失败: %v", token.Error())
+	}
+}
+
+// getControlPropertyName 根据控制区域ID获取控制属性名
+func (s *regulationService) getControlPropertyName(controlAreaId string) string {
+	switch controlAreaId {
+	case "BiogasDevice":
+		return "TotW_Set_BiogasD"
+	case "LoadDevice":
+		return "TotW_Set_LoadD"
+	case "StorageDevice":
+		return "TotW_Set_StorageD"
+	default:
+		return "targetPower"
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
-	"gorm.io/gorm/clause"
 	"strings"
 	"time"
 
@@ -602,45 +601,27 @@ func (r *equipmentRepository) BatchCreateOrUpdate(c *gin.Context, add []*tbaseeq
 		if equipmentEntity.Name == "" {
 			return false, fmt.Errorf("第%d条数据名称不能为空", i+1)
 		}
+		tempTime := time.Now().UnixMilli()
+		if equipmentEntity.CreatedAt == nil {
+			equipmentEntity.CreatedAt = &tempTime
+		}
+		equipmentEntity.UpdatedAt = &tempTime
 	}
 	// 3. 开启事务
 	tx := r.db.WithContext(c).Begin()
-	if tx.Error != nil {
-		return false, fmt.Errorf("开启事务失败: %w", tx.Error)
-	}
-	// 确保事务回滚
 	defer func() {
 		if r := recover(); r != nil {
-			tx.Rollback()
+			_ = tx.Rollback()
 		}
 	}()
-	// 5. 批量 Upsert
-	err := tx.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "mrid"}}, // 根据 MRID 判断冲突
-		DoUpdates: clause.AssignmentColumns([]string{
-			"name", "alias_name", "description", "path_name", "path_alias_name",
-			"equipment_type", "aggregate", "normally_service_flag",
-			"model", "manufacturer", "madein", "production_num", "production_date", "phyasset_id",
-			"position_x", "position_y",
-			"station_mrid", "voltage_level_mrid", "bay_mrid", "region_mrid", "cabinet_mrid",
-			"profession_type", "subregion_mrid", "fw_check_flag", "prefix", "parent_mrid",
-			"system_type", "fw_mrid", "area_mrid",
-			"equipment_smalltype", "feeder_mrid", "power_area_mrid", "power_grid_mrid", "power_grid_unit_mrid",
-			"radio_area_mrid", "electricity_user_mrid", "voltage_base_mrid", "rtu_mrid",
-			"operation_status", "convergence_model", "operation_time", "down_time",
-			"object_case_flag", "ledger_case_flag", "master", "ip",
-			"mainboard_manufacturer", "manage_unit", "chip_serial_num", "sn_id",
-			"active", "esn", "debug_state", "parent_node",
-			"superior_unit_equip_id", "main_transformer_id", "asset_id",
-		}),
-	}).CreateInBatches(add, 200).Error // 每批200条
-	if err != nil {
-		tx.Rollback()
-		return false, fmt.Errorf("批量保存失败: %w", err)
+	for _, item := range add {
+		if err := tx.Save(item).Error; err != nil {
+			_ = tx.Rollback()
+			return false, err
+		}
 	}
-	// 6. 提交事务
 	if err := tx.Commit().Error; err != nil {
-		return false, fmt.Errorf("提交事务失败: %w", err)
+		return false, err
 	}
 	return true, nil
 }
