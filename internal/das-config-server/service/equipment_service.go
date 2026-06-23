@@ -1110,6 +1110,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 		voltageBaseListDBMap[*voltageBase.ResID] = voltageBase
 	}
 	//需要新增的台账
+	tempTime := time.Now().UnixMilli()
 	equipmentListAdd := make([]*tbaseequipment.TBaseEquipment, 0)
 	baseFeederListAdd := make([]tbasefeeder.TBaseFeeder, 0)
 	stationListAdd := make([]tbasestation.TBaseStation, 0)
@@ -1329,8 +1330,11 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 						equipment.ObjectCase = equipmentHave.ObjectCase
 					}
 				}
+				equipment.UpdatedAt = &tempTime
 				equipmentListUpdate = append(equipmentListUpdate, equipment)
 			} else {
+				equipment.CreatedAt = &tempTime
+				equipment.UpdatedAt = &tempTime
 				equipmentListAdd = append(equipmentListAdd, equipment)
 			}
 		}
@@ -1514,8 +1518,11 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 							equipment.ObjectCase = equipmentHave.ObjectCase
 						}
 					}
+					equipment.UpdatedAt = &tempTime
 					equipmentListUpdate = append(equipmentListUpdate, equipment)
 				} else {
+					equipment.UpdatedAt = &tempTime
+					equipment.CreatedAt = &tempTime
 					equipmentListAdd = append(equipmentListAdd, equipment)
 				}
 			}
