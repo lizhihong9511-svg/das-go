@@ -18,6 +18,7 @@ func InstallFaultRecoveryRouter(router *gin.Engine) {
 		faultRecoveryGroup.GET("/searchFaultUpstreamBreakerById", faultRecoveryCtrl.SearchFaultUpstreamBreakerById)
 		faultRecoveryGroup.GET("/queryLowVoltageSwitchByFaultAreaSwitchId", faultRecoveryCtrl.QueryLowVoltageSwitchByFaultAreaSwitchId)
 		faultRecoveryGroup.GET("/querySingleNode", faultRecoveryCtrl.QuerySingleNode)
+		faultRecoveryGroup.GET("/queryBusbarSectionPathBySwitchId", faultRecoveryCtrl.QueryBusbarSectionPathBySwitchId)
 	}
 
 }
@@ -136,6 +137,18 @@ func (f *FaultRecoveryController) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx *
 	}
 	response.WriteDasResponse(ctx, nil, result)
 }
+
+// QuerySingleNode 根据ID查询单个节点
+// @Summary 根据ID查询单个节点
+// @Description 根据ID查询相关的单个节点信息
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param id query string true "节点ID"
+// @Success 200 {object} response.DasResponse{data=*api.NodeDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/querySingleNode [get]
 func (f *FaultRecoveryController) QuerySingleNode(ctx *gin.Context) {
 	id := ctx.Query("id")
 	if id == "" {
@@ -143,6 +156,28 @@ func (f *FaultRecoveryController) QuerySingleNode(ctx *gin.Context) {
 		return
 	}
 	result, err := f.faultSrv.QuerySingleNode(ctx, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// QueryBusbarSectionPathBySwitchId 根据开关ID查询母线段路径
+// @Summary 根据开关ID查询母线段路径
+// @Description 根据开关ID查询相关的母线段路径信息
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param switchId query string true "开关ID"
+// @Success 200 {object} response.DasResponse{data=[][]*api.NodeDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/queryBusbarSectionPathBySwitchId [get]
+func (f *FaultRecoveryController) QueryBusbarSectionPathBySwitchId(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	switchId := ctx.Query("switchId")
+	result, err := f.faultSrv.QueryBusbarSectionPathBySwitchId(ctx, graphId, switchId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
