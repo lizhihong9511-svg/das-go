@@ -45,6 +45,7 @@ func InstallTopoGraphRouter(router *gin.Engine) {
 	g.GET("/genModel", topoGraphCtrl.genModel)
 	g.GET("/inlineGraphSvg", topoGraphCtrl.inlineGraphSvg)
 	g.GET("/getGraphList", topoGraphCtrl.getGraphList)
+	g.GET("/getGraphInfoByGraphId", topoGraphCtrl.getGraphInfoByGraphId)
 
 	g.POST("/bindUsfFileToLedger", topoGraphCtrl.bindUsfFileToLedger)
 	g.POST("/generateDedicatedAreaDiagram", topoGraphCtrl.generateDedicatedAreaDiagram)
@@ -718,4 +719,22 @@ func (ctrl *TopoGraphController) generateFeederBalanceDiagram(c *gin.Context) {
 	}
 
 	response.WriteDasResponse(c, nil, true)
+}
+
+func (ctrl *TopoGraphController) getGraphInfoByGraphId(c *gin.Context) {
+	graphId := c.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "图形ID不能为空"), nil)
+		return
+	}
+	graphs, err := ctrl.topoGraphService.GetByIds(c, []string{graphId})
+	if err != nil {
+		response.WriteDasResponse(c, err, nil)
+		return
+	}
+	if len(graphs) == 0 {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "图形不存在"), nil)
+		return
+	}
+	response.WriteDasResponse(c, nil, graphs[0])
 }
