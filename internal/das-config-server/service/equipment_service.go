@@ -2462,9 +2462,9 @@ func (s *equipmentService) AddEquipmentAndCase(c *gin.Context, addEquipmentAndCa
 	currentTime := time.Now().UnixMilli()
 	equipmentEntity.CreatedAt = &currentTime
 	equipmentEntity.UpdatedAt = &currentTime
-	resAdd, _ := s.repo.Add(c, &equipmentEntity)
+	resAdd, err := s.repo.Add(c, &equipmentEntity)
 	if !resAdd {
-		return false, errors.New("添加设备失败")
+		return false, err
 	}
 	//增量同步
 	s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, equipmentEntity.Mrid, scada_api.ADD.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
