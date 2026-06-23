@@ -276,9 +276,22 @@ func (c *dasGraphClient) QueryRelatedOpenSwitchBySwitchId(graphId, switchId stri
 }
 
 func (c *dasGraphClient) QueryBusbarSectionPathBySwitchId(graphId, switchId string) ([][]*api.NodeDTO, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.queryBusbarSectionPathBySwitchId(graphId, switchId)
-	return nil, errors.New("TODO: QueryBusbarSectionPathBySwitchId 需要实现对应的 HTTP 调用")
+
+	params := url.Values{}
+	params.Set("switchId", switchId)
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/faultRecovery/queryBusbarSectionPathBySwitchId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[][]*api.NodeDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
 func (c *dasGraphClient) QueryOneFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error) {
@@ -293,10 +306,21 @@ func (c *dasGraphClient) QueryAllFeedRelatedBySwitchId(feederId, switchId, statu
 	return nil, errors.New("TODO: QueryAllFeedRelatedBySwitchId 需要实现对应的 HTTP 调用")
 }
 
-func (c *dasGraphClient) QueryFeederByOutputSwitchId(switchId string) (*api.FeederDTO, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.queryFeederByOutputSwitchId(graphId, switchId,status)
-	return nil, errors.New("TODO: QueryFeederByOutputSwitchId 需要实现对应的 HTTP 调用")
+func (c *dasGraphClient) QueryFeederByOutputSwitchId(outputSwitchId string) (*api.FeederDTO, error) {
+	params := url.Values{}
+	params.Set("outputSwitchId", outputSwitchId)
+	fullURL := fmt.Sprintf("%s/fault/queryFeederByOutputSwitchId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[*api.FeederDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 
 }
 func (c *dasGraphClient) QueryAdjacentFaGraphAndFeederTopology(feederId, status string) (map[string]string, error) {
