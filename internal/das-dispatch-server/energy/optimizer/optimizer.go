@@ -2,17 +2,27 @@ package optimizer
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
+	dasConfigApi "git.utapp.cn/das-go/internal/das-config-server/api"
 	energyApi "git.utapp.cn/das-go/internal/das-dispatch-server/energy/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/energy/enums"
 )
 
 // UnifiedOptimizer 统一能源优化器
-type UnifiedOptimizer struct{}
+type UnifiedOptimizer struct {
+	loadStrategiesFunc func(string) []*TimePeriodStrategy
+}
 
 // NewUnifiedOptimizer 创建优化器
 func NewUnifiedOptimizer() *UnifiedOptimizer {
 	return &UnifiedOptimizer{}
+}
+
+// SetStrategyLoader 设置策略加载函数
+func (uo *UnifiedOptimizer) SetStrategyLoader(loader func(string) []*TimePeriodStrategy) {
+	uo.loadStrategiesFunc = loader
 }
 
 // SimulateAndOptimize 模拟优化
@@ -106,7 +116,21 @@ func (uo *UnifiedOptimizer) optimizePeriod(
 
 	solution := SolveLP(model)
 	if !solution.Success {
-		fmt.Println("LP 求解失败")
+		fmt.Printf("LP 求解失败: 策略=%s, T=%d, SocIni=%.2f, SocMin=%.2f, SocMax=%.2f\n", 
+			strategy.Name, T, params.SocIni, params.SocMin, params.SocMax)
+		fmt.Printf("  PzqMax=%.2f, PkkMin=%.2f, PkkMax=%.2f\n", params.PzqMax, params.PkkMin, params.PkkMax)
+		// 计算负荷范围
+		minLoad, maxLoad := loadData[0], loadData[0]
+		for _, l := range loadData {
+			if l < minLoad {
+				minLoad = l
+			}
+			if l > maxLoad {
+				maxLoad = l
+			}
+		}
+		fmt.Printf("  实际负荷范围: [%.2f, %.2f]\n", minLoad, maxLoad)
+		fmt.Printf("  约束数量: Aeq=%d, Aub=%d\n", len(model.Aeq), len(model.Aub))
 		return nil
 	}
 
@@ -314,10 +338,16 @@ func (uo *UnifiedOptimizer) buildSimulationRspDTO(
 	return rsp
 }
 
-// loadStrategies 加载策略配置（简化实现）
+// loadStrategies 加载策略配置
 func (uo *UnifiedOptimizer) loadStrategies(areaId string) []*TimePeriodStrategy {
-	// TODO: 实际应从 yfkAdapter.GetEconomicStrategies 获取
-	// 临时返回默认策略用于测试
+	// 优先使用外部加载函数
+	if uo.loadStrategiesFunc != nil {
+		strategies := uo.loadStrategiesFunc(areaId)
+		if len(strategies) > 0 {
+			return strategies
+		}
+	}
+	// 默认策略（测试用）
 	return []*TimePeriodStrategy{
 		{
 			Name:              "默认策略",
@@ -327,15 +357,107 @@ func (uo *UnifiedOptimizer) loadStrategies(areaId string) []*TimePeriodStrategy 
 			EndMinute:         45,
 			EnabledObjectives: map[enums.ObjectiveItem]struct{}{enums.MinBuy: {}},
 			EnabledConstraints: map[enums.ConstraintItem]struct{}{
-				enums.ConstraintPowerBalance:       {},
+				enums.ConstraintPowerBalance:         {},
 				enums.ConstraintChargeDischargeMutex: {},
-				enums.ConstraintSocLimit:           {},
-				enums.ConstraintSocSmooth:          {},
+				enums.ConstraintSocLimit:             {},
+				enums.ConstraintSocSmooth:            {},
 			},
 			ObjectiveWeights: map[enums.ObjectiveItem]float64{enums.MinBuy: 1600.0},
 			Price:            0.32,
 		},
 	}
+}
+
+// ConvertToTimePeriodStrategy 将 EconomicStrategyVo 转换为 TimePeriodStrategy
+func ConvertToTimePeriodStrategy(strategyVo *dasConfigApi.EconomicStrategyVo) *TimePeriodStrategy {
+	strategy := &TimePeriodStrategy{
+		Name:               strategyVo.RegulationTarget,
+		StartHour:          parseTimeToHour(strategyVo.StartTime),
+		StartMinute:        parseTimeToMinute(strategyVo.StartTime),
+		EndHour:            parseTimeToHour(strategyVo.EndTime),
+		EndMinute:          parseTimeToMinute(strategyVo.EndTime),
+		Price:              strategyVo.ElectricityPrice,
+		EnabledObjectives:  make(map[enums.ObjectiveItem]struct{}),
+		EnabledConstraints: make(map[enums.ConstraintItem]struct{}),
+		ObjectiveWeights:   make(map[enums.ObjectiveItem]float64),
+	}
+
+	if strategy.Price == 0 {
+		strategy.Price = 0.32
+	}
+
+	const PRIORITY = 4
+	const WEIGHT = 100.0
+
+	// 解析策略信息中的目标
+	for _, info := range strategyVo.EconomicStrategyInfos {
+		objectiveItem := enums.GetObjectiveItem(info.RegulationResource, info.TargetStatus)
+		if objectiveItem != nil {
+			strategy.EnabledObjectives[*objectiveItem] = struct{}{}
+			weight := float64(PRIORITY-info.Priority) * WEIGHT
+			if objectiveItem.Resource == "STORAGE" && objectiveItem.Target == "CHARGE" {
+				// MAX_SOC 特殊情况
+				weight = float64(3+info.Priority) * WEIGHT
+			}
+			strategy.ObjectiveWeights[*objectiveItem] = weight
+		}
+	}
+
+	// 默认启用约束
+	strategy.EnabledConstraints[enums.ConstraintPowerBalance] = struct{}{}
+	strategy.EnabledConstraints[enums.ConstraintChargeDischargeMutex] = struct{}{}
+	strategy.EnabledConstraints[enums.ConstraintSocLimit] = struct{}{}
+	strategy.EnabledConstraints[enums.ConstraintSocSmooth] = struct{}{}
+
+	// 根据策略类型添加特定约束和目标
+	target := strategyVo.RegulationTarget
+	if target == "STORAGE_TARGET" || target == "储能目标" {
+		strategy.EnabledConstraints[enums.ConstraintDisableZq] = struct{}{}
+		strategy.EnabledConstraints[enums.ConstraintChargeFix] = struct{}{}
+		strategy.EnabledObjectives[enums.MaxSoc] = struct{}{}
+	} else if target == "SWITCH_TARGET" || target == "交换功率目标" || target == "切换目标" {
+		strategy.EnabledConstraints[enums.ConstraintLoadDown] = struct{}{}
+		if _, hasMinZq := strategy.EnabledObjectives[enums.MinZq]; hasMinZq {
+			strategy.EnabledConstraints[enums.ConstraintZqAdjustable] = struct{}{}
+		} else if _, hasMaxZq := strategy.EnabledObjectives[enums.MaxZq]; hasMaxZq {
+			strategy.EnabledConstraints[enums.ConstraintZqAdjustable] = struct{}{}
+		} else {
+			strategy.EnabledConstraints[enums.ConstraintDisableZq] = struct{}{}
+		}
+		if _, hasMaxSoc := strategy.EnabledObjectives[enums.MaxSoc]; !hasMaxSoc {
+			if _, hasMinDischarge := strategy.EnabledObjectives[enums.MinDischarge]; !hasMinDischarge {
+				strategy.EnabledConstraints[enums.ConstraintDisableDischarge] = struct{}{}
+			}
+		}
+		strategy.EnabledObjectives[enums.MinBuy] = struct{}{}
+		strategy.EnabledObjectives[enums.MinSell] = struct{}{}
+	}
+
+	return strategy
+}
+
+func parseTimeToHour(timeString string) int {
+	if timeString == "" {
+		return 0
+	}
+	parts := strings.Split(timeString, ":")
+	if len(parts) > 0 {
+		hour, _ := strconv.Atoi(parts[0])
+		return hour
+	}
+	return 0
+}
+
+func parseTimeToMinute(timeString string) int {
+	if timeString == "" {
+		return 0
+	}
+	parts := strings.Split(timeString, ":")
+	if len(parts) > 1 {
+		minute, _ := strconv.Atoi(parts[1])
+		return minute
+	}
+	return 0
 }
 
 // calculateTimeSlot 计算时段
@@ -367,6 +489,33 @@ func (uo *UnifiedOptimizer) extractPeriodData(fullData []float64, timeSlot *Time
 	return result
 }
 
+//// extractPeriodData 提取时段数据，数据不足时用最后一个值填充
+//func (uo *UnifiedOptimizer) extractPeriodData(fullData []float64, timeSlot *TimeSlot) []float64 {
+//	startIndex := timeSlot.StartHour*4 + timeSlot.StartMinute/15
+//	length := timeSlot.TotalMoments + 1
+//	result := make([]float64, length)
+//
+//	available := 0
+//	if startIndex < len(fullData) {
+//		available = len(fullData) - startIndex
+//		if available > length {
+//			available = length
+//		}
+//		copy(result, fullData[startIndex:startIndex+available])
+//	}
+//
+//	// 数据不足时，用最后一个已知值（或0）填充剩余部分
+//	fillValue := 0.0
+//	if available > 0 {
+//		fillValue = result[available-1]
+//	}
+//	for i := available; i < length; i++ {
+//		result[i] = fillValue
+//	}
+//
+//	return result
+//}
+
 // prepareSystemParameters 准备系统参数
 func (uo *UnifiedOptimizer) prepareSystemParameters(systemParams map[string]float64) *SystemParameters {
 	params := &SystemParameters{}
@@ -388,7 +537,6 @@ func (uo *UnifiedOptimizer) generateSimulationData(dto *energyApi.SimulationReqD
 	data := make(map[string]interface{})
 	data["loadData"] = uo.extractPowerValues(dto.LoadList)
 	data["pvData"] = uo.extractPowerValues(dto.PvList)
-	data["initialSOC"] = 20.0
 
 	systemParams := make(map[string]float64)
 	systemParams["socMax"] = dto.StorageRate
@@ -404,6 +552,15 @@ func (uo *UnifiedOptimizer) generateSimulationData(dto *energyApi.SimulationReqD
 		systemParams["pvMax"] = 200.0
 	}
 	data["systemParams"] = systemParams
+
+	// 初始SOC需在(socMin, socMax)开区间内，避免边界值导致数值不稳定
+	initialSOC := (systemParams["socMin"] + systemParams["socMax"]) / 2.0
+	if initialSOC < systemParams["socMin"]+1.0 {
+		initialSOC = systemParams["socMin"] + 1.0
+	} else if initialSOC > systemParams["socMax"]-1.0 {
+		initialSOC = systemParams["socMax"] - 1.0
+	}
+	data["initialSOC"] = initialSOC
 
 	return data
 }

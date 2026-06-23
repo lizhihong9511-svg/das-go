@@ -8,7 +8,7 @@ type VariableIndex struct {
 
 // NumVars 返回总变量数
 func (vi *VariableIndex) NumVars() int {
-	return 8*(vi.T+1) + (vi.T + 2) // Pch,Pdis,Pbuy,Pkk,Ppv,Pzq,Psell,IsCharging + SOC
+	return 9*(vi.T+1) + (vi.T + 2) // Pch,Pdis,Pbuy,Pkk,Ppv,Pzq,Psell,IsCharging,IsSelling + SOC
 }
 
 // Pch 充电功率索引
@@ -35,8 +35,11 @@ func (vi *VariableIndex) Psell(i int) int { return 6*(vi.T+1) + i }
 // IsCharging 充电标志索引
 func (vi *VariableIndex) IsCharging(i int) int { return 7*(vi.T+1) + i }
 
+// IsSelling 售电标志索引
+func (vi *VariableIndex) IsSelling(i int) int { return 8*(vi.T+1) + i }
+
 // SOC SOC索引
-func (vi *VariableIndex) SOC(i int) int { return 8*(vi.T+1) + i }
+func (vi *VariableIndex) SOC(i int) int { return 9*(vi.T+1) + i }
 
 // BuildBounds 构建变量边界
 func (vi *VariableIndex) BuildBounds(params *SystemParameters) ([]float64, []float64) {
@@ -60,14 +63,14 @@ func (vi *VariableIndex) BuildBounds(params *SystemParameters) ([]float64, []flo
 		// Pbuy: [0, 3600]
 		lb[vi.Pbuy(i)] = 0
 		ub[vi.Pbuy(i)] = 3600.0
-		// Pkk: [PkkMin, PkkMax]
-		lb[vi.Pkk(i)] = params.PkkMin
+		// Pkk: [0, PkkMax]（下界通过约束动态控制，避免与低负荷冲突）
+		lb[vi.Pkk(i)] = 0
 		ub[vi.Pkk(i)] = params.PkkMax
 		// Ppv: [0, PvMax]
 		lb[vi.Ppv(i)] = 0
 		ub[vi.Ppv(i)] = params.PvMax
-		// Pzq: [PzqMax*0.3, PzqMax]
-		lb[vi.Pzq(i)] = params.PzqMax * 0.3
+		// Pzq: [0, PzqMax]（避免下界与ConstraintDisableZq约束冲突）
+		lb[vi.Pzq(i)] = 0
 		ub[vi.Pzq(i)] = params.PzqMax
 		// Psell: [0, 3600]
 		lb[vi.Psell(i)] = 0
@@ -75,6 +78,9 @@ func (vi *VariableIndex) BuildBounds(params *SystemParameters) ([]float64, []flo
 		// IsCharging: [0, 1] (连续变量近似)
 		lb[vi.IsCharging(i)] = 0
 		ub[vi.IsCharging(i)] = 1.0
+		// IsSelling: [0, 1] (连续变量近似)
+		lb[vi.IsSelling(i)] = 0
+		ub[vi.IsSelling(i)] = 1.0
 	}
 
 	// SOC: [SocMin, SocMax]
@@ -98,6 +104,7 @@ func (vi *VariableIndex) ExtractVariableBundle(solution []float64) *VariableBund
 		vb.Pzq[i] = solution[vi.Pzq(i)]
 		vb.Psell[i] = solution[vi.Psell(i)]
 		vb.IsCharging[i] = solution[vi.IsCharging(i)]
+		vb.IsSelling[i] = solution[vi.IsSelling(i)]
 	}
 	for i := 0; i <= vi.T+1; i++ {
 		vb.SOC[i] = solution[vi.SOC(i)]

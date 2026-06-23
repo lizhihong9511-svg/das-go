@@ -161,6 +161,22 @@ type NetworkDataVO struct {
 	TransformerPac *float64 `json:"transformerPac"`
 }
 
+// EconomicStrategyInfoDTO 经济策略信息DTO
+type EconomicStrategyInfoDTO struct {
+	// Id 主键
+	Id string `json:"id"`
+	// StrategyId 策略ID
+	StrategyId string `json:"strategyId"`
+	// RegulationResource 调节资源
+	RegulationResource string `json:"regulationResource"`
+	// TargetStatus 目标状态
+	TargetStatus string `json:"targetStatus"`
+	// Priority 优先级
+	Priority int `json:"priority"`
+	// OperationUser 操作用户
+	OperationUser string `json:"operationUser"`
+}
+
 // EconomicStrategyVo 经济策略VO
 type EconomicStrategyVo struct {
 	// ID 策略ID
@@ -175,6 +191,10 @@ type EconomicStrategyVo struct {
 	EndTime string `json:"endTime"`
 	// Priority 优先级
 	Priority int `json:"priority"`
+	// ElectricityPrice 电价
+	ElectricityPrice float64 `json:"electricityPrice"`
+	// EconomicStrategyInfos 策略信息列表
+	EconomicStrategyInfos []*EconomicStrategyInfoDTO `json:"economicStrategyInfos"`
 }
 
 // ControlAreaDto 控制区域DTO

@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/energy/optimizer"
 	energyService "git.utapp.cn/das-go/internal/das-dispatch-server/energy/service"
 	dispatchService "git.utapp.cn/das-go/internal/das-dispatch-server/service"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"github.com/gin-gonic/gin"
 )
@@ -29,6 +30,21 @@ func InstallEnergyRouter(router *gin.Engine) {
 	regulationSvc := svc.RegulationService()
 	// 创建优化器
 	opt := optimizer.NewUnifiedOptimizer()
+	// 设置策略加载函数：从yfk客户端获取策略并转换
+	opt.SetStrategyLoader(func(areaId string) []*optimizer.TimePeriodStrategy {
+		list, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().StrategyList(areaId)
+		if err != nil || len(list) == 0 {
+			return nil
+		}
+		var result []*optimizer.TimePeriodStrategy
+		for _, item := range list {
+			strategy := optimizer.ConvertToTimePeriodStrategy(item)
+			if strategy != nil {
+				result = append(result, strategy)
+			}
+		}
+		return result
+	})
 	ctrl := newEnergyController(regulationSvc, opt)
 	g := router.Group("/energy")
 	{
