@@ -368,6 +368,12 @@ func (uo *UnifiedOptimizer) loadStrategies(areaId string) []*TimePeriodStrategy 
 	}
 }
 
+// isMinObjective 判断是否为 MIN_* 类型目标，与 Java 的 objectiveItem.name().contains("MIN") 对齐
+func isMinObjective(item enums.ObjectiveItem) bool {
+	return item == enums.MinPkk || item == enums.MinZq || item == enums.MinDischarge ||
+		item == enums.MinBuy || item == enums.MinSell
+}
+
 // ConvertToTimePeriodStrategy 将 EconomicStrategyVo 转换为 TimePeriodStrategy
 func ConvertToTimePeriodStrategy(strategyVo *dasConfigApi.EconomicStrategyVo) *TimePeriodStrategy {
 	strategy := &TimePeriodStrategy{
@@ -394,10 +400,12 @@ func ConvertToTimePeriodStrategy(strategyVo *dasConfigApi.EconomicStrategyVo) *T
 		objectiveItem := enums.GetObjectiveItem(info.RegulationResource, info.TargetStatus)
 		if objectiveItem != nil {
 			strategy.EnabledObjectives[*objectiveItem] = struct{}{}
-			weight := float64(PRIORITY-info.Priority) * WEIGHT
-			if objectiveItem.Resource == "STORAGE" && objectiveItem.Target == "CHARGE" {
-				// MAX_SOC 特殊情况
+			var weight float64
+			if isMinObjective(*objectiveItem) || (objectiveItem.Resource == "STORAGE" && objectiveItem.Target == "CHARGE") {
+				// MIN_* 目标和 MAX_SOC 使用 (3 + priority) * WEIGHT，与 Java 对齐
 				weight = float64(3+info.Priority) * WEIGHT
+			} else {
+				weight = float64(PRIORITY-info.Priority) * WEIGHT
 			}
 			strategy.ObjectiveWeights[*objectiveItem] = weight
 		}
@@ -430,7 +438,9 @@ func ConvertToTimePeriodStrategy(strategyVo *dasConfigApi.EconomicStrategyVo) *T
 			}
 		}
 		strategy.EnabledObjectives[enums.MinBuy] = struct{}{}
+		strategy.ObjectiveWeights[enums.MinBuy] = 700.0 // 与 MIN_* priority=4 权重一致，避免 fallback 到 1600
 		strategy.EnabledObjectives[enums.MinSell] = struct{}{}
+		strategy.ObjectiveWeights[enums.MinSell] = 700.0
 	}
 
 	return strategy

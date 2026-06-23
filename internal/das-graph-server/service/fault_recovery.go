@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"strings"
+
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
@@ -9,7 +11,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/collection"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
-	"strings"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
 type FaultRecoveryService interface {
@@ -23,6 +25,8 @@ type FaultRecoveryService interface {
 	SearchFaultUpstreamOpenSwitchById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
 	SearchFaultAreaSwitchBySwitchId(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error)
 	SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx context.Context, graphId string, ids []string) (*api.TopoRelationshipDTO, error)
+	QuerySingleNode(ctx context.Context, id string) (*api.NodeDTO, error)
+	QueryBusbarSectionPathBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.NodeDTO, error)
 }
 
 // faultRecoveryServiceImpl 故障恢复服务实现
@@ -169,6 +173,88 @@ func (f *faultRecoveryServiceImpl) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx 
 		result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
 	}
 	return result, nil
+}
+
+func (f *faultRecoveryServiceImpl) QuerySingleNode(ctx context.Context, id string) (*api.NodeDTO, error) {
+	nodes, err := f.srv.TopoToolbox().GetGraphNodeByIds(ctx, []string{id})
+	if err != nil {
+		return nil, err
+	}
+	if len(nodes) != 1 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "节点不存在")
+	}
+	node := nodes[id]
+	return &api.NodeDTO{
+		ID:      id,
+		MRID:    node.Properties["mRID"],
+		Name:    node.Name,
+		Type:    node.Type,
+		GraphID: node.GetProperty("fileName"),
+	}, nil
+}
+
+func (f *faultRecoveryServiceImpl) QueryBusbarSectionPathBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.NodeDTO, error) {
+
+	_ = ctx
+	// 参数校验 等价 Assert.notBlank
+	if switchId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "开关ID不能为空")
+	}
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图形ID不能为空")
+	}
+
+	cypher := `MATCH (n:Switch{id:$switchId}),(m:BusbarSection)
+			WHERE m.EquipmentContainer STARTS WITH 'PD_30000000_' AND m.fileName CONTAINS $graphId
+			WITH SHORTESTPATH((n)-[:Connect*1..200]->(m)) AS p
+			WHERE p IS NOT NULL AND ALL(i IN range(1,length(p)) WHERE NOT exists(nodes(p)[i].open) OR nodes(p)[i].open='false')
+			RETURN [n in nodes(p) WHERE n.type <> 'ConnectivityNode' | n] AS nodeList`
+
+	params := map[string]interface{}{
+		"switchId": switchId,
+		"graphId":  graphId,
+	}
+	result, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(cypher, params, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathResult [][]*api.NodeDTO
+
+	for result.Next() {
+		record := result.Record()
+		nodeListVal, exists := record.Get("nodeList")
+		if !exists {
+			continue
+		}
+
+		// 转换为图节点数组
+		nodeArr, ok := nodeListVal.([]interface{})
+		if !ok {
+			log.Warnf("路径节点数据格式异常，跳过当前路径")
+			continue
+		}
+
+		var dtoList []*api.NodeDTO
+		for _, item := range nodeArr {
+			node, err := convertToGraphNode(item)
+			if err != nil {
+				log.Errorf("路径中节点转换失败: %v", err)
+				continue
+			}
+			dto := &api.NodeDTO{
+				ID:   node.ID,
+				Name: node.Name,
+				Type: node.Type,
+				MRID: node.GetProperty("mRID"),
+			}
+			dtoList = append(dtoList, dto)
+		}
+
+		pathResult = append(pathResult, dtoList)
+	}
+	return pathResult, nil
+
 }
 
 func (f *faultRecoveryServiceImpl) QueryNodeByIds(ctx context.Context, ids []string) ([]*api.NodeDTO, error) {
