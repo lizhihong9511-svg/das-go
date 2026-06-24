@@ -255,15 +255,6 @@ type TreeNodeDTO struct {
 	Children   []*TreeNodeDTO    `json:"children"`   // 子节点对象集合
 }
 
-// GraphFaData : ut.das.module.topo.api.toolbox.dto.GraphFaData
-type GraphFaData struct {
-	// 邻接表：SwitchDTO -> 下游设备集合
-	AdjacencyMap map[*SwitchDTO]map[*SwitchDTO]struct{} `json:"adjacencyMap"`
-
-	// 父节点映射：子节点 -> 父节点
-	ParentMap map[*SwitchDTO]*SwitchDTO `json:"parentMap"`
-}
-
 // GenerateDedicatedAreaDiagramReq 生成专变台区图请求参数
 type GenerateDedicatedAreaDiagramReq struct {
 	RadioName       string `json:"radioName"`
