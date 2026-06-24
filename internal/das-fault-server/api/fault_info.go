@@ -17,14 +17,14 @@ import (
 
 // FaultInfoDTO 故障DTO (ErrorDTO)
 type FaultInfoDTO struct {
-	FaultID   string              `json:"faultId"  `
-	FaultMsg  enums.FaultTypeEnum `json:"faultMsg"  `
-	GraphID   int64               `json:"graphId" `
-	FcbID     string              `json:"fcbId"   `
+	FaultID   string              `json:"faultId"`
+	FaultMsg  enums.FaultTypeEnum `json:"faultMsg"`
+	GraphID   int64               `json:"graphId"`
+	FcbID     string              `json:"fcbId"`
 	GraphName string              `json:"graphName"`
-	FeederID  string              `json:"feederId" `
-	RegionId  string              `json:"region_id"`
-	FaultList []FaultListDTO      `json:"err_list" `
+	FeederID  string              `json:"feederId"`
+	RegionId  string              `json:"regionId"`
+	FaultList []FaultListDTO      `json:"faultList"`
 }
 
 // NewFaultDTO 构造函数：自动生成UUID故障ID
@@ -48,7 +48,7 @@ func NewFaultDTOWithParams(faultId string, faultMsg enums.FaultTypeEnum, graphId
 // FaultListDTO 故障列表DTO
 type FaultListDTO struct {
 	Datetime string               `json:"datetime"`
-	ErrMsg   enums.SignalTypeEnum `json:"err_msg"`
+	ErrMsg   enums.SignalTypeEnum `json:"errMsg"`
 	Device   string               `json:"device"`
 }
 
