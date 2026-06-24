@@ -494,7 +494,7 @@ func tryReleaseFeederLock(ctx context.Context, redisClient *redis.Client, topoSe
 				log.Error("释放故障馈线锁定失败", zap.String("faultId", faultId), zap.Any("panic", r))
 			}
 		}()
-		adjacentFeeds, err := topoService.QueryAdjacentFaGraphAndFeederTopology(feederId, constant.REAL_TIME_STATE)
+		adjacentFeeds, err := topoService.QueryAdjacentFaGraphAndFeederTopology(feederId)
 		if err != nil {
 			log.Error("释放故障馈线锁定失败", zap.String("faultId", faultId), zap.Error(err))
 			return

@@ -25,7 +25,6 @@ type TopoAnalysisService interface {
 	SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId string,
 		switchDTOList []api.SwitchDTO) (map[*api.SwitchDTO][]*api.SwitchDTO, error)
 	QuerySingleNode(graphId string, propertyMap map[string]string) (*api.NodeDTO, error)
-	QuerySwitchesByIds(ids []string) ([]*api.SwitchDTO, error)
 	SearchFaultAreaSwitchBySwitchId(graphId, switchId string) ([]*api.SwitchDTO, error)
 	SearchFaultDownstreamLinkSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error)
 	QueryOneFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error)
@@ -33,7 +32,7 @@ type TopoAnalysisService interface {
 	QueryAllFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error)
 	QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error)
 	OrderNearestTransformerList(deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error)
-	QueryAdjacentFaGraphAndFeederTopology(feederId, status string) (map[string]string, error)
+	QueryAdjacentFaGraphAndFeederTopology(feederId string) (map[string]string, error)
 	QueryNodeMapByIds(ids []string) (map[string]*api.NodeDTO, error)
 	GetDeviceElectricSides(graphId, switchId string) ([]*api.DeviceElectricSide, error)
 }

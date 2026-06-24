@@ -170,9 +170,9 @@ func (s *faultLineConfigService) GetByKey(ctx context.Context, id string) (*api.
 // GetByFeedID 根据feedid获取关联feedid的配置
 func (s *faultLineConfigService) GetByFeedID(ctx context.Context, feedIDs []string) ([]string, error) {
 	feedIDSet := make(map[string]struct{})
-	for _, feedID := range feedIDs {
+	for _, feederId := range feedIDs {
 		if s.topoService != nil {
-			adjacentFeeds, err := s.topoService.QueryAdjacentFaGraphAndFeederTopology(feedID, "REAL_TIME_STATE")
+			adjacentFeeds, err := s.topoService.QueryAdjacentFaGraphAndFeederTopology(feederId)
 			if err != nil {
 				log.Warnf("查询相邻拓扑失败: %v", err)
 				continue
