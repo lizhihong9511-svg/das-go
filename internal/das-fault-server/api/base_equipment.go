@@ -5,9 +5,9 @@ package api
 type BaseEquipment struct {
 	MRID            string `gorm:"column:mrid;primaryKey" json:"mrid"`
 	Name            string `gorm:"column:name" json:"name"`
-	DebugState      string `gorm:"column:debug_state" json:"debug_state"`
-	OperationStatus int    `gorm:"column:operation_status" json:"operation_status"`
-	ParentMrid      string `gorm:"column:parent_mrid" json:"parent_mrid"`
+	DebugState      string `gorm:"column:debug_state" json:"debugState"`
+	OperationStatus int    `gorm:"column:operation_status" json:"operationStatus"`
+	ParentMrid      string `gorm:"column:parent_mrid" json:"parentMrid"`
 }
 
 // TableName 表名

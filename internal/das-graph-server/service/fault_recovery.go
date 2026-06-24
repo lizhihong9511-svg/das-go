@@ -243,10 +243,11 @@ func (f *faultRecoveryServiceImpl) QueryBusbarSectionPathBySwitchId(ctx context.
 				continue
 			}
 			dto := &api.NodeDTO{
-				ID:   node.ID,
-				Name: node.Name,
-				Type: node.Type,
-				MRID: node.GetProperty("mRID"),
+				ID:      node.ID,
+				Name:    node.Name,
+				Type:    node.Type,
+				MRID:    node.GetProperty("mRID"),
+				GraphID: node.GetProperty("fileName"),
 			}
 			dtoList = append(dtoList, dto)
 		}

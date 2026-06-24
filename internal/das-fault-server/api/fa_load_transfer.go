@@ -56,9 +56,9 @@ type FaLoadTransferDTO struct {
 
 // TransferLinePriority 转供线路优先级表
 type TransferLinePriority struct {
-	Id       string `gorm:"primaryKey;column:id;comment:id"`
-	Priority int    `gorm:"column:priority;comment:优先级"`
-	LineName string `gorm:"column:line_name;comment:线路名称"`
+	Id       string `gorm:"primaryKey;column:id;comment:id" json:"id"`
+	Priority int    `gorm:"column:priority;comment:优先级" json:"priority"`
+	LineName string `gorm:"column:line_name;comment:线路名称" json:"lineName"`
 }
 
 // TableName 指定表名
@@ -96,25 +96,25 @@ type LoadStatisticsVO struct {
 // 对应表：load_statistics_status
 type LoadStatisticsStatus struct {
 	// 主键ID
-	ID string `gorm:"column:id;primaryKey"` // 对应 @TableId(type = IdType.INPUT)
+	ID string `gorm:"column:id;primaryKey" json:"id"` // 对应 @TableId(type = IdType.INPUT)
 
 	// 数据时间点
-	DataTime time.Time `gorm:"column:data_time"`
+	DataTime time.Time `gorm:"column:data_time" json:"dataTime"`
 
 	// 状态：0-写入中，1-写入完成
-	Status int `gorm:"column:status"`
+	Status int `gorm:"column:status" json:"status"`
 
 	// 应写入的图数量
-	GraphCount int `gorm:"column:graph_count"`
+	GraphCount int `gorm:"column:graph_count" json:"graphCount"`
 
 	// 已完成写入的图数量
-	CompletedGraphCount int `gorm:"column:completed_graph_count"`
+	CompletedGraphCount int `gorm:"column:completed_graph_count" json:"completedGraphCount"`
 
 	// 开始写入时间
-	StartTime time.Time `gorm:"column:start_time"`
+	StartTime time.Time `gorm:"column:start_time" json:"startTime"`
 
 	// 完成写入时间
-	EndTime time.Time `gorm:"column:end_time"`
+	EndTime time.Time `gorm:"column:end_time" json:"endTime"`
 }
 
 // TableName 指定表名

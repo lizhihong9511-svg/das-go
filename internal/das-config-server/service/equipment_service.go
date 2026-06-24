@@ -1061,10 +1061,10 @@ func (s *equipmentService) DeletePointByMrids(c *gin.Context, mrids []string) (b
 func (s *equipmentService) ListCaseByEquipmentTypeId(c *gin.Context, mrid string) (equipment.BaseEquipmentTypeVO, error) {
 	equipmentEntity, _ := s.repo.GetById(c, mrid)
 	if equipmentEntity == nil {
-		return equipment.BaseEquipmentTypeVO{}, errors.New("设备类型不存在")
+		return equipment.BaseEquipmentTypeVO{}, errors.WithCode(code.ErrBusinessCode, "设备类型不存在")
 	}
 	if equipmentEntity.EquipmentType == nil {
-		return equipment.BaseEquipmentTypeVO{}, errors.New("设备类型不存在")
+		return equipment.BaseEquipmentTypeVO{}, errors.WithCode(code.ErrBusinessCode, "设备类型不存在")
 	}
 	baseEquipmentType, _ := s.repoType.QueryModelByid(c, *equipmentEntity.EquipmentType)
 	baseEquipmenttypeDto := equipment.BaseEquipmentTypeVO{
@@ -1115,6 +1115,10 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 	//需要新增的台账
 	tempTime := time.Now().UnixMilli()
 	equipmentListAdd := make([]*tbaseequipment.TBaseEquipment, 0)
+	// 2. 给重名（不同 mrid）的设备名字后面加 _i
+	nameIndex := make(map[string]int)
+	// 3. 判断是否重名不重mrid
+	mridName := make(map[string]string)
 	baseFeederListAdd := make([]tbasefeeder.TBaseFeeder, 0)
 	stationListAdd := make([]tbasestation.TBaseStation, 0)
 	baseRadioAreaListAdd := make([]tbaseradioarea.TBaseRadioArea, 0)
@@ -1134,7 +1138,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 	graphId := dto.GraphId
 	//subregionId := dto.SubregionId
 	if equipmentMap == nil {
-		return false, errors.New("设备数据为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "设备数据为空")
 	}
 	for k, v := range equipmentMap {
 		_ = k // 如果你没用到key，可以这样忽略
@@ -1161,7 +1165,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 		}
 	}
 	if region.Name == "" || subregion.Name == "" {
-		return false, errors.New("区域或子区域名称为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "区域或子区域名称为空")
 	}
 	subregion.PathName = region.PathName + "-" + subregion.Name
 	subregion.RegionMrid = region.Mrid
@@ -1338,6 +1342,20 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 			} else {
 				equipment.CreatedAt = &tempTime
 				equipment.UpdatedAt = &tempTime
+				_, ok := mridName[id]
+				if !ok {
+					mridName[id] = name
+					_, okI := nameIndex[id]
+					if !okI {
+						nameIndex[id] = 0
+					} else {
+						equipment.Name = name + "_" + strconv.Itoa(nameIndex[name])
+						nameIndex[id]++
+					}
+				} else {
+					log.Error(fmt.Sprintf("设备名称重复，mrid:%s, name:%s,已存在的设备为：%s", id, name, mridName[id]))
+					continue
+				}
 				equipmentListAdd = append(equipmentListAdd, equipment)
 			}
 		}
@@ -1526,6 +1544,20 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				} else {
 					equipment.UpdatedAt = &tempTime
 					equipment.CreatedAt = &tempTime
+					_, ok := mridName[id]
+					if !ok {
+						mridName[id] = name
+						_, okI := nameIndex[id]
+						if !okI {
+							nameIndex[id] = 0
+						} else {
+							equipment.Name = name + "_" + strconv.Itoa(nameIndex[name])
+							nameIndex[id]++
+						}
+					} else {
+						log.Error(fmt.Sprintf("设备名称重复，mrid:%s, name:%s,已存在的设备为：%s", id, name, mridName[id]))
+						continue
+					}
 					equipmentListAdd = append(equipmentListAdd, equipment)
 				}
 			}
@@ -1951,7 +1983,7 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 	ledgerCase := ""
 	if baseEquipmentSmalltypeDto.Id != 0 {
 		objectCase, _ = s.xmlUtil.TypeToObjectModel(&baseEquipmentSmalltypeDto.XmlTypeDto)
-		ledgerCase, _ = s.xmlUtil.TypeToObjectModel(&baseEquipmentSmalltypeDto.XmlTypeDto)
+		ledgerCase, _ = s.xmlUtil.SmalltypeToLedgerModel(&baseEquipmentSmalltypeDto.XmlTypeDto)
 	} else {
 		var smalltypeDto equipment.BaseEquipmentSmalltypeDTO
 		if updateEquipmentAndStationDto.Equipment.EquipmentSmalltype != nil && *updateEquipmentAndStationDto.Equipment.EquipmentSmalltype != 0 {
