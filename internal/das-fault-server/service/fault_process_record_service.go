@@ -1083,12 +1083,12 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 
 	allDevicesMap := make(map[string]*graphapi.SwitchDTO)
 	for parent, children := range topoFaData.AdjacencyMap {
-		if parent != nil {
-			allDevicesMap[parent.ID] = parent
+		if parent != "" {
+			allDevicesMap[parent] = topoFaData.Nodes[parent]
 		}
 		for child := range children {
-			if child != nil {
-				allDevicesMap[child.ID] = child
+			if child != "" {
+				allDevicesMap[child] = topoFaData.Nodes[child]
 			}
 		}
 	}

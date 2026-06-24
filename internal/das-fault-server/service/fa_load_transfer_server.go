@@ -155,11 +155,11 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 
 	// 遍历邻接表转换为设备ID映射
 	for srcSwitch, dstSet := range adjacencyMapAll {
-		srcId := srcSwitch.ID
+		srcId := srcSwitch
 		// 初始化当前源设备的邻接ID集合
 		idSet := make(map[string]struct{})
 		for dstSwitch := range dstSet {
-			idSet[dstSwitch.ID] = struct{}{}
+			idSet[dstSwitch] = struct{}{}
 		}
 		idAdjacencyMap[srcId] = idSet
 	}
@@ -175,25 +175,17 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		return errors.WithCode(code.ErrBusinessCode, "获取线路配置失败: %v", err)
 	}
 
-	allSwitchDTOs := getAllSwitchDTOs(s.graphFaData)
-	allLineDevIds := make(map[string]struct{})
-	for sw := range allSwitchDTOs {
+	allSwitchNodes := s.graphFaData.Nodes
+	allLineDevIds := make(map[string]struct{}, len(allSwitchNodes))
+	for _, sw := range allSwitchNodes {
 		allLineDevIds[sw.ID] = struct{}{}
 	}
-	log.Info("拓扑图设备数量", zap.Int("switchCount", len(allSwitchDTOs)))
 
-	allFeederSwitchDTOs := getAllSwitchDTOs(s.graphFaDataAll)
-	// 2. 构建 ID -> 设备 的映射
-	for sw := range allFeederSwitchDTOs {
-		if sw.ID == "" {
-			continue
-		}
-		id := sw.ID
-		if _, exist := s.allFeederSwitchDTOMap[id]; !exist {
-			s.allFeederSwitchDTOMap[id] = sw
-		}
-	}
-	log.Info("所有馈线拓扑图设备数量", zap.Int("数量", len(allFeederSwitchDTOs)))
+	log.Info("拓扑图设备数量", zap.Int("switchCount", len(allSwitchNodes)))
+
+	// ID -> 设备 的映射
+	s.allFeederSwitchDTOMap = s.graphFaDataAll.Nodes
+	log.Info("所有馈线拓扑图设备数量", zap.Int("数量", len(s.graphFaDataAll.Nodes)))
 
 	faultAreaInfo, err := utils.GetFaultAreaInfo(ctx, faLoadTransferDTO.FaultId, redisClient)
 	if err != nil {
@@ -296,7 +288,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 
 	// 过滤：在停电设备中 + 类型是 LS/BS 的开关
 	lsAndBsSwitchDTOs := make(map[string]*graphapi.SwitchDTO)
-	for sw := range allSwitchDTOs {
+	for _, sw := range allSwitchNodes {
 		if sw.ID == "" {
 			continue
 		}
@@ -488,48 +480,21 @@ func (s *faLoadTransferService) AdjustBlockNumbers(mapRouteBlock map[int]*dto.Ro
 	return newMapRouteBlock
 }
 
-// getAllSwitchDTOs 获取所有开关设备（合并邻接表+父设备表）
-func getAllSwitchDTOs(g *graphapi.GraphFaData) map[*graphapi.SwitchDTO]struct{} {
-
-	allSwitches := make(map[*graphapi.SwitchDTO]struct{})
-
-	// 1. 从 adjacencyMap 的 key 中加入所有父节点
-	for sw := range g.AdjacencyMap {
-		allSwitches[sw] = struct{}{}
-	}
-
-	// 2. 从 adjacencyMap 的 value（子节点集合）中加入所有子节点
-	for _, childSet := range g.AdjacencyMap {
-		for sw := range childSet {
-			allSwitches[sw] = struct{}{}
-		}
-	}
-
-	// 3. 从 parentMap 的 value 中加入所有父节点（补漏）
-	for _, sw := range g.ParentMap {
-		allSwitches[sw] = struct{}{}
-	}
-
-	return allSwitches
-}
-
 // extractAllDeviceIds 从拓扑图中提取所有设备ID
 func extractAllDeviceIds(graphFaData *graphapi.GraphFaData) map[string]struct{} {
 	deviceIds := make(map[string]struct{})
-
 	// 1. 遍历AdjacencyMap所有key
 	for sw := range graphFaData.AdjacencyMap {
-		if sw != nil && sw.ID != "" {
-			deviceIds[sw.ID] = struct{}{}
+		if sw != "" {
+			deviceIds[sw] = struct{}{}
 		}
 	}
-
 	// 2. 遍历AdjacencyMap所有value子集合
 	for _, childSet := range graphFaData.AdjacencyMap {
 		// map[*SwitchDTO]struct{} range 只取key为子设备
 		for childSw := range childSet {
-			if childSw != nil && childSw.ID != "" {
-				deviceIds[childSw.ID] = struct{}{}
+			if childSw != "" {
+				deviceIds[childSw] = struct{}{}
 			}
 		}
 	}
@@ -845,7 +810,7 @@ func (s *faLoadTransferService) MakeFaultInsulate(ctx context.Context, faLoadTra
 		}
 
 		groupId++
-		switchDTO := findSwitchById(graphFaData, devId)
+		switchDTO := s.graphFaData.Nodes[devId]
 		if switchDTO == nil {
 			log.Warn("设备未找到，跳过", zap.String("devId", devId))
 			continue
@@ -894,7 +859,7 @@ func (s *faLoadTransferService) MakeFaultInsulate(ctx context.Context, faLoadTra
 		}
 
 		groupId++
-		switchDTO := findSwitchById(graphFaData, devId)
+		switchDTO := s.graphFaData.Nodes[devId]
 		if switchDTO == nil {
 			log.Warn("设备未找到，跳过", zap.String("devId", devId))
 			continue
@@ -943,30 +908,6 @@ func (s *faLoadTransferService) MakeFaultInsulate(ctx context.Context, faLoadTra
 	} else {
 		log.Warnf("无需要隔离的设备，操作票为空")
 	}
-}
-
-// 返回 SwitchDTO 对象，未找到返回 nil
-func findSwitchById(graphFaData *graphapi.GraphFaData, devId string) *graphapi.SwitchDTO {
-	// 在 adjacencyMap 中查找
-	for switchDTO := range graphFaData.AdjacencyMap {
-		if devId == switchDTO.ID {
-			return switchDTO
-		}
-	}
-	for children := range graphFaData.AdjacencyMap {
-		if devId == children.ID {
-			return children
-		}
-	}
-
-	// 在 parentMap 中查找
-	for _, switchDTO := range graphFaData.ParentMap {
-		if devId == switchDTO.ID {
-			return switchDTO
-		}
-	}
-
-	return nil
 }
 
 // getBlockNoByDevId 根据设备ID获取所在转供块编号
@@ -1500,8 +1441,8 @@ func (s *faLoadTransferService) RutBlockArl(ctx context.Context, routeAndBlock *
 
 	devParentMap := make(map[string]string)
 	for key, value := range graphFaData.ParentMap {
-		if key != nil && value != nil {
-			devParentMap[key.ID] = value.ID
+		if key != "" && value != "" {
+			devParentMap[key] = value
 		}
 	}
 
@@ -1534,7 +1475,7 @@ func (s *faLoadTransferService) RutBlockArl(ctx context.Context, routeAndBlock *
 func collectBlockDevicesDownstream(
 	startSwitchId string,
 	blockEquipIds map[string]struct{},
-	rawAdj map[*graphapi.SwitchDTO]map[*graphapi.SwitchDTO]struct{},
+	rawAdj map[string]map[string]struct{},
 	switchMap map[string]*graphapi.SwitchDTO) *dto.BlockCollectResult {
 
 	devices := make(map[string]struct{})
@@ -1558,20 +1499,14 @@ func collectBlockDevicesDownstream(
 		isSwitch := isSwitchDevice(current, switchMap)
 		isStart := current == startSwitchId
 
-		currentSwitch := switchMap[current]
-		var children map[*graphapi.SwitchDTO]struct{}
-		if currentSwitch != nil {
-			children = rawAdj[currentSwitch]
-		}
-
+		childIDs, hasChildren := rawAdj[current]
 		hasValidDownstream := false
-		if len(children) > 0 {
-			for child := range children {
-				if child != nil && child.ID != "" {
-					if _, ok := blockEquipIds[child.ID]; ok {
-						hasValidDownstream = true
-						break
-					}
+		if hasChildren {
+			for childID := range childIDs {
+				// 判断下游设备是否在闭锁集合内
+				if _, ok := blockEquipIds[childID]; ok {
+					hasValidDownstream = true
+					break
 				}
 			}
 		}
@@ -1585,18 +1520,12 @@ func collectBlockDevicesDownstream(
 		}
 
 		devices[current] = struct{}{}
-
-		for child := range children {
-			if child == nil {
-				continue
-			}
-			childId := child.ID
-			if childId != "" {
-				_, visitedOk := visited[childId]
-				_, blockOk := blockEquipIds[childId]
-				if !visitedOk && blockOk {
-					bfsQueue = append(bfsQueue, childId)
-				}
+		// 遍历下游ID，符合条件加入队列
+		for childID := range childIDs {
+			_, visitedOk := visited[childID]
+			_, blockOk := blockEquipIds[childID]
+			if !visitedOk && blockOk {
+				bfsQueue = append(bfsQueue, childID)
 			}
 		}
 	}
