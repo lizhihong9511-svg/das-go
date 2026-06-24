@@ -1163,7 +1163,7 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 	for _, equipmentType := range equipmentTypes {
 		equipmentTypeIds = append(equipmentTypeIds, equipmentType.ID)
 	}
-	var iotEquipmentInfoVO *iot_api.IotEquipmentInfoVO
+	iotEquipmentInfoVO := iot_api.IotEquipmentInfoVO{}
 	var iotEquipmentInfos []iot_api.IotEquipmentInfo
 	// 构建查询
 	query := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
@@ -1314,5 +1314,5 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 		iotEquipmentInfos = []iot_api.IotEquipmentInfo{}
 	}
 	iotEquipmentInfoVO.IotEquipmentInfo = iotEquipmentInfos
-	return iotEquipmentInfoVO, nil
+	return &iotEquipmentInfoVO, nil
 }
