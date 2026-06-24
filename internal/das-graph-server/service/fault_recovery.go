@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/pkg/converter"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"strings"
 
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
@@ -27,6 +29,8 @@ type FaultRecoveryService interface {
 	SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx context.Context, graphId string, ids []string) (*api.TopoRelationshipDTO, error)
 	QuerySingleNode(ctx context.Context, id string) (*api.NodeDTO, error)
 	QueryBusbarSectionPathBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.NodeDTO, error)
+
+	QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error)
 }
 
 // faultRecoveryServiceImpl 故障恢复服务实现
@@ -388,4 +392,69 @@ func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchMapBySwitchDTO
 		}
 	}
 	return &result, nil
+}
+
+func (f *faultRecoveryServiceImpl) QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error) {
+	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(feederId)
+	if err != nil {
+		return nil, err
+	}
+	if feeder.MonitorGraph == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "当前馈线没有绑定馈线监视图")
+	}
+	graph, err := f.srv.TopoToolbox().QueryGraphById(ctx, feeder.MonitorGraph, enums.LevelOne)
+	if err != nil {
+		return nil, err
+	}
+	// 找出所有的联络开关
+	linkNodes := make([]*model.GraphNode, 0)
+	for _, node := range graph.GraphNodes {
+		if node.IsLinkedSwitch() {
+			linkNodes = append(linkNodes, node)
+		}
+	}
+	// 找出联络开关量测的连接设备节点
+	var feederIds = make(map[string]struct{}, 0)
+	for _, linkNode := range linkNodes {
+		paths := graph.FindShortestPaths(
+			linkNode.ID,
+			nil,
+			func(*model.GraphNode, []*model.GraphNode) bool {
+				return false
+			},
+			converter.IntPtr(3),
+			converter.IntPtr(-1),
+		)
+		// 联络开关 -> CN节点 -> 设备节点
+		for _, path := range paths {
+			if len(path) != 3 {
+				continue
+			}
+			node := path[2]
+			if node.GetProperty("EquipmentBelongtoFeeder") != "" {
+				feederIds[node.GetProperty("EquipmentBelongtoFeeder")] = struct{}{}
+			} else if node.GetProperty("EquipmentContainer") != "" {
+				feederIds[node.GetProperty("EquipmentContainer")] = struct{}{}
+			}
+		}
+	}
+	var feeders = make([]string, 0)
+	for id := range feederIds {
+		feeders = append(feeders, id)
+	}
+	feederNodes, err := f.srv.TopoToolbox().GetGraphNodeByIds(ctx, feeders)
+	if err != nil {
+		return nil, err
+	}
+	var result = make(map[string]string, 0)
+	for _, feederNode := range feederNodes {
+		if feeder.MonitorGraph == feederNode.GetProperty("mainFeederGraphId") {
+			continue
+		}
+		if feederNode.GetProperty("mainFeederGraphId") == "" {
+			continue
+		}
+		result[feederNode.GetProperty("mainFeederGraphId")] = feederNode.ID
+	}
+	return result, nil
 }

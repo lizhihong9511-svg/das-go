@@ -348,3 +348,16 @@ func (f *FaultRecoveryController) SearchFaultDownstreamLinkSwitchMapBySwitchDTOL
 	}
 	response.WriteDasResponse(ctx, nil, result)
 }
+func (f *FaultRecoveryController) QueryAdjacentFaGraphAndFeederTopology(ctx *gin.Context) {
+	id := ctx.Query("feederId")
+	if id == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "feederId不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.QueryAdjacentFaGraphAndFeederTopology(ctx, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
