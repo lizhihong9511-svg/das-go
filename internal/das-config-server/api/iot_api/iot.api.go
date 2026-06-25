@@ -219,3 +219,36 @@ type IotEquipmentPropertiesVO struct {
 	GroupTag       string `json:"groupTag" form:"groupTag"`             // 组标签
 	RemotePulseTag string `json:"remotePulseTag" form:"remotePulseTag"` // 增强标识
 }
+
+type FeederInstallPlanDTO struct {
+	Index         *int64 `json:"index" form:"index"`
+	Limit         *int64 `json:"limit" form:"limit"`
+	Keyword       string `json:"keyword" form:"keyword"`
+	OrderBy       string `json:"orderBy" form:"orderBy"`
+	Ordering      string `json:"ordering" form:"ordering"`
+	SubRegionMrid string `json:"subRegionMrid" form:"subRegionMrid"`
+}
+
+type UpdateFeederLineInstallationPlanRequest struct {
+	FeederLineMrid string `json:"feederLineMrid" form:"feederLineMrid"`
+	ScuCnt         *int64 `json:"scuCnt" form:"scuCnt"`
+	FtuCnt         *int64 `json:"ftuCnt" form:"ftuCnt"`
+	DtuCnt         *int64 `json:"dtuCnt" form:"dtuCnt"`
+	Qy1683Cnt      *int64 `json:"qy1683Cnt" form:"qy1683Cnt"`
+}
+type FeederInstallPlanPageVO struct {
+	Current int64                  `json:"current" form:"current"`
+	Size    int64                  `json:"size" form:"size"`
+	Total   int64                  `json:"total" form:"total"`
+	Records []*FeederInstallPlanVO `json:"records" form:"records"`
+}
+
+type FeederInstallPlanVO struct {
+	Id             int64  `json:"id" form:"id"`
+	FeederLineMrid string `json:"feederLineMrid" form:"feederLineMrid"`
+	FeederLineName string `json:"feederLineName" form:"feederLineName"`
+	ScuCnt         int64  `json:"scuCnt" form:"scuCnt"`
+	FtuCnt         int64  `json:"ftuCnt" form:"ftuCnt"`
+	DtuCnt         int64  `json:"dtuCnt" form:"dtuCnt"`
+	Qy1683Cnt      int64  `json:"qy1683Cnt" form:"qy1683Cnt"`
+}

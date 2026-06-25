@@ -74,3 +74,9 @@ type ListByBaysDTO struct {
 	Keyword            string `json:"keyword" form:"keyword"`
 	ReturnMaxCount     *int64 `json:"returnMaxCount" form:"returnMaxCount"`
 }
+
+type SpecificPowerTransformer struct {
+	PowerTransformerId   string `json:"powerTransformerId" form:"powerTransformerId"`
+	PowerTransformerName string `json:"powerTransformerName" form:"powerTransformerName"`
+	RadioAreaMrid        string `json:"radioAreaMrid" form:"radioAreaMrid"`
+}

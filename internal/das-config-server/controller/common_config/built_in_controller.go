@@ -32,6 +32,9 @@ func InstallBuiltInRouter(router *gin.Engine) {
 	bay.GET("list", builtInCtrl.BayList)
 	commonConfig := router.Group("/config/common")
 	commonConfig.GET("id", builtInCtrl.Id) //获取雪花id
+	scada := router.Group("/config/scada/base")
+	scada.GET("page", builtInCtrl.ScadaPage)
+
 }
 
 // List godoc
@@ -99,4 +102,18 @@ func (ctrl builtInController) BayList(context *gin.Context) {
 
 func (ctrl builtInController) Id(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, utils.GenerateSnowflakeIDStr())
+}
+
+func (ctrl builtInController) ScadaPage(context *gin.Context) {
+	var scadaPageDTO api.ScadaPageDTO
+	if err := context.ShouldBindQuery(&scadaPageDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, total, err := ctrl.builtInService.ScadaPage(context, scadaPageDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res, response.WithYfkResponsePage(int(*scadaPageDTO.Rows), total))
 }

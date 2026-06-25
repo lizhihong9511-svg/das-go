@@ -66,6 +66,29 @@ func (s *equipmentService) UpdateEquipmentOperationStatus(c *gin.Context, list [
 	return true, nil
 }
 
+func (s *equipmentService) QueryPTFList(c *gin.Context, mrid string) ([]*equipment.SpecificPowerTransformer, error) {
+	var equipmentType *tbaseequipmenttype.TBaseEquipmentType
+	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipmenttype.TBaseEquipmentType{}).Where("alias_name = ?", "PowerTransformer").Find(&equipmentType)
+	if equipmentType == nil || equipmentType.ID == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "设备类型不存在")
+	}
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("equipment_type = ?", equipmentType.ID).Where("feeder_mrid = ?", mrid).Find(&equipmentList)
+	if equipmentList == nil || len(equipmentList) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "设备列表为空")
+	}
+	var specificPowerTransformerList []*equipment.SpecificPowerTransformer
+	for _, equipmentEntity := range equipmentList {
+		specificPowerTransformer := &equipment.SpecificPowerTransformer{
+			PowerTransformerId:   equipmentEntity.Mrid,
+			PowerTransformerName: equipmentEntity.Name,
+			RadioAreaMrid:        *equipmentEntity.RadioAreaMrid,
+		}
+		specificPowerTransformerList = append(specificPowerTransformerList, specificPowerTransformer)
+	}
+	return specificPowerTransformerList, nil
+}
+
 func (s *equipmentService) ListLedgerCaseByEquipmentMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error) {
 	equipmentEntity, _ := s.repo.GetById(c, mrid)
 	var baseEquipmentSmalltypeDto equipment.BaseEquipmentSmalltypeDTO

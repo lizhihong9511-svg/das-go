@@ -230,6 +230,7 @@ type EquipmentService interface {
 	ImportPowerTransformerAssetFile(c *gin.Context, assets []equipment.PowerTransformerAsset) (bool, error)
 	ListLedgerCaseByEquipmentMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error)
 	UpdateEquipmentOperationStatus(c *gin.Context, list []string, status string) (bool, error)
+	QueryPTFList(c *gin.Context, mrid string) ([]*equipment.SpecificPowerTransformer, error)
 }
 
 type QueryEquipmentService interface {
@@ -324,6 +325,10 @@ type IotLedgerService interface {
 	ListPageEquipments(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) (*iot_api.IotTerminalEquipments, error)
 	GetEquipmentProperties(c *gin.Context, id string, controlType string) ([]*iot_api.IotEquipmentPropertiesVO, error)
 	GetSubregionTreeForZD(c *gin.Context, mrid string) (*subregion.BaseDataTreeNode, error)
+	GetEdgeEquipmentDetail(c *gin.Context, mrid string) (*iot_api.IotEquipmentVO, error)
+	ListFeederInstallPlansPage(c *gin.Context, dto iot_api.FeederInstallPlanDTO) (*iot_api.FeederInstallPlanPageVO, error)
+	SyncPlansByFeederTable(c *gin.Context) (string, error)
+	UpdateFeederLineInstallationPlan(c *gin.Context, request iot_api.UpdateFeederLineInstallationPlanRequest) (string, error)
 }
 
 type MicrogridConfigService interface {
@@ -646,6 +651,7 @@ type BuiltInService interface {
 	ListPointInfoByDevices(c *gin.Context, data api.ObjectDataDTO) ([]*api.DeviceObject, error)
 	BayList(c *gin.Context, stationMrid string, voltageLevelMrid string, name string) ([]*tbasebay.TBaseBay, error)
 	SetTypeList(c *gin.Context) ([]*tscadasettype.TScadaSetType, error)
+	ScadaPage(c *gin.Context, dto api.ScadaPageDTO) (interface{}, int, error)
 }
 
 // MapInfoService 地图信息配置服务接口

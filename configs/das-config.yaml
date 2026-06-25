@@ -191,3 +191,7 @@ client:
     http:
       base-path: ${DAS_GRAPH_SERVER:http://localhost:10800}
     range-years: 3              # 维护未来3年的表(提前建好)
+
+microgrid:
+  blackStart:
+    time: 5     #微网黑启动故障自愈超时时间

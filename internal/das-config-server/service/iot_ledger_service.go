@@ -24,6 +24,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
@@ -59,6 +60,203 @@ const (
 	// 和 Java 一致的密钥
 	sm4Key = "XDbbB4YkSq8G472Q"
 )
+
+func (i iotLedgerService) UpdateFeederLineInstallationPlan(c *gin.Context, request iot_api.UpdateFeederLineInstallationPlanRequest) (string, error) {
+	if request.FeederLineMrid == "" {
+		return "馈线mrid不能为空", nil
+	}
+	current := time.Now().UnixMilli()
+	tempBy := "终端调试模块"
+	// 记录存在，更新指定字段
+	updateFields := make(map[string]interface{})
+
+	if request.ScuCnt != nil {
+		updateFields["scu_cnt"] = *request.ScuCnt
+	}
+	if request.FtuCnt != nil {
+		updateFields["ftu_cnt"] = *request.FtuCnt
+	}
+	if request.DtuCnt != nil {
+		updateFields["dtu_cnt"] = *request.DtuCnt
+	}
+	if request.Qy1683Cnt != nil {
+		updateFields["qy1683_cnt"] = *request.Qy1683Cnt
+	}
+
+	updateFields["updated_at"] = current
+	updateFields["updated_by"] = tempBy
+
+	result := i.srv.Store().GetGORMDB().Model(&tbasefeederlineinstallationplan.TBaseFeederLineInstallationPlan{}).
+		Select("scu_cnt", "ftu_cnt", "dtu_cnt", "qy1683_cnt", "updated_at", "updated_by").
+		Where("feeder_line_mrid = ?", request.FeederLineMrid).
+		Updates(updateFields)
+
+	if result.Error != nil {
+		return "更新记录失败", result.Error
+	}
+	return "更新成功", nil
+}
+
+func (i iotLedgerService) SyncPlansByFeederTable(c *gin.Context) (string, error) {
+	var allFeederPlans []*tbasefeederlineinstallationplan.TBaseFeederLineInstallationPlan
+	i.srv.Store().GetGORMDB().WithContext(c).Model(&tbasefeederlineinstallationplan.TBaseFeederLineInstallationPlan{}).Find(&allFeederPlans)
+	var notExistPlanFeederLineMrids []*tbasefeeder.TBaseFeeder
+	var feederMrids []string
+	if len(allFeederPlans) == 0 {
+		i.srv.Store().GetGORMDB().Model(&tbasefeeder.TBaseFeeder{}).Find(&notExistPlanFeederLineMrids)
+	} else {
+		for _, plan := range allFeederPlans {
+			feederMrids = append(feederMrids, *plan.FeederLineMrid)
+		}
+		i.srv.Store().GetGORMDB().Model(&tbasefeeder.TBaseFeeder{}).Where("mrid NOT IN ?", feederMrids).Find(&notExistPlanFeederLineMrids)
+	}
+	current := time.Now().UnixMilli()
+	var plan []*tbasefeederlineinstallationplan.TBaseFeederLineInstallationPlan
+	var tempInt64 int64 = 0
+	tempBy := "终端调试模块"
+	for _, feeder := range notExistPlanFeederLineMrids {
+		plan = append(plan, &tbasefeederlineinstallationplan.TBaseFeederLineInstallationPlan{
+			ID:             utils.GenerateSnowflakeID(),
+			FeederLineMrid: &feeder.Mrid,
+			ScuCnt:         &tempInt64,
+			DtuCnt:         &tempInt64,
+			FtuCnt:         &tempInt64,
+			Qy1683Cnt:      &tempInt64,
+			CreatedAt:      &current,
+			CreatedBy:      &tempBy,
+			UpdatedAt:      &current,
+			UpdatedBy:      &tempBy,
+		})
+	}
+	if len(plan) > 0 {
+		i.srv.Store().GetGORMDB().WithContext(c).Model(&tbasefeederlineinstallationplan.TBaseFeederLineInstallationPlan{}).Create(&plan)
+	}
+	return "同步成功", nil
+}
+
+func (i iotLedgerService) ListFeederInstallPlansPage(c *gin.Context, dto iot_api.FeederInstallPlanDTO) (*iot_api.FeederInstallPlanPageVO, error) {
+	var feeders []*tbasefeeder.TBaseFeeder
+	query := i.srv.Store().GetGORMDB().WithContext(c).Model(&tbasefeeder.TBaseFeeder{})
+	if dto.SubRegionMrid != "" {
+		query = query.Where("subregion_mrid = ?", dto.SubRegionMrid)
+	}
+	if dto.Keyword != "" {
+		query = query.Where("name LIKE ?", "%"+dto.Keyword+"%")
+	}
+	if dto.Ordering == "ASCENDING" {
+		query = query.Order("mrid ASC")
+	} else {
+		query = query.Order("mrid DESC")
+	}
+	var count int64
+	query.Count(&count)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	pageConf := gormutil.GetLimitAndOffset(dto.Index, dto.Limit)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("mrid desc").
+		Find(&feeders).Error; err != nil {
+		return nil, fmt.Errorf("查询数据失败: %w", err)
+	}
+	if len(feeders) == 0 {
+		return &iot_api.FeederInstallPlanPageVO{}, nil
+	}
+	var voList []*iot_api.FeederInstallPlanVO
+	var feederMrids []string
+	for _, feeder := range feeders {
+		feederMrids = append(feederMrids, feeder.Mrid)
+		voList = append(voList, &iot_api.FeederInstallPlanVO{
+			FeederLineMrid: feeder.Mrid,
+			FeederLineName: feeder.Name,
+		})
+	}
+	var feederLineInstallationPlanList []*tbasefeederlineinstallationplan.TBaseFeederLineInstallationPlan
+	i.srv.Store().GetGORMDB().Model(&tbasefeederlineinstallationplan.TBaseFeederLineInstallationPlan{}).Where("feeder_line_mrid IN ?", feederMrids).Find(&feederLineInstallationPlanList)
+	if len(feederLineInstallationPlanList) == 0 {
+		return &iot_api.FeederInstallPlanPageVO{
+			Current: *dto.Index,
+			Records: voList,
+			Size:    *dto.Limit,
+			Total:   total,
+		}, nil
+	}
+	feederLineInstallationPlanMap := make(map[string]*tbasefeederlineinstallationplan.TBaseFeederLineInstallationPlan)
+	for _, plan := range feederLineInstallationPlanList {
+		feederLineInstallationPlanMap[*plan.FeederLineMrid] = plan
+	}
+	for _, vo := range voList {
+		if plan, exists := feederLineInstallationPlanMap[vo.FeederLineMrid]; exists {
+			vo.Id = plan.ID
+			vo.ScuCnt = *plan.ScuCnt
+			vo.DtuCnt = *plan.DtuCnt
+			vo.FtuCnt = *plan.FtuCnt
+			vo.Qy1683Cnt = *plan.Qy1683Cnt
+		}
+	}
+	return &iot_api.FeederInstallPlanPageVO{
+		Current: *dto.Index,
+		Records: voList,
+		Size:    *dto.Limit,
+		Total:   total,
+	}, nil
+}
+
+func (i iotLedgerService) GetEdgeEquipmentDetail(c *gin.Context, mrid string) (*iot_api.IotEquipmentVO, error) {
+	var iotEquipmentVO *iot_api.IotEquipmentVO
+	// 构建查询
+	query := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
+		Select(`
+			equipment.mrid, equipment.name, equipment.region_mrid, equipment.subregion_mrid, equipment.feeder_mrid, 
+			equipment.alias_name, equipment.description, equipment.path_name, equipment.path_alias_name, equipment.equipment_type, 
+			equipment.aggregate, equipment.normally_service_flag, equipment."model", equipment.manufacturer, equipment.madein, 
+			equipment.production_num, equipment.production_date, equipment.phyasset_id, equipment.position_x, equipment.position_y, 
+			equipment.station_mrid, equipment.voltage_level_mrid, equipment.bay_mrid, equipment.cabinet_mrid, 
+			equipment.profession_type, equipment.fw_check_flag, equipment.prefix, equipment.parent_mrid, equipment.system_type, 
+			equipment.fw_mrid, equipment.area_mrid, equipment.equipment_smalltype, equipment.power_area_mrid, 
+			equipment.power_grid_mrid, equipment.power_grid_unit_mrid, equipment.radio_area_mrid, equipment.electricity_user_mrid, 
+			equipment.voltage_base_mrid, equipment.rtu_mrid, equipment.operation_status, equipment.convergence_model, 
+			equipment.operation_time, equipment.down_time, equipment.object_case_flag, equipment.ledger_case_flag, 
+			equipment.master, equipment.ip, equipment.mainboard_manufacturer, equipment.manage_unit, equipment.chip_serial_num, 
+			equipment.sn_id, equipment.active, equipment.esn, equipment.created_at, equipment.updated_at, equipment.debug_state, 
+			equipment.parent_node, equipment.superior_unit_equip_id, equipment.main_transformer_id, equipment.asset_id, 
+			equipment_parent.name as parent_name,
+			et.name as equipment_type_description,
+			station."name" AS station_name,
+			feeder."name" AS feeder_name,
+			base_radio_area."name" AS radio_area_name,
+			est.alias_name as equipment_small_type_alias_name,
+			est.name as equipment_small_type_description
+		`).
+		Joins("LEFT JOIN t_base_equipment AS equipment_parent ON equipment.parent_mrid = equipment_parent.mrid").
+		Joins("LEFT JOIN t_base_equipment_type et ON equipment.equipment_type = et.id").
+		Joins("LEFT JOIN t_base_equipment_smalltype est ON equipment.equipment_smalltype = est.id").
+		Joins("LEFT JOIN t_base_station AS station ON equipment.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_feeder AS feeder ON equipment.feeder_mrid = feeder.mrid").
+		Joins("LEFT JOIN t_base_radio_area AS base_radio_area ON equipment.radio_area_mrid = base_radio_area.mrid").
+		Where("equipment.mrid = ?", mrid)
+	err := query.Find(&iotEquipmentVO).Error
+	if err != nil {
+		return nil, err
+	}
+	if iotEquipmentVO == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "设备不存在")
+	}
+	var keys []string
+	keys = append(keys, iot_device+iotEquipmentVO.Mrid)
+	tempFlag := true
+	valueMap, _ := utils.PipGetData2Map(c, i.redisCli.Client, keys)
+	if status, exists := valueMap[iot_device+iotEquipmentVO.Mrid]; exists {
+		if status == "1" {
+			iotEquipmentVO.Active = &tempFlag
+		}
+	}
+	return iotEquipmentVO, nil
+}
 
 func (i iotLedgerService) GetSubregionTreeForZD(c *gin.Context, mrid string) (*subregion.BaseDataTreeNode, error) {
 	res, _ := i.srv.SubregionService().GetSubregionTreeForZD(c, mrid)
