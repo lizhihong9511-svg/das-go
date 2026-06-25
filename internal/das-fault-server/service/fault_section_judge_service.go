@@ -173,8 +173,8 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	adjacencyMap := graphFaData.AdjacencyMap
 	deviceStatusMap1 := make(map[string]bool)
 	for switchDTO := range adjacencyMap {
-		if switchDTO != nil {
-			deviceStatusMap1[switchDTO.ID] = switchDTO.IsOpen
+		if switchDTO != "" {
+			deviceStatusMap1[switchDTO] = graphFaData.Nodes[switchDTO].IsOpen
 		}
 	}
 	// 获取跳闸开关分合闸状态

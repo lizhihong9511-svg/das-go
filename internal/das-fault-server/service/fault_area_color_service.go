@@ -135,14 +135,15 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 		log.Error("GraphFaData为空", zap.String("feederId", feederId))
 		return nil, errors.WithCode(code.ErrBusinessCode, "GraphFaData为空")
 	}
+	parentMap := graphFaData.ParentMap
+	adjacencyMap := graphFaData.AdjacencyMap
+	nodeMap := graphFaData.Nodes
 
 	// ========== colorType == 2: 故障上游 ==========
 	if colorType == 2 {
-		parentMap := graphFaData.ParentMap
-
 		faultUpstreamEquipments := make([]*graphapi.SwitchDTO, 0, len(firstDevSet))
 		for _, switchDTO := range firstDevSet {
-			upstreamEquipments := utils.FindUpstreamEquipments(parentMap, switchDTO)
+			upstreamEquipments := utils.FindUpstreamEquipments(parentMap, nodeMap, switchDTO)
 			if upstreamEquipments == nil {
 				log.Error("上游设备遍历异常", zap.String("switchId", switchDTO.ID))
 				return nil, errors.WithCode(code.ErrBusinessCode, "上游设备遍历异常：%v", err)
@@ -160,8 +161,6 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 
 	// ========== colorType == 3: 故障下游 ==========
 	if colorType == 3 {
-		adjacencyMap := graphFaData.AdjacencyMap
-
 		tailDevSet := make(map[string]*graphapi.SwitchDTO)
 		for _, sw := range criticalDevSet {
 			if !utils.ContainsByFunc(firstDevSet, func(item *graphapi.SwitchDTO) bool {
@@ -180,7 +179,7 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 		// 遍历 tailDevSet，汇总下游设备（map 去重）
 		faultDownstreamEquipments := make([]*graphapi.SwitchDTO, 0, len(tailDevSet))
 		for _, switchDTO := range tailDevSet {
-			downstreamEquipments := utils.FindDownstreamEquipments(adjacencyMap, switchDTO)
+			downstreamEquipments := utils.FindDownstreamEquipments(adjacencyMap, nodeMap, switchDTO)
 			if downstreamEquipments == nil {
 				log.Error("下游设备遍历异常", zap.String("switchDTO.ID", switchDTO.ID))
 				return nil, errors.WithCode(code.ErrBusinessCode, "下游设备遍历异常：%v", err)

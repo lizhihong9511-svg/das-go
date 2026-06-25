@@ -173,7 +173,7 @@ func (t *TopoTransferBlockAndRoute) conchk(devId string) bool {
 
 	// 排除设备（故障边界），记录隔离开关
 	if _, ok := t.RemoveEquipIds[devId]; ok {
-		switchDTO := t.findSwitchById(devId)
+		switchDTO := t.GraphFaData.Nodes[devId]
 		if switchDTO != nil {
 			devType := switchDTO.Type
 			if devType == constant.EQUIPMENT_BK || devType == constant.EQUIPMENT_SW {
@@ -243,7 +243,7 @@ func (t *TopoTransferBlockAndRoute) dfsSearch(devId string, level int) {
 // getNeighbors 获取设备邻居（根据搜索方向）
 func (t *TopoTransferBlockAndRoute) getNeighbors(devId string) []string {
 	neighbors := make([]string, 0)
-	currentSwitch := t.findSwitchById(devId)
+	currentSwitch := t.GraphFaData.Nodes[devId]
 	if currentSwitch == nil {
 		return neighbors
 	}
@@ -253,33 +253,33 @@ func (t *TopoTransferBlockAndRoute) getNeighbors(devId string) []string {
 
 	// 负荷侧方向
 	if t.SearchDirection == 2 || t.SearchDirection == 3 {
-		children := adjacencyMap[currentSwitch]
+		children := adjacencyMap[currentSwitch.ID]
 		for child := range children {
-			neighbors = append(neighbors, child.ID)
+			neighbors = append(neighbors, child)
 		}
 	}
 
 	// 电源侧方向
 	if t.SearchDirection == 1 || t.SearchDirection == 3 {
-		parent := parentMap[currentSwitch]
-		if parent != nil {
+		parent := parentMap[currentSwitch.ID]
+		if parent != "" {
 			// 父节点未访问：添加父节点+兄弟节点
-			if _, visited := t.VisitedDevs[parent.ID]; !visited {
-				neighbors = append(neighbors, parent.ID)
+			if _, visited := t.VisitedDevs[parent]; !visited {
+				neighbors = append(neighbors, parent)
 				parentChildren := adjacencyMap[parent]
 				for sibling := range parentChildren {
-					if sibling.ID != devId {
-						neighbors = append(neighbors, sibling.ID)
+					if sibling != devId {
+						neighbors = append(neighbors, sibling)
 					}
 				}
 				return neighbors
 			}
 
 			// 父节点已访问：只添加子节点
-			if _, visited := t.VisitedDevs[parent.ID]; visited {
-				children := adjacencyMap[currentSwitch]
+			if _, visited := t.VisitedDevs[parent]; visited {
+				children := adjacencyMap[currentSwitch.ID]
 				for child := range children {
-					neighbors = append(neighbors, child.ID)
+					neighbors = append(neighbors, child)
 				}
 			}
 		}
@@ -288,33 +288,10 @@ func (t *TopoTransferBlockAndRoute) getNeighbors(devId string) []string {
 	return neighbors
 }
 
-// findSwitchById 根据ID查找开关DTO
-func (t *TopoTransferBlockAndRoute) findSwitchById(devId string) *graphapi.SwitchDTO {
-	adjacencyMap := t.GraphFaData.AdjacencyMap
-
-	// 查找key
-	for sw := range adjacencyMap {
-		if sw.ID == devId {
-			return sw
-		}
-	}
-
-	// 查找value
-	for _, children := range adjacencyMap {
-		for sw := range children {
-			if sw.ID == devId {
-				return sw
-			}
-		}
-	}
-
-	return nil
-}
-
 // getConnectSwitchStatus 获取设备联络开关状态
 // return: 0=非联络，1=单侧联络
 func (t *TopoTransferBlockAndRoute) getConnectSwitchStatus(devId, graphId string) int {
-	switchDTO := t.findSwitchById(devId)
+	switchDTO := t.GraphFaData.Nodes[devId]
 	if switchDTO == nil {
 		return 0
 	}
@@ -366,7 +343,7 @@ func (t *TopoTransferBlockAndRoute) getConnectSwitchStatus(devId, graphId string
 // getOnOffStatus 获取设备合分状态
 // return: 0=分位，1=合位
 func (t *TopoTransferBlockAndRoute) getOnOffStatus(devId string) int {
-	switchDTO := t.findSwitchById(devId)
+	switchDTO := t.GraphFaData.Nodes[devId]
 	if switchDTO == nil {
 		return 0
 	}

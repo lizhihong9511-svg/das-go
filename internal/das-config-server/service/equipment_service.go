@@ -1119,6 +1119,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 	nameIndex := make(map[string]int)
 	// 3. 判断是否重名不重mrid
 	mridName := make(map[string]string)
+	errMsg := make([]string, 0)
 	baseFeederListAdd := make([]tbasefeeder.TBaseFeeder, 0)
 	stationListAdd := make([]tbasestation.TBaseStation, 0)
 	baseRadioAreaListAdd := make([]tbaseradioarea.TBaseRadioArea, 0)
@@ -1353,7 +1354,8 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 						nameIndex[id]++
 					}
 				} else {
-					log.Error(fmt.Sprintf("设备名称重复，mrid:%s, name:%s,已存在的设备为：%s", id, name, mridName[id]))
+					errMsg = append(errMsg, id)
+					log.Error(fmt.Sprintf("设备mrid重复，mrid:%s, name:%s,已存在的设备为：%s", id, name, mridName[id]))
 					continue
 				}
 				equipmentListAdd = append(equipmentListAdd, equipment)
@@ -1555,7 +1557,8 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 							nameIndex[id]++
 						}
 					} else {
-						log.Error(fmt.Sprintf("设备名称重复，mrid:%s, name:%s,已存在的设备为：%s", id, name, mridName[id]))
+						errMsg = append(errMsg, id)
+						log.Error(fmt.Sprintf("设备mrid重复，mrid:%s, name:%s,已存在的设备为：%s", id, name, mridName[id]))
 						continue
 					}
 					equipmentListAdd = append(equipmentListAdd, equipment)
@@ -1756,6 +1759,9 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 		// 新增用户
 	}
 	// 现在cim导入不生成点表
+	if len(errMsg) > 0 {
+		return true, errors.WithCode(code.ErrBusinessCode, strings.Join(errMsg, ","))
+	}
 	return true, nil
 }
 

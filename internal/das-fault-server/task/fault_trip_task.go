@@ -165,31 +165,32 @@ func (t *TripTask) Run() {
 		return
 	}
 
+	nodes := topoFaData.Nodes
 	adjacencyMap := topoFaData.AdjacencyMap
 	parentMap := topoFaData.ParentMap
 
 	// 5. 保存故障前状态到 Redis
 	faultBeforeState := make(map[string]string)
 	for dev := range adjacencyMap {
-		if dev == nil {
+		if dev == "" {
 			continue
 		}
 		// 获取设备类型
-		strDevType := dev.Type
+		strDevType := nodes[dev].Type
 		// 只保留 母线(BK) / 开关(SW) 类型设备
 		if strDevType != constant.EQUIPMENT_BK && strDevType != constant.EQUIPMENT_SW {
 			continue
 		}
 		// 默认合闸 1，分闸 0
 		onOff := 1
-		if dev.IsOpen {
+		if nodes[dev].IsOpen {
 			onOff = 0
 		}
 		// 跳闸设备强制设置为 1（跳闸状态）
-		if dev.ID == equipmentMrid {
-			faultBeforeState[dev.ID] = "1"
+		if nodes[dev].ID == equipmentMrid {
+			faultBeforeState[nodes[dev].ID] = "1"
 		} else {
-			faultBeforeState[dev.ID] = strconv.Itoa(onOff)
+			faultBeforeState[nodes[dev].ID] = strconv.Itoa(onOff)
 		}
 	}
 
@@ -300,14 +301,14 @@ func (t *TripTask) Run() {
 			log.Info("ProTripMrid信息start:getIsFaultNoProJudge", zap.String("faultId", strFaultRecordId))
 			var startSwitch *graphapi.SwitchDTO
 			for s := range adjacencyMap {
-				if equipmentMrid == s.ID {
-					startSwitch = s
+				if equipmentMrid == s {
+					startSwitch = nodes[s]
 					break
 				}
 			}
 			if startSwitch != nil {
 				log.Info("startSwitch信息", zap.String("id", startSwitch.ID), zap.String("name", startSwitch.Name))
-				signalCounts := countProtectionSignalTypes(t.ctx, startSwitch, adjacencyMap, tripTime, protectTripTime)
+				signalCounts := countProtectionSignalTypes(t.ctx, startSwitch, adjacencyMap, nodes, tripTime, protectTripTime)
 				totalSignalCount := 0
 				for _, count := range signalCounts {
 					totalSignalCount += count
@@ -455,24 +456,26 @@ func (t *TripTask) Run() {
 }
 
 func countProtectionSignalTypes(ctx context.Context, startSwitch *graphapi.SwitchDTO,
-	adjacencyMap map[*graphapi.SwitchDTO]map[*graphapi.SwitchDTO]struct{},
+	adjacencyMap map[string]map[string]struct{},
+	nodes map[string]*graphapi.SwitchDTO,
 	triptime int64,
 	protectTripTime int) map[string]int {
 
 	typeCountMap := make(map[string]int)
-	visited := make(map[*graphapi.SwitchDTO]struct{})
-	countProtectionSignalTypesRecursive(ctx, startSwitch, adjacencyMap, triptime, protectTripTime, typeCountMap, visited)
+	visited := make(map[string]struct{})
+	countProtectionSignalTypesRecursive(ctx, startSwitch, adjacencyMap, nodes, triptime, protectTripTime, typeCountMap, visited)
 	return typeCountMap
 }
 
 func countProtectionSignalTypesRecursive(ctx context.Context, current *graphapi.SwitchDTO,
-	adjacencyMap map[*graphapi.SwitchDTO]map[*graphapi.SwitchDTO]struct{},
+	adjacencyMap map[string]map[string]struct{},
+	nodes map[string]*graphapi.SwitchDTO,
 	tripTime int64,
 	protectTripTime int,
 	typeCountMap map[string]int,
-	visited map[*graphapi.SwitchDTO]struct{}) {
+	visited map[string]struct{}) {
 
-	downstreamSwitches, ok := adjacencyMap[current]
+	downstreamSwitches, ok := adjacencyMap[current.ID]
 	if !ok || len(downstreamSwitches) == 0 {
 		return
 	}
@@ -488,8 +491,8 @@ func countProtectionSignalTypesRecursive(ctx context.Context, current *graphapi.
 		}
 		visited[downstreamSwitch] = struct{}{}
 
-		devType := downstreamSwitch.Type
-		log.Info("下游设备类型", zap.String("type", devType), zap.String("id", downstreamSwitch.ID))
+		devType := nodes[downstreamSwitch].Type
+		log.Info("下游设备类型", zap.String("type", devType), zap.String("id", downstreamSwitch))
 
 		redisClient, err := utils.RedisDB("DB1")
 		if err != nil {
@@ -498,10 +501,10 @@ func countProtectionSignalTypesRecursive(ctx context.Context, current *graphapi.
 		}
 
 		if devType == constant.EQUIPMENT_BK || devType == constant.EQUIPMENT_SW {
-			proTripMrid, err := utils.GetFaProTripMrid(ctx, tripTime, downstreamSwitch.ID, protectTripTime, redisClient)
+			proTripMrid, err := utils.GetFaProTripMrid(ctx, tripTime, downstreamSwitch, protectTripTime, redisClient)
 			if err != nil {
 				log.Error("获取保护跳闸信息失败",
-					zap.String("deviceId", downstreamSwitch.ID),
+					zap.String("deviceId", downstreamSwitch),
 					zap.Error(err))
 			} else if proTripMrid != "" {
 				proTripMridInt, err := strconv.Atoi(proTripMrid)
@@ -516,6 +519,6 @@ func countProtectionSignalTypesRecursive(ctx context.Context, current *graphapi.
 			}
 		}
 
-		countProtectionSignalTypesRecursive(ctx, downstreamSwitch, adjacencyMap, tripTime, protectTripTime, typeCountMap, visited)
+		countProtectionSignalTypesRecursive(ctx, nodes[downstreamSwitch], adjacencyMap, nodes, tripTime, protectTripTime, typeCountMap, visited)
 	}
 }

@@ -204,7 +204,7 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 					singleFaultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
 					if singleFaultRecordTable != nil {
 						feederId := singleFaultRecordTable.FeederID
-						feederTopology, err := dasGraphClient.TopoAnalysisService().QueryAdjacentFaGraphAndFeederTopology(feederId, constant.REAL_TIME_STATE)
+						feederTopology, err := dasGraphClient.TopoAnalysisService().QueryAdjacentFaGraphAndFeederTopology(feederId)
 						if err != nil {
 							log.Error("查询馈线拓扑信息失败", zap.String("feederId", feederId), zap.Error(err))
 							return

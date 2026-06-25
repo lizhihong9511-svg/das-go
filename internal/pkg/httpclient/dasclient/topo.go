@@ -236,12 +236,6 @@ func (c *dasGraphClient) QuerySingleNode(graphId string, propertyMap map[string]
 	return data, nil
 }
 
-func (c *dasGraphClient) QuerySwitchesByIds(ids []string) ([]*api.SwitchDTO, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: GraphOperationService.querySwitchesByIds(ids)
-	return nil, errors.New("TODO: QuerySwitchesByIds 需要实现对应的 HTTP 调用")
-}
-
 func (c *dasGraphClient) SearchFaultAreaSwitchBySwitchId(graphId, switchId string) ([]*api.SwitchDTO, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
@@ -424,10 +418,21 @@ func (c *dasGraphClient) QueryFeederByOutputSwitchId(outputSwitchId string) (*ap
 	return data, nil
 
 }
-func (c *dasGraphClient) QueryAdjacentFaGraphAndFeederTopology(feederId, status string) (map[string]string, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.queryAdjacentFaGraphAndFeederTopology(graphId, switchId,status)
-	return nil, errors.New("TODO: QueryAdjacentFaGraphAndFeederTopology 需要实现对应的 HTTP 调用")
+func (c *dasGraphClient) QueryAdjacentFaGraphAndFeederTopology(feederId string) (map[string]string, error) {
+	params := url.Values{}
+	params.Set("feederId", feederId)
+	fullURL := fmt.Sprintf("%s/fault/queryAdjacentFaGraphAndFeederTopology?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[map[string]string](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
 func (c *dasGraphClient) QueryNodeMapByIds(ids []string) (map[string]*api.NodeDTO, error) {

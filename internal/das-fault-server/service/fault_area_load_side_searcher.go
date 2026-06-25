@@ -188,7 +188,7 @@ func (s *FaultAreaLoadSideSearcher) ExecuteSearch2() {
 
 // dfsSearch2 简化版深度优先搜索
 func (s *FaultAreaLoadSideSearcher) dfsSearch2(devID string, level int, pathResult *SearchPathResult) bool {
-	sw := s.findSwitchByID(devID)
+	sw := s.graphFaData.Nodes[devID]
 	if sw == nil {
 		return false
 	}
@@ -220,7 +220,7 @@ func (s *FaultAreaLoadSideSearcher) dfsSearch2(devID string, level int, pathResu
 
 // dfsSearch 完整逻辑深度优先搜索
 func (s *FaultAreaLoadSideSearcher) dfsSearch(devID string, level int, pathResult *SearchPathResult) bool {
-	sw := s.findSwitchByID(devID)
+	sw := s.graphFaData.Nodes[devID]
 	if sw == nil {
 		return false
 	}
@@ -284,7 +284,7 @@ func (s *FaultAreaLoadSideSearcher) checkStopCondition(devID string) *StopReason
 	}
 
 	// 3. 设备不存在
-	sw := s.findSwitchByID(devID)
+	sw := s.graphFaData.Nodes[devID]
 	if sw == nil {
 		return &StopReason{
 			Type:   StopTypeDeviceNotFound,
@@ -332,39 +332,20 @@ func (s *FaultAreaLoadSideSearcher) checkStopCondition(devID string) *StopReason
 // getLoadSideNeighbors 获取负荷侧邻居节点
 func (s *FaultAreaLoadSideSearcher) getLoadSideNeighbors(devID string) map[string]struct{} {
 	result := make(map[string]struct{})
-	current := s.findSwitchByID(devID)
+	current := s.graphFaData.Nodes[devID]
 	if current == nil {
 		return result
 	}
 
-	children, ok := s.graphFaData.AdjacencyMap[current]
+	children, ok := s.graphFaData.AdjacencyMap[devID]
 	if !ok {
 		return result
 	}
 
 	for child := range children {
-		result[child.ID] = struct{}{}
+		result[child] = struct{}{}
 	}
 	return result
-}
-
-// findSwitchByID 根据ID查找开关
-func (s *FaultAreaLoadSideSearcher) findSwitchByID(devID string) *graphapi.SwitchDTO {
-	// 查找key
-	for sw := range s.graphFaData.AdjacencyMap {
-		if sw.ID == devID {
-			return sw
-		}
-	}
-	// 查找value
-	for _, swList := range s.graphFaData.AdjacencyMap {
-		for sw := range swList {
-			if sw.ID == devID {
-				return sw
-			}
-		}
-	}
-	return nil
 }
 
 // GetSearchPath 获取指定开关的搜索路径
