@@ -1,6 +1,8 @@
 package controller
 
 import (
+	// 为了生成swagger文档，因为有结构体重复定义，这里需要显示导入
+	_ "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -23,7 +25,10 @@ func InstallFaultRecoveryRouter(router *gin.Engine) {
 		faultRecoveryGroup.GET("/querySwitchByGraphId", faultRecoveryCtrl.QuerySwitchByGraphId)
 		faultRecoveryGroup.GET("/searchFaultUpstreamOpenSwitchById", faultRecoveryCtrl.SearchFaultUpstreamOpenSwitchById)
 		faultRecoveryGroup.GET("/searchFaultAreaSwitchBySwitchId", faultRecoveryCtrl.SearchFaultAreaSwitchBySwitchId)
-
+		faultRecoveryGroup.GET("/queryAdjacentFaGraphAndFeederTopology", faultRecoveryCtrl.QueryAdjacentFaGraphAndFeederTopology)
+		faultRecoveryGroup.GET("/queryOneFeedRelatedBySwitchId", faultRecoveryCtrl.QueryOneFeedRelatedBySwitchId)
+		faultRecoveryGroup.GET("/queryAllFeedRelatedBySwitchId", faultRecoveryCtrl.QueryAllFeedRelatedBySwitchId)
+		faultRecoveryGroup.GET("/getDeviceElectricSides", faultRecoveryCtrl.GetDeviceElectricSides)
 		faultRecoveryGroup.POST("/queryNodeByIds", faultRecoveryCtrl.QueryNodeByIds)
 		faultRecoveryGroup.POST("/searchFaultDownstreamLinkSwitchMapBySwitchDTOList", faultRecoveryCtrl.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList)
 	}
@@ -152,7 +157,7 @@ func (f *FaultRecoveryController) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx *
 // @Accept json
 // @Produce json
 // @Param id query string true "节点ID"
-// @Success 200 {object} response.DasResponse{data=*api.NodeDTO} "成功"
+// @Success 200 {object} response.DasResponse{data=api.NodeDTO} "成功"
 // @Failure 400 {object} response.DasResponse "请求参数错误"
 // @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /faultRecovery/querySingleNode [get]
@@ -177,7 +182,7 @@ func (f *FaultRecoveryController) QuerySingleNode(ctx *gin.Context) {
 // @Accept json
 // @Produce json
 // @Param switchId query string true "开关ID"
-// @Success 200 {object} response.DasResponse{data=[][]*api.NodeDTO} "成功"
+// @Success 200 {object} response.DasResponse{data=[][]api.NodeDTO} "成功"
 // @Failure 400 {object} response.DasResponse "请求参数错误"
 // @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /faultRecovery/queryBusbarSectionPathBySwitchId [get]
@@ -198,7 +203,7 @@ func (f *FaultRecoveryController) QueryBusbarSectionPathBySwitchId(ctx *gin.Cont
 // @Tags 故障恢复
 // @Accept json
 // @Produce json
-// @Param request body struct{Ids []string} true "节点ID列表"
+// @Param ids body []string true "节点ID列表"
 // @Success 200 {object} response.DasResponse{data=[]api.NodeDTO} "成功"
 // @Failure 400 {object} response.DasResponse "请求参数错误"
 // @Failure 500 {object} response.DasResponse "内部服务器错误"
@@ -327,7 +332,8 @@ func (f *FaultRecoveryController) SearchFaultAreaSwitchBySwitchId(ctx *gin.Conte
 // @Tags 故障恢复
 // @Accept json
 // @Produce json
-// @Param request body struct{Ids []string,GraphId string} true "开关ID列表和图ID"
+// @Param ids body []string true "开关ID列表"
+// @Param graphId body string true "图ID"
 // @Success 200 {object} response.DasResponse{data=api.TopoRelationshipDTO} "成功"
 // @Failure 400 {object} response.DasResponse "请求参数错误"
 // @Failure 500 {object} response.DasResponse "内部服务器错误"
@@ -348,6 +354,18 @@ func (f *FaultRecoveryController) SearchFaultDownstreamLinkSwitchMapBySwitchDTOL
 	}
 	response.WriteDasResponse(ctx, nil, result)
 }
+
+// QueryAdjacentFaGraphAndFeederTopology 查询相邻馈线图和馈线拓扑
+// @Summary 查询相邻馈线图和馈线拓扑
+// @Description 查询与指定馈线相邻的馈线图和馈线拓扑关系
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param feederId query string true "馈线ID"
+// @Success 200 {object} response.DasResponse{data=map[string]string} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/queryAdjacentFaGraphAndFeederTopology [get]
 func (f *FaultRecoveryController) QueryAdjacentFaGraphAndFeederTopology(ctx *gin.Context) {
 	id := ctx.Query("feederId")
 	if id == "" {
@@ -355,6 +373,99 @@ func (f *FaultRecoveryController) QueryAdjacentFaGraphAndFeederTopology(ctx *gin
 		return
 	}
 	result, err := f.faultSrv.QueryAdjacentFaGraphAndFeederTopology(ctx, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// QueryOneFeedRelatedBySwitchId 查询单个馈线相关的开关关系
+// @Summary 查询单个馈线相关的开关关系
+// @Description 查询与指定馈线和开关ID相关的开关关系
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param feederId query string true "馈线ID"
+// @Param switchId query string true "开关ID"
+// @Success 200 {object} response.DasResponse{data=api.GraphFaData} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/queryOneFeedRelatedBySwitchId [get]
+func (f *FaultRecoveryController) QueryOneFeedRelatedBySwitchId(ctx *gin.Context) {
+	feederId := ctx.Query("feederId")
+	if feederId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "feederId不能为空"), nil)
+		return
+	}
+	switchId := ctx.Query("switchId")
+	if switchId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "switchId不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.QueryOneFeedRelatedBySwitchId(ctx, feederId, switchId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// QueryAllFeedRelatedBySwitchId 查询所有相关馈线的开关关系
+// @Summary 查询所有相关馈线的开关关系
+// @Description 查询与指定馈线和开关ID相关的所有馈线的开关关系
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param feederId query string true "馈线ID"
+// @Param switchId query string true "开关ID"
+// @Success 200 {object} response.DasResponse{data=[]api.GraphFaData} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/queryAllFeedRelatedBySwitchId [get]
+func (f *FaultRecoveryController) QueryAllFeedRelatedBySwitchId(ctx *gin.Context) {
+	feederId := ctx.Query("feederId")
+	if feederId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "feederId不能为空"), nil)
+		return
+	}
+	switchId := ctx.Query("switchId")
+	if switchId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "switchId不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.QueryAllFeedRelatedBySwitchId(ctx, feederId, switchId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// GetDeviceElectricSides 获取开关的电源侧和负荷侧方向的节点
+// @Summary 获取开关的电源侧和负荷侧方向的节点
+// @Description 获取开关的电源侧和负荷侧方向的节点
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图ID"
+// @Param switchId query string true "开关ID"
+// @Success 200 {object} response.DasResponse{data=[]api.DeviceElectricSide} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/getDeviceElectricSides [get]
+func (f *FaultRecoveryController) GetDeviceElectricSides(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "graphId不能为空"), nil)
+		return
+	}
+	switchId := ctx.Query("switchId")
+	if switchId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "switchId不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.GetDeviceElectricSides(ctx, graphId, switchId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

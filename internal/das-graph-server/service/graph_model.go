@@ -66,6 +66,10 @@ func (s *graphModelService) genModel(ctx context.Context, graphId string, cimFil
 		pipe.Do(ctx, "GRAPH.QUERY", graphdatabase.REAL_TIME_GRAPH, stmt)
 	}
 	_, err = pipe.Exec(ctx)
+	if err != nil {
+		log.Errorf("节点更新失败: %v", err)
+		return err
+	}
 	nodeDuration := time.Since(startTime).Milliseconds()
 	log.Infof("节点更新完毕, fileName: [%s], executeTime: [%d]ms", graphId, nodeDuration)
 
@@ -75,6 +79,10 @@ func (s *graphModelService) genModel(ctx context.Context, graphId string, cimFil
 		pipe.Do(ctx, "GRAPH.QUERY", graphdatabase.REAL_TIME_GRAPH, stmt)
 	}
 	_, err = pipe.Exec(ctx)
+	if err != nil {
+		log.Errorf("关系更新失败: %v", err)
+		return err
+	}
 	relationDuration := time.Since(startTime).Milliseconds()
 	log.Infof("关系更新完毕, fileName: [%s], executeTime: [%d]ms", graphId, relationDuration)
 

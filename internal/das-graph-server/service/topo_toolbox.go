@@ -3,9 +3,14 @@ package service
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/converter"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/dgraph-io/ristretto"
 	"github.com/redis/go-redis/v9"
@@ -35,6 +40,8 @@ type TopoToolbox interface {
 	QueryRelatedGraphIds(ctx context.Context, graphId string) []string
 	GetGraphNodeByIds(ctx context.Context, nodeIds []string) (map[string]*model.GraphNode, error)
 	QueryFeederConnectionTopology(ctx context.Context, feederId string) (*model.Graph, error)
+	QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error)
+	GetDeviceElectricSides(ctx context.Context, graphId string, switchId string) ([]*api.DeviceElectricSide, error)
 }
 
 type topoToolBoxSrv struct {
@@ -342,7 +349,7 @@ func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feed
 	params := map[string]interface{}{"feederId": feederId}
 	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
 	if err != nil {
-		log.Errorf("查询馈线主图ID失败: %v", err)
+		log.Errorf("当前馈线id与图模馈线id不一致: %v", err)
 		return nil, err
 	}
 	var graphId string
@@ -360,7 +367,7 @@ func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feed
 		}
 	}
 	if graphId == "" {
-		return nil, fmt.Errorf("没有找到馈线对应的图id,馈线:%s", feederId)
+		return nil, errors.WithCode(code.ErrBusinessCode, "没有找到馈线对应的图id,馈线:%s", feederId)
 	}
 	query = "MATCH(f:FILE {id: $graphId}) WITH f as f \n" +
 		"MATCH(n)-[r:Connect]->(m:GRAPH_NODE)-[:FILE_TO]->(f) \n" +
@@ -428,6 +435,142 @@ func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feed
 	}
 	graph.UpdateSwitchNodeYxData(yxData)
 	return graph, nil
+}
+func (s *topoToolBoxSrv) QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error) {
+	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(feederId)
+	if err != nil {
+		return nil, err
+	}
+	if feeder.MonitorGraph == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "当前馈线没有绑定馈线监视图")
+	}
+	graph, err := s.srv.TopoToolbox().QueryGraphById(ctx, feeder.MonitorGraph, enums.LevelTwo)
+	if err != nil {
+		return nil, err
+	}
+	// 找出所有的联络开关
+	linkNodes := make([]*model.GraphNode, 0)
+	for _, node := range graph.GraphNodes {
+		if node.IsLinkedSwitch() {
+			linkNodes = append(linkNodes, node)
+		}
+	}
+	// 找出联络开关量测的连接设备节点
+	var feederIds = make(map[string]struct{})
+	for _, linkNode := range linkNodes {
+		paths := graph.FindShortestPaths(
+			linkNode.ID,
+			nil,
+			func(n *model.GraphNode, p []*model.GraphNode) bool {
+				return len(p) == 3
+			},
+			converter.IntPtr(3),
+			nil,
+		)
+		// 联络开关 -> CN节点 -> 设备节点
+		for _, path := range paths {
+			if len(path) != 3 {
+				continue
+			}
+			node := path[2]
+			if node.GetProperty("EquipmentBelongtoFeeder") != "" {
+				feederIds[node.GetProperty("EquipmentBelongtoFeeder")] = struct{}{}
+			} else if node.GetProperty("EquipmentContainer") != "" {
+				feederIds[node.GetProperty("EquipmentContainer")] = struct{}{}
+			}
+		}
+	}
+	var feeders = make([]string, 0)
+	for id := range feederIds {
+		feeders = append(feeders, id)
+	}
+	feederNodes, err := s.GetGraphNodeByIds(ctx, feeders)
+	if err != nil {
+		return nil, err
+	}
+	var result = make(map[string]string)
+	for _, feederNode := range feederNodes {
+		if feeder.MonitorGraph == feederNode.GetProperty("mainFeederGraphId") {
+			continue
+		}
+		if feederNode.GetProperty("mainFeederGraphId") == "" {
+			continue
+		}
+		result[feederNode.GetProperty("mainFeederGraphId")] = feederNode.ID
+	}
+	return result, nil
+}
+
+func (s *topoToolBoxSrv) GetDeviceElectricSides(ctx context.Context, graphId string, switchId string) ([]*api.DeviceElectricSide, error) {
+	graph, err := s.QueryGraphById(ctx, graphId, enums.LevelTwo)
+	if err != nil {
+		return nil, err
+	}
+	switchNode := graph.GraphNodes[switchId]
+	if switchNode == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "模型中不存在ID为[%s]的设备", switchId)
+	}
+	// 获取开关相邻侧节点
+	neighbors := make([]*model.GraphNode, 0)
+	if neighborMap, exists := graph.AdjacencyList[switchId]; exists {
+		for neighborId := range neighborMap {
+			if neighborNode, exists := graph.GraphNodes[neighborId]; exists {
+				neighbors = append(neighbors, neighborNode)
+			}
+		}
+	}
+	// 正常情况下开关最多只有两侧方向
+	if len(neighbors) > 2 {
+		return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("连接模型异常，开关[%s]有多侧连接方向:[%d]", switchId, len(neighbors)))
+	}
+
+	/*
+	 * 以下逻辑处理的开关有最多只有两侧连接
+	 * len(neighbors) == 1,该开关是叶子节点（通常为接地刀闸）
+	 * len(neighbors) == 2,该开关是正常节点
+	 */
+	// 查找开关两侧的电源侧和负载侧
+	var result []*api.DeviceElectricSide
+	for _, startNode := range neighbors {
+		// 这里仅需要知道有没有电源点对该侧供电即可，并不关心有多少电源点，所以使用最短路径算法搜索电源点即可
+		path := graph.FindShortestPath(
+			startNode.ID,
+			func(n *model.GraphNode, p []*model.GraphNode) bool {
+				// 不能往开关的对侧方向去找，只能沿着本侧方向找
+				if n.ID == switchId {
+					return true
+				}
+				return !n.IsClosed()
+			},
+			func(n *model.GraphNode, p []*model.GraphNode) bool {
+				return n.IsPowerSource()
+			},
+			converter.IntPtr(200),
+		)
+
+		side := &api.DeviceElectricSide{
+			ID: startNode.ID,
+		}
+
+		// 从某一侧出发能找到电源点，则该侧定义为电源侧,否则该侧为负载侧
+		if path == nil || len(path) == 0 {
+			// 没有找到供电路径,该侧定义为负载侧，没有电源节点
+			side.Type = api.LoadSide
+		} else {
+			side.Type = api.PowerSide
+			// 出线开关节点
+			if len(path) >= 3 {
+				side.PowerDeviceID = path[len(path)-3].ID
+			} else {
+				// 节点本身就是出线开关，那路径长度少于3个
+				side.PowerDeviceID = switchId
+			}
+		}
+
+		result = append(result, side)
+	}
+
+	return result, nil
 }
 
 // QueryAllConductiveEquipmentNodeIds 获取所有的导电设备节点ID

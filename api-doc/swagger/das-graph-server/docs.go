@@ -488,9 +488,9 @@ const docTemplate = `{
                 }
             }
         },
-        "/fault-recovery/query-breaker-by-graph-id": {
+        "/fault/queryFeederByOutputSwitchId": {
             "get": {
-                "description": "根据图ID查询断路器信息",
+                "description": "根据出线开关ID查询其对应的馈线信息",
                 "consumes": [
                     "application/json"
                 ],
@@ -498,36 +498,33 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "故障恢复"
+                    "拓扑分析服务"
                 ],
-                "summary": "根据图ID查询断路器",
+                "summary": "根据出线开关ID查询馈线",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "图ID",
-                        "name": "graphId",
+                        "description": "出线开关ID",
+                        "name": "outputSwitchId",
                         "in": "query",
                         "required": true
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "成功",
+                        "description": "OK",
                         "schema": {
                             "allOf": [
                                 {
-                                    "$ref": "#/definitions/core.Response"
+                                    "$ref": "#/definitions/response.DasResponse"
                                 },
                                 {
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "object",
-                                            "additionalProperties": {
-                                                "type": "object",
-                                                "additionalProperties": {
-                                                    "type": "string"
-                                                }
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.FeederDTO"
                                             }
                                         }
                                     }
@@ -536,71 +533,9 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "请求参数错误",
+                        "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/core.Response"
-                        }
-                    },
-                    "500": {
-                        "description": "内部服务器错误",
-                        "schema": {
-                            "$ref": "#/definitions/core.Response"
-                        }
-                    }
-                }
-            }
-        },
-        "/fault-recovery/query-relationship-of-switch-by-graph-id": {
-            "get": {
-                "description": "根据图ID查询开关之间的关系",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "故障恢复"
-                ],
-                "summary": "根据图ID查询开关关系",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "图ID",
-                        "name": "graphId",
-                        "in": "query",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "成功",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/core.Response"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/api.TopoRelationshipDTO"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "请求参数错误",
-                        "schema": {
-                            "$ref": "#/definitions/core.Response"
-                        }
-                    },
-                    "500": {
-                        "description": "内部服务器错误",
-                        "schema": {
-                            "$ref": "#/definitions/core.Response"
+                            "$ref": "#/definitions/response.DasResponse"
                         }
                     }
                 }
@@ -652,6 +587,936 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/getDeviceElectricSides": {
+            "get": {
+                "description": "获取开关的电源侧和负荷侧方向的节点",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "获取开关的电源侧和负荷侧方向的节点",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "开关ID",
+                        "name": "switchId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.DeviceElectricSide"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/queryAdjacentFaGraphAndFeederTopology": {
+            "get": {
+                "description": "查询与指定馈线相邻的馈线图和馈线拓扑关系",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "查询相邻馈线图和馈线拓扑",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "馈线ID",
+                        "name": "feederId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/queryAllFeedRelatedBySwitchId": {
+            "get": {
+                "description": "查询与指定馈线和开关ID相关的所有馈线的开关关系",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "查询所有相关馈线的开关关系",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "馈线ID",
+                        "name": "feederId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "开关ID",
+                        "name": "switchId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.GraphFaData"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/queryBreakerByGraphId": {
+            "get": {
+                "description": "根据图ID查询断路器信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据图ID查询断路器",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "object",
+                                                "additionalProperties": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/queryBusbarSectionPathBySwitchId": {
+            "get": {
+                "description": "根据开关ID查询相关的母线段路径信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据开关ID查询母线段路径",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "开关ID",
+                        "name": "switchId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "array",
+                                                "items": {
+                                                    "$ref": "#/definitions/api.NodeDTO"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/queryLowVoltageSwitchByFaultAreaSwitchId": {
+            "get": {
+                "description": "根据故障区域开关ID查询相关的低压开关信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据故障区域开关ID查询低压开关",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "开关ID",
+                        "name": "switchId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/queryNodeByIds": {
+            "post": {
+                "description": "根据节点ID列表批量查询节点信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据ID列表查询节点",
+                "parameters": [
+                    {
+                        "description": "节点ID列表",
+                        "name": "ids",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.NodeDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/queryOneFeedRelatedBySwitchId": {
+            "get": {
+                "description": "查询与指定馈线和开关ID相关的开关关系",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "查询单个馈线相关的开关关系",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "馈线ID",
+                        "name": "feederId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "开关ID",
+                        "name": "switchId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.GraphFaData"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/queryRelationshipOfSwitchByGraphId": {
+            "get": {
+                "description": "根据图ID查询开关之间的关系",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据图ID查询开关关系",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.TopoRelationshipDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/querySingleNode": {
+            "get": {
+                "description": "根据ID查询相关的单个节点信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据ID查询单个节点",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "节点ID",
+                        "name": "id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.NodeDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/querySwitchByGraphId": {
+            "get": {
+                "description": "根据图ID查询开关信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据图ID查询开关",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/searchFaultAreaSwitchBySwitchId": {
+            "get": {
+                "description": "根据开关ID搜索故障区域开关",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据开关ID搜索故障区域开关",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "开关ID",
+                        "name": "switchId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/searchFaultDownstreamLinkSwitchById": {
+            "get": {
+                "description": "根据开关ID搜索下游链接开关",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据ID搜索下游链接开关",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "开关ID",
+                        "name": "id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/searchFaultDownstreamLinkSwitchMapBySwitchDTOList": {
+            "post": {
+                "description": "根据开关列表搜索下游链接开关映射关系",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据开关列表搜索下游链接开关映射",
+                "parameters": [
+                    {
+                        "description": "开关ID列表",
+                        "name": "ids",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    {
+                        "description": "图ID",
+                        "name": "graphId",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.TopoRelationshipDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultRecovery/searchFaultUpstreamBreakerById": {
+            "get": {
+                "description": "根据设备ID搜索上游故障断路器",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障恢复"
+                ],
+                "summary": "根据ID搜索上游故障断路器",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "设备ID",
+                        "name": "id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "请求参数错误",
+                        "schema": {
+                            "$ref": "#/definitions/response.DasResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "内部服务器错误",
                         "schema": {
                             "$ref": "#/definitions/response.DasResponse"
                         }
@@ -2397,6 +3262,32 @@ const docTemplate = `{
                 }
             }
         },
+        "api.DeviceElectricSide": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "powerDeviceId": {
+                    "description": "电源侧出线开关id",
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/api.DeviceElectricSideType"
+                }
+            }
+        },
+        "api.DeviceElectricSideType": {
+            "type": "string",
+            "enum": [
+                "POWER_SIDE",
+                "LOAD_SIDE"
+            ],
+            "x-enum-varnames": [
+                "PowerSide",
+                "LoadSide"
+            ]
+        },
         "api.FileDirectoryTreeVO": {
             "type": "object",
             "properties": {
@@ -2414,6 +3305,34 @@ const docTemplate = `{
                 },
                 "parentId": {
                     "type": "string"
+                }
+            }
+        },
+        "api.GraphFaData": {
+            "type": "object",
+            "properties": {
+                "adjacencyMap": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "object"
+                        }
+                    }
+                },
+                "nodes": {
+                    "description": "邻接表：SwitchDTO -\u003e 下游设备集合",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO"
+                    }
+                },
+                "parentMap": {
+                    "description": "父节点映射：子节点 -\u003e 父节点",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -2769,6 +3688,84 @@ const docTemplate = `{
                 "GENERATED_SUCCEED",
                 "GENERATED_FAIL"
             ]
+        },
+        "git_utapp_cn_das-go_internal_das-graph-server_api.FeederDTO": {
+            "type": "object",
+            "properties": {
+                "graphId": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "mRID": {
+                    "type": "string"
+                },
+                "mainFeederGraphId": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO": {
+            "type": "object",
+            "properties": {
+                "equipmentBelongtoFeederId": {
+                    "description": "所属馈线Id",
+                    "type": "string"
+                },
+                "equipmentContainerId": {
+                    "description": "父容器ID",
+                    "type": "string"
+                },
+                "graphId": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isNormalOpen": {
+                    "description": "是否常开",
+                    "type": "boolean"
+                },
+                "isOpen": {
+                    "description": "是否断开",
+                    "type": "boolean"
+                },
+                "mRID": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pointId": {
+                    "description": "点位ID",
+                    "type": "string"
+                },
+                "pointTypeId": {
+                    "description": "点位类型ID",
+                    "type": "string"
+                },
+                "properties": {
+                    "description": "节点属性",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "psrTypeId": {
+                    "description": "设备子类型ID",
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
         },
         "multipart.FileHeader": {
             "type": "object",

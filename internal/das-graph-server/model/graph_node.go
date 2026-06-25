@@ -198,3 +198,12 @@ func (n *GraphNode) IsPowerSource() bool {
 	equipmentContainer := n.GetProperty("EquipmentContainer")
 	return strings.HasPrefix(equipmentContainer, "PD_30000000_")
 }
+
+// GraphTreeNode 树形节点数据传输对象
+type GraphTreeNode struct {
+	// 继承 GraphNode 的字段
+	*GraphNode
+	// GraphTreeNode 特有字段
+	ParentID string           `json:"parentId"`
+	Children []*GraphTreeNode `json:"children"`
+}

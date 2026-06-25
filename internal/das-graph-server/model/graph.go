@@ -8,6 +8,7 @@ import (
 )
 
 type Condition func(*GraphNode, []*GraphNode) bool
+type FindNodeCondition func(*GraphNode) bool
 type Graph struct {
 	// 图形ID
 	GraphID       string
@@ -127,4 +128,66 @@ func (g *Graph) FindShortestPath(start string, exclusion Condition, termination 
 		return paths[0]
 	}
 	return nil
+}
+
+func (g *Graph) ToGraphTree(cond FindNodeCondition) []*GraphTreeNode {
+	// 查找起始节点：类型为BusbarSection且EquipmentContainer以PD_30000000_开头的节点
+	var startNodeList []*GraphNode
+	for _, node := range g.GraphNodes {
+		if node.Type == "BusbarSection" {
+			if equipmentContainer, exists := node.Properties["EquipmentContainer"]; exists {
+				if strings.HasPrefix(equipmentContainer, "PD_30000000_") {
+					startNodeList = append(startNodeList, node)
+				}
+			}
+		}
+	}
+	var rootNodes []*GraphTreeNode
+
+	for _, startNode := range startNodeList {
+		visited := make(map[*GraphNode]bool)
+		nodeTreeDTO := &GraphTreeNode{
+			GraphNode: startNode,
+			ParentID:  "",
+			Children:  make([]*GraphTreeNode, 0),
+		}
+		g.buildTreeDFS(startNode, nodeTreeDTO, visited, cond)
+		rootNodes = append(rootNodes, nodeTreeDTO)
+	}
+	return rootNodes
+}
+
+// buildTreeDFS 使用深度优先搜索构建树形结构
+func (g *Graph) buildTreeDFS(currentNode *GraphNode, currentTreeNode *GraphTreeNode, visited map[*GraphNode]bool, keyNodeCondition func(*GraphNode) bool) {
+	visited[currentNode] = true
+
+	// 获取当前节点的邻居节点
+	var neighbors []*GraphNode
+	if neighborIDs, exists := g.AdjacencyList[currentNode.ID]; exists {
+		for neighborID := range neighborIDs {
+			if neighborNode, exists := g.GraphNodes[neighborID]; exists && !visited[neighborNode] {
+				neighbors = append(neighbors, neighborNode)
+			}
+		}
+	}
+
+	for _, neighbor := range neighbors {
+		if keyNodeCondition == nil || keyNodeCondition(neighbor) {
+			// 创建子节点
+			childNode := &GraphTreeNode{
+				GraphNode: neighbor,
+				ParentID:  currentNode.ID,
+				Children:  make([]*GraphTreeNode, 0),
+			}
+
+			// 将子节点添加到当前节点的子节点列表
+			currentTreeNode.Children = append(currentTreeNode.Children, childNode)
+
+			// 递归构建子树
+			g.buildTreeDFS(neighbor, childNode, visited, keyNodeCondition)
+		} else {
+			// 如果邻居节点不满足条件，继续向下搜索
+			g.buildTreeDFS(neighbor, currentTreeNode, visited, keyNodeCondition)
+		}
+	}
 }

@@ -72,6 +72,24 @@ definitions:
         example: "0"
         type: string
     type: object
+  api.DeviceElectricSide:
+    properties:
+      id:
+        type: string
+      powerDeviceId:
+        description: 电源侧出线开关id
+        type: string
+      type:
+        $ref: '#/definitions/api.DeviceElectricSideType'
+    type: object
+  api.DeviceElectricSideType:
+    enum:
+    - POWER_SIDE
+    - LOAD_SIDE
+    type: string
+    x-enum-varnames:
+    - PowerSide
+    - LoadSide
   api.FileDirectoryTreeVO:
     properties:
       children:
@@ -84,6 +102,25 @@ definitions:
         type: string
       parentId:
         type: string
+    type: object
+  api.GraphFaData:
+    properties:
+      adjacencyMap:
+        additionalProperties:
+          additionalProperties:
+            type: object
+          type: object
+        type: object
+      nodes:
+        additionalProperties:
+          $ref: '#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO'
+        description: 邻接表：SwitchDTO -> 下游设备集合
+        type: object
+      parentMap:
+        additionalProperties:
+          type: string
+        description: 父节点映射：子节点 -> 父节点
+        type: object
     type: object
   api.GraphVersionPageQuery:
     properties:
@@ -354,6 +391,60 @@ definitions:
     - GENERATING
     - GENERATED_SUCCEED
     - GENERATED_FAIL
+  git_utapp_cn_das-go_internal_das-graph-server_api.FeederDTO:
+    properties:
+      graphId:
+        type: string
+      id:
+        type: string
+      mRID:
+        type: string
+      mainFeederGraphId:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
+    type: object
+  git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO:
+    properties:
+      equipmentBelongtoFeederId:
+        description: 所属馈线Id
+        type: string
+      equipmentContainerId:
+        description: 父容器ID
+        type: string
+      graphId:
+        type: string
+      id:
+        type: string
+      isNormalOpen:
+        description: 是否常开
+        type: boolean
+      isOpen:
+        description: 是否断开
+        type: boolean
+      mRID:
+        type: string
+      name:
+        type: string
+      pointId:
+        description: 点位ID
+        type: string
+      pointTypeId:
+        description: 点位类型ID
+        type: string
+      properties:
+        additionalProperties:
+          type: string
+        description: 节点属性
+        type: object
+      psrTypeId:
+        description: 设备子类型ID
+        type: string
+      type:
+        type: string
+    type: object
   multipart.FileHeader:
     properties:
       filename:
@@ -686,78 +777,38 @@ paths:
       summary: 电源点追溯
       tags:
       - 拓扑分析服务
-  /fault-recovery/query-breaker-by-graph-id:
+  /fault/queryFeederByOutputSwitchId:
     get:
       consumes:
       - application/json
-      description: 根据图ID查询断路器信息
+      description: 根据出线开关ID查询其对应的馈线信息
       parameters:
-      - description: 图ID
+      - description: 出线开关ID
         in: query
-        name: graphId
+        name: outputSwitchId
         required: true
         type: string
       produces:
       - application/json
       responses:
         "200":
-          description: 成功
+          description: OK
           schema:
             allOf:
-            - $ref: '#/definitions/core.Response'
+            - $ref: '#/definitions/response.DasResponse'
             - properties:
                 data:
-                  additionalProperties:
-                    additionalProperties:
-                      type: string
-                    type: object
-                  type: object
+                  items:
+                    $ref: '#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.FeederDTO'
+                  type: array
               type: object
         "400":
-          description: 请求参数错误
+          description: Bad Request
           schema:
-            $ref: '#/definitions/core.Response'
-        "500":
-          description: 内部服务器错误
-          schema:
-            $ref: '#/definitions/core.Response'
-      summary: 根据图ID查询断路器
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据出线开关ID查询馈线
       tags:
-      - 故障恢复
-  /fault-recovery/query-relationship-of-switch-by-graph-id:
-    get:
-      consumes:
-      - application/json
-      description: 根据图ID查询开关之间的关系
-      parameters:
-      - description: 图ID
-        in: query
-        name: graphId
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: 成功
-          schema:
-            allOf:
-            - $ref: '#/definitions/core.Response'
-            - properties:
-                data:
-                  $ref: '#/definitions/api.TopoRelationshipDTO'
-              type: object
-        "400":
-          description: 请求参数错误
-          schema:
-            $ref: '#/definitions/core.Response'
-        "500":
-          description: 内部服务器错误
-          schema:
-            $ref: '#/definitions/core.Response'
-      summary: 根据图ID查询开关关系
-      tags:
-      - 故障恢复
+      - 拓扑分析服务
   /fault/queryOutputSwitchByFeederId:
     get:
       consumes:
@@ -790,6 +841,577 @@ paths:
       summary: 根据馈线ID查询出线开关
       tags:
       - 拓扑分析服务
+  /faultRecovery/getDeviceElectricSides:
+    get:
+      consumes:
+      - application/json
+      description: 获取开关的电源侧和负荷侧方向的节点
+      parameters:
+      - description: 图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      - description: 开关ID
+        in: query
+        name: switchId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.DeviceElectricSide'
+                  type: array
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 获取开关的电源侧和负荷侧方向的节点
+      tags:
+      - 故障恢复
+  /faultRecovery/queryAdjacentFaGraphAndFeederTopology:
+    get:
+      consumes:
+      - application/json
+      description: 查询与指定馈线相邻的馈线图和馈线拓扑关系
+      parameters:
+      - description: 馈线ID
+        in: query
+        name: feederId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  additionalProperties:
+                    type: string
+                  type: object
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 查询相邻馈线图和馈线拓扑
+      tags:
+      - 故障恢复
+  /faultRecovery/queryAllFeedRelatedBySwitchId:
+    get:
+      consumes:
+      - application/json
+      description: 查询与指定馈线和开关ID相关的所有馈线的开关关系
+      parameters:
+      - description: 馈线ID
+        in: query
+        name: feederId
+        required: true
+        type: string
+      - description: 开关ID
+        in: query
+        name: switchId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.GraphFaData'
+                  type: array
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 查询所有相关馈线的开关关系
+      tags:
+      - 故障恢复
+  /faultRecovery/queryBreakerByGraphId:
+    get:
+      consumes:
+      - application/json
+      description: 根据图ID查询断路器信息
+      parameters:
+      - description: 图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  additionalProperties:
+                    additionalProperties:
+                      type: string
+                    type: object
+                  type: object
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据图ID查询断路器
+      tags:
+      - 故障恢复
+  /faultRecovery/queryBusbarSectionPathBySwitchId:
+    get:
+      consumes:
+      - application/json
+      description: 根据开关ID查询相关的母线段路径信息
+      parameters:
+      - description: 开关ID
+        in: query
+        name: switchId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    items:
+                      $ref: '#/definitions/api.NodeDTO'
+                    type: array
+                  type: array
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据开关ID查询母线段路径
+      tags:
+      - 故障恢复
+  /faultRecovery/queryLowVoltageSwitchByFaultAreaSwitchId:
+    get:
+      consumes:
+      - application/json
+      description: 根据故障区域开关ID查询相关的低压开关信息
+      parameters:
+      - description: 开关ID
+        in: query
+        name: switchId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO'
+                  type: array
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据故障区域开关ID查询低压开关
+      tags:
+      - 故障恢复
+  /faultRecovery/queryNodeByIds:
+    post:
+      consumes:
+      - application/json
+      description: 根据节点ID列表批量查询节点信息
+      parameters:
+      - description: 节点ID列表
+        in: body
+        name: ids
+        required: true
+        schema:
+          items:
+            type: string
+          type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.NodeDTO'
+                  type: array
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据ID列表查询节点
+      tags:
+      - 故障恢复
+  /faultRecovery/queryOneFeedRelatedBySwitchId:
+    get:
+      consumes:
+      - application/json
+      description: 查询与指定馈线和开关ID相关的开关关系
+      parameters:
+      - description: 馈线ID
+        in: query
+        name: feederId
+        required: true
+        type: string
+      - description: 开关ID
+        in: query
+        name: switchId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.GraphFaData'
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 查询单个馈线相关的开关关系
+      tags:
+      - 故障恢复
+  /faultRecovery/queryRelationshipOfSwitchByGraphId:
+    get:
+      consumes:
+      - application/json
+      description: 根据图ID查询开关之间的关系
+      parameters:
+      - description: 图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.TopoRelationshipDTO'
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据图ID查询开关关系
+      tags:
+      - 故障恢复
+  /faultRecovery/querySingleNode:
+    get:
+      consumes:
+      - application/json
+      description: 根据ID查询相关的单个节点信息
+      parameters:
+      - description: 节点ID
+        in: query
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.NodeDTO'
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据ID查询单个节点
+      tags:
+      - 故障恢复
+  /faultRecovery/querySwitchByGraphId:
+    get:
+      consumes:
+      - application/json
+      description: 根据图ID查询开关信息
+      parameters:
+      - description: 图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO'
+                  type: array
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据图ID查询开关
+      tags:
+      - 故障恢复
+  /faultRecovery/searchFaultAreaSwitchBySwitchId:
+    get:
+      consumes:
+      - application/json
+      description: 根据开关ID搜索故障区域开关
+      parameters:
+      - description: 图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      - description: 开关ID
+        in: query
+        name: switchId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO'
+                  type: array
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据开关ID搜索故障区域开关
+      tags:
+      - 故障恢复
+  /faultRecovery/searchFaultDownstreamLinkSwitchById:
+    get:
+      consumes:
+      - application/json
+      description: 根据开关ID搜索下游链接开关
+      parameters:
+      - description: 图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      - description: 开关ID
+        in: query
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO'
+                  type: array
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据ID搜索下游链接开关
+      tags:
+      - 故障恢复
+  /faultRecovery/searchFaultDownstreamLinkSwitchMapBySwitchDTOList:
+    post:
+      consumes:
+      - application/json
+      description: 根据开关列表搜索下游链接开关映射关系
+      parameters:
+      - description: 开关ID列表
+        in: body
+        name: ids
+        required: true
+        schema:
+          items:
+            type: string
+          type: array
+      - description: 图ID
+        in: body
+        name: graphId
+        required: true
+        schema:
+          type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.TopoRelationshipDTO'
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据开关列表搜索下游链接开关映射
+      tags:
+      - 故障恢复
+  /faultRecovery/searchFaultUpstreamBreakerById:
+    get:
+      consumes:
+      - application/json
+      description: 根据设备ID搜索上游故障断路器
+      parameters:
+      - description: 设备ID
+        in: query
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/git_utapp_cn_das-go_internal_das-graph-server_api.SwitchDTO'
+              type: object
+        "400":
+          description: 请求参数错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+        "500":
+          description: 内部服务器错误
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 根据ID搜索上游故障断路器
+      tags:
+      - 故障恢复
   /fileDirectory/addDirectory:
     post:
       consumes:

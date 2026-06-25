@@ -118,3 +118,21 @@ type TopoRelationshipDTO struct {
 	Nodes        map[string]*NodeDTO        `json:"nodes"`
 	Relationship map[string]map[string]bool `json:"relationship"`
 }
+
+// DeviceElectricSideType 电气侧类型枚举
+type DeviceElectricSideType string
+
+const (
+	// PowerSide 电源侧
+	PowerSide DeviceElectricSideType = "POWER_SIDE"
+	// LoadSide 负载侧
+	LoadSide DeviceElectricSideType = "LOAD_SIDE"
+)
+
+// DeviceElectricSide 设备电气侧信息
+type DeviceElectricSide struct {
+	ID   string                 `json:"id"`
+	Type DeviceElectricSideType `json:"type"`
+	// 电源侧出线开关id
+	PowerDeviceID string `json:"powerDeviceId"`
+}

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"git.utapp.cn/das-go/internal/pkg/converter"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"strings"
 
@@ -31,6 +30,9 @@ type FaultRecoveryService interface {
 	QueryBusbarSectionPathBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.NodeDTO, error)
 
 	QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error)
+	QueryOneFeedRelatedBySwitchId(ctx context.Context, feederId string, switchId string) (*api.GraphFaData, error)
+	QueryAllFeedRelatedBySwitchId(ctx context.Context, feedId string, switchId string) (*api.GraphFaData, error)
+	GetDeviceElectricSides(ctx context.Context, graphId string, switchId string) ([]*api.DeviceElectricSide, error)
 }
 
 // faultRecoveryServiceImpl 故障恢复服务实现
@@ -43,6 +45,9 @@ func NewFaultRecoveryService(srv *Service) FaultRecoveryService {
 	return &faultRecoveryServiceImpl{
 		srv: srv,
 	}
+}
+func (f *faultRecoveryServiceImpl) GetDeviceElectricSides(ctx context.Context, graphId string, switchId string) ([]*api.DeviceElectricSide, error) {
+	return f.srv.TopoToolbox().GetDeviceElectricSides(ctx, graphId, switchId)
 }
 
 // QueryBreakerByGraphId 根据图ID查询断路器节点
@@ -395,6 +400,20 @@ func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchMapBySwitchDTO
 }
 
 func (f *faultRecoveryServiceImpl) QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error) {
+	return f.srv.TopoToolbox().QueryAdjacentFaGraphAndFeederTopology(ctx, feederId)
+}
+
+func (f *faultRecoveryServiceImpl) QueryOneFeedRelatedBySwitchId(ctx context.Context, feederId string, switchId string) (*api.GraphFaData, error) {
+	graph, err := f.srv.TopoToolbox().QueryFeederConnectionTopology(ctx, feederId)
+	if err != nil {
+		return nil, err
+	}
+	graphTree := graph.ToGraphTree(nil)
+	return f.buildGraphFaDataFromTree(graphTree, switchId)
+}
+
+func (f *faultRecoveryServiceImpl) QueryAllFeedRelatedBySwitchId(ctx context.Context, feederId string, switchId string) (*api.GraphFaData, error) {
+	// 第一步：获取本馈线和所有关联馈线ID
 	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(feederId)
 	if err != nil {
 		return nil, err
@@ -402,59 +421,136 @@ func (f *faultRecoveryServiceImpl) QueryAdjacentFaGraphAndFeederTopology(ctx con
 	if feeder.MonitorGraph == "" {
 		return nil, errors.WithCode(code.ErrBusinessCode, "当前馈线没有绑定馈线监视图")
 	}
-	graph, err := f.srv.TopoToolbox().QueryGraphById(ctx, feeder.MonitorGraph, enums.LevelOne)
+
+	// 第二步：使用queryAllFeederConnectionTopology一次性获取合并后的拓扑
+	graph, err := f.srv.TopoToolbox().QueryGraphById(ctx, feeder.MonitorGraph, enums.LevelTwo)
 	if err != nil {
 		return nil, err
 	}
-	// 找出所有的联络开关
-	linkNodes := make([]*model.GraphNode, 0)
-	for _, node := range graph.GraphNodes {
-		if node.IsLinkedSwitch() {
-			linkNodes = append(linkNodes, node)
+	graphTree := graph.ToGraphTree(nil)
+	return f.buildGraphFaDataFromTree(graphTree, switchId)
+}
+
+// buildGraphFaDataFromTree 根据树形结构和开关ID构建GraphFaData
+func (f *faultRecoveryServiceImpl) buildGraphFaDataFromTree(treeStructure []*model.GraphTreeNode, switchId string) (*api.GraphFaData, error) {
+	// 查找起始节点
+	startNode := findNodeInTree(treeStructure, switchId)
+	if startNode == nil {
+		return nil, nil
+	}
+
+	// 获取所有路径
+	allPaths := getAllPathsFromRootToLeaves(startNode)
+
+	// 转换为SwitchDTO列表
+	var result [][]*api.SwitchDTO
+	for _, path := range allPaths {
+		var switchPath []*api.SwitchDTO
+		for _, nodeTreeDTO := range path {
+			switchDTO := (&api.SwitchDTO{}).FromMap(nodeTreeDTO.Properties)
+			switchPath = append(switchPath, switchDTO)
+		}
+		if len(switchPath) > 0 {
+			result = append(result, switchPath)
 		}
 	}
-	// 找出联络开关量测的连接设备节点
-	var feederIds = make(map[string]struct{}, 0)
-	for _, linkNode := range linkNodes {
-		paths := graph.FindShortestPaths(
-			linkNode.ID,
-			nil,
-			func(*model.GraphNode, []*model.GraphNode) bool {
-				return false
-			},
-			converter.IntPtr(3),
-			converter.IntPtr(-1),
-		)
-		// 联络开关 -> CN节点 -> 设备节点
-		for _, path := range paths {
-			if len(path) != 3 {
-				continue
-			}
-			node := path[2]
-			if node.GetProperty("EquipmentBelongtoFeeder") != "" {
-				feederIds[node.GetProperty("EquipmentBelongtoFeeder")] = struct{}{}
-			} else if node.GetProperty("EquipmentContainer") != "" {
-				feederIds[node.GetProperty("EquipmentContainer")] = struct{}{}
-			}
-		}
-	}
-	var feeders = make([]string, 0)
-	for id := range feederIds {
-		feeders = append(feeders, id)
-	}
-	feederNodes, err := f.srv.TopoToolbox().GetGraphNodeByIds(ctx, feeders)
-	if err != nil {
-		return nil, err
-	}
-	var result = make(map[string]string, 0)
-	for _, feederNode := range feederNodes {
-		if feeder.MonitorGraph == feederNode.GetProperty("mainFeederGraphId") {
+
+	// 构建邻接表和父节点映射
+	adjacencyMap := make(map[*api.SwitchDTO]map[*api.SwitchDTO]struct{})
+	parentMap := make(map[*api.SwitchDTO]*api.SwitchDTO)
+
+	for _, list := range result {
+		if list == nil || len(list) < 2 {
 			continue
 		}
-		if feederNode.GetProperty("mainFeederGraphId") == "" {
-			continue
+
+		for i := 0; i < len(list)-1; i++ {
+			current := list[i]
+			next := list[i+1]
+
+			// 填充邻接表（子节点列表）
+			if _, exists := adjacencyMap[current]; !exists {
+				adjacencyMap[current] = make(map[*api.SwitchDTO]struct{})
+			}
+			adjacencyMap[current][next] = struct{}{}
+
+			// 填充父节点映射（子节点 -> 父节点）
+			parentMap[next] = current
 		}
-		result[feederNode.GetProperty("mainFeederGraphId")] = feederNode.ID
 	}
-	return result, nil
+	var nodes = make(map[string]*api.SwitchDTO)
+	adjacencyIdMap := make(map[string]map[string]struct{})
+	for node, neighbors := range adjacencyMap {
+		nodes[node.ID] = node
+		if _, exists := adjacencyIdMap[node.ID]; !exists {
+			adjacencyIdMap[node.ID] = make(map[string]struct{})
+		}
+		for neighbor := range neighbors {
+			adjacencyIdMap[node.ID][neighbor.ID] = struct{}{}
+			nodes[node.ID] = neighbor
+		}
+	}
+	parentIdMap := make(map[string]string)
+	for node, parent := range parentMap {
+		parentIdMap[node.ID] = parent.ID
+		nodes[node.ID] = node
+	}
+	data := &api.GraphFaData{
+		Nodes:        nodes,
+		AdjacencyMap: adjacencyIdMap,
+		ParentMap:    parentIdMap,
+	}
+
+	return data, nil
+}
+
+// findNodeInTree 在树中查找节点
+func findNodeInTree(tree []*model.GraphTreeNode, nodeId string) *model.GraphTreeNode {
+	for _, node := range tree {
+		if node.ID == nodeId {
+			return node
+		}
+
+		// 递归在子节点中查找
+		found := findNodeInTree(node.Children, nodeId)
+		if found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// getAllPathsFromRootToLeaves 获取从根节点到叶子节点的所有路径
+func getAllPathsFromRootToLeaves(startNode *model.GraphTreeNode) [][]*model.GraphTreeNode {
+	if startNode == nil {
+		return nil
+	}
+
+	var allPaths [][]*model.GraphTreeNode
+	var currentPath []*model.GraphTreeNode
+
+	dfsFindPaths(startNode, &allPaths, &currentPath)
+
+	return allPaths
+}
+
+// dfsFindPaths 使用深度优先搜索查找所有路径
+func dfsFindPaths(currentNode *model.GraphTreeNode, allPaths *[][]*model.GraphTreeNode, currentPath *[]*model.GraphTreeNode) {
+	// 将当前节点添加到路径
+	*currentPath = append(*currentPath, currentNode)
+
+	// 如果是叶子节点，将当前路径复制到结果中
+	if len(currentNode.Children) == 0 {
+		pathCopy := make([]*model.GraphTreeNode, len(*currentPath))
+		copy(pathCopy, *currentPath)
+		*allPaths = append(*allPaths, pathCopy)
+	} else {
+		// 递归处理子节点
+		for _, child := range currentNode.Children {
+			dfsFindPaths(child, allPaths, currentPath)
+		}
+	}
+
+	// 回溯，移除当前节点
+	*currentPath = (*currentPath)[:len(*currentPath)-1]
 }
