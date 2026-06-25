@@ -57,14 +57,8 @@ type FaultAreaLoadSideSearcher struct {
 	visitedDevs  map[string]struct{}
 	devParentMap map[string]string
 
-	// 缓存
-	//allDeviceTagsMap map[string][]*api.BaseTagDTO
-
 	// 并发安全
 	mu sync.Mutex
-
-	// 禁止挂牌类型列表
-	tagList []string
 }
 
 // NewFaultAreaLoadSideSearcher 构造函数
@@ -98,34 +92,12 @@ func NewFaultAreaLoadSideSearcher(
 		stopPointDevIDs:   make(map[string]struct{}),
 		visitedDevs:       make(map[string]struct{}),
 		devParentMap:      make(map[string]string),
-		tagList:           []string{}, // 根据业务填充禁止挂牌列表
 	}
 
 	// 预加载设备挂牌信息
 	//searcher.preloadDeviceTags()
 	return searcher
 }
-
-// preloadDeviceTags 预加载所有线路设备的挂牌信息
-//func (s *FaultAreaLoadSideSearcher) preloadDeviceTags() {
-//	if len(s.allLineDevIDs) == 0 {
-//		s.allDeviceTagsMap = make(map[string][]*api.BaseTagDTO)
-//		return
-//	}
-//
-//	deviceIDList := make([]string, 0, len(s.allLineDevIDs))
-//	for devID := range s.allLineDevIDs {
-//		deviceIDList = append(deviceIDList, devID)
-//	}
-//
-//	defer func() {
-//		if err := recover(); err != nil {
-//			// 异常处理
-//		}
-//	}()
-//
-//	s.allDeviceTagsMap = s.faBasicFunction.GetDeviceTagsByDeviceIds(deviceIDList, REAL_TIME_STATE)
-//}
 
 // ExecuteSearch 执行搜索（入口方法，原逻辑）
 func (s *FaultAreaLoadSideSearcher) ExecuteSearch() {
@@ -292,36 +264,6 @@ func (s *FaultAreaLoadSideSearcher) checkStopCondition(devID string) *StopReason
 		}
 	}
 
-	// 4. 开关设备检查
-	//isSwitchDevice := sw.Type == EQUIPMENT_BK || sw.Type == EQUIPMENT_SW
-	//if isSwitchDevice {
-	//	// 检查挂牌
-	//	tags := s.allDeviceTagsMap[devID]
-	//	for _, tag := range tags {
-	//		// 闭锁条件
-	//		lockRemote := tag.LockRemoteControl == 1
-	//		lockOpen := tag.LockOpening == 1
-	//		testMode := tag.EnableTestMode == 1
-	//
-	//		if lockRemote || lockOpen || testMode {
-	//			return &StopReason{
-	//				Type:   StopTypeTagged,
-	//				Reason: "挂牌设备:" + tag.TypeName,
-	//			}
-	//		}
-	//
-	//		// 禁止挂牌列表
-	//		for _, t := range s.tagList {
-	//			if tag.TypeName == t {
-	//				return &StopReason{
-	//					Type:   StopTypeTagged,
-	//					Reason: "挂牌设备:" + tag.TypeName,
-	//				}
-	//			}
-	//		}
-	//	}
-	//}
-
 	// 正常设备
 	return &StopReason{
 		Type:   StopTypeNormalDevice,
@@ -348,13 +290,6 @@ func (s *FaultAreaLoadSideSearcher) getLoadSideNeighbors(devID string) map[strin
 	return result
 }
 
-// GetSearchPath 获取指定开关的搜索路径
-func (s *FaultAreaLoadSideSearcher) GetSearchPath(swID string) *SearchPathResult {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.searchResults[swID]
-}
-
 // GetAllStopPointDevs 获取所有停止点
 func (s *FaultAreaLoadSideSearcher) GetAllStopPointDevs() map[string]struct{} {
 	s.mu.Lock()
@@ -364,14 +299,6 @@ func (s *FaultAreaLoadSideSearcher) GetAllStopPointDevs() map[string]struct{} {
 		res[id] = struct{}{}
 	}
 	return res
-}
-
-// IsStopPoint 判断是否是停止点
-func (s *FaultAreaLoadSideSearcher) IsStopPoint(devID string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.stopPointDevIDs[devID]
-	return ok
 }
 
 // 工具函数：清空map

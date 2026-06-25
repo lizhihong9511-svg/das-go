@@ -37,7 +37,7 @@ type faultAreaColorService struct {
 	redisClientDB1             *redis.Client
 }
 
-// newFaultAreaColorService 构造函数（和你们项目风格完全一致）
+// newFaultAreaColorService 构造函数
 func newFaultAreaColorService(
 	faultRecoveryRecordService FaultRecoveryRecordService,
 	faultProcessRecordService FaultProcessRecordService,
