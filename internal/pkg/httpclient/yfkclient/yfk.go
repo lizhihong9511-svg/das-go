@@ -2,6 +2,7 @@ package yfkclient
 
 import (
 	"encoding/json"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"io"
 	"net/http"
 	"time"
@@ -140,6 +141,9 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 		errMsg := responseData.Msg
 		if errMsg == "" {
 			errMsg = "请求失败:" + req.URL.Path
+		}
+		if responseData.Code == code.ErrBusinessCode {
+			return result, errors.WithCode(responseData.Code, errMsg)
 		}
 		return result, errors.New(errMsg)
 	}
