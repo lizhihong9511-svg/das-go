@@ -1,15 +1,24 @@
 package common_config
 
 import (
+	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasebay"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseprofessiontype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadadd"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadasettype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayc"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tstatisticscfg"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
 	"strconv"
@@ -38,6 +47,59 @@ const (
 	T_DT_STATISTICS = "t_dt_statistics:"
 	T_DT_CALC       = "t_dt_calc:"
 )
+
+func (b builtInService) ScadaPage(c *gin.Context, dto api.ScadaPageDTO) (interface{}, int, error) {
+	query := b.srv.Store().GetGORMDB().WithContext(c)
+	/*
+			根据点类型代码查询对应的表
+		    YX(1, "遥信"),
+		    YC(2, "遥测"),
+		    YK(3, "遥控"),
+		    DD(4, "电度"),
+		    SET(5, "设置点"),
+		    LOGICAL(6, "逻辑计算点"),
+		    STATISTIC(7, "统计点");
+	*/
+	if dto.PointTypeCode == 1 {
+		query = query.Model(&tscadayx.TScadaYx{})
+	} else if dto.PointTypeCode == 2 {
+		query = query.Model(&tscadayc.TScadaYc{})
+	} else if dto.PointTypeCode == 3 {
+		query = query.Model(&tscadayk.TScadaYk{})
+	} else if dto.PointTypeCode == 4 {
+		query = query.Model(&tscadadd.TScadaDd{})
+	} else if dto.PointTypeCode == 5 {
+		query = query.Model(&tscadaset.TScadaSet{})
+	} else if dto.PointTypeCode == 6 {
+		query = query.Model(&tcalculation.TCalculation{})
+	} else if dto.PointTypeCode == 7 {
+		query = query.Model(&tstatisticscfg.TStatisticsCfg{})
+	}
+	if dto.StationMrid != "" {
+		query = query.Where("station_mrid = ?", dto.StationMrid)
+	}
+	if dto.EquipmentMrid != "" {
+		query = query.Where("equipment_mrid = ?", dto.EquipmentMrid)
+	}
+	if dto.Name != "" {
+		query = query.Where("name like ?", "%"+dto.Name+"%")
+	}
+	var total int64
+	var vo []*api.ScadaPageVO
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	pageConf := gormutil.GetLimitAndOffset(dto.Page, dto.Rows)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("mrid desc").
+		Find(&vo).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return vo, int(total), nil
+}
 
 func (b builtInService) SetTypeList(c *gin.Context) ([]*tscadasettype.TScadaSetType, error) {
 	var list []*tscadasettype.TScadaSetType

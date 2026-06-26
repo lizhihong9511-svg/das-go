@@ -99,17 +99,6 @@ func (s *faultDelayProcessService) handleSingleFault(ctx context.Context, faultI
 
 	redisClient := s.redisClientDB1
 
-	//faultRecord := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
-
-	//feederId := faultRecord.FeederID
-
-	// 调用Dubbo查询邻接拓扑
-	//_, err := s.topoService.QueryAdjacentFaGraphAndFeederTopology(feederId, constant.REAL_TIME_STATE)
-	//if err != nil {
-	//	log.Errorf("故障[%s]查询拓扑调用异常: %v", faultId, err)
-	//	s.retryWithException(faultId, now)
-	//	return errors.WithCode(code.ErrBusinessCode, "故障[%s]查询拓扑调用异常: %v", faultId, err)
-	//}
 	_ = s.faultProcessRecordService.LoadTransfer(ctx, faultId)
 
 	// 查询正在执行的负荷转供、故障隔离操作

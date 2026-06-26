@@ -57,6 +57,7 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.GET("/queryBoundEquipmentList", equipmentCtrl.QueryBoundEquipmentList)
 	g.GET("/listByBays", equipmentCtrl.ListByBays)
 	g.GET("/queryMainPTF", equipmentCtrl.QueryMainPTF)
+	g.GET("/queryPTFList", equipmentCtrl.QueryPTFList)
 	g.POST("/queryEquipmentRatedCurrent", equipmentCtrl.QueryEquipmentRatedCurrent)
 	g.GET("/listLedgerCaseByEquipmentMrid", equipmentCtrl.ListLedgerCaseByEquipmentMrid)
 	g.GET("/updateEquipmentOperationStatus", equipmentCtrl.UpdateEquipmentOperationStatus)
@@ -1084,4 +1085,27 @@ func (ctrl *EquipmentController) UpdateEquipmentOperationStatus(context *gin.Con
 		return
 	}
 	response.WriteYfkResponse(context, nil, res)
+}
+
+// QueryPTFList godoc
+// @Summary      根据馈线Mrid查询PTF列表
+// @Description  根据馈线Mrid查询PTF列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param        feederMrid query    string  true  "馈线Mrid"
+// @Success      200 {object}  "查询成功"
+// @Router       /config/base/equipment/queryPTFList [get]
+func (ctrl *EquipmentController) QueryPTFList(context *gin.Context) {
+	feederMrid := context.Query("feederMrid")
+	if feederMrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "feederMrid不能为空"), nil)
+		return
+	}
+	list, err := ctrl.equipmentService.QueryPTFList(context, feederMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, list)
 }

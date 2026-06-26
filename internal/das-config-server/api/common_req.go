@@ -74,3 +74,29 @@ type EconomicStrategyInfoDTO struct {
 	Priority           int64  `json:"priority" form:"priority"`                     //优先级
 	OperationUser      string `json:"operationUser" form:"operationUser"`           //操作用户
 }
+
+type ScadaPageDTO struct {
+	Page          *int64 `json:"page" form:"page"`                   //当前页
+	Rows          *int64 `json:"rows" form:"rows"`                   //每页记录数
+	PointTypeCode int64  `json:"pointTypeCode" form:"pointTypeCode"` //点类型1-7(遥测、遥控、遥测、电度、设置点、逻辑计算、统计)
+	StationMrid   string `json:"stationMrid" form:"stationMrid"`     //所属厂站号
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"` //所属设备
+	Type          int64  `json:"type" form:"type"`                   //点分类
+	Name          string `json:"name" form:"name"`                   //名称(模糊查询)
+	Prefix        string `json:"prefix" form:"prefix"`               //点前缀(模糊查询)
+	Description   string `json:"description" form:"description"`     //点描述(模糊查询)
+	Extend        string `json:"extend" form:"extend"`               //key规定为数据字典的字段的小驼峰格式(格式:key:value,key:value)
+}
+
+type ScadaPageVO struct {
+	Mrid          string `json:"mrid" form:"mrid"`                   //点唯一标识
+	Prefix        string `json:"prefix" form:"prefix"`               //点前缀
+	Name          string `json:"name" form:"name"`                   //点名称
+	ModelIndex    int    `json:"modelIndex" form:"modelIndex"`       //模型索引
+	ProAttr       string `json:"proAttr" form:"proAttr"`             //属性
+	ProAttrName   string `json:"proAttrName" form:"proAttrName"`     //属性名
+	Description   string `json:"description" form:"description"`     //点描述
+	StationMrid   string `json:"stationMrid" form:"stationMrid"`     //所属厂站
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"` //所属设备
+	Type          int64  `json:"type" form:"type"`                   //点分类
+}

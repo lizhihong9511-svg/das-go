@@ -20,6 +20,7 @@ func InstallIotLedgerRouter(router *gin.Engine) {
 	g.GET("/getSubregionTreeForZD", iotLedgerCtrl.GetSubregionTreeForZD)
 	g.GET("/listEdgeEquipmentsByFilter", iotLedgerCtrl.ListEdgeEquipmentsByFilter)
 	g.GET("/edgeEquipmentsByMrid", iotLedgerCtrl.EdgeEquipmentsByMrid)
+	g.GET("/getEdgeEquipmentDetail", iotLedgerCtrl.GetEdgeEquipmentDetail)
 	g.POST("/updateEquipmentInfo", iotLedgerCtrl.UpdateEquipmentInfo)
 	g.GET("/putEquipmentIntoOperation", iotLedgerCtrl.PutEquipmentIntoOperation)
 	g.GET("/getEdgeEquipmentConfig", iotLedgerCtrl.GetEdgeEquipmentConfig)
@@ -378,6 +379,20 @@ func (c IotLedgerController) GetSubregionTreeForZD(context *gin.Context) {
 		return
 	}
 	result, err := c.iotLedgerService.GetSubregionTreeForZD(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+func (c IotLedgerController) GetEdgeEquipmentDetail(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid is empty"), nil)
+		return
+	}
+	result, err := c.iotLedgerService.GetEdgeEquipmentDetail(context, mrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
