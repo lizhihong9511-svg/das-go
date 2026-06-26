@@ -1076,7 +1076,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		zap.Int("startTransferBlockNo", startTransferBlockNo))
 
 	// 获取故障前拓扑数据，构建设备快速查找Map
-	topoFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(feederId, faultRecordTable.TripEquipID, constant.REAL_TIME_STATE)
+	topoFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(feederId, faultRecordTable.TripEquipID)
 	if err != nil {
 		return errors.WithCode(code.ErrBusinessCode, "获取故障前拓扑数据失败: %v", err)
 	}

@@ -159,7 +159,7 @@ func (t *TripTask) Run() {
 		return
 	}
 	//获取故障前合分状态
-	topoFaData, err := dasGraphClient.TopoAnalysisService().QueryOneFeedRelatedBySwitchId(feederMrid, equipmentMrid, constant.REAL_TIME_STATE)
+	topoFaData, err := dasGraphClient.TopoAnalysisService().QueryOneFeedRelatedBySwitchId(feederMrid, equipmentMrid)
 	if err != nil {
 		log.Error("调用图形服务查询合分状态失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 		return

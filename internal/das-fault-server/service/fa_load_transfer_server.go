@@ -137,14 +137,14 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		log.Error("调用拓扑服务查询出线开关失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询出线开关失败: %v", err)
 	}
-	s.graphFaData, err = topoAnalysisService.QueryOneFeedRelatedBySwitchId(feederId, outputSwitch.ID, constant.REAL_TIME_STATE)
+	s.graphFaData, err = topoAnalysisService.QueryOneFeedRelatedBySwitchId(feederId, outputSwitch.ID)
 	if err != nil {
 		log.Error("调用拓扑服务查询馈线关系数据失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询馈线关系数据失败: %v", err)
 	}
 	log.Info("调用拓扑服务获取本线路馈线拓扑图成功", zap.Any("graphFaData", s.graphFaData))
 
-	s.graphFaDataAll, err = topoAnalysisService.QueryAllFeedRelatedBySwitchId(feederId, outputSwitch.ID, constant.REAL_TIME_STATE)
+	s.graphFaDataAll, err = topoAnalysisService.QueryAllFeedRelatedBySwitchId(feederId, outputSwitch.ID)
 	if err != nil {
 		log.Error("调用拓扑服务查询所有馈线关系数据失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询所有馈线关系数据失败: %v", err)
