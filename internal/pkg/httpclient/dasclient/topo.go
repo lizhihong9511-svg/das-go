@@ -365,9 +365,21 @@ func (c *dasGraphClient) QuerySwitchByGraphId(graphId string) (map[string]map[st
 }
 
 func (c *dasGraphClient) QueryRelatedOpenSwitchBySwitchId(graphId, switchId string) ([][]*api.SwitchDTO, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.queryRelatedOpenSwitchBySwitchID(graphId, switchId)
-	return nil, errors.New("TODO: QueryRelatedOpenSwitchBySwitchID 需要实现对应的 HTTP 调用")
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	params.Set("switchId", switchId)
+	fullURL := fmt.Sprintf("%s/faultRecovery/queryRelatedOpenSwitchBySwitchId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[][]*api.SwitchDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
 func (c *dasGraphClient) QueryBusbarSectionPathBySwitchId(graphId, switchId string) ([][]*api.NodeDTO, error) {
@@ -389,16 +401,40 @@ func (c *dasGraphClient) QueryBusbarSectionPathBySwitchId(graphId, switchId stri
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryOneFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.queryOneFeedRelatedBySwitchId(graphId, switchId,status)
-	return nil, errors.New("TODO: QueryOneFeedRelatedBySwitchId 需要实现对应的 HTTP 调用")
+func (c *dasGraphClient) QueryOneFeedRelatedBySwitchId(feederId, switchId string) (*api.GraphFaData, error) {
+	params := url.Values{}
+	params.Set("feederId", feederId)
+	params.Set("switchId", switchId)
+	fullURL := fmt.Sprintf("%s/faultRecovery/queryOneFeedRelatedBySwitchId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[*api.GraphFaData](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
-func (c *dasGraphClient) QueryAllFeedRelatedBySwitchId(feederId, switchId, status string) (*api.GraphFaData, error) {
-	// TODO: 调用 das-graph-server 的 HTTP 接口
-	// 对应 Java: FaultService.queryAllFeedRelatedBySwitchId(graphId, switchId,status)
-	return nil, errors.New("TODO: QueryAllFeedRelatedBySwitchId 需要实现对应的 HTTP 调用")
+func (c *dasGraphClient) QueryAllFeedRelatedBySwitchId(feederId, switchId string) (*api.GraphFaData, error) {
+	params := url.Values{}
+	params.Set("feederId", feederId)
+	params.Set("switchId", switchId)
+	fullURL := fmt.Sprintf("%s/faultRecovery/queryAllFeedRelatedBySwitchId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[*api.GraphFaData](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 
 func (c *dasGraphClient) QueryFeederByOutputSwitchId(outputSwitchId string) (*api.FeederDTO, error) {
@@ -464,7 +500,21 @@ func (c *dasGraphClient) QueryNodeMapByIds(ids []string) (map[string]*api.NodeDT
 }
 
 func (c *dasGraphClient) GetDeviceElectricSides(graphId, switchId string) ([]*api.DeviceElectricSide, error) {
-	return nil, errors.New("TODO: GetDeviceElectricSides 需要实现对应的 HTTP 调用")
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	params.Set("switchId", switchId)
+	fullURL := fmt.Sprintf("%s/balance/getDeviceElectricSides?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*api.DeviceElectricSide](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 func (c *dasGraphClient) QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error) {
 	params := url.Values{}

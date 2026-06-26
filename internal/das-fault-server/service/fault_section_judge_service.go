@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
@@ -160,7 +159,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	startTime := time.Now()
 	log.Infof("start2: faultService.queryOneFeedRelatedBySwitchId：%s", startTime.Format("2006-01-02 15:04:05"))
 
-	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(faultRecordTable.FeederID, Tripeqpid, constant.REAL_TIME_STATE)
+	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(faultRecordTable.FeederID, Tripeqpid)
 	if err != nil {
 		log.Errorf("调用拓扑服务查询queryOneFeedRelatedBySwitchId失败, err=%v", err)
 		return nil, errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询queryOneFeedRelatedBySwitchId失败:%v", err)

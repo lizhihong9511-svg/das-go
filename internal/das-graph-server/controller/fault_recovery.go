@@ -25,6 +25,7 @@ func InstallFaultRecoveryRouter(router *gin.Engine) {
 		faultRecoveryGroup.GET("/querySwitchByGraphId", faultRecoveryCtrl.QuerySwitchByGraphId)
 		faultRecoveryGroup.GET("/searchFaultUpstreamOpenSwitchById", faultRecoveryCtrl.SearchFaultUpstreamOpenSwitchById)
 		faultRecoveryGroup.GET("/searchFaultAreaSwitchBySwitchId", faultRecoveryCtrl.SearchFaultAreaSwitchBySwitchId)
+		faultRecoveryGroup.GET("/queryRelatedOpenSwitchBySwitchId", faultRecoveryCtrl.QueryRelatedOpenSwitchBySwitchId)
 		faultRecoveryGroup.GET("/queryAdjacentFaGraphAndFeederTopology", faultRecoveryCtrl.QueryAdjacentFaGraphAndFeederTopology)
 		faultRecoveryGroup.GET("/queryOneFeedRelatedBySwitchId", faultRecoveryCtrl.QueryOneFeedRelatedBySwitchId)
 		faultRecoveryGroup.GET("/queryAllFeedRelatedBySwitchId", faultRecoveryCtrl.QueryAllFeedRelatedBySwitchId)
@@ -373,6 +374,37 @@ func (f *FaultRecoveryController) QueryAdjacentFaGraphAndFeederTopology(ctx *gin
 		return
 	}
 	result, err := f.faultSrv.QueryAdjacentFaGraphAndFeederTopology(ctx, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// QueryRelatedOpenSwitchBySwitchId 根据图形id和开关id查询开关关系
+// @Summary 根据图形id和开关id查询开关关系
+// @Description 根据图形id和开关id查询开关关系
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图形ID"
+// @Param switchId query string true "开关ID"
+// @Success 200 {object} response.DasResponse{data=api.GraphFaData} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/queryRelatedOpenSwitchBySwitchId [get]
+func (f *FaultRecoveryController) QueryRelatedOpenSwitchBySwitchId(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "feederId不能为空"), nil)
+		return
+	}
+	switchId := ctx.Query("switchId")
+	if switchId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "switchId不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.QueryRelatedOpenSwitchBySwitchId(ctx, graphId, switchId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

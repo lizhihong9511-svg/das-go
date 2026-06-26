@@ -322,11 +322,11 @@ func (t *TopoTransferBlockAndRoute) getConnectSwitchStatus(devId, graphId string
 		if side == nil || side.Type == "" {
 			continue
 		}
-		if side.Type == graphapi.SideTypePowerSide {
+		if side.Type == graphapi.PowerSide {
 			hasPowerSide = true
-			powerId = side.PowerDeviceId
+			powerId = side.PowerDeviceID
 		}
-		if side.Type == graphapi.SideTypeLoadSide {
+		if side.Type == graphapi.LoadSide {
 			hasLoadSide = true
 		}
 	}

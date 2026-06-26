@@ -31,6 +31,7 @@ type FaultRecoveryService interface {
 	QueryBusbarSectionPathBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.NodeDTO, error)
 
 	QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error)
+	QueryRelatedOpenSwitchBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.SwitchDTO, error)
 	QueryOneFeedRelatedBySwitchId(ctx context.Context, feederId string, switchId string) (*api.GraphFaData, error)
 	QueryAllFeedRelatedBySwitchId(ctx context.Context, feedId string, switchId string) (*api.GraphFaData, error)
 	GetDeviceElectricSides(ctx context.Context, graphId string, switchId string) ([]*api.DeviceElectricSide, error)
@@ -402,6 +403,36 @@ func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchMapBySwitchDTO
 
 func (f *faultRecoveryServiceImpl) QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error) {
 	return f.srv.TopoToolbox().QueryAdjacentFaGraphAndFeederTopology(ctx, feederId)
+}
+
+func (f *faultRecoveryServiceImpl) QueryRelatedOpenSwitchBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.SwitchDTO, error) {
+	graph, err := f.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelOne)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询图数据失败(QueryGraphById)", graphId, err)
+	}
+	graphTree := graph.ToGraphTree(nil)
+
+	// 查找起始节点
+	startNode := findNodeInTree(graphTree, switchId)
+	if startNode == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "未找到起始节点", switchId)
+	}
+	// 获取所有路径
+	allPaths := getAllPathsFromRootToLeaves(startNode)
+	result := make([][]*api.SwitchDTO, 0, len(allPaths))
+
+	// 遍历每条路径，类型转换
+	for _, path := range allPaths {
+		switchPath := make([]*api.SwitchDTO, 0, len(path))
+		for _, node := range path {
+			switchDTO := (&api.SwitchDTO{}).FromMap(node.Properties)
+			switchPath = append(switchPath, switchDTO)
+		}
+		if len(switchPath) > 0 {
+			result = append(result, switchPath)
+		}
+	}
+	return result, nil
 }
 
 func (f *faultRecoveryServiceImpl) QueryOneFeedRelatedBySwitchId(ctx context.Context, feederId string, switchId string) (*api.GraphFaData, error) {

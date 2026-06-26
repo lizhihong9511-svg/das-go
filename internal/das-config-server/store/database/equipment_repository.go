@@ -49,7 +49,7 @@ func (r *equipmentRepository) QueryMainPTF(c *gin.Context, subregionMrid string,
 
 	// 添加smallTypeIds条件
 	if len(smallTypeIds) > 0 {
-		query = query.Where("equipment_small_type IN ?", smallTypeIds)
+		query = query.Where("equipment_smalltype IN ?", smallTypeIds)
 	}
 
 	// 添加分页限制

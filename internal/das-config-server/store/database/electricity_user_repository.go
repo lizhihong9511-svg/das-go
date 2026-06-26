@@ -101,7 +101,7 @@ func (r *electricityUserRepository) List(c *gin.Context, dto electricity_user.Ba
 	query := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).
 		Select("mrid, name, alias_name, description, prefix, feeder_mrid, power_area_mrid," +
 			"power_grid_unit_mrid, radio_area_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, graph_fh," +
-			"graph_fd, grade, region_mrid, subregion_mrid, station_mrid, `type`, object_case_flag, meter_barcode")
+			"graph_fd, grade, region_mrid, subregion_mrid, station_mrid, \"type\", object_case_flag, meter_barcode")
 	if dto.RegionMrid != "" {
 		query = query.Where("region_mrid = ?", dto.RegionMrid)
 	}
@@ -121,10 +121,10 @@ func (r *electricityUserRepository) List(c *gin.Context, dto electricity_user.Ba
 		query = query.Where("radio_area_mrid = ?", dto.RadioAreaMrid)
 	}
 	if dto.Type != nil && *dto.Type != 0 {
-		query = query.Where("`type` = ?", *dto.Type)
+		query = query.Where("\"type\" = ?", *dto.Type)
 	}
 	if dto.TypeList != nil && len(*dto.TypeList) > 0 {
-		query = query.Where("`type` in ? ", *dto.TypeList)
+		query = query.Where("\"type\" in ? ", *dto.TypeList)
 	}
 	if dto.MridSet != nil && len(*dto.MridSet) > 0 {
 		query = query.Where("mrid in ? ", *dto.MridSet)
@@ -145,7 +145,7 @@ func (r *electricityUserRepository) Page(c *gin.Context, dto electricity_user.Ba
 	query := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).
 		Select("mrid, name, alias_name, description, prefix, feeder_mrid, power_area_mrid," +
 			"power_grid_unit_mrid, radio_area_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, graph_fh," +
-			"graph_fd, grade, region_mrid, subregion_mrid, station_mrid, `type`, object_case_flag, meter_barcode")
+			"graph_fd, grade, region_mrid, subregion_mrid, station_mrid, \"type\", object_case_flag, meter_barcode")
 	if dto.RegionMrid != "" {
 		query = query.Where("region_mrid = ?", dto.RegionMrid)
 	}
@@ -165,7 +165,7 @@ func (r *electricityUserRepository) Page(c *gin.Context, dto electricity_user.Ba
 		query = query.Where("radio_area_mrid = ?", dto.RadioAreaMrid)
 	}
 	if dto.Type != nil && *dto.Type != 0 {
-		query = query.Where("`type` = ?", dto.Type)
+		query = query.Where("\"type\" = ?", dto.Type)
 	}
 	if dto.Keyword != "" {
 		keyword := "%" + dto.Keyword + "%"
