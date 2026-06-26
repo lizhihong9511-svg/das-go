@@ -7,7 +7,7 @@ import (
 	"log"
 )
 
-const REAL_TIME_GRAPH = "REAL_TIME_GRAPH_TEST"
+const REAL_TIME_GRAPH = "REAL_TIME_GRAPH"
 
 //const REAL_TIME_GRAPH = "BLACK_GRAPH"
 
