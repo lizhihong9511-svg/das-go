@@ -167,7 +167,7 @@ func (r *radioAreaRepository) Page(c *gin.Context, dto radio_area.RadioAreaPageD
 		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
 			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
 			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
-			"power_grid_unit_mrid, area, `type`")
+			"power_grid_unit_mrid, area, \"type\"")
 	if dto.RegionMrid != "" {
 		query = query.Where("region_mrid = ?", dto.RegionMrid)
 	}
@@ -292,7 +292,7 @@ func (r *radioAreaRepository) ListByMridList(c *gin.Context, dto radio_area.Radi
 		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
 			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
 			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
-			"power_grid_unit_mrid, area, `type`")
+			"power_grid_unit_mrid, area, \"type\"")
 	if dto.MridSet != nil && len(dto.MridSet) > 0 {
 		query = query.Where("mrid in ? ", dto.MridSet)
 	}
