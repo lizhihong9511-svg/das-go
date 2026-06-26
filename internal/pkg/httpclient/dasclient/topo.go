@@ -500,7 +500,21 @@ func (c *dasGraphClient) QueryNodeMapByIds(ids []string) (map[string]*api.NodeDT
 }
 
 func (c *dasGraphClient) GetDeviceElectricSides(graphId, switchId string) ([]*api.DeviceElectricSide, error) {
-	return nil, errors.New("TODO: GetDeviceElectricSides 需要实现对应的 HTTP 调用")
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	params.Set("switchId", switchId)
+	fullURL := fmt.Sprintf("%s/balance/getDeviceElectricSides?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[[]*api.DeviceElectricSide](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
 func (c *dasGraphClient) QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error) {
 	params := url.Values{}

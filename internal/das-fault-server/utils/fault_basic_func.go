@@ -99,8 +99,6 @@ func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient 
 
 func GetFaultAreaInfo(ctx context.Context, faultId string, redisClient *redis.Client) (map[string][]*graphapi.SwitchDTO, error) {
 	redisKey := constant.FA_AREA_AREAINFO + faultId
-	// todo 处理Redis Key的引号
-	redisKey = `"` + redisKey + `"`
 	areaInfo := make(map[string][]*graphapi.SwitchDTO)
 
 	rawMap, err := redisClient.HGetAll(ctx, redisKey).Result()

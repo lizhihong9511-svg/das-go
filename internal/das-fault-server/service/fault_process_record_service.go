@@ -130,8 +130,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	if dataOccur != "" {
 		faultStage[constant.FAULTOCCURE] = struct{}{}
 	}
-	// todo 处理Redis Key的引号
-	dataOccur = strings.Trim(dataOccur, `"`)
+
 	faultOccur = &api.FaultMonitorItemDTO{
 		Time:          utils.TimeToStringWithMS(faultRecoveryRecord.CreateTime),
 		ID:            faultRecoveryRecord.FeederId,
@@ -147,8 +146,6 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		faultStage = make(map[string]struct{})
 		faultStage[constant.FAULTJUDGE] = struct{}{}
 	}
-	// todo 处理Redis Key的引号
-	dataJudge = strings.Trim(dataJudge, `"`)
 	faultJudge = &api.FaultMonitorItemDTO{
 		Time:          utils.TimeToStringWithMS(faultRecoveryRecord.CreateTime),
 		ID:            faultRecoveryRecord.FeederId,
@@ -527,8 +524,7 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 
 	schemeKey := fmt.Sprintf("%s:%s", constant.FA_LOAD_TRANSFER_SCHEME, faultId)
 	transferSchemeKeys, err := redisClient.SMembers(ctx, schemeKey).Result()
-	// todo 处理Redis Key的引号
-	transferSchemeKeys = utils.UnwrapStrings(transferSchemeKeys)
+
 	if err != nil {
 		log.Error("获取Redis方案集合失败", zap.Error(err), zap.String("faultId", faultId))
 		return nil, err
@@ -583,15 +579,13 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 
 		// 从Redis获取原有DTO
 		var redisDto api.LoadTransferAnalysisDTO
-		// todo 处理Redis Key的引号
-		planNoRedis := `"` + planNo + `"`
-		strVal, err := redisClient.Get(ctx, planNoRedis).Result()
+		strVal, err := redisClient.Get(ctx, planNo).Result()
 		if err != nil {
-			log.Warn("Redis获取失败", zap.Error(err), zap.String("key", planNoRedis))
+			log.Warn("Redis获取失败", zap.Error(err), zap.String("key", planNo))
 			continue
 		}
 		if err := json.Unmarshal([]byte(strVal), &redisDto); err != nil {
-			log.Warn("Redis数据格式不正确", zap.Error(err), zap.String("key", planNoRedis))
+			log.Warn("Redis数据格式不正确", zap.Error(err), zap.String("key", planNo))
 			continue
 		}
 		redisSelected := redisDto.IsSelected
