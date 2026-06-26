@@ -488,13 +488,14 @@ func (f *faultRecoveryServiceImpl) buildGraphFaDataFromTree(treeStructure []*mod
 		}
 		for neighbor := range neighbors {
 			adjacencyIdMap[node.ID][neighbor.ID] = struct{}{}
-			nodes[node.ID] = neighbor
+			nodes[neighbor.ID] = neighbor
 		}
 	}
 	parentIdMap := make(map[string]string)
 	for node, parent := range parentMap {
 		parentIdMap[node.ID] = parent.ID
 		nodes[node.ID] = node
+		nodes[parent.ID] = parent
 	}
 	data := &api.GraphFaData{
 		Nodes:        nodes,
