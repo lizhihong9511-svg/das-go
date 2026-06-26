@@ -1,12 +1,13 @@
 package graphdatabase
 
 import (
+	"context"
 	"git.utapp.cn/das-go/internal/pkg/options"
 	"github.com/FalkorDB/falkordb-go/v2"
 	"log"
 )
 
-const REAL_TIME_GRAPH = "REAL_TIME_GRAPH"
+const REAL_TIME_GRAPH = "REAL_TIME_GRAPH_TEST"
 
 //const REAL_TIME_GRAPH = "BLACK_GRAPH"
 
@@ -64,11 +65,15 @@ func createGraphIndex(graphName string) error {
 			hasGraphNodeIndex = true
 		}
 	}
-
+	// TODO 索引不生效
 	// 创建 FILE.id 索引
 	if !hasFileIndex {
 		log.Printf("为图 %s 创建 FILE.id 索引", graphName)
 		_, err := graph.Query("CREATE INDEX FOR (n:FILE) ON (n.id)", nil, nil)
+		if err != nil {
+			return err
+		}
+		err = graphDB.Conn.Do(context.Background(), "GRAPH.CONSTRAINT", "CREATE", REAL_TIME_GRAPH, "UNIQUE", "NODE", "FILE", "PROPERTIES", "1", "id").Err()
 		if err != nil {
 			return err
 		}
@@ -85,7 +90,8 @@ func createGraphIndex(graphName string) error {
 		}
 
 		// 创建唯一约束
-		_, err = graph.Query("CREATE CONSTRAINT FOR (n:GRAPH_NODE) REQUIRE n.id IS UNIQUE", nil, nil)
+
+		err = graphDB.Conn.Do(context.Background(), "GRAPH.CONSTRAINT", "CREATE", REAL_TIME_GRAPH, "UNIQUE", "NODE", "GRAPH_NODE", "PROPERTIES", "1", "id").Err()
 		if err != nil {
 			return err
 		}
