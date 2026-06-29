@@ -44,15 +44,15 @@ const (
 )
 
 const (
-	FA_AREA_AREAINFO               = "FA_AREA_AREAINFO:"
-	FA_DEV_ALLSWITCHDTO            = "FA_DEV_ALLSWITCHDTO:"
-	FA_DEV_PARENTMAP               = "FA_DEV_PARENTMAP:"
-	FA_KEEP_BEFORE                 = "FA_KEEP_BEFORE:"
-	FA_AREA_ALLLSONLINE            = "FA_AREA_ALLLSONLINE"
-	FA_Terminal_ACTIVE             = "FA_Terminal_ACTIVE:"
-	FA_Isolation_LoadShiftINFO     = "FA_Isolation_LoadShiftINFO:"
-	FA_Isolation_LoadShiftINFO_NOW = "FA_Isolation_LoadShiftINFO_NOW:"
-	FA_RECORD                      = "FA_RECORD:"
+	FA_AREA_AREAINFO               = "t_fa_Area_AreaInfo:"
+	FA_DEV_ALLSWITCHDTO            = "t_fa_dev_allswitchdto:"
+	FA_DEV_PARENTMAP               = "t_fa_dev_parentmap:"
+	FA_KEEP_BEFORE                 = "t_fa_keep_before:"
+	FA_AREA_ALLLSONLINE            = "t_fa_area_alllsonline:"
+	FA_Terminal_ACTIVE             = "iot:device:active:"
+	FA_Isolation_LoadShiftINFO     = "t_fa_Isolation_LoadShiftInfo:"
+	FA_Isolation_LoadShiftINFO_NOW = "t_fa_Isolation_LoadShiftInfo_Now:"
+	FA_RECORD                      = "t_fa_recd:"
 	putdevstatus                   = "DEBUGGED"
 
 	// 故障处理过程Redis表名常量
