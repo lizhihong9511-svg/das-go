@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/db"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"gorm.io/gorm"
-	"sync"
-
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormloggerx"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"sync"
 
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 )
@@ -60,7 +60,14 @@ func GetRDSFactory(opts *genericoptions.MySQLOptions) (store.Factory, error) {
 			LogLevel:              opts.LogLevel,
 			Logger:                gormloggerx.New(opts.LogLevel),
 		}
-		dbIns, err = db.New(options)
+		_ = options
+		// github.com/mattn/go-sqlite3
+		dbIns, err = gorm.Open(sqlite.Open("D:\\data\\topology.db"), &gorm.Config{})
+		if err != nil {
+			log.Errorf("failed to new database instance: %v", err)
+			return
+		}
+		//dbIns, err = db.New(options)
 
 		// uncomment the following line if you need auto migration the given models
 		// not suggested in production environment.

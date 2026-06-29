@@ -5,15 +5,19 @@
 package database
 
 import (
-"gorm.io/gorm"
+	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/tfiledirectory"
+	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopofile"
+	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopograph"
+	"gorm.io/gorm"
 )
 
 func migrateDatabase(db *gorm.DB) error {
 	if err := db.AutoMigrate(
-
+		&ttopofile.TTopoFile{},
+		&ttopograph.TTopoGraph{},
+		&tfiledirectory.TFileDirectory{},
 	); err != nil {
 		return err
 	}
-
 	return nil
 }
