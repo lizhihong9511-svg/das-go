@@ -203,11 +203,11 @@ func (s *Service) FaultRecoveryStepService() FaultRecoveryStepService {
 
 func (s *Service) FaultRecoveryProcessService() FaultRecoveryProcessService {
 	svc, err := newFaultRecoveryProcessService(s.faLoadTransferService,
-		s.faultProcessRecordService,
-		s.faultLineConfigService,
-		s.faultProcessService,
-		s.faultRecoveryRecordService,
-		s.faultSectionJudgeService,
+		s.FaultProcessRecordService(),
+		s.FaultLineConfigService(),
+		s.FaultProcessService(),
+		s.FaultRecoveryRecordService(),
+		s.FaultSectionJudgeService(),
 		s.faRepo,
 	)
 

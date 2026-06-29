@@ -169,6 +169,9 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 	regionId := faultInfoDTO.RegionId
 	redisClient := s.redisClientDB1
 	faultRecord := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	if faultRecord == nil {
+		return errors.WithCode(code.ErrBusinessCode, "faultRecord为空,faultId:%s", faultId)
+	}
 
 	dasGraphHttpClient := dasclient.NewDasGraphHttpClient()
 	// 查询节点间topo关系
@@ -210,7 +213,7 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 	}
 
 	faultTime := faultInfoDTO.FaultList[0].Datetime
-	parseTime, err := time.Parse("2006-01-02 15:04:05", faultTime)
+	parseTime, err := time.Parse("2006-01-02 15:04:05.000", faultTime)
 	if err != nil {
 		return errors.WithCode(code.ErrBusinessCode, "解析故障时间失败: %v", err)
 	}
@@ -239,7 +242,6 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 		FaultTypeEnum:    faultTypeEnum,
 		JudgeBasisJson:   string(judgeBasisJSON),
 		CreateTime:       parseTime,
-		InversionStatus:  "UN_EXECUTE",
 	}
 	err = s.faultRecoveryRecordRepo.CreateFaultRecoveryRecord(ctx, &faultRecoveryRecord)
 	if err != nil {
@@ -255,24 +257,23 @@ func convertToFaultRecoveryRecordDTO(record *api.FaultRecoveryRecord) *api.Fault
 	}
 
 	return &api.FaultRecoveryRecordDTO{
-		FaultId:         record.FaultId,
-		RecordNumber:    record.RecordNumber,
-		CreateTime:      record.CreateTime.Format("2006-01-02 15:04:05.000"),
-		ErrorMessage:    record.ErrorMessage,
-		StartCondition:  record.StartCondition,
-		SnapName:        record.SnapName,
-		GraphName:       record.GraphName,
-		GraphId:         fmt.Sprintf("%d", record.GraphId),
-		RegionId:        record.RegionId,
-		FeederId:        record.FeederId,
-		OperateResult:   record.OperateResult,
-		ExecuteMethod:   record.ExecuteMethod.String(),
-		FaultTypeEnum:   record.FaultTypeEnum,
-		FeederName:      record.FeederName,
-		StationName:     record.StationName,
-		StationId:       record.StationId,
-		TripGateId:      record.TripGateId,
-		InversionStatus: record.InversionStatus,
+		FaultId:        record.FaultId,
+		RecordNumber:   record.RecordNumber,
+		CreateTime:     record.CreateTime.Format("2006-01-02 15:04:05.000"),
+		ErrorMessage:   record.ErrorMessage,
+		StartCondition: record.StartCondition,
+		SnapName:       record.SnapName,
+		GraphName:      record.GraphName,
+		GraphId:        fmt.Sprintf("%d", record.GraphId),
+		RegionId:       record.RegionId,
+		FeederId:       record.FeederId,
+		OperateResult:  record.OperateResult,
+		ExecuteMethod:  record.ExecuteMethod.String(),
+		FaultTypeEnum:  record.FaultTypeEnum,
+		FeederName:     record.FeederName,
+		StationName:    record.StationName,
+		StationId:      record.StationId,
+		TripGateId:     record.TripGateId,
 	}
 }
 

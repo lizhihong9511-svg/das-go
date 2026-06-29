@@ -2,6 +2,7 @@ package task
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
@@ -164,6 +165,10 @@ func (t *TripTask) Run() {
 		log.Error("调用图形服务查询合分状态失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 		return
 	}
+	if topoFaData == nil {
+		log.Error("查询合分状态失败", zap.String("equipmentMrid", equipmentMrid))
+		return
+	}
 
 	nodes := topoFaData.Nodes
 	adjacencyMap := topoFaData.AdjacencyMap
@@ -202,7 +207,7 @@ func (t *TripTask) Run() {
 		log.Error("保存故障前状态到Redis失败", zap.Error(err), zap.Any("faultBeforeState", faultBeforeState))
 		return
 	}
-	err = redisClient.HSet(t.ctx, faDevAllSwitchDto, adjacencyMap).Err()
+	err = saveAdjacencyMapPutAll(t.ctx, redisClient, faDevAllSwitchDto, adjacencyMap)
 	if err != nil {
 		log.Error("保存设备总路径到Redis失败", zap.Error(err), zap.Any("adjacencyMap", adjacencyMap))
 		return
@@ -233,9 +238,6 @@ func (t *TripTask) Run() {
 		FeederID:  feederMrid,
 	}
 
-	// 检查是否挂牌 - 使用fault_basic_func获取设备挂牌信息(跳闸设备和出线开关)
-	//tagDeviceIds := []string{equipmentMrid, fcbDevId}
-
 	// 判定故障是否新故障记录
 
 	// 判定故障是否具有保护信号
@@ -247,7 +249,7 @@ func (t *TripTask) Run() {
 	}
 
 	// 时间格式化 yyyy/MM/dd HH:mm:ss.SSS
-	strFaHappenTime := time.UnixMilli(tripTime).Format("2006/01/02 15:04:05.000")
+	strFaHappenTime := time.UnixMilli(tripTime).Format("2006-01-02 15:04:05.000")
 
 	mapFaultRecord := make(map[string]interface{})
 	mapFaultRecord["logintime"] = tripTime
@@ -521,4 +523,19 @@ func countProtectionSignalTypesRecursive(ctx context.Context, current *graphapi.
 
 		countProtectionSignalTypesRecursive(ctx, nodes[downstreamSwitch], adjacencyMap, nodes, tripTime, protectTripTime, typeCountMap, visited)
 	}
+}
+
+func saveAdjacencyMapPutAll(ctx context.Context, client *redis.Client, hashKey string, adjacencyMap map[string]map[string]struct{}) error {
+	hashData := make(map[string]interface{}, len(adjacencyMap))
+
+	for from, set := range adjacencyMap {
+		valBytes, err := json.Marshal(set)
+		if err != nil {
+			zap.L().Error("序列化内层set失败", zap.String("from", from), zap.Error(err))
+			continue
+		}
+		hashData[from] = valBytes
+	}
+
+	return client.HSet(ctx, hashKey, hashData).Err()
 }
