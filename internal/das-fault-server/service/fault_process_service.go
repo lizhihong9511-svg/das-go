@@ -61,8 +61,7 @@ func (s *faultProcessService) WriteFaultJudgeData(faultId, data string) error {
 
 func (s *faultProcessService) WriteFaultOccurrenceData(ctx context.Context, faultId, data string) error {
 	key := FA_PRO_OCCURE + ":" + faultId
-	redisClient, _ := utils.RedisDB("db1")
-	result, err := redisClient.Set(ctx, key, data, 0).Result()
+	result, err := s.redisClient.Set(ctx, key, data, 0).Result()
 	if err != nil {
 		log.Errorf("WriteFaultOccurrenceData:故障发生时刻数据写入redis失败: , key=%s, err=%v", key, err)
 		return errors.WithCode(code.ErrBusinessCode, "故障发生时刻数据写入redis失败", err)

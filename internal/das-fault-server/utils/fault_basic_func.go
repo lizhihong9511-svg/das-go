@@ -3,7 +3,6 @@ package utils
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -49,11 +48,8 @@ func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient 
 	// ===================== 获取数据 =====================
 	recordValue, err := redisClient.HGetAll(ctx, redisKey).Result()
 	if err != nil {
-		if !errors.Is(err, redis.Nil) {
-			log.Errorf("redis hgetall failed, key: %s, err: %v", redisKey, err)
-
-		}
-		return faultRecordTable
+		log.Errorf("GetSingleFaultRecordTable failed, faultId: %s, err: %v", faultId, err)
+		return nil
 	}
 
 	// 类型转换工具函数
@@ -293,7 +289,7 @@ func queryYxDataListById(ctx context.Context, rdb *redis.Client, equipmentId str
 	// 遍历key → 获取数据
 	var items []*api.YxItem
 	for _, key := range keys {
-		item, err := getYxData(ctx, rdb, key)
+		item, err := GetYxData(ctx, rdb, key)
 		if err != nil {
 			continue
 		}
@@ -331,37 +327,23 @@ func scanKeysWithPrefix(ctx context.Context, rdb *redis.Client, prefix string) (
 
 // SaveYxData 保存遥信数据到 Redis Hash + 设置180秒过期
 func SaveYxData(ctx context.Context, rdb *redis.Client, key string, item *api.YxItem) error {
-	// 1. 结构体 转 map[string]string (Redis Hash 只接受字符串)
-	itemBytes, _ := json.Marshal(item)
-	var itemMap map[string]string
-	_ = json.Unmarshal(itemBytes, &itemMap)
-
-	// 2. 批量写入 Redis Hash
-	err := rdb.HSet(ctx, key, itemMap).Err()
+	data, err := json.Marshal(item)
 	if err != nil {
 		return err
 	}
-
-	// 3. 设置过期时间 180s
-	err = rdb.Expire(ctx, key, 180*time.Second).Err()
-	if err != nil {
-		return err
-	}
-
-	return nil
+	// SET + EX
+	return rdb.Set(ctx, key, data, 180*time.Second).Err()
 }
 
-func getYxData(ctx context.Context, rdb *redis.Client, key string) (*api.YxItem, error) {
-	data, err := rdb.Get(ctx, key).Bytes()
+func GetYxData(ctx context.Context, rdb *redis.Client, key string) (*api.YxItem, error) {
+	val, err := rdb.Get(ctx, key).Result()
 	if err != nil {
 		return nil, err
 	}
-
 	var item api.YxItem
-	if err := json.Unmarshal(data, &item); err != nil {
+	if err := json.Unmarshal([]byte(val), &item); err != nil {
 		return nil, err
 	}
-
 	return &item, nil
 }
 
@@ -381,6 +363,8 @@ func DevYxMap(equipmentId, fcbId string) (map[string]int, error) {
 	}
 
 	var yxPageQueryDTO = dataqueryapi.YxPageQueryDTO{
+		Page:           1,
+		Rows:           100,
 		EquipmentMrids: equipmentId,
 	}
 
