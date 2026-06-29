@@ -1,0 +1,42 @@
+package black_strat
+
+type BigPowerAndPv struct {
+	FeederMrid string        `json:"feederMrid" form:"feederMrid"` // 馈线Mrid
+	BigPower   []*BigPowerVO `json:"bigPower" form:"bigPower"`     // 大功率用户
+	Pv         []*PvVO       `json:"pv" form:"pv"`                 // 光伏用户
+}
+
+type BigPowerVO struct {
+	RadioAreaMrid   string                  `json:"radioAreaMrid" form:"radioAreaMrid"`     // 台区Mrid
+	RadioAreaName   string                  `json:"radioAreaName" form:"radioAreaName"`     // 台区名称
+	ElectricityUser []*BigElectricityUserVO `json:"electricityUser" form:"electricityUser"` // 用电用户
+	OperateTime     string                  `json:"operateTime" form:"operateTime"`         // 操作时间
+	TotalPower      float64                 `json:"totalPower" form:"totalPower"`           // 总功率
+}
+type PvVO struct {
+	RadioAreaMrid   string                  `json:"radioAreaMrid" form:"radioAreaMrid"`     // 台区Mrid
+	RadioAreaName   string                  `json:"radioAreaName" form:"radioAreaName"`     // 台区名称
+	ElectricityUser []*BigElectricityUserVO `json:"electricityUser" form:"electricityUser"` // 用电用户
+}
+
+type BigElectricityUserVO struct {
+	ElectricityUserMrid string `json:"electricityUserMrid" form:"electricityUserMrid"` // 用电用户Mrid
+	ElectricityUserName string `json:"electricityUserName" form:"electricityUserName"` // 用电用户名称
+	BreakerMrid         string `json:"breakerMrid" form:"breakerMrid"`                 // 断路器Mrid
+	BreakerName         string `json:"breakerName" form:"breakerName"`                 // 断路器名称
+}
+
+// 离网发送前端主题
+type OffGridMQReq struct {
+	Code          string `json:"code" form:"code"`
+	MainStep      string `json:"mainStep" form:"mainStep"`
+	Step          int    `json:"step" form:"step"`
+	Success       bool   `json:"success" form:"success"`
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
+	EquipmentName string `json:"equipmentName" form:"equipmentName"`
+	RadioAreaMrid string `json:"radioAreaMrid" form:"radioAreaMrid"`
+	RadioAreaName string `json:"radioAreaName" form:"radioAreaName"`
+	TimeOut       int64  `json:"timeOut" form:"timeOut"`
+	TimeStr       string `json:"timeStr" form:"timeStr"`
+	TimeUnix      int64  `json:"timeUnix" form:"timeUnix"`
+}

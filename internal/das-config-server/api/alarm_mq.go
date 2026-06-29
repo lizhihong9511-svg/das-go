@@ -263,3 +263,19 @@ type HistoryOperateMqReqInfo struct {
 	// 数据列表
 	Data []*t_history_operate.THistoryOperate `json:"data"`
 }
+
+// YxChangeWrapper 遥信变位数据包装
+type YxChangeWrapper struct {
+	Code string  `json:"code"`
+	Time int64   `json:"time"`
+	Data []*Item `json:"data"`
+}
+
+type Item struct {
+	Mrid          string `json:"mrid"`
+	Value         int    `json:"value"`
+	Quality       int    `json:"quality"`
+	StationMrid   string `json:"stationMrid"`
+	EquipmentMrid string `json:"equipmentMrid"`
+	Type          int    `json:"type"`
+}

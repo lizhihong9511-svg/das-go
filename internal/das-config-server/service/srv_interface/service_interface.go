@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_rpc"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
+	"git.utapp.cn/das-go/internal/das-config-server/api/black_strat"
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
@@ -95,6 +96,7 @@ type Service interface {
 	RegionService() RegionService
 	SubregionService() SubregionService
 	FeederService() FeederService
+	BlackStartService() BlackStartService
 	IotLedgerService() IotLedgerService
 	MicrogridConfigService() MicrogridConfigService
 	GraphConfigService() GraphConfigService
@@ -1056,6 +1058,13 @@ type ManagerInhibitionInfoService interface {
 	HaveInhibition(c *gin.Context, mrid string, mridType int) bool
 	// SelectInhibition 查询告警抑制
 	SelectInhibition(c *gin.Context, getPointInhibitionRequest *alarm_rpc.GetPointInhibitionRequest) *alarm_rpc.GetPointInhibitionStatus
+}
+
+// BlackStartService 黑启动服务接口
+type BlackStartService interface {
+	QueryBigPowerAndPv(c *gin.Context, mrid string) (*black_strat.BigPowerAndPv, error)
+	// OfflineProcess 离网流程发起
+	OfflineProcess(c *gin.Context, switchList []string)
 }
 
 // ConfigVersionDb0Service 配置版本DB0服务接口

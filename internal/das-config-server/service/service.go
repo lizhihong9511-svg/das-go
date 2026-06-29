@@ -69,6 +69,9 @@ func (service *service) SubregionService() srv_interface.SubregionService {
 func (service *service) FeederService() srv_interface.FeederService {
 	return newFeederService(service)
 }
+func (service *service) BlackStartService() srv_interface.BlackStartService {
+	return newBlackStartService(service)
+}
 func (service *service) IotLedgerService() srv_interface.IotLedgerService {
 	return newIotLedgerService(service)
 }

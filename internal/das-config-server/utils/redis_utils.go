@@ -498,6 +498,31 @@ func ParseYcFloatValue(ycMap map[string]map[string]string, key string) (float64,
 	return 0, false
 }
 
+// ParseYcFloatValue 从Redis遥测数据中解析int数值
+// 参数 ycMap: Redis遥测数据Map
+// 参数 key: Redis键
+// 返回: 解析后的int数值指针，如果数据无效则返回nil
+func ParseYxIntValue(yxMap map[string]map[string]string, key string) (int64, bool) {
+	yxData, exists := yxMap[key]
+	if !exists || yxData == nil {
+		return 0, false
+	}
+
+	// 校验质量码是否为"1"（有效值）
+	if quality, ok := yxData["quality"]; !ok || quality != "1" {
+		return 0, false
+	}
+
+	// 获取并解析value值
+	if valueStr, ok := yxData["value"]; ok && valueStr != "" {
+		if value, err := strconv.ParseInt(valueStr, 10, 64); err == nil {
+			return value, true
+		}
+	}
+
+	return 0, false
+}
+
 // HPipGetValueByFields 使用 Pipeline 批量获取指定 Hash 字段
 // 参数 client: Redis客户端
 // 参数 keys: Redis Key集合

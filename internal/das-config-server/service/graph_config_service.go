@@ -104,7 +104,7 @@ func makeDatas(businessType string, index int, stationEntity *tbasestation.TBase
 			Key:    "有功功率",
 			Value:  0,
 			Unit:   "kW",
-			Suffix: "Totw",
+			Suffix: "TotW",
 			CimId:  feederEntity.Mrid + "_" + fmt.Sprintf("%d", index),
 		}
 		dataParaYg := api.DataParas{
@@ -112,7 +112,7 @@ func makeDatas(businessType string, index int, stationEntity *tbasestation.TBase
 			StationId:   stationEntity.Mrid,
 			Desc:        equipmentEntity.Name + "_有功功率",
 			Name:        equipmentEntity.Name + "_有功功率",
-			Id:          equipmentEntity.Mrid + ":Totw",
+			Id:          equipmentEntity.Mrid + ":TotW",
 			TypeId:      "2",
 			TypeName:    "遥测",
 		}
@@ -209,7 +209,7 @@ func makeDatas(businessType string, index int, stationEntity *tbasestation.TBase
 			Key:    "配变功率",
 			Value:  0,
 			Unit:   "kW",
-			Suffix: "Totw",
+			Suffix: "TotW",
 			CimId:  feederEntity.Mrid + "_" + fmt.Sprintf("%d", index),
 		}
 		dataParaYg := api.DataParas{
@@ -217,7 +217,7 @@ func makeDatas(businessType string, index int, stationEntity *tbasestation.TBase
 			StationId:   stationEntity.Mrid,
 			Desc:        equipmentEntity.Name + "_有功功率",
 			Name:        equipmentEntity.Name + "_有功功率",
-			Id:          equipmentEntity.Mrid + ":Totw",
+			Id:          equipmentEntity.Mrid + ":TotW",
 			TypeId:      "2",
 			TypeName:    "遥测",
 		}
