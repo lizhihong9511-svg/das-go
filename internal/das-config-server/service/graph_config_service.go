@@ -146,7 +146,6 @@ func makeDatas(businessType string, index int, stationEntity *tbasestation.TBase
 			Value:  0,
 			Unit:   "V",
 			Suffix: "LinV_phsAB",
-			CimId:  equipmentEntity.Mrid + "_" + fmt.Sprintf("%d", index),
 		}
 		dataParaDy := api.DataParas{
 			StationName: stationEntity.Name,
@@ -187,7 +186,6 @@ func makeDatas(businessType string, index int, stationEntity *tbasestation.TBase
 			Value:  0,
 			Unit:   "",
 			Suffix: "TotPF",
-			CimId:  equipmentEntity.Mrid + "_" + fmt.Sprintf("%d", index),
 		}
 		dataParaDf := api.DataParas{
 			StationName: stationEntity.Name,
