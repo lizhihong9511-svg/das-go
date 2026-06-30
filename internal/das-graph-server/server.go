@@ -73,7 +73,7 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
-		st, _ := database.GetRDSFactory(nil)
+		st, _ := database.GetRDSFactory()
 		if st != nil {
 			_ = st.Close()
 		}

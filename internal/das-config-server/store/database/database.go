@@ -3,6 +3,7 @@ package database
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"gorm.io/gorm"
 	"sync"
 
@@ -36,11 +37,17 @@ var (
 
 // GetRDSFactory 创建关系型数据库实例(单例)
 func GetRDSFactory() (store.Factory, error) {
-	db, err := datasource.GetDataSourceManager().GetInstance("config")
-	if err != nil {
-		panic("config db instance not found")
-	}
-	rdsFactory = &datastore{db: db}
+	once.Do(func() {
+		db, err := datasource.GetDataSourceManager().GetInstance("config")
+		if err != nil {
+			panic("config db instance not found")
+		}
+		migrateErr := migrateDatabase(db)
+		if migrateErr != nil {
+			log.Errorf("数据库自动迁移错误: %v", migrateErr)
+		}
+		rdsFactory = &datastore{db}
+	})
 	return rdsFactory, nil
 }
 

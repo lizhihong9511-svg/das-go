@@ -12,11 +12,10 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-graph-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-graph-server/options"
-	"git.utapp.cn/das-go/internal/das-graph-server/store"
-	"git.utapp.cn/das-go/internal/das-graph-server/store/database"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/rocketmqclient"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -55,20 +54,17 @@ func run(opts *options.Options) app.RunFunc {
 		log.Init(opts.Log)
 		defer log.Flush()
 
-		// 初始化数据库
-		log.Info("初始化数据库...")
-		storeIns, err := database.GetRDSFactory(opts.MySQLOptions)
-		if err != nil {
+		// 初始化数据源
+		log.Info("初始化多数据源")
+		if err := datasource.GetDataSourceManager().InitFromViper(); err != nil {
 			return err
 		}
-		store.SetClient(storeIns)
 		// 初始化图数据库数据库
 		log.Info("初始化图数据库...")
-		err = graphdatabase.InitGraphDatabase(opts.FalkordbOptions)
+		err := graphdatabase.InitGraphDatabase(opts.FalkordbOptions)
 		if err != nil {
 			return err
 		}
-		store.SetClient(storeIns)
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
 		err = sky.New(&sky.Options{
