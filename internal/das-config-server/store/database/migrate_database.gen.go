@@ -5,12 +5,25 @@
 package database
 
 import (
-"gorm.io/gorm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseregion"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestation"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
+	"gorm.io/gorm"
 )
 
 func migrateDatabase(db *gorm.DB) error {
 	if err := db.AutoMigrate(
-
+		&tbaseequipment.TBaseEquipment{},
+		&tbasefeeder.TBaseFeeder{},
+		&tbasestation.TBaseStation{},
+		&tbaseradioarea.TBaseRadioArea{},
+		&tbasesubregion.TBaseSubregion{},
+		&tbaseregion.TBaseRegion{},
+		&tbaseelectricityuser.TBaseElectricityUser{},
 	); err != nil {
 		return err
 	}
