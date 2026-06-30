@@ -540,12 +540,16 @@ func (s *balanceConfigService) doCalcCourts(ctx context.Context, courtsId string
 	paramVo.AreaName = configList[0].AreaName
 
 	// 2、查询主动平衡输入参数
+	// 查询台区下配变
+	deviceInfo, _ := s.yfkAdapter.GetTransformerById(ctx, "", courtsId)
+
 	inputVoList := make([]*api.BalanceInputVo, 0)
 	for _, config := range configList {
 		if config.Identifier.Key == "" {
 			continue
 		}
 
+		paramVo.AreaName = config.AreaName
 		vo := &api.BalanceInputVo{
 			Identifier:     config.Identifier,
 			PriorityLevel:  config.PriorityLevel,
@@ -555,14 +559,28 @@ func (s *balanceConfigService) doCalcCourts(ctx context.Context, courtsId string
 		}
 
 		// 查询当前控制目标的最新值
-		input, err := s.inputRepo.GetLatestBalanceInput(ctx, courtsId, config.Identifier.Key)
-		if err == nil && input != nil {
-			vo.RealValue = fmt.Sprintf("%.2f", input.RealValue)
-			vo.ControlValue = input.ControlValue
+		if deviceInfo != nil && deviceInfo.Id != "" {
+			realValue, err := s.calcNetRealValue(ctx, deviceInfo.Id, config.Identifier)
+			if err == nil && realValue != nil {
+				vo.RealValue = fmt.Sprintf("%.2f", *realValue)
+			} else {
+				vo.RealValue = "--"
+			}
+		} else {
+			vo.RealValue = "--"
 		}
+
+		// TODO: 调控值需根据实际值和限制条件实时计算（参照Java的ExpressionUtils和calcCourtControlValue），暂设为0
+		vo.ControlValue = 0
 
 		inputVoList = append(inputVoList, vo)
 	}
+
+	// 按优先级升序排序
+	sort.Slice(inputVoList, func(i, j int) bool {
+		return inputVoList[i].PriorityLevel.Code < inputVoList[j].PriorityLevel.Code
+	})
+
 	paramVo.Inputs = inputVoList
 
 	// 3、查询主动平衡输出参数
