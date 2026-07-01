@@ -142,12 +142,19 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 
 	// 根据过流信号进行故障定位，获取故障区间
 	faultSection, err := s.faultSectionJudgeService.CurFaultSectionJudge(faultId)
-	if faultSection == nil || err != nil {
+	if err != nil {
 		log.Error("获取故障区间失败", zap.Error(err))
 		return false, errors.WithCode(code.ErrBusinessCode, "获取故障区间失败:%v", err)
 	}
-	log.Info("获取故障定位成功：", zap.String("faultId", faultId), zap.Any("faultSection", faultSection))
+	if faultSection == nil || len(faultSection) == 0 {
+		log.Error("调用CurFaultSectionJudge获取故障区间为空", zap.String("faultId", faultId))
+		return false, errors.WithCode(code.ErrBusinessCode, "调用CurFaultSectionJudge获取故障区间为空")
+	}
 	faultRecordTable = utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	if faultRecordTable == nil {
+		log.Error("无故障记录", zap.String("faultId", faultId))
+		return false, errors.WithCode(code.ErrBusinessCode, "无故障记录")
+	}
 
 	faultTypeEnum := enums.FaultTypeTrip
 	if faultRecordTable.KeepClose == 1 {
