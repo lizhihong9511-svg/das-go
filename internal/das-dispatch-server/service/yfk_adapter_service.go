@@ -106,16 +106,19 @@ func (s *yfkAdapterService) GetRangeById(ctx context.Context, tokenId, areaId st
 // 作用：从 yfk-dataquery-service 获取设备的电压合格率
 // 必要性：用于线路平衡计算中的电压合格率分析
 func (s *yfkAdapterService) GetVoltageOverTime(ctx context.Context, tokenId, deviceId string) (*float32, error) {
-	deviceId = deviceId + ":PhVPassDay_phsA"
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetDtYc("", "", deviceId, "", "")
+	data, err := yfkclient.NewYfkHttpClient().RealtimeDataQueryService().GetRealtimeData("data_yc", deviceId+":PhVPassDay_phsA")
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > 0 && data[0].DtValue != "" {
-		var value float64
-		if _, err := fmt.Sscanf(data[0].DtValue, "%f", &value); err == nil {
-			v := float32(value)
-			return &v, nil
+	if data != nil && len(data.Data) > 0 {
+		if item, ok := data.Data[0].(map[string]interface{}); ok {
+			if valueStr, ok := item["value"].(string); ok && valueStr != "" {
+				var value float64
+				if _, err := fmt.Sscanf(valueStr, "%f", &value); err == nil {
+					v := float32(value)
+					return &v, nil
+				}
+			}
 		}
 	}
 	return nil, nil
@@ -123,16 +126,19 @@ func (s *yfkAdapterService) GetVoltageOverTime(ctx context.Context, tokenId, dev
 
 // GetOverLoadValue 获取过载值
 func (s *yfkAdapterService) GetOverLoadValue(ctx context.Context, tokenId, deviceId string) (*float32, error) {
-	deviceId = deviceId + ":LoadRate"
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetDtYc("", "", deviceId, "", "")
+	data, err := yfkclient.NewYfkHttpClient().RealtimeDataQueryService().GetRealtimeData("data_yc", deviceId+":LoadRate")
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > 0 && data[0].DtValue != "" {
-		var value float64
-		if _, err := fmt.Sscanf(data[0].DtValue, "%f", &value); err == nil {
-			v := float32(value)
-			return &v, nil
+	if data != nil && len(data.Data) > 0 {
+		if item, ok := data.Data[0].(map[string]interface{}); ok {
+			if valueStr, ok := item["value"].(string); ok && valueStr != "" {
+				var value float64
+				if _, err := fmt.Sscanf(valueStr, "%f", &value); err == nil {
+					v := float32(value)
+					return &v, nil
+				}
+			}
 		}
 	}
 	return nil, nil

@@ -60,19 +60,19 @@ func (t *ScheduledTask) Start() {
 	log.Println("启动定时任务...")
 
 	// 线路主动平衡计算 - 从配置读取 cron 表达式
-	//t.startCronTask("lineBalance", t.config.LineBalanceCron, t.scheduledCalculateLineBalance)
+	t.startCronTask("lineBalance", t.config.LineBalanceCron, t.scheduledCalculateLineBalance)
 
 	// 台区主动平衡计算 - 从配置读取 cron 表达式
-	//t.startCronTask("courtsBalance", t.config.CourtsBalanceCron, t.scheduledCalculateCourtsBalance)
+	t.startCronTask("courtsBalance", t.config.CourtsBalanceCron, t.scheduledCalculateCourtsBalance)
 
 	// 夜间储能放电 - 从配置读取 cron 表达式
-	//t.startCronTask("storageDischarge", t.config.StorageDischargeCron, t.storageDischarge)
+	t.startCronTask("storageDischarge", t.config.StorageDischargeCron, t.storageDischarge)
 
 	// 白天储能充电 - 从配置读取 cron 表达式
-	//t.startCronTask("storageCharge", t.config.StorageChargeCron, t.storageCharge)
+	t.startCronTask("storageCharge", t.config.StorageChargeCron, t.storageCharge)
 
 	// 清除本地缓存 - 从配置读取 cron 表达式
-	//t.startCronTask("clear", t.config.ClearCacheCron, t.clear)
+	t.startCronTask("clear", t.config.ClearCacheCron, t.clear)
 
 	// 能源调控 - 从配置读取 cron 表达式
 	t.startCronTask("energyRegulate", t.config.EnergyRegulateCron, t.scheduledEnergyRegulate)
