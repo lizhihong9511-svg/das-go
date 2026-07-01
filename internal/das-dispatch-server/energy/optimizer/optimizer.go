@@ -116,7 +116,7 @@ func (uo *UnifiedOptimizer) optimizePeriod(
 
 	solution := SolveLP(model)
 	if !solution.Success {
-		fmt.Printf("LP 求解失败: 策略=%s, T=%d, SocIni=%.2f, SocMin=%.2f, SocMax=%.2f\n", 
+		fmt.Printf("LP 求解失败: 策略=%s, T=%d, SocIni=%.2f, SocMin=%.2f, SocMax=%.2f\n",
 			strategy.Name, T, params.SocIni, params.SocMin, params.SocMax)
 		fmt.Printf("  PzqMax=%.2f, PkkMin=%.2f, PkkMax=%.2f\n", params.PzqMax, params.PkkMin, params.PkkMax)
 		// 计算负荷范围
@@ -416,6 +416,7 @@ func ConvertToTimePeriodStrategy(strategyVo *dasConfigApi.EconomicStrategyVo) *T
 	strategy.EnabledConstraints[enums.ConstraintChargeDischargeMutex] = struct{}{}
 	strategy.EnabledConstraints[enums.ConstraintSocLimit] = struct{}{}
 	strategy.EnabledConstraints[enums.ConstraintSocSmooth] = struct{}{}
+	strategy.EnabledConstraints[enums.ConstraintChargeSmooth] = struct{}{}
 
 	// 根据策略类型添加特定约束和目标
 	target := strategyVo.RegulationTarget

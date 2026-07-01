@@ -8,10 +8,10 @@ package service
 import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 
+	energyService "git.utapp.cn/das-go/internal/das-dispatch-server/energy/service"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/database"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/rocketmqclient"
-	energyService "git.utapp.cn/das-go/internal/das-dispatch-server/energy/service"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	yfkclient "git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
@@ -106,6 +106,7 @@ func (s *Service) BalanceConfigService() BalanceConfigService {
 		s.store.BalanceManagerRepository(),
 		yfkclient.NewYfkHttpClient().BaseFeederService(),
 		yfkclient.NewYfkHttpClient().BaseRadioAreaService(),
+		s.CourtsBalanceService(),
 	)
 }
 

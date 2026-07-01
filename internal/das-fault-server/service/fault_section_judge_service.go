@@ -31,7 +31,8 @@ type FaultSectionJudgeService interface {
 }
 
 type faultSectionJudgeService struct {
-	redisClient       *goredis.Client
+	redisClientDB0    *goredis.Client
+	redisClientDB1    *goredis.Client
 	faBasicFunction   *FaBasicFunction
 	topoService       httpclient.TopoAnalysisService
 	faultRecoveryRepo store.FaultRecoveryRecordRepository
@@ -61,9 +62,11 @@ func newFaultSectionJudgeService(
 	faultProcess FaultProcessService,
 	mqttClient mqtt.Client,
 ) *faultSectionJudgeService {
-	redisClient, _ := utils.RedisDB("DB1")
+	redisClientDB0, _ := utils.RedisDB("DB0")
+	redisClientDB1, _ := utils.RedisDB("DB1")
 	return &faultSectionJudgeService{
-		redisClient:       redisClient,
+		redisClientDB0:    redisClientDB0,
+		redisClientDB1:    redisClientDB1,
 		faBasicFunction:   faBasicFunction,
 		topoService:       topoService,
 		faultRecoveryRepo: faultRecoveryRepo,
@@ -107,9 +110,18 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	}
 
 	// 获取基础数据
+	nodes, _ := s.faBasicFunction.GetNodes(faultRecordId)
 	sectionCtx.mapBef, _ = s.faBasicFunction.GetMapBef(faultRecordId)
-	sectionCtx.parentMap, _ = s.faBasicFunction.GetParentMap(faultRecordId)
-	sectionCtx.ALLSWITCHDTO, _ = s.faBasicFunction.GetAllSwitchDTO(faultRecordId)
+	parentIdMap, _ := s.redisClientDB1.HGetAll(ctx, FA_DEV_PARENTMAP+faultRecordId).Result()
+	allSwitchID, _ := s.faBasicFunction.GetAllSwitchDTO(faultRecordId)
+	for child, parent := range parentIdMap {
+		sectionCtx.parentMap[child] = nodes[parent]
+	}
+	for root, children := range allSwitchID {
+		for child := range children {
+			sectionCtx.ALLSWITCHDTO[root] = append(sectionCtx.ALLSWITCHDTO[root], nodes[child])
+		}
+	}
 
 	log.Infof("curFaultAreaJudge:00 mapBef=%v", sectionCtx.mapBef)
 
@@ -117,43 +129,10 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	log.Infof("curFaultAreaJudge:01 Tripeqpid=%s", Tripeqpid)
 
 	queryNodeList := make([]string, 0)
-	for devId, dto := range sectionCtx.ALLSWITCHDTO {
+	for devId := range sectionCtx.ALLSWITCHDTO {
 		queryNodeList = append(queryNodeList, devId)
-		// 取第一个DTO作为代表（keySet逻辑）
-		if len(dto) > 0 && sectionCtx.strAlldevjudge[devId] == nil {
-			// 实际上ALLSWITCHDTO的key是设备ID，value是children
-			// 但strAlldevjudge需要的是map[设备ID]设备DTO
-			// 这里需要从parentMap或其他地方获取设备DTO
-			// 暂时用parentMap中的key来填充
-		}
+		sectionCtx.strAlldevjudge[devId] = nodes[devId]
 	}
-
-	// 修正：strAlldevjudge应该从parentMap和ALLSWITCHDTO中收集所有设备
-	for devId, parentDTO := range sectionCtx.parentMap {
-		if sectionCtx.strAlldevjudge[devId] == nil {
-			sectionCtx.strAlldevjudge[devId] = &graphapi.SwitchDTO{ID: devId}
-		}
-		if parentDTO != nil && sectionCtx.strAlldevjudge[parentDTO.ID] == nil {
-			sectionCtx.strAlldevjudge[parentDTO.ID] = parentDTO
-		}
-	}
-	for devId, children := range sectionCtx.ALLSWITCHDTO {
-		if sectionCtx.strAlldevjudge[devId] == nil {
-			sectionCtx.strAlldevjudge[devId] = &graphapi.SwitchDTO{ID: devId}
-		}
-		for _, child := range children {
-			if child != nil && sectionCtx.strAlldevjudge[child.ID] == nil {
-				sectionCtx.strAlldevjudge[child.ID] = child
-			}
-		}
-	}
-
-	// 重新收集queryNodeList
-	queryNodeList = make([]string, 0)
-	for devId := range sectionCtx.strAlldevjudge {
-		queryNodeList = append(queryNodeList, devId)
-	}
-
 	log.Infof("curFaultAreaJudge:00 strAlldevjudge=%v", sectionCtx.strAlldevjudge)
 
 	startTime := time.Now()
@@ -171,9 +150,9 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	// 从邻接表拿到所有开关key，构建设备状态map
 	adjacencyMap := graphFaData.AdjacencyMap
 	deviceStatusMap1 := make(map[string]bool)
-	for switchDTO := range adjacencyMap {
-		if switchDTO != "" {
-			deviceStatusMap1[switchDTO] = graphFaData.Nodes[switchDTO].IsOpen
+	for devId := range adjacencyMap {
+		if devId != "" {
+			deviceStatusMap1[devId] = graphFaData.Nodes[devId].IsOpen
 		}
 	}
 	// 获取跳闸开关分合闸状态
@@ -197,29 +176,21 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 		return nil, errors.WithCode(code.ErrBusinessCode, "CurFaultSectionJudge查询BusbarSectionPathBySwitchId失败:%v", err)
 	}
 
-	if len(powerList) <= 0 {
+	if len(powerList) == 0 {
 		log.Infof("%s设备无实时电源点", Tripeqpid)
 		return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("%s设备无实时电源点", Tripeqpid))
 	} else if len(powerList) != 1 {
 		log.Infof("%s设备不止一个电源点，合环运行", Tripeqpid)
 	}
 
-	lastPath := powerList[len(powerList)-1]
-	if len(lastPath) >= 2 {
-		sectionCtx.strfcbid = lastPath[len(lastPath)-2].ID
-	} else if len(lastPath) >= 1 {
-		sectionCtx.strfcbid = lastPath[len(lastPath)-1].ID
-	}
+	firstPath := powerList[0]
+	sectionCtx.strfcbid = firstPath[len(firstPath)-2].ID
 
-	TripeqpSingle, _ := s.faBasicFunction.DevYxMap(Tripeqpid, sectionCtx.strfcbid)
-	TripeqpPromrid, _ := s.faBasicFunction.GetFaPromrid(Tripeqpid, sectionCtx.strfcbid)
+	tripEqpSingle, _ := s.faBasicFunction.DevYxMap(Tripeqpid, sectionCtx.strfcbid)
+	tripEqpProMrid, _ := s.faBasicFunction.GetFaPromrid(Tripeqpid, sectionCtx.strfcbid)
 
-	if TripeqpSingle != nil {
-		if _, ok := TripeqpSingle[Tripeqpid]; !ok {
-			sectionCtx.TripeqpFaSingle = TripeqpSingle[TripeqpPromrid]
-		} else {
-			sectionCtx.TripeqpFaSingle = TripeqpSingle[TripeqpPromrid]
-		}
+	if tripEqpSingle != nil {
+		sectionCtx.TripeqpFaSingle = tripEqpSingle[tripEqpProMrid]
 	}
 
 	sectionCtx.FeedDevFaSingle = AccidentGeneral
@@ -246,25 +217,25 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	log.Infof("FeedDevFaSingle信息%d", sectionCtx.FeedDevFaSingle)
 	log.Infof("getFaultEndEquipment FeedDevFaSingle = %d", sectionCtx.FeedDevFaSingle)
 
-	strfcbidDTO := &graphapi.SwitchDTO{
+	strFcbIdDTO := &graphapi.SwitchDTO{
 		ID:   sectionCtx.strfcbid,
 		Type: EQUIPMENT_BK,
 	}
-	istrueProType := s.istrueFaultSingle(strfcbidDTO, sectionCtx)
+	isTrueProType := s.isTrueFaultSingle(strFcbIdDTO, sectionCtx)
 
-	if istrueProType {
-		promrid, _ := s.faBasicFunction.GetFaPromrid(sectionCtx.strfcbid, sectionCtx.strfcbid)
-		sectionCtx.truedevid[sectionCtx.strfcbid] = promrid
+	if isTrueProType {
+		proMrid, _ := s.faBasicFunction.GetFaPromrid(sectionCtx.strfcbid, sectionCtx.strfcbid)
+		sectionCtx.truedevid[sectionCtx.strfcbid] = proMrid
 		_ = s.faBasicFunction.SetFaultdevProRecord(sectionCtx.strfcbid, sectionCtx.strfcbid, faultRecordId)
 	}
 
 	if sectionCtx.strfcbid != Tripeqpid {
 		tripDev := sectionCtx.strAlldevjudge[Tripeqpid]
 		if tripDev != nil {
-			istrueProTypeTrip := s.istrueFaultSingle(tripDev, sectionCtx)
-			if istrueProTypeTrip {
-				promrid, _ := s.faBasicFunction.GetFaPromrid(Tripeqpid, sectionCtx.strfcbid)
-				sectionCtx.truedevid[Tripeqpid] = promrid
+			isTrueProTypeTrip := s.isTrueFaultSingle(tripDev, sectionCtx)
+			if isTrueProTypeTrip {
+				proMrid, _ := s.faBasicFunction.GetFaPromrid(Tripeqpid, sectionCtx.strfcbid)
+				sectionCtx.truedevid[Tripeqpid] = proMrid
 				_ = s.faBasicFunction.SetFaultdevProRecord(Tripeqpid, sectionCtx.strfcbid, faultRecordId)
 			}
 		}
@@ -274,12 +245,12 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	tripDev := sectionCtx.strAlldevjudge[Tripeqpid]
 	if tripDev != nil {
 		children := sectionCtx.ALLSWITCHDTO[tripDev.ID]
-		for _, Nowdto := range children {
-			if Nowdto == nil {
+		for _, NowDto := range children {
+			if NowDto == nil {
 				continue
 			}
-			strAfterDevId := Nowdto.ID
-			strAfterDevType := Nowdto.Type
+			strAfterDevId := NowDto.ID
+			strAfterDevType := NowDto.Type
 
 			if strAfterDevId != "" {
 				if strAfterDevType == EQUIPMENT_BK || strAfterDevType == EQUIPMENT_SW {
@@ -292,18 +263,18 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 		}
 	}
 
-	fadevids := make(map[string]struct{})
+	faDevIds := make(map[string]struct{})
 	for strFaultDevId := range sectionCtx.truedevid {
 		log.Infof("strFaultDevId=%s", strFaultDevId)
 		if strFaultDevId != "" {
 			if devDTO := sectionCtx.strAlldevjudge[strFaultDevId]; devDTO != nil {
 				faultDev[devDTO.ID] = devDTO
-				fadevids[devDTO.ID] = struct{}{}
+				faDevIds[devDTO.ID] = struct{}{}
 			}
 		}
 	}
 
-	log.Infof("curFaultAreaJudge:step01 fadevids=%v", fadevids)
+	log.Infof("curFaultAreaJudge:step01 fadevids=%v", faDevIds)
 	log.Infof("curFaultAreaJudge:step02 strFstFaultDev=%s", strFstFaultDev.String())
 
 	// 根据获取的末端设备描述故障区间
@@ -312,8 +283,8 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	CriticalDevDto := make(map[string]*graphapi.SwitchDTO)
 	topoListAll := make([]*graphapi.SwitchDTO, 0)
 	for _, strKey := range faultDev {
-		var strtmpBorder strings.Builder
-		var strtmpCon strings.Builder
+		var strTmpBorder strings.Builder
+		var strTmpCon strings.Builder
 		nconpsu := 0
 		nequipsu := 0
 		FstDevDto[strKey.ID] = strKey
@@ -323,28 +294,28 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 		areaDev = areaDev[:0]
 
 		for i := 0; i < len(topoList); i++ {
-			FaAreaEnddev := topoList[i]
-			if FaAreaEnddev == nil {
+			FaAreaEndDev := topoList[i]
+			if FaAreaEndDev == nil {
 				topoList = topoList[:0]
 				topoList = append(topoList, strKey)
 				break
 			}
 
-			devType := FaAreaEnddev.Type
+			devType := FaAreaEndDev.Type
 			if devType == EQUIPMENT_BK || devType == EQUIPMENT_SW {
-				areaDev = append(areaDev, FaAreaEnddev.ID)
+				areaDev = append(areaDev, FaAreaEndDev.ID)
 				nequipsu++
-				if strtmpBorder.Len() > 0 {
-					strtmpBorder.WriteString(":")
+				if strTmpBorder.Len() > 0 {
+					strTmpBorder.WriteString(":")
 				}
-				strtmpBorder.WriteString(FaAreaEnddev.ID)
+				strTmpBorder.WriteString(FaAreaEndDev.ID)
 
 				if i != 0 {
-					if FaAreaEnddev.IsOpen {
+					if FaAreaEndDev.IsOpen {
 						continue
 					}
-					istrueEqp := s.conbeforeBrachFaultSingle(FaAreaEnddev.ID, sectionCtx)
-					if istrueEqp {
+					isTrueEqp := s.conbeforeBrachFaultSingle(FaAreaEndDev.ID, sectionCtx)
+					if isTrueEqp {
 						continue
 					}
 					mapFaultRecord["ismorearea"] = "1"
@@ -352,16 +323,16 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 			}
 
 			if devType == EQUIPMENT_DC {
-				if FaAreaEnddev.IsOpen {
+				if FaAreaEndDev.IsOpen {
 					continue
 				}
 			}
 
-			if !contains(queryNodeList, FaAreaEnddev.ID) {
+			if !contains(queryNodeList, FaAreaEndDev.ID) {
 				continue
 			}
 
-			for _, Nowdto := range sectionCtx.ALLSWITCHDTO[FaAreaEnddev.ID] {
+			for _, Nowdto := range sectionCtx.ALLSWITCHDTO[FaAreaEndDev.ID] {
 				if Nowdto != nil {
 					topoList = append(topoList, Nowdto)
 				}
@@ -373,19 +344,19 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 			for _, FaAreaEnddevCon := range topoList {
 				devType := FaAreaEnddevCon.Type
 				topoListAll = append(topoListAll, FaAreaEnddevCon)
-				_ = s.redisClient.HSet(ctx, FA_AREA_ALLLSONLINE, FaAreaEnddevCon.ID, FaAreaEnddevCon.Name).Err()
+				_ = s.redisClientDB1.HSet(ctx, FA_AREA_ALLLSONLINE, FaAreaEnddevCon.ID, FaAreaEnddevCon.Name).Err()
 
 				nconpsu++
-				if strtmpCon.Len() > 0 {
-					strtmpCon.WriteString(":")
+				if strTmpCon.Len() > 0 {
+					strTmpCon.WriteString(":")
 				}
-				strtmpCon.WriteString(FaAreaEnddevCon.ID)
+				strTmpCon.WriteString(FaAreaEnddevCon.ID)
 				if devType == EQUIPMENT_BK || devType == EQUIPMENT_SW {
 					faultAreaSwitches = append(faultAreaSwitches, FaAreaEnddevCon)
 				}
 			}
 		}
-		log.Infof("curFaultAreaJudge:step03 strtmpCon=%s", strtmpCon.String())
+		log.Infof("curFaultAreaJudge:step03 strtmpCon=%s", strTmpCon.String())
 
 		// 根据围成的设备key生成故障区间
 		ndevsu := 0
@@ -393,7 +364,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 			devType := FaAreaEnddevCon.Type
 			if devType == EQUIPMENT_BK || devType == EQUIPMENT_SW {
 				istrueEqp := s.conbeforeBrachFaultSingle(FaAreaEnddevCon.ID, sectionCtx)
-				if istrueEqp || FaAreaEnddevCon.IsOpen || containsKey(fadevids, FaAreaEnddevCon.ID) {
+				if istrueEqp || FaAreaEnddevCon.IsOpen || containsKey(faDevIds, FaAreaEnddevCon.ID) {
 					if strBuffer.Len() > 0 {
 						strBuffer.WriteString(",")
 					}
@@ -417,7 +388,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 			if strBorderEquipment.Len() > 0 {
 				strBorderEquipment.WriteString("&")
 			}
-			strBorderEquipment.WriteString(strtmpBorder.String())
+			strBorderEquipment.WriteString(strTmpBorder.String())
 
 			if strBorderEquipsu.Len() > 0 {
 				strBorderEquipsu.WriteString(":")
@@ -433,7 +404,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 			if strConEquipment.Len() > 0 {
 				strConEquipment.WriteString("&")
 			}
-			strConEquipment.WriteString(strtmpCon.String())
+			strConEquipment.WriteString(strTmpCon.String())
 			log.Infof("curFaultAreaJudge:step06 strConEquipment=%s", strConEquipment.String())
 		}
 	}
@@ -461,7 +432,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	faultAreaAllDevJSON, _ := json.Marshal(switchDTOMapToSlice(topoSet))
 	AREAINFO["faultAreaAllDEV"] = string(faultAreaAllDevJSON)
 
-	_ = s.redisClient.HSet(ctx, redisTableAREAINFO, AREAINFO).Err()
+	_ = s.redisClientDB1.HSet(ctx, redisTableAREAINFO, AREAINFO).Err()
 
 	strDateTime := time.Now().Format("2006/01/02 15:04:05.000")
 
@@ -535,7 +506,7 @@ func (s *faultSectionJudgeService) conAfterBrachFaultSingle(NowDevId string, Ini
 	if strDevType == EQUIPMENT_BK || strDevType == EQUIPMENT_SW {
 		promrid, _ := s.faBasicFunction.GetFaPromrid(NowDevId, sectionCtx.strfcbid)
 		if promrid != "" {
-			istrueProType := s.istrueFaultSingle(Nowdto, sectionCtx)
+			istrueProType := s.isTrueFaultSingle(Nowdto, sectionCtx)
 			if istrueProType {
 				// 往前拓扑故障信号设备如果有删除
 				parentDTO := sectionCtx.parentMap[NowDevId]
@@ -584,7 +555,7 @@ func (s *faultSectionJudgeService) judgeFaultEndEquipment(strAlldevjudge map[str
 		log.Infof("judgeFaultEndEquipment strEndDevId = %s proType = %s", strEndDevId, proType)
 
 		if proType != "" {
-			istrueProType = s.istrueFaultSingle(SwitchDTO, sectionCtx)
+			istrueProType = s.isTrueFaultSingle(SwitchDTO, sectionCtx)
 			if istrueProType {
 				// 当前设备就是故障设备，则返回当前设备
 				return strEndDevId
@@ -647,7 +618,7 @@ func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string,
 
 		// 是否在线
 		Termmrid := FA_Terminal_ACTIVE + ParentId
-		val, err := s.redisClient.Get(context.Background(), Termmrid).Result()
+		val, err := s.redisClientDB0.Get(context.Background(), Termmrid).Result()
 		if err != nil || val == "0" {
 			log.Infof("开关设备%s终端不在线，不进行区间判定", ParentId)
 			return false
@@ -679,11 +650,11 @@ func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string,
 	return true
 }
 
-// istrueFaultSingle 故障区间判断末端设备故障配合保护信号是否匹配（对应Java的istrueFaultSingle）
+// isTrueFaultSingle 故障区间判断末端设备故障配合保护信号是否匹配（对应Java的istrueFaultSingle）
 // 返回值：false 无故障设备，true 存在故障设备
-func (s *faultSectionJudgeService) istrueFaultSingle(EndDevto *graphapi.SwitchDTO, sectionCtx *FaultSectionContext) bool {
+func (s *faultSectionJudgeService) isTrueFaultSingle(EndDevto *graphapi.SwitchDTO, sectionCtx *FaultSectionContext) bool {
 	strEndDevId := EndDevto.ID
-	bool := false
+	res := false
 	strDevType := EndDevto.Type
 
 	strEndDevFaSingle, _ := s.faBasicFunction.DevYxMap(strEndDevId, sectionCtx.strfcbid)
@@ -699,25 +670,25 @@ func (s *faultSectionJudgeService) istrueFaultSingle(EndDevto *graphapi.SwitchDT
 			if proType != "" {
 				if sectionCtx.FeedDevFaSingle == OverCurrent || sectionCtx.FeedDevFaSingle == InstantaneousTrip {
 					if EndDevFaSingle == OverCurrent || EndDevFaSingle == InstantaneousTrip {
-						bool = true
-						return bool
+						res = true
+						return res
 					}
 				}
 				if sectionCtx.FeedDevFaSingle == ZeroSequence && sectionCtx.FeedDevFaSingle > 0 {
 					if EndDevFaSingle == ZeroSequence {
-						bool = true
-						return bool
+						res = true
+						return res
 					}
 				}
 				if sectionCtx.FeedDevFaSingle == Grounding && sectionCtx.FeedDevFaSingle > 0 {
 					if EndDevFaSingle == Grounding {
-						bool = true
-						return bool
+						res = true
+						return res
 					}
 				}
 				if sectionCtx.FeedDevFaSingle == AccidentGeneral {
-					bool = true
-					return bool
+					res = true
+					return res
 				}
 			}
 		}
@@ -725,30 +696,30 @@ func (s *faultSectionJudgeService) istrueFaultSingle(EndDevto *graphapi.SwitchDT
 			if proType != "" {
 				if (sectionCtx.TripeqpFaSingle == OverCurrent || sectionCtx.TripeqpFaSingle == InstantaneousTrip) && sectionCtx.TripeqpFaSingle > 0 {
 					if EndDevFaSingle == OverCurrent || EndDevFaSingle == InstantaneousTrip {
-						bool = true
-						return bool
+						res = true
+						return res
 					}
 				}
 				if sectionCtx.TripeqpFaSingle == ZeroSequence && sectionCtx.TripeqpFaSingle > 0 {
 					if EndDevFaSingle != AccidentGeneral {
-						bool = true
-						return bool
+						res = true
+						return res
 					}
 				}
 				if sectionCtx.TripeqpFaSingle == Grounding && sectionCtx.TripeqpFaSingle > 0 {
 					if EndDevFaSingle != AccidentGeneral {
-						bool = true
-						return bool
+						res = true
+						return res
 					}
 				}
 				if sectionCtx.FeedDevFaSingle == AccidentGeneral {
-					bool = true
-					return bool
+					res = true
+					return res
 				}
 			}
 		}
 	}
-	return bool
+	return res
 }
 
 // istrueFaTermSingle 故障区间判断后端边界设备故障终端保护信号测点是否配置匹配测点（对应Java的istrueFaTermSingle）

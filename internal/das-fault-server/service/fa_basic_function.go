@@ -45,10 +45,11 @@ const (
 
 const (
 	FA_AREA_AREAINFO               = "t_fa_Area_AreaInfo:"
-	FA_DEV_ALLSWITCHDTO            = "t_fa_dev_allswitchdto:"
-	FA_DEV_PARENTMAP               = "t_fa_dev_parentmap:"
+	FA_DEV_ALLSWITCHDTO            = "t_fa_dev_allSwitchDTO:"
+	FA_DEV_PARENTMAP               = "t_fa_dev_parentMap:"
 	FA_KEEP_BEFORE                 = "t_fa_keep_before:"
 	FA_AREA_ALLLSONLINE            = "t_fa_area_alllsonline:"
+	FA_DEV_NODES                   = "t_fa_dev_nodes:"
 	FA_Terminal_ACTIVE             = "iot:device:active:"
 	FA_Isolation_LoadShiftINFO     = "t_fa_Isolation_LoadShiftInfo:"
 	FA_Isolation_LoadShiftINFO_NOW = "t_fa_Isolation_LoadShiftInfo_Now:"
@@ -124,8 +125,58 @@ func (f *FaBasicFunction) GetMapBef(faultRecordId string) (map[string]string, er
 // GetParentMap 获取设备父子关系映射（对应Java的getparentMap）
 // 从Redis读取 FA_DEV_PARENTMAP:faultRecordId 的hash数据
 // 返回 map[设备ID]父设备DTO
-func (f *FaBasicFunction) GetParentMap(faultRecordId string) (map[string]*graphapi.SwitchDTO, error) {
-	key := FA_DEV_PARENTMAP + faultRecordId
+//func (f *FaBasicFunction) GetParentMap(faultRecordId string) (map[string]string, error) {
+//	key := FA_DEV_PARENTMAP + faultRecordId
+//	result := make(map[string]string)
+//
+//	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+//	defer cancel()
+//
+//	rawMap, err := f.redisClientDB1.HGetAll(ctx, key).Result()
+//	if err != nil {
+//		log.Errorf("GetParentMap: 读取Redis失败, key=%s, err=%v", key, err)
+//		return result, nil
+//	}
+//
+//	for k, v := range rawMap {
+//		var dto graphapi.SwitchDTO
+//		if err := json.Unmarshal([]byte(k), &dto); err == nil {
+//			var parent graphapi.SwitchDTO
+//			if err := json.Unmarshal([]byte(v), &parent); err == nil {
+//				result[dto.ID] = &parent
+//			}
+//		}
+//	}
+//	return result, nil
+//}
+
+// GetAllSwitchDTO 获取所有开关DTO拓扑关系（对应Java的getALLSWITCHDTO）
+// 从Redis读取 FA_DEV_ALLSWITCHDTO:faultRecordId 的hash数据
+// 返回 map[设备ID]下游设备列表
+func (f *FaBasicFunction) GetAllSwitchDTO(faultRecordId string) (map[string]map[string]struct{}, error) {
+	key := FA_DEV_ALLSWITCHDTO + faultRecordId
+	result := make(map[string]map[string]struct{})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	rawMap, err := f.redisClientDB1.HGetAll(ctx, key).Result()
+	if err != nil {
+		log.Errorf("GetSwitchIdMap: 读取Redis失败, key=%s, err=%v", key, err)
+		return result, nil
+	}
+
+	for k, v := range rawMap {
+		var childrenSet map[string]struct{}
+		if err := json.Unmarshal([]byte(v), &childrenSet); err == nil {
+			result[k] = childrenSet
+		}
+	}
+	return result, nil
+}
+
+func (f *FaBasicFunction) GetNodes(faultRecordId string) (map[string]*graphapi.SwitchDTO, error) {
+	key := FA_DEV_NODES + faultRecordId
 	result := make(map[string]*graphapi.SwitchDTO)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -133,45 +184,14 @@ func (f *FaBasicFunction) GetParentMap(faultRecordId string) (map[string]*grapha
 
 	rawMap, err := f.redisClientDB1.HGetAll(ctx, key).Result()
 	if err != nil {
-		log.Errorf("GetParentMap: 读取Redis失败, key=%s, err=%v", key, err)
+		log.Errorf("GetNodes: 读取Redis失败, key=%s, err=%v", key, err)
 		return result, nil
 	}
 
 	for k, v := range rawMap {
 		var dto graphapi.SwitchDTO
-		if err := json.Unmarshal([]byte(k), &dto); err == nil {
-			var parent graphapi.SwitchDTO
-			if err := json.Unmarshal([]byte(v), &parent); err == nil {
-				result[dto.ID] = &parent
-			}
-		}
-	}
-	return result, nil
-}
-
-// GetAllSwitchDTO 获取所有开关DTO拓扑关系（对应Java的getALLSWITCHDTO）
-// 从Redis读取 FA_DEV_ALLSWITCHDTO:faultRecordId 的hash数据
-// 返回 map[设备ID]下游设备列表
-func (f *FaBasicFunction) GetAllSwitchDTO(faultRecordId string) (map[string][]*graphapi.SwitchDTO, error) {
-	key := FA_DEV_ALLSWITCHDTO + faultRecordId
-	result := make(map[string][]*graphapi.SwitchDTO)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	rawMap, err := f.redisClientDB1.HGetAll(ctx, key).Result()
-	if err != nil {
-		log.Errorf("GetAllSwitchDTO: 读取Redis失败, key=%s, err=%v", key, err)
-		return result, nil
-	}
-
-	for k, v := range rawMap {
-		var dto graphapi.SwitchDTO
-		if err := json.Unmarshal([]byte(k), &dto); err == nil {
-			var children []*graphapi.SwitchDTO
-			if err := json.Unmarshal([]byte(v), &children); err == nil {
-				result[dto.ID] = children
-			}
+		if err := json.Unmarshal([]byte(v), &dto); err == nil {
+			result[k] = &dto
 		}
 	}
 	return result, nil
@@ -213,7 +233,6 @@ func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, e
 	// 获取设备信息，判断是否需要查询父设备遥信
 	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
 	if err != nil {
-		log.Warnf("DevYxMap: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
 		return result, nil
 	}
 
@@ -227,7 +246,6 @@ func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, e
 		EquipmentMrids: queryId,
 	}
 
-	// 调用遥信分页查询（当前项目中无对应HTTP接口）
 	yxList, err := f.ykfHttpClient.RealtimeDataQueryService().GetDtYxPage(yxPageQueryDTO)
 	if err != nil {
 		log.Warnf("DevYxMap: 查询遥信分页失败, queryId=%s, err=%v", queryId, err)
@@ -265,7 +283,6 @@ func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error
 	// 获取设备信息，判断是否需要查询父设备遥信
 	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
 	if err != nil {
-		log.Warnf("GetFaPromrid: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
 		return "", nil
 	}
 
@@ -276,12 +293,10 @@ func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error
 
 	yxList, err := queryYxDataListById(ctx, redisClient, queryId)
 	if err != nil {
-		log.Warnf("GetFaPromrid: 查询遥信数据失败, queryId=%s, err=%v", queryId, err)
 		return "", nil
 	}
 
 	if len(yxList) == 0 {
-		log.Infof("GetFaPromrid: 设备保护信号信息为空, equipmentId=%s", equipmentId)
 		return "", nil
 	}
 
