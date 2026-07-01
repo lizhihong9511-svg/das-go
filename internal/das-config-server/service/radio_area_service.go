@@ -41,7 +41,7 @@ func (s *radioAreaService) ListByFeederHasTransfer(c *gin.Context, feederMrid st
 		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, "+
 			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, "+
 			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, "+
-			"power_grid_unit_mrid, area, `type`").Where("feeder_mrid = ?", feederMrid).Find(&radioAreaTransformerVOList)
+			"power_grid_unit_mrid, area, \"type\"").Where("feeder_mrid = ?", feederMrid).Find(&radioAreaTransformerVOList)
 	if radioAreaTransformerVOList == nil {
 		return make([]*radio_area.RadioAreaTransformerVO, 0), nil
 	}

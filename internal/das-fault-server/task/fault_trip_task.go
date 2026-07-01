@@ -199,15 +199,16 @@ func (t *TripTask) Run() {
 		}
 	}
 
-	faKeepBeore := constant.FA_KEEP_BEFORE + equipmentMrid
-	faDevAllSwitchDto := constant.FA_DEV_ALLSWITCHDTO + equipmentMrid
-	faDevParentMap := constant.FA_DEV_PARENTMAP + equipmentMrid
+	faKeepBeore := constant.FA_KEEP_BEFORE + strFaultRecordId
+	faDevAllSwitchDto := constant.FA_DEV_ALLSWITCHDTO + strFaultRecordId
+	faDevParentMap := constant.FA_DEV_PARENTMAP + strFaultRecordId
+	faNodes := constant.FA_DEV_NODES + strFaultRecordId
 	err = redisClient.HSet(t.ctx, faKeepBeore, faultBeforeState).Err()
 	if err != nil {
 		log.Error("保存故障前状态到Redis失败", zap.Error(err), zap.Any("faultBeforeState", faultBeforeState))
 		return
 	}
-	err = saveAdjacencyMapPutAll(t.ctx, redisClient, faDevAllSwitchDto, adjacencyMap)
+	err = saveSwitchIdMapPutAll(t.ctx, redisClient, faDevAllSwitchDto, adjacencyMap)
 	if err != nil {
 		log.Error("保存设备总路径到Redis失败", zap.Error(err), zap.Any("adjacencyMap", adjacencyMap))
 		return
@@ -217,10 +218,12 @@ func (t *TripTask) Run() {
 		log.Error("设备父关系节点", zap.Error(err), zap.Any("parentMap", parentMap))
 		return
 	}
-	log.Info("故障前状态,设备总路径,设备父关系节点",
-		zap.Any("faultBeforeState", faultBeforeState),
-		zap.Any("adjacencyMap", adjacencyMap),
-		zap.Any("parentMap", parentMap))
+	err = saveNodesMapPutAll(t.ctx, redisClient, faNodes, nodes)
+	if err != nil {
+		log.Error("设备节点信息保存失败", zap.Error(err))
+		return
+	}
+
 	powerPath := busbarSectionPaths[0]
 	if len(powerPath) < 2 {
 		log.Warn("电源点长度不足", zap.Any("powerPath", powerPath))
@@ -525,7 +528,7 @@ func countProtectionSignalTypesRecursive(ctx context.Context, current *graphapi.
 	}
 }
 
-func saveAdjacencyMapPutAll(ctx context.Context, client *redis.Client, hashKey string, adjacencyMap map[string]map[string]struct{}) error {
+func saveSwitchIdMapPutAll(ctx context.Context, client *redis.Client, hashKey string, adjacencyMap map[string]map[string]struct{}) error {
 	hashData := make(map[string]interface{}, len(adjacencyMap))
 
 	for from, set := range adjacencyMap {
@@ -537,5 +540,17 @@ func saveAdjacencyMapPutAll(ctx context.Context, client *redis.Client, hashKey s
 		hashData[from] = valBytes
 	}
 
+	return client.HSet(ctx, hashKey, hashData).Err()
+}
+func saveNodesMapPutAll(ctx context.Context, client *redis.Client, hashKey string, nodes map[string]*graphapi.SwitchDTO) error {
+	hashData := make(map[string]interface{}, len(nodes))
+	for id, node := range nodes {
+		valBytes, err := json.Marshal(node)
+		if err != nil {
+			zap.L().Error("序列化节点失败", zap.String("id", id), zap.Error(err))
+			continue
+		}
+		hashData[id] = valBytes
+	}
 	return client.HSet(ctx, hashKey, hashData).Err()
 }
