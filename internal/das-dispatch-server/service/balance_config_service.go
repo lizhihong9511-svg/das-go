@@ -563,6 +563,9 @@ func (s *balanceConfigService) getHistoryCourtsParam(ctx context.Context, paramV
 	if err != nil {
 		return
 	}
+	for _, output := range outputList {
+		output.ControlAreaType = output.ControlAreaID
+	}
 	paramVo.Outputs = outputList
 }
 
