@@ -32,6 +32,11 @@ func (g *Graph) UpdateSwitchNodeYxData(data map[string]*DeviceYxData) {
 		if ok {
 			// 设置遥信属性值
 			node.SetYxPropValue(prop, yxData)
+			if node.IsClosed() {
+				node.SetProperty("open", "false")
+			} else {
+				node.SetProperty("open", "true")
+			}
 		}
 	}
 }
