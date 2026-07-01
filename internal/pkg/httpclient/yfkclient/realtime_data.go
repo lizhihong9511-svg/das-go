@@ -1,6 +1,8 @@
 package yfkclient
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -27,6 +29,26 @@ func newRealtimeDataQuery(c *baseClient) httpclient.RealtimeDataQueryService {
 		baseClient: c,
 		addr:       c.addr + "/common/dataquery/realtime",
 	}
+}
+
+func (r realtimeDataQuery) GetRealtimeData(typeParam string, mridList string) (*dataquery_api.RealTimeData, error) {
+	reqBody := map[string]string{
+		"type":     typeParam,
+		"mridList": mridList,
+	}
+	jsonData, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(http.MethodPost, r.addr+"/data", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, err
+	}
+	respData, err := executeHttpRequest[*dataquery_api.RealTimeData](r.httpClient, req)
+	if err != nil {
+		return nil, err
+	}
+	return respData, nil
 }
 
 func (r realtimeDataQuery) GetDtYxPage(yxPageQueryDTO dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error) {

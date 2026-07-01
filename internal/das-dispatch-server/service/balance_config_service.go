@@ -46,10 +46,11 @@ type balanceConfigService struct {
 	baseFeederService    httpclient.BaseFeederService
 	baseRadioAreaService httpclient.BaseRadioAreaClient
 	yfkAdapter           IYfkAdapterService
+	courtsBalanceService CourtsBalanceService
 }
 
 // NewBalanceConfigService 创建主动平衡配置服务
-func newBalanceConfigService(configRepo store.BalanceConfigRepository, inputRepo store.BalanceInputRepository, outputRepo store.BalanceOutputRepository, balanceManagerRepo store.BalanceManagerRepository, baseFeederService httpclient.BaseFeederService, baseRadioAreaService httpclient.BaseRadioAreaClient) BalanceConfigService {
+func newBalanceConfigService(configRepo store.BalanceConfigRepository, inputRepo store.BalanceInputRepository, outputRepo store.BalanceOutputRepository, balanceManagerRepo store.BalanceManagerRepository, baseFeederService httpclient.BaseFeederService, baseRadioAreaService httpclient.BaseRadioAreaClient, courtsBalanceService CourtsBalanceService) BalanceConfigService {
 	return &balanceConfigService{
 		configRepo:           configRepo,
 		inputRepo:            inputRepo,
@@ -58,6 +59,7 @@ func newBalanceConfigService(configRepo store.BalanceConfigRepository, inputRepo
 		baseFeederService:    baseFeederService,
 		baseRadioAreaService: baseRadioAreaService,
 		yfkAdapter:           NewYfkAdapterService(),
+		courtsBalanceService: courtsBalanceService,
 	}
 }
 
@@ -523,104 +525,9 @@ func (s *balanceConfigService) GetCourtsLastParam(ctx context.Context, courtsId 
 
 // doCalcCourts 台区主动平衡核心计算方法
 // 方法作用：计算台区平衡参数，不生成BalanceManager记录
-// 必要性：被getCourtsLastParamPlus调用，分离计算逻辑和记录生成逻辑
+// 必要性：被getCourtsLastParam调用，分离计算逻辑和记录生成逻辑
 func (s *balanceConfigService) doCalcCourts(ctx context.Context, courtsId string) (*api.BalanceParamVo, error) {
-	paramVo := &api.BalanceParamVo{}
-
-	// 1、查询主动平衡目标参数
-	configList, err := s.configRepo.GetBalanceConfig(ctx, courtsId, "RUN")
-	if err != nil {
-		return nil, fmt.Errorf("查询平衡配置失败: %w", err)
-	}
-
-	if len(configList) == 0 {
-		return paramVo, nil
-	}
-
-	paramVo.AreaName = configList[0].AreaName
-
-	// 2、查询主动平衡输入参数
-	// 查询台区下配变
-	deviceInfo, _ := s.yfkAdapter.GetTransformerById(ctx, "", courtsId)
-
-	inputVoList := make([]*api.BalanceInputVo, 0)
-	for _, config := range configList {
-		if config.Identifier.Key == "" {
-			continue
-		}
-
-		paramVo.AreaName = config.AreaName
-		vo := &api.BalanceInputVo{
-			Identifier:     config.Identifier,
-			PriorityLevel:  config.PriorityLevel,
-			LimitCondition: config.LimitCondition,
-			LimitValue:     config.LimitValue,
-			LimitUnit:      config.LimitUnit,
-		}
-
-		// 查询当前控制目标的最新值
-		if deviceInfo != nil && deviceInfo.Id != "" {
-			realValue, err := s.calcNetRealValue(ctx, deviceInfo.Id, config.Identifier)
-			if err == nil && realValue != nil {
-				vo.RealValue = fmt.Sprintf("%.2f", *realValue)
-			} else {
-				vo.RealValue = "--"
-			}
-		} else {
-			vo.RealValue = "--"
-		}
-
-		// TODO: 调控值需根据实际值和限制条件实时计算（参照Java的ExpressionUtils和calcCourtControlValue），暂设为0
-		vo.ControlValue = 0
-
-		inputVoList = append(inputVoList, vo)
-	}
-
-	// 按优先级升序排序
-	sort.Slice(inputVoList, func(i, j int) bool {
-		return inputVoList[i].PriorityLevel.Code < inputVoList[j].PriorityLevel.Code
-	})
-
-	paramVo.Inputs = inputVoList
-
-	// 3、查询主动平衡输出参数
-	outputList := s.handleCourtsOutputList(ctx, courtsId)
-
-	// 处理台区平衡控制值
-	s.calculateCourtsCounts(paramVo, outputList)
-
-	// 设置线路值为0
-	paramVo.LineValue = 0
-
-	// 台区总的调节
-	paramVo.Counts = paramVo.Counts + paramVo.LineValue
-
-	// 分配调节值
-	if paramVo.CourtsValue != 0 {
-		balanceOutput := s.getStoredBalanceOutput(outputList)
-		if balanceOutput != nil {
-			counts := paramVo.Counts
-			balanceOutput.TargetValue = counts
-			balanceOutput.RealValue = counts
-
-			if balanceOutput.DownValue <= counts && counts <= balanceOutput.UpValue {
-				balanceOutput.Deviation = 0
-			} else {
-				var controlledDeviation float32
-				if counts > 0 {
-					controlledDeviation = counts - balanceOutput.UpValue
-				} else if counts < 0 {
-					controlledDeviation = counts - balanceOutput.DownValue
-				} else {
-					controlledDeviation = 0
-				}
-				balanceOutput.Deviation = controlledDeviation
-			}
-		}
-	}
-	paramVo.Outputs = outputList
-
-	return paramVo, nil
+	return s.courtsBalanceService.DoCalcCourts(ctx, courtsId)
 }
 
 // getHistoryCourtsParam 获取台区历史参数

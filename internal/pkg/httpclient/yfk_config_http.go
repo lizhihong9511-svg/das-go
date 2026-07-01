@@ -104,6 +104,7 @@ type BaseStationService interface {
 
 type RealtimeDataQueryService interface {
 	GetDtYxPage(dto dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error)
+	GetRealtimeData(typeParam string, mridList string) (*dataquery_api.RealTimeData, error)
 }
 
 // GraphConfigService 图形配置服务
