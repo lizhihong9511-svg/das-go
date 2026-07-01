@@ -85,15 +85,36 @@ func (h *historyTableCache) loadTablesFromDB(ctx context.Context) ([]string, err
 		return nil, err
 	}
 
-	var tableNames []string
-
-	// 达梦数据库查询历史表名列表
-	err = db.WithContext(ctx).
-		Raw("SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME LIKE 'record_%' ORDER BY TABLE_NAME").
-		Pluck("TABLE_NAME", &tableNames).Error
-
+	// 获取底层 sql.DB 以检测数据库类型
+	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, err
+	}
+
+	var tableNames []string
+
+	// 先尝试使用 SQLite 的 sqlite_master 表查询
+	err = db.WithContext(ctx).
+		Raw("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE ?", "record_%").
+		Pluck("name", &tableNames).Error
+
+	if err != nil {
+		// SQLite 查询失败，说明可能是达梦/Oracle 数据库，尝试使用 USER_TABLES
+		log.Debugf("sqlite_master 查询失败，尝试使用 USER_TABLES: %v", err)
+		err = db.WithContext(ctx).
+			Raw("SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME LIKE 'record_%' ORDER BY TABLE_NAME").
+			Pluck("TABLE_NAME", &tableNames).Error
+
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		log.Debug("使用 SQLite 元数据查询历史表")
+	}
+
+	// 检查数据库连接是否正常
+	if err := sqlDB.PingContext(ctx); err != nil {
+		log.Warnf("数据库连接检查失败: %v", err)
 	}
 
 	return tableNames, nil

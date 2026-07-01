@@ -104,12 +104,22 @@ func generateExpectedTables(currentStart time.Time, createAheadDays int, interva
 func loadExistingTables(db *sql.DB, tablePrefix string) (map[string]bool, error) {
 	existingTables := make(map[string]bool)
 
-	// 使用 USER_TABLES 查询当前用户的表
-	query := "SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME LIKE ?"
+	// 先尝试使用 SQLite 的 sqlite_master 表查询
+	query := "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE ?"
 	rows, err := db.Query(query, tablePrefix+"%")
+	
 	if err != nil {
-		return nil, fmt.Errorf("查询已有表失败: %w", err)
+		// SQLite 查询失败，说明可能是达梦/Oracle 数据库，尝试使用 USER_TABLES
+		log.Debugf("sqlite_master 查询失败，尝试使用 USER_TABLES: %v", err)
+		query = "SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME LIKE ?"
+		rows, err = db.Query(query, tablePrefix+"%")
+		if err != nil {
+			return nil, fmt.Errorf("查询已有表失败: %w", err)
+		}
+	} else {
+		log.Debug("使用 SQLite 元数据查询表")
 	}
+	
 	defer rows.Close()
 
 	for rows.Next() {
@@ -125,6 +135,7 @@ func loadExistingTables(db *sql.DB, tablePrefix string) (map[string]bool, error)
 		return nil, fmt.Errorf("遍历查询结果失败: %w", err)
 	}
 
+	log.Infof("查询到已存在的表数量: %d", len(existingTables))
 	return existingTables, nil
 }
 
