@@ -53,7 +53,7 @@ func (r *fileDirectoryRepository) ExistByParentIdAndName(ctx context.Context, pa
 	if parentId == 0 {
 		query = query.Where("parent_id IS NULL")
 	} else {
-		query = query.Where("parent_id = ?")
+		query = query.Where("parent_id = ?", parentId)
 	}
 
 	err := query.Count(&count).Error
