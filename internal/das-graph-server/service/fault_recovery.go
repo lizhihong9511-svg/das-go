@@ -453,12 +453,53 @@ func (f *faultRecoveryServiceImpl) QueryAllFeedRelatedBySwitchId(ctx context.Con
 	if feeder.MonitorGraph == "" {
 		return nil, errors.WithCode(code.ErrBusinessCode, "当前馈线没有绑定馈线监视图")
 	}
-
+	adjacentFeeds, err := f.srv.TopoToolbox().QueryAdjacentFaGraphAndFeederTopology(ctx, feederId)
+	if err != nil {
+		return nil, err
+	}
+	allFeeders := make(map[string]struct{})
+	allFeeders[feederId] = struct{}{}
+	for feed := range adjacentFeeds {
+		allFeeders[feed] = struct{}{}
+	}
 	// 第二步：使用queryAllFeederConnectionTopology一次性获取合并后的拓扑
+	feederIdList := make([]string, 0, len(allFeeders))
+	for fid := range allFeeders {
+		feederIdList = append(feederIdList, fid)
+	}
 	graph, err := f.srv.TopoToolbox().QueryGraphById(ctx, feeder.MonitorGraph, enums.LevelTwo)
 	if err != nil {
 		return nil, err
 	}
+	var nodeInFeeder = func(node *model.GraphNode) bool {
+		fid := node.GetProperty("EquipmentBelongtoFeeder")
+		if fid == "" {
+			fid = node.GetProperty("EquipmentContainer")
+		}
+		if _, ok := allFeeders[fid]; ok {
+			return true
+		}
+		return false
+	}
+	// 删除无效的连接关系
+	var newAdjacencyList = make(map[string]map[string]struct{})
+	for nodeId, neighborIds := range graph.AdjacencyList {
+		node := graph.GraphNodes[nodeId]
+		if node == nil {
+			continue
+		}
+		// CN节点，母线，出线开关保留
+		if node.Type == "ConnectivityNode" || node.IsOutputSwitch() || node.IsPowerSource() {
+			newAdjacencyList[nodeId] = neighborIds
+			continue
+		}
+
+		if nodeInFeeder(node) {
+			newAdjacencyList[nodeId] = neighborIds
+		}
+
+	}
+	graph.AdjacencyList = newAdjacencyList
 	graphTree := graph.ToGraphTree(nil)
 	return f.buildGraphFaDataFromTree(graphTree, switchId)
 }
