@@ -519,7 +519,21 @@ func (s *balanceConfigService) GetCourtsLastParam(ctx context.Context, courtsId 
 		// 查询历史数据
 		s.getHistoryCourtsParam(ctx, paramVo, balanceManager)
 	}
+	// 查询微电网功率数据
+	powerInfo, err := s.yfkAdapter.GetPowerByNetId(ctx, "", courtsId)
+	if err != nil {
+		return nil, fmt.Errorf("查询微电网功率数据失败: %w", err)
+	}
 
+	// 设置负荷和光伏发电
+	if powerInfo != nil {
+		paramVo.LoadValue = float32(powerInfo.LoadPac)
+		paramVo.PhotovoltaicPower = float32(powerInfo.PhotovoltaicPac)
+	}
+	if paramVo.Counts == 0 {
+		paramVo.Counts = paramVo.LoadValue - paramVo.PhotovoltaicPower
+		paramVo.CourtsValue = paramVo.LoadValue - paramVo.PhotovoltaicPower
+	}
 	return paramVo, nil
 }
 
@@ -566,6 +580,7 @@ func (s *balanceConfigService) getHistoryCourtsParam(ctx context.Context, paramV
 	for _, output := range outputList {
 		output.ControlAreaType = output.ControlAreaID
 	}
+	paramVo.CourtsValue = counts
 	paramVo.Outputs = outputList
 }
 

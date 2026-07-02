@@ -494,7 +494,7 @@ func (s *yfkAdapterService) QueryEquipmentRatedCurrent(ctx context.Context, toke
 // GetPowerByNetId 获取微电网功率数据
 // 作用：从 yfk-dataquery-service 获取微电网的负荷、光伏等功率数据
 func (s *yfkAdapterService) GetPowerByNetId(ctx context.Context, tokenId, netId string) (*api.StatisticsDataVO, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetStatisticData("", netId, "")
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetStatisticData("", "", netId)
 	if err != nil {
 		return nil, err
 	}
