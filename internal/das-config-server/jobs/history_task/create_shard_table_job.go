@@ -104,22 +104,13 @@ func generateExpectedTables(currentStart time.Time, createAheadDays int, interva
 func loadExistingTables(db *sql.DB, tablePrefix string) (map[string]bool, error) {
 	existingTables := make(map[string]bool)
 
-	// 先尝试使用 SQLite 的 sqlite_master 表查询
+	// 使用 SQLite 的 sqlite_master 表查询
 	query := "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE ?"
 	rows, err := db.Query(query, tablePrefix+"%")
-	
 	if err != nil {
-		// SQLite 查询失败，说明可能是达梦/Oracle 数据库，尝试使用 USER_TABLES
-		log.Debugf("sqlite_master 查询失败，尝试使用 USER_TABLES: %v", err)
-		query = "SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME LIKE ?"
-		rows, err = db.Query(query, tablePrefix+"%")
-		if err != nil {
-			return nil, fmt.Errorf("查询已有表失败: %w", err)
-		}
-	} else {
-		log.Debug("使用 SQLite 元数据查询表")
+		return nil, fmt.Errorf("查询已有表失败: %w", err)
 	}
-	
+
 	defer rows.Close()
 
 	for rows.Next() {
@@ -143,16 +134,15 @@ func loadExistingTables(db *sql.DB, tablePrefix string) (map[string]bool, error)
 func buildCreateTableSQL(tableName string) []string {
 	var sqls []string
 
-	// 1. 建表
+	// 1. 建表（兼容 SQLite 和达梦数据库）
 	createTableSQL := fmt.Sprintf(`
 		CREATE TABLE %s (
-			"record_id"     NUMBER(20) NOT NULL,
-			"no"            VARCHAR2(64) NOT NULL,
-			"station"       VARCHAR2(64),
-			"prop"          VARCHAR2(64),
-			"report_time"   NUMBER(20) NOT NULL,
-			"value"         DOUBLE(53),
-			UNIQUE ("no", "report_time"),
+			"record_id"     BIGINT NOT NULL,
+			"no"            VARCHAR(64) NOT NULL,
+			"station"       VARCHAR(64),
+			"prop"          VARCHAR(64),
+			"report_time"   BIGINT NOT NULL,
+			"value"         DOUBLE,
 			PRIMARY KEY ("no", "report_time")
 		)`, tableName)
 

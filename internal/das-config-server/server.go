@@ -126,8 +126,7 @@ func initConfigVersionListener(cfg *config.Config) {
 	// 启动时初始化StorageTask（受总开关和子开关双重控制）
 	var storageTask *history_task.StorageTask
 	if cfg.ScheduledTasks.Enabled && cfg.ScheduledTasks.StorageTask.Enabled {
-		storageCfg := cfg.ScheduledTasks.StorageTask
-		storageTask = listener.InitStorageTaskOnStartup(srv, storageCfg.DatasourceName, storageCfg.RedisName, storageCfg.Enabled)
+		storageTask = listener.InitStorageTaskOnStartup(srv, &cfg.ScheduledTasks.StorageTask)
 	} else {
 		log.Info("定时任务总开关或 StorageTask 开关已关闭，跳过 StorageTask 初始化")
 	}
