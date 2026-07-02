@@ -51,8 +51,10 @@ datasource:
     auto-migrate: false
 
   - name: history
-    database: data_server # 系统所用的数据库名
-    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+   # database: data_server # 系统所用的数据库名
+   # database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    database: D:/data/config.db # 系统所用的数据库名
+    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
     host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
@@ -137,7 +139,7 @@ feature:
 
 # ===== 定时任务配置 =====
 scheduled-tasks:
-  enabled: false  # 定时任务总开关
+  enabled: true  # 定时任务总开关
   # 清理历史数据任务
   clear-data-job:
     enabled: true
@@ -160,7 +162,7 @@ scheduled-tasks:
 
   # 存储分钟级数据任务
   storage-task:
-    enabled: false  # 改为 true 启用定时任务
+    enabled: true  # 改为 true 启用定时任务
     datasource-name: history    # 存储数据使用的数据库实例名称
     redis-name: DB0
     # 高级性能调优参数（可选，不配置则使用默认值）

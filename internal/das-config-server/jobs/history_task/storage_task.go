@@ -97,9 +97,12 @@ func (s *StorageTask) initTask(ctx context.Context) {
 		}
 
 		saveTimeStr := fmt.Sprintf("%d", saveTime)
-		cronExpr := ParseCronExpression(int(saveTime))
+		// TODO: 测试用 - 按秒生成 cron 表达式（假设 saveTime 是秒）
+		// 测试完成后，删除下面这行，取消注释原来的那行
+		cronExpr := ParseCronExpressionBySeconds(int(saveTime))
+		// cronExpr := ParseCronExpression(int(saveTime))  // 原来按分钟生成
 		if cronExpr == "" {
-			log.Warnf("无效的保存周期: %d 分钟", saveTime)
+			log.Warnf("无效的保存周期: %d 秒", saveTime)
 			continue
 		}
 

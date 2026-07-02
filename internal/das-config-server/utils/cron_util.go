@@ -25,6 +25,13 @@ func GetCron(saveMinutes int) string {
 	return getCron(period)
 }
 
+// GetCronBySeconds 直接将秒数转换为 cron 表达式（用于测试）
+// 参数 saveSeconds: 保存周期（秒）
+// 返回: cron 表达式（6段式，带秒）
+func GetCronBySeconds(saveSeconds int) string {
+	return getCron(saveSeconds)
+}
+
 // getCron 秒转换成 cron 表达式
 func getCron(period int) string {
 	if period < 0 {

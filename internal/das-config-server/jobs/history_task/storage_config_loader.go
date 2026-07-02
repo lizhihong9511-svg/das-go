@@ -266,6 +266,13 @@ func ParseCronExpression(saveMinutes int) string {
 	return utils.GetCron(saveMinutes)
 }
 
+// ParseCronExpressionBySeconds 根据秒数解析为 cron 表达式（用于测试）
+// 参数 saveSeconds: 保存周期（秒）
+// 返回: cron 表达式
+func ParseCronExpressionBySeconds(saveSeconds int) string {
+	return utils.GetCronBySeconds(saveSeconds)
+}
+
 // ExtractMridsFromKeys 从 Redis Key 中提取 MRID 列表
 func ExtractMridsFromKeys(keys []string, prefix string) []string {
 	mrids := make([]string, 0, len(keys))
