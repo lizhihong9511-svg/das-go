@@ -2,14 +2,9 @@ package control
 
 import (
 	"fmt"
-	"log"
 
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
-	myMqtt "git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
-	"git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/service"
-	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
-	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"github.com/gin-gonic/gin"
 )
@@ -20,24 +15,8 @@ type RemoteControlController struct {
 }
 
 func newRemoteControlController() *RemoteControlController {
-	// 获取 Redis 客户端（使用项目公共组件）
-	redisClient, err := datasource.GetRedisManager().GetClient("DB0")
-	if err != nil {
-		log.Printf("获取 Redis 客户端失败: %v", err)
-		return nil
-	}
-
-	// 包装为 go-control/redis.Client 类型
-	goControlRedis := redis.NewClient(redisClient.Client)
-
-	// 获取 MQTT 生产者（使用项目公共组件）
-	mqttProducer := mqtthandler.GetPublisher()
-
-	// 包装已有的MQTT客户端为 go-control/mqtt.Client
-	mqttClient := myMqtt.NewClientWithExisting(mqttProducer.GetClient())
-
 	return &RemoteControlController{
-		controlService: service.NewControlService(mqttClient, goControlRedis),
+		controlService: service.GetControlService(),
 	}
 }
 

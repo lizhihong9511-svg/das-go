@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/config"
+	goControlMqtt "git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
+	goControlRedis "git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
+	goControlService "git.utapp.cn/das-go/internal/das-config-server/go-control/service"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
@@ -86,6 +89,9 @@ func run(opts *options.Options) app.RunFunc {
 
 		// MQTT
 		err = initMqtt(opts.MQTTOptions)
+
+		// 初始化 ControlService 单例（供各控制器直接使用，无需传参）
+		initControlService()
 
 		cfg, err := config.CreateConfigFromOptions(opts)
 		if err != nil {
@@ -189,4 +195,25 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 	log.Info("MQTT客户端初始化完成")
 
 	return nil
+}
+
+// initControlService 初始化 ControlService 单例
+// 在 MQTT 和 Redis 初始化完成后调用，供各控制器直接使用
+func initControlService() {
+	redisClient, err := datasource.GetRedisManager().GetClient("DB0")
+	if err != nil {
+		log.Warnf("初始化 ControlService 失败: 获取 Redis 客户端失败: %v", err)
+		return
+	}
+	goControlRedis := goControlRedis.NewClient(redisClient.Client)
+
+	mqttPublisher := mqtthandler.GetPublisher()
+	if mqttPublisher == nil || mqttPublisher.GetClient() == nil {
+		log.Warn("初始化 ControlService 失败: MQTT Publisher 未就绪")
+		return
+	}
+	mqttClient := goControlMqtt.NewClientWithExisting(mqttPublisher.GetClient())
+
+	goControlService.InitControlService(mqttClient, goControlRedis)
+	log.Info("ControlService 单例初始化完成")
 }
