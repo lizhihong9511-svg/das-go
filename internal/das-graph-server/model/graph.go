@@ -150,7 +150,7 @@ func (g *Graph) ToGraphTree(cond FindNodeCondition) []*GraphTreeNode {
 	var rootNodes []*GraphTreeNode
 
 	for _, startNode := range startNodeList {
-		visited := make(map[*GraphNode]bool)
+		visited := make(map[string]bool)
 		nodeTreeDTO := &GraphTreeNode{
 			GraphNode: startNode,
 			ParentID:  "",
@@ -163,14 +163,16 @@ func (g *Graph) ToGraphTree(cond FindNodeCondition) []*GraphTreeNode {
 }
 
 // buildTreeDFS 使用深度优先搜索构建树形结构
-func (g *Graph) buildTreeDFS(currentNode *GraphNode, currentTreeNode *GraphTreeNode, visited map[*GraphNode]bool, keyNodeCondition func(*GraphNode) bool) {
-	visited[currentNode] = true
+// 逻辑说明：
+// - 如果邻居是关键节点：创建树节点并添加到树，递归时传入新节点
+// - 如果邻居不是关键节点：不添加到树，递归时保持当前树节点不变（跳过中间节点）
+func (g *Graph) buildTreeDFS(currentNode *GraphNode, currentTreeNode *GraphTreeNode, visited map[string]bool, keyNodeCondition func(*GraphNode) bool) {
+	visited[currentNode.ID] = true
 
-	// 获取当前节点的邻居节点
 	var neighbors []*GraphNode
 	if neighborIDs, exists := g.AdjacencyList[currentNode.ID]; exists {
 		for neighborID := range neighborIDs {
-			if neighborNode, exists := g.GraphNodes[neighborID]; exists && !visited[neighborNode] {
+			if neighborNode, exists := g.GraphNodes[neighborID]; exists && !visited[neighborNode.ID] {
 				neighbors = append(neighbors, neighborNode)
 			}
 		}
@@ -178,20 +180,19 @@ func (g *Graph) buildTreeDFS(currentNode *GraphNode, currentTreeNode *GraphTreeN
 
 	for _, neighbor := range neighbors {
 		if keyNodeCondition == nil || keyNodeCondition(neighbor) {
-			// 创建子节点
+			// 是关键节点：创建子树节点
 			childNode := &GraphTreeNode{
 				GraphNode: neighbor,
 				ParentID:  currentNode.ID,
 				Children:  make([]*GraphTreeNode, 0),
 			}
 
-			// 将子节点添加到当前节点的子节点列表
 			currentTreeNode.Children = append(currentTreeNode.Children, childNode)
 
 			// 递归构建子树
 			g.buildTreeDFS(neighbor, childNode, visited, keyNodeCondition)
 		} else {
-			// 如果邻居节点不满足条件，继续向下搜索
+			// 非关键节点：继续DFS但不添加到树中
 			g.buildTreeDFS(neighbor, currentTreeNode, visited, keyNodeCondition)
 		}
 	}

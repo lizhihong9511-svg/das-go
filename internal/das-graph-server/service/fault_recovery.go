@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
@@ -459,7 +460,7 @@ func (f *faultRecoveryServiceImpl) QueryAllFeedRelatedBySwitchId(ctx context.Con
 	}
 	allFeeders := make(map[string]struct{})
 	allFeeders[feederId] = struct{}{}
-	for feed := range adjacentFeeds {
+	for _, feed := range adjacentFeeds {
 		allFeeders[feed] = struct{}{}
 	}
 	// 第二步：使用queryAllFeederConnectionTopology一次性获取合并后的拓扑
@@ -467,39 +468,38 @@ func (f *faultRecoveryServiceImpl) QueryAllFeedRelatedBySwitchId(ctx context.Con
 	for fid := range allFeeders {
 		feederIdList = append(feederIdList, fid)
 	}
-	graph, err := f.srv.TopoToolbox().QueryGraphById(ctx, feeder.MonitorGraph, enums.LevelTwo)
+	graph, err := f.srv.TopoToolbox().QueryAllFeederConnectionTopology(ctx, feederIdList)
 	if err != nil {
 		return nil, err
 	}
-	var nodeInFeeder = func(node *model.GraphNode) bool {
-		fid := node.GetProperty("EquipmentBelongtoFeeder")
-		if fid == "" {
-			fid = node.GetProperty("EquipmentContainer")
-		}
-		if _, ok := allFeeders[fid]; ok {
-			return true
-		}
-		return false
-	}
-	// 删除无效的连接关系
-	var newAdjacencyList = make(map[string]map[string]struct{})
-	for nodeId, neighborIds := range graph.AdjacencyList {
-		node := graph.GraphNodes[nodeId]
-		if node == nil {
-			continue
-		}
-		// CN节点，母线，出线开关保留
-		if node.Type == "ConnectivityNode" || node.IsOutputSwitch() || node.IsPowerSource() {
-			newAdjacencyList[nodeId] = neighborIds
-			continue
-		}
-
-		if nodeInFeeder(node) {
-			newAdjacencyList[nodeId] = neighborIds
-		}
-
-	}
-	graph.AdjacencyList = newAdjacencyList
+	//var nodeInFeeder = func(node *model.GraphNode) bool {
+	//	fid := node.GetProperty("EquipmentBelongtoFeeder")
+	//	if fid == "" {
+	//		fid = node.GetProperty("EquipmentContainer")
+	//	}
+	//	if _, ok := allFeeders[fid]; ok {
+	//		return true
+	//	}
+	//	return false
+	//}
+	//// 删除无效的连接关系
+	//var newAdjacencyList = make(map[string]map[string]struct{})
+	//for nodeId, neighborIds := range graph.AdjacencyList {
+	//	node := graph.GraphNodes[nodeId]
+	//	if node == nil {
+	//		continue
+	//	}
+	//	// CN节点，母线，出线开关保留
+	//	if node.Type == "ConnectivityNode" || node.IsOutputSwitch() || node.IsPowerSource() {
+	//		newAdjacencyList[nodeId] = neighborIds
+	//		continue
+	//	}
+	//
+	//	if nodeInFeeder(node) {
+	//		newAdjacencyList[nodeId] = neighborIds
+	//	}
+	//}
+	//graph.AdjacencyList = newAdjacencyList
 	graphTree := graph.ToGraphTree(nil)
 	return f.buildGraphFaDataFromTree(graphTree, switchId)
 }
@@ -518,6 +518,11 @@ func (f *faultRecoveryServiceImpl) buildGraphFaDataFromTree(treeStructure []*mod
 	// 转换为SwitchDTO列表
 	var result [][]*api.SwitchDTO
 	for _, path := range allPaths {
+		pathStr := ""
+		for _, node := range path {
+			pathStr += node.Name + " -> "
+		}
+		fmt.Println(pathStr)
 		var switchPath []*api.SwitchDTO
 		for _, nodeTreeDTO := range path {
 			switchDTO := (&api.SwitchDTO{}).FromMap(nodeTreeDTO.Properties)
