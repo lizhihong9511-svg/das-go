@@ -17,6 +17,8 @@ type PvVO struct {
 	RadioAreaMrid   string                  `json:"radioAreaMrid" form:"radioAreaMrid"`     // 台区Mrid
 	RadioAreaName   string                  `json:"radioAreaName" form:"radioAreaName"`     // 台区名称
 	ElectricityUser []*BigElectricityUserVO `json:"electricityUser" form:"electricityUser"` // 用电用户
+	OperateTime     string                  `json:"operateTime" form:"operateTime"`         // 操作时间
+	TotalPower      float64                 `json:"totalPower" form:"totalPower"`           // 总功率
 }
 
 type BigElectricityUserVO struct {
@@ -28,15 +30,39 @@ type BigElectricityUserVO struct {
 
 // 离网发送前端主题
 type OffGridMQReq struct {
-	Code          string `json:"code" form:"code"`
-	MainStep      string `json:"mainStep" form:"mainStep"`
-	Step          int    `json:"step" form:"step"`
-	Success       bool   `json:"success" form:"success"`
-	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
-	EquipmentName string `json:"equipmentName" form:"equipmentName"`
-	RadioAreaMrid string `json:"radioAreaMrid" form:"radioAreaMrid"`
-	RadioAreaName string `json:"radioAreaName" form:"radioAreaName"`
-	TimeOut       int64  `json:"timeOut" form:"timeOut"`
-	TimeStr       string `json:"timeStr" form:"timeStr"`
-	TimeUnix      int64  `json:"timeUnix" form:"timeUnix"`
+	Code          string  `json:"code" form:"code"`
+	MainStep      string  `json:"mainStep" form:"mainStep"`
+	Step          string  `json:"step" form:"step"`
+	Success       bool    `json:"success" form:"success"`
+	EquipmentMrid string  `json:"equipmentMrid" form:"equipmentMrid"`
+	EquipmentName string  `json:"equipmentName" form:"equipmentName"`
+	RadioAreaMrid string  `json:"radioAreaMrid" form:"radioAreaMrid"`
+	RadioAreaName string  `json:"radioAreaName" form:"radioAreaName"`
+	TotalPower    float64 `json:"totalPower" form:"totalPower"`
+	TimeOut       int64   `json:"timeOut" form:"timeOut"`
+	TimeStr       string  `json:"timeStr" form:"timeStr"`
+	TimeUnix      int64   `json:"timeUnix" form:"timeUnix"`
+}
+
+type OnGridMQReq struct {
+	Code          string  `json:"code" form:"code"`
+	MainStep      string  `json:"mainStep" form:"mainStep"`
+	Step          string  `json:"step" form:"step"`
+	Success       bool    `json:"success" form:"success"`
+	EquipmentMrid string  `json:"equipmentMrid" form:"equipmentMrid"`
+	EquipmentName string  `json:"equipmentName" form:"equipmentName"`
+	RadioAreaMrid string  `json:"radioAreaMrid" form:"radioAreaMrid"`
+	RadioAreaName string  `json:"radioAreaName" form:"radioAreaName"`
+	ResultI       int     `json:"resultI" form:"resultI"`
+	ResultYc      float64 `json:"resultYc" form:"resultYc"`
+	TimeOut       int64   `json:"timeOut" form:"timeOut"`
+	TimeStr       string  `json:"timeStr" form:"timeStr"`
+	TimeUnix      int64   `json:"timeUnix" form:"timeUnix"`
+}
+
+type BlackHistoryDTO struct {
+	FeederMrid string `json:"feederMrid" form:"feederMrid"`
+	TaskType   string `json:"taskType" form:"taskType"`
+	BeginTime  string `json:"beginTime" form:"beginTime"`
+	EndTime    string `json:"endTime" form:"endTime"`
 }

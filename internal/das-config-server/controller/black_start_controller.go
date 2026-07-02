@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/api/black_strat"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -11,7 +12,9 @@ func InstallBlackStartRouter(router *gin.Engine) {
 	g := router.Group("/black/start")
 	blackStartCtrl := newBlackStartController(service.NewService().BlackStartService())
 	g.GET("/queryBigPowerAndPv", blackStartCtrl.QueryBigPowerAndPv)
+	g.POST("/queryHistory", blackStartCtrl.QueryHistory)
 	g.POST("/offlineProcess", blackStartCtrl.OfflineProcess)
+	g.GET("/onlineProcess", blackStartCtrl.OnlineProcess)
 }
 
 type BlackStartController struct {
@@ -43,4 +46,25 @@ func (c BlackStartController) OfflineProcess(context *gin.Context) {
 	switchList := s.SwitchList
 	c.blackStartService.OfflineProcess(context, switchList)
 	response.WriteYfkResponse(context, nil, nil)
+}
+
+func (c BlackStartController) OnlineProcess(context *gin.Context) {
+	switchList := context.Query("switchList")
+	c.blackStartService.OnlineProcess(context, switchList)
+	response.WriteYfkResponse(context, nil, nil)
+}
+
+func (c BlackStartController) QueryHistory(context *gin.Context) {
+	var blackHistoryDTO black_strat.BlackHistoryDTO
+	if err := context.ShouldBindBodyWithJSON(&blackHistoryDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := c.blackStartService.QueryHistory(context, blackHistoryDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+
 }

@@ -122,7 +122,7 @@ type TBaseEquipment struct {
 	PositionY *string `gorm:"column:position_y;comment:相对空间位置 y" json:"positionY" valid:"positionY"`
 	// 所属变电站,t_base_station (mrid),默认mrid为0的系统站
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;uniqueIndex:idx_station_mrid,priority:1;default:0;comment:所属变电站,t_base_station (mrid),默认mrid为0的系统站" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;not null;index:idx_station_mrid,priority:1;default:0;comment:所属变电站,t_base_station (mrid),默认mrid为0的系统站" json:"stationMrid" valid:"stationMrid"`
 	// 所属电压等级,t_base_voltage_level(mrid)
 	VoltageLevelMrid *string `gorm:"column:voltage_level_mrid;comment:所属电压等级,t_base_voltage_level(mrid)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
 	// 所属间隔,t_base_bay(mrid)
@@ -150,7 +150,7 @@ type TBaseEquipment struct {
 	// 设备小类
 	EquipmentSmalltype *int64 `gorm:"column:equipment_smalltype;comment:设备小类" json:"equipmentSmalltype" valid:"equipmentSmalltype"`
 	// 所属馈线
-	FeederMrid *string `gorm:"column:feeder_mrid;uniqueIndex:idx_feeder_mrid,priority:1;comment:所属馈线" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid *string `gorm:"column:feeder_mrid;index:idx_feeder_mrid,priority:1;comment:所属馈线" json:"feederMrid" valid:"feederMrid"`
 	// 所属供区
 	PowerAreaMrid *string `gorm:"column:power_area_mrid;comment:所属供区" json:"powerAreaMrid" valid:"powerAreaMrid"`
 	// 所属网格

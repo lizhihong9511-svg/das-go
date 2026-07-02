@@ -60,6 +60,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagelevel"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstarthistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationyxalarm"
@@ -1065,6 +1066,8 @@ type BlackStartService interface {
 	QueryBigPowerAndPv(c *gin.Context, mrid string) (*black_strat.BigPowerAndPv, error)
 	// OfflineProcess 离网流程发起
 	OfflineProcess(c *gin.Context, switchList []string)
+	OnlineProcess(c *gin.Context, switchList string)
+	QueryHistory(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
 }
 
 // ConfigVersionDb0Service 配置版本DB0服务接口
