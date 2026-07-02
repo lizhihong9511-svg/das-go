@@ -42,6 +42,7 @@ type TopoToolbox interface {
 	QueryFeederConnectionTopology(ctx context.Context, feederId string) (*model.Graph, error)
 	QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error)
 	GetDeviceElectricSides(ctx context.Context, graphId string, switchId string) ([]*api.DeviceElectricSide, error)
+	QueryAllFeederConnectionTopology(ctx context.Context, feederIds []string) (*model.Graph, error)
 }
 
 type topoToolBoxSrv struct {
@@ -52,6 +53,125 @@ func newTopoToolbox(srv *Service) TopoToolbox {
 	return &topoToolBoxSrv{srv: srv}
 }
 
+func (s *topoToolBoxSrv) QueryAllFeederConnectionTopology(ctx context.Context, feederIds []string) (*model.Graph, error) {
+	graphToFeedersMap := make(map[string]string)
+	// 1. 批量获取馈线信息，按图ID分组
+	for _, feederId := range feederIds {
+		data, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(feederId)
+		if err != nil {
+			continue
+		}
+		graphToFeedersMap[data.MonitorGraph] = feederId
+	}
+	// 2. 合并所有图的拓扑数据
+	mergedAdjacencyMap := make(map[string]map[string]struct{})
+	allNodeIds := make(map[string]struct{})
+	// 2. 对每个图查询邻接关系
+	for graphId, feederId := range graphToFeedersMap {
+		graphAdjacencyMap, err := s.queryFeederAdjacencyMap(ctx, graphId, []string{feederId})
+		if err != nil {
+			return nil, err
+		}
+		// 3. 合并到总邻接表
+		s.mergeAdjacencyMaps(mergedAdjacencyMap, graphAdjacencyMap)
+		// 4. 收集所有节点ID
+		for nodeId := range graphAdjacencyMap {
+			allNodeIds[nodeId] = struct{}{}
+			for neighborId := range graphAdjacencyMap[nodeId] {
+				allNodeIds[neighborId] = struct{}{}
+			}
+		}
+	}
+	if len(mergedAdjacencyMap) == 0 {
+		return &model.Graph{
+			GraphID:       feederIds[0],
+			GraphNodes:    make(map[string]*model.GraphNode),
+			AdjacencyList: make(map[string]map[string]struct{}),
+		}, nil
+	}
+	nodeIds := make([]string, 0, len(allNodeIds))
+	for nodeId := range allNodeIds {
+		nodeIds = append(nodeIds, nodeId)
+	}
+	nodeMap, _ := s.GetGraphNodeByIds(ctx, nodeIds)
+
+	return &model.Graph{
+		GraphID:       feederIds[0],
+		GraphNodes:    nodeMap,
+		AdjacencyList: mergedAdjacencyMap,
+	}, nil
+}
+func (s *topoToolBoxSrv) mergeAdjacencyMaps(target, source map[string]map[string]struct{}) {
+	for nodeId, neighbors := range source {
+		if _, exists := target[nodeId]; !exists {
+			target[nodeId] = make(map[string]struct{})
+		}
+		for neighborId := range neighbors {
+			target[nodeId][neighborId] = struct{}{}
+		}
+	}
+}
+func (s *topoToolBoxSrv) queryFeederAdjacencyMap(ctx context.Context, graphId string, feederIds []string) (map[string]map[string]struct{}, error) {
+	feederIdList := make([]string, 0, len(feederIds))
+	for _, fid := range feederIds {
+		escapedId := strings.ReplaceAll(fid, "'", "\\'")
+		feederIdList = append(feederIdList, "'"+escapedId+"'")
+	}
+	feederIdListStr := "[" + strings.Join(feederIdList, ",") + "]"
+
+	escapedGraphId := strings.ReplaceAll(graphId, "'", "\\'")
+
+	query := fmt.Sprintf(
+		"MATCH(f:FILE {id:'%s'}) WITH f as f \n"+
+			"MATCH(n)-[r:Connect]->(m:GRAPH_NODE)-[:FILE_TO]->(f) \n"+
+			"WHERE n.EquipmentContainer IN %s \n"+
+			"   OR n.EquipmentBelongtoFeeder IN %s \n"+
+			"   OR ((n.type = 'Breaker' OR n.type ='LoadBreakSwitch') AND n.normalOpen = 'true')\n"+
+			"   OR ((n.type = 'Breaker' OR n.type ='BusbarSection')\n"+
+			"        AND n.EquipmentContainer STARTS WITH 'PD_30000000_'\n"+
+			"        AND n.fileName CONTAINS '%s')\n"+
+			"RETURN n.id, m.id",
+		escapedGraphId,
+		feederIdListStr,
+		feederIdListStr,
+		escapedGraphId,
+	)
+
+	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询馈线连接拓扑失败: %v", err)
+	}
+
+	adjacencyMap := make(map[string]map[string]struct{})
+	for result.Next() {
+		record := result.Record()
+		id1Value, exists1 := record.Get("n.id")
+		id2Value, exists2 := record.Get("m.id")
+
+		if !exists1 || !exists2 {
+			continue
+		}
+
+		id1, ok1 := id1Value.(string)
+		id2, ok2 := id2Value.(string)
+
+		if !ok1 || !ok2 {
+			continue
+		}
+
+		if _, exists := adjacencyMap[id1]; !exists {
+			adjacencyMap[id1] = make(map[string]struct{})
+		}
+		if _, exists := adjacencyMap[id2]; !exists {
+			adjacencyMap[id2] = make(map[string]struct{})
+		}
+
+		adjacencyMap[id1][id2] = struct{}{}
+		adjacencyMap[id2][id1] = struct{}{}
+	}
+
+	return adjacencyMap, nil
+}
 func (s *topoToolBoxSrv) QueryGraphById(ctx context.Context, graphId string, level enums.GraphLevel) (*model.Graph, error) {
 	startTime := time.Now()
 	defer func() {
