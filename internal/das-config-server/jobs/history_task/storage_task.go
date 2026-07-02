@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,10 +42,14 @@ type StorageTask struct {
 	mu            sync.Mutex
 	config        *options.StorageTaskConfig
 
-	// 防止不同周期(1分/5分)的同一类任务互相踩踏的排队锁
-	ycMu      sync.Mutex // YC 任务互斥锁
-	calcMu    sync.Mutex // CALC 任务互斥锁
-	staticsMu sync.Mutex // STATISTICS 任务互斥锁
+	// 任务级别控制：防止同类型任务堆积
+	// 注意：这不是 SQLite 全局写锁，只是限制 YC/CALC/STATISTICS 各自同类型任务的并发
+	ycWorkerPool      chan struct{} // YC 任务控制（容量=1）
+	calcWorkerPool    chan struct{} // CALC 任务控制（容量=1）
+	staticsWorkerPool chan struct{} // STATISTICS 任务控制（容量=1）
+
+	// SQLite 全局写锁：保证所有类型、所有周期的 batchInsert 全局串行
+	sqliteWriteSem chan struct{}
 }
 
 // NewStorageTask 创建 StorageTask 实例
@@ -59,6 +62,17 @@ func NewStorageTask(manager *StorageManager, redisClient *redis.Client, config *
 		config = &options.StorageTaskConfig{}
 		config.FillDefaults()
 	}
+
+	// 根据配置初始化 worker pool 容量
+	// SQLite 不支持并发写入，所有类型的写入都必须串行化
+	// 因此所有 pool 的容量都固定为 1
+	ycWorkers := 1
+	calcWorkers := 1
+	staticsWorkers := 1
+
+	log.Infof("[存储任务] SQLite 写入控制：YC=%d, CALC=%d, STATISTICS=%d (串行写入)",
+		ycWorkers, calcWorkers, staticsWorkers)
+
 	return &StorageTask{
 		manager:     manager,
 		redisClient: redisClient,
@@ -68,7 +82,11 @@ func NewStorageTask(manager *StorageManager, redisClient *redis.Client, config *
 				cron.SkipIfStillRunning(cron.DefaultLogger), // 防止任务重叠执行
 			),
 		),
-		config: config,
+		config:            config,
+		ycWorkerPool:      make(chan struct{}, ycWorkers),      // YC 并发控制
+		calcWorkerPool:    make(chan struct{}, calcWorkers),    // CALC 并发控制
+		staticsWorkerPool: make(chan struct{}, staticsWorkers), // STATISTICS 并发控制
+		sqliteWriteSem:    make(chan struct{}, 1),              // SQLite 全局写锁
 	}
 }
 
@@ -126,6 +144,9 @@ func (s *StorageTask) initTask(ctx context.Context) {
 		}
 
 		s.cronScheduler.AddFunc(cronExpr, func() {
+			// 记录 cron 触发时间，避免 ReportTime 漂移
+			triggerTime := time.Now()
+
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			defer cancel()
 
@@ -139,11 +160,19 @@ func (s *StorageTask) initTask(ctx context.Context) {
 				go func() {
 					defer wg.Done()
 
-					// 拿锁进房，拿不到就在门外排队，绝不给数据库添乱
-					s.ycMu.Lock()
-					defer s.ycMu.Unlock()
-
-					s.doTask(ctx, ycListCopy, mrid_type_enum.YC.GetCode(), saveTimeStr)
+					// 使用全局 Worker Pool 控制并发
+					select {
+					case s.ycWorkerPool <- struct{}{}:
+						// 获取 worker 许可，执行任务
+						defer func() { <-s.ycWorkerPool }() // 释放 worker
+						s.doTask(ctx, ycListCopy, mrid_type_enum.YC.GetCode(), saveTimeStr, triggerTime)
+					case <-time.After(2 * time.Minute):
+						// 超时未获取到 worker，放弃执行
+						log.Warnf("[YC任务] 等待 worker 超时(2分钟)，跳过执行 saveTime=%s", saveTimeStr)
+					case <-ctx.Done():
+						// Context 被取消，放弃执行
+						log.Warnf("[YC任务] Context 取消，跳过执行 saveTime=%s", saveTimeStr)
+					}
 				}()
 			}
 
@@ -153,10 +182,15 @@ func (s *StorageTask) initTask(ctx context.Context) {
 				go func() {
 					defer wg.Done()
 
-					s.calcMu.Lock()
-					defer s.calcMu.Unlock()
-
-					s.doTask(ctx, calcListCopy, mrid_type_enum.LOGICAL_COMPUTE.GetCode(), saveTimeStr)
+					select {
+					case s.calcWorkerPool <- struct{}{}:
+						defer func() { <-s.calcWorkerPool }()
+						s.doTask(ctx, calcListCopy, mrid_type_enum.LOGICAL_COMPUTE.GetCode(), saveTimeStr, triggerTime)
+					case <-time.After(2 * time.Minute):
+						log.Warnf("[CALC任务] 等待 worker 超时(2分钟)，跳过执行 saveTime=%s", saveTimeStr)
+					case <-ctx.Done():
+						log.Warnf("[CALC任务] Context 取消，跳过执行 saveTime=%s", saveTimeStr)
+					}
 				}()
 			}
 
@@ -166,10 +200,15 @@ func (s *StorageTask) initTask(ctx context.Context) {
 				go func() {
 					defer wg.Done()
 
-					s.staticsMu.Lock()
-					defer s.staticsMu.Unlock()
-
-					s.doTask(ctx, staticsListCopy, mrid_type_enum.TJ.GetCode(), saveTimeStr)
+					select {
+					case s.staticsWorkerPool <- struct{}{}:
+						defer func() { <-s.staticsWorkerPool }()
+						s.doTask(ctx, staticsListCopy, mrid_type_enum.TJ.GetCode(), saveTimeStr, triggerTime)
+					case <-time.After(2 * time.Minute):
+						log.Warnf("[STATISTICS任务] 等待 worker 超时(2分钟)，跳过执行 saveTime=%s", saveTimeStr)
+					case <-ctx.Done():
+						log.Warnf("[STATISTICS任务] Context 取消，跳过执行 saveTime=%s", saveTimeStr)
+					}
 				}()
 			}
 
@@ -243,26 +282,11 @@ func (s *StorageTask) RestartTask(ctx context.Context) error {
 // 参数 cfgList: 配置列表
 // 参数 code: 数据类型（YC/CALCULATION/STATICS）
 // 参数 saveTime: 保存周期（分钟）
-func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageData, code string, saveTime string) {
+// 参数 triggerTime: cron 触发时间（避免 ReportTime 漂移）
+func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageData, code string, saveTime string, triggerTime time.Time) {
 	if len(cfgList) == 0 {
 		return
 	}
-
-	// ========================================
-	// 压力测试配置（测试完成后改为 0 即可关闭）
-	// ========================================
-	//pressureTestMultiplier := 80                                             // 数据放大倍数（0=关闭，10=10倍压力）
-	//pressureTestTableName := s.getTableNameFromCache(time.Now().UnixMilli()) // 压力测试表名（动态获取）
-	//// ========================================
-	//
-	//// 如果开启了压力测试
-	//if pressureTestMultiplier > 0 {
-	//	s.runPressureTest(ctx, cfgList, code, saveTime, pressureTestMultiplier, pressureTestTableName)
-	//	return // 压力测试完成，直接返回，不执行正常逻辑
-	//}
-	// ========================================
-	// 压力测试配置（测试完成后改为 0 即可关闭）
-	// ========================================
 
 	// 提取 mrid 列表
 	originalMrids := make([]string, 0, len(cfgList))
@@ -279,9 +303,8 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	taskStart := time.Now()
 	log.Infof("开始执行存储任务: code=%s, saveTime=%s, 原始测点量=%d", code, saveTime, len(originalMrids))
 
-	// 统一时间戳
-	now := time.Now()
-	baseTimeStamp := now.UnixMilli()
+	// 统一时间戳（使用 cron 触发时间，避免排队导致的漂移）
+	baseTimeStamp := triggerTime.UnixMilli()
 
 	// 从缓存获取表名（只查一次）
 	// TODO: 测试用，写死表名
@@ -297,23 +320,16 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	dbCommitThreshold := 5000
 	dbInsertBatchSize := 500
 	chanCapacity := 1
-	workerNum := 3
+	// SQLite 单 worker 写入（避免锁竞争，通过批量大小优化性能）
+	workerNum := 1
 
 	if s.config != nil {
 		redisBatchSize = s.config.RedisBatchSize
 		dbCommitThreshold = s.config.DbCommitThreshold
 		dbInsertBatchSize = s.config.DbInsertBatchSize
 		chanCapacity = s.config.ChanCapacityFactor
-
-		// 根据数据类型获取 Worker 数
-		switch code {
-		case mrid_type_enum.YC.GetCode():
-			workerNum = s.config.Workers["yc"]
-		case mrid_type_enum.LOGICAL_COMPUTE.GetCode():
-			workerNum = s.config.Workers["calc"]
-		case mrid_type_enum.TJ.GetCode():
-			workerNum = s.config.Workers["statistics"]
-		}
+		// 强制 SQLite 使用单 worker（忽略配置中的多 worker 设置）
+		workerNum = 1
 	}
 
 	// 异步流水线架构：带缓冲通道 + Worker 协程池
@@ -321,7 +337,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	var workerWg sync.WaitGroup
 	errChan := make(chan error, workerNum*4)
 
-	// 启动专属落盘工兵
+	// 启动专属落库工兵（SQLite 单 worker，避免并发写锁竞争）
 	for w := 0; w < workerNum; w++ {
 		workerWg.Add(1)
 		go func(workerID int) {
@@ -545,230 +561,6 @@ func (s *StorageTask) setValue(ctx context.Context, mrid string, code string, re
 	return dtYc.Value, nil
 }
 
-// runPressureTest 压力测试（异步流水线版）
-func (s *StorageTask) runPressureTest(ctx context.Context, cfgList map[string]*StorageData, code string, saveTime string, multiplier int, testTableName string) {
-	// 监控初始堆内存
-	memStart := getMemoryAllocMB()
-
-	// 提取 mrid 列表
-	originalMrids := make([]string, 0, len(cfgList))
-	for mrid, cfg := range cfgList {
-		if cfg == nil || mrid == "" || cfg.StationMrid == "" {
-			continue
-		}
-		originalMrids = append(originalMrids, mrid)
-	}
-	if len(originalMrids) == 0 {
-		return
-	}
-
-	taskStart := time.Now()
-	log.Infof("开始受控高并发压测: code=%s, saveTime=%s, 原始测点=%d, 放大倍数=%d, 预期总量=%d",
-		code, saveTime, len(originalMrids), multiplier, len(originalMrids)*multiplier)
-
-	// 统一时间戳
-	now := time.Now()
-	baseTimeStamp := now.UnixMilli()
-
-	// 从配置读取参数（压测也使用相同配置）
-	redisBatchSize := 6000
-	dbCommitThreshold := 5000
-	dbInsertBatchSize := 500
-	chanCapacity := 1
-	workerNum := 3
-
-	if s.config != nil {
-		redisBatchSize = s.config.RedisBatchSize
-		dbCommitThreshold = s.config.DbCommitThreshold
-		dbInsertBatchSize = s.config.DbInsertBatchSize
-		chanCapacity = s.config.ChanCapacityFactor
-
-		// 根据数据类型获取 Worker 数
-		switch code {
-		case mrid_type_enum.YC.GetCode():
-			workerNum = s.config.Workers["yc"]
-		case mrid_type_enum.LOGICAL_COMPUTE.GetCode():
-			workerNum = s.config.Workers["calc"]
-		case mrid_type_enum.TJ.GetCode():
-			workerNum = s.config.Workers["statistics"]
-		}
-	}
-
-	// 异步流水线架构
-	batchChan := make(chan []t_record.TRecord, chanCapacity)
-	var workerWg sync.WaitGroup
-	errChan := make(chan error, workerNum*4)
-
-	// 启动专属落盘工兵
-	for w := 0; w < workerNum; w++ {
-		workerWg.Add(1)
-		go func(workerID int) {
-			defer workerWg.Done()
-			for records := range batchChan {
-				insertStart := time.Now()
-				if err := s.batchInsert(ctx, testTableName, records, dbInsertBatchSize); err != nil {
-					log.Errorf("[压测Worker-%d] 存储失败: %v", workerID, err)
-					select {
-					case errChan <- err:
-					default:
-					}
-				} else {
-					log.Debugf("[压测Worker-%d] 批量落盘: 大小=%d, 耗时=%v", workerID, len(records), time.Since(insertStart))
-				}
-			}
-		}(w)
-	}
-
-	globalIdx := int64(0)
-	totalRedisKeys := int64(0)
-	totalInserted := int64(0)
-	// 压测场景：初始容量 = 阈值 + multiplier（防止单 mrid 放大后溢出）
-	recordBuffer := make([]t_record.TRecord, 0, dbCommitThreshold+redisBatchSize)
-
-	// 主分拣线程
-	for i := 0; i < len(originalMrids); i += redisBatchSize {
-		if ctx.Err() != nil {
-			log.Warnf("压测超时被取消，主流程退出")
-			close(batchChan)
-			workerWg.Wait()
-			return
-		}
-
-		end := i + redisBatchSize
-		if end > len(originalMrids) {
-			end = len(originalMrids)
-		}
-		batchMrids := originalMrids[i:end]
-
-		// 1. 批量读取 Redis
-		pipe := s.redisClient.Pipeline()
-		cmds := make(map[string]*redis.MapStringStringCmd, len(batchMrids))
-		for _, mrid := range batchMrids {
-			var redisKey string
-			switch code {
-			case mrid_type_enum.YC.GetCode():
-				redisKey = constant.T_DT_YC + mrid
-			case mrid_type_enum.LOGICAL_COMPUTE.GetCode():
-				redisKey = constant.T_DT_CALC + mrid
-			case mrid_type_enum.TJ.GetCode():
-				redisKey = constant.T_DT_STATISTICS + mrid
-			}
-			cmds[mrid] = pipe.HGetAll(ctx, redisKey)
-		}
-
-		if _, err := pipe.Exec(ctx); err != nil {
-			log.Warnf("Pipeline压测读取失败: %v", err)
-			continue
-		}
-		totalRedisKeys += int64(len(batchMrids))
-
-		// 2. 解析 Redis 结果并写入本地 Buffer
-		for _, mrid := range batchMrids {
-			cfg := cfgList[mrid]
-			if cfg == nil {
-				continue
-			}
-
-			result, err := cmds[mrid].Result()
-			if err != nil || len(result) == 0 {
-				continue
-			}
-
-			// 检查质量码（quality == 1 表示数据有效，质量码不存在或不为1时跳过）
-			if qualityStr, exists := result["quality"]; !exists || qualityStr == "" {
-				// 质量码不存在，跳过
-				continue
-			} else if quality, err := strconv.Atoi(qualityStr); err != nil || quality != 1 {
-				// 质量码转换失败或不为1，跳过
-				continue
-			}
-
-			// 解析value
-			if valueStr, exists := result["value"]; exists && valueStr != "" {
-				value, err := strconv.ParseFloat(valueStr, 64)
-				if err != nil {
-					continue
-				}
-				value = math.Floor(value*100) / 100
-
-				// 压力测试：数据翻倍
-				// 优化：在循环外声明 valCopy，避免每个循环都分配堆内存
-				valCopy := value
-				for j := 0; j < multiplier; j++ {
-					timeStamp := baseTimeStamp + globalIdx
-					globalIdx++
-
-					recordBuffer = append(recordBuffer, t_record.TRecord{
-						RecordID:   snowflakeNode.Generate().Int64(),
-						No:         mrid,
-						Station:    cfg.StationMrid,
-						Prop:       code,
-						ReportTime: timeStamp,
-						Value:      &valCopy,
-					})
-				}
-
-				// 判断 Buffer 是否达到刷盘阈值
-				if len(recordBuffer) >= dbCommitThreshold {
-					select {
-					case batchChan <- recordBuffer:
-						totalInserted += int64(len(recordBuffer))
-						// 重新开辟纯净内存，防止数据竞争
-						recordBuffer = make([]t_record.TRecord, 0, dbCommitThreshold+redisBatchSize)
-					case <-ctx.Done():
-						log.Warn("⚠️ 压测超时，主流程放弃通道投递")
-						close(batchChan)
-						workerWg.Wait()
-						return
-					}
-				}
-			}
-		}
-	}
-
-	// 交付残余零头
-	if len(recordBuffer) > 0 {
-		select {
-		case batchChan <- recordBuffer:
-			totalInserted += int64(len(recordBuffer))
-		case <-ctx.Done():
-			log.Warn("⚠️ 压测超时，放弃投递尾部余数")
-		}
-	}
-
-	// 关仓门
-	close(batchChan)
-	workerWg.Wait()
-
-	// 统计失败次数
-	close(errChan)
-	errorCount := 0
-	for range errChan {
-		errorCount++
-	}
-	if errorCount > 0 {
-		log.Errorf("压测任务有 %d 个批次插入失败", errorCount)
-	}
-
-	// 释放内存：清理大对象，帮助 GC 回收
-	cfgList = nil
-	originalMrids = nil
-	recordBuffer = nil
-
-	totalDuration := time.Since(taskStart)
-	memEnd := getMemoryAllocMB()
-	memNet := memEnd - memStart
-
-	// 防止除零：瞬间完成的任务
-	var rate float64
-	if totalDuration.Seconds() > 0 {
-		rate = float64(globalIdx) / totalDuration.Seconds()
-	}
-
-	log.Infof("异步限额高并发压测完成: code=%s, 实际生成入库总量=%d, 总耗时=%v, 平均每秒=%.0f 条, 净内存开销=%.2f MB (当前堆内存=%.2f MB)",
-		code, globalIdx, totalDuration, rate, memNet, memEnd)
-}
-
 // saveTimeStr 将 int64 转换为字符串
 func saveTimeStr(t int64) string {
 	return string(rune('0' + t))
@@ -811,13 +603,21 @@ func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records
 		return nil
 	}
 
-	insertStart := time.Now()
-
-	// 获取数据库实例
+	// 1. 先获取数据库实例（快速操作，不占用写锁）
 	gormDB, err := datasource.GetDataSourceManager().GetInstance(s.config.DatasourceName)
 	if err != nil {
 		return fmt.Errorf("获取数据库实例 [%s] 失败: %w", s.config.DatasourceName, err)
 	}
+
+	// 2. 再获取 SQLite 全局写锁（确保所有 batchInsert 全局串行）
+	select {
+	case s.sqliteWriteSem <- struct{}{}:
+		defer func() { <-s.sqliteWriteSem }()
+	case <-ctx.Done():
+		return fmt.Errorf("等待 SQLite 写锁失败: %w", ctx.Err())
+	}
+
+	insertStart := time.Now()
 
 	// 重试机制：最多重试 3 次，避免无限等待
 	var lastErr error
@@ -854,7 +654,13 @@ func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records
 			strings.Contains(errMsg, "deadlock") ||
 			strings.Contains(errMsg, "i/o timeout") ||
 			strings.Contains(errMsg, "connection") ||
-			strings.Contains(errMsg, "closed")
+			strings.Contains(errMsg, "closed") ||
+			// SQLite 常见锁等待错误
+			strings.Contains(errMsg, "database is locked") ||
+			strings.Contains(errMsg, "database is busy") ||
+			strings.Contains(errMsg, "sqlite_busy") ||
+			strings.Contains(errMsg, "locked") ||
+			strings.Contains(errMsg, "busy")
 
 		if !isRetryable || attempt == 3 {
 			// 不可重试的错误，或已达到最大重试次数
@@ -876,11 +682,4 @@ func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records
 	}
 
 	return fmt.Errorf("批量插入到表 %s 失败，已重试 3 次: %w", tableName, lastErr)
-}
-
-// getMemoryAllocMB 监控运行时物理堆内存使用量（MB）
-func getMemoryAllocMB() float64 {
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	return float64(m.Alloc) / 1024 / 1024
 }

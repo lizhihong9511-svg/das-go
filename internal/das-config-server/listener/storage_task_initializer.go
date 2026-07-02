@@ -38,24 +38,22 @@ func (s *StorageTaskInitializer) Init() {
 }
 
 // InitStorageTaskOnStartup 启动时初始化存储任务的便捷函数
-func InitStorageTaskOnStartup(svc srv_interface.Service, datasourceName string, redisName string, enabled bool) *history_task.StorageTask {
+func InitStorageTaskOnStartup(svc srv_interface.Service, config *options.StorageTaskConfig) *history_task.StorageTask {
 	log.Info("启动时初始化存储任务...")
 
 	// 获取Redis实例
 	redisMgr := datasource.GetRedisManager()
-	configRedis, err := redisMgr.GetClient(redisName)
+	configRedis, err := redisMgr.GetClient(config.RedisName)
 	if err != nil {
-		log.Errorf("获取Redis %s失败: %v", redisName, err)
+		log.Errorf("获取Redis %s失败: %v", config.RedisName, err)
 		return nil
 	}
 
-	// 创建默认配置（使用默认值）
-	config := &options.StorageTaskConfig{
-		Enabled:        enabled,
-		DatasourceName: datasourceName,
-		RedisName:      redisName,
-	}
-	config.FillDefaults() // 填充默认值
+	// 填充默认值（如果配置项未设置）
+	config.FillDefaults()
+
+	log.Infof("存储任务配置: redisBatchSize=%d, dbCommitThreshold=%d, dbInsertBatchSize=%d, chanCapacity=%d, workers=%v",
+		config.RedisBatchSize, config.DbCommitThreshold, config.DbInsertBatchSize, config.ChanCapacityFactor, config.Workers)
 
 	// 创建StorageTask
 	storageManager := history_task.NewStorageManager()

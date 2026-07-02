@@ -166,15 +166,16 @@ scheduled-tasks:
     datasource-name: history    # 存储数据使用的数据库实例名称
     redis-name: DB0
     # 高级性能调优参数（可选，不配置则使用默认值）
-    redis-batch-size: 4000          # Redis 每次读取量（默认 4000）
-    db-commit-threshold: 3600       # 数据库事务触发阈值（默认 3600）
-    db-insert-batch-size: 300       # 数据库单次 Insert 的切片大小（默认 300）
-    chan-capacity-factor: 1         # 异步通道容量系数（默认 1）
-    # 协程数配置（按数据类型分配 Worker 数量）
+    redis-batch-size: 4000         # Redis 每次读取量（默认 4000）
+    db-commit-threshold: 3600      # 数据库事务触发阈值（默认 3600）
+    db-insert-batch-size: 300     # 数据库单次 Insert 的切片大小（默认 300）
+    chan-capacity-factor: 2       # 异步通道容量系数（默认 1）
+    # 注意：SQLite 不支持并发写入，workers 配置已忽略，系统强制使用单 worker 串行写入
     workers:
-      yc: 6           # 遥测数据协程数（默认 6）
-      calc: 1         # 计算数据协程数（默认 1）
-      statistics: 1   # 统计数据协程数（默认 1）
+      yc: 1           # 保留但无效
+      calc: 1         # 保留但无效
+      statistics: 1   # 保留但无效
+
 
   # 创建分表任务
   create-shard-table-job:
