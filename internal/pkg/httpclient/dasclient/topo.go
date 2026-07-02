@@ -503,7 +503,7 @@ func (c *dasGraphClient) GetDeviceElectricSides(graphId, switchId string) ([]*ap
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	params.Set("switchId", switchId)
-	fullURL := fmt.Sprintf("%s/balance/getDeviceElectricSides?%s", c.addr, params.Encode())
+	fullURL := fmt.Sprintf("%s/faultRecovery/getDeviceElectricSides?%s", c.addr, params.Encode())
 	req, err := http.NewRequest("GET", fullURL, nil)
 	if err != nil {
 		return nil, err

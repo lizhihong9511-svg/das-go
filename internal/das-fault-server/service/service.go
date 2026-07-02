@@ -46,7 +46,6 @@ type Service struct {
 	loadStatisticsService        LoadStatisticsService
 	remoteControlResultService   RemoteControlResultService
 	store                        store.Factory
-	faRepo                       store.FaultRepository
 	mqClient                     *rocketmqclient.Client // 消息队列客户端
 	redisClient                  *redis.Redis           // Redis客户端
 	topoClient                   httpclient.DasGraphClient
@@ -202,13 +201,15 @@ func (s *Service) FaultRecoveryStepService() FaultRecoveryStepService {
 }
 
 func (s *Service) FaultRecoveryProcessService() FaultRecoveryProcessService {
-	svc, err := newFaultRecoveryProcessService(s.faLoadTransferService,
+	svc, err := newFaultRecoveryProcessService(
+		s.FaLoadTransferService(),
 		s.FaultProcessRecordService(),
 		s.FaultLineConfigService(),
 		s.FaultProcessService(),
 		s.FaultRecoveryRecordService(),
 		s.FaultSectionJudgeService(),
-		s.faRepo,
+		s.store.FaultRecoveryRecordRepository(),
+		s.store.OperationRepository(),
 	)
 
 	if err != nil {

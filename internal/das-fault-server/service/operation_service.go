@@ -38,7 +38,8 @@ func newOperationService(operationRepo store.OperationRepository) OperationServi
 func (s *operationService) WriteOneOnOffRecord(ctx context.Context, faultId, deviceId, devName string, onoff int, actionTime time.Time, operateContent enums.OperateContentEnum, processType enums.ProcessTypeEnum) error {
 	operation := &api.Operation{
 		BaseModel: api.BaseModel{
-			CreateTime: actionTime,
+			CreateTime: &actionTime,
+			CreateBy:   "System",
 		},
 		OperationID:    uuid.New().String(),
 		FaultID:        faultId,

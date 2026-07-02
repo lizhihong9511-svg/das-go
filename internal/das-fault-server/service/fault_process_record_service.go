@@ -401,6 +401,10 @@ func (s *faultProcessRecordService) LoadTransfer(ctx context.Context, faultId st
 	redisClient := s.redisClientDB1
 
 	singleFaultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	if singleFaultRecordTable == nil {
+		log.Error("未找到故障记录", zap.String("faultId", faultId))
+		return errors.WithCode(code.ErrBusinessCode, "未找到故障记录")
+	}
 
 	schemeKey := fmt.Sprintf("%s:%s", constant.FA_LOAD_TRANSFER_SCHEME, faultId)
 	if err := redisClient.Del(ctx, schemeKey).Err(); err != nil {
@@ -1211,6 +1215,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 
 		operationSeq++
 		// 构建Operation对象，对齐Java builder所有字段
+		now := time.Now()
 		operation := &api.Operation{
 			OperationID:         strings.ReplaceAll(uuid.NewString(), "-", ""),
 			FaultID:             faultId,
@@ -1231,7 +1236,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 			BlockSchemeSelected: 1,
 			BaseModel: api.BaseModel{
 				UpdateBy:   "System",
-				CreateTime: time.Now(),
+				CreateTime: &now,
 			},
 		}
 
@@ -1572,7 +1577,7 @@ func ProcessOperationTime(operationsList []*api.Operation) string {
 
 		// 只要不是“未执行”，就更新时间
 		if operation.OperateResult != enums.OperateResultUnExecute {
-			ans = &updateTime
+			ans = updateTime
 		}
 	}
 

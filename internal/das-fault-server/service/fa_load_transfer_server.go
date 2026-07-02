@@ -149,21 +149,8 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		log.Error("调用拓扑服务查询所有馈线关系数据失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询所有馈线关系数据失败: %v", err)
 	}
-
-	idAdjacencyMap := make(map[string]map[string]struct{})
-	adjacencyMapAll := s.graphFaDataAll.AdjacencyMap
-
-	// 遍历邻接表转换为设备ID映射
-	for srcSwitch, dstSet := range adjacencyMapAll {
-		srcId := srcSwitch
-		// 初始化当前源设备的邻接ID集合
-		idSet := make(map[string]struct{})
-		for dstSwitch := range dstSet {
-			idSet[dstSwitch] = struct{}{}
-		}
-		idAdjacencyMap[srcId] = idSet
-	}
-	log.Info("获取所有馈线拓扑图的ID映射关系成功", zap.Any("idAdjacencyMap", idAdjacencyMap))
+	log.Infof("graphFaDataAll,nodes: %d,AdjacencyMap: %d,ParentMap: %d",
+		len(s.graphFaDataAll.Nodes), len(s.graphFaDataAll.AdjacencyMap), s.graphFaDataAll.ParentMap)
 
 	// 获取线路配置
 	faultConfigParamDTO := &api.FaultConfigParamDTO{
@@ -239,7 +226,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		redisClient,
 	)
 	faultAreaLoadSideSearcher1.ExecuteSearch()
-	allSearchedDevices := faultAreaLoadSideSearcher1.GetAllStopPointDevs()
+	allSearchedDevices := faultAreaLoadSideSearcher1.GetAllSearchedDevIds()
 	log.Info("搜索到的设备数量",
 		zap.Int("searchedDeviceCount", len(allSearchedDevices)),
 		zap.Any("allSearchedDevices", allSearchedDevices))
@@ -275,7 +262,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		redisClient,
 	)
 	faultAreaLoadSideSearcher2.ExecuteSearch2()
-	outageEquipmentIds := faultAreaLoadSideSearcher2.GetAllStopPointDevs()
+	outageEquipmentIds := faultAreaLoadSideSearcher2.GetAllSearchedDevIds()
 	log.Info("停电设备数量", zap.Int("outageEquipmentCount", len(outageEquipmentIds)))
 	for devID := range outageEquipmentIds {
 		realOneFeedDevId[devID] = struct{}{}
@@ -382,7 +369,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		if !routeAndBlock.IsEmpty() {
 			blockCount++
 			// 筛选 LS / BS / PT 设备
-			var lsbsptDevicesBlock map[string]struct{}
+			lsbsptDevicesBlock := make(map[string]struct{})
 			for blockDevId := range routeAndBlock.BlockEquipIds {
 				sw, exists := s.allFeederSwitchDTOMap[blockDevId]
 				if !exists || sw == nil {
