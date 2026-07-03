@@ -141,25 +141,25 @@ func (s *loadStatisticsService) GetLatestSectionDataFromRedis(ctx context.Contex
 			}
 
 			// 找出负荷最大的一条
+
 			var maxLoadData map[string]interface{}
-			var maxValue float64 = 0
+			var maxValue float64
+			var hasValue bool
 
 			for _, data := range completedDataList {
 				if data == nil {
 					continue
 				}
-				// 解析出 float64 类型的值
-				val := s.parseValue(data["value"])
-				if val == 0 {
+				val, ok := data["value"].(float64)
+				if !ok {
 					continue
 				}
-
-				if val > maxValue {
+				if !hasValue || val > maxValue {
 					maxValue = val
 					maxLoadData = data
+					hasValue = true
 				}
 			}
-
 			if maxLoadData == nil {
 				return nil
 			}
@@ -324,10 +324,31 @@ func (s *loadStatisticsService) adjustEndTimeToCompleted(endTime string) string 
 	return endTime
 }
 
-// getSectionDataFromRedis 从Redis获取区段数据
+//
+//// getSectionDataFromRedis 从Redis获取区段数据
+//func (s *loadStatisticsService) getSectionDataFromRedis(ctx context.Context, redisKey string) []map[string]interface{} {
+//	redisClient := s.redisClientDB1
+//	// 1. 从 Redis 获取值
+//	val, err := redisClient.Get(ctx, redisKey).Result()
+//	if err != nil {
+//		if err != redis.Nil {
+//			log.Warnf("从Redis获取区段数据失败，key=%s, err=%v", redisKey, err)
+//		}
+//		return []map[string]interface{}{}
+//	}
+//
+//	// 2. 解析 JSON 字符串 → []map[string]interface{}
+//	var dataList []map[string]interface{}
+//	if err := json.Unmarshal([]byte(val), &dataList); err != nil {
+//		log.Warnf("Redis值解析JSON失败，key=%s, err=%v", redisKey, err)
+//		return []map[string]interface{}{}
+//	}
+//
+//	return dataList
+//}
+
 func (s *loadStatisticsService) getSectionDataFromRedis(ctx context.Context, redisKey string) []map[string]interface{} {
 	redisClient := s.redisClientDB1
-	// 1. 从 Redis 获取值
 	val, err := redisClient.Get(ctx, redisKey).Result()
 	if err != nil {
 		if err != redis.Nil {
@@ -336,12 +357,19 @@ func (s *loadStatisticsService) getSectionDataFromRedis(ctx context.Context, red
 		return []map[string]interface{}{}
 	}
 
-	// 2. 解析 JSON 字符串 → []map[string]interface{}
+	// 关键：先处理外层带双引号的转义字符串
+	var rawJSON string
+	if err := json.Unmarshal([]byte(val), &rawJSON); err != nil {
+		// 不是字符串包裹，直接原生JSON尝试解析
+		rawJSON = val
+	}
+
 	var dataList []map[string]interface{}
-	if err := json.Unmarshal([]byte(val), &dataList); err != nil {
-		log.Warnf("Redis值解析JSON失败，key=%s, err=%v", redisKey, err)
+	if err := json.Unmarshal([]byte(rawJSON), &dataList); err != nil {
+		log.Warnf("Redis业务JSON解析失败，key=%s, err=%v", redisKey, err)
 		return []map[string]interface{}{}
 	}
 
 	return dataList
+
 }

@@ -149,8 +149,8 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		log.Error("调用拓扑服务查询所有馈线关系数据失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询所有馈线关系数据失败: %v", err)
 	}
-	log.Infof("graphFaDataAll,nodes: %d,AdjacencyMap: %d,ParentMap: %d",
-		len(s.graphFaDataAll.Nodes), len(s.graphFaDataAll.AdjacencyMap), s.graphFaDataAll.ParentMap)
+	log.Infof("调用拓扑服务获取馈线对侧拓扑图成功，graphFaDataAll,nodes: %d,AdjacencyMap: %d,ParentMap: %d",
+		len(s.graphFaDataAll.Nodes), len(s.graphFaDataAll.AdjacencyMap), len(s.graphFaDataAll.ParentMap))
 
 	// 获取线路配置
 	faultConfigParamDTO := &api.FaultConfigParamDTO{
@@ -420,6 +420,8 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		log.Info("隔离操作票编制完成，退出负荷转供流程")
 		return nil
 	}
+	s.ExecuteLoadTransferCalc(ctx, faLoadTransferDTO, mapRouteBlock, s.allFeederSwitchDTOMap)
+	log.Infof("Fa负荷转供执行完成，共发现%d个转供块", len(mapRouteBlock))
 	return nil
 }
 
@@ -910,8 +912,7 @@ func getBlockNoByDevId(devId string, mapRouteBlock map[int]*dto.RouteAndBlock) i
 
 func (s *faLoadTransferService) ExecuteLoadTransferCalc(ctx context.Context, faLoadTransferDto *api.FaLoadTransferDTO,
 	mapRouteBlock map[int]*dto.RouteAndBlock,
-	allFeedSwitchDTOMap map[string]*graphapi.SwitchDTO,
-	setInitRemoveEquip map[string]struct{}) {
+	allFeedSwitchDTOMap map[string]*graphapi.SwitchDTO) {
 
 	log.Info("开始执行负荷转供计算")
 
@@ -954,7 +955,7 @@ func (s *faLoadTransferService) ExecuteLoadTransferCalc(ctx context.Context, faL
 		}
 
 		if shouldExecute {
-			s.SingleAreaTransferCalc(ctx, faLoadTransferDto, routeAndBlock, s.allFeedSwitchDTOMap, transBlockNo)
+			s.SingleAreaTransferCalc(ctx, faLoadTransferDto, routeAndBlock, allFeedSwitchDTOMap, transBlockNo)
 			transBlockNo++
 		}
 	}
