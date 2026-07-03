@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/converter"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/spf13/viper"
+	"sort"
 	"strings"
 )
 
@@ -161,6 +162,24 @@ func (g *Graph) ToGraphTree(cond FindNodeCondition) []*GraphTreeNode {
 	}
 	return rootNodes
 }
+func (g *Graph) BuildTreeFromStartNode(startNodeId string, keyNodeCondition func(*GraphNode) bool) []*GraphTreeNode {
+	startNode, exists := g.GraphNodes[startNodeId]
+	if !exists {
+		log.Warnf("未找到ID为 %s 的起始节点", startNodeId)
+		return []*GraphTreeNode{}
+	}
+
+	visited := make(map[string]bool)
+	nodeTreeDTO := &GraphTreeNode{
+		GraphNode: startNode,
+		ParentID:  "",
+		Children:  make([]*GraphTreeNode, 0),
+	}
+
+	g.buildTreeDFS(startNode, nodeTreeDTO, visited, keyNodeCondition)
+
+	return []*GraphTreeNode{nodeTreeDTO}
+}
 
 // buildTreeDFS 使用深度优先搜索构建树形结构
 // 逻辑说明：
@@ -171,7 +190,12 @@ func (g *Graph) buildTreeDFS(currentNode *GraphNode, currentTreeNode *GraphTreeN
 
 	var neighbors []*GraphNode
 	if neighborIDs, exists := g.AdjacencyList[currentNode.ID]; exists {
+		neighborIdList := make([]string, 0, len(neighborIDs))
 		for neighborID := range neighborIDs {
+			neighborIdList = append(neighborIdList, neighborID)
+		}
+		sort.Strings(neighborIdList)
+		for _, neighborID := range neighborIdList {
 			if neighborNode, exists := g.GraphNodes[neighborID]; exists && !visited[neighborNode.ID] {
 				neighbors = append(neighbors, neighborNode)
 			}

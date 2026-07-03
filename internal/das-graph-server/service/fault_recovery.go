@@ -468,40 +468,87 @@ func (f *faultRecoveryServiceImpl) QueryAllFeedRelatedBySwitchId(ctx context.Con
 	for fid := range allFeeders {
 		feederIdList = append(feederIdList, fid)
 	}
-	graph, err := f.srv.TopoToolbox().QueryAllFeederConnectionTopology(ctx, feederIdList)
+	//graph, err := f.srv.TopoToolbox().QueryAllFeederConnectionTopology(ctx, feederIdList)
+	graph, err := f.srv.TopoToolbox().QueryGraphById(ctx, feeder.MonitorGraph, enums.LevelTwo)
 	if err != nil {
 		return nil, err
 	}
-	//var nodeInFeeder = func(node *model.GraphNode) bool {
-	//	fid := node.GetProperty("EquipmentBelongtoFeeder")
-	//	if fid == "" {
-	//		fid = node.GetProperty("EquipmentContainer")
-	//	}
-	//	if _, ok := allFeeders[fid]; ok {
-	//		return true
-	//	}
-	//	return false
-	//}
-	//// 删除无效的连接关系
-	//var newAdjacencyList = make(map[string]map[string]struct{})
-	//for nodeId, neighborIds := range graph.AdjacencyList {
-	//	node := graph.GraphNodes[nodeId]
-	//	if node == nil {
-	//		continue
-	//	}
-	//	// CN节点，母线，出线开关保留
-	//	if node.Type == "ConnectivityNode" || node.IsOutputSwitch() || node.IsPowerSource() {
-	//		newAdjacencyList[nodeId] = neighborIds
-	//		continue
-	//	}
-	//
-	//	if nodeInFeeder(node) {
-	//		newAdjacencyList[nodeId] = neighborIds
-	//	}
-	//}
-	//graph.AdjacencyList = newAdjacencyList
-	graphTree := graph.ToGraphTree(nil)
+	var nodeInFeeder = func(node *model.GraphNode) bool {
+		fid := node.GetProperty("EquipmentBelongtoFeeder")
+		if fid == "" {
+			fid = node.GetProperty("EquipmentContainer")
+		}
+		if _, ok := allFeeders[fid]; ok {
+			return true
+		}
+		return false
+	}
+	// 删除无效的连接关系
+	var newAdjacencyList = make(map[string]map[string]struct{})
+	for nodeId, neighborIds := range graph.AdjacencyList {
+		node := graph.GraphNodes[nodeId]
+		if node == nil {
+			continue
+		}
+		// CN节点，母线，出线开关保留
+		if node.Type == "ConnectivityNode" || node.IsOutputSwitch() || node.IsPowerSource() {
+			newAdjacencyList[nodeId] = neighborIds
+			continue
+		}
+
+		if nodeInFeeder(node) {
+			newAdjacencyList[nodeId] = neighborIds
+		}
+	}
+	graph.AdjacencyList = newAdjacencyList
+	graphTree := graph.BuildTreeFromStartNode(switchId, nil)
 	return f.buildGraphFaDataFromTree(graphTree, switchId)
+}
+
+// PrintTree 打印树的遍历结构（用于调试）
+func PrintTree(tree []*model.GraphTreeNode) {
+	if len(tree) == 0 {
+		fmt.Println("树为空")
+		return
+	}
+
+	fmt.Println("========== 树形结构 ==========")
+	for i, rootNode := range tree {
+		fmt.Printf("根节点 %d:\n", i+1)
+		printTreeNode(rootNode, "", true)
+	}
+	fmt.Println("================================")
+}
+
+// printTreeNode 递归打印树节点
+func printTreeNode(node *model.GraphTreeNode, prefix string, isLast bool) {
+	if node == nil {
+		return
+	}
+
+	// 构建当前节点的显示前缀
+	connector := "├── "
+	if isLast {
+		connector = "└── "
+	}
+
+	// 打印当前节点信息
+	nodeInfo := fmt.Sprintf("[%s] %s (ID: %s)", node.Type, node.Name, node.ID)
+	fmt.Printf("%s%s%s\n", prefix, connector, nodeInfo)
+
+	// 构建子节点的前缀
+	childPrefix := prefix
+	if isLast {
+		childPrefix += "    "
+	} else {
+		childPrefix += "│   "
+	}
+
+	// 递归打印子节点
+	for i, child := range node.Children {
+		isLastChild := (i == len(node.Children)-1)
+		printTreeNode(child, childPrefix, isLastChild)
+	}
 }
 
 // buildGraphFaDataFromTree 根据树形结构和开关ID构建GraphFaData
@@ -518,11 +565,6 @@ func (f *faultRecoveryServiceImpl) buildGraphFaDataFromTree(treeStructure []*mod
 	// 转换为SwitchDTO列表
 	var result [][]*api.SwitchDTO
 	for _, path := range allPaths {
-		pathStr := ""
-		for _, node := range path {
-			pathStr += node.Name + " -> "
-		}
-		fmt.Println(pathStr)
 		var switchPath []*api.SwitchDTO
 		for _, nodeTreeDTO := range path {
 			switchDTO := (&api.SwitchDTO{}).FromMap(nodeTreeDTO.Properties)
@@ -579,7 +621,6 @@ func (f *faultRecoveryServiceImpl) buildGraphFaDataFromTree(treeStructure []*mod
 		AdjacencyMap: adjacencyIdMap,
 		ParentMap:    parentIdMap,
 	}
-
 	return data, nil
 }
 
