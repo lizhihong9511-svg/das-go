@@ -241,7 +241,7 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 		FaultType:        faultType,
 		FaultTypeEnum:    faultTypeEnum,
 		JudgeBasisJson:   string(judgeBasisJSON),
-		CreateTime:       parseTime,
+		CreateTime:       &parseTime,
 	}
 	err = s.faultRecoveryRecordRepo.CreateFaultRecoveryRecord(ctx, &faultRecoveryRecord)
 	if err != nil {

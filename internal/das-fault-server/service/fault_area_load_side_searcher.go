@@ -290,12 +290,22 @@ func (s *FaultAreaLoadSideSearcher) getLoadSideNeighbors(devID string) map[strin
 	return result
 }
 
-// GetAllStopPointDevs 获取所有停止点
-func (s *FaultAreaLoadSideSearcher) GetAllStopPointDevs() map[string]struct{} {
+// GetAllStopPointDevIds 获取所有停止点
+func (s *FaultAreaLoadSideSearcher) GetAllStopPointDevIds() map[string]struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res := make(map[string]struct{}, len(s.stopPointDevIDs))
 	for id := range s.stopPointDevIDs {
+		res[id] = struct{}{}
+	}
+	return res
+}
+
+func (s *FaultAreaLoadSideSearcher) GetAllSearchedDevIds() map[string]struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res := make(map[string]struct{}, len(s.allSearchedDevIDs))
+	for id := range s.allSearchedDevIDs {
 		res[id] = struct{}{}
 	}
 	return res

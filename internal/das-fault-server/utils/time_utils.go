@@ -9,7 +9,7 @@ import "time"
  * @version 1.0
  */
 
-func TimeToStringWithMS(t time.Time) string {
+func TimeToStringWithMS(t *time.Time) string {
 	if t.IsZero() {
 		return ""
 	}

@@ -105,31 +105,11 @@ func GetFaultAreaInfo(ctx context.Context, faultId string, redisClient *redis.Cl
 
 	for key, valStr := range rawMap {
 		key = UnwrapString(key)
-		// 1. 先解析最外层数组 [类型字符串, 真实数据数组]
-		var outerArr []json.RawMessage
-		if err := json.Unmarshal([]byte(valStr), &outerArr); err != nil {
-			log.Errorf("解析外层数组失败 key: %s, err: %v", key, err)
-			continue
-		}
-
 		var switches []*graphapi.SwitchDTO
-
-		// 必须有两个元素
-		if len(outerArr) == 1 {
-			if err := json.Unmarshal(outerArr[1], &switches); err != nil {
-				log.Errorf("解析SwitchDTO失败 key: %s, err: %v", key, err)
-				continue
-			}
-		} else if len(outerArr) == 2 {
-			if err := json.Unmarshal(outerArr[1], &switches); err != nil {
-				log.Errorf("解析SwitchDTO失败 key: %s, err: %v", key, err)
-				continue
-			}
-		} else {
-			log.Errorf("数据格式非法 key: %s", key)
+		if err := json.Unmarshal([]byte(valStr), &switches); err != nil {
+			log.Errorf("解析SwitchDTO失败 key: %s, err: %v", key, err)
 			continue
 		}
-
 		areaInfo[key] = switches
 	}
 
