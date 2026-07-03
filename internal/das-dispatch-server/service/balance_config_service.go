@@ -313,15 +313,16 @@ func (s *balanceConfigService) calcNetRealValue(ctx context.Context, deviceId st
 func (s *balanceConfigService) handleNetOutputList(ctx context.Context, areaId string) []*api.BalanceOutput {
 	balanceOutputs := make([]*api.BalanceOutput, 0)
 
-	// 创建储能、光伏、充电桩输出
+	// 创建储能、光伏、沼气、可控负荷输出
 	storage := s.genBalanceOutput("StorageDevice", areaId)
 	photoVoltaicDevice := s.genBalanceOutput("PhotoVoltaicDevice", areaId)
-	chotoVoltaicDevice := s.genBalanceOutput("ChargingGun", areaId)
+	biogasDevice := s.genBalanceOutput("BiogasDevice", areaId)
+	loadDevice := s.genBalanceOutput("LoadDevice", areaId)
 
-	balanceOutputs = append(balanceOutputs, storage, photoVoltaicDevice, chotoVoltaicDevice)
+	balanceOutputs = append(balanceOutputs, storage, photoVoltaicDevice, biogasDevice, loadDevice)
 
 	// 获取调节范围信息
-	rangeInfo, err := s.yfkAdapter.GetRangeById(ctx, "", areaId)
+	rangeInfo, err := s.yfkAdapter.GetAdjustRange(ctx, "", areaId)
 	if err != nil || rangeInfo == nil {
 		return balanceOutputs
 	}
@@ -336,10 +337,13 @@ func (s *balanceConfigService) handleNetOutputList(ctx context.Context, areaId s
 	photoVoltaicDevice.DownValue = rangeInfo.PhotovoltaicLower
 	photoVoltaicDevice.ControlAreaType = "PhotoVoltaicDevice"
 
-	// 充电桩 ChargingGun
-	chotoVoltaicDevice.UpValue = rangeInfo.ChargingPileGunUpper
-	chotoVoltaicDevice.DownValue = rangeInfo.ChargingPileGunLower
-	chotoVoltaicDevice.ControlAreaType = "ChargingGun"
+	biogasDevice.UpValue = rangeInfo.ChargingPileGunUpper
+	biogasDevice.DownValue = rangeInfo.ChargingPileGunLower
+	biogasDevice.ControlAreaType = "BiogasDevice"
+
+	loadDevice.UpValue = rangeInfo.LoadUpper
+	loadDevice.DownValue = rangeInfo.LoadLower
+	loadDevice.ControlAreaType = "LoadDevice"
 
 	return balanceOutputs
 }
