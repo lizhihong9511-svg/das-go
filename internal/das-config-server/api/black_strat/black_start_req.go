@@ -1,9 +1,15 @@
 package black_strat
 
+type InitialDataVO struct {
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
+	EquipmentName string `json:"equipmentName" form:"equipmentName"`
+	OutTime       int    `json:"outTime" form:"outTime"`
+}
 type BigPowerAndPv struct {
-	FeederMrid string        `json:"feederMrid" form:"feederMrid"` // 馈线Mrid
-	BigPower   []*BigPowerVO `json:"bigPower" form:"bigPower"`     // 大功率用户
-	Pv         []*PvVO       `json:"pv" form:"pv"`                 // 光伏用户
+	FeederMrid    string        `json:"feederMrid" form:"feederMrid"`       // 馈线Mrid
+	MicrogridMrid string        `json:"microgridMrid" form:"microgridMrid"` // 微电网Mrid
+	BigPower      []*BigPowerVO `json:"bigPower" form:"bigPower"`           // 大功率用户
+	Pv            []*PvVO       `json:"pv" form:"pv"`                       // 光伏用户
 }
 
 type BigPowerVO struct {
@@ -61,8 +67,9 @@ type OnGridMQReq struct {
 }
 
 type BlackHistoryDTO struct {
-	FeederMrid string `json:"feederMrid" form:"feederMrid"`
-	TaskType   string `json:"taskType" form:"taskType"`
-	BeginTime  string `json:"beginTime" form:"beginTime"`
-	EndTime    string `json:"endTime" form:"endTime"`
+	FeederMrid    string `json:"feederMrid" form:"feederMrid"`
+	MicrogridMrid string `json:"microgridMrid" form:"microgridMrid"`
+	TaskType      string `json:"taskType" form:"taskType"`
+	BeginTime     string `json:"beginTime" form:"beginTime"`
+	EndTime       string `json:"endTime" form:"endTime"`
 }

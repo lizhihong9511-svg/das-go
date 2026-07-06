@@ -1068,6 +1068,7 @@ type BlackStartService interface {
 	OfflineProcess(c *gin.Context, switchList []string)
 	OnlineProcess(c *gin.Context, switchList string)
 	QueryHistory(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
+	QueryInitial(c *gin.Context, mrid string) (*black_strat.InitialDataVO, error)
 }
 
 // ConfigVersionDb0Service 配置版本DB0服务接口
