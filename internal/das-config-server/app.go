@@ -8,15 +8,15 @@ package das_config_server
 
 import (
 	"context"
+	"embed"
 	"fmt"
-	"time"
-
 	"git.utapp.cn/das-go/internal/das-config-server/config"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
+	"git.utapp.cn/das-go/internal/das-config-server/store/database"
 	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
@@ -24,7 +24,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/sky"
 )
 
@@ -61,6 +60,11 @@ func run(opts *options.Options) app.RunFunc {
 		if err := datasource.GetDataSourceManager().InitFromViper(); err != nil {
 			return err
 		}
+
+		if err := runMigration(); err != nil {
+			return err
+		}
+
 		// 初始化redis数据源
 		if err := datasource.GetRedisManager().InitFromViper(); err != nil {
 			return err
@@ -94,35 +98,6 @@ func run(opts *options.Options) app.RunFunc {
 
 		return Run(cfg)
 	}
-}
-
-func initRedis(opts *genericoptions.RedisOptions) error {
-	if opts != nil && opts.Enable {
-		log.Info("初始化Redis客户端...")
-		redisIns, err := redis.GetClient(&redis.Option{
-			Host:     opts.Host,
-			Port:     opts.Port,
-			Username: opts.Username,
-			Password: opts.Password,
-			Database: opts.Database,
-		})
-		if err != nil {
-			return err
-		}
-
-		// 发送一个ping命令,测试是否通
-		ctx, redCancel := context.WithTimeout(context.Background(), time.Second*10)
-		defer redCancel()
-		err = redisIns.Client.Ping(ctx).Err()
-		if err != nil {
-			return err
-		}
-	}
-
-	if !opts.Enable {
-		log.Warn("Redis未设置启用")
-	}
-	return nil
 }
 
 func initRocketMQ(opts *rocketmqx.RocketMQOptions) error {
@@ -188,5 +163,22 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 
 	log.Info("MQTT客户端初始化完成")
 
+	return nil
+}
+
+//go:embed migrations
+var migrationFS embed.FS
+
+func runMigration() error {
+	// 数据库表迁移
+	configDb, _ := database.GetRDSFactory()
+	if err := configDb.AutoMigrate(); err != nil {
+		return err
+	}
+	// TODO acq表的迁移
+	// 执行sql迁移
+	if err := datasource.RunMigrationsWithFS(migrationFS, "migrations"); err != nil {
+		return err
+	}
 	return nil
 }

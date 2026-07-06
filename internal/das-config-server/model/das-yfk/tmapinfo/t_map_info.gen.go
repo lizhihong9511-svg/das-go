@@ -17,7 +17,7 @@ type TMapInfo struct {
 
 	// 地图编码
 	// Required: true
-	Adcode string `gorm:"column:adcode;primaryKey;autoIncrement:false;comment:地图编码" json:"adcode" valid:"adcode"`
+	Adcode string `gorm:"column:adcode;primaryKey;comment:地图编码" json:"adcode" valid:"adcode"`
 	// json值
 	JSONValue string `gorm:"column:json_value;comment:json值" json:"jsonValue" valid:"jsonValue"`
 	// 地区名称

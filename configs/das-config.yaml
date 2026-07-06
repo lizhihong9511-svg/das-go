@@ -16,7 +16,7 @@ insecure:
 
 datasource:
   - name: config
-    database: D:/data/config.db # 系统所用的数据库名
+    database: F:/data/config.db # 系统所用的数据库名
     database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
     host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
@@ -24,8 +24,9 @@ datasource:
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
     max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
     max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-    auto-migrate: false
+    log-level: 2 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+    auto-migrate: true
+    sql-migrate: true
 #  - name: config
 #    database: yfk_basedata # 系统所用的数据库名
 #    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
@@ -50,19 +51,19 @@ datasource:
     log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
     auto-migrate: false
 
-  - name: history
-   # database: data_server # 系统所用的数据库名
-   # database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    database: D:/data/config.db # 系统所用的数据库名
-    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
-    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
-    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
-    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
-    max-connection-life-time: 30m # 连接最大存活时间（改为 30 分钟，避免批量插入时连接断开）
-    log-level: 2 # GORM log level, 1: silent(关闭SQL日志), 2:error, 3:warn, 4:info  (打印sql影响数据存储速率)
-    auto-migrate: false
+#  - name: history
+#   # database: data_server # 系统所用的数据库名
+#   # database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+#    database: D:/data/config.db # 系统所用的数据库名
+#    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+#    host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+#    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+#    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
+#    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+#    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+#    max-connection-life-time: 30m # 连接最大存活时间（改为 30 分钟，避免批量插入时连接断开）
+#    log-level: 2 # GORM log level, 1: silent(关闭SQL日志), 2:error, 3:warn, 4:info  (打印sql影响数据存储速率)
+#    auto-migrate: false
 
 rocketmq:
   name-srvs:
@@ -139,7 +140,7 @@ feature:
 
 # ===== 定时任务配置 =====
 scheduled-tasks:
-  enabled: true  # 定时任务总开关
+  enabled: false  # 定时任务总开关
   # 清理历史数据任务
   clear-data-job:
     enabled: true

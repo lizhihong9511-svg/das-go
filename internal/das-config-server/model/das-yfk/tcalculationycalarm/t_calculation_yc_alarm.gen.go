@@ -32,7 +32,7 @@ type TCalculationYcAlarm struct {
 	// Required: true
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 报警死区
-	AlarmDband int `gorm:"column:alarm_dband;default:0.;comment:报警死区" json:"alarmDband" valid:"alarmDband"`
+	AlarmDband int `gorm:"column:alarm_dband;default:0;comment:报警死区" json:"alarmDband" valid:"alarmDband"`
 	// 报警延时,缺省为0
 	// Required: true
 	AlarmDelay int32 `gorm:"column:alarm_delay;not null;comment:报警延时,缺省为0" json:"alarmDelay" valid:"alarmDelay"`

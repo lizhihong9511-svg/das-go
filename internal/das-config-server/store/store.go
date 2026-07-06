@@ -9,6 +9,7 @@ var client Factory
 // Factory defines 定义仓库层接口
 type Factory interface {
 	Close() error
+	AutoMigrate() error
 	GetGORMDB() *gorm.DB
 	WithTransaction(func(Factory) error) error
 	EquipmentRepository() EquipmentRepository

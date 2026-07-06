@@ -25,6 +25,8 @@ type MySQLOptions struct {
 	MaxOpenConnections    int             `json:"max-open-connections,omitempty"     mapstructure:"max-open-connections"`
 	MaxConnectionLifeTime time.Duration   `json:"max-connection-life-time,omitempty" mapstructure:"max-connection-life-time"`
 	LogLevel              int             `json:"log-level"                          mapstructure:"log-level"`
+	AutoMigrate           bool            `json:"auto-migrate" mapstructure:"auto-migrate"`
+	SqlMigrate            bool            `json:"sql-migrate"                      mapstructure:"sql-migrate"`
 }
 
 // NewMySQLOptions create a `zero` value instance.

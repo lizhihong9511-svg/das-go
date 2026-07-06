@@ -3,7 +3,7 @@ package database
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/das-go/internal/pkg/options"
 	"gorm.io/gorm"
 	"sync"
 
@@ -12,7 +12,9 @@ import (
 
 // 定义一个存储层的实现 使用的是关系型数据库
 type datastore struct {
-	db *gorm.DB
+	name string
+	conf *options.MySQLOptions
+	db   *gorm.DB
 	// 这里可以包含多rdb数据库实例
 }
 
@@ -42,13 +44,16 @@ func GetRDSFactory() (store.Factory, error) {
 		if err != nil {
 			panic("config db instance not found")
 		}
-		migrateErr := migrateDatabase(db)
-		if migrateErr != nil {
-			log.Errorf("数据库自动迁移错误: %v", migrateErr)
-		}
-		rdsFactory = &datastore{db}
+		conf, _ := datasource.GetDataSourceManager().GetDataSourceConfig("config")
+		rdsFactory = &datastore{"config", conf, db}
 	})
 	return rdsFactory, nil
+}
+func (ds *datastore) AutoMigrate() error {
+	if ds.conf != nil && ds.conf.AutoMigrate {
+		return migrateDatabase(ds.db)
+	}
+	return nil
 }
 
 // WithTransaction 封装带事务的操作

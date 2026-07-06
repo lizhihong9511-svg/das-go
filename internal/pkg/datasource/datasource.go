@@ -78,30 +78,16 @@ func (m *DataSourceManager) initSingleDataSource(index int, opt *options.MySQLOp
 		return nil
 	}
 
-	// 构建 MySQLOptions
-	opts := &options.MySQLOptions{
-		Name:                  opt.Name,
-		Database:              opt.Database,
-		Host:                  opt.Host,
-		Username:              opt.Username,
-		Password:              opt.Password,
-		MaxIdleConnections:    opt.MaxIdleConnections,
-		MaxConnectionLifeTime: opt.MaxConnectionLifeTime,
-		MaxOpenConnections:    opt.MaxOpenConnections,
-		LogLevel:              opt.LogLevel,
-		DatabaseType:          opt.DatabaseType,
-	}
-
 	// 打印配置摘要
 	log.Debugf("   ✓ 配置解析完成:")
 	log.Debugf("     - Name: %s", opt.Name)
-	log.Debugf("     - Database: %s", opts.Database)
-	log.Debugf("     - Host: %s", opts.Host)
-	log.Debugf("     - Type: %s", opts.DatabaseType)
-	log.Debugf("     - Connections: idle=%d, open=%d", opts.MaxIdleConnections, opts.MaxOpenConnections)
+	log.Debugf("     - Database: %s", opt.Database)
+	log.Debugf("     - Host: %s", opt.Host)
+	log.Debugf("     - Type: %s", opt.DatabaseType)
+	log.Debugf("     - Connections: idle=%d, open=%d", opt.MaxIdleConnections, opt.MaxOpenConnections)
 
 	// 创建数据库连接
-	if err := m.createDBInstance(opt.Name, opts); err != nil {
+	if err := m.createDBInstance(opt.Name, opt); err != nil {
 		return fmt.Errorf("创建数据源 [%s] 连接失败: %w", opt.Name, err)
 	}
 
@@ -224,4 +210,31 @@ func (m *DataSourceManager) CloseAll() error {
 	}
 
 	return lastErr
+}
+
+// GetDataSourceConfig 获取指定数据源的配置
+func (m *DataSourceManager) GetDataSourceConfig(name string) (*options.MySQLOptions, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	config, exists := m.dataSources[name]
+	if !exists {
+		return nil, fmt.Errorf("数据源 [%s] 配置不存在", name)
+	}
+
+	return config, nil
+}
+
+// GetAllDataSourceConfigs 获取所有数据源的配置
+func (m *DataSourceManager) GetAllDataSourceConfigs() map[string]*options.MySQLOptions {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	// 创建副本以防止外部修改
+	configs := make(map[string]*options.MySQLOptions, len(m.dataSources))
+	for name, config := range m.dataSources {
+		configs[name] = config
+	}
+
+	return configs
 }
