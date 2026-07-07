@@ -54,9 +54,9 @@ type TScadaDd struct {
 	Description string `gorm:"column:description;comment:点描述" json:"description" valid:"description"`
 	// 所属厂站号
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;uniqueIndex:idx_t_scada_dd_station_mrid,priority:1;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;not null;index;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
 	// 所属设备
-	EquipmentMrid *string `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_dd_equipment_mrid,priority:1;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid *string `gorm:"column:equipment_mrid;index;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
 	Type          *int64  `gorm:"column:type" json:"type" valid:"type"`
 	// 人工置入标志
 	ManEntryFlag *int64 `gorm:"column:man_entry_flag;comment:人工置入标志" json:"manEntryFlag" valid:"manEntryFlag"`

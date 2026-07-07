@@ -62,9 +62,9 @@ type TScadaSet struct {
 	AssociateMrid *string `gorm:"column:associate_mrid;comment:关联点id" json:"associateMrid" valid:"associateMrid"`
 	// 所属厂站号
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;uniqueIndex:idx_t_scada_set_station_mrid,priority:1;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;not null;index;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
 	// 关联设备
-	EquipmentMrid *string `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_set_equipment_mrid,priority:1;comment:关联设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid *string `gorm:"column:equipment_mrid;index;comment:关联设备" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 设置点类型,t_scada_set_type(id)
 	// Required: true
 	Type int32 `gorm:"column:type;not null;comment:设置点类型,t_scada_set_type(id)" json:"type" valid:"type"`

@@ -54,9 +54,9 @@ type TScadaYc struct {
 	Description string `gorm:"column:description;not null;comment:点描述" json:"description" valid:"description"`
 	// 所属厂站号
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;uniqueIndex:idx_t_scada_yc_station_mrid,priority:1;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;not null;index;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
 	// 关联设备
-	EquipmentMrid string `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_yc_equipment_mrid,priority:1;comment:关联设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid string `gorm:"column:equipment_mrid;index;comment:关联设备" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 遥测类型,t_scada_yc_type
 	Type *int64 `gorm:"column:type;comment:遥测类型,t_scada_yc_type" json:"type" valid:"type"`
 	// 量程单位编号

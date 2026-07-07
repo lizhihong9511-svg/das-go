@@ -54,9 +54,9 @@ type TScadaYk struct {
 	CheckFlag *int64 `gorm:"column:check_flag;comment:控前控后加判标志,0表示不加判,1表示加判,默认为0" json:"checkFlag" valid:"checkFlag"`
 	// 所属厂站号
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;uniqueIndex:idx_t_scada_yk_station_mrid,priority:1;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;not null;index;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
 	// 所属设备
-	EquipmentMrid *string `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_yk_equipment_mrid,priority:1;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid *string `gorm:"column:equipment_mrid;index;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 联动触发标志,是否触发联动,1触发,0不触发,缺省为0
 	JoinFlag *int64 `gorm:"column:join_flag;comment:联动触发标志,是否触发联动,1触发,0不触发,缺省为0" json:"joinFlag" valid:"joinFlag"`
 	// 控制方式,1.选择遥控;2.直接遥控;3.双席遥控,默认为1
