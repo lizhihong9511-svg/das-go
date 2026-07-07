@@ -44,7 +44,7 @@ func newFeederAutomationService(
 // FaultSimulation 故障模拟
 func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, deviceId string) (*api.SimulationRespDTO, error) {
 	// 获取故障开关信息
-	faultAreaNodeDTO, err := s.topoService.QuerySingleNode(graphId, map[string]string{"id": deviceId})
+	faultAreaNodeDTO, err := s.topoService.QuerySingleNode(deviceId)
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障节点失败: %v", err)
 	}

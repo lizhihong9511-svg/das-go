@@ -114,8 +114,8 @@ func (s *remoteControlResultService) HandleRemoteControlResult(msg string) error
 	ctx := context.Background()
 
 	// 获取故障相关信息
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClientDB1)
-	deviceInfo, err := s.topoService.QuerySingleNode(faultRecordTable.GraphID, map[string]string{"id": deviceId})
+	//faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClientDB1)
+	deviceInfo, err := s.topoService.QuerySingleNode(deviceId)
 	if err != nil {
 		log.Error("查询设备信息失败", zap.Error(err), zap.String("deviceId", deviceId))
 	}
