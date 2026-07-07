@@ -71,7 +71,7 @@ func (r *powerAreaTypeRepository) Update(c *gin.Context, areaType *tbasepowerare
 func (r *powerAreaTypeRepository) Delete(c *gin.Context, id int64) (bool, error) {
 	//查询是否存在关联台区数据
 	var count int64
-	result := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{}).Where("type = ?", id).Count(&count)
+	result := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{}).Where("id = ?", id).Count(&count)
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -88,7 +88,7 @@ func (r *powerAreaTypeRepository) Delete(c *gin.Context, id int64) (bool, error)
 
 func (r *powerAreaTypeRepository) IsUsedOfSmallType(c *gin.Context, id int64) (bool, error) {
 	var count int64
-	result := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{}).Where("type = ?", id).Count(&count)
+	result := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{}).Where("id = ?", id).Count(&count)
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -97,7 +97,7 @@ func (r *powerAreaTypeRepository) IsUsedOfSmallType(c *gin.Context, id int64) (b
 
 func (r *powerAreaTypeRepository) BatchDelete(c *gin.Context, list []int64) (bool, error) {
 	var count int64
-	result := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{}).Where("type in ?", list).Count(&count)
+	result := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{}).Where("id in ?", list).Count(&count)
 	if result.Error != nil {
 		return false, result.Error
 	}

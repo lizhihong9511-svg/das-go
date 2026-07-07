@@ -9,6 +9,7 @@ var clientAcq Factory
 // Factory defines 定义仓库层接口
 type AcqFactory interface {
 	Close() error
+	AutoMigrate() error
 	GetGORMDB() *gorm.DB
 	WithTransaction(func(AcqFactory) error) error
 	AcqYxRepository() AcqYxRepository

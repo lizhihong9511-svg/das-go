@@ -3,6 +3,7 @@ package database_acq
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/options"
 	"gorm.io/gorm"
 	"sync"
 
@@ -11,8 +12,9 @@ import (
 
 // 定义一个存储层的实现 使用的是关系型数据库
 type datastore struct {
-	db *gorm.DB
-	// 这里可以包含多rdb数据库实例
+	name string
+	conf *options.MySQLOptions
+	db   *gorm.DB
 }
 
 func (ds *datastore) Close() error {
@@ -36,18 +38,21 @@ var (
 
 // GetRDSFactory 创建关系型数据库实例(单例)
 func GetRDSFactory() (store.AcqFactory, error) {
-	db, err := datasource.GetDataSourceManager().GetInstance("acq")
-	if err != nil {
-		panic("acq db instance not found")
-	}
-	rdsFactory = &datastore{db: db}
+
+	once.Do(func() {
+		db, err := datasource.GetDataSourceManager().GetInstance("acq")
+		if err != nil {
+			panic("acq db instance not found")
+		}
+		conf, _ := datasource.GetDataSourceManager().GetDataSourceConfig("acq")
+		rdsFactory = &datastore{"acq", conf, db}
+	})
 	return rdsFactory, nil
 }
-func migrateDatabase(db *gorm.DB) error {
-	if err := db.AutoMigrate(); err != nil {
-		return err
+func (ds *datastore) AutoMigrate() error {
+	if ds.conf != nil && ds.conf.AutoMigrate {
+		return migrateDatabase(ds.db)
 	}
-
 	return nil
 }
 
