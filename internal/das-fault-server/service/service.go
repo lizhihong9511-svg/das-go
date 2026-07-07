@@ -159,8 +159,8 @@ func (s *Service) FaultSectionJudgeService() FaultSectionJudgeService {
 	return newFaultSectionJudgeService(
 		s.FaBasicFunction(),
 		s.topoClient.TopoAnalysisService(),
+		s.yfkHttpClient,
 		s.store.FaultRecoveryRecordRepository(),
-		s.store.BaseEquipmentRepository(),
 		s.FaultProcessService(),
 		mqttclient.Cli.Client,
 	)
