@@ -2,13 +2,14 @@ package datasource
 
 import (
 	"fmt"
+	"sync"
+
 	"git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/db"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormloggerx"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/spf13/viper"
 	"gorm.io/gorm"
-	"sync"
 )
 
 // DataSourceManager 数据源管理器
@@ -51,8 +52,17 @@ func (m *DataSourceManager) InitFromViper() error {
 	log.Infof("检测到 %d 个数据源配置", len(databaseInstances))
 
 	for idx, opt := range databaseInstances {
-		if err := m.initSingleDataSource(idx, opt); err != nil {
-			return err
+		// 判断是否是季度DB配置（通过名称识别，只有 history 是季度DB）
+		if opt.Name == "history" && opt.DatabaseType == "sqlite" {
+			// 这是季度DB，特殊处理
+			if err := m.initQuarterlyDB(opt); err != nil {
+				return fmt.Errorf("初始化季度DB失败: %w", err)
+			}
+		} else {
+			// 普通数据源
+			if err := m.initSingleDataSource(idx, opt); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -128,6 +138,43 @@ func (m *DataSourceManager) createDBInstance(name string, opts *options.MySQLOpt
 	m.dbInstances[name] = dbIns
 
 	log.Infof("数据源 [%s] 连接成功: %s/%s", name, opts.Host, opts.Database)
+	return nil
+}
+
+// initQuarterlyDB 初始化季度DB管理器
+func (m *DataSourceManager) initQuarterlyDB(opt *options.MySQLOptions) error {
+	log.Infof("开始初始化季度DB管理器: name=%s, dir=%s, prefix=%s",
+		opt.Name, opt.Database, opt.DatabasePrefix)
+
+	// 创建季度DB管理器
+	quarterlyDBManager := NewQuarterlyDBManager(
+		opt.Database,              // DB文件目录
+		opt.DatabasePrefix,        // DB文件名前缀
+		opt.DbPastYears,           // 加载过去N年
+		opt.DbFutureYears,         // 预创建未来N年
+		opt.MaxIdleConnections,    // 最大空闲连接
+		opt.MaxOpenConnections,    // 最大打开连接
+		opt.MaxConnectionLifeTime, // 连接最大存活时间
+		opt.LogLevel,              // 日志级别
+		opt.AutoMigrate,           // 自动迁移
+	)
+
+	// 初始化季度DB
+	if err := quarterlyDBManager.Init(); err != nil {
+		return fmt.Errorf("初始化季度DB管理器失败: %w", err)
+	}
+
+	// 注册到全局单例
+	SetQuarterlyDBManager(quarterlyDBManager)
+
+	log.Infof("✓ 季度DB管理器初始化完成: dir=%s, prefix=%s",
+		opt.Database, opt.DatabasePrefix)
+
+	// 也保存到 dataSources 中（用于记录配置）
+	m.mu.Lock()
+	m.dataSources[opt.Name] = opt
+	m.mu.Unlock()
+
 	return nil
 }
 
