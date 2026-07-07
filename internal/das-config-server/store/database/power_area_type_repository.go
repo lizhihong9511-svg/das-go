@@ -2,8 +2,10 @@ package database
 
 import (
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerareatype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -69,14 +71,14 @@ func (r *powerAreaTypeRepository) Update(c *gin.Context, areaType *tbasepowerare
 }
 
 func (r *powerAreaTypeRepository) Delete(c *gin.Context, id int64) (bool, error) {
-	//查询是否存在关联台区数据
+	//查询是否存在关联供区数据
 	var count int64
-	result := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{}).Where("id = ?", id).Count(&count)
+	result := r.db.WithContext(c).Model(&tbasepowerarea.TBasePowerArea{}).Where("type = ?", id).Count(&count)
 	if result.Error != nil {
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联台区数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联供区数据")
 	}
 	query := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{})
 	resultDelete := query.Where("id = ?", id).Delete(&tbasepowerareatype.TBasePowerAreaType{})
@@ -97,12 +99,12 @@ func (r *powerAreaTypeRepository) IsUsedOfSmallType(c *gin.Context, id int64) (b
 
 func (r *powerAreaTypeRepository) BatchDelete(c *gin.Context, list []int64) (bool, error) {
 	var count int64
-	result := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{}).Where("id in ?", list).Count(&count)
+	result := r.db.WithContext(c).Model(&tbasepowerarea.TBasePowerArea{}).Where("type in ?", list).Count(&count)
 	if result.Error != nil {
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联台区数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联供区数据")
 	}
 	query := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{})
 	resultDelete := query.Where("id in ?", list).Delete(&tbasepowerareatype.TBasePowerAreaType{})

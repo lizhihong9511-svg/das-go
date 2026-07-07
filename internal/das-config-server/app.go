@@ -20,6 +20,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
 	"git.utapp.cn/das-go/internal/das-config-server/store/database"
+	"git.utapp.cn/das-go/internal/das-config-server/store/database_acq"
 	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
@@ -182,6 +183,10 @@ func runMigration() error {
 		return err
 	}
 	// TODO acq表的迁移
+	acqDb, _ := database_acq.GetRDSFactory()
+	if err := acqDb.AutoMigrate(); err != nil {
+		return err
+	}
 	// 执行sql迁移
 	if err := datasource.RunMigrationsWithFS(migrationFS, "migrations"); err != nil {
 		return err

@@ -901,26 +901,43 @@ func (r *historyAlarmRepository) GetStatistisc(c *gin.Context, detailDto *api.St
 
 	for _, historyAlarm := range historyAlarms {
 		vo := &api.HistoryAlarmVO{
-			Id:             &historyAlarm.Id,
-			Type:           &historyAlarm.Type,
-			MridType:       &historyAlarm.MridType,
-			MeasureType:    &historyAlarm.MeasureType,
-			Mrid:           &historyAlarm.Mrid,
-			Time:           &historyAlarm.Time,
-			Content:        &historyAlarm.Content,
-			AckFlag:        &historyAlarm.AckFlag,
-			AckUser:        &historyAlarm.AckUser,
-			AckTime:        &historyAlarm.AckTime,
-			Level:          &historyAlarm.Level,
-			StationMrid:    &historyAlarm.StationMrid,
-			Value:          &historyAlarm.Value,
-			State:          &historyAlarm.State,
-			Extend:         &historyAlarm.Extend,
-			EquipmentMrid:  &historyAlarm.EquipmentMrid,
-			ProfessionType: &historyAlarm.ProfessionType,
-			FeederMrid:     &historyAlarm.FeederMrid,
-			RadioAreaMrid:  &historyAlarm.RadioAreaMrid,
-			AlarmCategory:  &historyAlarm.AlarmCategory,
+			Id:            &historyAlarm.Id,
+			Mrid:          &historyAlarm.Mrid,
+			Time:          &historyAlarm.Time,
+			Content:       &historyAlarm.Content,
+			AckUser:       &historyAlarm.AckUser,
+			AckTime:       &historyAlarm.AckTime,
+			StationMrid:   &historyAlarm.StationMrid,
+			Extend:        &historyAlarm.Extend,
+			EquipmentMrid: &historyAlarm.EquipmentMrid,
+			FeederMrid:    &historyAlarm.FeederMrid,
+			RadioAreaMrid: &historyAlarm.RadioAreaMrid,
+			AlarmCategory: &historyAlarm.AlarmCategory,
+		}
+		// 安全设置可为nil的字段
+		if historyAlarm.Type != nil {
+			vo.Type = historyAlarm.Type
+		}
+		if historyAlarm.MridType != nil {
+			vo.MridType = historyAlarm.MridType
+		}
+		if historyAlarm.MeasureType != nil {
+			vo.MeasureType = historyAlarm.MeasureType
+		}
+		if historyAlarm.AckFlag != nil {
+			vo.AckFlag = historyAlarm.AckFlag
+		}
+		if historyAlarm.Level != nil {
+			vo.Level = historyAlarm.Level
+		}
+		if historyAlarm.Value != nil {
+			vo.Value = historyAlarm.Value
+		}
+		if historyAlarm.State != nil {
+			vo.State = historyAlarm.State
+		}
+		if historyAlarm.ProfessionType != nil {
+			vo.ProfessionType = historyAlarm.ProfessionType
 		}
 
 		// 填充名称信息
@@ -1039,22 +1056,38 @@ func (r *historyAlarmRepository) QueryHistoryAlarmPage(c *gin.Context, alarmRequ
 		vo := &api.HistoryAlarmVO{}
 		// 使用BeanUtils.copyProperties类似逻辑复制属性
 		vo.Id = &record.Id
-		vo.Type = &record.Type
-		vo.MridType = &record.MridType
-		vo.MeasureType = &record.MeasureType
+		if record.Type != nil {
+			vo.Type = record.Type
+		}
+		if record.MridType != nil {
+			vo.MridType = record.MridType
+		}
+		if record.MeasureType != nil {
+			vo.MeasureType = record.MeasureType
+		}
 		vo.Mrid = &record.Mrid
 		vo.Time = &record.Time
 		vo.Content = &record.Content
-		vo.AckFlag = &record.AckFlag
+		if record.AckFlag != nil {
+			vo.AckFlag = record.AckFlag
+		}
 		vo.AckUser = &record.AckUser
 		vo.AckTime = &record.AckTime
-		vo.Level = &record.Level
+		if record.Level != nil {
+			vo.Level = record.Level
+		}
 		vo.StationMrid = &record.StationMrid
-		vo.Value = &record.Value
-		vo.State = &record.State
+		if record.Value != nil {
+			vo.Value = record.Value
+		}
+		if record.State != nil {
+			vo.State = record.State
+		}
 		vo.Extend = &record.Extend
 		vo.EquipmentMrid = &record.EquipmentMrid
-		vo.ProfessionType = &record.ProfessionType
+		if record.ProfessionType != nil {
+			vo.ProfessionType = record.ProfessionType
+		}
 		vo.FeederMrid = &record.FeederMrid
 		vo.RadioAreaMrid = &record.RadioAreaMrid
 		vo.AlarmCategory = &record.AlarmCategory
@@ -1189,27 +1222,45 @@ func (r *historyAlarmRepository) GetAlarmByPowerId(c *gin.Context, pageIndex, pa
 	for i, record := range records {
 		timeStr := utils.GetDateTimeFormatByTimeStamp(record.Time)
 		results[i] = &api.HistoryAlarmVO{
-			Id:             &record.Id,
-			Type:           &record.Type,
-			MridType:       &record.MridType,
-			MeasureType:    &record.MeasureType,
-			Mrid:           &record.Mrid,
-			Time:           &record.Time,
-			TimeStr:        &timeStr,
-			Content:        &record.Content,
-			AckFlag:        &record.AckFlag,
-			AckUser:        &record.AckUser,
-			AckTime:        &record.AckTime,
-			Level:          &record.Level,
-			StationMrid:    &record.StationMrid,
-			Value:          &record.Value,
-			State:          &record.State,
-			Extend:         &record.Extend,
-			EquipmentMrid:  &record.EquipmentMrid,
-			ProfessionType: &record.ProfessionType,
-			FeederMrid:     &record.FeederMrid,
-			RadioAreaMrid:  &record.RadioAreaMrid,
-			AlarmCategory:  &record.AlarmCategory,
+			Id:            &record.Id,
+			Mrid:          &record.Mrid,
+			Time:          &record.Time,
+			TimeStr:       &timeStr,
+			Content:       &record.Content,
+			AckUser:       &record.AckUser,
+			AckTime:       &record.AckTime,
+			StationMrid:   &record.StationMrid,
+			Extend:        &record.Extend,
+			EquipmentMrid: &record.EquipmentMrid,
+			FeederMrid:    &record.FeederMrid,
+			RadioAreaMrid: &record.RadioAreaMrid,
+			AlarmCategory: &record.AlarmCategory,
+		}
+
+		// 安全设置可为nil的字段
+		if record.Type != nil {
+			results[i].Type = record.Type
+		}
+		if record.MridType != nil {
+			results[i].MridType = record.MridType
+		}
+		if record.MeasureType != nil {
+			results[i].MeasureType = record.MeasureType
+		}
+		if record.AckFlag != nil {
+			results[i].AckFlag = record.AckFlag
+		}
+		if record.Level != nil {
+			results[i].Level = record.Level
+		}
+		if record.Value != nil {
+			results[i].Value = record.Value
+		}
+		if record.State != nil {
+			results[i].State = record.State
+		}
+		if record.ProfessionType != nil {
+			results[i].ProfessionType = record.ProfessionType
 		}
 	}
 

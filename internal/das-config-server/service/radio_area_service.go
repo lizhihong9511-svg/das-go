@@ -194,8 +194,8 @@ func (s *radioAreaService) GetRadioAreaBreakerNumber(context *gin.Context, mrid 
 	var sensitiveUserTotal int64
 	var importantUserTotal int64
 	var electricityUserList []*tbaseelectricityuser.TBaseElectricityUser
-	s.srv.Store().GetGORMDB().WithContext(context).Table("t_base_equipment").Where("equipment_type = ?", 10001).Count(&transformerTotal)
-	s.srv.Store().GetGORMDB().WithContext(context).Table("t_base_equipment").Where("equipment_type = ?", 10007).Count(&breakerTotal)
+	s.srv.Store().GetGORMDB().WithContext(context).Table("t_base_equipment").Where("radio_area_mrid = ?", mrid).Where("equipment_type = ?", 10001).Count(&transformerTotal)
+	s.srv.Store().GetGORMDB().WithContext(context).Table("t_base_equipment").Where("radio_area_mrid = ?", mrid).Where("equipment_type = ?", 10007).Count(&breakerTotal)
 	s.srv.Store().GetGORMDB().WithContext(context).Table("t_base_electricity_user").Where("radio_area_mrid = ?", mrid).Find(&electricityUserList)
 	if electricityUserList != nil {
 		for _, electricityUser := range electricityUserList {

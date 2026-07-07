@@ -84,7 +84,7 @@ func (s *equipmentTypeService) GetEquipmentTypeIds(ctx *gin.Context, equipmentCl
 
 func (s *equipmentTypeService) Add(context *gin.Context, dto *equipment.BaseEquipmentTypeDTO) (bool, error) {
 	equipmentType := &tbaseequipmenttype.TBaseEquipmentType{}
-	maxId, _ := s.repo.GetMaxId(context, equipmentType.EquipmentClass)
+	maxId, _ := s.repo.GetMaxId(context, int32(dto.EquipmentClass))
 	var newId int32
 	if maxId != nil {
 		newId = maxId.ID + 1

@@ -287,7 +287,7 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchList []string) {
 			blackStrat.RecordTime = time.Now().Format("2006-01-02 15:04:05")
 			blackStrat.RecordTimeUnix = time.Now().UnixMilli()
 			b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{}).Create(&blackStrat)
-			//continue
+			continue
 		}
 		time.Sleep(10 * time.Second)
 		//开始恢复大负荷与电源
@@ -305,13 +305,14 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchList []string) {
 			TimeUnix:      time.Now().UnixMilli(),
 		}
 		restoreInfo, resRestore := b.RestorePowerAndPv(c, *equipmentEntity.PowerAreaMrid)
+		time.Sleep(5 * time.Second)
 		if resRestore {
 			log.Infof("恢复大负荷与电源成功")
 			restoreReq.Success = true
-			restoreInfoData, _ := json.MarshalIndent(restoreInfo, "", "  ")
 			restoreReqData, _ := json.Marshal(restoreReq)
-			blackStrat.SmallStepThree = string(restoreInfoData)
-			blackStrat.RestoreInfo = string(restoreReqData)
+			restoreInfoData, _ := json.MarshalIndent(restoreInfo, "", "  ")
+			blackStrat.SmallStepThree = string(restoreReqData)
+			blackStrat.RestoreInfo = string(restoreInfoData)
 			blackStrat.RecordTime = time.Now().Format("2006-01-02 15:04:05")
 			blackStrat.RecordTimeUnix = time.Now().UnixMilli()
 			//保存历史记录
@@ -429,16 +430,16 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 			restoreReq.Success = true
 			restoreReqData, _ := json.Marshal(restoreReq)
 			restoreInfoData, _ := json.MarshalIndent(restoreInfo, "", "  ")
-			blackStrat.RestoreInfo = string(restoreInfoData)
 			blackStrat.SmallStepFive = string(restoreReqData)
+			blackStrat.RestoreInfo = string(restoreInfoData)
 			_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, restoreReq)
 		} else {
 			log.Infof("恢复大负荷与电源失败")
 			restoreReq.Success = false
 			restoreReqData, _ := json.Marshal(restoreReq)
 			restoreInfoData, _ := json.MarshalIndent(restoreInfo, "", "  ")
-			blackStrat.RestoreInfo = string(restoreInfoData)
 			blackStrat.SmallStepFive = string(restoreReqData)
+			blackStrat.RestoreInfo = string(restoreInfoData)
 			_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, restoreReq)
 			return
 		}
@@ -644,26 +645,26 @@ func (b blackStartService) CutOffHeavyLoads(c *gin.Context, microgridMrid string
 			sendPwYkBreak.Operator = Operator
 			sendPwYkBreak.UUID = utils.GenerateSnowflakeIDStr()
 			sendPwYkBreak.Time = time.Now().UnixMilli()
-			////发送遥控请求
-			//err := b.controllerService.SendPwYkCmd(c, sendPwYkBreak)
-			//if err != nil {
-			//	log.Errorf("发送遥控请求失败: %v", err)
-			//	return bigPowerAndPv, false
-			//}
-			////等待2s查询控制结果
-			//time.Sleep(2 * time.Second)
-			////检查遥控结果
-			//result, err := b.controllerService.GetYkCmdResult(sendPwYkBreak.UUID, ykMrids)
-			//if err != nil || result == nil || len(result) == 0 {
-			//	log.Infof("检查遥控结果失败: %v", err)
-			//	ykRes = false
-			//}
-			//for _, res := range result {
-			//	if res.Result != 1 {
-			//		ykRes = false
-			//		break
-			//	}
-			//}
+			//发送遥控请求
+			err := b.controllerService.SendPwYkCmd(c, sendPwYkBreak)
+			if err != nil {
+				log.Errorf("发送遥控请求失败: %v", err)
+				return bigPowerAndPv, false
+			}
+			//等待2s查询控制结果
+			time.Sleep(2 * time.Second)
+			//检查遥控结果
+			result, err := b.controllerService.GetYkCmdResult(sendPwYkBreak.UUID, ykMrids)
+			if err != nil || result == nil || len(result) == 0 {
+				log.Infof("检查遥控结果失败: %v", err)
+				ykRes = false
+			}
+			for _, res := range result {
+				if res.Result != 1 {
+					ykRes = false
+					break
+				}
+			}
 			//通知前端切断负荷成功
 			cutOffReq := &black_strat.OffGridMQReq{
 				Code:          UBLACKSTART_Removal,
@@ -761,25 +762,25 @@ func (b blackStartService) CutOffHeavyLoads(c *gin.Context, microgridMrid string
 			sendPwYkPv.UUID = utils.GenerateSnowflakeIDStr()
 			sendPwYkPv.Time = time.Now().UnixMilli()
 			//发送遥控请求
-			//err := b.controllerService.SendPwYkCmd(c, sendPwYkPv)
-			//if err != nil {
-			//	log.Errorf("发送遥控请求失败: %v", err)
-			//	return bigPowerAndPv, false
-			//}
-			////等待2s查询控制结果
-			//time.Sleep(2 * time.Second)
-			////检查遥控结果
-			//result, err := b.controllerService.GetYkCmdResult(sendPwYkPv.UUID, pvShutdownMrids)
-			//if err != nil || result == nil || len(result) == 0 {
-			//	log.Infof("检查遥控结果失败: %v", err)
-			//	ykRes = false
-			//}
-			//for _, res := range result {
-			//	if res.Result != 1 {
-			//		ykRes = false
-			//		break
-			//	}
-			//}
+			err := b.controllerService.SendPwYkCmd(c, sendPwYkPv)
+			if err != nil {
+				log.Errorf("发送遥控请求失败: %v", err)
+				return bigPowerAndPv, false
+			}
+			//等待2s查询控制结果
+			time.Sleep(2 * time.Second)
+			//检查遥控结果
+			result, err := b.controllerService.GetYkCmdResult(sendPwYkPv.UUID, pvShutdownMrids)
+			if err != nil || result == nil || len(result) == 0 {
+				log.Infof("检查遥控结果失败: %v", err)
+				ykRes = false
+			}
+			for _, res := range result {
+				if res.Result != 1 {
+					ykRes = false
+					break
+				}
+			}
 			cutOffReq := &black_strat.OffGridMQReq{
 				Code:          UBLACKSTART_Removal,
 				MainStep:      BlackStartCutOffDistributedPower,
@@ -860,25 +861,25 @@ func (b blackStartService) RestorePowerAndPv(c *gin.Context, feederMrid string) 
 			sendPwYkBreak.UUID = utils.GenerateSnowflakeIDStr()
 			sendPwYkBreak.Time = time.Now().UnixMilli()
 			//发送遥控请求
-			//err := b.controllerService.SendPwYkCmd(c, sendPwYkBreak)
-			//if err != nil {
-			//	log.Errorf("发送遥控请求失败: %v", err)
-			//	return bigPowerAndPv, false
-			//}
-			////等待2s查询控制结果
-			//time.Sleep(2 * time.Second)
-			////检查遥控结果
-			//result, err := b.controllerService.GetYkCmdResult(sendPwYkBreak.UUID, ykMrids)
-			//if err != nil || result == nil || len(result) == 0 {
-			//	log.Infof("检查遥控结果失败: %v", err)
-			//	ykRes = false
-			//}
-			//for _, res := range result {
-			//	if res.Result != 1 {
-			//		ykRes = false
-			//		break
-			//	}
-			//}
+			err := b.controllerService.SendPwYkCmd(c, sendPwYkBreak)
+			if err != nil {
+				log.Errorf("发送遥控请求失败: %v", err)
+				return bigPowerAndPv, false
+			}
+			//等待2s查询控制结果
+			time.Sleep(2 * time.Second)
+			//检查遥控结果
+			result, err := b.controllerService.GetYkCmdResult(sendPwYkBreak.UUID, ykMrids)
+			if err != nil || result == nil || len(result) == 0 {
+				log.Infof("检查遥控结果失败: %v", err)
+				ykRes = false
+			}
+			for _, res := range result {
+				if res.Result != 1 {
+					ykRes = false
+					break
+				}
+			}
 			//通知前端切断负荷结果
 			cutOffReq := &black_strat.OffGridMQReq{
 				Code:          UBLACKSTART_Recover,
@@ -978,25 +979,25 @@ func (b blackStartService) RestorePowerAndPv(c *gin.Context, feederMrid string) 
 			sendPwYkPv.UUID = utils.GenerateSnowflakeIDStr()
 			sendPwYkPv.Time = time.Now().UnixMilli()
 			//发送遥控请求
-			//err := b.controllerService.SendPwYkCmd(c, sendPwYkPv)
-			//if err != nil {
-			//	log.Errorf("发送遥控请求失败: %v", err)
-			//	return bigPowerAndPv, false
-			//}
-			////等待2s查询控制结果
-			//time.Sleep(2 * time.Second)
-			////检查遥控结果
-			//result, err := b.controllerService.GetYkCmdResult(sendPwYkPv.UUID, pvShutdownMrids)
-			//if err != nil || result == nil || len(result) == 0 {
-			//	log.Infof("检查遥控结果失败: %v", err)
-			//	ykRes = false
-			//}
-			//for _, res := range result {
-			//	if res.Result != 1 {
-			//		ykRes = false
-			//		break
-			//	}
-			//}
+			err := b.controllerService.SendPwYkCmd(c, sendPwYkPv)
+			if err != nil {
+				log.Errorf("发送遥控请求失败: %v", err)
+				return bigPowerAndPv, false
+			}
+			//等待2s查询控制结果
+			time.Sleep(2 * time.Second)
+			//检查遥控结果
+			result, err := b.controllerService.GetYkCmdResult(sendPwYkPv.UUID, pvShutdownMrids)
+			if err != nil || result == nil || len(result) == 0 {
+				log.Infof("检查遥控结果失败: %v", err)
+				ykRes = false
+			}
+			for _, res := range result {
+				if res.Result != 1 {
+					ykRes = false
+					break
+				}
+			}
 			//通知前端切断光伏成功
 			cutOffReq := &black_strat.OffGridMQReq{
 				Code:          UBLACKSTART_Recover,

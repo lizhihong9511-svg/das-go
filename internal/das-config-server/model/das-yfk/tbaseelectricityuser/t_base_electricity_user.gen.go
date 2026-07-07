@@ -82,7 +82,7 @@ type TBaseElectricityUser struct {
 	// 模型实例
 	ObjectCase string `gorm:"column:object_case;comment:模型实例" json:"objectCase" valid:"objectCase"`
 	// 类型(t_base_electricity_user_type)
-	Type int64 `gorm:"column:type;uniqueIndex:t_base_electricity_user_index_type,priority:1;comment:类型(t_base_electricity_user_type)" json:"type" valid:"type"`
+	Type int64 `gorm:"column:type;index;comment:类型(t_base_electricity_user_type)" json:"type" valid:"type"`
 	// 模型模板变化标识
 	ObjectCaseFlag int64 `gorm:"column:object_case_flag;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
 	// 风力发电图形

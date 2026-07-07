@@ -5,7 +5,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	baseErrors "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -45,15 +46,39 @@ func (r *equipmentTypeRepository) GetMaxId(ctx *gin.Context, equipmentClass int3
 	var equipmentType tbaseequipmenttype.TBaseEquipmentType
 	result := r.db.WithContext(ctx).Where("equipment_class = ?", equipmentClass).Order("id desc").First(&equipmentType)
 	if result.Error != nil {
+		if baseErrors.Is(result.Error, gorm.ErrRecordNotFound) {
+			// 如果没有找到记录，返回nil和nil表示没有对应类型的记录
+			return nil, nil
+		}
 		return nil, result.Error
 	}
 	return &equipmentType, nil
 }
 
 func (r *equipmentTypeRepository) Add(ctx *gin.Context, equipmentType *tbaseequipmenttype.TBaseEquipmentType) (bool, error) {
-	result := r.db.WithContext(ctx).Create(equipmentType)
-	if result.Error != nil {
-		return false, result.Error
+	// 如果ID为0，说明是新记录，让数据库自动生成ID
+	if equipmentType.ID == 0 {
+		// 使用数据库自动生成ID的方式
+		result := r.db.WithContext(ctx).Omit("id").Create(equipmentType)
+		if result.Error != nil {
+			return false, result.Error
+		}
+	} else {
+		// 如果指定了ID，需要确保ID不存在
+		var existing tbaseequipmenttype.TBaseEquipmentType
+		result := r.db.WithContext(ctx).Where("id = ?", equipmentType.ID).First(&existing)
+		if result.Error == nil {
+			// 记录已存在，返回错误
+			return false, baseErrors.New("设备类型ID已存在")
+		} else if !baseErrors.Is(result.Error, gorm.ErrRecordNotFound) {
+			// 其他数据库错误
+			return false, result.Error
+		}
+		// ID不存在，可以插入
+		result = r.db.WithContext(ctx).Create(equipmentType)
+		if result.Error != nil {
+			return false, result.Error
+		}
 	}
 	return true, nil
 }
@@ -74,7 +99,7 @@ func (r *equipmentTypeRepository) Delete(ctx *gin.Context, id int64) (bool, erro
 		return false, resultST.Error
 	}
 	if countST > 0 {
-		return false, errors.New("存在关联设备小类数据")
+		return false, baseErrors.WithCode(code.ErrBusinessCode, "存在关联设备小类数据")
 	}
 	//查询是否存在关联设备数据
 	var count int64
@@ -83,7 +108,7 @@ func (r *equipmentTypeRepository) Delete(ctx *gin.Context, id int64) (bool, erro
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联设备数据")
+		return false, baseErrors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
 	resultDelete := r.db.WithContext(ctx).Where("id = ?", id).Delete(&tbaseequipmenttype.TBaseEquipmentType{})
 	if resultDelete.Error != nil {
