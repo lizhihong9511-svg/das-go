@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
@@ -181,9 +182,21 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 	}
 	// 获取故障开关信息
 	yfkHttpClient := yfkclient.NewYfkHttpClient()
+
 	faultEquipmentInfo, err := yfkHttpClient.EquipmentService().ListVo(tripEquipId)
-	if faultEquipmentInfo == nil || err != nil {
-		return errors.WithCode(code.ErrBusinessCode, "获取故障开关信息失败: %v", err)
+	if err != nil {
+		log.Error("通过配置服务-获取故障开关信息失败", zap.Error(err))
+	}
+	if faultEquipmentInfo == nil {
+		node, err := dasGraphHttpClient.TopoAnalysisService().QuerySingleNode(tripEquipId)
+		if err != nil {
+			return errors.WithCode(code.ErrBusinessCode, "查询节点信息失败: %v", err)
+		}
+		faultEquipmentInfo = &equipment.EquipmentPageVO{
+			Mrid: node.ID,
+			Name: node.Name,
+		}
+		log.Info("通过拓扑服务-查询节点信息成功（QuerySingleNode）", zap.String("Mrid", node.ID), zap.String("Name", node.Name))
 	}
 
 	// 1. 遍历保护开关，构建 保护动作 判定依据

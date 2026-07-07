@@ -145,6 +145,7 @@ func (s *Service) FaBasicFunction() *FaBasicFunction {
 	return NewFaBasicFunction(
 		s.OperationService(),
 		s.yfkHttpClient,
+		s.topoClient.TopoAnalysisService(),
 	)
 }
 

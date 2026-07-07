@@ -3,7 +3,6 @@ package task
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"time"
 
@@ -97,21 +96,25 @@ func (t *TripTask) Run() {
 	equipment, err := yfkHttpClient.EquipmentService().ListVo(equipmentMrid)
 	if err != nil {
 		log.Error("调用配置服务获取设备信息失败", zap.String("equipmentMrid", equipmentMrid), zap.Error(err))
-		return
 	}
-	if equipment == nil {
-		log.Error("设备信息不存在", zap.String("equipmentMrid", equipmentMrid))
-		return
-	}
-	log.Info("设备信息", zap.String("equipmentMrid", equipmentMrid), zap.String("equipmentName", equipment.Name))
-	equipmentType := equipment.EquipmentType
-	if equipmentType != constant.BreakerType {
-		log.Error("设备类型不属于断路器", zap.String("equipmentMrid", equipmentMrid), zap.Int("equipmentType", equipmentType))
-		return
+	feederMrid := ""
+	stationName := ""
+	stationMrid := ""
+	equipmentName := ""
+	if equipment != nil {
+		log.Info("设备信息", zap.String("equipmentMrid", equipmentMrid), zap.String("equipmentName", equipment.Name))
+		equipmentType := equipment.EquipmentType
+		if equipmentType != constant.BreakerType {
+			log.Error("设备类型不属于断路器", zap.String("equipmentMrid", equipmentMrid), zap.Int("equipmentType", equipmentType))
+			return
+		}
+		feederMrid = equipment.FeederMrid
+		stationName = equipment.StationName
+		stationMrid = equipment.StationMrid
+		equipmentName = equipment.Name
 	}
 
 	// 馈线信息
-	feederMrid := equipment.FeederMrid
 	if feederMrid == "" {
 		feederDTO, err := dasGraphClient.TopoAnalysisService().QueryFeederByOutputSwitchId(equipmentMrid)
 		if err != nil {
@@ -119,6 +122,13 @@ func (t *TripTask) Run() {
 			return
 		}
 		feederMrid = feederDTO.ID
+		singleNode, err := dasGraphClient.TopoAnalysisService().QuerySingleNode(equipmentMrid)
+		if err != nil {
+			log.Error("调用拓扑分析服务查询单节点信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
+			return
+		}
+		equipmentName = singleNode.Name
+
 	}
 	baseFeeder, err := yfkHttpClient.BaseFeederService().GetFeeder(feederMrid)
 	if err != nil {
@@ -265,9 +275,9 @@ func (t *TripTask) Run() {
 	mapFaultRecord["expandIsolation"] = 0
 	mapFaultRecord["isautos"] = 0
 	mapFaultRecord["feedername"] = baseFeeder.Name
-	mapFaultRecord["stationname"] = equipment.StationName
-	mapFaultRecord["stationid"] = equipment.StationMrid
-	mapFaultRecord["tripequipname"] = equipment.Name
+	mapFaultRecord["stationname"] = stationName
+	mapFaultRecord["stationid"] = stationMrid
+	mapFaultRecord["tripequipname"] = equipmentName
 	mapFaultRecord["ziyusuccess"] = 0
 
 	// 获取线路配置
@@ -401,7 +411,7 @@ func (t *TripTask) Run() {
 		//写入跳闸合分操作记录
 		//parseTime, _ := time.Parse("2006/01/02 15:04:05.000", strFaHappenTime)
 		err = operationRepo.SaveFaultOperation(t.ctx, strFaultRecordId, equipmentMrid,
-			equipment.Name, time.UnixMilli(tripTime), enums.OperateContentOpen, enums.ProcessTypeFaultOverview)
+			equipmentName, time.UnixMilli(tripTime), enums.OperateContentOpen, enums.ProcessTypeFaultOverview)
 		if err != nil {
 			log.Error("保存故障跳闸操作票记录失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 			return
@@ -435,9 +445,9 @@ func (t *TripTask) Run() {
 
 		//---------------------------------------------------------
 		// 推送跳转监视界面
-		t.mqttClient.Publish("/UIOT/JUMP_TO_PROCESS_MONITORING", 0, false,
-			fmt.Sprintf(`{"faultExecWaitTime":"%d","subregionId":"%s"}`, 0, subregionMrid))
-		log.Info("推送前端数据成功")
+		//t.mqttClient.Publish("/UIOT/JUMP_TO_PROCESS_MONITORING", 0, false,
+		//	fmt.Sprintf(`{"faultExecWaitTime":"%d","subregionId":"%s"}`, 0, subregionMrid))
+		//log.Info("推送前端数据成功")
 
 		//-------------------------------------------------------
 		// 故障区间判定时间
@@ -452,9 +462,9 @@ func (t *TripTask) Run() {
 		log.Info("调用故障服务FaultRecoveryProcessRun结果:", zap.Bool("result", result))
 
 		//---------------------------------------------------------
-		log.Info("推送给前端刷新数据mq：/UIOT/FAULT_RECOVERY/" + enums.MsgTypeRefreshProcessMonitoring.String())
-		t.mqttClient.Publish("/UIOT/FAULT_RECOVERY/"+enums.MsgTypeRefreshProcessMonitoring.String(), 0, false,
-			"刷新故障监视界面")
+		//log.Info("推送给前端刷新数据mq：/UIOT/FAULT_RECOVERY/" + enums.MsgTypeRefreshProcessMonitoring.String())
+		//t.mqttClient.Publish("/UIOT/FAULT_RECOVERY/"+enums.MsgTypeRefreshProcessMonitoring.String(), 0, false,
+		//	"刷新故障监视界面")
 
 	}
 

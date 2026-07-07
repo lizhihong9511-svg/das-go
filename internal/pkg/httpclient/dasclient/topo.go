@@ -215,11 +215,7 @@ func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, grap
 	return data, nil
 }
 
-func (c *dasGraphClient) QuerySingleNode(graphId string, propertyMap map[string]string) (*api.NodeDTO, error) {
-	id := propertyMap["id"]
-	if id == "" {
-		return nil, errors.New("id不能为空")
-	}
+func (c *dasGraphClient) QuerySingleNode(id string) (*api.NodeDTO, error) {
 	params := url.Values{}
 	params.Set("id", id)
 	fullURL := fmt.Sprintf("%s/faultRecovery/querySingleNode?%s", c.addr, params.Encode())

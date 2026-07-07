@@ -386,7 +386,6 @@ func GetAllDevFaProTripType(ctx context.Context, fcbId string, allDevId []string
 			// 不是，获取设备信息 → 取父ID查询
 			equipmentInfo, err := yfkclient.NewYfkHttpClient().EquipmentService().ListVo(devID)
 			if err != nil {
-				log.Error("调用配置服务查询设备信息失败", zap.String("equipmentId", devID), zap.Error(err))
 				continue
 			}
 			yxList, _ = queryYxDataListById(ctx, rdb, equipmentInfo.ParentMrid)
