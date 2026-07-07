@@ -71,7 +71,7 @@ func (r *equipmentRepository) QueryBoundEquipmentList(c *gin.Context, dto equipm
 			equipment.equipment_type, equipment.aggregate, equipment.normally_service_flag, equipment.model, equipment.manufacturer,
 			equipment.madein, equipment.production_num, equipment.production_date, equipment.phyasset_id, equipment.position_x,
 			equipment.position_y, equipment.station_mrid, equipment.voltage_level_mrid, equipment.bay_mrid, equipment.region_mrid,
-			equipment.cabinet_mrid, equipment.profession_type, equipment.subregion_mrid, equipment.fw_check_flag, equipment.prefix,
+			equipment.cabinet_mrid, equipment.profession_type, equipment.subregion_mrid,  equipment.prefix,
 			equipment.parent_mrid, equipment.system_type, equipment.fw_mrid, equipment.area_mrid, equipment.equipment_smalltype as equipment_small_type,
 			equipment.feeder_mrid, equipment.power_area_mrid, equipment.power_grid_mrid, equipment.power_grid_unit_mrid,
 			equipment.radio_area_mrid, equipment.electricity_user_mrid, equipment.voltage_base_mrid, equipment.rtu_mrid,
@@ -255,7 +255,7 @@ func (r *equipmentRepository) QueryTerminalSecondLedger(c *gin.Context, dto equi
 			equipment.equipment_type, equipment.aggregate, equipment.normally_service_flag, equipment."model", equipment.manufacturer,
 			equipment.madein, equipment.production_num, equipment.production_date, equipment.phyasset_id, equipment.position_x,
 			equipment.position_y, equipment.station_mrid, equipment.voltage_level_mrid, equipment.bay_mrid, equipment.region_mrid,
-			equipment.cabinet_mrid, equipment.profession_type, equipment.subregion_mrid, equipment.fw_check_flag, equipment.prefix,
+			equipment.cabinet_mrid, equipment.profession_type, equipment.subregion_mrid,  equipment.prefix,
 			equipment.parent_mrid, equipment.system_type, equipment.fw_mrid, equipment.area_mrid, equipment.equipment_smalltype as equipment_small_type,
 			equipment.feeder_mrid, equipment.power_area_mrid, equipment.power_grid_mrid, equipment.power_grid_unit_mrid,
 			equipment.radio_area_mrid, equipment.electricity_user_mrid, equipment.voltage_base_mrid, equipment.rtu_mrid,
@@ -322,7 +322,7 @@ func (r *equipmentRepository) PageOneNoParent(c *gin.Context, dto equipment.Quer
 			equipment.equipment_type, equipment.aggregate, equipment.normally_service_flag, equipment."model", equipment.manufacturer,
 			equipment.madein, equipment.production_num, equipment.production_date, equipment.phyasset_id, equipment.position_x,
 			equipment.position_y, equipment.station_mrid, equipment.voltage_level_mrid, equipment.bay_mrid, equipment.region_mrid,
-			equipment.cabinet_mrid, equipment.profession_type, equipment.subregion_mrid, equipment.fw_check_flag, equipment.prefix,
+			equipment.cabinet_mrid, equipment.profession_type, equipment.subregion_mrid,  equipment.prefix,
 			equipment.parent_mrid, equipment.system_type, equipment.fw_mrid, equipment.area_mrid, equipment.equipment_smalltype as equipment_small_type,
 			equipment.feeder_mrid, equipment.power_area_mrid, equipment.power_grid_mrid, equipment.power_grid_unit_mrid,
 			equipment.radio_area_mrid, equipment.electricity_user_mrid, equipment.voltage_base_mrid, equipment.rtu_mrid,
@@ -722,7 +722,7 @@ func (r *equipmentRepository) PageVO(c *gin.Context, mrid string) (*equipment.Eq
 		equipment.mrid,equipment.name,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,
 		equipment.normally_service_flag,equipment."model",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
 		equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,
-		equipment.profession_type,equipment.subregion_mrid,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,
+		equipment.profession_type,equipment.subregion_mrid,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,
 		equipment.area_mrid,equipment.equipment_smalltype as equipment_small_type,equipment.feeder_mrid,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,
 		equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,
 		equipment.operation_time,equipment.down_time,equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,
@@ -763,7 +763,7 @@ func (r *equipmentRepository) PageSecondNew(c *gin.Context, dto *equipment.Equip
 			"LEFT JOIN t_base_equipment_type et ON equipment.equipment_type = et.id " +
 			"LEFT JOIN t_base_profession_type AS profession_type ON equipment.profession_type = profession_type.id")
 	query = query.Select("equipment.mrid,equipment.name,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,equipment.normally_service_flag,equipment.\"model\",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id," +
-		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
+		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
 		"equipment.equipment_smalltype as equipment_small_type,equipment.feeder_mrid,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,equipment.operation_time,equipment.down_time," +
 		"equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id," +
 		"equipment_parent.name as parent_name, et.name as equipment_type_description, profession_type.description as profession_type_description")
@@ -843,7 +843,7 @@ func (r *equipmentRepository) PageOneNew(c *gin.Context, dto *equipment.Equipmen
 		Joins("LEFT JOIN t_base_equipment AS ep ON equipment.parent_mrid = ep.mrid " +
 			"LEFT JOIN t_base_equipment_type et on equipment.equipment_type = et.id")
 	query = query.Select("equipment.mrid,equipment.name,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,equipment.normally_service_flag,equipment.\"model\",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id," +
-		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
+		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
 		"equipment.equipment_smalltype as equipment_small_type,equipment.feeder_mrid,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,equipment.operation_time,equipment.down_time," +
 		"equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id," +
 		"ep.name as parent_name, et.name as equipment_type_description")
@@ -1269,7 +1269,7 @@ func (r *equipmentRepository) PageOne(ctx context.Context, filter *api.Equipment
 		Joins("LEFT JOIN t_base_equipment AS ep ON equipment.parent_mrid = ep.mrid " +
 			"LEFT JOIN t_base_equipment_type et on equipment.equipment_type = et.id")
 	query = query.Select("equipment.mrid,equipment.name,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,equipment.normally_service_flag,equipment.\"model\",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id," +
-		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
+		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
 		"equipment.equipment_smalltype,equipment.feeder_mrid,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,equipment.operation_time,equipment.down_time," +
 		"equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id," +
 		"ep.name as parent_name, et.name as equipment_type_description")
@@ -1331,7 +1331,7 @@ func (r *equipmentRepository) PageSecond(ctx *gin.Context, filter *api.Equipment
 			"LEFT JOIN t_base_equipment_type et on equipment.equipment_type = et.id " +
 			"LEFT JOIN t_base_profession_type AS pt ON equipment.profession_type = pt.id")
 	query = query.Select("equipment.mrid,equipment.name,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,equipment.normally_service_flag,equipment.\"model\",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id," +
-		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
+		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
 		"equipment.equipment_smalltype,equipment.feeder_mrid,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,equipment.operation_time,equipment.down_time," +
 		"equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id," +
 		"ep.name as parent_name, et.name as equipment_type_description,pt.description as profession_type_description")
@@ -1450,7 +1450,7 @@ func (r *equipmentRepository) GetById(c *gin.Context, mrid string) (*tbaseequipm
 func (r *equipmentRepository) GetOneByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) (*tbaseequipment.TBaseEquipment, error) {
 	var record tbaseequipment.TBaseEquipment
 	query := r.db.WithContext(c).Select("mrid,name,alias_name,description,path_name,path_alias_name,equipment_type,aggregate,normally_service_flag,\"model\",manufacturer,madein,production_num,production_date,phyasset_id," +
-		"position_x,position_y,station_mrid,voltage_level_mrid,bay_mrid,region_mrid,cabinet_mrid,profession_type,subregion_mrid,fw_check_flag,prefix,parent_mrid,system_type,fw_mrid,area_mrid," +
+		"position_x,position_y,station_mrid,voltage_level_mrid,bay_mrid,region_mrid,cabinet_mrid,profession_type,subregion_mrid,prefix,parent_mrid,system_type,fw_mrid,area_mrid," +
 		"equipment_smalltype,feeder_mrid,power_area_mrid,power_grid_mrid,power_grid_unit_mrid,radio_area_mrid,electricity_user_mrid,voltage_base_mrid,rtu_mrid,operation_status,convergence_model,operation_time,down_time," +
 		"object_case_flag,ledger_case_flag,master,ip,mainboard_manufacturer,manage_unit,chip_serial_num,sn_id,active,esn,created_at,updated_at,debug_state,parent_node,superior_unit_equip_id,main_transformer_id,asset_id")
 
@@ -1470,7 +1470,7 @@ func (r *equipmentRepository) GetOneByDTO(c *gin.Context, dto equipment.Equipmen
 func (r *equipmentRepository) GetListByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) ([]*tbaseequipment.TBaseEquipment, error) {
 	var record []*tbaseequipment.TBaseEquipment
 	query := r.db.WithContext(c).Select("mrid,name,alias_name,description,path_name,path_alias_name,equipment_type,aggregate,normally_service_flag,'model',manufacturer,madein,production_num,production_date,phyasset_id," +
-		"position_x,position_y,station_mrid,voltage_level_mrid,bay_mrid,region_mrid,cabinet_mrid,profession_type,subregion_mrid,fw_check_flag,prefix,parent_mrid,system_type,fw_mrid,area_mrid," +
+		"position_x,position_y,station_mrid,voltage_level_mrid,bay_mrid,region_mrid,cabinet_mrid,profession_type,subregion_mrid,prefix,parent_mrid,system_type,fw_mrid,area_mrid," +
 		"equipment_smalltype,feeder_mrid,power_area_mrid,power_grid_mrid,power_grid_unit_mrid,radio_area_mrid,electricity_user_mrid,voltage_base_mrid,rtu_mrid,operation_status,convergence_model,operation_time,down_time," +
 		"object_case_flag,ledger_case_flag,master,ip,mainboard_manufacturer,manage_unit,chip_serial_num,sn_id,active,esn,created_at,updated_at,debug_state,parent_node,superior_unit_equip_id,main_transformer_id,asset_id")
 

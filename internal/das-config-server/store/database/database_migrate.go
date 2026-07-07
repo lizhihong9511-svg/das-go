@@ -55,6 +55,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagelevel"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstarthistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationyxalarm"
@@ -195,6 +196,7 @@ func migrateDatabase(db *gorm.DB) error {
 		&tstatisticscfgdefault.TStatisticsCfgDefault{},
 		&tsyssetting.TSysSetting{},
 		&tsystable.TSysTable{},
+		&tblackstarthistory.TBlackStartHistory{},
 	); err != nil {
 		return err
 	}
