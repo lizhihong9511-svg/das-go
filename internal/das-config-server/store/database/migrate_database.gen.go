@@ -5,8 +5,6 @@
 package database
 
 import (
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/deviceforecastdata"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/flywayschemahistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_alarm_event_level"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_alarm_event_type"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
@@ -18,8 +16,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_record"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_ring_alarm"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tacqupdebug"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseaclinesection"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmrule"
@@ -36,8 +32,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentclass"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentreport"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsvg"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsvgarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeederlineinstallationplan"
@@ -61,17 +55,12 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagelevel"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbatterysetting"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculation"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationycalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcalculationyxalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tcontrolticket"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tdevcase"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tdevmodel"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/teconomicstrategy"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/teconomicstrategyinfo"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/temperaturerisecoefficient"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tgatewayacqconfig"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/thistoryfeederqualified"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/thistoryoffpower"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tiotequipmentauth"
@@ -81,21 +70,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tiotequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tiotequipmentstatusrecord"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tiotequipmenttype"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tjoinctrlstate"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tjoinctrlstep"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tjoinctrlswitch"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tjoinctrltrigger"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tjoinctrlys"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tmapinfo"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tpersontask"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolemap"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/trolesubregion"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsaclinesegment"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsairswitch"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsbasevoltage"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsbay"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsbusbarsection"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscabinet"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadadd"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadafw"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadamultistateyx"
@@ -116,59 +93,15 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxalarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxtype"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscontactor"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscurrenttransformer"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsenergyconsumer"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsgroundtransformer"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tshplate"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tslamp"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsline"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tspotentialtransformer"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tspowertransformer"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsprotectionconfig"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsprotectionequipment"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsprotectionsetting"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsrelay"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsseriescompensator"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsshuntcompensator"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tssplate"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsstaticsyncompensator"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsstaticvarcompensator"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tssunit"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tssynchronousmachine"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tstapchanger"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tstatisticscfg"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tstatisticscfgdefault"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tstoggle"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tstransformerwinding"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsvoltagelevel"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tswinding"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyncacqcch"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyncacqrtu"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyncacqtransmitdd"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyncacqtransmitfw"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyncacqtransmitset"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyncacqtransmityc"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyncacqtransmityk"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyncacqtransmityx"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyssetting"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsystable"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tterminalappmanager"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tterminalappmanagerversion"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tterminalappstatus"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tterminalapptask"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tterminalparam"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tttoperate"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/ttttask"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/ttttour"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tttvedio"
 	"gorm.io/gorm"
 )
 
 func migrateDatabase(db *gorm.DB) error {
 	if err := db.AutoMigrate(
-		&deviceforecastdata.DeviceForecastData{},
-		&flywayschemahistory.FlywaySchemaHistory{},
 		&t_alarm_event_level.TAlarmEventLevel{},
 		&t_alarm_event_type.TAlarmEventType{},
 		&t_basic_alarm.TBasicAlarm{},
@@ -180,8 +113,7 @@ func migrateDatabase(db *gorm.DB) error {
 		&t_radio_area_error.TRadioAreaError{},
 		&t_record.TRecord{},
 		&t_ring_alarm.TRingAlarm{},
-		&tacqupdebug.TAcqUpDebug{},
-		&tbaseaclinesection.TBaseAcLineSection{},
+		//--------------------------yfk-config表------------------------------
 		&tbasealarmcategory.TBaseAlarmCategory{},
 		&tbasealarmlevel.TBaseAlarmLevel{},
 		&tbasealarmrule.TBaseAlarmRule{},
@@ -198,8 +130,6 @@ func migrateDatabase(db *gorm.DB) error {
 		&tbaseequipmentclass.TBaseEquipmentClass{},
 		&tbaseequipmentreport.TBaseEquipmentReport{},
 		&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{},
-		&tbaseequipmentsvg.TBaseEquipmentSvg{},
-		&tbaseequipmentsvgarea.TBaseEquipmentSvgArea{},
 		&tbaseequipmenttype.TBaseEquipmentType{},
 		&tbasefeeder.TBaseFeeder{},
 		&tbasefeederlineinstallationplan.TBaseFeederLineInstallationPlan{},
@@ -223,17 +153,12 @@ func migrateDatabase(db *gorm.DB) error {
 		&tbasesubregiontype.TBaseSubregionType{},
 		&tbasevoltagebase.TBaseVoltageBase{},
 		&tbasevoltagelevel.TBaseVoltageLevel{},
-		&tbatterysetting.TBatterySetting{},
 		&tcalculation.TCalculation{},
 		&tcalculationycalarm.TCalculationYcAlarm{},
 		&tcalculationyxalarm.TCalculationYxAlarm{},
 		&tcontrolticket.TControlTicket{},
-		&tdevcase.TDevcase{},
-		&tdevmodel.TDevmodel{},
 		&teconomicstrategy.TEconomicStrategy{},
 		&teconomicstrategyinfo.TEconomicStrategyInfo{},
-		&temperaturerisecoefficient.TemperatureRiseCoefficient{},
-		&tgatewayacqconfig.TGatewayAcqConfig{},
 		&thistoryfeederqualified.THistoryFeederQualified{},
 		&thistoryoffpower.THistoryOffPower{},
 		&tiotequipmentauth.TIotEquipmentAuth{},
@@ -243,21 +168,9 @@ func migrateDatabase(db *gorm.DB) error {
 		&tiotequipmentsmalltype.TIotEquipmentSmalltype{},
 		&tiotequipmentstatusrecord.TIotEquipmentStatusRecord{},
 		&tiotequipmenttype.TIotEquipmentType{},
-		&tjoinctrlstate.TJoinctrlState{},
-		&tjoinctrlstep.TJoinctrlStep{},
-		&tjoinctrlswitch.TJoinctrlSwitch{},
-		&tjoinctrltrigger.TJoinctrlTrigger{},
-		&tjoinctrlys.TJoinctrlYs{},
 		&tmapinfo.TMapInfo{},
-		&tpersontask.TPersonTask{},
 		&trolemap.TRoleMap{},
 		&trolesubregion.TRoleSubregion{},
-		&tsaclinesegment.TSAclinesegment{},
-		&tsairswitch.TSAirswitch{},
-		&tsbasevoltage.TSBasevoltage{},
-		&tsbay.TSBay{},
-		&tsbusbarsection.TSBusbarsection{},
-		&tscabinet.TSCabinet{},
 		&tscadadd.TScadaDd{},
 		&tscadafw.TScadaFw{},
 		&tscadamultistateyx.TScadaMultiStateYx{},
@@ -278,52 +191,10 @@ func migrateDatabase(db *gorm.DB) error {
 		&tscadayxalarm.TScadaYxAlarm{},
 		&tscadayxglossary.TScadaYxGlossary{},
 		&tscadayxtype.TScadaYxType{},
-		&tscontactor.TSContactor{},
-		&tscurrenttransformer.TSCurrenttransformer{},
-		&tsenergyconsumer.TSEnergyconsumer{},
-		&tsgroundtransformer.TSGroundtransformer{},
-		&tshplate.TSHplate{},
-		&tslamp.TSLamp{},
-		&tsline.TSLine{},
-		&tspotentialtransformer.TSPotentialtransformer{},
-		&tspowertransformer.TSPowertransformer{},
-		&tsprotectionconfig.TSProtectionconfig{},
-		&tsprotectionequipment.TSProtectionequipment{},
-		&tsprotectionsetting.TSProtectionsetting{},
-		&tsrelay.TSRelay{},
-		&tsseriescompensator.TSSeriescompensator{},
-		&tsshuntcompensator.TSShuntcompensator{},
-		&tssplate.TSSplate{},
-		&tsstaticsyncompensator.TSStaticsyncompensator{},
-		&tsstaticvarcompensator.TSStaticvarcompensator{},
-		&tssunit.TSSunit{},
-		&tssynchronousmachine.TSSynchronousmachine{},
-		&tstapchanger.TSTapchanger{},
 		&tstatisticscfg.TStatisticsCfg{},
 		&tstatisticscfgdefault.TStatisticsCfgDefault{},
-		&tstoggle.TSToggle{},
-		&tstransformerwinding.TSTransformerwinding{},
-		&tsvoltagelevel.TSVoltagelevel{},
-		&tswinding.TSWinding{},
-		&tsyncacqcch.TSyncAcqCch{},
-		&tsyncacqrtu.TSyncAcqRtu{},
-		&tsyncacqtransmitdd.TSyncAcqTransmitDd{},
-		&tsyncacqtransmitfw.TSyncAcqTransmitFw{},
-		&tsyncacqtransmitset.TSyncAcqTransmitSet{},
-		&tsyncacqtransmityc.TSyncAcqTransmitYc{},
-		&tsyncacqtransmityk.TSyncAcqTransmitYk{},
-		&tsyncacqtransmityx.TSyncAcqTransmitYx{},
 		&tsyssetting.TSysSetting{},
 		&tsystable.TSysTable{},
-		&tterminalappmanager.TTerminalAppmanager{},
-		&tterminalappmanagerversion.TTerminalAppmanagerVersion{},
-		&tterminalappstatus.TTerminalAppstatus{},
-		&tterminalapptask.TTerminalApptask{},
-		&tterminalparam.TTerminalParam{},
-		&tttoperate.TTtOperate{},
-		&ttttask.TTtTask{},
-		&ttttour.TTtTour{},
-		&tttvedio.TTtVedio{},
 	); err != nil {
 		return err
 	}
