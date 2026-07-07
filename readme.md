@@ -1,8 +1,10 @@
 ### 服务之间的调用使用http调用方式
-服务之间的调用使用http调用方式，统一使用json格式进行数据交换。API调用方式的逻辑写在: 
--- internal
-  -- pkg
-    -- httpclient
+服务之间的调用使用http调用方式，统一使用json格式进行数据交换。API调用方式的逻辑写在:   
+```text
+|-- internal
+  |-- pkg
+    |-- httpclient
+```
 
 ```go
     func newBaseClient() *baseClient {
@@ -21,16 +23,16 @@
 ```
 
 #### 定义配置文件的路径形式如： `client.${servername}.http.base-path`，当前已定义的服务名如下：
-1.das-config-server  
-2.das-graph-server
-3.das-dispatch-server
-4.yuntu-server
+1.das-config-server    
+2.das-graph-server  
+3.das-dispatch-server  
+4.yuntu-server  
 
-定义环境变量：
-1.DAS_CONFIG_SERVER // 配置中心服务
-2.DAS_GRAPH_SERVER // 图形服务
-3.DAS_DISPATCH_SERVER // 调度服务
-4.YUNTU_SERVER // 云图服务
+定义环境变量：  
+1.DAS_CONFIG_SERVER // 配置中心服务  
+2.DAS_GRAPH_SERVER // 图形服务  
+3.DAS_DISPATCH_SERVER // 调度服务  
+4.YUNTU_SERVER // 云图服务  
 
 #### 服务启动的配置文件路径: configs/${servername}.yaml
 
