@@ -8,15 +8,11 @@ package das_fault_server
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/config"
 	"git.utapp.cn/das-go/internal/das-fault-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-fault-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-fault-server/options"
-	"git.utapp.cn/das-go/internal/das-fault-server/service"
-	"git.utapp.cn/das-go/internal/das-fault-server/store"
-	"git.utapp.cn/das-go/internal/das-fault-server/store/database"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
@@ -24,7 +20,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/sky"
 )
 
@@ -57,13 +52,16 @@ func run(opts *options.Options) app.RunFunc {
 		log.Init(opts.Log)
 		defer log.Flush()
 
-		// 初始化数据库
-		log.Info("初始化数据库...")
-		storeIns, err := database.GetRDSFactory(opts.DatabaseOptions)
-		if err != nil {
+		// 初始化数据源
+		log.Info("初始化多数据源")
+		if err := datasource.GetDataSourceManager().InitFromViper(); err != nil {
 			return err
 		}
-		store.SetClient(storeIns)
+		//storeIns, err := database.GetRDSFactory(opts.DatabaseOptions)
+		//if err != nil {
+		//	return err
+		//}
+		//store.SetClient(storeIns)
 
 		// 初始化redis数据源
 		if err := datasource.GetRedisManager().InitFromViper(); err != nil {
@@ -72,7 +70,7 @@ func run(opts *options.Options) app.RunFunc {
 
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
-		err = sky.New(&sky.Options{
+		err := sky.New(&sky.Options{
 			EnableType: opts.SkywalkingOptions.EnableType,
 			Addr:       opts.SkywalkingOptions.Addr,
 			ServerName: basename,
@@ -97,38 +95,6 @@ func run(opts *options.Options) app.RunFunc {
 
 		return Run(cfg)
 	}
-}
-
-func initRedis(opts *genericoptions.RedisOptions) error {
-	if opts != nil && opts.Enable {
-		log.Info("初始化Redis客户端...")
-		redisIns, err := redis.GetClient(&redis.Option{
-			Host:     opts.Host,
-			Port:     opts.Port,
-			Username: opts.Username,
-			Password: opts.Password,
-			Database: opts.Database,
-		})
-		if err != nil {
-			return err
-		}
-
-		// 发送一个ping命令,测试是否通
-		ctx, redCancel := context.WithTimeout(context.Background(), time.Second*10)
-		defer redCancel()
-		err = redisIns.Client.Ping(ctx).Err()
-		if err != nil {
-			return err
-		}
-
-		// 注入到service层，供NewService使用
-		service.SetGlobalRedisClient(redisIns)
-	}
-
-	if !opts.Enable {
-		log.Warn("Redis未设置启用")
-	}
-	return nil
 }
 
 func initRocketMQ(opts *rocketmqx.RocketMQOptions) error {

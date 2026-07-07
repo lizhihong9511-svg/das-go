@@ -5,13 +5,22 @@
 package database
 
 import (
+	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"gorm.io/gorm"
 )
 
 func migrateDatabase(db *gorm.DB) error {
-	if err := db.AutoMigrate(); err != nil {
+	if err := db.AutoMigrate(
+		&api.FaultRecoveryRecord{},
+		&api.Operation{},
+		&api.FaultConfig{},
+		&api.FaultSimulationRecord{},
+		&api.TransferLinePriority{},
+		&api.LoadStatisticsStatus{},
+		&api.LoadStatistics{},
+	); err != nil {
 		return err
 	}
-
+	return nil
 	return nil
 }

@@ -17,18 +17,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
 
-var globalRedisClient *redis.Redis
-
-// SetGlobalRedisClient 设置全局Redis客户端（由app.go的initRedis调用）
-func SetGlobalRedisClient(cli *redis.Redis) {
-	globalRedisClient = cli
-}
-
-// GlobalRedisClient 获取全局Redis客户端
-func GlobalRedisClient() *redis.Redis {
-	return globalRedisClient
-}
-
 type Service struct {
 	faultRecoveryStepService     FaultRecoveryStepService
 	faultSimulationRecordService FaultSimulationRecordService
@@ -55,15 +43,15 @@ type Service struct {
 }
 
 func NewService() *Service {
-	storeIns, _ := database.GetRDSFactory(nil)
+	storeIns, _ := database.GetRDSFactory()
 	mq, _ := rocketmqclient.GetClientIns(nil)
-
+	redisClient, _ := redis.GetClient(nil)
 	s := &Service{
 		store:         storeIns,
 		mqClient:      mq,
 		topoClient:    dasclient.NewDasGraphHttpClient(),
 		yfkHttpClient: yfkclient.NewYfkHttpClient(),
-		redisClient:   globalRedisClient,
+		redisClient:   redisClient,
 	}
 	return s
 }

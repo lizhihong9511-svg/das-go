@@ -1,31 +1,18 @@
 package database
 
 import (
-	"fmt"
 	"sync"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/db"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
-	"gorm.io/gorm"
-
+	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormloggerx"
-
-	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"gorm.io/gorm"
 )
 
 // 定义一个存储层的实现 使用的是关系型数据库
 type datastore struct {
-	db          *gorm.DB
-	redisClient *redis.Redis
-	// 这里可以包含多rdb数据库实例
-}
-
-// SetRedisClient 设置Redis客户端
-func (ds *datastore) SetRedisClient(client *redis.Redis) {
-	ds.redisClient = client
+	db *gorm.DB
 }
 
 func (ds *datastore) Close() error {
@@ -48,42 +35,18 @@ var (
 )
 
 // GetRDSFactory 创建关系型数据库实例(单例)
-func GetRDSFactory(opts *genericoptions.MySQLOptions) (store.Factory, error) {
-	if opts == nil && rdsFactory == nil {
-		return nil, fmt.Errorf("failed to get database store factory")
-	}
-
-	var err error
-	var dbIns *gorm.DB
+func GetRDSFactory() (store.Factory, error) {
 	once.Do(func() {
-		options := &db.Options{
-			DatabaseType:          opts.DatabaseType,
-			Host:                  opts.Host,
-			Username:              opts.Username,
-			Password:              opts.Password,
-			Database:              opts.Database,
-			MaxIdleConnections:    opts.MaxIdleConnections,
-			MaxOpenConnections:    opts.MaxOpenConnections,
-			MaxConnectionLifeTime: opts.MaxConnectionLifeTime,
-			LogLevel:              opts.LogLevel,
-			Logger:                gormloggerx.New(opts.LogLevel),
+		db, err := datasource.GetDataSourceManager().GetInstance("fault")
+		if err != nil {
+			panic("fault db instance not found")
 		}
-		dbIns, err = db.New(options)
-
-		// uncomment the following line if you need auto migration the given models
-		// not suggested in production environment.
-		migrateErr := migrateDatabase(dbIns)
+		migrateErr := migrateDatabase(db)
 		if migrateErr != nil {
 			log.Errorf("数据库自动迁移错误: %v", migrateErr)
 		}
-
-		rdsFactory = &datastore{db: dbIns}
+		rdsFactory = &datastore{db}
 	})
-
-	if rdsFactory == nil || err != nil {
-		return nil, fmt.Errorf("failed to get database store factory, rdsFactory: %+v, error: %w", rdsFactory, err)
-	}
-
 	return rdsFactory, nil
 }
 

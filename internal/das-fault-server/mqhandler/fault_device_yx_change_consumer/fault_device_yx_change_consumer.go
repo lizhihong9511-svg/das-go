@@ -54,7 +54,7 @@ var handler = func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer
 		}
 
 		srv := service.NewService()
-		store, _ := database.GetRDSFactory(nil)
+		store, _ := database.GetRDSFactory()
 		processSignal(ctx, yxChangeSignal, srv, store)
 
 	}

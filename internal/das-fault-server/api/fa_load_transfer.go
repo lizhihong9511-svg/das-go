@@ -96,25 +96,25 @@ type LoadStatisticsVO struct {
 // 对应表：load_statistics_status
 type LoadStatisticsStatus struct {
 	// 主键ID
-	ID string `gorm:"column:id;primaryKey" json:"id"` // 对应 @TableId(type = IdType.INPUT)
+	ID string `gorm:"column:id;primaryKey;comment:主键ID" json:"id"` // 对应 @TableId(type = IdType.INPUT)
 
 	// 数据时间点
-	DataTime time.Time `gorm:"column:data_time" json:"dataTime"`
+	DataTime time.Time `gorm:"column:data_time;comment:数据时间点" json:"dataTime"`
 
 	// 状态：0-写入中，1-写入完成
-	Status int `gorm:"column:status" json:"status"`
+	Status int `gorm:"column:status;comment:状态：0-写入中，1-写入完成" json:"status"`
 
 	// 应写入的图数量
-	GraphCount int `gorm:"column:graph_count" json:"graphCount"`
+	GraphCount int `gorm:"column:graph_count;comment:应写入的图数量" json:"graphCount"`
 
 	// 已完成写入的图数量
-	CompletedGraphCount int `gorm:"column:completed_graph_count" json:"completedGraphCount"`
+	CompletedGraphCount int `gorm:"column:completed_graph_count;comment:已完成写入的图数量" json:"completedGraphCount"`
 
 	// 开始写入时间
-	StartTime time.Time `gorm:"column:start_time" json:"startTime"`
+	StartTime time.Time `gorm:"column:start_time;comment:开始写入时间" json:"startTime"`
 
 	// 完成写入时间
-	EndTime time.Time `gorm:"column:end_time" json:"endTime"`
+	EndTime time.Time `gorm:"column:end_time;comment:完成写入时间" json:"endTime"`
 }
 
 // TableName 指定表名
@@ -127,40 +127,40 @@ const TableNameLoadStatistics = "load_statistics"
 // LoadStatistics 负荷信息统计表（对应Java @TableName load_statistics）
 type LoadStatistics struct {
 	// id
-	Id string `gorm:"column:id;primaryKey" json:"id"`
+	Id string `gorm:"column:id;primaryKey;comment:id" json:"id"`
 
 	// 设备id
-	Mrid string `gorm:"column:mrid" json:"mrid"`
+	Mrid string `gorm:"column:mrid;comment:设备id" json:"mrid"`
 
 	// 设备名称。区段名称为首设备名称_下游区段
-	Name string `gorm:"column:name" json:"name"`
+	Name string `gorm:"column:name;comment:设备名称。区段名称为首设备名称_下游区段" json:"name"`
 
 	// 馈线id
-	FeederMrid string `gorm:"column:feeder_mrid" json:"feederMrid"`
+	FeederMrid string `gorm:"column:feeder_mrid;comment:馈线id" json:"feederMrid"`
 
 	// 馈线名称
-	FeederName string `gorm:"column:feeder_name" json:"feederName"`
+	FeederName string `gorm:"column:feeder_name;comment:馈线名称" json:"feederName"`
 
-	// 负荷值(A)，对应Java BigDecimal，指针表示数据库可为NULL
-	Value float64 `gorm:"column:value" json:"value"`
+	// 负荷值(A)
+	Value float64 `gorm:"column:value;comment:负荷值(A)" json:"value"`
 
-	// 设备类型，对应Java Integer，指针表示数据库可为NULL
-	EquipmentType int `gorm:"column:equipment_type" json:"equipmentType"`
+	// 设备类型
+	EquipmentType int `gorm:"column:equipment_type;comment:设备类型" json:"equipmentType"`
 
 	// 设备类型名称
-	EquipmentTypeName string `gorm:"column:equipment_type_name" json:"equipmentTypeName"`
+	EquipmentTypeName string `gorm:"column:equipment_type_name;comment:设备类型名称" json:"equipmentTypeName"`
 
 	// 所属子区域id
-	SubregionMrid string `gorm:"column:subregion_mrid" json:"subregionMrid"`
+	SubregionMrid string `gorm:"column:subregion_mrid;comment:所属子区域id" json:"subregionMrid"`
 
 	// 负荷时间
-	Time time.Time `gorm:"column:time" json:"time"`
+	Time time.Time `gorm:"column:time;comment:负荷时间" json:"time"`
 
 	// 额定电流，对应Java BigDecimal
-	RatedCurrent float64 `gorm:"column:rated_current" json:"ratedCurrent"`
+	RatedCurrent float64 `gorm:"column:rated_current;comment:额定电流，对应Java BigDecimal" json:"ratedCurrent"`
 
 	// 创建时间
-	CreateTime time.Time `gorm:"column:create_time" json:"createTime"`
+	CreateTime time.Time `gorm:"column:create_time;comment:创建时间" json:"createTime"`
 }
 
 // TableName 返回表名

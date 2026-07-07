@@ -1,7 +1,6 @@
 package store
 
 import (
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"gorm.io/gorm"
 )
 
@@ -12,7 +11,6 @@ type Factory interface {
 	Close() error
 	GetGORMDB() *gorm.DB
 	WithTransaction(func(Factory) error) error
-	SetRedisClient(client *redis.Redis)
 	FaultRecoveryRecordRepository() FaultRecoveryRecordRepository
 	OperationRepository() OperationRepository
 	FaultSimulationRecordRepository() FaultSimulationRecordRepository

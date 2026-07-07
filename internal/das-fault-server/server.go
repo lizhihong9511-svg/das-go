@@ -103,7 +103,7 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 			s.scheduledTask.Stop()
 		}
 
-		st, _ := database.GetRDSFactory(nil)
+		st, _ := database.GetRDSFactory()
 		if st != nil {
 			_ = st.Close()
 		}
