@@ -97,6 +97,10 @@ type RangeInfo struct {
 	PhotovoltaicLower    float32 `json:"photovoltaicLower"`    // 光伏下限
 	ChargingPileGunUpper float32 `json:"chargingPileGunUpper"` // 充电桩上限
 	ChargingPileGunLower float32 `json:"chargingPileGunLower"` // 充电桩下限
+	BiogasUpper          float32 `json:"biogasUpper"`          // 沼气上限
+	BiogasLower          float32 `json:"biogasLower"`          // 沼气下限
+	LoadUpper            float32 `json:"loadUpper"`            // 负荷上限
+	LoadLower            float32 `json:"loadLower"`            // 负荷下限
 }
 
 // ControlEquipment 控制设备信息（对应Java的ControlEquipmentDto）

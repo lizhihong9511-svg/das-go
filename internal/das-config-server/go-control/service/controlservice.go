@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
@@ -15,6 +16,24 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store/database"
 	"github.com/gin-gonic/gin"
 )
+
+var (
+	defaultControlService *ControlService
+	controlServiceOnce    sync.Once
+)
+
+// InitControlService 初始化全局 ControlService 单例（在应用启动时调用一次）
+func InitControlService(mqttClient *myMqtt.Client, redisClient *redis.Client) {
+	controlServiceOnce.Do(func() {
+		defaultControlService = NewControlService(mqttClient, redisClient)
+	})
+}
+
+// GetControlService 获取全局 ControlService 实例，调用方无需传参、无需 new
+// 注意：必须先调用 InitControlService 完成初始化，否则返回 nil
+func GetControlService() *ControlService {
+	return defaultControlService
+}
 
 // ControlService 遥控业务服务
 type ControlService struct {

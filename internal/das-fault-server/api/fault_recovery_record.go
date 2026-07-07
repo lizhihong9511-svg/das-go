@@ -20,8 +20,8 @@ type FaultRecoveryRecord struct {
 
 	FaultId          string                      `gorm:"column:fault_id;primaryKey;comment:故障Id" json:"faultId,omitempty"`
 	RecordNumber     string                      `gorm:"column:record_number;comment:记录编号" json:"recordNumber,omitempty"`
-	CreateTime       time.Time                   `gorm:"column:create_time;comment:故障自愈记录创建时间" json:"createTime,omitempty"`
-	FinishTime       time.Time                   `gorm:"column:finish_time;comment:故障自愈结束时间" json:"finishTime,omitempty"`
+	CreateTime       *time.Time                  `gorm:"column:create_time;comment:故障自愈记录创建时间" json:"createTime,omitempty"`
+	FinishTime       *time.Time                  `gorm:"column:finish_time;comment:故障自愈结束时间" json:"finishTime,omitempty"`
 	ErrorMessage     string                      `gorm:"column:error_message;comment:故障信息" json:"errorMessage,omitempty"`
 	StartCondition   string                      `gorm:"column:start_condition;comment:故障启动条件" json:"startCondition,omitempty"`
 	SnapName         string                      `gorm:"column:snap_name;comment:原始断面名称" json:"snapName,omitempty"`

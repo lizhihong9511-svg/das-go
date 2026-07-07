@@ -51,7 +51,9 @@ func newFaultRecoveryProcessService(
 	faultProcessService FaultProcessService,
 	faultRecoveryRecordService FaultRecoveryRecordService,
 	faultSectionJudgeService FaultSectionJudgeService,
-	faRepo store.FaultRepository) (*faultRecoveryProcessService, error) {
+	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
+	operationRepo store.OperationRepository,
+) (*faultRecoveryProcessService, error) {
 
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
@@ -64,8 +66,8 @@ func newFaultRecoveryProcessService(
 		faultProcessService:        faultProcessService,
 		faultRecoveryRecordService: faultRecoveryRecordService,
 		faultSectionJudgeService:   faultSectionJudgeService,
-		faultRecoveryRecordRepo:    faRepo.FaultRecoveryRecordRepository,
-		operationRepo:              faRepo.OperationRepository,
+		faultRecoveryRecordRepo:    faultRecoveryRecordRepo,
+		operationRepo:              operationRepo,
 		redisClientDB1:             redisDB1,
 	}, nil
 }
@@ -160,14 +162,14 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 	if faultRecordTable.KeepClose == 1 {
 		faultTypeEnum = enums.FaultTypeTransient
 	}
-
+	now := time.Now()
 	err = s.faultRecoveryRecordRepo.Update(ctx, &api.FaultRecoveryRecord{
 		FaultId:       faultId,
 		SnapName:      faultRecordTable.AreaDescribe,
 		FaultTypeEnum: faultTypeEnum,
 		BaseModel: api.BaseModel{
 			UpdateBy:   "System",
-			UpdateTime: time.Now(),
+			UpdateTime: &now,
 		},
 	})
 

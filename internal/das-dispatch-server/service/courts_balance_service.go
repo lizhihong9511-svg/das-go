@@ -347,6 +347,10 @@ func getXnyTypeDescription(xnyType string) string {
 		return "光伏"
 	case "ChargingGun":
 		return "充电桩"
+	case "BiogasDevice":
+		return "沼气"
+	case "LoadDevice":
+		return "负荷"
 	default:
 		return ""
 	}

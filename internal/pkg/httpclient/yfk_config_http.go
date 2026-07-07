@@ -51,6 +51,7 @@ type QueryEquipmentService interface {
 	ListPointInfoByDevices(params *api.ObjectDataDTO) ([]*api.DeviceObject, error)
 	GetDtYc(stationMrid, bayMrids, equipmentMrids, types, keyword string) ([]*api.YcPageVo, error)
 	GetRangeData(stationMrid, feederMrid, radioAreaMrid string) (*api.RangeDataVO, error)
+	GetAdjustRange(powerAreaMrid string) (*api.RangeDataVO, error)
 	GetHistoryRecordVoList(mridList []string, beginTime, endTime string) ([]*api.HistoryRecordVo, error)
 	TransformerPowerLine(beginTime, endTime, lineId string) ([]*api.HistoryRecordData, error)
 	QueryEquipmentRatedCurrent(ids []string) ([]*api.EquipmentRatedCurrent, error)

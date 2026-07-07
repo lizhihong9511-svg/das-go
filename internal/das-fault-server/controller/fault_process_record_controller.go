@@ -287,9 +287,9 @@ func (c *FaultProcessRecordController) faultRecovery(ctx *gin.Context) {
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/monitor [get]
 func (c *FaultProcessRecordController) monitor(ctx *gin.Context) {
-	FaultId := ctx.Query("faultId")
+	faultId := ctx.Query("faultId")
 
-	res, err := c.faultProcessRecordService.Monitor(ctx, FaultId)
+	res, err := c.faultProcessRecordService.Monitor(ctx, faultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
@@ -305,16 +305,11 @@ func (c *FaultProcessRecordController) monitor(ctx *gin.Context) {
 // @Produce     json
 // @Param       body body object true "请求参数：faultId"
 // @Success     200 {object} response.DasResponse
-// @Router      /faultProcessRecord/loadTransfer [post]
+// @Router      /faultProcessRecord/loadTransfer [get]
 func (c *FaultProcessRecordController) loadTransfer(ctx *gin.Context) {
-	var req struct {
-		FaultId string `json:"faultId"`
-	}
-	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	err := c.faultProcessRecordService.LoadTransfer(ctx, req.FaultId)
+	faultId := ctx.Query("faultId")
+
+	err := c.faultProcessRecordService.LoadTransfer(ctx, faultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

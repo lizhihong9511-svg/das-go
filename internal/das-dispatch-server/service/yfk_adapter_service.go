@@ -24,6 +24,8 @@ type IYfkAdapterService interface {
 	GetDeviceById(ctx context.Context, tokenId, deviceId string) (*api.DeviceDTO, error)
 	// GetRangeById 获取调节范围信息（从 power_repository.go 合并）
 	GetRangeById(ctx context.Context, tokenId, areaId string) (*api.RangeInfo, error)
+	// GetAdjustRange 获取微电网可调能力范围（HTTP调用）
+	GetAdjustRange(ctx context.Context, tokenId, areaId string) (*api.RangeInfo, error)
 	// ListSwitch 查询线路下的开关设备
 	ListSwitch(ctx context.Context, lineId string) ([]*api.SwitchEquipmentVO, error)
 	// ListHistoryYc 查询历史遥测数据
@@ -99,6 +101,30 @@ func (s *yfkAdapterService) GetRangeById(ctx context.Context, tokenId, areaId st
 		PhotovoltaicLower:    float32(data.PhotovoltaicDown),
 		ChargingPileGunUpper: float32(data.ChargingUp),
 		ChargingPileGunLower: float32(data.ChargingDown),
+		BiogasUpper:          float32(data.BiogasUp),
+		BiogasLower:          float32(data.BiogasDown),
+		LoadUpper:            float32(data.LoadUp),
+		LoadLower:            float32(data.LoadDown),
+	}, nil
+}
+
+// GetAdjustRange 获取微电网可调能力范围（HTTP调用）
+func (s *yfkAdapterService) GetAdjustRange(ctx context.Context, tokenId, areaId string) (*api.RangeInfo, error) {
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetAdjustRange(areaId)
+	if err != nil {
+		return nil, err
+	}
+	return &api.RangeInfo{
+		StorageUpper:         float32(data.StorageUp),
+		StorageLower:         float32(data.StorageDown),
+		PhotovoltaicUpper:    float32(data.PhotovoltaicUp),
+		PhotovoltaicLower:    float32(data.PhotovoltaicDown),
+		ChargingPileGunUpper: float32(data.ChargingUp),
+		ChargingPileGunLower: float32(data.ChargingDown),
+		BiogasUpper:          float32(data.BiogasUp),
+		BiogasLower:          float32(data.BiogasDown),
+		LoadUpper:            float32(data.LoadUp),
+		LoadLower:            float32(data.LoadDown),
 	}, nil
 }
 
@@ -494,7 +520,7 @@ func (s *yfkAdapterService) QueryEquipmentRatedCurrent(ctx context.Context, toke
 // GetPowerByNetId 获取微电网功率数据
 // 作用：从 yfk-dataquery-service 获取微电网的负荷、光伏等功率数据
 func (s *yfkAdapterService) GetPowerByNetId(ctx context.Context, tokenId, netId string) (*api.StatisticsDataVO, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetStatisticData("", netId, "")
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetStatisticData("", "", netId)
 	if err != nil {
 		return nil, err
 	}

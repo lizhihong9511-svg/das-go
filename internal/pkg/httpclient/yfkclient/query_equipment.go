@@ -174,6 +174,19 @@ func (c *queryEquipment) GetRangeData(stationMrid, feederMrid, radioAreaMrid str
 	return data, nil
 }
 
+func (c *queryEquipment) GetAdjustRange(powerAreaMrid string) (*api.RangeDataVO, error) {
+	u := c.addr + "/common/dataquery/micro-network/getAdjustRange?powerAreaMrid=" + url.QueryEscape(powerAreaMrid)
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	data, err := executeHttpRequest[*api.RangeDataVO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
 func (c *queryEquipment) GetHistoryRecordVoList(mridList []string, beginTime, endTime string) ([]*api.HistoryRecordVo, error) {
 	reqBody := map[string]interface{}{
 		"mridList":  mridList,

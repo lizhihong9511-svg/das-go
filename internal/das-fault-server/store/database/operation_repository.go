@@ -48,7 +48,7 @@ func (r *OperationRepository) UpdateOperationList(ctx context.Context, operation
 	}
 	now := time.Now()
 	for _, op := range operations {
-		op.UpdateTime = now
+		op.UpdateTime = &now
 	}
 	if err := r.db.WithContext(ctx).Save(operations).Error; err != nil {
 		return err
@@ -145,7 +145,7 @@ func (r *OperationRepository) SaveFaultOperation(
 		WarnMessage:    "warnMessage",
 		ProcessType:    processType,
 		BaseModel: api.BaseModel{
-			CreateTime: actionTime,
+			CreateTime: &actionTime,
 			CreateBy:   "System"},
 	}
 	// 单条保存（GORM）

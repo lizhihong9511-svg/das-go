@@ -251,7 +251,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 			OperateResult:    enums.OperateResultUnExecute,
 			ProcessType:      enums.ProcessTypeFaultIsolation,
 			BaseModel: api.BaseModel{
-				CreateTime: now,
+				CreateTime: &now,
 				CreateBy:   "System",
 			},
 		})
@@ -470,6 +470,7 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 
 		operations := make([]*api.Operation, 0, len(upstreamOpenSwitches))
 		for _, device := range upstreamOpenSwitches {
+			now := time.Now()
 			operations = append(operations, &api.Operation{
 				OperationID:      strings.ReplaceAll(uuid.NewString(), "-", ""),
 				IntervalType:     enums.IntervalTypePowerSide,
@@ -485,7 +486,7 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 				OperateResult:    enums.OperateResultUnExecute,
 				ProcessType:      enums.ProcessTypeLoadShift,
 				BaseModel: api.BaseModel{
-					CreateTime: time.Now(),
+					CreateTime: &now,
 					CreateBy:   "System",
 				},
 			})
@@ -542,6 +543,7 @@ func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, g
 
 	operations := make([]*api.Operation, 0, len(downOneLinkSwitches))
 	for _, device := range downOneLinkSwitches {
+		now := time.Now()
 		operations = append(operations, &api.Operation{
 			OperationID:      strings.ReplaceAll(uuid.NewString(), "-", ""),
 			IntervalType:     enums.IntervalTypeLoadSide,
@@ -557,7 +559,7 @@ func (s *faultRecoveryStepService) downStreamSwitchHandle(ctx context.Context, g
 			OperateResult:    enums.OperateResultUnExecute,
 			ProcessType:      enums.ProcessTypeLoadShift,
 			BaseModel: api.BaseModel{
-				CreateTime: time.Now(),
+				CreateTime: &now,
 				CreateBy:   "System",
 			},
 		})

@@ -142,7 +142,8 @@ func (s *remoteControlResultService) HandleRemoteControlResult(msg string) error
 	} else {
 		currentOperation.OperateResult = enums.OperateResultExecuteFail
 	}
-	currentOperation.UpdateTime = time.Now()
+	now := time.Now()
+	currentOperation.UpdateTime = &now
 	currentOperation.ControlResults = 1
 	currentOperation.WarnMessage = reason
 	if err := s.operationRepo.UpdateOperationList(ctx, []*api.Operation{currentOperation}); err != nil {
@@ -226,7 +227,8 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 			log.Error("查询故障自愈记录失败", zap.Error(err), zap.String("faultId", faultId))
 		}
 		if faultRecoveryRecord != nil {
-			faultRecoveryRecord.FinishTime = time.Now()
+			now := time.Now()
+			faultRecoveryRecord.FinishTime = &now
 			faultRecoveryRecord.OperateResult = enums.OperateResultExecuted
 			if err := s.faultRecoveryRecordRepo.Update(ctx, faultRecoveryRecord); err != nil {
 				log.Error("更新故障自愈记录失败", zap.Error(err), zap.String("faultId", faultId))
@@ -277,8 +279,9 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 		}
 
 		// 更新操作票状态为执行中
+		t := time.Now()
 		nextOperation.OperateResult = enums.OperateResultExecuting
-		nextOperation.UpdateTime = time.Now()
+		nextOperation.UpdateTime = &t
 		if err := s.operationRepo.UpdateOperationList(ctx, []*api.Operation{nextOperation}); err != nil {
 			log.Error("更新下一操作票状态失败", zap.Error(err), zap.String("operationId", nextOperation.OperationID))
 		}

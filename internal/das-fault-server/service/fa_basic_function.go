@@ -341,9 +341,11 @@ func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error
 // SetFaultdevProRecord 记录故障设备保护信号到操作票（对应Java的setFaultdevProRecord）
 func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId string) error {
 	if f.ykfHttpClient == nil {
-		log.Warnf("SetFaultdevProRecord: yfkAdapter未初始化，跳过, equipmentId=%s", equipmentId)
+		log.Warnf("SetFaultdevProRecord: ykfHttpClient未初始化，跳过, equipmentId=%s", equipmentId)
 		return nil
 	}
+
+	redisClient := f.redisClientDB1
 
 	ctx := context.Background()
 
@@ -353,10 +355,12 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 		log.Warnf("SetFaultdevProRecord: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
 		return nil
 	}
-	redisClient := f.redisClientDB1
+	if device == nil {
+		return nil
+	}
 
 	queryId := equipmentId
-	if equipmentId != fcbId && device != nil && device.ParentMrid != "" {
+	if equipmentId != fcbId && device.ParentMrid != "" {
 		queryId = device.ParentMrid
 	}
 
