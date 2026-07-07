@@ -9,12 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"git.utapp.cn/das-go/internal/das-config-server/api/history"
 	"git.utapp.cn/das-go/internal/das-config-server/constant"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/mrid_type_enum"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_record"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
-	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/bwmarrin/snowflake"
@@ -42,6 +39,9 @@ type StorageTask struct {
 	mu            sync.Mutex
 	config        *options.StorageTaskConfig
 
+	// 季度DB管理器（新增）
+	quarterlyDBManager *datasource.QuarterlyDBManager
+
 	// 任务级别控制：防止同类型任务堆积
 	// 注意：这不是 SQLite 全局写锁，只是限制 YC/CALC/STATISTICS 各自同类型任务的并发
 	ycWorkerPool      chan struct{} // YC 任务控制（容量=1）
@@ -63,6 +63,36 @@ func NewStorageTask(manager *StorageManager, redisClient *redis.Client, config *
 		config.FillDefaults()
 	}
 
+	// 获取已初始化的全局季度DB管理器（程序启动时已由 InitFromViper 初始化）
+	quarterlyDBManager := datasource.GetQuarterlyDBManager()
+	if quarterlyDBManager == nil {
+		log.Warn("季度DB管理器未初始化，尝试从 storage-task 配置初始化")
+
+		// 备用方案：使用 storage-task 配置初始化
+		quarterlyDBManager = datasource.NewQuarterlyDBManager(
+			config.DatabaseDir,          // DB文件目录
+			config.DatabasePrefix,       // DB文件名前缀
+			config.DbPastYears,          // 加载过去N年
+			config.DbFutureYears,        // 预创建未来N年
+			config.DbMaxIdleConns,       // 最大空闲连接
+			config.DbMaxOpenConns,       // 最大打开连接
+			config.DbConnectionLifeTime, // 连接最大存活时间
+			config.DbLogLevel,           // GORM日志级别
+			config.DbAutoMigrate,        // 自动迁移表结构
+		)
+
+		if err := quarterlyDBManager.Init(); err != nil {
+			log.Errorf("初始化季度DB管理器失败: %v", err)
+		}
+
+		// 注册到全局单例
+		datasource.SetQuarterlyDBManager(quarterlyDBManager)
+	} else {
+		log.Info("✓ 使用已初始化的全局季度DB管理器")
+	}
+
+	// 注意：定时预创建任务由 create-shard-table-job 负责，不再在这里启动
+
 	// 根据配置初始化 worker pool 容量
 	// SQLite 不支持并发写入，所有类型的写入都必须串行化
 	// 因此所有 pool 的容量都固定为 1
@@ -82,11 +112,12 @@ func NewStorageTask(manager *StorageManager, redisClient *redis.Client, config *
 				cron.SkipIfStillRunning(cron.DefaultLogger), // 防止任务重叠执行
 			),
 		),
-		config:            config,
-		ycWorkerPool:      make(chan struct{}, ycWorkers),      // YC 并发控制
-		calcWorkerPool:    make(chan struct{}, calcWorkers),    // CALC 并发控制
-		staticsWorkerPool: make(chan struct{}, staticsWorkers), // STATISTICS 并发控制
-		sqliteWriteSem:    make(chan struct{}, 1),              // SQLite 全局写锁
+		config:             config,
+		quarterlyDBManager: quarterlyDBManager,
+		ycWorkerPool:       make(chan struct{}, ycWorkers),      // YC 并发控制
+		calcWorkerPool:     make(chan struct{}, calcWorkers),    // CALC 并发控制
+		staticsWorkerPool:  make(chan struct{}, staticsWorkers), // STATISTICS 并发控制
+		sqliteWriteSem:     make(chan struct{}, 1),              // SQLite 全局写锁
 	}
 }
 
@@ -306,21 +337,12 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	// 统一时间戳（使用 cron 触发时间，避免排队导致的漂移）
 	baseTimeStamp := triggerTime.UnixMilli()
 
-	// 从缓存获取表名（只查一次）
-	// TODO: 测试用，写死表名
-	//tableName := "record_20260529"
-	tableName := s.getTableNameFromCache(baseTimeStamp)
-	if tableName == "" {
-		log.Errorf("未找到对应的分表 reportTime=%d", baseTimeStamp)
-		return
-	}
-
-	// 从配置读取参数（如果配置为空则使用默认值）
-	redisBatchSize := 6000
-	dbCommitThreshold := 5000
-	dbInsertBatchSize := 500
-	chanCapacity := 1
-	// SQLite 单 worker 写入（避免锁竞争，通过批量大小优化性能）
+	// 从配置读取参数(如果配置为空则使用默认值)
+	redisBatchSize := 4000
+	dbCommitThreshold := 3600
+	dbInsertBatchSize := 300
+	chanCapacity := 2
+	// SQLite 单 worker 写入(避免锁竞争,通过批量大小优化性能)
 	workerNum := 1
 
 	if s.config != nil {
@@ -333,7 +355,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	}
 
 	// 异步流水线架构：带缓冲通道 + Worker 协程池
-	batchChan := make(chan []t_record.TRecord, chanCapacity)
+	batchChan := make(chan []datasource.TRecord, chanCapacity)
 	var workerWg sync.WaitGroup
 	errChan := make(chan error, workerNum*4)
 
@@ -343,16 +365,14 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 		go func(workerID int) {
 			defer workerWg.Done()
 			for records := range batchChan {
-				insertStart := time.Now()
-				if err := s.batchInsert(ctx, tableName, records, dbInsertBatchSize); err != nil {
-					log.Errorf("[Worker-%d] 存储表 %s 失败: %v", workerID, tableName, err)
+				if err := s.batchInsertToQuarterlyDB(ctx, records, dbInsertBatchSize); err != nil {
+					log.Errorf("[Worker-%d] 存储到季度DB失败: %v", workerID, err)
 					select {
 					case errChan <- err:
 					default:
 					}
-				} else {
-					log.Debugf("[Worker-%d] 批量落盘: 大小=%d, 耗时=%v", workerID, len(records), time.Since(insertStart))
 				}
+				// 成功日志已由 batchInsertToQuarterlyDB 内部打印，不重复输出
 			}
 		}(w)
 	}
@@ -360,7 +380,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	totalRedisKeys := int64(0)
 	totalInserted := int64(0)
 	// 预分配 Buffer，容量 = 阈值 + 单批 Redis 读取量（避免频繁扩容）
-	recordBuffer := make([]t_record.TRecord, 0, dbCommitThreshold+redisBatchSize)
+	recordBuffer := make([]datasource.TRecord, 0, dbCommitThreshold+redisBatchSize)
 
 	// 主分拣线程（高效生产者循环）
 	for i := 0; i < len(originalMrids); i += redisBatchSize {
@@ -430,7 +450,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 				// 保留2位小数
 				value = math.Floor(value*100) / 100
 
-				recordBuffer = append(recordBuffer, t_record.TRecord{
+				recordBuffer = append(recordBuffer, datasource.TRecord{
 					RecordID:   snowflakeNode.Generate().Int64(),
 					No:         mrid,
 					Station:    cfg.StationMrid,
@@ -448,7 +468,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 			case batchChan <- recordBuffer:
 				totalInserted += int64(len(recordBuffer))
 				// 彻底重新开辟干净内存，防止数据竞争
-				recordBuffer = make([]t_record.TRecord, 0, dbCommitThreshold+redisBatchSize)
+				recordBuffer = make([]datasource.TRecord, 0, dbCommitThreshold+redisBatchSize)
 			case <-ctx.Done():
 				log.Warn("任务超时，主线程放弃投递并撤退")
 				close(batchChan)
@@ -495,121 +515,13 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 
 }
 
-// setValue 从 Redis 读取实时值（对应 Java setValue）
-func (s *StorageTask) setValue(ctx context.Context, mrid string, code string, record *t_record.TRecord) (*float64, error) {
-	// 构建 Redis Key
-	var redisKey string
-	switch code {
-	case mrid_type_enum.YC.GetCode():
-		redisKey = constant.T_DT_YC + mrid
-	case mrid_type_enum.LOGICAL_COMPUTE.GetCode():
-		redisKey = constant.T_DT_CALC + mrid
-	case mrid_type_enum.TJ.GetCode():
-		redisKey = constant.T_DT_STATISTICS + mrid
-	default:
-		return nil, nil
-	}
-
-	// 从 Redis 读取 Hash 数据并反序列化为 DtYc
-	var dtYc history.DtYc
-	result, err := s.redisClient.HGetAll(ctx, redisKey).Result()
-	if err != nil {
-		if err == redis.Nil {
-			return nil, nil // Key 不存在
-		}
-		return nil, err
-	}
-
-	if len(result) == 0 {
-		return nil, nil
-	}
-
-	// 解析 quality（优化：使用 strconv 替代 fmt.Sscanf，提升性能）
-	if qualityStr, exists := result["quality"]; exists && qualityStr != "" {
-		if quality, err := strconv.ParseInt(qualityStr, 10, 64); err == nil {
-			q := int(quality)
-			dtYc.Quality = &q
-		}
-	}
-
-	// 检查质量码（quality == 1 表示数据有效）
-	if dtYc.Quality == nil || *dtYc.Quality != 1 {
-		return nil, nil
-	}
-
-	// 解析 value
-	if valueStr, exists := result["value"]; exists && valueStr != "" {
-		value, err := strconv.ParseFloat(valueStr, 64)
-		if err != nil {
-			log.Warnf("解析 value 失败 mrid=%s, value=%s: %v", mrid, valueStr, err)
-			return nil, nil
-		}
-
-		// 保留2位小数（对应 Java NumberUtil.roundDown）
-		value = math.Floor(value*100) / 100
-
-		dtYc.Value = &value
-	}
-
-	if dtYc.Value == nil {
-		return nil, nil
-	}
-
-	// 写入 record（对应 Java po.setValue(value)）
-	record.Value = dtYc.Value
-
-	return dtYc.Value, nil
-}
-
-// saveTimeStr 将 int64 转换为字符串
-func saveTimeStr(t int64) string {
-	return string(rune('0' + t))
-}
-
-// getTableNameFromCache 从缓存获取表名
-func (s *StorageTask) getTableNameFromCache(reportTime int64) string {
-	// 将毫秒时间戳转换为 time.Time
-	reportTimeMs := time.UnixMilli(reportTime)
-
-	// 从缓存获取所有表名
-	tables := constant_cache.GetHistoryTableCache().GetTables()
-	if len(tables) == 0 {
-		log.Warn("历史表缓存为空")
-		return ""
-	}
-
-	// 从当前日期开始，向前查找 3 天（因为 3 天一张表，最多查 3 次一定能找到）
-	for i := 0; i < 3; i++ {
-		checkDate := reportTimeMs.AddDate(0, 0, -i)
-		tableName := fmt.Sprintf("record_%s", checkDate.Format("20060102"))
-
-		// 在缓存中查找 表数量不多直接缓存遍历就好，
-		//后续如果速度有影响 遍历map
-		for _, table := range tables {
-			if table == tableName {
-				return table
-			}
-		}
-	}
-
-	// 如果 3 天都没找到，说明表可能不存在
-	log.Errorf("缓存中未找到 reportTime=%d 对应的分表", reportTime)
-	return ""
-}
-
-// batchInsert 批量插入记录到分表（安全、原子、具备链路超时控制）
-func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records []t_record.TRecord, dbInsertBatchSize int) error {
+// batchInsertToQuarterlyDB 批量插入记录到季度DB（按日期分组，写入对应季度）
+func (s *StorageTask) batchInsertToQuarterlyDB(ctx context.Context, records []datasource.TRecord, dbInsertBatchSize int) error {
 	if len(records) == 0 {
 		return nil
 	}
 
-	// 1. 先获取数据库实例（快速操作，不占用写锁）
-	gormDB, err := datasource.GetDataSourceManager().GetInstance(s.config.DatasourceName)
-	if err != nil {
-		return fmt.Errorf("获取数据库实例 [%s] 失败: %w", s.config.DatasourceName, err)
-	}
-
-	// 2. 再获取 SQLite 全局写锁（确保所有 batchInsert 全局串行）
+	// 1. 获取 SQLite 全局写锁（确保所有 batchInsert 全局串行）
 	select {
 	case s.sqliteWriteSem <- struct{}{}:
 		defer func() { <-s.sqliteWriteSem }()
@@ -619,67 +531,136 @@ func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records
 
 	insertStart := time.Now()
 
-	// 重试机制：最多重试 3 次，避免无限等待
-	var lastErr error
-	for attempt := 1; attempt <= 3; attempt++ {
-		err = gormDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			// 批量插入（分批避免达梦参数超限）
-			// 禁用钩子 + 开启预编译语句（等价于 JDBC 的 addBatch/executeBatch）
-			if err := tx.Session(&gorm.Session{
-				SkipHooks:   true, // 禁用钩子，提升性能
-				PrepareStmt: true, // 开启预编译，等价于 JDBC addBatch
-			}).Table(tableName).CreateInBatches(&records, dbInsertBatchSize).Error; err != nil {
-				// 返回 error，GORM 会自动 Rollback
-				return fmt.Errorf("批量插入到表 %s 失败: %w", tableName, err)
-			}
+	// 2. 按日期分组（同一天可能在同一个季度）
+	groupedByDate := make(map[string][]datasource.TRecord)
+	for _, record := range records {
+		// 将毫秒时间戳转换为 time.Time
+		reportTime := time.UnixMilli(record.ReportTime)
+		dateKey := reportTime.Format("2006-01-02")
+		groupedByDate[dateKey] = append(groupedByDate[dateKey], record)
+	}
 
-			// 返回 nil，GORM 会自动 Commit
-			return nil
-		})
+	// 3. 按季度批量写入
+	totalInserted := 0
+	totalBatches := 0
+	quarterStats := make(map[string]int) // 统计每个季度的插入数量
 
-		if err == nil {
-			// 成功
-			if attempt > 1 {
-				log.Infof("批量插入 %d 条记录到表 %s 成功（重试 %d 次），耗时: %v", len(records), tableName, attempt-1, time.Since(insertStart))
-			}
-			return nil
+	for dateKey, dateRecords := range groupedByDate {
+		// 计算该日期属于哪个季度（使用本地时区）
+		reportTime, _ := time.ParseInLocation("2006-01-02", dateKey, time.Local)
+		year, quarter := getYearQuarterFromDate(reportTime)
+		quarterKey := fmt.Sprintf("%dQ%d", year, quarter)
+
+		log.Debugf("准备写入季度DB: %s, 记录数=%d, 日期=%s", quarterKey, len(dateRecords), dateKey)
+
+		// 获取对应季度的DB
+		db, err := s.quarterlyDBManager.GetDB(year, quarter)
+		if err != nil {
+			return fmt.Errorf("获取季度DB失败 %s: %w", quarterKey, err)
 		}
 
-		lastErr = err
+		// 批量插入（分批避免单次插入过多）
+		quarterInserted := 0
+		for i := 0; i < len(dateRecords); i += dbInsertBatchSize {
+			end := i + dbInsertBatchSize
+			if end > len(dateRecords) {
+				end = len(dateRecords)
+			}
 
-		// 判断是否是可重试的错误（死锁、连接超时、连接关闭等）
-		// 转小写防止达梦报错信息的大小写随机变动导致重试拦截失效
-		errMsg := strings.ToLower(err.Error())
-		isRetryable := strings.Contains(errMsg, "死锁") ||
-			strings.Contains(errMsg, "deadlock") ||
-			strings.Contains(errMsg, "i/o timeout") ||
-			strings.Contains(errMsg, "connection") ||
-			strings.Contains(errMsg, "closed") ||
-			// SQLite 常见锁等待错误
-			strings.Contains(errMsg, "database is locked") ||
-			strings.Contains(errMsg, "database is busy") ||
-			strings.Contains(errMsg, "sqlite_busy") ||
-			strings.Contains(errMsg, "locked") ||
-			strings.Contains(errMsg, "busy")
+			batch := dateRecords[i:end]
 
-		if !isRetryable || attempt == 3 {
-			// 不可重试的错误，或已达到最大重试次数
-			break
+			// 重试机制：最多重试 3 次
+			var lastErr error
+			for attempt := 1; attempt <= 3; attempt++ {
+				err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+					if err := tx.Session(&gorm.Session{
+						SkipHooks:   true, // 禁用钩子，提升性能
+						PrepareStmt: true, // 开启预编译
+					}).CreateInBatches(&batch, dbInsertBatchSize).Error; err != nil {
+						return fmt.Errorf("批量插入到季度DB %s 失败: %w", quarterKey, err)
+					}
+					return nil
+				})
+
+				if err == nil {
+					// 成功
+					totalInserted += len(batch)
+					quarterInserted += len(batch)
+					totalBatches++
+					if attempt > 1 {
+						log.Warnf("批量插入成功（重试 %d 次）: %s, %d条", attempt-1, quarterKey, len(batch))
+					}
+					break
+				}
+
+				lastErr = err
+
+				// 判断是否是可重试的错误
+				errMsg := strings.ToLower(err.Error())
+				isRetryable := strings.Contains(errMsg, "database is locked") ||
+					strings.Contains(errMsg, "database is busy") ||
+					strings.Contains(errMsg, "sqlite_busy") ||
+					strings.Contains(errMsg, "locked") ||
+					strings.Contains(errMsg, "busy")
+
+				if !isRetryable || attempt == 3 {
+					break
+				}
+
+				// 等待后重试
+				waitTime := time.Duration(attempt) * 200 * time.Millisecond
+				log.Warnf("批量插入失败（第 %d/3 次），%v 后重试: %v", attempt, waitTime, err)
+
+				select {
+				case <-ctx.Done():
+					return fmt.Errorf("批量插入到季度DB %s 失败，ctx 被取消: %w", quarterKey, ctx.Err())
+				case <-time.After(waitTime):
+				}
+			}
+
+			if lastErr != nil {
+				return fmt.Errorf("批量插入到季度DB %s 失败，已重试 3 次: %w", quarterKey, lastErr)
+			}
 		}
 
-		// 等待后重试（指数退避：200ms, 400ms）
-		//使用 select 监听 ctx.Done()，避免 time.Sleep 无法响应取消信号
-		waitTime := time.Duration(attempt) * 200 * time.Millisecond
-		log.Warnf("批量插入失败（第 %d/3 次），%v 后重试: %v", attempt, waitTime, err)
-
-		select {
-		case <-ctx.Done():
-			// ctx 被取消，立即退出，不继续重试
-			return fmt.Errorf("批量插入到表 %s 失败，ctx 被取消: %w", tableName, ctx.Err())
-		case <-time.After(waitTime):
-			// 等待完成，继续重试
+		// 统计该季度的插入数量
+		if quarterInserted > 0 {
+			quarterStats[quarterKey] += quarterInserted
 		}
 	}
 
-	return fmt.Errorf("批量插入到表 %s 失败，已重试 3 次: %w", tableName, lastErr)
+	// 打印汇总信息
+	duration := time.Since(insertStart)
+	if len(quarterStats) == 1 {
+		// 只有一个季度，简单显示
+		for quarterKey := range quarterStats {
+			log.Infof("批量插入完成: 总计%d条记录, 写入%s, 分%d个批次, 耗时: %v",
+				totalInserted, quarterKey, totalBatches, duration)
+		}
+	} else {
+		// 多个季度，详细显示
+		statsDetail := ""
+		for quarterKey, count := range quarterStats {
+			if statsDetail != "" {
+				statsDetail += ", "
+			}
+			statsDetail += fmt.Sprintf("%s=%d条", quarterKey, count)
+		}
+		log.Infof("批量插入完成: 总计%d条记录 [%s], 分%d个批次, 耗时: %v",
+			totalInserted, statsDetail, totalBatches, duration)
+	}
+	return nil
+}
+
+// getYearQuarterFromDate 根据日期计算年份和季度
+func getYearQuarterFromDate(date time.Time) (int, int) {
+	year := date.Year()
+	month := int(date.Month())
+	quarter := (month-1)/3 + 1
+	return year, quarter
+}
+
+// saveTimeStr 将 int64 转换为字符串
+func saveTimeStr(t int64) string {
+	return string(rune('0' + t))
 }

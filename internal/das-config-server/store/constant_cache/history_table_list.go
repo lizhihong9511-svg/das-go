@@ -10,6 +10,9 @@ import (
 )
 
 // historyTableCache 历史数据表缓存（单例）
+// ⚠️ 已废弃：项目已从分表架构改为按季度分库架构（每个季度一个独立DB文件）
+// 此缓存原本用于缓存 record_* 分表列表，现在已不再使用
+// 保留此文件仅为避免编译错误，初始化时会直接返回
 type historyTableCache struct {
 	tables     []string
 	mu         sync.RWMutex
@@ -32,7 +35,13 @@ func GetHistoryTableCache() *historyTableCache {
 }
 
 // InitHistoryTableCache 初始化历史数据表缓存（应用启动时调用一次）
+// ⚠️ 已废弃：分表架构已改为分库架构，此缓存不再使用
 func InitHistoryTableCache() {
+	// 分表架构已改为分库架构，直接返回，不执行任何初始化
+	// 历史数据查询已改为使用 datasource.GetQuarterlyDBManager() 按季度获取DB
+	return
+
+	// 以下为原初始化逻辑（已废弃，不再执行）
 	historyTableCacheOnce.Do(func() {
 		historyTableCacheInstance = &historyTableCache{
 			tables: make([]string, 0),
