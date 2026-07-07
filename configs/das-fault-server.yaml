@@ -1,6 +1,6 @@
 # das-fault-server-server 全配置
-HOST_IP: "192.168.52.189"
-DM_HOST: "192.168.52.189"
+HOST_IP: "192.168.59.161"
+DM_HOST: "192.168.59.161"
 
 # RESTful 服务配置
 server:
@@ -20,7 +20,7 @@ insecure:
 # 关系型数据库配置
 database:
   database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-  host: ${DM_HOST:192.168.52.189}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+  host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
   username: SYSDBA # MySQL 用户名(建议授权最小权限集)
   password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
   database: das_fault_hb # 系统所用的数据库名
@@ -35,16 +35,16 @@ database:
 redis:
   - name: DB0           # 实例名称，用于代码中获取对应实例
     enable: true           # 是否开启
-    host: ${REDIS_HOST:192.168.52.189}   # redis 地址
-    port: ${REDIS_PORT:16379}             # redis 端口
+    host: ${REDIS_HOST:192.168.59.161}   # redis 地址
+    port: ${REDIS_PORT:6379}             # redis 端口
     password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
     username: ""              # redis 登录用户名
     database: 0            # redis 数据库
 
   - name: DB1           # 实例名称，用于代码中获取对应实例
     enable: true           # 是否开启
-    host: ${REDIS_HOST:192.168.52.189}   # redis 地址
-    port: ${REDIS_PORT:16379}             # redis 端口
+    host: ${REDIS_HOST:192.168.59.161}   # redis 地址
+    port: ${REDIS_PORT:6379}             # redis 端口
     password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
     username: ""              # redis 登录用户名
     database: 1            # redis 数据库
@@ -53,7 +53,7 @@ redis:
 mqtt:
   username: platform
   password: ${EMQX_PASSWORD:wW9xziO@0#IsaW1Q}
-  url: tcp://${HOST_IP:192.168.52.189}:${EMQX_PORT:11883}
+  url: tcp://${HOST_IP:192.168.59.161}:${EMQX_PORT:1883}
   sender:
     clientId: das-fault-server-mqttProducer
   receiver:
@@ -61,7 +61,7 @@ mqtt:
 
 rocketmq:
   name-srvs:
-    - ${HOST_IP:http://192.168.52.189}:${ROCKETMQ_PORT:19876}
+    - ${HOST_IP:http://192.168.59.161}:${ROCKETMQ_PORT:19876}
   credentials:
     AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
     SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}

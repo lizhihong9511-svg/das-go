@@ -35,8 +35,8 @@ type faultSectionJudgeService struct {
 	redisClientDB1    *goredis.Client
 	faBasicFunction   *FaBasicFunction
 	topoService       httpclient.TopoAnalysisService
+	yfkHttpClient     httpclient.YfkHttpClient
 	faultRecoveryRepo store.FaultRecoveryRecordRepository
-	baseEquipmentRepo store.BaseEquipmentRepository
 	faultProcess      FaultProcessService
 	mqttClient        mqtt.Client
 }
@@ -57,8 +57,8 @@ type FaultSectionContext struct {
 func newFaultSectionJudgeService(
 	faBasicFunction *FaBasicFunction,
 	topoService httpclient.TopoAnalysisService,
+	yfkHttpClient httpclient.YfkHttpClient,
 	faultRecoveryRepo store.FaultRecoveryRecordRepository,
-	baseEquipmentRepo store.BaseEquipmentRepository,
 	faultProcess FaultProcessService,
 	mqttClient mqtt.Client,
 ) *faultSectionJudgeService {
@@ -69,8 +69,8 @@ func newFaultSectionJudgeService(
 		redisClientDB1:    redisClientDB1,
 		faBasicFunction:   faBasicFunction,
 		topoService:       topoService,
+		yfkHttpClient:     yfkHttpClient,
 		faultRecoveryRepo: faultRecoveryRepo,
-		baseEquipmentRepo: baseEquipmentRepo,
 		faultProcess:      faultProcess,
 		mqttClient:        mqttClient,
 	}
@@ -623,9 +623,9 @@ func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string,
 			return false
 		}
 	}
-
-	baseFaEquipment, _ := s.baseEquipmentRepo.GetById(context.Background(), strEndDevId)
-	baseFaEquipment2, _ := s.baseEquipmentRepo.GetById(context.Background(), ParentId)
+	yfkHttpClient := s.yfkHttpClient
+	baseFaEquipment, _ := yfkHttpClient.EquipmentService().ListVo(strEndDevId)
+	baseFaEquipment2, _ := yfkHttpClient.EquipmentService().ListVo(ParentId)
 
 	// 判断故障设备退投运状态
 	if baseFaEquipment == nil {

@@ -16,7 +16,6 @@ type Factory interface {
 	FaultRecoveryRecordRepository() FaultRecoveryRecordRepository
 	OperationRepository() OperationRepository
 	FaultSimulationRecordRepository() FaultSimulationRecordRepository
-	BaseEquipmentRepository() BaseEquipmentRepository
 	FaultConfigRepository() FaultConfigRepository
 	LoadStatisticsStatusRepository() LoadStatisticsStatusRepository
 	LoadStatisticsRepository() LoadStatisticsRepository
