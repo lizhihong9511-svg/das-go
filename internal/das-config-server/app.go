@@ -222,32 +222,9 @@ func initControlService() {
 	log.Info("ControlService 单例初始化完成")
 }
 func initNATS() error {
-	log.Info("初始化NATS客户端...")
-	if err := message.InitNATSFromViper(); err != nil {
-		return fmt.Errorf("初始化NATS客户端失败: %w", err)
-	}
-
-	natsClientIns, err := message.GetNATSClient()
+	_, err := message.InitAndRegisterNATSConsumer(natsconsumer.RegisterConsumers)
 	if err != nil {
-		return fmt.Errorf("获取NATS客户端实例失败: %w", err)
+		return fmt.Errorf("初始化NATS消费者失败: %w", err)
 	}
-
-	if natsClientIns == nil {
-		return fmt.Errorf("NATS客户端实例为空")
-	}
-
-	log.Info("注册NATS消费者...")
-	registry := message.NewNATSConsumerRegistry(natsClientIns)
-
-	if err := natsconsumer.RegisterConsumers(registry); err != nil {
-		return fmt.Errorf("注册NATS消费者失败: %w", err)
-	}
-
-	log.Info("启动NATS消费者...")
-	if err := registry.Start(context.Background()); err != nil {
-		return fmt.Errorf("启动NATS消费者失败: %w", err)
-	}
-
-	log.Info("NATS客户端初始化完成")
 	return nil
 }

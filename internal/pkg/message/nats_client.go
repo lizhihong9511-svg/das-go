@@ -31,8 +31,36 @@ var (
 	natsInitErr  error
 )
 
-// InitNATSFromViper 通过 Viper 读取 NATS 配置并初始化
-func InitNATSFromViper() error {
+func InitAndRegisterNATSConsumer(registerFunc func(registry *NATSConsumerRegistry) error) (*NATSConsumerRegistry, error) {
+	if err := initNATSFromViper(); err != nil {
+		return nil, fmt.Errorf("初始化NATS失败: %w", err)
+	}
+
+	natsClientIns, err := GetNATSClient()
+	if err != nil {
+		return nil, fmt.Errorf("获取NATS客户端失败: %w", err)
+	}
+
+	if natsClientIns == nil {
+		return nil, fmt.Errorf("NATS客户端实例为空")
+	}
+
+	registry := NewNATSConsumerRegistry(natsClientIns)
+
+	if err := registerFunc(registry); err != nil {
+		return nil, fmt.Errorf("注册NATS消费者失败: %w", err)
+	}
+
+	if err := registry.Start(context.Background()); err != nil {
+		return nil, fmt.Errorf("启动NATS消费者失败: %w", err)
+	}
+
+	log.Info("✓ NATS消费者注册并启动完成")
+	return registry, nil
+}
+
+// initNATSFromViper 通过 Viper 读取 NATS 配置并初始化
+func initNATSFromViper() error {
 	var natsOpts options.NATSOptions
 
 	if err := viper.UnmarshalKey("nats", &natsOpts); err != nil {
