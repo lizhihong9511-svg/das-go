@@ -16,6 +16,7 @@ import (
 	goControlService "git.utapp.cn/das-go/internal/das-config-server/go-control/service"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
+	"git.utapp.cn/das-go/internal/das-config-server/natsconsumer"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
@@ -24,6 +25,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/message"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -86,12 +88,17 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
-		// RocketMQ
-		err = initRocketMQ(opts.RocketMQOptions)
+		//// RocketMQ
+		//err = initRocketMQ(opts.RocketMQOptions)
+		//if err != nil {
+		//	return err
+		//}
+
+		// NATS
+		err = initNATS()
 		if err != nil {
 			return err
 		}
-
 		// MQTT
 		err = initMqtt(opts.MQTTOptions)
 
@@ -213,4 +220,34 @@ func initControlService() {
 
 	goControlService.InitControlService(mqttClient, goControlRedis)
 	log.Info("ControlService 单例初始化完成")
+}
+func initNATS() error {
+	log.Info("初始化NATS客户端...")
+	if err := message.InitNATSFromViper(); err != nil {
+		return fmt.Errorf("初始化NATS客户端失败: %w", err)
+	}
+
+	natsClientIns, err := message.GetNATSClient()
+	if err != nil {
+		return fmt.Errorf("获取NATS客户端实例失败: %w", err)
+	}
+
+	if natsClientIns == nil {
+		return fmt.Errorf("NATS客户端实例为空")
+	}
+
+	log.Info("注册NATS消费者...")
+	registry := message.NewNATSConsumerRegistry(natsClientIns)
+
+	if err := natsconsumer.RegisterConsumers(registry); err != nil {
+		return fmt.Errorf("注册NATS消费者失败: %w", err)
+	}
+
+	log.Info("启动NATS消费者...")
+	if err := registry.Start(context.Background()); err != nil {
+		return fmt.Errorf("启动NATS消费者失败: %w", err)
+	}
+
+	log.Info("NATS客户端初始化完成")
+	return nil
 }

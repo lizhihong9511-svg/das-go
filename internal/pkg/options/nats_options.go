@@ -8,9 +8,11 @@ package options
  */
 
 type NATSOptions struct {
-	Url      string `json:"url" mapstructure:"url"`
-	Username string `json:"username" mapstructure:"username"`
-	Password string `json:"password" mapstructure:"password"`
+	Url        string `json:"url" mapstructure:"url"`
+	Username   string `json:"username" mapstructure:"username"`
+	Password   string `json:"password" mapstructure:"password"`
+	ServerName string `json:"server-name" mapstructure:"server-name"`
+	QueueGroup string `json:"queue-group" mapstructure:"queue-group"`
 }
 
 // NewNATSOptions 给默认值，和配置里默认参数保持一致
