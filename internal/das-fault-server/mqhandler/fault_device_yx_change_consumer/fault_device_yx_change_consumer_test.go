@@ -25,7 +25,7 @@ func TestSendYxChangeMessage(t *testing.T) {
 	// 从环境变量获取配置，未设置时使用默认值
 	nameServers := os.Getenv("ROCKETMQ_NAMESERVERS")
 	if nameServers == "" {
-		nameServers = "192.168.52.189:19876"
+		nameServers = "192.168.52.184:19876"
 	}
 	accessKey := os.Getenv("ROCKETMQ_ACCESS_KEY")
 	if accessKey == "" {

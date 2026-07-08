@@ -39,6 +39,7 @@ type Options struct {
 	SkywalkingOptions       *genericoptions.SkywalkingOptions      `json:"skywalking"       mapstructure:"skywalking"`
 	RocketMQOptions         *rocketmqx.RocketMQOptions             `json:"rocketmq"         mapstructure:"rocketmq"`
 	MQTTOptions             *genericoptions.MQTTOptions            `json:"mqtt"             mapstructure:"mqtt"`
+	NATSOptions             *genericoptions.NATSOptions            `json:"nats"             mapstructure:"nats"`
 	ScheduledTaskOptions    *ScheduledTaskOptions                  `json:"scheduled-task"   mapstructure:"scheduled-task"`
 }
 
@@ -53,6 +54,7 @@ func NewOptions() *Options {
 		FeatureOptions:          genericoptions.NewFeatureOptions(),
 		RocketMQOptions:         rocketmqx.NewRocketMQOptions(),
 		MQTTOptions:             genericoptions.NewMQTTOptions(),
+		NATSOptions:             genericoptions.NewNATSOptions(),
 		SkywalkingOptions:       genericoptions.NewSkywalkingOptions(),
 		ScheduledTaskOptions:    NewScheduledTaskOptions(),
 	}

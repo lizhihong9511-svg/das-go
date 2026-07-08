@@ -72,6 +72,11 @@ mqtt:
   receiver:
     clientId: das-fault-server-mqttReceiver
 
+nats:
+  url: nats://${HOST_IP:192.168.59.164}:${NATS_PORT:4222}
+  username: ${NATS_USERNAME:mqadmin}
+  password: ${NATS_PASSWORD:UrOc#39KhMUu3P@4}
+
 rocketmq:
   name-srvs:
     - ${HOST_IP:http://192.168.52.184}:${ROCKETMQ_PORT:19876}
