@@ -100,12 +100,12 @@ func (r acqNodeRepository) Delete(context *gin.Context, id string) (bool, error)
 
 func (r acqNodeRepository) BatchDelete(context *gin.Context, list []string) (bool, error) {
 	var count int64
-	res := r.db.WithContext(context).Model(&tacqcch.TacqCch{}).Where("node_mrid in ?", list).Count(&count).Error
+	res := r.db.WithContext(context).Model(&tacqcch.TacqCch{}).Where("node_mrid in (?)", list).Count(&count).Error
 	if count > 0 {
 		log.Info("存在关联通道数据")
 		return false, nil
 	}
-	res = r.db.WithContext(context).Where("id in ?", list).Delete(&tacqnode.TacqNode{}).Error
+	res = r.db.WithContext(context).Where("id in (?)", list).Delete(&tacqnode.TacqNode{}).Error
 	if res != nil {
 		return false, res
 	}

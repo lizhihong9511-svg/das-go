@@ -127,7 +127,7 @@ func (r acqCchRepository) ListByIds(context *gin.Context, mrid []string) ([]*tac
 	var result []*tacqcch.TacqCch
 	query := r.db.WithContext(context).Model(&tacqcch.TacqCch{})
 	if len(mrid) > 0 {
-		query = query.Where("mrid IN ?", mrid)
+		query = query.Where("mrid IN (?)", mrid)
 	}
 	query.Find(&result)
 	if query.Error != nil {

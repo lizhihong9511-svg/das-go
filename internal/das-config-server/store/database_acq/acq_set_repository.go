@@ -80,7 +80,7 @@ func (r acqSetRepository) BatchDeleteAcqSet(context *gin.Context, list []string)
 	if len(list) == 0 {
 		return true, nil
 	}
-	result := r.db.WithContext(context).Model(&tacqset.TacqSet{}).Where("mrid in ?", list).Delete(&tacqset.TacqSet{})
+	result := r.db.WithContext(context).Model(&tacqset.TacqSet{}).Where("mrid in (?)", list).Delete(&tacqset.TacqSet{})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -113,7 +113,7 @@ func (r acqSetRepository) Add(context *gin.Context, set tacqset.TacqSet) (bool, 
 }
 func (r acqSetRepository) ListByMrids(context *gin.Context, list []string) ([]*tacqset.TacqSet, error) {
 	var setList []*tacqset.TacqSet
-	if err := r.db.WithContext(context).Model(&tacqset.TacqSet{}).Where("mrid in ?", list).Find(&setList).Error; err != nil {
+	if err := r.db.WithContext(context).Model(&tacqset.TacqSet{}).Where("mrid in (?)", list).Find(&setList).Error; err != nil {
 		return nil, err
 	}
 	return setList, nil
@@ -208,7 +208,7 @@ func (r acqSetRepository) Page(context *gin.Context, list []*string, page *int64
 		query = query.Where("mrid like ? or name like ?", "%"+keyword+"%", "%"+keyword+"%")
 	}
 	if list != nil && len(list) > 0 {
-		query = query.Where("rtu_mrid in ?", list)
+		query = query.Where("rtu_mrid in (?)", list)
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -229,7 +229,7 @@ func (r acqSetRepository) ListByRtuIds(context *gin.Context, list []*string, key
 	var setList []tacqset.TacqSet
 	query := r.db.WithContext(context).Model(&tacqset.TacqSet{})
 	if list != nil && len(list) > 0 {
-		query = query.Where("rtu_mrid in ?", list)
+		query = query.Where("rtu_mrid in (?)", list)
 	}
 	if keyword != "" {
 		query = query.Where("mrid like ? or name like ?", "%"+keyword+"%", "%"+keyword+"%")

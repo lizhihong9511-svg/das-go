@@ -74,7 +74,7 @@ func (a acqYkRepository) ListByRtuIds(context *gin.Context, list []*string, keyw
 	var ykList []tacqyk.TacqYk
 	query := a.db.WithContext(context).Model(&tacqyk.TacqYk{})
 	if list != nil && len(list) > 0 {
-		query = query.Where("rtu_mrid in ?", list)
+		query = query.Where("rtu_mrid in (?)", list)
 	}
 	if keyword != "" {
 		query = query.Where("mrid like ? or name like ?", "%"+keyword+"%", "%"+keyword+"%")
@@ -92,7 +92,7 @@ func (a acqYkRepository) Page(context *gin.Context, list []*string, page *int64,
 		query = query.Where("mrid like ? or name like ?", "%"+keyword+"%", "%"+keyword+"%")
 	}
 	if list != nil && len(list) > 0 {
-		query = query.Where("rtu_mrid in ?", list)
+		query = query.Where("rtu_mrid in (?)", list)
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -119,7 +119,7 @@ func (a acqYkRepository) GetListLeftLike(context *gin.Context, mrid string) ([]*
 }
 
 func (a acqYkRepository) BatchDeleteByIds(context *gin.Context, list []string) (bool, error) {
-	result := a.db.WithContext(context).Model(&tacqyk.TacqYk{}).Where("mrid in ?", list).Delete(&tacqyk.TacqYk{})
+	result := a.db.WithContext(context).Model(&tacqyk.TacqYk{}).Where("mrid in (?)", list).Delete(&tacqyk.TacqYk{})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -270,7 +270,7 @@ func (a acqYkRepository) Update(context *gin.Context, yk tacqyk.TacqYk) (bool, e
 
 func (a acqYkRepository) ListByMrids(context *gin.Context, list []string) ([]*tacqyk.TacqYk, error) {
 	var ykList []*tacqyk.TacqYk
-	if err := a.db.WithContext(context).Model(&tacqyk.TacqYk{}).Where("mrid in ?", list).Find(&ykList).Error; err != nil {
+	if err := a.db.WithContext(context).Model(&tacqyk.TacqYk{}).Where("mrid in (?)", list).Find(&ykList).Error; err != nil {
 		return nil, err
 	}
 	return ykList, nil

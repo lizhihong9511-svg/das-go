@@ -59,7 +59,7 @@ func (a acqSysTableRepository) Page(context *gin.Context, dto acq.AcqCchPageDTO)
 
 func (a acqSysTableRepository) AssignRelease(context *gin.Context, names []string) (bool, error) {
 	times := time.Now().UnixMilli()
-	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).Where("name IN ?", names).
+	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).Where("name IN (?)", names).
 		UpdateColumn("publish_flag", 1).UpdateColumn("publish_time", times).
 		UpdateColumn("version", gorm.Expr("version + 1"))
 	if res.Error != nil {
