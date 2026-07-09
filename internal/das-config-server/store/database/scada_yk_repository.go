@@ -158,7 +158,7 @@ func (r scadaYkRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDT
 			}
 		}
 		if len(mrids) > 0 {
-			db = db.Where("yk.mrid IN ?", mrids)
+			db = db.Where("yk.mrid IN (?)", mrids)
 		}
 	}
 

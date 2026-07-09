@@ -49,7 +49,7 @@ func (r *equipmentRepository) QueryMainPTF(c *gin.Context, subregionMrid string,
 
 	// 添加smallTypeIds条件
 	if len(smallTypeIds) > 0 {
-		query = query.Where("equipment_smalltype IN ?", smallTypeIds)
+		query = query.Where("equipment_smalltype IN (?)", smallTypeIds)
 	}
 
 	// 添加分页限制
@@ -153,7 +153,7 @@ func (r *equipmentRepository) GetListByTypes(c *gin.Context, dto equipment.GetLi
 	var list []*tbaseequipment.TBaseEquipment
 	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Select("mrid", "name", "equipment_type", "equipment_smalltype as equipment_small_type", "station_mrid", "feeder_mrid", "radio_area_mrid")
 	if len(dto.Types) > 0 {
-		db = db.Where("equipment_type IN ?", dto.Types)
+		db = db.Where("equipment_type IN (?)", dto.Types)
 	}
 	if dto.StationMrid != "" {
 		db = db.Where("station_mrid = ?", dto.StationMrid)
@@ -174,7 +174,7 @@ func (r *equipmentRepository) GetListByTypes(c *gin.Context, dto equipment.GetLi
 func (r *equipmentRepository) GetBreakerByFeeders(c *gin.Context, feeders []string) ([]*tbaseequipment.TBaseEquipment, error) {
 	var list []*tbaseequipment.TBaseEquipment
 	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Select("mrid", "name")
-	db = db.Where("feeder_mrid IN ?", feeders)
+	db = db.Where("feeder_mrid IN (?)", feeders)
 	db = db.Where("equipment_type = ?", 10007)
 	db = db.Where("parent_mrid IS NOT NULL and parent_mrid != ?", "")
 	err := db.Find(&list).Error
@@ -185,7 +185,7 @@ func (r *equipmentRepository) GetExcelExportList(c *gin.Context, types []int64, 
 	var list []*tbaseequipment.TBaseEquipment
 	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{})
 	if len(types) > 0 {
-		db = db.Where("equipment_type IN ?", types)
+		db = db.Where("equipment_type IN (?)", types)
 	}
 	if stationMrid != "" {
 		db = db.Where("station_mrid = ?", stationMrid)
@@ -307,7 +307,7 @@ func (r *equipmentRepository) UpdateObjectModel(c *gin.Context, model string, mr
 	if mrids == nil || len(mrids) == 0 {
 		return false, errors.New("更新的ID列表为空")
 	}
-	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid IN ?", mrids).Update("object_case", model)
+	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid IN (?)", mrids).Update("object_case", model)
 	if db.Error != nil {
 		return false, db.Error
 	}
@@ -1396,8 +1396,8 @@ func (r *equipmentRepository) Delete(c *gin.Context, mrid string) (bool, error) 
 }
 
 func (r *equipmentRepository) BatchDelete(c *gin.Context, mrids []string) (bool, error) {
-	resUp := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid IN ?", mrids).Update("parent_mrid", "")
-	resDel := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid IN ?", mrids).Delete(&tbaseequipment.TBaseEquipment{})
+	resUp := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid IN (?)", mrids).Update("parent_mrid", "")
+	resDel := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid IN (?)", mrids).Delete(&tbaseequipment.TBaseEquipment{})
 	if resUp.Error != nil || resDel.Error != nil {
 		return false, resUp.Error
 	}
@@ -1643,7 +1643,7 @@ func (r *equipmentRepository) ListEquipmentByMrids(c *gin.Context, equipmentMrid
 	if err := r.db.WithContext(c).
 		Model(&tbaseequipment.TBaseEquipment{}).
 		Select(r.getAllColumnsExcept("object_case")).
-		Where("mrid IN ?", equipmentMridSet).
+		Where("mrid IN (?)", equipmentMridSet).
 		Find(&equipments).Error; err != nil {
 		return nil, fmt.Errorf("根据MRID列表查询设备失败: %w", err)
 	}

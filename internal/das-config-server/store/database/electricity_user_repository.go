@@ -235,8 +235,8 @@ func (r *electricityUserRepository) BatchCreateOrUpdate(c *gin.Context, users []
 		nameList = append(nameList, s.Name)
 	}
 	txTemp := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).
-		Where("name IN ?", nameList).
-		Where("mrid NOT IN ?", func() []string {
+		Where("name IN (?)", nameList).
+		Where("mrid NOT IN (?)", func() []string {
 			mrids := make([]string, 0, len(users))
 			for _, s := range users {
 				mrids = append(mrids, s.Mrid)

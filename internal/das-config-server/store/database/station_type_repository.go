@@ -55,7 +55,7 @@ func (r *stationTypeRepository) Delete(c *gin.Context, newid int64) (bool, error
 }
 
 func (r *stationTypeRepository) BatchDelete(c *gin.Context, list []string) (bool, error) {
-	result := r.db.WithContext(c).Model(&tbasestationtype.TBaseStationType{}).Where("id in ?", list).Delete(&tbasestationtype.TBaseStationType{})
+	result := r.db.WithContext(c).Model(&tbasestationtype.TBaseStationType{}).Where("id in (?)", list).Delete(&tbasestationtype.TBaseStationType{})
 	if result.Error != nil {
 		return false, result.Error
 	}

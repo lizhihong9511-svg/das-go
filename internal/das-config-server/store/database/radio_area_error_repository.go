@@ -75,7 +75,7 @@ func (r *RadioAreaErrorRepository) GetByZoneIdsAndTimeAndType(ctx context.Contex
 		return nil, errors.New("台区ID列表不能为空")
 	}
 
-	query := r.db.WithContext(ctx).Where("radio_area_mrid IN ?", zoneAreaIds)
+	query := r.db.WithContext(ctx).Where("radio_area_mrid IN (?)", zoneAreaIds)
 
 	if startTime != "" {
 		query = query.Where("start_time >= ?", startTime)

@@ -2,6 +2,7 @@ package srv_interface
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqcch"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqdd"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqnode"
@@ -9,6 +10,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitchannel"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitprotocol"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyx"
@@ -27,6 +31,9 @@ type AcqService interface {
 	AcqProtocolService() AcqProtocolService
 	AcqNodeService() AcqNodeService
 	AcqSysTableService() AcqSysTableService
+	AcqTransmitRtuService() AcqTransmitRtuService
+	AcqTransmitCchService() AcqTransmitCchService
+	AcqTransmitProtocolService() AcqTransmitProtocolService
 }
 
 type AcqYxService interface {
@@ -198,4 +205,36 @@ type AcqSysTableService interface {
 	Publish(context *gin.Context) (bool, error)
 	Page(context *gin.Context, dto acq.AcqCchPageDTO) ([]*tacqsystable.TSysTable, int64, error)
 	AssignRelease(context *gin.Context, dto acq.UpdateSysTableDTO) (bool, error)
+}
+
+type AcqTransmitRtuService interface {
+	Add(context *gin.Context, rtu tacqtransmitrtu.TAcqTransmitRtu) (bool, error)
+	Update(context *gin.Context, dto acq.UpdateTransmitRtuDTO) (bool, error)
+	Delete(context *gin.Context, mrid string, master string) (bool, error)
+	BatchDelete(context *gin.Context, list []acq.TransmitRtuKeyDTO) (bool, error)
+	List(context *gin.Context) ([]*tacqtransmitrtu.TAcqTransmitRtu, error)
+	Count(context *gin.Context) (int64, error)
+	Page(context *gin.Context, dto acq.AcqRTUPageDTO) (common.PageVO, error)
+}
+type AcqTransmitCchService interface {
+	Add(context *gin.Context, channel tacqtransmitchannel.TTransmitCch) (bool, error)
+	Update(context *gin.Context, channel tacqtransmitchannel.TTransmitCch) (bool, error)
+	Delete(context *gin.Context, id string) (bool, error)
+	BatchDelete(context *gin.Context, list []string) (bool, error)
+	FindByMrid(context *gin.Context, mrid string) (*tacqtransmitchannel.TTransmitCch, error)
+	ListChannelView(context *gin.Context) ([]*acq.ChannelExcelVO, error)
+	Count(context *gin.Context) (int64, error)
+	UnConnectList(context *gin.Context, transmitRtuMrid string, keyword string) ([]*tacqtransmitchannel.TTransmitCch, error)
+	Page(context *gin.Context, dto acq.AcqCchPageDTO) (common.PageVO, error)
+}
+
+type AcqTransmitProtocolService interface {
+	NextId(context *gin.Context) (int, error)
+	Add(context *gin.Context, protocol tacqtransmitprotocol.TTransmitProtocol) (bool, error)
+	Update(context *gin.Context, protocol tacqtransmitprotocol.TTransmitProtocol) (bool, error)
+	Delete(context *gin.Context, idInt int) (bool, error)
+	BatchDelete(context *gin.Context, listInt []int) (bool, error)
+	QueryById(context *gin.Context, idInt int) (*tacqtransmitprotocol.TTransmitProtocol, error)
+	List(context *gin.Context) ([]*tacqtransmitprotocol.TTransmitProtocol, error)
+	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) (common.PageVO, error)
 }

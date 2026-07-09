@@ -292,22 +292,22 @@ func (s *historyAlarmService) SendSaveHistoryAlarm(alarmData *alarm_mq.AlarmData
 
 	// 将AlarmData转换为THistoryAlarm实体
 	historyAlarm := &t_history_alarm.THistoryAlarm{
-		Type:           &alarmData.AlarmType,
-		MridType:       &alarmData.MridType,
-		MeasureType:    &alarmData.MeasureType,
+		Type:           alarmData.AlarmType,
+		MridType:       alarmData.MridType,
+		MeasureType:    alarmData.MeasureType,
 		Mrid:           alarmData.Mrid,
 		Time:           alarmData.Time,
 		Content:        alarmData.Desc,
-		AckFlag:        &alarmData.AckFlag,
+		AckFlag:        alarmData.AckFlag,
 		AckUser:        alarmData.AckUser,
 		AckTime:        alarmData.AckTime,
-		Level:          &alarmData.AlarmLevel,
+		Level:          alarmData.AlarmLevel,
 		StationMrid:    alarmData.StationMrid,
-		Value:          &alarmData.AlarmValue,
-		State:          &alarmData.AlarmState,
+		Value:          alarmData.AlarmValue,
+		State:          alarmData.AlarmState,
 		Extend:         alarmData.Extend,
 		EquipmentMrid:  alarmData.EquipmentMrid,
-		ProfessionType: &alarmData.ProfessionType,
+		ProfessionType: alarmData.ProfessionType,
 		// 20240620添加
 		AreaMrid:      alarmData.AreaMrid,
 		RegionMrid:    alarmData.RegionMrid,
@@ -374,11 +374,11 @@ func (s *historyAlarmService) SendUpdateHistoryAlarmMqReqInfo(alarmMessageOperat
 		}
 		temp := 1
 		historyAlarm := &t_history_alarm.THistoryAlarm{
-			AckFlag:       &temp,
+			AckFlag:       temp,
 			AckUser:       operator,
 			AckTime:       operatTime,
 			Mrid:          operatorData.Mrid,
-			MridType:      &operatorData.MridType,
+			MridType:      operatorData.MridType,
 			Time:          operatorData.Time,
 			RegionMrid:    operatorData.RegionMrid,
 			SubregionMrid: operatorData.SubregionMrid,

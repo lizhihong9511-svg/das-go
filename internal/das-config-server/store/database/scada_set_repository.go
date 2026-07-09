@@ -182,7 +182,7 @@ func (r scadaSetRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryD
 			}
 		}
 		if len(mrids) > 0 {
-			query = query.Where("scadaSet.mrid IN ?", mrids)
+			query = query.Where("scadaSet.mrid IN (?)", mrids)
 		}
 	}
 

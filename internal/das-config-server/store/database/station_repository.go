@@ -351,7 +351,7 @@ func (s *stationRepository) ListByMridList(c *gin.Context, mrids []string) ([]*t
 	query := s.db.WithContext(c).Model(&tbasestation.TBaseStation{})
 
 	if mrids != nil && len(mrids) > 0 {
-		query = query.Where("mrid in ?", mrids)
+		query = query.Where("mrid in (?)", mrids)
 	}
 
 	result := query.Find(&stations)

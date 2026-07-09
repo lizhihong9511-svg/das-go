@@ -112,7 +112,7 @@ func (r *radioAreaRepository) Delete(c *gin.Context, mrid string) (bool, error) 
 }
 
 func (r *radioAreaRepository) BatchDelete(c *gin.Context, list []string) (bool, error) {
-	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid in ?", list).Delete(&tbaseradioarea.TBaseRadioArea{})
+	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid in (?)", list).Delete(&tbaseradioarea.TBaseRadioArea{})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -182,7 +182,7 @@ func (r *radioAreaRepository) Page(c *gin.Context, dto radio_area.RadioAreaPageD
 	}
 	//用于供区查询
 	if dto.StationList != nil && len(dto.StationList) > 0 {
-		query = query.Where("station_mrid in ? ", dto.StationList)
+		query = query.Where("station_mrid in (?) ", dto.StationList)
 	}
 	if dto.Keyword != "" {
 		keyword := "%" + dto.Keyword + "%"
@@ -243,8 +243,8 @@ func (r *radioAreaRepository) BatchCreateOrUpdate(c *gin.Context, areas []tbaser
 		nameList = append(nameList, s.Name)
 	}
 	txTemp := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).
-		Where("name IN ?", nameList).
-		Where("mrid NOT IN ?", func() []string {
+		Where("name IN (?)", nameList).
+		Where("mrid NOT IN (?)", func() []string {
 			mrids := make([]string, 0, len(areas))
 			for _, s := range areas {
 				mrids = append(mrids, s.Mrid)
@@ -294,7 +294,7 @@ func (r *radioAreaRepository) ListByMridList(c *gin.Context, dto radio_area.Radi
 			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
 			"power_grid_unit_mrid, area, \"type\"")
 	if dto.MridSet != nil && len(dto.MridSet) > 0 {
-		query = query.Where("mrid in ? ", dto.MridSet)
+		query = query.Where("mrid in (?) ", dto.MridSet)
 	}
 	if dto.RegionMrid != "" {
 		query = query.Where("region_mrid = ?", dto.RegionMrid)

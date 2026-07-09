@@ -74,14 +74,14 @@ func (r *feederTypeRepository) IsUsedOfSmallType(c *gin.Context, mrid int64) (bo
 
 func (r *feederTypeRepository) BatchDelete(c *gin.Context, list []int64) (bool, error) {
 	var count int64
-	result := r.db.WithContext(c).Model(&tbasefeedertype.TBaseFeederType{}).Where("type in ?", list).Count(&count)
+	result := r.db.WithContext(c).Model(&tbasefeedertype.TBaseFeederType{}).Where("type in (?)", list).Count(&count)
 	if result.Error != nil {
 		return false, result.Error
 	}
 	if count > 0 {
 		return false, errors.New("存在关联馈线数据")
 	}
-	resultDelete := r.db.WithContext(c).Model(&tbasefeedertype.TBaseFeederType{}).Where("id in ?", list).Delete(&tbasefeedertype.TBaseFeederType{})
+	resultDelete := r.db.WithContext(c).Model(&tbasefeedertype.TBaseFeederType{}).Where("id in (?)", list).Delete(&tbasefeedertype.TBaseFeederType{})
 	if resultDelete.Error != nil {
 		return false, resultDelete.Error
 	}

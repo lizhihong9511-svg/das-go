@@ -11,6 +11,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsyscfg"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtopic"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitchannel"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitprotocol"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyx"
@@ -33,6 +36,9 @@ func migrateDatabase(db *gorm.DB) error {
 		&tacqyc.TacqYc{},
 		&tacqyk.TacqYk{},
 		&tacqyx.TacqYx{},
+		&tacqtransmitrtu.TAcqTransmitRtu{},
+		&tacqtransmitchannel.TTransmitCch{},
+		&tacqtransmitprotocol.TTransmitProtocol{},
 	); err != nil {
 		return err
 	}

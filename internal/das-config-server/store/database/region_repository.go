@@ -97,7 +97,7 @@ func (r *regionRepository) BatchDelete(context *gin.Context, mrids []string) (bo
 	var subCount int64
 	if err := r.db.WithContext(context).
 		Model(&tbasesubregion.TBaseSubregion{}).
-		Where("region_mrid in ?", mrids).
+		Where("region_mrid in (?)", mrids).
 		Count(&subCount).Error; err != nil {
 		return false, err
 	}
@@ -107,14 +107,14 @@ func (r *regionRepository) BatchDelete(context *gin.Context, mrids []string) (bo
 	var equipmentCount int64
 	if err := r.db.WithContext(context).
 		Model(&tbaseequipment.TBaseEquipment{}).
-		Where("region_mrid in ?", mrids).
+		Where("region_mrid in (?)", mrids).
 		Count(&equipmentCount).Error; err != nil {
 		return false, err
 	}
 	if equipmentCount > 0 {
 		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
-	result := r.db.WithContext(context).Where("mrid in ?", mrids).Delete(&tbaseregion.TBaseRegion{})
+	result := r.db.WithContext(context).Where("mrid in (?)", mrids).Delete(&tbaseregion.TBaseRegion{})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -169,7 +169,7 @@ func (r *regionRepository) ListRegion(c *gin.Context, dto region.RegionPageQuery
 	var regions []*tbaseregion.TBaseRegion
 	query := r.db.WithContext(c).Model(&tbaseregion.TBaseRegion{})
 	if dto.MridSet != nil && len(dto.MridSet) > 0 {
-		query.Where("mrid in ?", dto.MridSet)
+		query.Where("mrid in (?)", dto.MridSet)
 	}
 	if dto.Name != "" {
 		query.Where("name like ?", "%"+dto.Name+"%")

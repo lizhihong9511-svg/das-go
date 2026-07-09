@@ -99,7 +99,7 @@ func (r *powerAreaTypeRepository) IsUsedOfSmallType(c *gin.Context, id int64) (b
 
 func (r *powerAreaTypeRepository) BatchDelete(c *gin.Context, list []int64) (bool, error) {
 	var count int64
-	result := r.db.WithContext(c).Model(&tbasepowerarea.TBasePowerArea{}).Where("type in ?", list).Count(&count)
+	result := r.db.WithContext(c).Model(&tbasepowerarea.TBasePowerArea{}).Where("type in (?)", list).Count(&count)
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -107,7 +107,7 @@ func (r *powerAreaTypeRepository) BatchDelete(c *gin.Context, list []int64) (boo
 		return false, errors.WithCode(code.ErrBusinessCode, "存在关联供区数据")
 	}
 	query := r.db.WithContext(c).Model(&tbasepowerareatype.TBasePowerAreaType{})
-	resultDelete := query.Where("id in ?", list).Delete(&tbasepowerareatype.TBasePowerAreaType{})
+	resultDelete := query.Where("id in (?)", list).Delete(&tbasepowerareatype.TBasePowerAreaType{})
 	if resultDelete.Error != nil {
 		return false, resultDelete.Error
 	}

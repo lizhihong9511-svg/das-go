@@ -30,6 +30,7 @@ import (
 func initRouter(g *gin.Engine) {
 	installMiddleware(g)
 	installController(g)
+	//配置相关
 	controller.InstallEquipmentRouter(g)
 	controller.InstallStationRouter(g)
 	controller.InstallRegionRouter(g)
@@ -109,6 +110,9 @@ func initRouter(g *gin.Engine) {
 	acq.InstallAcqNodeRouter(g)
 	acq.InstallAcqProtocolRouter(g)
 	acq.InstallAcqSysTableRouter(g)
+	acq.InstallAcqTransmitRtuRouter(g)
+	acq.InstallAcqTransmitCchRouter(g)
+	acq.InstallAcqTransmitProtocolRouter(g)
 
 }
 

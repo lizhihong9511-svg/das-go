@@ -44,6 +44,16 @@ func (a acqService) BaseAcqService() srv_interface.BaseAcqService {
 	return newBaseAcqService(a.dasConfigSrv)
 }
 
+func (a acqService) AcqTransmitRtuService() srv_interface.AcqTransmitRtuService {
+	return newAcqTransmitRtuService(a.dasConfigSrv)
+}
+func (a acqService) AcqTransmitCchService() srv_interface.AcqTransmitCchService {
+	return newAcqTransmitCchService(a.dasConfigSrv)
+}
+func (a acqService) AcqTransmitProtocolService() srv_interface.AcqTransmitProtocolService {
+	return newAcqTransmitProtocolService(a.dasConfigSrv)
+}
+
 func NewAcqService(srv srv_interface.Service) srv_interface.AcqService {
 	return &acqService{
 		dasConfigSrv: srv,
