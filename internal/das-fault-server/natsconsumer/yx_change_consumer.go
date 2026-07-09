@@ -1,4 +1,4 @@
-package fault_device_yx_change_consumer
+package natsconsumer
 
 import (
 	"context"
@@ -10,59 +10,25 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/database"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/mqttclient"
-	"git.utapp.cn/das-go/internal/das-fault-server/store/natsclient"
 	"git.utapp.cn/das-go/internal/das-fault-server/task"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
-	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
-	"git.utapp.cn/das-go/internal/pkg/options"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/nats-io/nats.go"
 	"go.uber.org/zap"
 )
 
-/**
- * @author wangshuo1
- * @time 2026/6/2 13:51
- * @desc
- * @version 1.0
- */
+func handleYxChangeFault(msg *nats.Msg) {
+	log.Infof("[故障自愈] 收到消息 - Subject: %s, 内容: %s", msg.Subject, string(msg.Data))
+	ctx := context.Background()
+	handleFault(ctx, msg)
 
-const (
-	// ConsumerGroup 消费者组名称
-	ConsumerGroup = "fault-yx-change-consumer"
-	// FaultYxChangeTopic 主题名称
-	FaultYxChangeTopic = "YXCHG"
-)
-
-func RegisterNatsConsumers(natsOpt *options.NATSOptions) error {
-
-	// 全局统一消息处理入口
-	globalHandler := func(msg *nats.Msg) {
-		ctx := context.Background()
-		switch msg.Subject {
-		case "YXCHG":
-			handle(ctx, msg)
-		default:
-			log.Warnf("未配置对应处理逻辑，主题：%s", msg.Subject)
-		}
-	}
-	//_, err := natsclient.Subscribe(FaultYxChangeTopic, globalHandler)
-	_, err := natsclient.QueueSubscribe(FaultYxChangeTopic, ConsumerGroup, globalHandler)
-	if err != nil {
-		return errors.WithCode(code.ErrBusinessCode, "NATS 订阅主题%s失败: %w", FaultYxChangeTopic, err)
-	}
-	log.Infof("NATS 已订阅 | 主题:%s 消费组:%s", FaultYxChangeTopic, ConsumerGroup)
-	return nil
 }
 
-func handle(ctx context.Context, msg *nats.Msg) {
+func handleFault(ctx context.Context, msg *nats.Msg) {
 	body := msg.Data
-	log.Info("NATS收到遥信变位故障消息", zap.ByteString("body", body))
-
 	var yxChangeSignal api.YxChangeSignal
 	err := json.Unmarshal(body, &yxChangeSignal)
 	if err != nil {
@@ -83,9 +49,10 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 	yxItemData := yxChangeSignal.Data
 	for _, item := range yxItemData {
 		if item.Type != 5 || item.Quality == 0 || len(item.EquipmentMrid) <= 3 || item.EquipmentMrid[:3] != "PD_" {
+			log.Infof("[故障自愈]----收到遥信变位信息：%+v, 非开关位置变化", item)
 			continue
 		}
-		log.Infof("----收到遥信变位信息RocketMQ，完整的信息为：%+v", item)
+		log.Infof("[故障自愈]----收到遥信变位信息：%+v", item)
 
 		yfkHttpClient := yfkclient.NewYfkHttpClient()
 		dasGraphClient := dasclient.NewDasGraphHttpClient()

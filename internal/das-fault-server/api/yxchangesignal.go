@@ -8,11 +8,11 @@ package api
  */
 
 type YxChangeSignal struct {
-	Code            string   `json:"code"`            // 消息类型 YXCHG
-	Time            int64    `json:"time"`            // 消息时间戳
-	Data            []YxItem `json:"data"`            // 数据数组
-	FromDataAdapter bool     `json:"fromDataAdapter"` // 数据源标识
-	UUID            string   `json:"uuid"`            // 唯一标识
+	Code            string    `json:"code"`            // 消息类型 YXCHG
+	Time            int64     `json:"time"`            // 消息时间戳
+	Data            []*YxItem `json:"data"`            // 数据数组
+	FromDataAdapter bool      `json:"fromDataAdapter"` // 数据源标识
+	UUID            string    `json:"uuid"`            // 唯一标识
 }
 
 // YxItem 对应data数组中的子项结构体

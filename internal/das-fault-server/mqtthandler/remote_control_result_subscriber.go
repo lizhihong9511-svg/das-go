@@ -17,7 +17,6 @@ import (
 
 const (
 	// RemoteControlResultTopic 遥控结果MQTT主题
-	// TODO: 根据实际部署环境调整topic，可改为从配置文件读取
 	RemoteControlResultTopic = "/Yk/Response"
 )
 
