@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/spf13/viper"
 	"sync"
@@ -241,6 +242,57 @@ func (c *NATSClient) Publish(ctx context.Context, subject string, data []byte) e
 	return c.conn.Publish(subject, data)
 }
 
+func (c *NATSClient) PublishData(ctx context.Context, subject string, data interface{}) error {
+	if !c.IsConnected() {
+		return fmt.Errorf("NATS未连接")
+	}
+
+	var bytes []byte
+	var err error
+
+	switch v := data.(type) {
+	case string:
+		bytes = []byte(v)
+	case []byte:
+		bytes = v
+	default:
+		bytes, err = json.Marshal(v)
+		if err != nil {
+			return fmt.Errorf("序列化数据失败: %w", err)
+		}
+	}
+
+	return c.conn.Publish(subject, bytes)
+}
+
+func (c *NATSClient) PublishJSON(ctx context.Context, subject string, data interface{}) error {
+	if !c.IsConnected() {
+		return fmt.Errorf("NATS未连接")
+	}
+
+	bytes, err := json.Marshal(data)
+	if err != nil {
+		return fmt.Errorf("JSON序列化失败: %w", err)
+	}
+
+	return c.conn.Publish(subject, bytes)
+}
+
+func (c *NATSClient) PublishString(ctx context.Context, subject string, data string) error {
+	if !c.IsConnected() {
+		return fmt.Errorf("NATS未连接")
+	}
+
+	return c.conn.Publish(subject, []byte(data))
+}
+
+func (c *NATSClient) PublishBytes(ctx context.Context, subject string, data []byte) error {
+	if !c.IsConnected() {
+		return fmt.Errorf("NATS未连接")
+	}
+
+	return c.conn.Publish(subject, data)
+}
 func (c *NATSClient) PublishJetStream(ctx context.Context, subject string, data []byte, opts ...nats.PubOpt) (*nats.PubAck, error) {
 	if !c.IsConnected() {
 		return nil, fmt.Errorf("NATS未连接")

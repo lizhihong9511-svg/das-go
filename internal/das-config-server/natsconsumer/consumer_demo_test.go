@@ -2,7 +2,6 @@ package natsconsumer
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -73,8 +72,7 @@ func TestConsumerReceiveMessage(t *testing.T) {
 	}
 
 	for _, tm := range testMessages {
-		dataBytes, _ := json.Marshal(tm.data)
-		err = natsClient.Publish(ctx, tm.subject, dataBytes)
+		err = natsClient.PublishData(ctx, tm.subject, tm.data)
 		assert.NoError(t, err, "发送消息到 %s 失败", tm.subject)
 	}
 
