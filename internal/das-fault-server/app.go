@@ -11,11 +11,11 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-fault-server/config"
 	"git.utapp.cn/das-go/internal/das-fault-server/mqtthandler"
-	"git.utapp.cn/das-go/internal/das-fault-server/natshandler/consumer"
+	"git.utapp.cn/das-go/internal/das-fault-server/natsconsumer"
 	"git.utapp.cn/das-go/internal/das-fault-server/options"
 	"git.utapp.cn/das-go/internal/das-fault-server/store/mqttclient"
-	"git.utapp.cn/das-go/internal/das-fault-server/store/natsclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/message"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -81,7 +81,7 @@ func run(opts *options.Options) app.RunFunc {
 		// MQTT
 		err = initMqtt(opts.MQTTOptions)
 		// NATS
-		err = initNats(opts.NATSOptions)
+		err = initNATS()
 
 		cfg, err := config.CreateConfigFromOptions(opts)
 		if err != nil {
@@ -118,28 +118,10 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 
 	return nil
 }
-
-func initNats(opts *genericoptions.NATSOptions) error {
-	log.Info("启动NATS...")
-	if opts == nil || opts.Url == "" {
-		log.Warn("NATS未配置完整, 将不启用")
-		return nil
-	}
-
-	ins, err := natsclient.GetClientIns(opts)
+func initNATS() error {
+	_, err := message.InitAndRegisterNATSConsumer(natsconsumer.RegisterConsumers)
 	if err != nil {
-		return fmt.Errorf("获取NATS客户端实例失败: %w", err)
+		return fmt.Errorf("初始化NATS消费者失败: %w", err)
 	}
-
-	if ins == nil {
-		return fmt.Errorf("NATS客户端实例为空")
-	}
-
-	err = consumer.RegisterNATSConsumers(opts)
-	if err != nil {
-		return fmt.Errorf("NATS注册订阅失败: %w", err)
-	}
-
-	log.Info("NATS客户端初始化完成")
 	return nil
 }

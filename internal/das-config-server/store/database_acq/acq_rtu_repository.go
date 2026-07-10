@@ -34,7 +34,7 @@ func (a acqRtuRepository) CountByMaster(context *gin.Context, id string) (int64,
 
 func (a acqRtuRepository) ListByParentIds(context *gin.Context, list []string) ([]*tacqrtu.TacqRtu, error) {
 	var rtuList []*tacqrtu.TacqRtu
-	err := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("parent_rtu in (?)", list).Find(&rtuList).Error
+	err := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("parent_rtu in ?", list).Find(&rtuList).Error
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func (a acqRtuRepository) ListByIds(context *gin.Context, list []string) ([]*tac
 	var rtuList []*tacqrtu.TacqRtu
 	res := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{})
 	if len(list) > 0 {
-		res.Where("mrid in (?)", list)
+		res.Where("mrid in ?", list)
 	}
 	res.Find(&rtuList)
 	if res.Error != nil {
@@ -140,7 +140,7 @@ func (a acqRtuRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqr
 
 func (a acqRtuRepository) Count(context *gin.Context) (int64, error) {
 	var count int64
-	err := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("type not in (?)", []int{1}).Count(&count).Error
+	err := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("type not in ?", 1).Count(&count).Error
 	if err != nil {
 		return 0, err
 	}
@@ -154,7 +154,7 @@ func (a acqRtuRepository) ListExceptChildren(context *gin.Context, list []int32,
 		query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
 	}
 	if list != nil && len(list) > 0 {
-		query = query.Where("child_rtu_flag not in (?)", list)
+		query = query.Where("child_rtu_flag not in ?", list)
 	}
 	return result, query.Find(&result).Error
 }
@@ -198,7 +198,7 @@ func (a acqRtuRepository) ListExcept12(context *gin.Context, list []string, keyw
 		query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
 	}
 	if list != nil && len(list) > 0 {
-		query = query.Where("mrid not in (?)", list)
+		query = query.Where("mrid not in ?", list)
 	}
 	return result, query.Find(&result).Error
 }

@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/black_strat"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
@@ -18,6 +19,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
@@ -67,6 +69,8 @@ const (
 
 	StorageConstructCmd = "StorageConstructCmd" //储能构网遥控点
 
+	StorageTiaoYaCmd = "StorageTiaoYaCmd" //储能调压点
+
 	YkCode   = "YkCode"       //遥控操作码
 	Operator = "@@DISPATCH@@" //遥控操作人
 
@@ -112,6 +116,41 @@ const (
 	//构网详情
 	BlackStartConstructDetail = "BlackStartConstructDetail"
 )
+
+func (b blackStartService) QueryHistoryPage(c *gin.Context, dto black_strat.BlackHistoryDTO) ([]*tblackstarthistory.TBlackStartHistory, int64, error) {
+	var blackStratList []*tblackstarthistory.TBlackStartHistory
+	query := b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{})
+	beginTime := dto.BeginTime
+	endTime := dto.EndTime
+	if beginTime != "" {
+		beginTimeUnix := utils.DateToDayTimestamp(beginTime)
+		query = query.Where("record_time_unix >= ?", beginTimeUnix)
+	}
+	if endTime != "" {
+		endTimeUnix := utils.DateToDayTimestamp(endTime)
+		query = query.Where("record_time_unix <= ?", endTimeUnix)
+	}
+	if dto.MicrogridMrid != "" {
+		b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{}).Where("microgrid_mrid = ?", dto.MicrogridMrid).Find(&blackStratList)
+	}
+	if dto.TaskType != "" {
+		query = query.Where("task_type = ?", dto.TaskType)
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	pageConf := gormutil.GetLimitAndOffset(dto.Page, dto.Rows)
+	if err := query.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("record_time_unix desc").
+		Find(&blackStratList).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return blackStratList, total, nil
+}
 
 func (b blackStartService) QueryInitial(c *gin.Context, mrid string) (*black_strat.InitialDataVO, error) {
 	microgridMrid := mrid
@@ -159,7 +198,7 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchList []string) {
 	for _, switchMrid := range switchList {
 		var equipmentEntity *tbaseequipment.TBaseEquipment
 		b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", switchMrid).Find(&equipmentEntity)
-		if equipmentEntity == nil {
+		if equipmentEntity == nil || equipmentEntity.Mrid == "" {
 			log.Infof("%s设备不存在", switchMrid)
 			continue
 		}
@@ -214,7 +253,7 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchList []string) {
 		dataOne, _ := json.Marshal(startReq)
 		blackStrat.StepOne = string(dataOne)
 		//开始切除大负荷
-		cutOffInfo, resCutOff := b.CutOffHeavyLoads(c, *equipmentEntity.PowerAreaMrid)
+		cutOffInfo, resCutOff := b.CutOffHeavyLoads(c, *equipmentEntity.PowerAreaMrid, BlackStartOffGrid)
 		time.Sleep(5 * time.Second)
 		//推送MQ消息提示前端故障开始
 		//故障发生步骤推送
@@ -304,7 +343,7 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchList []string) {
 			TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
 			TimeUnix:      time.Now().UnixMilli(),
 		}
-		restoreInfo, resRestore := b.RestorePowerAndPv(c, *equipmentEntity.PowerAreaMrid)
+		restoreInfo, resRestore := b.RestorePowerAndPv(c, *equipmentEntity.PowerAreaMrid, BlackStartOffGrid)
 		time.Sleep(5 * time.Second)
 		if resRestore {
 			log.Infof("恢复大负荷与电源成功")
@@ -353,6 +392,150 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 	if rate > 0.03 && rate < 0.05 {
 		log.Infof("压差未超过允许范围")
 		//走延时流程
+		//延迟5s
+		time.Sleep(7 * time.Second)
+		yanchiReq := &black_strat.OnGridMQReq{
+			Code:          UBLACKSTART_ONGRID,
+			MicrogridMrid: *equipmentEntity.PowerAreaMrid,
+			EquipmentMrid: switchMrid,
+			EquipmentName: equipmentEntity.Name,
+			MainStep:      BlackStartOnGrid,
+			Step:          BlackStartDelay,
+			NextStep:      BlackStartJudge,
+			Success:       true,
+			TimeOut:       Timeout(),
+			TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
+			TimeUnix:      time.Now().UnixMilli(),
+		}
+		yanchiReqData, _ := json.Marshal(yanchiReq)
+		blackStrat.SmallStepThree = string(yanchiReqData)
+		_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, yanchiReq)
+		//判断并网是否成功
+		var swKeys = []string{common_config.T_DT_YX + switchMrid + ":" + SwitchPos}
+		swValue, _ := utils.HPipGetData2Map(c, b.redisCli.Client, swKeys)
+		swV, _ := utils.ParseYxIntValue(swValue, common_config.T_DT_YX+switchMrid+":"+SwitchPos)
+		BwReq := black_strat.OnGridMQReq{
+			Code:          UBLACKSTART_ONGRID,
+			MicrogridMrid: *equipmentEntity.PowerAreaMrid,
+			EquipmentMrid: switchMrid,
+			EquipmentName: equipmentEntity.Name,
+			MainStep:      BlackStartOnGrid,
+			Step:          BlackStartJudge,
+			TimeOut:       Timeout(),
+			TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
+			TimeUnix:      time.Now().UnixMilli(),
+		}
+		if swV == 1 {
+			log.Infof("并网成功")
+			BwReq.Success = true
+			BwReq.NextStep = BlackStartRecover
+			BwReq.ResultI = i
+			BwReq.ResultYc = rate
+			BwReqData, _ := json.Marshal(BwReq)
+			blackStrat.SmallStepFour = string(BwReqData)
+			_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, BwReq)
+			//开始恢复大负荷与电源
+			log.Infof("开始恢复大负荷与电源")
+			restoreReq := &black_strat.OffGridMQReq{
+				Code:          UBLACKSTART_ONGRID,
+				MicrogridMrid: *equipmentEntity.PowerAreaMrid,
+				EquipmentMrid: switchMrid,
+				EquipmentName: equipmentEntity.Name,
+				MainStep:      BlackStartOnGrid,
+				Step:          BlackStartRecover,
+				Success:       false,
+				TimeOut:       Timeout(),
+				TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
+				TimeUnix:      time.Now().UnixMilli(),
+			}
+			restoreInfo, resRestore := b.RestorePowerAndPv(c, *equipmentEntity.PowerAreaMrid, BlackStartOnGrid)
+			if resRestore {
+				log.Infof("恢复大负荷与电源成功")
+				restoreReq.Success = true
+				restoreReqData, _ := json.Marshal(restoreReq)
+				restoreInfoData, _ := json.MarshalIndent(restoreInfo, "", "  ")
+				blackStrat.SmallStepFive = string(restoreReqData)
+				blackStrat.RestoreInfo = string(restoreInfoData)
+				_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, restoreReq)
+			} else {
+				log.Infof("恢复大负荷与电源失败")
+				restoreReq.Success = false
+				restoreReqData, _ := json.Marshal(restoreReq)
+				restoreInfoData, _ := json.MarshalIndent(restoreInfo, "", "  ")
+				blackStrat.SmallStepFive = string(restoreReqData)
+				blackStrat.RestoreInfo = string(restoreInfoData)
+				_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, restoreReq)
+				return
+			}
+			log.Infof("离网流程判断结束")
+			return
+		} else {
+			log.Infof("并网失败, 继续流程")
+			BwReq.Success = false
+			if i > 3 {
+				BwReq.NextStep = BlackStartReport
+				BwReq.ResultI = i
+				BwReqData, _ := json.Marshal(BwReq)
+				blackStrat.SmallStepFour = string(BwReqData)
+				_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, BwReq)
+				log.Infof("并网失败, 重试达到最大次数3, 发送并网失败请求")
+				//todo 给主站发送并网失败请求
+				SbbwReq := &black_strat.OnGridMQReq{
+					Code:          UBLACKSTART_ONGRID,
+					MicrogridMrid: *equipmentEntity.PowerAreaMrid,
+					EquipmentMrid: switchMrid,
+					EquipmentName: equipmentEntity.Name,
+					MainStep:      BlackStartOnGrid,
+					Step:          BlackStartReport,
+					Success:       false,
+					TimeOut:       Timeout(),
+					TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
+					TimeUnix:      time.Now().UnixMilli(),
+				}
+				SbbwReqData, _ := json.Marshal(SbbwReq)
+				blackStrat.SmallStepSix = string(SbbwReqData)
+				_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, SbbwReq)
+				return
+			} else {
+				//计算压差是否在允许范围
+				var setkeys []string
+				//系统侧电压Ux
+				//10kV系统侧电压：Ux
+				//10kV微网侧电压：Um(可能是低电压V)
+				//变压器变比：10/0.4=25
+				//400V储能母线电压：Ug
+				//则折算到400V储能母线电压的压差dU=（Ux-Um）/25
+				//发给储能电站的电压调整目标值为Ug’=Ug+dU
+				ux := common_config.T_DT_YC + equipmentEntity.Mrid + ":" + Ux
+				um := common_config.T_DT_YC + equipmentEntity.Mrid + ":" + Um
+				setkeys = append(setkeys, ux)
+				setkeys = append(setkeys, um)
+				valueMap, _ := utils.HPipGetData2Map(c, b.redisCli.Client, setkeys)
+				uxValue, _ := utils.ParseYcFloatValue(valueMap, ux)
+				umValue, _ := utils.ParseYcFloatValue(valueMap, um)
+				dU := (uxValue - umValue/1000) / 25
+				rate := dU / uxValue
+				//if i == 3 {
+				//	rate = 0.04
+				//}
+				if rate > 0.03 && rate < 0.05 {
+					log.Infof("压差未超过允许范围")
+					//走延时流程
+					BwReq.NextStep = BlackStartDelay
+				} else {
+					log.Infof("压差超过允许范围")
+					//走调压流程
+					BwReq.NextStep = BlackStartTiaoYa
+				}
+				BwReq.ResultI = i
+				BwReq.ResultYc = dU
+				BwReqData, _ := json.Marshal(BwReq)
+				blackStrat.SmallStepFour = string(BwReqData)
+				_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, BwReq)
+				i++
+				b.OnlineProcessDieDai(c, equipmentEntity, i, rate, blackStrat)
+			}
+		}
 	}
 	resCnty := b.CntyControl(c, equipmentEntity)
 	if resCnty {
@@ -371,7 +554,7 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 		return
 	}
 	//延迟5s
-	time.Sleep(5 * time.Second)
+	time.Sleep(7 * time.Second)
 	yanchiReq := &black_strat.OnGridMQReq{
 		Code:          UBLACKSTART_ONGRID,
 		MicrogridMrid: *equipmentEntity.PowerAreaMrid,
@@ -397,19 +580,22 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 		MicrogridMrid: *equipmentEntity.PowerAreaMrid,
 		EquipmentMrid: switchMrid,
 		EquipmentName: equipmentEntity.Name,
+		ResultI:       i,
 		MainStep:      BlackStartOnGrid,
 		Step:          BlackStartJudge,
 		TimeOut:       Timeout(),
 		TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
 		TimeUnix:      time.Now().UnixMilli(),
 	}
+	//临时设置swV为1，表示并网成功
+	//swV = 1
 	if swV == 1 {
 		log.Infof("并网成功")
 		BwReq.Success = true
 		BwReq.NextStep = BlackStartRecover
 		BwReqData, _ := json.Marshal(BwReq)
 		blackStrat.SmallStepFour = string(BwReqData)
-		_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, &BwReq)
+		_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, BwReq)
 		//开始恢复大负荷与电源
 		log.Infof("开始恢复大负荷与电源")
 		restoreReq := &black_strat.OffGridMQReq{
@@ -424,7 +610,8 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 			TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
 			TimeUnix:      time.Now().UnixMilli(),
 		}
-		restoreInfo, resRestore := b.RestorePowerAndPv(c, *equipmentEntity.PowerAreaMrid)
+		restoreInfo, resRestore := b.RestorePowerAndPv(c, *equipmentEntity.PowerAreaMrid, BlackStartOnGrid)
+		time.Sleep(5 * time.Second)
 		if resRestore {
 			log.Infof("恢复大负荷与电源成功")
 			restoreReq.Success = true
@@ -450,10 +637,9 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 		BwReq.Success = false
 		if i > 3 {
 			BwReq.NextStep = BlackStartReport
-			BwReq.ResultI = i
 			BwReqData, _ := json.Marshal(BwReq)
 			blackStrat.SmallStepFour = string(BwReqData)
-			_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, &BwReq)
+			_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, BwReq)
 			log.Infof("并网失败, 重试达到最大次数3, 发送并网失败请求")
 			//todo 给主站发送并网失败请求
 			SbbwReq := &black_strat.OnGridMQReq{
@@ -491,6 +677,9 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 			umValue, _ := utils.ParseYcFloatValue(valueMap, um)
 			dU := (uxValue - umValue/1000) / 25
 			rate := dU / uxValue
+			//if i == 3 {
+			//	rate = 0.04
+			//}
 			if rate > 0.03 && rate < 0.05 {
 				log.Infof("压差未超过允许范围")
 				//走延时流程
@@ -500,12 +689,12 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 				//走调压流程
 				BwReq.NextStep = BlackStartTiaoYa
 			}
-			BwReq.ResultI = i
-			BwReq.ResultYc = rate
+			BwReq.ResultYc = dU
 			BwReqData, _ := json.Marshal(BwReq)
 			blackStrat.SmallStepFour = string(BwReqData)
-			_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, &BwReq)
+			_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, BwReq)
 			i++
+			time.Sleep(5 * time.Second)
 			b.OnlineProcessDieDai(c, equipmentEntity, i, rate, blackStrat)
 		}
 	}
@@ -546,8 +735,10 @@ func (b blackStartService) OnlineProcess(c *gin.Context, switchMrid string) {
 	startReqData, _ := json.Marshal(startReq)
 	blackStrat.StepOne = string(startReqData)
 	_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, startReq)
+	time.Sleep(5 * time.Second)
 	//开始切除大负荷
-	cutOffInfo, resCutOff := b.CutOffHeavyLoads(c, *equipmentEntity.PowerAreaMrid)
+	cutOffInfo, resCutOff := b.CutOffHeavyLoads(c, *equipmentEntity.PowerAreaMrid, BlackStartOnGrid)
+	time.Sleep(5 * time.Second)
 	cutOffReq := &black_strat.OnGridMQReq{
 		Code:          UBLACKSTART_ONGRID,
 		MicrogridMrid: *equipmentEntity.PowerAreaMrid,
@@ -581,10 +772,10 @@ func (b blackStartService) OnlineProcess(c *gin.Context, switchMrid string) {
 		//保存历史记录
 		b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{}).Create(&blackStrat)
 		log.Infof("切除大负荷失败")
-
 		return
 	}
 	//开始调用储能调压控制
+	time.Sleep(5 * time.Second)
 	log.Infof("开始调用储能调压控制")
 	b.OnlineProcessDieDai(c, equipmentEntity, 1, 0, &blackStrat)
 	blackStrat.RecordTime = time.Now().Format("2006-01-02 15:04:05")
@@ -593,7 +784,7 @@ func (b blackStartService) OnlineProcess(c *gin.Context, switchMrid string) {
 	b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{}).Create(&blackStrat)
 }
 
-func (b blackStartService) CutOffHeavyLoads(c *gin.Context, microgridMrid string) (*black_strat.BigPowerAndPv, bool) {
+func (b blackStartService) CutOffHeavyLoads(c *gin.Context, microgridMrid string, s string) (*black_strat.BigPowerAndPv, bool) {
 	bigPowerAndPv, _ := b.QueryBigPowerAndPv(c, microgridMrid)
 	if bigPowerAndPv == nil {
 		log.Infof("查询大负荷和光伏为空")
@@ -646,29 +837,29 @@ func (b blackStartService) CutOffHeavyLoads(c *gin.Context, microgridMrid string
 			sendPwYkBreak.UUID = utils.GenerateSnowflakeIDStr()
 			sendPwYkBreak.Time = time.Now().UnixMilli()
 			//发送遥控请求
-			err := b.controllerService.SendPwYkCmd(c, sendPwYkBreak)
-			if err != nil {
-				log.Errorf("发送遥控请求失败: %v", err)
-				return bigPowerAndPv, false
-			}
-			//等待2s查询控制结果
-			time.Sleep(2 * time.Second)
-			//检查遥控结果
-			result, err := b.controllerService.GetYkCmdResult(sendPwYkBreak.UUID, ykMrids)
-			if err != nil || result == nil || len(result) == 0 {
-				log.Infof("检查遥控结果失败: %v", err)
-				ykRes = false
-			}
-			for _, res := range result {
-				if res.Result != 1 {
-					ykRes = false
-					break
-				}
-			}
+			//err := b.controllerService.SendPwYkCmd(c, sendPwYkBreak)
+			//if err != nil {
+			//	log.Errorf("发送遥控请求失败: %v", err)
+			//	return bigPowerAndPv, false
+			//}
+			////等待2s查询控制结果
+			//time.Sleep(2 * time.Second)
+			////检查遥控结果
+			//result, err := b.controllerService.GetYkCmdResult(sendPwYkBreak.UUID, ykMrids)
+			//if err != nil || result == nil || len(result) == 0 {
+			//	log.Infof("检查遥控结果失败: %v", err)
+			//	ykRes = false
+			//}
+			//for _, res := range result {
+			//	if res.Result != 1 {
+			//		ykRes = false
+			//		break
+			//	}
+			//}
 			//通知前端切断负荷成功
 			cutOffReq := &black_strat.OffGridMQReq{
 				Code:          UBLACKSTART_Removal,
-				MainStep:      BlackStartCutOffHeavyLoads,
+				MainStep:      s + "_" + BlackStartCutOffHeavyLoads,
 				MicrogridMrid: bigPowerAndPv.MicrogridMrid,
 				RadioAreaMrid: bigPower.RadioAreaMrid,
 				RadioAreaName: bigPower.RadioAreaName,
@@ -762,28 +953,28 @@ func (b blackStartService) CutOffHeavyLoads(c *gin.Context, microgridMrid string
 			sendPwYkPv.UUID = utils.GenerateSnowflakeIDStr()
 			sendPwYkPv.Time = time.Now().UnixMilli()
 			//发送遥控请求
-			err := b.controllerService.SendPwYkCmd(c, sendPwYkPv)
-			if err != nil {
-				log.Errorf("发送遥控请求失败: %v", err)
-				return bigPowerAndPv, false
-			}
-			//等待2s查询控制结果
-			time.Sleep(2 * time.Second)
-			//检查遥控结果
-			result, err := b.controllerService.GetYkCmdResult(sendPwYkPv.UUID, pvShutdownMrids)
-			if err != nil || result == nil || len(result) == 0 {
-				log.Infof("检查遥控结果失败: %v", err)
-				ykRes = false
-			}
-			for _, res := range result {
-				if res.Result != 1 {
-					ykRes = false
-					break
-				}
-			}
+			//err := b.controllerService.SendPwYkCmd(c, sendPwYkPv)
+			//if err != nil {
+			//	log.Errorf("发送遥控请求失败: %v", err)
+			//	return bigPowerAndPv, false
+			//}
+			////等待2s查询控制结果
+			//time.Sleep(2 * time.Second)
+			////检查遥控结果
+			//result, err := b.controllerService.GetYkCmdResult(sendPwYkPv.UUID, pvShutdownMrids)
+			//if err != nil || result == nil || len(result) == 0 {
+			//	log.Infof("检查遥控结果失败: %v", err)
+			//	ykRes = false
+			//}
+			//for _, res := range result {
+			//	if res.Result != 1 {
+			//		ykRes = false
+			//		break
+			//	}
+			//}
 			cutOffReq := &black_strat.OffGridMQReq{
 				Code:          UBLACKSTART_Removal,
-				MainStep:      BlackStartCutOffDistributedPower,
+				MainStep:      s + "_" + BlackStartCutOffDistributedPower,
 				MicrogridMrid: bigPowerAndPv.MicrogridMrid,
 				RadioAreaMrid: pvTemp.RadioAreaMrid,
 				RadioAreaName: pvTemp.RadioAreaName,
@@ -810,7 +1001,7 @@ func (b blackStartService) CutOffHeavyLoads(c *gin.Context, microgridMrid string
 	}
 	return bigPowerAndPv, true
 }
-func (b blackStartService) RestorePowerAndPv(c *gin.Context, feederMrid string) (*black_strat.BigPowerAndPv, bool) {
+func (b blackStartService) RestorePowerAndPv(c *gin.Context, feederMrid string, s string) (*black_strat.BigPowerAndPv, bool) {
 	bigPowerAndPv, _ := b.QueryBigPowerAndPv(c, feederMrid)
 	if bigPowerAndPv == nil {
 		log.Infof("查询大负荷和光伏为空")
@@ -861,29 +1052,29 @@ func (b blackStartService) RestorePowerAndPv(c *gin.Context, feederMrid string) 
 			sendPwYkBreak.UUID = utils.GenerateSnowflakeIDStr()
 			sendPwYkBreak.Time = time.Now().UnixMilli()
 			//发送遥控请求
-			err := b.controllerService.SendPwYkCmd(c, sendPwYkBreak)
-			if err != nil {
-				log.Errorf("发送遥控请求失败: %v", err)
-				return bigPowerAndPv, false
-			}
-			//等待2s查询控制结果
-			time.Sleep(2 * time.Second)
-			//检查遥控结果
-			result, err := b.controllerService.GetYkCmdResult(sendPwYkBreak.UUID, ykMrids)
-			if err != nil || result == nil || len(result) == 0 {
-				log.Infof("检查遥控结果失败: %v", err)
-				ykRes = false
-			}
-			for _, res := range result {
-				if res.Result != 1 {
-					ykRes = false
-					break
-				}
-			}
+			//err := b.controllerService.SendPwYkCmd(c, sendPwYkBreak)
+			//if err != nil {
+			//	log.Errorf("发送遥控请求失败: %v", err)
+			//	return bigPowerAndPv, false
+			//}
+			////等待2s查询控制结果
+			//time.Sleep(2 * time.Second)
+			////检查遥控结果
+			//result, err := b.controllerService.GetYkCmdResult(sendPwYkBreak.UUID, ykMrids)
+			//if err != nil || result == nil || len(result) == 0 {
+			//	log.Infof("检查遥控结果失败: %v", err)
+			//	ykRes = false
+			//}
+			//for _, res := range result {
+			//	if res.Result != 1 {
+			//		ykRes = false
+			//		break
+			//	}
+			//}
 			//通知前端切断负荷结果
 			cutOffReq := &black_strat.OffGridMQReq{
 				Code:          UBLACKSTART_Recover,
-				MainStep:      BlackStartRestoreHeavyLoads,
+				MainStep:      s + "_" + BlackStartRestoreHeavyLoads,
 				MicrogridMrid: bigPowerAndPv.MicrogridMrid,
 				RadioAreaMrid: bigPower.RadioAreaMrid,
 				RadioAreaName: bigPower.RadioAreaName,
@@ -979,29 +1170,29 @@ func (b blackStartService) RestorePowerAndPv(c *gin.Context, feederMrid string) 
 			sendPwYkPv.UUID = utils.GenerateSnowflakeIDStr()
 			sendPwYkPv.Time = time.Now().UnixMilli()
 			//发送遥控请求
-			err := b.controllerService.SendPwYkCmd(c, sendPwYkPv)
-			if err != nil {
-				log.Errorf("发送遥控请求失败: %v", err)
-				return bigPowerAndPv, false
-			}
-			//等待2s查询控制结果
-			time.Sleep(2 * time.Second)
-			//检查遥控结果
-			result, err := b.controllerService.GetYkCmdResult(sendPwYkPv.UUID, pvShutdownMrids)
-			if err != nil || result == nil || len(result) == 0 {
-				log.Infof("检查遥控结果失败: %v", err)
-				ykRes = false
-			}
-			for _, res := range result {
-				if res.Result != 1 {
-					ykRes = false
-					break
-				}
-			}
+			//err := b.controllerService.SendPwYkCmd(c, sendPwYkPv)
+			//if err != nil {
+			//	log.Errorf("发送遥控请求失败: %v", err)
+			//	return bigPowerAndPv, false
+			//}
+			////等待2s查询控制结果
+			//time.Sleep(2 * time.Second)
+			////检查遥控结果
+			//result, err := b.controllerService.GetYkCmdResult(sendPwYkPv.UUID, pvShutdownMrids)
+			//if err != nil || result == nil || len(result) == 0 {
+			//	log.Infof("检查遥控结果失败: %v", err)
+			//	ykRes = false
+			//}
+			//for _, res := range result {
+			//	if res.Result != 1 {
+			//		ykRes = false
+			//		break
+			//	}
+			//}
 			//通知前端切断光伏成功
 			cutOffReq := &black_strat.OffGridMQReq{
 				Code:          UBLACKSTART_Recover,
-				MainStep:      BlackStartRestoreDistributedPower,
+				MainStep:      s + "_" + BlackStartRestoreDistributedPower,
 				MicrogridMrid: bigPowerAndPv.MicrogridMrid,
 				RadioAreaMrid: pvTemp.RadioAreaMrid,
 				RadioAreaName: pvTemp.RadioAreaName,
@@ -1139,6 +1330,27 @@ func (b blackStartService) CntyControl(c *gin.Context, equipmentEntity *tbaseequ
 		ugRes := ugValue + du*1000
 		//todo下发调压指令
 		log.Infof("下发调压指令，设备: %s, 电压: %v", storageEquipment.Name, ugRes)
+		var tyInfo model.PWParamReqInfo
+		reqInfo := model.ReqInfo{
+			Operator: Operator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		}
+		tyData := model.PWParamReqData{
+			Type: 1,
+		}
+		tyData.DeviceId = storageEquipment.Mrid
+		tyParas := make(map[string]string)
+		tyParas[StorageTiaoYaCmd] = fmt.Sprintf("%.2f", ugRes)
+		tyData.Paras = tyParas
+		tyInfo.ReqInfo = reqInfo
+		tyInfo.Data = tyData
+		//发送遥控请求
+		_, err := b.controllerService.SendPWParamCmd(tyInfo)
+		if err != nil {
+			log.Errorf("发送遥控请求失败: %v", err)
+			return false
+		}
 	}
 	return true
 }

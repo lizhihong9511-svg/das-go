@@ -141,3 +141,37 @@ type StatusCount struct {
 type UpdateSysTableDTO struct {
 	TableNames []string `json:"tableNames" form:"tableNames"`
 }
+
+type UpdateTransmitRtuDTO struct {
+	Mrid         string `json:"mrid" form:"mrid"`
+	Name         string `json:"name" form:"name"`
+	Description  string `json:"description" form:"description"`
+	Addr         *int   `json:"addr" form:"addr"`
+	MasterBefore string `json:"masterBefore" form:"masterBefore"`
+	MasterAfter  string `json:"masterAfter" form:"masterAfter"`
+}
+
+type TransmitRtuKeyDTO struct {
+	Mrid   string `json:"mrid" form:"mrid"`
+	Master string `json:"master" form:"master"`
+}
+
+type ChannelExcelVO struct {
+	Mrid          string `json:"mrid" form:"mrid"`
+	Name          string `json:"name" form:"name"`
+	Des           string `json:"des" form:"des"`
+	Type          int    `json:"type" form:"type"`
+	TypeName      string `json:"typeName" form:"typeName"`
+	NodeMrid      string `json:"nodeMrid" form:"nodeMrid"`
+	NodeName      string `json:"nodeName" form:"nodeName"`
+	LocalIp       string `json:"localIp" form:"localIp"`
+	LocalPort     int    `json:"localPort" form:"localPort"`
+	RemoteIp      string `json:"remoteIp" form:"remoteIp"`
+	RemotePort    int    `json:"remotePort" form:"remotePort"`
+	ComParam      string `json:"comParam" form:"comParam"`
+	ProtocolId    int    `json:"protocolId" form:"protocolId"`
+	ProtocolName  string `json:"protocolName" form:"protocolName"`
+	ProtocolParam string `json:"protocolParam" form:"protocolParam"`
+	UseFlag       int    `json:"useFlag" form:"useFlag"`
+	Extend        string `json:"extend" form:"extend"`
+}

@@ -48,7 +48,7 @@ func (r *sysTableRepository) Publish(table string) (bool, error) {
 func (r *sysTableRepository) Release(c *gin.Context) (bool, error) {
 	var timestamp int64
 	timestamp = time.Now().UnixMilli()
-	result := r.db.WithContext(c).Model(&tsystable.TSysTable{}).Updates(map[string]interface{}{
+	result := r.db.WithContext(c).Session(&gorm.Session{AllowGlobalUpdate: true}).Model(&tsystable.TSysTable{}).Updates(map[string]interface{}{
 		"publish_flag": 1,
 		"publish_time": timestamp,
 	})
@@ -61,7 +61,7 @@ func (r *sysTableRepository) Release(c *gin.Context) (bool, error) {
 func (r *sysTableRepository) AssignRelease(c *gin.Context, names []string) (bool, error) {
 	var timestamp int64
 	timestamp = time.Now().UnixMilli()
-	result := r.db.WithContext(c).Model(&tsystable.TSysTable{}).Where("name in ?", names).Updates(map[string]interface{}{
+	result := r.db.WithContext(c).Model(&tsystable.TSysTable{}).Where("name in (?)", names).Updates(map[string]interface{}{
 		"publish_flag": 1,
 		"publish_time": timestamp,
 	})

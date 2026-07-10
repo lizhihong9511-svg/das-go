@@ -74,14 +74,14 @@ func (r *subregionTypeRepository) IsUsedOfSmallType(c *gin.Context, mrid int64) 
 
 func (r *subregionTypeRepository) BatchDelete(c *gin.Context, list []int64) (bool, error) {
 	var count int64
-	result := r.db.WithContext(c).Model(&tbasesubregion.TBaseSubregion{}).Where("type in ?", list).Count(&count)
+	result := r.db.WithContext(c).Model(&tbasesubregion.TBaseSubregion{}).Where("type in (?)", list).Count(&count)
 	if result.Error != nil {
 		return false, result.Error
 	}
 	if count > 0 {
 		return false, errors.New("存在关联区域数据")
 	}
-	resultDelete := r.db.WithContext(c).Model(&tbasesubregiontype.TBaseSubregionType{}).Where("id in ?", list).Delete(&tbasesubregiontype.TBaseSubregionType{})
+	resultDelete := r.db.WithContext(c).Model(&tbasesubregiontype.TBaseSubregionType{}).Where("id in (?)", list).Delete(&tbasesubregiontype.TBaseSubregionType{})
 	if resultDelete.Error != nil {
 		return false, resultDelete.Error
 	}

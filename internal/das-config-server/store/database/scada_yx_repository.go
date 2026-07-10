@@ -32,7 +32,7 @@ func (r *scadaYxRepository) UpdatePointStation(c *gin.Context, mrid string, stat
 }
 
 func (r *scadaYxRepository) RemoveBatchByIds(c *gin.Context, list []string) (bool, error) {
-	res := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid IN ?", list).Delete(&tscadayx.TScadaYx{})
+	res := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid IN (?)", list).Delete(&tscadayx.TScadaYx{})
 	if res.Error != nil {
 		return false, res.Error
 	}

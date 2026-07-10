@@ -2,6 +2,7 @@ package controller
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/black_strat"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -16,6 +17,7 @@ func InstallBlackStartRouter(router *gin.Engine) {
 	g.POST("/queryHistory", blackStartCtrl.QueryHistory)
 	g.POST("/offlineProcess", blackStartCtrl.OfflineProcess)
 	g.GET("/onlineProcess", blackStartCtrl.OnlineProcess)
+	g.GET("/queryHistoryPage", blackStartCtrl.QueryHistoryPage)
 }
 
 type BlackStartController struct {
@@ -75,5 +77,24 @@ func (c BlackStartController) QueryHistory(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, nil, res)
+}
 
+func (c BlackStartController) QueryHistoryPage(context *gin.Context) {
+	var blackHistoryDTO black_strat.BlackHistoryDTO
+	if err := context.ShouldBindQuery(&blackHistoryDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, total, err := c.blackStartService.QueryHistoryPage(context, blackHistoryDTO)
+	var pageVO common.PageVO
+	pageVO.Total = total
+	pageVO.Records = res
+	pageVO.Current = *blackHistoryDTO.Page
+	pageVO.Size = *blackHistoryDTO.Rows
+	pageVO.Pages = int64(int(total) / int(*blackHistoryDTO.Rows))
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, pageVO, response.WithYfkResponsePage(int(*blackHistoryDTO.Rows), int(total)))
 }

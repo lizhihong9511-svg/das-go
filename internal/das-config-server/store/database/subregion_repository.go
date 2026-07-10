@@ -63,7 +63,7 @@ func (r *subregionRepository) GetRouteByEquipmentMrid(c *gin.Context, mrids []*s
 		Joins("LEFT JOIN t_base_radio_area AS D ON A.radio_area_mrid = D.mrid").
 		Joins("LEFT JOIN t_base_subregion AS E ON A.subregion_mrid = E.mrid").
 		Joins("LEFT JOIN t_base_region AS F ON E.region_mrid = F.mrid").
-		Where("A.mrid IN ?", mridStrings).
+		Where("A.mrid IN (?)", mridStrings).
 		Scan(&routeVo).Error
 
 	if err != nil {
@@ -173,7 +173,7 @@ func (r *subregionRepository) BatchDelete(context *gin.Context, mrids []string) 
 	var stationCount int64
 	if err := r.db.WithContext(context).
 		Model(&tbasestation.TBaseStation{}).
-		Where("subregion_mrid in ?", mrids).
+		Where("subregion_mrid in (?)", mrids).
 		Count(&stationCount).Error; err != nil {
 		return false, err
 	}
@@ -183,14 +183,14 @@ func (r *subregionRepository) BatchDelete(context *gin.Context, mrids []string) 
 	var equipmentCount int64
 	if err := r.db.WithContext(context).
 		Model(&tbaseequipment.TBaseEquipment{}).
-		Where("subregion_mrid in ?", mrids).
+		Where("subregion_mrid in (?)", mrids).
 		Count(&equipmentCount).Error; err != nil {
 		return false, err
 	}
 	if equipmentCount > 0 {
 		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
-	result := r.db.WithContext(context).Where("mrid in ?", mrids).Delete(&tbasesubregion.TBaseSubregion{})
+	result := r.db.WithContext(context).Where("mrid in (?)", mrids).Delete(&tbasesubregion.TBaseSubregion{})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -267,7 +267,7 @@ func (r *subregionRepository) ListSubregion(c *gin.Context, dto *subregion.Subre
 	var list []*subregion.SubregionVO
 	query := r.db.WithContext(c).Table("t_base_subregion")
 	if dto.MridSet != nil && len(dto.MridSet) > 0 {
-		query.Where("mrid in ?", dto.MridSet)
+		query.Where("mrid in (?)", dto.MridSet)
 
 	}
 	if dto.RegionMrid != "" {

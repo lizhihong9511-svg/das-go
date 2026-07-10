@@ -87,7 +87,7 @@ func (r electricityUserTypeRepository) IsUsedOfSmallType(c *gin.Context, id int6
 func (r electricityUserTypeRepository) BatchDelete(c *gin.Context, list []int64) (bool, error) {
 	//查询是否存在关联用户数据
 	var count int64
-	result := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).Where("type in ?", list).Count(&count)
+	result := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).Where("type in (?)", list).Count(&count)
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -95,7 +95,7 @@ func (r electricityUserTypeRepository) BatchDelete(c *gin.Context, list []int64)
 		return false, errors.New("存在关联用户数据")
 	}
 	query := r.db.WithContext(c).Model(&tbaseelectricityusertype.TBaseElectricityUserType{})
-	resultDelete := query.Where("id in ?", list).Delete(&tbaseelectricityusertype.TBaseElectricityUserType{})
+	resultDelete := query.Where("id in (?)", list).Delete(&tbaseelectricityusertype.TBaseElectricityUserType{})
 	if resultDelete.Error != nil {
 		return false, resultDelete.Error
 	}
@@ -105,7 +105,7 @@ func (r electricityUserTypeRepository) BatchDelete(c *gin.Context, list []int64)
 func (r electricityUserTypeRepository) GetOneById(c *gin.Context, id int64) (*tbaseelectricityusertype.TBaseElectricityUserType, error) {
 	var electricityUserType tbaseelectricityusertype.TBaseElectricityUserType
 	query := r.db.WithContext(c).Model(&tbaseelectricityusertype.TBaseElectricityUserType{})
-	result := query.Where("id = ?", id).First(&electricityUserType)
+	result := query.Where("id = (?)", id).First(&electricityUserType)
 	if result.Error != nil {
 		return nil, result.Error
 	}

@@ -136,7 +136,7 @@ func (r *feederRepository) Delete(context *gin.Context, mrid string) (bool, erro
 }
 
 func (r *feederRepository) BatchDelete(context *gin.Context, mrids []string) (bool, error) {
-	result := r.db.WithContext(context).Model(&tbasefeeder.TBaseFeeder{}).Where("mrid in ?", mrids).Delete(&tbasefeeder.TBaseFeeder{})
+	result := r.db.WithContext(context).Model(&tbasefeeder.TBaseFeeder{}).Where("mrid in (?)", mrids).Delete(&tbasefeeder.TBaseFeeder{})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -231,9 +231,6 @@ func (r *feederRepository) PageNew(c *gin.Context, f *feeder.FeederQueryDTO) ([]
 			Where("subregion_child_mrid = ?", f.SubregionChildMrid)
 		query = query.Where("station_mrid IN (?)", subQuery)
 	}
-	if f.VoltageBaseMrid != "" {
-		query = query.Where("voltage_base_mrid = ?", f.VoltageBaseMrid)
-	}
 	if f.BusMrid != "" {
 		query = query.Where("bus_mrid = ?", f.BusMrid)
 	}
@@ -268,9 +265,6 @@ func (r *feederRepository) Page(c *gin.Context, f *feeder.FeederQueryDTO) ([]*tb
 	}
 	if f.SubRegionMrid != "" {
 		query = query.Where("subregion_mrid = ?", f.SubRegionMrid)
-	}
-	if f.VoltageBaseMrid != "" {
-		query = query.Where("voltage_base_mrid = ?", f.VoltageBaseMrid)
 	}
 	if f.BusMrid != "" {
 		query = query.Where("bus_mrid = ?", f.BusMrid)
@@ -334,8 +328,8 @@ func (r *feederRepository) BatchCreateOrUpdate(context *gin.Context, feeders []t
 		nameList = append(nameList, s.Name)
 	}
 	txTemp := r.db.WithContext(context).Model(&tbasefeeder.TBaseFeeder{}).
-		Where("name IN ?", nameList).
-		Where("mrid NOT IN ?", func() []string {
+		Where("name IN (?)", nameList).
+		Where("mrid NOT IN (?)", func() []string {
 			mrids := make([]string, 0, len(feeders))
 			for _, s := range feeders {
 				mrids = append(mrids, s.Mrid)
@@ -382,7 +376,7 @@ func (r *feederRepository) ListByMridList(c *gin.Context, f *feeder.FeederQueryD
 	var feeders []*tbasefeeder.TBaseFeeder
 	query := r.db.WithContext(c).Model(&tbasefeeder.TBaseFeeder{})
 	if f.MridSet != nil && len(f.MridSet) > 0 {
-		query = query.Where("mrid in ?", f.MridSet)
+		query = query.Where("mrid in (?)", f.MridSet)
 	}
 	if f.RegionMrid != "" {
 		query = query.Where("region_mrid = ?", f.RegionMrid)

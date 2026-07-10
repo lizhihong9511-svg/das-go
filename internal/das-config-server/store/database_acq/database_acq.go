@@ -97,3 +97,13 @@ func (ds *datastore) AcqRtuRepository() store.AcqRtuRepository {
 func (ds *datastore) AcqSysTableRepository() store.AcqSysTableRepository {
 	return NewAcqSysTableRepository(ds)
 }
+func (ds *datastore) AcqTransmitRtuRepository() store.AcqTransmitRtuRepository {
+	return NewAcqTransmitRtuRepository(ds)
+}
+func (ds *datastore) AcqTransmitCchRepository() store.AcqTransmitCchRepository {
+	return NewAcqTransmitCchRepository(ds)
+}
+
+func (ds *datastore) AcqTransmitProtocolRepository() store.AcqTransmitProtocolRepository {
+	return NewAcqTransmitProtocolRepository(ds)
+}

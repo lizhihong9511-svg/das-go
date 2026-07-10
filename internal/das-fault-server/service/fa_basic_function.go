@@ -292,7 +292,7 @@ func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error
 		}
 	}
 
-	yxList, err := queryYxDataListById(ctx, redisClient, queryId)
+	yxList, err := f.QueryYxDataListById(ctx, redisClient, queryId)
 	if err != nil {
 		return "", nil
 	}
@@ -370,7 +370,7 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 	}
 
 	// 查询遥信变化数据列表
-	yxList, err := queryYxDataListById(ctx, redisClient, queryId)
+	yxList, err := f.QueryYxDataListById(ctx, redisClient, queryId)
 	if err != nil {
 		log.Warnf("SetFaultdevProRecord: 查询遥信数据失败, queryId=%s, err=%v", queryId, err)
 		return nil
@@ -397,7 +397,7 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 	return nil
 }
 
-func queryYxDataListById(ctx context.Context, rdb *goredis.Client, equipmentId string) ([]*api.YxItem, error) {
+func (f *FaBasicFunction) QueryYxDataListById(ctx context.Context, rdb *goredis.Client, equipmentId string) ([]*api.YxItem, error) {
 	// 拼接前缀
 	prefix := constant.YX_DATA_PREFIX_KEY + equipmentId + ":"
 	// 扫描所有key
@@ -409,8 +409,8 @@ func queryYxDataListById(ctx context.Context, rdb *goredis.Client, equipmentId s
 	// 遍历key → 获取数据
 	var items []*api.YxItem
 	for _, key := range keys {
-		item, err := getYxData(ctx, rdb, key)
-		if err != nil {
+		item := f.GetYxData(ctx, rdb, key)
+		if item == nil {
 			continue
 		}
 		items = append(items, item)
@@ -445,18 +445,26 @@ func scanKeysWithPrefix(ctx context.Context, rdb *goredis.Client, prefix string)
 	return keys, nil
 }
 
-func getYxData(ctx context.Context, rdb *goredis.Client, key string) (*api.YxItem, error) {
-	data, err := rdb.Get(ctx, key).Bytes()
-	if err != nil {
-		return nil, err
+func (f *FaBasicFunction) GetYxData(ctx context.Context, rdb *goredis.Client, key string) *api.YxItem {
+	data, _ := rdb.Get(ctx, key).Bytes()
+	if data == nil {
+		return nil
 	}
-
 	var item api.YxItem
 	if err := json.Unmarshal(data, &item); err != nil {
-		return nil, err
+		log.Errorf("GetYxData: 解析JSON失败, key=%s, err=%v", key, err)
+		return nil
 	}
+	return &item
+}
 
-	return &item, nil
+func (f *FaBasicFunction) SaveYxData(ctx context.Context, rdb *goredis.Client, key string, item *api.YxItem) error {
+	data, err := json.Marshal(item)
+	if err != nil {
+		return err
+	}
+	// SET + EX
+	return rdb.Set(ctx, key, data, 180*time.Second).Err()
 }
 
 // GetFaultTypeByCode 根据故障代码返回故障类型描述（对应Java的getFaultTypeByCode）

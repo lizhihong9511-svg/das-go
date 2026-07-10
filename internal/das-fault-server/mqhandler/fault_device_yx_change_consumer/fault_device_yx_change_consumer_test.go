@@ -59,7 +59,7 @@ func TestSendYxChangeMessage(t *testing.T) {
 	msgData := api.YxChangeSignal{
 		Code: "YXCHG",
 		Time: 1780648027000,
-		Data: []api.YxItem{
+		Data: []*api.YxItem{
 			{
 				Mrid:          "PD_2027670448031064064:SwitchPos",
 				Quality:       1,

@@ -54,7 +54,7 @@ func (r *powerAreaRepository) Delete(c *gin.Context, mrid string) (bool, error) 
 }
 
 func (r *powerAreaRepository) BatchDelete(c *gin.Context, list []string) (bool, error) {
-	result := r.db.WithContext(c).Model(&tbasepowerarea.TBasePowerArea{}).Where("mrid in ?", list).Delete(&tbasepowerarea.TBasePowerArea{})
+	result := r.db.WithContext(c).Model(&tbasepowerarea.TBasePowerArea{}).Where("mrid in (?)", list).Delete(&tbasepowerarea.TBasePowerArea{})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -107,7 +107,7 @@ func (r *powerAreaRepository) ListByRegion(c *gin.Context, p *power_area.PowerAr
 	}
 	// 3. 根据馈线MRID查询供区列表
 	query := r.db.WithContext(c).Model(&tbasepowerarea.TBasePowerArea{}).
-		Where("feeder_mrid IN ?", feederMrids)
+		Where("feeder_mrid IN (?)", feederMrids)
 
 	result := query.Find(&list)
 	if result.Error != nil {

@@ -45,7 +45,7 @@ func (r *roleSubregionRepository) List(c *gin.Context, id int64) ([]*trolesubreg
 
 func (r *roleSubregionRepository) GetRoleList(c *gin.Context, ids []int64, mrid string) ([]*int64, error) {
 	roleList := make([]*int64, 0)
-	result := r.db.WithContext(c).Select("role_id").Where("role_id in ? and region_mrid = ?", ids, mrid).Find(&roleList)
+	result := r.db.WithContext(c).Select("role_id").Where("role_id in (?) and region_mrid = ?", ids, mrid).Find(&roleList)
 	if result.Error != nil {
 		return nil, result.Error
 	}
@@ -70,7 +70,7 @@ func (r *roleSubregionRepository) CreateMap(c *gin.Context, t *trolemap.TRoleMap
 
 func (r *roleSubregionRepository) GetRoleMapList(c *gin.Context, roles []int64) ([]*trolemap.TRoleMap, error) {
 	roleMapList := make([]*trolemap.TRoleMap, 0)
-	result := r.db.WithContext(c).Where("role_id in ?", roles).Find(&roleMapList)
+	result := r.db.WithContext(c).Where("role_id in (?)", roles).Find(&roleMapList)
 	if result.Error != nil {
 		return nil, result.Error
 	}

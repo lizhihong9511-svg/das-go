@@ -90,4 +90,6 @@ type BlackHistoryDTO struct {
 	TaskType      string `json:"taskType" form:"taskType"`
 	BeginTime     string `json:"beginTime" form:"beginTime"`
 	EndTime       string `json:"endTime" form:"endTime"`
+	Page          *int64 `json:"page" form:"page"`
+	Rows          *int64 `json:"rows" form:"rows"`
 }

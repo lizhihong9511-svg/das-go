@@ -10,7 +10,7 @@ type FeederQueryDTO struct {
 	BusMrid            string   `json:"busMrid" form:"busMrid"`                       // 母线Mrid
 	Keyword            string   `json:"keyword" form:"keyword"`                       // 关键字(模糊查询名称,描述,别名)
 	Type               int      `json:"type" form:"type"`                             // 类型
-	VoltageBaseMrid    string   `json:"VoltageBaseMrid" form:"VoltageBaseMrid"`       // 电压等级
+	VoltageBaseMrid    int      `json:"VoltageBaseMrid" form:"VoltageBaseMrid"`       // 电压等级
 	MridSet            []string `json:"mridSet" form:"mridSet"`                       // Mrid集合
 	Page               *int64   `json:"page" form:"page"`                             // 页码
 	Rows               *int64   `json:"rows" form:"rows"`                             // 每页数量

@@ -75,22 +75,22 @@ func (j *RejectedTaskRetryJob) Run() {
 		// 转换为HistoryAlarm实体（对应Java的BeanUtil.copyProperties + 手动赋值）
 		historyAlarm := &t_history_alarm.THistoryAlarm{
 			// 基础字段映射
-			Type:           &alarmData.AlarmType,      // 告警类型
-			MridType:       &alarmData.MridType,       // 点类型
-			MeasureType:    &alarmData.MeasureType,    // 测量类型
-			Mrid:           alarmData.Mrid,            // 点标识
-			Time:           alarmData.Time,            // 告警时间
-			Content:        alarmData.Desc,            // 告警内容
-			AckFlag:        &alarmData.AckFlag,        // 告警确认标识
-			AckUser:        alarmData.AckUser,         // 告警确认人
-			AckTime:        alarmData.AckTime,         // 告警确认时间
-			Level:          &alarmData.AlarmLevel,     // 告警级别
-			StationMrid:    alarmData.StationMrid,     // 告警点所属厂站
-			Value:          &alarmData.AlarmValue,     // 告警值
-			State:          &alarmData.AlarmState,     // 告警状态
-			Extend:         alarmData.Extend,          // 拓展字段
-			EquipmentMrid:  alarmData.EquipmentMrid,   // 设备ID
-			ProfessionType: &alarmData.ProfessionType, // 业务类型
+			Type:           alarmData.AlarmType,      // 告警类型
+			MridType:       alarmData.MridType,       // 点类型
+			MeasureType:    alarmData.MeasureType,    // 测量类型
+			Mrid:           alarmData.Mrid,           // 点标识
+			Time:           alarmData.Time,           // 告警时间
+			Content:        alarmData.Desc,           // 告警内容
+			AckFlag:        alarmData.AckFlag,        // 告警确认标识
+			AckUser:        alarmData.AckUser,        // 告警确认人
+			AckTime:        alarmData.AckTime,        // 告警确认时间
+			Level:          alarmData.AlarmLevel,     // 告警级别
+			StationMrid:    alarmData.StationMrid,    // 告警点所属厂站
+			Value:          alarmData.AlarmValue,     // 告警值
+			State:          alarmData.AlarmState,     // 告警状态
+			Extend:         alarmData.Extend,         // 拓展字段
+			EquipmentMrid:  alarmData.EquipmentMrid,  // 设备ID
+			ProfessionType: alarmData.ProfessionType, // 业务类型
 
 			// 20240620添加的字段
 			AreaMrid:      alarmData.AreaMrid,      // 责任区
@@ -104,7 +104,7 @@ func (j *RejectedTaskRetryJob) Run() {
 			AlarmCategory: alarmData.AlarmCategory, // 告警类别
 
 			// 详情字段
-			DetailType:    &alarmData.DetailType,   // 详情类型
+			DetailType:    alarmData.DetailType,    // 详情类型
 			DetailContent: alarmData.DetailContent, // 详情参数
 		}
 

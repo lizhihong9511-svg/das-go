@@ -54,7 +54,7 @@ func (r *scadaYcTypeRepository) Delete(c *gin.Context, id int64) (bool, error) {
 }
 
 func (r *scadaYcTypeRepository) BatchDelete(c *gin.Context, ids []int64) (bool, error) {
-	result := r.db.WithContext(c).Model(&tscadayctype.TScadaYcType{}).Where("id in ?", ids).Delete(&tscadayctype.TScadaYcType{})
+	result := r.db.WithContext(c).Model(&tscadayctype.TScadaYcType{}).Where("id in (?)", ids).Delete(&tscadayctype.TScadaYcType{})
 	if result.Error != nil {
 		return false, result.Error
 	}

@@ -160,19 +160,19 @@ func (r *scadaYcRepository) Delete(c *gin.Context, mrid string) (bool, error) {
 
 func (r *scadaYcRepository) BatchDelete(c *gin.Context, list []string) (bool, error) {
 	var count int64
-	if err := r.db.WithContext(c).Model(&tscadayk.TScadaYk{}).Where("associate_mrid IN ?", list).Where("associate_mrid_type = ?", scada_api.POINT_YC.GetCode()).Count(&count).Error; err != nil {
+	if err := r.db.WithContext(c).Model(&tscadayk.TScadaYk{}).Where("associate_mrid IN (?)", list).Where("associate_mrid_type = ?", scada_api.POINT_YC.GetCode()).Count(&count).Error; err != nil {
 		return false, err
 	}
 	if count > 0 {
 		return false, errors.New("存在关联【遥控点】数据")
 	}
-	if err := r.db.WithContext(c).Model(&tscadaset.TScadaSet{}).Where("associate_mrid IN ?", list).Where("associate_mrid_type = ?", scada_api.POINT_YC.GetCode()).Count(&count).Error; err != nil {
+	if err := r.db.WithContext(c).Model(&tscadaset.TScadaSet{}).Where("associate_mrid IN (?)", list).Where("associate_mrid_type = ?", scada_api.POINT_YC.GetCode()).Count(&count).Error; err != nil {
 		return false, err
 	}
 	if count > 0 {
 		return false, errors.New("存在关联【设置点】数据")
 	}
-	result := r.db.WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid IN ?", list).Delete(&tscadayc.TScadaYc{})
+	result := r.db.WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid IN (?)", list).Delete(&tscadayc.TScadaYc{})
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -252,7 +252,7 @@ func (r *scadaYcRepository) FindByMrid(c *gin.Context, mrid string) (*scada_api.
 }
 func (r *scadaYcRepository) FindByMridLists(c *gin.Context, list []string) ([]*tscadayc.TScadaYc, error) {
 	var results []*tscadayc.TScadaYc
-	if err := r.db.WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid IN ?", list).Find(&results).Error; err != nil {
+	if err := r.db.WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid IN (?)", list).Find(&results).Error; err != nil {
 		return nil, err
 	}
 	return results, nil

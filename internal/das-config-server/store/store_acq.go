@@ -22,6 +22,9 @@ type AcqFactory interface {
 	AcqCchRepository() AcqCchRepository
 	AcqRtuRepository() AcqRtuRepository
 	AcqSysTableRepository() AcqSysTableRepository
+	AcqTransmitRtuRepository() AcqTransmitRtuRepository
+	AcqTransmitCchRepository() AcqTransmitCchRepository
+	AcqTransmitProtocolRepository() AcqTransmitProtocolRepository
 }
 
 // Client 返回仓库层实例

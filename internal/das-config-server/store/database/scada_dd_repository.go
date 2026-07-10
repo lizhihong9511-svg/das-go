@@ -183,7 +183,7 @@ func (r *scadaDdRepository) FindByMrid(c *gin.Context, mrid string) (*scada_api.
 }
 func (r *scadaDdRepository) ListByIds(c *gin.Context, list []string) ([]*tscadadd.TScadaDd, error) {
 	var results []*tscadadd.TScadaDd
-	if err := r.db.WithContext(c).Model(&tscadadd.TScadaDd{}).Where("mrid IN ?", list).Find(&results).Error; err != nil {
+	if err := r.db.WithContext(c).Model(&tscadadd.TScadaDd{}).Where("mrid IN (?)", list).Find(&results).Error; err != nil {
 		return nil, err
 	}
 	return results, nil
