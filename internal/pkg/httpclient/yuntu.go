@@ -8,4 +8,5 @@ type YuntuHttpClient interface {
 	GenerateCim(reqBody *api.UsfConvertRequest) (*api.UsfConvertData, error)
 	DrawBatch(args []*api.DrawBatchReq) ([]*api.DrawBatchResp, error)
 	AutoDrawForActiveBalance(args *api.AutoDrawForActiveBalanceReq) (string, error)
+	UsfGraphCheck(fileContent string) ([]*api.UsfGraphCheckResult, error)
 }

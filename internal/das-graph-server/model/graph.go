@@ -17,6 +17,116 @@ type Graph struct {
 	AdjacencyList map[string]map[string]struct{}
 }
 
+// IsolatedIslandInfo 孤岛信息
+type IsolatedIslandInfo struct {
+	// 连通区域ID
+	RegionID int
+	// 该区域包含的所有节点ID
+	NodeIDs []string
+	// 是否存在电源点
+	HasPowerSource bool
+	// 电源点节点ID列表
+	PowerSourceIDs []string
+	// 是否为孤岛（无电源点的连通区域）
+	IsIsolated bool
+}
+
+// DetectIsolatedIslands 检测孤岛
+// 检测方式：通过BFS遍历所有连通区域，如果某个连通区域不存在电源点，则为孤岛
+// 返回值：
+//   - []IsolatedIslandInfo: 孤岛区域列表（不含电源点的连通区域）
+//   - error: 错误信息
+func (g *Graph) DetectIsolatedIslands() []IsolatedIslandInfo {
+	// 步骤1: 收集所有导电设备节点（通过ConductingEquipment标签判断）
+	conductingNodes := make(map[string]bool)
+	for id, node := range g.GraphNodes {
+		// 只有标记为ConductingEquipment的节点才是导电设备
+		if !node.HasLabel("ConductingEquipment") {
+			continue
+		}
+		conductingNodes[id] = true
+	}
+
+	// 步骤2: 收集所有电源点（BusbarSection类型且EquipmentContainer以PD_30000000_开头）
+	powerSourceSet := make(map[string]bool)
+	for id, node := range g.GraphNodes {
+		if node.IsPowerSource() {
+			powerSourceSet[id] = true
+		}
+	}
+
+	// 步骤3: BFS遍历所有连通区域，仅记录孤岛
+	visited := make(map[string]bool)
+	var isolatedIslands []IsolatedIslandInfo
+	regionID := 0
+
+	for startNodeID := range conductingNodes {
+		// 如果节点已遍历过，跳过
+		if visited[startNodeID] {
+			continue
+		}
+
+		// 开始新的连通区域BFS遍历
+		regionID++
+		region := IsolatedIslandInfo{
+			RegionID:       regionID,
+			NodeIDs:        make([]string, 0),
+			PowerSourceIDs: make([]string, 0),
+		}
+
+		// BFS队列
+		queue := []string{startNodeID}
+		visited[startNodeID] = true
+
+		for len(queue) > 0 {
+			// 出队
+			currentID := queue[0]
+			queue = queue[1:]
+
+			// 添加到当前区域
+			region.NodeIDs = append(region.NodeIDs, currentID)
+
+			// 检查当前节点是否为电源点
+			if powerSourceSet[currentID] {
+				region.HasPowerSource = true
+				region.PowerSourceIDs = append(region.PowerSourceIDs, currentID)
+			}
+
+			// 获取邻居节点
+			if neighbors, exists := g.AdjacencyList[currentID]; exists {
+				for neighborID := range neighbors {
+					// 只遍历导电设备节点
+					if !conductingNodes[neighborID] {
+						continue
+					}
+					// 如果邻居节点未访问过，加入队列
+					if !visited[neighborID] {
+						visited[neighborID] = true
+						queue = append(queue, neighborID)
+					}
+				}
+			}
+		}
+
+		// 判断是否为孤岛，只记录孤岛区域
+		if !region.HasPowerSource {
+			region.IsIsolated = true
+			isolatedIslands = append(isolatedIslands, region)
+		}
+	}
+
+	// 步骤4: 验证所有导电节点都被遍历到
+	visitedCount := 0
+	for _, region := range isolatedIslands {
+		visitedCount += len(region.NodeIDs)
+	}
+
+	log.Infof("孤岛检测完成: 发现孤岛数=%d, 总导电节点数=%d",
+		len(isolatedIslands), len(conductingNodes))
+
+	return isolatedIslands
+}
+
 // UpdateSwitchNodeYxData 更新开关节点遥信数据
 func (g *Graph) UpdateSwitchNodeYxData(data map[string]*DeviceYxData) {
 	for id, yxData := range data {

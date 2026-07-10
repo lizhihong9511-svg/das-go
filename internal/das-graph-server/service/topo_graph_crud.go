@@ -25,7 +25,7 @@ func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId 
 		return nil, err
 	}
 	if feeder == nil {
-		return &api.TopoGraphVOTree{}, err
+		return &api.TopoGraphVOTree{Mrid: "xxx"}, err
 	}
 	areaList, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().ListByFeederHasTransfer(feederId)
 	if err != nil {

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
@@ -24,6 +25,7 @@ type GraphModelService interface {
 	genModel(ctx context.Context, graphId string, cimFilePath string) error
 	cleanModel(ctx context.Context, graphId string) error
 	generateLedgerAndPoint(ctx context.Context, filePath string, graphId string, subregionId string) (*api.ImportEquipmentDto, error)
+	BuildGraphFromCIM(ctx context.Context, graphId string, cimContent []byte) (*model.Graph, error)
 }
 
 func newGraphModelService(graphdb *falkordb.FalkorDB) GraphModelService {
@@ -32,6 +34,138 @@ func newGraphModelService(graphdb *falkordb.FalkorDB) GraphModelService {
 
 type graphModelService struct {
 	graphdb *falkordb.FalkorDB
+}
+
+func (s *graphModelService) BuildGraphFromCIM(ctx context.Context, graphId string, cimContent []byte) (*model.Graph, error) {
+	_ = ctx
+
+	// 步骤1: 解析CIM内容，提取所有设备节点和关系
+	xmlNodes, err := parseCIMContent(graphId, cimContent)
+	if err != nil {
+		return nil, errors.Errorf("解析CIM内容失败: %v", err)
+	}
+
+	// 步骤2: 初始化图结构
+	graph := &model.Graph{
+		GraphID:       graphId,
+		GraphNodes:    make(map[string]*model.GraphNode),    // 节点映射: 节点ID -> 节点对象
+		AdjacencyList: make(map[string]map[string]struct{}), // 邻接表: 节点ID -> 邻居节点ID集合
+	}
+
+	// 步骤3: 获取区域信息（SubGeographicalRegion）
+	// 同一张图的所有设备通常属于同一个区域
+	regionId := ""
+	for _, node := range xmlNodes {
+		if node["type"] == "SubGeographicalRegion" {
+			regionId = node["id"]
+			break
+		}
+	}
+
+	// 步骤4: 创建设备节点（过滤掉Terminal端子节点）
+	// Terminal仅用于建立连接关系，不作为独立的设备节点
+	nodeIds := make(map[string]bool)
+	for id, node := range xmlNodes {
+		if node["type"] == "Terminal" {
+			continue
+		}
+		nodeIds[id] = true
+	}
+
+	// 步骤5: 为每个设备创建GraphNode对象
+	for id := range nodeIds {
+		node := xmlNodes[id]
+		if node == nil {
+			log.Warnf("%s-%s节点不存在:", graphId, id)
+			continue
+		}
+
+		// 构建节点属性（过滤忽略的属性并去除空白字符）
+		prop := make(map[string]string)
+		for key, value := range node {
+			if _, shouldIgnore := IgnoreProperties[key]; shouldIgnore {
+				continue
+			}
+			cleanedValue := strings.ReplaceAll(value, " ", "")
+			prop[key] = cleanedValue
+		}
+
+		// 添加区域信息到节点属性
+		if regionId != "" {
+			prop["region"] = regionId
+		}
+
+		// 获取多级标签（如 "Equipment:Switch"）
+		label := getMultiLabel(node["type"])
+		labels := make(map[string]bool)
+		for _, l := range strings.Split(label, ":") {
+			labels[l] = true
+		}
+
+		// 创建图节点并设置属性和标签
+		gNode := model.NewGraphNode(id, node["name"], node["type"])
+		gNode.Properties = prop
+		gNode.Labels = labels
+
+		graph.GraphNodes[id] = gNode
+	}
+
+	// 步骤6: 构建连接关系（通过Terminal建立设备间的连接）
+	// Terminal的作用：将共享同一个ConnectivityNode的ConductingEquipment连接起来
+	// 例如：Terminal1(CN_A -> Equip1), Terminal2(CN_A -> Equip2) => Equip1 <-> Equip2
+	connectivityNodeMap := make(map[string][]string)
+	for _, node := range xmlNodes {
+		if node["type"] != "Terminal" {
+			continue
+		}
+
+		connectivityNode := node["ConnectivityNode"]
+		conductingEquipment := node["ConductingEquipment"]
+
+		// 跳过无效的Terminal
+		if connectivityNode == "" || conductingEquipment == "" {
+			continue
+		}
+
+		// 确保导电设备存在于图中
+		if _, exists := graph.GraphNodes[conductingEquipment]; !exists {
+			continue
+		}
+
+		// 按ConnectivityNode分组，找到所有连接到同一个连接点的设备
+		connectivityNodeMap[connectivityNode] = append(connectivityNodeMap[connectivityNode], conductingEquipment)
+	}
+
+	// 为每个ConnectivityNode下的所有ConductingEquipment建立双向连接
+	for _, equipments := range connectivityNodeMap {
+		if len(equipments) < 2 {
+			continue
+		}
+
+		// 两两建立连接（完全图）
+		for i := 0; i < len(equipments); i++ {
+			for j := i + 1; j < len(equipments); j++ {
+				fromId := equipments[i]
+				toId := equipments[j]
+
+				// 建立双向连接: A -> B 和 B -> A
+				if graph.AdjacencyList[fromId] == nil {
+					graph.AdjacencyList[fromId] = make(map[string]struct{})
+				}
+				graph.AdjacencyList[fromId][toId] = struct{}{}
+
+				if graph.AdjacencyList[toId] == nil {
+					graph.AdjacencyList[toId] = make(map[string]struct{})
+				}
+				graph.AdjacencyList[toId][fromId] = struct{}{}
+			}
+		}
+	}
+
+	log.Infof("图构建完成: graphId=%s, 节点数=%d, 连接关系数=%d",
+		graphId, len(graph.GraphNodes), len(graph.AdjacencyList))
+
+	return graph, nil
 }
 
 // GenModel 生成模型
@@ -278,14 +412,16 @@ func parseCimFile(fileName string, filePath string) (map[string]map[string]strin
 		_ = file.Close()
 	}(file)
 
-	// 创建文档对象
-	doc := etree.NewDocument()
 	// 从输入流读取 XML
 	data, err := io.ReadAll(file)
 	if err != nil {
 		return nil, errors.Errorf("读取输入流失败: %v", err)
 	}
-
+	return parseCIMContent(fileName, data)
+}
+func parseCIMContent(fileName string, data []byte) (map[string]map[string]string, error) {
+	// 创建文档对象
+	doc := etree.NewDocument()
 	// 解析 XML
 	if err := doc.ReadFromBytes(data); err != nil {
 		return nil, errors.Errorf("解析XML失败: %v", err)
@@ -452,6 +588,7 @@ func generateUpdateNodeCqlStatementList(
 ) []string {
 	nodeGroupMap := make(map[string][]map[string]string)
 	nodeCount := 0
+
 	// 不支持动态label,因此需要将节点根据标签进行分组，依次修改
 	// 过滤掉 Terminal 类型的节点，并处理属性
 	for _, m := range nodeMap {
@@ -474,6 +611,10 @@ func generateUpdateNodeCqlStatementList(
 		nodeGroupMap[labelKey] = append(nodeGroupMap[labelKey], obj)
 	}
 	var nodeStatementList []string
+	// 先生成文件节点
+	fileNodeStatement := "MERGE(f:FILE {id: '" + fileName + "'})\n" +
+		" SET f.updateTime='" + time.Now().Format("2006-01-02 15:04:05") + "'"
+	nodeStatementList = append(nodeStatementList, fileNodeStatement)
 	const BatchSize = 2000
 	for labelKey, groupNodes := range nodeGroupMap {
 		// 同一个分组下的节点属性含有的key不一定都一样，这里需要先记录起来，然后需要给节点补上
@@ -567,10 +708,7 @@ func generateUpdateNodeCqlStatementList(
 			nodeStatementList = append(nodeStatementList, templ2)
 		}
 	}
-	// 生成文件节点
-	fileNodeStatement := "MERGE(f:FILE {id: '" + fileName + "'})\n" +
-		" SET f.updateTime='" + time.Now().Format("2006-01-02 15:04:05") + "'"
-	nodeStatementList = append(nodeStatementList, fileNodeStatement)
+
 	log.Infof("文件: %s,待更新的节点数量为: [%d]", fileName, nodeCount+1)
 	return nodeStatementList
 }

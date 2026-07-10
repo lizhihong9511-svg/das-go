@@ -16,7 +16,19 @@
 - [protection_type_enum.go](file://internal/das-fault-server/enums/protection_type_enum.go)
 - [fault_constant.go](file://internal/das-fault-server/constant/fault_constant.go)
 - [fault_info.go](file://internal/das-fault-server/api/fault_info.go)
+- [nats_client.go](file://internal/pkg/message/nats_client.go)
+- [natsconsumer.go](file://internal/das-fault-server/natsconsumer/natsconsumer.go)
+- [yx_change_consumer.go](file://internal/das-fault-server/natsconsumer/yx_change_consumer.go)
+- [save_yx_change_consumer.go](file://internal/das-fault-server/natsconsumer/save_yx_change_consumer.go)
+- [nats_options.go](file://internal/pkg/options/nats_options.go)
 </cite>
+
+## 更新摘要
+**变更内容**   
+- 重构NATS初始化架构，采用集中式消息包管理模式
+- 简化initNATS()函数实现，移除直接客户端管理逻辑
+- 引入共享消费者注册模式，统一消费者生命周期管理
+- 新增NATS消费者注册中心，支持多主题订阅和队列组负载均衡
 
 ## 目录
 1. [简介](#简介)
@@ -31,13 +43,15 @@
 10. [附录：状态机与流程图](#附录状态机与流程图)
 
 ## 简介
-本文件面向配电网自动化系统中的“故障处理服务（das-fault-server）”，系统性阐述其在故障检测、定位、隔离与恢复中的关键作用。重点覆盖：
+本文件面向配电网自动化系统中的"故障处理服务（das-fault-server）"，系统性阐述其在故障检测、定位、隔离与恢复中的关键作用。重点覆盖：
 - 基于遥信信号变化的故障识别逻辑
 - 单侧电源与双侧电源网络的故障区段判断策略
 - 自动恢复流程：负荷转供策略、开关操作序列生成与执行监控
 - 保护动作分析：不同保护类型的动作逻辑与配合关系
 - 完整的故障处理流程图与状态机定义
 - 实际案例与分析评估方法
+
+**更新** 本次更新重点介绍了NATS消息系统的重构优化，包括集中式客户端管理和共享消费者注册模式的实现。
 
 ## 项目结构
 服务采用分层架构，入口程序负责应用初始化、中间件注册、HTTP路由装配以及外部消息总线（MQTT/NATS）订阅；业务层由多个服务组成，分别承担故障记录、区间判断、负荷转供、拓扑搜索等职责；数据访问通过Redis缓存与外部图拓扑服务、设备与遥控服务交互。
@@ -47,6 +61,12 @@ graph TB
 subgraph "进程入口"
 M["main.go"] --> A["app.go<br/>应用启动/配置/中间件"]
 A --> R["router.go<br/>Gin路由/中间件/Swagger"]
+end
+subgraph "消息系统重构"
+NATS["集中式NATS客户端<br/>nats_client.go"]
+REG["消费者注册中心<br/>natsconsumer.go"]
+SUB1["遥信变化处理器<br/>yx_change_consumer.go"]
+SUB2["数据保存处理器<br/>save_yx_change_consumer.go"]
 end
 subgraph "控制器层"
 C1["fault_controller.go"]
@@ -64,7 +84,7 @@ DB["Redis(DB0/DB1)"]
 TOP["拓扑服务(图计算)"]
 YFK["设备/遥信/遥控服务"]
 MQTT["MQTT"]
-NATS["NATS"]
+NATSSRV["NATS服务器"]
 end
 C1 --> S1
 S1 --> S2
@@ -83,30 +103,34 @@ S2 --> YFK
 S3 --> YFK
 A --> MQTT
 A --> NATS
+NATS --> REG
+REG --> SUB1
+REG --> SUB2
+SUB1 --> NATSSRV
+SUB2 --> NATSSRV
 ```
 
-图示来源
-- [main.go:1-18](file://cmd/das-fault-server/main.go#L1-L18)
-- [app.go:27-93](file://internal/das-fault-server/app.go#L27-L93)
-- [router.go:22-53](file://internal/das-fault-server/router.go#L22-L53)
-- [fault_controller.go:27-38](file://internal/das-fault-server/controller/fault_controller.go#L27-L38)
-- [fault_recovery_process.go:75-118](file://internal/das-fault-server/service/fault_recovery_process.go#L75-L118)
-- [fault_section_judge_service.go:79-149](file://internal/das-fault-server/service/fault_section_judge_service.go#L79-L149)
-- [fa_load_transfer_server.go:117-153](file://internal/das-fault-server/service/fa_load_transfer_server.go#L117-L153)
-- [topo_transfer_block_and_route.go:114-143](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L114-L143)
-- [fa_basic_function.go:89-107](file://internal/das-fault-server/service/fa_basic_function.go#L89-L107)
-- [fault_process_service.go:27-36](file://internal/das-fault-server/service/fault_process_service.go#L27-L36)
+**图示来源**
+- [app.go:121-127](file://internal/das-fault-server/app.go#L121-L127)
+- [nats_client.go:35-61](file://internal/pkg/message/nats_client.go#L35-L61)
+- [natsconsumer.go:15-37](file://internal/das-fault-server/natsconsumer/natsconsumer.go#L15-L37)
+- [yx_change_consumer.go:23-28](file://internal/das-fault-server/natsconsumer/yx_change_consumer.go#L23-L28)
+- [save_yx_change_consumer.go:38-50](file://internal/das-fault-server/natsconsumer/save_yx_change_consumer.go#L38-L50)
 
 章节来源
 - [main.go:1-18](file://cmd/das-fault-server/main.go#L1-L18)
 - [app.go:27-93](file://internal/das-fault-server/app.go#L27-L93)
 - [router.go:22-53](file://internal/das-fault-server/router.go#L22-L53)
-- [das-fault-server.yaml:1-136](file://configs/das-fault-server.yaml#L1-L136)
+- [das-fault-server.yaml:1-138](file://configs/das-fault-server.yaml#L1-L138)
 
 ## 核心组件
 - 应用启动与中间件
   - 初始化日志、多数据源、Redis、SkyWalking链路追踪、MQTT/NATS客户端并注册订阅者
   - 安装Gin中间件（链路追踪、TokenID设置）、Swagger文档、全局404处理
+- **重构的NATS消息系统**
+  - 集中式NATS客户端管理，提供统一的连接池和生命周期控制
+  - 消费者注册中心，支持动态注册和管理多个消息处理器
+  - 共享消费者模式，避免重复连接和资源浪费
 - 控制器
   - 提供下发遥控命令的REST接口，用于人工干预或流程驱动
 - 故障自愈编排服务
@@ -120,10 +144,15 @@ A --> NATS
 - 基础功能工具
   - 读写Redis中的故障记录、节点拓扑、父子关系、遥信映射、保护测点MRID选择、区域着色、遥控命令封装等
 - 故障过程服务
-  - 将“故障发生”和“判断依据”等关键信息持久化到Redis队列/键值中，便于追溯与展示
+  - 将"故障发生"和"判断依据"等关键信息持久化到Redis队列/键值中，便于追溯与展示
+
+**更新** 新增了重构的NATS消息系统组件，实现了集中式管理和共享消费者模式。
 
 章节来源
 - [app.go:27-93](file://internal/das-fault-server/app.go#L27-L93)
+- [app.go:121-127](file://internal/das-fault-server/app.go#L121-L127)
+- [nats_client.go:35-61](file://internal/pkg/message/nats_client.go#L35-L61)
+- [natsconsumer.go:15-37](file://internal/das-fault-server/natsconsumer/natsconsumer.go#L15-L37)
 - [router.go:22-53](file://internal/das-fault-server/router.go#L22-L53)
 - [fault_controller.go:27-65](file://internal/das-fault-server/controller/fault_controller.go#L27-L65)
 - [fault_recovery_process.go:75-118](file://internal/das-fault-server/service/fault_recovery_process.go#L75-L118)
@@ -140,11 +169,18 @@ A --> NATS
 - Redis：存储故障记录、拓扑快照、区域着色、延时重试等
 - MQTT/NATS：接收遥信变化、发布结果通知
 
+**更新** NATS消息系统采用新的集中式架构，通过消费者注册中心统一管理所有消息处理器。
+
 ```mermaid
 sequenceDiagram
 participant SC as "SCADA/采集"
-participant MQ as "MQTT/NATS"
+participant NATSSRV as "NATS服务器"
 participant App as "应用(app.go)"
+participant NATSClient as "集中式NATS客户端"
+participant Registry as "消费者注册中心"
+participant Handler1 as "遥信变化处理器"
+participant Handler2 as "数据保存处理器"
+participant MQ as "MQTT"
 participant Ctrl as "控制器(fault_controller.go)"
 participant Rec as "自愈编排(fault_recovery_process.go)"
 participant Sec as "区间判断(fault_section_judge_service.go)"
@@ -152,9 +188,14 @@ participant Ld as "负荷转供(fa_load_transfer_server.go)"
 participant Topo as "拓扑服务"
 participant Yfk as "设备/遥信/遥控"
 participant Rdb as "Redis"
-SC->>MQ : 遥信变化/告警
-MQ-->>App : 订阅消息
-App->>Rec : 触发自愈流程(FaultInfoDTO)
+SC->>NATSSRV : 遥信变化/告警
+NATSSRV-->>App : 消息分发
+App->>NATSClient : 初始化集中式客户端
+NATSClient->>Registry : 创建注册中心
+Registry->>Handler1 : 注册遥信变化处理器
+Registry->>Handler2 : 注册数据保存处理器
+Handler1->>Rec : 触发自愈流程(FaultInfoDTO)
+Handler2->>Rdb : 保存遥信数据
 Rec->>Rdb : 写入故障发生数据
 Rec->>Sec : CurFaultSectionJudge(faultId)
 Sec->>Topo : 查询馈线拓扑/母线分段
@@ -175,8 +216,12 @@ end
 end
 ```
 
-图示来源
-- [app.go:95-145](file://internal/das-fault-server/app.go#L95-L145)
+**图示来源**
+- [app.go:121-127](file://internal/das-fault-server/app.go#L121-L127)
+- [nats_client.go:35-61](file://internal/pkg/message/nats_client.go#L35-L61)
+- [natsconsumer.go:15-37](file://internal/das-fault-server/natsconsumer/natsconsumer.go#L15-L37)
+- [yx_change_consumer.go:23-28](file://internal/das-fault-server/natsconsumer/yx_change_consumer.go#L23-L28)
+- [save_yx_change_consumer.go:38-50](file://internal/das-fault-server/natsconsumer/save_yx_change_consumer.go#L38-L50)
 - [fault_recovery_process.go:75-118](file://internal/das-fault-server/service/fault_recovery_process.go#L75-L118)
 - [fault_section_judge_service.go:79-149](file://internal/das-fault-server/service/fault_section_judge_service.go#L79-L149)
 - [fa_load_transfer_server.go:117-153](file://internal/das-fault-server/service/fa_load_transfer_server.go#L117-L153)
@@ -184,10 +229,121 @@ end
 
 ## 详细组件分析
 
+### 重构的NATS消息系统
+
+#### 集中式NATS客户端管理
+**更新** 新架构采用集中式NATS客户端管理，提供统一的连接池和生命周期控制。
+
+- **核心特性**
+  - 单例模式确保全局唯一客户端实例
+  - 自动重连机制和连接健康检查
+  - JetStream支持和普通模式兼容
+  - 线程安全的连接管理和资源清理
+
+- **主要功能**
+  - `InitAndRegisterNATSConsumer()`: 初始化并注册消费者
+  - `GetNATSClient()`: 获取全局客户端实例
+  - `HealthCheck()`: 连接健康检查
+  - `Publish()/Subscribe()`: 消息发布和订阅接口
+
+```mermaid
+classDiagram
+class NATSClient {
++conn *nats.Conn
++js nats.JetStreamContext
++opts *NATSOptions
++mu sync.RWMutex
++closed bool
++InitAndRegisterNATSConsumer(registerFunc) *NATSConsumerRegistry
++GetNATSClient() *NATSClient
++HealthCheck(ctx) error
++Publish(ctx, subject, data) error
++Close() error
+}
+class NATSConsumerRegistry {
++client *NATSClient
++configs []ConsumerConfig
++mu sync.RWMutex
++started bool
++Register(config) error
++Start(ctx) error
+}
+class ConsumerConfig {
++Subject string
++QueueGroup string
++Handler nats.MsgHandler
++UseJetStream bool
++ManualAck bool
+}
+NATSClient --> NATSConsumerRegistry : 创建
+NATSConsumerRegistry --> ConsumerConfig : 管理
+```
+
+**图示来源**
+- [nats_client.go:20-27](file://internal/pkg/message/nats_client.go#L20-L27)
+- [nats_client.go:318-324](file://internal/pkg/message/nats_client.go#L318-L324)
+- [nats_client.go:309-316](file://internal/pkg/message/nats_client.go#L309-L316)
+
+#### 共享消费者注册模式
+**更新** 引入统一的消费者注册中心，支持动态注册和管理多个消息处理器。
+
+- **注册流程**
+  - 服务启动时调用`RegisterConsumers()`函数
+  - 通过`registry.Register()`注册各个消费者处理器
+  - 注册中心统一启动所有已注册的消费者
+  - 支持队列组负载均衡和JetStream持久化
+
+- **支持的消费者类型**
+  - 遥信变化处理器：处理断路器跳闸事件
+  - 数据保存处理器：持久化遥信数据和前端通知
+
+```mermaid
+flowchart TD
+A["服务启动"] --> B["调用initNATS()"]
+B --> C["message.InitAndRegisterNATSConsumer()"]
+C --> D["初始化NATS客户端"]
+D --> E["创建消费者注册中心"]
+E --> F["调用RegisterConsumers()"]
+F --> G["注册遥信变化处理器"]
+F --> H["注册数据保存处理器"]
+G --> I["registry.Register()"]
+H --> I
+I --> J["registry.Start()"]
+J --> K["启动所有消费者"]
+K --> L["消费者就绪"]
+```
+
+**图示来源**
+- [app.go:121-127](file://internal/das-fault-server/app.go#L121-L127)
+- [nats_client.go:35-61](file://internal/pkg/message/nats_client.go#L35-L61)
+- [natsconsumer.go:15-37](file://internal/das-fault-server/natsconsumer/natsconsumer.go#L15-L37)
+
+#### 简化的initNATS()函数
+**更新** initNATS()函数被大幅简化，移除了直接的客户端管理逻辑。
+
+- **重构前**：需要手动管理NATS连接、消费者注册、错误处理等复杂逻辑
+- **重构后**：仅需一行代码调用集中式初始化函数
+
+```go
+// 重构后的简化实现
+func initNATS() error {
+    _, err := message.InitAndRegisterNATSConsumer(natsconsumer.RegisterConsumers)
+    if err != nil {
+        return fmt.Errorf("初始化NATS消费者失败: %w", err)
+    }
+    return nil
+}
+```
+
+**章节来源**
+- [app.go:121-127](file://internal/das-fault-server/app.go#L121-L127)
+- [nats_client.go:35-61](file://internal/pkg/message/nats_client.go#L35-L61)
+- [natsconsumer.go:15-37](file://internal/das-fault-server/natsconsumer/natsconsumer.go#L15-L37)
+
 ### 故障自愈编排服务（FaultRecoveryProcessService）
 - 职责
   - 校验输入参数，加载线路FA阶段配置
-  - 写入“故障发生时刻”数据，推送告警
+  - 写入"故障发生时刻"数据，推送告警
   - 调用区间判断服务，根据是否瞬时故障分流
   - 按FA阶段（仅定位/仅隔离/自动隔离+恢复）生成并可选执行方案
 - 关键流程
@@ -212,7 +368,7 @@ GenPlan2 --> End3(["结束"])
 GenPlan3 --> End4(["结束"])
 ```
 
-图示来源
+**图示来源**
 - [fault_recovery_process.go:75-118](file://internal/das-fault-server/service/fault_recovery_process.go#L75-L118)
 - [fault_recovery_process.go:119-179](file://internal/das-fault-server/service/fault_recovery_process.go#L119-L179)
 - [fault_recovery_process.go:181-318](file://internal/das-fault-server/service/fault_recovery_process.go#L181-L318)
@@ -232,11 +388,11 @@ GenPlan3 --> End4(["结束"])
   - 收集所有开关及其保护遥信映射，确定最优先保护类型
   - 递归遍历跳闸开关下游分支，匹配保护类型一致性
   - 对边界设备检查终端在线、退投运状态、保护测点配置
-  - 使用“事故总”与具体保护类型的优先级规则进行匹配
+  - 使用"事故总"与具体保护类型的优先级规则进行匹配
 - 保护类型与匹配逻辑
   - 支持：事故总、过流、速断、零序、接地
-  - 当跳闸端为“事故总”时，需与末端设备的过流/速断/零序/接地等具体类型一致
-  - 当跳闸端为具体类型时，要求末端设备具备对应类型且非“事故总”
+  - 当跳闸端为"事故总"时，需与末端设备的过流/速断/零序/接地等具体类型一致
+  - 当跳闸端为具体类型时，要求末端设备具备对应类型且非"事故总"
 
 ```mermaid
 classDiagram
@@ -258,7 +414,7 @@ class FaBasicFunction {
 FaultSectionJudgeService --> FaBasicFunction : "使用"
 ```
 
-图示来源
+**图示来源**
 - [fault_section_judge_service.go:27-77](file://internal/das-fault-server/service/fault_section_judge_service.go#L27-L77)
 - [fault_section_judge_service.go:79-149](file://internal/das-fault-server/service/fault_section_judge_service.go#L79-L149)
 - [fault_section_judge_service.go:496-540](file://internal/das-fault-server/service/fault_section_judge_service.go#L496-L540)
@@ -289,7 +445,7 @@ FaultSectionJudgeService --> FaBasicFunction : "使用"
   - 支持手动/自动执行，失败设备延迟重试
 - 关键步骤
   - 查询出线开关与馈线拓扑（单馈线与全量拓扑）
-  - 构建“不可转供设备集合”（故障区段+已搜索设备）
+  - 构建"不可转供设备集合"（故障区段+已搜索设备）
   - 筛选停电设备中的LS/BS开关作为候选转供设备
   - 对每个候选设备执行拓扑搜索，得到转供块与路径
   - 计算块负荷与路径备用容量，组装RouteAndBlock
@@ -315,7 +471,7 @@ M --> O["结束"]
 N --> O
 ```
 
-图示来源
+**图示来源**
 - [fa_load_transfer_server.go:117-153](file://internal/das-fault-server/service/fa_load_transfer_server.go#L117-L153)
 - [fa_load_transfer_server.go:177-228](file://internal/das-fault-server/service/fa_load_transfer_server.go#L177-L228)
 - [fa_load_transfer_server.go:256-274](file://internal/das-fault-server/service/fa_load_transfer_server.go#L256-L274)
@@ -357,15 +513,15 @@ BFS --> R
 R --> E2["结束"]
 ```
 
-图示来源
+**图示来源**
 - [topo_transfer_block_and_route.go:114-143](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L114-L143)
 - [topo_transfer_block_and_route.go:145-187](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L145-L187)
-- [topo_transfer_block_and_route.go:189-200](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L189-L200)
+- [topo_transfer_block_and_route.go:189-200](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L189-200)
 
 章节来源
 - [topo_transfer_block_and_route.go:114-143](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L114-L143)
 - [topo_transfer_block_and_route.go:145-187](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L145-L187)
-- [topo_transfer_block_and_route.go:189-200](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L189-L200)
+- [topo_transfer_block_and_route.go:189-200](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L189-200)
 
 ### 基础功能工具（FaBasicFunction）
 - 职责
@@ -375,7 +531,7 @@ R --> E2["结束"]
   - 发送遥控命令（选择/执行/直接控制）
 - 关键点
   - 保护类型常量：事故总、过流、速断、零序、接地
-  - 保护测点MRID选择：优先排除“事故总”，取最小类型对应的测点
+  - 保护测点MRID选择：优先排除"事故总"，取最小类型对应的测点
   - 遥控命令封装：通过设备Mrid与遥控点信息下发
 
 ```mermaid
@@ -394,7 +550,7 @@ class FaBasicFunction {
 }
 ```
 
-图示来源
+**图示来源**
 - [fa_basic_function.go:109-128](file://internal/das-fault-server/service/fa_basic_function.go#L109-L128)
 - [fa_basic_function.go:158-181](file://internal/das-fault-server/service/fa_basic_function.go#L158-L181)
 - [fa_basic_function.go:183-203](file://internal/das-fault-server/service/fa_basic_function.go#L183-L203)
@@ -414,7 +570,7 @@ class FaBasicFunction {
 
 ### 故障过程服务（FaultProcessService）
 - 职责
-  - 将“故障发生时刻”与“判断依据”写入Redis，供前端展示与审计
+  - 将"故障发生时刻"与"判断依据"写入Redis，供前端展示与审计
 - 关键点
   - 使用列表键聚合判定数据，便于批量消费
   - 超时控制与错误码包装
@@ -447,11 +603,14 @@ class FaBasicFunction {
   - 自愈编排服务组合区间判断与负荷转供服务，形成主流程
   - 区间判断与负荷转供均依赖基础功能工具进行Redis读写与外部服务调用
   - 拓扑搜索工具被负荷转供服务复用，实现通用搜索能力
+  - **重构的NATS系统**：应用层通过集中式客户端与消费者注册中心交互，解耦了具体的消息处理逻辑
 - 外部依赖
   - 拓扑服务：提供馈线拓扑、母线分段路径、出线开关等
   - 设备/遥信/遥控服务：提供设备属性、实时遥信、遥控下发
   - Redis：存储故障记录、拓扑快照、区域着色、延时重试等
   - MQTT/NATS：接收遥信变化、发布结果通知
+
+**更新** NATS依赖关系重构，采用集中式客户端管理和共享消费者模式。
 
 ```mermaid
 graph LR
@@ -467,14 +626,25 @@ Ld --> TopoSvc
 Basic --> Yfk["设备/遥信/遥控服务"]
 Sec --> Yfk
 Ld --> Yfk
+App["app.go"] --> NATSClient["集中式NATS客户端"]
+NATSClient --> Registry["消费者注册中心"]
+Registry --> YXHandler["遥信变化处理器"]
+Registry --> SaveHandler["数据保存处理器"]
+YXHandler --> Rec
+SaveHandler --> Basic
 ```
 
-图示来源
+**图示来源**
 - [fault_recovery_process.go:75-118](file://internal/das-fault-server/service/fault_recovery_process.go#L75-L118)
 - [fault_section_judge_service.go:79-149](file://internal/das-fault-server/service/fault_section_judge_service.go#L79-L149)
 - [fa_load_transfer_server.go:117-153](file://internal/das-fault-server/service/fa_load_transfer_server.go#L117-L153)
 - [fa_basic_function.go:89-107](file://internal/das-fault-server/service/fa_basic_function.go#L89-L107)
 - [topo_transfer_block_and_route.go:114-143](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L114-L143)
+- [app.go:121-127](file://internal/das-fault-server/app.go#L121-L127)
+- [nats_client.go:35-61](file://internal/pkg/message/nats_client.go#L35-L61)
+- [natsconsumer.go:15-37](file://internal/das-fault-server/natsconsumer/natsconsumer.go#L15-L37)
+- [yx_change_consumer.go:23-28](file://internal/das-fault-server/natsconsumer/yx_change_consumer.go#L23-L28)
+- [save_yx_change_consumer.go:38-50](file://internal/das-fault-server/natsconsumer/save_yx_change_consumer.go#L38-L50)
 
 章节来源
 - [fault_recovery_process.go:75-118](file://internal/das-fault-server/service/fault_recovery_process.go#L75-L118)
@@ -482,6 +652,9 @@ Ld --> Yfk
 - [fa_load_transfer_server.go:117-153](file://internal/das-fault-server/service/fa_load_transfer_server.go#L117-L153)
 - [fa_basic_function.go:89-107](file://internal/das-fault-server/service/fa_basic_function.go#L89-L107)
 - [topo_transfer_block_and_route.go:114-143](file://internal/das-fault-server/service/topo_transfer_block_and_route.go#L114-L143)
+- [app.go:121-127](file://internal/das-fault-server/app.go#L121-L127)
+- [nats_client.go:35-61](file://internal/pkg/message/nats_client.go#L35-L61)
+- [natsconsumer.go:15-37](file://internal/das-fault-server/natsconsumer/natsconsumer.go#L15-L37)
 
 ## 性能与可靠性考虑
 - 拓扑查询优化
@@ -489,7 +662,7 @@ Ld --> Yfk
 - 搜索策略选择
   - 默认BFS，适合快速发现最短路径；DFS可用于深度探索特定分支
 - 设备过滤
-  - 提前构建“不可转供设备集合”，避免重复计算与无效搜索
+  - 提前构建"不可转供设备集合"，避免重复计算与无效搜索
 - 负载计算
   - 从Redis获取最新负荷统计，避免频繁IO；异常捕获兜底为零
 - 延时重试
@@ -498,6 +671,13 @@ Ld --> Yfk
   - 使用Redis Hash/Set/List等原子操作，降低竞争风险
 - 可观测性
   - SkyWalking链路追踪、结构化日志、指标暴露
+- **重构的NATS系统优势**
+  - 连接池复用：避免重复创建NATS连接，提升性能
+  - 资源管理：统一的连接生命周期管理，防止资源泄漏
+  - 负载均衡：通过队列组实现消费者间的消息负载均衡
+  - 容错性：自动重连机制和连接健康检查，提升系统稳定性
+
+**更新** 新增了重构NATS系统的性能和可靠性优势说明。
 
 [本节为通用指导，不直接分析具体文件]
 
@@ -508,22 +688,32 @@ Ld --> Yfk
   - 保护测点缺失：确认设备配置了相应保护遥信点号
   - 设备退运：检查设备调试状态与运行状态
   - 遥控失败：记录失败设备集合，后续流程跳过或重试
+  - **NATS连接问题**：检查NATS服务器配置、网络连接、认证信息
+  - **消费者注册失败**：验证消费者处理器是否正确注册，主题名称是否匹配
+  - **消息处理异常**：查看消费者日志，确认消息格式和处理逻辑
 - 定位手段
   - 查看Redis中的故障记录、区域着色、判断依据
   - 检查MQTT/NATS消息是否到达与处理
   - 查看链路追踪与日志，定位外部服务调用失败
+  - **NATS系统诊断**：使用`HealthCheck()`方法检查连接状态，查看连接统计信息
+
+**更新** 新增了NATS相关的故障排查指南。
 
 章节来源
 - [fault_section_judge_service.go:587-650](file://internal/das-fault-server/service/fault_section_judge_service.go#L587-L650)
 - [fa_load_transfer_server.go:541-621](file://internal/das-fault-server/service/fa_load_transfer_server.go#L541-L621)
 - [fa_basic_function.go:228-274](file://internal/das-fault-server/service/fa_basic_function.go#L228-L274)
+- [nats_client.go:201-218](file://internal/pkg/message/nats_client.go#L201-L218)
 
 ## 结论
-故障处理服务通过“自愈编排—区间判断—负荷转供—拓扑搜索—基础工具”的分层设计，实现了从遥信变化到自动隔离与恢复的闭环。其核心在于：
+故障处理服务通过"自愈编排—区间判断—负荷转供—拓扑搜索—基础工具"的分层设计，实现了从遥信变化到自动隔离与恢复的闭环。其核心在于：
 - 基于保护类型匹配的精准区段定位
 - 灵活的拓扑搜索与路径选择
 - 完善的方案生成与执行机制（支持手动/自动）
 - 健壮的异常处理与可观测性
+- **重构的NATS消息系统**：采用集中式客户端管理和共享消费者注册模式，提升了系统的可维护性和扩展性
+
+**更新** 强调了重构NATS系统带来的架构改进和性能提升。
 
 [本节为总结，不直接分析具体文件]
 
@@ -564,7 +754,28 @@ K --> M["结束"]
 L --> M
 ```
 
-图示来源
+**图示来源**
 - [fault_recovery_process.go:75-118](file://internal/das-fault-server/service/fault_recovery_process.go#L75-L118)
 - [fault_section_judge_service.go:79-149](file://internal/das-fault-server/service/fault_section_judge_service.go#L79-L149)
 - [fa_load_transfer_server.go:117-153](file://internal/das-fault-server/service/fa_load_transfer_server.go#L117-L153)
+
+### NATS消息处理流程图
+**更新** 新增重构后的NATS消息处理流程图。
+
+```mermaid
+flowchart TD
+A["NATS服务器"] --> B["集中式NATS客户端"]
+B --> C["消费者注册中心"]
+C --> D["遥信变化处理器"]
+C --> E["数据保存处理器"]
+D --> F["故障自愈流程"]
+E --> G["Redis数据存储"]
+F --> H["故障处理结果"]
+G --> I["前端通知"]
+```
+
+**图示来源**
+- [nats_client.go:35-61](file://internal/pkg/message/nats_client.go#L35-L61)
+- [natsconsumer.go:15-37](file://internal/das-fault-server/natsconsumer/natsconsumer.go#L15-L37)
+- [yx_change_consumer.go:23-28](file://internal/das-fault-server/natsconsumer/yx_change_consumer.go#L23-L28)
+- [save_yx_change_consumer.go:38-50](file://internal/das-fault-server/natsconsumer/save_yx_change_consumer.go#L38-L50)

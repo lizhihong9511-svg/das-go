@@ -470,3 +470,7 @@ type AutoDrawForActiveBalanceReq struct {
 	BusinessType string                          `json:"businessType"`
 	Json         *das_config_api.ActiveBalanceVO `json:"json"`
 }
+type UsfGraphCheckResult struct {
+	Label    string                 `json:"label"`
+	Children []*UsfGraphCheckResult `json:"children,omitempty"`
+}

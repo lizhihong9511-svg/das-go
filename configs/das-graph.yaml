@@ -100,7 +100,7 @@ client:
       base-path: ${DAS_GRAPH_SERVER:http://192.168.59.164:41123}
   yuntu-server:
     http:
-      base-path: ${YUNTU_SERVER:http://192.168.52.182:30110}
+      base-path: ${YUNTU_SERVER:http://192.168.59.164:30110}
 
 file-sync:
   local-directory: D://data/graph

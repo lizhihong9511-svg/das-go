@@ -3,11 +3,11 @@ schema_version: 1
 locale: zh-CN
 branch: migrate_sqlite
 nodes_managed: true
-exported_at: "2026-07-09T09:50:52Z"
+exported_at: "2026-07-10T00:43:13Z"
 modules:
     "":
-        dir_name: Go项目基础设施
-        title: Go项目基础设施
+        dir_name: Go微服务基础设施
+        title: Go微服务基础设施
         scope:
             - .gitignore
             - REPOWIKI.md

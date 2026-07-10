@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
+	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopofile"
 	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopograph"
 	"git.utapp.cn/das-go/internal/das-graph-server/store"
@@ -27,6 +28,7 @@ import (
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -156,6 +158,47 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 	if err != nil {
 		return errors.Wrapf(err, "调用usf转换接口出错")
 	}
+	// 如果选择生成cim文件，则需要对usf文件做校验，避免影响后续的拓扑模型分析
+	if req.IsGetCim {
+		var cimFile *multipart.FileHeader
+		for _, file := range files {
+			if strings.HasSuffix(file.Filename, ".xml") {
+				cimFile = file
+				break
+			}
+		}
+		if cimFile != nil {
+			// 打开文件
+			src, err := cimFile.Open()
+			if err != nil {
+				return err
+			}
+			defer src.Close()
+
+			// 读取文件内容
+			data, err := io.ReadAll(src)
+			graph, err := s.graphModelSrv.BuildGraphFromCIM(ctx, "-1", data)
+			if err != nil {
+				return err
+			}
+			msg := formatIsolatedIslandsMessage(graph.DetectIsolatedIslands(), graph.GraphNodes)
+			if msg != "" {
+				return errors.WithCode(code.ErrBusinessCode, "拓扑模型存在孤立岛: %s", msg)
+			}
+		}
+		// 检查usf文件
+		usfContent, _ := compressAndEncodeFile(req.File)
+		result, err := yuntuclient.NewYunTuHttpClient().UsfGraphCheck(usfContent)
+		if err != nil {
+			return err
+		}
+		usfCheckResultMsg := formatGraphCheckResult(result)
+		if usfCheckResultMsg != "" {
+			return errors.WithCode(code.ErrBusinessCode, "usf文件校验失败: %s", usfCheckResultMsg)
+		}
+
+	}
+
 	// 添加上文件自身
 	files = append(files, req.File)
 	// 开启事务
@@ -247,6 +290,158 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 		return nil
 	})
 	return err
+}
+func formatGraphCheckResult(results []*api2.UsfGraphCheckResult) string {
+	if len(results) == 0 {
+		return ""
+	}
+
+	var messages []string
+	for _, issue := range results {
+		msg := parseCheckIssue(issue)
+		if msg != "" {
+			messages = append(messages, msg)
+		}
+	}
+
+	if len(messages) == 0 {
+		return ""
+	}
+
+	return fmt.Sprintf("图元校验发现%d个问题:\n%s", len(messages), strings.Join(messages, "\n"))
+}
+
+func parseCheckIssue(issue *api2.UsfGraphCheckResult) string {
+	if issue == nil {
+		return ""
+	}
+
+	var parts []string
+
+	if strings.Contains(issue.Label, "问题级别") {
+		level := extractLabelValue(issue.Label)
+		if level != "" {
+			parts = append(parts, fmt.Sprintf("【%s】", level))
+		}
+	}
+
+	for _, child := range issue.Children {
+		childMsg := parseCheckChild(child)
+		if childMsg != "" {
+			parts = append(parts, childMsg)
+		}
+	}
+
+	return strings.Join(parts, " ")
+}
+
+func parseCheckChild(issue *api2.UsfGraphCheckResult) string {
+	if issue == nil || len(issue.Children) == 0 {
+		return ""
+	}
+
+	label := extractLabelValue(issue.Label)
+	if label == "" {
+		return ""
+	}
+
+	if label == "问题描述" && len(issue.Children) > 0 {
+		desc := extractLabelValue(issue.Children[0].Label)
+		return fmt.Sprintf("%s: %s", label, desc)
+	}
+
+	if label == "问题图元GUID" && len(issue.Children) > 0 {
+		guid := extractLabelValue(issue.Children[0].Label)
+		return fmt.Sprintf("%s: %s", label, guid)
+	}
+
+	if label == "关联图元" {
+		var relatedGuids []string
+		for _, related := range issue.Children {
+			if len(related.Children) > 0 {
+				guid := extractLabelValue(related.Children[0].Label)
+				if guid != "" {
+					relatedGuids = append(relatedGuids, guid)
+				}
+			}
+		}
+		if len(relatedGuids) > 0 {
+			return fmt.Sprintf("%s: %s", label, strings.Join(relatedGuids, ", "))
+		}
+	}
+
+	return ""
+}
+
+func extractLabelValue(label string) string {
+	if idx := strings.Index(label, "："); idx != -1 {
+		return strings.TrimSpace(label[idx+1:])
+	}
+	if idx := strings.Index(label, ":"); idx != -1 {
+		return strings.TrimSpace(label[idx+1:])
+	}
+	return strings.TrimSpace(label)
+}
+
+// formatIsolatedIslandsMessage 将孤岛检测结果格式化为提示消息
+// 参数：
+//   - islands: 孤岛区域列表
+//   - graphNodes: 图节点映射，用于获取设备详情
+//
+// 返回值：
+//   - string: 格式化的提示消息，如果没有孤岛则返回空字符串
+func formatIsolatedIslandsMessage(islands []model.IsolatedIslandInfo, graphNodes map[string]*model.GraphNode) string {
+	if len(islands) == 0 {
+		return ""
+	}
+
+	var msg strings.Builder
+	msg.WriteString(fmt.Sprintf("检测到%d个孤立区域（无电源点）：\n", len(islands)))
+
+	for i, island := range islands {
+		msg.WriteString(fmt.Sprintf("【孤岛%d】包含%d个设备：\n", i+1, len(island.NodeIDs)))
+
+		// 按设备类型分组统计
+		typeCount := make(map[string]int)
+		for _, nodeID := range island.NodeIDs {
+			if node, exists := graphNodes[nodeID]; exists {
+				typeCount[node.Type]++
+			}
+		}
+
+		// 输出设备统计
+		typeList := make([]string, 0, len(typeCount))
+		for typ := range typeCount {
+			typeList = append(typeList, typ)
+		}
+		sort.Strings(typeList)
+
+		for _, typ := range typeList {
+			msg.WriteString(fmt.Sprintf("  - %s: %d个\n", typ, typeCount[typ]))
+		}
+
+		// 输出前5个设备详情（避免消息过长）
+		msg.WriteString("  设备ID：\n")
+		maxShow := 5
+		if len(island.NodeIDs) < maxShow {
+			maxShow = len(island.NodeIDs)
+		}
+		for j := 0; j < maxShow; j++ {
+			nodeID := island.NodeIDs[j]
+			if node, exists := graphNodes[nodeID]; exists {
+				msg.WriteString(fmt.Sprintf("    %s (%s)\n", nodeID, node.Name))
+			} else {
+				msg.WriteString(fmt.Sprintf("    %s\n", nodeID))
+			}
+		}
+		if len(island.NodeIDs) > maxShow {
+			msg.WriteString(fmt.Sprintf("    ... 还有%d个设备\n", len(island.NodeIDs)-maxShow))
+		}
+	}
+
+	msg.WriteString("请检查拓扑连接关系是否正确！")
+
+	return msg.String()
 }
 
 // BatchImport 批量上传文件

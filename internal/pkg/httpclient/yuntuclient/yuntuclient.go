@@ -122,6 +122,25 @@ func (c *yuntuHTTPClient) AutoDrawForActiveBalance(args *api.AutoDrawForActiveBa
 	data, err := executeHttpRequest[string](c.httpClient, req)
 	return data, err
 }
+func (c *yuntuHTTPClient) UsfGraphCheck(fileContent string) ([]*api.UsfGraphCheckResult, error) {
+	var params = map[string]interface{}{
+		"usfData":        fileContent,
+		"selectedChecks": []string{"设备编号空值检查", "设备编号唯一性检查", "厂站名称有效性检查", "连接关系检查", "设备CimId唯一性检查", "设备CimId空值检查"},
+	}
+	// 序列化为 JSON
+	jsonData, err := json.Marshal(params)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	// 创建 HTTP 请求
+	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/drawTool/usfGraphCheck", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	data, err := executeHttpRequest[[]*api.UsfGraphCheckResult](c.httpClient, req)
+	return data, err
+}
 
 // yuntuResponse 通用响应结构体
 type yuntuResponse[T any] struct {
