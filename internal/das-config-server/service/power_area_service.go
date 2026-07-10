@@ -67,7 +67,7 @@ func (s *powerAreaService) ListUnitByGrid(c *gin.Context, feederMrid string, pow
 func (s *powerAreaService) ListGridByRegion(c *gin.Context, regionMrid string, subRegionMrid string, stationMrid string) ([]*tbasepowergrid.TBasePowerGrid, error) {
 	var listBaseFeeder []*tbasefeeder.TBaseFeeder
 	var list []*tbasepowergrid.TBasePowerGrid
-	queryFeeder := s.srv.Store().GetGORMDB().Model(&tbasefeeder.TBaseFeeder{})
+	queryFeeder := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbasefeeder.TBaseFeeder{})
 	if stationMrid != "" {
 		queryFeeder = queryFeeder.Where("station_mrid = ?", stationMrid)
 	}
@@ -86,8 +86,8 @@ func (s *powerAreaService) ListGridByRegion(c *gin.Context, regionMrid string, s
 		for _, feeder := range listBaseFeeder {
 			mrids = append(mrids, feeder.Mrid)
 		}
-		queryGrid := s.srv.Store().GetGORMDB().Model(&tbasepowergrid.TBasePowerGrid{})
-		queryGrid = queryGrid.Where("feeder_mrid IN ?", mrids)
+		queryGrid := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbasepowergrid.TBasePowerGrid{})
+		queryGrid = queryGrid.Where("feeder_mrid IN (?)", mrids)
 		err := queryGrid.Find(&list).Error
 		if err != nil {
 			return list, err
