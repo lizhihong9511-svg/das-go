@@ -1,0 +1,18 @@
+schema_version: 1
+module_path: ""
+title: Go项目基础设施
+scope:
+    - .gitignore
+    - REPOWIKI.md
+    - go.mod
+    - go.sum
+    - pre-commit.sh
+    - readme.md
+    - requests.http
+    - setup-pre-commit.bat
+    - setup-pre-commit.sh
+    - test_basic_alarm_producer.go
+    - wq
+source_files: []
+depends_on: []
+related_to: []

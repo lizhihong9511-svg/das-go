@@ -1,0 +1,26 @@
+# 知识卡导出索引文件
+schema_version: 1
+locale: zh-CN
+branch: migrate_sqlite
+nodes_managed: true
+exported_at: "2026-07-09T09:50:52Z"
+modules:
+    "":
+        dir_name: Go项目基础设施
+        title: Go项目基础设施
+        scope:
+            - .gitignore
+            - REPOWIKI.md
+            - go.mod
+            - go.sum
+            - pre-commit.sh
+            - readme.md
+            - requests.http
+            - setup-pre-commit.bat
+            - setup-pre-commit.sh
+            - test_basic_alarm_producer.go
+            - wq
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []

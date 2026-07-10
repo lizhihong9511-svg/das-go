@@ -52,9 +52,13 @@ type TopoGraphService interface {
 	GetModelGenQueueSize(ctx context.Context) int
 	ChangeVersionAndGenModel(ctx context.Context, id int64, regionId string, version int, generateLedger bool) error
 	RebindAnalogsToUsf(ctx context.Context, graphId int64, subregionId string, updateBy string) error
+
 	UpdateCIMFile(ctx context.Context, cimFile *multipart.FileHeader, subregionId string, updateBy string, graphId int64) error
+	// UpdateUSFFile 更新usf文件,只更新svg图，不更新cim文件
 	UpdateUSFFile(ctx context.Context, usfFile *multipart.FileHeader, graphId int64, version int) error
+	// GenerateDedicatedAreaDiagram 生成专变台区图
 	GenerateDedicatedAreaDiagram(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) error
+	// GenerateFeederBalanceDiagram 生成馈线平衡图
 	GenerateFeederBalanceDiagram(ctx context.Context, req *api.GenerateFeederBalanceDiagramReq) error
 }
 
