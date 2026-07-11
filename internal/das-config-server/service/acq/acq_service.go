@@ -53,6 +53,21 @@ func (a acqService) AcqTransmitCchService() srv_interface.AcqTransmitCchService 
 func (a acqService) AcqTransmitProtocolService() srv_interface.AcqTransmitProtocolService {
 	return newAcqTransmitProtocolService(a.dasConfigSrv)
 }
+func (a acqService) AcqTransmitYxService() srv_interface.AcqTransmitYxService {
+	return newAcqTransmitYxService(a.dasConfigSrv)
+}
+func (a acqService) AcqTransmitYcService() srv_interface.AcqTransmitYcService {
+	return newAcqTransmitYcService(a.dasConfigSrv)
+}
+func (a acqService) AcqTransmitYkService() srv_interface.AcqTransmitYkService {
+	return newAcqTransmitYkService(a.dasConfigSrv)
+}
+func (a acqService) AcqTransmitSetService() srv_interface.AcqTransmitSetService {
+	return newAcqTransmitSetService(a.dasConfigSrv)
+}
+func (a acqService) AcqTransmitDdService() srv_interface.AcqTransmitDdService {
+	return newAcqTransmitDdService(a.dasConfigSrv)
+}
 
 func NewAcqService(srv srv_interface.Service) srv_interface.AcqService {
 	return &acqService{

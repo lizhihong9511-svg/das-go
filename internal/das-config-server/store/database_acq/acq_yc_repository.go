@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"strings"
 )
 
 type acqYcRepository struct {
@@ -20,6 +21,45 @@ func NewAcqYcRepository(ds *datastore) store.AcqYcRepository {
 	return &acqYcRepository{
 		db: ds.db,
 	}
+}
+
+func (a acqYcRepository) NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqyc.TacqYc, int64, error) {
+	var ycList []tacqyc.TacqYc
+	var total int64
+	var idList []string
+	if dto.RtuMrids != "" {
+		idList = strings.Split(dto.RtuMrids, ",")
+	}
+	db := a.db.WithContext(context)
+	// 构造子查询 select mrid from t\_transmit\_yx
+	subQuery := db.Table("t_transmit_yc").Select("mrid")
+	if dto.TransmitRtuMrid != "" {
+		subQuery = subQuery.Where("rtu_mrid = ?", dto.TransmitRtuMrid)
+	}
+
+	// 主查询
+	tx := db.Model(&tacqyc.TacqYc{}).Where("mrid NOT IN (?)", subQuery)
+
+	// rtu\_mrid in 条件
+	if len(idList) > 0 {
+		tx = tx.Where("rtu_mrid IN (?)", idList)
+	}
+	if keyword := dto.Keyword; keyword != "" {
+		tx = tx.Where("mrid like ? or name like ?", "%"+keyword+"%", "%"+keyword+"%")
+	}
+	if err := tx.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	pageConf := gormutil.GetLimitAndOffset(dto.Page, dto.Rows)
+	if err := tx.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("rtu_mrid, point_no").
+		Find(&ycList).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return ycList, total, nil
 }
 
 func (a acqYcRepository) Count(context *gin.Context) (int64, error) {

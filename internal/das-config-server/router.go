@@ -113,6 +113,11 @@ func initRouter(g *gin.Engine) {
 	acq.InstallAcqTransmitRtuRouter(g)
 	acq.InstallAcqTransmitCchRouter(g)
 	acq.InstallAcqTransmitProtocolRouter(g)
+	acq.InstallAcqTransmitYxRouter(g)
+	acq.InstallAcqTransmitYcRouter(g)
+	acq.InstallAcqTransmitYkRouter(g)
+	acq.InstallAcqTransmitSetRouter(g)
+	acq.InstallAcqTransmitDdRouter(g)
 
 }
 

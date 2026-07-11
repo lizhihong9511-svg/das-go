@@ -66,7 +66,7 @@ type EquipmentPageVO struct {
 	LedgerCaseFlag                int    `json:"ledgerCaseFlag" form:"ledgerCaseFlag"`
 	RtuMrid                       string `json:"rtuMrid" form:"rtuMrid"`
 	OperationStatus               int    `json:"operationStatus" form:"operationStatus"`
-	Active                        bool   `json:"active" form:"active"`
+	Active                        int    `json:"active" form:"active"`
 	ConvergenceModel              string `json:"convergenceModel" form:"convergenceModel"`
 	OperationTime                 int64  `json:"operationTime" form:"operationTime"`
 	DownTime                      int64  `json:"downTime" form:"downTime"`

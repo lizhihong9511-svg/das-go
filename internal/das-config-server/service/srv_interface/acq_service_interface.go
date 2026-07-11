@@ -11,8 +11,13 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitchannel"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitdd"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitprotocol"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitrtu"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitset"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmityc"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmityk"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmityx"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyx"
@@ -34,6 +39,11 @@ type AcqService interface {
 	AcqTransmitRtuService() AcqTransmitRtuService
 	AcqTransmitCchService() AcqTransmitCchService
 	AcqTransmitProtocolService() AcqTransmitProtocolService
+	AcqTransmitYxService() AcqTransmitYxService
+	AcqTransmitYcService() AcqTransmitYcService
+	AcqTransmitYkService() AcqTransmitYkService
+	AcqTransmitSetService() AcqTransmitSetService
+	AcqTransmitDdService() AcqTransmitDdService
 }
 
 type AcqYxService interface {
@@ -57,6 +67,7 @@ type AcqYxService interface {
 	ListByRtuList(context *gin.Context, mrids []string) ([]tacqyx.TacqYx, error)
 	ReplacePrefixAndName(context *gin.Context, list []acq.ReplaceAcqDTO) (int, error)
 	CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error)
+	NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) (common.PageVO, error)
 }
 
 type AcqYcService interface {
@@ -79,6 +90,7 @@ type AcqYcService interface {
 	ListDtByRtuIds(context *gin.Context, list []string, keyword string) ([]acq.AcqVO, error)
 	ReplacePrefixAndName(context *gin.Context, list []acq.ReplaceAcqDTO) (int, error)
 	CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error)
+	NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) (common.PageVO, error)
 }
 
 type AcqYkService interface {
@@ -98,6 +110,7 @@ type AcqYkService interface {
 	ListByRtuIds(context *gin.Context, mrid []string, s string) ([]tacqyk.TacqYk, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqyk.TacqYk) (string, error)
 	CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error)
+	NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) (common.PageVO, error)
 }
 
 type AcqSetService interface {
@@ -118,6 +131,7 @@ type AcqSetService interface {
 	ListByRtuIds(context *gin.Context, mrid []string, s string) ([]tacqset.TacqSet, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqset.TacqSet) (string, error)
 	CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error)
+	NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) (common.PageVO, error)
 }
 
 type AcqDdService interface {
@@ -138,6 +152,7 @@ type AcqDdService interface {
 	ListByRtuIds(context *gin.Context, mrid []string, keyword string) ([]tacqdd.TacqDd, error)
 	BatchCreateOrUpdate(context *gin.Context, list []tacqdd.TacqDd) (string, error)
 	CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error)
+	NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) (common.PageVO, error)
 }
 
 type AcqRtuService interface {
@@ -237,4 +252,51 @@ type AcqTransmitProtocolService interface {
 	QueryById(context *gin.Context, idInt int) (*tacqtransmitprotocol.TTransmitProtocol, error)
 	List(context *gin.Context) ([]*tacqtransmitprotocol.TTransmitProtocol, error)
 	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) (common.PageVO, error)
+}
+
+type AcqTransmitYxService interface {
+	SaveTransmitByRtuList(context *gin.Context, dto *acq.AddTransmitPointDTO) (bool, error)
+	Update(context *gin.Context, t *tacqtransmityx.TAcqTransmitYx) (bool, error)
+	Delete(context *gin.Context, a *acq.DeleteTransmitByIdDTO) (bool, error)
+	BatchDelete(context *gin.Context, i *[]acq.DeleteTransmitByIdDTO) (bool, error)
+	Page(context *gin.Context, a *acq.TransmitPointPageDTO) (common.PageVO, error)
+	GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error)
+	ExcelIncImport(context *gin.Context, list []acq.TransmitExportVo) (bool, error)
+}
+
+type AcqTransmitYcService interface {
+	SaveTransmitByRtuList(context *gin.Context, dto *acq.AddTransmitPointDTO) (bool, error)
+	Update(context *gin.Context, t *tacqtransmityc.TAcqTransmitYc) (bool, error)
+	Delete(context *gin.Context, a *acq.DeleteTransmitByIdDTO) (bool, error)
+	BatchDelete(context *gin.Context, i *[]acq.DeleteTransmitByIdDTO) (bool, error)
+	Page(context *gin.Context, a *acq.TransmitPointPageDTO) (common.PageVO, error)
+	GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error)
+	ExcelIncImport(context *gin.Context, list []acq.TransmitExportVo) (bool, error)
+}
+type AcqTransmitYkService interface {
+	SaveTransmitByRtuList(context *gin.Context, dto *acq.AddTransmitPointDTO) (bool, error)
+	Update(context *gin.Context, t *tacqtransmityk.TAcqTransmitYk) (bool, error)
+	Delete(context *gin.Context, a *acq.DeleteTransmitByIdDTO) (bool, error)
+	BatchDelete(context *gin.Context, i *[]acq.DeleteTransmitByIdDTO) (bool, error)
+	Page(context *gin.Context, a *acq.TransmitPointPageDTO) (common.PageVO, error)
+	GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error)
+	ExcelIncImport(context *gin.Context, list []acq.TransmitExportVo) (bool, error)
+}
+type AcqTransmitSetService interface {
+	SaveTransmitByRtuList(context *gin.Context, dto *acq.AddTransmitPointDTO) (bool, error)
+	Update(context *gin.Context, t *tacqtransmitset.TAcqTransmitSet) (bool, error)
+	Delete(context *gin.Context, a *acq.DeleteTransmitByIdDTO) (bool, error)
+	BatchDelete(context *gin.Context, i *[]acq.DeleteTransmitByIdDTO) (bool, error)
+	Page(context *gin.Context, a *acq.TransmitPointPageDTO) (common.PageVO, error)
+	GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error)
+	ExcelIncImport(context *gin.Context, list []acq.TransmitExportVo) (bool, error)
+}
+type AcqTransmitDdService interface {
+	SaveTransmitByRtuList(context *gin.Context, dto *acq.AddTransmitPointDTO) (bool, error)
+	Update(context *gin.Context, t *tacqtransmitdd.TAcqTransmitDd) (bool, error)
+	Delete(context *gin.Context, a *acq.DeleteTransmitByIdDTO) (bool, error)
+	BatchDelete(context *gin.Context, i *[]acq.DeleteTransmitByIdDTO) (bool, error)
+	Page(context *gin.Context, a *acq.TransmitPointPageDTO) (common.PageVO, error)
+	GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error)
+	ExcelIncImport(context *gin.Context, list []acq.TransmitExportVo) (bool, error)
 }

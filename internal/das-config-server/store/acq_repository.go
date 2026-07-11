@@ -10,8 +10,13 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitchannel"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitdd"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitprotocol"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitrtu"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmitset"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmityc"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmityk"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmityx"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyx"
@@ -39,6 +44,7 @@ type AcqYxRepository interface {
 	ListByRtuIds(context *gin.Context, list []string, keyword string) ([]tacqyx.TacqYx, error)
 	GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqyx.TacqYx, error)
 	Count(context *gin.Context) (int64, error)
+	NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqyx.TacqYx, int64, error)
 }
 
 type AcqYcRepository interface {
@@ -61,6 +67,7 @@ type AcqYcRepository interface {
 	GetOneByRtu(context *gin.Context, mrid string, no int32) (*tacqyc.TacqYc, error)
 	GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqyc.TacqYc, error)
 	Count(context *gin.Context) (int64, error)
+	NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqyc.TacqYc, int64, error)
 }
 
 type AcqYkRepository interface {
@@ -81,6 +88,7 @@ type AcqYkRepository interface {
 	BatchCreateOrUpdate(context *gin.Context, list []tacqyk.TacqYk) (string, error)
 	GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqyk.TacqYk, error)
 	Count(context *gin.Context) (int64, error)
+	NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqyk.TacqYk, int64, error)
 }
 
 type AcqSetRepository interface {
@@ -101,6 +109,7 @@ type AcqSetRepository interface {
 	BatchCreateOrUpdate(context *gin.Context, list []tacqset.TacqSet) (string, error)
 	GetListByRtu(context *gin.Context, mrid string, no int32) ([]tacqset.TacqSet, error)
 	Count(context *gin.Context) (int64, error)
+	NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqset.TacqSet, int64, error)
 }
 
 type AcqDdRepository interface {
@@ -121,6 +130,7 @@ type AcqDdRepository interface {
 	BatchCreateOrUpdate(context *gin.Context, list []tacqdd.TacqDd) (string, error)
 	GetListByRtu(context *gin.Context, mrid string, noInt32 int32) ([]tacqdd.TacqDd, error)
 	Count(context *gin.Context) (int64, error)
+	NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqdd.TacqDd, int64, error)
 }
 
 type AcqRtuRepository interface {
@@ -211,4 +221,50 @@ type AcqTransmitProtocolRepository interface {
 	QueryById(context *gin.Context, idInt int) (*tacqtransmitprotocol.TTransmitProtocol, error)
 	List(context *gin.Context) ([]*tacqtransmitprotocol.TTransmitProtocol, error)
 	Page(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]*tacqtransmitprotocol.TTransmitProtocol, int64, error)
+}
+
+type AcqTransmitYxRepository interface {
+	BatchInsert(context *gin.Context, list []*tacqtransmityx.TAcqTransmitYx) (bool, error)
+	Update(context *gin.Context, t *tacqtransmityx.TAcqTransmitYx) (bool, error)
+	Delete(context *gin.Context, dto *acq.DeleteTransmitByIdDTO) (bool, error)
+	Page(context *gin.Context, dto *acq.TransmitPointPageDTO) ([]*acq.PointPageVo, int64, error)
+	GetMaxPointNoByRtuId(context *gin.Context, mrid string) (int, error)
+	GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error)
+	BatchInsertOrSave(context *gin.Context, list []*tacqtransmityx.TAcqTransmitYx) (bool, error)
+}
+type AcqTransmitYkRepository interface {
+	BatchInsert(context *gin.Context, list []*tacqtransmityk.TAcqTransmitYk) (bool, error)
+	Update(context *gin.Context, t *tacqtransmityk.TAcqTransmitYk) (bool, error)
+	Delete(context *gin.Context, dto *acq.DeleteTransmitByIdDTO) (bool, error)
+	Page(context *gin.Context, dto *acq.TransmitPointPageDTO) ([]*acq.PointPageVo, int64, error)
+	GetMaxPointNoByRtuId(context *gin.Context, mrid string) (int, error)
+	GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error)
+	BatchInsertOrSave(context *gin.Context, list []*tacqtransmityk.TAcqTransmitYk) (bool, error)
+}
+type AcqTransmitYcRepository interface {
+	BatchInsert(context *gin.Context, list []*tacqtransmityc.TAcqTransmitYc) (bool, error)
+	Update(context *gin.Context, t *tacqtransmityc.TAcqTransmitYc) (bool, error)
+	Delete(context *gin.Context, dto *acq.DeleteTransmitByIdDTO) (bool, error)
+	Page(context *gin.Context, dto *acq.TransmitPointPageDTO) ([]*acq.PointPageVo, int64, error)
+	GetMaxPointNoByRtuId(context *gin.Context, mrid string) (int, error)
+	GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error)
+	BatchInsertOrSave(context *gin.Context, list []*tacqtransmityc.TAcqTransmitYc) (bool, error)
+}
+type AcqTransmitSetRepository interface {
+	BatchInsert(context *gin.Context, list []*tacqtransmitset.TAcqTransmitSet) (bool, error)
+	Update(context *gin.Context, t *tacqtransmitset.TAcqTransmitSet) (bool, error)
+	Delete(context *gin.Context, dto *acq.DeleteTransmitByIdDTO) (bool, error)
+	Page(context *gin.Context, dto *acq.TransmitPointPageDTO) ([]*acq.PointPageVo, int64, error)
+	GetMaxPointNoByRtuId(context *gin.Context, mrid string) (int, error)
+	GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error)
+	BatchInsertOrSave(context *gin.Context, list []*tacqtransmitset.TAcqTransmitSet) (bool, error)
+}
+type AcqTransmitDdRepository interface {
+	BatchInsert(context *gin.Context, list []*tacqtransmitdd.TAcqTransmitDd) (bool, error)
+	Update(context *gin.Context, t *tacqtransmitdd.TAcqTransmitDd) (bool, error)
+	Delete(context *gin.Context, dto *acq.DeleteTransmitByIdDTO) (bool, error)
+	Page(context *gin.Context, dto *acq.TransmitPointPageDTO) ([]*acq.PointPageVo, int64, error)
+	GetMaxPointNoByRtuId(context *gin.Context, mrid string) (int, error)
+	GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error)
+	BatchInsertOrSave(context *gin.Context, list []*tacqtransmitdd.TAcqTransmitDd) (bool, error)
 }

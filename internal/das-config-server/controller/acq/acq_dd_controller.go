@@ -46,6 +46,7 @@ func InstallAcqDdRouter(router *gin.Engine) {
 	g.GET("/page", acqDdCtrl.Page)
 	g.POST("/excelExport", acqDdCtrl.ExcelExport)
 	g.POST("/excelIncImport", acqDdCtrl.ExcelIncImport)
+	g.GET("/noTransmitPage", acqDdCtrl.NoTransmitPage)
 }
 
 // NextPointNo godoc
@@ -461,6 +462,20 @@ func (ctrl AcqDdController) ExcelIncImport(context *gin.Context) {
 	}
 	acqDdList := result.([]tacqdd.TacqDd)
 	res, err := ctrl.acqDdService.BatchCreateOrUpdate(context, acqDdList)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+func (ctrl AcqDdController) NoTransmitPage(context *gin.Context) {
+	var pageDTO acq.AcqPointPageQueryDTO
+	if err := context.ShouldBindQuery(&pageDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := ctrl.acqDdService.NoTransmitPage(context, pageDTO)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

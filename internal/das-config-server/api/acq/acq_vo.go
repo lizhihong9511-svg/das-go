@@ -90,3 +90,22 @@ type PointCountVo struct {
 	TransmitSetNum int64 `json:"transmitSetNum"`
 	TransmitFwNum  int64 `json:"transmitFwNum"`
 }
+
+type PointPageVo struct {
+	Mrid        string `json:"mrid" form:"mrid"`
+	RtuMrid     string `json:"rtuMrid" form:"rtuMrid"`
+	PointNo     int32  `json:"pointNo" form:"pointNo"`
+	RtuName     string `json:"rtuName" form:"rtuName"`
+	RtuDesc     string `json:"rtuDesc" form:"rtuDesc"`
+	CollectName string `json:"collectName" form:"collectName"`
+	CollectDesc string `json:"collectDesc" form:"collectDesc"`
+	Prefix      string `json:"prefix" form:"prefix"`
+}
+
+type TransmitExportVo struct {
+	Mrid        string `json:"mrid" form:"mrid"`
+	RtuMrid     string `json:"rtuMrid" form:"rtuMrid"`
+	PointNo     int32  `json:"pointNo" form:"pointNo"`
+	PointPrefix string `json:"pointPrefix" form:"pointPrefix"`
+	PointName   string `json:"pointName" form:"pointName"`
+}

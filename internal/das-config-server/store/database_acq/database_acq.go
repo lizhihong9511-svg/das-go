@@ -107,3 +107,18 @@ func (ds *datastore) AcqTransmitCchRepository() store.AcqTransmitCchRepository {
 func (ds *datastore) AcqTransmitProtocolRepository() store.AcqTransmitProtocolRepository {
 	return NewAcqTransmitProtocolRepository(ds)
 }
+func (ds *datastore) AcqTransmitYxRepository() store.AcqTransmitYxRepository {
+	return NewAcqTransmitYxRepository(ds)
+}
+func (ds *datastore) AcqTransmitYcRepository() store.AcqTransmitYcRepository {
+	return NewAcqTransmitYcRepository(ds)
+}
+func (ds *datastore) AcqTransmitYkRepository() store.AcqTransmitYkRepository {
+	return NewAcqTransmitYKRepository(ds)
+}
+func (ds *datastore) AcqTransmitSetRepository() store.AcqTransmitSetRepository {
+	return NewAcqTransmitSetRepository(ds)
+}
+func (ds *datastore) AcqTransmitDdRepository() store.AcqTransmitDdRepository {
+	return NewAcqTransmitDdRepository(ds)
+}

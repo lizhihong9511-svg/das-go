@@ -20,17 +20,19 @@ type AcqPointKeyDTO struct {
 }
 
 type AcqPointPageQueryDTO struct {
-	Page     *int64  `json:"page" form:"page"`
-	Rows     *int64  `json:"rows" form:"rows"`
-	RtuMrids string  `json:"rtuMrids" form:"rtuMrids"` //rtuMrids,逗号分割
-	Keyword  string  `json:"keyword" form:"keyword"`
-	Quality  *string `json:"quality" form:"quality"`
+	Page            *int64  `json:"page" form:"page"`
+	Rows            *int64  `json:"rows" form:"rows"`
+	RtuMrids        string  `json:"rtuMrids" form:"rtuMrids"` //rtuMrids,逗号分割
+	TransmitRtuMrid string  `json:"transmitRtuMrid" form:"transmitRtuMrid"`
+	Keyword         string  `json:"keyword" form:"keyword"`
+	Quality         *string `json:"quality" form:"quality"`
 }
 
 type AcqExcelDTO struct {
-	RtuMrid  []string `json:"rtuMrid" form:"rtuMrid"`
-	FileName string   `json:"fileName" form:"fileName"`
-	FileType string   `json:"fileType" form:"fileType"`
+	RtuMrid     []string `json:"rtuMrid" form:"rtuMrid"`
+	RtuMridList []string `json:"rtuMridList" form:"rtuMridList"`
+	FileName    string   `json:"fileName" form:"fileName"`
+	FileType    string   `json:"fileType" form:"fileType"`
 }
 
 type ReplaceAcqDTO struct {
@@ -174,4 +176,26 @@ type ChannelExcelVO struct {
 	ProtocolParam string `json:"protocolParam" form:"protocolParam"`
 	UseFlag       int    `json:"useFlag" form:"useFlag"`
 	Extend        string `json:"extend" form:"extend"`
+}
+
+type AddTransmitPointDTO struct {
+	RtuMrid         string              `json:"rtuMrid" form:"rtuMrid"`                 //采集RTU号(多个用逗号分隔)
+	AddPointDTOList []*AddPointNoRtuDTO `json:"addPointDTOList" form:"addPointDTOList"` //转发点列表
+	TransmitRtuMrid string              `json:"transmitRtuMrid" form:"transmitRtuMrid"` //转发RTU号
+}
+type AddPointNoRtuDTO struct {
+	Mrid    string `json:"mrid" form:"mrid"`       //mrid不能为空
+	PointNo int32  `json:"pointNo" form:"pointNo"` //点序号不能为空
+}
+
+type DeleteTransmitByIdDTO struct {
+	Mrid    string `json:"mrid" form:"mrid"`
+	RtuMrid string `json:"rtuMrid" form:"rtuMrid"`
+}
+
+type TransmitPointPageDTO struct {
+	Page    *int64 `json:"page" form:"page"`
+	Rows    *int64 `json:"rows" form:"rows"`
+	RtuMrid string `json:"rtuMrid" form:"rtuMrid"` //所属RTU列表,逗号分割
+	Keyword string `json:"keyword" form:"keyword"` //关键字（点名称、点前缀模糊查询）
 }

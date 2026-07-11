@@ -4,12 +4,6 @@
 
 package tbaseequipment
 
-import (
-	"database/sql/driver"
-	"fmt"
-	"strconv"
-)
-
 const TableNameTBaseEquipment = "t_base_equipment"
 
 const (
@@ -194,7 +188,7 @@ type TBaseEquipment struct {
 	// SN编号
 	SnID *string `gorm:"column:sn_id;default:N/A;comment:SN编号" json:"snID" valid:"snID"`
 	// 设备在线状态:1为在线,0为离线
-	Active *IntBool `gorm:"column:active;comment:设备在线状态:1为在线,0为离线" json:"active" valid:"active"`
+	Active *int `gorm:"column:active;comment:设备在线状态:1为在线,0为离线" json:"active" valid:"active"`
 	// esn号（SCU专用）
 	Esn        *string `gorm:"column:esn;comment:esn号（SCU专用）" json:"esn" valid:"esn"`
 	CreatedAt  *int64  `gorm:"column:created_at" json:"createdAt" valid:"createdAt"`
@@ -215,80 +209,80 @@ func (*TBaseEquipment) TableName() string {
 	return TableNameTBaseEquipment
 }
 
-// IntBool 是一个自定义类型，用于在数据库中存储整数（0或1），但在JSON中显示为布尔值（false或true）
-type IntBool bool
-
-// MarshalJSON 实现JSON序列化，将bool转换为true/false
-func (ib IntBool) MarshalJSON() ([]byte, error) {
-	if ib {
-		return []byte("true"), nil
-	}
-	return []byte("false"), nil
-}
-
-// UnmarshalJSON 实现JSON反序列化，将true/false转换为bool
-func (ib *IntBool) UnmarshalJSON(data []byte) error {
-	switch string(data) {
-	case "true", `"true"`:
-		*ib = true
-	case "false", `"false"`:
-		*ib = false
-	default:
-		return fmt.Errorf("cannot unmarshal %s into IntBool", data)
-	}
-	return nil
-}
-
-// Value 实现 driver.Valuer 接口，用于GORM保存到数据库时转换为int
-func (ib IntBool) Value() (driver.Value, error) {
-	if ib {
-		return 1, nil
-	}
-	return 0, nil
-}
-
-// Scan 实现 sql.Scanner 接口，用于从数据库读取时将int转换为bool
-func (ib *IntBool) Scan(value interface{}) error {
-	if value == nil {
-		*ib = false
-		return nil
-	}
-
-	switch v := value.(type) {
-	case int64:
-		*ib = v != 0
-	case int:
-		*ib = v != 0
-	case int32:
-		*ib = v != 0
-	case uint64:
-		*ib = v != 0
-	case uint32:
-		*ib = v != 0
-	case uint:
-		*ib = v != 0
-	case []byte:
-		i, err := strconv.Atoi(string(v))
-		if err != nil {
-			return err
-		}
-		*ib = i != 0
-	case string:
-		i, err := strconv.Atoi(v)
-		if err != nil {
-			return err
-		}
-		*ib = i != 0
-	case bool:
-		*ib = IntBool(v)
-	default:
-		return fmt.Errorf("cannot scan %T to IntBool", value)
-	}
-
-	return nil
-}
-
-// IsTrue 提供方法检查值是否为true
-func (ib IntBool) IsTrue() bool {
-	return bool(ib)
-}
+//// IntBool 是一个自定义类型，用于在数据库中存储整数（0或1），但在JSON中显示为布尔值（false或true）
+//type IntBool bool
+//
+//// MarshalJSON 实现JSON序列化，将bool转换为true/false
+//func (ib IntBool) MarshalJSON() ([]byte, error) {
+//	if ib {
+//		return []byte("true"), nil
+//	}
+//	return []byte("false"), nil
+//}
+//
+//// UnmarshalJSON 实现JSON反序列化，将true/false转换为bool
+//func (ib *IntBool) UnmarshalJSON(data []byte) error {
+//	switch string(data) {
+//	case "true", `"true"`:
+//		*ib = true
+//	case "false", `"false"`:
+//		*ib = false
+//	default:
+//		return fmt.Errorf("cannot unmarshal %s into IntBool", data)
+//	}
+//	return nil
+//}
+//
+//// Value 实现 driver.Valuer 接口，用于GORM保存到数据库时转换为int
+//func (ib IntBool) Value() (driver.Value, error) {
+//	if ib {
+//		return 1, nil
+//	}
+//	return 0, nil
+//}
+//
+//// Scan 实现 sql.Scanner 接口，用于从数据库读取时将int转换为bool
+//func (ib *IntBool) Scan(value interface{}) error {
+//	if value == nil {
+//		*ib = false
+//		return nil
+//	}
+//
+//	switch v := value.(type) {
+//	case int64:
+//		*ib = v != 0
+//	case int:
+//		*ib = v != 0
+//	case int32:
+//		*ib = v != 0
+//	case uint64:
+//		*ib = v != 0
+//	case uint32:
+//		*ib = v != 0
+//	case uint:
+//		*ib = v != 0
+//	case []byte:
+//		i, err := strconv.Atoi(string(v))
+//		if err != nil {
+//			return err
+//		}
+//		*ib = i != 0
+//	case string:
+//		i, err := strconv.Atoi(v)
+//		if err != nil {
+//			return err
+//		}
+//		*ib = i != 0
+//	case bool:
+//		*ib = IntBool(v)
+//	default:
+//		return fmt.Errorf("cannot scan %T to IntBool", value)
+//	}
+//
+//	return nil
+//}
+//
+//// IsTrue 提供方法检查值是否为true
+//func (ib IntBool) IsTrue() bool {
+//	return bool(ib)
+//}

@@ -3,6 +3,7 @@ package acq
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -24,6 +25,20 @@ func newAcqSetService(srv srv_interface.Service) srv_interface.AcqSetService {
 		dasConfigSrv: srv,
 		repo:         srv.AcqStore().AcqSetRepository(),
 	}
+}
+
+func (s acqSetService) NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) (common.PageVO, error) {
+	res, total, err := s.repo.NoTransmitPage(context, dto)
+	if err != nil {
+		return common.PageVO{}, err
+	}
+	return common.PageVO{
+		Current: *dto.Page,
+		Pages:   total,
+		Records: res,
+		Size:    *dto.Rows,
+		Total:   total,
+	}, err
 }
 
 func (s acqSetService) CascadeDeleteByRtuId(context *gin.Context, id string) (bool, error) {

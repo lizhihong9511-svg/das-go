@@ -2,6 +2,7 @@ package database_acq
 
 import (
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -10,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"strings"
 )
 
 type acqYkRepository struct {
@@ -20,6 +22,45 @@ func NewAcqYkRepository(ds *datastore) store.AcqYkRepository {
 	return &acqYkRepository{
 		db: ds.db,
 	}
+}
+
+func (a acqYkRepository) NoTransmitPage(context *gin.Context, dto acq.AcqPointPageQueryDTO) ([]tacqyk.TacqYk, int64, error) {
+	var ykList []tacqyk.TacqYk
+	var total int64
+	var idList []string
+	if dto.RtuMrids != "" {
+		idList = strings.Split(dto.RtuMrids, ",")
+	}
+	db := a.db.WithContext(context)
+	// 构造子查询 select mrid from t\_transmit\_yx
+	subQuery := db.Table("t_transmit_yk").Select("mrid")
+	if dto.TransmitRtuMrid != "" {
+		subQuery = subQuery.Where("rtu_mrid = ?", dto.TransmitRtuMrid)
+	}
+
+	// 主查询
+	tx := db.Model(&tacqyk.TacqYk{}).Where("mrid NOT IN (?)", subQuery)
+
+	// rtu\_mrid in 条件
+	if len(idList) > 0 {
+		tx = tx.Where("rtu_mrid IN (?)", idList)
+	}
+	if keyword := dto.Keyword; keyword != "" {
+		tx = tx.Where("mrid like ? or name like ?", "%"+keyword+"%", "%"+keyword+"%")
+	}
+	if err := tx.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询总数失败: %w", err)
+	}
+	//查询数据
+	pageConf := gormutil.GetLimitAndOffset(dto.Page, dto.Rows)
+	if err := tx.
+		Limit(pageConf.Limit).
+		Offset(pageConf.Offset).
+		Order("rtu_mrid, point_no").
+		Find(&ykList).Error; err != nil {
+		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
+	}
+	return ykList, total, nil
 }
 
 func (a acqYkRepository) Count(context *gin.Context) (int64, error) {

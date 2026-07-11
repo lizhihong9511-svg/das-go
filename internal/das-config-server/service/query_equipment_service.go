@@ -68,13 +68,7 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 			key := fmt.Sprintf("t_dt_yc:%s:Ia1", switchDTO.ID)
 			val := s.redisCli.Client.HGet(c, key, "quality")
 			res, _ := strconv.Atoi(val.Val())
-			temp1 := true
-			temp0 := false
-			if res == 1 {
-				outputEquipment.Active = (*tbaseequipment.IntBool)(&temp1)
-			} else {
-				outputEquipment.Active = (*tbaseequipment.IntBool)(&temp0)
-			}
+			outputEquipment.Active = &res
 			oneEquipments = append(oneEquipments, outputEquipment)
 		}
 	}
@@ -154,7 +148,7 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 		if one.Mrid == switchDTO.ID {
 			vo.IsOutputSwitch = true
 			if one.Active != nil {
-				vo.SecondActive = *one.Active == true
+				vo.SecondActive = *one.Active == 1
 			}
 		}
 		res = append(res, vo)
