@@ -41,7 +41,11 @@ func (a acqTransmitYkService) ExcelIncImport(context *gin.Context, list []acq.Tr
 			PointNo: int(v.PointNo),
 		})
 	}
-	return a.repo.BatchInsertOrSave(context, tranmitYkList)
+	res, err := a.repo.BatchInsertOrSave(context, tranmitYkList)
+	if res {
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_yk")
+	}
+	return res, err
 }
 
 func (a acqTransmitYkService) GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error) {
@@ -95,6 +99,7 @@ func (a acqTransmitYkService) SaveTransmitByRtuList(context *gin.Context, dto *a
 				if !res {
 					return false, err
 				}
+				_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_yk")
 				return true, nil
 			}
 		}
@@ -116,17 +121,26 @@ func (a acqTransmitYkService) SaveTransmitByRtuList(context *gin.Context, dto *a
 		if !res {
 			return false, err
 		}
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_yk")
 		return true, nil
 	}
 	return false, nil
 }
 
 func (a acqTransmitYkService) Update(context *gin.Context, t *tacqtransmityk.TAcqTransmitYk) (bool, error) {
-	return a.repo.Update(context, t)
+	res, err := a.repo.Update(context, t)
+	if res {
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_yk")
+	}
+	return res, err
 }
 
 func (a acqTransmitYkService) Delete(context *gin.Context, dto *acq.DeleteTransmitByIdDTO) (bool, error) {
-	return a.repo.Delete(context, dto)
+	res, err := a.repo.Delete(context, dto)
+	if res {
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_yk")
+	}
+	return res, err
 }
 
 func (a acqTransmitYkService) BatchDelete(context *gin.Context, i *[]acq.DeleteTransmitByIdDTO) (bool, error) {
@@ -136,6 +150,7 @@ func (a acqTransmitYkService) BatchDelete(context *gin.Context, i *[]acq.DeleteT
 			return false, err
 		}
 	}
+	_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_yk")
 	return true, nil
 }
 

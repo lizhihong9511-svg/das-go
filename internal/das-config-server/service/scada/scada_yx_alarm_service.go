@@ -31,7 +31,7 @@ func (s scadaYxAlarmService) Add(context *gin.Context, alarm tscadayxalarm.TScad
 	var yxAlarmAddList []string
 	yxAlarmAddList = append(yxAlarmAddList, alarm.Mrid)
 	if res {
-		s.srv.BaseScadaService().SetAlarmTmpRedis(context, yxAlarmAddList, scada_api.ADD.GetOperation(), scada_api.YX_ALARM.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
+		s.srv.BaseScadaService().SetAlarmTmpRedis(context, yxAlarmAddList, scada_api.ADD.GetOperation(), scada_api.YX_ALARM_UPDATE.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
 	}
 	return res, err
 }
@@ -44,7 +44,7 @@ func (s scadaYxAlarmService) Update(context *gin.Context, alarm tscadayxalarm.TS
 	var yxAlarmAddList []string
 	yxAlarmAddList = append(yxAlarmAddList, alarm.Mrid)
 	if res {
-		s.srv.BaseScadaService().SetAlarmTmpRedis(context, yxAlarmAddList, scada_api.EDIT.GetOperation(), scada_api.YX_ALARM.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
+		s.srv.BaseScadaService().SetAlarmTmpRedis(context, yxAlarmAddList, scada_api.EDIT.GetOperation(), scada_api.YX_ALARM_UPDATE.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
 	}
 	return res, err
 }
@@ -57,7 +57,7 @@ func (s scadaYxAlarmService) Delete(context *gin.Context, mrids string) (bool, e
 	var yxAlarmAddList []string
 	yxAlarmAddList = append(yxAlarmAddList, mrids)
 	if res {
-		s.srv.BaseScadaService().SetAlarmTmpRedis(context, yxAlarmAddList, scada_api.DEL.GetOperation(), scada_api.YX_ALARM.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
+		s.srv.BaseScadaService().SetAlarmTmpRedis(context, yxAlarmAddList, scada_api.DEL.GetOperation(), scada_api.YX_ALARM_UPDATE.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
 	}
 	return res, err
 }
@@ -87,7 +87,7 @@ func (s scadaYxAlarmService) BatchDelete(context *gin.Context, mrids string) (bo
 		return false, err
 	}
 	if res {
-		s.srv.BaseScadaService().SetAlarmTmpRedis(context, mridList, scada_api.DEL.GetOperation(), scada_api.YX_ALARM.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
+		s.srv.BaseScadaService().SetAlarmTmpRedis(context, mridList, scada_api.DEL.GetOperation(), scada_api.YX_ALARM_UPDATE.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
 	}
 	return res, err
 }
@@ -101,7 +101,7 @@ func (s scadaYxAlarmService) BatchDeleteByList(c *gin.Context, list []string) (b
 		return false, err
 	}
 	if res {
-		s.srv.BaseScadaService().SetAlarmTmpRedis(c, list, scada_api.DEL.GetOperation(), scada_api.YX_ALARM.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
+		s.srv.BaseScadaService().SetAlarmTmpRedis(c, list, scada_api.DEL.GetOperation(), scada_api.YX_ALARM_UPDATE.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
 	}
 	return res, err
 }
@@ -138,7 +138,7 @@ func (s scadaYxAlarmService) SaveOrUpdateBatch(c *gin.Context, list []*tscadayxa
 		for _, alarm := range list {
 			mridList = append(mridList, alarm.Mrid)
 		}
-		s.srv.BaseScadaService().SetAlarmTmpRedis(c, mridList, scada_api.EDIT.GetOperation(), scada_api.YX_ALARM.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
+		s.srv.BaseScadaService().SetAlarmTmpRedis(c, mridList, scada_api.EDIT.GetOperation(), scada_api.YX_ALARM_UPDATE.GetKey(), scada_api.TABLE_YX_ALARM.GetTableName())
 	}
 	return res, err
 }

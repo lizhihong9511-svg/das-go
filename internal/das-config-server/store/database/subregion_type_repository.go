@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -54,7 +55,7 @@ func (r *subregionTypeRepository) Delete(c *gin.Context, id int64) (bool, error)
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联区域数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联区域数据")
 	}
 	resultDelete := r.db.WithContext(c).Model(&tbasesubregiontype.TBaseSubregionType{}).Where("id = ?", id).Delete(&tbasesubregiontype.TBaseSubregionType{})
 	if resultDelete.Error != nil {
@@ -79,7 +80,7 @@ func (r *subregionTypeRepository) BatchDelete(c *gin.Context, list []int64) (boo
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联区域数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联区域数据")
 	}
 	resultDelete := r.db.WithContext(c).Model(&tbasesubregiontype.TBaseSubregionType{}).Where("id in (?)", list).Delete(&tbasesubregiontype.TBaseSubregionType{})
 	if resultDelete.Error != nil {

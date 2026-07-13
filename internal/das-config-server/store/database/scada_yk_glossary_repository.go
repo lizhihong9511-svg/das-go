@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -83,7 +84,7 @@ func (r *scadaYkGlossaryRepository) ListByTypeBatch(c *gin.Context, ids []int64)
 func (r *scadaYkGlossaryRepository) ImportAndUpdateGlossary(c *gin.Context, list []*tscadaykglossary.TScadaYkGlossary) (bool, error) {
 	// 1. 参数验证
 	if len(list) == 0 {
-		return false, errors.New("数据列表不能为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "数据列表不能为空")
 	}
 	// 2. 验证必填字段
 	for i, temp := range list {

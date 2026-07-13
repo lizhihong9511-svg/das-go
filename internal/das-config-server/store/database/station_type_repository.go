@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -99,7 +100,7 @@ func (r *stationTypeRepository) Page(context *gin.Context, page *int64, rows *in
 func (r *stationTypeRepository) BatchCreateOrUpdate(context *gin.Context, types []tbasestationtype.TBaseStationType) (bool, error) {
 	// 1. 参数验证
 	if len(types) == 0 {
-		return false, errors.New("数据列表不能为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "数据列表不能为空")
 	}
 	// 2. 验证必填字段
 	for i, typeStation := range types {

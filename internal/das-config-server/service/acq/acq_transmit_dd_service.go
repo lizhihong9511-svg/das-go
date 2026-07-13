@@ -40,7 +40,11 @@ func (a acqTransmitDdService) ExcelIncImport(context *gin.Context, list []acq.Tr
 			PointNo: int(v.PointNo),
 		})
 	}
-	return a.repo.BatchInsertOrSave(context, tranmitDdList)
+	res, err := a.repo.BatchInsertOrSave(context, tranmitDdList)
+	if res {
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_dd")
+	}
+	return res, err
 }
 func (a acqTransmitDdService) GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error) {
 	return a.repo.GetExportData(context, list)
@@ -93,6 +97,7 @@ func (a acqTransmitDdService) SaveTransmitByRtuList(context *gin.Context, dto *a
 				if !res {
 					return false, err
 				}
+				_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_dd")
 				return true, nil
 			}
 		}
@@ -114,17 +119,26 @@ func (a acqTransmitDdService) SaveTransmitByRtuList(context *gin.Context, dto *a
 		if !res {
 			return false, err
 		}
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_dd")
 		return true, nil
 	}
 	return false, nil
 }
 
 func (a acqTransmitDdService) Update(context *gin.Context, t *tacqtransmitdd.TAcqTransmitDd) (bool, error) {
-	return a.repo.Update(context, t)
+	res, err := a.repo.Update(context, t)
+	if res {
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_dd")
+	}
+	return res, err
 }
 
 func (a acqTransmitDdService) Delete(context *gin.Context, dto *acq.DeleteTransmitByIdDTO) (bool, error) {
-	return a.repo.Delete(context, dto)
+	res, err := a.repo.Delete(context, dto)
+	if res {
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_dd")
+	}
+	return res, err
 }
 
 func (a acqTransmitDdService) BatchDelete(context *gin.Context, i *[]acq.DeleteTransmitByIdDTO) (bool, error) {
@@ -134,6 +148,7 @@ func (a acqTransmitDdService) BatchDelete(context *gin.Context, i *[]acq.DeleteT
 			return false, err
 		}
 	}
+	_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_dd")
 	return true, nil
 }
 

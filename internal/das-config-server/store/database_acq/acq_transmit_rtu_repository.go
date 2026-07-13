@@ -21,6 +21,11 @@ func NewAcqTransmitRtuRepository(ds *datastore) store.AcqTransmitRtuRepository {
 		db: ds.db,
 	}
 }
+
+func (a acqTransmitRtuRepository) Delete(context *gin.Context, mrid string, master string) (bool, error) {
+	res := a.db.WithContext(context).Where("mrid = ?", mrid).Where("master = ?", master).Delete(&tacqtransmitrtu.TAcqTransmitRtu{})
+	return res.Error == nil, res.Error
+}
 func (a acqTransmitRtuRepository) Add(context *gin.Context, rtu tacqtransmitrtu.TAcqTransmitRtu) (bool, error) {
 	var count int64
 	a.db.WithContext(context).Model(&tacqtransmitrtu.TAcqTransmitRtu{}).Where("master = ?", rtu.Master).Count(&count)

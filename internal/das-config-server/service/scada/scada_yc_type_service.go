@@ -1,13 +1,14 @@
 package scada
 
 import (
-	"errors"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayctype"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"strconv"
@@ -32,11 +33,11 @@ func (s *scadaYcTypeService) Add(context *gin.Context, t *tscadayctype.TScadaYcT
 func (s *scadaYcTypeService) AddTypeAndGlossary(context *gin.Context, dto *scada_api.ScadaYcTypeDTO) (bool, error) {
 	// 校验传输数据是否为空
 	if dto == nil {
-		return false, errors.New("新增遥测类型和术语失败！原因：传输数据为空!请检查!")
+		return false, errors.WithCode(code.ErrBusinessCode, "新增遥测类型和术语失败！原因：传输数据为空!请检查!")
 	}
 	// 校验ID：新增时禁止传入ID
 	if dto.ID != nil && *dto.ID != 0 {
-		return false, errors.New("新增遥信类型和术语失败！原因：禁止传入唯一标识!请检查!")
+		return false, errors.WithCode(code.ErrBusinessCode, "新增遥信类型和术语失败！原因：禁止传入唯一标识!请检查!")
 	}
 	// 查询数据库中最大的id并加一
 	oneMax, err := s.repo.GetMaxId(context)
@@ -51,11 +52,11 @@ func (s *scadaYcTypeService) AddTypeAndGlossary(context *gin.Context, dto *scada
 	}
 	// 校验类型名称
 	if dto.Name == "" {
-		return false, errors.New("新增遥测类型和术语失败！原因：类型名称为空!请检查!")
+		return false, errors.WithCode(code.ErrBusinessCode, "新增遥测类型和术语失败！原因：类型名称为空!请检查!")
 	}
 	// 校验类型说明
 	if dto.Description == "" {
-		return false, errors.New("新增遥测类型和术语失败！原因：类型说明为空!请检查!")
+		return false, errors.WithCode(code.ErrBusinessCode, "新增遥测类型和术语失败！原因：类型说明为空!请检查!")
 	}
 	// 构建实体对象
 	scadaYcType := &tscadayctype.TScadaYcType{
@@ -66,19 +67,19 @@ func (s *scadaYcTypeService) AddTypeAndGlossary(context *gin.Context, dto *scada
 	// 保存遥测类型
 	saveRes, err := s.repo.Add(context, scadaYcType)
 	if err != nil {
-		return false, errors.New("新增遥测类型和术语失败！原因：遥测类型保存到数据库失败!")
+		return false, errors.WithCode(code.ErrBusinessCode, "新增遥测类型和术语失败！原因：遥测类型保存到数据库失败!")
 	}
 	// 处理遥测术语表
 	if dto.GlossarySwitch {
 		// 根据名称查询刚保存的类型
 		if !saveRes {
-			return false, errors.New("新增遥测类型和术语失败！原因：遥测类型保存到数据库失败!")
+			return false, errors.WithCode(code.ErrBusinessCode, "新增遥测类型和术语失败！原因：遥测类型保存到数据库失败!")
 		}
 		// 生成遥测术语列表
 		scadaYcGlossaryList := s.generateScadaYcGlossaryList(newId, dto)
 		_, err = s.scadaYcGlossaryService.CheckAndInsertGlossary(context, scadaYcGlossaryList)
 		if err != nil {
-			return false, errors.New("新增遥测类型和术语失败！原因：遥测术语保存到数据库失败!")
+			return false, errors.WithCode(code.ErrBusinessCode, "新增遥测类型和术语失败！原因：遥测术语保存到数据库失败!")
 		}
 	}
 	return true, nil
@@ -135,12 +136,12 @@ func (s *scadaYcTypeService) Update(context *gin.Context, t *tscadayctype.TScada
 func (s *scadaYcTypeService) UpdateTypeAndGlossary(context *gin.Context, dto *scada_api.ScadaYcTypeDTO) (bool, error) {
 	// 校验传输数据是否为空
 	if dto == nil {
-		return false, errors.New("修改遥测类型和术语失败！原因：传输数据为空!请检查!")
+		return false, errors.WithCode(code.ErrBusinessCode, "修改遥测类型和术语失败！原因：传输数据为空!请检查!")
 	}
 
 	// 校验ID
 	if dto.ID == nil || *dto.ID == 0 {
-		return false, errors.New("修改遥测类型和术语失败！原因：唯一标识为空!请检查!")
+		return false, errors.WithCode(code.ErrBusinessCode, "修改遥测类型和术语失败！原因：唯一标识为空!请检查!")
 	}
 
 	// 更新遥测类型
@@ -151,7 +152,7 @@ func (s *scadaYcTypeService) UpdateTypeAndGlossary(context *gin.Context, dto *sc
 	}
 	_, err := s.repo.Update(context, scadaYcType)
 	if err != nil {
-		return false, errors.New("修改遥测类型和术语失败！原因：遥测类型更新到数据库失败!")
+		return false, errors.WithCode(code.ErrBusinessCode, "修改遥测类型和术语失败！原因：遥测类型更新到数据库失败!")
 	}
 	// 查询该类型下的所有术语
 	typeId := *dto.ID
@@ -192,19 +193,19 @@ func (s *scadaYcTypeService) UpdateTypeAndGlossary(context *gin.Context, dto *sc
 			// 新增术语
 			newGlossaryList := s.generateScadaYcGlossaryList(typeId, dto)
 			if _, err := s.scadaYcGlossaryService.CheckAndInsertGlossary(context, newGlossaryList); err != nil {
-				return false, errors.New("修改遥测类型和术语失败！原因：遥测术语保存到数据库失败! 请检查!")
+				return false, errors.WithCode(code.ErrBusinessCode, "修改遥测类型和术语失败！原因：遥测术语保存到数据库失败! 请检查!")
 			}
 		} else {
 			// 更新术语
 			if _, err := s.scadaYcGlossaryService.BatchUpdate(context, scadaYcGlossaryList); err != nil {
-				return false, errors.New("修改遥测类型和术语失败！原因：遥测术语更新到数据库失败! 请检查!")
+				return false, errors.WithCode(code.ErrBusinessCode, "修改遥测类型和术语失败！原因：遥测术语更新到数据库失败! 请检查!")
 			}
 		}
 	} else {
 		// 删除术语
 		if len(scadaYcGlossaryList) > 0 {
 			if _, err := s.scadaYcGlossaryService.DeleteByType(context, typeId); err != nil {
-				return false, errors.New("修改遥测类型和术语失败！原因：遥测术语清空失败! 请检查!")
+				return false, errors.WithCode(code.ErrBusinessCode, "修改遥测类型和术语失败！原因：遥测术语清空失败! 请检查!")
 			}
 		}
 	}
@@ -215,15 +216,15 @@ func (s *scadaYcTypeService) Delete(context *gin.Context, id string) (bool, erro
 	var typeId int64
 	typeId, _ = strconv.ParseInt(id, 10, 64)
 	if typeId < 10000 {
-		return false, errors.New("唯一编号(id)必须大于1万")
+		return false, errors.WithCode(code.ErrBusinessCode, "唯一编号(id)必须大于1万")
 	}
 	_, err := s.scadaYcGlossaryService.DeleteByType(context, typeId)
 	if err != nil {
-		return false, errors.New("删除遥测类型和术语失败！原因：遥测术语清空失败! 请检查!")
+		return false, errors.WithCode(code.ErrBusinessCode, "删除遥测类型和术语失败！原因：遥测术语清空失败! 请检查!")
 	}
 	_, err = s.repo.Delete(context, typeId)
 	if err != nil {
-		return false, errors.New("删除遥测类型和术语失败！原因：遥测类型删除失败! 请检查!")
+		return false, errors.WithCode(code.ErrBusinessCode, "删除遥测类型和术语失败！原因：遥测类型删除失败! 请检查!")
 	}
 	return true, nil
 }
@@ -233,15 +234,15 @@ func (s *scadaYcTypeService) BatchDelete(context *gin.Context, list []string) (b
 	for _, id := range list {
 		typeId, _ := strconv.ParseInt(id, 10, 64)
 		if typeId < 10000 {
-			return false, errors.New("唯一编号(id)必须大于1万")
+			return false, errors.WithCode(code.ErrBusinessCode, "唯一编号(id)必须大于1万")
 		}
 		typeIds = append(typeIds, typeId)
 	}
 	if _, err := s.scadaYcGlossaryService.DeleteByTypeBatch(context, typeIds); err != nil {
-		return false, errors.New("删除遥测类型和术语失败！原因：遥测术语清空失败! 请检查!")
+		return false, errors.WithCode(code.ErrBusinessCode, "删除遥测类型和术语失败！原因：遥测术语清空失败! 请检查!")
 	}
 	if _, err := s.repo.BatchDelete(context, typeIds); err != nil {
-		return false, errors.New("删除遥测类型和术语失败！原因：遥测类型删除失败! 请检查!")
+		return false, errors.WithCode(code.ErrBusinessCode, "删除遥测类型和术语失败！原因：遥测类型删除失败! 请检查!")
 	}
 	return true, nil
 }

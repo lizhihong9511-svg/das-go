@@ -40,7 +40,11 @@ func (a acqTransmitSetService) ExcelIncImport(context *gin.Context, list []acq.T
 			PointNo: int(v.PointNo),
 		})
 	}
-	return a.repo.BatchInsertOrSave(context, tranmitSetList)
+	res, err := a.repo.BatchInsertOrSave(context, tranmitSetList)
+	if res {
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_set")
+	}
+	return res, err
 }
 func (a acqTransmitSetService) GetExportData(context *gin.Context, list []string) ([]*acq.TransmitExportVo, error) {
 	return a.repo.GetExportData(context, list)
@@ -93,6 +97,7 @@ func (a acqTransmitSetService) SaveTransmitByRtuList(context *gin.Context, dto *
 				if !res {
 					return false, err
 				}
+				_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_set")
 				return true, nil
 			}
 		}
@@ -114,17 +119,26 @@ func (a acqTransmitSetService) SaveTransmitByRtuList(context *gin.Context, dto *
 		if !res {
 			return false, err
 		}
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_set")
 		return true, nil
 	}
 	return false, nil
 }
 
 func (a acqTransmitSetService) Update(context *gin.Context, t *tacqtransmitset.TAcqTransmitSet) (bool, error) {
-	return a.repo.Update(context, t)
+	res, err := a.repo.Update(context, t)
+	if res {
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_set")
+	}
+	return res, err
 }
 
 func (a acqTransmitSetService) Delete(context *gin.Context, dto *acq.DeleteTransmitByIdDTO) (bool, error) {
-	return a.repo.Delete(context, dto)
+	res, err := a.repo.Delete(context, dto)
+	if res {
+		_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_set")
+	}
+	return res, err
 }
 
 func (a acqTransmitSetService) BatchDelete(context *gin.Context, i *[]acq.DeleteTransmitByIdDTO) (bool, error) {
@@ -134,6 +148,7 @@ func (a acqTransmitSetService) BatchDelete(context *gin.Context, i *[]acq.Delete
 			return false, err
 		}
 	}
+	_ = a.dasConfigSrv.AcqStore().AcqSysTableRepository().Publish(context, "t_transmit_set")
 	return true, nil
 }
 

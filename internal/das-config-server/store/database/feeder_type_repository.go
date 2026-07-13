@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeedertype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -54,7 +55,7 @@ func (r *feederTypeRepository) Delete(c *gin.Context, id int64) (bool, error) {
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联馈线数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联馈线数据")
 	}
 	resultDelete := r.db.WithContext(c).Model(&tbasefeedertype.TBaseFeederType{}).Where("id = ?", id).Delete(&tbasefeedertype.TBaseFeederType{})
 	if resultDelete.Error != nil {
@@ -79,7 +80,7 @@ func (r *feederTypeRepository) BatchDelete(c *gin.Context, list []int64) (bool, 
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联馈线数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联馈线数据")
 	}
 	resultDelete := r.db.WithContext(c).Model(&tbasefeedertype.TBaseFeederType{}).Where("id in (?)", list).Delete(&tbasefeedertype.TBaseFeederType{})
 	if resultDelete.Error != nil {

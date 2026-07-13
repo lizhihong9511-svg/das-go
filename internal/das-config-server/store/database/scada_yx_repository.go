@@ -8,6 +8,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -45,7 +46,7 @@ func (r *scadaYxRepository) Add(c *gin.Context, yx tscadayx.TScadaYx) (bool, err
 		return false, err
 	}
 	if count > 0 {
-		return false, errors.New("mrid重复！")
+		return false, errors.WithCode(code.ErrBusinessCode, "mrid重复！")
 	}
 	if err := r.db.WithContext(c).Create(&yx).Error; err != nil {
 		return false, err
@@ -63,7 +64,7 @@ func (r *scadaYxRepository) Update(c *gin.Context, yx tscadayx.TScadaYx) (bool, 
 
 func (r *scadaYxRepository) UpdateByMrids(c *gin.Context, yxdto scada_api.BatchUpdateYXDTO) (bool, error) {
 	if len(yxdto.MridList) == 0 || yxdto.Yx == nil || yxdto.BatchUpdateMarkYXDTO == nil {
-		return false, errors.New("参数不完整")
+		return false, errors.WithCode(code.ErrBusinessCode, "参数不完整")
 	}
 	yx := yxdto.Yx
 	mark := yxdto.BatchUpdateMarkYXDTO
@@ -141,13 +142,13 @@ func (r *scadaYxRepository) Delete(c *gin.Context, mrids string) (bool, error) {
 		return false, err
 	}
 	if count > 0 {
-		return false, errors.New("存在关联【遥控点】数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联【遥控点】数据")
 	}
 	if err := r.db.WithContext(c).Model(&tscadaset.TScadaSet{}).Where("associate_mrid = ?", mrids).Where("associate_mrid_type = ?", scada_api.POINT_YX.GetCode()).Count(&count).Error; err != nil {
 		return false, err
 	}
 	if count > 0 {
-		return false, errors.New("存在关联【设置点】数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联【设置点】数据")
 	}
 	result := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid = ?", mrids).Delete(&tscadayx.TScadaYx{})
 	if result.Error != nil {
@@ -162,13 +163,13 @@ func (r *scadaYxRepository) BatchDelete(c *gin.Context, list []string) (bool, er
 		return false, err
 	}
 	if count > 0 {
-		return false, errors.New("存在关联【遥控点】数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联【遥控点】数据")
 	}
 	if err := r.db.WithContext(c).Model(&tscadaset.TScadaSet{}).Where("associate_mrid IN ?", list).Where("associate_mrid_type = ?", scada_api.POINT_YX.GetCode()).Count(&count).Error; err != nil {
 		return false, err
 	}
 	if count > 0 {
-		return false, errors.New("存在关联【设置点】数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联【设置点】数据")
 	}
 	result := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid IN ?", list).Delete(&tscadayx.TScadaYx{})
 	if result.Error != nil {

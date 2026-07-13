@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaset"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -33,7 +34,7 @@ func (r scadaSetRepository) Add(c *gin.Context, set tscadaset.TScadaSet) (bool, 
 		return false, err
 	}
 	if count > 0 {
-		return false, errors.New("mrid重复！")
+		return false, errors.WithCode(code.ErrBusinessCode, "mrid重复！")
 	}
 	if err := r.db.WithContext(c).Create(&set).Error; err != nil {
 		return false, err
@@ -51,7 +52,7 @@ func (r scadaSetRepository) Update(c *gin.Context, set tscadaset.TScadaSet) (boo
 
 func (r scadaSetRepository) UpdateByMrids(c *gin.Context, dto scada_api.BatchUpdateSetDTO) (bool, error) {
 	if len(dto.MridList) == 0 || dto.Set == nil || dto.BatchUpdateMarkSetDto == nil {
-		return false, errors.New("参数不完整")
+		return false, errors.WithCode(code.ErrBusinessCode, "参数不完整")
 	}
 	set := dto.Set
 	mark := dto.BatchUpdateMarkSetDto

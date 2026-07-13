@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqdd"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -280,7 +281,7 @@ func (r acqDdRepository) ListByRtuIds(context *gin.Context, list []*string, keyw
 func (r acqDdRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqdd.TacqDd) (string, error) {
 	// 1. 参数验证
 	if len(list) == 0 {
-		return "数据列表不能为空", errors.New("数据列表不能为空")
+		return "数据列表不能为空", errors.WithCode(code.ErrBusinessCode, "数据列表不能为空")
 	}
 	// 2. 验证必填字段
 	for i, set := range list {

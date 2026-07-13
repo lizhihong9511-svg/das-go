@@ -4,12 +4,18 @@ package acq
 type AcqRedisTmpEnum string
 
 const (
-	AcqYX  AcqRedisTmpEnum = "tmp_t_acq_yx:"  // 遥信
-	AcqYC  AcqRedisTmpEnum = "tmp_t_acq_yc:"  // 遥测
-	AcqYK  AcqRedisTmpEnum = "tmp_t_acq_yk:"  // 遥控
-	AcqDD  AcqRedisTmpEnum = "tmp_t_acq_dd:"  // 电度
-	AcqSET AcqRedisTmpEnum = "tmp_t_acq_set:" // 设置
-	AcqFW  AcqRedisTmpEnum = "tmp_t_acq_fw:"  // 防误
+	//AcqYX  AcqRedisTmpEnum = "tmp_t_acq_yx:"  // 遥信
+	//AcqYC  AcqRedisTmpEnum = "tmp_t_acq_yc:"  // 遥测
+	//AcqYK  AcqRedisTmpEnum = "tmp_t_acq_yk:"  // 遥控
+	//AcqDD  AcqRedisTmpEnum = "tmp_t_acq_dd:"  // 电度
+	//AcqSET AcqRedisTmpEnum = "tmp_t_acq_set:" // 设置
+	//AcqFW  AcqRedisTmpEnum = "tmp_t_acq_fw:"  // 防误
+	AcqYX  AcqRedisTmpEnum = "update_t_acq_yx:"  // 遥信
+	AcqYC  AcqRedisTmpEnum = "update_t_acq_yc:"  // 遥测
+	AcqYK  AcqRedisTmpEnum = "update_t_acq_yk:"  // 遥控
+	AcqDD  AcqRedisTmpEnum = "update_t_acq_dd:"  // 电度
+	AcqSET AcqRedisTmpEnum = "update_t_acq_set:" // 设置
+	AcqFW  AcqRedisTmpEnum = "update_t_acq_fw:"  // 防误
 )
 
 // Key 获取枚举对应的redis前缀

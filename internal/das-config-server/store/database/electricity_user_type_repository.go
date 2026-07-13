@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityusertype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -65,7 +66,7 @@ func (r electricityUserTypeRepository) Delete(c *gin.Context, id int64) (bool, e
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联用户数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联用户数据")
 	}
 	query := r.db.WithContext(c).Model(&tbaseelectricityusertype.TBaseElectricityUserType{})
 	resultDelete := query.Where("id = ?", id).Delete(&tbaseelectricityusertype.TBaseElectricityUserType{})
@@ -92,7 +93,7 @@ func (r electricityUserTypeRepository) BatchDelete(c *gin.Context, list []int64)
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联用户数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联用户数据")
 	}
 	query := r.db.WithContext(c).Model(&tbaseelectricityusertype.TBaseElectricityUserType{})
 	resultDelete := query.Where("id in (?)", list).Delete(&tbaseelectricityusertype.TBaseElectricityUserType{})

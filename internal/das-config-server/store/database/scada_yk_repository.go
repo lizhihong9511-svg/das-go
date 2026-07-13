@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -31,7 +32,7 @@ func (r scadaYkRepository) Add(c *gin.Context, yk tscadayk.TScadaYk) (bool, erro
 	var count int64
 	r.db.Where("mrid = ?", yk.Mrid).Model(&tscadayk.TScadaYk{}).Count(&count)
 	if count > 0 {
-		return false, errors.New("mrid数据重复")
+		return false, errors.WithCode(code.ErrBusinessCode, "mrid数据重复")
 	}
 	if err := r.db.WithContext(c).Create(&yk).Error; err != nil {
 		return false, err
@@ -49,7 +50,7 @@ func (r scadaYkRepository) Update(c *gin.Context, yk tscadayk.TScadaYk) (bool, e
 
 func (r scadaYkRepository) UpdateByMrids(c *gin.Context, dto scada_api.BatchUpdateYkDTO) (bool, error) {
 	if len(dto.MridList) == 0 || dto.Yk == nil || dto.BatchUpdateMarkYkDTO == nil {
-		return false, errors.New("参数不完整")
+		return false, errors.WithCode(code.ErrBusinessCode, "参数不完整")
 	}
 	yk := dto.Yk
 	mark := dto.BatchUpdateMarkYkDTO

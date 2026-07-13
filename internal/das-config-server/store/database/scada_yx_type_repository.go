@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxtype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -100,7 +101,7 @@ func (r *scadaYxTypeRepository) Page(c *gin.Context, dto scada_api.ScadaYcTypePa
 func (r *scadaYxTypeRepository) ImportAndUpdate(c *gin.Context, list []*tscadayxtype.TScadaYxType) (bool, error) {
 	// 1. 参数验证
 	if len(list) == 0 {
-		return false, errors.New("数据列表不能为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "数据列表不能为空")
 	}
 	// 2. 验证必填字段
 	for i, temp := range list {

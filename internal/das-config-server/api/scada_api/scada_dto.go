@@ -64,6 +64,16 @@ type TmpRedisDTO struct {
 	Type    string `json:"type" form:"type" redis:"type"`
 }
 
+type UpdateRedisDTO struct {
+	Time int64  `json:"time" form:"time" redis:"time"`
+	Mrid string `json:"mrid" form:"mrid" redis:"mrid"`
+	Type string `json:"type" form:"type" redis:"type"`
+}
+
+type UpdateRedisVO struct {
+	Mrids []*UpdateRedisDTO `json:"mrids" form:"mrids" redis:"mrids"`
+}
+
 type BatchUpdateMarkYXDTO struct {
 	MarkPrefix         bool `json:"markPrefix" form:"markPrefix"`                 //勾选框--前缀
 	MarkStationMrid    bool `json:"markStationMrid" form:"markStationMrid"`       //勾选框--站址

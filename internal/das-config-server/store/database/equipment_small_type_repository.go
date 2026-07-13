@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -89,7 +90,7 @@ func (r *equipmentSmallTypeRepository) Delete(ctx *gin.Context, id int64) (bool,
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联设备数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
 	resultDelete := r.db.WithContext(ctx).Where("id = ?", id).Delete(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{})
 	if resultDelete.Error != nil {
@@ -106,7 +107,7 @@ func (r *equipmentSmallTypeRepository) BatchDelete(ctx *gin.Context, ids []int64
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联设备数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
 	resultDelete := r.db.WithContext(ctx).Where("id IN ?", ids).Delete(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{})
 	if resultDelete.Error != nil {

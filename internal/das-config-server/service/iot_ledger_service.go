@@ -852,7 +852,7 @@ func (i iotLedgerService) BatchDeleteEdgeEquipments(c *gin.Context, list []strin
 	i.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid IN ?", list).Update("parent_mrid", nil)
 	res, _ := i.srv.Store().EquipmentRepository().BatchDelete(c, list)
 	if res {
-		i.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, list, scada_api.DEL.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+		i.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, list, scada_api.DEL.GetOperation(), scada_api.UPDATE_EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
 	}
 	return res, nil
 }
@@ -1087,11 +1087,11 @@ func pkcs5Padding(data []byte, blockSize int) []byte {
 // 手动去除 PKCS5 填充
 func pkcs5UnPadding(data []byte) ([]byte, error) {
 	if len(data) == 0 {
-		return nil, errors.New("empty data")
+		return nil, errors.WithCode(code.ErrBusinessCode, "empty data")
 	}
 	padLen := int(data[len(data)-1])
 	if padLen <= 0 || padLen > len(data) {
-		return nil, errors.New("invalid pkcs5 padding")
+		return nil, errors.WithCode(code.ErrBusinessCode, "invalid pkcs5 padding")
 	}
 	return data[:len(data)-padLen], nil
 }
@@ -1124,7 +1124,7 @@ func sm4EcbDecryptManual(key, cipherData []byte) ([]byte, error) {
 	blockSize := block.BlockSize()
 
 	if len(cipherData)%blockSize != 0 {
-		return nil, errors.New("cipher data not aligned with block size")
+		return nil, errors.WithCode(code.ErrBusinessCode, "cipher data not aligned with block size")
 	}
 
 	out := make([]byte, len(cipherData))
@@ -1286,7 +1286,7 @@ func (i iotLedgerService) UpdateEquipmentInfo(c *gin.Context, dto equipment.Upda
 		equipmentNew.StationMrid = equipmentOld.StationMrid
 	}
 	result, _ := i.srv.Store().EquipmentRepository().UpdateEquipment(c, &equipmentNew)
-	i.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, equipmentNew.Mrid, scada_api.EDIT.GetOperation(), scada_api.EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
+	i.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, equipmentNew.Mrid, scada_api.EDIT.GetOperation(), scada_api.UPDATE_EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
 	if addPointFlag {
 		go func() {
 			addEquipmentAndCase := equipment.AddEquipmentAndCase{
@@ -1333,7 +1333,7 @@ func (i iotLedgerService) EdgeEquipmentsByMrid(c *gin.Context, mrid string) (iot
 
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return iotEquipmentVO, errors.New("未找到对应的边缘设备")
+			return iotEquipmentVO, errors.WithCode(code.ErrBusinessCode, "未找到对应的边缘设备")
 		}
 	}
 	// 从Redis获取设备在线状态

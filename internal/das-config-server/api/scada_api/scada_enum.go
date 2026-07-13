@@ -19,20 +19,32 @@ type RedisTmpEnum struct {
 }
 
 var (
-	YX        = RedisTmpEnum{Key: "tmp_t_scada_yx:"}
-	YC        = RedisTmpEnum{Key: "tmp_t_scada_yc:"}
-	YK        = RedisTmpEnum{Key: "tmp_t_scada_yk:"}
-	DD        = RedisTmpEnum{Key: "tmp_t_scada_dd:"}
-	SET       = RedisTmpEnum{Key: "tmp_t_scada_set:"}
-	FW        = RedisTmpEnum{Key: "tmp_t_scada_fw:"}
-	EQUIPMENT = RedisTmpEnum{Key: "tmp_t_base_equipment:"}
+	YX               = RedisTmpEnum{Key: "tmp_t_scada_yx:"}
+	UPDATE_YX        = RedisTmpEnum{Key: "update_t_scada_yx:"}
+	YC               = RedisTmpEnum{Key: "tmp_t_scada_yc:"}
+	UPDATE_YC        = RedisTmpEnum{Key: "update_t_scada_yc:"}
+	YK               = RedisTmpEnum{Key: "tmp_t_scada_yk:"}
+	UPDATE_YK        = RedisTmpEnum{Key: "update_t_scada_yk:"}
+	DD               = RedisTmpEnum{Key: "tmp_t_scada_dd:"}
+	UPDATE_DD        = RedisTmpEnum{Key: "update_t_scada_dd:"}
+	SET              = RedisTmpEnum{Key: "tmp_t_scada_set:"}
+	UPDATE_SET       = RedisTmpEnum{Key: "update_t_scada_set:"}
+	FW               = RedisTmpEnum{Key: "tmp_t_scada_fw:"}
+	UPDATE_FW        = RedisTmpEnum{Key: "update_t_scada_fw:"}
+	EQUIPMENT        = RedisTmpEnum{Key: "tmp_t_base_equipment:"}
+	UPDATE_EQUIPMENT = RedisTmpEnum{Key: "update_t_scada_equipment:"}
 
-	YX_ALARM  = RedisTmpEnum{Key: "tmp_t_scada_yx_alarm:"}
-	YC_ALARM  = RedisTmpEnum{Key: "tmp_t_scada_yc_alarm:"}
-	YK_ALARM  = RedisTmpEnum{Key: "tmp_t_scada_yk_alarm:"}
-	DD_ALARM  = RedisTmpEnum{Key: "tmp_t_scada_dd_alarm:"}
-	SET_ALARM = RedisTmpEnum{Key: "tmp_t_scada_set_alarm:"}
-	FW_ALARM  = RedisTmpEnum{Key: "tmp_t_scada_fw_alarm:"}
+	YX_ALARM         = RedisTmpEnum{Key: "tmp_t_scada_yx_alarm:"}
+	YX_ALARM_UPDATE  = RedisTmpEnum{Key: "update_t_scada_yx_alarm:"}
+	YC_ALARM         = RedisTmpEnum{Key: "tmp_t_scada_yc_alarm:"}
+	YC_ALARM_UPDATE  = RedisTmpEnum{Key: "update_t_scada_yc_alarm:"}
+	YK_ALARM         = RedisTmpEnum{Key: "tmp_t_scada_yk_alarm:"}
+	YK_ALARM_UPDATE  = RedisTmpEnum{Key: "update_t_scada_yk_alarm:"}
+	DD_ALARM         = RedisTmpEnum{Key: "tmp_t_scada_dd_alarm:"}
+	DD_ALARM_UPDATE  = RedisTmpEnum{Key: "update_t_scada_dd_alarm:"}
+	SET_ALARM        = RedisTmpEnum{Key: "tmp_t_scada_set_alarm:"}
+	SET_ALARM_UPDATE = RedisTmpEnum{Key: "update_t_scada_set_alarm:"}
+	FW_ALARM         = RedisTmpEnum{Key: "tmp_t_scada_fw_alarm:"}
 )
 
 func (e RedisTmpEnum) GetKey() string {

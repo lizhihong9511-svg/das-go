@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmenttype"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -74,7 +75,7 @@ func (r *equipmentTypeRepository) Delete(ctx *gin.Context, id int64) (bool, erro
 		return false, resultST.Error
 	}
 	if countST > 0 {
-		return false, errors.New("存在关联设备小类数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备小类数据")
 	}
 	//查询是否存在关联设备数据
 	var count int64
@@ -83,7 +84,7 @@ func (r *equipmentTypeRepository) Delete(ctx *gin.Context, id int64) (bool, erro
 		return false, result.Error
 	}
 	if count > 0 {
-		return false, errors.New("存在关联设备数据")
+		return false, errors.WithCode(code.ErrBusinessCode, "存在关联设备数据")
 	}
 	resultDelete := r.db.WithContext(ctx).Where("id = ?", id).Delete(&tbaseequipmenttype.TBaseEquipmentType{})
 	if resultDelete.Error != nil {

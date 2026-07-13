@@ -9,6 +9,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -149,7 +150,7 @@ func (s *electricityUserService) GetUserDetailByRadioAreaMrid(context *gin.Conte
 	baseElectricityUserList, _ := s.repo.List(context, electricity_user.BaseElectricityUserQueryDTO{RadioAreaMrid: mrid, TypeList: &[]int64{2, 3, 4, 43}})
 	if baseElectricityUserList == nil || len(baseElectricityUserList) == 0 {
 		log.Info("台区下无用户")
-		return electricityUserGroupDTOList, errors.New("台区下无用户")
+		return electricityUserGroupDTOList, errors.WithCode(code.ErrBusinessCode, "台区下无用户")
 	}
 	for _, item := range baseElectricityUserList {
 		vo := &electricity_user.ElectricityUserGroupVO{
@@ -367,7 +368,7 @@ func (s *electricityUserService) GetAllShellBreaker(context *gin.Context, mrid s
 func (s *electricityUserService) UserBindGraph(context *gin.Context, electricityUserId string, graphId string) (bool, error) {
 	baseElectricityUser, _ := s.repo.GetById(context, electricityUserId)
 	if baseElectricityUser == nil {
-		return false, errors.New("用户不存在")
+		return false, errors.WithCode(code.ErrBusinessCode, "用户不存在")
 	}
 	// 根据类型设置对应的图
 	switch baseElectricityUser.Type {

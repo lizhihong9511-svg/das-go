@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyc"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqyk"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -74,7 +75,7 @@ func (a acqYkRepository) Count(context *gin.Context) (int64, error) {
 func (a acqYkRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqyk.TacqYk) (string, error) {
 	// 1. 参数验证
 	if len(list) == 0 {
-		return "数据列表不能为空", errors.New("数据列表不能为空")
+		return "数据列表不能为空", errors.WithCode(code.ErrBusinessCode, "数据列表不能为空")
 	}
 	// 2. 验证必填字段
 	for i, yc := range list {
@@ -285,7 +286,7 @@ func (a acqYkRepository) Add(context *gin.Context, yk tacqyk.TacqYk) (bool, erro
 		return false, err
 	}
 	if count > 0 {
-		return false, errors.New("数据重复,RTU号:" + yk.RtuMrid + "点序号已经存在:" + string(yk.PointNo))
+		return false, errors.WithCode(code.ErrBusinessCode, "数据重复,RTU号:"+yk.RtuMrid+"点序号已经存在:"+string(yk.PointNo))
 	}
 	if err := a.db.WithContext(context).Model(&tacqyk.TacqYk{}).Create(&yk).Error; err != nil {
 		return false, err

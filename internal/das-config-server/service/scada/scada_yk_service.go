@@ -8,6 +8,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -40,7 +41,7 @@ func (s scadaYkService) Add(context *gin.Context, yk tscadayk.TScadaYk) (bool, e
 		return false, err
 	}
 	if res {
-		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(context, yk.Mrid, scada_api.ADD.GetOperation(), scada_api.YK.GetKey(), scada_api.TABLE_YK.GetTableName())
+		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(context, yk.Mrid, scada_api.ADD.GetOperation(), scada_api.UPDATE_YK.GetKey(), scada_api.TABLE_YK.GetTableName())
 	}
 	return true, nil
 }
@@ -57,7 +58,7 @@ func (s scadaYkService) Update(context *gin.Context, yk tscadayk.TScadaYk) (bool
 		acqPoint.Prefix = *yk.Prefix
 		acqPoint.Description = yk.Description
 		_, _ = s.srv.AcqService().AcqYkService().UpdateAcqYk(context, acqPoint)
-		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(context, yk.Mrid, scada_api.DEL.GetOperation(), scada_api.YK.GetKey(), scada_api.TABLE_YK.GetTableName())
+		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(context, yk.Mrid, scada_api.DEL.GetOperation(), scada_api.UPDATE_YK.GetKey(), scada_api.TABLE_YK.GetTableName())
 	}
 	return res, err
 }
@@ -66,13 +67,13 @@ func (s scadaYkService) BatchUpdateDeploy(context *gin.Context, dto scada_api.Ba
 	// 1 参数校验
 	mridList := dto.MridList
 	if len(mridList) == 0 {
-		return false, errors.New("id列表为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "id列表为空")
 	}
 
 	yk := dto.Yk
 	batchMark := dto.BatchUpdateMarkYkDTO
 	if yk == nil || batchMark == nil {
-		return false, errors.New("参数不完整")
+		return false, errors.WithCode(code.ErrBusinessCode, "参数不完整")
 	}
 
 	// 2 更新采集遥信点前缀
@@ -87,18 +88,18 @@ func (s scadaYkService) BatchUpdateDeploy(context *gin.Context, dto scada_api.Ba
 		//批量更新前缀
 		ok, err := s.srv.AcqService().AcqYkService().BatchUpdatePrefix(context, acqPoints)
 		if err != nil || !ok {
-			return false, errors.New("批量修改采集遥信点失败")
+			return false, errors.WithCode(code.ErrBusinessCode, "批量修改采集遥控点失败")
 		}
 	}
 
-	// 3 批量更新 Yx 主表
+	// 3 批量更新 Yk 主表
 	_, err := s.repo.UpdateByMrids(context, dto)
 	if err != nil {
-		return false, errors.New("批量修改遥信配置失败")
+		return false, errors.WithCode(code.ErrBusinessCode, "批量修改遥控配置失败")
 	}
 
 	// 4 写 Redis 临时配置
-	s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(context, mridList, scada_api.EDIT.GetOperation(), scada_api.YX.GetKey(), scada_api.TABLE_YX.GetTableName())
+	s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(context, mridList, scada_api.EDIT.GetOperation(), scada_api.UPDATE_YK.GetKey(), scada_api.TABLE_YK.GetTableName())
 	return true, nil
 }
 
@@ -108,7 +109,7 @@ func (s scadaYkService) Delete(context *gin.Context, mrid string) (bool, error) 
 		return false, err
 	}
 	if res {
-		s.srv.BaseScadaService().SetStringDelTmpRedis(context, mrid, scada_api.YK.GetKey(), scada_api.TABLE_YK.GetTableName())
+		s.srv.BaseScadaService().SetStringDelTmpRedis(context, mrid, scada_api.UPDATE_YK.GetKey(), scada_api.TABLE_YK.GetTableName())
 	}
 	return res, nil
 }
@@ -119,13 +120,13 @@ func (s scadaYkService) RemoveBatchByIds(context *gin.Context, list []string) (b
 		return false, err
 	}
 	if res {
-		s.srv.BaseScadaService().SetDelTmpRedis(context, list, scada_api.YK.GetKey(), scada_api.TABLE_YK.GetTableName())
+		s.srv.BaseScadaService().SetDelTmpRedis(context, list, scada_api.UPDATE_YK.GetKey(), scada_api.TABLE_YK.GetTableName())
 	}
 	return res, nil
 }
 func (s scadaYkService) BatchDelete(context *gin.Context, mrids string) (bool, error) {
 	if mrids == "" {
-		return false, errors.New("id列表为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "id列表为空")
 	}
 	var idList []string
 	idList = strings.Split(mrids, ",")
@@ -134,7 +135,7 @@ func (s scadaYkService) BatchDelete(context *gin.Context, mrids string) (bool, e
 		return false, err
 	}
 	if res {
-		s.srv.BaseScadaService().SetDelTmpRedis(context, idList, scada_api.YK.GetKey(), scada_api.TABLE_YK.GetTableName())
+		s.srv.BaseScadaService().SetDelTmpRedis(context, idList, scada_api.UPDATE_YK.GetKey(), scada_api.TABLE_YK.GetTableName())
 	}
 	return res, nil
 }
@@ -306,7 +307,7 @@ func (s scadaYkService) SaveOrUpdateBatch(c *gin.Context, yks []*tscadayk.TScada
 		for _, yk := range yks {
 			list = append(list, yk.Mrid)
 		}
-		s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, list, scada_api.ADD.GetOperation(), scada_api.YK.GetKey(), scada_api.TABLE_YK.GetTableName())
+		s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, list, scada_api.ADD.GetOperation(), scada_api.UPDATE_YK.GetKey(), scada_api.TABLE_YK.GetTableName())
 	}
 	return res, err
 }

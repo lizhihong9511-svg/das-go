@@ -198,6 +198,7 @@ type AcqTransmitRtuRepository interface {
 	List(context *gin.Context) ([]*tacqtransmitrtu.TAcqTransmitRtu, error)
 	Count(context *gin.Context) (int64, error)
 	Page(context *gin.Context, dto acq.AcqRTUPageDTO) ([]*tacqtransmitrtu.TAcqTransmitRtu, int64, error)
+	Delete(context *gin.Context, mrid string, master string) (bool, error)
 }
 
 type AcqTransmitCchRepository interface {

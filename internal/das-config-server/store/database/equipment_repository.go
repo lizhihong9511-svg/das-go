@@ -305,7 +305,7 @@ func (r *equipmentRepository) QueryTerminalSecondLedger(c *gin.Context, dto equi
 
 func (r *equipmentRepository) UpdateObjectModel(c *gin.Context, model string, mrids []string) (bool, error) {
 	if mrids == nil || len(mrids) == 0 {
-		return false, errors.New("更新的ID列表为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "更新的ID列表为空")
 	}
 	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid IN (?)", mrids).Update("object_case", model)
 	if db.Error != nil {
@@ -591,7 +591,7 @@ func (r *equipmentRepository) BatchAdd(c *gin.Context, add []*tbaseequipment.TBa
 func (r *equipmentRepository) BatchCreateOrUpdate(c *gin.Context, add []*tbaseequipment.TBaseEquipment) (bool, error) {
 	// 1. 参数验证
 	if len(add) == 0 {
-		return false, errors.New("数据列表不能为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "数据列表不能为空")
 	}
 	// 2. 验证必填字段
 	for i, equipmentEntity := range add {

@@ -28,7 +28,7 @@ func (s scadaYxAlarmRepository) Add(c *gin.Context, alarm tscadayxalarm.TScadaYx
 		return false, err
 	}
 	if count > 0 {
-		return false, errors.New("遥信告警配置信息:唯一标识重复！") // Changed from return false, "记录已存在"
+		return false, errors.WithCode(code.ErrBusinessCode, "遥信告警配置信息:唯一标识重复！") // Changed from return false, "记录已存在"
 	}
 	if err := s.db.WithContext(c).Create(&alarm).Error; err != nil {
 		return false, err

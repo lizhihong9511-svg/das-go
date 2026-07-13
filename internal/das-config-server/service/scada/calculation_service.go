@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"strings"
@@ -92,7 +93,7 @@ func (s *calculationService) Update(context *gin.Context, calculation tcalculati
 		return false, err
 	}
 	if res == nil {
-		return false, errors.New("新的配置，mrid不存在，请先新增！")
+		return false, errors.WithCode(code.ErrBusinessCode, "新的配置，mrid不存在，请先新增！")
 	}
 	if res.MridType != calculation.MridType {
 		if res.MridType == 1 {
@@ -126,7 +127,7 @@ func (s *calculationService) Delete(context *gin.Context, mrid string) (bool, er
 }
 func (s *calculationService) BatchDelete(context *gin.Context, mrids string) (bool, error) {
 	if mrids == "" {
-		return false, errors.New("mrids不能为空")
+		return false, errors.WithCode(code.ErrBusinessCode, "mrids不能为空")
 	}
 	var mridList []string
 	mridList = strings.Split(mrids, ",")
