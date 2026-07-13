@@ -125,7 +125,7 @@ func (c *yuntuHTTPClient) AutoDrawForActiveBalance(args *api.AutoDrawForActiveBa
 func (c *yuntuHTTPClient) UsfGraphCheck(fileContent string) ([]*api.UsfGraphCheckResult, error) {
 	var params = map[string]interface{}{
 		"usfData":        fileContent,
-		"selectedChecks": []string{"设备编号空值检查", "设备编号唯一性检查", "厂站名称有效性检查", "连接关系检查", "设备CimId唯一性检查", "设备CimId空值检查"},
+		"selectedChecks": []string{"厂站名称有效性检查", "设备CimId唯一性检查", "设备CimId空值检查"},
 	}
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(params)

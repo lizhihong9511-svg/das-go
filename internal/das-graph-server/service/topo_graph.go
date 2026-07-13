@@ -154,12 +154,25 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 	if !ok || topoFileTypeEnum != enums.TopoFileTypeUSF {
 		return errors.WithCode(code.ErrBusinessCode, "文件格式不支持")
 	}
+	// 先校验USF文件，如果没有问题再调用成图接口获取CIM后再校验拓扑模型
+	if req.IsGetCim && req.DrawType == "FEEDER" {
+		// 检查usf文件
+		usfContent, _ := compressAndEncodeFile(req.File)
+		result, err := yuntuclient.NewYunTuHttpClient().UsfGraphCheck(usfContent)
+		if err != nil {
+			return err
+		}
+		usfCheckResultMsg := formatGraphCheckResult(result)
+		if usfCheckResultMsg != "" {
+			return errors.WithCode(code.ErrBusinessCode, "usf文件校验失败: %s", usfCheckResultMsg)
+		}
+	}
 	files, err := s.usfConverter(req.File, req.IsGetCim, req.IsGetSvg)
 	if err != nil {
 		return errors.Wrapf(err, "调用usf转换接口出错")
 	}
 	// 如果选择生成cim文件，则需要对usf文件做校验，避免影响后续的拓扑模型分析
-	if req.IsGetCim {
+	if req.IsGetCim && req.DrawType == "FEEDER" {
 		var cimFile *multipart.FileHeader
 		for _, file := range files {
 			if strings.HasSuffix(file.Filename, ".xml") {
@@ -186,17 +199,6 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 				return errors.WithCode(code.ErrBusinessCode, "拓扑模型存在孤立岛: %s", msg)
 			}
 		}
-		// 检查usf文件
-		usfContent, _ := compressAndEncodeFile(req.File)
-		result, err := yuntuclient.NewYunTuHttpClient().UsfGraphCheck(usfContent)
-		if err != nil {
-			return err
-		}
-		usfCheckResultMsg := formatGraphCheckResult(result)
-		if usfCheckResultMsg != "" {
-			return errors.WithCode(code.ErrBusinessCode, "usf文件校验失败: %s", usfCheckResultMsg)
-		}
-
 	}
 
 	// 添加上文件自身
@@ -291,16 +293,57 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 	})
 	return err
 }
+
+// formatGraphCheckResult 格式化USF图元校验结果
+// 只处理根节点label包含"问题级别：错误"的树，将校验结果格式化为易读的消息
+//
+// 数据样例：
+// 输入结构（树形）：
+//
+//	问题级别：错误
+//	  ├─ 问题1
+//	  │    ├─ 问题描述：该设备无名称
+//	  │    └─ 关联图元
+//	  │         ├─ 图元GUID：13357
+//	  │         └─ 图元GUID：13654
+//	  ├─ 问题2
+//	  │    ├─ 问题描述：重复属性值：xxx
+//	  │    ├─ 问题图元GUID：13185
+//	  │    └─ 问题图元GUID：13136
+//	  └─ 问题3
+//	       ├─ 问题描述：该设备无CimId
+//	       └─ 关联图元
+//	            └─ 图元GUID：13782
+//
+// 输出格式：
+//
+//	图元校验发现3个问题:
+//	问题描述：该设备无名称，问题图元：[13357, 13654]
+//	问题描述：重复属性值：xxx，问题图元：[13185, 13136]
+//	问题描述：该设备无CimId，问题图元：[13782]
 func formatGraphCheckResult(results []*api2.UsfGraphCheckResult) string {
 	if len(results) == 0 {
 		return ""
 	}
 
 	var messages []string
-	for _, issue := range results {
-		msg := parseCheckIssue(issue)
-		if msg != "" {
-			messages = append(messages, msg)
+	for _, root := range results {
+		if root == nil {
+			continue
+		}
+
+		rootLabel := root.Label
+		if rootLabel == "" {
+			continue
+		}
+
+		if !strings.Contains(rootLabel, "问题级别：错误") {
+			continue
+		}
+
+		problemMessages := extractProblemMessages(root)
+		if len(problemMessages) > 0 {
+			messages = append(messages, problemMessages...)
 		}
 	}
 
@@ -311,76 +354,73 @@ func formatGraphCheckResult(results []*api2.UsfGraphCheckResult) string {
 	return fmt.Sprintf("图元校验发现%d个问题:\n%s", len(messages), strings.Join(messages, "\n"))
 }
 
-func parseCheckIssue(issue *api2.UsfGraphCheckResult) string {
-	if issue == nil {
-		return ""
-	}
+func extractProblemMessages(root *api2.UsfGraphCheckResult) []string {
+	var messages []string
 
-	var parts []string
-
-	if strings.Contains(issue.Label, "问题级别") {
-		level := extractLabelValue(issue.Label)
-		if level != "" {
-			parts = append(parts, fmt.Sprintf("【%s】", level))
+	for _, problemNode := range root.Children {
+		if problemNode == nil || problemNode.Label == "" {
+			continue
 		}
-	}
 
-	for _, child := range issue.Children {
-		childMsg := parseCheckChild(child)
-		if childMsg != "" {
-			parts = append(parts, childMsg)
-		}
-	}
+		var problemDesc string
+		var guids []string
 
-	return strings.Join(parts, " ")
-}
+		for _, childNode := range problemNode.Children {
+			if childNode == nil || childNode.Label == "" {
+				continue
+			}
 
-func parseCheckChild(issue *api2.UsfGraphCheckResult) string {
-	if issue == nil || len(issue.Children) == 0 {
-		return ""
-	}
+			label := childNode.Label
 
-	label := extractLabelValue(issue.Label)
-	if label == "" {
-		return ""
-	}
+			if strings.HasPrefix(label, "问题描述：") || strings.HasPrefix(label, "问题描述:") {
+				problemDesc = strings.TrimSpace(strings.TrimPrefix(label, "问题描述："))
+				if problemDesc == "" {
+					problemDesc = strings.TrimSpace(strings.TrimPrefix(label, "问题描述:"))
+				}
+			}
 
-	if label == "问题描述" && len(issue.Children) > 0 {
-		desc := extractLabelValue(issue.Children[0].Label)
-		return fmt.Sprintf("%s: %s", label, desc)
-	}
-
-	if label == "问题图元GUID" && len(issue.Children) > 0 {
-		guid := extractLabelValue(issue.Children[0].Label)
-		return fmt.Sprintf("%s: %s", label, guid)
-	}
-
-	if label == "关联图元" {
-		var relatedGuids []string
-		for _, related := range issue.Children {
-			if len(related.Children) > 0 {
-				guid := extractLabelValue(related.Children[0].Label)
+			if strings.HasPrefix(label, "关联图元：") || strings.HasPrefix(label, "关联图元:") {
+				for _, guidNode := range childNode.Children {
+					if guidNode == nil || guidNode.Label == "" {
+						continue
+					}
+					guid := strings.TrimSpace(guidNode.Label)
+					guid = strings.TrimPrefix(guid, "图元GUID：")
+					guid = strings.TrimPrefix(guid, "图元GUID:")
+					guid = strings.TrimSpace(guid)
+					if guid != "" {
+						guids = append(guids, guid)
+					}
+				}
+			} else if strings.HasPrefix(label, "问题图元GUID：") || strings.HasPrefix(label, "问题图元GUID:") {
+				guid := strings.TrimSpace(label)
+				guid = strings.TrimPrefix(guid, "问题图元GUID：")
+				guid = strings.TrimPrefix(guid, "问题图元GUID:")
+				guid = strings.TrimSpace(guid)
 				if guid != "" {
-					relatedGuids = append(relatedGuids, guid)
+					guids = append(guids, guid)
 				}
 			}
 		}
-		if len(relatedGuids) > 0 {
-			return fmt.Sprintf("%s: %s", label, strings.Join(relatedGuids, ", "))
+
+		var msg strings.Builder
+		if problemDesc != "" {
+			msg.WriteString(fmt.Sprintf("问题描述：%s", problemDesc))
+		}
+		if len(guids) > 0 {
+			if msg.Len() > 0 {
+				msg.WriteString(fmt.Sprintf("，问题图元：[%s]", strings.Join(guids, ", ")))
+			} else {
+				msg.WriteString(fmt.Sprintf("问题图元：[%s]", strings.Join(guids, ", ")))
+			}
+		}
+
+		if msg.Len() > 0 {
+			messages = append(messages, msg.String())
 		}
 	}
 
-	return ""
-}
-
-func extractLabelValue(label string) string {
-	if idx := strings.Index(label, "："); idx != -1 {
-		return strings.TrimSpace(label[idx+1:])
-	}
-	if idx := strings.Index(label, ":"); idx != -1 {
-		return strings.TrimSpace(label[idx+1:])
-	}
-	return strings.TrimSpace(label)
+	return messages
 }
 
 // formatIsolatedIslandsMessage 将孤岛检测结果格式化为提示消息
