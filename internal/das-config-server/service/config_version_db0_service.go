@@ -440,6 +440,10 @@ func (s *configVersionDb0Service) hBizGetToBean(ctx context.Context, key string)
 		return nil
 	}
 
+	if !s.isHashKey(ctx, key) {
+		return nil
+	}
+
 	dataMap, err := utils.HGetAllData(ctx, s.redisCli.Client, key)
 	if err != nil || len(dataMap) == 0 {
 		return nil
@@ -470,6 +474,10 @@ func (s *configVersionDb0Service) hBizGetToBean(ctx context.Context, key string)
 func (s *configVersionDb0Service) hBizGetToMap(ctx context.Context, key string) map[string]*api.ConfigVersionEntity {
 	if s.redisCli == nil {
 		log.Error("Redis客户端未初始化")
+		return nil
+	}
+
+	if !s.isHashKey(ctx, key) {
 		return nil
 	}
 
@@ -516,4 +524,20 @@ func (s *configVersionDb0Service) Subscribe(handler event.ConfigVersionEventHand
 }
 
 // 确保实现接口
+func (s *configVersionDb0Service) isHashKey(ctx context.Context, key string) bool {
+	keyType, err := s.redisCli.Client.Type(ctx, key).Result()
+	if err != nil {
+		log.Errorf("获取Redis key类型失败: key=%s, error=%v", key, err)
+		return false
+	}
+	if keyType == "none" {
+		return false
+	}
+	if keyType != "hash" {
+		log.Warnf("跳过非Hash类型的配置版本key: key=%s, type=%s", key, keyType)
+		return false
+	}
+	return true
+}
+
 var _ srv_interface.ConfigVersionDb0Service = (*configVersionDb0Service)(nil)

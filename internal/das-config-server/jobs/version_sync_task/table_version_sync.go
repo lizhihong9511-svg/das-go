@@ -1,0 +1,334 @@
+package version_sync_task
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"git.utapp.cn/das-go/internal/das-config-server/service/redis_writer"
+	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
+	goredis "github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
+)
+
+// TableVersionSyncTask 表版本同步任务
+// 步骤一: 轮询检查t_sys_table表,对比数据库版本与Redis版本
+type TableVersionSyncTask struct {
+	store          store.Factory
+	redisCli       *redis.Redis
+	db             *gorm.DB
+	tableName      string                       // Redis key前缀: t_sys_table:${表名}
+	writerRegistry *redis_writer.WriterRegistry // Writer注册表
+}
+
+// RedisVersion Redis中存储的版本信息结构
+type RedisVersion struct {
+	Version int64 `json:"version"`
+}
+
+// NewTableVersionSyncTask 创建表版本同步任务
+func NewTableVersionSyncTask(store store.Factory, redisCli *redis.Redis, tableName string, db *gorm.DB) *TableVersionSyncTask {
+	// 初始化Writer注册表
+	writerRegistry := redis_writer.InitSimpleConfigWriters(db, redisCli)
+	log.Infof("已注册 %d 个表的Writer", len(writerRegistry.ListTables()))
+
+	return &TableVersionSyncTask{
+		store:          store,
+		redisCli:       redisCli,
+		db:             db,
+		tableName:      tableName,
+		writerRegistry: writerRegistry,
+	}
+}
+
+// Run 执行同步任务
+func (t *TableVersionSyncTask) Run() {
+	log.Info("开始执行表版本同步任务...")
+
+	ctx := context.Background()
+
+	// 1. 读取t_sys_table表的所有数据
+	sysTables, err := t.store.SysTableRepository().ListAll(ctx)
+	if err != nil {
+		log.Errorf("读取t_sys_table表失败: %v", err)
+		return
+	}
+
+	log.Infof("共读取到 %d 张表的版本信息", len(sysTables))
+
+	// 2. 遍历所有表的版本信息
+	syncCount := 0
+	for _, sysTable := range sysTables {
+		// 2.1 判断mem_create_flag是否等于1,等于1表示需要生成内存库
+		if sysTable.MemCreateFlag != 1 {
+			log.Debugf("表 %s 的mem_create_flag=%d,跳过", sysTable.Name, sysTable.MemCreateFlag)
+			continue
+		}
+
+		// 2.2 排除系统表t_sys_table本身,避免key冲突
+		// t_sys_table表的数据写入Redis时会生成key: t_sys_table:{表名},与版本同步key冲突
+		//if sysTable.Name == t.tableName {
+		//	log.Debugf("跳过系统表 %s, 避免与版本同步key冲突", sysTable.Name)
+		//	continue
+		//}
+
+		log.Debugf("处理表: %s, version=%d, publish_flag=%d",
+			sysTable.Name, sysTable.Version, sysTable.PublishFlag)
+
+		// 2.2 构建Redis key: t_sys_table:${表名}
+		redisKey := fmt.Sprintf("%s:%s", t.tableName, sysTable.Name)
+
+		// 2.3 读取Redis中的版本信息
+		redisVersion, err := t.getRedisVersionHash(redisKey)
+		if err != nil {
+			log.Errorf("读取Redis版本失败 [key=%s]: %v", redisKey, err)
+			continue
+		}
+
+		// 2.4 如果Redis中不存在该key,则创建初始版本并触发全量同步
+		if redisVersion == nil {
+			log.Infof("表 %s 在Redis中不存在,开始首次初始化", sysTable.Name)
+
+			// 首次创建,先执行全量同步(不检查publish_flag)
+			log.Infof("表 %s 首次初始化,开始全量同步配置数据", sysTable.Name)
+			err = t.fullSyncTable(ctx, sysTable.Name)
+			if err != nil {
+				log.Errorf("全量同步表 %s 失败: %v", sysTable.Name, err)
+				continue
+			}
+
+			// 全量同步成功后,才写入版本信息
+			err = t.setRedisVersionHash(redisKey, sysTable.Version)
+			if err != nil {
+				log.Errorf("写入Redis初始版本失败 [key=%s]: %v", redisKey, err)
+				continue
+			}
+
+			// 2.5 更新数据库publish_flag为0
+			err = t.updatePublishFlag(ctx, sysTable.Name, 0)
+			if err != nil {
+				log.Errorf("更新publish_flag失败 [table=%s]: %v", sysTable.Name, err)
+				continue
+			}
+
+			syncCount++
+			log.Infof("✓ 表 %s 首次初始化完成,已同步到Redis (version=%d)", sysTable.Name, sysTable.Version)
+			continue
+		}
+
+		// 2.5 对比Redis版本和数据库版本
+		if redisVersion.Version != sysTable.Version {
+			// 版本不一致,检查publish_flag是否>0
+			if sysTable.PublishFlag > 0 {
+				log.Infof("表 %s 版本不一致: DB=%d, Redis=%d, publish_flag=%d, 触发全量同步",
+					sysTable.Name, sysTable.Version, redisVersion.Version, sysTable.PublishFlag)
+
+				// 步骤二: 全量覆盖该张表的所有数据(具体逻辑后续实现)
+				err = t.fullSyncTable(ctx, sysTable.Name)
+				if err != nil {
+					log.Errorf("全量同步表 %s 失败: %v", sysTable.Name, err)
+					continue
+				}
+
+				// 2.6 更新Redis版本为数据库版本
+				err = t.setRedisVersionHash(redisKey, sysTable.Version)
+				if err != nil {
+					log.Errorf("更新Redis版本失败 [key=%s]: %v", redisKey, err)
+					continue
+				}
+
+				// 2.7 更新数据库publish_flag为0
+				err = t.updatePublishFlag(ctx, sysTable.Name, 0)
+				if err != nil {
+					log.Errorf("更新publish_flag失败 [table=%s]: %v", sysTable.Name, err)
+					continue
+				}
+
+				syncCount++
+				log.Infof("✓ 表 %s 全量同步完成,已更新版本为 %d", sysTable.Name, sysTable.Version)
+			} else {
+				log.Debugf("表 %s 版本不一致但未发布(DB=%d, Redis=%d, publish_flag=%d),跳过同步",
+					sysTable.Name, sysTable.Version, redisVersion.Version, sysTable.PublishFlag)
+			}
+		} else {
+			log.Debugf("表 %s 版本一致: DB=%d, Redis=%d", sysTable.Name, sysTable.Version, redisVersion.Version)
+		}
+	}
+
+	log.Infof("表版本同步任务执行完成,共同步 %d 张表", syncCount)
+}
+
+// getRedisVersion 从Redis获取版本信息
+func (t *TableVersionSyncTask) getRedisVersion(key string) (*RedisVersion, error) {
+	ctx := context.Background()
+
+	value, err := t.redisCli.Client.Get(ctx, key).Result()
+	if err != nil {
+		// 如果key不存在,返回nil而不是错误
+		if err.Error() == "redis: nil" {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("读取Redis失败: %w", err)
+	}
+
+	// 解析JSON
+	var version RedisVersion
+	err = json.Unmarshal([]byte(value), &version)
+	if err != nil {
+		return nil, fmt.Errorf("解析版本信息失败: %w", err)
+	}
+
+	return &version, nil
+}
+
+// setRedisVersion 设置Redis版本信息
+func (t *TableVersionSyncTask) setRedisVersion(key string, version int64) error {
+	ctx := context.Background()
+
+	versionData := RedisVersion{
+		Version: version,
+	}
+
+	jsonData, err := json.Marshal(versionData)
+	if err != nil {
+		return fmt.Errorf("序列化版本信息失败: %w", err)
+	}
+
+	// 写入Redis,不设置过期时间
+	err = t.redisCli.Client.Set(ctx, key, jsonData, 0).Err()
+	if err != nil {
+		return fmt.Errorf("写入Redis失败: %w", err)
+	}
+
+	return nil
+}
+
+func (t *TableVersionSyncTask) getRedisVersionHash(key string) (*RedisVersion, error) {
+	ctx := context.Background()
+
+	keyType, err := t.redisCli.Client.Type(ctx, key).Result()
+	if err != nil {
+		return nil, fmt.Errorf("读取Redis key类型失败: %w", err)
+	}
+
+	switch keyType {
+	case "none":
+		return nil, nil
+	case "hash":
+		data, err := t.redisCli.Client.HGetAll(ctx, key).Result()
+		if err != nil {
+			return nil, fmt.Errorf("读取Redis版本Hash失败: %w", err)
+		}
+		versionText := data["version"]
+		if versionText == "" {
+			return nil, nil
+		}
+		version, err := strconv.ParseInt(versionText, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("解析Redis版本Hash失败 [version=%s]: %w", versionText, err)
+		}
+		return &RedisVersion{Version: version}, nil
+	case "string":
+		version, err := t.getLegacyStringVersion(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		if err := t.setRedisVersionHash(key, version.Version); err != nil {
+			return nil, fmt.Errorf("迁移Redis版本String到Hash失败: %w", err)
+		}
+		return version, nil
+	default:
+		return nil, fmt.Errorf("Redis版本key类型不支持 [key=%s, type=%s]", key, keyType)
+	}
+}
+
+func (t *TableVersionSyncTask) getLegacyStringVersion(ctx context.Context, key string) (*RedisVersion, error) {
+	value, err := t.redisCli.Client.Get(ctx, key).Result()
+	if err != nil {
+		if err == goredis.Nil {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("读取Redis版本String失败: %w", err)
+	}
+
+	var version RedisVersion
+	if err := json.Unmarshal([]byte(value), &version); err == nil {
+		return &version, nil
+	}
+
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("解析Redis版本String失败 [value=%s]: %w", value, err)
+	}
+	return &RedisVersion{Version: parsed}, nil
+}
+
+func (t *TableVersionSyncTask) setRedisVersionHash(key string, version int64) error {
+	ctx := context.Background()
+
+	keyType, err := t.redisCli.Client.Type(ctx, key).Result()
+	if err != nil {
+		return fmt.Errorf("读取Redis key类型失败: %w", err)
+	}
+	if keyType != "none" && keyType != "hash" {
+		if err := t.redisCli.Client.Del(ctx, key).Err(); err != nil {
+			return fmt.Errorf("删除旧Redis版本key失败 [key=%s, type=%s]: %w", key, keyType, err)
+		}
+	}
+
+	fields := map[string]interface{}{
+		"version": version,
+		"name":    tableNameFromVersionKey(key),
+	}
+	if err := t.redisCli.Client.HSet(ctx, key, fields).Err(); err != nil {
+		return fmt.Errorf("写入Redis版本Hash失败: %w", err)
+	}
+
+	return nil
+}
+
+func tableNameFromVersionKey(key string) string {
+	idx := strings.LastIndex(key, ":")
+	if idx == -1 || idx == len(key)-1 {
+		return key
+	}
+	return key[idx+1:]
+}
+
+// updatePublishFlag 更新数据库publish_flag字段
+func (t *TableVersionSyncTask) updatePublishFlag(ctx context.Context, tableName string, flag int64) error {
+	err := t.store.SysTableRepository().UpdatePublishFlag(ctx, tableName, flag)
+	if err != nil {
+		return fmt.Errorf("更新publish_flag失败: %w", err)
+	}
+
+	return nil
+}
+
+// fullSyncTable 全量同步表数据(步骤二实现)
+func (t *TableVersionSyncTask) fullSyncTable(ctx context.Context, tableName string) error {
+	log.Infof("========== 开始全量同步表: %s ==========", tableName)
+
+	// 1. 从Writer注册表中获取对应的Writer
+	writer, found := t.writerRegistry.GetWriter(tableName)
+	if !found {
+		return fmt.Errorf("表 %s 未注册Writer,暂不支持全量同步", tableName)
+	}
+
+	// 2. 调用Writer的OverWrite方法执行全量同步
+	if err := writer.OverWrite(ctx); err != nil {
+		return fmt.Errorf("执行全量同步失败 [table=%s]: %w", tableName, err)
+	}
+
+	// 3. 检查二级索引(可选)
+	if writer.CheckSecondIndex(ctx) {
+		log.Infof("表 %s 二级索引检查通过", tableName)
+	}
+
+	log.Infof("========== 表 %s 全量同步完成 ==========", tableName)
+	return nil
+}

@@ -130,6 +130,13 @@ type RadioAreaErrorSyncJobConfig struct {
 	RedisName     string `json:"redis-name" mapstructure:"redis-name"`
 }
 
+// TableVersionSyncJobConfig 表版本同步任务配置
+type TableVersionSyncJobConfig struct {
+	BaseJobConfig `json:",inline" mapstructure:",squash"`
+	RedisName     string `json:"redis-name" mapstructure:"redis-name"`
+	TableName     string `json:"table-name" mapstructure:"table-name"` // Redis key前缀，如 t_sys_table
+}
+
 // ScheduledTaskConfig 定时任务配置
 type ScheduledTaskConfig struct {
 	Enabled               bool                        `json:"enabled" mapstructure:"enabled"`
@@ -139,6 +146,7 @@ type ScheduledTaskConfig struct {
 	CreateShardTableJob   CreateShardTableJobConfig   `json:"create-shard-table-job" mapstructure:"create-shard-table-job"`
 	StorageTask           StorageTaskConfig           `json:"storage-task" mapstructure:"storage-task"`
 	RadioAreaErrorSyncJob RadioAreaErrorSyncJobConfig `json:"radio-area-error-sync-job" mapstructure:"radio-area-error-sync-job"`
+	TableVersionSyncJob   TableVersionSyncJobConfig   `json:"table-version-sync-job" mapstructure:"table-version-sync-job"`
 }
 
 // NewScheduledTaskConfig 创建配置实例

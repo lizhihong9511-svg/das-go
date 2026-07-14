@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/alarm_task"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/dataquery_task"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
+	"git.utapp.cn/das-go/internal/das-config-server/jobs/version_sync_task"
 
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
@@ -110,6 +111,19 @@ func init() {
 
 	// ********************* 告警服务相关定时任务***********************
 
+	// *********************表版本同步定时任务***********************
+	// table-version-sync-job
+	RegisterJob(JobDefinition{
+		Name:              "table-version-sync-job",
+		DefaultCron:       "0/5 * * * * *", // 每5秒执行一次
+		AllowCronOverride: true,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return c.TableVersionSyncJob.BaseJobConfig
+		},
+		Factory: BuildTableVersionSyncJob,
+	})
+	// *********************表版本同步定时任务***********************
+
 	// *********************DataQuery 通用查询服务相关定时任务***********************
 	registryDataQueryTask()
 	// *********************DataQuery 通用查询服务相关定时任务***********************
@@ -210,6 +224,35 @@ func BuildRejectedTaskRetryJob(
 		svc.HistoryAlarmService(),
 		redisClient,
 		cfg,
+	), nil
+}
+
+// BuildTableVersionSyncJob 构建表版本同步任务
+func BuildTableVersionSyncJob(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+) (cron.Job, error) {
+	cfg := config.TableVersionSyncJob
+
+	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
+	if err != nil {
+		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
+	}
+
+	// 如果未配置TableName,使用默认值
+	tableName := cfg.TableName
+	if tableName == "" {
+		tableName = "t_sys_table"
+	}
+
+	// 获取数据库连接
+	db := svc.Store().GetGORMDB()
+
+	return version_sync_task.NewTableVersionSyncTask(
+		svc.Store(),
+		redisClient,
+		tableName,
+		db,
 	), nil
 }
 

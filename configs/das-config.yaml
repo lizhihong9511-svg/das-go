@@ -208,6 +208,13 @@ scheduled-tasks:
     enabled: false
     cron: "0 */1 * * * ?"       # 每1分钟执行一次
     redis-name: DB0             # 使用的Redis实例名称
+
+  # 表版本同步任务
+  table-version-sync-job:
+    enabled: true               # 启用表版本同步任务
+    cron: "0/5 * * * * *"       # 每5秒执行一次
+    redis-name: DB0             # 使用的Redis实例名称
+    table-name: t_sys_table     # Redis key前缀，默认为 t_sys_table
 # 发送请求客户端配置
 # 部署到生产环境建议使用**服务名+内部端口**作为地址
 client:

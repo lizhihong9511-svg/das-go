@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
@@ -56,6 +57,28 @@ func (r *sysTableRepository) Release(c *gin.Context) (bool, error) {
 		return false, result.Error
 	}
 	return true, nil
+}
+
+func (r *sysTableRepository) ListAll(ctx context.Context) ([]*tsystable.TSysTable, error) {
+	var result []*tsystable.TSysTable
+	err := r.db.WithContext(ctx).Model(&tsystable.TSysTable{}).Find(&result).Error
+	if err != nil {
+		return nil, fmt.Errorf("查询t_sys_table表失败: %w", err)
+	}
+	return result, nil
+}
+
+func (r *sysTableRepository) UpdatePublishFlag(ctx context.Context, tableName string, flag int64) error {
+	result := r.db.WithContext(ctx).Model(&tsystable.TSysTable{}).
+		Where("name = ?", tableName).
+		Update("publish_flag", flag)
+	if result.Error != nil {
+		return fmt.Errorf("更新publish_flag失败 table=%s: %w", tableName, result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("未找到表记录 table=%s", tableName)
+	}
+	return nil
 }
 
 func (r *sysTableRepository) AssignRelease(c *gin.Context, names []string) (bool, error) {

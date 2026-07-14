@@ -605,6 +605,8 @@ type ScadaDdRepository interface {
 
 type SysTableRepository interface {
 	GetById(table string) (*tsystable.TSysTable, error)
+	ListAll(ctx context.Context) ([]*tsystable.TSysTable, error)
+	UpdatePublishFlag(ctx context.Context, tableName string, flag int64) error
 	Publish(table string) (bool, error)
 	Release(c *gin.Context) (bool, error)
 	AssignRelease(c *gin.Context, names []string) (bool, error)

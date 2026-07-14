@@ -4,6 +4,12 @@
 
 package tbaseequipment
 
+import (
+	"database/sql/driver"
+	"encoding/json"
+	
+)
+
 const TableNameTBaseEquipment = "t_base_equipment"
 
 const (
@@ -207,6 +213,85 @@ type TBaseEquipment struct {
 // TableName TBaseEquipment's table name
 func (*TBaseEquipment) TableName() string {
 	return TableNameTBaseEquipment
+}
+
+// NullableInt64 是一个自定义类型，用于处理数据库中可能为空字符串的int64字段
+type NullableInt64 int64
+
+// MarshalJSON 实现JSON序列化
+func (ni NullableInt64) MarshalJSON() ([]byte, error) {
+	return json.Marshal(int64(ni))
+}
+
+// UnmarshalJSON 实现JSON反序列化
+func (ni *NullableInt64) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" || string(data) == `""` {
+		*ni = 0
+		return nil
+	}
+	var val int64
+	if err := json.Unmarshal(data, &val); err != nil {
+		return err
+	}
+	*ni = NullableInt64(val)
+	return nil
+}
+
+// Value 实现 driver.Valuer 接口，用于GORM保存到数据库
+func (ni NullableInt64) Value() (driver.Value, error) {
+	return int64(ni), nil
+}
+
+// Scan 实现 sql.Scanner 接口，用于从数据库读取时处理空字符串
+func (ni *NullableInt64) Scan(value interface{}) error {
+	if value == nil {
+		*ni = 0
+		return nil
+	}
+
+	switch v := value.(type) {
+	case int64:
+		*ni = NullableInt64(v)
+	case int:
+		*ni = NullableInt64(v)
+	case int32:
+		*ni = NullableInt64(v)
+	case uint64:
+		*ni = NullableInt64(v)
+	case uint32:
+		*ni = NullableInt64(v)
+	case uint:
+		*ni = NullableInt64(v)
+	case []byte:
+		str := string(v)
+		if str == "" {
+			*ni = 0
+			return nil
+		}
+		parsed, err := strconv.ParseInt(str, 10, 64)
+		if err != nil {
+			*ni = 0
+			return nil
+		}
+		*ni = NullableInt64(parsed)
+	case string:
+		if v == "" {
+			*ni = 0
+			return nil
+		}
+		parsed, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			*ni = 0
+			return nil
+		}
+		*ni = NullableInt64(parsed)
+	case float64:
+		*ni = NullableInt64(v)
+	default:
+		*ni = 0
+	}
+
+	return nil
 }
 
 //// IntBool 是一个自定义类型，用于在数据库中存储整数（0或1），但在JSON中显示为布尔值（false或true）
