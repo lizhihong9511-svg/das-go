@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
@@ -68,6 +69,73 @@ func (s *SimpleConfigWriter) OverWrite(ctx context.Context) error {
 }
 
 // loadAllFromDB 从数据库加载所有数据
+// SyncByMrid syncs one simple config record by primary key.
+func (s *SimpleConfigWriter) SyncByMrid(ctx context.Context, mrid string) error {
+	return s.SyncByMrids(ctx, []string{mrid})
+}
+
+// SyncByMrids syncs simple config records by primary key.
+func (s *SimpleConfigWriter) SyncByMrids(ctx context.Context, mrids []string) error {
+	normalizedMrids := normalizeMrids(mrids)
+	if len(normalizedMrids) == 0 {
+		return fmt.Errorf("mrids cannot be empty")
+	}
+
+	var results []map[string]interface{}
+	err := s.db.WithContext(ctx).
+		Table(s.tableName).
+		Where(fmt.Sprintf("%s IN ?", s.primaryKey), normalizedMrids).
+		Find(&results).Error
+	if err != nil {
+		return fmt.Errorf("query simple config table failed [table=%s, count=%d]: %w", s.tableName, len(normalizedMrids), err)
+	}
+
+	foundKeys := make(map[string]bool, len(results))
+	batchData := make(map[string]interface{}, len(results))
+	deleteKeys := make([]string, 0)
+	for _, result := range results {
+		pkValue, ok := result[s.primaryKey]
+		if !ok {
+			continue
+		}
+		mrid := fmt.Sprintf("%v", normalizeRedisValue(pkValue))
+		if mrid == "" {
+			continue
+		}
+
+		redisKey := fmt.Sprintf("%s:%s", s.tableName, mrid)
+		stringMap := make(map[string]interface{}, len(result))
+		for k, v := range result {
+			stringMap[k] = normalizeRedisValue(v)
+		}
+
+		foundKeys[mrid] = true
+		deleteKeys = append(deleteKeys, redisKey)
+		batchData[redisKey] = stringMap
+	}
+
+	for _, mrid := range normalizedMrids {
+		if !foundKeys[mrid] {
+			deleteKeys = append(deleteKeys, fmt.Sprintf("%s:%s", s.tableName, mrid))
+		}
+	}
+
+	if len(deleteKeys) > 0 {
+		if err := s.redisCli.Client.Del(ctx, deleteKeys...).Err(); err != nil {
+			return fmt.Errorf("delete simple config redis records failed [table=%s, keys=%v]: %w", s.tableName, deleteKeys, err)
+		}
+	}
+	if len(batchData) > 0 {
+		if err := s.flushToRedis(ctx, batchData); err != nil {
+			return fmt.Errorf("write simple config redis records failed [table=%s, count=%d]: %w", s.tableName, len(batchData), err)
+		}
+	}
+
+	log.Infof("simple config records sync completed [table=%s, total=%d, synced=%d, deleted=%d]",
+		s.tableName, len(normalizedMrids), len(batchData), len(normalizedMrids)-len(foundKeys))
+	return nil
+}
+
 func (s *SimpleConfigWriter) loadAllFromDB(ctx context.Context) ([]map[string]interface{}, error) {
 	// 查询所有数据
 	var results []map[string]interface{}
@@ -154,8 +222,8 @@ type WriterRegistry struct {
 	writers map[string]TableWriter
 }
 
-// RealTimeRecordSyncer syncs one real-time related config record.
-type RealTimeRecordSyncer interface {
+// ConfigRecordSyncer syncs config records by primary key.
+type ConfigRecordSyncer interface {
 	SyncByMrid(ctx context.Context, mrid string) error
 	SyncByMrids(ctx context.Context, mrids []string) error
 }
@@ -185,17 +253,22 @@ func (r *WriterRegistry) SyncRealTimeRecord(ctx context.Context, configTableName
 
 // SyncRealTimeRecords syncs config records and related real-time records.
 func (r *WriterRegistry) SyncRealTimeRecords(ctx context.Context, configTableName string, mrids []string) error {
+	configTableName = normalizeTableName(configTableName)
 	writer, ok := r.GetWriter(configTableName)
 	if !ok {
 		return fmt.Errorf("writer is not registered [table=%s]", configTableName)
 	}
 
-	syncer, ok := writer.(RealTimeRecordSyncer)
+	syncer, ok := writer.(ConfigRecordSyncer)
 	if !ok {
-		return fmt.Errorf("writer is not a real-time record syncer [table=%s]", configTableName)
+		return fmt.Errorf("writer is not a config record syncer [table=%s]", configTableName)
 	}
 
 	return syncer.SyncByMrids(ctx, mrids)
+}
+
+func normalizeTableName(tableName string) string {
+	return strings.ReplaceAll(strings.TrimSpace(tableName), " ", "_")
 }
 
 // ListTables returns all registered table names.
