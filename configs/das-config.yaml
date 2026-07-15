@@ -159,7 +159,7 @@ feature:
 
 # ===== 定时任务配置 =====
 scheduled-tasks:
-  enabled: true  # 定时任务总开关
+  enabled: false  # 定时任务总开关
   # 清理历史数据任务
   clear-data-job:
     enabled: true
