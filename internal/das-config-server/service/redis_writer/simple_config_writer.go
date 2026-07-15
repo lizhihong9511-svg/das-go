@@ -17,7 +17,8 @@ type SimpleConfigWriter struct {
 	*BaseWriter
 	tableName  string      // 表名
 	model      interface{} // 数据模型(用于GORM查询)
-	primaryKey string      // 主键字段名
+	primaryKey string      // 单点同步查询字段
+	keyFields  []string    // Redis key字段, 支持组合key
 }
 
 // NewSimpleConfigWriter 创建简单配置表写入器
@@ -30,7 +31,17 @@ func NewSimpleConfigWriter(db *gorm.DB, redisCli *redis.Redis, tableName string,
 		tableName:  tableName,
 		model:      model,
 		primaryKey: primaryKey,
+		keyFields:  []string{primaryKey},
 	}
+}
+
+// NewSimpleConfigWriterWithKeyFields creates a writer with a lookup field and Redis key fields.
+func NewSimpleConfigWriterWithKeyFields(db *gorm.DB, redisCli *redis.Redis, tableName string, model interface{}, primaryKey string, keyFields ...string) *SimpleConfigWriter {
+	writer := NewSimpleConfigWriter(db, redisCli, tableName, model, primaryKey)
+	if len(keyFields) > 0 {
+		writer.keyFields = keyFields
+	}
+	return writer
 }
 
 // TableName 获取表名
@@ -60,7 +71,7 @@ func (s *SimpleConfigWriter) OverWrite(ctx context.Context) error {
 	log.Infof("表 %s 从数据库读取到 %d 条数据", s.tableName, len(data))
 
 	// 3. 批量写入Redis
-	if err := s.writeDataToRedis(ctx, s.tableName, data, s.primaryKey); err != nil {
+	if err := s.writeDataToRedisByKeyFields(ctx, s.tableName, data, s.keyFields); err != nil {
 		return fmt.Errorf("写入Redis失败: %w", err)
 	}
 
@@ -103,20 +114,24 @@ func (s *SimpleConfigWriter) SyncByMrids(ctx context.Context, mrids []string) er
 			continue
 		}
 
-		redisKey := fmt.Sprintf("%s:%s", s.tableName, mrid)
+		redisKey, err := redisRecordKey(s.tableName, result, s.keyFields)
+		if err != nil {
+			return fmt.Errorf("build simple config redis key failed [table=%s]: %w", s.tableName, err)
+		}
 		stringMap := make(map[string]interface{}, len(result))
 		for k, v := range result {
 			stringMap[k] = normalizeRedisValue(v)
 		}
 
 		foundKeys[mrid] = true
+		deleteKeys = append(deleteKeys, s.redisKeysForLookupValue(ctx, mrid)...)
 		deleteKeys = append(deleteKeys, redisKey)
 		batchData[redisKey] = stringMap
 	}
 
 	for _, mrid := range normalizedMrids {
 		if !foundKeys[mrid] {
-			deleteKeys = append(deleteKeys, fmt.Sprintf("%s:%s", s.tableName, mrid))
+			deleteKeys = append(deleteKeys, s.redisKeysForLookupValue(ctx, mrid)...)
 		}
 	}
 
@@ -146,6 +161,19 @@ func (s *SimpleConfigWriter) loadAllFromDB(ctx context.Context) ([]map[string]in
 	}
 
 	return results, nil
+}
+
+func (s *SimpleConfigWriter) redisKeysForLookupValue(ctx context.Context, value string) []string {
+	if len(s.keyFields) == 1 && s.keyFields[0] == s.primaryKey {
+		return []string{fmt.Sprintf("%s:%s", s.tableName, value)}
+	}
+
+	keys, err := s.redisCli.Client.Keys(ctx, fmt.Sprintf("%s:*:%s", s.tableName, value)).Result()
+	if err != nil {
+		log.Warnf("query old simple config redis keys failed [table=%s, value=%s]: %v", s.tableName, value, err)
+		return nil
+	}
+	return keys
 }
 
 // convertToMapSlice 将结构体切片转换为map切片
@@ -215,6 +243,11 @@ func NewSimpleConfigWriterFactory(db *gorm.DB, redisCli *redis.Redis) *SimpleCon
 // CreateWriter 创建指定表的Writer
 func (f *SimpleConfigWriterFactory) CreateWriter(tableName string, model interface{}, primaryKey string) TableWriter {
 	return NewSimpleConfigWriter(f.db, f.redisCli, tableName, model, primaryKey)
+}
+
+// CreateWriterWithKeyFields creates a simple writer that uses multiple Redis key fields.
+func (f *SimpleConfigWriterFactory) CreateWriterWithKeyFields(tableName string, model interface{}, primaryKey string, keyFields ...string) TableWriter {
+	return NewSimpleConfigWriterWithKeyFields(f.db, f.redisCli, tableName, model, primaryKey, keyFields...)
 }
 
 // WriterRegistry Writer注册表

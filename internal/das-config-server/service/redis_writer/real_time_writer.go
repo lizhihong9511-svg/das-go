@@ -44,6 +44,11 @@ func NewRealTimeWriter(db *gorm.DB, redisCli *redis.Redis, cfg RealTimeTableConf
 	}
 }
 
+// TableName returns the configured source table name.
+func (r *RealTimeWriter) TableName() string {
+	return r.config.ConfigTableName
+}
+
 // OverWrite 全量覆盖写入(配置表+实时数据表)
 func (r *RealTimeWriter) OverWrite(ctx context.Context) error {
 	log.Infof("========== 开始全量同步配置表+实时数据: %s ==========", r.config.ConfigTableName)
@@ -96,7 +101,7 @@ func (r *RealTimeWriter) deleteConfigOldData(ctx context.Context) error {
 
 	// 没有索引或查询失败,使用keys扫描
 	if len(oldKeys) == 0 {
-		pattern := r.config.ConfigTableName + ":"
+		pattern := r.config.ConfigTableName + ":*"
 		oldKeys, err = r.redisCli.Client.Keys(ctx, pattern).Result()
 		if err != nil {
 			return fmt.Errorf("查询旧keys失败: %w", err)
@@ -479,7 +484,7 @@ func (r *RealTimeWriter) syncRealTimeData(ctx context.Context, cfgMrids map[stri
 
 	// 没有索引或查询失败,使用keys扫描
 	if len(rtKeys) == 0 {
-		pattern := r.config.RealTimeTableName + ":"
+		pattern := r.config.RealTimeTableName + ":*"
 		rtKeys, err = r.redisCli.Client.Keys(ctx, pattern).Result()
 		if err != nil {
 			return fmt.Errorf("查询实时数据keys失败: %w", err)

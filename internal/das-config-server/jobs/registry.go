@@ -122,6 +122,15 @@ func init() {
 		},
 		Factory: BuildTableVersionSyncJob,
 	})
+	RegisterJob(JobDefinition{
+		Name:              "acq-table-version-sync-job",
+		DefaultCron:       "0/5 * * * * *",
+		AllowCronOverride: true,
+		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
+			return c.AcqTableVersionSyncJob.BaseJobConfig
+		},
+		Factory: BuildAcqTableVersionSyncJob,
+	})
 	// *********************表版本同步定时任务***********************
 
 	// *********************DataQuery 通用查询服务相关定时任务***********************
@@ -253,6 +262,30 @@ func BuildTableVersionSyncJob(
 		redisClient,
 		tableName,
 		db,
+	), nil
+}
+
+// BuildAcqTableVersionSyncJob builds the ACQ table version sync job.
+func BuildAcqTableVersionSyncJob(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+) (cron.Job, error) {
+	cfg := config.AcqTableVersionSyncJob
+
+	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
+	if err != nil {
+		return nil, fmt.Errorf("get ACQ redis failed [redisName=%s]: %w", cfg.RedisName, err)
+	}
+
+	tableName := cfg.TableName
+	if tableName == "" {
+		tableName = "t_sys_table"
+	}
+
+	return version_sync_task.NewAcqTableVersionSyncTask(
+		redisClient,
+		tableName,
+		svc.AcqStore().GetGORMDB(),
 	), nil
 }
 

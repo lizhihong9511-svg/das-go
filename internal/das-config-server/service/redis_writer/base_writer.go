@@ -63,7 +63,7 @@ func (b *BaseWriter) CheckSecondIndex(ctx context.Context) bool {
 
 // deleteOldKeys 删除旧数据
 func (b *BaseWriter) deleteOldKeys(ctx context.Context, tableName string) error {
-	pattern := tableName + ":"
+	pattern := tableName + ":*"
 	keys, err := b.redisCli.Client.Keys(ctx, pattern).Result()
 	if err != nil {
 		return fmt.Errorf("查询旧keys失败: %w", err)
@@ -91,6 +91,10 @@ func (b *BaseWriter) deleteOldKeys(ctx context.Context, tableName string) error 
 // data: 数据列表(每个元素是map[string]interface{})
 // primaryKey: 主键字段名
 func (b *BaseWriter) writeDataToRedis(ctx context.Context, tableName string, data []map[string]interface{}, primaryKey string) error {
+	return b.writeDataToRedisByKeyFields(ctx, tableName, data, []string{primaryKey})
+}
+
+func (b *BaseWriter) writeDataToRedisByKeyFields(ctx context.Context, tableName string, data []map[string]interface{}, keyFields []string) error {
 	if len(data) == 0 {
 		log.Warnf("表 %s 无数据需要写入", tableName)
 		return nil
@@ -103,17 +107,11 @@ func (b *BaseWriter) writeDataToRedis(ctx context.Context, tableName string, dat
 	writtenCount := 0
 
 	for i, item := range data {
-		// 获取主键值
-		pkValue, ok := item[primaryKey]
-		if !ok {
-			log.Warnf("表 %s 第 %d 条数据缺少主键字段 %s", tableName, i, primaryKey)
+		redisKey, err := redisRecordKey(tableName, item, keyFields)
+		if err != nil {
+			log.Warnf("表 %s 第 %d 条数据无法生成Redis key: %v", tableName, i, err)
 			continue
 		}
-
-		pkValue = normalizeRedisValue(pkValue)
-
-		// 构建Redis key
-		redisKey := fmt.Sprintf("%s:%v", tableName, pkValue)
 
 		// 将map转换为string map(Redis HSET需要)
 		stringMap := make(map[string]interface{})
@@ -143,6 +141,23 @@ func (b *BaseWriter) writeDataToRedis(ctx context.Context, tableName string, dat
 
 	log.Infof("表 %s 写入完成,共 %d 条数据", tableName, writtenCount)
 	return nil
+}
+
+func redisRecordKey(tableName string, item map[string]interface{}, keyFields []string) (string, error) {
+	if len(keyFields) == 0 {
+		return "", fmt.Errorf("redis key fields cannot be empty")
+	}
+
+	keyParts := make([]string, 0, len(keyFields)+1)
+	keyParts = append(keyParts, tableName)
+	for _, field := range keyFields {
+		value, ok := item[field]
+		if !ok {
+			return "", fmt.Errorf("missing key field %s", field)
+		}
+		keyParts = append(keyParts, fmt.Sprintf("%v", normalizeRedisValue(value)))
+	}
+	return strings.Join(keyParts, ":"), nil
 }
 
 func normalizeRedisValue(value interface{}) interface{} {
