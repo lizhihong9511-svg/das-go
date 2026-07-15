@@ -139,14 +139,15 @@ type TableVersionSyncJobConfig struct {
 
 // ScheduledTaskConfig 定时任务配置
 type ScheduledTaskConfig struct {
-	Enabled               bool                        `json:"enabled" mapstructure:"enabled"`
-	ClearDataJob          ClearDataJobConfig          `json:"clear-data-job" mapstructure:"clear-data-job"`
-	RejectedTaskRetryJob  RejectedTaskRetryJobConfig  `json:"rejected-task-retry-job" mapstructure:"rejected-task-retry-job"`
-	UpdateListenJob       UpdateListenJobConfig       `json:"update-listen-job" mapstructure:"update-listen-job"`
-	CreateShardTableJob   CreateShardTableJobConfig   `json:"create-shard-table-job" mapstructure:"create-shard-table-job"`
-	StorageTask           StorageTaskConfig           `json:"storage-task" mapstructure:"storage-task"`
-	RadioAreaErrorSyncJob RadioAreaErrorSyncJobConfig `json:"radio-area-error-sync-job" mapstructure:"radio-area-error-sync-job"`
-	TableVersionSyncJob   TableVersionSyncJobConfig   `json:"table-version-sync-job" mapstructure:"table-version-sync-job"`
+	Enabled                bool                        `json:"enabled" mapstructure:"enabled"`
+	ClearDataJob           ClearDataJobConfig          `json:"clear-data-job" mapstructure:"clear-data-job"`
+	RejectedTaskRetryJob   RejectedTaskRetryJobConfig  `json:"rejected-task-retry-job" mapstructure:"rejected-task-retry-job"`
+	UpdateListenJob        UpdateListenJobConfig       `json:"update-listen-job" mapstructure:"update-listen-job"`
+	CreateShardTableJob    CreateShardTableJobConfig   `json:"create-shard-table-job" mapstructure:"create-shard-table-job"`
+	StorageTask            StorageTaskConfig           `json:"storage-task" mapstructure:"storage-task"`
+	RadioAreaErrorSyncJob  RadioAreaErrorSyncJobConfig `json:"radio-area-error-sync-job" mapstructure:"radio-area-error-sync-job"`
+	TableVersionSyncJob    TableVersionSyncJobConfig   `json:"table-version-sync-job" mapstructure:"table-version-sync-job"`
+	AcqTableVersionSyncJob TableVersionSyncJobConfig   `json:"acq-table-version-sync-job" mapstructure:"acq-table-version-sync-job"`
 }
 
 // NewScheduledTaskConfig 创建配置实例

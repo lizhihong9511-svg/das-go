@@ -84,7 +84,7 @@ func (w *TScadaDdWriter) syncRealTimeDataDD(ctx context.Context, cfgMrids map[st
 	log.Infof("开始同步遥脉实时数据表 %s", w.config.RealTimeTableName)
 
 	// 1. 获取现有实时数据的所有key(遥脉没有二级索引,使用keys扫描)
-	pattern := w.config.RealTimeTableName + ":"
+	pattern := w.config.RealTimeTableName + ":*"
 	rtKeys, err := w.redisCli.Client.Keys(ctx, pattern).Result()
 	if err != nil {
 		return fmt.Errorf("查询遥脉实时数据keys失败: %w", err)

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/service/redis_writer"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -18,11 +19,19 @@ import (
 // TableVersionSyncTask 表版本同步任务
 // 步骤一: 轮询检查t_sys_table表,对比数据库版本与Redis版本
 type TableVersionSyncTask struct {
-	store          store.Factory
 	redisCli       *redis.Redis
 	db             *gorm.DB
 	tableName      string                       // Redis key前缀: t_sys_table:${表名}
 	writerRegistry *redis_writer.WriterRegistry // Writer注册表
+	loadVersions   func(context.Context) ([]tableVersionInfo, error)
+	updateFlag     func(context.Context, string, int64) error
+}
+
+type tableVersionInfo struct {
+	Name          string
+	Version       int64
+	PublishFlag   int64
+	MemCreateFlag int64
 }
 
 // RedisVersion Redis中存储的版本信息结构
@@ -37,11 +46,68 @@ func NewTableVersionSyncTask(store store.Factory, redisCli *redis.Redis, tableNa
 	log.Infof("已注册 %d 个表的Writer", len(writerRegistry.ListTables()))
 
 	return &TableVersionSyncTask{
-		store:          store,
 		redisCli:       redisCli,
 		db:             db,
 		tableName:      tableName,
 		writerRegistry: writerRegistry,
+		loadVersions: func(ctx context.Context) ([]tableVersionInfo, error) {
+			sysTables, err := store.SysTableRepository().ListAll(ctx)
+			if err != nil {
+				return nil, err
+			}
+			versions := make([]tableVersionInfo, 0, len(sysTables))
+			for _, sysTable := range sysTables {
+				versions = append(versions, tableVersionInfo{
+					Name:          sysTable.Name,
+					Version:       sysTable.Version,
+					PublishFlag:   sysTable.PublishFlag,
+					MemCreateFlag: sysTable.MemCreateFlag,
+				})
+			}
+			return versions, nil
+		},
+		updateFlag: func(ctx context.Context, tableName string, flag int64) error {
+			return store.SysTableRepository().UpdatePublishFlag(ctx, tableName, flag)
+		},
+	}
+}
+
+// NewAcqTableVersionSyncTask creates a version sync task for the acq data source.
+func NewAcqTableVersionSyncTask(redisCli *redis.Redis, tableName string, db *gorm.DB) *TableVersionSyncTask {
+	writerRegistry := redis_writer.InitAcqConfigWriters(db, redisCli)
+	log.Infof("ACQ writers registered [tables=%d]", len(writerRegistry.ListTables()))
+
+	return &TableVersionSyncTask{
+		redisCli:       redisCli,
+		db:             db,
+		tableName:      tableName,
+		writerRegistry: writerRegistry,
+		loadVersions: func(ctx context.Context) ([]tableVersionInfo, error) {
+			var sysTables []*tacqsystable.TSysTable
+			if err := db.WithContext(ctx).Find(&sysTables).Error; err != nil {
+				return nil, err
+			}
+
+			versions := make([]tableVersionInfo, 0, len(sysTables))
+			for _, sysTable := range sysTables {
+				if sysTable == nil {
+					continue
+				}
+				versions = append(versions, tableVersionInfo{
+					Name:          sysTable.Name,
+					Version:       dereferenceInt32(sysTable.Version),
+					PublishFlag:   boolToInt64(sysTable.PublishFlag),
+					MemCreateFlag: boolToInt64(sysTable.MemCreateFlag),
+				})
+			}
+			return versions, nil
+		},
+		updateFlag: func(ctx context.Context, name string, flag int64) error {
+			return db.WithContext(ctx).
+				Model(&tacqsystable.TSysTable{}).
+				Where("name = ?", name).
+				Update("publish_flag", flag != 0).Error
+		},
 	}
 }
 
@@ -52,7 +118,7 @@ func (t *TableVersionSyncTask) Run() {
 	ctx := context.Background()
 
 	// 1. 读取t_sys_table表的所有数据
-	sysTables, err := t.store.SysTableRepository().ListAll(ctx)
+	sysTables, err := t.loadVersions(ctx)
 	if err != nil {
 		log.Errorf("读取t_sys_table表失败: %v", err)
 		return
@@ -301,12 +367,26 @@ func tableNameFromVersionKey(key string) string {
 
 // updatePublishFlag 更新数据库publish_flag字段
 func (t *TableVersionSyncTask) updatePublishFlag(ctx context.Context, tableName string, flag int64) error {
-	err := t.store.SysTableRepository().UpdatePublishFlag(ctx, tableName, flag)
+	err := t.updateFlag(ctx, tableName, flag)
 	if err != nil {
 		return fmt.Errorf("更新publish_flag失败: %w", err)
 	}
 
 	return nil
+}
+
+func dereferenceInt32(value *int32) int64 {
+	if value == nil {
+		return 0
+	}
+	return int64(*value)
+}
+
+func boolToInt64(value *bool) int64 {
+	if value != nil && *value {
+		return 1
+	}
+	return 0
 }
 
 // fullSyncTable 全量同步表数据(步骤二实现)
