@@ -97,6 +97,13 @@ func (s *StorageTask) initTask(ctx context.Context) {
 		}
 
 		saveTimeStr := fmt.Sprintf("%d", saveTime)
+
+		// saveTime为0表示不存储，跳过该任务
+		if saveTime == 0 {
+			log.Debugf("保存周期为0，跳过存储任务: YC=%d, Calc=%d, Statics=%d", len(ycList), len(calcList), len(staticsList))
+			continue
+		}
+
 		cronExpr := ParseCronExpression(int(saveTime))
 		if cronExpr == "" {
 			log.Warnf("无效的保存周期: %d 分钟", saveTime)
