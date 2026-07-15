@@ -14,7 +14,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_message_history"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_record"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_ring_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
@@ -112,7 +111,7 @@ func migrateDatabase(db *gorm.DB) error {
 		&t_intelligent_alarm_rule.TIntelligentAlarmRule{},
 		&t_message_history.TMessageHistory{},
 		&t_radio_area_error.TRadioAreaError{},
-		&t_record.TRecord{},
+		// &t_record.TRecord{},  // 已移除：record 表属于季度DB，不在 config 数据源中
 		&t_ring_alarm.TRingAlarm{},
 		//--------------------------yfk-config表------------------------------
 		&tbasealarmcategory.TBaseAlarmCategory{},

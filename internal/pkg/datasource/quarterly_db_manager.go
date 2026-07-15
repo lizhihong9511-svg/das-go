@@ -402,10 +402,14 @@ func (m *QuarterlyDBManager) openDBFile(dbPath string) (*gorm.DB, error) {
 	sqlDB.SetConnMaxLifetime(m.maxConnectionLifeTime)
 
 	// 自动迁移表结构（根据配置）
+	log.Infof("【季度DB】openDBFile: dbPath=%s, autoMigrate=%v", dbPath, m.autoMigrate)
 	if m.autoMigrate {
+		log.Infof("【季度DB】执行 AutoMigrate: %s", dbPath)
 		if err := db.AutoMigrate(&TRecord{}); err != nil {
 			return nil, fmt.Errorf("自动迁移表结构失败: %v", err)
 		}
+	} else {
+		log.Infof("【季度DB】跳过 AutoMigrate: %s", dbPath)
 	}
 
 	return db, nil
