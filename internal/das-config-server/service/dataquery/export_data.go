@@ -330,8 +330,8 @@ func (s *exportDataService) getHistoryRecordDataVOList(stringMap map[string]stri
 			// 转换为 VO
 			batchList := make([]*dataquery_api.HistoryRecordDataVO, 0, len(list))
 			for _, item := range list {
-				// 分割 NO 字段
-				parts := strings.Split(item.NO, ":")
+				// 分割 No 字段
+				parts := strings.Split(item.No, ":")
 				if len(parts) <= 1 {
 					continue
 				}
@@ -340,8 +340,11 @@ func (s *exportDataService) getHistoryRecordDataVOList(stringMap map[string]stri
 					EquipmentId:   parts[0],
 					EquipmentName: stringMap[parts[0]],
 					EquipmentProp: parts[1],
-					Value:         item.Value,
 					TimeStr:       utils.DateFormatTimestamp(item.ReportTime),
+				}
+				// 安全获取 Value
+				if item.Value != nil {
+					historyRecordData.Value = *item.Value
 				}
 				batchList = append(batchList, historyRecordData)
 			}

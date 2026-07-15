@@ -62,7 +62,7 @@ func run(opts *options.Options) app.RunFunc {
 		log.Init(opts.Log)
 		defer log.Flush()
 		// 初始化数据源
-		log.Info("初始化多数据源")
+		log.Info("初始化多数据源...")
 		if err := datasource.GetDataSourceManager().InitFromViper(); err != nil {
 			return err
 		}
@@ -133,12 +133,12 @@ func initRocketMQ(opts *rocketmqx.RocketMQOptions) error {
 			log.Warnf("自动创建Topic失败(可能需要手动在RocketMQ控制台创建): %v", err)
 			log.Warnf("请确保以下Topic已在RocketMQ中创建: %v", rocketmqclient.TopicList)
 			log.Warnf("或者在RocketMQ配置中开启autoCreateTopicEnable=true")
-			// 不阻塞启动,Topic可能已手动创建
+			// 不阻塞启动，Topic可能已手动创建
 		} else {
 			log.Infof("RocketMQ主题创建成功: %v", rocketmqclient.TopicList)
 		}
 	} else {
-		log.Warn("RocketMQ NameSrvs未配置,跳过Topic创建")
+		log.Warn("RocketMQ NameSrvs未配置，跳过Topic创建")
 	}
 
 	// 注册所有消费者
@@ -156,7 +156,7 @@ func initRocketMQ(opts *rocketmqx.RocketMQOptions) error {
 func initMqtt(opts *genericoptions.MQTTOptions) error {
 	log.Info("启动MQTT...")
 	if opts == nil || opts.Url == "" {
-		log.Warn("MQTT未配置完整, 将不启用")
+		log.Warn("MQTT未配置完整，将不启用")
 		return nil
 	}
 

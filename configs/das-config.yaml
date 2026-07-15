@@ -71,11 +71,11 @@ datasource:
     database-prefix: data_server     # DB文件名前缀（如 data_server2026Q1.db）
     db-past-years: 1                 # 加载过去N年已存在的DB
     db-future-years: 1               # 预创建未来N年的DB
-    max-idle-connections: 2          # 每个DB实例最大空闲连接
+    max-idle-connections: 5          # 每个DB实例最大空闲连接
     max-open-connections: 5          # 每个DB实例最大打开连接
     max-connection-life-time: 30m    # 连接最大存活时间
     log-level: 2                     # GORM log level: 1=silent, 2=error, 3=warn, 4=info
-    auto-migrate: true               # 自动迁移表结构
+    auto-migrate: false              # 自动迁移表结构
 
 nats:
   url: nats://192.168.59.164:4222
@@ -159,7 +159,7 @@ feature:
 
 # ===== 定时任务配置 =====
 scheduled-tasks:
-  enabled: false  # 定时任务总开关
+  enabled: true  # 定时任务总开关
   # 清理历史数据任务
   clear-data-job:
     enabled: true

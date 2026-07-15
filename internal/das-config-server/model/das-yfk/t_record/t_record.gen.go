@@ -8,10 +8,10 @@ const TableNameTRecord = "record"
 
 const (
 	ColRecordID   = "record_id"
-	ColNo         = "no"
+	ColNo         = "NO"
 	ColStation    = "station"
 	ColProp       = "prop"
-	ColValue      = "value"
+	ColValue      = "VALUE"
 	ColReportTime = "report_time"
 )
 
@@ -22,7 +22,7 @@ type TRecord struct {
 
 	// 测点MRID
 	// Required: true
-	No string `gorm:"column:no;primaryKey;not null;comment:测点MRID" json:"no" valid:"no"`
+	No string `gorm:"column:NO;primaryKey;not null;comment:测点MRID" json:"no" valid:"no"`
 
 	// 厂站MRID
 	Station string `gorm:"column:station;comment:厂站MRID" json:"station" valid:"station"`
@@ -31,7 +31,7 @@ type TRecord struct {
 	Prop string `gorm:"column:prop;comment:属性类型" json:"prop" valid:"prop"`
 
 	// 测点值
-	Value *float64 `gorm:"column:value;comment:测点值" json:"value" valid:"value"`
+	Value *float64 `gorm:"column:VALUE;comment:测点值" json:"value" valid:"value"`
 
 	// 上报时间（毫秒时间戳）
 	// Required: true

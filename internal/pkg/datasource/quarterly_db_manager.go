@@ -113,10 +113,11 @@ func (m *QuarterlyDBManager) loadExistingDBs() error {
 	// 解析文件名，提取年份和季度
 	re := regexp.MustCompile(fmt.Sprintf(`%s(\d{4})Q([1-4])\.db$`, m.dbPrefix))
 
-	// 计算时间范围
+	// 计算时间范围（过去N年 ~ 未来N年）
 	now := time.Now()
 	currentYear := now.Year()
 	startYear := currentYear - m.dbPastYears
+	endYear := currentYear + m.dbFutureYears // ✅ 使用配置控制加载上限
 
 	loadedCount := 0
 	for _, file := range files {
@@ -130,9 +131,9 @@ func (m *QuarterlyDBManager) loadExistingDBs() error {
 		fmt.Sscanf(matches[1], "%d", &year)
 		fmt.Sscanf(matches[2], "%d", &quarter)
 
-		// 只加载过去N年内的DB
-		if year < startYear {
-			log.Debugf("跳过过期DB: %s (早于 %d 年)", filename, startYear)
+		// ✅ 只加载配置范围内的DB（过去N年 ~ 未来N年）
+		if year < startYear || year > endYear {
+			log.Debugf("跳过DB: %s (不在 %d~%d 范围内)", filename, startYear, endYear)
 			continue
 		}
 
@@ -374,9 +375,21 @@ func (m *QuarterlyDBManager) openDBFile(dbPath string) (*gorm.DB, error) {
 	}
 
 	// 配置PRAGMA
-	db.Exec("PRAGMA journal_mode=WAL;")
-	db.Exec("PRAGMA busy_timeout=5000;")
-	db.Exec("PRAGMA journal_size_limit=67108864;") // 64MB
+	result1 := db.Exec("PRAGMA journal_mode=WAL;")
+	log.Infof("【季度DB PRAGMA】journal_mode=%v, error=%v", result1.RowsAffected, result1.Error)
+
+	result2 := db.Exec("PRAGMA busy_timeout=5000;")
+	log.Infof("【季度DB PRAGMA】busy_timeout=%v, error=%v", result2.RowsAffected, result2.Error)
+
+	result3 := db.Exec("PRAGMA journal_size_limit=67108864;")
+	log.Infof("【季度DB PRAGMA】journal_size_limit=%v, error=%v", result3.RowsAffected, result3.Error)
+
+	result4 := db.Exec("PRAGMA wal_autocheckpoint=1000;")
+	log.Infof("【季度DB PRAGMA】wal_autocheckpoint=%v, error=%v", result4.RowsAffected, result4.Error)
+
+	// ✅ 立即执行一次checkpoint，收缩WAL文件
+	result5 := db.Exec("PRAGMA wal_checkpoint(TRUNCATE);")
+	log.Infof("【季度DB PRAGMA】wal_checkpoint(TRUNCATE)=%v, error=%v", result5.RowsAffected, result5.Error)
 
 	// 配置连接池
 	sqlDB, err := db.DB()
@@ -413,12 +426,12 @@ func getYearQuarter(date time.Time) (int, int) {
 
 // TRecord 历史数据表模型（与季度DB中的表结构一致）
 type TRecord struct {
-	RecordID   int64    `gorm:"column:record_id;not null;comment:记录ID" json:"recordId"`
-	No         string   `gorm:"column:no;primaryKey;not null;comment:测点MRID" json:"no"`
-	Station    string   `gorm:"column:station;comment:厂站MRID" json:"station"`
-	Prop       string   `gorm:"column:prop;comment:属性类型" json:"prop"`
-	Value      *float64 `gorm:"column:value;comment:测点值" json:"value"`
-	ReportTime int64    `gorm:"column:report_time;primaryKey;not null;comment:上报时间" json:"reportTime"`
+	RecordID   int64    `gorm:"column:record_id;not null;comment:记录ID" json:"recordId" valid:"recordId"`
+	No         string   `gorm:"column:NO;primaryKey;not null;comment:测点MRID" json:"no" valid:"no"`
+	Station    string   `gorm:"column:station;comment:厂站MRID" json:"station" valid:"station"`
+	Prop       string   `gorm:"column:prop;comment:属性类型" json:"prop" valid:"prop"`
+	Value      *float64 `gorm:"column:VALUE;comment:测点值" json:"value" valid:"value"`
+	ReportTime int64    `gorm:"column:report_time;primaryKey;not null;comment:上报时间" json:"reportTime" valid:"reportTime"`
 }
 
 // TableName 表名
