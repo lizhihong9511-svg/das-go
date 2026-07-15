@@ -143,8 +143,8 @@ func (m *DataSourceManager) createDBInstance(name string, opts *options.MySQLOpt
 
 // initQuarterlyDB 初始化季度DB管理器
 func (m *DataSourceManager) initQuarterlyDB(opt *options.MySQLOptions) error {
-	log.Infof("开始初始化季度DB管理器: name=%s, dir=%s, prefix=%s",
-		opt.Name, opt.Database, opt.DatabasePrefix)
+	log.Infof("开始初始化季度DB管理器: name=%s, dir=%s, prefix=%s, autoMigrate=%v, sqlMigrate=%v",
+		opt.Name, opt.Database, opt.DatabasePrefix, opt.AutoMigrate, opt.SqlMigrate)
 
 	// 创建季度DB管理器
 	quarterlyDBManager := NewQuarterlyDBManager(
