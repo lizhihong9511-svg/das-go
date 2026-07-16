@@ -191,7 +191,7 @@ type TBaseEquipment struct {
 	// 安全芯片序列号
 	ChipSerialNum *string `gorm:"column:chip_serial_num;default:NULL;comment:安全芯片序列号" json:"chipSerialNum" valid:"chipSerialNum"`
 	// SN编号
-	SnID *string `gorm:"column:sn_id;default:N/A;comment:SN编号" json:"snID" valid:"snID"`
+	SnID *string `gorm:"column:sn_id;comment:SN编号" json:"snID" valid:"snID"`
 	// 设备在线状态:1为在线,0为离线
 	Active *int `gorm:"column:active;comment:设备在线状态:1为在线,0为离线" json:"active" valid:"active"`
 	// esn号（SCU专用）

@@ -51,7 +51,7 @@ func (s scadaDdService) Update(context *gin.Context, dd tscadadd.TScadaDd) (bool
 		acqPoint.Prefix = *dd.Prefix
 		acqPoint.Description = dd.Description
 		_, _ = s.srv.AcqService().AcqDdService().UpdateAcqDd(context, acqPoint)
-		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(context, dd.Mrid, scada_api.DEL.GetOperation(), scada_api.UPDATE_DD.GetKey(), scada_api.TABLE_DD.GetTableName())
+		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(context, dd.Mrid, scada_api.EDIT.GetOperation(), scada_api.UPDATE_DD.GetKey(), scada_api.TABLE_DD.GetTableName())
 	}
 	return res, err
 }

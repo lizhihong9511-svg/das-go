@@ -67,7 +67,7 @@ func (s *scadaYxService) Update(context *gin.Context, yx tscadayx.TScadaYx) (boo
 		acqPoint.Prefix = yx.Prefix
 		acqPoint.Description = yx.Description
 		_, _ = s.srv.AcqService().AcqYxService().UpdateAcqYx(context, acqPoint)
-		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(context, yx.Mrid, scada_api.DEL.GetOperation(), scada_api.UPDATE_YX.GetKey(), scada_api.TABLE_YX.GetTableName())
+		s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(context, yx.Mrid, scada_api.EDIT.GetOperation(), scada_api.UPDATE_YX.GetKey(), scada_api.TABLE_YX.GetTableName())
 	}
 	return res, err
 }

@@ -584,7 +584,9 @@ func (r *equipmentRepository) ListOneEquipment(c *gin.Context, mrid string, spec
 }
 
 func (r *equipmentRepository) BatchAdd(c *gin.Context, add []*tbaseequipment.TBaseEquipment) (bool, error) {
-	res := r.db.WithContext(c).Create(add)
+	//分配插入
+
+	res := r.db.WithContext(c).CreateInBatches(add, 100)
 	return res.Error == nil, res.Error
 }
 

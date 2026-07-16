@@ -128,7 +128,7 @@ func (m *DataSourceManager) createDBInstance(name string, opts *options.MySQLOpt
 	}
 	if dbOptions.DatabaseType == "sqlite" {
 		dbIns.Exec("PRAGMA journal_mode=WAL")
-		dbIns.Exec("PRAGMA busy_timeout=5000")
+		dbIns.Exec("PRAGMA busy_timeout=10000")
 		// WAL文件达到此限制时，SQLite会自动清理旧日志
 		dbIns.Exec("PRAGMA journal_size_limit=67108864")
 	}
