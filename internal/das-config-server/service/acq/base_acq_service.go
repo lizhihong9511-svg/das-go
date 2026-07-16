@@ -3,6 +3,7 @@ package acq
 import (
 	"encoding/json"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/service/redis_writer"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -33,7 +34,7 @@ func newBaseAcqService(srv srv_interface.Service) srv_interface.BaseAcqService {
 const TimeOut = 12 * 60 * time.Second
 const T_SYS_TABLE = "t_sys_table:"
 
-func (b baseAcqService) SetSaveOrUpdateTmpRedis(context *gin.Context, mrids []string, operation, key, tableName string) {
+func (b baseAcqService) SetSaveOrUpdateTmpRedis(cx *gin.Context, mrids []string, operation, key, tableName string) {
 	if len(mrids) == 0 {
 		return
 	}
@@ -62,8 +63,12 @@ func (b baseAcqService) SetSaveOrUpdateTmpRedis(context *gin.Context, mrids []st
 		var updateRedisVO scada_api.UpdateRedisVO
 		updateRedisVO.Mrids = updateRedisDTOs
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
-		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
-		b.AutoIncrementVersion(context, tableName)
+		b.redisCli.Client.Set(cx, redisKey, updateJson, TimeOut)
+		b.AutoIncrementVersion(cx, tableName)
+		err := redis_writer.SyncAcqRealTimeRecords(cx, b.dasConfigSrv.AcqStore().GetGORMDB(), b.redisCliDB4, tableName, mrids)
+		if err != nil {
+			log.Errorf("Failed to sync real time records: %v", err)
+		}
 	}
 }
 
@@ -99,6 +104,10 @@ func (b baseAcqService) SetDelTmpRedis(context *gin.Context, mrids []string, key
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
 		b.AutoIncrementVersion(context, tableName)
+		err := redis_writer.SyncAcqRealTimeRecords(context, b.dasConfigSrv.AcqStore().GetGORMDB(), b.redisCliDB4, tableName, mrids)
+		if err != nil {
+			log.Errorf("Failed to sync real time records: %v", err)
+		}
 	}
 }
 
@@ -129,6 +138,10 @@ func (b baseAcqService) SetStringSaveOrUpdateTmpRedis(context *gin.Context, mrid
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
 		b.AutoIncrementVersion(context, tableName)
+		err := redis_writer.SyncAcqRealTimeRecords(context, b.dasConfigSrv.AcqStore().GetGORMDB(), b.redisCliDB4, tableName, []string{mrid})
+		if err != nil {
+			log.Errorf("Failed to sync real time records: %v", err)
+		}
 	}
 }
 
@@ -159,6 +172,10 @@ func (b baseAcqService) SetStringDelTmpRedis(context *gin.Context, mrid, key, ta
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
 		b.AutoIncrementVersion(context, tableName)
+		err := redis_writer.SyncAcqRealTimeRecords(context, b.dasConfigSrv.AcqStore().GetGORMDB(), b.redisCliDB4, tableName, []string{mrid})
+		if err != nil {
+			log.Errorf("Failed to sync real time records: %v", err)
+		}
 	}
 }
 

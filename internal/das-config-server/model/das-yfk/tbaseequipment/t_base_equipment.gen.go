@@ -94,7 +94,7 @@ type TBaseEquipment struct {
 	PathName *string `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
 	// 路径别名,由别名组成的全路径
 	PathAliasName  *string `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
-	EquipmentClass *int    `json:"equipmentClass" gorm:"-"`
+	EquipmentClass *int    `gorm:"column:equipment_class;comment:设备类别（1一次设备2二次设备）" json:"equipmentClass" valid:"equipmentClass"`
 	// 设备类型,关联设备类型id
 	EquipmentType *int64 `gorm:"column:equipment_type;comment:设备类型,关联设备类型id" json:"equipmentType" valid:"equipmentType"`
 	// 是否为聚合体,布尔值, 设备的单个实例表示作为一个聚合体而建模在一起的多个设备. 如并列运行的电力变压器或同步电动机建模为一个聚合的变压器或同步电动机. 如果设备是由电网生产计划产生的一组互相依赖的设备的一部分, 那么不用该属性表示默认0

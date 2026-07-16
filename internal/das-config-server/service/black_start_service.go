@@ -18,6 +18,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/message"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -34,16 +35,19 @@ type blackStartService struct {
 	redisCli          *redis.Redis
 	mqttCli           *mqttclient.Client
 	controllerService *controlService.ControlService
+	natsCli           *message.NATSClient
 }
 
 func newBlackStartService(srv srv_interface.Service) srv_interface.BlackStartService {
 	redisCli, _ := datasource.GetRedisManager().GetClient("DB0")
+	natsClient, _ := message.GetNATSClient()
 	return &blackStartService{
 		srv:               srv,
 		xmlUtil:           common.XmlModelUtil{},
 		redisCli:          redisCli,
 		mqttCli:           mqttclient.Cli,
 		controllerService: controlService.GetControlService(),
+		natsCli:           natsClient,
 	}
 }
 
@@ -656,6 +660,8 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 			}
 			SbbwReqData, _ := json.Marshal(SbbwReq)
 			blackStrat.SmallStepSix = string(SbbwReqData)
+			//todo类待定义
+			//_ = b.natsCli.PublishData(c,UBLACKSTART_ONGRID, SbbwReq)
 			_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, SbbwReq)
 			return
 		} else {
