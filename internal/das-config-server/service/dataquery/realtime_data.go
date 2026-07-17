@@ -329,14 +329,7 @@ func (r *realtimeDataQueryService) GetDtYxPage(ctx context.Context, dto *dataque
 				item.UpdateTime = timestamp
 			}
 
-			var value *int
-			if item.DtValue != "" {
-				if v, err := strconv.Atoi(item.DtValue); err == nil {
-					value = &v
-				}
-			}
-
-			key := fmt.Sprintf("%d:%v", item.Type, value)
+			key := fmt.Sprintf("%d:%s", item.Type, item.DtValue)
 			if glossaryName, ok := yxGlossaryMap[key]; ok {
 				item.GlossaryName = glossaryName
 			}
@@ -391,15 +384,7 @@ func (r *realtimeDataQueryService) GetDtYx(ctx context.Context, dto *dataquery_a
 			if timestamp, ok := data["time_stamp"]; ok {
 				item.UpdateTime = timestamp
 			}
-
-			var value *int
-			if item.DtValue != "" {
-				if v, err := strconv.Atoi(item.DtValue); err == nil {
-					value = &v
-				}
-			}
-
-			key := fmt.Sprintf("%d:%v", item.Type, value)
+			key := fmt.Sprintf("%d:%s", item.Type, item.DtValue)
 			if glossaryName, ok := yxGlossaryMap[key]; ok {
 				item.GlossaryName = glossaryName
 			}

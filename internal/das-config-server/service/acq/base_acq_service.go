@@ -64,7 +64,7 @@ func (b baseAcqService) SetSaveOrUpdateTmpRedis(cx *gin.Context, mrids []string,
 		updateRedisVO.Mrids = updateRedisDTOs
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(cx, redisKey, updateJson, TimeOut)
-		b.AutoIncrementVersion(cx, tableName)
+		//b.AutoIncrementVersion(cx, tableName)
 		err := redis_writer.SyncAcqRealTimeRecords(cx, b.dasConfigSrv.AcqStore().GetGORMDB(), b.redisCliDB4, tableName, mrids)
 		if err != nil {
 			log.Errorf("Failed to sync real time records: %v", err)
@@ -103,7 +103,7 @@ func (b baseAcqService) SetDelTmpRedis(context *gin.Context, mrids []string, key
 		updateRedisVO.Mrids = updateRedisDTOs
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
-		b.AutoIncrementVersion(context, tableName)
+		//b.AutoIncrementVersion(context, tableName)
 		err := redis_writer.SyncAcqRealTimeRecords(context, b.dasConfigSrv.AcqStore().GetGORMDB(), b.redisCliDB4, tableName, mrids)
 		if err != nil {
 			log.Errorf("Failed to sync real time records: %v", err)
@@ -137,7 +137,7 @@ func (b baseAcqService) SetStringSaveOrUpdateTmpRedis(context *gin.Context, mrid
 		updateRedisVO.Mrids = updateRedisDTOs
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
-		b.AutoIncrementVersion(context, tableName)
+		//b.AutoIncrementVersion(context, tableName)
 		err := redis_writer.SyncAcqRealTimeRecords(context, b.dasConfigSrv.AcqStore().GetGORMDB(), b.redisCliDB4, tableName, []string{mrid})
 		if err != nil {
 			log.Errorf("Failed to sync real time records: %v", err)
@@ -171,7 +171,7 @@ func (b baseAcqService) SetStringDelTmpRedis(context *gin.Context, mrid, key, ta
 		updateRedisVO.Mrids = updateRedisDTOs
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
-		b.AutoIncrementVersion(context, tableName)
+		//b.AutoIncrementVersion(context, tableName)
 		err := redis_writer.SyncAcqRealTimeRecords(context, b.dasConfigSrv.AcqStore().GetGORMDB(), b.redisCliDB4, tableName, []string{mrid})
 		if err != nil {
 			log.Errorf("Failed to sync real time records: %v", err)

@@ -66,7 +66,7 @@ func (b baseScadaService) SetSaveOrUpdateTmpRedis(context *gin.Context, mrids []
 		updateRedisVO.Mrids = updateRedisDTOs
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
-		b.AutoIncrementVersion(context, tableName)
+		//b.AutoIncrementVersion(context, tableName)
 		err := redis_writer.SyncRealTimeRecords(context, b.srv.Store().GetGORMDB(), b.redisCliDB0, tableName, mrids)
 		if err != nil {
 			log.Errorf("Failed to sync real time records: %v", err)
@@ -109,7 +109,7 @@ func (b baseScadaService) SetDelTmpRedis(context *gin.Context, mrids []string, k
 		updateRedisVO.Mrids = updateRedisDTOs
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
-		b.AutoIncrementVersion(context, tableName)
+		//b.AutoIncrementVersion(context, tableName)
 		err := redis_writer.SyncRealTimeRecords(context, b.srv.Store().GetGORMDB(), b.redisCliDB0, tableName, mrids)
 		if err != nil {
 			log.Errorf("Failed to sync real time records: %v", err)
@@ -147,7 +147,7 @@ func (b baseScadaService) SetStringSaveOrUpdateTmpRedis(context *gin.Context, mr
 		updateRedisVO.Mrids = updateRedisDTOs
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
-		b.AutoIncrementVersion(context, tableName)
+		//b.AutoIncrementVersion(context, tableName)
 		err := redis_writer.SyncRealTimeRecords(context, b.srv.Store().GetGORMDB(), b.redisCliDB0, tableName, []string{mrid})
 		if err != nil {
 			log.Errorf("Failed to sync real time records: %v", err)
@@ -185,7 +185,7 @@ func (b baseScadaService) SetStringDelTmpRedis(context *gin.Context, mrid, key, 
 		updateRedisVO.Mrids = updateRedisDTOs
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
-		b.AutoIncrementVersion(context, tableName)
+		//b.AutoIncrementVersion(context, tableName)
 		err := redis_writer.SyncRealTimeRecords(context, b.srv.Store().GetGORMDB(), b.redisCliDB0, tableName, []string{mrid})
 		if err != nil {
 			log.Errorf("Failed to sync real time records: %v", err)
@@ -228,7 +228,7 @@ func (b baseScadaService) SetAlarmTmpRedis(context *gin.Context, mrids []string,
 		updateRedisVO.Mrids = updateRedisDTOs
 		updateJson, _ := json.MarshalIndent(updateRedisVO, "", "  ")
 		b.redisCli.Client.Set(context, redisKey, updateJson, TimeOut)
-		b.AutoIncrementVersion(context, tableName)
+		//b.AutoIncrementVersion(context, tableName)
 		err := redis_writer.SyncRealTimeRecords(context, b.srv.Store().GetGORMDB(), b.redisCliDB0, tableName, mrids)
 		if err != nil {
 			log.Errorf("Failed to sync real time records: %v", err)
