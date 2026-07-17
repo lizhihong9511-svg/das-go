@@ -60,7 +60,12 @@ func init() {
 
 // handleMessage 处理单条消息
 func handleMessage(ctx context.Context, srv srv_interface.Service, msg *primitive.MessageExt) error {
-	message := string(msg.Body)
+	return HandleMessage(ctx, srv, msg.Body)
+}
+
+// HandleMessage processes a history operate payload from any message transport.
+func HandleMessage(ctx context.Context, srv srv_interface.Service, body []byte) error {
+	message := string(body)
 
 	log.Debugf("历史操作请求的MQ消息: %s", message)
 

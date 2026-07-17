@@ -68,7 +68,20 @@ func NewAlarmMessageMQConsumer(srv srv_interface.Service) *AlarmMessageMQConsume
 // handleMessage 处理单条消息
 // 对应Java: onMessage
 func handleMessage(ctx context.Context, srv srv_interface.Service, pool *utils.SimpleConnectionPool, msg *primitive.MessageExt) error {
-	message := string(msg.Body)
+	return HandleMessage(ctx, srv, pool, msg.Body)
+}
+
+// NewBodyHandler creates a transport-independent handler with one shared alarm worker pool.
+func NewBodyHandler(srv srv_interface.Service) func(context.Context, []byte) error {
+	consumer := NewAlarmMessageMQConsumer(srv)
+	return func(ctx context.Context, body []byte) error {
+		return HandleMessage(ctx, consumer.srv, consumer.pool, body)
+	}
+}
+
+// HandleMessage processes an alarm message payload from any message transport.
+func HandleMessage(ctx context.Context, srv srv_interface.Service, pool *utils.SimpleConnectionPool, body []byte) error {
+	message := string(body)
 	log.Infof("收到MQ消息: %s", message)
 
 	// 解析告警消息

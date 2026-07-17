@@ -16,7 +16,7 @@ import (
 	goControlService "git.utapp.cn/das-go/internal/das-config-server/go-control/service"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
-	"git.utapp.cn/das-go/internal/das-config-server/natsconsumer"
+	"git.utapp.cn/das-go/internal/das-config-server/natsmqhandler"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
@@ -222,7 +222,7 @@ func initControlService() {
 	log.Info("ControlService 单例初始化完成")
 }
 func initNATS() error {
-	_, err := message.InitAndRegisterNATSConsumer(natsconsumer.RegisterConsumers)
+	_, err := message.InitAndRegisterNATSConsumer(natsmqhandler.RegisterConsumers(service.NewService()))
 	if err != nil {
 		return fmt.Errorf("初始化NATS消费者失败: %w", err)
 	}

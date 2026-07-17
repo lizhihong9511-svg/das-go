@@ -43,7 +43,12 @@ func init() {
 
 // handleMessage 处理单条消息
 func handleMessage(ctx context.Context, srv srv_interface.Service, msg *primitive.MessageExt) error {
-	message := string(msg.Body)
+	return HandleMessage(ctx, srv, msg.Body)
+}
+
+// HandleMessage processes a black-start payload from any message transport.
+func HandleMessage(ctx context.Context, srv srv_interface.Service, body []byte) error {
+	message := string(body)
 	log.Infof("收到遥信变位数据！数据详情：: %s", message)
 	return blackStartOffGrid(ctx, srv, message)
 }

@@ -2,15 +2,18 @@ package utils
 
 import (
 	"context"
+	"strings"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_rpc"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_info_code"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
+	"git.utapp.cn/das-go/internal/pkg/message"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 	"github.com/apache/rocketmq-client-go/v2/primitive"
-	"time"
 )
 
 // SendMQUtil 发送MQ消息工具类
@@ -19,26 +22,60 @@ type SendMQUtil struct {
 }
 
 func NewSendMQUtil() *SendMQUtil {
+	util := &SendMQUtil{}
+
+	// NATS is initialized before its consumers are registered. Do not probe
+	// RocketMQ when the active message transport is already available.
+	if natsClient, err := message.GetNATSClient(); err == nil && natsClient.IsConnected() {
+		return util
+	}
+
 	mqClient, err := rocketmqclient.GetClientIns(nil)
 	if err != nil {
-		log.Errorf("获取RocketMQ客户端失败: %v", err)
-		return nil
+		log.Debugf("消息发布客户端尚未初始化: %v", err)
+		return util
 	}
-	return &SendMQUtil{mqClient: mqClient}
+	util.mqClient = mqClient
+	return util
 }
 
 // SendToMQ 通用发送消息到MQ的方法(异步发送)
-func (s *SendMQUtil) SendToMQ(message interface{}, topic string, info interface{}) {
-	if s.mqClient == nil {
-		log.Error("RocketMQ客户端未初始化")
+func (s *SendMQUtil) SendToMQ(payload interface{}, topic string, info interface{}) {
+	if s == nil {
+		log.Error("消息发送工具未初始化")
 		return
 	}
+	if payload == nil || strings.TrimSpace(topic) == "" {
+		log.Errorf("发送消息失败,主题或消息为空,topic=%s,info=%v", topic, info)
+		return
+	}
+
 	ctx := context.Background()
+	if natsClient, err := message.GetNATSClient(); err == nil && natsClient.IsConnected() {
+		subject := natsSubject(topic)
+		if err := natsClient.PublishData(ctx, subject, payload); err != nil {
+			log.Errorf("发送消息到NATS失败,subject=%s,info=%v,error=%v", subject, info, err)
+			return
+		}
+		log.Infof("发送消息到NATS成功,subject=%s,info=%v", subject, info)
+		return
+	}
+
+	mqClient := s.mqClient
+	if mqClient == nil {
+		var err error
+		mqClient, err = rocketmqclient.GetClientIns(nil)
+		if err != nil {
+			log.Errorf("没有可用的NATS或RocketMQ发布客户端,topic=%s,info=%v,error=%v", topic, info, err)
+			return
+		}
+	}
+
 	msg := &rocketmqx.Message{
 		Topic:    topic,
-		BodyList: []interface{}{message},
+		BodyList: []interface{}{payload},
 	}
-	err := s.mqClient.PublishAsync(ctx, msg, func(ctx context.Context, result *primitive.SendResult, e error) {
+	err := mqClient.PublishAsync(ctx, msg, func(ctx context.Context, result *primitive.SendResult, e error) {
 		if e != nil {
 			log.Errorf("发送消息到MQ失败,主题为:%s,alarmData=%v, error=%v", topic, info, e)
 		} else {
@@ -48,6 +85,10 @@ func (s *SendMQUtil) SendToMQ(message interface{}, topic string, info interface{
 	if err != nil {
 		log.Errorf("提交异步发送消息失败,主题为:%s,alarmData=%v, error=%v", topic, info, err)
 	}
+}
+
+func natsSubject(topic string) string {
+	return strings.ReplaceAll(strings.TrimSpace(topic), ":", ".")
 }
 
 func (s *SendMQUtil) SendInhibitionOperator(rcvAlarmInhibitionInfo *alarm_rpc.RcvAlarmInhibitionInfo, code string) {

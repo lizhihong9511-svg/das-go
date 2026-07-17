@@ -46,7 +46,12 @@ func init() {
 
 // handleMessage 处理单条消息
 func handleMessage(ctx context.Context, srv srv_interface.Service, msg *primitive.MessageExt) error {
-	message := string(msg.Body)
+	return HandleMessage(ctx, srv, msg.Body)
+}
+
+// HandleMessage processes a basic alarm payload from any message transport.
+func HandleMessage(ctx context.Context, srv srv_interface.Service, body []byte) error {
+	message := string(body)
 	log.Infof("====>消费操作告警请求的消息: %s", message)
 
 	// 解析JSON为map获取code
