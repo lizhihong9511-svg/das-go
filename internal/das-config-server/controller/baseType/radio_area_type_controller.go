@@ -117,7 +117,7 @@ func (ctrl radioAreaTypeController) Delete(context *gin.Context) {
 func (ctrl radioAreaTypeController) IsUsedOfSmallType(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
+		response.WriteYfkResponse(context, nil, nil)
 		return
 	}
 	res, err := ctrl.radioAreaTypeService.IsUsedOfSmallType(context, mrid)

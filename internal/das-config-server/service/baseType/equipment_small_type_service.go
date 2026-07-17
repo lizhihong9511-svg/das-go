@@ -249,20 +249,26 @@ func (s equipmentSmallTypeService) syncObjectModel(context *gin.Context, id int6
 	for _, equip := range equipmentList {
 		// 更新设备对象模型
 		equip.ObjectCase = &objectModelNew
+		// 更新设备对象模型
+		equip.ObjectCase = &objectModelNew
+		addPointFlag := true
+		addEquipmentCase := equipment.AddEquipmentAndCase{
+			Equipment:                 *equip,
+			BaseEquipmentSmalltypeDto: *dto,
+			AddPointFlag:              &addPointFlag,
+		}
 		_, err := s.repoEquipment.UpdateEquipment(context, equip)
 		if err != nil {
 			log.Error(fmt.Sprintf("设备%s对象模型更新失败！", equip.Mrid))
 		}
 
-		// TODO: 删除SCADA点表（根据实际业务需要实现）
+		// 删除设备SCADA点表
 		_, err = s.srv.EquipmentService().DeleteScadaByMrid(context, equip.Mrid)
 		if err != nil {
 			return
 		}
-
-		// TODO: 自动添加采集SCADA同步（根据实际业务需要实现）
-		// 构建 AddEquipmentAndCase 对象并调用 autoAddAcqScadaSync
-
+		// 自动添加设备点表
+		_, _ = s.srv.EquipmentService().AutoAddAcqScadaSync(context, addEquipmentCase)
 		record++
 		log.Info(fmt.Sprintf("-----已更新设备%d个，剩余%d个设备---------------", record, len(equipmentList)-record))
 	}

@@ -104,6 +104,10 @@ func (ctrl *electricityUserTypeController) Delete(context *gin.Context) {
 // @Router       /config/base/baseElectricityUserType/isUsedOfSmallType [get]
 func (ctrl *electricityUserTypeController) IsUsedOfSmallType(context *gin.Context) {
 	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
 	res, err := ctrl.electricityUserTypeService.IsUsedOfSmallType(context, mrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)

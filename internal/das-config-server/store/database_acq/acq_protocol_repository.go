@@ -64,11 +64,12 @@ func (r acqProtocolRepository) Delete(context *gin.Context, id int32) (bool, err
 }
 
 func (r acqProtocolRepository) QueryById(context *gin.Context, id int32) (*tacqprotocol.TacqProtocol, error) {
-	err := r.db.WithContext(context).First(&tacqprotocol.TacqProtocol{}, id).Error
+	var result tacqprotocol.TacqProtocol
+	err := r.db.WithContext(context).First(&result, id).Error
 	if err != nil {
 		return nil, err
 	}
-	return &tacqprotocol.TacqProtocol{}, nil
+	return &result, nil
 }
 
 func (r acqProtocolRepository) List(context *gin.Context) ([]*tacqprotocol.TacqProtocol, error) {
