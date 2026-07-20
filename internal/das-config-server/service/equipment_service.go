@@ -57,7 +57,9 @@ func newEquipmentService(srv srv_interface.Service) srv_interface.EquipmentServi
 }
 
 const (
-	PREFIX = "PREFIX"
+	PREFIX         = "PREFIX"
+	TempObjectCase = "<UTMODEL><Digital><items modelIndex=\"1\" measType=\"5\" name=\"SwitchPos\" desc=\"状态\" dataType=\"int\" display=\"true\" acqFlag=\"true\" statisticsCfg=\"6e756c6c\" logicCalculationTemplate=\"7b2263616c63756c6174696f6e223a7b226d726964223a22222c226e616d65223a22222c226465736372697074696f6e223a22222c2265787072223a22222c226576616c54797065223a302c2274797065223a302c22706572696f64223a302c2273746174696f6e4d726964223a6e756c6c2c2265717569706d656e744d726964223a6e756c6c2c22656e61626c65466c6167223a302c226d72696454797065223a302c2273617665506572696f64223a302c2264656c6179223a302c227265736574223a302c2265787472656d65466c6167223a302c226d65617375726554797065223a307d2c2263616c63756c6174696f6e5963416c61726d223a6e756c6c2c2263616c63756c6174696f6e5978416c61726d223a6e756c6c7d\"></items></Digital></UTMODEL>"
+	SYSRTUMRID     = "1848326536090898432"
 )
 
 func (s *equipmentService) UpdateEquipmentOperationStatus(c *gin.Context, list []string, status string) (bool, error) {
@@ -1112,6 +1114,7 @@ func (s *equipmentService) ListCaseByEquipmentTypeId(c *gin.Context, mrid string
 }
 
 func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportEquipmentDTO) (bool, error) {
+	log.Infof("ImportEquipment start:{}", dto)
 	equipmentListDB := s.repo.GetAllMrid(c)
 	baseFeederMridListDB := s.srv.Store().FeederRepository().GetAllMrid(c)
 	stationMridListDB := s.srv.Store().StationRepository().GetAllMrid(c)
@@ -1125,6 +1128,10 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 	equipmentTypeListDBIntMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
 	equipmentSmalltypeListDBMap := make(map[string]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype)
 	voltageBaseListDBMap := make(map[string]*tbasevoltagebase.TBaseVoltageBase)
+	equipmentListDBMap := make(map[string]string)
+	for _, equipmentE := range equipmentListDB {
+		equipmentListDBMap[*equipmentE] = ""
+	}
 	for _, equipmentType := range equipmentTypeAllHasPsrtypeId {
 		equipmentTypeListDBStringMap[equipmentType.PsrtypeID] = equipmentType
 		equipmentTypeListDBIntMap[equipmentType.ID] = equipmentType
@@ -1303,6 +1310,8 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 			equipment.Description = name
 			equipment.Aggregate = 0
 			equipment.NormallyServiceFlag = 1
+			tempClass := 1
+			equipment.EquipmentClass = &tempClass
 			equipment.SubregionMrid = &subregion.Mrid
 			equipment.RegionMrid = &region.Mrid
 			equipment.RadioAreaMrid = &lowVoltageAreasId
@@ -1319,16 +1328,21 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				}
 			}
 			// 设备类型匹配
-			matched := false
 			//新版改为只有设备小类，取消设备通过设备大类匹配
+			typeHasFlag := false
 			if est, ok := equipmentSmalltypeListDBMap[psrType]; ok {
 				equipment.EquipmentType = &est.EquipmentType
 				equipment.EquipmentSmalltype = &est.ID
 				equipment.LedgerCase = &est.LedgerModel
 				equipment.ObjectCase = &est.ObjectModel
-				matched = true
+				typeHasFlag = true
+			} else if et, ok := equipmentTypeListDBStringMap[psrType]; ok {
+				temp := int64(et.ID)
+				equipment.EquipmentType = &temp
+				typeHasFlag = true
 			}
-			if !matched {
+			if !typeHasFlag {
+				//不是同源id不需要生成设备
 				continue
 			}
 			// 电压基准
@@ -1339,11 +1353,8 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 
 			// 新增 or 更新
 			exist := false
-			for _, m := range equipmentListDB {
-				if *m == id {
-					exist = true
-					break
-				}
+			if _, ok := equipmentListDBMap[id]; ok {
+				exist = true
 			}
 			if exist {
 				// 查询现有设备
@@ -1369,12 +1380,12 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				_, ok := mridName[id]
 				if !ok {
 					mridName[id] = name
-					_, okI := nameIndex[id]
+					_, okI := nameIndex[name]
 					if !okI {
-						nameIndex[id] = 0
+						nameIndex[name] = 0
 					} else {
-						equipment.Name = name + "_" + strconv.Itoa(nameIndex[name])
-						nameIndex[id]++
+						equipment.Name = name + "_重名设备_" + strconv.Itoa(nameIndex[name])
+						nameIndex[name]++
 					}
 				} else {
 					errMsg = append(errMsg, id)
@@ -1490,6 +1501,8 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				equipment.Mrid = id
 				equipment.Name = name
 				equipment.AliasName = &aliasname
+				equipmentClass := 1
+				equipment.EquipmentClass = &equipmentClass
 				equipment.Description = name
 				equipment.Aggregate = 0
 				equipment.NormallyServiceFlag = 1
@@ -1499,15 +1512,20 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				tempPre := PREFIX + "-" + fileName
 				equipment.Prefix = &tempPre
 				// 匹配设备类型
-				matched := false
+				typeHasFlag := false
 				if est, ok := equipmentSmalltypeListDBMap[psrType]; ok {
 					equipment.EquipmentType = &est.EquipmentType
 					equipment.EquipmentSmalltype = &est.ID
 					equipment.LedgerCase = &est.LedgerModel
 					equipment.ObjectCase = &est.ObjectModel
-					matched = true
+					typeHasFlag = true
+				} else if et, ok := equipmentTypeListDBStringMap[psrType]; ok {
+					temp := int64(et.ID)
+					equipment.EquipmentType = &temp
+					typeHasFlag = true
 				}
-				if !matched {
+				if !typeHasFlag {
+					//不是同源id不需要生成设备
 					continue
 				}
 				equipment.FeederMrid = &equipmentBelongtoFeeder
@@ -1542,11 +1560,8 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 
 				// 新增 or 更新
 				existEq := false
-				for _, m := range equipmentListDB {
-					if *m == id {
-						existEq = true
-						break
-					}
+				if _, ok := equipmentListDBMap[id]; ok {
+					existEq = true
 				}
 				if existEq {
 					// 查询现有设备
@@ -1572,12 +1587,12 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 					_, ok := mridName[id]
 					if !ok {
 						mridName[id] = name
-						_, okI := nameIndex[id]
+						_, okI := nameIndex[name]
 						if !okI {
-							nameIndex[id] = 0
+							nameIndex[name] = 0
 						} else {
-							equipment.Name = name + "_" + strconv.Itoa(nameIndex[name])
-							nameIndex[id]++
+							equipment.Name = name + "_重名设备_" + strconv.Itoa(nameIndex[name])
+							nameIndex[name]++
 						}
 					} else {
 						errMsg = append(errMsg, id)
@@ -1595,7 +1610,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 		existRegion, _ := s.srv.Store().RegionRepository().GetByName(c, region.Name)
 		if existRegion != nil && existRegion.Mrid != region.Mrid {
 			log.Error(fmt.Sprintf("区域名-%s已存在，系统区域id为%s，同源模型区域id为%s", region.Name, existRegion.Mrid, region.Mrid))
-			return false, errors.New(fmt.Sprintf("区域名-%s已存在，系统区域id为%s，同源模型区域id为%s", region.Name, existRegion.Mrid, region.Mrid))
+			return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("区域名-%s已存在，系统区域id为%s，同源模型区域id为%s", region.Name, existRegion.Mrid, region.Mrid))
 		}
 		// 保存
 		_, _ = s.srv.Store().RegionRepository().Add(c, &region)
@@ -1608,7 +1623,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 
 		if existSubRegion != nil && existSubRegion.Mrid != subregion.Mrid {
 			log.Error(fmt.Sprintf("子区域-%s已存在，系统子区域id为%s，同源模型子区域id为%s", subregion.Name, existSubRegion.Mrid, subregion.Mrid))
-			return false, errors.New(fmt.Sprintf("子区域-%s已存在，系统子区域id为%s，同源模型子区域id为%s", subregion.Name, existSubRegion.Mrid, subregion.Mrid))
+			return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("子区域-%s已存在，系统子区域id为%s，同源模型子区域id为%s", subregion.Name, existSubRegion.Mrid, subregion.Mrid))
 		}
 		// 保存
 		_, _ = s.srv.Store().SubregionRepository().Add(c, &subregion)
@@ -1621,7 +1636,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				existStation, _ := s.srv.Store().StationRepository().GetByName(c, station.Name)
 				if existStation != nil && existStation.Mrid != station.Mrid {
 					log.Error(fmt.Sprintf("变电站-%s已存在，系统变电站id为%s，同源模型变电站id为%s", station.Name, existStation.Mrid, station.Mrid))
-					return false, errors.New(fmt.Sprintf("变电站-%s已存在，系统变电站id为%s，同源模型变电站id为%s", station.Name, existStation.Mrid, station.Mrid))
+					return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("变电站-%s已存在，系统变电站id为%s，同源模型变电站id为%s", station.Name, existStation.Mrid, station.Mrid))
 				}
 			}
 			// 批量保存
@@ -1640,7 +1655,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				existFeeder, _ := s.srv.Store().FeederRepository().GetByName(c, feeder.Name)
 				if existFeeder != nil && existFeeder.Mrid != feeder.Mrid {
 					log.Error(fmt.Sprintf("馈线-%s已存在，系统馈线id为%s，同源模型馈线id为%s", feeder.Name, existFeeder.Mrid, feeder.Mrid))
-					return false, errors.New(fmt.Sprintf("馈线-%s已存在，系统馈线id为%s，同源模型馈线id为%s", feeder.Name, existFeeder.Mrid, feeder.Mrid))
+					return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("馈线-%s已存在，系统馈线id为%s，同源模型馈线id为%s", feeder.Name, existFeeder.Mrid, feeder.Mrid))
 				}
 			}
 			// 批量保存
@@ -1661,22 +1676,35 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 		// ==================== 新增或更新设备 ====================
 		if len(equipmentListAdd) > 0 {
 			// 修复异常设备的 馈线/变电站
-			for i := range equipmentListAdd {
-				eq := equipmentListAdd[i]
-				if utils.Contains(exceptionEquipmenIdList, eq.Mrid) {
-					eq.FeederMrid = &kxFeederId
-					eq.StationMrid = kxStationId
-				}
-			}
-
-			// 批量保存
-			_, _ = s.srv.Store().EquipmentRepository().BatchAdd(c, equipmentListAdd)
 
 			// 记录Redis
 			mridList := make([]string, 0, len(equipmentListAdd))
 			for _, eq := range equipmentListAdd {
+				if utils.Contains(exceptionEquipmenIdList, eq.Mrid) {
+					eq.FeederMrid = &kxFeederId
+					eq.StationMrid = kxStationId
+				}
 				mridList = append(mridList, eq.Mrid)
+				//如果是开关设备生成虚拟SwitchPos
+				var tempCase equipment.BaseEquipmentSmalltypeDTO
+				tempCase.Id = 10007
+				tempFlag := true
+				_ = s.xmlUtil.ParseXMLToModel(TempObjectCase, &tempCase.XmlTypeDto)
+				if eq.EquipmentType != nil && *eq.EquipmentType == 10007 {
+					tempRtuMrid := SYSRTUMRID
+					eq.RtuMrid = &tempRtuMrid
+					addEquipmentCase := equipment.AddEquipmentAndCase{
+						Equipment:                 *eq,
+						BaseEquipmentSmalltypeDto: tempCase,
+						AddPointFlag:              &tempFlag,
+					}
+					go func() {
+						_, _ = s.AutoAddAcqScadaSync(c, addEquipmentCase)
+					}()
+				}
 			}
+			// 批量保存
+			_, _ = s.srv.Store().EquipmentRepository().BatchAdd(c, equipmentListAdd)
 			s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c,
 				mridList,
 				scada_api.ADD.GetOperation(),
@@ -1687,20 +1715,15 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 
 		if len(equipmentListUpdate) > 0 {
 			// 修复异常设备
-			for i := range equipmentListUpdate {
-				eq := equipmentListUpdate[i]
+			mridList := make([]string, 0, len(equipmentListUpdate))
+			for _, eq := range equipmentListUpdate {
 				if utils.Contains(exceptionEquipmenIdList, eq.Mrid) {
 					eq.FeederMrid = &kxFeederId
 					eq.StationMrid = kxStationId
 				}
-			}
-			_, _ = s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentListUpdate)
-
-			// 记录Redis
-			mridList := make([]string, 0, len(equipmentListUpdate))
-			for _, eq := range equipmentListUpdate {
 				mridList = append(mridList, eq.Mrid)
 			}
+			_, _ = s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentListUpdate)
 			s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c,
 				mridList,
 				scada_api.EDIT.GetOperation(),
@@ -1787,7 +1810,6 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 	}
 	return true, nil
 }
-
 func (s *equipmentService) ListByMridList(c *gin.Context, dto equipment.EquipmentQueryDTO) ([]*equipment.EquipmentVO, error) {
 	var equipmentClassList []int32
 	if dto.Equclassid != nil {
