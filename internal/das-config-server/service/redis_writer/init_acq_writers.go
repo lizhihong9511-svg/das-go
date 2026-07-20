@@ -58,11 +58,11 @@ func InitAcqConfigWriters(db *gorm.DB, redisCli *redis.Redis) *WriterRegistry {
 		{"t_acq_fw", "mrid"},
 		{"t_acq_protocol", "id"},
 		{"t_acq_cch", "mrid"},
-		{"t_transmit_service_dd", "mrid"},
-		{"t_transmit_service_yx", "mrid"},
-		{"t_transmit_service_yc", "mrid"},
-		{"t_transmit_service_yk", "mrid"},
-		{"t_transmit_service_set", "mrid"},
+		//{"t_transmit_service_dd", "mrid"},
+		//{"t_transmit_service_yx", "mrid"},
+		//{"t_transmit_service_yc", "mrid"},
+		//{"t_transmit_service_yk", "mrid"},
+		//{"t_transmit_service_set", "mrid"},
 		{"t_acq_node", "mrid"},
 		{"t_acq_topic", "mrid"},
 		{"t_transmit_cch", "mrid"},
@@ -84,7 +84,7 @@ func InitAcqConfigWriters(db *gorm.DB, redisCli *redis.Redis) *WriterRegistry {
 		"t_transmit_yk",
 		"t_transmit_dd",
 		"t_transmit_set",
-		"t_transmit_fw",
+		//"t_transmit_fw",
 	} {
 		// The legacy writer uses t_transmit_xx:<rtu_mrid>:<mrid>.
 		registry.Register(factory.CreateWriterWithKeyFields(tableName, nil, "mrid", "rtu_mrid", "mrid"))

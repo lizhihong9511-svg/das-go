@@ -2,6 +2,8 @@ package redis_writer
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaykglossary"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayxglossary"
 
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseaclinesection"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
@@ -109,6 +111,8 @@ func InitSimpleConfigWriters(db *gorm.DB, redisCli *redis.Redis) *WriterRegistry
 
 	// 词表和系统配置
 	registry.Register(factory.CreateWriter("t_scada_yc_glossary", &tscadaycglossary.TScadaYcGlossary{}, "id"))
+	registry.Register(factory.CreateWriter("t_scada_yx_glossary", &tscadayxglossary.TScadaYxGlossary{}, "id"))
+	registry.Register(factory.CreateWriter("t_scada_yk_glossary", &tscadaykglossary.TScadaYkGlossary{}, "id"))
 	registry.Register(factory.CreateWriter("t_sys_setting", &tsyssetting.TSysSetting{}, "id"))
 	registry.Register(factory.CreateWriter("t_statistics_cfg_default", &tstatisticscfgdefault.TStatisticsCfgDefault{}, "id"))
 
