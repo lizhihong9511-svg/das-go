@@ -117,7 +117,7 @@ func (ctrl powerAreaTypeController) Delete(context *gin.Context) {
 func (ctrl powerAreaTypeController) IsUsedOfSmallType(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), false)
+		response.WriteYfkResponse(context, nil, false)
 		return
 	}
 	res, err := ctrl.powerAreaTypeService.IsUsedOfSmallType(context, mrid)

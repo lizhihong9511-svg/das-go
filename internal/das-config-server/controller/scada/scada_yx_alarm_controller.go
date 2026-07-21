@@ -91,7 +91,7 @@ func (c scadaYxAlarmController) Delete(context *gin.Context) {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	res, err := c.scadaYxAlarmService.Delete(context, idDTO.Mrids)
+	res, err := c.scadaYxAlarmService.Delete(context, idDTO.Mrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
