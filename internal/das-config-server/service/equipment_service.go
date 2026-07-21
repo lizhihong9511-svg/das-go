@@ -1935,8 +1935,12 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 		return false, errors.New("设备不存在")
 	}
 	addPointFlag := updateEquipmentDTO.AddPointFlag
-	if equipmentNew.RtuMrid != nil && *equipmentNew.RtuMrid != *equipmentOld.RtuMrid {
-		addPointFlag = true
+	if equipmentNew.RtuMrid != nil {
+		if equipmentOld.RtuMrid == nil {
+			addPointFlag = true
+		} else if *equipmentNew.RtuMrid != *equipmentOld.RtuMrid {
+			addPointFlag = true
+		}
 	} else {
 		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%s 有问题无法重新生成采集点", equipmentNew.Mrid, *equipmentNew.RtuMrid))
 	}
@@ -1981,7 +1985,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 			}
 
 			// 5. map 转 list，并按照 modelIndex 排序（防止乱序）
-			var objectModelLedgerNew []*common.ModelXML
+			objectModelLedgerNew := make([]*common.ModelXML, 0)
 			for _, v := range ledgerMapOld {
 				objectModelLedgerNew = append(objectModelLedgerNew, v)
 			}
@@ -2414,7 +2418,7 @@ func (s *equipmentService) AddEquipmentAndCaseRPC(c *gin.Context, e *equipment.A
 				_, _ = s.srv.AcqStore().AcqRtuRepository().AddRtu(c, rtu)
 			}
 			if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
-				equipmentEntity.RtuMrid = &equipmentEntity.Mrid
+				equipmentEntity.RtuMrid = &rtu.Mrid
 			}
 			addPointFlag = true
 		}
@@ -2537,7 +2541,7 @@ func (s *equipmentService) AddEquipmentAndCase(c *gin.Context, addEquipmentAndCa
 				_, _ = s.srv.AcqStore().AcqRtuRepository().AddRtu(c, rtu)
 			}
 			if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
-				equipmentEntity.RtuMrid = &equipmentEntity.Mrid
+				equipmentEntity.RtuMrid = &rtu.Mrid
 			}
 			tempAddPointFlag := true
 			addPointFlag = &tempAddPointFlag
@@ -2603,7 +2607,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equip
 		resRTUGroup, _ := s.srv.AcqService().AcqRtuService().GetRTUGroup(c)
 		if resRTUGroup != nil && len(resRTUGroup) > 0 {
 			// 1. 过滤：移除 childRtuCount >= 1024 的元素（和Java removeIf 逻辑一致）
-			var filteredList []*acq.AcqGroupDTO // 替换成你实际的结构体类型 acq.TAcqGroup
+			filteredList := make([]*acq.AcqGroupDTO, 0) // 替换成你实际的结构体类型 acq.TAcqGroup
 			for _, item := range resRTUGroup {
 				if *item.ChildRtuCount < 1024 { // 只保留 <1024 的
 					filteredList = append(filteredList, item)
@@ -2739,7 +2743,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherNew(c *gin.Context, addEquip
 		}
 		_, _ = s.srv.AcqStore().AcqRtuRepository().AddRtu(c, &acqRtu)
 		if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
-			equipmentEntity.RtuMrid = &equipmentEntity.Mrid
+			equipmentEntity.RtuMrid = &acqRtu.Mrid
 		}
 		addPointFlag = true
 	}

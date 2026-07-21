@@ -23,7 +23,7 @@ func NewAcqSysTableRepository(ds *datastore) store.AcqSysTableRepository {
 
 func (a acqSysTableRepository) PublishAll(context *gin.Context) (bool, error) {
 	times := time.Now().UnixMilli()
-	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).
+	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).Where("1=1").
 		UpdateColumn("publish_flag", 1).UpdateColumn("publish_time", times).
 		UpdateColumn("version", gorm.Expr("version + 1"))
 	if res.Error != nil {

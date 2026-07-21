@@ -50,10 +50,11 @@ func (s *scadaYcService) BatchUpdate(c *gin.Context, attr scada_api.BatchUpdateY
 	if attr.UnitIsModified {
 		updates["unit"] = attr.Unit
 	}
-	result := s.srv.Store().GetGORMDB().WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid in ?", mrids).Where("source_type = ?", 0).Updates(updates)
+	result := s.srv.Store().GetGORMDB().WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid in ?", mrids).Updates(updates)
 	if result.Error != nil {
 		return false, errors.WithCode(code.ErrBusinessCode, result.Error.Error())
 	}
+	s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, mrids, scada_api.EDIT.GetOperation(), scada_api.YC.GetKey(), scada_api.TABLE_YC.GetTableName())
 	return true, nil
 }
 

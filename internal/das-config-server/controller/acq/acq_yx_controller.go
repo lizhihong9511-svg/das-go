@@ -402,11 +402,17 @@ func (ctrl AcqYxController) PageDt(context *gin.Context) {
 		return
 	}
 	res, total, err := ctrl.acqYxService.PageDt(context, pageDTO)
+	var pageVO common.PageVO
+	pageVO.Total = total
+	pageVO.Records = res
+	pageVO.Current = *pageDTO.Page
+	pageVO.Size = *pageDTO.Rows
+	pageVO.Pages = int64(int(total) / int(*pageDTO.Rows))
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	response.WriteYfkResponse(context, err, res, response.WithYfkResponsePage(int(*pageDTO.Rows), int(total)))
+	response.WriteYfkResponse(context, err, pageVO, response.WithYfkResponsePage(int(*pageDTO.Rows), int(total)))
 }
 
 // ExcelExport godoc

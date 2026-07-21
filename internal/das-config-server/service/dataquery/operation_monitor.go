@@ -752,7 +752,8 @@ func (s *operationMonitorService) GetRadioAreaStatusByMrid(ctx context.Context, 
 					Joins("LEFT JOIN t_base_feeder B ON B.mrid = A.feeder_mrid").
 					Joins("LEFT JOIN t_base_station C ON C.mrid = A.station_mrid").
 					Where("A.mrid = ?", radioAreaMrid).
-					First(&radioAreaInfo).Error
+					Limit(1).
+					Find(&radioAreaInfo).Error
 				if err != nil || radioAreaInfo == nil {
 					continue
 				}
@@ -1059,7 +1060,8 @@ func (s *operationMonitorService) GetOffPowerUserByMrid(ctx context.Context, mri
 								if timeStamp, parseErr := strconv.ParseInt(timeStampStr, 10, 64); parseErr == nil {
 									// 设置停电时间
 									// 注意：如果DateUtil.getDateByStamp方法不存在，请实现或使用其他日期转换方法
-									offPowerUser.Time = strconv.FormatInt(timeStamp, 10)
+									timestampInt := utils.DateFormatTimestamp(timeStamp)
+									offPowerUser.Time = timestampInt
 
 									// 计算停电时长 (小时)
 									duration := float64(currentTime-timeStamp) / (1000 * 3600)
