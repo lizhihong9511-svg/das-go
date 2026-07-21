@@ -76,7 +76,7 @@ datasource:
     max-open-connections: 5          # 每个DB实例最大打开连接
     max-connection-life-time: 30m    # 连接最大存活时间
     log-level: 2                     # GORM log level: 1=silent, 2=error, 3=warn, 4=info
-    auto-migrate: true               # 自动迁移表结构
+    auto-migrate: false               # 自动迁移表结构
 
 nats:
   url: nats://192.168.59.164:4222
