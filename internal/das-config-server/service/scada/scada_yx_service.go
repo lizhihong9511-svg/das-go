@@ -24,7 +24,32 @@ func NewScadaYxService(srv srv_interface.Service) srv_interface.ScadaYxService {
 		srv:  srv,
 	}
 }
-
+func (s *scadaYxService) BatchUpdate(c *gin.Context, attr scada_api.BatchUpdateYcAttr) (bool, error) {
+	mrids := attr.MridList
+	if len(mrids) == 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "id列表为空")
+	}
+	shouldUpdate := false
+	if attr.EquipmentMridIsModified || attr.SavePeriodIsModified || attr.SourceTypeIsModified || attr.TypeIsModified || attr.UnitIsModified {
+		shouldUpdate = true
+	}
+	if !shouldUpdate {
+		return false, errors.WithCode(code.ErrBusinessCode, "没有需要更新的字段")
+	}
+	updates := make(map[string]interface{})
+	if attr.EquipmentMridIsModified {
+		updates["equipment_mrid"] = attr.EquipmentMrid
+	}
+	if attr.TypeIsModified {
+		updates["type"] = attr.Type
+	}
+	result := s.srv.Store().GetGORMDB().WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid in ?", mrids).Updates(updates)
+	if result.Error != nil {
+		return false, errors.WithCode(code.ErrBusinessCode, result.Error.Error())
+	}
+	s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, mrids, scada_api.EDIT.GetOperation(), scada_api.UPDATE_YX.GetKey(), scada_api.TABLE_YX.GetTableName())
+	return true, nil
+}
 func (s *scadaYxService) UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error) {
 	res, err := s.repo.UpdatePointStation(c, mrid, station)
 	if err != nil {

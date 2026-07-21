@@ -1935,8 +1935,12 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 		return false, errors.WithCode(code.ErrBusinessCode, "设备不存在")
 	}
 	addPointFlag := updateEquipmentDTO.AddPointFlag
-	if equipmentNew.RtuMrid != nil && *equipmentNew.RtuMrid != *equipmentOld.RtuMrid {
-		addPointFlag = true
+	if equipmentNew.RtuMrid != nil {
+		if equipmentOld.RtuMrid == nil {
+			addPointFlag = true
+		} else if *equipmentNew.RtuMrid != *equipmentOld.RtuMrid {
+			addPointFlag = true
+		}
 	} else {
 		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%s 有问题无法重新生成采集点", equipmentNew.Mrid, *equipmentNew.RtuMrid))
 	}
@@ -1981,7 +1985,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 			}
 
 			// 5. map 转 list，并按照 modelIndex 排序（防止乱序）
-			var objectModelLedgerNew []*common.ModelXML
+			objectModelLedgerNew := make([]*common.ModelXML, 0)
 			for _, v := range ledgerMapOld {
 				objectModelLedgerNew = append(objectModelLedgerNew, v)
 			}
@@ -2438,6 +2442,7 @@ func (s *equipmentService) AddAndUpdateCase(c *gin.Context, e *equipment.BaseEqu
 }
 
 func (s *equipmentService) AddEquipmentAndCaseRPC(c *gin.Context, e *equipment.AddEquipmentRpcDTO) (*tbaseequipment.TBaseEquipment, error) {
+	log.Infof("AddEquipmentAndCaseRPC入参为:", e)
 	equipmentEntity := &tbaseequipment.TBaseEquipment{
 		Mrid:               e.Mrid,
 		Name:               e.Name,

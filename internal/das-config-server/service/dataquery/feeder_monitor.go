@@ -272,7 +272,7 @@ func (s *feederMonitoringService) LineOperatingByFeederMrid(ctx context.Context,
 	var equipmentCXFTU tbaseequipment.TBaseEquipment
 	if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
 		Model(&tbaseequipment.TBaseEquipment{}).
-		Where("mrid = ?", switchDTO.MRID).
+		Where("mrid = ?", switchDTO.ID).
 		First(&equipmentCXFTU).Error; err != nil {
 		lineOperatingVO.LoadPac = sumLoad
 		lineOperatingVO.LineLoadingRate = lineLoadingRate
