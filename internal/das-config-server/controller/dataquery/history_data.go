@@ -117,15 +117,15 @@ func (ctrl *historyDataController) getYxStatisticData(context *gin.Context) {
 func (ctrl *historyDataController) getHisotryYcLine(context *gin.Context) {
 	var resq struct {
 		//最大点数量
-		MaxCount int64 `json:"maxCount"`
+		MaxCount int64 `form:"maxCount"`
 		// 点mrid
-		Mrid string `json:"mrid"`
+		Mrid string `form:"mrid"`
 
 		// 开始时间(2023-03-09)
-		BeginTime string `json:"beginTime"`
+		BeginTime string `form:"beginTime"`
 
 		// 结束时间(2023-03-09)
-		EndTime string `json:"endTime"`
+		EndTime string `form:"endTime"`
 	}
 	if err := context.ShouldBindQuery(&resq); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数绑定失败"), nil)

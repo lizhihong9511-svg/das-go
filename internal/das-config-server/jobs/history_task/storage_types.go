@@ -51,6 +51,18 @@ func (m *StorageManager) GetSavePeriodMap() map[int64]*StorageDataMap {
 	return result
 }
 
+// ReplaceFrom 原子替换全部存储配置。
+func (m *StorageManager) ReplaceFrom(source *StorageManager) {
+	if source == nil {
+		return
+	}
+
+	snapshot := source.GetSavePeriodMap()
+	m.mu.Lock()
+	m.savePeriodMap = snapshot
+	m.mu.Unlock()
+}
+
 // Clear 清空所有配置（写锁保护）
 func (m *StorageManager) Clear() {
 	m.mu.Lock()

@@ -50,6 +50,7 @@ type StorageTask struct {
 
 	// SQLite 全局写锁：保证所有类型、所有周期的 batchInsert 全局串行
 	sqliteWriteSem chan struct{}
+	stopped        bool
 }
 
 // NewStorageTask 创建 StorageTask 实例
@@ -104,14 +105,8 @@ func NewStorageTask(manager *StorageManager, redisClient *redis.Client, config *
 		ycWorkers, calcWorkers, staticsWorkers)
 
 	return &StorageTask{
-		manager:     manager,
-		redisClient: redisClient,
-		cronScheduler: cron.New(
-			cron.WithSeconds(),
-			cron.WithChain(
-				cron.SkipIfStillRunning(cron.DefaultLogger), // 防止任务重叠执行
-			),
-		),
+		manager:            manager,
+		redisClient:        redisClient,
 		config:             config,
 		quarterlyDBManager: quarterlyDBManager,
 		ycWorkerPool:       make(chan struct{}, ycWorkers),      // YC 并发控制
@@ -121,14 +116,20 @@ func NewStorageTask(manager *StorageManager, redisClient *redis.Client, config *
 	}
 }
 
-// initTask 初始化定时任务
-func (s *StorageTask) initTask(ctx context.Context) {
-	log.Info("初始化存储分钟级数据的定时任务")
+// buildScheduler 根据候选配置构建调度器，但不立即启动。
+func (s *StorageTask) buildScheduler(manager *StorageManager) (*cron.Cron, error) {
+	log.Info("初始化存储秒级周期数据的定时任务")
+	scheduler := cron.New(
+		cron.WithSeconds(),
+		cron.WithChain(
+			cron.SkipIfStillRunning(cron.DefaultLogger),
+		),
+	)
 
-	savePeriodMap := s.manager.GetSavePeriodMap()
+	savePeriodMap := manager.GetSavePeriodMap()
 	if len(savePeriodMap) == 0 {
 		log.Warn("savePeriodMap为空，跳过任务初始化")
-		return
+		return scheduler, nil
 	}
 
 	for saveTime, dataMap := range savePeriodMap {
@@ -148,11 +149,10 @@ func (s *StorageTask) initTask(ctx context.Context) {
 		saveTimeStr := fmt.Sprintf("%d", saveTime)
 		// TODO: 测试用 - 按秒生成 cron 表达式（假设 saveTime 是秒）
 		// 测试完成后，删除下面这行，取消注释原来的那行
-		cronExpr := ParseCronExpressionBySeconds(int(saveTime))
-		// cronExpr := ParseCronExpression(int(saveTime))  // 原来按分钟生成
+		//	cronExpr := ParseCronExpressionBySeconds(int(saveTime)) //按秒Cron 表达式
+		cronExpr := ParseCronExpression(int(saveTime)) // 原来按分钟生成
 		if cronExpr == "" {
-			log.Warnf("无效的保存周期: %d 秒", saveTime)
-			continue
+			return nil, fmt.Errorf("无效的保存周期: %d 秒", saveTime)
 		}
 
 		taskName := "save_period_task_" + saveTimeStr
@@ -174,7 +174,7 @@ func (s *StorageTask) initTask(ctx context.Context) {
 			staticsListCopy[k] = v
 		}
 
-		s.cronScheduler.AddFunc(cronExpr, func() {
+		if _, err := scheduler.AddFunc(cronExpr, func() {
 			// 记录 cron 触发时间，避免 ReportTime 漂移
 			triggerTime := time.Now()
 
@@ -247,12 +247,12 @@ func (s *StorageTask) initTask(ctx context.Context) {
 			wg.Wait()
 
 			log.Infof("[定时任务] 执行完成 saveTime=%s", saveTimeStr)
-		})
+		}); err != nil {
+			return nil, fmt.Errorf("注册存储任务失败: %s (cron: %s): %w", taskName, cronExpr, err)
+		}
 	}
 
-	// 启动 cron 调度器（对应 Java CronUtil.start）
-	s.cronScheduler.Start()
-	log.Infof("定时任务初始化完成，共注册 %d 个任务", len(s.cronScheduler.Entries()))
+	return scheduler, nil
 }
 
 // restartTask 重启任务
@@ -262,41 +262,39 @@ func (s *StorageTask) restartTask(ctx context.Context) error {
 	// 加锁防止并发重启
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopped {
+		return fmt.Errorf("存储任务已停止")
+	}
 
-	// 1. 先停止 cron 调度器
+	// 先加载到独立候选快照。加载失败时，在线任务和配置保持不变。
+	candidate, err := LoadStorageConfig(ctx, s.redisClient)
+	if err != nil {
+		return fmt.Errorf("重新加载配置失败: %w", err)
+	}
+	newScheduler, err := s.buildScheduler(candidate)
+	if err != nil {
+		return fmt.Errorf("构建新存储任务失败: %w", err)
+	}
+
+	// 1. 停止旧调度器并等待其所有任务完成，确保新旧任务不会同时写 SQLite。
 	if s.cronScheduler != nil {
-		if len(s.cronScheduler.Entries()) > 0 {
-			stopCtx := s.cronScheduler.Stop()
-
-			// 等待停止完成（带超时保护）
-			select {
-			case <-stopCtx.Done():
-				log.Info("cron 调度器已停止")
-			case <-time.After(12 * time.Minute):
-				log.Warn("cron 调度器停止超时，强制继续")
-			}
+		stopCtx := s.cronScheduler.Stop()
+		select {
+		case <-stopCtx.Done():
+			log.Info("cron 调度器已停止")
+		case <-ctx.Done():
+			return fmt.Errorf("等待旧存储任务停止失败: %w", ctx.Err())
 		}
 	}
 
-	// 2. 重新创建 cron 调度器
-	s.cronScheduler = cron.New(
-		cron.WithSeconds(),
-		cron.WithChain(
-			cron.SkipIfStillRunning(cron.DefaultLogger), // 防止任务重叠执行
-		),
-	)
+	// 2. 原子替换配置和已经校验通过的新一代调度器。
+	s.manager.ReplaceFrom(candidate)
+	s.cronScheduler = newScheduler
 
-	// 3. 更新配置
-	s.manager.Clear()
-
-	reloadFunc := BuildReloadFunc(ctx, s.redisClient, s.manager)
-	if err := reloadFunc(); err != nil {
-		return fmt.Errorf("重新加载配置失败: %w", err)
-	}
-
-	// 4. 根据 enable 决定是否启动任务
+	// 3. 根据 enable 决定是否启动任务
 	if s.config.Enabled {
-		s.initTask(ctx)
+		s.cronScheduler.Start()
+		log.Infof("定时任务初始化完成，共注册 %d 个任务", len(s.cronScheduler.Entries()))
 	} else {
 		log.Info("save-task.enable=false，不启动存储任务")
 	}
@@ -309,10 +307,31 @@ func (s *StorageTask) RestartTask(ctx context.Context) error {
 	return s.restartTask(ctx)
 }
 
+// Stop 停止调度器并等待正在执行的存储任务退出。
+func (s *StorageTask) Stop(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return nil
+	}
+	s.stopped = true
+	if s.cronScheduler == nil {
+		return nil
+	}
+
+	stopCtx := s.cronScheduler.Stop()
+	select {
+	case <-stopCtx.Done():
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("等待存储任务停止失败: %w", ctx.Err())
+	}
+}
+
 // doTask 执行任务主方法
 // 参数 cfgList: 配置列表
 // 参数 code: 数据类型（YC/CALCULATION/STATICS）
-// 参数 saveTime: 保存周期（分钟）
+// 参数 saveTime: 保存周期（秒）
 // 参数 triggerTime: cron 触发时间（避免 ReportTime 漂移）
 func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageData, code string, saveTime string, triggerTime time.Time) {
 	if len(cfgList) == 0 {

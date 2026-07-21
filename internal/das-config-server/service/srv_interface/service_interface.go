@@ -2,6 +2,7 @@ package srv_interface
 
 import (
 	"context"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
@@ -155,6 +156,7 @@ type Service interface {
 	AcqService() AcqService
 	AlarmService() AlarmService
 	CacheService() CacheService
+	ConfigVersionDb0Service() ConfigVersionDb0Service
 }
 
 // EquipmentTypeService 设备类型服务接口
@@ -1108,4 +1110,7 @@ type ConfigVersionDb0Service interface {
 	// Subscribe 订阅配置版本变化事件
 	// 参数 handler: 事件处理器
 	Subscribe(handler event.ConfigVersionEventHandler)
+
+	// Stop 停止配置版本轮询任务
+	Stop()
 }

@@ -3,15 +3,17 @@ package dataquery
 import (
 	"context"
 	"fmt"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
-	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
-	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
-	"git.utapp.cn/das-go/internal/das-config-server/utils"
-	"github.com/gin-gonic/gin"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"github.com/gin-gonic/gin"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
@@ -146,6 +148,7 @@ func (s *exportDataService) QueryHistoryListPage(ctx context.Context, exportData
 		if endIndex > len(list) {
 			endIndex = len(list)
 		}
+
 		paginateVO.Data = list[startIndex:endIndex]
 	}
 
@@ -289,48 +292,86 @@ func (s *exportDataService) extractMridFromNo(no string) string {
 	return no
 }
 
-// getHistoryRecordDataVOList 获取历史记录数据列表
+// getHistoryRecordDataVOList 获取历史记录数据列表（改造后：使用季度DB）
 func (s *exportDataService) getHistoryRecordDataVOList(stringMap map[string]string, mridList []string, beginTime, endTime string) []*dataquery_api.HistoryRecordDataVO {
-	// 获取表名列表
-	tableNameList := s.getTableNames(beginTime, endTime)
-	if len(tableNameList) == 0 {
+	// 1. 解析时间（使用本地时区，保留时分秒）
+	loc := time.Local
+	startTime, err := time.ParseInLocation("2006-01-02 15:04:05", beginTime, loc)
+	if err != nil {
+		log.Errorf("解析开始时间失败 %s: %v", beginTime, err)
 		return []*dataquery_api.HistoryRecordDataVO{}
 	}
 
-	startOfDayTimestamp := utils.DateToDayTimestamp(beginTime)
-	endOfDayTimestamp := utils.DateToDayTimestamp(endTime)
+	endTimeParsed, err := time.ParseInLocation("2006-01-02 15:04:05", endTime, loc)
+	if err != nil {
+		log.Errorf("解析结束时间失败 %s: %v", endTime, err)
+		return []*dataquery_api.HistoryRecordDataVO{}
+	}
 
-	// 使用并发通道收集结果
+	if startTime.After(endTimeParsed) {
+		log.Errorf("开始时间不能大于结束时间！")
+		return []*dataquery_api.HistoryRecordDataVO{}
+	}
+
+	// 2. 获取季度DB管理器
+	quarterlyDBManager := datasource.GetQuarterlyDBManager()
+	if quarterlyDBManager == nil {
+		log.Errorf("季度DB管理器未初始化")
+		return []*dataquery_api.HistoryRecordDataVO{}
+	}
+
+	// 3. 获取时间范围内的所有季度
+	quarters := quarterlyDBManager.GetQuartersInRange(startTime, endTimeParsed)
+	if len(quarters) == 0 {
+		log.Warnf("时间范围内没有可用的季度: %s ~ %s", beginTime, endTime)
+		return []*dataquery_api.HistoryRecordDataVO{}
+	}
+
+	log.Infof("[导出查询] 开始查询历史数据: mrid数量=%d, 时间范围=%s ~ %s", len(mridList), beginTime, endTime)
+	log.Infof("[导出查询] 涉及季度: %v", quarters)
+
+	// 4. 使用并发通道收集结果
 	type result struct {
 		list []*dataquery_api.HistoryRecordDataVO
 		err  error
 	}
 
-	resultChan := make(chan result, len(tableNameList))
+	resultChan := make(chan result, len(quarters))
 	var wg sync.WaitGroup
 
-	// 并发查询多个表
-	for _, tableName := range tableNameList {
+	// 5. 并发查询每个季度
+	for _, quarterKey := range quarters {
 		wg.Add(1)
-		go func(table string) {
+		go func(quarter string) {
 			defer wg.Done()
-			// 查询历史数据
-			list, err := s.historyService.GetHistoryDataByCondition(context.Background(), table, mridList, startOfDayTimestamp, endOfDayTimestamp)
+
+			// 查询该季度的数据（带30秒超时）
+			queryCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			records, err := s.historyService.GetHistoryDataByCondition(
+				queryCtx,
+				quarter, // 传入季度Key（如"2026Q3"）
+				mridList,
+				startTime.UnixMilli(),
+				endTimeParsed.UnixMilli(),
+			)
+			cancel()
+
 			if err != nil {
-				log.Errorf("查询表%s失败: %v", table, err)
+				log.Errorf("查询季度DB失败 %s: %v", quarter, err)
 				resultChan <- result{err: err}
 				return
 			}
 
-			if len(list) == 0 {
+			if len(records) == 0 {
 				resultChan <- result{list: nil}
 				return
 			}
 
-			// 转换为 VO
-			batchList := make([]*dataquery_api.HistoryRecordDataVO, 0, len(list))
-			for _, item := range list {
-				// 分割 No 字段
+			log.Infof("[导出查询] %s: 查询到 %d 条记录", quarter, len(records))
+
+			// 6. 转换为 VO
+			batchList := make([]*dataquery_api.HistoryRecordDataVO, 0, len(records))
+			for _, item := range records {
 				parts := strings.Split(item.No, ":")
 				if len(parts) <= 1 {
 					continue
@@ -342,7 +383,6 @@ func (s *exportDataService) getHistoryRecordDataVOList(stringMap map[string]stri
 					EquipmentProp: parts[1],
 					TimeStr:       utils.DateFormatTimestamp(item.ReportTime),
 				}
-				// 安全获取 Value
 				if item.Value != nil {
 					historyRecordData.Value = *item.Value
 				}
@@ -350,16 +390,16 @@ func (s *exportDataService) getHistoryRecordDataVOList(stringMap map[string]stri
 			}
 
 			resultChan <- result{list: batchList}
-		}(tableName)
+		}(quarterKey)
 	}
 
-	// 等待所有协程完成
+	// 7. 等待所有协程完成
 	go func() {
 		wg.Wait()
 		close(resultChan)
 	}()
 
-	// 收集结果
+	// 8. 收集结果
 	historyRecordVoList := make([]*dataquery_api.HistoryRecordDataVO, 0)
 	for res := range resultChan {
 		if res.err != nil {
@@ -370,6 +410,7 @@ func (s *exportDataService) getHistoryRecordDataVOList(stringMap map[string]stri
 		}
 	}
 
+	log.Infof("[导出查询] 查询完成: 总记录数=%d", len(historyRecordVoList))
 	return historyRecordVoList
 }
 

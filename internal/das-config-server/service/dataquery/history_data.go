@@ -34,7 +34,7 @@ func (h *historyService) GetHisotryYcLine(c *gin.Context, count int64, mrid stri
 		return nil, nil
 	}
 	beginTime = beginTime + " 00:00:00"
-	endTime = endTime + " 00:00:00"
+	endTime = endTime + " 23:59:59"
 	// 3. 时间转换为时间戳
 	startOfDayTimestamp := utils.DateToDayTimestamp(beginTime)
 	endOfDayTimestamp := utils.DateToDayTimestamp(endTime)
@@ -42,7 +42,16 @@ func (h *historyService) GetHisotryYcLine(c *gin.Context, count int64, mrid stri
 		log.Errorf("开始时间不能大于结束时间！")
 		return nil, nil
 	}
-	historyData, _ := h.GetHistoryRecordVoList(c, []string{mrid}, beginTime, endTime)
+	historyData, err := h.GetHistoryRecordVoList(c, []string{mrid}, beginTime, endTime)
+	if err != nil {
+		log.Errorf("查询历史数据失败: %v", err)
+		return nil, err
+	}
+	// 检查查询结果是否为空
+	if len(historyData) == 0 || len(historyData[0].Data) == 0 {
+		log.Warnf("未查询到历史数据: mrid=%s, 时间范围=%s ~ %s", mrid, beginTime, endTime)
+		return []*dataquery_api.GwMetaHistoryRecord{}, nil
+	}
 	var historyDataList []*dataquery_api.GwMetaHistoryRecord
 	for _, v := range historyData[0].Data {
 		dataGw := &dataquery_api.GwMetaHistoryRecord{
@@ -196,14 +205,15 @@ func (h *historyService) GetHistoryRecordVoList(ctx context.Context, mridList []
 	// ✅ 新增实现：使用季度DB管理器
 	log.Infof("[季度DB查询] 开始查询历史数据: mrid数量=%d, 时间范围=%s ~ %s", len(mridList), beginTime, endTime)
 
-	// 1. 解析时间
-	startTime, err := time.Parse("2006-01-02 15:04:05", beginTime)
+	// 1. 解析时间（使用本地时区）
+	loc := time.Local
+	startTime, err := time.ParseInLocation("2006-01-02 15:04:05", beginTime, loc)
 	if err != nil {
 		log.Errorf("解析开始时间失败 %s: %v", beginTime, err)
 		return []*dataquery_api.HistoryRecordVo{}, nil
 	}
 
-	endTimeParsed, err := time.Parse("2006-01-02 15:04:05", endTime)
+	endTimeParsed, err := time.ParseInLocation("2006-01-02 15:04:05", endTime, loc)
 	if err != nil {
 		log.Errorf("解析结束时间失败 %s: %v", endTime, err)
 		return []*dataquery_api.HistoryRecordVo{}, nil
@@ -536,14 +546,15 @@ func (h *historyService) GetNoListByTime(ctx context.Context, startTime, endTime
 	// ✅ 新增实现：使用季度DB管理器
 	log.Infof("[季度DB查询] 开始查询NO列表: 时间范围=%s ~ %s, prop=%s", startTime, endTime, prop)
 
-	// 1. 解析时间
-	start, err := time.Parse("2006-01-02 15:04:05", startTime)
+	// 1. 解析时间（使用本地时区）
+	loc := time.Local
+	start, err := time.ParseInLocation("2006-01-02 15:04:05", startTime, loc)
 	if err != nil {
 		log.Errorf("解析开始时间失败 %s: %v", startTime, err)
 		return []string{}, nil
 	}
 
-	end, err := time.Parse("2006-01-02 15:04:05", endTime)
+	end, err := time.ParseInLocation("2006-01-02 15:04:05", endTime, loc)
 	if err != nil {
 		log.Errorf("解析结束时间失败 %s: %v", endTime, err)
 		return []string{}, nil

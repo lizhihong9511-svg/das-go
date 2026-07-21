@@ -25,16 +25,17 @@ func NewStorageTaskInitializer(storageTask *history_task.StorageTask) *StorageTa
 
 // Init 初始化存储任务（程序启动时调用一次）
 // 对应Java: @PostConstruct init() 中的 storageTask.restartTask()
-func (s *StorageTaskInitializer) Init() {
+func (s *StorageTaskInitializer) Init() error {
 	log.Info("初始化存储任务（启动时加载配置）...")
 
 	ctx := context.Background()
 	if err := s.storageTask.RestartTask(ctx); err != nil {
 		log.Errorf("启动时初始化存储任务失败: %v", err)
-		return
+		return err
 	}
 
 	log.Info("存储任务初始化完成")
+	return nil
 }
 
 // InitStorageTaskOnStartup 启动时初始化存储任务的便捷函数
@@ -61,7 +62,9 @@ func InitStorageTaskOnStartup(svc srv_interface.Service, config *options.Storage
 
 	// 初始化
 	initializer := NewStorageTaskInitializer(storageTask)
-	initializer.Init()
+	if err := initializer.Init(); err != nil {
+		return nil
+	}
 
 	return storageTask
 }

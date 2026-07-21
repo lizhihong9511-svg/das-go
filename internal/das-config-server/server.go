@@ -6,13 +6,16 @@
 package das_config_server
 
 import (
+	"context"
 	"fmt"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/config"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
 	"git.utapp.cn/das-go/internal/das-config-server/listener"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
@@ -29,7 +32,10 @@ type apiServer struct {
 	cfg          *config.Config
 	//gRPCAPIServer    *grpcserver.GRPCAPIServer
 	genericAPIServer *genericapiserver.GenericAPIServer
-	manager          *jobs.Manager // 定时任务管理器
+	manager          *jobs.Manager
+	service          srv_interface.Service
+	storageTask      *history_task.StorageTask
+	configVersionSvc srv_interface.ConfigVersionDb0Service
 }
 
 type preparedAPIServer struct {
@@ -67,16 +73,24 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 
 	// 创建业务 Service (内部自动初始化依赖)
 	svc := service.NewService()
+	var storageTask *history_task.StorageTask
+	if cfg.ScheduledTasks.Enabled && cfg.ScheduledTasks.StorageTask.Enabled {
+		storageTask = listener.InitStorageTaskOnStartup(svc, &cfg.ScheduledTasks.StorageTask)
+	} else {
+		log.Info("定时任务总开关或 StorageTask 开关已关闭，跳过 StorageTask 初始化")
+	}
 
 	// 创建定时任务管理器
-	manager := jobs.NewManager(svc, cfg.ScheduledTasks)
+	manager := jobs.NewManager(svc, cfg.ScheduledTasks, jobs.RuntimeDependencies{StorageTask: storageTask})
 	server := &apiServer{
 		gs:  gs,
 		cfg: cfg,
 		//redisOptions:     cfg.RedisOptions,
 		genericAPIServer: genericServer,
 		//gRPCAPIServer:    grpcServer,
-		manager: manager, // 保存定时任务管理器
+		manager:     manager,
+		service:     svc,
+		storageTask: storageTask,
 	}
 
 	return server, nil
@@ -87,7 +101,7 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 	initRouter(s.genericAPIServer.Engine)
 
 	// 初始化配置版本监听器
-	initConfigVersionListener(s.cfg)
+	s.configVersionSvc = initConfigVersionListener(s.service, s.storageTask)
 
 	if s.manager != nil {
 		log.Info("启动定时任务...")
@@ -96,7 +110,6 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
-		datasource.GetDataSourceManager().CloseAll()
 		//// rocketmq生产者和消费者停止
 		//rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
 		//rocketmqIns.Shutdown()
@@ -109,6 +122,17 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 			s.manager.Stop()
 			log.Info("✓ 定时任务已停止")
 		}
+		if s.configVersionSvc != nil {
+			s.configVersionSvc.Stop()
+		}
+		if s.storageTask != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+			defer cancel()
+			if err := s.storageTask.Stop(ctx); err != nil {
+				log.Errorf("停止存储任务失败: %v", err)
+			}
+		}
+		datasource.GetDataSourceManager().CloseAll()
 
 		return nil
 	}))
@@ -117,35 +141,29 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 }
 
 // initConfigVersionListener 初始化配置版本监听器
-func initConfigVersionListener(cfg *config.Config) {
+func initConfigVersionListener(
+	srv srv_interface.Service,
+	storageTask *history_task.StorageTask,
+) srv_interface.ConfigVersionDb0Service {
 	log.Info("初始化配置版本监听器...")
-
-	// 获取服务实例
-	srv := service.NewService()
-
-	// 启动时初始化StorageTask（受总开关和子开关双重控制）
-	var storageTask *history_task.StorageTask
-	if cfg.ScheduledTasks.Enabled && cfg.ScheduledTasks.StorageTask.Enabled {
-		storageTask = listener.InitStorageTaskOnStartup(srv, &cfg.ScheduledTasks.StorageTask)
-	} else {
-		log.Info("定时任务总开关或 StorageTask 开关已关闭，跳过 StorageTask 初始化")
-	}
+	configVersionSvc := srv.ConfigVersionDb0Service()
 
 	// 创建配置版本监听器（始终初始化）
 	configVersionListener := listener.NewConfigVersionListener(
-		srv.ConfigVersionDb0Service(),
+		configVersionSvc,
 		utils.GlobalCache,
 		storageTask, // 传入storageTask用于配置变化时重启
 	)
 
 	// 订阅配置版本变化事件
 	// 将监听器的ConfigListener方法注册为事件处理器
-	srv.ConfigVersionDb0Service().Subscribe(configVersionListener.ConfigListener)
+	configVersionSvc.Subscribe(configVersionListener.ConfigListener)
 
 	// 初始化监听器（设置关注的表名列表和cron表达式）
 	configVersionListener.Init()
 
 	log.Info("配置版本监听器初始化完成")
+	return configVersionSvc
 }
 
 func (s preparedAPIServer) Run() error {

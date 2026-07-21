@@ -20,14 +20,26 @@ type JobFactory func(
 	config *options.ScheduledTaskConfig,
 ) (cron.Job, error)
 
+// RuntimeDependencies 保存必须由服务生命周期统一管理的运行时实例。
+type RuntimeDependencies struct {
+	StorageTask *history_task.StorageTask
+}
+
+type RuntimeJobFactory func(
+	svc srv_interface.Service,
+	config *options.ScheduledTaskConfig,
+	runtime RuntimeDependencies,
+) (cron.Job, error)
+
 // JobDefinition 任务定义
 type JobDefinition struct {
 	Name              string
 	DefaultCron       string
 	AllowCronOverride bool
 
-	Config  func(*options.ScheduledTaskConfig) options.BaseJobConfig
-	Factory JobFactory
+	Config         func(*options.ScheduledTaskConfig) options.BaseJobConfig
+	Factory        JobFactory
+	RuntimeFactory RuntimeJobFactory
 }
 
 // jobRegistry 任务注册中心
@@ -70,7 +82,7 @@ func init() {
 		Config: func(c *options.ScheduledTaskConfig) options.BaseJobConfig {
 			return c.UpdateListenJob.BaseJobConfig
 		},
-		Factory: BuildUpdateListenJob,
+		RuntimeFactory: BuildUpdateListenJob,
 	})
 
 	// create-shard-table-job
@@ -164,30 +176,30 @@ func BuildClearDataJob(
 func BuildUpdateListenJob(
 	svc srv_interface.Service,
 	config *options.ScheduledTaskConfig,
+	runtime RuntimeDependencies,
 ) (cron.Job, error) {
 	cfg := config.UpdateListenJob
 	redisMgr := datasource.GetRedisManager()
+	if runtime.StorageTask == nil {
+		return nil, fmt.Errorf("StorageTask未初始化，无法创建更新监听任务")
+	}
 
 	listenRedis, err := redisMgr.GetClient(cfg.ListenRedisName)
 	if err != nil {
 		return nil, fmt.Errorf("获取监听Redis失败: %w", err)
 	}
 
-	configRedis, err := redisMgr.GetClient(cfg.ConfigRedisName)
-	if err != nil {
-		return nil, fmt.Errorf("获取配置Redis失败: %w", err)
+	if cfg.ConfigRedisName != "" && cfg.ConfigRedisName != config.StorageTask.RedisName {
+		return nil, fmt.Errorf("update-listen-job.config-redis-name=%s 与 storage-task.redis-name=%s 不一致",
+			cfg.ConfigRedisName, config.StorageTask.RedisName)
 	}
-
-	storageManager := history_task.NewStorageManager()
-	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, &config.StorageTask)
 
 	updateListen := history_task.NewUpdateListen(
 		listenRedis.Client,
-		configRedis.Client,
-		storageTask,
+		runtime.StorageTask,
 	)
 
-	return history_task.NewUpdateListenJob(updateListen, storageTask), nil
+	return history_task.NewUpdateListenJob(updateListen), nil
 }
 
 // BuildCreateShardTableJob 构建创建分表任务

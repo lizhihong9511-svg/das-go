@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/event"
@@ -72,11 +73,11 @@ func (l *ConfigVersionListener) Init() {
 
 			log.Infof("需要缓存的表如下: %v", fullKeyList)
 
-			// 必填,添加自己关注的表的名称,不设置不会触发下面的事件监听
-			l.configVersionDb0Service.SetKeyListenerList(fullKeyList)
-
 			// 可选,可传入一个cron表达式来替换定时任务的默认表达式,默认为15秒取判断一次
-			l.configVersionDb0Service.SetCron("*/15 * * * * *")
+			l.configVersionDb0Service.SetCron("0/15 * * * * ?")
+
+			// SetKeyListenerList 会立即启动轮询，必须在设置 cron 之后调用。
+			l.configVersionDb0Service.SetKeyListenerList(fullKeyList)
 		}
 	})
 }
@@ -114,7 +115,8 @@ func (l *ConfigVersionListener) ConfigListener(event *event.ConfigVersionEvent) 
 		}
 
 		if needRestart && l.storageTask != nil {
-			ctx := context.Background()
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+			defer cancel()
 			if err := l.storageTask.RestartTask(ctx); err != nil {
 				log.Errorf("配置变化后重启存储任务失败: %v", err)
 			}

@@ -1,11 +1,13 @@
 package jobs
 
 import (
+	"fmt"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/robfig/cron/v3"
-	"time"
 )
 
 type FuncJob func()
@@ -20,7 +22,8 @@ type Manager struct {
 	service srv_interface.Service
 
 	// 配置
-	config *options.ScheduledTaskConfig
+	config  *options.ScheduledTaskConfig
+	runtime RuntimeDependencies
 
 	// Cron 调度器
 	cron *cron.Cron
@@ -33,6 +36,7 @@ type Manager struct {
 func NewManager(
 	svc srv_interface.Service,
 	config *options.ScheduledTaskConfig,
+	runtime RuntimeDependencies,
 ) *Manager {
 	if config == nil {
 		config = options.NewScheduledTaskConfig()
@@ -41,6 +45,7 @@ func NewManager(
 	manager := &Manager{
 		service: svc,
 		config:  config,
+		runtime: runtime,
 		cron:    cron.New(cron.WithSeconds()), // 支持 6 位 cron 表达式（秒分时日月周）
 		jobs:    make(map[string]cron.EntryID),
 	}
@@ -94,7 +99,15 @@ func (m *Manager) Start() {
 		}
 
 		// 创建任务
-		job, err := def.Factory(m.service, m.config)
+		var job cron.Job
+		var err error
+		if def.RuntimeFactory != nil {
+			job, err = def.RuntimeFactory(m.service, m.config, m.runtime)
+		} else if def.Factory != nil {
+			job, err = def.Factory(m.service, m.config)
+		} else {
+			err = fmt.Errorf("任务工厂未配置")
+		}
 		if err != nil {
 			log.Errorf("创建任务 %s 失败: %v", def.Name, err)
 			continue

@@ -63,8 +63,7 @@ func LoadConfig(ctx context.Context, redisClient *redis.Client, configKey string
 
 		batchKeys := keys[startIndex:endIndex]
 		if err := processBatch(ctx, redisClient, configKey, batchKeys, manager); err != nil {
-			log.Errorf("处理批次 %d 失败: %v", i, err)
-			continue
+			return fmt.Errorf("处理批次 %d 失败: %w", i, err)
 		}
 
 		// 释放 CPU，避免阻塞
@@ -74,6 +73,28 @@ func LoadConfig(ctx context.Context, redisClient *redis.Client, configKey string
 	elapsed := time.Since(startTime)
 	log.Infof("缓存配置完成: %s, 耗时: %.2f秒", configKey, elapsed.Seconds())
 	return nil
+}
+
+// LoadStorageConfig 将三类存储配置加载到独立候选快照。
+func LoadStorageConfig(ctx context.Context, redisClient *redis.Client) (*StorageManager, error) {
+	if redisClient == nil {
+		return nil, fmt.Errorf("配置Redis客户端为空")
+	}
+
+	candidate := NewStorageManager()
+	configKeys := []string{
+		constant.T_SCADA_YC_KEY,
+		constant.T_CALCULATION_KEY,
+		constant.T_STATICS_CFG_KEY,
+	}
+
+	for _, key := range configKeys {
+		if err := LoadConfig(ctx, redisClient, key, candidate); err != nil {
+			return nil, fmt.Errorf("加载点表配置 %s 失败: %w", key, err)
+		}
+	}
+
+	return candidate, nil
 }
 
 // scanAllKeys 扫描所有匹配的 Redis Key
@@ -239,22 +260,11 @@ func CheckUpdateAndReload(ctx context.Context, redisClient *redis.Client, manage
 // BuildReloadFunc 构建重新加载配置的函数
 func BuildReloadFunc(ctx context.Context, redisClient *redis.Client, manager *StorageManager) func() error {
 	return func() error {
-		// 清空现有配置
-		manager.Clear()
-
-		// 重新加载三类配置
-		configKeys := []string{
-			constant.T_SCADA_YC_KEY,
-			constant.T_CALCULATION_KEY,
-			constant.T_STATICS_CFG_KEY,
+		candidate, err := LoadStorageConfig(ctx, redisClient)
+		if err != nil {
+			return err
 		}
-
-		for _, key := range configKeys {
-			if err := LoadConfig(ctx, redisClient, key, manager); err != nil {
-				log.Errorf("点表加载配置失败 %s: %v", key, err)
-				return err
-			}
-		}
+		manager.ReplaceFrom(candidate)
 
 		log.Info("点表配置重新加载完成")
 		return nil
@@ -266,7 +276,7 @@ func ParseCronExpression(saveMinutes int) string {
 	return utils.GetCron(saveMinutes)
 }
 
-// ParseCronExpressionBySeconds 根据秒数解析为 cron 表达式（用于测试）
+// ParseCronExpressionBySeconds 根据秒数解析为 cron 表达式
 // 参数 saveSeconds: 保存周期（秒）
 // 返回: cron 表达式
 func ParseCronExpressionBySeconds(saveSeconds int) string {
