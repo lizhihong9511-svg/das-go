@@ -1446,7 +1446,7 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 
 	for i := range iotEquipmentInfos {
 		// 检查设备在线状态
-		deviceKey := "iot_api:device:active:" + iotEquipmentInfos[i].Mrid
+		deviceKey := iot_device + iotEquipmentInfos[i].Mrid
 		if val, exists := valueMap[deviceKey]; exists {
 			if val == "1" {
 				// 在线
@@ -1465,7 +1465,7 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 		}
 
 		// 设置最后活跃时间
-		timeKey := "iot_api:device:last_active_time:" + iotEquipmentInfos[i].Mrid
+		timeKey := iot_device_time + iotEquipmentInfos[i].Mrid
 		if timeMap, exists := timeValueMap[timeKey]; exists {
 			if lastActiveTime, hasTime := timeMap["lastActivityTime"]; hasTime {
 				iotEquipmentInfos[i].LastActiveTime = lastActiveTime
