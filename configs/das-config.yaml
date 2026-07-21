@@ -16,7 +16,7 @@ insecure:
 
 datasource:
   - name: config
-    database: E:/data/yfk_basedata.db # 系统所用的数据库名
+    database: D:/data/yfk_basedata.db # 系统所用的数据库名
     database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
     host: ${DM_HOST:192.168.59.164}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
@@ -76,7 +76,7 @@ datasource:
     max-open-connections: 5          # 每个DB实例最大打开连接
     max-connection-life-time: 30m    # 连接最大存活时间
     log-level: 2                     # GORM log level: 1=silent, 2=error, 3=warn, 4=info
-    auto-migrate: false              # 自动迁移表结构
+    auto-migrate: true               # 自动迁移表结构
 
 nats:
   url: nats://192.168.59.164:4222
@@ -175,8 +175,8 @@ scheduled-tasks:
 
   # 监听配置变化任务
   update-listen-job:
-    enabled: false
-    cron: "0 0/15 * * * *"      # 每15分钟执行
+    enabled: true
+    cron: "0 0/15 * * * *"      # 测试环境每2分钟执行，正式环境调整为每15分钟
     listen-redis-name: DB5      # 监听变化的Redis（DB5）
     config-redis-name: DB0      # 读取配置的Redis（DB0）
     datasource-name: history
@@ -212,14 +212,14 @@ scheduled-tasks:
 
   # 表版本同步任务
   table-version-sync-job:
-    enabled: true               # 启用表版本同步任务
+    enabled: false               # 启用表版本同步任务
     cron: "0/5 * * * * *"       # 每5秒执行一次
     redis-name: DB0             # 使用的Redis实例名称
     table-name: t_sys_table     # Redis key前缀，默认为 t_sys_table
 
   # ACQ表版本同步任务：读取acq数据源，缓存写入DB4
   acq-table-version-sync-job:
-    enabled: true
+    enabled: false
     cron: "0/5 * * * * *"
     redis-name: DB4
     table-name: t_sys_table
