@@ -1023,6 +1023,12 @@ type CacheService interface {
 	// 参数 key: 缓存key前缀
 	// 返回: 匹配的缓存数据列表
 	QueryDataByKey(key string) []map[string]interface{}
+	// Start 启动基础名称缓存的周期同步任务（幂等）。
+	Start()
+	// Stop 停止周期同步任务（幂等）。
+	Stop()
+	// ReloadTables 从Redis重新加载指定表，并原子替换对应缓存快照。
+	ReloadTables(ctx context.Context, tableKeys []string) error
 }
 
 // ManagerRealAlarmInfoService 实时告警管理服务接口
