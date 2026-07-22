@@ -54,12 +54,37 @@ func newIotLedgerService(srv srv_interface.Service) srv_interface.IotLedgerServi
 const (
 	iot_device      = "iot:device:active:"
 	iot_device_time = "iot:device:properties:"
-	DEBUGGED        = "DEBUGGED" //投运
+	DEBUGGED        = "DEBUGGED"  //投运
+	DEBUGGING       = "DEBUGGING" //调试中
 	algorithm       = "SM4"
 	modePadding     = "SM4/ECB/PKCS5Padding"
 	// 和 Java 一致的密钥
-	sm4Key = "XDbbB4YkSq8G472Q"
+	sm4Key     = "XDbbB4YkSq8G472Q"
+	TELEACTION = "TELEACTION" //遥信
+	TELEMETRY  = "TELEMETRY"  //遥测
 )
+
+func (i iotLedgerService) RenameSecondaryDeviceUnitInterval(c *gin.Context, r iot_api.RenameDTUUnitIntervalNameReqDto) (bool, error) {
+	// 记录存在，更新指定字段
+	updateFields := make(map[string]interface{})
+	if r.Name != nil && *r.Name != "" {
+		updateFields["name"] = *r.Name
+	}
+	if r.Esn != nil && *r.Esn != "" {
+		updateFields["esn"] = *r.Esn
+	}
+	if r.SnId != nil && *r.SnId != "" {
+		updateFields["sn_id"] = *r.SnId
+	}
+	if r.IotCardIp != nil && *r.IotCardIp != "" {
+		updateFields["ip"] = *r.IotCardIp
+	}
+	result := i.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", r.Mrid).Updates(updateFields)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
 
 func (i iotLedgerService) UpdateFeederLineInstallationPlan(c *gin.Context, request iot_api.UpdateFeederLineInstallationPlanRequest) (string, error) {
 	if request.FeederLineMrid == "" {
@@ -271,7 +296,7 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 	}
 	var iotEquipmentPropertiesVOList []*iot_api.IotEquipmentPropertiesVO
 	switch controlType {
-	case "YX":
+	case TELEACTION:
 		var yxList []*tscadayx.TScadaYx
 		i.srv.Store().GetGORMDB().Model(&tscadayx.TScadaYx{}).Where("equipment_mrid = ?", id).Find(&yxList)
 		if yxList == nil || len(yxList) == 0 {
@@ -288,7 +313,7 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 			}
 		}
 		break
-	case "YC":
+	case TELEMETRY:
 		var ycList []*tscadayc.TScadaYc
 		i.srv.Store().GetGORMDB().Model(&tscadayc.TScadaYc{}).Where("equipment_mrid = ?", id).Find(&ycList)
 		if ycList == nil || len(ycList) == 0 {
@@ -361,7 +386,7 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 			}
 		}
 		break
-	case "CALC":
+	case "ACCUMULATOR":
 		var calcList []*tcalculation.TCalculation
 		i.srv.Store().GetGORMDB().Model(&tcalculation.TCalculation{}).Where("equipment_mrid = ?", id).Find(&calcList)
 		if calcList == nil || len(calcList) == 0 {
@@ -620,14 +645,14 @@ func (i iotLedgerService) ListTerminalEquipments(c *gin.Context, dto iot_api.Lis
 
 func (i iotLedgerService) GetEdgeRunInfo(c *gin.Context, mrid string) (*iot_api.IotI6183nfo, error) {
 	var controlTermialNum int64
-	QY6183Type := 20003
+	//QY6183Type := 20003
 	var equipmentEntity *tbaseequipment.TBaseEquipment
-	i.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", mrid).Where("equipment_type = ?", QY6183Type).First(&equipmentEntity)
-	if equipmentEntity == nil {
+	i.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", mrid).First(&equipmentEntity)
+	if equipmentEntity == nil || equipmentEntity.Mrid == "" {
 		return nil, errors.WithCode(code.ErrBusinessCode, "设备不存在")
 	}
-	i.srv.Store().GetGORMDB().Table("t_base_equipment").Where("parent_mrid = ?", mrid).Where("equipment_type = ?", QY6183Type).Count(&controlTermialNum)
-	var iotI6183nfo *iot_api.IotI6183nfo
+	i.srv.Store().GetGORMDB().Table("t_base_equipment").Where("parent_node = ?", mrid).Count(&controlTermialNum)
+	iotI6183nfo := &iot_api.IotI6183nfo{}
 	iotI6183nfo.Mrid = equipmentEntity.Mrid
 	iotI6183nfo.Name = equipmentEntity.Name
 	iotI6183nfo.Active = 0
@@ -640,8 +665,12 @@ func (i iotLedgerService) GetEdgeRunInfo(c *gin.Context, mrid string) (*iot_api.
 			iotI6183nfo.Active = 1
 		}
 	}
-	iotI6183nfo.DebugState = *equipmentEntity.DebugState
-	iotI6183nfo.DebugTime = *equipmentEntity.OperationTime
+	if equipmentEntity.DebugState != nil {
+		iotI6183nfo.DebugState = *equipmentEntity.DebugState
+	}
+	if equipmentEntity.OperationTime != nil {
+		iotI6183nfo.DebugTime = *equipmentEntity.OperationTime
+	}
 	iotI6183nfo.ControlTerminalNum = controlTermialNum
 	return iotI6183nfo, nil
 }
@@ -1174,7 +1203,7 @@ func DecryptQrCode(cipherBase64 string) (string, error) {
 
 func (i iotLedgerService) PutEquipmentIntoOperation(c *gin.Context, mrid string) (bool, error) {
 	updateTime := time.Now().UnixMilli()
-	i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment").Where("mrid = ?", mrid).Update("debug_state", DEBUGGED).Update("operation_time", updateTime).Update("update_at", updateTime)
+	i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment").Where("mrid = ?", mrid).Update("debug_state", DEBUGGED).Update("operation_time", updateTime).Update("updated_at", updateTime)
 	return true, nil
 }
 
@@ -1417,7 +1446,11 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 	}
 
 	if dto.DebugState != "" {
-		query = query.Where("equipment.debug_state = ?", dto.DebugState)
+		if dto.DebugState == DEBUGGING {
+			query = query.Where("equipment.debug_state = ? or equipment.debug_state = '' or equipment.debug_state is null", dto.DebugState)
+		} else {
+			query = query.Where("equipment.debug_state = ?", dto.DebugState)
+		}
 	}
 
 	if dto.SnId != "" {
