@@ -361,7 +361,11 @@ func (c IotLedgerController) GetEquipmentProperties(context *gin.Context) {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	response.WriteYfkResponse(context, nil, result)
+	var dataRes struct {
+		Data []*iot_api.IotEquipmentPropertiesVO `json:"data"`
+	}
+	dataRes.Data = result
+	response.WriteYfkResponse(context, nil, dataRes)
 }
 
 // GetSubregionTreeForZD godoc

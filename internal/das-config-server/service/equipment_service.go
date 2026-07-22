@@ -1943,7 +1943,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 			addPointFlag = true
 		}
 	} else {
-		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%s 有问题无法重新生成采集点", equipmentNew.Mrid, *equipmentNew.RtuMrid))
+		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题无法重新生成采集点", equipmentNew.Mrid, equipmentNew.RtuMrid))
 	}
 	objectCase := ""
 	var smalltypeDto equipment.BaseEquipmentSmalltypeDTO
