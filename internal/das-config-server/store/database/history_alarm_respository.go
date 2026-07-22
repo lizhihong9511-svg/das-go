@@ -1029,6 +1029,7 @@ func (r *historyAlarmRepository) QueryHistoryAlarmPage(c *gin.Context, alarmRequ
 	// 使用缓存获取厂站、馈线、台区名称
 	cache := utils.GlobalCache
 	cacheMap := cache.GetCache(common.CACHE_KEY)
+
 	mapStation := getStationMap(cacheMap)
 	mapFeeder := getFeederMap(cacheMap)
 	mapRadioArea := getRadioAreaMap(cacheMap)
@@ -1097,6 +1098,20 @@ func (r *historyAlarmRepository) QueryHistoryAlarmPage(c *gin.Context, alarmRequ
 	return results, total, nil
 }
 
+// extractMridName 从缓存条目中提取 mrid 和 name
+// 缓存写入方可能存入 map[string]interface{} 或 map[string]string，这里做兼容处理
+func extractMridName(value interface{}) (mrid, name string) {
+	switch vm := value.(type) {
+	case map[string]interface{}:
+		mrid, _ = vm["mrid"].(string)
+		name, _ = vm["name"].(string)
+	case map[string]string:
+		mrid = vm["mrid"]
+		name = vm["name"]
+	}
+	return mrid, name
+}
+
 // getStationMap 获取厂站映射
 func getStationMap(cacheMap *sync.Map) map[string]string {
 	mapStation := make(map[string]string)
@@ -1106,9 +1121,10 @@ func getStationMap(cacheMap *sync.Map) map[string]string {
 
 	cacheMap.Range(func(key, value interface{}) bool {
 		if keyStr, ok := key.(string); ok {
-			if valueMap, ok := value.(map[string]string); ok {
-				if strings.Contains(keyStr, "t_base_station") {
-					mapStation[valueMap["mrid"]] = valueMap["name"]
+			if strings.HasPrefix(keyStr, common.TBaseStation+":") {
+				mrid, name := extractMridName(value)
+				if mrid != "" {
+					mapStation[mrid] = name
 				}
 			}
 		}
@@ -1126,9 +1142,10 @@ func getFeederMap(cacheMap *sync.Map) map[string]string {
 
 	cacheMap.Range(func(key, value interface{}) bool {
 		if keyStr, ok := key.(string); ok {
-			if valueMap, ok := value.(map[string]string); ok {
-				if strings.Contains(keyStr, "t_base_feeder") {
-					mapFeeder[valueMap["mrid"]] = valueMap["name"]
+			if strings.HasPrefix(keyStr, common.TBaseFeeder+":") {
+				mrid, name := extractMridName(value)
+				if mrid != "" {
+					mapFeeder[mrid] = name
 				}
 			}
 		}
@@ -1146,9 +1163,10 @@ func getRadioAreaMap(cacheMap *sync.Map) map[string]string {
 
 	cacheMap.Range(func(key, value interface{}) bool {
 		if keyStr, ok := key.(string); ok {
-			if valueMap, ok := value.(map[string]string); ok {
-				if strings.Contains(keyStr, "t_base_radioArea") {
-					mapRadioArea[valueMap["mrid"]] = valueMap["name"]
+			if strings.HasPrefix(keyStr, common.TBaseRadioArea+":") {
+				mrid, name := extractMridName(value)
+				if mrid != "" {
+					mapRadioArea[mrid] = name
 				}
 			}
 		}

@@ -6,7 +6,41 @@ import (
 
 // CacheUtil 缓存工具类，使用Go的sync.Map实现线程安全的缓存操作
 type CacheUtil struct {
-	cache sync.Map // map[string]map[string]interface{}
+	cache       sync.Map // map[string]map[string]interface{}
+	replaceLock sync.Mutex
+}
+
+// ReplaceByPrefixes 原子替换指定前缀的数据。
+// 读取方要么拿到完整旧快照，要么拿到完整新快照，不会观察到先删后写的中间状态。
+func (c *CacheUtil) ReplaceByPrefixes(cacheTypeKey string, prefixes []string, replacements map[string]interface{}) {
+	c.replaceLock.Lock()
+	defer c.replaceLock.Unlock()
+
+	newCache := &sync.Map{}
+	oldCache := c.GetCache(cacheTypeKey)
+	if oldCache != nil {
+		oldCache.Range(func(key, value interface{}) bool {
+			keyStr, ok := key.(string)
+			if !ok || !hasAnyPrefix(keyStr, prefixes) {
+				newCache.Store(key, value)
+			}
+			return true
+		})
+	}
+
+	for key, value := range replacements {
+		newCache.Store(key, value)
+	}
+	c.cache.Store(cacheTypeKey, newCache)
+}
+
+func hasAnyPrefix(value string, prefixes []string) bool {
+	for _, prefix := range prefixes {
+		if len(value) >= len(prefix) && value[:len(prefix)] == prefix {
+			return true
+		}
+	}
+	return false
 }
 
 // GlobalCache 全局缓存实例

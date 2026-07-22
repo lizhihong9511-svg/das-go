@@ -2,201 +2,172 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"strings"
-	"sync"
 )
 
-// cacheService 缓存服务实现
-// 对应Java的 CacheServiceImpl 类
+const baseNameCacheRefreshInterval = 15 * time.Second
+
+var baseNameCacheTables = []string{
+	common.TBaseStation,
+	common.TBaseFeeder,
+	common.TBaseRadioArea,
+}
+
+// cacheService 缓存服务实现，对应Java的 CacheServiceImpl 类。
 type cacheService struct {
-	srv        srv_interface.Service
-	cacheUtil  *utils.CacheUtil
-	redisMutex sync.Mutex
+	srv       srv_interface.Service
+	cacheUtil *utils.CacheUtil
+	refreshMu sync.Mutex
+	startOnce sync.Once
+	stopOnce  sync.Once
+	stopCh    chan struct{}
+	wg        sync.WaitGroup
 }
 
-// NewCacheService 创建缓存服务实例
-// 对应Java的 @Service 注解和依赖注入
+var (
+	cacheServiceOnce sync.Once
+	cacheServiceIns  *cacheService
+)
+
+// NewCacheService 返回进程级缓存服务单例，避免重复初始化和创建多个周期任务。
 func NewCacheService(srv srv_interface.Service) srv_interface.CacheService {
-	svc := &cacheService{
-		srv:       srv,
-		cacheUtil: utils.GlobalCache,
-	}
-
-	// 启动时初始化缓存（对应Java的 @PostConstruct）
-	svc.init()
-
-	return svc
+	cacheServiceOnce.Do(func() {
+		cacheServiceIns = &cacheService{
+			srv:       srv,
+			cacheUtil: utils.GlobalCache,
+			stopCh:    make(chan struct{}),
+		}
+		if err := cacheServiceIns.ReloadTables(context.Background(), common.TBaseKeys); err != nil {
+			log.Errorf("启动加载基础配置缓存失败: %v", err)
+		}
+	})
+	return cacheServiceIns
 }
 
-// init 从Redis中把相关的表数据加载到本地缓存
-// 对应Java的 @PostConstruct init() 方法
-func (s *cacheService) init() {
-	s.redisMutex.Lock()
-	defer s.redisMutex.Unlock()
+// ReloadTables 从Redis加载指定表，并在全部读取成功后原子替换对应缓存。
+func (s *cacheService) ReloadTables(ctx context.Context, tableKeys []string) error {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
 
-	log.Info("开始从Redis加载基础配置数据到本地缓存...")
-
-	// 获取Redis DB0实例（对应Java的 redisDbUtil.getRedisTemplateByDb(OperatorConstant.REDIS_BASEDATA_DB_NO)）
 	redisMgr := datasource.GetRedisManager()
 	if redisMgr == nil {
-		log.Error("Redis管理器未初始化")
-		return
+		return fmt.Errorf("Redis管理器未初始化")
 	}
-
-	// 获取DB0实例，对应Java的0号数据库
 	redisClient, err := redisMgr.GetClient("DB0")
 	if err != nil {
-		log.Errorf("获取Redis DB0实例失败: %v", err)
-		return
+		return fmt.Errorf("获取Redis DB0实例失败: %w", err)
 	}
 
-	ctx := context.Background()
-	tbMap := make(map[string]interface{})
-
-	// 遍历所有基础配置表的key（对应Java的反射获取TBaseKeyConstant字段）
-	for _, tbKey := range common.TBaseKeys {
-		if tbKey == "" {
+	replacements := make(map[string]interface{})
+	prefixes := make([]string, 0, len(tableKeys))
+	for _, tableKey := range tableKeys {
+		if tableKey == "" {
 			continue
 		}
 
-		matchKey := tbKey + common.SYMBOL_STAR
-		log.Debugf("加载缓存表: %s", matchKey)
-
-		// 使用SCAN命令匹配所有key（对应Java的 redisDb0Service.matchKeyToSet(matchKey)）
-		redisKeySet, err := utils.ScanKeys(ctx, redisClient.Client, matchKey)
-		if err != nil {
-			log.Errorf("扫描Redis key失败: %s, 错误: %v", matchKey, err)
-			continue
+		prefix := tableKey + ":"
+		prefixes = append(prefixes, prefix)
+		redisKeys, scanErr := utils.ScanKeys(ctx, redisClient.Client, prefix+common.SYMBOL_STAR)
+		if scanErr != nil {
+			return fmt.Errorf("扫描Redis表[%s]失败: %w", tableKey, scanErr)
 		}
 
-		if len(redisKeySet) == 0 {
-			log.Infof("缓存表key: %s, 数量: 0", matchKey)
-			continue
-		}
-
-		// 分批获取数据，每批10000条（对应Java的批量处理逻辑）
-		dataTotalSize := 0
-		tmpKeySet := make([]string, 0)
-		size := 0
-		index := 0
-
-		for _, key := range redisKeySet {
-			tmpKeySet = append(tmpKeySet, key)
-			size++
-
-			if size >= 10000 {
-				index++
-				dataFromRedisMap, err := utils.HGetMultiByKey(ctx, redisClient.Client, tmpKeySet)
-				if err != nil {
-					log.Errorf("批量获取Redis数据失败: %v", err)
-				} else if len(dataFromRedisMap) > 0 {
-					dataTotalSize += len(dataFromRedisMap)
-					for k, v := range dataFromRedisMap {
-						// 将map[string]string转换为map[string]interface{}
-						valueMap := make(map[string]interface{})
-						for mk, mv := range v {
-							valueMap[mk] = mv
-						}
-						tbMap[k] = valueMap
-					}
-				} else {
-					log.Warnf("#%d# 缓存表数据大小: 0", index)
+		for start := 0; start < len(redisKeys); start += 10000 {
+			end := start + 10000
+			if end > len(redisKeys) {
+				end = len(redisKeys)
+			}
+			data, readErr := utils.HGetMultiByKey(ctx, redisClient.Client, redisKeys[start:end])
+			if readErr != nil {
+				return fmt.Errorf("批量读取Redis表[%s]失败: %w", tableKey, readErr)
+			}
+			for key, fields := range data {
+				valueMap := make(map[string]interface{}, len(fields))
+				for field, value := range fields {
+					valueMap[field] = value
 				}
-				size = 0
-				tmpKeySet = make([]string, 0)
+				replacements[key] = valueMap
 			}
 		}
-
-		// 处理剩余的数据
-		if len(tmpKeySet) > 0 {
-			index++
-			dataFromRedisMap, err := utils.HGetMultiByKey(ctx, redisClient.Client, tmpKeySet)
-			if err != nil {
-				log.Errorf("批量获取Redis数据失败: %v", err)
-			} else if len(dataFromRedisMap) > 0 {
-				dataTotalSize += len(dataFromRedisMap)
-				for k, v := range dataFromRedisMap {
-					// 将map[string]string转换为map[string]interface{}
-					valueMap := make(map[string]interface{})
-					for mk, mv := range v {
-						valueMap[mk] = mv
-					}
-					tbMap[k] = valueMap
-				}
-			} else {
-				log.Warnf("#%d# 缓存表数据大小: 0", index)
-			}
-		}
-
-		log.Infof("缓存表key: %s, key数量: %d, 数据数量: %d", tbKey, len(redisKeySet), dataTotalSize)
 	}
 
-	// 存入缓存（对应Java的 cacheUtil.putAll）
-	if len(tbMap) > 0 {
-		log.Warnf("存入缓存成功, 缓存表数量=%d", len(tbMap))
-
-		cacheAsMap := s.cacheUtil.GetCache(common.CACHE_KEY)
-		if cacheAsMap == nil {
-			s.cacheUtil.CreateCache(common.CACHE_KEY)
-		}
-		s.cacheUtil.PutAll(common.CACHE_KEY, tbMap)
-	} else {
-		log.Error("配置表信息为空,请查看Redis中相关的配置表")
-	}
+	s.cacheUtil.ReplaceByPrefixes(common.CACHE_KEY, prefixes, replacements)
+	// 周期刷新每15秒执行，成功时不打印逐表和快照日志，避免正常运行时刷屏；失败由调用方记录。
+	return nil
 }
 
-// QueryDataByKey 根据key前缀从缓存中查询数据
-// 对应Java的 queryDataByKey 方法
-func (s *cacheService) QueryDataByKey(key string) []map[string]interface{} {
-	log.Infof("从缓存中查询数据, key: %s", key)
+// Start 启动15秒一次的厂站、馈线、台区缓存同步任务。
+func (s *cacheService) Start() {
+	s.startOnce.Do(func() {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			ticker := time.NewTicker(baseNameCacheRefreshInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ticker.C:
+					if err := s.ReloadTables(context.Background(), baseNameCacheTables); err != nil {
+						log.Errorf("周期同步基础名称缓存失败，保留上一版本快照: %v", err)
+					}
+				case <-s.stopCh:
+					return
+				}
+			}
+		}()
+		log.Infof("基础名称缓存周期同步已启动，间隔: %v", baseNameCacheRefreshInterval)
+	})
+}
 
+// Stop 停止基础名称缓存同步任务。
+func (s *cacheService) Stop() {
+	s.stopOnce.Do(func() {
+		close(s.stopCh)
+		s.wg.Wait()
+		log.Info("基础名称缓存周期同步已停止")
+	})
+}
+
+// QueryDataByKey 根据key前缀从缓存中查询数据。
+func (s *cacheService) QueryDataByKey(key string) []map[string]interface{} {
 	cacheSyncMap := s.cacheUtil.GetCache(common.CACHE_KEY)
 	if cacheSyncMap == nil {
-		// 没有查询到数据时，重新初始化缓存
-		log.Warn("缓存为空，重新初始化缓存...")
-		s.init()
+		if err := s.ReloadTables(context.Background(), common.TBaseKeys); err != nil {
+			log.Errorf("缓存为空且重新加载失败: %v", err)
+			return nil
+		}
 		cacheSyncMap = s.cacheUtil.GetCache(common.CACHE_KEY)
 	}
 
-	if cacheSyncMap == nil {
-		return nil
-	}
-
-	// 过滤匹配的key（对应Java的 stream().filter(entry -> StrUtil.startWith(entry.getKey(), key))）
 	matchList := make([]map[string]interface{}, 0)
 	cacheSyncMap.Range(func(cacheKey, value interface{}) bool {
-		if k, ok := cacheKey.(string); ok {
-			if strings.HasPrefix(k, key) {
-				if valueMap, ok := value.(map[string]interface{}); ok {
-					matchList = append(matchList, valueMap)
-				}
+		if k, ok := cacheKey.(string); ok && strings.HasPrefix(k, key) {
+			if valueMap, ok := value.(map[string]interface{}); ok {
+				matchList = append(matchList, valueMap)
 			}
 		}
 		return true
 	})
-
-	if len(matchList) > 0 {
-		return matchList
-	}
-
-	return nil
+	return matchList
 }
 
-// GetCacheUtil 获取缓存工具实例（供其他模块使用）
 func (s *cacheService) GetCacheUtil() *utils.CacheUtil {
 	return s.cacheUtil
 }
 
-// ReloadCache 重新加载缓存（对外提供的刷新缓存方法）
 func (s *cacheService) ReloadCache() {
-	log.Info("手动触发缓存重新加载...")
-	s.init()
+	if err := s.ReloadTables(context.Background(), common.TBaseKeys); err != nil {
+		log.Errorf("手动重新加载基础配置缓存失败: %v", err)
+	}
 }
 
-// 确保实现接口
 var _ srv_interface.CacheService = (*cacheService)(nil)
