@@ -22,7 +22,7 @@ func InstallIotLedgerRouter(router *gin.Engine) {
 	g.GET("/edgeEquipmentsByMrid", iotLedgerCtrl.EdgeEquipmentsByMrid)
 	g.GET("/getEdgeEquipmentDetail", iotLedgerCtrl.GetEdgeEquipmentDetail)
 	g.POST("/updateEquipmentInfo", iotLedgerCtrl.UpdateEquipmentInfo)
-	g.GET("/putEquipmentIntoOperation", iotLedgerCtrl.PutEquipmentIntoOperation)
+	g.POST("/putEquipmentIntoOperation", iotLedgerCtrl.PutEquipmentIntoOperation)
 	g.GET("/getEdgeEquipmentConfig", iotLedgerCtrl.GetEdgeEquipmentConfig)
 	g.GET("/terminalAccountExportExcel", iotLedgerCtrl.TerminalAccountExportExcel)
 	g.GET("/batchDeleteEdgeEquipments", iotLedgerCtrl.BatchDeleteEdgeEquipments)
@@ -32,6 +32,7 @@ func InstallIotLedgerRouter(router *gin.Engine) {
 	g.GET("/listTerminalEquipments", iotLedgerCtrl.ListTerminalEquipments)
 	g.GET("/listPageEquipments", iotLedgerCtrl.ListPageEquipments)
 	g.GET("/getEquipmentProperties", iotLedgerCtrl.GetEquipmentProperties)
+	g.POST("/renameSecondaryDeviceUnitInterval", iotLedgerCtrl.RenameSecondaryDeviceUnitInterval)
 }
 
 type IotLedgerController struct {
@@ -118,7 +119,7 @@ func (c IotLedgerController) UpdateEquipmentInfo(context *gin.Context) {
 // @Success      200 {object}
 // @Router       /iot/ledger/putEquipmentIntoOperation [get]
 func (c IotLedgerController) PutEquipmentIntoOperation(context *gin.Context) {
-	mrid := context.Query("mrid")
+	mrid := context.Query("equipmentMrid")
 	if mrid == "" {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid is empty"), nil)
 		return
@@ -393,6 +394,20 @@ func (c IotLedgerController) GetEdgeEquipmentDetail(context *gin.Context) {
 		return
 	}
 	result, err := c.iotLedgerService.GetEdgeEquipmentDetail(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+func (c IotLedgerController) RenameSecondaryDeviceUnitInterval(context *gin.Context) {
+	var r iot_api.RenameDTUUnitIntervalNameReqDto
+	if err := context.ShouldBindBodyWithJSON(&r); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.iotLedgerService.RenameSecondaryDeviceUnitInterval(context, r)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

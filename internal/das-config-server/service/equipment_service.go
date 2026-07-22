@@ -1929,6 +1929,7 @@ func (s *equipmentService) BatchUpdate(c *gin.Context, equipmentAndUpdateStation
 }
 
 func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO *equipment.UpdateEquipmentDTO) (bool, error) {
+	log.Infof("UpdateEquipmentRPC start:", updateEquipmentDTO)
 	equipmentNew := updateEquipmentDTO.Equipment
 	equipmentOld, _ := s.repo.GetById(c, equipmentNew.Mrid)
 	if equipmentOld == nil {
@@ -2462,6 +2463,13 @@ func (s *equipmentService) AddEquipmentAndCaseRPC(c *gin.Context, e *equipment.A
 	if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
 		equipmentEntity.RtuMrid = &e.Mrid
 	}
+	if equipmentEntity.SubregionMrid == nil || *equipmentEntity.SubregionMrid == "" {
+		var stationEntity *tbasestation.TBaseStation
+		stationEntity, _ = s.srv.Store().StationRepository().GetById(c, e.StationMrid)
+		if stationEntity != nil {
+			equipmentEntity.SubregionMrid = &stationEntity.SubregionMrid
+		}
+	}
 	equipmentType := e.EquipmentType
 	equipmentSmalltype := e.EquipmentSmallType
 	equipmentClass := e.EquipmentClass
@@ -2721,6 +2729,13 @@ func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equip
 	if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
 		equipmentEntity.RtuMrid = &e.Mrid
 	}
+	if equipmentEntity.SubregionMrid == nil || *equipmentEntity.SubregionMrid == "" {
+		var stationEntity *tbasestation.TBaseStation
+		stationEntity, _ = s.srv.Store().StationRepository().GetById(c, e.StationMrid)
+		if stationEntity != nil {
+			equipmentEntity.SubregionMrid = &stationEntity.SubregionMrid
+		}
+	}
 	equipmentType := e.EquipmentType
 	equipmentSmalltype := e.EquipmentSmallType
 	var objectCase string = ""
@@ -2915,6 +2930,13 @@ func (s *equipmentService) AddEquipmentAndCaseCipherNew(c *gin.Context, addEquip
 	currentTime := time.Now().UnixMilli()
 	equipmentEntity.CreatedAt = &currentTime
 	equipmentEntity.UpdatedAt = &currentTime
+	if equipmentEntity.SubregionMrid == nil || *equipmentEntity.SubregionMrid == "" {
+		var stationEntity *tbasestation.TBaseStation
+		stationEntity, _ = s.srv.Store().StationRepository().GetById(c, equipmentEntity.StationMrid)
+		if stationEntity != nil {
+			equipmentEntity.SubregionMrid = &stationEntity.SubregionMrid
+		}
+	}
 	resAdd, _ := s.repo.Add(c, &equipmentEntity)
 	if !resAdd {
 		return false, errors.WithCode(code.ErrBusinessCode, "添加设备失败")
