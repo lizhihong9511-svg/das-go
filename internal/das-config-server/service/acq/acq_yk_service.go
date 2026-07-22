@@ -8,6 +8,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -84,6 +85,9 @@ func (s acqYkService) Add(context *gin.Context, yk tacqyk.TacqYk) (bool, error) 
 func (s acqYkService) UpdateAcqYk(context *gin.Context, point acq.AcqPoint) (bool, error) {
 	acqYk := &tacqyk.TacqYk{}
 	acqHave, _ := s.repo.GetOneById(context, point.Mrid)
+	if acqHave == nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "点不存在")
+	}
 	acqYk.Mrid = point.Mrid
 	acqYk.Name = point.Name
 	acqYk.Description = point.Description

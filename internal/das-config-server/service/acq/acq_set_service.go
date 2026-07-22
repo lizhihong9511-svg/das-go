@@ -8,6 +8,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -59,6 +60,9 @@ func (s acqSetService) CascadeDeleteByRtuId(context *gin.Context, id string) (bo
 func (s acqSetService) UpdateAcqSet(context *gin.Context, point acq.AcqPoint) (bool, error) {
 	acqSet := &tacqset.TacqSet{}
 	acqHave, _ := s.repo.GetOneById(context, point.Mrid)
+	if acqHave == nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "点不存在")
+	}
 	acqSet.Mrid = point.Mrid
 	acqSet.Name = point.Name
 	acqSet.Description = point.Description

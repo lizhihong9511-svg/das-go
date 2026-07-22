@@ -1929,7 +1929,6 @@ func (s *equipmentService) BatchUpdate(c *gin.Context, equipmentAndUpdateStation
 }
 
 func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO *equipment.UpdateEquipmentDTO) (bool, error) {
-	log.Infof("UpdateEquipmentRPC start:", updateEquipmentDTO)
 	equipmentNew := updateEquipmentDTO.Equipment
 	equipmentOld, _ := s.repo.GetById(c, equipmentNew.Mrid)
 	if equipmentOld == nil {
