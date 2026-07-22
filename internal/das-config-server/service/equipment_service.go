@@ -1935,6 +1935,9 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	if equipmentOld == nil {
 		return false, errors.New("设备不存在")
 	}
+	if equipmentNew.Name == "" {
+		equipmentNew.Name = equipmentOld.Name
+	}
 	addPointFlag := updateEquipmentDTO.AddPointFlag
 	if equipmentNew.RtuMrid != nil {
 		if equipmentOld.RtuMrid == nil {
@@ -1945,6 +1948,19 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	} else {
 		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题无法重新生成采集点", equipmentNew.Mrid, equipmentNew.RtuMrid))
 	}
+	var equipmentTypes []tbaseequipmenttype.TBaseEquipmentType
+	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipmenttype.TBaseEquipmentType{}).Find(&equipmentTypes)
+	equipmentOneMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
+	equipmentTwoMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
+	if len(equipmentTypes) > 0 {
+		for _, equipmentType := range equipmentTypes {
+			if equipmentType.EquipmentClass == 1 {
+				equipmentOneMap[equipmentType.ID] = &equipmentType
+			} else if equipmentType.EquipmentClass == 2 {
+				equipmentTwoMap[equipmentType.ID] = &equipmentType
+			}
+		}
+	}
 	objectCase := ""
 	var smalltypeDto equipment.BaseEquipmentSmalltypeDTO
 	if equipmentNew.EquipmentSmalltype != nil && *equipmentNew.EquipmentSmalltype != 0 {
@@ -1952,7 +1968,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 		if baseEquipmentSmalltype != nil {
 			objectCase = baseEquipmentSmalltype.ObjectModel
 		}
-	} else {
+	} else if equipmentOld.ObjectCase != nil {
 		objectCase = *equipmentOld.ObjectCase
 	}
 	if objectCase != "" {
@@ -2010,6 +2026,62 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	}
 	currentTime := time.Now().UnixMilli()
 	equipmentNew.UpdatedAt = &currentTime
+	if equipmentNew.EquipmentType != nil && equipmentOneMap[int32(*equipmentNew.EquipmentType)] != nil {
+		//是一次设备需要进行判断是否有父设备
+		if equipmentNew.ParentMrid != nil && *equipmentNew.ParentMrid != "" {
+			parentEquipment, _ := s.srv.Store().EquipmentRepository().GetById(c, *equipmentNew.ParentMrid)
+			if parentEquipment == nil {
+				log.Error("设备父设备不存在")
+				return false, errors.WithCode(code.ErrBusinessCode, "设备父设备不存在")
+			}
+			if parentEquipment.EquipmentType != nil && equipmentTwoMap[int32(*parentEquipment.EquipmentType)] != nil {
+				if parentEquipment.EquipmentType != nil && (*parentEquipment.EquipmentType == 20004 || *parentEquipment.EquipmentType == 20005) {
+					log.Infof("一次设备关联二次设备为FTU/DTU,将采用二次设备点表生成采集点")
+					objectCase = *parentEquipment.ObjectCase
+					var smalltypeDtoParent equipment.BaseEquipmentSmalltypeDTO
+					_ = s.xmlUtil.ParseXMLToModel(objectCase, &smalltypeDtoParent.XmlTypeDto)
+					smalltypeDtoParent.Id = *parentEquipment.EquipmentSmalltype
+					smalltypeDto = smalltypeDtoParent
+				}
+			} else {
+				log.Warn("设备父设备不是二次设备！")
+			}
+		}
+	} else if equipmentNew.EquipmentType != nil && equipmentTwoMap[int32(*equipmentNew.EquipmentType)] != nil {
+		//是二次设备
+		var equipmentSmallTypesDTU []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+		s.srv.Store().GetGORMDB().Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).Where("alias_name like ?", "%DTU%").Find(&equipmentSmallTypesDTU)
+		mapDTUType := make(map[int64]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype)
+		if equipmentSmallTypesDTU != nil && len(equipmentSmallTypesDTU) > 0 {
+			for _, smalltype := range equipmentSmallTypesDTU {
+				mapDTUType[smalltype.ID] = smalltype
+			}
+		}
+		// 判断是否是DTU设备/FTU设备
+		if equipmentNew.EquipmentType != nil && (*equipmentNew.EquipmentType == 20004 || *equipmentNew.EquipmentType == 20005 || mapDTUType[*equipmentNew.EquipmentSmalltype] != nil) {
+			//查询所有绑定了改设备的一次设备
+			var equipmentOnes []*tbaseequipment.TBaseEquipment
+			s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid = ?", equipmentNew.Mrid).Where("equipment_class = ?", 1).Find(&equipmentOnes)
+			if equipmentOnes != nil && len(equipmentOnes) > 0 {
+				//更新所有一次设备的采集点点表
+				go func() {
+					for _, equipmentOne := range equipmentOnes {
+						addEquipmentAndCaseOne := equipment.AddEquipmentAndCase{
+							Equipment:                 *equipmentOne,
+							BaseEquipmentSmalltypeDto: smalltypeDto,
+							AddPointFlag:              &addPointFlag,
+						}
+						_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentNew.Mrid)
+						resAdd, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCaseOne)
+						if !resAdd {
+							log.Infof("生成设备：%s 设备点表失败 ", equipmentOne.Mrid)
+						}
+						log.Infof("一次设备：%s 关联二次设备：%s", equipmentOne.Mrid, equipmentNew.Mrid)
+					}
+				}()
+			}
+		}
+	}
 	res, _ := s.repo.UpdateEquipmentRPC(c, equipmentNew)
 	if res {
 		//增量同步
