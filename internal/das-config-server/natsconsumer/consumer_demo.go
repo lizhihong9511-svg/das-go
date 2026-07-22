@@ -5,6 +5,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
+	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"github.com/nats-io/nats.go"
@@ -16,6 +17,15 @@ func handleBasicAlarm(msg *nats.Msg) {
 
 func handleFrequentAlarm(msg *nats.Msg) {
 	log.Infof("[频繁告警] 收到消息 - Subject: %s, 内容: %s", msg.Subject, string(msg.Data))
+}
+
+type OperationWrapper struct {
+	Code      string `json:"code"`      // 类型代码
+	Timestamp int64  `json:"timestamp"` // 时间戳
+	DeviceId  string `json:"deviceId"`  // 设备ID
+	OtherId   string `json:"otherId"`   // 牌ID, 遥测遥信点位ID, 跳接线ID
+	Operator  string `json:"operator"`  // 操作人
+	Value     int    `json:"value"`     // 操作后的值
 }
 
 func handleBlackStartOffGrid(msg *nats.Msg) {
@@ -65,6 +75,32 @@ func handleBlackStartOffGrid(msg *nats.Msg) {
 				log.Infof("存在并网FTU开关变位数据: %v，开始进行黑启动离网流程判断", blackStartOffGridSwitch)
 				// 进行黑启动离网流程判断
 				srv.BlackStartService().OfflineProcess(&context, blackStartOffGridSwitch)
+			}
+		}
+	}
+}
+
+func handleUIOTYXCHG(msg *nats.Msg) {
+	log.Infof("[推送前端遥信变位主题] 收到消息 - Subject: %s, 内容: %s", msg.Subject, string(msg.Data))
+	// 解析消息
+	var yxChangeWrapper *api.YxChangeWrapper
+	if err := json.Unmarshal(msg.Data, &yxChangeWrapper); err != nil {
+		log.Errorf("解析消息失败! 消息=%s, 错误=%v", msg.Data, err)
+		return
+	}
+	if yxChangeWrapper != nil && len(yxChangeWrapper.Data) != 0 {
+		if "YXCHG" == yxChangeWrapper.Code {
+			for _, yxChange := range yxChangeWrapper.Data {
+				mqttMsg := OperationWrapper{
+					Code:      "MANUAL_SET_YX",
+					Timestamp: yxChangeWrapper.Time,
+					DeviceId:  yxChange.EquipmentMrid,
+					OtherId:   yxChange.Mrid,
+					Operator:  "云辅控实时库同步置位",
+					Value:     yxChange.Value,
+				}
+				ms, _ := json.Marshal(mqttMsg)
+				mqttclient.SendMessage("/UIOT/HB/T30/OPERATION", ms)
 			}
 		}
 	}

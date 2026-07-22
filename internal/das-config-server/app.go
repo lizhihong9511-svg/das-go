@@ -223,6 +223,7 @@ func initControlService() {
 }
 func initNATS() error {
 	_, err := message.InitAndRegisterNATSConsumer(natsmqhandler.RegisterConsumers(service.NewService()))
+
 	if err != nil {
 		return fmt.Errorf("初始化NATS消费者失败: %w", err)
 	}

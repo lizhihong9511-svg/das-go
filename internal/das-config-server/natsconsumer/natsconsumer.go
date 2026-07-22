@@ -14,6 +14,7 @@ const (
 const (
 	ConsumerGroup             = "das-config-consumer"
 	BLACK_START_CONSUMERGROUP = common.BLACK_START_CONSUMERGROUP //黑启动消费组
+	UIOT_YXCHG_CONSUMERGROUP  = "UIOT_YXCHG_CONSUMERGROUP"       //遥信变位发送给前端消费组
 )
 
 func RegisterConsumers(registry *message.NATSConsumerRegistry) error {
@@ -44,6 +45,15 @@ func RegisterConsumers(registry *message.NATSConsumerRegistry) error {
 		ManualAck:    false,
 	}); err != nil {
 		return fmt.Errorf("注册黑启动遥信变位消费者失败: %w", err)
+	}
+	if err := registry.Register(message.ConsumerConfig{
+		Subject:      Topic_ZNYFK_YXCHG,
+		QueueGroup:   UIOT_YXCHG_CONSUMERGROUP,
+		Handler:      handleUIOTYXCHG,
+		UseJetStream: false,
+		ManualAck:    false,
+	}); err != nil {
+		return fmt.Errorf("注册发送遥信变位消费者失败: %w", err)
 	}
 	return nil
 }

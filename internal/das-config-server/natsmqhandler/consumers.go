@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/uiot_yx_consumer"
 
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/alarmmessageconsumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/basicalarmconsumer"
-	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/black_start_consumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/frequentalarmconsumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/historyoperateconsumer"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
@@ -21,7 +21,7 @@ const (
 	BasicAlarmSubject     = "BASIC_ALARM"
 	FrequentAlarmSubject  = "ZNYFK_DTCHG.YXCHG"
 	HistoryOperateSubject = "ZNYFK_HISTORY.OPERATE"
-	BlackStartSubject     = "ZNYFK_YXCHG.BLACK_START"
+	ZNYFK_YXCHG           = "ZNYFK_YXCHG"
 )
 
 type consumerReply struct {
@@ -34,20 +34,22 @@ type consumerReply struct {
 func RegisterConsumers(srv srv_interface.Service) func(*message.NATSConsumerRegistry) error {
 	return func(registry *message.NATSConsumerRegistry) error {
 		consumers := []struct {
-			subject string
-			handler nats.MsgHandler
+			subject    string
+			handler    nats.MsgHandler
+			queueGroup string
 		}{
-			{AlarmMessageSubject, alarmMessageHandler(srv)},
-			{BasicAlarmSubject, basicAlarmHandler(srv)},
-			{FrequentAlarmSubject, frequentAlarmHandler(srv)},
-			{HistoryOperateSubject, historyOperateHandler(srv)},
-			{BlackStartSubject, blackStartHandler(srv)},
+			{AlarmMessageSubject, alarmMessageHandler(srv), ""},
+			{BasicAlarmSubject, basicAlarmHandler(srv), ""},
+			{FrequentAlarmSubject, frequentAlarmHandler(srv), ""},
+			{HistoryOperateSubject, historyOperateHandler(srv), ""},
+			{ZNYFK_YXCHG, ZNYFKYXCHGHandler(srv), "YFK_ZNYFKYXCHG_CONSUMERGROUP"},
 		}
 
 		for _, consumer := range consumers {
 			if err := registry.Register(message.ConsumerConfig{
 				Subject:      consumer.subject,
 				Handler:      consumer.handler,
+				QueueGroup:   consumer.queueGroup,
 				UseJetStream: false,
 				ManualAck:    false,
 			}); err != nil {
@@ -90,11 +92,10 @@ func historyOperateHandler(srv srv_interface.Service) nats.MsgHandler {
 		})
 	}
 }
-
-func blackStartHandler(srv srv_interface.Service) nats.MsgHandler {
+func ZNYFKYXCHGHandler(srv srv_interface.Service) nats.MsgHandler {
 	return func(msg *nats.Msg) {
-		handleNATSMessage(msg, "black start", func() error {
-			return black_start_consumer.HandleMessage(context.Background(), srv, msg.Data)
+		handleNATSMessage(msg, "ZNYFK_YXCHG", func() error {
+			return uiot_yx_consumer.HandleMessage(context.Background(), srv, msg.Data)
 		})
 	}
 }

@@ -1,6 +1,7 @@
 package mqttclient
 
 import (
+	"encoding/json"
 	"fmt"
 	"git.utapp.cn/das-go/internal/pkg/options"
 	"log"
@@ -51,4 +52,28 @@ func GetClientIns(opts *options.MQTTOptions, messageHandler mt.MessageHandler, c
 	}
 
 	return Cli, nil
+}
+
+func SendMessage(topic string, payload interface{}) {
+	if Cli.Client == nil {
+		log.Fatalf("MQTT客户端未初始化")
+		return
+	}
+	var data []byte
+	var err error
+	switch p := payload.(type) {
+	case string:
+		data = []byte(p)
+	case []byte:
+		data = p
+	default:
+		data, err = json.Marshal(payload)
+		if err != nil {
+			log.Printf("JSON编码失败: %v", err)
+		}
+	}
+	if token := Cli.Client.Publish(topic, 0, false, data); token.Wait() && token.Error() != nil {
+		log.Printf("发送MQTT消息失败: %v", token.Error())
+		return
+	}
 }
