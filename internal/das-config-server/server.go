@@ -13,7 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
 	"git.utapp.cn/das-go/internal/das-config-server/listener"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
-	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
@@ -30,6 +30,7 @@ type apiServer struct {
 	//gRPCAPIServer    *grpcserver.GRPCAPIServer
 	genericAPIServer *genericapiserver.GenericAPIServer
 	manager          *jobs.Manager // 定时任务管理器
+	cacheService     srv_interface.CacheService
 }
 
 type preparedAPIServer struct {
@@ -70,13 +71,15 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 
 	// 创建定时任务管理器
 	manager := jobs.NewManager(svc, cfg.ScheduledTasks)
+	cacheService := svc.CacheService()
 	server := &apiServer{
 		gs:  gs,
 		cfg: cfg,
 		//redisOptions:     cfg.RedisOptions,
 		genericAPIServer: genericServer,
 		//gRPCAPIServer:    grpcServer,
-		manager: manager, // 保存定时任务管理器
+		manager:      manager, // 保存定时任务管理器
+		cacheService: cacheService,
 	}
 
 	return server, nil
@@ -86,8 +89,15 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 	log.Info("加载路由和中间件...")
 	initRouter(s.genericAPIServer.Engine)
 
+	// 启动时初始化基础配置缓存（厂站/馈线/台区等），
+	// 否则告警等接口在 MQ 首次消费前做名称富化时缓存为空，导致字段返回空字符串
+	log.Info("启动基础配置缓存同步...")
+	if s.cacheService != nil {
+		s.cacheService.Start()
+	}
+
 	// 初始化配置版本监听器
-	initConfigVersionListener(s.cfg)
+	initConfigVersionListener(s.cfg, s.cacheService)
 
 	if s.manager != nil {
 		log.Info("启动定时任务...")
@@ -96,6 +106,9 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
+		if s.cacheService != nil {
+			s.cacheService.Stop()
+		}
 		datasource.GetDataSourceManager().CloseAll()
 		//// rocketmq生产者和消费者停止
 		//rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
@@ -117,7 +130,7 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 }
 
 // initConfigVersionListener 初始化配置版本监听器
-func initConfigVersionListener(cfg *config.Config) {
+func initConfigVersionListener(cfg *config.Config, cacheService srv_interface.CacheService) {
 	log.Info("初始化配置版本监听器...")
 
 	// 获取服务实例
@@ -133,15 +146,16 @@ func initConfigVersionListener(cfg *config.Config) {
 	}
 
 	// 创建配置版本监听器（始终初始化）
+	configVersionService := srv.ConfigVersionDb0Service()
 	configVersionListener := listener.NewConfigVersionListener(
-		srv.ConfigVersionDb0Service(),
-		utils.GlobalCache,
+		configVersionService,
+		cacheService,
 		storageTask, // 传入storageTask用于配置变化时重启
 	)
 
 	// 订阅配置版本变化事件
 	// 将监听器的ConfigListener方法注册为事件处理器
-	srv.ConfigVersionDb0Service().Subscribe(configVersionListener.ConfigListener)
+	configVersionService.Subscribe(configVersionListener.ConfigListener)
 
 	// 初始化监听器（设置关注的表名列表和cron表达式）
 	configVersionListener.Init()

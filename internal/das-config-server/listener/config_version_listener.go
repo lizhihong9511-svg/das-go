@@ -10,16 +10,14 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
-	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
 
 // ConfigVersionListener 配置版本判断监听器
 // 对应Java: ConfigVersionListener
 type ConfigVersionListener struct {
 	configVersionDb0Service srv_interface.ConfigVersionDb0Service
-	redisClient             *redis.Redis // DB0 - 基础数据
+	cacheService            srv_interface.CacheService
 	cacheUtil               *utils.CacheUtil
 	storageTask             *history_task.StorageTask // 用于配置变化时重启
 	tableList               []string
@@ -30,26 +28,28 @@ type ConfigVersionListener struct {
 // NewConfigVersionListener 创建配置版本监听器实例
 func NewConfigVersionListener(
 	configVersionDb0Service srv_interface.ConfigVersionDb0Service,
-	cacheUtil *utils.CacheUtil,
+	cacheService srv_interface.CacheService,
 	storageTask *history_task.StorageTask,
 ) *ConfigVersionListener {
-	// 获取Redis DB0实例（参考manager_inhibition_info.go的实现）
-	redisMgr := datasource.GetRedisManager()
-	var redisClient *redis.Redis
-
-	if redisMgr != nil {
-		var err error
-		redisClient, err = redisMgr.GetClient("DB0")
-		if err != nil {
-			log.Errorf("获取Redis DB0实例失败: %v", err)
-		}
-	}
-
 	return &ConfigVersionListener{
 		configVersionDb0Service: configVersionDb0Service,
-		redisClient:             redisClient,
-		cacheUtil:               cacheUtil,
+		cacheService:            cacheService,
+		cacheUtil:               utils.GlobalCache,
 		storageTask:             storageTask,
+	}
+}
+
+// removeCacheByPrefix 保留给缓存工具的单元测试使用；生产刷新统一走CacheService原子替换。
+func (l *ConfigVersionListener) removeCacheByPrefix(cache *sync.Map, prefix string) {
+	keysToDelete := make([]string, 0)
+	cache.Range(func(key, _ interface{}) bool {
+		if keyStr, ok := key.(string); ok && strings.HasPrefix(keyStr, prefix) {
+			keysToDelete = append(keysToDelete, keyStr)
+		}
+		return true
+	})
+	for _, key := range keysToDelete {
+		cache.Delete(key)
 	}
 }
 
@@ -120,82 +120,26 @@ func (l *ConfigVersionListener) ConfigListener(event *event.ConfigVersionEvent) 
 			}
 		}
 
-		// 检查Redis客户端是否初始化
-		if l.redisClient == nil {
-			log.Error("Redis客户端未初始化")
+		if l.cacheService == nil {
+			log.Error("缓存服务未初始化")
 			return
 		}
 
-		ctx := context.Background()
-
-		// 重新加载对应的表信息
+		tableKeys := make([]string, 0, len(configMap))
 		for key := range configMap {
-			// 查找最后一个冒号的位置
 			lastColonIndex := strings.LastIndex(key, ":")
 			if lastColonIndex == -1 {
 				continue
 			}
-
-			redisKey := key[lastColonIndex+1:] + ":"
-			matchKey := redisKey + common.SYMBOL_STAR
-			log.Infof("redisKey=%s, matchKey=%s", redisKey, matchKey)
-
-			// 从Redis中获取匹配的key（对应Java的redisDb0Service.matchKeyToSet）
-			redisKeySet, err := utils.ScanKeys(ctx, l.redisClient.Client, matchKey)
-			if err != nil {
-				log.Errorf("扫描Redis key失败: %s, error: %v", matchKey, err)
-				continue
-			}
-
-			if len(redisKeySet) > 0 {
-				// 批量获取Redis中的数据（对应Java的redisDb0Service.hGetMutilByKey）
-				dataFromRedisMap, err := utils.HGetMultiByKey(ctx, l.redisClient.Client, redisKeySet)
-				if err != nil {
-					log.Errorf("批量获取Redis数据失败: %v", err)
-					continue
-				}
-
-				if len(dataFromRedisMap) > 0 {
-					// 获取缓存
-					cache := l.cacheUtil.GetCache(common.CACHE_KEY)
-					if cache != nil {
-						// 删除以redisKey开头的旧缓存数据
-						// 对应Java: cache.entrySet().removeIf(entry -> entry.getKey().startsWith(redisKey))
-						l.removeCacheByPrefix(cache, redisKey)
-
-						// 重新将Redis中的新数据put进缓存中
-						// 对应Java: cache.putAll(dataFromRedisMap)
-						for k, v := range dataFromRedisMap {
-							// 将map[string]string转换为map[string]interface{}
-							valueMap := make(map[string]interface{})
-							for mk, mv := range v {
-								valueMap[mk] = mv
-							}
-							cache.Store(k, valueMap)
-						}
-					}
-				}
+			tableKey := key[lastColonIndex+1:]
+			if tableKey != "" {
+				tableKeys = append(tableKeys, tableKey)
 			}
 		}
-	}
-}
-
-// removeCacheByPrefix 删除缓存中指定前缀的所有键
-// 对应Java: cache.entrySet().removeIf(entry -> entry.getKey().startsWith(redisKey))
-func (l *ConfigVersionListener) removeCacheByPrefix(cache *sync.Map, prefix string) {
-	keysToDelete := make([]string, 0)
-
-	// 遍历缓存,收集需要删除的key
-	cache.Range(func(key, value interface{}) bool {
-		k, ok := key.(string)
-		if ok && strings.HasPrefix(k, prefix) {
-			keysToDelete = append(keysToDelete, k)
+		if len(tableKeys) > 0 {
+			if err := l.cacheService.ReloadTables(context.Background(), tableKeys); err != nil {
+				log.Errorf("配置版本变化后刷新缓存失败: tables=%v, error=%v", tableKeys, err)
+			}
 		}
-		return true
-	})
-
-	// 删除收集的key
-	for _, key := range keysToDelete {
-		cache.Delete(key)
 	}
 }
