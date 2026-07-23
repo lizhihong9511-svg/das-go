@@ -297,11 +297,6 @@ func (s *acqYxService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (
 			yxMap[yx.Mrid] = yx
 		}
 	}
-	for _, exist := range yxMap {
-		if exist.PointNo >= nextPointNo {
-			nextPointNo = exist.PointNo + 1
-		}
-	}
 	// 提取所有传入的PointNo并标记为占用
 	for _, ap := range point.AcqPointList {
 		if ap.PointNo > 0 {

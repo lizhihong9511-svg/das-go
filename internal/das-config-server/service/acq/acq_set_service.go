@@ -142,11 +142,6 @@ func (s acqSetService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (
 			setMap[set.Mrid] = set
 		}
 	}
-	for _, exist := range setMap {
-		if exist.PointNo >= nextPointNo {
-			nextPointNo = exist.PointNo + 1
-		}
-	}
 	// 提取所有传入的PointNo并标记为占用
 	for _, ap := range point.AcqPointList {
 		if ap.PointNo > 0 {

@@ -103,8 +103,6 @@ type TScadaDd struct {
 	ProAttr *string `gorm:"column:pro_attr;comment:属性名" json:"proAttr" valid:"proAttr"`
 	// 属性名称
 	ProAttrName *string `gorm:"column:pro_attr_name;comment:属性名称" json:"proAttrName" valid:"proAttrName"`
-	// 地址点号
-	PointNo *int `gorm:"column:point_no;comment:地址点号" json:"pointNo" valid:"pointNo"`
 }
 
 // TableName TScadaDd's table name

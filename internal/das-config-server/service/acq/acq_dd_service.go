@@ -142,11 +142,6 @@ func (s acqDdService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 	}
 	// 5. 先收集所有传入的PointNo，避免后续被自增序列占用
 	// 保证自增种子是最大的，避免重复
-	for _, exist := range setMap {
-		if exist.PointNo >= nextPointNo {
-			nextPointNo = exist.PointNo + 1
-		}
-	}
 	// 提取所有传入的PointNo并标记为占用
 	for _, ap := range point.AcqPointList {
 		if ap.PointNo > 0 {

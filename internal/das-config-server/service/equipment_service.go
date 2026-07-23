@@ -3241,7 +3241,6 @@ func (s *equipmentService) processYxBatch(c *gin.Context, points []*common.Model
 			StationMrid:   dto.StationMrid,
 			EquipmentMrid: dto.EquipmentMrid,
 			Type:          dto.Type,
-			PointNo:       dto.PointNo,
 			ManualFlag:    &temp,
 			ControlFlag:   &temp,
 			ModelIndex:    dto.ModelIndex,
@@ -3327,7 +3326,6 @@ func (s *equipmentService) processYcBatch(c *gin.Context, points []*common.Model
 			UnitText:        dto.UnitText,
 			Accuracy:        dto.Accuracy,
 			Modulus:         dto.Modulus,
-			PointNo:         dto.PointNo,
 		}
 		ycs = append(ycs, yc)
 	}
@@ -3364,7 +3362,6 @@ func (s *equipmentService) processYkBatch(c *gin.Context, control []*common.Mode
 			EquipmentMrid: &dto.EquipmentMrid,
 			Type:          dto.Type,
 			ModelIndex:    dto.ModelIndex,
-			PointNo:       dto.PointNo,
 		}
 		yks = append(yks, yk)
 	}
@@ -3411,7 +3408,6 @@ func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.Mod
 			SecondTag:       &dto.SecondTag,
 			Accuracy:        dto.Accuracy,
 			Modulus:         int32(*dto.Modulus),
-			PointNo:         dto.PointNo,
 		}
 		sets = append(sets, set)
 	}
@@ -3452,7 +3448,6 @@ func (s *equipmentService) processDdBatch(c *gin.Context, accumulate []*common.M
 			SecondTag:     &dto.SecondTag,
 			Accuracy:      &tempAccuracy,
 			Modulus:       dto.Modulus,
-			PointNo:       dto.PointNo,
 		}
 		dds = append(dds, dd)
 	}
@@ -3510,7 +3505,7 @@ func (s *equipmentService) createAcqPoint(equipmentMrid string, equipmentName st
 	acqPoint.Name = name
 	acqPoint.Description = name
 	acqPoint.Prefix = "" // 空字符串
-	// PointNo 不设置，保持默认值 0
+	// PointNo 不设置，保持默认值 0 如果有用配置直接用
 	if modelXML.PointNo != nil {
 		acqPoint.PointNo = int32(*modelXML.PointNo)
 	}
