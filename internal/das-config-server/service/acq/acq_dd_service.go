@@ -151,28 +151,31 @@ func (s acqDdService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 		}
 
 		// 复制属性
-		acqSet := &tacqdd.TacqDd{}
-		acqSet.Mrid = ap.Mrid
-		acqSet.RtuMrid = point.RtuMrid
-		acqSet.Name = ap.Name
-		acqSet.Description = ap.Description
-		acqSet.Prefix = &ap.Prefix
-		acqSet.TransmitFlag = 1 // 默认1
+		acqDd := &tacqdd.TacqDd{}
+		acqDd.Mrid = ap.Mrid
+		acqDd.RtuMrid = point.RtuMrid
+		acqDd.Name = ap.Name
+		acqDd.Description = ap.Description
+		acqDd.Prefix = &ap.Prefix
+		acqDd.TransmitFlag = 1 // 默认1
 
 		// 判断是更新还是新增
 		if exist, ok := setMap[ap.Mrid]; ok {
 			// 更新：保留原有pointNo
-			acqSet.PointNo = exist.PointNo
-			toUpdate = append(toUpdate, acqSet)
+			acqDd.PointNo = exist.PointNo
+			toUpdate = append(toUpdate, acqDd)
 		} else {
 			// 新增：使用传入pointNo 或 自增序号
 			if ap.PointNo > 0 {
-				acqSet.PointNo = ap.PointNo
+				acqDd.PointNo = ap.PointNo
+				if ap.PointNo == nextPointNo { // 如果传入的pointNo等于当前自增序号，则自增序号加1,避免重复
+					nextPointNo++
+				}
 			} else {
-				acqSet.PointNo = nextPointNo
+				acqDd.PointNo = nextPointNo
 				nextPointNo++
 			}
-			toInsert = append(toInsert, acqSet)
+			toInsert = append(toInsert, acqDd)
 		}
 	}
 

@@ -3327,6 +3327,7 @@ func (s *equipmentService) processYcBatch(c *gin.Context, points []*common.Model
 			UnitText:        dto.UnitText,
 			Accuracy:        dto.Accuracy,
 			Modulus:         dto.Modulus,
+			PointNo:         dto.PointNo,
 		}
 		ycs = append(ycs, yc)
 	}
@@ -3363,6 +3364,7 @@ func (s *equipmentService) processYkBatch(c *gin.Context, control []*common.Mode
 			EquipmentMrid: &dto.EquipmentMrid,
 			Type:          dto.Type,
 			ModelIndex:    dto.ModelIndex,
+			PointNo:       dto.PointNo,
 		}
 		yks = append(yks, yk)
 	}
@@ -3409,6 +3411,7 @@ func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.Mod
 			SecondTag:       &dto.SecondTag,
 			Accuracy:        dto.Accuracy,
 			Modulus:         int32(*dto.Modulus),
+			PointNo:         dto.PointNo,
 		}
 		sets = append(sets, set)
 	}
@@ -3449,6 +3452,7 @@ func (s *equipmentService) processDdBatch(c *gin.Context, accumulate []*common.M
 			SecondTag:     &dto.SecondTag,
 			Accuracy:      &tempAccuracy,
 			Modulus:       dto.Modulus,
+			PointNo:       dto.PointNo,
 		}
 		dds = append(dds, dd)
 	}

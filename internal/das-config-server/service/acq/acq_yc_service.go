@@ -149,6 +149,9 @@ func (s acqYcService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 			// 新增：使用传入pointNo 或 自增序号
 			if ap.PointNo > 0 {
 				acqYc.PointNo = ap.PointNo
+				if ap.PointNo == nextPointNo { // 如果传入的pointNo等于当前自增序号，则自增序号加1,避免重复
+					nextPointNo++
+				}
 			} else {
 				acqYc.PointNo = nextPointNo
 				nextPointNo++
