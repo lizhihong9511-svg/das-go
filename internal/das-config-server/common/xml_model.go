@@ -25,6 +25,7 @@ type ModelXML struct {
 	Display                  *bool                          `json:"display"`                  // 是否展示
 	Unit                     string                         `json:"unit"`                     // 单位
 	Accuracy                 *int                           `json:"accuracy"`                 // 精度
+	PointNo                  *int                           `json:"pointNo"`                  // 104地址点号
 	FirstTag                 string                         `json:"firstTag"`                 // 一级标签
 	SecondTag                string                         `json:"secondTag"`                // 二级标签
 	MaxEnginerrunit          *float64                       `json:"maxEnginerrunit"`          // 最大工程值
@@ -36,6 +37,7 @@ type ModelXML struct {
 	AcqFlag                  *bool                          `json:"acqFlag"`                  // 是否生成采集点标志位
 	SavePeriod               *int                           `json:"savePeriod"`               // 存盘间隔
 	LogicCalculationTemplate *LogicCalculationTemplate      `json:"logicCalculationTemplate"` // 逻辑计算模板
+
 }
 
 type XmlTypeDto struct {

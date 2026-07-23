@@ -1943,6 +1943,12 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 			addPointFlag = true
 		} else if *equipmentNew.RtuMrid != *equipmentOld.RtuMrid {
 			addPointFlag = true
+		} else if equipmentNew.EquipmentSmalltype != nil {
+			if equipmentOld.EquipmentSmalltype == nil {
+				addPointFlag = true
+			} else if *equipmentNew.EquipmentSmalltype != *equipmentOld.EquipmentSmalltype {
+				addPointFlag = true
+			}
 		}
 	} else {
 		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题无法重新生成采集点", equipmentNew.Mrid, equipmentNew.RtuMrid))
@@ -1973,6 +1979,9 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	if objectCase != "" {
 		equipmentNew.ObjectCase = &objectCase
 		_ = s.xmlUtil.ParseXMLToModel(objectCase, &smalltypeDto.XmlTypeDto)
+		if equipmentNew.EquipmentSmalltype != nil {
+			smalltypeDto.Id = *equipmentNew.EquipmentSmalltype
+		}
 	}
 	var smalltypeOld common.XmlTypeDto
 	if updateEquipmentDTO.ObjectModelLedger != nil && len(updateEquipmentDTO.ObjectModelLedger) > 0 {
@@ -3232,6 +3241,7 @@ func (s *equipmentService) processYxBatch(c *gin.Context, points []*common.Model
 			StationMrid:   dto.StationMrid,
 			EquipmentMrid: dto.EquipmentMrid,
 			Type:          dto.Type,
+			PointNo:       dto.PointNo,
 			ManualFlag:    &temp,
 			ControlFlag:   &temp,
 			ModelIndex:    dto.ModelIndex,
@@ -3497,6 +3507,7 @@ func (s *equipmentService) createAcqPoint(equipmentMrid string, equipmentName st
 	acqPoint.Description = name
 	acqPoint.Prefix = "" // 空字符串
 	// PointNo 不设置，保持默认值 0
+	acqPoint.PointNo = int32(*modelXML.PointNo)
 
 	return acqPoint
 }
@@ -3540,6 +3551,7 @@ func (s *equipmentService) makeScadaPoints(entity *tbaseequipment.TBaseEquipment
 		point.UnitText = model.Unit
 		point.Prefix = ""
 		point.Type = &tempType
+		point.PointNo = model.PointNo
 		point.StationMrid = entity.StationMrid
 		point.EquipmentMrid = entity.Mrid
 		point.FwFlag = 0

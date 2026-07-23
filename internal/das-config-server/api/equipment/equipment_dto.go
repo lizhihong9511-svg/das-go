@@ -143,6 +143,7 @@ type AddScadaPointDTO struct {
 	Symbol          string   `json:"symbol" form:"symbol"`
 	Modulus         *float64 `json:"modulus" form:"modulus"`
 	SavePeriod      int32    `json:"savePeriod" form:"savePeriod"`
+	PointNo         *int     `json:"pointNo" form:"pointNo"`
 }
 
 type EquipmentSimpleQueryDTO struct {
