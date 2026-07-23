@@ -3436,6 +3436,9 @@ func (s *equipmentService) createAcqPoint(equipmentMrid string, equipmentName st
 	acqPoint.Description = name
 	acqPoint.Prefix = "" // 空字符串
 	// PointNo 不设置，保持默认值 0
+	if modelXML.PointNo != nil {
+		acqPoint.PointNo = int32(*modelXML.PointNo)
+	}
 
 	return acqPoint
 }

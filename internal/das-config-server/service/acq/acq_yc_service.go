@@ -110,7 +110,14 @@ func (s acqYcService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 	// 5. 拆分 新增 / 更新
 	var toInsert []*tacqyc.TacqYc
 	var toUpdate []*tacqyc.TacqYc
-
+	// 提取所有传入的PointNo并标记为占用
+	for _, ap := range point.AcqPointList {
+		if ap.PointNo > 0 {
+			if ap.PointNo >= nextPointNo {
+				nextPointNo = ap.PointNo + 1
+			}
+		}
+	}
 	for _, ap := range point.AcqPointList {
 		if ap.Mrid == "" {
 			continue

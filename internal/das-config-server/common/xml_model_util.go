@@ -28,6 +28,7 @@ const (
 	NodeNameAlarmFlag                = "alarmFlag"
 	NodeNameDesc                     = "desc"
 	NodeNameMrid                     = "mrid"
+	NodeNamePointNo                  = "pointNo"
 	NodeNameAcqFlag                  = "acqFlag"
 	NodeNameSavePeriod               = "savePeriod"
 	NodeNameMridName                 = "mridName"
@@ -169,6 +170,7 @@ func (u *XmlModelUtil) buildItemElement(item *ModelXML) xml.StartElement {
 	u.addFloatAttr(&attrs, NodeNameModulus, item.Modulus)
 	u.addBoolAttr(&attrs, NodeNameAcqFlag, item.AcqFlag)
 	u.addIntAttr(&attrs, NodeNameSavePeriod, item.SavePeriod)
+	u.addIntAttr(&attrs, NodeNamePointNo, item.PointNo)
 	u.addFloatAttr(&attrs, NodeNameMaxEnginerrunit, item.MaxEnginerrunit)
 	u.addFloatAttr(&attrs, NodeNameMinEngineerunit, item.MinEngineerunit)
 	u.addBoolAttr(&attrs, NodeNameAlarmFlag, item.AlarmFlag)
@@ -313,6 +315,10 @@ func (u *XmlModelUtil) parseAttribute(bean *ModelXML, name, value string) {
 		bean.SecondTag = value
 	case NodeNameUnit:
 		bean.Unit = value
+	case NodeNamePointNo:
+		if v, err := strconv.Atoi(value); err == nil {
+			bean.PointNo = &v
+		}
 	case NodeNameDisplay:
 		if v, err := strconv.ParseBool(value); err == nil {
 			bean.Display = &v
