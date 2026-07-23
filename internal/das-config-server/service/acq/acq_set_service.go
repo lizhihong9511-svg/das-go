@@ -142,7 +142,19 @@ func (s acqSetService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (
 			setMap[set.Mrid] = set
 		}
 	}
-
+	for _, exist := range setMap {
+		if exist.PointNo >= nextPointNo {
+			nextPointNo = exist.PointNo + 1
+		}
+	}
+	// 提取所有传入的PointNo并标记为占用
+	for _, ap := range point.AcqPointList {
+		if ap.PointNo > 0 {
+			if ap.PointNo >= nextPointNo {
+				nextPointNo = ap.PointNo + 1
+			}
+		}
+	}
 	// 5. 拆分 新增 / 更新
 	var toInsert []*tacqset.TacqSet
 	var toUpdate []*tacqset.TacqSet
@@ -170,9 +182,6 @@ func (s acqSetService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (
 			// 新增：使用传入pointNo 或 自增序号
 			if ap.PointNo > 0 {
 				acqSet.PointNo = ap.PointNo
-				if ap.PointNo == nextPointNo { // 如果传入的pointNo等于当前自增序号，则自增序号加1,避免重复
-					nextPointNo++
-				}
 			} else {
 				acqSet.PointNo = nextPointNo
 				nextPointNo++

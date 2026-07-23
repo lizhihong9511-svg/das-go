@@ -111,17 +111,31 @@ func (s acqYcService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 	}
 
 	// 构建存在的yxMap
-	yxMap := make(map[string]*tacqyc.TacqYc)
+	ycMap := make(map[string]*tacqyc.TacqYc)
 	if len(mridList) > 0 {
 		existList, err := s.dasConfigSrv.AcqStore().AcqYcRepository().ListByMrids(context, mridList)
 		if err != nil {
 			return false, err
 		}
 		for _, yc := range existList {
-			yxMap[yc.Mrid] = yc
+			ycMap[yc.Mrid] = yc
 		}
 	}
-
+	// 5. 先收集所有传入的PointNo，避免后续被自增序列占用
+	// 保证自增种子是最大的，避免重复
+	for _, exist := range ycMap {
+		if exist.PointNo >= nextPointNo {
+			nextPointNo = exist.PointNo + 1
+		}
+	}
+	// 提取所有传入的PointNo并标记为占用
+	for _, ap := range point.AcqPointList {
+		if ap.PointNo > 0 {
+			if ap.PointNo >= nextPointNo {
+				nextPointNo = ap.PointNo + 1
+			}
+		}
+	}
 	// 5. 拆分 新增 / 更新
 	var toInsert []*tacqyc.TacqYc
 	var toUpdate []*tacqyc.TacqYc
@@ -141,19 +155,19 @@ func (s acqYcService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 		acqYc.TransmitFlag = 1 // 默认1
 
 		// 判断是更新还是新增
-		if exist, ok := yxMap[ap.Mrid]; ok {
+		if exist, ok := ycMap[ap.Mrid]; ok {
 			// 更新：保留原有pointNo
 			acqYc.PointNo = exist.PointNo
 			toUpdate = append(toUpdate, acqYc)
 		} else {
-			// 新增：使用传入pointNo 或 自增序号
+			// 新增：优先使用传入的pointNo
 			if ap.PointNo > 0 {
+				// 使用传入的PointNo
 				acqYc.PointNo = ap.PointNo
-				if ap.PointNo == nextPointNo { // 如果传入的pointNo等于当前自增序号，则自增序号加1,避免重复
-					nextPointNo++
-				}
 			} else {
+				// 使用自增序号
 				acqYc.PointNo = nextPointNo
+				// 更新nextPointNo，确保下次使用下一个序号
 				nextPointNo++
 			}
 			toInsert = append(toInsert, acqYc)

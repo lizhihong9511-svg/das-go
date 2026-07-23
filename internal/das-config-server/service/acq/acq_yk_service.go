@@ -121,17 +121,29 @@ func (s acqYkService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 	}
 
 	// 构建存在的yxMap
-	yxMap := make(map[string]*tacqyk.TacqYk)
+	ykap := make(map[string]*tacqyk.TacqYk)
 	if len(mridList) > 0 {
 		existList, err := s.dasConfigSrv.AcqStore().AcqYkRepository().ListByMrids(context, mridList)
 		if err != nil {
 			return false, err
 		}
 		for _, yk := range existList {
-			yxMap[yk.Mrid] = yk
+			ykap[yk.Mrid] = yk
 		}
 	}
-
+	for _, exist := range ykap {
+		if exist.PointNo >= nextPointNo {
+			nextPointNo = exist.PointNo + 1
+		}
+	}
+	// 提取所有传入的PointNo并标记为占用
+	for _, ap := range point.AcqPointList {
+		if ap.PointNo > 0 {
+			if ap.PointNo >= nextPointNo {
+				nextPointNo = ap.PointNo + 1
+			}
+		}
+	}
 	// 5. 拆分 新增 / 更新
 	var toInsert []*tacqyk.TacqYk
 	var toUpdate []*tacqyk.TacqYk
@@ -151,7 +163,7 @@ func (s acqYkService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 		acqYk.TransmitFlag = 1 // 默认1
 
 		// 判断是更新还是新增
-		if exist, ok := yxMap[ap.Mrid]; ok {
+		if exist, ok := ykap[ap.Mrid]; ok {
 			// 更新：保留原有pointNo
 			acqYk.PointNo = exist.PointNo
 			toUpdate = append(toUpdate, acqYk)
@@ -159,9 +171,6 @@ func (s acqYkService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 			// 新增：使用传入pointNo 或 自增序号
 			if ap.PointNo > 0 {
 				acqYk.PointNo = ap.PointNo
-				if ap.PointNo == nextPointNo { // 如果传入的pointNo等于当前自增序号，则自增序号加1,避免重复
-					nextPointNo++
-				}
 			} else {
 				acqYk.PointNo = nextPointNo
 				nextPointNo++

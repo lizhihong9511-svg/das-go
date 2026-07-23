@@ -297,7 +297,19 @@ func (s *acqYxService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (
 			yxMap[yx.Mrid] = yx
 		}
 	}
-
+	for _, exist := range yxMap {
+		if exist.PointNo >= nextPointNo {
+			nextPointNo = exist.PointNo + 1
+		}
+	}
+	// 提取所有传入的PointNo并标记为占用
+	for _, ap := range point.AcqPointList {
+		if ap.PointNo > 0 {
+			if ap.PointNo >= nextPointNo {
+				nextPointNo = ap.PointNo + 1
+			}
+		}
+	}
 	// 5. 拆分 新增 / 更新
 	var toInsert []*tacqyx.TacqYx
 	var toUpdate []*tacqyx.TacqYx
@@ -325,9 +337,6 @@ func (s *acqYxService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (
 			// 新增：使用传入pointNo 或 自增序号
 			if ap.PointNo > 0 {
 				acqYx.PointNo = ap.PointNo
-				if ap.PointNo == nextPointNo { // 如果传入的pointNo等于当前自增序号，则自增序号加1,避免重复
-					nextPointNo++
-				}
 			} else {
 				acqYx.PointNo = nextPointNo
 				nextPointNo++

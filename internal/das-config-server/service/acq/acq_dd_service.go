@@ -140,7 +140,21 @@ func (s acqDdService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 			setMap[dd.Mrid] = dd
 		}
 	}
-
+	// 5. 先收集所有传入的PointNo，避免后续被自增序列占用
+	// 保证自增种子是最大的，避免重复
+	for _, exist := range setMap {
+		if exist.PointNo >= nextPointNo {
+			nextPointNo = exist.PointNo + 1
+		}
+	}
+	// 提取所有传入的PointNo并标记为占用
+	for _, ap := range point.AcqPointList {
+		if ap.PointNo > 0 {
+			if ap.PointNo >= nextPointNo {
+				nextPointNo = ap.PointNo + 1
+			}
+		}
+	}
 	// 5. 拆分 新增 / 更新
 	var toInsert []*tacqdd.TacqDd
 	var toUpdate []*tacqdd.TacqDd
@@ -168,9 +182,6 @@ func (s acqDdService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 			// 新增：使用传入pointNo 或 自增序号
 			if ap.PointNo > 0 {
 				acqDd.PointNo = ap.PointNo
-				if ap.PointNo == nextPointNo { // 如果传入的pointNo等于当前自增序号，则自增序号加1,避免重复
-					nextPointNo++
-				}
 			} else {
 				acqDd.PointNo = nextPointNo
 				nextPointNo++
