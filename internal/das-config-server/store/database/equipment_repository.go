@@ -1146,7 +1146,7 @@ func (r *equipmentRepository) UpdateEquipmentRPC(c *gin.Context, equipmentNew tb
 	}
 	// equipmentSmallType 非空 且 !=0
 	if equipmentNew.EquipmentSmalltype != nil && *equipmentNew.EquipmentSmalltype != 0 {
-		updates["equipment_small_type"] = equipmentNew.EquipmentSmalltype
+		updates["equipment_smalltype"] = equipmentNew.EquipmentSmalltype
 	}
 	if equipmentNew.RtuMrid != nil && *equipmentNew.RtuMrid != "" {
 		updates["rtu_mrid"] = equipmentNew.RtuMrid
@@ -1178,7 +1178,7 @@ func (r *equipmentRepository) UpdateEquipmentRPC(c *gin.Context, equipmentNew tb
 
 	// 4. 执行更新
 	result := r.db.
-		Model(&tbaseequipment.TBaseEquipment{}).
+		Model(&tbaseequipment.TBaseEquipment{}).WithContext(c).
 		Where("mrid = ?", mrid).
 		Updates(updates)
 
