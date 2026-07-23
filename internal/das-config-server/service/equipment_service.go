@@ -1981,7 +1981,9 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	if objectCase != "" {
 		equipmentNew.ObjectCase = &objectCase
 		_ = s.xmlUtil.ParseXMLToModel(objectCase, &smalltypeDto.XmlTypeDto)
-		smalltypeDto.Id = *equipmentNew.EquipmentSmalltype
+		if equipmentNew.EquipmentSmalltype != nil {
+			smalltypeDto.Id = *equipmentNew.EquipmentSmalltype
+		}
 	}
 	var smalltypeOld common.XmlTypeDto
 	if updateEquipmentDTO.ObjectModelLedger != nil && len(updateEquipmentDTO.ObjectModelLedger) > 0 {
