@@ -1929,7 +1929,7 @@ func (s *equipmentService) BatchUpdate(c *gin.Context, equipmentAndUpdateStation
 }
 
 func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO *equipment.UpdateEquipmentDTO) (bool, error) {
-	log.Infof("UpdateEquipmentRPC start:", updateEquipmentDTO)
+	//log.Infof("UpdateEquipmentRPC start:", updateEquipmentDTO)
 	equipmentNew := updateEquipmentDTO.Equipment
 	equipmentOld, _ := s.repo.GetById(c, equipmentNew.Mrid)
 	if equipmentOld == nil {
@@ -1939,11 +1939,18 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 		equipmentNew.Name = equipmentOld.Name
 	}
 	addPointFlag := updateEquipmentDTO.AddPointFlag
+	//rtu改变以及点表模板改变才需要更新点表否则不能随便改变点表
 	if equipmentNew.RtuMrid != nil {
 		if equipmentOld.RtuMrid == nil {
 			addPointFlag = true
 		} else if *equipmentNew.RtuMrid != *equipmentOld.RtuMrid {
 			addPointFlag = true
+		} else if equipmentNew.EquipmentSmalltype != nil {
+			if equipmentOld.EquipmentSmalltype == nil {
+				addPointFlag = true
+			} else if *equipmentNew.EquipmentSmalltype != *equipmentOld.EquipmentSmalltype {
+				addPointFlag = true
+			}
 		}
 	} else {
 		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题无法重新生成采集点", equipmentNew.Mrid, equipmentNew.RtuMrid))
@@ -1974,6 +1981,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	if objectCase != "" {
 		equipmentNew.ObjectCase = &objectCase
 		_ = s.xmlUtil.ParseXMLToModel(objectCase, &smalltypeDto.XmlTypeDto)
+		smalltypeDto.Id = *equipmentNew.EquipmentSmalltype
 	}
 	var smalltypeOld common.XmlTypeDto
 	if updateEquipmentDTO.ObjectModelLedger != nil && len(updateEquipmentDTO.ObjectModelLedger) > 0 {
@@ -3010,9 +3018,11 @@ func (s *equipmentService) AutoAddAcqScadaSync(c *gin.Context, andCase equipment
 	baseEquipmentSmalltypeDto := andCase.BaseEquipmentSmalltypeDto
 	equipmentEntity := andCase.Equipment
 	if baseEquipmentSmalltypeDto.Id == 0 {
+		log.Errorf("设备小类ID不能为空")
 		return false, errors.New("设备小类ID不能为空")
 	}
 	if equipmentEntity.Mrid == "" {
+		log.Errorf("设备MRID不能为空")
 		return false, errors.New("设备MRID不能为空")
 	}
 	// ===================== 1. 获取各类点位 =====================
