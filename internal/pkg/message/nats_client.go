@@ -330,6 +330,14 @@ func NewNATSConsumerRegistry(client *NATSClient) *NATSConsumerRegistry {
 	}
 }
 
+// DefaultQueueGroup returns the queue-group prefix configured for this client.
+func (r *NATSConsumerRegistry) DefaultQueueGroup() string {
+	if r == nil || r.client == nil || r.client.Opts() == nil {
+		return ""
+	}
+	return r.client.Opts().QueueGroup
+}
+
 func (r *NATSConsumerRegistry) Register(config ConsumerConfig) error {
 	if config.Subject == "" {
 		return fmt.Errorf("主题不能为空")

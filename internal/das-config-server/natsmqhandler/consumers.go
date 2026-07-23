@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/uiot_yx_consumer"
+	"strings"
 
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/alarmmessageconsumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/basicalarmconsumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/frequentalarmconsumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/historyoperateconsumer"
+	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/uiot_yx_consumer"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/message"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -22,6 +23,8 @@ const (
 	FrequentAlarmSubject  = "ZNYFK_DTCHG.YXCHG"
 	HistoryOperateSubject = "ZNYFK_HISTORY.OPERATE"
 	ZNYFK_YXCHG           = "ZNYFK_YXCHG"
+
+	defaultQueueGroupPrefix = "das-config-consumer"
 )
 
 type consumerReply struct {
@@ -33,16 +36,17 @@ type consumerReply struct {
 // RegisterConsumers registers NATS counterparts for the RocketMQ business consumers.
 func RegisterConsumers(srv srv_interface.Service) func(*message.NATSConsumerRegistry) error {
 	return func(registry *message.NATSConsumerRegistry) error {
+		queueGroupPrefix := registry.DefaultQueueGroup()
 		consumers := []struct {
 			subject    string
 			handler    nats.MsgHandler
 			queueGroup string
 		}{
-			{AlarmMessageSubject, alarmMessageHandler(srv), ""},
-			{BasicAlarmSubject, basicAlarmHandler(srv), ""},
-			{FrequentAlarmSubject, frequentAlarmHandler(srv), ""},
-			{HistoryOperateSubject, historyOperateHandler(srv), ""},
-			{ZNYFK_YXCHG, ZNYFKYXCHGHandler(srv), "YFK_ZNYFKYXCHG_CONSUMERGROUP"},
+			{AlarmMessageSubject, alarmMessageHandler(srv), consumerQueueGroup(queueGroupPrefix, "alarm-message")},
+			{BasicAlarmSubject, basicAlarmHandler(srv), consumerQueueGroup(queueGroupPrefix, "basic-alarm")},
+			{FrequentAlarmSubject, frequentAlarmHandler(srv), consumerQueueGroup(queueGroupPrefix, "frequent-alarm")},
+			{HistoryOperateSubject, historyOperateHandler(srv), consumerQueueGroup(queueGroupPrefix, "history-operate")},
+			{ZNYFK_YXCHG, ZNYFKYXCHGHandler(srv), consumerQueueGroup(queueGroupPrefix, "yx-change")},
 		}
 
 		for _, consumer := range consumers {
@@ -58,6 +62,15 @@ func RegisterConsumers(srv srv_interface.Service) func(*message.NATSConsumerRegi
 		}
 		return nil
 	}
+}
+
+func consumerQueueGroup(prefix, consumerName string) string {
+	prefix = strings.Trim(strings.TrimSpace(prefix), "-._")
+	if prefix == "" {
+		prefix = defaultQueueGroupPrefix
+	}
+	consumerName = strings.Trim(strings.TrimSpace(consumerName), "-._")
+	return prefix + "-" + consumerName
 }
 
 func alarmMessageHandler(srv srv_interface.Service) nats.MsgHandler {
