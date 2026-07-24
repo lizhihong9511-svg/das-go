@@ -11,8 +11,10 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/converter"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"math"
@@ -88,7 +90,7 @@ func (s *conventionLoadService) GetStaticsData(ctx context.Context, subregionMri
 		return nil, err
 	}
 	if len(baseRadioAreas) == 0 {
-		return nil, fmt.Errorf("该子区域下无台区")
+		return nil, errors.WithCode(code.ErrBusinessCode, "该子区域下无台区")
 	}
 
 	// 3. 遍历台区计算各项指标
@@ -134,7 +136,7 @@ func (s *conventionLoadService) processRadioArea(
 	// 查询设备列表
 	equipmentList, err := s.getEquipmentByRadioAreaMrid(ctx, baseRadioArea.Mrid)
 	if err != nil {
-		return nil, nil, fmt.Errorf("查询台区设备失败: %w", err)
+		return nil, nil, errors.WithCode(code.ErrBusinessCode, "查询台区设备失败")
 	}
 	if len(equipmentList) == 0 {
 		log.Infof("该台区%s无设备", baseRadioArea.Name)
@@ -153,7 +155,7 @@ func (s *conventionLoadService) processRadioArea(
 	// 批量获取 Redis 数据
 	equipmentMapString, err := utils.HPipGetData2Map(ctx, s.redisCli.Client, equipmentKeys)
 	if err != nil {
-		return nil, nil, fmt.Errorf("批量获取Redis数据失败: %w", err)
+		return nil, nil, errors.WithCode(code.ErrBusinessCode, "批量获取Redis数据失败")
 	}
 
 	// 计算台区指标
