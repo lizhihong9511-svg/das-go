@@ -33,7 +33,7 @@ type HistoryRecord struct {
 	RecordId string `gorm:"column:record_id" json:"recordId"`
 
 	// 采集点（格式：mrid:prop）
-	NO string `gorm:"column:NO" json:"no"`
+	NO string `gorm:"column:no" json:"no"`
 
 	// 厂站
 	Station string `gorm:"column:station" json:"station"`

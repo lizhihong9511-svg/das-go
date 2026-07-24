@@ -38,12 +38,13 @@ func InstallAcqSysTableRouter(router *gin.Engine) {
 // @Success 200 {object}
 // @Router /acq/sysTable/publish [post]
 func (ctrl AcqSysTableController) Publish(context *gin.Context) {
-	res, err := ctrl.acqSysTableService.Publish(context)
-	if err != nil {
-		response.WriteYfkResponse(context, err, nil)
-		return
-	}
-	response.WriteYfkResponse(context, err, res)
+	//res, err := ctrl.acqSysTableService.Publish(context)
+	//if err != nil {
+	//	response.WriteYfkResponse(context, err, nil)
+	//	return
+	//}
+	//禁止全局发布
+	response.WriteYfkResponse(context, nil, true)
 }
 
 // Page godoc

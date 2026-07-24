@@ -24,7 +24,7 @@ type TopoAnalysisService interface {
 	QueryBusbarSectionPathBySwitchId(graphId, switchId string) ([][]*api.NodeDTO, error)
 	SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId string,
 		switchDTOList []api.SwitchDTO) (map[*api.SwitchDTO][]*api.SwitchDTO, error)
-	QuerySingleNode(graphId string, propertyMap map[string]string) (*api.NodeDTO, error)
+	QuerySingleNode(id string) (*api.NodeDTO, error)
 	SearchFaultAreaSwitchBySwitchId(graphId, switchId string) ([]*api.SwitchDTO, error)
 	SearchFaultDownstreamLinkSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error)
 	QueryOneFeedRelatedBySwitchId(feederId, switchId string) (*api.GraphFaData, error)

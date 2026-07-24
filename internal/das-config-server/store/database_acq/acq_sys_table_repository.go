@@ -23,9 +23,13 @@ func NewAcqSysTableRepository(ds *datastore) store.AcqSysTableRepository {
 
 func (a acqSysTableRepository) PublishAll(context *gin.Context) (bool, error) {
 	times := time.Now().UnixMilli()
-	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).
-		UpdateColumn("publish_flag", 1).UpdateColumn("publish_time", times).
-		UpdateColumn("version", gorm.Expr("version + 1"))
+	updateMap := map[string]interface{}{
+		"publish_flag": 1,
+		"publish_time": times,
+		"version":      gorm.Expr("version + 1"),
+	}
+	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).Where("1=1").
+		Updates(updateMap)
 	if res.Error != nil {
 		return false, res.Error
 	}
@@ -59,9 +63,12 @@ func (a acqSysTableRepository) Page(context *gin.Context, dto acq.AcqCchPageDTO)
 
 func (a acqSysTableRepository) AssignRelease(context *gin.Context, names []string) (bool, error) {
 	times := time.Now().UnixMilli()
-	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).Where("name IN ?", names).
-		UpdateColumn("publish_flag", 1).UpdateColumn("publish_time", times).
-		UpdateColumn("version", gorm.Expr("version + 1"))
+	updateMap := map[string]interface{}{
+		"publish_flag": 1,
+		"publish_time": times,
+		"version":      gorm.Expr("version + 1"),
+	}
+	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).Where("name IN ?", names).Updates(updateMap)
 	if res.Error != nil {
 		return false, res.Error
 	}
@@ -79,9 +86,12 @@ func (a acqSysTableRepository) GetById(context *gin.Context, name string) (*tacq
 
 func (a acqSysTableRepository) Publish(context *gin.Context, name string) error {
 	times := time.Now().UnixMilli()
-	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).Where("name = ?", name).
-		UpdateColumn("publish_flag", 1).UpdateColumn("publish_time", times).
-		UpdateColumn("version", gorm.Expr("version + 1"))
+	updateMap := map[string]interface{}{
+		"publish_flag": 1,
+		"publish_time": times,
+		"version":      gorm.Expr("version + 1"),
+	}
+	res := a.db.WithContext(context).Model(&tacqsystable.TSysTable{}).Where("name = ?", name).Updates(updateMap)
 	if res.Error != nil {
 		return res.Error
 	}

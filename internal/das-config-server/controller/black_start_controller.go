@@ -12,6 +12,7 @@ func InstallBlackStartRouter(router *gin.Engine) {
 	g := router.Group("/black/start")
 	blackStartCtrl := newBlackStartController(service.NewService().BlackStartService())
 	g.GET("/queryBigPowerAndPv", blackStartCtrl.QueryBigPowerAndPv)
+	g.GET("/queryInitial", blackStartCtrl.QueryInitial)
 	g.POST("/queryHistory", blackStartCtrl.QueryHistory)
 	g.POST("/offlineProcess", blackStartCtrl.OfflineProcess)
 	g.GET("/onlineProcess", blackStartCtrl.OnlineProcess)
@@ -24,10 +25,18 @@ type BlackStartController struct {
 func newBlackStartController(srv srv_interface.BlackStartService) *BlackStartController {
 	return &BlackStartController{blackStartService: srv}
 }
-
+func (c BlackStartController) QueryInitial(context *gin.Context) {
+	microgridMrid := context.Query("microgridMrid")
+	res, err := c.blackStartService.QueryInitial(context, microgridMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
 func (c BlackStartController) QueryBigPowerAndPv(context *gin.Context) {
-	feederMrid := context.Query("feederMrid")
-	res, err := c.blackStartService.QueryBigPowerAndPv(context, feederMrid)
+	microgridMrid := context.Query("microgridMrid")
+	res, err := c.blackStartService.QueryBigPowerAndPv(context, microgridMrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

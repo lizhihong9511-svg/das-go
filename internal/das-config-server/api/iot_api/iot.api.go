@@ -23,6 +23,14 @@ type IotEquipmentInfoVO struct {
 	IotEquipmentInfo []IotEquipmentInfo `json:"iotEquipmentInfo"` // 设备信息
 }
 
+type RenameDTUUnitIntervalNameReqDto struct {
+	Mrid      string  `json:"mrid" form:"mrid"`
+	Name      *string `json:"name" form:"name"`
+	SnId      *string `json:"snId" form:"snId"`
+	Esn       *string `json:"esn" form:"esn"`
+	IotCardIp *string `json:"iotCardIp" form:"iotCardIp"`
+}
+
 // IotEquipmentInfo 物联网设备信息结构体
 type IotEquipmentInfo struct {
 	Mrid                          string `json:"mrid" form:"mrid"`                                                   // 设备id

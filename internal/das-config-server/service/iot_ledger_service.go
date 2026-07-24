@@ -1,8 +1,10 @@
 package service
 
 import (
-	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/iot_api"
@@ -54,12 +56,37 @@ func newIotLedgerService(srv srv_interface.Service) srv_interface.IotLedgerServi
 const (
 	iot_device      = "iot:device:active:"
 	iot_device_time = "iot:device:properties:"
-	DEBUGGED        = "DEBUGGED" //投运
+	DEBUGGED        = "DEBUGGED"  //投运
+	DEBUGGING       = "DEBUGGING" //调试中
 	algorithm       = "SM4"
 	modePadding     = "SM4/ECB/PKCS5Padding"
 	// 和 Java 一致的密钥
-	sm4Key = "XDbbB4YkSq8G472Q"
+	sm4Key     = "XDbbB4YkSq8G472Q"
+	TELEACTION = "TELEACTION" //遥信
+	TELEMETRY  = "TELEMETRY"  //遥测
 )
+
+func (i iotLedgerService) RenameSecondaryDeviceUnitInterval(c *gin.Context, r iot_api.RenameDTUUnitIntervalNameReqDto) (bool, error) {
+	// 记录存在，更新指定字段
+	updateFields := make(map[string]interface{})
+	if r.Name != nil && *r.Name != "" {
+		updateFields["name"] = *r.Name
+	}
+	if r.Esn != nil && *r.Esn != "" {
+		updateFields["esn"] = *r.Esn
+	}
+	if r.SnId != nil && *r.SnId != "" {
+		updateFields["sn_id"] = *r.SnId
+	}
+	if r.IotCardIp != nil && *r.IotCardIp != "" {
+		updateFields["ip"] = *r.IotCardIp
+	}
+	result := i.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", r.Mrid).Updates(updateFields)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return true, nil
+}
 
 func (i iotLedgerService) UpdateFeederLineInstallationPlan(c *gin.Context, request iot_api.UpdateFeederLineInstallationPlanRequest) (string, error) {
 	if request.FeederLineMrid == "" {
@@ -271,7 +298,7 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 	}
 	var iotEquipmentPropertiesVOList []*iot_api.IotEquipmentPropertiesVO
 	switch controlType {
-	case "YX":
+	case TELEACTION:
 		var yxList []*tscadayx.TScadaYx
 		i.srv.Store().GetGORMDB().Model(&tscadayx.TScadaYx{}).Where("equipment_mrid = ?", id).Find(&yxList)
 		if yxList == nil || len(yxList) == 0 {
@@ -288,7 +315,7 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 			}
 		}
 		break
-	case "YC":
+	case TELEMETRY:
 		var ycList []*tscadayc.TScadaYc
 		i.srv.Store().GetGORMDB().Model(&tscadayc.TScadaYc{}).Where("equipment_mrid = ?", id).Find(&ycList)
 		if ycList == nil || len(ycList) == 0 {
@@ -361,7 +388,7 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 			}
 		}
 		break
-	case "CALC":
+	case "ACCUMULATOR":
 		var calcList []*tcalculation.TCalculation
 		i.srv.Store().GetGORMDB().Model(&tcalculation.TCalculation{}).Where("equipment_mrid = ?", id).Find(&calcList)
 		if calcList == nil || len(calcList) == 0 {
@@ -620,14 +647,14 @@ func (i iotLedgerService) ListTerminalEquipments(c *gin.Context, dto iot_api.Lis
 
 func (i iotLedgerService) GetEdgeRunInfo(c *gin.Context, mrid string) (*iot_api.IotI6183nfo, error) {
 	var controlTermialNum int64
-	QY6183Type := 20003
+	//QY6183Type := 20003
 	var equipmentEntity *tbaseequipment.TBaseEquipment
-	i.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", mrid).Where("equipment_type = ?", QY6183Type).First(&equipmentEntity)
-	if equipmentEntity == nil {
+	i.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", mrid).First(&equipmentEntity)
+	if equipmentEntity == nil || equipmentEntity.Mrid == "" {
 		return nil, errors.WithCode(code.ErrBusinessCode, "设备不存在")
 	}
-	i.srv.Store().GetGORMDB().Table("t_base_equipment").Where("parent_mrid = ?", mrid).Where("equipment_type = ?", QY6183Type).Count(&controlTermialNum)
-	var iotI6183nfo *iot_api.IotI6183nfo
+	i.srv.Store().GetGORMDB().Table("t_base_equipment").Where("parent_node = ?", mrid).Count(&controlTermialNum)
+	iotI6183nfo := &iot_api.IotI6183nfo{}
 	iotI6183nfo.Mrid = equipmentEntity.Mrid
 	iotI6183nfo.Name = equipmentEntity.Name
 	iotI6183nfo.Active = 0
@@ -640,8 +667,12 @@ func (i iotLedgerService) GetEdgeRunInfo(c *gin.Context, mrid string) (*iot_api.
 			iotI6183nfo.Active = 1
 		}
 	}
-	iotI6183nfo.DebugState = *equipmentEntity.DebugState
-	iotI6183nfo.DebugTime = *equipmentEntity.OperationTime
+	if equipmentEntity.DebugState != nil {
+		iotI6183nfo.DebugState = *equipmentEntity.DebugState
+	}
+	if equipmentEntity.OperationTime != nil {
+		iotI6183nfo.DebugTime = *equipmentEntity.OperationTime
+	}
 	iotI6183nfo.ControlTerminalNum = controlTermialNum
 	return iotI6183nfo, nil
 }
@@ -980,7 +1011,25 @@ func (i iotLedgerService) GetEdgeEquipmentConfig(c *gin.Context, mrid string) (i
 	if err := i.xmlUtil.ParseXMLToModel(legderCase, &xmlTypeDto); err != nil {
 		return iotEquipmentConfigVO, errors.Wrap(err, "解析设备台账XML失败")
 	}
-
+	// 默认显示明文二维码信息(防止去台账取有取不到的情况)
+	var applyEncryptQrcode = false
+	// 默认不开启加密通道(防止去台账取有取不到的情况)
+	var enableEncryptChannel = false
+	var object string
+	var keyRules string
+	var getUrl string
+	var gatewayId string
+	var hostIp string
+	var hostPort int
+	var clientId string
+	var username string
+	var password string
+	var iotHostIp string
+	var iotHostPort int
+	var localPort int
+	var iotUsername string
+	var iotPassword string
+	var fileTransferType string
 	// 如果台账模型不为空，则遍历其中的项目并设置相应值
 	if xmlTypeDto.ObjectModelLedger != nil {
 		for _, item := range xmlTypeDto.ObjectModelLedger {
@@ -990,191 +1039,137 @@ func (i iotLedgerService) GetEdgeEquipmentConfig(c *gin.Context, mrid string) (i
 			switch name {
 			case "iotHostPort":
 				if intValue, err := strconv.Atoi(value); err == nil {
-					iotEquipmentConfigVO.IotHostPort = &intValue
+					iotHostPort = intValue
 				}
 			case "hostPort":
 				if intValue, err := strconv.Atoi(value); err == nil {
-					iotEquipmentConfigVO.HostPort = &intValue
+					hostPort = intValue
 				}
 			case "fileTransferType":
-				if intValue, err := strconv.Atoi(value); err == nil {
-					iotEquipmentConfigVO.IotMqttManagementChannelState = &intValue
-				}
+				fileTransferType = value
 			case "localPort":
 				if intValue, err := strconv.Atoi(value); err == nil {
-					iotEquipmentConfigVO.LocalPort = &intValue
+					localPort = intValue
 				}
 			case "applyEncryptQrcode":
 				if value == "1" {
-					applyEncryptQrcode := true
-					iotEquipmentConfigVO.ApplyEncryptQrcode = &applyEncryptQrcode
-				} else {
-					applyEncryptQrcode := false
-					iotEquipmentConfigVO.ApplyEncryptQrcode = &applyEncryptQrcode
+					applyEncryptQrcode = true
+				}
+			case "enableEncryptChannel":
+				if value == "1" {
+					enableEncryptChannel = true
 				}
 			case "keyRule":
-				iotEquipmentConfigVO.KeyRules = value
+				keyRules = value
 			case "object":
-				iotEquipmentConfigVO.Object = value
+				object = value
 			case "getUrl":
-				iotEquipmentConfigVO.GetUrl = value
+				getUrl = value
 			case "gatewayId":
-				iotEquipmentConfigVO.GatewayId = value
+				gatewayId = value
 			case "hostIp":
-				iotEquipmentConfigVO.HostIp = value
+				hostIp = value
 			case "clientId":
-				iotEquipmentConfigVO.ClientId = value
+				clientId = value
 			case "username":
-				iotEquipmentConfigVO.Username = value
+				username = value
 			case "password":
-				iotEquipmentConfigVO.Password = value
+				password = value
 			case "iotHostIp":
-				iotEquipmentConfigVO.IotHostIp = value
+				iotHostIp = value
 			case "iotUsername":
-				iotEquipmentConfigVO.IotUsername = value
+				iotUsername = value
 			case "iotPassword":
-				iotEquipmentConfigVO.IotPassword = value
-			case "plaintext":
-				iotEquipmentConfigVO.Plaintext = value
-			case "ciphertext":
-				iotEquipmentConfigVO.Ciphertext = value
+				iotPassword = value
+			default:
+				break
 			}
 		}
 	}
 	// 如果启用了二维码加密，则生成密文
-	if iotEquipmentConfigVO.ApplyEncryptQrcode != nil && *iotEquipmentConfigVO.ApplyEncryptQrcode {
-		// 准备明文数据
-		hostIp := iotEquipmentConfigVO.HostIp
-		hostPortStr := ""
-		if iotEquipmentConfigVO.HostPort != nil {
-			hostPortStr = strconv.Itoa(*iotEquipmentConfigVO.HostPort)
-		}
-		localPort := 0
-		if iotEquipmentConfigVO.LocalPort != nil {
-			localPort = *iotEquipmentConfigVO.LocalPort
-		}
-		clientId := iotEquipmentConfigVO.ClientId
-		username := iotEquipmentConfigVO.Username
-		password := iotEquipmentConfigVO.Password
-		fileTransferTypeStr := ""
-		if iotEquipmentConfigVO.IotMqttManagementChannelState != nil {
-			fileTransferTypeStr = strconv.Itoa(*iotEquipmentConfigVO.IotMqttManagementChannelState)
-		}
-		gatewayId := iotEquipmentConfigVO.GatewayId
-		object := iotEquipmentConfigVO.Object
-		keyRules := iotEquipmentConfigVO.KeyRules
-		getUrl := iotEquipmentConfigVO.GetUrl
-
-		enc := GenerateQRCode(hostIp, hostPortStr, localPort, clientId, username, password, fileTransferTypeStr, gatewayId, object, keyRules, getUrl)
+	// 准备明文数据
+	originHostPortStr := strconv.Itoa(hostPort)
+	if enableEncryptChannel {
+		hostPort = localPort
+		iotHostPort = localPort
+	}
+	iotMqttManagementChannelState := 0
+	iotEquipmentConfigVO.IotMqttManagementChannelState = &iotMqttManagementChannelState
+	iotEquipmentConfigVO.Object = object
+	iotEquipmentConfigVO.KeyRules = keyRules
+	iotEquipmentConfigVO.GetUrl = getUrl
+	iotEquipmentConfigVO.GatewayId = gatewayId
+	iotEquipmentConfigVO.HostIp = hostIp
+	iotEquipmentConfigVO.HostPort = &hostPort
+	iotEquipmentConfigVO.ClientId = clientId
+	iotEquipmentConfigVO.Username = username
+	iotEquipmentConfigVO.Password = password
+	iotEquipmentConfigVO.IotHostIp = iotHostIp
+	iotEquipmentConfigVO.IotHostPort = &iotHostPort
+	iotEquipmentConfigVO.IotUsername = iotUsername
+	iotEquipmentConfigVO.IotPassword = iotPassword
+	iotEquipmentConfigVO.ApplyEncryptQrcode = &applyEncryptQrcode
+	iotEquipmentConfigVO.LocalPort = &localPort
+	if applyEncryptQrcode {
 		// 拼接明文，用"|"分隔
+		plaintext := strings.Join([]string{hostIp, originHostPortStr, strconv.Itoa(localPort), clientId, username, password, fileTransferType, gatewayId, object, keyRules, getUrl}, "|")
+		ciphertext := encryptQrcodePlaintextBySm4(plaintext)
 
-		// 生成加密后的二维码内容
-		plain, _ := DecryptQrCode(enc)
 		// 设置加密相关字段
 		iotEquipmentConfigVO.Plaintext = "unused"
-		iotEquipmentConfigVO.Ciphertext = plain
+		iotEquipmentConfigVO.Ciphertext = ciphertext
+	} else {
+		// 判断一下这个设备是什么SCU,FTU还是DTU
+		iotMqttManagementChannelStateStr := ""
+		var equipmentSmallType tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+		i.srv.Store().GetGORMDB().WithContext(c).Model(&equipmentSmallType).Where("id = ?", equipmentEntity.EquipmentSmalltype).First(&equipmentSmallType)
+		if equipmentSmallType.AliasName == "SCU" || equipmentSmallType.AliasName == "SCU-2A" {
+			iotMqttManagementChannelStateStr = "MQTT文件传输通道状态:"
+		} else {
+			iotMqttManagementChannelStateStr = "MQTT管理通道状态:"
+		}
+		iotEquipmentConfigVO.IotMqttManagementChannelState = &iotMqttManagementChannelState
+		plaintext := strings.Join([]string{"主站IP:" + iotHostIp, "主站端口:" + originHostPortStr, "USERNAME:" + iotUsername, "PASSWORD:" + iotPassword, iotMqttManagementChannelStateStr + strconv.Itoa(iotMqttManagementChannelState), "OBJECT:" + object, "KEYRULES:" + keyRules, "GetURL:" + getUrl, "GATEWAYID:" + gatewayId, "CLIENTID:" + clientId}, "|")
+		iotEquipmentConfigVO.Plaintext = plaintext
+		iotEquipmentConfigVO.Ciphertext = "unused"
 	}
 	return iotEquipmentConfigVO, nil
 }
-
-// 手动实现 PKCS5 填充
-func pkcs5Padding(data []byte, blockSize int) []byte {
-	padLen := blockSize - len(data)%blockSize
-	padBytes := bytes.Repeat([]byte{byte(padLen)}, padLen)
-	return append(data, padBytes...)
-}
-
-// 手动去除 PKCS5 填充
-func pkcs5UnPadding(data []byte) ([]byte, error) {
-	if len(data) == 0 {
-		return nil, errors.New("empty data")
-	}
-	padLen := int(data[len(data)-1])
-	if padLen <= 0 || padLen > len(data) {
-		return nil, errors.New("invalid pkcs5 padding")
-	}
-	return data[:len(data)-padLen], nil
-}
-
-// 手动实现 SM4-ECB 加密（PKCS5Padding）
-func sm4EcbEncryptManual(key, data []byte) ([]byte, error) {
-	block, err := sm4.NewCipher(key)
+func encryptQrcodePlaintextBySm4(plaintext string) string {
+	key := "XDbbB4YkSq8G472Q"
+	keyBytes := []byte(key)
+	decodeString := []byte(plaintext)
+	userNamePlainText, err := sm4.Sm4Ecb(keyBytes, decodeString, true)
 	if err != nil {
-		return nil, err
+		println(err)
 	}
-	blockSize := block.BlockSize()
-
-	// 1. PKCS5 填充（和 Java PKCS5Padding 一致）
-	paddedData := pkcs5Padding(data, blockSize)
-	out := make([]byte, len(paddedData))
-
-	// 2. ECB 分组加密
-	for i := 0; i < len(paddedData); i += blockSize {
-		block.Encrypt(out[i:i+blockSize], paddedData[i:i+blockSize])
-	}
-	return out, nil
+	base64Str := base64.StdEncoding.EncodeToString(userNamePlainText)
+	return base64Str
 }
 
-// 手动实现 SM4-ECB 解密
-func sm4EcbDecryptManual(key, cipherData []byte) ([]byte, error) {
-	block, err := sm4.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	blockSize := block.BlockSize()
-
-	if len(cipherData)%blockSize != 0 {
-		return nil, errors.New("cipher data not aligned with block size")
-	}
-
-	out := make([]byte, len(cipherData))
-	// ECB 分组解密
-	for i := 0; i < len(cipherData); i += blockSize {
-		block.Decrypt(out[i:i+blockSize], cipherData[i:i+blockSize])
-	}
-
-	// 去除 PKCS5 填充
-	return pkcs5UnPadding(out)
-}
-
-// 业务入口
-func GenerateQRCode(
-	hostIp, originHostPortStr string,
-	localPort int,
-	clientId, username, password,
-	fileTransferType, gatewayId, object, keyRules, getUrl string,
-) string {
-	parts := []string{
-		hostIp, originHostPortStr, fmt.Sprintf("%d", localPort),
-		clientId, username, password, fileTransferType,
-		gatewayId, object, keyRules, getUrl,
-	}
-	plaintext := strings.Join(parts, "|")
-	keyBytes := []byte(sm4Key)
-	plainBytes := []byte(plaintext)
-
-	encBytes, err := sm4EcbEncryptManual(keyBytes, plainBytes)
-	if err != nil {
-		return ""
-	}
-	return base64.StdEncoding.EncodeToString(encBytes)
-}
-func DecryptQrCode(cipherBase64 string) (string, error) {
-	cipherBytes, err := base64.StdEncoding.DecodeString(cipherBase64)
+// 解密函数
+func decrypt(cipherText, secret string) (string, error) {
+	key := []byte(secret)
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
 	}
-	keyBytes := []byte(sm4Key)
-	plainBytes, err := sm4EcbDecryptManual(keyBytes, cipherBytes)
+	cipherBytes, err := hex.DecodeString(cipherText)
 	if err != nil {
 		return "", err
 	}
-	return string(plainBytes), nil
+	if len(cipherBytes) < aes.BlockSize {
+		return "", errors.New("cipher text is too short")
+	}
+	iv := cipherBytes[:aes.BlockSize]
+	cipherBytes = cipherBytes[aes.BlockSize:]
+	cfb := cipher.NewCFBDecrypter(block, iv)
+	cfb.XORKeyStream(cipherBytes, cipherBytes)
+	return string(cipherBytes), nil
 }
-
 func (i iotLedgerService) PutEquipmentIntoOperation(c *gin.Context, mrid string) (bool, error) {
 	updateTime := time.Now().UnixMilli()
-	i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment").Where("mrid = ?", mrid).Update("debug_state", DEBUGGED).Update("operation_time", updateTime).Update("update_at", updateTime)
+	i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment").Where("mrid = ?", mrid).Update("debug_state", DEBUGGED).Update("operation_time", updateTime).Update("updated_at", updateTime)
 	return true, nil
 }
 
@@ -1417,7 +1412,11 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 	}
 
 	if dto.DebugState != "" {
-		query = query.Where("equipment.debug_state = ?", dto.DebugState)
+		if dto.DebugState == DEBUGGING {
+			query = query.Where("equipment.debug_state = ? or equipment.debug_state = '' or equipment.debug_state is null", dto.DebugState)
+		} else {
+			query = query.Where("equipment.debug_state = ?", dto.DebugState)
+		}
 	}
 
 	if dto.SnId != "" {
@@ -1446,7 +1445,7 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 
 	for i := range iotEquipmentInfos {
 		// 检查设备在线状态
-		deviceKey := "iot_api:device:active:" + iotEquipmentInfos[i].Mrid
+		deviceKey := iot_device + iotEquipmentInfos[i].Mrid
 		if val, exists := valueMap[deviceKey]; exists {
 			if val == "1" {
 				// 在线
@@ -1465,7 +1464,7 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 		}
 
 		// 设置最后活跃时间
-		timeKey := "iot_api:device:last_active_time:" + iotEquipmentInfos[i].Mrid
+		timeKey := iot_device_time + iotEquipmentInfos[i].Mrid
 		if timeMap, exists := timeValueMap[timeKey]; exists {
 			if lastActiveTime, hasTime := timeMap["lastActivityTime"]; hasTime {
 				iotEquipmentInfos[i].LastActiveTime = lastActiveTime

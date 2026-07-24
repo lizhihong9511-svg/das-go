@@ -15,7 +15,6 @@ type FaultRepository struct {
 	OperationRepository             OperationRepository
 	FaultRecoveryRecordRepository   FaultRecoveryRecordRepository
 	FaultSimulationRecordRepository FaultSimulationRecordRepository
-	BaseEquipmentRepository         BaseEquipmentRepository
 	FaultConfigRepository           FaultConfigRepository
 	LoadStatisticsStatusRepository  LoadStatisticsStatusRepository
 	LoadStatisticsRepository        LoadStatisticsRepository
@@ -59,11 +58,6 @@ type FaultSimulationRecordRepository interface {
 	GetByFaultId(ctx context.Context, faultId string) (*api.FaultSimulationRecord, error)
 	// Update 更新故障模拟记录
 	Update(ctx context.Context, record *api.FaultSimulationRecord) error
-}
-
-// BaseEquipmentRepository 基础设备查询
-type BaseEquipmentRepository interface {
-	GetById(ctx context.Context, mrid string) (*api.BaseEquipment, error)
 }
 
 // FaultConfigRepository 故障线路配置表

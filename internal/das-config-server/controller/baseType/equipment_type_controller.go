@@ -172,7 +172,7 @@ func (ctrl equipmentTypeController) QueryModelByid(context *gin.Context) {
 func (ctrl equipmentTypeController) IsUsedOfSmallType(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), nil)
+		response.WriteYfkResponse(context, nil, nil)
 		return
 	}
 	res, err := ctrl.equipmentTypeService.IsUsedOfSmallType(context, mrid)

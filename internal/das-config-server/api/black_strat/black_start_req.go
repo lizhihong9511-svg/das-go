@@ -1,9 +1,15 @@
 package black_strat
 
+type InitialDataVO struct {
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
+	EquipmentName string `json:"equipmentName" form:"equipmentName"`
+	OutTime       int    `json:"outTime" form:"outTime"`
+}
 type BigPowerAndPv struct {
-	FeederMrid string        `json:"feederMrid" form:"feederMrid"` // 馈线Mrid
-	BigPower   []*BigPowerVO `json:"bigPower" form:"bigPower"`     // 大功率用户
-	Pv         []*PvVO       `json:"pv" form:"pv"`                 // 光伏用户
+	FeederMrid    string        `json:"feederMrid" form:"feederMrid"`       // 馈线Mrid
+	MicrogridMrid string        `json:"microgridMrid" form:"microgridMrid"` // 微电网Mrid
+	BigPower      []*BigPowerVO `json:"bigPower" form:"bigPower"`           // 大功率用户
+	Pv            []*PvVO       `json:"pv" form:"pv"`                       // 光伏用户
 }
 
 type BigPowerVO struct {
@@ -11,12 +17,16 @@ type BigPowerVO struct {
 	RadioAreaName   string                  `json:"radioAreaName" form:"radioAreaName"`     // 台区名称
 	ElectricityUser []*BigElectricityUserVO `json:"electricityUser" form:"electricityUser"` // 用电用户
 	OperateTime     string                  `json:"operateTime" form:"operateTime"`         // 操作时间
+	Success         bool                    `json:"success" form:"success"`                 // 操作是否成功
+	Status          string                  `json:"status" form:"status"`                   // 状态
 	TotalPower      float64                 `json:"totalPower" form:"totalPower"`           // 总功率
 }
 type PvVO struct {
 	RadioAreaMrid   string                  `json:"radioAreaMrid" form:"radioAreaMrid"`     // 台区Mrid
 	RadioAreaName   string                  `json:"radioAreaName" form:"radioAreaName"`     // 台区名称
 	ElectricityUser []*BigElectricityUserVO `json:"electricityUser" form:"electricityUser"` // 用电用户
+	Success         bool                    `json:"success" form:"success"`                 // 操作是否成功
+	Status          string                  `json:"status" default:"pending" form:"status"` // 状态
 	OperateTime     string                  `json:"operateTime" form:"operateTime"`         // 操作时间
 	TotalPower      float64                 `json:"totalPower" form:"totalPower"`           // 总功率
 }
@@ -33,7 +43,9 @@ type OffGridMQReq struct {
 	Code          string  `json:"code" form:"code"`
 	MainStep      string  `json:"mainStep" form:"mainStep"`
 	Step          string  `json:"step" form:"step"`
+	NextStep      string  `json:"nextStep" form:"nextStep"`
 	Success       bool    `json:"success" form:"success"`
+	MicrogridMrid string  `json:"microgridMrid" form:"microgridMrid"`
 	EquipmentMrid string  `json:"equipmentMrid" form:"equipmentMrid"`
 	EquipmentName string  `json:"equipmentName" form:"equipmentName"`
 	RadioAreaMrid string  `json:"radioAreaMrid" form:"radioAreaMrid"`
@@ -44,11 +56,23 @@ type OffGridMQReq struct {
 	TimeUnix      int64   `json:"timeUnix" form:"timeUnix"`
 }
 
+type CngwReq struct {
+	Code          string `json:"code" form:"code"`
+	MicrogridMrid string `json:"microgridMrid" form:"microgridMrid"`
+	Step          string `json:"step" form:"step"`
+	ResultI       int    `json:"resultI" form:"resultI"`
+	TimeStr       string `json:"timeStr" form:"timeStr"`
+	TimeUnix      int64  `json:"timeUnix" form:"timeUnix"`
+	Success       bool   `json:"success" form:"success"`
+}
+
 type OnGridMQReq struct {
 	Code          string  `json:"code" form:"code"`
 	MainStep      string  `json:"mainStep" form:"mainStep"`
 	Step          string  `json:"step" form:"step"`
+	NextStep      string  `json:"nextStep" form:"nextStep"`
 	Success       bool    `json:"success" form:"success"`
+	MicrogridMrid string  `json:"microgridMrid" form:"microgridMrid"`
 	EquipmentMrid string  `json:"equipmentMrid" form:"equipmentMrid"`
 	EquipmentName string  `json:"equipmentName" form:"equipmentName"`
 	RadioAreaMrid string  `json:"radioAreaMrid" form:"radioAreaMrid"`
@@ -61,8 +85,9 @@ type OnGridMQReq struct {
 }
 
 type BlackHistoryDTO struct {
-	FeederMrid string `json:"feederMrid" form:"feederMrid"`
-	TaskType   string `json:"taskType" form:"taskType"`
-	BeginTime  string `json:"beginTime" form:"beginTime"`
-	EndTime    string `json:"endTime" form:"endTime"`
+	FeederMrid    string `json:"feederMrid" form:"feederMrid"`
+	MicrogridMrid string `json:"microgridMrid" form:"microgridMrid"`
+	TaskType      string `json:"taskType" form:"taskType"`
+	BeginTime     string `json:"beginTime" form:"beginTime"`
+	EndTime       string `json:"endTime" form:"endTime"`
 }

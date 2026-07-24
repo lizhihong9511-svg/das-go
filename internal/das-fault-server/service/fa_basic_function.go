@@ -20,6 +20,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -82,11 +83,14 @@ type FaBasicFunction struct {
 	operationService OperationService
 	redisClientDB1   *goredis.Client
 	ykfHttpClient    httpclient.YfkHttpClient
+	topoService      httpclient.TopoAnalysisService
 }
 
 // NewFaBasicFunction 创建故障基础功能工具类实例
 func NewFaBasicFunction(operationService OperationService,
 	ykfHttpClient httpclient.YfkHttpClient,
+	topoService httpclient.TopoAnalysisService,
+
 ) *FaBasicFunction {
 	redisClientDB1, err := utils.RedisDB("DB1")
 	if err != nil {
@@ -98,6 +102,7 @@ func NewFaBasicFunction(operationService OperationService,
 		operationService: operationService,
 		redisClientDB1:   redisClientDB1,
 		ykfHttpClient:    ykfHttpClient,
+		topoService:      topoService,
 	}
 }
 
@@ -231,15 +236,14 @@ func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, e
 	}
 
 	// 获取设备信息，判断是否需要查询父设备遥信
-	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
-	if err != nil {
-		return result, nil
+	queryId := equipmentId
+	if equipmentId != fcbId {
+		device, _ := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
+		if device != nil && device.ParentMrid != "" {
+			queryId = device.ParentMrid
+		}
 	}
 
-	queryId := equipmentId
-	if equipmentId != fcbId && device != nil && device.ParentMrid != "" {
-		queryId = device.ParentMrid
-	}
 	var yxPageQueryDTO = dataqueryapi.YxPageQueryDTO{
 		Page:           1,
 		Rows:           100,
@@ -277,18 +281,15 @@ func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error
 		return "", nil
 	}
 	redisClient := f.redisClientDB1
-
 	ctx := context.Background()
 
-	// 获取设备信息，判断是否需要查询父设备遥信
-	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
-	if err != nil {
-		return "", nil
-	}
-
 	queryId := equipmentId
-	if equipmentId != fcbId && device != nil && device.ParentMrid != "" {
-		queryId = device.ParentMrid
+	// 获取设备信息，判断是否需要查询父设备遥信
+	if equipmentId != fcbId {
+		device, _ := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
+		if device != nil && device.ParentMrid != "" {
+			queryId = device.ParentMrid
+		}
 	}
 
 	yxList, err := queryYxDataListById(ctx, redisClient, queryId)
@@ -349,19 +350,23 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 
 	ctx := context.Background()
 
-	// 获取设备信息
-	device, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
-	if err != nil {
-		log.Warnf("SetFaultdevProRecord: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
-		return nil
-	}
-	if device == nil {
-		return nil
-	}
-
 	queryId := equipmentId
-	if equipmentId != fcbId && device.ParentMrid != "" {
-		queryId = device.ParentMrid
+
+	var device *equipment.EquipmentPageVO
+	deviceName := ""
+	if equipmentId != fcbId {
+		device, _ = f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
+		if device != nil && device.ParentMrid != "" {
+			queryId = device.ParentMrid
+			deviceName = device.Name
+		}
+		if device == nil {
+			singleNode, _ := f.topoService.QuerySingleNode(equipmentId)
+			if singleNode == nil {
+				return errors.WithCode(code.ErrBusinessCode, "设备不存在")
+			}
+			deviceName = singleNode.Name
+		}
 	}
 
 	// 查询遥信变化数据列表
@@ -379,7 +384,7 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 			dateTime := time.UnixMilli(item.LastTime).Format("2006/01/02 15:04:05.000")
 			parseTime, _ := time.Parse("2006/01/02 15:04:05.000", dateTime)
 			if f.operationService != nil {
-				err := f.operationService.WriteOneOnOffRecord(ctx, faultId, equipmentId, device.Name, 1, parseTime, enums.OperateContentFaultPro, enums.ProcessTypeFaultOverview)
+				err := f.operationService.WriteOneOnOffRecord(ctx, faultId, equipmentId, deviceName, 1, parseTime, enums.OperateContentFaultPro, enums.ProcessTypeFaultOverview)
 				if err != nil {
 					log.Warnf("SetFaultdevProRecord: 写入操作票失败, faultId=%s, equipmentId=%s, err=%v", faultId, equipmentId, err)
 				}

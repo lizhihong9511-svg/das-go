@@ -35,8 +35,8 @@ type faultSectionJudgeService struct {
 	redisClientDB1    *goredis.Client
 	faBasicFunction   *FaBasicFunction
 	topoService       httpclient.TopoAnalysisService
+	yfkHttpClient     httpclient.YfkHttpClient
 	faultRecoveryRepo store.FaultRecoveryRecordRepository
-	baseEquipmentRepo store.BaseEquipmentRepository
 	faultProcess      FaultProcessService
 	mqttClient        mqtt.Client
 }
@@ -57,8 +57,8 @@ type FaultSectionContext struct {
 func newFaultSectionJudgeService(
 	faBasicFunction *FaBasicFunction,
 	topoService httpclient.TopoAnalysisService,
+	yfkHttpClient httpclient.YfkHttpClient,
 	faultRecoveryRepo store.FaultRecoveryRecordRepository,
-	baseEquipmentRepo store.BaseEquipmentRepository,
 	faultProcess FaultProcessService,
 	mqttClient mqtt.Client,
 ) *faultSectionJudgeService {
@@ -69,8 +69,8 @@ func newFaultSectionJudgeService(
 		redisClientDB1:    redisClientDB1,
 		faBasicFunction:   faBasicFunction,
 		topoService:       topoService,
+		yfkHttpClient:     yfkHttpClient,
 		faultRecoveryRepo: faultRecoveryRepo,
-		baseEquipmentRepo: baseEquipmentRepo,
 		faultProcess:      faultProcess,
 		mqttClient:        mqttClient,
 	}
@@ -340,22 +340,22 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 		}
 
 		// 把故障区域连接的馈线段着黄色
-		if onOff {
-			for _, FaAreaEnddevCon := range topoList {
-				devType := FaAreaEnddevCon.Type
-				topoListAll = append(topoListAll, FaAreaEnddevCon)
-				_ = s.redisClientDB1.HSet(ctx, FA_AREA_ALLLSONLINE, FaAreaEnddevCon.ID, FaAreaEnddevCon.Name).Err()
 
-				nconpsu++
-				if strTmpCon.Len() > 0 {
-					strTmpCon.WriteString(":")
-				}
-				strTmpCon.WriteString(FaAreaEnddevCon.ID)
-				if devType == EQUIPMENT_BK || devType == EQUIPMENT_SW {
-					faultAreaSwitches = append(faultAreaSwitches, FaAreaEnddevCon)
-				}
+		for _, FaAreaEnddevCon := range topoList {
+			devType := FaAreaEnddevCon.Type
+			topoListAll = append(topoListAll, FaAreaEnddevCon)
+			_ = s.redisClientDB1.HSet(ctx, FA_AREA_ALLLSONLINE, FaAreaEnddevCon.ID, FaAreaEnddevCon.Name).Err()
+
+			nconpsu++
+			if strTmpCon.Len() > 0 {
+				strTmpCon.WriteString(":")
+			}
+			strTmpCon.WriteString(FaAreaEnddevCon.ID)
+			if devType == EQUIPMENT_BK || devType == EQUIPMENT_SW {
+				faultAreaSwitches = append(faultAreaSwitches, FaAreaEnddevCon)
 			}
 		}
+
 		log.Infof("curFaultAreaJudge:step03 strtmpCon=%s", strTmpCon.String())
 
 		// 根据围成的设备key生成故障区间
@@ -501,7 +501,6 @@ func (s *faultSectionJudgeService) conAfterBrachFaultSingle(NowDevId string, Ini
 		return false
 	}
 	strDevType := Nowdto.Type
-	log.Infof("getFaultEndEquipment faOnEqpProSingleMap = %s strCurDevId = %s", NowDevId, NowDevId)
 
 	if strDevType == EQUIPMENT_BK || strDevType == EQUIPMENT_SW {
 		promrid, _ := s.faBasicFunction.GetFaPromrid(NowDevId, sectionCtx.strfcbid)
@@ -624,9 +623,9 @@ func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string,
 			return false
 		}
 	}
-
-	baseFaEquipment, _ := s.baseEquipmentRepo.GetById(context.Background(), strEndDevId)
-	baseFaEquipment2, _ := s.baseEquipmentRepo.GetById(context.Background(), ParentId)
+	yfkHttpClient := s.yfkHttpClient
+	baseFaEquipment, _ := yfkHttpClient.EquipmentService().ListVo(strEndDevId)
+	baseFaEquipment2, _ := yfkHttpClient.EquipmentService().ListVo(ParentId)
 
 	// 判断故障设备退投运状态
 	if baseFaEquipment == nil {

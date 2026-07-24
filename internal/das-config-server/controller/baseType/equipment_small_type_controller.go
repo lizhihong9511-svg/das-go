@@ -268,7 +268,7 @@ func (ctrl equipmentSmallTypeController) Page(context *gin.Context) {
 func (ctrl equipmentSmallTypeController) IsUsedOfSmallType(context *gin.Context) {
 	mrid := context.Query("mrid")
 	if mrid == "" {
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "参数错误"), false)
+		response.WriteYfkResponse(context, nil, false)
 		return
 	}
 	res, err := ctrl.equipmentSmallTypeService.IsUsedOfSmallType(context, mrid)

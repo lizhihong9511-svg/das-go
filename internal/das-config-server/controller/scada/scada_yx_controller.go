@@ -31,7 +31,7 @@ func InstallScadaYxRouter(router *gin.Engine) {
 	g.PATCH("batchUpdateDeploy", scadaYxCtrl.BatchUpdateDeploy)
 	g.PATCH("updatePrefix", scadaYxCtrl.UpdatePrefix)
 	g.POST("batchReplacePrefixAndName", scadaYxCtrl.BatchReplacePrefixAndName)
-	g.POST("batchUpdate", scadaYxCtrl.BatchUpdate)
+	g.PATCH("batchUpdate", scadaYxCtrl.BatchUpdate)
 	g.POST("delete", scadaYxCtrl.Delete)
 	g.POST("batchDelete", scadaYxCtrl.BatchDelete)
 	g.GET("page", scadaYxCtrl.Page)
@@ -118,7 +118,17 @@ func (c scadaYxController) BatchReplacePrefixAndName(context *gin.Context) {
 }
 
 func (c scadaYxController) BatchUpdate(context *gin.Context) {
-	//todo 暂时无用
+	var batchUpdateYcAttr scada_api.BatchUpdateYcAttr
+	if err := context.ShouldBindBodyWithJSON(&batchUpdateYcAttr); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := c.scadaYxService.BatchUpdate(context, batchUpdateYcAttr)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, err, res)
 }
 
 // Delete godoc

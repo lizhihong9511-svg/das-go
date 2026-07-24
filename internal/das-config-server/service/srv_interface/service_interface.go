@@ -332,6 +332,7 @@ type IotLedgerService interface {
 	ListFeederInstallPlansPage(c *gin.Context, dto iot_api.FeederInstallPlanDTO) (*iot_api.FeederInstallPlanPageVO, error)
 	SyncPlansByFeederTable(c *gin.Context) (string, error)
 	UpdateFeederLineInstallationPlan(c *gin.Context, request iot_api.UpdateFeederLineInstallationPlanRequest) (string, error)
+	RenameSecondaryDeviceUnitInterval(c *gin.Context, r iot_api.RenameDTUUnitIntervalNameReqDto) (bool, error)
 }
 
 type MicrogridConfigService interface {
@@ -687,6 +688,7 @@ type ScadaYxService interface {
 	SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx)
 	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
 	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
+	BatchUpdate(c *gin.Context, attr scada_api.BatchUpdateYcAttr) (bool, error)
 }
 
 type ScadaYxAlarmService interface {
@@ -1074,6 +1076,7 @@ type BlackStartService interface {
 	OfflineProcess(c *gin.Context, switchList []string)
 	OnlineProcess(c *gin.Context, switchList string)
 	QueryHistory(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
+	QueryInitial(c *gin.Context, mrid string) (*black_strat.InitialDataVO, error)
 }
 
 // ConfigVersionDb0Service 配置版本DB0服务接口

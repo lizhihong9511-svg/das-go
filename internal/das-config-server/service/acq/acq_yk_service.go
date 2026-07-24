@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -69,6 +70,9 @@ func (s acqYkService) Add(context *gin.Context, yk tacqyk.TacqYk) (bool, error) 
 func (s acqYkService) UpdateAcqYk(context *gin.Context, point acq.AcqPoint) (bool, error) {
 	acqYk := &tacqyk.TacqYk{}
 	acqHave, _ := s.repo.GetOneById(context, point.Mrid)
+	if acqHave == nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "点不存在")
+	}
 	acqYk.Mrid = point.Mrid
 	acqYk.Name = point.Name
 	acqYk.Description = point.Description
@@ -116,7 +120,14 @@ func (s acqYkService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 	// 5. 拆分 新增 / 更新
 	var toInsert []*tacqyk.TacqYk
 	var toUpdate []*tacqyk.TacqYk
-
+	// 提取所有传入的PointNo并标记为占用
+	for _, ap := range point.AcqPointList {
+		if ap.PointNo > 0 {
+			if ap.PointNo >= nextPointNo {
+				nextPointNo = ap.PointNo + 1
+			}
+		}
+	}
 	for _, ap := range point.AcqPointList {
 		if ap.Mrid == "" {
 			continue

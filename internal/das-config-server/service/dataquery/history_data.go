@@ -78,7 +78,7 @@ func (h *historyService) GetYxStatisticData(c *gin.Context, ids string, cycle st
 	query := h.dasConfigSrv.Store().GetGORMDB().WithContext(c).Table("t_statistics_digital_day")
 
 	// 添加时间范围条件
-	query = query.Where("`date` BETWEEN ? AND ?", startOfDayTimestamp, endOfDayTimestamp)
+	query = query.Where("\"date\" BETWEEN ? AND ?", startOfDayTimestamp, endOfDayTimestamp)
 
 	// 添加MRID列表条件
 	if len(idsArray) > 0 {
@@ -194,11 +194,11 @@ func (h *historyService) getHistoryRecordDataList(ctx context.Context, tableName
 
 	query := h.db.WithContext(ctx).
 		Table(tableName).
-		Select("\"NO\"", "value", "report_time")
+		Select("\"no\" ", "value", "report_time")
 
 	// NO IN 条件
 	if len(mridList) > 0 {
-		query = query.Where("\"NO\" IN ?", mridList)
+		query = query.Where("\"no\" IN ?", mridList)
 	}
 
 	// 时间范围条件
@@ -264,7 +264,7 @@ func (h *historyService) GetHistoryDataByCondition(ctx context.Context, table st
 
 	// NO IN 条件
 	if len(mridList) > 0 {
-		query = query.Where("`NO` IN ?", mridList)
+		query = query.Where("\"no\" IN (?)", mridList)
 	}
 
 	// 时间范围条件
@@ -346,7 +346,7 @@ func (h *historyService) getNoByTime(ctx context.Context, rightTableName string,
 	var noList []string
 	query := h.db.WithContext(ctx).
 		Table(rightTableName).
-		Select("\"NO\"")
+		Select("\"no\"")
 
 	// 时间范围条件
 	if startTime > 0 && endTime > 0 {
@@ -359,10 +359,10 @@ func (h *historyService) getNoByTime(ctx context.Context, rightTableName string,
 	}
 
 	// 分组去重
-	query = query.Group("\"NO\"")
+	query = query.Group("\"no\" ")
 
 	// 执行查询
-	err := query.Pluck("\"NO\"", &noList).Error
+	err := query.Pluck("\"no\"", &noList).Error
 	if err != nil {
 		return nil, err
 	}

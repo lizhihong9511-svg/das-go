@@ -61,10 +61,9 @@ func (r *sysTableRepository) Release(c *gin.Context) (bool, error) {
 func (r *sysTableRepository) AssignRelease(c *gin.Context, names []string) (bool, error) {
 	var timestamp int64
 	timestamp = time.Now().UnixMilli()
-	result := r.db.WithContext(c).Model(&tsystable.TSysTable{}).Where("name in ?", names).Updates(map[string]interface{}{
-		"publish_flag": 1,
-		"publish_time": timestamp,
-	})
+	result := r.db.WithContext(c).Model(&tsystable.TSysTable{}).Where("name in (?)", names).
+		UpdateColumn("publish_flag", 1).UpdateColumn("publish_time", timestamp).
+		UpdateColumn("version", gorm.Expr("version + 1"))
 	if result.Error != nil {
 		return false, result.Error
 	}

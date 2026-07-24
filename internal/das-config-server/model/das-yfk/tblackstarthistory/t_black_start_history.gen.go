@@ -49,6 +49,8 @@ type TBlackStartHistory struct {
 	SmallStepSix string `gorm:"column:small_step_six;comment:小步骤6" json:"smallStepSix" valid:"smallStepSix"`
 	// 切除详情
 	CutOffInfo string `gorm:"column:cut_off_info;comment:切除详情" json:"cutOffInfo" valid:"cutOffInfo"`
+	// 构网详情
+	GwInfo string `gorm:"column:gw_info;comment:构网详情" json:"gwInfo" valid:"gwInfo"`
 	// 恢复详情
 	RestoreInfo string `gorm:"column:restore_info;comment:恢复详情" json:"restoreInfo" valid:"restoreInfo"`
 	// 记录时间Str
@@ -57,6 +59,8 @@ type TBlackStartHistory struct {
 	RecordTimeUnix int64 `gorm:"column:record_time_unix;comment:记录时间Unix" json:"recordTimeUnix" valid:"recordTimeUnix"`
 	// 馈线mrid
 	FeederMrid string `gorm:"column:feeder_mrid;comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
+	// 微网mrid
+	MicrogridMrid string `gorm:"column:microgrid_mrid;comment:微网" json:"microgridMrid" valid:"microgridMrid"`
 }
 
 // TableName TBlackStartHistory's table name
