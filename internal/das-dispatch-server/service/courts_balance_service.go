@@ -25,6 +25,15 @@ type CourtsBalanceService interface {
 
 	// CalcCourtsBalance 台区主动平衡计算（定时任务调用）
 	CalcCourtsBalance() error
+
+	// CalcVoltageBalance 计算电压平衡（用于模拟主动平衡）
+	CalcVoltageBalance(ctx context.Context, item api.BalanceConfig, controlAreas []api.ControlAreaDto, allotType enums.AllotTypeEnum, areaType enums.AreaTypeEnum, testVoltage float32) (*api.BalanceDto, error)
+
+	// CalcCurrentBalance 计算电流平衡（用于模拟主动平衡）
+	CalcCurrentBalance(ctx context.Context, item api.BalanceConfig, controlAreas []api.ControlAreaDto, allotType enums.AllotTypeEnum, areaType enums.AreaTypeEnum, testCurrent float32) (*api.BalanceDto, error)
+
+	// AdjustPowerForBalance 调节功率（用于模拟主动平衡）
+	AdjustPowerForBalance(ctx context.Context, balanceDto *api.BalanceDto) error
 }
 
 const (
@@ -868,4 +877,21 @@ func (s *courtsBalanceService) listRunConfigCourtsIds(ctx context.Context) ([]st
 	}
 
 	return courtsIds, nil
+}
+
+// CalcVoltageBalance 计算电压平衡（用于模拟主动平衡）
+func (s *courtsBalanceService) CalcVoltageBalance(ctx context.Context, item api.BalanceConfig, controlAreas []api.ControlAreaDto, allotType enums.AllotTypeEnum, areaType enums.AreaTypeEnum, testVoltage float32) (*api.BalanceDto, error) {
+	// 调用内部的 getVolLineBalance 方法
+	return s.getVolLineBalance(ctx, "", "", item, controlAreas, allotType, areaType, &testVoltage), nil
+}
+
+// CalcCurrentBalance 计算电流平衡（用于模拟主动平衡）
+func (s *courtsBalanceService) CalcCurrentBalance(ctx context.Context, item api.BalanceConfig, controlAreas []api.ControlAreaDto, allotType enums.AllotTypeEnum, areaType enums.AreaTypeEnum, testCurrent float32) (*api.BalanceDto, error) {
+	// 调用内部的 getVolLineBalance 方法
+	return s.getVolLineBalance(ctx, "", "", item, controlAreas, allotType, areaType, &testCurrent), nil
+}
+
+// AdjustPowerForBalance 调节功率（用于模拟主动平衡）
+func (s *courtsBalanceService) AdjustPowerForBalance(ctx context.Context, balanceDto *api.BalanceDto) error {
+	return s.activeBalanceService.AdjustPower(ctx, balanceDto)
 }

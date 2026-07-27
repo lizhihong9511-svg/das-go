@@ -84,7 +84,7 @@ func (f *RspInfoFactory) createPWCallRspInfo(taskInfo *model.YKTaskInfo, result 
 	rspInfo := &model.PWCallRspInfo{
 		RspInfo: model.RspInfo{Code: code},
 	}
-	callRspData := model.PWCallRspData{Paras: make(map[string]string)}
+	callRspData := model.PWCallRspData{Paras: make(map[string]any)}
 	if taskInfo.PwBaseData != nil {
 		switch pwData := taskInfo.PwBaseData.(type) {
 		case model.PWCallReqData:
@@ -127,7 +127,7 @@ func (f *RspInfoFactory) createPWParamRspInfo(taskInfo *model.YKTaskInfo, result
 	rspInfo := &model.PWParamRspInfo{
 		RspInfo: model.RspInfo{Code: code},
 	}
-	paramRspData := model.PWParamRspData{Paras: make(map[string]string), Area: "0"}
+	paramRspData := model.PWParamRspData{Paras: make(map[string]any), Area: "0"}
 	if taskInfo.PwBaseData != nil {
 		switch pwData := taskInfo.PwBaseData.(type) {
 		case model.PWParamReqData:

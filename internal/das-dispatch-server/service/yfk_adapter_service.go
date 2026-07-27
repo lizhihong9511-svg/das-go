@@ -47,7 +47,7 @@ type IYfkAdapterService interface {
 	// GetRadioAreaByType 按类型查询台区
 	GetRadioAreaByType(ctx context.Context, dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error)
 	// GetListByTypes 按类型查询设备列表
-	GetListByTypes(ctx context.Context, tokenId, lineId string, types []string) ([]*api.Equipment, error)
+	GetListByTypes(ctx context.Context, tokenId, lineId string, areaId string, types []string) ([]*api.Equipment, error)
 	// QueryEquipmentRatedCurrent 查询设备额定电流
 	QueryEquipmentRatedCurrent(ctx context.Context, tokenId string, ids []string) ([]*api.EquipmentRatedCurrent, error)
 	// GetPowerByNetId 获取微电网功率数据
@@ -461,10 +461,11 @@ func (s *yfkAdapterService) GetRadioAreaByType(ctx context.Context, dto *api.Rad
 }
 
 // GetListByTypes 按类型查询设备列表
-func (s *yfkAdapterService) GetListByTypes(ctx context.Context, tokenId, lineId string, types []string) ([]*api.Equipment, error) {
+func (s *yfkAdapterService) GetListByTypes(ctx context.Context, tokenId, lineId string, areaId string, types []string) ([]*api.Equipment, error) {
 	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
-		FeederMrid: lineId,
-		Types:      types,
+		FeederMrid:    lineId,
+		RadioAreaMrid: areaId,
+		Types:         types,
 	})
 	if err != nil {
 		return nil, err

@@ -309,7 +309,7 @@ func (s *lineBalanceService) queryBaseEquipmentData(ctx context.Context, lineId 
 	}
 
 	types := []string{"10001", "10007"}
-	equipmentList, err := s.iYfkAdapterService.GetListByTypes(ctx, s.tokenId, lineId, types)
+	equipmentList, err := s.iYfkAdapterService.GetListByTypes(ctx, s.tokenId, lineId, "", types)
 	if err != nil {
 		log.Printf("查询基础设备数据失败: %v", err)
 		return context

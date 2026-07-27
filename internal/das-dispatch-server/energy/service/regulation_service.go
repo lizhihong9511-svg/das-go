@@ -36,7 +36,7 @@ type YfkAdapter interface {
 	GetVoltageOverTime(ctx context.Context, tokenId, deviceId string) (*float32, error)
 	GetOverLoadValue(ctx context.Context, tokenId, deviceId string) (*float32, error)
 	GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error)
-	GetListByTypes(ctx context.Context, tokenId, lineId string, types []string) ([]*api.Equipment, error)
+	GetListByTypes(ctx context.Context, tokenId, lineId string, areaId string, types []string) ([]*api.Equipment, error)
 	SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error
 }
 
@@ -548,7 +548,7 @@ func (s *regulationService) sendControlCommands(ctx context.Context, areaId, are
 	}
 
 	// 查询可视化APP
-	equipmentList, err := s.yfkAdapter.GetListByTypes(ctx, "", areaId, []string{strconv.Itoa(dispatchEnums.SCU_APP.Label)})
+	equipmentList, err := s.yfkAdapter.GetListByTypes(ctx, "", "", areaId, []string{strconv.Itoa(dispatchEnums.SCU_APP.Label)})
 	if err != nil || len(equipmentList) == 0 {
 		log.Printf("微电网 %s 无可视化APP", areaId)
 		return

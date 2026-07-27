@@ -1,5 +1,40 @@
 package model
 
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+)
+
+// StringMap 是一个兼容数字、布尔等类型的 map[string]string
+// JSON 反序列化时会自动将非字符串值转为字符串
+type StringMap map[string]string
+
+// UnmarshalJSON 实现 json.Unmarshaler 接口
+func (m *StringMap) UnmarshalJSON(data []byte) error {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+
+	*m = make(StringMap, len(raw))
+	for k, v := range raw {
+		switch val := v.(type) {
+		case string:
+			(*m)[k] = val
+		case float64:
+			(*m)[k] = strconv.FormatFloat(val, 'f', -1, 64)
+		case bool:
+			(*m)[k] = strconv.FormatBool(val)
+		case nil:
+			(*m)[k] = ""
+		default:
+			(*m)[k] = fmt.Sprintf("%v", v)
+		}
+	}
+	return nil
+}
+
 // ReqInfo 请求信息基类
 type ReqInfo struct {
 	Code     string `json:"code"`
@@ -574,8 +609,8 @@ func (r OperateResult) Desc() string {
 
 // PWBaseData 配网基础数据
 type PWBaseData struct {
-	DeviceId string            `json:"deviceId"`
-	Paras    map[string]string `json:"paras"`
+	DeviceId string         `json:"deviceId"`
+	Paras    map[string]any `json:"paras"`
 }
 
 // PWCallReqInfo 总召请求信息
@@ -613,9 +648,9 @@ type PWCallRspInfo struct {
 // PWCallRspData 总召响应数据
 type PWCallRspData struct {
 	PWBaseData
-	Paras  map[string]string `json:"paras"`
-	Result int               `json:"result"`
-	Reason string            `json:"reason"`
+	Paras  map[string]any `json:"paras"`
+	Result int            `json:"result"`
+	Reason string         `json:"reason"`
 }
 
 // PWParamRspInfo 参数响应信息
@@ -627,11 +662,11 @@ type PWParamRspInfo struct {
 // PWParamRspData 参数响应数据
 type PWParamRspData struct {
 	PWBaseData
-	Area       string            `json:"area"`
-	IsActivate int               `json:"isActivate"`
-	Paras      map[string]string `json:"paras"`
-	Result     int               `json:"result"`
-	Reason     string            `json:"reason"`
+	Area       string         `json:"area"`
+	IsActivate int            `json:"isActivate"`
+	Paras      map[string]any `json:"paras"`
+	Result     int            `json:"result"`
+	Reason     string         `json:"reason"`
 }
 
 // AcqPWCallReqInfo 采集总召请求信息
@@ -661,9 +696,9 @@ type BaseDataWithResult struct {
 
 // AcqPWCallReqData 采集总召请求数据
 type AcqPWCallReqData struct {
-	DeviceId string            `json:"deviceId"`
-	RtuId    string            `json:"rtuId"`
-	Paras    map[string]string `json:"paras"`
+	DeviceId string         `json:"deviceId"`
+	RtuId    string         `json:"rtuId"`
+	Paras    map[string]any `json:"paras"`
 }
 
 // AcqPWParamReqInfo 采集参数请求信息
@@ -676,11 +711,11 @@ type AcqPWParamReqInfo struct {
 
 // AcqPWParamReqData 采集参数请求数据
 type AcqPWParamReqData struct {
-	DeviceId   string            `json:"deviceId"`
-	RtuId      string            `json:"rtuId"`
-	Area       string            `json:"area"`
-	IsActivate int               `json:"isActivate"`
-	Paras      map[string]string `json:"paras"`
+	DeviceId   string         `json:"deviceId"`
+	RtuId      string         `json:"rtuId"`
+	Area       string         `json:"area"`
+	IsActivate int            `json:"isActivate"`
+	Paras      map[string]any `json:"paras"`
 }
 
 // AcqPWUpRspResult 采集配网上行响应结果
@@ -703,11 +738,11 @@ type AcqPWCallRspInfo struct {
 
 // AcqPWCallRspData 采集总召响应数据
 type AcqPWCallRspData struct {
-	DeviceId string            `json:"deviceId"`
-	RtuId    string            `json:"rtuId"`
-	Result   int               `json:"result"`
-	Reason   string            `json:"reason"`
-	Paras    map[string]string `json:"paras"`
+	DeviceId string         `json:"deviceId"`
+	RtuId    string         `json:"rtuId"`
+	Result   int            `json:"result"`
+	Reason   string         `json:"reason"`
+	Paras    map[string]any `json:"paras"`
 }
 
 // AcqPWParamRspInfo 采集参数响应信息（数采返回的原始消息）
@@ -720,24 +755,24 @@ type AcqPWParamRspInfo struct {
 
 // AcqPWParamRspData 采集参数响应数据
 type AcqPWParamRspData struct {
-	DeviceId   string            `json:"deviceId"`
-	RtuId      string            `json:"rtuId"`
-	Area       string            `json:"area"`
-	IsActivate int               `json:"isActivate"`
-	Result     int               `json:"result"`
-	Reason     string            `json:"reason"`
-	Paras      map[string]string `json:"paras"`
+	DeviceId   string         `json:"deviceId"`
+	RtuId      string         `json:"rtuId"`
+	Area       string         `json:"area"`
+	IsActivate int            `json:"isActivate"`
+	Result     int            `json:"result"`
+	Reason     string         `json:"reason"`
+	Paras      map[string]any `json:"paras"`
 }
 
 // PwCmdResult 配网命令结果
 // 对应Java的 TmpPWResult（UUID、MRID为查询时填充的字段）
 type PwCmdResult struct {
-	UUID   string            `json:"uuid"`
-	MRID   string            `json:"mrid"`
-	Result int               `json:"result"`
-	Time   int64             `json:"time"`
-	Reason string            `json:"reason"`
-	Paras  map[string]string `json:"paras"`
+	UUID   string         `json:"uuid"`
+	MRID   string         `json:"mrid"`
+	Result int            `json:"result"`
+	Time   int64          `json:"time"`
+	Reason string         `json:"reason"`
+	Paras  map[string]any `json:"paras"`
 }
 
 // TmpControlResult 控制临时结果（与Java端保持一致）
@@ -761,10 +796,10 @@ type ResultData struct {
 
 // TmpPWResult 临时配网结果（与Java端保持一致）
 type TmpPWResult struct {
-	UUID     string            `json:"uuid"`
-	DeviceId string            `json:"deviceId"`
-	Result   int               `json:"result"`
-	Reason   string            `json:"reason"`
-	Time     int64             `json:"time"`
-	Paras    map[string]string `json:"paras"`
+	UUID     string         `json:"uuid"`
+	DeviceId string         `json:"deviceId"`
+	Result   int            `json:"result"`
+	Reason   string         `json:"reason"`
+	Time     int64          `json:"time"`
+	Paras    map[string]any `json:"paras"`
 }

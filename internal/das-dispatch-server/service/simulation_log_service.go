@@ -55,7 +55,7 @@ func newSimulationLogService(repo store.SimulationLogRepository, iYfkAdapterServ
 func (s *simulationLogService) SaveSimulationLog(ctx context.Context, graphId string, feederId string, mockId string) (bool, error) {
 	// 1. 查询基础数据
 	types := []string{"10001", "10007"}
-	equipmentList, err := s.iYfkAdapterService.GetListByTypes(ctx, "", feederId, types)
+	equipmentList, err := s.iYfkAdapterService.GetListByTypes(ctx, "", feederId, "", types)
 	if err != nil {
 		log.Printf("查询设备列表失败: %v", err)
 		return false, err
@@ -331,7 +331,7 @@ func (s *simulationLogService) SaveSimulationLogPlus(ctx context.Context, mockLi
 
 	// 3. 查询设备列表
 	types := []string{"10001", "10007"}
-	equipmentList, err := s.iYfkAdapterService.GetListByTypes(ctx, "", mockLineBalanceVO.LineId, types)
+	equipmentList, err := s.iYfkAdapterService.GetListByTypes(ctx, "", mockLineBalanceVO.LineId, "", types)
 	if err != nil {
 		log.Printf("查询设备列表失败: %v", err)
 		return false, err

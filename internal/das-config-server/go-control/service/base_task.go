@@ -943,7 +943,7 @@ func getCurrentTimestamp() int64 {
 }
 
 // joinMapKeys 将 map 的所有 key 用逗号连接（排序后，保证一致性）
-func joinMapKeys(m map[string]string) string {
+func joinMapKeys(m map[string]any) string {
 	if len(m) == 0 {
 		return ""
 	}
@@ -956,7 +956,7 @@ func joinMapKeys(m map[string]string) string {
 }
 
 // joinMapValues 将 map 的所有 value 用逗号连接（按 key 排序后的顺序）
-func joinMapValues(m map[string]string) string {
+func joinMapValues(m map[string]any) string {
 	if len(m) == 0 {
 		return ""
 	}
@@ -967,7 +967,7 @@ func joinMapValues(m map[string]string) string {
 	sort.Strings(keys)
 	values := make([]string, 0, len(m))
 	for _, k := range keys {
-		values = append(values, m[k])
+		values = append(values, fmt.Sprintf("%v", m[k]))
 	}
 	return strings.Join(values, ",")
 }

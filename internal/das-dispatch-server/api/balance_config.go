@@ -203,6 +203,39 @@ type ControlAreaDto struct {
 	ControlAreaName string `json:"controlAreaName"` // 控制区域名称
 }
 
+// ControlAreaVo 台区可控信息（用于前端展示）
+type ControlAreaVo struct {
+	// ID 可控id
+	ID string `json:"id"`
+
+	// Name 可控名称
+	Name string `json:"name"`
+
+	// CurActivePower 当前有功值
+	CurActivePower *float32 `json:"curActivePower"`
+
+	// CurReactivePower 当前无功值
+	CurReactivePower *float32 `json:"curReactivePower"`
+
+	// CtlActivePower 有功控制值
+	CtlActivePower *float32 `json:"ctlActivePower"`
+
+	// CtlReactivePower 无功控制值
+	CtlReactivePower *float32 `json:"ctlReactivePower"`
+
+	// Mrid 设备mrid
+	Mrid string `json:"mrid"`
+
+	// EquipmentType 设备类型
+	EquipmentType int `json:"equipmentType"`
+
+	// AreaId 区域id
+	AreaId string `json:"areaId"`
+
+	// MessageId 消息标识
+	MessageId string `json:"messageId"`
+}
+
 // BalanceDto 平衡计算DTO
 type BalanceDto struct {
 	SumU                    float64                  `json:"sumU"`                    // 需要调节的总电压值

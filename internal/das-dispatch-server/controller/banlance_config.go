@@ -29,6 +29,24 @@ func InstallBalanceConfigRouter(router *gin.Engine) {
 	//注册 GET 路由，查询微电网最新主动平衡参数
 	g.GET("/getLastNetParam", balanceConfigCtrl.GetLastNetParam)
 
+	//注册 GET 路由，查询电压合格信息
+	g.GET("/getVoltageInfo", balanceConfigCtrl.GetVoltageInfo)
+
+	//注册 POST 路由，模拟主动平衡-电压
+	g.POST("/mockBalanceVol", balanceConfigCtrl.MockBalanceVol)
+
+	//注册 GET 路由，查询配变负载信息
+	g.GET("/getTransformerInfo", balanceConfigCtrl.GetTransformerInfo)
+
+	//注册 POST 路由，模拟主动平衡-电流
+	g.POST("/mockBalance", balanceConfigCtrl.MockBalance)
+
+	//注册 GET 路由，查询设备列表
+	g.GET("/getControlList", balanceConfigCtrl.GetControlList)
+
+	//注册 POST 路由，下发调节命令值
+	g.POST("/sendControlValue", balanceConfigCtrl.SendControlValue)
+
 }
 
 // BalanceConfigController 主动平衡配置相关接口
@@ -143,6 +161,180 @@ func (c *BalanceConfigController) GetLastNetParam(ctx *gin.Context) {
 	}
 
 	result, err := c.balanceConfigService.GetLastNetParam(ctx, areaId, areaType)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+	response.OkWithData(ctx, result)
+}
+
+// GetVoltageInfo godoc
+// @Summary     查询电压合格信息
+// @Description 根据区域ID查询电压合格信息
+// @Tags        电压管理
+// @Accept      json
+// @Produce     json
+// @Param       areaId query string true "区域id"
+// @Success     200 {object} response.ApiResult{data=api.VoltageInfoVo} "查询成功"
+// @Router      /balance/getVoltageInfo [get]
+func (c *BalanceConfigController) GetVoltageInfo(ctx *gin.Context) {
+	areaId := ctx.Query("areaId")
+	if areaId == "" {
+		response.FailWithMessage(ctx, 400, "区域id不能为空")
+		return
+	}
+
+	// 从请求上下文中获取 token
+	token := ctx.GetHeader("Authorization")
+	if token == "" {
+		token = ctx.GetHeader("token")
+	}
+
+	result, err := c.balanceConfigService.GetVoltageInfo(ctx, areaId, token)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+	response.OkWithData(ctx, result)
+}
+
+// MockBalanceVol godoc
+// @Summary     模拟主动平衡-电压
+// @Description 模拟主动平衡电压计算
+// @Tags        电压管理
+// @Accept      json
+// @Produce     json
+// @Param       loadInfoVo body api.VoltageInfoVo true "电压信息"
+// @Success     200 {object} response.ApiResult{data=api.BalanceDto} "计算成功"
+// @Router      /balance/mockBalanceVol [post]
+func (c *BalanceConfigController) MockBalanceVol(ctx *gin.Context) {
+	var loadInfoVo api.VoltageInfoVo
+	if err := ctx.ShouldBindJSON(&loadInfoVo); err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
+	// 从请求头获取 region
+	regionId := ctx.GetHeader("region")
+
+	result, err := c.balanceConfigService.MockBalanceVol(ctx, &loadInfoVo, regionId)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+	response.OkWithData(ctx, result)
+}
+
+// GetTransformerInfo godoc
+// @Summary     查询配变负载信息
+// @Description 根据区域ID查询配变负载信息
+// @Tags        电压管理
+// @Accept      json
+// @Produce     json
+// @Param       areaId query string true "区域id"
+// @Success     200 {object} response.ApiResult{data=api.LoadInfoVo} "查询成功"
+// @Router      /balance/getTransformerInfo [get]
+func (c *BalanceConfigController) GetTransformerInfo(ctx *gin.Context) {
+	areaId := ctx.Query("areaId")
+	if areaId == "" {
+		response.FailWithMessage(ctx, 400, "区域id不能为空")
+		return
+	}
+
+	// 从请求头获取 token
+	token := ctx.GetHeader("Authorization")
+	if token == "" {
+		token = ctx.GetHeader("token")
+	}
+
+	result, err := c.balanceConfigService.GetTransformerInfo(ctx, areaId, token)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+	response.OkWithData(ctx, result)
+}
+
+// MockBalance godoc
+// @Summary     模拟主动平衡-电流
+// @Description 模拟主动平衡电流计算
+// @Tags        电流管理
+// @Accept      json
+// @Produce     json
+// @Param       loadInfoVo body api.LoadInfoVo true "负载信息"
+// @Success     200 {object} response.ApiResult{data=api.BalanceDto} "计算成功"
+// @Router      /balance/mockBalance [post]
+func (c *BalanceConfigController) MockBalance(ctx *gin.Context) {
+	var loadInfoVo api.LoadInfoVo
+	if err := ctx.ShouldBindJSON(&loadInfoVo); err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
+	// 从请求头获取 region
+	regionId := ctx.GetHeader("region")
+
+	result, err := c.balanceConfigService.MockBalance(ctx, &loadInfoVo, regionId)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+	response.OkWithData(ctx, result)
+}
+
+// GetControlList godoc
+// @Summary     查询设备列表
+// @Description 根据区域ID查询设备列表
+// @Tags        设备管理
+// @Accept      json
+// @Produce     json
+// @Param       areaId query string true "区域id"
+// @Success     200 {object} response.ApiResult{data=[]api.ControlAreaVo} "查询成功"
+// @Router      /balance/getControlList [get]
+func (c *BalanceConfigController) GetControlList(ctx *gin.Context) {
+	areaId := ctx.Query("areaId")
+	if areaId == "" {
+		response.FailWithMessage(ctx, 400, "区域id不能为空")
+		return
+	}
+
+	// 从请求头获取 region
+	regionId := ctx.GetHeader("region")
+
+	result, err := c.balanceConfigService.GetControlList(ctx, areaId, regionId)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+	response.OkWithData(ctx, result)
+}
+
+// SendControlValue godoc
+// @Summary     下发调节命令值
+// @Description 下发调节命令值到设备
+// @Tags        设备管理
+// @Accept      json
+// @Produce     json
+// @Param       list body []api.ControlAreaVo true "控制区域列表"
+// @Success     200 {object} response.ApiResult{data=bool} "下发成功"
+// @Router      /balance/sendControlValue [post]
+func (c *BalanceConfigController) SendControlValue(ctx *gin.Context) {
+	var list []*api.ControlAreaVo
+	if err := ctx.ShouldBindJSON(&list); err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
+	// 从请求头获取 token
+	token := ctx.GetHeader("Authorization")
+	if token == "" {
+		token = ctx.GetHeader("token")
+	}
+
+	// 从请求头获取 region
+	regionId := ctx.GetHeader("region")
+
+	result, err := c.balanceConfigService.SendControlValue(ctx, list, regionId, token)
 	if err != nil {
 		response.Fail(ctx, err)
 		return
