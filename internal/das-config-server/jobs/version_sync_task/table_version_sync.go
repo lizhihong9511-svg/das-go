@@ -113,7 +113,7 @@ func NewAcqTableVersionSyncTask(redisCli *redis.Redis, tableName string, db *gor
 
 // Run 执行同步任务
 func (t *TableVersionSyncTask) Run() {
-	log.Info("开始执行表版本同步任务...")
+	//log.Info("开始执行表版本同步任务...")
 
 	ctx := context.Background()
 
@@ -124,14 +124,13 @@ func (t *TableVersionSyncTask) Run() {
 		return
 	}
 
-	log.Infof("共读取到 %d 张表的版本信息", len(sysTables))
+	//log.Infof("共读取到 %d 张表的版本信息", len(sysTables))
 
 	// 2. 遍历所有表的版本信息
 	syncCount := 0
 	for _, sysTable := range sysTables {
 		// 2.1 判断mem_create_flag是否等于1,等于1表示需要生成内存库
 		if sysTable.MemCreateFlag != 1 {
-			log.Debugf("表 %s 的mem_create_flag=%d,跳过", sysTable.Name, sysTable.MemCreateFlag)
 			continue
 		}
 
@@ -141,9 +140,6 @@ func (t *TableVersionSyncTask) Run() {
 		//	log.Debugf("跳过系统表 %s, 避免与版本同步key冲突", sysTable.Name)
 		//	continue
 		//}
-
-		log.Debugf("处理表: %s, version=%d, publish_flag=%d",
-			sysTable.Name, sysTable.Version, sysTable.PublishFlag)
 
 		// 2.2 构建Redis key: t_sys_table:${表名}
 		redisKey := fmt.Sprintf("%s:%s", t.tableName, sysTable.Name)
@@ -220,8 +216,6 @@ func (t *TableVersionSyncTask) Run() {
 				log.Debugf("表 %s 版本不一致但未发布(DB=%d, Redis=%d, publish_flag=%d),跳过同步",
 					sysTable.Name, sysTable.Version, redisVersion.Version, sysTable.PublishFlag)
 			}
-		} else {
-			log.Debugf("表 %s 版本一致: DB=%d, Redis=%d", sysTable.Name, sysTable.Version, redisVersion.Version)
 		}
 	}
 
