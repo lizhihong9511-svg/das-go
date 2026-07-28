@@ -27,6 +27,7 @@ type Options struct {
 	RocketMQOptions         *rocketmqx.RocketMQOptions             `json:"rocketmq" mapstructure:"rocketmq"`
 	MQTTOptions             *genericoptions.MQTTOptions            `json:"mqtt" mapstructure:"mqtt"`
 	ScheduledTasks          *ScheduledTaskConfig                   `json:"scheduled-tasks" mapstructure:"scheduled-tasks"`
+	HistoryStorage          *HistoryStorageConfig                  `json:"history-storage" mapstructure:"history-storage"`
 }
 
 // NewOptions creates a new Options object with default parameters.
@@ -42,7 +43,9 @@ func NewOptions() *Options {
 		RocketMQOptions:         rocketmqx.NewRocketMQOptions(),
 		MQTTOptions:             genericoptions.NewMQTTOptions(),
 		ScheduledTasks:          NewScheduledTaskConfig(),
+		HistoryStorage:          &HistoryStorageConfig{},
 	}
+	o.HistoryStorage.FillDefaults()
 
 	return &o
 }
@@ -60,5 +63,9 @@ func (o *Options) String() string {
 // Complete 对选项进行补全
 // 比如在某些值缺失的情况下补充默认值
 func (o *Options) Complete() error {
+	if o.HistoryStorage == nil {
+		o.HistoryStorage = &HistoryStorageConfig{}
+	}
+	o.HistoryStorage.FillDefaults()
 	return nil
 }

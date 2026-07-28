@@ -1170,9 +1170,44 @@ func (s *statisticsService) PhotovoltaicRadioLine(ctx context.Context, beginTime
 
 // TransformerPowerLine 配变功率曲线查询-配网
 func (s *statisticsService) TransformerPowerLine(ctx context.Context, beginTime, endTime, lineId string) ([]*dataquery_api.HistoryRecordData, error) {
-	// TODO: 实现业务逻辑
-	panic("implement me")
-	return nil, nil
+	if !utils.IsLegalDateTime(beginTime) {
+		return nil, fmt.Errorf("开始时间格式不正确,只支持格式为:%s", utils.NORM_DATETIME_PATTERN)
+	}
+	if !utils.IsLegalDateTime(endTime) {
+		return nil, fmt.Errorf("结束时间格式不正确,只支持格式为:%s", utils.NORM_DATETIME_PATTERN)
+	}
+	if utils.DateToDayTimestamp(beginTime) > utils.DateToDayTimestamp(endTime) {
+		return nil, fmt.Errorf("开始时间不能大于结束时间")
+	}
+
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	if err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid").
+		Where("feeder_mrid = ?", lineId).
+		Where("equipment_type = ?", equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel()).
+		Find(&equipmentList).Error; err != nil {
+		return nil, err
+	}
+	if len(equipmentList) == 0 {
+		return []*dataquery_api.HistoryRecordData{}, nil
+	}
+
+	mridList := make([]string, 0, len(equipmentList))
+	for _, equipment := range equipmentList {
+		mridList = append(mridList, equipment.Mrid+":TotW")
+	}
+	history, err := s.historyService.GetHistoryRecordVoList(ctx, mridList, beginTime, endTime)
+	if err != nil {
+		return nil, err
+	}
+	data := make([]*dataquery_api.HistoryRecordData, 0)
+	for _, records := range history {
+		data = append(data, records.Data...)
+	}
+	result := s.merge(data)
+	sort.Slice(result, func(i, j int) bool { return result[i].Time < result[j].Time })
+	return result, nil
 }
 
 // PowerLineByCondition 按条件查询功率曲线-配网

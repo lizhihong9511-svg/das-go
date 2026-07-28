@@ -92,6 +92,15 @@ func (m *DataSourceManager) initSingleDataSource(index int, opt *options.MySQLOp
 		DatabaseType:          opt.DatabaseType,
 	}
 
+	// SQLite history storage is a directory containing quarterly database files,
+	// so it is registered here and opened by the history store instead of as one
+	// ordinary SQLite connection.
+	if opt.Name == "history" && string(opt.DatabaseType) == "sqlite" {
+		m.dataSources[opt.Name] = opts
+		log.Infof("数据源 [%s] 注册为季度SQLite数据源: dir=%s", opt.Name, opt.Database)
+		return nil
+	}
+
 	// 打印配置摘要
 	log.Debugf("   ✓ 配置解析完成:")
 	log.Debugf("     - Name: %s", opt.Name)
@@ -156,6 +165,19 @@ func (m *DataSourceManager) GetInstance(name string) (*gorm.DB, error) {
 	}
 
 	return dbIns, nil
+}
+
+// GetOptions returns a copy of the named data source configuration.
+func (m *DataSourceManager) GetOptions(name string) (*options.MySQLOptions, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	opt, exists := m.dataSources[name]
+	if !exists {
+		return nil, fmt.Errorf("数据源 [%s] 不存在", name)
+	}
+	copy := *opt
+	return &copy, nil
 }
 
 // GetDefaultInstance 获取默认数据库实例（第一个或名为"default"的实例）

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/history"
@@ -15,17 +16,30 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/enums/mrid_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_record"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
-	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
-	"git.utapp.cn/das-go/internal/pkg/datasource"
+	historystore "git.utapp.cn/das-go/internal/das-config-server/store/history"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/bwmarrin/snowflake"
 	"github.com/redis/go-redis/v9"
 	"github.com/robfig/cron/v3"
-	"gorm.io/gorm"
 )
 
 // 全局雪花节点（机器ID=1）
 var snowflakeNode *snowflake.Node
+
+type batchWriteStats struct {
+	successRecords atomic.Int64
+	failedRecords  atomic.Int64
+	failedBatches  atomic.Int64
+}
+
+func (s *batchWriteStats) recordResult(recordCount int, err error) {
+	if err != nil {
+		s.failedBatches.Add(1)
+		s.failedRecords.Add(int64(recordCount))
+		return
+	}
+	s.successRecords.Add(int64(recordCount))
+}
 
 func init() {
 	var err error
@@ -42,6 +56,8 @@ type StorageTask struct {
 	cronScheduler *cron.Cron
 	mu            sync.Mutex
 	config        *options.StorageTaskConfig
+	historyStore  historystore.Store
+	stopped       bool
 
 	// 防止不同周期(1分/5分)的同一类任务互相踩踏的排队锁
 	ycMu      sync.Mutex // YC 任务互斥锁
@@ -68,7 +84,8 @@ func NewStorageTask(manager *StorageManager, redisClient *redis.Client, config *
 				cron.SkipIfStillRunning(cron.DefaultLogger), // 防止任务重叠执行
 			),
 		),
-		config: config,
+		config:       config,
+		historyStore: historystore.Default(),
 	}
 }
 
@@ -196,6 +213,18 @@ func (s *StorageTask) restartTask(ctx context.Context) error {
 	// 加锁防止并发重启
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopped {
+		return fmt.Errorf("存储任务已停止")
+	}
+
+	// Load into an isolated candidate first. A Redis failure must not destroy
+	// the currently running scheduler or its configuration.
+	candidate := NewStorageManager()
+	for _, key := range []string{constant.T_SCADA_YC_KEY, constant.T_CALCULATION_KEY, constant.T_STATICS_CFG_KEY} {
+		if err := LoadConfig(ctx, s.redisClient, key, candidate); err != nil {
+			return fmt.Errorf("重新加载配置失败: %w", err)
+		}
+	}
 
 	// 1. 先停止 cron 调度器
 	if s.cronScheduler != nil {
@@ -220,13 +249,8 @@ func (s *StorageTask) restartTask(ctx context.Context) error {
 		),
 	)
 
-	// 3. 更新配置
-	s.manager.Clear()
-
-	reloadFunc := BuildReloadFunc(ctx, s.redisClient, s.manager)
-	if err := reloadFunc(); err != nil {
-		return fmt.Errorf("重新加载配置失败: %w", err)
-	}
+	// 3. 原子替换为已经完整加载的候选配置
+	s.manager.Replace(candidate)
 
 	// 4. 根据 enable 决定是否启动任务
 	if s.config.Enabled {
@@ -243,6 +267,26 @@ func (s *StorageTask) RestartTask(ctx context.Context) error {
 	return s.restartTask(ctx)
 }
 
+// Stop stops scheduling and waits for running storage jobs to finish.
+func (s *StorageTask) Stop(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return nil
+	}
+	s.stopped = true
+	if s.cronScheduler == nil {
+		return nil
+	}
+	stopCtx := s.cronScheduler.Stop()
+	select {
+	case <-stopCtx.Done():
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // doTask 执行任务主方法
 // 参数 cfgList: 配置列表
 // 参数 code: 数据类型（YC/CALCULATION/STATICS）
@@ -256,7 +300,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	// 压力测试配置（测试完成后改为 0 即可关闭）
 	// ========================================
 	//pressureTestMultiplier := 80                                             // 数据放大倍数（0=关闭，10=10倍压力）
-	//pressureTestTableName := s.getTableNameFromCache(time.Now().UnixMilli()) // 压力测试表名（动态获取）
+	//pressureTestTableName := "" // Store会按记录时间自动选择物理分区
 	//// ========================================
 	//
 	//// 如果开启了压力测试
@@ -287,15 +331,6 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	now := time.Now()
 	baseTimeStamp := now.UnixMilli()
 
-	// 从缓存获取表名（只查一次）
-	// TODO: 测试用，写死表名
-	//tableName := "record_20260529"
-	tableName := s.getTableNameFromCache(baseTimeStamp)
-	if tableName == "" {
-		log.Errorf("未找到对应的分表 reportTime=%d", baseTimeStamp)
-		return
-	}
-
 	// 从配置读取参数（如果配置为空则使用默认值）
 	redisBatchSize := 6000
 	dbCommitThreshold := 5000
@@ -323,7 +358,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	// 异步流水线架构：带缓冲通道 + Worker 协程池
 	batchChan := make(chan []t_record.TRecord, chanCapacity)
 	var workerWg sync.WaitGroup
-	errChan := make(chan error, workerNum*4)
+	var writeStats batchWriteStats
 
 	// 启动专属落盘工兵
 	for w := 0; w < workerNum; w++ {
@@ -332,12 +367,10 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 			defer workerWg.Done()
 			for records := range batchChan {
 				insertStart := time.Now()
-				if err := s.batchInsert(ctx, tableName, records, dbInsertBatchSize); err != nil {
-					log.Errorf("[Worker-%d] 存储表 %s 失败: %v", workerID, tableName, err)
-					select {
-					case errChan <- err:
-					default:
-					}
+				err := s.batchInsert(ctx, records, dbInsertBatchSize)
+				writeStats.recordResult(len(records), err)
+				if err != nil {
+					log.Errorf("[Worker-%d] 历史数据存储失败: %v", workerID, err)
 				} else {
 					log.Debugf("[Worker-%d] 批量落盘: 大小=%d, 耗时=%v", workerID, len(records), time.Since(insertStart))
 				}
@@ -346,7 +379,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	}
 
 	totalRedisKeys := int64(0)
-	totalInserted := int64(0)
+	queuedRecords := int64(0)
 	// 预分配 Buffer，容量 = 阈值 + 单批 Redis 读取量（避免频繁扩容）
 	recordBuffer := make([]t_record.TRecord, 0, dbCommitThreshold+redisBatchSize)
 
@@ -354,9 +387,10 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	for i := 0; i < len(originalMrids); i += redisBatchSize {
 		// 检查 context 是否已取消（超时或重启）
 		if ctx.Err() != nil {
-			log.Warnf("任务被取消或超时: code=%s, saveTime=%s, 已处理=%d 条, 退出执行", code, saveTime, totalInserted)
 			close(batchChan)
 			workerWg.Wait()
+			log.Warnf("任务被取消或超时: code=%s, saveTime=%s, 已投递=%d, 成功入库=%d, 失败记录=%d, 退出执行",
+				code, saveTime, queuedRecords, writeStats.successRecords.Load(), writeStats.failedRecords.Load())
 			return
 		}
 
@@ -434,7 +468,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 			// 双向 Context 超时控制：防止通道写入卡死
 			select {
 			case batchChan <- recordBuffer:
-				totalInserted += int64(len(recordBuffer))
+				queuedRecords += int64(len(recordBuffer))
 				// 彻底重新开辟干净内存，防止数据竞争
 				recordBuffer = make([]t_record.TRecord, 0, dbCommitThreshold+redisBatchSize)
 			case <-ctx.Done():
@@ -450,7 +484,7 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	if len(recordBuffer) > 0 {
 		select {
 		case batchChan <- recordBuffer:
-			totalInserted += int64(len(recordBuffer))
+			queuedRecords += int64(len(recordBuffer))
 		case <-ctx.Done():
 			log.Warn("任务超时，放弃尾部批次投递")
 		}
@@ -460,14 +494,11 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	close(batchChan)
 	workerWg.Wait()
 
-	// 统计失败次数
-	close(errChan)
-	errorCount := 0
-	for range errChan {
-		errorCount++
-	}
-	if errorCount > 0 {
-		log.Errorf("本轮任务有 %d 个批次插入失败", errorCount)
+	successRecords := writeStats.successRecords.Load()
+	failedRecords := writeStats.failedRecords.Load()
+	failedBatches := writeStats.failedBatches.Load()
+	if failedBatches > 0 {
+		log.Errorf("本轮任务有 %d 个批次、%d 条记录插入失败", failedBatches, failedRecords)
 	}
 
 	totalDuration := time.Since(taskStart)
@@ -475,11 +506,11 @@ func (s *StorageTask) doTask(ctx context.Context, cfgList map[string]*StorageDat
 	// 防止除零：瞬间完成的任务
 	var rate float64
 	if totalDuration.Seconds() > 0 {
-		rate = float64(totalInserted) / totalDuration.Seconds()
+		rate = float64(successRecords) / totalDuration.Seconds()
 	}
 
-	log.Infof("存储任务结束: code=%s, saveTime=%s, Redis读取=%d, 成功入库=%d, 总耗时=%v, 平均每秒=%.0f 条",
-		code, saveTime, totalRedisKeys, totalInserted, totalDuration, rate)
+	log.Infof("存储任务结束: code=%s, saveTime=%s, Redis读取=%d, 投递=%d, 成功入库=%d, 失败记录=%d, 失败批次=%d, 总耗时=%v, 成功入库速率=%.0f 条/秒",
+		code, saveTime, totalRedisKeys, queuedRecords, successRecords, failedRecords, failedBatches, totalDuration, rate)
 
 }
 
@@ -601,7 +632,7 @@ func (s *StorageTask) runPressureTest(ctx context.Context, cfgList map[string]*S
 	// 异步流水线架构
 	batchChan := make(chan []t_record.TRecord, chanCapacity)
 	var workerWg sync.WaitGroup
-	errChan := make(chan error, workerNum*4)
+	var writeStats batchWriteStats
 
 	// 启动专属落盘工兵
 	for w := 0; w < workerNum; w++ {
@@ -610,12 +641,10 @@ func (s *StorageTask) runPressureTest(ctx context.Context, cfgList map[string]*S
 			defer workerWg.Done()
 			for records := range batchChan {
 				insertStart := time.Now()
-				if err := s.batchInsert(ctx, testTableName, records, dbInsertBatchSize); err != nil {
+				err := s.batchInsert(ctx, records, dbInsertBatchSize)
+				writeStats.recordResult(len(records), err)
+				if err != nil {
 					log.Errorf("[压测Worker-%d] 存储失败: %v", workerID, err)
-					select {
-					case errChan <- err:
-					default:
-					}
 				} else {
 					log.Debugf("[压测Worker-%d] 批量落盘: 大小=%d, 耗时=%v", workerID, len(records), time.Since(insertStart))
 				}
@@ -625,7 +654,7 @@ func (s *StorageTask) runPressureTest(ctx context.Context, cfgList map[string]*S
 
 	globalIdx := int64(0)
 	totalRedisKeys := int64(0)
-	totalInserted := int64(0)
+	queuedRecords := int64(0)
 	// 压测场景：初始容量 = 阈值 + multiplier（防止单 mrid 放大后溢出）
 	recordBuffer := make([]t_record.TRecord, 0, dbCommitThreshold+redisBatchSize)
 
@@ -716,7 +745,7 @@ func (s *StorageTask) runPressureTest(ctx context.Context, cfgList map[string]*S
 				if len(recordBuffer) >= dbCommitThreshold {
 					select {
 					case batchChan <- recordBuffer:
-						totalInserted += int64(len(recordBuffer))
+						queuedRecords += int64(len(recordBuffer))
 						// 重新开辟纯净内存，防止数据竞争
 						recordBuffer = make([]t_record.TRecord, 0, dbCommitThreshold+redisBatchSize)
 					case <-ctx.Done():
@@ -734,7 +763,7 @@ func (s *StorageTask) runPressureTest(ctx context.Context, cfgList map[string]*S
 	if len(recordBuffer) > 0 {
 		select {
 		case batchChan <- recordBuffer:
-			totalInserted += int64(len(recordBuffer))
+			queuedRecords += int64(len(recordBuffer))
 		case <-ctx.Done():
 			log.Warn("⚠️ 压测超时，放弃投递尾部余数")
 		}
@@ -744,14 +773,11 @@ func (s *StorageTask) runPressureTest(ctx context.Context, cfgList map[string]*S
 	close(batchChan)
 	workerWg.Wait()
 
-	// 统计失败次数
-	close(errChan)
-	errorCount := 0
-	for range errChan {
-		errorCount++
-	}
-	if errorCount > 0 {
-		log.Errorf("压测任务有 %d 个批次插入失败", errorCount)
+	successRecords := writeStats.successRecords.Load()
+	failedRecords := writeStats.failedRecords.Load()
+	failedBatches := writeStats.failedBatches.Load()
+	if failedBatches > 0 {
+		log.Errorf("压测任务有 %d 个批次、%d 条记录插入失败", failedBatches, failedRecords)
 	}
 
 	// 释放内存：清理大对象，帮助 GC 回收
@@ -766,85 +792,39 @@ func (s *StorageTask) runPressureTest(ctx context.Context, cfgList map[string]*S
 	// 防止除零：瞬间完成的任务
 	var rate float64
 	if totalDuration.Seconds() > 0 {
-		rate = float64(globalIdx) / totalDuration.Seconds()
+		rate = float64(successRecords) / totalDuration.Seconds()
 	}
 
-	log.Infof("异步限额高并发压测完成: code=%s, 实际生成入库总量=%d, 总耗时=%v, 平均每秒=%.0f 条, 净内存开销=%.2f MB (当前堆内存=%.2f MB)",
-		code, globalIdx, totalDuration, rate, memNet, memEnd)
-}
-
-// saveTimeStr 将 int64 转换为字符串
-func saveTimeStr(t int64) string {
-	return string(rune('0' + t))
-}
-
-// getTableNameFromCache 从缓存获取表名
-func (s *StorageTask) getTableNameFromCache(reportTime int64) string {
-	// 将毫秒时间戳转换为 time.Time
-	reportTimeMs := time.UnixMilli(reportTime)
-
-	// 从缓存获取所有表名
-	tables := constant_cache.GetHistoryTableCache().GetTables()
-	if len(tables) == 0 {
-		log.Warn("历史表缓存为空")
-		return ""
-	}
-
-	// 从当前日期开始，向前查找 3 天（因为 3 天一张表，最多查 3 次一定能找到）
-	for i := 0; i < 3; i++ {
-		checkDate := reportTimeMs.AddDate(0, 0, -i)
-		tableName := fmt.Sprintf("record_%s", checkDate.Format("20060102"))
-
-		// 在缓存中查找 表数量不多直接缓存遍历就好，
-		//后续如果速度有影响 遍历map
-		for _, table := range tables {
-			if table == tableName {
-				return table
-			}
-		}
-	}
-
-	// 如果 3 天都没找到，说明表可能不存在
-	log.Errorf("缓存中未找到 reportTime=%d 对应的分表", reportTime)
-	return ""
+	log.Infof("异步限额高并发压测完成: code=%s, 生成=%d, 投递=%d, 成功入库=%d, 失败记录=%d, 失败批次=%d, 总耗时=%v, 成功入库速率=%.0f 条/秒, 净内存开销=%.2f MB (当前堆内存=%.2f MB)",
+		code, globalIdx, queuedRecords, successRecords, failedRecords, failedBatches, totalDuration, rate, memNet, memEnd)
 }
 
 // batchInsert 批量插入记录到分表（安全、原子、具备链路超时控制）
-func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records []t_record.TRecord, dbInsertBatchSize int) error {
+func (s *StorageTask) batchInsert(ctx context.Context, records []t_record.TRecord, dbInsertBatchSize int) error {
 	if len(records) == 0 {
 		return nil
 	}
 
+	if s.historyStore == nil {
+		return fmt.Errorf("history store未初始化")
+	}
 	insertStart := time.Now()
-
-	// 获取数据库实例
-	gormDB, err := datasource.GetDataSourceManager().GetInstance(s.config.DatasourceName)
-	if err != nil {
-		return fmt.Errorf("获取数据库实例 [%s] 失败: %w", s.config.DatasourceName, err)
+	storeRecords := make([]historystore.Record, 0, len(records))
+	for _, record := range records {
+		storeRecords = append(storeRecords, historystore.Record{
+			RecordID: record.RecordID, No: record.No, Station: record.Station,
+			Prop: record.Prop, ReportTime: record.ReportTime, Value: record.Value,
+		})
 	}
 
 	// 重试机制：最多重试 3 次，避免无限等待
 	var lastErr error
 	for attempt := 1; attempt <= 3; attempt++ {
-		err = gormDB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			// 批量插入（分批避免达梦参数超限）
-			// 禁用钩子 + 开启预编译语句（等价于 JDBC 的 addBatch/executeBatch）
-			if err := tx.Session(&gorm.Session{
-				SkipHooks:   true, // 禁用钩子，提升性能
-				PrepareStmt: true, // 开启预编译，等价于 JDBC addBatch
-			}).Table(tableName).CreateInBatches(&records, dbInsertBatchSize).Error; err != nil {
-				// 返回 error，GORM 会自动 Rollback
-				return fmt.Errorf("批量插入到表 %s 失败: %w", tableName, err)
-			}
-
-			// 返回 nil，GORM 会自动 Commit
-			return nil
-		})
+		err := s.historyStore.InsertBatch(ctx, storeRecords, dbInsertBatchSize)
 
 		if err == nil {
-			// 成功
 			if attempt > 1 {
-				log.Infof("批量插入 %d 条记录到表 %s 成功（重试 %d 次），耗时: %v", len(records), tableName, attempt-1, time.Since(insertStart))
+				log.Infof("批量插入 %d 条历史记录成功（重试 %d 次），耗时: %v", len(records), attempt-1, time.Since(insertStart))
 			}
 			return nil
 		}
@@ -873,13 +853,13 @@ func (s *StorageTask) batchInsert(ctx context.Context, tableName string, records
 		select {
 		case <-ctx.Done():
 			// ctx 被取消，立即退出，不继续重试
-			return fmt.Errorf("批量插入到表 %s 失败，ctx 被取消: %w", tableName, ctx.Err())
+			return fmt.Errorf("批量插入历史数据失败，ctx 被取消: %w", ctx.Err())
 		case <-time.After(waitTime):
 			// 等待完成，继续重试
 		}
 	}
 
-	return fmt.Errorf("批量插入到表 %s 失败，已重试 3 次: %w", tableName, lastErr)
+	return fmt.Errorf("批量插入历史数据失败，已重试 3 次: %w", lastErr)
 }
 
 // getMemoryAllocMB 监控运行时物理堆内存使用量（MB）

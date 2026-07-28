@@ -6,7 +6,9 @@
 package das_config_server
 
 import (
+	"context"
 	"fmt"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/config"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs"
@@ -14,6 +16,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/listener"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	historystore "git.utapp.cn/das-go/internal/das-config-server/store/history"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
@@ -106,22 +109,27 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
+		if storageTask := history_task.DefaultStorageTask(); storageTask != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			_ = storageTask.Stop(ctx)
+			cancel()
+		}
+		if s.manager != nil {
+			log.Info("正在停止定时任务...")
+			s.manager.Stop()
+			log.Info("✓ 定时任务已停止")
+		}
 		if s.cacheService != nil {
 			s.cacheService.Stop()
 		}
-		datasource.GetDataSourceManager().CloseAll()
 		//// rocketmq生产者和消费者停止
 		//rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
 		//rocketmqIns.Shutdown()
 
 		//s.gRPCAPIServer.Close()
 		s.genericAPIServer.Close()
-
-		if s.manager != nil {
-			log.Info("正在停止定时任务...")
-			s.manager.Stop()
-			log.Info("✓ 定时任务已停止")
-		}
+		_ = historystore.CloseDefault(context.Background())
+		datasource.GetDataSourceManager().CloseAll()
 
 		return nil
 	}))

@@ -28,16 +28,20 @@ type EntityData struct {
 // UpdateListen 更新监听器
 type UpdateListen struct {
 	redisDB5    *redis.Client // DB5: 监听变化
-	redisDB0    *redis.Client // DB0: 读取配置
-	storageTask *StorageTask
+	storageTask storageTaskRestarter
+	scanKeys    func(context.Context, *redis.Client, string) ([]string, error)
 }
 
-// NewUpdateListen 创建 UpdateListen 实例（需要两个 Redis 客户端）
-func NewUpdateListen(redisDB5, redisDB0 *redis.Client, storageTask *StorageTask) *UpdateListen {
+type storageTaskRestarter interface {
+	RestartTask(ctx context.Context) error
+}
+
+// NewUpdateListen 创建 UpdateListen 实例。
+func NewUpdateListen(redisDB5 *redis.Client, storageTask *StorageTask) *UpdateListen {
 	return &UpdateListen{
 		redisDB5:    redisDB5,
-		redisDB0:    redisDB0,
 		storageTask: storageTask,
+		scanKeys:    scanAllKeys,
 	}
 }
 
@@ -63,7 +67,11 @@ func (ul *UpdateListen) ExecuteUpdateTask(ctx context.Context) error {
 
 	// 扫描 DB5 中变化的 Key（对应Java: scanAllKey("update_t_scada_yc:*")）
 	matchKey := constant.T_SCADA_YC_UPDATE_KEY // "update_t_scada_yc:*"
-	keys, err := scanAllKeys(ctx, ul.redisDB5, matchKey)
+	scanner := ul.scanKeys
+	if scanner == nil {
+		scanner = scanAllKeys
+	}
+	keys, err := scanner(ctx, ul.redisDB5, matchKey)
 	if err != nil {
 		return err
 	}
@@ -73,7 +81,7 @@ func (ul *UpdateListen) ExecuteUpdateTask(ctx context.Context) error {
 		log.Infof("检查到遥测点变化，共 %d 个Key", len(keys))
 
 		// 直接重启任务（Java原始逻辑）
-		if err := ul.storageTask.restartTask(ctx); err != nil {
+		if err := ul.storageTask.RestartTask(ctx); err != nil {
 			log.Errorf("重新加载配置失败: %v", err)
 			return err
 		}

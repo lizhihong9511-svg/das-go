@@ -138,7 +138,7 @@ type ExportDataService interface {
 
 type HistoryService interface {
 	GetNoListByTime(ctx context.Context, startTime, endTime string, prop string) ([]string, error)
-	GetHistoryDataByCondition(ctx context.Context, table string, mridList []string, startOfDayTimestamp int64, endOfDayTimestamp int64) ([]*dataquery_api.HistoryRecord, error)
+	GetHistoryDataByCondition(ctx context.Context, mridList []string, startOfDayTimestamp int64, endOfDayTimestamp int64) ([]*dataquery_api.HistoryRecord, error)
 	GetHistoryRecordVoList(ctx context.Context, mridList []string, beginTime, endTime string) ([]*dataquery_api.HistoryRecordVo, error)
 	GetYxStatisticData(c *gin.Context, ids string, cycle string, beginTime string, endTime string) (*dataquery_api.QueryRespThrift, error)
 	GetHisotryYcLine(c *gin.Context, count int64, mrid string, time string, time2 string) ([]*dataquery_api.GwMetaHistoryRecord, error)

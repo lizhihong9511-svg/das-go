@@ -57,3 +57,20 @@ func (m *StorageManager) Clear() {
 	defer m.mu.Unlock()
 	m.savePeriodMap = make(map[int64]*StorageDataMap)
 }
+
+// Replace atomically swaps all storage configuration with a candidate snapshot.
+func (m *StorageManager) Replace(candidate *StorageManager) {
+	if candidate == nil {
+		return
+	}
+	candidate.mu.RLock()
+	replacement := make(map[int64]*StorageDataMap, len(candidate.savePeriodMap))
+	for period, data := range candidate.savePeriodMap {
+		replacement[period] = data
+	}
+	candidate.mu.RUnlock()
+
+	m.mu.Lock()
+	m.savePeriodMap = replacement
+	m.mu.Unlock()
+}

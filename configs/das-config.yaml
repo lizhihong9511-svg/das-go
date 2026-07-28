@@ -137,10 +137,10 @@ feature:
 
 # ===== 定时任务配置 =====
 scheduled-tasks:
-  enabled: false  # 定时任务总开关
+  enabled: true # 临时关闭，仅执行SQLite HTTP回归
   # 清理历史数据任务
   clear-data-job:
-    enabled: true
+    enabled: false
     cron: "0 0/15 * * * *"
     redis-name: DB0
 
@@ -152,15 +152,15 @@ scheduled-tasks:
 
   # 监听配置变化任务
   update-listen-job:
-    enabled: false
-    cron: "0 0/15 * * * *"      # 每15分钟执行
+    enabled: true
+    cron: "0 */15 * * * *"
     listen-redis-name: DB5      # 监听变化的Redis（DB5）
     config-redis-name: DB0      # 读取配置的Redis（DB0）
     datasource-name: history
 
   # 存储分钟级数据任务
   storage-task:
-    enabled: false  # 改为 true 启用定时任务
+    enabled: true
     datasource-name: history    # 存储数据使用的数据库实例名称
     redis-name: DB0
     # 高级性能调优参数（可选，不配置则使用默认值）
@@ -176,13 +176,8 @@ scheduled-tasks:
 
   # 创建分表任务
   create-shard-table-job:
-    enabled: false
-    cron: "0 0 23 * * *"
-    datasource-name: history    # 使用的数据库实例名称
-    table-prefix: record_       # 表名前缀
-    start-date: "2024-04-18"    # 建表基准时间
-    interval-days: 3            # 每3天一张表
-    range-years: 3              # 提前维护3年的表
+    enabled: true
+    cron: "0 0 2 * * *"        # 每天凌晨2点调用当前Store维护分区
 
   # 台区错误信息同步任务
   radio-area-error-sync-job:

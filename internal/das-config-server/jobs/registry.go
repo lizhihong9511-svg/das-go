@@ -150,21 +150,26 @@ func BuildUpdateListenJob(
 		return nil, fmt.Errorf("获取监听Redis失败: %w", err)
 	}
 
-	configRedis, err := redisMgr.GetClient(cfg.ConfigRedisName)
-	if err != nil {
-		return nil, fmt.Errorf("获取配置Redis失败: %w", err)
+	storageTask := history_task.DefaultStorageTask()
+	if cfg.ConfigRedisName != "" && config.StorageTask.RedisName != "" && cfg.ConfigRedisName != config.StorageTask.RedisName {
+		return nil, fmt.Errorf("update-listen-job.config-redis-name=%s 与 storage-task.redis-name=%s 不一致", cfg.ConfigRedisName, config.StorageTask.RedisName)
 	}
-
-	storageManager := history_task.NewStorageManager()
-	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, &config.StorageTask)
+	if storageTask == nil {
+		configRedis, err := redisMgr.GetClient(cfg.ConfigRedisName)
+		if err != nil {
+			return nil, fmt.Errorf("获取配置Redis失败: %w", err)
+		}
+		storageManager := history_task.NewStorageManager()
+		storageTask = history_task.NewStorageTask(storageManager, configRedis.Client, &config.StorageTask)
+		history_task.SetDefaultStorageTask(storageTask)
+	}
 
 	updateListen := history_task.NewUpdateListen(
 		listenRedis.Client,
-		configRedis.Client,
 		storageTask,
 	)
 
-	return history_task.NewUpdateListenJob(updateListen, storageTask), nil
+	return history_task.NewUpdateListenJob(updateListen), nil
 }
 
 // BuildCreateShardTableJob 构建创建分表任务

@@ -1,0 +1,59 @@
+package options
+
+import "time"
+
+// HistoryStorageConfig describes the physical layout used by the history store.
+// Connection settings remain under datasource; this section only contains
+// partitioning and storage-policy settings.
+type HistoryStorageConfig struct {
+	DatasourceName string                     `json:"datasource-name" mapstructure:"datasource-name"`
+	SQLite         SQLiteHistoryStorageConfig `json:"sqlite" mapstructure:"sqlite"`
+	DM             DMHistoryStorageConfig     `json:"dm" mapstructure:"dm"`
+}
+
+type SQLiteHistoryStorageConfig struct {
+	DatabasePrefix string `json:"database-prefix" mapstructure:"database-prefix"`
+	PastYears      int    `json:"past-years" mapstructure:"past-years"`
+	FutureYears    int    `json:"future-years" mapstructure:"future-years"`
+}
+
+type DMHistoryStorageConfig struct {
+	TablePrefix   string `json:"table-prefix" mapstructure:"table-prefix"`
+	StartDate     string `json:"start-date" mapstructure:"start-date"`
+	IntervalDays  int    `json:"interval-days" mapstructure:"interval-days"`
+	PrecreateDays int    `json:"precreate-days" mapstructure:"precreate-days"`
+}
+
+func (c *HistoryStorageConfig) FillDefaults() {
+	if c == nil {
+		return
+	}
+	if c.DatasourceName == "" {
+		c.DatasourceName = "history"
+	}
+	if c.SQLite.DatabasePrefix == "" {
+		c.SQLite.DatabasePrefix = "data_server"
+	}
+	if c.SQLite.PastYears <= 0 {
+		c.SQLite.PastYears = 1
+	}
+	if c.SQLite.FutureYears <= 0 {
+		c.SQLite.FutureYears = 1
+	}
+	if c.DM.TablePrefix == "" {
+		c.DM.TablePrefix = "record_"
+	}
+	if c.DM.StartDate == "" {
+		c.DM.StartDate = "2026-07-01"
+	}
+	if c.DM.IntervalDays <= 0 {
+		c.DM.IntervalDays = 3
+	}
+	if c.DM.PrecreateDays <= 0 {
+		c.DM.PrecreateDays = 90
+	}
+}
+
+func (c DMHistoryStorageConfig) Start() (time.Time, error) {
+	return time.ParseInLocation("2006-01-02", c.StartDate, time.Local)
+}
