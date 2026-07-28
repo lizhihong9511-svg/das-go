@@ -40,7 +40,7 @@ func NewTBaseEquipmentWriter(db *gorm.DB, redisCli *redis.Redis) *TBaseEquipment
 		"alarm_level":           0,
 	}
 
-	// 已存在设备需要补的字段
+	// InitFields之外，已存在设备还需补充的字段。
 	missingFields := map[string]interface{}{
 		"hang_flag": "",
 		"mrid":      "",
@@ -70,7 +70,7 @@ func (w *TBaseEquipmentWriter) TableName() string {
 func (w *TBaseEquipmentWriter) OverWrite(ctx context.Context) error {
 	log.Infof("========== 开始全量同步设备配置+实时数据: %s ==========", w.TableName())
 
-	// 1. 删除旧配置数据(优先从二级索引获取)
+	// 1. 删除旧配置数据
 	if err := w.deleteConfigOldData(ctx); err != nil {
 		return fmt.Errorf("删除旧设备配置数据失败: %w", err)
 	}
@@ -87,8 +87,8 @@ func (w *TBaseEquipmentWriter) OverWrite(ctx context.Context) error {
 	cfgMrids := extractMrids(keys)
 
 	// 4. 更新配置表二级索引
-	if err := w.updateSecondIndex(ctx, "keys_t_base_equipment", keys); err != nil {
-		log.Warnf("更新设备配置二级索引失败: %v", err)
+	if err := w.updateSecondIndex(ctx, w.config.ConfigIndexKey, keys); err != nil {
+		return fmt.Errorf("更新设备配置二级索引失败: %w", err)
 	}
 
 	// 5. 同步设备实时数据(t_dt_equipment)
@@ -104,23 +104,11 @@ func (w *TBaseEquipmentWriter) OverWrite(ctx context.Context) error {
 func (w *TBaseEquipmentWriter) syncRealTimeDataEquipment(ctx context.Context, cfgMrids map[string]bool) error {
 	log.Infof("开始同步设备实时数据表 %s", w.config.RealTimeTableName)
 
-	// 1. 获取现有实时数据的所有key(优先从二级索引)
-	var rtKeys []string
-	var err error
-
-	if w.config.RealTimeIndexKey != "" {
-		rtKeys, err = w.querySecondIndex(ctx, w.config.RealTimeIndexKey)
-		if err != nil {
-			log.Warnf("查询设备实时数据二级索引失败: %v", err)
-		}
-	}
-
-	if len(rtKeys) == 0 {
-		pattern := w.config.RealTimeTableName + ":"
-		rtKeys, err = w.redisCli.Client.Keys(ctx, pattern).Result()
-		if err != nil {
-			return fmt.Errorf("查询设备实时数据keys失败: %w", err)
-		}
+	// 1. 获取现有实时数据的实际key
+	pattern := w.config.RealTimeTableName + ":*"
+	rtKeys, err := w.scanKeys(ctx, pattern)
+	if err != nil {
+		return fmt.Errorf("查询设备实时数据keys失败: %w", err)
 	}
 
 	log.Infof("设备实时数据表 %s 现有 %d 条记录", w.config.RealTimeTableName, len(rtKeys))
@@ -153,17 +141,16 @@ func (w *TBaseEquipmentWriter) syncRealTimeDataEquipment(ctx context.Context, cf
 		newKeys = append(newKeys, rtKey)
 
 		// 检查实时数据是否已存在
-		exists, _ := w.checkRealTimeDataExists(ctx, mrid)
+		exists, err := w.checkRealTimeDataExists(ctx, mrid)
+		if err != nil {
+			return fmt.Errorf("检查设备实时数据存在性失败 [key=%s]: %w", rtKey, err)
+		}
 
 		if exists {
-			// 已存在的设备: 只补缺失字段(hang_flag, mrid)
-			missingFields := make(map[string]interface{})
-
-			for fieldName, defaultValue := range w.config.MissingFieldsCheck {
-				fieldExists, _ := w.redisCli.Client.HExists(ctx, rtKey, fieldName).Result()
-				if !fieldExists {
-					missingFields[fieldName] = defaultValue
-				}
+			// 已存在的设备: 只补缺失字段，不覆盖已有状态和累计值。
+			missingFields, err := w.getMissingFields(ctx, mrid)
+			if err != nil {
+				return err
 			}
 
 			if len(missingFields) > 0 {
@@ -174,13 +161,7 @@ func (w *TBaseEquipmentWriter) syncRealTimeDataEquipment(ctx context.Context, cf
 		}
 
 		// 新增的设备: 初始化完整实时数据结构
-		initData := make(map[string]interface{})
-		for k, v := range w.config.InitFields {
-			initData[k] = v
-		}
-		initData["mrid"] = mrid
-
-		setMap[rtKey] = initData
+		setMap[rtKey] = w.getInitData(mrid)
 		writtenCount++
 
 		// 达到批量大小,刷新
@@ -205,15 +186,15 @@ func (w *TBaseEquipmentWriter) syncRealTimeDataEquipment(ctx context.Context, cf
 	// 4. 删除残留数据
 	if len(removeKeys) > 0 {
 		log.Infof("删除设备实时数据残留 %d 条", len(removeKeys))
-		if err := w.redisCli.Client.Del(ctx, removeKeys...).Err(); err != nil {
-			log.Warnf("删除设备残留数据失败: %v", err)
+		if err := w.deleteRedisKeys(ctx, removeKeys); err != nil {
+			return fmt.Errorf("删除设备残留数据失败: %w", err)
 		}
 	}
 
 	// 5. 更新实时数据二级索引
 	if w.config.RealTimeIndexKey != "" {
 		if err := w.updateSecondIndex(ctx, w.config.RealTimeIndexKey, newKeys); err != nil {
-			log.Warnf("更新设备实时数据二级索引失败: %v", err)
+			return fmt.Errorf("更新设备实时数据二级索引失败: %w", err)
 		}
 	}
 

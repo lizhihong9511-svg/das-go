@@ -58,7 +58,7 @@ func NewTScadaYcWriter(db *gorm.DB, redisCli *redis.Redis) *TScadaYcWriter {
 		"alarm_type":         0,
 	}
 
-	// 已存在点需要补的字段(一般情况下遥测已存在的不补,因为已有实时值)
+	// 额外补充字段；InitFields中的缺失字段由通用Writer自动补齐。
 	missingFields := map[string]interface{}{}
 
 	cfg := RealTimeTableConfig{

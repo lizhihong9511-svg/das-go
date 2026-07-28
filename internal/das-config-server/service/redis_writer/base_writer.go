@@ -3,6 +3,7 @@ package redis_writer
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -18,6 +19,8 @@ const (
 	RetryInterval = 1000
 	// BatchSize 批量写入大小
 	BatchSize = 10000
+	// RedisScanCount 单次SCAN建议返回数量
+	RedisScanCount = 1000
 )
 
 // TableWriter 表写入器接口
@@ -64,7 +67,7 @@ func (b *BaseWriter) CheckSecondIndex(ctx context.Context) bool {
 // deleteOldKeys 删除旧数据
 func (b *BaseWriter) deleteOldKeys(ctx context.Context, tableName string) error {
 	pattern := tableName + ":*"
-	keys, err := b.redisCli.Client.Keys(ctx, pattern).Result()
+	keys, err := b.scanKeys(ctx, pattern)
 	if err != nil {
 		return fmt.Errorf("查询旧keys失败: %w", err)
 	}
@@ -76,13 +79,45 @@ func (b *BaseWriter) deleteOldKeys(ctx context.Context, tableName string) error 
 
 	log.Infof("表 %s 发现 %d 条旧数据,开始删除", tableName, len(keys))
 
-	// 分批删除
-	err = b.redisCli.Client.Del(ctx, keys...).Err()
-	if err != nil {
+	if err := b.deleteRedisKeys(ctx, keys); err != nil {
 		return fmt.Errorf("删除旧数据失败: %w", err)
 	}
 
 	log.Infof("表 %s 旧数据删除完成", tableName)
+	return nil
+}
+
+func (b *BaseWriter) scanKeys(ctx context.Context, pattern string) ([]string, error) {
+	var (
+		cursor uint64
+		keys   []string
+	)
+
+	for {
+		batch, nextCursor, err := b.redisCli.Client.Scan(ctx, cursor, pattern, RedisScanCount).Result()
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, batch...)
+		cursor = nextCursor
+		if cursor == 0 {
+			break
+		}
+	}
+
+	return keys, nil
+}
+
+func (b *BaseWriter) deleteRedisKeys(ctx context.Context, keys []string) error {
+	for start := 0; start < len(keys); start += BatchSize {
+		end := start + BatchSize
+		if end > len(keys) {
+			end = len(keys)
+		}
+		if err := b.redisCli.Client.Del(ctx, keys[start:end]...).Err(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -208,15 +243,8 @@ func (b *BaseWriter) flushToRedis(ctx context.Context, batchData map[string]inte
 // updateSecondIndex 更新二级索引
 func (b *BaseWriter) updateSecondIndex(ctx context.Context, tableName string, keys []string) error {
 	indexKey := secondIndexKey(tableName)
-
-	// 使用分号分隔所有keys
-	indexValue := ""
-	for i, key := range keys {
-		if i > 0 {
-			indexValue += ";"
-		}
-		indexValue += key
-	}
+	keys = normalizeSecondIndexKeys(keys)
+	indexValue := strings.Join(keys, ";")
 
 	// 写入二级索引
 	err := b.redisCli.Client.Set(ctx, indexKey, indexValue, 0).Err()
@@ -226,6 +254,24 @@ func (b *BaseWriter) updateSecondIndex(ctx context.Context, tableName string, ke
 
 	log.Infof("表 %s 二级索引更新完成,共 %d 个keys", tableName, len(keys))
 	return nil
+}
+
+func normalizeSecondIndexKeys(keys []string) []string {
+	seen := make(map[string]struct{}, len(keys))
+	result := make([]string, 0, len(keys))
+	for _, key := range keys {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, key)
+	}
+	sort.Strings(result)
+	return result
 }
 
 // querySecondIndex 查询二级索引

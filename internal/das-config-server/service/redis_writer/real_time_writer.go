@@ -25,7 +25,7 @@ type RealTimeTableConfig struct {
 	RealTimeIndexKey   string                 // 实时数据表二级索引(如 keys_t_dt_yc)
 	PrimaryKey         string                 // 主键字段名
 	InitFields         map[string]interface{} // 新增点的初始化字段值
-	MissingFieldsCheck map[string]interface{} // 已存在点需要补的字段值
+	MissingFieldsCheck map[string]interface{} // InitFields之外，已存在点还需补充的字段
 }
 
 // RealTimeWriter 关联实时数据的Writer基类
@@ -73,7 +73,7 @@ func (r *RealTimeWriter) OverWrite(ctx context.Context) error {
 	// 4. 更新配置表二级索引
 	if r.config.ConfigIndexKey != "" {
 		if err := r.updateSecondIndex(ctx, r.config.ConfigIndexKey, keys); err != nil {
-			log.Warnf("更新配置表二级索引失败: %v", err)
+			return fmt.Errorf("更新配置表二级索引失败: %w", err)
 		}
 	}
 
@@ -88,37 +88,27 @@ func (r *RealTimeWriter) OverWrite(ctx context.Context) error {
 
 // deleteConfigOldData 删除旧配置数据
 func (r *RealTimeWriter) deleteConfigOldData(ctx context.Context) error {
-	// 优先从二级索引获取旧key列表
-	var oldKeys []string
-	var err error
-
-	if r.config.ConfigIndexKey != "" {
-		oldKeys, err = r.querySecondIndex(ctx, r.config.ConfigIndexKey)
-		if err != nil {
-			log.Warnf("查询二级索引失败: %v", err)
-		}
-	}
-
-	// 没有索引或查询失败,使用keys扫描
-	if len(oldKeys) == 0 {
-		pattern := r.config.ConfigTableName + ":*"
-		oldKeys, err = r.redisCli.Client.Keys(ctx, pattern).Result()
-		if err != nil {
-			return fmt.Errorf("查询旧keys失败: %w", err)
-		}
-	}
-
-	if len(oldKeys) == 0 {
-		log.Debugf("配置表 %s 无旧数据需要删除", r.config.ConfigTableName)
-		return nil
-	}
-
-	log.Infof("配置表 %s 发现 %d 条旧数据,开始删除", r.config.ConfigTableName, len(oldKeys))
-
-	// 分批删除
-	err = r.redisCli.Client.Del(ctx, oldKeys...).Err()
+	// 全量同步以Redis实际key为准，避免二级索引缺失或不完整时漏删旧数据。
+	pattern := r.config.ConfigTableName + ":*"
+	oldKeys, err := r.scanKeys(ctx, pattern)
 	if err != nil {
-		return fmt.Errorf("删除旧数据失败: %w", err)
+		return fmt.Errorf("查询旧keys失败: %w", err)
+	}
+
+	if len(oldKeys) > 0 {
+		log.Infof("配置表 %s 发现 %d 条旧数据,开始删除", r.config.ConfigTableName, len(oldKeys))
+		if err := r.deleteRedisKeys(ctx, oldKeys); err != nil {
+			return fmt.Errorf("删除旧数据失败: %w", err)
+		}
+	} else {
+		log.Debugf("配置表 %s 无旧数据需要删除", r.config.ConfigTableName)
+	}
+
+	// 旧索引同样清空，后续按本次数据库结果重新生成。
+	if r.config.ConfigIndexKey != "" {
+		if err := r.redisCli.Client.Del(ctx, secondIndexKey(r.config.ConfigIndexKey)).Err(); err != nil {
+			return fmt.Errorf("删除旧配置二级索引失败: %w", err)
+		}
 	}
 
 	return nil
@@ -319,24 +309,12 @@ func (r *RealTimeWriter) syncRealTimeRecordsByMrids(ctx context.Context, mrids [
 
 		fields := make(map[string]interface{})
 		if exists > 0 {
-			for fieldName, defaultValue := range r.config.MissingFieldsCheck {
-				fieldExists, err := r.redisCli.Client.HExists(ctx, rtKey, fieldName).Result()
-				if err != nil {
-					return fmt.Errorf("check real-time redis field failed [key=%s, field=%s]: %w", rtKey, fieldName, err)
-				}
-				if !fieldExists {
-					if fieldName == r.config.PrimaryKey {
-						fields[fieldName] = mrid
-					} else {
-						fields[fieldName] = defaultValue
-					}
-				}
+			fields, err = r.getMissingFields(ctx, mrid)
+			if err != nil {
+				return err
 			}
 		} else {
-			for k, v := range r.config.InitFields {
-				fields[k] = v
-			}
-			fields[r.config.PrimaryKey] = mrid
+			fields = r.realTimeFieldDefaults(mrid)
 		}
 
 		if len(fields) > 0 {
@@ -438,24 +416,12 @@ func (r *RealTimeWriter) syncRealTimeRecordByMrid(ctx context.Context, mrid stri
 
 	fields := make(map[string]interface{})
 	if exists > 0 {
-		for fieldName, defaultValue := range r.config.MissingFieldsCheck {
-			fieldExists, err := r.redisCli.Client.HExists(ctx, rtKey, fieldName).Result()
-			if err != nil {
-				return fmt.Errorf("check real-time redis field failed [key=%s, field=%s]: %w", rtKey, fieldName, err)
-			}
-			if !fieldExists {
-				if fieldName == r.config.PrimaryKey {
-					fields[fieldName] = mrid
-				} else {
-					fields[fieldName] = defaultValue
-				}
-			}
+		fields, err = r.getMissingFields(ctx, mrid)
+		if err != nil {
+			return err
 		}
 	} else {
-		for k, v := range r.config.InitFields {
-			fields[k] = v
-		}
-		fields[r.config.PrimaryKey] = mrid
+		fields = r.realTimeFieldDefaults(mrid)
 	}
 
 	if len(fields) == 0 {
@@ -471,24 +437,11 @@ func (r *RealTimeWriter) syncRealTimeRecordByMrid(ctx context.Context, mrid stri
 func (r *RealTimeWriter) syncRealTimeData(ctx context.Context, cfgMrids map[string]bool) error {
 	log.Infof("开始同步实时数据表 %s", r.config.RealTimeTableName)
 
-	// 1. 获取现有实时数据的所有key
-	var rtKeys []string
-	var err error
-
-	if r.config.RealTimeIndexKey != "" {
-		rtKeys, err = r.querySecondIndex(ctx, r.config.RealTimeIndexKey)
-		if err != nil {
-			log.Warnf("查询实时数据二级索引失败: %v", err)
-		}
-	}
-
-	// 没有索引或查询失败,使用keys扫描
-	if len(rtKeys) == 0 {
-		pattern := r.config.RealTimeTableName + ":*"
-		rtKeys, err = r.redisCli.Client.Keys(ctx, pattern).Result()
-		if err != nil {
-			return fmt.Errorf("查询实时数据keys失败: %w", err)
-		}
+	// 1. 以Redis实际key为准，二级索引只用于查询加速，不能作为全量清理依据。
+	pattern := r.config.RealTimeTableName + ":*"
+	rtKeys, err := r.scanKeys(ctx, pattern)
+	if err != nil {
+		return fmt.Errorf("查询实时数据keys失败: %w", err)
 	}
 
 	log.Infof("实时数据表 %s 现有 %d 条记录", r.config.RealTimeTableName, len(rtKeys))
@@ -507,9 +460,6 @@ func (r *RealTimeWriter) syncRealTimeData(ctx context.Context, cfgMrids map[stri
 			// 配置中已不存在,标记删除
 			log.Debugf("%s 从配置中移除,删除实时数据: %s", r.config.ConfigTableName, mrid)
 			removeKeys = append(removeKeys, key)
-		} else {
-			// 配置中仍存在,保留
-			newKeys = append(newKeys, key)
 		}
 	}
 
@@ -527,12 +477,15 @@ func (r *RealTimeWriter) syncRealTimeData(ctx context.Context, cfgMrids map[stri
 		// 检查实时数据是否已存在
 		exists, err := r.checkRealTimeDataExists(ctx, mrid)
 		if err != nil {
-			log.Warnf("检查实时数据存在性失败: %v", err)
+			return fmt.Errorf("检查实时数据存在性失败 [key=%s]: %w", rtKey, err)
 		}
 
 		if exists {
 			// 已存在的点: 只补缺失字段,不覆盖已有值
-			missingFields := r.getMissingFields(ctx, mrid)
+			missingFields, err := r.getMissingFields(ctx, mrid)
+			if err != nil {
+				return err
+			}
 			if len(missingFields) > 0 {
 				setMap[rtKey] = missingFields
 				writtenCount++
@@ -566,15 +519,15 @@ func (r *RealTimeWriter) syncRealTimeData(ctx context.Context, cfgMrids map[stri
 	// 4. 删除残留数据
 	if len(removeKeys) > 0 {
 		log.Infof("删除实时数据表 %s 残留数据 %d 条", r.config.RealTimeTableName, len(removeKeys))
-		if err := r.redisCli.Client.Del(ctx, removeKeys...).Err(); err != nil {
-			log.Warnf("删除残留数据失败: %v", err)
+		if err := r.deleteRedisKeys(ctx, removeKeys); err != nil {
+			return fmt.Errorf("删除实时数据残留失败: %w", err)
 		}
 	}
 
 	// 5. 更新实时数据二级索引
 	if r.config.RealTimeIndexKey != "" {
 		if err := r.updateSecondIndex(ctx, r.config.RealTimeIndexKey, newKeys); err != nil {
-			log.Warnf("更新实时数据二级索引失败: %v", err)
+			return fmt.Errorf("更新实时数据二级索引失败: %w", err)
 		}
 	}
 
@@ -589,37 +542,38 @@ func (r *RealTimeWriter) checkRealTimeDataExists(ctx context.Context, mrid strin
 }
 
 // getMissingFields 获取已存在点需要补的字段
-func (r *RealTimeWriter) getMissingFields(ctx context.Context, mrid string) map[string]interface{} {
+func (r *RealTimeWriter) getMissingFields(ctx context.Context, mrid string) (map[string]interface{}, error) {
 	result := make(map[string]interface{})
 	rtKey := fmt.Sprintf("%s:%s", r.config.RealTimeTableName, mrid)
 
-	for fieldName, defaultValue := range r.config.MissingFieldsCheck {
-		// 检查字段是否已存在
-		exists, err := r.redisCli.Client.HExists(ctx, rtKey, fieldName).Result()
-		if err != nil {
-			log.Warnf("检查字段存在性失败 [key=%s, field=%s]: %v", rtKey, fieldName, err)
-			continue
-		}
-		if !exists {
+	existingFields, err := r.redisCli.Client.HGetAll(ctx, rtKey).Result()
+	if err != nil {
+		return nil, fmt.Errorf("读取实时数据字段失败 [key=%s]: %w", rtKey, err)
+	}
+
+	for fieldName, defaultValue := range r.realTimeFieldDefaults(mrid) {
+		if _, exists := existingFields[fieldName]; !exists {
 			result[fieldName] = defaultValue
 		}
 	}
 
-	return result
+	return result, nil
 }
 
 // getInitData 获取新增点的初始化数据
 func (r *RealTimeWriter) getInitData(mrid string) map[string]interface{} {
-	result := make(map[string]interface{})
+	return r.realTimeFieldDefaults(mrid)
+}
 
-	// 复制所有初始化字段
-	for k, v := range r.config.InitFields {
-		result[k] = v
+func (r *RealTimeWriter) realTimeFieldDefaults(mrid string) map[string]interface{} {
+	result := make(map[string]interface{}, len(r.config.InitFields)+len(r.config.MissingFieldsCheck)+1)
+	for fieldName, defaultValue := range r.config.InitFields {
+		result[fieldName] = defaultValue
 	}
-
-	// 设置mrid
+	for fieldName, defaultValue := range r.config.MissingFieldsCheck {
+		result[fieldName] = defaultValue
+	}
 	result[r.config.PrimaryKey] = mrid
-
 	return result
 }
 
@@ -630,7 +584,7 @@ func (r *RealTimeWriter) flushRealTimeData(ctx context.Context, data map[string]
 			continue
 		}
 
-		// 使用HSet写入,已有字段不会被覆盖
+		// 调用方只传新增点初始化字段或已有点缺失字段。
 		var err error
 		for retry := 0; retry < MaxRetryTimes; retry++ {
 			err = r.redisCli.Client.HSet(ctx, key, fields).Err()
@@ -661,10 +615,10 @@ func extractMrids(keys []string) map[string]bool {
 	return result
 }
 
-// extractMridFromKey 从Redis key中提取mrid
+// extractMridFromKey 从Redis key中去掉表名前缀，mrid本身可能包含冒号。
 func extractMridFromKey(key string) string {
-	idx := strings.LastIndex(key, ":")
-	if idx == -1 {
+	idx := strings.IndexByte(key, ':')
+	if idx == -1 || idx == len(key)-1 {
 		return ""
 	}
 	return key[idx+1:]

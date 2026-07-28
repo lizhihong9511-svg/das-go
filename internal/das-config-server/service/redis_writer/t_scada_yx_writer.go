@@ -33,7 +33,7 @@ func NewTScadaYxWriter(db *gorm.DB, redisCli *redis.Redis) *TScadaYxWriter {
 		"alarm_type":    0,
 	}
 
-	// 已存在点需要补的字段
+	// 额外补充字段；InitFields中的缺失字段由通用Writer自动补齐。
 	missingFields := map[string]interface{}{}
 
 	cfg := RealTimeTableConfig{

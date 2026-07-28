@@ -24,7 +24,7 @@ func NewTStatisticsCfgWriter(db *gorm.DB, redisCli *redis.Redis) *TStatisticsCfg
 		"time_stamp": 0,
 	}
 
-	// 已存在点需要补的字段
+	// InitFields之外，已存在点还需补充的字段。
 	missingFields := map[string]interface{}{
 		"value": 0,
 	}
@@ -82,9 +82,9 @@ func (w *TStatisticsCfgWriter) OverWrite(ctx context.Context) error {
 func (w *TStatisticsCfgWriter) syncRealTimeDataStatistics(ctx context.Context, cfgMrids map[string]bool) error {
 	log.Infof("开始同步统计点实时数据表 %s", w.config.RealTimeTableName)
 
-	// 1. 获取现有实时数据的所有key(统计点没有二级索引,使用keys扫描)
-	pattern := w.config.RealTimeTableName + ":"
-	rtKeys, err := w.redisCli.Client.Keys(ctx, pattern).Result()
+	// 1. 获取现有实时数据的所有key
+	pattern := w.config.RealTimeTableName + ":*"
+	rtKeys, err := w.scanKeys(ctx, pattern)
 	if err != nil {
 		return fmt.Errorf("查询统计点实时数据keys失败: %w", err)
 	}
@@ -122,12 +122,10 @@ func (w *TStatisticsCfgWriter) syncRealTimeDataStatistics(ctx context.Context, c
 		newKeys = append(newKeys, rtKey)
 
 		if rtmrids[mrid] {
-			// 已存在的点: 只补缺失字段(value)
-			missingFields := make(map[string]interface{})
-
-			exists, _ := w.redisCli.Client.HExists(ctx, rtKey, "value").Result()
-			if !exists {
-				missingFields["value"] = 0
+			// 已存在的点: 只补缺失字段，不覆盖已有值。
+			missingFields, err := w.getMissingFields(ctx, mrid)
+			if err != nil {
+				return err
 			}
 
 			if len(missingFields) > 0 {
@@ -138,13 +136,7 @@ func (w *TStatisticsCfgWriter) syncRealTimeDataStatistics(ctx context.Context, c
 		}
 
 		// 新增的点: 初始化完整数据结构
-		initData := map[string]interface{}{
-			"value":      0,
-			"quality":    0,
-			"mrid":       mrid,
-			"time_stamp": 0,
-		}
-		setMap[rtKey] = initData
+		setMap[rtKey] = w.getInitData(mrid)
 		writtenCount++
 
 		// 达到批量大小,刷新
@@ -169,8 +161,8 @@ func (w *TStatisticsCfgWriter) syncRealTimeDataStatistics(ctx context.Context, c
 	// 4. 删除残留数据
 	if len(removeKeys) > 0 {
 		log.Infof("删除统计点实时数据残留 %d 条", len(removeKeys))
-		if err := w.redisCli.Client.Del(ctx, removeKeys...).Err(); err != nil {
-			log.Warnf("删除统计点残留数据失败: %v", err)
+		if err := w.deleteRedisKeys(ctx, removeKeys); err != nil {
+			return fmt.Errorf("删除统计点残留数据失败: %w", err)
 		}
 	}
 
