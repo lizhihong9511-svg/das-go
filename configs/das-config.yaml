@@ -50,6 +50,10 @@ datasource:
     log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
     auto-migrate: false
 
+    # 历史存储实现由本项选择：dm8 使用 DM 三日分表；sqlite 使用季度数据库文件。
+    # 切换到 SQLite 时：database-type 改为 sqlite，database 改为目录（例如 D:/data/164sqlite）；
+    # host、username、password 对 SQLite 无效，可删除或保留为空。
+    # SQLite 建议：max-idle-connections: 2，max-open-connections: 8（写入仍由 Store 串行化）。
   - name: history
     database: data_server # 系统所用的数据库名
     database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
@@ -61,6 +65,22 @@ datasource:
     max-connection-life-time: 30m # 连接最大存活时间（改为 30 分钟，避免批量插入时连接断开）
     log-level: 2 # GORM log level, 1: silent(关闭SQL日志), 2:error, 3:warn, 4:info  (打印sql影响数据存储速率)
     auto-migrate: false
+
+# 历史数据物理布局。程序根据 datasource 中 name=history 的 database-type 自动选择实现。
+#
+# DM：database-type 为 dm8 时按三日分表存储，例如 record_20260725。
+# SQLite：database-type 为 sqlite 时按自然季度存储，例如 data_server2026Q3.db。
+history-storage:
+  datasource-name: history
+  sqlite:
+    database-prefix: data_server # 文件名：data_server2026Q3.db
+    past-years: 1 # 启动时加载过去 1 个自然年度内已存在的季度库
+    future-years: 1 # 预创建当前季度到未来 1 个自然年度的季度库
+  dm:
+    table-prefix: record_
+    start-date: "2026-07-01" # 三日分片锚点；需与现有 record_YYYYMMDD 分表序列一致
+    interval-days: 3
+    precreate-days: 90 # 每日确保未来 90 天的分表存在
 
 rocketmq:
   name-srvs:
