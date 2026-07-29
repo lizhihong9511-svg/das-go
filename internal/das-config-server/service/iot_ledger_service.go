@@ -1128,7 +1128,6 @@ func (i iotLedgerService) GetEdgeEquipmentConfig(c *gin.Context, mrid string) (i
 		} else {
 			iotMqttManagementChannelStateStr = "MQTT管理通道状态:"
 		}
-		iotEquipmentConfigVO.IotMqttManagementChannelState = &iotMqttManagementChannelState
 		plaintext := strings.Join([]string{"主站IP:" + iotHostIp, "主站端口:" + originHostPortStr, "USERNAME:" + iotUsername, "PASSWORD:" + iotPassword, iotMqttManagementChannelStateStr + strconv.Itoa(iotMqttManagementChannelState), "OBJECT:" + object, "KEYRULES:" + keyRules, "GetURL:" + getUrl, "GATEWAYID:" + gatewayId, "CLIENTID:" + clientId}, "|")
 		iotEquipmentConfigVO.Plaintext = plaintext
 		iotEquipmentConfigVO.Ciphertext = "unused"

@@ -565,7 +565,19 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 		Model(&tbaseequipment.TBaseEquipment{}).
 		Where("radio_area_mrid IS NOT NULL").
 		Where("equipment_type != ?", equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel())
-
+	if feederMrid != "" {
+		if baseFeeder.Type == 100012 {
+			query = query.Where("power_grid_unit_mrid = ?", feederMrid)
+		} else {
+			query = query.Where("feeder_mrid = ?", feederMrid)
+		}
+	}
+	if stationMrid != "" {
+		query = query.Where("station_mrid = ?", stationMrid)
+	}
+	if radioAreaMrid != "" {
+		query = query.Where("radio_area_mrid = ?", radioAreaMrid)
+	}
 	var equipmentList []*tbaseequipment.TBaseEquipment
 	if err := query.Find(&equipmentList).Error; err != nil {
 		return nil, err
