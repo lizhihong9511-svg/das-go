@@ -2501,26 +2501,50 @@ func (t *SensitivityLineBalanceTask) toBalanceUsePhotovoltaic(ctx context.Contex
 // 方法作用：生成或更新平衡输出记录
 // 必要性：记录各台区的调节输出
 func (t *SensitivityLineBalanceTask) genOrSetOutput(output *api.BalanceOutput, outputMap map[string]api.BalanceOutput, balanceNode *api.BalanceNode, zoneIdToZone map[string]api.ZoneInfo, balanceManageVO *api.BalanceManageVO, feederId string, balanceDispatchType enums.BalanceDispatchType) {
-	if output == nil {
-		output = &api.BalanceOutput{}
-	}
+	isNew := output == nil || output.ID == ""
 
 	zoneInfo, exists := zoneIdToZone[balanceNode.CourtsId]
-	if !exists {
-		return
-	}
 
-	now := time.Now()
-	if output.ID == "" {
+	if isNew {
+		output = &api.BalanceOutput{}
 		output.ID = utils.GenerateUUID()
+		output.AreaID = feederId
+		output.ControlAreaID = balanceNode.CourtsId
+		if exists {
+			output.ControlAreaName = zoneInfo.Name
+		}
+		if balanceNode.RangeVO != nil {
+			output.UpValue = float32(balanceNode.RangeVO.UpValue)
+			output.DownValue = float32(balanceNode.RangeVO.DownValue)
+		}
+		now := time.Now()
+		output.ControlTime = &now
+
+		allocatedP := balanceNode.AllocatedP
+		if balanceDispatchType == enums.BalanceDispatchToUp {
+			output.TargetValue = float32(math.Abs(allocatedP))
+		} else {
+			output.TargetValue = float32(-math.Abs(allocatedP))
+		}
+
+		output.ControlManageID = balanceManageVO.ControlManageId
+		output.FeederID = feederId
+		output.BalanceDispatchType = string(balanceDispatchType)
+	} else {
+		if balanceNode.RangeVO != nil {
+			output.UpValue += float32(balanceNode.RangeVO.UpValue)
+			output.DownValue += float32(balanceNode.RangeVO.DownValue)
+		}
+
+		allocatedP := balanceNode.AllocatedP
+		var thisTargetValue float32
+		if balanceDispatchType == enums.BalanceDispatchToUp {
+			thisTargetValue = float32(math.Abs(allocatedP))
+		} else {
+			thisTargetValue = float32(-math.Abs(allocatedP))
+		}
+		output.TargetValue += thisTargetValue
 	}
-	output.ControlAreaID = balanceNode.CourtsId
-	output.ControlAreaName = zoneInfo.Name
-	output.TargetValue = float32(balanceNode.AllocatedP)
-	output.BalanceDispatchType = string(balanceDispatchType)
-	output.ControlTime = &now
-	output.FeederID = feederId
-	output.ControlManageID = balanceManageVO.ControlManageId
 
 	outputMap[balanceNode.CourtsId] = *output
 }
