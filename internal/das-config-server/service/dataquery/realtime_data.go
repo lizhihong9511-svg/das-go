@@ -823,8 +823,6 @@ func (r *realtimeDataQueryService) GetRadioAreaByType(ctx context.Context, dto *
 	}
 
 	radioAreaAndTransformerMap := make(map[string]*dataquery_api.RadioAreaAndTransformerVO)
-	radioAreaMridOrder := make([]string, 0)
-
 	// 台区id -> 变电站列表
 	for _, equip := range equipmentList {
 		if equip.RadioAreaMrid == nil || *equip.RadioAreaMrid == "" {
@@ -849,7 +847,7 @@ func (r *realtimeDataQueryService) GetRadioAreaByType(ctx context.Context, dto *
 	for mrid := range radioAreaAndTransformerMap {
 		radioAreaMrids = append(radioAreaMrids, mrid)
 	}
-	// 以下查台区下的变电站
+	// 以下查台区下的变压器
 	transformerQuery := r.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
 		Model(&tbaseequipment.TBaseEquipment{}).
 		Where("equipment_type = ?", equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel()).
@@ -865,8 +863,6 @@ func (r *realtimeDataQueryService) GetRadioAreaByType(ctx context.Context, dto *
 	if err := transformerQuery.Find(&transformers).Error; err != nil {
 		return nil, err
 	}
-
-	transformerIdSet := make(map[string]map[string]struct{})
 	for _, transformer := range transformers {
 		if transformer.RadioAreaMrid == nil || *transformer.RadioAreaMrid == "" {
 			continue
@@ -875,27 +871,31 @@ func (r *realtimeDataQueryService) GetRadioAreaByType(ctx context.Context, dto *
 		if _, exists := radioAreaAndTransformerMap[*transformer.RadioAreaMrid]; !exists {
 			continue
 		}
-
-		if _, exists := transformerIdSet[*transformer.RadioAreaMrid]; !exists {
-			transformerIdSet[*transformer.RadioAreaMrid] = make(map[string]struct{})
-		}
-		transformerIdSet[*transformer.RadioAreaMrid][transformer.Mrid] = struct{}{}
-	}
-
-	for _, mrid := range radioAreaMridOrder {
-		vo := radioAreaAndTransformerMap[mrid]
-		if ids, exists := transformerIdSet[mrid]; exists {
-			for id := range ids {
-				vo.TransformerIds = append(vo.TransformerIds, id)
-			}
-		}
+		radioAreaAndTransformerVO := radioAreaAndTransformerMap[*transformer.RadioAreaMrid]
+		radioAreaAndTransformerVO.TransformerIds = append(radioAreaAndTransformerVO.TransformerIds, transformer.Mrid)
+		radioAreaAndTransformerMap[*transformer.RadioAreaMrid] = radioAreaAndTransformerVO
 	}
 
 	result := make([]*dataquery_api.RadioAreaAndTransformerVO, 0, len(radioAreaAndTransformerMap))
-	for _, mrid := range radioAreaMridOrder {
-		result = append(result, radioAreaAndTransformerMap[mrid])
-	}
+	for _, vo := range radioAreaAndTransformerMap {
+		ids := vo.TransformerIds
+		// 去重：用map[string]struct{}做临时集合
+		uniqueMap := make(map[string]struct{})
+		var uniqueIds []string
 
+		for _, id := range ids {
+			uniqueMap[id] = struct{}{}
+		}
+
+		// 遍历map还原切片
+		for k := range uniqueMap {
+			uniqueIds = append(uniqueIds, k)
+		}
+
+		// 赋值回VO
+		vo.TransformerIds = uniqueIds
+		result = append(result, vo)
+	}
 	return result, nil
 }
 func (r *realtimeDataQueryService) GetRangeDataFromRedis(ctx context.Context, stationMrid string, feederMrid string, radioAreaMrid string) (*dataquery_api.RangeDataVO, error) {
