@@ -9,6 +9,7 @@ type DeviceDTO struct {
 	Current       *float32 // 当前电流
 	Cos           *float32 // 功率因数
 	LoadRate      *float32 // 负载率
+	NowLoad       *float32 // 电压合格率
 	ActivePower   *float32 // 当前有功功率
 	ReactivePower *float32 // 当前无功功率
 	DiffValue     *float32 // 电压差值

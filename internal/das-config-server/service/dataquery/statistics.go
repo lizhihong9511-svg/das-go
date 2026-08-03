@@ -630,7 +630,9 @@ func (s *statisticsService) GetCourtsListByType(ctx context.Context, feederId st
 // 返回: 台区列表
 func (s *statisticsService) GetCourtsList(ctx context.Context, feederId string, equipmentType string) ([]*tbaseradioarea.TBaseRadioArea, error) {
 	areaList := make([]*tbaseradioarea.TBaseRadioArea, 0)
-
+	if equipmentType == "" {
+		return areaList, nil
+	}
 	// 1. 查询设备列表
 	var equipmentList []*tbaseequipment.TBaseEquipment
 	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).

@@ -123,6 +123,23 @@ func (c *dasGraphClient) QueryRelationShipByGraphId(graphId, outputBreakerId str
 	return data, nil
 }
 
+func (c *dasGraphClient) QueryAssetKindMapByGraphId(graphId string) (map[string]string, error) {
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/balance/queryAssetKindMapByGraphId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[map[string]string](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
 func (c *dasGraphClient) QueryBreakerByGraphId(graphId string) (map[string]map[string]string, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)

@@ -124,7 +124,7 @@ func (s *Service) SimulationLogService() SimulationLogService {
 	return newSimulationLogService(
 		s.store.SimulationLogRepository(),
 		NewYfkAdapterService(),
-		NewCalculationService(s.store.FeederImpedanceRepository()),
+		NewCalculationService(s.store.FeederImpedanceRepository(), dasclient.NewDasGraphHttpClient().TopoAnalysisService()),
 	)
 }
 
@@ -150,7 +150,7 @@ func (s *Service) LineBalanceService() LineBalanceService {
 		s.store.BalanceOutputRepository(),
 		s.store.DeductionDataRepository(),
 		s.store.SimulationLogRepository(),
-		NewCalculationService(s.store.FeederImpedanceRepository()),
+		NewCalculationService(s.store.FeederImpedanceRepository(), dasclient.NewDasGraphHttpClient().TopoAnalysisService()),
 		yfkclient.NewYfkHttpClient().BaseFeederService(),
 	)
 }

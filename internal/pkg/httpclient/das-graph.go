@@ -35,4 +35,5 @@ type TopoAnalysisService interface {
 	QueryAdjacentFaGraphAndFeederTopology(feederId string) (map[string]string, error)
 	QueryNodeMapByIds(ids []string) (map[string]*api.NodeDTO, error)
 	GetDeviceElectricSides(graphId, switchId string) ([]*api.DeviceElectricSide, error)
+	QueryAssetKindMapByGraphId(graphId string) (map[string]string, error)
 }

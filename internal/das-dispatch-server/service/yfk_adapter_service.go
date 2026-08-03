@@ -211,6 +211,9 @@ func (s *yfkAdapterService) GetDeviceById(ctx context.Context, tokenId, deviceId
 		case "LoadRate":
 			v := float32(analog.Value)
 			dto.LoadRate = &v
+		case "PhVPassDay_phsA":
+			v := float32(analog.Value)
+			dto.NowLoad = &v
 		}
 	}
 	for _, led := range device.Ledger {
