@@ -16,7 +16,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/listener"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
-	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
@@ -36,6 +35,7 @@ type apiServer struct {
 	service          srv_interface.Service
 	storageTask      *history_task.StorageTask
 	configVersionSvc srv_interface.ConfigVersionDb0Service
+	cacheService     srv_interface.CacheService
 }
 
 type preparedAPIServer struct {
@@ -82,15 +82,17 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 
 	// 创建定时任务管理器
 	manager := jobs.NewManager(svc, cfg.ScheduledTasks, jobs.RuntimeDependencies{StorageTask: storageTask})
+	cacheService := svc.CacheService()
 	server := &apiServer{
 		gs:  gs,
 		cfg: cfg,
 		//redisOptions:     cfg.RedisOptions,
 		genericAPIServer: genericServer,
 		//gRPCAPIServer:    grpcServer,
-		manager:     manager,
-		service:     svc,
-		storageTask: storageTask,
+		manager:      manager, // 保存定时任务管理器
+		service:      svc,
+		storageTask:  storageTask,
+		cacheService: cacheService,
 	}
 
 	return server, nil
@@ -100,8 +102,15 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 	log.Info("加载路由和中间件...")
 	initRouter(s.genericAPIServer.Engine)
 
+	// 启动时初始化基础配置缓存（厂站/馈线/台区等），
+	// 否则告警等接口在 MQ 首次消费前做名称富化时缓存为空，导致字段返回空字符串
+	log.Info("启动基础配置缓存同步...")
+	if s.cacheService != nil {
+		s.cacheService.Start()
+	}
+
 	// 初始化配置版本监听器
-	s.configVersionSvc = initConfigVersionListener(s.service, s.storageTask)
+	s.configVersionSvc = initConfigVersionListener(s.service, s.cacheService, s.storageTask)
 
 	if s.manager != nil {
 		log.Info("启动定时任务...")
@@ -132,6 +141,9 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 				log.Errorf("停止存储任务失败: %v", err)
 			}
 		}
+		if s.cacheService != nil {
+			s.cacheService.Stop()
+		}
 		datasource.GetDataSourceManager().CloseAll()
 
 		return nil
@@ -143,6 +155,7 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 // initConfigVersionListener 初始化配置版本监听器
 func initConfigVersionListener(
 	srv srv_interface.Service,
+	cacheService srv_interface.CacheService,
 	storageTask *history_task.StorageTask,
 ) srv_interface.ConfigVersionDb0Service {
 	log.Info("初始化配置版本监听器...")
@@ -151,7 +164,7 @@ func initConfigVersionListener(
 	// 创建配置版本监听器（始终初始化）
 	configVersionListener := listener.NewConfigVersionListener(
 		configVersionSvc,
-		utils.GlobalCache,
+		cacheService,
 		storageTask, // 传入storageTask用于配置变化时重启
 	)
 
