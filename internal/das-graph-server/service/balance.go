@@ -14,6 +14,7 @@ type BalanceService interface {
 	QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) ([]*api.NodeDTO, error)
 	OrderNearestTransformerList(ctx context.Context, deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error)
 	QueryRelationShipByGraphId(ctx context.Context, graphId string, outputBreakerId string) (*api.TreeNodeDTO, error)
+	QueryAssetKindMapByGraphId(ctx context.Context, graphId string) (map[string]string, error)
 }
 
 func (b *balanceService) QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) ([]*api.NodeDTO, error) {
@@ -40,6 +41,42 @@ func (b *balanceService) QueryRelatedSwitchByTransformerId(ctx context.Context, 
 		})
 	}
 	return result, nil
+}
+func (b *balanceService) QueryAssetKindMapByGraphId(ctx context.Context, graphId string) (map[string]string, error) {
+	query := "MATCH(f:FILE {id:$graphId}) WITH f as f \n" +
+		"MATCH(f)<-[:FILE_TO]-(n{type:'ACLineSegment'})-[:Assets]->(k)\n" +
+		"WHERE k.ProductAssetModel IS NOT NULL \n" +
+		"RETURN DISTINCT n.Assets AS asset, k.ProductAssetModel AS kind"
+
+	param := map[string]interface{}{
+		"graphId": graphId,
+	}
+
+	queryResult, err := b.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, param, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	assetKindMap := make(map[string]string)
+	for queryResult.Next() {
+		record := queryResult.Record()
+		asset, _ := record.Get("asset")
+		kind, _ := record.Get("kind")
+		a, _ := asset.(string)
+		k, _ := kind.(string)
+
+		// 去掉 PD_ 前缀，与 Java 实现保持一致
+		if len(k) >= 3 && k[:3] == "PD_" {
+			k = k[3:]
+		}
+
+		// 如果键已存在，保留第一个值（与 Java 的 (a, b) -> a 行为一致）
+		if _, exists := assetKindMap[a]; !exists {
+			assetKindMap[a] = k
+		}
+	}
+
+	return assetKindMap, nil
 }
 
 func (b *balanceService) OrderNearestTransformerList(ctx context.Context, deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error) {
