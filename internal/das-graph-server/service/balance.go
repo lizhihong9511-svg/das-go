@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
@@ -14,6 +15,7 @@ type BalanceService interface {
 	QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) ([]*api.NodeDTO, error)
 	OrderNearestTransformerList(ctx context.Context, deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error)
 	QueryRelationShipByGraphId(ctx context.Context, graphId string, outputBreakerId string) (*api.TreeNodeDTO, error)
+	QueryRelationShipMapByGraphId(ctx context.Context, graphId string, snapName string) (map[string][]map[string]string, error)
 	QueryAssetKindMapByGraphId(ctx context.Context, graphId string) (map[string]string, error)
 }
 
@@ -168,6 +170,42 @@ func (b *balanceService) QueryRelationShipByGraphId(ctx context.Context, graphId
 	const maxTreeDepth = 50
 	b.buildTreeDFS(outputBreaker, rootNode, graphMap, visited, assetKindMap, 1, maxTreeDepth)
 	return rootNode, nil
+}
+func (b *balanceService) QueryRelationShipMapByGraphId(ctx context.Context, graphId string, snapName string) (map[string][]map[string]string, error) {
+	if snapName == "" {
+		snapName = graphdatabase.REAL_TIME_GRAPH
+	}
+
+	query := "MATCH (n)-[:Connect]->(m) WHERE n.fileName CONTAINS '%s' AND m.fileName CONTAINS '%s' RETURN n, m"
+	query = fmt.Sprintf(query, graphId, graphId)
+
+	queryResult, err := b.graphdb.SelectGraph(snapName).Query(query, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make(map[string][]map[string]string)
+	for queryResult.Next() {
+		record := queryResult.Record()
+		nValue, _ := record.Get("n")
+		mValue, _ := record.Get("m")
+
+		nNode, err := convertToGraphNode(nValue)
+		if err != nil {
+			continue
+		}
+		mNode, err := convertToGraphNode(mValue)
+		if err != nil {
+			continue
+		}
+
+		nMap := nNode.Properties
+		mMap := mNode.Properties
+
+		result[nMap["id"]] = append(result[nMap["id"]], mMap)
+	}
+
+	return result, nil
 }
 
 // buildTreeDFS 深度优先搜索构建树形结构

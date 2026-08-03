@@ -23,7 +23,7 @@ func InstallBalanceRouter(router *gin.Engine) {
 		balanceGroup.GET("/queryRelationShipByGraphId", balanceCtrl.QueryRelationShipByGraphId)
 		// 根据图ID查询资产类型映射
 		balanceGroup.GET("/queryAssetKindMapByGraphId", balanceCtrl.QueryAssetKindMapByGraphId)
-
+		balanceGroup.GET("/queryRelationShipMapByGraphId", balanceCtrl.QueryRelationShipMapByGraphId)
 	}
 
 }
@@ -132,6 +132,17 @@ func (ctrl *BalanceController) QueryAssetKindMapByGraphId(c *gin.Context) {
 	graphId := c.Query("graphId")
 
 	result, err := ctrl.balanceSrv.QueryAssetKindMapByGraphId(c.Request.Context(), graphId)
+	if err != nil {
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
+		return
+	}
+
+	response.WriteDasResponse(c, nil, result)
+}
+func (ctrl *BalanceController) QueryRelationShipMapByGraphId(c *gin.Context) {
+	graphId := c.Query("graphId")
+
+	result, err := ctrl.balanceSrv.QueryRelationShipMapByGraphId(c.Request.Context(), graphId, "")
 	if err != nil {
 		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
 		return
