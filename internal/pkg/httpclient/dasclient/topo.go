@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -117,6 +116,23 @@ func (c *dasGraphClient) QueryRelationShipByGraphId(graphId, outputBreakerId str
 	req.Header.Set("Content-Type", "application/json")
 
 	data, err := executeHttpRequest[*api.TreeNodeDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
+func (c *dasGraphClient) QueryAssetKindMapByGraphId(graphId string) (map[string]string, error) {
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/balance/queryAssetKindMapByGraphId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[map[string]string](c.httpClient, req)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -553,6 +569,7 @@ func (c *dasGraphClient) OrderNearestTransformerList(deviceId string, transforme
 }
 
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
+// 使用 json.Decoder 流式解析，减少大 JSON 的内存占用
 func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	var result T
 	// 发送请求
@@ -565,12 +582,6 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	}
 	defer resp.Body.Close()
 
-	// 读取响应
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return result, err
-	}
-
 	var responseData struct {
 		Code    int    `json:"statusCode"`
 		Msg     string `json:"message"`
@@ -578,7 +589,9 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 		Success bool   `json:"success"`
 	}
 
-	if err := json.Unmarshal(respBody, &responseData); err != nil {
+	// 流式解析，避免一次性加载整个响应体到内存
+	decoder := json.NewDecoder(resp.Body)
+	if err := decoder.Decode(&responseData); err != nil {
 		return result, err
 	}
 	if responseData.Code != 200 {

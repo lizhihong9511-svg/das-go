@@ -702,7 +702,7 @@ func (ctrl *StatisticsController) GetCourtsList(c *gin.Context) {
 	feederId := c.Query("feederId")
 	typeParam := c.Query("type")
 
-	if feederId == "" || typeParam == "" {
+	if feederId == "" {
 		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "请求参数缺失", nil), nil)
 		return
 	}

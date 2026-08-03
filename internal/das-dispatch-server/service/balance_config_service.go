@@ -707,6 +707,11 @@ func (s *balanceConfigService) GetVoltageInfo(ctx context.Context, areaId string
 		loadInfoVo.NowLoad = *equipmentDTO.LoadRate
 	}
 
+	// 设置电压合格率
+	if equipmentDTO.NowLoad != nil {
+		loadInfoVo.NowLoad = *equipmentDTO.NowLoad
+	}
+
 	// 计算电压上下限
 	highVol := loadInfoVo.RatedVoltage * 1.1
 	lowVol := loadInfoVo.RatedVoltage * 0.9
@@ -762,7 +767,7 @@ func (s *balanceConfigService) MockBalanceVol(ctx context.Context, loadInfoVo *a
 	// 验证 NeedRegulateP 不为空
 	for _, dto := range balanceDto.ControlEquipments {
 		if dto.NeedRegulateP == 0 {
-			return nil, fmt.Errorf("主动平衡计算错误，返回值为null")
+			return nil, fmt.Errorf("当前参数不合理，返回值为null")
 		}
 	}
 
