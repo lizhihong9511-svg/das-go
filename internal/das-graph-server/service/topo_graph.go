@@ -1558,7 +1558,7 @@ func (s *topoGraphService) autoDrawBalanceGraph(feederMrid string, feederName st
 		DirectoryID:    converter.Int64Ptr(directoryId),
 		DelTag:         converter.IntPtr(0),
 		CurrentVersion: converter.IntPtr(1),
-		DrawType:       converter.StringPtr(string(enums.SYSTEM)),
+		DrawType:       converter.StringPtr(string(enums.FEEDER)),
 		GraphStatus:    converter.StringPtr(string(enums.UN_GEN)),
 		UpdateTime:     converter.TimePtr(now),
 		UpdateBy:       converter.StringPtr(updateBy),
