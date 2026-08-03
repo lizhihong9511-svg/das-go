@@ -1409,8 +1409,8 @@ func (r *equipmentRepository) Add(c *gin.Context, t *tbaseequipment.TBaseEquipme
 	var countName int64
 	r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", t.Mrid).Count(&countMrid)
 	r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("name = ?", t.Name).Count(&countName)
-	if countMrid > 0 || countName > 0 {
-		return false, errors.WithCode(code.ErrBusinessCode, "mrid或名称已存在")
+	if countMrid > 0 && countName > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "mrid和名称已存在")
 	}
 	result := r.db.WithContext(c).Create(t)
 	if result.Error != nil {

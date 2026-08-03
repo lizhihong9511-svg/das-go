@@ -1628,41 +1628,100 @@ func (s *statisticsService) getDtValue(dtMap map[string]map[string]string, key s
 	return result
 }
 
-// merge 合并相同时间戳的历史数据（按时间聚合求和）
-// 参数 data: 历史数据列表
-// 返回: 合并后的数据列表
+// merge 同一批多条测点历史数据聚合合并
+// 1. 先按Mrid拆分成多条独立时序数组
+// 2. 选出长度最短的时序作为时间基准列表
+// 3. 只保留基准存在的TimeStr，所有测点同时间值累加
+// 4. 返回顺序与最短基准时序完全一致
 func (s *statisticsService) merge(data []*dataquery_api.HistoryRecordData) []*dataquery_api.HistoryRecordData {
 	if len(data) == 0 {
 		return []*dataquery_api.HistoryRecordData{}
 	}
 
-	// 按timeStr分组，相同的timeStr合并（value求和）
-	timeMap := make(map[string]*dataquery_api.HistoryRecordData)
-
+	// 第一步：按Mrid分组，并且每组内部先按TimeStr去重求和（复用原有逻辑）
+	groupMap := make(map[string][]*dataquery_api.HistoryRecordData)
 	for _, item := range data {
-		// 按timeStr合并
-		if existing, exists := timeMap[item.TimeStr]; exists {
-			// 如果timeStr已存在，累加value
-			existing.Value += item.Value
+		groupMap[item.Mrid] = append(groupMap[item.Mrid], item)
+	}
+
+	// 每组内部先合并相同时间戳
+	var groups [][]*dataquery_api.HistoryRecordData
+	for _, g := range groupMap {
+		groups = append(groups, s.mergeSingleGroup(g))
+	}
+
+	if len(groups) == 0 {
+		return []*dataquery_api.HistoryRecordData{}
+	}
+
+	// 第二步：找到条目数最短的一组作为时间基准
+	baseIdx := 0
+	minLen := len(groups[0])
+	for i, g := range groups {
+		if len(g) < minLen {
+			minLen = len(g)
+			baseIdx = i
+		}
+	}
+	baseList := groups[baseIdx]
+
+	// 第三步：把其他所有组构建 timeStr => value 映射
+	type timeValueMap map[string]float64
+	otherMaps := make([]timeValueMap, 0, len(groups)-1)
+	for i, g := range groups {
+		if i == baseIdx {
+			continue
+		}
+		tm := make(timeValueMap)
+		for _, v := range g {
+			tm[v.TimeStr] = v.Value
+		}
+		otherMaps = append(otherMaps, tm)
+	}
+
+	// 第四步：遍历基准时间点，累加所有组对应value，保持基准顺序
+	res := make([]*dataquery_api.HistoryRecordData, 0, len(baseList))
+	for _, baseItem := range baseList {
+		totalVal := baseItem.Value
+		// 累加其他所有测点同一时间的值
+		for _, m := range otherMaps {
+			if val, ok := m[baseItem.TimeStr]; ok {
+				totalVal += val
+			}
+		}
+
+		res = append(res, &dataquery_api.HistoryRecordData{
+			Mrid:    baseItem.Mrid, // 沿用基准测点编号，也可以固定为空/自定义
+			Time:    baseItem.Time,
+			TimeStr: baseItem.TimeStr,
+			Value:   totalVal,
+		})
+	}
+
+	return res
+}
+
+// mergeSingleGroup 单一组内相同TimeStr求和（原逻辑抽成私有方法）
+func (s *statisticsService) mergeSingleGroup(data []*dataquery_api.HistoryRecordData) []*dataquery_api.HistoryRecordData {
+	timeMap := make(map[string]*dataquery_api.HistoryRecordData)
+	for _, item := range data {
+		if exist, ok := timeMap[item.TimeStr]; ok {
+			exist.Value += item.Value
 		} else {
-			// 如果timeStr不存在，创建新记录
-			newItem := &dataquery_api.HistoryRecordData{
+			copyItem := &dataquery_api.HistoryRecordData{
 				Mrid:    item.Mrid,
 				Time:    item.Time,
 				TimeStr: item.TimeStr,
 				Value:   item.Value,
 			}
-			timeMap[item.TimeStr] = newItem
+			timeMap[item.TimeStr] = copyItem
 		}
 	}
-
-	// 转换为结果列表
-	result := make([]*dataquery_api.HistoryRecordData, 0, len(timeMap))
-	for _, item := range timeMap {
-		result = append(result, item)
+	list := make([]*dataquery_api.HistoryRecordData, 0, len(timeMap))
+	for _, v := range timeMap {
+		list = append(list, v)
 	}
-
-	return result
+	return list
 }
 
 func (s *statisticsService) GetRealPowerByFeeders(ctx context.Context, feeders []string) (*dataquery_api.StatisticsDataVO, error) {
