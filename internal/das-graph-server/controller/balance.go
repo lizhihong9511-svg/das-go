@@ -3,7 +3,7 @@ package controller
 import (
 	"git.utapp.cn/das-go/internal/das-graph-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
+	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 )
@@ -54,11 +54,11 @@ func (ctrl *BalanceController) QueryRelatedSwitchByTransformerId(c *gin.Context)
 
 	result, err := ctrl.balanceSrv.QueryRelatedSwitchByTransformerId(c.Request.Context(), transformerId)
 	if err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
 		return
 	}
 
-	core.WriteResponse(c, nil, result)
+	response.WriteDasResponse(c, nil, result)
 }
 
 // OrderNearestTransformerList 查询最近变压器列表
@@ -79,17 +79,17 @@ func (ctrl *BalanceController) OrderNearestTransformerList(c *gin.Context) {
 		TransformerIds []string `json:"transformerIds"`
 	}
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 
 	result, err := ctrl.balanceSrv.OrderNearestTransformerList(c.Request.Context(), req.DeviceId, req.TransformerIds)
 	if err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
 		return
 	}
 
-	core.WriteResponse(c, nil, result)
+	response.WriteDasResponse(c, nil, result)
 }
 
 // QueryRelationShipByGraphId 根据图ID查询关系
@@ -110,11 +110,11 @@ func (ctrl *BalanceController) QueryRelationShipByGraphId(c *gin.Context) {
 
 	result, err := ctrl.balanceSrv.QueryRelationShipByGraphId(c.Request.Context(), graphId, outputBreakerId)
 	if err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
 		return
 	}
 
-	core.WriteResponse(c, nil, result)
+	response.WriteDasResponse(c, nil, result)
 }
 
 // QueryAssetKindMapByGraphId 根据图ID查询资产类型映射
@@ -133,9 +133,9 @@ func (ctrl *BalanceController) QueryAssetKindMapByGraphId(c *gin.Context) {
 
 	result, err := ctrl.balanceSrv.QueryAssetKindMapByGraphId(c.Request.Context(), graphId)
 	if err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
 		return
 	}
 
-	core.WriteResponse(c, nil, result)
+	response.WriteDasResponse(c, nil, result)
 }

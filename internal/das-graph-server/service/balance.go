@@ -165,14 +165,21 @@ func (b *balanceService) QueryRelationShipByGraphId(ctx context.Context, graphId
 			graphMap[kNode] = append(graphMap[kNode], ref)
 		}
 	}
-	b.buildTreeDFS(outputBreaker, rootNode, graphMap, visited, assetKindMap)
+	const maxTreeDepth = 50
+	b.buildTreeDFS(outputBreaker, rootNode, graphMap, visited, assetKindMap, 1, maxTreeDepth)
 	return rootNode, nil
 }
 
 // buildTreeDFS 深度优先搜索构建树形结构
+// depth: 当前深度（根节点为1）
+// maxDepth: 最大允许深度，超过则截断
 func (b *balanceService) buildTreeDFS(currentNode *model.GraphNode, currentTreeNode *api.TreeNodeDTO,
 	graphMap map[*model.GraphNode][]*model.GraphNode, visited map[*model.GraphNode]bool,
-	assetKindMap map[string]string) {
+	assetKindMap map[string]string, depth int, maxDepth int) {
+
+	if depth > maxDepth {
+		return
+	}
 
 	visited[currentNode] = true
 
@@ -222,10 +229,10 @@ func (b *balanceService) buildTreeDFS(currentNode *model.GraphNode, currentTreeN
 				continue
 			}
 
-			b.buildTreeDFS(neighbor, childNode, graphMap, visited, assetKindMap)
+			b.buildTreeDFS(neighbor, childNode, graphMap, visited, assetKindMap, depth+1, maxDepth)
 		} else {
-			// 非关键节点继续遍历但不添加到树中
-			b.buildTreeDFS(neighbor, currentTreeNode, graphMap, visited, assetKindMap)
+			// 非关键节点继续遍历但不添加到树中，深度不变
+			b.buildTreeDFS(neighbor, currentTreeNode, graphMap, visited, assetKindMap, depth, maxDepth)
 		}
 	}
 }

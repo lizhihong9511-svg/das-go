@@ -781,6 +781,7 @@ func (s *calculationService) queryRelationShipByGraphId(ctx context.Context, gra
 	// 从topo服务获取树
 	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, "")
 	if err != nil || treeNode == nil {
+		log.Printf("%+v", err)
 		log.Printf("馈线%s查询topo树为空", graphId)
 		return nil, nil
 	}

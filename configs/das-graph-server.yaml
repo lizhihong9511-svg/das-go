@@ -21,31 +21,32 @@ falkordb:
 
 
 # 关系型数据库配置
-database:
-  database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-  host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-  username: SYSDBA # MySQL 用户名(建议授权最小权限集)
-  password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
-  database: das_topo_hb # 系统所用的数据库名
-  max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
-  max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
-  max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-  log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-  auto-migrate: false
+datasource:
+  - name: graph
+    database: das_topo_hb # 系统所用的数据库名
+    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+    password: ${DM_PASSWORD:Unitech@1998} # MySQL 用户密码
+    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
+    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+    auto-migrate: false
 
 # Redis 配置
 redis:
   enable: true  # 是否开启
   host: ${REDIS_HOST:192.168.59.161} # redis 地址，默认 127.0.0.1:6379
   port: ${REDIS_PORT:6379} # redis 端口，默认 6379
-  password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1} # redis 密码(无密码则为空
+  password: ${REDIS_PASSWORD:Unitech@1998} # redis 密码(无密码则为空
   username: ""# redis 登录用户名(无用户名则为空)
   database: 0 # redis 数据库
 
 # mqtt配置
 mqtt:
-  username: platform
-  password: ${EMQX_PASSWORD:wW9xziO@0#IsaW1Q}
+  username: admin
+  password: ${EMQX_PASSWORD:Unitech@1998}
   url: tcp://${EMQX_HOST:192.168.59.161}:${EMQX_PORT:1883}
   sender:
     clientId: das-graph-server-mqttProducer
