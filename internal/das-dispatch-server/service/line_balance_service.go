@@ -812,6 +812,10 @@ func (s *lineBalanceService) sendMqttMessage(lineId string, balanceManageVO *api
 
 	topic := "/UIOT/dispatch/lb/ins-send"
 	data, _ := json.Marshal(hasControlVO)
+	if mqttclient.Cli == nil || mqttclient.Cli.Client == nil || !mqttclient.Cli.IsConnected() {
+		log.Printf("MQTT客户端未连接，跳过发送: topic=%s, data=%s", topic, string(data))
+		return
+	}
 	token := mqttclient.Cli.Publish(topic, 1, false, data)
 	log.Printf("sendMsg: mqttGateWay.sendToMqtt：mqtt.topic=%s, mqtt.data=%s", topic, string(data))
 	if token.Wait() && token.Error() != nil {

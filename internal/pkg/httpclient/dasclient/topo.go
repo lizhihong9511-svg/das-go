@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -133,6 +134,23 @@ func (c *dasGraphClient) QueryAssetKindMapByGraphId(graphId string) (map[string]
 	req.Header.Set("Content-Type", "application/json")
 
 	data, err := executeHttpRequest[map[string]string](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
+func (c *dasGraphClient) QueryRelationShipMapByGraphId(graphId string) (map[string][]map[string]string, error) {
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/balance/queryRelationShipMapByGraphId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[map[string][]map[string]string](c.httpClient, req)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -582,6 +600,12 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	}
 	defer resp.Body.Close()
 
+	// 读取响应
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return result, err
+	}
+
 	var responseData struct {
 		Code    int    `json:"statusCode"`
 		Msg     string `json:"message"`
@@ -589,9 +613,7 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 		Success bool   `json:"success"`
 	}
 
-	// 流式解析，避免一次性加载整个响应体到内存
-	decoder := json.NewDecoder(resp.Body)
-	if err := decoder.Decode(&responseData); err != nil {
+	if err := json.Unmarshal(respBody, &responseData); err != nil {
 		return result, err
 	}
 	if responseData.Code != 200 {

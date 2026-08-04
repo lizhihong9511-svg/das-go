@@ -182,8 +182,8 @@ func (s *Service) CurrentLbStatusService() CurrentLbStatusService {
 // SensitivityService 创建灵敏度服务
 func (s *Service) SensitivityService() SensitivityService {
 	return NewSensitivityServiceImpl(
-		nil, // faultService 需要实现
-		nil, // feederImpedanceRepo 需要实现
+		dasclient.NewDasGraphHttpClient().TopoAnalysisService(),
+		s.store.FeederImpedanceRepository(),
 		nil, // deductionDataService 需要实现
 	)
 }

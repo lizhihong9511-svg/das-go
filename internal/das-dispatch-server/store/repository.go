@@ -197,4 +197,7 @@ type SimulationLogRepository interface {
 type FeederImpedanceRepository interface {
 	// SelectAll 查询所有馈线阻抗
 	SelectAll(ctx context.Context) ([]*api.FeederImpedance, error)
+
+	// FindByFeederType 根据馈线型号查询阻抗信息
+	FindByFeederType(ctx context.Context, feederType string) (*api.FeederImpedance, error)
 }
