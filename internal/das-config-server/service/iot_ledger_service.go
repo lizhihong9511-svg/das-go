@@ -282,6 +282,7 @@ func (i iotLedgerService) GetEdgeEquipmentDetail(c *gin.Context, mrid string) (*
 			iotEquipmentVO.Active = &tempFlag
 		}
 	}
+	iotEquipmentVO.IotCardIp = iotEquipmentVO.Ip
 	return iotEquipmentVO, nil
 }
 

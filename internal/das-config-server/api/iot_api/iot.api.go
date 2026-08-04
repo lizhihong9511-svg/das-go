@@ -120,6 +120,7 @@ type IotEquipmentVO struct {
 	ActiveDescription             string `json:"activeDescription" form:"activeDescription"`                         // 设备活跃状态中文
 	Esn                           string `json:"esn" form:"esn"`                                                     // esn
 	Ip                            string `json:"ip" form:"ip"`                                                       // ip
+	IotCardIp                     string `json:"iotCardIp" form:"iotCardIp"`                                         // iot卡ip
 	LastActiveTime                string `json:"lastActiveTime" form:"lastActiveTime"`                               // 上次活跃时间
 	Model                         string `json:"model" form:"model"`                                                 // 设备型号
 	Manufacturer                  string `json:"manufacturer" form:"manufacturer"`                                   // 生产厂家
