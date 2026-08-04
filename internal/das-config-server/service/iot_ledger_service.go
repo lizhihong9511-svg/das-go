@@ -291,7 +291,7 @@ func (i iotLedgerService) GetSubregionTreeForZD(c *gin.Context, mrid string) (*s
 	return res, nil
 }
 
-func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, controlType string) ([]*iot_api.IotEquipmentPropertiesVO, error) {
+func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, controlType string, keyword string) ([]*iot_api.IotEquipmentPropertiesVO, error) {
 	var equipmentEntity *tbaseequipment.TBaseEquipment
 	equipmentEntity, _ = i.srv.Store().EquipmentRepository().GetById(c, id)
 	if equipmentEntity == nil {
@@ -301,7 +301,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 	switch controlType {
 	case TELEACTION:
 		var yxList []*tscadayx.TScadaYx
-		i.srv.Store().GetGORMDB().Model(&tscadayx.TScadaYx{}).Where("equipment_mrid = ?", id).Find(&yxList)
+		query := i.srv.Store().GetGORMDB().Model(&tscadayx.TScadaYx{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&yxList)
 		if yxList == nil || len(yxList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -318,7 +322,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		break
 	case TELEMETRY:
 		var ycList []*tscadayc.TScadaYc
-		i.srv.Store().GetGORMDB().Model(&tscadayc.TScadaYc{}).Where("equipment_mrid = ?", id).Find(&ycList)
+		query := i.srv.Store().GetGORMDB().Model(&tscadayc.TScadaYc{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&ycList)
 		if ycList == nil || len(ycList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -336,7 +344,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		break
 	case "YK":
 		var ykList []*tscadayk.TScadaYk
-		i.srv.Store().GetGORMDB().Model(&tscadayk.TScadaYk{}).Where("equipment_mrid = ?", id).Find(&ykList)
+		query := i.srv.Store().GetGORMDB().Model(&tscadayk.TScadaYk{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&ykList)
 		if ykList == nil || len(ykList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -353,7 +365,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		break
 	case "SET":
 		var setList []*tscadaset.TScadaSet
-		i.srv.Store().GetGORMDB().Model(&tscadaset.TScadaSet{}).Where("equipment_mrid = ?", id).Find(&setList)
+		query := i.srv.Store().GetGORMDB().Model(&tscadaset.TScadaSet{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&setList)
 		if setList == nil || len(setList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -373,7 +389,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		break
 	case "DD":
 		var ddList []*tscadadd.TScadaDd
-		i.srv.Store().GetGORMDB().Model(&tscadadd.TScadaDd{}).Where("equipment_mrid = ?", id).Find(&ddList)
+		query := i.srv.Store().GetGORMDB().Model(&tscadadd.TScadaDd{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&ddList)
 		if ddList == nil || len(ddList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -391,7 +411,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		break
 	case "ACCUMULATOR":
 		var calcList []*tcalculation.TCalculation
-		i.srv.Store().GetGORMDB().Model(&tcalculation.TCalculation{}).Where("equipment_mrid = ?", id).Find(&calcList)
+		query := i.srv.Store().GetGORMDB().Model(&tcalculation.TCalculation{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&calcList)
 		if calcList == nil || len(calcList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {

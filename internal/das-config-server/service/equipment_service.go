@@ -2643,6 +2643,7 @@ func (s *equipmentService) AddEquipmentAndCase(c *gin.Context, addEquipmentAndCa
 	currentTime := time.Now().UnixMilli()
 	equipmentEntity.CreatedAt = &currentTime
 	equipmentEntity.UpdatedAt = &currentTime
+	addEquipmentAndCase.Equipment = equipmentEntity
 	resAdd, err := s.repo.Add(c, &equipmentEntity)
 	if !resAdd {
 		return false, err

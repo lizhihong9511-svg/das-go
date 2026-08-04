@@ -326,7 +326,7 @@ type IotLedgerService interface {
 	GetEdgeRunInfo(c *gin.Context, mrid string) (*iot_api.IotI6183nfo, error)
 	ListTerminalEquipments(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) (*iot_api.IotTerminalEquipments, error)
 	ListPageEquipments(c *gin.Context, dto iot_api.ListEdgeEquipmentFilterDTO) (*iot_api.IotTerminalEquipments, error)
-	GetEquipmentProperties(c *gin.Context, id string, controlType string) ([]*iot_api.IotEquipmentPropertiesVO, error)
+	GetEquipmentProperties(c *gin.Context, id string, controlType string, keyword string) ([]*iot_api.IotEquipmentPropertiesVO, error)
 	GetSubregionTreeForZD(c *gin.Context, mrid string) (*subregion.BaseDataTreeNode, error)
 	GetEdgeEquipmentDetail(c *gin.Context, mrid string) (*iot_api.IotEquipmentVO, error)
 	ListFeederInstallPlansPage(c *gin.Context, dto iot_api.FeederInstallPlanDTO) (*iot_api.FeederInstallPlanPageVO, error)
