@@ -471,7 +471,7 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 				_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, restoreReq)
 				return
 			}
-			log.Infof("离网流程判断结束")
+			log.Infof("并网流程判断结束")
 			return
 		} else {
 			log.Infof("并网失败, 继续流程")
