@@ -576,16 +576,16 @@ func (i iotLedgerService) ListTerminalEquipments(c *gin.Context, dto iot_api.Lis
 	if dto.RadioAreaMrid != "" {
 		query = query.Where("equipment.radio_area_mrid = ?", dto.RadioAreaMrid)
 	}
-
-	if dto.FeederMrid != "" {
-		query = query.Where("equipment.feeder_mrid = ?", dto.FeederMrid)
+	if dto.IsFeeder != nil && *dto.IsFeeder {
+		if dto.FeederMrid != "" {
+			query = query.Where("equipment.feeder_mrid = ?", dto.FeederMrid)
+		}
 	}
-
-	if dto.EquipmentType != nil {
+	if dto.EquipmentType != nil && *dto.EquipmentType != 0 {
 		query = query.Where("equipment.equipment_type = ?", *dto.EquipmentType)
 	}
 
-	if dto.EquipmentSubType != nil {
+	if dto.EquipmentSubType != nil && *dto.EquipmentSubType != 0 {
 		query = query.Where("equipment.equipment_smalltype = ?", *dto.EquipmentSubType)
 	}
 
@@ -691,6 +691,67 @@ func (i iotLedgerService) UpdateEquipmentObjectModelLedger(c *gin.Context, dto i
 	newLedger := ""
 	var smalltypeOld common.XmlTypeDto
 	objectModelLedger := dto.ObjectModelLedger
+	if objectModelLedger == nil || len(objectModelLedger) == 0 {
+		objectModelLedger = append(objectModelLedger, &common.ModelXML{
+			Name:     "JurisdictionalUnit",
+			Desc:     "管辖单位",
+			DataType: "string",
+			Mrid:     dto.JurisdictionalUnit,
+		})
+		objectModelLedger = append(objectModelLedger, &common.ModelXML{
+			Name:     "ChipManufacturerName",
+			Desc:     "芯片厂家名",
+			DataType: "string",
+			Mrid:     dto.ChipManufacturerName,
+		})
+		objectModelLedger = append(objectModelLedger, &common.ModelXML{
+			Name:     "ManufactureDate",
+			Desc:     "出厂日期",
+			DataType: "string",
+			Mrid:     dto.ManufactureDate,
+		})
+	} else {
+		existJurisdictionalUnit, existChipManufacturerName, existManufactureDate := false, false, false
+		// 看下这三个字段是否存在,不存在还得创建兼容下
+		for i := range objectModelLedger {
+			if objectModelLedger[i].Name == "JurisdictionalUnit" {
+				existJurisdictionalUnit = true
+				objectModelLedger[i].Mrid = dto.JurisdictionalUnit
+			}
+			if objectModelLedger[i].Name == "ChipManufacturerName" {
+				existChipManufacturerName = true
+				objectModelLedger[i].Mrid = dto.ChipManufacturerName
+			}
+			if objectModelLedger[i].Name == "ManufactureDate" {
+				existManufactureDate = true
+				objectModelLedger[i].Mrid = dto.ManufactureDate
+			}
+		}
+		if !existJurisdictionalUnit {
+			objectModelLedger = append(objectModelLedger, &common.ModelXML{
+				Name:     "JurisdictionalUnit",
+				Desc:     "管辖单位",
+				DataType: "string",
+				Mrid:     dto.JurisdictionalUnit,
+			})
+		}
+		if !existChipManufacturerName {
+			objectModelLedger = append(objectModelLedger, &common.ModelXML{
+				Name:     "ChipManufacturerName",
+				Desc:     "芯片厂家名",
+				DataType: "string",
+				Mrid:     dto.ChipManufacturerName,
+			})
+		}
+		if !existManufactureDate {
+			objectModelLedger = append(objectModelLedger, &common.ModelXML{
+				Name:     "ManufactureDate",
+				Desc:     "出厂日期",
+				DataType: "string",
+				Mrid:     dto.ManufactureDate,
+			})
+		}
+	}
 	if objectModelLedger != nil && len(objectModelLedger) > 0 {
 		if equipmentOld.LedgerCase != nil && *equipmentOld.LedgerCase != "" {
 			// 创建ledgerMap

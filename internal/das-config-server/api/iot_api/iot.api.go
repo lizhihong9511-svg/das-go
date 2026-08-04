@@ -7,6 +7,7 @@ type ListEdgeEquipmentFilterDTO struct {
 	PageSize         *int64 `json:"pageSize" form:"pageSize"`                 // 每页大小
 	SubregionMrid    string `json:"subregionMrid" form:"subregionMrid"`       // 子区域ID
 	StationMrid      string `json:"stationMrid" form:"stationMrid"`           // 站点ID
+	IsFeeder         *bool  `json:"isFeeder" form:"isFeeder"`                 // 是否线路
 	FeederMrid       string `json:"feederMrid" form:"feederMrid"`             // 线路ID
 	RadioAreaMrid    string `json:"radioAreaMrid" form:"radioAreaMrid"`       // 无线电区域ID
 	EquipmentType    *int64 `json:"equipmentType" form:"equipmentType"`       // 设备类型
@@ -195,8 +196,11 @@ type IotFeederStaticVO struct {
 }
 
 type UpdateEquipmentObjectModelLedgerDTO struct {
-	EquipmentMrid     string             `json:"equipmentMrid" form:"equipmentMrid"`
-	ObjectModelLedger []*common.ModelXML `json:"objectModelLedger" form:"objectModelLedger"`
+	EquipmentMrid        string             `json:"equipmentMrid" form:"equipmentMrid"`
+	JurisdictionalUnit   string             `json:"JurisdictionalUnit,optional"`   // 管辖单位
+	ChipManufacturerName string             `json:"ChipManufacturerName,optional"` // 主板厂家
+	ManufactureDate      string             `json:"ManufactureDate,optional"`      // 出厂日期
+	ObjectModelLedger    []*common.ModelXML `json:"objectModelLedger" form:"objectModelLedger"`
 }
 
 type IotI6183nfo struct {

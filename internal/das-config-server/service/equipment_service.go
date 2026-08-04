@@ -1951,6 +1951,8 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 			} else if *equipmentNew.EquipmentSmalltype != *equipmentOld.EquipmentSmalltype {
 				addPointFlag = true
 			}
+		} else if equipmentNew.Name != equipmentOld.Name { //修改名字也需要重新生成点位
+			addPointFlag = true
 		}
 	} else {
 		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题无法重新生成采集点", equipmentNew.Mrid, equipmentNew.RtuMrid))
@@ -2036,6 +2038,14 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	}
 	currentTime := time.Now().UnixMilli()
 	equipmentNew.UpdatedAt = &currentTime
+	var equipmentSmallTypesDTU []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+	s.srv.Store().GetGORMDB().Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).Where("alias_name like ?", "%DTU%").Find(&equipmentSmallTypesDTU)
+	mapDTUType := make(map[int64]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype)
+	if equipmentSmallTypesDTU != nil && len(equipmentSmallTypesDTU) > 0 {
+		for _, smalltype := range equipmentSmallTypesDTU {
+			mapDTUType[smalltype.ID] = smalltype
+		}
+	}
 	if equipmentNew.EquipmentType != nil && equipmentOneMap[int32(*equipmentNew.EquipmentType)] != nil {
 		//是一次设备需要进行判断是否有父设备
 		if equipmentNew.ParentMrid != nil && *equipmentNew.ParentMrid != "" {
@@ -2045,7 +2055,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 				return false, errors.WithCode(code.ErrBusinessCode, "设备父设备不存在")
 			}
 			if parentEquipment.EquipmentType != nil && equipmentTwoMap[int32(*parentEquipment.EquipmentType)] != nil {
-				if parentEquipment.EquipmentType != nil && (*parentEquipment.EquipmentType == 20004 || *parentEquipment.EquipmentType == 20005) {
+				if parentEquipment.EquipmentType != nil && (*parentEquipment.EquipmentType == 20004 || *parentEquipment.EquipmentType == 20005 || mapDTUType[*parentEquipment.EquipmentSmalltype] != nil) {
 					log.Infof("一次设备关联二次设备为FTU/DTU,将采用二次设备点表生成采集点")
 					objectCase = *parentEquipment.ObjectCase
 					var smalltypeDtoParent equipment.BaseEquipmentSmalltypeDTO
@@ -2059,14 +2069,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 		}
 	} else if equipmentNew.EquipmentType != nil && equipmentTwoMap[int32(*equipmentNew.EquipmentType)] != nil {
 		//是二次设备
-		var equipmentSmallTypesDTU []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
-		s.srv.Store().GetGORMDB().Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).Where("alias_name like ?", "%DTU%").Find(&equipmentSmallTypesDTU)
-		mapDTUType := make(map[int64]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype)
-		if equipmentSmallTypesDTU != nil && len(equipmentSmallTypesDTU) > 0 {
-			for _, smalltype := range equipmentSmallTypesDTU {
-				mapDTUType[smalltype.ID] = smalltype
-			}
-		}
+
 		// 判断是否是DTU设备/FTU设备
 		if equipmentNew.EquipmentType != nil && (*equipmentNew.EquipmentType == 20004 || *equipmentNew.EquipmentType == 20005 || mapDTUType[*equipmentNew.EquipmentSmalltype] != nil) {
 			//查询所有绑定了改设备的一次设备

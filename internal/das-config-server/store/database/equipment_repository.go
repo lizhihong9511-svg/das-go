@@ -1148,10 +1148,11 @@ func (r *equipmentRepository) UpdateEquipmentRPC(c *gin.Context, equipmentNew tb
 	if equipmentNew.EquipmentSmalltype != nil && *equipmentNew.EquipmentSmalltype != 0 {
 		updates["equipment_smalltype"] = equipmentNew.EquipmentSmalltype
 	}
-	if equipmentNew.RtuMrid != nil && *equipmentNew.RtuMrid != "" {
+	//解绑需要置为空
+	if equipmentNew.RtuMrid != nil {
 		updates["rtu_mrid"] = equipmentNew.RtuMrid
 	}
-	if equipmentNew.ParentMrid != nil && *equipmentNew.ParentMrid != "" {
+	if equipmentNew.ParentMrid != nil {
 		updates["parent_mrid"] = equipmentNew.ParentMrid
 	}
 	if equipmentNew.FeederMrid != nil && *equipmentNew.FeederMrid != "" {
