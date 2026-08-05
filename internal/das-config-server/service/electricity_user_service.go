@@ -145,11 +145,11 @@ func (s *electricityUserService) GetUserDetailByRadioAreaMrid(context *gin.Conte
 			equipmentElectricityMap[*equip.ElectricityUserMrid] = append(equipmentElectricityMap[*equip.ElectricityUserMrid], equip)
 		}
 	}
-	var electricityUserGroupDTOList []*electricity_user.ElectricityUserGroupVO
+	var electricityUserGroupDTOList = make([]*electricity_user.ElectricityUserGroupVO, 0)
 	baseElectricityUserList, _ := s.repo.List(context, electricity_user.BaseElectricityUserQueryDTO{RadioAreaMrid: mrid, TypeList: &[]int64{2, 3, 4, 43}})
 	if baseElectricityUserList == nil || len(baseElectricityUserList) == 0 {
 		log.Info("台区下无用户")
-		return electricityUserGroupDTOList, errors.New("台区下无用户")
+		return electricityUserGroupDTOList, nil
 	}
 	for _, item := range baseElectricityUserList {
 		vo := &electricity_user.ElectricityUserGroupVO{
