@@ -385,6 +385,7 @@ func (v *FileSecurityValidator) isFileHeaderValid(fileBytes []byte, fileName str
 }
 
 // ValidateXMLFileContent 校验XML文件内容安全性和格式
+// 适用于: .xml (CIM模型) 和 .usf (USF文件)
 func (v *FileSecurityValidator) ValidateXMLFileContent(content []byte, fileName string) error {
 	// 1. 安全检查
 	if !v.IsFileSafe(content, fileName) {
@@ -401,6 +402,7 @@ func (v *FileSecurityValidator) ValidateXMLFileContent(content []byte, fileName 
 }
 
 // ValidateSVGFileContent 校验SVG文件内容安全性和格式
+// 适用于: .svg (SVG图形文件)
 func (v *FileSecurityValidator) ValidateSVGFileContent(content []byte, fileName string) error {
 	// 1. 安全检查
 	if !v.IsFileSafe(content, fileName) {

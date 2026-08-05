@@ -462,12 +462,14 @@ func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUpl
 	for _, file := range req.Files {
 		filename := file.Filename
 
-		// 1. 后缀名校验
-		isXML := strings.HasSuffix(strings.ToLower(filename), ".xml")
-		isUSFSVG := strings.HasSuffix(strings.ToLower(filename), ".usf.svg")
+		// 1. 后缀名校验 - 支持 .xml, .svg, .usf 三种格式
+		lowerFilename := strings.ToLower(filename)
+		isXML := strings.HasSuffix(lowerFilename, ".xml")
+		isSVG := strings.HasSuffix(lowerFilename, ".svg")
+		isUSF := strings.HasSuffix(lowerFilename, ".usf")
 
-		if !isXML && !isUSFSVG {
-			return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("文件格式不支持: %s,仅支持 .xml 和 .usf.svg 文件", filename))
+		if !isXML && !isSVG && !isUSF {
+			return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("文件格式不支持: %s,仅支持 .xml、.svg 和 .usf 文件", filename))
 		}
 
 		// 2. 读取文件内容
@@ -485,11 +487,18 @@ func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUpl
 
 		// 3. 根据后缀进行不同的内容校验(包含安全检查)
 		if isXML {
+			// XML 文件校验
 			if err := validator.ValidateXMLFileContent(content, filename); err != nil {
 				return nil, err
 			}
-		} else if isUSFSVG {
+		} else if isSVG {
+			// SVG 文件校验
 			if err := validator.ValidateSVGFileContent(content, filename); err != nil {
+				return nil, err
+			}
+		} else {
+			// USF 文件校验 (USF也是XML格式)
+			if err := validator.ValidateXMLFileContent(content, filename); err != nil {
 				return nil, err
 			}
 		}
