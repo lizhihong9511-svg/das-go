@@ -193,7 +193,7 @@ func (s *electricityUserService) GetUserAndEquipmentDetail(context *gin.Context,
 		}
 		mrid = *res.RadioAreaMrid
 	}
-	var newEnergyInfoConfigVOList []*electricity_user.NewEnergyInfoConfigVO
+	newEnergyInfoConfigVOList := make([]*electricity_user.NewEnergyInfoConfigVO, 0)
 	newEnergyInfo, _ := s.repoEquipment.GetEquipmentAndTypeList(context, mrid)
 	equipmentList, _ := s.repoEquipment.GetListByDTO(context, equipment.EquipmentQueryOneDTO{RadioAreaMrid: mrid})
 	// 构建设备 map，key 为 mrid
@@ -216,7 +216,7 @@ func (s *electricityUserService) GetUserAndEquipmentDetail(context *gin.Context,
 		}
 	}
 	// 获取变压器信息（类型10001）
-	var newEnergyInfoTransformer *electricity_user.NewEnergyInfo
+	var newEnergyInfoTransformer = &electricity_user.NewEnergyInfo{}
 	if transformerList, exists := mapInfo["10001"]; exists && len(transformerList) > 0 {
 		newEnergyInfoTransformer = transformerList[0]
 	}
@@ -225,7 +225,7 @@ func (s *electricityUserService) GetUserAndEquipmentDetail(context *gin.Context,
 		RadioAreaMrid: mrid,
 		TypeList:      &[]int64{2, 3, 4},
 	})
-	if len(electricityUsers) == 0 {
+	if electricityUsers == nil || len(electricityUsers) == 0 {
 		return newEnergyInfoConfigVOList, nil
 	}
 	// 查询新能源设备（equipmentType为10011-10017）
