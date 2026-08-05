@@ -827,7 +827,7 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 	}
 	if len(equipmentList) > 0 {
 		// 这里需要调用设备服务进行批量保存
-		// s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentList)
+		_, _ = s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentList)
 
 		// 增量同步
 		var mridList []string
