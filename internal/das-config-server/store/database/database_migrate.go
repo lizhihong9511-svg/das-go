@@ -15,6 +15,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_message_history"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_ring_alarm"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tautobalancehistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmrule"
@@ -196,6 +197,8 @@ func migrateDatabase(db *gorm.DB) error {
 		&tsyssetting.TSysSetting{},
 		&tsystable.TSysTable{},
 		&tblackstarthistory.TBlackStartHistory{},
+		// 自平衡调控历史记录表
+		&tautobalancehistory.TAutoBalanceHistory{},
 	); err != nil {
 		return err
 	}

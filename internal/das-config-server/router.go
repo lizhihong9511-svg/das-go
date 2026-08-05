@@ -99,6 +99,8 @@ func initRouter(g *gin.Engine) {
 	// 控制测试路由
 	control.InstallControlTestRouter(g)
 	control.InstallRemoteControlRouter(g)
+	// 自平衡服务路由
+	controller.InstallAutoBalanceRouter(g)
 	//acq服务路由
 	acq.InstallAcqYxRouter(g)
 	acq.InstallAcqYcRouter(g)

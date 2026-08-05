@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/black_strat"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
@@ -206,6 +207,7 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchList []string) {
 			log.Infof("%s设备不存在", switchMrid)
 			continue
 		}
+
 		// 等待TimeOut
 		log.Infof("等待%ds", Timeout())
 		time.Sleep(time.Duration(Timeout()) * time.Second)
@@ -375,6 +377,9 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchList []string) {
 			b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{}).Create(&blackStrat)
 			continue
 		}
+		log.Infof("单个微网离网流程判断结束")
+		// 黑启动完成，即离网成功,通知自平衡开启
+		b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, api.StepFinish, BlackStartOffGrid)
 	}
 	log.Infof("离网流程判断结束")
 }
@@ -706,7 +711,7 @@ func (b blackStartService) OnlineProcessDieDai(c *gin.Context, equipmentEntity *
 	}
 }
 func (b blackStartService) OnlineProcess(c *gin.Context, switchMrid string) {
-	//离网流程发起
+	//并网流程发起
 	if switchMrid == "" {
 		return
 	}
@@ -716,6 +721,10 @@ func (b blackStartService) OnlineProcess(c *gin.Context, switchMrid string) {
 		log.Infof("%s设备不存在", switchMrid)
 		return
 	}
+
+	// 发送黑启动(并网)开始消息,通知自平衡服务停止调控
+	b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, api.StepStart, BlackStartOnGrid)
+
 	//推送MQ消息提示前端故障开始
 	//故障发生步骤推送
 	startReq := &black_strat.OnGridMQReq{
@@ -778,6 +787,8 @@ func (b blackStartService) OnlineProcess(c *gin.Context, switchMrid string) {
 		//保存历史记录
 		b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{}).Create(&blackStrat)
 		log.Infof("切除大负荷失败")
+		// 并网流程异常终止,通知自平衡服务恢复调控
+		b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, api.StepFailure, BlackStartOnGrid)
 		return
 	}
 	//开始调用储能调压控制
@@ -788,6 +799,9 @@ func (b blackStartService) OnlineProcess(c *gin.Context, switchMrid string) {
 	blackStrat.RecordTimeUnix = time.Now().UnixMilli()
 	//保存历史记录
 	b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{}).Create(&blackStrat)
+
+	// 并网成功,系统回到电网运行,不需要自平衡,不发送恢复消息
+	log.Infof("微网%s并网成功,系统回到电网运行", *equipmentEntity.PowerAreaMrid)
 }
 
 func (b blackStartService) CutOffHeavyLoads(c *gin.Context, microgridMrid string, s string) (*black_strat.BigPowerAndPv, bool) {
@@ -1445,4 +1459,28 @@ func (b blackStartService) QueryBigPowerAndPv(c *gin.Context, mrid string) (*bla
 	bigPowerAndPv.BigPower = bigPowerList
 	bigPowerAndPv.Pv = pvList
 	return bigPowerAndPv, nil
+}
+
+// PublishBlackStartState 发布黑启动状态消息到MQTT,通知自平衡服务
+func (b blackStartService) PublishBlackStartState(microgridMrid, action, step string) {
+	stateMsg := api.BlackStartStateMessage{
+		Code:          "BLACK_START_STATE",
+		MicrogridMrid: microgridMrid,
+		Action:        action,
+		Step:          step,
+		Timestamp:     time.Now().UnixMilli(),
+		Source:        api.MessageSourceBlackStart,
+	}
+
+	// 使用MQTT发布消息
+	topic := common.AUTO_BALANCE_BLACK_START_STATE
+	success := utils.MqttPublishJSON(b.mqttCli, topic, 1, false, stateMsg)
+	if !success {
+		log.Errorf("[黑启动-自平衡协同] 发布黑启动状态消息失败 - 微网:%s, 动作:%s",
+			microgridMrid, action)
+		return
+	}
+
+	log.Infof("[黑启动-自平衡协同] 已发布状态消息 - 微网:%s, 动作:%s, 步骤:%s",
+		microgridMrid, action, step)
 }

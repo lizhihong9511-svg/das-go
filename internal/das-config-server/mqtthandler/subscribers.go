@@ -7,14 +7,17 @@ package mqtthandler
 
 import (
 	"context"
+	"encoding/json"
+	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	goControlMqtt "git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
 	goControlRedis "git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
 	goControlService "git.utapp.cn/das-go/internal/das-config-server/go-control/service"
+	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 
-	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 )
@@ -45,6 +48,11 @@ func RegistrySubscribers(ctx context.Context, mtClient mqtt.Client) error {
 
 	// 订阅遥控响应主题（go-control模块）- 统一处理所有数采响应（遥控、总召、参数）
 	if err := subscribeYkResponse(mtClient); err != nil {
+		return err
+	}
+
+	// 订阅自平衡-黑启动协同消息
+	if err := subscribeAutoBalanceBlackStart(mtClient); err != nil {
 		return err
 	}
 
@@ -84,7 +92,91 @@ func subscribeYkResponse(mtClient mqtt.Client) error {
 	return nil
 }
 
+// subscribeAutoBalanceBlackStart 订阅自平衡-黑启动协同消息
+func subscribeAutoBalanceBlackStart(mtClient mqtt.Client) error {
+	topic := common.AUTO_BALANCE_BLACK_START_STATE
 
+	handler := func(client mqtt.Client, msg mqtt.Message) {
+		handleAutoBalanceBlackStartMessage(msg.Topic(), msg.Payload())
+	}
+
+	token := mtClient.Subscribe(topic, 1, handler)
+	if token.Wait() && token.Error() != nil {
+		log.Errorf("订阅自平衡-黑启动状态主题 %s 失败: %v", topic, token.Error())
+		return token.Error()
+	}
+
+	log.Infof("成功订阅自平衡-黑启动状态主题: %s, QoS: 1", topic)
+	return nil
+}
+
+// handleAutoBalanceBlackStartMessage 处理自平衡-黑启动协同消息
+func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Errorf("处理自平衡-黑启动MQTT消息发生异常: topic=%s, panic=%v", topic, r)
+		}
+	}()
+
+	log.Infof("[自平衡-黑启动协同] 收到MQTT消息 - Topic: %s, Payload: %s", topic, string(payload))
+
+	// 解析消息
+	var stateMsg api.BlackStartStateMessage
+	if err := json.Unmarshal(payload, &stateMsg); err != nil {
+		log.Errorf("[自平衡-黑启动协同] 解析消息失败! 错误=%v", err)
+		return
+	}
+
+	// 验证消息来源
+	if stateMsg.Source != api.MessageSourceBlackStart {
+		log.Warnf("[自平衡-黑启动协同] 消息来源无效: %s", stateMsg.Source)
+		return
+	}
+
+	// 获取自平衡服务实例
+	srv := service.NewService()
+	autoBalanceSvc := srv.AutoBalanceService()
+	if autoBalanceSvc == nil {
+		log.Errorf("[自平衡-黑启动协同] 自平衡服务未初始化")
+		return
+	}
+
+	// 根据动作和步骤执行相应操作
+	// 自平衡启停规则:
+	// 1. 离网成功(OffGrid+Finish) -> 开启自平衡(黑启动成功,系统在离网运行)
+	// 2. 并网开始(OnGrid+Start)   -> 停止自平衡(并网开始，避免干扰并网操作)
+	// 3. 并网异常(OnGrid+Failure) -> 开启自平衡(并网失败,系统仍在离网运行)
+	switch stateMsg.Action {
+	case service.BlackStartOnGrid:
+		if stateMsg.Step == api.StepStart {
+			// 收到并网指令,停止自平衡调控
+			log.Infof("[自平衡-黑启动协同] 微网%s收到并网指令,停止自平衡调控",
+				stateMsg.MicrogridMrid)
+			autoBalanceSvc.Stop(stateMsg.MicrogridMrid)
+		}
+
+	case service.BlackStartOffGrid:
+		ctx := context.Background()
+		if stateMsg.Step == api.StepFinish {
+			// 黑启动离网成功,开启自平衡调控
+			log.Infof("[自平衡-黑启动协同] 微网%s黑启动离网成功,开启自平衡调控",
+				stateMsg.MicrogridMrid)
+			if err := autoBalanceSvc.Start(ctx, stateMsg.MicrogridMrid); err != nil {
+				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
+			}
+		} else if stateMsg.Step == api.StepFailure {
+			// 并网流程异常终止,恢复自平衡调控
+			log.Infof("[自平衡-黑启动协同] 微网%s并网异常,恢复自平衡调控",
+				stateMsg.MicrogridMrid)
+			if err := autoBalanceSvc.Start(ctx, stateMsg.MicrogridMrid); err != nil {
+				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
+			}
+		}
+
+	default:
+		log.Warnf("[自平衡-黑启动协同] 未知的黑启动动作: %s", stateMsg.Action)
+	}
+}
 
 // handleMqttMessage 处理MQTT消息
 // 对应Java方法: @ServiceActivator(inputChannel = "mqttInputChannel") public void handleMessage(Message<?> message)

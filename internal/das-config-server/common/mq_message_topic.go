@@ -91,3 +91,9 @@ const (
 	// 消费组
 	BLACK_START_CONSUMERGROUP = "BLACK_START_CONSUMERGROUP"
 )
+
+// 储能自平衡
+const (
+	// 自平衡服务监听黑启动状态消息主题(MQTT)
+	AUTO_BALANCE_BLACK_START_STATE = "/UIOT/BLACK_START_STATE"
+)

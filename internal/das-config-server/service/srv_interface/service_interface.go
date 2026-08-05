@@ -8,6 +8,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_rpc"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
+	"git.utapp.cn/das-go/internal/das-config-server/api/auto_balance"
 	"git.utapp.cn/das-go/internal/das-config-server/api/black_strat"
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
@@ -99,6 +100,7 @@ type Service interface {
 	SubregionService() SubregionService
 	FeederService() FeederService
 	BlackStartService() BlackStartService
+	AutoBalanceService() AutoBalanceService
 	IotLedgerService() IotLedgerService
 	MicrogridConfigService() MicrogridConfigService
 	GraphConfigService() GraphConfigService
@@ -1080,6 +1082,22 @@ type BlackStartService interface {
 	QueryHistory(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
 	QueryInitial(c *gin.Context, mrid string) (*black_strat.InitialDataVO, error)
 	QueryHistoryPage(c *gin.Context, dto black_strat.BlackHistoryDTO) ([]*tblackstarthistory.TBlackStartHistory, int64, error)
+}
+
+// AutoBalanceService 储能自平衡服务接口
+type AutoBalanceService interface {
+	// Start 启动指定微网的自平衡服务
+	Start(ctx context.Context, microgridMrid string) error
+	// Stop 停止指定微网的自平衡服务
+	Stop(microgridMrid string)
+	// GetState 获取指定微网的自平衡状态
+	GetState(microgridMrid string) string
+	// TriggerCycle 手动触发一次调控周期(用于测试)
+	TriggerCycle(microgridMrid string)
+	// GetOverview 获取指定微网的自平衡实时总览数据
+	GetOverview(microgridMrid string) (*auto_balance.OverviewVO, error)
+	// QueryHistory 分页查询自平衡调控记录
+	QueryHistory(ctx *gin.Context, dto *auto_balance.AutoBalanceHistoryQueryDTO) (*auto_balance.AutoBalanceHistoryPageVO, error)
 }
 
 // ConfigVersionDb0Service 配置版本DB0服务接口

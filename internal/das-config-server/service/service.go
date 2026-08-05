@@ -72,6 +72,9 @@ func (service *service) FeederService() srv_interface.FeederService {
 func (service *service) BlackStartService() srv_interface.BlackStartService {
 	return newBlackStartService(service)
 }
+func (service *service) AutoBalanceService() srv_interface.AutoBalanceService {
+	return newAutoBalanceService(service)
+}
 func (service *service) IotLedgerService() srv_interface.IotLedgerService {
 	return newIotLedgerService(service)
 }
