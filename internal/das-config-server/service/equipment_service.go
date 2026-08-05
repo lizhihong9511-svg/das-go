@@ -519,9 +519,15 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 				// 优先通过变压器补充电力用户信息，继承变压器链路信息，如果变压器为空继承台区信息
 				if powerTransformer != nil {
 					baseElectricityUser.StationMrid = powerTransformer.StationMrid
-					baseElectricityUser.SubregionMrid = *powerTransformer.SubregionMrid
-					baseElectricityUser.RegionMrid = *powerTransformer.RegionMrid
-					baseElectricityUser.FeederMrid = *powerTransformer.FeederMrid
+					if powerTransformer.SubregionMrid != nil {
+						baseElectricityUser.SubregionMrid = *powerTransformer.SubregionMrid
+					}
+					if powerTransformer.RegionMrid != nil {
+						baseElectricityUser.RegionMrid = *powerTransformer.RegionMrid
+					}
+					if powerTransformer.FeederMrid != nil {
+						baseElectricityUser.FeederMrid = *powerTransformer.FeederMrid
+					}
 				} else if baseRadioArea != nil {
 					baseElectricityUser.StationMrid = baseRadioArea.StationMrid
 					baseElectricityUser.SubregionMrid = baseRadioArea.SubregionMrid
