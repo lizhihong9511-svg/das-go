@@ -717,7 +717,9 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(low
 
 		userInfoConfigs = append(userInfoConfigs, userInfoConfig)
 	}
-
+	if userInfoConfigs == nil || len(userInfoConfigs) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "台区下没有用户")
+	}
 	return userInfoConfigs, nil
 }
 func (s *topoGraphService) buildGraphicsUserInfoConfigs(lowVoltageAreaUserInfoMap map[string]*api2.LowVoltageAreaUserInfo) ([]*api2.GraphicsUserInfoConfigs, error) {
