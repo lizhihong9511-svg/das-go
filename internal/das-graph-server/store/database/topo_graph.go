@@ -96,7 +96,7 @@ func (r *topoGraphRepository) DelGraph(ctx context.Context, graphId int64) (bool
 	if result.Error != nil {
 		return false, errors.WithStack(result.Error)
 	}
-	return result.RowsAffected > 0, nil
+	return result.RowsAffected >= 0, nil
 }
 
 func (r *topoGraphRepository) DelGraphs(ctx context.Context, graphIds []string) (bool, error) {
@@ -106,7 +106,7 @@ func (r *topoGraphRepository) DelGraphs(ctx context.Context, graphIds []string) 
 	if result.Error != nil {
 		return false, errors.WithStack(result.Error)
 	}
-	return result.RowsAffected > 0, nil
+	return result.RowsAffected >= 0, nil
 }
 
 func (r *topoGraphRepository) GetByGraphName(ctx context.Context, graphName string) (*ttopograph.TTopoGraph, error) {
