@@ -2704,10 +2704,31 @@ func (s *equipmentService) AddEquipmentAndCase(c *gin.Context, addEquipmentAndCa
 				_, _ = s.srv.AcqStore().AcqRtuRepository().AddRtu(c, rtu)
 			}
 			if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
-				equipmentEntity.RtuMrid = &rtu.Mrid
+				equipmentEntity.RtuMrid = &equipmentEntity.Mrid
 			}
 			tempAddPointFlag := true
 			addPointFlag = &tempAddPointFlag
+		}
+	} else {
+		if equipmentEntity.ParentMrid != nil && *equipmentEntity.ParentMrid != "" {
+			equipmentEntityParent, _ := s.srv.Store().EquipmentRepository().GetById(c, *equipmentEntity.ParentMrid)
+			var equipmentSmallTypesDTU []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+			s.srv.Store().GetGORMDB().Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).Where("alias_name like ?", "%DTU%").Find(&equipmentSmallTypesDTU)
+			mapDTUType := make(map[int64]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype)
+			if equipmentSmallTypesDTU != nil && len(equipmentSmallTypesDTU) > 0 {
+				for _, smalltype := range equipmentSmallTypesDTU {
+					mapDTUType[smalltype.ID] = smalltype
+				}
+			}
+			if equipmentEntity.EquipmentType != nil && (*equipmentEntityParent.EquipmentType == 20004 || *equipmentEntityParent.EquipmentType == 20005 || mapDTUType[*equipmentEntityParent.EquipmentSmalltype] != nil) {
+				var smalltypeDtoParent equipment.BaseEquipmentSmalltypeDTO
+				objectCase = *equipmentEntityParent.ObjectCase
+				if objectCase != "" {
+					_ = s.xmlUtil.ParseXMLToModel(objectCase, &smalltypeDtoParent.XmlTypeDto)
+				}
+				smalltypeDtoParent.Id = *equipmentEntity.EquipmentSmalltype
+				addEquipmentAndCase.BaseEquipmentSmalltypeDto = smalltypeDtoParent
+			}
 		}
 	}
 	currentTime := time.Now().UnixMilli()
