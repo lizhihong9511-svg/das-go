@@ -352,11 +352,12 @@ func (c IotLedgerController) ListPageEquipments(context *gin.Context) {
 func (c IotLedgerController) GetEquipmentProperties(context *gin.Context) {
 	equipmentId := context.Query("equipmentId")
 	controlType := context.Query("controlType")
+	keyword := context.Query("keyword")
 	if equipmentId == "" || controlType == "" {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "equipmentId or controlType is empty"), nil)
 		return
 	}
-	result, err := c.iotLedgerService.GetEquipmentProperties(context, equipmentId, controlType)
+	result, err := c.iotLedgerService.GetEquipmentProperties(context, equipmentId, controlType, keyword)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

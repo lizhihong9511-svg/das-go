@@ -14,7 +14,6 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
-	graphApi "git.utapp.cn/das-go/internal/das-graph-server/api"
 )
 
 // CalculationService 潮流计算服务
@@ -776,66 +775,43 @@ func (s *calculationService) CalcOptPowerFlow(ctx context.Context, calcReqDTO *a
 }
 
 // queryRelationShipByGraphId 查询图形拓扑关系
-// 将树形结构转换为节点map和邻接表map
+// 将QueryRelationShipMapByGraphId返回的map[string][]map[string]string转换为nodeMap和双向adjMap
 func (s *calculationService) queryRelationShipByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, map[string][]map[string]string) {
-	// 从topo服务获取树
-	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, "")
-	if err != nil || treeNode == nil {
+	relationMap, err := s.topoService.QueryRelationShipMapByGraphId(graphId)
+	if err != nil || relationMap == nil {
 		log.Printf("%+v", err)
-		log.Printf("馈线%s查询topo树为空", graphId)
+		log.Printf("馈线%s查询拓扑关系为空", graphId)
 		return nil, nil
 	}
 
 	nodeMap := make(map[string]map[string]string)
-	adjMap := make(map[string][]map[string]string)
 
-	var dfs func(node *graphApi.TreeNodeDTO)
-	dfs = func(node *graphApi.TreeNodeDTO) {
-		if node == nil {
-			return
-		}
-
-		// 构建节点属性map，确保包含id
-		attrs := make(map[string]string)
-		for k, v := range node.Attributes {
-			attrs[k] = v
-		}
-		if attrs["id"] == "" {
-			attrs["id"] = node.ID
-		}
-		if node.ParentID != "" {
-			attrs["parentId"] = node.ParentID
-		}
-		nodeMap[node.ID] = attrs
-
-		// 递归处理子节点，建立双向邻接关系
-		for _, child := range node.Children {
-			if child == nil {
-				continue
+	// 第一步：收集所有节点属性（从value中的邻居节点提取）
+	for nodeId, neighbors := range relationMap {
+		for _, neighbor := range neighbors {
+			if neighborId := neighbor["id"]; neighborId != "" {
+				nodeMap[neighborId] = neighbor
 			}
-
-			// 构建子节点属性map
-			childAttrs := make(map[string]string)
-			for k, v := range child.Attributes {
-				childAttrs[k] = v
-			}
-			if childAttrs["id"] == "" {
-				childAttrs["id"] = child.ID
-			}
-			if child.ParentID != "" {
-				childAttrs["parentId"] = child.ParentID
-			}
-			nodeMap[child.ID] = childAttrs
-
-			// 双向邻接
-			adjMap[node.ID] = append(adjMap[node.ID], childAttrs)
-			adjMap[child.ID] = append(adjMap[child.ID], attrs)
-
-			dfs(child)
+		}
+		// 如果当前节点只作为key出现（未在任何value中出现），构造最小map
+		if _, ok := nodeMap[nodeId]; !ok {
+			nodeMap[nodeId] = map[string]string{"id": nodeId}
 		}
 	}
 
-	dfs(treeNode)
+	// 第二步：构建双向邻接表
+	adjMap := make(map[string][]map[string]string)
+	for nodeId, neighbors := range relationMap {
+		for _, neighbor := range neighbors {
+			neighborId := neighbor["id"]
+			if neighborId == "" {
+				continue
+			}
+			adjMap[nodeId] = append(adjMap[nodeId], neighbor)
+			adjMap[neighborId] = append(adjMap[neighborId], nodeMap[nodeId])
+		}
+	}
+
 	return nodeMap, adjMap
 }
 

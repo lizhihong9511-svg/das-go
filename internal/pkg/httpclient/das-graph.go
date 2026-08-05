@@ -36,4 +36,5 @@ type TopoAnalysisService interface {
 	QueryNodeMapByIds(ids []string) (map[string]*api.NodeDTO, error)
 	GetDeviceElectricSides(graphId, switchId string) ([]*api.DeviceElectricSide, error)
 	QueryAssetKindMapByGraphId(graphId string) (map[string]string, error)
+	QueryRelationShipMapByGraphId(graphId string) (map[string][]map[string]string, error)
 }

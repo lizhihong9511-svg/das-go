@@ -139,6 +139,19 @@ func (ctrl *BalanceController) QueryAssetKindMapByGraphId(c *gin.Context) {
 
 	response.WriteDasResponse(c, nil, result)
 }
+
+// QueryRelationShipMapByGraphId 根据图ID查询关系映
+// QueryRelationShipMapByGraphId 根据图ID查询关系映射
+// @Summary 根据图ID查询关系映射
+// @Description 根据图ID查询关系映射
+// @Tags 主动平衡拓扑
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图ID"
+// @Success 200 {object} core.Response{data=map[string][]map[string]string} "查询成功"
+// @Failure 400 {object} core.Response "请求错误"
+// @Failure 500 {object} core.Response "内部服务器错误"
+// @Router /balance/queryRelationShipMapByGraphId [get]
 func (ctrl *BalanceController) QueryRelationShipMapByGraphId(c *gin.Context) {
 	graphId := c.Query("graphId")
 

@@ -670,7 +670,6 @@ func (r *realtimeDataQueryService) GetRangeDataList(ctx context.Context, radioAr
 	}
 	query := r.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
 		Model(&tbaseequipment.TBaseEquipment{}).
-		Where("radio_area_mrid IS NOT NULL").
 		Select("mrid", "radio_area_mrid", "equipment_type", "ledger_case")
 	query = query.Where("radio_area_mrid IN ?", radioAreaMrids)
 	equipmentTypes := equipment_type_enum.GetAllEquipmentTypeLabels()

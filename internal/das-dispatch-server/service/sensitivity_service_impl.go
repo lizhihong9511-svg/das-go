@@ -182,7 +182,7 @@ func (s *SensitivityServiceImpl) GetSensitivityByGraphId(ctx context.Context, gr
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.MRID
+	switchId := switchDTO.ID
 
 	// 从topo服务获取树
 	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
@@ -449,7 +449,7 @@ func (s *SensitivityServiceImpl) buildImpedanceList(tree *api.TreeNodeDTO, idToN
 
 // initVoltageByDeduction 通过推演平台初始化电压
 func (s *SensitivityServiceImpl) initVoltageByDeduction(ctx context.Context, idToNumber map[string]int, voltage []float64) bool {
-	if len(idToNumber) == 0 {
+	if len(idToNumber) == 0 || s.deductionDataService == nil {
 		return false
 	}
 

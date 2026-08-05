@@ -1148,10 +1148,11 @@ func (r *equipmentRepository) UpdateEquipmentRPC(c *gin.Context, equipmentNew tb
 	if equipmentNew.EquipmentSmalltype != nil && *equipmentNew.EquipmentSmalltype != 0 {
 		updates["equipment_smalltype"] = equipmentNew.EquipmentSmalltype
 	}
-	if equipmentNew.RtuMrid != nil && *equipmentNew.RtuMrid != "" {
+	//解绑需要置为空
+	if equipmentNew.RtuMrid != nil {
 		updates["rtu_mrid"] = equipmentNew.RtuMrid
 	}
-	if equipmentNew.ParentMrid != nil && *equipmentNew.ParentMrid != "" {
+	if equipmentNew.ParentMrid != nil {
 		updates["parent_mrid"] = equipmentNew.ParentMrid
 	}
 	if equipmentNew.FeederMrid != nil && *equipmentNew.FeederMrid != "" {
@@ -1409,8 +1410,8 @@ func (r *equipmentRepository) Add(c *gin.Context, t *tbaseequipment.TBaseEquipme
 	var countName int64
 	r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", t.Mrid).Count(&countMrid)
 	r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("name = ?", t.Name).Count(&countName)
-	if countMrid > 0 || countName > 0 {
-		return false, errors.WithCode(code.ErrBusinessCode, "mrid或名称已存在")
+	if countMrid > 0 && countName > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "mrid和名称已存在")
 	}
 	result := r.db.WithContext(c).Create(t)
 	if result.Error != nil {

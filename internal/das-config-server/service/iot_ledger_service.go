@@ -282,6 +282,7 @@ func (i iotLedgerService) GetEdgeEquipmentDetail(c *gin.Context, mrid string) (*
 			iotEquipmentVO.Active = &tempFlag
 		}
 	}
+	iotEquipmentVO.IotCardIp = iotEquipmentVO.Ip
 	return iotEquipmentVO, nil
 }
 
@@ -290,7 +291,7 @@ func (i iotLedgerService) GetSubregionTreeForZD(c *gin.Context, mrid string) (*s
 	return res, nil
 }
 
-func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, controlType string) ([]*iot_api.IotEquipmentPropertiesVO, error) {
+func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, controlType string, keyword string) ([]*iot_api.IotEquipmentPropertiesVO, error) {
 	var equipmentEntity *tbaseequipment.TBaseEquipment
 	equipmentEntity, _ = i.srv.Store().EquipmentRepository().GetById(c, id)
 	if equipmentEntity == nil {
@@ -300,7 +301,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 	switch controlType {
 	case TELEACTION:
 		var yxList []*tscadayx.TScadaYx
-		i.srv.Store().GetGORMDB().Model(&tscadayx.TScadaYx{}).Where("equipment_mrid = ?", id).Find(&yxList)
+		query := i.srv.Store().GetGORMDB().Model(&tscadayx.TScadaYx{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&yxList)
 		if yxList == nil || len(yxList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -317,7 +322,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		break
 	case TELEMETRY:
 		var ycList []*tscadayc.TScadaYc
-		i.srv.Store().GetGORMDB().Model(&tscadayc.TScadaYc{}).Where("equipment_mrid = ?", id).Find(&ycList)
+		query := i.srv.Store().GetGORMDB().Model(&tscadayc.TScadaYc{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&ycList)
 		if ycList == nil || len(ycList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -335,7 +344,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		break
 	case "YK":
 		var ykList []*tscadayk.TScadaYk
-		i.srv.Store().GetGORMDB().Model(&tscadayk.TScadaYk{}).Where("equipment_mrid = ?", id).Find(&ykList)
+		query := i.srv.Store().GetGORMDB().Model(&tscadayk.TScadaYk{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&ykList)
 		if ykList == nil || len(ykList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -352,7 +365,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		break
 	case "SET":
 		var setList []*tscadaset.TScadaSet
-		i.srv.Store().GetGORMDB().Model(&tscadaset.TScadaSet{}).Where("equipment_mrid = ?", id).Find(&setList)
+		query := i.srv.Store().GetGORMDB().Model(&tscadaset.TScadaSet{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&setList)
 		if setList == nil || len(setList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -372,7 +389,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		break
 	case "DD":
 		var ddList []*tscadadd.TScadaDd
-		i.srv.Store().GetGORMDB().Model(&tscadadd.TScadaDd{}).Where("equipment_mrid = ?", id).Find(&ddList)
+		query := i.srv.Store().GetGORMDB().Model(&tscadadd.TScadaDd{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&ddList)
 		if ddList == nil || len(ddList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -390,7 +411,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		break
 	case "ACCUMULATOR":
 		var calcList []*tcalculation.TCalculation
-		i.srv.Store().GetGORMDB().Model(&tcalculation.TCalculation{}).Where("equipment_mrid = ?", id).Find(&calcList)
+		query := i.srv.Store().GetGORMDB().Model(&tcalculation.TCalculation{}).Where("equipment_mrid = ?", id)
+		if keyword != "" {
+			query = query.Where("name LIKE ? or mrid LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
+		}
+		query.Find(&calcList)
 		if calcList == nil || len(calcList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
@@ -576,16 +601,16 @@ func (i iotLedgerService) ListTerminalEquipments(c *gin.Context, dto iot_api.Lis
 	if dto.RadioAreaMrid != "" {
 		query = query.Where("equipment.radio_area_mrid = ?", dto.RadioAreaMrid)
 	}
-
-	if dto.FeederMrid != "" {
-		query = query.Where("equipment.feeder_mrid = ?", dto.FeederMrid)
+	if dto.IsFeeder != nil && *dto.IsFeeder {
+		if dto.FeederMrid != "" {
+			query = query.Where("equipment.feeder_mrid = ?", dto.FeederMrid)
+		}
 	}
-
-	if dto.EquipmentType != nil {
+	if dto.EquipmentType != nil && *dto.EquipmentType != 0 {
 		query = query.Where("equipment.equipment_type = ?", *dto.EquipmentType)
 	}
 
-	if dto.EquipmentSubType != nil {
+	if dto.EquipmentSubType != nil && *dto.EquipmentSubType != 0 {
 		query = query.Where("equipment.equipment_smalltype = ?", *dto.EquipmentSubType)
 	}
 
@@ -691,6 +716,67 @@ func (i iotLedgerService) UpdateEquipmentObjectModelLedger(c *gin.Context, dto i
 	newLedger := ""
 	var smalltypeOld common.XmlTypeDto
 	objectModelLedger := dto.ObjectModelLedger
+	if objectModelLedger == nil || len(objectModelLedger) == 0 {
+		objectModelLedger = append(objectModelLedger, &common.ModelXML{
+			Name:     "JurisdictionalUnit",
+			Desc:     "管辖单位",
+			DataType: "string",
+			Mrid:     dto.JurisdictionalUnit,
+		})
+		objectModelLedger = append(objectModelLedger, &common.ModelXML{
+			Name:     "ChipManufacturerName",
+			Desc:     "芯片厂家名",
+			DataType: "string",
+			Mrid:     dto.ChipManufacturerName,
+		})
+		objectModelLedger = append(objectModelLedger, &common.ModelXML{
+			Name:     "ManufactureDate",
+			Desc:     "出厂日期",
+			DataType: "string",
+			Mrid:     dto.ManufactureDate,
+		})
+	} else {
+		existJurisdictionalUnit, existChipManufacturerName, existManufactureDate := false, false, false
+		// 看下这三个字段是否存在,不存在还得创建兼容下
+		for i := range objectModelLedger {
+			if objectModelLedger[i].Name == "JurisdictionalUnit" {
+				existJurisdictionalUnit = true
+				objectModelLedger[i].Mrid = dto.JurisdictionalUnit
+			}
+			if objectModelLedger[i].Name == "ChipManufacturerName" {
+				existChipManufacturerName = true
+				objectModelLedger[i].Mrid = dto.ChipManufacturerName
+			}
+			if objectModelLedger[i].Name == "ManufactureDate" {
+				existManufactureDate = true
+				objectModelLedger[i].Mrid = dto.ManufactureDate
+			}
+		}
+		if !existJurisdictionalUnit {
+			objectModelLedger = append(objectModelLedger, &common.ModelXML{
+				Name:     "JurisdictionalUnit",
+				Desc:     "管辖单位",
+				DataType: "string",
+				Mrid:     dto.JurisdictionalUnit,
+			})
+		}
+		if !existChipManufacturerName {
+			objectModelLedger = append(objectModelLedger, &common.ModelXML{
+				Name:     "ChipManufacturerName",
+				Desc:     "芯片厂家名",
+				DataType: "string",
+				Mrid:     dto.ChipManufacturerName,
+			})
+		}
+		if !existManufactureDate {
+			objectModelLedger = append(objectModelLedger, &common.ModelXML{
+				Name:     "ManufactureDate",
+				Desc:     "出厂日期",
+				DataType: "string",
+				Mrid:     dto.ManufactureDate,
+			})
+		}
+	}
 	if objectModelLedger != nil && len(objectModelLedger) > 0 {
 		if equipmentOld.LedgerCase != nil && *equipmentOld.LedgerCase != "" {
 			// 创建ledgerMap

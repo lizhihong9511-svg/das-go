@@ -247,18 +247,21 @@ func (t *TransformerTask) calcToday(equipmentList []*tbaseequipment.TBaseEquipme
 					oldValueFloat = &parsedValue
 				}
 			}
-
-			if sourceValueFloat != nil && oldValueFloat != nil {
-				if *sourceValueFloat < *oldValueFloat {
-					log.Error("昨日累计正向或反向电量大于今日，重置数据")
+			if sourceValueFloat != nil {
+				if oldValueFloat == nil {
 					temp["value"] = sourceValue["value"]
-					// 今日数据设置到昨日数据
 					updateMap[oldKey] = temp
 				} else {
-					diffValue := *sourceValueFloat - *oldValueFloat
-					temp["value"] = strconv.FormatFloat(diffValue, 'f', -1, 64)
+					if *sourceValueFloat < *oldValueFloat {
+						log.Error("昨日累计正向或反向电量大于今日，重置数据")
+						temp["value"] = sourceValue["value"]
+						// 今日数据设置到昨日数据
+						updateMap[oldKey] = temp
+					} else {
+						diffValue := *sourceValueFloat - *oldValueFloat
+						temp["value"] = strconv.FormatFloat(diffValue, 'f', -1, 64)
+					}
 				}
-
 				// 保存到日数据
 				dayKey := "t_dt_statistics_key:" + equipment.Mrid + sourceKeySuffix + "_Day"
 				updateMap[dayKey] = temp
