@@ -128,6 +128,9 @@ func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId 
 			node.UpdateTime = graphInfo.UpdateTime
 			node.UpdateBy = graphInfo.UpdateBy
 			node.DirectoryId = graphInfo.DirectoryId
+		} else {
+			// 台账上的图形id是无效id直接清空
+			node.GraphId = ""
 		}
 	}
 	treeNode := buildTreeStructure(treeNodes)
