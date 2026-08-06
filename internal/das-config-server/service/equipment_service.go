@@ -450,7 +450,7 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 	}
 	equipmentList := make([]*tbaseequipment.TBaseEquipment, 0)
 	baseElectricityUserList := make([]tbaseelectricityuser.TBaseElectricityUser, 0)
-	for _, asset := range assets {
+	for i, asset := range assets {
 		var powerTransformer *tbaseequipment.TBaseEquipment
 		if asset.PowerTransformMrid != "" {
 			// 从 equipmentListDB（设备列表）中查找第一个满足以下条件的变压器设备
@@ -621,7 +621,7 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 			if equipmentEntity.Mrid == "" {
 				equipmentEntity.Mrid = "PD_" + fmt.Sprintf("%d", time.Now().UnixNano())
 			}
-			asset.EquipmentMrid = equipmentEntity.Mrid
+			assets[i].EquipmentMrid = equipmentEntity.Mrid
 
 			if asset.EquipmentTypeAliasName == "ChargingGun" && asset.ChargingGunType != nil && *asset.ChargingGunType == 3 {
 				chargingPile := ""
