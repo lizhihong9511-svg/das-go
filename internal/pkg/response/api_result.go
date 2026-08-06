@@ -70,7 +70,12 @@ func Fail(c *gin.Context, err error) {
 	} else {
 		coder := errors.ParseCoder(err)
 		apiResult.StatusCode = coder.Code()
-		apiResult.Message = coder.String()
+		// 如果 ParseCoder 返回的是通用错误消息，则使用原始错误消息
+		if coder.String() == "An internal server error occurred" || coder.Code() == 1 {
+			apiResult.Message = err.Error()
+		} else {
+			apiResult.Message = coder.String()
+		}
 	}
 
 	c.JSON(http.StatusOK, apiResult)

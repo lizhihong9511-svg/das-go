@@ -35,6 +35,9 @@ type BalanceControlLogRepository interface {
 	// ListByManagerIds 根据管理ID集合查询控制记录
 	ListByManagerIds(ctx context.Context, managerIds []string) ([]*api.BalanceControlLog, error)
 
+	// ListByFeederIdAndManageId 根据馈线ID和管理ID查询控制记录
+	ListByFeederIdAndManageId(ctx context.Context, feederId string, manageId string) ([]*api.BalanceControlLog, error)
+
 	// SaveOrUpdateBatch 批量保存或更新控制记录
 	SaveOrUpdateBatch(ctx context.Context, logs []*api.BalanceControlLog) error
 

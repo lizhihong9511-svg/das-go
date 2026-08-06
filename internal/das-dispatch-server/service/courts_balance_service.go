@@ -180,10 +180,10 @@ func (s *courtsBalanceService) DoCalcCourts(ctx context.Context, courtsId string
 	paramVo.LineValue = 0
 
 	// 台区总的调节
-	paramVo.Counts = paramVo.Counts + paramVo.LineValue
+	paramVo.Counts = paramVo.CourtsValue + paramVo.LineValue
 
 	// 分配调节值
-	if paramVo.CourtsValue != 0 {
+	if paramVo.Counts != 0 {
 		balanceOutput := s.getStoredBalanceOutput(outputList)
 		if balanceOutput != nil {
 			balanceOutput.TargetValue = paramVo.Counts

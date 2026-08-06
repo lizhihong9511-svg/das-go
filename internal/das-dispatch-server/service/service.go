@@ -148,6 +148,7 @@ func (s *Service) LineBalanceService() LineBalanceService {
 		NewYfkAdapterService(),
 		s.redisClient,
 		s.store.BalanceOutputRepository(),
+		s.store.BalanceControlLogRepository(),
 		s.store.DeductionDataRepository(),
 		s.store.SimulationLogRepository(),
 		NewCalculationService(s.store.FeederImpedanceRepository(), dasclient.NewDasGraphHttpClient().TopoAnalysisService()),

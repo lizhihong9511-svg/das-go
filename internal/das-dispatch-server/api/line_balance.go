@@ -156,3 +156,22 @@ type SimulationLog struct {
 func (SimulationLog) TableName() string {
 	return "t_simulation_log"
 }
+
+// LbYkCmdParamVO 馈线平衡调控命令下发参数
+// 与 Java 版本保持一致
+type LbYkCmdParamVO struct {
+	// LineId 馈线ID
+	LineId string `json:"lineId"`
+	// ManageId 平衡管理记录ID
+	ManageId string `json:"manageId"`
+	// ControlList 台区控制列表
+	ControlList []*ZoneYkCmdParam `json:"controlList"`
+}
+
+// ZoneYkCmdParam 台区遥控命令参数
+type ZoneYkCmdParam struct {
+	// ZoneId 台区ID
+	ZoneId string `json:"zoneId"`
+	// Value 控制值
+	Value float32 `json:"value"`
+}
