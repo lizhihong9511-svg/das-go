@@ -148,6 +148,7 @@ func (s *Service) LineBalanceService() LineBalanceService {
 		NewYfkAdapterService(),
 		s.redisClient,
 		s.store.BalanceOutputRepository(),
+		s.store.BalanceControlLogRepository(),
 		s.store.DeductionDataRepository(),
 		s.store.SimulationLogRepository(),
 		NewCalculationService(s.store.FeederImpedanceRepository(), dasclient.NewDasGraphHttpClient().TopoAnalysisService()),
@@ -201,7 +202,10 @@ func (s *Service) CourtsBalanceService() CourtsBalanceService {
 
 // SwitchEquipmentStatusService 创建开关设备状态服务
 func (s *Service) SwitchEquipmentStatusService() SwitchEquipmentStatusService {
-	return NewSwitchEquipmentStatusService(s.store.SwitchEquipmentStatusRepository())
+	return NewSwitchEquipmentStatusService(
+		s.store.SwitchEquipmentStatusRepository(),
+		s.store.LineBalanceLogRepository(),
+	)
 }
 
 // RegulationService 创建能源调控服务

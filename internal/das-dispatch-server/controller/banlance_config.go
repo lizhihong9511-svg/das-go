@@ -15,7 +15,10 @@ func InstallBalanceConfigRouter(router *gin.Engine) {
 	g := router.Group("/balance")
 	//service.NewService() Service工厂，创建 Service层实例（包含所有业务服务）
 	//BalanceConfigService() 获取具体服务，从 Service 工厂中获取 BalanceConfigService 实例
-	balanceConfigCtrl := newBalanceConfigController(service.NewService().BalanceConfigService())
+	balanceConfigCtrl := newBalanceConfigController(
+		service.NewService().BalanceConfigService(),
+		service.NewService().LineBalanceService(),
+	)
 
 	//注册 GET 路由，将 URL /balanceConfig/getConfigByAreaId 映射到 GetBalanceConfig 方法
 	g.GET("/getConfigByAreaId", balanceConfigCtrl.GetConfigByAreaId)
@@ -47,6 +50,9 @@ func InstallBalanceConfigRouter(router *gin.Engine) {
 	//注册 POST 路由，下发调节命令值
 	g.POST("/sendControlValue", balanceConfigCtrl.SendControlValue)
 
+	//注册 GET 路由，查询馈线最新的主动平衡参数
+	g.GET("/getHistoryLineParam", balanceConfigCtrl.GetHistoryLineParam)
+
 }
 
 // BalanceConfigController 主动平衡配置相关接口
@@ -54,13 +60,17 @@ func InstallBalanceConfigRouter(router *gin.Engine) {
 type BalanceConfigController struct {
 	// Service 层接口,通过依赖注入的方式持有 Service 实例，Controller 通过它调用业务逻辑
 	balanceConfigService service.BalanceConfigService
+	lineBalanceService   service.LineBalanceService
 }
 
 // Controller 构造函数，创建 Controller 实例，注入 Service 依赖
 // 入参：Service 接口
 // 返回值：Controller 实例
-func newBalanceConfigController(balanceConfigService service.BalanceConfigService) *BalanceConfigController {
-	return &BalanceConfigController{balanceConfigService: balanceConfigService}
+func newBalanceConfigController(balanceConfigService service.BalanceConfigService, lineBalanceService service.LineBalanceService) *BalanceConfigController {
+	return &BalanceConfigController{
+		balanceConfigService: balanceConfigService,
+		lineBalanceService:   lineBalanceService,
+	}
 }
 
 // GetConfigByAreaId godoc
@@ -339,5 +349,30 @@ func (c *BalanceConfigController) SendControlValue(ctx *gin.Context) {
 		response.Fail(ctx, err)
 		return
 	}
+	response.OkWithData(ctx, result)
+}
+
+// GetHistoryLineParam godoc
+// @Summary     查询馈线最新的主动平衡参数
+// @Description 根据管理ID查询馈线历史的主动平衡参数
+// @Tags        平衡配置管理
+// @Accept      json
+// @Produce     json
+// @Param       manageId query string true "管理ID"
+// @Success     200 {object} response.ApiResult{data=api.LineBalanceParamVo} "查询成功"
+// @Router      /balance/getHistoryLineParam [get]
+func (c *BalanceConfigController) GetHistoryLineParam(ctx *gin.Context) {
+	manageId := ctx.Query("manageId")
+	if manageId == "" {
+		response.FailWithMessage(ctx, 400, "管理ID不能为空")
+		return
+	}
+
+	result, err := c.lineBalanceService.GetHistoryLineParam(ctx, manageId)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
 	response.OkWithData(ctx, result)
 }

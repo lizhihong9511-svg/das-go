@@ -31,22 +31,29 @@ type LineBalanceService interface {
 
 	// GetLineLastParam 查询馈线最新的主动平衡参数
 	GetLineLastParam(ctx context.Context, feederId string) (*api.LineBalanceParamVo, error)
+
+	// GetHistoryLineParam 根据管理ID查询馈线历史主动平衡参数
+	GetHistoryLineParam(ctx context.Context, manageId string) (*api.LineBalanceParamVo, error)
+
+	// SendLbYkCmd 馈线平衡调控命令下发
+	SendLbYkCmd(ctx context.Context, param *api.LbYkCmdParamVO) (bool, error)
 }
 
 // lineBalanceService 实现类
 type lineBalanceService struct {
-	balanceManagerRepo store.BalanceManagerRepository
-	balanceConfigRepo  store.BalanceConfigRepository
-	balanceInputRepo   store.BalanceInputRepository
-	balanceOutputRepo  store.BalanceOutputRepository
-	deductionDataRepo  store.DeductionDataRepository
-	simulationLogRepo  store.SimulationLogRepository
-	lineBalanceTask    LineBalanceTask
-	iYfkAdapterService IYfkAdapterService
-	calculationService CalculationService
-	baseFeederService  httpclient.BaseFeederService
-	redisClient        *redis.Redis
-	tokenId            string
+	balanceManagerRepo    store.BalanceManagerRepository
+	balanceConfigRepo     store.BalanceConfigRepository
+	balanceInputRepo      store.BalanceInputRepository
+	balanceOutputRepo     store.BalanceOutputRepository
+	balanceControlLogRepo store.BalanceControlLogRepository
+	deductionDataRepo     store.DeductionDataRepository
+	simulationLogRepo     store.SimulationLogRepository
+	lineBalanceTask       LineBalanceTask
+	iYfkAdapterService    IYfkAdapterService
+	calculationService    CalculationService
+	baseFeederService     httpclient.BaseFeederService
+	redisClient           *redis.Redis
+	tokenId               string
 }
 
 // threadLocalMockTag 模拟模式标记（ThreadLocal模拟）
@@ -76,24 +83,26 @@ func newLineBalanceService(
 	iYfkAdapterService IYfkAdapterService,
 	redisClient *redis.Redis,
 	balanceOutputRepo store.BalanceOutputRepository,
+	balanceControlLogRepo store.BalanceControlLogRepository,
 	deductionDataRepo store.DeductionDataRepository,
 	simulationLogRepo store.SimulationLogRepository,
 	calculationService CalculationService,
 	baseFeederService httpclient.BaseFeederService,
 ) LineBalanceService {
 	return &lineBalanceService{
-		balanceManagerRepo: balanceManagerRepo,
-		balanceConfigRepo:  balanceConfigRepo,
-		balanceInputRepo:   balanceInputRepo,
-		balanceOutputRepo:  balanceOutputRepo,
-		deductionDataRepo:  deductionDataRepo,
-		simulationLogRepo:  simulationLogRepo,
-		lineBalanceTask:    lineBalanceTask,
-		iYfkAdapterService: iYfkAdapterService,
-		calculationService: calculationService,
-		baseFeederService:  baseFeederService,
-		redisClient:        redisClient,
-		tokenId:            "",
+		balanceManagerRepo:    balanceManagerRepo,
+		balanceConfigRepo:     balanceConfigRepo,
+		balanceInputRepo:      balanceInputRepo,
+		balanceOutputRepo:     balanceOutputRepo,
+		balanceControlLogRepo: balanceControlLogRepo,
+		deductionDataRepo:     deductionDataRepo,
+		simulationLogRepo:     simulationLogRepo,
+		lineBalanceTask:       lineBalanceTask,
+		iYfkAdapterService:    iYfkAdapterService,
+		calculationService:    calculationService,
+		baseFeederService:     baseFeederService,
+		redisClient:           redisClient,
+		tokenId:               "",
 	}
 }
 
@@ -1094,6 +1103,32 @@ func (s *lineBalanceService) GetLineLastParam(ctx context.Context, feederId stri
 	return s.getHistoryLineParam(ctx, paramVo, balanceManager)
 }
 
+// GetHistoryLineParam 根据管理ID查询馈线历史主动平衡参数
+// 方法作用：通过manageId查询历史的输入输出参数
+// 必要性：用于获取已完成的平衡管理记录的输入输出数据
+func (s *lineBalanceService) GetHistoryLineParam(ctx context.Context, manageId string) (*api.LineBalanceParamVo, error) {
+	if manageId == "" {
+		return nil, fmt.Errorf("管理ID不能为空")
+	}
+
+	// 查询BalanceManager记录
+	balanceManager, err := s.balanceManagerRepo.GetByID(ctx, manageId)
+	if err != nil {
+		return nil, fmt.Errorf("查询管理记录失败: %w", err)
+	}
+
+	if balanceManager == nil {
+		return nil, fmt.Errorf("未找到管理记录: %s", manageId)
+	}
+
+	paramVo := &api.LineBalanceParamVo{
+		ManageId:            balanceManager.ID,
+		BalanceDispatchType: balanceManager.BalanceDispatchType,
+	}
+
+	return s.getHistoryLineParam(ctx, paramVo, balanceManager)
+}
+
 func (s *lineBalanceService) queryLastParam(ctx context.Context, feederId string, paramVo *api.LineBalanceParamVo) (*api.LineBalanceParamVo, error) {
 	paramVo.BalanceDispatchType = nil
 
@@ -1937,4 +1972,102 @@ func (s *lineBalanceService) getHistoryLineParam(ctx context.Context, paramVo *a
 // 必要性：根据配置决定可调能力的计算范围（仅储能或全部设备）
 func (s *lineBalanceService) onlyStorageEnable() bool {
 	return GetOnlyStorageEnable()
+}
+
+// SendLbYkCmd 馈线平衡调控命令下发
+// 方法作用：根据管理ID下发馈线平衡调控命令
+// 必要性：支持手动下发馈线平衡调控命令
+func (s *lineBalanceService) SendLbYkCmd(ctx context.Context, param *api.LbYkCmdParamVO) (bool, error) {
+	// 1. 参数校验
+	if param.LineId == "" {
+		return false, fmt.Errorf("馈线ID不能为空")
+	}
+	if param.ManageId == "" {
+		return false, fmt.Errorf("管理ID不能为空")
+	}
+	if len(param.ControlList) == 0 {
+		return false, fmt.Errorf("控制列表不能为空")
+	}
+
+	// 2. 查询该馈线和管理ID关联的控制日志
+	logs, err := s.balanceControlLogRepo.ListByFeederIdAndManageId(ctx, param.LineId, param.ManageId)
+	if err != nil {
+		return false, fmt.Errorf("查询控制日志失败: %w", err)
+	}
+
+	// 构建台区ID到控制日志的映射
+	logMap := make(map[string]*api.BalanceControlLog)
+	for _, log := range logs {
+		if log.AreaID != "" {
+			logMap[log.AreaID] = log
+		}
+	}
+
+	// 3. 遍历控制列表，下发命令
+	toUpdate := make([]*api.BalanceControlLog, 0)
+	for _, zoneCmd := range param.ControlList {
+		if zoneCmd == nil {
+			continue
+		}
+
+		// 查找对应的控制日志
+		controlLog, exists := logMap[zoneCmd.ZoneId]
+		if !exists {
+			log.Printf("台区：%s找不到控制记录", zoneCmd.ZoneId)
+			continue
+		}
+
+		// 检查是否已下发
+		if controlLog.HasSendYkCmd {
+			log.Printf("台区：%s已经下发过一次yk指令", zoneCmd.ZoneId)
+			continue
+		}
+
+		// 检查控制值是否为0
+		if zoneCmd.Value == 0 || isZero(zoneCmd.Value, 2) {
+			log.Printf("台区：%s控制指令为0", zoneCmd.ZoneId)
+			continue
+		}
+
+		// 设置发送信息
+		now := time.Now()
+		controlLog.SendTime = &now
+		controlLog.HasSendYkCmd = true
+		controlLog.ManualSendValue = zoneCmd.Value
+
+		// 计算下发值：manualSendValue + realValue
+		sendValue := controlLog.ManualSendValue + controlLog.RealValue
+		sendValueStr := fmt.Sprintf("%.2f", sendValue)
+
+		log.Printf("对台区的scu：【%s】发送指令，类型：储能,下发平衡值：%s,调节指令：%s",
+			controlLog.ControlID, sendValueStr, controlLog.ID)
+
+		// 4. 发送控制命令（暂时只有储能下发）
+		err := s.iYfkAdapterService.SendSetParamCmd(
+			ctx,
+			controlLog.ControlID,
+			"",                  // tokenId
+			"TotW_Set_StorageD", // propertyName
+			sendValueStr,        // value
+			1,                   // execType
+			controlLog.ID,       // execId
+			"@@DISPATCH@@",      // execSource
+		)
+		if err != nil {
+			log.Printf("下发控制命令失败: %v", err)
+			continue
+		}
+
+		toUpdate = append(toUpdate, controlLog)
+	}
+
+	// 5. 批量更新控制日志
+	if len(toUpdate) > 0 {
+		err = s.balanceControlLogRepo.SaveOrUpdateBatch(ctx, toUpdate)
+		if err != nil {
+			return false, fmt.Errorf("更新控制日志失败: %w", err)
+		}
+	}
+
+	return true, nil
 }

@@ -691,7 +691,7 @@ func (s *balanceConfigService) GetVoltageInfo(ctx context.Context, areaId string
 	}
 
 	// 设置额定电压
-	if equipmentDTO.RatedVoltage != nil {
+	if equipmentDTO.RatedVoltage != nil && *equipmentDTO.RatedVoltage > 0 {
 		loadInfoVo.RatedVoltage = *equipmentDTO.RatedVoltage
 	} else {
 		return nil, fmt.Errorf("配变没有配置额定电压")

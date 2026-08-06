@@ -158,6 +158,54 @@ type SwitchEquipmentStatus struct {
 	DataType enums.DataType `json:"dataType" gorm:"column:data_type"`
 }
 
+// LineBalanceLog 馈线主动平衡日志（从BalanceManager转换而来）
+type LineBalanceLog struct {
+	// ManageId 管理表ID
+	ManageId string `json:"manageId"`
+
+	// BalanceDispatchType 调节方向
+	BalanceDispatchType *enums.BalanceDispatchType `json:"balanceDispatchType"`
+
+	// SumCalculateBalanceValue 总的调节值
+	SumCalculateBalanceValue float64 `json:"sumCalculateBalanceValue"`
+
+	// CreateTime 创建时间
+	CreateTime time.Time `json:"createTime"`
+}
+
+// LineBalanceLogQuery 馈线主动平衡日志分页查询参数
+type LineBalanceLogQuery struct {
+	// PageIndex 页码（对应Java的pageIndex）
+	PageIndex int `json:"pageIndex" form:"pageIndex"`
+
+	// PageSize 每页大小
+	PageSize int `json:"pageSize" form:"pageSize"`
+
+	// FeederId 馈线ID
+	FeederId string `json:"feederId" form:"feederId"`
+
+	// DataType 数据类型
+	DataType *enums.DataType `json:"dataType" form:"dataType"`
+}
+
+// LineBalanceLogPageResult 馈线主动平衡日志分页结果（对应Java的ApiPageResult）
+type LineBalanceLogPageResult struct {
+	// Rows 记录列表
+	Rows []*LineBalanceLog `json:"rows"`
+
+	// PageSize 每页大小
+	PageSize int `json:"pageSize"`
+
+	// Total 总记录数
+	Total int64 `json:"total"`
+
+	// PageIndex 当前页码
+	PageIndex int `json:"pageIndex"`
+
+	// PageCount 总页数
+	PageCount int `json:"pageCount"`
+}
+
 // TableName 指定表名
 func (SwitchEquipmentStatus) TableName() string {
 	return "t_switch_equipment_status"

@@ -35,6 +35,9 @@ type BalanceControlLogRepository interface {
 	// ListByManagerIds 根据管理ID集合查询控制记录
 	ListByManagerIds(ctx context.Context, managerIds []string) ([]*api.BalanceControlLog, error)
 
+	// ListByFeederIdAndManageId 根据馈线ID和管理ID查询控制记录
+	ListByFeederIdAndManageId(ctx context.Context, feederId string, manageId string) ([]*api.BalanceControlLog, error)
+
 	// SaveOrUpdateBatch 批量保存或更新控制记录
 	SaveOrUpdateBatch(ctx context.Context, logs []*api.BalanceControlLog) error
 
@@ -200,4 +203,10 @@ type FeederImpedanceRepository interface {
 
 	// FindByFeederType 根据馈线型号查询阻抗信息
 	FindByFeederType(ctx context.Context, feederType string) (*api.FeederImpedance, error)
+}
+
+// LineBalanceLogRepository 馈线主动平衡日志 Repository 接口
+type LineBalanceLogRepository interface {
+	// PageLineBalanceLog 分页查询馈线主动平衡日志（从BalanceManager表查询）
+	PageLineBalanceLog(ctx context.Context, query *api.LineBalanceLogQuery) ([]*api.BalanceManager, int64, error)
 }

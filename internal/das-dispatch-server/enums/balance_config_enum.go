@@ -414,6 +414,11 @@ func (s *StatusTypeEnum) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &name); err != nil {
 		return err
 	}
+	// 支持空字符串，保持默认值
+	if name == "" {
+		*s = ""
+		return nil
+	}
 	if enum, exists := StatusTypeEnumValueMap[name]; exists {
 		*s = enum
 		return nil

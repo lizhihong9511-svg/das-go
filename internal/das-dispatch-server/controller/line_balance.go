@@ -9,7 +9,8 @@ import (
 
 // LineBalanceController 馈线主动平衡控制器
 type LineBalanceController struct {
-	lineBalanceService service.LineBalanceService
+	lineBalanceService           service.LineBalanceService
+	switchEquipmentStatusService service.SwitchEquipmentStatusService
 }
 
 // InstallLineBalanceRouter 注册馈线主动平衡路由
@@ -19,11 +20,16 @@ func InstallLineBalanceRouter(router *gin.Engine) {
 	g.POST("/mockLineBalance", ctrl.MockLineBalance)
 	g.POST("/mockLineBalancePlus", ctrl.MockLineBalancePlus)
 	g.GET("/getLineLastParam", ctrl.GetLineLastParam)
+	g.POST("/pageLineBalanceLog", ctrl.PageLineBalanceLog)
+	g.POST("/sendLbYkCmd", ctrl.SendLbYkCmd)
 }
 
 // newLineBalanceController 创建控制器
 func newLineBalanceController(svc service.LineBalanceService) *LineBalanceController {
-	return &LineBalanceController{lineBalanceService: svc}
+	return &LineBalanceController{
+		lineBalanceService:           svc,
+		switchEquipmentStatusService: service.NewService().SwitchEquipmentStatusService(),
+	}
 }
 
 // MockLineBalance godoc
@@ -93,6 +99,64 @@ func (c *LineBalanceController) GetLineLastParam(ctx *gin.Context) {
 	}
 
 	result, err := c.lineBalanceService.GetLineLastParam(ctx, feederId)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
+	response.OkWithData(ctx, result)
+}
+
+// PageLineBalanceLog godoc
+// @Summary     馈线主动平衡-分页列表
+// @Description 分页查询馈线主动平衡日志
+// @Tags        馈线主动平衡
+// @Accept      json
+// @Produce     json
+// @Param       query body api.LineBalanceLogQuery true "分页查询参数"
+// @Success     200 {object} response.ApiResult{data=api.LineBalanceLogPageResult} "查询成功"
+// @Router      /lineBalance/pageLineBalanceLog [post]
+func (c *LineBalanceController) PageLineBalanceLog(ctx *gin.Context) {
+	var query api.LineBalanceLogQuery
+	if err := ctx.ShouldBindJSON(&query); err != nil {
+		response.FailWithMessage(ctx, 400, "参数绑定失败")
+		return
+	}
+
+	// 设置默认分页参数
+	if query.PageIndex <= 0 {
+		query.PageIndex = 1
+	}
+	if query.PageSize <= 0 {
+		query.PageSize = 10
+	}
+
+	result, err := c.switchEquipmentStatusService.PageLineBalanceLog(ctx, &query)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
+	response.OkWithData(ctx, result)
+}
+
+// SendLbYkCmd godoc
+// @Summary     馈线平衡调控命令下发
+// @Description 根据管理ID下发馈线平衡调控命令
+// @Tags        馈线主动平衡
+// @Accept      json
+// @Produce     json
+// @Param       param body api.LbYkCmdParamVO true "调控命令参数"
+// @Success     200 {object} response.ApiResult{data=bool} "下发成功"
+// @Router      /lineBalance/sendLbYkCmd [post]
+func (c *LineBalanceController) SendLbYkCmd(ctx *gin.Context) {
+	var param api.LbYkCmdParamVO
+	if err := ctx.ShouldBindJSON(&param); err != nil {
+		response.FailWithMessage(ctx, 400, "参数绑定失败")
+		return
+	}
+
+	result, err := c.lineBalanceService.SendLbYkCmd(ctx, &param)
 	if err != nil {
 		response.Fail(ctx, err)
 		return
