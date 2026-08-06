@@ -643,11 +643,7 @@ func (s *topoGraphService) ChangeVersionAndGenModel(ctx context.Context, id int6
 	if err != nil || entity == nil {
 		return errors.Wrap(err, "该图形不存在")
 	}
-	// 用户图和转变台区图没有CIM直接跳过
-	if converter.StringValue(entity.DrawType) == string(enums.USERLOWVOLTAGEAREAS) ||
-		converter.StringValue(entity.DrawType) == string(enums.FEEDLOWVOLTAGEAREASUSER) {
-		return nil
-	}
+
 	oldStatus := entity.GraphStatus
 	oldVersion := entity.CurrentVersion
 	tf, _ := s.store.TopoFileRepository().GetByVersionAndType(ctx, id, converter.IntValue(oldVersion), enums.TopoFileTypeXMLCIM)
@@ -659,6 +655,12 @@ func (s *topoGraphService) ChangeVersionAndGenModel(ctx context.Context, id int6
 		version = converter.IntValue(entity.CurrentVersion)
 	}
 	entity.CurrentVersion = converter.IntPtr(version)
+	// 用户图和转变台区图没有CIM直接跳过
+	if converter.StringValue(entity.DrawType) == string(enums.USERLOWVOLTAGEAREAS) ||
+		converter.StringValue(entity.DrawType) == string(enums.FEEDLOWVOLTAGEAREASUSER) {
+		_, err = s.repo.UpdateById(ctx, entity)
+		return nil
+	}
 	entity.GraphStatus = converter.StringPtr(string(enums.IN_CHANGING_VERSION))
 	_, err = s.repo.UpdateById(ctx, entity)
 	modelGenQueueInstance.submit(func() {

@@ -1248,7 +1248,7 @@ func (s *topoGraphService) buildDedicatedAreaDiagramParams(req *api.GenerateDedi
 	// 设置返回选项
 	args.ReturnOutput = true
 	args.ReturnSvg = true
-	args.ReturnCim = true
+	args.ReturnCim = false
 
 	drawBatchArgsList = append(drawBatchArgsList, args)
 	return drawBatchArgsList, nil
