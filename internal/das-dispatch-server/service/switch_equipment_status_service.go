@@ -34,17 +34,22 @@ type SwitchEquipmentStatusService interface {
 
 	// RemoveByManageId 根据管理ID删除（别名，与Java代码保持一致）
 	RemoveByManageId(ctx context.Context, manageId string) error
+
+	// PageLineBalanceLog 分页查询馈线主动平衡日志
+	PageLineBalanceLog(ctx context.Context, query *api.LineBalanceLogQuery) (*api.LineBalanceLogPageResult, error)
 }
 
 // switchEquipmentStatusService 开关设备状态服务实现
 type switchEquipmentStatusService struct {
-	repo store.SwitchEquipmentStatusRepository
+	repo               store.SwitchEquipmentStatusRepository
+	lineBalanceLogRepo store.LineBalanceLogRepository
 }
 
 // NewSwitchEquipmentStatusService 创建开关设备状态服务实例
-func NewSwitchEquipmentStatusService(repo store.SwitchEquipmentStatusRepository) SwitchEquipmentStatusService {
+func NewSwitchEquipmentStatusService(repo store.SwitchEquipmentStatusRepository, lineBalanceLogRepo store.LineBalanceLogRepository) SwitchEquipmentStatusService {
 	return &switchEquipmentStatusService{
-		repo: repo,
+		repo:               repo,
+		lineBalanceLogRepo: lineBalanceLogRepo,
 	}
 }
 
@@ -91,4 +96,45 @@ func (s *switchEquipmentStatusService) List(ctx context.Context, conditions map[
 // RemoveByManageId 根据管理ID删除（与Java代码保持一致的方法名）
 func (s *switchEquipmentStatusService) RemoveByManageId(ctx context.Context, manageId string) error {
 	return s.repo.DeleteByManageId(ctx, manageId)
+}
+
+// PageLineBalanceLog 分页查询馈线主动平衡日志
+func (s *switchEquipmentStatusService) PageLineBalanceLog(ctx context.Context, query *api.LineBalanceLogQuery) (*api.LineBalanceLogPageResult, error) {
+	managers, total, err := s.lineBalanceLogRepo.PageLineBalanceLog(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+
+	// 构建分页结果
+	res := &api.LineBalanceLogPageResult{
+		PageSize:  query.PageSize,
+		Total:     total,
+		PageIndex: query.PageIndex,
+	}
+
+	// 计算总页数
+	if total > 0 {
+		res.PageCount = int((total + int64(query.PageSize) - 1) / int64(query.PageSize))
+	}
+
+	// 如果没有记录，直接返回
+	if len(managers) == 0 {
+		res.Rows = make([]*api.LineBalanceLog, 0)
+		return res, nil
+	}
+
+	// 将 BalanceManager 转换为 LineBalanceLog
+	logs := make([]*api.LineBalanceLog, 0, len(managers))
+	for _, manager := range managers {
+		log := &api.LineBalanceLog{
+			ManageId:                 manager.ID,
+			CreateTime:               manager.CreateTime,
+			BalanceDispatchType:      manager.BalanceDispatchType,
+			SumCalculateBalanceValue: manager.SumCalculateBalanceValue,
+		}
+		logs = append(logs, log)
+	}
+
+	res.Rows = logs
+	return res, nil
 }

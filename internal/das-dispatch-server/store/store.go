@@ -23,6 +23,7 @@ type Factory interface {
 	DeductionDataRepository() DeductionDataRepository
 	SimulationLogRepository() SimulationLogRepository
 	FeederImpedanceRepository() FeederImpedanceRepository
+	LineBalanceLogRepository() LineBalanceLogRepository
 }
 
 // Client 返回仓库层实例
