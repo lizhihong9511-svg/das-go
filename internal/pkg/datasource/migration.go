@@ -126,6 +126,10 @@ func (m *MultiDataSourceMigrationManager) MigrateAll() error {
 	totalFailed := 0
 
 	for name, config := range m.dbInstances {
+		// 自动创建迁移记录表
+		if err := config.DB.AutoMigrate(&SQLMigrationRecord{}); err != nil {
+			return fmt.Errorf("数据源 [%s] 创建迁移记录表失败: %w", config.Name, err)
+		}
 		if !config.Enabled {
 			log.Infof("数据源 [%s] SQL迁移未启用，跳过", name)
 			continue
@@ -152,11 +156,6 @@ func (m *MultiDataSourceMigrationManager) MigrateAll() error {
 
 // executeSingleDataSource 执行单个数据源的迁移
 func (m *MultiDataSourceMigrationManager) executeSingleDataSource(config *DataSourceMigrationConfig) error {
-	// 自动创建迁移记录表
-	if err := config.DB.AutoMigrate(&SQLMigrationRecord{}); err != nil {
-		return fmt.Errorf("数据源 [%s] 创建迁移记录表失败: %w", config.Name, err)
-	}
-
 	// 构建此数据源的迁移路径
 	migrationPath := path.Join(m.basePath, config.Name)
 
