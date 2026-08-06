@@ -441,6 +441,9 @@ func (s *topoGraphService) DelGraphs(ctx context.Context, graphIds []string) (bo
 		return false, errors.WithCode(code.ErrBusinessCode, "图ID列表不能为空")
 	}
 	for _, graphId := range graphIds {
+		if graphId == "" {
+			continue
+		}
 		if _, err := s.DelGraph(ctx, api.TopoGraphVO{ID: graphId}); err != nil {
 			return false, err
 		}

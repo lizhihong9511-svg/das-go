@@ -1025,23 +1025,19 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 			lastVersion := s.getLastVersion(typeVersionMap)
 			graphRecord.CurrentVersion = converter.IntPtr(lastVersion + 1)
 			// 本地存储图形文件
-			cimData, _ := decodeBase64AndUnzip(graphData.CimGzipBase64)
 			usfData, _ := decodeBase64AndUnzip(graphData.Output)
 			svgData, _ := decodeBase64AndUnzip(graphData.SvgGzipBase64)
 
-			cimFile, _ := createMultipartFile(graphData.SrcName, ".xml", cimData)
 			usfFile, _ := createMultipartFile(graphData.SrcName, ".usf", usfData)
 			svgFile, _ := createMultipartFile(graphData.SrcName, ".svg", svgData)
 
-			cimFileTmp, _ := s.storeFileLocally(cimFile, enums.TopoFileTypeXMLCIM)
 			usfFileTmp, _ := s.storeFileLocally(usfFile, enums.TopoFileTypeUSF)
 			svgFileTmp, _ := s.storeFileLocally(svgFile, enums.TopoFileTypeSVG)
 
-			cimFileEntity := createFileEntity(now, cimFileTmp, enums.TopoFileTypeXMLCIM, lastVersion, graphRecord.ID)
+			//cimFileEntity := createFileEntity(now, cimFileTmp, enums.TopoFileTypeXMLCIM, lastVersion, graphRecord.ID)
 			usfFileEntity := createFileEntity(now, usfFileTmp, enums.TopoFileTypeUSF, lastVersion, graphRecord.ID)
 			svgFileEntity := createFileEntity(now, svgFileTmp, enums.TopoFileTypeSVG, lastVersion, graphRecord.ID)
 			// 新增文件记录
-			fileEntities = append(fileEntities, cimFileEntity)
 			fileEntities = append(fileEntities, usfFileEntity)
 			fileEntities = append(fileEntities, svgFileEntity)
 			if _, err := tx.TopoGraphRepository().UpdateById(ctx, graphRecord); err != nil {

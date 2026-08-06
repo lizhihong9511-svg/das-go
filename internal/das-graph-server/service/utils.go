@@ -317,6 +317,10 @@ func (v *FileSecurityValidator) containsMaliciousPhpCode(content string) bool {
 	return false
 }
 
+// ... existing code ...
+
+// ... existing code ...
+
 // containsWebShellSignatures 检查是否包含WebShell特征
 func (v *FileSecurityValidator) containsWebShellSignatures(content string) bool {
 	lowerContent := strings.ToLower(content)
@@ -335,8 +339,17 @@ func (v *FileSecurityValidator) containsWebShellSignatures(content string) bool 
 			if strings.Contains(lowerContent, keyword) {
 				// 检查危险函数是否在PHP标记内
 				keywordPos := strings.Index(lowerContent, keyword)
-				phpTagPos1 := strings.LastIndex(lowerContent[:keywordPos], "<?php")
-				phpTagPos2 := strings.LastIndex(lowerContent[:keywordPos], "<?")
+
+				// 边界检查：确保keywordPos有效
+				if keywordPos <= 0 {
+					continue
+				}
+
+				// 检查关键词前的内容
+				beforeKeyword := lowerContent[:keywordPos]
+
+				phpTagPos1 := strings.LastIndex(beforeKeyword, "<?php")
+				phpTagPos2 := strings.LastIndex(beforeKeyword, "<?")
 
 				phpTagPos := phpTagPos1
 				if phpTagPos2 > phpTagPos1 {
@@ -344,6 +357,17 @@ func (v *FileSecurityValidator) containsWebShellSignatures(content string) bool 
 				}
 
 				if phpTagPos >= 0 {
+					// 验证找到的<?不是XML声明(<?xml)
+					tagStart := phpTagPos
+					if tagStart+2 < len(lowerContent) {
+						afterTag := strings.TrimSpace(lowerContent[tagStart+2:])
+						// 如果是<?xml开头，则跳过（这是合法的XML声明）
+						if strings.HasPrefix(afterTag, "xml") || strings.HasPrefix(afterTag, "xml ") {
+							continue
+						}
+					}
+
+					// 确认是PHP标记而非XML声明
 					return true
 				}
 			}
@@ -352,6 +376,10 @@ func (v *FileSecurityValidator) containsWebShellSignatures(content string) bool 
 
 	return false
 }
+
+// ... existing code ...
+
+// ... existing code ...
 
 // isFileHeaderValid 验证文件头部是否合法(基础验证)
 func (v *FileSecurityValidator) isFileHeaderValid(fileBytes []byte, fileName string) bool {
@@ -387,6 +415,8 @@ func (v *FileSecurityValidator) isFileHeaderValid(fileBytes []byte, fileName str
 // ValidateXMLFileContent 校验XML文件内容安全性和格式
 // 适用于: .xml (CIM模型) 和 .usf (USF文件)
 func (v *FileSecurityValidator) ValidateXMLFileContent(content []byte, fileName string) error {
+	// 移除 UTF-8 BOM (如果存在)
+	content = removeBOM(content)
 	// 1. 安全检查
 	if !v.IsFileSafe(content, fileName) {
 		return errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("文件安全检查未通过: %s,文件可能包含恶意代码", fileName))
@@ -399,6 +429,15 @@ func (v *FileSecurityValidator) ValidateXMLFileContent(content []byte, fileName 
 	}
 
 	return nil
+}
+
+// removeBOM 移除UTF-8 BOM标记
+// UTF-8 BOM: EF BB BF (3字节)
+func removeBOM(content []byte) []byte {
+	if len(content) >= 3 && content[0] == 0xEF && content[1] == 0xBB && content[2] == 0xBF {
+		return content[3:]
+	}
+	return content
 }
 
 // ValidateSVGFileContent 校验SVG文件内容安全性和格式
