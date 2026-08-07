@@ -263,6 +263,8 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchMrid string) {
 	_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_OFFGRID, 0, false, restoreMsg)
 	// 最终持久化整条记录
 	b.saveHistory(c, history)
+	// 离网成功,黑启动完成，通知自平衡开启
+	b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, api.StepFinish, BlackStartOffGrid)
 	log.Infof("离网流程判断结束")
 }
 
@@ -373,6 +375,8 @@ func (b blackStartService) OnlineProcess(c *gin.Context, switchMrid string) {
 		log.Infof("%s设备未配置微网区无法进行并网！", switchMrid)
 		return
 	}
+	// 并网开始,通知自平衡服务停止调控
+	b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, api.StepStart, BlackStartOnGrid)
 	microgridMrid := *equipmentEntity.PowerAreaMrid
 	//初始化历史记录
 	history := &tblackstarthistory.TBlackStartHistory{
@@ -403,6 +407,8 @@ func (b blackStartService) OnlineProcess(c *gin.Context, switchMrid string) {
 		log.Infof("切除大负荷失败")
 		_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, cutMsg)
 		b.saveHistory(c, history)
+		// 并网流程异常终止,通知自平衡服务恢复调控
+		b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, api.StepFailure, BlackStartOnGrid)
 		return
 	}
 

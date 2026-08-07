@@ -178,7 +178,7 @@ func (s *autoBalanceService) runCycle(ctx context.Context, microgridMrid string)
 	}
 }
 
-// executeBalanceCycle 执行一次自平衡调控周期
+// executeBalanceCycle 自平衡调控主流程
 func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 	log.Infof("微网%s的储能自平衡服务正在执行调控周期(简化版本)...", microgridMrid)
 
@@ -572,7 +572,6 @@ func (s *autoBalanceService) getStorageSOC(storage *tbaseequipment.TBaseEquipmen
 }
 
 // dispatchControlCommands 下发控制命令到各个储能设备
-// 返回控制结果：map[mrid]结果信息
 func (s *autoBalanceService) dispatchControlCommands(
 	storages []*tbaseequipment.TBaseEquipment,
 	totalRatedCapacity float64,
