@@ -672,7 +672,7 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(low
 		if dto.PsrId == "" {
 			dto.PsrId = psrId
 		}
-		userGroupsByPsrID[psrId] = append(userGroupsByPsrID[psrId], dto)
+		userGroupsByPsrID[dto.PsrId] = append(userGroupsByPsrID[dto.PsrId], dto)
 	}
 
 	// 构建 GraphicsUserInfoConfigs
