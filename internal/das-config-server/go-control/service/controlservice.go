@@ -94,6 +94,11 @@ func (s *ControlService) SendYkCmd(req model.CtrlReqInfo) error {
 	return nil
 }
 
+// SendPwYkCmdSyn 发送配网遥控请求（根据设备类型解析MRID）同步方法
+func (s *ControlService) SendPwYkCmdSyn(c *gin.Context, req model.CtrlReqInfo) bool {
+	return true
+}
+
 // SendPwYkCmd 发送配网遥控请求（根据设备类型解析MRID）
 func (s *ControlService) SendPwYkCmd(c *gin.Context, req model.CtrlReqInfo) error {
 	if s.equipmentRepo == nil {

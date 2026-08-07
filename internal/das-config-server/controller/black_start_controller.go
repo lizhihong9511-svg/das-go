@@ -48,7 +48,7 @@ func (c BlackStartController) QueryBigPowerAndPv(context *gin.Context) {
 
 func (c BlackStartController) OfflineProcess(context *gin.Context) {
 	var s struct {
-		SwitchList []string `json:"switchList"`
+		SwitchList string `json:"switchList"`
 	}
 	if err := context.ShouldBindBodyWithJSON(&s); err != nil {
 		response.WriteYfkResponse(context, err, nil)

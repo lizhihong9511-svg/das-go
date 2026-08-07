@@ -26,6 +26,14 @@ type OperationWrapper struct {
 	Value     int    `json:"value"`     // 操作后的值
 }
 
+const (
+	SwitchChangeYX = 5 // 开关变位遥信类型
+	QualityValid   = 1 // 质量码有效
+	SignalOn       = 1 // 信号开
+	SignalOff      = 0 // 信号关
+	SwitchGridYX   = 6 // 开关并网遥信类型
+)
+
 func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message string) error {
 	// 解析消息
 	var yxChangeWrapper *api.YxChangeWrapper
@@ -58,32 +66,62 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 			}
 			haveGridConnectedSwitch := make(map[string]tbaseequipment.TBaseEquipment)
 			var blackStartOffGridSwitch []string
+			var blackStartOnGridSwitch []string
 			for _, gridConnectedSwitch := range gridConnectedSwitchs {
 				haveGridConnectedSwitch[gridConnectedSwitch.Mrid] = *gridConnectedSwitch
 			}
 			for _, yxChange := range yxChangeWrapper.Data {
-				//5是开关变位的遥信类型
-				//判断质量码是否有效
-				if yxChange == nil || yxChange.Type != 5 || yxChange.Quality != 1 || yxChange.Value != 0 {
-					continue
-				}
-				pointMrid := yxChange.Mrid
-				if pointMrid == "" {
-					log.Errorf("遥信变位数据点Mrid为空, %s", message)
-					continue
-				}
-				equipmentMrid := yxChange.EquipmentMrid
-				if _, ok := haveGridConnectedSwitch[equipmentMrid]; !ok {
-					log.Errorf("遥信变位数据点Mrid对应的设备不是并网FTU开关, %s", message)
-					continue
-				} else {
-					blackStartOffGridSwitch = append(blackStartOffGridSwitch, equipmentMrid)
+				//SwitchChangeYX是开关变位的遥信类型
+				//判断质量码是否有效QualityValid
+				//判断是否是开关分信号SignalOff，如果是开关分信号则进行黑启动判断
+				if yxChange != nil && yxChange.Type == SwitchChangeYX && yxChange.Quality == QualityValid && yxChange.Value == SignalOff {
+					pointMrid := yxChange.Mrid
+					if pointMrid == "" {
+						log.Errorf("遥信变位数据点Mrid为空, %s", message)
+						continue
+					}
+					equipmentMrid := yxChange.EquipmentMrid
+					if _, ok := haveGridConnectedSwitch[equipmentMrid]; !ok {
+						log.Errorf("遥信变位数据点Mrid对应的设备不是并网FTU开关, %s", message)
+						continue
+					} else {
+						blackStartOffGridSwitch = append(blackStartOffGridSwitch, equipmentMrid)
+					}
+				} else if yxChange != nil && yxChange.Type == SwitchGridYX && yxChange.Quality == QualityValid && yxChange.Value == SignalOn {
+					//6是开关变位的遥信类型
+					//判断质量码是否有效QualityValid
+					//判断是否是开关构网信号出现，如果是则进行黑启动并网判断
+					pointMrid := yxChange.Mrid
+					if pointMrid == "" {
+						log.Errorf("遥信变位数据点Mrid为空, %s", message)
+						continue
+					}
+					equipmentMrid := yxChange.EquipmentMrid
+					if _, ok := haveGridConnectedSwitch[equipmentMrid]; !ok {
+						log.Errorf("遥信变位数据点Mrid对应的设备不是并网FTU开关, %s", message)
+						continue
+					} else {
+						blackStartOnGridSwitch = append(blackStartOnGridSwitch, equipmentMrid)
+					}
 				}
 			}
 			if len(blackStartOffGridSwitch) != 0 {
 				log.Infof("存在并网FTU开关变位数据: %v，开始进行黑启动离网流程判断", blackStartOffGridSwitch)
-				// 进行黑启动离网流程判断
-				srv.BlackStartService().OfflineProcess(&gin.Context{}, blackStartOffGridSwitch)
+				go func() {
+					for _, equipmentMrid := range blackStartOffGridSwitch {
+						// 进行黑启动离网流程判断
+						srv.BlackStartService().OfflineProcess(&gin.Context{}, equipmentMrid)
+					}
+				}()
+			}
+			if len(blackStartOnGridSwitch) != 0 {
+				log.Infof("存在并网FTU开关变位数据: %v，开始进行黑启动并网流程判断", blackStartOnGridSwitch)
+				go func() {
+					for _, equipmentMrid := range blackStartOnGridSwitch {
+						// 进行黑启动并网流程判断
+						srv.BlackStartService().OnlineProcess(&gin.Context{}, equipmentMrid)
+					}
+				}()
 			}
 		}
 	}
