@@ -19,7 +19,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
-	"git.utapp.cn/das-go/internal/pkg/message"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -36,19 +35,19 @@ type blackStartService struct {
 	redisCli          *redis.Redis
 	mqttCli           *mqttclient.Client
 	controllerService *controlService.ControlService
-	natsCli           *message.NATSClient
+	timeout           int64
 }
 
 func newBlackStartService(srv srv_interface.Service) srv_interface.BlackStartService {
 	redisCli, _ := datasource.GetRedisManager().GetClient("DB0")
-	natsClient, _ := message.GetNATSClient()
+	timeout := viper.GetInt64("microgrid.blackStart.time")
 	return &blackStartService{
 		srv:               srv,
 		xmlUtil:           common.XmlModelUtil{},
 		redisCli:          redisCli,
 		mqttCli:           mqttclient.Cli,
 		controllerService: controlService.GetControlService(),
-		natsCli:           natsClient,
+		timeout:           timeout,
 	}
 }
 
@@ -139,7 +138,7 @@ func (b blackStartService) QueryHistoryPage(c *gin.Context, dto black_strat.Blac
 		query = query.Where("record_time_unix <= ?", endTimeUnix)
 	}
 	if dto.MicrogridMrid != "" {
-		b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{}).Where("microgrid_mrid = ?", dto.MicrogridMrid).Find(&blackStratList)
+		query = query.Where("microgrid_mrid = ?", dto.MicrogridMrid)
 	}
 	if dto.TaskType != "" {
 		query = query.Where("task_type = ?", dto.TaskType)
@@ -166,14 +165,14 @@ func (b blackStartService) QueryInitial(c *gin.Context, mrid string) (*black_str
 		return nil, errors.WithCode(code.ErrBusinessCode, "参数不能为空")
 	}
 	var equipmentEntity *tbaseequipment.TBaseEquipment
-	result := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("power_area_mrid = ?", microgridMrid).Where("equipment_type = ?", 10007).Where("aggregate", 1).First(&equipmentEntity)
+	result := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("power_area_mrid = ?", microgridMrid).Where("equipment_type = ?", 10007).Where("aggregate = ?", 1).First(&equipmentEntity)
 	if result.Error != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "未查询到设备")
 	}
 	return &black_strat.InitialDataVO{
 		EquipmentMrid: equipmentEntity.Mrid,
 		EquipmentName: equipmentEntity.Name,
-		OutTime:       int(Timeout()),
+		OutTime:       int(b.timeout),
 	}, nil
 }
 
@@ -188,16 +187,6 @@ func (b blackStartService) QueryHistory(c *gin.Context, dto black_strat.BlackHis
 	return blackStrat, nil
 }
 
-var Timeout = func() int64 {
-	// 尝试从配置中获取 microgrid.blackStart.time
-	timeout := viper.GetInt64("microgrid.blackStart.time")
-	if timeout == 0 {
-		// 如果配置不存在或为0，使用默认值
-		timeout = 5
-	}
-	return timeout
-}
-
 func (b blackStartService) OfflineProcess(c *gin.Context, switchMrid string) {
 	//离网流程发起
 	if switchMrid == "" {
@@ -210,9 +199,17 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchMrid string) {
 		log.Infof("%s设备不存在", switchMrid)
 		return
 	}
+	if equipmentEntity.PowerAreaMrid == nil || *equipmentEntity.PowerAreaMrid == "" {
+		log.Infof("%s设备微网未配置！请检查配置！", switchMrid)
+		return
+	}
+	if equipmentEntity.FeederMrid == nil || *equipmentEntity.FeederMrid == "" {
+		log.Infof("%s设备馈线未配置！请检查配置！", switchMrid)
+		return
+	}
 	// 等待TimeOut（提前配置号的超时时间）
 	// 1. 等待预设超时时间
-	waitDur := time.Duration(Timeout()) * time.Second
+	waitDur := time.Duration(b.timeout) * time.Second
 	log.Infof("等待%s", waitDur)
 	time.Sleep(waitDur)
 	// 再次判断设备是否已经闭合，通过查询实时数据
@@ -378,10 +375,15 @@ func (b blackStartService) OnlineProcess(c *gin.Context, switchMrid string) {
 	// 并网开始,通知自平衡服务停止调控
 	b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, api.StepStart, BlackStartOnGrid)
 	microgridMrid := *equipmentEntity.PowerAreaMrid
+	if equipmentEntity.FeederMrid == nil || *equipmentEntity.FeederMrid == "" {
+		log.Infof("%s设备馈线未配置！请检查配置！", switchMrid)
+		return
+	}
+	feederMrid := *equipmentEntity.FeederMrid
 	//初始化历史记录
 	history := &tblackstarthistory.TBlackStartHistory{
 		Mrid:          utils.GenerateSnowflakeIDStr(),
-		FeederMrid:    *equipmentEntity.FeederMrid,
+		FeederMrid:    feederMrid,
 		MicrogridMrid: microgridMrid,
 		TaskType:      "ONGRID",
 	}
@@ -718,7 +720,7 @@ func (b blackStartService) newOffGridMsg(equip *tbaseequipment.TBaseEquipment, s
 		Step:          step,
 		NextStep:      nextStep,
 		Success:       success,
-		TimeOut:       Timeout(),
+		TimeOut:       b.timeout,
 		TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
 		TimeUnix:      time.Now().UnixMilli(),
 	}
@@ -736,7 +738,7 @@ func (b blackStartService) newOnGridMsg(equip *tbaseequipment.TBaseEquipment, st
 		Step:          step,
 		NextStep:      nextStep,
 		Success:       success,
-		TimeOut:       Timeout(),
+		TimeOut:       b.timeout,
 		TimeStr:       now.Format("2006-01-02 15:04:05"),
 		TimeUnix:      now.UnixMilli(),
 		ResultI:       resI,
@@ -891,7 +893,7 @@ func (b blackStartService) execCutLoadArea(c *gin.Context, area *black_strat.Big
 		RadioAreaMrid: area.RadioAreaMrid,
 		RadioAreaName: area.RadioAreaName,
 		Success:       ykRes,
-		TimeOut:       Timeout(),
+		TimeOut:       b.timeout,
 		TotalPower:    totalPower,
 		TimeStr:       now.Format("2006-01-02 15:04:05"),
 		TimeUnix:      now.UnixMilli(),
@@ -992,7 +994,7 @@ func (b blackStartService) execCutPvArea(c *gin.Context, area *black_strat.PvVO,
 		RadioAreaMrid: area.RadioAreaMrid,
 		RadioAreaName: area.RadioAreaName,
 		Success:       ykRes,
-		TimeOut:       Timeout(),
+		TimeOut:       b.timeout,
 		TotalPower:    totalPower,
 		TimeStr:       now.Format("2006-01-02 15:04:05"),
 		TimeUnix:      now.UnixMilli(),
