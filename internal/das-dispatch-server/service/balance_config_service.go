@@ -535,6 +535,7 @@ func (s *balanceConfigService) GetCourtsLastParam(ctx context.Context, courtsId 
 			paramVo.AreaName = calcResult.AreaName
 			paramVo.Inputs = calcResult.Inputs
 			paramVo.Counts = calcResult.Counts
+			paramVo.CourtsValue = calcResult.CourtsValue
 			paramVo.Outputs = calcResult.Outputs
 		}
 	} else {
