@@ -48,6 +48,9 @@ const (
 	// MaxSOCThreshold SOC上限阈值（90%），防止过充
 	MaxSOCThreshold = 90.0
 
+	// PowerDeadband 功率死区（1kW），防止状态频繁抖动
+	PowerDeadband = 1.0
+
 	// StoragePowerYC 储能功率遥测点号
 	StoragePowerYC = "TotW_SE"
 
@@ -177,7 +180,7 @@ func (s *autoBalanceService) runCycle(ctx context.Context, microgridMrid string)
 
 // executeBalanceCycle 执行一次自平衡调控周期
 func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
-	log.Infof("微网%s的储能自平衡服务正在执行调控周期...", microgridMrid)
+	log.Infof("微网%s的储能自平衡服务正在执行调控周期(简化版本)...", microgridMrid)
 
 	// 记录调控历史
 	history := &tautobalancehistory.TAutoBalanceHistory{
@@ -246,92 +249,42 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 	}
 	history.TotalRatedCapacity = totalRatedCapacity
 
-	// 5. 判断调控策略
+	// 5. 计算平均SOC
+	avgSOC := s.calculateAverageSOC(healthyStorages)
+	history.AvgSoc = avgSOC
+
+	// 6. 计算调控值
 	powerDiff := totalLoadPower - totalPVPower // 负荷-光伏
 	history.PowerDiff = powerDiff
 
+	// 7. 状态判断
 	var targetState AutoBalanceState
-	var totalControlPower float64 // 需要调控的总功率
-
-	if powerDiff > 0 {
-		// 负荷 > 光伏，需要储能放电
-		avgSOC := s.calculateAverageSOC(healthyStorages)
-		history.AvgSoc = avgSOC
-		// SOC大于最小阈值时放电（防止过放）
-		if avgSOC > MinSOCThreshold {
-			targetState = Discharging
-			totalControlPower = powerDiff // 放电功率 = 负荷 - 光伏
-			log.Infof("微网%s的储能自平衡服务 放电模式: 功率差值=%.2f kW, 平均SOC=%.2f%%", microgridMrid, powerDiff, avgSOC)
-		} else {
-			// SOC不足，进入空闲状态
-			targetState = Free
-			totalControlPower = 0
-			log.Infof("微网%s的储能自平衡服务 空闲模式(SOC不足): 平均SOC=%.2f%%", microgridMrid, avgSOC)
-		}
-	} else if powerDiff < 0 {
-		// 光伏 > 负荷，多余电量可以给储能充电
-		avgSOC := s.calculateAverageSOC(healthyStorages)
-		history.AvgSoc = avgSOC
-		// SOC小于上限阈值时充电（防止过充）
-		if avgSOC < MaxSOCThreshold {
-			targetState = Charging
-			totalControlPower = -powerDiff // 充电功率 = 光伏 - 负荷
-			log.Infof("微网%s的储能自平衡服务 充电模式: 功率差值=%.2f kW, 平均SOC=%.2f%%", microgridMrid, powerDiff, avgSOC)
-		} else {
-			targetState = Free
-			totalControlPower = 0
-			log.Infof("微网%s的储能自平衡服务 空闲模式(SOC过高): 平均SOC=%.2f%%", microgridMrid, avgSOC)
-		}
+	if powerDiff > PowerDeadband && avgSOC > MinSOCThreshold {
+		// 负荷明显大于光伏，且SOC充足 → 放电
+		targetState = Discharging
+		log.Infof("微网%s的储能自平衡 放电模式: 功率差值=%.2f kW, 平均SOC=%.2f%%", microgridMrid, powerDiff, avgSOC)
+	} else if powerDiff < -PowerDeadband && avgSOC < MaxSOCThreshold {
+		// 光伏明显大于负荷，且SOC未满 → 充电
+		targetState = Charging
+		log.Infof("微网%s的储能自平衡 充电模式: 功率差值=%.2f kW, 平均SOC=%.2f%%", microgridMrid, powerDiff, avgSOC)
 	} else {
-		// 负荷 = 光伏，不需要调控
+		// 其他所有情况 → 空闲
 		targetState = Free
-		totalControlPower = 0
-		log.Infof("微网%s的储能自平衡服务 空闲模式(功率平衡)", microgridMrid)
+		powerDiff = 0
+		log.Infof("微网%s的储能自平衡 空闲模式: 平均SOC=%.2f%%", microgridMrid, avgSOC)
 	}
-
-	// 6. 获取当前状态,判断是否需要下发控制命令
 	currentState := s.GetState(microgridMrid)
 	history.PreviousState = currentState
-
-	// 只有连续空闲状态才不下发命令,其他所有情况都需要下发
-	// 包括: 状态变更、持续充/放电(功率值可能已变)、从非空闲变空闲
-	if targetState == Free && currentState == string(Free) {
-		// 本来就是空闲状态,保持空闲,不需要下发命令
-		log.Infof("微网%s的储能自平衡服务 保持空闲状态,无需下发控制命令", microgridMrid)
-		history.TargetState = string(targetState)
-		history.CommandIssued = false
-		history.Remark = "保持空闲状态"
-		s.saveHistory(history)
-	} else {
-		// 设置新状态
-		s.setState(microgridMrid, targetState)
-		history.TargetState = string(targetState)
-
-		if targetState != Free && totalControlPower != 0 {
-			// 充放电状态: 每次都要下发功率控制命令(功率值可能已变化)
-			history.TotalControlPower = totalControlPower
-			if string(targetState) == currentState {
-				log.Infof("微网%s的储能自平衡服务 维持%s状态,重新计算功率=%.2f kW并下发控制命令", microgridMrid, targetState, totalControlPower)
-			} else {
-				log.Infof("微网%s的储能自平衡服务 状态变更: %s -> %s,功率=%.2f kW,下发控制命令", microgridMrid, currentState, targetState, totalControlPower)
-			}
-			commandResults := s.dispatchControlCommands(healthyStorages, totalRatedCapacity, totalControlPower, targetState)
-			history.CommandIssued = true
-			// 记录控制结果
-			if resultJSON, err := json.Marshal(commandResults); err == nil {
-				history.CommandResult = string(resultJSON)
-			}
-			s.saveHistory(history)
-		} else {
-			// 空闲状态(从非空闲变过来): 停止充放电
-			log.Infof("微网%s的储能自平衡服务 状态变更: %s -> %s,停止充放电", microgridMrid, currentState, targetState)
-			s.stopAllStorages(healthyStorages)
-			history.CommandIssued = true
-			history.Remark = "停止充放电"
-			s.saveHistory(history)
-		}
+	// 更新状态
+	s.setState(microgridMrid, targetState)
+	// 8. 下发控制命令
+	commandResults := s.dispatchControlCommands(healthyStorages, totalRatedCapacity, powerDiff, targetState)
+	history.CommandIssued = true
+	// 9. 记录控制结果
+	if resultJSON, err := json.Marshal(commandResults); err == nil {
+		history.CommandResult = string(resultJSON)
 	}
-
+	s.saveHistory(history)
 	log.Infof("微网%s的储能自平衡服务调控周期执行完成，当前状态=%s", microgridMrid, targetState)
 }
 
