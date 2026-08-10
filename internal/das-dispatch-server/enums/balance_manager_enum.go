@@ -71,9 +71,10 @@ func (d *DataType) Scan(value interface{}) error {
 type ManagerProcessStatusEnum string
 
 const (
-	ManagerStatusDataInit    ManagerProcessStatusEnum = "DATA_INIT"    // 数据初始化
-	ManagerStatusInProgress  ManagerProcessStatusEnum = "IN_PROGRESS"  // 进行中
-	ManagerStatusCompleted   ManagerProcessStatusEnum = "COMPLETED"    // 流程已经完成
+	ManagerStatusDataInit   ManagerProcessStatusEnum = "DATA_INIT"   // 数据初始化
+	ManagerStatusInProgress ManagerProcessStatusEnum = "IN_PROGRESS" // 进行中
+	ManagerStatusCompleted  ManagerProcessStatusEnum = "COMPLETED"   // 流程已经完成
+	ManagerStatusFailed     ManagerProcessStatusEnum = "FAILED"      // 失败
 )
 
 // Value 实现 driver.Valuer 接口

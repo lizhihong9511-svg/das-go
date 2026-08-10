@@ -98,14 +98,30 @@ func run(opts *options.Options) app.RunFunc {
 		if err != nil {
 			return err
 		}
-		
+
 		// 设置模拟数据来源配置
 		service.SetSimulationIsDB(opts.SimulationIsDB)
 		// 设置是否仅启用储能配置
 		service.SetOnlyStorageEnable(opts.OnlyStorageEnable)
 		// 设置潮流计算服务地址
 		service.SetCalcUrl(opts.CalcUrl)
-		
+		// 设置电压查询表达式
+		service.SetQueryVoltageProp(opts.BalanceOptions.Line.QueryVoltageProp)
+		// 设置电流查询表达式
+		service.SetQueryElectricityProp(opts.BalanceOptions.Line.QueryElectricityProp)
+		// 设置过载计算时间范围（分钟）
+		service.SetCalcOverLoadedMinutes(opts.BalanceOptions.Line.CalcOverLoadedMinutes)
+		// 设置是否自动发送遥控指令
+		service.SetAutoSendYk(opts.BalanceOptions.Line.AutoSendYk)
+		// 设置需要几个台区进行馈线平衡
+		service.SetBalanceNodeNum(opts.BalanceOptions.Line.BalanceNodeNum)
+		// 设置是否关闭储能标志
+		service.SetToCloseStorageTag(opts.BalanceOptions.Line.ToCloseStorageTag)
+		// 设置查询关闭储能管理器的时间范围（分钟）
+		service.SetQueryToCloseStorageManagerMinutes(opts.BalanceOptions.Line.QueryToCloseStorageManagerMin)
+		// 设置关闭储能的延迟时间（分钟）
+		service.SetToCloseStorageAfterMinutes(opts.BalanceOptions.Line.ToCloseStorageAfterMinutes)
+
 		return Run(cfg)
 	}
 }
