@@ -87,7 +87,11 @@ type autoBalanceService struct {
 
 // newAutoBalanceService 创建自平衡服务实例
 func newAutoBalanceService(srv srv_interface.Service) srv_interface.AutoBalanceService {
-	redisCli, _ := datasource.GetRedisManager().GetClient("DB0")
+	redisCli, err := datasource.GetRedisManager().GetClient("DB0")
+	if err != nil {
+		log.Errorf("自平衡服务获取Redis客户端失败: %v", err)
+		return nil
+	}
 	return &autoBalanceService{
 		srv:               srv,
 		controllerService: controlService.GetControlService(),
@@ -259,26 +263,31 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 
 	// 7. 状态判断
 	var targetState AutoBalanceState
+	var controlPower float64
 	if powerDiff > PowerDeadband && avgSOC > MinSOCThreshold {
 		// 负荷明显大于光伏，且SOC充足 → 放电
 		targetState = Discharging
+		controlPower = powerDiff
 		log.Infof("微网%s的储能自平衡 放电模式: 功率差值=%.2f kW, 平均SOC=%.2f%%", microgridMrid, powerDiff, avgSOC)
 	} else if powerDiff < -PowerDeadband && avgSOC < MaxSOCThreshold {
 		// 光伏明显大于负荷，且SOC未满 → 充电
 		targetState = Charging
+		controlPower = -powerDiff
 		log.Infof("微网%s的储能自平衡 充电模式: 功率差值=%.2f kW, 平均SOC=%.2f%%", microgridMrid, powerDiff, avgSOC)
 	} else {
 		// 其他所有情况 → 空闲
 		targetState = Free
-		powerDiff = 0
+		controlPower = 0
 		log.Infof("微网%s的储能自平衡 空闲模式: 平均SOC=%.2f%%", microgridMrid, avgSOC)
 	}
 	currentState := s.GetState(microgridMrid)
 	history.PreviousState = currentState
 	// 更新状态
+	history.TargetState = string(targetState)
+	history.TotalControlPower = controlPower
 	s.setState(microgridMrid, targetState)
 	// 8. 下发控制命令
-	commandResults := s.dispatchControlCommands(healthyStorages, totalRatedCapacity, powerDiff, targetState)
+	commandResults := s.dispatchControlCommands(healthyStorages, totalRatedCapacity, controlPower, targetState)
 	history.CommandIssued = true
 	// 9. 记录控制结果
 	if resultJSON, err := json.Marshal(commandResults); err == nil {
