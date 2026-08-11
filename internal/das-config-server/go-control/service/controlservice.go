@@ -83,6 +83,12 @@ func NewControlService(mqttClient *myMqtt.Client, redisClient *redis.Client) *Co
 
 // SendYkCmd 发送遥控请求
 func (s *ControlService) SendYkCmd(req model.CtrlReqInfo) error {
+	// 如果时间戳为0，自动设置为当前时间
+	if req.Time == 0 {
+		req.Time = time.Now().UnixMilli()
+		log.Printf("遥控请求time字段为0，自动设置为当前时间戳: %d", req.Time)
+	}
+
 	// 将请求对象转换为JSON字符串
 	reqJson, err := json.Marshal(req)
 	if err != nil {
@@ -98,6 +104,12 @@ func (s *ControlService) SendYkCmd(req model.CtrlReqInfo) error {
 func (s *ControlService) SendPwYkCmd(c *gin.Context, req model.CtrlReqInfo) error {
 	if s.equipmentRepo == nil {
 		return fmt.Errorf("设备查询服务未初始化")
+	}
+
+	// 如果时间戳为0，自动设置为当前时间
+	if req.Time == 0 {
+		req.Time = time.Now().UnixMilli()
+		log.Printf("配网遥控请求time字段为0，自动设置为当前时间戳: %d", req.Time)
 	}
 
 	// 遍历每个遥控数据，根据设备类型解析MRID
