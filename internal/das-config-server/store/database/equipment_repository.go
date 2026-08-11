@@ -567,7 +567,7 @@ func (r *equipmentRepository) ListSecondEquipment(c *gin.Context, parentOfOneMri
 	return list, err
 }
 
-func (r *equipmentRepository) ListOneEquipment(c *gin.Context, mrid string, specialType bool, isFilterSecondEmpty bool, equipmentType int) ([]*tbaseequipment.TBaseEquipment, error) {
+func (r *equipmentRepository) ListOneEquipment(c *gin.Context, mrid string, isFilterSecondEmpty bool, specialType bool, equipmentType int) ([]*tbaseequipment.TBaseEquipment, error) {
 	// 1. 构建基础查询（只查询需要的字段，和 Java 保持一致）
 	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
 		Select("mrid", "name", "ledger_case", "parent_mrid", "radio_area_mrid", "station_mrid")
