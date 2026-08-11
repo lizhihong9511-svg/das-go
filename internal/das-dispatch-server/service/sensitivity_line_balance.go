@@ -2596,6 +2596,10 @@ func (t *SensitivityLineBalanceTask) commonToBalance0(
 	}
 
 	// 第一个不能满足，按配置选择均分或者轮控
+	// 如果 allotType 为空值，默认使用轮控策略
+	if allotType.Key == "" {
+		allotType = enums.AllotAdjustMean
+	}
 	if allotType == enums.AllotAdjustAllot {
 		// 均分策略
 		t.handleAllotStrategy(p, sourceP, balanceNodeList, balanceManageVO, valueFunc)

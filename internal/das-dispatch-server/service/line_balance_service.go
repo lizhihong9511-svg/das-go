@@ -146,6 +146,18 @@ func (s *lineBalanceService) MockLineBalance(ctx context.Context, vo *api.MockLi
 		}
 	}
 
+	// 从所有配置中提取 allot 值（只有一个配置会有）
+	var allot enums.AllotTypeEnum
+	for _, config := range balanceConfigs {
+		if config.Allot.Key != "" {
+			allot = config.Allot
+			break
+		}
+	}
+	if balanceConfig != nil && balanceConfig.Allot.Key == "" {
+		balanceConfig.Allot = allot
+	}
+
 	if balanceConfig == nil {
 		return fmt.Sprintf("没有开启的【%s】配置", identifyType.Value), nil
 	}
