@@ -127,6 +127,7 @@ type EquipmentRepository interface {
 	GetExcelExportList(c *gin.Context, types []int64, stationMrid string) ([]*tbaseequipment.TBaseEquipment, error)
 	GetBreakerByFeeders(c *gin.Context, feeders []string) ([]*tbaseequipment.TBaseEquipment, error)
 	GetListByTypes(c *gin.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error)
+	GetListByTypesWithContext(ctx context.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error)
 	QueryBoundEquipmentList(c *gin.Context, dto equipment.QueryBoundEquipmentListDTO, ids []int32) ([]*equipment.EquipmentPageVO, int, error)
 	QueryMainPTF(c *gin.Context, mrid string, mrid2 string, name string, types []int64, count int64) ([]*tbaseequipment.TBaseEquipment, error)
 }

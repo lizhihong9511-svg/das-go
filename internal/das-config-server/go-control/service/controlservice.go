@@ -112,6 +112,8 @@ func (s *ControlService) SendPwYkCmd(c *gin.Context, req model.CtrlReqInfo) erro
 		log.Printf("配网遥控请求time字段为0，自动设置为当前时间戳: %d", req.Time)
 	}
 
+	req.Code = conf.YkCodeYkReq
+
 	// 遍历每个遥控数据，根据设备类型解析MRID
 	for i := range req.Data {
 		ctrlReqData := &req.Data[i]

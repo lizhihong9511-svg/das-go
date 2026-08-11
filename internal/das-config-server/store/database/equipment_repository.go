@@ -150,8 +150,25 @@ func (r *equipmentRepository) QueryBoundEquipmentList(c *gin.Context, dto equipm
 }
 
 func (r *equipmentRepository) GetListByTypes(c *gin.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error) {
+	// 转换为 context.Context 调用
+	return r.GetListByTypesWithContext(c, dto)
+}
+
+// GetListByTypesWithContext 根据类型查询设备列表（支持 context.Context）
+func (r *equipmentRepository) GetListByTypesWithContext(ctx context.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error) {
 	var list []*tbaseequipment.TBaseEquipment
-	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Select("mrid", "name", "equipment_type", "equipment_smalltype as equipment_small_type", "station_mrid", "feeder_mrid", "radio_area_mrid")
+
+	// 支持自定义查询字段
+	var selectFields string
+	if len(dto.SelectFields) > 0 {
+		// 使用自定义字段
+		selectFields = strings.Join(dto.SelectFields, ", ")
+	} else {
+		// 默认字段（保持向后兼容）
+		selectFields = "mrid, name, equipment_type, equipment_smalltype as equipment_small_type, station_mrid, feeder_mrid, radio_area_mrid"
+	}
+
+	db := r.db.WithContext(ctx).Model(&tbaseequipment.TBaseEquipment{}).Select(selectFields)
 	if len(dto.Types) > 0 {
 		db = db.Where("equipment_type IN ?", dto.Types)
 	}

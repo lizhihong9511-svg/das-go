@@ -85,6 +85,12 @@ type RadioAreaErrorSyncJobConfig struct {
 	RedisName     string `json:"redis-name" mapstructure:"redis-name"`
 }
 
+// LoadCalcTaskConfig 负荷计算任务配置（台区微网共用）
+type LoadCalcTaskConfig struct {
+	Enabled bool   `json:"enabled" mapstructure:"enabled"` // 是否启用
+	Cron    string `json:"cron" mapstructure:"cron"`       // cron表达式
+}
+
 // ScheduledTaskConfig 定时任务配置
 type ScheduledTaskConfig struct {
 	Enabled               bool                        `json:"enabled" mapstructure:"enabled"`
@@ -94,6 +100,8 @@ type ScheduledTaskConfig struct {
 	CreateShardTableJob   CreateShardTableJobConfig   `json:"create-shard-table-job" mapstructure:"create-shard-table-job"`
 	StorageTask           StorageTaskConfig           `json:"storage-task" mapstructure:"storage-task"`
 	RadioAreaErrorSyncJob RadioAreaErrorSyncJobConfig `json:"radio-area-error-sync-job" mapstructure:"radio-area-error-sync-job"`
+	// 负荷计算任务配置（台区微网共用，单个实例）
+	LoadCalcTask LoadCalcTaskConfig `json:"load-calc-task" mapstructure:"load-calc-task"`
 }
 
 // NewScheduledTaskConfig 创建配置实例
