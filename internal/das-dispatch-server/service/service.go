@@ -310,6 +310,7 @@ func (s *Service) SwitchEquipmentStatusService() SwitchEquipmentStatusService {
 	return NewSwitchEquipmentStatusService(
 		s.store.SwitchEquipmentStatusRepository(),
 		s.store.LineBalanceLogRepository(),
+		s.store.BalanceManagerRepository(),
 	)
 }
 
