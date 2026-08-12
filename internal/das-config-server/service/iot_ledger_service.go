@@ -54,6 +54,8 @@ func newIotLedgerService(srv srv_interface.Service) srv_interface.IotLedgerServi
 }
 
 const (
+	t_dt_yx         = "t_dt_yx:"
+	t_dt_yc         = "t_dt_yc:"
 	iot_device      = "iot:device:active:"
 	iot_device_time = "iot:device:properties:"
 	DEBUGGED        = "DEBUGGED"  //投运
@@ -309,6 +311,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		if yxList == nil || len(yxList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
+			var keys []string
+			for _, yx := range yxList {
+				keys = append(keys, t_dt_yx+yx.Mrid)
+			}
+			valueMap, _ := utils.HPipGetData2Map(c, i.redisCli.Client, keys)
 			for _, yx := range yxList {
 				var iotEquipmentPropertiesVO iot_api.IotEquipmentPropertiesVO
 				iotEquipmentPropertiesVO.Mrid = yx.Mrid
@@ -316,6 +323,10 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 				nameCn := strings.Split(yx.Name, "_")[1]
 				iotEquipmentPropertiesVO.NameEn = nameEn
 				iotEquipmentPropertiesVO.NameCn = nameCn
+				if value, exists := valueMap[t_dt_yx+yx.Mrid]; exists {
+					iotEquipmentPropertiesVO.LatestValue = value["value"]
+					iotEquipmentPropertiesVO.UpdateTs, _ = strconv.ParseInt(value["time_stamp"], 10, 64)
+				}
 				iotEquipmentPropertiesVOList = append(iotEquipmentPropertiesVOList, &iotEquipmentPropertiesVO)
 			}
 		}
@@ -330,6 +341,11 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 		if ycList == nil || len(ycList) == 0 {
 			return nil, errors.WithCode(code.ErrBusinessCode, "无数据")
 		} else {
+			var keys []string
+			for _, yc := range ycList {
+				keys = append(keys, t_dt_yc+yc.Mrid)
+			}
+			valueMap, _ := utils.HPipGetData2Map(c, i.redisCli.Client, keys)
 			for _, yc := range ycList {
 				var iotEquipmentPropertiesVO iot_api.IotEquipmentPropertiesVO
 				iotEquipmentPropertiesVO.Mrid = yc.Mrid
@@ -338,6 +354,10 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 				iotEquipmentPropertiesVO.NameEn = nameEn
 				iotEquipmentPropertiesVO.NameCn = nameCn
 				iotEquipmentPropertiesVO.Unit = yc.UnitText
+				if value, exists := valueMap[t_dt_yc+yc.Mrid]; exists {
+					iotEquipmentPropertiesVO.LatestValue = value["value"]
+					iotEquipmentPropertiesVO.UpdateTs, _ = strconv.ParseInt(value["time_stamp"], 10, 64)
+				}
 				iotEquipmentPropertiesVOList = append(iotEquipmentPropertiesVOList, &iotEquipmentPropertiesVO)
 			}
 		}
