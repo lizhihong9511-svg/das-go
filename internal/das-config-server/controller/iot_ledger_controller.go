@@ -51,7 +51,7 @@ func newIotLedgerController(srv srv_interface.IotLedgerService) *IotLedgerContro
 // @Produce      json
 // @Param        iot_api.ListEdgeEquipmentFilterDTO body iot_api.ListEdgeEquipmentFilterDTO true "查询条件"
 // @Success      200 {object}
-// @Router       /iot/ledger/updateEquipmentOperationStatus [get]
+// @Router       /iot/ledger/listEdgeEquipmentsByFilter [get]
 
 func (c IotLedgerController) ListEdgeEquipmentsByFilter(context *gin.Context) {
 	var listEdgeEquipmentFilterDTO iot_api.ListEdgeEquipmentFilterDTO

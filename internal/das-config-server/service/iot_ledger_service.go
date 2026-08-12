@@ -1475,7 +1475,7 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 			equipment.operation_time,equipment.down_time,equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,
 			equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id,
 			equipment_parent.name as parent_name,
-			est.alias_name as equipment_smallType_aliasName,
+			est.alias_name as equipment_small_type_alias_name,
 			et.name as equipment_type_description,
 			est.name as equipment_small_type_description`).
 		Joins("LEFT JOIN t_base_equipment AS equipment_parent ON equipment.parent_mrid = equipment_parent.mrid").
