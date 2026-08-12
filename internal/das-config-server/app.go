@@ -96,10 +96,10 @@ func run(opts *options.Options) app.RunFunc {
 		}
 
 		// RocketMQ
-		err = initRocketMQ(opts.RocketMQOptions)
-		if err != nil {
-			return err
-		}
+		//err = initRocketMQ(opts.RocketMQOptions)
+		//if err != nil {
+		//	return err
+		//}
 
 		// MQTT
 		err = initMqtt(opts.MQTTOptions)
