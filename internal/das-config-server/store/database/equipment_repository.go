@@ -727,7 +727,7 @@ func (r *equipmentRepository) PageVO(c *gin.Context, mrid string) (*equipment.Eq
 		Joins("LEFT JOIN t_base_station AS station ON equipment.station_mrid = station.mrid").
 		Joins("LEFT JOIN t_base_region AS region ON equipment.region_mrid = region.mrid").
 		Joins("LEFT JOIN t_base_subregion AS subregion ON equipment.subregion_mrid = subregion.mrid").
-		Joins("LEFT JOIN t_base_voltage_level AS voltage_level ON equipment.voltage_level_mrid = voltage_level.mrid").
+		Joins("LEFT JOIN t_base_voltage_base AS voltage_level ON equipment.voltage_base_mrid = voltage_level.id").
 		Joins("LEFT JOIN t_base_profession_type AS profession_type ON equipment.profession_type = profession_type.id").
 		Joins("LEFT JOIN t_base_equipment_type AS equipment_type ON equipment.equipment_type = equipment_type.id").
 		Joins("LEFT JOIN t_base_equipment_area AS equipment_area ON equipment.area_mrid = equipment_area.mrid").
