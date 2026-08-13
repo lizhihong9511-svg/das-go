@@ -455,7 +455,7 @@ func (s *topoToolBoxSrv) GetGraphNodeByIds(ctx context.Context, nodeIds []string
 				nodeMap[node.ID] = clonedNode
 
 				// 将节点添加到缓存，设置成本为1，过期时间为5分钟
-				graphNodeCache.SetWithTTL(node.ID, node, 1, 5*time.Minute)
+				graphNodeCache.SetWithTTL(node.ID, node, 1, 1*time.Minute)
 			}
 		}
 	}
