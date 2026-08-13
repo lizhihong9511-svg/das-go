@@ -252,6 +252,15 @@ func (s *Service) LineBalanceService() LineBalanceService {
 	)
 }
 
+// LineBalanceHelper 创建线路平衡辅助器
+func (s *Service) LineBalanceHelper() LineBalanceHelper {
+	return newLineBalanceHelper(
+		s.BalanceConfigService(),
+		NewYfkAdapterService(),
+		s.store.BalanceManagerRepository(),
+	)
+}
+
 // SensitivityLineBalanceTask 创建敏感线路平衡任务
 func (s *Service) SensitivityLineBalanceTask() LineBalanceTask {
 	return NewSensitivityLineBalanceTask(
@@ -260,7 +269,7 @@ func (s *Service) SensitivityLineBalanceTask() LineBalanceTask {
 		s.store.BalanceManagerRepository(),
 		s.store.BalanceControlLogRepository(),
 		s.BalanceConfigService(),
-		nil, // lineBalanceHelper 暂时为nil
+		s.LineBalanceHelper(),
 		NewYfkAdapterService(),
 		s.CurrentLbStatusService(), // 修复：传入 CurrentLbStatusService
 		s.SwitchEquipmentStatusService(),

@@ -671,6 +671,21 @@ type SensitivityBalanceNode struct {
 
 	// RangeDataVO 调节范围数据VO
 	RangeDataVO *RangeDataVO `json:"rangeDataVO"`
+
+	// AllocatedEffect 分配的效果值
+	AllocatedEffect float64 `json:"allocatedEffect"`
+
+	// CanToAllocateP 还可以分配的功率
+	CanToAllocateP float64 `json:"canToAllocateP"`
+
+	// CanToEffect 还可以分配的效果
+	CanToEffect float64 `json:"canToEffect"`
+
+	// LackToEffect 缺少的效果
+	LackToEffect float64 `json:"lackToEffect"`
+
+	// LackToBalanceP0 缺少的平衡功率
+	LackToBalanceP0 float64 `json:"lackToBalanceP0"`
 }
 
 // RadioAreaDTO 查询台区参数

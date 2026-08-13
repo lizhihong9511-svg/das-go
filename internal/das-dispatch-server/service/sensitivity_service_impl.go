@@ -231,6 +231,10 @@ func (s *SensitivityServiceImpl) GetSensitivityByGraphId(ctx context.Context, gr
 	}
 
 	sensitivityOut := utils.CalculateSensitivityMatrix(numericTree, nodes, voltage, resistance, impedance)
+	sensitivityOut.IdToNumber = idToNumber
+	sensitivityOut.Resistances = resistance
+	sensitivityOut.Reactances = impedance
+	sensitivityOut.Voltages = voltage
 	return sensitivityOut, nil
 }
 
@@ -251,6 +255,10 @@ func (s *SensitivityServiceImpl) processNode(node *api.TreeNodeDTO, parentId str
 		X := 0.0
 
 		kind := node.Attributes["kind"]
+		// 临时调试处理，实际应用中应根据kind查询对应的阻抗信息
+		//if kind == "" || kind == "null" {
+		//	kind = "YJLV-150"
+		//}
 		feederImpedance := s.getFeederImpedance(kind)
 		if feederImpedance != nil {
 			R = feederImpedance.Resistance
