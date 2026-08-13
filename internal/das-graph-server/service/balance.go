@@ -48,7 +48,7 @@ func (b *balanceService) QueryAssetKindMapByGraphId(ctx context.Context, graphId
 	query := "MATCH(f:FILE {id:$graphId}) WITH f as f \n" +
 		"MATCH(f)<-[:FILE_TO]-(n{type:'ACLineSegment'})-[:Assets]->(k)\n" +
 		"WHERE k.ProductAssetModel IS NOT NULL \n" +
-		"RETURN DISTINCT n.Assets AS asset, k.ProductAssetModel AS kind"
+		"RETURN DISTINCT n.Assets AS asset"
 
 	param := map[string]interface{}{
 		"graphId": graphId,
@@ -77,7 +77,23 @@ func (b *balanceService) QueryAssetKindMapByGraphId(ctx context.Context, graphId
 			assetKindMap[a] = k
 		}
 	}
-
+	// 兼容查询,如果查询不到结果，获取ACLine中的字段即可
+	if len(assetKindMap) == 0 {
+		query = "MATCH(f:FILE {id:$graphId}) WITH f as f \n" +
+			"MATCH(f)<-[:FILE_TO]-(n{type:'ACLineSegment'})\n" +
+			"WHERE n.kind IS NOT NULL \n" +
+			"RETURN DISTINCT n.kind AS kind"
+		queryResult, err = b.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, param, nil)
+		if err != nil {
+			return nil, err
+		}
+		for queryResult.Next() {
+			record := queryResult.Record()
+			kind, _ := record.Get("kind")
+			k, _ := kind.(string)
+			assetKindMap[k] = k
+		}
+	}
 	return assetKindMap, nil
 }
 
@@ -133,22 +149,9 @@ func (b *balanceService) QueryRelationShipByGraphId(ctx context.Context, graphId
 		return nil, nil
 	}
 	// 获取资产类型映射
-	var assetKindMap = map[string]string{}
-	query := "MATCH(f:FILE {id:$graphId}) WITH f as f \n" +
-		"MATCH(f)<-[:FILE_TO]-(n{type:'ACLineSegment'})-[:Assets]->(k)\n" +
-		"WHERE  k.ProductAssetModel IS NOT NULL \n" +
-		"RETURN DISTINCT n.Assets AS asset,k.ProductAssetModel AS kind"
-	queryResult, err := b.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId}, nil)
+	assetKindMap, err := b.QueryAssetKindMapByGraphId(ctx, graphId)
 	if err != nil {
 		return nil, err
-	}
-	for queryResult.Next() {
-		record := queryResult.Record()
-		asset, _ := record.Get("asset")
-		kind, _ := record.Get("kind")
-		a, _ := asset.(string)
-		k, _ := kind.(string)
-		assetKindMap[a] = k
 	}
 	rootNode := &api.TreeNodeDTO{
 		ID:       outputBreaker.ID,
@@ -244,7 +247,7 @@ func (b *balanceService) buildTreeDFS(currentNode *model.GraphNode, currentTreeN
 			childNode.Attributes = neighbor.Properties
 
 			// 为ACLineSegment设置kind属性
-			if neighbor.Type == "ACLineSegment" && neighbor.Properties["Kind"] == "" {
+			if neighbor.Type == "ACLineSegment" && neighbor.Properties["kind"] == "" {
 				assets := neighbor.Properties["Assets"]
 				if assets == "" {
 					assets = "null"
@@ -252,6 +255,10 @@ func (b *balanceService) buildTreeDFS(currentNode *model.GraphNode, currentTreeN
 				kind := assetKindMap[assets]
 				if kind == "" {
 					kind = "null"
+				}
+				// 如果没有值，则取自身的kind属性
+				if kind == "null" {
+					kind = neighbor.Properties["kind"]
 				}
 				childNode.Attributes["kind"] = kind
 			}
