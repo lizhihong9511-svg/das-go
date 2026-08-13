@@ -226,7 +226,7 @@ type IotEquipmentPropertiesVO struct {
 	NameEn         string `json:"nameEn" form:"nameEn"`                 // 英文名
 	LatestValue    string `json:"latestValue" form:"latestValue"`       // 最新值
 	Unit           string `json:"unit" form:"unit"`                     // 单位
-	UpdateTs       string `json:"updateTs" form:"updateTs"`             // 更新时间
+	UpdateTs       int64  `json:"updateTs" form:"updateTs"`             // 更新时间
 	FirstTag       string `json:"firstTag" form:"firstTag"`             // 第一个标签
 	SecondTag      string `json:"secondTag" form:"secondTag"`           // 第二个标签
 	GroupTag       string `json:"groupTag" form:"groupTag"`             // 组标签

@@ -37,19 +37,24 @@ type SwitchEquipmentStatusService interface {
 
 	// PageLineBalanceLog 分页查询馈线主动平衡日志
 	PageLineBalanceLog(ctx context.Context, query *api.LineBalanceLogQuery) (*api.LineBalanceLogPageResult, error)
+
+	// GetSwitchEquipmentStatus 获取开关设备状态列表
+	GetSwitchEquipmentStatus(ctx context.Context, query *api.SwitchEquipmentStatusQueryVO) ([]*api.SwitchEquipmentStatus, error)
 }
 
 // switchEquipmentStatusService 开关设备状态服务实现
 type switchEquipmentStatusService struct {
 	repo               store.SwitchEquipmentStatusRepository
 	lineBalanceLogRepo store.LineBalanceLogRepository
+	balanceManagerRepo store.BalanceManagerRepository
 }
 
 // NewSwitchEquipmentStatusService 创建开关设备状态服务实例
-func NewSwitchEquipmentStatusService(repo store.SwitchEquipmentStatusRepository, lineBalanceLogRepo store.LineBalanceLogRepository) SwitchEquipmentStatusService {
+func NewSwitchEquipmentStatusService(repo store.SwitchEquipmentStatusRepository, lineBalanceLogRepo store.LineBalanceLogRepository, balanceManagerRepo store.BalanceManagerRepository) SwitchEquipmentStatusService {
 	return &switchEquipmentStatusService{
 		repo:               repo,
 		lineBalanceLogRepo: lineBalanceLogRepo,
+		balanceManagerRepo: balanceManagerRepo,
 	}
 }
 
@@ -137,4 +142,23 @@ func (s *switchEquipmentStatusService) PageLineBalanceLog(ctx context.Context, q
 
 	res.Rows = logs
 	return res, nil
+}
+
+// GetSwitchEquipmentStatus 获取开关设备状态列表
+func (s *switchEquipmentStatusService) GetSwitchEquipmentStatus(ctx context.Context, query *api.SwitchEquipmentStatusQueryVO) ([]*api.SwitchEquipmentStatus, error) {
+	manageId := query.ManageId
+	if manageId == "" {
+		// manageId为空说明是平衡或者是历史数据，直接返回空列表
+		return make([]*api.SwitchEquipmentStatus, 0), nil
+	}
+
+	manager, err := s.balanceManagerRepo.GetByID(ctx, manageId)
+	if err != nil {
+		return nil, err
+	}
+	if manager == nil {
+		return make([]*api.SwitchEquipmentStatus, 0), nil
+	}
+
+	return s.repo.ListByConditions(ctx, query)
 }

@@ -45,13 +45,15 @@ const (
 
 // courtsBalanceService 台区平衡服务实现
 type courtsBalanceService struct {
-	balanceManagerRepo   store.BalanceManagerRepository
-	balanceConfigRepo    store.BalanceConfigRepository
-	balanceInputRepo     store.BalanceInputRepository
-	balanceOutputRepo    store.BalanceOutputRepository
-	activeBalanceService ActiveBalanceService
-	yfkAdapter           IYfkAdapterService
-	tokenId              string
+	balanceManagerRepo    store.BalanceManagerRepository
+	balanceConfigRepo     store.BalanceConfigRepository
+	balanceInputRepo      store.BalanceInputRepository
+	balanceOutputRepo     store.BalanceOutputRepository
+	balanceControlLogRepo store.BalanceControlLogRepository
+	activeBalanceService  ActiveBalanceService
+	yfkAdapter            IYfkAdapterService
+	tokenId               string
+	autoSendYkFlag        bool
 }
 
 // newCourtsBalanceService 创建台区平衡服务实例
@@ -60,16 +62,18 @@ func newCourtsBalanceService(
 	balanceConfigRepo store.BalanceConfigRepository,
 	balanceInputRepo store.BalanceInputRepository,
 	balanceOutputRepo store.BalanceOutputRepository,
+	balanceControlLogRepo store.BalanceControlLogRepository,
 	activeBalanceService ActiveBalanceService,
 
 ) CourtsBalanceService {
 	service := &courtsBalanceService{
-		balanceManagerRepo:   balanceManagerRepo,
-		balanceConfigRepo:    balanceConfigRepo,
-		balanceInputRepo:     balanceInputRepo,
-		balanceOutputRepo:    balanceOutputRepo,
-		activeBalanceService: activeBalanceService,
-		yfkAdapter:           NewYfkAdapterService(),
+		balanceManagerRepo:    balanceManagerRepo,
+		balanceConfigRepo:     balanceConfigRepo,
+		balanceInputRepo:      balanceInputRepo,
+		balanceOutputRepo:     balanceOutputRepo,
+		balanceControlLogRepo: balanceControlLogRepo,
+		activeBalanceService:  activeBalanceService,
+		yfkAdapter:            NewYfkAdapterService(),
 	}
 	return service
 }
@@ -531,19 +535,104 @@ func (s *courtsBalanceService) sendCourtsControlCmd(ctx context.Context, courtsI
 		targetValue = downValue
 	}
 
-	// 获取储能设备的控制ID（mrid）
-	storageMrid := storageOutput.ControlAreaID
-	if storageMrid == "" {
+	// 获取储能设备的控制ID(mrid)
+	courtsScuId, err := s.yfkAdapter.QueryCourtsScuId(context.Background(), storageOutput.ControlAreaID)
+	if err != nil {
+		log.Printf("查询台区SCU ID失败: %v, courtsId=%s", err, storageOutput.ControlAreaID)
+		return
+	}
+	if courtsScuId == "" {
+		log.Printf("未找到台区对应的SCU设备, courtsId=%s", storageOutput.ControlAreaID)
+		return
+	}
+	log.Printf("查询台区SCU ID成功: %s, courtsId=%s", courtsScuId, storageOutput.ControlAreaID)
+
+	// 检查是否自动发送遥控指令
+	if !GetAutoSendYk() {
+		log.Printf("自动发送遥控指令功能未启用，跳过发送控制命令")
+		// 仍然保存控制记录，但标记为未发送
+		now := time.Now()
+		controlLog := &api.BalanceControlLog{
+			ID:              utils.GenerateUUID(),
+			AreaID:          courtsId,
+			AreaName:        paramVo.AreaName,
+			FeederID:        courtsId,
+			ControlManageID: balanceManager.ID,
+			ControlID:       courtsScuId,
+			ControlName:     storageOutput.ControlAreaName,
+			BalanceType:     "COURTS", // 台区平衡
+			ControlStatus:   enums.ControlStatusRun,
+			ControlType:     enums.AssessActive, // 有功控制
+			RealValue:       storageOutput.RealValue,
+			PlanValue:       targetValue,
+			AutoSendValue:   targetValue,
+			SendTime:        &now,
+			HasSendYkCmd:    false, // 未发送
+		}
+
+		err = s.balanceControlLogRepo.SaveOrUpdateBatch(ctx, []*api.BalanceControlLog{controlLog})
+		if err != nil {
+			log.Printf("保存控制记录失败: %v, logId=%s", err, controlLog.ID)
+		}
 		return
 	}
 
-	// TODO: 下发控制指令给储能设备
-	// 这里需要调用实际的设备控制接口
+	if GetAutoSendYk() {
+		// 发送设置参数命令，设置储能功率
+		// 属性名: TotW_Set_StorageD (储能有功功率设置)
+		// 属性值: targetValue (目标功率值，单位: kW)
+		err = s.yfkAdapter.SendSetParamCmd(
+			context.Background(),
+			courtsScuId, // controlId: SCU设备ID
+			"@@DISPATCH@@",
+			s.tokenId,                        // tokenId: 租户ID
+			"TotW_Set_StorageD",              // propertyName: 储能有功功率属性
+			fmt.Sprintf("%.2f", targetValue), // value: 目标功率值(保留2位小数)
+			1,                                // execType: 执行类型
+			balanceManager.ID,                // execId: 使用管理器ID作为执行ID
+		)
+		if err != nil {
+			log.Printf("发送储能控制命令失败: %v, scuId=%s, targetValue=%.2f", err, courtsScuId, targetValue)
+			// 发送失败，更新状态为失败
+			balanceManager.ManagerProcessStatus = enums.ManagerStatusFailed
+			_ = s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
+			return
+		}
+	}
+
+	// 保存控制记录
+	now := time.Now()
+	controlLog := &api.BalanceControlLog{
+		ID:              utils.GenerateUUID(),
+		AreaID:          courtsId,
+		AreaName:        paramVo.AreaName,
+		FeederID:        courtsId,
+		ControlManageID: balanceManager.ID,
+		ControlID:       courtsScuId,
+		ControlName:     storageOutput.ControlAreaName,
+		BalanceType:     "COURTS", // 台区平衡
+		ControlStatus:   enums.ControlStatusRun,
+		ControlType:     enums.AssessActive, // 有功控制
+		RealValue:       storageOutput.RealValue,
+		PlanValue:       targetValue,
+		AutoSendValue:   targetValue,
+		SendTime:        &now,
+		HasSendYkCmd:    true, // 已发送
+	}
+
+	err = s.balanceControlLogRepo.SaveOrUpdateBatch(ctx, []*api.BalanceControlLog{controlLog})
+	if err != nil {
+		log.Printf("保存控制记录失败: %v, logId=%s", err, controlLog.ID)
+		// 保存失败不影响主流程，只记录日志
+	}
+
+	log.Printf("保存控制记录成功: logId=%s, areaId=%s, controlId=%s, planValue=%.2f", controlLog.ID, courtsId, courtsScuId, targetValue)
 
 	// 更新管理记录状态为处理中
 	balanceManager.ManagerProcessStatus = enums.ManagerStatusInProgress
-	err := s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
-	if err != nil {
+	err1 := s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
+	if err1 != nil {
+		log.Printf("更新管理器状态失败: %v, managerId=%s", err1, balanceManager.ID)
 		return
 	}
 }

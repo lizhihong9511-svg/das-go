@@ -3,13 +3,15 @@ package service
 import (
 	"context"
 	"fmt"
-	"strconv"
-
 	equipmentapi "git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	httpclientApi "git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
+	"log"
+	"strconv"
+	"time"
 )
 
 // IYfkAdapterService 云辅控适配器服务接口
@@ -35,7 +37,7 @@ type IYfkAdapterService interface {
 	// GetStatisticData 查询统计数据
 	GetStatisticData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.StatisticsDataVO, error)
 	// SendSetParamCmd 发送设置参数命令
-	SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error
+	SendSetParamCmd(ctx context.Context, controlId, operator, tokenId, propertyName, value string, execType int, execId string) error
 
 	// GetControlZoneByLine 查询线路下的可控台区
 	GetControlZoneByLine(ctx context.Context, tokenId, lineId string) ([]api.ZoneInfo, error)
@@ -58,6 +60,8 @@ type IYfkAdapterService interface {
 	GetNetworkDataVo(ctx context.Context, areaId string) (*api.NetworkDataVO, error)
 	// GetEconomicStrategies 获取经济策略列表
 	GetEconomicStrategies(ctx context.Context, areaId string) ([]*api.EconomicStrategyVo, error)
+	// QueryCourtsScuId 查询台区的SCU设备ID
+	QueryCourtsScuId(ctx context.Context, courtsId string) (string, error)
 }
 
 // ==================== 以下方法待统一实现 ====================
@@ -138,6 +142,10 @@ func (s *yfkAdapterService) GetVoltageOverTime(ctx context.Context, tokenId, dev
 	}
 	if data != nil && len(data.Data) > 0 {
 		if item, ok := data.Data[0].(map[string]interface{}); ok {
+			// 判断质量码是否为1（有效数据）
+			if quality, ok := item["quality"].(float64); ok && quality != 1 {
+				return nil, nil
+			}
 			if valueStr, ok := item["value"].(string); ok && valueStr != "" {
 				var value float64
 				if _, err := fmt.Sscanf(valueStr, "%f", &value); err == nil {
@@ -158,6 +166,10 @@ func (s *yfkAdapterService) GetOverLoadValue(ctx context.Context, tokenId, devic
 	}
 	if data != nil && len(data.Data) > 0 {
 		if item, ok := data.Data[0].(map[string]interface{}); ok {
+			// 判断质量码是否为1（有效数据）
+			if quality, ok := item["quality"].(float64); ok && quality != 1 {
+				return nil, nil
+			}
 			if valueStr, ok := item["value"].(string); ok && valueStr != "" {
 				var value float64
 				if _, err := fmt.Sscanf(valueStr, "%f", &value); err == nil {
@@ -348,9 +360,41 @@ func (s *yfkAdapterService) GetStatisticData(ctx context.Context, stationMrid, f
 	}, nil
 }
 
-// SendSetParamCmd 发送设置参数命令（待实现）
-func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error {
-	// TODO: 实现发送设置参数命令到云辅控
+// SendSetParamCmd 发送设置参数命令
+// 作用：通过HTTP调用云辅控的参数设置接口，下发储能控制指令
+// 必要性：用于主动平衡时向储能设备下发功率调节命令
+func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, operator, tokenId,
+	propertyName, value string, execType int, execId string) error {
+	// 构建参数设置请求
+	paramReq := &model.PWParamReqInfo{
+		ReqInfo: model.ReqInfo{
+			Code:     "PWParamSetReq", // 参数设置请求码
+			Time:     time.Now().UnixMilli(),
+			UUID:     execId, // 使用execId作为UUID
+			Operator: operator,
+			Token:    tokenId,
+		},
+		Data: model.PWParamReqData{
+			PWBaseData: model.PWBaseData{
+				DeviceId: controlId,
+				Paras: map[string]any{
+					propertyName: value,
+				},
+			},
+			Area:       "0",
+			IsActivate: 1, // 1-激活参数
+			Type:       1, // 1-参数设置
+		},
+	}
+
+	// 调用HTTP接口发送参数设置命令
+	_, err := yfkclient.NewYfkHttpClient().RemoteControlService().SendPwParamCmd(paramReq)
+	if err != nil {
+		log.Printf("发送参数设置命令失败: %v, controlId=%s, propertyName=%s, value=%s", err, controlId, propertyName, value)
+		return fmt.Errorf("发送参数设置命令失败: %w", err)
+	}
+
+	log.Printf("发送参数设置命令成功: controlId=%s, propertyName=%s, value=%s, execId=%s", controlId, propertyName, value, execId)
 	return nil
 }
 
@@ -625,4 +669,23 @@ func (s *yfkAdapterService) GetEconomicStrategies(ctx context.Context, areaId st
 		result = append(result, vo)
 	}
 	return result, nil
+}
+
+// QueryCourtsScuId 查询台区的SCU设备ID
+// 作用：根据台区ID查询对应的SCU（Station Control Unit）设备ID
+// 必要性：用于下发控制指令时确定目标设备
+func (s *yfkAdapterService) QueryCourtsScuId(ctx context.Context, courtsId string) (string, error) {
+	// 查询台区下的SCU设备（类型20002为SCU设备）
+	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+		RadioAreaMrid: courtsId,
+		Types:         []string{"20002"},
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(equipments) == 0 {
+		return "", nil
+	}
+	// 返回第一个SCU设备的MRID
+	return equipments[0].Mrid, nil
 }

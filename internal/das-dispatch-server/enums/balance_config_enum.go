@@ -212,8 +212,13 @@ func (a *AllotTypeEnum) Scan(value interface{}) error {
 	if value == nil {
 		return nil
 	}
-	key, ok := value.(string)
-	if !ok {
+	var key string
+	switch v := value.(type) {
+	case string:
+		key = v
+	case []byte:
+		key = string(v)
+	default:
 		return fmt.Errorf("无法扫描 AllotTypeEnum: %v", value)
 	}
 	if key == "" {

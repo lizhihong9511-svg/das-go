@@ -140,6 +140,9 @@ type SwitchEquipmentStatusRepository interface {
 
 	// List 查询列表
 	List(ctx context.Context, conditions map[string]interface{}) ([]*api.SwitchEquipmentStatus, error)
+
+	// ListByConditions 根据条件查询列表（支持更多查询条件）
+	ListByConditions(ctx context.Context, query *api.SwitchEquipmentStatusQueryVO) ([]*api.SwitchEquipmentStatus, error)
 }
 
 // CurrentLbStatusRepository 当前平衡状态 Repository 接口

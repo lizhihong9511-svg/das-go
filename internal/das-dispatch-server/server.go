@@ -71,7 +71,7 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 		nil, // lineBalanceTask 需要实现
 		nil, // lineBalanceHelper 需要实现
 		srv.RegulationService(),
-		cfg.ScheduledTaskOptions,
+		&cfg.BalanceOptions.ScheduledTask,
 	)
 
 	server := &apiServer{

@@ -14,6 +14,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/jobs"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
 	"git.utapp.cn/das-go/internal/das-config-server/listener"
+	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	historystore "git.utapp.cn/das-go/internal/das-config-server/store/history"
@@ -151,6 +152,15 @@ func initConfigVersionListener(cfg *config.Config, cacheService srv_interface.Ca
 		storageTask = listener.InitStorageTaskOnStartup(srv, storageCfg.DatasourceName, storageCfg.RedisName, storageCfg.Enabled)
 	} else {
 		log.Info("定时任务总开关或 StorageTask 开关已关闭，跳过 StorageTask 初始化")
+	}
+
+	// 启动负荷计算任务（台区微网共用）
+	if cfg.ScheduledTasks.Enabled && cfg.ScheduledTasks.LoadCalcTask.Enabled {
+		// 将单个配置转换为数组传给初始化器
+		loadCalcTasks := []options.LoadCalcTaskConfig{cfg.ScheduledTasks.LoadCalcTask}
+		listener.InitLoadCalcTasksOnStartup(srv, storageTask, loadCalcTasks)
+	} else {
+		log.Info("定时任务总开关已关闭或负荷计算任务未启用，跳过初始化")
 	}
 
 	// 创建配置版本监听器（始终初始化）

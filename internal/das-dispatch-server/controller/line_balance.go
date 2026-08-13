@@ -22,6 +22,7 @@ func InstallLineBalanceRouter(router *gin.Engine) {
 	g.GET("/getLineLastParam", ctrl.GetLineLastParam)
 	g.POST("/pageLineBalanceLog", ctrl.PageLineBalanceLog)
 	g.POST("/sendLbYkCmd", ctrl.SendLbYkCmd)
+	g.POST("/getSwitchEquipmentStatus", ctrl.GetSwitchEquipmentStatus)
 }
 
 // newLineBalanceController 创建控制器
@@ -157,6 +158,31 @@ func (c *LineBalanceController) SendLbYkCmd(ctx *gin.Context) {
 	}
 
 	result, err := c.lineBalanceService.SendLbYkCmd(ctx, &param)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
+	response.OkWithData(ctx, result)
+}
+
+// GetSwitchEquipmentStatus godoc
+// @Summary     获取馈线主动平衡-开关的状态
+// @Description 获取馈线主动平衡-开关的状态
+// @Tags        馈线主动平衡
+// @Accept      json
+// @Produce     json
+// @Param       query body api.SwitchEquipmentStatusQueryVO true "查询参数"
+// @Success     200 {object} response.ApiResult{data=[]api.SwitchEquipmentStatus} "查询成功"
+// @Router      /lineBalance/getSwitchEquipmentStatus [post]
+func (c *LineBalanceController) GetSwitchEquipmentStatus(ctx *gin.Context) {
+	var queryVO api.SwitchEquipmentStatusQueryVO
+	if err := ctx.ShouldBindJSON(&queryVO); err != nil {
+		response.FailWithMessage(ctx, 400, "参数绑定失败")
+		return
+	}
+
+	result, err := c.switchEquipmentStatusService.GetSwitchEquipmentStatus(ctx, &queryVO)
 	if err != nil {
 		response.Fail(ctx, err)
 		return

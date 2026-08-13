@@ -38,6 +38,7 @@ type GetListByTypesDTO struct {
 	FeederMrid    string   `json:"feederMrid" form:"feederMrid"`
 	RadioAreaMrid string   `json:"radioAreaMrid" form:"radioAreaMrid"`
 	Types         []string `json:"types" form:"types"`
+	SelectFields  []string `json:"selectFields" form:"selectFields"` // 自定义查询字段列表
 }
 
 type BatchUpdateLedgerCaseDTO struct {

@@ -74,6 +74,14 @@ func recordMockKey(key string) {
 	}
 }
 
+// isMockMode 是否为模拟模式
+func (s *lineBalanceService) isMockMode() bool {
+	if isMock, ok := threadLocalMockTag.Load("mock"); ok && isMock.(bool) {
+		return true
+	}
+	return false
+}
+
 // newLineBalanceService 创建馈线主动平衡服务
 func newLineBalanceService(
 	balanceManagerRepo store.BalanceManagerRepository,
@@ -136,6 +144,18 @@ func (s *lineBalanceService) MockLineBalance(ctx context.Context, vo *api.MockLi
 			balanceConfig = config
 			break
 		}
+	}
+
+	// 从所有配置中提取 allot 值（只有一个配置会有）
+	var allot enums.AllotTypeEnum
+	for _, config := range balanceConfigs {
+		if config.Allot.Key != "" {
+			allot = config.Allot
+			break
+		}
+	}
+	if balanceConfig != nil && balanceConfig.Allot.Key == "" {
+		balanceConfig.Allot = allot
 	}
 
 	if balanceConfig == nil {
@@ -1363,7 +1383,7 @@ func (s *lineBalanceService) calcLineVoltagePassPercentage(ctx context.Context, 
 	}
 
 	// 7. 查询历史电压数据
-	voltagePropertyName := "voltage" // TODO: 从配置获取
+	voltagePropertyName := GetQueryVoltageProp()
 	mrid2VoltageHistoryYc, err := s.iYfkAdapterService.ListHistoryYc(ctx, terminalOfSwitchIds, voltagePropertyName,
 		dataStart.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil || len(mrid2VoltageHistoryYc) == 0 {
@@ -1506,7 +1526,7 @@ func (s *lineBalanceService) getSwitchFromPointKey(pointKey string) string {
 // 方法作用：从Redis获取开关设备的当前电压值
 // 必要性：用于电压合格率计算时补充当前实时电压数据
 func (s *lineBalanceService) queryCurrentU(mrid string) float32 {
-	prop := "Ua/Uab1"
+	prop := GetQueryVoltageProp()
 	return s.queryCurrentValue(mrid, prop)
 }
 
@@ -1514,7 +1534,7 @@ func (s *lineBalanceService) queryCurrentU(mrid string) float32 {
 // 方法作用：从Redis获取开关设备的当前电流值
 // 必要性：用于计算负载率等场景
 func (s *lineBalanceService) queryCurrentI(mrid string) float32 {
-	prop := "Ia1"
+	prop := GetQueryElectricityProp()
 	return s.queryCurrentValue(mrid, prop)
 }
 
@@ -1533,7 +1553,7 @@ func (s *lineBalanceService) queryCurrentValue(mrid, prop string) float32 {
 	key := "t_dt_yc:" + mrid + ":" + prop
 
 	// 1. 检查是否处于模拟模式
-	if isMock, ok := threadLocalMockTag.Load("mock"); ok && isMock.(bool) {
+	if s.isMockMode() {
 		if val, exists := localCache.Load(key); exists && val != nil {
 			if f, err := strconv.ParseFloat(fmt.Sprintf("%v", val), 64); err == nil {
 				return float32(f)
@@ -1640,7 +1660,7 @@ func (s *lineBalanceService) calcLineNotOverLoaded(ctx context.Context, balanceC
 		switchIdsUse80List = append(switchIdsUse80List, id)
 	}
 
-	electricityPropertyName := "Ia1" // 电流属性名
+	electricityPropertyName := GetQueryElectricityProp()
 	mrid2IHistoryYc, _ := s.iYfkAdapterService.ListHistoryYc(ctx, switchIdsUse80List, electricityPropertyName,
 		twoHoursBefore.Format(time.RFC3339), now.Format(time.RFC3339))
 
@@ -2042,20 +2062,22 @@ func (s *lineBalanceService) SendLbYkCmd(ctx context.Context, param *api.LbYkCmd
 		log.Printf("对台区的scu：【%s】发送指令，类型：储能,下发平衡值：%s,调节指令：%s",
 			controlLog.ControlID, sendValueStr, controlLog.ID)
 
-		// 4. 发送控制命令（暂时只有储能下发）
-		err := s.iYfkAdapterService.SendSetParamCmd(
-			ctx,
-			controlLog.ControlID,
-			"",                  // tokenId
-			"TotW_Set_StorageD", // propertyName
-			sendValueStr,        // value
-			1,                   // execType
-			controlLog.ID,       // execId
-			"@@DISPATCH@@",      // execSource
-		)
-		if err != nil {
-			log.Printf("下发控制命令失败: %v", err)
-			continue
+		if GetAutoSendYk() {
+			// 4. 发送控制命令（暂时只有储能下发）
+			err := s.iYfkAdapterService.SendSetParamCmd(
+				ctx,
+				controlLog.ControlID,
+				"@@DISPATCH@@",
+				"",                  // tokenId
+				"TotW_Set_StorageD", // propertyName
+				sendValueStr,        // value
+				1,                   // execType
+				controlLog.ID,       // execId
+			)
+			if err != nil {
+				log.Printf("下发控制命令失败: %v", err)
+				continue
+			}
 		}
 
 		toUpdate = append(toUpdate, controlLog)

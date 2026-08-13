@@ -68,6 +68,8 @@ type AlarmData struct {
 	AlarmState int `json:"alarmState"`
 	// 设备mrid
 	EquipmentMrid string `json:"equipmentMrid"`
+	// 二次设备mrid（二次设备转一次设备时保留原设备标识）
+	SecondEquipmentMrid string `json:"secondEquipmentMrid"`
 	// 设备名称
 	EquipmentName string `json:"equipmentName"`
 	// 业务类型

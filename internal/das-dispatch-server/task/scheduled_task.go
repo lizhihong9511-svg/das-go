@@ -19,7 +19,7 @@ type ScheduledTask struct {
 	regulationService    service.RegulationService
 
 	// 配置
-	config *options.ScheduledTaskOptions
+	config *options.BalanceScheduledTaskOptions
 
 	// 定时器控制
 	timers map[string]*time.Timer
@@ -33,10 +33,18 @@ func NewScheduledTask(
 	lineBalanceTask dispatchService.LineBalanceTask,
 	lineBalanceHelper dispatchService.LineBalanceHelper,
 	regulationService service.RegulationService,
-	config *options.ScheduledTaskOptions,
+	config *options.BalanceScheduledTaskOptions,
 ) *ScheduledTask {
 	if config == nil {
-		config = options.NewScheduledTaskOptions()
+		config = &options.BalanceScheduledTaskOptions{
+			Enable:               true,
+			LbCron:               "0 */5 * * * *",
+			CourtsBalanceCron:    "0 */5 * * * *",
+			StorageDischargeCron: "0 0 22 * * *",
+			StorageChargeCron:    "0 0 16 * * *",
+			ClearCacheCron:       "0 0 2 * * *",
+			EnergyRegulateCron:   "0 */5 * * * *",
+		}
 	}
 	return &ScheduledTask{
 		courtsBalanceService: courtsBalanceService,
@@ -60,7 +68,7 @@ func (t *ScheduledTask) Start() {
 	log.Println("启动定时任务...")
 
 	// 线路主动平衡计算 - 从配置读取 cron 表达式
-	t.startCronTask("lineBalance", t.config.LineBalanceCron, t.scheduledCalculateLineBalance)
+	t.startCronTask("lineBalance", t.config.LbCron, t.scheduledCalculateLineBalance)
 
 	// 台区主动平衡计算 - 从配置读取 cron 表达式
 	t.startCronTask("courtsBalance", t.config.CourtsBalanceCron, t.scheduledCalculateCourtsBalance)

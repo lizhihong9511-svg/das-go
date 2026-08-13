@@ -37,7 +37,7 @@ type YfkAdapter interface {
 	GetOverLoadValue(ctx context.Context, tokenId, deviceId string) (*float32, error)
 	GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error)
 	GetListByTypes(ctx context.Context, tokenId, lineId string, areaId string, types []string) ([]*api.Equipment, error)
-	SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error
+	SendSetParamCmd(ctx context.Context, controlId, operator, tokenId, propertyName, value string, execType int, execId string) error
 }
 
 // regulationService 能源调控服务实现
@@ -560,7 +560,7 @@ func (s *regulationService) sendControlCommands(ctx context.Context, areaId, are
 	for _, controlLog := range controlLogs {
 		propertyName := s.getControlPropertyName(controlLog.ControlID)
 		planValueStr := fmt.Sprintf("%.2f", controlLog.PlanValue)
-		err := s.yfkAdapter.SendSetParamCmd(ctx, controlLog.ControlID, "", propertyName, planValueStr, 1, scuApp.Mrid, "AUTO")
+		err := s.yfkAdapter.SendSetParamCmd(ctx, controlLog.ControlID, "@@", "", propertyName, planValueStr, 1, scuApp.Mrid)
 		if err != nil {
 			log.Printf("下发控制命令失败: %v", err)
 		} else {

@@ -106,6 +106,18 @@ type SwitchEquipmentStatusVO struct {
 	ChosenFlag bool `json:"chosenFlag"`
 }
 
+// SwitchEquipmentStatusQueryVO 开关设备状态查询VO
+type SwitchEquipmentStatusQueryVO struct {
+	// ManageId 管理表ID
+	ManageId string `json:"manageId" form:"manageId"`
+
+	// FeederId 馈线ID
+	FeederId string `json:"feederId" form:"feederId"`
+
+	// IdentifyType 标识类型
+	IdentifyType *enums.IdentifyTypeEnum `json:"identifyType" form:"identifyType"`
+}
+
 // SwitchEquipmentStatus 开关设备状态
 // 对应数据库表：t_switch_equipment_status
 type SwitchEquipmentStatus struct {

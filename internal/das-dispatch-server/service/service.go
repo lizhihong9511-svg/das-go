@@ -65,6 +65,102 @@ func GetCalcUrl() string {
 	return calcUrl
 }
 
+var queryVoltageProp string
+
+// SetQueryVoltageProp 设置电压查询表达式
+func SetQueryVoltageProp(v string) {
+	queryVoltageProp = v
+}
+
+// GetQueryVoltageProp 获取电压查询表达式
+func GetQueryVoltageProp() string {
+	return queryVoltageProp
+}
+
+var queryElectricityProp string
+
+// SetQueryElectricityProp 设置电流查询表达式
+func SetQueryElectricityProp(v string) {
+	queryElectricityProp = v
+}
+
+// GetQueryElectricityProp 获取电流查询表达式
+func GetQueryElectricityProp() string {
+	return queryElectricityProp
+}
+
+var calcOverLoadedMinutes int
+
+// SetCalcOverLoadedMinutes 设置过载计算时间范围（分钟）
+func SetCalcOverLoadedMinutes(v int) {
+	calcOverLoadedMinutes = v
+}
+
+// GetCalcOverLoadedMinutes 获取过载计算时间范围（分钟）
+func GetCalcOverLoadedMinutes() int {
+	return calcOverLoadedMinutes
+}
+
+var autoSendYk bool
+
+// SetAutoSendYk 设置是否自动发送遥控指令
+func SetAutoSendYk(v bool) {
+	autoSendYk = v
+}
+
+// GetAutoSendYk 获取是否自动发送遥控指令
+func GetAutoSendYk() bool {
+	return autoSendYk
+}
+
+var balanceNodeNum int
+
+// SetBalanceNodeNum 设置需要几个台区进行馈线平衡
+func SetBalanceNodeNum(v int) {
+	balanceNodeNum = v
+}
+
+// GetBalanceNodeNum 获取需要几个台区进行馈线平衡
+func GetBalanceNodeNum() int {
+	return balanceNodeNum
+}
+
+var toCloseStorageTag bool
+
+// SetToCloseStorageTag 设置是否关闭储能标志
+func SetToCloseStorageTag(v bool) {
+	toCloseStorageTag = v
+}
+
+// GetToCloseStorageTag 获取是否关闭储能标志
+func GetToCloseStorageTag() bool {
+	return toCloseStorageTag
+}
+
+var queryToCloseStorageManagerMinutes int
+
+// SetQueryToCloseStorageManagerMinutes 设置查询关闭储能管理器的时间范围（分钟）
+func SetQueryToCloseStorageManagerMinutes(v int) {
+	queryToCloseStorageManagerMinutes = v
+}
+
+// GetQueryToCloseStorageManagerMinutes 获取查询关闭储能管理器的时间范围（分钟）
+func GetQueryToCloseStorageManagerMinutes() int {
+	return queryToCloseStorageManagerMinutes
+}
+
+var toCloseStorageAfterMinutes int
+
+// SetToCloseStorageAfterMinutes 设置关闭储能的延迟时间（分钟）
+func SetToCloseStorageAfterMinutes(v int) {
+	toCloseStorageAfterMinutes = v
+}
+
+// GetToCloseStorageAfterMinutes 获取关闭储能的延迟时间（分钟）
+func GetToCloseStorageAfterMinutes() int {
+	return toCloseStorageAfterMinutes
+}
+
 type Service struct {
 	store       store.Factory
 	mqClient    *rocketmqclient.Client // 消息队列客户端
@@ -172,6 +268,14 @@ func (s *Service) SensitivityLineBalanceTask() LineBalanceTask {
 		dasclient.NewDasGraphHttpClient().TopoAnalysisService(),
 		s.redisClient,
 		yfkclient.NewYfkHttpClient().BaseFeederService(),
+		GetQueryVoltageProp(),
+		GetQueryElectricityProp(),
+		GetCalcOverLoadedMinutes(),
+		GetAutoSendYk(),
+		GetBalanceNodeNum(),
+		GetToCloseStorageTag(),
+		GetQueryToCloseStorageManagerMinutes(),
+		GetToCloseStorageAfterMinutes(),
 	)
 }
 
@@ -196,6 +300,7 @@ func (s *Service) CourtsBalanceService() CourtsBalanceService {
 		s.store.BalanceConfigRepository(),
 		s.store.BalanceInputRepository(),
 		s.store.BalanceOutputRepository(),
+		s.store.BalanceControlLogRepository(),
 		NewActiveBalanceService(),
 	)
 }
@@ -205,6 +310,7 @@ func (s *Service) SwitchEquipmentStatusService() SwitchEquipmentStatusService {
 	return NewSwitchEquipmentStatusService(
 		s.store.SwitchEquipmentStatusRepository(),
 		s.store.LineBalanceLogRepository(),
+		s.store.BalanceManagerRepository(),
 	)
 }
 
