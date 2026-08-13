@@ -122,6 +122,7 @@ type AcqYKRspData struct {
 	MRID   string `json:"mrid"`
 	Result int    `json:"result"`
 	Reason string `json:"reason"`
+	Type   int    `json:"type"`
 }
 
 // AcqCtrlRspResult 采集遥控响应结果
@@ -131,6 +132,7 @@ type AcqCtrlRspResult struct {
 	Result int    `json:"result"`
 	Reason string `json:"reason"`
 	TaskID string `json:"taskId"`
+	Type   int    `json:"type"`
 }
 
 // YKTaskInfo 遥控任务信息
