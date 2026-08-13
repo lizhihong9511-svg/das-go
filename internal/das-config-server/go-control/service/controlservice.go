@@ -89,6 +89,8 @@ func (s *ControlService) SendYkCmd(req model.CtrlReqInfo) error {
 		log.Printf("遥控请求time字段为0，自动设置为当前时间戳: %d", req.Time)
 	}
 
+	req.Code = conf.YkCodeYkReq
+
 	// 将请求对象转换为JSON字符串
 	reqJson, err := json.Marshal(req)
 	if err != nil {
