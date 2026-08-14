@@ -855,9 +855,15 @@ func (s *calculationService) calc(ctx context.Context, req *api.CalculationReqDT
 		return &api.CalcItemRespDTO{Data: make([]*api.CalcItemDTO, 0)}
 	}
 
+	// 潮流计算服务可能返回 NaN/Infinity，Go 标准库不支持解析，先替换为 null
+	bodyStr := string(body)
+	bodyStr = strings.ReplaceAll(bodyStr, "NaN", "null")
+	bodyStr = strings.ReplaceAll(bodyStr, "Infinity", "null")
+	bodyStr = strings.ReplaceAll(bodyStr, "-Infinity", "null")
+
 	var calcResp api.CalcItemRespDTO
-	if err := json.Unmarshal(body, &calcResp); err != nil {
-		log.Printf("解析潮流计算响应失败: %v", err)
+	if err := json.Unmarshal([]byte(bodyStr), &calcResp); err != nil {
+		log.Printf("解析潮流计算响应失败: %v, 原始响应: %s", err, string(body))
 		return &api.CalcItemRespDTO{Data: make([]*api.CalcItemDTO, 0)}
 	}
 

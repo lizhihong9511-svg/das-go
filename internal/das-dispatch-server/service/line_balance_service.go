@@ -405,7 +405,8 @@ func (s *lineBalanceService) executeSimulationFlow(ctx context.Context, vo *api.
 	if calcItemRespDTO == nil {
 		calcItemRespDTO = &api.CalcItemRespDTO{Data: make([]*api.CalcItemDTO, 0)}
 	}
-	log.Printf("仿真请求: %+v", calcReqDTO)
+	reqJson, _ := json.Marshal(calcReqDTO)
+	log.Printf("仿真请求: %s", string(reqJson))
 
 	ratedCurrentMap := s.queryRatedCurrents(ctx, ids)
 

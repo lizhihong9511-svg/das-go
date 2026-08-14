@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 )
@@ -758,18 +761,11 @@ func (s *balanceConfigService) MockBalanceVol(ctx context.Context, loadInfoVo *a
 	// 调用 courtsBalanceService 计算电压平衡
 	balanceDto, err := s.courtsBalanceService.CalcVoltageBalance(ctx, *voltageConfig, controlAreas, enums.AllotAdjustMean, enums.AreaTypeCourts, loadInfoVo.TestVoltage)
 	if err != nil {
-		return nil, fmt.Errorf("计算电压平衡失败: %w", err)
+		return nil, fmt.Errorf("组装电压平衡调控值输入参数异常: %w", err)
 	}
 
 	if balanceDto == nil || len(balanceDto.ControlEquipments) == 0 {
-		return nil, fmt.Errorf("主动平衡计算错误，返回值为空")
-	}
-
-	// 验证 NeedRegulateP 不为空
-	for _, dto := range balanceDto.ControlEquipments {
-		if dto.NeedRegulateP == 0 {
-			return nil, fmt.Errorf("当前参数不合理，返回值为null")
-		}
+		return nil, fmt.Errorf("电压平衡调控值输入参数控制列表，返回值为空")
 	}
 
 	// 智能调度算法-调节功率
@@ -777,7 +773,27 @@ func (s *balanceConfigService) MockBalanceVol(ctx context.Context, loadInfoVo *a
 	if err != nil {
 		return nil, fmt.Errorf("调节功率失败: %w", err)
 	}
-
+	// 验证 NeedRegulateP 不为空，并推送调节值到前端
+	for _, dto := range balanceDto.ControlEquipments {
+		if dto.NeedRegulateP == 0 {
+			return nil, fmt.Errorf("主动平衡计算错误，返回值为null")
+		}
+		balance := float32(dto.NeedRegulateP / 1000.0)
+		vo := &api.ControlResultVo{
+			Counts:      balance,
+			TargetValue: balance,
+			CourtsValue: balance,
+			LineValue:   0,
+		}
+		topic := fmt.Sprintf("/UIOT/yfk/Balance/%s", loadInfoVo.MessageId)
+		data, _ := json.Marshal(vo)
+		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
+			token := mqttclient.Cli.Publish(topic, 1, false, data)
+			if token.Wait() && token.Error() != nil {
+				log.Printf("MQTT推送调节值失败: %v", token.Error())
+			}
+		}
+	}
 	return balanceDto, nil
 }
 
@@ -894,24 +910,39 @@ func (s *balanceConfigService) MockBalance(ctx context.Context, loadInfoVo *api.
 	// 调用 courtsBalanceService 计算电流平衡
 	balanceDto, err := s.courtsBalanceService.CalcCurrentBalance(ctx, *transformerNotOverConfig, controlAreas, enums.AllotAdjustMean, enums.AreaTypeCourts, loadInfoVo.TestCurrent)
 	if err != nil {
-		return nil, fmt.Errorf("计算电流平衡失败: %w", err)
+		return nil, fmt.Errorf("组装电流调节值输入参数异常: %w", err)
 	}
 
 	if balanceDto == nil || len(balanceDto.ControlEquipments) == 0 {
-		return nil, fmt.Errorf("主动平衡计算错误，返回值为空")
-	}
-
-	// 验证 NeedRegulateP 不为空
-	for _, dto := range balanceDto.ControlEquipments {
-		if dto.NeedRegulateP == 0 {
-			return nil, fmt.Errorf("主动平衡计算错误，返回值为null")
-		}
+		return nil, fmt.Errorf("电流平衡调控值输入参数控制列表，返回值为空")
 	}
 
 	// 智能调度算法-调节功率
 	err = s.courtsBalanceService.AdjustPowerForBalance(ctx, balanceDto)
 	if err != nil {
 		return nil, fmt.Errorf("调节功率失败: %w", err)
+	}
+
+	// 验证 NeedRegulateP 不为空，并推送调节值到前端
+	for _, dto := range balanceDto.ControlEquipments {
+		if dto.NeedRegulateP == 0 {
+			return nil, fmt.Errorf("主动平衡计算错误，返回值为null")
+		}
+		balance := float32(dto.NeedRegulateP / 1000.0)
+		vo := &api.ControlResultVo{
+			Counts:      balance,
+			TargetValue: balance,
+			CourtsValue: balance,
+			LineValue:   0,
+		}
+		topic := fmt.Sprintf("/UIOT/yfk/Balance/%s", loadInfoVo.MessageId)
+		data, _ := json.Marshal(vo)
+		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
+			token := mqttclient.Cli.Publish(topic, 1, false, data)
+			if token.Wait() && token.Error() != nil {
+				log.Printf("MQTT推送调节值失败: %v", token.Error())
+			}
+		}
 	}
 
 	return balanceDto, nil
