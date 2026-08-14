@@ -786,7 +786,8 @@ func (s *balanceConfigService) MockBalanceVol(ctx context.Context, loadInfoVo *a
 			LineValue:   0,
 		}
 		topic := fmt.Sprintf("/UIOT/hb/Balance/%s", loadInfoVo.MessageId)
-		data, _ := json.Marshal(vo)
+		msg := api.NewMqttMessageVo(vo)
+		data, _ := json.Marshal(msg)
 		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
 			token := mqttclient.Cli.Publish(topic, 1, false, data)
 			if token.Wait() && token.Error() != nil {
@@ -938,7 +939,8 @@ func (s *balanceConfigService) MockBalance(ctx context.Context, loadInfoVo *api.
 			LineValue:   0,
 		}
 		topic := fmt.Sprintf("/UIOT/hb/Balance/%s", loadInfoVo.MessageId)
-		data, _ := json.Marshal(vo)
+		msg := api.NewMqttMessageVo(vo)
+		data, _ := json.Marshal(msg)
 		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
 			token := mqttclient.Cli.Publish(topic, 1, false, data)
 			if token.Wait() && token.Error() != nil {

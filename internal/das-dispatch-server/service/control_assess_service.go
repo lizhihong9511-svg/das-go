@@ -13,8 +13,8 @@ import (
 
 // ControlAssessService 控制评价相关服务接口
 type ControlAssessService interface {
-	GetActiveControlAssess(ctx context.Context, id string, assessType enums.AssessTypeEnum) (*api.ControlAssess, error)
-	GetReactiveControlAssess(ctx context.Context, id string, assessType enums.AssessTypeEnum) (*api.ControlAssess, error)
+	GetActiveControlAssess(ctx context.Context, id string, assessType enums.AssessTypeEnum) ([]*api.ControlAssess, error)
+	GetReactiveControlAssess(ctx context.Context, id string, assessType enums.AssessTypeEnum) ([]*api.ControlAssess, error)
 }
 
 // controlAssessService 控制评价相关服务实现
@@ -33,57 +33,24 @@ func newControlAssessService(repo store.BalanceControlLogRepository) ControlAsse
 
 // GetActiveControlAssess 实现 ControlAssessService 接口
 // 根据区域ID获取有功控制评价数据，包括日控制次数、响应率、延迟时间、控制精度等
-func (s *controlAssessService) GetActiveControlAssess(ctx context.Context, id string, assessType enums.AssessTypeEnum) (*api.ControlAssess, error) {
-	apiResult, err := s.yfkAdapter.GetZoneByLine(ctx, "", id)
-	if err != nil {
-		return nil, err
-	}
-	if len(apiResult) == 0 {
-		return nil, nil
-	}
-
-	idLists := make([]string, 0, len(apiResult))
-	mapArea := make(map[string]string)
-	for _, zone := range apiResult {
-		idLists = append(idLists, zone.Mrid)
-		mapArea[zone.Mrid] = zone.Name
-	}
-
-	log.Infof("Zone ids: %v, mapArea: %v", idLists, mapArea)
-
-	// 1、查询有功控制记录数据（AssessTypeEnum = ACTIVE）
-	logs, err := s.store.GetByAreaId(ctx, idLists, assessType)
-	if err != nil {
-		return nil, err
-	}
-	if len(logs) == 0 {
-		return nil, nil
-	}
-
-	// 2、组装数据
-	vo := &api.ControlAssess{
-		ID:   id,
-		Name: logs[0].AreaName,
-	}
-
-	// 3、计算日控制次数
-	vo.Counts = s.calculateDailyCounts(logs)
-
-	// 4、计算其他统计指标（响应率、延迟时间、精度等）
-	s.calculateStatics(logs, vo)
-
-	return vo, nil
+func (s *controlAssessService) GetActiveControlAssess(ctx context.Context, id string, assessType enums.AssessTypeEnum) ([]*api.ControlAssess, error) {
+	return s.getAssessLogPlus(ctx, id, assessType)
 }
 
 // GetReactiveControlAssess 实现 ControlAssessService 接口
-// 根据区域ID获取有功控制评价数据，包括日控制次数、响应率、延迟时间、控制精度等
-func (s *controlAssessService) GetReactiveControlAssess(ctx context.Context, id string, assessType enums.AssessTypeEnum) (*api.ControlAssess, error) {
-	apiResult, err := s.yfkAdapter.GetZoneByLine(ctx, "", id)
+// 根据区域ID获取无功控制评价数据，包括日控制次数、响应率、延迟时间、控制精度等
+func (s *controlAssessService) GetReactiveControlAssess(ctx context.Context, id string, assessType enums.AssessTypeEnum) ([]*api.ControlAssess, error) {
+	return s.getAssessLogPlus(ctx, id, assessType)
+}
+
+// getAssessLogPlus 按台区分组统计控制评价数据
+func (s *controlAssessService) getAssessLogPlus(ctx context.Context, regionId string, assessType enums.AssessTypeEnum) ([]*api.ControlAssess, error) {
+	apiResult, err := s.yfkAdapter.GetZoneByLine(ctx, "", regionId)
 	if err != nil {
 		return nil, err
 	}
 	if len(apiResult) == 0 {
-		return nil, nil
+		return []*api.ControlAssess{}, nil
 	}
 
 	idLists := make([]string, 0, len(apiResult))
@@ -94,28 +61,35 @@ func (s *controlAssessService) GetReactiveControlAssess(ctx context.Context, id 
 	}
 
 	log.Infof("Zone ids: %v, mapArea: %v", idLists, mapArea)
-	// 1、查询有功控制记录数据（AssessTypeEnum = ACTIVE）
+
+	// 1、查询控制记录数据
 	logs, err := s.store.GetByAreaId(ctx, idLists, assessType)
 	if err != nil {
 		return nil, err
 	}
 	if len(logs) == 0 {
-		return nil, nil
+		return []*api.ControlAssess{}, nil
 	}
 
-	// 2、组装数据
-	vo := &api.ControlAssess{
-		ID:   id,
-		Name: logs[0].AreaName,
+	// 2、按 areaId 分组
+	logMap := make(map[string][]*api.BalanceControlLog)
+	for _, l := range logs {
+		logMap[l.AreaID] = append(logMap[l.AreaID], l)
 	}
 
-	// 3、计算日控制次数
-	vo.Counts = s.calculateDailyCounts(logs)
+	// 3、每个台区单独计算
+	var result []*api.ControlAssess
+	for areaId, areaLogs := range logMap {
+		vo := &api.ControlAssess{
+			ID:   areaId,
+			Name: mapArea[areaId],
+		}
+		vo.Counts = s.calculateDailyCounts(areaLogs)
+		s.calculateStatics(areaLogs, vo)
+		result = append(result, vo)
+	}
 
-	// 4、计算其他统计指标（响应率、延迟时间、精度等）
-	s.calculateStatics(logs, vo)
-
-	return vo, nil
+	return result, nil
 }
 
 // calculateDailyCounts 计算日控制次数
@@ -151,7 +125,7 @@ func (s *controlAssessService) calculateDailyCounts(logs []*api.BalanceControlLo
 	// 计算天数差
 	if minTime != nil && maxTime != nil {
 		days := maxTime.Sub(*minTime).Hours() / 24
-		if days > 0 {
+		if days > 1 {
 			// 向上取整：总次数 / 天数
 			return int64(math.Ceil(float64(len(logs)) / days))
 		}
