@@ -393,7 +393,7 @@ func (s *calculationService) CalcPowerFlow(ctx context.Context, calcReqDTO *api.
 				item.Value = 0.5
 			} else if node["type"] == "PowerTransformer" {
 				item.Type = 10001
-				item.Name = "vm_to_pu"
+				item.Name = "vm_lv_pu"
 				item.Value = 1.02
 			} else {
 				continue
