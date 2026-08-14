@@ -14,6 +14,7 @@ type ListEdgeEquipmentFilterDTO struct {
 	EquipmentSubType *int64 `json:"equipmentSubType" form:"equipmentSubType"` // 设备子类型
 	Active           *int64 `json:"active" form:"active"`                     // 是否启用
 	DebugState       string `json:"debugState" form:"debugState"`             // 调试状态
+	IsBound          *int   `json:"isBound" form:"isBound"`                   // 是否绑定
 	SnId             string `json:"snId" form:"snId"`                         // 设备序列号
 	Keyword          string `json:"keyword" form:"keyword"`                   // 关键字
 	RtuMrid          string `json:"rtuMrid" form:"rtuMrid"`                   // RTU ID
