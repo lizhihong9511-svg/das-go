@@ -1111,7 +1111,8 @@ func (s *lineBalanceService) GetLineLastParam(ctx context.Context, feederId stri
 
 			needToClearManager := timeInterval >= 2 &&
 				balanceManager.BalanceStatus == enums.BalanceStatusNoBalance &&
-				balanceManager.ManagerProcessStatus == enums.ManagerStatusDataInit
+				balanceManager.ManagerProcessStatus == enums.ManagerStatusDataInit &&
+				balanceManager.DataType != "MOCK"
 
 			if needToClearManager {
 				err := s.balanceManagerRepo.ClearBalanceManager(ctx, balanceManager.ID)
