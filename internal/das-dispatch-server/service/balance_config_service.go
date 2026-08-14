@@ -785,12 +785,14 @@ func (s *balanceConfigService) MockBalanceVol(ctx context.Context, loadInfoVo *a
 			CourtsValue: balance,
 			LineValue:   0,
 		}
-		topic := fmt.Sprintf("/UIOT/yfk/Balance/%s", loadInfoVo.MessageId)
+		topic := fmt.Sprintf("/UIOT/hb/Balance/%s", loadInfoVo.MessageId)
 		data, _ := json.Marshal(vo)
 		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
 			token := mqttclient.Cli.Publish(topic, 1, false, data)
 			if token.Wait() && token.Error() != nil {
 				log.Printf("MQTT推送调节值失败: %v", token.Error())
+			} else {
+				log.Printf("MQTT推送调节值成功: %s", data)
 			}
 		}
 	}
@@ -935,12 +937,14 @@ func (s *balanceConfigService) MockBalance(ctx context.Context, loadInfoVo *api.
 			CourtsValue: balance,
 			LineValue:   0,
 		}
-		topic := fmt.Sprintf("/UIOT/yfk/Balance/%s", loadInfoVo.MessageId)
+		topic := fmt.Sprintf("/UIOT/hb/Balance/%s", loadInfoVo.MessageId)
 		data, _ := json.Marshal(vo)
 		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
 			token := mqttclient.Cli.Publish(topic, 1, false, data)
 			if token.Wait() && token.Error() != nil {
 				log.Printf("MQTT推送调节值失败: %v", token.Error())
+			} else {
+				log.Printf("MQTT推送调节值成功: %s", data)
 			}
 		}
 	}
