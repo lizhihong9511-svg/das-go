@@ -320,7 +320,8 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 				var iotEquipmentPropertiesVO iot_api.IotEquipmentPropertiesVO
 				iotEquipmentPropertiesVO.Mrid = yx.Mrid
 				nameEn := strings.Split(yx.Mrid, ":")[1]
-				nameCn := strings.Split(yx.Name, "_")[1]
+				splitValue := strings.Split(yx.Name, "_")
+				nameCn := splitValue[len(splitValue)-1]
 				iotEquipmentPropertiesVO.NameEn = nameEn
 				iotEquipmentPropertiesVO.NameCn = nameCn
 				if value, exists := valueMap[t_dt_yx+yx.Mrid]; exists {
@@ -350,7 +351,8 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 				var iotEquipmentPropertiesVO iot_api.IotEquipmentPropertiesVO
 				iotEquipmentPropertiesVO.Mrid = yc.Mrid
 				nameEn := strings.Split(yc.Mrid, ":")[1]
-				nameCn := strings.Split(yc.Name, "_")[1]
+				splitValue := strings.Split(yc.Name, "_")
+				nameCn := splitValue[len(splitValue)-1]
 				iotEquipmentPropertiesVO.NameEn = nameEn
 				iotEquipmentPropertiesVO.NameCn = nameCn
 				iotEquipmentPropertiesVO.Unit = yc.UnitText
@@ -376,7 +378,8 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 				var iotEquipmentPropertiesVO iot_api.IotEquipmentPropertiesVO
 				iotEquipmentPropertiesVO.Mrid = yk.Mrid
 				nameEn := strings.Split(yk.Mrid, ":")[1]
-				nameCn := strings.Split(yk.Name, "_")[1]
+				splitValue := strings.Split(yk.Name, "_")
+				nameCn := splitValue[len(splitValue)-1]
 				iotEquipmentPropertiesVO.NameEn = nameEn
 				iotEquipmentPropertiesVO.NameCn = nameCn
 				iotEquipmentPropertiesVOList = append(iotEquipmentPropertiesVOList, &iotEquipmentPropertiesVO)
@@ -397,7 +400,8 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 				var iotEquipmentPropertiesVO iot_api.IotEquipmentPropertiesVO
 				iotEquipmentPropertiesVO.Mrid = set.Mrid
 				nameEn := strings.Split(set.Mrid, ":")[1]
-				nameCn := strings.Split(set.Name, "_")[1]
+				splitValue := strings.Split(set.Name, "_")
+				nameCn := splitValue[len(splitValue)-1]
 				iotEquipmentPropertiesVO.NameEn = nameEn
 				iotEquipmentPropertiesVO.NameCn = nameCn
 				iotEquipmentPropertiesVO.FirstTag = *set.FirstTag
@@ -421,7 +425,8 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 				var iotEquipmentPropertiesVO iot_api.IotEquipmentPropertiesVO
 				iotEquipmentPropertiesVO.Mrid = dd.Mrid
 				nameEn := strings.Split(dd.Mrid, ":")[1]
-				nameCn := strings.Split(dd.Name, "_")[1]
+				splitValue := strings.Split(dd.Name, "_")
+				nameCn := splitValue[len(splitValue)-1]
 				iotEquipmentPropertiesVO.NameEn = nameEn
 				iotEquipmentPropertiesVO.NameCn = nameCn
 				iotEquipmentPropertiesVO.Unit = *dd.UnitText
@@ -443,7 +448,8 @@ func (i iotLedgerService) GetEquipmentProperties(c *gin.Context, id string, cont
 				var iotEquipmentPropertiesVO iot_api.IotEquipmentPropertiesVO
 				iotEquipmentPropertiesVO.Mrid = calc.Mrid
 				nameEn := strings.Split(calc.Mrid, ":")[1]
-				nameCn := strings.Split(calc.Name, "_")[1]
+				splitValue := strings.Split(calc.Name, "_")
+				nameCn := splitValue[len(splitValue)-1]
 				iotEquipmentPropertiesVO.NameEn = nameEn
 				iotEquipmentPropertiesVO.NameCn = nameCn
 				iotEquipmentPropertiesVOList = append(iotEquipmentPropertiesVOList, &iotEquipmentPropertiesVO)
