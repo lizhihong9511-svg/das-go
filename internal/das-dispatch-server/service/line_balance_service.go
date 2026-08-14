@@ -37,23 +37,27 @@ type LineBalanceService interface {
 
 	// SendLbYkCmd 馈线平衡调控命令下发
 	SendLbYkCmd(ctx context.Context, param *api.LbYkCmdParamVO) (bool, error)
+
+	// ClearMockData 清除模拟数据
+	ClearMockData(ctx context.Context, vo *api.ClearMockDataVO) (bool, error)
 }
 
 // lineBalanceService 实现类
 type lineBalanceService struct {
-	balanceManagerRepo    store.BalanceManagerRepository
-	balanceConfigRepo     store.BalanceConfigRepository
-	balanceInputRepo      store.BalanceInputRepository
-	balanceOutputRepo     store.BalanceOutputRepository
-	balanceControlLogRepo store.BalanceControlLogRepository
-	deductionDataRepo     store.DeductionDataRepository
-	simulationLogRepo     store.SimulationLogRepository
-	lineBalanceTask       LineBalanceTask
-	iYfkAdapterService    IYfkAdapterService
-	calculationService    CalculationService
-	baseFeederService     httpclient.BaseFeederService
-	redisClient           *redis.Redis
-	tokenId               string
+	balanceManagerRepo        store.BalanceManagerRepository
+	balanceConfigRepo         store.BalanceConfigRepository
+	balanceInputRepo          store.BalanceInputRepository
+	balanceOutputRepo         store.BalanceOutputRepository
+	balanceControlLogRepo     store.BalanceControlLogRepository
+	switchEquipmentStatusRepo store.SwitchEquipmentStatusRepository
+	deductionDataRepo         store.DeductionDataRepository
+	simulationLogRepo         store.SimulationLogRepository
+	lineBalanceTask           LineBalanceTask
+	iYfkAdapterService        IYfkAdapterService
+	calculationService        CalculationService
+	baseFeederService         httpclient.BaseFeederService
+	redisClient               *redis.Redis
+	tokenId                   string
 }
 
 // threadLocalMockTag 模拟模式标记（ThreadLocal模拟）
@@ -92,25 +96,27 @@ func newLineBalanceService(
 	redisClient *redis.Redis,
 	balanceOutputRepo store.BalanceOutputRepository,
 	balanceControlLogRepo store.BalanceControlLogRepository,
+	switchEquipmentStatusRepo store.SwitchEquipmentStatusRepository,
 	deductionDataRepo store.DeductionDataRepository,
 	simulationLogRepo store.SimulationLogRepository,
 	calculationService CalculationService,
 	baseFeederService httpclient.BaseFeederService,
 ) LineBalanceService {
 	return &lineBalanceService{
-		balanceManagerRepo:    balanceManagerRepo,
-		balanceConfigRepo:     balanceConfigRepo,
-		balanceInputRepo:      balanceInputRepo,
-		balanceOutputRepo:     balanceOutputRepo,
-		balanceControlLogRepo: balanceControlLogRepo,
-		deductionDataRepo:     deductionDataRepo,
-		simulationLogRepo:     simulationLogRepo,
-		lineBalanceTask:       lineBalanceTask,
-		iYfkAdapterService:    iYfkAdapterService,
-		calculationService:    calculationService,
-		baseFeederService:     baseFeederService,
-		redisClient:           redisClient,
-		tokenId:               "",
+		balanceManagerRepo:        balanceManagerRepo,
+		balanceConfigRepo:         balanceConfigRepo,
+		balanceInputRepo:          balanceInputRepo,
+		balanceOutputRepo:         balanceOutputRepo,
+		balanceControlLogRepo:     balanceControlLogRepo,
+		switchEquipmentStatusRepo: switchEquipmentStatusRepo,
+		deductionDataRepo:         deductionDataRepo,
+		simulationLogRepo:         simulationLogRepo,
+		lineBalanceTask:           lineBalanceTask,
+		iYfkAdapterService:        iYfkAdapterService,
+		calculationService:        calculationService,
+		baseFeederService:         baseFeederService,
+		redisClient:               redisClient,
+		tokenId:                   "",
 	}
 }
 
@@ -255,7 +261,7 @@ func (s *lineBalanceService) MockLineBalance(ctx context.Context, vo *api.MockLi
 						task.calcLineExchangePowerP(ctx, req, response)
 					})
 			}
-			task.clearMock()
+			task.ClearMock()
 		}
 
 		if balanceManageVO == nil {
@@ -2096,5 +2102,98 @@ func (s *lineBalanceService) SendLbYkCmd(ctx context.Context, param *api.LbYkCmd
 		}
 	}
 
+	return true, nil
+}
+
+// ClearMockData 清除模拟数据
+// 方法作用：清除数据库中 MOCK 类型的模拟数据及相关联表数据
+// 必要性：用于手动清理模拟调试残留的数据
+func (s *lineBalanceService) ClearMockData(ctx context.Context, vo *api.ClearMockDataVO) (bool, error) {
+	if len(vo.FeederIds) == 0 && !vo.ClearAllWhenFeederIdsEmpty {
+		return false, nil
+	}
+
+	// 1. 查询 MOCK 类型的 BalanceManager
+	conditions := map[string]interface{}{"data_type": "MOCK"}
+	managerList, err := s.balanceManagerRepo.List(ctx, conditions)
+	if err != nil {
+		return false, fmt.Errorf("查询模拟管理记录失败: %w", err)
+	}
+	if len(managerList) == 0 {
+		return true, nil
+	}
+
+	// 按 feederIds 过滤
+	var filteredManagers []*api.BalanceManager
+	if len(vo.FeederIds) > 0 {
+		feederIdSet := make(map[string]bool)
+		for _, id := range vo.FeederIds {
+			feederIdSet[id] = true
+		}
+		for _, m := range managerList {
+			if feederIdSet[m.FeederID] {
+				filteredManagers = append(filteredManagers, m)
+			}
+		}
+	} else {
+		filteredManagers = managerList
+	}
+
+	if len(filteredManagers) == 0 {
+		return true, nil
+	}
+
+	// 提取管理ID列表
+	managerIds := make([]string, 0, len(filteredManagers))
+	for _, m := range filteredManagers {
+		managerIds = append(managerIds, m.ID)
+	}
+
+	// 2. 删除 BalanceManager
+	for _, m := range filteredManagers {
+		if err := s.balanceManagerRepo.Delete(ctx, m.ID); err != nil {
+			log.Printf("删除管理记录失败: %v", err)
+		}
+	}
+
+	// 3. 删除 SwitchEquipmentStatus
+	for _, manageId := range managerIds {
+		if err := s.switchEquipmentStatusRepo.DeleteByManageId(ctx, manageId); err != nil {
+			log.Printf("删除开关状态失败: %v", err)
+		}
+	}
+
+	// 4. 删除 BalanceInput
+	if err := s.balanceInputRepo.DeleteByManageIds(ctx, managerIds); err != nil {
+		log.Printf("删除输入记录失败: %v", err)
+	}
+
+	// 5. 删除 BalanceOutput
+	if err := s.balanceOutputRepo.DeleteByManageIds(ctx, managerIds); err != nil {
+		log.Printf("删除输出记录失败: %v", err)
+	}
+
+	// 6. 删除 BalanceControlLog
+	if err := s.balanceControlLogRepo.DeleteByManageIds(ctx, managerIds); err != nil {
+		log.Printf("删除控制日志失败: %v", err)
+	}
+
+	// 7. 清理内存缓存
+	//if task, ok := s.lineBalanceTask.(*SensitivityLineBalanceTask); ok {
+	//	task.ClearMock()
+	//}
+	//localCache.Range(func(key, value interface{}) bool {
+	//	localCache.Delete(key)
+	//	return true
+	//})
+	//threadLocalMockTag.Store("mock", false)
+	//threadLocalMockTag.Delete("mockId")
+	//threadLocalMockTag.Delete("currentLine")
+	//threadLocalMockKeys.Range(func(key, value interface{}) bool {
+	//	threadLocalMockKeys.Delete(key)
+	//	return true
+	//})
+
+	log.Printf("模拟数据已清除，管理记录数量: %d", len(filteredManagers))
 	return true, nil
 }

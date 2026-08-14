@@ -245,6 +245,7 @@ func (s *Service) LineBalanceService() LineBalanceService {
 		s.redisClient,
 		s.store.BalanceOutputRepository(),
 		s.store.BalanceControlLogRepository(),
+		s.store.SwitchEquipmentStatusRepository(),
 		s.store.DeductionDataRepository(),
 		s.store.SimulationLogRepository(),
 		NewCalculationService(s.store.FeederImpedanceRepository(), dasclient.NewDasGraphHttpClient().TopoAnalysisService()),

@@ -23,6 +23,7 @@ func InstallLineBalanceRouter(router *gin.Engine) {
 	g.POST("/pageLineBalanceLog", ctrl.PageLineBalanceLog)
 	g.POST("/sendLbYkCmd", ctrl.SendLbYkCmd)
 	g.POST("/getSwitchEquipmentStatus", ctrl.GetSwitchEquipmentStatus)
+	g.POST("/clearMockData", ctrl.ClearMockData)
 }
 
 // newLineBalanceController 创建控制器
@@ -183,6 +184,31 @@ func (c *LineBalanceController) GetSwitchEquipmentStatus(ctx *gin.Context) {
 	}
 
 	result, err := c.switchEquipmentStatusService.GetSwitchEquipmentStatus(ctx, &queryVO)
+	if err != nil {
+		response.Fail(ctx, err)
+		return
+	}
+
+	response.OkWithData(ctx, result)
+}
+
+// ClearMockData godoc
+// @Summary     清除模拟数据
+// @Description 清除本地缓存和线程本地变量中的模拟数据
+// @Tags        馈线主动平衡
+// @Accept      json
+// @Produce     json
+// @Param       vo body api.ClearMockDataVO true "清除模拟数据参数"
+// @Success     200 {object} response.ApiResult{data=bool} "清除成功"
+// @Router      /lineBalance/clearMockData [post]
+func (c *LineBalanceController) ClearMockData(ctx *gin.Context) {
+	var vo api.ClearMockDataVO
+	if err := ctx.ShouldBindJSON(&vo); err != nil {
+		response.FailWithMessage(ctx, 400, "参数绑定失败")
+		return
+	}
+
+	result, err := c.lineBalanceService.ClearMockData(ctx, &vo)
 	if err != nil {
 		response.Fail(ctx, err)
 		return

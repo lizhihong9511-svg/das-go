@@ -158,3 +158,11 @@ func (repo *BalanceControlLogRepository) GetByID(ctx context.Context, id string)
 func (repo *BalanceControlLogRepository) UpdateById(ctx context.Context, log *api.BalanceControlLog) error {
 	return repo.db.WithContext(ctx).Save(log).Error
 }
+
+// DeleteByManageIds 根据管理ID集合删除控制记录
+func (repo *BalanceControlLogRepository) DeleteByManageIds(ctx context.Context, manageIds []string) error {
+	if len(manageIds) == 0 {
+		return nil
+	}
+	return repo.db.WithContext(ctx).Where("control_manage_id IN ?", manageIds).Delete(&api.BalanceControlLog{}).Error
+}

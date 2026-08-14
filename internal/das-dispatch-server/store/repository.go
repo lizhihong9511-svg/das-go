@@ -46,6 +46,9 @@ type BalanceControlLogRepository interface {
 
 	// UpdateById 根据ID更新控制记录
 	UpdateById(ctx context.Context, log *api.BalanceControlLog) error
+
+	// DeleteByManageIds 根据管理ID集合删除控制记录
+	DeleteByManageIds(ctx context.Context, manageIds []string) error
 }
 
 // BalanceInputRepository 控制设定输入表
@@ -62,6 +65,9 @@ type BalanceInputRepository interface {
 	BatchSave(ctx context.Context, inputs []*api.BalanceInput) error
 	// SaveOrUpdateBatch 批量保存或更新输入记录
 	SaveOrUpdateBatch(ctx context.Context, inputs []*api.BalanceInput) error
+
+	// DeleteByManageIds 根据管理ID集合删除输入记录
+	DeleteByManageIds(ctx context.Context, manageIds []string) error
 }
 
 // BalanceOutputRepository 控制设定输出表
@@ -76,6 +82,9 @@ type BalanceOutputRepository interface {
 	ListByControlManageId(ctx context.Context, controlManageId string) ([]*api.BalanceOutput, error)
 	// SaveOrUpdateBatch 批量保存或更新输出记录
 	SaveOrUpdateBatch(ctx context.Context, outputs []*api.BalanceOutput) error
+
+	// DeleteByManageIds 根据管理ID集合删除输出记录
+	DeleteByManageIds(ctx context.Context, manageIds []string) error
 }
 
 // BalanceManagerRepository 平衡管理 Repository 接口

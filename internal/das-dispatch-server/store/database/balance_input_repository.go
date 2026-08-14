@@ -76,3 +76,11 @@ func (r *BalanceInputRepository) SaveOrUpdateBatch(ctx context.Context, inputs [
 	// 使用 GORM 的 Save 方法批量保存（根据主键判断是插入还是更新）
 	return r.db.WithContext(ctx).Save(inputs).Error
 }
+
+// DeleteByManageIds 根据管理ID集合删除输入记录
+func (r *BalanceInputRepository) DeleteByManageIds(ctx context.Context, manageIds []string) error {
+	if len(manageIds) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).Where("control_manage_id IN ?", manageIds).Delete(&api.BalanceInput{}).Error
+}

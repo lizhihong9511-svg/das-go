@@ -169,7 +169,7 @@ func (t *SensitivityLineBalanceTask) LineBalance() error {
 // TaskCalcLine 馈线主动平衡处理（核心方法）
 func (t *SensitivityLineBalanceTask) TaskCalcLine(ctx context.Context, lineId string, needToSendControl bool) (*api.LineBalanceParamVo, error) {
 	// 清除模拟残留的状态，设置在上下文设置此次平衡的馈线id
-	t.clearMock()
+	t.ClearMock()
 	t.currentLine.Store("current", lineId)
 
 	// 1、查询当前馈线主动平衡的启用的配置信息
@@ -3201,7 +3201,7 @@ func (t *SensitivityLineBalanceTask) saveControlAndSendCmd(ctx context.Context, 
 // clearMock 清除模拟状态
 // 方法作用：清除本地缓存和线程本地变量中的模拟数据
 // 必要性：确保每次模拟测试前状态干净，避免数据污染
-func (t *SensitivityLineBalanceTask) clearMock() {
+func (t *SensitivityLineBalanceTask) ClearMock() {
 	// 清除本地缓存中记录的key
 	keys, ok := threadLocalMockKeys.Load("keys")
 	if !ok {
@@ -3290,7 +3290,7 @@ func (t *SensitivityLineBalanceTask) pushControl(ctx context.Context, balanceMan
 // 必要性：用于调试和验证电压合格率计算逻辑
 func (t *SensitivityLineBalanceTask) testU(lineId string) {
 	ctx := context.Background()
-	t.clearMock()
+	t.ClearMock()
 	t.SetCurrentLine(lineId)
 
 	balanceConfigs, err := t.balanceConfigService.SpecialHandleConfig(ctx, lineId)
@@ -3330,6 +3330,7 @@ type LineBalanceTask interface {
 	TaskCalcLine(ctx context.Context, lineId string, needCalc bool) (*api.LineBalanceParamVo, error)
 	LineBalance() error
 	MockBalance(ctx context.Context, mockLineBalanceVO *api.MockLineBalanceVO, balanceDto *api.BalanceDto, dataType enums.DataType, calcLinePFunc CalcLinePFunc) *api.BalanceManageVO
+	ClearMock()
 }
 
 // fromSwitchEquipmentVO 从SwitchEquipmentVO创建SwitchEquipmentStatusVO
