@@ -333,6 +333,7 @@ type IotLedgerService interface {
 	SyncPlansByFeederTable(c *gin.Context) (string, error)
 	UpdateFeederLineInstallationPlan(c *gin.Context, request iot_api.UpdateFeederLineInstallationPlanRequest) (string, error)
 	RenameSecondaryDeviceUnitInterval(c *gin.Context, r iot_api.RenameDTUUnitIntervalNameReqDto) (bool, error)
+	SaveEquipmentReport(c *gin.Context, req iot_api.CreateEquipmentReportRequest) (bool, error)
 }
 
 type MicrogridConfigService interface {

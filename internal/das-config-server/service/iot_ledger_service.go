@@ -5,6 +5,7 @@ import (
 	"crypto/cipher"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/iot_api"
@@ -12,6 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentreport"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeederlineinstallationplan"
@@ -67,6 +69,38 @@ const (
 	TELEACTION = "TELEACTION" //遥信
 	TELEMETRY  = "TELEMETRY"  //遥测
 )
+
+func (i iotLedgerService) SaveEquipmentReport(c *gin.Context, req iot_api.CreateEquipmentReportRequest) (bool, error) {
+	var equipmentEntity tbaseequipment.TBaseEquipment
+	i.srv.Store().GetGORMDB().WithContext(c).Model(&equipmentEntity).Where("mrid = ?", req.EquipmentMrid).Find(&equipmentEntity)
+	if equipmentEntity.Mrid == "" {
+		return false, errors.WithCode(code.ErrBusinessCode, "设备不存在!")
+	}
+	//获取时间搓毫秒
+	milli := time.Now().UnixMilli()
+	var insert tbaseequipmentreport.TBaseEquipmentReport
+	insert.ID = utils.GenerateSnowflakeID()
+	insert.EquipmentMrid = &req.EquipmentMrid
+	content := req.Content
+	//转json
+	jsonContent, err := json.Marshal(content)
+	if err != nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "json转换失败!")
+	}
+	//json转字符串
+	str := "终端调试模块"
+	jsonContentStr := string(jsonContent)
+	insert.CONTENT = &jsonContentStr
+	insert.CreatedAt = &milli
+	insert.CreatedBy = &str
+	insert.UpdatedAt = &milli
+	insert.UpdatedBy = &str
+	result := i.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipmentreport.TBaseEquipmentReport{}).Create(&insert)
+	if result.Error != nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "保存设备报告失败!")
+	}
+	return true, nil
+}
 
 func (i iotLedgerService) RenameSecondaryDeviceUnitInterval(c *gin.Context, r iot_api.RenameDTUUnitIntervalNameReqDto) (bool, error) {
 	// 记录存在，更新指定字段

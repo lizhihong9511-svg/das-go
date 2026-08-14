@@ -4,8 +4,6 @@
 
 package tbaseequipmentreport
 
-import "database/sql"
-
 const TableNameTBaseEquipmentReport = "t_base_equipment_report"
 
 const (
@@ -24,13 +22,13 @@ type TBaseEquipmentReport struct {
 	// Required: true
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id,string" valid:"id"`
 	// 设备id
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;comment:设备id" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid *string `gorm:"column:equipment_mrid;comment:设备id" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 报告内容
-	CONTENT   sql.NullString `gorm:"column:CONTENT;comment:报告内容" json:"CONTENT" valid:"CONTENT"`
-	CreatedAt sql.NullInt64  `gorm:"column:created_at" json:"createdAt" valid:"createdAt"`
-	CreatedBy sql.NullString `gorm:"column:created_by" json:"createdBy" valid:"createdBy"`
-	UpdatedAt sql.NullInt64  `gorm:"column:updated_at" json:"updatedAt" valid:"updatedAt"`
-	UpdatedBy sql.NullString `gorm:"column:updated_by" json:"updatedBy" valid:"updatedBy"`
+	CONTENT   *string `gorm:"column:CONTENT;comment:报告内容" json:"CONTENT" valid:"CONTENT"`
+	CreatedAt *int64 `gorm:"column:created_at" json:"createdAt" valid:"createdAt"`
+	CreatedBy *string `gorm:"column:created_by" json:"createdBy" valid:"createdBy"`
+	UpdatedAt *int64 `gorm:"column:updated_at" json:"updatedAt" valid:"updatedAt"`
+	UpdatedBy *string `gorm:"column:updated_by" json:"updatedBy" valid:"updatedBy"`
 }
 
 // TableName TBaseEquipmentReport's table name
