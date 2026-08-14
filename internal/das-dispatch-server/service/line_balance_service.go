@@ -399,7 +399,6 @@ func (s *lineBalanceService) executeSimulationFlow(ctx context.Context, vo *api.
 
 	ids := make([]string, 0)
 	calcReqDTO := s.buildCalcReqDTO(vo, context, ycMap, mapMrid, powerMap, &ids)
-
 	// 调用潮流计算服务
 	calcItemRespDTO := s.calculationService.CalcPowerFlow(ctx, calcReqDTO)
 	if calcItemRespDTO == nil {
@@ -770,6 +769,11 @@ func (s *lineBalanceService) executeAsyncSimulation(ctx context.Context, vo *api
 		balanceManageVO := s.executeBalanceCalculation(ctx, vo, balanceDto)
 		if balanceManageVO == nil {
 			return
+		}
+
+		// 使用 balanceManager 的 ID 作为 mockId（与 Java 对齐）
+		if balanceManageVO.BalanceManager != nil && balanceManageVO.BalanceManager.ID != "" {
+			mockId = balanceManageVO.BalanceManager.ID
 		}
 
 		// 发送MQTT消息

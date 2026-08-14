@@ -5,7 +5,7 @@ import "time"
 // SimulationLogPageResult 仿真日志分页结果
 type SimulationLogPageResult struct {
 	// Records 数据列表
-	Records []*SimulationLog `json:"records"`
+	Records []*SimulationLog `json:"rows"`
 	// Page 当前页码
 	Page int `json:"page"`
 	// Size 每页大小

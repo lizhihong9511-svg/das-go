@@ -103,7 +103,7 @@ func (s *SensitivityServiceImpl) TestGetNode(ctx context.Context, graphId, feede
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.MRID
+	switchId := switchDTO.ID
 
 	// 从topo服务获取树
 	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
@@ -142,7 +142,7 @@ func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, gr
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.MRID
+	switchId := switchDTO.ID
 
 	// 从topo服务获取树
 	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
