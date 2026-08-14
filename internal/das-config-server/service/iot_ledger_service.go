@@ -655,9 +655,9 @@ func (i iotLedgerService) ListTerminalEquipments(c *gin.Context, dto iot_api.Lis
 	}
 	if dto.IsBound != nil {
 		if 1 == *dto.IsBound {
-			query.Where("equipment.parent_mrid IS NOT NULL")
+			query.Where("equipment.parent_mrid IS NOT NULL and equipment.parent_mrid != ''")
 		} else {
-			query.Where("equipment.parent_mrid IS NULL")
+			query.Where("equipment.parent_mrid IS NULL or equipment.parent_mrid = ''")
 		}
 	}
 	if dto.SubregionMrid != "" {
