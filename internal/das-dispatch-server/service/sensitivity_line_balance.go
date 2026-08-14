@@ -3120,6 +3120,13 @@ func (t *SensitivityLineBalanceTask) saveControlAndSendCmd(ctx context.Context, 
 		return
 	}
 
+	for _, balanceControlLog := range balanceManageVO.BalanceControlLogs {
+		if balanceControlLog.SendTime == nil {
+			now := time.Now()
+			balanceControlLog.SendTime = &now
+		}
+	}
+
 	// 保存控制日志
 	err := t.balanceControlLogRepo.SaveOrUpdateBatch(ctx, balanceManageVO.BalanceControlLogs)
 	if err != nil {
