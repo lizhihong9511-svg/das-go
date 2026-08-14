@@ -422,6 +422,7 @@ func (r *historyAlarmRepository) PageByEquipmentMridsAndState(c *gin.Context, eq
 	var total int64
 	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
 		Where("equipment_mrid IN ?", equipmentMrids).
+		Or("second_equipment_mrid IN ?", equipmentMrids).
 		Where("state = ?", state)
 
 	// 获取总数
