@@ -1946,23 +1946,10 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	if equipmentNew.Name == "" {
 		equipmentNew.Name = equipmentOld.Name
 	}
-	addPointFlag := updateEquipmentDTO.AddPointFlag
-	//rtu改变以及点表模板改变才需要更新点表否则不能随便改变点表
-	if equipmentNew.RtuMrid != nil {
-		if equipmentOld.RtuMrid == nil {
-			addPointFlag = true
-		} else if *equipmentNew.RtuMrid != *equipmentOld.RtuMrid {
-			addPointFlag = true
-		} else if equipmentNew.EquipmentSmalltype != nil {
-			if equipmentOld.EquipmentSmalltype == nil {
-				addPointFlag = true
-			} else if *equipmentNew.EquipmentSmalltype != *equipmentOld.EquipmentSmalltype {
-				addPointFlag = true
-			}
-		} else if equipmentNew.Name != equipmentOld.Name { //修改名字也需要重新生成点位
-			addPointFlag = true
-		}
-	} else {
+	//只有是终端管理调用都重新生成点表
+	addPointFlag := true
+	if equipmentNew.RtuMrid == nil {
+		addPointFlag = false
 		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题无法重新生成采集点", equipmentNew.Mrid, equipmentNew.RtuMrid))
 	}
 	var equipmentTypes []tbaseequipmenttype.TBaseEquipmentType
@@ -2825,7 +2812,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equip
 				// 5. 赋值 modelXML
 				modelXML.DataType = "String"                          // 数据类型
 				modelXML.Name = "localPort"                           // 属性名
-				modelXML.Desc = "本地端口号"                               // 描述
+				modelXML.Desc = "本地端口号"                          // 描述
 				modelXML.Mrid = fmt.Sprintf("%d", firstRtu.LocalPort) // 端口号
 			}
 		}
@@ -2937,7 +2924,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherNew(c *gin.Context, addEquip
 				// 5. 赋值 modelXML
 				modelXML.DataType = "String"                          // 数据类型
 				modelXML.Name = "localPort"                           // 属性名
-				modelXML.Desc = "本地端口号"                               // 描述
+				modelXML.Desc = "本地端口号"                          // 描述
 				modelXML.Mrid = fmt.Sprintf("%d", firstRtu.LocalPort) // 端口号
 			}
 		}
