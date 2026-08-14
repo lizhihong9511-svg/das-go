@@ -4,8 +4,6 @@
 
 package tbaseequipmentreport
 
-import "database/sql"
-
 const TableNameTBaseEquipmentReport = "t_base_equipment_report"
 
 const (
