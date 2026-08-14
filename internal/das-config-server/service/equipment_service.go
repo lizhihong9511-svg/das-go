@@ -1948,20 +1948,25 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	}
 	//只有是终端管理调用都重新生成点表
 	addPointFlag := true
+	//如果rtu为空则不更新
 	if equipmentNew.RtuMrid == nil {
-		addPointFlag = false
-		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题无法重新生成采集点", equipmentNew.Mrid, equipmentNew.RtuMrid))
+		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题,现将已有的RTU:%v赋值进入设备", equipmentNew.Mrid, equipmentNew.RtuMrid, equipmentOld.RtuMrid))
+		equipmentNew.RtuMrid = equipmentOld.RtuMrid
 	}
 	var equipmentTypes []tbaseequipmenttype.TBaseEquipmentType
 	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipmenttype.TBaseEquipmentType{}).Find(&equipmentTypes)
 	equipmentOneMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
 	equipmentTwoMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
+	equipmentOneList := make([]int32, 0)
+	equipmentTwoList := make([]int32, 0)
 	if len(equipmentTypes) > 0 {
 		for _, equipmentType := range equipmentTypes {
 			if equipmentType.EquipmentClass == 1 {
 				equipmentOneMap[equipmentType.ID] = &equipmentType
+				equipmentOneList = append(equipmentOneList, equipmentType.ID)
 			} else if equipmentType.EquipmentClass == 2 {
 				equipmentTwoMap[equipmentType.ID] = &equipmentType
+				equipmentTwoList = append(equipmentTwoList, equipmentType.ID)
 			}
 		}
 	}
@@ -2069,7 +2074,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 		if equipmentNew.EquipmentType != nil && (*equipmentNew.EquipmentType == 20004 || *equipmentNew.EquipmentType == 20005 || mapDTUType[*equipmentNew.EquipmentSmalltype] != nil) {
 			//查询所有绑定了改设备的一次设备
 			var equipmentOnes []*tbaseequipment.TBaseEquipment
-			s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid = ?", equipmentNew.Mrid).Where("equipment_class = ?", 1).Find(&equipmentOnes)
+			s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid = ?", equipmentNew.Mrid).Where("equipment_class in (?)", equipmentOneList).Find(&equipmentOnes)
 			if equipmentOnes != nil && len(equipmentOnes) > 0 {
 				//更新所有一次设备的采集点点表
 				go func() {
@@ -2161,6 +2166,7 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 			if equipmentEntity.EquipmentSmalltype != beforeEquipment.EquipmentSmalltype {
 				log.Info("设备小类改变，需要更新设备小类")
 				addPointFlag = true
+				removeFlag = true
 			}
 		}
 	}
@@ -2176,12 +2182,16 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipmenttype.TBaseEquipmentType{}).Find(&equipmentTypes)
 	equipmentOneMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
 	equipmentTwoMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
+	equipmentOneList := make([]int32, 0)
+	equipmentTwoList := make([]int32, 0)
 	if len(equipmentTypes) > 0 {
 		for _, equipmentType := range equipmentTypes {
 			if equipmentType.EquipmentClass == 1 {
 				equipmentOneMap[equipmentType.ID] = &equipmentType
+				equipmentOneList = append(equipmentOneList, equipmentType.ID)
 			} else if equipmentType.EquipmentClass == 2 {
 				equipmentTwoMap[equipmentType.ID] = &equipmentType
+				equipmentTwoList = append(equipmentTwoList, equipmentType.ID)
 			}
 		}
 	}
@@ -2221,7 +2231,7 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 		if equipmentEntity.EquipmentType != nil && (*equipmentEntity.EquipmentType == 20004 || *equipmentEntity.EquipmentType == 20005 || mapDTUType[*equipmentEntity.EquipmentSmalltype] != nil) {
 			//查询所有绑定了改设备的一次设备
 			var equipmentOnes []*tbaseequipment.TBaseEquipment
-			s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid = ?", equipmentEntity.Mrid).Where("equipment_type in (?)", []int32{10002, 10007}).Find(&equipmentOnes)
+			s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid = ?", equipmentEntity.Mrid).Where("equipment_type in (?)", equipmentOneList).Find(&equipmentOnes)
 			if equipmentOnes != nil && len(equipmentOnes) > 0 {
 				//更新所有一次设备的采集点点表
 				go func() {
@@ -2812,7 +2822,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equip
 				// 5. 赋值 modelXML
 				modelXML.DataType = "String"                          // 数据类型
 				modelXML.Name = "localPort"                           // 属性名
-				modelXML.Desc = "本地端口号"                          // 描述
+				modelXML.Desc = "本地端口号"                               // 描述
 				modelXML.Mrid = fmt.Sprintf("%d", firstRtu.LocalPort) // 端口号
 			}
 		}
@@ -2924,7 +2934,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherNew(c *gin.Context, addEquip
 				// 5. 赋值 modelXML
 				modelXML.DataType = "String"                          // 数据类型
 				modelXML.Name = "localPort"                           // 属性名
-				modelXML.Desc = "本地端口号"                          // 描述
+				modelXML.Desc = "本地端口号"                               // 描述
 				modelXML.Mrid = fmt.Sprintf("%d", firstRtu.LocalPort) // 端口号
 			}
 		}

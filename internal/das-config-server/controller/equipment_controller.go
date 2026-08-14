@@ -337,6 +337,8 @@ func (ctrl *EquipmentController) UpdateEquipmentRPC(context *gin.Context) {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
+	// 打印入参
+	log.Infof("/config/base/equipment/updateEquipmentRPC, 入参: %+v", UpdateEquipmentDTO)
 	res, err := ctrl.equipmentService.UpdateEquipmentRPC(context, &UpdateEquipmentDTO)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
