@@ -2813,7 +2813,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equip
 				// 5. 赋值 modelXML
 				modelXML.DataType = "String"                          // 数据类型
 				modelXML.Name = "localPort"                           // 属性名
-				modelXML.Desc = "本地端口号"                          // 描述
+				modelXML.Desc = "本地端口号"                               // 描述
 				modelXML.Mrid = fmt.Sprintf("%d", firstRtu.LocalPort) // 端口号
 			}
 		}
@@ -2925,7 +2925,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherNew(c *gin.Context, addEquip
 				// 5. 赋值 modelXML
 				modelXML.DataType = "String"                          // 数据类型
 				modelXML.Name = "localPort"                           // 属性名
-				modelXML.Desc = "本地端口号"                          // 描述
+				modelXML.Desc = "本地端口号"                               // 描述
 				modelXML.Mrid = fmt.Sprintf("%d", firstRtu.LocalPort) // 端口号
 			}
 		}
