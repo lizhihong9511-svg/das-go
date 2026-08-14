@@ -33,6 +33,8 @@ func InstallIotLedgerRouter(router *gin.Engine) {
 	g.GET("/listPageEquipments", iotLedgerCtrl.ListPageEquipments)
 	g.GET("/getEquipmentProperties", iotLedgerCtrl.GetEquipmentProperties)
 	g.POST("/renameSecondaryDeviceUnitInterval", iotLedgerCtrl.RenameSecondaryDeviceUnitInterval)
+	g2 := router.Group("/config/base/equipmentReport")
+	g2.POST("/save", iotLedgerCtrl.SaveEquipmentReport)
 }
 
 type IotLedgerController struct {
@@ -413,6 +415,20 @@ func (c IotLedgerController) RenameSecondaryDeviceUnitInterval(context *gin.Cont
 		return
 	}
 	result, err := c.iotLedgerService.RenameSecondaryDeviceUnitInterval(context, r)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+func (c IotLedgerController) SaveEquipmentReport(context *gin.Context) {
+	var req iot_api.CreateEquipmentReportRequest
+	if err := context.ShouldBindBodyWithJSON(&req); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.iotLedgerService.SaveEquipmentReport(context, req)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

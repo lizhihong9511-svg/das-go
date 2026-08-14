@@ -265,3 +265,8 @@ type FeederInstallPlanVO struct {
 	DtuCnt         int64  `json:"dtuCnt" form:"dtuCnt"`
 	Qy1683Cnt      int64  `json:"qy1683Cnt" form:"qy1683Cnt"`
 }
+
+type CreateEquipmentReportRequest struct {
+	EquipmentMrid string      `json:"equipmentMrid" form:"equipmentMrid"` //设备mrid
+	Content       interface{} `json:"content" form:"content"`             //内容
+}
