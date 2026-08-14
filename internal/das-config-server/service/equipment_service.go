@@ -1948,6 +1948,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	}
 	//只有是终端管理调用都重新生成点表
 	addPointFlag := true
+	//如果rtu为空则不更新
 	if equipmentNew.RtuMrid == nil {
 		addPointFlag = false
 		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题无法重新生成采集点", equipmentNew.Mrid, equipmentNew.RtuMrid))
