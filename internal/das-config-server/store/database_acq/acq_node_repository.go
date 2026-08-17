@@ -91,7 +91,7 @@ func (r acqNodeRepository) Delete(context *gin.Context, id string) (bool, error)
 		log.Info("存在关联通道数据")
 		return false, nil
 	}
-	res = r.db.WithContext(context).Where("id = ?", id).Delete(&tacqnode.TacqNode{}).Error
+	res = r.db.WithContext(context).Where("mrid = ?", id).Delete(&tacqnode.TacqNode{}).Error
 	if res != nil {
 		return false, res
 	}
@@ -105,7 +105,7 @@ func (r acqNodeRepository) BatchDelete(context *gin.Context, list []string) (boo
 		log.Info("存在关联通道数据")
 		return false, nil
 	}
-	res = r.db.WithContext(context).Where("id in (?)", list).Delete(&tacqnode.TacqNode{}).Error
+	res = r.db.WithContext(context).Where("mrid in ?", list).Delete(&tacqnode.TacqNode{}).Error
 	if res != nil {
 		return false, res
 	}
