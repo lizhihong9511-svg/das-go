@@ -262,7 +262,7 @@ func (s statisticAlarmService) PageRecord(c *gin.Context, page, rows int64, equi
 		}
 
 		// 设置设备名称和类型名称
-		if equipmentVo, exists := equipmentMap[alarm.EquipmentMrid]; exists {
+		if equipmentVo, exists := equipmentMap[alarm.SecondEquipmentMrid]; exists {
 			if equipmentVo.Name != "" {
 				alarmDto.EquipmentName = &equipmentVo.Name
 			}

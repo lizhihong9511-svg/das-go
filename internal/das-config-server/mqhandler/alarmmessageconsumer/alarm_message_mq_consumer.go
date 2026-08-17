@@ -41,7 +41,8 @@ const (
 	// PoolName 线程池名称
 	PoolName = "alarm-message-pool"
 	// PoolMaxThreads 线程池最大线程数
-	PoolMaxThreads = 20
+	PoolMaxThreads    = 20
+	tBaseSubRegionKey = "t_base_subregion:"
 )
 
 // AlarmMessageMQConsumer 告警消息MQ消费者
@@ -348,6 +349,20 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 		}
 	}
 
+	// 读取缓存配置，判断是否推送前端
+	redisMgr := datasource.GetRedisManager()
+
+	if redisMgr != nil {
+		redisClient, err := redisMgr.GetClient("DB0")
+		if err == nil {
+			baseRegionKey := tBaseSubRegionKey + alarmData.SubregionMrid
+			baseRegionMap := utils.HMGetAll(ctx, redisClient.Client, baseRegionKey)
+			if val, ok := baseRegionMap["region_mrid"]; ok {
+				alarmData.RegionMrid = fmt.Sprintf("%v", val)
+			}
+		}
+	}
+
 	// 是否存到历史库
 	if alarmData.AlarmSaveFlag == 1 {
 		// 发送保存历史告警消息
@@ -358,8 +373,6 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 		}
 	}
 
-	// 读取缓存配置，判断是否推送前端
-	redisMgr := datasource.GetRedisManager()
 	if redisMgr != nil {
 		redisClient, err := redisMgr.GetClient("DB0")
 		if err == nil {
