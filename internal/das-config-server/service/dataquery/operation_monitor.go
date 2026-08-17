@@ -1062,6 +1062,7 @@ func (s *operationMonitorService) GetOffPowerUserByMrid(ctx context.Context, mri
 									// 注意：如果DateUtil.getDateByStamp方法不存在，请实现或使用其他日期转换方法
 									timestampInt := utils.DateFormatTimestamp(timeStamp)
 									offPowerUser.Time = timestampInt
+
 									// 计算停电时长 (小时)
 									duration := float64(currentTime-timeStamp) / (1000 * 3600)
 									offPowerUser.OffPowerDuration = duration

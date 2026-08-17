@@ -15,6 +15,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"strconv"
 	"strings"
 )
 
@@ -134,7 +135,14 @@ func (s acqYcService) BatchAdd(context *gin.Context, point acq.BatchAcqPoint) (b
 	// 5. 拆分 新增 / 更新
 	var toInsert []*tacqyc.TacqYc
 	var toUpdate []*tacqyc.TacqYc
-
+	// 提取所有传入的PointNo并标记为占用
+	for _, ap := range point.AcqPointList {
+		if ap.PointNo > 0 {
+			if ap.PointNo >= nextPointNo {
+				nextPointNo = ap.PointNo + 1
+			}
+		}
+	}
 	for _, ap := range point.AcqPointList {
 		if ap.Mrid == "" {
 			continue
@@ -408,7 +416,9 @@ func (s acqYcService) PageDt(context *gin.Context, dto acq.AcqPointPageQueryDTO)
 				// 质量码
 				vo.DtQuality = value["quality"]
 				// 时间戳
-				vo.UpdateTime = value["time_stamp"]
+				timeStamp := value["time_stamp"]
+				timeStampInt, _ := strconv.ParseInt(timeStamp, 10, 64)
+				vo.UpdateTime = timeStampInt
 			}
 		}
 	}
@@ -506,7 +516,10 @@ func (s acqYcService) ListDtByRtuIds(context *gin.Context, list []string, keywor
 				// 质量码
 				vo.DtQuality = value["quality"]
 				// 时间戳
-				vo.UpdateTime = value["time_stamp"]
+				// 时间戳
+				timeStamp := value["time_stamp"]
+				timeStampInt, _ := strconv.ParseInt(timeStamp, 10, 64)
+				vo.UpdateTime = timeStampInt
 			}
 		}
 	}

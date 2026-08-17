@@ -19,9 +19,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/natsmqhandler"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
-	"git.utapp.cn/das-go/internal/das-config-server/store/constant_cache"
 	"git.utapp.cn/das-go/internal/das-config-server/store/database"
 	"git.utapp.cn/das-go/internal/das-config-server/store/database_acq"
+	historystore "git.utapp.cn/das-go/internal/das-config-server/store/history"
 	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
@@ -71,15 +71,29 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
+		if opts.HistoryStorage == nil {
+			opts.HistoryStorage = &options.HistoryStorageConfig{}
+			opts.HistoryStorage.FillDefaults()
+		}
+		if opts.ScheduledTasks != nil && opts.ScheduledTasks.StorageTask.DatasourceName != "" &&
+			opts.ScheduledTasks.StorageTask.DatasourceName != opts.HistoryStorage.DatasourceName {
+			return fmt.Errorf("storage-task.datasource-name=%s 与 history-storage.datasource-name=%s 不一致",
+				opts.ScheduledTasks.StorageTask.DatasourceName, opts.HistoryStorage.DatasourceName)
+		}
+		historyStore, err := historystore.NewFromConfig(opts.HistoryStorage)
+		if err != nil {
+			return fmt.Errorf("初始化历史存储失败: %w", err)
+		}
+		historystore.SetDefault(historyStore)
+		defer historystore.CloseDefault(context.Background())
 		// 初始化redis数据源
 		if err := datasource.GetRedisManager().InitFromViper(); err != nil {
 			return err
 		}
 
-		constant_cache.InitHistoryTableCache()
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
-		err := sky.New(&sky.Options{
+		err = sky.New(&sky.Options{
 			EnableType: opts.SkywalkingOptions.EnableType,
 			Addr:       opts.SkywalkingOptions.Addr,
 			ServerName: basename,

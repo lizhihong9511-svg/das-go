@@ -2,13 +2,16 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"go.uber.org/zap"
 	"log"
 	"math"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
@@ -16,6 +19,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
@@ -40,13 +44,18 @@ type SensitivityLineBalanceTask struct {
 	tenantId                          string
 	tokenId                           string
 	voltageProp                       string // 从配置文件读取，默认"Ua/Uab1"
-	toCloseStorageTag                 bool   // 是否关闭储能标志
-	queryToCloseStorageManagerMinutes int    // 查询关闭储能管理器的时间范围（分钟）
-	toCloseStorageAfterMinutes        int64  // 关闭储能的延迟时间（分钟）
+	electricityProp                   string // 从配置文件读取，默认"Ia1"
+	calcOverLoadedMinutes             int    // 从配置文件读取，默认120分钟
+	autoSendYkFlag                    bool   // 从配置文件读取，默认false
+	balanceNodeNum                    int    // 从配置文件读取，需要几个台区进行馈线平衡，默认3个
+	toCloseStorageTag                 bool   // 从配置文件读取，是否关闭储能标志 true
+	queryToCloseStorageManagerMinutes int    // 从配置文件读取，查询关闭储能管理器的时间范围（分钟） 45
+	toCloseStorageAfterMinutes        int64  // 从配置文件读取，关闭储能的延迟时间（分钟）15
 
 	// 线程本地变量
 	currentLine           sync.Map
 	hasClosedStorageMgrId sync.Map // 缓存已关闭储能的管理器ID，key: lineId, value: managerId
+	localCache            sync.Map // 本地缓存，用于模拟调试
 }
 
 // LineBalanceHelper 线路平衡辅助接口
@@ -54,6 +63,10 @@ type LineBalanceHelper interface {
 	StorageCharge()
 	StorageDischarge()
 	Clear()
+	PutLogCount(managerId string, logCount int)
+	ClearLogCount(managerId string)
+	GetNeedToHandleCount(managerId string) *atomic.Int32
+	CompleteManager(controlManageId string)
 }
 
 // DefaultCalculateVoltagePassRateParam 返回默认的电压合格率计算参数
@@ -81,6 +94,14 @@ func NewSensitivityLineBalanceTask(
 	topoService httpclient.TopoAnalysisService,
 	redisClient *redis.Redis,
 	baseFeederService httpclient.BaseFeederService,
+	voltageProp string,
+	electricityProp string,
+	calcOverLoadedMinutes int,
+	autoSendYk bool,
+	balanceNodeNum int,
+	toCloseStorageTag bool,
+	queryToCloseStorageManagerMinutes int,
+	toCloseStorageAfterMinutes int,
 ) *SensitivityLineBalanceTask {
 	return &SensitivityLineBalanceTask{
 		balanceInputRepo:                  balanceInputRepo,
@@ -98,10 +119,14 @@ func NewSensitivityLineBalanceTask(
 		redisClient:                       redisClient,
 		tenantId:                          "yfk",
 		tokenId:                           "",
-		voltageProp:                       "Ua/Uab1", // 默认值，可从配置文件读取
-		toCloseStorageTag:                 true,      // 默认开启储能关闭功能
-		queryToCloseStorageManagerMinutes: 30,        // 默认查询30分钟内的管理器
-		toCloseStorageAfterMinutes:        10,        // 默认10分钟后关闭储能
+		voltageProp:                       voltageProp,
+		electricityProp:                   electricityProp,
+		calcOverLoadedMinutes:             calcOverLoadedMinutes,
+		autoSendYkFlag:                    autoSendYk,
+		balanceNodeNum:                    balanceNodeNum,
+		toCloseStorageTag:                 toCloseStorageTag,
+		queryToCloseStorageManagerMinutes: queryToCloseStorageManagerMinutes,
+		toCloseStorageAfterMinutes:        int64(toCloseStorageAfterMinutes),
 	}
 }
 
@@ -144,7 +169,7 @@ func (t *SensitivityLineBalanceTask) LineBalance() error {
 // TaskCalcLine 馈线主动平衡处理（核心方法）
 func (t *SensitivityLineBalanceTask) TaskCalcLine(ctx context.Context, lineId string, needToSendControl bool) (*api.LineBalanceParamVo, error) {
 	// 清除模拟残留的状态，设置在上下文设置此次平衡的馈线id
-	t.clearMock()
+	t.ClearMock()
 	t.currentLine.Store("current", lineId)
 
 	// 1、查询当前馈线主动平衡的启用的配置信息
@@ -234,11 +259,11 @@ func (t *SensitivityLineBalanceTask) TaskCalcLine(ctx context.Context, lineId st
 		}
 
 		if needToSendControl {
-			// TODO: 处理output，并且更新下发的功率,并且发指令
-			// t.saveControlAndSendCmd(ctx, balanceManageVO)
+			// 处理output，并且更新下发的功率,并且发指令
+			t.saveControlAndSendCmd(ctx, balanceManageVO)
 
-			// TODO: 推送处理
-			// t.pushControl(ctx, balanceManageVO, lineId)
+			// 推送处理
+			t.pushControl(ctx, balanceManageVO, lineId)
 		}
 
 		res.ManageId = balanceManager.ID
@@ -337,11 +362,6 @@ func (t *SensitivityLineBalanceTask) genInput(response *api.CalculateResponse, b
 	input.RealValue = float32(response.Value)
 
 	return input
-}
-
-// clearMock 清除模拟状态
-func (t *SensitivityLineBalanceTask) clearMock() {
-	t.currentLine.Delete("current")
 }
 
 // CalcLinePFunc 计算线路 P 的函数类型
@@ -528,9 +548,9 @@ func (t *SensitivityLineBalanceTask) closeStorageWhenInBalance(ctx context.Conte
 
 	// 按controlId去重
 	controlIdToLogMap := make(map[string]*api.BalanceControlLog)
-	for _, log := range balanceControlLogs {
-		if _, exists := controlIdToLogMap[log.ControlID]; !exists {
-			controlIdToLogMap[log.ControlID] = log
+	for _, logInfo := range balanceControlLogs {
+		if _, exists := controlIdToLogMap[logInfo.ControlID]; !exists {
+			controlIdToLogMap[logInfo.ControlID] = logInfo
 		}
 	}
 
@@ -552,10 +572,10 @@ func (t *SensitivityLineBalanceTask) closeStorageWhenInBalance(ctx context.Conte
 			t.setHasClosedStorageManagerIdToCache(lineId, lastNotBalanceManager.ID)
 
 			// 关闭储能 - 设置功率为0
-			err := t.iYfkAdapterService.SendSetParamCmd(ctx, controlLog.ControlID,
+			err := t.iYfkAdapterService.SendSetParamCmd(ctx, controlLog.ControlID, "@@DISPATCH@@",
 				t.tokenId, "TotW_Set_StorageD",
 				"0",
-				1, utils.GenerateUUID(), "@@DISPATCH@@")
+				1, utils.GenerateUUID())
 			if err != nil {
 				log.Printf("发送关闭储能命令失败: %v", err)
 			}
@@ -1004,7 +1024,10 @@ func (t *SensitivityLineBalanceTask) calcLineNotOverLoaded(ctx context.Context, 
 
 	// 4. 查询历史数据（过去2小时）
 	minuteIntervalUnit := 5
-	calcOverLoadedMinutes := 120 // 2小时
+	calcOverLoadedMinutes := t.calcOverLoadedMinutes
+	if calcOverLoadedMinutes == 0 {
+		calcOverLoadedMinutes = 120
+	}
 	currentIntervalNow := t.getIntervalDataTime(now, minuteIntervalUnit)
 	twoHoursBefore := currentIntervalNow.Add(-time.Duration(calcOverLoadedMinutes) * time.Minute)
 
@@ -1013,7 +1036,10 @@ func (t *SensitivityLineBalanceTask) calcLineNotOverLoaded(ctx context.Context, 
 		switchIdsUse80List = append(switchIdsUse80List, id)
 	}
 
-	electricityPropertyName := "Ia1" // 电流属性名
+	electricityPropertyName := t.electricityProp
+	if electricityPropertyName == "" {
+		electricityPropertyName = "Ia1"
+	}
 	mrid2IHistoryYc, _ := t.iYfkAdapterService.ListHistoryYc(ctx, switchIdsUse80List, electricityPropertyName,
 		twoHoursBefore.Format("2006-01-02 15:04:05"), now.Format("2006-01-02 15:04:05"))
 
@@ -1425,7 +1451,11 @@ func (t *SensitivityLineBalanceTask) queryCurrentU(mrid string) float32 {
 
 // queryCurrentI 获取当前的电流
 func (t *SensitivityLineBalanceTask) queryCurrentI(mrid string) float32 {
-	return t.queryCurrentValue(mrid, "Ia1")
+	prop := t.electricityProp
+	if prop == "" {
+		prop = "Ia1"
+	}
+	return t.queryCurrentValue(mrid, prop)
 }
 
 // queryCurrentP 获取当前的有功功率
@@ -1438,7 +1468,7 @@ func (t *SensitivityLineBalanceTask) queryCurrentValue(mrid, prop string) float3
 	key := "t_dt_yc:" + mrid + ":" + prop
 
 	// 1. 检查模拟缓存
-	if isMock, ok := threadLocalMockTag.Load("mock"); ok && isMock.(bool) {
+	if t.isMockMode() {
 		if val, exists := localCache.Load(key); exists && val != nil {
 			if f, err := strconv.ParseFloat(fmt.Sprintf("%v", val), 64); err == nil {
 				return float32(f)
@@ -1629,8 +1659,7 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityVoltage(ctx contex
 	}
 
 	// 查找平衡节点
-	balanceNodeList := make([]*api.SensitivityBalanceNode, 0)
-	t.findBalanceNodes(balanceNodeList, lineId, courtsId2RadioAreaAndTransformerVO, balanceDispatchType, api.RangeVOFromStorage, enums.STORAGE)
+	balanceNodeList := t.findBalanceNodes(lineId, courtsId2RadioAreaAndTransformerVO, balanceDispatchType, api.RangeVOFromStorage, enums.STORAGE)
 
 	// 处理灵敏度系数
 	sensitivityBalanceNodes := t.handleSensitivityFunOfDianya(balanceNodeList, generatrixId2No, noOfSwitch, balanceDispatchType, sensitivityArray, chosenSwitch.FirstMrid)
@@ -1653,11 +1682,19 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityVoltage(ctx contex
 	// 根据调节方向进行功率分配
 	toEffect := math.Abs(deltaV)
 
+	var valueFun func(*api.RangeVO) float64
 	if balanceDispatchType == enums.BalanceDispatchToUp {
-		t.commonToBalanceWithSensitivity(toEffect, sensitivityBalanceNodes, balanceManageVO, true)
+		valueFun = func(rv *api.RangeVO) float64 { return rv.UpValue }
 	} else {
-		t.commonToBalanceWithSensitivity(toEffect, sensitivityBalanceNodes, balanceManageVO, false)
+		valueFun = func(rv *api.RangeVO) float64 { return rv.DownValue }
 	}
+
+	allot := enums.AllotAdjustMean
+	if response.BalanceConfig != nil {
+		allot = response.BalanceConfig.Allot
+	}
+
+	t.commonToBalanceWithSensitivity(toEffect, sensitivityBalanceNodes, balanceManageVO, allot, valueFun)
 
 	// 计算总分配功率
 	allocatedP := float64(0)
@@ -1698,10 +1735,14 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityOverload(ctx conte
 		return
 	}
 
-	// 获取灵敏度对象
-	sensitivityOut := t.getSensitivityByGraphId(monitorGraph, lineId)
+	// 获取灵敏度对象（电流灵敏度 - 重过载场景）
+	sensitivityOut, err := t.sensitivityService.GetSensitivityOfCurrent(ctx, monitorGraph, lineId)
+	if err != nil {
+		log.Printf("获取电流灵敏度对象失败：%s, %v\n", lineId, err)
+		return
+	}
 	if sensitivityOut == nil {
-		log.Printf("获取灵敏度对象SensitivityOut为空：%s\n", lineId)
+		log.Printf("获取电流灵敏度对象SensitivityOut为空：%s\n", lineId)
 		return
 	}
 
@@ -1744,8 +1785,7 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityOverload(ctx conte
 	}
 
 	// 查找平衡节点
-	balanceNodeList := make([]*api.SensitivityBalanceNode, 0)
-	t.findBalanceNodes(balanceNodeList, lineId, courtsId2RadioAreaAndTransformerVO, balanceDispatchType, api.RangeVOFromStorage, enums.STORAGE)
+	balanceNodeList := t.findBalanceNodes(lineId, courtsId2RadioAreaAndTransformerVO, balanceDispatchType, api.RangeVOFromStorage, enums.STORAGE)
 
 	// 处理灵敏度系数（重过载场景）
 	sensitivityBalanceNodes := t.handleSensitivityFunOfOverload(balanceNodeList, generatrixId2No, noOfSwitch, balanceDispatchType, sensitivityArray, chosenSwitch.FirstMrid)
@@ -1768,11 +1808,19 @@ func (t *SensitivityLineBalanceTask) allocateP0WithSensitivityOverload(ctx conte
 	// 根据调节方向进行功率分配
 	toEffect := p
 
+	var valueFun func(*api.RangeVO) float64
 	if balanceDispatchType == enums.BalanceDispatchToUp {
-		t.commonToBalanceWithSensitivity(toEffect, sensitivityBalanceNodes, balanceManageVO, true)
+		valueFun = func(rv *api.RangeVO) float64 { return rv.UpValue }
 	} else {
-		t.commonToBalanceWithSensitivity(toEffect, sensitivityBalanceNodes, balanceManageVO, false)
+		valueFun = func(rv *api.RangeVO) float64 { return rv.DownValue }
 	}
+
+	allot := enums.AllotAdjustMean
+	if response.BalanceConfig != nil {
+		allot = response.BalanceConfig.Allot
+	}
+
+	t.commonToBalanceWithSensitivity(toEffect, sensitivityBalanceNodes, balanceManageVO, allot, valueFun)
 
 	// 计算总分配功率
 	allocatedP := float64(0)
@@ -1803,7 +1851,7 @@ func (t *SensitivityLineBalanceTask) handleSensitivityFunOfOverload(balanceNodeL
 			log.Printf("平衡节点关联的开关:[%s]对应的灵敏度编号为空，退出生成平衡节点", node.RelatedSwitchId)
 			continue
 		}
-		if no < 0 || no >= len(sensitivityArray) || noOfSwitch < 0 || noOfSwitch >= len(sensitivityArray[no]) {
+		if no >= len(sensitivityArray) || noOfSwitch >= len(sensitivityArray[no]) {
 			continue
 		}
 		k := sensitivityArray[no][noOfSwitch]
@@ -1976,8 +2024,9 @@ func (t *SensitivityLineBalanceTask) getRadioAreaAndTransformer(lineId string, e
 // findBalanceNodes 查找平衡节点
 // 方法作用：根据台区信息查找可用于功率调节的节点
 // 必要性：确定具体的调节设备
-func (t *SensitivityLineBalanceTask) findBalanceNodes(balanceNodeList []*api.SensitivityBalanceNode, lineId string, courtsId2RadioArea map[string]api.RadioAreaAndTransformerVO, balanceDispatchType enums.BalanceDispatchType, rangeFun func(*api.RangeDataVO) *api.RangeVO, equipmentType enums.EquipmentTypeEnum) {
+func (t *SensitivityLineBalanceTask) findBalanceNodes(lineId string, courtsId2RadioArea map[string]api.RadioAreaAndTransformerVO, balanceDispatchType enums.BalanceDispatchType, rangeFun func(*api.RangeDataVO) *api.RangeVO, equipmentType enums.EquipmentTypeEnum) []*api.SensitivityBalanceNode {
 	ctx := context.Background()
+	balanceNodeList := make([]*api.SensitivityBalanceNode, 0)
 
 	for courtsId, radioArea := range courtsId2RadioArea {
 		// 获取调节范围数据
@@ -2022,6 +2071,7 @@ func (t *SensitivityLineBalanceTask) findBalanceNodes(balanceNodeList []*api.Sen
 
 		balanceNodeList = append(balanceNodeList, balanceNode)
 	}
+	return balanceNodeList
 }
 
 // queryRelatedSwitchIdByCourtId 根据台区查询关联的开关ID
@@ -2039,8 +2089,9 @@ func (t *SensitivityLineBalanceTask) queryRelatedSwitchIdByCourtId(radioArea api
 			continue
 		}
 		for _, switchDTO := range switchDTOList {
-			if switchDTO != nil && switchDTO.MRID != "" {
-				return switchDTO.MRID
+			//&& switchDTO.Type == "Breaker"
+			if switchDTO != nil && switchDTO.ID != "" {
+				return switchDTO.ID
 			}
 		}
 	}
@@ -2052,78 +2103,184 @@ func (t *SensitivityLineBalanceTask) queryRelatedSwitchIdByCourtId(radioArea api
 // 方法作用：根据灵敏度矩阵计算各节点的灵敏度系数并排序
 // 必要性：确定功率调节的优先级
 func (t *SensitivityLineBalanceTask) handleSensitivityFunOfDianya(balanceNodeList []*api.SensitivityBalanceNode, generatrixId2No map[string]int, noOfSwitch int, balanceDispatchType enums.BalanceDispatchType, sensitivityArray [][]float64, switchMrid string) []*api.SensitivityBalanceNode {
-	if len(balanceNodeList) == 0 || len(sensitivityArray) == 0 {
-		return balanceNodeList
+	newNodes := make([]*api.SensitivityBalanceNode, 0)
+
+	if noOfSwitch < 0 || noOfSwitch >= len(sensitivityArray) {
+		log.Printf("开关对应的灵敏度编号为空或越界，退出生成平衡节点")
+		return newNodes
 	}
 
-	// 为每个节点计算灵敏度系数
 	for _, node := range balanceNodeList {
-		// 获取节点对应的编号
-		nodeNo := generatrixId2No[node.CourtsId]
-		if nodeNo == 0 || nodeNo > len(sensitivityArray) {
+		// 使用关联开关ID查询灵敏度编号（与Java一致）
+		no := generatrixId2No[node.RelatedSwitchId]
+		if no == 0 {
+			log.Printf("平衡节点关联的开关:[%s]对应的灵敏度编号为空，退出生成平衡节点", node.RelatedSwitchId)
+			continue
+		}
+		if no >= len(sensitivityArray) || noOfSwitch >= len(sensitivityArray[no]) {
 			continue
 		}
 
-		// 获取灵敏度系数
-		if noOfSwitch > 0 && noOfSwitch <= len(sensitivityArray[nodeNo-1]) {
-			sensitivity := sensitivityArray[nodeNo-1][noOfSwitch-1]
-			node.Sensitivity = sensitivity
+		// 获取原始灵敏度系数
+		k0 := sensitivityArray[no][noOfSwitch]
+		if k0 == 0 {
+			continue
 		}
+
+		// 系数k：台区 -> 开关（除以1000，与Java一致）
+		k := sensitivityArray[no][noOfSwitch] / 1000.0
+		node.K = math.Abs(k)
+
+		// 根据调度类型计算最大影响值
+		if balanceDispatchType == enums.BalanceDispatchToUp {
+			rangeVO := node.RangeVO
+			if rangeVO != nil {
+				node.GenMaxEffect = math.Abs(rangeVO.UpValue * k)
+			}
+		} else {
+			rangeVO := node.RangeVO
+			if rangeVO != nil {
+				node.GenMaxEffect = math.Abs(math.Abs(rangeVO.DownValue) * k)
+			}
+		}
+		newNodes = append(newNodes, node)
 	}
 
-	// 根据灵敏度排序（灵敏度高的优先）
-	sort.Slice(balanceNodeList, func(i, j int) bool {
-		return math.Abs(balanceNodeList[i].Sensitivity) > math.Abs(balanceNodeList[j].Sensitivity)
+	// 按GenMaxEffect降序排序（与Java一致）
+	sort.Slice(newNodes, func(i, j int) bool {
+		return newNodes[i].GenMaxEffect > newNodes[j].GenMaxEffect
 	})
 
-	return balanceNodeList
+	return newNodes
 }
 
 // commonToBalanceWithSensitivity 通用灵敏度功率分配
-// 方法作用：根据灵敏度系数分配功率到各节点
-// 必要性：实现功率的优化分配
-func (t *SensitivityLineBalanceTask) commonToBalanceWithSensitivity(toEffect float64, sensitivityBalanceNodes []*api.SensitivityBalanceNode, balanceManageVO *api.BalanceManageVO, isUp bool) {
+// 方法作用：根据灵敏度系数和配置策略分配功率到各节点
+// 必要性：实现功率的优化分配（均分或轮控策略）
+func (t *SensitivityLineBalanceTask) commonToBalanceWithSensitivity(toEffect float64, sensitivityBalanceNodes []*api.SensitivityBalanceNode, balanceManageVO *api.BalanceManageVO, allot enums.AllotTypeEnum, valueFun func(*api.RangeVO) float64) {
 	if len(sensitivityBalanceNodes) == 0 || toEffect <= 0 {
 		return
 	}
 
-	remainingEffect := toEffect
-	nodeCount := len(sensitivityBalanceNodes)
+	firstBalanceNode := sensitivityBalanceNodes[0]
+	firstBalanceEffectV := firstBalanceNode.GenMaxEffect
 
-	// 计算总灵敏度（用于按比例分配）
-	totalSensitivity := float64(0)
-	for _, node := range sensitivityBalanceNodes {
-		totalSensitivity += math.Abs(node.Sensitivity)
-	}
-
-	if totalSensitivity == 0 {
-		// 平均分配
-		avgPower := toEffect / float64(nodeCount)
-		for _, node := range sensitivityBalanceNodes {
-			node.AllocatedP = avgPower
-		}
+	// 判断距离最短的储能ΔPc是否满足ΔP，直接调节
+	if firstBalanceEffectV >= toEffect {
+		firstBalanceNode.AllocatedP = math.Ceil(toEffect / firstBalanceNode.K)
+		firstBalanceNode.LackToBalanceP0 = 0
+		balanceManageVO.WillToP = 0
+		balanceManageVO.WillToEffect = 0
 		return
 	}
 
-	// 根据灵敏度比例分配
-	for _, node := range sensitivityBalanceNodes {
-		if remainingEffect <= 0 {
-			break
+	if allot.Key == enums.AllotAdjustAllot.Key {
+		// 均分策略
+		perEffect := toEffect / float64(len(sensitivityBalanceNodes))
+		nodeCount := float64(len(sensitivityBalanceNodes))
+		newEffect := perEffect * nodeCount
+
+		balanceManageVO.SumNeedToBalanceEffect = newEffect
+
+		sumNeedToBalanceP := 0.0
+		sumNeedToEffect := 0.0
+		sumCanAllocateP0 := 0.0
+		sumCanEffect := 0.0
+		canRemainNodes := make([]*api.SensitivityBalanceNode, 0)
+
+		for _, node := range sensitivityBalanceNodes {
+			balanceValue := math.Abs(valueFun(node.RangeVO))
+			genMaxEffect := node.GenMaxEffect
+			remainEffect := perEffect - genMaxEffect
+			k := node.K
+
+			if remainEffect > 0 {
+				// 不够平均值
+				node.AllocatedP = balanceValue
+				node.AllocatedEffect = genMaxEffect
+				node.CanToAllocateP = 0
+				node.LackToEffect = math.Abs(remainEffect)
+				sumNeedToEffect += node.LackToEffect
+			} else {
+				// 远超平均值
+				node.AllocatedP = math.Ceil(perEffect / k)
+				node.AllocatedEffect = perEffect
+				node.LackToBalanceP0 = 0
+				node.LackToEffect = 0
+				node.CanToEffect = math.Abs(remainEffect)
+				node.CanToAllocateP = math.Ceil(math.Abs(remainEffect) / k)
+				sumCanAllocateP0 += node.CanToAllocateP
+				sumCanEffect += node.CanToEffect
+				canRemainNodes = append(canRemainNodes, node)
+			}
 		}
 
-		// 根据灵敏度比例计算分配量
-		proportion := math.Abs(node.Sensitivity) / totalSensitivity
-		allocatedPower := toEffect * proportion
+		// 以储能优先为第一原则，将剩下的按轮控进行分配
+		if sumNeedToEffect > 0 && sumCanEffect > 0 {
+			for _, node := range canRemainNodes {
+				k := node.K
+				canEffect := node.CanToEffect
+				oldEffect := sumNeedToEffect
+				sumNeedToEffect -= canEffect
 
-		// 应用分配比例限制（简化实现，不使用allot参数）
-
-		// 根据方向设置正负
-		if !isUp {
-			allocatedPower = -allocatedPower
+				if sumNeedToEffect > 0 {
+					// 不能满足剩下待分配的
+					node.AllocatedP = node.AllocatedP + math.Ceil(canEffect/k)
+					node.AllocatedEffect = node.AllocatedP * k
+					node.CanToAllocateP = 0
+					node.CanToEffect = 0
+					sumNeedToBalanceP -= math.Ceil(sumCanEffect / node.AllocatedP)
+				} else {
+					// 能满足剩下待分配的
+					node.AllocatedP = node.AllocatedP + math.Ceil(oldEffect/k)
+					node.AllocatedEffect = node.AllocatedP * k
+					node.CanToAllocateP = math.Abs(sumNeedToBalanceP)
+					balanceManageVO.WillToP = 0
+					sumNeedToBalanceP = 0
+					break
+				}
+			}
 		}
 
-		node.AllocatedP = allocatedPower
-		remainingEffect -= math.Abs(allocatedPower)
+		balanceManageVO.WillToP = sumNeedToBalanceP
+
+		sumAllocatedP := 0.0
+		allocatedEffect := 0.0
+		for _, node := range sensitivityBalanceNodes {
+			sumAllocatedP += node.AllocatedP
+			allocatedEffect += node.AllocatedEffect
+		}
+
+		if allocatedEffect > toEffect {
+			balanceManageVO.SumNeedToBalanceP = sumAllocatedP
+			balanceManageVO.SumNeedToBalanceEffect = allocatedEffect
+			balanceManageVO.WillToP = 0
+			balanceManageVO.WillToEffect = 0
+		} else {
+			balanceManageVO.SumNeedToBalanceEffect = toEffect
+			balanceManageVO.WillToEffect = toEffect - allocatedEffect
+		}
+	} else {
+		// 默认轮控策略
+		v0 := toEffect
+		for _, node := range sensitivityBalanceNodes {
+			k := node.K
+			temp := v0 - node.GenMaxEffect
+			balanceValue := math.Abs(valueFun(node.RangeVO))
+
+			if temp >= 0 {
+				node.AllocatedP = balanceValue
+				node.AllocatedEffect = node.GenMaxEffect
+				v0 = temp
+			} else {
+				node.AllocatedP = math.Ceil(v0 / k)
+				node.AllocatedEffect = v0
+				balanceManageVO.WillToP = 0
+				balanceManageVO.WillToEffect = 0
+				return
+			}
+			balanceManageVO.WillToEffect = temp
+		}
 	}
 }
 
@@ -2310,10 +2467,9 @@ func (t *SensitivityLineBalanceTask) onlyStorageEnable() bool {
 func (t *SensitivityLineBalanceTask) toBalanceUseEnergyStorage(ctx context.Context, lineId string, balanceManageVO *api.BalanceManageVO, switchMrid string, balanceConfig *api.BalanceConfig) {
 	// 1.获取储能的调节能力
 	if switchMrid == "" {
-		needToGetLimitNum := true
-		t.commonGetRange(ctx, lineId, balanceManageVO, enums.STORAGE, api.RangeVOFromStorage, needToGetLimitNum)
+		t.commonGetRange(ctx, lineId, balanceManageVO, enums.STORAGE, api.RangeVOFromStorage, true)
 	} else {
-		t.commonGetRangeWithTopo(ctx, lineId, balanceManageVO, switchMrid, enums.STORAGE, api.RangeVOFromStorage)
+		t.commonGetRangeWithTopo(ctx, lineId, balanceManageVO, switchMrid, enums.STORAGE, enums.STORAGE, api.RangeVOFromStorage)
 	}
 
 	balanceNodeList := balanceManageVO.Type2BalanceNode[enums.STORAGE]
@@ -2410,12 +2566,108 @@ func (t *SensitivityLineBalanceTask) commonGetRange(ctx context.Context, lineId 
 }
 
 // commonGetRangeWithTopo 获取调节范围（带拓扑关系）
-// 方法作用：根据开关拓扑关系获取调节范围
-// 必要性：考虑拓扑关系确定调节能力
-func (t *SensitivityLineBalanceTask) commonGetRangeWithTopo(ctx context.Context, lineId string, balanceManageVO *api.BalanceManageVO, switchMrid string, equipmentType enums.EquipmentTypeEnum, rangeFun func(*api.RangeDataVO) *api.RangeVO) {
-	// TODO: 实现带拓扑关系的调节范围获取
-	// 简化实现：调用通用方法
-	t.commonGetRange(ctx, lineId, balanceManageVO, equipmentType, rangeFun, false)
+// 方法作用：根据开关拓扑关系获取调节范围，按照拓扑距离排序
+// 必要性：考虑拓扑关系确定调节能力，优先选择距离近的台区
+func (t *SensitivityLineBalanceTask) commonGetRangeWithTopo(ctx context.Context, lineId string, balanceManageVO *api.BalanceManageVO, switchMrid string, equipmentType enums.EquipmentTypeEnum, configEquipmentType enums.EquipmentTypeEnum, rangeFun func(*api.RangeDataVO) *api.RangeVO) {
+	balanceDispatchType := balanceManageVO.BalanceDispatchType
+	zoneIdToZone := balanceManageVO.MeetZoneIdToZone
+
+	// 1. 先获取台区id
+	radioAreaAndTransformerList := t.getRadioAreaAndTransformer(lineId, equipmentType)
+	if len(radioAreaAndTransformerList) == 0 {
+		zap.S().Infof("台区列表为空：%s，%v", lineId, equipmentType)
+		return
+	}
+
+	// 构建变压器ID到台区ID的映射
+	transformerId2RadioArea := make(map[string]string)
+	for _, vo := range radioAreaAndTransformerList {
+		// 排除不适合的台区
+		if _, exists := zoneIdToZone[vo.RadioAreaMrid]; !exists {
+			continue
+		}
+		// 每个台区只取第一个变压器ID
+		if len(vo.TransformerIds) > 0 {
+			transformerId2RadioArea[vo.TransformerIds[0]] = vo.RadioAreaMrid
+		}
+	}
+
+	if len(transformerId2RadioArea) == 0 {
+		zap.S().Infof("满足台区%v列表为空，馈线%s", equipmentType, lineId)
+		return
+	}
+
+	// 2. 调用topo获取开关按距离排序的台区列表
+	transformerIds := make([]string, 0, len(transformerId2RadioArea))
+	for id := range transformerId2RadioArea {
+		transformerIds = append(transformerIds, id)
+	}
+
+	balanceResps, err := t.topoService.OrderNearestTransformerList(switchMrid, transformerIds)
+	if err != nil || len(balanceResps) == 0 {
+		zap.S().Infof("从topo中获取的按距离排序的台区列表为空：%s，%v，进入随机选择前三个台区", lineId, equipmentType)
+		// 降级到通用方法
+		t.commonGetRange(ctx, lineId, balanceManageVO, equipmentType, rangeFun, true)
+		return
+	}
+
+	// 3. 按拓扑距离顺序获取调节范围
+	balanceNodeList := make([]api.BalanceNode, 0)
+
+	for index, dto := range balanceResps {
+		if index >= t.balanceNodeNum {
+			break
+		}
+
+		transformerNodeDTO := dto.TransformerNodeDTO
+		if transformerNodeDTO == nil {
+			continue
+		}
+
+		transformerId := transformerNodeDTO.ID
+		// 变电站反查台区
+		courtsId, exists := transformerId2RadioArea[transformerId]
+		if !exists {
+			continue
+		}
+
+		// 获取调节范围数据
+		rangeData, err := t.iYfkAdapterService.GetRangeData(ctx, t.tenantId, lineId, courtsId)
+		if err != nil || rangeData == nil {
+			zap.S().Warnf("获取台区[%s]调节范围数据失败: %v", courtsId, err)
+			continue
+		}
+
+		rangeVO := rangeFun(rangeData)
+		if rangeVO == nil {
+			continue
+		}
+
+		// 根据调度类型检查调节能力
+		if balanceDispatchType == enums.BalanceDispatchToUp {
+			if rangeVO.UpValue == 0 {
+				zap.S().Infof("该台区【%s】的【%v】上调能力为零", courtsId, equipmentType)
+				continue
+			}
+		} else {
+			if rangeVO.DownValue == 0 {
+				zap.S().Infof("该台区【%s】的【%v】下调能力为零", courtsId, equipmentType)
+				continue
+			}
+		}
+
+		// 创建平衡节点
+		balanceNode := api.BalanceNode{
+			CourtsId:    courtsId,
+			AllocatedP:  0,
+			RangeDataVO: rangeData,
+			RangeVO:     rangeVO,
+		}
+
+		balanceNodeList = append(balanceNodeList, balanceNode)
+	}
+
+	balanceManageVO.Type2BalanceNode[configEquipmentType] = balanceNodeList
 }
 
 // commonToBalance 通用平衡调度
@@ -2431,96 +2683,261 @@ func (t *SensitivityLineBalanceTask) commonToBalance(balanceNodeList []api.Balan
 		return
 	}
 
-	isUp := willToP > 0
-	nodeCount := len(balanceNodeList)
-
-	// 根据分配方式进行调度
-	if allotType == enums.AllotAdjustAllot {
-		// 均分方式
-		avgP := willToP / float64(nodeCount)
-		for i := range balanceNodeList {
-			node := &balanceNodeList[i]
-			if isUp {
-				// 上调，检查上限
-				if node.RangeVO != nil && avgP > node.RangeVO.UpValue {
-					node.AllocatedP = node.RangeVO.UpValue
-				} else {
-					node.AllocatedP = avgP
-				}
-			} else {
-				// 下调，检查下限
-				if node.RangeVO != nil && avgP < node.RangeVO.DownValue {
-					node.AllocatedP = node.RangeVO.DownValue
-				} else {
-					node.AllocatedP = avgP
-				}
-			}
-		}
+	// 判断调度方向：TO_DOWN-电压过高储能充电，TO_UP-电压过低储能放电
+	if balanceManageVO.BalanceDispatchType == enums.BalanceDispatchToDown {
+		// 电压过高，储能充电（使用DownValue）
+		t.commonToBalance0(math.Abs(willToP), balanceNodeList, balanceManageVO, allotType, func(rangeVO *api.RangeVO) float64 {
+			return rangeVO.DownValue
+		})
 	} else {
-		// 轮询方式
-		remainingP := willToP
-		for i := range balanceNodeList {
-			if remainingP == 0 {
+		// 电压过低，储能放电（使用UpValue）
+		t.commonToBalance0(math.Abs(willToP), balanceNodeList, balanceManageVO, allotType, func(rangeVO *api.RangeVO) float64 {
+			return rangeVO.UpValue
+		})
+	}
+}
+
+// BalanceNodeValueFunc 节点值函数类型
+type BalanceNodeValueFunc func(rangeVO *api.RangeVO) float64
+
+// commonToBalance0 通用平衡调度核心逻辑
+// 方法作用：根据分配策略（均分/轮控）进行功率分配
+// 必要性：实现精细化的功率分配算法
+func (t *SensitivityLineBalanceTask) commonToBalance0(
+	p float64,
+	balanceNodeList []api.BalanceNode,
+	balanceManageVO *api.BalanceManageVO,
+	allotType enums.AllotTypeEnum,
+	valueFunc BalanceNodeValueFunc,
+) {
+	sourceP := p
+	firstBalanceNode := &balanceNodeList[0]
+
+	// 判断距离最短的储能ΔPc是否满足ΔP，直接调节
+	var firstBalanceValue float64 = 0
+	if firstBalanceNode.RangeVO != nil {
+		firstBalanceValue = math.Abs(valueFunc(firstBalanceNode.RangeVO))
+	}
+
+	if firstBalanceValue >= p {
+		// 距离最短的储能ΔPc满足ΔP，直接调节
+		firstBalanceNode.AllocatedP = p
+		firstBalanceNode.LackToBalanceP0 = firstBalanceValue - p
+		balanceManageVO.WillToP = 0
+		return
+	}
+
+	// 第一个不能满足，按配置选择均分或者轮控
+	// 如果 allotType 为空值，默认使用轮控策略
+	if allotType.Key == "" {
+		allotType = enums.AllotAdjustMean
+	}
+	if allotType == enums.AllotAdjustAllot {
+		// 均分策略
+		t.handleAllotStrategy(p, sourceP, balanceNodeList, balanceManageVO, valueFunc)
+	} else {
+		// 默认轮控策略
+		t.handleRoundRobinStrategy(p, balanceNodeList, balanceManageVO, valueFunc)
+	}
+}
+
+// handleAllotStrategy 处理均分策略
+func (t *SensitivityLineBalanceTask) handleAllotStrategy(
+	p float64,
+	sourceP float64,
+	balanceNodeList []api.BalanceNode,
+	balanceManageVO *api.BalanceManageVO,
+	valueFunc BalanceNodeValueFunc,
+) {
+	nodeCount := float64(len(balanceNodeList))
+
+	// 向上取整：远离0向上取整
+	perP := math.Ceil(p/nodeCount*100) / 100 // 保留2位小数
+	newP := perP * nodeCount
+	balanceManageVO.SumNeedToBalanceP = newP
+
+	// 剩下总的待分配的
+	sumNeedToBalanceP := 0.0
+	// 节点总的还可以分配的功率
+	sumCanAllocateP0 := 0.0
+	// 可以继续分配的节点
+	canRemainNodes := make([]*api.BalanceNode, 0)
+
+	for i := range balanceNodeList {
+		node := &balanceNodeList[i]
+		var balanceValue float64 = 0
+		if node.RangeVO != nil {
+			balanceValue = math.Abs(valueFunc(node.RangeVO))
+		}
+
+		// 剩余的待分配的功率
+		remainP0 := perP - balanceValue
+
+		if remainP0 > 0 {
+			// 可调能力不足
+			node.AllocatedP = balanceValue
+			node.LackToBalanceP0 = math.Abs(remainP0)
+			node.CanToAllocateP = 0
+			sumNeedToBalanceP += node.LackToBalanceP0
+		} else {
+			// 可调能力充足
+			node.AllocatedP = perP
+			node.LackToBalanceP0 = 0
+			node.CanToAllocateP = math.Abs(remainP0)
+			sumCanAllocateP0 += node.CanToAllocateP
+			canRemainNodes = append(canRemainNodes, node)
+		}
+	}
+
+	// 以储能为优先第一原则，将剩下的按轮控进行分配
+	if sumNeedToBalanceP > 0 && sumCanAllocateP0 > 0 {
+		for _, node := range canRemainNodes {
+			balanceValue := node.CanToAllocateP
+			oldP := sumNeedToBalanceP
+			sumNeedToBalanceP -= balanceValue
+
+			if sumNeedToBalanceP > 0 {
+				// 还需要继续分配
+				node.AllocatedP += balanceValue
+				node.CanToAllocateP = 0
+			} else {
+				// 分配完成
+				node.AllocatedP += oldP
+				node.CanToAllocateP = math.Abs(sumNeedToBalanceP)
+				balanceManageVO.WillToP = 0
+				sumNeedToBalanceP = 0
 				break
 			}
-			node := &balanceNodeList[i]
-			if isUp {
-				// 上调
-				if node.RangeVO != nil {
-					allocatable := math.Min(node.RangeVO.UpValue, remainingP)
-					node.AllocatedP = allocatable
-					remainingP -= allocatable
-				}
-			} else {
-				// 下调
-				if node.RangeVO != nil {
-					allocatable := math.Max(node.RangeVO.DownValue, remainingP)
-					node.AllocatedP = allocatable
-					remainingP -= allocatable
-				}
-			}
 		}
 	}
 
-	// 更新剩余待调节功率
-	allocatedTotal := float64(0)
-	for _, node := range balanceNodeList {
-		allocatedTotal += node.AllocatedP
+	balanceManageVO.WillToP = sumNeedToBalanceP
+
+	// 计算总分配功率
+	allocatedP := 0.0
+	for i := range balanceNodeList {
+		allocatedP += balanceNodeList[i].AllocatedP
 	}
-	balanceManageVO.WillToP = willToP - allocatedTotal
+
+	if allocatedP > sourceP {
+		balanceManageVO.SumNeedToBalanceP = allocatedP
+		balanceManageVO.WillToP = 0
+	} else {
+		balanceManageVO.SumNeedToBalanceP = sourceP
+		balanceManageVO.WillToP = sourceP - allocatedP
+	}
+}
+
+// handleRoundRobinStrategy 处理轮控策略
+func (t *SensitivityLineBalanceTask) handleRoundRobinStrategy(
+	p float64,
+	balanceNodeList []api.BalanceNode,
+	balanceManageVO *api.BalanceManageVO,
+	valueFunc BalanceNodeValueFunc,
+) {
+	for i := range balanceNodeList {
+		node := &balanceNodeList[i]
+		var balanceValue float64 = 0
+		if node.RangeVO != nil {
+			balanceValue = math.Abs(valueFunc(node.RangeVO))
+		}
+
+		oldP := p
+		p -= balanceValue
+
+		if p > 0 {
+			// 还需要继续分配
+			node.AllocatedP = balanceValue
+		} else {
+			// 分配完成
+			node.AllocatedP = oldP
+			balanceManageVO.WillToP = 0
+			return
+		}
+	}
+
+	balanceManageVO.WillToP = math.Abs(p)
 }
 
 // toBalanceUsePhotovoltaic 使用光伏进行主动平衡
 // 方法作用：调用光伏设备进行功率调节
 // 必要性：实现光伏参与主动平衡
 func (t *SensitivityLineBalanceTask) toBalanceUsePhotovoltaic(ctx context.Context, feederId string, balanceManageVO *api.BalanceManageVO, switchMrid string, balanceConfig *api.BalanceConfig) {
-	// TODO: 实现光伏平衡逻辑
+	p := balanceManageVO.WillToP
+
+	// 1.获取光伏的调节能力
+	if switchMrid == "" {
+		t.commonGetRange(ctx, feederId, balanceManageVO, enums.PHOTOVOLTAIC, api.RangeVOFromPhotovoltaic, true)
+	} else {
+		t.commonGetRangeWithTopo(ctx, feederId, balanceManageVO, switchMrid, enums.PHOTOVOLTAIC, enums.PHOTOVOLTAIC, api.RangeVOFromPhotovoltaic)
+	}
+
+	// 获取光伏平衡节点列表
+	balanceNodeList, exists := balanceManageVO.Type2BalanceNode[enums.PHOTOVOLTAIC]
+	if !exists || len(balanceNodeList) == 0 {
+		zap.S().Infof("暂无可调能力的光伏台区，%s，待调节:%.2f", feederId, p)
+		reason := balanceManageVO.Reason
+		if reason != "" {
+			reason = reason + "暂无可调能力的光伏台区"
+		} else {
+			reason = "暂无可调能力的光伏台区"
+		}
+		balanceManageVO.Reason = reason
+		return
+	}
+
+	// 2.根据p的状态进行调度
+	t.commonToBalance(balanceNodeList, balanceManageVO, balanceConfig.Allot)
 }
 
 // genOrSetOutput 生成或设置输出
 // 方法作用：生成或更新平衡输出记录
 // 必要性：记录各台区的调节输出
 func (t *SensitivityLineBalanceTask) genOrSetOutput(output *api.BalanceOutput, outputMap map[string]api.BalanceOutput, balanceNode *api.BalanceNode, zoneIdToZone map[string]api.ZoneInfo, balanceManageVO *api.BalanceManageVO, feederId string, balanceDispatchType enums.BalanceDispatchType) {
-	if output == nil {
-		output = &api.BalanceOutput{}
-	}
+	isNew := output == nil || output.ID == ""
 
 	zoneInfo, exists := zoneIdToZone[balanceNode.CourtsId]
-	if !exists {
-		return
-	}
 
-	now := time.Now()
-	if output.ID == "" {
+	if isNew {
+		output = &api.BalanceOutput{}
 		output.ID = utils.GenerateUUID()
+		output.AreaID = feederId
+		output.ControlAreaID = balanceNode.CourtsId
+		if exists {
+			output.ControlAreaName = zoneInfo.Name
+		}
+		if balanceNode.RangeVO != nil {
+			output.UpValue = float32(balanceNode.RangeVO.UpValue)
+			output.DownValue = float32(balanceNode.RangeVO.DownValue)
+		}
+		now := time.Now()
+		output.ControlTime = &now
+
+		allocatedP := balanceNode.AllocatedP
+		if balanceDispatchType == enums.BalanceDispatchToUp {
+			output.TargetValue = float32(math.Abs(allocatedP))
+		} else {
+			output.TargetValue = float32(-math.Abs(allocatedP))
+		}
+
+		output.ControlManageID = balanceManageVO.ControlManageId
+		output.FeederID = feederId
+		output.BalanceDispatchType = string(balanceDispatchType)
+	} else {
+		if balanceNode.RangeVO != nil {
+			output.UpValue += float32(balanceNode.RangeVO.UpValue)
+			output.DownValue += float32(balanceNode.RangeVO.DownValue)
+		}
+
+		allocatedP := balanceNode.AllocatedP
+		var thisTargetValue float32
+		if balanceDispatchType == enums.BalanceDispatchToUp {
+			thisTargetValue = float32(math.Abs(allocatedP))
+		} else {
+			thisTargetValue = float32(-math.Abs(allocatedP))
+		}
+		output.TargetValue += thisTargetValue
 	}
-	output.ControlAreaID = balanceNode.CourtsId
-	output.ControlAreaName = zoneInfo.Name
-	output.TargetValue = float32(balanceNode.AllocatedP)
-	output.BalanceDispatchType = string(balanceDispatchType)
-	output.ControlTime = &now
-	output.FeederID = feederId
-	output.ControlManageID = balanceManageVO.ControlManageId
 
 	outputMap[balanceNode.CourtsId] = *output
 }
@@ -2534,16 +2951,56 @@ func (t *SensitivityLineBalanceTask) genBalanceControlLog(balanceNode *api.Balan
 		return nil
 	}
 
-	return &api.BalanceControlLog{
+	balanceControlLog := &api.BalanceControlLog{
 		ID:              utils.GenerateUUID(),
-		AreaID:          feederId,
+		AreaID:          balanceNode.CourtsId,
 		AreaName:        zoneInfo.Name,
-		ControlValue:    float32(balanceNode.AllocatedP),
-		ControlType:     enums.AssessTypeEnum(balanceDispatchType),
-		Type:            equipmentType,
 		FeederID:        feederId,
 		ControlManageID: balanceManageVO.ControlManageId,
+		Type:            equipmentType,
+		BalanceType:     "LINE",
+		ControlStatus:   enums.ControlStatusRun,
+		ControlType:     enums.AssessActive,
+		HasSendYkCmd:    false,
 	}
+
+	// 获取台区配变有功功率的值
+	powerInfo, err := t.iYfkAdapterService.GetStatisticData(context.Background(), "", "", balanceNode.CourtsId)
+	if err != nil {
+		log.Printf("获取台区功率信息失败: %v, courtsId=%s", err, balanceNode.CourtsId)
+		// 如果获取失败，使用默认值
+		balanceControlLog.RealValue = 0
+		balanceControlLog.TransformerValueInSend = 0
+	} else if powerInfo != nil {
+		// 储能功率
+		currentPOfZoneStorage := powerInfo.StoragePac
+		balanceControlLog.RealValue = float32(currentPOfZoneStorage)
+
+		// 配变功率
+		balanceControlLog.TransformerValueInSend = float32(powerInfo.TransformerPac)
+
+		// 根据调度类型设置自动下发值
+		if balanceDispatchType == enums.BalanceDispatchToUp {
+			// 上调：正值
+			balanceControlLog.AutoSendValue = float32(math.Abs(balanceNode.AllocatedP))
+		} else {
+			// 下调：负值
+			balanceControlLog.AutoSendValue = float32(-math.Abs(balanceNode.AllocatedP))
+		}
+
+		// 计划值 = 当前储能功率 + 自动下发值
+		balanceControlLog.PlanValue = float32(currentPOfZoneStorage) + balanceControlLog.AutoSendValue
+	}
+
+	// 查询台区的SCU设备ID
+	courtsScuId, err := t.iYfkAdapterService.QueryCourtsScuId(context.Background(), balanceNode.CourtsId)
+	if err != nil {
+		log.Printf("查询台区SCU ID失败: %v, courtsId=%s", err, balanceNode.CourtsId)
+	} else {
+		balanceControlLog.ControlID = courtsScuId
+	}
+
+	return balanceControlLog
 }
 
 // handleBalanceManageVO 处理平衡管理VO
@@ -2663,6 +3120,13 @@ func (t *SensitivityLineBalanceTask) saveControlAndSendCmd(ctx context.Context, 
 		return
 	}
 
+	for _, balanceControlLog := range balanceManageVO.BalanceControlLogs {
+		if balanceControlLog.SendTime == nil {
+			now := time.Now()
+			balanceControlLog.SendTime = &now
+		}
+	}
+
 	// 保存控制日志
 	err := t.balanceControlLogRepo.SaveOrUpdateBatch(ctx, balanceManageVO.BalanceControlLogs)
 	if err != nil {
@@ -2671,7 +3135,7 @@ func (t *SensitivityLineBalanceTask) saveControlAndSendCmd(ctx context.Context, 
 	}
 
 	// 判断是否需要发送指令：自动下发且非模拟模式
-	toSendCmd := t.autoSendYk() && !t.isMockMode()
+	toSendCmd := t.autoSendYkFlag && !t.isMockMode()
 
 	for _, balanceControlLog := range balanceManageVO.BalanceControlLogs {
 		if balanceControlLog == nil {
@@ -2688,8 +3152,8 @@ func (t *SensitivityLineBalanceTask) saveControlAndSendCmd(ctx context.Context, 
 			log.Printf("对该调节值进行自动下发，logId:%s", id)
 
 			// 发送设置参数命令
-			err := t.iYfkAdapterService.SendSetParamCmd(ctx, balanceControlLog.ControlID, "", "TotW_Set_StorageD",
-				fmt.Sprintf("%.2f", balanceControlLog.PlanValue), 1, id, "@@DISPATCH@@")
+			err := t.iYfkAdapterService.SendSetParamCmd(ctx, balanceControlLog.ControlID, "@@DISPATCH@@", "", "TotW_Set_StorageD",
+				fmt.Sprintf("%.2f", balanceControlLog.PlanValue), 1, id)
 			if err != nil {
 				log.Printf("发送控制指令失败: %v", err)
 				continue
@@ -2734,21 +3198,114 @@ func (t *SensitivityLineBalanceTask) saveControlAndSendCmd(ctx context.Context, 
 	}
 }
 
-// autoSendYk 是否自动发送遥控指令
-func (t *SensitivityLineBalanceTask) autoSendYk() bool {
-	// TODO: 从配置读取是否自动发送
-	return true
+// clearMock 清除模拟状态
+// 方法作用：清除本地缓存和线程本地变量中的模拟数据
+// 必要性：确保每次模拟测试前状态干净，避免数据污染
+func (t *SensitivityLineBalanceTask) ClearMock() {
+	// 清除本地缓存中记录的key
+	keys, ok := threadLocalMockKeys.Load("keys")
+	if !ok {
+		return
+	}
+
+	keyList, ok := keys.([]string)
+	if !ok {
+		return
+	}
+
+	// 从localCache中删除所有记录的key
+	for _, key := range keyList {
+		t.localCache.Delete(key)
+	}
+
+	// 清除线程本地变量
+	threadLocalMockTag.Store("mock", false)
+	threadLocalMockKeys.Delete("keys")
+	t.currentLine.Store("current", "")
 }
 
 // isMockMode 是否为模拟模式
 func (t *SensitivityLineBalanceTask) isMockMode() bool {
-	// TODO: 从上下文或配置读取模拟模式标志
+	if isMock, ok := threadLocalMockTag.Load("mock"); ok && isMock.(bool) {
+		return true
+	}
 	return false
 }
 
 // pushControl 推送控制信息
+// 方法作用：通过MQTT推送控制指令到前端
+// 必要性：将平衡控制结果通知给前端系统
 func (t *SensitivityLineBalanceTask) pushControl(ctx context.Context, balanceManageVO *api.BalanceManageVO, lineId string) {
-	// TODO: 实现推送逻辑
+	if balanceManageVO == nil {
+		log.Println("pushControl: balanceManageVO为空，跳过MQTT发送")
+		return
+	}
+
+	// 构建HasControlVO
+	hasControlVO := api.HasControlVO{
+		AreaTypeEnum:    enums.AreaTypeLine,
+		FeederId:        lineId,
+		BreakUp:         balanceManageVO.BreakUp,
+		ControlManageId: balanceManageVO.ControlManageId,
+	}
+
+	if balanceManageVO.BreakUp {
+		// 全部平衡状态
+		hasControlVO.ControlValue = 0.0
+		hasControlVO.BalanceControlLogs = make([]*api.BalanceControlLog, 0)
+		hasControlVO.Reason = balanceManageVO.Reason
+	} else {
+		// 需要调节
+		if balanceManageVO.BalanceInput != nil {
+			hasControlVO.ControlValue = balanceManageVO.BalanceInput.ControlValue
+			hasControlVO.SendControlTime = balanceManageVO.BalanceInput.ControlTime
+		}
+		hasControlVO.BalanceControlLogs = balanceManageVO.BalanceControlLogs
+	}
+
+	// MQTT推送
+	topic := "/UIOT/dispatch/lb/ins-send"
+	data, err := json.Marshal(hasControlVO)
+	if err != nil {
+		log.Printf("pushControl: JSON序列化失败: %v", err)
+		return
+	}
+
+	// 检查MQTT客户端连接状态
+	if mqttclient.Cli == nil || mqttclient.Cli.Client == nil || !mqttclient.Cli.IsConnected() {
+		log.Printf("pushControl: MQTT客户端未连接，跳过发送: topic=%s, data=%s", topic, string(data))
+		return
+	}
+
+	// 发送MQTT消息
+	token := mqttclient.Cli.Publish(topic, 1, false, data)
+	log.Printf("pushControl: mqttGateWay.sendToMqtt：mqtt.topic=%s, mqtt.data=%s", topic, string(data))
+	if token.Wait() && token.Error() != nil {
+		log.Printf("pushControl: MQTT推送失败: %v", token.Error())
+	}
+}
+
+// testU 调试电压合格率
+// 方法作用：测试指定线路的电压合格率计算
+// 必要性：用于调试和验证电压合格率计算逻辑
+func (t *SensitivityLineBalanceTask) testU(lineId string) {
+	ctx := context.Background()
+	t.ClearMock()
+	t.SetCurrentLine(lineId)
+
+	balanceConfigs, err := t.balanceConfigService.SpecialHandleConfig(ctx, lineId)
+	if err != nil || len(balanceConfigs) == 0 {
+		zap.S().Warnf("testU: 线路 %s 没有平衡配置", lineId)
+		return
+	}
+
+	// 使用今天0点作为开始时间计算
+	startTime := time.Date(time.Now().Year(), time.Now().Month(), time.Now().Day(), 0, 0, 0, 0, time.Now().Location())
+	lbFirstCalculateResponse := t.calculateRealValueAndP(ctx, balanceConfigs, startTime, lineId)
+
+	if lbFirstCalculateResponse != nil {
+		zap.S().Infof("testU: 线路 %s 电压合格率计算完成", lineId)
+	}
 }
 
 // SetCurrentLine 设置当前线路
@@ -2773,6 +3330,7 @@ type LineBalanceTask interface {
 	TaskCalcLine(ctx context.Context, lineId string, needCalc bool) (*api.LineBalanceParamVo, error)
 	LineBalance() error
 	MockBalance(ctx context.Context, mockLineBalanceVO *api.MockLineBalanceVO, balanceDto *api.BalanceDto, dataType enums.DataType, calcLinePFunc CalcLinePFunc) *api.BalanceManageVO
+	ClearMock()
 }
 
 // fromSwitchEquipmentVO 从SwitchEquipmentVO创建SwitchEquipmentStatusVO
@@ -2806,4 +3364,157 @@ func (t *SensitivityLineBalanceTask) toTimeTable(historyYcList []*api.HistoryYcV
 		}
 	}
 	return result
+}
+
+// queryFeeder 查询馈线名称
+// 方法作用：从Redis缓存中查询馈线名称
+// 必要性：用于获取馈线的显示名称
+const queryFeederKey = "t_base_feeder:"
+
+func (t *SensitivityLineBalanceTask) queryFeeder(feederId string) string {
+	key := queryFeederKey + feederId
+	if t.redisClient == nil || t.redisClient.Client == nil {
+		return ""
+	}
+	name, err := t.redisClient.Client.HGet(context.Background(), key, "name").Result()
+	if err != nil || name == "" {
+		// TODO: RPC调用获取馈线名称
+		zap.S().Warnf("queryFeeder: 馈线 %s 名称未找到", feederId)
+		return ""
+	}
+	return name
+}
+
+// setCurrentI 设置电流到Redis
+// 方法作用：模拟设置设备的电流值到Redis
+// 必要性：用于模拟调试场景
+func (t *SensitivityLineBalanceTask) setCurrentI(mrid string, currentI float64) {
+	if t.redisClient == nil || t.redisClient.Client == nil {
+		return
+	}
+	ctx := context.Background()
+	prop := "Ia1"
+	key := fmt.Sprintf("t_dt_yc:%s:%s", mrid, prop)
+
+	t.redisClient.Client.HSet(ctx, key, "value", currentI)
+	t.redisClient.Client.HSet(ctx, key, "quality", 1)
+}
+
+// setCurrentI2Local 设置电流到本地缓存
+// 方法作用：模拟设置设备的电流值到本地缓存
+// 必要性：用于模拟调试场景，避免频繁操作Redis
+func (t *SensitivityLineBalanceTask) setCurrentI2Local(mrid string, currentI float64) {
+	prop := "Ia1"
+	key := fmt.Sprintf("t_dt_yc:%s:%s", mrid, prop)
+	t.localCache.Store(key, currentI)
+
+	// 记录到threadLocal用于清理
+	keys, _ := threadLocalMockKeys.Load("keys")
+	if keys == nil {
+		keys = make([]string, 0)
+	}
+	keyList := keys.([]string)
+	keyList = append(keyList, key)
+	threadLocalMockKeys.Store("keys", keyList)
+}
+
+// setCurrentU2Local 设置电压到本地缓存
+// 方法作用：模拟设置设备的电压值到本地缓存
+// 必要性：用于模拟调试场景
+func (t *SensitivityLineBalanceTask) setCurrentU2Local(mrid string, currentU float64) {
+	prop := "Ua/Uab1"
+	key := fmt.Sprintf("t_dt_yc:%s:%s", mrid, prop)
+	t.localCache.Store(key, currentU)
+
+	// 记录到threadLocal用于清理
+	keys, _ := threadLocalMockKeys.Load("keys")
+	if keys == nil {
+		keys = make([]string, 0)
+	}
+	keyList := keys.([]string)
+	keyList = append(keyList, key)
+	threadLocalMockKeys.Store("keys", keyList)
+}
+
+// setCurrentP1ToLocal 设置功率到本地缓存
+// 方法作用：模拟设置设备的功率值到本地缓存
+// 必要性：用于模拟调试场景
+func (t *SensitivityLineBalanceTask) setCurrentP1ToLocal(mrid string, currentP float64) {
+	prop := "P1"
+	key := fmt.Sprintf("t_dt_yc:%s:%s", mrid, prop)
+	t.localCache.Store(key, currentP)
+
+	// 记录到threadLocal用于清理
+	keys, _ := threadLocalMockKeys.Load("keys")
+	if keys == nil {
+		keys = make([]string, 0)
+	}
+	keyList := keys.([]string)
+	keyList = append(keyList, key)
+	threadLocalMockKeys.Store("keys", keyList)
+}
+
+// setCurrentU 设置电压到Redis
+// 方法作用：模拟设置设备的电压值到Redis
+// 必要性：用于模拟调试场景
+func (t *SensitivityLineBalanceTask) setCurrentU(mrid string, currentU float64) {
+	if t.redisClient == nil || t.redisClient.Client == nil {
+		return
+	}
+	ctx := context.Background()
+	prop := "Ua/Uab1"
+	key := fmt.Sprintf("t_dt_yc:%s:%s", mrid, prop)
+
+	t.redisClient.Client.HSet(ctx, key, "value", currentU)
+	t.redisClient.Client.HSet(ctx, key, "quality", 1)
+}
+
+// queryRatedStorageCapacity 查询储能的额定容量
+// 方法作用：从Redis中查询储能设备的额定容量
+// 必要性：用于计算储能设备的调节能力
+const ratedStorageCapacityKeyTemplate = "t_dt_yc:%s:TotLoad_StorageD"
+
+func (t *SensitivityLineBalanceTask) queryRatedStorageCapacity(mrid string) float64 {
+	if t.redisClient == nil || t.redisClient.Client == nil {
+		return 0
+	}
+	ctx := context.Background()
+	key := fmt.Sprintf(ratedStorageCapacityKeyTemplate, mrid)
+
+	quality, err := t.redisClient.Client.HGet(ctx, key, "quality").Result()
+	if err != nil || quality != "1" {
+		return 0
+	}
+
+	value, err := t.redisClient.Client.HGet(ctx, key, "value").Result()
+	if err != nil || value == "" {
+		zap.S().Warnf("queryRatedStorageCapacity: 储能容量 %s 为空", key)
+		return 0
+	}
+
+	// 解析float64
+	var capacity float64
+	_, scanErr := fmt.Sscanf(value, "%f", &capacity)
+	if scanErr != nil {
+		zap.S().Warnf("queryRatedStorageCapacity: 转换后的容量 %s:%s 为空", key, value)
+		return 0
+	}
+
+	return capacity
+}
+
+// pCalculateWithU 根据电压计算功率
+// 方法作用：P = I * U，计算有功功率
+// 必要性：用于功率计算和分配
+func (t *SensitivityLineBalanceTask) pCalculateWithU(voltage float64, mrid string) float64 {
+	currentI := t.queryCurrentI(mrid)
+	return float64(currentI) * voltage
+}
+
+// calculateDiffBySensitivity 根据灵敏度计算差值
+// 方法作用：计算灵敏度相关的差值（预留方法）
+// 必要性：Java版本中为空实现，保留用于后续扩展
+func (t *SensitivityLineBalanceTask) calculateDiffBySensitivity(value float64) float64 {
+	// Java版本也是空实现，返回0
+	return 0
 }

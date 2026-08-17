@@ -67,6 +67,8 @@ type CalcReqDTO struct {
 	GraphId string `json:"graphId"`
 	// TransformerList 变压器列表
 	TransformerList []*TransformerItemDTO `json:"transformerList"`
+	// StorageItemDTOList 储能设备列表
+	StorageItemDTOList []*StorageItemDTO `json:"storageItemDTOList"`
 }
 
 // TransformerItemDTO 变压器计算项DTO
@@ -77,6 +79,24 @@ type TransformerItemDTO struct {
 	P *float64 `json:"p"`
 	// Q 无功功率
 	Q *float64 `json:"q"`
+}
+
+// StorageItemDTO 储能计算项DTO
+type StorageItemDTO struct {
+	// ID 设备mrid
+	ID string `json:"id"`
+	// P 有功功率
+	P *float64 `json:"p"`
+	// Q 无功功率
+	Q *float64 `json:"q"`
+	// MaxP 最大有功功率
+	MaxP *float64 `json:"maxP"`
+	// MaxQ 最大无功功率
+	MaxQ *float64 `json:"maxQ"`
+	// MinP 最小有功功率
+	MinP *float64 `json:"minP"`
+	// MinQ 最小无功功率
+	MinQ *float64 `json:"minQ"`
 }
 
 // CalcItemRespDTO 潮流计算响应DTO
@@ -135,4 +155,23 @@ type SimulationLog struct {
 // TableName 指定表名
 func (SimulationLog) TableName() string {
 	return "t_simulation_log"
+}
+
+// LbYkCmdParamVO 馈线平衡调控命令下发参数
+// 与 Java 版本保持一致
+type LbYkCmdParamVO struct {
+	// LineId 馈线ID
+	LineId string `json:"lineId"`
+	// ManageId 平衡管理记录ID
+	ManageId string `json:"manageId"`
+	// ControlList 台区控制列表
+	ControlList []*ZoneYkCmdParam `json:"controlList"`
+}
+
+// ZoneYkCmdParam 台区遥控命令参数
+type ZoneYkCmdParam struct {
+	// ZoneId 台区ID
+	ZoneId string `json:"zoneId"`
+	// Value 控制值
+	Value float32 `json:"value"`
 }

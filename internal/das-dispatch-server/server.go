@@ -68,10 +68,10 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 	scheduledTask := task.NewScheduledTask(
 		srv.CourtsBalanceService(),
 		srv.BalanceConfigService(),
-		nil, // lineBalanceTask 需要实现
-		nil, // lineBalanceHelper 需要实现
+		srv.SensitivityLineBalanceTask(),
+		srv.LineBalanceHelper(),
 		srv.RegulationService(),
-		cfg.ScheduledTaskOptions,
+		&cfg.BalanceOptions.ScheduledTask,
 	)
 
 	server := &apiServer{

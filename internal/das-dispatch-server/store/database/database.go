@@ -119,3 +119,8 @@ func (ds *datastore) SimulationLogRepository() store.SimulationLogRepository {
 func (ds *datastore) FeederImpedanceRepository() store.FeederImpedanceRepository {
 	return NewFeederImpedanceRepository(ds)
 }
+
+// LineBalanceLogRepository 实现store.go中 Factory 接口
+func (ds *datastore) LineBalanceLogRepository() store.LineBalanceLogRepository {
+	return NewLineBalanceLogRepository(ds)
+}

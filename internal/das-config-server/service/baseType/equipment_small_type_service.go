@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -247,53 +246,12 @@ func (s equipmentSmallTypeService) syncObjectModel(context *gin.Context, id int6
 	log.Info(fmt.Sprintf("-------设备小类%d下设备点表更新开始！设备总数为：%d------", id, len(equipmentList)))
 
 	record := 0
-	addPointFlag := true
-	var equipmentSmallTypesDTU []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
-	s.srv.Store().GetGORMDB().Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).Where("alias_name like ?", "%DTU%").Find(&equipmentSmallTypesDTU)
-	mapDTUType := make(map[int64]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype)
-	if equipmentSmallTypesDTU != nil && len(equipmentSmallTypesDTU) > 0 {
-		for _, smalltype := range equipmentSmallTypesDTU {
-			mapDTUType[smalltype.ID] = smalltype
-		}
-	}
 	for _, equip := range equipmentList {
-		// 如果是一次设备类型，如果是馈线断路器.
-		if equip.EquipmentClass != nil && *equip.EquipmentClass == 1 {
-			if equip.EquipmentType != nil && *equip.EquipmentType == 10007 {
-				// 断路器，不需要需要更新对象模型
-				// 如果不是塑壳，而是其他断路器，跳过流程
-				if !(*equip.EquipmentSmalltype == 100060 || *equip.EquipmentSmalltype == 100061) {
-					continue
-				}
-			}
-		} else if equip.EquipmentClass != nil && *equip.EquipmentClass == 2 {
-			// 判断是否是DTU设备/FTU设备
-			if equip.EquipmentType != nil && (*equip.EquipmentType == 20004 || *equip.EquipmentType == 20005 || mapDTUType[*equip.EquipmentSmalltype] != nil) {
-				//查询所有绑定了改设备的一次设备
-				var equipmentOnes []*tbaseequipment.TBaseEquipment
-				s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid = ?", equip.Mrid).Where("equipment_class = ?", 1).Find(&equipmentOnes)
-				if equipmentOnes != nil && len(equipmentOnes) > 0 {
-					//更新所有一次设备的采集点点表
-					go func() {
-						for _, equipmentOne := range equipmentOnes {
-							addEquipmentAndCaseOne := equipment.AddEquipmentAndCase{
-								Equipment:                 *equipmentOne,
-								BaseEquipmentSmalltypeDto: *dto,
-								AddPointFlag:              &addPointFlag,
-							}
-							_, _ = s.srv.EquipmentService().DeletePointByModelCase(context, equipmentOne.Mrid)
-							resAdd, _ := s.srv.EquipmentService().AutoAddAcqScadaSync(context, addEquipmentAndCaseOne)
-							if !resAdd {
-								log.Infof("生成设备：%s 设备点表失败 ", equipmentOne.Mrid)
-							}
-							log.Infof("一次设备：%s 关联二次设备：%s", equipmentOne.Mrid, equip.Mrid)
-						}
-					}()
-				}
-			}
-		}
 		// 更新设备对象模型
 		equip.ObjectCase = &objectModelNew
+		// 更新设备对象模型
+		equip.ObjectCase = &objectModelNew
+		addPointFlag := true
 		addEquipmentCase := equipment.AddEquipmentAndCase{
 			Equipment:                 *equip,
 			BaseEquipmentSmalltypeDto: *dto,
@@ -303,6 +261,7 @@ func (s equipmentSmallTypeService) syncObjectModel(context *gin.Context, id int6
 		if err != nil {
 			log.Error(fmt.Sprintf("设备%s对象模型更新失败！", equip.Mrid))
 		}
+
 		// 删除设备SCADA点表
 		_, err = s.srv.EquipmentService().DeleteScadaByMrid(context, equip.Mrid)
 		if err != nil {

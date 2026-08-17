@@ -52,17 +52,8 @@ func (m *DataSourceManager) InitFromViper() error {
 	log.Infof("检测到 %d 个数据源配置", len(databaseInstances))
 
 	for idx, opt := range databaseInstances {
-		// 判断是否是季度DB配置（通过名称识别，只有 history 是季度DB）
-		if opt.Name == "history" && opt.DatabaseType == "sqlite" {
-			// 这是季度DB，特殊处理
-			if err := m.initQuarterlyDB(opt); err != nil {
-				return fmt.Errorf("初始化季度DB失败: %w", err)
-			}
-		} else {
-			// 普通数据源
-			if err := m.initSingleDataSource(idx, opt); err != nil {
-				return err
-			}
+		if err := m.initSingleDataSource(idx, opt); err != nil {
+			return err
 		}
 	}
 
@@ -85,6 +76,29 @@ func (m *DataSourceManager) initSingleDataSource(index int, opt *options.MySQLOp
 	// 检查是否已初始化
 	if _, exists := m.dataSources[opt.Name]; exists {
 		log.Warnf("数据源 [%s] 已存在，跳过初始化", opt.Name)
+		return nil
+	}
+
+	// 构建 MySQLOptions
+	opts := &options.MySQLOptions{
+		Name:                  opt.Name,
+		Database:              opt.Database,
+		Host:                  opt.Host,
+		Username:              opt.Username,
+		Password:              opt.Password,
+		MaxIdleConnections:    opt.MaxIdleConnections,
+		MaxConnectionLifeTime: opt.MaxConnectionLifeTime,
+		MaxOpenConnections:    opt.MaxOpenConnections,
+		LogLevel:              opt.LogLevel,
+		DatabaseType:          opt.DatabaseType,
+	}
+
+	// SQLite history storage is a directory containing quarterly database files,
+	// so it is registered here and opened by the history store instead of as one
+	// ordinary SQLite connection.
+	if opt.Name == "history" && string(opt.DatabaseType) == "sqlite" {
+		m.dataSources[opt.Name] = opts
+		log.Infof("数据源 [%s] 注册为季度SQLite数据源: dir=%s", opt.Name, opt.Database)
 		return nil
 	}
 
@@ -141,43 +155,6 @@ func (m *DataSourceManager) createDBInstance(name string, opts *options.MySQLOpt
 	return nil
 }
 
-// initQuarterlyDB 初始化季度DB管理器
-func (m *DataSourceManager) initQuarterlyDB(opt *options.MySQLOptions) error {
-	log.Infof("开始初始化季度DB管理器: name=%s, dir=%s, prefix=%s, autoMigrate=%v, sqlMigrate=%v",
-		opt.Name, opt.Database, opt.DatabasePrefix, opt.AutoMigrate, opt.SqlMigrate)
-
-	// 创建季度DB管理器
-	quarterlyDBManager := NewQuarterlyDBManager(
-		opt.Database,              // DB文件目录
-		opt.DatabasePrefix,        // DB文件名前缀
-		opt.DbPastYears,           // 加载过去N年
-		opt.DbFutureYears,         // 预创建未来N年
-		opt.MaxIdleConnections,    // 最大空闲连接
-		opt.MaxOpenConnections,    // 最大打开连接
-		opt.MaxConnectionLifeTime, // 连接最大存活时间
-		opt.LogLevel,              // 日志级别
-		opt.AutoMigrate,           // 自动迁移
-	)
-
-	// 初始化季度DB
-	if err := quarterlyDBManager.Init(); err != nil {
-		return fmt.Errorf("初始化季度DB管理器失败: %w", err)
-	}
-
-	// 注册到全局单例
-	SetQuarterlyDBManager(quarterlyDBManager)
-
-	log.Infof("✓ 季度DB管理器初始化完成: dir=%s, prefix=%s",
-		opt.Database, opt.DatabasePrefix)
-
-	// 也保存到 dataSources 中（用于记录配置）
-	m.mu.Lock()
-	m.dataSources[opt.Name] = opt
-	m.mu.Unlock()
-
-	return nil
-}
-
 // GetInstance 根据名称获取数据库实例
 func (m *DataSourceManager) GetInstance(name string) (*gorm.DB, error) {
 	m.mu.RLock()
@@ -189,6 +166,19 @@ func (m *DataSourceManager) GetInstance(name string) (*gorm.DB, error) {
 	}
 
 	return dbIns, nil
+}
+
+// GetOptions returns a copy of the named data source configuration.
+func (m *DataSourceManager) GetOptions(name string) (*options.MySQLOptions, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	opt, exists := m.dataSources[name]
+	if !exists {
+		return nil, fmt.Errorf("数据源 [%s] 不存在", name)
+	}
+	copy := *opt
+	return &copy, nil
 }
 
 // GetDefaultInstance 获取默认数据库实例（第一个或名为"default"的实例）

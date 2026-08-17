@@ -694,6 +694,55 @@ func (s *topoGraphService) UpdateModelWithCIMFile(ctx context.Context, req *api.
 	return nil
 }
 func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUploadCIMFileReq) (*api.BatchUploadResultVO, error) {
+	// 初始化文件安全校验器
+	validator := &FileSecurityValidator{}
+
+	// 校验文件后缀和内容
+	for _, file := range req.Files {
+		filename := file.Filename
+
+		// 1. 后缀名校验 - 支持 .xml, .svg, .usf 三种格式
+		lowerFilename := strings.ToLower(filename)
+		isXML := strings.HasSuffix(lowerFilename, ".xml")
+		isSVG := strings.HasSuffix(lowerFilename, ".svg")
+		isUSF := strings.HasSuffix(lowerFilename, ".usf")
+
+		if !isXML && !isSVG && !isUSF {
+			return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("文件格式不支持: %s,仅支持 .xml、.svg 和 .usf 文件", filename))
+		}
+
+		// 2. 读取文件内容
+		src, err := file.Open()
+		if err != nil {
+			return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("文件读取失败: %s, 错误: %v", filename, err))
+		}
+
+		content, readErr := io.ReadAll(src)
+		src.Close()
+
+		if readErr != nil {
+			return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("文件内容读取失败: %s, 错误: %v", filename, readErr))
+		}
+
+		// 3. 根据后缀进行不同的内容校验(包含安全检查)
+		if isXML {
+			// XML 文件校验
+			if err := validator.ValidateXMLFileContent(content, filename); err != nil {
+				return nil, err
+			}
+		} else if isSVG {
+			// SVG 文件校验
+			if err := validator.ValidateSVGFileContent(content, filename); err != nil {
+				return nil, err
+			}
+		} else {
+			// USF 文件校验 (USF也是XML格式)
+			if err := validator.ValidateXMLFileContent(content, filename); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	successFiles := make([]string, 0)
 	failedFiles := make([]string, 0)
 	fileNameList := make([]string, 0)
@@ -833,11 +882,7 @@ func (s *topoGraphService) ChangeVersionAndGenModel(ctx context.Context, id int6
 	if err != nil || entity == nil {
 		return errors.Wrap(err, "该图形不存在")
 	}
-	// 用户图和转变台区图没有CIM直接跳过
-	if converter.StringValue(entity.DrawType) == string(enums.USERLOWVOLTAGEAREAS) ||
-		converter.StringValue(entity.DrawType) == string(enums.FEEDLOWVOLTAGEAREASUSER) {
-		return nil
-	}
+
 	oldStatus := entity.GraphStatus
 	oldVersion := entity.CurrentVersion
 	tf, _ := s.store.TopoFileRepository().GetByVersionAndType(ctx, id, converter.IntValue(oldVersion), enums.TopoFileTypeXMLCIM)
@@ -849,6 +894,12 @@ func (s *topoGraphService) ChangeVersionAndGenModel(ctx context.Context, id int6
 		version = converter.IntValue(entity.CurrentVersion)
 	}
 	entity.CurrentVersion = converter.IntPtr(version)
+	// 用户图和转变台区图没有CIM直接跳过
+	if converter.StringValue(entity.DrawType) == string(enums.USERLOWVOLTAGEAREAS) ||
+		converter.StringValue(entity.DrawType) == string(enums.FEEDLOWVOLTAGEAREASUSER) {
+		_, err = s.repo.UpdateById(ctx, entity)
+		return nil
+	}
 	entity.GraphStatus = converter.StringPtr(string(enums.IN_CHANGING_VERSION))
 	_, err = s.repo.UpdateById(ctx, entity)
 	modelGenQueueInstance.submit(func() {
@@ -1213,23 +1264,19 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 			lastVersion := s.getLastVersion(typeVersionMap)
 			graphRecord.CurrentVersion = converter.IntPtr(lastVersion + 1)
 			// 本地存储图形文件
-			cimData, _ := decodeBase64AndUnzip(graphData.CimGzipBase64)
 			usfData, _ := decodeBase64AndUnzip(graphData.Output)
 			svgData, _ := decodeBase64AndUnzip(graphData.SvgGzipBase64)
 
-			cimFile, _ := createMultipartFile(graphData.SrcName, ".xml", cimData)
 			usfFile, _ := createMultipartFile(graphData.SrcName, ".usf", usfData)
 			svgFile, _ := createMultipartFile(graphData.SrcName, ".svg", svgData)
 
-			cimFileTmp, _ := s.storeFileLocally(cimFile, enums.TopoFileTypeXMLCIM)
 			usfFileTmp, _ := s.storeFileLocally(usfFile, enums.TopoFileTypeUSF)
 			svgFileTmp, _ := s.storeFileLocally(svgFile, enums.TopoFileTypeSVG)
 
-			cimFileEntity := createFileEntity(now, cimFileTmp, enums.TopoFileTypeXMLCIM, lastVersion, graphRecord.ID)
+			//cimFileEntity := createFileEntity(now, cimFileTmp, enums.TopoFileTypeXMLCIM, lastVersion, graphRecord.ID)
 			usfFileEntity := createFileEntity(now, usfFileTmp, enums.TopoFileTypeUSF, lastVersion, graphRecord.ID)
 			svgFileEntity := createFileEntity(now, svgFileTmp, enums.TopoFileTypeSVG, lastVersion, graphRecord.ID)
 			// 新增文件记录
-			fileEntities = append(fileEntities, cimFileEntity)
 			fileEntities = append(fileEntities, usfFileEntity)
 			fileEntities = append(fileEntities, svgFileEntity)
 			if _, err := tx.TopoGraphRepository().UpdateById(ctx, graphRecord); err != nil {
@@ -1797,7 +1844,7 @@ func (s *topoGraphService) autoDrawBalanceGraph(feederMrid string, feederName st
 		DirectoryID:    converter.Int64Ptr(directoryId),
 		DelTag:         converter.IntPtr(0),
 		CurrentVersion: converter.IntPtr(1),
-		DrawType:       converter.StringPtr(string(enums.SYSTEM)),
+		DrawType:       converter.StringPtr(string(enums.FEEDER)),
 		GraphStatus:    converter.StringPtr(string(enums.UN_GEN)),
 		UpdateTime:     converter.TimePtr(now),
 		UpdateBy:       converter.StringPtr(updateBy),

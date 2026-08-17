@@ -108,6 +108,8 @@ type HistoryAlarmVO struct {
 	Extend *string `json:"extend"`
 	// 设备ID
 	EquipmentMrid *string `json:"equipmentMrid"`
+	// 二次设备ID
+	SecondEquipmentMrid *string `json:"secondEquipmentMrid"`
 	// 设备名称
 	EquipmentName *string `json:"equipmentName"`
 	// 业务类型

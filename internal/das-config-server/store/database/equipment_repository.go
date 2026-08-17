@@ -150,8 +150,25 @@ func (r *equipmentRepository) QueryBoundEquipmentList(c *gin.Context, dto equipm
 }
 
 func (r *equipmentRepository) GetListByTypes(c *gin.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error) {
+	// 转换为 context.Context 调用
+	return r.GetListByTypesWithContext(c, dto)
+}
+
+// GetListByTypesWithContext 根据类型查询设备列表（支持 context.Context）
+func (r *equipmentRepository) GetListByTypesWithContext(ctx context.Context, dto equipment.GetListByTypesDTO) ([]*tbaseequipment.TBaseEquipment, error) {
 	var list []*tbaseequipment.TBaseEquipment
-	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Select("mrid", "name", "equipment_type", "equipment_smalltype as equipment_small_type", "station_mrid", "feeder_mrid", "radio_area_mrid")
+
+	// 支持自定义查询字段
+	var selectFields string
+	if len(dto.SelectFields) > 0 {
+		// 使用自定义字段
+		selectFields = strings.Join(dto.SelectFields, ", ")
+	} else {
+		// 默认字段（保持向后兼容）
+		selectFields = "mrid, name, equipment_type, equipment_smalltype as equipment_small_type, station_mrid, feeder_mrid, radio_area_mrid"
+	}
+
+	db := r.db.WithContext(ctx).Model(&tbaseequipment.TBaseEquipment{}).Select(selectFields)
 	if len(dto.Types) > 0 {
 		db = db.Where("equipment_type IN (?)", dto.Types)
 	}
@@ -550,7 +567,7 @@ func (r *equipmentRepository) ListSecondEquipment(c *gin.Context, parentOfOneMri
 	return list, err
 }
 
-func (r *equipmentRepository) ListOneEquipment(c *gin.Context, mrid string, specialType bool, isFilterSecondEmpty bool, equipmentType int) ([]*tbaseequipment.TBaseEquipment, error) {
+func (r *equipmentRepository) ListOneEquipment(c *gin.Context, mrid string, isFilterSecondEmpty bool, specialType bool, equipmentType int) ([]*tbaseequipment.TBaseEquipment, error) {
 	// 1. 构建基础查询（只查询需要的字段，和 Java 保持一致）
 	db := r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
 		Select("mrid", "name", "ledger_case", "parent_mrid", "radio_area_mrid", "station_mrid")
@@ -712,7 +729,7 @@ func (r *equipmentRepository) PageVO(c *gin.Context, mrid string) (*equipment.Eq
 		Joins("LEFT JOIN t_base_station AS station ON equipment.station_mrid = station.mrid").
 		Joins("LEFT JOIN t_base_region AS region ON equipment.region_mrid = region.mrid").
 		Joins("LEFT JOIN t_base_subregion AS subregion ON equipment.subregion_mrid = subregion.mrid").
-		Joins("LEFT JOIN t_base_voltage_level AS voltage_level ON equipment.voltage_level_mrid = voltage_level.mrid").
+		Joins("LEFT JOIN t_base_voltage_base AS voltage_level ON equipment.voltage_base_mrid = voltage_level.id").
 		Joins("LEFT JOIN t_base_profession_type AS profession_type ON equipment.profession_type = profession_type.id").
 		Joins("LEFT JOIN t_base_equipment_type AS equipment_type ON equipment.equipment_type = equipment_type.id").
 		Joins("LEFT JOIN t_base_equipment_area AS equipment_area ON equipment.area_mrid = equipment_area.mrid").
@@ -753,7 +770,11 @@ func (r *equipmentRepository) PageVO(c *gin.Context, mrid string) (*equipment.Eq
 	var vo equipment.EquipmentPageVO
 	err := query.First(&vo).Error
 	if err != nil {
-		return nil, err
+		// 如果是记录不存在的错误，则返回 nil
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询设备详情失败!")
 	}
 	return &vo, nil
 }
@@ -1150,10 +1171,11 @@ func (r *equipmentRepository) UpdateEquipmentRPC(c *gin.Context, equipmentNew tb
 	if equipmentNew.EquipmentSmalltype != nil && *equipmentNew.EquipmentSmalltype != 0 {
 		updates["equipment_smalltype"] = equipmentNew.EquipmentSmalltype
 	}
-	if equipmentNew.RtuMrid != nil && *equipmentNew.RtuMrid != "" {
+	//解绑需要置为空
+	if equipmentNew.RtuMrid != nil {
 		updates["rtu_mrid"] = equipmentNew.RtuMrid
 	}
-	if equipmentNew.ParentMrid != nil && *equipmentNew.ParentMrid != "" {
+	if equipmentNew.ParentMrid != nil {
 		updates["parent_mrid"] = equipmentNew.ParentMrid
 	}
 	if equipmentNew.FeederMrid != nil && *equipmentNew.FeederMrid != "" {
@@ -1411,8 +1433,8 @@ func (r *equipmentRepository) Add(c *gin.Context, t *tbaseequipment.TBaseEquipme
 	var countName int64
 	r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", t.Mrid).Count(&countMrid)
 	r.db.WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("name = ?", t.Name).Count(&countName)
-	if countMrid > 0 || countName > 0 {
-		return false, errors.WithCode(code.ErrBusinessCode, "mrid或名称已存在")
+	if countMrid > 0 && countName > 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "mrid和名称已存在")
 	}
 	result := r.db.WithContext(c).Create(t)
 	if result.Error != nil {

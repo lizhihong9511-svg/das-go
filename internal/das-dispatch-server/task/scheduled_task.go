@@ -6,6 +6,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/options"
 	dispatchService "git.utapp.cn/das-go/internal/das-dispatch-server/service"
 	"log"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -19,7 +21,7 @@ type ScheduledTask struct {
 	regulationService    service.RegulationService
 
 	// 配置
-	config *options.ScheduledTaskOptions
+	config *options.BalanceScheduledTaskOptions
 
 	// 定时器控制
 	timers map[string]*time.Timer
@@ -33,10 +35,18 @@ func NewScheduledTask(
 	lineBalanceTask dispatchService.LineBalanceTask,
 	lineBalanceHelper dispatchService.LineBalanceHelper,
 	regulationService service.RegulationService,
-	config *options.ScheduledTaskOptions,
+	config *options.BalanceScheduledTaskOptions,
 ) *ScheduledTask {
 	if config == nil {
-		config = options.NewScheduledTaskOptions()
+		config = &options.BalanceScheduledTaskOptions{
+			Enable:               true,
+			LbCron:               "0 */5 * * * *",
+			CourtsBalanceCron:    "0 */5 * * * *",
+			StorageDischargeCron: "0 0 22 * * *",
+			StorageChargeCron:    "0 0 16 * * *",
+			ClearCacheCron:       "0 0 2 * * *",
+			EnergyRegulateCron:   "0 */5 * * * *",
+		}
 	}
 	return &ScheduledTask{
 		courtsBalanceService: courtsBalanceService,
@@ -60,7 +70,7 @@ func (t *ScheduledTask) Start() {
 	log.Println("启动定时任务...")
 
 	// 线路主动平衡计算 - 从配置读取 cron 表达式
-	t.startCronTask("lineBalance", t.config.LineBalanceCron, t.scheduledCalculateLineBalance)
+	t.startCronTask("lineBalance", t.config.LbCron, t.scheduledCalculateLineBalance)
 
 	// 台区主动平衡计算 - 从配置读取 cron 表达式
 	t.startCronTask("courtsBalance", t.config.CourtsBalanceCron, t.scheduledCalculateCourtsBalance)
@@ -133,32 +143,60 @@ func (t *ScheduledTask) runTask(name string, task func()) {
 	task()
 }
 
-// parseCronToDuration 将Cron表达式转换为Duration（简化版）
+// parseCronToDuration 将Cron表达式转换为Duration（通用解析版）
 // 支持的格式: "秒 分 时 日 月 周"
+// 支持: */n 分钟间隔、每天固定时间
 func (t *ScheduledTask) parseCronToDuration(cronExpr string) time.Duration {
-	// 简化的解析，实际项目中建议使用 github.com/robfig/cron
-	// 这里处理常见的几种情况
-
-	switch cronExpr {
-	case "0 */5 * * * *":
-		// 每5分钟
-		return 5 * time.Minute
-	case "0 */15 * * * *":
-		// 每15分钟
-		return 15 * time.Minute
-	case "0 0 22 * * *":
-		// 每天22:00
-		return 24 * time.Hour
-	case "0 0 16 * * *":
-		// 每天16:00
-		return 24 * time.Hour
-	case "0 0 2 * * *":
-		// 每天02:00
-		return 24 * time.Hour
-	default:
-		// 默认5分钟
+	parts := strings.Fields(cronExpr)
+	if len(parts) != 6 {
+		log.Printf("Cron表达式格式错误 [%s]，期望6个字段，使用默认5分钟", cronExpr)
 		return 5 * time.Minute
 	}
+
+	second, minute, hour := parts[0], parts[1], parts[2]
+	day, month, weekday := parts[3], parts[4], parts[5]
+
+	// 检查是否是每天固定时间执行（秒和分为固定值，时为固定值，日月周为*）
+	if day == "*" && month == "*" && weekday == "*" {
+		// 检查是否为 */n 分钟间隔
+		if strings.HasPrefix(minute, "*/") {
+			intervalStr := strings.TrimPrefix(minute, "*/")
+			interval, err := strconv.Atoi(intervalStr)
+			if err == nil && interval > 0 {
+				if second == "0" && hour == "*" {
+					log.Printf("解析Cron为每%d分钟执行: %s", interval, cronExpr)
+					return time.Duration(interval) * time.Minute
+				}
+				if second == "0" && strings.HasPrefix(hour, "*/") {
+					hourIntervalStr := strings.TrimPrefix(hour, "*/")
+					hourInterval, err := strconv.Atoi(hourIntervalStr)
+					if err == nil && hourInterval > 0 {
+						log.Printf("解析Cron为每%d小时%d分钟执行: %s", hourInterval, interval, cronExpr)
+						return time.Duration(hourInterval*60+interval) * time.Minute
+					}
+				}
+			}
+		}
+
+		// 检查是否为固定分钟（如 0 0 * * * * 即每分钟）
+		if minute == "0" && second == "0" && hour == "*" {
+			log.Printf("解析Cron为每小时执行: %s", cronExpr)
+			return time.Hour
+		}
+
+		// 每天固定时间执行
+		if minute != "*" && hour != "*" {
+			_, minErr := strconv.Atoi(minute)
+			_, hourErr := strconv.Atoi(hour)
+			if minErr == nil && hourErr == nil && second == "0" {
+				log.Printf("解析Cron为每天固定时间执行: %s", cronExpr)
+				return 24 * time.Hour
+			}
+		}
+	}
+
+	log.Printf("未识别的Cron表达式 [%s]，使用默认5分钟", cronExpr)
+	return 5 * time.Minute
 }
 
 // ==================== 定时任务方法 ====================

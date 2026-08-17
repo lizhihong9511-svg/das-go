@@ -33,6 +33,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
+	"github.com/spf13/viper"
 	"sort"
 	"strconv"
 	"strings"
@@ -449,7 +450,7 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 	}
 	equipmentList := make([]*tbaseequipment.TBaseEquipment, 0)
 	baseElectricityUserList := make([]tbaseelectricityuser.TBaseElectricityUser, 0)
-	for _, asset := range assets {
+	for i, asset := range assets {
 		var powerTransformer *tbaseequipment.TBaseEquipment
 		if asset.PowerTransformMrid != "" {
 			// 从 equipmentListDB（设备列表）中查找第一个满足以下条件的变压器设备
@@ -518,9 +519,15 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 				// 优先通过变压器补充电力用户信息，继承变压器链路信息，如果变压器为空继承台区信息
 				if powerTransformer != nil {
 					baseElectricityUser.StationMrid = powerTransformer.StationMrid
-					baseElectricityUser.SubregionMrid = *powerTransformer.SubregionMrid
-					baseElectricityUser.RegionMrid = *powerTransformer.RegionMrid
-					baseElectricityUser.FeederMrid = *powerTransformer.FeederMrid
+					if powerTransformer.SubregionMrid != nil {
+						baseElectricityUser.SubregionMrid = *powerTransformer.SubregionMrid
+					}
+					if powerTransformer.RegionMrid != nil {
+						baseElectricityUser.RegionMrid = *powerTransformer.RegionMrid
+					}
+					if powerTransformer.FeederMrid != nil {
+						baseElectricityUser.FeederMrid = *powerTransformer.FeederMrid
+					}
 				} else if baseRadioArea != nil {
 					baseElectricityUser.StationMrid = baseRadioArea.StationMrid
 					baseElectricityUser.SubregionMrid = baseRadioArea.SubregionMrid
@@ -593,196 +600,197 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 						}
 					}
 				}
-				// 生成设备实例
-				equipmentEntity := &tbaseequipment.TBaseEquipment{}
-				if asset.EquipmentMrid != "" {
-					equipmentEntity.Mrid = asset.EquipmentMrid
-				} else {
-					// 如果系统存在设备实例，用现有设备赋值mrid
-					for _, equ := range equipmentListDB {
-						if asset.Name == equ.Name {
-							equipmentEntity.Mrid = equ.Mrid
-							break
-						}
-					}
-				}
-
-				if equipmentEntity.Mrid == "" {
-					equipmentEntity.CreatedAt = &systemCurrentTime
-				}
-				if equipmentEntity.Mrid == "" {
-					equipmentEntity.Mrid = "PD_" + fmt.Sprintf("%d", time.Now().UnixNano())
-				}
-				asset.EquipmentMrid = equipmentEntity.Mrid
-
-				if asset.EquipmentTypeAliasName == "ChargingGun" && asset.ChargingGunType != nil && *asset.ChargingGunType == 3 {
-					chargingPile := ""
-					if asset.Name != "" {
-						parts := strings.Split(asset.Name, "_")
-						if len(parts) > 0 {
-							chargingPile = parts[0]
-						}
-					}
-					equipmentEntity.AliasName = &chargingPile
-				} else {
-					equipmentEntity.AliasName = &asset.Name
-				}
-				equipmentEntity.Name = asset.Name
-				equipmentEntity.Description = asset.Name
-				if equipmentType != nil {
-					var eqType int64
-					eqType = int64(equipmentType.ID)
-					equipmentEntity.EquipmentType = &eqType
-				}
-				if equipmentType != nil {
-					var eqClass int
-					eqClass = int(equipmentType.EquipmentClass)
-					equipmentEntity.EquipmentClass = &eqClass
-				}
-				if baseRadioArea != nil {
-					equipmentEntity.RadioAreaMrid = &baseRadioArea.Mrid
-				}
-				// 超过28位的sn码，就不拼接8个0；小于或等于28位的sn码才拼接8个0
-				if asset.Sn != "" {
-					if len(asset.Sn) <= 28 {
-						snId := asset.Sn + "00000000"
-						equipmentEntity.SnID = &snId
-					} else {
-						equipmentEntity.SnID = &asset.Sn
-					}
-				}
-				prefixTmp := "收资导入-" + func() string {
-					if baseRadioArea != nil {
-						return baseRadioArea.Name
-					}
-					return "缺失台区"
-				}()
-				equipmentEntity.Prefix = &prefixTmp
-				// 获取设备所属的线路，优先继承变压器，否则继承台区
-				if powerTransformer != nil {
-					if powerTransformer.StationMrid != "" {
-						equipmentEntity.StationMrid = powerTransformer.StationMrid
-					}
-					if powerTransformer.SubregionMrid != nil {
-						equipmentEntity.SubregionMrid = powerTransformer.SubregionMrid
-					}
-					if powerTransformer.RegionMrid != nil {
-						equipmentEntity.RegionMrid = powerTransformer.RegionMrid
-					}
-					if powerTransformer.FeederMrid != nil {
-						equipmentEntity.FeederMrid = powerTransformer.FeederMrid
-					}
-					// 如果变压器存在rtu，并且不是系统rtu，则继承rtu
-					if powerTransformer.RtuMrid != nil && *powerTransformer.RtuMrid != "" && *powerTransformer.RtuMrid != "1848326536090898432" {
-						equipmentEntity.RtuMrid = powerTransformer.RtuMrid
-					}
-				} else if baseRadioArea != nil {
-					equipmentEntity.StationMrid = baseRadioArea.StationMrid
-					equipmentEntity.SubregionMrid = &baseRadioArea.SubregionMrid
-					equipmentEntity.RegionMrid = &baseRadioArea.RegionMrid
-					equipmentEntity.FeederMrid = &baseRadioArea.FeederMrid
-				}
-				// 设置更新时间
-				equipmentEntity.UpdatedAt = &systemCurrentTime
-
-				// 设置父设备MRID
-				if powerTransformer != nil && powerTransformer.Mrid != "" {
-					equipmentEntity.ParentMrid = &powerTransformer.Mrid
-				}
-
-				// 设置电力用户MRID
-				if baseElectricityUser.Mrid != "" {
-					equipmentEntity.ElectricityUserMrid = &baseElectricityUser.Mrid
-				}
-				// 如果设备类型存在，则设置设备对象模型，优先使用设备小类
-				if equipmentType != nil {
-					objectCase := equipmentType.ObjectModel
-					equipmentEntity.ObjectCase = objectCase
-					flagZero := int64(0)
-					equipmentEntity.ObjectCaseFlag = &flagZero
-					ledgerCase := equipmentType.LedgerModel
-					equipmentEntity.LedgerCase = ledgerCase
-					equipmentEntity.LedgerCaseFlag = &flagZero
-				}
-				// 如果设备小类型存在，则设置设备小类相关信息
-				if smallType != nil && smallType.ID != 0 {
-					equipmentEntity.EquipmentSmalltype = &smallType.ID
-					equipmentEntity.EquipmentType = &smallType.EquipmentType
-					objectCase := smallType.ObjectModel
-					equipmentEntity.ObjectCase = &objectCase
-					flagZero := int64(0)
-					equipmentEntity.ObjectCaseFlag = &flagZero
-					ledgerCase := smallType.LedgerModel
-					equipmentEntity.LedgerCase = &ledgerCase
-					equipmentEntity.LedgerCaseFlag = &flagZero
-				}
-				// 如果有台账模版数据则赋值否则使用设备台账模版数据
-				if equipmentEntity.LedgerCase != nil && *equipmentEntity.LedgerCase != "" {
-					var xmlTypeDto common.XmlTypeDto
-					err := s.xmlUtil.ParseXMLToModel(*equipmentEntity.LedgerCase, &xmlTypeDto)
-					if err == nil && xmlTypeDto.ObjectModelLedger != nil {
-						for _, modelXML := range xmlTypeDto.ObjectModelLedger {
-							switch modelXML.Name {
-							case "CommissioningTime":
-								if asset.CommissioningTime != "" {
-									modelXML.Mrid = asset.CommissioningTime
-								}
-							case "RatedCapacity":
-								if asset.SolarPowerInstallCapacity != nil {
-									strValue := fmt.Sprintf("%g", *asset.SolarPowerInstallCapacity)
-									modelXML.Mrid = strValue
-								}
-							case "SolarPowerOperatingCapacity":
-								if asset.SolarPowerRunCapacity != nil {
-									strValue := fmt.Sprintf("%g", *asset.SolarPowerRunCapacity)
-									modelXML.Mrid = strValue
-								}
-							case "ManufacturerName":
-								if asset.Manufacturer != "" {
-									modelXML.Mrid = asset.Manufacturer
-								}
-							case "DeviceModel":
-								if asset.DeviceModel != "" {
-									modelXML.Mrid = asset.DeviceModel
-								}
-							case "ChargingGunType":
-								if asset.ChargingGunType != nil {
-									strValue := fmt.Sprintf("%d", *asset.ChargingGunType)
-									modelXML.Mrid = strValue
-								}
-							case "RatedPower":
-								if asset.RatedPower != nil {
-									strValue := fmt.Sprintf("%g", *asset.RatedPower)
-									modelXML.Mrid = strValue
-								}
-							}
-						}
-
-						updatedLedgerCase, err := s.xmlUtil.SmalltypeToLedgerModel(&xmlTypeDto)
-						if err == nil {
-							equipmentEntity.LedgerCase = &updatedLedgerCase
-							flagZero := int64(0)
-							equipmentEntity.LedgerCaseFlag = &flagZero
-						}
-					}
-				}
-				// SN码相同，即为同一个设备，以收资表里的设备名称、光储充台账数据为准
-				sameFlag := false
-				// 如果设备已存在，则更新设备名称、台账数据
+			}
+			// 生成设备实例
+			equipmentEntity := &tbaseequipment.TBaseEquipment{}
+			if asset.EquipmentMrid != "" {
+				equipmentEntity.Mrid = asset.EquipmentMrid
+			} else {
+				// 如果系统存在设备实例，用现有设备赋值mrid
 				for _, equ := range equipmentListDB {
-					if equipmentEntity.SnID != nil && equ.SnID != nil && *equipmentEntity.SnID == *equ.SnID {
-						// 这里应该执行更新操作，但为了简化，我们只是标记为相同设备
-						// 实际更新操作可能需要调用repository的更新方法
-						s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", equipmentEntity.Mrid).Update("name", equipmentEntity.Name).Update("ledger_case", equipmentEntity.LedgerCase)
-						sameFlag = true
+					if asset.Name == equ.Name {
+						equipmentEntity.Mrid = equ.Mrid
 						break
 					}
 				}
+			}
 
-				if !sameFlag {
-					equipmentList = append(equipmentList, equipmentEntity)
+			if equipmentEntity.Mrid == "" {
+				equipmentEntity.CreatedAt = &systemCurrentTime
+			}
+			if equipmentEntity.Mrid == "" {
+				equipmentEntity.Mrid = "PD_" + fmt.Sprintf("%d", time.Now().UnixNano())
+			}
+			assets[i].EquipmentMrid = equipmentEntity.Mrid
+
+			if asset.EquipmentTypeAliasName == "ChargingGun" && asset.ChargingGunType != nil && *asset.ChargingGunType == 3 {
+				chargingPile := ""
+				if asset.Name != "" {
+					parts := strings.Split(asset.Name, "_")
+					if len(parts) > 0 {
+						chargingPile = parts[0]
+					}
+				}
+				equipmentEntity.AliasName = &chargingPile
+			} else {
+				equipmentEntity.AliasName = &asset.Name
+			}
+			equipmentEntity.Name = asset.Name
+			equipmentEntity.Description = asset.Name
+			if equipmentType != nil {
+				var eqType int64
+				eqType = int64(equipmentType.ID)
+				equipmentEntity.EquipmentType = &eqType
+			}
+			if equipmentType != nil {
+				var eqClass int
+				eqClass = int(equipmentType.EquipmentClass)
+				equipmentEntity.EquipmentClass = &eqClass
+			}
+			if baseRadioArea != nil {
+				equipmentEntity.RadioAreaMrid = &baseRadioArea.Mrid
+			}
+			// 超过28位的sn码，就不拼接8个0；小于或等于28位的sn码才拼接8个0
+			if asset.Sn != "" {
+				if len(asset.Sn) <= 28 {
+					snId := asset.Sn + "00000000"
+					equipmentEntity.SnID = &snId
+				} else {
+					equipmentEntity.SnID = &asset.Sn
 				}
 			}
+			prefixTmp := "收资导入-" + func() string {
+				if baseRadioArea != nil {
+					return baseRadioArea.Name
+				}
+				return "缺失台区"
+			}()
+			equipmentEntity.Prefix = &prefixTmp
+			// 获取设备所属的线路，优先继承变压器，否则继承台区
+			if powerTransformer != nil {
+				if powerTransformer.StationMrid != "" {
+					equipmentEntity.StationMrid = powerTransformer.StationMrid
+				}
+				if powerTransformer.SubregionMrid != nil {
+					equipmentEntity.SubregionMrid = powerTransformer.SubregionMrid
+				}
+				if powerTransformer.RegionMrid != nil {
+					equipmentEntity.RegionMrid = powerTransformer.RegionMrid
+				}
+				if powerTransformer.FeederMrid != nil {
+					equipmentEntity.FeederMrid = powerTransformer.FeederMrid
+				}
+				// 如果变压器存在rtu，并且不是系统rtu，则继承rtu
+				if powerTransformer.RtuMrid != nil && *powerTransformer.RtuMrid != "" && *powerTransformer.RtuMrid != "1848326536090898432" {
+					equipmentEntity.RtuMrid = powerTransformer.RtuMrid
+				}
+			} else if baseRadioArea != nil {
+				equipmentEntity.StationMrid = baseRadioArea.StationMrid
+				equipmentEntity.SubregionMrid = &baseRadioArea.SubregionMrid
+				equipmentEntity.RegionMrid = &baseRadioArea.RegionMrid
+				equipmentEntity.FeederMrid = &baseRadioArea.FeederMrid
+			}
+			// 设置更新时间
+			equipmentEntity.UpdatedAt = &systemCurrentTime
+
+			// 设置父设备MRID
+			if powerTransformer != nil && powerTransformer.Mrid != "" {
+				equipmentEntity.ParentMrid = &powerTransformer.Mrid
+			}
+
+			// 设置电力用户MRID
+			if baseElectricityUser.Mrid != "" {
+				equipmentEntity.ElectricityUserMrid = &baseElectricityUser.Mrid
+			}
+			// 如果设备类型存在，则设置设备对象模型，优先使用设备小类
+			if equipmentType != nil {
+				objectCase := equipmentType.ObjectModel
+				equipmentEntity.ObjectCase = objectCase
+				flagZero := int64(0)
+				equipmentEntity.ObjectCaseFlag = &flagZero
+				ledgerCase := equipmentType.LedgerModel
+				equipmentEntity.LedgerCase = ledgerCase
+				equipmentEntity.LedgerCaseFlag = &flagZero
+			}
+			// 如果设备小类型存在，则设置设备小类相关信息
+			if smallType != nil && smallType.ID != 0 {
+				equipmentEntity.EquipmentSmalltype = &smallType.ID
+				equipmentEntity.EquipmentType = &smallType.EquipmentType
+				objectCase := smallType.ObjectModel
+				equipmentEntity.ObjectCase = &objectCase
+				flagZero := int64(0)
+				equipmentEntity.ObjectCaseFlag = &flagZero
+				ledgerCase := smallType.LedgerModel
+				equipmentEntity.LedgerCase = &ledgerCase
+				equipmentEntity.LedgerCaseFlag = &flagZero
+			}
+			// 如果有台账模版数据则赋值否则使用设备台账模版数据
+			if equipmentEntity.LedgerCase != nil && *equipmentEntity.LedgerCase != "" {
+				var xmlTypeDto common.XmlTypeDto
+				err := s.xmlUtil.ParseXMLToModel(*equipmentEntity.LedgerCase, &xmlTypeDto)
+				if err == nil && xmlTypeDto.ObjectModelLedger != nil {
+					for _, modelXML := range xmlTypeDto.ObjectModelLedger {
+						switch modelXML.Name {
+						case "CommissioningTime":
+							if asset.CommissioningTime != "" {
+								modelXML.Mrid = asset.CommissioningTime
+							}
+						case "RatedCapacity":
+							if asset.SolarPowerInstallCapacity != nil {
+								strValue := fmt.Sprintf("%g", *asset.SolarPowerInstallCapacity)
+								modelXML.Mrid = strValue
+							}
+						case "SolarPowerOperatingCapacity":
+							if asset.SolarPowerRunCapacity != nil {
+								strValue := fmt.Sprintf("%g", *asset.SolarPowerRunCapacity)
+								modelXML.Mrid = strValue
+							}
+						case "ManufacturerName":
+							if asset.Manufacturer != "" {
+								modelXML.Mrid = asset.Manufacturer
+							}
+						case "DeviceModel":
+							if asset.DeviceModel != "" {
+								modelXML.Mrid = asset.DeviceModel
+							}
+						case "ChargingGunType":
+							if asset.ChargingGunType != nil {
+								strValue := fmt.Sprintf("%d", *asset.ChargingGunType)
+								modelXML.Mrid = strValue
+							}
+						case "RatedPower":
+							if asset.RatedPower != nil {
+								strValue := fmt.Sprintf("%g", *asset.RatedPower)
+								modelXML.Mrid = strValue
+							}
+						}
+					}
+
+					updatedLedgerCase, err := s.xmlUtil.SmalltypeToLedgerModel(&xmlTypeDto)
+					if err == nil {
+						equipmentEntity.LedgerCase = &updatedLedgerCase
+						flagZero := int64(0)
+						equipmentEntity.LedgerCaseFlag = &flagZero
+					}
+				}
+			}
+			// SN码相同，即为同一个设备，以收资表里的设备名称、光储充台账数据为准
+			sameFlag := false
+			// 如果设备已存在，则更新设备名称、台账数据
+			for _, equ := range equipmentListDB {
+				if equipmentEntity.SnID != nil && equ.SnID != nil && *equipmentEntity.SnID == *equ.SnID {
+					// 这里应该执行更新操作，但为了简化，我们只是标记为相同设备
+					// 实际更新操作可能需要调用repository的更新方法
+					s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", equipmentEntity.Mrid).Update("name", equipmentEntity.Name).Update("ledger_case", equipmentEntity.LedgerCase)
+					sameFlag = true
+					break
+				}
+			}
+
+			if !sameFlag {
+				equipmentList = append(equipmentList, equipmentEntity)
+			}
+
 			break
 		default:
 			break
@@ -820,7 +828,7 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 	}
 	if len(equipmentList) > 0 {
 		// 这里需要调用设备服务进行批量保存
-		// s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentList)
+		_, _ = s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentList)
 
 		// 增量同步
 		var mridList []string
@@ -851,6 +859,7 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 							Equipment: *equipmentTemp,
 						}
 						baseEquipmentSmalltypeDto := equipment.BaseEquipmentSmalltypeDTO{
+							Id:         *equipmentTemp.EquipmentSmalltype,
 							XmlTypeDto: xmlObject,
 						}
 						addEquipmentAndCase.BaseEquipmentSmalltypeDto = baseEquipmentSmalltypeDto
@@ -1809,7 +1818,6 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 	}
 	return true, nil
 }
-
 func (s *equipmentService) ListByMridList(c *gin.Context, dto equipment.EquipmentQueryDTO) ([]*equipment.EquipmentVO, error) {
 	var equipmentClassList []int32
 	if dto.Equclassid != nil {
@@ -1929,40 +1937,36 @@ func (s *equipmentService) BatchUpdate(c *gin.Context, equipmentAndUpdateStation
 }
 
 func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO *equipment.UpdateEquipmentDTO) (bool, error) {
+	//log.Infof("UpdateEquipmentRPC start:", updateEquipmentDTO)
 	equipmentNew := updateEquipmentDTO.Equipment
 	equipmentOld, _ := s.repo.GetById(c, equipmentNew.Mrid)
 	if equipmentOld == nil {
-		return false, errors.WithCode(code.ErrBusinessCode, "设备不存在")
+		return false, errors.New("设备不存在")
 	}
 	if equipmentNew.Name == "" {
 		equipmentNew.Name = equipmentOld.Name
 	}
-	addPointFlag := updateEquipmentDTO.AddPointFlag
-	if equipmentNew.RtuMrid != nil {
-		if equipmentOld.RtuMrid == nil {
-			addPointFlag = true
-		} else if *equipmentNew.RtuMrid != *equipmentOld.RtuMrid {
-			addPointFlag = true
-		} else if equipmentNew.EquipmentSmalltype != nil {
-			if equipmentOld.EquipmentSmalltype == nil {
-				addPointFlag = true
-			} else if *equipmentNew.EquipmentSmalltype != *equipmentOld.EquipmentSmalltype {
-				addPointFlag = true
-			}
-		}
-	} else {
-		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题无法重新生成采集点", equipmentNew.Mrid, equipmentNew.RtuMrid))
+	//只有是终端管理调用都重新生成点表
+	addPointFlag := true
+	//如果rtu为空则不更新
+	if equipmentNew.RtuMrid == nil {
+		log.Info(fmt.Sprintf("设备：%s【终端】传入的RTU：%v有问题,现将已有的RTU:%v赋值进入设备", equipmentNew.Mrid, equipmentNew.RtuMrid, equipmentOld.RtuMrid))
+		equipmentNew.RtuMrid = equipmentOld.RtuMrid
 	}
 	var equipmentTypes []tbaseequipmenttype.TBaseEquipmentType
 	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipmenttype.TBaseEquipmentType{}).Find(&equipmentTypes)
 	equipmentOneMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
 	equipmentTwoMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
+	equipmentOneList := make([]int32, 0)
+	equipmentTwoList := make([]int32, 0)
 	if len(equipmentTypes) > 0 {
 		for _, equipmentType := range equipmentTypes {
 			if equipmentType.EquipmentClass == 1 {
 				equipmentOneMap[equipmentType.ID] = &equipmentType
+				equipmentOneList = append(equipmentOneList, equipmentType.ID)
 			} else if equipmentType.EquipmentClass == 2 {
 				equipmentTwoMap[equipmentType.ID] = &equipmentType
+				equipmentTwoList = append(equipmentTwoList, equipmentType.ID)
 			}
 		}
 	}
@@ -2034,6 +2038,14 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 	}
 	currentTime := time.Now().UnixMilli()
 	equipmentNew.UpdatedAt = &currentTime
+	var equipmentSmallTypesDTU []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
+	s.srv.Store().GetGORMDB().Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).Where("alias_name like ?", "%DTU%").Find(&equipmentSmallTypesDTU)
+	mapDTUType := make(map[int64]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype)
+	if equipmentSmallTypesDTU != nil && len(equipmentSmallTypesDTU) > 0 {
+		for _, smalltype := range equipmentSmallTypesDTU {
+			mapDTUType[smalltype.ID] = smalltype
+		}
+	}
 	if equipmentNew.EquipmentType != nil && equipmentOneMap[int32(*equipmentNew.EquipmentType)] != nil {
 		//是一次设备需要进行判断是否有父设备
 		if equipmentNew.ParentMrid != nil && *equipmentNew.ParentMrid != "" {
@@ -2043,7 +2055,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 				return false, errors.WithCode(code.ErrBusinessCode, "设备父设备不存在")
 			}
 			if parentEquipment.EquipmentType != nil && equipmentTwoMap[int32(*parentEquipment.EquipmentType)] != nil {
-				if parentEquipment.EquipmentType != nil && (*parentEquipment.EquipmentType == 20004 || *parentEquipment.EquipmentType == 20005) {
+				if parentEquipment.EquipmentType != nil && (*parentEquipment.EquipmentType == 20004 || *parentEquipment.EquipmentType == 20005 || mapDTUType[*parentEquipment.EquipmentSmalltype] != nil) {
 					log.Infof("一次设备关联二次设备为FTU/DTU,将采用二次设备点表生成采集点")
 					objectCase = *parentEquipment.ObjectCase
 					var smalltypeDtoParent equipment.BaseEquipmentSmalltypeDTO
@@ -2057,19 +2069,12 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 		}
 	} else if equipmentNew.EquipmentType != nil && equipmentTwoMap[int32(*equipmentNew.EquipmentType)] != nil {
 		//是二次设备
-		var equipmentSmallTypesDTU []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
-		s.srv.Store().GetGORMDB().Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).Where("alias_name like ?", "%DTU%").Find(&equipmentSmallTypesDTU)
-		mapDTUType := make(map[int64]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype)
-		if equipmentSmallTypesDTU != nil && len(equipmentSmallTypesDTU) > 0 {
-			for _, smalltype := range equipmentSmallTypesDTU {
-				mapDTUType[smalltype.ID] = smalltype
-			}
-		}
+
 		// 判断是否是DTU设备/FTU设备
 		if equipmentNew.EquipmentType != nil && (*equipmentNew.EquipmentType == 20004 || *equipmentNew.EquipmentType == 20005 || mapDTUType[*equipmentNew.EquipmentSmalltype] != nil) {
 			//查询所有绑定了改设备的一次设备
 			var equipmentOnes []*tbaseequipment.TBaseEquipment
-			s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid = ?", equipmentNew.Mrid).Where("equipment_class = ?", 1).Find(&equipmentOnes)
+			s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid = ?", equipmentNew.Mrid).Where("equipment_class in (?)", equipmentOneList).Find(&equipmentOnes)
 			if equipmentOnes != nil && len(equipmentOnes) > 0 {
 				//更新所有一次设备的采集点点表
 				go func() {
@@ -2148,7 +2153,6 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 			hasRtu = true
 		} else {
 			log.Error("设备关联的rtu不存在")
-			return false, errors.WithCode(code.ErrBusinessCode, "设备关联的rtu不存在")
 		}
 		if beforeEquipment != nil && beforeEquipment.RtuMrid != nil &&
 			*equipmentEntity.RtuMrid != *beforeEquipment.RtuMrid {
@@ -2162,10 +2166,35 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 			if equipmentEntity.EquipmentSmalltype != beforeEquipment.EquipmentSmalltype {
 				log.Info("设备小类改变，需要更新设备小类")
 				addPointFlag = true
+				removeFlag = true
 			}
 		}
 	}
-
+	equipmentUpdateSendMq := viper.GetBool("equipment.update.sendMq")
+	//如果
+	if equipmentUpdateSendMq {
+		if beforeEquipment == nil || beforeEquipment.ParentMrid != equipmentEntity.ParentMrid {
+			//通知一二次设备转换服务
+			//todo
+		}
+	}
+	var equipmentTypes []tbaseequipmenttype.TBaseEquipmentType
+	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipmenttype.TBaseEquipmentType{}).Find(&equipmentTypes)
+	equipmentOneMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
+	equipmentTwoMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
+	equipmentOneList := make([]int32, 0)
+	equipmentTwoList := make([]int32, 0)
+	if len(equipmentTypes) > 0 {
+		for _, equipmentType := range equipmentTypes {
+			if equipmentType.EquipmentClass == 1 {
+				equipmentOneMap[equipmentType.ID] = &equipmentType
+				equipmentOneList = append(equipmentOneList, equipmentType.ID)
+			} else if equipmentType.EquipmentClass == 2 {
+				equipmentTwoMap[equipmentType.ID] = &equipmentType
+				equipmentTwoList = append(equipmentTwoList, equipmentType.ID)
+			}
+		}
+	}
 	var equipmentSmallTypesDTU []*tbaseequipmentsmalltype.TBaseEquipmentSmalltype
 	s.srv.Store().GetGORMDB().Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).Where("alias_name like ?", "%DTU%").Find(&equipmentSmallTypesDTU)
 	mapDTUType := make(map[int64]*tbaseequipmentsmalltype.TBaseEquipmentSmalltype)
@@ -2174,7 +2203,7 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 			mapDTUType[smalltype.ID] = smalltype
 		}
 	}
-	if equipmentEntity.EquipmentClass != nil && *equipmentEntity.EquipmentClass == 1 {
+	if equipmentEntity.EquipmentType != nil && equipmentOneMap[int32(*equipmentEntity.EquipmentType)] != nil {
 		//是一次设备需要进行判断是否有父设备
 		if equipmentEntity.ParentMrid != nil && *equipmentEntity.ParentMrid != "" {
 			parentEquipment, _ := s.srv.Store().EquipmentRepository().GetById(c, *equipmentEntity.ParentMrid)
@@ -2182,7 +2211,7 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 				log.Error("设备父设备不存在")
 				return false, errors.WithCode(code.ErrBusinessCode, "设备父设备不存在")
 			}
-			if parentEquipment.EquipmentClass != nil && *parentEquipment.EquipmentClass == 2 {
+			if parentEquipment.EquipmentType != nil && equipmentTwoMap[int32(*parentEquipment.EquipmentType)] != nil {
 				if parentEquipment.EquipmentType != nil && (*parentEquipment.EquipmentType == 20004 || *parentEquipment.EquipmentType == 20005 || mapDTUType[*parentEquipment.EquipmentSmalltype] != nil) {
 					log.Infof("一次设备关联二次设备为FTU/DTU,将采用二次设备点表生成采集点")
 					objectCase = *parentEquipment.ObjectCase
@@ -2195,13 +2224,14 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 				log.Warn("设备父设备不是二次设备！")
 			}
 		}
-	} else if equipmentEntity.EquipmentClass != nil && *equipmentEntity.EquipmentClass == 2 { //是二次设备
+	} else if equipmentEntity.EquipmentType != nil && equipmentTwoMap[int32(*equipmentEntity.EquipmentType)] != nil {
+		//是二次设备
 
 		// 判断是否是DTU设备/FTU设备
 		if equipmentEntity.EquipmentType != nil && (*equipmentEntity.EquipmentType == 20004 || *equipmentEntity.EquipmentType == 20005 || mapDTUType[*equipmentEntity.EquipmentSmalltype] != nil) {
 			//查询所有绑定了改设备的一次设备
 			var equipmentOnes []*tbaseequipment.TBaseEquipment
-			s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid = ?", equipmentEntity.Mrid).Where("equipment_class = ?", 1).Find(&equipmentOnes)
+			s.srv.Store().GetGORMDB().Model(&tbaseequipment.TBaseEquipment{}).Where("parent_mrid = ?", equipmentEntity.Mrid).Where("equipment_type in (?)", equipmentOneList).Find(&equipmentOnes)
 			if equipmentOnes != nil && len(equipmentOnes) > 0 {
 				//更新所有一次设备的采集点点表
 				go func() {
@@ -2211,9 +2241,7 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 							BaseEquipmentSmalltypeDto: updataEquipmentAndCase.BaseEquipmentSmalltypeDto,
 							AddPointFlag:              &addPointFlag,
 						}
-						if removeFlag {
-							_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentOne.Mrid)
-						}
+						_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentEntity.Mrid)
 						resAdd, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCaseOne)
 						if !resAdd {
 							log.Infof("生成设备：%s 设备点表失败 ", equipmentOne.Mrid)
@@ -2558,7 +2586,7 @@ func (s *equipmentService) AddEquipmentAndCaseRPC(c *gin.Context, e *equipment.A
 				_, _ = s.srv.AcqStore().AcqRtuRepository().AddRtu(c, rtu)
 			}
 			if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
-				equipmentEntity.RtuMrid = &equipmentEntity.Mrid
+				equipmentEntity.RtuMrid = &rtu.Mrid
 			}
 			addPointFlag = true
 		}
@@ -2711,11 +2739,11 @@ func (s *equipmentService) AddEquipmentAndCase(c *gin.Context, addEquipmentAndCa
 	currentTime := time.Now().UnixMilli()
 	equipmentEntity.CreatedAt = &currentTime
 	equipmentEntity.UpdatedAt = &currentTime
+	addEquipmentAndCase.Equipment = equipmentEntity
 	resAdd, err := s.repo.Add(c, &equipmentEntity)
 	if !resAdd {
 		return false, err
 	}
-	addEquipmentAndCase.Equipment = equipmentEntity
 	//增量同步
 	s.srv.BaseScadaService().SetStringSaveOrUpdateTmpRedis(c, equipmentEntity.Mrid, scada_api.ADD.GetOperation(), scada_api.UPDATE_EQUIPMENT.GetKey(), scada_api.TABLE_EQUIPMENT.GetTableName())
 	if *addPointFlag {
@@ -2776,7 +2804,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equip
 		resRTUGroup, _ := s.srv.AcqService().AcqRtuService().GetRTUGroup(c)
 		if resRTUGroup != nil && len(resRTUGroup) > 0 {
 			// 1. 过滤：移除 childRtuCount >= 1024 的元素（和Java removeIf 逻辑一致）
-			var filteredList []*acq.AcqGroupDTO // 替换成你实际的结构体类型 acq.TAcqGroup
+			filteredList := make([]*acq.AcqGroupDTO, 0) // 替换成你实际的结构体类型 acq.TAcqGroup
 			for _, item := range resRTUGroup {
 				if *item.ChildRtuCount < 1024 { // 只保留 <1024 的
 					filteredList = append(filteredList, item)
@@ -2912,7 +2940,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherNew(c *gin.Context, addEquip
 		}
 		_, _ = s.srv.AcqStore().AcqRtuRepository().AddRtu(c, &acqRtu)
 		if equipmentEntity.RtuMrid == nil || *equipmentEntity.RtuMrid == "" {
-			equipmentEntity.RtuMrid = &equipmentEntity.Mrid
+			equipmentEntity.RtuMrid = &acqRtu.Mrid
 		}
 		addPointFlag = true
 	}
@@ -3505,10 +3533,11 @@ func (s *equipmentService) createAcqPoint(equipmentMrid string, equipmentName st
 	acqPoint.Name = name
 	acqPoint.Description = name
 	acqPoint.Prefix = "" // 空字符串
-	// PointNo 不设置，保持默认值 0 如果有用配置直接用
+	// PointNo 不设置，保持默认值 0
 	if modelXML.PointNo != nil {
 		acqPoint.PointNo = int32(*modelXML.PointNo)
 	}
+
 	return acqPoint
 }
 

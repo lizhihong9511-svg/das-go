@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 )
@@ -29,6 +32,24 @@ type BalanceConfigService interface {
 
 	// GetLastNetParam 查询微电网最新主动平衡参数
 	GetLastNetParam(ctx context.Context, areaId string, areaType enums.AreaTypeEnum) (*api.NetWorkBalanceParamVo, error)
+
+	// GetVoltageInfo 查询电压合格信息
+	GetVoltageInfo(ctx context.Context, areaId string, token string) (*api.VoltageInfoVo, error)
+
+	// MockBalanceVol 模拟主动平衡-电压
+	MockBalanceVol(ctx context.Context, loadInfoVo *api.VoltageInfoVo, regionId string) (*api.BalanceDto, error)
+
+	// MockBalance 模拟主动平衡-电流
+	MockBalance(ctx context.Context, loadInfoVo *api.LoadInfoVo, regionId string) (*api.BalanceDto, error)
+
+	// GetTransformerInfo 查询配变负载信息
+	GetTransformerInfo(ctx context.Context, areaId string, token string) (*api.LoadInfoVo, error)
+
+	// GetControlList 查询设备列表
+	GetControlList(ctx context.Context, areaId string, regionId string) ([]*api.ControlAreaVo, error)
+
+	// SendControlValue 下发调节命令值
+	SendControlValue(ctx context.Context, list []*api.ControlAreaVo, regionId string, token string) (bool, error)
 
 	// SpecialHandleConfig 特殊处理配置（根据线路ID获取启用的平衡配置）
 	SpecialHandleConfig(ctx context.Context, lineId string) ([]*api.BalanceConfig, error)
@@ -517,6 +538,7 @@ func (s *balanceConfigService) GetCourtsLastParam(ctx context.Context, courtsId 
 			paramVo.AreaName = calcResult.AreaName
 			paramVo.Inputs = calcResult.Inputs
 			paramVo.Counts = calcResult.Counts
+			paramVo.CourtsValue = calcResult.CourtsValue
 			paramVo.Outputs = calcResult.Outputs
 		}
 	} else {
@@ -641,6 +663,354 @@ func (s *balanceConfigService) ListRunConfigLineIds(ctx context.Context) ([]stri
 		return nil, fmt.Errorf("查询运行配置线路ID失败: %w", err)
 	}
 	return lineIds, nil
+}
+
+// GetVoltageInfo 查询电压合格信息
+func (s *balanceConfigService) GetVoltageInfo(ctx context.Context, areaId string, token string) (*api.VoltageInfoVo, error) {
+	if strings.TrimSpace(areaId) == "" {
+		return nil, fmt.Errorf("区域ID不能为空")
+	}
+
+	// 查询台区下配变
+	deviceInfo, err := s.yfkAdapter.GetTransformerById(ctx, token, areaId)
+	if err != nil {
+		return nil, fmt.Errorf("查询配变信息失败: %w", err)
+	}
+	if deviceInfo == nil || deviceInfo.Id == "" {
+		return nil, fmt.Errorf("未查询到配变 %s", areaId)
+	}
+
+	// 获取设备详细信息
+	equipmentDTO, err := s.yfkAdapter.GetDeviceById(ctx, "", deviceInfo.Id)
+	if err != nil {
+		return nil, fmt.Errorf("查询设备详细信息失败: %w", err)
+	}
+	if equipmentDTO == nil {
+		return nil, fmt.Errorf("设备详细信息为空: %s", deviceInfo.Id)
+	}
+
+	// 构建返回结果
+	loadInfoVo := &api.VoltageInfoVo{
+		AreaId: areaId,
+	}
+
+	// 设置额定电压
+	if equipmentDTO.RatedVoltage != nil && *equipmentDTO.RatedVoltage > 0 {
+		loadInfoVo.RatedVoltage = *equipmentDTO.RatedVoltage
+	} else {
+		return nil, fmt.Errorf("配变没有配置额定电压")
+	}
+
+	// 设置当前电压
+	if equipmentDTO.Voltage != nil {
+		loadInfoVo.NowVoltage = *equipmentDTO.Voltage
+	}
+
+	// 设置当前负载率
+	if equipmentDTO.LoadRate != nil {
+		loadInfoVo.NowLoad = *equipmentDTO.LoadRate
+	}
+
+	// 设置电压合格率
+	if equipmentDTO.NowLoad != nil {
+		loadInfoVo.NowLoad = *equipmentDTO.NowLoad
+	}
+
+	// 计算电压上下限
+	highVol := loadInfoVo.RatedVoltage * 1.1
+	lowVol := loadInfoVo.RatedVoltage * 0.9
+	loadInfoVo.OverVoltage = highVol
+	loadInfoVo.LowVoltage = lowVol
+
+	return loadInfoVo, nil
+}
+
+// MockBalanceVol 模拟主动平衡-电压
+func (s *balanceConfigService) MockBalanceVol(ctx context.Context, loadInfoVo *api.VoltageInfoVo, regionId string) (*api.BalanceDto, error) {
+	if loadInfoVo == nil || loadInfoVo.AreaId == "" {
+		return nil, fmt.Errorf("区域ID不能为空")
+	}
+
+	// 查询电压合格的平衡配置
+	configList, err := s.configRepo.ListByAreaIdAndType(ctx, loadInfoVo.AreaId, enums.AreaTypeCourts, enums.StatusRun)
+	if err != nil {
+		return nil, fmt.Errorf("查询平衡配置失败: %w", err)
+	}
+
+	// 过滤出电压合格的配置
+	var voltageConfig *api.BalanceConfig
+	for _, config := range configList {
+		if config.Identifier.Key == enums.IdentifyVoltageQualified.Key && config.RunStatus == enums.StatusRun {
+			voltageConfig = config
+			break
+		}
+	}
+
+	if voltageConfig == nil {
+		return nil, fmt.Errorf("未找到电压合格的运行配置")
+	}
+
+	// 构建控制区域
+	controlAreas := []api.ControlAreaDto{
+		{
+			ControlAreaId:   loadInfoVo.AreaId,
+			ControlAreaName: voltageConfig.AreaName,
+		},
+	}
+
+	// 调用 courtsBalanceService 计算电压平衡
+	balanceDto, err := s.courtsBalanceService.CalcVoltageBalance(ctx, *voltageConfig, controlAreas, enums.AllotAdjustMean, enums.AreaTypeCourts, loadInfoVo.TestVoltage)
+	if err != nil {
+		return nil, fmt.Errorf("组装电压平衡调控值输入参数异常: %w", err)
+	}
+
+	if balanceDto == nil || len(balanceDto.ControlEquipments) == 0 {
+		return nil, fmt.Errorf("电压平衡调控值输入参数控制列表，返回值为空")
+	}
+
+	// 智能调度算法-调节功率
+	err = s.courtsBalanceService.AdjustPowerForBalance(ctx, balanceDto)
+	if err != nil {
+		return nil, fmt.Errorf("调节功率失败: %w", err)
+	}
+	// 验证 NeedRegulateP 不为空，并推送调节值到前端
+	for _, dto := range balanceDto.ControlEquipments {
+		if dto.NeedRegulateP == 0 {
+			return nil, fmt.Errorf("主动平衡计算错误，返回值为null")
+		}
+		balance := float32(dto.NeedRegulateP / 1000.0)
+		vo := &api.ControlResultVo{
+			Counts:      balance,
+			TargetValue: balance,
+			CourtsValue: balance,
+			LineValue:   0,
+		}
+		topic := fmt.Sprintf("/UIOT/hb/Balance/%s", loadInfoVo.MessageId)
+		msg := api.NewMqttMessageVo(vo)
+		data, _ := json.Marshal(msg)
+		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
+			token := mqttclient.Cli.Publish(topic, 1, false, data)
+			if token.Wait() && token.Error() != nil {
+				log.Printf("MQTT推送调节值失败: %v", token.Error())
+			} else {
+				log.Printf("MQTT推送调节值成功: %s", data)
+			}
+		}
+	}
+	return balanceDto, nil
+}
+
+// GetTransformerInfo 查询配变负载信息
+func (s *balanceConfigService) GetTransformerInfo(ctx context.Context, areaId string, token string) (*api.LoadInfoVo, error) {
+	if strings.TrimSpace(areaId) == "" {
+		return nil, fmt.Errorf("区域ID不能为空")
+	}
+
+	// 查询台区下配变
+	deviceInfo, err := s.yfkAdapter.GetTransformerById(ctx, token, areaId)
+	if err != nil {
+		return nil, fmt.Errorf("查询配变信息失败: %w", err)
+	}
+	if deviceInfo == nil || deviceInfo.Id == "" {
+		return nil, fmt.Errorf("未查询到配变 %s", areaId)
+	}
+
+	// 获取设备详细信息
+	equipmentDTO, err := s.yfkAdapter.GetDeviceById(ctx, "", deviceInfo.Id)
+	if err != nil {
+		return nil, fmt.Errorf("查询设备详细信息失败: %w", err)
+	}
+	if equipmentDTO == nil {
+		return nil, fmt.Errorf("设备详细信息为空: %s", deviceInfo.Id)
+	}
+
+	// 构建返回结果
+	loadInfoVo := &api.LoadInfoVo{
+		AreaId:    areaId,
+		MessageId: areaId,
+	}
+
+	// 设置当前负载率
+	if equipmentDTO.LoadRate != nil {
+		loadInfoVo.NowLoad = *equipmentDTO.LoadRate
+	}
+
+	// 设置额定电流
+	if equipmentDTO.RatedCurrent != nil {
+		loadInfoVo.RatedCurrent = *equipmentDTO.RatedCurrent
+	}
+
+	// 查询主动平衡配置参数（配变不过载）
+	configList, err := s.configRepo.ListByAreaIdAndType(ctx, areaId, enums.AreaTypeCourts, enums.StatusRun)
+	if err != nil {
+		return nil, fmt.Errorf("查询平衡配置失败: %w", err)
+	}
+
+	// 过滤出配变不过载的配置
+	var transformerNotOverConfig *api.BalanceConfig
+	for _, config := range configList {
+		if config.Identifier.Key == enums.IdentifyTransformerNotOver.Key && config.RunStatus == enums.StatusRun {
+			transformerNotOverConfig = config
+			break
+		}
+	}
+
+	if transformerNotOverConfig == nil {
+		return nil, fmt.Errorf("台区 %s，未查询主动平衡配置参数", areaId)
+	}
+
+	// 设置目标负载率
+	loadInfoVo.TargetLoad = transformerNotOverConfig.LimitValue
+
+	// 计算目标电流
+	if loadInfoVo.RatedCurrent != 0 {
+		loadInfoVo.TargetCurrent = transformerNotOverConfig.LimitValue * loadInfoVo.RatedCurrent / 100
+	} else {
+		return nil, fmt.Errorf("配变 %s 未配置额定电流", deviceInfo.Name)
+	}
+
+	// 设置当前电流
+	if equipmentDTO.Current != nil {
+		loadInfoVo.NowCurrent = *equipmentDTO.Current
+	}
+
+	return loadInfoVo, nil
+}
+
+// MockBalance 模拟主动平衡-电流
+func (s *balanceConfigService) MockBalance(ctx context.Context, loadInfoVo *api.LoadInfoVo, regionId string) (*api.BalanceDto, error) {
+	if loadInfoVo == nil || loadInfoVo.AreaId == "" {
+		return nil, fmt.Errorf("区域ID不能为空")
+	}
+
+	// 查询配变不过载的平衡配置
+	configList, err := s.configRepo.ListByAreaIdAndType(ctx, loadInfoVo.AreaId, enums.AreaTypeCourts, enums.StatusRun)
+	if err != nil {
+		return nil, fmt.Errorf("查询平衡配置失败: %w", err)
+	}
+
+	// 过滤出配变不过载的配置
+	var transformerNotOverConfig *api.BalanceConfig
+	for _, config := range configList {
+		if config.Identifier.Key == enums.IdentifyTransformerNotOver.Key && config.RunStatus == enums.StatusRun {
+			transformerNotOverConfig = config
+			break
+		}
+	}
+
+	if transformerNotOverConfig == nil {
+		return nil, fmt.Errorf("未找到配变不过载的运行配置")
+	}
+
+	// 构建控制区域
+	controlAreas := []api.ControlAreaDto{
+		{
+			ControlAreaId:   loadInfoVo.AreaId,
+			ControlAreaName: transformerNotOverConfig.AreaName,
+		},
+	}
+
+	// 调用 courtsBalanceService 计算电流平衡
+	balanceDto, err := s.courtsBalanceService.CalcCurrentBalance(ctx, *transformerNotOverConfig, controlAreas, enums.AllotAdjustMean, enums.AreaTypeCourts, loadInfoVo.TestCurrent)
+	if err != nil {
+		return nil, fmt.Errorf("组装电流调节值输入参数异常: %w", err)
+	}
+
+	if balanceDto == nil || len(balanceDto.ControlEquipments) == 0 {
+		return nil, fmt.Errorf("电流平衡调控值输入参数控制列表，返回值为空")
+	}
+
+	// 智能调度算法-调节功率
+	err = s.courtsBalanceService.AdjustPowerForBalance(ctx, balanceDto)
+	if err != nil {
+		return nil, fmt.Errorf("调节功率失败: %w", err)
+	}
+
+	// 验证 NeedRegulateP 不为空，并推送调节值到前端
+	for _, dto := range balanceDto.ControlEquipments {
+		if dto.NeedRegulateP == 0 {
+			return nil, fmt.Errorf("主动平衡计算错误，返回值为null")
+		}
+		balance := float32(dto.NeedRegulateP / 1000.0)
+		vo := &api.ControlResultVo{
+			Counts:      balance,
+			TargetValue: balance,
+			CourtsValue: balance,
+			LineValue:   0,
+		}
+		topic := fmt.Sprintf("/UIOT/hb/Balance/%s", loadInfoVo.MessageId)
+		msg := api.NewMqttMessageVo(vo)
+		data, _ := json.Marshal(msg)
+		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
+			token := mqttclient.Cli.Publish(topic, 1, false, data)
+			if token.Wait() && token.Error() != nil {
+				log.Printf("MQTT推送调节值失败: %v", token.Error())
+			} else {
+				log.Printf("MQTT推送调节值成功: %s", data)
+			}
+		}
+	}
+
+	return balanceDto, nil
+}
+
+// GetControlList 查询设备列表
+func (s *balanceConfigService) GetControlList(ctx context.Context, areaId string, regionId string) ([]*api.ControlAreaVo, error) {
+	if areaId == "" {
+		return nil, fmt.Errorf("区域ID不能为空")
+	}
+
+	// 查询台区下的可控设备（储能、光伏、充电桩等）
+	// 设备类型：10006-储能, 10007-光伏, 10013-充电桩
+	equipmentTypes := []string{"10006"}
+	// 同时传入FeederMrid和RadioAreaMrid，底层会根据实际情况查询
+	equipments, err := s.yfkAdapter.GetListByTypes(ctx, "", "", areaId, equipmentTypes)
+	if err != nil {
+		return nil, fmt.Errorf("查询设备列表失败: %w", err)
+	}
+
+	// 转换为 ControlAreaVo
+	result := make([]*api.ControlAreaVo, 0, len(equipments))
+	for _, eq := range equipments {
+		if eq != nil {
+			vo := &api.ControlAreaVo{
+				ID:            eq.Mrid,
+				Name:          eq.Name,
+				Mrid:          eq.Mrid,
+				EquipmentType: eq.EquipmentType,
+				AreaId:        areaId,
+				MessageId:     areaId,
+				// 当前有功、无功、控制值等需要从实时数据中获取，暂时设为nil
+			}
+			result = append(result, vo)
+		}
+	}
+
+	return result, nil
+}
+
+// SendControlValue 下发调节命令值
+func (s *balanceConfigService) SendControlValue(ctx context.Context, list []*api.ControlAreaVo, regionId string, token string) (bool, error) {
+	if list == nil || len(list) == 0 {
+		return false, fmt.Errorf("控制区域列表不能为空")
+	}
+
+	// TODO: 实现下发调节命令值的业务逻辑
+	// 这里需要根据实际需求调用相应的设备控制接口
+	// 例如：通过 yfkAdapter 或其他服务下发控制命令到设备
+
+	// 示例：遍历控制区域列表，下发控制值
+	for _, controlArea := range list {
+		if controlArea == nil {
+			continue
+		}
+
+		// 根据设备类型和MRID下发控制命令
+		// 这里需要根据实际业务逻辑实现
+		// 例如：调用设备控制API、发送MQTT消息等
+	}
+
+	return true, nil
 }
 
 // handleCourtsOutputList 处理台区输出列表

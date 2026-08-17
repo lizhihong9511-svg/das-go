@@ -672,7 +672,7 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(low
 		if dto.PsrId == "" {
 			dto.PsrId = psrId
 		}
-		userGroupsByPsrID[psrId] = append(userGroupsByPsrID[psrId], dto)
+		userGroupsByPsrID[dto.PsrId] = append(userGroupsByPsrID[dto.PsrId], dto)
 	}
 
 	// 构建 GraphicsUserInfoConfigs
@@ -717,7 +717,9 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(low
 
 		userInfoConfigs = append(userInfoConfigs, userInfoConfig)
 	}
-
+	if userInfoConfigs == nil || len(userInfoConfigs) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "台区下没有用户")
+	}
 	return userInfoConfigs, nil
 }
 func (s *topoGraphService) buildGraphicsUserInfoConfigs(lowVoltageAreaUserInfoMap map[string]*api2.LowVoltageAreaUserInfo) ([]*api2.GraphicsUserInfoConfigs, error) {
@@ -1246,7 +1248,7 @@ func (s *topoGraphService) buildDedicatedAreaDiagramParams(req *api.GenerateDedi
 	// 设置返回选项
 	args.ReturnOutput = true
 	args.ReturnSvg = true
-	args.ReturnCim = true
+	args.ReturnCim = false
 
 	drawBatchArgsList = append(drawBatchArgsList, args)
 	return drawBatchArgsList, nil

@@ -38,3 +38,57 @@ type MonitorInfo struct {
 	// 台区名称
 	Name string `json:"name"`
 }
+
+// VoltageInfoVo 电压合格信息VO
+type VoltageInfoVo struct {
+	// RatedVoltage 额定电压值
+	RatedVoltage float32 `json:"ratedVoltage"`
+
+	// NowVoltage 当前电压值
+	NowVoltage float32 `json:"nowVoltage"`
+
+	// OverVoltage 过电压目标值
+	OverVoltage float32 `json:"overVoltage"`
+
+	// LowVoltage 低电压目标值
+	LowVoltage float32 `json:"lowVoltage"`
+
+	// NowLoad 电压合格率（当前负载率）
+	NowLoad float32 `json:"nowLoad"`
+
+	// TestVoltage 测试电压值
+	TestVoltage float32 `json:"testVoltage"`
+
+	// AreaId 区域id
+	AreaId string `json:"areaId"`
+
+	// MessageId 消息id
+	MessageId string `json:"messageId"`
+}
+
+// LoadInfoVo 配变负载信息VO
+type LoadInfoVo struct {
+	// AreaId 区域id
+	AreaId string `json:"areaId"`
+
+	// MessageId 消息id
+	MessageId string `json:"messageId"`
+
+	// RatedCurrent 额定电流值
+	RatedCurrent float32 `json:"ratedCurrent"`
+
+	// NowCurrent 当前电流值
+	NowCurrent float32 `json:"nowCurrent"`
+
+	// TargetLoad 目标负载率
+	TargetLoad float32 `json:"targetLoad"`
+
+	// TargetCurrent 目标电流值
+	TargetCurrent float32 `json:"targetCurrent"`
+
+	// NowLoad 当前负载率
+	NowLoad float32 `json:"nowLoad"`
+
+	// TestCurrent 测试电流值
+	TestCurrent float32 `json:"testCurrent"`
+}

@@ -212,8 +212,13 @@ func (a *AllotTypeEnum) Scan(value interface{}) error {
 	if value == nil {
 		return nil
 	}
-	key, ok := value.(string)
-	if !ok {
+	var key string
+	switch v := value.(type) {
+	case string:
+		key = v
+	case []byte:
+		key = string(v)
+	default:
 		return fmt.Errorf("无法扫描 AllotTypeEnum: %v", value)
 	}
 	if key == "" {
@@ -413,6 +418,11 @@ func (s *StatusTypeEnum) UnmarshalJSON(data []byte) error {
 	var name string
 	if err := json.Unmarshal(data, &name); err != nil {
 		return err
+	}
+	// 支持空字符串，保持默认值
+	if name == "" {
+		*s = ""
+		return nil
 	}
 	if enum, exists := StatusTypeEnumValueMap[name]; exists {
 		*s = enum

@@ -194,6 +194,7 @@ func (s *feederMonitoringService) LineOperatingByFeederMrid(ctx context.Context,
 
 	// 查询馈线下的出线开关
 	switchDTO, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(feederMrid)
+	log.Errorf("QueryOutputSwitchByFeederId error: %v", err)
 	if err != nil || switchDTO == nil {
 		lineOperatingVO.LoadPac = sumLoad
 		lineOperatingVO.LineLoadingRate = lineLoadingRate

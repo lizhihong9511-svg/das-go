@@ -1,14 +1,15 @@
 package history_task
 
 import (
+	"context"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/options"
-	"git.utapp.cn/das-go/internal/pkg/datasource"
+	historystore "git.utapp.cn/das-go/internal/das-config-server/store/history"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
-// CreateShardTableJob 创建季度DB任务（原分表任务改造）
+// CreateShardTableJob 创建分表任务
 type CreateShardTableJob struct {
 	config options.CreateShardTableJobConfig
 }
@@ -31,20 +32,20 @@ func (j *CreateShardTableJob) Run() {
 		}
 	}()
 
-	log.Info("开始执行季度DB预创建任务")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
 
-	// 获取全局季度DB管理器
-	manager := datasource.GetQuarterlyDBManager()
-	if manager == nil {
-		log.Error("季度DB管理器未初始化，无法执行预创建任务")
+	log.Info("开始执行分表创建任务")
+
+	store := historystore.Default()
+	if store == nil {
+		log.Error("history store未初始化，无法执行分区维护任务")
+		return
+	}
+	if err := store.Maintain(ctx, time.Now()); err != nil {
+		log.Errorf("分表创建任务执行失败: %v", err)
 		return
 	}
 
-	// 执行预创建
-	if err := manager.PreCreateFutureDBs(); err != nil {
-		log.Errorf("季度DB预创建任务执行失败: %v", err)
-		return
-	}
-
-	log.Infof("季度DB预创建任务执行完成，当前DB数量: %d", manager.GetDBCount())
+	log.Info("分表创建任务执行完成")
 }

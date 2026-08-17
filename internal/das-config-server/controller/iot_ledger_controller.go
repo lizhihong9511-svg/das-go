@@ -33,6 +33,8 @@ func InstallIotLedgerRouter(router *gin.Engine) {
 	g.GET("/listPageEquipments", iotLedgerCtrl.ListPageEquipments)
 	g.GET("/getEquipmentProperties", iotLedgerCtrl.GetEquipmentProperties)
 	g.POST("/renameSecondaryDeviceUnitInterval", iotLedgerCtrl.RenameSecondaryDeviceUnitInterval)
+	g2 := router.Group("/config/base/equipmentReport")
+	g2.POST("/save", iotLedgerCtrl.SaveEquipmentReport)
 }
 
 type IotLedgerController struct {
@@ -51,7 +53,7 @@ func newIotLedgerController(srv srv_interface.IotLedgerService) *IotLedgerContro
 // @Produce      json
 // @Param        iot_api.ListEdgeEquipmentFilterDTO body iot_api.ListEdgeEquipmentFilterDTO true "查询条件"
 // @Success      200 {object}
-// @Router       /iot/ledger/updateEquipmentOperationStatus [get]
+// @Router       /iot/ledger/listEdgeEquipmentsByFilter [get]
 
 func (c IotLedgerController) ListEdgeEquipmentsByFilter(context *gin.Context) {
 	var listEdgeEquipmentFilterDTO iot_api.ListEdgeEquipmentFilterDTO
@@ -352,16 +354,21 @@ func (c IotLedgerController) ListPageEquipments(context *gin.Context) {
 func (c IotLedgerController) GetEquipmentProperties(context *gin.Context) {
 	equipmentId := context.Query("equipmentId")
 	controlType := context.Query("controlType")
+	keyword := context.Query("keyword")
 	if equipmentId == "" || controlType == "" {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "equipmentId or controlType is empty"), nil)
 		return
 	}
-	result, err := c.iotLedgerService.GetEquipmentProperties(context, equipmentId, controlType)
+	result, err := c.iotLedgerService.GetEquipmentProperties(context, equipmentId, controlType, keyword)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	response.WriteYfkResponse(context, nil, result)
+	var dataRes struct {
+		Data []*iot_api.IotEquipmentPropertiesVO `json:"data"`
+	}
+	dataRes.Data = result
+	response.WriteYfkResponse(context, nil, dataRes)
 }
 
 // GetSubregionTreeForZD godoc
@@ -408,6 +415,20 @@ func (c IotLedgerController) RenameSecondaryDeviceUnitInterval(context *gin.Cont
 		return
 	}
 	result, err := c.iotLedgerService.RenameSecondaryDeviceUnitInterval(context, r)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+func (c IotLedgerController) SaveEquipmentReport(context *gin.Context) {
+	var req iot_api.CreateEquipmentReportRequest
+	if err := context.ShouldBindBodyWithJSON(&req); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	result, err := c.iotLedgerService.SaveEquipmentReport(context, req)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

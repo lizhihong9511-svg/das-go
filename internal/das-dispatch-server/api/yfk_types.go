@@ -261,7 +261,7 @@ type TreeNodeDTO struct {
 	Children   []*TreeNodeDTO    `json:"children"`
 }
 
-// FeederImpedance 馈线阻抗实体（对应数据库表t_feeder_impedance）
+// FeederImpedance 馈线阻抗实体(对应数据库表t_feeder_impedance)
 type FeederImpedance struct {
 	// FeederType 馈线型号
 	FeederType string `json:"feederType" gorm:"column:feeder_type"`
@@ -281,6 +281,7 @@ type FeederImpedance struct {
 	MaxCurrent float64 `json:"maxCurrent" gorm:"column:max_current"`
 }
 
+// TableName 指定表名
 func (FeederImpedance) TableName() string {
 	return "t_feeder_impedance"
 }

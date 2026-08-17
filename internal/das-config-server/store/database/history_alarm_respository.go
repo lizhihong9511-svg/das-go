@@ -422,6 +422,7 @@ func (r *historyAlarmRepository) PageByEquipmentMridsAndState(c *gin.Context, eq
 	var total int64
 	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
 		Where("equipment_mrid IN ?", equipmentMrids).
+		Or("second_equipment_mrid IN ?", equipmentMrids).
 		Where("state = ?", state)
 
 	// 获取总数
@@ -944,65 +945,9 @@ func (r *historyAlarmRepository) QueryHistoryAlarmPage(c *gin.Context, alarmRequ
 		return nil, 0, fmt.Errorf("alarmRequest is nil")
 	}
 
-	// 构建查询条件
-	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{})
-
-	// 子区域条件
-	if alarmRequest.SubregionMrid != "" {
-		query = query.Where("subregion_mrid = ?", alarmRequest.SubregionMrid)
-	}
-
-	// 厂站条件
-	if alarmRequest.StationMrid != "" {
-		query = query.Where("station_mrid = ?", alarmRequest.StationMrid)
-	}
-
-	// 馈线条件
-	if alarmRequest.FeederMrid != "" {
-		query = query.Where("feeder_mrid = ?", alarmRequest.FeederMrid)
-	}
-
-	// 台区条件
-	if alarmRequest.RadioAreaMrid != "" {
-		query = query.Where("radio_area_mrid = ?", alarmRequest.RadioAreaMrid)
-	}
-
-	// 设备名称条件
-	if alarmRequest.EquipmentName != "" {
-		query = query.Where("equipment_name LIKE ?", "%"+alarmRequest.EquipmentName+"%")
-	}
-
-	// 告警等级条件
-	if alarmRequest.AlarmLevel != nil {
-		query = query.Where("level = ?", *alarmRequest.AlarmLevel)
-	}
-
-	// 确认标志条件
-	if alarmRequest.AckFlag != nil {
-		query = query.Where("ack_flag = ?", *alarmRequest.AckFlag)
-	}
-
-	// 告警类别条件
-	if alarmRequest.AlarmCategory != "" {
-		query = query.Where("alarm_category LIKE ?", "%"+alarmRequest.AlarmCategory+"%")
-	}
-
-	// 开始时间条件
-	if alarmRequest.StartTime != "" {
-		startTime, err := utils.ParseDateTimeStringToLong(alarmRequest.StartTime)
-		if err != nil {
-			return nil, 0, fmt.Errorf("解析开始时间失败: %w", err)
-		}
-		query = query.Where("time >= ?", startTime)
-	}
-
-	// 结束时间条件
-	if alarmRequest.EndTime != "" {
-		endTime, err := utils.ParseDateTimeStringToLong(alarmRequest.EndTime)
-		if err != nil {
-			return nil, 0, fmt.Errorf("解析结束时间失败: %w", err)
-		}
-		query = query.Where("time <= ?", endTime)
+	query, err := buildHistoryAlarmPageQuery(r.db.WithContext(c), alarmRequest)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	var total int64
@@ -1016,12 +961,18 @@ func (r *historyAlarmRepository) QueryHistoryAlarmPage(c *gin.Context, alarmRequ
 	// 分页查询数据
 	pageIndex := alarmRequest.PageIndex
 	pageSize := alarmRequest.PageSize
+	if pageIndex <= 0 {
+		pageIndex = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 10
+	}
 	offset := (pageIndex - 1) * pageSize
 
 	if err := query.
 		Limit(pageSize).
 		Offset(offset).
-		Order("time DESC").
+		Order("time DESC, id DESC").
 		Find(&records).Error; err != nil {
 		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
 	}
@@ -1055,6 +1006,7 @@ func (r *historyAlarmRepository) QueryHistoryAlarmPage(c *gin.Context, alarmRequ
 		vo.State = &record.State
 		vo.Extend = &record.Extend
 		vo.EquipmentMrid = &record.EquipmentMrid
+		vo.SecondEquipmentMrid = &record.SecondEquipmentMrid
 		vo.ProfessionType = &record.ProfessionType
 		vo.FeederMrid = &record.FeederMrid
 		vo.RadioAreaMrid = &record.RadioAreaMrid
@@ -1096,6 +1048,101 @@ func (r *historyAlarmRepository) QueryHistoryAlarmPage(c *gin.Context, alarmRequ
 	}
 
 	return results, total, nil
+}
+
+// buildHistoryAlarmPageQuery 统一构建历史告警分页查询条件。
+func buildHistoryAlarmPageQuery(db *gorm.DB, alarmRequest *api.AlarmRequest) (*gorm.DB, error) {
+	query := db.Model(&t_history_alarm.THistoryAlarm{})
+
+	if subregionMrid := strings.TrimSpace(alarmRequest.SubregionMrid); subregionMrid != "" {
+		query = query.Where("subregion_mrid = ?", subregionMrid)
+	}
+	if stationMrid := strings.TrimSpace(alarmRequest.StationMrid); stationMrid != "" {
+		query = query.Where("station_mrid = ?", stationMrid)
+	}
+	if feederMrid := strings.TrimSpace(alarmRequest.FeederMrid); feederMrid != "" {
+		query = query.Where("feeder_mrid = ?", feederMrid)
+	}
+	if radioAreaMrid := strings.TrimSpace(alarmRequest.RadioAreaMrid); radioAreaMrid != "" {
+		query = query.Where("radio_area_mrid = ?", radioAreaMrid)
+	}
+	if equipmentName := strings.TrimSpace(alarmRequest.EquipmentName); equipmentName != "" {
+		query = query.Where("equipment_name LIKE ?", "%"+equipmentName+"%")
+	}
+
+	// 一次、二次设备列表是独立过滤维度，同时传入时使用AND组合。
+	if equipmentMrids := normalizeMridList(alarmRequest.EquipmentMrids); len(equipmentMrids) > 0 {
+		query = query.Where(t_history_alarm.ColEquipmentMrid+" IN ?", equipmentMrids)
+	}
+	if secondEquipmentMrids := normalizeMridList(alarmRequest.SecondEquipmentMrids); len(secondEquipmentMrids) > 0 {
+		query = query.Where(t_history_alarm.ColSecondEquipmentMrid+" IN ?", secondEquipmentMrids)
+	}
+
+	if alarmRequest.AlarmLevel != nil {
+		query = query.Where("level = ?", *alarmRequest.AlarmLevel)
+	}
+	if alarmRequest.AckFlag != nil {
+		query = query.Where("ack_flag = ?", *alarmRequest.AckFlag)
+	}
+	if alarmCategory := strings.TrimSpace(alarmRequest.AlarmCategory); alarmCategory != "" {
+		query = query.Where("alarm_category LIKE ?", "%"+alarmCategory+"%")
+	}
+
+	startTime, endTime, err := parseHistoryAlarmTimeRange(alarmRequest.StartTime, alarmRequest.EndTime)
+	if err != nil {
+		return nil, err
+	}
+	if startTime != nil {
+		query = query.Where("time >= ?", *startTime)
+	}
+	if endTime != nil {
+		query = query.Where("time <= ?", *endTime)
+	}
+
+	return query, nil
+}
+
+func normalizeMridList(mrids []string) []string {
+	if len(mrids) == 0 {
+		return nil
+	}
+
+	result := make([]string, 0, len(mrids))
+	seen := make(map[string]struct{}, len(mrids))
+	for _, mrid := range mrids {
+		mrid = strings.TrimSpace(mrid)
+		if mrid == "" {
+			continue
+		}
+		if _, exists := seen[mrid]; exists {
+			continue
+		}
+		seen[mrid] = struct{}{}
+		result = append(result, mrid)
+	}
+	return result
+}
+
+func parseHistoryAlarmTimeRange(startTimeText, endTimeText string) (*int64, *int64, error) {
+	var startTime, endTime *int64
+	if value := strings.TrimSpace(startTimeText); value != "" {
+		parsed, err := utils.ParseDateTimeStringToLong(value)
+		if err != nil {
+			return nil, nil, fmt.Errorf("解析开始时间失败: %w", err)
+		}
+		startTime = &parsed
+	}
+	if value := strings.TrimSpace(endTimeText); value != "" {
+		parsed, err := utils.ParseDateTimeStringToLong(value)
+		if err != nil {
+			return nil, nil, fmt.Errorf("解析结束时间失败: %w", err)
+		}
+		endTime = &parsed
+	}
+	if startTime != nil && endTime != nil && *startTime > *endTime {
+		return nil, nil, fmt.Errorf("开始时间不能晚于结束时间")
+	}
+	return startTime, endTime, nil
 }
 
 // extractMridName 从缓存条目中提取 mrid 和 name

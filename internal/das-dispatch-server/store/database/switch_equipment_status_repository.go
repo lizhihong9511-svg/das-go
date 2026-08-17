@@ -103,3 +103,26 @@ func (r *switchEquipmentStatusRepository) List(ctx context.Context, conditions m
 	}
 	return statuses, nil
 }
+
+// ListByConditions 根据条件查询列表（支持更多查询条件）
+func (r *switchEquipmentStatusRepository) ListByConditions(ctx context.Context, queryVO *api.SwitchEquipmentStatusQueryVO) ([]*api.SwitchEquipmentStatus, error) {
+	var statuses []*api.SwitchEquipmentStatus
+	query := r.db.WithContext(ctx)
+
+	// 根据管理ID查询
+	if queryVO.ManageId != "" {
+		query = query.Where("manage_id = ?", queryVO.ManageId)
+	}
+
+	// 根据标识类型查询
+	if queryVO.IdentifyType != nil {
+		query = query.Where("identify_type = ?", queryVO.IdentifyType.Key)
+	}
+
+	// 按创建时间倒序排列
+	err := query.Order("create_time DESC").Find(&statuses).Error
+	if err != nil {
+		return nil, err
+	}
+	return statuses, nil
+}

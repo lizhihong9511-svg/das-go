@@ -525,7 +525,6 @@ func (s *conventionLoadService) fillRadioAreaLoadDTO(
 	dto.RadioAreaMrid = baseRadioArea.Mrid
 	dto.RadioAreaName = baseRadioArea.Name
 	dto.RadioConventionLoad = metrics.conventionLoad
-	//dto.RadioTotalLoad = math.Max(metrics.totalLoad, metrics.conventionLoad)
 	dto.RadioTotalLoad = metrics.totalLoad
 	dto.RadioLoadTotalElectricity = totalUserLoad
 	dto.RadioGreenEnergyPowerSum = metrics.totalNewEnergyPowerLoad

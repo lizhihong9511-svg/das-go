@@ -9,13 +9,17 @@ import (
 )
 
 // UpdateListenJob 更新监听定时任务
+type updateExecutor interface {
+	ExecuteUpdateTask(ctx context.Context) error
+}
+
 type UpdateListenJob struct {
-	updateListen *UpdateListen
+	updateListen updateExecutor
 	running      atomic.Bool
 }
 
 // NewUpdateListenJob 创建 UpdateListenJob 实例
-func NewUpdateListenJob(updateListen *UpdateListen) *UpdateListenJob {
+func NewUpdateListenJob(updateListen updateExecutor) *UpdateListenJob {
 	return &UpdateListenJob{
 		updateListen: updateListen,
 	}
@@ -28,10 +32,9 @@ func (j *UpdateListenJob) Run() {
 		return
 	}
 	defer j.running.Store(false)
-
 	log.Info("===== 开始执行 UpdateListenJob =====")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
 	defer func() {

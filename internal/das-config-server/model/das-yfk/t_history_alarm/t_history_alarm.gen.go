@@ -3,34 +3,35 @@ package t_history_alarm
 const TableNameTHistoryAlarm = "t_history_alarm"
 
 const (
-	ColId             = "id"
-	ColType           = "type"
-	ColMridType       = "mrid_type"
-	ColMeasureType    = "measure_type"
-	ColMrid           = "mrid"
-	ColTime           = "time"
-	ColContent        = "content"
-	ColAckFlag        = "ack_flag"
-	ColAckUser        = "ack_user"
-	ColAckTime        = "ack_time"
-	ColLevel          = "level"
-	ColStationMrid    = "station_mrid"
-	ColValue          = "value"
-	ColState          = "state"
-	ColExtend         = "extend"
-	ColEquipmentMrid  = "equipment_mrid"
-	ColProfessionType = "profession_type"
-	ColDetailType     = "detail_type"
-	ColDetailContent  = "detail_content"
-	ColAreaMrid       = "area_mrid"
-	ColRegionMrid     = "region_mrid"
-	ColSubregionMrid  = "subregion_mrid"
-	ColFeederMrid     = "feeder_mrid"
-	ColRadioAreaMrid  = "radio_area_mrid"
-	ColEquipmentName  = "equipment_name"
-	ColAlarmCategory  = "alarm_category"
-	ColStatus         = "status"
-	ColEquipmentType  = "equipment_type"
+	ColId                  = "id"
+	ColType                = "type"
+	ColMridType            = "mrid_type"
+	ColMeasureType         = "measure_type"
+	ColMrid                = "mrid"
+	ColTime                = "time"
+	ColContent             = "content"
+	ColAckFlag             = "ack_flag"
+	ColAckUser             = "ack_user"
+	ColAckTime             = "ack_time"
+	ColLevel               = "level"
+	ColStationMrid         = "station_mrid"
+	ColValue               = "value"
+	ColState               = "state"
+	ColExtend              = "extend"
+	ColEquipmentMrid       = "equipment_mrid"
+	ColSecondEquipmentMrid = "second_equipment_mrid"
+	ColProfessionType      = "profession_type"
+	ColDetailType          = "detail_type"
+	ColDetailContent       = "detail_content"
+	ColAreaMrid            = "area_mrid"
+	ColRegionMrid          = "region_mrid"
+	ColSubregionMrid       = "subregion_mrid"
+	ColFeederMrid          = "feeder_mrid"
+	ColRadioAreaMrid       = "radio_area_mrid"
+	ColEquipmentName       = "equipment_name"
+	ColAlarmCategory       = "alarm_category"
+	ColStatus              = "status"
+	ColEquipmentType       = "equipment_type"
 )
 
 // THistoryAlarm mapped from table <t_history_alarm>
@@ -68,6 +69,8 @@ type THistoryAlarm struct {
 	Extend string `gorm:"column:extend;comment:拓展字段" json:"extend" valid:"extend"`
 	// 设备ID
 	EquipmentMrid string `gorm:"column:equipment_mrid;comment:设备ID" json:"equipmentMrid" valid:"equipmentMrid"`
+	// 二次设备ID
+	SecondEquipmentMrid string `gorm:"column:second_equipment_mrid;comment:二次设备ID" json:"secondEquipmentMrid" valid:"secondEquipmentMrid"`
 	// 业务类型
 	ProfessionType int `gorm:"column:profession_type;comment:业务类型" json:"professionType" valid:"professionType"`
 	// 详情类型,0无,1图形文件svg,2照片

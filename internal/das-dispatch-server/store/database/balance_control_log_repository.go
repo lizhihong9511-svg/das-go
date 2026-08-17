@@ -63,6 +63,19 @@ func (repo *BalanceControlLogRepository) ListByManagerIds(ctx context.Context, m
 	return logs, nil
 }
 
+// ListByFeederIdAndManageId 根据馈线ID和管理ID查询控制记录
+func (repo *BalanceControlLogRepository) ListByFeederIdAndManageId(ctx context.Context, feederId string, manageId string) ([]*api.BalanceControlLog, error) {
+	var logs []*api.BalanceControlLog
+	err := repo.db.WithContext(ctx).
+		Where("feeder_id = ?", feederId).
+		Where("control_manage_id = ?", manageId).
+		Find(&logs).Error
+	if err != nil {
+		return nil, err
+	}
+	return logs, nil
+}
+
 // SaveOrUpdateBatch 批量保存或更新控制记录
 func (repo *BalanceControlLogRepository) SaveOrUpdateBatch(ctx context.Context, logs []*api.BalanceControlLog) error {
 	if len(logs) == 0 {
@@ -144,4 +157,12 @@ func (repo *BalanceControlLogRepository) GetByID(ctx context.Context, id string)
 // UpdateById 根据ID更新控制记录
 func (repo *BalanceControlLogRepository) UpdateById(ctx context.Context, log *api.BalanceControlLog) error {
 	return repo.db.WithContext(ctx).Save(log).Error
+}
+
+// DeleteByManageIds 根据管理ID集合删除控制记录
+func (repo *BalanceControlLogRepository) DeleteByManageIds(ctx context.Context, manageIds []string) error {
+	if len(manageIds) == 0 {
+		return nil
+	}
+	return repo.db.WithContext(ctx).Where("control_manage_id IN ?", manageIds).Delete(&api.BalanceControlLog{}).Error
 }

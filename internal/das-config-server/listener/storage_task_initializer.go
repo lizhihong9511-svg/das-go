@@ -59,6 +59,7 @@ func InitStorageTaskOnStartup(svc srv_interface.Service, config *options.Storage
 	// 创建StorageTask
 	storageManager := history_task.NewStorageManager()
 	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, config)
+	history_task.SetDefaultStorageTask(storageTask)
 
 	// 初始化
 	initializer := NewStorageTaskInitializer(storageTask)

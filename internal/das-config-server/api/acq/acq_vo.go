@@ -10,7 +10,7 @@ type AcqVO struct {
 	Description   string `json:"description" form:"description"` //遥信点描述
 	DtValue       string `json:"dtValue" form:"dtValue"`
 	DtQuality     string `json:"dtQuality" form:"dtQuality"`
-	UpdateTime    string `json:"updateTime" form:"updateTime"`
+	UpdateTime    int64  `json:"updateTime" form:"updateTime"`
 	UpdateTimeStr string `json:"updateTimeStr" form:"updateTimeStr"`
 }
 

@@ -35,6 +35,9 @@ type BalanceControlLogRepository interface {
 	// ListByManagerIds 根据管理ID集合查询控制记录
 	ListByManagerIds(ctx context.Context, managerIds []string) ([]*api.BalanceControlLog, error)
 
+	// ListByFeederIdAndManageId 根据馈线ID和管理ID查询控制记录
+	ListByFeederIdAndManageId(ctx context.Context, feederId string, manageId string) ([]*api.BalanceControlLog, error)
+
 	// SaveOrUpdateBatch 批量保存或更新控制记录
 	SaveOrUpdateBatch(ctx context.Context, logs []*api.BalanceControlLog) error
 
@@ -43,6 +46,9 @@ type BalanceControlLogRepository interface {
 
 	// UpdateById 根据ID更新控制记录
 	UpdateById(ctx context.Context, log *api.BalanceControlLog) error
+
+	// DeleteByManageIds 根据管理ID集合删除控制记录
+	DeleteByManageIds(ctx context.Context, manageIds []string) error
 }
 
 // BalanceInputRepository 控制设定输入表
@@ -59,6 +65,9 @@ type BalanceInputRepository interface {
 	BatchSave(ctx context.Context, inputs []*api.BalanceInput) error
 	// SaveOrUpdateBatch 批量保存或更新输入记录
 	SaveOrUpdateBatch(ctx context.Context, inputs []*api.BalanceInput) error
+
+	// DeleteByManageIds 根据管理ID集合删除输入记录
+	DeleteByManageIds(ctx context.Context, manageIds []string) error
 }
 
 // BalanceOutputRepository 控制设定输出表
@@ -73,6 +82,9 @@ type BalanceOutputRepository interface {
 	ListByControlManageId(ctx context.Context, controlManageId string) ([]*api.BalanceOutput, error)
 	// SaveOrUpdateBatch 批量保存或更新输出记录
 	SaveOrUpdateBatch(ctx context.Context, outputs []*api.BalanceOutput) error
+
+	// DeleteByManageIds 根据管理ID集合删除输出记录
+	DeleteByManageIds(ctx context.Context, manageIds []string) error
 }
 
 // BalanceManagerRepository 平衡管理 Repository 接口
@@ -137,6 +149,9 @@ type SwitchEquipmentStatusRepository interface {
 
 	// List 查询列表
 	List(ctx context.Context, conditions map[string]interface{}) ([]*api.SwitchEquipmentStatus, error)
+
+	// ListByConditions 根据条件查询列表（支持更多查询条件）
+	ListByConditions(ctx context.Context, query *api.SwitchEquipmentStatusQueryVO) ([]*api.SwitchEquipmentStatus, error)
 }
 
 // CurrentLbStatusRepository 当前平衡状态 Repository 接口
@@ -197,4 +212,13 @@ type SimulationLogRepository interface {
 type FeederImpedanceRepository interface {
 	// SelectAll 查询所有馈线阻抗
 	SelectAll(ctx context.Context) ([]*api.FeederImpedance, error)
+
+	// FindByFeederType 根据馈线型号查询阻抗信息
+	FindByFeederType(ctx context.Context, feederType string) (*api.FeederImpedance, error)
+}
+
+// LineBalanceLogRepository 馈线主动平衡日志 Repository 接口
+type LineBalanceLogRepository interface {
+	// PageLineBalanceLog 分页查询馈线主动平衡日志（从BalanceManager表查询）
+	PageLineBalanceLog(ctx context.Context, query *api.LineBalanceLogQuery) ([]*api.BalanceManager, int64, error)
 }

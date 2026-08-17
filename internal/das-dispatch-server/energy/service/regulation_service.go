@@ -36,8 +36,8 @@ type YfkAdapter interface {
 	GetVoltageOverTime(ctx context.Context, tokenId, deviceId string) (*float32, error)
 	GetOverLoadValue(ctx context.Context, tokenId, deviceId string) (*float32, error)
 	GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error)
-	GetListByTypes(ctx context.Context, tokenId, lineId string, types []string) ([]*api.Equipment, error)
-	SendSetParamCmd(ctx context.Context, controlId, tokenId, propertyName, value string, execType int, execId, execSource string) error
+	GetListByTypes(ctx context.Context, tokenId, lineId string, areaId string, types []string) ([]*api.Equipment, error)
+	SendSetParamCmd(ctx context.Context, controlId, operator, tokenId, propertyName, value string, execType int, execId string) error
 }
 
 // regulationService 能源调控服务实现
@@ -548,7 +548,7 @@ func (s *regulationService) sendControlCommands(ctx context.Context, areaId, are
 	}
 
 	// 查询可视化APP
-	equipmentList, err := s.yfkAdapter.GetListByTypes(ctx, "", areaId, []string{strconv.Itoa(dispatchEnums.SCU_APP.Label)})
+	equipmentList, err := s.yfkAdapter.GetListByTypes(ctx, "", "", areaId, []string{strconv.Itoa(dispatchEnums.SCU_APP.Label)})
 	if err != nil || len(equipmentList) == 0 {
 		log.Printf("微电网 %s 无可视化APP", areaId)
 		return
@@ -560,7 +560,7 @@ func (s *regulationService) sendControlCommands(ctx context.Context, areaId, are
 	for _, controlLog := range controlLogs {
 		propertyName := s.getControlPropertyName(controlLog.ControlID)
 		planValueStr := fmt.Sprintf("%.2f", controlLog.PlanValue)
-		err := s.yfkAdapter.SendSetParamCmd(ctx, controlLog.ControlID, "", propertyName, planValueStr, 1, scuApp.Mrid, "AUTO")
+		err := s.yfkAdapter.SendSetParamCmd(ctx, controlLog.ControlID, "@@", "", propertyName, planValueStr, 1, scuApp.Mrid)
 		if err != nil {
 			log.Printf("下发控制命令失败: %v", err)
 		} else {

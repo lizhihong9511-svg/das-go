@@ -344,26 +344,7 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 
 		equipmentList, err := equipmentService.GetChildren(ginCtx, alarmData.StationMrid, alarmData.EquipmentMrid)
 		if err == nil && len(equipmentList) > 0 {
-			alarmData.EquipmentMrid = equipmentList[0].Mrid
-			alarmData.EquipmentName = equipmentList[0].Name
-
-			// 替换告警描述中设备名称
-			if alarmData.Desc != "" && alarmData.EquipmentName != "" {
-				originalDesc := alarmData.Desc
-				// 查找最后一个下划线的位置
-				lastUnderscoreIndex := strings.LastIndex(originalDesc, "_")
-				if lastUnderscoreIndex != -1 {
-					// 获取前缀部分（厂站:线路:台区:设备名称）
-					prefix := originalDesc[:lastUnderscoreIndex]
-					// 移除设备名称中的时间戳部分
-					lastColonIndex := strings.LastIndex(prefix, ":")
-					if lastColonIndex != -1 {
-						pathPrefix := prefix[:lastColonIndex+1] // 厂站:线路:台区:
-						newDesc := pathPrefix + alarmData.EquipmentName + "_" + originalDesc[lastUnderscoreIndex+1:]
-						alarmData.Desc = newDesc
-					}
-				}
-			}
+			convertSecondaryEquipmentToPrimary(alarmData, equipmentList[0].Mrid, equipmentList[0].Name)
 		}
 	}
 
@@ -421,6 +402,42 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 			}
 		}
 	}
+}
+
+// convertSecondaryEquipmentToPrimary 将告警设备替换为一次设备，同时保留原二次设备标识。
+func convertSecondaryEquipmentToPrimary(alarmData *alarm_mq.AlarmData, primaryEquipmentMrid, primaryEquipmentName string) {
+	if alarmData == nil {
+		return
+	}
+
+	if alarmData.SecondEquipmentMrid == "" {
+		alarmData.SecondEquipmentMrid = alarmData.EquipmentMrid
+	}
+	alarmData.EquipmentMrid = primaryEquipmentMrid
+	alarmData.EquipmentName = primaryEquipmentName
+
+	// 替换告警描述中设备名称
+	if alarmData.Desc == "" || alarmData.EquipmentName == "" {
+		return
+	}
+
+	originalDesc := alarmData.Desc
+	// 查找最后一个下划线的位置
+	lastUnderscoreIndex := strings.LastIndex(originalDesc, "_")
+	if lastUnderscoreIndex == -1 {
+		return
+	}
+
+	// 获取前缀部分（厂站:线路:台区:设备名称）
+	prefix := originalDesc[:lastUnderscoreIndex]
+	// 移除设备名称中的时间戳部分
+	lastColonIndex := strings.LastIndex(prefix, ":")
+	if lastColonIndex == -1 {
+		return
+	}
+
+	pathPrefix := prefix[:lastColonIndex+1] // 厂站:线路:台区:
+	alarmData.Desc = pathPrefix + alarmData.EquipmentName + "_" + originalDesc[lastUnderscoreIndex+1:]
 }
 
 // getAlarmData 获取并处理告警数据

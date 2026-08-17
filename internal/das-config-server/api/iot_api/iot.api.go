@@ -7,12 +7,14 @@ type ListEdgeEquipmentFilterDTO struct {
 	PageSize         *int64 `json:"pageSize" form:"pageSize"`                 // 每页大小
 	SubregionMrid    string `json:"subregionMrid" form:"subregionMrid"`       // 子区域ID
 	StationMrid      string `json:"stationMrid" form:"stationMrid"`           // 站点ID
+	IsFeeder         *bool  `json:"isFeeder" form:"isFeeder"`                 // 是否线路
 	FeederMrid       string `json:"feederMrid" form:"feederMrid"`             // 线路ID
 	RadioAreaMrid    string `json:"radioAreaMrid" form:"radioAreaMrid"`       // 无线电区域ID
 	EquipmentType    *int64 `json:"equipmentType" form:"equipmentType"`       // 设备类型
 	EquipmentSubType *int64 `json:"equipmentSubType" form:"equipmentSubType"` // 设备子类型
 	Active           *int64 `json:"active" form:"active"`                     // 是否启用
 	DebugState       string `json:"debugState" form:"debugState"`             // 调试状态
+	IsBound          *int   `json:"isBound" form:"isBound"`                   // 是否绑定
 	SnId             string `json:"snId" form:"snId"`                         // 设备序列号
 	Keyword          string `json:"keyword" form:"keyword"`                   // 关键字
 	RtuMrid          string `json:"rtuMrid" form:"rtuMrid"`                   // RTU ID
@@ -119,6 +121,7 @@ type IotEquipmentVO struct {
 	ActiveDescription             string `json:"activeDescription" form:"activeDescription"`                         // 设备活跃状态中文
 	Esn                           string `json:"esn" form:"esn"`                                                     // esn
 	Ip                            string `json:"ip" form:"ip"`                                                       // ip
+	IotCardIp                     string `json:"iotCardIp" form:"iotCardIp"`                                         // iot卡ip
 	LastActiveTime                string `json:"lastActiveTime" form:"lastActiveTime"`                               // 上次活跃时间
 	Model                         string `json:"model" form:"model"`                                                 // 设备型号
 	Manufacturer                  string `json:"manufacturer" form:"manufacturer"`                                   // 生产厂家
@@ -195,8 +198,11 @@ type IotFeederStaticVO struct {
 }
 
 type UpdateEquipmentObjectModelLedgerDTO struct {
-	EquipmentMrid     string             `json:"equipmentMrid" form:"equipmentMrid"`
-	ObjectModelLedger []*common.ModelXML `json:"objectModelLedger" form:"objectModelLedger"`
+	EquipmentMrid        string             `json:"equipmentMrid" form:"equipmentMrid"`
+	JurisdictionalUnit   string             `json:"JurisdictionalUnit,optional"`   // 管辖单位
+	ChipManufacturerName string             `json:"ChipManufacturerName,optional"` // 主板厂家
+	ManufactureDate      string             `json:"ManufactureDate,optional"`      // 出厂日期
+	ObjectModelLedger    []*common.ModelXML `json:"objectModelLedger" form:"objectModelLedger"`
 }
 
 type IotI6183nfo struct {
@@ -221,7 +227,7 @@ type IotEquipmentPropertiesVO struct {
 	NameEn         string `json:"nameEn" form:"nameEn"`                 // 英文名
 	LatestValue    string `json:"latestValue" form:"latestValue"`       // 最新值
 	Unit           string `json:"unit" form:"unit"`                     // 单位
-	UpdateTs       string `json:"updateTs" form:"updateTs"`             // 更新时间
+	UpdateTs       int64  `json:"updateTs" form:"updateTs"`             // 更新时间
 	FirstTag       string `json:"firstTag" form:"firstTag"`             // 第一个标签
 	SecondTag      string `json:"secondTag" form:"secondTag"`           // 第二个标签
 	GroupTag       string `json:"groupTag" form:"groupTag"`             // 组标签
@@ -259,4 +265,9 @@ type FeederInstallPlanVO struct {
 	FtuCnt         int64  `json:"ftuCnt" form:"ftuCnt"`
 	DtuCnt         int64  `json:"dtuCnt" form:"dtuCnt"`
 	Qy1683Cnt      int64  `json:"qy1683Cnt" form:"qy1683Cnt"`
+}
+
+type CreateEquipmentReportRequest struct {
+	EquipmentMrid string      `json:"equipmentMrid" form:"equipmentMrid"` //设备mrid
+	Content       interface{} `json:"content" form:"content"`             //内容
 }

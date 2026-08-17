@@ -123,6 +123,40 @@ func (c *dasGraphClient) QueryRelationShipByGraphId(graphId, outputBreakerId str
 	return data, nil
 }
 
+func (c *dasGraphClient) QueryAssetKindMapByGraphId(graphId string) (map[string]string, error) {
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/balance/queryAssetKindMapByGraphId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[map[string]string](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
+func (c *dasGraphClient) QueryRelationShipMapByGraphId(graphId string) (map[string][]map[string]string, error) {
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/balance/queryRelationShipMapByGraphId?%s", c.addr, params.Encode())
+	req, err := http.NewRequest("GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[map[string][]map[string]string](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
 func (c *dasGraphClient) QueryBreakerByGraphId(graphId string) (map[string]map[string]string, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
@@ -553,6 +587,7 @@ func (c *dasGraphClient) OrderNearestTransformerList(deviceId string, transforme
 }
 
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
+// 使用 json.Decoder 流式解析，减少大 JSON 的内存占用
 func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	var result T
 	// 发送请求

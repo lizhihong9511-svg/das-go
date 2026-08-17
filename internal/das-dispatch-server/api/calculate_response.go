@@ -106,6 +106,18 @@ type SwitchEquipmentStatusVO struct {
 	ChosenFlag bool `json:"chosenFlag"`
 }
 
+// SwitchEquipmentStatusQueryVO 开关设备状态查询VO
+type SwitchEquipmentStatusQueryVO struct {
+	// ManageId 管理表ID
+	ManageId string `json:"manageId" form:"manageId"`
+
+	// FeederId 馈线ID
+	FeederId string `json:"feederId" form:"feederId"`
+
+	// IdentifyType 标识类型
+	IdentifyType *enums.IdentifyTypeEnum `json:"identifyType" form:"identifyType"`
+}
+
 // SwitchEquipmentStatus 开关设备状态
 // 对应数据库表：t_switch_equipment_status
 type SwitchEquipmentStatus struct {
@@ -156,6 +168,54 @@ type SwitchEquipmentStatus struct {
 
 	// DataType 数据类型
 	DataType enums.DataType `json:"dataType" gorm:"column:data_type"`
+}
+
+// LineBalanceLog 馈线主动平衡日志（从BalanceManager转换而来）
+type LineBalanceLog struct {
+	// ManageId 管理表ID
+	ManageId string `json:"manageId"`
+
+	// BalanceDispatchType 调节方向
+	BalanceDispatchType *enums.BalanceDispatchType `json:"balanceDispatchType"`
+
+	// SumCalculateBalanceValue 总的调节值
+	SumCalculateBalanceValue float64 `json:"sumCalculateBalanceValue"`
+
+	// CreateTime 创建时间
+	CreateTime time.Time `json:"createTime"`
+}
+
+// LineBalanceLogQuery 馈线主动平衡日志分页查询参数
+type LineBalanceLogQuery struct {
+	// PageIndex 页码（对应Java的pageIndex）
+	PageIndex int `json:"pageIndex" form:"pageIndex"`
+
+	// PageSize 每页大小
+	PageSize int `json:"pageSize" form:"pageSize"`
+
+	// FeederId 馈线ID
+	FeederId string `json:"feederId" form:"feederId"`
+
+	// DataType 数据类型
+	DataType *enums.DataType `json:"dataType" form:"dataType"`
+}
+
+// LineBalanceLogPageResult 馈线主动平衡日志分页结果（对应Java的ApiPageResult）
+type LineBalanceLogPageResult struct {
+	// Rows 记录列表
+	Rows []*LineBalanceLog `json:"rows"`
+
+	// PageSize 每页大小
+	PageSize int `json:"pageSize"`
+
+	// Total 总记录数
+	Total int64 `json:"total"`
+
+	// PageIndex 当前页码
+	PageIndex int `json:"pageIndex"`
+
+	// PageCount 总页数
+	PageCount int `json:"pageCount"`
 }
 
 // TableName 指定表名
@@ -611,6 +671,21 @@ type SensitivityBalanceNode struct {
 
 	// RangeDataVO 调节范围数据VO
 	RangeDataVO *RangeDataVO `json:"rangeDataVO"`
+
+	// AllocatedEffect 分配的效果值
+	AllocatedEffect float64 `json:"allocatedEffect"`
+
+	// CanToAllocateP 还可以分配的功率
+	CanToAllocateP float64 `json:"canToAllocateP"`
+
+	// CanToEffect 还可以分配的效果
+	CanToEffect float64 `json:"canToEffect"`
+
+	// LackToEffect 缺少的效果
+	LackToEffect float64 `json:"lackToEffect"`
+
+	// LackToBalanceP0 缺少的平衡功率
+	LackToBalanceP0 float64 `json:"lackToBalanceP0"`
 }
 
 // RadioAreaDTO 查询台区参数

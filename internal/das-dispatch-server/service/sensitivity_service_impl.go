@@ -103,7 +103,7 @@ func (s *SensitivityServiceImpl) TestGetNode(ctx context.Context, graphId, feede
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.MRID
+	switchId := switchDTO.ID
 
 	// 从topo服务获取树
 	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
@@ -142,7 +142,7 @@ func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, gr
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.MRID
+	switchId := switchDTO.ID
 
 	// 从topo服务获取树
 	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
@@ -182,7 +182,7 @@ func (s *SensitivityServiceImpl) GetSensitivityByGraphId(ctx context.Context, gr
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
 	}
-	switchId := switchDTO.MRID
+	switchId := switchDTO.ID
 
 	// 从topo服务获取树
 	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
@@ -231,6 +231,10 @@ func (s *SensitivityServiceImpl) GetSensitivityByGraphId(ctx context.Context, gr
 	}
 
 	sensitivityOut := utils.CalculateSensitivityMatrix(numericTree, nodes, voltage, resistance, impedance)
+	sensitivityOut.IdToNumber = idToNumber
+	sensitivityOut.Resistances = resistance
+	sensitivityOut.Reactances = impedance
+	sensitivityOut.Voltages = voltage
 	return sensitivityOut, nil
 }
 
@@ -251,6 +255,10 @@ func (s *SensitivityServiceImpl) processNode(node *api.TreeNodeDTO, parentId str
 		X := 0.0
 
 		kind := node.Attributes["kind"]
+		// 临时调试处理，实际应用中应根据kind查询对应的阻抗信息
+		//if kind == "" || kind == "null" {
+		//	kind = "YJLV-150"
+		//}
 		feederImpedance := s.getFeederImpedance(kind)
 		if feederImpedance != nil {
 			R = feederImpedance.Resistance
@@ -449,7 +457,7 @@ func (s *SensitivityServiceImpl) buildImpedanceList(tree *api.TreeNodeDTO, idToN
 
 // initVoltageByDeduction 通过推演平台初始化电压
 func (s *SensitivityServiceImpl) initVoltageByDeduction(ctx context.Context, idToNumber map[string]int, voltage []float64) bool {
-	if len(idToNumber) == 0 {
+	if len(idToNumber) == 0 || s.deductionDataService == nil {
 		return false
 	}
 

@@ -1,6 +1,8 @@
 package dataquery
 
 import (
+	"strings"
+
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -117,20 +119,23 @@ func (ctrl *historyDataController) getYxStatisticData(context *gin.Context) {
 func (ctrl *historyDataController) getHisotryYcLine(context *gin.Context) {
 	var resq struct {
 		//最大点数量
-		MaxCount int64 `form:"maxCount"`
+		MaxCount int64 `form:"maxCount" json:"maxCount"`
 		// 点mrid
-		Mrid string `form:"mrid"`
+		Mrid string `form:"mrid" json:"mrid"`
 
 		// 开始时间(2023-03-09)
-		BeginTime string `form:"beginTime"`
+		BeginTime string `form:"beginTime" json:"beginTime"`
 
 		// 结束时间(2023-03-09)
-		EndTime string `form:"endTime"`
+		EndTime string `form:"endTime" json:"endTime"`
 	}
 	if err := context.ShouldBindQuery(&resq); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrValidation, "参数绑定失败"), nil)
 		return
 	}
+	resq.Mrid = strings.TrimSpace(resq.Mrid)
+	resq.BeginTime = strings.TrimSpace(resq.BeginTime)
+	resq.EndTime = strings.TrimSpace(resq.EndTime)
 	result, err := ctrl.historyService.GetHisotryYcLine(context, resq.MaxCount, resq.Mrid, resq.BeginTime, resq.EndTime)
 	if err != nil {
 		response.WriteYfkResponse(context, errors.Wrap(err, "查询历史数据失败"), nil)

@@ -120,7 +120,7 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 			vo.SecondMrid = *one.ParentMrid
 
 			// 从Redis获取二次设备状态
-			key := fmt.Sprintf("iot_api:device:active:%s", *one.ParentMrid)
+			key := fmt.Sprintf("iot:device:active:%s", *one.ParentMrid)
 			val, _ := s.redisCli.Client.Get(c, key).Result()
 			vo.SecondActive = val == "1" // Convert string to bool
 		}

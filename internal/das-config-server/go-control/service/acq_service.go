@@ -34,17 +34,17 @@ func (as *AcqService) SubscribeAcqResponses() error {
 
 	err := as.mqttClient.Subscribe(conf.MqttTopicZNYFKAcqYkRsp, handler)
 	if err != nil {
-		log.Printf("Failed to subscribe to acquisition response topic: %v", err)
+		log.Printf("订阅数采响应主题失败: %v", err)
 		return err
 	}
 
-	log.Println("Successfully subscribed to acquisition response topic")
+	log.Printf("成功订阅数采响应主题: %s", conf.MqttTopicZNYFKAcqYkRsp)
 	return nil
 }
 
 // HandleAcqResponse 处理数采响应消息（公开方法）
 func (as *AcqService) HandleAcqResponse(message mqtt.Message) {
-	log.Printf("Received acquisition response: %s", string(message.Payload()))
+	log.Printf("接收到前置采集(通过MQTT)应答: %s", string(message.Payload()))
 
 	// 先解析出 code 字段，判断响应类型
 	var baseRsp struct {
@@ -52,21 +52,26 @@ func (as *AcqService) HandleAcqResponse(message mqtt.Message) {
 		TaskID string `json:"taskId"`
 	}
 	if err := json.Unmarshal(message.Payload(), &baseRsp); err != nil {
-		log.Printf("Failed to unmarshal base response: %v", err)
+		log.Printf("处理消息失败，无法转换成对象: %v", err)
 		return
 	}
 
 	// 根据 code 判断响应类型
 	switch baseRsp.Code {
+	case conf.YkCodeYkRsp:
+		// 遥控响应（默认）
+		log.Printf("==>接收到前置采集(通过MQTT)应答【遥控】消息,主题:%s,应答消息:%s", message.Topic(), string(message.Payload()))
+		as.handleYKResponse(message, baseRsp)
 	case conf.YkCodePwCallYxRsp, conf.YkCodePwCallYcRsp:
 		// 总召响应
+		log.Printf("==>接收到前置采集(通过MQTT)应答【总召】消息,主题:%s,应答消息:%s", message.Topic(), string(message.Payload()))
 		as.handlePWCallResponse(message, baseRsp)
 	case conf.YkCodePwParamGetRsp, conf.YkCodePwParamSetRsp, conf.YkCodePwParamActivateRsp, conf.YkCodePwParamCancelRsp:
 		// 参数响应
+		log.Printf("==>接收到前置采集(通过MQTT)应答【参数相关】消息,主题:%s,应答消息:%s", message.Topic(), string(message.Payload()))
 		as.handlePWParamResponse(message, baseRsp)
 	default:
-		// 遥控响应（默认）
-		as.handleYKResponse(message, baseRsp)
+		log.Printf("不支持的功能码：%s!", baseRsp.Code)
 	}
 }
 
@@ -78,11 +83,11 @@ func (as *AcqService) handleYKResponse(message mqtt.Message, baseRsp struct {
 	var rspInfo model.AcqCtrlRspInfo
 	err := json.Unmarshal(message.Payload(), &rspInfo)
 	if err != nil {
-		log.Printf("Failed to unmarshal YK response: %v", err)
+		log.Printf("解析遥控响应失败: %v", err)
 		return
 	}
 
-	log.Printf("Parsed YK response: %+v", rspInfo)
+	log.Printf("已解析遥控响应: %+v", rspInfo)
 
 	// 处理响应数据并存储到Redis
 	for _, data := range rspInfo.Data {
@@ -92,14 +97,25 @@ func (as *AcqService) handleYKResponse(message mqtt.Message, baseRsp struct {
 			Result: data.Result,
 			Reason: data.Reason,
 			TaskID: rspInfo.TaskID,
+			Type:   data.Type,
+		}
+
+		typeName := "未知"
+		switch data.Type {
+		case int(model.Select):
+			typeName = "预置"
+		case int(model.Execute):
+			typeName = "执行"
+		case int(model.Directctrl):
+			typeName = "直接控制"
 		}
 
 		// 存储到Redis
 		err := as.redisUtil.SetYKAcqRspResult(result)
 		if err != nil {
-			log.Printf("Failed to store YK response result in Redis: %v", err)
+			log.Printf("存储遥控响应结果到Redis失败: %v", err)
 		} else {
-			log.Printf("Stored YK response result for MRID %s in Redis", data.MRID)
+			log.Printf("已存储YK [%s] 响应结果到Redis, MRID=%s, result=%d", typeName, data.MRID, data.Result)
 		}
 	}
 }
@@ -111,12 +127,12 @@ func (as *AcqService) handlePWCallResponse(message mqtt.Message, baseRsp struct 
 }) {
 	var rspInfo model.AcqPWCallRspInfo
 	if err := json.Unmarshal(message.Payload(), &rspInfo); err != nil {
-		log.Printf("Failed to unmarshal PWCall response: %v", err)
+		log.Printf("解析总召响应失败: %v", err)
 		return
 	}
 
 	if rspInfo.Data.DeviceId == "" {
-		log.Printf("Invalid PWCall response: deviceId is empty")
+		log.Printf("无效的总召响应: deviceId为空")
 		return
 	}
 
@@ -131,16 +147,16 @@ func (as *AcqService) handlePWCallResponse(message mqtt.Message, baseRsp struct 
 
 	// 将 Data 序列化成 JSON 字符串
 	if dataBytes, err := json.Marshal(rspInfo.Data); err != nil {
-		log.Printf("Failed to marshal PWCall response data: %v", err)
+		log.Printf("序列化总召响应数据失败: %v", err)
 		return
 	} else {
 		acqPWUpRspResult.Data = string(dataBytes)
 	}
 
 	if err := as.redisUtil.SetPWUpAcqRspResult(conf.RedisKeyPwcallAcqRspResult, rspInfo.TaskID, acqPWUpRspResult); err != nil {
-		log.Printf("Failed to store PWCall response result in Redis: %v", err)
+		log.Printf("存储总召响应结果到Redis失败: %v", err)
 	} else {
-		log.Printf("Stored PWCall response result for taskId %s in Redis", rspInfo.TaskID)
+		log.Printf("已存储总召响应结果到Redis, taskId=%s", rspInfo.TaskID)
 	}
 }
 
@@ -151,12 +167,12 @@ func (as *AcqService) handlePWParamResponse(message mqtt.Message, baseRsp struct
 }) {
 	var rspInfo model.AcqPWParamRspInfo
 	if err := json.Unmarshal(message.Payload(), &rspInfo); err != nil {
-		log.Printf("Failed to unmarshal PWParam response: %v", err)
+		log.Printf("解析参数响应失败: %v", err)
 		return
 	}
 
 	if rspInfo.Data.DeviceId == "" {
-		log.Printf("Invalid PWParam response: deviceId is empty")
+		log.Printf("无效的参数响应: deviceId为空")
 		return
 	}
 
@@ -171,16 +187,16 @@ func (as *AcqService) handlePWParamResponse(message mqtt.Message, baseRsp struct
 
 	// 将 Data 序列化成 JSON 字符串
 	if dataBytes, err := json.Marshal(rspInfo.Data); err != nil {
-		log.Printf("Failed to marshal PWParam response data: %v", err)
+		log.Printf("序列化参数响应数据失败: %v", err)
 		return
 	} else {
 		acqPWUpRspResult.Data = string(dataBytes)
 	}
 
 	if err := as.redisUtil.SetPWUpAcqRspResult(conf.RedisKeyPwparamAcqRspResult, rspInfo.TaskID, acqPWUpRspResult); err != nil {
-		log.Printf("Failed to store PWParam response result in Redis: %v", err)
+		log.Printf("存储参数响应结果到Redis失败: %v", err)
 	} else {
-		log.Printf("Stored PWParam response result for taskId %s in Redis", rspInfo.TaskID)
+		log.Printf("已存储参数响应结果到Redis, taskId=%s", rspInfo.TaskID)
 	}
 }
 
@@ -202,7 +218,7 @@ func (as *AcqService) WaitForAcqResponse(mrid string, timeoutSec int) (*model.Ac
 			// 尝试从Redis获取结果
 			result, err := as.redisUtil.GetYKAcqRspResult(mrid)
 			if err != nil {
-				log.Printf("Error getting acquisition response from Redis: %v", err)
+				log.Printf("从Redis获取数采响应出错: %v", err)
 				continue
 			}
 
@@ -215,7 +231,7 @@ func (as *AcqService) WaitForAcqResponse(mrid string, timeoutSec int) (*model.Ac
 
 // SendCtrlRequestToAcq 发送遥控请求到数采
 func (as *AcqService) SendCtrlRequestToAcq(reqInfo *model.AcqCtrlReqInfo) error {
-	log.Printf("Sending control request to acquisition: %+v", reqInfo)
+	log.Printf("正在发送遥控请求到数采: %+v", reqInfo)
 
 	// 清空内存库中数采响应的遥控结果，以便后续存放数采响应的遥控结果
 	if len(reqInfo.Data) > 0 {
@@ -236,10 +252,10 @@ func (as *AcqService) SendCtrlRequestToAcq(reqInfo *model.AcqCtrlReqInfo) error 
 	// 通过MQTT发送请求
 	err := as.mqttClient.Publish(conf.MqttTopicZNYFKAcqYkReq, reqInfo)
 	if err != nil {
-		log.Printf("Failed to send control request to acquisition: %v", err)
+		log.Printf("发送遥控请求到数采失败: %v", err)
 		return err
 	}
 
-	log.Printf("Control request sent to acquisition via MQTT")
+	log.Printf("已通过MQTT发送遥控请求到数采")
 	return nil
 }

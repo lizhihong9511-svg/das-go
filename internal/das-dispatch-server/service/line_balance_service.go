@@ -31,22 +31,33 @@ type LineBalanceService interface {
 
 	// GetLineLastParam 查询馈线最新的主动平衡参数
 	GetLineLastParam(ctx context.Context, feederId string) (*api.LineBalanceParamVo, error)
+
+	// GetHistoryLineParam 根据管理ID查询馈线历史主动平衡参数
+	GetHistoryLineParam(ctx context.Context, manageId string) (*api.LineBalanceParamVo, error)
+
+	// SendLbYkCmd 馈线平衡调控命令下发
+	SendLbYkCmd(ctx context.Context, param *api.LbYkCmdParamVO) (bool, error)
+
+	// ClearMockData 清除模拟数据
+	ClearMockData(ctx context.Context, vo *api.ClearMockDataVO) (bool, error)
 }
 
 // lineBalanceService 实现类
 type lineBalanceService struct {
-	balanceManagerRepo store.BalanceManagerRepository
-	balanceConfigRepo  store.BalanceConfigRepository
-	balanceInputRepo   store.BalanceInputRepository
-	balanceOutputRepo  store.BalanceOutputRepository
-	deductionDataRepo  store.DeductionDataRepository
-	simulationLogRepo  store.SimulationLogRepository
-	lineBalanceTask    LineBalanceTask
-	iYfkAdapterService IYfkAdapterService
-	calculationService CalculationService
-	baseFeederService  httpclient.BaseFeederService
-	redisClient        *redis.Redis
-	tokenId            string
+	balanceManagerRepo        store.BalanceManagerRepository
+	balanceConfigRepo         store.BalanceConfigRepository
+	balanceInputRepo          store.BalanceInputRepository
+	balanceOutputRepo         store.BalanceOutputRepository
+	balanceControlLogRepo     store.BalanceControlLogRepository
+	switchEquipmentStatusRepo store.SwitchEquipmentStatusRepository
+	deductionDataRepo         store.DeductionDataRepository
+	simulationLogRepo         store.SimulationLogRepository
+	lineBalanceTask           LineBalanceTask
+	iYfkAdapterService        IYfkAdapterService
+	calculationService        CalculationService
+	baseFeederService         httpclient.BaseFeederService
+	redisClient               *redis.Redis
+	tokenId                   string
 }
 
 // threadLocalMockTag 模拟模式标记（ThreadLocal模拟）
@@ -67,6 +78,14 @@ func recordMockKey(key string) {
 	}
 }
 
+// isMockMode 是否为模拟模式
+func (s *lineBalanceService) isMockMode() bool {
+	if isMock, ok := threadLocalMockTag.Load("mock"); ok && isMock.(bool) {
+		return true
+	}
+	return false
+}
+
 // newLineBalanceService 创建馈线主动平衡服务
 func newLineBalanceService(
 	balanceManagerRepo store.BalanceManagerRepository,
@@ -76,24 +95,28 @@ func newLineBalanceService(
 	iYfkAdapterService IYfkAdapterService,
 	redisClient *redis.Redis,
 	balanceOutputRepo store.BalanceOutputRepository,
+	balanceControlLogRepo store.BalanceControlLogRepository,
+	switchEquipmentStatusRepo store.SwitchEquipmentStatusRepository,
 	deductionDataRepo store.DeductionDataRepository,
 	simulationLogRepo store.SimulationLogRepository,
 	calculationService CalculationService,
 	baseFeederService httpclient.BaseFeederService,
 ) LineBalanceService {
 	return &lineBalanceService{
-		balanceManagerRepo: balanceManagerRepo,
-		balanceConfigRepo:  balanceConfigRepo,
-		balanceInputRepo:   balanceInputRepo,
-		balanceOutputRepo:  balanceOutputRepo,
-		deductionDataRepo:  deductionDataRepo,
-		simulationLogRepo:  simulationLogRepo,
-		lineBalanceTask:    lineBalanceTask,
-		iYfkAdapterService: iYfkAdapterService,
-		calculationService: calculationService,
-		baseFeederService:  baseFeederService,
-		redisClient:        redisClient,
-		tokenId:            "",
+		balanceManagerRepo:        balanceManagerRepo,
+		balanceConfigRepo:         balanceConfigRepo,
+		balanceInputRepo:          balanceInputRepo,
+		balanceOutputRepo:         balanceOutputRepo,
+		balanceControlLogRepo:     balanceControlLogRepo,
+		switchEquipmentStatusRepo: switchEquipmentStatusRepo,
+		deductionDataRepo:         deductionDataRepo,
+		simulationLogRepo:         simulationLogRepo,
+		lineBalanceTask:           lineBalanceTask,
+		iYfkAdapterService:        iYfkAdapterService,
+		calculationService:        calculationService,
+		baseFeederService:         baseFeederService,
+		redisClient:               redisClient,
+		tokenId:                   "",
 	}
 }
 
@@ -127,6 +150,18 @@ func (s *lineBalanceService) MockLineBalance(ctx context.Context, vo *api.MockLi
 			balanceConfig = config
 			break
 		}
+	}
+
+	// 从所有配置中提取 allot 值（只有一个配置会有）
+	var allot enums.AllotTypeEnum
+	for _, config := range balanceConfigs {
+		if config.Allot.Key != "" {
+			allot = config.Allot
+			break
+		}
+	}
+	if balanceConfig != nil && balanceConfig.Allot.Key == "" {
+		balanceConfig.Allot = allot
 	}
 
 	if balanceConfig == nil {
@@ -226,7 +261,7 @@ func (s *lineBalanceService) MockLineBalance(ctx context.Context, vo *api.MockLi
 						task.calcLineExchangePowerP(ctx, req, response)
 					})
 			}
-			task.clearMock()
+			task.ClearMock()
 		}
 
 		if balanceManageVO == nil {
@@ -309,7 +344,7 @@ func (s *lineBalanceService) queryBaseEquipmentData(ctx context.Context, lineId 
 	}
 
 	types := []string{"10001", "10007"}
-	equipmentList, err := s.iYfkAdapterService.GetListByTypes(ctx, s.tokenId, lineId, types)
+	equipmentList, err := s.iYfkAdapterService.GetListByTypes(ctx, s.tokenId, lineId, "", types)
 	if err != nil {
 		log.Printf("查询基础设备数据失败: %v", err)
 		return context
@@ -370,13 +405,13 @@ func (s *lineBalanceService) executeSimulationFlow(ctx context.Context, vo *api.
 
 	ids := make([]string, 0)
 	calcReqDTO := s.buildCalcReqDTO(vo, context, ycMap, mapMrid, powerMap, &ids)
-
 	// 调用潮流计算服务
 	calcItemRespDTO := s.calculationService.CalcPowerFlow(ctx, calcReqDTO)
 	if calcItemRespDTO == nil {
 		calcItemRespDTO = &api.CalcItemRespDTO{Data: make([]*api.CalcItemDTO, 0)}
 	}
-	log.Printf("仿真请求: %+v", calcReqDTO)
+	reqJson, _ := json.Marshal(calcReqDTO)
+	log.Printf("仿真请求: %s", string(reqJson))
 
 	ratedCurrentMap := s.queryRatedCurrents(ctx, ids)
 
@@ -742,6 +777,11 @@ func (s *lineBalanceService) executeAsyncSimulation(ctx context.Context, vo *api
 			return
 		}
 
+		// 使用 balanceManager 的 ID 作为 mockId（与 Java 对齐）
+		if balanceManageVO.BalanceManager != nil && balanceManageVO.BalanceManager.ID != "" {
+			mockId = balanceManageVO.BalanceManager.ID
+		}
+
 		// 发送MQTT消息
 		s.sendMqttMessage(vo.LineId, balanceManageVO)
 
@@ -812,6 +852,10 @@ func (s *lineBalanceService) sendMqttMessage(lineId string, balanceManageVO *api
 
 	topic := "/UIOT/dispatch/lb/ins-send"
 	data, _ := json.Marshal(hasControlVO)
+	if mqttclient.Cli == nil || mqttclient.Cli.Client == nil || !mqttclient.Cli.IsConnected() {
+		log.Printf("MQTT客户端未连接，跳过发送: topic=%s, data=%s", topic, string(data))
+		return
+	}
 	token := mqttclient.Cli.Publish(topic, 1, false, data)
 	log.Printf("sendMsg: mqttGateWay.sendToMqtt：mqtt.topic=%s, mqtt.data=%s", topic, string(data))
 	if token.Wait() && token.Error() != nil {
@@ -1067,7 +1111,8 @@ func (s *lineBalanceService) GetLineLastParam(ctx context.Context, feederId stri
 
 			needToClearManager := timeInterval >= 2 &&
 				balanceManager.BalanceStatus == enums.BalanceStatusNoBalance &&
-				balanceManager.ManagerProcessStatus == enums.ManagerStatusDataInit
+				balanceManager.ManagerProcessStatus == enums.ManagerStatusDataInit &&
+				balanceManager.DataType != "MOCK"
 
 			if needToClearManager {
 				err := s.balanceManagerRepo.ClearBalanceManager(ctx, balanceManager.ID)
@@ -1085,6 +1130,32 @@ func (s *lineBalanceService) GetLineLastParam(ctx context.Context, feederId stri
 
 	if queryLast {
 		return s.queryLastParam(ctx, feederId, paramVo)
+	}
+
+	return s.getHistoryLineParam(ctx, paramVo, balanceManager)
+}
+
+// GetHistoryLineParam 根据管理ID查询馈线历史主动平衡参数
+// 方法作用：通过manageId查询历史的输入输出参数
+// 必要性：用于获取已完成的平衡管理记录的输入输出数据
+func (s *lineBalanceService) GetHistoryLineParam(ctx context.Context, manageId string) (*api.LineBalanceParamVo, error) {
+	if manageId == "" {
+		return nil, fmt.Errorf("管理ID不能为空")
+	}
+
+	// 查询BalanceManager记录
+	balanceManager, err := s.balanceManagerRepo.GetByID(ctx, manageId)
+	if err != nil {
+		return nil, fmt.Errorf("查询管理记录失败: %w", err)
+	}
+
+	if balanceManager == nil {
+		return nil, fmt.Errorf("未找到管理记录: %s", manageId)
+	}
+
+	paramVo := &api.LineBalanceParamVo{
+		ManageId:            balanceManager.ID,
+		BalanceDispatchType: balanceManager.BalanceDispatchType,
 	}
 
 	return s.getHistoryLineParam(ctx, paramVo, balanceManager)
@@ -1324,7 +1395,7 @@ func (s *lineBalanceService) calcLineVoltagePassPercentage(ctx context.Context, 
 	}
 
 	// 7. 查询历史电压数据
-	voltagePropertyName := "voltage" // TODO: 从配置获取
+	voltagePropertyName := GetQueryVoltageProp()
 	mrid2VoltageHistoryYc, err := s.iYfkAdapterService.ListHistoryYc(ctx, terminalOfSwitchIds, voltagePropertyName,
 		dataStart.Format(time.RFC3339), now.Format(time.RFC3339))
 	if err != nil || len(mrid2VoltageHistoryYc) == 0 {
@@ -1467,7 +1538,7 @@ func (s *lineBalanceService) getSwitchFromPointKey(pointKey string) string {
 // 方法作用：从Redis获取开关设备的当前电压值
 // 必要性：用于电压合格率计算时补充当前实时电压数据
 func (s *lineBalanceService) queryCurrentU(mrid string) float32 {
-	prop := "Ua/Uab1"
+	prop := GetQueryVoltageProp()
 	return s.queryCurrentValue(mrid, prop)
 }
 
@@ -1475,7 +1546,7 @@ func (s *lineBalanceService) queryCurrentU(mrid string) float32 {
 // 方法作用：从Redis获取开关设备的当前电流值
 // 必要性：用于计算负载率等场景
 func (s *lineBalanceService) queryCurrentI(mrid string) float32 {
-	prop := "Ia1"
+	prop := GetQueryElectricityProp()
 	return s.queryCurrentValue(mrid, prop)
 }
 
@@ -1494,7 +1565,7 @@ func (s *lineBalanceService) queryCurrentValue(mrid, prop string) float32 {
 	key := "t_dt_yc:" + mrid + ":" + prop
 
 	// 1. 检查是否处于模拟模式
-	if isMock, ok := threadLocalMockTag.Load("mock"); ok && isMock.(bool) {
+	if s.isMockMode() {
 		if val, exists := localCache.Load(key); exists && val != nil {
 			if f, err := strconv.ParseFloat(fmt.Sprintf("%v", val), 64); err == nil {
 				return float32(f)
@@ -1601,7 +1672,7 @@ func (s *lineBalanceService) calcLineNotOverLoaded(ctx context.Context, balanceC
 		switchIdsUse80List = append(switchIdsUse80List, id)
 	}
 
-	electricityPropertyName := "Ia1" // 电流属性名
+	electricityPropertyName := GetQueryElectricityProp()
 	mrid2IHistoryYc, _ := s.iYfkAdapterService.ListHistoryYc(ctx, switchIdsUse80List, electricityPropertyName,
 		twoHoursBefore.Format(time.RFC3339), now.Format(time.RFC3339))
 
@@ -1933,4 +2004,197 @@ func (s *lineBalanceService) getHistoryLineParam(ctx context.Context, paramVo *a
 // 必要性：根据配置决定可调能力的计算范围（仅储能或全部设备）
 func (s *lineBalanceService) onlyStorageEnable() bool {
 	return GetOnlyStorageEnable()
+}
+
+// SendLbYkCmd 馈线平衡调控命令下发
+// 方法作用：根据管理ID下发馈线平衡调控命令
+// 必要性：支持手动下发馈线平衡调控命令
+func (s *lineBalanceService) SendLbYkCmd(ctx context.Context, param *api.LbYkCmdParamVO) (bool, error) {
+	// 1. 参数校验
+	if param.LineId == "" {
+		return false, fmt.Errorf("馈线ID不能为空")
+	}
+	if param.ManageId == "" {
+		return false, fmt.Errorf("管理ID不能为空")
+	}
+	if len(param.ControlList) == 0 {
+		return false, fmt.Errorf("控制列表不能为空")
+	}
+
+	// 2. 查询该馈线和管理ID关联的控制日志
+	logs, err := s.balanceControlLogRepo.ListByFeederIdAndManageId(ctx, param.LineId, param.ManageId)
+	if err != nil {
+		return false, fmt.Errorf("查询控制日志失败: %w", err)
+	}
+
+	// 构建台区ID到控制日志的映射
+	logMap := make(map[string]*api.BalanceControlLog)
+	for _, log := range logs {
+		if log.AreaID != "" {
+			logMap[log.AreaID] = log
+		}
+	}
+
+	// 3. 遍历控制列表，下发命令
+	toUpdate := make([]*api.BalanceControlLog, 0)
+	for _, zoneCmd := range param.ControlList {
+		if zoneCmd == nil {
+			continue
+		}
+
+		// 查找对应的控制日志
+		controlLog, exists := logMap[zoneCmd.ZoneId]
+		if !exists {
+			log.Printf("台区：%s找不到控制记录", zoneCmd.ZoneId)
+			continue
+		}
+
+		// 检查是否已下发
+		if controlLog.HasSendYkCmd {
+			log.Printf("台区：%s已经下发过一次yk指令", zoneCmd.ZoneId)
+			continue
+		}
+
+		// 检查控制值是否为0
+		if zoneCmd.Value == 0 || isZero(zoneCmd.Value, 2) {
+			log.Printf("台区：%s控制指令为0", zoneCmd.ZoneId)
+			continue
+		}
+
+		// 设置发送信息
+		now := time.Now()
+		controlLog.SendTime = &now
+		controlLog.HasSendYkCmd = true
+		controlLog.ManualSendValue = zoneCmd.Value
+
+		// 计算下发值：manualSendValue + realValue
+		sendValue := controlLog.ManualSendValue + controlLog.RealValue
+		sendValueStr := fmt.Sprintf("%.2f", sendValue)
+
+		log.Printf("对台区的scu：【%s】发送指令，类型：储能,下发平衡值：%s,调节指令：%s",
+			controlLog.ControlID, sendValueStr, controlLog.ID)
+
+		if GetAutoSendYk() {
+			// 4. 发送控制命令（暂时只有储能下发）
+			err := s.iYfkAdapterService.SendSetParamCmd(
+				ctx,
+				controlLog.ControlID,
+				"@@DISPATCH@@",
+				"",                  // tokenId
+				"TotW_Set_StorageD", // propertyName
+				sendValueStr,        // value
+				1,                   // execType
+				controlLog.ID,       // execId
+			)
+			if err != nil {
+				log.Printf("下发控制命令失败: %v", err)
+				continue
+			}
+		}
+
+		toUpdate = append(toUpdate, controlLog)
+	}
+
+	// 5. 批量更新控制日志
+	if len(toUpdate) > 0 {
+		err = s.balanceControlLogRepo.SaveOrUpdateBatch(ctx, toUpdate)
+		if err != nil {
+			return false, fmt.Errorf("更新控制日志失败: %w", err)
+		}
+	}
+
+	return true, nil
+}
+
+// ClearMockData 清除模拟数据
+// 方法作用：清除数据库中 MOCK 类型的模拟数据及相关联表数据
+// 必要性：用于手动清理模拟调试残留的数据
+func (s *lineBalanceService) ClearMockData(ctx context.Context, vo *api.ClearMockDataVO) (bool, error) {
+	if len(vo.FeederIds) == 0 && !vo.ClearAllWhenFeederIdsEmpty {
+		return false, nil
+	}
+
+	// 1. 查询 MOCK 类型的 BalanceManager
+	conditions := map[string]interface{}{"data_type": "MOCK"}
+	managerList, err := s.balanceManagerRepo.List(ctx, conditions)
+	if err != nil {
+		return false, fmt.Errorf("查询模拟管理记录失败: %w", err)
+	}
+	if len(managerList) == 0 {
+		return true, nil
+	}
+
+	// 按 feederIds 过滤
+	var filteredManagers []*api.BalanceManager
+	if len(vo.FeederIds) > 0 {
+		feederIdSet := make(map[string]bool)
+		for _, id := range vo.FeederIds {
+			feederIdSet[id] = true
+		}
+		for _, m := range managerList {
+			if feederIdSet[m.FeederID] {
+				filteredManagers = append(filteredManagers, m)
+			}
+		}
+	} else {
+		filteredManagers = managerList
+	}
+
+	if len(filteredManagers) == 0 {
+		return true, nil
+	}
+
+	// 提取管理ID列表
+	managerIds := make([]string, 0, len(filteredManagers))
+	for _, m := range filteredManagers {
+		managerIds = append(managerIds, m.ID)
+	}
+
+	// 2. 删除 BalanceManager
+	for _, m := range filteredManagers {
+		if err := s.balanceManagerRepo.Delete(ctx, m.ID); err != nil {
+			log.Printf("删除管理记录失败: %v", err)
+		}
+	}
+
+	// 3. 删除 SwitchEquipmentStatus
+	for _, manageId := range managerIds {
+		if err := s.switchEquipmentStatusRepo.DeleteByManageId(ctx, manageId); err != nil {
+			log.Printf("删除开关状态失败: %v", err)
+		}
+	}
+
+	// 4. 删除 BalanceInput
+	if err := s.balanceInputRepo.DeleteByManageIds(ctx, managerIds); err != nil {
+		log.Printf("删除输入记录失败: %v", err)
+	}
+
+	// 5. 删除 BalanceOutput
+	if err := s.balanceOutputRepo.DeleteByManageIds(ctx, managerIds); err != nil {
+		log.Printf("删除输出记录失败: %v", err)
+	}
+
+	// 6. 删除 BalanceControlLog
+	if err := s.balanceControlLogRepo.DeleteByManageIds(ctx, managerIds); err != nil {
+		log.Printf("删除控制日志失败: %v", err)
+	}
+
+	// 7. 清理内存缓存
+	//if task, ok := s.lineBalanceTask.(*SensitivityLineBalanceTask); ok {
+	//	task.ClearMock()
+	//}
+	//localCache.Range(func(key, value interface{}) bool {
+	//	localCache.Delete(key)
+	//	return true
+	//})
+	//threadLocalMockTag.Store("mock", false)
+	//threadLocalMockTag.Delete("mockId")
+	//threadLocalMockTag.Delete("currentLine")
+	//threadLocalMockKeys.Range(func(key, value interface{}) bool {
+	//	threadLocalMockKeys.Delete(key)
+	//	return true
+	//})
+
+	log.Printf("模拟数据已清除，管理记录数量: %d", len(filteredManagers))
+	return true, nil
 }

@@ -84,6 +84,7 @@ func (dt *DirectCtrlTask) Run() {
 	// 设置为直接控制模式
 	selectTask.SetDirectCtrl(true)
 	selectTask.TaskInfo.YKType = model.Select
+	selectTask.TaskInfo.YKData.Type = int(model.Select)
 
 	// 遥控预置
 	selectTask.SetRedisUtil(dt.RedisUtil)
@@ -106,6 +107,7 @@ func (dt *DirectCtrlTask) Run() {
 		// 设置为直接控制模式
 		executeTask.SetDirectCtrl(true)
 		executeTask.TaskInfo.YKType = model.Execute
+		executeTask.TaskInfo.YKData.Type = int(model.Execute)
 
 		result = executeTask.DoTask(ykCfg, resultReason)
 		if !result {
