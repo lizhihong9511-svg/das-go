@@ -48,8 +48,8 @@ const (
 	// MaxSOCThreshold SOC上限阈值（90%），防止过充
 	MaxSOCThreshold = 90.0
 
-	// PowerDeadband 功率死区（1kW），防止状态频繁抖动
-	PowerDeadband = 1.0
+	// PowerDeadband 功率差值
+	PowerDeadband = 0.0
 
 	// StoragePowerYC 储能功率遥测点号
 	StoragePowerYC = "TotW_SE"
@@ -73,6 +73,18 @@ const (
 	StoragePowerCmd = "PhW_Set"
 )
 
+// ControlResult 控制命令结果
+type ControlResult struct {
+	Status       string  `json:"status"`
+	CurrentPower float64 `json:"currentPower"`
+	TargetPower  float64 `json:"targetPower"`
+	DeltaPower   float64 `json:"deltaPower"`
+	State        string  `json:"state,omitempty"`
+	Reason       string  `json:"reason,omitempty"`
+	Error        string  `json:"error,omitempty"`
+	Success      bool    `json:"success"`
+}
+
 type autoBalanceService struct {
 	srv               srv_interface.Service
 	controllerService *controlService.ControlService
@@ -83,6 +95,11 @@ type autoBalanceService struct {
 	// states 按微网管理自平衡状态
 	states     map[string]AutoBalanceState // key: microgridMrid
 	stateMutex sync.RWMutex
+	// rootContext 保存根上下文用于传递给需要context的方法
+	rootContext context.Context
+	// executing 记录正在执行调控的微网,防止并发执行
+	executing map[string]bool
+	execMutex sync.Mutex
 }
 
 // newAutoBalanceService 创建自平衡服务实例
@@ -90,7 +107,6 @@ func newAutoBalanceService(srv srv_interface.Service) srv_interface.AutoBalanceS
 	redisCli, err := datasource.GetRedisManager().GetClient("DB0")
 	if err != nil {
 		log.Errorf("自平衡服务获取Redis客户端失败: %v", err)
-		return nil
 	}
 	return &autoBalanceService{
 		srv:               srv,
@@ -98,6 +114,7 @@ func newAutoBalanceService(srv srv_interface.Service) srv_interface.AutoBalanceS
 		redisCli:          redisCli,
 		cancelFuncs:       make(map[string]context.CancelFunc),
 		states:            make(map[string]AutoBalanceState),
+		executing:         make(map[string]bool),
 	}
 }
 
@@ -105,6 +122,11 @@ func newAutoBalanceService(srv srv_interface.Service) srv_interface.AutoBalanceS
 func (s *autoBalanceService) Start(ctx context.Context, microgridMrid string) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
+
+	// 保存根上下文
+	if s.rootContext == nil {
+		s.rootContext = ctx
+	}
 
 	// 检查该微网是否已在运行
 	if _, exists := s.cancelFuncs[microgridMrid]; exists {
@@ -151,17 +173,29 @@ func (s *autoBalanceService) GetState(microgridMrid string) string {
 	return string(Free)
 }
 
-// setState 设置指定微网的状态（内部方法）
+// setState 设置指定微网的状态(内部方法)
 func (s *autoBalanceService) setState(microgridMrid string, state AutoBalanceState) {
 	s.stateMutex.Lock()
 	defer s.stateMutex.Unlock()
 	s.states[microgridMrid] = state
 }
 
+// setStateWithPrevious 原子性地获取旧状态并设置新状态,避免竞态条件
+func (s *autoBalanceService) setStateWithPrevious(microgridMrid string, state AutoBalanceState) string {
+	s.stateMutex.Lock()
+	defer s.stateMutex.Unlock()
+	oldState := string(Free)
+	if old, exists := s.states[microgridMrid]; exists {
+		oldState = string(old)
+	}
+	s.states[microgridMrid] = state
+	return oldState
+}
+
 // TriggerCycle 手动触发一次调控周期
 func (s *autoBalanceService) TriggerCycle(microgridMrid string) {
-	log.Warn("TriggerCycle方法需要传入microgridMrid参数")
-	s.executeBalanceCycle(microgridMrid)
+	log.Infof("手动触发微网%s的调控周期", microgridMrid)
+	s.executeBalanceCycleWithGuard(microgridMrid)
 }
 
 // runCycle 定时循环执行自平衡调控
@@ -171,15 +205,39 @@ func (s *autoBalanceService) runCycle(ctx context.Context, microgridMrid string)
 
 	log.Infof("微网%s的自平衡定时任务已启动,每%v执行一次", microgridMrid, AutoBalanceCycle)
 
+	// 立即执行一次调控
+	s.executeBalanceCycleWithGuard(microgridMrid)
+
 	for {
 		select {
 		case <-ctx.Done():
 			log.Infof("微网%s的自平衡定时任务已通过上下文停止", microgridMrid)
 			return
 		case <-ticker.C:
-			s.executeBalanceCycle(microgridMrid)
+			// 使用守卫机制确保同一微网不会并发执行调控周期
+			s.executeBalanceCycleWithGuard(microgridMrid)
 		}
 	}
+}
+
+// executeBalanceCycleWithGuard 确保同一微网的调控周期不会并发执行
+func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) {
+	s.execMutex.Lock()
+	if s.executing[microgridMrid] {
+		s.execMutex.Unlock()
+		log.Warnf("微网%s的调控周期正在执行中,跳过本次触发", microgridMrid)
+		return
+	}
+	s.executing[microgridMrid] = true
+	s.execMutex.Unlock()
+
+	defer func() {
+		s.execMutex.Lock()
+		delete(s.executing, microgridMrid)
+		s.execMutex.Unlock()
+	}()
+
+	s.executeBalanceCycle(microgridMrid)
 }
 
 // executeBalanceCycle 自平衡调控主流程
@@ -197,7 +255,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 	storages, err := s.getStorageEquipments(microgridMrid)
 	if err != nil {
 		log.Errorf("微网%s的储能自平衡服务获取储能设备列表失败: %v", microgridMrid, err)
-		s.setState(microgridMrid, Fault)
+		s.setStateWithPrevious(microgridMrid, Fault)
 		history.TargetState = string(Fault)
 		history.Remark = fmt.Sprintf("获取储能设备失败: %v", err)
 		s.saveHistory(history)
@@ -207,7 +265,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 
 	if len(storages) == 0 {
 		log.Warnf("微网%s的储能自平衡服务未找到储能设备", microgridMrid)
-		s.setState(microgridMrid, Free)
+		s.setStateWithPrevious(microgridMrid, Free)
 		history.TargetState = string(Free)
 		history.Remark = "未找到储能设备"
 		s.saveHistory(history)
@@ -218,7 +276,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 	totalLoadPower, totalPVPower, err := s.calculateTotalPower(microgridMrid)
 	if err != nil {
 		log.Errorf("微网%s的储能自平衡服务计算总功率失败: %v", microgridMrid, err)
-		s.setState(microgridMrid, Fault)
+		s.setStateWithPrevious(microgridMrid, Fault)
 		history.TargetState = string(Fault)
 		history.Remark = fmt.Sprintf("计算总功率失败: %v", err)
 		s.saveHistory(history)
@@ -229,11 +287,11 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 
 	log.Infof("微网%s的储能自平衡服务 总负荷功率=%.2f kW, 总光伏功率=%.2f kW", microgridMrid, totalLoadPower, totalPVPower)
 
-	// 3. 过滤出健康的储能设备（非故障状态）
+	// 3. 过滤出健康的储能设备(非故障状态)
 	healthyStorages := s.filterHealthyStorages(storages)
 	if len(healthyStorages) == 0 {
 		log.Warnf("储能自平衡服务未找到健康的储能设备")
-		s.setState(microgridMrid, Fault)
+		s.setStateWithPrevious(microgridMrid, Fault)
 		history.TargetState = string(Fault)
 		history.Remark = "未找到健康的储能设备"
 		s.saveHistory(history)
@@ -241,11 +299,11 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 	}
 	history.HealthyStorageCount = len(healthyStorages)
 
-	// 4. 计算储能总可用容量（用于功率分配）
+	// 4. 计算储能总可用容量(用于功率分配)
 	totalRatedCapacity, err := s.getTotalRatedCapacity(healthyStorages)
 	if err != nil {
 		log.Errorf("储能自平衡服务获取总额定容量失败: %v", err)
-		s.setState(microgridMrid, Fault)
+		s.setStateWithPrevious(microgridMrid, Fault)
 		history.TargetState = string(Fault)
 		history.Remark = fmt.Sprintf("获取总额定容量失败: %v", err)
 		s.saveHistory(history)
@@ -265,12 +323,12 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 	var targetState AutoBalanceState
 	var controlPower float64
 	if powerDiff > PowerDeadband && avgSOC > MinSOCThreshold {
-		// 负荷明显大于光伏，且SOC充足 → 放电
+		// 负荷明显大于光伏,且SOC充足 → 放电
 		targetState = Discharging
 		controlPower = powerDiff
 		log.Infof("微网%s的储能自平衡 放电模式: 功率差值=%.2f kW, 平均SOC=%.2f%%", microgridMrid, powerDiff, avgSOC)
 	} else if powerDiff < -PowerDeadband && avgSOC < MaxSOCThreshold {
-		// 光伏明显大于负荷，且SOC未满 → 充电
+		// 光伏明显大于负荷,且SOC未满 → 充电
 		targetState = Charging
 		controlPower = -powerDiff
 		log.Infof("微网%s的储能自平衡 充电模式: 功率差值=%.2f kW, 平均SOC=%.2f%%", microgridMrid, powerDiff, avgSOC)
@@ -280,12 +338,10 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 		controlPower = 0
 		log.Infof("微网%s的储能自平衡 空闲模式: 平均SOC=%.2f%%", microgridMrid, avgSOC)
 	}
-	currentState := s.GetState(microgridMrid)
-	history.PreviousState = currentState
-	// 更新状态
+	// 更新状态(原子操作:记录旧状态并设置新状态)
+	history.PreviousState = s.setStateWithPrevious(microgridMrid, targetState)
 	history.TargetState = string(targetState)
 	history.TotalControlPower = controlPower
-	s.setState(microgridMrid, targetState)
 	// 8. 下发控制命令
 	commandResults := s.dispatchControlCommands(healthyStorages, totalRatedCapacity, controlPower, targetState)
 	history.CommandIssued = true
@@ -294,7 +350,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 		history.CommandResult = string(resultJSON)
 	}
 	s.saveHistory(history)
-	log.Infof("微网%s的储能自平衡服务调控周期执行完成，当前状态=%s", microgridMrid, targetState)
+	log.Infof("微网%s的储能自平衡服务调控周期执行完成,当前状态=%s", microgridMrid, targetState)
 }
 
 // getStorageEquipments 获取所有储能设备
@@ -362,6 +418,10 @@ func (s *autoBalanceService) filterHealthyStorages(storages []*tbaseequipment.TB
 	healthy := make([]*tbaseequipment.TBaseEquipment, 0, len(storages))
 
 	for _, storage := range storages {
+		if storage == nil {
+			log.Warn("储能自平衡服务:储能设备指针为nil,跳过")
+			continue
+		}
 		// 检查设备是否故障（通过遥信或运行状态判断）
 		if s.isStorageFault(storage) {
 			log.Warnf("储能自平衡服务 储能设备%s处于故障状态，跳过", storage.Mrid)
@@ -385,10 +445,10 @@ func (s *autoBalanceService) isStorageFault(storage *tbaseequipment.TBaseEquipme
 
 	for _, modTag := range errStopModTags {
 		// 构建遥信Key: t_dt_yx:{mrid}:{tag}
-		yxKey := common_config.T_DT_YX + storage.Mrid + ":" + modTag
+		yxKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, modTag)
 
 		// 从Redis读取遥信数据
-		yxData, err := utils.HPipGetData2Map(context.Background(), s.redisCli.Client, []string{yxKey})
+		yxData, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, []string{yxKey})
 		if err != nil || yxData == nil {
 			log.Warnf("储能自平衡服务:读取储能设备%s的遥信%s失败: %v", storage.Mrid, modTag, err)
 			continue
@@ -461,6 +521,11 @@ func (s *autoBalanceService) getTotalRatedCapacity(storages []*tbaseequipment.TB
 
 // parseRatedCapacity 从台账解析额定容量
 func (s *autoBalanceService) parseRatedCapacity(storage *tbaseequipment.TBaseEquipment) float64 {
+	if storage == nil {
+		log.Warn("储能自平衡服务:储能设备指针为nil")
+		return 0
+	}
+
 	if storage.LedgerCase == nil || *storage.LedgerCase == "" {
 		log.Warnf("储能自平衡服务:储能设备%s的台账为空", storage.Mrid)
 		return 0
@@ -520,9 +585,14 @@ func (s *autoBalanceService) calculateAverageSOC(storages []*tbaseequipment.TBas
 
 // getStorageSOC 获取单个储能设备的SOC
 func (s *autoBalanceService) getStorageSOC(storage *tbaseequipment.TBaseEquipment) float64 {
+	if storage == nil {
+		log.Warn("储能自平衡服务:储能设备指针为nil,无法获取SOC")
+		return -1
+	}
+
 	// 优先读取SOC点
-	socKey := common_config.T_DT_YC + storage.Mrid + ":" + StorageSOCYC
-	socValue, err := utils.HPipGetData2Map(context.Background(), s.redisCli.Client, []string{socKey})
+	socKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, StorageSOCYC)
+	socValue, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, []string{socKey})
 	if err == nil && socValue != nil {
 		// 检查通信质量(quality=1表示数据有效)
 		if quality, ok := socValue["quality"]; ok {
@@ -546,8 +616,8 @@ func (s *autoBalanceService) getStorageSOC(storage *tbaseequipment.TBaseEquipmen
 	validCount := 0
 	bmsTags := strings.Split(StorageSOCBMS, ",")
 	for _, bmsTag := range bmsTags {
-		bmsKey := common_config.T_DT_YC + storage.Mrid + ":" + bmsTag
-		bmsData, err := utils.HPipGetData2Map(context.Background(), s.redisCli.Client, []string{bmsKey})
+		bmsKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, bmsTag)
+		bmsData, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, []string{bmsKey})
 		if err == nil && bmsData != nil {
 			// 检查通信质量(quality=1表示数据有效)
 			if quality, ok := bmsData["quality"]; ok {
@@ -586,18 +656,18 @@ func (s *autoBalanceService) dispatchControlCommands(
 	totalRatedCapacity float64,
 	totalControlPower float64,
 	state AutoBalanceState,
-) map[string]interface{} {
-	commandResults := make(map[string]interface{})
+) map[string]ControlResult {
+	commandResults := make(map[string]ControlResult)
 
 	for _, storage := range storages {
 		// 按额定容量比例分配调控功率
 		ratedCapacity := s.parseRatedCapacity(storage)
 		if ratedCapacity <= 0 {
 			log.Warnf("储能自平衡服务 储能设备%s额定容量无效，跳过", storage.Mrid)
-			commandResults[storage.Mrid] = map[string]interface{}{
-				"status":  "skipped",
-				"reason":  "额定容量无效",
-				"success": false,
+			commandResults[storage.Mrid] = ControlResult{
+				Status:  "skipped",
+				Reason:  "额定容量无效",
+				Success: false,
 			}
 			continue
 		}
@@ -623,24 +693,24 @@ func (s *autoBalanceService) dispatchControlCommands(
 		err := s.sendStorageControlCommand(storage, targetPower, state)
 		if err != nil {
 			log.Errorf("储能自平衡服务向储能设备%s发送控制命令失败: %v", storage.Mrid, err)
-			commandResults[storage.Mrid] = map[string]interface{}{
-				"status":       "failed",
-				"currentPower": currentPower,
-				"targetPower":  targetPower,
-				"deltaPower":   deltaPower,
-				"error":        err.Error(),
-				"success":      false,
+			commandResults[storage.Mrid] = ControlResult{
+				Status:       "failed",
+				CurrentPower: currentPower,
+				TargetPower:  targetPower,
+				DeltaPower:   deltaPower,
+				Error:        err.Error(),
+				Success:      false,
 			}
 		} else {
 			log.Infof("储能自平衡服务已向储能设备%s发送控制命令: 当前功率=%.2f kW, 调控功率=%.2f kW, 目标功率=%.2f kW, 状态=%s",
 				storage.Mrid, currentPower, deltaPower, targetPower, state)
-			commandResults[storage.Mrid] = map[string]interface{}{
-				"status":       "success",
-				"currentPower": currentPower,
-				"targetPower":  targetPower,
-				"deltaPower":   deltaPower,
-				"state":        string(state),
-				"success":      true,
+			commandResults[storage.Mrid] = ControlResult{
+				Status:       "success",
+				CurrentPower: currentPower,
+				TargetPower:  targetPower,
+				DeltaPower:   deltaPower,
+				State:        string(state),
+				Success:      true,
 			}
 		}
 	}
@@ -654,6 +724,10 @@ func (s *autoBalanceService) sendStorageControlCommand(
 	power float64,
 	state AutoBalanceState,
 ) error {
+	if storage == nil {
+		return fmt.Errorf("储能设备指针为nil")
+	}
+
 	// 构建控制命令
 	reqInfo := model.ReqInfo{}
 
@@ -706,9 +780,14 @@ func (s *autoBalanceService) stopAllStorages(storages []*tbaseequipment.TBaseEqu
 
 // getCurrentStoragePower 读取储能设备当前实际功率(TotW_SE)
 func (s *autoBalanceService) getCurrentStoragePower(storage *tbaseequipment.TBaseEquipment) float64 {
-	ycKey := common_config.T_DT_YC + storage.Mrid + ":" + StoragePowerYC
+	if storage == nil {
+		log.Warn("储能自平衡服务:储能设备指针为nil,无法获取功率")
+		return 0
+	}
 
-	ycData, err := utils.HPipGetData2Map(context.Background(), s.redisCli.Client, []string{ycKey})
+	ycKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, StoragePowerYC)
+
+	ycData, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, []string{ycKey})
 	if err != nil || ycData == nil {
 		log.Warnf("储能自平衡服务 读取储能设备%s的当前功率%s失败: %v", storage.Mrid, StoragePowerYC, err)
 		return 0
@@ -741,8 +820,8 @@ func (s *autoBalanceService) getYCDataBatch(mrids []string, ycTag string) map[st
 	result := make(map[string]float64)
 
 	for _, mrid := range mrids {
-		key := common_config.T_DT_YC + mrid + ":" + ycTag
-		data, err := utils.HPipGetData2Map(context.Background(), s.redisCli.Client, []string{key})
+		key := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, mrid, ycTag)
+		data, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, []string{key})
 		if err == nil && data != nil {
 			// 检查通信质量(quality=1表示数据有效)
 			if quality, ok := data["quality"]; ok {
@@ -768,6 +847,14 @@ func (s *autoBalanceService) getYCDataBatch(mrids []string, ycTag string) map[st
 	}
 
 	return result
+}
+
+// getContext 获取可用的context,优先使用rootContext
+func (s *autoBalanceService) getContext() context.Context {
+	if s.rootContext != nil {
+		return s.rootContext
+	}
+	return context.Background()
 }
 
 // saveHistory 保存调控历史记录

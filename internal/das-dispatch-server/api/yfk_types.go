@@ -186,6 +186,10 @@ type DeductionData struct {
 	EquipmentMrid string `json:"equipmentMrid" gorm:"column:equipment_mrid"`
 }
 
+func (DeductionData) TableName() string {
+	return "t_deduction_data"
+}
+
 // EquipmentRatedCurrent 设备额定电流（对应Java的EquipmentRatedCurrent）
 type EquipmentRatedCurrent struct {
 	// EquipmentMrid 设备mrid
@@ -275,4 +279,8 @@ type FeederImpedance struct {
 	Capacitance float64 `json:"capacitance" gorm:"column:capacitance"`
 	// MaxCurrent 最大电流
 	MaxCurrent float64 `json:"maxCurrent" gorm:"column:max_current"`
+}
+
+func (FeederImpedance) TableName() string {
+	return "t_feeder_impedance"
 }

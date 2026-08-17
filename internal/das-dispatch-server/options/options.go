@@ -11,7 +11,6 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/json"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 )
 
 // ScheduledTaskOptions 定时任务配置
@@ -50,7 +49,7 @@ type Options struct {
 	Log                     *log.Options                           `json:"log"      mapstructure:"log"`
 	FeatureOptions          *genericoptions.FeatureOptions         `json:"feature"  mapstructure:"feature"`
 	SkywalkingOptions       *genericoptions.SkywalkingOptions      `json:"skywalking" mapstructure:"skywalking"`
-	RocketMQOptions         *rocketmqx.RocketMQOptions             `json:"rocketmq" mapstructure:"rocketmq"`
+	NATSOptions             *genericoptions.NATSOptions            `json:"nats" mapstructure:"nats"`
 	MQTTOptions             *genericoptions.MQTTOptions            `json:"mqtt" mapstructure:"mqtt"`
 	ScheduledTaskOptions    *ScheduledTaskOptions                  `json:"scheduled-task" mapstructure:"scheduled-task"`
 	// SimulationIsDB 模拟数据来源：true=DB, false=Redis
@@ -72,7 +71,7 @@ func NewOptions() *Options {
 		Log:                     log.NewOptions(),
 		FeatureOptions:          genericoptions.NewFeatureOptions(),
 		SkywalkingOptions:       genericoptions.NewSkywalkingOptions(),
-		RocketMQOptions:         rocketmqx.NewRocketMQOptions(),
+		NATSOptions:             genericoptions.NewNATSOptions(),
 		MQTTOptions:             genericoptions.NewMQTTOptions(),
 		ScheduledTaskOptions:    NewScheduledTaskOptions(),
 		OnlyStorageEnable:       true,

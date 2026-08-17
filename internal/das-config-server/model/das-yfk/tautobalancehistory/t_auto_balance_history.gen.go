@@ -27,10 +27,10 @@ type TAutoBalanceHistory struct {
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid"`
 
 	// 微网MRID
-	MicrogridMrid string `gorm:"column:microgrid_mrid;comment:微网MRID" json:"microgridMrid"`
+	MicrogridMrid string `gorm:"column:microgrid_mrid;index;comment:微网MRID" json:"microgridMrid"`
 
 	// 调控时间
-	CycleTime string `gorm:"column:cycle_time;comment:调控时间" json:"cycleTime"`
+	CycleTime string `gorm:"column:cycle_time;index;comment:调控时间" json:"cycleTime"`
 
 	// 总负荷功率(kW)
 	TotalLoadPower float64 `gorm:"column:total_load_power;comment:总负荷功率(kW)" json:"totalLoadPower"`
@@ -42,7 +42,7 @@ type TAutoBalanceHistory struct {
 	PowerDiff float64 `gorm:"column:power_diff;comment:功率差值(负荷-光伏)" json:"powerDiff"`
 
 	// 目标状态(free/discharge/charge/fault)
-	TargetState string `gorm:"column:target_state;comment:目标状态" json:"targetState"`
+	TargetState string `gorm:"column:target_state;index;comment:目标状态" json:"targetState"`
 
 	// 前一状态
 	PreviousState string `gorm:"column:previous_state;comment:前一状态" json:"previousState"`

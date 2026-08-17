@@ -7,26 +7,30 @@ package das_dispatch_server
 
 import (
 	"context"
+	"embed"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/config"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/mqtthandler"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/natsconsumer"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/options"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/service"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/database"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/mqttclient"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/store/rocketmqclient"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/message"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/sky"
 	"time"
 )
 
 const commandDesc = `this is a server `
+
+//go:embed migrations
+var migrationFS embed.FS
 
 // NewApp 创建一个包含默认值的App对象
 // 注意配置文件的名称跟 basename 相同
@@ -55,13 +59,24 @@ func run(opts *options.Options) app.RunFunc {
 		log.Init(opts.Log)
 		defer log.Flush()
 
+		// 初始化数据源
+		log.Info("初始化多数据源...")
+		if err := datasource.GetDataSourceManager().InitFromViper(); err != nil {
+			return err
+		}
+
 		// 初始化数据库
 		log.Info("初始化数据库...")
-		storeIns, err := database.GetRDSFactory(opts.DatabaseOptions)
+		storeIns, err := database.GetRDSFactory()
 		if err != nil {
 			return err
 		}
 		store.SetClient(storeIns)
+
+		// 执行 SQL 迁移
+		if err := datasource.RunMigrationsWithFS(migrationFS, "migrations"); err != nil {
+			return err
+		}
 
 		// Redis客户端设置到store层（供Repository使用）
 		if service.GetGlobalRedisClient() != nil {
@@ -79,8 +94,8 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
-		// RocketMQ
-		err = initRocketMQ(opts.RocketMQOptions)
+		// NATS
+		err = initNATS()
 		if err != nil {
 			return err
 		}
@@ -98,14 +113,14 @@ func run(opts *options.Options) app.RunFunc {
 		if err != nil {
 			return err
 		}
-		
+
 		// 设置模拟数据来源配置
 		service.SetSimulationIsDB(opts.SimulationIsDB)
 		// 设置是否仅启用储能配置
 		service.SetOnlyStorageEnable(opts.OnlyStorageEnable)
 		// 设置潮流计算服务地址
 		service.SetCalcUrl(opts.CalcUrl)
-		
+
 		return Run(cfg)
 	}
 }
@@ -142,30 +157,11 @@ func initRedis(opts *genericoptions.RedisOptions) error {
 	return nil
 }
 
-func initRocketMQ(opts *rocketmqx.RocketMQOptions) error {
-	// 初始化RocketMQ
-	log.Info("初始化RocketMQ客户端...")
-	rocketmqClientIns, err := rocketmqclient.GetClientIns(opts)
+func initNATS() error {
+	_, err := message.InitAndRegisterNATSConsumer(natsconsumer.RegisterConsumers)
 	if err != nil {
-		return err
+		return fmt.Errorf("初始化NATS消费者失败: %w", err)
 	}
-
-	// 预先创建需要的主题
-	log.Info("创建RocketMQ主题...")
-	//log.Infof("rocketmq配置: %+v", opts)
-	//err = rocketmqClientIns.BatchCreateTopic(context.Background(), rocketmqclient.TopicList, opts.NameSrvs, opts.Brokers)
-	//if err != nil {
-	//	return err
-	//}
-
-	// 注册所有消费者
-	log.Info("注册rocketMQ消费者...")
-	consumer.RegisterMQConsumers(context.Background(), rocketmqClientIns)
-
-	// 启动所有消费者
-	log.Info("启动rocketMQ消费者...")
-	rocketmqClientIns.StartConsumers()
-
 	return nil
 }
 

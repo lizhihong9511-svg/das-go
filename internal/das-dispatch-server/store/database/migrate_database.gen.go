@@ -5,15 +5,24 @@
 package database
 
 import (
-"gorm.io/gorm"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
+	"gorm.io/gorm"
 )
 
 func migrateDatabase(db *gorm.DB) error {
 	if err := db.AutoMigrate(
-
+		&api.BalanceConfig{},
+		&api.BalanceInput{},
+		&api.BalanceOutput{},
+		&api.BalanceManager{},
+		&api.CurrentLbStatus{},
+		&api.BalanceControlLog{},
+		&api.SwitchEquipmentStatus{},
+		&api.DeductionData{},
+		&api.SimulationLog{},
+		&api.FeederImpedance{},
 	); err != nil {
 		return err
 	}
-
 	return nil
 }

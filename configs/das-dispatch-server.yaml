@@ -17,36 +17,30 @@ grpc:
 # HTTP 配置
 insecure:
   bind-address: 0.0.0.0 # 绑定的不安全 IP 地址，设置为 0.0.0.0 表示使用全部网络接口，默认为 127.0.0.1
-  bind-port: 20001 # 提供非安全认证的监听端口，默认为 8080
+  bind-port: 20002 # 提供非安全认证的监听端口，默认为 8080
 
 
 # 关系型数据库配置
-database:
-  database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-  host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-  username: SYSDBA # MySQL 用户名(建议授权最小权限集)
-  password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
-  database: das_dispatch_hb # 系统所用的数据库名
-  max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
-  max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
-  max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-  log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-  auto-migrate: false
+datasource:
+  - name: dispatch
+    database: D:/data/dispatch.db # 系统所用的数据库名(SQLite为文件路径)
+    database-type: sqlite  # 数据库类型，支持 sqlite, mysql, mssql, dm8
+    host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: SYSDBA # MySQL 用户名(建议授权最小权限集)
+    password: ${DM_PASSWORD:Unitech@1998} # MySQL 用户密码
+    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+    max-open-connections: 100 # MySQL 最大打开连接数，默认 100
+    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
+    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+    auto-migrate: true
+    sql-migrate: true
 
-rocketmq:
-  name-srvs:
-    - ${ROCKETMQ_HOST:http://192.168.52.189}:${ROCKETMQ_PORT:19876}
-  credentials:
-    AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
-    SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}
-  #  brokers:
-  #    - 192.168.44.148:10911
-  log-level: "warn"
-  # 消费者分组前缀
-  # 该配置是为确保不同服务中订阅了相同主题的消费者分在不同的群组(群组名不重复)
-  # 从而不同服务可以各自收到消息并独立地处理消息
-  # 群组的作用是是消费者在集群中起到负载均衡的作用, 对于集群模式的消息, 相同群组的消费者,只要有一个消费了,同群组的消费者就不会再消费了
-  consumer-group-prefix: "das-dispatch-go"
+nats:
+  url: ${NATS_URL:nats://192.168.59.164:4222}
+  username: ${NATS_USERNAME:}
+  password: ${NATS_PASSWORD:}
+  server-name: das-dispatch-server
+  queue-group: das-dispatch-consumer
 
 # mqtt配置
 mqtt:
@@ -63,7 +57,7 @@ redis:
   enable: true  # 是否开启
   host: ${REDIS_HOST:192.168.59.161} # redis 地址，默认 127.0.0.1:6379
   port: ${REDIS_PORT:6379} # redis 端口，默认 6379
-  password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1} # redis 密码(无密码则为空
+  password: ${REDIS_PASSWORD:Unitech@1998} # redis 密码(无密码则为空
   username: ""# redis 登录用户名(无用户名则为空)
   database: 0 # redis 数据库
 

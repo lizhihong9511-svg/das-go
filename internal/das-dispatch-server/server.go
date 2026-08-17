@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/config"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/service"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/store/database"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/task"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/message"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
 	"git.utapp.cn/das-go/internal/pkg/server/grpcserver"
@@ -103,13 +103,14 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 			s.scheduledTask.Stop()
 		}
 
-		st, _ := database.GetRDSFactory(nil)
-		if st != nil {
-			_ = st.Close()
+		if err := datasource.GetDataSourceManager().CloseAll(); err != nil {
+			log.Errorf("关闭数据源失败: %v", err)
 		}
-		// rocketmq生产者和消费者停止
-		rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
-		rocketmqIns.Shutdown()
+		// NATS客户端关闭
+		natsClient, _ := message.GetNATSClient()
+		if natsClient != nil {
+			_ = natsClient.Close()
+		}
 
 		//s.gRPCAPIServer.Close()
 		s.genericAPIServer.Close()
