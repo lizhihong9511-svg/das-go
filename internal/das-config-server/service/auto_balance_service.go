@@ -736,7 +736,7 @@ func (s *autoBalanceService) sendStorageControlCommand(
 	}
 	reqData.DeviceId = storage.Mrid
 
-	paras := make(map[string]string)
+	paras := make(map[string]any)
 
 	switch state {
 	case Discharging:
