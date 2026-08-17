@@ -14,6 +14,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/jobs"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
 	"git.utapp.cn/das-go/internal/das-config-server/listener"
+	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
@@ -78,6 +79,18 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 		storageTask = listener.InitStorageTaskOnStartup(svc, &cfg.ScheduledTasks.StorageTask)
 	} else {
 		log.Info("定时任务总开关或 StorageTask 开关已关闭，跳过 StorageTask 初始化")
+	}
+
+	// 启动负荷计算任务（台区、微网共用），计算结果复用同一个 StorageTask 写入历史库。
+	if cfg.ScheduledTasks.Enabled && cfg.ScheduledTasks.LoadCalcTask.Enabled {
+		if storageTask == nil {
+			log.Warn("StorageTask 未初始化，跳过负荷计算任务，避免历史数据无法入库")
+		} else {
+			loadCalcTasks := []options.LoadCalcTaskConfig{cfg.ScheduledTasks.LoadCalcTask}
+			listener.InitLoadCalcTasksOnStartup(svc, storageTask, loadCalcTasks)
+		}
+	} else {
+		log.Info("定时任务总开关已关闭或负荷计算任务未启用，跳过初始化")
 	}
 
 	// 创建定时任务管理器
