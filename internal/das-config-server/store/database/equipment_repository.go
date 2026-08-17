@@ -768,7 +768,11 @@ func (r *equipmentRepository) PageVO(c *gin.Context, mrid string) (*equipment.Eq
 	var vo equipment.EquipmentPageVO
 	err := query.First(&vo).Error
 	if err != nil {
-		return nil, err
+		// 如果是记录不存在的错误，则返回 nil
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询设备详情失败!")
 	}
 	return &vo, nil
 }

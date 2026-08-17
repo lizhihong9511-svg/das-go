@@ -620,6 +620,7 @@ func (i iotLedgerService) ListTerminalEquipments(c *gin.Context, dto iot_api.Lis
 		equipmentTypeIds = append(equipmentTypeIds, v.ID)
 	}
 	var equipmentList []*iot_api.IotEquipmentVO
+	var parentTypeList []int32 = []int32{20002, 20003, 20004, 20005}
 	query := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
 		Select(`
 			equipment.mrid,equipment.name,equipment.region_mrid,equipment.subregion_mrid,equipment.feeder_mrid,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,
@@ -653,7 +654,13 @@ func (i iotLedgerService) ListTerminalEquipments(c *gin.Context, dto iot_api.Lis
 	if dto.RtuMrid != "" {
 		query = query.Where("equipment.rtu_mrid = ?", dto.RtuMrid)
 	}
-
+	if dto.IsBound != nil {
+		if 1 == *dto.IsBound {
+			query.Where("equipment_parent.equipment_type IN (?)", parentTypeList)
+		} else {
+			query.Where("equipment_parent.equipment_type IS NULL or equipment_parent.equipment_type = '' or equipment_parent.equipment_type NOT IN (?)", parentTypeList)
+		}
+	}
 	if dto.SubregionMrid != "" {
 		query = query.Where("equipment.subregion_mrid = ?", dto.SubregionMrid)
 	}
