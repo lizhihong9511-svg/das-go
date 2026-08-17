@@ -608,7 +608,7 @@ func (b blackStartService) CntyControl(c *gin.Context, equipmentEntity *tbaseequ
 			Type: 1,
 		}
 		tyData.DeviceId = storageEquipment.Mrid
-		tyParas := make(map[string]string)
+		tyParas := make(map[string]any)
 		tyParas[StorageTiaoYaCmd] = fmt.Sprintf("%.2f", ugRes)
 		tyData.Paras = tyParas
 		tyInfo.ReqInfo = reqInfo
