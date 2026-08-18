@@ -48,7 +48,7 @@ func NewUpdateListen(redisDB5 *redis.Client, storageTask *StorageTask) *UpdateLi
 /*
 Java UpdateListen.java 中有两个定时任务：
 1. executeTask() - 每10分钟执行（已注释废弃）
-2. executeUpdateTask() - 每15分钟执行（启用）- 对应 Go 中的 ExecuteUpdateTask()（已实现）
+2. executeUpdateTask() - Java原实现每15分钟执行（启用）- 对应 Go 中的 ExecuteUpdateTask()（已实现）
 
 废弃的 executeTask() 逻辑：
 - 扫描 update_t_scada_yc:* 变化
@@ -60,7 +60,7 @@ Java UpdateListen.java 中有两个定时任务：
 */
 
 // ExecuteUpdateTask 执行更新任务
-// 每 15 分钟执行一次，查询 DB5 中变化的遥测点
+// 执行周期由 scheduled-tasks.update-listen-job.cron 配置（当前为每10分钟），查询 DB5 中变化的遥测点
 // 对应Java: UpdateListen.executeUpdateTask()
 func (ul *UpdateListen) ExecuteUpdateTask(ctx context.Context) error {
 	log.Info("开始执行更新监听任务")

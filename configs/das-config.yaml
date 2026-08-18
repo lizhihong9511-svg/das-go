@@ -66,17 +66,27 @@ datasource:
 #    log-level: 2 # GORM log level, 1: silent(关闭SQL日志), 2:error, 3:warn, 4:info  (打印sql影响数据存储速率)
 #    auto-migrate: false
 
-  - name: history                     #名字不能改，历史数据存储是按季度，用name区分别的数据源。
-    database: D:/data                # DB文件存储目录（季度DB）
+  - name: history                     # 名字不能改，历史数据存储通过该名称选择数据源。
+    database: D:/data/sqlite              # Windows本机SQLite季度库目录
     database-type: sqlite            # 数据库类型
-    database-prefix: data_server     # DB文件名前缀（如 data_server2026Q1.db）
-    db-past-years: 1                 # 加载过去N年已存在的DB
-    db-future-years: 1               # 预创建未来N年的DB
     max-idle-connections: 5          # 每个DB实例最大空闲连接
     max-open-connections: 5          # 每个DB实例最大打开连接
     max-connection-life-time: 30m    # 连接最大存活时间
     log-level: 2                     # GORM log level: 1=silent, 2=error, 3=warn, 4=info
     auto-migrate: false               # 自动迁移表结构
+
+# 历史数据分区策略。datasource-name对应上面的datasource.name；实际后端由database-type选择。
+history-storage:
+  datasource-name: history
+  sqlite:
+    database-prefix: data_server
+    past-years: 1
+    future-years: 1
+  dm:
+    table-prefix: record_
+    start-date: "2026-07-01"
+    interval-days: 3
+    precreate-days: 90
 
 nats:
   url: nats://192.168.59.164:4222
@@ -176,7 +186,7 @@ scheduled-tasks:
   # 监听配置变化任务
   update-listen-job:
     enabled: true
-    cron: "0 0/15 * * * *"      # 测试环境每2分钟执行，正式环境调整为每15分钟
+    cron: "0 0/10 * * * *"      # 每10分钟检查一次DB5配置变化
     listen-redis-name: DB5      # 监听变化的Redis（DB5）
     config-redis-name: DB0      # 读取配置的Redis（DB0）
     datasource-name: history
@@ -199,7 +209,7 @@ scheduled-tasks:
       statistics: 1   # 保留但无效
 
 
-  # 季度DB预创建任务（原分表任务改造）
+  # 历史分区维护任务：SQLite预创建季度库，DM预创建未来分表
   create-shard-table-job:
     enabled: true
     cron: "0 0 2 * * *"  # 每天凌晨2点执行

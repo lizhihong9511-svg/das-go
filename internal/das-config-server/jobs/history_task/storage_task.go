@@ -210,7 +210,7 @@ func (s *StorageTask) initTask(ctx context.Context) {
 func (s *StorageTask) restartTask(ctx context.Context) error {
 	log.Info("准备重启存储任务")
 
-	// 加锁防止并发重启
+	// 锁住完整重启流程，防止DB5监听和其他配置监听同时加载并重启。
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stopped {
@@ -219,25 +219,21 @@ func (s *StorageTask) restartTask(ctx context.Context) error {
 
 	// Load into an isolated candidate first. A Redis failure must not destroy
 	// the currently running scheduler or its configuration.
-	candidate := NewStorageManager()
-	for _, key := range []string{constant.T_SCADA_YC_KEY, constant.T_CALCULATION_KEY, constant.T_STATICS_CFG_KEY} {
-		if err := LoadConfig(ctx, s.redisClient, key, candidate); err != nil {
-			return fmt.Errorf("重新加载配置失败: %w", err)
-		}
+	candidate, err := LoadStorageConfig(ctx, s.redisClient)
+	if err != nil {
+		return fmt.Errorf("重新加载配置失败: %w", err)
 	}
 
 	// 1. 先停止 cron 调度器
 	if s.cronScheduler != nil {
-		if len(s.cronScheduler.Entries()) > 0 {
-			stopCtx := s.cronScheduler.Stop()
+		stopCtx := s.cronScheduler.Stop()
 
-			// 等待停止完成（带超时保护）
-			select {
-			case <-stopCtx.Done():
-				log.Info("cron 调度器已停止")
-			case <-time.After(12 * time.Minute):
-				log.Warn("cron 调度器停止超时，强制继续")
-			}
+		// 即使当前没有有效任务，也必须停止已启动的调度器，避免旧cron goroutine残留。
+		select {
+		case <-stopCtx.Done():
+			log.Info("cron 调度器已停止")
+		case <-time.After(12 * time.Minute):
+			log.Warn("cron 调度器停止超时，强制继续")
 		}
 	}
 

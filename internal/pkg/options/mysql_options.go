@@ -29,10 +29,6 @@ type MySQLOptions struct {
 	SqlMigrate            bool            `json:"sql-migrate"                      mapstructure:"sql-migrate"`
 	// AutoMigrate           bool            `json:"auto-migrate,omitempty"             mapstructure:"auto-migrate"`
 
-	// 季度DB专用配置（当 name="quarterly" 时使用）
-	DatabasePrefix string `json:"database-prefix,omitempty" mapstructure:"database-prefix"`  // DB文件名前缀
-	DbPastYears    int    `json:"db-past-years,omitempty"    mapstructure:"db-past-years"`   // 加载过去N年
-	DbFutureYears  int    `json:"db-future-years,omitempty"  mapstructure:"db-future-years"` // 预创建未来N年
 }
 
 // NewMySQLOptions create a `zero` value instance.

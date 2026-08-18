@@ -76,7 +76,10 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 	svc := service.NewService()
 	var storageTask *history_task.StorageTask
 	if cfg.ScheduledTasks.Enabled && cfg.ScheduledTasks.StorageTask.Enabled {
-		storageTask = listener.InitStorageTaskOnStartup(svc, &cfg.ScheduledTasks.StorageTask)
+		storageTask, err = listener.InitStorageTaskOnStartup(svc, &cfg.ScheduledTasks.StorageTask)
+		if err != nil {
+			return nil, fmt.Errorf("初始化历史存储定时任务失败: %w", err)
+		}
 	} else {
 		log.Info("定时任务总开关或 StorageTask 开关已关闭，跳过 StorageTask 初始化")
 	}

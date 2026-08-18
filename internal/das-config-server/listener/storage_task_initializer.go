@@ -39,7 +39,7 @@ func (s *StorageTaskInitializer) Init() error {
 }
 
 // InitStorageTaskOnStartup 启动时初始化存储任务的便捷函数
-func InitStorageTaskOnStartup(svc srv_interface.Service, config *options.StorageTaskConfig) *history_task.StorageTask {
+func InitStorageTaskOnStartup(svc srv_interface.Service, config *options.StorageTaskConfig) (*history_task.StorageTask, error) {
 	log.Info("启动时初始化存储任务...")
 
 	// 获取Redis实例
@@ -47,7 +47,7 @@ func InitStorageTaskOnStartup(svc srv_interface.Service, config *options.Storage
 	configRedis, err := redisMgr.GetClient(config.RedisName)
 	if err != nil {
 		log.Errorf("获取Redis %s失败: %v", config.RedisName, err)
-		return nil
+		return nil, err
 	}
 
 	// 填充默认值（如果配置项未设置）
@@ -59,13 +59,12 @@ func InitStorageTaskOnStartup(svc srv_interface.Service, config *options.Storage
 	// 创建StorageTask
 	storageManager := history_task.NewStorageManager()
 	storageTask := history_task.NewStorageTask(storageManager, configRedis.Client, config)
-	history_task.SetDefaultStorageTask(storageTask)
 
 	// 初始化
 	initializer := NewStorageTaskInitializer(storageTask)
 	if err := initializer.Init(); err != nil {
-		return nil
+		return nil, err
 	}
 
-	return storageTask
+	return storageTask, nil
 }

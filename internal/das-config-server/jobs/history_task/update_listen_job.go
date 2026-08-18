@@ -34,7 +34,8 @@ func (j *UpdateListenJob) Run() {
 	defer j.running.Store(false)
 	log.Info("===== 开始执行 UpdateListenJob =====")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	// 历史存储重启最多会等待旧任务12分钟，监听上下文需覆盖完整重启过程。
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
 	defer func() {
