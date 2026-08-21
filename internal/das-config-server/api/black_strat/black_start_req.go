@@ -64,6 +64,7 @@ type CngwReq struct {
 	TimeStr       string `json:"timeStr" form:"timeStr"`
 	TimeUnix      int64  `json:"timeUnix" form:"timeUnix"`
 	Success       bool   `json:"success" form:"success"`
+	Reason        string `json:"reason" form:"reason"`
 }
 
 type OnGridMQReq struct {
