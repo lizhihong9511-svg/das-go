@@ -153,30 +153,43 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 	// 根据动作和步骤执行相应操作
 	// 自平衡启停规则:
 	// 1. 离网成功(OffGrid+Finish) -> 开启自平衡(黑启动成功,系统在离网运行)
-	// 2. 并网开始(OnGrid+Start)   -> 停止自平衡(并网开始，避免干扰并网操作)
-	// 3. 并网异常(OnGrid+Failure) -> 开启自平衡(并网失败,系统仍在离网运行)
+	// 2. 并网开始(OnGrid+Start)   -> 停止自平衡/并网SOC维护(并网开始，避免干扰并网操作)
+	// 3. 并网成功(OnGrid+Finish) -> 启动并网SOC维护(由大电网支撑,维持储能在50%-90%)
+	// 4. 并网异常(OnGrid+Failure) -> 开启自平衡(并网失败,系统仍在离网运行)
 	switch stateMsg.Action {
 	case service.BlackStartOnGrid:
 		if stateMsg.Step == api.StepStart {
-			// 收到并网指令,停止自平衡调控
-			log.Infof("[自平衡-黑启动协同] 微网%s收到并网指令,停止自平衡调控",
+			// 收到并网指令,停止当前调控任务
+			log.Infof("[自平衡-黑启动协同] 微网%s收到并网指令,停止当前调控任务",
 				stateMsg.MicrogridMrid)
 			autoBalanceSvc.Stop(stateMsg.MicrogridMrid)
+		} else if stateMsg.Step == api.StepFinish {
+			// 并网成功,停止当前任务并启动并网SOC维护
+			autoBalanceSvc.Stop(stateMsg.MicrogridMrid)
+			log.Infof("[自平衡-黑启动协同] 微网%s并网成功,启动并网SOC维护",
+				stateMsg.MicrogridMrid)
+			ctx := context.Background()
+			if err := autoBalanceSvc.StartGridSOCMaintenance(ctx, stateMsg.MicrogridMrid); err != nil {
+				log.Errorf("[自平衡-黑启动协同] 启动并网SOC维护失败: %v", err)
+			}
+		} else if stateMsg.Step == api.StepFailure {
+			// 并网失败(重试耗尽或切除失败),系统仍在离网运行,恢复自平衡调控
+			log.Infof("[自平衡-黑启动协同] 微网%s并网失败,恢复自平衡调控",
+				stateMsg.MicrogridMrid)
+			autoBalanceSvc.Stop(stateMsg.MicrogridMrid)
+			ctx := context.Background()
+			if err := autoBalanceSvc.Start(ctx, stateMsg.MicrogridMrid); err != nil {
+				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
+			}
 		}
 
 	case service.BlackStartOffGrid:
 		ctx := context.Background()
 		if stateMsg.Step == api.StepFinish {
-			// 黑启动离网成功,开启自平衡调控
+			// 黑启动离网成功,停止并网SOC维护并开启自平衡调控
 			log.Infof("[自平衡-黑启动协同] 微网%s黑启动离网成功,开启自平衡调控",
 				stateMsg.MicrogridMrid)
-			if err := autoBalanceSvc.Start(ctx, stateMsg.MicrogridMrid); err != nil {
-				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
-			}
-		} else if stateMsg.Step == api.StepFailure {
-			// 并网流程异常终止,恢复自平衡调控
-			log.Infof("[自平衡-黑启动协同] 微网%s并网异常,恢复自平衡调控",
-				stateMsg.MicrogridMrid)
+			autoBalanceSvc.Stop(stateMsg.MicrogridMrid)
 			if err := autoBalanceSvc.Start(ctx, stateMsg.MicrogridMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
 			}

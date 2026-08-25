@@ -1100,6 +1100,10 @@ type AutoBalanceService interface {
 	GetOverview(microgridMrid string) (*auto_balance.OverviewVO, error)
 	// QueryHistory 分页查询自平衡调控记录
 	QueryHistory(ctx *gin.Context, dto *auto_balance.AutoBalanceHistoryQueryDTO) (*auto_balance.AutoBalanceHistoryPageVO, error)
+	// StartGridSOCMaintenance 启动指定微网的并网SOC维护服务
+	StartGridSOCMaintenance(ctx context.Context, microgridMrid string) error
+	// GetMode 获取指定微网的当前运行模式
+	GetMode(microgridMrid string) string
 }
 
 // ConfigVersionDb0Service 配置版本DB0服务接口

@@ -805,3 +805,9 @@ type TmpPWResult struct {
 	Time     int64          `json:"time"`
 	Paras    map[string]any `json:"paras"`
 }
+
+// SyncCmdResult 同步命令执行结果
+type SyncCmdResult struct {
+	Success bool   `json:"success"` // true=全部成功 false=失败或超时
+	Reason  string `json:"reason"`  // 失败原因，成功时为空
+}

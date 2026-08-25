@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -103,42 +104,157 @@ func (s *ControlService) SendYkCmd(req model.CtrlReqInfo) error {
 }
 
 // SendPwYkCmdSyn 发送配网遥控请求（根据设备类型解析MRID）同步方法
-func (s *ControlService) SendPwYkCmdSyn(c *gin.Context, req model.CtrlReqInfo) bool {
-	return true
-}
-
-// SendPwYkCmd 发送配网遥控请求（根据设备类型解析MRID）
-func (s *ControlService) SendPwYkCmd(c *gin.Context, req model.CtrlReqInfo) error {
-	if s.equipmentRepo == nil {
-		return fmt.Errorf("设备查询服务未初始化")
-	}
-
+// 发送请求后轮询 Redis 等待 MQTT 返回结果，超时 30 秒
+func (s *ControlService) SendPwYkCmdSyn(c *gin.Context, req model.CtrlReqInfo) *model.SyncCmdResult {
 	// 如果时间戳为0，自动设置为当前时间
 	if req.Time == 0 {
 		req.Time = time.Now().UnixMilli()
-		log.Printf("配网遥控请求time字段为0，自动设置为当前时间戳: %d", req.Time)
 	}
 
 	req.Code = conf.YkCodeYkReq
 
-	// 遍历每个遥控数据，根据设备类型解析MRID
-	for i := range req.Data {
-		ctrlReqData := &req.Data[i]
+	// 解析 MRID（无副作用，返回副本）
+	resolved, err := s.resolvePwYkData(c, req.Data)
+	if err != nil {
+		return &model.SyncCmdResult{Success: false, Reason: err.Error()}
+	}
+	req.Data = resolved
+
+	// 发送请求
+	if err := s.sendPwYkCmdInternal(req); err != nil {
+		log.Printf("同步配网遥控发送失败: %v", err)
+		return &model.SyncCmdResult{Success: false, Reason: err.Error()}
+	}
+
+	// 提取解析后的设备 MRID（用于轮询 Redis 结果）
+	var mrids []string
+	for _, data := range resolved {
+		parts := strings.Split(data.MRID, ":")
+		if len(parts) > 0 && parts[0] != "" {
+			mrids = append(mrids, parts[0])
+		}
+	}
+
+	results, success := s.waitForResultWithDetail(req.UUID, mrids, 30*time.Second)
+	if !success {
+		var reasons []string
+		for _, r := range results {
+			if r.Result != 1 {
+				reasons = append(reasons, "设备"+r.MRID+": "+r.Reason)
+			}
+		}
+		reason := "等待遥控结果超时"
+		if len(reasons) > 0 {
+			reason = strings.Join(reasons, "; ")
+		}
+		return &model.SyncCmdResult{Success: false, Reason: reason}
+	}
+	return &model.SyncCmdResult{Success: true, Reason: ""}
+}
+
+// SendPWParamCmdSyn 发送配网参数相关请求命令（同步执行）
+// 发送请求后轮询 Redis 等待 MQTT 返回结果，超时 30 秒
+func (s *ControlService) SendPWParamCmdSyn(req model.PWParamReqInfo) *model.SyncCmdResult {
+	// 复用异步发送逻辑
+	_, err := s.SendPWParamCmd(req)
+	if err != nil {
+		log.Printf("同步配网参数命令发送失败: %v", err)
+		return &model.SyncCmdResult{Success: false, Reason: err.Error()}
+	}
+
+	// 参数命令只有一个设备
+	mrid := req.Data.DeviceId
+	if mrid == "" {
+		log.Printf("同步配网参数命令设备ID为空")
+		return &model.SyncCmdResult{Success: false, Reason: "设备ID为空"}
+	}
+
+	results, success := s.waitForResultWithDetail(req.UUID, []string{mrid}, 30*time.Second)
+	if !success || len(results) == 0 {
+		reason := "等待参数命令结果超时"
+		if len(results) > 0 && results[0].Reason != "" {
+			reason = results[0].Reason
+		}
+		return &model.SyncCmdResult{Success: false, Reason: reason}
+	}
+	return &model.SyncCmdResult{Success: true, Reason: ""}
+}
+
+// waitForResultWithDetail 轮询 Redis 等待配网命令执行结果，返回详细结果列表
+func (s *ControlService) waitForResultWithDetail(uuid string, mrids []string, timeout time.Duration) ([]model.PwCmdResult, bool) {
+	if s.redisClient == nil {
+		log.Printf("同步等待遥控结果失败: Redis客户端未初始化")
+		return nil, false
+	}
+	if len(mrids) == 0 {
+		return nil, true
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+
+	resultList := make([]model.PwCmdResult, 0, len(mrids))
+
+	for {
+		select {
+		case <-ctx.Done():
+			log.Printf("同步等待遥控结果超时, uuid=%s, mrids=%v", uuid, mrids)
+			return resultList, false
+		case <-ticker.C:
+			allDone := true
+			allSuccess := true
+			resultList = resultList[:0]
+
+			for _, mrid := range mrids {
+				key := conf.RedisKeyTmpPeiwangResult + ":" + uuid + ":" + mrid
+				var result model.PwCmdResult
+				err := s.redisClient.GetObject(key, &result)
+				if err != nil {
+					allDone = false
+					break
+				}
+				resultList = append(resultList, result)
+				if result.Result != 1 {
+					allSuccess = false
+				}
+			}
+
+			if allDone {
+				return resultList, allSuccess
+			}
+		}
+	}
+}
+
+// resolvePwYkData 解析配网遥控 MRID，返回新的数据副本（不修改入参）
+func (s *ControlService) resolvePwYkData(c *gin.Context, data []model.CtrlReqData) ([]model.CtrlReqData, error) {
+	if s.equipmentRepo == nil {
+		return nil, fmt.Errorf("设备查询服务未初始化")
+	}
+
+	resolved := make([]model.CtrlReqData, len(data))
+	copy(resolved, data)
+
+	for i := range resolved {
+		ctrlReqData := &resolved[i]
 		mrid := ctrlReqData.MRID
 
 		parts := strings.Split(mrid, ":")
 		if len(parts) <= 1 || parts[1] == "" {
-			return fmt.Errorf("传参遥控点异常")
+			return nil, fmt.Errorf("传参遥控点异常")
 		}
 		id := parts[0]
 
 		// 查询设备
 		equipment, err := s.equipmentRepo.GetById(c, id)
-		if err != nil {
-			return fmt.Errorf("设备查询为空")
+		if err != nil || equipment == nil {
+			return nil, fmt.Errorf("设备查询为空")
 		}
 
-		log.Printf("equipment: %+v", equipment)
+		log.Printf("查询设备: mrid=%s, name=%s", equipment.Mrid, equipment.Name)
 
 		ykMrid := ""
 		if equipment.ParentMrid == nil || *equipment.ParentMrid == "" {
@@ -146,8 +262,8 @@ func (s *ControlService) SendPwYkCmd(c *gin.Context, req model.CtrlReqInfo) erro
 		} else {
 			// 查询绑定的RTU
 			rtu, err := s.equipmentRepo.GetById(c, *equipment.ParentMrid)
-			if err != nil {
-				return fmt.Errorf("设备绑定的rtu查询为空")
+			if err != nil || rtu == nil {
+				return nil, fmt.Errorf("设备绑定的rtu查询为空")
 			}
 
 			var rtuEquipType, rtuEquipSmallType int64
@@ -157,26 +273,29 @@ func (s *ControlService) SendPwYkCmd(c *gin.Context, req model.CtrlReqInfo) erro
 			if rtu.EquipmentSmalltype != nil {
 				rtuEquipSmallType = *rtu.EquipmentSmalltype
 			}
-			log.Printf("rtu: equipmentType=%d, equipmentSmallType=%d", rtuEquipType, rtuEquipSmallType)
+			log.Printf("rtu类型: equipmentType=%d, equipmentSmallType=%d", rtuEquipType, rtuEquipSmallType)
 
-			isDtu := rtu.EquipmentType != nil && *rtu.EquipmentType == 20003 &&
-				rtu.EquipmentSmalltype != nil && *rtu.EquipmentSmalltype == 100024
-			isFtu := rtu.EquipmentType != nil && *rtu.EquipmentType == 20004 &&
-				rtu.EquipmentSmalltype != nil && *rtu.EquipmentSmalltype == 100018
+			isDtu := rtu.EquipmentType != nil && *rtu.EquipmentType == 20003
+			isFtu := rtu.EquipmentType != nil && *rtu.EquipmentType == 20004
 
+			var resolvedID string
 			if isFtu || isDtu {
-				id = rtu.Mrid
+				resolvedID = rtu.Mrid
 			} else {
 				// SCU控制自身
-				id = equipment.Mrid
+				resolvedID = equipment.Mrid
 			}
-			ykMrid = id + ":" + parts[1]
+			ykMrid = resolvedID + ":" + parts[1]
 		}
 
 		ctrlReqData.MRID = ykMrid
 	}
 
-	// 将请求对象转换为JSON字符串，调用通用遥控下发逻辑
+	return resolved, nil
+}
+
+// sendPwYkCmdInternal 将已解析的遥控请求序列化并发送给 MQTT
+func (s *ControlService) sendPwYkCmdInternal(req model.CtrlReqInfo) error {
 	reqJson, err := json.Marshal(req)
 	if err != nil {
 		log.Printf("序列化遥控请求失败: %v", err)
@@ -185,6 +304,25 @@ func (s *ControlService) SendPwYkCmd(c *gin.Context, req model.CtrlReqInfo) erro
 
 	s.mqMsgHandler.HandleMsg(conf.MQTagTypeControl, string(reqJson))
 	return nil
+}
+
+// SendPwYkCmd 发送配网遥控请求（根据设备类型解析MRID）
+func (s *ControlService) SendPwYkCmd(c *gin.Context, req model.CtrlReqInfo) error {
+	// 如果时间戳为0，自动设置为当前时间
+	if req.Time == 0 {
+		req.Time = time.Now().UnixMilli()
+		log.Printf("配网遥控请求time字段为0，自动设置为当前时间戳: %d", req.Time)
+	}
+
+	req.Code = conf.YkCodeYkReq
+
+	resolved, err := s.resolvePwYkData(c, req.Data)
+	if err != nil {
+		return err
+	}
+	req.Data = resolved
+
+	return s.sendPwYkCmdInternal(req)
 }
 
 // SendPWCallCmd 发送配网总召请求命令
@@ -289,7 +427,7 @@ func (s *ControlService) GetPWCmdResult(uuid, mrids string) ([]model.PwCmdResult
 			Reason: "未找到遥控结果,请确认是否发起过遥控操作！",
 		}
 
-		key := fmt.Sprintf("%s:%s:%s", conf.RedisKeyTmpPeiwangResult, uuid, mrid)
+		key := conf.RedisKeyTmpPeiwangResult + ":" + uuid + ":" + mrid
 		err := s.redisClient.GetObject(key, &result)
 		if err != nil {
 			log.Printf("获取遥控结果失败! 原因：从内存库获取遥控结果失败！key=%s, err=%v", key, err)
@@ -324,7 +462,7 @@ func (s *ControlService) GetYkCmdResult(uuid, mrids string) ([]model.TmpControlR
 			Reason: "未找到遥控结果,请确认是否发起过遥控操作！",
 		}
 
-		key := fmt.Sprintf("%s:%s:%s", conf.RedisKeyTmpControlResult, uuid, mrid)
+		key := conf.RedisKeyTmpControlResult + ":" + uuid + ":" + mrid
 		err := s.redisClient.GetObject(key, &result)
 		if err != nil {
 			log.Printf("获取遥控结果失败! 原因：从内存库获取遥控结果失败！key=%s, err=%v", key, err)

@@ -31,8 +31,10 @@ func InstallRemoteControlRouter(router *gin.Engine) {
 	ctrl := newRemoteControlController()
 	g.POST("/sendYkCmd", ctrl.sendYkCmd)
 	g.POST("/sendPwYkCmd", ctrl.sendPwYkCmd)
+	g.POST("/sendPwYkCmdSyn", ctrl.sendPwYkCmdSyn)
 	g.POST("/sendPWCallCmd", ctrl.sendPWCallCmd)
 	g.POST("/sendPWParamCmd", ctrl.sendPWParamCmd)
+	g.POST("/sendPWParamCmdSyn", ctrl.sendPWParamCmdSyn)
 	g.GET("/getPWCmdResult", ctrl.getPWCmdResult)
 	g.GET("/getYkCmdResult", ctrl.getYkCmdResult)
 }
@@ -109,6 +111,39 @@ func (ctrl *RemoteControlController) sendPwYkCmd(c *gin.Context) {
 	response.WriteYfkResponse(c, nil, "发送配网遥控请求命令成功！")
 }
 
+// sendPwYkCmdSyn 发送配网遥控请求命令（同步执行）
+// @Summary 发送配网遥控请求命令（同步执行）
+// @Description 发送配网遥控请求命令并等待执行结果返回
+// @Tags 遥控控制
+// @Accept json
+// @Produce json
+// @Param request body model.CtrlReqInfo true "遥控请求参数"
+// @Success 200 {object} response.ApiResult{data=bool} "执行结果 true=成功 false=失败"
+// @Router /config/gxjc/control/sendPwYkCmdSyn [post]
+func (ctrl *RemoteControlController) sendPwYkCmdSyn(c *gin.Context) {
+	var req model.CtrlReqInfo
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+
+	if req.Operator == "" {
+		response.FailWithMessage(c, 400, "操作人不能为空")
+		return
+	}
+	if req.UUID == "" {
+		response.FailWithMessage(c, 400, "UUID不能为空")
+		return
+	}
+	if len(req.Data) == 0 {
+		response.FailWithMessage(c, 400, "遥控数据不能为空")
+		return
+	}
+
+	result := ctrl.controlService.SendPwYkCmdSyn(c, req)
+	response.WriteYfkResponse(c, nil, result)
+}
+
 // sendPWCallCmd 发送配网总召请求命令
 // @Summary 发送配网总召请求命令
 // @Description 发送配网总召请求命令（总召遥信/总召遥测）
@@ -175,6 +210,36 @@ func (ctrl *RemoteControlController) sendPWParamCmd(c *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(c, nil, fmt.Sprintf("发送【配网%s】请求命令成功！", operDesc))
+}
+
+// sendPWParamCmdSyn 发送配网参数相关请求命令（同步执行）
+// @Summary 发送配网参数相关请求命令（同步执行）
+// @Description 发送配网参数请求命令并等待执行结果返回
+// @Tags 遥控控制
+// @Accept json
+// @Produce json
+// @Param request body model.PWParamReqInfo true "参数请求参数"
+// @Success 200 {object} response.ApiResult{data=model.PwCmdResult} "执行结果"
+// @Router /config/gxjc/control/sendPWParamCmdSyn [post]
+func (ctrl *RemoteControlController) sendPWParamCmdSyn(c *gin.Context) {
+	var req model.PWParamReqInfo
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+
+	if req.UUID == "" {
+		response.FailWithMessage(c, 400, "传入的【客户端请求UUID唯一编号】不能为空")
+		return
+	}
+
+	if req.Data.DeviceId == "" {
+		response.FailWithMessage(c, 400, "传入的具体信息(data)为空！")
+		return
+	}
+
+	result := ctrl.controlService.SendPWParamCmdSyn(req)
+	response.WriteYfkResponse(c, nil, result)
 }
 
 // getPWCmdResult 获取配网相关请求命令结果
