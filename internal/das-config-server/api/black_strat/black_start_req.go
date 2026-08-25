@@ -34,6 +34,7 @@ type PvVO struct {
 type BigElectricityUserVO struct {
 	ElectricityUserMrid string `json:"electricityUserMrid" form:"electricityUserMrid"` // 用电用户Mrid
 	ElectricityUserName string `json:"electricityUserName" form:"electricityUserName"` // 用电用户名称
+	UserLevel           int    `json:"userLevel" form:"userLevel"`                     // 用户级别
 	BreakerMrid         string `json:"breakerMrid" form:"breakerMrid"`                 // 断路器Mrid
 	BreakerName         string `json:"breakerName" form:"breakerName"`                 // 断路器名称
 }

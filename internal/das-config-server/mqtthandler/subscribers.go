@@ -202,7 +202,7 @@ func handleMqttMessage(topic string, payload []byte, ringAlarmService srv_interf
 	switch topic {
 	case ZNYFK_ACQ_YX:
 		// 处理遥信数据
-		log.Info("收到遥信数据，Topic: ZNYFK_ACQ_YX")
+		//log.Info("收到遥信数据，Topic: ZNYFK_ACQ_YX")
 		// TODO: 添加遥信数据处理逻辑
 
 	case UIOT_HB_T30_CLOSE_RING_ALARM:

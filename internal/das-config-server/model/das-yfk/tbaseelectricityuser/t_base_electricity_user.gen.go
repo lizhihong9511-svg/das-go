@@ -72,7 +72,7 @@ type TBaseElectricityUser struct {
 	// 常规负荷图
 	GraphFh string `gorm:"column:graph_fh;default:NULL;comment:常规负荷图" json:"graphFh" valid:"graphFh"`
 	// 用户等级(用户等级:1:重要用户,2:敏感用户,3普通用户)
-	Grade int64 `gorm:"column:grade;comment:用户等级(用户等级:1:重要用户,2:敏感用户,3普通用户)" json:"grade" valid:"grade"`
+	Grade int64 `gorm:"column:grade;comment:用户等级(用户等级:1:重要用户,2:敏感用户,3普通用户,4特级用户,5一级重要用户,6二级重要用户,7大负荷用户)" json:"grade" valid:"grade"`
 	// 所属厂站
 	StationMrid string `gorm:"column:station_mrid;comment:所属厂站" json:"stationMrid" valid:"stationMrid"`
 	// 所属子区域
