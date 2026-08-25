@@ -316,33 +316,31 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchMrid string) {
 		return
 	}
 	// 等待TimeOut（提前配置号的超时时间）
+	// 等待TimeOut（提前配置号的超时时间）
 	// 1. 等待预设超时时间
 	waitDur := time.Duration(b.timeout) * time.Second
 	log.Infof("等待%s", waitDur)
-	// 使用更安全的上下文处理方式
-	ctx := c.Request.Context() // 获取请求上下文
-	if c.Request != nil {
-		// 如果是HTTP请求上下文
+
+	// 使用安全的延迟处理，避免访问可能为nil的c.Request
+	// 创建一个带超时的定时器
+	timer := time.NewTimer(waitDur)
+	defer timer.Stop()
+
+	// 使用select来检查Gin上下文是否完成（如果有取消机制的话）
+	// 注意：对于空的gin.Context，c.Done()可能为nil，所以我们需要安全检查
+	doneCh := c.Done()
+	if doneCh != nil {
 		select {
-		case <-time.After(waitDur):
+		case <-timer.C:
 			// 延迟完成
-		case <-ctx.Done():
-			// 请求被取消或超时
-			log.Infof("等待被中断: %v", ctx.Err())
+		case <-doneCh:
+			// 上下文被取消
+			log.Infof("等待被中断")
 			return
 		}
 	} else {
-		// 如果不是HTTP请求上下文（如MQ处理），则使用简单的time.Sleep
-		// 但在这种情况下，我们仍可以使用带超时的通道来模拟可取消的延迟
-		done := make(chan struct{})
-		go func() {
-			time.Sleep(waitDur)
-			close(done)
-		}()
-
-		// 检查Gin上下文是否已被取消（通过检查底层是否有可取消的上下文）
-		// 如果没有明确的取消机制，这里仍会阻塞直到延迟完成
-		<-done
+		// 如果上下文没有完成通道（比如空的gin.Context），则简单等待定时器
+		<-timer.C
 	}
 	// 再次判断设备是否已经闭合，通过查询实时数据
 	// 2. 黑启动校验条件：检查并网开关状态是否恢复，以及电压是否正常
@@ -440,30 +438,26 @@ func (b blackStartService) OnlineProcessRecursive(c *gin.Context, equipmentEntit
 		_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, cntyMsg)
 		// 调压后延时
 		//time.Sleep(5 * time.Second)
-		// 使用更安全的上下文处理方式
-		ctx := c.Request.Context() // 获取请求上下文
-		if c.Request != nil {
-			// 如果是HTTP请求上下文
+		// 使用安全的延迟处理，避免访问可能为nil的c.Request
+		// 创建一个带超时的定时器
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+
+		// 使用select来检查Gin上下文是否完成（如果有取消机制的话）
+		// 注意：对于空的gin.Context，c.Done()可能为nil，所以我们需要安全检查
+		doneCh := c.Done()
+		if doneCh != nil {
 			select {
-			case <-time.After(5 * time.Second):
+			case <-timer.C:
 				// 延迟完成
-			case <-ctx.Done():
-				// 请求被取消或超时
-				log.Infof("等待被中断: %v", ctx.Err())
+			case <-doneCh:
+				// 上下文被取消
+				log.Infof("等待被中断")
 				return
 			}
 		} else {
-			// 如果不是HTTP请求上下文（如MQ处理），则使用简单的time.Sleep
-			// 但在这种情况下，我们仍可以使用带超时的通道来模拟可取消的延迟
-			done := make(chan struct{})
-			go func() {
-				time.Sleep(5 * time.Second)
-				close(done)
-			}()
-
-			// 检查Gin上下文是否已被取消（通过检查底层是否有可取消的上下文）
-			// 如果没有明确的取消机制，这里仍会阻塞直到延迟完成
-			<-done
+			// 如果上下文没有完成通道（比如空的gin.Context），则简单等待定时器
+			<-timer.C
 		}
 	}
 	// 推送延时步骤消息给前端动画展示
