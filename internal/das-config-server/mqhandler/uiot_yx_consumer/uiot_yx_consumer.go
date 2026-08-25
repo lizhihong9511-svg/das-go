@@ -29,9 +29,7 @@ type OperationWrapper struct {
 const (
 	SwitchChangeYX = 5 // 开关变位遥信类型
 	QualityValid   = 1 // 质量码有效
-	SignalOn       = 1 // 信号开
 	SignalOff      = 0 // 信号关
-	SwitchGridYX   = 6 // 开关并网遥信类型
 )
 
 func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message string) error {
@@ -59,13 +57,13 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 			//在进行黑启动判断
 			var gridConnectedSwitchs []*tbaseequipment.TBaseEquipment
 			//查询所有FTU，是否为聚合体来判断是否是并网开关
-			err := srv.Store().GetGORMDB().WithContext(ctx).Model(&tbaseequipment.TBaseEquipment{}).Where("equipment_type = ?", 20004).Where("aggregate = ?", 1).Find(&gridConnectedSwitchs).Error
+			err := srv.Store().GetGORMDB().WithContext(ctx).Model(&tbaseequipment.TBaseEquipment{}).Where("equipment_type = ?", 10007).Where("aggregate = ?", 1).Find(&gridConnectedSwitchs).Error
 			if err != nil {
-				log.Errorf("查询并网FTU开关失败: %v", err)
+				log.Errorf("查询并网开关失败: %v", err)
 				return err
 			}
 			if gridConnectedSwitchs == nil || len(gridConnectedSwitchs) == 0 {
-				log.Errorf("没有找到并网FTU开关,无法进行储能黑启动！")
+				log.Errorf("没有找到并网开关,无法进行储能黑启动！")
 				return nil
 			}
 			haveGridConnectedSwitch := make(map[string]tbaseequipment.TBaseEquipment)
@@ -85,7 +83,7 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 					}
 					equipmentMrid := yxChange.EquipmentMrid
 					if _, ok := haveGridConnectedSwitch[equipmentMrid]; !ok {
-						log.Errorf("遥信变位数据点Mrid对应的设备不是并网FTU开关, %s", message)
+						log.Errorf("遥信变位数据点Mrid对应的设备不是并网开关, %s", message)
 						continue
 					} else {
 						blackStartOffGridSwitch = append(blackStartOffGridSwitch, equipmentMrid)
@@ -93,7 +91,7 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 				}
 			}
 			if len(blackStartOffGridSwitch) != 0 {
-				log.Infof("存在并网FTU开关变位数据: %v，开始进行黑启动离网流程判断", blackStartOffGridSwitch)
+				log.Infof("存在并网开关变位数据: %v，开始进行黑启动离网流程判断", blackStartOffGridSwitch)
 				go func() {
 					for _, equipmentMrid := range blackStartOffGridSwitch {
 						// 进行黑启动离网流程判断

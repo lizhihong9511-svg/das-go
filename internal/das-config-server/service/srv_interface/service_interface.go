@@ -1079,7 +1079,7 @@ type BlackStartService interface {
 	QueryBigPowerAndPv(c *gin.Context, mrid string) (*black_strat.BigPowerAndPv, error)
 	// OfflineProcess 离网流程发起
 	OfflineProcess(c *gin.Context, switchList string)
-	OnlineProcess(c *gin.Context, switchList string)
+	OnlineProcess(c *gin.Context, powerAreaMrid string)
 	QueryHistory(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
 	QueryInitial(c *gin.Context, mrid string) (*black_strat.InitialDataVO, error)
 	QueryHistoryPage(c *gin.Context, dto black_strat.BlackHistoryDTO) ([]*tblackstarthistory.TBlackStartHistory, int64, error)

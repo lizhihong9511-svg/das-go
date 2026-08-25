@@ -289,10 +289,12 @@ type GridYkresq struct {
 }
 
 type GridAcqMq struct {
-	Uuid string      `json:"uuid"`
-	Code string      `json:"code"`
-	Time int64       `json:"time"`
-	Data []*ItemData `json:"data"`
+	Uuid   string     `json:"uuid"`
+	Code   string     `json:"code"`
+	Time   int64      `json:"time"`
+	Data   []ItemData `json:"data"`
+	Reason string     `json:"reason"`
+	Result int        `json:"result"`
 }
 
 type ItemData struct {
