@@ -319,15 +319,30 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchMrid string) {
 	// 1. 等待预设超时时间
 	waitDur := time.Duration(b.timeout) * time.Second
 	log.Infof("等待%s", waitDur)
-	// 使用上下文感知的延迟，而不是阻塞的Sleep
+	// 使用更安全的上下文处理方式
 	ctx := c.Request.Context() // 获取请求上下文
-	select {
-	case <-time.After(waitDur):
-		// 延迟完成
-	case <-ctx.Done():
-		// 请求被取消或超时
-		log.Infof("等待被中断: %v", ctx.Err())
-		return
+	if c.Request != nil {
+		// 如果是HTTP请求上下文
+		select {
+		case <-time.After(waitDur):
+			// 延迟完成
+		case <-ctx.Done():
+			// 请求被取消或超时
+			log.Infof("等待被中断: %v", ctx.Err())
+			return
+		}
+	} else {
+		// 如果不是HTTP请求上下文（如MQ处理），则使用简单的time.Sleep
+		// 但在这种情况下，我们仍可以使用带超时的通道来模拟可取消的延迟
+		done := make(chan struct{})
+		go func() {
+			time.Sleep(waitDur)
+			close(done)
+		}()
+
+		// 检查Gin上下文是否已被取消（通过检查底层是否有可取消的上下文）
+		// 如果没有明确的取消机制，这里仍会阻塞直到延迟完成
+		<-done
 	}
 	// 再次判断设备是否已经闭合，通过查询实时数据
 	// 2. 黑启动校验条件：检查并网开关状态是否恢复，以及电压是否正常
@@ -425,15 +440,30 @@ func (b blackStartService) OnlineProcessRecursive(c *gin.Context, equipmentEntit
 		_ = utils.MqttPublishJSON(b.mqttCli, UBLACKSTART_ONGRID, 0, false, cntyMsg)
 		// 调压后延时
 		//time.Sleep(5 * time.Second)
-		// 使用上下文感知的延迟，而不是阻塞的Sleep
+		// 使用更安全的上下文处理方式
 		ctx := c.Request.Context() // 获取请求上下文
-		select {
-		case <-time.After(5 * time.Second):
-			// 延迟完成
-		case <-ctx.Done():
-			// 请求被取消或超时
-			log.Infof("等待被中断: %v", ctx.Err())
-			return
+		if c.Request != nil {
+			// 如果是HTTP请求上下文
+			select {
+			case <-time.After(5 * time.Second):
+				// 延迟完成
+			case <-ctx.Done():
+				// 请求被取消或超时
+				log.Infof("等待被中断: %v", ctx.Err())
+				return
+			}
+		} else {
+			// 如果不是HTTP请求上下文（如MQ处理），则使用简单的time.Sleep
+			// 但在这种情况下，我们仍可以使用带超时的通道来模拟可取消的延迟
+			done := make(chan struct{})
+			go func() {
+				time.Sleep(5 * time.Second)
+				close(done)
+			}()
+
+			// 检查Gin上下文是否已被取消（通过检查底层是否有可取消的上下文）
+			// 如果没有明确的取消机制，这里仍会阻塞直到延迟完成
+			<-done
 		}
 	}
 	// 推送延时步骤消息给前端动画展示
