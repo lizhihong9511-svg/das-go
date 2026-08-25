@@ -89,7 +89,7 @@ func (s *equipmentTypeService) Add(context *gin.Context, dto *equipment.BaseEqui
 	if maxId != nil {
 		newId = maxId.ID + 1
 	} else {
-		newId = equipmentType.EquipmentClass*10000 + 1
+		newId = int32(dto.EquipmentClass)*10000 + 1
 	}
 	equipmentType.ID = newId
 	equipmentType.Name = dto.Name

@@ -22,20 +22,29 @@ import (
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 )
 
+const (
+	ZNYFK_ACQ_YX                 = "ZNYFK_ACQ_YX"                  // 遥信数据主题
+	UIOT_HB_T30_CLOSE_RING_ALARM = "/UIOT/HB/T30/CLOSE_RING_ALARM" // 合环告警主题
+	PW_GRID_ACQ_YKREQ            = "PW_GRID_ACQ_YKREQ"             // 并网控制指令主题
+)
+
 // RegistrySubscribers 添加要订阅的主题
 func RegistrySubscribers(ctx context.Context, mtClient mqtt.Client) error {
 	// 获取RingAlarmService实例
 	ringAlarmService := service.NewService().RingAlarmService()
+	startService := service.NewService().BlackStartService()
 
 	// 定义要订阅的主题和QoS级别
 	topics := map[string]byte{
-		"ZNYFK_ACQ_YX":                  1, // QoS 1: 至少一次
-		"/UIOT/HB/T30/CLOSE_RING_ALARM": 1, // QoS 1: 至少一次，合环告警主题
+		ZNYFK_ACQ_YX:                 1, // QoS 1: 至少一次
+		UIOT_HB_T30_CLOSE_RING_ALARM: 1, // QoS 1: 至少一次，合环告警主题
+		PW_GRID_ACQ_YKREQ:            1, // QoS 1: 至少一次，并网控制指令
+
 	}
 
 	for topic, qos := range topics {
 		token := mtClient.Subscribe(topic, qos, func(client mqtt.Client, msg mqtt.Message) {
-			handleMqttMessage(msg.Topic(), msg.Payload(), ringAlarmService)
+			handleMqttMessage(msg.Topic(), msg.Payload(), ringAlarmService, startService)
 		})
 
 		// 等待订阅完成
@@ -180,7 +189,7 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 
 // handleMqttMessage 处理MQTT消息
 // 对应Java方法: @ServiceActivator(inputChannel = "mqttInputChannel") public void handleMessage(Message<?> message)
-func handleMqttMessage(topic string, payload []byte, ringAlarmService srv_interface.RingAlarmService) {
+func handleMqttMessage(topic string, payload []byte, ringAlarmService srv_interface.RingAlarmService, startService srv_interface.BlackStartService) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Errorf("处理MQTT消息发生异常: topic=%s, panic=%v", topic, r)
@@ -191,18 +200,23 @@ func handleMqttMessage(topic string, payload []byte, ringAlarmService srv_interf
 
 	// 根据不同的topic进行处理
 	switch topic {
-	case "ZNYFK_ACQ_YX":
+	case ZNYFK_ACQ_YX:
 		// 处理遥信数据
 		log.Info("收到遥信数据，Topic: ZNYFK_ACQ_YX")
 		// TODO: 添加遥信数据处理逻辑
 
-	case "/UIOT/HB/T30/CLOSE_RING_ALARM":
+	case UIOT_HB_T30_CLOSE_RING_ALARM:
 		// 处理合环告警
 		log.Info("收到合环告警消息")
 		if err := ringAlarmService.HandleMQTTMessage(string(payload)); err != nil {
 			log.Errorf("处理合环告警消息失败: %v, payload: %s", err, string(payload))
 		}
-
+	case PW_GRID_ACQ_YKREQ:
+		// 处理并网控制指令
+		log.Info("收到并网控制指令，Topic: PW_GRID_ACQ_YKREQ")
+		if err := startService.HandleMQTTMessage(string(payload)); err != nil {
+			log.Errorf("处理并网控制指令失败: %v, payload: %s", err, string(payload))
+		}
 	default:
 		log.Warnf("未处理的MQTT主题: %s", topic)
 	}

@@ -279,3 +279,23 @@ type Item struct {
 	EquipmentMrid string `json:"equipmentMrid"`
 	Type          int    `json:"type"`
 }
+
+// GridYkresq 遥信变位数据
+type GridYkresq struct {
+	Uuid string  `json:"uuid"`
+	Code string  `json:"code"`
+	Time int64   `json:"time"`
+	Data []*Item `json:"data"`
+}
+
+type GridAcqMq struct {
+	Uuid string      `json:"uuid"`
+	Code string      `json:"code"`
+	Time int64       `json:"time"`
+	Data []*ItemData `json:"data"`
+}
+
+type ItemData struct {
+	Mrid  string `json:"mrid"`
+	Value int    `json:"value"`
+}

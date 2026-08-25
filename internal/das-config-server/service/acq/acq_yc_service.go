@@ -384,7 +384,9 @@ func (s acqYcService) PageDt(context *gin.Context, dto acq.AcqPointPageQueryDTO)
 		vo.RtuMrid = item.RtuMrid
 		vo.PointNo = item.PointNo
 		vo.Name = item.Name
-		vo.Prefix = *item.Prefix
+		if item.Prefix != nil {
+			vo.Prefix = *item.Prefix
+		}
 		vo.Description = item.Description
 		// 设RTU名称
 		vo.RtuName = rtuMap[item.RtuMrid]

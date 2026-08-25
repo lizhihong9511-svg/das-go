@@ -1083,6 +1083,7 @@ type BlackStartService interface {
 	QueryHistory(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
 	QueryInitial(c *gin.Context, mrid string) (*black_strat.InitialDataVO, error)
 	QueryHistoryPage(c *gin.Context, dto black_strat.BlackHistoryDTO) ([]*tblackstarthistory.TBlackStartHistory, int64, error)
+	HandleMQTTMessage(payload string) error
 }
 
 // AutoBalanceService 储能自平衡服务接口

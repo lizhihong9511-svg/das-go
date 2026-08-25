@@ -59,14 +59,17 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 			//在进行黑启动判断
 			var gridConnectedSwitchs []*tbaseequipment.TBaseEquipment
 			//查询所有FTU，是否为聚合体来判断是否是并网开关
-			srv.Store().GetGORMDB().WithContext(ctx).Model(&tbaseequipment.TBaseEquipment{}).Where("equipment_type = ?", 20004).Where("aggregate = ?", 1).Find(&gridConnectedSwitchs)
+			err := srv.Store().GetGORMDB().WithContext(ctx).Model(&tbaseequipment.TBaseEquipment{}).Where("equipment_type = ?", 20004).Where("aggregate = ?", 1).Find(&gridConnectedSwitchs).Error
+			if err != nil {
+				log.Errorf("查询并网FTU开关失败: %v", err)
+				return err
+			}
 			if gridConnectedSwitchs == nil || len(gridConnectedSwitchs) == 0 {
 				log.Errorf("没有找到并网FTU开关,无法进行储能黑启动！")
 				return nil
 			}
 			haveGridConnectedSwitch := make(map[string]tbaseequipment.TBaseEquipment)
 			var blackStartOffGridSwitch []string
-			var blackStartOnGridSwitch []string
 			for _, gridConnectedSwitch := range gridConnectedSwitchs {
 				haveGridConnectedSwitch[gridConnectedSwitch.Mrid] = *gridConnectedSwitch
 			}
@@ -87,22 +90,6 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 					} else {
 						blackStartOffGridSwitch = append(blackStartOffGridSwitch, equipmentMrid)
 					}
-				} else if yxChange != nil && yxChange.Type == SwitchGridYX && yxChange.Quality == QualityValid && yxChange.Value == SignalOn {
-					//6是开关变位的遥信类型
-					//判断质量码是否有效QualityValid
-					//判断是否是开关构网信号出现，如果是则进行黑启动并网判断
-					pointMrid := yxChange.Mrid
-					if pointMrid == "" {
-						log.Errorf("遥信变位数据点Mrid为空, %s", message)
-						continue
-					}
-					equipmentMrid := yxChange.EquipmentMrid
-					if _, ok := haveGridConnectedSwitch[equipmentMrid]; !ok {
-						log.Errorf("遥信变位数据点Mrid对应的设备不是并网FTU开关, %s", message)
-						continue
-					} else {
-						blackStartOnGridSwitch = append(blackStartOnGridSwitch, equipmentMrid)
-					}
 				}
 			}
 			if len(blackStartOffGridSwitch) != 0 {
@@ -111,15 +98,6 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 					for _, equipmentMrid := range blackStartOffGridSwitch {
 						// 进行黑启动离网流程判断
 						srv.BlackStartService().OfflineProcess(&gin.Context{}, equipmentMrid)
-					}
-				}()
-			}
-			if len(blackStartOnGridSwitch) != 0 {
-				log.Infof("存在并网FTU开关变位数据: %v，开始进行黑启动并网流程判断", blackStartOnGridSwitch)
-				go func() {
-					for _, equipmentMrid := range blackStartOnGridSwitch {
-						// 进行黑启动并网流程判断
-						srv.BlackStartService().OnlineProcess(&gin.Context{}, equipmentMrid)
 					}
 				}()
 			}
