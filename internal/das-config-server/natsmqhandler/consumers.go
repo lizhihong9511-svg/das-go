@@ -22,7 +22,7 @@ const (
 	BasicAlarmSubject     = "BASIC_ALARM"
 	FrequentAlarmSubject  = "ZNYFK_DTCHG.YXCHG"
 	HistoryOperateSubject = "ZNYFK_HISTORY.OPERATE"
-	ZNYFK_YXCHG           = "ZNYFK_YXCHG"
+	ZNYFK_YXCHG           = "ZNYFK_DTCHG.YXCHG"
 
 	defaultQueueGroupPrefix = "das-config-consumer"
 )
