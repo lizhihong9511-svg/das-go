@@ -25,6 +25,7 @@ const (
 
 	// ===== 实时库数据关键字 =====
 	T_DT_YC         = "t_dt_yc:"         // 遥测实时值关键字
+	T_DT_YX         = "t_dt_yx:"         // 遥测实时值关键字
 	T_DT_CALC       = "t_dt_calc:"       // 逻辑计算实时值关键字
 	T_DT_STATISTICS = "t_dt_statistics:" // 统计点实时值关键字
 	T_DT_VALUE      = "value"            // 遥测值

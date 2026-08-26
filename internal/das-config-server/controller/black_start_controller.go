@@ -27,6 +27,16 @@ type BlackStartController struct {
 func newBlackStartController(srv srv_interface.BlackStartService) *BlackStartController {
 	return &BlackStartController{blackStartService: srv}
 }
+
+// QueryInitial godoc
+// @Summary      初始化监视界面接口
+// @Description  初始化监视界面接口
+// @Tags         黑启动监视
+// @Accept       json
+// @Produce      json
+// @Param        microgridMrid query string true "微电网ID"
+// @Success      200 {object} "新增成功"
+// @Router       /black/start/queryInitial [get]
 func (c BlackStartController) QueryInitial(context *gin.Context) {
 	microgridMrid := context.Query("microgridMrid")
 	res, err := c.blackStartService.QueryInitial(context, microgridMrid)
@@ -36,6 +46,16 @@ func (c BlackStartController) QueryInitial(context *gin.Context) {
 	}
 	response.WriteYfkResponse(context, nil, res)
 }
+
+// QueryBigPowerAndPv godoc
+// @Summary      获取微电网的大负荷与分布式光伏信息
+// @Description  获取微电网的大负荷与分布式光伏信息
+// @Tags         黑启动监视
+// @Accept       json
+// @Produce      json
+// @Param        microgridMrid query string true "微电网ID"
+// @Success      200 {object} "新增成功"
+// @Router       /black/start/queryBigPowerAndPv [get]
 func (c BlackStartController) QueryBigPowerAndPv(context *gin.Context) {
 	microgridMrid := context.Query("microgridMrid")
 	res, err := c.blackStartService.QueryBigPowerAndPv(context, microgridMrid)
@@ -46,25 +66,15 @@ func (c BlackStartController) QueryBigPowerAndPv(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
-func (c BlackStartController) OfflineProcess(context *gin.Context) {
-	var s struct {
-		SwitchList string `json:"switchList"`
-	}
-	if err := context.ShouldBindBodyWithJSON(&s); err != nil {
-		response.WriteYfkResponse(context, err, nil)
-		return
-	}
-	switchList := s.SwitchList
-	c.blackStartService.OfflineProcess(context, switchList)
-	response.WriteYfkResponse(context, nil, nil)
-}
-
-func (c BlackStartController) OnlineProcess(context *gin.Context) {
-	switchList := context.Query("switchList")
-	c.blackStartService.OnlineProcess(context, switchList)
-	response.WriteYfkResponse(context, nil, nil)
-}
-
+// QueryHistory godoc
+// @Summary      获取微电网黑启动历史信息
+// @Description  获取微电网黑启动历史信息
+// @Tags         黑启动监视
+// @Accept       json
+// @Produce      json
+// @Param        blackHistoryDTO body black_strat.BlackHistoryDTO true "黑启动历史DTO"
+// @Success      200 {object} "新增成功"
+// @Router       /black/start/queryHistory [post]
 func (c BlackStartController) QueryHistory(context *gin.Context) {
 	var blackHistoryDTO black_strat.BlackHistoryDTO
 	if err := context.ShouldBindBodyWithJSON(&blackHistoryDTO); err != nil {
@@ -79,6 +89,15 @@ func (c BlackStartController) QueryHistory(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
+// QueryHistoryPage godoc
+// @Summary      获取微电网黑启动历史信息分页
+// @Description  获取微电网黑启动历史信息分页
+// @Tags         黑启动监视
+// @Accept       json
+// @Produce      json
+// @Param        blackHistoryDTO body black_strat.BlackHistoryDTO true "黑启动历史DTO"
+// @Success      200 {object} "新增成功"
+// @Router       /black/start/queryHistoryPage [post]
 func (c BlackStartController) QueryHistoryPage(context *gin.Context) {
 	var blackHistoryDTO black_strat.BlackHistoryDTO
 	if err := context.ShouldBindQuery(&blackHistoryDTO); err != nil {
@@ -97,4 +116,25 @@ func (c BlackStartController) QueryHistoryPage(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, nil, pageVO, response.WithYfkResponsePage(int(*blackHistoryDTO.Rows), int(total)))
+}
+
+// 方便测试手动触发接口，具体实现不是http请求
+func (c BlackStartController) OfflineProcess(context *gin.Context) {
+	var s struct {
+		SwitchList string `json:"switchList"`
+	}
+	if err := context.ShouldBindBodyWithJSON(&s); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	switchList := s.SwitchList
+	c.blackStartService.OfflineProcess(context, switchList)
+	response.WriteYfkResponse(context, nil, nil)
+}
+
+// 方便测试手动触发接口，具体实现不是http请求
+func (c BlackStartController) OnlineProcess(context *gin.Context) {
+	switchList := context.Query("switchList")
+	c.blackStartService.OnlineProcess(context, switchList)
+	response.WriteYfkResponse(context, nil, nil)
 }
