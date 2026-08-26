@@ -153,9 +153,9 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 	// 根据动作和步骤执行相应操作
 	// 自平衡启停规则:
 	// 1. 离网成功(OffGrid+Finish) -> 开启自平衡(黑启动成功,系统在离网运行)
-	// 2. 并网开始(OnGrid+Start)   -> 停止自平衡/并网SOC维护(并网开始，避免干扰并网操作)
+	// 2. 并网开始(OnGrid+Start)   -> 停止自平衡(并网开始，避免干扰并网操作)
 	// 3. 并网成功(OnGrid+Finish) -> 启动并网SOC维护(由大电网支撑,维持储能在50%-90%)
-	// 4. 并网异常(OnGrid+Failure) -> 开启自平衡(并网失败,系统仍在离网运行)
+	// 4. 并网异常(OnGrid+Failure) -> 恢复自平衡(并网失败,系统仍在离网运行)
 	switch stateMsg.Action {
 	case service.BlackStartOnGrid:
 		if stateMsg.Step == api.StepStart {

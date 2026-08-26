@@ -70,6 +70,10 @@ func (as *AcqService) HandleAcqResponse(message mqtt.Message) {
 		// 参数响应
 		log.Printf("==>接收到前置采集(通过MQTT)应答【参数相关】消息,主题:%s,应答消息:%s", message.Topic(), string(message.Payload()))
 		as.handlePWParamResponse(message, baseRsp)
+	case conf.YkCodeSetpointRsp:
+		// 设点响应
+		log.Printf("==>接收到前置采集(通过MQTT)应答【设点】消息,主题:%s,应答消息:%s", message.Topic(), string(message.Payload()))
+		as.handleYKResponse(message, baseRsp)
 	default:
 		log.Printf("不支持的功能码：%s!", baseRsp.Code)
 	}

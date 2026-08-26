@@ -1103,6 +1103,8 @@ type AutoBalanceService interface {
 	StartGridSOCMaintenance(ctx context.Context, microgridMrid string) error
 	// GetMode 获取指定微网的当前运行模式
 	GetMode(microgridMrid string) string
+	// GetStorageStatus 获取指定微网下全部储能设备的实时状态
+	GetStorageStatus(microgridMrid string) (*auto_balance.StorageStatusVO, error)
 }
 
 // ConfigVersionDb0Service 配置版本DB0服务接口

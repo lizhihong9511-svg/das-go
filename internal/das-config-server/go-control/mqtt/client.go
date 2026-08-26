@@ -123,6 +123,24 @@ func (c *Client) SendPWParamRequest(taskInfo *model.YKTaskInfo, reqData *model.A
 	return reqInfo, nil
 }
 
+// SendSetpointRequest 发送设点请求到采集服务
+func (c *Client) SendSetpointRequest(taskInfo *model.YKTaskInfo, reqData *model.AcqSetpointReqData) (*model.AcqSetpointReqInfo, error) {
+	reqInfo := &model.AcqSetpointReqInfo{
+		Code:   taskInfo.Code,
+		Time:   taskInfo.Time,
+		TaskID: taskInfo.TaskID,
+		Data:   []model.AcqSetpointReqData{*reqData},
+	}
+	log.Printf("Sending Setpoint request via MQTT: %+v", reqInfo)
+
+	topic := conf.MqttTopicZNYFKAcqYkReq
+	err := c.Publish(topic, reqInfo)
+	if err != nil {
+		return nil, err
+	}
+	return reqInfo, nil
+}
+
 // HandleAcqResponse 处理采集服务响应
 func (c *Client) HandleAcqResponse(topic string, message mqtt.Message) {
 	log.Printf("Received message on topic %s: %s", topic, string(message.Payload()))

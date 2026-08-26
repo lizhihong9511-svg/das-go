@@ -405,6 +405,126 @@ func (s *ControlService) SendPWParamCmd(req model.PWParamReqInfo) (string, error
 	return operDesc, nil
 }
 
+// SendSetCmd 发送设置点请求命令
+func (s *ControlService) SendSetCmd(req model.SetpointReqInfo) error {
+	// 设置命令码
+	req.Code = conf.YkCodeSetpointReq
+
+	// 如果时间戳为0，自动设置为当前时间
+	if req.Time == 0 {
+		req.Time = time.Now().UnixMilli()
+		log.Printf("设置点请求time字段为0，自动设置为当前时间戳: %d", req.Time)
+	}
+
+	// 将请求对象转换为JSON字符串
+	reqJson, err := json.Marshal(req)
+	if err != nil {
+		log.Printf("序列化设置点请求失败: %v", err)
+		return fmt.Errorf("序列化设置点请求失败")
+	}
+
+	// 处理消息
+	s.mqMsgHandler.HandleMsg(conf.MQTagTypeSetpoint, string(reqJson))
+	return nil
+}
+
+// SendSetCmdSyn 发送设置点请求命令（同步执行）
+// 发送请求后轮询 Redis 等待 MQTT 返回结果，超时 30 秒
+func (s *ControlService) SendSetCmdSyn(req model.SetpointReqInfo) *model.SyncCmdResult {
+	if len(req.Data) == 0 {
+		return &model.SyncCmdResult{Success: false, Reason: "设置点数据不能为空"}
+	}
+
+	// 提取所有 MRID
+	var mrids []string
+	for _, data := range req.Data {
+		if data.MRID == "" {
+			return &model.SyncCmdResult{Success: false, Reason: "设置点MRID不能为空"}
+		}
+		mrids = append(mrids, data.MRID)
+	}
+
+	// 清除旧的设点结果，避免读到历史数据
+	if s.redisClient != nil {
+		for _, mrid := range mrids {
+			key := conf.RedisKeyYkAcqRspResult + ":" + mrid
+			if err := s.redisClient.Del(key); err != nil {
+				log.Printf("清除旧设点结果失败, key: %s, error: %v", key, err)
+			}
+		}
+	}
+
+	// 复用异步发送逻辑
+	if err := s.SendSetCmd(req); err != nil {
+		log.Printf("同步设点命令发送失败: %v", err)
+		return &model.SyncCmdResult{Success: false, Reason: err.Error()}
+	}
+
+	// 等待结果
+	results, success := s.waitForSetpointResult(mrids, 30*time.Second)
+	if !success {
+		var reasons []string
+		for _, r := range results {
+			if r.Result != conf.YKRspResultSuccess {
+				reasons = append(reasons, "设备"+r.MRID+": "+r.Reason)
+			}
+		}
+		reason := "等待设点结果超时"
+		if len(reasons) > 0 {
+			reason = strings.Join(reasons, "; ")
+		}
+		return &model.SyncCmdResult{Success: false, Reason: reason}
+	}
+	return &model.SyncCmdResult{Success: true, Reason: ""}
+}
+
+// waitForSetpointResult 轮询 Redis 等待设点命令执行结果
+func (s *ControlService) waitForSetpointResult(mrids []string, timeout time.Duration) ([]model.AcqCtrlRspResult, bool) {
+	if s.redisClient == nil {
+		log.Printf("同步等待设点结果失败: Redis客户端未初始化")
+		return nil, false
+	}
+	if len(mrids) == 0 {
+		return nil, true
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+
+	resultList := make([]model.AcqCtrlRspResult, 0, len(mrids))
+
+	for {
+		select {
+		case <-ctx.Done():
+			log.Printf("同步等待设点结果超时, mrids=%v", mrids)
+			return resultList, false
+		case <-ticker.C:
+			allDone := true
+			allSuccess := true
+			resultList = resultList[:0]
+
+			for _, mrid := range mrids {
+				result, err := s.redisClient.GetYKAcqRspResult(mrid)
+				if err != nil || result == nil {
+					allDone = false
+					break
+				}
+				resultList = append(resultList, *result)
+				if result.Result != conf.YKRspResultSuccess {
+					allSuccess = false
+				}
+			}
+
+			if allDone {
+				return resultList, allSuccess
+			}
+		}
+	}
+}
+
 // GetPWCmdResult 获取配网相关请求命令结果
 func (s *ControlService) GetPWCmdResult(uuid, mrids string) ([]model.PwCmdResult, error) {
 	if s.redisClient == nil {

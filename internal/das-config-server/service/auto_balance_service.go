@@ -55,8 +55,17 @@ const (
 	// MaxSOCThreshold SOC上限阈值（90%），防止过充
 	MaxSOCThreshold = 90.0
 
-	// PowerDeadband 功率差值
-	PowerDeadband = 0.0
+	// PowerDeadband 功率死区(kW)，-3~+3之间不调节
+	PowerDeadband = 3.0
+
+	// BaseLoadOffset 基础负荷偏移量(kW)
+	BaseLoadOffset = 10.0
+
+	// PVPowerLimitRatio 光伏限功率比例
+	PVPowerLimitRatio = 0.5
+
+	// StorageMaxPowerRatio 储能最大出力比例(90%)
+	StorageMaxPowerRatio = 0.9
 
 	// StoragePowerYC 储能功率遥测点号
 	StoragePowerYC = "TotW_SE"
@@ -90,6 +99,21 @@ const (
 
 	// GridSwitchPosTag 并网开关位置遥信点号
 	GridSwitchPosTag = "SwitchPos"
+
+	// PVLimSwitchCtl 光伏限功率开关参数名
+	PVLimSwitchCtl = "SE_LimCtl"
+
+	// PVLimPowerValue 光伏限制功率百分比参数名
+	PVLimPowerValue = "P_LimVal"
+
+	// PVLimEnabledValue 光伏限功率开启值
+	PVLimEnabledValue = 1
+
+	// PVLimDisabledValue 光伏限功率关闭值
+	PVLimDisabledValue = 0
+
+	// PVLimPercentage 光伏限功率百分比(50%)
+	PVLimPercentage = 50
 )
 
 // ControlResult 控制命令结果
@@ -205,6 +229,9 @@ func (s *autoBalanceService) Stop(microgridMrid string) {
 	delete(s.cancelFuncs, microgridMrid)
 	s.clearMode(microgridMrid)
 
+	// 异步取消光伏限功率，避免阻塞
+	go s.cancelAllPVLimPower(microgridMrid)
+
 	log.Infof("微网%s的任务已停止", microgridMrid)
 }
 
@@ -293,8 +320,12 @@ func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) 
 }
 
 // executeBalanceCycle 自平衡调控主流程
+// 1. 对储能台区光伏下发限功率50%
+// 2. 计算 P1(非储能台区配变功率之和) - P2(储能台区光伏限功率后之和) + BaseLoadOffset
+// 3. 死区控制：-3kW < TotalPower < +3kW 不调节
+// 4. SOC预检查 + 90%出力限制后下发储能控制命令
 func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
-	log.Infof("微网%s的储能自平衡服务正在执行调控周期(简化版本)...", microgridMrid)
+	log.Infof("微网%s的储能自平衡服务正在执行调控周期...", microgridMrid)
 
 	// 自检：若现场实际已并网（开关合闸），自动停止自平衡，防止消息丢失导致误控
 	if s.isGridConnected(microgridMrid) {
@@ -331,20 +362,8 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 		return
 	}
 
-	// 2. 计算总负荷功率和光伏功率
-	totalLoadPower, totalPVPower, err := s.calculateTotalPower(microgridMrid)
-	if err != nil {
-		log.Errorf("微网%s的储能自平衡服务计算总功率失败: %v", microgridMrid, err)
-		s.setStateWithPrevious(microgridMrid, Fault)
-		history.TargetState = string(Fault)
-		history.Remark = fmt.Sprintf("计算总功率失败: %v", err)
-		s.saveHistory(history)
-		return
-	}
-	history.TotalLoadPower = totalLoadPower
-	history.TotalPvPower = totalPVPower
-
-	log.Infof("微网%s的储能自平衡服务 总负荷功率=%.2f kW, 总光伏功率=%.2f kW", microgridMrid, totalLoadPower, totalPVPower)
+	// 2. 对储能台区光伏下发限功率50%（方案B：实际控制）
+	s.limitPVPowerForBalanceCycle(microgridMrid, storages)
 
 	// 3. 过滤出健康的储能设备(非故障状态)
 	healthyStorages := s.filterHealthyStorages(storages)
@@ -358,63 +377,54 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 	}
 	history.HealthyStorageCount = len(healthyStorages)
 
-	// 4. 计算储能总额定容量(用于剩余电量计算)
-	totalRatedCapacity, err := s.getTotalRatedCapacity(healthyStorages)
-	if err != nil {
-		log.Errorf("储能自平衡服务获取总额定容量失败: %v", err)
-		s.setStateWithPrevious(microgridMrid, Fault)
-		history.TargetState = string(Fault)
-		history.Remark = fmt.Sprintf("获取总额定容量失败: %v", err)
-		s.saveHistory(history)
-		return
-	}
-	history.TotalRatedCapacity = totalRatedCapacity
-
-	// 4.1 计算储能总额定功率(用于功率分配和限幅)
-	totalRatedPower, err := s.getTotalRatedPower(healthyStorages)
-	if err != nil {
-		log.Errorf("储能自平衡服务获取总额定功率失败: %v", err)
-		s.setStateWithPrevious(microgridMrid, Fault)
-		history.TargetState = string(Fault)
-		history.Remark = fmt.Sprintf("获取总额定功率失败: %v", err)
-		s.saveHistory(history)
-		return
-	}
-
-	// 5. 计算平均SOC
+	// 4. 计算平均SOC
 	avgSOC := s.calculateAverageSOC(healthyStorages)
 	history.AvgSoc = avgSOC
 
-	// 6. 计算调控值
-	powerDiff := totalLoadPower - totalPVPower // 负荷-光伏
-	history.PowerDiff = powerDiff
+	// 5. 计算自平衡调控功率
+	// P1 = 非储能台区配变交换功率之和，P2 = 储能台区光伏限功率50%后之和
+	// TotalPower = P1 - P2 + BaseLoadOffset（正为放电，负为充电）
+	totalPower := s.calculateBalancePower(microgridMrid, healthyStorages)
+	history.PowerDiff = totalPower
 
-	// 7. 状态判断
+	// 6. 死区控制：-3kW < TotalPower < +3kW 不调节
+	if totalPower > -PowerDeadband && totalPower < PowerDeadband {
+		log.Infof("微网%s的储能自平衡 TotalPower=%.2f kW在死区[%.0f,%.0f]内，不调节", microgridMrid, totalPower, -PowerDeadband, PowerDeadband)
+		history.TargetState = string(Free)
+		history.Remark = fmt.Sprintf("死区不调节: TotalPower=%.2f", totalPower)
+		s.saveHistory(history)
+		return
+	}
+
+	// 7. 状态判断与功率计算
 	var targetState AutoBalanceState
 	var controlPower float64
-	if powerDiff > PowerDeadband && avgSOC > MinSOCThreshold {
-		// 负荷明显大于光伏,且SOC充足 → 放电
+	if totalPower > 0 && avgSOC > MinSOCThreshold {
+		// TotalPower为正，需要放电，且SOC充足
 		targetState = Discharging
-		controlPower = powerDiff
-		log.Infof("微网%s的储能自平衡 放电模式: 功率差值=%.2f kW, 平均SOC=%.2f%%", microgridMrid, powerDiff, avgSOC)
-	} else if powerDiff < -PowerDeadband && avgSOC < MaxSOCThreshold {
-		// 光伏明显大于负荷,且SOC未满 → 充电
+		controlPower = totalPower
+		log.Infof("微网%s的储能自平衡 放电模式: TotalPower=%.2f kW, 平均SOC=%.2f%%", microgridMrid, totalPower, avgSOC)
+	} else if totalPower < 0 && avgSOC < MaxSOCThreshold {
+		// TotalPower为负，需要充电，且SOC未满
 		targetState = Charging
-		controlPower = -powerDiff
-		log.Infof("微网%s的储能自平衡 充电模式: 功率差值=%.2f kW, 平均SOC=%.2f%%", microgridMrid, powerDiff, avgSOC)
+		controlPower = -totalPower // 取绝对值，充电功率为正
+		log.Infof("微网%s的储能自平衡 充电模式: TotalPower=%.2f kW, 平均SOC=%.2f%%", microgridMrid, totalPower, avgSOC)
 	} else {
 		// 其他所有情况 → 空闲
 		targetState = Free
 		controlPower = 0
-		log.Infof("微网%s的储能自平衡 空闲模式: 平均SOC=%.2f%%", microgridMrid, avgSOC)
+		log.Infof("微网%s的储能自平衡 空闲模式: TotalPower=%.2f kW, 平均SOC=%.2f%%", microgridMrid, totalPower, avgSOC)
 	}
+
 	// 更新状态(原子操作:记录旧状态并设置新状态)
 	history.PreviousState = s.setStateWithPrevious(microgridMrid, targetState)
 	history.TargetState = string(targetState)
 	history.TotalControlPower = controlPower
-	// 8. 下发控制命令
-	commandResults := s.dispatchControlCommands(healthyStorages, totalRatedPower, controlPower, targetState)
+
+	// 8. 下发控制命令（SOC预检查 + 90%出力限制）
+	commandResults := s.dispatchControlCommandsV2(healthyStorages, controlPower, targetState)
 	history.CommandIssued = true
+
 	// 9. 记录控制结果
 	if resultJSON, err := json.Marshal(commandResults); err == nil {
 		history.CommandResult = string(resultJSON)
@@ -488,50 +498,6 @@ func (s *autoBalanceService) getStorageEquipments(microgridMrid string) ([]*tbas
 	}
 
 	return storages, nil
-}
-
-// calculateTotalPower 计算指定微网的总负荷功率和总光伏功率
-func (s *autoBalanceService) calculateTotalPower(microgridMridMrid string) (totalLoad, totalPV float64, err error) {
-	var loads []*tbaseequipment.TBaseEquipment
-	loadType := equipment_type_enum.NORMAL_LOAD.GetEquipmentTypeLabel()
-	err = s.srv.Store().GetGORMDB().
-		Where("equipment_type = ?", loadType).
-		Where("power_area_mrid = ?", microgridMridMrid).
-		Find(&loads).Error
-	if err != nil {
-		return 0, 0, fmt.Errorf("query load equipments failed: %w", err)
-	}
-
-	var pvs []*tbaseequipment.TBaseEquipment
-	pvType := equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel()
-	err = s.srv.Store().GetGORMDB().
-		Where("equipment_type = ?", pvType).
-		Where("power_area_mrid = ?", microgridMridMrid).
-		Find(&pvs).Error
-	if err != nil {
-		return 0, 0, fmt.Errorf("query PV equipments failed: %w", err)
-	}
-
-	// 批量获取遥测数据
-	loadMrids := make([]string, 0, len(loads))
-	for _, load := range loads {
-		loadMrids = append(loadMrids, load.Mrid)
-	}
-	loadDataMap := s.getYCDataBatch(loadMrids, LoadPowerYC)
-	for _, power := range loadDataMap {
-		totalLoad += power
-	}
-
-	pvMrids := make([]string, 0, len(pvs))
-	for _, pv := range pvs {
-		pvMrids = append(pvMrids, pv.Mrid)
-	}
-	pvDataMap := s.getYCDataBatch(pvMrids, PVPowerYC)
-	for _, power := range pvDataMap {
-		totalPV += power
-	}
-
-	return totalLoad, totalPV, nil
 }
 
 // filterHealthyStorages 过滤出健康的储能设备
@@ -632,36 +598,6 @@ func (s *autoBalanceService) isStorageFault(storage *tbaseequipment.TBaseEquipme
 	}
 
 	return false
-}
-
-// getTotalRatedCapacity 获取储能总额定容量(kWh)
-func (s *autoBalanceService) getTotalRatedCapacity(storages []*tbaseequipment.TBaseEquipment) (float64, error) {
-	total := 0.0
-	for _, storage := range storages {
-		capacity := s.parseRatedCapacity(storage)
-		if capacity > 0 {
-			total += capacity
-		}
-	}
-	if total <= 0 {
-		return 0, fmt.Errorf("total rated capacity is invalid: %.2f", total)
-	}
-	return total, nil
-}
-
-// getTotalRatedPower 获取储能总额定功率(kW)
-func (s *autoBalanceService) getTotalRatedPower(storages []*tbaseequipment.TBaseEquipment) (float64, error) {
-	total := 0.0
-	for _, storage := range storages {
-		power := s.parseRatedPower(storage)
-		if power > 0 {
-			total += power
-		}
-	}
-	if total <= 0 {
-		return 0, fmt.Errorf("total rated power is invalid: %.2f", total)
-	}
-	return total, nil
 }
 
 // parseRatedCapacity 从台账解析额定容量(kWh)，带缓存
@@ -874,68 +810,97 @@ func (s *autoBalanceService) getStorageSOC(storage *tbaseequipment.TBaseEquipmen
 	return -1 // 表示获取失败
 }
 
-// dispatchControlCommands 下发控制命令到各个储能设备
-func (s *autoBalanceService) dispatchControlCommands(
+// dispatchControlCommandsV2 新版功率分配：SOC预检查 + 90%出力限制
+// 1. SOC不在50%-90%的设备设0挂网，不参与分配
+// 2. SOC合格设备按额定功率比例分配
+// 3. 总需求超过总额定功率90%时等比例压缩
+// 4. 单台限制在额定功率90%以内
+func (s *autoBalanceService) dispatchControlCommandsV2(
 	storages []*tbaseequipment.TBaseEquipment,
-	totalRatedPower float64,
 	totalControlPower float64,
 	state AutoBalanceState,
 ) map[string]ControlResult {
 	commandResults := make(map[string]ControlResult)
 
+	// 第一步：SOC预检查，分离合格/不合格设备
+	var qualified []*tbaseequipment.TBaseEquipment
+	var totalQualifiedRatedPower float64
+
 	for _, storage := range storages {
-		// 按额定功率比例分配调控功率
-		ratedPower := s.parseRatedPower(storage)
-		if ratedPower <= 0 {
-			log.Warnf("储能自平衡服务 储能设备%s额定功率无效，跳过", storage.Mrid)
-			commandResults[storage.Mrid] = ControlResult{
-				Status:  "skipped",
-				Reason:  "额定功率无效",
-				Success: false,
+		if storage == nil {
+			continue
+		}
+		soc := s.getStorageSOC(storage)
+		if soc < MinSOCThreshold || soc >= MaxSOCThreshold {
+			// SOC不合格：设0挂网
+			if err := s.sendStorageControlCommand(storage, 0, Free); err != nil {
+				log.Errorf("SOC预检查:储能设备%s设0失败: %v", storage.Mrid, err)
+				commandResults[storage.Mrid] = ControlResult{Status: "failed", Reason: "SOC预检查设0失败", Error: err.Error(), Success: false}
+			} else {
+				log.Infof("SOC预检查:储能设备%s SOC=%.2f%% 不在[%.0f%%,%.0f%%]区间，设0挂网",
+					storage.Mrid, soc, MinSOCThreshold, MaxSOCThreshold)
+				commandResults[storage.Mrid] = ControlResult{Status: "soc_excluded", State: "free", Success: true}
 			}
 			continue
 		}
+		ratedPower := s.parseRatedPower(storage)
+		if ratedPower <= 0 {
+			commandResults[storage.Mrid] = ControlResult{Status: "skipped", Reason: "额定功率无效", Success: false}
+			continue
+		}
+		qualified = append(qualified, storage)
+		totalQualifiedRatedPower += ratedPower
+	}
 
-		// 按比例分配调控功率
-		ratio := ratedPower / totalRatedPower
-		deltaPower := totalControlPower * ratio
+	if len(qualified) == 0 {
+		log.Warnf("储能自平衡服务:没有SOC合格的储能设备参与功率分配")
+		return commandResults
+	}
 
-		// 读取储能当前实际功率(TotW_SE)
-		currentPower := s.getCurrentStoragePower(storage)
+	// 第二步：总额定功率90%压缩
+	maxTotalPower := totalQualifiedRatedPower * StorageMaxPowerRatio
+	actualTotalPower := totalControlPower
+	if actualTotalPower > maxTotalPower {
+		actualTotalPower = maxTotalPower
+	}
 
-		// 目标功率 = 当前功率 + 调控功率
-		targetPower := currentPower + deltaPower
+	// 第三步：按额定功率比例分配
+	for _, storage := range qualified {
+		ratedPower := s.parseRatedPower(storage)
+		ratio := ratedPower / totalQualifiedRatedPower
+		allocatedPower := actualTotalPower * ratio
 
-		// 限制功率在设备额定功率范围内
-		maxPower := ratedPower
-		if targetPower > maxPower {
-			targetPower = maxPower
-		} else if targetPower < -maxPower {
-			targetPower = -maxPower
+		// 单台90%限制
+		singleMax := ratedPower * StorageMaxPowerRatio
+		if allocatedPower > singleMax {
+			allocatedPower = singleMax
 		}
 
-		// 下发控制命令
+		// 读取当前功率
+		currentPower := s.getCurrentStoragePower(storage)
+		targetPower := currentPower + allocatedPower
+
+		// 限制在额定功率范围内
+		if targetPower > ratedPower {
+			targetPower = ratedPower
+		} else if targetPower < -ratedPower {
+			targetPower = -ratedPower
+		}
+
+		// 下发命令
 		err := s.sendStorageControlCommand(storage, targetPower, state)
 		if err != nil {
 			log.Errorf("储能自平衡服务向储能设备%s发送控制命令失败: %v", storage.Mrid, err)
 			commandResults[storage.Mrid] = ControlResult{
-				Status:       "failed",
-				CurrentPower: currentPower,
-				TargetPower:  targetPower,
-				DeltaPower:   deltaPower,
-				Error:        err.Error(),
-				Success:      false,
+				Status: "failed", CurrentPower: currentPower, TargetPower: targetPower,
+				DeltaPower: allocatedPower, Error: err.Error(), Success: false,
 			}
 		} else {
-			log.Infof("储能自平衡服务已向储能设备%s发送控制命令: 当前功率=%.2f kW, 调控功率=%.2f kW, 目标功率=%.2f kW, 状态=%s",
-				storage.Mrid, currentPower, deltaPower, targetPower, state)
+			log.Infof("储能自平衡服务已向储能设备%s发送控制命令: 当前功率=%.2f, 目标功率=%.2f, 状态=%s",
+				storage.Mrid, currentPower, targetPower, state)
 			commandResults[storage.Mrid] = ControlResult{
-				Status:       "success",
-				CurrentPower: currentPower,
-				TargetPower:  targetPower,
-				DeltaPower:   deltaPower,
-				State:        string(state),
-				Success:      true,
+				Status: "success", CurrentPower: currentPower, TargetPower: targetPower,
+				DeltaPower: allocatedPower, State: string(state), Success: true,
 			}
 		}
 	}
@@ -1210,72 +1175,295 @@ func (s *autoBalanceService) runGridSOCMaintenance(ctx context.Context, microgri
 }
 
 // executeGridSOCMaintenance 并网SOC维护执行逻辑
+// 逐台设备独立判断SOC：
+//
+//	SOC < 50%  → 该设备单独充电（功率 = 额定功率 × 0.9）
+//	50% ≤ SOC < 90% → 不动作（不下发命令）
+//	SOC ≥ 90%  → 该设备单独停止（Free）
 func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
 	log.Infof("微网%s的并网SOC维护正在执行...", microgridMrid)
+
+	history := &tautobalancehistory.TAutoBalanceHistory{
+		Mrid:          utils.GenerateSnowflakeIDStr(),
+		MicrogridMrid: microgridMrid,
+		CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
+	}
 
 	// 1. 获取所有储能设备
 	storages, err := s.getStorageEquipments(microgridMrid)
 	if err != nil {
 		log.Errorf("微网%s的并网SOC维护获取储能设备列表失败: %v", microgridMrid, err)
+		history.TargetState = "fault"
+		history.Remark = fmt.Sprintf("获取储能设备失败: %v", err)
+		s.saveHistory(history)
 		return
 	}
 	if len(storages) == 0 {
 		log.Warnf("微网%s的并网SOC维护未找到储能设备", microgridMrid)
+		history.TargetState = "free"
+		history.Remark = "未找到储能设备"
+		s.saveHistory(history)
 		return
 	}
+	history.TotalStorageCount = len(storages)
 
 	// 2. 过滤出健康的储能设备
 	healthyStorages := s.filterHealthyStorages(storages)
 	if len(healthyStorages) == 0 {
 		log.Warnf("微网%s的并网SOC维护未找到健康的储能设备", microgridMrid)
+		history.TargetState = "fault"
+		history.Remark = "未找到健康的储能设备"
+		s.saveHistory(history)
 		return
 	}
+	history.HealthyStorageCount = len(healthyStorages)
+	history.AvgSoc = s.calculateAverageSOC(healthyStorages)
 
-	// 3. 计算平均SOC
-	avgSOC := s.calculateAverageSOC(healthyStorages)
-
-	// 4. 计算储能总额定功率（用于功率分配和限幅）
-	totalRatedPower, err := s.getTotalRatedPower(healthyStorages)
-	if err != nil {
-		log.Errorf("微网%s的并网SOC维护获取总额定功率失败: %v", microgridMrid, err)
-		return
+	// 3. 逐台设备独立判断SOC并下发控制
+	type socAction struct {
+		Mrid        string  `json:"mrid"`
+		SOC         float64 `json:"soc"`
+		Action      string  `json:"action"`
+		TargetPower float64 `json:"targetPower,omitempty"`
+		Error       string  `json:"error,omitempty"`
 	}
+	var actions []socAction
+	var totalControlPower float64
+	var commandIssued bool
 
-	// 5. 滞环控制逻辑：低于50开始充，达到90停止，50~90之间保持当前状态
-	currentState := AutoBalanceState(s.GetState(microgridMrid))
-	var targetState AutoBalanceState
-	var controlPower float64
+	for _, storage := range healthyStorages {
+		if storage == nil {
+			continue
+		}
+		soc := s.getStorageSOC(storage)
+		if soc < 0 {
+			actions = append(actions, socAction{Mrid: storage.Mrid, SOC: -1, Action: "skipped", Error: "SOC读取失败"})
+			continue
+		}
 
-	if avgSOC < MinSOCThreshold {
-		targetState = Charging
-		controlPower = totalRatedPower
-		log.Infof("微网%s的并网SOC维护: 平均SOC=%.2f%% < %.2f%%，开始充电",
-			microgridMrid, avgSOC, MinSOCThreshold)
-	} else if avgSOC >= MaxSOCThreshold {
-		targetState = Free
-		controlPower = 0
-		log.Infof("微网%s的并网SOC维护: 平均SOC=%.2f%% >= %.2f%%，停止充电",
-			microgridMrid, avgSOC, MaxSOCThreshold)
-	} else {
-		// 滞环区间：保持当前状态，避免在阈值附近频繁切换
-		if currentState == Charging {
-			targetState = Charging
-			controlPower = totalRatedPower
-			log.Infof("微网%s的并网SOC维护: 平均SOC=%.2f%%，继续充电至%.2f%%",
-				microgridMrid, avgSOC, MaxSOCThreshold)
+		ratedPower := s.parseRatedPower(storage)
+		if ratedPower <= 0 {
+			actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "skipped", Error: "额定功率无效"})
+			continue
+		}
+
+		if soc < MinSOCThreshold {
+			controlPower := ratedPower * StorageMaxPowerRatio
+			if err := s.sendStorageControlCommand(storage, controlPower, Charging); err != nil {
+				log.Errorf("并网SOC维护:储能设备%s充电命令下发失败: %v", storage.Mrid, err)
+				actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "failed", TargetPower: controlPower, Error: err.Error()})
+			} else {
+				log.Infof("并网SOC维护:储能设备%s SOC=%.2f%% < %.0f%%，开始充电 %.2f kW",
+					storage.Mrid, soc, MinSOCThreshold, controlPower)
+				actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "charging", TargetPower: controlPower})
+				totalControlPower += controlPower
+				commandIssued = true
+			}
+		} else if soc >= MaxSOCThreshold {
+			if err := s.sendStorageControlCommand(storage, 0, Free); err != nil {
+				log.Errorf("并网SOC维护:储能设备%s停止命令下发失败: %v", storage.Mrid, err)
+				actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "failed", Error: err.Error()})
+			} else {
+				log.Infof("并网SOC维护:储能设备%s SOC=%.2f%% >= %.0f%%，停止充电",
+					storage.Mrid, soc, MaxSOCThreshold)
+				actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "stop"})
+				commandIssued = true
+			}
 		} else {
-			targetState = Free
-			controlPower = 0
-			log.Infof("微网%s的并网SOC维护: 平均SOC=%.2f%%，保持空闲",
-				microgridMrid, avgSOC)
+			actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "idle"})
 		}
 	}
 
-	// 6. 更新状态并下发控制命令
-	s.setStateWithPrevious(microgridMrid, targetState)
-	s.dispatchControlCommands(healthyStorages, totalRatedPower, controlPower, targetState)
+	history.TargetState = "grid_soc_maintenance"
+	history.TotalControlPower = totalControlPower
+	history.CommandIssued = commandIssued
+	if resultJSON, err := json.Marshal(actions); err == nil {
+		history.CommandResult = string(resultJSON)
+	}
+	history.Remark = fmt.Sprintf("并网SOC维护: %d台设备参与,总充电功率=%.2f kW", len(actions), totalControlPower)
+	s.saveHistory(history)
 
-	log.Infof("微网%s的并网SOC维护执行完成,当前状态=%s", microgridMrid, targetState)
+	log.Infof("微网%s的并网SOC维护执行完成", microgridMrid)
+}
+
+// getEquipmentPower 获取单个设备的实时功率
+func (s *autoBalanceService) getEquipmentPower(equipment *tbaseequipment.TBaseEquipment) float64 {
+	if equipment == nil {
+		return 0
+	}
+	key := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, equipment.Mrid, LoadPowerYC)
+	data, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, []string{key})
+	if err != nil || data == nil {
+		return 0
+	}
+	if d, ok := data[key]; ok && d != nil {
+		if quality, ok := d["quality"]; ok && cast.ToInt(quality) == 1 {
+			if val, ok := d["value"]; ok {
+				return cast.ToFloat64(val)
+			}
+		}
+	}
+	return 0
+}
+
+// getLimitedPVPower 获取限功率50%后的光伏总功率
+// 遍历指定台区下所有光伏，每台功率上限 = 额定功率 × 0.5
+func (s *autoBalanceService) getLimitedPVPower(storageRadioArea string) float64 {
+	var pvs []*tbaseequipment.TBaseEquipment
+	pvType := equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel()
+	err := s.srv.Store().GetGORMDB().
+		Where("equipment_type = ?", pvType).
+		Where("radio_area_mrid = ?", storageRadioArea).
+		Find(&pvs).Error
+	if err != nil {
+		log.Warnf("储能自平衡服务:查询台区%s光伏设备失败: %v", storageRadioArea, err)
+		return 0
+	}
+
+	total := 0.0
+	for _, pv := range pvs {
+		if pv == nil {
+			continue
+		}
+		realTimePower := s.getEquipmentPower(pv)
+		ratedPower := s.parseRatedPower(pv)
+		// 限功率50%
+		limit := ratedPower * PVPowerLimitRatio
+		if limit < 0 {
+			limit = 0
+		}
+		actual := realTimePower
+		if actual > limit {
+			actual = limit
+		}
+		total += actual
+	}
+	return total
+}
+
+// calculateBalancePower 计算自平衡调控功率
+// P1 = 非储能台区配变交换功率之和（正为下网，负为返送）
+// P2 = 储能台区光伏限功率50%后之和
+// TotalPower = P1 - P2 + BaseLoadOffset（正为放电，负为充电）
+func (s *autoBalanceService) calculateBalancePower(microgridMrid string, storages []*tbaseequipment.TBaseEquipment) float64 {
+	// 获取储能所属台区
+	storageRadioArea := ""
+	if len(storages) > 0 && storages[0] != nil && storages[0].RadioAreaMrid != nil {
+		storageRadioArea = *storages[0].RadioAreaMrid
+	}
+
+	// P1: 非储能台区配变交换功率之和
+	p1 := s.calculateTotalTransformerPowerExclude(microgridMrid, storageRadioArea)
+
+	// P2: 储能台区光伏限功率后之和
+	p2 := 0.0
+	if storageRadioArea != "" {
+		p2 = s.getLimitedPVPower(storageRadioArea)
+	}
+
+	// TotalPower = P1 - P2 + BaseLoadOffset
+	totalPower := p1 - p2 + BaseLoadOffset
+	log.Infof("微网%s自平衡功率计算: P1=%.2f, P2=%.2f, TotalPower=%.2f",
+		microgridMrid, p1, p2, totalPower)
+	return totalPower
+}
+
+// calculateTotalTransformerPowerExclude 计算除指定台区外的所有配变交换功率之和
+func (s *autoBalanceService) calculateTotalTransformerPowerExclude(microgridMrid, excludeRadioArea string) float64 {
+	var transformers []*tbaseequipment.TBaseEquipment
+	transformerType := equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel()
+	err := s.srv.Store().GetGORMDB().
+		Where("equipment_type = ?", transformerType).
+		Where("power_area_mrid = ?", microgridMrid).
+		Find(&transformers).Error
+	if err != nil {
+		log.Warnf("储能自平衡服务:查询微网%s配变设备失败: %v", microgridMrid, err)
+		return 0
+	}
+
+	total := 0.0
+	for _, t := range transformers {
+		if t == nil {
+			continue
+		}
+		if t.RadioAreaMrid != nil && *t.RadioAreaMrid == excludeRadioArea {
+			continue
+		}
+		power := s.getEquipmentPower(t)
+		total += power
+	}
+	return total
+}
+
+// calculateTotalPVPower 计算指定微网所有光伏设备的总功率
+func (s *autoBalanceService) calculateTotalPVPower(microgridMrid string) (float64, error) {
+	var pvs []*tbaseequipment.TBaseEquipment
+	pvType := equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel()
+	err := s.srv.Store().GetGORMDB().
+		Where("equipment_type = ?", pvType).
+		Where("power_area_mrid = ?", microgridMrid).
+		Find(&pvs).Error
+	if err != nil {
+		return 0, fmt.Errorf("query PV equipments failed: %w", err)
+	}
+
+	total := 0.0
+	for _, pv := range pvs {
+		if pv == nil {
+			continue
+		}
+		power := s.getEquipmentPower(pv)
+		total += power
+	}
+	return total, nil
+}
+
+// calculateTotalTransformerPower 计算指定微网所有配变设备的总交换功率
+func (s *autoBalanceService) calculateTotalTransformerPower(microgridMrid string) float64 {
+	var transformers []*tbaseequipment.TBaseEquipment
+	transformerType := equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel()
+	err := s.srv.Store().GetGORMDB().
+		Where("equipment_type = ?", transformerType).
+		Where("power_area_mrid = ?", microgridMrid).
+		Find(&transformers).Error
+	if err != nil {
+		log.Warnf("储能自平衡服务:查询微网%s配变设备失败: %v", microgridMrid, err)
+		return 0
+	}
+
+	total := 0.0
+	for _, t := range transformers {
+		if t == nil {
+			continue
+		}
+		power := s.getEquipmentPower(t)
+		total += power
+	}
+	return total
+}
+
+// calculateChargingPower 计算指定微网所有充电枪设备的总功率
+func (s *autoBalanceService) calculateChargingPower(microgridMrid string) float64 {
+	var chargers []*tbaseequipment.TBaseEquipment
+	chargerType := equipment_type_enum.CHARGING.GetEquipmentTypeLabel()
+	err := s.srv.Store().GetGORMDB().
+		Where("equipment_type = ?", chargerType).
+		Where("power_area_mrid = ?", microgridMrid).
+		Find(&chargers).Error
+	if err != nil {
+		log.Warnf("储能自平衡服务:查询微网%s充电枪设备失败: %v", microgridMrid, err)
+		return 0
+	}
+
+	total := 0.0
+	for _, c := range chargers {
+		if c == nil {
+			continue
+		}
+		power := s.getEquipmentPower(c)
+		total += power
+	}
+	return total
 }
 
 // calculateTotalStoragePower 计算指定微网所有储能设备的总出力(kW)
@@ -1317,10 +1505,10 @@ func (s *autoBalanceService) GetOverview(microgridMrid string) (*auto_balance.Ov
 		return nil, fmt.Errorf("获取储能设备失败: %w", err)
 	}
 
-	// 2. 计算总负荷功率和光伏功率
-	totalLoadPower, totalPVPower, err := s.calculateTotalPower(microgridMrid)
+	// 2. 计算总光伏功率
+	totalPVPower, err := s.calculateTotalPVPower(microgridMrid)
 	if err != nil {
-		return nil, fmt.Errorf("计算功率失败: %w", err)
+		return nil, fmt.Errorf("计算光伏功率失败: %w", err)
 	}
 
 	// 3. 计算储能总出力
@@ -1338,8 +1526,14 @@ func (s *autoBalanceService) GetOverview(microgridMrid string) (*auto_balance.Ov
 	// 7. 检查服务是否运行
 	isRunning := s.isRunning(microgridMrid)
 
-	// 8. 可控负荷（目前系统中未单独区分，暂等于总负荷）
-	controllableLoad := totalLoadPower
+	// 8. 配变交换功率
+	transformerPower := s.calculateTotalTransformerPower(microgridMrid)
+
+	// 9. 可控负荷 = 充电枪实时功率之和
+	controllableLoad := s.calculateChargingPower(microgridMrid)
+
+	// 10. 总负荷 = 配变 + 储能 + 光伏 = 不可采集负荷 + 充电枪
+	totalLoadPower := transformerPower + storagePower + totalPVPower
 
 	return &auto_balance.OverviewVO{
 		CurrentTime:      time.Now().Format("2006-01-02 15:04:05"),
@@ -1428,4 +1622,176 @@ func (s *autoBalanceService) QueryHistory(ctx *gin.Context, dto *auto_balance.Au
 		Pages:   pages,
 		Records: vos,
 	}, nil
+}
+
+// GetStorageStatus 获取指定微网下全部储能设备的实时状态
+func (s *autoBalanceService) GetStorageStatus(microgridMrid string) (*auto_balance.StorageStatusVO, error) {
+	// 1. 获取该微网的所有储能设备
+	storages, err := s.getStorageEquipments(microgridMrid)
+	if err != nil {
+		return nil, fmt.Errorf("获取储能设备失败: %w", err)
+	}
+
+	// 2. 逐台读取实时状态
+	items := make([]auto_balance.StorageItemVO, 0, len(storages))
+	for _, storage := range storages {
+		if storage == nil {
+			continue
+		}
+
+		soc := s.getStorageSOC(storage)
+		power := s.getCurrentStoragePower(storage)
+
+		var state string
+		switch {
+		case power > 0:
+			state = "discharging"
+		case power < 0:
+			state = "charging"
+		default:
+			state = "idle"
+		}
+
+		items = append(items, auto_balance.StorageItemVO{
+			Mrid:         storage.Mrid,
+			Name:         storage.Name,
+			SOC:          soc,
+			CurrentPower: power,
+			State:        state,
+		})
+	}
+
+	return &auto_balance.StorageStatusVO{
+		MicrogridMrid: microgridMrid,
+		Storages:      items,
+	}, nil
+}
+
+// sendPVLimPowerCommand 对单台光伏下发限功率命令（同步等待结果）
+// SE_LimCtl = 1, P_LimVal = 50
+func (s *autoBalanceService) sendPVLimPowerCommand(pv *tbaseequipment.TBaseEquipment) error {
+	if pv == nil {
+		return fmt.Errorf("光伏设备指针为nil")
+	}
+
+	reqInfo := model.ReqInfo{
+		Operator: AutoBalanceOperator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
+
+	reqData := model.PWParamReqData{
+		Type: 1, // 1=设置
+	}
+	reqData.DeviceId = pv.Mrid
+
+	paras := make(map[string]any)
+	paras[PVLimSwitchCtl] = PVLimEnabledValue
+	paras[PVLimPowerValue] = PVLimPercentage
+	reqData.Paras = paras
+
+	req := model.PWParamReqInfo{
+		ReqInfo: reqInfo,
+		Data:    reqData,
+	}
+
+	result := s.controllerService.SendPWParamCmdSyn(req)
+	if !result.Success {
+		return fmt.Errorf("光伏%s限功率命令下发失败: %s", pv.Mrid, result.Reason)
+	}
+	log.Infof("光伏%s限功率命令下发成功: SE_LimCtl=1, P_LimVal=%d", pv.Mrid, PVLimPercentage)
+	return nil
+}
+
+// cancelPVLimPower 取消单台光伏的限功率（同步等待结果）
+// SE_LimCtl = 0
+func (s *autoBalanceService) cancelPVLimPower(pv *tbaseequipment.TBaseEquipment) error {
+	if pv == nil {
+		return fmt.Errorf("光伏设备指针为nil")
+	}
+
+	reqInfo := model.ReqInfo{
+		Operator: AutoBalanceOperator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
+
+	reqData := model.PWParamReqData{
+		Type: 1, // 1=设置
+	}
+	reqData.DeviceId = pv.Mrid
+
+	paras := make(map[string]any)
+	paras[PVLimSwitchCtl] = PVLimDisabledValue
+	reqData.Paras = paras
+
+	req := model.PWParamReqInfo{
+		ReqInfo: reqInfo,
+		Data:    reqData,
+	}
+
+	result := s.controllerService.SendPWParamCmdSyn(req)
+	if !result.Success {
+		return fmt.Errorf("光伏%s取消限功率命令下发失败: %s", pv.Mrid, result.Reason)
+	}
+	log.Infof("光伏%s取消限功率命令下发成功: SE_LimCtl=0", pv.Mrid)
+	return nil
+}
+
+// limitPVPowerForBalanceCycle 对储能台区下的所有光伏下发限功率50%
+func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, storages []*tbaseequipment.TBaseEquipment) {
+	if len(storages) == 0 || storages[0] == nil || storages[0].RadioAreaMrid == nil {
+		log.Warnf("微网%s无法获取储能所属台区，跳过光伏限功率", microgridMrid)
+		return
+	}
+	storageRadioArea := *storages[0].RadioAreaMrid
+	if storageRadioArea == "" {
+		log.Warnf("微网%s储能所属台区为空，跳过光伏限功率", microgridMrid)
+		return
+	}
+
+	var pvs []*tbaseequipment.TBaseEquipment
+	pvType := equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel()
+	err := s.srv.Store().GetGORMDB().
+		Where("equipment_type = ?", pvType).
+		Where("radio_area_mrid = ?", storageRadioArea).
+		Find(&pvs).Error
+	if err != nil {
+		log.Errorf("微网%s查询台区%s光伏设备失败: %v", microgridMrid, storageRadioArea, err)
+		return
+	}
+
+	for _, pv := range pvs {
+		if pv == nil {
+			continue
+		}
+		if err := s.sendPVLimPowerCommand(pv); err != nil {
+			log.Errorf("微网%s光伏%s限功率失败: %v", microgridMrid, pv.Mrid, err)
+		}
+	}
+	log.Infof("微网%s光伏限功率完成，共%d台光伏", microgridMrid, len(pvs))
+}
+
+// cancelAllPVLimPower 取消微网下所有光伏的限功率
+func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
+	var pvs []*tbaseequipment.TBaseEquipment
+	pvType := equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel()
+	err := s.srv.Store().GetGORMDB().
+		Where("equipment_type = ?", pvType).
+		Where("power_area_mrid = ?", microgridMrid).
+		Find(&pvs).Error
+	if err != nil {
+		log.Errorf("微网%s取消光伏限功率时查询光伏设备失败: %v", microgridMrid, err)
+		return
+	}
+
+	for _, pv := range pvs {
+		if pv == nil {
+			continue
+		}
+		if err := s.cancelPVLimPower(pv); err != nil {
+			log.Errorf("微网%s光伏%s取消限功率失败: %v", microgridMrid, pv.Mrid, err)
+		}
+	}
+	log.Infof("微网%s取消光伏限功率完成，共%d台光伏", microgridMrid, len(pvs))
 }

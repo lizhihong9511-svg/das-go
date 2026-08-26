@@ -283,6 +283,30 @@ func (c *Client) GetYKAcqRspResult(mrid string) (*model.AcqCtrlRspResult, error)
 	return &rspResult, nil
 }
 
+// GetTScadaSet 获取设点配置信息
+func (c *Client) GetTScadaSet(mrid string) (*model.TScadaSet, error) {
+	key := fmt.Sprintf("t_scada_set:%s", mrid)
+	result, err := utils.HGetAllData(ctx, c.rdb, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(result) == 0 {
+		return nil, nil // 键不存在
+	}
+
+	var setCfg model.TScadaSet
+	if err := HashToStruct(result, &setCfg); err != nil {
+		return nil, err
+	}
+
+	return &setCfg, nil
+}
+
+// GetSetpointTimeout 获取设点超时时间
+func (c *Client) GetSetpointTimeout() int {
+	return conf.YKTimeoutSetpoint
+}
+
 // GetYkExecuteTimeout 获取遥控执行超时时间
 func (c *Client) GetYkExecuteTimeout() int {
 	result, err := c.rdb.Get(ctx, conf.RedisKeySysSettingYkExecuteTimeout).Int()

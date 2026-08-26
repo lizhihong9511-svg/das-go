@@ -35,6 +35,8 @@ func InstallRemoteControlRouter(router *gin.Engine) {
 	g.POST("/sendPWCallCmd", ctrl.sendPWCallCmd)
 	g.POST("/sendPWParamCmd", ctrl.sendPWParamCmd)
 	g.POST("/sendPWParamCmdSyn", ctrl.sendPWParamCmdSyn)
+	g.POST("/sendSetCmd", ctrl.sendSetCmd)
+	g.POST("/sendSetCmdSyn", ctrl.sendSetCmdSyn)
 	g.GET("/getPWCmdResult", ctrl.getPWCmdResult)
 	g.GET("/getYkCmdResult", ctrl.getYkCmdResult)
 }
@@ -240,6 +242,89 @@ func (ctrl *RemoteControlController) sendPWParamCmdSyn(c *gin.Context) {
 
 	result := ctrl.controlService.SendPWParamCmdSyn(req)
 	response.WriteYfkResponse(c, nil, result)
+}
+
+// sendSetCmdSyn 发送设置点请求命令（同步执行）
+// @Summary 发送设置点请求命令（同步执行）
+// @Description 发送设点请求命令并等待执行结果返回
+// @Tags 遥控控制
+// @Accept json
+// @Produce json
+// @Param request body model.SetpointReqInfo true "设置点请求参数"
+// @Success 200 {object} response.ApiResult{data=model.SyncCmdResult} "执行结果"
+// @Router /config/gxjc/control/sendSetCmdSyn [post]
+func (ctrl *RemoteControlController) sendSetCmdSyn(c *gin.Context) {
+	var req model.SetpointReqInfo
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+
+	if req.Operator == "" {
+		response.FailWithMessage(c, 400, "操作人不能为空")
+		return
+	}
+	if req.UUID == "" {
+		response.FailWithMessage(c, 400, "UUID不能为空")
+		return
+	}
+	if len(req.Data) == 0 {
+		response.FailWithMessage(c, 400, "设置点数据不能为空")
+		return
+	}
+
+	for _, data := range req.Data {
+		if data.MRID == "" {
+			response.FailWithMessage(c, 400, "传入的具体设置点信息(data)中设置点唯一标识(mrid)为空！")
+			return
+		}
+	}
+
+	result := ctrl.controlService.SendSetCmdSyn(req)
+	response.WriteYfkResponse(c, nil, result)
+}
+
+// sendSetCmd 发送设置点请求命令
+// @Summary 发送设置点请求命令
+// @Description 接收设置点请求参数并下发设点指令
+// @Tags 遥控控制
+// @Accept json
+// @Produce json
+// @Param request body model.SetpointReqInfo true "设置点请求参数"
+// @Success 200 {object} response.ApiResult "请求成功"
+// @Router /config/gxjc/control/sendSetCmd [post]
+func (ctrl *RemoteControlController) sendSetCmd(c *gin.Context) {
+	var req model.SetpointReqInfo
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+
+	if req.Operator == "" {
+		response.FailWithMessage(c, 400, "操作人不能为空")
+		return
+	}
+	if req.UUID == "" {
+		response.FailWithMessage(c, 400, "UUID不能为空")
+		return
+	}
+	if len(req.Data) == 0 {
+		response.FailWithMessage(c, 400, "设置点数据不能为空")
+		return
+	}
+
+	for _, data := range req.Data {
+		if data.MRID == "" {
+			response.FailWithMessage(c, 400, "传入的具体设置点信息(data)中设置点唯一标识(mrid)为空！")
+			return
+		}
+	}
+
+	if err := ctrl.controlService.SendSetCmd(req); err != nil {
+		response.FailWithMessage(c, 500, err.Error())
+		return
+	}
+	response.WriteYfkResponse(c, nil, "发送设置请求命令成功！")
 }
 
 // getPWCmdResult 获取配网相关请求命令结果

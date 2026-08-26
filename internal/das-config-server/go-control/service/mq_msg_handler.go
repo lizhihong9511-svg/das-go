@@ -9,6 +9,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
 	util2 "git.utapp.cn/das-go/internal/das-config-server/go-control/util"
 	"log"
+	"strconv"
 	"time"
 )
 
@@ -62,6 +63,10 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 		var pwParamReqInfo model.PWParamReqInfo
 		err = json.Unmarshal([]byte(msg), &pwParamReqInfo)
 		reqInfo = &pwParamReqInfo
+	case conf.MQTagTypeSetpoint:
+		var setpointReqInfo model.SetpointReqInfo
+		err = json.Unmarshal([]byte(msg), &setpointReqInfo)
+		reqInfo = &setpointReqInfo
 	default:
 		log.Printf("未知 mqTagType值：'%s'! 消息=%s", mqTagType, msg)
 		h.sendToGWProxy(nil, model.YKRspResultFailed, "未知 mqTagType值")
@@ -144,14 +149,14 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 	// 当前进程ID
 	ykCommonUtil = util2.NewYKCommonUtil()
 	var curProcessId int
-	if mqTagType == conf.MQTagTypeControl {
+	if mqTagType == conf.MQTagTypeControl || mqTagType == conf.MQTagTypeSetpoint {
 		curProcessId = ykCommonUtil.GetProcessId()
 	}
 
 	for _, task := range taskList {
 		// 如果遥控类型为遥控执行,则需要判断之前是否操作过遥控预置
 		taskInfo := task.GetTaskInfo()
-		if mqTagType == conf.MQTagTypeControl {
+		if mqTagType == conf.MQTagTypeControl || mqTagType == conf.MQTagTypeSetpoint {
 			if taskInfo.YKType == model.Execute {
 				ykLockInfo, err := h.YKPointLocker.GetYKLockInfo(taskInfo.YKData.MRID)
 				if err != nil {
@@ -352,7 +357,70 @@ func (h *MQMsgHandler) convertRequestInfoToTaskList(mqTagType string, reqInfo mo
 	case conf.MQTagTypeHangtag:
 		// TODO: 实现挂牌任务转换
 	case conf.MQTagTypeSetpoint:
-		// TODO: 实现设点任务转换
+		setpointReqInfo, ok := reqInfo.(*model.SetpointReqInfo)
+		if !ok {
+			return &model.YKResultReason{
+				YKResult: model.YKRspResultFailed,
+				Reason:   "请求类型转换失败",
+			}
+		}
+
+		for _, data := range setpointReqInfo.Data {
+			// 校验设点类型：0=小数,1=整型,2=浮点,3=位串
+			if data.Type != 0 && data.Type != 1 && data.Type != 2 && data.Type != 3 {
+				log.Printf("无效输入参数 type:%d!, reqInfo=%+v", data.Type, reqInfo)
+				return &model.YKResultReason{
+					YKResult: model.YKRspResultFailed,
+					Reason:   "消息中的type值无效！",
+				}
+			}
+
+			// 根据 type 将对应值转换到 Value
+			switch data.Type {
+			case 0: // Dec
+				data.Value = data.DecValue
+			case 1: // Int
+				data.Value = float64(data.IntValue)
+			case 2: // Float
+				data.Value = float64(data.FloatValue)
+			case 3: // Str
+				if data.StrValue != "" {
+					if v, err := strconv.ParseFloat(data.StrValue, 64); err == nil {
+						data.Value = v
+					} else {
+						log.Printf("位串值无法解析为数字，mrid=%s, strValue=%s", data.MRID, data.StrValue)
+						data.Value = 0
+					}
+				} else {
+					data.Value = 0
+				}
+			}
+
+			// 设置设点名,后续保存操作历史记录时用
+			if data.Name == "" {
+				scadaSet, _ := h.RedisUtil.GetTScadaSet(data.MRID)
+				if scadaSet != nil {
+					data.Name = scadaSet.Name
+				}
+			}
+
+			ykType := model.Setpoint
+			timeout := h.RedisUtil.GetSetpointTimeout()
+			taskInfo := h.createTaskInfo(ykType, reqInfo, timeout)
+			taskInfo.YKData = model.CtrlReqData{
+				MRID:  data.MRID,
+				Value: data.Value,
+				Type:  data.Type,
+				Name:  data.Name,
+			}
+			setpointTask := NewSetpointTask()
+			setpointTask.SetMQTTProducer(h.MQProducer)
+			setpointTask.SetRedisUtil(h.RedisUtil)
+			setpointTask.SetTaskManager(h.TaskManager)
+			setpointTask.SetPointLocker(h.YKPointLocker)
+			setpointTask.SetTaskInfo(taskInfo)
+			*taskList = append(*taskList, setpointTask)
+		}
 	case conf.MQTagTypeFangwu:
 		// TODO: 实现防误任务转换
 	case conf.MQTagTypePwcall:

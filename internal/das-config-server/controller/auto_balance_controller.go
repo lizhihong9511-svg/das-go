@@ -34,6 +34,9 @@ func InstallAutoBalanceRouter(router *gin.Engine) {
 
 	// 分页查询自平衡调控记录
 	g.GET("/history", autoBalanceCtrl.QueryHistory)
+
+	// 获取指定微网下全部储能设备的实时状态
+	g.GET("/storage-status", autoBalanceCtrl.StorageStatus)
 }
 
 // AutoBalanceController 自平衡服务控制器
@@ -140,6 +143,23 @@ func (c *AutoBalanceController) QueryHistory(ctx *gin.Context) {
 	}
 
 	result, err := c.autoBalanceService.QueryHistory(ctx, &dto)
+	if err != nil {
+		response.WriteYfkResponse(ctx, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(ctx, nil, result)
+}
+
+// StorageStatus 获取指定微网下全部储能设备的实时状态
+func (c *AutoBalanceController) StorageStatus(ctx *gin.Context) {
+	microgridMrid := ctx.Query("microgridMrid")
+	if microgridMrid == "" {
+		response.WriteYfkResponse(ctx, errors.WithCode(code.ErrValidation, "微网MRID不能为空"), nil)
+		return
+	}
+
+	result, err := c.autoBalanceService.GetStorageStatus(microgridMrid)
 	if err != nil {
 		response.WriteYfkResponse(ctx, err, nil)
 		return

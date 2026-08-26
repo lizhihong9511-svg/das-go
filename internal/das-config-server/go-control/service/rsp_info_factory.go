@@ -49,6 +49,8 @@ func (f *RspInfoFactory) CreateRspInfo(taskInfo *model.YKTaskInfo, result int, r
 	switch taskInfo.YKType {
 	case model.Cancel, model.Select, model.Execute, model.Directctrl:
 		rspInfo = f.createCtrlRspInfo(taskInfo, result, reason)
+	case model.Setpoint:
+		rspInfo = f.createSetpointRspInfo(taskInfo, result, reason)
 	case model.PWCallYx:
 		rspInfo = f.createPWCallRspInfo(taskInfo, result, reason, config.YkCodePwCallYxRsp, "总召遥信")
 	case model.PWCallYc:
@@ -76,6 +78,24 @@ func (f *RspInfoFactory) createCtrlRspInfo(taskInfo *model.YKTaskInfo, result in
 		RspInfo: model.RspInfo{Code: code},
 	}
 	rspInfo.Data = append(rspInfo.Data, f.toControlRspData(taskInfo.YKData, result, reason))
+	return rspInfo
+}
+
+// createSetpointRspInfo 创建设点响应信息
+func (f *RspInfoFactory) createSetpointRspInfo(taskInfo *model.YKTaskInfo, result int, reason string) *model.CtrlRspInfo {
+	rspInfo := &model.CtrlRspInfo{
+		RspInfo: model.RspInfo{Code: config.YkCodeSetpointRsp},
+	}
+	rspData := model.CtrlRspData{
+		MRID:   taskInfo.YKData.MRID,
+		Result: result,
+		Type:   int(model.Setpoint),
+		Reason: reason,
+	}
+	if result == config.YKRspResultSuccess {
+		rspData.Reason = "设点-成功"
+	}
+	rspInfo.Data = append(rspInfo.Data, rspData)
 	return rspInfo
 }
 

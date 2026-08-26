@@ -219,6 +219,8 @@ func (bt *BaseTask) GetOperDesc() string {
 		return "参数激活"
 	case model.PWParamCancel:
 		return "撤销参数设置"
+	case model.Setpoint:
+		return "设点"
 	default:
 		return "未知操作"
 	}

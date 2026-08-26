@@ -103,6 +103,33 @@ type AutoBalanceHistoryVO struct {
 	Remark string `json:"remark"`
 }
 
+// StorageStatusVO 微网下各储能设备实时状态VO
+type StorageStatusVO struct {
+	// 微网MRID
+	MicrogridMrid string `json:"microgridMrid"`
+
+	// 储能设备状态列表
+	Storages []StorageItemVO `json:"storages"`
+}
+
+// StorageItemVO 单台储能设备实时状态
+type StorageItemVO struct {
+	// 设备MRID
+	Mrid string `json:"mrid"`
+
+	// 设备名称
+	Name string `json:"name"`
+
+	// 当前SOC(%)
+	SOC float64 `json:"soc"`
+
+	// 当前功率(kW)，正值放电、负值充电、0空闲
+	CurrentPower float64 `json:"currentPower"`
+
+	// 运行状态：charging/discharging/idle
+	State string `json:"state"`
+}
+
 // AutoBalanceHistoryPageVO 自平衡调控记录分页响应VO
 type AutoBalanceHistoryPageVO struct {
 	// 当前页

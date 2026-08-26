@@ -689,11 +689,60 @@ type BaseData struct {
 	Extend        string  `json:"extend"`
 }
 
+// SetpointReqInfo 设置点请求信息
+type SetpointReqInfo struct {
+	ReqInfo
+	Data []SetpointReqData `json:"data"`
+}
+
+// SetpointReqData 设置点请求数据
+type SetpointReqData struct {
+	BaseData
+	DecValue   float64 `json:"decValue"`   // 小数值
+	IntValue   int     `json:"intValue"`   // 整数值
+	FloatValue float32 `json:"floatValue"` // 浮点值
+	StrValue   string  `json:"strValue"`   // 位串值
+}
+
 // BaseDataWithResult 带结果的基础数据（与Java端BaseDataWithResult对齐）
 type BaseDataWithResult struct {
 	BaseData
 	Result int    `json:"result"`
 	Reason string `json:"reason"`
+}
+
+// TScadaSet 设点配置信息（与Java端TScadaSet对齐）
+type TScadaSet struct {
+	MRID            string  `json:"mrid"`
+	Name            string  `json:"name"`
+	Description     string  `json:"description"`
+	EquipmentMrid   string  `json:"equipmentMrid"`
+	Type            int     `json:"type"`
+	StationMrid     string  `json:"stationMrid"`
+	AssociateMrid   string  `json:"associateMrid"`
+	Modulus         int     `json:"modulus"`
+	Offset          int     `json:"offset"`
+	Accuracy        int     `json:"accuracy"`
+	MaxEnginerrunit float64 `json:"maxEnginerrunit"`
+	MinEngineerunit float64 `json:"minEngineerunit"`
+}
+
+// AcqSetpointReqInfo 采集设点请求信息
+type AcqSetpointReqInfo struct {
+	Code   string               `json:"code"`
+	Time   int64                `json:"time"`
+	TaskID string               `json:"taskId"`
+	Data   []AcqSetpointReqData `json:"data"`
+}
+
+// AcqSetpointReqData 采集设点请求数据（与Java端对齐）
+type AcqSetpointReqData struct {
+	MRID       string  `json:"mrid"`
+	Type       int     `json:"type"`
+	DecValue   float64 `json:"decValue"`
+	IntValue   int     `json:"intValue"`
+	FloatValue float32 `json:"floatValue"`
+	StrValue   string  `json:"strValue"`
 }
 
 // AcqPWCallReqData 采集总召请求数据
