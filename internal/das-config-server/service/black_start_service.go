@@ -45,6 +45,7 @@ type blackStartService struct {
 	controllerService *controlService.ControlService
 	timeout           int64
 	setWaitTime       int64
+	runningProcesses  map[string]bool // 记录正在执行的流程
 }
 
 func newBlackStartService(srv srv_interface.Service) srv_interface.BlackStartService {
@@ -64,6 +65,7 @@ func newBlackStartService(srv srv_interface.Service) srv_interface.BlackStartSer
 		controllerService: controlService.GetControlService(),
 		timeout:           timeout,
 		setWaitTime:       setWaitTime,
+		runningProcesses:  make(map[string]bool),
 	}
 }
 
@@ -114,7 +116,7 @@ func (b blackStartService) HandleMQTTMessage(payload string) error {
 		return err
 	}
 	err = db.Model(&tbaseequipment.TBaseEquipment{}).Select("mrid", "name", "power_area_mrid").
-		Where("equipment_type = ?", equipmentSmallType.ID).
+		Where("equipment_smalltype = ?", equipmentSmallType.ID).
 		Find(&gridConnectedSwitchs).Error
 	if err != nil {
 		log.Errorf("查询MG协调控制器失败: %v", err)
@@ -226,6 +228,20 @@ func (b blackStartService) QueryHistory(c *gin.Context, dto black_strat.BlackHis
 }
 
 func (b blackStartService) OfflineProcess(c *gin.Context, switchMrid string) {
+
+	// 检查流程是否已经在运行中,避免遥信抖动重复执行
+	if b.runningProcesses[switchMrid] {
+		log.Infof("开关 %s 的离网流程已在执行中，跳过重复执行", switchMrid)
+		return
+	}
+	// 标记流程开始执行
+	b.runningProcesses[switchMrid] = true
+
+	// 确保流程结束后清理标记
+	defer func() {
+		delete(b.runningProcesses, switchMrid)
+	}()
+
 	//离网流程发起
 	if switchMrid == "" {
 		return
