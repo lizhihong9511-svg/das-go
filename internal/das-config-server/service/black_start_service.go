@@ -316,6 +316,8 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchMrid string) {
 		}
 		//推送消息给主站并产生告警
 		b.publishUploadMsg(controller, status)
+		//发送告警消息
+		b.publishAlarmMsg(controller, status)
 		//持久化历史记录
 		b.saveHistory(c, history)
 		return
@@ -391,8 +393,10 @@ func (b blackStartService) OnlineProcess(c *gin.Context, microgridMrid string) {
 		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, cutMsg); !mqRes {
 			log.Errorf("mqtt发布并网切除大负荷与光伏消息失败,switchMrid:%s err:%v", switchMrid, err)
 		}
-		//通知主站切除失败并且产生告警
+		//通知主站切除失败
 		b.publishUploadMsg(controller, constant.GridConnFailKeyDGSt)
+		//发送告警消息
+		b.publishAlarmMsg(controller, constant.GridConnFailKeyDGSt)
 		//持久化历史记录
 		b.saveHistory(c, history)
 		//通知自平衡并网失败继续自平衡
@@ -410,12 +414,18 @@ func (b blackStartService) OnlineProcess(c *gin.Context, microgridMrid string) {
 func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity *tbaseequipment.TBaseEquipment, controller *tbaseequipment.TBaseEquipment, history *tblackstarthistory.TBlackStartHistory, powerAreaMrid, microgridMrid string) {
 	switchMrid := equipmentEntity.Mrid
 	cntyType := ControlSuccess
-	rate := 0.06
-	//初始化数据让rate大于0.05，第一次进入一定会调压一次
+	//初始化数据让rate大于0.05，第一次进入会先计算压差率再决定是否调压
 	for i := 1; i <= MaxOnlineRetryTimes; i++ {
-		skipAdjust := b.isVoltageDiffNormal(rate)
-		if !skipAdjust {
-			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, rate)
+		//计算压差率，决定是否需要调压
+		dU, newRate, _ := b.calcVoltageDiffRate(c, equipmentEntity.Mrid, "")
+
+		skipAdjust := b.isVoltageDiffNormal(newRate)
+		if skipAdjust {
+			//压差在允许范围内，跳过调压直接进入延迟等待
+			log.Infof("压差未超过允许范围，进入延时等待,switchMrid:%s", switchMrid)
+		} else {
+			//压差超出允许范围，执行调压操作
+			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, newRate)
 			cntyRes := b.CntyControl(c, equipmentEntity, cntyType)
 			if cntyRes {
 				log.Infof("调用储能调压控制指令成功,switchMrid:%s", switchMrid)
@@ -429,7 +439,8 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 				log.Errorf("mqtt发布并网调压消息失败,switchMrid:%s", switchMrid)
 			}
 		}
-		delayMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartDelay, constant.BlackStartJudge, true, i, rate)
+
+		delayMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartDelay, constant.BlackStartJudge, true, i, newRate)
 		// 等待TimeOut（提前配置号的超时时间）
 		waitDur := 5 * time.Second
 		log.Infof("等待%s", waitDur)
@@ -446,8 +457,9 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 			log.Errorf("mqtt发布并网延迟消息失败,switchMrid:%s", switchMrid)
 		}
 		swPos := b.getSwitchPosition(c, switchMrid)
-		judgeMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartJudge, "", false, i, rate)
+		judgeMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartJudge, "", false, i, newRate)
 		judgeMsg.ResultI = i
+		judgeMsg.ResultYc = dU
 		//如果并网成功则进入恢复负荷与分布式光伏并且跳出循环
 		if swPos == SwitchOn {
 			log.Infof("并网成功,switchMrid:%s", switchMrid)
@@ -460,7 +472,7 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 			// ========== 步骤4：恢复负荷与光伏 ==========
 			log.Infof("开始恢复大负荷与电源,switchMrid:%s", switchMrid)
 			restoreInfo, restoreSuccess := b.RestorePowerAndPv(c, microgridMrid, BlackStartOnGrid)
-			restoreMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartRecover, "", restoreSuccess, i, rate)
+			restoreMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartRecover, "", restoreSuccess, i, newRate)
 			history.SmallStepFive = b.marshalMust(restoreMsg)
 			history.RestoreInfo = b.marshalIndentMust(restoreInfo)
 			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, restoreMsg); !mqRes {
@@ -482,7 +494,7 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 				log.Errorf("mqtt发布并网判断消息失败,switchMrid:%s", switchMrid)
 			}
 			log.Infof("并网失败, 重试达到最大次数%d, 发送并网失败请求,switchMrid:%s", MaxOnlineRetryTimes, switchMrid)
-			reportMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartReport, "", false, i, rate)
+			reportMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartReport, "", false, i, newRate)
 			history.SmallStepSix = b.marshalMust(reportMsg)
 			//根据cntyType设置不同的状态，控制超时和控制失败
 			status := constant.GridConnStartFailedSt
@@ -494,6 +506,8 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 			}
 			//通知主站并网失败并且存盘
 			b.publishUploadMsg(controller, status)
+			//发送告警消息
+			b.publishAlarmMsg(controller, status)
 			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, reportMsg); !mqRes {
 				log.Errorf("mqtt发布并网报告消息失败,switchMrid:%s", switchMrid)
 			}
@@ -502,10 +516,8 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 			b.PublishBlackStartState(powerAreaMrid, api.StepFailure, BlackStartOnGrid)
 			return
 		}
-		//计算压差率进入下一次循环判断
-		dU, newRate, _ := b.calcVoltageDiffRate(c, equipmentEntity.Mrid, "")
-		judgeMsg.ResultYc = dU
-		//根据压差率判断是否再次进入调压
+
+		//根据压差率判断下一步操作
 		if b.isVoltageDiffNormal(newRate) {
 			log.Infof("压差未超过允许范围，进入延时等待,switchMrid:%s", switchMrid)
 			judgeMsg.NextStep = constant.BlackStartDelay
@@ -517,8 +529,6 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, judgeMsg); !mqRes {
 			log.Errorf("mqtt发布并网判断消息失败,switchMrid:%s", switchMrid)
 		}
-		//刷新压差率
-		rate = newRate
 	}
 }
 
@@ -668,24 +678,22 @@ func (b blackStartService) CngwControl(c *gin.Context, microgridMrid string, i i
 		//储能构网是遥调指令
 		for _, storageEquipment := range storageEquipments {
 			log.Infof("开始调用储能构网控制指令，设备: %s, microgridMrid:%s", storageEquipment.Name, microgridMrid)
-			//组装构网指令遥控参数
-			var tyInfo model.PWParamReqInfo
+			//组装构网指令遥调参数
+			var tyInfo model.SetpointReqInfo
 			reqInfo := model.ReqInfo{
 				Operator: Operator,
 				UUID:     utils.GenerateSnowflakeIDStr(),
 				Time:     time.Now().UnixMilli(),
 			}
-			tyData := model.PWParamReqData{
-				Type: 1,
-			}
-			tyData.DeviceId = storageEquipment.Mrid
-			tyParas := make(map[string]any)
-			tyParas[constant.StorageConstructCmd] = 3
-			tyData.Paras = tyParas
+			var tyDatas []model.SetpointReqData
+			var tyData model.SetpointReqData
+			tyData.Type = 1
+			tyData.MRID = storageEquipment.Mrid + COLON + constant.StorageConstructCmd
+			tyData.IntValue = 3
+			tyDatas = append(tyDatas, tyData)
 			tyInfo.ReqInfo = reqInfo
-			tyInfo.Data = tyData
-
-			syn := b.controllerService.SendPWParamCmdSyn(tyInfo)
+			tyInfo.Data = tyDatas
+			syn := b.controllerService.SendSetCmdSyn(tyInfo)
 			if syn != nil {
 				gwReq.Reason = fmt.Sprintf("储能:%s构网遥调请求失败: %v", storageEquipment.Name, syn.Reason)
 				if syn.Reason == "" {
@@ -742,24 +750,23 @@ func (b blackStartService) CntyControl(c *gin.Context, equipmentEntity *tbaseequ
 		//kv转换为v
 		ugRes := ugValue + du*1000
 		log.Infof("下发调压指令，设备: %s, 电压: %v", storageEquipment.Name, ugRes)
-		//组装调压指令遥控参数
-		var tyInfo model.PWParamReqInfo
+		//组装调压指令遥调参数
+		var tyInfo model.SetpointReqInfo
 		reqInfo := model.ReqInfo{
 			Operator: Operator,
 			UUID:     utils.GenerateSnowflakeIDStr(),
 			Time:     time.Now().UnixMilli(),
 		}
-		tyData := model.PWParamReqData{
-			Type: 1,
-		}
-		tyData.DeviceId = storageEquipment.Mrid
-		tyParas := make(map[string]any)
-		tyParas[constant.StorageTiaoYaCmd] = fmt.Sprintf("%.2f", ugRes)
-		tyData.Paras = tyParas
+		var tyDatas []model.SetpointReqData
+		var tyData model.SetpointReqData
+		tyData.Type = 2
+		tyData.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
+		tyData.FloatValue = float32(ugRes)
+		tyDatas = append(tyDatas, tyData)
 		tyInfo.ReqInfo = reqInfo
-		tyInfo.Data = tyData
+		tyInfo.Data = tyDatas
 		//发送遥调请求
-		syn := b.controllerService.SendPWParamCmdSyn(tyInfo)
+		syn := b.controllerService.SendSetCmdSyn(tyInfo)
 		//分析遥调失败原因
 		if syn == nil {
 			log.Errorf("发送储能调压遥调请求失败: %v", syn)
@@ -1325,11 +1332,15 @@ func (b blackStartService) publishUploadMsg(controller *tbaseequipment.TBaseEqui
 	if err := utils.MqttPublishJSON(b.mqttCli, ZNYFK_ACQ_YX, 0, false, yxChangeMsg); !err {
 		log.Errorf("mqtt发布本地遥信变更消息失败:%v", err)
 	}
-	//发送告警数据
+}
+
+// 发送告警消息
+func (b blackStartService) publishAlarmMsg(controller *tbaseequipment.TBaseEquipment, status string) {
 	var mridKey = controller.Mrid + COLON + status
 	var yx tscadayx.TScadaYx
 	if err := b.srv.Store().GetGORMDB().Model(&tscadayx.TScadaYx{}).Where("mrid = ?", mridKey).First(&yx).Error; err != nil {
 		log.Errorf("查询遥信数据失败: %v", err)
+		return
 	}
 	var alarmMsg alarm_mq.AlarmMessagePushInfo
 	alarmMsg.Code = "alarmEvent"
