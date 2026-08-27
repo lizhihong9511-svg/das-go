@@ -695,15 +695,15 @@ func (b blackStartService) CngwControl(c *gin.Context, microgridMrid string, i i
 			tyInfo.Data = tyDatas
 			syn := b.controllerService.SendSetCmdSyn(tyInfo)
 			if syn != nil {
-				gwReq.Reason = fmt.Sprintf("储能:%s构网遥调请求失败: %v", storageEquipment.Name, syn.Reason)
-				if syn.Reason == "" {
+				log.Infof("储能:%s构网遥调请求结果: %v", storageEquipment.Name, syn.Success)
+				gwReq.Reason = fmt.Sprintf("储能:%s构网遥调请求结果: %s", storageEquipment.Name, syn.Reason)
+				if syn.Reason == "" || syn.Success {
 					cngwReqType = ControlSuccess
 				} else if syn.Reason == YkReasonTimeOut {
 					cngwReqType = ControlTimeout
 				} else {
 					cngwReqType = ControlFailed
 				}
-				continue
 			}
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
 		}
@@ -767,9 +767,9 @@ func (b blackStartService) CntyControl(c *gin.Context, equipmentEntity *tbaseequ
 		tyInfo.Data = tyDatas
 		//发送遥调请求
 		syn := b.controllerService.SendSetCmdSyn(tyInfo)
+		log.Infof("发送储能调压遥调请求结果: %v", syn)
 		//分析遥调失败原因
 		if syn == nil {
-			log.Errorf("发送储能调压遥调请求失败: %v", syn)
 			cntyType = ControlFailed
 			return false
 		} else if !syn.Success {
