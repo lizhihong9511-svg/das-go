@@ -6,6 +6,8 @@
 package service
 
 import (
+	"sync"
+
 	"git.utapp.cn/das-go/internal/das-config-server/service/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/service/baseType"
 	"git.utapp.cn/das-go/internal/das-config-server/service/common_config"
@@ -72,8 +74,17 @@ func (service *service) FeederService() srv_interface.FeederService {
 func (service *service) BlackStartService() srv_interface.BlackStartService {
 	return newBlackStartService(service)
 }
+
+var (
+	autoBalanceOnce sync.Once
+	autoBalanceIns  srv_interface.AutoBalanceService
+)
+
 func (service *service) AutoBalanceService() srv_interface.AutoBalanceService {
-	return newAutoBalanceService(service)
+	autoBalanceOnce.Do(func() {
+		autoBalanceIns = newAutoBalanceService(service)
+	})
+	return autoBalanceIns
 }
 func (service *service) IotLedgerService() srv_interface.IotLedgerService {
 	return newIotLedgerService(service)

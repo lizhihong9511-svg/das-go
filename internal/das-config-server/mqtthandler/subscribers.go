@@ -8,6 +8,8 @@ package mqtthandler
 import (
 	"context"
 	"encoding/json"
+	"sync"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
@@ -28,11 +30,27 @@ const (
 	PW_GRID_ACQ_YKREQ            = "PW_GRID_ACQ_YKREQ"             // 并网控制指令主题
 )
 
+var (
+	srvOnce           sync.Once
+	autoBalanceSvcIns srv_interface.AutoBalanceService
+	ringAlarmSvcIns   srv_interface.RingAlarmService
+	blackStartSvcIns  srv_interface.BlackStartService
+)
+
+// initServices 包级初始化：只执行一次 service.NewService()，避免每次消息都新建临时结构
+func initServices() {
+	srvOnce.Do(func() {
+		srv := service.NewService()
+		autoBalanceSvcIns = srv.AutoBalanceService()
+		ringAlarmSvcIns = srv.RingAlarmService()
+		blackStartSvcIns = srv.BlackStartService()
+	})
+}
+
 // RegistrySubscribers 添加要订阅的主题
 func RegistrySubscribers(ctx context.Context, mtClient mqtt.Client) error {
-	// 获取RingAlarmService实例
-	ringAlarmService := service.NewService().RingAlarmService()
-	startService := service.NewService().BlackStartService()
+	// 获取服务实例（包级缓存，只初始化一次）
+	initServices()
 
 	// 定义要订阅的主题和QoS级别
 	topics := map[string]byte{
@@ -44,7 +62,7 @@ func RegistrySubscribers(ctx context.Context, mtClient mqtt.Client) error {
 
 	for topic, qos := range topics {
 		token := mtClient.Subscribe(topic, qos, func(client mqtt.Client, msg mqtt.Message) {
-			handleMqttMessage(msg.Topic(), msg.Payload(), ringAlarmService, startService)
+			handleMqttMessage(msg.Topic(), msg.Payload(), ringAlarmSvcIns, blackStartSvcIns)
 		})
 
 		// 等待订阅完成
@@ -142,55 +160,60 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 		return
 	}
 
-	// 获取自平衡服务实例
-	srv := service.NewService()
-	autoBalanceSvc := srv.AutoBalanceService()
-	if autoBalanceSvc == nil {
+	// 获取自平衡服务实例（包级缓存）
+	initServices()
+	if autoBalanceSvcIns == nil {
 		log.Errorf("[自平衡-黑启动协同] 自平衡服务未初始化")
 		return
 	}
 
 	// 根据动作和步骤执行相应操作
 	// 自平衡启停规则:
-	// 1. 离网成功(OffGrid+Finish) -> 开启自平衡(黑启动成功,系统在离网运行)
-	// 2. 并网开始(OnGrid+Start)   -> 停止自平衡(并网开始，避免干扰并网操作)
-	// 3. 并网成功(OnGrid+Finish) -> 启动并网SOC维护(由大电网支撑,维持储能在50%-90%)
-	// 4. 并网异常(OnGrid+Failure) -> 恢复自平衡(并网失败,系统仍在离网运行)
+	// 1. 离网开始(OffGrid+Start)  -> 停止自平衡(离网流程开始，避免与构网指令冲突)
+	// 2. 离网成功(OffGrid+Finish) -> 开启自平衡(黑启动成功,系统在离网运行)
+	// 3. 并网开始(OnGrid+Start)   -> 停止自平衡(并网开始，避免干扰并网操作)
+	// 4. 并网成功(OnGrid+Finish) -> 启动并网SOC维护(由大电网支撑,维持储能在50%-90%)
+	// 5. 并网异常(OnGrid+Failure) -> 恢复自平衡(并网失败,系统仍在离网运行)
 	switch stateMsg.Action {
 	case service.BlackStartOnGrid:
 		if stateMsg.Step == api.StepStart {
 			// 收到并网指令,停止当前调控任务
 			log.Infof("[自平衡-黑启动协同] 微网%s收到并网指令,停止当前调控任务",
 				stateMsg.MicrogridMrid)
-			autoBalanceSvc.Stop(stateMsg.MicrogridMrid)
+			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
 		} else if stateMsg.Step == api.StepFinish {
 			// 并网成功,停止当前任务并启动并网SOC维护
-			autoBalanceSvc.Stop(stateMsg.MicrogridMrid)
+			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
 			log.Infof("[自平衡-黑启动协同] 微网%s并网成功,启动并网SOC维护",
 				stateMsg.MicrogridMrid)
 			ctx := context.Background()
-			if err := autoBalanceSvc.StartGridSOCMaintenance(ctx, stateMsg.MicrogridMrid); err != nil {
+			if err := autoBalanceSvcIns.StartGridSOCMaintenance(ctx, stateMsg.MicrogridMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动并网SOC维护失败: %v", err)
 			}
 		} else if stateMsg.Step == api.StepFailure {
 			// 并网失败(重试耗尽或切除失败),系统仍在离网运行,恢复自平衡调控
 			log.Infof("[自平衡-黑启动协同] 微网%s并网失败,恢复自平衡调控",
 				stateMsg.MicrogridMrid)
-			autoBalanceSvc.Stop(stateMsg.MicrogridMrid)
+			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
 			ctx := context.Background()
-			if err := autoBalanceSvc.Start(ctx, stateMsg.MicrogridMrid); err != nil {
+			if err := autoBalanceSvcIns.Start(ctx, stateMsg.MicrogridMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
 			}
 		}
 
 	case service.BlackStartOffGrid:
 		ctx := context.Background()
-		if stateMsg.Step == api.StepFinish {
+		if stateMsg.Step == api.StepStart {
+			// 收到离网流程开始指令,停止当前调控任务(避免构网与自平衡指令冲突)
+			log.Infof("[自平衡-黑启动协同] 微网%s收到离网流程开始指令,停止当前调控任务",
+				stateMsg.MicrogridMrid)
+			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
+		} else if stateMsg.Step == api.StepFinish {
 			// 黑启动离网成功,停止并网SOC维护并开启自平衡调控
 			log.Infof("[自平衡-黑启动协同] 微网%s黑启动离网成功,开启自平衡调控",
 				stateMsg.MicrogridMrid)
-			autoBalanceSvc.Stop(stateMsg.MicrogridMrid)
-			if err := autoBalanceSvc.Start(ctx, stateMsg.MicrogridMrid); err != nil {
+			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
+			if err := autoBalanceSvcIns.Start(ctx, stateMsg.MicrogridMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
 			}
 		}
