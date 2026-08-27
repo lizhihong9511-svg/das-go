@@ -378,14 +378,15 @@ func (b blackStartService) OnlineProcess(c *gin.Context, microgridMrid string) {
 		b.publishAlarmConfigMsg(equipmentEntity, microgridMrid+"并网启动异常：协调控制器未配置！请检查配置！")
 		return
 	}
+
 	powerAreaMrid := *equipmentEntity.PowerAreaMrid
-	//通知自平衡停止定时
-	b.PublishBlackStartState(powerAreaMrid, api.StepStart, BlackStartOnGrid)
 	if equipmentEntity.FeederMrid == nil || *equipmentEntity.FeederMrid == "" {
 		log.Errorf("%s设备馈线未配置！请检查配置！", switchMrid)
 		b.publishAlarmConfigMsg(equipmentEntity, switchMrid+"并网启动异常：馈线未配置！请检查配置！")
 		return
 	}
+	//通知自平衡停止定时
+	b.PublishBlackStartState(powerAreaMrid, api.StepStart, BlackStartOnGrid)
 	feederMrid := *equipmentEntity.FeederMrid
 	//初始化并网历史记录载体
 	history := &tblackstarthistory.TBlackStartHistory{
