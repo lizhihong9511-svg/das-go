@@ -254,15 +254,18 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchMrid string) {
 		return
 	}
 	if equipmentEntity == nil || equipmentEntity.Mrid == "" {
-		log.Infof("%s设备不存在", switchMrid)
+		log.Errorf("%s设备不存在", switchMrid)
 		return
 	}
+	//配置异常发送告警信息提示
 	if equipmentEntity.PowerAreaMrid == nil || *equipmentEntity.PowerAreaMrid == "" {
-		log.Infof("%s设备微网未配置！请检查配置！", switchMrid)
+		log.Errorf("%s设备微网未配置！请检查配置！", switchMrid)
+		b.publishAlarmConfigMsg(equipmentEntity, switchMrid+"黑启动异常：微网未配置！请检查配置！")
 		return
 	}
 	if equipmentEntity.FeederMrid == nil || *equipmentEntity.FeederMrid == "" {
-		log.Infof("%s设备馈线未配置！请检查配置！", switchMrid)
+		log.Errorf("%s设备馈线未配置！请检查配置！", switchMrid)
+		b.publishAlarmConfigMsg(equipmentEntity, switchMrid+"黑启动异常：馈线未配置！请检查配置！")
 		return
 	}
 	powerAreaMrid := *equipmentEntity.PowerAreaMrid
@@ -362,7 +365,7 @@ func (b blackStartService) OnlineProcess(c *gin.Context, microgridMrid string) {
 	//并网流程发起，查询有关的设备台账
 	equipmentEntity, err := b.queryGridConnectionSwitch(c, microgridMrid)
 	if err != nil || equipmentEntity == nil {
-		log.Infof("查询微网：%s并网开关异常: %v", microgridMrid, err)
+		log.Errorf("查询微网：%s并网开关异常: %v", microgridMrid, err)
 		return
 	}
 	switchMrid := equipmentEntity.Mrid
@@ -371,14 +374,16 @@ func (b blackStartService) OnlineProcess(c *gin.Context, microgridMrid string) {
 	}
 	controller, err := b.queryCoordController(c, microgridMrid)
 	if err != nil || controller == nil {
-		log.Infof("查询微网：%s协调控制器异常: %v", microgridMrid, err)
+		log.Errorf("查询微网：%s协调控制器异常: %v", microgridMrid, err)
+		b.publishAlarmConfigMsg(equipmentEntity, microgridMrid+"并网启动异常：协调控制器未配置！请检查配置！")
 		return
 	}
 	powerAreaMrid := *equipmentEntity.PowerAreaMrid
 	//通知自平衡停止定时
 	b.PublishBlackStartState(powerAreaMrid, api.StepStart, BlackStartOnGrid)
 	if equipmentEntity.FeederMrid == nil || *equipmentEntity.FeederMrid == "" {
-		log.Infof("%s设备馈线未配置！请检查配置！", switchMrid)
+		log.Errorf("%s设备馈线未配置！请检查配置！", switchMrid)
+		b.publishAlarmConfigMsg(equipmentEntity, switchMrid+"并网启动异常：馈线未配置！请检查配置！")
 		return
 	}
 	feederMrid := *equipmentEntity.FeederMrid
@@ -1362,7 +1367,7 @@ func (b blackStartService) publishUploadMsg(controller *tbaseequipment.TBaseEqui
 	}
 }
 
-// 发送告警消息
+// 发送调控异常告警消息
 func (b blackStartService) publishAlarmMsg(controller *tbaseequipment.TBaseEquipment, status string) {
 	var mridKey = controller.Mrid + COLON + status
 	var yx tscadayx.TScadaYx
@@ -1400,6 +1405,46 @@ func (b blackStartService) publishAlarmMsg(controller *tbaseequipment.TBaseEquip
 		data.EquipmentSmalltype = int(*controller.EquipmentSmalltype)
 	}
 	data.Desc = yx.Name
+	data.AlarmSaveFlag = 1
+	data.Time = time.Now().UnixMilli()
+	data.PublishFlag = 1
+	alarmMsg.Data = data
+	if publishJSON := utils.NatsPublishJSON(b.natsCli, ZNYFK_ALARMMESSAGE_REV, alarmMsg); !publishJSON {
+		log.Errorf("nats发布告警消息失败:%v", publishJSON)
+	}
+}
+
+// 发送配置异常告警消息
+func (b blackStartService) publishAlarmConfigMsg(entity *tbaseequipment.TBaseEquipment, failed string) {
+	var alarmMsg alarm_mq.AlarmMessagePushInfo
+	alarmMsg.Code = "alarmEvent"
+	alarmMsg.Time = time.Now().UnixMilli()
+	alarmMsg.Source = "blackStart"
+	var data = &alarm_mq.AlarmData{}
+	if entity.SubregionMrid != nil {
+		data.SubregionMrid = *entity.SubregionMrid
+	}
+	data.StationMrid = entity.StationMrid
+	data.MridType = 1
+	data.AlarmType = 2
+	data.AlarmValue = 1
+	data.AlarmLevel = 1
+	if entity.FeederMrid != nil {
+		data.FeederMrid = *entity.FeederMrid
+	}
+	if entity.RadioAreaMrid != nil {
+		data.RadioAreaMrid = *entity.RadioAreaMrid
+	}
+	data.EquipmentMrid = entity.Mrid
+	data.EquipmentName = entity.Name
+	data.MeasureType = 10007
+	if entity.EquipmentType != nil {
+		data.EquipmentType = int(*entity.EquipmentType)
+	}
+	if entity.EquipmentSmalltype != nil {
+		data.EquipmentSmalltype = int(*entity.EquipmentSmalltype)
+	}
+	data.Desc = failed
 	data.AlarmSaveFlag = 1
 	data.Time = time.Now().UnixMilli()
 	data.PublishFlag = 1
