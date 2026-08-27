@@ -44,11 +44,13 @@ type blackStartService struct {
 	natsCli           *message.NATSClient
 	controllerService *controlService.ControlService
 	timeout           int64
+	setWaitTime       int64
 }
 
 func newBlackStartService(srv srv_interface.Service) srv_interface.BlackStartService {
 	redisCli, _ := datasource.GetRedisManager().GetClient("DB0")
 	timeout := viper.GetInt64("microgrid.blackStart.time")
+	setWaitTime := viper.GetInt64("microgrid.blackStart.setWaitTime")
 	client, err := message.GetNATSClient()
 	if err != nil {
 		log.Errorf("获取NATS客户端失败：%v", err)
@@ -61,6 +63,7 @@ func newBlackStartService(srv srv_interface.Service) srv_interface.BlackStartSer
 		natsCli:           client,
 		controllerService: controlService.GetControlService(),
 		timeout:           timeout,
+		setWaitTime:       setWaitTime,
 	}
 }
 
@@ -254,7 +257,7 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchMrid string) {
 		log.Errorf("查询微网：%s下MG协调控制器失败: %v", powerAreaMrid, err)
 		return
 	}
-	// 等待TimeOut（提前配置号的超时时间）
+	// 等待TimeOut（提前配置的超时时间）
 	// 1. 等待预设超时时间
 	waitDur := time.Duration(b.timeout) * time.Second
 	log.Infof("等待%s", waitDur)
@@ -441,7 +444,7 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 		}
 
 		delayMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartDelay, constant.BlackStartJudge, true, i, newRate)
-		// 等待TimeOut（提前配置号的超时时间）
+		// 等待5s
 		waitDur := 5 * time.Second
 		log.Infof("等待%s", waitDur)
 
@@ -707,6 +710,15 @@ func (b blackStartService) CngwControl(c *gin.Context, microgridMrid string, i i
 			}
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
 		}
+		// 等待TimeOut（提前配置的时间）
+		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
+		waitDur := time.Duration(b.setWaitTime) * time.Second
+		log.Infof("等待%s", waitDur)
+		// 使用安全的延迟处理，支持上下文取消
+		if !SafeSleepWithCancel(c, waitDur) {
+			return false, cngwReqType, cngwReq
+		}
+
 		data2Map, err := utils.HPipGetData2Map(c, b.redisCli.Client, storageKeys)
 		if err != nil {
 			log.Errorf("获取储能构网遥信数据失败: %v, microgridMrid:%s", err, microgridMrid)
