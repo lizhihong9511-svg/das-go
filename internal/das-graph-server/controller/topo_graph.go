@@ -363,6 +363,7 @@ func (ctrl *TopoGraphController) changeVersion(c *gin.Context) {
 	}
 	if err := ctrl.topoGraphService.ChangeVersionAndGenModel(c, req.GraphID, req.SubRegionID, req.Version, true); err != nil {
 		response.WriteDasResponse(c, err, false)
+		return
 	}
 	response.WriteDasResponse(c, nil, true)
 }
