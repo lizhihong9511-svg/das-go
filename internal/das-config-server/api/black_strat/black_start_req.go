@@ -68,6 +68,19 @@ type CngwReq struct {
 	Reason        string `json:"reason" form:"reason"`
 }
 
+type CntyReq struct {
+	Code          string  `json:"code" form:"code"`
+	MicrogridMrid string  `json:"microgridMrid" form:"microgridMrid"`
+	Step          string  `json:"step" form:"step"`
+	ResultI       int     `json:"resultI" form:"resultI"`
+	ResultUg      float64 `json:"resultUg" form:"resultUg"`
+	ResultRate    float64 `json:"resultRate" form:"resultRate"`
+	TimeStr       string  `json:"timeStr" form:"timeStr"`
+	TimeUnix      int64   `json:"timeUnix" form:"timeUnix"`
+	Success       bool    `json:"success" form:"success"`
+	Reason        string  `json:"reason" form:"reason"`
+}
+
 type OnGridMQReq struct {
 	Code          string  `json:"code" form:"code"`
 	MainStep      string  `json:"mainStep" form:"mainStep"`

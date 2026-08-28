@@ -45,13 +45,15 @@ const (
 	BlackStartRestoreHeavyLoads       = "BlackStartRestoreHeavyLoads"       //恢复大负荷
 	BlackStartRestoreDistributedPower = "BlackStartRestoreDistributedPower" //恢复分布式电源
 	BlackStartConstructDetail         = "BlackStartConstructDetail"         //构网详情
+	BlackStartTiaoYaDetail            = "BlackStartTiaoYaDetail"            //调压详情
 
 	/*==============黑启动消息主题管理=============================*/
 
-	UBLACKSTART_OFFGRID   = "/UIOT/UBLACKSTART_OFFGRID"   //离网给前端发主题
-	UBLACKSTART_Removal   = "/UIOT/UBLACKSTART_Removal"   //切除给前端发主题
-	UBLACKSTART_Construct = "/UIOT/UBLACKSTART_Construct" //构网给前端发主题
-	UBLACKSTART_Recover   = "/UIOT/UBLACKSTART_Recover"   //恢复给前端发主题
-	UBLACKSTART_ONGRID    = "/UIOT/UBLACKSTART_ONGRID"    //并网给前端发主题
+	UBLACKSTART_OFFGRID       = "/UIOT/UBLACKSTART_OFFGRID"       //离网给前端发主题
+	UBLACKSTART_Removal       = "/UIOT/UBLACKSTART_Removal"       //切除给前端发主题
+	UBLACKSTART_Construct     = "/UIOT/UBLACKSTART_Construct"     //构网给前端发主题
+	UBLACKSTART_Recover       = "/UIOT/UBLACKSTART_Recover"       //恢复给前端发主题
+	UBLACKSTART_ONGRID        = "/UIOT/UBLACKSTART_ONGRID"        //并网给前端发主题
+	UBLACKSTART_ONGRID_ADJUST = "/UIOT/UBLACKSTART_ONGRID_ADJUST" //并网调压给前端发主题
 
 )
