@@ -9,6 +9,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/util"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"log"
 	"sort"
@@ -976,8 +977,7 @@ func joinMapValues(m map[string]any) string {
 
 // generateHistoryOperateID 生成 t_history_operate 表的唯一ID
 // 达梦数据库不支持标准自增，需要手动生成唯一ID
-// 使用时间戳毫秒值 + 随机数保证唯一性
+// 使用雪花算法保证唯一性
 func generateHistoryOperateID() int64 {
-	// 使用时间戳（毫秒）作为基础，确保唯一性
-	return time.Now().UnixNano() / 1e6
+	return utils.GenerateSnowflakeID()
 }
