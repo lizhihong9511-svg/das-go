@@ -10,6 +10,10 @@ import (
 // CtrlTask 遥控任务抽象基类
 type CtrlTask struct {
 	BaseTask
+	// 子类可注入的扩展函数（Go 不支持 Java 式的动态方法分派，需用函数指针实现模板方法模式）
+	doBeforeFunc      func(ykCfg *model.TScadaYk, resultReason *model.YKResultReason)
+	doAfterFunc       func(ykCfg *model.TScadaYk, resultReason *model.YKResultReason)
+	checkYkResultFunc func(ykCfg *model.TScadaYk, resultReason *model.YKResultReason)
 }
 
 // NewCtrlTask 创建新的遥控任务
@@ -40,8 +44,12 @@ func (ct *CtrlTask) CheckYkResult(ykCfg *model.TScadaYk, resultReason *model.YKR
 func (ct *CtrlTask) DoTask(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) bool {
 	log.Printf("DoTask: ykCfg=%+v, resultReason=%+v", ykCfg, resultReason)
 
-	// 执行任务前的操作
-	ct.DoBefore(ykCfg, resultReason)
+	// 执行任务前的操作（优先使用子类注入的函数）
+	if ct.doBeforeFunc != nil {
+		ct.doBeforeFunc(ykCfg, resultReason)
+	} else {
+		ct.DoBefore(ykCfg, resultReason)
+	}
 	if resultReason.YKResult != model.YKRspResultSuccess {
 		return false
 	}
@@ -98,8 +106,12 @@ func (ct *CtrlTask) DoTask(ykCfg *model.TScadaYk, resultReason *model.YKResultRe
 			resultReason.Reason = operDesc + " 失败！原因：" + ykResultReason.Reason
 		}
 
-		// 检查遥控结果
-		ct.CheckYkResult(ykCfg, resultReason)
+		// 检查遥控结果（优先使用子类注入的函数）
+		if ct.checkYkResultFunc != nil {
+			ct.checkYkResultFunc(ykCfg, resultReason)
+		} else {
+			ct.CheckYkResult(ykCfg, resultReason)
+		}
 
 		/*操作结果存入到数据库*/
 		ykResultRecordInfo := ct.GenYKRecordInfo(ykCfg, resultReason)
@@ -117,8 +129,12 @@ func (ct *CtrlTask) DoTask(ykCfg *model.TScadaYk, resultReason *model.YKResultRe
 		break
 	}
 
-	/*执行任务后的操作*/
-	ct.DoAfter(ykCfg, resultReason)
+	/*执行任务后的操作（优先使用子类注入的函数）*/
+	if ct.doAfterFunc != nil {
+		ct.doAfterFunc(ykCfg, resultReason)
+	} else {
+		ct.DoAfter(ykCfg, resultReason)
+	}
 
 	return resultReason.YKResult == model.YKRspResultSuccess
 }

@@ -541,6 +541,10 @@ func (bt *BaseTask) handleCtrlRspInfo(rspInfo *model.CtrlRspInfo) {
 		}
 		if err := bt.RedisUtil.SetObject(tmpResultKey, tmpResult); err != nil {
 			log.Printf("保存临时控制结果到Redis失败: %v", err)
+		} else {
+			if err := bt.RedisUtil.Expire(tmpResultKey, config.TmpResultExpireTime); err != nil {
+				log.Printf("设置临时控制结果过期时间失败: %v", err)
+			}
 		}
 
 		tmpControlResultList = append(tmpControlResultList, tmpResult)
@@ -593,6 +597,10 @@ func (bt *BaseTask) handlePWCallRspInfo(rspInfo *model.PWCallRspInfo) {
 	tmpResultKey := fmt.Sprintf("%s:%s:%s", config.RedisKeyTmpPWResult, rspInfo.UUID, rspInfo.Data.DeviceId)
 	if err := bt.RedisUtil.SetObject(tmpResultKey, tmpResult); err != nil {
 		log.Printf("保存临时配网结果到Redis失败: %v", err)
+	} else {
+		if err := bt.RedisUtil.Expire(tmpResultKey, config.TmpResultExpireTime); err != nil {
+			log.Printf("设置临时配网结果过期时间失败: %v", err)
+		}
 	}
 
 	/*发送配网总召响应到WEB界面*/
@@ -650,6 +658,10 @@ func (bt *BaseTask) handlePWParamRspInfo(rspInfo *model.PWParamRspInfo) {
 	tmpResultKey := fmt.Sprintf("%s:%s:%s", config.RedisKeyTmpPWResult, rspInfo.UUID, rspInfo.Data.DeviceId)
 	if err := bt.RedisUtil.SetObject(tmpResultKey, tmpResult); err != nil {
 		log.Printf("保存临时配网参数结果到Redis失败: %v", err)
+	} else {
+		if err := bt.RedisUtil.Expire(tmpResultKey, config.TmpResultExpireTime); err != nil {
+			log.Printf("设置临时配网参数结果过期时间失败: %v", err)
+		}
 	}
 
 	/*发送配网参数相关响应到WEB界面*/

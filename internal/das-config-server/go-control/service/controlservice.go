@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -129,18 +128,16 @@ func (s *ControlService) SendPwYkCmdSyn(c *gin.Context, req model.CtrlReqInfo) *
 	// 提取解析后的设备 MRID（用于轮询 Redis 结果）
 	var mrids []string
 	for _, data := range resolved {
-		parts := strings.Split(data.MRID, ":")
-		if len(parts) > 0 && parts[0] != "" {
-			mrids = append(mrids, parts[0])
-		}
+		mrids = append(mrids, data.MRID)
 	}
 
-	results, success := s.waitForResultWithDetail(req.UUID, mrids, 30*time.Second)
+	// 等待结果（与设点共用同一套等待逻辑）
+	results, success := s.waitForControlResults(req.UUID, mrids, 30)
 	if !success {
 		var reasons []string
 		for _, r := range results {
-			if r.Result != 1 {
-				reasons = append(reasons, "设备"+r.MRID+": "+r.Reason)
+			if r.Result != conf.YKRspResultSuccess {
+				reasons = append(reasons, "设备"+r.Mrid+": "+r.Reason)
 			}
 		}
 		reason := "等待遥控结果超时"
@@ -169,64 +166,56 @@ func (s *ControlService) SendPWParamCmdSyn(req model.PWParamReqInfo) *model.Sync
 		return &model.SyncCmdResult{Success: false, Reason: "设备ID为空"}
 	}
 
-	results, success := s.waitForResultWithDetail(req.UUID, []string{mrid}, 30*time.Second)
-	if !success || len(results) == 0 {
-		reason := "等待参数命令结果超时"
-		if len(results) > 0 && results[0].Reason != "" {
-			reason = results[0].Reason
-		}
-		return &model.SyncCmdResult{Success: false, Reason: reason}
+	tmpResult := s.waitForPWParamResult(req.UUID, mrid, 30)
+	if tmpResult == nil {
+		return &model.SyncCmdResult{Success: false, Reason: "等待参数命令结果超时"}
+	}
+	if tmpResult.Result != conf.YKRspResultSuccess {
+		return &model.SyncCmdResult{Success: false, Reason: tmpResult.Reason}
 	}
 	return &model.SyncCmdResult{Success: true, Reason: ""}
 }
 
-// waitForResultWithDetail 轮询 Redis 等待配网命令执行结果，返回详细结果列表
-func (s *ControlService) waitForResultWithDetail(uuid string, mrids []string, timeout time.Duration) ([]model.PwCmdResult, bool) {
+// waitForPWParamResult 轮询 Redis 等待配网参数命令结果
+// 参照 Java: waitForPWResults，过滤"未找到"默认值，只返回最终状态（成功/失败）
+func (s *ControlService) waitForPWParamResult(uuid string, deviceId string, timeoutSec int) *model.TmpPWResult {
 	if s.redisClient == nil {
-		log.Printf("同步等待遥控结果失败: Redis客户端未初始化")
-		return nil, false
-	}
-	if len(mrids) == 0 {
-		return nil, true
+		log.Printf("同步等待配网参数结果失败: Redis客户端未初始化")
+		return nil
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
+	startTime := time.Now()
+	timeout := time.Duration(timeoutSec) * time.Second
 
-	ticker := time.NewTicker(500 * time.Millisecond)
-	defer ticker.Stop()
-
-	resultList := make([]model.PwCmdResult, 0, len(mrids))
-
-	for {
-		select {
-		case <-ctx.Done():
-			log.Printf("同步等待遥控结果超时, uuid=%s, mrids=%v", uuid, mrids)
-			return resultList, false
-		case <-ticker.C:
-			allDone := true
-			allSuccess := true
-			resultList = resultList[:0]
-
-			for _, mrid := range mrids {
-				key := conf.RedisKeyTmpPeiwangResult + ":" + uuid + ":" + mrid
-				var result model.PwCmdResult
-				err := s.redisClient.GetObject(key, &result)
-				if err != nil {
-					allDone = false
-					break
-				}
-				resultList = append(resultList, result)
-				if result.Result != 1 {
-					allSuccess = false
-				}
-			}
-
-			if allDone {
-				return resultList, allSuccess
-			}
+	for time.Since(startTime) < timeout {
+		key := fmt.Sprintf("%s:%s:%s", conf.RedisKeyTmpPWResult, uuid, deviceId)
+		var result model.TmpPWResult
+		err := s.redisClient.GetObject(key, &result)
+		if err != nil {
+			log.Printf("获取配网参数结果失败: %v", err)
+			time.Sleep(500 * time.Millisecond)
+			continue
 		}
+		// 过滤默认值：Redis中key不存在时GetObject返回零值结构体
+		if result.UUID == "" && result.DeviceId == "" {
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		// 检查是否为真实响应（而非"未找到"的默认填充）
+		if strings.Contains(result.Reason, "未找到") {
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		// 已收到实际结果，检查是否为最终状态
+		if result.Result == conf.YKRspResultSuccess || result.Result == conf.YKRspResultFailed {
+			return &result
+		}
+		// 中间状态，继续等待
+		time.Sleep(500 * time.Millisecond)
 	}
+
+	log.Printf("等待配网参数结果超时, uuid=%s, deviceId=%s", uuid, deviceId)
+	return nil
 }
 
 // resolvePwYkData 解析配网遥控 MRID，返回新的数据副本（不修改入参）
@@ -444,29 +433,19 @@ func (s *ControlService) SendSetCmdSyn(req model.SetpointReqInfo) *model.SyncCmd
 		mrids = append(mrids, data.MRID)
 	}
 
-	// 清除旧的设点结果，避免读到历史数据
-	if s.redisClient != nil {
-		for _, mrid := range mrids {
-			key := conf.RedisKeyYkAcqRspResult + ":" + mrid
-			if err := s.redisClient.Del(key); err != nil {
-				log.Printf("清除旧设点结果失败, key: %s, error: %v", key, err)
-			}
-		}
-	}
-
 	// 复用异步发送逻辑
 	if err := s.SendSetCmd(req); err != nil {
 		log.Printf("同步设点命令发送失败: %v", err)
 		return &model.SyncCmdResult{Success: false, Reason: err.Error()}
 	}
 
-	// 等待结果
-	results, success := s.waitForSetpointResult(mrids, 30*time.Second)
+	// 等待结果（与配网遥控共用同一套等待逻辑）
+	results, success := s.waitForControlResults(req.UUID, mrids, 30)
 	if !success {
 		var reasons []string
 		for _, r := range results {
 			if r.Result != conf.YKRspResultSuccess {
-				reasons = append(reasons, "设备"+r.MRID+": "+r.Reason)
+				reasons = append(reasons, "设备"+r.Mrid+": "+r.Reason)
 			}
 		}
 		reason := "等待设点结果超时"
@@ -478,51 +457,63 @@ func (s *ControlService) SendSetCmdSyn(req model.SetpointReqInfo) *model.SyncCmd
 	return &model.SyncCmdResult{Success: true, Reason: ""}
 }
 
-// waitForSetpointResult 轮询 Redis 等待设点命令执行结果
-func (s *ControlService) waitForSetpointResult(mrids []string, timeout time.Duration) ([]model.AcqCtrlRspResult, bool) {
+// waitForControlResults 轮询 Redis 等待控制命令（遥控/设点）执行结果
+// 读取 t_tmp_control_result:{uuid}:{mrid}，参照 Java waitForResults 逻辑
+func (s *ControlService) waitForControlResults(uuid string, mrids []string, timeoutSec int) ([]model.TmpControlResult, bool) {
 	if s.redisClient == nil {
-		log.Printf("同步等待设点结果失败: Redis客户端未初始化")
+		log.Printf("同步等待控制结果失败: Redis客户端未初始化")
 		return nil, false
 	}
 	if len(mrids) == 0 {
 		return nil, true
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
+	startTime := time.Now()
+	timeout := time.Duration(timeoutSec) * time.Second
 
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
+	for time.Since(startTime) < timeout {
+		allDone := true
+		allSuccess := true
+		resultList := make([]model.TmpControlResult, 0, len(mrids))
 
-	resultList := make([]model.AcqCtrlRspResult, 0, len(mrids))
-
-	for {
-		select {
-		case <-ctx.Done():
-			log.Printf("同步等待设点结果超时, mrids=%v", mrids)
-			return resultList, false
-		case <-ticker.C:
-			allDone := true
-			allSuccess := true
-			resultList = resultList[:0]
-
-			for _, mrid := range mrids {
-				result, err := s.redisClient.GetYKAcqRspResult(mrid)
-				if err != nil || result == nil {
-					allDone = false
-					break
-				}
-				resultList = append(resultList, *result)
-				if result.Result != conf.YKRspResultSuccess {
-					allSuccess = false
-				}
+		for _, mrid := range mrids {
+			key := fmt.Sprintf("%s:%s:%s", conf.RedisKeyTmpControlResult, uuid, mrid)
+			var result model.TmpControlResult
+			err := s.redisClient.GetObject(key, &result)
+			if err != nil {
+				allDone = false
+				break
 			}
-
-			if allDone {
-				return resultList, allSuccess
+			// 过滤默认值：Redis中key不存在时返回零值结构体
+			if result.UUID == "" && result.Mrid == "" {
+				allDone = false
+				break
+			}
+			// 检查是否为真实响应（而非"未找到"的默认填充）
+			if strings.Contains(result.Reason, "未找到") {
+				allDone = false
+				break
+			}
+			// 已收到实际结果，检查是否为最终状态
+			if result.Result != conf.YKRspResultSuccess && result.Result != conf.YKRspResultFailed {
+				allDone = false
+				break
+			}
+			resultList = append(resultList, result)
+			if result.Result != conf.YKRspResultSuccess {
+				allSuccess = false
 			}
 		}
+
+		if allDone {
+			return resultList, allSuccess
+		}
+
+		time.Sleep(100 * time.Millisecond)
 	}
+
+	log.Printf("同步等待控制结果超时, uuid=%s, mrids=%v", uuid, mrids)
+	return nil, false
 }
 
 // GetPWCmdResult 获取配网相关请求命令结果

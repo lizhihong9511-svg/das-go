@@ -259,8 +259,8 @@ func (c *Client) SetYKAcqRspResult(result *model.AcqCtrlRspResult) error {
 		return err
 	}
 
-	// 设置过期时间为30秒
-	return c.rdb.Set(ctx, key, jsonBytes, 30*time.Second).Err()
+	// 设置过期时间为两分钟（统一临时结果过期时间）
+	return c.rdb.Set(ctx, key, jsonBytes, conf.TmpResultExpireTime*time.Second).Err()
 }
 
 // GetYKAcqRspResult 获取遥控采集响应结果
@@ -533,8 +533,8 @@ func (c *Client) SetPWUpAcqRspResult(redisKey string, taskId string, result *mod
 		return err
 	}
 
-	// 设置过期时间为60秒
-	return c.rdb.Set(ctx, key, jsonBytes, 60*time.Second).Err()
+	// 设置过期时间为两分钟（统一临时结果过期时间）
+	return c.rdb.Set(ctx, key, jsonBytes, conf.TmpResultExpireTime*time.Second).Err()
 }
 
 // GetYcDt 获取遥测实时数据

@@ -15,6 +15,10 @@ type ExecuteTask struct {
 func NewExecuteTask() *ExecuteTask {
 	task := &ExecuteTask{}
 	task.BaseTask.RunStatus = model.YKTaskRunStatusNotstart
+	// 注入子类实现的扩展函数（Go 静态方法分派需要函数指针实现多态）
+	task.doBeforeFunc = task.DoBefore
+	task.doAfterFunc = task.DoAfter
+	task.checkYkResultFunc = task.CheckYkResult
 	return task
 }
 
