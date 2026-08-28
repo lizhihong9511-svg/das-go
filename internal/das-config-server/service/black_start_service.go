@@ -1220,6 +1220,7 @@ func (b blackStartService) execCutLoadArea(c *gin.Context, area *black_strat.Big
 	ykReq.Time = time.Now().UnixMilli()
 	ykReq.Data = ctrlDatas
 	syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
+	log.Infof("切除遥控结果：%v", syn)
 	ykRes := true
 	if syn == nil {
 		ykRes = false
