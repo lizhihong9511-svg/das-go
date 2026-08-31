@@ -218,8 +218,8 @@ func (s scadaYkService) GetOffOnAllowDesc(context *gin.Context, offAllow string,
 	off := s.getOneAllowDesc(context, true, offAllow)
 	on := s.getOneAllowDesc(context, false, onAllow)
 	return scada_api.YkOffOnAllowVo{
-		OffAllow: off,
-		OnAllow:  on,
+		OffAllowDesc: off,
+		OnAllowDesc:  on,
 	}, nil
 }
 
@@ -240,7 +240,7 @@ func (s scadaYkService) getOneAllowDesc(context *gin.Context, isOff bool, allow 
 		return allow
 	}
 
-	mridTypeMridArr := strings.Split(allowArr[0], ":")
+	mridTypeMridArr := strings.SplitN(allowArr[0], ":", 2)
 	var mridType int
 	var mrid string
 	var value int

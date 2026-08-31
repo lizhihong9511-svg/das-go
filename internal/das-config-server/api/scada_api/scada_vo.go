@@ -177,8 +177,8 @@ type DdPageVo struct {
 }
 
 type YkOffOnAllowVo struct {
-	OffAllow string `json:"offAllow" form:"offAllow"` // off（控0）允许操作条件
-	OnAllow  string `json:"onAllow" form:"onAllow"`   // on（控1）允许操作条件
+	OffAllowDesc string `json:"offAllowDesc" form:"offAllowDesc"` // off（控0）允许操作条件
+	OnAllowDesc  string `json:"onAllowDesc" form:"onAllowDesc"`   // on（控1）允许操作条件
 }
 
 type CalculationPageVO struct {
