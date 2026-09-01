@@ -1101,6 +1101,8 @@ type AutoBalanceService interface {
 	QueryHistory(ctx *gin.Context, dto *auto_balance.AutoBalanceHistoryQueryDTO) (*auto_balance.AutoBalanceHistoryPageVO, error)
 	// StartGridSOCMaintenance 启动指定微网的并网SOC维护服务
 	StartGridSOCMaintenance(ctx context.Context, microgridMrid string) error
+	// StopGridSOCMaintenance 停止指定微网的并网SOC维护服务
+	StopGridSOCMaintenance(microgridMrid string)
 	// GetMode 获取指定微网的当前运行模式
 	GetMode(microgridMrid string) string
 	// GetStorageStatus 获取指定微网下全部储能设备的实时状态

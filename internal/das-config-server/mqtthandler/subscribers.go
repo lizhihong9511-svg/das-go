@@ -177,12 +177,12 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 	switch stateMsg.Action {
 	case service.BlackStartOnGrid:
 		if stateMsg.Step == api.StepStart {
-			// 收到并网指令,停止当前调控任务
-			log.Infof("[自平衡-黑启动协同] 微网%s收到并网指令,停止当前调控任务",
+			// 收到并网指令,停止自平衡
+			log.Infof("[自平衡-黑启动协同] 微网%s收到并网指令,停止自平衡",
 				stateMsg.MicrogridMrid)
 			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
 		} else if stateMsg.Step == api.StepFinish {
-			// 并网成功,停止当前任务并启动并网SOC维护
+			// 并网成功,停止自平衡并启动并网SOC维护
 			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
 			log.Infof("[自平衡-黑启动协同] 微网%s并网成功,启动并网SOC维护",
 				stateMsg.MicrogridMrid)
@@ -194,7 +194,7 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 			// 并网失败(重试耗尽或切除失败),系统仍在离网运行,恢复自平衡调控
 			log.Infof("[自平衡-黑启动协同] 微网%s并网失败,恢复自平衡调控",
 				stateMsg.MicrogridMrid)
-			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
+			autoBalanceSvcIns.StopGridSOCMaintenance(stateMsg.MicrogridMrid)
 			ctx := context.Background()
 			if err := autoBalanceSvcIns.Start(ctx, stateMsg.MicrogridMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
@@ -212,7 +212,7 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 			// 黑启动离网成功,停止并网SOC维护并开启自平衡调控
 			log.Infof("[自平衡-黑启动协同] 微网%s黑启动离网成功,开启自平衡调控",
 				stateMsg.MicrogridMrid)
-			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
+			autoBalanceSvcIns.StopGridSOCMaintenance(stateMsg.MicrogridMrid)
 			if err := autoBalanceSvcIns.Start(ctx, stateMsg.MicrogridMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
 			}

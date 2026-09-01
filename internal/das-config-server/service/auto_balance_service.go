@@ -312,6 +312,36 @@ func (s *autoBalanceService) Stop(microgridMrid string) {
 	log.Infof("微网%s的任务已停止", microgridMrid)
 }
 
+// StopGridSOCMaintenance 停止指定微网的并网SOC维护服务
+// 仅当该微网当前运行模式为并网SOC维护时才会执行停止操作
+func (s *autoBalanceService) StopGridSOCMaintenance(microgridMrid string) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	cancel, exists := s.cancelFuncs[microgridMrid]
+	if !exists {
+		log.Warnf("微网%s的并网SOC维护未在运行", microgridMrid)
+		s.clearMode(microgridMrid)
+		return
+	}
+
+	if s.getMode(microgridMrid) != ModeGridSOCMaintenance {
+		log.Warnf("微网%s当前运行模式为%s，不是并网SOC维护，不进行停止操作",
+			microgridMrid, s.getMode(microgridMrid))
+		return
+	}
+
+	// 取消该微网的并网SOC维护周期
+	cancel()
+	delete(s.cancelFuncs, microgridMrid)
+	s.clearMode(microgridMrid)
+
+	// 重置状态为 Free
+	s.setState(microgridMrid, Free)
+
+	log.Infof("微网%s的并网SOC维护已停止", microgridMrid)
+}
+
 // GetState 获取指定微网的自平衡状态
 func (s *autoBalanceService) GetState(microgridMrid string) string {
 	s.stateMutex.RLock()
