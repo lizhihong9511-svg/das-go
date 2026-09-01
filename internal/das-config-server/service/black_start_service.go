@@ -368,8 +368,8 @@ func (b blackStartService) OfflineProcess(c *gin.Context, switchMrid string) {
 	b.publishUploadMsg(controller, constant.BlackStartSuccess)
 	// 最终持久化整条记录
 	b.saveHistory(c, history)
-	// 离网成功,黑启动完成，通知自平衡开启
-	b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, api.StepFinish, BlackStartOffGrid)
+	//离网成功,黑启动完成，通知自平衡开启
+	b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, BlackStartOffGrid, api.StepFinish)
 	log.Infof("离网流程判断结束")
 }
 func (b blackStartService) OnlineProcess(c *gin.Context, microgridMrid string) {
@@ -397,7 +397,7 @@ func (b blackStartService) OnlineProcess(c *gin.Context, microgridMrid string) {
 		return
 	}
 	//通知自平衡停止定时
-	b.PublishBlackStartState(powerAreaMrid, api.StepStart, BlackStartOnGrid)
+	b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepStart)
 	feederMrid := *equipmentEntity.FeederMrid
 	//初始化并网历史记录载体
 	history := &tblackstarthistory.TBlackStartHistory{
@@ -436,7 +436,7 @@ func (b blackStartService) OnlineProcess(c *gin.Context, microgridMrid string) {
 		//持久化历史记录
 		b.saveHistory(c, history)
 		//通知自平衡并网失败继续自平衡
-		b.PublishBlackStartState(powerAreaMrid, api.StepFailure, BlackStartOnGrid)
+		b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure)
 		return
 	}
 	history.SmallStepOne = b.marshalMust(cutMsg)
@@ -495,7 +495,7 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 			//如果延迟被取消，则记录历史
 			history.GwInfo = b.marshalIndentMust(cntyInfos)
 			b.saveHistory(c, history)
-			b.PublishBlackStartState(powerAreaMrid, api.StepFailure, BlackStartOnGrid)
+			b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure)
 			return
 		}
 		history.SmallStepThree = b.marshalMust(delayMsg)
@@ -529,7 +529,7 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 			b.publishUploadMsg(controller, constant.GridConnStartSuccessSt)
 			b.saveHistory(c, history)
 			//通知自平衡并网成功停止自平衡
-			b.PublishBlackStartState(powerAreaMrid, api.StepFinish, BlackStartOnGrid)
+			b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFinish)
 			return
 		}
 		judgeMsg.Success = false
@@ -561,7 +561,7 @@ func (b blackStartService) runVoltageAdjustLoop(c *gin.Context, equipmentEntity 
 			history.GwInfo = b.marshalIndentMust(cntyInfos)
 			b.saveHistory(c, history)
 			//通知自平衡并网失败继续自平衡
-			b.PublishBlackStartState(powerAreaMrid, api.StepFailure, BlackStartOnGrid)
+			b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure)
 			return
 		}
 

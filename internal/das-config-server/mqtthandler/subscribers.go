@@ -219,7 +219,7 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 		}
 
 	default:
-		log.Warnf("[自平衡-黑启动协同] 未知的黑启动动作: %s", stateMsg.Action)
+		log.Warnf("[自平衡-黑启动协同] 未知参数，动作: %s, 步骤: %s", stateMsg.Step, stateMsg.Action)
 	}
 }
 

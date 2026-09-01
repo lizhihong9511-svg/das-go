@@ -83,8 +83,11 @@ const (
 	// PVPowerYC 光伏功率遥测点号
 	PVPowerYC = "TotW"
 
-	// LoadPowerYC 可控负荷功率遥测点号
-	LoadPowerYC = "ChaW"
+	// TransformerPowerYC 配变功率遥测点号
+	TransformerPowerYC = "TotW"
+
+	// ChargeGunPowerYC 可控负荷功率遥测点号
+	ChargeGunPowerYC = "ChaW"
 
 	// StoragePowerCmd 储能充放电控制参数名
 	StoragePowerCmd = "PhW_Set"
@@ -516,7 +519,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 	var totalStoragePower float64
 	for _, st := range healthyStorages {
 		if st != nil {
-			totalStoragePower += s.getCurrentStoragePower(st)
+			totalStoragePower += s.getEquipmentPower(st, StoragePowerYC)
 		}
 	}
 	transformerPower := s.calculateTotalTransformerPower(microgridMrid)
@@ -1098,7 +1101,7 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 			allocatedPower = -ratedPower
 		}
 
-		currentPower := s.getCurrentStoragePower(storage)
+		currentPower := s.getEquipmentPower(storage, StoragePowerYC)
 
 		// 下发命令
 		err := s.sendStorageControlCommand(storage, allocatedPower, requiredState)
@@ -1183,43 +1186,6 @@ func (s *autoBalanceService) stopAllStorages(storages []*tbaseequipment.TBaseEqu
 			log.Errorf("储能自平衡服务停止储能设备%s失败: %v", storage.Mrid, err)
 		}
 	}
-}
-
-// getCurrentStoragePower 读取储能设备当前实际功率(TotW_SE)
-func (s *autoBalanceService) getCurrentStoragePower(storage *tbaseequipment.TBaseEquipment) float64 {
-	if storage == nil {
-		log.Warn("储能自平衡服务:储能设备指针为nil,无法获取功率")
-		return 0
-	}
-
-	ycKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, StoragePowerYC)
-
-	ycData, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, []string{ycKey})
-	if err != nil || ycData == nil {
-		log.Warnf("储能自平衡服务 读取储能设备%s的当前功率%s失败: %v", storage.Mrid, StoragePowerYC, err)
-		return 0
-	}
-
-	// 检查通信质量(quality=1表示数据有效)
-	if quality, ok := ycData["quality"]; ok {
-		if cast.ToInt(quality) != 1 {
-			log.Warnf("储能自平衡服务 储能设备%s的当前功率数据无效,quality=%s,使用0", storage.Mrid, quality)
-			return 0
-		}
-	} else {
-		log.Warnf("储能自平衡服务 储能设备%s的当前功率缺少quality字段,使用0", storage.Mrid)
-		return 0
-	}
-
-	// 读取功率值
-	if val, ok := ycData["value"]; ok {
-		power := cast.ToFloat64(val)
-		log.Debugf("储能自平衡服务 储能设备%s的当前功率=%.2f kW", storage.Mrid, power)
-		return power
-	}
-
-	log.Warnf("储能自平衡服务 储能设备%s的当前功率缺少value字段,使用0", storage.Mrid)
-	return 0
 }
 
 // getContext 获取可用的context,优先使用rootContext
@@ -1460,23 +1426,41 @@ func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
 }
 
 // getEquipmentPower 获取单个设备的实时功率
-func (s *autoBalanceService) getEquipmentPower(equipment *tbaseequipment.TBaseEquipment) float64 {
+func (s *autoBalanceService) getEquipmentPower(equipment *tbaseequipment.TBaseEquipment, ycField string) float64 {
 	if equipment == nil {
+		log.Warnf("获取设备功率失败: 设备指针为nil, 属性=%s", ycField)
 		return 0
 	}
-	key := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, equipment.Mrid, LoadPowerYC)
+	key := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, equipment.Mrid, ycField)
 	data, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, []string{key})
-	if err != nil || data == nil {
+	if err != nil {
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, Redis查询出错: %v", equipment.Mrid, ycField, err)
 		return 0
 	}
-	if d, ok := data[key]; ok && d != nil {
-		if quality, ok := d["quality"]; ok && cast.ToInt(quality) == 1 {
-			if val, ok := d["value"]; ok {
-				return cast.ToFloat64(val)
-			}
-		}
+	if data == nil {
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, Redis返回数据为nil", equipment.Mrid, ycField)
+		return 0
 	}
-	return 0
+	d, ok := data[key]
+	if !ok || d == nil {
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 未找到key=%s的遥测数据", equipment.Mrid, ycField, key)
+		return 0
+	}
+	quality, ok := d["quality"]
+	if !ok {
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 遥测数据缺少quality字段", equipment.Mrid, ycField)
+		return 0
+	}
+	if cast.ToInt(quality) != 1 {
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 数据质量无效, quality=%s", equipment.Mrid, ycField, quality)
+		return 0
+	}
+	val, ok := d["value"]
+	if !ok {
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 遥测数据缺少value字段", equipment.Mrid, ycField)
+		return 0
+	}
+	return cast.ToFloat64(val)
 }
 
 // calculateBalancePower 计算自平衡调控功率
@@ -1511,7 +1495,7 @@ func (s *autoBalanceService) calculateTotalPVPower(microgridMrid string) (float6
 		if pv == nil {
 			continue
 		}
-		power := s.getEquipmentPower(pv)
+		power := s.getEquipmentPower(pv, PVPowerYC)
 		total += power
 	}
 	return total, nil
@@ -1535,7 +1519,7 @@ func (s *autoBalanceService) calculateTotalTransformerPower(microgridMrid string
 		if t == nil {
 			continue
 		}
-		power := s.getEquipmentPower(t)
+		power := s.getEquipmentPower(t, TransformerPowerYC)
 		total += power
 	}
 	return total
@@ -1559,7 +1543,7 @@ func (s *autoBalanceService) calculateChargingPower(microgridMrid string) float6
 		if c == nil {
 			continue
 		}
-		power := s.getEquipmentPower(c)
+		power := s.getEquipmentPower(c, ChargeGunPowerYC)
 		total += power
 	}
 	return total
@@ -1570,7 +1554,7 @@ func (s *autoBalanceService) calculateChargingPower(microgridMrid string) float6
 func (s *autoBalanceService) calculateTotalStoragePower(storages []*tbaseequipment.TBaseEquipment) float64 {
 	totalPower := 0.0
 	for _, storage := range storages {
-		power := s.getCurrentStoragePower(storage)
+		power := s.getEquipmentPower(storage, StoragePowerYC)
 		totalPower += power
 	}
 	return totalPower
@@ -1739,7 +1723,7 @@ func (s *autoBalanceService) GetStorageStatus(microgridMrid string) (*auto_balan
 		}
 
 		soc := s.getStorageSOC(storage)
-		power := s.getCurrentStoragePower(storage)
+		power := s.getEquipmentPower(storage, StoragePowerYC)
 
 		var state string
 		switch {

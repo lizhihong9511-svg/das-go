@@ -18,16 +18,16 @@ func InstallAutoBalanceRouter(router *gin.Engine) {
 	autoBalanceCtrl := newAutoBalanceController(service.NewService().AutoBalanceService())
 
 	// 启动指定微网的自平衡服务
-	g.POST("/start", autoBalanceCtrl.Start)
+	g.GET("/start", autoBalanceCtrl.Start)
 
 	// 停止指定微网的自平衡服务
-	g.POST("/stop", autoBalanceCtrl.Stop)
+	g.GET("/stop", autoBalanceCtrl.Stop)
 
 	// 获取指定微网的自平衡状态
 	g.GET("/state", autoBalanceCtrl.GetState)
 
 	// 手动触发指定微网的调控周期(用于测试)
-	g.POST("/trigger", autoBalanceCtrl.TriggerCycle)
+	g.GET("/trigger", autoBalanceCtrl.TriggerCycle)
 
 	// 获取指定微网的自平衡实时总览数据
 	g.GET("/overview", autoBalanceCtrl.Overview)
