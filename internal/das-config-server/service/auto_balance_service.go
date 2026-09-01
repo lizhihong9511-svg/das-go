@@ -24,6 +24,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
+	"gorm.io/gorm"
 )
 
 // 储能自平衡状态枚举
@@ -145,8 +146,6 @@ type autoBalanceService struct {
 	// states 按微网管理自平衡状态
 	states     map[string]AutoBalanceState // key: microgridMrid
 	stateMutex sync.RWMutex
-	// rootContext 保存根上下文用于传递给需要context的方法
-	rootContext context.Context
 	// executing 记录正在执行调控的微网,防止并发执行
 	executing map[string]bool
 	execMutex sync.Mutex
@@ -170,10 +169,10 @@ type autoBalanceService struct {
 }
 
 // newAutoBalanceService 创建自平衡服务实例
-func newAutoBalanceService(srv srv_interface.Service) srv_interface.AutoBalanceService {
+func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalanceService, error) {
 	redisCli, err := datasource.GetRedisManager().GetClient("DB0")
 	if err != nil {
-		log.Errorf("自平衡服务获取Redis客户端失败: %v", err)
+		return nil, fmt.Errorf("自平衡服务获取Redis客户端失败: %w", err)
 	}
 	svc := &autoBalanceService{
 		srv:               srv,
@@ -194,7 +193,7 @@ func newAutoBalanceService(srv srv_interface.Service) srv_interface.AutoBalanceS
 	// 启动定时清理缓存的 goroutine，防止已下线设备的缓存永久残留
 	go svc.startCacheCleaner()
 
-	return svc
+	return svc, nil
 }
 
 // startCacheCleaner 定时清理过期缓存项（每天一次）
@@ -255,11 +254,6 @@ func (s *autoBalanceService) startMicrogridServiceLocked(
 	serviceName string,
 	onSwitch func(),
 ) error {
-	// 保存根上下文
-	if s.rootContext == nil {
-		s.rootContext = ctx
-	}
-
 	// 检查该微网是否已在运行
 	if cancel, exists := s.cancelFuncs[microgridMrid]; exists {
 		if s.getMode(microgridMrid) == mode {
@@ -280,6 +274,10 @@ func (s *autoBalanceService) startMicrogridServiceLocked(
 	s.cancelFuncs[microgridMrid] = cancel
 	s.setMode(microgridMrid, mode)
 
+	// 注意：旧 goroutine 被 cancel 后可能不会立即退出。
+	// 若旧 goroutine 已触发 ticker 但尚未执行完，executeBalanceCycleWithGuard
+	// 内部通过 s.getMode() 实时读取当前模式，因此会按新 mode 分派逻辑。
+	// executing 守卫保证同一微网不会并发执行，行为上正确，但属于隐式依赖。
 	go runFunc(microCtx, microgridMrid)
 
 	log.Infof("微网%s的%s已启动,调控周期: %v", microgridMrid, serviceName, AutoBalanceCycle)
@@ -293,10 +291,13 @@ func (s *autoBalanceService) Stop(microgridMrid string) {
 
 	cancel, exists := s.cancelFuncs[microgridMrid]
 	if !exists {
-		log.Warnf("微网%s的任务未在运行", microgridMrid)
+		log.Warnf("微网%s的自平衡服务未在运行", microgridMrid)
 		s.clearMode(microgridMrid) // 兜底：无论是否存在都清除模式，防止状态不一致
 		return
 	}
+
+	// 记录停止前的模式，用于日志
+	mode := s.getMode(microgridMrid)
 
 	// 取消该微网的调控周期
 	cancel()
@@ -309,7 +310,7 @@ func (s *autoBalanceService) Stop(microgridMrid string) {
 	// 同步取消光伏限功率，确保与后续 Start 的限功率操作不竞态
 	s.cancelAllPVLimPower(microgridMrid)
 
-	log.Infof("微网%s的任务已停止", microgridMrid)
+	log.Infof("微网%s的自平衡服务已停止,停止前模式=%s", microgridMrid, mode)
 }
 
 // StopGridSOCMaintenance 停止指定微网的并网SOC维护服务
@@ -394,7 +395,7 @@ func (s *autoBalanceService) runCycle(ctx context.Context, microgridMrid string)
 	for {
 		select {
 		case <-ctx.Done():
-			log.Infof("微网%s的自平衡定时任务已通过上下文停止", microgridMrid)
+			log.Infof("微网%s的自平衡服务已完全停止(goroutine退出)", microgridMrid)
 			return
 		case <-ticker.C:
 			// 使用守卫机制确保同一微网不会并发执行调控周期
@@ -415,12 +416,17 @@ func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) 
 	s.execMutex.Unlock()
 
 	defer func() {
+		if r := recover(); r != nil {
+			log.Errorf("微网%s调控周期发生panic: %v", microgridMrid, r)
+		}
 		s.execMutex.Lock()
 		delete(s.executing, microgridMrid)
 		s.execMutex.Unlock()
 	}()
 
-	// 根据当前运行模式执行对应的调控逻辑
+	// 根据当前运行模式执行对应的调控逻辑。
+	// 注意：模式切换时旧 goroutine 可能仍在执行，此处实时读取 mode 确保旧 goroutine
+	// 在退出前若抢到一次执行，也会按新 mode 分派，配合 executing 守卫避免并发。
 	mode := s.getMode(microgridMrid)
 	switch mode {
 	case ModeGridSOCMaintenance:
@@ -435,8 +441,18 @@ func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) 
 // 2. 计算 TotalPower = Pt + Ps（配变总交换功率 + 储能总出力）
 // 3. 死区控制：-3kW < TotalPower < +3kW 不调节
 // 4. SOC预检查 + 90%出力限制后下发储能控制命令
-func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
+func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReason string) {
 	log.Infof("微网%s的储能自平衡服务正在执行调控周期...", microgridMrid)
+
+	defer func() {
+		if r := recover(); r != nil {
+			log.Errorf("微网%s储能自平衡调控周期异常退出(panic): %v", microgridMrid, r)
+			return
+		}
+		if stopReason != "" {
+			log.Infof("微网%s储能自平衡调控周期结束,原因:%s", microgridMrid, stopReason)
+		}
+	}()
 
 	// 自检：并网遥信状态检查  防止状态不一致，如果现场从离网切到并网，但自平衡服务未收到停机指令
 	connected, reliable := s.checkGridConnection(microgridMrid)
@@ -449,14 +465,16 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 		if cnt >= GridYxLostStopThreshold {
 			s.Stop(microgridMrid)
 		}
+		stopReason = fmt.Sprintf("并网遥信不可用(连续%d次)", cnt)
 		return
 	}
 	s.gridYxMutex.Lock()
 	delete(s.gridYxLostCount, microgridMrid)
 	s.gridYxMutex.Unlock()
 	if connected {
-		log.Warnf("微网%s检测到已并网,自平衡服务停止", microgridMrid)
+		log.Warnf("微网%s检测到已并网,自平衡服务已停止", microgridMrid)
 		s.Stop(microgridMrid)
+		stopReason = "检测到已并网"
 		return
 	}
 
@@ -475,6 +493,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 		history.TargetState = string(Fault)
 		history.Remark = fmt.Sprintf("获取储能设备失败: %v", err)
 		s.saveHistory(history)
+		stopReason = fmt.Sprintf("获取储能设备失败:%v", err)
 		return
 	}
 	// 计算储能总额定容量
@@ -493,6 +512,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 		history.TargetState = string(Free)
 		history.Remark = "未找到储能设备"
 		s.saveHistory(history)
+		stopReason = "未找到储能设备"
 		return
 	}
 
@@ -504,6 +524,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 		history.TargetState = string(Fault)
 		history.Remark = "未找到健康的储能设备"
 		s.saveHistory(history)
+		stopReason = "未找到健康的储能设备"
 		return
 	}
 	history.HealthyStorageCount = len(healthyStorages)
@@ -522,7 +543,8 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 			log.Warnf("微网%s储能%s SOC数据无效,本轮挂网", microgridMrid, storage.Mrid)
 			err := s.sendStorageControlCommand(storage, 0, Free)
 			if err != nil {
-				return
+				log.Errorf("微网%s储能%s SOC无效挂网失败: %v,继续处理其余设备", microgridMrid, storage.Mrid, err)
+				continue
 			}
 			continue
 		}
@@ -535,6 +557,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 		history.TargetState = string(Free)
 		history.Remark = "无健康储能"
 		s.saveHistory(history)
+		stopReason = "无健康储能可参与调控"
 		return
 	}
 
@@ -563,6 +586,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 		history.TargetState = string(Free)
 		history.Remark = fmt.Sprintf("死区不调节: TotalPower=%.2f", totalPower)
 		s.saveHistory(history)
+		stopReason = fmt.Sprintf("死区不调节:TotalPower=%.2f", totalPower)
 		return
 	}
 
@@ -607,7 +631,8 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) {
 		history.CommandResult = string(resultJSON)
 	}
 	s.saveHistory(history)
-	log.Infof("微网%s的储能自平衡服务调控周期执行完成,当前状态=%s", microgridMrid, targetState)
+	stopReason = fmt.Sprintf("执行完成,当前状态=%s", targetState)
+	return
 }
 
 // checkGridConnection 检查微网并网状态
@@ -1213,16 +1238,13 @@ func (s *autoBalanceService) stopAllStorages(storages []*tbaseequipment.TBaseEqu
 	for _, storage := range storages {
 		err := s.sendStorageControlCommand(storage, 0, Free)
 		if err != nil {
-			log.Errorf("储能自平衡服务停止储能设备%s失败: %v", storage.Mrid, err)
+			log.Errorf("停止储能设备%s失败: %v", storage.Mrid, err)
 		}
 	}
 }
 
-// getContext 获取可用的context,优先使用rootContext
+// getContext 获取可用的context
 func (s *autoBalanceService) getContext() context.Context {
-	if s.rootContext != nil {
-		return s.rootContext
-	}
 	return context.Background()
 }
 
@@ -1301,7 +1323,7 @@ func (s *autoBalanceService) runGridSOCMaintenance(ctx context.Context, microgri
 	for {
 		select {
 		case <-ctx.Done():
-			log.Infof("微网%s的并网SOC维护定时任务已通过上下文停止", microgridMrid)
+			log.Infof("微网%s的并网SOC维护服务已完全停止(goroutine退出)", microgridMrid)
 			return
 		case <-ticker.C:
 			s.executeBalanceCycleWithGuard(microgridMrid)
@@ -1663,44 +1685,57 @@ func (s *autoBalanceService) GetOverview(microgridMrid string) (*auto_balance.Ov
 
 // QueryHistory 分页查询自平衡调控记录
 func (s *autoBalanceService) QueryHistory(ctx *gin.Context, dto *auto_balance.AutoBalanceHistoryQueryDTO) (*auto_balance.AutoBalanceHistoryPageVO, error) {
-	// 1. 构建查询
-	query := s.srv.Store().GetGORMDB().Model(&tautobalancehistory.TAutoBalanceHistory{})
-
-	// 2. 添加查询条件
-	if dto.MicrogridMrid != "" {
-		query = query.Where("microgrid_mrid = ?", dto.MicrogridMrid)
+	if dto == nil {
+		return nil, fmt.Errorf("查询参数不能为空")
 	}
 
-	if dto.StartTime != "" {
-		query = query.Where("cycle_time >= ?", dto.StartTime)
+	// 入参防御：避免除零和负偏移
+	page := dto.Page
+	size := dto.Size
+	if page <= 0 {
+		page = 1
+	}
+	if size <= 0 {
+		size = 10
 	}
 
-	if dto.EndTime != "" {
-		query = query.Where("cycle_time <= ?", dto.EndTime)
+	// 1. 构建基础查询
+	buildQuery := func(db *gorm.DB) *gorm.DB {
+		if dto.MicrogridMrid != "" {
+			db = db.Where("microgrid_mrid = ?", dto.MicrogridMrid)
+		}
+		if dto.StartTime != "" {
+			db = db.Where("cycle_time >= ?", dto.StartTime)
+		}
+		if dto.EndTime != "" {
+			db = db.Where("cycle_time <= ?", dto.EndTime)
+		}
+		if dto.TargetState != "" {
+			db = db.Where("target_state = ?", dto.TargetState)
+		}
+		return db
 	}
 
-	if dto.TargetState != "" {
-		query = query.Where("target_state = ?", dto.TargetState)
-	}
+	db := s.srv.Store().GetGORMDB().Model(&tautobalancehistory.TAutoBalanceHistory{})
 
-	// 3. 查询总数
+	// 2. 查询总数（使用 Session 隔离，避免 Count 污染 query 状态）
 	var total int64
-	if err := query.Count(&total).Error; err != nil {
+	if err := buildQuery(db).Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, fmt.Errorf("查询总数失败: %w", err)
 	}
 
-	// 4. 分页查询
-	offset := (dto.Page - 1) * dto.Size
+	// 3. 分页查询（重新构建查询链，不依赖 Count 后的状态）
+	offset := (page - 1) * size
 	var records []tautobalancehistory.TAutoBalanceHistory
-	if err := query.
+	if err := buildQuery(db).
 		Order("cycle_time DESC").
-		Limit(int(dto.Size)).
+		Limit(int(size)).
 		Offset(int(offset)).
 		Find(&records).Error; err != nil {
 		return nil, fmt.Errorf("查询数据失败: %w", err)
 	}
 
-	// 5. 转换为 VO
+	// 4. 转换为 VO
 	vos := make([]auto_balance.AutoBalanceHistoryVO, 0, len(records))
 	for _, record := range records {
 		vo := auto_balance.AutoBalanceHistoryVO{
@@ -1724,13 +1759,13 @@ func (s *autoBalanceService) QueryHistory(ctx *gin.Context, dto *auto_balance.Au
 		vos = append(vos, vo)
 	}
 
-	// 6. 计算总页数
-	pages := (total + dto.Size - 1) / dto.Size
+	// 5. 计算总页数
+	pages := (total + size - 1) / size
 
-	// 7. 返回分页结果
+	// 6. 返回分页结果
 	return &auto_balance.AutoBalanceHistoryPageVO{
-		Page:    dto.Page,
-		Size:    dto.Size,
+		Page:    page,
+		Size:    size,
 		Total:   total,
 		Pages:   pages,
 		Records: vos,

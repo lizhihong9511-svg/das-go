@@ -9,13 +9,18 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 )
 
 // InstallAutoBalanceRouter 注册自平衡服务路由
 func InstallAutoBalanceRouter(router *gin.Engine) {
 	g := router.Group("/auto/balance")
-	autoBalanceCtrl := newAutoBalanceController(service.NewService().AutoBalanceService())
+	svc, err := service.NewService().AutoBalanceService()
+	if err != nil {
+		log.Panicf("自平衡服务初始化失败: %v", err)
+	}
+	autoBalanceCtrl := newAutoBalanceController(svc)
 
 	// 启动指定微网的自平衡服务
 	g.GET("/start", autoBalanceCtrl.Start)

@@ -80,11 +80,15 @@ var (
 	autoBalanceIns  srv_interface.AutoBalanceService
 )
 
-func (service *service) AutoBalanceService() srv_interface.AutoBalanceService {
+func (service *service) AutoBalanceService() (srv_interface.AutoBalanceService, error) {
+	var initErr error
 	autoBalanceOnce.Do(func() {
-		autoBalanceIns = newAutoBalanceService(service)
+		autoBalanceIns, initErr = newAutoBalanceService(service)
 	})
-	return autoBalanceIns
+	if initErr != nil {
+		return nil, initErr
+	}
+	return autoBalanceIns, nil
 }
 func (service *service) IotLedgerService() srv_interface.IotLedgerService {
 	return newIotLedgerService(service)

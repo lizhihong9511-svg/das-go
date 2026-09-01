@@ -100,7 +100,7 @@ type Service interface {
 	SubregionService() SubregionService
 	FeederService() FeederService
 	BlackStartService() BlackStartService
-	AutoBalanceService() AutoBalanceService
+	AutoBalanceService() (AutoBalanceService, error)
 	IotLedgerService() IotLedgerService
 	MicrogridConfigService() MicrogridConfigService
 	GraphConfigService() GraphConfigService

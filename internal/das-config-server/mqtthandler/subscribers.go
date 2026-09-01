@@ -38,19 +38,26 @@ var (
 )
 
 // initServices 包级初始化：只执行一次 service.NewService()，避免每次消息都新建临时结构
-func initServices() {
+func initServices() error {
+	var initErr error
 	srvOnce.Do(func() {
 		srv := service.NewService()
-		autoBalanceSvcIns = srv.AutoBalanceService()
+		autoBalanceSvcIns, initErr = srv.AutoBalanceService()
+		if initErr != nil {
+			return
+		}
 		ringAlarmSvcIns = srv.RingAlarmService()
 		blackStartSvcIns = srv.BlackStartService()
 	})
+	return initErr
 }
 
 // RegistrySubscribers 添加要订阅的主题
 func RegistrySubscribers(ctx context.Context, mtClient mqtt.Client) error {
 	// 获取服务实例（包级缓存，只初始化一次）
-	initServices()
+	if err := initServices(); err != nil {
+		return err
+	}
 
 	// 定义要订阅的主题和QoS级别
 	topics := map[string]byte{
@@ -161,7 +168,10 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 	}
 
 	// 获取自平衡服务实例（包级缓存）
-	initServices()
+	if err := initServices(); err != nil {
+		log.Errorf("[自平衡-黑启动协同] 自平衡服务初始化失败: %v", err)
+		return
+	}
 	if autoBalanceSvcIns == nil {
 		log.Errorf("[自平衡-黑启动协同] 自平衡服务未初始化")
 		return
