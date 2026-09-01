@@ -83,8 +83,8 @@ const (
 	// PVPowerYC 光伏功率遥测点号
 	PVPowerYC = "TotW"
 
-	// LoadPowerYC 负荷功率遥测点号
-	LoadPowerYC = "TotW"
+	// LoadPowerYC 可控负荷功率遥测点号
+	LoadPowerYC = "ChaW"
 
 	// StoragePowerCmd 储能充放电控制参数名
 	StoragePowerCmd = "PhW_Set"
