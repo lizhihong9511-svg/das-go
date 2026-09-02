@@ -814,6 +814,8 @@ func (b blackStartService) CntyControl(c *gin.Context, equipmentEntity *tbaseequ
 		cntyRes := black_strat.CntyReq{
 			Code:          constant.UBLACKSTART_ONGRID_ADJUST,
 			MicrogridMrid: powerAreaMrid,
+			StorageName:   storageEquipment.Name,
+			StorageMrid:   storageEquipment.Mrid,
 			Step:          constant.BlackStartTiaoYaDetail,
 			ResultI:       i,
 			ResultRate:    rate,
