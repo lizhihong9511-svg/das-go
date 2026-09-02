@@ -71,6 +71,8 @@ type CngwReq struct {
 type CntyReq struct {
 	Code          string  `json:"code" form:"code"`
 	MicrogridMrid string  `json:"microgridMrid" form:"microgridMrid"`
+	StorageName   string  `json:"storageName" form:"storageName"`
+	StorageMrid   string  `json:"storageMrid" form:"storageMrid"`
 	Step          string  `json:"step" form:"step"`
 	ResultI       int     `json:"resultI" form:"resultI"`
 	ResultUg      float64 `json:"resultUg" form:"resultUg"`
