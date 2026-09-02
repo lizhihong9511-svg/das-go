@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cast"
+	"github.com/spf13/viper"
 	"gorm.io/gorm"
 )
 
@@ -102,7 +104,7 @@ const (
 	// GridSwitchPosTag 并网开关位置遥信点号
 	GridSwitchPosTag = "SwitchPos"
 
-	// PVLimSwitchCtl 光伏限功率开关参数名
+	// PVLimSwitchCtl 光伏限功率开关参数名/遥控点号
 	PVLimSwitchCtl = "SE_LimCtl"
 
 	// PVLimPowerValue 光伏限制功率百分比参数名
@@ -172,6 +174,8 @@ type autoBalanceService struct {
 	pvEquipmentCache     map[string][]*tbaseequipment.TBaseEquipment
 	pvEquipmentCacheTime map[string]time.Time
 	pvEquipmentMutex     sync.RWMutex
+	// pvLimSwitchIsYK 光伏限功率开关是否为遥控点（从配置文件读取，缓存避免重复读viper）
+	pvLimSwitchIsYK bool
 }
 
 // newAutoBalanceService 创建自平衡服务实例
@@ -180,9 +184,13 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 	if err != nil {
 		return nil, fmt.Errorf("自平衡服务获取Redis客户端失败: %w", err)
 	}
+	ctrlSvc := controlService.GetControlService()
+	if ctrlSvc == nil {
+		return nil, fmt.Errorf("自平衡服务获取ControlService失败: 请先调用InitControlService完成初始化")
+	}
 	svc := &autoBalanceService{
 		srv:                  srv,
-		controllerService:    controlService.GetControlService(),
+		controllerService:    ctrlSvc,
 		redisCli:             redisCli,
 		cancelFuncs:          make(map[string]context.CancelFunc),
 		states:               make(map[string]AutoBalanceState),
@@ -196,6 +204,7 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		pvLimitedDevices:     make(map[string]map[string]bool),
 		pvEquipmentCache:     make(map[string][]*tbaseequipment.TBaseEquipment),
 		pvEquipmentCacheTime: make(map[string]time.Time),
+		pvLimSwitchIsYK:      viper.GetBool("auto-balance.pv-lim-switch-is-yk"),
 	}
 
 	// 启动定时清理缓存的 goroutine，防止已下线设备的缓存永久残留
@@ -474,7 +483,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 
 	defer func() {
 		if r := recover(); r != nil {
-			log.Errorf("微网%s储能自平衡调控周期异常退出(panic): %v", microgridMrid, r)
+			log.Errorf("微网%s储能自平衡调控周期异常退出(panic): %v\n堆栈:\n%s", microgridMrid, r, string(debug.Stack()))
 			return
 		}
 		if stopReason != "" {
@@ -1187,7 +1196,7 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 	return commandResults
 }
 
-// sendStorageControlCommand 发送储能控制命令
+// sendStorageControlCommand 发送储能控制命令（设点接口）
 func (s *autoBalanceService) sendStorageControlCommand(
 	storage *tbaseequipment.TBaseEquipment,
 	power float64,
@@ -1197,45 +1206,41 @@ func (s *autoBalanceService) sendStorageControlCommand(
 		return fmt.Errorf("储能设备指针为nil")
 	}
 
-	// 构建控制命令
-	reqInfo := model.ReqInfo{
-		Operator: AutoBalanceOperator,
-		UUID:     utils.GenerateSnowflakeIDStr(),
-		Time:     time.Now().UnixMilli(),
-	}
-
-	reqData := model.PWParamReqData{
-		Type: 1, // 1=设置
-	}
-	reqData.DeviceId = storage.Mrid
-
-	paras := make(map[string]any)
-
+	var value float64
 	switch state {
 	case Discharging:
 		// 放电控制
-		paras[StoragePowerCmd] = fmt.Sprintf("%.2f", power)
+		value = power
 	case Charging:
 		// 充电控制
-		paras[StoragePowerCmd] = fmt.Sprintf("%.2f", power)
+		value = power
 	case Free:
 		// 空闲：停止充放电
-		paras[StoragePowerCmd] = "0"
+		value = 0
 	default:
 		return fmt.Errorf("未知状态: %s", state)
 	}
 
-	reqData.Paras = paras
-
-	req := model.PWParamReqInfo{
-		ReqInfo: reqInfo,
-		Data:    reqData,
+	req := model.SetpointReqInfo{
+		ReqInfo: model.ReqInfo{
+			Operator: AutoBalanceOperator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		},
+		Data: []model.SetpointReqData{
+			{
+				BaseData: model.BaseData{
+					MRID: storage.Mrid + ":" + StoragePowerCmd,
+					Type: 0,
+				},
+				DecValue: value,
+			},
+		},
 	}
 
-	// 通过控制器服务发送命令
-	_, err := s.controllerService.SendPWParamCmd(req)
-	if err != nil {
-		return fmt.Errorf("发送控制（参数设置）命令失败: %w", err)
+	result := s.controllerService.SendSetCmdSyn(req)
+	if !result.Success {
+		return fmt.Errorf("发送储能控制（设点）命令失败: %s", result.Reason)
 	}
 
 	return nil
@@ -1881,10 +1886,19 @@ func (s *autoBalanceService) sendPVLimPowerCommand(pv *tbaseequipment.TBaseEquip
 	}
 
 	// 步骤1：下发限功率开关启用
-	if err := s.sendPVParamCommand(pv, PVLimSwitchCtl, PVLimEnabledValue); err != nil {
-		return fmt.Errorf("光伏%s限功率开关启用失败: %w", pv.Mrid, err)
+	if s.pvLimSwitchIsYK {
+		// 遥控点：直接控制合闸（value=1）
+		if err := s.sendPVYkCommand(pv, 1); err != nil {
+			return fmt.Errorf("光伏%s限功率开关遥控合闸失败: %w", pv.Mrid, err)
+		}
+		log.Infof("光伏%s限功率开关遥控合闸成功", pv.Mrid)
+	} else {
+		// 设点点：通过设点接口启用
+		if err := s.sendPVParamCommand(pv, PVLimSwitchCtl, PVLimEnabledValue); err != nil {
+			return fmt.Errorf("光伏%s限功率开关启用失败: %w", pv.Mrid, err)
+		}
+		log.Infof("光伏%s限功率开关启用成功: SE_LimCtl=1", pv.Mrid)
 	}
-	log.Infof("光伏%s限功率开关启用成功: SE_LimCtl=1", pv.Mrid)
 
 	// 等待1秒，确保开关生效后再下发功率值
 	time.Sleep(1 * time.Second)
@@ -1898,17 +1912,26 @@ func (s *autoBalanceService) sendPVLimPowerCommand(pv *tbaseequipment.TBaseEquip
 }
 
 // cancelPVLimPower 取消单台光伏的限功率（同步等待结果）
-// 分两步：先下发开关启用，成功后等待1s，再下发功率恢复值100
+// 分两步：先下发开关控制，成功后等待1s，再下发功率恢复值100
 func (s *autoBalanceService) cancelPVLimPower(pv *tbaseequipment.TBaseEquipment) error {
 	if pv == nil {
 		return fmt.Errorf("光伏设备指针为nil")
 	}
 
-	// 步骤1：下发限功率开关启用
-	if err := s.sendPVParamCommand(pv, PVLimSwitchCtl, PVLimEnabledValue); err != nil {
-		return fmt.Errorf("光伏%s限功率开关启用失败: %w", pv.Mrid, err)
+	// 步骤1：下发限功率开关控制
+	if s.pvLimSwitchIsYK {
+		// 遥控点：直接控制分闸（value=0）
+		if err := s.sendPVYkCommand(pv, 0); err != nil {
+			return fmt.Errorf("光伏%s限功率开关遥控分闸失败: %w", pv.Mrid, err)
+		}
+		log.Infof("光伏%s限功率开关遥控分闸成功", pv.Mrid)
+	} else {
+		// 设点点：通过设点接口保持开关启用（后续通过功率值100%恢复）
+		if err := s.sendPVParamCommand(pv, PVLimSwitchCtl, PVLimEnabledValue); err != nil {
+			return fmt.Errorf("光伏%s限功率开关启用失败: %w", pv.Mrid, err)
+		}
+		log.Infof("光伏%s限功率开关启用成功: SE_LimCtl=1", pv.Mrid)
 	}
-	log.Infof("光伏%s限功率开关启用成功: SE_LimCtl=1", pv.Mrid)
 
 	// 等待1秒，确保开关生效后再下发功率值
 	time.Sleep(1 * time.Second)
@@ -1921,28 +1944,55 @@ func (s *autoBalanceService) cancelPVLimPower(pv *tbaseequipment.TBaseEquipment)
 	return nil
 }
 
-// sendPVParamCommand 下发单参数光伏调控命令（内部辅助）
-func (s *autoBalanceService) sendPVParamCommand(pv *tbaseequipment.TBaseEquipment, paramName string, paramValue any) error {
-	reqInfo := model.ReqInfo{
-		Operator: AutoBalanceOperator,
-		UUID:     utils.GenerateSnowflakeIDStr(),
-		Time:     time.Now().UnixMilli(),
+// sendPVYkCommand 通过设点接口下发光伏限功率开关命令（内部辅助）
+// value: 1=启用限功率, 0=禁用限功率
+func (s *autoBalanceService) sendPVYkCommand(pv *tbaseequipment.TBaseEquipment, value int) error {
+	if pv == nil {
+		return fmt.Errorf("光伏设备指针为nil")
 	}
-
-	reqData := model.PWParamReqData{Type: 1}
-	reqData.DeviceId = pv.Mrid
-	reqData.Paras = map[string]any{
-		paramName: paramValue,
+	req := model.CtrlReqInfo{
+		ReqInfo: model.ReqInfo{
+			Operator: AutoBalanceOperator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		},
+		Data: []model.CtrlReqData{
+			{
+				MRID:  pv.Mrid + ":" + PVLimSwitchCtl,
+				Value: float64(value),
+				Type:  3, // Directctrl: 直接控制
+			},
+		},
 	}
-
-	req := model.PWParamReqInfo{
-		ReqInfo: reqInfo,
-		Data:    reqData,
-	}
-
-	result := s.controllerService.SendPWParamCmdSyn(req)
+	result := s.controllerService.SendYkCmdSyn(req)
 	if !result.Success {
-		return fmt.Errorf("命令下发失败: %s", result.Reason)
+		return fmt.Errorf("遥控命令下发失败: %s", result.Reason)
+	}
+	return nil
+}
+
+// sendPVParamCommand 下发单参数光伏设点命令（内部辅助）
+func (s *autoBalanceService) sendPVParamCommand(pv *tbaseequipment.TBaseEquipment, paramName string, paramValue any) error {
+	req := model.SetpointReqInfo{
+		ReqInfo: model.ReqInfo{
+			Operator: AutoBalanceOperator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		},
+		Data: []model.SetpointReqData{
+			{
+				BaseData: model.BaseData{
+					MRID: pv.Mrid + ":" + paramName,
+					Type: 0,
+				},
+				DecValue: cast.ToFloat64(paramValue),
+			},
+		},
+	}
+
+	result := s.controllerService.SendSetCmdSyn(req)
+	if !result.Success {
+		return fmt.Errorf("设点命令下发失败: %s", result.Reason)
 	}
 	return nil
 }

@@ -85,6 +85,10 @@ func (service *service) AutoBalanceService() (srv_interface.AutoBalanceService, 
 	autoBalanceOnce.Do(func() {
 		autoBalanceIns, initErr = newAutoBalanceService(service)
 	})
+	// 如果 Once 已执行但实例仍为 nil（之前初始化失败），尝试重新创建
+	if autoBalanceIns == nil {
+		autoBalanceIns, initErr = newAutoBalanceService(service)
+	}
 	if initErr != nil {
 		return nil, initErr
 	}

@@ -13,6 +13,7 @@ const (
 	operatorFault         = "@@FAULT@@"
 	operatorTerminal      = "@@TERMINAL@@"
 	operatorTopo          = "@@TOPO@@"
+	operatorAutoBalance   = "@@AUTO_BALANCE@@"
 )
 
 // YKCommonUtil 遥控公共工具类
@@ -174,7 +175,8 @@ func (u *YKCommonUtil) GetYkLockKey(mrid string) string {
 func (u *YKCommonUtil) SkipUserCheck(operator string) bool {
 	if operator == operatorScheduledTask || operator == operatorJoinCtrl ||
 		operator == operatorDispatch || operator == operatorFault ||
-		operator == operatorTerminal || operator == operatorTopo {
+		operator == operatorTerminal || operator == operatorTopo ||
+		operator == operatorAutoBalance {
 		return true
 	}
 	return false
@@ -213,6 +215,8 @@ func (u *YKCommonUtil) GetOperator(operator string) string {
 		return "终端管理服务"
 	case operatorTopo:
 		return "拓扑服务"
+	case operatorAutoBalance:
+		return "自平衡服务"
 	default:
 		return operator
 	}

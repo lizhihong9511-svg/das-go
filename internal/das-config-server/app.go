@@ -113,11 +113,8 @@ func run(opts *options.Options) app.RunFunc {
 		if err != nil {
 			return err
 		}
-		// MQTT
+		// MQTT（内部会初始化 ControlService，供 RegistrySubscribers 中的服务使用）
 		err = initMqtt(opts.MQTTOptions)
-
-		// 初始化 ControlService 单例（供各控制器直接使用，无需传参）
-		initControlService()
 
 		cfg, err := config.CreateConfigFromOptions(opts)
 		if err != nil {
@@ -182,6 +179,9 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 	if ins == nil {
 		return fmt.Errorf("MQTT客户端实例为空")
 	}
+
+	// 初始化 ControlService 单例（必须在 RegistrySubscribers 之前，因为 subscribe 中会创建 AutoBalanceService 等依赖 ControlService 的服务）
+	initControlService()
 
 	// 订阅主题
 	err = mqtthandler.RegistrySubscribers(context.Background(), ins)

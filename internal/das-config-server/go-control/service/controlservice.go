@@ -102,6 +102,41 @@ func (s *ControlService) SendYkCmd(req model.CtrlReqInfo) error {
 	return nil
 }
 
+// SendYkCmdSyn 发送遥控请求（同步执行）
+// 发送请求后轮询 Redis 等待 MQTT 返回结果，超时 30 秒
+// 不依赖 gin.Context，适用于后台服务直接调用
+func (s *ControlService) SendYkCmdSyn(req model.CtrlReqInfo) *model.SyncCmdResult {
+	if len(req.Data) == 0 {
+		return &model.SyncCmdResult{Success: false, Reason: "遥控数据不能为空"}
+	}
+	var mrids []string
+	for _, data := range req.Data {
+		if data.MRID == "" {
+			return &model.SyncCmdResult{Success: false, Reason: "遥控MRID不能为空"}
+		}
+		mrids = append(mrids, data.MRID)
+	}
+	if err := s.SendYkCmd(req); err != nil {
+		log.Printf("同步遥控发送失败: %v", err)
+		return &model.SyncCmdResult{Success: false, Reason: err.Error()}
+	}
+	results, success := s.waitForControlResults(req.UUID, mrids, 30)
+	if !success {
+		var reasons []string
+		for _, r := range results {
+			if r.Result != conf.YKRspResultSuccess {
+				reasons = append(reasons, "设备"+r.Mrid+": "+r.Reason)
+			}
+		}
+		reason := "等待遥控结果超时"
+		if len(reasons) > 0 {
+			reason = strings.Join(reasons, "; ")
+		}
+		return &model.SyncCmdResult{Success: false, Reason: reason}
+	}
+	return &model.SyncCmdResult{Success: true, Reason: ""}
+}
+
 // SendPwYkCmdSyn 发送配网遥控请求（根据设备类型解析MRID）同步方法
 // 发送请求后轮询 Redis 等待 MQTT 返回结果，超时 30 秒
 func (s *ControlService) SendPwYkCmdSyn(c *gin.Context, req model.CtrlReqInfo) *model.SyncCmdResult {

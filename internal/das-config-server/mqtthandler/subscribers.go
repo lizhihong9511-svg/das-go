@@ -8,6 +8,7 @@ package mqtthandler
 import (
 	"context"
 	"encoding/json"
+	"runtime/debug"
 	"sync"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
@@ -49,6 +50,16 @@ func initServices() error {
 		ringAlarmSvcIns = srv.RingAlarmService()
 		blackStartSvcIns = srv.BlackStartService()
 	})
+	// 双重检查：如果 Once 已执行但自平衡服务仍为 nil（之前初始化失败），尝试重新初始化
+	if autoBalanceSvcIns == nil {
+		srv := service.NewService()
+		autoBalanceSvcIns, initErr = srv.AutoBalanceService()
+		if initErr != nil {
+			return initErr
+		}
+		ringAlarmSvcIns = srv.RingAlarmService()
+		blackStartSvcIns = srv.BlackStartService()
+	}
 	return initErr
 }
 
@@ -148,7 +159,7 @@ func subscribeAutoBalanceBlackStart(mtClient mqtt.Client) error {
 func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Errorf("处理自平衡-黑启动MQTT消息发生异常: topic=%s, panic=%v", topic, r)
+			log.Errorf("处理自平衡-黑启动MQTT消息发生异常: topic=%s, panic=%v\n堆栈:\n%s", topic, r, string(debug.Stack()))
 		}
 	}()
 
