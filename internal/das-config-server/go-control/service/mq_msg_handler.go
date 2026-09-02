@@ -153,6 +153,7 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 		curProcessId = ykCommonUtil.GetProcessId()
 	}
 
+	var tasksToAdd []YKTask // 收集需要加入监控列表的任务，循环结束后批量添加（减少锁竞争）
 	for _, task := range taskList {
 		// 如果遥控类型为遥控执行,则需要判断之前是否操作过遥控预置
 		taskInfo := task.GetTaskInfo()
@@ -223,8 +224,8 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 				continue // 此任务失败,继续其它任务
 			}
 
-			// 加入定时监测任务,监测任务执行状态,是否超时等
-			h.TaskManager.AddYKTask(task)
+			// 收集到批量添加列表（循环结束后一次性加入监控列表，减少锁竞争）
+			tasksToAdd = append(tasksToAdd, task)
 		}
 
 		log.Printf("准备执行任务! 任务信息=%+v", taskInfo)
@@ -246,6 +247,10 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 		}
 	}
 
+	// 批量加入定时监测任务（减少 YKTaskListManager 锁竞争）
+	if len(tasksToAdd) > 0 {
+		h.TaskManager.AddYKTasks(tasksToAdd)
+	}
 }
 
 // isRequestExpired 判断请求是否过期

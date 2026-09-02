@@ -14,7 +14,7 @@ import (
 type YKTaskListManager struct {
 	redisUtil *redis.Client
 	ykTasks   []YKTask
-	mutex     sync.Mutex
+	mutex     sync.RWMutex
 }
 
 var (
@@ -53,6 +53,31 @@ func (m *YKTaskListManager) AddYKTask(ykTask YKTask) {
 		m.ykTasks = append(m.ykTasks, ykTask)
 		log.Printf("Added YK task: %+v", ykTask)
 	}
+}
+
+// AddYKTasks 批量添加任务到监听列表（只获取一次写锁）
+func (m *YKTaskListManager) AddYKTasks(ykTasks []YKTask) {
+	if len(ykTasks) == 0 {
+		return
+	}
+	log.Printf("Adding %d YK tasks", len(ykTasks))
+
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+
+	for _, ykTask := range ykTasks {
+		exists := false
+		for _, task := range m.ykTasks {
+			if task == ykTask {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			m.ykTasks = append(m.ykTasks, ykTask)
+		}
+	}
+	log.Printf("Added YK tasks, total: %d", len(m.ykTasks))
 }
 
 // RemoveYKTask 从监听列表移除任务
@@ -104,16 +129,24 @@ func (m *YKTaskListManager) RemoveYKTaskByMRID(mrid string) {
 }
 
 // CheckTaskStatus 定期监测任务完成状态
+// 优化：先读锁复制列表，释放锁后访问 Redis，最后写锁批量移除，避免持锁期间阻塞 AddYKTask
 func (m *YKTaskListManager) CheckTaskStatus() {
-	//log.Println("Checking task status...")
+	// 1. 读锁快速复制任务列表
+	m.mutex.RLock()
+	tasksCopy := make([]YKTask, len(m.ykTasks))
+	copy(tasksCopy, m.ykTasks)
+	m.mutex.RUnlock()
 
-	m.mutex.Lock()
-	defer m.mutex.Unlock()
+	if len(tasksCopy) == 0 {
+		return
+	}
 
 	ykCommonUtil := util.NewYKCommonUtil()
+	var toRemove []string // 收集需要移除的任务ID
 
-	for i := len(m.ykTasks) - 1; i >= 0; i-- {
-		ykTask := m.ykTasks[i]
+	// 2. 遍历复制的列表，访问 Redis（不持锁，避免阻塞 AddYKTask）
+	for i := len(tasksCopy) - 1; i >= 0; i-- {
+		ykTask := tasksCopy[i]
 		taskInfo := ykTask.GetTaskInfo()
 		mrid := taskInfo.YKData.MRID
 		ykLockKey := ykCommonUtil.GetYkLockKey(mrid)
@@ -135,17 +168,28 @@ func (m *YKTaskListManager) CheckTaskStatus() {
 				ykTask.SendToGWProxy(model.YKRspResultFailed, reason)
 				log.Printf(reason)
 			}
-
-			// 从监听列表中移除
-			m.ykTasks = append(m.ykTasks[:i], m.ykTasks[i+1:]...)
-			log.Printf("从监控列表中移除任务:%s,原因：任务锁定信息已过期（锁定key不存在了）！任务超时未完成！", taskInfo.TaskID)
+			toRemove = append(toRemove, taskInfo.TaskID)
 		} else {
 			// 除【遥控预置】外,如果任务未过期,但任务已经完成,也需要将任务从监听列表移除
 			if ykTask.GetRunStatus() == model.YKTaskRunStatusEnd {
 				// 【遥控预置】任务不能移除,因为接下来的【遥控执行】还需要用到
 				if taskInfo.YKType != model.Select {
+					toRemove = append(toRemove, taskInfo.TaskID)
+				}
+			}
+		}
+	}
+
+	// 3. 写锁批量移除（持锁时间极短）
+	if len(toRemove) > 0 {
+		m.mutex.Lock()
+		defer m.mutex.Unlock()
+		for _, taskId := range toRemove {
+			for i := len(m.ykTasks) - 1; i >= 0; i-- {
+				if m.ykTasks[i].GetTaskInfo().TaskID == taskId {
 					m.ykTasks = append(m.ykTasks[:i], m.ykTasks[i+1:]...)
-					log.Printf("Removed task from monitoring list: %s, reason: task completed.", taskInfo.TaskID)
+					log.Printf("从监控列表中移除任务:%s,原因：任务锁定信息已过期或已完成", taskId)
+					break
 				}
 			}
 		}
@@ -156,8 +200,8 @@ func (m *YKTaskListManager) CheckTaskStatus() {
 func (m *YKTaskListManager) GetYKTaskRunStatusByTaskId(taskId string) model.YKTaskRunStatus {
 	log.Printf("Getting YK task run status by task ID: %s", taskId)
 
-	m.mutex.Lock()
-	defer m.mutex.Unlock()
+	m.mutex.RLock()
+	defer m.mutex.RUnlock()
 
 	for _, ykTask := range m.ykTasks {
 		taskInfo := ykTask.GetTaskInfo()
