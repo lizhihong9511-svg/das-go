@@ -1090,7 +1090,10 @@ type AutoBalanceService interface {
 	// Start 启动指定微网的自平衡服务
 	Start(ctx context.Context, microgridMrid string) error
 	// Stop 停止指定微网的自平衡服务
+	// 注意：Stop 只停止调控，不会取消光伏限功率；需要恢复光伏满发时须显式调用 CancelPVLimPower
 	Stop(microgridMrid string)
+	// CancelPVLimPower 取消指定微网的光伏限功率（恢复光伏满发）
+	CancelPVLimPower(microgridMrid string)
 	// GetState 获取指定微网的自平衡状态
 	GetState(microgridMrid string) string
 	// TriggerCycle 手动触发一次调控周期(用于测试)

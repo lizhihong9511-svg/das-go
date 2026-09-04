@@ -129,9 +129,14 @@ const (
 	// GridYxLostStopThreshold 并网遥信连续丢失多少次后停止服务
 	GridYxLostStopThreshold = 3
 
-	// PVLimitedHashKeyPrefix Redis key 前缀，用于持久化已限功率的光伏设备
+	// PVLimitedHashKeyPrefix Redis key 前缀，用于持久化已限功率的光伏设备（第一步开关+第二步功率值均成功）
 	// Hash 结构：key=auto_balance:pv_limited:{microgridMrid}, field=pvMrid, value="1"
 	PVLimitedHashKeyPrefix = "auto_balance:pv_limited:"
+
+	// PVSwitchEnabledHashKeyPrefix Redis key 前缀，用于持久化"第一步开关已启用、第二步功率值未成功"的光伏设备
+	// 该中间态用于下一轮调控跳过第一步（开关已开），只补发第二步功率限制值
+	// Hash 结构：key=auto_balance:pv_switch_enabled:{microgridMrid}, field=pvMrid, value="1"
+	PVSwitchEnabledHashKeyPrefix = "auto_balance:pv_switch_enabled:"
 )
 
 // getPVLimSwitchIsYK 获取光伏限功率开关是否为遥控点（支持通过 yaml 配置覆盖）
@@ -178,11 +183,21 @@ type autoBalanceService struct {
 	// gridYxLostCount 记录并网遥信连续丢失次数
 	gridYxLostCount map[string]int
 	gridYxMutex     sync.RWMutex
-	// pvLimitedDevices 记录各微网下每台光伏是否已成功限功率
+	// pvLimitedDevices 记录各微网下每台光伏是否已成功限功率（第一步开关+第二步功率值均成功）
 	// key1=microgridMrid, key2=pvMrid, value=是否成功
 	pvLimitedDevices map[string]map[string]bool
-	pvLimMutex       sync.RWMutex // 保护 pvLimitedDevices 内存映射
-	pvCmdMutex       sync.Mutex   // 保护 limit/cancel 命令时序互斥
+	// pvSwitchEnabledDevices 记录各微网下每台光伏"限功率开关已启用、功率限制值尚未下发成功"的中间态
+	// 下一轮调控时这类设备跳过第一步（开关已开），只补发第二步功率限制值
+	// key1=microgridMrid, key2=pvMrid, value=开关是否已启用
+	pvSwitchEnabledDevices map[string]map[string]bool
+	// pvReConfirmDevices 记录各微网下"重启恢复后待重新确认"的光伏设备
+	// 服务启动时从 Redis 恢复出来的限功率记录不直接当作"已成功"(否则会被跳过、不再下发)，
+	// 而是标记为待确认；下一轮 limitPVPowerForBalanceCycle 会对其强制幂等重发限功率命令，
+	// 以设备实际状态为准重新对齐，避免 Redis 残留记录与设备真实状态不一致
+	// key1=microgridMrid, key2=pvMrid, value=是否待确认
+	pvReConfirmDevices map[string]map[string]bool
+	pvLimMutex         sync.RWMutex // 保护 pvLimitedDevices/pvSwitchEnabledDevices/pvReConfirmDevices 内存映射
+	pvCmdMutex         sync.Mutex   // 保护 limit/cancel 命令时序互斥
 	// pvEquipmentCache 光伏设备列表缓存（key=microgridMrid）
 	pvEquipmentCache     map[string][]*tbaseequipment.TBaseEquipment
 	pvEquipmentCacheTime map[string]time.Time
@@ -202,22 +217,24 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		return nil, fmt.Errorf("自平衡服务获取ControlService失败: 请先调用InitControlService完成初始化")
 	}
 	svc := &autoBalanceService{
-		srv:                  srv,
-		controllerService:    ctrlSvc,
-		redisCli:             redisCli,
-		cancelFuncs:          make(map[string]context.CancelFunc),
-		states:               make(map[string]AutoBalanceState),
-		executing:            make(map[string]bool),
-		capacityCache:        make(map[string]float64),
-		capacityCacheTime:    make(map[string]time.Time),
-		powerCache:           make(map[string]float64),
-		powerCacheTime:       make(map[string]time.Time),
-		modes:                make(map[string]AutoBalanceMode),
-		gridYxLostCount:      make(map[string]int),
-		pvLimitedDevices:     make(map[string]map[string]bool),
-		pvEquipmentCache:     make(map[string][]*tbaseequipment.TBaseEquipment),
-		pvEquipmentCacheTime: make(map[string]time.Time),
-		pvLimSwitchIsYK:      getPVLimSwitchIsYK(),
+		srv:                    srv,
+		controllerService:      ctrlSvc,
+		redisCli:               redisCli,
+		cancelFuncs:            make(map[string]context.CancelFunc),
+		states:                 make(map[string]AutoBalanceState),
+		executing:              make(map[string]bool),
+		capacityCache:          make(map[string]float64),
+		capacityCacheTime:      make(map[string]time.Time),
+		powerCache:             make(map[string]float64),
+		powerCacheTime:         make(map[string]time.Time),
+		modes:                  make(map[string]AutoBalanceMode),
+		gridYxLostCount:        make(map[string]int),
+		pvLimitedDevices:       make(map[string]map[string]bool),
+		pvSwitchEnabledDevices: make(map[string]map[string]bool),
+		pvReConfirmDevices:     make(map[string]map[string]bool),
+		pvEquipmentCache:       make(map[string][]*tbaseequipment.TBaseEquipment),
+		pvEquipmentCacheTime:   make(map[string]time.Time),
+		pvLimSwitchIsYK:        getPVLimSwitchIsYK(),
 	}
 
 	// 启动定时清理缓存的 goroutine，防止已下线设备的缓存永久残留
@@ -225,6 +242,8 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 
 	// 从 Redis 恢复上次运行残留的光伏限功率记录（进程重启后继续跟踪）
 	go svc.restorePVLimitedDevices()
+	// 从 Redis 恢复"开关已启用"中间态（进程重启后避免重复下发第一步开关命令）
+	go svc.restorePVSwitchEnabledDevices()
 
 	return svc, nil
 }
@@ -329,6 +348,8 @@ func (s *autoBalanceService) startMicrogridServiceLocked(
 }
 
 // Stop 停止指定微网的自平衡服务
+// 只停止调控，不取消光伏限功率：并网/离网流程进行中需保持光伏受限，
+// 待流程成功（如并网成功）后由调用方显式调用 CancelPVLimPower 恢复光伏满发
 func (s *autoBalanceService) Stop(microgridMrid string) {
 	s.mutex.Lock()
 	cancel, exists := s.cancelFuncs[microgridMrid]
@@ -336,11 +357,9 @@ func (s *autoBalanceService) Stop(microgridMrid string) {
 		s.mutex.Unlock()
 		log.Warnf("微网%s的自平衡服务未在运行", microgridMrid)
 		s.clearMode(microgridMrid) // 兜底：无论是否存在都清除模式，防止状态不一致
-		// 兜底：清理可能残留的光伏限功率记录（内存+Redis）
-		s.pvLimMutex.Lock()
-		delete(s.pvLimitedDevices, microgridMrid)
-		s.pvLimMutex.Unlock()
-		go s.clearPVLimitedDevicesFromRedis(microgridMrid)
+		// 注意：此处不再清理光伏限功率记录。流程进行中（如并网开始后、并网成功前）
+		// 光伏仍处于限功率状态，清除记录会导致状态与实际不符；
+		// 记录由 CancelPVLimPower 在流程成功后统一清理
 		return
 	}
 
@@ -356,10 +375,15 @@ func (s *autoBalanceService) Stop(microgridMrid string) {
 	s.setState(microgridMrid, Free)
 	s.mutex.Unlock()
 
-	// 取消光伏限功率（在 s.mutex 外执行，避免阻塞其他操作）
-	s.cancelAllPVLimPower(microgridMrid)
+	// 注意：此处不再自动取消光伏限功率，光伏保持当前受限状态
+	// 需要恢复光伏满发时，由调用方显式调用 CancelPVLimPower
+	log.Infof("微网%s的自平衡服务已停止,停止前模式=%s,光伏限功率状态保持不变", microgridMrid, mode)
+}
 
-	log.Infof("微网%s的自平衡服务已停止,停止前模式=%s", microgridMrid, mode)
+// CancelPVLimPower 取消指定微网的光伏限功率（恢复光伏满发）
+// 与 Stop 解耦：并网/离网流程进行中需保持光伏受限，流程成功后才调用本方法
+func (s *autoBalanceService) CancelPVLimPower(microgridMrid string) {
+	s.cancelAllPVLimPower(microgridMrid)
 }
 
 // StopGridSOCMaintenance 停止指定微网的并网SOC维护服务
@@ -514,6 +538,8 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 		log.Errorf("微网%s并网开关遥信不可用(连续%d次),本轮不调控", microgridMrid, cnt)
 		if cnt >= GridYxLostStopThreshold {
 			s.Stop(microgridMrid)
+			// 遥信不可用无法判断运行状态，按安全侧恢复光伏满发，避免光伏长期受限
+			s.CancelPVLimPower(microgridMrid)
 		}
 		stopReason = fmt.Sprintf("并网遥信不可用(连续%d次)", cnt)
 		return
@@ -522,8 +548,18 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 	delete(s.gridYxLostCount, microgridMrid)
 	s.gridYxMutex.Unlock()
 	if connected {
-		log.Warnf("微网%s检测到已并网,自平衡服务已停止", microgridMrid)
+		log.Warnf("微网%s检测到已并网,自平衡服务已停止,切换为并网SOC维护", microgridMrid)
 		s.Stop(microgridMrid)
+		// 已并网说明大电网可支撑，恢复光伏满发
+		s.CancelPVLimPower(microgridMrid)
+		// 兜底：若"并网成功"消息丢失(MQTT丢包等)，本自检是唯一的并网感知途径。
+		// 此时仅停止自平衡会导致储能SOC长期无人维护，故在此主动切换为并网SOC维护。
+		// 注意：必须使用 context.Background()，因为 Stop() 已 cancel 掉当前周期的 ctx，
+		// 复用被取消的 ctx 会使新建的 SOC 维护 goroutine 立即退出。
+		// StartGridSOCMaintenance 幂等：模式相同时直接返回，不会与正常并网流程重复启动。
+		if err := s.StartGridSOCMaintenance(context.Background(), microgridMrid); err != nil {
+			log.Errorf("微网%s检测到已并网后启动并网SOC维护失败: %v", microgridMrid, err)
+		}
 		stopReason = "检测到已并网"
 		return
 	}
@@ -1109,9 +1145,9 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 	// 第一步：逐台SOC检查，根据目标方向筛选参与者
 	var qualified []*tbaseequipment.TBaseEquipment
 	var totalQualifiedRatedPower float64
-	// 收集需要挂网的储能（SOC 不达标的），最后统一批量下发
+	// 收集需要挂网的储能（SOC 不达标的），最后与主功率命令一起统一批量下发
 	var hangupStorages []*tbaseequipment.TBaseEquipment
-	var hangupReasons = make(map[string]string)
+	hangupReasons := make(map[string]string)
 
 	for _, storage := range storages {
 		if storage == nil {
@@ -1130,12 +1166,12 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 		if requiredState == Discharging {
 			if soc < MinSOCThreshold {
 				needHangup = true
-				hangupReason = fmt.Sprintf("放电模式:储能设备%s SOC=%.1f%%<%.0f%%，不能放电，设0挂网", storage.Mrid, soc, MinSOCThreshold)
+				hangupReason = fmt.Sprintf("放电模式:储能设备%s SOC=%.1f%%<%.0f%%，不能放电，需挂网", storage.Mrid, soc, MinSOCThreshold)
 			}
 		} else {
 			if soc >= MaxSOCThreshold {
 				needHangup = true
-				hangupReason = fmt.Sprintf("充电模式:储能设备%s SOC=%.1f%%>=%.0f%%，不能充电，设0挂网", storage.Mrid, soc, MaxSOCThreshold)
+				hangupReason = fmt.Sprintf("充电模式:储能设备%s SOC=%.1f%%>=%.0f%%，不能充电，需挂网", storage.Mrid, soc, MaxSOCThreshold)
 			}
 		}
 
@@ -1149,72 +1185,58 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 		totalQualifiedRatedPower += ratedPower
 	}
 
-	// 批量下发挂网命令
-	if len(hangupStorages) > 0 {
-		hangupItems := make([]storageCmdItem, 0, len(hangupStorages))
-		for _, st := range hangupStorages {
-			hangupItems = append(hangupItems, storageCmdItem{
-				MRID:  st.Mrid + ":" + StoragePowerCmd,
-				power: 0,
-				state: Free,
-			})
-		}
-		hangupResults := s.sendStorageControlCommandBatch(hangupItems)
-		for _, st := range hangupStorages {
-			mrid := st.Mrid + ":" + StoragePowerCmd
-			if hangupResults[mrid] {
-				log.Infof("%s", hangupReasons[st.Mrid])
-				commandResults[st.Mrid] = ControlResult{Status: "soc_excluded", State: "free", Success: true}
-			} else {
-				log.Errorf("%s，但设0挂网失败", hangupReasons[st.Mrid])
-				commandResults[st.Mrid] = ControlResult{Status: "failed", Reason: "挂网失败", Success: false}
-			}
-		}
-	}
-
-	if len(qualified) == 0 {
-		log.Warnf("储能自平衡服务:没有SOC合格的储能设备可参与%s", requiredState)
-		return commandResults
-	}
-
 	// 第二步：总额定功率90%压缩
-	maxTotalPower := totalQualifiedRatedPower * StorageMaxPowerRatio
-	actualTotalPower := totalControlPower
-	if actualTotalPower > maxTotalPower {
-		actualTotalPower = maxTotalPower
-	}
-	if actualTotalPower < -maxTotalPower {
-		actualTotalPower = -maxTotalPower
-	}
-
-	// 第三步：按额定功率比例分配，计算每台储能的目标功率
-	allocatedMap := make(map[string]float64) // key=mrid, value=allocatedPower
-	for _, storage := range qualified {
-		ratedPower := s.parseRatedPower(storage)
-		ratio := ratedPower / totalQualifiedRatedPower
-		allocatedPower := actualTotalPower * ratio
-
-		// 单台90%限制
-		singleMax := ratedPower * StorageMaxPowerRatio
-		if allocatedPower > singleMax {
-			allocatedPower = singleMax
+	var allocatedMap map[string]float64
+	if len(qualified) > 0 {
+		maxTotalPower := totalQualifiedRatedPower * StorageMaxPowerRatio
+		actualTotalPower := totalControlPower
+		if actualTotalPower > maxTotalPower {
+			actualTotalPower = maxTotalPower
 		}
-		if allocatedPower < -singleMax {
-			allocatedPower = -singleMax
+		if actualTotalPower < -maxTotalPower {
+			actualTotalPower = -maxTotalPower
 		}
 
-		// 限制在额定功率范围内
-		if allocatedPower > ratedPower {
-			allocatedPower = ratedPower
-		} else if allocatedPower < -ratedPower {
-			allocatedPower = -ratedPower
-		}
+		// 按额定功率比例分配，计算每台储能的目标功率
+		allocatedMap = make(map[string]float64, len(qualified))
+		for _, storage := range qualified {
+			ratedPower := s.parseRatedPower(storage)
+			ratio := ratedPower / totalQualifiedRatedPower
+			allocatedPower := actualTotalPower * ratio
 
-		allocatedMap[storage.Mrid] = allocatedPower
+			// 单台90%限制
+			singleMax := ratedPower * StorageMaxPowerRatio
+			if allocatedPower > singleMax {
+				allocatedPower = singleMax
+			}
+			if allocatedPower < -singleMax {
+				allocatedPower = -singleMax
+			}
+
+			// 限制在额定功率范围内
+			if allocatedPower > ratedPower {
+				allocatedPower = ratedPower
+			} else if allocatedPower < -ratedPower {
+				allocatedPower = -ratedPower
+			}
+
+			allocatedMap[storage.Mrid] = allocatedPower
+		}
+	} else {
+		log.Warnf("储能自平衡服务:没有SOC合格的储能设备可参与%s", requiredState)
 	}
 
-	// 第四步：批量下发全部储能命令（单请求含多个点）
-	cmdItems := make([]storageCmdItem, 0, len(qualified))
+	// 第三步：统一组装全部储能命令（挂网台 + 参与调控台），单请求一次下发
+	cmdItems := make([]storageCmdItem, 0, len(hangupStorages)+len(qualified))
+	// 挂网台：设 0 挂网
+	for _, st := range hangupStorages {
+		cmdItems = append(cmdItems, storageCmdItem{
+			MRID:  st.Mrid + ":" + StoragePowerCmd,
+			power: 0,
+			state: Free,
+		})
+	}
+	// 参与调控台：按分配功率下发
 	for _, storage := range qualified {
 		cmdItems = append(cmdItems, storageCmdItem{
 			MRID:  storage.Mrid + ":" + StoragePowerCmd,
@@ -1224,7 +1246,17 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 	}
 	batchResults := s.sendStorageControlCommandBatch(cmdItems)
 
-	// 第五步：逐台填充结果
+	// 第四步：逐台填充结果（挂网台 + 参与调控台）
+	for _, st := range hangupStorages {
+		mrid := st.Mrid + ":" + StoragePowerCmd
+		if batchResults[mrid] {
+			log.Infof("%s,已设0挂网成功", hangupReasons[st.Mrid])
+			commandResults[st.Mrid] = ControlResult{Status: "soc_excluded", State: "free", Success: true}
+		} else {
+			log.Errorf("%s,但设0挂网失败", hangupReasons[st.Mrid])
+			commandResults[st.Mrid] = ControlResult{Status: "failed", Reason: "挂网失败", Success: false}
+		}
+	}
 	for _, storage := range qualified {
 		allocatedPower := allocatedMap[storage.Mrid]
 		currentPower := s.getStoragePower(storage)
@@ -1249,7 +1281,8 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 	return commandResults
 }
 
-// sendStorageControlCommand 发送储能控制命令（设点接口）
+// sendStorageControlCommand 发送单台储能控制命令（设点接口）
+// 内部复用 sendStorageControlCommandBatch，统一 Free→0 的语义与下发路径。
 func (s *autoBalanceService) sendStorageControlCommand(
 	storage *tbaseequipment.TBaseEquipment,
 	power float64,
@@ -1259,43 +1292,12 @@ func (s *autoBalanceService) sendStorageControlCommand(
 		return fmt.Errorf("储能设备指针为nil")
 	}
 
-	var value float64
-	switch state {
-	case Discharging:
-		// 放电控制
-		value = power
-	case Charging:
-		// 充电控制
-		value = power
-	case Free:
-		// 空闲：停止充放电
-		value = 0
-	default:
-		return fmt.Errorf("未知状态: %s", state)
+	results := s.sendStorageControlCommandBatch([]storageCmdItem{
+		{MRID: storage.Mrid + ":" + StoragePowerCmd, power: power, state: state},
+	})
+	if !results[storage.Mrid+":"+StoragePowerCmd] {
+		return fmt.Errorf("发送储能控制（设点）命令失败: %s", storage.Mrid)
 	}
-
-	req := model.SetpointReqInfo{
-		ReqInfo: model.ReqInfo{
-			Operator: AutoBalanceOperator,
-			UUID:     utils.GenerateSnowflakeIDStr(),
-			Time:     time.Now().UnixMilli(),
-		},
-		Data: []model.SetpointReqData{
-			{
-				BaseData: model.BaseData{
-					MRID: storage.Mrid + ":" + StoragePowerCmd,
-					Type: 0,
-				},
-				DecValue: value,
-			},
-		},
-	}
-
-	result := s.controllerService.SendSetCmdSyn(req)
-	if !result.Success {
-		return fmt.Errorf("发送储能控制（设点）命令失败: %s", result.Reason)
-	}
-
 	return nil
 }
 
@@ -1373,12 +1375,31 @@ func (s *autoBalanceService) sendStorageControlCommandBatch(items []storageCmdIt
 	return result
 }
 
-// stopAllStorages 停止所有储能设备的充放电
+// stopAllStorages 停止所有储能设备的充放电（批量下发，单请求含多个点）
 func (s *autoBalanceService) stopAllStorages(storages []*tbaseequipment.TBaseEquipment) {
+	var todo []*tbaseequipment.TBaseEquipment
 	for _, storage := range storages {
-		err := s.sendStorageControlCommand(storage, 0, Free)
-		if err != nil {
-			log.Errorf("停止储能设备%s失败: %v", storage.Mrid, err)
+		if storage != nil {
+			todo = append(todo, storage)
+		}
+	}
+	if len(todo) == 0 {
+		return
+	}
+
+	items := make([]storageCmdItem, 0, len(todo))
+	for _, st := range todo {
+		items = append(items, storageCmdItem{
+			MRID:  st.Mrid + ":" + StoragePowerCmd,
+			power: 0,
+			state: Free,
+		})
+	}
+	results := s.sendStorageControlCommandBatch(items)
+	for _, st := range todo {
+		mrid := st.Mrid + ":" + StoragePowerCmd
+		if !results[mrid] {
+			log.Errorf("停止储能设备%s失败", st.Mrid)
 		}
 	}
 }
@@ -2005,129 +2026,9 @@ func (s *autoBalanceService) GetStorageStatus(microgridMrid string) (*auto_balan
 	}, nil
 }
 
-// sendPVLimPowerCommand 对单台光伏下发限功率命令（同步等待结果）
-// 分两步：先下发开关启用，成功后等待1s，再下发功率限制值50
-func (s *autoBalanceService) sendPVLimPowerCommand(pv *tbaseequipment.TBaseEquipment) error {
-	if pv == nil {
-		return fmt.Errorf("光伏设备指针为nil")
-	}
-
-	// 步骤1：下发限功率开关启用
-	if s.pvLimSwitchIsYK {
-		// 遥控点：直接控制合闸（value=1）
-		if err := s.sendPVYkCommand(pv, 1); err != nil {
-			return fmt.Errorf("光伏%s限功率开关遥控合闸失败: %w", pv.Mrid, err)
-		}
-		log.Infof("光伏%s限功率开关遥控合闸成功", pv.Mrid)
-	} else {
-		// 设点点：通过设点接口启用
-		if err := s.sendPVParamCommand(pv, PVLimSwitchCtl, PVLimEnabledValue); err != nil {
-			return fmt.Errorf("光伏%s限功率开关启用失败: %w", pv.Mrid, err)
-		}
-		log.Infof("光伏%s限功率开关启用成功: SE_LimCtl=1", pv.Mrid)
-	}
-
-	// 等待1秒，确保开关生效后再下发功率值
-	time.Sleep(1 * time.Second)
-
-	// 步骤2：下发功率限制值
-	if err := s.sendPVParamCommand(pv, PVLimPowerValue, PVLimPercentage); err != nil {
-		return fmt.Errorf("光伏%s功率限制值下发失败: %w", pv.Mrid, err)
-	}
-	log.Infof("光伏%s功率限制值下发成功: P_LimVal=%d", pv.Mrid, PVLimPercentage)
-	return nil
-}
-
-// cancelPVLimPower 取消单台光伏的限功率（同步等待结果）
-// 分两步：先下发开关控制，成功后等待1s，再下发功率恢复值100
-func (s *autoBalanceService) cancelPVLimPower(pv *tbaseequipment.TBaseEquipment) error {
-	if pv == nil {
-		return fmt.Errorf("光伏设备指针为nil")
-	}
-
-	// 步骤1：下发限功率开关控制
-	if s.pvLimSwitchIsYK {
-		// 遥控点：直接控制分闸（value=0）
-		if err := s.sendPVYkCommand(pv, 0); err != nil {
-			return fmt.Errorf("光伏%s限功率开关遥控分闸失败: %w", pv.Mrid, err)
-		}
-		log.Infof("光伏%s限功率开关遥控分闸成功", pv.Mrid)
-	} else {
-		// 设点点：通过设点接口保持开关启用（后续通过功率值100%恢复）
-		if err := s.sendPVParamCommand(pv, PVLimSwitchCtl, PVLimEnabledValue); err != nil {
-			return fmt.Errorf("光伏%s限功率开关启用失败: %w", pv.Mrid, err)
-		}
-		log.Infof("光伏%s限功率开关启用成功: SE_LimCtl=1", pv.Mrid)
-	}
-
-	// 等待1秒，确保开关生效后再下发功率值
-	time.Sleep(1 * time.Second)
-
-	// 步骤2：下发功率恢复值
-	if err := s.sendPVParamCommand(pv, PVLimPowerValue, PVLimRestoreValue); err != nil {
-		return fmt.Errorf("光伏%s功率恢复值下发失败: %w", pv.Mrid, err)
-	}
-	log.Infof("光伏%s功率恢复值下发成功: P_LimVal=%d", pv.Mrid, PVLimRestoreValue)
-	return nil
-}
-
-// sendPVYkCommand 通过设点接口下发光伏限功率开关命令（内部辅助）
-// value: 1=启用限功率, 0=禁用限功率
-func (s *autoBalanceService) sendPVYkCommand(pv *tbaseequipment.TBaseEquipment, value int) error {
-	if pv == nil {
-		return fmt.Errorf("光伏设备指针为nil")
-	}
-	req := model.CtrlReqInfo{
-		ReqInfo: model.ReqInfo{
-			Operator: AutoBalanceOperator,
-			UUID:     utils.GenerateSnowflakeIDStr(),
-			Time:     time.Now().UnixMilli(),
-		},
-		Data: []model.CtrlReqData{
-			{
-				MRID:  pv.Mrid + ":" + PVLimSwitchCtl,
-				Value: float64(value),
-				Type:  3, // Directctrl: 直接控制
-			},
-		},
-	}
-	result := s.controllerService.SendYkCmdSyn(req)
-	if !result.Success {
-		return fmt.Errorf("遥控命令下发失败: %s", result.Reason)
-	}
-	return nil
-}
-
-// sendPVParamCommand 下发单参数光伏设点命令（内部辅助）
-func (s *autoBalanceService) sendPVParamCommand(pv *tbaseequipment.TBaseEquipment, paramName string, paramValue any) error {
-	req := model.SetpointReqInfo{
-		ReqInfo: model.ReqInfo{
-			Operator: AutoBalanceOperator,
-			UUID:     utils.GenerateSnowflakeIDStr(),
-			Time:     time.Now().UnixMilli(),
-		},
-		Data: []model.SetpointReqData{
-			{
-				BaseData: model.BaseData{
-					MRID: pv.Mrid + ":" + paramName,
-					Type: 0,
-				},
-				DecValue: cast.ToFloat64(paramValue),
-			},
-		},
-	}
-
-	result := s.controllerService.SendSetCmdSyn(req)
-	if !result.Success {
-		return fmt.Errorf("设点命令下发失败: %s", result.Reason)
-	}
-	return nil
-}
-
 // pvParamItem 单台光伏的设点参数项
 type pvParamItem struct {
 	MRID       string // 完整 MRID（含参数名后缀）
-	paramName  string // 参数名（用于日志）
 	paramValue any    // 参数值
 }
 
@@ -2195,13 +2096,104 @@ func (s *autoBalanceService) sendPVParamBatch(items []pvParamItem) map[string]bo
 	return result
 }
 
+// sendPVYkBatch 批量下发多台光伏的遥控命令（单请求含多个点）
+// 将所有遥控项组装到一个 CtrlReqInfo 中一次下发，降低采集服务与 Redis 压力。
+// 返回逐点结果：key 为完整 MRID，value 为是否成功（与 sendPVParamBatch 完全一致）。
+// 注意：底层使用 SendYkCmdSynDetail 而非 SendYkCmdSyn，后者在成功时会丢弃逐点结果。
+func (s *autoBalanceService) sendPVYkBatch(items []pvParamItem) map[string]bool {
+	result := make(map[string]bool, len(items))
+	if len(items) == 0 {
+		return result
+	}
+	data := make([]model.CtrlReqData, 0, len(items))
+	for _, it := range items {
+		if it.MRID == "" {
+			continue
+		}
+		data = append(data, model.CtrlReqData{
+			MRID:  it.MRID,
+			Value: cast.ToFloat64(it.paramValue),
+			Type:  3, // Directctrl: 直接控制
+		})
+	}
+	if len(data) == 0 {
+		return result
+	}
+	req := model.CtrlReqInfo{
+		ReqInfo: model.ReqInfo{
+			Operator: AutoBalanceOperator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		},
+		Data: data,
+	}
+
+	results, err := s.controllerService.SendYkCmdSynDetail(req)
+	if err != nil {
+		log.Errorf("遥控命令批量下发失败: %v", err)
+		// 全部标记失败
+		for _, it := range items {
+			if it.MRID != "" {
+				result[it.MRID] = false
+			}
+		}
+		return result
+	}
+
+	// 逐点统计结果
+	for _, r := range results {
+		result[r.Mrid] = r.Result == conf.YKRspResultSuccess
+	}
+	// 未返回结果的 mrid 视为失败（采集未应答）
+	for _, it := range items {
+		if it.MRID == "" {
+			continue
+		}
+		if _, ok := result[it.MRID]; !ok {
+			result[it.MRID] = false
+		}
+	}
+	return result
+}
+
 // markPVLimited 标记某台光伏为"已限功率"状态（更新内存映射 + 异步持久化 Redis）
 func (s *autoBalanceService) markPVLimited(microgridMrid, pvMrid string) {
 	s.pvLimMutex.Lock()
+	if s.pvLimitedDevices[microgridMrid] == nil {
+		s.pvLimitedDevices[microgridMrid] = make(map[string]bool)
+	}
 	s.pvLimitedDevices[microgridMrid][pvMrid] = true
 	s.pvLimMutex.Unlock()
 	// 异步写入 Redis 持久化（避免阻塞持锁路径）
 	go s.savePVLimitedDeviceToRedis(microgridMrid, pvMrid)
+}
+
+// markPVSwitchEnabled 标记某台光伏"限功率开关已启用"（第一步成功，第二步待执行）
+// 下一轮调控据此跳过第一步，直接补发功率限制值，避免重复下发开关命令
+func (s *autoBalanceService) markPVSwitchEnabled(microgridMrid, pvMrid string) {
+	s.pvLimMutex.Lock()
+	if s.pvSwitchEnabledDevices[microgridMrid] == nil {
+		s.pvSwitchEnabledDevices[microgridMrid] = make(map[string]bool)
+	}
+	s.pvSwitchEnabledDevices[microgridMrid][pvMrid] = true
+	s.pvLimMutex.Unlock()
+	// 异步写入 Redis 持久化（避免阻塞持锁路径）
+	go s.savePVSwitchEnabledToRedis(microgridMrid, pvMrid)
+}
+
+// unmarkPVSwitchEnabled 清除某台光伏的"限功率开关已启用"中间态
+// 在两步均成功（已标记 pvLimitedDevices）后调用，避免中间态残留
+func (s *autoBalanceService) unmarkPVSwitchEnabled(microgridMrid, pvMrid string) {
+	s.pvLimMutex.Lock()
+	if m, ok := s.pvSwitchEnabledDevices[microgridMrid]; ok {
+		delete(m, pvMrid)
+		if len(m) == 0 {
+			delete(s.pvSwitchEnabledDevices, microgridMrid)
+		}
+	}
+	s.pvLimMutex.Unlock()
+	// 异步删除 Redis 记录（避免阻塞持锁路径）
+	go s.removePVSwitchEnabledFromRedis(microgridMrid, pvMrid)
 }
 
 // getPVEquipments 获取指定微网的光伏设备列表（带缓存，TTL=CacheTTL）
@@ -2268,86 +2260,111 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 	if s.pvLimitedDevices[microgridMrid] == nil {
 		s.pvLimitedDevices[microgridMrid] = make(map[string]bool)
 	}
+	if s.pvSwitchEnabledDevices[microgridMrid] == nil {
+		s.pvSwitchEnabledDevices[microgridMrid] = make(map[string]bool)
+	}
 	s.pvLimMutex.Unlock()
 
-	// 过滤出需要限功率的光伏（跳过已限功率的）
-	var todo []*tbaseequipment.TBaseEquipment
+	// 限功率分两步执行，按"两步进度"把光伏分为三类，实现"成功的下轮跳过、失败的下轮重试"：
+	//   needSwitch    - 第一步未完成（开关未启用），本轮需先下发开关启用
+	//   needPowerOnly - 第一步已完成（上轮遗留或本轮刚成功），本轮只需补发第二步功率限制值
+	//   skipCount     - 两步均已完成，本轮直接跳过，不再重复下发
+	var needSwitch, needPowerOnly []*tbaseequipment.TBaseEquipment
 	var skipCount int
+	var reconfirmCount int
 	for _, pv := range pvs {
 		if pv == nil {
 			continue
 		}
 		s.pvLimMutex.RLock()
-		alreadyLimited := s.pvLimitedDevices[microgridMrid] != nil && s.pvLimitedDevices[microgridMrid][pv.Mrid]
+		needReconfirm := s.pvReConfirmDevices[microgridMrid][pv.Mrid]
+		alreadyLimited := s.pvLimitedDevices[microgridMrid][pv.Mrid]
+		switchEnabled := s.pvSwitchEnabledDevices[microgridMrid][pv.Mrid]
 		s.pvLimMutex.RUnlock()
-		if alreadyLimited {
+		switch {
+		case needReconfirm:
+			// 重启恢复出来的待确认设备：不信任旧记录，强制从第一步重发，
+			// 以设备实际状态为准重新对齐（限功率命令幂等，重复下发无副作用）
+			reconfirmCount++
+			needSwitch = append(needSwitch, pv)
+		case alreadyLimited:
+			// 两步都已完成，下一轮无需重复下发
 			skipCount++
-			continue
+		case switchEnabled:
+			// 第一步已成功并已记录，下一轮跳过第一步，只补发功率限制值
+			needPowerOnly = append(needPowerOnly, pv)
+		default:
+			// 开关尚未启用，需从第一步开始
+			needSwitch = append(needSwitch, pv)
 		}
-		todo = append(todo, pv)
 	}
 
 	successCount, failCount := 0, 0
-	if len(todo) > 0 {
+
+	// 第一步：批量下发限功率开关启用（仅针对开关尚未启用的台，已启用的台不再重复下发）
+	// 遥控点与设点点均返回逐点结果，两者逻辑统一：只有成功的台才允许进入第二步
+	if len(needSwitch) > 0 {
+		switchItems := make([]pvParamItem, 0, len(needSwitch))
+		for _, pv := range needSwitch {
+			switchItems = append(switchItems, pvParamItem{
+				MRID:       pv.Mrid + ":" + PVLimSwitchCtl,
+				paramValue: PVLimEnabledValue,
+			})
+		}
+		var switchResults map[string]bool
 		if s.pvLimSwitchIsYK {
-			// 遥控点：逐台下发（遥控走 SendYkCmdSyn）
-			for _, pv := range todo {
-				if err := s.sendPVLimPowerCommand(pv); err != nil {
-					log.Errorf("微网%s光伏%s限功率失败: %v", microgridMrid, pv.Mrid, err)
-					failCount++
-					continue
-				}
-				s.markPVLimited(microgridMrid, pv.Mrid)
-				successCount++
-			}
+			switchResults = s.sendPVYkBatch(switchItems)
 		} else {
-			// 设点点：批量下发（单请求含多个点），逐点统计成功/失败
-			// 第一步：批量下发限功率开关启用 SE_LimCtl=1
-			switchItems := make([]pvParamItem, 0, len(todo))
-			for _, pv := range todo {
-				switchItems = append(switchItems, pvParamItem{
-					MRID:       pv.Mrid + ":" + PVLimSwitchCtl,
-					paramName:  PVLimSwitchCtl,
-					paramValue: PVLimEnabledValue,
-				})
-			}
-			switchResults := s.sendPVParamBatch(switchItems)
-
-			// 等待1秒，确保开关生效后再下发功率值
-			time.Sleep(1 * time.Second)
-
-			// 第二步：仅对第一步成功的台下发功率限制值 P_LimVal=50
-			powerItems := make([]pvParamItem, 0, len(todo))
-			for _, pv := range todo {
-				switchMrid := pv.Mrid + ":" + PVLimSwitchCtl
-				if switchResults[switchMrid] {
-					powerItems = append(powerItems, pvParamItem{
-						MRID:       pv.Mrid + ":" + PVLimPowerValue,
-						paramName:  PVLimPowerValue,
-						paramValue: PVLimPercentage,
-					})
-				}
-			}
-			powerResults := s.sendPVParamBatch(powerItems)
-
-			// 两步都成功的台才算成功，否则失败
-			for _, pv := range todo {
-				switchMrid := pv.Mrid + ":" + PVLimSwitchCtl
-				powerMrid := pv.Mrid + ":" + PVLimPowerValue
-				if switchResults[switchMrid] && powerResults[powerMrid] {
-					s.markPVLimited(microgridMrid, pv.Mrid)
-					successCount++
-				} else {
-					log.Errorf("微网%s光伏%s限功率失败: 开关=%v, 功率值=%v",
-						microgridMrid, pv.Mrid, switchResults[switchMrid], powerResults[powerMrid])
-					failCount++
-				}
+			switchResults = s.sendPVParamBatch(switchItems)
+		}
+		for _, pv := range needSwitch {
+			if switchResults[pv.Mrid+":"+PVLimSwitchCtl] {
+				// 记录第一步成功：下一轮跳过开关下发
+				s.markPVSwitchEnabled(microgridMrid, pv.Mrid)
+				needPowerOnly = append(needPowerOnly, pv)
+			} else {
+				// 第一步失败：不记录，且不允许下发功率值（开关未开时功率值无效）
+				log.Errorf("微网%s光伏%s限功率开关启用失败，本轮不下发功率限制值", microgridMrid, pv.Mrid)
+				failCount++
 			}
 		}
 	}
 
-	log.Infof("微网%s光伏限功率结果: 成功%d台, 失败%d台, 跳过%d台, 总计%d台",
-		microgridMrid, successCount, failCount, skipCount, len(pvs))
+	// 第二步：仅对"开关已启用"的台批量下发功率限制值 P_LimVal=50
+	if len(needPowerOnly) > 0 {
+		// 等待1秒，确保开关生效后再下发功率值
+		time.Sleep(1 * time.Second)
+
+		powerItems := make([]pvParamItem, 0, len(needPowerOnly))
+		for _, pv := range needPowerOnly {
+			powerItems = append(powerItems, pvParamItem{
+				MRID:       pv.Mrid + ":" + PVLimPowerValue,
+				paramValue: PVLimPercentage,
+			})
+		}
+		powerResults := s.sendPVParamBatch(powerItems)
+		for _, pv := range needPowerOnly {
+			if powerResults[pv.Mrid+":"+PVLimPowerValue] {
+				// 两步均成功：标记为已限功率（下轮直接跳过），并清除第一步中间态
+				s.markPVLimited(microgridMrid, pv.Mrid)
+				s.unmarkPVSwitchEnabled(microgridMrid, pv.Mrid)
+				successCount++
+			} else {
+				// 第二步失败：保留第一步中间态，下一轮跳过开关直接补发功率值
+				log.Errorf("微网%s光伏%s功率限制值下发失败，保留开关启用状态待下轮补发", microgridMrid, pv.Mrid)
+				failCount++
+			}
+		}
+	}
+
+	// 清理本微网的"待确认"标记：本轮已对恢复出来的设备强制重发，
+	// 真实状态已由 markPVLimited/markPVSwitchEnabled 或失败重试逻辑接管，无需再强制重发
+	s.pvLimMutex.Lock()
+	delete(s.pvReConfirmDevices, microgridMrid)
+	s.pvLimMutex.Unlock()
+
+	log.Infof("微网%s光伏限功率结果: 成功%d台, 失败%d台, 跳过%d台, 仅发功率%d台, 需开开关%d台, 待确认重发%d台, 总计%d台",
+		microgridMrid, successCount, failCount, skipCount, len(needPowerOnly), len(needSwitch), reconfirmCount, len(pvs))
 }
 
 // cancelAllPVLimPower 取消微网下全部光伏的限功率
@@ -2378,10 +2395,45 @@ func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
 
 	if len(todo) > 0 {
 		if s.pvLimSwitchIsYK {
-			// 遥控点：逐台下发
+			// 遥控点：批量下发（单请求含多个点），返回逐点结果，与设点点逻辑统一
+			// 第一步：批量下发限功率开关分闸
+			switchItems := make([]pvParamItem, 0, len(todo))
 			for _, pv := range todo {
-				if err := s.cancelPVLimPower(pv); err != nil {
-					log.Errorf("微网%s光伏%s取消限功率失败: %v", microgridMrid, pv.Mrid, err)
+				switchItems = append(switchItems, pvParamItem{
+					MRID:       pv.Mrid + ":" + PVLimSwitchCtl,
+					paramValue: 0,
+				})
+			}
+			switchResults := s.sendPVYkBatch(switchItems)
+
+			// 第二步：仅对第一步成功的台下发功率恢复值
+			var powerTodo []*tbaseequipment.TBaseEquipment
+			for _, pv := range todo {
+				if switchResults[pv.Mrid+":"+PVLimSwitchCtl] {
+					powerTodo = append(powerTodo, pv)
+				} else {
+					log.Errorf("微网%s光伏%s取消限功率失败: 限功率开关分闸失败", microgridMrid, pv.Mrid)
+				}
+			}
+			if len(powerTodo) > 0 {
+				// 等待1秒，确保开关生效后再下发功率值
+				time.Sleep(1 * time.Second)
+
+				powerItems := make([]pvParamItem, 0, len(powerTodo))
+				for _, pv := range powerTodo {
+					powerItems = append(powerItems, pvParamItem{
+						MRID:       pv.Mrid + ":" + PVLimPowerValue,
+						paramValue: PVLimRestoreValue,
+					})
+				}
+				powerResults := s.sendPVParamBatch(powerItems)
+				for _, pv := range powerTodo {
+					powerMrid := pv.Mrid + ":" + PVLimPowerValue
+					if powerResults[powerMrid] {
+						log.Infof("微网%s光伏%s取消限功率成功", microgridMrid, pv.Mrid)
+					} else {
+						log.Errorf("微网%s光伏%s取消限功率失败: 功率恢复值下发失败", microgridMrid, pv.Mrid)
+					}
 				}
 			}
 		} else {
@@ -2391,7 +2443,6 @@ func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
 			for _, pv := range todo {
 				switchItems = append(switchItems, pvParamItem{
 					MRID:       pv.Mrid + ":" + PVLimSwitchCtl,
-					paramName:  PVLimSwitchCtl,
 					paramValue: PVLimEnabledValue,
 				})
 			}
@@ -2407,7 +2458,6 @@ func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
 				if switchResults[switchMrid] {
 					powerItems = append(powerItems, pvParamItem{
 						MRID:       pv.Mrid + ":" + PVLimPowerValue,
-						paramName:  PVLimPowerValue,
 						paramValue: PVLimRestoreValue,
 					})
 				}
@@ -2428,13 +2478,15 @@ func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
 		}
 	}
 
-	// 统一清除该微网的所有限功率记录（短时持锁写）
+	// 统一清除该微网的所有限功率记录（短时持锁写），含第一步中间态
 	s.pvLimMutex.Lock()
 	delete(s.pvLimitedDevices, microgridMrid)
+	delete(s.pvSwitchEnabledDevices, microgridMrid)
 	s.pvLimMutex.Unlock()
 
 	// 异步清理 Redis 中的限功率记录（避免阻塞持锁路径）
 	go s.clearPVLimitedDevicesFromRedis(microgridMrid)
+	go s.clearPVSwitchEnabledFromRedis(microgridMrid)
 
 	log.Infof("微网%s取消光伏限功率完成，共%d台光伏", microgridMrid, len(pvs))
 }
@@ -2461,14 +2513,48 @@ func (s *autoBalanceService) restorePVLimitedDevices() {
 			continue
 		}
 		s.pvLimMutex.Lock()
-		if s.pvLimitedDevices[microgridMrid] == nil {
-			s.pvLimitedDevices[microgridMrid] = make(map[string]bool)
+		if s.pvReConfirmDevices[microgridMrid] == nil {
+			s.pvReConfirmDevices[microgridMrid] = make(map[string]bool)
 		}
 		for pvMrid := range data {
-			s.pvLimitedDevices[microgridMrid][pvMrid] = true
+			s.pvReConfirmDevices[microgridMrid][pvMrid] = true
 		}
 		s.pvLimMutex.Unlock()
-		log.Infof("自平衡服务从Redis恢复微网%s的光伏限功率记录: %d台", microgridMrid, len(data))
+		log.Warnf("自平衡服务从Redis恢复微网%s的光伏限功率记录%d台(标记为待确认,下轮强制重发对齐)", microgridMrid, len(data))
+	}
+}
+
+// restorePVSwitchEnabledDevices 从 Redis 恢复"第一步开关已启用"中间态（服务启动时调用）
+// 恢复后这类设备在下一轮调控中只补发第二步功率限制值，不再重复下发开关命令
+func (s *autoBalanceService) restorePVSwitchEnabledDevices() {
+	ctx := s.getContext()
+	keys, err := s.redisCli.Client.Keys(ctx, PVSwitchEnabledHashKeyPrefix+"*").Result()
+	if err != nil {
+		log.Errorf("自平衡服务扫描光伏开关启用Redis记录失败: %v", err)
+		return
+	}
+	if len(keys) > 0 {
+		log.Warnf("自平衡服务检测到上次运行残留的光伏开关启用记录共%d条，进程可能异常重启，重启后仅补发功率限制值", len(keys))
+	}
+	for _, key := range keys {
+		microgridMrid := strings.TrimPrefix(key, PVSwitchEnabledHashKeyPrefix)
+		data, err := s.redisCli.Client.HGetAll(ctx, key).Result()
+		if err != nil {
+			log.Errorf("自平衡服务读取光伏开关启用Redis记录失败: key=%s, err=%v", key, err)
+			continue
+		}
+		if len(data) == 0 {
+			continue
+		}
+		s.pvLimMutex.Lock()
+		if s.pvReConfirmDevices[microgridMrid] == nil {
+			s.pvReConfirmDevices[microgridMrid] = make(map[string]bool)
+		}
+		for pvMrid := range data {
+			s.pvReConfirmDevices[microgridMrid][pvMrid] = true
+		}
+		s.pvLimMutex.Unlock()
+		log.Warnf("自平衡服务从Redis恢复微网%s的光伏开关启用记录%d台(标记为待确认,下轮强制重发对齐)", microgridMrid, len(data))
 	}
 }
 
@@ -2493,5 +2579,29 @@ func (s *autoBalanceService) clearPVLimitedDevicesFromRedis(microgridMrid string
 	key := PVLimitedHashKeyPrefix + microgridMrid
 	if err := s.redisCli.Client.Del(s.getContext(), key).Err(); err != nil {
 		log.Errorf("自平衡服务清理光伏限功率Redis记录失败: key=%s, err=%v", key, err)
+	}
+}
+
+// savePVSwitchEnabledToRedis 异步将单台光伏"开关已启用"中间态写入 Redis
+func (s *autoBalanceService) savePVSwitchEnabledToRedis(microgridMrid, pvMrid string) {
+	key := PVSwitchEnabledHashKeyPrefix + microgridMrid
+	if err := s.redisCli.Client.HSet(s.getContext(), key, pvMrid, "1").Err(); err != nil {
+		log.Errorf("自平衡服务保存光伏开关启用记录到Redis失败: key=%s, field=%s, err=%v", key, pvMrid, err)
+	}
+}
+
+// removePVSwitchEnabledFromRedis 异步从 Redis 删除单台光伏"开关已启用"记录
+func (s *autoBalanceService) removePVSwitchEnabledFromRedis(microgridMrid, pvMrid string) {
+	key := PVSwitchEnabledHashKeyPrefix + microgridMrid
+	if err := s.redisCli.Client.HDel(s.getContext(), key, pvMrid).Err(); err != nil {
+		log.Errorf("自平衡服务删除光伏开关启用Redis记录失败: key=%s, field=%s, err=%v", key, pvMrid, err)
+	}
+}
+
+// clearPVSwitchEnabledFromRedis 异步从 Redis 删除整个微网的"开关已启用"记录
+func (s *autoBalanceService) clearPVSwitchEnabledFromRedis(microgridMrid string) {
+	key := PVSwitchEnabledHashKeyPrefix + microgridMrid
+	if err := s.redisCli.Client.Del(s.getContext(), key).Err(); err != nil {
+		log.Errorf("自平衡服务清理光伏开关启用Redis记录失败: key=%s, err=%v", key, err)
 	}
 }

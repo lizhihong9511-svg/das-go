@@ -1,8 +1,6 @@
 package controller
 
 import (
-	"context"
-
 	"git.utapp.cn/das-go/internal/das-config-server/api/auto_balance"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
@@ -21,12 +19,6 @@ func InstallAutoBalanceRouter(router *gin.Engine) {
 		log.Panicf("自平衡服务初始化失败: %v", err)
 	}
 	autoBalanceCtrl := newAutoBalanceController(svc)
-
-	// 启动指定微网的自平衡服务
-	g.GET("/start", autoBalanceCtrl.Start)
-
-	// 停止指定微网的自平衡服务
-	g.GET("/stop", autoBalanceCtrl.Stop)
 
 	// 获取指定微网的自平衡状态
 	g.GET("/state", autoBalanceCtrl.GetState)
@@ -54,35 +46,6 @@ func newAutoBalanceController(srv srv_interface.AutoBalanceService) *AutoBalance
 	return &AutoBalanceController{
 		autoBalanceService: srv,
 	}
-}
-
-// Start 启动指定微网的自平衡服务
-func (c *AutoBalanceController) Start(ctx *gin.Context) {
-	microgridMrid := ctx.Query("microgridMrid")
-	if microgridMrid == "" {
-		response.WriteYfkResponse(ctx, errors.WithCode(code.ErrValidation, "微网MRID不能为空"), nil)
-		return
-	}
-
-	err := c.autoBalanceService.Start(context.Background(), microgridMrid)
-	if err != nil {
-		response.WriteYfkResponse(ctx, err, nil)
-		return
-	}
-
-	response.WriteYfkResponse(ctx, nil, nil)
-}
-
-// Stop 停止指定微网的自平衡服务
-func (c *AutoBalanceController) Stop(ctx *gin.Context) {
-	microgridMrid := ctx.Query("microgridMrid")
-	if microgridMrid == "" {
-		response.WriteYfkResponse(ctx, errors.WithCode(code.ErrValidation, "微网MRID不能为空"), nil)
-		return
-	}
-
-	c.autoBalanceService.Stop(microgridMrid)
-	response.WriteYfkResponse(ctx, nil, nil)
 }
 
 // GetState 获取指定微网的自平衡状态

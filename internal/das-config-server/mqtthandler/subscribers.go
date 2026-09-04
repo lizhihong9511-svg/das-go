@@ -189,22 +189,26 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 	}
 
 	// 根据动作和步骤执行相应操作
-	// 自平衡启停规则:
-	// 1. 离网开始(OffGrid+Start)  -> 停止自平衡(离网流程开始，避免与构网指令冲突)
-	// 2. 离网成功(OffGrid+Finish) -> 开启自平衡(黑启动成功,系统在离网运行)
-	// 3. 并网开始(OnGrid+Start)   -> 停止自平衡(并网开始，避免干扰并网操作)
-	// 4. 并网成功(OnGrid+Finish) -> 启动并网SOC维护(由大电网支撑,维持储能在50%-90%)
-	// 5. 并网异常(OnGrid+Failure) -> 恢复自平衡(并网失败,系统仍在离网运行)
+	// 自平衡/并网SOC维护启停与光伏限功率规则:
+	// 1. 离网开始(OffGrid+Start)  -> 停止并网SOC维护 + 停止自平衡，保持光伏限功率
+	// 2. 离网成功(OffGrid+Finish) -> 开启自平衡(黑启动成功,系统在离网运行,由自平衡接管光伏)
+	// 3. 并网开始(OnGrid+Start)   -> 仅停止自平衡，保持光伏限功率
+	// 4. 并网成功(OnGrid+Finish)  -> 取消光伏限功率(大电网已可吸收过剩功率)并启动并网SOC维护
+	// 5. 并网异常(OnGrid+Failure) -> 恢复自平衡(并网失败,系统仍在离网运行,光伏保持受限)
 	switch stateMsg.Action {
 	case service.BlackStartOnGrid:
 		if stateMsg.Step == api.StepStart {
-			// 收到并网指令,停止自平衡
-			log.Infof("[自平衡-黑启动协同] 微网%s收到并网指令,停止自平衡",
+			// 收到并网指令,仅停止自平衡调控,保持光伏限功率直到并网成功
+			// 并网过程中微网仍离网运行，取消限功率会导致光伏满发，而且和并网过程切除分布式电源冲突
+			log.Infof("[自平衡-黑启动协同] 微网%s收到并网指令,停止自平衡调控(保持光伏限功率)",
 				stateMsg.MicrogridMrid)
 			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
 		} else if stateMsg.Step == api.StepFinish {
-			// 并网成功,停止自平衡并启动并网SOC维护
+			// 并网成功,停止自平衡、取消光伏限功率并启动并网SOC维护
 			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
+			log.Infof("[自平衡-黑启动协同] 微网%s并网成功,取消光伏限功率",
+				stateMsg.MicrogridMrid)
+			autoBalanceSvcIns.CancelPVLimPower(stateMsg.MicrogridMrid)
 			log.Infof("[自平衡-黑启动协同] 微网%s并网成功,启动并网SOC维护",
 				stateMsg.MicrogridMrid)
 			ctx := context.Background()
@@ -225,12 +229,18 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 	case service.BlackStartOffGrid:
 		ctx := context.Background()
 		if stateMsg.Step == api.StepStart {
-			// 收到离网流程开始指令,停止当前调控任务(避免构网与自平衡指令冲突)
-			log.Infof("[自平衡-黑启动协同] 微网%s收到离网流程开始指令,停止当前调控任务",
+			// 1. 先停并网SOC维护：离网流程中黑启动服务将接管储能(切除负荷、储能构网)，
+			//    SOC维护周期下发的充放电指令会与构网控制争抢同一批PCS，须在流程开始前退出。
+			log.Infof("[自平衡-黑启动协同] 微网%s收到离网流程开始指令,停止并网SOC维护",
+				stateMsg.MicrogridMrid)
+			autoBalanceSvcIns.StopGridSOCMaintenance(stateMsg.MicrogridMrid)
+			// 2. 再停自平衡调控(避免构网与自平衡指令冲突)
+			// 保持光伏限功率:离网/构网过程中光伏受限可避免功率过剩冲击构网过程
+			log.Infof("[自平衡-黑启动协同] 微网%s停止自平衡调控任务(保持光伏限功率)",
 				stateMsg.MicrogridMrid)
 			autoBalanceSvcIns.Stop(stateMsg.MicrogridMrid)
 		} else if stateMsg.Step == api.StepFinish {
-			// 黑启动离网成功,停止并网SOC维护并开启自平衡调控
+			// 黑启动离网成功,停止并网SOC维护(幂等兜底,正常已在离网开始时停止)并开启自平衡调控
 			log.Infof("[自平衡-黑启动协同] 微网%s黑启动离网成功,开启自平衡调控",
 				stateMsg.MicrogridMrid)
 			autoBalanceSvcIns.StopGridSOCMaintenance(stateMsg.MicrogridMrid)

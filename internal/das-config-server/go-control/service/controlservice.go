@@ -141,6 +141,30 @@ func (s *ControlService) SendYkCmdSyn(req model.CtrlReqInfo) *model.SyncCmdResul
 	return &model.SyncCmdResult{Success: true, Reason: ""}
 }
 
+// SendYkCmdSynDetail 发送遥控请求（同步执行），并返回每个 MRID 的明细结果
+// 与 SendYkCmdSyn 的区别：SendYkCmdSyn 在成功时丢弃了逐点结果，只返回聚合的 Success；
+// 本方法保留逐点结果列表，便于调用方统计部分成功/部分失败。
+// 与 SendSetCmdSynDetail 保持一致的"逐点明细"模型（两者共用 waitForControlResults）。
+func (s *ControlService) SendYkCmdSynDetail(req model.CtrlReqInfo) ([]model.TmpControlResult, error) {
+	if len(req.Data) == 0 {
+		return nil, fmt.Errorf("遥控数据不能为空")
+	}
+	var mrids []string
+	for _, data := range req.Data {
+		if data.MRID == "" {
+			return nil, fmt.Errorf("遥控MRID不能为空")
+		}
+		mrids = append(mrids, data.MRID)
+	}
+	if err := s.SendYkCmd(req); err != nil {
+		log.Printf("同步遥控发送失败: %v", err)
+		return nil, err
+	}
+	// 复用与设点一致的逐点等待逻辑：轮询 t_tmp_control_result:{uuid}:{mrid}
+	results, _ := s.waitForControlResults(req.UUID, mrids, syncWaitTimeoutSec)
+	return results, nil
+}
+
 // SendPwYkCmdSyn 发送配网遥控请求（根据设备类型解析MRID）同步方法
 // 发送请求后轮询 Redis 等待 MQTT 返回结果，超时 30 秒
 func (s *ControlService) SendPwYkCmdSyn(c *gin.Context, req model.CtrlReqInfo) *model.SyncCmdResult {
