@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
@@ -17,19 +18,30 @@ type TaskSubmitter struct {
 	wg           sync.WaitGroup
 	MsgHandler   *MQMsgHandler
 	taskManager  *YKTaskListManager
+	workerCount  int
 }
 
 // NewTaskSubmitter 创建新的任务提交器
+// 队列大小与 worker 数量通过 yaml 配置读取（control.task-queue-size / control.task-worker-count），
+// 未配置时使用 config.DefaultTaskQueueSize / config.DefaultTaskWorkerCount。
 func NewTaskSubmitter(redisUtil *redis.Client, mqttProducer *mqtt.Client) *TaskSubmitter {
+	queueSize := config.GetTaskQueueSize()
+	workerCount := config.GetTaskWorkerCount()
+
 	ts := &TaskSubmitter{
 		redisUtil:    redisUtil,
 		mqttProducer: mqttProducer,
-		taskQueue:    make(chan YKTask, 100), // 缓冲通道，可根据需要调整大小
+		taskQueue:    make(chan YKTask, queueSize),
 		taskManager:  GetInstance(redisUtil),
+		workerCount:  workerCount,
 	}
 
-	// 启动工作协程处理任务
-	go ts.startWorker()
+	log.Printf("任务提交器初始化: 队列容量=%d, worker数量=%d", queueSize, workerCount)
+
+	// 启动固定数量的工作协程处理任务（限制并发数，避免无限制创建 goroutine）
+	for i := 0; i < ts.workerCount; i++ {
+		go ts.startWorker()
+	}
 
 	// 启动定期检查任务状态
 	ts.taskManager.StartPeriodicCheck()
@@ -43,10 +55,15 @@ func (ts *TaskSubmitter) SubmitTask(task YKTask) error {
 	task.SetRedisUtil(ts.redisUtil)
 	task.SetMQTTProducer(ts.mqttProducer)
 
-	// 将任务放入队列（注意：任务已在 MQMsgHandler 中添加到了 taskManager，此处不再重复添加）
-	ts.taskQueue <- task
-
-	return nil
+	// 非阻塞写入：队列满时立即返回错误，避免阻塞调用方（HandleMsg 的消息处理线程），
+	// 否则大批量请求时任务队列写满会导致消息处理线程卡死，进而无法接收新的遥控请求。
+	// 调用方（MQMsgHandler）在收到错误后需负责回滚已加的锁。
+	select {
+	case ts.taskQueue <- task:
+		return nil
+	default:
+		return fmt.Errorf("任务队列已满，当前容量 %d，请稍后重试", cap(ts.taskQueue))
+	}
 }
 
 // SubmitTasks 批量提交任务
@@ -60,11 +77,13 @@ func (ts *TaskSubmitter) SubmitTasks(tasks []YKTask) error {
 	return nil
 }
 
-// startWorker 启动工作协程
+// startWorker 工作协程：从队列取出任务并执行。
+// worker 数量由 workerCount 固定，因此同时执行的任务数被限制在 workerCount 以内，
+// 从根本上避免无限制创建 goroutine 导致的资源耗尽。
 func (ts *TaskSubmitter) startWorker() {
 	for task := range ts.taskQueue {
 		ts.wg.Add(1)
-		go func(t YKTask) {
+		func(t YKTask) {
 			defer ts.wg.Done()
 			// 异常保护：与 Java try/catch 对应，确保单个任务 panic 不影响其他任务
 			defer func() {
