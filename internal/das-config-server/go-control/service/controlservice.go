@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -143,7 +144,7 @@ func (s *ControlService) SendYkCmdSyn(req model.CtrlReqInfo) *model.SyncCmdResul
 
 // SendPwYkCmdSyn 发送配网遥控请求（根据设备类型解析MRID）同步方法
 // 发送请求后轮询 Redis 等待 MQTT 返回结果，超时 30 秒
-func (s *ControlService) SendPwYkCmdSyn(c *gin.Context, req model.CtrlReqInfo) *model.SyncCmdResult {
+func (s *ControlService) SendPwYkCmdSyn(c context.Context, req model.CtrlReqInfo) *model.SyncCmdResult {
 	// 如果时间戳为0，自动设置为当前时间
 	if req.Time == 0 {
 		req.Time = time.Now().UnixMilli()
@@ -258,7 +259,7 @@ func (s *ControlService) waitForPWParamResult(uuid string, deviceId string, time
 }
 
 // resolvePwYkData 解析配网遥控 MRID，返回新的数据副本（不修改入参）
-func (s *ControlService) resolvePwYkData(c *gin.Context, data []model.CtrlReqData) ([]model.CtrlReqData, error) {
+func (s *ControlService) resolvePwYkData(c context.Context, data []model.CtrlReqData) ([]model.CtrlReqData, error) {
 	if s.equipmentRepo == nil {
 		return nil, fmt.Errorf("设备查询服务未初始化")
 	}
@@ -277,7 +278,7 @@ func (s *ControlService) resolvePwYkData(c *gin.Context, data []model.CtrlReqDat
 		id := parts[0]
 
 		// 查询设备
-		equipment, err := s.equipmentRepo.GetById(c, id)
+		equipment, err := s.equipmentRepo.GetByIdContext(c, id)
 		if err != nil || equipment == nil {
 			return nil, fmt.Errorf("设备查询为空")
 		}
@@ -289,7 +290,7 @@ func (s *ControlService) resolvePwYkData(c *gin.Context, data []model.CtrlReqDat
 			ykMrid = equipment.Mrid + ":" + parts[1]
 		} else {
 			// 查询绑定的RTU
-			rtu, err := s.equipmentRepo.GetById(c, *equipment.ParentMrid)
+			rtu, err := s.equipmentRepo.GetByIdContext(c, *equipment.ParentMrid)
 			if err != nil || rtu == nil {
 				return nil, fmt.Errorf("设备绑定的rtu查询为空")
 			}
@@ -343,7 +344,6 @@ func (s *ControlService) SendPwYkCmd(c *gin.Context, req model.CtrlReqInfo) erro
 	}
 
 	req.Code = conf.YkCodeYkReq
-
 	resolved, err := s.resolvePwYkData(c, req.Data)
 	if err != nil {
 		return err

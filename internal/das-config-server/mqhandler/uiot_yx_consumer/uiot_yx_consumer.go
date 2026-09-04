@@ -8,7 +8,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"github.com/gin-gonic/gin"
 )
 
 func HandleMessage(ctx context.Context, srv srv_interface.Service, body []byte) error {
@@ -95,7 +94,7 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 				go func() {
 					for _, equipmentMrid := range blackStartOffGridSwitch {
 						// 进行黑启动离网流程判断
-						srv.BlackStartService().OfflineProcess(&gin.Context{}, equipmentMrid)
+						srv.BlackStartService().OfflineProcess(ctx, equipmentMrid)
 					}
 				}()
 			}

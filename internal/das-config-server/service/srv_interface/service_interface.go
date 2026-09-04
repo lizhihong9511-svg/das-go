@@ -1077,12 +1077,12 @@ type ManagerInhibitionInfoService interface {
 // BlackStartService 黑启动服务接口
 type BlackStartService interface {
 	HandleMQTTMessage(payload string) error
-	QueryInitial(c *gin.Context, mrid string) (*black_strat.InitialDataVO, error)
-	QueryHistory(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
-	QueryBigPowerAndPv(c *gin.Context, mrid string) (*black_strat.BigPowerAndPv, error)
-	OfflineProcess(c *gin.Context, switchList string)
-	OnlineProcess(c *gin.Context, powerAreaMrid string)
-	QueryHistoryPage(c *gin.Context, dto black_strat.BlackHistoryDTO) ([]*tblackstarthistory.TBlackStartHistory, int64, error)
+	OfflineProcess(c context.Context, switchList string)
+	OnlineProcess(c context.Context, powerAreaMrid string)
+	QueryBigPowerAndPv(c context.Context, mrid string) (*black_strat.BigPowerAndPv, error)
+	QueryInitial(c context.Context, mrid string) (*black_strat.InitialDataVO, error)
+	QueryHistory(c context.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
+	QueryHistoryPage(c context.Context, dto black_strat.BlackHistoryDTO) ([]*tblackstarthistory.TBlackStartHistory, int64, error)
 }
 
 // AutoBalanceService 储能自平衡服务接口

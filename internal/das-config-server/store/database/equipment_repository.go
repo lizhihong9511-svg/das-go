@@ -1471,6 +1471,17 @@ func (r *equipmentRepository) GetById(c *gin.Context, mrid string) (*tbaseequipm
 	return &record, nil
 }
 
+func (r *equipmentRepository) GetByIdContext(c context.Context, mrid string) (*tbaseequipment.TBaseEquipment, error) {
+	var record tbaseequipment.TBaseEquipment
+	result := r.db.WithContext(c).
+		Where("mrid = ?", mrid).
+		First(&record)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return &record, nil
+}
+
 func (r *equipmentRepository) GetOneByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) (*tbaseequipment.TBaseEquipment, error) {
 	var record tbaseequipment.TBaseEquipment
 	query := r.db.WithContext(c).Select("mrid,name,alias_name,description,path_name,path_alias_name,equipment_type,aggregate,normally_service_flag,\"model\",manufacturer,madein,production_num,production_date,phyasset_id," +

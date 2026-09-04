@@ -93,6 +93,7 @@ type EquipmentRepository interface {
 	Add(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
 	UpdateEquipment(c *gin.Context, t *tbaseequipment.TBaseEquipment) (bool, error)
 	GetById(c *gin.Context, mrid string) (*tbaseequipment.TBaseEquipment, error)
+	GetByIdContext(c context.Context, mrid string) (*tbaseequipment.TBaseEquipment, error)
 	GetListByType(c *gin.Context, equipmentType *int64, equipmentSmallType *int64) ([]*tbaseequipment.TBaseEquipment, error)
 	GetOneByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) (*tbaseequipment.TBaseEquipment, error)
 	GetListByDTO(c *gin.Context, dto equipment.EquipmentQueryOneDTO) ([]*tbaseequipment.TBaseEquipment, error)

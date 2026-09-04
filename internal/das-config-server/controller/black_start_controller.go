@@ -58,7 +58,8 @@ func (c BlackStartController) QueryInitial(context *gin.Context) {
 // @Router       /black/start/queryBigPowerAndPv [get]
 func (c BlackStartController) QueryBigPowerAndPv(context *gin.Context) {
 	microgridMrid := context.Query("microgridMrid")
-	res, err := c.blackStartService.QueryBigPowerAndPv(context, microgridMrid)
+	ctx := context.Request.Context()
+	res, err := c.blackStartService.QueryBigPowerAndPv(ctx, microgridMrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -128,7 +129,8 @@ func (c BlackStartController) OfflineProcess(context *gin.Context) {
 		return
 	}
 	switchList := s.SwitchList
-	c.blackStartService.OfflineProcess(context, switchList)
+	ctx := context.Request.Context()
+	c.blackStartService.OfflineProcess(ctx, switchList)
 	response.WriteYfkResponse(context, nil, nil)
 }
 
