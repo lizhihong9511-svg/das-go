@@ -60,6 +60,12 @@ const (
 	// MaxSOCThreshold SOC上限阈值（90%），防止过充
 	MaxSOCThreshold = 90.0
 
+	// SOCValidMin SOC遥测有效值下限（0%）
+	SOCValidMin = 0.0
+
+	// SOCValidMax SOC遥测有效值上限（100%）
+	SOCValidMax = 100.0
+
 	// PowerDeadband 功率死区(kW)，-0.1~+0.1之间不调节
 	PowerDeadband = 0.1
 
@@ -1024,9 +1030,10 @@ func (s *autoBalanceService) getStorageSOC(storage *tbaseequipment.TBaseEquipmen
 		if quality, ok := socData["quality"]; ok && cast.ToInt(quality) == 1 {
 			if val, ok := socData["value"]; ok {
 				soc := cast.ToFloat64(val)
-				if soc >= 0 {
+				if soc >= SOCValidMin && soc <= SOCValidMax {
 					return soc
 				}
+				log.Warnf("储能自平衡服务:储能设备%s的主SOC值异常,soc=%.2f,有效范围%.0f-%.0f", storage.Mrid, soc, SOCValidMin, SOCValidMax)
 			}
 		} else {
 			log.Debugf("储能自平衡服务:储能设备%s的SOC数据无效,quality=%v,尝试备用方案",
@@ -1059,9 +1066,11 @@ func (s *autoBalanceService) getStorageSOC(storage *tbaseequipment.TBaseEquipmen
 		// 检查SOC值(仅当数据有效时)
 		if val, ok := bmsData["value"]; ok {
 			soc := cast.ToFloat64(val)
-			if soc >= 0 {
+			if soc >= SOCValidMin && soc <= SOCValidMax {
 				totalSOC += soc
 				validCount++
+			} else {
+				log.Warnf("储能自平衡服务:储能设备%s的BMS%s SOC值异常,soc=%.2f,有效范围%.0f-%.0f", storage.Mrid, bmsTag, soc, SOCValidMin, SOCValidMax)
 			}
 		}
 	}
