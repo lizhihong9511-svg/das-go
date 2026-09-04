@@ -1,5 +1,34 @@
 package config
 
+import (
+	"github.com/spf13/viper"
+)
+
+// 任务提交器相关配置
+const (
+	// 默认任务队列大小与 worker 数量
+	DefaultTaskQueueSize   = 100 // 任务队列缓冲容量
+	DefaultTaskWorkerCount = 20  // 同时执行任务的 worker 数量
+)
+
+// GetTaskQueueSize 获取任务队列大小（支持通过 yaml 配置覆盖）
+// 配置项：control.task-queue-size
+func GetTaskQueueSize() int {
+	if v := viper.GetInt("control.task-queue-size"); v > 0 {
+		return v
+	}
+	return DefaultTaskQueueSize
+}
+
+// GetTaskWorkerCount 获取任务执行 worker 数量（支持通过 yaml 配置覆盖）
+// 配置项：control.task-worker-count
+func GetTaskWorkerCount() int {
+	if v := viper.GetInt("control.task-worker-count"); v > 0 {
+		return v
+	}
+	return DefaultTaskWorkerCount
+}
+
 // 控制常量定义
 const (
 	// 权限定义

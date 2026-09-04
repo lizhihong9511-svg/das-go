@@ -211,6 +211,8 @@ func (ct *CtrlTask) waitAndgetYKRspResult(reqInfo *model.AcqCtrlReqInfo, timeout
 	mrid := reqInfo.Data[0].MRID
 	// 在这里应该轮询Redis获取结果，直到超时或获取到结果
 	startTime := time.Now()
+	sleepMs := 100          // 初始轮询间隔 100ms
+	const maxSleepMs = 1000 // 最大轮询间隔 1s
 	for {
 		// 检查是否超时
 		if time.Since(startTime).Milliseconds() >= int64(timeoutMs) {
@@ -244,8 +246,14 @@ func (ct *CtrlTask) waitAndgetYKRspResult(reqInfo *model.AcqCtrlReqInfo, timeout
 			}, nil
 		}
 
-		// 短暂休眠后继续轮询
-		time.Sleep(100 * time.Millisecond)
+		// 轮询间隔逐步增大，减少高频轮询对 Redis 的压力
+		time.Sleep(time.Duration(sleepMs) * time.Millisecond)
+		if sleepMs < maxSleepMs {
+			sleepMs *= 2
+			if sleepMs > maxSleepMs {
+				sleepMs = maxSleepMs
+			}
+		}
 	}
 }
 

@@ -115,6 +115,9 @@ func run(opts *options.Options) app.RunFunc {
 		}
 		// MQTT（内部会初始化 ControlService，供 RegistrySubscribers 中的服务使用）
 		err = initMqtt(opts.MQTTOptions)
+		if err != nil {
+			return err
+		}
 
 		cfg, err := config.CreateConfigFromOptions(opts)
 		if err != nil {
@@ -181,7 +184,9 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 	}
 
 	// 初始化 ControlService 单例（必须在 RegistrySubscribers 之前，因为 subscribe 中会创建 AutoBalanceService 等依赖 ControlService 的服务）
-	initControlService()
+	if err := initControlService(); err != nil {
+		return err
+	}
 
 	// 订阅主题
 	err = mqtthandler.RegistrySubscribers(context.Background(), ins)
@@ -217,23 +222,23 @@ func runMigration() error {
 
 // initControlService 初始化 ControlService 单例
 // 在 MQTT 和 Redis 初始化完成后调用，供各控制器直接使用
-func initControlService() {
+// 失败时返回具体错误原因，由调用方决定是否中止启动，避免静默失败导致后续路由注册阶段 panic
+func initControlService() error {
 	redisClient, err := datasource.GetRedisManager().GetClient("DB0")
 	if err != nil {
-		log.Warnf("初始化 ControlService 失败: 获取 Redis 客户端失败: %v", err)
-		return
+		return fmt.Errorf("初始化 ControlService 失败: 获取 Redis 客户端(DB0)失败: %w", err)
 	}
 	goControlRedis := goControlRedis.NewClient(redisClient.Client)
 
 	mqttPublisher := mqtthandler.GetPublisher()
 	if mqttPublisher == nil || mqttPublisher.GetClient() == nil {
-		log.Warn("初始化 ControlService 失败: MQTT Publisher 未就绪")
-		return
+		return fmt.Errorf("初始化 ControlService 失败: MQTT Publisher 未就绪（请检查 MQTT 配置是否完整、broker 是否连接成功）")
 	}
 	mqttClient := goControlMqtt.NewClientWithExisting(mqttPublisher.GetClient())
 
 	goControlService.InitControlService(mqttClient, goControlRedis)
 	log.Info("ControlService 单例初始化完成")
+	return nil
 }
 func initNATS() error {
 	_, err := message.InitAndRegisterNATSConsumer(natsmqhandler.RegisterConsumers(service.NewService()))

@@ -129,6 +129,10 @@ func (dt *DirectCtrlTask) Run() {
 }
 
 // DoTask 执行任务
+// 注意：DirectCtrlTask 不遵循 CtrlTask 的模板方法模式（DoBefore/doTask/DoAfter 链路）。
+// 其执行入口是 Run()，Run 内部自行组合 SelectTask.DoTask 与 ExecuteTask.DoTask 完成"预置+执行"。
+// 本方法直接转发到 Run，仅用于满足 YKTask 接口的潜在统一调用入口。
+// 禁止在 Run() 内部再回调本方法，否则会形成无限递归。
 func (dt *DirectCtrlTask) DoTask(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) bool {
 	// 直接调用Run方法，因为直接控制任务的逻辑比较特殊
 	dt.Run()

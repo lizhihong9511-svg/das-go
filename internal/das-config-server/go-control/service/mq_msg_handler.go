@@ -242,8 +242,13 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 		// 提交任务
 		err := h.TaskSubmitter.SubmitTask(task)
 		if err != nil {
-			log.Printf("提交任务失败: %v", err)
-			return
+			log.Printf("提交任务失败: %v, 任务信息=%+v", err, taskInfo)
+			// 提交失败：回滚该任务已加的锁，避免锁残留导致后续请求被误判为"已锁定"
+			if mqTagType == conf.MQTagTypeControl || mqTagType == conf.MQTagTypeSetpoint {
+				h.YKPointLocker.DelLockInfo(taskInfo.YKData.MRID)
+			}
+			task.SendToGWProxy(model.YKRspResultFailed, "提交任务失败："+err.Error())
+			continue // 跳过当前任务，继续处理剩余任务
 		}
 	}
 

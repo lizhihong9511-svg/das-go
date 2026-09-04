@@ -200,16 +200,40 @@ func (locker *YKPointLocker) LockPoint(task YKTask) (bool, error) {
 }
 
 // DelLockInfo 删除指定遥控点的锁定信息
+// 保持同步执行，确保"任务返回前锁已删除"的强保证；
+// 在删除后增加校验与重试，提高 Redis 瞬时异常下的删除可靠性。
 func (locker *YKPointLocker) DelLockInfo(mrid string) {
 	if mrid == "" {
 		return
 	}
 	ykCommonUtil := util.NewYKCommonUtil()
 	ykLockKey := ykCommonUtil.GetYkLockKey(mrid)
-	err := locker.RedisUtil.Del(ykLockKey)
-	if err != nil {
-		log.Printf("删除遥控点锁定信息失败! mrid=%s, err=%v", mrid, err)
-	} else {
-		log.Printf("删除遥控点锁定信息成功! mrid=%s", mrid)
+
+	const maxRetry = 3
+	const retryInterval = 50 * time.Millisecond
+
+	for i := 0; i < maxRetry; i++ {
+		err := locker.RedisUtil.Del(ykLockKey)
+		if err != nil {
+			log.Printf("删除遥控点锁定信息失败! mrid=%s, err=%v, 第%d次", mrid, err, i+1)
+			time.Sleep(retryInterval)
+			continue
+		}
+
+		// 删除后校验：确认锁确实已不存在
+		hasKey, chkErr := locker.RedisUtil.HasKey(ykLockKey)
+		if chkErr != nil {
+			log.Printf("校验遥控点锁定信息删除状态失败! mrid=%s, err=%v, 第%d次", mrid, chkErr, i+1)
+			time.Sleep(retryInterval)
+			continue
+		}
+		if !hasKey {
+			log.Printf("删除遥控点锁定信息成功! mrid=%s", mrid)
+			return
+		}
+		log.Printf("删除遥控点锁定信息后仍检测到残留! mrid=%s, 第%d次, 准备重试", mrid, i+1)
+		time.Sleep(retryInterval)
 	}
+
+	log.Printf("删除遥控点锁定信息最终失败! mrid=%s, 已重试%d次, 锁将依赖TTL自动过期", mrid, maxRetry)
 }
