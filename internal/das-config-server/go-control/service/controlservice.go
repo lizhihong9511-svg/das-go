@@ -22,6 +22,10 @@ var (
 	controlServiceOnce    sync.Once
 )
 
+// syncWaitTimeoutSec 同步等待控制结果(遥控/直接控制/设点)的超时秒数。
+// 需小于遥控点锁的 TTL(23 秒)，避免锁先过期被 CheckTaskStatus 误判为超时。
+const syncWaitTimeoutSec = 20
+
 // InitControlService 初始化全局 ControlService 单例（在应用启动时调用一次）
 func InitControlService(mqttClient *myMqtt.Client, redisClient *redis.Client) {
 	controlServiceOnce.Do(func() {
@@ -120,7 +124,7 @@ func (s *ControlService) SendYkCmdSyn(req model.CtrlReqInfo) *model.SyncCmdResul
 		log.Printf("同步遥控发送失败: %v", err)
 		return &model.SyncCmdResult{Success: false, Reason: err.Error()}
 	}
-	results, success := s.waitForControlResults(req.UUID, mrids, 30)
+	results, success := s.waitForControlResults(req.UUID, mrids, syncWaitTimeoutSec)
 	if !success {
 		var reasons []string
 		for _, r := range results {
@@ -167,7 +171,7 @@ func (s *ControlService) SendPwYkCmdSyn(c *gin.Context, req model.CtrlReqInfo) *
 	}
 
 	// 等待结果（与设点共用同一套等待逻辑）
-	results, success := s.waitForControlResults(req.UUID, mrids, 30)
+	results, success := s.waitForControlResults(req.UUID, mrids, syncWaitTimeoutSec)
 	if !success {
 		var reasons []string
 		for _, r := range results {
@@ -475,7 +479,7 @@ func (s *ControlService) SendSetCmdSyn(req model.SetpointReqInfo) *model.SyncCmd
 	}
 
 	// 等待结果（与配网遥控共用同一套等待逻辑）
-	results, success := s.waitForControlResults(req.UUID, mrids, 30)
+	results, success := s.waitForControlResults(req.UUID, mrids, syncWaitTimeoutSec)
 	if !success {
 		var reasons []string
 		for _, r := range results {
@@ -490,6 +494,33 @@ func (s *ControlService) SendSetCmdSyn(req model.SetpointReqInfo) *model.SyncCmd
 		return &model.SyncCmdResult{Success: false, Reason: reason}
 	}
 	return &model.SyncCmdResult{Success: true, Reason: ""}
+}
+
+// SendSetCmdSynDetail 发送设置点请求命令（同步执行），并返回每个 MRID 的明细结果
+// 与 SendSetCmdSyn 的区别：返回逐点的结果列表，便于调用方统计部分成功/部分失败。
+func (s *ControlService) SendSetCmdSynDetail(req model.SetpointReqInfo) ([]model.TmpControlResult, error) {
+	if len(req.Data) == 0 {
+		return nil, fmt.Errorf("设置点数据不能为空")
+	}
+
+	// 提取所有 MRID
+	var mrids []string
+	for _, data := range req.Data {
+		if data.MRID == "" {
+			return nil, fmt.Errorf("设置点MRID不能为空")
+		}
+		mrids = append(mrids, data.MRID)
+	}
+
+	// 复用异步发送逻辑
+	if err := s.SendSetCmd(req); err != nil {
+		log.Printf("同步设点命令发送失败: %v", err)
+		return nil, err
+	}
+
+	// 等待结果（与配网遥控共用同一套等待逻辑）
+	results, _ := s.waitForControlResults(req.UUID, mrids, syncWaitTimeoutSec)
+	return results, nil
 }
 
 // waitForControlResults 轮询 Redis 等待控制命令（遥控/设点）执行结果

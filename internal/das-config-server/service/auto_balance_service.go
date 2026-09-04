@@ -13,6 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/auto_balance"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
+	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	controlService "git.utapp.cn/das-go/internal/das-config-server/go-control/service"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tautobalancehistory"
@@ -1997,6 +1998,86 @@ func (s *autoBalanceService) sendPVParamCommand(pv *tbaseequipment.TBaseEquipmen
 	return nil
 }
 
+// pvParamItem 单台光伏的设点参数项
+type pvParamItem struct {
+	MRID       string // 完整 MRID（含参数名后缀）
+	paramName  string // 参数名（用于日志）
+	paramValue any    // 参数值
+}
+
+// sendPVParamBatch 批量下发多台光伏的设点命令（单请求含多个点）
+// 将所有设点项组装到一个 SetpointReqInfo 中一次下发，降低采集服务与 Redis 压力，
+// 与黑启动批量遥控保持一致的"单请求批量"模型。
+// 返回逐点结果：key 为完整 MRID，value 为是否成功。
+func (s *autoBalanceService) sendPVParamBatch(items []pvParamItem) map[string]bool {
+	result := make(map[string]bool, len(items))
+	if len(items) == 0 {
+		return result
+	}
+
+	data := make([]model.SetpointReqData, 0, len(items))
+	for _, it := range items {
+		if it.MRID == "" {
+			continue
+		}
+		data = append(data, model.SetpointReqData{
+			BaseData: model.BaseData{
+				MRID: it.MRID,
+				Type: 0,
+			},
+			DecValue: cast.ToFloat64(it.paramValue),
+		})
+	}
+	if len(data) == 0 {
+		return result
+	}
+
+	req := model.SetpointReqInfo{
+		ReqInfo: model.ReqInfo{
+			Operator: AutoBalanceOperator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		},
+		Data: data,
+	}
+
+	results, err := s.controllerService.SendSetCmdSynDetail(req)
+	if err != nil {
+		log.Errorf("设点命令批量下发失败: %v", err)
+		// 全部标记失败
+		for _, it := range items {
+			if it.MRID != "" {
+				result[it.MRID] = false
+			}
+		}
+		return result
+	}
+
+	// 逐点统计结果
+	for _, r := range results {
+		result[r.Mrid] = r.Result == conf.YKRspResultSuccess
+	}
+	// 未返回结果的 mrid 视为失败（采集未应答）
+	for _, it := range items {
+		if it.MRID == "" {
+			continue
+		}
+		if _, ok := result[it.MRID]; !ok {
+			result[it.MRID] = false
+		}
+	}
+	return result
+}
+
+// markPVLimited 标记某台光伏为"已限功率"状态（更新内存映射 + 异步持久化 Redis）
+func (s *autoBalanceService) markPVLimited(microgridMrid, pvMrid string) {
+	s.pvLimMutex.Lock()
+	s.pvLimitedDevices[microgridMrid][pvMrid] = true
+	s.pvLimMutex.Unlock()
+	// 异步写入 Redis 持久化（避免阻塞持锁路径）
+	go s.savePVLimitedDeviceToRedis(microgridMrid, pvMrid)
+}
+
 // getPVEquipments 获取指定微网的光伏设备列表（带缓存，TTL=CacheTTL）
 func (s *autoBalanceService) getPVEquipments(microgridMrid string) ([]*tbaseequipment.TBaseEquipment, error) {
 	// 先查缓存（含TTL检查）
@@ -2051,7 +2132,7 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 		log.Debugf("微网%s无光伏设备，跳过限功率", microgridMrid)
 		return
 	}
-
+	log.Infof("微网%s光伏限功率开始，共%d台光伏", microgridMrid, len(pvs))
 	// 命令时序锁：保证与 cancelAllPVLimPower 互斥，消除并发命令交错竞态
 	s.pvCmdMutex.Lock()
 	defer s.pvCmdMutex.Unlock()
@@ -2063,12 +2144,13 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 	}
 	s.pvLimMutex.Unlock()
 
-	var successCount, failCount, skipCount int
+	// 过滤出需要限功率的光伏（跳过已限功率的）
+	var todo []*tbaseequipment.TBaseEquipment
+	var skipCount int
 	for _, pv := range pvs {
 		if pv == nil {
 			continue
 		}
-		// 已成功的跳过（短时持锁读）
 		s.pvLimMutex.RLock()
 		alreadyLimited := s.pvLimitedDevices[microgridMrid] != nil && s.pvLimitedDevices[microgridMrid][pv.Mrid]
 		s.pvLimMutex.RUnlock()
@@ -2076,17 +2158,65 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 			skipCount++
 			continue
 		}
-		if err := s.sendPVLimPowerCommand(pv); err != nil {
-			log.Errorf("微网%s光伏%s限功率失败: %v", microgridMrid, pv.Mrid, err)
-			failCount++
+		todo = append(todo, pv)
+	}
+
+	successCount, failCount := 0, 0
+	if len(todo) > 0 {
+		if s.pvLimSwitchIsYK {
+			// 遥控点：逐台下发（遥控走 SendYkCmdSyn）
+			for _, pv := range todo {
+				if err := s.sendPVLimPowerCommand(pv); err != nil {
+					log.Errorf("微网%s光伏%s限功率失败: %v", microgridMrid, pv.Mrid, err)
+					failCount++
+					continue
+				}
+				s.markPVLimited(microgridMrid, pv.Mrid)
+				successCount++
+			}
 		} else {
-			// 更新内存映射（短时持锁写）
-			s.pvLimMutex.Lock()
-			s.pvLimitedDevices[microgridMrid][pv.Mrid] = true
-			s.pvLimMutex.Unlock()
-			successCount++
-			// 异步写入 Redis 持久化（避免阻塞持锁路径）
-			go s.savePVLimitedDeviceToRedis(microgridMrid, pv.Mrid)
+			// 设点点：批量下发（单请求含多个点），逐点统计成功/失败
+			// 第一步：批量下发限功率开关启用 SE_LimCtl=1
+			switchItems := make([]pvParamItem, 0, len(todo))
+			for _, pv := range todo {
+				switchItems = append(switchItems, pvParamItem{
+					MRID:       pv.Mrid + ":" + PVLimSwitchCtl,
+					paramName:  PVLimSwitchCtl,
+					paramValue: PVLimEnabledValue,
+				})
+			}
+			switchResults := s.sendPVParamBatch(switchItems)
+
+			// 等待1秒，确保开关生效后再下发功率值
+			time.Sleep(1 * time.Second)
+
+			// 第二步：仅对第一步成功的台下发功率限制值 P_LimVal=50
+			powerItems := make([]pvParamItem, 0, len(todo))
+			for _, pv := range todo {
+				switchMrid := pv.Mrid + ":" + PVLimSwitchCtl
+				if switchResults[switchMrid] {
+					powerItems = append(powerItems, pvParamItem{
+						MRID:       pv.Mrid + ":" + PVLimPowerValue,
+						paramName:  PVLimPowerValue,
+						paramValue: PVLimPercentage,
+					})
+				}
+			}
+			powerResults := s.sendPVParamBatch(powerItems)
+
+			// 两步都成功的台才算成功，否则失败
+			for _, pv := range todo {
+				switchMrid := pv.Mrid + ":" + PVLimSwitchCtl
+				powerMrid := pv.Mrid + ":" + PVLimPowerValue
+				if switchResults[switchMrid] && powerResults[powerMrid] {
+					s.markPVLimited(microgridMrid, pv.Mrid)
+					successCount++
+				} else {
+					log.Errorf("微网%s光伏%s限功率失败: 开关=%v, 功率值=%v",
+						microgridMrid, pv.Mrid, switchResults[switchMrid], powerResults[powerMrid])
+					failCount++
+				}
+			}
 		}
 	}
 
@@ -2107,17 +2237,68 @@ func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
 		log.Errorf("微网%s取消光伏限功率时查询光伏设备失败: %v", microgridMrid, err)
 		return
 	}
-
+	log.Infof("微网%s取消光伏限功率开始，共%d台光伏", microgridMrid, len(pvs))
 	// 命令时序锁：保证与 limitPVPowerForBalanceCycle 互斥
 	s.pvCmdMutex.Lock()
 	defer s.pvCmdMutex.Unlock()
 
+	// 过滤出有效光伏
+	var todo []*tbaseequipment.TBaseEquipment
 	for _, pv := range pvs {
-		if pv == nil {
-			continue
+		if pv != nil {
+			todo = append(todo, pv)
 		}
-		if err := s.cancelPVLimPower(pv); err != nil {
-			log.Errorf("微网%s光伏%s取消限功率失败: %v", microgridMrid, pv.Mrid, err)
+	}
+
+	if len(todo) > 0 {
+		if s.pvLimSwitchIsYK {
+			// 遥控点：逐台下发
+			for _, pv := range todo {
+				if err := s.cancelPVLimPower(pv); err != nil {
+					log.Errorf("微网%s光伏%s取消限功率失败: %v", microgridMrid, pv.Mrid, err)
+				}
+			}
+		} else {
+			// 设点点：批量下发（单请求含多个点），逐点统计成功/失败
+			// 第一步：批量下发限功率开关保持启用 SE_LimCtl=1
+			switchItems := make([]pvParamItem, 0, len(todo))
+			for _, pv := range todo {
+				switchItems = append(switchItems, pvParamItem{
+					MRID:       pv.Mrid + ":" + PVLimSwitchCtl,
+					paramName:  PVLimSwitchCtl,
+					paramValue: PVLimEnabledValue,
+				})
+			}
+			switchResults := s.sendPVParamBatch(switchItems)
+
+			// 等待1秒，确保开关生效后再下发功率值
+			time.Sleep(1 * time.Second)
+
+			// 第二步：仅对第一步成功的台下发功率恢复值 P_LimVal=100
+			powerItems := make([]pvParamItem, 0, len(todo))
+			for _, pv := range todo {
+				switchMrid := pv.Mrid + ":" + PVLimSwitchCtl
+				if switchResults[switchMrid] {
+					powerItems = append(powerItems, pvParamItem{
+						MRID:       pv.Mrid + ":" + PVLimPowerValue,
+						paramName:  PVLimPowerValue,
+						paramValue: PVLimRestoreValue,
+					})
+				}
+			}
+			powerResults := s.sendPVParamBatch(powerItems)
+
+			// 逐台记录取消限功率结果
+			for _, pv := range todo {
+				switchMrid := pv.Mrid + ":" + PVLimSwitchCtl
+				powerMrid := pv.Mrid + ":" + PVLimPowerValue
+				if switchResults[switchMrid] && powerResults[powerMrid] {
+					log.Infof("微网%s光伏%s取消限功率成功", microgridMrid, pv.Mrid)
+				} else {
+					log.Errorf("微网%s光伏%s取消限功率失败: 开关=%v, 功率恢复值=%v",
+						microgridMrid, pv.Mrid, switchResults[switchMrid], powerResults[powerMrid])
+				}
+			}
 		}
 	}
 
