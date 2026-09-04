@@ -40,7 +40,7 @@ datasource:
 #    auto-migrate: false
 
   - name: acq
-    database: E:/data/yfk_acq.db # 系统所用的数据库名
+    database: D:/data/yfk_acq.db # 系统所用的数据库名
     database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
     host: ${DM_HOST:192.168.59.164}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
@@ -150,7 +150,7 @@ mqtt:
 log:
   name: das-go-config # Logger的名字
   development: true # 是否是开发模式。如果是开发模式，会对DPanicLevel进行堆栈跟踪。
-  level: debug # 日志级别，优先级从低到高依次为：debug, info, warn, error, dpanic, panic, fatal。
+  level: info # 日志级别，优先级从低到高依次为：debug, info, warn, error, dpanic, panic, fatal。
   format: console # 支持的日志输出格式，目前支持console和json两种。console其实就是text格式。
   enable-color: false # 是否开启颜色输出，true:是，false:否
   disable-caller: false # 是否开启 caller，如果开启会在日志中显示调用日志所在的文件、函数和行号
@@ -167,6 +167,11 @@ feature:
   profiling: true # 开启性能分析，可以通过 <host>:<port>/debug/pprof/地址查看程序栈、线程等系统信息，默认值为 true
 
 
+
+# 控制服务配置（遥控/设点任务提交器）
+control:
+  task-queue-size: 100    # 任务队列缓冲容量（默认 100）
+  task-worker-count: 20   # 同时执行任务的 worker 数量（默认 20）
 
 # ===== 定时任务配置 =====
 scheduled-tasks:
@@ -250,3 +255,10 @@ client:
 microgrid:
   blackStart:
     time: 5     #微网黑启动故障自愈超时时间
+
+# 自平衡服务配置
+auto-balance:
+  # 光伏限功率开关是否为遥控/设点点（YK/Setpoint）
+  # true:  开关启停通过遥控接口（SendYkCmdSyn）下发
+  # false: 开关启停通过设点接口（SendSetCmdSyn）下发
+  pv-lim-switch-is-yk: false

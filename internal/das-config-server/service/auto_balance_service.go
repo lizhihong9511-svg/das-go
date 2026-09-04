@@ -134,6 +134,12 @@ const (
 	PVLimitedHashKeyPrefix = "auto_balance:pv_limited:"
 )
 
+// getPVLimSwitchIsYK 获取光伏限功率开关是否为遥控点（支持通过 yaml 配置覆盖）
+// 配置项：auto-balance.pv-lim-switch-is-yk
+func getPVLimSwitchIsYK() bool {
+	return viper.GetBool("auto-balance.pv-lim-switch-is-yk")
+}
+
 // ControlResult 控制命令结果
 type ControlResult struct {
 	Status         string  `json:"status"`
@@ -211,7 +217,7 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		pvLimitedDevices:     make(map[string]map[string]bool),
 		pvEquipmentCache:     make(map[string][]*tbaseequipment.TBaseEquipment),
 		pvEquipmentCacheTime: make(map[string]time.Time),
-		pvLimSwitchIsYK:      viper.GetBool("auto-balance.pv-lim-switch-is-yk"),
+		pvLimSwitchIsYK:      getPVLimSwitchIsYK(),
 	}
 
 	// 启动定时清理缓存的 goroutine，防止已下线设备的缓存永久残留
@@ -1103,6 +1109,9 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 	// 第一步：逐台SOC检查，根据目标方向筛选参与者
 	var qualified []*tbaseequipment.TBaseEquipment
 	var totalQualifiedRatedPower float64
+	// 收集需要挂网的储能（SOC 不达标的），最后统一批量下发
+	var hangupStorages []*tbaseequipment.TBaseEquipment
+	var hangupReasons = make(map[string]string)
 
 	for _, storage := range storages {
 		if storage == nil {
@@ -1116,34 +1125,51 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 		}
 
 		// 根据目标方向判断SOC是否允许参与
+		needHangup := false
+		var hangupReason string
 		if requiredState == Discharging {
 			if soc < MinSOCThreshold {
-				// SOC太低，不能放电 → 挂网
-				if err := s.sendStorageControlCommand(storage, 0, Free); err != nil {
-					log.Errorf("放电模式:储能设备%s SOC=%.1f%%过低，设0挂网失败: %v", storage.Mrid, soc, err)
-					commandResults[storage.Mrid] = ControlResult{Status: "failed", Reason: "挂网失败", Error: err.Error(), Success: false}
-				} else {
-					log.Infof("放电模式:储能设备%s SOC=%.1f%%<%.0f%%，不能放电，设0挂网", storage.Mrid, soc, MinSOCThreshold)
-					commandResults[storage.Mrid] = ControlResult{Status: "soc_excluded", State: "free", Success: true}
-				}
-				continue
+				needHangup = true
+				hangupReason = fmt.Sprintf("放电模式:储能设备%s SOC=%.1f%%<%.0f%%，不能放电，设0挂网", storage.Mrid, soc, MinSOCThreshold)
 			}
-		} else if requiredState == Charging {
+		} else {
 			if soc >= MaxSOCThreshold {
-				// SOC太高，不能充电 → 挂网
-				if err := s.sendStorageControlCommand(storage, 0, Free); err != nil {
-					log.Errorf("充电模式:储能设备%s SOC=%.1f%%过高，设0挂网失败: %v", storage.Mrid, soc, err)
-					commandResults[storage.Mrid] = ControlResult{Status: "failed", Reason: "挂网失败", Error: err.Error(), Success: false}
-				} else {
-					log.Infof("充电模式:储能设备%s SOC=%.1f%%>=%.0f%%，不能充电，设0挂网", storage.Mrid, soc, MaxSOCThreshold)
-					commandResults[storage.Mrid] = ControlResult{Status: "soc_excluded", State: "free", Success: true}
-				}
-				continue
+				needHangup = true
+				hangupReason = fmt.Sprintf("充电模式:储能设备%s SOC=%.1f%%>=%.0f%%，不能充电，设0挂网", storage.Mrid, soc, MaxSOCThreshold)
 			}
+		}
+
+		if needHangup {
+			hangupStorages = append(hangupStorages, storage)
+			hangupReasons[storage.Mrid] = hangupReason
+			continue
 		}
 
 		qualified = append(qualified, storage)
 		totalQualifiedRatedPower += ratedPower
+	}
+
+	// 批量下发挂网命令
+	if len(hangupStorages) > 0 {
+		hangupItems := make([]storageCmdItem, 0, len(hangupStorages))
+		for _, st := range hangupStorages {
+			hangupItems = append(hangupItems, storageCmdItem{
+				MRID:  st.Mrid + ":" + StoragePowerCmd,
+				power: 0,
+				state: Free,
+			})
+		}
+		hangupResults := s.sendStorageControlCommandBatch(hangupItems)
+		for _, st := range hangupStorages {
+			mrid := st.Mrid + ":" + StoragePowerCmd
+			if hangupResults[mrid] {
+				log.Infof("%s", hangupReasons[st.Mrid])
+				commandResults[st.Mrid] = ControlResult{Status: "soc_excluded", State: "free", Success: true}
+			} else {
+				log.Errorf("%s，但设0挂网失败", hangupReasons[st.Mrid])
+				commandResults[st.Mrid] = ControlResult{Status: "failed", Reason: "挂网失败", Success: false}
+			}
+		}
 	}
 
 	if len(qualified) == 0 {
@@ -1161,7 +1187,8 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 		actualTotalPower = -maxTotalPower
 	}
 
-	// 第三步：按额定功率比例分配
+	// 第三步：按额定功率比例分配，计算每台储能的目标功率
+	allocatedMap := make(map[string]float64) // key=mrid, value=allocatedPower
 	for _, storage := range qualified {
 		ratedPower := s.parseRatedPower(storage)
 		ratio := ratedPower / totalQualifiedRatedPower
@@ -1183,22 +1210,38 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 			allocatedPower = -ratedPower
 		}
 
-		currentPower := s.getStoragePower(storage)
+		allocatedMap[storage.Mrid] = allocatedPower
+	}
 
-		// 下发命令
-		err := s.sendStorageControlCommand(storage, allocatedPower, requiredState)
-		if err != nil {
-			log.Errorf("储能自平衡服务向储能设备%s发送控制命令失败: %v", storage.Mrid, err)
-			commandResults[storage.Mrid] = ControlResult{
-				Status: "failed", CurrentPower: currentPower, TargetPower: allocatedPower,
-				AllocatedPower: allocatedPower, Error: err.Error(), Success: false,
-			}
-		} else {
+	// 第四步：批量下发全部储能命令（单请求含多个点）
+	cmdItems := make([]storageCmdItem, 0, len(qualified))
+	for _, storage := range qualified {
+		cmdItems = append(cmdItems, storageCmdItem{
+			MRID:  storage.Mrid + ":" + StoragePowerCmd,
+			power: allocatedMap[storage.Mrid],
+			state: requiredState,
+		})
+	}
+	batchResults := s.sendStorageControlCommandBatch(cmdItems)
+
+	// 第五步：逐台填充结果
+	for _, storage := range qualified {
+		allocatedPower := allocatedMap[storage.Mrid]
+		currentPower := s.getStoragePower(storage)
+		mrid := storage.Mrid + ":" + StoragePowerCmd
+		if batchResults[mrid] {
 			log.Infof("储能自平衡服务已向储能设备%s发送控制命令: 当前功率=%.2f, 目标功率=%.2f, 状态=%s",
 				storage.Mrid, currentPower, allocatedPower, requiredState)
 			commandResults[storage.Mrid] = ControlResult{
 				Status: "success", CurrentPower: currentPower, TargetPower: allocatedPower,
 				AllocatedPower: allocatedPower, State: string(requiredState), Success: true,
+			}
+		} else {
+			log.Errorf("储能自平衡服务向储能设备%s发送控制命令失败: 当前功率=%.2f, 目标功率=%.2f",
+				storage.Mrid, currentPower, allocatedPower)
+			commandResults[storage.Mrid] = ControlResult{
+				Status: "failed", CurrentPower: currentPower, TargetPower: allocatedPower,
+				AllocatedPower: allocatedPower, Error: "设点命令下发失败", Success: false,
 			}
 		}
 	}
@@ -1254,6 +1297,80 @@ func (s *autoBalanceService) sendStorageControlCommand(
 	}
 
 	return nil
+}
+
+// storageCmdItem 单台储能的控制命令项
+type storageCmdItem struct {
+	MRID  string           // 完整 MRID（含 PhW_Set 后缀）
+	power float64          // 目标功率（Free 状态时为 0）
+	state AutoBalanceState // 目标状态
+}
+
+// sendStorageControlCommandBatch 批量下发多台储能控制命令（单请求含多个点）
+// 将所有储能命令组装到一个 SetpointReqInfo 中一次下发，与光伏批量设点保持一致。
+// 返回逐点结果：key 为完整 MRID，value 为是否成功。
+func (s *autoBalanceService) sendStorageControlCommandBatch(items []storageCmdItem) map[string]bool {
+	result := make(map[string]bool, len(items))
+	if len(items) == 0 {
+		return result
+	}
+
+	data := make([]model.SetpointReqData, 0, len(items))
+	for _, it := range items {
+		if it.MRID == "" {
+			continue
+		}
+		// 计算下发值：Free 状态为 0，否则为功率值
+		value := it.power
+		if it.state == Free {
+			value = 0
+		}
+		data = append(data, model.SetpointReqData{
+			BaseData: model.BaseData{
+				MRID: it.MRID,
+				Type: 0,
+			},
+			DecValue: value,
+		})
+	}
+	if len(data) == 0 {
+		return result
+	}
+
+	req := model.SetpointReqInfo{
+		ReqInfo: model.ReqInfo{
+			Operator: AutoBalanceOperator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		},
+		Data: data,
+	}
+
+	results, err := s.controllerService.SendSetCmdSynDetail(req)
+	if err != nil {
+		log.Errorf("储能控制命令批量下发失败: %v", err)
+		for _, it := range items {
+			if it.MRID != "" {
+				result[it.MRID] = false
+			}
+		}
+		return result
+	}
+
+	// 逐点统计结果
+	for _, r := range results {
+		result[r.Mrid] = r.Result == conf.YKRspResultSuccess
+	}
+	// 未返回结果的 mrid 视为失败（采集未应答）
+	for _, it := range items {
+		if it.MRID == "" {
+			continue
+		}
+		if _, ok := result[it.MRID]; !ok {
+			result[it.MRID] = false
+		}
+	}
+	return result
 }
 
 // stopAllStorages 停止所有储能设备的充放电
