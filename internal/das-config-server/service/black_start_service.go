@@ -29,7 +29,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
-	"github.com/gin-gonic/gin"
 	"github.com/spf13/viper"
 	"math"
 	"strings"
@@ -79,6 +78,7 @@ const (
 	MaxOnlineRetryTimes    = 6                        //并网失败最大重试次数
 	MaxConstructRetryTimes = 3                        //构网失败最大重试次数
 	SwitchOn               = 1                        //开关合闸
+	SwitchOff              = 0                        //开关分闸
 	YkCode                 = "YkCode"                 //遥控操作码
 	Operator               = "@@DISPATCH@@"           //遥控操作人
 	BlackStartOffGrid      = "BlackStartOffGrid"      //黑启动离网
@@ -136,6 +136,11 @@ const (
 	AlarmPublishFlag   = 1 // 发布标志
 	AlarmValueActive   = 1 // 告警激活值
 	AlarmValueInactive = 0 // 告警复归值
+
+	// 电压相关常量
+	TransformerRatio   = 25.0  // 变压器变比 10kV/0.4kV = 25
+	VoltageThreshold   = 100.0 // 电压阈值，大于此值认为是V单位而非kV单位
+	AllowedVoltageDiff = 0.05  // 允许的压差率
 )
 
 // HandleMQTTMessage 处理并网开始下发的MQTT消息
@@ -170,7 +175,6 @@ func (b blackStartService) HandleMQTTMessage(payload string) error {
 		log.Error("未查询到MG协调控制器，无法执行并网流程")
 		return nil
 	}
-	// 构建mrid映射key: mrid + ":GridConn_StartCtl"，value存设备Mrid即可，不用存完整结构体
 	switchMridMap := make(map[string]*tbaseequipment.TBaseEquipment, len(gridConnectedSwitchs))
 	for _, dev := range gridConnectedSwitchs {
 		key := dev.Mrid + GridConnStartCtl
@@ -197,7 +201,7 @@ func (b blackStartService) HandleMQTTMessage(payload string) error {
 	// 启动协程处理，修复循环变量捕获问题
 	go func(mridList []string) {
 		for _, powerAreaMrid := range mridList {
-			b.srv.BlackStartService().OnlineProcess(&gin.Context{}, powerAreaMrid)
+			b.srv.BlackStartService().OnlineProcess(context.Background(), powerAreaMrid)
 		}
 	}(powerAreaMrids)
 	return nil
@@ -521,7 +525,7 @@ func (b blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnti
 	//初始化数据让rate大于0.05，第一次进入会先计算压差率再决定是否调压
 	for i := 1; i <= MaxOnlineRetryTimes; i++ {
 		//计算压差率，决定是否需要调压
-		dU, newRate, _ := b.calcVoltageDiffRate(c, equipmentEntity.Mrid, "")
+		dU, newRate := b.calcVoltageDiffRate(c, equipmentEntity.Mrid)
 		skipAdjust := b.isVoltageDiffNormal(newRate)
 		if skipAdjust {
 			if i == 1 {
@@ -891,14 +895,14 @@ func (b blackStartService) CntyControl(c context.Context, equipmentEntity *tbase
 		TimeUnix:      time.Now().UnixMilli(),
 	}
 	for _, storageEquipment := range storageEquipments {
-		du, rate, ugValue := b.calcVoltageDiffRate(c, equipmentEntity.Mrid, storageEquipment.Mrid)
+		du, rate := b.calcVoltageDiffRate(c, equipmentEntity.Mrid)
 		//kv转换为v
-		ugRes := ugValue + du*1000
-		log.Infof("下发调压指令，设备: %s, 电压: %v", storageEquipment.Name, ugRes)
+		ugRes := b.convertUg(c, storageEquipment.Mrid, du)
+		log.Infof("下发调压指令，设备: %s, 压差值: %v, 调压值: %v", storageEquipment.Name, du, ugRes)
 		cntyRes.ResultRate = rate
-		cntyRes.ResultUg = ugValue
+		cntyRes.ResultUg = ugRes
 		var tyData model.SetpointReqData
-		tyData.Type = CtrlTypeYX
+		tyData.Type = CtrlTypeYT
 		tyData.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
 		tyData.FloatValue = float32(ugRes)
 		tyDatas = append(tyDatas, tyData)
@@ -1234,32 +1238,66 @@ func (b blackStartService) getSwitchPosition(c context.Context, switchMrid strin
 // 则折算到400V储能母线电压的压差dU=（Ux-Um）/25
 // 发给储能电站的电压调整目标值为Ug’=Ug+dU
 // 压差率为|Ux-Um|/Ux
-func (b blackStartService) calcVoltageDiffRate(c context.Context, gridMrid string, storageMrid string) (float64, float64, float64) {
-	keyUx := constant.T_DT_YC + gridMrid + COLON + constant.Ux    //10kV系统侧电压：Ux
-	keyUm := constant.T_DT_YC + gridMrid + COLON + constant.Um    //10kV微网侧电压
-	keyUg := constant.T_DT_YC + storageMrid + COLON + constant.Ug //400V储能母线电压
-	keys := []string{keyUx, keyUm, keyUg}
+func (b blackStartService) calcVoltageDiffRate(c context.Context, gridMrid string) (float64, float64) {
+	// 输入验证
+	if gridMrid == "" {
+		log.Errorf("calcVoltageDiffRate 参数错误: gridMrid=%s", gridMrid)
+		return 0, 0
+	}
+	keyUx := constant.T_DT_YC + gridMrid + COLON + constant.Ux //10kV系统侧电压：Ux
+	keyUm := constant.T_DT_YC + gridMrid + COLON + constant.Um //10kV微网侧电压
+	keys := []string{keyUx, keyUm}
 	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, keys)
 	if err != nil {
 		log.Errorf("计算压差电压数据失败: %v", err)
-		return 0, 0, 0
+		return 0, 0
 	}
-	uxValue, _ := utils.ParseYcFloatValue(valueMap, keyUx)
-	umValue, _ := utils.ParseYcFloatValue(valueMap, keyUm)
-	ugValue, _ := utils.ParseYcFloatValue(valueMap, keyUg)
+	uxValue, resUx := utils.ParseYcFloatValue(valueMap, keyUx)
+	umValue, resUm := utils.ParseYcFloatValue(valueMap, keyUm)
+	if !resUx || !resUm {
+		log.Errorf("解析遥测值异常: Ux=%v, Um=%v", resUx, resUm)
+		return 0, 0
+	}
+	// 单位防御：检测电压单位并进行转换
+	// Ux: 通常为10kV级，如果>VoltageThreshold则认为是V单位，需转为kV
+	convertedUxValue := uxValue
+	if math.Abs(uxValue) > VoltageThreshold { // 如果uxValue大于阈值，假设它是V单位，转换为kV
+		convertedUxValue = uxValue / 1000
+	}
+	// Um: 可能是V单位，如果>VoltageThreshold则认为是V单位，需转为kV
+	convertedUmValue := umValue
+	if math.Abs(umValue) > VoltageThreshold { // 如果umValue大于阈值，假设它是V单位，转换为kV
+		convertedUmValue = umValue / 1000
+	}
 	//压差
-	diff := uxValue - umValue
-	dU := diff / 25
+	diff := convertedUxValue - convertedUmValue
+	dU := diff / TransformerRatio
 	var rate float64
-	if uxValue != 0 { //系统侧电压不为0
-		rate = math.Abs(diff / uxValue) //计算压差率
+	if convertedUxValue != 0 { //系统侧电压不为0
+		rate = math.Abs(diff / convertedUxValue) //计算压差率
 	}
-	return dU, rate, ugValue
+	return dU, rate
 }
 
-// 判断压差是否符合正常区间，正负0.05 之间为正常压差
+// 发给储能电站的电压调整目标值为Ug’=Ug+dU
+func (b blackStartService) convertUg(c context.Context, mrid string, du float64) float64 {
+	keyUg := constant.T_DT_YC + mrid + COLON + constant.Ug
+	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, []string{keyUg})
+	if err != nil {
+		log.Errorf("获取400V储能母线电压异常: %v", err)
+		return 0
+	}
+	ugValue, resUg := utils.ParseYcFloatValue(valueMap, keyUg)
+	if !resUg {
+		log.Errorf("解析400V储能母线电压异常: %v", err)
+		return 0
+	}
+	return ugValue + du*1000
+}
+
+// 判断压差是否符合正常区间，正负AllowedVoltageDiff 之间为正常压差
 func (b blackStartService) isVoltageDiffNormal(newRate float64) bool {
-	return newRate <= 0.05
+	return newRate <= AllowedVoltageDiff
 }
 
 // ===================== 内部私有辅助方法 =====================
@@ -1306,9 +1344,14 @@ func (b blackStartService) execCutLoadArea(c context.Context, area *black_strat.
 		tag := constant.T_DT_YC + user.BreakerMrid + COLON + constant.BreakerTotw
 		val, _ := utils.ParseYcFloatValue(redisData, tag)
 		totalPower += val
+		// 根据操作类型设置遥控值
+		ctrlValue := CtrlValueClose // 默认分闸/断开
+		if !isCut {                 // 如果是恢复操作，则合闸
+			ctrlValue = CtrlValueOpen
+		}
 		ctrlDatas = append(ctrlDatas, model.CtrlReqData{
 			MRID:  user.BreakerMrid + ":" + cmd,
-			Value: CtrlValueOpen,
+			Value: float64(ctrlValue),
 			Type:  CtrlTypeYK,
 		})
 	}
@@ -1621,4 +1664,24 @@ func SafeSleepWithCancel(ctx context.Context, duration time.Duration) bool {
 		log.Infof("等待被中断, err:%v", ctx.Err())
 		return false
 	}
+}
+
+// getFirstStorageMrid 获取微网下第一个储能设备的MRID
+func (b blackStartService) getFirstStorageMrid(c context.Context, powerAreaMrid string) string {
+	// 输入验证
+	if powerAreaMrid == "" {
+		log.Errorf("getFirstStorageMrid 参数错误: powerAreaMrid为空")
+		return ""
+	}
+	var storageEquipments []*tbaseequipment.TBaseEquipment
+	err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+		Where("power_area_mrid = ?", powerAreaMrid).
+		Where("equipment_type = ?", EquipmentTypeEnergyStorage).
+		Limit(1).
+		Find(&storageEquipments).Error
+	if err != nil || len(storageEquipments) == 0 {
+		log.Errorf("查询微网下储能设备失败或为空: %v", err)
+		return ""
+	}
+	return storageEquipments[0].Mrid
 }
