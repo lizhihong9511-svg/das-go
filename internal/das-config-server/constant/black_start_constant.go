@@ -24,7 +24,10 @@ const (
 	BreakerOffCmd       = "CSWI_OpOpn"     //塑壳分闸遥控点
 	BreakerOnCmd        = "CSWI_OpCls"     //塑壳合闸遥控点
 	PvShutdownCmd       = "SE_Sw"          //光伏关机遥控点
-	StorageConstructCmd = "RunMode"        //储能构网遥控点
+	StorageConstructCmd = "RunMode"        //储能构网设置点
+	StoragePSet         = "PhW_Set"        //储能构网有功设置点
+	StorageFSet         = "HzVSet_OffGrid" //储能构网频率设置点
+	StorageShutdownCmd  = "PowOn_Off"      //储能关机遥控点
 	StorageVSGMOD       = "VSGMod_Center"  //储能VSG运行模式遥信点
 	StorageTiaoYaCmd    = "PhVSet_OffGrid" //储能调压点:离网交流输出电压定值
 	PvTotw              = "TotW"           // 光伏总功率

@@ -132,9 +132,12 @@ const (
 	CtrlTypeYX = 2 // 遥信
 
 	// 遥控值常量
-	CtrlValueOpen      = 1 // 开启/合闸
-	CtrlValueClose     = 0 // 关闭/分闸
-	CtrlValueConstruct = 3 // 构网值
+	CtrlValueOpen          = 1     // 开启/合闸
+	CtrlValueClose         = 0     // 关闭/分闸
+	CtrlValueConstruct     = 3     // 构网值
+	ConstructInitVoltage   = 400.0 // 构网初始化电压值 400v
+	ConstructInitFrequency = 50.0  //构网初始化频率值
+	ConstructInitPower     = 1.0   //构网初始化功率
 
 	// 遥测遥信质量常量
 	QualityGood = 1 // 质量好
@@ -381,7 +384,8 @@ func (b blackStartService) OfflineProcess(c context.Context, switchMrid string) 
 	//组装构网开始消息并且发送给前端
 	cngwMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartConstruct, constant.BlackStartRecover, false)
 	var cngwReqInfo []*black_strat.CngwReq
-	cngwSuccess, controlRes, infoCngw := b.CngwControl(c, powerAreaMrid, 1, ControlSuccess, cngwReqInfo)
+	cngwReqType := ControlSuccess
+	cngwSuccess, controlRes, infoCngw := b.CngwControl(c, powerAreaMrid, 1, &cngwReqType, cngwReqInfo)
 	cngwMsg.Success = cngwSuccess
 	if !cngwSuccess {
 		cngwMsg.NextStep = constant.BlackStartReport
@@ -776,22 +780,21 @@ func (b blackStartService) RestorePowerAndPv(c context.Context, microgridMrid st
 	return bigPowerAndPv, true
 }
 
-// CngwControl 储能构网控制方法：每次循环下发遥调指令后回查 VSG 遥信（VSGMOD），
+// CngwControl 储能构网控制方法：每次循环下发运行模式/初始电压400v/初始功率1w/初始频率50hz遥调指令后回查 VSG 遥信（VSGMOD），
 // 全部为 1 表示构网成功；任一不为 1 则重试，最多 MaxConstructRetryTimes(3) 次。
 // 返回值: (是否构网成功, 失败原因码, 本次调用的请求快照)。
-func (b blackStartService) CngwControl(c context.Context, microgridMrid string, i int, cngwReqType int, cngwReq []*black_strat.CngwReq) (bool, int, []*black_strat.CngwReq) {
+func (b blackStartService) CngwControl(c context.Context, microgridMrid string, i int, cngwReqType *int, cngwReq []*black_strat.CngwReq) (bool, int, []*black_strat.CngwReq) {
+	//查询微网下所有构网型储能10014设备类型
+	var storageEquipments []*tbaseequipment.TBaseEquipment
+	err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+		Where("power_area_mrid = ?", microgridMrid).
+		Where("equipment_type = ?", EquipmentTypeEnergyStorage).
+		Find(&storageEquipments).Error
+	if err != nil || storageEquipments == nil || len(storageEquipments) == 0 {
+		log.Infof("查询微网下所有储能设备类型为空, microgridMrid:%s", microgridMrid)
+		return false, 0, cngwReq
+	}
 	for ; i <= MaxConstructRetryTimes; i++ {
-		//查询微网下所有构网型储能10014设备类型
-		var storageEquipments []*tbaseequipment.TBaseEquipment
-		err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
-			Where("power_area_mrid = ?", microgridMrid).
-			Where("equipment_type = ?", EquipmentTypeEnergyStorage).
-			Find(&storageEquipments).Error
-		if err != nil || storageEquipments == nil || len(storageEquipments) == 0 {
-			log.Infof("查询微网下所有储能设备类型为空, microgridMrid:%s", microgridMrid)
-			return false, 0, cngwReq
-		}
-
 		var storageKeys = make([]string, 0)
 		ykRes := true
 		//通知前端构网结果
@@ -812,13 +815,33 @@ func (b blackStartService) CngwControl(c context.Context, microgridMrid string, 
 		}
 		var tyDatas []model.SetpointReqData
 		//储能构网是遥调指令
+		//下发运行模式/初始电压400v/初始功率1w/初始频率50hz
 		for _, storageEquipment := range storageEquipments {
 			log.Infof("开始调用储能构网控制指令，设备: %s, microgridMrid:%s", storageEquipment.Name, microgridMrid)
-			var tyData model.SetpointReqData
-			tyData.Type = CtrlTypeYT
-			tyData.MRID = storageEquipment.Mrid + COLON + constant.StorageConstructCmd
-			tyData.IntValue = CtrlValueConstruct
-			tyDatas = append(tyDatas, tyData)
+			// 1. 下发运行模式
+			var tyDataVSG model.SetpointReqData
+			tyDataVSG.Type = CtrlTypeYT
+			tyDataVSG.MRID = storageEquipment.Mrid + COLON + constant.StorageConstructCmd
+			tyDataVSG.IntValue = CtrlValueConstruct
+			tyDatas = append(tyDatas, tyDataVSG)
+			// 2. 下发初始电压
+			var tyDataV model.SetpointReqData
+			tyDataV.Type = CtrlTypeYT
+			tyDataV.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
+			tyDataV.FloatValue = ConstructInitVoltage
+			tyDatas = append(tyDatas, tyDataV)
+			// 3. 下发初始频率
+			var tyDataF model.SetpointReqData
+			tyDataF.Type = CtrlTypeYT
+			tyDataF.MRID = storageEquipment.Mrid + COLON + constant.StorageFSet
+			tyDataF.FloatValue = ConstructInitFrequency
+			tyDatas = append(tyDatas, tyDataF)
+			// 4. 下发初始功率
+			var tyDataP model.SetpointReqData
+			tyDataP.Type = CtrlTypeYT
+			tyDataP.MRID = storageEquipment.Mrid + COLON + constant.StoragePSet
+			tyDataP.FloatValue = ConstructInitPower
+			tyDatas = append(tyDatas, tyDataP)
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
 		}
 		tyInfo.ReqInfo = reqInfo
@@ -828,22 +851,65 @@ func (b blackStartService) CngwControl(c context.Context, microgridMrid string, 
 			log.Infof("微网：%s储能构网遥调请求结果: %v", microgridMrid, syn.Success)
 			gwReq.Reason = fmt.Sprintf("微网：%s储能构网遥调请求结果: %s", microgridMrid, syn.Reason)
 			if syn.Reason == "" || syn.Success {
-				cngwReqType = ControlSuccess
+				*cngwReqType = ControlSuccess
 			} else if syn.Reason == YkReasonTimeOut {
-				cngwReqType = ControlTimeout
+				*cngwReqType = ControlTimeout
 			} else {
-				cngwReqType = ControlFailed
+				*cngwReqType = ControlFailed
 			}
 		}
 		// 等待TimeOut（提前配置的时间）
 		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
 		waitDur := time.Duration(b.setWaitTime) * time.Second
-		log.Infof("等待%s", waitDur)
+		log.Infof("等待储能启动%s", waitDur)
 		// 使用安全的延迟处理，支持上下文取消
 		if !SafeSleepWithCancel(c, waitDur) {
-			return false, cngwReqType, cngwReq
+			return false, *cngwReqType, cngwReq
 		}
-
+		//下发下发开机遥控指令（PowOn_Off 点，Value=1 表示 PowOn 开机）
+		var powerOnInfos []model.CtrlReqData
+		for _, storageEquipment := range storageEquipments {
+			powerOnInfos = append(powerOnInfos, model.CtrlReqData{
+				MRID:  storageEquipment.Mrid + COLON + constant.StorageShutdownCmd,
+				Value: CtrlValueOpen,
+				Type:  CtrlTypeYK,
+			})
+		}
+		// 组装遥控报文
+		//发送储能开机指令
+		var ykReq model.CtrlReqInfo
+		ykReq.Code = YkCode
+		ykReq.Operator = Operator
+		ykReq.UUID = utils.GenerateSnowflakeIDStr()
+		ykReq.Time = time.Now().UnixMilli()
+		ykReq.Data = powerOnInfos
+		syn = b.controllerService.SendPwYkCmdSyn(c, ykReq)
+		//如果遥控失败了，不用继续回查了直接下一次重试
+		if syn == nil {
+			gwReq.Success = false
+			cngwReq = append(cngwReq, gwReq)
+			*cngwReqType = ControlFailed
+			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
+				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s err:%v", microgridMrid, err)
+			}
+			continue
+		} else if !syn.Success {
+			gwReq.Success = false
+			cngwReq = append(cngwReq, gwReq)
+			if syn.Reason == YkReasonTimeOut {
+				*cngwReqType = ControlTimeout
+				if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
+					log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s err:%v", microgridMrid, err)
+				}
+				continue
+			} else {
+				*cngwReqType = ControlFailed
+				if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
+					log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s err:%v", microgridMrid, err)
+				}
+				continue
+			}
+		}
 		data2Map, err := utils.HPipGetData2Map(c, b.redisCli.Client, storageKeys)
 		if err != nil {
 			log.Errorf("获取储能构网遥信数据失败: %v, microgridMrid:%s", err, microgridMrid)
@@ -853,8 +919,8 @@ func (b blackStartService) CngwControl(c context.Context, microgridMrid string, 
 			vsg, res := utils.ParseYxIntValue(data2Map, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
 			if vsg != SwitchOn || !res {
 				ykRes = false
-				if cngwReqType == ControlSuccess {
-					cngwReqType = ControlFailed
+				if *cngwReqType == ControlSuccess {
+					*cngwReqType = ControlFailed
 				}
 			}
 		}
@@ -870,7 +936,7 @@ func (b blackStartService) CngwControl(c context.Context, microgridMrid string, 
 		//失败继续下一轮重试 (i++由for循环自动完成)
 	}
 	//循环走完达到最大重试次数，返回失败
-	return false, cngwReqType, cngwReq
+	return false, *cngwReqType, cngwReq
 }
 
 // CntyControl 储能调压控制方法
