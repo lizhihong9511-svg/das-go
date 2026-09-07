@@ -36,6 +36,16 @@ import (
 	"time"
 )
 
+// ===================== 业务流程说明 =====================
+// 本服务实现微网黑启动两大流程：
+//   - 离网 (OfflineProcess)：并网开关跳闸 -> 等待 timeout -> 校验开关/电压 -> 推送前端 -> 储能构网(VSG,最多3次) -> 恢复负荷/PV -> 通知主站成功 + 自平衡开启
+//   - 并网 (OnlineProcess) ：主站下发并网开始遥控 -> 自平衡停止 -> 切除大负荷/PV(关键PV失败直接失败) -> 通知主站 ReadySt -> 储能循环调压(最多6次/30s) -> 恢复负荷/PV -> 通知主站成功 + 自平衡完成
+//
+// 并发安全：通过 runningProcesses + sync.RWMutex 防止同一开关/微网流程重复触发。
+//
+// 关键状态上报：publishUploadMsg (主站遥信上送) + publishAlarmMsg (告警NATS)。
+// 关键数据持久化：saveHistory (t_black_start_history 表，含 StepOne/SmallStepXxx/RestoreInfo 等)。
+// =====================================================
 type blackStartService struct {
 	srv               srv_interface.Service
 	xmlUtil           common.XmlModelUtil
@@ -335,6 +345,7 @@ func (b blackStartService) OfflineProcess(c context.Context, switchMrid string) 
 
 	// 使用安全的延迟处理，支持上下文取消
 	if !SafeSleepWithCancel(c, waitDur) {
+		log.Errorf("黑启动延迟被取消，跳过后续流程")
 		return
 	}
 	// 2. 黑启动校验条件：检查并网开关状态是否恢复，以及电压是否正常
@@ -357,7 +368,8 @@ func (b blackStartService) OfflineProcess(c context.Context, switchMrid string) 
 		log.Errorf("mqtt发布黑启动开始消息失败:%v", mqRes)
 	}
 	history.StepOne = b.marshalMust(startMsg)
-	// ========== 步骤2：切除大负荷 ==========该步在离网中可以不用手动触发，直接发送给前端切除成功的消息
+	// ========== 步骤2：并网开关断开后所有设备自动脱扣断电，无需手动切除大负荷/PV。 ==========
+	// 此处仅推送"切除完成"的前端动画消息，用于前端状态推进。
 	cutMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartCutOff, constant.BlackStartConstruct, true)
 	history.SmallStepOne = b.marshalMust(cutMsg)
 	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_OFFGRID, 0, false, cutMsg); !mqRes {
@@ -489,7 +501,6 @@ func (b blackStartService) OnlineProcess(c context.Context, microgridMrid string
 	//只有当关键分布式光伏切除失败时这一步才失败
 	if cutSuccess {
 		log.Infof("切除大负荷与光伏成功,并网开关:%s", switchMrid)
-		cutMsg.Success = true
 		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, cutMsg); !mqRes {
 			log.Errorf("mqtt发布并网切除大负荷与光伏消息失败,switchMrid:%s err:%v", switchMrid, err)
 		}
@@ -510,6 +521,7 @@ func (b blackStartService) OnlineProcess(c context.Context, microgridMrid string
 		return
 	}
 	history.SmallStepOne = b.marshalMust(cutMsg)
+	// 步骤3前置：发布遥信 GridConnStartReadySt(1) 给主站，告知"微网协调控制器已就绪可开始调压并网"。
 	log.Infof("开始调用储能调压控制迭代流程,微网:%s", microgridMrid)
 	b.publishUploadMsg(controller, constant.GridConnStartReadySt)
 	// ========== 步骤3：储能循环调压 ==========
@@ -518,10 +530,18 @@ func (b blackStartService) OnlineProcess(c context.Context, microgridMrid string
 }
 
 // runVoltageAdjustLoop 并网调压迭代循环
+// 流程：
+//  1. 计算当前压差率 dU/rate
+//  2. 若 rate <= AllowedVoltageDiff(0.05)，跳过调压直接进入延时
+//  3. 若 rate > 阈值，下发调压遥调指令
+//  4. 延时 5s 后查询并网开关位置（getSwitchPosition）
+//  5. 合闸成功 -> 进入步骤4恢复负荷/PV
+//  6. 合闸失败 -> 最多重试 6 次（5s * 6 = 30s），仍失败则上报并网失败
 func (b blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEntity *tbaseequipment.TBaseEquipment, controller *tbaseequipment.TBaseEquipment, history *tblackstarthistory.TBlackStartHistory, powerAreaMrid, microgridMrid string) {
 	switchMrid := equipmentEntity.Mrid
 	cntyType := ControlSuccess
 	var cntyInfos []black_strat.CntyReq
+	//最多重试 6 次（每次间隔 5s，共 30s），对应需求"30秒即重试6次"。
 	//初始化数据让rate大于0.05，第一次进入会先计算压差率再决定是否调压
 	for i := 1; i <= MaxOnlineRetryTimes; i++ {
 		//计算压差率，决定是否需要调压
@@ -651,18 +671,6 @@ func (b blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnti
 	}
 }
 
-// waitWithCtx 延时工具
-func (b blackStartService) waitWithCtx(ctx context.Context, dur time.Duration) bool {
-	timer := time.NewTimer(dur)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return true
-	case <-ctx.Done():
-		return false
-	}
-}
-
 // CutOffHeavyLoads 切除大负荷与分布式电源（光伏/沼气）
 func (b blackStartService) CutOffHeavyLoads(c context.Context, microgridMrid string, stepPrefix string) (*black_strat.BigPowerAndPv, bool) {
 	bigPowerAndPv, _ := b.QueryBigPowerAndPv(c, microgridMrid)
@@ -768,8 +776,9 @@ func (b blackStartService) RestorePowerAndPv(c context.Context, microgridMrid st
 	return bigPowerAndPv, true
 }
 
-// CngwControl 储能构网控制方法(1为成功，0为调控失败，-1为超时)
-// 已移除递归，改为循环迭代重试，原有重试逻辑不变
+// CngwControl 储能构网控制方法：每次循环下发遥调指令后回查 VSG 遥信（VSGMOD），
+// 全部为 1 表示构网成功；任一不为 1 则重试，最多 MaxConstructRetryTimes(3) 次。
+// 返回值: (是否构网成功, 失败原因码, 本次调用的请求快照)。
 func (b blackStartService) CngwControl(c context.Context, microgridMrid string, i int, cngwReqType int, cngwReq []*black_strat.CngwReq) (bool, int, []*black_strat.CngwReq) {
 	for ; i <= MaxConstructRetryTimes; i++ {
 		//查询微网下所有构网型储能10014设备类型
@@ -886,6 +895,7 @@ func (b blackStartService) CntyControl(c context.Context, equipmentEntity *tbase
 		Time:     time.Now().UnixMilli(),
 	}
 	var tyDatas []model.SetpointReqData
+	du, rate := b.calcVoltageDiffRate(c, equipmentEntity.Mrid)
 	cntyRes := black_strat.CntyReq{
 		Code:          constant.UBLACKSTART_ONGRID_ADJUST,
 		MicrogridMrid: powerAreaMrid,
@@ -893,22 +903,20 @@ func (b blackStartService) CntyControl(c context.Context, equipmentEntity *tbase
 		ResultI:       i,
 		TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
 		TimeUnix:      time.Now().UnixMilli(),
+		ResultRate:    rate,
+		ResultUg:      du,
 	}
 	for _, storageEquipment := range storageEquipments {
-		du, rate := b.calcVoltageDiffRate(c, equipmentEntity.Mrid)
-		//kv转换为v
 		ugRes := b.convertUg(c, storageEquipment.Mrid, du)
 		log.Infof("下发调压指令，设备: %s, 压差值: %v, 调压值: %v", storageEquipment.Name, du, ugRes)
-		cntyRes.ResultRate = rate
-		cntyRes.ResultUg = ugRes
 		var tyData model.SetpointReqData
 		tyData.Type = CtrlTypeYT
 		tyData.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
 		tyData.FloatValue = float32(ugRes)
 		tyDatas = append(tyDatas, tyData)
-		tyInfo.ReqInfo = reqInfo
-		tyInfo.Data = tyDatas
 	}
+	tyInfo.ReqInfo = reqInfo
+	tyInfo.Data = tyDatas
 	//发送遥调请求
 	syn := b.controllerService.SendSetCmdSyn(tyInfo)
 	log.Infof("发送储能调压遥调请求结果: %v", syn)
@@ -1238,6 +1246,8 @@ func (b blackStartService) getSwitchPosition(c context.Context, switchMrid strin
 // 则折算到400V储能母线电压的压差dU=（Ux-Um）/25
 // 发给储能电站的电压调整目标值为Ug’=Ug+dU
 // 压差率为|Ux-Um|/Ux
+// 数据约定：Ux/Um 上送单位混用时，函数内部统一转换为 kV 再参与计算。
+// 最终 dU = (Ux - Um) / TransformerRatio，单位为 kV；调用方需按需转换。
 func (b blackStartService) calcVoltageDiffRate(c context.Context, gridMrid string) (float64, float64) {
 	// 输入验证
 	if gridMrid == "" {
@@ -1292,6 +1302,8 @@ func (b blackStartService) convertUg(c context.Context, mrid string, du float64)
 		log.Errorf("解析400V储能母线电压异常: %v", err)
 		return 0
 	}
+	// dU 在 calcVoltageDiffRate 中是 kV 量纲，此处 Ug 是 V（400V母线），
+	// 故需要 ×1000 单位换算后再相加，得到 V 量纲的调压目标值。
 	return ugValue + du*1000
 }
 
@@ -1664,24 +1676,4 @@ func SafeSleepWithCancel(ctx context.Context, duration time.Duration) bool {
 		log.Infof("等待被中断, err:%v", ctx.Err())
 		return false
 	}
-}
-
-// getFirstStorageMrid 获取微网下第一个储能设备的MRID
-func (b blackStartService) getFirstStorageMrid(c context.Context, powerAreaMrid string) string {
-	// 输入验证
-	if powerAreaMrid == "" {
-		log.Errorf("getFirstStorageMrid 参数错误: powerAreaMrid为空")
-		return ""
-	}
-	var storageEquipments []*tbaseequipment.TBaseEquipment
-	err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
-		Where("power_area_mrid = ?", powerAreaMrid).
-		Where("equipment_type = ?", EquipmentTypeEnergyStorage).
-		Limit(1).
-		Find(&storageEquipments).Error
-	if err != nil || len(storageEquipments) == 0 {
-		log.Errorf("查询微网下储能设备失败或为空: %v", err)
-		return ""
-	}
-	return storageEquipments[0].Mrid
 }
