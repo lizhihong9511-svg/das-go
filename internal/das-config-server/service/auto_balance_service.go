@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
 	"git.utapp.cn/das-go/internal/das-config-server/api/auto_balance"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
@@ -22,6 +23,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/message"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
@@ -66,7 +68,10 @@ const (
 	// SOCValidMax SOC遥测有效值上限（100%）
 	SOCValidMax = 100.0
 
-	// PowerDeadband 功率死区(kW)，-0.1~+0.1之间不调节
+	// BalanceDeadband 离网自平衡功率死区(kW)：以配变交换功率为判据，-3~+3 kW 内不调节，避免储能频繁启停
+	BalanceDeadband = 3.0
+
+	// PowerDeadband 并网SOC维护单台"接近停止(0功率)"判断死区(kW)：-0.1~+0.1 视为储能已停机
 	PowerDeadband = 0.1
 
 	// StorageMaxPowerRatio 储能最大出力比例(90%)
@@ -129,12 +134,18 @@ const (
 	// GridYxLostStopThreshold 并网遥信连续丢失多少次后停止服务
 	GridYxLostStopThreshold = 3
 
+	// SkipThreshold 调控周期被并发守卫连续跳过多少次后触发告警日志
+	SkipThreshold = 3
+
 	// RedisOpTimeout Redis 操作的超时上限，避免连接池满时无限阻塞
 	RedisOpTimeout = 3 * time.Second
 
 	// ServiceStopWaitTimeout Stop/模式切换等待 run goroutine 退出的最长时限，
 	// 超出后放行以防异常卡死导致调用方无限阻塞（见 waitGoroutineExit）
 	ServiceStopWaitTimeout = 5 * time.Second
+
+	// ZNYFKAlarmMessageRev 告警推送 NATS 主题
+	ZNYFKAlarmMessageRev = "ZNYFK_ALARMMESSAGE_REV"
 
 	// PVLimitedHashKeyPrefix Redis key 前缀，用于持久化已限功率的光伏设备（第一步开关+第二步功率值均成功）
 	// Hash 结构：key=auto_balance:pv_limited:{microgridMrid}, field=pvMrid, value="1"
@@ -197,6 +208,9 @@ type autoBalanceService struct {
 	// gridYxLostCount 记录并网遥信连续丢失次数
 	gridYxLostCount map[string]int
 	gridYxMutex     sync.RWMutex
+	// skipCount 记录调控周期被并发守卫连续跳过的次数（执行成功后清零）
+	skipCount map[string]int
+	skipMutex sync.Mutex
 	// pvLimitedDevices 记录各微网下每台光伏是否已成功限功率（第一步开关+第二步功率值均成功）
 	// key1=microgridMrid, key2=pvMrid, value=是否成功
 	pvLimitedDevices map[string]map[string]bool
@@ -221,6 +235,7 @@ type autoBalanceService struct {
 	// historyCh/historyWg 调控历史异步落库队列与单 worker（见 runHistoryWriter/saveHistory）
 	historyCh chan *tautobalancehistory.TAutoBalanceHistory
 	historyWg sync.WaitGroup
+	natsCli   *message.NATSClient
 }
 
 // newAutoBalanceService 创建自平衡服务实例
@@ -234,6 +249,7 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		return nil, fmt.Errorf("自平衡服务获取ControlService失败: 请先调用InitControlService完成初始化")
 	}
 	svcCtx, svcCancel := context.WithCancel(context.Background())
+	client, _ := message.GetNATSClient()
 	svc := &autoBalanceService{
 		srv:                    srv,
 		controllerService:      ctrlSvc,
@@ -250,12 +266,14 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		powerCacheTime:         make(map[string]time.Time),
 		modes:                  make(map[string]AutoBalanceMode),
 		gridYxLostCount:        make(map[string]int),
+		skipCount:              make(map[string]int),
 		pvLimitedDevices:       make(map[string]map[string]bool),
 		pvSwitchEnabledDevices: make(map[string]map[string]bool),
 		pvReConfirmDevices:     make(map[string]map[string]bool),
 		pvEquipmentCache:       make(map[string][]*tbaseequipment.TBaseEquipment),
 		pvEquipmentCacheTime:   make(map[string]time.Time),
 		pvLimSwitchIsYK:        getPVLimSwitchIsYK(),
+		natsCli:                client,
 		historyCh:              make(chan *tautobalancehistory.TAutoBalanceHistory, 64),
 	}
 
@@ -280,6 +298,54 @@ func (s *autoBalanceService) Shutdown() {
 		s.cancel()
 	}
 	s.historyWg.Wait()
+}
+
+// publishAutoBalanceAlarm 推送自平衡服务告警消息到 NATS
+func (s *autoBalanceService) publishAutoBalanceAlarm(microgridMrid, desc string, switchEntity *tbaseequipment.TBaseEquipment) {
+	if s.natsCli == nil {
+		return
+	}
+	if switchEntity == nil {
+		log.Warnf("自平衡服务告警推送:微网%s未查询到并网开关设备,跳过告警推送", microgridMrid)
+		return
+	}
+	alarmMsg := alarm_mq.NewAlarmMessagePushInfo()
+	alarmMsg.Source = "autoBalance"
+	alarmMsg.Code = "alarmEvent"
+	data := &alarm_mq.AlarmData{
+		StationMrid:   switchEntity.StationMrid,
+		MridType:      1, // 遥信
+		Mrid:          switchEntity.Mrid + ":autoBalance",
+		AlarmType:     1, // 一般告警
+		AlarmValue:    1, // 告警激活
+		AlarmLevel:    1, // 高级别
+		EquipmentMrid: switchEntity.Mrid,
+		EquipmentName: switchEntity.Name,
+		MeasureType:   10007, // 异常信号
+		Desc:          desc,
+		AlarmSaveFlag: 1,
+		PublishFlag:   1,
+		Time:          time.Now().UnixMilli(),
+	}
+	if switchEntity.SubregionMrid != nil {
+		data.SubregionMrid = *switchEntity.SubregionMrid
+	}
+	if switchEntity.FeederMrid != nil {
+		data.FeederMrid = *switchEntity.FeederMrid
+	}
+	if switchEntity.RadioAreaMrid != nil {
+		data.RadioAreaMrid = *switchEntity.RadioAreaMrid
+	}
+	if switchEntity.EquipmentType != nil {
+		data.EquipmentType = int(*switchEntity.EquipmentType)
+	}
+	if switchEntity.EquipmentSmalltype != nil {
+		data.EquipmentSmalltype = int(*switchEntity.EquipmentSmalltype)
+	}
+	alarmMsg.Data = data
+	if !utils.NatsPublishJSON(s.natsCli, ZNYFKAlarmMessageRev, alarmMsg) {
+		log.Errorf("自平衡服务告警推送失败: microgrid=%s, desc=%s", microgridMrid, desc)
+	}
 }
 
 // recoverPanicSafe 兜底捕获后台任务 panic，避免单个 goroutine 异常影响整个服务
@@ -584,20 +650,20 @@ func (s *autoBalanceService) TriggerCycle(microgridMrid string) {
 
 // runCycle 定时循环执行自平衡调控
 func (s *autoBalanceService) runCycle(ctx context.Context, microgridMrid string) {
-	ticker := time.NewTicker(AutoBalanceCycle)
-	defer ticker.Stop()
-
 	log.Infof("微网%s的自平衡定时任务已启动,每%v执行一次", microgridMrid, AutoBalanceCycle)
 
 	// 立即执行一次调控；模式切换瞬间旧任务可能仍在执行而被守卫跳过，短时重试避免首个周期空窗
 	s.executeOnceWithRetry(ctx, microgridMrid)
 
 	for {
+		// 根据跳过计数动态决定下次触发间隔：连续跳过≥3次时延长到2分钟，给通信阻塞恢复时间
+		interval := s.getNextCycleInterval(microgridMrid)
+
 		select {
 		case <-ctx.Done():
 			log.Infof("微网%s的自平衡服务已完全停止(goroutine退出)", microgridMrid)
 			return
-		case <-ticker.C:
+		case <-time.After(interval):
 			// 使用守卫机制确保同一微网不会并发执行调控周期
 			s.executeBalanceCycleWithGuard(microgridMrid)
 		}
@@ -606,11 +672,19 @@ func (s *autoBalanceService) runCycle(ctx context.Context, microgridMrid string)
 
 // executeBalanceCycleWithGuard 确保同一微网的调控周期不会并发执行。
 // 返回是否实际执行了调控周期；被并发守卫跳过时返回 false，供启动后首次执行的重试判断（C1）。
+// 跳过计数机制：当周期被跳过时累加 skipCount，供 runCycle/runGridSOCMaintenance 动态延长触发间隔。
 func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) (executed bool) {
 	s.execMutex.Lock()
 	if s.executing[microgridMrid] {
 		s.execMutex.Unlock()
-		log.Warnf("微网%s的调控周期正在执行中,跳过本次触发", microgridMrid)
+		s.skipMutex.Lock()
+		s.skipCount[microgridMrid]++
+		cnt := s.skipCount[microgridMrid]
+		s.skipMutex.Unlock()
+		log.Warnf("微网%s的调控周期正在执行中,跳过本次触发(连续跳过%d次)", microgridMrid, cnt)
+		if cnt >= SkipThreshold {
+			log.Errorf("微网%s的调控周期连续跳过%d次,可能存在通信阻塞或异常", microgridMrid, cnt)
+		}
 		return false
 	}
 	s.executing[microgridMrid] = true
@@ -645,7 +719,25 @@ func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) 
 	default:
 		s.executeBalanceCycle(microgridMrid)
 	}
+	// 周期执行成功，清零跳过计数，恢复标准触发间隔
+	s.skipMutex.Lock()
+	delete(s.skipCount, microgridMrid)
+	s.skipMutex.Unlock()
 	return true
+}
+
+// getNextCycleInterval 根据跳过计数动态决定下次调控周期触发间隔。
+// 连续跳过 < SkipThreshold 时保持标准周期；≥ SkipThreshold 时延长到 2 倍周期，
+// 给通信阻塞中的系统更多恢复时间，避免无意义的 tick 持续丢失。
+func (s *autoBalanceService) getNextCycleInterval(microgridMrid string) time.Duration {
+	s.skipMutex.Lock()
+	skipped := s.skipCount[microgridMrid]
+	s.skipMutex.Unlock()
+	if skipped >= SkipThreshold {
+		log.Warnf("微网%s连续跳过%d次周期,下次触发间隔延长到%v", microgridMrid, skipped, AutoBalanceCycle*2)
+		return AutoBalanceCycle * 2
+	}
+	return AutoBalanceCycle
 }
 
 // executeOnceWithRetry 服务启动后的首次调控执行（C1）。
@@ -731,15 +823,15 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 	history.TotalPvPower = totalPVPower
 	history.TotalLoadPower = transformerPower + totalStoragePower + totalPVPower
 
-	// 5. 死区判定 + 方向判定 + 目标功率计算：
+	// 5. 以配变交换功率 transformerPower 做死区/方向判定（避免把储能当前出力混入误差导致方向误判），
 	// 死区内不调节（保持现状并写历史）并结束本轮；否则更新运行状态并返回目标控制功率
-	targetState, controlPower, stopReason, exit := s.computeControl(microgridMrid, totalPower, avgSOC, history)
+	targetState, controlPower, stopReason, exit := s.computeControl(microgridMrid, transformerPower, totalPower, avgSOC, history)
 	if exit {
 		return stopReason
 	}
 
 	// 6. 下发控制命令（逐台SOC检查 + 90%出力限制）
-	// 并把 computeControl 可能已置位的运行态收敛回 Free，避免旧周期覆盖停止态。
+	// 并把 computeControl 可能已置位的运行态收敛回 Free，避免旧周期覆盖停止态
 	if !s.isRunning(microgridMrid) {
 		log.Warnf("微网%s储能自平衡调控期间服务已被停止,本轮中止命令下发与历史记录", microgridMrid)
 		s.setState(microgridMrid, Free)
@@ -770,35 +862,36 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 }
 
 // computeControl 储能自平衡的方向与目标功率计算：
-// 死区判定（-PowerDeadband~+PowerDeadband 内不调节，保持现状并结束本轮）+
-// 方向判定（直接根据 totalPower 符号决定放电/充电/空闲）+ 目标功率计算 + 原子更新运行状态。
+// 死区判定（-BalanceDeadband~+BalanceDeadband 内不调节，保持现状并结束本轮）
+// 方向判定（直接根据 Pt 符号决定放电/充电/空闲）+ 目标功率计算 + 原子更新运行状态。
 // 返回 (目标状态, 目标控制功率, 停止原因, exit)；exit=true 表示本轮在死区内提前结束，无需下发命令。
-func (s *autoBalanceService) computeControl(microgridMrid string, totalPower, avgSOC float64, history *tautobalancehistory.TAutoBalanceHistory) (targetState AutoBalanceState, controlPower float64, stopReason string, exit bool) {
-	// 死区控制：-PowerDeadband kW < TotalPower < +PowerDeadband kW 不调节
+func (s *autoBalanceService) computeControl(microgridMrid string, transformerPower, totalPower, avgSOC float64, history *tautobalancehistory.TAutoBalanceHistory) (targetState AutoBalanceState, controlPower float64, stopReason string, exit bool) {
+	// 死区控制：-BalanceDeadband kW < 配变交换功率 < +BalanceDeadband kW 不调节
 	// 不调节 = 保持现状，不下发任何控制命令，让储能维持当前出力
-	if totalPower > -PowerDeadband && totalPower < PowerDeadband {
-		log.Infof("微网%s的储能自平衡 TotalPower=%.2f kW在死区[%.0f,%.0f]内，不调节，保持现状", microgridMrid, totalPower, -PowerDeadband, PowerDeadband)
+	if transformerPower > -BalanceDeadband && transformerPower < BalanceDeadband {
+		log.Infof("微网%s的储能自平衡 配变交换功率=%.2f kW在死区[%.0f,%.0f]内，不调节，保持现状", microgridMrid, transformerPower, -BalanceDeadband, BalanceDeadband)
 		history.PreviousState = s.setStateWithPrevious(microgridMrid, Free)
 		history.TargetState = string(Free)
-		history.Remark = fmt.Sprintf("死区不调节: TotalPower=%.2f", totalPower)
+		history.Remark = fmt.Sprintf("死区不调节: 配变交换功率=%.2f", transformerPower)
 		s.saveHistory(history)
-		return Free, 0, fmt.Sprintf("死区不调节:TotalPower=%.2f", totalPower), true
+		return Free, 0, fmt.Sprintf("死区不调节:配变交换功率=%.2f", transformerPower), true
 	}
 
-	// 方向判定：直接根据 totalPower 符号决定微网整体调控方向
-	// 不再用平均SOC做统一判断，单台SOC兼容性由 dispatchControlCommandsV2 逐台处理
-	if totalPower > PowerDeadband {
+	// 方向判定：以配变交换功率符号决定调控方向
+	// 配变功率>上死区 → 微网下网/缺电偏多，储能放电补缺口；<下死区 → 微网倒送/富余偏多，储能充电消纳
+	// 单台SOC兼容性由 dispatchControlCommandsV2 逐台处理
+	if transformerPower > BalanceDeadband {
 		targetState = Discharging
 		controlPower = totalPower
-		log.Infof("微网%s的储能自平衡 放电模式: TotalPower=%.2f kW, 平均SOC=%.2f%%", microgridMrid, totalPower, avgSOC)
-	} else if totalPower < -PowerDeadband {
+		log.Infof("微网%s的储能自平衡 放电模式: 配变交换功率=%.2f kW, 储能目标出力=%.2f kW, 平均SOC=%.2f%%", microgridMrid, transformerPower, totalPower, avgSOC)
+	} else if transformerPower < -BalanceDeadband {
 		targetState = Charging
 		controlPower = totalPower
-		log.Infof("微网%s的储能自平衡 充电模式: TotalPower=%.2f kW, 平均SOC=%.2f%%", microgridMrid, totalPower, avgSOC)
+		log.Infof("微网%s的储能自平衡 充电模式: 配变交换功率=%.2f kW, 储能目标出力=%.2f kW, 平均SOC=%.2f%%", microgridMrid, transformerPower, totalPower, avgSOC)
 	} else {
 		targetState = Free
 		controlPower = 0
-		log.Infof("微网%s的储能自平衡 空闲模式: TotalPower=%.2f kW, 平均SOC=%.2f%%", microgridMrid, totalPower, avgSOC)
+		log.Infof("微网%s的储能自平衡 空闲模式: 配变交换功率=%.2f kW, 平均SOC=%.2f%%", microgridMrid, transformerPower, avgSOC)
 	}
 
 	// 更新状态(原子操作:记录旧状态并设置新状态)
@@ -874,11 +967,16 @@ func (s *autoBalanceService) collectBalancePowerSnapshot(microgridMrid string, h
 	return totalStoragePower, transformerPower, totalPVPower, totalPower
 }
 
-// checkGridConnectionAndHandleExit 阶段1：并网遥信自检与停机/切换处理
-// 防止状态不一致（如现场从离网切到并网但未收到停机指令）。
-// 返回 (stopReason, exit)：exit=true 表示本轮调控应立即结束，主流程无需继续。
+// checkGridConnectionAndHandleExit 阶段1：并网遥信自检，自平衡任务停止并切换为并网SOC维护
+// 防止状态不一致（如现场从离网切到并网但未收到停止自平衡指令）
+// 返回 (stopReason, exit)：exit=true 表示本轮调控应立即结束，主流程无需继续
+// 注意：检测到已并网时，本方法会同时完成两件事：
+//  1. 停止当前自平衡任务（stopNoWait + 恢复光伏满发）；
+//  2. 自动启动并网SOC维护（StartGridSOCMaintenance），确保并网后储能SOC有人维护
+//
+// StartGridSOCMaintenance 幂等：模式相同时直接返回，不会与正常并网流程重复启动。
 func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid string) (stopReason string, exit bool) {
-	connected, reliable := s.checkGridConnection(microgridMrid)
+	connected, reliable, switchEntity := s.checkGridConnection(microgridMrid)
 	if !reliable {
 		s.gridYxMutex.Lock()
 		s.gridYxLostCount[microgridMrid]++
@@ -901,6 +999,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 				TargetState:   string(Free),
 				Remark:        fmt.Sprintf("并网遥信连续%d次不可用,自平衡服务自动停止并恢复光伏满发", cnt),
 			})
+			s.publishAutoBalanceAlarm(microgridMrid, fmt.Sprintf("%s并网遥信连续%d次不可用,自平衡服务自动停止并恢复光伏满发", switchEntity.Name, cnt), switchEntity)
 		}
 		return fmt.Sprintf("并网遥信不可用(连续%d次)", cnt), true
 	}
@@ -933,6 +1032,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 			TargetState:   string(Free),
 			Remark:        "检测到已并网,自平衡服务自动停止并切换为并网SOC维护",
 		})
+		s.publishAutoBalanceAlarm(microgridMrid, fmt.Sprintf("检测到%s状态已并网,自平衡服务自动停止并切换为并网SOC维护", switchEntity.Name), switchEntity)
 		return "检测到已并网", true
 	}
 	return "", false
@@ -943,8 +1043,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 // 开关查不到/遥信无数据/quality无效 → connected=false, reliable=false
 // value==1 → connected=true, reliable=true（并网）
 // 其余 → connected=false, reliable=true（离网）
-func (s *autoBalanceService) checkGridConnection(microgridMrid string) (connected, reliable bool) {
-	var switchEntity *tbaseequipment.TBaseEquipment
+func (s *autoBalanceService) checkGridConnection(microgridMrid string) (connected, reliable bool, switchEntity *tbaseequipment.TBaseEquipment) {
 	err := s.srv.Store().GetGORMDB().
 		Where("power_area_mrid = ?", microgridMrid).
 		Where("equipment_type = ?", GridSwitchEquipmentType).
@@ -952,20 +1051,20 @@ func (s *autoBalanceService) checkGridConnection(microgridMrid string) (connecte
 		First(&switchEntity).Error
 	if err != nil || switchEntity == nil || switchEntity.Mrid == "" {
 		log.Warnf("储能自平衡服务:未查询到微网%s的并网开关设备", microgridMrid)
-		return false, false
+		return false, false, nil
 	}
 
 	yxKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, switchEntity.Mrid, GridSwitchPosTag)
 	yxData, err := s.pipGetData([]string{yxKey})
 	if err != nil || yxData == nil {
 		log.Warnf("储能自平衡服务:读取微网%s并网开关遥信失败", microgridMrid)
-		return false, false
+		return false, false, switchEntity
 	}
 
 	data, ok := yxData[yxKey]
 	if !ok || data == nil {
 		log.Warnf("储能自平衡服务:微网%s并网开关遥信无数据", microgridMrid)
-		return false, false
+		return false, false, switchEntity
 	}
 
 	// 检查通信质量(quality=1表示数据有效)
@@ -973,27 +1072,27 @@ func (s *autoBalanceService) checkGridConnection(microgridMrid string) (connecte
 		if cast.ToInt(quality) != 1 {
 			log.Warnf("储能自平衡服务:微网%s并网开关遥信数据无效,quality=%s",
 				microgridMrid, quality)
-			return false, false
+			return false, false, switchEntity
 		}
 	} else {
 		log.Warnf("储能自平衡服务:微网%s并网开关遥信缺少quality字段", microgridMrid)
-		return false, false
+		return false, false, switchEntity
 	}
 
 	// 读取遥信值: 1=合闸(并网),其他=分闸(离网)
 	val, ok := data["value"]
 	if !ok {
 		log.Warnf("储能自平衡服务:微网%s并网开关遥信缺少value字段,数据不完整", microgridMrid)
-		return false, false
+		return false, false, switchEntity
 	}
 
 	if cast.ToInt(val) == 1 {
 		log.Debugf("储能自平衡服务:微网%s并网开关处于合闸状态(并网)", microgridMrid)
-		return true, true
+		return true, true, switchEntity
 	}
 
 	log.Debugf("储能自平衡服务:微网%s并网开关处于分闸状态(离网)", microgridMrid)
-	return false, true
+	return false, true, switchEntity
 }
 
 // getStorageEquipments 获取所有储能设备
@@ -1327,13 +1426,12 @@ func (s *autoBalanceService) parseRatedPower(storage *tbaseequipment.TBaseEquipm
 }
 
 // calculateAverageSOC 计算储能平均SOC
-func (s *autoBalanceService) calculateAverageSOC(storages []*tbaseequipment.TBaseEquipment) float64 {
+// socMap 由调用方通过 getStorageSOCBatch 预读传入，避免本方法内部重复发起 Redis 往返。
+func (s *autoBalanceService) calculateAverageSOC(storages []*tbaseequipment.TBaseEquipment, socMap map[string]float64) float64 {
 	if len(storages) == 0 {
 		return 0
 	}
 
-	// 一次批量读取全部储能SOC，避免逐台各发一次 Redis 往返
-	socMap := s.getStorageSOCBatch(storages)
 	totalSOC := 0.0
 	validCount := 0
 	for _, storage := range storages {
@@ -1513,14 +1611,16 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 			continue
 		}
 
+		// SOC 读失败：跳过该台，不分配功率也不挂网，保持上一周期指令，下轮再判断
+		if soc < 0 {
+			commandResults[storage.Mrid] = ControlResult{Status: "skipped", Reason: "SOC读取失败", Success: false}
+			continue
+		}
+
 		// 根据目标方向判断SOC是否允许参与
 		needHangup := false
 		var hangupReason string
-		// 全局有效范围 SOCValidMin~SOCValidMax，soc<0 即SOC异常
-		if soc < 0 {
-			needHangup = true
-			hangupReason = fmt.Sprintf("储能设备%s SOC异常,不能参与%s,需挂网", storage.Mrid, requiredState)
-		} else if requiredState == Discharging {
+		if requiredState == Discharging {
 			if soc < MinSOCThreshold {
 				needHangup = true
 				hangupReason = fmt.Sprintf("放电模式:储能设备%s SOC=%.1f%%<%.0f%%，不能放电，需挂网", storage.Mrid, soc, MinSOCThreshold)
@@ -1859,20 +1959,20 @@ func (s *autoBalanceService) StartGridSOCMaintenance(ctx context.Context, microg
 
 // runGridSOCMaintenance 并网SOC维护定时循环
 func (s *autoBalanceService) runGridSOCMaintenance(ctx context.Context, microgridMrid string) {
-	ticker := time.NewTicker(AutoBalanceCycle)
-	defer ticker.Stop()
-
 	log.Infof("微网%s的并网SOC维护定时任务已启动,每%v执行一次", microgridMrid, AutoBalanceCycle)
 
 	// 立即执行一次；模式切换瞬间旧任务可能仍在执行而被守卫跳过，短时重试避免首个周期空窗
 	s.executeOnceWithRetry(ctx, microgridMrid)
 
 	for {
+		// 根据跳过计数动态决定下次触发间隔：连续跳过≥3次时延长到2分钟，给通信阻塞恢复时间
+		interval := s.getNextCycleInterval(microgridMrid)
+
 		select {
 		case <-ctx.Done():
 			log.Infof("微网%s的并网SOC维护服务已完全停止(goroutine退出)", microgridMrid)
 			return
-		case <-ticker.C:
+		case <-time.After(interval):
 			s.executeBalanceCycleWithGuard(microgridMrid)
 		}
 	}
@@ -1889,7 +1989,7 @@ func (s *autoBalanceService) runGridSOCMaintenance(ctx context.Context, microgri
 // 只在并网状态下运行，遥信不可用或已离网时停止维护并记录历史。
 // 返回 exit=true 表示本轮维护应立即结束。
 func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid string) (exit bool) {
-	connected, reliable := s.checkGridConnection(microgridMrid)
+	connected, reliable, switchEntity := s.checkGridConnection(microgridMrid)
 	if !reliable {
 		s.gridYxMutex.Lock()
 		s.gridYxLostCount[microgridMrid]++
@@ -1908,6 +2008,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid s
 				TargetState:   string(Free),
 				Remark:        fmt.Sprintf("并网遥信连续%d次不可用,并网SOC维护自动停止", cnt),
 			})
+			s.publishAutoBalanceAlarm(microgridMrid, fmt.Sprintf("%s并网遥信连续%d次不可用,并网SOC维护自动停止", switchEntity.Name, cnt), switchEntity)
 		}
 		return true
 	}
@@ -1927,6 +2028,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid s
 			TargetState:   string(Free),
 			Remark:        "检测到已离网,并网SOC维护自动停止",
 		})
+		s.publishAutoBalanceAlarm(microgridMrid, fmt.Sprintf("检测到%s状态已离网,并网SOC维护自动停止", switchEntity.Name), switchEntity)
 		return true
 	}
 	return false
@@ -2018,7 +2120,6 @@ func (s *autoBalanceService) computeGridSOCActions(healthyStorages []*tbaseequip
 		soc := socMap[storage.Mrid]
 		d := socDecision{storage: storage, soc: soc}
 		if soc < 0 {
-			// 这里SOC读取失败，不设置挂网，区别dispatchControlCommandsV2 中 SOC 无效台的处理是强制挂网
 			log.Warnf("并网SOC维护:储能设备%s SOC读取失败，保持上一周期指令（ PCS 本地保护兜底）", storage.Mrid)
 			d.action = "skipped"
 			d.errMsg = "SOC读取失败"
@@ -2296,10 +2397,9 @@ func (s *autoBalanceService) calculateTotalStoragePower(storages []*tbaseequipme
 
 // calculateStorageRemainingEnergy 计算储能剩余电量(kWh)
 // 公式：剩余电量 = SOC(%) * 额定容量
-func (s *autoBalanceService) calculateStorageRemainingEnergy(storages []*tbaseequipment.TBaseEquipment) float64 {
+// socMap 由调用方通过 getStorageSOCBatch 预读传入，避免本方法内部重复发起 Redis 往返。
+func (s *autoBalanceService) calculateStorageRemainingEnergy(storages []*tbaseequipment.TBaseEquipment, socMap map[string]float64) float64 {
 	totalRemaining := 0.0
-	// 一次批量读取全部储能SOC，避免逐台各发一次 Redis 往返
-	socMap := s.getStorageSOCBatch(storages)
 	for _, storage := range storages {
 		if storage == nil {
 			continue
@@ -2336,11 +2436,10 @@ func (s *autoBalanceService) GetOverview(microgridMrid string) (*auto_balance.Ov
 	// 3. 计算储能总出力
 	storagePower := s.calculateTotalStoragePower(storages)
 
-	// 4. 计算储能剩余电量
-	storageRemaining := s.calculateStorageRemainingEnergy(storages)
-
-	// 5. 计算储能平均SOC
-	avgSOC := s.calculateAverageSOC(storages)
+	// 4-5. 批量读取 SOC 后同时计算剩余电量和平均 SOC（避免 2 次 Redis 往返）
+	socMap := s.getStorageSOCBatch(storages)
+	storageRemaining := s.calculateStorageRemainingEnergy(storages, socMap)
+	avgSOC := s.calculateAverageSOC(storages, socMap)
 
 	// 6. 获取储能实时状态：充电/放电/故障/空闲
 	// 全部故障遥信一次批量读取（单次 Redis 往返）后统一判定
