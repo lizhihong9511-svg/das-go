@@ -170,6 +170,11 @@ func (b *blackStartService) HandleMQTTMessage(payload string) error {
 	if gridYkresq.Code != codeYKReq || len(gridYkresq.Data) == 0 {
 		return nil
 	}
+	// 回复转发服务接受到消息
+	res := utils.MqttPublishJSON(b.mqttCli, constant.PW_GRID_ACQ_YKRSP, 0, false, gridYkresq)
+	if !res {
+		log.Errorf("回复转发服务接受到消息失败! payload=%s", payload)
+	}
 	// 查询聚合并网FTU开关，Select按需指定字段，减少IO和内存
 	var gridConnectedSwitchs []*tbaseequipment.TBaseEquipment
 	var equipmentSmallType *tbaseequipmentsmalltype.TBaseEquipmentSmalltype

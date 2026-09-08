@@ -282,10 +282,16 @@ type Item struct {
 
 // GridYkresq 遥信变位数据
 type GridYkresq struct {
-	Uuid string  `json:"uuid"`
-	Code string  `json:"code"`
-	Time int64   `json:"time"`
-	Data []*Item `json:"data"`
+	NodeKey string     `json:"nodeKey"`
+	Code    string     `json:"code"`
+	Time    int64      `json:"time"`
+	Data    []*ItemReq `json:"data"`
+}
+type ItemReq struct {
+	CchId string `json:"cchId"`
+	Mrid  string `json:"mrid"`
+	Value int    `json:"value"`
+	Type  int    `json:"type"`
 }
 
 type GridAcqMq struct {
