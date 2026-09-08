@@ -129,6 +129,13 @@ const (
 	// GridYxLostStopThreshold 并网遥信连续丢失多少次后停止服务
 	GridYxLostStopThreshold = 3
 
+	// RedisOpTimeout Redis 操作的超时上限，避免连接池满时无限阻塞
+	RedisOpTimeout = 3 * time.Second
+
+	// ServiceStopWaitTimeout Stop/模式切换等待 run goroutine 退出的最长时限，
+	// 超出后放行以防异常卡死导致调用方无限阻塞（见 waitGoroutineExit）
+	ServiceStopWaitTimeout = 5 * time.Second
+
 	// PVLimitedHashKeyPrefix Redis key 前缀，用于持久化已限功率的光伏设备（第一步开关+第二步功率值均成功）
 	// Hash 结构：key=auto_balance:pv_limited:{microgridMrid}, field=pvMrid, value="1"
 	PVLimitedHashKeyPrefix = "auto_balance:pv_limited:"
@@ -161,8 +168,14 @@ type autoBalanceService struct {
 	srv               srv_interface.Service
 	controllerService *controlService.ControlService
 	redisCli          *redis.Redis
+	// ctx/cancel 服务级生命周期控制：Shutdown() 时触发，用于优雅退出缓存清理等后台 goroutine
+	ctx    context.Context
+	cancel context.CancelFunc
 	// 支持多个微网实例的并发控制
+	// cancelFuncs/doneFuncs 同由 s.mutex 保护，且 cancel 与对应 run goroutine 的 done 一一对应：
+	// cancel() 触发 run goroutine 退出，run goroutine 退出时关闭 done，供 Stop/模式切换等待旧任务真正结束
 	cancelFuncs map[string]context.CancelFunc // key: microgridMrid, value: cancel function
+	doneFuncs   map[string]chan struct{}      // key: microgridMrid, value: run goroutine 结束信号（close 后即退出）
 	mutex       sync.RWMutex
 	// states 按微网管理自平衡状态
 	states     map[string]AutoBalanceState // key: microgridMrid
@@ -178,8 +191,9 @@ type autoBalanceService struct {
 	powerCacheTime    map[string]time.Time
 	powerMutex        sync.RWMutex
 	// modes 按微网管理当前运行模式
-	modes     map[string]AutoBalanceMode
-	modeMutex sync.RWMutex
+	// 与 cancelFuncs 同由 s.mutex 保护：保证"服务是否运行"与"当前模式"两个视图原子一致，
+	// 避免出现 cancelFuncs 已删除而 mode 仍残留（或反之）的瞬时不一致
+	modes map[string]AutoBalanceMode
 	// gridYxLostCount 记录并网遥信连续丢失次数
 	gridYxLostCount map[string]int
 	gridYxMutex     sync.RWMutex
@@ -204,6 +218,9 @@ type autoBalanceService struct {
 	pvEquipmentMutex     sync.RWMutex
 	// pvLimSwitchIsYK 光伏限功率开关是否为遥控点（从配置文件读取，缓存避免重复读viper）
 	pvLimSwitchIsYK bool
+	// historyCh/historyWg 调控历史异步落库队列与单 worker（见 runHistoryWriter/saveHistory）
+	historyCh chan *tautobalancehistory.TAutoBalanceHistory
+	historyWg sync.WaitGroup
 }
 
 // newAutoBalanceService 创建自平衡服务实例
@@ -216,11 +233,15 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 	if ctrlSvc == nil {
 		return nil, fmt.Errorf("自平衡服务获取ControlService失败: 请先调用InitControlService完成初始化")
 	}
+	svcCtx, svcCancel := context.WithCancel(context.Background())
 	svc := &autoBalanceService{
 		srv:                    srv,
 		controllerService:      ctrlSvc,
 		redisCli:               redisCli,
+		ctx:                    svcCtx,
+		cancel:                 svcCancel,
 		cancelFuncs:            make(map[string]context.CancelFunc),
+		doneFuncs:              make(map[string]chan struct{}),
 		states:                 make(map[string]AutoBalanceState),
 		executing:              make(map[string]bool),
 		capacityCache:          make(map[string]float64),
@@ -235,25 +256,54 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		pvEquipmentCache:       make(map[string][]*tbaseequipment.TBaseEquipment),
 		pvEquipmentCacheTime:   make(map[string]time.Time),
 		pvLimSwitchIsYK:        getPVLimSwitchIsYK(),
+		historyCh:              make(chan *tautobalancehistory.TAutoBalanceHistory, 64),
 	}
 
 	// 启动定时清理缓存的 goroutine，防止已下线设备的缓存永久残留
 	go svc.startCacheCleaner()
+	// 启动调控历史单 worker 异步落库（Shutdown 时统一 flush）
+	svc.historyWg.Add(1)
+	go svc.runHistoryWriter()
 
 	// 从 Redis 恢复上次运行残留的光伏限功率记录（进程重启后继续跟踪）
-	go svc.restorePVLimitedDevices()
+	go svc.recoverPanicSafe(func() { svc.restorePVLimitedDevices() })
 	// 从 Redis 恢复"开关已启用"中间态（进程重启后避免重复下发第一步开关命令）
-	go svc.restorePVSwitchEnabledDevices()
+	go svc.recoverPanicSafe(func() { svc.restorePVSwitchEnabledDevices() })
 
 	return svc, nil
 }
 
-// startCacheCleaner 定时清理过期缓存项（每天一次）
+// Shutdown 释放服务后台资源（停止缓存清理定时器等），供上层优雅关停时调用
+// cancel 触发 runHistoryWriter 排空队列，等待历史记录全部落库后再返回
+func (s *autoBalanceService) Shutdown() {
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.historyWg.Wait()
+}
+
+// recoverPanicSafe 兜底捕获后台任务 panic，避免单个 goroutine 异常影响整个服务
+func (s *autoBalanceService) recoverPanicSafe(fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Errorf("自平衡服务后台任务panic: %v", r)
+		}
+	}()
+	fn()
+}
+
+// startCacheCleaner 定时清理过期缓存项（每天一次），ctx 取消时优雅退出
 func (s *autoBalanceService) startCacheCleaner() {
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
-	for range ticker.C {
-		s.cleanExpiredCache()
+	for {
+		select {
+		case <-s.ctx.Done():
+			log.Info("自平衡服务缓存清理定时任务已退出")
+			return
+		case <-ticker.C:
+			s.cleanExpiredCache()
+		}
 	}
 }
 
@@ -302,118 +352,195 @@ func (s *autoBalanceService) cleanExpiredCache() {
 
 // Start 启动指定微网的自平衡服务
 func (s *autoBalanceService) Start(ctx context.Context, microgridMrid string) error {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	return s.startMicrogridServiceLocked(ctx, microgridMrid, ModeAutoBalance, s.runCycle, "自平衡服务", nil)
+	return s.startMicrogridService(ctx, microgridMrid, ModeAutoBalance, s.runCycle, "自平衡服务", nil)
 }
 
-// startMicrogridServiceLocked 启动微网服务的公共逻辑（调用方必须已持有 s.mutex）
-// onSwitch 在模式切换（停止旧任务后、启动新任务前）时执行，可为 nil
-func (s *autoBalanceService) startMicrogridServiceLocked(
-	ctx context.Context,
+// startMicrogridService 启动微网服务的公共逻辑，分三个阶段执行：
+//  1. 持锁：幂等检查 + 取消旧任务 + 登记新任务（cancelFuncs/modes 原子更新）
+//  2. 锁外：执行模式切换清理回调 onSwitch（如取消光伏限功率）。
+//     回调内部可能再取 pvCmdMutex 并做批量下发等耗时操作，放锁外避免
+//     拖住其它 Start/Stop/GetMode，也避免形成"s.mutex -> pvCmdMutex"的锁序耦合
+//  3. 二次检查后启动新任务 goroutine（onSwitch 期间可能被并发 Stop 抢先）
+//
+// onSwitch 仅在模式切换（检测到旧任务且模式不同）时执行，可为 nil
+func (s *autoBalanceService) startMicrogridService(
+	_ context.Context,
 	microgridMrid string,
 	mode AutoBalanceMode,
 	runFunc func(context.Context, string),
 	serviceName string,
 	onSwitch func(),
 ) error {
-	// 检查该微网是否已在运行
+	// 第一阶段：持锁内幂等检查、取消旧任务并登记新任务
+	needOnSwitch := false
+	var oldDone chan struct{}
+	s.mutex.Lock()
 	if cancel, exists := s.cancelFuncs[microgridMrid]; exists {
-		if s.getMode(microgridMrid) == mode {
+		if s.getModeLocked(microgridMrid) == mode {
 			log.Warnf("微网%s的%s已在运行中", microgridMrid, serviceName)
+			s.mutex.Unlock()
 			return nil
 		}
 		log.Warnf("微网%s当前运行模式为%s，先停止再启动%s",
-			microgridMrid, s.getMode(microgridMrid), serviceName)
+			microgridMrid, s.getModeLocked(microgridMrid), serviceName)
 		cancel()
+		oldDone = s.doneFuncs[microgridMrid]
 		delete(s.cancelFuncs, microgridMrid)
-		if onSwitch != nil {
-			onSwitch()
-		}
+		delete(s.doneFuncs, microgridMrid)
+		s.clearModeLocked(microgridMrid)
+		needOnSwitch = onSwitch != nil
+	}
+	// 父 ctx 统一使用服务级 s.ctx：微网服务只由 Shutdown() 决定生命周期，
+	// 不再受上层传入 ctx（HTTP/MQTT 请求级）取消的连带影响。
+	microCtx, cancel := context.WithCancel(s.ctx)
+	done := make(chan struct{})
+	s.cancelFuncs[microgridMrid] = cancel
+	s.doneFuncs[microgridMrid] = done
+	s.setModeLocked(microgridMrid, mode)
+	s.mutex.Unlock()
+
+	// 模式切换时先等待旧 goroutine 真正退出（done 关闭），再执行回调与启动新任务，
+	// 消除"旧 goroutine 尚未结束即启动新任务"的隐式时序依赖。
+	// 说明：此处在锁外等待，调用方（对外 Start/StartGridSOCMaintenance）不属于旧 run goroutine，
+	// 旧 goroutine 仅需在退出路径上拿锁做清理（见 stopInternal），不会被本次等待阻塞，故不会死锁。
+	if oldDone != nil {
+		s.waitGoroutineExit(oldDone, microgridMrid)
 	}
 
-	// 为该微网创建独立的 context
-	microCtx, cancel := context.WithCancel(ctx)
-	s.cancelFuncs[microgridMrid] = cancel
-	s.setMode(microgridMrid, mode)
+	// 第二阶段：锁外执行模式切换清理回调
+	if needOnSwitch {
+		onSwitch()
+	}
 
-	// 注意：旧 goroutine 被 cancel 后可能不会立即退出。
-	// 若旧 goroutine 已触发 ticker 但尚未执行完，executeBalanceCycleWithGuard
-	// 内部通过 s.getMode() 实时读取当前模式，因此会按新 mode 分派逻辑。
-	// executing 守卫保证同一微网不会并发执行，行为上正确，但属于隐式依赖。
-	go runFunc(microCtx, microgridMrid)
+	// 第三阶段：二次检查，onSwitch 执行期间可能被并发 Stop/StopGridSOCMaintenance 抢先
+	s.mutex.RLock()
+	_, stillRegistered := s.cancelFuncs[microgridMrid]
+	s.mutex.RUnlock()
+	if !stillRegistered {
+		// 已被并发停止：清除本方法登记的 done，避免通道残留（未启动 goroutine，无人 close）
+		s.mutex.Lock()
+		if cur, ok := s.doneFuncs[microgridMrid]; ok && cur == done {
+			delete(s.doneFuncs, microgridMrid)
+			close(done)
+		}
+		s.mutex.Unlock()
+		log.Warnf("微网%s的%s在启动过程中被并发停止,本次启动已取消", microgridMrid, serviceName)
+		return nil
+	}
+
+	// 启动 run goroutine：退出时关闭 done，供 Stop/模式切换等待其真正结束
+	go func() {
+		defer close(done)
+		runFunc(microCtx, microgridMrid)
+	}()
 
 	log.Infof("微网%s的%s已启动,调控周期: %v", microgridMrid, serviceName, AutoBalanceCycle)
 	return nil
 }
 
-// Stop 停止指定微网的自平衡服务
+// Stop 停止指定微网的自平衡服务（外部调用入口，等待 run goroutine 真正退出）
 // 只停止调控，不取消光伏限功率：并网/离网流程进行中需保持光伏受限，
 // 待流程成功（如并网成功）后由调用方显式调用 CancelPVLimPower 恢复光伏满发
 func (s *autoBalanceService) Stop(microgridMrid string) {
+	// 外部调用（MQTT 协同 / HTTP）不在 run goroutine 栈内，可安全等待其退出，
+	// 确保调用返回后该微网不再有自平衡 goroutine 在运行。
+	s.stopInternal(microgridMrid, "", false, true)
+}
+
+// stopNoWait 停止指定微网的自平衡服务，但不等待 run goroutine 退出。
+// 仅供 run goroutine 内部（并网自检等主动停止场景）调用，避免等待自身造成死锁。
+func (s *autoBalanceService) stopNoWait(microgridMrid string) {
+	s.stopInternal(microgridMrid, "", false, false)
+}
+
+// StopGridSOCMaintenance 停止指定微网的并网SOC维护服务（外部调用入口，等待 run goroutine 真正退出）
+// 仅当该微网当前运行模式为并网SOC维护时才会执行停止操作
+func (s *autoBalanceService) StopGridSOCMaintenance(microgridMrid string) {
+	// 外部调用不在 run goroutine 栈内，可安全等待其退出
+	s.stopInternal(microgridMrid, ModeGridSOCMaintenance, true, true)
+}
+
+// stopGridSOCMaintenanceNoWait 停止并网SOC维护，但不等待 run goroutine 退出。
+// 仅供并网SOC维护 run goroutine 内部（离网自检等主动停止场景）调用，避免等待自身死锁。
+func (s *autoBalanceService) stopGridSOCMaintenanceNoWait(microgridMrid string) {
+	s.stopInternal(microgridMrid, ModeGridSOCMaintenance, true, false)
+}
+
+// stopInternal 停止指定微网服务的核心逻辑。
+// checkMode 为 true 时仅当当前模式等于 wantMode 才执行停止（StopGridSOCMaintenance 语义）；
+// 为 false 表示任意模式都停止（Stop 语义），此时 wantMode 无意义。
+// waitDone 为 true 时在锁外等待对应 run goroutine 关闭 done 后返回（超时兜底防无限阻塞）。
+// 调用方必须确保：waitDone=true 时自身不属于该微网的 run goroutine，否则会等待自己而死锁。
+func (s *autoBalanceService) stopInternal(microgridMrid string, wantMode AutoBalanceMode, checkMode, waitDone bool) {
 	s.mutex.Lock()
 	cancel, exists := s.cancelFuncs[microgridMrid]
 	if !exists {
+		// 兜底：无论是否存在都清除模式，防止状态不一致
+		s.clearModeLocked(microgridMrid)
 		s.mutex.Unlock()
-		log.Warnf("微网%s的自平衡服务未在运行", microgridMrid)
-		s.clearMode(microgridMrid) // 兜底：无论是否存在都清除模式，防止状态不一致
+		if checkMode {
+			log.Warnf("微网%s的并网SOC维护未在运行", microgridMrid)
+		} else {
+			log.Warnf("微网%s的自平衡服务未在运行", microgridMrid)
+		}
 		// 注意：此处不再清理光伏限功率记录。流程进行中（如并网开始后、并网成功前）
 		// 光伏仍处于限功率状态，清除记录会导致状态与实际不符；
 		// 记录由 CancelPVLimPower 在流程成功后统一清理
 		return
 	}
 
-	// 记录停止前的模式，用于日志
-	mode := s.getMode(microgridMrid)
+	if checkMode && s.getModeLocked(microgridMrid) != wantMode {
+		log.Warnf("微网%s当前运行模式为%s，不是并网SOC维护，不进行停止操作",
+			microgridMrid, s.getModeLocked(microgridMrid))
+		s.mutex.Unlock()
+		return
+	}
 
-	// 取消该微网的调控周期
+	// 记录停止前的模式，用于日志
+	mode := s.getModeLocked(microgridMrid)
+
+	// 取消该微网的调控周期，取走并删除其 done 通道（close 由 run goroutine 负责）
+	done := s.doneFuncs[microgridMrid]
 	cancel()
 	delete(s.cancelFuncs, microgridMrid)
-	s.clearMode(microgridMrid)
-
+	delete(s.doneFuncs, microgridMrid)
+	s.clearModeLocked(microgridMrid)
 	// 重置状态为 Free，避免 GetState 返回旧状态
 	s.setState(microgridMrid, Free)
 	s.mutex.Unlock()
 
+	if waitDone {
+		s.waitGoroutineExit(done, microgridMrid)
+	}
+
 	// 注意：此处不再自动取消光伏限功率，光伏保持当前受限状态
 	// 需要恢复光伏满发时，由调用方显式调用 CancelPVLimPower
-	log.Infof("微网%s的自平衡服务已停止,停止前模式=%s,光伏限功率状态保持不变", microgridMrid, mode)
+	if checkMode {
+		log.Infof("微网%s的并网SOC维护已停止", microgridMrid)
+	} else {
+		log.Infof("微网%s的自平衡服务已停止,停止前模式=%s,光伏限功率状态保持不变", microgridMrid, mode)
+	}
+}
+
+// waitGoroutineExit 等待指定微网的 run goroutine 关闭 done 后返回。
+// 加超时兜底：若 goroutine 异常卡死，也保证调用方不被无限阻塞（仍能继续后续流程）。
+func (s *autoBalanceService) waitGoroutineExit(done chan struct{}, microgridMrid string) {
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+		return
+	case <-time.After(ServiceStopWaitTimeout):
+		log.Warnf("微网%s的run goroutine在%v内未退出,停止操作已超时放行(可能残留短暂执行)",
+			microgridMrid, ServiceStopWaitTimeout)
+	}
 }
 
 // CancelPVLimPower 取消指定微网的光伏限功率（恢复光伏满发）
 // 与 Stop 解耦：并网/离网流程进行中需保持光伏受限，流程成功后才调用本方法
 func (s *autoBalanceService) CancelPVLimPower(microgridMrid string) {
 	s.cancelAllPVLimPower(microgridMrid)
-}
-
-// StopGridSOCMaintenance 停止指定微网的并网SOC维护服务
-// 仅当该微网当前运行模式为并网SOC维护时才会执行停止操作
-func (s *autoBalanceService) StopGridSOCMaintenance(microgridMrid string) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	cancel, exists := s.cancelFuncs[microgridMrid]
-	if !exists {
-		log.Warnf("微网%s的并网SOC维护未在运行", microgridMrid)
-		s.clearMode(microgridMrid)
-		return
-	}
-
-	if s.getMode(microgridMrid) != ModeGridSOCMaintenance {
-		log.Warnf("微网%s当前运行模式为%s，不是并网SOC维护，不进行停止操作",
-			microgridMrid, s.getMode(microgridMrid))
-		return
-	}
-
-	// 取消该微网的并网SOC维护周期
-	cancel()
-	delete(s.cancelFuncs, microgridMrid)
-	s.clearMode(microgridMrid)
-
-	// 重置状态为 Free
-	s.setState(microgridMrid, Free)
-
-	log.Infof("微网%s的并网SOC维护已停止", microgridMrid)
 }
 
 // GetState 获取指定微网的自平衡状态
@@ -462,8 +589,8 @@ func (s *autoBalanceService) runCycle(ctx context.Context, microgridMrid string)
 
 	log.Infof("微网%s的自平衡定时任务已启动,每%v执行一次", microgridMrid, AutoBalanceCycle)
 
-	// 立即执行一次调控
-	s.executeBalanceCycleWithGuard(microgridMrid)
+	// 立即执行一次调控；模式切换瞬间旧任务可能仍在执行而被守卫跳过，短时重试避免首个周期空窗
+	s.executeOnceWithRetry(ctx, microgridMrid)
 
 	for {
 		select {
@@ -477,13 +604,14 @@ func (s *autoBalanceService) runCycle(ctx context.Context, microgridMrid string)
 	}
 }
 
-// executeBalanceCycleWithGuard 确保同一微网的调控周期不会并发执行
-func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) {
+// executeBalanceCycleWithGuard 确保同一微网的调控周期不会并发执行。
+// 返回是否实际执行了调控周期；被并发守卫跳过时返回 false，供启动后首次执行的重试判断（C1）。
+func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) (executed bool) {
 	s.execMutex.Lock()
 	if s.executing[microgridMrid] {
 		s.execMutex.Unlock()
 		log.Warnf("微网%s的调控周期正在执行中,跳过本次触发", microgridMrid)
-		return
+		return false
 	}
 	s.executing[microgridMrid] = true
 	s.execMutex.Unlock()
@@ -495,6 +623,15 @@ func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) 
 		s.execMutex.Lock()
 		delete(s.executing, microgridMrid)
 		s.execMutex.Unlock()
+
+		// 把周期内可能已写入的运行态收敛回 Free，确保停止后状态不会残留为 Discharging/Charging/
+		// GridSOCMaintenance/Fault 等运行态，保证 GetState 与停止态一致。
+		if !s.isRunning(microgridMrid) {
+			if cur := s.GetState(microgridMrid); cur != string(Free) {
+				log.Warnf("微网%s调控周期执行期间服务已停止,将残留状态[%s]收敛回Free", microgridMrid, cur)
+				s.setState(microgridMrid, Free)
+			}
+		}
 	}()
 
 	// 根据当前运行模式执行对应的调控逻辑。
@@ -508,6 +645,29 @@ func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) 
 	default:
 		s.executeBalanceCycle(microgridMrid)
 	}
+	return true
+}
+
+// executeOnceWithRetry 服务启动后的首次调控执行（C1）。
+// 模式切换瞬间旧任务可能仍在执行（executing 置位中）而被并发守卫跳过，
+// 这里最多重试3次（间隔1秒），避免新模式下首个调控周期空窗一个 AutoBalanceCycle。
+func (s *autoBalanceService) executeOnceWithRetry(ctx context.Context, microgridMrid string) {
+	if s.executeBalanceCycleWithGuard(microgridMrid) {
+		return
+	}
+	log.Warnf("微网%s的启动后首次调控被并发守卫跳过(旧任务可能仍在执行),开始短时重试", microgridMrid)
+	for attempt := 1; attempt <= 3; attempt++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+		if s.executeBalanceCycleWithGuard(microgridMrid) {
+			return
+		}
+		log.Warnf("微网%s的启动后首次调控第%d次重试仍被跳过", microgridMrid, attempt)
+	}
+	log.Warnf("微网%s的启动后首次调控重试3次后仍被跳过,等待下个调度周期", microgridMrid)
 }
 
 // executeBalanceCycle 自平衡调控主流程
@@ -528,40 +688,10 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 		}
 	}()
 
-	// 自检：并网遥信状态检查  防止状态不一致，如果现场从离网切到并网，但自平衡服务未收到停机指令
-	connected, reliable := s.checkGridConnection(microgridMrid)
-	if !reliable {
-		s.gridYxMutex.Lock()
-		s.gridYxLostCount[microgridMrid]++
-		cnt := s.gridYxLostCount[microgridMrid]
-		s.gridYxMutex.Unlock()
-		log.Errorf("微网%s并网开关遥信不可用(连续%d次),本轮不调控", microgridMrid, cnt)
-		if cnt >= GridYxLostStopThreshold {
-			s.Stop(microgridMrid)
-			// 遥信不可用无法判断运行状态，按安全侧恢复光伏满发，避免光伏长期受限
-			s.CancelPVLimPower(microgridMrid)
-		}
-		stopReason = fmt.Sprintf("并网遥信不可用(连续%d次)", cnt)
-		return
-	}
-	s.gridYxMutex.Lock()
-	delete(s.gridYxLostCount, microgridMrid)
-	s.gridYxMutex.Unlock()
-	if connected {
-		log.Warnf("微网%s检测到已并网,自平衡服务已停止,切换为并网SOC维护", microgridMrid)
-		s.Stop(microgridMrid)
-		// 已并网说明大电网可支撑，恢复光伏满发
-		s.CancelPVLimPower(microgridMrid)
-		// 兜底：若"并网成功"消息丢失(MQTT丢包等)，本自检是唯一的并网感知途径。
-		// 此时仅停止自平衡会导致储能SOC长期无人维护，故在此主动切换为并网SOC维护。
-		// 注意：必须使用 context.Background()，因为 Stop() 已 cancel 掉当前周期的 ctx，
-		// 复用被取消的 ctx 会使新建的 SOC 维护 goroutine 立即退出。
-		// StartGridSOCMaintenance 幂等：模式相同时直接返回，不会与正常并网流程重复启动。
-		if err := s.StartGridSOCMaintenance(context.Background(), microgridMrid); err != nil {
-			log.Errorf("微网%s检测到已并网后启动并网SOC维护失败: %v", microgridMrid, err)
-		}
-		stopReason = "检测到已并网"
-		return
+	// 阶段1：并网遥信自检。若本轮需提前结束（遥信不可用/检测到已并网），
+	// 停止/切换等处理在子函数内完成，主流程不再关心细节。
+	if stopReason, exit := s.checkGridConnectionAndHandleExit(microgridMrid); exit {
+		return stopReason
 	}
 
 	// 记录调控历史
@@ -571,72 +701,18 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 		CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
 	}
 
-	// 1. 获取所有储能设备
-	storages, err := s.getStorageEquipments(microgridMrid)
-	if err != nil {
-		log.Errorf("微网%s的储能自平衡服务获取储能设备列表失败: %v", microgridMrid, err)
-		history.PreviousState = s.setStateWithPrevious(microgridMrid, Fault)
-		history.TargetState = string(Fault)
-		history.Remark = fmt.Sprintf("获取储能设备失败: %v", err)
-		s.saveHistory(history)
-		stopReason = fmt.Sprintf("获取储能设备失败:%v", err)
-		return
-	}
-	// 计算储能总额定容量
-	var totalRatedCapacity float64
-	for _, st := range storages {
-		if st != nil {
-			totalRatedCapacity += s.parseRatedCapacity(st)
-		}
-	}
-	history.TotalRatedCapacity = totalRatedCapacity
-	history.TotalStorageCount = len(storages)
-
-	if len(storages) == 0 {
-		log.Warnf("微网%s的储能自平衡服务未找到储能设备", microgridMrid)
-		s.setStateWithPrevious(microgridMrid, Free)
-		history.TargetState = string(Free)
-		history.Remark = "未找到储能设备"
-		s.saveHistory(history)
-		stopReason = "未找到储能设备"
-		return
+	// 1. 加载储能设备并过滤出健康设备（含额定容量统计；
+	//    获取失败/无设备/无健康设备时已更新状态、写历史并返回结束原因）
+	healthyStorages, stopReason, exit := s.loadHealthyStorages(microgridMrid, history)
+	if exit {
+		return stopReason
 	}
 
-	// 2. 过滤出健康的储能设备(非故障状态)
-	healthyStorages := s.filterHealthyStorages(storages)
-	if len(healthyStorages) == 0 {
-		log.Warnf("储能自平衡服务未找到健康的储能设备")
-		history.PreviousState = s.setStateWithPrevious(microgridMrid, Fault)
-		history.TargetState = string(Fault)
-		history.Remark = "未找到健康的储能设备"
-		s.saveHistory(history)
-		stopReason = "未找到健康的储能设备"
-		return
-	}
-	history.HealthyStorageCount = len(healthyStorages)
-
-	// 3. 对微网下全部光伏下发限功率50%（先确认有健康储能才限功率；已限功率则跳过）
+	// 2. 对微网下全部光伏下发限功率50%（先确认有健康储能才限功率；已限功率则跳过）
 	s.limitPVPowerForBalanceCycle(microgridMrid)
 
-	// 4. 收集所有健康储能（SOC数据无效才提前挂网，不再统一按SOC边界筛选）
-	var eligibleStorages []*tbaseequipment.TBaseEquipment
-	for _, storage := range healthyStorages {
-		if storage == nil {
-			continue
-		}
-		soc := s.getStorageSOC(storage)
-		if soc < 0 {
-			log.Warnf("微网%s储能%s SOC数据无效,本轮挂网", microgridMrid, storage.Mrid)
-			err := s.sendStorageControlCommand(storage, 0, Free)
-			if err != nil {
-				log.Errorf("微网%s储能%s SOC无效挂网失败: %v,继续处理其余设备", microgridMrid, storage.Mrid, err)
-				continue
-			}
-			continue
-		}
-		eligibleStorages = append(eligibleStorages, storage)
-	}
-
+	// 3. 批量读取健康储能SOC并筛选可参与设备（SOC无效台自动挂网），同时得到平均SOC
+	eligibleStorages, avgSOC := s.collectEligibleStorages(microgridMrid, healthyStorages)
 	if len(eligibleStorages) == 0 {
 		log.Warnf("微网%s无健康储能可参与调控,本轮全部挂网", microgridMrid)
 		history.PreviousState = s.setStateWithPrevious(microgridMrid, Free)
@@ -646,25 +722,59 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 		stopReason = "无健康储能可参与调控"
 		return
 	}
+	history.AvgSoc = avgSOC
 
-	// 5. 计算自平衡调控功率及总光伏/总负荷
+	// 4. 批量读取储能/配变/光伏功率快照
 	// TotalPower = Pt + Ps（配变总交换功率 + 储能总出力，正为放电，负为充电）
-	totalPower := s.calculateBalancePower(microgridMrid, healthyStorages)
+	totalStoragePower, transformerPower, totalPVPower, totalPower := s.collectBalancePowerSnapshot(microgridMrid, healthyStorages)
 	history.PowerDiff = totalPower
-
-	// 计算总光伏功率和总负荷功率（供历史记录）
-	totalPVPower, _ := s.calculateTotalPVPower(microgridMrid)
 	history.TotalPvPower = totalPVPower
-	var totalStoragePower float64
-	for _, st := range healthyStorages {
-		if st != nil {
-			totalStoragePower += s.getStoragePower(st)
-		}
-	}
-	transformerPower := s.calculateTotalTransformerPower(microgridMrid)
 	history.TotalLoadPower = transformerPower + totalStoragePower + totalPVPower
 
-	// 6. 死区控制：-3kW < TotalPower < +3kW 不调节
+	// 5. 死区判定 + 方向判定 + 目标功率计算：
+	// 死区内不调节（保持现状并写历史）并结束本轮；否则更新运行状态并返回目标控制功率
+	targetState, controlPower, stopReason, exit := s.computeControl(microgridMrid, totalPower, avgSOC, history)
+	if exit {
+		return stopReason
+	}
+
+	// 6. 下发控制命令（逐台SOC检查 + 90%出力限制）
+	// 并把 computeControl 可能已置位的运行态收敛回 Free，避免旧周期覆盖停止态。
+	if !s.isRunning(microgridMrid) {
+		log.Warnf("微网%s储能自平衡调控期间服务已被停止,本轮中止命令下发与历史记录", microgridMrid)
+		s.setState(microgridMrid, Free)
+		return
+	}
+	commandResults := s.dispatchControlCommandsV2(eligibleStorages, controlPower)
+	// 只有至少一台设备成功下发命令才记为已下发
+	for _, result := range commandResults {
+		if result.Success {
+			history.CommandIssued = true
+			break
+		}
+	}
+
+	// 7. 记录控制结果
+	if resultJSON, err := json.Marshal(commandResults); err == nil {
+		history.CommandResult = string(resultJSON)
+	}
+	// 下发完成后再次校验活性，避免检查后、落库前出现 Stop 空窗而追加过期历史
+	if !s.isRunning(microgridMrid) {
+		log.Warnf("微网%s储能自平衡调控期间服务已被停止,本轮历史不落库", microgridMrid)
+		s.setState(microgridMrid, Free)
+		return
+	}
+	s.saveHistory(history)
+	stopReason = fmt.Sprintf("执行完成,当前状态=%s", targetState)
+	return
+}
+
+// computeControl 储能自平衡的方向与目标功率计算：
+// 死区判定（-PowerDeadband~+PowerDeadband 内不调节，保持现状并结束本轮）+
+// 方向判定（直接根据 totalPower 符号决定放电/充电/空闲）+ 目标功率计算 + 原子更新运行状态。
+// 返回 (目标状态, 目标控制功率, 停止原因, exit)；exit=true 表示本轮在死区内提前结束，无需下发命令。
+func (s *autoBalanceService) computeControl(microgridMrid string, totalPower, avgSOC float64, history *tautobalancehistory.TAutoBalanceHistory) (targetState AutoBalanceState, controlPower float64, stopReason string, exit bool) {
+	// 死区控制：-PowerDeadband kW < TotalPower < +PowerDeadband kW 不调节
 	// 不调节 = 保持现状，不下发任何控制命令，让储能维持当前出力
 	if totalPower > -PowerDeadband && totalPower < PowerDeadband {
 		log.Infof("微网%s的储能自平衡 TotalPower=%.2f kW在死区[%.0f,%.0f]内，不调节，保持现状", microgridMrid, totalPower, -PowerDeadband, PowerDeadband)
@@ -672,17 +782,11 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 		history.TargetState = string(Free)
 		history.Remark = fmt.Sprintf("死区不调节: TotalPower=%.2f", totalPower)
 		s.saveHistory(history)
-		stopReason = fmt.Sprintf("死区不调节:TotalPower=%.2f", totalPower)
-		return
+		return Free, 0, fmt.Sprintf("死区不调节:TotalPower=%.2f", totalPower), true
 	}
 
-	// 7. 方向判定：直接根据 totalPower 符号决定微网整体调控方向
+	// 方向判定：直接根据 totalPower 符号决定微网整体调控方向
 	// 不再用平均SOC做统一判断，单台SOC兼容性由 dispatchControlCommandsV2 逐台处理
-	avgSOC := s.calculateAverageSOC(eligibleStorages)
-	history.AvgSoc = avgSOC
-
-	var targetState AutoBalanceState
-	var controlPower float64
 	if totalPower > PowerDeadband {
 		targetState = Discharging
 		controlPower = totalPower
@@ -701,24 +805,137 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 	history.PreviousState = s.setStateWithPrevious(microgridMrid, targetState)
 	history.TargetState = string(targetState)
 	history.TotalControlPower = controlPower
+	return targetState, controlPower, "", false
+}
 
-	// 8. 下发控制命令（逐台SOC检查 + 90%出力限制）
-	commandResults := s.dispatchControlCommandsV2(eligibleStorages, controlPower)
-	// 只有至少一台设备成功下发命令才记为已下发
-	for _, result := range commandResults {
-		if result.Success {
-			history.CommandIssued = true
-			break
+// collectEligibleStorages 批量读取健康储能SOC，筛选本轮可参与调控的设备：
+// 单台SOC数据无效时挂网并跳过；返回可参与设备列表与平均SOC（供历史记录与日志）。
+// SOC无效台统一收集后走一次 sendStorageControlCommandBatch 批量下发，避免每台一次下发请求。
+func (s *autoBalanceService) collectEligibleStorages(microgridMrid string, healthyStorages []*tbaseequipment.TBaseEquipment) (eligibleStorages []*tbaseequipment.TBaseEquipment, avgSOC float64) {
+	socMap := s.getStorageSOCBatch(healthyStorages)
+	var hangupStorages []*tbaseequipment.TBaseEquipment
+	validCount := 0
+	for _, storage := range healthyStorages {
+		if storage == nil {
+			continue
+		}
+		soc := socMap[storage.Mrid]
+		if soc < 0 {
+			log.Warnf("微网%s储能%s SOC数据无效,本轮挂网", microgridMrid, storage.Mrid)
+			hangupStorages = append(hangupStorages, storage)
+			continue
+		}
+		eligibleStorages = append(eligibleStorages, storage)
+		avgSOC += soc
+		validCount++
+	}
+	if validCount > 0 {
+		avgSOC /= float64(validCount)
+	}
+
+	// SOC无效台统一批量挂网（单请求一次下发），失败逐台记录但不影响正常台调控
+	if len(hangupStorages) > 0 {
+		items := make([]storageCmdItem, 0, len(hangupStorages))
+		for _, st := range hangupStorages {
+			if st == nil {
+				continue
+			}
+			items = append(items, storageCmdItem{MRID: st.Mrid + ":" + StoragePowerCmd, power: 0, state: Free})
+		}
+		batchResults := s.sendStorageControlCommandBatch(items)
+		for _, st := range hangupStorages {
+			if st == nil {
+				continue
+			}
+			if batchResults[st.Mrid+":"+StoragePowerCmd] {
+				log.Infof("微网%s储能%s SOC无效,已设0挂网成功", microgridMrid, st.Mrid)
+			} else {
+				log.Errorf("微网%s储能%s SOC无效挂网失败,继续处理其余设备", microgridMrid, st.Mrid)
+			}
 		}
 	}
+	return eligibleStorages, avgSOC
+}
 
-	// 9. 记录控制结果
-	if resultJSON, err := json.Marshal(commandResults); err == nil {
-		history.CommandResult = string(resultJSON)
+// collectBalancePowerSnapshot 批量读取储能/配变/光伏功率快照。
+// 返回 (储能总出力Ps, 配变总交换功率Pt, 总光伏功率Pv, TotalPower=Pt+Ps)。
+func (s *autoBalanceService) collectBalancePowerSnapshot(microgridMrid string, healthyStorages []*tbaseequipment.TBaseEquipment) (totalStoragePower, transformerPower, totalPVPower, totalPower float64) {
+	powerMap := s.getStoragePowerBatch(healthyStorages)
+	for _, st := range healthyStorages {
+		if st != nil {
+			totalStoragePower += powerMap[st.Mrid]
+		}
 	}
-	s.saveHistory(history)
-	stopReason = fmt.Sprintf("执行完成,当前状态=%s", targetState)
-	return
+	transformerPower = s.calculateTotalTransformerPower(microgridMrid)
+	totalPVPower, _ = s.calculateTotalPVPower(microgridMrid)
+	totalPower = transformerPower + totalStoragePower
+	log.Infof("微网%s自平衡功率采集: 储能总出力=%.2f kW, 配变总交换功率=%.2f kW, 总光伏=%.2f kW, TotalPower=%.2f kW",
+		microgridMrid, totalStoragePower, transformerPower, totalPVPower, totalPower)
+	return totalStoragePower, transformerPower, totalPVPower, totalPower
+}
+
+// checkGridConnectionAndHandleExit 阶段1：并网遥信自检与停机/切换处理
+// 防止状态不一致（如现场从离网切到并网但未收到停机指令）。
+// 返回 (stopReason, exit)：exit=true 表示本轮调控应立即结束，主流程无需继续。
+func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid string) (stopReason string, exit bool) {
+	connected, reliable := s.checkGridConnection(microgridMrid)
+	if !reliable {
+		s.gridYxMutex.Lock()
+		s.gridYxLostCount[microgridMrid]++
+		cnt := s.gridYxLostCount[microgridMrid]
+		s.gridYxMutex.Unlock()
+		log.Errorf("微网%s并网开关遥信不可用(连续%d次),本轮不调控", microgridMrid, cnt)
+		if cnt >= GridYxLostStopThreshold {
+			// PreviousState 须在 Stop() 重置状态为 Free 前读取
+			prevState := s.GetState(microgridMrid)
+			// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
+			s.stopNoWait(microgridMrid)
+			// 遥信不可用无法判断运行状态，按安全侧恢复光伏满发，避免光伏长期受限
+			s.CancelPVLimPower(microgridMrid)
+			// 记录自动停止事件，保证运维追溯连续
+			s.saveHistory(&tautobalancehistory.TAutoBalanceHistory{
+				Mrid:          utils.GenerateSnowflakeIDStr(),
+				MicrogridMrid: microgridMrid,
+				CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
+				PreviousState: prevState,
+				TargetState:   string(Free),
+				Remark:        fmt.Sprintf("并网遥信连续%d次不可用,自平衡服务自动停止并恢复光伏满发", cnt),
+			})
+		}
+		return fmt.Sprintf("并网遥信不可用(连续%d次)", cnt), true
+	}
+	s.gridYxMutex.Lock()
+	delete(s.gridYxLostCount, microgridMrid)
+	s.gridYxMutex.Unlock()
+	if connected {
+		log.Warnf("微网%s检测到已并网,自平衡服务已停止,切换为并网SOC维护", microgridMrid)
+		// PreviousState 须在 Stop() 重置状态为 Free 前读取
+		prevState := s.GetState(microgridMrid)
+		// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
+		s.stopNoWait(microgridMrid)
+		// 已并网说明大电网可支撑，恢复光伏满发
+		s.CancelPVLimPower(microgridMrid)
+		// 兜底：若"并网成功"消息丢失(MQTT丢包等)，本自检是唯一的并网感知途径。
+		// 此时仅停止自平衡会导致储能SOC长期无人维护，故在此主动切换为并网SOC维护。
+		// 注意：StartGridSOCMaintenance 内部父 ctx 统一取自服务级 s.ctx，不再依赖此处传入的 ctx；
+		// stopNoWait 已 cancel 并移除当前自平衡任务，故 startMicrogridService 不会再等待旧任务，
+		// 在此（run goroutine 栈内）直接切换模式是安全的，不会等待自身退出。
+		// StartGridSOCMaintenance 幂等：模式相同时直接返回，不会与正常并网流程重复启动。
+		if err := s.StartGridSOCMaintenance(context.Background(), microgridMrid); err != nil {
+			log.Errorf("微网%s检测到已并网后启动并网SOC维护失败: %v", microgridMrid, err)
+		}
+		// 记录自动停止/切换事件，保证运维追溯连续
+		s.saveHistory(&tautobalancehistory.TAutoBalanceHistory{
+			Mrid:          utils.GenerateSnowflakeIDStr(),
+			MicrogridMrid: microgridMrid,
+			CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
+			PreviousState: prevState,
+			TargetState:   string(Free),
+			Remark:        "检测到已并网,自平衡服务自动停止并切换为并网SOC维护",
+		})
+		return "检测到已并网", true
+	}
+	return "", false
 }
 
 // checkGridConnection 检查微网并网状态
@@ -739,7 +956,7 @@ func (s *autoBalanceService) checkGridConnection(microgridMrid string) (connecte
 	}
 
 	yxKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, switchEntity.Mrid, GridSwitchPosTag)
-	yxData, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, []string{yxKey})
+	yxData, err := s.pipGetData([]string{yxKey})
 	if err != nil || yxData == nil {
 		log.Warnf("储能自平衡服务:读取微网%s并网开关遥信失败", microgridMrid)
 		return false, false
@@ -796,16 +1013,18 @@ func (s *autoBalanceService) getStorageEquipments(microgridMrid string) ([]*tbas
 }
 
 // filterHealthyStorages 过滤出健康的储能设备
+// 全部储能故障遥信一次批量读取（单次 Redis 往返），不再逐台各读一次。
 func (s *autoBalanceService) filterHealthyStorages(storages []*tbaseequipment.TBaseEquipment) []*tbaseequipment.TBaseEquipment {
-	healthy := make([]*tbaseequipment.TBaseEquipment, 0, len(storages))
+	faultSet := s.collectStorageFaultSet(storages)
 
+	healthy := make([]*tbaseequipment.TBaseEquipment, 0, len(storages))
 	for _, storage := range storages {
 		if storage == nil {
 			log.Warn("储能自平衡服务:储能设备指针为nil,跳过")
 			continue
 		}
-		// 检查设备是否故障（通过遥信或运行状态判断）
-		if s.isStorageFault(storage) {
+		// 通过故障遥信判定设备是否故障
+		if faultSet[storage.Mrid] {
 			log.Warnf("储能自平衡服务 储能设备%s处于故障状态，跳过", storage.Mrid)
 			continue
 		}
@@ -815,27 +1034,107 @@ func (s *autoBalanceService) filterHealthyStorages(storages []*tbaseequipment.TB
 	return healthy
 }
 
-// isStorageFault 判断储能设备是否故障
-func (s *autoBalanceService) isStorageFault(storage *tbaseequipment.TBaseEquipment) bool {
-	// 从Redis读取遥信值判断模块故障状态
-	// 遥信点: ErrStop_Mod1, ErrStop_Mod2, ErrStop_Mod3, ErrStop_Mod4, ErrStop_Mod5
-	// 值为1表示故障,0表示正常
-	errStopModTags := strings.Split(ErrStopMod, ",")
+// loadHealthyStorages 储能设备加载与健康过滤的统一入口（供储能自平衡与并网SOC维护共用）：
+// 获取全部储能 → 统计总额定容量/总数 → 批量过滤健康设备（故障遥信单次批量读取）。
+// 获取失败/未找到设备/无健康设备时按既有策略更新状态、写历史，并返回结束原因供上层结束本轮。
+// 返回 (健康设备列表, 结束原因, 是否提前结束)；exit=false 时 healthyStorages 长度>0。
+func (s *autoBalanceService) loadHealthyStorages(microgridMrid string, history *tautobalancehistory.TAutoBalanceHistory) (healthyStorages []*tbaseequipment.TBaseEquipment, stopReason string, exit bool) {
+	storages, err := s.getStorageEquipments(microgridMrid)
+	if err != nil {
+		log.Errorf("微网%s加载储能设备列表失败: %v", microgridMrid, err)
+		history.PreviousState = s.setStateWithPrevious(microgridMrid, Fault)
+		history.TargetState = string(Fault)
+		history.Remark = fmt.Sprintf("获取储能设备失败: %v", err)
+		s.saveHistory(history)
+		return nil, fmt.Sprintf("获取储能设备失败:%v", err), true
+	}
 
-	// 批量构建所有遥信Key
+	// 计算储能总额定容量
+	var totalRatedCapacity float64
+	for _, st := range storages {
+		if st != nil {
+			totalRatedCapacity += s.parseRatedCapacity(st)
+		}
+	}
+	history.TotalRatedCapacity = totalRatedCapacity
+	history.TotalStorageCount = len(storages)
+
+	if len(storages) == 0 {
+		log.Warnf("微网%s未找到储能设备", microgridMrid)
+		history.PreviousState = s.setStateWithPrevious(microgridMrid, Free)
+		history.TargetState = string(Free)
+		history.Remark = "未找到储能设备"
+		s.saveHistory(history)
+		return nil, "未找到储能设备", true
+	}
+
+	healthyStorages = s.filterHealthyStorages(storages)
+	if len(healthyStorages) == 0 {
+		log.Warnf("微网%s未找到健康的储能设备", microgridMrid)
+		history.PreviousState = s.setStateWithPrevious(microgridMrid, Fault)
+		history.TargetState = string(Fault)
+		history.Remark = "未找到健康的储能设备"
+		s.saveHistory(history)
+		return nil, "未找到健康的储能设备", true
+	}
+	history.HealthyStorageCount = len(healthyStorages)
+	return healthyStorages, "", false
+}
+
+// collectStorageFaultSet 一次批量读取全部储能的模块故障遥信（单次 Redis 往返），
+// 返回故障设备集合 map[mrid]bool（含 storage==nil 之外的全部输入设备）。
+// 遥信点: ErrStop_Mod1~ErrStop_Mod5，值为1表示故障,0表示正常。
+// 整体读取失败视为通信异常，全部按故障处理（与“单台读取失败按故障处理”语义一致）。
+func (s *autoBalanceService) collectStorageFaultSet(storages []*tbaseequipment.TBaseEquipment) map[string]bool {
+	faultSet := make(map[string]bool, len(storages))
+	if len(storages) == 0 {
+		return faultSet
+	}
+
+	// 一次性拼接全部遥信 key，单次 Redis 往返读回
+	keys := make([]string, 0, len(storages)*5)
+	items := make([]*tbaseequipment.TBaseEquipment, 0, len(storages))
+	for _, storage := range storages {
+		if storage == nil {
+			continue
+		}
+		items = append(items, storage)
+		keys = append(keys, buildStorageFaultKeys(storage)...)
+	}
+	if len(items) == 0 {
+		return faultSet
+	}
+
+	allData, err := s.pipGetData(keys)
+	if err != nil || allData == nil {
+		log.Warnf("储能自平衡服务:批量读取%d台储能故障遥信失败: %v,全部按故障处理", len(items), err)
+		for _, storage := range items {
+			faultSet[storage.Mrid] = true
+		}
+		return faultSet
+	}
+
+	for _, storage := range items {
+		faultSet[storage.Mrid] = isStorageFaultFromData(storage, allData)
+	}
+	return faultSet
+}
+
+// buildStorageFaultKeys 构建单台储能的全部模块故障遥信 key 列表（ErrStop_Mod1~ErrStop_Mod5）
+func buildStorageFaultKeys(storage *tbaseequipment.TBaseEquipment) []string {
+	errStopModTags := strings.Split(ErrStopMod, ",")
 	keys := make([]string, 0, len(errStopModTags))
 	for _, modTag := range errStopModTags {
-		yxKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, modTag)
-		keys = append(keys, yxKey)
+		keys = append(keys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, modTag))
 	}
+	return keys
+}
 
-	// 一次性批量读取
-	allData, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, keys)
-	if err != nil || allData == nil {
-		log.Warnf("储能自平衡服务:批量读取储能设备%s故障遥信失败: %v", storage.Mrid, err)
-		// 通信异常，判定为故障
-		return true
-	}
+// isStorageFaultFromData 依据已批量读回的遥信数据判断单台储能是否故障（纯内存解析，不访问Redis）
+// 遥信点: ErrStop_Mod1~ErrStop_Mod5，值为1表示故障,0表示正常。
+// 任一模块遥信值为1即故障；全部遥信点无效/quality非1时按通信异常判定为故障。
+func isStorageFaultFromData(storage *tbaseequipment.TBaseEquipment, allData map[string]map[string]string) bool {
+	errStopModTags := strings.Split(ErrStopMod, ",")
 
 	validDataCount := 0 // 有效数据点数量
 	faultDataCount := 0 // 故障数据点数量
@@ -902,7 +1201,7 @@ func (s *autoBalanceService) parseRatedCapacity(storage *tbaseequipment.TBaseEqu
 		return 0
 	}
 
-	// 先查缓存（含TTL检查）
+	// 缓存命中检查（一次 RLock；hot path：90% 命中此分支直接返回，避免反复加锁）
 	s.capacityMutex.RLock()
 	if val, ok := s.capacityCache[storage.Mrid]; ok {
 		if expire, ok2 := s.capacityCacheTime[storage.Mrid]; ok2 && time.Now().Before(expire) {
@@ -912,11 +1211,15 @@ func (s *autoBalanceService) parseRatedCapacity(storage *tbaseequipment.TBaseEqu
 	}
 	s.capacityMutex.RUnlock()
 
-	// 缓存过期或不存在，清理可能存在的过期项
+	// 缓存过期或不存在时,合并"清理过期项"+"二次确认未命中"为一次 Lock（避免反复加锁）
 	s.capacityMutex.Lock()
 	if expire, ok := s.capacityCacheTime[storage.Mrid]; ok && time.Now().After(expire) {
 		delete(s.capacityCache, storage.Mrid)
 		delete(s.capacityCacheTime, storage.Mrid)
+	}
+	if val, ok := s.capacityCache[storage.Mrid]; ok {
+		s.capacityMutex.Unlock()
+		return val
 	}
 	s.capacityMutex.Unlock()
 
@@ -980,6 +1283,10 @@ func (s *autoBalanceService) parseRatedPower(storage *tbaseequipment.TBaseEquipm
 		delete(s.powerCache, storage.Mrid)
 		delete(s.powerCacheTime, storage.Mrid)
 	}
+	if val, ok := s.powerCache[storage.Mrid]; ok {
+		s.powerMutex.Unlock()
+		return val
+	}
 	s.powerMutex.Unlock()
 
 	if storage.LedgerCase == nil || *storage.LedgerCase == "" {
@@ -1025,11 +1332,15 @@ func (s *autoBalanceService) calculateAverageSOC(storages []*tbaseequipment.TBas
 		return 0
 	}
 
+	// 一次批量读取全部储能SOC，避免逐台各发一次 Redis 往返
+	socMap := s.getStorageSOCBatch(storages)
 	totalSOC := 0.0
 	validCount := 0
-
 	for _, storage := range storages {
-		soc := s.getStorageSOC(storage)
+		if storage == nil {
+			continue
+		}
+		soc := socMap[storage.Mrid]
 		if soc >= 0 {
 			totalSOC += soc
 			validCount++
@@ -1043,30 +1354,22 @@ func (s *autoBalanceService) calculateAverageSOC(storages []*tbaseequipment.TBas
 	return totalSOC / float64(validCount)
 }
 
-// getStorageSOC 获取单个储能设备的SOC
-func (s *autoBalanceService) getStorageSOC(storage *tbaseequipment.TBaseEquipment) float64 {
-	if storage == nil {
-		log.Warn("储能自平衡服务:储能设备指针为nil,无法获取SOC")
-		return -1
-	}
-
-	// 批量构建主SOC + BMS备用点
+// buildStorageSOCKeys 构建单个储能的 SOC key 列表（主点 + BMS 备用点）
+// 返回主 SOC 的完整 key（keys[0]）与全部 key 列表
+func buildStorageSOCKeys(storage *tbaseequipment.TBaseEquipment) (socKey string, keys []string) {
 	bmsTags := strings.Split(StorageSOCBMS, ",")
-	keys := make([]string, 0, 1+len(bmsTags))
-	socKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, StorageSOCYC)
+	keys = make([]string, 0, 1+len(bmsTags))
+	socKey = fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, StorageSOCYC)
 	keys = append(keys, socKey)
 	for _, bmsTag := range bmsTags {
-		bmsKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, bmsTag)
-		keys = append(keys, bmsKey)
+		keys = append(keys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, bmsTag))
 	}
+	return socKey, keys
+}
 
-	// 一次性批量读取
-	allData, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, keys)
-	if err != nil || allData == nil {
-		log.Warnf("储能自平衡服务:批量读取储能设备%s的SOC数据失败: %v", storage.Mrid, err)
-		return -1
-	}
-
+// parseSOCFromTelemetry 从已读回的 Redis 遥测数据中解析单台储能的 SOC
+// 优先主SOC点，无效时回退 BMS 主备点取平均；全部无效返回 -1
+func parseSOCFromTelemetry(storage *tbaseequipment.TBaseEquipment, socKey string, keys []string, allData map[string]map[string]string) float64 {
 	// 优先读取主SOC点
 	if socData, ok := allData[socKey]; ok && socData != nil {
 		if quality, ok := socData["quality"]; ok && cast.ToInt(quality) == 1 {
@@ -1084,6 +1387,7 @@ func (s *autoBalanceService) getStorageSOC(storage *tbaseequipment.TBaseEquipmen
 	}
 
 	// 备用：读取BMS1-BMS5取平均
+	bmsTags := strings.Split(StorageSOCBMS, ",")
 	totalSOC := 0.0
 	validCount := 0
 	for i, bmsTag := range bmsTags {
@@ -1124,6 +1428,50 @@ func (s *autoBalanceService) getStorageSOC(storage *tbaseequipment.TBaseEquipmen
 	return -1 // 表示获取失败
 }
 
+// getStorageSOCBatch 批量读取多台储能设备的SOC（主点 + BMS 备用点一次 Redis 往返）
+// 返回 map[mrid]soc；读取失败或SOC无效的台返回 -1。
+// 调用热路径（executeBalanceCycle/executeGridSOCMaintenance/dispatchControlCommandsV2）
+// 应优先使用本方法，避免逐台各发起一次 Redis 往返。
+func (s *autoBalanceService) getStorageSOCBatch(storages []*tbaseequipment.TBaseEquipment) map[string]float64 {
+	result := make(map[string]float64, len(storages))
+	if len(storages) == 0 {
+		return result
+	}
+
+	// 一次性构造全部 key，单次 Redis 往返读回
+	keys := make([]string, 0, len(storages)*6)
+	type item struct {
+		storage *tbaseequipment.TBaseEquipment
+		socKey  string
+		keys    []string
+	}
+	items := make([]item, 0, len(storages))
+	for _, storage := range storages {
+		if storage == nil {
+			continue
+		}
+		socKey, subKeys := buildStorageSOCKeys(storage)
+		items = append(items, item{storage: storage, socKey: socKey, keys: subKeys})
+		keys = append(keys, subKeys...)
+	}
+	if len(items) == 0 {
+		return result
+	}
+
+	allData, err := s.pipGetData(keys)
+	if err != nil || allData == nil {
+		log.Warnf("储能自平衡服务:批量读取%d台储能SOC数据失败: %v", len(items), err)
+		for _, it := range items {
+			result[it.storage.Mrid] = -1
+		}
+		return result
+	}
+	for _, it := range items {
+		result[it.storage.Mrid] = parseSOCFromTelemetry(it.storage, it.socKey, it.keys, allData)
+	}
+	return result
+}
+
 // dispatchControlCommandsV2 新版功率分配：逐台独立方向 + SOC兼容性检查 + 90%出力限制
 // 1. 根据 totalControlPower 符号确定微网整体调控方向
 // 2. 逐台检查SOC是否允许参与该方向：不允许的设备挂网
@@ -1142,18 +1490,23 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 		requiredState = Charging
 	}
 
-	// 第一步：逐台SOC检查，根据目标方向筛选参与者
-	var qualified []*tbaseequipment.TBaseEquipment
+	type qualifiedStorage struct {
+		storage    *tbaseequipment.TBaseEquipment
+		ratedPower float64
+	}
+	var qualified []qualifiedStorage
 	var totalQualifiedRatedPower float64
 	// 收集需要挂网的储能（SOC 不达标的），最后与主功率命令一起统一批量下发
 	var hangupStorages []*tbaseequipment.TBaseEquipment
 	hangupReasons := make(map[string]string)
 
+	// 先批量读取全部储能SOC，避免循环内逐台各发一次 Redis 往返
+	socMap := s.getStorageSOCBatch(storages)
 	for _, storage := range storages {
 		if storage == nil {
 			continue
 		}
-		soc := s.getStorageSOC(storage)
+		soc := socMap[storage.Mrid]
 		ratedPower := s.parseRatedPower(storage)
 		if ratedPower <= 0 {
 			commandResults[storage.Mrid] = ControlResult{Status: "skipped", Reason: "额定功率无效", Success: false}
@@ -1163,7 +1516,11 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 		// 根据目标方向判断SOC是否允许参与
 		needHangup := false
 		var hangupReason string
-		if requiredState == Discharging {
+		// 全局有效范围 SOCValidMin~SOCValidMax，soc<0 即SOC异常
+		if soc < 0 {
+			needHangup = true
+			hangupReason = fmt.Sprintf("储能设备%s SOC异常,不能参与%s,需挂网", storage.Mrid, requiredState)
+		} else if requiredState == Discharging {
 			if soc < MinSOCThreshold {
 				needHangup = true
 				hangupReason = fmt.Sprintf("放电模式:储能设备%s SOC=%.1f%%<%.0f%%，不能放电，需挂网", storage.Mrid, soc, MinSOCThreshold)
@@ -1181,7 +1538,10 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 			continue
 		}
 
-		qualified = append(qualified, storage)
+		qualified = append(qualified, qualifiedStorage{
+			storage:    storage,
+			ratedPower: ratedPower,
+		})
 		totalQualifiedRatedPower += ratedPower
 	}
 
@@ -1199,8 +1559,9 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 
 		// 按额定功率比例分配，计算每台储能的目标功率
 		allocatedMap = make(map[string]float64, len(qualified))
-		for _, storage := range qualified {
-			ratedPower := s.parseRatedPower(storage)
+		for _, item := range qualified {
+			storage := item.storage
+			ratedPower := item.ratedPower
 			ratio := ratedPower / totalQualifiedRatedPower
 			allocatedPower := actualTotalPower * ratio
 
@@ -1237,10 +1598,10 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 		})
 	}
 	// 参与调控台：按分配功率下发
-	for _, storage := range qualified {
+	for _, item := range qualified {
 		cmdItems = append(cmdItems, storageCmdItem{
-			MRID:  storage.Mrid + ":" + StoragePowerCmd,
-			power: allocatedMap[storage.Mrid],
+			MRID:  item.storage.Mrid + ":" + StoragePowerCmd,
+			power: allocatedMap[item.storage.Mrid],
 			state: requiredState,
 		})
 	}
@@ -1257,9 +1618,17 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 			commandResults[st.Mrid] = ControlResult{Status: "failed", Reason: "挂网失败", Success: false}
 		}
 	}
-	for _, storage := range qualified {
+	// 第四步前批量读取参与调控台的当前功率，避免逐台 Redis 往返（仅用于日志与结果展示）
+	qualifiedStorages := make([]*tbaseequipment.TBaseEquipment, 0, len(qualified))
+	for _, item := range qualified {
+		qualifiedStorages = append(qualifiedStorages, item.storage)
+	}
+	currentPowerMap := s.getStoragePowerBatch(qualifiedStorages)
+
+	for _, item := range qualified {
+		storage := item.storage
 		allocatedPower := allocatedMap[storage.Mrid]
-		currentPower := s.getStoragePower(storage)
+		currentPower := currentPowerMap[storage.Mrid]
 		mrid := storage.Mrid + ":" + StoragePowerCmd
 		if batchResults[mrid] {
 			log.Infof("储能自平衡服务已向储能设备%s发送控制命令: 当前功率=%.2f, 目标功率=%.2f, 状态=%s",
@@ -1279,26 +1648,6 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 	}
 
 	return commandResults
-}
-
-// sendStorageControlCommand 发送单台储能控制命令（设点接口）
-// 内部复用 sendStorageControlCommandBatch，统一 Free→0 的语义与下发路径。
-func (s *autoBalanceService) sendStorageControlCommand(
-	storage *tbaseequipment.TBaseEquipment,
-	power float64,
-	state AutoBalanceState,
-) error {
-	if storage == nil {
-		return fmt.Errorf("储能设备指针为nil")
-	}
-
-	results := s.sendStorageControlCommandBatch([]storageCmdItem{
-		{MRID: storage.Mrid + ":" + StoragePowerCmd, power: power, state: state},
-	})
-	if !results[storage.Mrid+":"+StoragePowerCmd] {
-		return fmt.Errorf("发送储能控制（设点）命令失败: %s", storage.Mrid)
-	}
-	return nil
 }
 
 // storageCmdItem 单台储能的控制命令项
@@ -1375,47 +1724,81 @@ func (s *autoBalanceService) sendStorageControlCommandBatch(items []storageCmdIt
 	return result
 }
 
-// stopAllStorages 停止所有储能设备的充放电（批量下发，单请求含多个点）
-func (s *autoBalanceService) stopAllStorages(storages []*tbaseequipment.TBaseEquipment) {
-	var todo []*tbaseequipment.TBaseEquipment
-	for _, storage := range storages {
-		if storage != nil {
-			todo = append(todo, storage)
-		}
-	}
-	if len(todo) == 0 {
-		return
-	}
+// redisCtx 创建本次 Redis 操作的上下文：父 ctx 复用服务级 s.ctx（Shutdown 时统一取消），
+// 超时统一为 RedisOpTimeout，避免连接池满时无限阻塞。
+// cancel 必须由调用方以 defer 释放，否则会累积未到期的 context timer。
+func (s *autoBalanceService) redisCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(s.ctx, RedisOpTimeout)
+}
 
-	items := make([]storageCmdItem, 0, len(todo))
-	for _, st := range todo {
-		items = append(items, storageCmdItem{
-			MRID:  st.Mrid + ":" + StoragePowerCmd,
-			power: 0,
-			state: Free,
-		})
-	}
-	results := s.sendStorageControlCommandBatch(items)
-	for _, st := range todo {
-		mrid := st.Mrid + ":" + StoragePowerCmd
-		if !results[mrid] {
-			log.Errorf("停止储能设备%s失败", st.Mrid)
+// pipGetData 封装一次 Redis 批量读取，内部负责创建/释放带超时的上下文，
+// 调用方无需处理 cancel，避免"丢弃 cancel"反模式造成 timer 泄漏。
+func (s *autoBalanceService) pipGetData(keys []string) (map[string]map[string]string, error) {
+	ctx, cancel := s.redisCtx()
+	defer cancel()
+	return utils.HPipGetData2Map(ctx, s.redisCli.Client, keys)
+}
+
+// runHistoryWriter 调控历史单 worker 异步落库：固定一个 goroutine 串行消费 historyCh，
+// 避免每次保存都临时起 goroutine（无界启动/进程退出时未等待）。
+// s.ctx 被取消（Shutdown）后先排空队列再退出，保证退出前不丢已入队记录。
+func (s *autoBalanceService) runHistoryWriter() {
+	defer s.historyWg.Done()
+	for {
+		select {
+		case history := <-s.historyCh:
+			s.writeHistory(history)
+		case <-s.ctx.Done():
+			// 排空剩余记录，确保 Shutdown 后历史记录全部落库
+			for {
+				select {
+				case history := <-s.historyCh:
+					s.writeHistory(history)
+				default:
+					return
+				}
+			}
 		}
 	}
 }
 
-// getContext 获取可用的context
-func (s *autoBalanceService) getContext() context.Context {
-	return context.Background()
-}
-
-// saveHistory 保存调控历史记录
-func (s *autoBalanceService) saveHistory(history *tautobalancehistory.TAutoBalanceHistory) {
-	if err := s.srv.Store().GetGORMDB().Create(history).Error; err != nil {
+// writeHistory 将单条调控历史写入数据库（带超时 + panic 兜底）
+func (s *autoBalanceService) writeHistory(history *tautobalancehistory.TAutoBalanceHistory) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Errorf("微网%s的自平衡调控历史记录保存panic: %v\n%s", history.MicrogridMrid, r, string(debug.Stack()))
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), RedisOpTimeout)
+	defer cancel()
+	if err := s.srv.Store().GetGORMDB().WithContext(ctx).Create(history).Error; err != nil {
 		log.Errorf("微网%s的自平衡调控历史记录保存失败: %v", history.MicrogridMrid, err)
 	} else {
 		log.Infof("微网%s的自平衡调控历史记录已保存: 状态=%s, 功率差=%.2f kW",
 			history.MicrogridMrid, history.TargetState, history.PowerDiff)
+	}
+}
+
+// saveHistory 保存调控历史记录：入队异步写库，避免 GORM Create 阻塞调度周期。
+// 入队前对 history 做一次独立拷贝再投递：写库由单 worker 异步执行，
+// 调用方在 saveHistory 返回后仍可安全复用/丢弃原 history 对象，不会出现异步读到错位值。
+// （TAutoBalanceHistory 全为标量字段，一次结构体拷贝即可完全脱离原对象生命周期。）
+// 队列已满（写库暂时跟不上）或服务已关闭时降级为同步写，保证不丢历史。
+func (s *autoBalanceService) saveHistory(history *tautobalancehistory.TAutoBalanceHistory) {
+	if history == nil {
+		return
+	}
+	// 独立拷贝，脱离调用方对象生命周期（worker 异步读取，避免读共享/复用中的指针）
+	snapshot := *history
+	if s.ctx.Err() != nil {
+		s.writeHistory(&snapshot)
+		return
+	}
+	select {
+	case s.historyCh <- &snapshot:
+	default:
+		log.Warnf("微网%s的调控历史队列已满, 降级为同步写入", history.MicrogridMrid)
+		s.writeHistory(&snapshot)
 	}
 }
 
@@ -1428,44 +1811,47 @@ func (s *autoBalanceService) isRunning(microgridMrid string) bool {
 }
 
 // GetMode 获取指定微网的当前运行模式（公开方法）
+// 与 getMode 相同语义：s.mutex.RLock 下读取，保证模式与运行状态视图一致
 func (s *autoBalanceService) GetMode(microgridMrid string) string {
-	s.modeMutex.RLock()
-	defer s.modeMutex.RUnlock()
+	s.mutex.RLock()
+	defer s.mutex.RUnlock()
 	if mode, exists := s.modes[microgridMrid]; exists {
 		return string(mode)
 	}
 	return ""
 }
 
-// setMode 设置指定微网的运行模式(内部方法)
-func (s *autoBalanceService) setMode(microgridMrid string, mode AutoBalanceMode) {
-	s.modeMutex.Lock()
-	defer s.modeMutex.Unlock()
+// setModeLocked 设置指定微网的运行模式（调用方必须已持有 s.mutex 写锁）
+func (s *autoBalanceService) setModeLocked(microgridMrid string, mode AutoBalanceMode) {
 	s.modes[microgridMrid] = mode
 }
 
-// getMode 获取指定微网的运行模式(内部方法)
+// getMode 获取指定微网的运行模式（内部方法，未持有 s.mutex 时调用）
 func (s *autoBalanceService) getMode(microgridMrid string) AutoBalanceMode {
-	s.modeMutex.RLock()
-	defer s.modeMutex.RUnlock()
+	s.mutex.RLock()
+	defer s.mutex.RUnlock()
 	if mode, exists := s.modes[microgridMrid]; exists {
 		return mode
 	}
 	return ""
 }
 
-// clearMode 清除指定微网的运行模式(内部方法)
-func (s *autoBalanceService) clearMode(microgridMrid string) {
-	s.modeMutex.Lock()
-	defer s.modeMutex.Unlock()
+// getModeLocked 获取指定微网的运行模式（调用方必须已持有 s.mutex 锁）
+func (s *autoBalanceService) getModeLocked(microgridMrid string) AutoBalanceMode {
+	if mode, exists := s.modes[microgridMrid]; exists {
+		return mode
+	}
+	return ""
+}
+
+// clearModeLocked 清除指定微网的运行模式（调用方必须已持有 s.mutex 写锁）
+func (s *autoBalanceService) clearModeLocked(microgridMrid string) {
 	delete(s.modes, microgridMrid)
 }
 
 // StartGridSOCMaintenance 启动指定微网的并网SOC维护服务
 func (s *autoBalanceService) StartGridSOCMaintenance(ctx context.Context, microgridMrid string) error {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	return s.startMicrogridServiceLocked(ctx, microgridMrid, ModeGridSOCMaintenance, s.runGridSOCMaintenance, "并网SOC维护", func() {
+	return s.startMicrogridService(ctx, microgridMrid, ModeGridSOCMaintenance, s.runGridSOCMaintenance, "并网SOC维护", func() {
 		// 模式切换时取消光伏限功率（并网SOC维护不需要限功率）
 		s.cancelAllPVLimPower(microgridMrid)
 	})
@@ -1478,8 +1864,8 @@ func (s *autoBalanceService) runGridSOCMaintenance(ctx context.Context, microgri
 
 	log.Infof("微网%s的并网SOC维护定时任务已启动,每%v执行一次", microgridMrid, AutoBalanceCycle)
 
-	// 立即执行一次
-	s.executeBalanceCycleWithGuard(microgridMrid)
+	// 立即执行一次；模式切换瞬间旧任务可能仍在执行而被守卫跳过，短时重试避免首个周期空窗
+	s.executeOnceWithRetry(ctx, microgridMrid)
 
 	for {
 		select {
@@ -1498,10 +1884,11 @@ func (s *autoBalanceService) runGridSOCMaintenance(ctx context.Context, microgri
 //	SOC < 50%  → 该设备单独充电（功率 = 额定功率 × 0.9）
 //	50% ≤ SOC < 90% → 不动作（不下发命令）
 //	SOC ≥ 90%  → 该设备单独停止（Free）
-func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
-	log.Infof("微网%s的并网SOC维护正在执行...", microgridMrid)
-
-	// 自检：并网遥信状态检查。并网SOC维护只在并网状态下运行，若实际已离网则停止
+//
+// checkGridConnectionAndHandleSOCExit 并网SOC维护专用自检：
+// 只在并网状态下运行，遥信不可用或已离网时停止维护并记录历史。
+// 返回 exit=true 表示本轮维护应立即结束。
+func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid string) (exit bool) {
 	connected, reliable := s.checkGridConnection(microgridMrid)
 	if !reliable {
 		s.gridYxMutex.Lock()
@@ -1510,16 +1897,49 @@ func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
 		s.gridYxMutex.Unlock()
 		log.Errorf("微网%s并网开关遥信不可用(连续%d次),并网SOC维护本轮不执行", microgridMrid, cnt)
 		if cnt >= GridYxLostStopThreshold {
-			s.StopGridSOCMaintenance(microgridMrid)
+			prevState := s.GetState(microgridMrid)
+			// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
+			s.stopGridSOCMaintenanceNoWait(microgridMrid)
+			s.saveHistory(&tautobalancehistory.TAutoBalanceHistory{
+				Mrid:          utils.GenerateSnowflakeIDStr(),
+				MicrogridMrid: microgridMrid,
+				CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
+				PreviousState: prevState,
+				TargetState:   string(Free),
+				Remark:        fmt.Sprintf("并网遥信连续%d次不可用,并网SOC维护自动停止", cnt),
+			})
 		}
-		return
+		return true
 	}
 	s.gridYxMutex.Lock()
 	delete(s.gridYxLostCount, microgridMrid)
 	s.gridYxMutex.Unlock()
 	if !connected {
 		log.Warnf("微网%s检测到已离网,并网SOC维护停止", microgridMrid)
-		s.StopGridSOCMaintenance(microgridMrid)
+		prevState := s.GetState(microgridMrid)
+		// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
+		s.stopGridSOCMaintenanceNoWait(microgridMrid)
+		s.saveHistory(&tautobalancehistory.TAutoBalanceHistory{
+			Mrid:          utils.GenerateSnowflakeIDStr(),
+			MicrogridMrid: microgridMrid,
+			CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
+			PreviousState: prevState,
+			TargetState:   string(Free),
+			Remark:        "检测到已离网,并网SOC维护自动停止",
+		})
+		return true
+	}
+	return false
+}
+
+// executeGridSOCMaintenance 并网SOC维护执行逻辑：
+// 并网自检 → 设备加载与健康过滤 → 批量预读SOC/功率后逐台判断下发 → 汇总历史落库。
+func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
+	log.Infof("微网%s的并网SOC维护正在执行...", microgridMrid)
+
+	// 阶段1：并网遥信自检。并网SOC维护只在并网状态下运行，
+	// 若遥信不可用或实际已离网，由子函数负责停止维护并记录停止历史。
+	if s.checkGridConnectionAndHandleSOCExit(microgridMrid) {
 		return
 	}
 
@@ -1529,119 +1949,185 @@ func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
 		CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
 	}
 
-	// 1. 获取所有储能设备
-	storages, err := s.getStorageEquipments(microgridMrid)
-	if err != nil {
-		log.Errorf("微网%s的并网SOC维护获取储能设备列表失败: %v", microgridMrid, err)
-		history.PreviousState = s.setStateWithPrevious(microgridMrid, Fault)
-		history.TargetState = string(Fault)
-		history.Remark = fmt.Sprintf("获取储能设备失败: %v", err)
-		s.saveHistory(history)
+	// 阶段2：设备加载与健康过滤（与储能自平衡调控周期共用 loadHealthyStorages）
+	// 获取失败/无设备/无健康设备时已更新状态、写历史并返回结束原因（本轮提前结束）
+	healthyStorages, _, exit := s.loadHealthyStorages(microgridMrid, history)
+	if exit {
 		return
 	}
-	if len(storages) == 0 {
-		log.Warnf("微网%s的并网SOC维护未找到储能设备", microgridMrid)
-		history.PreviousState = s.setStateWithPrevious(microgridMrid, Free)
-		history.TargetState = string(Free)
-		history.Remark = "未找到储能设备"
-		s.saveHistory(history)
-		return
-	}
-	// 计算储能总额定容量
-	var totalRatedCapacity float64
-	for _, st := range storages {
-		if st != nil {
-			totalRatedCapacity += s.parseRatedCapacity(st)
-		}
-	}
-	history.TotalRatedCapacity = totalRatedCapacity
-	history.TotalStorageCount = len(storages)
 
-	// 2. 过滤出健康的储能设备
-	healthyStorages := s.filterHealthyStorages(storages)
-	if len(healthyStorages) == 0 {
-		log.Warnf("微网%s的并网SOC维护未找到健康的储能设备", microgridMrid)
-		history.PreviousState = s.setStateWithPrevious(microgridMrid, Fault)
-		history.TargetState = string(Fault)
-		history.Remark = "未找到健康的储能设备"
-		s.saveHistory(history)
-		return
-	}
-	history.HealthyStorageCount = len(healthyStorages)
-	history.AvgSoc = s.calculateAverageSOC(healthyStorages)
+	// 阶段3：SOC/功率已批量预读，逐台设备独立判断并下发（循环内不再访问Redis）
+	actions, totalControlPower, avgSOC, commandIssued := s.computeGridSOCActions(healthyStorages)
 
-	// 3. 逐台设备独立判断SOC并下发控制
-	type socAction struct {
-		Mrid        string  `json:"mrid"`
-		SOC         float64 `json:"soc"`
-		Action      string  `json:"action"`
-		TargetPower float64 `json:"targetPower,omitempty"`
-		Error       string  `json:"error,omitempty"`
-	}
-	var actions []socAction
-	var totalControlPower float64
-	var commandIssued bool
+	// 阶段4：更新运行状态、汇总控制结果并写历史
+	s.finalizeGridSOCMaintenance(microgridMrid, history, actions, totalControlPower, avgSOC, commandIssued)
 
+	log.Infof("微网%s的并网SOC维护执行完成", microgridMrid)
+}
+
+// storageSOCAction 并网SOC维护单台设备动作记录（用于历史CommandResult与日志）
+type storageSOCAction struct {
+	Mrid        string  `json:"mrid"`
+	SOC         float64 `json:"soc"`
+	Action      string  `json:"action"`
+	TargetPower float64 `json:"targetPower,omitempty"`
+	Error       string  `json:"error,omitempty"`
+}
+
+// computeGridSOCActions 批量预读健康储能SOC与实时功率，逐台设备独立判断：
+// SOC<MinSOCThreshold 充电、区间内保持现状(idle)、>=MaxSOCThreshold 停止。
+// 所有需下发的充电/停止命令统一收集后，一次 sendStorageControlCommandBatch 批量下发
+// （单请求含多台），再按批量结果回填 actions，避免每台一次下发请求。
+// 返回 (动作明细, 总控制功率, 平均SOC, 是否已下发命令)。
+func (s *autoBalanceService) computeGridSOCActions(healthyStorages []*tbaseequipment.TBaseEquipment) (actions []storageSOCAction, totalControlPower float64, avgSOC float64, commandIssued bool) {
+	// 先批量读取全部健康储能的SOC与实时功率，供平均SOC与逐台判断复用，
+	// 避免循环内每台各发多次 Redis 往返
+	socMap := s.getStorageSOCBatch(healthyStorages)
+	powerMap := s.getStoragePowerBatch(healthyStorages)
+	validCount := 0
 	for _, storage := range healthyStorages {
 		if storage == nil {
 			continue
 		}
-		soc := s.getStorageSOC(storage)
+		if soc := socMap[storage.Mrid]; soc >= 0 {
+			avgSOC += soc
+			validCount++
+		}
+	}
+	if validCount > 0 {
+		avgSOC /= float64(validCount)
+	}
+
+	// 逐台决策：无需下发的（idle/skipped/已充电跳过/已停止跳过）直接定案；
+	// 需充电/需停止的收集进 cmdItems，最后统一批量下发
+	type socDecision struct {
+		storage   *tbaseequipment.TBaseEquipment
+		soc       float64
+		action    string // idle/skipped/charging/stop/failed
+		errMsg    string
+		power     float64          // 充电目标功率(负值)，停止为0
+		sendState AutoBalanceState // 需要下发时的目标状态；空表示无需下发（去重跳过等）
+		sendOK    bool             // 需下发且批量结果成功
+	}
+	decisions := make([]socDecision, 0, len(healthyStorages))
+	cmdItems := make([]storageCmdItem, 0, len(healthyStorages))
+	for _, storage := range healthyStorages {
+		if storage == nil {
+			continue
+		}
+		soc := socMap[storage.Mrid]
+		d := socDecision{storage: storage, soc: soc}
 		if soc < 0 {
-			actions = append(actions, socAction{Mrid: storage.Mrid, SOC: -1, Action: "skipped", Error: "SOC读取失败"})
+			// 这里SOC读取失败，不设置挂网，区别dispatchControlCommandsV2 中 SOC 无效台的处理是强制挂网
+			log.Warnf("并网SOC维护:储能设备%s SOC读取失败，保持上一周期指令（ PCS 本地保护兜底）", storage.Mrid)
+			d.action = "skipped"
+			d.errMsg = "SOC读取失败"
+			decisions = append(decisions, d)
 			continue
 		}
 
 		ratedPower := s.parseRatedPower(storage)
 		if ratedPower <= 0 {
-			actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "skipped", Error: "额定功率无效"})
+			d.action = "skipped"
+			d.errMsg = "额定功率无效"
+			decisions = append(decisions, d)
 			continue
 		}
 
-		currentPower := s.getStoragePower(storage)
+		currentPower := powerMap[storage.Mrid]
 
 		if soc < MinSOCThreshold {
 			controlPower := -ratedPower * StorageKeepPowerRatio
 			// 若已处于充电状态，跳过重复下发
 			if currentPower < 0 {
 				log.Debugf("并网SOC维护:储能设备%s已在充电中(currentPower=%.2f),跳过重复下发", storage.Mrid, currentPower)
-				actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "charging", TargetPower: controlPower})
-				totalControlPower += controlPower
+				d.action = "charging"
+				d.power = controlPower
+				decisions = append(decisions, d)
 				continue
 			}
-			if err := s.sendStorageControlCommand(storage, controlPower, Charging); err != nil {
-				log.Errorf("并网SOC维护:储能设备%s充电命令下发失败: %v", storage.Mrid, err)
-				actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "failed", TargetPower: controlPower, Error: err.Error()})
-			} else {
-				log.Infof("并网SOC维护:储能设备%s SOC=%.2f%% < %.0f%%，开始充电 %.2f kW",
-					storage.Mrid, soc, MinSOCThreshold, controlPower)
-				actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "charging", TargetPower: controlPower})
-				totalControlPower += controlPower
-				commandIssued = true
-			}
+			d.action = "charging"
+			d.power = controlPower
+			d.sendState = Charging
+			cmdItems = append(cmdItems, storageCmdItem{MRID: storage.Mrid + ":" + StoragePowerCmd, power: controlPower, state: Charging})
 		} else if soc >= MaxSOCThreshold {
 			// 若已接近停止，跳过重复下发
 			if currentPower > -PowerDeadband && currentPower < PowerDeadband {
 				log.Debugf("并网SOC维护:储能设备%s已接近停止(currentPower=%.2f),跳过重复下发", storage.Mrid, currentPower)
-				actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "stop"})
+				d.action = "stop"
+				decisions = append(decisions, d)
 				continue
 			}
-			if err := s.sendStorageControlCommand(storage, 0, Free); err != nil {
-				log.Errorf("并网SOC维护:储能设备%s停止命令下发失败: %v", storage.Mrid, err)
-				actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "failed", Error: err.Error()})
-			} else {
-				log.Infof("并网SOC维护:储能设备%s SOC=%.2f%% >= %.0f%%，停止充电",
-					storage.Mrid, soc, MaxSOCThreshold)
-				actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "stop"})
-				commandIssued = true
-			}
+			d.action = "stop"
+			d.sendState = Free
+			cmdItems = append(cmdItems, storageCmdItem{MRID: storage.Mrid + ":" + StoragePowerCmd, power: 0, state: Free})
 		} else {
-			actions = append(actions, socAction{Mrid: storage.Mrid, SOC: soc, Action: "idle"})
+			d.action = "idle"
 		}
+		decisions = append(decisions, d)
 	}
 
+	// 需下发命令统一批量下发（单请求一次），避免每台一次请求
+	var batchResults map[string]bool
+	if len(cmdItems) > 0 {
+		batchResults = s.sendStorageControlCommandBatch(cmdItems)
+	}
+
+	// 按批量结果回填动作明细与总控制功率（逐台按原设备顺序输出）
+	for i := range decisions {
+		d := &decisions[i]
+		storage := d.storage
+		if d.sendState != "" {
+			if batchResults != nil && batchResults[storage.Mrid+":"+StoragePowerCmd] {
+				d.sendOK = true
+			} else {
+				d.action = "failed"
+				d.errMsg = "命令批量下发失败"
+				if d.sendState == Charging {
+					log.Errorf("并网SOC维护:储能设备%s充电命令批量下发失败", storage.Mrid)
+				} else {
+					log.Errorf("并网SOC维护:储能设备%s停止命令批量下发失败", storage.Mrid)
+				}
+			}
+		}
+
+		switch d.action {
+		case "charging":
+			if d.sendOK {
+				log.Infof("并网SOC维护:储能设备%s SOC=%.2f%% < %.0f%%，开始充电 %.2f kW",
+					storage.Mrid, d.soc, MinSOCThreshold, d.power)
+				commandIssued = true
+			}
+			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: "charging", TargetPower: d.power})
+			totalControlPower += d.power
+		case "stop":
+			if d.sendOK {
+				log.Infof("并网SOC维护:储能设备%s SOC=%.2f%% >= %.0f%%，停止充电",
+					storage.Mrid, d.soc, MaxSOCThreshold)
+				commandIssued = true
+			}
+			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: "stop"})
+		case "skipped":
+			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: "skipped", Error: d.errMsg})
+		default: // idle
+			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: "idle"})
+		}
+	}
+	return actions, totalControlPower, avgSOC, commandIssued
+}
+
+// finalizeGridSOCMaintenance 更新运行状态并汇总并网SOC维护历史：
+// 设置 PreviousState/TargetState/平均SOC/总控制功率/动作明细/执行结果并落库。
+func (s *autoBalanceService) finalizeGridSOCMaintenance(microgridMrid string, history *tautobalancehistory.TAutoBalanceHistory,
+	actions []storageSOCAction, totalControlPower, avgSOC float64, commandIssued bool) {
+	// 避免停止后残留 GridSOCMaintenance 状态与过期历史（状态由守卫收尾兜底收敛为Free）。
+	if !s.isRunning(microgridMrid) {
+		log.Warnf("微网%s并网SOC维护执行期间服务已被停止,本轮状态与历史不更新", microgridMrid)
+		return
+	}
 	history.PreviousState = s.setStateWithPrevious(microgridMrid, GridSOCMaintenance)
 	history.TargetState = string(GridSOCMaintenance)
+	history.AvgSoc = avgSOC
 	history.TotalControlPower = totalControlPower
 	history.CommandIssued = commandIssued
 	if resultJSON, err := json.Marshal(actions); err == nil {
@@ -1649,81 +2135,78 @@ func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
 	}
 	history.Remark = fmt.Sprintf("并网SOC维护: %d台设备参与,总充电功率=%.2f kW", len(actions), totalControlPower)
 	s.saveHistory(history)
-
-	log.Infof("微网%s的并网SOC维护执行完成", microgridMrid)
 }
 
-// getEquipmentPower 获取单个设备的实时功率
-func (s *autoBalanceService) getEquipmentPower(equipment *tbaseequipment.TBaseEquipment, ycField string) float64 {
-	if equipment == nil {
-		log.Warnf("获取设备功率失败: 设备指针为nil, 属性=%s", ycField)
-		return 0
-	}
-	key := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, equipment.Mrid, ycField)
-	data, err := utils.HPipGetData2Map(s.getContext(), s.redisCli.Client, []string{key})
-	if err != nil {
-		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, Redis查询出错: %v", equipment.Mrid, ycField, err)
-		return 0
-	}
+// parseEquipmentPowerFromTelemetry 从已读回的 Redis 遥测数据中解析单台设备的功率值
+// 质量无效/缺字段/数据缺失时返回 0 并打印警告
+func parseEquipmentPowerFromTelemetry(mrid, ycField, key string, data map[string]map[string]string) float64 {
 	if data == nil {
-		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, Redis返回数据为nil", equipment.Mrid, ycField)
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, Redis返回数据为nil", mrid, ycField)
 		return 0
 	}
 	d, ok := data[key]
 	if !ok || d == nil {
-		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 未找到key=%s的遥测数据", equipment.Mrid, ycField, key)
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 未找到key=%s的遥测数据", mrid, ycField, key)
 		return 0
 	}
 	quality, ok := d["quality"]
 	if !ok {
-		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 遥测数据缺少quality字段", equipment.Mrid, ycField)
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 遥测数据缺少quality字段", mrid, ycField)
 		return 0
 	}
 	if cast.ToInt(quality) != 1 {
-		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 数据质量无效, quality=%s", equipment.Mrid, ycField, quality)
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 数据质量无效, quality=%s", mrid, ycField, quality)
 		return 0
 	}
 	val, ok := d["value"]
 	if !ok {
-		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 遥测数据缺少value字段", equipment.Mrid, ycField)
+		log.Warnf("获取设备功率失败: 设备=%s, 属性=%s, 遥测数据缺少value字段", mrid, ycField)
 		return 0
 	}
 	return cast.ToFloat64(val)
 }
 
-// getPVPower 获取光伏设备功率（类型安全包装，避免与配变功率常量混淆）
-func (s *autoBalanceService) getPVPower(equipment *tbaseequipment.TBaseEquipment) float64 {
-	return s.getEquipmentPower(equipment, PVPowerYC)
+// getEquipmentPowerBatch 批量读取多台设备同一功率属性的实时值（单次 Redis 往返）
+// 返回 map[mrid]功率；读取失败/质量无效的台返回 0。
+// 热路径（executeBalanceCycle/executeGridSOCMaintenance）应优先使用本方法避免逐台往返。
+func (s *autoBalanceService) getEquipmentPowerBatch(equipments []*tbaseequipment.TBaseEquipment, ycField string) map[string]float64 {
+	result := make(map[string]float64, len(equipments))
+	if len(equipments) == 0 {
+		return result
+	}
+
+	type item struct {
+		mrid string
+		key  string
+	}
+	keys := make([]string, 0, len(equipments))
+	items := make([]item, 0, len(equipments))
+	for _, equipment := range equipments {
+		if equipment == nil {
+			continue
+		}
+		key := fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, equipment.Mrid, ycField)
+		items = append(items, item{mrid: equipment.Mrid, key: key})
+		keys = append(keys, key)
+	}
+	if len(items) == 0 {
+		return result
+	}
+
+	data, err := s.pipGetData(keys)
+	if err != nil {
+		log.Warnf("批量获取%d台设备功率失败, 属性=%s, Redis查询出错: %v", len(items), ycField, err)
+		return result
+	}
+	for _, it := range items {
+		result[it.mrid] = parseEquipmentPowerFromTelemetry(it.mrid, ycField, it.key, data)
+	}
+	return result
 }
 
-// getTransformerPower 获取配变设备功率（类型安全包装，避免与光伏功率常量混淆）
-func (s *autoBalanceService) getTransformerPower(equipment *tbaseequipment.TBaseEquipment) float64 {
-	return s.getEquipmentPower(equipment, TransformerPowerYC)
-}
-
-// getStoragePower 获取储能设备功率（类型安全包装）
-func (s *autoBalanceService) getStoragePower(equipment *tbaseequipment.TBaseEquipment) float64 {
-	return s.getEquipmentPower(equipment, StoragePowerYC)
-}
-
-// getChargingPower 获取充电枪设备功率（类型安全包装）
-func (s *autoBalanceService) getChargingPower(equipment *tbaseequipment.TBaseEquipment) float64 {
-	return s.getEquipmentPower(equipment, ChargeGunPowerYC)
-}
-
-// calculateBalancePower 计算自平衡调控功率
-func (s *autoBalanceService) calculateBalancePower(microgridMrid string, storages []*tbaseequipment.TBaseEquipment) float64 {
-	// Pt: 整个微网所有配变的总交换功率
-	pt := s.calculateTotalTransformerPower(microgridMrid)
-
-	// Ps: 所有储能设备的总出力
-	ps := s.calculateTotalStoragePower(storages)
-
-	// TotalPower = Pt + Ps
-	totalPower := pt + ps
-	log.Infof("微网%s自平衡功率计算: Pt=%.2f, Ps=%.2f, TotalPower=%.2f",
-		microgridMrid, pt, ps, totalPower)
-	return totalPower
+// getStoragePowerBatch 批量读取多台储能设备实时功率（见 getEquipmentPowerBatch）
+func (s *autoBalanceService) getStoragePowerBatch(storages []*tbaseequipment.TBaseEquipment) map[string]float64 {
+	return s.getEquipmentPowerBatch(storages, StoragePowerYC)
 }
 
 // calculateTotalPVPower 计算指定微网所有光伏设备的总功率
@@ -1739,12 +2222,12 @@ func (s *autoBalanceService) calculateTotalPVPower(microgridMrid string) (float6
 	}
 
 	total := 0.0
+	powerMap := s.getEquipmentPowerBatch(pvs, PVPowerYC)
 	for _, pv := range pvs {
 		if pv == nil {
 			continue
 		}
-		power := s.getPVPower(pv)
-		total += power
+		total += powerMap[pv.Mrid]
 	}
 	return total, nil
 }
@@ -1763,12 +2246,12 @@ func (s *autoBalanceService) calculateTotalTransformerPower(microgridMrid string
 	}
 
 	total := 0.0
+	powerMap := s.getEquipmentPowerBatch(transformers, TransformerPowerYC)
 	for _, t := range transformers {
 		if t == nil {
 			continue
 		}
-		power := s.getTransformerPower(t)
-		total += power
+		total += powerMap[t.Mrid]
 	}
 	return total
 }
@@ -1787,12 +2270,12 @@ func (s *autoBalanceService) calculateChargingPower(microgridMrid string) float6
 	}
 
 	total := 0.0
+	powerMap := s.getEquipmentPowerBatch(chargers, ChargeGunPowerYC)
 	for _, c := range chargers {
 		if c == nil {
 			continue
 		}
-		power := s.getChargingPower(c)
-		total += power
+		total += powerMap[c.Mrid]
 	}
 	return total
 }
@@ -1801,9 +2284,12 @@ func (s *autoBalanceService) calculateChargingPower(microgridMrid string) float6
 // 正值表示放电，负值表示充电
 func (s *autoBalanceService) calculateTotalStoragePower(storages []*tbaseequipment.TBaseEquipment) float64 {
 	totalPower := 0.0
+	powerMap := s.getStoragePowerBatch(storages)
 	for _, storage := range storages {
-		power := s.getStoragePower(storage)
-		totalPower += power
+		if storage == nil {
+			continue
+		}
+		totalPower += powerMap[storage.Mrid]
 	}
 	return totalPower
 }
@@ -1812,8 +2298,13 @@ func (s *autoBalanceService) calculateTotalStoragePower(storages []*tbaseequipme
 // 公式：剩余电量 = SOC(%) * 额定容量
 func (s *autoBalanceService) calculateStorageRemainingEnergy(storages []*tbaseequipment.TBaseEquipment) float64 {
 	totalRemaining := 0.0
+	// 一次批量读取全部储能SOC，避免逐台各发一次 Redis 往返
+	socMap := s.getStorageSOCBatch(storages)
 	for _, storage := range storages {
-		soc := s.getStorageSOC(storage)
+		if storage == nil {
+			continue
+		}
+		soc := socMap[storage.Mrid]
 		if soc < 0 {
 			continue
 		}
@@ -1852,9 +2343,11 @@ func (s *autoBalanceService) GetOverview(microgridMrid string) (*auto_balance.Ov
 	avgSOC := s.calculateAverageSOC(storages)
 
 	// 6. 获取储能实时状态：充电/放电/故障/空闲
+	// 全部故障遥信一次批量读取（单次 Redis 往返）后统一判定
 	state := string(Free)
+	faultSet := s.collectStorageFaultSet(storages)
 	for _, storage := range storages {
-		if storage != nil && s.isStorageFault(storage) {
+		if storage != nil && faultSet[storage.Mrid] {
 			state = string(Fault)
 			break
 		}
@@ -1991,15 +2484,17 @@ func (s *autoBalanceService) GetStorageStatus(microgridMrid string) (*auto_balan
 		return nil, fmt.Errorf("获取储能设备失败: %w", err)
 	}
 
-	// 2. 逐台读取实时状态
+	// 2. 批量读取实时SOC与功率，避免逐台各发多次 Redis 往返
+	socMap := s.getStorageSOCBatch(storages)
+	powerMap := s.getStoragePowerBatch(storages)
 	items := make([]auto_balance.StorageItemVO, 0, len(storages))
 	for _, storage := range storages {
 		if storage == nil {
 			continue
 		}
 
-		soc := s.getStorageSOC(storage)
-		power := s.getStoragePower(storage)
+		soc := socMap[storage.Mrid]
+		power := powerMap[storage.Mrid]
 
 		var state string
 		switch {
@@ -2033,9 +2528,6 @@ type pvParamItem struct {
 }
 
 // sendPVParamBatch 批量下发多台光伏的设点命令（单请求含多个点）
-// 将所有设点项组装到一个 SetpointReqInfo 中一次下发，降低采集服务与 Redis 压力，
-// 与黑启动批量遥控保持一致的"单请求批量"模型。
-// 返回逐点结果：key 为完整 MRID，value 为是否成功。
 func (s *autoBalanceService) sendPVParamBatch(items []pvParamItem) map[string]bool {
 	result := make(map[string]bool, len(items))
 	if len(items) == 0 {
@@ -2097,9 +2589,7 @@ func (s *autoBalanceService) sendPVParamBatch(items []pvParamItem) map[string]bo
 }
 
 // sendPVYkBatch 批量下发多台光伏的遥控命令（单请求含多个点）
-// 将所有遥控项组装到一个 CtrlReqInfo 中一次下发，降低采集服务与 Redis 压力。
-// 返回逐点结果：key 为完整 MRID，value 为是否成功（与 sendPVParamBatch 完全一致）。
-// 注意：底层使用 SendYkCmdSynDetail 而非 SendYkCmdSyn，后者在成功时会丢弃逐点结果。
+// 注意：底层使用 SendYkCmdSynDetail 而非 SendYkCmdSyn，后者在成功时会丢弃逐点结果
 func (s *autoBalanceService) sendPVYkBatch(items []pvParamItem) map[string]bool {
 	result := make(map[string]bool, len(items))
 	if len(items) == 0 {
@@ -2164,8 +2654,7 @@ func (s *autoBalanceService) markPVLimited(microgridMrid, pvMrid string) {
 	}
 	s.pvLimitedDevices[microgridMrid][pvMrid] = true
 	s.pvLimMutex.Unlock()
-	// 异步写入 Redis 持久化（避免阻塞持锁路径）
-	go s.savePVLimitedDeviceToRedis(microgridMrid, pvMrid)
+	// 限功率状态由本轮调控结束后统一批量持久化，避免单台设备启动独立 goroutine。
 }
 
 // markPVSwitchEnabled 标记某台光伏"限功率开关已启用"（第一步成功，第二步待执行）
@@ -2177,8 +2666,7 @@ func (s *autoBalanceService) markPVSwitchEnabled(microgridMrid, pvMrid string) {
 	}
 	s.pvSwitchEnabledDevices[microgridMrid][pvMrid] = true
 	s.pvLimMutex.Unlock()
-	// 异步写入 Redis 持久化（避免阻塞持锁路径）
-	go s.savePVSwitchEnabledToRedis(microgridMrid, pvMrid)
+	// 开关状态由本轮调控结束后统一批量持久化，避免单台设备启动独立 goroutine。
 }
 
 // unmarkPVSwitchEnabled 清除某台光伏的"限功率开关已启用"中间态
@@ -2192,8 +2680,7 @@ func (s *autoBalanceService) unmarkPVSwitchEnabled(microgridMrid, pvMrid string)
 		}
 	}
 	s.pvLimMutex.Unlock()
-	// 异步删除 Redis 记录（避免阻塞持锁路径）
-	go s.removePVSwitchEnabledFromRedis(microgridMrid, pvMrid)
+	// 开关状态由本轮调控结束后统一批量持久化，避免单台设备启动独立 goroutine。
 }
 
 // getPVEquipments 获取指定微网的光伏设备列表（带缓存，TTL=CacheTTL）
@@ -2213,6 +2700,10 @@ func (s *autoBalanceService) getPVEquipments(microgridMrid string) ([]*tbaseequi
 	if expire, ok := s.pvEquipmentCacheTime[microgridMrid]; ok && time.Now().After(expire) {
 		delete(s.pvEquipmentCache, microgridMrid)
 		delete(s.pvEquipmentCacheTime, microgridMrid)
+	}
+	if val, ok := s.pvEquipmentCache[microgridMrid]; ok {
+		s.pvEquipmentMutex.Unlock()
+		return val, nil
 	}
 	s.pvEquipmentMutex.Unlock()
 
@@ -2332,9 +2823,6 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 
 	// 第二步：仅对"开关已启用"的台批量下发功率限制值 P_LimVal=50
 	if len(needPowerOnly) > 0 {
-		// 等待1秒，确保开关生效后再下发功率值
-		time.Sleep(1 * time.Second)
-
 		powerItems := make([]pvParamItem, 0, len(needPowerOnly))
 		for _, pv := range needPowerOnly {
 			powerItems = append(powerItems, pvParamItem{
@@ -2356,6 +2844,29 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 			}
 		}
 	}
+
+	// 本轮命令完成后，按微网统一将最终内存状态批量持久化到 Redis。
+	persistCtx, persistCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	limitedForRedis := make(map[string]map[string]bool)
+	switchEnabledForRedis := make(map[string]map[string]bool)
+	s.pvLimMutex.RLock()
+	if devices := s.pvLimitedDevices[microgridMrid]; len(devices) > 0 {
+		limitedForRedis[microgridMrid] = make(map[string]bool, len(devices))
+		for pvMrid := range devices {
+			limitedForRedis[microgridMrid][pvMrid] = true
+		}
+	}
+	if devices := s.pvSwitchEnabledDevices[microgridMrid]; len(devices) > 0 {
+		switchEnabledForRedis[microgridMrid] = make(map[string]bool, len(devices))
+		for pvMrid := range devices {
+			switchEnabledForRedis[microgridMrid][pvMrid] = true
+		}
+	}
+	s.pvLimMutex.RUnlock()
+	if err := s.persistPVRedisStateBatch(persistCtx, limitedForRedis, switchEnabledForRedis); err != nil {
+		log.Errorf("微网%s批量持久化光伏限功率状态到Redis失败: %v", microgridMrid, err)
+	}
+	persistCancel()
 
 	// 清理本微网的"待确认"标记：本轮已对恢复出来的设备强制重发，
 	// 真实状态已由 markPVLimited/markPVSwitchEnabled 或失败重试逻辑接管，无需再强制重发
@@ -2416,9 +2927,6 @@ func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
 				}
 			}
 			if len(powerTodo) > 0 {
-				// 等待1秒，确保开关生效后再下发功率值
-				time.Sleep(1 * time.Second)
-
 				powerItems := make([]pvParamItem, 0, len(powerTodo))
 				for _, pv := range powerTodo {
 					powerItems = append(powerItems, pvParamItem{
@@ -2448,9 +2956,6 @@ func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
 			}
 			switchResults := s.sendPVParamBatch(switchItems)
 
-			// 等待1秒，确保开关生效后再下发功率值
-			time.Sleep(1 * time.Second)
-
 			// 第二步：仅对第一步成功的台下发功率恢复值 P_LimVal=100
 			powerItems := make([]pvParamItem, 0, len(todo))
 			for _, pv := range todo {
@@ -2478,69 +2983,72 @@ func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
 		}
 	}
 
-	// 统一清除该微网的所有限功率记录（短时持锁写），含第一步中间态
+	// 统一清除该微网的所有限功率记录，Redis 使用独立超时，避免后台任务无限等待。
 	s.pvLimMutex.Lock()
 	delete(s.pvLimitedDevices, microgridMrid)
 	delete(s.pvSwitchEnabledDevices, microgridMrid)
 	s.pvLimMutex.Unlock()
 
-	// 异步清理 Redis 中的限功率记录（避免阻塞持锁路径）
-	go s.clearPVLimitedDevicesFromRedis(microgridMrid)
-	go s.clearPVSwitchEnabledFromRedis(microgridMrid)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	s.clearPVLimitedDevicesFromRedis(ctx, microgridMrid)
+	s.clearPVSwitchEnabledFromRedis(ctx, microgridMrid)
 
 	log.Infof("微网%s取消光伏限功率完成，共%d台光伏", microgridMrid, len(pvs))
 }
 
 // restorePVLimitedDevices 从 Redis 恢复 pvLimitedDevices（服务启动时调用）
 func (s *autoBalanceService) restorePVLimitedDevices() {
-	ctx := s.getContext()
-	keys, err := s.redisCli.Client.Keys(ctx, PVLimitedHashKeyPrefix+"*").Result()
-	if err != nil {
-		log.Errorf("自平衡服务扫描光伏限功率Redis记录失败: %v", err)
-		return
-	}
-	if len(keys) > 0 {
-		log.Warnf("自平衡服务检测到上次运行残留的光伏限功率记录共%d条，进程可能异常重启，之前的自平衡任务已丢失", len(keys))
-	}
-	for _, key := range keys {
-		microgridMrid := strings.TrimPrefix(key, PVLimitedHashKeyPrefix)
-		data, err := s.redisCli.Client.HGetAll(ctx, key).Result()
-		if err != nil {
-			log.Errorf("自平衡服务读取光伏限功率Redis记录失败: key=%s, err=%v", key, err)
-			continue
-		}
-		if len(data) == 0 {
-			continue
-		}
-		s.pvLimMutex.Lock()
-		if s.pvReConfirmDevices[microgridMrid] == nil {
-			s.pvReConfirmDevices[microgridMrid] = make(map[string]bool)
-		}
-		for pvMrid := range data {
-			s.pvReConfirmDevices[microgridMrid][pvMrid] = true
-		}
-		s.pvLimMutex.Unlock()
-		log.Warnf("自平衡服务从Redis恢复微网%s的光伏限功率记录%d台(标记为待确认,下轮强制重发对齐)", microgridMrid, len(data))
-	}
+	s.restorePVDevicesByPrefix(PVLimitedHashKeyPrefix, "光伏限功率", "进程可能异常重启,之前的自平衡任务已丢失,启动恢复后将强制重发对齐")
 }
 
 // restorePVSwitchEnabledDevices 从 Redis 恢复"第一步开关已启用"中间态（服务启动时调用）
 // 恢复后这类设备在下一轮调控中只补发第二步功率限制值，不再重复下发开关命令
 func (s *autoBalanceService) restorePVSwitchEnabledDevices() {
-	ctx := s.getContext()
-	keys, err := s.redisCli.Client.Keys(ctx, PVSwitchEnabledHashKeyPrefix+"*").Result()
-	if err != nil {
-		log.Errorf("自平衡服务扫描光伏开关启用Redis记录失败: %v", err)
+	s.restorePVDevicesByPrefix(PVSwitchEnabledHashKeyPrefix, "光伏开关启用", "进程可能异常重启,启动恢复后将强制重发对齐")
+}
+
+// restorePVDevicesByPrefix 通用恢复函数：使用 SCAN 迭代匹配前缀的 Hash key(避免 KEYS 阻塞 Redis 主线程),
+// 将每条记录的字段标记为待确认,下一轮 limitPVPowerForBalanceCycle 会强制幂等重发对齐。
+// 重试机制：若启动期 Redis 短暂不可用,连续重试 3 次;最终失败时记录错误日志并返回,
+// 自愈机制可能失效,需运维介入。
+func (s *autoBalanceService) restorePVDevicesByPrefix(prefix, label, restartHint string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	const maxRetries = 3
+	var (
+		keys    []string
+		scanErr error
+	)
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		keys, scanErr = s.scanRedisKeys(ctx, prefix+"*")
+		if scanErr == nil {
+			break
+		}
+		log.Warnf("自平衡服务:第%d次扫描%sRedis记录失败: %v", attempt, label, scanErr)
+		if attempt < maxRetries {
+			select {
+			case <-ctx.Done():
+				log.Errorf("自平衡服务:扫描%sRedis记录超时,自愈机制可能失效,需运维介入", label)
+				return
+			case <-time.After(time.Duration(attempt) * time.Second):
+			}
+		}
+	}
+	if scanErr != nil {
+		log.Errorf("自平衡服务:连续%d次扫描%sRedis记录均失败(%v),自愈机制可能失效,需运维介入", maxRetries, label, scanErr)
 		return
 	}
+
 	if len(keys) > 0 {
-		log.Warnf("自平衡服务检测到上次运行残留的光伏开关启用记录共%d条，进程可能异常重启，重启后仅补发功率限制值", len(keys))
+		log.Warnf("自平衡服务:检测到上次运行残留的%s记录共%d条,%s", label, len(keys), restartHint)
 	}
 	for _, key := range keys {
-		microgridMrid := strings.TrimPrefix(key, PVSwitchEnabledHashKeyPrefix)
+		microgridMrid := strings.TrimPrefix(key, prefix)
 		data, err := s.redisCli.Client.HGetAll(ctx, key).Result()
 		if err != nil {
-			log.Errorf("自平衡服务读取光伏开关启用Redis记录失败: key=%s, err=%v", key, err)
+			log.Errorf("自平衡服务:读取%sRedis记录失败: key=%s, err=%v", label, key, err)
 			continue
 		}
 		if len(data) == 0 {
@@ -2554,54 +3062,87 @@ func (s *autoBalanceService) restorePVSwitchEnabledDevices() {
 			s.pvReConfirmDevices[microgridMrid][pvMrid] = true
 		}
 		s.pvLimMutex.Unlock()
-		log.Warnf("自平衡服务从Redis恢复微网%s的光伏开关启用记录%d台(标记为待确认,下轮强制重发对齐)", microgridMrid, len(data))
+		log.Warnf("自平衡服务:从Redis恢复微网%s的%s记录%d台(标记为待确认,下轮强制重发对齐)", microgridMrid, label, len(data))
 	}
 }
 
-// savePVLimitedDeviceToRedis 异步将单台光伏限功率记录写入 Redis
-func (s *autoBalanceService) savePVLimitedDeviceToRedis(microgridMrid, pvMrid string) {
-	key := PVLimitedHashKeyPrefix + microgridMrid
-	if err := s.redisCli.Client.HSet(s.getContext(), key, pvMrid, "1").Err(); err != nil {
-		log.Errorf("自平衡服务保存光伏限功率记录到Redis失败: key=%s, field=%s, err=%v", key, pvMrid, err)
+// scanRedisKeys 使用 SCAN 迭代扫描匹配前缀的 key,避免 KEYS 命令阻塞 Redis 主线程
+func (s *autoBalanceService) scanRedisKeys(ctx context.Context, match string) ([]string, error) {
+	var (
+		cursor  uint64
+		allKeys []string
+	)
+	for {
+		keys, nextCursor, err := s.redisCli.Client.Scan(ctx, cursor, match, 500).Result()
+		if err != nil {
+			return nil, err
+		}
+		allKeys = append(allKeys, keys...)
+		if nextCursor == 0 {
+			break
+		}
+		cursor = nextCursor
 	}
+	return allKeys, nil
 }
 
-// removePVLimitedDeviceFromRedis 异步从 Redis 删除单台光伏限功率记录
-func (s *autoBalanceService) removePVLimitedDeviceFromRedis(microgridMrid, pvMrid string) {
-	key := PVLimitedHashKeyPrefix + microgridMrid
-	if err := s.redisCli.Client.HDel(s.getContext(), key, pvMrid).Err(); err != nil {
-		log.Errorf("自平衡服务删除光伏限功率Redis记录失败: key=%s, field=%s, err=%v", key, pvMrid, err)
+// persistPVRedisStateBatch 按微网批量持久化限功率状态，避免每台设备各起一个 Redis goroutine。
+func (s *autoBalanceService) persistPVRedisStateBatch(ctx context.Context, limited, switchEnabled map[string]map[string]bool) error {
+	if s.redisCli == nil || s.redisCli.Client == nil {
+		return fmt.Errorf("Redis客户端为空")
 	}
+
+	pipeline := s.redisCli.Client.Pipeline()
+	hasCommand := false
+	for microgridMrid, devices := range limited {
+		if len(devices) == 0 {
+			continue
+		}
+		values := make([]interface{}, 0, len(devices)*2)
+		for pvMrid := range devices {
+			values = append(values, pvMrid, "1")
+		}
+		pipeline.HSet(ctx, PVLimitedHashKeyPrefix+microgridMrid, values...)
+		hasCommand = true
+	}
+	for microgridMrid, devices := range switchEnabled {
+		if len(devices) == 0 {
+			continue
+		}
+		values := make([]interface{}, 0, len(devices)*2)
+		for pvMrid := range devices {
+			values = append(values, pvMrid, "1")
+		}
+		pipeline.HSet(ctx, PVSwitchEnabledHashKeyPrefix+microgridMrid, values...)
+		hasCommand = true
+	}
+	if !hasCommand {
+		return nil
+	}
+	_, err := pipeline.Exec(ctx)
+	return err
 }
 
-// clearPVLimitedDevicesFromRedis 异步从 Redis 删除整个微网的光伏限功率记录
-func (s *autoBalanceService) clearPVLimitedDevicesFromRedis(microgridMrid string) {
+// clearPVLimitedDevicesFromRedis 清理整个微网的光伏限功率记录
+func (s *autoBalanceService) clearPVLimitedDevicesFromRedis(ctx context.Context, microgridMrid string) {
+	if s.redisCli == nil || s.redisCli.Client == nil {
+		log.Error("自平衡服务清理光伏限功率Redis记录失败: Redis客户端为空")
+		return
+	}
 	key := PVLimitedHashKeyPrefix + microgridMrid
-	if err := s.redisCli.Client.Del(s.getContext(), key).Err(); err != nil {
+	if err := s.redisCli.Client.Del(ctx, key).Err(); err != nil {
 		log.Errorf("自平衡服务清理光伏限功率Redis记录失败: key=%s, err=%v", key, err)
 	}
 }
 
-// savePVSwitchEnabledToRedis 异步将单台光伏"开关已启用"中间态写入 Redis
-func (s *autoBalanceService) savePVSwitchEnabledToRedis(microgridMrid, pvMrid string) {
-	key := PVSwitchEnabledHashKeyPrefix + microgridMrid
-	if err := s.redisCli.Client.HSet(s.getContext(), key, pvMrid, "1").Err(); err != nil {
-		log.Errorf("自平衡服务保存光伏开关启用记录到Redis失败: key=%s, field=%s, err=%v", key, pvMrid, err)
+// clearPVSwitchEnabledFromRedis 清理整个微网的"开关已启用"记录。
+func (s *autoBalanceService) clearPVSwitchEnabledFromRedis(ctx context.Context, microgridMrid string) {
+	if s.redisCli == nil || s.redisCli.Client == nil {
+		log.Error("自平衡服务清理光伏开关启用Redis记录失败: Redis客户端为空")
+		return
 	}
-}
-
-// removePVSwitchEnabledFromRedis 异步从 Redis 删除单台光伏"开关已启用"记录
-func (s *autoBalanceService) removePVSwitchEnabledFromRedis(microgridMrid, pvMrid string) {
 	key := PVSwitchEnabledHashKeyPrefix + microgridMrid
-	if err := s.redisCli.Client.HDel(s.getContext(), key, pvMrid).Err(); err != nil {
-		log.Errorf("自平衡服务删除光伏开关启用Redis记录失败: key=%s, field=%s, err=%v", key, pvMrid, err)
-	}
-}
-
-// clearPVSwitchEnabledFromRedis 异步从 Redis 删除整个微网的"开关已启用"记录
-func (s *autoBalanceService) clearPVSwitchEnabledFromRedis(microgridMrid string) {
-	key := PVSwitchEnabledHashKeyPrefix + microgridMrid
-	if err := s.redisCli.Client.Del(s.getContext(), key).Err(); err != nil {
+	if err := s.redisCli.Client.Del(ctx, key).Err(); err != nil {
 		log.Errorf("自平衡服务清理光伏开关启用Redis记录失败: key=%s, err=%v", key, err)
 	}
 }

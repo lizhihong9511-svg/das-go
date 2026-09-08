@@ -1110,6 +1110,8 @@ type AutoBalanceService interface {
 	GetMode(microgridMrid string) string
 	// GetStorageStatus 获取指定微网下全部储能设备的实时状态
 	GetStorageStatus(microgridMrid string) (*auto_balance.StorageStatusVO, error)
+	// Shutdown 释放服务后台资源（停止缓存清理定时器等），供进程优雅关停时调用
+	Shutdown()
 }
 
 // ConfigVersionDb0Service 配置版本DB0服务接口
