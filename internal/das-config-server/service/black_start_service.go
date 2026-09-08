@@ -127,9 +127,10 @@ const (
 	UserGradeKeyDG = 4 // 关键分布式电源
 
 	// 遥控类型常量
-	CtrlTypeYK = 3 // 遥控
-	CtrlTypeYT = 1 // 遥调
-	CtrlTypeYX = 2 // 遥信
+	CtrlTypeYK      = 3 // 遥控
+	CtrlTypeYT      = 1 // 遥调整数
+	CtrlTypeYTFloat = 0 // 遥调浮点数
+	CtrlTypeYX      = 2 // 遥信
 
 	// 遥控值常量
 	CtrlValueOpen          = 1     // 开启/合闸
@@ -826,19 +827,19 @@ func (b blackStartService) CngwControl(c context.Context, microgridMrid string, 
 			tyDatas = append(tyDatas, tyDataVSG)
 			// 2. 下发初始电压
 			var tyDataV model.SetpointReqData
-			tyDataV.Type = CtrlTypeYT
+			tyDataV.Type = CtrlTypeYTFloat
 			tyDataV.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
 			tyDataV.FloatValue = ConstructInitVoltage
 			tyDatas = append(tyDatas, tyDataV)
 			// 3. 下发初始频率
 			var tyDataF model.SetpointReqData
-			tyDataF.Type = CtrlTypeYT
+			tyDataF.Type = CtrlTypeYTFloat
 			tyDataF.MRID = storageEquipment.Mrid + COLON + constant.StorageFSet
 			tyDataF.FloatValue = ConstructInitFrequency
 			tyDatas = append(tyDatas, tyDataF)
 			// 4. 下发初始功率
 			var tyDataP model.SetpointReqData
-			tyDataP.Type = CtrlTypeYT
+			tyDataP.Type = CtrlTypeYTFloat
 			tyDataP.MRID = storageEquipment.Mrid + COLON + constant.StoragePSet
 			tyDataP.FloatValue = ConstructInitPower
 			tyDatas = append(tyDatas, tyDataP)
