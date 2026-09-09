@@ -160,6 +160,11 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 		if s.cacheService != nil {
 			s.cacheService.Stop()
 		}
+		if autoBalanceSvc, err := s.service.AutoBalanceService(); err == nil {
+			log.Info("正在停止自平衡服务...")
+			autoBalanceSvc.Shutdown()
+			log.Info("✓ 自平衡服务已停止")
+		}
 		datasource.GetDataSourceManager().CloseAll()
 
 		return nil

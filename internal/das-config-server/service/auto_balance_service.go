@@ -56,11 +56,29 @@ const (
 	// AutoBalanceCycle 自平衡调控周期（1分钟）
 	AutoBalanceCycle = 1 * time.Minute
 
-	// MinSOCThreshold SOC下限阈值（50%），防止过放
+	// MinSOCThreshold SOC下限阈值（50%），并网SOC维护路径"SOC过低需充电"触发阈值
+	// （自平衡储能调控路径已由SOC软边界滞环替代：见 SocSoftLowEntry/SocSoftLowExit）
 	MinSOCThreshold = 50.0
 
-	// MaxSOCThreshold SOC上限阈值（90%），防止过充
+	// MaxSOCThreshold SOC上限阈值（90%），防止过充（并网SOC维护路径使用）
 	MaxSOCThreshold = 90.0
+
+	// SocSoftHighEntry 储能SOC软边界高限进入阈值(%)：SOC≥90% 进入高限状态(禁止充电)
+	SocSoftHighEntry = 90.0
+
+	// SocSoftHighExit 储能SOC软边界高限退出阈值(%)：高限状态下SOC≤82% 才恢复(允许充电)，构成滞环
+	SocSoftHighExit = 82.0
+
+	// SocSoftLowEntry 储能SOC软边界低限进入阈值(%)：SOC≤20% 进入低限状态(禁止放电)
+	SocSoftLowEntry = 20.0
+
+	// SocSoftLowExit 储能SOC软边界低限退出阈值(%)：低限状态下SOC≥28% 才恢复(允许放电)，构成滞环
+	SocSoftLowExit = 28.0
+
+	// 储能SOC软边界状态取值（滞环状态机）：进入90/20、退出82/28
+	storageSocSoftNormal = "normal" // 正常状态：允许充电与放电
+	storageSocSoftHigh   = "high"   // 高限状态：禁止充电，允许放电
+	storageSocSoftLow    = "low"    // 低限状态：禁止放电，允许充电
 
 	// SOCValidMin SOC遥测有效值下限（0%）
 	SOCValidMin = 0.0
@@ -125,10 +143,19 @@ const (
 	// PVLimEnabledValue 光伏限功率开启值
 	PVLimEnabledValue = 1
 
-	// PVLimPercentage 光伏限功率百分比(50%)
-	PVLimPercentage = 50
+	// PVNormalLimitPercentage 光伏限功率非全限档位(%)：系统加权SOC未达全限阈值时的目标限值(80%)
+	PVNormalLimitPercentage = 80
 
-	// PVLimRestoreValue 光伏限功率恢复值(100%)，取消限制时下发
+	// PVFullLimitPercentage 光伏限功率全限档位(%)：系统加权SOC触顶时的目标限值(0%，光伏不出力)
+	PVFullLimitPercentage = 0
+
+	// SysSocEnterPVFullRatio 系统加权SOC进入"光伏全限"档阈值(%)：≥85% 时全限光伏
+	SysSocEnterPVFullRatio = 85.0
+
+	// SysSocExitPVFullRatio 系统加权SOC退出"光伏全限"档阈值(%)：全限档下≤80% 才恢复非全限档(滞环)
+	SysSocExitPVFullRatio = 80.0
+
+	// PVLimRestoreValue 光伏限功率恢复值(100%)，取消限功率时下发
 	PVLimRestoreValue = 100
 
 	// GridYxLostStopThreshold 并网遥信连续丢失多少次后停止服务
@@ -224,14 +251,24 @@ type autoBalanceService struct {
 	// 以设备实际状态为准重新对齐，避免 Redis 残留记录与设备真实状态不一致
 	// key1=microgridMrid, key2=pvMrid, value=是否待确认
 	pvReConfirmDevices map[string]map[string]bool
-	pvLimMutex         sync.RWMutex // 保护 pvLimitedDevices/pvSwitchEnabledDevices/pvReConfirmDevices 内存映射
-	pvCmdMutex         sync.Mutex   // 保护 limit/cancel 命令时序互斥
+	// pvLimitedLevels 记录各微网每台光伏"已成功下发"的限功率档位(百分比:PVNormalLimitPercentage/PVFullLimitPercentage)
+	// 用于档位切换判定：已限功率但已应用档位与目标档位不一致的光伏需重发功率限制值；
+	// 微网各台档位一致，取众数即微网当前已应用档位，作为SOC滞环切换的上一轮状态输入
+	// key1=microgridMrid, key2=pvMrid, value=已成功下发档位
+	pvLimitedLevels map[string]map[string]int
+	pvLimMutex      sync.RWMutex // 保护 pvLimitedDevices/pvSwitchEnabledDevices/pvReConfirmDevices/pvLimitedLevels 内存映射
+	pvCmdMutex      sync.Mutex   // 保护 limit/cancel 命令时序互斥
 	// pvEquipmentCache 光伏设备列表缓存（key=microgridMrid）
 	pvEquipmentCache     map[string][]*tbaseequipment.TBaseEquipment
 	pvEquipmentCacheTime map[string]time.Time
 	pvEquipmentMutex     sync.RWMutex
 	// pvLimSwitchIsYK 光伏限功率开关是否为遥控点（从配置文件读取，缓存避免重复读viper）
 	pvLimSwitchIsYK bool
+	// storageSocSoftStates 各储能SOC软边界滞环状态机（仅自平衡储能调控路径使用）
+	// 状态依赖上一周期结果实现滞环（进入90/20、退出82/28），避免SOC在临界点抖动反复闭锁
+	// key=storageMrid, value=storageSocSoftNormal/storageSocSoftHigh/storageSocSoftLow
+	storageSocSoftStates map[string]string
+	socSoftMutex         sync.RWMutex
 	// historyCh/historyWg 调控历史异步落库队列与单 worker（见 runHistoryWriter/saveHistory）
 	historyCh chan *tautobalancehistory.TAutoBalanceHistory
 	historyWg sync.WaitGroup
@@ -270,9 +307,11 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		pvLimitedDevices:       make(map[string]map[string]bool),
 		pvSwitchEnabledDevices: make(map[string]map[string]bool),
 		pvReConfirmDevices:     make(map[string]map[string]bool),
+		pvLimitedLevels:        make(map[string]map[string]int),
 		pvEquipmentCache:       make(map[string][]*tbaseequipment.TBaseEquipment),
 		pvEquipmentCacheTime:   make(map[string]time.Time),
 		pvLimSwitchIsYK:        getPVLimSwitchIsYK(),
+		storageSocSoftStates:   make(map[string]string),
 		natsCli:                client,
 		historyCh:              make(chan *tautobalancehistory.TAutoBalanceHistory, 64),
 	}
@@ -297,6 +336,24 @@ func (s *autoBalanceService) Shutdown() {
 	if s.cancel != nil {
 		s.cancel()
 	}
+
+	// 等待全部微网 run goroutine 退出（带超时兜底）
+	s.mutex.Lock()
+	var dones []chan struct{}
+	for _, done := range s.doneFuncs {
+		dones = append(dones, done)
+	}
+	// 清理状态，避免 Shutdown 后外部还能查到旧状态
+	s.cancelFuncs = make(map[string]context.CancelFunc)
+	s.doneFuncs = make(map[string]chan struct{})
+	s.modes = make(map[string]AutoBalanceMode)
+	s.states = make(map[string]AutoBalanceState)
+	s.mutex.Unlock()
+
+	for _, done := range dones {
+		s.waitGoroutineExit(done, "shutdown")
+	}
+
 	s.historyWg.Wait()
 }
 
@@ -763,10 +820,10 @@ func (s *autoBalanceService) executeOnceWithRetry(ctx context.Context, microgrid
 }
 
 // executeBalanceCycle 自平衡调控主流程
-// 1. 对微网下全部光伏下发限功率50%
+// 1. 对微网下全部光伏下发限功率档位（按系统加权SOC动态切换 80%非全限/0%全限，含滞环，见 storage-new-add.md）
 // 2. 计算 TotalPower = Pt + Ps（配变总交换功率 + 储能总出力）
 // 3. 死区控制：-3kW < TotalPower < +3kW 不调节
-// 4. SOC预检查 + 90%出力限制后下发储能控制命令
+// 4. SOC软边界滞环预检查（进入90/20、退出82/28）+ 90%出力限制后下发储能控制命令
 func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReason string) {
 	log.Infof("微网%s的储能自平衡服务正在执行调控周期...", microgridMrid)
 
@@ -800,8 +857,10 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 		return stopReason
 	}
 
-	// 2. 对微网下全部光伏下发限功率50%（先确认有健康储能才限功率；已限功率则跳过）
-	s.limitPVPowerForBalanceCycle(microgridMrid)
+	// 2. 对微网下全部光伏按"系统加权SOC"下发限功率档位（先确认有健康储能才限功率）
+	//    档位：80%非全限 / 0%全限；进入全限 SOC≥85%，全限下需 SOC≤80% 才恢复（滞环）；
+	//    已按目标档位限功率的光伏跳过，档位切换时对该类光伏重发功率限制值
+	s.limitPVPowerForBalanceCycle(microgridMrid, healthyStorages)
 
 	// 3. 批量读取健康储能SOC并筛选可参与设备（SOC无效台自动挂网），同时得到平均SOC
 	eligibleStorages, avgSOC := s.collectEligibleStorages(microgridMrid, healthyStorages)
@@ -830,14 +889,14 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 		return stopReason
 	}
 
-	// 6. 下发控制命令（逐台SOC检查 + 90%出力限制）
+	// 6. 下发控制命令（逐台SOC软边界滞环检查 + 90%出力限制）
 	// 并把 computeControl 可能已置位的运行态收敛回 Free，避免旧周期覆盖停止态
 	if !s.isRunning(microgridMrid) {
 		log.Warnf("微网%s储能自平衡调控期间服务已被停止,本轮中止命令下发与历史记录", microgridMrid)
 		s.setState(microgridMrid, Free)
 		return
 	}
-	commandResults := s.dispatchControlCommandsV2(eligibleStorages, controlPower)
+	commandResults := s.dispatchControlCommands(microgridMrid, eligibleStorages, controlPower, targetState)
 	// 只有至少一台设备成功下发命令才记为已下发
 	for _, result := range commandResults {
 		if result.Success {
@@ -879,7 +938,7 @@ func (s *autoBalanceService) computeControl(microgridMrid string, transformerPow
 
 	// 方向判定：以配变交换功率符号决定调控方向
 	// 配变功率>上死区 → 微网下网/缺电偏多，储能放电补缺口；<下死区 → 微网倒送/富余偏多，储能充电消纳
-	// 单台SOC兼容性由 dispatchControlCommandsV2 逐台处理
+	// 单台SOC兼容性由 dispatchControlCommands 逐台处理
 	if transformerPower > BalanceDeadband {
 		targetState = Discharging
 		controlPower = totalPower
@@ -1425,33 +1484,6 @@ func (s *autoBalanceService) parseRatedPower(storage *tbaseequipment.TBaseEquipm
 	return 0
 }
 
-// calculateAverageSOC 计算储能平均SOC
-// socMap 由调用方通过 getStorageSOCBatch 预读传入，避免本方法内部重复发起 Redis 往返。
-func (s *autoBalanceService) calculateAverageSOC(storages []*tbaseequipment.TBaseEquipment, socMap map[string]float64) float64 {
-	if len(storages) == 0 {
-		return 0
-	}
-
-	totalSOC := 0.0
-	validCount := 0
-	for _, storage := range storages {
-		if storage == nil {
-			continue
-		}
-		soc := socMap[storage.Mrid]
-		if soc >= 0 {
-			totalSOC += soc
-			validCount++
-		}
-	}
-
-	if validCount == 0 {
-		return 0
-	}
-
-	return totalSOC / float64(validCount)
-}
-
 // buildStorageSOCKeys 构建单个储能的 SOC key 列表（主点 + BMS 备用点）
 // 返回主 SOC 的完整 key（keys[0]）与全部 key 列表
 func buildStorageSOCKeys(storage *tbaseequipment.TBaseEquipment) (socKey string, keys []string) {
@@ -1528,7 +1560,7 @@ func parseSOCFromTelemetry(storage *tbaseequipment.TBaseEquipment, socKey string
 
 // getStorageSOCBatch 批量读取多台储能设备的SOC（主点 + BMS 备用点一次 Redis 往返）
 // 返回 map[mrid]soc；读取失败或SOC无效的台返回 -1。
-// 调用热路径（executeBalanceCycle/executeGridSOCMaintenance/dispatchControlCommandsV2）
+// 调用热路径（executeBalanceCycle/executeGridSOCMaintenance/dispatchControlCommands）
 // 应优先使用本方法，避免逐台各发起一次 Redis 往返。
 func (s *autoBalanceService) getStorageSOCBatch(storages []*tbaseequipment.TBaseEquipment) map[string]float64 {
 	result := make(map[string]float64, len(storages))
@@ -1570,23 +1602,54 @@ func (s *autoBalanceService) getStorageSOCBatch(storages []*tbaseequipment.TBase
 	return result
 }
 
-// dispatchControlCommandsV2 新版功率分配：逐台独立方向 + SOC兼容性检查 + 90%出力限制
-// 1. 根据 totalControlPower 符号确定微网整体调控方向
-// 2. 逐台检查SOC是否允许参与该方向：不允许的设备挂网
-// 3. 允许参与的设备按额定功率比例分配
-// 4. 总需求超过参与者总额定功率90%时等比例压缩
-// 5. 单台限制在额定功率90%以内
-func (s *autoBalanceService) dispatchControlCommandsV2(
+// updateStorageSocSoftState 更新单台储能SOC软边界状态（滞环）并返回新状态。
+// 进入：SOC≤SocSoftLowEntry(20%) 置低限(禁放、允充)；SOC≥SocSoftHighEntry(90%) 置高限(禁充、允放)。
+// 退出：低限下需 SOC≥SocSoftLowExit(28%) 才恢复正常；高限下需 SOC≤SocSoftHighExit(82%) 才恢复。
+// 滞环带 (20,28)/(82,90) 内保持原闭锁方向，避免SOC临界点抖动反复闭锁/恢复。
+// 读-算-写在单次持锁内完成，保证多微网并发处理同一台储能时状态不丢失。
+// 状态仅存内存，进程重启后自动回到正常态重新判定（SOC漂移缓慢，可接受）。
+func (s *autoBalanceService) updateStorageSocSoftState(mrid string, soc float64) string {
+	s.socSoftMutex.Lock()
+	defer s.socSoftMutex.Unlock()
+	cur := storageSocSoftNormal
+	if st, ok := s.storageSocSoftStates[mrid]; ok {
+		cur = st
+	}
+	next := cur
+	switch {
+	case soc <= SocSoftLowEntry:
+		next = storageSocSoftLow
+	case soc >= SocSoftHighEntry:
+		next = storageSocSoftHigh
+	case cur == storageSocSoftLow && soc < SocSoftLowExit:
+		next = storageSocSoftLow // 低限滞环带(20,28)：保持禁放
+	case cur == storageSocSoftHigh && soc > SocSoftHighExit:
+		next = storageSocSoftHigh // 高限滞环带(82,90)：保持禁充
+	case cur != storageSocSoftNormal:
+		next = storageSocSoftNormal // 正常区间退出滞环带
+	}
+	if next == storageSocSoftNormal {
+		delete(s.storageSocSoftStates, mrid)
+	} else if next != cur {
+		s.storageSocSoftStates[mrid] = next
+	}
+	return next
+}
+
+// dispatchControlCommands 新版功率分配：逐台独立方向 + SOC软边界滞环检查 + 90%出力限制
+//  1. 根据 totalControlPower 符号确定微网整体调控方向
+//  2. 逐台更新SOC软边界滞环状态并检查是否允许参与该方向：被闭锁(禁充/禁放)的设备挂网，
+//     其功率份额自动转由其他合格台承担；无任何合格台时全部置0并告警
+//  3. 允许参与的设备按额定功率比例分配
+//  4. 总需求超过参与者总额定功率90%时等比例压缩
+//  5. 单台限制在额定功率90%以内
+func (s *autoBalanceService) dispatchControlCommands(
+	microgridMrid string,
 	storages []*tbaseequipment.TBaseEquipment,
 	totalControlPower float64,
+	requiredState AutoBalanceState,
 ) map[string]ControlResult {
 	commandResults := make(map[string]ControlResult)
-
-	// 根据总功率符号确定目标方向（调用方已排除死区，totalControlPower 不可能为 0）
-	requiredState := Discharging
-	if totalControlPower < 0 {
-		requiredState = Charging
-	}
 
 	type qualifiedStorage struct {
 		storage    *tbaseequipment.TBaseEquipment
@@ -1594,7 +1657,7 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 	}
 	var qualified []qualifiedStorage
 	var totalQualifiedRatedPower float64
-	// 收集需要挂网的储能（SOC 不达标的），最后与主功率命令一起统一批量下发
+	// 收集需要挂网的储能（SOC软边界方向闭锁的），最后与主功率命令一起统一批量下发
 	var hangupStorages []*tbaseequipment.TBaseEquipment
 	hangupReasons := make(map[string]string)
 
@@ -1617,18 +1680,25 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 			continue
 		}
 
-		// 根据目标方向判断SOC是否允许参与
+		// 更新该台SOC软边界滞环状态并据此判断方向闭锁（替换原50/90单边硬阈值）：
+		//   storageSocSoftHigh - 高限(进入≥90%、退出≤82%)：禁止充电，允许放电
+		//   storageSocSoftLow  - 低限(进入≤20%、退出≥28%)：禁止放电，允许充电
+		// 状态依赖上一周期结果形成滞环，SOC在(82,90)/(20,28)滞环带内保持原闭锁方向，
+		// 避免临界点抖动反复闭锁/恢复；单台被闭锁后其功率份额自动转由其他合格台承担
+		socSoftState := s.updateStorageSocSoftState(storage.Mrid, soc)
 		needHangup := false
 		var hangupReason string
 		if requiredState == Discharging {
-			if soc < MinSOCThreshold {
+			if socSoftState == storageSocSoftLow {
 				needHangup = true
-				hangupReason = fmt.Sprintf("放电模式:储能设备%s SOC=%.1f%%<%.0f%%，不能放电，需挂网", storage.Mrid, soc, MinSOCThreshold)
+				hangupReason = fmt.Sprintf("放电模式:储能设备%s SOC=%.1f%%,处于SOC低限滞环状态(进入≤%.0f%%,退出≥%.0f%%),不能放电,需挂网",
+					storage.Mrid, soc, SocSoftLowEntry, SocSoftLowExit)
 			}
 		} else {
-			if soc >= MaxSOCThreshold {
+			if socSoftState == storageSocSoftHigh {
 				needHangup = true
-				hangupReason = fmt.Sprintf("充电模式:储能设备%s SOC=%.1f%%>=%.0f%%，不能充电，需挂网", storage.Mrid, soc, MaxSOCThreshold)
+				hangupReason = fmt.Sprintf("充电模式:储能设备%s SOC=%.1f%%,处于SOC高限滞环状态(进入≥%.0f%%,退出≤%.0f%%),不能充电,需挂网",
+					storage.Mrid, soc, SocSoftHighEntry, SocSoftHighExit)
 			}
 		}
 
@@ -1685,6 +1755,13 @@ func (s *autoBalanceService) dispatchControlCommandsV2(
 		}
 	} else {
 		log.Warnf("储能自平衡服务:没有SOC合格的储能设备可参与%s", requiredState)
+		// 无任何合格台时推送告警，便于运维及时发现全挂网异常
+		_, _, switchEntity := s.checkGridConnection(microgridMrid)
+		if switchEntity != nil {
+			s.publishAutoBalanceAlarm(microgridMrid,
+				fmt.Sprintf("微网%s无任何储能设备可参与%s,全部置0挂网", microgridMrid, requiredState),
+				switchEntity)
+		}
 	}
 
 	// 第三步：统一组装全部储能命令（挂网台 + 参与调控台），单请求一次下发
@@ -2395,11 +2472,11 @@ func (s *autoBalanceService) calculateTotalStoragePower(storages []*tbaseequipme
 	return totalPower
 }
 
-// calculateStorageRemainingEnergy 计算储能剩余电量(kWh)
-// 公式：剩余电量 = SOC(%) * 额定容量
+// calculateStorageRemainingEnergy 计算储能剩余电量(kWh)与加权平均SOC(%)
+// 公式：剩余电量 = Σ(SOC_i(%) * 额定容量_i)；加权SOC = Σ(SOC_i * 容量_i) / Σ(容量_i)
 // socMap 由调用方通过 getStorageSOCBatch 预读传入，避免本方法内部重复发起 Redis 往返。
-func (s *autoBalanceService) calculateStorageRemainingEnergy(storages []*tbaseequipment.TBaseEquipment, socMap map[string]float64) float64 {
-	totalRemaining := 0.0
+func (s *autoBalanceService) calculateStorageRemainingEnergy(storages []*tbaseequipment.TBaseEquipment, socMap map[string]float64) (remainingEnergy, weightedSOC float64) {
+	var totalValidCapacity float64
 	for _, storage := range storages {
 		if storage == nil {
 			continue
@@ -2413,10 +2490,13 @@ func (s *autoBalanceService) calculateStorageRemainingEnergy(storages []*tbaseeq
 			continue
 		}
 		// SOC是百分比，转换为小数后乘以额定容量
-		remaining := soc / 100.0 * capacity
-		totalRemaining += remaining
+		remainingEnergy += soc / 100.0 * capacity
+		totalValidCapacity += capacity
 	}
-	return totalRemaining
+	if totalValidCapacity > 0 {
+		weightedSOC = remainingEnergy / totalValidCapacity * 100.0
+	}
+	return
 }
 
 // GetOverview 获取指定微网的自平衡实时总览数据
@@ -2436,10 +2516,9 @@ func (s *autoBalanceService) GetOverview(microgridMrid string) (*auto_balance.Ov
 	// 3. 计算储能总出力
 	storagePower := s.calculateTotalStoragePower(storages)
 
-	// 4-5. 批量读取 SOC 后同时计算剩余电量和平均 SOC（避免 2 次 Redis 往返）
+	// 4-5. 批量读取 SOC 后同时计算剩余电量和加权平均 SOC（避免 2 次 Redis 往返）
 	socMap := s.getStorageSOCBatch(storages)
-	storageRemaining := s.calculateStorageRemainingEnergy(storages, socMap)
-	avgSOC := s.calculateAverageSOC(storages, socMap)
+	storageRemaining, avgSOC := s.calculateStorageRemainingEnergy(storages, socMap)
 
 	// 6. 获取储能实时状态：充电/放电/故障/空闲
 	// 全部故障遥信一次批量读取（单次 Redis 往返）后统一判定
@@ -2782,6 +2861,23 @@ func (s *autoBalanceService) unmarkPVSwitchEnabled(microgridMrid, pvMrid string)
 	// 开关状态由本轮调控结束后统一批量持久化，避免单台设备启动独立 goroutine。
 }
 
+// unmarkPVLimited 摘除某台光伏的"已限功率"标记。
+// 仅在重启恢复(re-confirm)台第一步（开关启用）重发失败后调用：此时该台残留
+// pvLimitedDevices 标记却无开关中间态/档位记录，若 target=全限(0) 会被下一轮误判为
+// "已按目标档位0限功率"而永久跳过；摘除标记后下一轮回到默认分支重新执行两步流程，
+// 直到开关真正启用、按目标档位下发成功为止，保证与设备真实状态收敛一致。
+func (s *autoBalanceService) unmarkPVLimited(microgridMrid, pvMrid string) {
+	s.pvLimMutex.Lock()
+	if m, ok := s.pvLimitedDevices[microgridMrid]; ok {
+		delete(m, pvMrid)
+		if len(m) == 0 {
+			delete(s.pvLimitedDevices, microgridMrid)
+		}
+	}
+	s.pvLimMutex.Unlock()
+	// 状态由本轮调控结束后统一批量持久化，避免单台设备启动独立 goroutine。
+}
+
 // getPVEquipments 获取指定微网的光伏设备列表（带缓存，TTL=CacheTTL）
 func (s *autoBalanceService) getPVEquipments(microgridMrid string) ([]*tbaseequipment.TBaseEquipment, error) {
 	// 先查缓存（含TTL检查）
@@ -2826,10 +2922,10 @@ func (s *autoBalanceService) getPVEquipments(microgridMrid string) ([]*tbaseequi
 	return pvs, nil
 }
 
-// limitPVPowerForBalanceCycle 对微网下全部光伏下发限功率50%
+// limitPVPowerForBalanceCycle 对微网下全部光伏下发限功率
 // 逐台跟踪成功状态：已成功的跳过，失败的重试
 // pvCmdMutex 保证与 cancelAllPVLimPower 命令时序互斥，消除并发命令交错竞态
-func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
+func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, healthyStorages []*tbaseequipment.TBaseEquipment) {
 	pvs, err := s.getPVEquipments(microgridMrid)
 	if err != nil {
 		log.Errorf("微网%s获取光伏设备列表失败: %v", microgridMrid, err)
@@ -2840,10 +2936,33 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 		log.Debugf("微网%s无光伏设备，跳过限功率", microgridMrid)
 		return
 	}
+	if len(healthyStorages) == 0 {
+		log.Warnf("微网%s无健康储能，跳过光伏限功率", microgridMrid)
+		return
+	}
 	log.Infof("微网%s光伏限功率开始，共%d台光伏", microgridMrid, len(pvs))
 	// 命令时序锁：保证与 cancelAllPVLimPower 互斥，消除并发命令交错竞态
 	s.pvCmdMutex.Lock()
 	defer s.pvCmdMutex.Unlock()
+
+	// 目标档位决策：由"系统加权SOC(按储能额定容量加权)"结合上一轮已应用档位，用滞环确定本轮档位
+	// （80%非全限 / 0%全限）。进入全限档需加权SOC≥85%；全限档下需加权SOC≤80% 才退出，
+	// 避免SOC临界点抖动反复切档。
+	// 注：当前档位切换为阶跃下发，ramp斜坡限速留待后续版本完善（见 docs/storage-new-add.md）。
+	socMap := s.getStorageSOCBatch(healthyStorages)
+	sysSoc, socValid := s.calcSystemWeightedSOC(healthyStorages, socMap)
+	if !socValid {
+		log.Errorf("微网%s无法获取健康储能SOC遥测,系统加权SOC不可用,本轮保持现有光伏限功率档位", microgridMrid)
+		return
+	}
+	appliedLevel, hasApplied := s.appliedPVLimitLevel(microgridMrid)
+	targetLevel := judgePVLimitLevel(sysSoc, hasApplied, appliedLevel)
+	if !hasApplied {
+		log.Infof("微网%s首次建立光伏限功率,系统加权SOC=%.2f%%,目标档位=%d%%", microgridMrid, sysSoc, targetLevel)
+	} else if targetLevel != appliedLevel {
+		log.Infof("微网%s光伏限功率档位切换:%d%% -> %d%%(系统加权SOC=%.2f%%)",
+			microgridMrid, appliedLevel, targetLevel, sysSoc)
+	}
 
 	// 快速初始化内存映射（短时持锁写）
 	s.pvLimMutex.Lock()
@@ -2853,12 +2972,16 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 	if s.pvSwitchEnabledDevices[microgridMrid] == nil {
 		s.pvSwitchEnabledDevices[microgridMrid] = make(map[string]bool)
 	}
+	if s.pvLimitedLevels[microgridMrid] == nil {
+		s.pvLimitedLevels[microgridMrid] = make(map[string]int)
+	}
 	s.pvLimMutex.Unlock()
 
-	// 限功率分两步执行，按"两步进度"把光伏分为三类，实现"成功的下轮跳过、失败的下轮重试"：
+	// 限功率分两步执行，按"两步进度+已应用档位"对光伏分类，实现"已按目标档位限功率的下轮跳过、
+	// 失败或档位变化的下轮重发"：
 	//   needSwitch    - 第一步未完成（开关未启用），本轮需先下发开关启用
-	//   needPowerOnly - 第一步已完成（上轮遗留或本轮刚成功），本轮只需补发第二步功率限制值
-	//   skipCount     - 两步均已完成，本轮直接跳过，不再重复下发
+	//   needPowerOnly - 开关已启用（已限功率但已应用档位≠目标档位需切换，或上轮第二步失败），只需补发功率限制值
+	//   skipCount     - 两步已完成且已应用档位=目标档位，本轮直接跳过，不再重复下发
 	var needSwitch, needPowerOnly []*tbaseequipment.TBaseEquipment
 	var skipCount int
 	var reconfirmCount int
@@ -2870,18 +2993,19 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 		needReconfirm := s.pvReConfirmDevices[microgridMrid][pv.Mrid]
 		alreadyLimited := s.pvLimitedDevices[microgridMrid][pv.Mrid]
 		switchEnabled := s.pvSwitchEnabledDevices[microgridMrid][pv.Mrid]
+		appliedDevLevel := s.pvLimitedLevels[microgridMrid][pv.Mrid]
 		s.pvLimMutex.RUnlock()
 		switch {
 		case needReconfirm:
-			// 重启恢复出来的待确认设备：不信任旧记录，强制从第一步重发，
+			// 重启恢复出来的待确认设备：不信任旧记录，强制从第一步按目标档位重发，
 			// 以设备实际状态为准重新对齐（限功率命令幂等，重复下发无副作用）
 			reconfirmCount++
 			needSwitch = append(needSwitch, pv)
-		case alreadyLimited:
-			// 两步都已完成，下一轮无需重复下发
+		case alreadyLimited && appliedDevLevel == targetLevel:
+			// 两步已完成且已按目标档位下发，本轮无需重复下发
 			skipCount++
-		case switchEnabled:
-			// 第一步已成功并已记录，下一轮跳过第一步，只补发功率限制值
+		case alreadyLimited || switchEnabled:
+			// 已限功率但已应用档位≠目标档位（重发新档位完成切换），或开关已启用待补发功率值
 			needPowerOnly = append(needPowerOnly, pv)
 		default:
 			// 开关尚未启用，需从第一步开始
@@ -2913,32 +3037,37 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 				s.markPVSwitchEnabled(microgridMrid, pv.Mrid)
 				needPowerOnly = append(needPowerOnly, pv)
 			} else {
-				// 第一步失败：不记录，且不允许下发功率值（开关未开时功率值无效）
+				// 第一步失败：不记录，且不允许下发功率值（开关未开时功率值无效）。
+				// 若该台为重启恢复(re-confirm)台残留"已限"标记，摘除之，使下一轮回到
+				// 默认分支重试两步流程，避免被误判为"已按目标档位"而永久跳过
+				s.unmarkPVLimited(microgridMrid, pv.Mrid)
 				log.Errorf("微网%s光伏%s限功率开关启用失败，本轮不下发功率限制值", microgridMrid, pv.Mrid)
 				failCount++
 			}
 		}
 	}
 
-	// 第二步：仅对"开关已启用"的台批量下发功率限制值 P_LimVal=50
+	// 第二步：仅对"开关已启用"的台批量下发目标档位功率限制值 P_LimVal=80/0
 	if len(needPowerOnly) > 0 {
 		powerItems := make([]pvParamItem, 0, len(needPowerOnly))
 		for _, pv := range needPowerOnly {
 			powerItems = append(powerItems, pvParamItem{
 				MRID:       pv.Mrid + ":" + PVLimPowerValue,
-				paramValue: PVLimPercentage,
+				paramValue: targetLevel,
 			})
 		}
 		powerResults := s.sendPVParamBatch(powerItems)
 		for _, pv := range needPowerOnly {
 			if powerResults[pv.Mrid+":"+PVLimPowerValue] {
-				// 两步均成功：标记为已限功率（下轮直接跳过），并清除第一步中间态
+				// 两步均成功：标记为已限功率（下轮直接跳过）并记录已应用档位，清除第一步中间态
 				s.markPVLimited(microgridMrid, pv.Mrid)
+				s.setPVLimitedLevel(microgridMrid, pv.Mrid, targetLevel)
 				s.unmarkPVSwitchEnabled(microgridMrid, pv.Mrid)
 				successCount++
 			} else {
 				// 第二步失败：保留第一步中间态，下一轮跳过开关直接补发功率值
-				log.Errorf("微网%s光伏%s功率限制值下发失败，保留开关启用状态待下轮补发", microgridMrid, pv.Mrid)
+				log.Errorf("微网%s光伏%s功率限制值%d%%下发失败，保留开关启用状态待下轮补发",
+					microgridMrid, pv.Mrid, targetLevel)
 				failCount++
 			}
 		}
@@ -2975,6 +3104,82 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string) {
 
 	log.Infof("微网%s光伏限功率结果: 成功%d台, 失败%d台, 跳过%d台, 仅发功率%d台, 需开开关%d台, 待确认重发%d台, 总计%d台",
 		microgridMrid, successCount, failCount, skipCount, len(needPowerOnly), len(needSwitch), reconfirmCount, len(pvs))
+}
+
+// judgePVLimitLevel 由系统加权SOC结合上一轮已应用档位，用滞环确定本轮光伏限功率目标档位。
+// 进入全限档：加权SOC≥SysSocEnterPVFullRatio(85%)；
+// 全限档下需加权SOC≤SysSocExitPVFullRatio(80%) 才退出至非全限档(80%)，避免临界点抖动反复切档。
+func judgePVLimitLevel(sysSoc float64, hasApplied bool, appliedLevel int) int {
+	switch {
+	case sysSoc >= SysSocEnterPVFullRatio:
+		return PVFullLimitPercentage
+	case hasApplied && appliedLevel == PVFullLimitPercentage && sysSoc > SysSocExitPVFullRatio:
+		return PVFullLimitPercentage
+	default:
+		return PVNormalLimitPercentage
+	}
+}
+
+// calcSystemWeightedSOC 计算微网储能"系统加权SOC" = Σ(Ci×SOCi)/ΣCi（按储能额定容量Ci加权）。
+// SOC遥测无效(SOC<0)的储能不参与加权；额定容量未知(≤0)时该台以权重1参与，避免整网加权失效。
+// 全部有效SOC缺失时返回(0,false)，由调用方保持现有档位不动作。
+func (s *autoBalanceService) calcSystemWeightedSOC(storages []*tbaseequipment.TBaseEquipment, socMap map[string]float64) (float64, bool) {
+	var weighted, weightSum float64
+	valid := false
+	for _, st := range storages {
+		if st == nil {
+			continue
+		}
+		soc := socMap[st.Mrid]
+		if soc < 0 {
+			continue
+		}
+		capacity := s.parseRatedCapacity(st)
+		if capacity <= 0 {
+			capacity = 1 // 额定容量缺失时以权重1参与
+		}
+		weighted += soc * capacity
+		weightSum += capacity
+		valid = true
+	}
+	if !valid || weightSum <= 0 {
+		return 0, false
+	}
+	return weighted / weightSum, true
+}
+
+// appliedPVLimitLevel 读取某微网当前"已成功下发"的光伏限功率档位（滞环上一轮状态输入）。
+// 正常稳态下微网各台档位一致；档位切换过渡期存在混档时取出现次数最多的档位，
+// 同频时取较小值（偏全限方向，滞环输入更保守）。
+func (s *autoBalanceService) appliedPVLimitLevel(microgridMrid string) (int, bool) {
+	s.pvLimMutex.RLock()
+	defer s.pvLimMutex.RUnlock()
+	levels := s.pvLimitedLevels[microgridMrid]
+	if len(levels) == 0 {
+		return 0, false
+	}
+	counts := make(map[int]int)
+	for _, level := range levels {
+		counts[level]++
+	}
+	best, bestCount := -1, 0
+	for level, count := range counts {
+		if best < 0 || count > bestCount || (count == bestCount && level < best) {
+			best, bestCount = level, count
+		}
+	}
+	return best, true
+}
+
+// setPVLimitedLevel 记录某台光伏"已成功下发"的限功率档位（内存态；
+// 服务重启后由 pvReConfirmDevices 待确认重发机制按目标档位重新对齐，无需持久化）
+func (s *autoBalanceService) setPVLimitedLevel(microgridMrid, pvMrid string, level int) {
+	s.pvLimMutex.Lock()
+	defer s.pvLimMutex.Unlock()
+	if s.pvLimitedLevels[microgridMrid] == nil {
+		s.pvLimitedLevels[microgridMrid] = make(map[string]int)
+	}
+	s.pvLimitedLevels[microgridMrid][pvMrid] = level
 }
 
 // cancelAllPVLimPower 取消微网下全部光伏的限功率
@@ -3082,10 +3287,14 @@ func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
 		}
 	}
 
-	// 统一清除该微网的所有限功率记录，Redis 使用独立超时，避免后台任务无限等待。
+	// 统一清除该微网的所有限功率记录（含已应用档位与"重启恢复待确认"标记），Redis 使用独立超时，避免后台任务无限等待。
 	s.pvLimMutex.Lock()
 	delete(s.pvLimitedDevices, microgridMrid)
 	delete(s.pvSwitchEnabledDevices, microgridMrid)
+	delete(s.pvLimitedLevels, microgridMrid)
+	// 取消限功率后设备已恢复满发、状态明确，必须一并清除 pvReConfirmDevices 遗留的"待确认"标记，
+	// 否则后续 limitPVPowerForBalanceCycle 会走 needReconfirm 分支对已取消的设备强制重发限功率命令
+	delete(s.pvReConfirmDevices, microgridMrid)
 	s.pvLimMutex.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
