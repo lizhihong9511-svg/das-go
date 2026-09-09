@@ -176,6 +176,9 @@ func (b *blackStartService) HandleMQTTMessage(payload string) error {
 	}
 	// 回复转发服务接受到消息
 	gridYkresq.Code = codeYKRsp
+	for _, ykData := range gridYkresq.Data {
+		ykData.Result = ControlSuccess
+	}
 	res := utils.MqttPublishJSON(b.mqttCli, constant.PW_GRID_ACQ_YKRSP, 0, false, gridYkresq)
 	if !res {
 		log.Errorf("回复转发服务接受到消息失败! payload=%s", payload)
