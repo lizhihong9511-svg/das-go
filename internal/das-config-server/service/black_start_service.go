@@ -97,6 +97,7 @@ const (
 	MGCoordCtl             = "MGCoordCtl"             // MG协调控制
 	BreakerType            = 10007                    // 断路器类型
 	codeYKReq              = "YKReq"                  // 遥控消息code
+	codeYKRsp              = "YKRsp"                  // 遥控消息code
 	codeYXCHG              = "YXCHG"                  // 遥信变位Code
 	GridConnStartCtl       = ":GridConn_StartCtl"     // 并网启动遥控点
 	YxUploadTopic          = "PW_GRID_ACQ_YX"         // 上送主站遥信点mq主题
@@ -174,6 +175,7 @@ func (b *blackStartService) HandleMQTTMessage(payload string) error {
 		return nil
 	}
 	// 回复转发服务接受到消息
+	gridYkresq.Code = codeYKRsp
 	res := utils.MqttPublishJSON(b.mqttCli, constant.PW_GRID_ACQ_YKRSP, 0, false, gridYkresq)
 	if !res {
 		log.Errorf("回复转发服务接受到消息失败! payload=%s", payload)
