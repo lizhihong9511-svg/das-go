@@ -1199,15 +1199,13 @@ func (b *blackStartService) newOffGridMsg(equip *tbaseequipment.TBaseEquipment, 
 func (b *blackStartService) newUploadMsg(equip *tbaseequipment.TBaseEquipment, reason string) (api.GridAcqMq, api.YxChangeWrapper) {
 	var gridAcqMq api.GridAcqMq
 	var yxChange api.YxChangeWrapper
-	gridAcqMq.Uuid = utils.GenerateSnowflakeIDStr()
 	gridAcqMq.Code = codeYXCHG
-	gridAcqMq.Result = SwitchOn
-	gridAcqMq.Reason = ""
-	gridAcqMq.Time = time.Now().UnixMilli()
 	var data []api.ItemData
 	data = append(data, api.ItemData{
-		Mrid:  equip.Mrid + ":" + reason,
-		Value: 1,
+		Mrid:    equip.Mrid + ":" + reason,
+		Value:   1,
+		Quality: QualityGood,
+		Time:    time.Now().UnixMilli(),
 	})
 	gridAcqMq.Data = data
 	yxChange.Code = codeYXCHG
