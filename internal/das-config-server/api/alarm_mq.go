@@ -288,10 +288,13 @@ type GridYkresq struct {
 	Data    []*ItemReq `json:"data"`
 }
 type ItemReq struct {
-	CchId string `json:"cchId"`
-	Mrid  string `json:"mrid"`
-	Value int    `json:"value"`
-	Type  int    `json:"type"`
+	CchId  string `json:"cchId"`
+	Mrid   string `json:"mrid"`
+	Value  int    `json:"value"`
+	Type   int    `json:"type"`
+	Result int    `json:"result" default:"1"`
+	Reason string `json:"reason"`
+	TaskId string `json:"taskId"`
 }
 
 type GridAcqMq struct {

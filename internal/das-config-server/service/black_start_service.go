@@ -97,6 +97,7 @@ const (
 	MGCoordCtl             = "MGCoordCtl"             // MG协调控制
 	BreakerType            = 10007                    // 断路器类型
 	codeYKReq              = "YKReq"                  // 遥控消息code
+	codeYKRsp              = "YKRsp"                  // 遥控消息code
 	codeYXCHG              = "YXCHG"                  // 遥信变位Code
 	GridConnStartCtl       = ":GridConn_StartCtl"     // 并网启动遥控点
 	YxUploadTopic          = "PW_GRID_ACQ_YX"         // 上送主站遥信点mq主题
@@ -156,6 +157,9 @@ const (
 	TransformerRatio   = 25.0  // 变压器变比 10kV/0.4kV = 25
 	VoltageThreshold   = 100.0 // 电压阈值，大于此值认为是V单位而非kV单位
 	AllowedVoltageDiff = 0.05  // 允许的压差率
+	//储能调压阈值
+	StorageMaxVoltage = 440.0 //储能最大电压
+	StorageMinVoltage = 340.0 //储能最小电压
 )
 
 // HandleMQTTMessage 处理并网开始下发的MQTT消息
@@ -171,6 +175,7 @@ func (b *blackStartService) HandleMQTTMessage(payload string) error {
 		return nil
 	}
 	// 回复转发服务接受到消息
+	gridYkresq.Code = codeYKRsp
 	res := utils.MqttPublishJSON(b.mqttCli, constant.PW_GRID_ACQ_YKRSP, 0, false, gridYkresq)
 	if !res {
 		log.Errorf("回复转发服务接受到消息失败! payload=%s", payload)
@@ -568,7 +573,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 //  4. 延时 5s 后查询并网开关位置（getSwitchPosition）
 //  5. 合闸成功 -> 进入步骤4恢复负荷/PV
 //  6. 合闸失败 -> 最多重试 6 次（5s * 6 = 30s），仍失败则上报并网失败
-//     todo储能调压阈值待确定最大能调到多少避免导致储能过压保护
+//     储能保护电压是340—440V，超过这个范围会自动触发过压或欠压保护
 func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEntity *tbaseequipment.TBaseEquipment, controller *tbaseequipment.TBaseEquipment, history *tblackstarthistory.TBlackStartHistory, powerAreaMrid, microgridMrid string) {
 	switchMrid := equipmentEntity.Mrid
 	cntyType := ControlSuccess
@@ -1003,11 +1008,25 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 	for _, storageEquipment := range storageEquipments {
 		ugRes := b.convertUg(c, storageEquipment.Mrid, du)
 		log.Infof("下发调压指令，设备: %s, 压差值: %v, 调压值: %v", storageEquipment.Name, du, ugRes)
+		//储能保护电压是340—440V
+		inRange := b.isStorageVoltageInRange(ugRes)
+		if !inRange {
+			log.Errorf("设备: %s, 调压值: %v 超出允许范围，无法发调压指令", storageEquipment.Name, ugRes)
+			continue
+		}
 		var tyData model.SetpointReqData
 		tyData.Type = CtrlTypeYT
 		tyData.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
 		tyData.FloatValue = float32(ugRes)
 		tyDatas = append(tyDatas, tyData)
+	}
+	// 如果没有有效调压指令，则不下发调压指令
+	if len(tyDatas) == 0 {
+		log.Errorf("无有效调压指令，不下发调压指令")
+		cntyRes.Success = false
+		cntyInfo = append(cntyInfo, cntyRes)
+		*cntyType = ControlFailed
+		return false, cntyInfo
 	}
 	tyInfo.ReqInfo = reqInfo
 	tyInfo.Data = tyDatas
@@ -1753,6 +1772,14 @@ func (b *blackStartService) publishAlarmConfigMsg(entity *tbaseequipment.TBaseEq
 	if publishJSON := utils.NatsPublishJSON(b.natsCli, ZNYFK_ALARMMESSAGE_REV, alarmMsg); !publishJSON {
 		log.Errorf("nats发布告警消息失败:%v", publishJSON)
 	}
+}
+
+// 判断储能调压是否在允许范围内
+func (b *blackStartService) isStorageVoltageInRange(ug float64) bool {
+	if ug <= 0 {
+		return false
+	}
+	return ug >= StorageMinVoltage && ug <= StorageMaxVoltage
 }
 
 // SafeSleepWithCancel 在给定时间内暂停执行，同时监听上下文取消信号
