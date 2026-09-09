@@ -37,6 +37,9 @@ type BigElectricityUserVO struct {
 	UserLevel           int    `json:"userLevel" form:"userLevel"`                     // 用户级别
 	BreakerMrid         string `json:"breakerMrid" form:"breakerMrid"`                 // 断路器Mrid
 	BreakerName         string `json:"breakerName" form:"breakerName"`                 // 断路器名称
+	//用户级执行结果（nil 表示未执行）
+	Success    *bool  `json:"success,omitempty" form:"success"`
+	FailReason string `json:"failReason,omitempty" form:"failReason"`
 }
 
 // 离网发送前端主题

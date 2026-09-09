@@ -741,8 +741,10 @@ func (b *blackStartService) CutOffHeavyLoads(c context.Context, microgridMrid st
 	// 2. 切除光伏、生物质电源
 	if len(bigPowerAndPv.Pv) > 0 {
 		log.Infof("开始切除分布式电源")
+		anyKeyDGFailed := false // 是否存在"未切除的关键DG"
 		for _, area := range bigPowerAndPv.Pv {
-			success, totalPower, isKeyDG := b.execCutPvArea(c, area, stepPrefix, true, microgridMrid)
+			// 第3位 bool 表示"area 存在关键DG且本次未切除成功"
+			success, totalPower, keyDGStillAlive := b.execCutPvArea(c, area, stepPrefix, true, microgridMrid)
 			area.TotalPower = totalPower
 			area.Success = success
 			if success {
@@ -751,14 +753,22 @@ func (b *blackStartService) CutOffHeavyLoads(c context.Context, microgridMrid st
 				area.Status = "fail"
 			}
 			area.OperateTime = time.Now().Format("2006-01-02 15:04:05")
-			if !success {
-				if isKeyDG {
-					log.Infof("台区：%s切除分布式电源失败，且为关键分布式电源", area.RadioAreaName)
-					return bigPowerAndPv, false
-				}
-				log.Infof("台区：%s切除分布式电源失败", area.RadioAreaName)
+
+			if success {
+				log.Infof("台区:%s切除分布式电源成功", area.RadioAreaName)
 				continue
 			}
+			if keyDGStillAlive {
+				log.Infof("台区:%s存在关键分布式电源未切除成功", area.RadioAreaName)
+				anyKeyDGFailed = true
+				//不立即 return，继续处理其他 area
+			} else {
+				log.Infof("台区:%s切除分布式电源失败（非关键DG）", area.RadioAreaName)
+			}
+		}
+		// 整体判定：仅当确实存在关键DG未切除才终止流程
+		if anyKeyDGFailed {
+			return bigPowerAndPv, false
 		}
 	}
 
@@ -1519,96 +1529,148 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 // execCutPvArea 执行单个分区光伏/生物质投切（暂时只有光伏）
 // isCut:true=切除 false=恢复
 func (b *blackStartService) execCutPvArea(c context.Context, area *black_strat.PvVO, stepPrefix string, isCut bool, microgridMrid string) (bool, float64, bool) {
-	var ctrlDatas []model.CtrlReqData
 	var totalPower float64
-	var isKeyDG = false
-	for _, user := range area.ElectricityUser {
-		if user.UserLevel == UserGradeKeyDG { //4表示关键分布式电源
-			isKeyDG = true
-		}
-		log.Infof("操作分布式电源用户: %s", user.ElectricityUserName)
-		var equipPv []*tbaseequipment.TBaseEquipment
+	hasKeyDG := false    // area 是否存在关键DG
+	userFailCount := 0   // 用户级失败计数
+	userKeyFail := false // 标记是否存在"关键DG用户失败"
 
-		db := b.srv.Store().GetGORMDB().WithContext(c)
-		//10012标识光伏
-		err := db.Where("electricity_user_mrid = ? AND equipment_type = ?", user.ElectricityUserMrid, EquipmentTypePhotovoltaic).Find(&equipPv).Error
-		if err != nil {
-			log.Errorf("用户：%s查询光伏设备失败: %v", user.ElectricityUserName, err)
+	// 第一阶段：遍历每个用户，逐用户下发遥控
+	for _, user := range area.ElectricityUser {
+		if user == nil {
 			continue
 		}
+		log.Infof("操作分布式电源用户:%s, userLevel=%d", user.ElectricityUserName, user.UserLevel)
+		isKey := user.UserLevel == UserGradeKeyDG // 4=关键DG
+		if isKey {
+			hasKeyDG = true
+		}
 
-		// 读取功率遥测
+		// 单用户下发：拿到 ok / reason / power
+		ok, reason, power := b.execUserPvCut(c, user, isCut, microgridMrid)
+		totalPower += power
+
+		// 回填用户级成功标志
+		user.Success = &ok
+		user.FailReason = reason
+
+		if !ok {
+			userFailCount++
+			if isKey {
+				userKeyFail = true
+			}
+			log.Errorf("用户:%s 操作失败, reason=%s, isKeyDG=%v", user.ElectricityUserName, reason, isKey)
+			// 单个用户失败不影响其他用户，继续
+			continue
+		}
+	}
+
+	// 第二阶段：汇总 area 级别成功标志
+	// - 所有用户都成功 → area.Success=true
+	//   - 任一用户失败 → area.Success=false
+	//   - isKeyDG 含义修正：area存在"未成功切除的关键DG用户"
+	areaSuccess := userFailCount == 0
+	// 返回值约定：
+	//   第1位 bool：area 级成功
+	//   第2位 float64：area 级功率
+	//   第3位 bool：area存在关键DG且本次操作未成功（用于调用方判断是否终止流程）
+	keyDGStillAlive := hasKeyDG && userKeyFail
+
+	// 第三阶段：推送前端 MQ（area 级聚合结果）
+	var uCode, mainStep string
+	if isCut {
+		uCode = constant.UBLACKSTART_Removal
+		mainStep = stepPrefix + "_" + constant.BlackStartCutOffDistributedPower
+	} else {
+		uCode = constant.UBLACKSTART_Recover
+		mainStep = stepPrefix + "_" + constant.BlackStartRestoreDistributedPower
+	}
+	now := time.Now()
+	mqReq := &black_strat.OffGridMQReq{
+		Code:          uCode,
+		MainStep:      mainStep,
+		MicrogridMrid: microgridMrid,
+		RadioAreaMrid: area.RadioAreaMrid,
+		RadioAreaName: area.RadioAreaName,
+		Success:       areaSuccess,
+		TimeOut:       b.timeout,
+		TotalPower:    totalPower,
+		TimeStr:       now.Format("2006-01-02 15:04:05"),
+		TimeUnix:      now.UnixMilli(),
+	}
+	if res := utils.MqttPublishJSON(b.mqttCli, uCode, 0, false, mqReq); !res {
+		log.Errorf("推送前端MQ异常: microgridMrid=%s area=%s", microgridMrid, area.RadioAreaName)
+	}
+
+	return areaSuccess, totalPower, keyDGStillAlive
+}
+
+// execUserPvCut 按单个用户下发光伏切除/恢复遥控（细粒度）
+// 返回：
+//   - ok: 该用户是否整体成功
+//   - reason: 失败原因
+//   - power: 该用户功率累计（仅切除场景用，恢复场景可忽略）
+func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.BigElectricityUserVO, isCut bool, microgridMrid string) (bool, string, float64) {
+	if user == nil {
+		return true, "", 0
+	}
+	power := 0.0
+	// 查该用户下的光伏台账
+	var equipPv []*tbaseequipment.TBaseEquipment
+	db := b.srv.Store().GetGORMDB().WithContext(c)
+	if err := db.Where("electricity_user_mrid = ? AND equipment_type = ?", user.ElectricityUserMrid, EquipmentTypePhotovoltaic).Find(&equipPv).Error; err != nil {
+		log.Errorf("用户:%s查询光伏设备失败:%v", user.ElectricityUserName, err)
+		return false, "查询设备失败:" + err.Error(), 0
+	}
+	if len(equipPv) == 0 {
+		//无设备视为成功（无需操作）
+		return true, "", 0
+	}
+
+	// 累计功率    var power float64
+	if isCut {
 		var totKeys []string
 		for _, eq := range equipPv {
 			totKeys = append(totKeys, constant.T_DT_YC+eq.Mrid+COLON+constant.PvTotw)
 		}
 		redisData, err := utils.HPipGetData2Map(c, b.redisCli.Client, totKeys)
 		if err != nil {
-			log.Errorf("查询光伏设备功率遥测数据失败: %v", err)
+			log.Errorf("查询光伏设备功率遥测数据失败:%v", err)
 		}
-		// 光伏设备
 		for _, eq := range equipPv {
 			tag := constant.T_DT_YC + eq.Mrid + COLON + constant.PvTotw
 			val, _ := utils.ParseYcFloatValue(redisData, tag)
-			totalPower += val
-			var cmd = constant.PvShutdownCmd
-			if isCut { //如果是关机下发0表示关机遥控
-				ctrlDatas = append(ctrlDatas, model.CtrlReqData{
-					MRID:  eq.Mrid + COLON + cmd,
-					Value: CtrlValueClose,
-					Type:  CtrlTypeYK,
-				})
-			} else { //如果是开机下发1表示开机机遥控
-				ctrlDatas = append(ctrlDatas, model.CtrlReqData{
-					MRID:  eq.Mrid + COLON + cmd,
-					Value: CtrlValueOpen,
-					Type:  CtrlTypeYK,
-				})
-			}
+			power += val
 		}
 	}
-	// 组装遥控报文
+
+	// 组装单用户遥控指令
+	ctrlValue := CtrlValueClose
+	if !isCut {
+		ctrlValue = CtrlValueOpen
+	}
+	var ctrlDatas []model.CtrlReqData
+	for _, eq := range equipPv {
+		ctrlDatas = append(ctrlDatas, model.CtrlReqData{
+			MRID:  eq.Mrid + COLON + constant.PvShutdownCmd,
+			Value: float64(ctrlValue),
+			Type:  CtrlTypeYK,
+		})
+	}
 	var ykReq model.CtrlReqInfo
 	ykReq.Code = YkCode
 	ykReq.Operator = Operator
 	ykReq.UUID = utils.GenerateSnowflakeIDStr()
 	ykReq.Time = time.Now().UnixMilli()
 	ykReq.Data = ctrlDatas
-	ykRes := true
+
 	syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 	if syn == nil {
-		ykRes = false
-	} else {
-		ykRes = syn.Success
+		return false, "遥控无响应", power
 	}
-	//组装推送给前端消息并且推送
-	var UCode string
-	var MainStep string
-	if isCut {
-		UCode = constant.UBLACKSTART_Removal
-		MainStep = stepPrefix + "_" + constant.BlackStartCutOffDistributedPower
-	} else {
-		UCode = constant.UBLACKSTART_Recover
-		MainStep = stepPrefix + "_" + constant.BlackStartRestoreDistributedPower
+	if !syn.Success {
+		return false, syn.Reason, power
 	}
-	now := time.Now()
-	mqReq := &black_strat.OffGridMQReq{
-		Code:          UCode,
-		MainStep:      MainStep,
-		MicrogridMrid: microgridMrid,
-		RadioAreaMrid: area.RadioAreaMrid,
-		RadioAreaName: area.RadioAreaName,
-		Success:       ykRes,
-		TimeOut:       b.timeout,
-		TotalPower:    totalPower,
-		TimeStr:       now.Format("2006-01-02 15:04:05"),
-		TimeUnix:      now.UnixMilli(),
-	}
-	res := utils.MqttPublishJSON(b.mqttCli, UCode, 0, false, mqReq)
-	if !res {
-		log.Errorf("推送前端MQ异常: %v", res)
-	}
-	return ykRes, totalPower, isCut && isKeyDG
+	return true, "", power
 }
 
 // 查询微网下的协调控制器
