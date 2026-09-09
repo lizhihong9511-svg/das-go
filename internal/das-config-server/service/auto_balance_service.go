@@ -857,6 +857,32 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 		return stopReason
 	}
 
+	// SOC 有效性守卫：光伏限功率档位由"系统加权SOC"决定，若任一健康储能SOC遥测无效，
+	// 系统SOC即不可信（缺测台可能带偏整网SOC，导致光伏档位误判）。此时跳过本轮整个
+	// 自平衡调控（光伏限功率与储能充放电均不执行），并推送告警点名无效储能。
+	// 告警采用"每轮都发"，便于运维及时发现是哪个储能SOC异常。
+	if invalidStorages := s.findInvalidSOCStorages(healthyStorages); len(invalidStorages) > 0 {
+		history.PreviousState = s.setStateWithPrevious(microgridMrid, Free)
+		history.TargetState = string(Free)
+		var names []string
+		for _, st := range invalidStorages {
+			if st.Name != "" {
+				names = append(names, fmt.Sprintf("%s(%s)", st.Name, st.Mrid))
+			} else {
+				names = append(names, st.Mrid)
+			}
+		}
+		history.Remark = fmt.Sprintf("健康储能SOC无效,本轮跳过调控: %s", strings.Join(names, ","))
+		s.saveHistory(history)
+		log.Errorf("微网%s健康储能SOC无效,跳过本轮自平衡调控: %s", microgridMrid, strings.Join(names, ","))
+		for _, st := range invalidStorages {
+			s.publishAutoBalanceAlarm(microgridMrid,
+				fmt.Sprintf("微网下储能%s SOC无效,本轮自平衡调控跳过", st.Name),
+				st)
+		}
+		return fmt.Sprintf("健康储能SOC无效,跳过本轮调控: %s", strings.Join(names, ","))
+	}
+
 	// 2. 对微网下全部光伏按"系统加权SOC"下发限功率档位（先确认有健康储能才限功率）
 	//    档位：80%非全限 / 0%全限；进入全限 SOC≥85%，全限下需 SOC≤80% 才恢复（滞环）；
 	//    已按目标档位限功率的光伏跳过，档位切换时对该类光伏重发功率限制值
@@ -1756,11 +1782,14 @@ func (s *autoBalanceService) dispatchControlCommands(
 	} else {
 		log.Warnf("储能自平衡服务:没有SOC合格的储能设备可参与%s", requiredState)
 		// 无任何合格台时推送告警，便于运维及时发现全挂网异常
-		_, _, switchEntity := s.checkGridConnection(microgridMrid)
-		if switchEntity != nil {
-			s.publishAutoBalanceAlarm(microgridMrid,
-				fmt.Sprintf("微网%s无任何储能设备可参与%s,全部置0挂网", microgridMrid, requiredState),
-				switchEntity)
+		var alarmEntity *tbaseequipment.TBaseEquipment
+		for _, st := range storages {
+			if st != nil {
+				alarmEntity = st
+				s.publishAutoBalanceAlarm(microgridMrid,
+					fmt.Sprintf("微网下储能%s处于SOC极限状态(高限/低限),本轮%s不参与调控", alarmEntity.Name, requiredState),
+					alarmEntity)
+			}
 		}
 	}
 
@@ -2474,6 +2503,7 @@ func (s *autoBalanceService) calculateTotalStoragePower(storages []*tbaseequipme
 
 // calculateStorageRemainingEnergy 计算储能剩余电量(kWh)与加权平均SOC(%)
 // 公式：剩余电量 = Σ(SOC_i(%) * 额定容量_i)；加权SOC = Σ(SOC_i * 容量_i) / Σ(容量_i)
+// SOC无效(<0)时按0%纳入计算：容量计入分母，剩余电量按0累加，保守估计避免误判高SOC。
 // socMap 由调用方通过 getStorageSOCBatch 预读传入，避免本方法内部重复发起 Redis 往返。
 func (s *autoBalanceService) calculateStorageRemainingEnergy(storages []*tbaseequipment.TBaseEquipment, socMap map[string]float64) (remainingEnergy, weightedSOC float64) {
 	var totalValidCapacity float64
@@ -2482,16 +2512,17 @@ func (s *autoBalanceService) calculateStorageRemainingEnergy(storages []*tbaseeq
 			continue
 		}
 		soc := socMap[storage.Mrid]
-		if soc < 0 {
-			continue
-		}
 		capacity := s.parseRatedCapacity(storage)
 		if capacity <= 0 {
 			continue
 		}
+		totalValidCapacity += capacity
+		if soc < 0 {
+			// SOC无效时按0%纳入：remainingEnergy不增加，但容量已计入分母
+			continue
+		}
 		// SOC是百分比，转换为小数后乘以额定容量
 		remainingEnergy += soc / 100.0 * capacity
-		totalValidCapacity += capacity
 	}
 	if totalValidCapacity > 0 {
 		weightedSOC = remainingEnergy / totalValidCapacity * 100.0
@@ -3120,9 +3151,31 @@ func judgePVLimitLevel(sysSoc float64, hasApplied bool, appliedLevel int) int {
 	}
 }
 
+// findInvalidSOCStorages 批量读取健康储能SOC，返回所有SOC无效(<0)的储能实体列表。
+// SOC为百分比(0-100)，读取失败/质量无效返回-1。用于 executeBalanceCycle 的
+// "SOC有效性守卫"：只要存在任一健康储能SOC无效，即整周期跳过调控并逐台告警点名，
+// 避免缺测台带偏系统加权SOC导致光伏档位误判。
+func (s *autoBalanceService) findInvalidSOCStorages(storages []*tbaseequipment.TBaseEquipment) []*tbaseequipment.TBaseEquipment {
+	var invalid []*tbaseequipment.TBaseEquipment
+	if len(storages) == 0 {
+		return invalid
+	}
+	socMap := s.getStorageSOCBatch(storages)
+	for _, st := range storages {
+		if st == nil {
+			continue
+		}
+		if socMap[st.Mrid] < 0 {
+			invalid = append(invalid, st)
+		}
+	}
+	return invalid
+}
+
 // calcSystemWeightedSOC 计算微网储能"系统加权SOC" = Σ(Ci×SOCi)/ΣCi（按储能额定容量Ci加权）。
-// SOC遥测无效(SOC<0)的储能不参与加权；额定容量未知(≤0)时该台以权重1参与，避免整网加权失效。
-// 全部有效SOC缺失时返回(0,false)，由调用方保持现有档位不动作。
+// 额定容量未知(≤0)时该台以权重1参与，避免整网加权失效。
+// 说明：调用方(executeBalanceCycle)须先经 SOC有效性守卫 确保无 SOC无效(<0) 的储能，
+// 故此处不再对 soc<0 分支做业务处理；若仍有无效值进入（防御性兜底），该台跳过不参与加权。
 func (s *autoBalanceService) calcSystemWeightedSOC(storages []*tbaseequipment.TBaseEquipment, socMap map[string]float64) (float64, bool) {
 	var weighted, weightSum float64
 	valid := false
