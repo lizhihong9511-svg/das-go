@@ -1028,9 +1028,9 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 			continue
 		}
 		var tyData model.SetpointReqData
-		tyData.Type = CtrlTypeYT
+		tyData.Type = CtrlTypeYTFloat
 		tyData.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
-		tyData.FloatValue = float32(ugRes)
+		tyData.DecValue = float64(ugRes)
 		tyDatas = append(tyDatas, tyData)
 	}
 	// 如果没有有效调压指令，则不下发调压指令
