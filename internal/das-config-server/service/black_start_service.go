@@ -874,19 +874,19 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			var tyDataV model.SetpointReqData
 			tyDataV.Type = CtrlTypeYTFloat
 			tyDataV.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
-			tyDataV.FloatValue = ConstructInitVoltage
+			tyDataV.DecValue = ConstructInitVoltage
 			tyDatas = append(tyDatas, tyDataV)
 			// 3. 下发初始频率
 			var tyDataF model.SetpointReqData
 			tyDataF.Type = CtrlTypeYTFloat
 			tyDataF.MRID = storageEquipment.Mrid + COLON + constant.StorageFSet
-			tyDataF.FloatValue = ConstructInitFrequency
+			tyDataF.DecValue = ConstructInitFrequency
 			tyDatas = append(tyDatas, tyDataF)
 			// 4. 下发初始功率
 			var tyDataP model.SetpointReqData
 			tyDataP.Type = CtrlTypeYTFloat
 			tyDataP.MRID = storageEquipment.Mrid + COLON + constant.StoragePSet
-			tyDataP.FloatValue = ConstructInitPower
+			tyDataP.DecValue = ConstructInitPower
 			tyDatas = append(tyDatas, tyDataP)
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
 		}
