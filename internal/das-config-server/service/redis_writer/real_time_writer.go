@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
-	"time"
-
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"gorm.io/gorm"
+	"strings"
+	"time"
 )
 
 const (
@@ -51,7 +49,7 @@ func (r *RealTimeWriter) TableName() string {
 
 // OverWrite 全量覆盖写入(配置表+实时数据表)
 func (r *RealTimeWriter) OverWrite(ctx context.Context) error {
-	log.Infof("========== 开始全量同步配置表+实时数据: %s ==========", r.config.ConfigTableName)
+	loggerFromContext(ctx).Infof("========== 开始全量同步配置表+实时数据: %s ==========", r.config.ConfigTableName)
 
 	// 1. 删除旧配置数据
 	if err := r.deleteConfigOldData(ctx); err != nil {
@@ -64,11 +62,11 @@ func (r *RealTimeWriter) OverWrite(ctx context.Context) error {
 		return fmt.Errorf("写入配置数据失败: %w", err)
 	}
 
-	log.Infof("配置表 %s 写入完成,共 %d 条数据", r.config.ConfigTableName, len(keys))
+	loggerFromContext(ctx).Infof("配置表 %s 写入完成,共 %d 条数据", r.config.ConfigTableName, len(keys))
 
 	// 3. 提取mrid
 	cfgMrids := extractMrids(keys)
-	log.Infof("共 %d 个配置mrid", len(cfgMrids))
+	loggerFromContext(ctx).Infof("共 %d 个配置mrid", len(cfgMrids))
 
 	// 4. 更新配置表二级索引
 	if r.config.ConfigIndexKey != "" {
@@ -82,7 +80,7 @@ func (r *RealTimeWriter) OverWrite(ctx context.Context) error {
 		return fmt.Errorf("同步实时数据失败: %w", err)
 	}
 
-	log.Infof("========== 配置表+实时数据全量同步完成: %s ==========", r.config.ConfigTableName)
+	loggerFromContext(ctx).Infof("========== 配置表+实时数据全量同步完成: %s ==========", r.config.ConfigTableName)
 	return nil
 }
 
@@ -96,12 +94,12 @@ func (r *RealTimeWriter) deleteConfigOldData(ctx context.Context) error {
 	}
 
 	if len(oldKeys) > 0 {
-		log.Infof("配置表 %s 发现 %d 条旧数据,开始删除", r.config.ConfigTableName, len(oldKeys))
+		loggerFromContext(ctx).Infof("配置表 %s 发现 %d 条旧数据,开始删除", r.config.ConfigTableName, len(oldKeys))
 		if err := r.deleteRedisKeys(ctx, oldKeys); err != nil {
 			return fmt.Errorf("删除旧数据失败: %w", err)
 		}
 	} else {
-		log.Debugf("配置表 %s 无旧数据需要删除", r.config.ConfigTableName)
+		loggerFromContext(ctx).Debugf("配置表 %s 无旧数据需要删除", r.config.ConfigTableName)
 	}
 
 	// 旧索引同样清空，后续按本次数据库结果重新生成。
@@ -123,7 +121,7 @@ func (r *RealTimeWriter) writeConfigData(ctx context.Context) ([]string, error) 
 		return nil, fmt.Errorf("查询配置表 %s 失败: %w", r.config.ConfigTableName, err)
 	}
 
-	log.Infof("配置表 %s 从数据库读取到 %d 条数据", r.config.ConfigTableName, len(results))
+	loggerFromContext(ctx).Infof("配置表 %s 从数据库读取到 %d 条数据", r.config.ConfigTableName, len(results))
 
 	if len(results) == 0 {
 		return []string{}, nil
@@ -136,7 +134,7 @@ func (r *RealTimeWriter) writeConfigData(ctx context.Context) ([]string, error) 
 	for i, item := range results {
 		pkValue, ok := item[r.config.PrimaryKey]
 		if !ok {
-			log.Warnf("配置表 %s 第 %d 条数据缺少主键字段 %s", r.config.ConfigTableName, i, r.config.PrimaryKey)
+			loggerFromContext(ctx).Warnf("配置表 %s 第 %d 条数据缺少主键字段 %s", r.config.ConfigTableName, i, r.config.PrimaryKey)
 			continue
 		}
 
@@ -157,7 +155,7 @@ func (r *RealTimeWriter) writeConfigData(ctx context.Context) ([]string, error) 
 				return nil, fmt.Errorf("批量写入配置数据失败: %w", err)
 			}
 			batchData = make(map[string]interface{}, BatchSize)
-			log.Infof("配置表 %s 已写入 %d/%d 条数据", r.config.ConfigTableName, len(allKeys), len(results))
+			loggerFromContext(ctx).Infof("配置表 %s 已写入 %d/%d 条数据", r.config.ConfigTableName, len(allKeys), len(results))
 		}
 	}
 
@@ -230,7 +228,7 @@ func (r *RealTimeWriter) SyncByMrids(ctx context.Context, mrids []string) error 
 		return fmt.Errorf("update real-time second index failed [index=%s]: %w", r.config.RealTimeIndexKey, err)
 	}
 
-	log.Infof("batch record sync completed [table=%s, total=%d, synced=%d, deleted=%d]",
+	loggerFromContext(ctx).Infof("batch record sync completed [table=%s, total=%d, synced=%d, deleted=%d]",
 		r.config.ConfigTableName, len(normalizedMrids), len(existingMrids), len(configRemoveKeys))
 	return nil
 }
@@ -356,7 +354,7 @@ func (r *RealTimeWriter) syncByMrid(ctx context.Context, mrid string) error {
 		if err := r.removeSecondIndexKey(ctx, r.config.RealTimeIndexKey, rtKey); err != nil {
 			return fmt.Errorf("remove real-time second index failed [key=%s]: %w", rtKey, err)
 		}
-		log.Infof("config record not found, deleted redis records [table=%s, mrid=%s]", r.config.ConfigTableName, mrid)
+		loggerFromContext(ctx).Infof("config record not found, deleted redis records [table=%s, mrid=%s]", r.config.ConfigTableName, mrid)
 		return nil
 	}
 
@@ -370,7 +368,7 @@ func (r *RealTimeWriter) syncByMrid(ctx context.Context, mrid string) error {
 		return fmt.Errorf("update real-time second index failed [key=%s]: %w", rtKey, err)
 	}
 
-	log.Infof("single record sync completed [table=%s, mrid=%s, configKey=%s, rtKey=%s]", r.config.ConfigTableName, mrid, configKey, rtKey)
+	loggerFromContext(ctx).Infof("single record sync completed [table=%s, mrid=%s, configKey=%s, rtKey=%s]", r.config.ConfigTableName, mrid, configKey, rtKey)
 	return nil
 }
 
@@ -435,7 +433,7 @@ func (r *RealTimeWriter) syncRealTimeRecordByMrid(ctx context.Context, mrid stri
 }
 
 func (r *RealTimeWriter) syncRealTimeData(ctx context.Context, cfgMrids map[string]bool) error {
-	log.Infof("开始同步实时数据表 %s", r.config.RealTimeTableName)
+	loggerFromContext(ctx).Infof("开始同步实时数据表 %s", r.config.RealTimeTableName)
 
 	// 1. 以Redis实际key为准，二级索引只用于查询加速，不能作为全量清理依据。
 	pattern := r.config.RealTimeTableName + ":*"
@@ -444,7 +442,7 @@ func (r *RealTimeWriter) syncRealTimeData(ctx context.Context, cfgMrids map[stri
 		return fmt.Errorf("查询实时数据keys失败: %w", err)
 	}
 
-	log.Infof("实时数据表 %s 现有 %d 条记录", r.config.RealTimeTableName, len(rtKeys))
+	loggerFromContext(ctx).Infof("实时数据表 %s 现有 %d 条记录", r.config.RealTimeTableName, len(rtKeys))
 
 	// 2. 遍历现有key,找出配置中不存在的(需要删除)
 	var removeKeys []string
@@ -458,12 +456,12 @@ func (r *RealTimeWriter) syncRealTimeData(ctx context.Context, cfgMrids map[stri
 
 		if !cfgMrids[mrid] {
 			// 配置中已不存在,标记删除
-			log.Debugf("%s 从配置中移除,删除实时数据: %s", r.config.ConfigTableName, mrid)
+			loggerFromContext(ctx).Debugf("%s 从配置中移除,删除实时数据: %s", r.config.ConfigTableName, mrid)
 			removeKeys = append(removeKeys, key)
 		}
 	}
 
-	log.Infof("实时数据表 %s 需要删除 %d 条,新增/保留 %d 条",
+	loggerFromContext(ctx).Infof("实时数据表 %s 需要删除 %d 条,新增/保留 %d 条",
 		r.config.RealTimeTableName, len(removeKeys), len(cfgMrids))
 
 	// 3. 处理所有配置中的mrid(新增点初始化,已存在点补字段)
@@ -503,7 +501,7 @@ func (r *RealTimeWriter) syncRealTimeData(ctx context.Context, cfgMrids map[stri
 				return fmt.Errorf("批量写入实时数据失败: %w", err)
 			}
 			setMap = make(map[string]map[string]interface{})
-			log.Infof("实时数据表 %s 已处理 %d 条", r.config.RealTimeTableName, writtenCount)
+			loggerFromContext(ctx).Infof("实时数据表 %s 已处理 %d 条", r.config.RealTimeTableName, writtenCount)
 		}
 	}
 
@@ -514,11 +512,11 @@ func (r *RealTimeWriter) syncRealTimeData(ctx context.Context, cfgMrids map[stri
 		}
 	}
 
-	log.Infof("实时数据表 %s 写入完成,共处理 %d 条", r.config.RealTimeTableName, writtenCount)
+	loggerFromContext(ctx).Infof("实时数据表 %s 写入完成,共处理 %d 条", r.config.RealTimeTableName, writtenCount)
 
 	// 4. 删除残留数据
 	if len(removeKeys) > 0 {
-		log.Infof("删除实时数据表 %s 残留数据 %d 条", r.config.RealTimeTableName, len(removeKeys))
+		loggerFromContext(ctx).Infof("删除实时数据表 %s 残留数据 %d 条", r.config.RealTimeTableName, len(removeKeys))
 		if err := r.deleteRedisKeys(ctx, removeKeys); err != nil {
 			return fmt.Errorf("删除实时数据残留失败: %w", err)
 		}
@@ -591,7 +589,7 @@ func (r *RealTimeWriter) flushRealTimeData(ctx context.Context, data map[string]
 			if err == nil {
 				break
 			}
-			log.Warnf("写入实时数据失败 [key=%s], 重试次数: %d, 错误: %v", key, retry+1, err)
+			loggerFromContext(ctx).Warnf("写入实时数据失败 [key=%s], 重试次数: %d, 错误: %v", key, retry+1, err)
 			time.Sleep(time.Duration(RetryInterval) * time.Millisecond)
 		}
 

@@ -889,6 +889,36 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			tyDataP.DecValue = ConstructInitPower
 			tyDatas = append(tyDatas, tyDataP)
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
+			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageCommStatus)
+		}
+		//先判断储能是否通信正常
+		data1Map, err := utils.HPipGetData2Map(c, b.redisCli.Client, storageKeys)
+		if err != nil {
+			log.Errorf("获取储能构网遥信数据失败: %v, microgridMrid:%s", err, microgridMrid)
+			*cngwReqType = ControlFailed
+			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
+				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s err:%v", microgridMrid, err)
+			}
+			continue
+		}
+		//标识通信状态
+		var commStatusFailed = true
+		for _, storageEquipment := range storageEquipments {
+			//检查构网结果,遥信状态只要有一个不成功就返回失败
+			vsg, res := utils.ParseYxIntValue(data1Map, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageCommStatus)
+			if vsg == AlarmValueActive || !res {
+				// 遥信状态只要有一个通信异常就返回失败
+				commStatusFailed = false
+				break
+			}
+		}
+		if !commStatusFailed {
+			log.Errorf("储能构网通信异常, microgridMrid:%s", microgridMrid)
+			*cngwReqType = ControlFailed
+			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
+				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s err:%v", microgridMrid, err)
+			}
+			continue
 		}
 		tyInfo.ReqInfo = reqInfo
 		tyInfo.Data = tyDatas
@@ -956,6 +986,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 				continue
 			}
 		}
+
 		data2Map, err := utils.HPipGetData2Map(c, b.redisCli.Client, storageKeys)
 		if err != nil {
 			log.Errorf("获取储能构网遥信数据失败: %v, microgridMrid:%s", err, microgridMrid)
@@ -1018,7 +1049,9 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		ResultRate:    rate,
 		ResultUg:      du,
 	}
+	var storageKeys = make([]string, 0)
 	for _, storageEquipment := range storageEquipments {
+		storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageCommStatus)
 		ugRes := b.convertUg(c, storageEquipment.Mrid, du)
 		log.Infof("下发调压指令，设备: %s, 压差值: %v, 调压值: %v", storageEquipment.Name, du, ugRes)
 		//储能保护电压是340—440V
@@ -1030,15 +1063,54 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		var tyData model.SetpointReqData
 		tyData.Type = CtrlTypeYTFloat
 		tyData.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
-		tyData.DecValue = float64(ugRes)
+		tyData.DecValue = ugRes
 		tyDatas = append(tyDatas, tyData)
+	}
+	//先判断储能是否通信正常
+	data1Map, err := utils.HPipGetData2Map(c, b.redisCli.Client, storageKeys)
+	if err != nil {
+		log.Errorf("实时数据查询通信异常, 微网控制器:%s", equipmentEntity.Name)
+		cntyRes.Success = false
+		cntyRes.Reason = "实时数据查询通信异常"
+		cntyInfo = append(cntyInfo, cntyRes)
+		*cntyType = ControlFailed
+		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID_ADJUST, 0, false, cntyRes); !mqRes {
+			log.Errorf("mqtt发布储能调压消息失败, microgridMrid:%s err:%v", powerAreaMrid, err)
+		}
+		return false, cntyInfo
+	}
+	//标识通信状态
+	var commStatusFailed = true
+	for _, storageEquipment := range storageEquipments {
+		//检查构网结果,遥信状态只要有一个不成功就返回失败
+		vsg, res := utils.ParseYxIntValue(data1Map, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageCommStatus)
+		if vsg == AlarmValueActive || !res {
+			// 遥信状态只要有一个通信异常就返回失败
+			commStatusFailed = false
+			break
+		}
+	}
+	if !commStatusFailed {
+		log.Errorf("储能构网通信异常, 微网控制器:%s", equipmentEntity.Name)
+		cntyRes.Reason = "储能构网通信异常"
+		cntyRes.Success = false
+		cntyInfo = append(cntyInfo, cntyRes)
+		*cntyType = ControlFailed
+		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID_ADJUST, 0, false, cntyRes); !mqRes {
+			log.Errorf("mqtt发布储能调压消息失败, microgridMrid:%s err:%v", powerAreaMrid, err)
+		}
+		return false, cntyInfo
 	}
 	// 如果没有有效调压指令，则不下发调压指令
 	if len(tyDatas) == 0 {
 		log.Errorf("无有效调压指令，不下发调压指令")
 		cntyRes.Success = false
+		cntyRes.Reason = "无有效调压指令"
 		cntyInfo = append(cntyInfo, cntyRes)
 		*cntyType = ControlFailed
+		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID_ADJUST, 0, false, cntyRes); !mqRes {
+			log.Errorf("mqtt发布储能调压消息失败, microgridMrid:%s err:%v", powerAreaMrid, err)
+		}
 		return false, cntyInfo
 	}
 	tyInfo.ReqInfo = reqInfo
@@ -1049,21 +1121,33 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 	//分析遥调失败原因
 	if syn == nil {
 		cntyRes.Success = false
+		cntyRes.Reason = "遥调请求失败"
 		cntyInfo = append(cntyInfo, cntyRes)
 		*cntyType = ControlFailed
+		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID_ADJUST, 0, false, cntyRes); !mqRes {
+			log.Errorf("mqtt发布储能调压消息失败, microgridMrid:%s err:%v", powerAreaMrid, syn.Reason)
+		}
 		return false, cntyInfo
 	} else if !syn.Success {
 		cntyRes.Success = false
+		cntyRes.Reason = syn.Reason
 		cntyInfo = append(cntyInfo, cntyRes)
 		if syn.Reason == YkReasonTimeOut {
 			*cntyType = ControlTimeout
+			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID_ADJUST, 0, false, cntyRes); !mqRes {
+				log.Errorf("mqtt发布储能调压消息失败, microgridMrid:%s err:%v", powerAreaMrid, syn.Reason)
+			}
 			return false, cntyInfo
 		} else {
 			*cntyType = ControlFailed
+			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID_ADJUST, 0, false, cntyRes); !mqRes {
+				log.Errorf("mqtt发布储能调压消息失败, microgridMrid:%s err:%v", powerAreaMrid, syn.Reason)
+			}
 			return false, cntyInfo
 		}
 	}
 	cntyRes.Success = true
+	cntyRes.Reason = "遥调成功"
 	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID_ADJUST, 0, false, cntyRes); !mqRes {
 		log.Errorf("mqtt发布储能调压消息失败, microgridMrid:%s err:%v", powerAreaMrid, syn.Reason)
 	}

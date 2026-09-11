@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayx"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"gorm.io/gorm"
 )
@@ -68,21 +67,21 @@ func (w *TScadaYxWriter) OverWrite(ctx context.Context) error {
 func (w *TScadaYxWriter) CheckSecondIndex(ctx context.Context) bool {
 	configKeys, err := w.querySecondIndex(ctx, "keys_t_scada_yx")
 	if err != nil {
-		log.Warnf("查询遥信配置二级索引失败: %v", err)
+		loggerFromContext(ctx).Warnf("查询遥信配置二级索引失败: %v", err)
 		return false
 	}
 
 	rtKeys, err := w.querySecondIndex(ctx, "keys_t_dt_yx")
 	if err != nil {
-		log.Warnf("查询遥信实时数据二级索引失败: %v", err)
+		loggerFromContext(ctx).Warnf("查询遥信实时数据二级索引失败: %v", err)
 		return false
 	}
 
 	if len(configKeys) != len(rtKeys) {
-		log.Warnf("遥信二级索引不一致: 配置表=%d, 实时表=%d", len(configKeys), len(rtKeys))
+		loggerFromContext(ctx).Warnf("遥信二级索引不一致: 配置表=%d, 实时表=%d", len(configKeys), len(rtKeys))
 		return false
 	}
 
-	log.Infof("遥信二级索引检查通过: 配置表=%d, 实时表=%d", len(configKeys), len(rtKeys))
+	loggerFromContext(ctx).Infof("遥信二级索引检查通过: 配置表=%d, 实时表=%d", len(configKeys), len(rtKeys))
 	return true
 }

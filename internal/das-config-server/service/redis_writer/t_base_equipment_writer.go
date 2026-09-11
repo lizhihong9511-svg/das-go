@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"gorm.io/gorm"
 )
@@ -68,7 +67,7 @@ func (w *TBaseEquipmentWriter) TableName() string {
 
 // OverWrite 全量覆盖写入
 func (w *TBaseEquipmentWriter) OverWrite(ctx context.Context) error {
-	log.Infof("========== 开始全量同步设备配置+实时数据: %s ==========", w.TableName())
+	loggerFromContext(ctx).Infof("========== 开始全量同步设备配置+实时数据: %s ==========", w.TableName())
 
 	// 1. 删除旧配置数据
 	if err := w.deleteConfigOldData(ctx); err != nil {
@@ -81,7 +80,7 @@ func (w *TBaseEquipmentWriter) OverWrite(ctx context.Context) error {
 		return fmt.Errorf("写入设备配置数据失败: %w", err)
 	}
 
-	log.Infof("设备配置表 %s 写入完成,共 %d 条数据", w.config.ConfigTableName, len(keys))
+	loggerFromContext(ctx).Infof("设备配置表 %s 写入完成,共 %d 条数据", w.config.ConfigTableName, len(keys))
 
 	// 3. 提取mrid
 	cfgMrids := extractMrids(keys)
@@ -96,13 +95,13 @@ func (w *TBaseEquipmentWriter) OverWrite(ctx context.Context) error {
 		return fmt.Errorf("同步设备实时数据失败: %w", err)
 	}
 
-	log.Infof("========== 设备配置+实时数据全量同步完成: %s ==========", w.TableName())
+	loggerFromContext(ctx).Infof("========== 设备配置+实时数据全量同步完成: %s ==========", w.TableName())
 	return nil
 }
 
 // syncRealTimeDataEquipment 同步设备实时数据(特殊逻辑)
 func (w *TBaseEquipmentWriter) syncRealTimeDataEquipment(ctx context.Context, cfgMrids map[string]bool) error {
-	log.Infof("开始同步设备实时数据表 %s", w.config.RealTimeTableName)
+	loggerFromContext(ctx).Infof("开始同步设备实时数据表 %s", w.config.RealTimeTableName)
 
 	// 1. 获取现有实时数据的实际key
 	pattern := w.config.RealTimeTableName + ":*"
@@ -111,7 +110,7 @@ func (w *TBaseEquipmentWriter) syncRealTimeDataEquipment(ctx context.Context, cf
 		return fmt.Errorf("查询设备实时数据keys失败: %w", err)
 	}
 
-	log.Infof("设备实时数据表 %s 现有 %d 条记录", w.config.RealTimeTableName, len(rtKeys))
+	loggerFromContext(ctx).Infof("设备实时数据表 %s 现有 %d 条记录", w.config.RealTimeTableName, len(rtKeys))
 
 	// 2. 遍历现有key,找出配置中不存在的(需要删除)
 	var removeKeys []string
@@ -124,12 +123,12 @@ func (w *TBaseEquipmentWriter) syncRealTimeDataEquipment(ctx context.Context, cf
 		}
 
 		if !cfgMrids[mrid] {
-			log.Debugf("设备 %s 从配置中移除,删除实时数据", mrid)
+			loggerFromContext(ctx).Debugf("设备 %s 从配置中移除,删除实时数据", mrid)
 			removeKeys = append(removeKeys, key)
 		}
 	}
 
-	log.Infof("设备实时数据需要删除 %d 条,新增/保留 %d 条", len(removeKeys), len(cfgMrids))
+	loggerFromContext(ctx).Infof("设备实时数据需要删除 %d 条,新增/保留 %d 条", len(removeKeys), len(cfgMrids))
 
 	// 3. 处理所有配置中的设备
 	// 设备特殊逻辑: 20250723修改 - 新加设备时,cfgmrids包括新加的设备
@@ -170,7 +169,7 @@ func (w *TBaseEquipmentWriter) syncRealTimeDataEquipment(ctx context.Context, cf
 				return fmt.Errorf("批量写入设备实时数据失败: %w", err)
 			}
 			setMap = make(map[string]map[string]interface{})
-			log.Infof("设备实时数据已处理 %d 条", writtenCount)
+			loggerFromContext(ctx).Infof("设备实时数据已处理 %d 条", writtenCount)
 		}
 	}
 
@@ -181,11 +180,11 @@ func (w *TBaseEquipmentWriter) syncRealTimeDataEquipment(ctx context.Context, cf
 		}
 	}
 
-	log.Infof("设备实时数据写入完成,共处理 %d 条", writtenCount)
+	loggerFromContext(ctx).Infof("设备实时数据写入完成,共处理 %d 条", writtenCount)
 
 	// 4. 删除残留数据
 	if len(removeKeys) > 0 {
-		log.Infof("删除设备实时数据残留 %d 条", len(removeKeys))
+		loggerFromContext(ctx).Infof("删除设备实时数据残留 %d 条", len(removeKeys))
 		if err := w.deleteRedisKeys(ctx, removeKeys); err != nil {
 			return fmt.Errorf("删除设备残留数据失败: %w", err)
 		}
@@ -205,21 +204,21 @@ func (w *TBaseEquipmentWriter) syncRealTimeDataEquipment(ctx context.Context, cf
 func (w *TBaseEquipmentWriter) CheckSecondIndex(ctx context.Context) bool {
 	configKeys, err := w.querySecondIndex(ctx, "keys_t_base_equipment")
 	if err != nil {
-		log.Warnf("查询设备配置二级索引失败: %v", err)
+		loggerFromContext(ctx).Warnf("查询设备配置二级索引失败: %v", err)
 		return false
 	}
 
 	rtKeys, err := w.querySecondIndex(ctx, "keys_t_dt_equipment")
 	if err != nil {
-		log.Warnf("查询设备实时数据二级索引失败: %v", err)
+		loggerFromContext(ctx).Warnf("查询设备实时数据二级索引失败: %v", err)
 		return false
 	}
 
 	if len(configKeys) != len(rtKeys) {
-		log.Warnf("设备二级索引不一致: 配置表=%d, 实时表=%d", len(configKeys), len(rtKeys))
+		loggerFromContext(ctx).Warnf("设备二级索引不一致: 配置表=%d, 实时表=%d", len(configKeys), len(rtKeys))
 		return false
 	}
 
-	log.Infof("设备二级索引检查通过: 配置表=%d, 实时表=%d", len(configKeys), len(rtKeys))
+	loggerFromContext(ctx).Infof("设备二级索引检查通过: 配置表=%d, 实时表=%d", len(configKeys), len(rtKeys))
 	return true
 }
