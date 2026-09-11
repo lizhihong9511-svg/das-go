@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func InstallTopoGraphRouter(router *gin.Engine) {
@@ -150,11 +151,18 @@ func (ctrl *TopoGraphController) delGraphs(c *gin.Context) {
 // @Success      200 {object} core.Response{data=[]string}
 // @Router       /topoGraph/batchImport [post]
 func (ctrl *TopoGraphController) batchImport(c *gin.Context) {
+	start := time.Now()
 	var req api.BatchImportReq
 	if err := c.ShouldBind(&req); err != nil {
 		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
+	log.Infof("[文件导入] 开始 batchImport directoryId=%d drawType=%s updateBy=%s",
+		req.DirectoryID, req.DrawType, req.UpdateBy)
+	defer func() {
+		log.Infof("[文件导入] 结束 batchImport directoryId=%d elapsed=%dms",
+			req.DirectoryID, time.Since(start).Milliseconds())
+	}()
 	// 设置默认值
 	if req.UpdateBy == "" {
 		req.UpdateBy = "System"

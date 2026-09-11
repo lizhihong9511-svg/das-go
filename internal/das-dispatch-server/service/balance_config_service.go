@@ -103,12 +103,12 @@ func (s *balanceConfigService) SaveConfig(ctx context.Context, configs []*api.Ba
 		dto := &feeder.FeederQueryDTO{
 			MridSet: []string{configs[0].AreaId},
 		}
-		feeders, err := s.baseFeederService.ListByMridList(dto)
+		feeders, err := s.baseFeederService.ListByMridList(ctx, dto)
 		if err == nil && len(feeders) > 0 {
 			areaName = feeders[0].Name
 		}
 	} else if configs[0].Type == enums.AreaTypeCourts || configs[0].Type == enums.AreaTypeNetwork {
-		radioArea, err := s.baseRadioAreaService.GetRadioAreaById(configs[0].AreaId)
+		radioArea, err := s.baseRadioAreaService.GetRadioAreaById(ctx, configs[0].AreaId)
 		if err == nil && radioArea != nil {
 			areaName = radioArea.Name
 		}

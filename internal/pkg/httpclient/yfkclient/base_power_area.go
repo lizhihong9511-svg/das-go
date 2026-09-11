@@ -1,6 +1,7 @@
 package yfkclient
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 
@@ -22,7 +23,7 @@ func newBasePowerArea(c *baseClient) httpclient.BasePowerAreaClient {
 	}
 }
 
-func (c *basePowerArea) List(data *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error) {
+func (c *basePowerArea) List(ctx context.Context, data *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error) {
 	queryParams := url.Values{}
 	if data.SubregionMrid != "" {
 		queryParams.Set("subregionMrid", data.SubregionMrid)
@@ -48,7 +49,7 @@ func (c *basePowerArea) List(data *power_area.PowerAreaQueryDTO) ([]*tbasepowera
 		u = u + "?" + queryParams.Encode()
 	}
 
-	req, err := http.NewRequest("GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

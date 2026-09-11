@@ -1,6 +1,8 @@
 package httpclient
 
 import (
+	"context"
+
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 )
 
@@ -9,32 +11,32 @@ type DasGraphClient interface {
 }
 
 type TopoAnalysisService interface {
-	GetRunMode(graphId string) (*api.RunModeDTO, error)
-	QueryOutputSwitchByFeederId(feederId string) (*api.NodeDTO, error)
-	QueryAllOutputSwitchBusbarSectionPairMap() (*api.OutputSwitchBusbarSectionPair, error)
-	QueryAllOutputSwitchList() ([]*api.SwitchDTO, error)
-	QueryRelationShipByGraphId(graphId, outputBreakerId string) (*api.TreeNodeDTO, error)
-	QueryBreakerByGraphId(graphId string) (map[string]map[string]string, error)
-	QueryRelationshipOfSwitchByGraphId(graphId string) ([]*api.SwitchRelationship, error)
-	SearchFaultUpstreamBreakerById(graphId, switchId string) ([]*api.SwitchDTO, error)
-	QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId string) ([]*api.SwitchDTO, error)
-	SearchFaultUpstreamOpenSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error)
-	QuerySwitchByGraphId(graphId string) (map[string]map[string]string, error)
-	QueryRelatedOpenSwitchBySwitchId(graphId, switchId string) ([][]*api.SwitchDTO, error)
-	QueryBusbarSectionPathBySwitchId(graphId, switchId string) ([][]*api.NodeDTO, error)
-	SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId string,
+	GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error)
+	QueryOutputSwitchByFeederId(ctx context.Context, feederId string) (*api.NodeDTO, error)
+	QueryAllOutputSwitchBusbarSectionPairMap(ctx context.Context) (*api.OutputSwitchBusbarSectionPair, error)
+	QueryAllOutputSwitchList(ctx context.Context) ([]*api.SwitchDTO, error)
+	QueryRelationShipByGraphId(ctx context.Context, graphId, outputBreakerId string) (*api.TreeNodeDTO, error)
+	QueryBreakerByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error)
+	QueryRelationshipOfSwitchByGraphId(ctx context.Context, graphId string) ([]*api.SwitchRelationship, error)
+	SearchFaultUpstreamBreakerById(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error)
+	QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, switchId, graphId string) ([]*api.SwitchDTO, error)
+	SearchFaultUpstreamOpenSwitchById(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error)
+	QuerySwitchByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error)
+	QueryRelatedOpenSwitchBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.SwitchDTO, error)
+	QueryBusbarSectionPathBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.NodeDTO, error)
+	SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx context.Context, graphId string,
 		switchDTOList []api.SwitchDTO) (map[*api.SwitchDTO][]*api.SwitchDTO, error)
-	QuerySingleNode(id string) (*api.NodeDTO, error)
-	SearchFaultAreaSwitchBySwitchId(graphId, switchId string) ([]*api.SwitchDTO, error)
-	SearchFaultDownstreamLinkSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error)
-	QueryOneFeedRelatedBySwitchId(feederId, switchId string) (*api.GraphFaData, error)
-	QueryAllFeedRelatedBySwitchId(feederId, switchId string) (*api.GraphFaData, error)
-	QueryFeederByOutputSwitchId(outputSwitchId string) (*api.FeederDTO, error)
-	QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error)
-	OrderNearestTransformerList(deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error)
-	QueryAdjacentFaGraphAndFeederTopology(feederId string) (map[string]string, error)
-	QueryNodeMapByIds(ids []string) (map[string]*api.NodeDTO, error)
-	GetDeviceElectricSides(graphId, switchId string) ([]*api.DeviceElectricSide, error)
-	QueryAssetKindMapByGraphId(graphId string) (map[string]string, error)
-	QueryRelationShipMapByGraphId(graphId string) (map[string][]map[string]string, error)
+	QuerySingleNode(ctx context.Context, id string) (*api.NodeDTO, error)
+	SearchFaultAreaSwitchBySwitchId(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error)
+	SearchFaultDownstreamLinkSwitchById(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error)
+	QueryOneFeedRelatedBySwitchId(ctx context.Context, feederId, switchId string) (*api.GraphFaData, error)
+	QueryAllFeedRelatedBySwitchId(ctx context.Context, feederId, switchId string) (*api.GraphFaData, error)
+	QueryFeederByOutputSwitchId(ctx context.Context, outputSwitchId string) (*api.FeederDTO, error)
+	QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) ([]*api.NodeDTO, error)
+	OrderNearestTransformerList(ctx context.Context, deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error)
+	QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error)
+	QueryNodeMapByIds(ctx context.Context, ids []string) (map[string]*api.NodeDTO, error)
+	GetDeviceElectricSides(ctx context.Context, graphId, switchId string) ([]*api.DeviceElectricSide, error)
+	QueryAssetKindMapByGraphId(ctx context.Context, graphId string) (map[string]string, error)
+	QueryRelationShipMapByGraphId(ctx context.Context, graphId string) (map[string][]map[string]string, error)
 }

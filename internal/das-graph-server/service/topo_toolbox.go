@@ -11,6 +11,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/converter"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
+	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/dgraph-io/ristretto"
@@ -65,10 +66,15 @@ func newTopoToolbox(srv *Service) TopoToolbox {
 }
 
 func (s *topoToolBoxSrv) QueryAllFeederConnectionTopology(ctx context.Context, feederIds []string) (*model.Graph, error) {
+	start := time.Now()
+	dasmiddleware.InfofCtx(ctx, "[馈线拓扑] 开始 QueryAllFeederConnectionTopology feederCount=%d", len(feederIds))
+	defer func() {
+		dasmiddleware.InfofCtx(ctx, "[馈线拓扑] 结束 QueryAllFeederConnectionTopology feederCount=%d elapsed=%dms", len(feederIds), time.Since(start).Milliseconds())
+	}()
 	graphToFeedersMap := make(map[string]string)
 	// 1. 批量获取馈线信息，按图ID分组
 	for _, feederId := range feederIds {
-		data, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(feederId)
+		data, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(ctx, feederId)
 		if err != nil {
 			continue
 		}
@@ -152,7 +158,10 @@ func (s *topoToolBoxSrv) queryFeederAdjacencyMap(ctx context.Context, graphId st
 		"powerSourcePrefix": s.cfg.PowerSourcePrefix,
 	}
 
+	cypherStart := time.Now()
 	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	dasmiddleware.DebugfCtx(ctx, "[图查询] Cypher 执行 QueryAllFeederConnectionTopology feederCount=%d elapsed=%dms err=%v",
+		len(feederIdList), time.Since(cypherStart).Milliseconds(), err)
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询馈线连接拓扑失败: %v", err)
 	}
@@ -277,7 +286,10 @@ func (s *topoToolBoxSrv) QueryRelatedGraphIds(ctx context.Context, graphId strin
 		"MATCH(linkSwitch)-[:FILE_TO]->(f:FILE) \n " +
 		"RETURN COLLECT(DISTINCT f.id) as graphIds"
 	params := map[string]interface{}{"graphId": graphId}
+	cypherStart := time.Now()
 	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	dasmiddleware.DebugfCtx(ctx, "[图查询] Cypher 执行 QueryRelatedGraphIds graphId=%s elapsed=%dms err=%v",
+		graphId, time.Since(cypherStart).Milliseconds(), err)
 	if err != nil {
 		log.Errorf("查询相关图形ID失败: %v", err)
 		return []string{graphId}
@@ -339,7 +351,10 @@ func (s *topoToolBoxSrv) QueryNodeConnectRelationshipByGraphIds(ctx context.Cont
 	if len(graphIds) == 1 {
 		params["singleGraphId"] = graphIds[0]
 	}
+	cypherStart := time.Now()
 	countResult, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(countQuery, params, nil)
+	dasmiddleware.DebugfCtx(ctx, "[图查询] Cypher 执行 QueryNodeConnectRelationshipByGraphIds count graphCount=%d elapsed=%dms err=%v",
+		len(graphIds), time.Since(cypherStart).Milliseconds(), err)
 	if err != nil {
 		log.Errorf("查询连接关系总数失败: %v", err)
 		return nil, err
@@ -379,7 +394,10 @@ func (s *topoToolBoxSrv) QueryNodeConnectRelationshipByGraphIds(ctx context.Cont
 			params["singleGraphId"] = graphIds[0]
 		}
 
+		cypherStart := time.Now()
 		result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+		dasmiddleware.DebugfCtx(ctx, "[图查询] Cypher 执行 QueryNodeConnectRelationshipByGraphIds page graphCount=%d skip=%d elapsed=%dms err=%v",
+			len(graphIds), i, time.Since(cypherStart).Milliseconds(), err)
 		if err != nil {
 			log.Errorf("查询连接关系失败: %v", err)
 			continue
@@ -432,7 +450,9 @@ func (s *topoToolBoxSrv) GetGraphNodeByIds(ctx context.Context, nodeIds []string
 		}
 	}
 
-	log.Debugf("节点查询缓存命中数量: %d/%d", len(nodeIds)-len(notFoundIds), len(nodeIds))
+	dasmiddleware.DebugfCtx(ctx, "[缓存] GetGraphNodeByIds 命中数=%d 未命中数=%d 总数=%d 命中率=%.2f%%",
+		len(nodeIds)-len(notFoundIds), len(notFoundIds), len(nodeIds),
+		float64(len(nodeIds)-len(notFoundIds))/float64(len(nodeIds))*100)
 	// 如果有未命中的节点，则从数据库查询
 	if len(notFoundIds) > 0 {
 		// 批量处理，每批最多2000个节点
@@ -449,7 +469,10 @@ func (s *topoToolBoxSrv) GetGraphNodeByIds(ctx context.Context, nodeIds []string
 			query := "MATCH(n:GRAPH_NODE) WHERE n.id in $nodeIds RETURN n"
 			params := map[string]interface{}{"nodeIds": batchList}
 
+			cypherStart := time.Now()
 			result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+			dasmiddleware.DebugfCtx(ctx, "[图查询] Cypher 执行 GetGraphNodeByIds batch batchSize=%d elapsed=%dms err=%v",
+				len(batchList), time.Since(cypherStart).Milliseconds(), err)
 			if err != nil {
 				log.Errorf("查询节点信息失败: %v", err)
 				continue
@@ -482,6 +505,11 @@ func (s *topoToolBoxSrv) GetGraphNodeByIds(ctx context.Context, nodeIds []string
 	return nodeMap, nil
 }
 func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feederId string) (*model.Graph, error) {
+	start := time.Now()
+	dasmiddleware.InfofCtx(ctx, "[馈线拓扑] 开始 QueryFeederConnectionTopology feederId=%s", feederId)
+	defer func() {
+		dasmiddleware.InfofCtx(ctx, "[馈线拓扑] 结束 QueryFeederConnectionTopology feederId=%s elapsed=%dms", feederId, time.Since(start).Milliseconds())
+	}()
 	// 首先查询馈线对应的主图ID
 	query := "MATCH(f:Feeder) WHERE f.id = $feederId\n" +
 		"RETURN f.mainFeederGraphId, f.fileName"
@@ -506,6 +534,7 @@ func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feed
 		}
 	}
 	if graphId == "" {
+		dasmiddleware.WarnfCtx(ctx, "[馈线拓扑] 未找到馈线对应的图ID feederId=%s", feederId)
 		return nil, errors.WithCode(code.ErrBusinessCode, "没有找到馈线对应的图id,馈线:%s", feederId)
 	}
 	query = "MATCH(f:FILE {id: $graphId}) WITH f as f \n" +
@@ -523,7 +552,10 @@ func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feed
 		"graphId":           graphId,
 		"powerSourcePrefix": s.cfg.PowerSourcePrefix,
 	}
+	cypherStart := time.Now()
 	result, err = s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	dasmiddleware.DebugfCtx(ctx, "[图查询] Cypher 执行 QueryFeederConnectionTopology feederId=%s elapsed=%dms err=%v",
+		feederId, time.Since(cypherStart).Milliseconds(), err)
 	if err != nil {
 		log.Errorf("查询馈线连接拓扑失败: %v", err)
 		return nil, err
@@ -602,7 +634,7 @@ func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feed
 	return graph, nil
 }
 func (s *topoToolBoxSrv) QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error) {
-	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(feederId)
+	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(ctx, feederId)
 	if err != nil {
 		return nil, err
 	}
@@ -673,6 +705,7 @@ func (s *topoToolBoxSrv) GetDeviceElectricSides(ctx context.Context, graphId str
 	}
 	switchNode := graph.GraphNodes[switchId]
 	if switchNode == nil {
+		dasmiddleware.WarnfCtx(ctx, "[拓扑分析] GetDeviceElectricSides 模型中不存在设备 graphId=%s switchId=%s", graphId, switchId)
 		return nil, errors.WithCode(code.ErrBusinessCode, "模型中不存在ID为[%s]的设备", switchId)
 	}
 	// 获取开关相邻侧节点
@@ -751,7 +784,10 @@ func (s *topoToolBoxSrv) QueryAllConductiveEquipmentNodeIds(ctx context.Context,
 		"RETURN COLLECT(DISTINCT(n.id)) as ids"
 	params := map[string]interface{}{"graphIds": graphIds}
 
+	cypherStart := time.Now()
 	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
+	dasmiddleware.DebugfCtx(ctx, "[图查询] Cypher 执行 QueryConductingEquipmentNodeIds graphCount=%d elapsed=%dms err=%v",
+		len(graphIds), time.Since(cypherStart).Milliseconds(), err)
 	if err != nil {
 		log.Errorf("查询导电设备节点ID失败: %v", err)
 		return nil, err
@@ -781,6 +817,11 @@ func (s *topoToolBoxSrv) QueryAllConductiveEquipmentNodeIds(ctx context.Context,
 // batchQueryDeviceYxData 批量查询设备开关位置遥信数据
 // P0-4: 增加 ctx 参数透传至 Redis pipeline，与上层请求生命周期对齐。
 func (s *topoToolBoxSrv) batchQueryDeviceYxData(ctx context.Context, deviceIds map[string]struct{}, yxKey string) (map[string]*model.DeviceYxData, error) {
+	start := time.Now()
+	dasmiddleware.DebugfCtx(ctx, "[Redis] 开始 batchQueryDeviceYxData deviceCount=%d yxKey=%s", len(deviceIds), yxKey)
+	defer func() {
+		dasmiddleware.DebugfCtx(ctx, "[Redis] 结束 batchQueryDeviceYxData deviceCount=%d elapsed=%dms", len(deviceIds), time.Since(start).Milliseconds())
+	}()
 	// 将设备ID集合转换为有序列表
 	deviceIdsList := make([]string, 0, len(deviceIds))
 	for deviceId := range deviceIds {
@@ -818,6 +859,11 @@ func (s *topoToolBoxSrv) batchQueryDeviceYxData(ctx context.Context, deviceIds m
 // batchGetRedisHashFields 批量查询redis数据
 // P0-4: 增加 ctx 参数，使 Redis 查询能感知上层取消/超时，避免请求取消后仍继续 IO。
 func (s *topoToolBoxSrv) batchGetRedisHashFields(ctx context.Context, redisKeys []string, fields []string) (map[string]map[string]string, error) {
+	start := time.Now()
+	dasmiddleware.DebugfCtx(ctx, "[Redis] 开始 batchGetRedisHashFields keyCount=%d fieldCount=%d", len(redisKeys), len(fields))
+	defer func() {
+		dasmiddleware.DebugfCtx(ctx, "[Redis] 结束 batchGetRedisHashFields keyCount=%d elapsed=%dms", len(redisKeys), time.Since(start).Milliseconds())
+	}()
 	result := make(map[string]map[string]string)
 
 	// 使用pipeline方式批量查询

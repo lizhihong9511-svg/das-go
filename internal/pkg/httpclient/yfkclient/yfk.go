@@ -3,6 +3,7 @@ package yfkclient
 import (
 	"encoding/json"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"io"
 	"net/http"
 	"time"
@@ -119,6 +120,10 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	// 发送请求
 	if contentType := req.Header.Get("Content-Type"); contentType == "" {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	// 透传 request_id（若 req.Context() 中存在）：支持跨服务追踪
+	if rid := dasmiddleware.GetRequestID(req.Context()); rid != "" {
+		req.Header.Set(dasmiddleware.HeaderRequestID, rid)
 	}
 	resp, err := c.Do(req)
 	if err != nil {

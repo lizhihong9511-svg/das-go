@@ -1,6 +1,7 @@
 package yfkclient
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -29,7 +30,7 @@ func newScadaYk(c *baseClient) httpclient.ScadaYkService {
 	}
 }
 
-func (s scadaYk) Page(dto *scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, error) {
+func (s scadaYk) Page(ctx context.Context, dto *scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, error) {
 	// 1. 拼接请求查询参数
 	params := url.Values{}
 
@@ -80,7 +81,7 @@ func (s scadaYk) Page(dto *scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO
 	fullURL := fmt.Sprintf("%s/getDtYkPage?%s", s.addr, params.Encode())
 
 	// 3. 构建GET请求
-	req, err := http.NewRequest(http.MethodGet, fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
 	if err != nil {
 		return nil, err
 	}

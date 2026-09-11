@@ -227,7 +227,7 @@ func (f *FaBasicFunction) GetLsColour() ([]*FaAreaOnlineVO, error) {
 
 // DevYxMap 获取设备遥信保护信号类型映射（对应Java的DevYxMap）
 // 返回 map[测点mrid]保护类型
-func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, error) {
+func (f *FaBasicFunction) DevYxMap(ctx context.Context, equipmentId, fcbId string) (map[string]int, error) {
 	result := make(map[string]int)
 
 	if f.ykfHttpClient.EquipmentService() == nil {
@@ -238,7 +238,7 @@ func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, e
 	// 获取设备信息，判断是否需要查询父设备遥信
 	queryId := equipmentId
 	if equipmentId != fcbId {
-		device, _ := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
+		device, _ := f.ykfHttpClient.EquipmentService().ListVo(ctx, equipmentId)
 		if device != nil && device.ParentMrid != "" {
 			queryId = device.ParentMrid
 		}
@@ -250,7 +250,7 @@ func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, e
 		EquipmentMrids: queryId,
 	}
 
-	yxList, err := f.ykfHttpClient.RealtimeDataQueryService().GetDtYxPage(yxPageQueryDTO)
+	yxList, err := f.ykfHttpClient.RealtimeDataQueryService().GetDtYxPage(ctx, yxPageQueryDTO)
 	if err != nil {
 		log.Warnf("DevYxMap: 查询遥信分页失败, queryId=%s, err=%v", queryId, err)
 		return result, nil
@@ -275,18 +275,17 @@ func (f *FaBasicFunction) DevYxMap(equipmentId, fcbId string) (map[string]int, e
 
 // GetFaPromrid 获取设备保护信号测点MRID（对应Java的getFaPromrid）
 // 返回保护类型最小的测点mrid（事故总优先排除后取最小）
-func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error) {
+func (f *FaBasicFunction) GetFaPromrid(ctx context.Context, equipmentId, fcbId string) (string, error) {
 	if f.ykfHttpClient == nil {
 		log.Warnf("GetFaPromrid: yfkAdapter未初始化，跳过外部调用, equipmentId=%s", equipmentId)
 		return "", nil
 	}
 	redisClient := f.redisClientDB1
-	ctx := context.Background()
 
 	queryId := equipmentId
 	// 获取设备信息，判断是否需要查询父设备遥信
 	if equipmentId != fcbId {
-		device, _ := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
+		device, _ := f.ykfHttpClient.EquipmentService().ListVo(ctx, equipmentId)
 		if device != nil && device.ParentMrid != "" {
 			queryId = device.ParentMrid
 		}
@@ -340,7 +339,7 @@ func (f *FaBasicFunction) GetFaPromrid(equipmentId, fcbId string) (string, error
 }
 
 // SetFaultdevProRecord 记录故障设备保护信号到操作票（对应Java的setFaultdevProRecord）
-func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId string) error {
+func (f *FaBasicFunction) SetFaultdevProRecord(ctx context.Context, equipmentId, fcbId, faultId string) error {
 	if f.ykfHttpClient == nil {
 		log.Warnf("SetFaultdevProRecord: ykfHttpClient未初始化，跳过, equipmentId=%s", equipmentId)
 		return nil
@@ -348,20 +347,18 @@ func (f *FaBasicFunction) SetFaultdevProRecord(equipmentId, fcbId, faultId strin
 
 	redisClient := f.redisClientDB1
 
-	ctx := context.Background()
-
 	queryId := equipmentId
 
 	var device *equipment.EquipmentPageVO
 	deviceName := ""
 	if equipmentId != fcbId {
-		device, _ = f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
+		device, _ = f.ykfHttpClient.EquipmentService().ListVo(ctx, equipmentId)
 		if device != nil && device.ParentMrid != "" {
 			queryId = device.ParentMrid
 			deviceName = device.Name
 		}
 		if device == nil {
-			singleNode, _ := f.topoService.QuerySingleNode(equipmentId)
+			singleNode, _ := f.topoService.QuerySingleNode(ctx, equipmentId)
 			if singleNode == nil {
 				return errors.WithCode(code.ErrBusinessCode, "设备不存在")
 			}
@@ -496,7 +493,7 @@ func (f *FaBasicFunction) GetDeviceInfo(ctx context.Context, equipmentId string)
 	if f.ykfHttpClient == nil {
 		return nil, nil
 	}
-	deviceInfo, err := f.ykfHttpClient.EquipmentService().ListVo(equipmentId)
+	deviceInfo, err := f.ykfHttpClient.EquipmentService().ListVo(ctx, equipmentId)
 	if err != nil {
 		log.Warnf("GetDeviceInfo: 获取设备信息失败, equipmentId=%s, err=%v", equipmentId, err)
 		return nil, nil
@@ -505,7 +502,7 @@ func (f *FaBasicFunction) GetDeviceInfo(ctx context.Context, equipmentId string)
 }
 
 // SendYKCmd 发送遥控命令（对应Java的FaBaiscfunction.sendYKCmd）
-func (f *FaBasicFunction) SendYKCmd(switchDTO *graphapi.SwitchDTO, cmdType, value int, faultId, operationId string) error {
+func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.SwitchDTO, cmdType, value int, faultId, operationId string) error {
 	log.Infof("SendYKCmd: 发送遥控命令, device=%s, cmdType=%d, value=%d, faultId=%s, operationId=%s",
 		switchDTO.Name, cmdType, value, faultId, operationId)
 
@@ -522,7 +519,7 @@ func (f *FaBasicFunction) SendYKCmd(switchDTO *graphapi.SwitchDTO, cmdType, valu
 		EquipmentMrid: switchDTO.MRID,
 	}
 
-	ykPage, _ := f.ykfHttpClient.ScadaYkService().Page(dto)
+	ykPage, _ := f.ykfHttpClient.ScadaYkService().Page(ctx, dto)
 	if ykPage == nil {
 		log.Error("获取遥控点信息失败", zap.String("equipmentId", switchDTO.ID))
 		return errors.New("获取遥控点信息失败")
@@ -554,7 +551,7 @@ func (f *FaBasicFunction) SendYKCmd(switchDTO *graphapi.SwitchDTO, cmdType, valu
 		Data: data,
 	}
 
-	result, err := f.ykfHttpClient.RemoteControlService().SendPwYkCmd(ctrlReqInfo)
+	result, err := f.ykfHttpClient.RemoteControlService().SendPwYkCmd(ctx, ctrlReqInfo)
 	if err != nil {
 		log.Error("下发遥控命令失败", zap.String("deviceName", switchDTO.Name), zap.Error(err))
 		return err

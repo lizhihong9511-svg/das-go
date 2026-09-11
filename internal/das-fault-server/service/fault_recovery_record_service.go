@@ -176,19 +176,19 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 
 	dasGraphHttpClient := dasclient.NewDasGraphHttpClient()
 	// 查询节点间topo关系
-	proDevNodeMap, err := dasGraphHttpClient.TopoAnalysisService().QueryNodeMapByIds(protectInfoDevIDs)
+	proDevNodeMap, err := dasGraphHttpClient.TopoAnalysisService().QueryNodeMapByIds(ctx, protectInfoDevIDs)
 	if proDevNodeMap == nil || err != nil {
 		return errors.WithCode(code.ErrBusinessCode, "查询节点间topo关系失败: %v", err)
 	}
 	// 获取故障开关信息
 	yfkHttpClient := yfkclient.NewYfkHttpClient()
 
-	faultEquipmentInfo, err := yfkHttpClient.EquipmentService().ListVo(tripEquipId)
+	faultEquipmentInfo, err := yfkHttpClient.EquipmentService().ListVo(ctx, tripEquipId)
 	if err != nil {
 		log.Error("通过配置服务-获取故障开关信息失败", zap.Error(err))
 	}
 	if faultEquipmentInfo == nil {
-		node, err := dasGraphHttpClient.TopoAnalysisService().QuerySingleNode(tripEquipId)
+		node, err := dasGraphHttpClient.TopoAnalysisService().QuerySingleNode(ctx, tripEquipId)
 		if err != nil {
 			return errors.WithCode(code.ErrBusinessCode, "查询节点信息失败: %v", err)
 		}

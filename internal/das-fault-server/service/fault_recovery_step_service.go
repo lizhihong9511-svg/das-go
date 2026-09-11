@@ -122,14 +122,14 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 
 	// 4. 获取馈线信息
-	feeder, err := s.baseFeederService.GetFeeder(feederId)
+	feeder, err := s.baseFeederService.GetFeeder(ctx, feederId)
 	if err != nil {
 		log.Error("获取馈线信息失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "获取馈线信息失败: %v", err)
 	}
 
 	// 5. 获取故障前合分状态，构建邻接表和父节点映射
-	allDevOnOffListBefore, err := s.topoService.QueryRelatedOpenSwitchBySwitchId(feeder.MonitorGraph, tripEquipId)
+	allDevOnOffListBefore, err := s.topoService.QueryRelatedOpenSwitchBySwitchId(ctx, feeder.MonitorGraph, tripEquipId)
 	if err != nil {
 		log.Error("获取故障前开关状态失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "获取故障前开关状态失败: %v", err)
@@ -153,7 +153,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	fstDevSet := areaInfo["FstDev"]
 
 	// 6. 查找实时电源点
-	powerSet, err := s.topoService.QueryBusbarSectionPathBySwitchId(faultRecordTable.GraphID, tripEquipId)
+	powerSet, err := s.topoService.QueryBusbarSectionPathBySwitchId(ctx, faultRecordTable.GraphID, tripEquipId)
 	if err != nil {
 		log.Error("查询电源点失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "查询电源点失败: %v", err)
@@ -324,7 +324,7 @@ func (s *faultRecoveryStepService) conBeforeBranchFaultSingle(ctx context.Contex
 	}
 
 	// 1. 获取设备信息，校验是否自动化
-	device, err := s.equipmentService.ListVo(strEndDevId)
+	device, err := s.equipmentService.ListVo(ctx, strEndDevId)
 	if err != nil {
 		log.Warn("获取设备信息失败", zap.String("deviceId", strEndDevId), zap.Error(err))
 		return false
@@ -421,7 +421,7 @@ func (s *faultRecoveryStepService) upStreamSwitchHandle(ctx context.Context, gra
 	faultStartSwitch := faultAreaSwitchSet[0]
 	log.Info("start 开关的PointId", zap.String("pointId", faultStartSwitch.PointID))
 
-	upstreamOpenSwitches, err := s.topoService.SearchFaultUpstreamOpenSwitchById(graphId, faultStartSwitch.ID)
+	upstreamOpenSwitches, err := s.topoService.SearchFaultUpstreamOpenSwitchById(ctx, graphId, faultStartSwitch.ID)
 	if err != nil {
 		log.Warn("查询上游打开开关失败",
 			zap.String("deviceId", faultStartSwitch.ID),
@@ -596,7 +596,7 @@ func (s *faultRecoveryStepService) downStreamSwitchCheck(ctx context.Context, gr
 	downLinkSwitches := make([][]*graphapi.SwitchDTO, 0, len(leftEndSwitchSet))
 	for _, switchDTO := range leftEndSwitchSet {
 		// 查询当前开关的下游联络开关集合
-		downLinkSwitch, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, switchDTO.ID)
+		downLinkSwitch, err := s.topoService.SearchFaultDownstreamLinkSwitchById(ctx, graphId, switchDTO.ID)
 		if err != nil {
 			log.Warn("查询下游联络开关失败",
 				zap.String("deviceId", switchDTO.ID),

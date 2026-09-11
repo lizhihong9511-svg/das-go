@@ -1,6 +1,7 @@
 package yfkclient
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -20,7 +21,7 @@ func newSettingClient(c *baseClient) httpclient.SettingService {
 		baseClient: c,
 	}
 }
-func (c *settingClient) Page(page, rows int, code, name, value, groups string) ([]*api.Setting, error) {
+func (c *settingClient) Page(ctx context.Context, page, rows int, code, name, value, groups string) ([]*api.Setting, error) {
 	// 构建 query 参数
 	params := url.Values{}
 	params.Set("page", strconv.Itoa(page))
@@ -34,7 +35,7 @@ func (c *settingClient) Page(page, rows int, code, name, value, groups string) (
 		c.addr,
 		params.Encode())
 
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}

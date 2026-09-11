@@ -56,7 +56,7 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 		return []*equipment.SwitchEquipmentVO{}, nil
 	}
 	// 查询馈线下的出线开关
-	switchDTO, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(feederMrid)
+	switchDTO, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(c, feederMrid)
 	if err != nil || switchDTO == nil {
 		log.Info("查询馈线下的出线开关失败")
 		return []*equipment.SwitchEquipmentVO{}, err

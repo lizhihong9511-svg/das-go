@@ -34,7 +34,7 @@ func NewFeederLoadTask(srv srv_interface.Service) *FeederLoadTask {
 // 每十分钟执行一次
 func (s *FeederLoadTask) SyncCXFTULoad() {
 	// 调用topo接口查询所有馈线出线开关
-	switchList, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchList()
+	switchList, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchList(context.TODO())
 	if err != nil || len(switchList) == 0 {
 		log.Debug("未查询到出线开关设备")
 		return
@@ -173,7 +173,7 @@ func (s *FeederLoadTask) SyncFeederQualified() {
 	tempTime := time.Now().UnixNano() / 1e6 // 毫秒时间戳
 
 	// 调用topo接口查询所有出线开关以及对应的母线键值对
-	switchMap, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap()
+	switchMap, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap(context.TODO())
 	if err != nil || len(switchMap.Relationship) == 0 {
 		return
 	}

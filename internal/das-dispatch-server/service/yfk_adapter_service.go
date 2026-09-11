@@ -77,7 +77,7 @@ func NewYfkAdapterService() IYfkAdapterService {
 
 // GetTransformerById 根据ID获取配变信息（从 device_repository.go 合并）
 func (s *yfkAdapterService) GetTransformerById(ctx context.Context, tokenId, areaId string) (*api.DeviceInfo, error) {
-	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(ctx, &httpclientApi.GetListByTypesDTO{
 		RadioAreaMrid: areaId,
 		Types:         []string{"10001"},
 	})
@@ -94,7 +94,7 @@ func (s *yfkAdapterService) GetTransformerById(ctx context.Context, tokenId, are
 
 // GetRangeById 获取调节范围信息（从 power_repository.go 合并）
 func (s *yfkAdapterService) GetRangeById(ctx context.Context, tokenId, areaId string) (*api.RangeInfo, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetRangeData("", "", areaId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetRangeData(ctx, "", "", areaId)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func (s *yfkAdapterService) GetRangeById(ctx context.Context, tokenId, areaId st
 
 // GetAdjustRange 获取微电网可调能力范围（HTTP调用）
 func (s *yfkAdapterService) GetAdjustRange(ctx context.Context, tokenId, areaId string) (*api.RangeInfo, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetAdjustRange(areaId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetAdjustRange(ctx, areaId)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (s *yfkAdapterService) GetAdjustRange(ctx context.Context, tokenId, areaId 
 // 作用：从 yfk-dataquery-service 获取设备的电压合格率
 // 必要性：用于线路平衡计算中的电压合格率分析
 func (s *yfkAdapterService) GetVoltageOverTime(ctx context.Context, tokenId, deviceId string) (*float32, error) {
-	data, err := yfkclient.NewYfkHttpClient().RealtimeDataQueryService().GetRealtimeData("data_yc", deviceId+":PhVPassDay_phsA")
+	data, err := yfkclient.NewYfkHttpClient().RealtimeDataQueryService().GetRealtimeData(ctx, "data_yc", deviceId+":PhVPassDay_phsA")
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +160,7 @@ func (s *yfkAdapterService) GetVoltageOverTime(ctx context.Context, tokenId, dev
 
 // GetOverLoadValue 获取过载值
 func (s *yfkAdapterService) GetOverLoadValue(ctx context.Context, tokenId, deviceId string) (*float32, error) {
-	data, err := yfkclient.NewYfkHttpClient().RealtimeDataQueryService().GetRealtimeData("data_yc", deviceId+":LoadRate")
+	data, err := yfkclient.NewYfkHttpClient().RealtimeDataQueryService().GetRealtimeData(ctx, "data_yc", deviceId+":LoadRate")
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +185,7 @@ func (s *yfkAdapterService) GetOverLoadValue(ctx context.Context, tokenId, devic
 // GetDeviceById 根据ID获取设备信息
 // 作用：从 yfk-config-service 获取设备详细信息
 func (s *yfkAdapterService) GetDeviceById(ctx context.Context, tokenId, deviceId string) (*api.DeviceDTO, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().ListPointInfoByDevices(&httpclientApi.ObjectDataDTO{
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().ListPointInfoByDevices(ctx, &httpclientApi.ObjectDataDTO{
 		Type: "data_device",
 		Data: []*httpclientApi.DevicesObjectDTO{
 			{
@@ -249,7 +249,7 @@ func (s *yfkAdapterService) GetDeviceById(ctx context.Context, tokenId, deviceId
 
 // ListSwitch 查询线路下的开关设备
 func (s *yfkAdapterService) ListSwitch(ctx context.Context, lineId string) ([]*api.SwitchEquipmentVO, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().ListSwitch(&httpclientApi.SwitchQueryVO{
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().ListSwitch(ctx, &httpclientApi.SwitchQueryVO{
 		FeederMrid:        lineId,
 		FilterSecondEmpty: true,
 	})
@@ -290,7 +290,7 @@ func (s *yfkAdapterService) ListHistoryYc(ctx context.Context, terminalIds []str
 		mridList = append(mridList, terminalId+":"+propertyName)
 	}
 
-	records, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetHistoryRecordVoList(mridList, startTime, endTime)
+	records, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetHistoryRecordVoList(ctx, mridList, startTime, endTime)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +319,7 @@ func (s *yfkAdapterService) ListHistoryYc(ctx context.Context, terminalIds []str
 
 // TransformerPowerLine 查询馈线下配变功率曲线
 func (s *yfkAdapterService) TransformerPowerLine(ctx context.Context, lineId string, startTime, endTime string) ([]*api.HistoryRecordData, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().TransformerPowerLine(startTime, endTime, lineId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().TransformerPowerLine(ctx, startTime, endTime, lineId)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +339,7 @@ func (s *yfkAdapterService) TransformerPowerLine(ctx context.Context, lineId str
 
 // GetStatisticData 查询统计数据
 func (s *yfkAdapterService) GetStatisticData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.StatisticsDataVO, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetStatisticData(stationMrid, feederMrid, radioAreaMrid)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetStatisticData(ctx, stationMrid, feederMrid, radioAreaMrid)
 	if err != nil {
 		return nil, err
 	}
@@ -388,7 +388,7 @@ func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, oper
 	}
 
 	// 调用HTTP接口发送参数设置命令
-	_, err := yfkclient.NewYfkHttpClient().RemoteControlService().SendPwParamCmd(paramReq)
+	_, err := yfkclient.NewYfkHttpClient().RemoteControlService().SendPwParamCmd(ctx, paramReq)
 	if err != nil {
 		log.Printf("发送参数设置命令失败: %v, controlId=%s, propertyName=%s, value=%s", err, controlId, propertyName, value)
 		return fmt.Errorf("发送参数设置命令失败: %w", err)
@@ -400,7 +400,7 @@ func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, oper
 
 // GetControlZoneByLine 查询线路下的可控台区
 func (s *yfkAdapterService) GetControlZoneByLine(ctx context.Context, tokenId, lineId string) ([]api.ZoneInfo, error) {
-	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(ctx, &httpclientApi.GetListByTypesDTO{
 		FeederMrid: lineId,
 		Types:      []string{"10012", "10014"},
 	})
@@ -414,7 +414,7 @@ func (s *yfkAdapterService) GetControlZoneByLine(ctx context.Context, tokenId, l
 			radioAreaIds[eq.RadioAreaMrid] = true
 		}
 	}
-	radioAreas, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().List(&radio_area.RadioAreaQueryDTO{
+	radioAreas, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().List(ctx, &radio_area.RadioAreaQueryDTO{
 		FeederMrid: lineId,
 	})
 	if err != nil {
@@ -439,7 +439,7 @@ func (s *yfkAdapterService) GetControlZoneByLine(ctx context.Context, tokenId, l
 // GetZoneByLine 查询线路下的台区
 func (s *yfkAdapterService) GetZoneByLine(ctx context.Context, lineId, subregionMrid string) ([]api.ZoneInfo, error) {
 
-	radioAreas, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().List(&radio_area.RadioAreaQueryDTO{
+	radioAreas, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().List(ctx, &radio_area.RadioAreaQueryDTO{
 		SubregionMrid: subregionMrid,
 		FeederMrid:    lineId,
 	})
@@ -462,7 +462,7 @@ func (s *yfkAdapterService) GetZoneByLine(ctx context.Context, lineId, subregion
 
 // GetRangeData 获取调节范围数据（从Redis或实时数据服务）
 func (s *yfkAdapterService) GetRangeData(ctx context.Context, tenantId, lineId, courtsId string) (*api.RangeDataVO, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetRangeData("", lineId, courtsId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetRangeData(ctx, "", lineId, courtsId)
 	if err != nil {
 		return nil, err
 	}
@@ -488,7 +488,7 @@ func (s *yfkAdapterService) GetRadioAreaByType(ctx context.Context, dto *api.Rad
 			types = append(types, t.JavaName)
 		}
 	}
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetRadioAreaByType(&httpclientApi.RadioAreaDTO{
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetRadioAreaByType(ctx, &httpclientApi.RadioAreaDTO{
 		FeederMrid: dto.FeederMrid,
 		Types:      types,
 	})
@@ -509,7 +509,7 @@ func (s *yfkAdapterService) GetRadioAreaByType(ctx context.Context, dto *api.Rad
 
 // GetListByTypes 按类型查询设备列表
 func (s *yfkAdapterService) GetListByTypes(ctx context.Context, tokenId, lineId string, areaId string, types []string) ([]*api.Equipment, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(ctx, &httpclientApi.GetListByTypesDTO{
 		FeederMrid:    lineId,
 		RadioAreaMrid: areaId,
 		Types:         types,
@@ -519,7 +519,7 @@ func (s *yfkAdapterService) GetListByTypes(ctx context.Context, tokenId, lineId 
 	}
 	// 如果按FeederMrid查不到，尝试按RadioAreaMrid查询（兼容台区ID传入）
 	if len(data) == 0 && lineId != "" {
-		data, err = yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+		data, err = yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(ctx, &httpclientApi.GetListByTypesDTO{
 			RadioAreaMrid: lineId,
 			Types:         types,
 		})
@@ -543,7 +543,7 @@ func (s *yfkAdapterService) GetListByTypes(ctx context.Context, tokenId, lineId 
 
 // QueryEquipmentRatedCurrent 查询设备额定电流
 func (s *yfkAdapterService) QueryEquipmentRatedCurrent(ctx context.Context, tokenId string, ids []string) ([]*api.EquipmentRatedCurrent, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().QueryEquipmentRatedCurrent(ids)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().QueryEquipmentRatedCurrent(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -568,7 +568,7 @@ func (s *yfkAdapterService) QueryEquipmentRatedCurrent(ctx context.Context, toke
 // GetPowerByNetId 获取微电网功率数据
 // 作用：从 yfk-dataquery-service 获取微电网的负荷、光伏等功率数据
 func (s *yfkAdapterService) GetPowerByNetId(ctx context.Context, tokenId, netId string) (*api.StatisticsDataVO, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetStatisticData("", "", netId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetStatisticData(ctx, "", "", netId)
 	if err != nil {
 		return nil, err
 	}
@@ -592,7 +592,7 @@ func (s *yfkAdapterService) GetPowerByNetId(ctx context.Context, tokenId, netId 
 // GetTransformerByNetId 获取微电网下配变信息
 // 作用：查询微电网下的配变设备
 func (s *yfkAdapterService) GetTransformerByNetId(ctx context.Context, tokenId, netId string) (*api.DeviceInfo, error) {
-	equipments, err := yfkclient.NewYfkHttpClient().EquipmentService().List(&equipmentapi.EquipmentQueryOneDTO{
+	equipments, err := yfkclient.NewYfkHttpClient().EquipmentService().List(ctx, &equipmentapi.EquipmentQueryOneDTO{
 		AreaMrid:      netId,
 		EquipmentType: 10001,
 	})
@@ -613,7 +613,7 @@ func (s *yfkAdapterService) GetTransformerByNetId(ctx context.Context, tokenId, 
 // GetNetworkDataVo 获取微电网实时数据
 // 作用：查询微电网的储能功率、交换功率等实时数据
 func (s *yfkAdapterService) GetNetworkDataVo(ctx context.Context, areaId string) (*api.NetworkDataVO, error) {
-	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetNetworkDataVo(areaId)
+	data, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetNetworkDataVo(ctx, areaId)
 	if err != nil {
 		return nil, err
 	}
@@ -638,7 +638,7 @@ func (s *yfkAdapterService) GetNetworkDataVo(ctx context.Context, areaId string)
 // GetEconomicStrategies 获取经济策略列表
 // 作用：查询微电网的经济策略配置
 func (s *yfkAdapterService) GetEconomicStrategies(ctx context.Context, areaId string) ([]*api.EconomicStrategyVo, error) {
-	list, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().StrategyList(areaId)
+	list, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().StrategyList(ctx, areaId)
 	if err != nil {
 		return nil, err
 	}
@@ -676,7 +676,7 @@ func (s *yfkAdapterService) GetEconomicStrategies(ctx context.Context, areaId st
 // 必要性：用于下发控制指令时确定目标设备
 func (s *yfkAdapterService) QueryCourtsScuId(ctx context.Context, courtsId string) (string, error) {
 	// 查询台区下的SCU设备（类型20002为SCU设备）
-	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(ctx, &httpclientApi.GetListByTypesDTO{
 		RadioAreaMrid: courtsId,
 		Types:         []string{"20002"},
 	})

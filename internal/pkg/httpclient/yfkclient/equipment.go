@@ -2,6 +2,7 @@ package yfkclient
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -26,7 +27,7 @@ func newEquipment(c *baseClient) httpclient.EquipmentService {
 	}
 }
 
-func (c *equipment) QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformerDTO, error) {
+func (c *equipment) QueryRadioAreaPTFList(ctx context.Context, ids []string) ([]*api.PowerTransformerDTO, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(ids)
 	if err != nil {
@@ -34,7 +35,7 @@ func (c *equipment) QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformer
 	}
 
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/queryRadioAreaPTFList", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/queryRadioAreaPTFList", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -60,7 +61,7 @@ func (c *equipment) QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformer
 	return powerTransformerDTOS, nil
 }
 
-func (c *equipment) ImportEquipment(data *api.ImportEquipmentDto) error {
+func (c *equipment) ImportEquipment(ctx context.Context, data *api.ImportEquipmentDto) error {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(data)
 	if err != nil {
@@ -68,7 +69,7 @@ func (c *equipment) ImportEquipment(data *api.ImportEquipmentDto) error {
 	}
 
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/importEquipment", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/importEquipment", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return errors.WithStack(err)
 	}
@@ -85,9 +86,9 @@ func (c *equipment) ImportEquipment(data *api.ImportEquipmentDto) error {
 	return nil
 }
 
-func (c *equipment) ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType *string) (*api.BaseEquipmentSmalltypeDto, error) {
+func (c *equipment) ListLedgerCaseByEquipmentMrid(ctx context.Context, equipmentMrid string, psrType *string) (*api.BaseEquipmentSmalltypeDto, error) {
 	url := c.addr + "/listLedgerCaseByEquipmentMrid?mrid=" + equipmentMrid
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -104,12 +105,12 @@ func (c *equipment) ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType 
 	return resp, nil
 }
 
-func (c *equipment) ListVo(mrid string) (*equipmentapi.EquipmentPageVO, error) {
+func (c *equipment) ListVo(ctx context.Context, mrid string) (*equipmentapi.EquipmentPageVO, error) {
 	// 1. 拼接GET请求地址（把mrid作为URL参数传递）
 	url := c.addr + "/listVo?mrid=" + mrid
 
 	// 2. 创建GET请求
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -128,7 +129,7 @@ func (c *equipment) ListVo(mrid string) (*equipmentapi.EquipmentPageVO, error) {
 	return resp, nil
 }
 
-func (c *equipment) QueryEquipmentRatedCurrent(equipmentIdList []string) ([]*equipmentapi.EquipmentRatedCurrent, error) {
+func (c *equipment) QueryEquipmentRatedCurrent(ctx context.Context, equipmentIdList []string) ([]*equipmentapi.EquipmentRatedCurrent, error) {
 	fullURL := fmt.Sprintf("%s/queryEquipmentRatedCurrent", c.addr)
 	// 将 userIds 直接序列化为 JSON 数组作为请求体
 	jsonBody, err := json.Marshal(equipmentIdList)
@@ -136,7 +137,7 @@ func (c *equipment) QueryEquipmentRatedCurrent(equipmentIdList []string) ([]*equ
 		return nil, errors.WithStack(err)
 	}
 
-	req, err := http.NewRequest("POST", fullURL, bytes.NewBuffer(jsonBody))
+	req, err := http.NewRequestWithContext(ctx, "POST", fullURL, bytes.NewBuffer(jsonBody))
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +150,7 @@ func (c *equipment) QueryEquipmentRatedCurrent(equipmentIdList []string) ([]*equ
 	return data, nil
 }
 
-func (c *equipment) List(dto *equipmentapi.EquipmentQueryOneDTO) ([]*equipmentapi.EquipmentVO, error) {
+func (c *equipment) List(ctx context.Context, dto *equipmentapi.EquipmentQueryOneDTO) ([]*equipmentapi.EquipmentVO, error) {
 	u := c.addr + "/list"
 	queryParams := url.Values{}
 	if dto.StationMrid != "" {
@@ -213,7 +214,7 @@ func (c *equipment) List(dto *equipmentapi.EquipmentQueryOneDTO) ([]*equipmentap
 		u = u + "?" + queryParams.Encode()
 	}
 
-	req, err := http.NewRequest(http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

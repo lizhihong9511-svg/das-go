@@ -2,6 +2,7 @@ package dasclient
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -41,11 +42,11 @@ func (c *dasGraphClient) TopoAnalysisService() httpclient.TopoAnalysisService {
 	return c
 }
 
-func (c *dasGraphClient) GetRunMode(graphId string) (*api.RunModeDTO, error) {
+func (c *dasGraphClient) GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	fullURL := fmt.Sprintf("%s/gda/getRunMode?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -57,11 +58,11 @@ func (c *dasGraphClient) GetRunMode(graphId string) (*api.RunModeDTO, error) {
 	}
 	return data, nil
 }
-func (c *dasGraphClient) QueryOutputSwitchByFeederId(feederId string) (*api.NodeDTO, error) {
+func (c *dasGraphClient) QueryOutputSwitchByFeederId(ctx context.Context, feederId string) (*api.NodeDTO, error) {
 	params := url.Values{}
 	params.Set("feederId", feederId)
 	fullURL := fmt.Sprintf("%s/fault/queryOutputSwitchByFeederId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -74,9 +75,9 @@ func (c *dasGraphClient) QueryOutputSwitchByFeederId(feederId string) (*api.Node
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryAllOutputSwitchBusbarSectionPairMap() (*api.OutputSwitchBusbarSectionPair, error) {
+func (c *dasGraphClient) QueryAllOutputSwitchBusbarSectionPairMap(ctx context.Context) (*api.OutputSwitchBusbarSectionPair, error) {
 	fullURL := fmt.Sprintf("%s/fault/queryAllOutputSwitchBusbarSectionPairMap", c.addr)
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -88,9 +89,9 @@ func (c *dasGraphClient) QueryAllOutputSwitchBusbarSectionPairMap() (*api.Output
 	}
 	return data, nil
 }
-func (c *dasGraphClient) QueryAllOutputSwitchList() ([]*api.SwitchDTO, error) {
+func (c *dasGraphClient) QueryAllOutputSwitchList(ctx context.Context) ([]*api.SwitchDTO, error) {
 	fullURL := fmt.Sprintf("%s/fault/queryAllOutputSwitchList", c.addr)
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -103,14 +104,14 @@ func (c *dasGraphClient) QueryAllOutputSwitchList() ([]*api.SwitchDTO, error) {
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryRelationShipByGraphId(graphId, outputBreakerId string) (*api.TreeNodeDTO, error) {
+func (c *dasGraphClient) QueryRelationShipByGraphId(ctx context.Context, graphId, outputBreakerId string) (*api.TreeNodeDTO, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	if outputBreakerId != "" {
 		params.Set("outputBreakerId", outputBreakerId)
 	}
 	fullURL := fmt.Sprintf("%s/balance/queryRelationShipByGraphId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -123,11 +124,11 @@ func (c *dasGraphClient) QueryRelationShipByGraphId(graphId, outputBreakerId str
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryAssetKindMapByGraphId(graphId string) (map[string]string, error) {
+func (c *dasGraphClient) QueryAssetKindMapByGraphId(ctx context.Context, graphId string) (map[string]string, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	fullURL := fmt.Sprintf("%s/balance/queryAssetKindMapByGraphId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -140,11 +141,11 @@ func (c *dasGraphClient) QueryAssetKindMapByGraphId(graphId string) (map[string]
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryRelationShipMapByGraphId(graphId string) (map[string][]map[string]string, error) {
+func (c *dasGraphClient) QueryRelationShipMapByGraphId(ctx context.Context, graphId string) (map[string][]map[string]string, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	fullURL := fmt.Sprintf("%s/balance/queryRelationShipMapByGraphId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -157,11 +158,11 @@ func (c *dasGraphClient) QueryRelationShipMapByGraphId(graphId string) (map[stri
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryBreakerByGraphId(graphId string) (map[string]map[string]string, error) {
+func (c *dasGraphClient) QueryBreakerByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/queryBreakerByGraphId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -174,11 +175,11 @@ func (c *dasGraphClient) QueryBreakerByGraphId(graphId string) (map[string]map[s
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryRelationshipOfSwitchByGraphId(graphId string) ([]*api.SwitchRelationship, error) {
+func (c *dasGraphClient) QueryRelationshipOfSwitchByGraphId(ctx context.Context, graphId string) ([]*api.SwitchRelationship, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/queryRelationshipOfSwitchByGraphId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -211,11 +212,11 @@ func (c *dasGraphClient) QueryRelationshipOfSwitchByGraphId(graphId string) ([]*
 	return result, nil
 }
 
-func (c *dasGraphClient) SearchFaultUpstreamBreakerById(graphId, switchId string) ([]*api.SwitchDTO, error) {
+func (c *dasGraphClient) SearchFaultUpstreamBreakerById(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error) {
 	params := url.Values{}
 	params.Set("id", switchId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/searchFaultUpstreamBreakerById?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -231,12 +232,12 @@ func (c *dasGraphClient) SearchFaultUpstreamBreakerById(graphId, switchId string
 	return []*api.SwitchDTO{data}, nil
 }
 
-func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, graphId string) ([]*api.SwitchDTO, error) {
+func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, switchId, graphId string) ([]*api.SwitchDTO, error) {
 	params := url.Values{}
 	params.Set("switchId", switchId)
 	params.Set("graphId", graphId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/queryLowVoltageSwitchByFaultAreaSwitchId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -249,11 +250,11 @@ func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(switchId, grap
 	return data, nil
 }
 
-func (c *dasGraphClient) QuerySingleNode(id string) (*api.NodeDTO, error) {
+func (c *dasGraphClient) QuerySingleNode(ctx context.Context, id string) (*api.NodeDTO, error) {
 	params := url.Values{}
 	params.Set("id", id)
 	fullURL := fmt.Sprintf("%s/faultRecovery/querySingleNode?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -266,12 +267,12 @@ func (c *dasGraphClient) QuerySingleNode(id string) (*api.NodeDTO, error) {
 	return data, nil
 }
 
-func (c *dasGraphClient) SearchFaultAreaSwitchBySwitchId(graphId, switchId string) ([]*api.SwitchDTO, error) {
+func (c *dasGraphClient) SearchFaultAreaSwitchBySwitchId(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	params.Set("switchId", switchId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/searchFaultAreaSwitchBySwitchId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -284,12 +285,12 @@ func (c *dasGraphClient) SearchFaultAreaSwitchBySwitchId(graphId, switchId strin
 	return data, nil
 }
 
-func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error) {
+func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchById(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	params.Set("id", switchId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/searchFaultDownstreamLinkSwitchById?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +303,7 @@ func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchById(graphId, switchId s
 	return data, nil
 }
 
-func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId string, switchDTOList []api.SwitchDTO) (map[*api.SwitchDTO][]*api.SwitchDTO, error) {
+func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx context.Context, graphId string, switchDTOList []api.SwitchDTO) (map[*api.SwitchDTO][]*api.SwitchDTO, error) {
 	ids := make([]string, len(switchDTOList))
 	for i, s := range switchDTOList {
 		ids[i] = s.ID
@@ -316,7 +317,7 @@ func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graph
 		return nil, err
 	}
 	fullURL := fmt.Sprintf("%s/faultRecovery/searchFaultDownstreamLinkSwitchMapBySwitchDTOList", c.addr)
-	req, err := http.NewRequest("POST", fullURL, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, "POST", fullURL, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}
@@ -359,12 +360,12 @@ func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graph
 	return result, nil
 }
 
-func (c *dasGraphClient) SearchFaultUpstreamOpenSwitchById(graphId, switchId string) ([]*api.SwitchDTO, error) {
+func (c *dasGraphClient) SearchFaultUpstreamOpenSwitchById(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error) {
 	_ = graphId
 	params := url.Values{}
 	params.Set("id", switchId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/searchFaultUpstreamOpenSwitchById?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -377,11 +378,11 @@ func (c *dasGraphClient) SearchFaultUpstreamOpenSwitchById(graphId, switchId str
 	return data, nil
 }
 
-func (c *dasGraphClient) QuerySwitchByGraphId(graphId string) (map[string]map[string]string, error) {
+func (c *dasGraphClient) QuerySwitchByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/querySwitchByGraphId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -394,12 +395,12 @@ func (c *dasGraphClient) QuerySwitchByGraphId(graphId string) (map[string]map[st
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryRelatedOpenSwitchBySwitchId(graphId, switchId string) ([][]*api.SwitchDTO, error) {
+func (c *dasGraphClient) QueryRelatedOpenSwitchBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.SwitchDTO, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	params.Set("switchId", switchId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/queryRelatedOpenSwitchBySwitchId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -412,13 +413,13 @@ func (c *dasGraphClient) QueryRelatedOpenSwitchBySwitchId(graphId, switchId stri
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryBusbarSectionPathBySwitchId(graphId, switchId string) ([][]*api.NodeDTO, error) {
+func (c *dasGraphClient) QueryBusbarSectionPathBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.NodeDTO, error) {
 
 	params := url.Values{}
 	params.Set("switchId", switchId)
 	params.Set("graphId", graphId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/queryBusbarSectionPathBySwitchId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -431,12 +432,12 @@ func (c *dasGraphClient) QueryBusbarSectionPathBySwitchId(graphId, switchId stri
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryOneFeedRelatedBySwitchId(feederId, switchId string) (*api.GraphFaData, error) {
+func (c *dasGraphClient) QueryOneFeedRelatedBySwitchId(ctx context.Context, feederId, switchId string) (*api.GraphFaData, error) {
 	params := url.Values{}
 	params.Set("feederId", feederId)
 	params.Set("switchId", switchId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/queryOneFeedRelatedBySwitchId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -449,12 +450,12 @@ func (c *dasGraphClient) QueryOneFeedRelatedBySwitchId(feederId, switchId string
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryAllFeedRelatedBySwitchId(feederId, switchId string) (*api.GraphFaData, error) {
+func (c *dasGraphClient) QueryAllFeedRelatedBySwitchId(ctx context.Context, feederId, switchId string) (*api.GraphFaData, error) {
 	params := url.Values{}
 	params.Set("feederId", feederId)
 	params.Set("switchId", switchId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/queryAllFeedRelatedBySwitchId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -467,11 +468,11 @@ func (c *dasGraphClient) QueryAllFeedRelatedBySwitchId(feederId, switchId string
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryFeederByOutputSwitchId(outputSwitchId string) (*api.FeederDTO, error) {
+func (c *dasGraphClient) QueryFeederByOutputSwitchId(ctx context.Context, outputSwitchId string) (*api.FeederDTO, error) {
 	params := url.Values{}
 	params.Set("outputSwitchId", outputSwitchId)
 	fullURL := fmt.Sprintf("%s/fault/queryFeederByOutputSwitchId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -484,11 +485,11 @@ func (c *dasGraphClient) QueryFeederByOutputSwitchId(outputSwitchId string) (*ap
 	return data, nil
 
 }
-func (c *dasGraphClient) QueryAdjacentFaGraphAndFeederTopology(feederId string) (map[string]string, error) {
+func (c *dasGraphClient) QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error) {
 	params := url.Values{}
 	params.Set("feederId", feederId)
 	fullURL := fmt.Sprintf("%s/fault/queryAdjacentFaGraphAndFeederTopology?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -501,7 +502,7 @@ func (c *dasGraphClient) QueryAdjacentFaGraphAndFeederTopology(feederId string) 
 	return data, nil
 }
 
-func (c *dasGraphClient) QueryNodeMapByIds(ids []string) (map[string]*api.NodeDTO, error) {
+func (c *dasGraphClient) QueryNodeMapByIds(ctx context.Context, ids []string) (map[string]*api.NodeDTO, error) {
 	body := map[string]interface{}{
 		"ids": ids,
 	}
@@ -510,7 +511,7 @@ func (c *dasGraphClient) QueryNodeMapByIds(ids []string) (map[string]*api.NodeDT
 		return nil, err
 	}
 	fullURL := fmt.Sprintf("%s/faultRecovery/queryNodeByIds", c.addr)
-	req, err := http.NewRequest("POST", fullURL, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, "POST", fullURL, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}
@@ -529,12 +530,12 @@ func (c *dasGraphClient) QueryNodeMapByIds(ids []string) (map[string]*api.NodeDT
 	return result, nil
 }
 
-func (c *dasGraphClient) GetDeviceElectricSides(graphId, switchId string) ([]*api.DeviceElectricSide, error) {
+func (c *dasGraphClient) GetDeviceElectricSides(ctx context.Context, graphId, switchId string) ([]*api.DeviceElectricSide, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
 	params.Set("switchId", switchId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/getDeviceElectricSides?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -546,11 +547,11 @@ func (c *dasGraphClient) GetDeviceElectricSides(graphId, switchId string) ([]*ap
 	}
 	return data, nil
 }
-func (c *dasGraphClient) QueryRelatedSwitchByTransformerId(transformerId string) ([]*api.NodeDTO, error) {
+func (c *dasGraphClient) QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) ([]*api.NodeDTO, error) {
 	params := url.Values{}
 	params.Set("transformerId", transformerId)
 	fullURL := fmt.Sprintf("%s/balance/queryRelatedSwitchByTransformerId?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -563,7 +564,7 @@ func (c *dasGraphClient) QueryRelatedSwitchByTransformerId(transformerId string)
 	return data, nil
 }
 
-func (c *dasGraphClient) OrderNearestTransformerList(deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error) {
+func (c *dasGraphClient) OrderNearestTransformerList(ctx context.Context, deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error) {
 	body := map[string]interface{}{
 		"deviceId":       deviceId,
 		"transformerIds": transformerIds,
@@ -573,7 +574,7 @@ func (c *dasGraphClient) OrderNearestTransformerList(deviceId string, transforme
 		return nil, err
 	}
 	fullURL := fmt.Sprintf("%s/balance/orderNearestTransformerList", c.addr)
-	req, err := http.NewRequest("POST", fullURL, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, "POST", fullURL, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}

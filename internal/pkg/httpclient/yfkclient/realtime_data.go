@@ -2,6 +2,7 @@ package yfkclient
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -31,7 +32,7 @@ func newRealtimeDataQuery(c *baseClient) httpclient.RealtimeDataQueryService {
 	}
 }
 
-func (r realtimeDataQuery) GetRealtimeData(typeParam string, mridList string) (*dataquery_api.RealTimeData, error) {
+func (r realtimeDataQuery) GetRealtimeData(ctx context.Context, typeParam string, mridList string) (*dataquery_api.RealTimeData, error) {
 	reqBody := map[string]string{
 		"type":     typeParam,
 		"mridList": mridList,
@@ -40,7 +41,7 @@ func (r realtimeDataQuery) GetRealtimeData(typeParam string, mridList string) (*
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequest(http.MethodPost, r.addr+"/data", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.addr+"/data", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +52,7 @@ func (r realtimeDataQuery) GetRealtimeData(typeParam string, mridList string) (*
 	return respData, nil
 }
 
-func (r realtimeDataQuery) GetDtYxPage(yxPageQueryDTO dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error) {
+func (r realtimeDataQuery) GetDtYxPage(ctx context.Context, yxPageQueryDTO dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error) {
 	// 1. 拼接请求查询参数
 	params := url.Values{}
 	params.Set("page", strconv.Itoa(yxPageQueryDTO.Page))
@@ -80,7 +81,7 @@ func (r realtimeDataQuery) GetDtYxPage(yxPageQueryDTO dataquery_api.YxPageQueryD
 	fullURL := fmt.Sprintf("%s/getDtYxPage?%s", r.addr, params.Encode())
 
 	// 3. 构建GET请求
-	req, err := http.NewRequest(http.MethodGet, fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
 	if err != nil {
 		return nil, err
 	}

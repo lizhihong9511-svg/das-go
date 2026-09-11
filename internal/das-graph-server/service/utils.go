@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -138,7 +139,7 @@ func createMultipartFileByPath(filePath string) (*multipart.FileHeader, error) {
 	}
 	writer.Close() //切记关闭
 
-	req, _ := http.NewRequest("POST", "", body)
+	req, _ := http.NewRequestWithContext(context.Background(), "POST", "", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	_, fh, err := req.FormFile("file")
 	if err != nil {
@@ -157,7 +158,7 @@ func createMultipartFile(prefix, suffix, fileContent string) (*multipart.FileHea
 	part.Write([]byte(fileContent))
 	writer.Close() //切记关闭
 
-	req, _ := http.NewRequest("POST", "", body)
+	req, _ := http.NewRequestWithContext(context.Background(), "POST", "", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	_, fh, err := req.FormFile("file")
 	if err != nil {

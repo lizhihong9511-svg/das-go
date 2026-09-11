@@ -138,7 +138,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	startTime := time.Now()
 	log.Infof("start2: faultService.queryOneFeedRelatedBySwitchId：%s", startTime.Format("2006-01-02 15:04:05"))
 
-	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(faultRecordTable.FeederID, Tripeqpid)
+	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(ctx, faultRecordTable.FeederID, Tripeqpid)
 	if err != nil {
 		log.Errorf("调用拓扑服务查询queryOneFeedRelatedBySwitchId失败, err=%v", err)
 		return nil, errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询queryOneFeedRelatedBySwitchId失败:%v", err)
@@ -169,7 +169,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	_ = s.faBasicFunction.SetFaultRecordTable(faultRecordId, mapFaultRecord)
 
 	// 查找实时电源点
-	powerList, err := s.topoService.QueryBusbarSectionPathBySwitchId(faultRecordTable.GraphID, Tripeqpid)
+	powerList, err := s.topoService.QueryBusbarSectionPathBySwitchId(ctx, faultRecordTable.GraphID, Tripeqpid)
 	if err != nil {
 		log.Errorf("CurFaultSectionJudge: QueryBusbarSectionPathBySwitchId失败, graphId=%s, switchId=%s, err=%v",
 			faultRecordTable.GraphID, Tripeqpid, err)
@@ -186,8 +186,8 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	firstPath := powerList[0]
 	sectionCtx.strfcbid = firstPath[len(firstPath)-2].ID
 
-	tripEqpSingle, _ := s.faBasicFunction.DevYxMap(Tripeqpid, sectionCtx.strfcbid)
-	tripEqpProMrid, _ := s.faBasicFunction.GetFaPromrid(Tripeqpid, sectionCtx.strfcbid)
+	tripEqpSingle, _ := s.faBasicFunction.DevYxMap(context.TODO(), Tripeqpid, sectionCtx.strfcbid)
+	tripEqpProMrid, _ := s.faBasicFunction.GetFaPromrid(context.TODO(), Tripeqpid, sectionCtx.strfcbid)
 
 	if tripEqpSingle != nil {
 		sectionCtx.TripeqpFaSingle = tripEqpSingle[tripEqpProMrid]
@@ -199,8 +199,8 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 		if devDTO == nil {
 			continue
 		}
-		mapFaDevSingle, _ := s.faBasicFunction.DevYxMap(devId, sectionCtx.strfcbid)
-		proType, _ := s.faBasicFunction.GetFaPromrid(devId, sectionCtx.strfcbid)
+		mapFaDevSingle, _ := s.faBasicFunction.DevYxMap(context.TODO(), devId, sectionCtx.strfcbid)
+		proType, _ := s.faBasicFunction.GetFaPromrid(context.TODO(), devId, sectionCtx.strfcbid)
 
 		if mapFaDevSingle != nil && proType != "" {
 			if val, ok := mapFaDevSingle[proType]; ok && val != AccidentGeneral {
@@ -224,9 +224,9 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	isTrueProType := s.isTrueFaultSingle(strFcbIdDTO, sectionCtx)
 
 	if isTrueProType {
-		proMrid, _ := s.faBasicFunction.GetFaPromrid(sectionCtx.strfcbid, sectionCtx.strfcbid)
+		proMrid, _ := s.faBasicFunction.GetFaPromrid(context.TODO(), sectionCtx.strfcbid, sectionCtx.strfcbid)
 		sectionCtx.truedevid[sectionCtx.strfcbid] = proMrid
-		_ = s.faBasicFunction.SetFaultdevProRecord(sectionCtx.strfcbid, sectionCtx.strfcbid, faultRecordId)
+		_ = s.faBasicFunction.SetFaultdevProRecord(context.TODO(), sectionCtx.strfcbid, sectionCtx.strfcbid, faultRecordId)
 	}
 
 	if sectionCtx.strfcbid != Tripeqpid {
@@ -234,9 +234,9 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 		if tripDev != nil {
 			isTrueProTypeTrip := s.isTrueFaultSingle(tripDev, sectionCtx)
 			if isTrueProTypeTrip {
-				proMrid, _ := s.faBasicFunction.GetFaPromrid(Tripeqpid, sectionCtx.strfcbid)
+				proMrid, _ := s.faBasicFunction.GetFaPromrid(context.TODO(), Tripeqpid, sectionCtx.strfcbid)
 				sectionCtx.truedevid[Tripeqpid] = proMrid
-				_ = s.faBasicFunction.SetFaultdevProRecord(Tripeqpid, sectionCtx.strfcbid, faultRecordId)
+				_ = s.faBasicFunction.SetFaultdevProRecord(context.TODO(), Tripeqpid, sectionCtx.strfcbid, faultRecordId)
 			}
 		}
 	}
@@ -254,8 +254,8 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 
 			if strAfterDevId != "" {
 				if strAfterDevType == EQUIPMENT_BK || strAfterDevType == EQUIPMENT_SW {
-					_, _ = s.faBasicFunction.DevYxMap(strAfterDevId, sectionCtx.strfcbid)
-					_, _ = s.faBasicFunction.GetFaPromrid(strAfterDevId, sectionCtx.strfcbid)
+					_, _ = s.faBasicFunction.DevYxMap(context.TODO(), strAfterDevId, sectionCtx.strfcbid)
+					_, _ = s.faBasicFunction.GetFaPromrid(context.TODO(), strAfterDevId, sectionCtx.strfcbid)
 				}
 				boolResult := s.conAfterBrachFaultSingle(strAfterDevId, 0, sectionCtx.mapBef, sectionCtx)
 				log.Infof("getFaultEndEquipment bool = %v", boolResult)
@@ -503,7 +503,7 @@ func (s *faultSectionJudgeService) conAfterBrachFaultSingle(NowDevId string, Ini
 	strDevType := Nowdto.Type
 
 	if strDevType == EQUIPMENT_BK || strDevType == EQUIPMENT_SW {
-		promrid, _ := s.faBasicFunction.GetFaPromrid(NowDevId, sectionCtx.strfcbid)
+		promrid, _ := s.faBasicFunction.GetFaPromrid(context.TODO(), NowDevId, sectionCtx.strfcbid)
 		if promrid != "" {
 			istrueProType := s.isTrueFaultSingle(Nowdto, sectionCtx)
 			if istrueProType {
@@ -515,9 +515,9 @@ func (s *faultSectionJudgeService) conAfterBrachFaultSingle(NowDevId string, Ini
 					delete(sectionCtx.truedevid, strFaultDevId)
 				}
 				// 当前设备就是故障设备，则记录当前设备
-				newPromrid, _ := s.faBasicFunction.GetFaPromrid(NowDevId, sectionCtx.strfcbid)
+				newPromrid, _ := s.faBasicFunction.GetFaPromrid(context.TODO(), NowDevId, sectionCtx.strfcbid)
 				sectionCtx.truedevid[NowDevId] = newPromrid
-				_ = s.faBasicFunction.SetFaultdevProRecord(NowDevId, sectionCtx.strfcbid, sectionCtx.FaultRecordId)
+				_ = s.faBasicFunction.SetFaultdevProRecord(context.TODO(), NowDevId, sectionCtx.strfcbid, sectionCtx.FaultRecordId)
 			}
 		}
 	}
@@ -550,7 +550,7 @@ func (s *faultSectionJudgeService) judgeFaultEndEquipment(strAlldevjudge map[str
 	istrueProType := false
 
 	if strDevType == EQUIPMENT_BK || strDevType == EQUIPMENT_SW {
-		proType, _ := s.faBasicFunction.GetFaPromrid(strEndDevId, sectionCtx.strfcbid)
+		proType, _ := s.faBasicFunction.GetFaPromrid(context.TODO(), strEndDevId, sectionCtx.strfcbid)
 		log.Infof("judgeFaultEndEquipment strEndDevId = %s proType = %s", strEndDevId, proType)
 
 		if proType != "" {
@@ -624,8 +624,8 @@ func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string,
 		}
 	}
 	yfkHttpClient := s.yfkHttpClient
-	baseFaEquipment, _ := yfkHttpClient.EquipmentService().ListVo(strEndDevId)
-	baseFaEquipment2, _ := yfkHttpClient.EquipmentService().ListVo(ParentId)
+	baseFaEquipment, _ := yfkHttpClient.EquipmentService().ListVo(context.TODO(), strEndDevId)
+	baseFaEquipment2, _ := yfkHttpClient.EquipmentService().ListVo(context.TODO(), ParentId)
 
 	// 判断故障设备退投运状态
 	if baseFaEquipment == nil {
@@ -656,8 +656,8 @@ func (s *faultSectionJudgeService) isTrueFaultSingle(EndDevto *graphapi.SwitchDT
 	res := false
 	strDevType := EndDevto.Type
 
-	strEndDevFaSingle, _ := s.faBasicFunction.DevYxMap(strEndDevId, sectionCtx.strfcbid)
-	proType, _ := s.faBasicFunction.GetFaPromrid(strEndDevId, sectionCtx.strfcbid)
+	strEndDevFaSingle, _ := s.faBasicFunction.DevYxMap(context.TODO(), strEndDevId, sectionCtx.strfcbid)
+	proType, _ := s.faBasicFunction.GetFaPromrid(context.TODO(), strEndDevId, sectionCtx.strfcbid)
 	EndDevFaSingle := 0
 	if strEndDevFaSingle != nil && proType != "" {
 		EndDevFaSingle = strEndDevFaSingle[proType]
@@ -735,7 +735,7 @@ func (s *faultSectionJudgeService) istrueFaTermSingle(strEndDevId string, sectio
 	yxSTypeMap := make(map[string]int)
 
 	if strDevType == EQUIPMENT_BK || strDevType == EQUIPMENT_SW {
-		yxSTypeMap, _ = s.faBasicFunction.DevYxMap(strEndDevId, sectionCtx.strfcbid)
+		yxSTypeMap, _ = s.faBasicFunction.DevYxMap(context.TODO(), strEndDevId, sectionCtx.strfcbid)
 	}
 
 	for _, IntMeasTypeId := range yxSTypeMap {

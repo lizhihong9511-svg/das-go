@@ -158,7 +158,7 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 	if req.IsGetCim && req.DrawType == "FEEDER" {
 		// 检查usf文件
 		usfContent, _ := compressAndEncodeFile(req.File)
-		result, err := yuntuclient.NewYunTuHttpClient().UsfGraphCheck(usfContent)
+		result, err := yuntuclient.NewYunTuHttpClient().UsfGraphCheck(ctx, usfContent)
 		if err != nil {
 			return err
 		}
@@ -281,7 +281,7 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 			}
 		}
 		// 调用配置服务API将图形id绑定到台账信息上
-		_, err = yfkclient.NewYfkHttpClient().GraphConfigService().UpdateGraphId(&das_config_api.UpdateGraphIdDTO{
+		_, err = yfkclient.NewYfkHttpClient().GraphConfigService().UpdateGraphId(ctx, &das_config_api.UpdateGraphIdDTO{
 			GraphId: strconv.Itoa(int(graphId)),
 			Mrid:    req.Mrid,
 			Type:    req.Type,
@@ -983,7 +983,7 @@ func (s *topoGraphService) RebindAnalogsToUsf(ctx context.Context, graphId int64
 		return errors.Wrap(err, "读取 cim 文件异常")
 	}
 	encodeData, _ := encodeBase64AndZip(usfData)
-	resp, err := yuntuclient.NewYunTuHttpClient().RebindAnalogsToUsf(&api2.RebindAnalogsDTO{
+	resp, err := yuntuclient.NewYunTuHttpClient().RebindAnalogsToUsf(ctx, &api2.RebindAnalogsDTO{
 		Usf:                encodeData,
 		GetSvg:             true,
 		MeasurementConfigs: measurementConfigs,
@@ -1202,7 +1202,7 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 	if err != nil {
 		return err
 	}
-	responseList, err := yuntuclient.NewYunTuHttpClient().DrawBatch(args)
+	responseList, err := yuntuclient.NewYunTuHttpClient().DrawBatch(ctx, args)
 	if err != nil {
 		return err
 	}
@@ -1282,7 +1282,7 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 			if _, err := tx.TopoGraphRepository().UpdateById(ctx, graphRecord); err != nil {
 				return err
 			}
-			if _, err := yfkclient.NewYfkHttpClient().GraphConfigService().UpdateGraphId(&das_config_api.UpdateGraphIdDTO{
+			if _, err := yfkclient.NewYfkHttpClient().GraphConfigService().UpdateGraphId(ctx, &das_config_api.UpdateGraphIdDTO{
 				GraphId: strconv.Itoa(int(graphRecord.ID)),
 				Mrid:    graphData.PsrId,
 				Type:    nodeType,
@@ -1488,7 +1488,7 @@ func (s *topoGraphService) processUserGraphs(ctx context.Context, req *api.Batch
 
 			// 用户图形绑定：将用户（用电户）与图形ID进行关联
 			// 用于后续通过用户ID查询对应的用户图
-			if ok, _ := yfkclient.NewYfkHttpClient().BaseElectricityUserService().UserBindGraph(userGraphIDStr, userGraphIDStr); ok {
+			if ok, _ := yfkclient.NewYfkHttpClient().BaseElectricityUserService().UserBindGraph(ctx, userGraphIDStr, userGraphIDStr); ok {
 				log.Infof("用户图形绑定: psrId=%s, graphId=%d", psrId, userGraphID)
 
 			} else {
@@ -1760,13 +1760,13 @@ func (s *topoGraphService) suffixToEnum(suffix string) (enums.TopoFileTypeEnum, 
 // 根据台账记录获取绑定的图形记录Id
 func (s *topoGraphService) getBoundGraphRecordId(ctx context.Context, mrid string, t string) string {
 	if t == "radio" {
-		radio, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().GetRadioAreaById(mrid)
+		radio, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().GetRadioAreaById(ctx, mrid)
 		if err != nil {
 			log.Errorf("根据ID获取专变记录出错：%v", err)
 		}
 		return radio.GraphMain
 	} else if t == "electricityUser" {
-		users, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().ListBaseElectricityUser(&electricity_user.BaseElectricityUserQueryDTO{MridSet: &[]string{mrid}})
+		users, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().ListBaseElectricityUser(ctx, &electricity_user.BaseElectricityUserQueryDTO{MridSet: &[]string{mrid}})
 		if err != nil {
 			log.Errorf("根据ID获取用户记录出错：%v", err)
 		}
@@ -1786,17 +1786,17 @@ func (s *topoGraphService) GenerateFeederBalanceDiagram(ctx context.Context, req
 	if err != nil {
 		return errors.WithCode(code.ErrBusinessCode, "无功控制图目录ID格式错误")
 	}
-	balanceGraphId, err := s.autoDrawBalanceGraph(req.FeederMrid, req.FeederName, balanceDirectoryId, "KXZDPH", req.UpdateBy)
+	balanceGraphId, err := s.autoDrawBalanceGraph(ctx, req.FeederMrid, req.FeederName, balanceDirectoryId, "KXZDPH", req.UpdateBy)
 	if err != nil {
 		return err
 	}
 
-	reactCtrlGraphId, err := s.autoDrawBalanceGraph(req.FeederMrid, req.FeederName, reactCtrlDirectoryId, "WGKZ", req.UpdateBy)
+	reactCtrlGraphId, err := s.autoDrawBalanceGraph(ctx, req.FeederMrid, req.FeederName, reactCtrlDirectoryId, "WGKZ", req.UpdateBy)
 	if err != nil {
 		return err
 	}
 
-	_, err = yfkclient.NewYfkHttpClient().GraphConfigService().UpdateGraphId(&das_config_api.UpdateGraphIdDTO{
+	_, err = yfkclient.NewYfkHttpClient().GraphConfigService().UpdateGraphId(ctx, &das_config_api.UpdateGraphIdDTO{
 		Mrid:                      req.FeederMrid,
 		Type:                      "feeder",
 		ActiveBalanceGraph:        balanceGraphId,
@@ -1805,21 +1805,21 @@ func (s *topoGraphService) GenerateFeederBalanceDiagram(ctx context.Context, req
 	return err
 }
 
-func (s *topoGraphService) autoDrawBalanceGraph(feederMrid string, feederName string, directoryId int64, businessType string, updateBy string) (string, error) {
+func (s *topoGraphService) autoDrawBalanceGraph(ctx context.Context, feederMrid string, feederName string, directoryId int64, businessType string, updateBy string) (string, error) {
 	var suffixMap = map[string]string{
 		"WGKZ":   "无功控制图",
 		"KXZDPH": "平衡图",
 	}
 	graphName := feederName + "_" + suffixMap[businessType]
 
-	config, err := yfkclient.NewYfkHttpClient().GraphConfigService().GetBalanceConfig(&das_config_api.ActiveBalanceDTO{FeederMrid: feederMrid, BusinessType: businessType})
+	config, err := yfkclient.NewYfkHttpClient().GraphConfigService().GetBalanceConfig(ctx, &das_config_api.ActiveBalanceDTO{FeederMrid: feederMrid, BusinessType: businessType})
 	if err != nil {
 		return "", err
 	}
 	if len(config.Datas) == 0 || config.Datas[0].Datas == nil || len(config.Datas[0].Datas) == 0 {
 		return "", errors.WithCode(code.ErrBusinessCode, "馈线下没有台区数据")
 	}
-	graphDataBase64, err := yuntuclient.NewYunTuHttpClient().AutoDrawForActiveBalance(&pkg_api.AutoDrawForActiveBalanceReq{
+	graphDataBase64, err := yuntuclient.NewYunTuHttpClient().AutoDrawForActiveBalance(ctx, &pkg_api.AutoDrawForActiveBalanceReq{
 		BusinessType: businessType,
 		Json:         config,
 	})

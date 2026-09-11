@@ -1,6 +1,7 @@
 package yfkclient
 
 import (
+	"context"
 	"net/http"
 
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
@@ -18,9 +19,9 @@ func newBaseEquipmentType(c *baseClient) httpclient.BaseEquipmentTypeService {
 	}
 }
 
-func (c *baseEquipmentType) QueryModel() ([]*api.BaseEquipmentTypeDto, error) {
+func (c *baseEquipmentType) QueryModel(ctx context.Context) ([]*api.BaseEquipmentTypeDto, error) {
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("GET", c.addr+"/config/param/base/equipment/type/queryModel", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", c.addr+"/config/param/base/equipment/type/queryModel", nil)
 	if err != nil {
 		return nil, err
 	}

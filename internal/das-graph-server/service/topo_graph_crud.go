@@ -20,19 +20,19 @@ import (
 )
 
 func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId string, name string) (*api.TopoGraphVOTree, error) {
-	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(feederId)
+	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(ctx, feederId)
 	if err != nil {
 		return nil, err
 	}
 	if feeder == nil {
 		return &api.TopoGraphVOTree{Mrid: "xxx"}, err
 	}
-	areaList, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().ListByFeederHasTransfer(feederId)
+	areaList, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().ListByFeederHasTransfer(ctx, feederId)
 	if err != nil {
 		return nil, err
 	}
 
-	userList, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().ListBaseElectricityUser(&electricity_user.BaseElectricityUserQueryDTO{FeederMrid: feederId})
+	userList, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().ListBaseElectricityUser(ctx, &electricity_user.BaseElectricityUserQueryDTO{FeederMrid: feederId})
 	if err != nil {
 		return nil, err
 	}

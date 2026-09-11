@@ -193,7 +193,7 @@ func (s *feederMonitoringService) LineOperatingByFeederMrid(ctx context.Context,
 	lineOperatingVO.FeederName = baseFeeder.Name // 更新馈线名称
 
 	// 查询馈线下的出线开关
-	switchDTO, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(feederMrid)
+	switchDTO, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(ctx, feederMrid)
 	log.Errorf("QueryOutputSwitchByFeederId error: %v", err)
 	if err != nil || switchDTO == nil {
 		lineOperatingVO.LoadPac = sumLoad
@@ -203,7 +203,7 @@ func (s *feederMonitoringService) LineOperatingByFeederMrid(ctx context.Context,
 		lineOperatingVO.VoltageComplianceRate = voltageComplianceRate
 		return lineOperatingVO, nil
 	}
-	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap()
+	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap(ctx)
 	if err != nil {
 		return lineOperatingVO, nil
 	}

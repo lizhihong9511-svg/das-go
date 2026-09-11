@@ -77,7 +77,7 @@ func NewRegulationService(
 // RegulateEnergy 执行能源调控
 func (s *regulationService) RegulateEnergy(ctx context.Context) error {
 	// 查询全部微电网供区
-	areas, err := s.basePowerAreaClient.List(&power_area.PowerAreaQueryDTO{})
+	areas, err := s.basePowerAreaClient.List(ctx, &power_area.PowerAreaQueryDTO{})
 	if err != nil {
 		return fmt.Errorf("查询微电网供区失败: %w", err)
 	}

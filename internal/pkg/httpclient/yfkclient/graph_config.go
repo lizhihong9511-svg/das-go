@@ -2,6 +2,7 @@ package yfkclient
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -21,7 +22,7 @@ func newGraphConfig(c *baseClient) httpclient.GraphConfigService {
 		addr:       c.addr + "/config/base/graph",
 	}
 }
-func (c *graphConfig) UpdateGraphId(dto *das_config_api.UpdateGraphIdDTO) (bool, error) {
+func (c *graphConfig) UpdateGraphId(ctx context.Context, dto *das_config_api.UpdateGraphIdDTO) (bool, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(dto)
 	if err != nil {
@@ -29,7 +30,7 @@ func (c *graphConfig) UpdateGraphId(dto *das_config_api.UpdateGraphIdDTO) (bool,
 	}
 
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/updateGraphId", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/updateGraphId", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return false, errors.WithStack(err)
 	}
@@ -45,7 +46,7 @@ func (c *graphConfig) UpdateGraphId(dto *das_config_api.UpdateGraphIdDTO) (bool,
 	}
 	return true, nil
 }
-func (c *graphConfig) GetBalanceConfig(dto *das_config_api.ActiveBalanceDTO) (*das_config_api.ActiveBalanceVO, error) {
+func (c *graphConfig) GetBalanceConfig(ctx context.Context, dto *das_config_api.ActiveBalanceDTO) (*das_config_api.ActiveBalanceVO, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(dto)
 	if err != nil {
@@ -53,7 +54,7 @@ func (c *graphConfig) GetBalanceConfig(dto *das_config_api.ActiveBalanceDTO) (*d
 	}
 
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/getBalanceConfig", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/getBalanceConfig", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

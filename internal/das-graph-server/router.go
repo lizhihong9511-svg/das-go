@@ -9,6 +9,7 @@ import (
 	_ "git.utapp.cn/das-go/api-doc/swagger/das-graph-server"
 	"git.utapp.cn/das-go/internal/das-graph-server/controller"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/middleware"
@@ -32,6 +33,9 @@ func initRouter(g *gin.Engine) {
 }
 
 func installMiddleware(g *gin.Engine) {
+	// RequestID 中间件（最优先执行，确保后续所有中间件/handler 都能拿到 request_id）
+	g.Use(dasmiddleware.RequestIDMiddleware())
+
 	// 链路追踪中间件
 	g.Use(v3.Middleware(g, go2sky.GetGlobalTracer()))
 

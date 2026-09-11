@@ -93,7 +93,7 @@ func (t *TripTask) Run() {
 	strFaultRecordId := utils.GetStrFaRecordId(t.tripTime, t.equipmentMrid)
 
 	// 设备信息
-	equipment, err := yfkHttpClient.EquipmentService().ListVo(equipmentMrid)
+	equipment, err := yfkHttpClient.EquipmentService().ListVo(t.ctx, equipmentMrid)
 	if err != nil {
 		log.Error("调用配置服务获取设备信息失败", zap.String("equipmentMrid", equipmentMrid), zap.Error(err))
 	}
@@ -116,13 +116,13 @@ func (t *TripTask) Run() {
 
 	// 馈线信息
 	if feederMrid == "" {
-		feederDTO, err := dasGraphClient.TopoAnalysisService().QueryFeederByOutputSwitchId(equipmentMrid)
+		feederDTO, err := dasGraphClient.TopoAnalysisService().QueryFeederByOutputSwitchId(t.ctx, equipmentMrid)
 		if err != nil {
 			log.Error("调用拓扑分析服务查询馈线信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 			return
 		}
 		feederMrid = feederDTO.ID
-		singleNode, err := dasGraphClient.TopoAnalysisService().QuerySingleNode(equipmentMrid)
+		singleNode, err := dasGraphClient.TopoAnalysisService().QuerySingleNode(t.ctx, equipmentMrid)
 		if err != nil {
 			log.Error("调用拓扑分析服务查询单节点信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 			return
@@ -130,7 +130,7 @@ func (t *TripTask) Run() {
 		equipmentName = singleNode.Name
 
 	}
-	baseFeeder, err := yfkHttpClient.BaseFeederService().GetFeeder(feederMrid)
+	baseFeeder, err := yfkHttpClient.BaseFeederService().GetFeeder(t.ctx, feederMrid)
 	if err != nil {
 		log.Error("调用配置服务查询馈线信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 		return
@@ -154,7 +154,7 @@ func (t *TripTask) Run() {
 		zap.String("subregionMrid", subregionMrid))
 
 	//查找实时电源点
-	busbarSectionPaths, err := dasGraphClient.TopoAnalysisService().QueryBusbarSectionPathBySwitchId(graphId, equipmentMrid)
+	busbarSectionPaths, err := dasGraphClient.TopoAnalysisService().QueryBusbarSectionPathBySwitchId(t.ctx, graphId, equipmentMrid)
 	if err != nil {
 		log.Error("调用拓扑分析服务查询实时电源点失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 		return
@@ -170,7 +170,7 @@ func (t *TripTask) Run() {
 		return
 	}
 	//获取故障前合分状态
-	topoFaData, err := dasGraphClient.TopoAnalysisService().QueryOneFeedRelatedBySwitchId(feederMrid, equipmentMrid)
+	topoFaData, err := dasGraphClient.TopoAnalysisService().QueryOneFeedRelatedBySwitchId(t.ctx, feederMrid, equipmentMrid)
 	if err != nil {
 		log.Error("调用图形服务查询合分状态失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 		return
@@ -379,7 +379,7 @@ func (t *TripTask) Run() {
 			return
 		}
 
-		yxMap, _ := utils.DevYxMap(equipmentMrid, fcbDevId)
+		yxMap, _ := utils.DevYxMap(t.ctx, equipmentMrid, fcbDevId)
 		yxType := yxMap[proTripMrid]
 
 		mapFaultRecord["status"] = constant.FaRecordStateJudge
@@ -418,7 +418,7 @@ func (t *TripTask) Run() {
 		}
 
 		// 获取设备关系
-		idPropertyMap, err := dasGraphClient.TopoAnalysisService().QuerySwitchByGraphId(graphId)
+		idPropertyMap, err := dasGraphClient.TopoAnalysisService().QuerySwitchByGraphId(t.ctx, graphId)
 		if err != nil {
 			log.Error("调用拓扑查询设备关系失败", zap.Error(err), zap.String("graphId", graphId))
 			return

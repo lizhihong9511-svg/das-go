@@ -45,7 +45,7 @@ func (s *radioAreaMonitorService) GetHistoryBreakerList(ctx context.Context, beg
 	}
 
 	// 3. 查询馈线下出线侧开关
-	switchDTO, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(mrid)
+	switchDTO, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(ctx, mrid)
 	if err != nil {
 		return nil, err
 	}

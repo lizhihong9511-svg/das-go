@@ -1344,7 +1344,7 @@ func (s *lineBalanceService) calcLineVoltagePassPercentage(ctx context.Context, 
 	response.BalanceConfig = balanceConfig
 
 	// 1. 获取馈线信息
-	feeders, err := s.baseFeederService.ListByMridList(&feeder.FeederQueryDTO{MridSet: []string{lineId}})
+	feeders, err := s.baseFeederService.ListByMridList(ctx, &feeder.FeederQueryDTO{MridSet: []string{lineId}})
 	if err != nil || len(feeders) == 0 {
 		response.ToNext = true
 		response.Reason = "馈线信息为空"

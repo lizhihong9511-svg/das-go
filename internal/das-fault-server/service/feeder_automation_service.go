@@ -44,7 +44,7 @@ func newFeederAutomationService(
 // FaultSimulation 故障模拟
 func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, deviceId string) (*api.SimulationRespDTO, error) {
 	// 获取故障开关信息
-	faultAreaNodeDTO, err := s.topoService.QuerySingleNode(deviceId)
+	faultAreaNodeDTO, err := s.topoService.QuerySingleNode(ctx, deviceId)
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障节点失败: %v", err)
 	}
@@ -53,7 +53,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	}
 
 	// 获取故障上游开关，只包含断路器
-	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(graphId, deviceId)
+	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(ctx, graphId, deviceId)
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障上游断路器失败: %v", err)
 	}
@@ -67,7 +67,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 			break
 		}
 		switchDTO := faultUpstreamSwitchList[i]
-		baseEquipmentSmalltypeDto, err := s.ykfHttpClient.EquipmentService().ListLedgerCaseByEquipmentMrid(switchDTO.ID, nil)
+		baseEquipmentSmalltypeDto, err := s.ykfHttpClient.EquipmentService().ListLedgerCaseByEquipmentMrid(ctx, switchDTO.ID, nil)
 		if err != nil {
 			log.Warnf("查询设备台账失败: %v", err)
 			continue
@@ -116,7 +116,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	tripSwitchDTONow := tripSwitchDTO
 
 	// 故障区域隔离
-	faultAreaNodeDTOList, err := s.topoService.SearchFaultAreaSwitchBySwitchId(graphId, deviceId)
+	faultAreaNodeDTOList, err := s.topoService.SearchFaultAreaSwitchBySwitchId(ctx, graphId, deviceId)
 	if err != nil {
 		return nil, fmt.Errorf("查询故障区域开关失败: %w", err)
 	}
@@ -142,7 +142,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	}
 
 	// 获取馈线上所有联络开关
-	faultDownstreamNodeDTOList, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, deviceId)
+	faultDownstreamNodeDTOList, err := s.topoService.SearchFaultDownstreamLinkSwitchById(ctx, graphId, deviceId)
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障下游联络开关失败: %v", err)
 	}
@@ -152,7 +152,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	branchContactSwitchMap := make(map[string]*graphapi.SwitchDTO)
 	for _, switchDTO := range faultAreaNodeDTOList {
 		if switchDTO.ID != faultAreaNodeDTO.ID && !containsSwitch(faultDownstreamNodeDTOList, switchDTO) {
-			branchLinkSwitches, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, switchDTO.ID)
+			branchLinkSwitches, err := s.topoService.SearchFaultDownstreamLinkSwitchById(ctx, graphId, switchDTO.ID)
 			if err != nil {
 				log.Warnf("查询分支联络开关失败: %v", err)
 				continue
@@ -176,7 +176,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 		}
 
 		isolationAndLoadShiftDTO := &api.IsolationAndLoadShiftDTO{}
-		faultAreaList, err := s.topoService.SearchFaultAreaSwitchBySwitchId(graphId, switchDTO.ID)
+		faultAreaList, err := s.topoService.SearchFaultAreaSwitchBySwitchId(ctx, graphId, switchDTO.ID)
 		if err != nil {
 			log.Warnf("查询故障区域开关失败: %v", err)
 			continue
@@ -186,7 +186,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 		intersectionSwitches := filterContains(faultAreaList, faultDownstreamNodeDTOList)
 
 		// 获取当前拒动分支的联络开关
-		nowLinkSwitches, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, switchDTO.ID)
+		nowLinkSwitches, err := s.topoService.SearchFaultDownstreamLinkSwitchById(ctx, graphId, switchDTO.ID)
 		if err != nil {
 			log.Warnf("查询下游联络开关失败: %v", err)
 			continue
@@ -219,7 +219,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 			for _, s := range allSwitchSet {
 				allSwitchList = append(allSwitchList, *s)
 			}
-			switchDTOListMap, err := s.topoService.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId, allSwitchList)
+			switchDTOListMap, err := s.topoService.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx, graphId, allSwitchList)
 			if err != nil {
 				log.Warnf("查询下游联络开关映射失败: %v", err)
 			} else {
@@ -336,7 +336,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	}
 
 	// 获取低压侧独立供电台区
-	lowVoltageSwitches, err := s.topoService.QueryLowVoltageSwitchByFaultAreaSwitchId(deviceId, graphId)
+	lowVoltageSwitches, err := s.topoService.QueryLowVoltageSwitchByFaultAreaSwitchId(ctx, deviceId, graphId)
 	if err != nil {
 		log.Warnf("查询低压开关失败: %v", err)
 	}

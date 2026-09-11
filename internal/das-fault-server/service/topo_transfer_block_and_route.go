@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"container/list"
 	"log/slog"
 
@@ -302,7 +303,7 @@ func (t *TopoTransferBlockAndRoute) getConnectSwitchStatus(devId, graphId string
 	}
 
 	// 调用Dubbo接口获取电气侧
-	electricSides, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().GetDeviceElectricSides(graphId, devId)
+	electricSides, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().GetDeviceElectricSides(context.TODO(), graphId, devId)
 	if err != nil {
 		log.Error("TopTransferBlockAndRoute: 获取设备电气侧失败", zap.String("devId", devId), zap.Error(err))
 		return 0

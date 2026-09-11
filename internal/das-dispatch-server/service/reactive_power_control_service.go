@@ -46,7 +46,7 @@ func (s *reactivePowerControlService) GetCourtsInfo(ctx context.Context, lineId 
 	courtsInfoVo := &api.CourtsInfoVo{}
 
 	// 1. 查询线路下的台区
-	radioAreas, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().List(&radio_area.RadioAreaQueryDTO{FeederMrid: lineId})
+	radioAreas, err := yfkclient.NewYfkHttpClient().BaseRadioAreaService().List(ctx, &radio_area.RadioAreaQueryDTO{FeederMrid: lineId})
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ func (s *reactivePowerControlService) GetCourtsInfo(ctx context.Context, lineId 
 	}
 
 	// 2. 查询全部的配变设备（类型10001）
-	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(&httpclientApi.GetListByTypesDTO{
+	equipments, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().GetListByTypes(ctx, &httpclientApi.GetListByTypesDTO{
 		FeederMrid: lineId,
 		Types:      []string{"10001"},
 	})
@@ -101,9 +101,9 @@ func (s *reactivePowerControlService) GetCourtsInfo(ctx context.Context, lineId 
 		}
 
 		// 5. 获取设备点值数据
-		deviceDTO, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().ListPointInfoByDevices(&httpclientApi.ObjectDataDTO{
-			Type: "data_device",
-			Data: []*httpclientApi.DevicesObjectDTO{
+deviceDTO, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().ListPointInfoByDevices(ctx, &httpclientApi.ObjectDataDTO{
+		Type: "data_device",
+		Data: []*httpclientApi.DevicesObjectDTO{
 				{
 					Mrid:    pb,
 					Analogs: []string{"LinV_phsAB", "PhV_phsA", "TotPF"},

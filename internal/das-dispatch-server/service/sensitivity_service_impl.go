@@ -98,7 +98,7 @@ func NewSensitivityServiceImpl(
 // TestGetNode 测试获取节点
 func (s *SensitivityServiceImpl) TestGetNode(ctx context.Context, graphId, feederId string) (interface{}, error) {
 	// 从topo服务获取出线开关
-	switchDTO, err := s.topoService.QueryOutputSwitchByFeederId(feederId)
+	switchDTO, err := s.topoService.QueryOutputSwitchByFeederId(ctx, feederId)
 	if err != nil || switchDTO == nil {
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
@@ -106,7 +106,7 @@ func (s *SensitivityServiceImpl) TestGetNode(ctx context.Context, graphId, feede
 	switchId := switchDTO.ID
 
 	// 从topo服务获取树
-	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
+	treeNode, err := s.topoService.QueryRelationShipByGraphId(ctx, graphId, switchId)
 	if err != nil || treeNode == nil {
 		log.Printf("馈线%s查询topo树为空", graphId)
 		return nil, err
@@ -137,7 +137,7 @@ func convertGraphTreeNode(node *graphapi.TreeNodeDTO) *api.TreeNodeDTO {
 // GetSensitivityOfCurrent 获取电流灵敏度矩阵（重过载场景）
 func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, graphId, feederId string) (*api.SensitivityOut, error) {
 	// 从topo服务获取出线开关
-	switchDTO, err := s.topoService.QueryOutputSwitchByFeederId(feederId)
+	switchDTO, err := s.topoService.QueryOutputSwitchByFeederId(ctx, feederId)
 	if err != nil || switchDTO == nil {
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
@@ -145,7 +145,7 @@ func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, gr
 	switchId := switchDTO.ID
 
 	// 从topo服务获取树
-	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
+	treeNode, err := s.topoService.QueryRelationShipByGraphId(ctx, graphId, switchId)
 	if err != nil || treeNode == nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func (s *SensitivityServiceImpl) GetSensitivityOfCurrent(ctx context.Context, gr
 // GetSensitivityByGraphId 根据图形ID获取灵敏度（电压灵敏度）
 func (s *SensitivityServiceImpl) GetSensitivityByGraphId(ctx context.Context, graphId, feederId string) (*api.SensitivityOut, error) {
 	// 从topo服务获取出线开关
-	switchDTO, err := s.topoService.QueryOutputSwitchByFeederId(feederId)
+	switchDTO, err := s.topoService.QueryOutputSwitchByFeederId(ctx, feederId)
 	if err != nil || switchDTO == nil {
 		log.Printf("馈线%s查询出线开关为空", feederId)
 		return nil, err
@@ -185,7 +185,7 @@ func (s *SensitivityServiceImpl) GetSensitivityByGraphId(ctx context.Context, gr
 	switchId := switchDTO.ID
 
 	// 从topo服务获取树
-	treeNode, err := s.topoService.QueryRelationShipByGraphId(graphId, switchId)
+	treeNode, err := s.topoService.QueryRelationShipByGraphId(ctx, graphId, switchId)
 	if err != nil || treeNode == nil {
 		log.Printf("馈线%s查询topo树为空", graphId)
 		return nil, err

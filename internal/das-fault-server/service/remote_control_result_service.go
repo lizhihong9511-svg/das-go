@@ -115,7 +115,7 @@ func (s *remoteControlResultService) HandleRemoteControlResult(msg string) error
 
 	// 获取故障相关信息
 	//faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClientDB1)
-	deviceInfo, err := s.topoService.QuerySingleNode(deviceId)
+	deviceInfo, err := s.topoService.QuerySingleNode(ctx, deviceId)
 	if err != nil {
 		log.Error("查询设备信息失败", zap.Error(err), zap.String("deviceId", deviceId))
 	}
@@ -291,7 +291,7 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 		if nextOperation.OperateContent == enums.OperateContentClose {
 			controlValue = 1
 		}
-		if err := s.faBasicFunction.SendYKCmd(switchDTO, 3, controlValue, faultId, nextOperation.OperationID); err != nil {
+		if err := s.faBasicFunction.SendYKCmd(ctx, switchDTO, 3, controlValue, faultId, nextOperation.OperationID); err != nil {
 			log.Error("发送遥控命令失败", zap.Error(err), zap.String("deviceId", switchDTO.ID))
 		}
 
@@ -497,7 +497,7 @@ func tryReleaseFeederLock(ctx context.Context, redisClient *redis.Client, topoSe
 				log.Error("释放故障馈线锁定失败", zap.String("faultId", faultId), zap.Any("panic", r))
 			}
 		}()
-		adjacentFeeds, err := topoService.QueryAdjacentFaGraphAndFeederTopology(feederId)
+		adjacentFeeds, err := topoService.QueryAdjacentFaGraphAndFeederTopology(ctx, feederId)
 		if err != nil {
 			log.Error("释放故障馈线锁定失败", zap.String("faultId", faultId), zap.Error(err))
 			return

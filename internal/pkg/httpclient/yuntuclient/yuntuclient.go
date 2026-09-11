@@ -2,7 +2,10 @@ package yuntuclient
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
+
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -43,14 +46,14 @@ func NewYunTuHttpClient() httpclient.YuntuHttpClient {
 	}
 }
 
-func (c *yuntuHTTPClient) RebindAnalogsToUsf(data *api.RebindAnalogsDTO) (*api.RebindAnalogsVO, error) {
+func (c *yuntuHTTPClient) RebindAnalogsToUsf(ctx context.Context, data *api.RebindAnalogsDTO) (*api.RebindAnalogsVO, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(data)
 	if err != nil {
 		return nil, err
 	}
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/autoDraw/rebindAnlogsToUsf", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/graphicsserver/autoDraw/rebindAnlogsToUsf", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, err
 	}
@@ -60,14 +63,14 @@ func (c *yuntuHTTPClient) RebindAnalogsToUsf(data *api.RebindAnalogsDTO) (*api.R
 	}
 	return respData, nil
 }
-func (c *yuntuHTTPClient) DrawLowVoltageAreas(data []*api.DrawLowVoltageAreas) ([]*api.DrawLowVoltageAreasVO, error) {
+func (c *yuntuHTTPClient) DrawLowVoltageAreas(ctx context.Context, data []*api.DrawLowVoltageAreas) ([]*api.DrawLowVoltageAreasVO, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(data)
 	if err != nil {
 		return nil, err
 	}
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/autoDraw/drawLowVoltageAreas", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/graphicsserver/autoDraw/drawLowVoltageAreas", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, err
 	}
@@ -78,20 +81,20 @@ func (c *yuntuHTTPClient) DrawLowVoltageAreas(data []*api.DrawLowVoltageAreas) (
 	return respData, nil
 }
 
-func (c *yuntuHTTPClient) GenerateCim(reqBody *api.UsfConvertRequest) (*api.UsfConvertData, error) {
+func (c *yuntuHTTPClient) GenerateCim(ctx context.Context, reqBody *api.UsfConvertRequest) (*api.UsfConvertData, error) {
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
 		return nil, err
 	}
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/cimTrans/v2/generateCim", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/graphicsserver/cimTrans/v2/generateCim", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, err
 	}
 	data, err := executeHttpRequest[*api.UsfConvertData](c.httpClient, req)
 	return data, err
 }
-func (c *yuntuHTTPClient) DrawBatch(args []*api.DrawBatchReq) ([]*api.DrawBatchResp, error) {
+func (c *yuntuHTTPClient) DrawBatch(ctx context.Context, args []*api.DrawBatchReq) ([]*api.DrawBatchResp, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(args)
 	if err != nil {
@@ -99,7 +102,7 @@ func (c *yuntuHTTPClient) DrawBatch(args []*api.DrawBatchReq) ([]*api.DrawBatchR
 	}
 
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/autoDraw/drawBatch", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/graphicsserver/autoDraw/drawBatch", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -107,7 +110,7 @@ func (c *yuntuHTTPClient) DrawBatch(args []*api.DrawBatchReq) ([]*api.DrawBatchR
 	return data, err
 }
 
-func (c *yuntuHTTPClient) AutoDrawForActiveBalance(args *api.AutoDrawForActiveBalanceReq) (string, error) {
+func (c *yuntuHTTPClient) AutoDrawForActiveBalance(ctx context.Context, args *api.AutoDrawForActiveBalanceReq) (string, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(args)
 	if err != nil {
@@ -115,14 +118,14 @@ func (c *yuntuHTTPClient) AutoDrawForActiveBalance(args *api.AutoDrawForActiveBa
 	}
 
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/autoDraw/autoDrawForActiveBalance", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/graphicsserver/autoDraw/autoDrawForActiveBalance", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return "", errors.WithStack(err)
 	}
 	data, err := executeHttpRequest[string](c.httpClient, req)
 	return data, err
 }
-func (c *yuntuHTTPClient) UsfGraphCheck(fileContent string) ([]*api.UsfGraphCheckResult, error) {
+func (c *yuntuHTTPClient) UsfGraphCheck(ctx context.Context, fileContent string) ([]*api.UsfGraphCheckResult, error) {
 	var params = map[string]interface{}{
 		"usfData":        fileContent,
 		"selectedChecks": []string{"厂站名称有效性检查", "设备CimId唯一性检查", "设备CimId空值检查"},
@@ -134,7 +137,7 @@ func (c *yuntuHTTPClient) UsfGraphCheck(fileContent string) ([]*api.UsfGraphChec
 	}
 
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/graphicsserver/drawTool/usfGraphCheck", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/graphicsserver/drawTool/usfGraphCheck", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -161,6 +164,10 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	// 发送请求
 	if contentType := req.Header.Get("Content-Type"); contentType == "" {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	// 透传 request_id（若 req.Context() 中存在）：支持跨服务追踪
+	if rid := dasmiddleware.GetRequestID(req.Context()); rid != "" {
+		req.Header.Set(dasmiddleware.HeaderRequestID, rid)
 	}
 	req.Header.Set("tenantcode", "hb")
 	resp, err := c.Do(req)
