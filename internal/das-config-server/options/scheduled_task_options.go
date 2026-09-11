@@ -87,9 +87,11 @@ type RadioAreaErrorSyncJobConfig struct {
 
 // TableVersionSyncJobConfig 表版本同步任务配置
 type TableVersionSyncJobConfig struct {
-	BaseJobConfig `json:",inline" mapstructure:",squash"`
-	RedisName     string `json:"redis-name" mapstructure:"redis-name"`
-	TableName     string `json:"table-name" mapstructure:"table-name"` // Redis key前缀，如 t_sys_table
+	BaseJobConfig      `json:",inline" mapstructure:",squash"`
+	LogEnabled         *bool  `json:"log-enabled,omitempty" mapstructure:"log-enabled"`                   // nil保持原有日志行为；false仅关闭同步运行日志
+	LogIntervalSeconds int    `json:"log-interval-seconds,omitempty" mapstructure:"log-interval-seconds"` // 同一张表失败日志最小间隔，默认60秒
+	RedisName          string `json:"redis-name" mapstructure:"redis-name"`
+	TableName          string `json:"table-name" mapstructure:"table-name"` // Redis key前缀，如 t_sys_table
 }
 
 // LoadCalcTaskConfig 负荷计算任务配置（台区微网共用）
@@ -108,9 +110,9 @@ type ScheduledTaskConfig struct {
 	StorageTask           StorageTaskConfig           `json:"storage-task" mapstructure:"storage-task"`
 	RadioAreaErrorSyncJob RadioAreaErrorSyncJobConfig `json:"radio-area-error-sync-job" mapstructure:"radio-area-error-sync-job"`
 	// 负荷计算任务配置（台区微网共用，单个实例）
-	LoadCalcTask LoadCalcTaskConfig `json:"load-calc-task" mapstructure:"load-calc-task"`
-	TableVersionSyncJob    TableVersionSyncJobConfig   `json:"table-version-sync-job" mapstructure:"table-version-sync-job"`
-	AcqTableVersionSyncJob TableVersionSyncJobConfig   `json:"acq-table-version-sync-job" mapstructure:"acq-table-version-sync-job"`
+	LoadCalcTask           LoadCalcTaskConfig        `json:"load-calc-task" mapstructure:"load-calc-task"`
+	TableVersionSyncJob    TableVersionSyncJobConfig `json:"table-version-sync-job" mapstructure:"table-version-sync-job"`
+	AcqTableVersionSyncJob TableVersionSyncJobConfig `json:"acq-table-version-sync-job" mapstructure:"acq-table-version-sync-job"`
 }
 
 // NewScheduledTaskConfig 创建配置实例

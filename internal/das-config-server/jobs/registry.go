@@ -269,12 +269,17 @@ func BuildTableVersionSyncJob(
 	// 获取数据库连接
 	db := svc.Store().GetGORMDB()
 
-	return version_sync_task.NewTableVersionSyncTask(
+	task := version_sync_task.NewTableVersionSyncTask(
 		svc.Store(),
 		redisClient,
 		tableName,
 		db,
-	), nil
+	)
+	if cfg.LogEnabled != nil {
+		task.SetLogEnabled(*cfg.LogEnabled)
+	}
+	task.SetLogIntervalSeconds(cfg.LogIntervalSeconds)
+	return task, nil
 }
 
 // BuildAcqTableVersionSyncJob builds the ACQ table version sync job.
@@ -294,11 +299,16 @@ func BuildAcqTableVersionSyncJob(
 		tableName = "t_sys_table"
 	}
 
-	return version_sync_task.NewAcqTableVersionSyncTask(
+	task := version_sync_task.NewAcqTableVersionSyncTask(
 		redisClient,
 		tableName,
 		svc.AcqStore().GetGORMDB(),
-	), nil
+	)
+	if cfg.LogEnabled != nil {
+		task.SetLogEnabled(*cfg.LogEnabled)
+	}
+	task.SetLogIntervalSeconds(cfg.LogIntervalSeconds)
+	return task, nil
 }
 
 // ********************* 告警服务相关定时任务***********************

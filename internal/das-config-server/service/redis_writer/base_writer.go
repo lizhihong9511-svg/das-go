@@ -3,13 +3,11 @@ package redis_writer
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
+	"gorm.io/gorm"
 	"sort"
 	"strings"
 	"time"
-
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
-	"gorm.io/gorm"
 )
 
 const (
@@ -73,17 +71,17 @@ func (b *BaseWriter) deleteOldKeys(ctx context.Context, tableName string) error 
 	}
 
 	if len(keys) == 0 {
-		log.Debugf("表 %s 无旧数据需要删除", tableName)
+		loggerFromContext(ctx).Debugf("表 %s 无旧数据需要删除", tableName)
 		return nil
 	}
 
-	log.Infof("表 %s 发现 %d 条旧数据,开始删除", tableName, len(keys))
+	loggerFromContext(ctx).Infof("表 %s 发现 %d 条旧数据,开始删除", tableName, len(keys))
 
 	if err := b.deleteRedisKeys(ctx, keys); err != nil {
 		return fmt.Errorf("删除旧数据失败: %w", err)
 	}
 
-	log.Infof("表 %s 旧数据删除完成", tableName)
+	loggerFromContext(ctx).Infof("表 %s 旧数据删除完成", tableName)
 	return nil
 }
 
@@ -131,11 +129,11 @@ func (b *BaseWriter) writeDataToRedis(ctx context.Context, tableName string, dat
 
 func (b *BaseWriter) writeDataToRedisByKeyFields(ctx context.Context, tableName string, data []map[string]interface{}, keyFields []string) error {
 	if len(data) == 0 {
-		log.Warnf("表 %s 无数据需要写入", tableName)
+		loggerFromContext(ctx).Warnf("表 %s 无数据需要写入", tableName)
 		return nil
 	}
 
-	log.Infof("表 %s 开始写入 %d 条数据", tableName, len(data))
+	loggerFromContext(ctx).Infof("表 %s 开始写入 %d 条数据", tableName, len(data))
 
 	// 构建Redis数据结构: tableName:primaryKeyValue -> {field1: value1, field2: value2, ...}
 	batchData := make(map[string]interface{}, BatchSize)
@@ -144,7 +142,7 @@ func (b *BaseWriter) writeDataToRedisByKeyFields(ctx context.Context, tableName 
 	for i, item := range data {
 		redisKey, err := redisRecordKey(tableName, item, keyFields)
 		if err != nil {
-			log.Warnf("表 %s 第 %d 条数据无法生成Redis key: %v", tableName, i, err)
+			loggerFromContext(ctx).Warnf("表 %s 第 %d 条数据无法生成Redis key: %v", tableName, i, err)
 			continue
 		}
 
@@ -163,7 +161,7 @@ func (b *BaseWriter) writeDataToRedisByKeyFields(ctx context.Context, tableName 
 				return fmt.Errorf("批量写入Redis失败: %w", err)
 			}
 			batchData = make(map[string]interface{}, BatchSize)
-			log.Infof("表 %s 已写入 %d/%d 条数据", tableName, writtenCount, len(data))
+			loggerFromContext(ctx).Infof("表 %s 已写入 %d/%d 条数据", tableName, writtenCount, len(data))
 		}
 	}
 
@@ -174,7 +172,7 @@ func (b *BaseWriter) writeDataToRedisByKeyFields(ctx context.Context, tableName 
 		}
 	}
 
-	log.Infof("表 %s 写入完成,共 %d 条数据", tableName, writtenCount)
+	loggerFromContext(ctx).Infof("表 %s 写入完成,共 %d 条数据", tableName, writtenCount)
 	return nil
 }
 
@@ -228,7 +226,7 @@ func (b *BaseWriter) flushToRedis(ctx context.Context, batchData map[string]inte
 				break
 			}
 
-			log.Warnf("写入Redis失败 [key=%s], 重试次数: %d, 错误: %v", key, retry+1, err)
+			loggerFromContext(ctx).Warnf("写入Redis失败 [key=%s], 重试次数: %d, 错误: %v", key, retry+1, err)
 			time.Sleep(time.Duration(RetryInterval) * time.Millisecond)
 		}
 
@@ -252,7 +250,7 @@ func (b *BaseWriter) updateSecondIndex(ctx context.Context, tableName string, ke
 		return fmt.Errorf("更新二级索引失败 [key=%s]: %w", indexKey, err)
 	}
 
-	log.Infof("表 %s 二级索引更新完成,共 %d 个keys", tableName, len(keys))
+	loggerFromContext(ctx).Infof("表 %s 二级索引更新完成,共 %d 个keys", tableName, len(keys))
 	return nil
 }
 

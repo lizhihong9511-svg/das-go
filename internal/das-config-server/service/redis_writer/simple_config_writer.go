@@ -3,12 +3,10 @@ package redis_writer
 import (
 	"context"
 	"fmt"
-	"reflect"
-	"strings"
-
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"gorm.io/gorm"
+	"reflect"
+	"strings"
 )
 
 // SimpleConfigWriter 简单配置表写入器
@@ -55,7 +53,7 @@ func (s *SimpleConfigWriter) TableName() string {
 // 2. 从数据库全量读取数据
 // 3. 批量写入Redis
 func (s *SimpleConfigWriter) OverWrite(ctx context.Context) error {
-	log.Infof("========== 开始全量同步表: %s ==========", s.tableName)
+	loggerFromContext(ctx).Infof("========== 开始全量同步表: %s ==========", s.tableName)
 
 	// 1. 删除旧数据
 	if err := s.deleteOldKeys(ctx, s.tableName); err != nil {
@@ -68,14 +66,14 @@ func (s *SimpleConfigWriter) OverWrite(ctx context.Context) error {
 		return fmt.Errorf("从数据库读取数据失败: %w", err)
 	}
 
-	log.Infof("表 %s 从数据库读取到 %d 条数据", s.tableName, len(data))
+	loggerFromContext(ctx).Infof("表 %s 从数据库读取到 %d 条数据", s.tableName, len(data))
 
 	// 3. 批量写入Redis
 	if err := s.writeDataToRedisByKeyFields(ctx, s.tableName, data, s.keyFields); err != nil {
 		return fmt.Errorf("写入Redis失败: %w", err)
 	}
 
-	log.Infof("========== 表 %s 全量同步完成 ==========", s.tableName)
+	loggerFromContext(ctx).Infof("========== 表 %s 全量同步完成 ==========", s.tableName)
 	return nil
 }
 
@@ -146,7 +144,7 @@ func (s *SimpleConfigWriter) SyncByMrids(ctx context.Context, mrids []string) er
 		}
 	}
 
-	log.Infof("simple config records sync completed [table=%s, total=%d, synced=%d, deleted=%d]",
+	loggerFromContext(ctx).Infof("simple config records sync completed [table=%s, total=%d, synced=%d, deleted=%d]",
 		s.tableName, len(normalizedMrids), len(batchData), len(normalizedMrids)-len(foundKeys))
 	return nil
 }
@@ -170,7 +168,7 @@ func (s *SimpleConfigWriter) redisKeysForLookupValue(ctx context.Context, value 
 
 	keys, err := s.redisCli.Client.Keys(ctx, fmt.Sprintf("%s:*:%s", s.tableName, value)).Result()
 	if err != nil {
-		log.Warnf("query old simple config redis keys failed [table=%s, value=%s]: %v", s.tableName, value, err)
+		loggerFromContext(ctx).Warnf("query old simple config redis keys failed [table=%s, value=%s]: %v", s.tableName, value, err)
 		return nil
 	}
 	return keys

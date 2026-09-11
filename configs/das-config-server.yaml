@@ -228,6 +228,8 @@ scheduled-tasks:
   # 表版本同步任务
   table-version-sync-job:
     enabled: false               # 启用表版本同步任务
+    log-enabled: true          # 仅关闭同步任务及Writer运行日志，不影响同步；排查时设为true，修改后重启
+    log-interval-seconds: 60   # 开启日志时，同一张表失败日志最小间隔
     cron: "0/5 * * * * *"       # 每5秒执行一次
     redis-name: DB0             # 使用的Redis实例名称
     table-name: t_sys_table     # Redis key前缀，默认为 t_sys_table
@@ -235,6 +237,8 @@ scheduled-tasks:
   # ACQ表版本同步任务：读取acq数据源，缓存写入DB4
   acq-table-version-sync-job:
     enabled: false
+    log-enabled: true          # 同上；未配置时默认保留日志
+    log-interval-seconds: 60
     cron: "0/5 * * * * *"
     redis-name: DB4
     table-name: t_sys_table

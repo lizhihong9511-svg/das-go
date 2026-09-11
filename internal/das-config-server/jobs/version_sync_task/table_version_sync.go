@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqsystable"
 	"git.utapp.cn/das-go/internal/das-config-server/service/redis_writer"
@@ -13,6 +15,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	goredis "github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -25,6 +28,10 @@ type TableVersionSyncTask struct {
 	writerRegistry *redis_writer.WriterRegistry // Writer注册表
 	loadVersions   func(context.Context) ([]tableVersionInfo, error)
 	updateFlag     func(context.Context, string, int64) error
+	logDisabled    bool
+	logInterval    time.Duration
+	logMu          sync.Mutex
+	lastFailureLog map[string]time.Time
 }
 
 type tableVersionInfo struct {
@@ -69,6 +76,7 @@ func NewTableVersionSyncTask(store store.Factory, redisCli *redis.Redis, tableNa
 		updateFlag: func(ctx context.Context, tableName string, flag int64) error {
 			return store.SysTableRepository().UpdatePublishFlag(ctx, tableName, flag)
 		},
+		logInterval: time.Minute,
 	}
 }
 
@@ -108,19 +116,41 @@ func NewAcqTableVersionSyncTask(redisCli *redis.Redis, tableName string, db *gor
 				Where("name = ?", name).
 				Update("publish_flag", flag != 0).Error
 		},
+		logInterval: time.Minute,
+	}
+}
+
+// SetLogEnabled configures runtime logging before the task is scheduled.
+// Disabling logs does not disable synchronization or change the global logger.
+func (t *TableVersionSyncTask) SetLogEnabled(enabled bool) {
+	t.logDisabled = !enabled
+}
+
+// SetLogIntervalSeconds limits repeated failure logs for each table.
+func (t *TableVersionSyncTask) SetLogIntervalSeconds(seconds int) {
+	if seconds > 0 {
+		t.logInterval = time.Duration(seconds) * time.Second
 	}
 }
 
 // Run 执行同步任务
 func (t *TableVersionSyncTask) Run() {
-	//log.Info("开始执行表版本同步任务...")
+	t.run(context.Background())
+}
 
-	ctx := context.Background()
+func (t *TableVersionSyncTask) run(ctx context.Context) {
+	baseCtx := ctx
+	if t.logDisabled {
+		baseCtx = redis_writer.WithLogger(baseCtx, log.NewLogger(zap.NewNop()))
+	} else {
+		baseCtx = redis_writer.WithLogger(baseCtx, log.WithName("redis-writer"))
+	}
+	logger := log.FromContext(baseCtx)
 
 	// 1. 读取t_sys_table表的所有数据
-	sysTables, err := t.loadVersions(ctx)
+	sysTables, err := t.loadVersions(baseCtx)
 	if err != nil {
-		log.Errorf("读取t_sys_table表失败: %v", err)
+		logger.Errorf("读取t_sys_table表失败: %v", err)
 		return
 	}
 
@@ -129,6 +159,8 @@ func (t *TableVersionSyncTask) Run() {
 	// 2. 遍历所有表的版本信息
 	syncCount := 0
 	for _, sysTable := range sysTables {
+		ctx = t.contextForTable(baseCtx, sysTable.Name)
+		logger = log.FromContext(ctx)
 		// 2.1 判断mem_create_flag是否等于1,等于1表示需要生成内存库
 		if sysTable.MemCreateFlag != 1 {
 			continue
@@ -147,38 +179,39 @@ func (t *TableVersionSyncTask) Run() {
 		// 2.3 读取Redis中的版本信息
 		redisVersion, err := t.getRedisVersionHash(redisKey)
 		if err != nil {
-			log.Errorf("读取Redis版本失败 [key=%s]: %v", redisKey, err)
+			logger.Errorf("读取Redis版本失败 [key=%s]: %v", redisKey, err)
 			continue
 		}
 
 		// 2.4 如果Redis中不存在该key,则创建初始版本并触发全量同步
 		if redisVersion == nil {
-			log.Infof("表 %s 在Redis中不存在,开始首次初始化", sysTable.Name)
+			logger.Infof("表 %s 在Redis中不存在,开始首次初始化", sysTable.Name)
 
 			// 首次创建,先执行全量同步(不检查publish_flag)
-			log.Infof("表 %s 首次初始化,开始全量同步配置数据", sysTable.Name)
+			logger.Infof("表 %s 首次初始化,开始全量同步配置数据", sysTable.Name)
 			err = t.fullSyncTable(ctx, sysTable.Name)
 			if err != nil {
-				log.Errorf("全量同步表 %s 失败: %v", sysTable.Name, err)
+				logger.Errorf("全量同步表 %s 失败: %v", sysTable.Name, err)
 				continue
 			}
 
 			// 全量同步成功后,才写入版本信息
 			err = t.setRedisVersionHash(redisKey, sysTable.Version)
 			if err != nil {
-				log.Errorf("写入Redis初始版本失败 [key=%s]: %v", redisKey, err)
+				logger.Errorf("写入Redis初始版本失败 [key=%s]: %v", redisKey, err)
 				continue
 			}
 
 			// 2.5 更新数据库publish_flag为0
 			err = t.updatePublishFlag(ctx, sysTable.Name, 0)
 			if err != nil {
-				log.Errorf("更新publish_flag失败 [table=%s]: %v", sysTable.Name, err)
+				logger.Errorf("更新publish_flag失败 [table=%s]: %v", sysTable.Name, err)
 				continue
 			}
 
 			syncCount++
-			log.Infof("✓ 表 %s 首次初始化完成,已同步到Redis (version=%d)", sysTable.Name, sysTable.Version)
+			t.clearFailureLog(sysTable.Name)
+			logger.Infof("✓ 表 %s 首次初始化完成,已同步到Redis (version=%d)", sysTable.Name, sysTable.Version)
 			continue
 		}
 
@@ -186,40 +219,43 @@ func (t *TableVersionSyncTask) Run() {
 		if redisVersion.Version != sysTable.Version {
 			// 版本不一致,检查publish_flag是否>0
 			if sysTable.PublishFlag > 0 {
-				log.Infof("表 %s 版本不一致: DB=%d, Redis=%d, publish_flag=%d, 触发全量同步",
+				logger.Infof("表 %s 版本不一致: DB=%d, Redis=%d, publish_flag=%d, 触发全量同步",
 					sysTable.Name, sysTable.Version, redisVersion.Version, sysTable.PublishFlag)
 
 				// 步骤二: 全量覆盖该张表的所有数据(具体逻辑后续实现)
 				err = t.fullSyncTable(ctx, sysTable.Name)
 				if err != nil {
-					log.Errorf("全量同步表 %s 失败: %v", sysTable.Name, err)
+					logger.Errorf("全量同步表 %s 失败: %v", sysTable.Name, err)
 					continue
 				}
 
 				// 2.6 更新Redis版本为数据库版本
 				err = t.setRedisVersionHash(redisKey, sysTable.Version)
 				if err != nil {
-					log.Errorf("更新Redis版本失败 [key=%s]: %v", redisKey, err)
+					logger.Errorf("更新Redis版本失败 [key=%s]: %v", redisKey, err)
 					continue
 				}
 
 				// 2.7 更新数据库publish_flag为0
 				err = t.updatePublishFlag(ctx, sysTable.Name, 0)
 				if err != nil {
-					log.Errorf("更新publish_flag失败 [table=%s]: %v", sysTable.Name, err)
+					logger.Errorf("更新publish_flag失败 [table=%s]: %v", sysTable.Name, err)
 					continue
 				}
 
 				syncCount++
-				log.Infof("✓ 表 %s 全量同步完成,已更新版本为 %d", sysTable.Name, sysTable.Version)
+				t.clearFailureLog(sysTable.Name)
+				logger.Infof("✓ 表 %s 全量同步完成,已更新版本为 %d", sysTable.Name, sysTable.Version)
 			} else {
-				log.Debugf("表 %s 版本不一致但未发布(DB=%d, Redis=%d, publish_flag=%d),跳过同步",
+				logger.Debugf("表 %s 版本不一致但未发布(DB=%d, Redis=%d, publish_flag=%d),跳过同步",
 					sysTable.Name, sysTable.Version, redisVersion.Version, sysTable.PublishFlag)
 			}
 		}
 	}
 
-	log.Infof("表版本同步任务执行完成,共同步 %d 张表", syncCount)
+	if syncCount > 0 {
+		logger.Infof("表版本同步任务执行完成,共同步 %d 张表", syncCount)
+	}
 }
 
 // getRedisVersion 从Redis获取版本信息
@@ -385,7 +421,8 @@ func boolToInt64(value *bool) int64 {
 
 // fullSyncTable 全量同步表数据(步骤二实现)
 func (t *TableVersionSyncTask) fullSyncTable(ctx context.Context, tableName string) error {
-	log.Infof("========== 开始全量同步表: %s ==========", tableName)
+	logger := log.FromContext(ctx)
+	logger.Infof("========== 开始全量同步表: %s ==========", tableName)
 
 	// 1. 从Writer注册表中获取对应的Writer
 	writer, found := t.writerRegistry.GetWriter(tableName)
@@ -400,9 +437,37 @@ func (t *TableVersionSyncTask) fullSyncTable(ctx context.Context, tableName stri
 
 	// 3. 检查二级索引(可选)
 	if writer.CheckSecondIndex(ctx) {
-		log.Infof("表 %s 二级索引检查通过", tableName)
+		logger.Infof("表 %s 二级索引检查通过", tableName)
 	}
 
-	log.Infof("========== 表 %s 全量同步完成 ==========", tableName)
+	logger.Infof("========== 表 %s 全量同步完成 ==========", tableName)
 	return nil
+}
+
+func (t *TableVersionSyncTask) contextForTable(ctx context.Context, tableName string) context.Context {
+	if t.logDisabled || !t.shouldLogFailure(tableName) {
+		return redis_writer.WithLogger(ctx, log.NewLogger(zap.NewNop()))
+	}
+	return ctx
+}
+
+func (t *TableVersionSyncTask) shouldLogFailure(tableName string) bool {
+	t.logMu.Lock()
+	defer t.logMu.Unlock()
+	if t.lastFailureLog == nil {
+		t.lastFailureLog = make(map[string]time.Time)
+	}
+	now := time.Now()
+	last, ok := t.lastFailureLog[tableName]
+	if ok && now.Sub(last) < t.logInterval {
+		return false
+	}
+	t.lastFailureLog[tableName] = now
+	return true
+}
+
+func (t *TableVersionSyncTask) clearFailureLog(tableName string) {
+	t.logMu.Lock()
+	delete(t.lastFailureLog, tableName)
+	t.logMu.Unlock()
 }
