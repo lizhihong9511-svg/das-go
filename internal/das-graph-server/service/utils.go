@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/base64"
-	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -419,13 +418,13 @@ func (v *FileSecurityValidator) ValidateXMLFileContent(content []byte, fileName 
 	content = removeBOM(content)
 	// 1. 安全检查
 	if !v.IsFileSafe(content, fileName) {
-		return errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("文件安全检查未通过: %s,文件可能包含恶意代码", fileName))
+		return errors.WithCode(code.ErrBusinessCode, "文件安全检查未通过: %s,文件可能包含恶意代码", fileName)
 	}
 
 	// 2. 格式检查: XML文件应以 <?xml 或 < 开头
 	textContent := strings.TrimSpace(string(content))
 	if !strings.HasPrefix(textContent, "<?xml") && !strings.HasPrefix(textContent, "<") {
-		return errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("XML文件格式错误: %s,文件应以 <?xml 或 < 开头", fileName))
+		return errors.WithCode(code.ErrBusinessCode, "XML文件格式错误: %s,文件应以 <?xml 或 < 开头", fileName)
 	}
 
 	return nil
@@ -445,13 +444,13 @@ func removeBOM(content []byte) []byte {
 func (v *FileSecurityValidator) ValidateSVGFileContent(content []byte, fileName string) error {
 	// 1. 安全检查
 	if !v.IsFileSafe(content, fileName) {
-		return errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("文件安全检查未通过: %s,文件可能包含恶意代码", fileName))
+		return errors.WithCode(code.ErrBusinessCode, "文件安全检查未通过: %s,文件可能包含恶意代码", fileName)
 	}
 
 	// 2. 格式检查: SVG文件应包含 <svg 标签
 	textContent := strings.TrimSpace(string(content))
 	if !strings.Contains(textContent, "<svg") {
-		return errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("SVG文件格式错误: %s,文件应包含 <svg> 标签", fileName))
+		return errors.WithCode(code.ErrBusinessCode, "SVG文件格式错误: %s,文件应包含 <svg> 标签", fileName)
 	}
 
 	return nil

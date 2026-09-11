@@ -81,7 +81,7 @@ func testCalculateLinePowerSupplyCase1(t *testing.T, topoSrv *topoAnalysisServic
 	}
 
 	// 调用函数进行测试
-	result := topoSrv.calculateLinePowerSupply(allPowerPaths, orderedSwitchIds)
+	result := topoSrv.calculateLinePowerSupply(context.Background(), allPowerPaths, orderedSwitchIds)
 
 	// 输出测试结果
 	t.Logf("测试用例1 - 计算得到的线路供电开关状态: %d条线路", len(result))
@@ -179,7 +179,7 @@ func testCalculateLinePowerSupplyCase2(t *testing.T, topoSrv *topoAnalysisServic
 	}
 
 	// 调用函数进行测试
-	result := topoSrv.calculateLinePowerSupply(allPowerPaths, orderedSwitchIds)
+	result := topoSrv.calculateLinePowerSupply(context.Background(), allPowerPaths, orderedSwitchIds)
 
 	// 输出测试结果
 	t.Logf("测试用例3 - 计算得到的线路供电开关状态: %d条线路", len(result))

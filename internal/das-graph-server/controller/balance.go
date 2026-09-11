@@ -4,6 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 )
@@ -23,9 +24,7 @@ func InstallBalanceRouter(router *gin.Engine) {
 		balanceGroup.GET("/queryRelationShipByGraphId", balanceCtrl.QueryRelationShipByGraphId)
 		// 根据图ID查询资产类型映射
 		balanceGroup.GET("/queryAssetKindMapByGraphId", balanceCtrl.QueryAssetKindMapByGraphId)
-
-		// 根据图ID查询资产类型映射
-		balanceGroup.GET("/queryAssetKindMapByGraphId", balanceCtrl.QueryAssetKindMapByGraphId)
+		// 根据图ID查询关系映射
 		balanceGroup.GET("/queryRelationShipMapByGraphId", balanceCtrl.QueryRelationShipMapByGraphId)
 	}
 
@@ -119,7 +118,6 @@ func (ctrl *BalanceController) QueryRelationShipByGraphId(c *gin.Context) {
 
 	response.WriteDasResponse(c, nil, result)
 }
-
 
 // QueryRelationShipMapByGraphId 根据图ID查询关系映
 // QueryRelationShipMapByGraphId 根据图ID查询关系映射

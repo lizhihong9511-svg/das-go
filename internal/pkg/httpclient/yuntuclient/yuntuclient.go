@@ -147,7 +147,7 @@ type yuntuResponse[T any] struct {
 	// Code 业务错误码
 	Code int `json:"code"`
 
-	// Msg 对外展示的信息
+	// Msg 对外展示的
 	Msg string `json:"msg"`
 
 	// Data 数据

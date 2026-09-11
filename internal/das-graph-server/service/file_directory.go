@@ -88,7 +88,7 @@ func (s *fileDirectoryService) DelDirectory(ctx context.Context, dto api.DelDire
 		}
 
 		// 3. 检查是否有子文件夹
-		hasDirectory, err := s.checkHasDirectory(dto.DirectoryID)
+		hasDirectory, err := s.checkHasDirectory(ctx, dto.DirectoryID)
 		if err != nil {
 			return err
 		}
@@ -213,11 +213,11 @@ func (s *fileDirectoryService) checkParams(ctx context.Context, repo store.FileD
 	}
 	return nil
 }
-func (s *fileDirectoryService) checkHasDirectory(directoryId int64) (bool, error) {
+func (s *fileDirectoryService) checkHasDirectory(ctx context.Context, directoryId int64) (bool, error) {
 	// directoryId 作为其他文件的父id，以下情况是不会出现的
 	if directoryId == 0 {
 		return false, errors.WithCode(code.ErrBusinessCode, "directoryId不能为空")
 	}
 
-	return s.repo.ExistsByParentId(context.Background(), directoryId)
+	return s.repo.ExistsByParentId(ctx, directoryId)
 }

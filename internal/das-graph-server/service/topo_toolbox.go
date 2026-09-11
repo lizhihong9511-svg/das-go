@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/das-graph-server/config"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
@@ -19,20 +20,22 @@ import (
 )
 
 // 全局缓存实例
-var graphNodeCache *ristretto.Cache
+// P0-1: 兜底为永不过期的 dummy cache，避免 init 失败或单测环境未初始化时 Get/Set 直接 panic。
+var graphNodeCache = newNoopCache()
 
 func init() {
-	// 创建一个支持最多10000个key，1分钟过期时间的缓存
+	// P1-5: 缓存参数从 config 取，默认值与原硬编码一致（10000 / 20MB / 4）。
+	cfg := config.NewGraphConfig()
 	cache, err := ristretto.NewCache(&ristretto.Config{
-		NumCounters: 10000,    // number of keys to track frequency of (LRU近似).
-		MaxCost:     20 << 20, // 最多20M
-		BufferItems: 4,
+		NumCounters: cfg.CacheNumCounters, // LRU 频率表
+		MaxCost:     cfg.CacheMaxCost,     // 最多 20M
+		BufferItems: cfg.CacheBufferItems,
 	})
 	if err != nil {
 		log.Errorf("初始化缓存失败: %v", err)
-	} else {
-		graphNodeCache = cache
+		return
 	}
+	graphNodeCache = newRistrettoCache(cache)
 }
 
 type TopoToolbox interface {
@@ -47,10 +50,18 @@ type TopoToolbox interface {
 
 type topoToolBoxSrv struct {
 	srv *Service
+	cfg *config.GraphConfig // P1-5: 业务配置注入；可为 nil（单测环境），需判空
 }
 
 func newTopoToolbox(srv *Service) TopoToolbox {
-	return &topoToolBoxSrv{srv: srv}
+	var cfg *config.GraphConfig
+	if srv != nil && srv.graphCfg != nil {
+		cfg = srv.graphCfg
+	} else {
+		// 兜底：使用默认值，确保旧调用方（如直接 newTopoToolbox(nil) 或单测）仍能工作
+		cfg = config.NewGraphConfig()
+	}
+	return &topoToolBoxSrv{srv: srv, cfg: cfg}
 }
 
 func (s *topoToolBoxSrv) QueryAllFeederConnectionTopology(ctx context.Context, feederIds []string) (*model.Graph, error) {
@@ -93,7 +104,13 @@ func (s *topoToolBoxSrv) QueryAllFeederConnectionTopology(ctx context.Context, f
 	for nodeId := range allNodeIds {
 		nodeIds = append(nodeIds, nodeId)
 	}
-	nodeMap, _ := s.GetGraphNodeByIds(ctx, nodeIds)
+	// P0-6: 错误透传——原代码吞掉了 GetGraphNodeByIds 的错误，
+	//   导致批查失败时返回空图，下游无法察觉。
+	nodeMap, err := s.GetGraphNodeByIds(ctx, nodeIds)
+	if err != nil {
+		log.Errorf("批量查询节点信息失败: %v", err)
+		return nil, err
+	}
 
 	return &model.Graph{
 		GraphID:       feederIds[0],
@@ -112,32 +129,30 @@ func (s *topoToolBoxSrv) mergeAdjacencyMaps(target, source map[string]map[string
 	}
 }
 func (s *topoToolBoxSrv) queryFeederAdjacencyMap(ctx context.Context, graphId string, feederIds []string) (map[string]map[string]struct{}, error) {
+	// P0-2: 参数化查询，消除 Cypher 注入。
+	//   - 外部输入字段（graphId / feederIds）走 params；
+	//   - 固定 Cypher 字面量保留为字符串模板。
 	feederIdList := make([]string, 0, len(feederIds))
 	for _, fid := range feederIds {
-		escapedId := strings.ReplaceAll(fid, "'", "\\'")
-		feederIdList = append(feederIdList, "'"+escapedId+"'")
+		feederIdList = append(feederIdList, fid)
 	}
-	feederIdListStr := "[" + strings.Join(feederIdList, ",") + "]"
 
-	escapedGraphId := strings.ReplaceAll(graphId, "'", "\\'")
+	query := "MATCH(f:FILE {id:$graphId}) WITH f as f \n" +
+		"MATCH(n)-[r:Connect]->(m:GRAPH_NODE)-[:FILE_TO]->(f) \n" +
+		"WHERE n.EquipmentContainer IN $feederIds \n" +
+		"   OR n.EquipmentBelongtoFeeder IN $feederIds \n" +
+		"   OR ((n.type = 'Breaker' OR n.type ='LoadBreakSwitch') AND n.normalOpen = 'true')\n" +
+		"   OR ((n.type = 'Breaker' OR n.type ='BusbarSection')\n" +
+		"        AND n.EquipmentContainer STARTS WITH $powerSourcePrefix\n" +
+		"        AND n.fileName CONTAINS $graphId)\n" +
+		"RETURN n.id, m.id"
+	params := map[string]interface{}{
+		"graphId":           graphId,
+		"feederIds":         feederIdList,
+		"powerSourcePrefix": s.cfg.PowerSourcePrefix,
+	}
 
-	query := fmt.Sprintf(
-		"MATCH(f:FILE {id:'%s'}) WITH f as f \n"+
-			"MATCH(n)-[r:Connect]->(m:GRAPH_NODE)-[:FILE_TO]->(f) \n"+
-			"WHERE n.EquipmentContainer IN %s \n"+
-			"   OR n.EquipmentBelongtoFeeder IN %s \n"+
-			"   OR ((n.type = 'Breaker' OR n.type ='LoadBreakSwitch') AND n.normalOpen = 'true')\n"+
-			"   OR ((n.type = 'Breaker' OR n.type ='BusbarSection')\n"+
-			"        AND n.EquipmentContainer STARTS WITH 'PD_30000000_'\n"+
-			"        AND n.fileName CONTAINS '%s')\n"+
-			"RETURN n.id, m.id",
-		escapedGraphId,
-		feederIdListStr,
-		feederIdListStr,
-		escapedGraphId,
-	)
-
-	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询馈线连接拓扑失败: %v", err)
 	}
@@ -241,7 +256,7 @@ func (s *topoToolBoxSrv) QueryGraphById(ctx context.Context, graphId string, lev
 		}
 	}
 	queryTime = time.Now()
-	yxData, err := s.batchQueryDeviceYxData(switchIds, ":SwitchPos")
+	yxData, err := s.batchQueryDeviceYxData(ctx, switchIds, ":SwitchPos")
 	log.Debugf("batchQueryDeviceYxData 执行时间: %v", time.Since(queryTime))
 	if err != nil {
 		return nil, err
@@ -256,12 +271,13 @@ func (s *topoToolBoxSrv) QueryGraphById(ctx context.Context, graphId string, lev
 // 查询与给定图形ID相关的所有图形ID
 // 根据联络开关去关联
 func (s *topoToolBoxSrv) QueryRelatedGraphIds(ctx context.Context, graphId string) []string {
-	query := fmt.Sprintf(
-		"MATCH (n:GRAPH_NODE:ConductingEquipment)-[:FILE_TO]->(:FILE {id:'%s'})\n"+
-			"WITH n WHERE n.type='Breaker' AND n.normalOpen='true' WITH n as linkSwitch\n"+
-			"MATCH(linkSwitch)-[:FILE_TO]->(f:FILE) \n "+
-			"RETURN COLLECT(DISTINCT f.id) as graphIds", graphId)
-	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	// P0-2: 参数化查询，使用 $graphId 参数。
+	query := "MATCH (n:GRAPH_NODE:ConductingEquipment)-[:FILE_TO]->(:FILE {id:$graphId})\n" +
+		"WITH n WHERE n.type='Breaker' AND n.normalOpen='true' WITH n as linkSwitch\n" +
+		"MATCH(linkSwitch)-[:FILE_TO]->(f:FILE) \n " +
+		"RETURN COLLECT(DISTINCT f.id) as graphIds"
+	params := map[string]interface{}{"graphId": graphId}
+	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
 	if err != nil {
 		log.Errorf("查询相关图形ID失败: %v", err)
 		return []string{graphId}
@@ -307,24 +323,23 @@ func (s *topoToolBoxSrv) QueryNodeConnectRelationshipByGraphIds(ctx context.Cont
 	 * 节点数量达到20w以后，方式2性能远优于方式1
 	 */
 	// 构建图形ID查询字符串
-	graphArrStr := make([]string, len(graphIds))
-	for i, id := range graphIds {
-		graphArrStr[i] = fmt.Sprintf("'%s'", id)
-	}
-	graphArrJoined := strings.Join(graphArrStr, ",")
+	// P0-2: 参数化查询，使用 $graphIds 列表参数。
 	// 如果图形ID数量为1，则添加额外的查询条件，只查询指定的图形ID连接关系
 	cond := ""
 	if len(graphIds) == 1 {
-		cond = " AND m.fileName CONTAINS '" + graphIds[0] + "' "
+		cond = " AND m.fileName CONTAINS $singleGraphId "
 	}
 	// 首先查询总的连接关系数量
-	countQuery := fmt.Sprintf(
-		"MATCH (f1:FILE)<-[:FILE_TO]-(n:GRAPH_NODE)-[r:Connect]->(m:GRAPH_NODE)"+
-			" WHERE  f1.id in [%s]"+cond+
-			" WITH COLLECT(DISTINCT(id(r))) as relations"+
-			" RETURN SIZE(relations) as total", graphArrJoined)
+	countQuery := "MATCH (f1:FILE)<-[:FILE_TO]-(n:GRAPH_NODE)-[r:Connect]->(m:GRAPH_NODE)" +
+		" WHERE  f1.id in $graphIds" + cond +
+		" WITH COLLECT(DISTINCT(id(r))) as relations" +
+		" RETURN SIZE(relations) as total"
 
-	countResult, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(countQuery, nil, nil)
+	params := map[string]interface{}{"graphIds": graphIds}
+	if len(graphIds) == 1 {
+		params["singleGraphId"] = graphIds[0]
+	}
+	countResult, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(countQuery, params, nil)
 	if err != nil {
 		log.Errorf("查询连接关系总数失败: %v", err)
 		return nil, err
@@ -351,13 +366,20 @@ func (s *topoToolBoxSrv) QueryNodeConnectRelationshipByGraphIds(ctx context.Cont
 	// 分批查询连接关系，每批最多20000条
 	const batchSize = 20000
 	for i := int64(0); i < totalNode; i += batchSize {
-		query := fmt.Sprintf(
-			"MATCH (f1:FILE)<-[:FILE_TO]-(n:GRAPH_NODE)-[r:Connect]->(m:GRAPH_NODE)"+
-				" WHERE f1.id in [%s]"+cond+
-				" RETURN DISTINCT n.id as nid,m.id as mid ORDER BY n.id SKIP %d LIMIT %d",
-			graphArrJoined, i, batchSize)
+		// P0-2: 参数化查询，使用 $graphIds / $skip / $limit 参数。
+		query := "MATCH (f1:FILE)<-[:FILE_TO]-(n:GRAPH_NODE)-[r:Connect]->(m:GRAPH_NODE)" +
+			" WHERE f1.id in $graphIds" + cond +
+			" RETURN DISTINCT n.id as nid,m.id as mid ORDER BY n.id SKIP $skip LIMIT $limit"
+		params := map[string]interface{}{
+			"graphIds": graphIds,
+			"skip":     i,
+			"limit":    batchSize,
+		}
+		if len(graphIds) == 1 {
+			params["singleGraphId"] = graphIds[0]
+		}
 
-		result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+		result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
 		if err != nil {
 			log.Errorf("查询连接关系失败: %v", err)
 			continue
@@ -423,14 +445,11 @@ func (s *topoToolBoxSrv) GetGraphNodeByIds(ctx context.Context, nodeIds []string
 			batchList := notFoundIds[i:end]
 
 			// 构建查询语句
-			idList := make([]string, len(batchList))
-			for j, id := range batchList {
-				idList[j] = fmt.Sprintf("'%s'", id)
-			}
-			query := fmt.Sprintf("MATCH(n:GRAPH_NODE) WHERE n.id in [%s] RETURN n",
-				strings.Join(idList, ","))
+			// P0-2: 参数化查询，使用 $nodeIds 列表参数。
+			query := "MATCH(n:GRAPH_NODE) WHERE n.id in $nodeIds RETURN n"
+			params := map[string]interface{}{"nodeIds": batchList}
 
-			result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+			result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
 			if err != nil {
 				log.Errorf("查询节点信息失败: %v", err)
 				continue
@@ -454,8 +473,8 @@ func (s *topoToolBoxSrv) GetGraphNodeByIds(ctx context.Context, nodeIds []string
 				clonedNode := node.CloneWithoutYxData()
 				nodeMap[node.ID] = clonedNode
 
-				// 将节点添加到缓存，设置成本为1，过期时间为5分钟
-				graphNodeCache.SetWithTTL(node.ID, node, 1, 1*time.Minute)
+				// 将节点添加到缓存，设置成本为1，过期时间由配置决定
+				graphNodeCache.SetWithTTL(node.ID, node, 1, s.cfg.CacheTTL)
 			}
 		}
 	}
@@ -497,9 +516,13 @@ func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feed
 		// 加上出线开关、站内母线
 		// 母线会与其他的馈线相交，因此与母线相连的节点可能不属于馈线下的
 		"OR((n.type = 'Breaker' OR n.type ='BusbarSection')\n" +
-		"   AND n.EquipmentContainer STARTS WITH 'PD_30000000_')\n" +
+		"   AND n.EquipmentContainer STARTS WITH $powerSourcePrefix)\n" +
 		"RETURN n.id,m.id"
-	params = map[string]interface{}{"feederId": feederId, "graphId": graphId}
+	params = map[string]interface{}{
+		"feederId":          feederId,
+		"graphId":           graphId,
+		"powerSourcePrefix": s.cfg.PowerSourcePrefix,
+	}
 	result, err = s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
 	if err != nil {
 		log.Errorf("查询馈线连接拓扑失败: %v", err)
@@ -509,11 +532,27 @@ func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feed
 	adjacencyMap := make(map[string]map[string]struct{})
 	for result.Next() {
 		record := result.Record()
-		id1Value, _ := record.Get("n.id")
-		id2Value, _ := record.Get("m.id")
+		// P0-3: 不安全类型断言 ——
+		//   原代码：id1, _ := id1Value.(string) 在断言失败时 id1=""，
+		//   仍会写入 adjacencyMap，导致空字符串 key 污染下游。
+		//   现改为显式 ok 检查 + 失败时记日志并跳过。
+		id1Value, ok1 := record.Get("n.id")
+		if !ok1 {
+			log.Warnf("QueryFeederConnectionTopology 记录缺少 n.id 字段，跳过该行")
+			continue
+		}
+		id2Value, ok2 := record.Get("m.id")
+		if !ok2 {
+			log.Warnf("QueryFeederConnectionTopology 记录缺少 m.id 字段，跳过该行")
+			continue
+		}
 
-		id1, _ := id1Value.(string)
-		id2, _ := id2Value.(string)
+		id1, ok1Str := id1Value.(string)
+		id2, ok2Str := id2Value.(string)
+		if !ok1Str || !ok2Str {
+			log.Warnf("QueryFeederConnectionTopology 节点 ID 类型非 string，got id1=%T id2=%T，跳过该行", id1Value, id2Value)
+			continue
+		}
 
 		// 初始化map如果不存在
 		if _, exists := adjacencyMap[id1]; !exists {
@@ -547,7 +586,13 @@ func (s *topoToolBoxSrv) QueryFeederConnectionTopology(ctx context.Context, feed
 			switchIds[nodeMap[node].ID] = struct{}{}
 		}
 	}
-	yxData, err := s.batchQueryDeviceYxData(switchIds, ":SwitchPos")
+	// P0-5: 错误透传——原代码吞掉了 batchQueryDeviceYxData 的错误，
+	//   导致 Redis 故障时仍返回了"无遥信"的图，下游误以为成功。
+	yxData, err := s.batchQueryDeviceYxData(ctx, switchIds, ":SwitchPos")
+	if err != nil {
+		log.Errorf("批量查询设备遥信失败: %v", err)
+		return nil, err
+	}
 	graph := &model.Graph{
 		GraphID:       graphId,
 		GraphNodes:    nodeMap,
@@ -641,7 +686,7 @@ func (s *topoToolBoxSrv) GetDeviceElectricSides(ctx context.Context, graphId str
 	}
 	// 正常情况下开关最多只有两侧方向
 	if len(neighbors) > 2 {
-		return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("连接模型异常，开关[%s]有多侧连接方向:[%d]", switchId, len(neighbors)))
+		return nil, errors.WithCode(code.ErrBusinessCode, "连接模型异常，开关[%s]有多侧连接方向:[%d]", switchId, len(neighbors))
 	}
 
 	/*
@@ -697,22 +742,16 @@ func (s *topoToolBoxSrv) GetDeviceElectricSides(ctx context.Context, graphId str
 // getRelationMapByGraphIds只能获取到具有连接关系的节点，无法获取所有的节点
 // 如果出现孤立节点，无法查询出来,所以这里需要额外查询
 func (s *topoToolBoxSrv) QueryAllConductiveEquipmentNodeIds(ctx context.Context, graphIds []string) ([]string, error) {
-	// 构建图形ID查询字符串
-	graphArrStr := make([]string, len(graphIds))
-	for i, id := range graphIds {
-		graphArrStr[i] = fmt.Sprintf("'%s'", id)
-	}
-	graphArrJoined := strings.Join(graphArrStr, ",")
+	// P0-2: 参数化查询，使用 $graphIds 列表参数。
+	// 这里需要先走FILE索引查询到f节点，然后通过f节点查询相关的n节点
+	query := "MATCH(f:FILE) WHERE f.id in $graphIds WITH f as f\n" +
+		"MATCH(n:GRAPH_NODE)-[:FILE_TO]->(f:FILE) \n" +
+		"WHERE (n:PowerSystemResource OR n:ConnectivityNode OR n:PoleCode) \n" +
+		"AND NOT n:Analog AND NOT n:Discrete\n" +
+		"RETURN COLLECT(DISTINCT(n.id)) as ids"
+	params := map[string]interface{}{"graphIds": graphIds}
 
-	query := fmt.Sprintf(
-		// 这里需要先走FILE索引查询到f节点，然后通过f节点查询相关的n节点
-		"MATCH(f:FILE) WHERE f.id in [%s] WITH f as f\n"+
-			"MATCH(n:GRAPH_NODE)-[:FILE_TO]->(f:FILE) \n"+
-			"WHERE (n:PowerSystemResource OR n:ConnectivityNode OR n:PoleCode) \n"+
-			"AND NOT n:Analog AND NOT n:Discrete\n"+
-			"RETURN COLLECT(DISTINCT(n.id)) as ids", graphArrJoined)
-
-	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, nil, nil)
+	result, err := s.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, params, nil)
 	if err != nil {
 		log.Errorf("查询导电设备节点ID失败: %v", err)
 		return nil, err
@@ -740,7 +779,8 @@ func (s *topoToolBoxSrv) QueryAllConductiveEquipmentNodeIds(ctx context.Context,
 }
 
 // batchQueryDeviceYxData 批量查询设备开关位置遥信数据
-func (s *topoToolBoxSrv) batchQueryDeviceYxData(deviceIds map[string]struct{}, yxKey string) (map[string]*model.DeviceYxData, error) {
+// P0-4: 增加 ctx 参数透传至 Redis pipeline，与上层请求生命周期对齐。
+func (s *topoToolBoxSrv) batchQueryDeviceYxData(ctx context.Context, deviceIds map[string]struct{}, yxKey string) (map[string]*model.DeviceYxData, error) {
 	// 将设备ID集合转换为有序列表
 	deviceIdsList := make([]string, 0, len(deviceIds))
 	for deviceId := range deviceIds {
@@ -755,7 +795,7 @@ func (s *topoToolBoxSrv) batchQueryDeviceYxData(deviceIds map[string]struct{}, y
 
 	fields := []string{"value", "quality"}
 
-	data, err := s.batchGetRedisHashFields(redisKeys, fields)
+	data, err := s.batchGetRedisHashFields(ctx, redisKeys, fields)
 	if err != nil {
 		return nil, err
 	}
@@ -776,7 +816,8 @@ func (s *topoToolBoxSrv) batchQueryDeviceYxData(deviceIds map[string]struct{}, y
 }
 
 // batchGetRedisHashFields 批量查询redis数据
-func (s *topoToolBoxSrv) batchGetRedisHashFields(redisKeys []string, fields []string) (map[string]map[string]string, error) {
+// P0-4: 增加 ctx 参数，使 Redis 查询能感知上层取消/超时，避免请求取消后仍继续 IO。
+func (s *topoToolBoxSrv) batchGetRedisHashFields(ctx context.Context, redisKeys []string, fields []string) (map[string]map[string]string, error) {
 	result := make(map[string]map[string]string)
 
 	// 使用pipeline方式批量查询
@@ -785,11 +826,11 @@ func (s *topoToolBoxSrv) batchGetRedisHashFields(redisKeys []string, fields []st
 	// 为每个key创建HMGET命令
 	cmds := make([]*redis.SliceCmd, len(redisKeys))
 	for i, key := range redisKeys {
-		cmds[i] = pipe.HMGet(context.Background(), key, fields...)
+		cmds[i] = pipe.HMGet(ctx, key, fields...)
 	}
 
 	// 执行pipeline
-	_, err := pipe.Exec(context.Background())
+	_, err := pipe.Exec(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -815,4 +856,50 @@ func (s *topoToolBoxSrv) batchGetRedisHashFields(redisKeys []string, fields []st
 	}
 
 	return result, nil
+}
+
+// =============================================================================
+// P0-1 修复：GraphNodeCache 抽象层
+// ----------------------------------------------------------------
+// 设计要点：
+//   1. 对外暴露极简接口（Get / SetWithTTL），不暴露 ristretto 实现细节；
+//   2. 默认实现为 noopCache（永不命中、永不存储），用于：
+//      - init() 失败降级
+//      - 单测环境未注入缓存
+//      - 配置文件禁用缓存
+//   3. 真实实现为 ristrettoCache，仅做薄包装，便于以后替换实现。
+// =============================================================================
+
+// GraphNodeCache 节点缓存抽象接口（P0-1）
+type GraphNodeCache interface {
+	Get(key string) (interface{}, bool)
+	SetWithTTL(key string, value interface{}, cost int64, ttl time.Duration)
+}
+
+// noopCache 永不命中、永不存储的安全实现
+type noopCache struct{}
+
+func newNoopCache() GraphNodeCache                                                           { return &noopCache{} }
+func (c *noopCache) Get(key string) (interface{}, bool)                                      { return nil, false }
+func (c *noopCache) SetWithTTL(key string, value interface{}, cost int64, ttl time.Duration) {}
+
+// ristrettoCache 基于 dgraph-io/ristretto 的实现
+type ristrettoCache struct {
+	c *ristretto.Cache
+}
+
+func newRistrettoCache(c *ristretto.Cache) GraphNodeCache {
+	return &ristrettoCache{c: c}
+}
+func (c *ristrettoCache) Get(key string) (interface{}, bool) {
+	if c == nil || c.c == nil {
+		return nil, false
+	}
+	return c.c.Get(key)
+}
+func (c *ristrettoCache) SetWithTTL(key string, value interface{}, cost int64, ttl time.Duration) {
+	if c == nil || c.c == nil {
+		return
+	}
+	c.c.SetWithTTL(key, value, cost, ttl)
 }

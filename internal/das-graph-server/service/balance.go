@@ -154,8 +154,9 @@ func (b *balanceService) QueryRelationShipByGraphId(ctx context.Context, graphId
 		return nil, err
 	}
 	rootNode := &api.TreeNodeDTO{
-		ID:       outputBreaker.ID,
-		Children: make([]*api.TreeNodeDTO, 0),
+		ID:         outputBreaker.ID,
+		Attributes: outputBreaker.Properties,
+		Children:   make([]*api.TreeNodeDTO, 0),
 	}
 	// 使用深度优先搜索构建树
 	visited := make(map[*model.GraphNode]bool)

@@ -6,6 +6,7 @@
 package service
 
 import (
+	"git.utapp.cn/das-go/internal/das-graph-server/config"
 	"git.utapp.cn/das-go/internal/das-graph-server/store"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/database"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
@@ -29,6 +30,8 @@ type Service struct {
 	mqClient *rocketmqclient.Client // 消息队列客户端
 	graphdb  *falkordb.FalkorDB
 	redisIns *redis.Redis
+	// P1-5: 图核心业务配置注入（之前硬编码在 topo_toolbox.go 等处）
+	graphCfg *config.GraphConfig
 	// 需要的依赖可以继续添加
 	// ...
 }
@@ -42,6 +45,7 @@ func NewService() *Service {
 		mqClient: mq,
 		graphdb:  graphdatabase.GetGraphDB(),
 		redisIns: redisIns,
+		graphCfg: config.NewGraphConfig(),
 	}
 }
 

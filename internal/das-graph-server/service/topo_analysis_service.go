@@ -832,7 +832,7 @@ func (t *topoAnalysisService) GetRunMode(ctx context.Context, graphId string) (*
 		}
 	}
 	// 处理交流联网的场景
-	xlgd := t.calculateLinePowerSupply(allPowerPaths, orderedSwitchIds)
+	xlgd := t.calculateLinePowerSupply(ctx, allPowerPaths, orderedSwitchIds)
 	return &api.RunModeDTO{Dlyx: dlyx, Kgs: kgs, Xlgd: xlgd}, nil
 }
 
@@ -873,7 +873,7 @@ func (t *topoAnalysisService) getBfsOrderedSwitches(graph *model.Graph, startNod
 }
 
 // calculateLinePowerSupply 计算各线路供电时的开关状态
-func (t *topoAnalysisService) calculateLinePowerSupply(allPowerPaths [][]*model.GraphNode, orderedSwitchIds []string) []*api.LinePowerSupply {
+func (t *topoAnalysisService) calculateLinePowerSupply(ctx context.Context, allPowerPaths [][]*model.GraphNode, orderedSwitchIds []string) []*api.LinePowerSupply {
 	var refMap = make(map[string]string)
 	var refIds = make(map[string]struct{})
 	for _, path := range allPowerPaths {
@@ -888,7 +888,7 @@ func (t *topoAnalysisService) calculateLinePowerSupply(allPowerPaths [][]*model.
 	for refId := range refIds {
 		ids = append(ids, refId)
 	}
-	nodes, err := t.srv.TopoToolbox().GetGraphNodeByIds(context.Background(), ids)
+	nodes, err := t.srv.TopoToolbox().GetGraphNodeByIds(ctx, ids)
 	if err == nil {
 		for _, node := range nodes {
 			refMap[node.ID] = node.Name

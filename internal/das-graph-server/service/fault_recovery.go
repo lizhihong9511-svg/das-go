@@ -409,14 +409,14 @@ func (f *faultRecoveryServiceImpl) QueryAdjacentFaGraphAndFeederTopology(ctx con
 func (f *faultRecoveryServiceImpl) QueryRelatedOpenSwitchBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.SwitchDTO, error) {
 	graph, err := f.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelOne)
 	if err != nil {
-		return nil, errors.WithCode(code.ErrBusinessCode, "查询图数据失败(QueryGraphById)", graphId, err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询图数据失败(QueryGraphById): graphId=%s, err=%v", graphId, err)
 	}
 	graphTree := graph.ToGraphTree(nil)
 
 	// 查找起始节点
 	startNode := findNodeInTree(graphTree, switchId)
 	if startNode == nil {
-		return nil, errors.WithCode(code.ErrBusinessCode, "未找到起始节点", switchId)
+		return nil, errors.WithCode(code.ErrBusinessCode, "未找到起始节点: switchId=%s", switchId)
 	}
 	// 获取所有路径
 	allPaths := getAllPathsFromRootToLeaves(startNode)

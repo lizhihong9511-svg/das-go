@@ -4,7 +4,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopofile"
@@ -147,19 +146,19 @@ func (s *topoFileService) GetFileStoragePath(ctx context.Context, graphId int64,
 
 	// 检查文件是否存在
 	if file == nil {
-		return "", errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("该版本的%s类型文件不存在！", fileType))
+		return "", errors.WithCode(code.ErrBusinessCode, "该版本的%s类型文件不存在！", fileType)
 	}
 
 	// 检查文件路径
 	filePath := converter.StringValue(file.FilePath)
 	if filePath == "" {
-		return "", errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("该版本的%s类型文件不存在！", fileType))
+		return "", errors.WithCode(code.ErrBusinessCode, "该版本的%s类型文件不存在！", fileType)
 	}
 
 	// 检查物理文件是否存在
 	_, err = os.Stat(filePath)
 	if os.IsNotExist(err) {
-		return "", errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("该版本的%s类型文件异常！", fileType))
+		return "", errors.WithCode(code.ErrBusinessCode, "该版本的%s类型文件异常！", fileType)
 	}
 	if err != nil {
 		return "", errors.WithStack(err)
