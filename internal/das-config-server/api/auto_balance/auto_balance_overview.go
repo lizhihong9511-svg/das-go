@@ -108,9 +108,21 @@ type StorageStatusVO struct {
 	// 微网MRID
 	MicrogridMrid string `json:"microgridMrid"`
 
+	// 是否处于并网SOC维护状态
+	IsGridSOCMaintaining bool `json:"isGridSOCMaintaining"`
+
 	// 储能设备状态列表
 	Storages []StorageItemVO `json:"storages"`
 }
+
+// StorageItemState 单台储能设备运行状态枚举
+type StorageItemState string
+
+const (
+	StorageItemStateCharging    StorageItemState = "charging"
+	StorageItemStateDischarging StorageItemState = "discharging"
+	StorageItemStateIdle        StorageItemState = "idle"
+)
 
 // StorageItemVO 单台储能设备实时状态
 type StorageItemVO struct {
@@ -127,7 +139,7 @@ type StorageItemVO struct {
 	CurrentPower float64 `json:"currentPower"`
 
 	// 运行状态：charging/discharging/idle
-	State string `json:"state"`
+	State StorageItemState `json:"state"`
 }
 
 // AutoBalanceHistoryPageVO 自平衡调控记录分页响应VO

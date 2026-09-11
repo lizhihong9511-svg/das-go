@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"strconv"
@@ -109,6 +110,10 @@ const (
 
 	// ErrStopMod 储能模块故障
 	ErrStopMod = "ErrStop_Mod1,ErrStop_Mod2,ErrStop_Mod3,ErrStop_Mod4,ErrStop_Mod5"
+
+	// StorageCommFailure 储能设备通讯状态遥信点号（0=正常, 1=通讯失败）
+	// 设备级(整台一个)，与 ErrStop_ModN(模块级)区分
+	StorageCommFailure = "Comm_Failure"
 
 	// PVPowerYC 光伏功率遥测点号
 	PVPowerYC = "TotW"
@@ -228,6 +233,11 @@ type autoBalanceService struct {
 	powerCache        map[string]float64
 	powerCacheTime    map[string]time.Time
 	powerMutex        sync.RWMutex
+	// 配变额定功率缓存（key=radioAreaMrid, value=ratedPowerkW）
+	// 同一台区多个储能共享一个配变，按台区缓存命中率更高
+	transformerPowerCache     map[string]float64
+	transformerPowerCacheTime map[string]time.Time
+	transformerPowerMutex     sync.RWMutex
 	// modes 按微网管理当前运行模式
 	// 与 cancelFuncs 同由 s.mutex 保护：保证"服务是否运行"与"当前模式"两个视图原子一致，
 	// 避免出现 cancelFuncs 已删除而 mode 仍残留（或反之）的瞬时不一致
@@ -288,32 +298,34 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 	svcCtx, svcCancel := context.WithCancel(context.Background())
 	client, _ := message.GetNATSClient()
 	svc := &autoBalanceService{
-		srv:                    srv,
-		controllerService:      ctrlSvc,
-		redisCli:               redisCli,
-		ctx:                    svcCtx,
-		cancel:                 svcCancel,
-		cancelFuncs:            make(map[string]context.CancelFunc),
-		doneFuncs:              make(map[string]chan struct{}),
-		states:                 make(map[string]AutoBalanceState),
-		executing:              make(map[string]bool),
-		capacityCache:          make(map[string]float64),
-		capacityCacheTime:      make(map[string]time.Time),
-		powerCache:             make(map[string]float64),
-		powerCacheTime:         make(map[string]time.Time),
-		modes:                  make(map[string]AutoBalanceMode),
-		gridYxLostCount:        make(map[string]int),
-		skipCount:              make(map[string]int),
-		pvLimitedDevices:       make(map[string]map[string]bool),
-		pvSwitchEnabledDevices: make(map[string]map[string]bool),
-		pvReConfirmDevices:     make(map[string]map[string]bool),
-		pvLimitedLevels:        make(map[string]map[string]int),
-		pvEquipmentCache:       make(map[string][]*tbaseequipment.TBaseEquipment),
-		pvEquipmentCacheTime:   make(map[string]time.Time),
-		pvLimSwitchIsYK:        getPVLimSwitchIsYK(),
-		storageSocSoftStates:   make(map[string]string),
-		natsCli:                client,
-		historyCh:              make(chan *tautobalancehistory.TAutoBalanceHistory, 64),
+		srv:                       srv,
+		controllerService:         ctrlSvc,
+		redisCli:                  redisCli,
+		ctx:                       svcCtx,
+		cancel:                    svcCancel,
+		cancelFuncs:               make(map[string]context.CancelFunc),
+		doneFuncs:                 make(map[string]chan struct{}),
+		states:                    make(map[string]AutoBalanceState),
+		executing:                 make(map[string]bool),
+		capacityCache:             make(map[string]float64),
+		capacityCacheTime:         make(map[string]time.Time),
+		powerCache:                make(map[string]float64),
+		powerCacheTime:            make(map[string]time.Time),
+		transformerPowerCache:     make(map[string]float64),
+		transformerPowerCacheTime: make(map[string]time.Time),
+		modes:                     make(map[string]AutoBalanceMode),
+		gridYxLostCount:           make(map[string]int),
+		skipCount:                 make(map[string]int),
+		pvLimitedDevices:          make(map[string]map[string]bool),
+		pvSwitchEnabledDevices:    make(map[string]map[string]bool),
+		pvReConfirmDevices:        make(map[string]map[string]bool),
+		pvLimitedLevels:           make(map[string]map[string]int),
+		pvEquipmentCache:          make(map[string][]*tbaseequipment.TBaseEquipment),
+		pvEquipmentCacheTime:      make(map[string]time.Time),
+		pvLimSwitchIsYK:           getPVLimSwitchIsYK(),
+		storageSocSoftStates:      make(map[string]string),
+		natsCli:                   client,
+		historyCh:                 make(chan *tautobalancehistory.TAutoBalanceHistory, 64),
 	}
 
 	// 启动定时清理缓存的 goroutine，防止已下线设备的缓存永久残留
@@ -467,9 +479,20 @@ func (s *autoBalanceService) cleanExpiredCache() {
 	}
 	s.pvEquipmentMutex.Unlock()
 
-	if capacityCleaned > 0 || powerCleaned > 0 || pvEquipmentCleaned > 0 {
-		log.Debugf("储能自平衡服务:缓存清理完成, 清理容量缓存%d条, 功率缓存%d条, 光伏设备缓存%d条",
-			capacityCleaned, powerCleaned, pvEquipmentCleaned)
+	s.transformerPowerMutex.Lock()
+	var transformerPowerCleaned int
+	for mrid, expire := range s.transformerPowerCacheTime {
+		if now.After(expire) {
+			delete(s.transformerPowerCache, mrid)
+			delete(s.transformerPowerCacheTime, mrid)
+			transformerPowerCleaned++
+		}
+	}
+	s.transformerPowerMutex.Unlock()
+
+	if capacityCleaned > 0 || powerCleaned > 0 || pvEquipmentCleaned > 0 || transformerPowerCleaned > 0 {
+		log.Debugf("储能自平衡服务:缓存清理完成, 清理容量缓存%d条, 功率缓存%d条, 光伏设备缓存%d条, 配变功率缓存%d条",
+			capacityCleaned, powerCleaned, pvEquipmentCleaned, transformerPowerCleaned)
 	}
 }
 
@@ -1316,7 +1339,7 @@ func buildStorageFaultKeys(storage *tbaseequipment.TBaseEquipment) []string {
 
 // isStorageFaultFromData 依据已批量读回的遥信数据判断单台储能是否故障（纯内存解析，不访问Redis）
 // 遥信点: ErrStop_Mod1~ErrStop_Mod5，值为1表示故障,0表示正常。
-// 任一模块遥信值为1即故障；全部遥信点无效/quality非1时按通信异常判定为故障。
+// 全部模块遥信值为1即故障；全部遥信点无效/quality非1时按通信异常判定为故障。
 func isStorageFaultFromData(storage *tbaseequipment.TBaseEquipment, allData map[string]map[string]string) bool {
 	errStopModTags := strings.Split(ErrStopMod, ",")
 
@@ -1368,9 +1391,9 @@ func isStorageFaultFromData(storage *tbaseequipment.TBaseEquipment, allData map[
 		return true
 	}
 
-	// 如果有任何一个模块故障,则判定为故障
-	if faultDataCount > 0 {
-		log.Errorf("储能自平衡服务:储能设备%s有%d个模块故障,判定为故障",
+	// 如果所有有效模块都故障,则判定为故障
+	if faultDataCount == validDataCount {
+		log.Errorf("储能自平衡服务:储能设备%s全部%d个模块均故障,判定为故障",
 			storage.Mrid, faultDataCount)
 		return true
 	}
@@ -1510,78 +1533,138 @@ func (s *autoBalanceService) parseRatedPower(storage *tbaseequipment.TBaseEquipm
 	return 0
 }
 
-// buildStorageSOCKeys 构建单个储能的 SOC key 列表（主点 + BMS 备用点）
-// 返回主 SOC 的完整 key（keys[0]）与全部 key 列表
+// buildStorageSOCKeys 构建单个储能的 SOC key 列表（主点 + BMS + 通讯状态 + 模块故障）
 func buildStorageSOCKeys(storage *tbaseequipment.TBaseEquipment) (socKey string, keys []string) {
 	bmsTags := strings.Split(StorageSOCBMS, ",")
-	keys = make([]string, 0, 1+len(bmsTags))
+	errStopTags := strings.Split(ErrStopMod, ",")
+
+	keys = make([]string, 0, 2+len(bmsTags)+len(errStopTags))
+
+	// 1) 主 SOC
 	socKey = fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, StorageSOCYC)
 	keys = append(keys, socKey)
+
+	// 2) BMS SOC
 	for _, bmsTag := range bmsTags {
 		keys = append(keys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, bmsTag))
+	}
+
+	// 3) 设备通讯状态(遥信)
+	keys = append(keys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, StorageCommFailure))
+
+	// 4) 各模块故障(遥信)
+	for _, modTag := range errStopTags {
+		keys = append(keys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, modTag))
 	}
 	return socKey, keys
 }
 
-// parseSOCFromTelemetry 从已读回的 Redis 遥测数据中解析单台储能的 SOC
-// 优先主SOC点，无效时回退 BMS 主备点取平均；全部无效返回 -1
+// isStorageCommsNormal 判断整台储能通讯是否正常
+// 设备级遥信 StorageCommFailure(=Comm_Failure), 值 0 表示正常, 1 表示通讯失败
+// 数据缺失或质量码无效视为异常（与"故障按异常处理"语义一致）
+func isStorageCommsNormal(storage *tbaseequipment.TBaseEquipment, commKey string, allData map[string]map[string]string) bool {
+	yxData, ok := allData[commKey]
+	if !ok || yxData == nil {
+		log.Warnf("储能自平衡服务:储能设备%s的%s遥信缺失,按通讯异常处理", storage.Mrid, StorageCommFailure)
+		return false
+	}
+	if q, ok := yxData["quality"]; !ok || cast.ToInt(q) != 1 {
+		log.Debugf("储能自平衡服务:储能设备%s的%s质量码无效 quality=%v", storage.Mrid, StorageCommFailure, q)
+		return false
+	}
+	return cast.ToInt(yxData["value"]) == 0 // 0=正常, 1=通讯失败
+}
+
+// isStorageModuleNormal 判断单个 BMS 模块是否健康（无故障且遥信有效）
+// 模块级遥信 ErrStop_ModN, 值 0 表示正常, 1 表示故障
+// 缺失/质量码无效/值=1 均视为不健康
+func isStorageModuleNormal(storage *tbaseequipment.TBaseEquipment, modTag string, yxKey string, allData map[string]map[string]string) bool {
+	yxData, ok := allData[yxKey]
+	if !ok || yxData == nil {
+		return false
+	}
+	if q, ok := yxData["quality"]; !ok || cast.ToInt(q) != 1 {
+		return false
+	}
+	return cast.ToInt(yxData["value"]) == 0
+}
+
+// parseSOCFromTelemetry 从已读回的遥测/遥信数据中解析单台储能 SOC
+// 三层取值:
+//
+//	① 设备通讯正常 + 主 SOC 有效       → 返回主 SOC
+//	② 设备通讯正常 + 模块无故障 + 模块SOC有效子集平均 → 返回平均
+//	③ 通讯异常或无任何有效模块        → 返回 -1
 func parseSOCFromTelemetry(storage *tbaseequipment.TBaseEquipment, socKey string, keys []string, allData map[string]map[string]string) float64 {
-	// 优先读取主SOC点
+	const bmsCount = 5
+	commKey := keys[6]
+	bmsKeys := keys[1 : 1+bmsCount]
+	errKeys := keys[7 : 7+bmsCount]
+
+	// ① 设备通讯判断：通讯失败直接整台不可用
+	if !isStorageCommsNormal(storage, commKey, allData) {
+		log.Warnf("储能自平衡服务:储能设备%s通讯异常,跳过SOC计算", storage.Mrid)
+		return -1
+	}
+
+	// ② 主 SOC 优先(通讯正常前提下)
 	if socData, ok := allData[socKey]; ok && socData != nil {
-		if quality, ok := socData["quality"]; ok && cast.ToInt(quality) == 1 {
+		if q, ok := socData["quality"]; ok && cast.ToInt(q) == 1 {
 			if val, ok := socData["value"]; ok {
 				soc := cast.ToFloat64(val)
 				if soc >= SOCValidMin && soc <= SOCValidMax {
 					return soc
 				}
-				log.Warnf("储能自平衡服务:储能设备%s的主SOC值异常,soc=%.2f,有效范围%.0f-%.0f", storage.Mrid, soc, SOCValidMin, SOCValidMax)
+				log.Warnf("储能自平衡服务:储能设备%s的主SOC值异常,soc=%.2f,有效范围%.0f-%.0f",
+					storage.Mrid, soc, SOCValidMin, SOCValidMax)
 			}
 		} else {
 			log.Debugf("储能自平衡服务:储能设备%s的SOC数据无效,quality=%v,尝试备用方案",
-				storage.Mrid, quality)
+				storage.Mrid, socData["quality"])
 		}
 	}
 
-	// 备用：读取BMS1-BMS5取平均
+	// ③ BMS 平均：通讯正常 + 模块无故障 + SOC 有效
 	bmsTags := strings.Split(StorageSOCBMS, ",")
-	totalSOC := 0.0
+	errStopTags := strings.Split(ErrStopMod, ",")
+
+	var totalSOC float64
 	validCount := 0
-	for i, bmsTag := range bmsTags {
-		bmsKey := keys[i+1]
-		bmsData, ok := allData[bmsKey]
+	for i := 0; i < bmsCount; i++ {
+		// 3a) 模块健康判定（ErrStop_ModN = 0 才纳入）
+		if !isStorageModuleNormal(storage, errStopTags[i], errKeys[i], allData) {
+			log.Debugf("储能自平衡服务:储能设备%s模块%s故障或遥信无效,跳过其SOC",
+				storage.Mrid, errStopTags[i])
+			continue
+		}
+		// 3b) 模块 SOC 取值与质量校验
+		bmsData, ok := allData[bmsKeys[i]]
 		if !ok || bmsData == nil {
 			continue
 		}
-		// 检查通信质量(quality=1表示数据有效)
-		if quality, ok := bmsData["quality"]; ok {
-			if cast.ToInt(quality) != 1 {
-				log.Debugf("储能自平衡服务:储能设备%s的BMS%s数据无效,quality=%s,跳过",
-					storage.Mrid, bmsTag, quality)
-				continue
-			}
-		} else {
-			log.Warnf("储能自平衡服务:储能设备%s的BMS%s缺少quality字段,跳过",
-				storage.Mrid, bmsTag)
+		if q, ok := bmsData["quality"]; !ok || cast.ToInt(q) != 1 {
 			continue
 		}
-
-		// 检查SOC值(仅当数据有效时)
-		if val, ok := bmsData["value"]; ok {
-			soc := cast.ToFloat64(val)
-			if soc >= SOCValidMin && soc <= SOCValidMax {
-				totalSOC += soc
-				validCount++
-			} else {
-				log.Warnf("储能自平衡服务:储能设备%s的BMS%s SOC值异常,soc=%.2f,有效范围%.0f-%.0f", storage.Mrid, bmsTag, soc, SOCValidMin, SOCValidMax)
-			}
+		val, ok := bmsData["value"]
+		if !ok {
+			continue
 		}
+		soc := cast.ToFloat64(val)
+		if soc < SOCValidMin || soc > SOCValidMax {
+			log.Warnf("储能自平衡服务:储能设备%s的BMS%s SOC值异常,soc=%.2f,有效范围%.0f-%.0f",
+				storage.Mrid, bmsTags[i], soc, SOCValidMin, SOCValidMax)
+			continue
+		}
+		totalSOC += soc
+		validCount++
 	}
 
 	if validCount > 0 {
-		return totalSOC / float64(validCount)
+		log.Debugf("储能自平衡服务:储能设备%s回退BMS平均,有效模块=%d/%d",
+			storage.Mrid, validCount, bmsCount)
+		return totalSOC / float64(bmsCount)
 	}
-
-	return -1 // 表示获取失败
+	return -1
 }
 
 // getStorageSOCBatch 批量读取多台储能设备的SOC（主点 + BMS 备用点一次 Redis 往返）
@@ -1643,17 +1726,31 @@ func (s *autoBalanceService) updateStorageSocSoftState(mrid string, soc float64)
 	}
 	next := cur
 	switch {
+	// 【进入低限】SOC ≤ 20%：强制进入低限滞环，禁止放电、允许充电
 	case soc <= SocSoftLowEntry:
 		next = storageSocSoftLow
+
+	// 【进入高限】SOC ≥ 90%：强制进入高限滞环，禁止充电、允许放电
 	case soc >= SocSoftHighEntry:
 		next = storageSocSoftHigh
+
+	// 【保持低限】已在低限且 SOC < 28%：继续保持在低限滞环带(20,28)，避免临界点抖动
+	// 必须 SOC ≥ 28% 才能退出，防止 SOC 在 20% 附近波动时反复闭锁/恢复
 	case cur == storageSocSoftLow && soc < SocSoftLowExit:
-		next = storageSocSoftLow // 低限滞环带(20,28)：保持禁放
+		next = storageSocSoftLow
+
+	// 【保持高限】已在高限且 SOC > 82%：继续保持在高限滞环带(82,90)，避免临界点抖动
+	// 必须 SOC ≤ 82% 才能退出，防止 SOC 在 90% 附近波动时反复闭锁/恢复
 	case cur == storageSocSoftHigh && soc > SocSoftHighExit:
-		next = storageSocSoftHigh // 高限滞环带(82,90)：保持禁充
+		next = storageSocSoftHigh
+
+	// 【退出滞环】不在正常态，且不满足上述保持条件（即低限下 SOC≥28% 或高限下 SOC≤82%）
+	// 说明 SOC 已回到安全区间，恢复正常态
 	case cur != storageSocSoftNormal:
-		next = storageSocSoftNormal // 正常区间退出滞环带
+		next = storageSocSoftNormal
 	}
+
+	// 状态变化时更新内存缓存
 	if next == storageSocSoftNormal {
 		delete(s.storageSocSoftStates, mrid)
 	} else if next != cur {
@@ -2165,7 +2262,7 @@ func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
 	}
 
 	// 阶段3：SOC/功率已批量预读，逐台设备独立判断并下发（循环内不再访问Redis）
-	actions, totalControlPower, avgSOC, commandIssued := s.computeGridSOCActions(healthyStorages)
+	actions, totalControlPower, avgSOC, commandIssued := s.computeGridSOCActions(context.Background(), healthyStorages)
 
 	// 阶段4：更新运行状态、汇总控制结果并写历史
 	s.finalizeGridSOCMaintenance(microgridMrid, history, actions, totalControlPower, avgSOC, commandIssued)
@@ -2173,13 +2270,24 @@ func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
 	log.Infof("微网%s的并网SOC维护执行完成", microgridMrid)
 }
 
+// GridSOCAction 并网SOC维护单台设备动作枚举
+type GridSOCAction string
+
+const (
+	GridSOCActionIdle     GridSOCAction = "idle"
+	GridSOCActionSkipped  GridSOCAction = "skipped"
+	GridSOCActionCharging GridSOCAction = "charging"
+	GridSOCActionStop     GridSOCAction = "stop"
+	GridSOCActionFailed   GridSOCAction = "failed"
+)
+
 // storageSOCAction 并网SOC维护单台设备动作记录（用于历史CommandResult与日志）
 type storageSOCAction struct {
-	Mrid        string  `json:"mrid"`
-	SOC         float64 `json:"soc"`
-	Action      string  `json:"action"`
-	TargetPower float64 `json:"targetPower,omitempty"`
-	Error       string  `json:"error,omitempty"`
+	Mrid        string        `json:"mrid"`
+	SOC         float64       `json:"soc"`
+	Action      GridSOCAction `json:"action"`
+	TargetPower float64       `json:"targetPower,omitempty"`
+	Error       string        `json:"error,omitempty"`
 }
 
 // computeGridSOCActions 批量预读健康储能SOC与实时功率，逐台设备独立判断：
@@ -2187,7 +2295,7 @@ type storageSOCAction struct {
 // 所有需下发的充电/停止命令统一收集后，一次 sendStorageControlCommandBatch 批量下发
 // （单请求含多台），再按批量结果回填 actions，避免每台一次下发请求。
 // 返回 (动作明细, 总控制功率, 平均SOC, 是否已下发命令)。
-func (s *autoBalanceService) computeGridSOCActions(healthyStorages []*tbaseequipment.TBaseEquipment) (actions []storageSOCAction, totalControlPower float64, avgSOC float64, commandIssued bool) {
+func (s *autoBalanceService) computeGridSOCActions(ctx context.Context, healthyStorages []*tbaseequipment.TBaseEquipment) (actions []storageSOCAction, totalControlPower float64, avgSOC float64, commandIssued bool) {
 	// 先批量读取全部健康储能的SOC与实时功率，供平均SOC与逐台判断复用，
 	// 避免循环内每台各发多次 Redis 往返
 	socMap := s.getStorageSOCBatch(healthyStorages)
@@ -2211,7 +2319,7 @@ func (s *autoBalanceService) computeGridSOCActions(healthyStorages []*tbaseequip
 	type socDecision struct {
 		storage   *tbaseequipment.TBaseEquipment
 		soc       float64
-		action    string // idle/skipped/charging/stop/failed
+		action    GridSOCAction // idle/skipped/charging/stop/failed
 		errMsg    string
 		power     float64          // 充电目标功率(负值)，停止为0
 		sendState AutoBalanceState // 需要下发时的目标状态；空表示无需下发（去重跳过等）
@@ -2227,7 +2335,7 @@ func (s *autoBalanceService) computeGridSOCActions(healthyStorages []*tbaseequip
 		d := socDecision{storage: storage, soc: soc}
 		if soc < 0 {
 			log.Warnf("并网SOC维护:储能设备%s SOC读取失败，保持上一周期指令（ PCS 本地保护兜底）", storage.Mrid)
-			d.action = "skipped"
+			d.action = GridSOCActionSkipped
 			d.errMsg = "SOC读取失败"
 			decisions = append(decisions, d)
 			continue
@@ -2235,7 +2343,7 @@ func (s *autoBalanceService) computeGridSOCActions(healthyStorages []*tbaseequip
 
 		ratedPower := s.parseRatedPower(storage)
 		if ratedPower <= 0 {
-			d.action = "skipped"
+			d.action = GridSOCActionSkipped
 			d.errMsg = "额定功率无效"
 			decisions = append(decisions, d)
 			continue
@@ -2248,12 +2356,12 @@ func (s *autoBalanceService) computeGridSOCActions(healthyStorages []*tbaseequip
 			// 若已处于充电状态，跳过重复下发
 			if currentPower < 0 {
 				log.Debugf("并网SOC维护:储能设备%s已在充电中(currentPower=%.2f),跳过重复下发", storage.Mrid, currentPower)
-				d.action = "charging"
+				d.action = GridSOCActionCharging
 				d.power = controlPower
 				decisions = append(decisions, d)
 				continue
 			}
-			d.action = "charging"
+			d.action = GridSOCActionCharging
 			d.power = controlPower
 			d.sendState = Charging
 			cmdItems = append(cmdItems, storageCmdItem{MRID: storage.Mrid + ":" + StoragePowerCmd, power: controlPower, state: Charging})
@@ -2261,17 +2369,69 @@ func (s *autoBalanceService) computeGridSOCActions(healthyStorages []*tbaseequip
 			// 若已接近停止，跳过重复下发
 			if currentPower > -PowerDeadband && currentPower < PowerDeadband {
 				log.Debugf("并网SOC维护:储能设备%s已接近停止(currentPower=%.2f),跳过重复下发", storage.Mrid, currentPower)
-				d.action = "stop"
+				d.action = GridSOCActionStop
 				decisions = append(decisions, d)
 				continue
 			}
-			d.action = "stop"
+			d.action = GridSOCActionStop
 			d.sendState = Free
 			cmdItems = append(cmdItems, storageCmdItem{MRID: storage.Mrid + ":" + StoragePowerCmd, power: 0, state: Free})
 		} else {
-			d.action = "idle"
+			d.action = GridSOCActionIdle
 		}
 		decisions = append(decisions, d)
+	}
+
+	// 按台区对充电功率进行上限约束：总充电功率不超过配变额定功率的50%
+	if len(cmdItems) > 0 {
+		// 1. 按台区分组汇总充电功率绝对值
+		radioAreaPower := make(map[string]float64)
+		radioAreaStorage := make(map[string]*tbaseequipment.TBaseEquipment)
+		for i := range decisions {
+			d := &decisions[i]
+			if d.action == GridSOCActionCharging && d.sendState == Charging {
+				ra := *d.storage.RadioAreaMrid
+				radioAreaPower[ra] += -d.power // power为负值，取绝对值累加
+				if radioAreaStorage[ra] == nil {
+					radioAreaStorage[ra] = d.storage
+				}
+			}
+		}
+
+		// 2. 逐台区检查并限幅
+		for ra, totalChargingPower := range radioAreaPower {
+			storage := radioAreaStorage[ra]
+			tfRatedPower, err := s.getTransformerRatedPowerByStorage(ctx, storage)
+			if err != nil {
+				log.Warnf("并网SOC维护:查询台区%s配变额定功率失败: %v, 跳过功率限幅", ra, err)
+				continue
+			}
+			maxChargingPower := tfRatedPower * 0.5
+			if totalChargingPower > maxChargingPower {
+				ratio := maxChargingPower / totalChargingPower
+				log.Warnf("并网SOC维护:台区%s充电功率%.2f kW超过配变额定功率50%%(%.2f kW), 等比例压缩为%.2f",
+					ra, totalChargingPower, maxChargingPower, ratio)
+				for i := range decisions {
+					d := &decisions[i]
+					if d.action == GridSOCActionCharging && d.sendState == Charging && *d.storage.RadioAreaMrid == ra {
+						d.power *= ratio
+					}
+				}
+			}
+		}
+
+		// 3. 基于限幅后的 decisions 重新组装 cmdItems
+		cmdItems = cmdItems[:0]
+		for i := range decisions {
+			d := &decisions[i]
+			if d.sendState != "" {
+				cmdItems = append(cmdItems, storageCmdItem{
+					MRID:  d.storage.Mrid + ":" + StoragePowerCmd,
+					power: d.power,
+					state: d.sendState,
+				})
+			}
+		}
 	}
 
 	// 需下发命令统一批量下发（单请求一次），避免每台一次请求
@@ -2288,7 +2448,7 @@ func (s *autoBalanceService) computeGridSOCActions(healthyStorages []*tbaseequip
 			if batchResults != nil && batchResults[storage.Mrid+":"+StoragePowerCmd] {
 				d.sendOK = true
 			} else {
-				d.action = "failed"
+				d.action = GridSOCActionFailed
 				d.errMsg = "命令批量下发失败"
 				if d.sendState == Charging {
 					log.Errorf("并网SOC维护:储能设备%s充电命令批量下发失败", storage.Mrid)
@@ -2299,25 +2459,25 @@ func (s *autoBalanceService) computeGridSOCActions(healthyStorages []*tbaseequip
 		}
 
 		switch d.action {
-		case "charging":
+		case GridSOCActionCharging:
 			if d.sendOK {
 				log.Infof("并网SOC维护:储能设备%s SOC=%.2f%% < %.0f%%，开始充电 %.2f kW",
 					storage.Mrid, d.soc, MinSOCThreshold, d.power)
 				commandIssued = true
 			}
-			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: "charging", TargetPower: d.power})
+			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: GridSOCActionCharging, TargetPower: d.power})
 			totalControlPower += d.power
-		case "stop":
+		case GridSOCActionStop:
 			if d.sendOK {
 				log.Infof("并网SOC维护:储能设备%s SOC=%.2f%% >= %.0f%%，停止充电",
 					storage.Mrid, d.soc, MaxSOCThreshold)
 				commandIssued = true
 			}
-			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: "stop"})
-		case "skipped":
-			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: "skipped", Error: d.errMsg})
+			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: GridSOCActionStop})
+		case GridSOCActionSkipped:
+			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: GridSOCActionSkipped, Error: d.errMsg})
 		default: // idle
-			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: "idle"})
+			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: GridSOCActionIdle})
 		}
 	}
 	return actions, totalControlPower, avgSOC, commandIssued
@@ -2499,6 +2659,68 @@ func (s *autoBalanceService) calculateTotalStoragePower(storages []*tbaseequipme
 		totalPower += powerMap[storage.Mrid]
 	}
 	return totalPower
+}
+
+// getTransformerRatedPowerByStorage 通过储能设备查询其所属台区的配变额定功率(kW)
+// 查询链路: 储能设备.RadioAreaMrid → 配变( equipment_type=10001 ) → 台账 RatedPower
+func (s *autoBalanceService) getTransformerRatedPowerByStorage(ctx context.Context, storage *tbaseequipment.TBaseEquipment) (float64, error) {
+	if storage == nil {
+		return 0, fmt.Errorf("储能设备指针为nil")
+	}
+	if storage.RadioAreaMrid == nil || *storage.RadioAreaMrid == "" {
+		return 0, fmt.Errorf("储能设备%s未关联台区", storage.Mrid)
+	}
+	radioAreaMrid := *storage.RadioAreaMrid
+
+	// 查缓存（按台区缓存，同一台区多储能共享）
+	s.transformerPowerMutex.RLock()
+	if val, ok := s.transformerPowerCache[radioAreaMrid]; ok {
+		if expire, ok2 := s.transformerPowerCacheTime[radioAreaMrid]; ok2 && time.Now().Before(expire) {
+			s.transformerPowerMutex.RUnlock()
+			return val, nil
+		}
+	}
+	s.transformerPowerMutex.RUnlock()
+
+	// 缓存过期或不存在，清理可能存在的过期项
+	s.transformerPowerMutex.Lock()
+	if expire, ok := s.transformerPowerCacheTime[radioAreaMrid]; ok && time.Now().After(expire) {
+		delete(s.transformerPowerCache, radioAreaMrid)
+		delete(s.transformerPowerCacheTime, radioAreaMrid)
+	}
+	if val, ok := s.transformerPowerCache[radioAreaMrid]; ok {
+		s.transformerPowerMutex.Unlock()
+		return val, nil
+	}
+	s.transformerPowerMutex.Unlock()
+
+	// 查询台区下的配变（一个台区只有一个配变）
+	var transformer tbaseequipment.TBaseEquipment
+	err := s.srv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tbaseequipment.TBaseEquipment{}).
+		Where("equipment_type = ?", equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel()).
+		Where("radio_area_mrid = ?", radioAreaMrid).
+		First(&transformer).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, fmt.Errorf("台区%s下未查询到配变", radioAreaMrid)
+		}
+		return 0, fmt.Errorf("查询台区%s配变失败: %w", radioAreaMrid, err)
+	}
+
+	// 解析配变台账中的额定功率
+	ratedPower := s.parseRatedPower(&transformer)
+	if ratedPower <= 0 {
+		return 0, fmt.Errorf("配变%s台账中额定功率无效或缺失", transformer.Mrid)
+	}
+
+	// 写入缓存
+	s.transformerPowerMutex.Lock()
+	s.transformerPowerCache[radioAreaMrid] = ratedPower
+	s.transformerPowerCacheTime[radioAreaMrid] = time.Now().Add(CacheTTL)
+	s.transformerPowerMutex.Unlock()
+
+	return ratedPower, nil
 }
 
 // calculateStorageRemainingEnergy 计算储能剩余电量(kWh)与加权平均SOC(%)
@@ -2705,14 +2927,14 @@ func (s *autoBalanceService) GetStorageStatus(microgridMrid string) (*auto_balan
 		soc := socMap[storage.Mrid]
 		power := powerMap[storage.Mrid]
 
-		var state string
+		var state auto_balance.StorageItemState
 		switch {
 		case power > 0:
-			state = "discharging"
+			state = auto_balance.StorageItemStateDischarging
 		case power < 0:
-			state = "charging"
+			state = auto_balance.StorageItemStateCharging
 		default:
-			state = "idle"
+			state = auto_balance.StorageItemStateIdle
 		}
 
 		items = append(items, auto_balance.StorageItemVO{
@@ -2725,8 +2947,9 @@ func (s *autoBalanceService) GetStorageStatus(microgridMrid string) (*auto_balan
 	}
 
 	return &auto_balance.StorageStatusVO{
-		MicrogridMrid: microgridMrid,
-		Storages:      items,
+		MicrogridMrid:        microgridMrid,
+		IsGridSOCMaintaining: s.getMode(microgridMrid) == ModeGridSOCMaintenance,
+		Storages:             items,
 	}, nil
 }
 
