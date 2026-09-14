@@ -124,14 +124,15 @@ func (c *Client) SendPWParamRequest(taskInfo *model.YKTaskInfo, reqData *model.A
 }
 
 // SendSetpointRequest 发送设点请求到采集服务
-func (c *Client) SendSetpointRequest(taskInfo *model.YKTaskInfo, reqData *model.AcqSetpointReqData) (*model.AcqSetpointReqInfo, error) {
+// reqDataList 支持多元素：同 BatchGroupID 的多个 mrid 合并为 1 条 MQTT 同时下发到数采（满足 ≤20ms 间隔）
+func (c *Client) SendSetpointRequest(taskInfo *model.YKTaskInfo, reqDataList []model.AcqSetpointReqData) (*model.AcqSetpointReqInfo, error) {
 	reqInfo := &model.AcqSetpointReqInfo{
 		Code:   taskInfo.Code,
 		Time:   taskInfo.Time,
 		TaskID: taskInfo.TaskID,
-		Data:   []model.AcqSetpointReqData{*reqData},
+		Data:   reqDataList,
 	}
-	log.Printf("Sending Setpoint request via MQTT: %+v", reqInfo)
+	log.Printf("Sending Setpoint request via MQTT: mrids=%d, %+v", len(reqDataList), reqInfo)
 
 	topic := conf.MqttTopicZNYFKAcqYkReq
 	err := c.Publish(topic, reqInfo)

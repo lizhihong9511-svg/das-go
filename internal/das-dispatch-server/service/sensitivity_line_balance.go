@@ -1582,7 +1582,7 @@ func (t *SensitivityLineBalanceTask) chooseSwitchToBalance(switchList []*api.Swi
 	maxDeviation := float64(0)
 	chosenIndex := 0
 	for i, sw := range switchList {
-		deviation := math.Abs(sw.CurrentValue - sw.RatedVoltage)
+		deviation := math.Abs(sw.CurrentU - sw.RatedVoltage)
 		if deviation > maxDeviation {
 			maxDeviation = deviation
 			chosenIndex = i

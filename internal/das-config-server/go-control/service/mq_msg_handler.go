@@ -158,69 +158,119 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 		// 如果遥控类型为遥控执行,则需要判断之前是否操作过遥控预置
 		taskInfo := task.GetTaskInfo()
 		if mqTagType == conf.MQTagTypeControl || mqTagType == conf.MQTagTypeSetpoint {
+			// 批量同发任务的 TaskInfo.YKData 为空（真实遥控点存放在 BatchYKData 中），
+			// 因此统一通过 GetEffectiveMRIDs 获取本次任务实际要操作的全部遥控点，
+			// 避免"只对空 mrid 加锁/校验"造成批量任务之间不互斥、且批量执行必然被拒绝。
+			mrids := task.GetEffectiveMRIDs()
+			if len(mrids) == 0 {
+				reason := "任务未包含有效的遥控点！"
+				log.Printf("%s 任务信息=%+v", reason, taskInfo)
+				task.SendToGWProxy(model.YKRspResultFailed, reason)
+				continue // 此任务失败,继续其它任务
+			}
+
 			if taskInfo.YKType == model.Execute {
-				ykLockInfo, err := h.YKPointLocker.GetYKLockInfo(taskInfo.YKData.MRID)
-				if err != nil {
-					log.Printf("获取锁定信息失败: %v", err)
+				// 逐点校验：是否已预置 / 锁定类型是否为预置 / 是否同一进程
+				failReason := ""
+				silentSkip := false
+				selectTaskIDs := make([]string, 0, len(mrids))
+				seenTaskID := make(map[string]struct{}, len(mrids))
+				for _, mrid := range mrids {
+					ykLockInfo, err := h.YKPointLocker.GetYKLockInfo(mrid)
+					if err != nil {
+						log.Printf("获取锁定信息失败: mrid=%s, err=%v", mrid, err)
+					}
+					if ykLockInfo == nil {
+						failReason = "执行 " + ykCommonUtil.GetOperateTypeDesc(int(model.Execute)) + " 操作前,请先执行完 " + ykCommonUtil.GetOperateTypeDesc(int(model.Select)) + " 操作！"
+						break
+					}
+					if ykLockInfo.YKType != int(model.Select) {
+						failReason = "正在执行 " + ykCommonUtil.GetOperateTypeDesc(ykLockInfo.YKType) + " 操作！请稍等！"
+						break
+					}
+
+					// 检查此次任务与之前的遥控预置任务是否是在同一个进程执行,如果不在同一个进程执行,则将本次遥控执行任务过滤掉
+					if ykLockInfo.ProcessID != curProcessId {
+						log.Printf("遥控执行与预置不在同一个服务进程中执行!! 过滤掉!!! mrid=%s, ykLockInfo.ProcessID=%d, curProcessId=%d, taskInfo=%+v",
+							mrid, ykLockInfo.ProcessID, curProcessId, taskInfo)
+						silentSkip = true
+						break
+					}
+
+					if _, ok := seenTaskID[ykLockInfo.TaskID]; !ok {
+						seenTaskID[ykLockInfo.TaskID] = struct{}{}
+						selectTaskIDs = append(selectTaskIDs, ykLockInfo.TaskID)
+					}
 				}
-				if ykLockInfo == nil {
-					reason := "执行 " + ykCommonUtil.GetOperateTypeDesc(int(model.Execute)) + " 操作前,请先执行完 " + ykCommonUtil.GetOperateTypeDesc(int(model.Select)) + " 操作！"
-					log.Printf("%s 任务信息=%+v", reason, taskInfo)
-					task.SendToGWProxy(model.YKRspResultFailed, reason)
-					continue // 此任务失败,继续其它任务
+				if silentSkip {
+					continue // 此任务被过滤掉,继续其它任务
 				}
-				if ykLockInfo.YKType != int(model.Select) {
-					reason := "正在执行 " + ykCommonUtil.GetOperateTypeDesc(ykLockInfo.YKType) + " 操作！请稍等！"
-					log.Printf("%s 任务信息=%+v", reason, taskInfo)
-					task.SendToGWProxy(model.YKRspResultFailed, reason)
+				if failReason != "" {
+					log.Printf("%s 任务信息=%+v", failReason, taskInfo)
+					task.SendToGWProxy(model.YKRspResultFailed, failReason)
 					continue // 此任务失败,继续其它任务
 				}
 
-				// 检查此次任务与之前的遥控预置任务是否是在同一个进程执行,如果不在同一个进程执行,则将本次遥控执行任务过滤掉
-				if ykLockInfo.ProcessID != curProcessId {
-					log.Printf("遥控执行与预置不在同一个服务进程中执行!! 过滤掉!!! ykLockInfo.ProcessID=%d, curProcessId=%d, taskInfo=%+v",
-						ykLockInfo.ProcessID, curProcessId, taskInfo)
-					continue
+				// 检查之前的遥控预置操作是否已经完成了。
+				// 注意：批量同发的预置任务由组内多个遥控点共用同一个 TaskID，
+				// 必须按 TaskID 去重后再校验，否则校验完第一个点就会把该预置任务从监控列表中移除，
+				// 后续点会因"查不到任务"而被误判为"预置未完成"，导致批量执行必然失败。
+				allSelectCompleted := true
+				for _, selectTaskID := range selectTaskIDs {
+					runStatus := h.TaskManager.GetYKTaskRunStatusByTaskId(selectTaskID)
+					if runStatus != model.YKTaskRunStatusEnd {
+						allSelectCompleted = false
+						break
+					}
+					// 将之前的【遥控预置】任务移除掉
+					h.TaskManager.RemoveYKTaskByTaskId(selectTaskID)
 				}
-
-				// 检查之前的遥控预置操作是否已经完成了
-				hasCompletedYKSelect, err := h.YKPointLocker.CheckIfCompletedYKSelect(task, ykLockInfo)
-				if err != nil {
-					log.Printf("检查遥控预置完成状态失败: %v", err)
-					reason := "请先完成 遥控预置 操作！"
-					log.Printf("%s 任务信息=%+v", reason, taskInfo)
-					task.SendToGWProxy(model.YKRspResultFailed, reason)
-					continue // 此任务失败,继续其它任务
-				}
-				if !hasCompletedYKSelect {
+				if !allSelectCompleted {
 					reason := "请先完成 遥控预置 操作！"
 					log.Printf("%s 任务信息=%+v", reason, taskInfo)
 					task.SendToGWProxy(model.YKRspResultFailed, reason)
 					continue // 此任务失败,继续其它任务
 				}
 			} else {
-				// 检查该遥控任务下遥控点是否被其他用户锁定
-				isLocked, err := h.YKPointLocker.CheckIfPointIsLock(task)
-				if err != nil {
-					log.Printf("检查点锁定状态失败: %v", err)
+				// 逐点检查该遥控任务下遥控点是否被其他用户锁定
+				lockReason := ""
+				for _, mrid := range mrids {
+					isLocked, err := h.YKPointLocker.CheckPointIsLockByMRID(task, mrid, getMRIDDataType(taskInfo, mrid))
+					if err != nil {
+						log.Printf("检查点锁定状态失败: mrid=%s, err=%v", mrid, err)
+					}
+					if isLocked {
+						lockReason = "该遥控点已经被锁定！"
+						break
+					}
 				}
-				if isLocked {
-					reason := "该遥控点已经被锁定！"
-					log.Printf("%s 任务信息=%+v", reason, taskInfo)
-					task.SendToGWProxy(model.YKRspResultFailed, reason)
+				if lockReason != "" {
+					log.Printf("%s 任务信息=%+v", lockReason, taskInfo)
+					task.SendToGWProxy(model.YKRspResultFailed, lockReason)
 					continue // 此任务失败,继续其它任务
 				}
 			}
 
-			// 锁定该遥控点
-			locked, err := h.YKPointLocker.LockPoint(task)
-			if err != nil {
-				log.Printf("锁定遥控点失败: %v", err)
+			// 逐点锁定本次任务涉及的所有遥控点；任一失败则回滚已加的锁，避免锁残留
+			lockedMRIDs := make([]string, 0, len(mrids))
+			lockFailReason := ""
+			for _, mrid := range mrids {
+				locked, err := h.YKPointLocker.LockPointByMRID(task, mrid)
+				if err != nil {
+					log.Printf("锁定遥控点失败: mrid=%s, err=%v", mrid, err)
+				}
+				if !locked {
+					lockFailReason = "锁定该遥控点失败！"
+					break
+				}
+				lockedMRIDs = append(lockedMRIDs, mrid)
 			}
-			if !locked {
-				reason := "锁定该遥控点失败！"
-				log.Printf("%s 任务信息=%+v", reason, taskInfo)
-				task.SendToGWProxy(model.YKRspResultFailed, reason)
+			if lockFailReason != "" {
+				for _, mrid := range lockedMRIDs {
+					h.YKPointLocker.DelLockInfo(mrid)
+				}
+				log.Printf("%s 任务信息=%+v", lockFailReason, taskInfo)
+				task.SendToGWProxy(model.YKRspResultFailed, lockFailReason)
 				continue // 此任务失败,继续其它任务
 			}
 
@@ -245,7 +295,9 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 			log.Printf("提交任务失败: %v, 任务信息=%+v", err, taskInfo)
 			// 提交失败：回滚该任务已加的锁，避免锁残留导致后续请求被误判为"已锁定"
 			if mqTagType == conf.MQTagTypeControl || mqTagType == conf.MQTagTypeSetpoint {
-				h.YKPointLocker.DelLockInfo(taskInfo.YKData.MRID)
+				for _, mrid := range task.GetEffectiveMRIDs() {
+					h.YKPointLocker.DelLockInfo(mrid)
+				}
 			}
 			task.SendToGWProxy(model.YKRspResultFailed, "提交任务失败："+err.Error())
 			continue // 跳过当前任务，继续处理剩余任务
@@ -256,6 +308,23 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 	if len(tasksToAdd) > 0 {
 		h.TaskManager.AddYKTasks(tasksToAdd)
 	}
+}
+
+// getMRIDDataType 获取本次任务中指定遥控点的点位类型（锁定校验时用于区分"取消"等类型）
+// 批量同发任务的点位数据存放在 BatchYKData 中，单点任务则直接取 YKData。
+func getMRIDDataType(taskInfo *model.YKTaskInfo, mrid string) int {
+	if taskInfo == nil {
+		return 0
+	}
+	if len(taskInfo.BatchYKData) > 0 {
+		for _, data := range taskInfo.BatchYKData {
+			if data.MRID == mrid {
+				return data.Type
+			}
+		}
+		return 0
+	}
+	return taskInfo.YKData.Type
 }
 
 // isRequestExpired 判断请求是否过期
@@ -303,63 +372,26 @@ func (h *MQMsgHandler) convertRequestInfoToTaskList(mqTagType string, reqInfo mo
 			}
 		}
 
-		for _, data := range ctrlReqInfo.Data {
-			var ykType model.YKReqType
-			var timeout int
-			var ykTask YKTask
-
-			switch data.Type {
-			case int(model.Select): // 遥控预置
-				ykType = model.Select
-				// 获取执行超时时间作为预置超时时间
-				timeout = h.RedisUtil.GetYkExecuteTimeout()
-				ykTask = NewSelectTask()
-				ykTask.SetMQTTProducer(h.MQProducer)
-				ykTask.SetRedisUtil(h.RedisUtil)
-				ykTask.SetTaskManager(h.TaskManager)
-				ykTask.SetPointLocker(h.YKPointLocker)
-			case int(model.Execute): // 遥控执行
-				ykType = model.Execute
-				timeout = h.RedisUtil.GetYkExecuteTimeout()
-				ykTask = NewExecuteTask()
-				ykTask.SetMQTTProducer(h.MQProducer)
-				ykTask.SetRedisUtil(h.RedisUtil)
-				ykTask.SetTaskManager(h.TaskManager)
-				ykTask.SetPointLocker(h.YKPointLocker)
-			case int(model.Directctrl): // 直接控制
-				ykType = model.Directctrl
-				// 包含预置和执行
-				timeout = h.RedisUtil.GetYkExecuteTimeout() * 2
-				ykTask = NewDirectCtrlTask()
-				ykTask.SetMQTTProducer(h.MQProducer)
-				ykTask.SetRedisUtil(h.RedisUtil)
-				ykTask.SetTaskManager(h.TaskManager)
-				ykTask.SetPointLocker(h.YKPointLocker)
-			case int(model.Cancel): // 遥控取消
-				ykType = model.Cancel
-				timeout = conf.YKTimeoutCancel
-				ykTask = NewCancelTask()
-				ykTask.SetMQTTProducer(h.MQProducer)
-				ykTask.SetRedisUtil(h.RedisUtil)
-				ykTask.SetTaskManager(h.TaskManager)
-				ykTask.SetPointLocker(h.YKPointLocker)
-			default:
-				log.Printf("无效 yktype:%d!, reqInfo=%+v", data.Type, reqInfo)
-				return &model.YKResultReason{
-					YKResult: model.YKRspResultFailed,
-					Reason:   "消息中的type值无效！",
+		// 按 BatchGroupID 分组：同 BatchGroupID 且同 type 的 data 装 1 个批量任务
+		//   - 未填 BatchGroupID 或组内仅 1 个 → 走原逐点下发（向后兼容）
+		//   - 同组 ≥2 个 → 装 1 条 MQTT 同时下发到数采（满足 ≤20ms 间隔）
+		batchGroups := groupCtrlDataByBatchID(ctrlReqInfo.Data)
+		for _, groupItems := range batchGroups {
+			if !groupItems.isBatchable() {
+				// 走原逐点下发逻辑（每个 data 独立 Task）
+				for _, data := range groupItems.DataList {
+					singleTask := h.createSingleCtrlTask(data, ctrlReqInfo, reqInfo)
+					if singleTask != nil {
+						*taskList = append(*taskList, singleTask)
+					}
 				}
+				continue
 			}
 
-			if ykTask != nil {
-				// 任务信息
-				if data.OutTime > timeout {
-					timeout = data.OutTime
-				}
-				taskInfo := h.createTaskInfo(ykType, reqInfo, timeout)
-				taskInfo.YKData = data
-				ykTask.SetTaskInfo(taskInfo)
-				*taskList = append(*taskList, ykTask)
+			// 批量同发：1 个 Task 内 N 个 mrid 装 1 条 MQTT 同时下发
+			batchTask := h.createBatchCtrlTask(groupItems.DataList, ctrlReqInfo, reqInfo)
+			if batchTask != nil {
+				*taskList = append(*taskList, batchTask)
 			}
 		}
 	case conf.MQTagTypeManset:
@@ -375,6 +407,8 @@ func (h *MQMsgHandler) convertRequestInfoToTaskList(mqTagType string, reqInfo mo
 			}
 		}
 
+		// 先统一做类型校验/值归一/名称填充，得到与遥控一致的数据结构，供逐点与批量两条路径复用
+		setpointDataList := make([]model.CtrlReqData, 0, len(setpointReqInfo.Data))
 		for _, data := range setpointReqInfo.Data {
 			// 校验设点类型：0=小数,1=整型,2=浮点,3=位串
 			if data.Type != 0 && data.Type != 1 && data.Type != 2 && data.Type != 3 {
@@ -414,22 +448,33 @@ func (h *MQMsgHandler) convertRequestInfoToTaskList(mqTagType string, reqInfo mo
 				}
 			}
 
-			ykType := model.Setpoint
-			timeout := h.RedisUtil.GetSetpointTimeout()
-			taskInfo := h.createTaskInfo(ykType, reqInfo, timeout)
-			taskInfo.YKData = model.CtrlReqData{
-				MRID:  data.MRID,
-				Value: data.Value,
-				Type:  data.Type,
-				Name:  data.Name,
+			setpointDataList = append(setpointDataList, model.CtrlReqData{
+				MRID:          data.MRID,
+				Value:         data.Value,
+				Type:          data.Type,
+				Name:          data.Name,
+				EquipmentMRID: data.EquipmentMRID,
+				Extend:        data.Extend,
+				BatchGroupID:  data.BatchGroupID,
+			})
+		}
+
+		// 按 BatchGroupID 分组：
+		//   - 未填 BatchGroupID 或组内仅 1 个点 → 走原逐点下发（向后兼容）
+		//   - 同 BatchGroupID 且 ≥2 个点 → 装 1 条 MQTT 同时下发到数采（满足 ≤20ms 间隔）
+		for _, groupItems := range groupSetpointDataByBatchID(setpointDataList) {
+			if !groupItems.isBatchable() {
+				for _, data := range groupItems.DataList {
+					*taskList = append(*taskList, h.createSingleSetpointTask(data, reqInfo))
+				}
+				continue
 			}
-			setpointTask := NewSetpointTask()
-			setpointTask.SetMQTTProducer(h.MQProducer)
-			setpointTask.SetRedisUtil(h.RedisUtil)
-			setpointTask.SetTaskManager(h.TaskManager)
-			setpointTask.SetPointLocker(h.YKPointLocker)
-			setpointTask.SetTaskInfo(taskInfo)
-			*taskList = append(*taskList, setpointTask)
+
+			batchTask := h.createBatchSetpointTask(groupItems.DataList, reqInfo)
+			if batchTask == nil {
+				continue
+			}
+			*taskList = append(*taskList, batchTask)
 		}
 	case conf.MQTagTypeFangwu:
 		// TODO: 实现防误任务转换
@@ -526,6 +571,243 @@ func (h *MQMsgHandler) createTaskInfo(ykType model.YKReqType, reqInfo model.ReqI
 	taskInfo.TaskID = util2.GenerateUUID()
 
 	return taskInfo
+}
+
+// batchCtrlGroup 批量同发分组（同 BatchGroupID 且同 type 的 data 装 1 个分组）
+type batchCtrlGroup struct {
+	BatchGroupID string
+	YKType       model.YKReqType // 同组必须同 type（Select/Execute/DirectCtrl/Cancel）
+	DataList     []model.CtrlReqData
+}
+
+// isBatchable 是否可以批量同发
+//   - BatchGroupID 非空
+//   - 组内 mrid 数 ≥ 2（避免单点也走批量逻辑）
+//   - type 必须是单阶段遥控（Select/Execute/Cancel），DirectCtrl 由 BatchDirectCtrlTask 单独处理
+func (g batchCtrlGroup) isBatchable() bool {
+	if g.BatchGroupID == "" || len(g.DataList) < 2 {
+		return false
+	}
+	switch g.YKType {
+	case model.Select, model.Execute, model.Cancel:
+		return true
+	default:
+		return false
+	}
+}
+
+// groupCtrlDataByBatchID 按 BatchGroupID 分组，同组必须同 type
+// 未填 BatchGroupID 或同 BatchGroupID 但 type 不同的，拆为独立分组（退回逐点下发）
+func groupCtrlDataByBatchID(dataList []model.CtrlReqData) []batchCtrlGroup {
+	// groupKey -> group
+	groupMap := make(map[string]*batchCtrlGroup)
+	// 单点/未标记分组：按 type 再拆
+	singleGroups := make(map[model.YKReqType]*batchCtrlGroup)
+
+	buildSingleGroup := func(t model.YKReqType) *batchCtrlGroup {
+		if g, ok := singleGroups[t]; ok {
+			return g
+		}
+		g := &batchCtrlGroup{YKType: t}
+		singleGroups[t] = g
+		return g
+	}
+
+	for _, data := range dataList {
+		ykType := model.YKReqType(data.Type)
+		if data.BatchGroupID == "" {
+			// 未标记 → 走原逐点下发逻辑（每 data 独立 Task）
+			g := buildSingleGroup(ykType)
+			g.DataList = append(g.DataList, data)
+			continue
+		}
+
+		// 已标记 → 按 (BatchGroupID + Type) 复合 key 分组
+		compositeKey := data.BatchGroupID + "|" + ykType.String()
+		if g, ok := groupMap[compositeKey]; ok {
+			g.DataList = append(g.DataList, data)
+			continue
+		}
+		groupMap[compositeKey] = &batchCtrlGroup{
+			BatchGroupID: data.BatchGroupID,
+			YKType:       ykType,
+			DataList:     []model.CtrlReqData{data},
+		}
+	}
+
+	// 合并：批量组 + 单点组
+	all := make([]batchCtrlGroup, 0, len(groupMap)+len(singleGroups))
+	for _, g := range groupMap {
+		all = append(all, *g)
+	}
+	for _, g := range singleGroups {
+		all = append(all, *g)
+	}
+	return all
+}
+
+// createSingleCtrlTask 创建单点遥控任务（保持原逐点下发逻辑）
+func (h *MQMsgHandler) createSingleCtrlTask(data model.CtrlReqData, ctrlReqInfo *model.CtrlReqInfo, reqInfo model.ReqInfoInterface) YKTask {
+	var ykType model.YKReqType
+	var timeout int
+	var ykTask YKTask
+
+	switch data.Type {
+	case int(model.Select):
+		ykType = model.Select
+		timeout = h.RedisUtil.GetYkExecuteTimeout()
+		ykTask = NewSelectTask()
+	case int(model.Execute):
+		ykType = model.Execute
+		timeout = h.RedisUtil.GetYkExecuteTimeout()
+		ykTask = NewExecuteTask()
+	case int(model.Directctrl):
+		ykType = model.Directctrl
+		timeout = h.RedisUtil.GetYkExecuteTimeout() * 2
+		ykTask = NewDirectCtrlTask()
+	case int(model.Cancel):
+		ykType = model.Cancel
+		timeout = conf.YKTimeoutCancel
+		ykTask = NewCancelTask()
+	default:
+		log.Printf("无效 yktype:%d!, reqInfo=%+v", data.Type, reqInfo)
+		return nil
+	}
+
+	if ykTask == nil {
+		return nil
+	}
+
+	if data.OutTime > timeout {
+		timeout = data.OutTime
+	}
+
+	taskInfo := h.createTaskInfo(ykType, reqInfo, timeout)
+	taskInfo.YKData = data
+	ykTask.SetMQTTProducer(h.MQProducer)
+	ykTask.SetRedisUtil(h.RedisUtil)
+	ykTask.SetTaskManager(h.TaskManager)
+	ykTask.SetPointLocker(h.YKPointLocker)
+	ykTask.SetTaskInfo(taskInfo)
+	return ykTask
+}
+
+// createBatchCtrlTask 创建批量同发遥控任务
+//   - DirectCtrl → BatchDirectCtrlTask（两阶段：批量预置 + 批量执行）
+//   - 其他类型 → BatchCtrlTask（单阶段：1 条 MQTT 含 N 个 mrid）
+func (h *MQMsgHandler) createBatchCtrlTask(dataList []model.CtrlReqData, ctrlReqInfo *model.CtrlReqInfo, reqInfo model.ReqInfoInterface) YKTask {
+	if len(dataList) == 0 {
+		return nil
+	}
+
+	firstData := dataList[0]
+	ykType := model.YKReqType(firstData.Type)
+	timeout := h.RedisUtil.GetYkExecuteTimeout()
+	if ykType == model.Directctrl {
+		timeout = h.RedisUtil.GetYkExecuteTimeout() * 2
+	}
+
+	// 同组内 OutTime 取最大值
+	for _, data := range dataList {
+		if data.OutTime > timeout {
+			timeout = data.OutTime
+		}
+	}
+
+	taskInfo := h.createTaskInfo(ykType, reqInfo, timeout)
+	taskInfo.BatchYKData = dataList
+	taskInfo.BatchGroupID = firstData.BatchGroupID
+
+	var ykTask YKTask
+	switch ykType {
+	case model.Directctrl:
+		ykTask = NewBatchDirectCtrlTask()
+	default:
+		ykTask = NewBatchCtrlTask()
+	}
+
+	ykTask.SetMQTTProducer(h.MQProducer)
+	ykTask.SetRedisUtil(h.RedisUtil)
+	ykTask.SetTaskManager(h.TaskManager)
+	ykTask.SetPointLocker(h.YKPointLocker)
+	ykTask.SetTaskInfo(taskInfo)
+
+	log.Printf("创建批量同发遥控任务, 组ID=%s, 类型=%v, 组内点数=%d, TaskID=%s",
+		firstData.BatchGroupID, ykType, len(dataList), taskInfo.TaskID)
+	return ykTask
+}
+
+// batchSetpointGroup 批量同发分组（同 BatchGroupID 的设点 data 装 1 个分组）
+// 说明：设点的 Type 是值类型（0=小数/1=整型/2=浮点/3=位串），不是操作类型，因此分组键只用 BatchGroupID。
+type batchSetpointGroup struct {
+	BatchGroupID string
+	DataList     []model.CtrlReqData
+}
+
+// isBatchable 是否可以批量同发：BatchGroupID 非空 且 组内 mrid 数 ≥ 2
+func (g batchSetpointGroup) isBatchable() bool {
+	return g.BatchGroupID != "" && len(g.DataList) >= 2
+}
+
+// groupSetpointDataByBatchID 按 BatchGroupID 分组
+// 未填 BatchGroupID 的每个 data 单独成组（走原逐点下发，保证向后兼容）
+func groupSetpointDataByBatchID(dataList []model.CtrlReqData) []batchSetpointGroup {
+	groups := make([]batchSetpointGroup, 0, len(dataList))
+	indexByGroupID := make(map[string]int, len(dataList))
+
+	for _, data := range dataList {
+		if data.BatchGroupID == "" {
+			groups = append(groups, batchSetpointGroup{DataList: []model.CtrlReqData{data}})
+			continue
+		}
+		if idx, ok := indexByGroupID[data.BatchGroupID]; ok {
+			groups[idx].DataList = append(groups[idx].DataList, data)
+			continue
+		}
+		indexByGroupID[data.BatchGroupID] = len(groups)
+		groups = append(groups, batchSetpointGroup{
+			BatchGroupID: data.BatchGroupID,
+			DataList:     []model.CtrlReqData{data},
+		})
+	}
+	return groups
+}
+
+// createSingleSetpointTask 创建单点设点任务（保持原逐点下发逻辑）
+func (h *MQMsgHandler) createSingleSetpointTask(data model.CtrlReqData, reqInfo model.ReqInfoInterface) YKTask {
+	taskInfo := h.createTaskInfo(model.Setpoint, reqInfo, h.RedisUtil.GetSetpointTimeout())
+	taskInfo.YKData = data
+
+	setpointTask := NewSetpointTask()
+	setpointTask.SetMQTTProducer(h.MQProducer)
+	setpointTask.SetRedisUtil(h.RedisUtil)
+	setpointTask.SetTaskManager(h.TaskManager)
+	setpointTask.SetPointLocker(h.YKPointLocker)
+	setpointTask.SetTaskInfo(taskInfo)
+	return setpointTask
+}
+
+// createBatchSetpointTask 创建批量同发设点任务（1 条 MQTT 含 N 个 mrid）
+func (h *MQMsgHandler) createBatchSetpointTask(dataList []model.CtrlReqData, reqInfo model.ReqInfoInterface) YKTask {
+	if len(dataList) == 0 {
+		return nil
+	}
+
+	taskInfo := h.createTaskInfo(model.Setpoint, reqInfo, h.RedisUtil.GetSetpointTimeout())
+	// 批量同发固定走 BatchYKData，不设置 YKData，避免任务被当成单点重复下发
+	taskInfo.BatchYKData = dataList
+	taskInfo.BatchGroupID = dataList[0].BatchGroupID
+
+	setpointTask := NewSetpointTask()
+	setpointTask.SetMQTTProducer(h.MQProducer)
+	setpointTask.SetRedisUtil(h.RedisUtil)
+	setpointTask.SetTaskManager(h.TaskManager)
+	setpointTask.SetPointLocker(h.YKPointLocker)
+	setpointTask.SetTaskInfo(taskInfo)
+
+	log.Printf("创建批量同发设点任务, 组ID=%s, 组内点数=%d, TaskID=%s",
+		dataList[0].BatchGroupID, len(dataList), taskInfo.TaskID)
+	return setpointTask
 }
 
 // sendToGWProxy 通过MQ将结果发送给网关代理服务,再由网关代理服务转发给界面

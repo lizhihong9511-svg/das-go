@@ -238,8 +238,8 @@ func (as *AcqService) SendCtrlRequestToAcq(reqInfo *model.AcqCtrlReqInfo) error 
 	log.Printf("正在发送遥控请求到数采: %+v", reqInfo)
 
 	// 清空内存库中数采响应的遥控结果，以便后续存放数采响应的遥控结果
-	if len(reqInfo.Data) > 0 {
-		mrid := reqInfo.Data[0].MRID
+	for _, data := range reqInfo.Data {
+		mrid := data.MRID
 		key := conf.RedisKeyYkAcqRspResult + ":" + mrid
 		// 检查key是否存在，存在则删除
 		oldResult, _ := as.redisUtil.GetYKAcqRspResult(mrid)

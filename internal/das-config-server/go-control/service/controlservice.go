@@ -579,13 +579,12 @@ func (s *ControlService) waitForControlResults(uuid string, mrids []string, time
 				allDone = false
 				break
 			}
-			// 检查是否为真实响应（而非"未找到"的默认填充）
-			if strings.Contains(result.Reason, "未找到") {
-				allDone = false
-				break
-			}
-			// 已收到实际结果，检查是否为最终状态
-			if result.Result != conf.YKRspResultSuccess && result.Result != conf.YKRspResultFailed {
+			// 已收到实际结果，检查是否已进入终态（成功/失败/超时）
+			// 注意：超时同样属于终态，必须在此结束等待，否则同步接口会一直空等到整体超时，
+			// 导致明明所有点都已返回（含超时）却被告知"等待设点结果超时"。
+			if result.Result != conf.YKRspResultSuccess &&
+				result.Result != conf.YKRspResultFailed &&
+				result.Result != conf.YKRspResultTimeout {
 				allDone = false
 				break
 			}
