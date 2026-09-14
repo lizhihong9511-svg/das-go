@@ -1,6 +1,8 @@
 package httpclient
 
 import (
+	"context"
+
 	das_config_api "git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
@@ -36,28 +38,28 @@ type YfkHttpClient interface {
 }
 
 type SettingService interface {
-	Page(page, rows int, code, name, value, groups string) ([]*api.Setting, error)
+	Page(ctx context.Context, page, rows int, code, name, value, groups string) ([]*api.Setting, error)
 }
 
 type BaseEquipmentTypeService interface {
-	QueryModel() ([]*api.BaseEquipmentTypeDto, error)
+	QueryModel(ctx context.Context) ([]*api.BaseEquipmentTypeDto, error)
 }
 
 type QueryEquipmentService interface {
-	ListSwitch(params *api.SwitchQueryVO) ([]*api.SwitchEquipmentVO, error)
-	GetListByTypes(params *api.GetListByTypesDTO) ([]*api.BaseEquipment, error)
-	ListAllBindSecondEquipment(params *api.BindSecondFeederDTO) ([]*api.BindSecondEquipment, error)
-	GetStatisticData(stationMrid, feederMrid, radioAreaMrid string) (*api.StatisticsDataVO, error)
-	ListPointInfoByDevices(params *api.ObjectDataDTO) ([]*api.DeviceObject, error)
-	GetDtYc(stationMrid, bayMrids, equipmentMrids, types, keyword string) ([]*api.YcPageVo, error)
-	GetRangeData(stationMrid, feederMrid, radioAreaMrid string) (*api.RangeDataVO, error)
-	GetAdjustRange(powerAreaMrid string) (*api.RangeDataVO, error)
-	GetHistoryRecordVoList(mridList []string, beginTime, endTime string) ([]*api.HistoryRecordVo, error)
-	TransformerPowerLine(beginTime, endTime, lineId string) ([]*api.HistoryRecordData, error)
-	QueryEquipmentRatedCurrent(ids []string) ([]*api.EquipmentRatedCurrent, error)
-	GetRadioAreaByType(dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error)
-	StrategyList(microgridMrid string) ([]*das_config_api.EconomicStrategyVo, error)
-	GetNetworkDataVo(powerAreaMrid string) (*dataquery_api.NetworkDataVO, error)
+	ListSwitch(ctx context.Context, params *api.SwitchQueryVO) ([]*api.SwitchEquipmentVO, error)
+	GetListByTypes(ctx context.Context, params *api.GetListByTypesDTO) ([]*api.BaseEquipment, error)
+	ListAllBindSecondEquipment(ctx context.Context, params *api.BindSecondFeederDTO) ([]*api.BindSecondEquipment, error)
+	GetStatisticData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.StatisticsDataVO, error)
+	ListPointInfoByDevices(ctx context.Context, params *api.ObjectDataDTO) ([]*api.DeviceObject, error)
+	GetDtYc(ctx context.Context, stationMrid, bayMrids, equipmentMrids, types, keyword string) ([]*api.YcPageVo, error)
+	GetRangeData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.RangeDataVO, error)
+	GetAdjustRange(ctx context.Context, powerAreaMrid string) (*api.RangeDataVO, error)
+	GetHistoryRecordVoList(ctx context.Context, mridList []string, beginTime, endTime string) ([]*api.HistoryRecordVo, error)
+	TransformerPowerLine(ctx context.Context, beginTime, endTime, lineId string) ([]*api.HistoryRecordData, error)
+	QueryEquipmentRatedCurrent(ctx context.Context, ids []string) ([]*api.EquipmentRatedCurrent, error)
+	GetRadioAreaByType(ctx context.Context, dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error)
+	StrategyList(ctx context.Context, microgridMrid string) ([]*das_config_api.EconomicStrategyVo, error)
+	GetNetworkDataVo(ctx context.Context, powerAreaMrid string) (*dataquery_api.NetworkDataVO, error)
 }
 
 // BaseElectricityUserService 用户配置服务
@@ -65,68 +67,68 @@ type BaseElectricityUserService interface {
 	// GetUserDetailByRadioAreaMrid 根据mrid获取用户详情
 	// t = 1 台区
 	// t = 2 变压器
-	GetUserDetailByRadioAreaMrid(mrid string, t int) ([]*api.ElectricityUserGroupDTO, error)
-	GetUserAndEquipmentDetail(mrid string, t int) ([]*api.NewEnergyInfoConfigs, error)
-	GetAllShellBreaker(mrid string, t int) ([]*api.BreakerInfoVO, error)
-	GetUserDetail(userIds []string) ([]*api.ElectricityUserGroupDTO, error)
-	UserBindGraph(electricityUserId string, graphId string) (bool, error)
-	ListBaseElectricityUser(*electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error)
+	GetUserDetailByRadioAreaMrid(ctx context.Context, mrid string, t int) ([]*api.ElectricityUserGroupDTO, error)
+	GetUserAndEquipmentDetail(ctx context.Context, mrid string, t int) ([]*api.NewEnergyInfoConfigs, error)
+	GetAllShellBreaker(ctx context.Context, mrid string, t int) ([]*api.BreakerInfoVO, error)
+	GetUserDetail(ctx context.Context, userIds []string) ([]*api.ElectricityUserGroupDTO, error)
+	UserBindGraph(ctx context.Context, electricityUserId string, graphId string) (bool, error)
+	ListBaseElectricityUser(ctx context.Context, dto *electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error)
 }
 
 // EquipmentService 设备服务
 type EquipmentService interface {
-	QueryRadioAreaPTFList(ids []string) ([]*api.PowerTransformerDTO, error)
-	ImportEquipment(data *api.ImportEquipmentDto) error
-	ListLedgerCaseByEquipmentMrid(equipmentMrid string, psrType *string) (*api.BaseEquipmentSmalltypeDto, error)
-	ListVo(mrid string) (*equipment.EquipmentPageVO, error)
-	QueryEquipmentRatedCurrent(equipmentIdList []string) ([]*equipment.EquipmentRatedCurrent, error)
-	List(dto *equipment.EquipmentQueryOneDTO) ([]*equipment.EquipmentVO, error)
+	QueryRadioAreaPTFList(ctx context.Context, ids []string) ([]*api.PowerTransformerDTO, error)
+	ImportEquipment(ctx context.Context, data *api.ImportEquipmentDto) error
+	ListLedgerCaseByEquipmentMrid(ctx context.Context, equipmentMrid string, psrType *string) (*api.BaseEquipmentSmalltypeDto, error)
+	ListVo(ctx context.Context, mrid string) (*equipment.EquipmentPageVO, error)
+	QueryEquipmentRatedCurrent(ctx context.Context, equipmentIdList []string) ([]*equipment.EquipmentRatedCurrent, error)
+	List(ctx context.Context, dto *equipment.EquipmentQueryOneDTO) ([]*equipment.EquipmentVO, error)
 }
 
 type BaseRadioAreaService interface {
-	List(req *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error)
-	ListByFeederHasTransfer(feederMrid string) ([]*radio_area.RadioAreaTransformerVO, error)
+	List(ctx context.Context, req *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error)
+	ListByFeederHasTransfer(ctx context.Context, feederMrid string) ([]*radio_area.RadioAreaTransformerVO, error)
 }
 
 // BaseRadioAreaClient 台区基础数据客户端（扩展 BaseRadioAreaService）
 type BaseRadioAreaClient interface {
 	BaseRadioAreaService
-	GetRadioAreaById(mrid string) (*tbaseradioarea.TBaseRadioArea, error)
+	GetRadioAreaById(ctx context.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error)
 }
 
 // BaseFeederService 馈线基础数据服务
 type BaseFeederService interface {
-	ListByMridList(data *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
-	GetFeeder(mrid string) (*tbasefeeder.TBaseFeeder, error)
+	ListByMridList(ctx context.Context, data *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error)
+	GetFeeder(ctx context.Context, mrid string) (*tbasefeeder.TBaseFeeder, error)
 }
 
 type BaseStationService interface {
 }
 
 type RealtimeDataQueryService interface {
-	GetDtYxPage(dto dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error)
-	GetRealtimeData(typeParam string, mridList string) (*dataquery_api.RealTimeData, error)
+	GetDtYxPage(ctx context.Context, dto dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error)
+	GetRealtimeData(ctx context.Context, typeParam string, mridList string) (*dataquery_api.RealTimeData, error)
 }
 
 // GraphConfigService 图形配置服务
 type GraphConfigService interface {
-	UpdateGraphId(dto *das_config_api.UpdateGraphIdDTO) (bool, error)
-	GetBalanceConfig(dto *das_config_api.ActiveBalanceDTO) (*das_config_api.ActiveBalanceVO, error)
+	UpdateGraphId(ctx context.Context, dto *das_config_api.UpdateGraphIdDTO) (bool, error)
+	GetBalanceConfig(ctx context.Context, dto *das_config_api.ActiveBalanceDTO) (*das_config_api.ActiveBalanceVO, error)
 }
 
 type BaseSubregionService interface {
-	GetRouteByMrid(mrid string, tmp string) (*subregion.RouteVo, error)
+	GetRouteByMrid(ctx context.Context, mrid string, tmp string) (*subregion.RouteVo, error)
 }
 
 // BasePowerAreaClient 供区基础数据客户端
 type BasePowerAreaClient interface {
-	List(data *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error)
+	List(ctx context.Context, data *power_area.PowerAreaQueryDTO) ([]*tbasepowerarea.TBasePowerArea, error)
 }
 type ScadaYkService interface {
-	Page(dto *scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, error)
+	Page(ctx context.Context, dto *scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, error)
 }
 
 type RemoteControlService interface {
-	SendPwYkCmd(ctrlReqInfo *model.CtrlReqInfo) (string, error)
-	SendPwParamCmd(paramReqInfo *model.PWParamReqInfo) (string, error)
+	SendPwYkCmd(ctx context.Context, ctrlReqInfo *model.CtrlReqInfo) (string, error)
+	SendPwParamCmd(ctx context.Context, paramReqInfo *model.PWParamReqInfo) (string, error)
 }

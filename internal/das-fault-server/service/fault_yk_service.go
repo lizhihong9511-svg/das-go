@@ -200,7 +200,7 @@ func (s *faultYKService) sendYKCmd(ctx context.Context, ykCmdDTO *api.YkCmdDTO) 
 		Name: ykCmdDTO.Name,
 	}
 
-	if err := s.faBasicFunction.SendYKCmd(switchDTO, ykCmdDTO.Type, ykCmdDTO.Value, "", ykCmdDTO.UUID); err != nil {
+	if err := s.faBasicFunction.SendYKCmd(ctx, switchDTO, ykCmdDTO.Type, ykCmdDTO.Value, "", ykCmdDTO.UUID); err != nil {
 		log.Error("发送遥控命令失败", zap.Error(err), zap.String("deviceId", ykCmdDTO.ID))
 		return false, errors.WithCode(code.ErrBusinessCode, "发送遥控命令失败: %v", err)
 	}

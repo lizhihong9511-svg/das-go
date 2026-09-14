@@ -329,12 +329,12 @@ func GetYxData(ctx context.Context, rdb *redis.Client, key string) (*api.YxItem,
 
 // DevYxMap 获取设备遥信保护信号类型映射
 // 返回 map[测点mrid]保护类型
-func DevYxMap(equipmentId, fcbId string) (map[string]int, error) {
+func DevYxMap(ctx context.Context, equipmentId, fcbId string) (map[string]int, error) {
 	yfkHttpClient := yfkclient.NewYfkHttpClient()
 	result := make(map[string]int)
 	if equipmentId != fcbId {
 		log.Info("设备ID与FCB ID不一致，查询父设备", zap.String("equipmentId", equipmentId), zap.String("fcbId", fcbId))
-		equipment, err := yfkHttpClient.EquipmentService().ListVo(equipmentId)
+		equipment, err := yfkHttpClient.EquipmentService().ListVo(ctx, equipmentId)
 		if err != nil {
 			log.Error("调用配置服务查询设备信息失败", zap.String("equipmentId", equipmentId), zap.Error(err))
 			return result, nil
@@ -348,7 +348,7 @@ func DevYxMap(equipmentId, fcbId string) (map[string]int, error) {
 		EquipmentMrids: equipmentId,
 	}
 
-	yxList, err := yfkHttpClient.RealtimeDataQueryService().GetDtYxPage(yxPageQueryDTO)
+	yxList, err := yfkHttpClient.RealtimeDataQueryService().GetDtYxPage(ctx, yxPageQueryDTO)
 	if err != nil {
 		log.Error("调用配置服务查询实时遥信数据失败", zap.String("equipmentId", equipmentId), zap.Error(err))
 		return result, nil
@@ -384,7 +384,7 @@ func GetAllDevFaProTripType(ctx context.Context, fcbId string, allDevId []string
 			yxList, _ = queryYxDataListById(ctx, rdb, devID)
 		} else {
 			// 不是，获取设备信息 → 取父ID查询
-			equipmentInfo, err := yfkclient.NewYfkHttpClient().EquipmentService().ListVo(devID)
+			equipmentInfo, err := yfkclient.NewYfkHttpClient().EquipmentService().ListVo(ctx, devID)
 			if err != nil {
 				continue
 			}

@@ -2,6 +2,7 @@ package yfkclient
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -29,14 +30,14 @@ func newRemoteControl(c *baseClient) httpclient.RemoteControlService {
 	}
 }
 
-func (c *remoteControl) SendPwYkCmd(ctrlReqInfo *model.CtrlReqInfo) (string, error) {
+func (c *remoteControl) SendPwYkCmd(ctx context.Context, ctrlReqInfo *model.CtrlReqInfo) (string, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(ctrlReqInfo)
 	if err != nil {
 		return "发送遥控请求命令失败", err
 	}
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/sendPwYkCmd", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/sendPwYkCmd", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return "发送遥控请求命令失败", err
 	}
@@ -48,14 +49,14 @@ func (c *remoteControl) SendPwYkCmd(ctrlReqInfo *model.CtrlReqInfo) (string, err
 }
 
 // SendPwParamCmd 发送配网参数设置命令
-func (c *remoteControl) SendPwParamCmd(paramReqInfo *model.PWParamReqInfo) (string, error) {
+func (c *remoteControl) SendPwParamCmd(ctx context.Context, paramReqInfo *model.PWParamReqInfo) (string, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(paramReqInfo)
 	if err != nil {
 		return "发送参数设置请求命令失败", err
 	}
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/sendPWParamCmd", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/sendPWParamCmd", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return "发送参数设置请求命令失败", err
 	}

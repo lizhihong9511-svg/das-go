@@ -88,7 +88,7 @@ func (s *operationMonitorService) updatePowerLineOperationTotalVOByRedis(ctx con
 	if len(mrids) == 0 { // 如果没有馈线，直接返回
 		return
 	}
-	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap()
+	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap(ctx)
 	if err != nil {
 		log.Errorf("查询开关和母线关系失败:%+v", err)
 		return
@@ -98,7 +98,7 @@ func (s *operationMonitorService) updatePowerLineOperationTotalVOByRedis(ctx con
 	feederSwitchMap := make(map[string]string)
 
 	for _, mrid := range mrids {
-		switchDTO, _ := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(mrid)
+		switchDTO, _ := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(ctx, mrid)
 		if switchDTO == nil {
 			continue
 		}
@@ -504,7 +504,7 @@ func (s *operationMonitorService) PowerLineOperationListWell(ctx context.Context
 	if err != nil {
 		return nil, errors.Wrap(err, "查询供区下的馈线失败")
 	}
-	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap()
+	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "查询输出开关和母线段关系失败")
 	}
@@ -515,7 +515,7 @@ func (s *operationMonitorService) PowerLineOperationListWell(ctx context.Context
 		if baseFeeder.Mrid == "" {
 			continue
 		}
-		switchDTO, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(baseFeeder.Mrid)
+		switchDTO, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(ctx, baseFeeder.Mrid)
 		if err != nil {
 			continue
 		}
@@ -863,7 +863,7 @@ func (s *operationMonitorService) GetPowerLineStatusByMrid(ctx context.Context, 
 	if len(baseFeederList) == 0 {
 		return powerLineInfos, nil
 	}
-	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap()
+	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -873,7 +873,7 @@ func (s *operationMonitorService) GetPowerLineStatusByMrid(ctx context.Context, 
 	equipmentKeys := make([]string, 0)
 	for _, baseFeeder := range baseFeederList {
 		if baseFeeder.Mrid != "" {
-			switchDTO, _ := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(baseFeeder.Mrid)
+			switchDTO, _ := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(ctx, baseFeeder.Mrid)
 			if switchDTO != nil {
 				switchCache[baseFeeder.Mrid] = switchDTO.ID
 				if switchMap != nil && switchMap[switchDTO.ID] != "" {
@@ -1113,7 +1113,7 @@ func (s *operationMonitorService) GetFeederQualifiedInfo(ctx context.Context, mr
 	if err != nil {
 		return nil, errors.Wrap(err, "查询子区域下的馈线失败")
 	}
-	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap()
+	pair, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryAllOutputSwitchBusbarSectionPairMap(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "查询开关母线关系失败")
 	}
@@ -1124,7 +1124,7 @@ func (s *operationMonitorService) GetFeederQualifiedInfo(ctx context.Context, mr
 	for _, baseFeeder := range baseFeederList {
 		if baseFeeder.Mrid != "" {
 			feederMrids = append(feederMrids, baseFeeder.Mrid)
-			switchDTO, _ := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(baseFeeder.Mrid)
+			switchDTO, _ := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(ctx, baseFeeder.Mrid)
 			if switchDTO != nil && switchBusbarSectionMap != nil {
 				switchCache[baseFeeder.Mrid] = switchDTO.ID
 				if busbarSectionId, exists := switchBusbarSectionMap[switchDTO.ID]; exists {

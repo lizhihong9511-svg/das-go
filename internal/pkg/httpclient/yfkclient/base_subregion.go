@@ -1,6 +1,7 @@
 package yfkclient
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -30,7 +31,7 @@ func newSubregionConfig(c *baseClient) httpclient.BaseSubregionService {
 	}
 }
 
-func (s subregionConfig) GetRouteByMrid(mrid string, tmp string) (*subregion.RouteVo, error) {
+func (s subregionConfig) GetRouteByMrid(ctx context.Context, mrid string, tmp string) (*subregion.RouteVo, error) {
 	// 构建 query 参数
 	params := url.Values{}
 	params.Set("mrid", mrid)
@@ -40,7 +41,7 @@ func (s subregionConfig) GetRouteByMrid(mrid string, tmp string) (*subregion.Rou
 		s.addr2,
 		params.Encode())
 
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}

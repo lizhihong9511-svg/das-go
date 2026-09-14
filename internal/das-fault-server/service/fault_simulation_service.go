@@ -63,7 +63,7 @@ func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Con
 	}
 
 	// 取出馈线上所有的开关
-	idPropertyMap, err := s.topoService.QueryBreakerByGraphId(graphInfoVO.GraphId)
+	idPropertyMap, err := s.topoService.QueryBreakerByGraphId(ctx, graphInfoVO.GraphId)
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询馈线开关失败: %v", err)
 	}
@@ -79,7 +79,7 @@ func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Con
 	logger.Infof("saveFaultSimulationScheme:00 linkGateIds=%+v", linkGateIds)
 
 	// 获取故障区间，不包括馈线末梢
-	relationships, err := s.topoService.QueryRelationshipOfSwitchByGraphId(graphInfoVO.GraphId)
+	relationships, err := s.topoService.QueryRelationshipOfSwitchByGraphId(ctx, graphInfoVO.GraphId)
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询开关关系失败: %v", err)
 	}
@@ -116,7 +116,7 @@ func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Con
 		key := r.Parent
 		value := r.Children
 
-		faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(graphInfoVO.GraphId, key.ID)
+		faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(ctx, graphInfoVO.GraphId, key.ID)
 		if err != nil {
 			logger.Errorf("查询故障上游开关失败: %v", err)
 			continue
@@ -144,7 +144,7 @@ func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Con
 				break
 			}
 			switchDTO := faultUpstreamSwitchList[i]
-			baseEquipmentSmalltypeDto, err := s.equipmentService.ListLedgerCaseByEquipmentMrid(switchDTO.ID, nil)
+			baseEquipmentSmalltypeDto, err := s.equipmentService.ListLedgerCaseByEquipmentMrid(ctx, switchDTO.ID, nil)
 			if err != nil {
 				logger.Errorf("查询设备台账失败: %v", err)
 				continue
@@ -172,7 +172,7 @@ func (s *faultSimulationRecordService) SaveFaultSimulationScheme(ctx context.Con
 		}
 
 		// 独立供电
-		lowVoltageSwitches, err := s.topoService.QueryLowVoltageSwitchByFaultAreaSwitchId(key.ID, graphInfoVO.GraphId)
+		lowVoltageSwitches, err := s.topoService.QueryLowVoltageSwitchByFaultAreaSwitchId(ctx, key.ID, graphInfoVO.GraphId)
 		if err != nil {
 			logger.Errorf("查询低压开关失败: %v", err)
 		}

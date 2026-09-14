@@ -2,11 +2,11 @@ package yfkclient
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
-
-	"fmt"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
@@ -26,7 +26,7 @@ func newBaseFeeder(c *baseClient) httpclient.BaseFeederService {
 	}
 }
 
-func (c *baseFeeder) ListByMridList(data *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error) {
+func (c *baseFeeder) ListByMridList(ctx context.Context, data *feeder.FeederQueryDTO) ([]*tbasefeeder.TBaseFeeder, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(data)
 	if err != nil {
@@ -34,7 +34,7 @@ func (c *baseFeeder) ListByMridList(data *feeder.FeederQueryDTO) ([]*tbasefeeder
 	}
 
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/listByMridList", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/listByMridList", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -48,7 +48,7 @@ func (c *baseFeeder) ListByMridList(data *feeder.FeederQueryDTO) ([]*tbasefeeder
 	return resp, nil
 }
 
-func (b baseFeeder) GetFeeder(mrid string) (*tbasefeeder.TBaseFeeder, error) {
+func (b baseFeeder) GetFeeder(ctx context.Context, mrid string) (*tbasefeeder.TBaseFeeder, error) {
 	// 构建 query 参数
 	params := url.Values{}
 	params.Set("feedrId", mrid)
@@ -57,7 +57,7 @@ func (b baseFeeder) GetFeeder(mrid string) (*tbasefeeder.TBaseFeeder, error) {
 		b.addr,
 		params.Encode())
 
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}

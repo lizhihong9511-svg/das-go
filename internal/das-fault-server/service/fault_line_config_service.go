@@ -68,7 +68,7 @@ func (s *faultLineConfigService) SaveLineCfg(ctx context.Context, dto *api.Fault
 	for _, lineDTO := range dto.LineDTOs {
 		subregionID := ""
 		if s.yfkHttpClient != nil {
-			routeData, err := s.yfkHttpClient.BaseSubregionService().GetRouteByMrid(lineDTO.LineID, "Feeder")
+			routeData, err := s.yfkHttpClient.BaseSubregionService().GetRouteByMrid(ctx, lineDTO.LineID, "Feeder")
 			if err != nil {
 				log.Warnf("获取线路 %s 所属区域信息失败: %v", lineDTO.LineID, err)
 			} else if routeData != nil {
@@ -172,7 +172,7 @@ func (s *faultLineConfigService) GetByFeedID(ctx context.Context, feedIDs []stri
 	feedIDSet := make(map[string]struct{})
 	for _, feederId := range feedIDs {
 		if s.topoService != nil {
-			adjacentFeeds, err := s.topoService.QueryAdjacentFaGraphAndFeederTopology(feederId)
+			adjacentFeeds, err := s.topoService.QueryAdjacentFaGraphAndFeederTopology(ctx, feederId)
 			if err != nil {
 				log.Warnf("查询相邻拓扑失败: %v", err)
 				continue

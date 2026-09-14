@@ -805,14 +805,14 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 	faultAreaNodeDTOSet := faultAreaInfo["CriticalDev"]
 	for _, faultAreaNodeDTO := range fstDevSet {
 		// // 获取故障上游开关，只包含断路器
-		faultUpstreamSwitchSet, err := s.topoService.SearchFaultUpstreamBreakerById(graphId, faultAreaNodeDTO.ID)
+		faultUpstreamSwitchSet, err := s.topoService.SearchFaultUpstreamBreakerById(ctx, graphId, faultAreaNodeDTO.ID)
 		if err != nil {
 			log.Error("调用topo服务,获取故障上游断路器失败", zap.Error(err), zap.String("faultId", faultId), zap.String("devId", faultAreaNodeDTO.ID))
 			return errors.WithCode(code.ErrBusinessCode, "调用topo服务,获取故障上游断路器失败: %v", err)
 		}
 		log.Infof("faultId: %s, fstDev: %s, faultUpstreamSwitchSet: %v", faultId, faultAreaNodeDTO.ID, faultUpstreamSwitchSet)
 		// 故障下游  获取馈线上所有联络开关
-		faultDownstreamSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, faultAreaNodeDTO.ID)
+		faultDownstreamSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(ctx, graphId, faultAreaNodeDTO.ID)
 		if err != nil {
 			log.Error("调用topo服务,获取故障下游设备失败", zap.Error(err), zap.String("faultId", faultId), zap.String("devId", faultAreaNodeDTO.ID))
 			return errors.WithCode(code.ErrBusinessCode, "调用topo服务,获取故障下游设备失败: %v", err)
@@ -824,7 +824,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 				utils.ContainsByFunc(faultDownstreamSet, func(item *graphapi.SwitchDTO) bool {
 					return item.ID == criticalDev.ID
 				}) {
-				branchLinkSwitchSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, criticalDev.ID)
+				branchLinkSwitchSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(ctx, graphId, criticalDev.ID)
 				if err != nil {
 					log.Error("调用topo服务,获取故障下游设备失败", zap.Error(err), zap.String("faultId", faultId), zap.String("devId", criticalDev.ID))
 					return errors.WithCode(code.ErrBusinessCode, "调用topo服务,获取故障下游设备失败: %v", err)
@@ -835,7 +835,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 			}
 		}
 		// 记录不同隔离方案对应的不同转供路径
-		idPropertyMap, err := s.topoService.QueryBreakerByGraphId(graphId)
+		idPropertyMap, err := s.topoService.QueryBreakerByGraphId(ctx, graphId)
 		if err != nil {
 			log.Error("调用topo服务,获取故障隔离方案失败", zap.Error(err), zap.String("faultId", faultId))
 			return errors.WithCode(code.ErrBusinessCode, "调用topo服务,获取故障隔离方案失败: %v", err)
@@ -889,7 +889,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 			//_ = &IsolationAndLoadShiftDTO{}
 
 			// 查询当前开关的故障区域
-			faultAreaSet, err := s.topoService.SearchFaultAreaSwitchBySwitchId(graphId, switchDTO.ID)
+			faultAreaSet, err := s.topoService.SearchFaultAreaSwitchBySwitchId(ctx, graphId, switchDTO.ID)
 			if err != nil {
 				log.Error("查询故障区域开关失败", zap.Error(err), zap.String("deviceId", switchDTO.ID))
 				continue
@@ -906,7 +906,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 			)
 
 			// 当前拒动分支的联络开关，并去除交集
-			nowLinkSwitchSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(graphId, switchDTO.ID)
+			nowLinkSwitchSet, err := s.topoService.SearchFaultDownstreamLinkSwitchById(ctx, graphId, switchDTO.ID)
 			if err != nil {
 				log.Error("查询拒动分支联络开关失败", zap.Error(err), zap.String("deviceId", switchDTO.ID))
 				continue
@@ -950,7 +950,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 
 			// 查询剩余开关的下游联络开关映射并合并
 			if len(filteredSwitch) > 0 {
-				switchDTOListMap, err := s.topoService.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(graphId, filteredSwitch)
+				switchDTOListMap, err := s.topoService.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx, graphId, filteredSwitch)
 				if err != nil {
 					log.Error("查询下游联络开关映射失败", zap.Error(err), zap.String("faultId", faultId))
 				} else {
@@ -1074,7 +1074,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		zap.Int("startTransferBlockNo", startTransferBlockNo))
 
 	// 获取故障前拓扑数据，构建设备快速查找Map
-	topoFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(feederId, faultRecordTable.TripEquipID)
+	topoFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(ctx, feederId, faultRecordTable.TripEquipID)
 	if err != nil {
 		return errors.WithCode(code.ErrBusinessCode, "获取故障前拓扑数据失败: %v", err)
 	}

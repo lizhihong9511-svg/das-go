@@ -1,6 +1,7 @@
 package yfkclient
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -22,7 +23,7 @@ func newBaseRadioArea(c *baseClient) httpclient.BaseRadioAreaClient {
 		addr:       c.addr + "/config/base/baseRadioArea",
 	}
 }
-func (c *baseRadioArea) ListByFeederHasTransfer(feederMrid string) ([]*radio_area.RadioAreaTransformerVO, error) {
+func (c *baseRadioArea) ListByFeederHasTransfer(ctx context.Context, feederMrid string) ([]*radio_area.RadioAreaTransformerVO, error) {
 	u := c.addr + "/listByFeederHasTransfer"
 	queryParams := url.Values{}
 	queryParams.Set("feederMrid", feederMrid)
@@ -31,7 +32,7 @@ func (c *baseRadioArea) ListByFeederHasTransfer(feederMrid string) ([]*radio_are
 		u = u + "?" + queryParams.Encode()
 	}
 
-	req, err := http.NewRequest("GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -42,7 +43,7 @@ func (c *baseRadioArea) ListByFeederHasTransfer(feederMrid string) ([]*radio_are
 	}
 	return resp, nil
 }
-func (c *baseRadioArea) List(data *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error) {
+func (c *baseRadioArea) List(ctx context.Context, data *radio_area.RadioAreaQueryDTO) ([]*radio_area.BaseRadioAreaDTO, error) {
 	u := c.addr + "/list"
 	queryParams := url.Values{}
 	if data.RegionMrid != "" {
@@ -87,7 +88,7 @@ func (c *baseRadioArea) List(data *radio_area.RadioAreaQueryDTO) ([]*radio_area.
 		u = u + "?" + queryParams.Encode()
 	}
 
-	req, err := http.NewRequest("GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -99,8 +100,8 @@ func (c *baseRadioArea) List(data *radio_area.RadioAreaQueryDTO) ([]*radio_area.
 	return resp, nil
 }
 
-func (c *baseRadioArea) GetRadioAreaById(mrid string) (*tbaseradioarea.TBaseRadioArea, error) {
-	req, err := http.NewRequest("GET", c.addr+"/getRadioAreaById?mrid="+mrid, nil)
+func (c *baseRadioArea) GetRadioAreaById(ctx context.Context, mrid string) (*tbaseradioarea.TBaseRadioArea, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", c.addr+"/getRadioAreaById?mrid="+mrid, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

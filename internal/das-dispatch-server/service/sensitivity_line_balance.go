@@ -744,7 +744,7 @@ func (t *SensitivityLineBalanceTask) calcLineVoltagePassPercentage(ctx context.C
 	response.BalanceConfig = balanceConfig
 	response.Type = enums.IdentifyVoltageQualified
 
-	feeders, err := t.baseFeederService.ListByMridList(&feeder.FeederQueryDTO{MridSet: []string{lineId}})
+	feeders, err := t.baseFeederService.ListByMridList(ctx, &feeder.FeederQueryDTO{MridSet: []string{lineId}})
 	if err != nil || len(feeders) == 0 {
 		response.ToNext = true
 		response.Value = 0
@@ -1269,7 +1269,7 @@ func (t *SensitivityLineBalanceTask) calcLineOverLoadedP(ctx context.Context, re
 		response.PassFlag = true
 	}
 
-	feeders, err := t.baseFeederService.ListByMridList(&feeder.FeederQueryDTO{MridSet: []string{lineId}})
+	feeders, err := t.baseFeederService.ListByMridList(ctx, &feeder.FeederQueryDTO{MridSet: []string{lineId}})
 	if err != nil || len(feeders) == 0 {
 		log.Printf("计算馈线的线路【%s】上的负载率，从配置服务获取馈线信息为空或者绑定的图形id为空", lineId)
 		response.P = 0
@@ -1548,7 +1548,7 @@ func (t *SensitivityLineBalanceTask) calcLineVoltageToBalanceP(ctx context.Conte
 		return 0
 	}
 
-	feeders, err := t.baseFeederService.ListByMridList(&feeder.FeederQueryDTO{MridSet: []string{lineId}})
+	feeders, err := t.baseFeederService.ListByMridList(ctx, &feeder.FeederQueryDTO{MridSet: []string{lineId}})
 	if err != nil || len(feeders) == 0 {
 		log.Printf("计算馈线【%s】上的电压合格率，从配置服务获取馈线信息为空或者绑定的图形id为空\n", lineId)
 		response.P = 0
@@ -1954,7 +1954,7 @@ func (t *SensitivityLineBalanceTask) getOrderNearestZoneIdList(zoneIdSet map[str
 		transformerIds = append(transformerIds, id)
 	}
 
-	balanceRespDTOS, err := t.topoService.OrderNearestTransformerList(switchMrid, transformerIds)
+	balanceRespDTOS, err := t.topoService.OrderNearestTransformerList(context.TODO(), switchMrid, transformerIds)
 	if err != nil {
 		log.Printf("调用topo获取变压器失败: %v", err)
 		return make([]string, 0)
@@ -2083,7 +2083,7 @@ func (t *SensitivityLineBalanceTask) queryRelatedSwitchIdByCourtId(radioArea api
 	}
 
 	for _, transformerId := range radioArea.TransformerIds {
-		switchDTOList, err := t.topoService.QueryRelatedSwitchByTransformerId(transformerId)
+		switchDTOList, err := t.topoService.QueryRelatedSwitchByTransformerId(context.TODO(), transformerId)
 		if err != nil {
 			log.Printf("查询变压器[%s]关联的开关失败: %v", transformerId, err)
 			continue
@@ -2603,7 +2603,7 @@ func (t *SensitivityLineBalanceTask) commonGetRangeWithTopo(ctx context.Context,
 		transformerIds = append(transformerIds, id)
 	}
 
-	balanceResps, err := t.topoService.OrderNearestTransformerList(switchMrid, transformerIds)
+	balanceResps, err := t.topoService.OrderNearestTransformerList(ctx, switchMrid, transformerIds)
 	if err != nil || len(balanceResps) == 0 {
 		zap.S().Infof("从topo中获取的按距离排序的台区列表为空：%s，%v，进入随机选择前三个台区", lineId, equipmentType)
 		// 降级到通用方法

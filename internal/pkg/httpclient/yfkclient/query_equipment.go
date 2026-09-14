@@ -2,6 +2,7 @@ package yfkclient
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -23,12 +24,12 @@ func newQueryEquipment(c *baseClient) httpclient.QueryEquipmentService {
 	}
 }
 
-func (c *queryEquipment) ListSwitch(params *api.SwitchQueryVO) ([]*api.SwitchEquipmentVO, error) {
+func (c *queryEquipment) ListSwitch(ctx context.Context, params *api.SwitchQueryVO) ([]*api.SwitchEquipmentVO, error) {
 	jsonData, err := json.Marshal(params)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequest("POST", c.addr+"/queryEquipment/listSwitch", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/queryEquipment/listSwitch", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +40,7 @@ func (c *queryEquipment) ListSwitch(params *api.SwitchQueryVO) ([]*api.SwitchEqu
 	return data, nil
 }
 
-func (c *queryEquipment) GetListByTypes(params *api.GetListByTypesDTO) ([]*api.BaseEquipment, error) {
+func (c *queryEquipment) GetListByTypes(ctx context.Context, params *api.GetListByTypesDTO) ([]*api.BaseEquipment, error) {
 	u := c.addr + "/config/base/equipment/getListByTypes"
 	queryParams := url.Values{}
 	if params.StationMrid != "" {
@@ -57,7 +58,7 @@ func (c *queryEquipment) GetListByTypes(params *api.GetListByTypesDTO) ([]*api.B
 	if len(queryParams) > 0 {
 		u = u + "?" + queryParams.Encode()
 	}
-	req, err := http.NewRequest("GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -68,14 +69,14 @@ func (c *queryEquipment) GetListByTypes(params *api.GetListByTypesDTO) ([]*api.B
 	return data, nil
 }
 
-func (c *queryEquipment) ListAllBindSecondEquipment(params *api.BindSecondFeederDTO) ([]*api.BindSecondEquipment, error) {
+func (c *queryEquipment) ListAllBindSecondEquipment(ctx context.Context, params *api.BindSecondFeederDTO) ([]*api.BindSecondEquipment, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(params)
 	if err != nil {
 		return nil, err
 	}
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/queryEquipment/listAllBindSecondEquipment", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/queryEquipment/listAllBindSecondEquipment", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, err
 	}
@@ -86,9 +87,9 @@ func (c *queryEquipment) ListAllBindSecondEquipment(params *api.BindSecondFeeder
 	return data, nil
 }
 
-func (c *queryEquipment) GetStatisticData(stationMrid, feederMrid, radioAreaMrid string) (*api.StatisticsDataVO, error) {
+func (c *queryEquipment) GetStatisticData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.StatisticsDataVO, error) {
 	u := c.addr + "/common/dataquery/realtime/getStatisticData"
-	req, err := http.NewRequest("GET", u+"?stationMrid="+url.QueryEscape(stationMrid)+"&feederMrid="+url.QueryEscape(feederMrid)+"&radioAreaMrid="+url.QueryEscape(radioAreaMrid), nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u+"?stationMrid="+url.QueryEscape(stationMrid)+"&feederMrid="+url.QueryEscape(feederMrid)+"&radioAreaMrid="+url.QueryEscape(radioAreaMrid), nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -99,12 +100,12 @@ func (c *queryEquipment) GetStatisticData(stationMrid, feederMrid, radioAreaMrid
 	return resp, nil
 }
 
-func (c *queryEquipment) ListPointInfoByDevices(params *api.ObjectDataDTO) ([]*api.DeviceObject, error) {
+func (c *queryEquipment) ListPointInfoByDevices(ctx context.Context, params *api.ObjectDataDTO) ([]*api.DeviceObject, error) {
 	jsonData, err := json.Marshal(params)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	req, err := http.NewRequest("POST", c.addr+"/config/peiwang/devices/dataquery/listPointInfoByDevices", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/config/peiwang/devices/dataquery/listPointInfoByDevices", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -116,7 +117,7 @@ func (c *queryEquipment) ListPointInfoByDevices(params *api.ObjectDataDTO) ([]*a
 	return data, nil
 }
 
-func (c *queryEquipment) GetDtYc(stationMrid, bayMrids, equipmentMrids, types, keyword string) ([]*api.YcPageVo, error) {
+func (c *queryEquipment) GetDtYc(ctx context.Context, stationMrid, bayMrids, equipmentMrids, types, keyword string) ([]*api.YcPageVo, error) {
 	u := c.addr + "/common/dataquery/realtime/getDtYc"
 	queryParams := url.Values{}
 	if stationMrid != "" {
@@ -137,7 +138,7 @@ func (c *queryEquipment) GetDtYc(stationMrid, bayMrids, equipmentMrids, types, k
 	if len(queryParams) > 0 {
 		u = u + "?" + queryParams.Encode()
 	}
-	req, err := http.NewRequest("GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -148,7 +149,7 @@ func (c *queryEquipment) GetDtYc(stationMrid, bayMrids, equipmentMrids, types, k
 	return data, nil
 }
 
-func (c *queryEquipment) GetRangeData(stationMrid, feederMrid, radioAreaMrid string) (*api.RangeDataVO, error) {
+func (c *queryEquipment) GetRangeData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.RangeDataVO, error) {
 	u := c.addr + "/common/dataquery/realtime/getRangeData"
 	queryParams := url.Values{}
 	if stationMrid != "" {
@@ -163,7 +164,7 @@ func (c *queryEquipment) GetRangeData(stationMrid, feederMrid, radioAreaMrid str
 	if len(queryParams) > 0 {
 		u = u + "?" + queryParams.Encode()
 	}
-	req, err := http.NewRequest("GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -174,9 +175,9 @@ func (c *queryEquipment) GetRangeData(stationMrid, feederMrid, radioAreaMrid str
 	return data, nil
 }
 
-func (c *queryEquipment) GetAdjustRange(powerAreaMrid string) (*api.RangeDataVO, error) {
+func (c *queryEquipment) GetAdjustRange(ctx context.Context, powerAreaMrid string) (*api.RangeDataVO, error) {
 	u := c.addr + "/common/dataquery/micro-network/getAdjustRange?powerAreaMrid=" + url.QueryEscape(powerAreaMrid)
-	req, err := http.NewRequest("GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -187,7 +188,7 @@ func (c *queryEquipment) GetAdjustRange(powerAreaMrid string) (*api.RangeDataVO,
 	return data, nil
 }
 
-func (c *queryEquipment) GetHistoryRecordVoList(mridList []string, beginTime, endTime string) ([]*api.HistoryRecordVo, error) {
+func (c *queryEquipment) GetHistoryRecordVoList(ctx context.Context, mridList []string, beginTime, endTime string) ([]*api.HistoryRecordVo, error) {
 	reqBody := map[string]interface{}{
 		"mridList":  mridList,
 		"beginTime": beginTime,
@@ -197,7 +198,7 @@ func (c *queryEquipment) GetHistoryRecordVoList(mridList []string, beginTime, en
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	req, err := http.NewRequest("POST", c.addr+"/common/dataquery/history/listHisYcByCondition", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/common/dataquery/history/listHisYcByCondition", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -209,14 +210,14 @@ func (c *queryEquipment) GetHistoryRecordVoList(mridList []string, beginTime, en
 	return data, nil
 }
 
-func (c *queryEquipment) TransformerPowerLine(beginTime, endTime, lineId string) ([]*api.HistoryRecordData, error) {
+func (c *queryEquipment) TransformerPowerLine(ctx context.Context, beginTime, endTime, lineId string) ([]*api.HistoryRecordData, error) {
 	u := c.addr + "/common/dataquery/statistics/transformerPowerLine"
 	queryParams := url.Values{}
 	queryParams.Set("beginTime", beginTime)
 	queryParams.Set("endTime", endTime)
 	queryParams.Set("lineId", lineId)
 	u = u + "?" + queryParams.Encode()
-	req, err := http.NewRequest("GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -227,12 +228,12 @@ func (c *queryEquipment) TransformerPowerLine(beginTime, endTime, lineId string)
 	return data, nil
 }
 
-func (c *queryEquipment) GetRadioAreaByType(dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error) {
+func (c *queryEquipment) GetRadioAreaByType(ctx context.Context, dto *api.RadioAreaDTO) ([]*api.RadioAreaAndTransformerVO, error) {
 	jsonData, err := json.Marshal(dto)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	req, err := http.NewRequest("POST", c.addr+"/common/dataquery/realtime/getRadioAreaByType", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/common/dataquery/realtime/getRadioAreaByType", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -244,12 +245,12 @@ func (c *queryEquipment) GetRadioAreaByType(dto *api.RadioAreaDTO) ([]*api.Radio
 	return data, nil
 }
 
-func (c *queryEquipment) QueryEquipmentRatedCurrent(ids []string) ([]*api.EquipmentRatedCurrent, error) {
+func (c *queryEquipment) QueryEquipmentRatedCurrent(ctx context.Context, ids []string) ([]*api.EquipmentRatedCurrent, error) {
 	jsonData, err := json.Marshal(ids)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	req, err := http.NewRequest("POST", c.addr+"/config/base/equipment/queryEquipmentRatedCurrent", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/config/base/equipment/queryEquipmentRatedCurrent", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -261,9 +262,9 @@ func (c *queryEquipment) QueryEquipmentRatedCurrent(ids []string) ([]*api.Equipm
 	return data, nil
 }
 
-func (c *queryEquipment) GetNetworkDataVo(powerAreaMrid string) (*dataquery_api.NetworkDataVO, error) {
+func (c *queryEquipment) GetNetworkDataVo(ctx context.Context, powerAreaMrid string) (*dataquery_api.NetworkDataVO, error) {
 	u := c.addr + "/common/dataquery/network/getNetworkDataVo?powerAreaMrid=" + powerAreaMrid
-	req, err := http.NewRequest(http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -276,9 +277,9 @@ func (c *queryEquipment) GetNetworkDataVo(powerAreaMrid string) (*dataquery_api.
 	return resp, nil
 }
 
-func (c *queryEquipment) StrategyList(microgridMrid string) ([]*das_config_api.EconomicStrategyVo, error) {
+func (c *queryEquipment) StrategyList(ctx context.Context, microgridMrid string) ([]*das_config_api.EconomicStrategyVo, error) {
 	u := c.addr + "/microgrid/config/strategyList?microgridMrid=" + microgridMrid
-	req, err := http.NewRequest(http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

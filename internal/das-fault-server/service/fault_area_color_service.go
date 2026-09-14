@@ -114,7 +114,7 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 	}
 
 	// 查询出线开关
-	outputSwitch, err := s.topoService.QueryOutputSwitchByFeederId(feederId)
+	outputSwitch, err := s.topoService.QueryOutputSwitchByFeederId(ctx, feederId)
 	if err != nil {
 		log.Error("获取出线开关异常", zap.Error(err))
 		return nil, errors.WithCode(code.ErrBusinessCode, "获取出线开关异常：%v", err)
@@ -125,7 +125,7 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 	}
 
 	//  拓扑数据
-	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(feederId, outputSwitch.ID)
+	graphFaData, err := s.topoService.QueryOneFeedRelatedBySwitchId(ctx, feederId, outputSwitch.ID)
 	if err != nil {
 		log.Error("获取拓扑关系数据异常", zap.Error(err))
 		return nil, errors.WithCode(code.ErrBusinessCode, "获取拓扑关系数据异常：%v", err)

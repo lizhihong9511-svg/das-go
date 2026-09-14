@@ -90,7 +90,7 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 
 			log.Info("已异步启动跳闸任务", zap.String("equipmentMrid", equipmentMrid))
 		} else if yxValue == 1 {
-			equipment, err := yfkHttpClient.EquipmentService().ListVo(equipmentMrid)
+			equipment, err := yfkHttpClient.EquipmentService().ListVo(ctx, equipmentMrid)
 			if err != nil {
 				log.Error("调用配置服务查询设备信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 				continue
@@ -103,14 +103,14 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 			// 馈线信息
 			feederMrid := equipment.FeederMrid
 			if feederMrid == "" {
-				feederDTO, err := dasGraphClient.TopoAnalysisService().QueryFeederByOutputSwitchId(equipmentMrid)
+				feederDTO, err := dasGraphClient.TopoAnalysisService().QueryFeederByOutputSwitchId(ctx, equipmentMrid)
 				if err != nil {
 					log.Error("调用拓扑分析服务查询馈线信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 					return
 				}
 				feederMrid = feederDTO.ID
 			}
-			baseFeeder, err := yfkHttpClient.BaseFeederService().GetFeeder(feederMrid)
+			baseFeeder, err := yfkHttpClient.BaseFeederService().GetFeeder(ctx, feederMrid)
 			if err != nil {
 				log.Error("调用配置服务查询馈线信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 				continue
@@ -118,7 +118,7 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 
 			// 图形信息
 			graphId := baseFeeder.MonitorGraph
-			busbarSectionPath, err := dasGraphClient.TopoAnalysisService().QueryBusbarSectionPathBySwitchId(graphId, equipmentMrid)
+			busbarSectionPath, err := dasGraphClient.TopoAnalysisService().QueryBusbarSectionPathBySwitchId(ctx, graphId, equipmentMrid)
 			if err != nil {
 				log.Error("调用图形服务查询拓扑信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 				continue
@@ -134,7 +134,7 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 			}
 
 			//获取故障前合分状态
-			relatedOpenSwitches, err := dasGraphClient.TopoAnalysisService().QueryRelatedOpenSwitchBySwitchId(graphId, equipmentMrid)
+			relatedOpenSwitches, err := dasGraphClient.TopoAnalysisService().QueryRelatedOpenSwitchBySwitchId(ctx, graphId, equipmentMrid)
 			if err != nil {
 				log.Error("调用图形服务查询合分状态失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 				continue
@@ -184,7 +184,7 @@ func processSignal(ctx context.Context, yxChangeSignal api.YxChangeSignal, srv *
 					singleFaultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
 					if singleFaultRecordTable != nil {
 						feederId := singleFaultRecordTable.FeederID
-						feederTopology, err := dasGraphClient.TopoAnalysisService().QueryAdjacentFaGraphAndFeederTopology(feederId)
+						feederTopology, err := dasGraphClient.TopoAnalysisService().QueryAdjacentFaGraphAndFeederTopology(ctx, feederId)
 						if err != nil {
 							log.Error("查询馈线拓扑信息失败", zap.String("feederId", feederId), zap.Error(err))
 							return

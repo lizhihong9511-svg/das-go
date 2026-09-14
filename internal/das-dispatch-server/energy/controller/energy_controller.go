@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"context"
+
 	"git.utapp.cn/das-go/internal/das-dispatch-server/energy/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/energy/optimizer"
 	energyService "git.utapp.cn/das-go/internal/das-dispatch-server/energy/service"
@@ -32,7 +34,7 @@ func InstallEnergyRouter(router *gin.Engine) {
 	opt := optimizer.NewUnifiedOptimizer()
 	// 设置策略加载函数：从yfk客户端获取策略并转换
 	opt.SetStrategyLoader(func(areaId string) []*optimizer.TimePeriodStrategy {
-		list, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().StrategyList(areaId)
+		list, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().StrategyList(context.TODO(), areaId)
 		if err != nil || len(list) == 0 {
 			return nil
 		}

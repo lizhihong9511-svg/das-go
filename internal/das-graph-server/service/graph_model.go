@@ -376,7 +376,7 @@ func (s *graphModelService) generateLedgerAndPoint(ctx context.Context, filePath
 		EquipmentMap: idPropertiesMap,
 	}
 
-	err = yfkclient.NewYfkHttpClient().EquipmentService().ImportEquipment(importEquipmentDto)
+	err = yfkclient.NewYfkHttpClient().EquipmentService().ImportEquipment(ctx, importEquipmentDto)
 	if err != nil {
 		return nil, errors.Wrap(err, "调用设备导入Dubbo接口异常")
 	}

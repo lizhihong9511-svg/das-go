@@ -27,7 +27,7 @@ func newRunSchemeService() RunSchemeService {
 
 // GetRunScheme 获取线路运行方案
 func (s *runSchemeService) GetRunScheme(ctx context.Context, token string, graphId string) (*api.RunSchemeDto, error) {
-	mode, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().GetRunMode(graphId)
+	mode, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().GetRunMode(ctx, graphId)
 	if err != nil {
 		return nil, err
 	}

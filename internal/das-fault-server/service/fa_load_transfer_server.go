@@ -132,19 +132,19 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 	redisClient := s.redisClientDB1
 	dasGraphHttpClient := dasclient.NewDasGraphHttpClient()
 	topoAnalysisService := dasGraphHttpClient.TopoAnalysisService()
-	outputSwitch, err := topoAnalysisService.QueryOutputSwitchByFeederId(feederId)
+	outputSwitch, err := topoAnalysisService.QueryOutputSwitchByFeederId(ctx, feederId)
 	if err != nil {
 		log.Error("调用拓扑服务查询出线开关失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询出线开关失败: %v", err)
 	}
-	s.graphFaData, err = topoAnalysisService.QueryOneFeedRelatedBySwitchId(feederId, outputSwitch.ID)
+	s.graphFaData, err = topoAnalysisService.QueryOneFeedRelatedBySwitchId(ctx, feederId, outputSwitch.ID)
 	if err != nil {
 		log.Error("调用拓扑服务查询馈线关系数据失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询馈线关系数据失败: %v", err)
 	}
 	log.Info("调用拓扑服务获取本线路馈线拓扑图成功", zap.Any("graphFaData", s.graphFaData))
 
-	s.graphFaDataAll, err = topoAnalysisService.QueryAllFeedRelatedBySwitchId(feederId, outputSwitch.ID)
+	s.graphFaDataAll, err = topoAnalysisService.QueryAllFeedRelatedBySwitchId(ctx, feederId, outputSwitch.ID)
 	if err != nil {
 		log.Error("调用拓扑服务查询所有馈线关系数据失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询所有馈线关系数据失败: %v", err)
@@ -628,7 +628,7 @@ func (s *faLoadTransferService) BuildRouteInfo(strTieSwitch string, strPowerSour
 	// 1. 获取故障前段开关ID、电源侧馈线ID
 	fcbid := fcbDevbef.ID
 	yfkHttpClient := s.yfkHttpClient
-	powerSource, err := yfkHttpClient.EquipmentService().ListVo(strPowerSourceId)
+	powerSource, err := yfkHttpClient.EquipmentService().ListVo(context.TODO(), strPowerSourceId)
 	if err != nil {
 		log.Errorf("设备信息查询失败，设备ID:%s, %v", strPowerSourceId, err)
 		return nil
@@ -636,7 +636,7 @@ func (s *faLoadTransferService) BuildRouteInfo(strTieSwitch string, strPowerSour
 	strSourceFeederId := powerSource.FeederMrid
 	routeInfo.StrFeederId = feederId
 
-	baseFeeder, err := yfkHttpClient.BaseFeederService().GetFeeder(strSourceFeederId)
+	baseFeeder, err := yfkHttpClient.BaseFeederService().GetFeeder(context.TODO(), strSourceFeederId)
 	if err != nil {
 		log.Errorf("馈线信息查询失败，设备ID:%s, %v", strSourceFeederId, err)
 		return nil
@@ -680,7 +680,7 @@ func (s *faLoadTransferService) BuildRouteInfo(strTieSwitch string, strPowerSour
 func (s *faLoadTransferService) GetFeederMaxCurrent(strPowerSourceId string) float64 {
 	const defaultMaxCur float64 = 630.0
 	// 查询设备额定电流
-	equipmentRatedCurrents, err := s.yfkHttpClient.EquipmentService().QueryEquipmentRatedCurrent([]string{strPowerSourceId})
+	equipmentRatedCurrents, err := s.yfkHttpClient.EquipmentService().QueryEquipmentRatedCurrent(context.TODO(), []string{strPowerSourceId})
 	if err != nil {
 		log.Errorf("查询设备电流信息失败，设备ID:%s, err:%v", strPowerSourceId, err)
 		return defaultMaxCur
@@ -1103,7 +1103,7 @@ func (s *faLoadTransferService) SingleAreaTransferCalc(ctx context.Context, faLo
 			switchDTO := allFeedSwitchDTOMap[equipId]
 			if switchDTO != nil {
 				if switchDTO.Name == "" {
-					equipmentInfo, err := s.yfkHttpClient.EquipmentService().ListVo(equipId)
+					equipmentInfo, err := s.yfkHttpClient.EquipmentService().ListVo(ctx, equipId)
 					if err != nil {
 						log.Error("设备信息获取失败", zap.String("equipId", equipId))
 					}
@@ -1892,7 +1892,7 @@ func (s *faLoadTransferService) GenerateAggregatedTransferSchemes(ctx context.Co
 
 		redisKey := fmt.Sprintf("FA_LOAD_TRANSFER_SCHEME:%s", uuid.New().String())
 		loadTransferAnalysisDto := s.BuildLoadTransferAnalysisDTO(
-			aggBlock, routeInfo, faLoadTransferDto, redisKey, planNo, routeAndBlock, allFeedSwitchDTOMap,
+			ctx, aggBlock, routeInfo, faLoadTransferDto, redisKey, planNo, routeAndBlock, allFeedSwitchDTOMap,
 		)
 		loadTransferAnalysisDTOMap[redisKey] = loadTransferAnalysisDto
 
@@ -1908,7 +1908,7 @@ func (s *faLoadTransferService) GenerateAggregatedTransferSchemes(ctx context.Co
 		switchDTO := allFeedSwitchDTOMap[equipId]
 		if switchDTO != nil {
 			if switchDTO.Name == "" {
-				equipmentInfo, err := s.yfkHttpClient.EquipmentService().ListVo(equipId)
+				equipmentInfo, err := s.yfkHttpClient.EquipmentService().ListVo(ctx, equipId)
 				if err != nil {
 					log.Error("获取设备信息失败", zap.Error(err))
 				}
@@ -2043,7 +2043,7 @@ func (s *faLoadTransferService) AggregateBlocksForPath(tiePath *dto.TieSwitchPat
 	return aggBlock
 }
 
-func (s *faLoadTransferService) BuildLoadTransferAnalysisDTO(aggBlock *dto.AggregatedTransferBlock,
+func (s *faLoadTransferService) BuildLoadTransferAnalysisDTO(ctx context.Context, aggBlock *dto.AggregatedTransferBlock,
 	routeInfo *dto.RouteInfo,
 	faLoadTransferDto *api.FaLoadTransferDTO,
 	redisKey string,
@@ -2084,14 +2084,14 @@ func (s *faLoadTransferService) BuildLoadTransferAnalysisDTO(aggBlock *dto.Aggre
 	loadTransferAnalysisDto.SubstationName = faLoadTransferDto.StationName
 
 	// 生成区域描述
-	areaDesc := s.BuildTransferAreaDesc(aggBlock, routeAndBlock, allFeedSwitchDTOMap)
+	areaDesc := s.BuildTransferAreaDesc(ctx, aggBlock, routeAndBlock, allFeedSwitchDTOMap)
 	loadTransferAnalysisDto.TransferArea = areaDesc
 	loadTransferAnalysisDto.PendingTransferArea = routeAndBlock.PendingTransferAreaDesc
 
 	return loadTransferAnalysisDto
 }
 
-func (s *faLoadTransferService) BuildTransferAreaDesc(aggBlock *dto.AggregatedTransferBlock,
+func (s *faLoadTransferService) BuildTransferAreaDesc(ctx context.Context, aggBlock *dto.AggregatedTransferBlock,
 	originalBlock *dto.RouteAndBlock,
 	allFeedSwitchDTOMap map[string]*graphapi.SwitchDTO) string {
 
@@ -2108,7 +2108,7 @@ func (s *faLoadTransferService) BuildTransferAreaDesc(aggBlock *dto.AggregatedTr
 		switchDTO := allFeedSwitchDTOMap[equipId]
 		if switchDTO != nil {
 			if switchDTO.Name == "" {
-				equipmentInfo, err := s.yfkHttpClient.EquipmentService().ListVo(equipId)
+				equipmentInfo, err := s.yfkHttpClient.EquipmentService().ListVo(ctx, equipId)
 				if err != nil {
 					log.Error("获取设备信息失败", zap.Error(err))
 				}

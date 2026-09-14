@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
+	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
@@ -154,6 +156,11 @@ func (f *faultRecoveryServiceImpl) QueryRelationshipOfSwitchByGraphId(ctx contex
 }
 
 func (f *faultRecoveryServiceImpl) SearchFaultUpstreamBreakerById(ctx context.Context, id string) (*api.SwitchDTO, error) {
+	start := time.Now()
+	dasmiddleware.InfofCtx(ctx, "[故障定位] 开始 SearchFaultUpstreamBreakerById id=%s", id)
+	defer func() {
+		dasmiddleware.InfofCtx(ctx, "[故障定位] 结束 SearchFaultUpstreamBreakerById id=%s elapsed=%dms", id, time.Since(start).Milliseconds())
+	}()
 	query := "MATCH path = (a {id: $id})-[:Connect*]->(b:Breaker {PSRType:'PD_30500000'})\n" +
 		"WHERE a.fileName=b.fileName AND ALL(node IN nodes(path) WHERE NOT EXISTS(node.normalOpen) OR (EXISTS(node.normalOpen) AND node.normalOpen = 'false'))\n" +
 		"RETURN b"
@@ -167,6 +174,7 @@ func (f *faultRecoveryServiceImpl) SearchFaultUpstreamBreakerById(ctx context.Co
 		node, _ := convertToGraphNode(b)
 		return (&api.SwitchDTO{}).FromMap(node.Properties), nil
 	}
+	dasmiddleware.WarnfCtx(ctx, "[故障定位] 未找到上游断路器 id=%s", id)
 	return nil, errors.WithCode(code.ErrBusinessCode, "未找到上游断路器")
 }
 func (f *faultRecoveryServiceImpl) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, graphId string, switchId string) ([]*api.SwitchDTO, error) {
@@ -289,6 +297,11 @@ func (f *faultRecoveryServiceImpl) QueryNodeByIds(ctx context.Context, ids []str
 }
 
 func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchById(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error) {
+	start := time.Now()
+	dasmiddleware.InfofCtx(ctx, "[故障定位] 开始 SearchFaultDownstreamLinkSwitchById graphId=%s id=%s", graphId, id)
+	defer func() {
+		dasmiddleware.InfofCtx(ctx, "[故障定位] 结束 SearchFaultDownstreamLinkSwitchById graphId=%s id=%s elapsed=%dms", graphId, id, time.Since(start).Milliseconds())
+	}()
 	query := "MATCH (a:BusbarSection), (b:Breaker {normalOpen:'true', open:'true'})\n" +
 		"WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId \n" +
 		"WITH shortestPath((a)-[:Connect*1..200]->(b)) as path,b\n" +
@@ -304,6 +317,9 @@ func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchById(ctx conte
 		b, _ := record.Get("b")
 		node, _ := convertToGraphNode(b)
 		result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+	}
+	if len(result) == 0 {
+		dasmiddleware.WarnfCtx(ctx, "[故障定位] 未找到下游联络开关 graphId=%s id=%s", graphId, id)
 	}
 	return result, nil
 }
@@ -345,6 +361,11 @@ func (f *faultRecoveryServiceImpl) SearchFaultUpstreamOpenSwitchById(ctx context
 }
 
 func (f *faultRecoveryServiceImpl) SearchFaultAreaSwitchBySwitchId(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error) {
+	start := time.Now()
+	dasmiddleware.InfofCtx(ctx, "[故障定位] 开始 SearchFaultAreaSwitchBySwitchId graphId=%s id=%s", graphId, id)
+	defer func() {
+		dasmiddleware.InfofCtx(ctx, "[故障定位] 结束 SearchFaultAreaSwitchBySwitchId graphId=%s id=%s elapsed=%dms", graphId, id, time.Since(start).Milliseconds())
+	}()
 	query := "MATCH (a:BusbarSection), (b) WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId AND (b.type='Breaker' OR b.type='LoadBreakSwitch')\n" +
 		"WITH SHORTESTPATH((a)-[:Connect*1..200]->(b)) as path\n" +
 		"WHERE path IS NOT NULL WITH nodes(path) AS pathNodes\n" +
@@ -373,6 +394,11 @@ func (f *faultRecoveryServiceImpl) SearchFaultAreaSwitchBySwitchId(ctx context.C
 }
 
 func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx context.Context, graphId string, ids []string) (*api.TopoRelationshipDTO, error) {
+	start := time.Now()
+	dasmiddleware.InfofCtx(ctx, "[故障定位] 开始 SearchFaultDownstreamLinkSwitchMapBySwitchDTOList graphId=%s ids=%d", graphId, len(ids))
+	defer func() {
+		dasmiddleware.InfofCtx(ctx, "[故障定位] 结束 SearchFaultDownstreamLinkSwitchMapBySwitchDTOList graphId=%s ids=%d elapsed=%dms", graphId, len(ids), time.Since(start).Milliseconds())
+	}()
 	var result = api.TopoRelationshipDTO{Nodes: make(map[string]*api.NodeDTO), Relationship: make(map[string]map[string]bool)}
 	for _, id := range ids {
 		query := "MATCH (a:BusbarSection), (b:Breaker {normalOpen:'true', open:'true'})\n" +
@@ -447,7 +473,7 @@ func (f *faultRecoveryServiceImpl) QueryOneFeedRelatedBySwitchId(ctx context.Con
 
 func (f *faultRecoveryServiceImpl) QueryAllFeedRelatedBySwitchId(ctx context.Context, feederId string, switchId string) (*api.GraphFaData, error) {
 	// 第一步：获取本馈线和所有关联馈线ID
-	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(feederId)
+	feeder, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(ctx, feederId)
 	if err != nil {
 		return nil, err
 	}

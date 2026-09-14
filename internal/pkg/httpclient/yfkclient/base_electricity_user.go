@@ -2,6 +2,7 @@ package yfkclient
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -26,7 +27,7 @@ func newBaseElectricityUser(c *baseClient) httpclient.BaseElectricityUserService
 	}
 }
 
-func (c *baseElectricityUser) GetUserDetailByRadioAreaMrid(mrid string, t int) ([]*api.ElectricityUserGroupDTO, error) {
+func (c *baseElectricityUser) GetUserDetailByRadioAreaMrid(ctx context.Context, mrid string, t int) ([]*api.ElectricityUserGroupDTO, error) {
 	// 构建 query 参数
 	params := url.Values{}
 	params.Set("mrid", mrid)
@@ -36,7 +37,7 @@ func (c *baseElectricityUser) GetUserDetailByRadioAreaMrid(mrid string, t int) (
 	fullURL := fmt.Sprintf("%s/getUserDetailByRadioAreaMrid?%s",
 		c.addr,
 		params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -49,13 +50,13 @@ func (c *baseElectricityUser) GetUserDetailByRadioAreaMrid(mrid string, t int) (
 	}
 	return data, nil
 }
-func (c *baseElectricityUser) GetUserAndEquipmentDetail(mrid string, t int) ([]*api.NewEnergyInfoConfigs, error) {
+func (c *baseElectricityUser) GetUserAndEquipmentDetail(ctx context.Context, mrid string, t int) ([]*api.NewEnergyInfoConfigs, error) {
 	params := url.Values{}
 	params.Set("mrid", mrid)
 	params.Set("type", fmt.Sprintf("%d", t))
 
 	fullURL := fmt.Sprintf("%s/getUserAndEquipmentDetail?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -68,13 +69,13 @@ func (c *baseElectricityUser) GetUserAndEquipmentDetail(mrid string, t int) ([]*
 	return data, nil
 }
 
-func (c *baseElectricityUser) GetAllShellBreaker(mrid string, t int) ([]*api.BreakerInfoVO, error) {
+func (c *baseElectricityUser) GetAllShellBreaker(ctx context.Context, mrid string, t int) ([]*api.BreakerInfoVO, error) {
 	params := url.Values{}
 	params.Set("mrid", mrid)
 	params.Set("type", fmt.Sprintf("%d", t))
 
 	fullURL := fmt.Sprintf("%s/getAllShellBreaker?%s", c.addr, params.Encode())
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +88,7 @@ func (c *baseElectricityUser) GetAllShellBreaker(mrid string, t int) ([]*api.Bre
 	return data, nil
 }
 
-func (c *baseElectricityUser) GetUserDetail(userIds []string) ([]*api.ElectricityUserGroupDTO, error) {
+func (c *baseElectricityUser) GetUserDetail(ctx context.Context, userIds []string) ([]*api.ElectricityUserGroupDTO, error) {
 
 	fullURL := fmt.Sprintf("%s/getUserDetail", c.addr)
 	// 将 userIds 直接序列化为 JSON 数组作为请求体
@@ -96,7 +97,7 @@ func (c *baseElectricityUser) GetUserDetail(userIds []string) ([]*api.Electricit
 		return nil, errors.WithStack(err)
 	}
 
-	req, err := http.NewRequest("POST", fullURL, bytes.NewBuffer(jsonBody))
+	req, err := http.NewRequestWithContext(ctx, "POST", fullURL, bytes.NewBuffer(jsonBody))
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +109,7 @@ func (c *baseElectricityUser) GetUserDetail(userIds []string) ([]*api.Electricit
 	}
 	return data, nil
 }
-func (c *baseElectricityUser) UserBindGraph(electricityUserId string, graphId string) (bool, error) {
+func (c *baseElectricityUser) UserBindGraph(ctx context.Context, electricityUserId string, graphId string) (bool, error) {
 
 	params := url.Values{}
 	params.Set("electricityUserId", electricityUserId)
@@ -116,7 +117,7 @@ func (c *baseElectricityUser) UserBindGraph(electricityUserId string, graphId st
 
 	fullURL := fmt.Sprintf("%s/userBindGraph?%s", c.addr, params.Encode())
 
-	req, err := http.NewRequest("GET", fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return false, err
 	}
@@ -128,7 +129,7 @@ func (c *baseElectricityUser) UserBindGraph(electricityUserId string, graphId st
 	}
 	return data, nil
 }
-func (c *baseElectricityUser) ListBaseElectricityUser(dto *electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error) {
+func (c *baseElectricityUser) ListBaseElectricityUser(ctx context.Context, dto *electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error) {
 	// 序列化为 JSON
 	jsonData, err := json.Marshal(dto)
 	if err != nil {
@@ -136,7 +137,7 @@ func (c *baseElectricityUser) ListBaseElectricityUser(dto *electricity_user.Base
 	}
 
 	// 创建 HTTP 请求
-	req, err := http.NewRequest("POST", c.addr+"/listBaseElectricityUser", bytes.NewBuffer(jsonData))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/listBaseElectricityUser", bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

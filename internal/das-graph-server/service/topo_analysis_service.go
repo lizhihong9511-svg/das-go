@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
@@ -109,13 +111,23 @@ func getStringValue(val interface{}, exists bool) string {
 
 // IslandColor 电气岛着色
 func (t *topoAnalysisService) IslandColor(ctx context.Context, graphId string) ([]*api.IslandDTO, error) {
+	start := time.Now()
+	dasmiddleware.InfofCtx(ctx, "[拓扑分析] 开始 IslandColor graphId=%s", graphId)
+	defer func() {
+		dasmiddleware.InfofCtx(ctx, "[拓扑分析] 结束 IslandColor graphId=%s elapsed=%dms", graphId, time.Since(start).Milliseconds())
+	}()
 	// 获取完整的图结构
 	graph, err := t.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelTwo)
 	if err != nil {
 		return nil, err
 	}
 	islands := t.performDfsPartition(graph)
-	return t.assignElectricalProperties(islands), nil
+	if len(islands) == 0 {
+		dasmiddleware.WarnfCtx(ctx, "[拓扑分析] IslandColor 着色结果为空 graphId=%s", graphId)
+	}
+	result := t.assignElectricalProperties(islands)
+	dasmiddleware.InfofCtx(ctx, "[拓扑分析] IslandColor 完成 graphId=%s islandCount=%d", graphId, len(result))
+	return result, nil
 }
 
 // performDfsPartition 根据节点的连通性进行电气岛编号分组
@@ -399,12 +411,18 @@ func (t *topoAnalysisService) QueryNode(ctx context.Context, graphId string, lab
 }
 
 func (t *topoAnalysisService) PowerTrace(ctx context.Context, id string, graphId string) ([]*api.NodeDTO, error) {
+	start := time.Now()
+	dasmiddleware.InfofCtx(ctx, "[拓扑分析] 开始 PowerTrace id=%s graphId=%s", id, graphId)
+	defer func() {
+		dasmiddleware.InfofCtx(ctx, "[拓扑分析] 结束 PowerTrace id=%s graphId=%s elapsed=%dms", id, graphId, time.Since(start).Milliseconds())
+	}()
 	graph, err := t.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelTwo)
 	if err != nil {
 		return nil, err
 	}
 	startNode, exists := graph.GraphNodes[id]
 	if !exists {
+		dasmiddleware.WarnfCtx(ctx, "[拓扑分析] 模型中不存在设备 ID id=%s graphId=%s", id, graphId)
 		return nil, errors.WithCode(code.ErrBusinessCode, "模型中不存在ID为[%s]的设备", id)
 	}
 	path := graph.FindShortestPath(
@@ -419,6 +437,7 @@ func (t *topoAnalysisService) PowerTrace(ctx context.Context, id string, graphId
 	)
 
 	if path == nil {
+		dasmiddleware.WarnfCtx(ctx, "[拓扑分析] PowerTrace 未找到供电路径 id=%s graphId=%s", id, graphId)
 		return nil, errors.WithCode(code.ErrBusinessCode, "设备[%s]不带电", startNode.Name)
 	}
 
@@ -468,6 +487,7 @@ func (t *topoAnalysisService) PowerTrace(ctx context.Context, id string, graphId
 		result = append(result, dto)
 	}
 
+	dasmiddleware.InfofCtx(ctx, "[拓扑分析] PowerTrace 完成 id=%s graphId=%s pathCount=%d", id, graphId, len(result))
 	return result, nil
 }
 
@@ -610,6 +630,11 @@ func (t *topoAnalysisService) GetFeederSupplyRangeColorByDeviceId(ctx context.Co
 }
 
 func (t *topoAnalysisService) GetPowerSupplyRangeColor(ctx context.Context, graphId string, stationId string) ([]*api.NodeDTO, error) {
+	start := time.Now()
+	dasmiddleware.InfofCtx(ctx, "[拓扑分析] 开始 GetPowerSupplyRangeColor graphId=%s stationId=%s", graphId, stationId)
+	defer func() {
+		dasmiddleware.InfofCtx(ctx, "[拓扑分析] 结束 GetPowerSupplyRangeColor graphId=%s stationId=%s elapsed=%dms", graphId, stationId, time.Since(start).Milliseconds())
+	}()
 	var result = make([]*api.NodeDTO, 0)
 	graph, err := t.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelTwo)
 	if err != nil {
@@ -731,6 +756,7 @@ WHERE b.id = $outputSwitchId AND b.EquipmentContainer STARTS WITH 'PD_30000000_'
 		}
 		return feederDTO, nil
 	}
+	dasmiddleware.WarnfCtx(ctx, "[拓扑分析] 未找到开关所属的馈线 outputSwitchId=%s", outputSwitchId)
 	return nil, errors.WithCode(code.ErrBusinessCode, "未找到%s开关所属的馈线", outputSwitchId)
 }
 

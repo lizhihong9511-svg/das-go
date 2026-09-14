@@ -65,7 +65,7 @@ func (s *calculationService) CalcPowerFlow(ctx context.Context, calcReqDTO *api.
 		return &api.CalcItemRespDTO{Data: make([]*api.CalcItemDTO, 0)}
 	}
 
-	assetKindMap, err := s.topoService.QueryAssetKindMapByGraphId(graphId)
+	assetKindMap, err := s.topoService.QueryAssetKindMapByGraphId(ctx, graphId)
 	if err != nil {
 		log.Printf("查询资产类型映射失败: %v", err)
 		assetKindMap = make(map[string]string)
@@ -424,7 +424,7 @@ func (s *calculationService) CalcOptPowerFlow(ctx context.Context, calcReqDTO *a
 		return &api.CalcItemRespDTO{Data: make([]*api.CalcItemDTO, 0)}
 	}
 
-	assetKindMap, err := s.topoService.QueryAssetKindMapByGraphId(graphId)
+	assetKindMap, err := s.topoService.QueryAssetKindMapByGraphId(ctx, graphId)
 	if err != nil {
 		log.Printf("查询资产类型映射失败: %v", err)
 		assetKindMap = make(map[string]string)
@@ -803,7 +803,7 @@ func (s *calculationService) CalcOptPowerFlow(ctx context.Context, calcReqDTO *a
 // queryRelationShipByGraphId 查询图形拓扑关系
 // 将QueryRelationShipMapByGraphId返回的map[string][]map[string]string转换为nodeMap和双向adjMap
 func (s *calculationService) queryRelationShipByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, map[string][]map[string]string) {
-	relationMap, err := s.topoService.QueryRelationShipMapByGraphId(graphId)
+	relationMap, err := s.topoService.QueryRelationShipMapByGraphId(ctx, graphId)
 	if err != nil || relationMap == nil {
 		log.Printf("%+v", err)
 		log.Printf("馈线%s查询拓扑关系为空", graphId)

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"sync"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
@@ -229,7 +230,7 @@ func (s *FaultAreaLoadSideSearcher) dfsSearch(devID string, level int, pathResul
 
 // checkStopCondition 检查停止条件
 func (s *FaultAreaLoadSideSearcher) checkStopCondition(devID string) *StopReason {
-	device, err := yfkclient.NewYfkHttpClient().EquipmentService().ListVo(devID)
+	device, err := yfkclient.NewYfkHttpClient().EquipmentService().ListVo(context.TODO(), devID)
 	if err != nil {
 		return &StopReason{
 			Type:   StopTypeControlFail,
