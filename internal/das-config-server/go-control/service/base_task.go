@@ -31,6 +31,9 @@ type YKTask interface {
 	SendToGWProxy(result model.YKRspResult, reason string)
 	SetTaskManager(taskManager *YKTaskListManager)
 	SetPointLocker(pointLocker *YKPointLocker)
+	// GetEffectiveMRIDs 返回任务实际需要操作的遥控点 mrid 列表
+	// 单点任务返回 TaskInfo.YKData.MRID；批量同发任务返回 TaskInfo.BatchYKData 中的全部 mrid。
+	GetEffectiveMRIDs() []string
 }
 
 // BaseTask 基础任务结构
@@ -49,6 +52,32 @@ type BaseTask struct {
 // SetTaskInfo 设置任务信息
 func (bt *BaseTask) SetTaskInfo(info *model.YKTaskInfo) {
 	bt.TaskInfo = info
+}
+
+// GetEffectiveMRIDs 返回任务实际需要操作的遥控点 mrid 列表
+//   - 单点任务：TaskInfo.YKData.MRID
+//   - 批量同发任务：TaskInfo.BatchYKData 中的所有 mrid
+//
+// 注意：批量同发任务的 TaskInfo.YKData 为空（真实遥控点存放在 BatchYKData），
+// 因此加锁 / 锁定校验 / 锁过期检测 / 提交失败回滚等场景都必须使用本方法，
+// 而不能直接读取 TaskInfo.YKData.MRID，否则批量任务会退化为"对空 mrid 操作"。
+func (bt *BaseTask) GetEffectiveMRIDs() []string {
+	if bt == nil || bt.TaskInfo == nil {
+		return nil
+	}
+	if len(bt.TaskInfo.BatchYKData) > 0 {
+		mrids := make([]string, 0, len(bt.TaskInfo.BatchYKData))
+		for _, data := range bt.TaskInfo.BatchYKData {
+			if data.MRID != "" {
+				mrids = append(mrids, data.MRID)
+			}
+		}
+		return mrids
+	}
+	if bt.TaskInfo.YKData.MRID != "" {
+		return []string{bt.TaskInfo.YKData.MRID}
+	}
+	return nil
 }
 
 // GetTaskInfo 获取任务信息
@@ -95,30 +124,32 @@ func (bt *BaseTask) SetStartTime(startTime int64) {
 // 参照 Java CtrlTask.run() 末尾逻辑：
 // - 非遥控预置：移除任务队列 + 清除锁定
 // - 遥控预置失败时：移除任务队列 + 清除锁定
+//
+// 按 GetEffectiveMRIDs() 逐点清理，兼容单点与批量同发（设点）任务
 func (bt *BaseTask) CleanupAfterTask(resultReason *model.YKResultReason) {
 	if bt.TaskInfo == nil {
 		return
 	}
-	mrid := bt.TaskInfo.YKData.MRID
+	mrids := bt.GetEffectiveMRIDs()
+	if len(mrids) == 0 {
+		return
+	}
 	ykType := bt.TaskInfo.YKType
 
 	// 除遥控预置外,全部业务执行完后,主动将监听队列中的与该点相关的所有任务都移除
-	if ykType != model.Select {
+	// 遥控预置: 如果失败了,需要及时清空锁定信息,否则下一次没法马上继续进行预置操作
+	needCleanup := ykType != model.Select ||
+		resultReason == nil || resultReason.YKResult != model.YKRspResultSuccess
+	if !needCleanup {
+		return
+	}
+
+	for _, mrid := range mrids {
 		if bt.TaskManager != nil {
 			bt.TaskManager.RemoveYKTaskByMRID(mrid)
 		}
 		if bt.PointLocker != nil {
 			bt.PointLocker.DelLockInfo(mrid)
-		}
-	} else {
-		// 遥控预置: 如果失败了,需要及时清空锁定信息,否则下一次没法马上继续进行预置操作
-		if resultReason == nil || resultReason.YKResult != model.YKRspResultSuccess {
-			if bt.TaskManager != nil {
-				bt.TaskManager.RemoveYKTaskByMRID(mrid)
-			}
-			if bt.PointLocker != nil {
-				bt.PointLocker.DelLockInfo(mrid)
-			}
 		}
 	}
 }
@@ -424,6 +455,7 @@ func (bt *BaseTask) GenYKRecordInfo(ykCfg *model.TScadaYk, ykRspResult *model.YK
 	ykRecordInfo.Type = operateType
 	ykCommonUtil := util.NewYKCommonUtil()
 	operation := ykCommonUtil.GetOperateTypeDesc(operateType)
+	ykRecordInfo.TypeText = operation // 操作大类文本值（此前遗漏，导致落库 typeText 为空）
 
 	// 生成操作内容（与 Java 475-508 对应）
 	content := ""

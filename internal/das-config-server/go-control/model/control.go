@@ -66,6 +66,7 @@ type CtrlReqData struct {
 	BeforeYcDtValue   float64 `json:"-"`                 // 遥控前的遥测实时值
 	Name              string  `json:"name"`              // 名称
 	EquipmentMRID     string  `json:"equipmentMrid"`     // 设备MRID
+	BatchGroupID      string  `json:"batchGroupId"`      // 批量同发分组ID：相同ID的mrids将打包成1条MQTT同时下发到数采（满足≤20ms间隔），为空时走原逐点下发
 }
 
 // RspInfo 响应信息
@@ -137,20 +138,22 @@ type AcqCtrlRspResult struct {
 
 // YKTaskInfo 遥控任务信息
 type YKTaskInfo struct {
-	Code       string          `json:"code"`
-	Time       int64           `json:"time"`
-	Operator   string          `json:"operator"`
-	UUID       string          `json:"uuid"`
-	Token      string          `json:"token"`
-	YKType     YKReqType       `json:"ykType"`
-	YKData     CtrlReqData     `json:"ykData"`
-	PwBaseData interface{}     `json:"pwBaseData"` // 配网总召/参数相关数据
-	UserInfo   UserInfo        `json:"userInfo"`
-	Timeout    int             `json:"timeout"`
-	TaskID     string          `json:"taskId"`
-	IsTwoYk    bool            `json:"isTwoYk"`
-	TwoYkData  CtrlReqData     `json:"twoYkData"`
-	RunStatus  YKTaskRunStatus `json:"runStatus"` // 任务运行状态
+	Code         string          `json:"code"`
+	Time         int64           `json:"time"`
+	Operator     string          `json:"operator"`
+	UUID         string          `json:"uuid"`
+	Token        string          `json:"token"`
+	YKType       YKReqType       `json:"ykType"`
+	YKData       CtrlReqData     `json:"ykData"`
+	PwBaseData   interface{}     `json:"pwBaseData"` // 配网总召/参数相关数据
+	UserInfo     UserInfo        `json:"userInfo"`
+	Timeout      int             `json:"timeout"`
+	TaskID       string          `json:"taskId"`
+	IsTwoYk      bool            `json:"isTwoYk"`
+	TwoYkData    CtrlReqData     `json:"twoYkData"`
+	RunStatus    YKTaskRunStatus `json:"runStatus"`    // 任务运行状态
+	BatchYKData  []CtrlReqData   `json:"batchYkData"`  // 批量同发任务的多mrids（同BatchGroupID聚合）
+	BatchGroupID string          `json:"batchGroupId"` // 批量同发分组ID（用于逆向取消、审计关联）
 }
 
 // UserPermissionInfo 用户权限信息
@@ -702,6 +705,9 @@ type SetpointReqData struct {
 	IntValue   int     `json:"intValue"`   // 整数值
 	FloatValue float32 `json:"floatValue"` // 浮点值
 	StrValue   string  `json:"strValue"`   // 位串值
+	// BatchGroupID 批量同发分组ID：相同ID的mrids将打包成1条MQTT同时下发到数采（满足≤20ms间隔），
+	// 为空时走原逐点下发。由调度服务在 data 中显式标记。
+	BatchGroupID string `json:"batchGroupId"`
 }
 
 // BaseDataWithResult 带结果的基础数据（与Java端BaseDataWithResult对齐）

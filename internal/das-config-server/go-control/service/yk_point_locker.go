@@ -87,11 +87,18 @@ func (locker *YKPointLocker) CheckIfCompletedYKSelect(task YKTask, ykLockInfo *m
 
 // CheckIfPointIsLock 检查该遥控任务下遥控点是否被其他用户锁定
 func (locker *YKPointLocker) CheckIfPointIsLock(task YKTask) (bool, error) {
-	log.Printf("checkIfPointIsLock: task=%+v", task)
+	taskInfo := task.GetTaskInfo()
+	return locker.CheckPointIsLockByMRID(task, taskInfo.YKData.MRID, taskInfo.YKData.Type)
+}
+
+// CheckPointIsLockByMRID 检查指定遥控点是否被其他用户锁定
+// 批量同发任务的 TaskInfo.YKData 为空，真实遥控点存放在 BatchYKData 中，
+// 因此必须由调用方逐点传入 mrid/dataType 进行校验。
+func (locker *YKPointLocker) CheckPointIsLockByMRID(task YKTask, mrid string, dataType int) (bool, error) {
+	log.Printf("checkIfPointIsLock: task=%+v, mrid=%s", task, mrid)
 
 	// 根据mrid查找该点的锁定信息,存在则说明该点已被锁定
 	taskInfo := task.GetTaskInfo()
-	mrid := taskInfo.YKData.MRID
 
 	ykCommonUtil := util.NewYKCommonUtil()
 	ykLockKey := ykCommonUtil.GetYkLockKey(mrid)
@@ -117,7 +124,7 @@ func (locker *YKPointLocker) CheckIfPointIsLock(task YKTask) (bool, error) {
 	// 判断当前用户与锁定的用户是否同一个人？
 	curOperator := taskInfo.Operator
 	if ykLockInfo.Operator == curOperator { // 同一操作人
-		if taskInfo.YKData.Type != 0 { // 对应Java中的 ControlConstant.CtrlType.Cancel.getValue()
+		if dataType != 0 { // 对应Java中的 ControlConstant.CtrlType.Cancel.getValue()
 			// 如果是同一人,则返回提示信息"正在执行XX操作,请勿重复执行"
 			msg := fmt.Sprintf("当前用户 '%s' 正在执行 %s 操作,请稍等！", taskInfo.Operator, ykOper)
 			return true, fmt.Errorf(msg)
@@ -165,10 +172,15 @@ func (locker *YKPointLocker) CheckIfPointIsLock(task YKTask) (bool, error) {
 
 // LockPoint 锁定点
 func (locker *YKPointLocker) LockPoint(task YKTask) (bool, error) {
-	log.Printf("lockPoint: task=%+v", task)
+	return locker.LockPointByMRID(task, task.GetTaskInfo().YKData.MRID)
+}
+
+// LockPointByMRID 锁定指定遥控点
+// 批量同发任务的 TaskInfo.YKData 为空，必须由调用方逐点传入 mrid 进行锁定。
+func (locker *YKPointLocker) LockPointByMRID(task YKTask, mrid string) (bool, error) {
+	log.Printf("lockPoint: task=%+v, mrid=%s", task, mrid)
 
 	taskInfo := task.GetTaskInfo()
-	mrid := taskInfo.YKData.MRID
 
 	ykCommonUtil := util.NewYKCommonUtil()
 	ykLockKey := ykCommonUtil.GetYkLockKey(mrid)

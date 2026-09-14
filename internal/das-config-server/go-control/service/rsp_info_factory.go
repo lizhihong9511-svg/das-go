@@ -69,6 +69,7 @@ func (f *RspInfoFactory) CreateRspInfo(taskInfo *model.YKTaskInfo, result int, r
 }
 
 // createCtrlRspInfo 创建遥控响应信息（取消/预置/执行/直控）
+// 支持批量同发任务：当 taskInfo.BatchYKData 非空时，遍历生成 N 条响应；否则按单点逻辑用 YKData 生成 1 条
 func (f *RspInfoFactory) createCtrlRspInfo(taskInfo *model.YKTaskInfo, result int, reason string) *model.CtrlRspInfo {
 	code := config.YkCodeYkRsp
 	if taskInfo.Code == config.YkCodeYtReq {
@@ -77,17 +78,42 @@ func (f *RspInfoFactory) createCtrlRspInfo(taskInfo *model.YKTaskInfo, result in
 	rspInfo := &model.CtrlRspInfo{
 		RspInfo: model.RspInfo{Code: code},
 	}
+	// 批量同发场景：遍历 BatchYKData 生成每 mrid 独立的响应
+	if len(taskInfo.BatchYKData) > 0 {
+		for _, batchData := range taskInfo.BatchYKData {
+			rspInfo.Data = append(rspInfo.Data, f.toControlRspData(batchData, result, reason))
+		}
+		return rspInfo
+	}
+	// 单点场景：原逻辑
 	rspInfo.Data = append(rspInfo.Data, f.toControlRspData(taskInfo.YKData, result, reason))
 	return rspInfo
 }
 
 // createSetpointRspInfo 创建设点响应信息
+// 支持批量同发任务：当 taskInfo.BatchYKData 非空时，遍历生成 N 条响应；否则按单点逻辑用 YKData 生成 1 条。
+// 展开为 N 条后，网关代理会逐点写 t_tmp_control_result:{uuid}:{mrid} 并逐点推送前端，
+// 同步接口与前端即可拿到每个 mrid 的结果。
 func (f *RspInfoFactory) createSetpointRspInfo(taskInfo *model.YKTaskInfo, result int, reason string) *model.CtrlRspInfo {
 	rspInfo := &model.CtrlRspInfo{
 		RspInfo: model.RspInfo{Code: config.YkCodeSetpointRsp},
 	}
+	// 批量同发场景：遍历 BatchYKData 生成每 mrid 独立的响应
+	if len(taskInfo.BatchYKData) > 0 {
+		for _, batchData := range taskInfo.BatchYKData {
+			rspInfo.Data = append(rspInfo.Data, f.toSetpointRspData(batchData.MRID, result, reason))
+		}
+		return rspInfo
+	}
+	// 单点场景：原逻辑
+	rspInfo.Data = append(rspInfo.Data, f.toSetpointRspData(taskInfo.YKData.MRID, result, reason))
+	return rspInfo
+}
+
+// toSetpointRspData 构建设点响应数据
+func (f *RspInfoFactory) toSetpointRspData(mrid string, result int, reason string) model.CtrlRspData {
 	rspData := model.CtrlRspData{
-		MRID:   taskInfo.YKData.MRID,
+		MRID:   mrid,
 		Result: result,
 		Type:   int(model.Setpoint),
 		Reason: reason,
@@ -95,8 +121,7 @@ func (f *RspInfoFactory) createSetpointRspInfo(taskInfo *model.YKTaskInfo, resul
 	if result == config.YKRspResultSuccess {
 		rspData.Reason = "设点-成功"
 	}
-	rspInfo.Data = append(rspInfo.Data, rspData)
-	return rspInfo
+	return rspData
 }
 
 // createPWCallRspInfo 创建配网总召响应信息
