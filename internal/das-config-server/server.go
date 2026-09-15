@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/config"
+	controlService "git.utapp.cn/das-go/internal/das-config-server/go-control/service"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs"
 	"git.utapp.cn/das-go/internal/das-config-server/jobs/history_task"
 	"git.utapp.cn/das-go/internal/das-config-server/listener"
@@ -164,6 +165,13 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 			log.Info("正在停止自平衡服务...")
 			autoBalanceSvc.Shutdown()
 			log.Info("✓ 自平衡服务已停止")
+		}
+		// 关闭遥控业务服务：停止 TaskSubmitter 的周期检查 goroutine 以及 worker 队列
+		// 周期检查 goroutine 缺停止信号 + Close 无人调用
+		if ctrlSvc := controlService.GetControlService(); ctrlSvc != nil {
+			log.Info("正在停止遥控业务服务...")
+			ctrlSvc.Close()
+			log.Info("✓ 遥控业务服务已停止")
 		}
 		datasource.GetDataSourceManager().CloseAll()
 
