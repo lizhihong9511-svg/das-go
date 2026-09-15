@@ -936,6 +936,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			var tyDataVSG model.SetpointReqData
 			tyDataVSG.Type = CtrlTypeYT
 			tyDataVSG.MRID = storageEquipment.Mrid + COLON + constant.StorageConstructCmd
+			tyDataVSG.BatchGroupID = reqInfo.UUID
 			tyDataVSG.IntValue = CtrlValueConstruct
 			tyDatas = append(tyDatas, tyDataVSG)
 			// 2. 下发初始电压
@@ -943,18 +944,21 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			tyDataV.Type = CtrlTypeYTFloat
 			tyDataV.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
 			tyDataV.DecValue = ConstructInitVoltage
+			tyDataV.BatchGroupID = reqInfo.UUID
 			tyDatas = append(tyDatas, tyDataV)
 			// 3. 下发初始频率
 			var tyDataF model.SetpointReqData
 			tyDataF.Type = CtrlTypeYTFloat
 			tyDataF.MRID = storageEquipment.Mrid + COLON + constant.StorageFSet
 			tyDataF.DecValue = ConstructInitFrequency
+			tyDataF.BatchGroupID = reqInfo.UUID
 			tyDatas = append(tyDatas, tyDataF)
 			// 4. 下发初始功率
 			var tyDataP model.SetpointReqData
 			tyDataP.Type = CtrlTypeYTFloat
 			tyDataP.MRID = storageEquipment.Mrid + COLON + constant.StoragePSet
 			tyDataP.DecValue = ConstructInitPower
+			tyDataP.BatchGroupID = reqInfo.UUID
 			tyDatas = append(tyDatas, tyDataP)
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageCommStatus)
@@ -1033,14 +1037,6 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			return false, *cngwReqType, cngwReq
 		}
 		//下发下发开机遥控指令（PowOn_Off 点，Value=1 表示 PowOn 开机）
-		var powerOnInfos []model.CtrlReqData
-		for _, storageEquipment := range storageEquipments {
-			powerOnInfos = append(powerOnInfos, model.CtrlReqData{
-				MRID:  storageEquipment.Mrid + COLON + constant.StorageShutdownCmd,
-				Value: CtrlValueOpen,
-				Type:  CtrlTypeYK,
-			})
-		}
 		// 组装遥控报文
 		//发送储能开机指令
 		var ykReq model.CtrlReqInfo
@@ -1048,6 +1044,15 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		ykReq.Operator = Operator
 		ykReq.UUID = utils.GenerateSnowflakeIDStr()
 		ykReq.Time = time.Now().UnixMilli()
+		var powerOnInfos []model.CtrlReqData
+		for _, storageEquipment := range storageEquipments {
+			powerOnInfos = append(powerOnInfos, model.CtrlReqData{
+				MRID:         storageEquipment.Mrid + COLON + constant.StorageShutdownCmd,
+				BatchGroupID: ykReq.UUID,
+				Value:        CtrlValueOpen,
+				Type:         CtrlTypeYK,
+			})
+		}
 		ykReq.Data = powerOnInfos
 		syn = b.controllerService.SendPwYkCmdSyn(c, ykReq)
 		//如果遥控失败了，不用继续回查了直接下一次重试
@@ -1167,6 +1172,7 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		var tyData model.SetpointReqData
 		tyData.Type = CtrlTypeYTFloat
 		tyData.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
+		tyData.BatchGroupID = reqInfo.UUID
 		tyData.DecValue = ugRes
 		tyDatas = append(tyDatas, tyData)
 	}
@@ -1698,6 +1704,12 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 		UCode = constant.UBLACKSTART_Recover
 		MainStep = stepPrefix + "_" + constant.BlackStartRestoreHeavyLoads
 	}
+	// 组装遥控报文
+	var ykReq model.CtrlReqInfo
+	ykReq.Code = YkCode
+	ykReq.Operator = Operator
+	ykReq.UUID = utils.GenerateSnowflakeIDStr()
+	ykReq.Time = time.Now().UnixMilli()
 	for _, user := range area.ElectricityUser {
 		if user.BreakerMrid == "" {
 			continue
@@ -1713,17 +1725,12 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 			ctrlValue = CtrlValueOpen
 		}
 		ctrlDatas = append(ctrlDatas, model.CtrlReqData{
-			MRID:  user.BreakerMrid + ":" + cmd,
-			Value: float64(ctrlValue),
-			Type:  CtrlTypeYK,
+			MRID:         user.BreakerMrid + ":" + cmd,
+			BatchGroupID: ykReq.UUID,
+			Value:        float64(ctrlValue),
+			Type:         CtrlTypeYK,
 		})
 	}
-	// 组装遥控报文
-	var ykReq model.CtrlReqInfo
-	ykReq.Code = YkCode
-	ykReq.Operator = Operator
-	ykReq.UUID = utils.GenerateSnowflakeIDStr()
-	ykReq.Time = time.Now().UnixMilli()
 	ykReq.Data = ctrlDatas
 	syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 	log.Infof("切除遥控结果：%v", syn)
@@ -1902,21 +1909,21 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 	if !isCut {
 		ctrlValue = CtrlValueOpen
 	}
-	var ctrlDatas []model.CtrlReqData
-	for _, eq := range equipPv {
-		ctrlDatas = append(ctrlDatas, model.CtrlReqData{
-			MRID:  eq.Mrid + COLON + constant.PvShutdownCmd,
-			Value: float64(ctrlValue),
-			Type:  CtrlTypeYK,
-		})
-	}
 	var ykReq model.CtrlReqInfo
 	ykReq.Code = YkCode
 	ykReq.Operator = Operator
 	ykReq.UUID = utils.GenerateSnowflakeIDStr()
 	ykReq.Time = time.Now().UnixMilli()
+	var ctrlDatas []model.CtrlReqData
+	for _, eq := range equipPv {
+		ctrlDatas = append(ctrlDatas, model.CtrlReqData{
+			MRID:         eq.Mrid + COLON + constant.PvShutdownCmd,
+			Value:        float64(ctrlValue),
+			BatchGroupID: ykReq.UUID,
+			Type:         CtrlTypeYK,
+		})
+	}
 	ykReq.Data = ctrlDatas
-
 	syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 	if syn == nil {
 		return false, "遥控无响应", power
