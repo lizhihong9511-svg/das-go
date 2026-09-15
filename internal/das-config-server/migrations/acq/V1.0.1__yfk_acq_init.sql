@@ -67,4 +67,7 @@ VALUES('1848326536090898432', '系统RTU（不可删除）', '自动成图生成
 insert into "t_acq_cch"("mrid", "name", "description", "type", "node_mrid", "local_ip", "local_port", "remote_ip", "remote_port", "com_param", "protocol_id", "protocol_param", "use_flag", "extend", "wlgl_flag")
 VALUES('1848327103097884672', '系统通道（不可删除）', '系统通道（不可删除）', 4, '', '', NULL, '', NULL, NULL, 509, '{"ykType":"SCO","devConnStatusTimeout":"15"}', 1, '', 1);
 
+insert into "t_acq_node"("mrid", "name", "ip", "online_flag", "cjsrv_counts", "description")
+VALUES('1821855881994764288', '	yfk-acq-server', '127.0.0.1', 0, 1, '初始化节点');
+
 

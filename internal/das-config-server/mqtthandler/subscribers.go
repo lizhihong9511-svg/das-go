@@ -41,6 +41,7 @@ var (
 // initServices 包级初始化：只执行一次 service.NewService()，避免每次消息都新建临时结构
 func initServices() error {
 	var initErr error
+	var bsErr error
 	srvOnce.Do(func() {
 		srv := service.NewService()
 		autoBalanceSvcIns, initErr = srv.AutoBalanceService()
@@ -48,7 +49,11 @@ func initServices() error {
 			return
 		}
 		ringAlarmSvcIns = srv.RingAlarmService()
-		blackStartSvcIns = srv.BlackStartService()
+		blackStartSvcIns, bsErr = srv.BlackStartService()
+		if bsErr != nil {
+			initErr = bsErr
+			return
+		}
 	})
 	// 双重检查：如果 Once 已执行但自平衡服务仍为 nil（之前初始化失败），尝试重新初始化
 	if autoBalanceSvcIns == nil {
@@ -58,7 +63,10 @@ func initServices() error {
 			return initErr
 		}
 		ringAlarmSvcIns = srv.RingAlarmService()
-		blackStartSvcIns = srv.BlackStartService()
+		blackStartSvcIns, bsErr = srv.BlackStartService()
+		if bsErr != nil {
+			return bsErr
+		}
 	}
 	return initErr
 }

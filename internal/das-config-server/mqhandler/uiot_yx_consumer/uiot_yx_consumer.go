@@ -91,12 +91,19 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 			}
 			if len(blackStartOffGridSwitch) != 0 {
 				log.Infof("存在并网开关变位数据: %v，开始进行黑启动离网流程判断", blackStartOffGridSwitch)
-				go func() {
-					for _, equipmentMrid := range blackStartOffGridSwitch {
-						// 进行黑启动离网流程判断
-						srv.BlackStartService().OfflineProcess(ctx, equipmentMrid)
-					}
-				}()
+				// 黑启动服务初始化失败时跳过本次触发，避免后续离网流程 nil 解引用；
+				// 流程本身有运行期异常保护，这里仅记录日志并放弃本次触发。
+				bs, bsErr := srv.BlackStartService()
+				if bsErr != nil || bs == nil {
+					log.Errorf("获取黑启动服务实例失败，本次离网流程跳过: %v", bsErr)
+				} else {
+					go func() {
+						for _, equipmentMrid := range blackStartOffGridSwitch {
+							// 进行黑启动离网流程判断
+							bs.OfflineProcess(ctx, equipmentMrid)
+						}
+					}()
+				}
 			}
 		}
 	}

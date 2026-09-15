@@ -71,14 +71,32 @@ func (service *service) SubregionService() srv_interface.SubregionService {
 func (service *service) FeederService() srv_interface.FeederService {
 	return newFeederService(service)
 }
-func (service *service) BlackStartService() srv_interface.BlackStartService {
-	return newBlackStartService(service)
-}
 
 var (
+	blackStartOnce sync.Once
+	blackStartIns  srv_interface.BlackStartService
+	blackStartErr  error
+
 	autoBalanceOnce sync.Once
 	autoBalanceIns  srv_interface.AutoBalanceService
 )
+
+// BlackStartService 黑启动服务采用单例+错误返回：
+// 与 AutoBalanceService 保持一致的初始化校验语义，避免依赖初始化失败时仍然返回半成品实例，
+// 调用方在依赖不可用时可直接降级或选择 panic，而非流程跑到一半再 nil 解引用。
+func (service *service) BlackStartService() (srv_interface.BlackStartService, error) {
+	blackStartOnce.Do(func() {
+		blackStartIns, blackStartErr = newBlackStartService(service)
+	})
+	// 如果 Once 已执行但实例仍为 nil（之前初始化失败），尝试重新创建
+	if blackStartIns == nil {
+		blackStartIns, blackStartErr = newBlackStartService(service)
+	}
+	if blackStartErr != nil {
+		return nil, blackStartErr
+	}
+	return blackStartIns, nil
+}
 
 func (service *service) AutoBalanceService() (srv_interface.AutoBalanceService, error) {
 	var initErr error

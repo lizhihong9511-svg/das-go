@@ -99,7 +99,10 @@ type Service interface {
 	RegionService() RegionService
 	SubregionService() SubregionService
 	FeederService() FeederService
-	BlackStartService() BlackStartService
+	// BlackStartService 黑启动服务获取。
+	// 返回 error 用于让调用方主动处理依赖（Redis/NATS/ControlService）初始化的失败，
+	// 避免历史上"吞掉失败 → 后续流程 panic"的隐患。
+	BlackStartService() (BlackStartService, error)
 	AutoBalanceService() (AutoBalanceService, error)
 	IotLedgerService() IotLedgerService
 	MicrogridConfigService() MicrogridConfigService

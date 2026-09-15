@@ -6,12 +6,19 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/response"
-	"github.com/gin-gonic/gin"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	
 )
 
 func InstallBlackStartRouter(router *gin.Engine) {
 	g := router.Group("/black/start")
-	blackStartCtrl := newBlackStartController(service.NewService().BlackStartService())
+	blackStartSvc, err := service.NewService().BlackStartService()
+	if err != nil {
+		// 关键依赖（Redis/ControlService 等）初始化失败时拒绝启动路由，
+		// 避免后续运行中第一次进入流程就出现 nil 解引用 panic。
+		log.Panicf("黑启动服务初始化失败: %v", err)
+	}
+	blackStartCtrl := newBlackStartController(blackStartSvc)
 	g.GET("/queryBigPowerAndPv", blackStartCtrl.QueryBigPowerAndPv)
 	g.GET("/queryInitial", blackStartCtrl.QueryInitial)
 	g.POST("/queryHistory", blackStartCtrl.QueryHistory)

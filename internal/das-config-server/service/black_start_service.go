@@ -42,60 +42,77 @@ import (
 //   - 离网 (OfflineProcess)：并网开关跳闸 -> 等待 timeout -> 校验开关/电压 -> 推送前端 -> 储能构网(VSG,最多3次) -> 恢复负荷/PV -> 通知主站成功 + 自平衡开启
 //   - 并网 (OnlineProcess) ：主站下发并网开始遥控 -> 自平衡停止 -> 切除大负荷/PV(关键PV失败直接失败) -> 通知主站 ReadySt -> 储能循环调压(最多6次/30s) -> 恢复负荷/PV -> 通知主站成功 + 自平衡完成
 //
-// 并发安全：通过 runningProcesses + sync.RWMutex 防止同一开关/微网流程重复触发。
+// 并发安全：通过 runningProcesses + sync.RWMutex 防止同一开关/微网流程重复触发；
+//
+//	离/并流程之间以 powerAreaMrid 作为统一 key，实现"同一微网资源"互斥（避免离网并网并发下发冲突命令）。
 //
 // 关键状态上报：publishUploadMsg (主站遥信上送) + publishAlarmMsg (告警NATS)。
 // 关键数据持久化：saveHistory (t_black_start_history 表，含 StepOne/SmallStepXxx/RestoreInfo 等)。
 // =====================================================
 type blackStartService struct {
 	srv               srv_interface.Service
-	xmlUtil           common.XmlModelUtil
 	redisCli          *redis.Redis
 	mqttCli           *mqttclient.Client
 	natsCli           *message.NATSClient
 	controllerService *controlService.ControlService
 	timeout           int64
 	setWaitTime       int64
-	runningProcesses  map[string]bool // 记录正在执行的流程
-	mu                sync.RWMutex    // 保护 runningProcesses 的读写锁
+	// runningProcesses 以 powerAreaMrid（微网）作为 key，
+	// 不论离/并网流程，谁先拿到同一微网的 token 谁就执行；后续同微网流程直接跳过并打日志。
+	// 这样能避免离/并网流程同时对储能/光伏/负荷下发冲突指令。
+	runningProcesses map[string]bool
+	mu               sync.RWMutex
 }
 
-func newBlackStartService(srv srv_interface.Service) srv_interface.BlackStartService {
+// newBlackStartService 黑启动服务构造器。
+// 与 AutoBalanceService 保持一致：依赖（Redis/ControlService/NATS）初始化失败直接返回 error，
+// 避免历史上"吞错 → 后续 nil 解引用 panic"导致黑启动应急流程被穿透崩溃。
+// 注：NATS 用于告警推送，失败仅记日志，不阻断服务运行。
+func newBlackStartService(srv srv_interface.Service) (srv_interface.BlackStartService, error) {
 	redisCli, err := datasource.GetRedisManager().GetClient("DB0")
 	if err != nil {
-		log.Errorf("获取Redis客户端失败：%v", err)
+		return nil, fmt.Errorf("黑启动服务获取Redis客户端失败: %w", err)
+	}
+	if redisCli == nil {
+		return nil, fmt.Errorf("黑启动服务Redis客户端为nil")
+	}
+	ctrlSvc := controlService.GetControlService()
+	if ctrlSvc == nil {
+		return nil, fmt.Errorf("黑启动服务获取ControlService失败: 请先调用InitControlService完成初始化")
 	}
 	timeout := viper.GetInt64("microgrid.blackStart.time")
 	setWaitTime := viper.GetInt64("microgrid.blackStart.setWaitTime")
+	if mqttclient.Cli == nil {
+		return nil, fmt.Errorf("黑启动服务MQTT客户端未初始化")
+	}
 	client, err := message.GetNATSClient()
 	if err != nil {
-		log.Errorf("获取NATS客户端失败：%v", err)
+		// NATS 客户端仅用于告警推送，初始化失败不阻断黑启动主体流程，记日志降级即可。
+		log.Warnf("黑启动服务获取NATS客户端失败，告警推送功能将不可用: %v", err)
 	}
 	return &blackStartService{
 		srv:               srv,
-		xmlUtil:           common.XmlModelUtil{},
 		redisCli:          redisCli,
 		mqttCli:           mqttclient.Cli,
 		natsCli:           client,
-		controllerService: controlService.GetControlService(),
+		controllerService: ctrlSvc,
 		timeout:           timeout,
 		setWaitTime:       setWaitTime,
 		runningProcesses:  make(map[string]bool),
-	}
+	}, nil
 }
 
 const (
 	COLON                  = ":"                      //冒号
 	MaxOnlineRetryTimes    = 6                        //并网失败最大重试次数
 	MaxConstructRetryTimes = 3                        //构网失败最大重试次数
-	SwitchOn               = 1                        //开关合闸
-	SwitchOff              = 0                        //开关分闸
+	SwitchOn               = 1                        //开关合闸（遥信值/聚合标志共用）
+	SwitchOff              = 0                        //开关分闸（遥信值/聚合标志共用）
 	YkCode                 = "YkCode"                 //遥控操作码
 	Operator               = "@@DISPATCH@@"           //遥控操作人
 	BlackStartOffGrid      = "BlackStartOffGrid"      //黑启动离网
 	BlackStartOnGrid       = "BlackStartOnGrid"       //黑启动并网
 	MGCoordCtl             = "MGCoordCtl"             // MG协调控制
-	BreakerType            = 10007                    // 断路器类型
 	codeYKReq              = "YKReq"                  // 遥控消息code
 	codeYKRsp              = "YKRsp"                  // 遥控消息code
 	codeYXCHG              = "YXCHG"                  // 遥信变位Code
@@ -103,15 +120,23 @@ const (
 	YxUploadTopic          = "PW_GRID_ACQ_YX"         // 上送主站遥信点mq主题
 	ZNYFK_ACQ_YX           = "ZNYFK_ACQ_YX"           // 发送遥信变位mq主题
 	ZNYFK_ALARMMESSAGE_REV = "ZNYFK_ALARMMESSAGE_REV" // 发送遥信告警Nats主题
-	//1为成功，0为调控失败，-1为超时，-2为切除关键光伏失败
+	// 调控结果码
 	YkReasonTimeOut = "超时" // 遥控操作超时原因
-	ControlSuccess  = 1
-	ControlFailed   = 0
-	ControlTimeout  = -1
-	ControlKeyPv    = -2
+	// ControlSuccess=调控成功，ControlFailed=调控失败，ControlTimeout=调控超时
+	ControlSuccess = 1
+	ControlFailed  = 0
+	ControlTimeout = -1
+
+	// 聚合标志（用于 t_base_equipment.aggregate 字段判定并网FTU开关）
+	AggregateSwitchOn = SwitchOn
+
+	// MridType 常量：用于 alarm_mq.AlarmData.MridType 字段。
+	// 注：tBaseMridType 表约定 "1=遥信"，与历史代码中赋 SwitchOn 在数值上刚好一致，
+	// 但语义不同，因此拆出语义明确的别名而非共享 SwitchOn 常量。
+	MridTypeYX = 1
 
 	// 设备类型常量
-	EquipmentTypeBreaker       = 10007 // 断路器
+	EquipmentTypeBreaker       = 10007 // 断路器（与历史 BreakerType 同义；保留别名仅为向后兼容的局部引用）
 	EquipmentTypePhotovoltaic  = 10012 // 光伏
 	EquipmentTypeEnergyStorage = 10014 // 储能
 	EquipmentTypeChargingGun   = 10017 // 充电枪
@@ -145,6 +170,12 @@ const (
 	// 遥测遥信质量常量
 	QualityGood = 1 // 质量好
 
+	// MQTT QoS 等级
+	// QoS 0：最多一次（前端动画/实时性高但允许丢失）
+	// QoS 1：至少一次（关键状态上报，确保主站能拉到关键事件）
+	MQTTQoSAtMostOnce  byte = 0
+	MQTTQoSAtLeastOnce byte = 1
+
 	// 告警相关常量
 	AlarmTypeGeneral   = 2 // 一般告警
 	AlarmLevelHigh     = 1 // 高级别告警
@@ -160,6 +191,9 @@ const (
 	//储能调压阈值
 	StorageMaxVoltage = 440.0 //储能最大电压
 	StorageMinVoltage = 340.0 //储能最小电压
+
+	// saveHistory 落库独立超时（保护主流程 10 分钟总超时被取消时仍能留痕）
+	saveHistoryTimeout = 5 * time.Second
 )
 
 // HandleMQTTMessage 处理并网开始下发的MQTT消息
@@ -238,7 +272,12 @@ func (b *blackStartService) HandleMQTTMessage(payload string) error {
 				return
 			default:
 				// 使用带超时的上下文
-				b.srv.BlackStartService().OnlineProcess(ctx, powerAreaMrid)
+				bs, bsErr := b.srv.BlackStartService()
+				if bsErr != nil || bs == nil {
+					log.Errorf("获取黑启动服务失败, microgridMrid=%s: %v", powerAreaMrid, bsErr)
+					return
+				}
+				bs.OnlineProcess(ctx, powerAreaMrid)
 			}
 		}
 	}(powerAreaMrids)
@@ -288,7 +327,9 @@ func (b *blackStartService) QueryInitial(c context.Context, mrid string) (*black
 		return nil, errors.WithCode(code.ErrBusinessCode, "参数不能为空")
 	}
 	var equipmentEntity *tbaseequipment.TBaseEquipment
-	result := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("power_area_mrid = ?", microgridMrid).Where("equipment_type = ?", EquipmentTypeBreaker).Where("aggregate = ?", SwitchOn).First(&equipmentEntity)
+	// aggregate=AggregateSwitchOn 表示"该断路器是聚合体（并网FTU开关）"。
+	// 这里用 AggregateSwitchOn 替代共用 SwitchOn 常量，避免读者把"聚合体标志"误读为"合闸遥信值"。
+	result := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("power_area_mrid = ?", microgridMrid).Where("equipment_type = ?", EquipmentTypeBreaker).Where("aggregate = ?", AggregateSwitchOn).First(&equipmentEntity)
 	if result.Error != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "未查询到设备")
 	}
@@ -314,33 +355,38 @@ func (b *blackStartService) QueryHistory(c context.Context, dto black_strat.Blac
 }
 
 func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string) {
-	// 检查流程是否已经在运行中,避免遥信抖动重复执行
+	//离网流程发起
+	if switchMrid == "" {
+		return
+	}
+	// 第一阶段：用 switchMrid 占位，防止"同一开关遥信抖动重复触发"。
+	// 这是历史行为，保留以避免相关监控/告警雪崩。
 	b.mu.Lock()
 	if b.runningProcesses[switchMrid] {
 		b.mu.Unlock()
 		log.Infof("开关 %s 的离网流程已在执行中，跳过重复执行", switchMrid)
 		return
 	}
-	// 标记流程开始执行
 	b.runningProcesses[switchMrid] = true
 	b.mu.Unlock()
 
-	// 确保流程结束后清理标记
+	// 第二阶段占位标志：拿到 powerAreaMrid 后再追加 powerAreaMrid 占位，用于与并网流程互斥。
+	powerAreaOccupied := false
+	powerAreaOccupiedFor := ""
+	// defer 同时清理 switchMrid 与 powerAreaMrid 两个 key + panic 兜底，
+	// panic 日志必须使用 OfflineProcess 自身标识（历史上误写为 OnlineProcess 误导排障）。
 	defer func() {
+		if r := recover(); r != nil {
+			log.Errorf("OfflineProcess 发生 panic: switchMrid=%s, panic=%v, stack: %s", switchMrid, r, debug.Stack())
+		}
 		b.mu.Lock()
 		delete(b.runningProcesses, switchMrid)
-		b.mu.Unlock()
-		// 捕获并处理 panic
-		if r := recover(); r != nil {
-			// 打印 panic 问题
-			log.Errorf("OnlineProcess 发生 panic: %v, stack: %s", r, debug.Stack())
+		if powerAreaOccupied && powerAreaOccupiedFor != "" {
+			delete(b.runningProcesses, powerAreaOccupiedFor)
 		}
+		b.mu.Unlock()
 	}()
 
-	//离网流程发起
-	if switchMrid == "" {
-		return
-	}
 	//查询并网开关台账信息
 	var equipmentEntity *tbaseequipment.TBaseEquipment
 	err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("mrid = ?", switchMrid).First(&equipmentEntity).Error
@@ -365,6 +411,20 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	}
 	powerAreaMrid := *equipmentEntity.PowerAreaMrid
 	feederMrid := *equipmentEntity.FeederMrid
+
+	// 第二阶段：用 powerAreaMrid 互斥并网流程。OnlineProcess 与 OfflineProcess 同一微网均不允许并发执行，
+	// 否则两者都会对储能/负荷/光伏下发命令，导致指令冲突。
+	b.mu.Lock()
+	if b.runningProcesses[powerAreaMrid] {
+		b.mu.Unlock()
+		log.Infof("微网 %s 的并网/离网流程已在执行中，本次离网流程跳过", powerAreaMrid)
+		return
+	}
+	b.runningProcesses[powerAreaMrid] = true
+	powerAreaOccupied = true
+	powerAreaOccupiedFor = powerAreaMrid
+	b.mu.Unlock()
+
 	//查询微网下的协调控制器
 	controller, err := b.queryCoordController(c, powerAreaMrid)
 	if err != nil || controller == nil {
@@ -471,26 +531,25 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	log.Infof("离网流程判断结束")
 }
 func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid string) {
-	// 检查流程是否已经在运行中,避免遥信抖动重复执行
+	// 并网流程互斥：以 powerAreaMrid（这里入参即 microgridMrid）作为统一 key，
+	// 防止同一微网重复触发（历史问题）。OfflineProcess 同样以 powerAreaMrid 占位，
+	// 因此两者能跨流程互斥，避免对储能/光伏/负荷的并发冲突指令。
 	b.mu.Lock()
 	if b.runningProcesses[microgridMrid] {
 		b.mu.Unlock()
-		log.Infof("微网 %s 的并网流程已在执行中，跳过重复执行", microgridMrid)
+		log.Infof("微网 %s 的并网/离网流程已在执行中，跳过重复执行", microgridMrid)
 		return
 	}
-	// 标记流程开始执行
 	b.runningProcesses[microgridMrid] = true
 	b.mu.Unlock()
 
-	// 确保流程结束后清理标记
+	// defer 清理 + panic 兜底。panic 日志加上 microgridMrid 上下文，便于排障定位。
 	defer func() {
 		b.mu.Lock()
 		delete(b.runningProcesses, microgridMrid)
 		b.mu.Unlock()
-		// 捕获并处理 panic
 		if r := recover(); r != nil {
-			// 打印 panic 错误日志
-			log.Errorf("OnlineProcess 发生 panic: %v, stack: %s", r, debug.Stack())
+			log.Errorf("OnlineProcess 发生 panic: microgridMrid=%s, panic=%v, stack: %s", microgridMrid, r, debug.Stack())
 		}
 	}()
 
@@ -511,12 +570,19 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		return
 	}
 
-	powerAreaMrid := *equipmentEntity.PowerAreaMrid
+	// 显式 nil 检查后再解引用——历史代码只是依靠 WHERE power_area_mrid = ? 来保证非空，
+	// 这里改为显式检查以提升代码可读性与安全性，避免上游 SQL 返回含 NULL 行时 panic。
+	if equipmentEntity.PowerAreaMrid == nil || *equipmentEntity.PowerAreaMrid == "" {
+		log.Errorf("%s设备微网未配置！请检查配置！", switchMrid)
+		b.publishAlarmConfigMsg(equipmentEntity, switchMrid+"并网启动异常：微网未配置！请检查配置！")
+		return
+	}
 	if equipmentEntity.FeederMrid == nil || *equipmentEntity.FeederMrid == "" {
 		log.Errorf("%s设备馈线未配置！请检查配置！", switchMrid)
 		b.publishAlarmConfigMsg(equipmentEntity, switchMrid+"并网启动异常：馈线未配置！请检查配置！")
 		return
 	}
+	powerAreaMrid := *equipmentEntity.PowerAreaMrid
 	//通知自平衡停止定时
 	b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepStart)
 	feederMrid := *equipmentEntity.FeederMrid
@@ -674,13 +740,14 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			log.Infof("并网失败, 重试达到最大次数%d, 发送并网失败请求,switchMrid:%s", MaxOnlineRetryTimes, switchMrid)
 			reportMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartReport, "", false, i, newRate)
 			history.SmallStepSix = b.marshalMust(reportMsg)
-			//根据cntyType设置不同的状态，控制超时和控制失败
+			//根据cntyType设置不同的状态：控制超时 vs 控制失败。
+			// 注意：原代码中存在的 "ControlKeyPv(-2)" 死代码分支已被移除——
+			// 关键DG切除失败会通过 CutOffHeavyLoads 提前 return 终止流程，不会进入调压循环，
+			// 因此本处不再处理此类状态。
 			status := constant.GridConnStartFailedSt
 			switch cntyType {
 			case ControlTimeout:
 				status = constant.GridConnFailTimeoutSt
-			case ControlKeyPv:
-				status = constant.GridConnFailKeyDGSt
 			}
 			//通知主站并网失败并且存盘
 			b.publishUploadMsg(controller, status)
@@ -831,6 +898,7 @@ func (b *blackStartService) RestorePowerAndPv(c context.Context, microgridMrid s
 // 返回值: (是否构网成功, 失败原因码, 本次调用的请求快照)。
 func (b *blackStartService) CngwControl(c context.Context, microgridMrid string, i int, cngwReqType *int, cngwReq []*black_strat.CngwReq) (bool, int, []*black_strat.CngwReq) {
 	//查询微网下所有构网型储能10014设备类型
+
 	var storageEquipments []*tbaseequipment.TBaseEquipment
 	err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
 		Where("power_area_mrid = ?", microgridMrid).
@@ -923,17 +991,39 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		tyInfo.ReqInfo = reqInfo
 		tyInfo.Data = tyDatas
 		syn := b.controllerService.SendSetCmdSyn(tyInfo)
-		if syn != nil {
-			log.Infof("微网：%s储能构网遥调请求结果: %v", microgridMrid, syn.Success)
-			gwReq.Reason = fmt.Sprintf("微网：%s储能构网遥调请求结果: %s", microgridMrid, syn.Reason)
-			if syn.Reason == "" || syn.Success {
-				*cngwReqType = ControlSuccess
-			} else if syn.Reason == YkReasonTimeOut {
+		// 修复：原代码遥调请求失败（syn==nil 或 !syn.Success）时，只设置 cngwReqType 后继续往下走，
+		// 直接进入"下发开机遥控 + 回查 VSG"。而开机遥控失败是 continue 重试的，这种策略不一致；
+		// 实际上，遥调是构网的前置条件，遥调失败继续下发开机遥控几乎没有意义，因此直接 continue 重试。
+		if syn == nil {
+			log.Errorf("微网：%s储能构网遥调请求无响应", microgridMrid)
+			*cngwReqType = ControlFailed
+			gwReq.Success = false
+			gwReq.Reason = "遥调请求无响应"
+			cngwReq = append(cngwReq, gwReq)
+			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
+				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s", microgridMrid)
+			}
+			continue
+		}
+		if !syn.Success {
+			log.Errorf("微网：%s储能构网遥调失败: %v, microgridMrid:%s", microgridMrid, syn.Reason, microgridMrid)
+			gwReq.Success = false
+			gwReq.Reason = "遥调失败:" + syn.Reason
+			cngwReq = append(cngwReq, gwReq)
+			if syn.Reason == YkReasonTimeOut {
 				*cngwReqType = ControlTimeout
 			} else {
 				*cngwReqType = ControlFailed
 			}
+			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
+				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s", microgridMrid)
+			}
+			continue
 		}
+		// 遥调成功，更新 cngwReqType 与历史 request 原因
+		log.Infof("微网：%s储能构网遥调请求结果: %v", microgridMrid, syn.Success)
+		*cngwReqType = ControlSuccess
+		gwReq.Reason = fmt.Sprintf("微网：%s储能构网遥调请求结果: %s", microgridMrid, syn.Reason)
 		// 等待TimeOut（提前配置的时间）
 		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
 		waitDur := time.Duration(b.setWaitTime) * time.Second
@@ -980,6 +1070,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 				continue
 			} else {
 				*cngwReqType = ControlFailed
+				cngwReq = append(cngwReq, gwReq)
 				if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
 					log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s err:%v", microgridMrid, err)
 				}
@@ -1018,17 +1109,30 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 
 // CntyControl 储能调压控制方法
 func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbaseequipment.TBaseEquipment, i int, cntyType *int) (bool, []black_strat.CntyReq) {
-	//查询馈线下所有储能10014设备类型
 	var cntyInfo []black_strat.CntyReq
-	var storageEquipments []*tbaseequipment.TBaseEquipment
-	b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("power_area_mrid = ?", equipmentEntity.PowerAreaMrid).Where("equipment_type = ?", 10014).Find(&storageEquipments)
-	if storageEquipments == nil || len(storageEquipments) == 0 {
-		log.Infof("查询馈线下所有储能设备类型为空")
+	// 显式 nil 检查，并先解引用出 powerAreaMrid 再传入 Where；history：传指针由 database/sql 兼容才不报错，对人不友好。
+	if equipmentEntity == nil {
+		log.Errorf("CntyControl 入参 equipmentEntity 为 nil")
 		return false, cntyInfo
 	}
-	powerAreaMrid := ""
-	if equipmentEntity.PowerAreaMrid != nil {
-		powerAreaMrid = *equipmentEntity.PowerAreaMrid
+	if equipmentEntity.PowerAreaMrid == nil || *equipmentEntity.PowerAreaMrid == "" {
+		log.Errorf("CntyControl 入参 equipmentEntity(%s) 微网未配置", equipmentEntity.Mrid)
+		return false, cntyInfo
+	}
+	powerAreaMrid := *equipmentEntity.PowerAreaMrid
+
+	//查询馈线下所有储能(EquipmentTypeEnergyStorage=10014)设备类型
+	var storageEquipments []*tbaseequipment.TBaseEquipment
+	if err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+		Where("power_area_mrid = ?", powerAreaMrid).
+		Where("equipment_type = ?", EquipmentTypeEnergyStorage).
+		Find(&storageEquipments).Error; err != nil {
+		log.Errorf("查询微网 %s 下储能设备失败: %v", powerAreaMrid, err)
+		return false, cntyInfo
+	}
+	if len(storageEquipments) == 0 {
+		log.Infof("查询馈线下所有储能设备类型为空")
+		return false, cntyInfo
 	}
 	//组装调压指令遥调参数
 	var tyInfo model.SetpointReqInfo
@@ -1193,14 +1297,46 @@ func (b *blackStartService) QueryBigPowerAndPv(c context.Context, mrid string) (
 	bigPowerAndPv.MicrogridMrid = mrid
 	bigPowerList := make([]*black_strat.BigPowerVO, 0)
 	pvList := make([]*black_strat.PvVO, 0)
+
+	// 黑启动对查询延迟敏感（应急保电交互），原 N+1 每次台区跑两次 DB 改为批量：一次查全部大负荷 + 一次查全部光伏。
+	radioMrids := make([]string, 0, len(radioArea))
+	radioAreaMap := make(map[string]*tbaseradioarea.TBaseRadioArea, len(radioArea))
+	for _, ra := range radioArea {
+		radioMrids = append(radioMrids, ra.Mrid)
+		radioAreaMap[ra.Mrid] = ra
+	}
+	// 修复：原代码 radioArea 查询 Find 错误被吞，查询失败也会"误报该馈线下未配置台区"。
+	if err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid in (?)", radioMrids).Find(&radioArea).Error; err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询微网 %s 下台区异常: %v", mrid, err)
+	}
+	// 批量大负荷用户
+	var bigPowerUsers []*tbaseelectricityuser.TBaseElectricityUser
+	if err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).
+		Where("radio_area_mrid in (?)", radioMrids).
+		Where("grade = ?", UserGradeBigLoad).
+		Find(&bigPowerUsers).Error; err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "批量查询大负荷用户异常: %v", err)
+	}
+	// 批量光伏用户（含沼气、风电）
+	var pvZqUsers []*tbaseelectricityuser.TBaseElectricityUser
+	if err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).
+		Where("radio_area_mrid in (?)", radioMrids).
+		Where("type in (?)", []int64{UserTypePhotovoltaic, UserTypeBiogas, UserTypeWindPower}).
+		Find(&pvZqUsers).Error; err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "批量查询光伏用户异常: %v", err)
+	}
+	// 内存按 radioAreaMrid 分组
+	bigByRa := make(map[string][]*tbaseelectricityuser.TBaseElectricityUser, len(radioArea))
+	for _, u := range bigPowerUsers {
+		bigByRa[u.RadioAreaMrid] = append(bigByRa[u.RadioAreaMrid], u)
+	}
+	pvByRa := make(map[string][]*tbaseelectricityuser.TBaseElectricityUser, len(radioArea))
+	for _, u := range pvZqUsers {
+		pvByRa[u.RadioAreaMrid] = append(pvByRa[u.RadioAreaMrid], u)
+	}
+
 	for _, value := range radioArea {
-		//查询所有大负荷用户（用户级别为7）
-		var bigPowerUser []*tbaseelectricityuser.TBaseElectricityUser
-		err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).Where("radio_area_mrid = ?", value.Mrid).Where("grade = ?", UserGradeBigLoad).Find(&bigPowerUser).Error
-		if err != nil {
-			log.Errorf("台区：%s，查询大负荷用户异常: %v", value.Name, err)
-			continue
-		}
+		bigPowerUser := bigByRa[value.Mrid]
 		if bigPowerUser != nil && len(bigPowerUser) > 0 {
 			bigPower := &black_strat.BigPowerVO{
 				RadioAreaMrid: value.Mrid,
@@ -1224,12 +1360,7 @@ func (b *blackStartService) QueryBigPowerAndPv(c context.Context, mrid string) (
 			bigPower.ElectricityUser = bigElectricityUserList
 			bigPowerList = append(bigPowerList, bigPower)
 		}
-		var pvZqUser []*tbaseelectricityuser.TBaseElectricityUser
-		err = b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).Where("radio_area_mrid = ?", value.Mrid).Where("type in (?)", []int64{UserTypePhotovoltaic, UserTypeBiogas, UserTypeWindPower}).Find(&pvZqUser).Error
-		if err != nil {
-			log.Errorf("台区：%s，查询光伏用户异常: %v", value.Name, err)
-			continue
-		}
+		pvZqUser := pvByRa[value.Mrid]
 		if pvZqUser != nil && len(pvZqUser) > 0 {
 			pv := &black_strat.PvVO{
 				RadioAreaMrid: value.Mrid,
@@ -1397,15 +1528,21 @@ func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switc
 	return true
 }
 
-// saveHistory 统一保存黑启动历史记录
+// saveHistory 统一保存黑启动历史记录。
+// 关键修复：使用独立 context（context.Background() + 独立超时），不沿用上游可能已取消的 ctx，
+// 避免在黑启动主流程 10 分钟总超时被触发（恰好是"最需要留痕"的中断路径）时，
+// GORM 因 context canceled 直接返回错误，导致关键历史丢失。
+// 历史记录属于"流程结束后留痕"语义，不应受主流程 ctx 状态影响。
 func (b *blackStartService) saveHistory(c context.Context, record *tblackstarthistory.TBlackStartHistory) {
 	now := time.Now()
 	record.RecordTime = now.Format("2006-01-02 15:04:05")
 	record.RecordTimeUnix = now.UnixMilli()
-	db := b.srv.Store().GetGORMDB().WithContext(c)
-	err := db.Model(&tblackstarthistory.TBlackStartHistory{}).Create(record).Error
-	if err != nil {
-		log.Errorf("保存黑启动历史记录异常: %v", err)
+	saveCtx, cancel := context.WithTimeout(context.Background(), saveHistoryTimeout)
+	defer cancel()
+	db := b.srv.Store().GetGORMDB().WithContext(saveCtx)
+	if err := db.Model(&tblackstarthistory.TBlackStartHistory{}).Create(record).Error; err != nil {
+		// 即使上游 ctx 已取消，这里只关注落库本身失败，记日志告警，便于后续人工补偿。
+		log.Errorf("保存黑启动历史记录异常(上游ctx是否已取消=%v): %v", c != nil && c.Err() != nil, err)
 	}
 }
 
@@ -1534,11 +1671,17 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 		tag := constant.T_DT_YC + user.BreakerMrid + COLON + constant.BreakerTotw
 		breakKeys = append(breakKeys, tag)
 	}
-	// 查询用户实时功率遥测
-	redisData, err := utils.HPipGetData2Map(c, b.redisCli.Client, breakKeys)
-	if err != nil {
-		log.Errorf("查询用户实时功率遥测数据失败: %v", err)
-		return false, 0
+	// 查询用户实时功率遥测，仅用于前端动画展示的 TotalPower。
+	// 修复：原代码在 redis 读取失败时直接 return false, 0，导致整个台区一条遥控都不下发；
+	// 实际上功率只是展示用，不应阻断投切本体。下发逻辑仍要在 redis 失败时继续（TotalPower=0）。
+	var redisData map[string]map[string]string
+	if len(breakKeys) > 0 {
+		data, err := utils.HPipGetData2Map(c, b.redisCli.Client, breakKeys)
+		if err != nil {
+			log.Warnf("查询用户实时功率遥测数据失败（仅影响展示功率，不阻断投切）: %v", err)
+		} else {
+			redisData = data
+		}
 	}
 	var ctrlDatas []model.CtrlReqData
 	var totalPower float64
@@ -1618,6 +1761,30 @@ func (b *blackStartService) execCutPvArea(c context.Context, area *black_strat.P
 	userFailCount := 0   // 用户级失败计数
 	userKeyFail := false // 标记是否存在"关键DG用户失败"
 
+	// 批量预查询：一次 DB 取完本 area 所有用户的光伏设备，避免逐用户 1 次 DB 查询的 N+1。
+	userMrids := make([]string, 0, len(area.ElectricityUser))
+	for _, user := range area.ElectricityUser {
+		if user != nil {
+			userMrids = append(userMrids, user.ElectricityUserMrid)
+		}
+	}
+	var allEquipPv []*tbaseequipment.TBaseEquipment
+	if len(userMrids) > 0 {
+		if err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+			Where("electricity_user_mrid IN (?) AND equipment_type = ?", userMrids, EquipmentTypePhotovoltaic).
+			Find(&allEquipPv).Error; err != nil {
+			log.Errorf("批量查询 area %s 下光伏设备失败: %v", area.RadioAreaName, err)
+			allEquipPv = nil
+		}
+	}
+	equipPvByUser := make(map[string][]*tbaseequipment.TBaseEquipment, len(userMrids))
+	for _, eq := range allEquipPv {
+		if eq == nil || eq.ElectricityUserMrid == nil {
+			continue
+		}
+		equipPvByUser[*eq.ElectricityUserMrid] = append(equipPvByUser[*eq.ElectricityUserMrid], eq)
+	}
+
 	// 第一阶段：遍历每个用户，逐用户下发遥控
 	for _, user := range area.ElectricityUser {
 		if user == nil {
@@ -1630,7 +1797,7 @@ func (b *blackStartService) execCutPvArea(c context.Context, area *black_strat.P
 		}
 
 		// 单用户下发：拿到 ok / reason / power
-		ok, reason, power := b.execUserPvCut(c, user, isCut, microgridMrid)
+		ok, reason, power := b.execUserPvCut(c, user, equipPvByUser[user.ElectricityUserMrid], isCut, microgridMrid)
 		totalPower += power
 
 		// 回填用户级成功标志
@@ -1689,36 +1856,39 @@ func (b *blackStartService) execCutPvArea(c context.Context, area *black_strat.P
 }
 
 // execUserPvCut 按单个用户下发光伏切除/恢复遥控（细粒度）
+// 入参 preloadedEquipPv：调用方批量预查询的本用户光伏设备，避免 N+1。
 // 返回：
 //   - ok: 该用户是否整体成功
 //   - reason: 失败原因
 //   - power: 该用户功率累计（仅切除场景用，恢复场景可忽略）
-func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.BigElectricityUserVO, isCut bool, microgridMrid string) (bool, string, float64) {
+func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.BigElectricityUserVO, preloadedEquipPv []*tbaseequipment.TBaseEquipment, isCut bool, microgridMrid string) (bool, string, float64) {
 	if user == nil {
 		return true, "", 0
 	}
-	power := 0.0
-	// 查该用户下的光伏台账
-	var equipPv []*tbaseequipment.TBaseEquipment
-	db := b.srv.Store().GetGORMDB().WithContext(c)
-	if err := db.Where("electricity_user_mrid = ? AND equipment_type = ?", user.ElectricityUserMrid, EquipmentTypePhotovoltaic).Find(&equipPv).Error; err != nil {
-		log.Errorf("用户:%s查询光伏设备失败:%v", user.ElectricityUserName, err)
-		return false, "查询设备失败:" + err.Error(), 0
+	equipPv := preloadedEquipPv
+	if equipPv == nil {
+		// 调用方未预加载则回退到按需单查；正常调用都会预加载。
+		if err := b.srv.Store().GetGORMDB().WithContext(c).Where("electricity_user_mrid = ? AND equipment_type = ?", user.ElectricityUserMrid, EquipmentTypePhotovoltaic).Find(&equipPv).Error; err != nil {
+			log.Errorf("用户:%s查询光伏设备失败:%v", user.ElectricityUserName, err)
+			return false, "查询设备失败:" + err.Error(), 0
+		}
 	}
 	if len(equipPv) == 0 {
 		//无设备视为成功（无需操作）
 		return true, "", 0
 	}
-
-	// 累计功率    var power float64
+	power := 0.0
 	if isCut {
+		// 批量合并所有光伏 key 后一次性 Redis 往返（历史逐用户一次往返，N+1 已优化）。
 		var totKeys []string
 		for _, eq := range equipPv {
 			totKeys = append(totKeys, constant.T_DT_YC+eq.Mrid+COLON+constant.PvTotw)
 		}
-		redisData, err := utils.HPipGetData2Map(c, b.redisCli.Client, totKeys)
-		if err != nil {
+		var redisData map[string]map[string]string
+		if data, err := utils.HPipGetData2Map(c, b.redisCli.Client, totKeys); err != nil {
 			log.Errorf("查询光伏设备功率遥测数据失败:%v", err)
+		} else {
+			redisData = data
 		}
 		for _, eq := range equipPv {
 			tag := constant.T_DT_YC + eq.Mrid + COLON + constant.PvTotw
@@ -1790,8 +1960,8 @@ func (b *blackStartService) queryGridConnectionSwitch(c context.Context, microgr
 	//查询并网开关：设备类型为断路器，且为聚合体
 	err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
 		Where("power_area_mrid = ?", microgridMrid).
-		Where("equipment_type = ?", BreakerType).
-		Where("aggregate = ?", SwitchOn).First(&gridConnectedSwitchs).Error
+		Where("equipment_type = ?", EquipmentTypeBreaker).
+		Where("aggregate = ?", AggregateSwitchOn).First(&gridConnectedSwitchs).Error
 	if err != nil {
 		log.Errorf("查询并网FTU开关失败: %v", err)
 		return nil, err
@@ -1824,12 +1994,15 @@ func (b *blackStartService) PublishBlackStartState(microgridMrid, action, step s
 }
 
 // 抽离公共函数：上报主站遥信+本地遥信点更新，消除重复代码
+// 关键修复：并网成功/失败最终态通知（PW_GRID_ACQ_YX -> 主站）是黑启动核心结果，
+// 必须使用 QoS 1 确保主站至少收一次（自平衡服务已为 MQTT 丢包做过并网自检兜底）。
+// 本地遥信变位（ZNYFK_ACQ_YX）仍使用 QoS 0，因前端订阅会自行重拉最新值。
 func (b *blackStartService) publishUploadMsg(controller *tbaseequipment.TBaseEquipment, status string) {
 	uploadMsg, yxChangeMsg := b.newUploadMsg(controller, status)
-	if err := utils.MqttPublishJSON(b.mqttCli, YxUploadTopic, 0, false, uploadMsg); !err {
+	if err := utils.MqttPublishJSON(b.mqttCli, YxUploadTopic, MQTTQoSAtLeastOnce, false, uploadMsg); !err {
 		log.Errorf("mqtt发布主站遥信上送消息失败:%v", err)
 	}
-	if err := utils.MqttPublishJSON(b.mqttCli, ZNYFK_ACQ_YX, 0, false, yxChangeMsg); !err {
+	if err := utils.MqttPublishJSON(b.mqttCli, ZNYFK_ACQ_YX, MQTTQoSAtMostOnce, false, yxChangeMsg); !err {
 		log.Errorf("mqtt发布本地遥信变更消息失败:%v", err)
 	}
 }
@@ -1837,10 +2010,19 @@ func (b *blackStartService) publishUploadMsg(controller *tbaseequipment.TBaseEqu
 // 发送调控异常告警消息
 func (b *blackStartService) publishAlarmMsg(controller *tbaseequipment.TBaseEquipment, status string) {
 	var mridKey = controller.Mrid + COLON + status
+	// 修复：原代码在遥信台账缺失时（First 报错）直接 return，
+	// 导致"配置异常/失败"的告警被静默吞掉。
+	// 兜底：查不到台账时使用设备名 + status 拼接 fallback 描述，保证告警仍能上送。
 	var yx tscadayx.TScadaYx
+	var yxName string
 	if err := b.srv.Store().GetGORMDB().Model(&tscadayx.TScadaYx{}).Where("mrid = ?", mridKey).First(&yx).Error; err != nil {
-		log.Errorf("查询遥信数据失败: %v", err)
-		return
+		log.Warnf("查询遥信数据 %s 失败，使用设备名兜底描述: %v", mridKey, err)
+		yxName = controller.Name + "(" + status + ")"
+	} else {
+		yxName = yx.Name
+		if yxName == "" {
+			yxName = controller.Name + "(" + status + ")"
+		}
 	}
 	var alarmMsg alarm_mq.AlarmMessagePushInfo
 	alarmMsg.Code = "alarmEvent"
@@ -1851,7 +2033,9 @@ func (b *blackStartService) publishAlarmMsg(controller *tbaseequipment.TBaseEqui
 		data.SubregionMrid = *controller.SubregionMrid
 	}
 	data.StationMrid = controller.StationMrid
-	data.MridType = SwitchOn
+	// MridType=1 在 tBaseMridType 表中表示"遥信"。语义与 SwitchOn 同值但用途不同，
+	// 这里使用 MridTypeYX 显式表达"MridType=遥信"语义。
+	data.MridType = MridTypeYX
 	data.Mrid = controller.Mrid + COLON + status
 	data.AlarmType = AlarmTypeGeneral
 	data.AlarmValue = AlarmValueActive
@@ -1871,7 +2055,7 @@ func (b *blackStartService) publishAlarmMsg(controller *tbaseequipment.TBaseEqui
 	if controller.EquipmentSmalltype != nil {
 		data.EquipmentSmalltype = int(*controller.EquipmentSmalltype)
 	}
-	data.Desc = yx.Name
+	data.Desc = yxName
 	data.AlarmSaveFlag = AlarmSaveFlag
 	data.Time = time.Now().UnixMilli()
 	data.PublishFlag = AlarmPublishFlag
@@ -1892,7 +2076,8 @@ func (b *blackStartService) publishAlarmConfigMsg(entity *tbaseequipment.TBaseEq
 		data.SubregionMrid = *entity.SubregionMrid
 	}
 	data.StationMrid = entity.StationMrid
-	data.MridType = SwitchOn
+	// MridType=1 表示遥信；与 SwitchOn 同值但用途不同，这里使用语义明确的 MridTypeYX。
+	data.MridType = MridTypeYX
 	data.AlarmType = AlarmTypeGeneral
 	data.AlarmValue = AlarmValueActive
 	data.AlarmLevel = AlarmLevelHigh
