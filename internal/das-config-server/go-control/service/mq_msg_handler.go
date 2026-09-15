@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
@@ -44,7 +45,7 @@ func NewMQMsgHandler(
 
 // HandleMsg 处理消息
 func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
-	log.Printf("handle msg, mqTagType:%s, msg:%s", mqTagType, msg)
+	log.Printf("handle msg, mqTagType:%s", mqTagType)
 
 	// 解析从网关代理服务接收到的MQ信息体,转换成遥控请求对象
 	var reqInfo model.ReqInfoInterface
@@ -68,26 +69,26 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 		err = json.Unmarshal([]byte(msg), &setpointReqInfo)
 		reqInfo = &setpointReqInfo
 	default:
-		log.Printf("未知 mqTagType值：'%s'! 消息=%s", mqTagType, msg)
+		log.Printf("未知 mqTagType值：'%s'", mqTagType)
 		h.sendToGWProxy(nil, model.YKRspResultFailed, "未知 mqTagType值")
 		return
 	}
 
 	if err != nil {
-		log.Printf("解析消息失败! 消息=%s, 错误=%v", msg, err)
+		log.Printf("解析消息失败! mqTagType=%s, 错误=%v", mqTagType, err)
 		h.sendToGWProxy(nil, model.YKRspResultFailed, fmt.Sprintf("解析请求消息失败: 出现异常->%s", err.Error()))
 		return
 	}
 
 	if reqInfo == nil {
-		log.Printf("解析请求消息失败: 转成的请求对象为空！ 消息=%s", msg)
+		log.Printf("解析请求消息失败: 转成的请求对象为空！ mqTagType=%s", mqTagType)
 		h.sendToGWProxy(nil, model.YKRspResultFailed, "解析请求消息失败: 转成的请求对象为空！")
 		return
 	}
 
 	// 检查收到的请求是否已经超过最大有效时间
 	if h.isRequestExpired(reqInfo) {
-		log.Printf("请求消息已过期(超过 %d 秒)！过滤掉！ 请求信息=%+v", conf.MaxTaskExpireTime, reqInfo)
+		log.Printf("请求消息已过期(超过 %d 秒)！过滤掉！ operator=%s, uuid=%s, code=%s", conf.MaxTaskExpireTime, reqInfo.GetOperator(), reqInfo.GetUUID(), reqInfo.GetCode())
 		h.sendToGWProxy(reqInfo, model.YKRspResultFailed, fmt.Sprintf("请求消息已过期(超过%d秒),已忽略！", conf.MaxTaskExpireTime))
 		return
 	}
@@ -95,7 +96,7 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 	// 校验请求参数是否有效
 	resultReason := h.checkRequestParams(reqInfo)
 	if resultReason.YKResult != model.YKRspResultSuccess {
-		log.Printf("校验请求参数,结果：失败! 原因: %s, 消息=%s", resultReason.Reason, msg)
+		log.Printf("校验请求参数,结果：失败! 原因: %s, mqTagType=%s", resultReason.Reason, mqTagType)
 		h.sendToGWProxy(reqInfo, model.YKRspResultFailed, resultReason.Reason)
 		return
 	}
@@ -104,7 +105,7 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 	taskList := make([]YKTask, 0)
 	resultReason = h.convertRequestInfoToTaskList(mqTagType, reqInfo, &taskList)
 	if resultReason.YKResult != model.YKRspResultSuccess {
-		log.Printf("将请求转换成任务列表失败! 原因:%s, 消息=%s", resultReason.Reason, msg)
+		log.Printf("将请求转换成任务列表失败! 原因:%s, mqTagType=%s", resultReason.Reason, mqTagType)
 		h.sendToGWProxy(reqInfo, model.YKRspResultFailed, resultReason.Reason)
 		return
 	}
@@ -139,7 +140,7 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 			resultReason = h.UserRpcService.CheckUserPermission(reqInfo.GetOperator(), reqInfo.GetToken())
 			if resultReason.YKResult != model.YKRspResultSuccess {
 				reason := "无权限,不允许操作！具体原因：" + resultReason.Reason
-				log.Printf("%s 请求信息=%+v", reason, reqInfo)
+				log.Printf("%s operator=%s, uuid=%s, code=%s", reason, reqInfo.GetOperator(), reqInfo.GetUUID(), reqInfo.GetCode())
 				h.sendToGWProxy(reqInfo, model.YKRspResultFailed, reason)
 				return
 			}
@@ -237,7 +238,10 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 				for _, mrid := range mrids {
 					isLocked, err := h.YKPointLocker.CheckPointIsLockByMRID(task, mrid, getMRIDDataType(taskInfo, mrid))
 					if err != nil {
-						log.Printf("检查点锁定状态失败: mrid=%s, err=%v", mrid, err)
+						// 检查出错 fail-closed,按已被锁定处理,避免"查不到就以为没锁"的提权链
+						lockReason = fmt.Sprintf("检查遥控点锁定状态失败! mrid=%s, err=%v", mrid, err)
+						log.Printf("%s 任务信息=%+v", lockReason, taskInfo)
+						break
 					}
 					if isLocked {
 						lockReason = "该遥控点已经被锁定！"
@@ -257,10 +261,18 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 			for _, mrid := range mrids {
 				locked, err := h.YKPointLocker.LockPointByMRID(task, mrid)
 				if err != nil {
-					log.Printf("锁定遥控点失败: mrid=%s, err=%v", mrid, err)
+					if errors.Is(err, ErrYKPointAlreadyLocked) {
+						lockFailReason = fmt.Sprintf("该遥控点已被其他任务锁定! mrid=%s", mrid)
+					} else {
+						lockFailReason = fmt.Sprintf("锁定遥控点失败! mrid=%s, err=%v", mrid, err)
+					}
+					log.Printf("%s 任务信息=%+v", lockFailReason, taskInfo)
+					break
 				}
 				if !locked {
-					lockFailReason = "锁定该遥控点失败！"
+					// 双保险:即便 err==nil 也不允许继续(避免上层漏判)
+					lockFailReason = fmt.Sprintf("锁定遥控点失败! mrid=%s", mrid)
+					log.Printf("%s 任务信息=%+v", lockFailReason, taskInfo)
 					break
 				}
 				lockedMRIDs = append(lockedMRIDs, mrid)
@@ -328,13 +340,28 @@ func getMRIDDataType(taskInfo *model.YKTaskInfo, mrid string) int {
 }
 
 // isRequestExpired 判断请求是否过期
+//
+// 除"超过 MaxTaskExpireTime 秒过期"外,也将"远超未来的时间戳"判为非法。
+// 背景：原实现 diffTime = curTime - taskTime,taskTime 为远期未来值时 diff 为负、
+// 永不触发 > MaxTaskExpireTime*1000 的判断,伪造消息时间戳可绕过过期检查。
+// 现在如果 taskTime 比 curTime 多出超过一个 MaxTaskExpireTime 窗口,也视为非法。
 func (h *MQMsgHandler) isRequestExpired(reqInfo model.ReqInfoInterface) bool {
 	curTime := time.Now().UnixMilli()
 	taskTime := reqInfo.GetTime()
 	diffTime := curTime - taskTime
 	log.Printf("isRequestExpired: curTime=%d, taskTime=%d, diffTime=%d", curTime, taskTime, diffTime)
+
 	// 毫秒
-	return diffTime > int64(conf.MaxTaskExpireTime)*1000
+	windowMs := int64(conf.MaxTaskExpireTime) * 1000
+	// 1) 超过 MaxTaskExpireTime 秒(过去太久) — 过期
+	if diffTime > windowMs {
+		return true
+	}
+	// 2) 远超未来(伪造时间戳) — 非法
+	if diffTime < -windowMs {
+		return true
+	}
+	return false
 }
 
 // checkRequestParams 请求参数校验
@@ -360,7 +387,7 @@ func (h *MQMsgHandler) checkRequestParams(reqInfo model.ReqInfoInterface) *model
 
 // convertRequestInfoToTaskList 遥控请求对象, 封装成任务队列
 func (h *MQMsgHandler) convertRequestInfoToTaskList(mqTagType string, reqInfo model.ReqInfoInterface, taskList *[]YKTask) *model.YKResultReason {
-	log.Printf("convertRequestInfoToTaskList:reqInfo=%+v", reqInfo)
+	log.Printf("convertRequestInfoToTaskList: operator=%s, uuid=%s, code=%s", reqInfo.GetOperator(), reqInfo.GetUUID(), reqInfo.GetCode())
 
 	switch mqTagType {
 	case conf.MQTagTypeControl:
@@ -412,7 +439,7 @@ func (h *MQMsgHandler) convertRequestInfoToTaskList(mqTagType string, reqInfo mo
 		for _, data := range setpointReqInfo.Data {
 			// 校验设点类型：0=小数,1=整型,2=浮点,3=位串
 			if data.Type != 0 && data.Type != 1 && data.Type != 2 && data.Type != 3 {
-				log.Printf("无效输入参数 type:%d!, reqInfo=%+v", data.Type, reqInfo)
+				log.Printf("无效输入参数 type:%d!, mrid=%s", data.Type, data.MRID)
 				return &model.YKResultReason{
 					YKResult: model.YKRspResultFailed,
 					Reason:   "消息中的type值无效！",
@@ -494,7 +521,7 @@ func (h *MQMsgHandler) convertRequestInfoToTaskList(mqTagType string, reqInfo mo
 		case conf.YkCodePwCallYcReq:
 			reqType = model.PWCallYc
 		default:
-			log.Printf("不支持 code '%s'! reqInfo=%+v", pwCallReqInfo.Code, reqInfo)
+			log.Printf("不支持 code '%s'! operator=%s, uuid=%s", pwCallReqInfo.Code, reqInfo.GetOperator(), reqInfo.GetUUID())
 			return &model.YKResultReason{
 				YKResult: model.YKRspResultFailed,
 				Reason:   "不支持的功能码'code' ！",
@@ -529,7 +556,7 @@ func (h *MQMsgHandler) convertRequestInfoToTaskList(mqTagType string, reqInfo mo
 		case conf.YkCodePwParamCancelReq:
 			reqType = model.PWParamCancel
 		default:
-			log.Printf("不支持 code '%s'! reqInfo=%+v", pwParamReqInfo.Code, reqInfo)
+			log.Printf("不支持 code '%s'! operator=%s, uuid=%s", pwParamReqInfo.Code, reqInfo.GetOperator(), reqInfo.GetUUID())
 			return &model.YKResultReason{
 				YKResult: model.YKRspResultFailed,
 				Reason:   "不支持的功能码'code' ！",
@@ -545,7 +572,7 @@ func (h *MQMsgHandler) convertRequestInfoToTaskList(mqTagType string, reqInfo mo
 		pwParamTask.SetTaskInfo(taskInfo)
 		*taskList = append(*taskList, pwParamTask)
 	default:
-		log.Printf("未知 mqTagType '%s'! reqInfo=%+v", mqTagType, reqInfo)
+		log.Printf("未知 mqTagType '%s'! operator=%s, uuid=%s", mqTagType, reqInfo.GetOperator(), reqInfo.GetUUID())
 		return &model.YKResultReason{
 			YKResult: model.YKRspResultFailed,
 			Reason:   "未知 'mqTagType' ！",
@@ -670,7 +697,7 @@ func (h *MQMsgHandler) createSingleCtrlTask(data model.CtrlReqData, ctrlReqInfo 
 		timeout = conf.YKTimeoutCancel
 		ykTask = NewCancelTask()
 	default:
-		log.Printf("无效 yktype:%d!, reqInfo=%+v", data.Type, reqInfo)
+		log.Printf("无效 yktype:%d!, mrid=%s", data.Type, data.MRID)
 		return nil
 	}
 

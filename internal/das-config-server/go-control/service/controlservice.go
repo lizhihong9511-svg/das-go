@@ -27,17 +27,33 @@ var (
 // 需小于遥控点锁的 TTL(23 秒)，避免锁先过期被 CheckTaskStatus 误判为超时。
 const syncWaitTimeoutSec = 20
 
+// defaultAcqResultReasonRedisMiss 数采侧在 Redis key 不存在时填入的默认 Reason 文案。
+const defaultAcqResultReasonRedisMiss = "未找到"
+
 // InitControlService 初始化全局 ControlService 单例（在应用启动时调用一次）
-func InitControlService(mqttClient *myMqtt.Client, redisClient *redis.Client) {
+func InitControlService(mqttClient *myMqtt.Client, redisClient *redis.Client) error {
+	var initErr error
 	controlServiceOnce.Do(func() {
-		defaultControlService = NewControlService(mqttClient, redisClient)
+		defaultControlService, initErr = NewControlService(mqttClient, redisClient)
 	})
+	return initErr
 }
 
 // GetControlService 获取全局 ControlService 实例，调用方无需传参、无需 new
 // 注意：必须先调用 InitControlService 完成初始化，否则返回 nil
 func GetControlService() *ControlService {
 	return defaultControlService
+}
+
+// Close 关闭 ControlService 持有的 TaskSubmitter,主要用于服务优雅退出。
+// 该方法是幂等的（底层 TaskSubmitter.Close 由 sync.Once 保护）。
+func (cs *ControlService) Close() {
+	if cs == nil {
+		return
+	}
+	if cs.mqMsgHandler != nil && cs.mqMsgHandler.TaskSubmitter != nil {
+		cs.mqMsgHandler.TaskSubmitter.Close()
+	}
 }
 
 // ControlService 遥控业务服务
@@ -50,26 +66,26 @@ type ControlService struct {
 // NewControlService 创建新的遥控业务服务
 // mqttClient: go-control MQTT客户端
 // redisClient: go-control Redis客户端
-func NewControlService(mqttClient *myMqtt.Client, redisClient *redis.Client) *ControlService {
+func NewControlService(mqttClient *myMqtt.Client, redisClient *redis.Client) (*ControlService, error) {
 	// 初始化 YKTaskListManager（单例）
 	taskManager := GetInstance(redisClient)
 
-	// 初始化 YKPointLocker
-	ykPointLocker := NewYKPointLocker(redisClient, taskManager)
+	// 初始化 UserRpcService（先创建,再注入到锁竞争分支）
+	userRpcService := NewUserRpcServiceImpl()
+
+	// 初始化 YKPointLocker（注入 userRpcService,用于锁竞争时获取真实用户等级）
+	ykPointLocker := NewYKPointLocker(redisClient, taskManager, userRpcService)
 
 	// 初始化 TaskSubmitter
 	taskSubmitter := NewTaskSubmitter(redisClient, mqttClient)
 
-	// 初始化 UserRpcService
-	userRpcService := NewUserRpcServiceImpl()
-
 	// 初始化设备查询Repository（用于配网遥控MRID解析）
 	var equipmentRepo store.EquipmentRepository
-	if factory, err := database.GetRDSFactory(); err == nil {
-		equipmentRepo = factory.EquipmentRepository()
-	} else {
-		log.Printf("初始化设备查询Repository失败: %v", err)
+	factory, err := database.GetRDSFactory()
+	if err != nil {
+		return nil, fmt.Errorf("初始化设备查询Repository失败: %w", err)
 	}
+	equipmentRepo = factory.EquipmentRepository()
 
 	// 创建并返回 ControlService
 	return &ControlService{
@@ -83,7 +99,7 @@ func NewControlService(mqttClient *myMqtt.Client, redisClient *redis.Client) *Co
 		),
 		equipmentRepo: equipmentRepo,
 		redisClient:   redisClient,
-	}
+	}, nil
 }
 
 // SendYkCmd 发送遥控请求
@@ -265,8 +281,9 @@ func (s *ControlService) waitForPWParamResult(uuid string, deviceId string, time
 			time.Sleep(500 * time.Millisecond)
 			continue
 		}
-		// 检查是否为真实响应（而非"未找到"的默认填充）
-		if strings.Contains(result.Reason, "未找到") {
+		// 检查是否为真实响应(而非"未找到"的默认填充)
+		// 使用常量 + 明确警告文案与数采侧的耦合关系。
+		if strings.Contains(result.Reason, defaultAcqResultReasonRedisMiss) {
 			time.Sleep(500 * time.Millisecond)
 			continue
 		}

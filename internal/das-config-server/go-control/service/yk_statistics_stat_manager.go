@@ -11,6 +11,13 @@ import (
 // YKStatisticsStatManager 遥控统计状态监控管理
 type YKStatisticsStatManager struct {
 	RedisUtil *redis.Client
+
+	// stopChannel 持有 StartPeriodicCheck 启动的周期检查 goroutine 的 stop channel,
+	// Close 时关闭,使周期检查 goroutine 能够退出,避免泄漏。
+	stopChannel chan struct{}
+
+	// closeOnce 保证 Close 幂等,防止并发重复 close 导致 panic。
+	closeOnce sync.Once
 }
 
 var (
@@ -91,7 +98,15 @@ func (sm *YKStatisticsStatManager) CheckDtStatisticsStat() {
 }
 
 // StartPeriodicCheck 启动定期检查统计状态的goroutine
-func (sm *YKStatisticsStatManager) StartPeriodicCheck() {
+//
+// 返回 stop channel,调用方需在服务优雅退出时 close(stop),否则周期检查 goroutine 会
+// 持续运行。任何 YKStatisticsStatManager 单例重建或热重启场景都会叠加 goroutine 泄漏。
+//
+// 当前未在工程内被调用（统计服务尚未接入），但保持与其他 manager 一致的 stop-channel 模式，
+// 便于未来接入时即拿即用。
+func (sm *YKStatisticsStatManager) StartPeriodicCheck() chan struct{} {
+	stop := make(chan struct{})
+	sm.stopChannel = stop
 	go func() {
 		ticker := time.NewTicker(30 * time.Second) // 每30秒检查一次
 		defer ticker.Stop()
@@ -100,7 +115,22 @@ func (sm *YKStatisticsStatManager) StartPeriodicCheck() {
 			select {
 			case <-ticker.C:
 				sm.CheckDtStatisticsStat()
+			case <-stop:
+				log.Printf("[YKStatisticsStatManager] 周期检查 goroutine 收到停止信号,退出")
+				return
 			}
 		}
 	}()
+	return stop
+}
+
+// Close 停止统计状态监控的周期检查 goroutine。
+// 该方法是幂等的（sync.Once 保护），可在服务优雅退出路径调用。
+func (sm *YKStatisticsStatManager) Close() {
+	sm.closeOnce.Do(func() {
+		if sm.stopChannel != nil {
+			close(sm.stopChannel)
+			sm.stopChannel = nil
+		}
+	})
 }

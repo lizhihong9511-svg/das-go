@@ -215,7 +215,11 @@ func (m *YKTaskListManager) GetYKTaskRunStatusByTaskId(taskId string) model.YKTa
 }
 
 // StartPeriodicCheck 启动定期检查任务状态的goroutine
-func (m *YKTaskListManager) StartPeriodicCheck() {
+//
+// 返回 stop channel,调用方需在服务优雅退出时 close(stop),否则周期检查 goroutine 会
+// 持续运行,任何 ControlService 单例重建或热重启场景都会叠加 goroutine 泄漏。
+func (m *YKTaskListManager) StartPeriodicCheck() chan struct{} {
+	stop := make(chan struct{})
 	go func() {
 		ticker := time.NewTicker(5 * time.Second) // 每5秒检查一次
 		defer ticker.Stop()
@@ -224,7 +228,11 @@ func (m *YKTaskListManager) StartPeriodicCheck() {
 			select {
 			case <-ticker.C:
 				m.CheckTaskStatus()
+			case <-stop:
+				log.Printf("[YKTaskListManager] 周期检查 goroutine 收到停止信号,退出")
+				return
 			}
 		}
 	}()
+	return stop
 }

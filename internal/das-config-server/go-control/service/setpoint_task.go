@@ -17,7 +17,7 @@ type SetpointTask struct {
 // NewSetpointTask 创建新的设点任务
 func NewSetpointTask() *SetpointTask {
 	task := &SetpointTask{}
-	task.BaseTask.RunStatus = model.YKTaskRunStatusNotstart
+	task.SetRunStatus(model.YKTaskRunStatusNotstart)
 	return task
 }
 
@@ -40,7 +40,7 @@ func (st *SetpointTask) Run() {
 // runSingle 执行单点设点任务（原有逐点下发逻辑）
 func (st *SetpointTask) runSingle() {
 	mrid := st.TaskInfo.YKData.MRID
-	st.BaseTask.RunStatus = model.YKTaskRunStatusDoing
+	st.SetRunStatus(model.YKTaskRunStatusDoing)
 
 	resultReason := model.NewYKResultReason()
 	defer st.CleanupAfterTask(resultReason)
@@ -54,7 +54,7 @@ func (st *SetpointTask) runSingle() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "检查出参数异常,请查看后端服务是否正常启动！"
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -66,7 +66,7 @@ func (st *SetpointTask) runSingle() {
 			resultReason.YKResult = model.YKRspResultFailed
 			resultReason.Reason = "保存操作记录失败！将不继续进行 " + operDesc + " 操作！"
 			st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-			st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+			st.SetRunStatus(model.YKTaskRunStatusEnd)
 			return
 		}
 	}
@@ -78,7 +78,7 @@ func (st *SetpointTask) runSingle() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "从内存库获取设点配置信息失败！"
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 	if setCfg == nil {
@@ -87,7 +87,7 @@ func (st *SetpointTask) runSingle() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = errMsg
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -141,9 +141,9 @@ func (st *SetpointTask) runSingle() {
 	}
 
 	// 结果处理
-	if st.BaseTask.RunStatus == model.YKTaskRunStatusDoing {
+	if st.GetRunStatus() == model.YKTaskRunStatusDoing {
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 	} else {
 		log.Printf("任务运行结果被定时器设置为已超时(任务)! 任务信息=%+v", st.TaskInfo)
 	}
@@ -180,10 +180,21 @@ func (st *SetpointTask) buildAcqSetpointReqData(mrid string, data model.CtrlReqD
 }
 
 // clearAcqRspResult 清空内存库中该 mrid 上一次的采集服务设点结果，避免读到脏数据
+// 同时清理按 taskId 的精确键(避免并发操作覆盖错乱)和旧键(兼容历史数据)
 func (st *SetpointTask) clearAcqRspResult(mrid string) {
 	if st.RedisUtil == nil {
 		return
 	}
+	taskId := st.TaskInfo.TaskID
+
+	// 1) 清理按 taskId 的精确键
+	if taskId != "" {
+		if err := st.RedisUtil.DelYKAcqRspResultByMRIDAndTaskID(mrid, taskId); err != nil {
+			log.Printf("删除旧的设点结果(taskId键)失败, mrid=%s, taskId=%s, error: %v", mrid, taskId, err)
+		}
+	}
+
+	// 2) 兼容旧键(按 mrid)也清理,防止历史脏数据
 	oldResult, _ := st.RedisUtil.GetYKAcqRspResult(mrid)
 	if oldResult == nil {
 		return
@@ -201,7 +212,7 @@ func (st *SetpointTask) clearAcqRspResult(mrid string) {
 // 结果处理：逐点写 t_history_operate；统一结果通过 sendToGWProxy 下发，
 // 由 RspInfoFactory 按 BatchYKData 展开为 N 条响应，从而让前端推送与同步接口都能逐点拿到结果。
 func (st *SetpointTask) runBatch() {
-	st.BaseTask.RunStatus = model.YKTaskRunStatusDoing
+	st.SetRunStatus(model.YKTaskRunStatusDoing)
 
 	resultReason := model.NewYKResultReason()
 	defer st.CleanupAfterTask(resultReason)
@@ -216,7 +227,7 @@ func (st *SetpointTask) runBatch() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "检查出参数异常,请查看后端服务是否正常启动！"
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -241,7 +252,7 @@ func (st *SetpointTask) runBatch() {
 		resultReason.Reason = errMsg
 		st.saveBatchSetpointRecords(items, nil)
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -260,7 +271,7 @@ func (st *SetpointTask) runBatch() {
 		resultReason.Reason = operDesc + " 失败！原因：" + err.Error()
 		st.saveBatchSetpointRecords(items, nil)
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -274,9 +285,9 @@ func (st *SetpointTask) runBatch() {
 	st.saveBatchSetpointRecords(items, results)
 
 	// 返回操作结果给界面
-	if st.BaseTask.RunStatus == model.YKTaskRunStatusDoing {
+	if st.GetRunStatus() == model.YKTaskRunStatusDoing {
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 	} else {
 		log.Printf("任务运行结果被定时器设置为已超时(任务)! 任务信息=%+v", st.TaskInfo)
 	}
@@ -445,7 +456,7 @@ func (st *SetpointTask) waitAndgetYKRspResult(reqInfo *model.AcqSetpointReqInfo,
 			}, nil
 		}
 
-		result, err := st.RedisUtil.GetYKAcqRspResult(mrid)
+		result, err := st.RedisUtil.GetYKAcqRspResultByMRIDAndTaskID(mrid, reqInfo.TaskID)
 		if err != nil {
 			log.Printf("获取设点结果失败: %v", err)
 		} else if result != nil {

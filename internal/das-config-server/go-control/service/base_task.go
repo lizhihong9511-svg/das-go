@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -41,7 +42,7 @@ type BaseTask struct {
 	TaskInfo     *model.YKTaskInfo
 	RedisUtil    *redis.Client
 	MQTTProducer *mqtt.Client
-	RunStatus    model.YKTaskRunStatus
+	runStatus    atomic.Int32
 	StartTime    int64
 	IsDirectCtrl bool
 	LockInfo     model.YKLockInfo
@@ -489,12 +490,12 @@ func (bt *BaseTask) GenYKRecordInfo(ykCfg *model.TScadaYk, ykRspResult *model.YK
 
 // GetRunStatus 获取任务运行状态
 func (bt *BaseTask) GetRunStatus() model.YKTaskRunStatus {
-	return bt.RunStatus
+	return model.YKTaskRunStatus(bt.runStatus.Load())
 }
 
 // SetRunStatus 设置任务运行状态
 func (bt *BaseTask) SetRunStatus(status model.YKTaskRunStatus) {
-	bt.RunStatus = status
+	bt.runStatus.Store(int32(status))
 }
 
 // SendToGWProxy 发送结果到网关代理
@@ -537,7 +538,7 @@ func (bt *BaseTask) sendRspInfoToGWProxy(rspInfo interface{}) {
 		return
 	}
 
-	// TODO: 接入实际的消息发送（RocketMQ / MQTT）
+	// TODO: 这里实际已废弃
 	log.Printf("遥控 '%s' 响应结果已准备就绪，待发送到网关代理: dest=%s", bt.TaskInfo.Code, dest)
 }
 
@@ -571,12 +572,8 @@ func (bt *BaseTask) handleCtrlRspInfo(rspInfo *model.CtrlRspInfo) {
 			FaultId:  rspInfo.FaultId,
 			Type:     ctrlRspData.Type,
 		}
-		if err := bt.RedisUtil.SetObject(tmpResultKey, tmpResult); err != nil {
+		if err := bt.RedisUtil.SetObjectWithTTL(tmpResultKey, tmpResult, config.TmpResultExpireTime); err != nil {
 			log.Printf("保存临时控制结果到Redis失败: %v", err)
-		} else {
-			if err := bt.RedisUtil.Expire(tmpResultKey, config.TmpResultExpireTime); err != nil {
-				log.Printf("设置临时控制结果过期时间失败: %v", err)
-			}
 		}
 
 		tmpControlResultList = append(tmpControlResultList, tmpResult)
@@ -627,12 +624,8 @@ func (bt *BaseTask) handlePWCallRspInfo(rspInfo *model.PWCallRspInfo) {
 		Paras:    rspInfo.Data.PWBaseData.Paras,
 	}
 	tmpResultKey := fmt.Sprintf("%s:%s:%s", config.RedisKeyTmpPWResult, rspInfo.UUID, rspInfo.Data.DeviceId)
-	if err := bt.RedisUtil.SetObject(tmpResultKey, tmpResult); err != nil {
+	if err := bt.RedisUtil.SetObjectWithTTL(tmpResultKey, tmpResult, config.TmpResultExpireTime); err != nil {
 		log.Printf("保存临时配网结果到Redis失败: %v", err)
-	} else {
-		if err := bt.RedisUtil.Expire(tmpResultKey, config.TmpResultExpireTime); err != nil {
-			log.Printf("设置临时配网结果过期时间失败: %v", err)
-		}
 	}
 
 	/*发送配网总召响应到WEB界面*/
@@ -688,12 +681,8 @@ func (bt *BaseTask) handlePWParamRspInfo(rspInfo *model.PWParamRspInfo) {
 		Paras:    rspInfo.Data.PWBaseData.Paras,
 	}
 	tmpResultKey := fmt.Sprintf("%s:%s:%s", config.RedisKeyTmpPWResult, rspInfo.UUID, rspInfo.Data.DeviceId)
-	if err := bt.RedisUtil.SetObject(tmpResultKey, tmpResult); err != nil {
+	if err := bt.RedisUtil.SetObjectWithTTL(tmpResultKey, tmpResult, config.TmpResultExpireTime); err != nil {
 		log.Printf("保存临时配网参数结果到Redis失败: %v", err)
-	} else {
-		if err := bt.RedisUtil.Expire(tmpResultKey, config.TmpResultExpireTime); err != nil {
-			log.Printf("设置临时配网参数结果过期时间失败: %v", err)
-		}
 	}
 
 	/*发送配网参数相关响应到WEB界面*/
@@ -738,50 +727,60 @@ func (bt *BaseTask) SendToJoinctrl(ykCfg *model.TScadaYk) {
 // CheckTagRights 检查是否挂牌且牌禁止控制操作
 func (bt *BaseTask) CheckTagRights(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) {
 	if ykCfg == nil {
-		log.Printf("ykCfg is nil!")
-		resultReason.YKResult = model.YKRspResultSuccess
-		resultReason.Reason = ""
+		reason := "挂牌禁控校验失败！原因：遥控点配置为空,无法判定挂牌禁控状态。"
+		log.Printf("[CheckTagRights] ykCfg is nil!")
+		resultReason.YKResult = model.YKRspResultFailed
+		resultReason.Reason = reason
 		return
 	}
 
 	equipmentMrid := ykCfg.EquipmentMrid
 	if equipmentMrid == "" {
-		log.Printf("equipmentMrid is empty!")
-		resultReason.YKResult = model.YKRspResultSuccess
-		resultReason.Reason = ""
+		reason := fmt.Sprintf("挂牌禁控校验失败！原因：遥控点 '%s' 关联设备号为空,无法判定挂牌禁控状态。", ykCfg.Description)
+		log.Printf("[CheckTagRights] equipmentMrid is empty! ykCfg=%+v", ykCfg)
+		resultReason.YKResult = model.YKRspResultFailed
+		resultReason.Reason = reason
 		return
 	}
 
 	// 获取实时设备信息
 	dtEquipment, err := bt.RedisUtil.GetTDtEquipment(equipmentMrid)
 	if err != nil || dtEquipment == nil {
-		log.Printf("dtEquipment is nil!")
-		resultReason.YKResult = model.YKRspResultSuccess
-		resultReason.Reason = ""
+		reason := fmt.Sprintf("挂牌禁控校验失败！原因：取设备 '%s' 实时数据失败(防误判挂牌状态,采取 fail-closed)。", equipmentMrid)
+		log.Printf("[CheckTagRights] dtEquipment is nil! mrid=%s err=%v", equipmentMrid, err)
+		resultReason.YKResult = model.YKRspResultFailed
+		resultReason.Reason = reason
 		return
 	}
 
 	hangFlag := dtEquipment.HangFlag
 	if hangFlag == "" {
-		log.Printf("hangFlag is empty!")
+		// 没挂牌：明确"未挂禁控牌",允许通过(原行为也是通过,语义不变)
+		log.Printf("[CheckTagRights] hangFlag is empty,无挂牌。")
 		resultReason.YKResult = model.YKRspResultSuccess
 		resultReason.Reason = ""
 		return
 	}
 
-	log.Printf("检查所挂牌的控制权限...")
+	log.Printf("检查所挂牌的控制权限... 设备=%s hangFlag=%s", equipmentMrid, hangFlag)
 
 	// 解析挂牌信息
 	hangMrids := strings.Split(hangFlag, ",")
 	for _, hangMrid := range hangMrids {
 		// 查询标志牌信息
 		tScadaTag, err := bt.RedisUtil.GetTScadaTag(hangMrid)
-		if err == nil && tScadaTag != nil {
-			if tScadaTag.CtrlForbidFlag == 1 { // FLAG_USE = 1
-				resultReason.YKResult = model.YKRspResultFailed
-				resultReason.Reason = "已被挂牌禁止控制！"
-				return
-			}
+		if err != nil || tScadaTag == nil {
+			// 取不到标签：fail-closed,拒绝放行,避免漏判禁控牌
+			reason := fmt.Sprintf("挂牌禁控校验失败！原因：取标志牌 '%s' 数据失败(防误判挂牌禁控,采取 fail-closed)。", hangMrid)
+			log.Printf("[CheckTagRights] tScadaTag nil/err! hangMrid=%s err=%v", hangMrid, err)
+			resultReason.YKResult = model.YKRspResultFailed
+			resultReason.Reason = reason
+			return
+		}
+		if tScadaTag.CtrlForbidFlag == 1 { // FLAG_USE = 1
+			resultReason.YKResult = model.YKRspResultFailed
+			resultReason.Reason = "已被挂牌禁止控制！"
+			return
 		}
 	}
 
@@ -792,7 +791,7 @@ func (bt *BaseTask) CheckTagRights(ykCfg *model.TScadaYk, resultReason *model.YK
 // CheckTwoYk 检查遥控点是否为双遥控点
 func (bt *BaseTask) CheckTwoYk(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) *model.TScadaYk {
 	// 如果是【非采集遥控点】,则判断是否为【双遥控点】
-	if ykCfg.SourceType == 0 { // SOURCE_TYPE_NOT_CJ = 0
+	if ykCfg.SourceType == config.SourceTypeNotCj {
 		// 判断遥控点是否为【双遥控点】
 		// 如果是双遥控点（该点存在于双遥控配置表中）,则根据界面的控分或控合操作选择,
 		// 分别找到双遥控点配置表中的控分遥控点或控合遥控点,并将遥控值设为1,下发到前置采集服务进行遥控。
@@ -899,7 +898,8 @@ func (bt *BaseTask) oneAllowCheck(isOff bool, allowExp string, ykCfg *model.TSca
 	}
 
 	mridTypeMridParts := strings.Split(parts[0], ":")
-	if len(mridTypeMridParts) != 2 {
+	// 兼容 2 段（type:mrid）和 3 段（type:mrid:subtype）两种格式，与 Java 参考实现对齐
+	if len(mridTypeMridParts) != 2 && len(mridTypeMridParts) != 3 {
 		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误！", onOffStr, allowExp)
 		log.Printf(reason)
 		resultReason.YKResult = model.YKRspResultFailed
@@ -908,11 +908,17 @@ func (bt *BaseTask) oneAllowCheck(isOff bool, allowExp string, ykCfg *model.TSca
 	}
 
 	mridType, err1 := strconv.Atoi(mridTypeMridParts[0])
-	mrid := mridTypeMridParts[1]
+	var mrid string
+	if len(mridTypeMridParts) == 2 {
+		mrid = mridTypeMridParts[1]
+	} else {
+		// 3 段：mridType:mrid:subtype
+		mrid = mridTypeMridParts[1] + ":" + mridTypeMridParts[2]
+	}
 	value, err2 := strconv.Atoi(parts[1])
 
 	if err1 != nil || err2 != nil {
-		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误！", onOffStr, allowExp)
+		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误!", onOffStr, allowExp)
 		log.Printf(reason)
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = reason

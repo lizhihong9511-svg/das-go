@@ -15,11 +15,9 @@ type PWParamTask struct {
 
 // NewPWParamTask 创建新的参数任务
 func NewPWParamTask() *PWParamTask {
-	return &PWParamTask{
-		BaseTask: BaseTask{
-			RunStatus: model.YKTaskRunStatusNotstart,
-		},
-	}
+	task := &PWParamTask{}
+	task.SetRunStatus(model.YKTaskRunStatusNotstart)
+	return task
 }
 
 // Run 执行任务

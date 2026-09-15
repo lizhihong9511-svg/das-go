@@ -13,7 +13,7 @@ type CancelTask struct {
 // NewCancelTask 创建新的取消任务
 func NewCancelTask() *CancelTask {
 	task := &CancelTask{}
-	task.BaseTask.RunStatus = model.YKTaskRunStatusNotstart
+	task.SetRunStatus(model.YKTaskRunStatusNotstart)
 	return task
 }
 
@@ -25,7 +25,7 @@ func (ct *CancelTask) Run() {
 	}
 
 	mrid := ct.TaskInfo.YKData.MRID
-	ct.BaseTask.RunStatus = model.YKTaskRunStatusDoing
+	ct.SetRunStatus(model.YKTaskRunStatusDoing)
 
 	resultReason := model.NewYKResultReason()
 	defer ct.CleanupAfterTask(resultReason)
@@ -39,7 +39,7 @@ func (ct *CancelTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "检查出参数异常,请查看后端服务是否正常启动！"
 		ct.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		ct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		ct.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -50,7 +50,7 @@ func (ct *CancelTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "从内存库获取遥控配置信息失败！"
 		ct.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		ct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		ct.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -60,7 +60,7 @@ func (ct *CancelTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = errMsg
 		ct.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		ct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		ct.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -68,7 +68,7 @@ func (ct *CancelTask) Run() {
 	ykCfg = ct.CheckTwoYk(ykCfg, resultReason)
 	if resultReason.YKResult != model.YKRspResultSuccess {
 		ct.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		ct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		ct.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -78,10 +78,10 @@ func (ct *CancelTask) Run() {
 	}
 
 	// 结果处理
-	if ct.BaseTask.RunStatus == model.YKTaskRunStatusDoing { // 此句不能少,因为有可能任务定时器会改变该状态
+	if ct.GetRunStatus() == model.YKTaskRunStatusDoing { // 此句不能少,因为有可能任务定时器会改变该状态
 		// 返回操作结果给界面
 		ct.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		ct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		ct.SetRunStatus(model.YKTaskRunStatusEnd)
 	} else {
 		log.Printf("任务运行结果被定时器设置为已超时(任务)! 任务信息=%+v", ct.TaskInfo)
 	}

@@ -11,10 +11,10 @@ import (
 // 适用于：DirectCtrl 类型的批量同发场景（满足 ≤20ms 间隔的预置+执行）
 //
 // 流程：
-//   1. 批量预置：1 条 MQTT 含 N 个 mrid（Type=Select），数采返回整组预置响应
-//   2. 检查整组预置结果：任一失败 → 整组不下发执行 + 逆向取消已预置成功的 mrid
-//   3. 批量执行：1 条 MQTT 含 N 个 mrid（Type=Execute），数采按 20ms 间隔依次执行
-//   4. 同步等待整组执行响应
+//  1. 批量预置：1 条 MQTT 含 N 个 mrid（Type=Select），数采返回整组预置响应
+//  2. 检查整组预置结果：任一失败 → 整组不下发执行 + 逆向取消已预置成功的 mrid
+//  3. 批量执行：1 条 MQTT 含 N 个 mrid（Type=Execute），数采按 20ms 间隔依次执行
+//  4. 同步等待整组执行响应
 //
 // 与逐点 DirectCtrlTask 的区别：
 //   - 逐点：每个 mrid 一个 DirectCtrlTask（预置+执行两步均为单条 MQTT）
@@ -26,7 +26,7 @@ type BatchDirectCtrlTask struct {
 // NewBatchDirectCtrlTask 创建批量直接控制任务
 func NewBatchDirectCtrlTask() *BatchDirectCtrlTask {
 	task := &BatchDirectCtrlTask{}
-	task.BaseTask.RunStatus = model.YKTaskRunStatusNotstart
+	task.SetRunStatus(model.YKTaskRunStatusNotstart)
 	task.BaseTask.IsDirectCtrl = true
 	return task
 }
@@ -42,7 +42,7 @@ func (bdct *BatchDirectCtrlTask) Run() {
 		return
 	}
 
-	bdct.BaseTask.RunStatus = model.YKTaskRunStatusDoing
+	bdct.SetRunStatus(model.YKTaskRunStatusDoing)
 
 	resultReason := model.NewYKResultReason()
 	defer bdct.CleanupBatchAfterTask(resultReason)
@@ -55,7 +55,7 @@ func (bdct *BatchDirectCtrlTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "批量直控参数异常"
 		bdct.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		bdct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		bdct.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -67,7 +67,7 @@ func (bdct *BatchDirectCtrlTask) Run() {
 			resultReason.YKResult = model.YKRspResultFailed
 			resultReason.Reason = "遥控配置缺失: mrid=" + data.MRID
 			bdct.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-			bdct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+			bdct.SetRunStatus(model.YKTaskRunStatusEnd)
 			return
 		}
 		items = append(items, BatchYKItem{Data: data, YKCfg: ykCfg})
@@ -83,7 +83,7 @@ func (bdct *BatchDirectCtrlTask) Run() {
 		log.Printf("批量预置下发失败, 组ID=%s, 原因=%s", bdct.TaskInfo.BatchGroupID, resultReason.Reason)
 		bdct.saveBatchPhaseRecords(items, model.Select, allFailedPhaseResults(items, resultReason.Reason))
 		bdct.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		bdct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		bdct.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -105,7 +105,7 @@ func (bdct *BatchDirectCtrlTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "批量预置失败: " + joinMRIDs(failedMRIDs)
 		bdct.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		bdct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		bdct.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -119,7 +119,7 @@ func (bdct *BatchDirectCtrlTask) Run() {
 		log.Printf("批量执行下发失败, 组ID=%s, 原因=%s", bdct.TaskInfo.BatchGroupID, resultReason.Reason)
 		bdct.saveBatchPhaseRecords(items, model.Execute, allFailedPhaseResults(items, resultReason.Reason))
 		bdct.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		bdct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		bdct.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -138,9 +138,9 @@ func (bdct *BatchDirectCtrlTask) Run() {
 	}
 
 	// 7. 返回操作结果给界面
-	if bdct.BaseTask.RunStatus == model.YKTaskRunStatusDoing {
+	if bdct.GetRunStatus() == model.YKTaskRunStatusDoing {
 		bdct.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		bdct.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		bdct.SetRunStatus(model.YKTaskRunStatusEnd)
 	}
 }
 
@@ -160,10 +160,18 @@ func (bdct *BatchDirectCtrlTask) sendBatchPhase(items []BatchYKItem, taskID stri
 		})
 
 		// 清空旧的数采响应结果
-		key := conf.RedisKeyYkAcqRspResult + ":" + it.YKCfg.MRID
+		// 按 taskId 区分的精确键 + 旧键一并清理
 		if bdct.RedisUtil != nil {
+			if taskID != "" {
+				if err := bdct.RedisUtil.DelYKAcqRspResultByMRIDAndTaskID(it.YKCfg.MRID, taskID); err != nil {
+					log.Printf("删除旧的遥控结果(taskId键)失败, mrid=%s, taskId=%s, error: %v",
+						it.YKCfg.MRID, taskID, err)
+				}
+			}
+			// 兼容旧键
 			oldResult, _ := bdct.RedisUtil.GetYKAcqRspResult(it.YKCfg.MRID)
 			if oldResult != nil {
+				key := conf.RedisKeyYkAcqRspResult + ":" + it.YKCfg.MRID
 				if err := bdct.RedisUtil.Del(key); err != nil {
 					log.Printf("删除旧的遥控结果失败, key: %s, error: %v", key, err)
 				}
@@ -216,7 +224,8 @@ func (bdct *BatchDirectCtrlTask) waitBatchPhaseResults(items []BatchYKItem, task
 			if _, ok := result[it.YKCfg.MRID]; ok {
 				continue
 			}
-			rspResult, err := bdct.RedisUtil.GetYKAcqRspResult(it.YKCfg.MRID)
+			// 按 mrid+taskId 精确获取,避免直接控制批量任务中不同阶段的应答互相覆盖
+			rspResult, err := bdct.RedisUtil.GetYKAcqRspResultByMRIDAndTaskID(it.YKCfg.MRID, taskID)
 			if err != nil || rspResult == nil {
 				allDone = false
 				continue

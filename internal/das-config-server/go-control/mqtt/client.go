@@ -6,9 +6,13 @@ import (
 	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"log"
+	"time"
 
 	"github.com/eclipse/paho.mqtt.golang"
 )
+
+// mqttPublishTimeout MQTT Publish/Subscribe token.Wait() 的超时上限。
+const mqttPublishTimeout = 5 * time.Second
 
 // Client MQTT客户端
 type Client struct {
@@ -25,7 +29,11 @@ func NewClient(brokerURL string, clientID string) (*Client, error) {
 	opts.SetAutoReconnect(true)
 
 	client := mqtt.NewClient(opts)
-	if token := client.Connect(); token.Wait() && token.Error() != nil {
+	token := client.Connect()
+	if !token.WaitTimeout(mqttPublishTimeout) {
+		return nil, fmt.Errorf("MQTT 连接超时(>%v),broker 不可达", mqttPublishTimeout)
+	}
+	if token.Error() != nil {
 		return nil, token.Error()
 	}
 
@@ -61,7 +69,9 @@ func (c *Client) Publish(topic string, payload interface{}) error {
 	}
 
 	token := c.client.Publish(topic, 1, false, message)
-	token.Wait()
+	if !token.WaitTimeout(mqttPublishTimeout) {
+		return fmt.Errorf("MQTT 发布超时(>%v),topic=%s", mqttPublishTimeout, topic)
+	}
 
 	return token.Error()
 }
@@ -69,7 +79,9 @@ func (c *Client) Publish(topic string, payload interface{}) error {
 // Subscribe 订阅主题
 func (c *Client) Subscribe(topic string, callback mqtt.MessageHandler) error {
 	token := c.client.Subscribe(topic, 1, callback)
-	token.Wait()
+	if !token.WaitTimeout(mqttPublishTimeout) {
+		return fmt.Errorf("MQTT 订阅超时(>%v),topic=%s", mqttPublishTimeout, topic)
+	}
 
 	return token.Error()
 }

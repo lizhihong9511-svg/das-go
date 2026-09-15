@@ -204,12 +204,24 @@ var migrationFS embed.FS
 
 func runMigration() error {
 	// 数据库表迁移
-	configDb, _ := database.GetRDSFactory()
+	configDb, err := database.GetRDSFactory()
+	if err != nil {
+		return fmt.Errorf("获取配置库 RDS Factory 失败(迁移将中止): %w", err)
+	}
+	if configDb == nil {
+		return fmt.Errorf("获取配置库 RDS Factory 失败: 返回 nil")
+	}
 	if err := configDb.AutoMigrate(); err != nil {
 		return err
 	}
-	// TODO acq表的迁移
-	acqDb, _ := database_acq.GetRDSFactory()
+	// acq 表的迁移（之前此处吞 err 现已修复:迁移失败比启动失败更危险,必须 fail-fast）
+	acqDb, err := database_acq.GetRDSFactory()
+	if err != nil {
+		return fmt.Errorf("获取 acq 库 RDS Factory 失败(迁移将中止): %w", err)
+	}
+	if acqDb == nil {
+		return fmt.Errorf("获取 acq 库 RDS Factory 失败: 返回 nil")
+	}
 	if err := acqDb.AutoMigrate(); err != nil {
 		return err
 	}
@@ -236,7 +248,9 @@ func initControlService() error {
 	}
 	mqttClient := goControlMqtt.NewClientWithExisting(mqttPublisher.GetClient())
 
-	goControlService.InitControlService(mqttClient, goControlRedis)
+	if err := goControlService.InitControlService(mqttClient, goControlRedis); err != nil {
+		return fmt.Errorf("初始化 ControlService 失败: %w", err)
+	}
 	log.Info("ControlService 单例初始化完成")
 	return nil
 }

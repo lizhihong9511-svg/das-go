@@ -13,7 +13,7 @@ type DirectCtrlTask struct {
 // NewDirectCtrlTask 创建新的直接控制任务
 func NewDirectCtrlTask() *DirectCtrlTask {
 	task := &DirectCtrlTask{}
-	task.BaseTask.RunStatus = model.YKTaskRunStatusNotstart
+	task.SetRunStatus(model.YKTaskRunStatusNotstart)
 	return task
 }
 
@@ -25,7 +25,7 @@ func (dt *DirectCtrlTask) Run() {
 	}
 
 	mrid := dt.TaskInfo.YKData.MRID
-	dt.BaseTask.RunStatus = model.YKTaskRunStatusDoing
+	dt.SetRunStatus(model.YKTaskRunStatusDoing)
 
 	resultReason := model.NewYKResultReason()
 	defer dt.CleanupAfterTask(resultReason)
@@ -39,7 +39,7 @@ func (dt *DirectCtrlTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "检查出参数异常,请查看后端服务是否正常启动！"
 		dt.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		dt.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		dt.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -50,7 +50,7 @@ func (dt *DirectCtrlTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "从内存库获取遥控配置信息失败！"
 		dt.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		dt.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		dt.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -60,7 +60,7 @@ func (dt *DirectCtrlTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = errMsg
 		dt.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		dt.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		dt.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -68,7 +68,7 @@ func (dt *DirectCtrlTask) Run() {
 	ykCfg = dt.CheckTwoYk(ykCfg, resultReason)
 	if resultReason.YKResult != model.YKRspResultSuccess {
 		dt.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		dt.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		dt.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -95,7 +95,7 @@ func (dt *DirectCtrlTask) Run() {
 		log.Printf("遥控预置失败! 失败原因=%s, 任务信息=%+v", resultReason.Reason, dt.TaskInfo)
 		// 返回操作结果给界面
 		dt.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		dt.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		dt.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -116,10 +116,10 @@ func (dt *DirectCtrlTask) Run() {
 	}
 
 	// 结果处理
-	if dt.BaseTask.RunStatus == model.YKTaskRunStatusDoing { // 此句不能少,因为有可能任务定时器会改变该状态
+	if dt.GetRunStatus() == model.YKTaskRunStatusDoing { // 此句不能少,因为有可能任务定时器会改变该状态
 		// 返回操作结果给界面
 		dt.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		dt.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		dt.SetRunStatus(model.YKTaskRunStatusEnd)
 	} else {
 		log.Printf("任务运行结果被定时器设置为已超时(任务)! 任务信息=%+v", dt.TaskInfo)
 	}

@@ -2,8 +2,11 @@ package service
 
 import (
 	"fmt"
+	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"log"
+	"strings"
+	"time"
 )
 
 // ExecuteTask 遥控执行任务
@@ -14,7 +17,7 @@ type ExecuteTask struct {
 // NewExecuteTask 创建新的遥控执行任务
 func NewExecuteTask() *ExecuteTask {
 	task := &ExecuteTask{}
-	task.BaseTask.RunStatus = model.YKTaskRunStatusNotstart
+	task.SetRunStatus(model.YKTaskRunStatusNotstart)
 	// 注入子类实现的扩展函数（Go 静态方法分派需要函数指针实现多态）
 	task.doBeforeFunc = task.DoBefore
 	task.doAfterFunc = task.DoAfter
@@ -30,7 +33,7 @@ func (et *ExecuteTask) Run() {
 	}
 
 	mrid := et.TaskInfo.YKData.MRID
-	et.BaseTask.RunStatus = model.YKTaskRunStatusDoing
+	et.SetRunStatus(model.YKTaskRunStatusDoing)
 
 	resultReason := model.NewYKResultReason()
 	defer et.CleanupAfterTask(resultReason)
@@ -44,7 +47,7 @@ func (et *ExecuteTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "检查出参数异常,请查看后端服务是否正常启动！"
 		et.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		et.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		et.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -55,7 +58,7 @@ func (et *ExecuteTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "从内存库获取遥控配置信息失败！"
 		et.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		et.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		et.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -65,7 +68,7 @@ func (et *ExecuteTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = errMsg
 		et.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		et.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		et.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -73,7 +76,7 @@ func (et *ExecuteTask) Run() {
 	ykCfg = et.CheckTwoYk(ykCfg, resultReason)
 	if resultReason.YKResult != model.YKRspResultSuccess {
 		et.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		et.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		et.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -83,10 +86,10 @@ func (et *ExecuteTask) Run() {
 	}
 
 	// 结果处理
-	if et.BaseTask.RunStatus == model.YKTaskRunStatusDoing { // 此句不能少,因为有可能任务定时器会改变该状态
+	if et.GetRunStatus() == model.YKTaskRunStatusDoing { // 此句不能少,因为有可能任务定时器会改变该状态
 		// 返回操作结果给界面
 		et.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		et.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		et.SetRunStatus(model.YKTaskRunStatusEnd)
 	} else {
 		log.Printf("任务运行结果被定时器设置为已超时(任务)! 任务信息=%+v", et.TaskInfo)
 	}
@@ -181,8 +184,16 @@ func (et *ExecuteTask) checkAfterDtValueCtrl(ykCfg *model.TScadaYk, resultReason
 		ctrlData.AssociateMridType = ykCfg.AssociateMridType
 	}
 
-	// 如果仍然为空，则直接返回
+	// 如果仍然为空，则按"未配置关联点"审计标注,不静默吞掉。
+	// 审计语义：操作记录中明确"控后校验已跳过"，而不是"通过"。
 	if ctrlData.AssociateMrid == "" {
+		reason := fmt.Sprintf("控后校验已跳过！原因：遥控点 '%s' 未配置关联点,无法进行控后值校验。", ykCfg.Description)
+		log.Printf("[checkAfterDtValueCtrl] %s", reason)
+		// 不覆盖 resultReason.YKResult(默认 Success),但把 reason 透传给审计/前端,
+		// 体现"未校验"语义,避免审计记录失真。
+		if resultReason.Reason == "" {
+			resultReason.Reason = reason
+		}
 		return
 	}
 
@@ -223,14 +234,111 @@ func (et *ExecuteTask) checkAfterDtValueCtrl(ykCfg *model.TScadaYk, resultReason
 	}
 }
 
-// waitDtValueChanged 等待数据变化
+// waitDtValueChanged 等待控制后关联遥信点实时值变化到期望值。
+//
+//   - 关联点 mrid 为空 → 直接返回（由调用方决定如何处置；当前调用方 checkAfterDtValueCtrl 已做"未关联点跳过"语义）
+//   - 按 WaitResultEachSleepTimeMs 间隔轮询关联点遥信实时数据
+//   - 命中期望值 → 立即返回,resultReason.YKResult 保持不变（调用方默认为 Success）
+//   - 累计等待时间达到 AcqYkTimeoutExecute → 失败前再做最后一次校验,仍失败则标记 Failed 并写明原因
+//   - 出现任何异常 → 标记 Failed 并写明原因
+//
+// 注意：仅当 AssociateMridType == 1 (YX遥信) 时由 checkAfterDtValueCtrl 调用；其他类型（遥测/计算点）
+// 当前 Go 侧未启用控后轮询,后续若需支持可按相同模式扩展。
 func (et *ExecuteTask) waitDtValueChanged(ctrlData *model.CtrlReqData, afterValue int, resultReason *model.YKResultReason) {
-	// TODO: 实现等待数据变化的逻辑
-	log.Printf("等待数据变化: mrid=%s, expected value=%d", ctrlData.AssociateMrid, afterValue)
+	dtDesc := getDtDescription(ctrlData.AssociateMridType, ctrlData.AssociateMrid)
+	log.Printf("等待控制后,相关联的点实时值变化。%s", dtDesc)
+
+	// 默认保持调用方传入的 resultReason.YKResult（一般是 Success）；失败时再覆盖
+	if resultReason.YKResult != model.YKRspResultSuccess {
+		// 调用方已经标记失败,不再轮询,直接返回
+		return
+	}
+
+	count := 0
+	timeoutMs := conf.AcqYkTimeoutExecute * 1000 // 秒 → 毫秒
+	eachSleepMs := conf.WaitResultEachSleepTimeMs
+
+	for {
+		// 命中期望值则返回
+		if et.getAndCheckDtAfterValue(ctrlData, afterValue) {
+			break
+		}
+
+		// 未命中:sleep 一段再继续
+		time.Sleep(time.Duration(eachSleepMs) * time.Millisecond)
+		count += eachSleepMs
+		if count >= timeoutMs {
+			// 已超时,再做最后一次检查
+			if et.getAndCheckDtAfterValue(ctrlData, afterValue) {
+				break
+			}
+			reason := getReasonWithDescription(
+				ctrlData.AssociateMridType, ctrlData.AssociateMrid,
+				fmt.Sprintf(" 检查关联点 '%s' 控后值已达超时时间！", ctrlData.AssociateMrid))
+			log.Printf(reason)
+			resultReason.YKResult = model.YKRspResultFailed
+			resultReason.Reason = reason
+			return
+		}
+	}
+
+	log.Printf("等待控制后,相关联的点实时值变化。。。完成！%s", dtDesc)
 }
 
-// getScadaYxDescription 获取遥信描述
+// getAndCheckDtAfterValue 检查关联点当前值是否已达到 expected afterValue
+// 当前仅支持 AssociateMridType == 1 (YX遥信)：
+//   - 取到遥信实时数据,且 Value == afterValue → 返回 true
+//   - 取不到数据 / Value 不一致 → 返回 false
+//
+// 其他关联点类型（YC遥测 / CALC逻辑计算）当前 Go 侧未启用控后轮询,直接返回 false。
+func (et *ExecuteTask) getAndCheckDtAfterValue(ctrlData *model.CtrlReqData, afterValue int) bool {
+	switch ctrlData.AssociateMridType {
+	case 1: // MridType.YX
+		dtYx, err := et.RedisUtil.GetTDtYx(ctrlData.AssociateMrid)
+		if err != nil || dtYx == nil {
+			return false
+		}
+		return int(dtYx.Value) == afterValue
+	default:
+		return false
+	}
+}
+
+// getScadaYxDescription 获取遥信描述(优先从 t_scada_yx 取,失败时回退为 mrid 本身)
 func (et *ExecuteTask) getScadaYxDescription(mrid string) string {
-	// TODO: 实现获取遥信描述的逻辑
-	return mrid
+	scadaYx, err := et.RedisUtil.GetTScadaYx(mrid)
+	if err != nil || scadaYx == nil {
+		return mrid
+	}
+	return scadaYx.Description
+}
+
+// getDtDescription 获取关联点的可读描述。
+// 与 Java 参考实现对齐：按 AssociateMridType 决定点类型前缀(遥信/遥测/逻辑计算等)，
+// 再带上 mrid 自身。空 mrid 时返回空字符串。
+func getDtDescription(mridType int, mrid string) string {
+	if mrid == "" {
+		return ""
+	}
+	typeDesc := ""
+	switch mridType {
+	case 1:
+		typeDesc = "遥信"
+	case 2:
+		typeDesc = "遥测"
+	case 3:
+		typeDesc = "逻辑计算"
+	default:
+		typeDesc = "未知"
+	}
+	return fmt.Sprintf("[%s]%s", typeDesc, mrid)
+}
+
+// getReasonWithDescription 用 helper 的关联点描述 + 调用方传入的格式化串拼接。
+// 与 Java 参考实现对齐：Java 的 StrUtil.format 使用 '{}' 占位符,这里手动替换为 mrid。
+// 调用方模板中的 '{}' 会被替换为 getDtDescription(mridType, mrid) 的返回值。
+func getReasonWithDescription(mridType int, mrid, format string) string {
+	dtDesc := getDtDescription(mridType, mrid)
+	// 替换第一个 '{}' 为 dtDesc（与 Java StrUtil.format 单参行为一致）
+	return strings.Replace(format, "{}", dtDesc, 1)
 }

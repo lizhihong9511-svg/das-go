@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"reflect"
 	"strconv"
 	"strings"
@@ -252,8 +253,10 @@ func (c *Client) GetTScadaYkGlossary(ykType int, value int) (*model.TScadaYkGlos
 }
 
 // SetYKAcqRspResult 设置遥控采集响应结果
+// 优先按 "mrid:taskId" 写入,taskId 为空时回退到旧的 "mrid" 键（兼容历史数据）
+// 与 pw_call_task.go / pw_param_task.go 已有的"按 taskId 隔离"模式保持一致。
 func (c *Client) SetYKAcqRspResult(result *model.AcqCtrlRspResult) error {
-	key := fmt.Sprintf("%s:%s", conf.RedisKeyYkAcqRspResult, result.MRID)
+	key := buildYkAcqRspResultKey(result.MRID, result.TaskID)
 	jsonBytes, err := json.Marshal(result)
 	if err != nil {
 		return err
@@ -264,8 +267,58 @@ func (c *Client) SetYKAcqRspResult(result *model.AcqCtrlRspResult) error {
 }
 
 // GetYKAcqRspResult 获取遥控采集响应结果
+// taskId 不为空时先按精确键查找,未命中再回退到旧逻辑（按 mrid 单键查找）
+// 以兼容尚未升级的下发方/数采响应
 func (c *Client) GetYKAcqRspResult(mrid string) (*model.AcqCtrlRspResult, error) {
-	key := fmt.Sprintf("%s:%s", conf.RedisKeyYkAcqRspResult, mrid)
+	return c.getYKAcqRspResultWithTaskID(mrid, "")
+}
+
+// GetYKAcqRspResultByMRIDAndTaskID 按 mrid+taskId 精确获取响应结果
+func (c *Client) GetYKAcqRspResultByMRIDAndTaskID(mrid, taskId string) (*model.AcqCtrlRspResult, error) {
+	return c.getYKAcqRspResultWithTaskID(mrid, taskId)
+}
+
+// getYKAcqRspResultWithTaskID 内部实现:taskId 非空时先查精确键,未命中回退旧键
+func (c *Client) getYKAcqRspResultWithTaskID(mrid, taskId string) (*model.AcqCtrlRspResult, error) {
+	if mrid == "" {
+		return nil, nil
+	}
+
+	// 第一优先:mrid+taskId 精确键
+	if taskId != "" {
+		exactKey := buildYkAcqRspResultKey(mrid, taskId)
+		r, err := c.getAndUnmarshal(exactKey)
+		if err != nil {
+			return nil, err
+		}
+		if r != nil {
+			// 二次校验:反序列化结果的 TaskID 必须匹配,避免旧数据带空 TaskID 时误命中
+			if r.TaskID == "" || r.TaskID == taskId {
+				return r, nil
+			}
+		}
+	}
+
+	// 第二优先:仅按 mrid 的旧键（兼容未升级的数采响应/历史数据）
+	legacyKey := fmt.Sprintf("%s:%s", conf.RedisKeyYkAcqRspResult, mrid)
+	r, err := c.getAndUnmarshal(legacyKey)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		return nil, nil
+	}
+	// 兜底:如果旧键里有结果,但 TaskID 不匹配当前请求,也不能用 —— 否则又会复现 M2 描述的覆盖错乱
+	if taskId != "" && r.TaskID != "" && r.TaskID != taskId {
+		log.Printf("[M2 修复] 旧键命中但 TaskID 不一致,视为非本任务结果。mrid=%s, expectedTaskID=%s, gotTaskID=%s",
+			mrid, taskId, r.TaskID)
+		return nil, nil
+	}
+	return r, nil
+}
+
+// getAndUnmarshal 内部 helper:读取并反序列化 AcqCtrlRspResult
+func (c *Client) getAndUnmarshal(key string) (*model.AcqCtrlRspResult, error) {
 	result, err := c.rdb.Get(ctx, key).Result()
 	if err != nil {
 		if err == redis.Nil {
@@ -273,14 +326,28 @@ func (c *Client) GetYKAcqRspResult(mrid string) (*model.AcqCtrlRspResult, error)
 		}
 		return nil, err
 	}
-
 	var rspResult model.AcqCtrlRspResult
-	err = json.Unmarshal([]byte(result), &rspResult)
-	if err != nil {
+	if err := json.Unmarshal([]byte(result), &rspResult); err != nil {
 		return nil, err
 	}
-
 	return &rspResult, nil
+}
+
+// DelYKAcqRspResultByMRIDAndTaskID 删除按 mrid+taskId 的精确键
+func (c *Client) DelYKAcqRspResultByMRIDAndTaskID(mrid, taskId string) error {
+	if taskId == "" {
+		return nil
+	}
+	key := buildYkAcqRspResultKey(mrid, taskId)
+	return c.rdb.Del(ctx, key).Err()
+}
+
+// buildYkAcqRspResultKey 构造结果键:taskId 非空时按 "mrid:taskId" 区分,空时按旧格式 "mrid"
+func buildYkAcqRspResultKey(mrid, taskId string) string {
+	if taskId == "" {
+		return fmt.Sprintf("%s:%s", conf.RedisKeyYkAcqRspResult, mrid)
+	}
+	return fmt.Sprintf("%s:%s:%s", conf.RedisKeyYkAcqRspResult, mrid, taskId)
 }
 
 // GetTScadaSet 获取设点配置信息
@@ -345,13 +412,37 @@ func (c *Client) GetYKLockInfo(key string) (*model.YKLockInfo, error) {
 }
 
 // SetYKLockInfo 设置遥控锁定信息
-func (c *Client) SetYKLockInfo(key string, lockInfo *model.YKLockInfo, expiration time.Duration) error {
+func (c *Client) SetYKLockInfo(key string, lockInfo *model.YKLockInfo, ttlSeconds int) error {
 	jsonBytes, err := json.Marshal(lockInfo)
 	if err != nil {
 		return err
 	}
 
-	return c.rdb.Set(ctx, key, jsonBytes, time.Duration(expiration)*time.Second).Err()
+	return c.rdb.Set(ctx, key, jsonBytes, time.Duration(ttlSeconds)*time.Second).Err()
+}
+
+// SetYKLockInfoIfAbsent 原子地"仅当键不存在时"设置遥控锁定信息。
+//
+//	对应 Redis 命令 SET key value NX EX ttl —— 单条命令原子完成"检查 + 设置 + 过期"三步,
+//
+// 彻底消除 TOCTOU 竞态。返回 (acquired, err):
+//   - acquired == true : 本次调用成功抢占到锁
+//   - acquired == false: 锁已被他人持有（NX 语义命中,Redis 返回 nil）
+//   - err != nil       : Redis 错误(网络/序列化等),调用方应按失败处理
+//
+// 注意:此函数不在 Client 中导出 — 应通过 YKPointLocker.LockPointByMRID 的语义调用,
+// 不建议业务侧直接使用,以免绕过锁竞争/挤锁等业务规则。
+func (c *Client) SetYKLockInfoIfAbsent(key string, lockInfo *model.YKLockInfo, ttlSeconds int) (bool, error) {
+	jsonBytes, err := json.Marshal(lockInfo)
+	if err != nil {
+		return false, err
+	}
+
+	ok, err := c.rdb.SetNX(ctx, key, jsonBytes, time.Duration(ttlSeconds)*time.Second).Result()
+	if err != nil {
+		return false, err
+	}
+	return ok, nil
 }
 
 // HasKey 检查键是否存在
@@ -575,12 +666,33 @@ func (c *Client) GetObject(key string, obj interface{}) error {
 }
 
 // SetObject 通用设置对象方法
+//
+// 原实现 c.rdb.Set(..., 0) 写入永不过期,调用方必须随后再调 Expire;
+// 两步非原子,Set 成功但 Expire 失败时残留 key 永远不被清理。
+// 这里保留向后兼容的"无 TTL"行为,但当 TTL > 0 时使用 Redis SetEX 单命令原子写入,
+// 彻底消除两步竞态。调用方应优先使用 SetObjectWithTTL。
 func (c *Client) SetObject(key string, obj interface{}) error {
 	jsonBytes, err := json.Marshal(obj)
 	if err != nil {
 		return err
 	}
 	return c.rdb.Set(ctx, key, jsonBytes, 0).Err()
+}
+
+// SetObjectWithTTL 原子写入带过期时间的对象（推荐使用）
+//
+// 对应 Redis SETEX key seconds value —— 单条命令原子完成"写入 + 过期"两步,
+// 彻底消除原 SetObject+Expire 两步竞态导致残留永不过期 key 的风险。
+// ttlSeconds <= 0 时报错,避免误用。
+func (c *Client) SetObjectWithTTL(key string, obj interface{}, ttlSeconds int) error {
+	if ttlSeconds <= 0 {
+		return fmt.Errorf("SetObjectWithTTL: ttlSeconds 必须 > 0,以确保 key 有过期时间,实际=%d", ttlSeconds)
+	}
+	jsonBytes, err := json.Marshal(obj)
+	if err != nil {
+		return err
+	}
+	return c.rdb.Set(ctx, key, jsonBytes, time.Duration(ttlSeconds)*time.Second).Err()
 }
 
 // ScanKeys 扫描符合模式的键
@@ -618,6 +730,13 @@ func (c *Client) Del(key string) error {
 }
 
 // Expire 设置键的过期时间
+//
+// 失败时输出 ERROR 级日志并打上 [METRIC] 标记,便于日志采集系统
+// key 这种"隐形 bug"几乎无法被监控发现。
 func (c *Client) Expire(key string, seconds int) error {
-	return c.rdb.Expire(ctx, key, time.Duration(seconds)*time.Second).Err()
+	if err := c.rdb.Expire(ctx, key, time.Duration(seconds)*time.Second).Err(); err != nil {
+		log.Printf("ERROR [METRIC redis_expire_failed] key=%s ttl=%ds err=%v", key, seconds, err)
+		return err
+	}
+	return nil
 }

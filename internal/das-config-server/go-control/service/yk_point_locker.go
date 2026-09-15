@@ -1,7 +1,9 @@
 package service
 
 import (
+	"errors"
 	"fmt"
+	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/util"
@@ -9,17 +11,27 @@ import (
 	"time"
 )
 
+// ErrYKPointAlreadyLocked 遥控点已被其他任务锁定。
+var ErrYKPointAlreadyLocked = errors.New("遥控点已被其他任务锁定")
+
 // YKPointLocker 遥控点锁定器: 用于遥控点锁定相关功能
 type YKPointLocker struct {
-	RedisUtil   *redis.Client
-	TaskManager *YKTaskListManager
+	RedisUtil      *redis.Client
+	TaskManager    *YKTaskListManager
+	UserRpcService UserRpcService
 }
 
 // NewYKPointLocker 创建新的遥控点锁定器
-func NewYKPointLocker(redisUtil *redis.Client, taskManager *YKTaskListManager) *YKPointLocker {
+func NewYKPointLocker(redisUtil *redis.Client, taskManager *YKTaskListManager, userRpcService UserRpcService) *YKPointLocker {
+	if userRpcService == nil {
+		// 防御:UserRpcService 不可为 nil——锁竞争分支需调用 GetUserInfo。注入默认实现,
+		// 行为保持与之前一致(开发期兼容模式);生产环境应注入严格模式实现。
+		userRpcService = NewUserRpcServiceImpl()
+	}
 	return &YKPointLocker{
-		RedisUtil:   redisUtil,
-		TaskManager: taskManager,
+		RedisUtil:      redisUtil,
+		TaskManager:    taskManager,
+		UserRpcService: userRpcService,
 	}
 }
 
@@ -140,11 +152,14 @@ func (locker *YKPointLocker) CheckPointIsLockByMRID(task YKTask, mrid string, da
 				return true, fmt.Errorf(msg)
 			}
 
-			// TODO: 获取锁定用户的详细信息
-			// lockUserInfo := userRpcService.GetUserInfo(ykLockInfo.Token)
-			lockUserInfo := &model.UserInfo{} // 模拟获取用户信息
+			// 获取锁定该点的用户真实等级
+			// 严格模式下 userRpcService.GetUserInfo() 在未接入真实 RPC 时返回 nil —— 此时**默认拒绝删除他人锁**,
+			// 而不是像旧实现那样用空 UserInfo (Level=0) 让当前用户"看起来更高",从而挤掉他人锁
+			lockUserInfo := locker.UserRpcService.GetUserInfo(ykLockInfo.Token)
 			if lockUserInfo == nil {
-				msg := fmt.Sprintf("获取锁定该点的用户 '%s' 详细信息失败！请检查用户服务是否开启！", ykLockInfo.Operator)
+				msg := fmt.Sprintf("获取锁定该点的用户 '%s' 详细信息失败！拒绝跨用户挤锁！请检查用户服务是否开启或等待真实 RPC 接入！", ykLockInfo.Operator)
+				log.Printf("[锁竞争-拒绝] %s, mrid=%s, lockedBy=%s, currentUser=%s",
+					msg, mrid, ykLockInfo.Operator, curOperator)
 				return true, fmt.Errorf(msg)
 			}
 
@@ -153,11 +168,20 @@ func (locker *YKPointLocker) CheckPointIsLockByMRID(task YKTask, mrid string, da
 				// 如果当前用户比锁定的用户等级更低,则返回提示信息"该点已经被XX用户锁定,不允许操作"
 				msg := fmt.Sprintf("该点已经被用户 '%s' 锁定,不允许操作！", ykLockInfo.Operator)
 				return true, fmt.Errorf(msg)
+			} else if curUserInfo.Level == lockUserInfo.Level {
+				// 同等级不允许挤锁——只有严格更高的等级才能抢占（H1 报告核心修复点）
+				msg := fmt.Sprintf("该点已被用户 '%s' 锁定,同等级用户不允许挤锁！", ykLockInfo.Operator)
+				log.Printf("[锁竞争-拒绝] %s, mrid=%s, lockedBy=%s(level=%d), currentUser=%s(level=%d)",
+					msg, mrid, ykLockInfo.Operator, lockUserInfo.Level, curOperator, curUserInfo.Level)
+				return true, fmt.Errorf(msg)
 			} else {
-				// 当前用户等级更高,则将之前用户的锁定信息移除,以便当前用户进行锁定
+				// 当前用户等级严格更高,才允许将之前用户的锁定信息移除,以便当前用户进行锁定
+				log.Printf("[锁竞争-允许抢占] 严格更高等级用户挤掉低等级用户的锁。mrid=%s, lockedBy=%s(level=%d), currentUser=%s(level=%d)",
+					mrid, ykLockInfo.Operator, lockUserInfo.Level, curOperator, curUserInfo.Level)
 				err := locker.RedisUtil.Del(ykLockKey)
 				if err != nil {
-					log.Printf("移除锁定信息失败: %v", err)
+					// 失败日志补上 ykLockKey 参数,便于排障定位失败的是哪把锁
+					log.Printf("移除锁定信息失败: key=%s, err=%v", ykLockKey, err)
 				}
 			}
 		} else {
@@ -177,6 +201,8 @@ func (locker *YKPointLocker) LockPoint(task YKTask) (bool, error) {
 
 // LockPointByMRID 锁定指定遥控点
 // 批量同发任务的 TaskInfo.YKData 为空，必须由调用方逐点传入 mrid 进行锁定。
+//   - 底层调用 SetYKLockInfoIfAbsent(Redis SET NX EX),将"检查 + 设置 + 过期"合并为单条原子命令,
+//     彻底消除两步调用之间的 TOCTOU 窗口
 func (locker *YKPointLocker) LockPointByMRID(task YKTask, mrid string) (bool, error) {
 	log.Printf("lockPoint: task=%+v, mrid=%s", task, mrid)
 
@@ -195,11 +221,19 @@ func (locker *YKPointLocker) LockPointByMRID(task YKTask, mrid string) (bool, er
 		TaskID:    taskInfo.TaskID,
 	}
 
-	err := locker.RedisUtil.SetYKLockInfo(ykLockKey, curLockInfo, time.Duration(taskInfo.Timeout))
+	// 原子 NX 加锁。acquired=false 表示锁已存在(被他人持有),必须返回失败让调用方按业务规则处理
+	acquired, err := locker.RedisUtil.SetYKLockInfoIfAbsent(ykLockKey, curLockInfo, taskInfo.Timeout)
 	if err != nil {
-		log.Printf("锁定遥控点失败！原因：锁定信息写入内存库失败！ 点唯一标识(mrid)=%s,键值(ykLockKey)=%s,锁定信息【任务号=%s,进程号=%d】",
-			mrid, curLockInfo.TaskID, curLockInfo.ProcessID)
+		// Redis 错误（网络/序列化等）:fail-closed,不允许"假装加锁成功"
+		log.Printf("锁定遥控点失败！原因：原子加锁写入内存库失败！ 点唯一标识(mrid)=%s,键值(ykLockKey)=%s,锁定信息【任务号=%s,进程号=%d】",
+			mrid, ykLockKey, curLockInfo.TaskID, curLockInfo.ProcessID)
 		return false, err
+	}
+	if !acquired {
+		// 锁已被他人持有:不再尝试覆盖,返回明确的"已被锁定"信号让调用方做业务处理
+		log.Printf("锁定遥控点失败！原因：该点已被其他任务锁定(NX 语义命中)。点唯一标识(mrid)=%s,键值(ykLockKey)=%s,当前任务【任务号=%s,进程号=%d,操作人=%s】",
+			mrid, ykLockKey, curLockInfo.TaskID, curLockInfo.ProcessID, taskInfo.Operator)
+		return false, ErrYKPointAlreadyLocked
 	}
 
 	// 设置任务的锁定信息
@@ -248,4 +282,42 @@ func (locker *YKPointLocker) DelLockInfo(mrid string) {
 	}
 
 	log.Printf("删除遥控点锁定信息最终失败! mrid=%s, 已重试%d次, 锁将依赖TTL自动过期", mrid, maxRetry)
+}
+
+// ResetLockInfoTimeout 重新设置遥控预置锁定信息的超时时间。
+// 预置成功后需要给用户留出充足时间在界面点击"执行",因此将锁的 TTL 刷新为 YkSelectNextStepMaxWaitTime(30秒)。
+// 若 key 已不存在(例如 TTL 刚好到期被清除),则重新写入锁定信息并设置超时,保证后续执行操作仍能校验到预置记录。
+// 对应 Java: YKPointLocker.resetLockInfoTimeout
+func (locker *YKPointLocker) ResetLockInfoTimeout(lockInfo *model.YKLockInfo) bool {
+	if lockInfo == nil || lockInfo.MRID == "" {
+		log.Printf("重新设置锁定信息超时时间失败！原因：lockInfo 为空或 MRID 为空")
+		return false
+	}
+	mrid := lockInfo.MRID
+	ykCommonUtil := util.NewYKCommonUtil()
+	ykLockKey := ykCommonUtil.GetYkLockKey(mrid)
+	timeout := conf.YkSelectNextStepMaxWaitTime
+
+	hasKey, err := locker.RedisUtil.HasKey(ykLockKey)
+	if err != nil {
+		log.Printf("重新设置锁定信息超时时间失败！检查键存在性失败: key=%s, err=%v", ykLockKey, err)
+		return false
+	}
+
+	if hasKey {
+		if err := locker.RedisUtil.Expire(ykLockKey, timeout); err != nil {
+			log.Printf("重新设置锁定信息超时时间失败！Expire 失败: key=%s, timeout=%d, err=%v", ykLockKey, timeout, err)
+			return false
+		}
+		log.Printf("重新设置锁定信息 '%s' 的超时时间为 %d 秒！mrid=%s", ykLockKey, timeout, mrid)
+		return true
+	}
+
+	// key 已不存在,重新写入锁定信息并设置超时
+	if err := locker.RedisUtil.SetYKLockInfo(ykLockKey, lockInfo, timeout); err != nil {
+		log.Printf("重新设置锁定信息超时时间失败！写内存库失败: key=%s, timeout=%d, lockInfo=%+v, err=%v", ykLockKey, timeout, lockInfo, err)
+		return false
+	}
+	log.Printf("锁定信息已不存在,重新写入并设置超时: key=%s, timeout=%d, mrid=%s", ykLockKey, timeout, mrid)
+	return true
 }

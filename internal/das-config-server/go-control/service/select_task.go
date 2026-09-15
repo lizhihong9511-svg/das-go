@@ -13,7 +13,7 @@ type SelectTask struct {
 // NewSelectTask 创建新的遥控预置任务
 func NewSelectTask() *SelectTask {
 	task := &SelectTask{}
-	task.BaseTask.RunStatus = model.YKTaskRunStatusNotstart
+	task.SetRunStatus(model.YKTaskRunStatusNotstart)
 	// 注入子类实现的扩展函数（Go 静态方法分派需要函数指针实现多态）
 	task.doBeforeFunc = task.DoBefore
 	task.doAfterFunc = task.DoAfter
@@ -29,7 +29,7 @@ func (st *SelectTask) Run() {
 	}
 
 	mrid := st.TaskInfo.YKData.MRID
-	st.BaseTask.RunStatus = model.YKTaskRunStatusDoing
+	st.SetRunStatus(model.YKTaskRunStatusDoing)
 
 	resultReason := model.NewYKResultReason()
 	defer st.CleanupAfterTask(resultReason)
@@ -43,7 +43,7 @@ func (st *SelectTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "检查出参数异常,请查看后端服务是否正常启动！"
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -54,7 +54,7 @@ func (st *SelectTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = "从内存库获取遥控配置信息失败！"
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -64,7 +64,7 @@ func (st *SelectTask) Run() {
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = errMsg
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -72,7 +72,7 @@ func (st *SelectTask) Run() {
 	ykCfg = st.CheckTwoYk(ykCfg, resultReason)
 	if resultReason.YKResult != model.YKRspResultSuccess {
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 		return
 	}
 
@@ -82,10 +82,10 @@ func (st *SelectTask) Run() {
 	}
 
 	// 结果处理
-	if st.BaseTask.RunStatus == model.YKTaskRunStatusDoing { // 此句不能少,因为有可能任务定时器会改变该状态
+	if st.GetRunStatus() == model.YKTaskRunStatusDoing { // 此句不能少,因为有可能任务定时器会改变该状态
 		// 返回操作结果给界面
 		st.sendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		st.BaseTask.RunStatus = model.YKTaskRunStatusEnd
+		st.SetRunStatus(model.YKTaskRunStatusEnd)
 	} else {
 		log.Printf("任务运行结果被定时器设置为已超时(任务)! 任务信息=%+v", st.TaskInfo)
 	}
@@ -104,49 +104,9 @@ func (st *SelectTask) DoBefore(ykCfg *model.TScadaYk, resultReason *model.YKResu
 
 	log.Printf("SelectTask DoBefore: ykCfg=%+v, resultReason=%+v", ykCfg, resultReason)
 
-	// 统计执行次数: 统计遥控操作次数(总次数,控分、控合次数)
-	st.staticsCount(ykCfg)
-
 	// 控0、控1允许操作条件校验
 	if !st.OffOnAllowCheck(ykCfg, resultReason) {
 		return
-	}
-
-	// 判断是否需要防误校验,要则调用防误服务
-	equipmentMrid := ykCfg.EquipmentMrid
-	if equipmentMrid != "" {
-		equipment, err := st.RedisUtil.GetTBaseEquipment(equipmentMrid)
-		if err != nil {
-			log.Printf("获取设备信息失败: %v", err)
-		} else if equipment != nil && equipment.FwCheckFlag == 1 { // FLAG_USE = 1
-			// TODO: 实现防误校验逻辑
-			log.Printf("需要进行防误校验，设备: %s", equipment.Description)
-		}
-	}
-
-	// 检查ykCfg的FwFlag字段，判断是否需要进行防误校验
-	if ykCfg.FwFlag == 1 { // FLAG_USE = 1
-		if equipmentMrid == "" {
-			resultReason.YKResult = model.YKRspResultFailed
-			resultReason.Reason = "防误校验失败！原因：未找到关联设备！"
-			return
-		}
-		if equipmentMrid != "" {
-			// TODO: 实现防误校验逻辑
-			log.Printf("开始进行防误校验...防误点mrid: %s", equipmentMrid)
-		}
-	}
-
-	// 判断是否要触发联动,要则发送联动信息给联动服务
-	//if ykCfg.JoinFlag == 1 { // FLAG_USE = 1
-	//	// TODO: 发送联动信息
-	//	log.Printf("发送联动信息给联动服务")
-	//}
-
-	// 判断是否双席操作,要则发送mqtt消息通知监护人
-	if st.TaskInfo.YKData.Extend != "" && st.TaskInfo.YKData.Extend == "1" { // FLAG_USE = 1
-		// TODO: 发送MQTT消息
-		log.Printf("发送MQTT消息通知监护人")
 	}
 }
 
@@ -158,31 +118,22 @@ func (st *SelectTask) DoAfter(ykCfg *model.TScadaYk, resultReason *model.YKResul
 	if !st.IsDirectCtrl {
 		// 非直接控制时,重新更新锁定信息中的超时时间,以便有充足的时间等待用户下一步遥控执行操作时进行校验
 		if resultReason.YKResult == model.YKRspResultSuccess {
-			// TODO: 实现重置锁定信息超时时间的逻辑
-			log.Printf("更新锁定信息中的超时时间")
+			if st.PointLocker == nil {
+				resultReason.YKResult = model.YKRspResultFailed
+				resultReason.Reason = "PointLocker 未初始化,无法更新锁定超时时间！"
+				return
+			}
+			ret := st.PointLocker.ResetLockInfoTimeout(&st.LockInfo)
+			if !ret {
+				resultReason.YKResult = model.YKRspResultFailed
+				resultReason.Reason = "更新锁定信息中的超时时间失败！"
+			}
 		}
 	}
 
-	// 遥控预置：1、如果失败,也需要统计成功次数、成功率; 2、如果成功,则在遥控执行时再统计成功次数、成功率;
-	if resultReason.YKResult != model.YKRspResultSuccess {
-		// TODO: 实现统计结果的逻辑
-		st.staticsResult(ykCfg, resultReason)
-	}
 }
 
 // CheckYkResult 检查遥控结果
 func (st *SelectTask) CheckYkResult(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) {
 	log.Printf("SelectTask CheckYkResult: ykCfg=%+v, resultReason=%+v", ykCfg, resultReason)
-}
-
-// staticsCount 统计执行次数
-func (st *SelectTask) staticsCount(ykCfg *model.TScadaYk) {
-	// TODO: 实现统计逻辑
-	log.Printf("统计遥控操作次数: 遥控点=%s", ykCfg.Description)
-}
-
-// staticsResult 统计结果
-func (st *SelectTask) staticsResult(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) {
-	// TODO: 实现统计结果逻辑
-	log.Printf("统计遥控操作结果: 遥控点=%s, 结果=%s", ykCfg.Description, resultReason.Reason)
 }

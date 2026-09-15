@@ -19,6 +19,13 @@ type TaskSubmitter struct {
 	MsgHandler   *MQMsgHandler
 	taskManager  *YKTaskListManager
 	workerCount  int
+
+	// taskManagerStop 持有 YKTaskListManager 周期检查 goroutine 的 stop channel,
+	// Close 时关闭它,使周期检查 goroutine 能够退出,避免泄漏。
+	taskManagerStop chan struct{}
+
+	// closeOnce 保证 Close 幂等,避免重复 close 导致 panic。
+	closeOnce sync.Once
 }
 
 // NewTaskSubmitter 创建新的任务提交器
@@ -43,8 +50,8 @@ func NewTaskSubmitter(redisUtil *redis.Client, mqttProducer *mqtt.Client) *TaskS
 		go ts.startWorker()
 	}
 
-	// 启动定期检查任务状态
-	ts.taskManager.StartPeriodicCheck()
+	// 启动定期检查任务状态,持有其 stop channel,Close 时一并停止,避免 goroutine 泄漏
+	ts.taskManagerStop = ts.taskManager.StartPeriodicCheck()
 
 	return ts
 }
@@ -99,11 +106,24 @@ func (ts *TaskSubmitter) startWorker() {
 }
 
 // Close 关闭任务提交器
+//
+// 关闭顺序(自下而上):
+//  1. 先发信号给 YKTaskListManager 的周期检查 goroutine,使其退出,避免泄漏。
+//  2. 关闭 taskQueue,worker 拉完剩余任务后退出。
+//  3. wg.Wait() 等所有 worker 完成当前任务。
+//
+// Close 是幂等的,使用 sync.Once 防止并发调用时重复 close 通道导致 panic。
 func (ts *TaskSubmitter) Close() {
-	close(ts.taskQueue)
-	ts.wg.Wait()
-	// 清空任务管理器中的任务
-	ts.taskManager = nil
+	ts.closeOnce.Do(func() {
+		if ts.taskManagerStop != nil {
+			close(ts.taskManagerStop)
+			ts.taskManagerStop = nil
+		}
+		close(ts.taskQueue)
+		ts.wg.Wait()
+		// 清空任务管理器中的任务
+		ts.taskManager = nil
+	})
 }
 
 // ProcessCtrlRequest 处理遥控请求

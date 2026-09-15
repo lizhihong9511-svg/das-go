@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	mt "github.com/eclipse/paho.mqtt.golang"
 )
+
+// mqttPublishTimeout MQTT token.Wait() 的超时上限。
+const mqttPublishTimeout = 5 * time.Second
 
 // MQTTPublisher MQTT 发布者（生产者）
 type MQTTPublisher struct {
@@ -69,10 +73,13 @@ func (p *MQTTPublisher) Publish(topic string, qos byte, retain bool, payload int
 	// 对应client.go第748行的Publish方法
 	token := p.client.Publish(topic, qos, retain, msgBytes)
 
-	// 异步等待完成（不阻塞调用方）
+	// 异步等待完成(不阻塞调用方)
 	go func() {
-		// 等待消息发送完成
-		token.Wait()
+		// 超时上限保护,broker 断连时不被永久阻塞
+		if !token.WaitTimeout(mqttPublishTimeout) {
+			log.Errorf("MQTT 消息发布超时(>%v): topic=%s, qos=%d", mqttPublishTimeout, topic, qos)
+			return
+		}
 		if token.Error() != nil {
 			log.Errorf("发送 MQTT 消息失败：topic=%s, error=%v", topic, token.Error())
 		} else {
@@ -157,8 +164,15 @@ func PublishAsync(ctx context.Context, topic string, qos byte, payload interface
 
 	// 在后台goroutine中等待完成并调用回调
 	go func() {
-		// 等待消息发送完成（对应client.go的token.Wait()）
-		token.Wait()
+		// 超时上限保护,broker 断连时不被永久阻塞
+		if !token.WaitTimeout(mqttPublishTimeout) {
+			sendErr := fmt.Errorf("MQTT 异步消息发布超时(>%v): topic=%s", mqttPublishTimeout, topic)
+			log.Errorf("%v", sendErr)
+			if callback != nil {
+				callback(sendErr)
+			}
+			return
+		}
 
 		// 检查错误
 		var sendErr error

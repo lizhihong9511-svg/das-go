@@ -13,6 +13,7 @@ const (
 	operatorFault         = "@@FAULT@@"
 	operatorTerminal      = "@@TERMINAL@@"
 	operatorTopo          = "@@TOPO@@"
+	operatorBlackStart    = "@@BLACK_START@@"
 	operatorAutoBalance   = "@@AUTO_BALANCE@@"
 )
 
@@ -176,7 +177,7 @@ func (u *YKCommonUtil) SkipUserCheck(operator string) bool {
 	if operator == operatorScheduledTask || operator == operatorJoinCtrl ||
 		operator == operatorDispatch || operator == operatorFault ||
 		operator == operatorTerminal || operator == operatorTopo ||
-		operator == operatorAutoBalance {
+		operator == operatorAutoBalance || operator == operatorBlackStart {
 		return true
 	}
 	return false
@@ -217,6 +218,8 @@ func (u *YKCommonUtil) GetOperator(operator string) string {
 		return "拓扑服务"
 	case operatorAutoBalance:
 		return "自平衡服务"
+	case operatorBlackStart:
+		return "黑启动服务"
 	default:
 		return operator
 	}

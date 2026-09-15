@@ -109,7 +109,7 @@ const (
 	SwitchOn               = 1                        //开关合闸（遥信值/聚合标志共用）
 	SwitchOff              = 0                        //开关分闸（遥信值/聚合标志共用）
 	YkCode                 = "YkCode"                 //遥控操作码
-	Operator               = "@@DISPATCH@@"           //遥控操作人
+	Operator               = "@BLACK_START@@"         //遥控操作人
 	BlackStartOffGrid      = "BlackStartOffGrid"      //黑启动离网
 	BlackStartOnGrid       = "BlackStartOnGrid"       //黑启动并网
 	MGCoordCtl             = "MGCoordCtl"             // MG协调控制

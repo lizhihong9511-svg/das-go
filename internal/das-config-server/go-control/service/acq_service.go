@@ -238,17 +238,23 @@ func (as *AcqService) SendCtrlRequestToAcq(reqInfo *model.AcqCtrlReqInfo) error 
 	log.Printf("正在发送遥控请求到数采: %+v", reqInfo)
 
 	// 清空内存库中数采响应的遥控结果，以便后续存放数采响应的遥控结果
+	// 按 taskId 区分的精确键 + 旧键(按 mrid) 一并清理
 	for _, data := range reqInfo.Data {
 		mrid := data.MRID
-		key := conf.RedisKeyYkAcqRspResult + ":" + mrid
-		// 检查key是否存在，存在则删除
+		// 1) 清理按 taskId 的精确键
+		if reqInfo.TaskID != "" {
+			if err := as.redisUtil.DelYKAcqRspResultByMRIDAndTaskID(mrid, reqInfo.TaskID); err != nil {
+				log.Printf("删除旧的数采遥控结果(taskId键)失败, mrid=%s, taskId=%s, error: %v", mrid, reqInfo.TaskID, err)
+			}
+		}
+		// 2) 兼容旧键(按 mrid),也清理一遍防止历史脏数据
+		legacyKey := conf.RedisKeyYkAcqRspResult + ":" + mrid
 		oldResult, _ := as.redisUtil.GetYKAcqRspResult(mrid)
 		if oldResult != nil {
-			// key存在，删除它
-			if err := as.redisUtil.Del(key); err != nil {
-				log.Printf("删除旧的数采遥控结果失败, key: %s, error: %v", key, err)
+			if err := as.redisUtil.Del(legacyKey); err != nil {
+				log.Printf("删除旧的数采遥控结果(legacy键)失败, key: %s, error: %v", legacyKey, err)
 			} else {
-				log.Printf("已清空旧的数采遥控结果, key: %s", key)
+				log.Printf("已清空旧的数采遥控结果, key: %s", legacyKey)
 			}
 		}
 	}

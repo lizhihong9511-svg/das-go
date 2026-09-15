@@ -132,7 +132,7 @@ type AcqCtrlRspResult struct {
 	MRID   string `json:"mrid"`
 	Result int    `json:"result"`
 	Reason string `json:"reason"`
-	TaskID string `json:"taskId"`
+	TaskID string `json:"taskId"` // M2: 作为"按请求隔离"的唯一标识,Redis 写入键中包含此字段
 	Type   int    `json:"type"`
 }
 

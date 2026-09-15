@@ -173,7 +173,6 @@ const (
 	// 任务相关常量
 	MaxTaskExpireTime                = 3600 // 任务最大过期时间(秒)
 	TmpResultExpireTime              = 120  // 临时结果在Redis中的过期时间(秒)，统一为两分钟
-	YkAcqRspResultExpireTime         = 60   // 前置采集的遥控返回结果在内存库中过时时间(秒)
 	YkDataprocessRspResultExpireTime = 60   // 数据处理服务的操作返回结果在内存库中过期时间(秒)
 	FwAcqRspResultExpireTime         = 60   // 前置采集的防误返回结果在内存库中过期时间(秒)
 	CallAcqRspResultExpireTime       = 60   // 前置采集的总召返回结果在内存库中过期时间(秒)

@@ -18,11 +18,9 @@ type CtrlTask struct {
 
 // NewCtrlTask 创建新的遥控任务
 func NewCtrlTask() *CtrlTask {
-	return &CtrlTask{
-		BaseTask: BaseTask{
-			RunStatus: model.YKTaskRunStatusNotstart,
-		},
-	}
+	task := &CtrlTask{}
+	task.SetRunStatus(model.YKTaskRunStatusNotstart)
+	return task
 }
 
 // DoBefore 执行任务前的操作
@@ -223,7 +221,9 @@ func (ct *CtrlTask) waitAndgetYKRspResult(reqInfo *model.AcqCtrlReqInfo, timeout
 		}
 
 		// 从Redis获取结果
-		result, err := ct.RedisUtil.GetYKAcqRspResult(mrid)
+		// 按 mrid+taskId 精确获取,避免同 mrid 并发操作的应答互相覆盖;
+		// 内部会自动 fallback 到按 mrid 的旧键,兼容历史数据
+		result, err := ct.RedisUtil.GetYKAcqRspResultByMRIDAndTaskID(mrid, reqInfo.TaskID)
 		if err != nil {
 			log.Printf("获取遥控结果失败: %v", err)
 		} else if result != nil {
@@ -261,13 +261,6 @@ func (ct *CtrlTask) waitAndgetYKRspResult(reqInfo *model.AcqCtrlReqInfo, timeout
 func (ct *CtrlTask) checkTagRights(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) {
 	// 调用BaseTask中的实现
 	ct.CheckTagRights(ykCfg, resultReason)
-}
-
-// offOnAllowCheck 控分控合允许操作条件校验
-func (ct *CtrlTask) offOnAllowCheck(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) bool {
-	// TODO: 实现控分控合允许操作条件校验
-	// 检查ykCfg中的OffAllow和OnAllow字段
-	return true
 }
 
 // sendToGWProxy 发送结果到网关代理

@@ -15,11 +15,9 @@ type PWCallTask struct {
 
 // NewPWCallTask 创建新的总召任务
 func NewPWCallTask() *PWCallTask {
-	return &PWCallTask{
-		BaseTask: BaseTask{
-			RunStatus: model.YKTaskRunStatusNotstart,
-		},
-	}
+	task := &PWCallTask{}
+	task.SetRunStatus(model.YKTaskRunStatusNotstart)
+	return task
 }
 
 // Run 执行任务
