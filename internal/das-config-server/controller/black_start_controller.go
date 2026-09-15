@@ -7,7 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	
+	"github.com/gin-gonic/gin"
 )
 
 func InstallBlackStartRouter(router *gin.Engine) {
