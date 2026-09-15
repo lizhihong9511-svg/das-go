@@ -1934,6 +1934,7 @@ func (s *autoBalanceService) sendStorageControlCommandBatch(items []storageCmdIt
 		return result
 	}
 
+	batchGroupID := utils.GenerateSnowflakeIDStr()
 	data := make([]model.SetpointReqData, 0, len(items))
 	for _, it := range items {
 		if it.MRID == "" {
@@ -1949,7 +1950,8 @@ func (s *autoBalanceService) sendStorageControlCommandBatch(items []storageCmdIt
 				MRID: it.MRID,
 				Type: 0,
 			},
-			DecValue: value,
+			DecValue:     value,
+			BatchGroupID: batchGroupID,
 		})
 	}
 	if len(data) == 0 {
@@ -2936,6 +2938,7 @@ func (s *autoBalanceService) sendPVParamBatch(items []pvParamItem) map[string]bo
 		return result
 	}
 
+	batchGroupID := utils.GenerateSnowflakeIDStr()
 	data := make([]model.SetpointReqData, 0, len(items))
 	for _, it := range items {
 		if it.MRID == "" {
@@ -2946,7 +2949,8 @@ func (s *autoBalanceService) sendPVParamBatch(items []pvParamItem) map[string]bo
 				MRID: it.MRID,
 				Type: 0,
 			},
-			DecValue: cast.ToFloat64(it.paramValue),
+			DecValue:     cast.ToFloat64(it.paramValue),
+			BatchGroupID: batchGroupID,
 		})
 	}
 	if len(data) == 0 {
@@ -2997,15 +3001,17 @@ func (s *autoBalanceService) sendPVYkBatch(items []pvParamItem) map[string]bool 
 	if len(items) == 0 {
 		return result
 	}
+	batchGroupID := utils.GenerateSnowflakeIDStr()
 	data := make([]model.CtrlReqData, 0, len(items))
 	for _, it := range items {
 		if it.MRID == "" {
 			continue
 		}
 		data = append(data, model.CtrlReqData{
-			MRID:  it.MRID,
-			Value: cast.ToFloat64(it.paramValue),
-			Type:  3, // Directctrl: 直接控制
+			MRID:         it.MRID,
+			Value:        cast.ToFloat64(it.paramValue),
+			Type:         3, // Directctrl: 直接控制
+			BatchGroupID: batchGroupID,
 		})
 	}
 	if len(data) == 0 {

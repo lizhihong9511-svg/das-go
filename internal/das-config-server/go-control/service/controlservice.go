@@ -498,7 +498,7 @@ func (s *ControlService) SendSetCmd(req model.SetpointReqInfo) error {
 }
 
 // SendSetCmdSyn 发送设置点请求命令（同步执行）
-// 发送请求后轮询 Redis 等待 MQTT 返回结果，超时 30 秒
+// 发送请求后轮询 Redis 等待 MQTT 返回结果
 func (s *ControlService) SendSetCmdSyn(req model.SetpointReqInfo) *model.SyncCmdResult {
 	if len(req.Data) == 0 {
 		return &model.SyncCmdResult{Success: false, Reason: "设置点数据不能为空"}

@@ -742,6 +742,10 @@ func (h *MQMsgHandler) createBatchCtrlTask(dataList []model.CtrlReqData, ctrlReq
 	}
 
 	taskInfo := h.createTaskInfo(ykType, reqInfo, timeout)
+	// 批量同发（≥2 个点）统一给足 60 秒，避免数采逐点处理时整体超时
+	if len(dataList) > 1 {
+		taskInfo.Timeout = 60
+	}
 	taskInfo.BatchYKData = dataList
 	taskInfo.BatchGroupID = firstData.BatchGroupID
 
@@ -821,6 +825,10 @@ func (h *MQMsgHandler) createBatchSetpointTask(dataList []model.CtrlReqData, req
 	}
 
 	taskInfo := h.createTaskInfo(model.Setpoint, reqInfo, h.RedisUtil.GetSetpointTimeout())
+	// 批量同发（≥2 个点）统一给足 60 秒，避免数采逐点处理时整体超时
+	if len(dataList) > 1 {
+		taskInfo.Timeout = 60
+	}
 	// 批量同发固定走 BatchYKData，不设置 YKData，避免任务被当成单点重复下发
 	taskInfo.BatchYKData = dataList
 	taskInfo.BatchGroupID = dataList[0].BatchGroupID

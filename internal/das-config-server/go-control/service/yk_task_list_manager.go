@@ -113,6 +113,7 @@ func (m *YKTaskListManager) RemoveYKTaskByTaskId(taskId string) {
 }
 
 // RemoveYKTaskByMRID 从监听列表移除该点相关的所有任务
+// 支持批量任务：检查 BatchYKData 中是否包含该 MRID
 func (m *YKTaskListManager) RemoveYKTaskByMRID(mrid string) {
 	log.Printf("Removing YK task by MRID: %s", mrid)
 
@@ -121,9 +122,19 @@ func (m *YKTaskListManager) RemoveYKTaskByMRID(mrid string) {
 
 	for i := len(m.ykTasks) - 1; i >= 0; i-- {
 		task := m.ykTasks[i]
-		if task.GetTaskInfo().YKData.MRID == mrid {
+		taskInfo := task.GetTaskInfo()
+		if taskInfo.YKData.MRID == mrid {
 			m.ykTasks = append(m.ykTasks[:i], m.ykTasks[i+1:]...)
-			log.Printf("Removed YK task by MRID: %s, task ID: %s", mrid, task.GetTaskInfo().TaskID)
+			log.Printf("Removed YK task by MRID: %s, task ID: %s", mrid, taskInfo.TaskID)
+			continue
+		}
+		// 批量任务：检查 BatchYKData 中是否包含该 MRID
+		for _, data := range taskInfo.BatchYKData {
+			if data.MRID == mrid {
+				m.ykTasks = append(m.ykTasks[:i], m.ykTasks[i+1:]...)
+				log.Printf("Removed batch YK task by MRID: %s, task ID: %s", mrid, taskInfo.TaskID)
+				break
+			}
 		}
 	}
 }
@@ -148,7 +159,12 @@ func (m *YKTaskListManager) CheckTaskStatus() {
 	for i := len(tasksCopy) - 1; i >= 0; i-- {
 		ykTask := tasksCopy[i]
 		taskInfo := ykTask.GetTaskInfo()
+
+		// 取该任务用于检查锁定的 MRID：批量任务取 BatchYKData[0]，单点取 YKData.MRID
 		mrid := taskInfo.YKData.MRID
+		if mrid == "" && len(taskInfo.BatchYKData) > 0 {
+			mrid = taskInfo.BatchYKData[0].MRID
+		}
 		ykLockKey := ykCommonUtil.GetYkLockKey(mrid)
 
 		log.Printf("Checking task status: taskInfo=%+v, runStatus=%d", taskInfo, ykTask.GetRunStatus())

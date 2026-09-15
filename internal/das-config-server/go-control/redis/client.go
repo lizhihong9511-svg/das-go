@@ -253,17 +253,26 @@ func (c *Client) GetTScadaYkGlossary(ykType int, value int) (*model.TScadaYkGlos
 }
 
 // SetYKAcqRspResult 设置遥控采集响应结果
-// 优先按 "mrid:taskId" 写入,taskId 为空时回退到旧的 "mrid" 键（兼容历史数据）
+// 同时写入精确键 "mrid:taskId"（防并发覆盖）和旧键 "mrid"（兼容不知道 taskId 的查询方，
+// 如批量设点 waitBatchSetpointResults / AcqService.WaitForAcqResponse）。
 // 与 pw_call_task.go / pw_param_task.go 已有的"按 taskId 隔离"模式保持一致。
 func (c *Client) SetYKAcqRspResult(result *model.AcqCtrlRspResult) error {
-	key := buildYkAcqRspResultKey(result.MRID, result.TaskID)
 	jsonBytes, err := json.Marshal(result)
 	if err != nil {
 		return err
 	}
+	expire := conf.TmpResultExpireTime * time.Second
 
-	// 设置过期时间为两分钟（统一临时结果过期时间）
-	return c.rdb.Set(ctx, key, jsonBytes, conf.TmpResultExpireTime*time.Second).Err()
+	// 1) 精确键：按 taskId 隔离，防止并发任务互相覆盖（M2 修复）
+	exactKey := buildYkAcqRspResultKey(result.MRID, result.TaskID)
+	if err := c.rdb.Set(ctx, exactKey, jsonBytes, expire).Err(); err != nil {
+		return err
+	}
+
+	// 2) 旧键：兼容数采不返回与下发相同 taskId 的场景，
+	//    供 GetYKAcqRspResult(mrid) 等不带 taskId 的查询使用。
+	legacyKey := buildYkAcqRspResultKey(result.MRID, "")
+	return c.rdb.Set(ctx, legacyKey, jsonBytes, expire).Err()
 }
 
 // GetYKAcqRspResult 获取遥控采集响应结果
@@ -308,11 +317,13 @@ func (c *Client) getYKAcqRspResultWithTaskID(mrid, taskId string) (*model.AcqCtr
 	if r == nil {
 		return nil, nil
 	}
-	// 兜底:如果旧键里有结果,但 TaskID 不匹配当前请求,也不能用 —— 否则又会复现 M2 描述的覆盖错乱
+	// 兜底:旧键里有结果即返回。
+	// 注：数采暂未复制 Go 端 TaskID，精确键 miss 后回退旧键时，若因 TaskID 不一致而拒绝，
+	//     会导致正常响应无法读取。标准流程有 YKPointLocker 锁定保护，同点不会并发，
+	//     旧键被覆盖的 M2 风险可控。数采修复 TaskID 复制后，优先走精确键，不会走到此处。
 	if taskId != "" && r.TaskID != "" && r.TaskID != taskId {
-		log.Printf("[M2 修复] 旧键命中但 TaskID 不一致,视为非本任务结果。mrid=%s, expectedTaskID=%s, gotTaskID=%s",
+		log.Printf("旧键命中但 TaskID 不一致,仍返回结果（数采未复制TaskID）。mrid=%s, expectedTaskID=%s, gotTaskID=%s",
 			mrid, taskId, r.TaskID)
-		return nil, nil
 	}
 	return r, nil
 }
