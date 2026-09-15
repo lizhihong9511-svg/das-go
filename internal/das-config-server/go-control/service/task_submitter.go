@@ -46,7 +46,9 @@ func NewTaskSubmitter(redisUtil *redis.Client, mqttProducer *mqtt.Client) *TaskS
 	log.Printf("任务提交器初始化: 队列容量=%d, worker数量=%d", queueSize, workerCount)
 
 	// 启动固定数量的工作协程处理任务（限制并发数，避免无限制创建 goroutine）
+	// wg.Add 必须在 goroutine 外部调用，避免与 Close 中的 wg.Wait 并发导致竞态
 	for i := 0; i < ts.workerCount; i++ {
+		ts.wg.Add(1)
 		go ts.startWorker()
 	}
 
@@ -88,10 +90,9 @@ func (ts *TaskSubmitter) SubmitTasks(tasks []YKTask) error {
 // worker 数量由 workerCount 固定，因此同时执行的任务数被限制在 workerCount 以内，
 // 从根本上避免无限制创建 goroutine 导致的资源耗尽。
 func (ts *TaskSubmitter) startWorker() {
+	defer ts.wg.Done()
 	for task := range ts.taskQueue {
-		ts.wg.Add(1)
 		func(t YKTask) {
-			defer ts.wg.Done()
 			// 异常保护：与 Java try/catch 对应，确保单个任务 panic 不影响其他任务
 			defer func() {
 				if r := recover(); r != nil {

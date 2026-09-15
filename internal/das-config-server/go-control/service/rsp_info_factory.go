@@ -39,13 +39,13 @@ func (f *RspInfoFactory) CreateCtrlRspInfo(reqInfo *model.CtrlReqInfo, resultRea
 
 // CreateRspInfo 根据任务信息生成遥控响应信息
 // 参照 Java RspInfoFactory.create(YKTaskInfo taskInfo, int result, String reason)
-func (f *RspInfoFactory) CreateRspInfo(taskInfo *model.YKTaskInfo, result int, reason string) interface{} {
+func (f *RspInfoFactory) CreateRspInfo(taskInfo *model.YKTaskInfo, result int, reason string) model.RspInfoCarrier {
 	if taskInfo == nil {
 		log.Println("CreateRspInfo failed: taskInfo is nil")
 		return nil
 	}
 
-	var rspInfo interface{}
+	var rspInfo model.RspInfoCarrier
 	switch taskInfo.YKType {
 	case model.Cancel, model.Select, model.Execute, model.Directctrl:
 		rspInfo = f.createCtrlRspInfo(taskInfo, result, reason)
@@ -220,9 +220,9 @@ func (f *RspInfoFactory) baseDataToBaseDataWithResult(baseData model.BaseData, r
 
 // fillRspInfoCommonFields 填充响应信息公共字段
 // 参照 Java: BeanUtil.copyProperties(taskInfo, rspInfo) + setTime + setResult(Success) + setReason("")
-func (f *RspInfoFactory) fillRspInfoCommonFields(rspInfo interface{}, taskInfo *model.YKTaskInfo) {
+func (f *RspInfoFactory) fillRspInfoCommonFields(rspInfo model.RspInfoCarrier, taskInfo *model.YKTaskInfo) {
 	now := time.Now().UnixMilli()
-	fill := func(r *model.RspInfo) {
+	if r := rspInfo.GetRspInfo(); r != nil {
 		r.Operator = taskInfo.Operator
 		r.UUID = taskInfo.UUID
 		r.Token = taskInfo.Token
@@ -230,14 +230,6 @@ func (f *RspInfoFactory) fillRspInfoCommonFields(rspInfo interface{}, taskInfo *
 		r.Time = now
 		r.Result = config.YKRspResultSuccess
 		r.Reason = ""
-	}
-	switch r := rspInfo.(type) {
-	case *model.CtrlRspInfo:
-		fill(&r.RspInfo)
-	case *model.PWCallRspInfo:
-		fill(&r.RspInfo)
-	case *model.PWParamRspInfo:
-		fill(&r.RspInfo)
 	}
 }
 

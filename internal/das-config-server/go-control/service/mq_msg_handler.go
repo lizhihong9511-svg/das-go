@@ -379,6 +379,13 @@ func (h *MQMsgHandler) checkRequestParams(reqInfo model.ReqInfoInterface) *model
 			Reason:   "解析请求消息失败: 消息中的uuid值为空！",
 		}
 	}
+
+	if reqInfo.GetCode() == "" {
+		return &model.YKResultReason{
+			YKResult: model.YKRspResultFailed,
+			Reason:   "解析请求消息失败: 消息中的code值为空！",
+		}
+	}
 	return &model.YKResultReason{
 		YKResult: model.YKRspResultSuccess,
 		Reason:   "",

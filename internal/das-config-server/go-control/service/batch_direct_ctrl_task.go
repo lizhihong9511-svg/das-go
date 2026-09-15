@@ -4,6 +4,7 @@ import (
 	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"log"
+	"strings"
 	"time"
 )
 
@@ -295,14 +296,7 @@ func (bdct *BatchDirectCtrlTask) cancelBatchSelected(mrids []string, items []Bat
 
 // joinMRIDs 用逗号拼接 mrid 列表（用于失败原因拼接）
 func joinMRIDs(mrids []string) string {
-	if len(mrids) == 0 {
-		return ""
-	}
-	result := mrids[0]
-	for i := 1; i < len(mrids); i++ {
-		result += "," + mrids[i]
-	}
-	return result
+	return strings.Join(mrids, ",")
 }
 
 // saveBatchPhaseRecords 为整组 mrid 保存某一阶段（预置/执行）的操作记录

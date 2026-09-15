@@ -81,6 +81,15 @@ type RspInfo struct {
 	FaultId  string `json:"faultId,omitempty"`
 }
 
+// RspInfoCarrier 响应信息载体接口，消除 interface{} 滥用，提供编译期类型安全
+type RspInfoCarrier interface {
+	GetRspInfo() *RspInfo
+}
+
+func (r *CtrlRspInfo) GetRspInfo() *RspInfo    { return &r.RspInfo }
+func (r *PWCallRspInfo) GetRspInfo() *RspInfo  { return &r.RspInfo }
+func (r *PWParamRspInfo) GetRspInfo() *RspInfo { return &r.RspInfo }
+
 // CtrlRspInfo 遥控响应信息
 type CtrlRspInfo struct {
 	RspInfo

@@ -518,24 +518,21 @@ func (bt *BaseTask) SendToGWProxy(result model.YKRspResult, reason string) {
 
 // sendRspInfoToGWProxy 根据响应实体类型判断转换并预留发送
 // 参照 Java GWProxyMQProducer.sendMsg 实现
-func (bt *BaseTask) sendRspInfoToGWProxy(rspInfo interface{}) {
+func (bt *BaseTask) sendRspInfoToGWProxy(rspInfo model.RspInfoCarrier) {
 	var dest string
 	switch r := rspInfo.(type) {
 	case *model.CtrlRspInfo:
 		dest = config.MqTopicControlRespond + ":" + config.MqTagControl
-		log.Printf("预留发送遥控响应结果到主题: %s, rspInfo=%+v", dest, r)
+		log.Printf("预留发送遥控响应结果到主题: %s, uuid=%s, code=%s", dest, r.UUID, r.Code)
 		bt.handleCtrlRspInfo(r)
 	case *model.PWCallRspInfo:
 		dest = config.MqTopicControlRespond + ":" + config.MqTagPwcall
-		log.Printf("预留发送配网总召响应结果到主题: %s, rspInfo=%+v", dest, r)
+		log.Printf("预留发送配网总召响应结果到主题: %s, uuid=%s, code=%s", dest, r.UUID, r.Code)
 		bt.handlePWCallRspInfo(r)
 	case *model.PWParamRspInfo:
 		dest = config.MqTopicControlRespond + ":" + config.MqTagPwparam
-		log.Printf("预留发送配网参数响应结果到主题: %s, rspInfo=%+v", dest, r)
+		log.Printf("预留发送配网参数响应结果到主题: %s, uuid=%s, code=%s", dest, r.UUID, r.Code)
 		bt.handlePWParamRspInfo(r)
-	default:
-		log.Printf("遥控响应结果发送失败！原因: rspInfo 是未知类型! type=%T, value=%+v", rspInfo, rspInfo)
-		return
 	}
 
 	// TODO: 这里实际已废弃
@@ -546,7 +543,7 @@ func (bt *BaseTask) sendRspInfoToGWProxy(rspInfo interface{}) {
 // 参照 Java ControlMQConsumer.handleMsg 实现
 func (bt *BaseTask) handleCtrlRspInfo(rspInfo *model.CtrlRspInfo) {
 	if rspInfo == nil || len(rspInfo.Data) == 0 {
-		log.Printf("【遥控响应】消息中的data为空！过滤掉！ rspInfo=%+v", rspInfo)
+		log.Printf("【遥控响应】消息中的data为空！过滤掉！ uuid=%s, code=%s", rspInfo.UUID, rspInfo.Code)
 		return
 	}
 
@@ -596,7 +593,7 @@ func (bt *BaseTask) handleCtrlRspInfo(rspInfo *model.CtrlRspInfo) {
 		if err := bt.MQTTProducer.Publish(topic, string(resultMsg)); err != nil {
 			log.Printf("推送遥控响应到前端失败: %v", err)
 		} else {
-			log.Printf("\n\n======> 推送前端 ”遥控“ 消息:%s", string(resultMsg))
+			log.Printf("\n\n======> 推送前端 \u201c遥控\u201d 消息到topic=%s, payload:%s", topic, string(resultMsg))
 		}
 	}
 }
@@ -610,7 +607,7 @@ func (bt *BaseTask) handlePWCallRspInfo(rspInfo *model.PWCallRspInfo) {
 	}
 
 	if rspInfo.Data.DeviceId == "" {
-		log.Printf("【配网总召响应】消息中的data为空！过滤掉！ rspInfo=%+v", rspInfo)
+		log.Printf("【配网总召响应】消息中的data为空！过滤掉！ uuid=%s, code=%s", rspInfo.UUID, rspInfo.Code)
 		return
 	}
 
@@ -654,7 +651,7 @@ func (bt *BaseTask) handlePWCallRspInfo(rspInfo *model.PWCallRspInfo) {
 	if err := bt.MQTTProducer.Publish(topic, string(resultMsg)); err != nil {
 		log.Printf("推送配网总召响应到前端失败: %v", err)
 	} else {
-		log.Printf("\n\n======> 推送前端 ”配网总召“ 消息:%s", string(resultMsg))
+		log.Printf("\n\n======> 推送前端 \u201c配网总召\u201d 消息到topic=%s, payload:%s", topic, string(resultMsg))
 	}
 }
 
@@ -667,7 +664,7 @@ func (bt *BaseTask) handlePWParamRspInfo(rspInfo *model.PWParamRspInfo) {
 	}
 
 	if rspInfo.Data.DeviceId == "" {
-		log.Printf("【配网参数响应】消息中的data为空！过滤掉！ rspInfo=%+v", rspInfo)
+		log.Printf("【配网参数响应】消息中的data为空！过滤掉！ uuid=%s, code=%s", rspInfo.UUID, rspInfo.Code)
 		return
 	}
 
@@ -712,7 +709,7 @@ func (bt *BaseTask) handlePWParamRspInfo(rspInfo *model.PWParamRspInfo) {
 	if err := bt.MQTTProducer.Publish(topic, string(resultMsg)); err != nil {
 		log.Printf("推送配网参数响应到前端失败: %v", err)
 	} else {
-		log.Printf("\n\n======> 推送前端 ”配网参数“ 消息:%s", string(resultMsg))
+		log.Printf("\n\n======> 推送前端 \u201c配网参数\u201d 消息到topic=%s, payload:%s", topic, string(resultMsg))
 	}
 }
 

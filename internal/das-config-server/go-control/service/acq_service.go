@@ -44,8 +44,6 @@ func (as *AcqService) SubscribeAcqResponses() error {
 
 // HandleAcqResponse 处理数采响应消息（公开方法）
 func (as *AcqService) HandleAcqResponse(message mqtt.Message) {
-	log.Printf("接收到前置采集(通过MQTT)应答: %s", string(message.Payload()))
-
 	// 先解析出 code 字段，判断响应类型
 	var baseRsp struct {
 		Code   string `json:"code"`
@@ -60,19 +58,19 @@ func (as *AcqService) HandleAcqResponse(message mqtt.Message) {
 	switch baseRsp.Code {
 	case conf.YkCodeYkRsp:
 		// 遥控响应（默认）
-		log.Printf("==>接收到前置采集(通过MQTT)应答【遥控】消息,主题:%s,应答消息:%s", message.Topic(), string(message.Payload()))
+		log.Printf("==>接收到前置采集(通过MQTT)应答【遥控】消息, 主题:%s, payload:%s", message.Topic(), string(message.Payload()))
 		as.handleYKResponse(message, baseRsp)
 	case conf.YkCodePwCallYxRsp, conf.YkCodePwCallYcRsp:
 		// 总召响应
-		log.Printf("==>接收到前置采集(通过MQTT)应答【总召】消息,主题:%s,应答消息:%s", message.Topic(), string(message.Payload()))
+		log.Printf("==>接收到前置采集(通过MQTT)应答【总召】消息, 主题:%s, payload:%s", message.Topic(), string(message.Payload()))
 		as.handlePWCallResponse(message, baseRsp)
 	case conf.YkCodePwParamGetRsp, conf.YkCodePwParamSetRsp, conf.YkCodePwParamActivateRsp, conf.YkCodePwParamCancelRsp:
 		// 参数响应
-		log.Printf("==>接收到前置采集(通过MQTT)应答【参数相关】消息,主题:%s,应答消息:%s", message.Topic(), string(message.Payload()))
+		log.Printf("==>接收到前置采集(通过MQTT)应答【参数相关】消息, 主题:%s, payload:%s", message.Topic(), string(message.Payload()))
 		as.handlePWParamResponse(message, baseRsp)
 	case conf.YkCodeSetpointRsp:
 		// 设点响应
-		log.Printf("==>接收到前置采集(通过MQTT)应答【设点】消息,主题:%s,应答消息:%s", message.Topic(), string(message.Payload()))
+		log.Printf("==>接收到前置采集(通过MQTT)应答【设点】消息, 主题:%s, payload:%s", message.Topic(), string(message.Payload()))
 		as.handleYKResponse(message, baseRsp)
 	default:
 		log.Printf("不支持的功能码：%s!", baseRsp.Code)
@@ -91,7 +89,7 @@ func (as *AcqService) handleYKResponse(message mqtt.Message, baseRsp struct {
 		return
 	}
 
-	log.Printf("已解析遥控响应: %+v", rspInfo)
+	log.Printf("已解析遥控响应: code=%s, taskId=%s, data条数=%d", rspInfo.Code, rspInfo.TaskID, len(rspInfo.Data))
 
 	// 处理响应数据并存储到Redis
 	for _, data := range rspInfo.Data {
@@ -235,7 +233,8 @@ func (as *AcqService) WaitForAcqResponse(mrid string, timeoutSec int) (*model.Ac
 
 // SendCtrlRequestToAcq 发送遥控请求到数采
 func (as *AcqService) SendCtrlRequestToAcq(reqInfo *model.AcqCtrlReqInfo) error {
-	log.Printf("正在发送遥控请求到数采: %+v", reqInfo)
+	reqJSON, _ := json.Marshal(reqInfo)
+	log.Printf("正在发送遥控请求到数采: payload:%s", string(reqJSON))
 
 	// 清空内存库中数采响应的遥控结果，以便后续存放数采响应的遥控结果
 	// 按 taskId 区分的精确键 + 旧键(按 mrid) 一并清理

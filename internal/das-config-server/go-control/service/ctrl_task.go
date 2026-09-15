@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"log"
@@ -40,7 +41,16 @@ func (ct *CtrlTask) CheckYkResult(ykCfg *model.TScadaYk, resultReason *model.YKR
 
 // DoTask 执行任务
 func (ct *CtrlTask) DoTask(ykCfg *model.TScadaYk, resultReason *model.YKResultReason) bool {
-	log.Printf("DoTask: ykCfg=%+v, resultReason=%+v", ykCfg, resultReason)
+	if ykCfg == nil {
+		log.Printf("DoTask 失败: ykCfg 为空")
+		resultReason.YKResult = model.YKRspResultFailed
+		resultReason.Reason = "遥控配置为空，无法执行任务"
+		return false
+	}
+	if resultReason == nil {
+		log.Printf("DoTask 失败: resultReason 为空")
+		return false
+	}
 
 	// 执行任务前的操作（优先使用子类注入的函数）
 	if ct.doBeforeFunc != nil {
@@ -139,6 +149,13 @@ func (ct *CtrlTask) DoTask(ykCfg *model.TScadaYk, resultReason *model.YKResultRe
 
 // sendYKRequest 发送遥控请求到采集服务
 func (ct *CtrlTask) sendYKRequest(ykCfg *model.TScadaYk) (*model.AcqCtrlReqInfo, error) {
+	if ykCfg == nil {
+		return nil, fmt.Errorf("遥控配置为空，无法发送遥控请求")
+	}
+	if ct.TaskInfo == nil {
+		return nil, fmt.Errorf("任务信息为空，无法发送遥控请求")
+	}
+
 	// 清空内存库中采集服务响应的遥控结果，以便后续存放采集服务响应的遥控结果
 	key := conf.RedisKeyYkAcqRspResult + ":" + ykCfg.MRID
 	// 检查key是否存在，存在则删除
@@ -182,8 +199,8 @@ func (ct *CtrlTask) sendYKRequest(ykCfg *model.TScadaYk) (*model.AcqCtrlReqInfo,
 		return nil, err
 	}
 
-	log.Printf("'%s' 命令已下发到采集服务(通过MQTT), 任务ID: %s, 命令内容：%+v",
-		ct.GetOperDesc(), ct.TaskInfo.TaskID, reqInfo)
+	log.Printf("'%s' 命令已下发到采集服务(通过MQTT), 任务ID: %s, mrid=%s",
+		ct.GetOperDesc(), ct.TaskInfo.TaskID, ykCfg.MRID)
 
 	return reqInfo, nil
 }
