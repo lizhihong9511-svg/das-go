@@ -986,7 +986,7 @@ func (s *topoGraphService) executeAutoDraw(req *api.BatchUploadCIMFileReq) (map[
 		return nil, err
 	}
 	if len(responseList) == 0 {
-		return nil, errors.New("云图自动成图dubbo接口：iDubboAutoDrawService.drawBatch返回为空")
+		return nil, errors.WithCode(code.ErrCallApi, "云图自动成图dubbo接口：iDubboAutoDrawService.drawBatch返回为空")
 	}
 
 	log.Infof("批量成图iDubboAutoDrawService.drawBatch接口返回参数为：%v", responseList)
@@ -1063,7 +1063,7 @@ func (s *topoGraphService) usfConverter(file *multipart.FileHeader, isGetCim, is
 	fileName := file.Filename
 	dotIndex := strings.LastIndex(fileName, ".")
 	if dotIndex == -1 {
-		return nil, errors.New("文件名缺少后缀")
+		return nil, errors.WithCode(code.ErrValidation, "文件名缺少后缀")
 	}
 	fileN := fileName[:dotIndex] // 获取文件名（不含后缀）
 	usfData, err := compressAndEncodeFile(file)
@@ -1079,7 +1079,7 @@ func (s *topoGraphService) usfConverter(file *multipart.FileHeader, isGetCim, is
 	}
 	respData, err := yuntuclient.NewYunTuHttpClient().GenerateCim(context.TODO(), &req)
 	if err != nil {
-		return nil, errors.New("云图dubbo接口CimTransService.generateCim()返回为空")
+		return nil, errors.WithCode(code.ErrCallApi, "云图dubbo接口CimTransService.generateCim()返回为空")
 	}
 	genFile := func(suffix string, data string) error {
 		// CIM文件内容

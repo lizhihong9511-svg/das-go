@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/config"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
@@ -366,13 +365,13 @@ func (s *topoToolBoxSrv) QueryNodeConnectRelationshipByGraphIds(ctx context.Cont
 		totalValue, exists := record.Get("total")
 		if !exists {
 			log.Errorf("查询结果中没有找到total字段")
-			return nil, fmt.Errorf("查询结果中没有找到total字段")
+			return nil, errors.WithCode(code.ErrInvalidJSON, "查询结果中没有找到total字段")
 		}
 		if total, ok := totalValue.(int64); ok {
 			totalNode = total
 		} else {
 			log.Errorf("total字段不是期望的类型")
-			return nil, fmt.Errorf("total字段不是期望的类型")
+			return nil, errors.WithCode(code.ErrInvalidJSON, "total字段不是期望的类型")
 		}
 	}
 	// 使用map[string]map[string]struct{}来模拟Map<String, Set<String>>
@@ -799,7 +798,7 @@ func (s *topoToolBoxSrv) QueryAllConductiveEquipmentNodeIds(ctx context.Context,
 		values, exists := record.Get("ids")
 		if !exists {
 			log.Errorf("查询结果中没有找到ids字段")
-			return nil, fmt.Errorf("查询结果中没有找到ids字段")
+			return nil, errors.WithCode(code.ErrInvalidJSON, "查询结果中没有找到ids字段")
 		}
 
 		// 将查询结果转换为字符串切片

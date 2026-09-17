@@ -238,7 +238,7 @@ func convertToGraphNode(node interface{}) (*model.GraphNode, error) {
 		}
 		return node, nil
 	}
-	return nil, errors.New("无法将节点数据转换为GraphNode对象")
+	return nil, errors.WithCode(code.ErrDecodingJSON, "无法将节点数据转换为GraphNode对象")
 }
 
 // FileSecurityValidator 文件安全校验工具

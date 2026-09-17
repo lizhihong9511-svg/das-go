@@ -14,7 +14,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"os"
 	"strconv"
-	"strings"
 )
 
 // TopoFileService 拓扑文件服务接口
@@ -131,8 +130,6 @@ func (s *topoFileService) DeleteGraphFile(ctx context.Context, graphId int64, ve
 		return false, err
 	}
 	for _, f := range files {
-		storageSpace := getLocalDirectory()
-		strings.HasPrefix(converter.StringValue(f.FilePath), storageSpace)
 		os.Remove(converter.StringValue(f.FilePath))
 	}
 	return true, nil

@@ -681,7 +681,7 @@ func (s *topoGraphService) UpdateModelWithoutCIMFile(ctx context.Context, req *a
 		return err
 	}
 	if len(res.SuccessFiles) != 1 {
-		return errors.New("cim文件更新失败")
+		return errors.WithCode(code.ErrDatabase, "cim文件更新失败")
 	}
 	return nil
 }
@@ -696,7 +696,7 @@ func (s *topoGraphService) UpdateModelWithCIMFile(ctx context.Context, req *api.
 		return err
 	}
 	if len(res.SuccessFiles) != 1 {
-		return errors.New("cim文件更新失败")
+		return errors.WithCode(code.ErrDatabase, "cim文件更新失败")
 	}
 	return nil
 }
@@ -999,7 +999,7 @@ func (s *topoGraphService) RebindAnalogsToUsf(ctx context.Context, graphId int64
 		return errors.Wrap(err, "模型生成异常")
 	}
 	if resp.Usf == "" || resp.Svg == "" {
-		return errors.New("云图服务处返回空数据")
+		return errors.WithCode(code.ErrCallApi, "云图服务处返回空数据")
 	}
 	usfContent, _ := decodeBase64AndUnzip(resp.Usf)
 	svgContent, _ := decodeBase64AndUnzip(resp.Svg)
@@ -1214,7 +1214,7 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 		return err
 	}
 	if len(responseList) == 0 {
-		return errors.New("自动成图接口返回数据内容为空")
+		return errors.WithCode(code.ErrCallApi, "自动成图接口返回数据内容为空")
 	}
 	now := time.Now()
 	fileEntities := make([]*ttopofile.TTopoFile, 0)
@@ -1723,7 +1723,7 @@ func (s *topoGraphService) storeFileLocally(file *multipart.FileHeader, topoFile
 
 	return &api.OssFile{
 		OriginalName:  originalFilename,
-		Domain:        getLocalDirectory(),
+		Domain:        s.graphCfg.LocalDirectory,
 		FilePath:      filePath,
 		Name:          fileName,
 		Size:          file.Size,
@@ -1734,7 +1734,7 @@ func (s *topoGraphService) storeFileLocally(file *multipart.FileHeader, topoFile
 }
 
 func (s *topoGraphService) getDirectory(topoFileType enums.TopoFileTypeEnum) string {
-	dir := getLocalDirectory()
+	dir := s.graphCfg.LocalDirectory
 	switch topoFileType {
 	case enums.TopoFileTypeXMLCIM:
 		return dir + "/cim"

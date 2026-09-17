@@ -3,7 +3,6 @@ package model
 import (
 	"git.utapp.cn/das-go/internal/pkg/converter"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	"github.com/spf13/viper"
 	"sort"
 	"strings"
 )
@@ -188,13 +187,13 @@ func (g *Graph) FindShortestPaths(start string, exclusion Condition, termination
 	queue = append(queue, startPath)
 	visited[startNode] = true
 
-	var defaultDepth = viper.GetInt("graph.default_depth")
+	// S1-4 整改：defaultDepth 不再从全局 viper 读取，强制由 maxDepth 入参提供。
+	// maxDepth == nil 表示不限制深度（语义保持兼容）。
+	var defaultDepth int
 	if maxDepth != nil {
 		defaultDepth = *maxDepth
 	}
-	if defaultDepth <= 0 {
-		defaultDepth = 200
-	}
+	// 仅当 maxDepth 显式指定时（>0）才做深度限制；否则（nil 或 0）放行所有路径。
 
 	count := 0
 	for len(queue) > 0 {
@@ -204,7 +203,7 @@ func (g *Graph) FindShortestPaths(start string, exclusion Condition, termination
 
 		currentNode := currentPath[len(currentPath)-1]
 
-		if len(currentPath) > defaultDepth {
+		if defaultDepth > 0 && len(currentPath) > defaultDepth {
 			continue
 		}
 		if exclusion != nil && exclusion(currentNode, currentPath) {

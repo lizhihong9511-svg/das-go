@@ -368,8 +368,6 @@ func (s *topoGraphService) DelGraph(ctx context.Context, dto api.TopoGraphVO) (b
 			return err
 		}
 		for _, f := range files {
-			storageSpace := getLocalDirectory()
-			strings.HasPrefix(converter.StringValue(f.FilePath), storageSpace)
 			os.Remove(converter.StringValue(f.FilePath))
 		}
 		return nil

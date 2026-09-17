@@ -16,18 +16,10 @@ import (
 	"github.com/FalkorDB/falkordb-go/v2"
 )
 
-// 获取本地存储目录
-// S1-3 整改：不再直接读 viper，改用 GraphConfig.LocalDirectory
-// 保留函数以保持向后兼容（仍返回字符串），但内部走注入的 graphCfg
-func getLocalDirectory() string {
-	return defaultGraphCfg().LocalDirectory
-}
-
-// defaultGraphCfg 兜底配置（无 DI 上下文时使用，避免 panic）
-func defaultGraphCfg() *config.GraphConfig {
-	return config.LoadGraphConfig()
-}
-
+// Service 是 das-graph-server 的 DI 容器，集中持有所有依赖。
+//
+// S1-4 整改：移除 getLocalDirectory / defaultGraphCfg 反模式函数。
+// 所有业务代码必须通过 s.graphCfg.LocalDirectory 访问，禁止回退到全局 viper。
 type Service struct {
 	store    store.Factory
 	mqClient *rocketmqclient.Client // 消息队列客户端
@@ -102,4 +94,16 @@ func (s *Service) BalanceService() BalanceService {
 
 func (s *Service) FaultRecoveryService() FaultRecoveryService {
 	return NewFaultRecoveryService(s)
+}
+
+// LocalDirectory 暴露注入的本地存储目录，供 service 内部使用。
+// S1-4 整改：取代之前的全局 getLocalDirectory() 反模式。
+func (s *Service) LocalDirectory() string {
+	return s.graphCfg.LocalDirectory
+}
+
+// GraphDefaultDepth 暴露注入的图默认遍历深度。
+// S1-4 整改：取代 model/graph.go 中直接调用 viper.GetInt("graph.default_depth") 的反模式。
+func (s *Service) GraphDefaultDepth() int {
+	return s.graphCfg.GraphDefaultDepth
 }
