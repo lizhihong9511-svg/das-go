@@ -120,6 +120,11 @@ func getMultiLabel(simpleName string) string {
 	return simpleName
 }
 func createMultipartFileByPath(filePath string) (*multipart.FileHeader, error) {
+	return createMultipartFileByPathCtx(context.Background(), filePath)
+}
+
+// createMultipartFileByPathCtx S2.2 整改：ctx 入参，调用方透传以支持取消/超时/链路 ID
+func createMultipartFileByPathCtx(ctx context.Context, filePath string) (*multipart.FileHeader, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return nil, err
@@ -139,7 +144,7 @@ func createMultipartFileByPath(filePath string) (*multipart.FileHeader, error) {
 	}
 	writer.Close() //切记关闭
 
-	req, _ := http.NewRequestWithContext(context.Background(), "POST", "", body)
+	req, _ := http.NewRequestWithContext(ctx, "POST", "", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	_, fh, err := req.FormFile("file")
 	if err != nil {
@@ -148,6 +153,11 @@ func createMultipartFileByPath(filePath string) (*multipart.FileHeader, error) {
 	return fh, nil
 }
 func createMultipartFile(prefix, suffix, fileContent string) (*multipart.FileHeader, error) {
+	return createMultipartFileCtx(context.Background(), prefix, suffix, fileContent)
+}
+
+// createMultipartFileCtx S2.2 整改：ctx 入参，调用方透传以支持取消/超时/链路 ID
+func createMultipartFileCtx(ctx context.Context, prefix, suffix, fileContent string) (*multipart.FileHeader, error) {
 	fileName := prefix + suffix
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
@@ -158,7 +168,7 @@ func createMultipartFile(prefix, suffix, fileContent string) (*multipart.FileHea
 	part.Write([]byte(fileContent))
 	writer.Close() //切记关闭
 
-	req, _ := http.NewRequestWithContext(context.Background(), "POST", "", body)
+	req, _ := http.NewRequestWithContext(ctx, "POST", "", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	_, fh, err := req.FormFile("file")
 	if err != nil {

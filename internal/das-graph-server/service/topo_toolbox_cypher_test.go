@@ -53,9 +53,15 @@ func TestCypherInjection_NoSprintfInQueries(t *testing.T) {
 // 优先尝试相对路径（与测试同目录），失败则尝试绝对路径。
 // 任何路径都失败时调用 t.Skipf 跳过测试（而不是 panic）。
 func topoToolboxSource(t *testing.T) []string {
+	return serviceSource(t, "topo_toolbox.go")
+}
+
+// serviceSource 通用源码读取助手：返回指定 service 文件的源码行切片。
+// Sprint 3 补强：让所有静态回归测试复用同一套路径探测逻辑。
+func serviceSource(t *testing.T, filename string) []string {
 	candidates := []string{
-		"topo_toolbox.go",
-		"../../../../internal/das-graph-server/service/topo_toolbox.go",
+		filename,
+		"../../../../internal/das-graph-server/service/" + filename,
 	}
 	for _, path := range candidates {
 		if data, err := os.ReadFile(path); err == nil {
@@ -63,7 +69,7 @@ func topoToolboxSource(t *testing.T) []string {
 		}
 	}
 	if t != nil {
-		t.Skipf("无法读取 topo_toolbox.go（候选路径：%v），跳过静态校验", candidates)
+		t.Skipf("无法读取 %s（候选路径：%v），跳过静态校验", filename, candidates)
 	}
 	return nil
 }

@@ -14,10 +14,17 @@ import (
 	"strings"
 )
 
+// FileDirectoryService 图文件目录服务接口。
+//
+// 用于目录的增删改查与树形结构展示。
 type FileDirectoryService interface {
+	// AddDirectory 新增目录节点。
 	AddDirectory(ctx context.Context, dto api.AddDirectoryDTO) (bool, error)
+	// DelDirectory 删除目录节点（递归检查子节点与图形引用）。
 	DelDirectory(ctx context.Context, dto api.DelDirectoryDTO) (bool, error)
+	// UpdateDirectory 更新目录元数据（名称、图标、描述等）。
 	UpdateDirectory(ctx context.Context, dto api.UpdateDirectoryDTO) (bool, error)
+	// Tree 获取完整目录树（按 parentId 层级构建）。
 	Tree(ctx context.Context) ([]*api.FileDirectoryTreeVO, error)
 }
 

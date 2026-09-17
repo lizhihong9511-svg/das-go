@@ -98,12 +98,20 @@ func (s *Service) FaultRecoveryService() FaultRecoveryService {
 
 // LocalDirectory 暴露注入的本地存储目录，供 service 内部使用。
 // S1-4 整改：取代之前的全局 getLocalDirectory() 反模式。
+// Sprint 3 测试补强：graphCfg 为 nil 时安全降级（与 GraphDefaultDepth 行为一致）。
 func (s *Service) LocalDirectory() string {
+	if s.graphCfg == nil {
+		return ""
+	}
 	return s.graphCfg.LocalDirectory
 }
 
 // GraphDefaultDepth 暴露注入的图默认遍历深度。
 // S1-4 整改：取代 model/graph.go 中直接调用 viper.GetInt("graph.default_depth") 的反模式。
+// Sprint 3 测试补强：graphCfg 为 nil 时安全降级（与 LocalDirectory 行为一致）。
 func (s *Service) GraphDefaultDepth() int {
+	if s.graphCfg == nil {
+		return 0
+	}
 	return s.graphCfg.GraphDefaultDepth
 }

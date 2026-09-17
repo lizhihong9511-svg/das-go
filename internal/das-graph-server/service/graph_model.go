@@ -21,10 +21,20 @@ import (
 	"unicode"
 )
 
+// GraphModelService 图模型服务接口。
+//
+// 负责 CIM 文件解析 → 图模型构建 → 图数据库导入的完整链路。
 type GraphModelService interface {
+	// genModel 根据 CIM 文件路径在图数据库中构建图模型（私有方法，不对外暴露）。
 	genModel(ctx context.Context, graphId string, cimFilePath string) error
+
+	// cleanModel 清理指定 graphId 在图数据库中的所有节点与关系。
 	cleanModel(ctx context.Context, graphId string) error
+
+	// generateLedgerAndPoint 根据图模型生成台账与量测点（设备/连接点/属性同步至业务库）。
 	generateLedgerAndPoint(ctx context.Context, filePath string, graphId string, subregionId string) (*api.ImportEquipmentDto, error)
+
+	// BuildGraphFromCIM 解析 CIM 文件字节内容，返回内存中的 Graph 对象（不入库）。
 	BuildGraphFromCIM(ctx context.Context, graphId string, cimContent []byte) (*model.Graph, error)
 }
 

@@ -666,6 +666,16 @@ func (ctrl *TopoGraphController) getGraphList(ctx *gin.Context) {
 }
 
 // 查询馈线下的图形信息
+// @Summary 查询馈线下的图形信息
+// @Description 根据馈线ID和图形名称查询馈线下的图形树
+// @Tags 拓扑图管理
+// @Accept json
+// @Produce json
+// @Param request body object{feederId=string,name=string} true "查询条件"
+// @Success 200 {object} core.Response{data=api.TopoGraphVOTree} "查询成功"
+// @Failure 400 {object} core.Response "请求错误"
+// @Failure 500 {object} core.Response "内部服务器错误"
+// @Router /topoGraph/queryGraphInfoByFeeder [post]
 func (ctrl *TopoGraphController) queryGraphInfoByFeeder(c *gin.Context) {
 	var req struct {
 		// GraphName 图形名称，支持模糊查询
@@ -687,6 +697,16 @@ func (ctrl *TopoGraphController) queryGraphInfoByFeeder(c *gin.Context) {
 }
 
 // 绑定USF文件到台账
+// @Summary 绑定USF文件到台账
+// @Description 将指定USF文件绑定到台账
+// @Tags 拓扑图管理
+// @Accept json
+// @Produce json
+// @Param request body api.BindUsfFileToLedgerReq true "绑定请求参数"
+// @Success 200 {object} core.Response{data=bool} "绑定成功"
+// @Failure 400 {object} core.Response "请求错误"
+// @Failure 500 {object} core.Response "内部服务器错误"
+// @Router /topoGraph/bindUsfFileToLedger [post]
 func (ctrl *TopoGraphController) bindUsfFileToLedger(c *gin.Context) {
 	var req api.BindUsfFileToLedgerReq
 	if err := c.ShouldBind(&req); err != nil {
@@ -708,6 +728,16 @@ func (ctrl *TopoGraphController) bindUsfFileToLedger(c *gin.Context) {
 }
 
 // 台账收资成图
+// @Summary 台账收资成图
+// @Description 基于台账数据生成专变区域拓扑图
+// @Tags 拓扑图管理
+// @Accept json
+// @Produce json
+// @Param request body api.GenerateDedicatedAreaDiagramReq true "生成请求参数"
+// @Success 200 {object} core.Response{data=bool} "生成成功"
+// @Failure 400 {object} core.Response "请求错误"
+// @Failure 500 {object} core.Response "内部服务器错误"
+// @Router /topoGraph/generateDedicatedAreaDiagram [post]
 func (ctrl *TopoGraphController) generateDedicatedAreaDiagram(c *gin.Context) {
 	var req api.GenerateDedicatedAreaDiagramReq
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
@@ -723,6 +753,17 @@ func (ctrl *TopoGraphController) generateDedicatedAreaDiagram(c *gin.Context) {
 	response.WriteDasResponse(c, nil, true)
 }
 
+// 馈线平衡图生成
+// @Summary 馈线平衡图生成
+// @Description 基于馈线数据生成馈线平衡图
+// @Tags 拓扑图管理
+// @Accept json
+// @Produce json
+// @Param request body api.GenerateFeederBalanceDiagramReq true "生成请求参数"
+// @Success 200 {object} core.Response{data=bool} "生成成功"
+// @Failure 400 {object} core.Response "请求错误"
+// @Failure 500 {object} core.Response "内部服务器错误"
+// @Router /topoGraph/generateFeederBalanceDiagram [post]
 func (ctrl *TopoGraphController) generateFeederBalanceDiagram(c *gin.Context) {
 	var req api.GenerateFeederBalanceDiagramReq
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
@@ -738,6 +779,17 @@ func (ctrl *TopoGraphController) generateFeederBalanceDiagram(c *gin.Context) {
 	response.WriteDasResponse(c, nil, true)
 }
 
+// 根据图形ID获取图形信息
+// @Summary 根据图形ID获取图形信息
+// @Description 根据图形ID查询单个图形详细信息
+// @Tags 拓扑图管理
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图形ID"
+// @Success 200 {object} core.Response{data=api.TopoGraphVO} "查询成功"
+// @Failure 400 {object} core.Response "请求错误"
+// @Failure 500 {object} core.Response "内部服务器错误"
+// @Router /topoGraph/getGraphInfoByGraphId [get]
 func (ctrl *TopoGraphController) getGraphInfoByGraphId(c *gin.Context) {
 	graphId := c.Query("graphId")
 	if graphId == "" {
