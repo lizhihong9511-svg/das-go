@@ -1496,9 +1496,10 @@ func (b *blackStartService) newYxResetMsg(mrid, reason string) bool {
 	var yxChange api.YxChangeWrapper
 	yxChange.Code = codeYXCHG
 	yxChange.Time = time.Now().UnixMilli()
+	tempMrid := mrid + COLON + reason
 	if len(yxMrid) > 0 {
 		for _, yx := range yxMrid {
-			if yx.ProAttr == reason {
+			if yx.Mrid == tempMrid {
 				yxChange.Data = append(yxChange.Data, &api.Item{
 					Mrid:    yx.Mrid,
 					Quality: QualityGood,
