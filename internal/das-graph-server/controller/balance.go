@@ -10,8 +10,8 @@ import (
 )
 
 // InstallBalanceRouter 安装平衡服务路由
-func InstallBalanceRouter(router *gin.Engine) {
-	balanceCtrl := newBalanceController(service.NewService())
+func InstallBalanceRouter(router *gin.Engine, srv *service.Service) {
+	balanceCtrl := newBalanceController(srv)
 	balanceGroup := router.Group("/balance")
 	{
 		// 根据变压器ID查询相关开关

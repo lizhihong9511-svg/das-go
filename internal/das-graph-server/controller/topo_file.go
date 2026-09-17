@@ -13,8 +13,8 @@ import (
 	"strconv"
 )
 
-func InstallTopoFileRouter(router *gin.Engine) {
-	topoFileCtrl := newTopoFileController(service.NewService())
+func InstallTopoFileRouter(router *gin.Engine, srv *service.Service) {
+	topoFileCtrl := newTopoFileController(srv)
 
 	g := router.Group("/file")
 	g.POST("/graphVersionPageQuery", topoFileCtrl.GraphVersionPageQuery)

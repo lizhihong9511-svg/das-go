@@ -11,8 +11,8 @@ import (
 )
 
 // InstallFaultRecoveryRouter 故障恢复服务路由
-func InstallFaultRecoveryRouter(router *gin.Engine) {
-	faultRecoveryCtrl := newFaultRecoveryController(service.NewService())
+func InstallFaultRecoveryRouter(router *gin.Engine, srv *service.Service) {
+	faultRecoveryCtrl := newFaultRecoveryController(srv)
 	faultRecoveryGroup := router.Group("/faultRecovery")
 	{
 		faultRecoveryGroup.GET("/queryBreakerByGraphId", faultRecoveryCtrl.QueryBreakerByGraphId)

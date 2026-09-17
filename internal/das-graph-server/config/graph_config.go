@@ -1,6 +1,10 @@
 package config
 
-import "time"
+import (
+	"time"
+
+	"github.com/spf13/viper"
+)
 
 // GraphConfig 图核心模块业务配置（P1-5 配置中心化）。
 //
@@ -36,17 +40,55 @@ type GraphConfig struct {
 	// SubstationReplacement SubstationPrefix 替换为 PowerSourcePrefix。
 	// 与 SubstationPrefix 配对使用。
 	SubstationReplacement string
+
+	// S1-3 整改：吸收 viper 散落调用。来源 keys:
+	//   file-sync.local-directory → LocalDirectory
+	//   yt.dontMergeCombineSwitch → YtDontMergeCombineSwitch
+	//   yt.skipShapeName          → YtSkipShapeName
+	//   yt.priorityOrder          → YtPriorityOrder
+	//   usf.energyConsumerPsrType → UsfEnergyConsumerPsrType
+	//   graph.default_depth       → GraphDefaultDepth
+	LocalDirectory             string
+	YtDontMergeCombineSwitch   bool
+	YtSkipShapeName            string
+	YtPriorityOrder            string
+	UsfEnergyConsumerPsrType   string
+	GraphDefaultDepth          int
 }
 
 // NewGraphConfig 返回带默认值的配置，行为与原硬编码完全一致。
 func NewGraphConfig() *GraphConfig {
 	return &GraphConfig{
-		PowerSourcePrefix:     "PD_30000000_",
-		CacheTTL:              1 * time.Minute,
-		CacheNumCounters:      10000,
-		CacheMaxCost:          20 << 20,
-		CacheBufferItems:      4,
-		SubstationPrefix:      "PD_zf01_",
-		SubstationReplacement: "PD_30000000_",
+		PowerSourcePrefix:        "PD_30000000_",
+		CacheTTL:                 1 * time.Minute,
+		CacheNumCounters:         10000,
+		CacheMaxCost:             20 << 20,
+		CacheBufferItems:         4,
+		SubstationPrefix:         "PD_zf01_",
+		SubstationReplacement:    "PD_30000000_",
+		LocalDirectory:           "/graphData",
+		YtDontMergeCombineSwitch: false,
+		YtSkipShapeName:          "",
+		YtPriorityOrder:          "",
+		UsfEnergyConsumerPsrType: "",
+		GraphDefaultDepth:        3,
 	}
+}
+
+// LoadGraphConfig 从 viper 加载配置（覆盖默认值）。集中所有 viper 调用的入口。
+func LoadGraphConfig() *GraphConfig {
+	c := NewGraphConfig()
+	c.LocalDirectory = viper.GetString("file-sync.local-directory")
+	if c.LocalDirectory == "" {
+		c.LocalDirectory = "/graphData"
+	}
+	c.YtDontMergeCombineSwitch = viper.GetBool("yt.dontMergeCombineSwitch")
+	c.YtSkipShapeName = viper.GetString("yt.skipShapeName")
+	c.YtPriorityOrder = viper.GetString("yt.priorityOrder")
+	c.UsfEnergyConsumerPsrType = viper.GetString("usf.energyConsumerPsrType")
+	c.GraphDefaultDepth = viper.GetInt("graph.default_depth")
+	if c.GraphDefaultDepth == 0 {
+		c.GraphDefaultDepth = 3
+	}
+	return c
 }

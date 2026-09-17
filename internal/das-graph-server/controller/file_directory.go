@@ -10,8 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func InstallFileDirectoryRouter(router *gin.Engine) {
-	fileDirectoryCtrl := newFileDirectoryController(service.NewService().FileDirectoryService())
+func InstallFileDirectoryRouter(router *gin.Engine, srv *service.Service) {
+	fileDirectoryCtrl := newFileDirectoryController(srv.FileDirectoryService())
 
 	g := router.Group("/fileDirectory")
 	g.POST("/addDirectory", fileDirectoryCtrl.AddDirectory)

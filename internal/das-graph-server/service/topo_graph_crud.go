@@ -7,7 +7,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/tfiledirectory"
 	"git.utapp.cn/das-go/internal/das-graph-server/store"
-	"git.utapp.cn/das-go/internal/das-graph-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/converter"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
@@ -423,15 +422,23 @@ func (s *topoGraphService) CleanGraphModel(ctx context.Context, graphId string) 
 	oldStatus := entity.GraphStatus
 	entity.GraphStatus = converter.StringPtr(string(enums.CLEANING))
 	_, _ = s.repo.UpdateById(ctx, entity)
+	// P0 整改：使用 context.WithoutCancel 派生 ctx，避免 HTTP 响应后 ctx 取消导致后台任务失败
+	asyncCtx := context.WithoutCancel(ctx)
 	go func() {
-		err := s.graphModelSrv.cleanModel(ctx, graphId)
+		// P0 整改：async goroutine 必须有 recover，防止 panic 拉崩进程
+		defer func() {
+			if r := recover(); r != nil {
+				log.Errorf("cleanModel panic recovered: %v", r)
+			}
+		}()
+		err := s.graphModelSrv.cleanModel(asyncCtx, graphId)
 		if err != nil {
 			entity.GraphStatus = oldStatus
 		} else {
 			entity.GraphStatus = converter.StringPtr(string(enums.UN_GEN))
 		}
 		_, _ = s.repo.UpdateById(ctx, entity)
-		mqttclient.SendMessage("/UIOT/HB/T31/GENMODEL", entity)
+		s.publisher.SendMessage("/UIOT/HB/T31/GENMODEL", entity)
 	}()
 
 	return true, nil

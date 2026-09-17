@@ -2,6 +2,7 @@ package controller
 
 import (
 	"archive/zip"
+	"context"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
@@ -22,9 +23,9 @@ import (
 	"time"
 )
 
-func InstallTopoGraphRouter(router *gin.Engine) {
+func InstallTopoGraphRouter(router *gin.Engine, srv *service.Service) {
 	g := router.Group("/topoGraph")
-	topoGraphCtrl := newTopoGraphController(service.NewService())
+	topoGraphCtrl := newTopoGraphController(srv)
 	g.POST("/queryGraphInfoByFeeder", topoGraphCtrl.queryGraphInfoByFeeder)
 	g.POST("/graphPageQuery", topoGraphCtrl.graphPageQuery)
 	g.POST("/delGraph", topoGraphCtrl.delGraph)
@@ -255,10 +256,17 @@ func (ctrl *TopoGraphController) batchRegenerate(c *gin.Context) {
 		response.WriteDasResponse(c, err, nil)
 		return
 	}
+	// P0 整改：async goroutine 必须有独立的 ctx（WithoutCancel）+ recover 防 panic 拉崩进程
+	asyncCtx := context.WithoutCancel(c.Request.Context())
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Errorf("UpdateModelWithoutCIMFile async panic recovered: %v", r)
+			}
+		}()
 		for _, graph := range graphs {
 			graphId, _ := strconv.ParseInt(graph.ID, 10, 64)
-			_ = ctrl.topoGraphService.UpdateModelWithoutCIMFile(c, &api.BatchUploadCIMFileReq{
+			_ = ctrl.topoGraphService.UpdateModelWithoutCIMFile(asyncCtx, &api.BatchUploadCIMFileReq{
 				GraphId:     graphId,
 				DrawType:    enums.DrawTypeEnum(graph.DrawType),
 				SubregionId: req.SubRegionId,

@@ -6,13 +6,13 @@ import (
 	das_config_api "git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/das-graph-server/config"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopofile"
 	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopograph"
 	"git.utapp.cn/das-go/internal/das-graph-server/store"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
-	"git.utapp.cn/das-go/internal/das-graph-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/converter"
 	api2 "git.utapp.cn/das-go/internal/pkg/httpclient/api"
@@ -23,7 +23,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/utilx/idutil"
 	"github.com/FalkorDB/falkordb-go/v2"
-	"github.com/spf13/viper"
 	"io"
 	"mime/multipart"
 	"os"
@@ -135,6 +134,10 @@ type topoGraphService struct {
 	graphModelSrv GraphModelService
 	topoFileSrv   TopoFileService
 	graphdb       *falkordb.FalkorDB
+	// S1-3 整改：注入业务配置，便于在不依赖 viper 的前提下访问 yt.* / usf.* 等参数
+	graphCfg *config.GraphConfig
+	// S1-2 整改：MQTT publisher 注入，取代全局 mqttclient.SendMessage
+	publisher MqttPublisher
 }
 
 func newTopoGraphService(srv *Service) TopoGraphService {
@@ -144,6 +147,10 @@ func newTopoGraphService(srv *Service) TopoGraphService {
 		graphModelSrv: srv.GraphModelService(),
 		topoFileSrv:   srv.TopoFileService(),
 		graphdb:       srv.graphdb,
+		// S1-3 整改：从 Service 注入业务配置
+		graphCfg: srv.graphCfg,
+		// S1-2 整改：注入 publisher
+		publisher: srv.publisher,
 	}
 }
 
@@ -912,7 +919,7 @@ func (s *topoGraphService) ChangeVersionAndGenModel(ctx context.Context, id int6
 			}
 			// 更新状态
 			_, _ = s.repo.UpdateById(ctx, entity)
-			mqttclient.SendMessage("/UIOT/HB/T31/GENMODEL", entity)
+			s.publisher.SendMessage("/UIOT/HB/T31/GENMODEL", entity)
 		}()
 		cleanSuccess := false
 		if err := s.graphModelSrv.cleanModel(ctx, strconv.Itoa(int(entity.ID))); err != nil {
@@ -1594,8 +1601,8 @@ func (s *topoGraphService) getLowVoltageAreasInfo(idPropertiesMap map[string]map
 func (s *topoGraphService) getLowVoltageAreaUserInfo(idPropertiesMap map[string]map[string]string) map[string]*api2.LowVoltageAreaUserInfo {
 	lowVoltageAreaUserInfoMap := make(map[string]*api2.LowVoltageAreaUserInfo)
 
-	// 获取EnergyConsumerPsrType配置（从viper读取，逗号分隔的字符串）
-	energyConsumerPsrTypeStr := viper.GetString("usf.energyConsumerPsrType")
+	// 获取EnergyConsumerPsrType配置（S1-3 整改：从 graphCfg 读取，逗号分隔的字符串）
+	energyConsumerPsrTypeStr := s.graphCfg.UsfEnergyConsumerPsrType
 	var energyConsumerPsrTypes []string
 	if energyConsumerPsrTypeStr != "" {
 		energyConsumerPsrTypes = strings.Split(energyConsumerPsrTypeStr, ",")

@@ -132,14 +132,17 @@ func (s *GenericAPIServer) PrepareRun() preparedGenericAPIServer {
 
 // Run spawns the http server. It only returns when the port cannot be listened on initially.
 func (s *GenericAPIServer) Run() error {
-	// For scalability, use custom HTTP configuration mode here
+	// P0 整改：服务端超时配置（防止 Slowloris 攻击 + 限制慢请求）
+	// ShutdownTimeout 默认 30s，可通过 Config.ShutdownTimeout 覆盖
+	if s.ShutdownTimeout == 0 {
+		s.ShutdownTimeout = 30 * time.Second
+	}
 	s.insecureServer = &http.Server{
-		Addr:    s.InsecureServingInfo.Address,
-		Handler: s,
-		// ReadTimeout:    10 * time.Second,
-		// WriteTimeout:   10 * time.Second,
-		// MaxHeaderBytes: 1 << 20,
-
+		Addr:         s.InsecureServingInfo.Address,
+		Handler:      s,
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 30 * time.Second,
+		IdleTimeout:  60 * time.Second,
 	}
 
 	// For scalability, use custom HTTP configuration mode here
@@ -243,9 +246,11 @@ func (s *GenericAPIServer) Run() error {
 
 // Close graceful shutdown the api server.
 func (s *GenericAPIServer) Close() {
-	// The context is used to inform the server it has 10 seconds to finish
-	// the request it is currently handling
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// P0 整改：使用配置化的 ShutdownTimeout（默认 30s），避免硬编码
+	if s.ShutdownTimeout == 0 {
+		s.ShutdownTimeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), s.ShutdownTimeout)
 	defer cancel()
 
 	//if err := s.secureServer.Shutdown(ctx); err != nil {

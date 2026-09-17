@@ -14,7 +14,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/utilx/idutil"
 	"github.com/beevik/etree"
-	"github.com/spf13/viper"
 	"math"
 	"mime/multipart"
 	"regexp"
@@ -51,9 +50,10 @@ func (s *topoGraphService) buildDrawBatchApiRequestArgs(req *api.BatchUploadCIMF
 		args := &api2.DrawBatchReq{}
 
 		// 设置 algorithmConfig
+		// S1-3 整改：从 graphCfg 读取，不再直接 viper.Get
 		algoConfig := map[string]interface{}{
-			"DONT_MERGE_COMBINE_SWITCH": viper.GetBool("yt.dontMergeCombineSwitch"),
-			"SKIP_SHAPE_NAME":           viper.GetString("yt.skipShapeName"),
+			"DONT_MERGE_COMBINE_SWITCH": s.graphCfg.YtDontMergeCombineSwitch,
+			"SKIP_SHAPE_NAME":           s.graphCfg.YtSkipShapeName,
 		}
 		args.AlgorithmConfig = algoConfig
 
@@ -475,8 +475,8 @@ func (s *topoGraphService) getAllShellBreaker(mrid string, t int) ([]*api2.Equip
 
 // sortConfigItems 根据 priorityOrder 排序 configItems
 func (s *topoGraphService) sortConfigItems(configItems []*api2.ConfigItem) {
-	// 从配置读取优先级顺序，默认值为 "TotW,TotVar,LinV_phsAB,A_phsA"
-	priorityOrderStr := viper.GetString("yt.priorityOrder")
+	// S1-3 整改：从 graphCfg 读取优先级顺序，默认值为 "TotW,TotVar,LinV_phsAB,A_phsA"
+	priorityOrderStr := s.graphCfg.YtPriorityOrder
 	if priorityOrderStr == "" {
 		priorityOrderStr = "TotW,TotVar,LinV_phsAB,A_phsA"
 	}
@@ -1125,8 +1125,8 @@ func (s *topoGraphService) drawLowVoltageAreas(fileName string, cimFile *multipa
 	drawBatchArgs := &api2.DrawLowVoltageAreas{
 		MeasurementConfigs: measurementConfigs,
 		Configs: map[string]interface{}{
-			"DONT_MERGE_COMBINE_SWITCH": viper.GetBool("yt.dontMergeCombineSwitch"),
-			"SKIP_SHAPE_NAME":           viper.GetString("yt.skipShapeName"),
+			"DONT_MERGE_COMBINE_SWITCH": s.graphCfg.YtDontMergeCombineSwitch,
+			"SKIP_SHAPE_NAME":           s.graphCfg.YtSkipShapeName,
 		},
 	}
 	fr, err := cimFile.Open()
@@ -1223,11 +1223,11 @@ func (s *topoGraphService) buildDedicatedAreaDiagramParams(req *api.GenerateDedi
 	// 为每个 CIM 文件创建参数
 	args := &api2.DrawBatchReq{}
 	// 设置 algorithmConfig
-	algoConfig := map[string]interface{}{
-		"DONT_MERGE_COMBINE_SWITCH": viper.GetBool("yt.dontMergeCombineSwitch"),
-		"SKIP_SHAPE_NAME":           viper.GetString("yt.skipShapeName"),
-	}
-	args.AlgorithmConfig = algoConfig
+algoConfig := map[string]interface{}{
+			"DONT_MERGE_COMBINE_SWITCH": s.graphCfg.YtDontMergeCombineSwitch,
+			"SKIP_SHAPE_NAME":           s.graphCfg.YtSkipShapeName,
+		}
+		args.AlgorithmConfig = algoConfig
 	args.AlgorithmType = "FEEDER_LOWVOLTAGEAREAS"
 	// 设置 drawType
 	args.DrawType = "FEEDLOWVOLTAGEAREASUSER"

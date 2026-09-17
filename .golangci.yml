@@ -1,0 +1,203 @@
+# golangci-lint v2 配置文件
+#
+# 规范文档：docs/CODE_STYLE.md
+# 配套命令：
+#   golangci-lint run ./...
+#   golangci-lint run --fix ./...
+#
+# 版本：golangci-lint v2.13.x（推荐 v2.13.2+）
+
+version: "2"
+
+# -----------------------------------------------------------------------------
+# 运行选项
+# -----------------------------------------------------------------------------
+run:
+  # 超时（首次运行需要拉 linter 索引，给足时间）
+  timeout: 10m
+  # 并发（CI 建议 1，本地可放宽）
+  concurrency: 0
+  # 允许的最大 issue 数（避免雪崩式报错掩盖真实问题）
+  issues-exit-code: 1
+  tests: true
+  # 跳过 vendor
+  modules-download-mode: readonly
+  # 打印耗时（debug 用）
+  print-usage-simple: true
+
+# -----------------------------------------------------------------------------
+# 输出配置
+# -----------------------------------------------------------------------------
+output:
+  formats:
+    - format: colored-line-number
+      path: stdout
+    - format: junit-xml
+      path: reports/golangci-lint.xml
+
+# -----------------------------------------------------------------------------
+# Linter 启用清单
+# -----------------------------------------------------------------------------
+linters:
+  default: standard          # 启用 go vet 全部
+  enable:
+    # === ctx 传播强制 ===
+    - contextcheck           # ctx 是否正确传递
+    - contexttimeout         # 检查 HTTP/RPC 超时配置
+
+    # === 错误处理 ===
+    - errcheck               # 未检查的 error
+    - errorlint              # error 比较/包装规范
+    - nilerr                 # 返回 nil 时禁止 err != nil
+    - nilnil                 # 禁止 func() (nil, nil)
+
+    # === 性能 / 资源 ===
+    - bodyclose              # HTTP response body 必须 close
+    - makezero               # make([]T, len) 应改为 make([]T, 0, len)
+    - prealloc              # slice 预分配
+
+    # === 代码风格 ===
+    - gofmt                  # 强制格式
+    - goimports              # import 排序
+    - gocritic              # 通用审查（启用 subset）
+    - gocyclo               # 圈复杂度阈值
+    - ineffassign           # 无效赋值
+
+    # === 安全 / 正确性 ===
+    - exportloopref        # 修复循环变量捕获（Go 1.22+ 已默认，但保留）
+    - gosec                # 安全检查
+    - sqlrows              # sql.Rows 必须关闭
+    - rowserrcheck         # sql.Rows.Err() 必须检查
+
+    # === API 一致性 ===
+    - goconst              # 重复字符串建议为常量
+    - misspell             # 拼写检查（支持中文注释 skip）
+
+  disable:
+    # 暂时关闭，避免大规模 warning 阻塞整改
+    - dupl                  # 重复代码（业务逻辑会重复）
+    - funlen               # 函数行数（业务函数较长）
+    - lll                  # 行长度（暂不强制）
+    - wsl                  # whitespace style（与 gofmt 冲突）
+    - nlreturn            # return 前空行（风格）
+    - varnamelen          # 变量名长度
+    - paralleltest        # t.Parallel 强制（先放宽）
+    - tparallel           # 同上
+    - exhaustruct         # 结构体字段全初始化（成本高）
+    - wrapcheck           # 错误包装检查（业务允许传透）
+
+  # all 集合里的额外启用
+  settings:
+    # === 圈复杂度阈值 ===
+    gocyclo:
+      min-complexity: 20
+
+    # === 行长度（即使不用 lll，给 goimports 一个上限）===
+    goimports:
+      local-prefixes:
+        - git.utapp.cn/das-go
+
+    # === gocritic subset ===
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
+        - experimental
+      disabled-checks:
+        - hugeParam            # 大参数不强制
+        - rangeValCopy         # range value copy
+        - commentedOutCode     # 注释掉的代码允许
+
+    # === gosec 阈值 ===
+    gosec:
+      excludes:
+        - G107                  # URL 拼接（业务允许）
+
+    # === errlinter 配置 ===
+    errorlint:
+      # error 比较必须是 IS/As，不允许 ==
+      asserts: true
+      comparison: true
+
+    # === gofmt 设置 ===
+    gofmt:
+      simplify: true
+
+    # === prealloc ===
+    prealloc:
+      simple: true
+      range-loops: true
+      for-loops: false
+
+  # -----------------------------------------------------------------------------
+  # 豁免目录（自动生成、第三方）
+  # -----------------------------------------------------------------------------
+  exclusions:
+    rules:
+      # 允许自动生成代码
+      - path: model/das-topo-hb/
+        text: "any"
+        linters:
+          - all
+      # store/database 下的 generate 文件
+      - path: store/database/migrate_database.gen.go
+        linters:
+          - all
+      # api-doc 由 swag 生成
+      - path: api-doc/
+        linters:
+          - all
+      # 测试文件放宽（contextcheck 在 mock 中常需要 ctx）
+      - path: _test\.go$
+        linters:
+          - contextcheck
+          - errcheck
+          - gosec
+        text: "G104"
+      # 注释里的中文/英文术语（misspell 误报）
+      - text: "comment"
+        linters:
+          - misspell
+
+# -----------------------------------------------------------------------------
+# Issue 过滤
+# -----------------------------------------------------------------------------
+issues:
+  # 同一 linter 同一文件重复 issue 只报一次
+  uniq-by-line: true
+  # 默认排除的 issue 类型
+  exclude-rules:
+    # 导出字段名（业务允许）
+    - linters:
+        - revive
+      text: "exported.*should have comment"
+    # main 函数允许
+    - linters:
+        - gochecknoglobals
+      path: cmd/
+
+  # 最大 issue 数（防雪崩）
+  max-issues-per-linter: 50
+  max-same-issues: 3
+
+# -----------------------------------------------------------------------------
+# 严重级别（仅 error 阻塞 CI）
+# -----------------------------------------------------------------------------
+severity:
+  default: warning
+  rules:
+    - linters:
+        - contextcheck
+        - errorlint
+        - errcheck
+      severity: error
+    - linters:
+        - gofmt
+        - goimports
+      severity: error
+    - linters:
+        - gosec
+      severity: error
+      paths:
+        - internal/

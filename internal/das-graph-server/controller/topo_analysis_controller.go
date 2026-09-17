@@ -9,8 +9,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func InstallTopoAnalysisRouter(router *gin.Engine) {
-	topoCtrl := newTopoController(service.NewService())
+func InstallTopoAnalysisRouter(router *gin.Engine, srv *service.Service) {
+	topoCtrl := newTopoController(srv)
 	// 原着色服务
 	router.GET("/color/islandColor", topoCtrl.islandColor)
 	router.GET("/color/powerTrace", topoCtrl.powerTrace)
