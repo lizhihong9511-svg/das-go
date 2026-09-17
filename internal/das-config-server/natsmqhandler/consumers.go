@@ -3,8 +3,10 @@ package natsmqhandler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/alarmmessageconsumer"
 	"git.utapp.cn/das-go/internal/das-config-server/mqhandler/basicalarmconsumer"
@@ -44,7 +46,6 @@ func RegisterConsumers(srv srv_interface.Service) func(*message.NATSConsumerRegi
 		}{
 			{AlarmMessageSubject, alarmMessageHandler(srv), consumerQueueGroup(queueGroupPrefix, "alarm-message")},
 			{BasicAlarmSubject, basicAlarmHandler(srv), consumerQueueGroup(queueGroupPrefix, "basic-alarm")},
-			{FrequentAlarmSubject, frequentAlarmHandler(srv), consumerQueueGroup(queueGroupPrefix, "frequent-alarm")},
 			{HistoryOperateSubject, historyOperateHandler(srv), consumerQueueGroup(queueGroupPrefix, "history-operate")},
 			{ZNYFK_YXCHG, ZNYFKYXCHGHandler(srv), consumerQueueGroup(queueGroupPrefix, "yx-change")},
 		}
@@ -90,13 +91,13 @@ func basicAlarmHandler(srv srv_interface.Service) nats.MsgHandler {
 	}
 }
 
-func frequentAlarmHandler(srv srv_interface.Service) nats.MsgHandler {
-	return func(msg *nats.Msg) {
-		handleNATSMessage(msg, "frequent alarm", func() error {
-			return frequentalarmconsumer.HandleMessage(context.Background(), srv, msg.Data)
-		})
-	}
-}
+//func frequentAlarmHandler(srv srv_interface.Service) nats.MsgHandler {
+//	return func(msg *nats.Msg) {
+//		handleNATSMessage(msg, "frequent alarm", func() error {
+//			return frequentalarmconsumer.HandleMessage(context.Background(), srv, msg.Data)
+//		})
+//	}
+//}
 
 func historyOperateHandler(srv srv_interface.Service) nats.MsgHandler {
 	return func(msg *nats.Msg) {
@@ -108,7 +109,33 @@ func historyOperateHandler(srv srv_interface.Service) nats.MsgHandler {
 func ZNYFKYXCHGHandler(srv srv_interface.Service) nats.MsgHandler {
 	return func(msg *nats.Msg) {
 		handleNATSMessage(msg, "ZNYFK_YXCHG", func() error {
-			return uiot_yx_consumer.HandleMessage(context.Background(), srv, msg.Data)
+			ctx := context.Background()
+			data := msg.Data
+			// 修复：两路业务（频繁告警 + 遥信变位）在同一 handler 内并行处理，避免串行阻塞；
+			// 各自失败的错误使用 errors.Join 聚合，任一失败都返回，
+			// 这样 NATS ACK/Nack 行为可控，外部也能从日志看到具体哪一路失败。
+			var (
+				wg    sync.WaitGroup
+				fqErr error
+				uiErr error
+			)
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				if err := frequentalarmconsumer.HandleMessage(ctx, srv, data); err != nil {
+					log.Errorf("频繁告警处理失败 [subject=%s]: %v", msg.Subject, err)
+					fqErr = fmt.Errorf("frequent alarm: %w", err)
+				}
+			}()
+			go func() {
+				defer wg.Done()
+				if err := uiot_yx_consumer.HandleMessage(ctx, srv, data); err != nil {
+					log.Errorf("遥信变位处理失败 [subject=%s]: %v", msg.Subject, err)
+					uiErr = fmt.Errorf("uiot yx: %w", err)
+				}
+			}()
+			wg.Wait()
+			return errors.Join(fqErr, uiErr)
 		})
 	}
 }

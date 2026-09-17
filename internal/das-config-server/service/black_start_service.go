@@ -634,10 +634,6 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	b.publishUploadMsg(controller, constant.GridConnStartReadySt)
 	// ========== 步骤3：储能循环调压 ==========
 	b.runVoltageAdjustLoop(c, equipmentEntity, controller, history, powerAreaMrid, microgridMrid)
-	// BUG 修复：原代码 newYxResetMsg 返回 bool 被忽略，遥信复归失败无感知；改为加错误日志。
-	if !b.newYxResetMsg(controller.Mrid, constant.GridConnStartReadySt, AlarmValueInactive) {
-		log.Errorf("并网流程结束，遥信复归消息下发失败, controller=%s", controller.Mrid)
-	}
 }
 
 // runVoltageAdjustLoop 并网调压迭代循环
@@ -709,9 +705,6 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 				log.Errorf("mqtt发布并网报告消息失败,switchMrid:%s", switchMrid)
 			}
 			b.saveHistory(c, history)
-			if !b.newYxResetMsg(controller.Mrid, constant.GridConnStartReadySt, AlarmValueInactive) {
-				log.Errorf("ctx 取消时遥信复归消息下发失败, controller=%s", controller.Mrid)
-			}
 			b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure)
 			return
 		}
@@ -745,8 +738,6 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 				log.Errorf("mqtt发布并网报告消息失败,switchMrid:%s", switchMrid)
 			}
 			b.saveHistory(c, history)
-			// 新增：中断场景也需要复归遥信，避免前端状态长期停留"调压中"
-			b.newYxResetMsg(controller.Mrid, constant.GridConnStartReadySt, AlarmValueInactive)
 			b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure)
 			return
 		}
@@ -1480,9 +1471,8 @@ func (b *blackStartService) newOffGridMsg(equip *tbaseequipment.TBaseEquipment, 
 }
 
 // newUploadMsg 构造统一上送主站MQ消息结构体
-func (b *blackStartService) newUploadMsg(equip *tbaseequipment.TBaseEquipment, reason string) (api.GridAcqMq, api.YxChangeWrapper) {
+func (b *blackStartService) newUploadMsg(equip *tbaseequipment.TBaseEquipment, reason string) api.GridAcqMq {
 	var gridAcqMq api.GridAcqMq
-	var yxChange api.YxChangeWrapper
 	gridAcqMq.Code = codeYXCHG
 	var data []api.ItemData
 	data = append(data, api.ItemData{
@@ -1492,26 +1482,37 @@ func (b *blackStartService) newUploadMsg(equip *tbaseequipment.TBaseEquipment, r
 		Time:    time.Now().UnixMilli(),
 	})
 	gridAcqMq.Data = data
-	yxChange.Code = codeYXCHG
-	yxChange.Time = time.Now().UnixMilli()
-	yxChange.Data = append(yxChange.Data, &api.Item{
-		Mrid:    equip.Mrid + ":" + reason,
-		Quality: QualityGood,
-		Value:   AlarmValueActive,
-	})
-	return gridAcqMq, yxChange
+	return gridAcqMq
 }
 
-// 遥信复归
-func (b *blackStartService) newYxResetMsg(mrid, reason string, value int) bool {
+// 并网遥信复归,只给指定遥信置为1其他全部置为0
+func (b *blackStartService) newYxResetMsg(mrid, reason string) bool {
+	var yxMrid []tscadayx.TScadaYx
+	err := b.srv.Store().GetGORMDB().WithContext(context.Background()).Model(&tscadayx.TScadaYx{}).Where("equipment_mrid = ?", mrid).Find(&yxMrid).Error
+	if err != nil {
+		log.Errorf("设备mrid：%s查询遥信失败: %v", mrid, err)
+		return false
+	}
 	var yxChange api.YxChangeWrapper
 	yxChange.Code = codeYXCHG
 	yxChange.Time = time.Now().UnixMilli()
-	yxChange.Data = append(yxChange.Data, &api.Item{
-		Mrid:    mrid + ":" + reason,
-		Quality: QualityGood,
-		Value:   value,
-	})
+	if len(yxMrid) > 0 {
+		for _, yx := range yxMrid {
+			if yx.ProAttr == reason {
+				yxChange.Data = append(yxChange.Data, &api.Item{
+					Mrid:    yx.Mrid,
+					Quality: QualityGood,
+					Value:   AlarmValueActive,
+				})
+			} else {
+				yxChange.Data = append(yxChange.Data, &api.Item{
+					Mrid:    yx.Mrid,
+					Quality: QualityGood,
+					Value:   AlarmValueInactive,
+				})
+			}
+		}
+	}
 	return utils.MqttPublishJSON(b.mqttCli, ZNYFK_ACQ_YX, 0, false, yxChange)
 }
 
@@ -2066,14 +2067,14 @@ func (b *blackStartService) PublishBlackStartState(microgridMrid, action, step s
 // 必须使用 QoS 1 确保主站至少收一次（自平衡服务已为 MQTT 丢包做过并网自检兜底）。
 // 本地遥信变位（ZNYFK_ACQ_YX）仍使用 QoS 0，因前端订阅会自行重拉最新值。
 func (b *blackStartService) publishUploadMsg(controller *tbaseequipment.TBaseEquipment, status string) {
-	uploadMsg, yxChangeMsg := b.newUploadMsg(controller, status)
+	uploadMsg := b.newUploadMsg(controller, status)
 	// BUG 修复：原代码命名 `err` 但 MqttPublishJSON 返回 bool，!err 失败时打印 err=false 没有诊断价值。
 	// 改为 mqRes 把失败状态本身打出来。
 	if mqRes := utils.MqttPublishJSON(b.mqttCli, YxUploadTopic, MQTTQoSAtLeastOnce, false, uploadMsg); !mqRes {
 		log.Errorf("mqtt发布主站遥信上送消息失败, mqRes=%v", mqRes)
 	}
-	if mqRes := utils.MqttPublishJSON(b.mqttCli, ZNYFK_ACQ_YX, MQTTQoSAtMostOnce, false, yxChangeMsg); !mqRes {
-		log.Errorf("mqtt发布本地遥信变更消息失败, mqRes=%v", mqRes)
+	if msgRes := b.newYxResetMsg(controller.Mrid, status); !msgRes {
+		log.Errorf("mqtt发布本地遥信变更消息失败, msgRes=%v", msgRes)
 	}
 }
 
