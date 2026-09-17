@@ -89,7 +89,10 @@ func run(opts *options.Options) app.RunFunc {
 		}
 
 		// MQTT
-		err = initMqtt(opts.MQTTOptions)
+		if err := initMqtt(opts.MQTTOptions); err != nil {
+			// P0 整改：必须返回错误，不允许吞错
+			return fmt.Errorf("init mqtt: %w", err)
+		}
 
 		cfg, err := config.CreateConfigFromOptions(opts)
 		if err != nil {

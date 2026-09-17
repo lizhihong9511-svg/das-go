@@ -14,18 +14,34 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"os"
 	"strconv"
-	"strings"
 )
 
-// TopoFileService 拓扑文件服务接口
+// TopoFileService 拓扑文件服务接口。
+//
+// 管理图形版本下的 CIM / SVG / USF 等文件元数据与本地存储路径。
 type TopoFileService interface {
+	// GetGraphFileVersion 获取指定图形各类型文件的最新版本号。
 	GetGraphFileVersion(ctx context.Context, graphId int64) (map[enums.TopoFileTypeEnum]int, error)
+
+	// SaveBatch 批量保存文件元数据记录。
 	SaveBatch(ctx context.Context, files []*ttopofile.TTopoFile) error
+
+	// GraphVersionPageQuery 分页查询图形的版本历史。
 	GraphVersionPageQuery(ctx context.Context, req *api.GraphVersionPageQuery) ([]*api.GraphVersionVO, int64, error)
+
+	// GetDisplaySVGPath 获取用于展示的 SVG 文件路径（带缓存）。
 	GetDisplaySVGPath(ctx context.Context, graphId int64, version int) (string, error)
+
+	// DeleteGraphFile 删除指定版本的所有文件（含本地存储）。
 	DeleteGraphFile(ctx context.Context, graphId int64, version int) (bool, error)
+
+	// GetFileStoragePath 拼接文件的本地存储绝对路径（不入库，仅路径计算）。
 	GetFileStoragePath(ctx context.Context, graphId int64, version int, fileType string) (string, error)
+
+	// GetByGraphIdAndVersion 获取指定图形+版本的所有类型文件。
 	GetByGraphIdAndVersion(ctx context.Context, graphId int64, version int) ([]*ttopofile.TTopoFile, error)
+
+	// GetByVersionAndType 获取指定图形+版本+类型的单个文件记录。
 	GetByVersionAndType(ctx context.Context, graphId int64, version int, fileType enums.TopoFileTypeEnum) (*ttopofile.TTopoFile, error)
 }
 
@@ -131,8 +147,6 @@ func (s *topoFileService) DeleteGraphFile(ctx context.Context, graphId int64, ve
 		return false, err
 	}
 	for _, f := range files {
-		storageSpace := getLocalDirectory()
-		strings.HasPrefix(converter.StringValue(f.FilePath), storageSpace)
 		os.Remove(converter.StringValue(f.FilePath))
 	}
 	return true, nil

@@ -6,13 +6,13 @@ import (
 	das_config_api "git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/das-graph-server/config"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopofile"
 	"git.utapp.cn/das-go/internal/das-graph-server/model/das-topo-hb/ttopograph"
 	"git.utapp.cn/das-go/internal/das-graph-server/store"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
-	"git.utapp.cn/das-go/internal/das-graph-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/converter"
 	api2 "git.utapp.cn/das-go/internal/pkg/httpclient/api"
@@ -23,7 +23,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/utilx/idutil"
 	"github.com/FalkorDB/falkordb-go/v2"
-	"github.com/spf13/viper"
 	"io"
 	"mime/multipart"
 	"os"
@@ -36,31 +35,72 @@ import (
 	"time"
 )
 
+// TopoGraphService 拓扑图核心业务接口。
+//
+// 覆盖图 CRUD、文件上传/更新、成图/重成图、版本切换、快照绑定等完整业务能力。
+// 所有方法均接收 ctx 以支持 tracing 与取消传播。
 type TopoGraphService interface {
+	// GraphPageQuery 分页查询拓扑图列表，支持名称模糊查询、类型筛选等。
 	GraphPageQuery(ctx context.Context, req *api.TopoGraphReq) ([]*api.TopoGraphVO, int64, error)
+
+	// QueryGraphInfoByFeeder 查询指定馈线下挂接的图形树（按目录层级组织）。
 	QueryGraphInfoByFeeder(ctx context.Context, feederId string, name string) (*api.TopoGraphVOTree, error)
+
+	// GetGraphList 按成图类型获取图形列表（全量）。
 	GetGraphList(ctx context.Context, drawType string) ([]*api.TopoGraphVO, error)
+
+	// GetByIds 根据 ID 集合批量获取图形信息。
 	GetByIds(ctx context.Context, ids []string) ([]*api.TopoGraphVO, error)
+
+	// DelGraph 删除单个图形（含图文件、缓存、图数据库节点）。
 	DelGraph(ctx context.Context, dto api.TopoGraphVO) (bool, error)
+
+	// DelGraphByGraphName 按图形名称删除图形。
 	DelGraphByGraphName(ctx context.Context, graphName string) (bool, error)
+
+	// DelGraphs 批量删除多个图形。
 	DelGraphs(ctx context.Context, graphIds []string) (bool, error)
+
+	// CleanGraphModel 清理图形模型（保留图形记录，清空缓存与图数据库）。
 	CleanGraphModel(ctx context.Context, graphId string) (bool, error)
+
+	// BatchImport 批量导入图文件并触发成图。
 	BatchImport(ctx context.Context, req *api.BatchImportReq) ([]string, error)
+
+	// UploadCIMFiles 批量上传 CIM/SVG/USF 文件并成图（全流程）。
 	UploadCIMFiles(ctx context.Context, req *api.BatchUploadCIMFileReq) (*api.BatchUploadResultVO, error)
+
+	// UpdateModelWithoutCIMFile 仅更新模型（不上传 CIM 文件）。
 	UpdateModelWithoutCIMFile(ctx context.Context, req *api.BatchUploadCIMFileReq) error
+
+	// UpdateModelWithCIMFile 上传 CIM 文件并更新模型（含成图）。
 	UpdateModelWithCIMFile(ctx context.Context, req *api.BatchUploadCIMFileReq) error
+
+	// UploadCIMFileOnly 仅上传 CIM 文件到本地存储，不更新模型。
 	UploadCIMFileOnly(ctx context.Context, req *api.BatchUploadCIMFileReq) error
+
+	// BindUsfFileToLedger 绑定 USF 文件到台账。
 	BindUsfFileToLedger(ctx context.Context, req *api.BindUsfFileToLedgerReq) error
+
+	// GetModelGenQueueSize 获取模型生成队列当前长度（用于监控/限流）。
 	GetModelGenQueueSize(ctx context.Context) int
+
+	// ChangeVersionAndGenModel 切换版本号并触发模型生成。
 	ChangeVersionAndGenModel(ctx context.Context, id int64, regionId string, version int, generateLedger bool) error
+
+	// RebindAnalogsToUsf 重新绑定遥测到 USF 文件（修改图后同步台账）。
 	RebindAnalogsToUsf(ctx context.Context, graphId int64, subregionId string, updateBy string) error
 
+	// UpdateCIMFile 更新指定图的 CIM 文件并触发模型重建。
 	UpdateCIMFile(ctx context.Context, cimFile *multipart.FileHeader, subregionId string, updateBy string, graphId int64) error
-	// UpdateUSFFile 更新usf文件,只更新svg图，不更新cim文件
+
+	// UpdateUSFFile 更新 usf 文件，只更新 svg 图，不更新 cim 文件。
 	UpdateUSFFile(ctx context.Context, usfFile *multipart.FileHeader, graphId int64, version int) error
-	// GenerateDedicatedAreaDiagram 生成专变台区图
+
+	// GenerateDedicatedAreaDiagram 生成专变台区图。
 	GenerateDedicatedAreaDiagram(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) error
-	// GenerateFeederBalanceDiagram 生成馈线平衡图
+
+	// GenerateFeederBalanceDiagram 生成馈线平衡图。
 	GenerateFeederBalanceDiagram(ctx context.Context, req *api.GenerateFeederBalanceDiagramReq) error
 }
 
@@ -135,6 +175,10 @@ type topoGraphService struct {
 	graphModelSrv GraphModelService
 	topoFileSrv   TopoFileService
 	graphdb       *falkordb.FalkorDB
+	// S1-3 整改：注入业务配置，便于在不依赖 viper 的前提下访问 yt.* / usf.* 等参数
+	graphCfg *config.GraphConfig
+	// S1-2 整改：MQTT publisher 注入，取代全局 mqttclient.SendMessage
+	publisher MqttPublisher
 }
 
 func newTopoGraphService(srv *Service) TopoGraphService {
@@ -144,6 +188,10 @@ func newTopoGraphService(srv *Service) TopoGraphService {
 		graphModelSrv: srv.GraphModelService(),
 		topoFileSrv:   srv.TopoFileService(),
 		graphdb:       srv.graphdb,
+		// S1-3 整改：从 Service 注入业务配置
+		graphCfg: srv.graphCfg,
+		// S1-2 整改：注入 publisher
+		publisher: srv.publisher,
 	}
 }
 
@@ -167,7 +215,7 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 			return errors.WithCode(code.ErrBusinessCode, "usf文件校验失败: %s", usfCheckResultMsg)
 		}
 	}
-	files, err := s.usfConverter(req.File, req.IsGetCim, req.IsGetSvg)
+	files, err := s.usfConverter(ctx, req.File, req.IsGetCim, req.IsGetSvg)
 	if err != nil {
 		return errors.Wrapf(err, "调用usf转换接口出错")
 	}
@@ -255,7 +303,7 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 		}
 		for _, file := range files {
 			topoFileType, _ := s.suffixToEnum(filepath.Ext(file.Filename))
-			ossFile, err := s.storeFileLocally(file, topoFileType)
+			ossFile, err := s.storeFileLocally(ctx, file, topoFileType)
 			if err != nil {
 				return err
 			}
@@ -496,7 +544,7 @@ func (s *topoGraphService) BatchImport(ctx context.Context, req *api.BatchImport
 		filesToProcess = append(filesToProcess, fileItem)
 		// 根据文件后缀判定是否需要转换
 		if strings.HasSuffix(fileItem.Filename, ".usf") {
-			convertedFiles, err := s.usfConverter(fileItem, req.GetIsGetCim(), req.GetIsGetSvg())
+			convertedFiles, err := s.usfConverter(ctx, fileItem, req.GetIsGetCim(), req.GetIsGetSvg())
 			if err != nil {
 				tips = append(tips, "调用usf转换接口出错，异常为："+err.Error())
 				return tips, nil
@@ -611,7 +659,7 @@ func (s *topoGraphService) BatchImport(ctx context.Context, req *api.BatchImport
 			lastVersion := s.getLastVersion(typeVersionMap)
 
 			for topoFileType, infoVO := range fileMap {
-				ossFile, err := s.storeFileLocally(infoVO.File, topoFileType)
+				ossFile, err := s.storeFileLocally(ctx, infoVO.File, topoFileType)
 				if err != nil {
 					return err
 				}
@@ -674,7 +722,7 @@ func (s *topoGraphService) UpdateModelWithoutCIMFile(ctx context.Context, req *a
 		return err
 	}
 	if len(res.SuccessFiles) != 1 {
-		return errors.New("cim文件更新失败")
+		return errors.WithCode(code.ErrDatabase, "cim文件更新失败")
 	}
 	return nil
 }
@@ -689,7 +737,7 @@ func (s *topoGraphService) UpdateModelWithCIMFile(ctx context.Context, req *api.
 		return err
 	}
 	if len(res.SuccessFiles) != 1 {
-		return errors.New("cim文件更新失败")
+		return errors.WithCode(code.ErrDatabase, "cim文件更新失败")
 	}
 	return nil
 }
@@ -748,7 +796,7 @@ func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUpl
 	fileNameList := make([]string, 0)
 	cfFiles := make([]string, 0)
 	// 1. 云图自动成图接口
-	drawDataMap, err := s.executeAutoDraw(req)
+	drawDataMap, err := s.executeAutoDraw(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -779,8 +827,8 @@ func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUpl
 			// 生成usf,svg文件
 			usfData, _ := decodeBase64AndUnzip(graph.Output)
 			svgData, _ := decodeBase64AndUnzip(graph.SvgGzipBase64)
-			usfMultipartFile, _ := createMultipartFile(fileName, ".usf", usfData)
-			svgMultipartFile, _ := createMultipartFile(fileName, ".svg", svgData)
+			usfMultipartFile, _ := createMultipartFileCtx(ctx, fileName, ".usf", usfData)
+			svgMultipartFile, _ := createMultipartFileCtx(ctx, fileName, ".svg", svgData)
 			// 查询图实例
 			lastVersion := 0
 			graphEntity, err := s.repo.GetByGraphName(ctx, fileName)
@@ -822,19 +870,19 @@ func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUpl
 				failedFiles = append(failedFiles, fileName)
 				continue
 			}
-			cimFile, err := s.storeFileLocally(file, enums.TopoFileTypeXMLCIM)
+			cimFile, err := s.storeFileLocally(ctx, file, enums.TopoFileTypeXMLCIM)
 			if err != nil {
 				failedFiles = append(failedFiles, fileName)
 				log.Error("cim文件异常: %+v")
 				continue
 			}
-			usfFile, err := s.storeFileLocally(usfMultipartFile, enums.TopoFileTypeUSF)
+			usfFile, err := s.storeFileLocally(ctx, usfMultipartFile, enums.TopoFileTypeUSF)
 			if err != nil {
 				failedFiles = append(failedFiles, fileName)
 				log.Error("usf文件异常: %+v")
 				continue
 			}
-			svgFile, err := s.storeFileLocally(svgMultipartFile, enums.TopoFileTypeSVG)
+			svgFile, err := s.storeFileLocally(ctx, svgMultipartFile, enums.TopoFileTypeSVG)
 			if err != nil {
 				failedFiles = append(failedFiles, fileName)
 				log.Error("svg文件异常: %+v")
@@ -912,7 +960,7 @@ func (s *topoGraphService) ChangeVersionAndGenModel(ctx context.Context, id int6
 			}
 			// 更新状态
 			_, _ = s.repo.UpdateById(ctx, entity)
-			mqttclient.SendMessage("/UIOT/HB/T31/GENMODEL", entity)
+			s.publisher.SendMessage("/UIOT/HB/T31/GENMODEL", entity)
 		}()
 		cleanSuccess := false
 		if err := s.graphModelSrv.cleanModel(ctx, strconv.Itoa(int(entity.ID))); err != nil {
@@ -973,8 +1021,8 @@ func (s *topoGraphService) RebindAnalogsToUsf(ctx context.Context, graphId int64
 	if err != nil {
 		return errors.Wrap(err, "读取 cim 文件异常")
 	}
-	cimFile, _ := createMultipartFile(entity.GraphName, ".cim", string(cimData))
-	measurementConfigs, err := s.buildMeasurementConfigArgs(cimFile, enums.DrawTypeEnum(converter.StringValue(entity.DrawType)), true)
+	cimFile, _ := createMultipartFileCtx(ctx, entity.GraphName, ".cim", string(cimData))
+	measurementConfigs, err := s.buildMeasurementConfigArgs(ctx, cimFile, enums.DrawTypeEnum(converter.StringValue(entity.DrawType)), true)
 	if err != nil {
 		return err
 	}
@@ -992,14 +1040,14 @@ func (s *topoGraphService) RebindAnalogsToUsf(ctx context.Context, graphId int64
 		return errors.Wrap(err, "模型生成异常")
 	}
 	if resp.Usf == "" || resp.Svg == "" {
-		return errors.New("云图服务处返回空数据")
+		return errors.WithCode(code.ErrCallApi, "云图服务处返回空数据")
 	}
 	usfContent, _ := decodeBase64AndUnzip(resp.Usf)
 	svgContent, _ := decodeBase64AndUnzip(resp.Svg)
-	newUsfFile, _ := createMultipartFile(entity.GraphName, ".usf", usfContent)
-	newSvgFile, _ := createMultipartFile(entity.GraphName, ".svg", svgContent)
-	usfOssFile, _ := s.storeFileLocally(newUsfFile, enums.TopoFileTypeUSF)
-	svgOssFile, _ := s.storeFileLocally(newSvgFile, enums.TopoFileTypeSVG)
+	newUsfFile, _ := createMultipartFileCtx(ctx, entity.GraphName, ".usf", usfContent)
+	newSvgFile, _ := createMultipartFileCtx(ctx, entity.GraphName, ".svg", svgContent)
+	usfOssFile, _ := s.storeFileLocally(ctx, newUsfFile, enums.TopoFileTypeUSF)
+	svgOssFile, _ := s.storeFileLocally(ctx, newSvgFile, enums.TopoFileTypeSVG)
 	now := time.Now()
 	// 更新文件记录
 	topoUsfFileEntity.FilePath = converter.StringPtr(usfOssFile.FilePath)
@@ -1039,7 +1087,7 @@ func (s *topoGraphService) UpdateCIMFile(ctx context.Context, cimFile *multipart
 		graph.UpdateBy = converter.StringPtr(updateBy)
 	}
 	_, _ = s.repo.UpdateById(ctx, graph)
-	storageCimFile, err := s.storeFileLocally(cimFile, enums.TopoFileTypeXMLCIM)
+	storageCimFile, err := s.storeFileLocally(ctx, cimFile, enums.TopoFileTypeXMLCIM)
 	if err != nil {
 		log.Errorf("存储文件异常: %v", err)
 		return errors.WithCode(code.ErrBusinessCode, "存储文件异常")
@@ -1058,20 +1106,20 @@ func (s *topoGraphService) UpdateCIMFile(ctx context.Context, cimFile *multipart
 	} else {
 		fileName = cimFile.Filename[:dotIndex]
 	}
-	respData, err := s.drawLowVoltageAreas(fileName, cimFile, usfFile, converter.StringValue(graph.DrawType))
+	respData, err := s.drawLowVoltageAreas(ctx, fileName, cimFile, usfFile, converter.StringValue(graph.DrawType))
 	if err != nil {
 		return err
 	}
 	newSvgContent, _ := decodeBase64AndUnzip(respData.SvgGzipBase64)
 	newUsfContent, _ := decodeBase64AndUnzip(respData.Output)
-	newUsf, _ := createMultipartFile(fileName, ".usf", newUsfContent)
-	newSvg, _ := createMultipartFile(fileName, ".svg", newSvgContent)
-	newUsfOssFile, err := s.storeFileLocally(newUsf, enums.TopoFileTypeUSF)
+	newUsf, _ := createMultipartFileCtx(ctx, fileName, ".usf", newUsfContent)
+	newSvg, _ := createMultipartFileCtx(ctx, fileName, ".svg", newSvgContent)
+	newUsfOssFile, err := s.storeFileLocally(ctx, newUsf, enums.TopoFileTypeUSF)
 	if err != nil {
 		log.Errorf("存储文件异常: %v", err)
 		return errors.WithCode(code.ErrBusinessCode, "存储文件异常")
 	}
-	newSvgOssFile, err := s.storeFileLocally(newSvg, enums.TopoFileTypeSVG)
+	newSvgOssFile, err := s.storeFileLocally(ctx, newSvg, enums.TopoFileTypeSVG)
 	if err != nil {
 		log.Errorf("存储文件异常: %v", err)
 		return errors.WithCode(code.ErrBusinessCode, "存储文件异常")
@@ -1107,7 +1155,7 @@ func (s *topoGraphService) UploadCIMFileOnly(ctx context.Context, req *api.Batch
 			UpdateTime:     converter.TimePtr(time.Now()),
 			CreateTime:     converter.TimePtr(time.Now()),
 		}
-		f, _ := s.storeFileLocally(file, enums.TopoFileTypeXMLCIM)
+		f, _ := s.storeFileLocally(ctx, file, enums.TopoFileTypeXMLCIM)
 		fileEntity := createFileEntity(time.Now(), f, enums.TopoFileTypeXMLCIM, 0, graphId)
 		equipments, err := s.graphModelSrv.generateLedgerAndPoint(ctx, converter.StringValue(fileEntity.FilePath), strconv.FormatInt(graphEntity.ID, 10), req.SubregionId)
 		if err != nil {
@@ -1154,7 +1202,7 @@ func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart
 	}
 	var files = make([]*multipart.FileHeader, 0)
 
-	f, err := s.usfConverter(usfFile, false, true)
+	f, err := s.usfConverter(ctx, usfFile, false, true)
 	if err != nil {
 		log.Error(err.Error())
 		return errors.WithCode(code.ErrBusinessCode, "文件格式错误，请上传USF文件！")
@@ -1178,7 +1226,7 @@ func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart
 	fileEntities := make([]*ttopofile.TTopoFile, 0)
 	for _, file := range files {
 		fType, _ := s.suffixToEnum(filepath.Ext(file.Filename))
-		ossFile, _ := s.storeFileLocally(file, fType)
+		ossFile, _ := s.storeFileLocally(ctx, file, fType)
 		// 这里的版本号会自动加1，为了不修改版本号，这里需要-1
 		fileEntity := createFileEntity(now, ossFile, fType, version-1, graphId)
 		fileEntity.Size = converter.Int64Ptr(ossFile.Size)
@@ -1198,7 +1246,7 @@ func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart
 
 // GenerateDedicatedAreaDiagram 生成专变台区拓扑图
 func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) error {
-	args, err := s.buildDedicatedAreaDiagramParams(req)
+	args, err := s.buildDedicatedAreaDiagramParams(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -1207,7 +1255,7 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 		return err
 	}
 	if len(responseList) == 0 {
-		return errors.New("自动成图接口返回数据内容为空")
+		return errors.WithCode(code.ErrCallApi, "自动成图接口返回数据内容为空")
 	}
 	now := time.Now()
 	fileEntities := make([]*ttopofile.TTopoFile, 0)
@@ -1267,11 +1315,11 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 			usfData, _ := decodeBase64AndUnzip(graphData.Output)
 			svgData, _ := decodeBase64AndUnzip(graphData.SvgGzipBase64)
 
-			usfFile, _ := createMultipartFile(graphData.SrcName, ".usf", usfData)
-			svgFile, _ := createMultipartFile(graphData.SrcName, ".svg", svgData)
+			usfFile, _ := createMultipartFileCtx(ctx, graphData.SrcName, ".usf", usfData)
+			svgFile, _ := createMultipartFileCtx(ctx, graphData.SrcName, ".svg", svgData)
 
-			usfFileTmp, _ := s.storeFileLocally(usfFile, enums.TopoFileTypeUSF)
-			svgFileTmp, _ := s.storeFileLocally(svgFile, enums.TopoFileTypeSVG)
+			usfFileTmp, _ := s.storeFileLocally(ctx, usfFile, enums.TopoFileTypeUSF)
+			svgFileTmp, _ := s.storeFileLocally(ctx, svgFile, enums.TopoFileTypeSVG)
 
 			//cimFileEntity := createFileEntity(now, cimFileTmp, enums.TopoFileTypeXMLCIM, lastVersion, graphRecord.ID)
 			usfFileEntity := createFileEntity(now, usfFileTmp, enums.TopoFileTypeUSF, lastVersion, graphRecord.ID)
@@ -1469,12 +1517,12 @@ func (s *topoGraphService) processUserGraphs(ctx context.Context, req *api.Batch
 			svgData, _ := decodeBase64AndUnzip(userGraphSVG)
 
 			// 创建multipart文件对象
-			usfMultipartFile, _ := createMultipartFile(fileName, ".usf", usfData)
-			svgMultipartFile, _ := createMultipartFile(fileName, ".svg", svgData)
+			usfMultipartFile, _ := createMultipartFileCtx(ctx, fileName, ".usf", usfData)
+			svgMultipartFile, _ := createMultipartFileCtx(ctx, fileName, ".svg", svgData)
 
 			// 本地存储USF和SVG文件
-			usfFile, _ := s.storeFileLocally(usfMultipartFile, enums.TopoFileTypeUSF)
-			svgFile, _ := s.storeFileLocally(svgMultipartFile, enums.TopoFileTypeSVG)
+			usfFile, _ := s.storeFileLocally(ctx, usfMultipartFile, enums.TopoFileTypeUSF)
+			svgFile, _ := s.storeFileLocally(ctx, svgMultipartFile, enums.TopoFileTypeSVG)
 
 			// 生成文件实体记录（版本为0表示用户图文件）
 			usfFileEntity := createFileEntity(now, usfFile, enums.TopoFileTypeUSF, 0, userGraphID)
@@ -1536,7 +1584,7 @@ func (s *topoGraphService) getLastVersion(typeVersionMap map[enums.TopoFileTypeE
 	}
 	return maxVersion
 }
-func (s *topoGraphService) getLowVoltageAreasInfo(idPropertiesMap map[string]map[string]string) *api.LowVoltageAreasInfo {
+func (s *topoGraphService) getLowVoltageAreasInfo(ctx context.Context, idPropertiesMap map[string]map[string]string) *api.LowVoltageAreasInfo {
 	lowVoltageAreasInfo := &api.LowVoltageAreasInfo{}
 	belongToPowerTransformer := ""
 	belongToPowerTransformerName := ""
@@ -1591,11 +1639,11 @@ func (s *topoGraphService) getLowVoltageAreasInfo(idPropertiesMap map[string]map
 }
 
 // getLowVoltageAreaUserInfo 获取低压台区用户信息
-func (s *topoGraphService) getLowVoltageAreaUserInfo(idPropertiesMap map[string]map[string]string) map[string]*api2.LowVoltageAreaUserInfo {
+func (s *topoGraphService) getLowVoltageAreaUserInfo(ctx context.Context, idPropertiesMap map[string]map[string]string) map[string]*api2.LowVoltageAreaUserInfo {
 	lowVoltageAreaUserInfoMap := make(map[string]*api2.LowVoltageAreaUserInfo)
 
-	// 获取EnergyConsumerPsrType配置（从viper读取，逗号分隔的字符串）
-	energyConsumerPsrTypeStr := viper.GetString("usf.energyConsumerPsrType")
+	// 获取EnergyConsumerPsrType配置（S1-3 整改：从 graphCfg 读取，逗号分隔的字符串）
+	energyConsumerPsrTypeStr := s.graphCfg.UsfEnergyConsumerPsrType
 	var energyConsumerPsrTypes []string
 	if energyConsumerPsrTypeStr != "" {
 		energyConsumerPsrTypes = strings.Split(energyConsumerPsrTypeStr, ",")
@@ -1656,7 +1704,7 @@ func (s *topoGraphService) getLowVoltageAreaUserInfo(idPropertiesMap map[string]
 }
 
 // 将上传的文件保存到本地指定目录
-func (s *topoGraphService) storeFileLocally(file *multipart.FileHeader, topoFileType enums.TopoFileTypeEnum) (*api.OssFile, error) {
+func (s *topoGraphService) storeFileLocally(ctx context.Context, file *multipart.FileHeader, topoFileType enums.TopoFileTypeEnum) (*api.OssFile, error) {
 	// 参数校验
 	if file == nil || file.Size == 0 {
 		return nil, errors.WithCode(code.ErrBusinessCode, "文件为空")
@@ -1716,7 +1764,7 @@ func (s *topoGraphService) storeFileLocally(file *multipart.FileHeader, topoFile
 
 	return &api.OssFile{
 		OriginalName:  originalFilename,
-		Domain:        getLocalDirectory(),
+		Domain:        s.graphCfg.LocalDirectory,
 		FilePath:      filePath,
 		Name:          fileName,
 		Size:          file.Size,
@@ -1727,7 +1775,7 @@ func (s *topoGraphService) storeFileLocally(file *multipart.FileHeader, topoFile
 }
 
 func (s *topoGraphService) getDirectory(topoFileType enums.TopoFileTypeEnum) string {
-	dir := getLocalDirectory()
+	dir := s.graphCfg.LocalDirectory
 	switch topoFileType {
 	case enums.TopoFileTypeXMLCIM:
 		return dir + "/cim"
@@ -1827,11 +1875,11 @@ func (s *topoGraphService) autoDrawBalanceGraph(ctx context.Context, feederMrid 
 		return "", err
 	}
 	graphData, _ := decodeBase64AndUnzip(graphDataBase64)
-	file, err := createMultipartFile(graphName, ".svg", graphData)
+	file, err := createMultipartFileCtx(ctx, graphName, ".svg", graphData)
 	if err != nil {
 		return "", err
 	}
-	oFile, err := s.storeFileLocally(file, enums.TopoFileTypeSVG)
+	oFile, err := s.storeFileLocally(ctx, file, enums.TopoFileTypeSVG)
 	if err != nil {
 		return "", err
 	}
@@ -1852,17 +1900,17 @@ func (s *topoGraphService) autoDrawBalanceGraph(ctx context.Context, feederMrid 
 		CreateTime:     converter.TimePtr(now),
 	}
 	err = s.store.WithTransaction(func(tx store.Factory) error {
-		// 自动生成的图形不做版本管理，这里将图形删除了
-		graphRecord, _ := tx.TopoGraphRepository().GetByGraphName(context.Background(), graphName)
+		// S2.2 整改：使用调用方 ctx，事务内调用允许链路共享取消/超时/链路 ID
+		graphRecord, _ := tx.TopoGraphRepository().GetByGraphName(ctx, graphName)
 		if graphRecord != nil {
-			_, _ = s.DelGraph(context.Background(), api.TopoGraphVO{ID: strconv.Itoa(int(graphRecord.ID))})
+			_, _ = s.DelGraph(ctx, api.TopoGraphVO{ID: strconv.Itoa(int(graphRecord.ID))})
 		}
-		if _, err := tx.TopoGraphRepository().Save(context.Background(), graphEntity); err != nil {
+		if _, err := tx.TopoGraphRepository().Save(ctx, graphEntity); err != nil {
 			return err
 		}
 
 		fileEntity := createFileEntity(time.Now(), oFile, enums.TopoFileTypeSVG, 0, int64(graphId))
-		if err := tx.TopoFileRepository().SaveBatch(context.Background(), []*ttopofile.TTopoFile{fileEntity}); err != nil {
+		if err := tx.TopoFileRepository().SaveBatch(ctx, []*ttopofile.TTopoFile{fileEntity}); err != nil {
 			return err
 		}
 		return nil

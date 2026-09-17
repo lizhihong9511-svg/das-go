@@ -5,13 +5,12 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 )
 
-func InstallFileDirectoryRouter(router *gin.Engine) {
-	fileDirectoryCtrl := newFileDirectoryController(service.NewService().FileDirectoryService())
+func InstallFileDirectoryRouter(router *gin.Engine, srv *service.Service) {
+	fileDirectoryCtrl := newFileDirectoryController(srv.FileDirectoryService())
 
 	g := router.Group("/fileDirectory")
 	g.POST("/addDirectory", fileDirectoryCtrl.AddDirectory)
@@ -35,12 +34,12 @@ func newFileDirectoryController(srv service.FileDirectoryService) *FileDirectory
 // @Accept       json
 // @Produce      json
 // @Param        request body api.AddDirectoryDTO true "新增文件夹请求"
-// @Success      200 {object} core.Response{data=bool}
+// @Success      200 {object} response.DasResponse{data=bool}
 // @Router       /fileDirectory/addDirectory [post]
 func (ctrl *FileDirectoryController) AddDirectory(c *gin.Context) {
 	var req api.AddDirectoryDTO
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	result, err := ctrl.fileDirectoryService.AddDirectory(c, req)
@@ -58,12 +57,12 @@ func (ctrl *FileDirectoryController) AddDirectory(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request body api.DelDirectoryDTO true "删除文件夹请求"
-// @Success      200 {object} core.Response{data=bool}
+// @Success      200 {object} response.DasResponse{data=bool}
 // @Router       /fileDirectory/delDirectory [post]
 func (ctrl *FileDirectoryController) DelDirectory(c *gin.Context) {
 	var req api.DelDirectoryDTO
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	result, err := ctrl.fileDirectoryService.DelDirectory(c, req)
@@ -81,12 +80,12 @@ func (ctrl *FileDirectoryController) DelDirectory(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request body api.UpdateDirectoryDTO true "更新文件夹请求"
-// @Success      200 {object} core.Response{data=bool}
+// @Success      200 {object} response.DasResponse{data=bool}
 // @Router       /fileDirectory/updateDirectory [post]
 func (ctrl *FileDirectoryController) UpdateDirectory(c *gin.Context) {
 	var req api.UpdateDirectoryDTO
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	_, err := ctrl.fileDirectoryService.UpdateDirectory(c, req)
@@ -103,7 +102,7 @@ func (ctrl *FileDirectoryController) UpdateDirectory(c *gin.Context) {
 // @Tags         文件目录树操作接口
 // @Accept       json
 // @Produce      json
-// @Success      200 {object} core.Response{data=[]api.FileDirectoryTreeVO}
+// @Success      200 {object} response.DasResponse{data=[]api.FileDirectoryTreeVO}
 // @Router       /fileDirectory/tree [get]
 func (ctrl *FileDirectoryController) Tree(c *gin.Context) {
 	result, err := ctrl.fileDirectoryService.Tree(c)

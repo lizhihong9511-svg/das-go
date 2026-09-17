@@ -19,24 +19,60 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
+// FaultRecoveryService 故障定位/恢复服务接口。
+//
+// 用于故障区域识别、上游/下游开关定位、馈线影响范围分析等故障处理业务。
 type FaultRecoveryService interface {
+	// QueryBreakerByGraphId 查询指定图中所有断路器（按 MRID 分组）。
 	QueryBreakerByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error)
+
+	// QueryRelationshipOfSwitchByGraphId 查询指定图中开关之间的拓扑关系。
 	QueryRelationshipOfSwitchByGraphId(ctx context.Context, graphId string) (*api.TopoRelationshipDTO, error)
+
+	// SearchFaultUpstreamBreakerById 根据节点 ID 查找上游故障断路器（仅返回第一个）。
 	SearchFaultUpstreamBreakerById(ctx context.Context, id string) (*api.SwitchDTO, error)
+
+	// QueryLowVoltageSwitchByFaultAreaSwitchId 查询故障区域开关下的低压开关列表。
 	QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, graphId string, switchId string) ([]*api.SwitchDTO, error)
+
+	// QueryNodeByIds 根据节点 ID 集合批量查询节点 DTO。
 	QueryNodeByIds(ctx context.Context, ids []string) ([]*api.NodeDTO, error)
+
+	// SearchFaultDownstreamLinkSwitchById 查找下游联络开关（单 ID 入口）。
 	SearchFaultDownstreamLinkSwitchById(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error)
+
+	// QuerySwitchByGraphId 查询图中所有开关（按 MRID 分组）。
 	QuerySwitchByGraphId(ctx context.Context, graphId string) (map[string]map[string]string, error)
+
+	// SearchFaultUpstreamOpenSwitchById 查找上游常开开关列表。
 	SearchFaultUpstreamOpenSwitchById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
+
+	// SearchFaultAreaSwitchBySwitchId 查找故障区域内的所有开关。
 	SearchFaultAreaSwitchBySwitchId(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error)
+
+	// SearchFaultDownstreamLinkSwitchMapBySwitchDTOList 批量查找下游联络开关及其与原开关的映射关系。
+	// TODO(S2.3): 当前实现是循环 Cypher（N+1），需评估 UNWIND 改造的业务等价性。
 	SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx context.Context, graphId string, ids []string) (*api.TopoRelationshipDTO, error)
+
+	// QuerySingleNode 查询单个节点。
 	QuerySingleNode(ctx context.Context, id string) (*api.NodeDTO, error)
+
+	// QueryBusbarSectionPathBySwitchId 查询从指定开关到母线的所有路径。
 	QueryBusbarSectionPathBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.NodeDTO, error)
 
+	// QueryAdjacentFaGraphAndFeederTopology 查询馈线相邻的 FA 图与馈线拓扑映射。
 	QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error)
+
+	// QueryRelatedOpenSwitchBySwitchId 查找与指定开关相关的所有常开开关路径。
 	QueryRelatedOpenSwitchBySwitchId(ctx context.Context, graphId, switchId string) ([][]*api.SwitchDTO, error)
+
+	// QueryOneFeedRelatedBySwitchId 查询单条馈线与开关的关联拓扑数据。
 	QueryOneFeedRelatedBySwitchId(ctx context.Context, feederId string, switchId string) (*api.GraphFaData, error)
+
+	// QueryAllFeedRelatedBySwitchId 查询所有馈线与开关的关联拓扑数据。
 	QueryAllFeedRelatedBySwitchId(ctx context.Context, feedId string, switchId string) (*api.GraphFaData, error)
+
+	// GetDeviceElectricSides 获取设备电气侧（电气方向识别）。
 	GetDeviceElectricSides(ctx context.Context, graphId string, switchId string) ([]*api.DeviceElectricSide, error)
 }
 
@@ -400,6 +436,10 @@ func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchMapBySwitchDTO
 		dasmiddleware.InfofCtx(ctx, "[故障定位] 结束 SearchFaultDownstreamLinkSwitchMapBySwitchDTOList graphId=%s ids=%d elapsed=%dms", graphId, len(ids), time.Since(start).Milliseconds())
 	}()
 	var result = api.TopoRelationshipDTO{Nodes: make(map[string]*api.NodeDTO), Relationship: make(map[string]map[string]bool)}
+	// TODO（S2.3 已知问题）：循环内 Cypher 是 N+1 模式。
+	//   ids 长度决定 Cypher 调用次数。可改造为 UNWIND 一次查询，但 shortestPath + ANY 的 Cypher 改造
+	//   需要仔细验证业务等价性（短路逻辑、最短路径选择可能因 id 顺序变化而变化）。
+	//   暂不改，避免引入业务风险。如有性能问题建议优先做 benchmark 验证。
 	for _, id := range ids {
 		query := "MATCH (a:BusbarSection), (b:Breaker {normalOpen:'true', open:'true'})\n" +
 			"WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId\n" +

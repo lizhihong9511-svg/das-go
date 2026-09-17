@@ -21,8 +21,8 @@ type SQLMigrationRecord struct {
 	Version       string    `gorm:"uniqueIndex;size:50;not null"`
 	Description   string    `gorm:"size:255"`
 	FileName      string    `gorm:"size:255;not null"`
-	ExecutedAt    time.Time `gorm:"autoCreateTime"`
-	Success       bool      `gorm:"default:false"`
+	ExecutedAt    time.Time `gorm:"column:executed_at;type:timestamp;default:current_timestamp"`
+	Success       bool      `gorm:"default:0"`
 	ExecutionTime int64     `gorm:"comment:执行时间(毫秒)"`
 	Error         string    `gorm:"type:text"`
 }
@@ -367,6 +367,7 @@ func (m *MultiDataSourceMigrationManager) executeMigration(db *gorm.DB, migratio
 				Version:       migration.Version,
 				Description:   migration.Description,
 				FileName:      migration.FileName,
+				ExecutedAt:    time.Now(),
 				Success:       false,
 				ExecutionTime: executionTime,
 				Error:         err.Error(),
@@ -383,6 +384,7 @@ func (m *MultiDataSourceMigrationManager) executeMigration(db *gorm.DB, migratio
 		Version:       migration.Version,
 		Description:   migration.Description,
 		FileName:      migration.FileName,
+		ExecutedAt:    time.Now(),
 		Success:       true,
 		ExecutionTime: executionTime,
 	}

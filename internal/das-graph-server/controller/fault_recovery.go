@@ -11,8 +11,8 @@ import (
 )
 
 // InstallFaultRecoveryRouter 故障恢复服务路由
-func InstallFaultRecoveryRouter(router *gin.Engine) {
-	faultRecoveryCtrl := newFaultRecoveryController(service.NewService())
+func InstallFaultRecoveryRouter(router *gin.Engine, srv *service.Service) {
+	faultRecoveryCtrl := newFaultRecoveryController(srv)
 	faultRecoveryGroup := router.Group("/faultRecovery")
 	{
 		faultRecoveryGroup.GET("/queryBreakerByGraphId", faultRecoveryCtrl.QueryBreakerByGraphId)
@@ -214,7 +214,7 @@ func (f *FaultRecoveryController) QueryNodeByIds(ctx *gin.Context) {
 		Ids []string `json:"ids"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	result, err := f.faultSrv.QueryNodeByIds(ctx, req.Ids)
@@ -345,7 +345,7 @@ func (f *FaultRecoveryController) SearchFaultDownstreamLinkSwitchMapBySwitchDTOL
 		GraphId string   `json:"graphId" binding:"required"`
 	}
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	result, err := f.faultSrv.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx, req.GraphId, req.Ids)

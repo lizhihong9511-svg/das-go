@@ -11,11 +11,28 @@ import (
 	"github.com/FalkorDB/falkordb-go/v2"
 )
 
+// BalanceService 主动平衡拓扑相关服务接口。
+//
+// 用于馈线/变压器平衡图分析、节点关系查询、资产类型映射等场景。
 type BalanceService interface {
+	// QueryRelatedSwitchByTransformerId 根据变压器ID查询相关开关。
+	// 通过图数据库沿 Connect 关系向外遍历 2 跳，找到与指定变压器关联的所有 Switch 节点。
 	QueryRelatedSwitchByTransformerId(ctx context.Context, transformerId string) ([]*api.NodeDTO, error)
+
+	// OrderNearestTransformerList 查询与指定设备最近的变压器列表（按距离排序）。
+	// 通过图最短路径算法计算设备到各变压器的拓扑距离。
 	OrderNearestTransformerList(ctx context.Context, deviceId string, transformerIds []string) ([]*api.BalanceRespDTO, error)
+
+	// QueryRelationShipByGraphId 查询图内节点之间的拓扑关系树。
+	// 返回从指定出线开关出发的拓扑树结构。
 	QueryRelationShipByGraphId(ctx context.Context, graphId string, outputBreakerId string) (*api.TreeNodeDTO, error)
+
+	// QueryRelationShipMapByGraphId 查询图内节点关系映射（基于快照图）。
+	// snapName 指定快照图名称，用于历史态查询。
 	QueryRelationShipMapByGraphId(ctx context.Context, graphId string, snapName string) (map[string][]map[string]string, error)
+
+	// QueryAssetKindMapByGraphId 查询图中资产类型映射。
+	// 返回 asset → kind 的映射关系；若主查询无结果则回退到 ACLineSegment 查询。
 	QueryAssetKindMapByGraphId(ctx context.Context, graphId string) (map[string]string, error)
 }
 

@@ -14,7 +14,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/utilx/idutil"
 	"github.com/beevik/etree"
-	"github.com/spf13/viper"
 	"math"
 	"mime/multipart"
 	"regexp"
@@ -24,7 +23,7 @@ import (
 	"unicode"
 )
 
-func (s *topoGraphService) buildDrawBatchApiRequestArgs(req *api.BatchUploadCIMFileReq) ([]*api2.DrawBatchReq, error) {
+func (s *topoGraphService) buildDrawBatchApiRequestArgs(ctx context.Context, req *api.BatchUploadCIMFileReq) ([]*api2.DrawBatchReq, error) {
 	var svgFiles []*multipart.FileHeader
 	var cimFiles []*multipart.FileHeader
 
@@ -51,9 +50,10 @@ func (s *topoGraphService) buildDrawBatchApiRequestArgs(req *api.BatchUploadCIMF
 		args := &api2.DrawBatchReq{}
 
 		// 设置 algorithmConfig
+		// S1-3 整改：从 graphCfg 读取，不再直接 viper.Get
 		algoConfig := map[string]interface{}{
-			"DONT_MERGE_COMBINE_SWITCH": viper.GetBool("yt.dontMergeCombineSwitch"),
-			"SKIP_SHAPE_NAME":           viper.GetString("yt.skipShapeName"),
+			"DONT_MERGE_COMBINE_SWITCH": s.graphCfg.YtDontMergeCombineSwitch,
+			"SKIP_SHAPE_NAME":           s.graphCfg.YtSkipShapeName,
 		}
 		args.AlgorithmConfig = algoConfig
 
@@ -79,7 +79,7 @@ func (s *topoGraphService) buildDrawBatchApiRequestArgs(req *api.BatchUploadCIMF
 		}
 
 		// 设置 measurementConfigs
-		measurementConfigs, err := s.buildMeasurementConfigArgs(file, req.DrawType, false)
+		measurementConfigs, err := s.buildMeasurementConfigArgs(ctx, file, req.DrawType, false)
 		if err != nil {
 			return nil, err
 		}
@@ -110,7 +110,7 @@ func (s *topoGraphService) buildDrawBatchApiRequestArgs(req *api.BatchUploadCIMF
 		}
 
 		// 设置 modelFiles
-		modelFiles, err := s.buildModelFiles(file, fileName, fileContent, svgFileContent, req.DrawType, req.GenUserGraphFlag)
+		modelFiles, err := s.buildModelFiles(ctx, file, fileName, fileContent, svgFileContent, req.DrawType, req.GenUserGraphFlag)
 		if err != nil {
 			return nil, err
 		}
@@ -126,7 +126,7 @@ func (s *topoGraphService) buildDrawBatchApiRequestArgs(req *api.BatchUploadCIMF
 }
 
 // buildMeasurementConfigArgs 构造量测配置参数
-func (s *topoGraphService) buildMeasurementConfigArgs(file *multipart.FileHeader, drawType enums.DrawTypeEnum, reFreshFlag bool) ([]*api2.MeasurementConfigArgs, error) {
+func (s *topoGraphService) buildMeasurementConfigArgs(ctx context.Context, file *multipart.FileHeader, drawType enums.DrawTypeEnum, reFreshFlag bool) ([]*api2.MeasurementConfigArgs, error) {
 	var measurementConfigArgsList []*api2.MeasurementConfigArgs
 	fr, err := file.Open()
 	if err != nil {
@@ -139,7 +139,7 @@ func (s *topoGraphService) buildMeasurementConfigArgs(file *multipart.FileHeader
 	}
 
 	// 调用公共逻辑函数
-	publicArgs, err := s.buildCommonMeasurementConfigArgs(reFreshFlag)
+	publicArgs, err := s.buildCommonMeasurementConfigArgs(ctx, reFreshFlag)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +161,7 @@ func (s *topoGraphService) buildMeasurementConfigArgs(file *multipart.FileHeader
 				lineIds = append(lineIds, properties["id"])
 			}
 		}
-		dataList, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().ListAllBindSecondEquipment(context.TODO(), &api2.BindSecondFeederDTO{
+		dataList, err := yfkclient.NewYfkHttpClient().QueryEquipmentService().ListAllBindSecondEquipment(ctx, &api2.BindSecondFeederDTO{
 			FeederMrids: lineIds,
 		})
 		if err != nil {
@@ -235,7 +235,7 @@ func (s *topoGraphService) buildMeasurementConfigArgs(file *multipart.FileHeader
 	// 添加低压台区上方变压器的量测
 	if drawType == enums.LOWVOLTAGEAREAS {
 		// 获取低压台区信息
-		lowVoltageAreasInfo := s.getLowVoltageAreasInfo(idPropertiesMap)
+		lowVoltageAreasInfo := s.getLowVoltageAreasInfo(ctx, idPropertiesMap)
 		lowVoltageAreasBreakerConfigArgs := &api2.MeasurementConfigArgs{}
 		var lowVoltageAreasBreakerConfigItems []*api2.ConfigItem
 
@@ -259,7 +259,7 @@ func (s *topoGraphService) buildMeasurementConfigArgs(file *multipart.FileHeader
 }
 
 // buildCommonMeasurementConfigArgs 提取公共逻辑部分
-func (s *topoGraphService) buildCommonMeasurementConfigArgs(reFreshFlag bool) ([]*api2.MeasurementConfigArgs, error) {
+func (s *topoGraphService) buildCommonMeasurementConfigArgs(ctx context.Context, reFreshFlag bool) ([]*api2.MeasurementConfigArgs, error) {
 	var measurementConfigArgsList []*api2.MeasurementConfigArgs
 
 	type measurementConfig struct {
@@ -270,7 +270,7 @@ func (s *topoGraphService) buildCommonMeasurementConfigArgs(reFreshFlag bool) ([
 		skipCondition    bool
 	}
 
-	modelList, err := yfkclient.NewYfkHttpClient().BaseEquipmentTypeService().QueryModel(context.TODO())
+	modelList, err := yfkclient.NewYfkHttpClient().BaseEquipmentTypeService().QueryModel(ctx)
 	if err != nil {
 		log.Infof("调用QueryModel获取量测异常%-v", err)
 		modelList = []*api2.BaseEquipmentTypeDto{}
@@ -339,7 +339,7 @@ func (s *topoGraphService) buildConfigItems(models []*api2.ModelXML, measurement
 }
 
 // buildModelFiles 获取模型文件
-func (s *topoGraphService) buildModelFiles(file *multipart.FileHeader, fileName string, fileContent string, svgFileContent string, drawType enums.DrawTypeEnum, genUserGraphFlag bool) ([]*api2.ModelFile, error) {
+func (s *topoGraphService) buildModelFiles(ctx context.Context, file *multipart.FileHeader, fileName string, fileContent string, svgFileContent string, drawType enums.DrawTypeEnum, genUserGraphFlag bool) ([]*api2.ModelFile, error) {
 	var modelFiles []*api2.ModelFile
 	modelFile := &api2.ModelFile{
 		FileName:    fileName,
@@ -361,7 +361,7 @@ func (s *topoGraphService) buildModelFiles(file *multipart.FileHeader, fileName 
 	// 低压台区图
 	if drawType == enums.LOWVOLTAGEAREAS {
 		// 获取变电站数据
-		lowVoltageAreasInfo := s.getLowVoltageAreasInfo(idPropertiesMap)
+		lowVoltageAreasInfo := s.getLowVoltageAreasInfo(ctx, idPropertiesMap)
 		modelFile.LowVoltageAreasPowerTransformId = lowVoltageAreasInfo.BelongToPowerTransformer
 
 		collect := make(map[string]interface{})
@@ -375,13 +375,13 @@ func (s *topoGraphService) buildModelFiles(file *multipart.FileHeader, fileName 
 		var userInfoConfig []*api2.GraphicsUserInfoConfigs
 		if genUserGraphFlag {
 			// 用户信息
-			userInfoConfig, _ = s.buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(*lowVoltageAreasInfo, 1)
+			userInfoConfig, _ = s.buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(ctx, *lowVoltageAreasInfo, 1)
 			// 新能源设备配置信息
-			newEnergyInfoConfigs, err := s.buildNewEnergyInfoConfigs(lowVoltageAreasInfo.LowVoltageAreaId, 1)
+			newEnergyInfoConfigs, err := s.buildNewEnergyInfoConfigs(ctx, lowVoltageAreasInfo.LowVoltageAreaId, 1)
 			if err != nil {
 				return nil, err
 			}
-			allShellBreaker, err := s.getAllShellBreaker(lowVoltageAreasInfo.LowVoltageAreaId, 1)
+			allShellBreaker, err := s.getAllShellBreaker(ctx, lowVoltageAreasInfo.LowVoltageAreaId, 1)
 			if err != nil {
 				return nil, err
 			}
@@ -389,8 +389,8 @@ func (s *topoGraphService) buildModelFiles(file *multipart.FileHeader, fileName 
 			modelFile.NewEnergyInfoConfigs = newEnergyInfoConfigs
 		} else {
 			// 非用户图，从CIM文件中提取低压台区用户信息
-			lowVoltageAreaUserInfo := s.getLowVoltageAreaUserInfo(idPropertiesMap)
-			userInfoConfig, err = s.buildGraphicsUserInfoConfigs(lowVoltageAreaUserInfo)
+			lowVoltageAreaUserInfo := s.getLowVoltageAreaUserInfo(ctx, idPropertiesMap)
+			userInfoConfig, err = s.buildGraphicsUserInfoConfigs(ctx, lowVoltageAreaUserInfo)
 			if err != nil {
 				return nil, err
 			}
@@ -408,7 +408,7 @@ func (s *topoGraphService) buildModelFiles(file *multipart.FileHeader, fileName 
 			}
 		}
 		// 调用接口查询台区变压器列表
-		powerTransformerDTOS, err := yfkclient.NewYfkHttpClient().EquipmentService().QueryRadioAreaPTFList(context.TODO(), lineIds)
+		powerTransformerDTOS, err := yfkclient.NewYfkHttpClient().EquipmentService().QueryRadioAreaPTFList(ctx, lineIds)
 		if err != nil {
 			log.Infof("getModelFiles中queryRadioAreaPTFList接口，传参：%v，返回异常：%v", lineIds, err)
 		} else {
@@ -425,7 +425,7 @@ func (s *topoGraphService) buildModelFiles(file *multipart.FileHeader, fileName 
 		for powerTransformerId, dto := range transformerMap {
 			areaMrid := dto.RadioAreaMrid
 			// 获取专变用户信息
-			userInfoConfigTemp, err := s.buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(api.LowVoltageAreasInfo{
+			userInfoConfigTemp, err := s.buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(ctx, api.LowVoltageAreasInfo{
 				LowVoltageAreaId:         areaMrid,
 				BelongToPowerTransformer: powerTransformerId,
 			}, 2)
@@ -434,7 +434,7 @@ func (s *topoGraphService) buildModelFiles(file *multipart.FileHeader, fileName 
 			}
 
 			// 获取专变新能源设备配置信息
-			newEnergyInfoConfigsTemp, err := s.buildNewEnergyInfoConfigs(powerTransformerId, 2)
+			newEnergyInfoConfigsTemp, err := s.buildNewEnergyInfoConfigs(ctx, powerTransformerId, 2)
 			if err != nil {
 				log.Infof("获取专变新能源设备配置信息异常：%v", err)
 			}
@@ -450,10 +450,10 @@ func (s *topoGraphService) buildModelFiles(file *multipart.FileHeader, fileName 
 }
 
 // getAllShellBreaker 获取所有壳断路器
-func (s *topoGraphService) getAllShellBreaker(mrid string, t int) ([]*api2.EquipmentConfigs, error) {
+func (s *topoGraphService) getAllShellBreaker(ctx context.Context, mrid string, t int) ([]*api2.EquipmentConfigs, error) {
 	var equipmentConfigs []*api2.EquipmentConfigs
 
-	allShellBreaker, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().GetAllShellBreaker(context.TODO(), mrid, t)
+	allShellBreaker, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().GetAllShellBreaker(ctx, mrid, t)
 	if err != nil {
 		log.Infof("调用云辅控接口GetAllShellBreaker返回异常，传参为：%s; %d, 异常：%v", mrid, t, err)
 		return nil, err
@@ -475,8 +475,8 @@ func (s *topoGraphService) getAllShellBreaker(mrid string, t int) ([]*api2.Equip
 
 // sortConfigItems 根据 priorityOrder 排序 configItems
 func (s *topoGraphService) sortConfigItems(configItems []*api2.ConfigItem) {
-	// 从配置读取优先级顺序，默认值为 "TotW,TotVar,LinV_phsAB,A_phsA"
-	priorityOrderStr := viper.GetString("yt.priorityOrder")
+	// S1-3 整改：从 graphCfg 读取优先级顺序，默认值为 "TotW,TotVar,LinV_phsAB,A_phsA"
+	priorityOrderStr := s.graphCfg.YtPriorityOrder
 	if priorityOrderStr == "" {
 		priorityOrderStr = "TotW,TotVar,LinV_phsAB,A_phsA"
 	}
@@ -596,7 +596,7 @@ func (s *topoGraphService) parseCimFile(fr io.Reader) (map[string]map[string]str
 }
 
 // buildGraphicsUserInfoConfigsByLowVoltageAreasInfo 创造用户模型图元配置
-func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(lowVoltageAreasInfo api.LowVoltageAreasInfo, t int) ([]*api2.GraphicsUserInfoConfigs, error) {
+func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(ctx context.Context, lowVoltageAreasInfo api.LowVoltageAreasInfo, t int) ([]*api2.GraphicsUserInfoConfigs, error) {
 	var userInfoConfigs []*api2.GraphicsUserInfoConfigs
 	var electricityUserGroupDTOs []*api2.ElectricityUserGroupDTO
 	var err error
@@ -607,7 +607,7 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(low
 		psrId = lowVoltageAreasInfo.BelongToPowerTransformer
 		psrName = lowVoltageAreasInfo.BelongToPowerTransformerName
 		// 调用配置服务获取用户信息
-		electricityUserGroupDTOs, err = yfkclient.NewYfkHttpClient().BaseElectricityUserService().GetUserDetailByRadioAreaMrid(context.TODO(), lowVoltageAreasInfo.LowVoltageAreaId, 1)
+		electricityUserGroupDTOs, err = yfkclient.NewYfkHttpClient().BaseElectricityUserService().GetUserDetailByRadioAreaMrid(ctx, lowVoltageAreasInfo.LowVoltageAreaId, 1)
 		if err != nil {
 			return userInfoConfigs, err
 		}
@@ -617,7 +617,7 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(low
 		psrId = lowVoltageAreasInfo.LowVoltageAreaId
 		psrName = lowVoltageAreasInfo.LowVoltageAreaId
 		// 变压器
-		electricityUserGroupDTOs, err = yfkclient.NewYfkHttpClient().BaseElectricityUserService().GetUserDetailByRadioAreaMrid(context.TODO(), lowVoltageAreasInfo.BelongToPowerTransformer, 2)
+		electricityUserGroupDTOs, err = yfkclient.NewYfkHttpClient().BaseElectricityUserService().GetUserDetailByRadioAreaMrid(ctx, lowVoltageAreasInfo.BelongToPowerTransformer, 2)
 		if err != nil {
 			return userInfoConfigs, err
 		}
@@ -640,7 +640,7 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(low
 	// 获取配置标志
 	loadSetFlag := true
 
-	loadSetFlagRes, err := yfkclient.NewYfkHttpClient().SettingService().Page(context.TODO(), 1, 10, "regular_load_set_flag", "", "", "")
+	loadSetFlagRes, err := yfkclient.NewYfkHttpClient().SettingService().Page(ctx, 1, 10, "regular_load_set_flag", "", "", "")
 	if err != nil {
 		log.Infof("settingDubbo.page接口异常：%v", err)
 	} else if len(loadSetFlagRes) > 0 && loadSetFlagRes[0].Value != "" {
@@ -724,7 +724,7 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(low
 	}
 	return userInfoConfigs, nil
 }
-func (s *topoGraphService) buildGraphicsUserInfoConfigs(lowVoltageAreaUserInfoMap map[string]*api2.LowVoltageAreaUserInfo) ([]*api2.GraphicsUserInfoConfigs, error) {
+func (s *topoGraphService) buildGraphicsUserInfoConfigs(ctx context.Context, lowVoltageAreaUserInfoMap map[string]*api2.LowVoltageAreaUserInfo) ([]*api2.GraphicsUserInfoConfigs, error) {
 	var userInfoConfigs []*api2.GraphicsUserInfoConfigs
 
 	// 提取所有 userIds
@@ -740,7 +740,7 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigs(lowVoltageAreaUserInfoMa
 	}
 
 	// 调用 getUserDetail 方法获取用户信息
-	electricityUserGroupDTOs, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().GetUserDetail(context.TODO(), allUserIds)
+	electricityUserGroupDTOs, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().GetUserDetail(ctx, allUserIds)
 	if err != nil {
 		log.Infof("getUserInfoConfig中GetUserDetail接口，传参：%v，返回异常：%v", allUserIds, err)
 		return userInfoConfigs, err
@@ -843,10 +843,10 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigs(lowVoltageAreaUserInfoMa
 	return userInfoConfigs, nil
 }
 
-func (s *topoGraphService) buildNewEnergyInfoConfigs(id string, t int) ([]*api2.NewEnergyInfoConfigs, error) {
+func (s *topoGraphService) buildNewEnergyInfoConfigs(ctx context.Context, id string, t int) ([]*api2.NewEnergyInfoConfigs, error) {
 	var newEnergyInfoConfigs []*api2.NewEnergyInfoConfigs
 	// 调用配置服务方法获取新能源设备配置信息
-	newEnergyInfoConfigDTOs, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().GetUserAndEquipmentDetail(context.TODO(), id, t)
+	newEnergyInfoConfigDTOs, err := yfkclient.NewYfkHttpClient().BaseElectricityUserService().GetUserAndEquipmentDetail(ctx, id, t)
 	if err != nil {
 		return newEnergyInfoConfigs, err
 	}
@@ -976,17 +976,17 @@ func (s *topoGraphService) buildNewEnergyInfoConfigs(id string, t int) ([]*api2.
 
 	return newEnergyInfoConfigs, nil
 }
-func (s *topoGraphService) executeAutoDraw(req *api.BatchUploadCIMFileReq) (map[string]*api2.DrawBatchResp, error) {
-	params, err := s.buildDrawBatchApiRequestArgs(req)
+func (s *topoGraphService) executeAutoDraw(ctx context.Context, req *api.BatchUploadCIMFileReq) (map[string]*api2.DrawBatchResp, error) {
+	params, err := s.buildDrawBatchApiRequestArgs(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	responseList, err := yuntuclient.NewYunTuHttpClient().DrawBatch(context.TODO(), params)
+	responseList, err := yuntuclient.NewYunTuHttpClient().DrawBatch(ctx, params)
 	if err != nil {
 		return nil, err
 	}
 	if len(responseList) == 0 {
-		return nil, errors.New("云图自动成图dubbo接口：iDubboAutoDrawService.drawBatch返回为空")
+		return nil, errors.WithCode(code.ErrCallApi, "云图自动成图dubbo接口：iDubboAutoDrawService.drawBatch返回为空")
 	}
 
 	log.Infof("批量成图iDubboAutoDrawService.drawBatch接口返回参数为：%v", responseList)
@@ -998,7 +998,7 @@ func (s *topoGraphService) executeAutoDraw(req *api.BatchUploadCIMFileReq) (map[
 	}
 	return m, nil
 }
-func (s *topoGraphService) getModelFileWithUSFs(fr io.Reader, fileName, fileContent, usfContent string) (*api2.ModelFileWithUSF, error) {
+func (s *topoGraphService) getModelFileWithUSFs(ctx context.Context, fr io.Reader, fileName, fileContent, usfContent string) (*api2.ModelFileWithUSF, error) {
 	modelFile := &api2.ModelFileWithUSF{
 		ModelFile: api2.ModelFile{
 			FileName:    fileName,
@@ -1022,7 +1022,7 @@ func (s *topoGraphService) getModelFileWithUSFs(fr io.Reader, fileName, fileCont
 		}
 	}
 
-	powerTransformerDTOS, err := yfkclient.NewYfkHttpClient().EquipmentService().QueryRadioAreaPTFList(context.TODO(), lineIds)
+	powerTransformerDTOS, err := yfkclient.NewYfkHttpClient().EquipmentService().QueryRadioAreaPTFList(ctx, lineIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1036,12 +1036,12 @@ func (s *topoGraphService) getModelFileWithUSFs(fr io.Reader, fileName, fileCont
 	for inServicePowerTransformId, inServicePowerTransform := range transformerMap {
 		areaMrid := inServicePowerTransform.RadioAreaMrid
 		// 获取专变用户信息
-		userInfoConfigTemp, err := s.buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(api.LowVoltageAreasInfo{
+		userInfoConfigTemp, err := s.buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(ctx, api.LowVoltageAreasInfo{
 			LowVoltageAreaId:         areaMrid,
 			BelongToPowerTransformer: inServicePowerTransformId,
 		}, 2)
 		// 获取专变新能源设备配置信息
-		newEnergyInfoConfigsTemp, err := s.buildNewEnergyInfoConfigs(inServicePowerTransformId, 2)
+		newEnergyInfoConfigsTemp, err := s.buildNewEnergyInfoConfigs(ctx, inServicePowerTransformId, 2)
 		if err != nil {
 			return nil, err
 		}
@@ -1057,13 +1057,13 @@ func (s *topoGraphService) getModelFileWithUSFs(fr io.Reader, fileName, fileCont
 }
 
 // usf文件转成 cim、svg 文件
-func (s *topoGraphService) usfConverter(file *multipart.FileHeader, isGetCim, isGetSvg bool) ([]*multipart.FileHeader, error) {
+func (s *topoGraphService) usfConverter(ctx context.Context, file *multipart.FileHeader, isGetCim, isGetSvg bool) ([]*multipart.FileHeader, error) {
 	var multipartFiles []*multipart.FileHeader
 
 	fileName := file.Filename
 	dotIndex := strings.LastIndex(fileName, ".")
 	if dotIndex == -1 {
-		return nil, errors.New("文件名缺少后缀")
+		return nil, errors.WithCode(code.ErrValidation, "文件名缺少后缀")
 	}
 	fileN := fileName[:dotIndex] // 获取文件名（不含后缀）
 	usfData, err := compressAndEncodeFile(file)
@@ -1077,9 +1077,9 @@ func (s *topoGraphService) usfConverter(file *multipart.FileHeader, isGetCim, is
 		ReturnSvg:        isGetSvg,
 		GzipAndBase64Usf: usfData,
 	}
-	respData, err := yuntuclient.NewYunTuHttpClient().GenerateCim(context.TODO(), &req)
+	respData, err := yuntuclient.NewYunTuHttpClient().GenerateCim(ctx, &req)
 	if err != nil {
-		return nil, errors.New("云图dubbo接口CimTransService.generateCim()返回为空")
+		return nil, errors.WithCode(code.ErrCallApi, "云图dubbo接口CimTransService.generateCim()返回为空")
 	}
 	genFile := func(suffix string, data string) error {
 		// CIM文件内容
@@ -1107,7 +1107,7 @@ func (s *topoGraphService) usfConverter(file *multipart.FileHeader, isGetCim, is
 	}
 	return multipartFiles, nil
 }
-func (s *topoGraphService) drawLowVoltageAreas(fileName string, cimFile *multipart.FileHeader, useFile *multipart.FileHeader, drawType string) (*api2.DrawLowVoltageAreasVO, error) {
+func (s *topoGraphService) drawLowVoltageAreas(ctx context.Context, fileName string, cimFile *multipart.FileHeader, useFile *multipart.FileHeader, drawType string) (*api2.DrawLowVoltageAreasVO, error) {
 	// 编码
 	fileContent, err := compressAndEncodeFile(cimFile)
 	if err != nil {
@@ -1117,7 +1117,7 @@ func (s *topoGraphService) drawLowVoltageAreas(fileName string, cimFile *multipa
 	if err != nil {
 		return nil, errors.Wrap(err, "压缩编码USF文件失败")
 	}
-	measurementConfigs, err := s.buildMeasurementConfigArgs(cimFile, enums.DrawTypeEnum(drawType), false)
+	measurementConfigs, err := s.buildMeasurementConfigArgs(ctx, cimFile, enums.DrawTypeEnum(drawType), false)
 	if err != nil {
 		return nil, errors.Wrap(err, "构造量测请求参数失败")
 	}
@@ -1125,8 +1125,8 @@ func (s *topoGraphService) drawLowVoltageAreas(fileName string, cimFile *multipa
 	drawBatchArgs := &api2.DrawLowVoltageAreas{
 		MeasurementConfigs: measurementConfigs,
 		Configs: map[string]interface{}{
-			"DONT_MERGE_COMBINE_SWITCH": viper.GetBool("yt.dontMergeCombineSwitch"),
-			"SKIP_SHAPE_NAME":           viper.GetString("yt.skipShapeName"),
+			"DONT_MERGE_COMBINE_SWITCH": s.graphCfg.YtDontMergeCombineSwitch,
+			"SKIP_SHAPE_NAME":           s.graphCfg.YtSkipShapeName,
 		},
 	}
 	fr, err := cimFile.Open()
@@ -1135,14 +1135,14 @@ func (s *topoGraphService) drawLowVoltageAreas(fileName string, cimFile *multipa
 	}
 	defer fr.Close()
 	// 构建模型文件
-	modelFile, err := s.getModelFileWithUSFs(fr, fileName, fileContent, usfContent)
+	modelFile, err := s.getModelFileWithUSFs(ctx, fr, fileName, fileContent, usfContent)
 	if err != nil {
 		return nil, err
 	}
 	drawBatchArgs.ModelFile = modelFile
 
 	// Dubbo 调用
-	responseList, err := yuntuclient.NewYunTuHttpClient().DrawLowVoltageAreas(context.TODO(), []*api2.DrawLowVoltageAreas{drawBatchArgs})
+	responseList, err := yuntuclient.NewYunTuHttpClient().DrawLowVoltageAreas(ctx, []*api2.DrawLowVoltageAreas{drawBatchArgs})
 	if err != nil {
 		log.Errorf("增量自动成图调用失败: %v", err)
 		return nil, err
@@ -1155,7 +1155,7 @@ func (s *topoGraphService) drawLowVoltageAreas(fileName string, cimFile *multipa
 }
 
 // buildDedicatedAreaModelFiles 获取专变变电站模型文件
-func (s *topoGraphService) buildDedicatedAreaModelFiles(req *api.GenerateDedicatedAreaDiagramReq) ([]*api2.ModelFile, error) {
+func (s *topoGraphService) buildDedicatedAreaModelFiles(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) ([]*api2.ModelFile, error) {
 	modelFiles := make([]*api2.ModelFile, 0)
 	modelFile := &api2.ModelFile{}
 	modelFile.PsrId = req.RadioMrid
@@ -1187,7 +1187,7 @@ func (s *topoGraphService) buildDedicatedAreaModelFiles(req *api.GenerateDedicat
 	modelFile.ParentLowVoltageAreasBreakerInfo = collect
 
 	// 获取专变用户信息
-	userInfoConfig, err := s.buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(api.LowVoltageAreasInfo{
+	userInfoConfig, err := s.buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(ctx, api.LowVoltageAreasInfo{
 		LowVoltageAreaId:         req.RadioMrid,
 		BelongToPowerTransformer: req.TransformerMrid,
 	}, 1)
@@ -1198,13 +1198,13 @@ func (s *topoGraphService) buildDedicatedAreaModelFiles(req *api.GenerateDedicat
 	// 获取专变新能源设备配置信息
 	var newEnergyInfoConfigs []*api2.NewEnergyInfoConfigs
 	if req.IsUpdateUserGraph {
-		newEnergyInfoConfigs, err = s.buildNewEnergyInfoConfigs(req.RadioMrid, 1)
+		newEnergyInfoConfigs, err = s.buildNewEnergyInfoConfigs(ctx, req.RadioMrid, 1)
 		if err != nil {
 			return nil, err
 		}
 	}
 	// 获取塑壳断路器连接关系
-	allShellBreaker, err := s.getAllShellBreaker(req.RadioMrid, 1)
+	allShellBreaker, err := s.getAllShellBreaker(ctx, req.RadioMrid, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -1217,15 +1217,15 @@ func (s *topoGraphService) buildDedicatedAreaModelFiles(req *api.GenerateDedicat
 }
 
 // 构建专变台区成图参数
-func (s *topoGraphService) buildDedicatedAreaDiagramParams(req *api.GenerateDedicatedAreaDiagramReq) ([]*api2.DrawBatchReq, error) {
+func (s *topoGraphService) buildDedicatedAreaDiagramParams(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) ([]*api2.DrawBatchReq, error) {
 	var drawBatchArgsList []*api2.DrawBatchReq
 
 	// 为每个 CIM 文件创建参数
 	args := &api2.DrawBatchReq{}
 	// 设置 algorithmConfig
 	algoConfig := map[string]interface{}{
-		"DONT_MERGE_COMBINE_SWITCH": viper.GetBool("yt.dontMergeCombineSwitch"),
-		"SKIP_SHAPE_NAME":           viper.GetString("yt.skipShapeName"),
+		"DONT_MERGE_COMBINE_SWITCH": s.graphCfg.YtDontMergeCombineSwitch,
+		"SKIP_SHAPE_NAME":           s.graphCfg.YtSkipShapeName,
 	}
 	args.AlgorithmConfig = algoConfig
 	args.AlgorithmType = "FEEDER_LOWVOLTAGEAREAS"
@@ -1233,7 +1233,7 @@ func (s *topoGraphService) buildDedicatedAreaDiagramParams(req *api.GenerateDedi
 	args.DrawType = "FEEDLOWVOLTAGEAREASUSER"
 
 	// 设置 measurementConfigs
-	measurementConfigs, err := s.buildCommonMeasurementConfigArgs(false)
+	measurementConfigs, err := s.buildCommonMeasurementConfigArgs(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1241,7 +1241,7 @@ func (s *topoGraphService) buildDedicatedAreaDiagramParams(req *api.GenerateDedi
 	args.MeasurementConfigs = measurementConfigs
 
 	// 设置 modelFiles
-	modelFiles, err := s.buildDedicatedAreaModelFiles(req)
+	modelFiles, err := s.buildDedicatedAreaModelFiles(ctx, req)
 	if err != nil {
 		return nil, err
 	}

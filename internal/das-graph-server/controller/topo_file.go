@@ -5,7 +5,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"mime/multipart"
@@ -13,8 +12,8 @@ import (
 	"strconv"
 )
 
-func InstallTopoFileRouter(router *gin.Engine) {
-	topoFileCtrl := newTopoFileController(service.NewService())
+func InstallTopoFileRouter(router *gin.Engine, srv *service.Service) {
+	topoFileCtrl := newTopoFileController(srv)
 
 	g := router.Group("/file")
 	g.POST("/graphVersionPageQuery", topoFileCtrl.GraphVersionPageQuery)
@@ -42,12 +41,12 @@ func newTopoFileController(srv *service.Service) *topoFileController {
 // @Accept       json
 // @Produce      json
 // @Param        request body api.GraphVersionPageQuery true "查询条件（包含图形ID和分页参数）"
-// @Success      200 {object} core.Response{data=[]api.GraphVersionVO,meta=v1.ListMeta} "查询成功"
+// @Success      200 {object} response.DasResponse{data=[]api.GraphVersionVO,meta=v1.ListMeta} "查询成功"
 // @Router       /topoGraph/graphVersionPageQuery [post]
 func (ctrl *topoFileController) GraphVersionPageQuery(c *gin.Context) {
 	var req api.GraphVersionPageQuery
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	list, total, err := ctrl.topoFileSrv.GraphVersionPageQuery(c, &req)
@@ -113,7 +112,7 @@ func (ctrl *topoFileController) DisplaySVG(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request body object{graphId=int64,version=int} true "删除请求（图ID和版本）"
-// @Success      200 {object} core.Response{data=bool} "删除成功"
+// @Success      200 {object} response.DasResponse{data=bool} "删除成功"
 // @Router       /topoFile/delGraphFile [post]
 func (ctrl *topoFileController) DelGraphFile(c *gin.Context) {
 	var req = struct {
@@ -121,7 +120,7 @@ func (ctrl *topoFileController) DelGraphFile(c *gin.Context) {
 		Version int   `json:"version"`
 	}{}
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	ok, err := ctrl.topoFileSrv.DeleteGraphFile(c, req.GraphId, req.Version)
@@ -141,7 +140,7 @@ func (ctrl *topoFileController) DelGraphFile(c *gin.Context) {
 // @Param        topoFileType query string true "文件类型（如：SVG、CIM）"
 // @Param        graphId query int64 true "图id"
 // @Param        version query int true "版本"
-// @Success      200 {object} core.Response{data=bool} "文件可下载返回true"
+// @Success      200 {object} response.DasResponse{data=bool} "文件可下载返回true"
 // @Router       /topoFile/getGraphFileDownloadFlag [get]
 func (ctrl *topoFileController) GetGraphFileDownloadFlag(c *gin.Context) {
 	var req = struct {
@@ -150,7 +149,7 @@ func (ctrl *topoFileController) GetGraphFileDownloadFlag(c *gin.Context) {
 		Version      int    `form:"version"`
 	}{}
 	if err := c.ShouldBindQuery(&req); err != nil {
-		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	if _, err := ctrl.topoFileSrv.GetFileStoragePath(c, req.GraphId, req.Version, req.TopoFileType); err != nil {
@@ -166,7 +165,7 @@ func (ctrl *topoFileController) GetGraphFile(c *gin.Context) {
 		Version      int    `form:"version"`
 	}{}
 	if err := c.ShouldBindQuery(&req); err != nil {
-		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	if filepath, err := ctrl.topoFileSrv.GetFileStoragePath(c, req.GraphId, req.Version, req.TopoFileType); err != nil {
@@ -186,7 +185,7 @@ func (ctrl *topoFileController) GetGraphFile(c *gin.Context) {
 // @Param        file formData file true "USF文件"
 // @Param        graphId formData int64 true "图ID"
 // @Param        version formData int true "版本号"
-// @Success      200 {object} core.Response{data=bool} "上传成功"
+// @Success      200 {object} response.DasResponse{data=bool} "上传成功"
 // @Router       /topoFile/uploadUSFFile [post]
 func (ctrl *topoFileController) uploadUSFFile(c *gin.Context) {
 	var req = struct {
@@ -195,7 +194,7 @@ func (ctrl *topoFileController) uploadUSFFile(c *gin.Context) {
 		Version int                   `form:"version"`
 	}{}
 	if err := c.ShouldBind(&req); err != nil {
-		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	if err := ctrl.srv.TopoGraphService().UpdateUSFFile(c, req.File, req.GraphId, req.Version); err != nil {

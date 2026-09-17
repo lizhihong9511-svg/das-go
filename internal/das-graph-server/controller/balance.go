@@ -4,14 +4,13 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 )
 
 // InstallBalanceRouter 安装平衡服务路由
-func InstallBalanceRouter(router *gin.Engine) {
-	balanceCtrl := newBalanceController(service.NewService())
+func InstallBalanceRouter(router *gin.Engine, srv *service.Service) {
+	balanceCtrl := newBalanceController(srv)
 	balanceGroup := router.Group("/balance")
 	{
 		// 根据变压器ID查询相关开关
@@ -47,9 +46,9 @@ func newBalanceController(srv *service.Service) *BalanceController {
 // @Accept json
 // @Produce json
 // @Param transformerId query string true "变压器ID"
-// @Success 200 {object} core.Response{data=[]api.NodeDTO} "查询成功"
-// @Failure 400 {object} core.Response "请求错误"
-// @Failure 500 {object} core.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=[]api.NodeDTO} "查询成功"
+// @Failure 400 {object} response.DasResponse "请求错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /balance/queryRelatedSwitchByTransformerId [get]
 func (ctrl *BalanceController) QueryRelatedSwitchByTransformerId(c *gin.Context) {
 	transformerId := c.Query("transformerId")
@@ -71,9 +70,9 @@ func (ctrl *BalanceController) QueryRelatedSwitchByTransformerId(c *gin.Context)
 // @Produce json
 // @Param deviceId body string true "设备ID"
 // @Param transformerIds body []string true "变压器ID列表"
-// @Success 200 {object} core.Response{data=[]api.BalanceRespDTO} "查询成功"
-// @Failure 400 {object} core.Response "请求错误"
-// @Failure 500 {object} core.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=[]api.BalanceRespDTO} "查询成功"
+// @Failure 400 {object} response.DasResponse "请求错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /balance/orderNearestTransformerList [post]
 func (ctrl *BalanceController) OrderNearestTransformerList(c *gin.Context) {
 	var req struct {
@@ -81,7 +80,7 @@ func (ctrl *BalanceController) OrderNearestTransformerList(c *gin.Context) {
 		TransformerIds []string `json:"transformerIds"`
 	}
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 
@@ -102,9 +101,9 @@ func (ctrl *BalanceController) OrderNearestTransformerList(c *gin.Context) {
 // @Produce json
 // @Param graphId query string true "图ID"
 // @Param outputBreakerId query string false "输出断路器ID"
-// @Success 200 {object} core.Response{data=api.TreeNodeDTO} "查询成功"
-// @Failure 400 {object} core.Response "请求错误"
-// @Failure 500 {object} core.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=api.TreeNodeDTO} "查询成功"
+// @Failure 400 {object} response.DasResponse "请求错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /balance/queryRelationShipByGraphId [get]
 func (ctrl *BalanceController) QueryRelationShipByGraphId(c *gin.Context) {
 	graphId := c.Query("graphId")
@@ -127,9 +126,9 @@ func (ctrl *BalanceController) QueryRelationShipByGraphId(c *gin.Context) {
 // @Accept json
 // @Produce json
 // @Param graphId query string true "图ID"
-// @Success 200 {object} core.Response{data=map[string][]map[string]string} "查询成功"
-// @Failure 400 {object} core.Response "请求错误"
-// @Failure 500 {object} core.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=map[string][]map[string]string} "查询成功"
+// @Failure 400 {object} response.DasResponse "请求错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /balance/queryRelationShipMapByGraphId [get]
 func (ctrl *BalanceController) QueryRelationShipMapByGraphId(c *gin.Context) {
 	graphId := c.Query("graphId")
@@ -150,18 +149,18 @@ func (ctrl *BalanceController) QueryRelationShipMapByGraphId(c *gin.Context) {
 // @Accept json
 // @Produce json
 // @Param graphId query string true "图ID"
-// @Success 200 {object} core.Response{data=map[string]string} "查询成功"
-// @Failure 400 {object} core.Response "请求错误"
-// @Failure 500 {object} core.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=map[string]string} "查询成功"
+// @Failure 400 {object} response.DasResponse "请求错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /balance/queryAssetKindMapByGraphId [get]
 func (ctrl *BalanceController) QueryAssetKindMapByGraphId(c *gin.Context) {
 	graphId := c.Query("graphId")
 
 	result, err := ctrl.balanceSrv.QueryAssetKindMapByGraphId(c.Request.Context(), graphId)
 	if err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBusinessCode, "查询失败"), nil)
 		return
 	}
 
-	core.WriteResponse(c, nil, result)
+	response.WriteDasResponse(c, nil, result)
 }

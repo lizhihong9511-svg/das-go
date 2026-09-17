@@ -1,6 +1,7 @@
 package database
 
 import (
+	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/store"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -36,10 +37,14 @@ var (
 
 // GetRDSFactory 创建关系型数据库实例(单例)
 func GetRDSFactory() (store.Factory, error) {
+	// P0 整改：初始化失败不再 panic，改为返回 error
+	// 注意：sync.Once 在出错后不会再执行，此处使用 once-fail 兼容模式
+	var initErr error
 	once.Do(func() {
 		db, err := datasource.GetDataSourceManager().GetInstance("graph")
 		if err != nil {
-			panic("graph db instance not found")
+			initErr = fmt.Errorf("graph db instance not found: %w", err)
+			return
 		}
 		migrateErr := migrateDatabase(db)
 		if migrateErr != nil {
@@ -47,6 +52,9 @@ func GetRDSFactory() (store.Factory, error) {
 		}
 		rdsFactory = &datastore{db}
 	})
+	if initErr != nil {
+		return nil, initErr
+	}
 	return rdsFactory, nil
 }
 

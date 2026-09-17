@@ -70,9 +70,26 @@ func GetClientIns(opts *options.MQTTOptions, messageHandler mt.MessageHandler, c
 
 func SendMessage(topic string, payload interface{}) {
 	if Cli.Client == nil {
-		log.Fatalf("MQTT客户端未初始化")
+		// P0 整改：不再 Fatalf，避免拉崩进程；改为 Errorf + 早返回
+		log.Errorf("MQTT客户端未初始化，topic=%s", topic)
 		return
 	}
+	sendToClient(Cli, topic, payload)
+}
+
+// SendMessage 实现 service.MqttPublisher interface
+//
+// S1-2 整改：包级 SendMessage 保留（向后兼容），新增方法版便于依赖注入
+func (c *Client) SendMessage(topic string, payload interface{}) {
+	if c == nil || c.Client == nil {
+		log.Errorf("MQTT客户端未初始化，topic=%s", topic)
+		return
+	}
+	sendToClient(c, topic, payload)
+}
+
+// sendToClient 实际发送逻辑
+func sendToClient(c *Client, topic string, payload interface{}) {
 	var data []byte
 	var err error
 	switch p := payload.(type) {

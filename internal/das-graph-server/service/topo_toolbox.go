@@ -2,7 +2,7 @@ package service
 
 import (
 	"context"
-	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/config"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
@@ -39,13 +39,30 @@ func init() {
 	graphNodeCache = newRistrettoCache(cache)
 }
 
+// TopoToolbox 拓扑工具集接口。
+//
+// 提供图查询、节点缓存、馈线拓扑构建等基础能力供其他服务复用。
+// 所有 Cypher 查询统一通过 ristretto 缓存与批量接口减少 N+1。
 type TopoToolbox interface {
+	// QueryGraphById 查询指定图（按层级过滤）的全部节点与连接关系。
 	QueryGraphById(ctx context.Context, graphId string, level enums.GraphLevel) (*model.Graph, error)
+
+	// QueryRelatedGraphIds 查询与指定 graphId 在图数据库中存在 FILE 关联的图形 ID 列表。
 	QueryRelatedGraphIds(ctx context.Context, graphId string) []string
+
+	// GetGraphNodeByIds 根据节点 ID 集合批量获取节点信息（先查缓存后查图库，每批 2000）。
 	GetGraphNodeByIds(ctx context.Context, nodeIds []string) (map[string]*model.GraphNode, error)
+
+	// QueryFeederConnectionTopology 查询单条馈线的连接拓扑。
 	QueryFeederConnectionTopology(ctx context.Context, feederId string) (*model.Graph, error)
+
+	// QueryAdjacentFaGraphAndFeederTopology 查询与馈线相邻的 FA 图 ID 映射。
 	QueryAdjacentFaGraphAndFeederTopology(ctx context.Context, feederId string) (map[string]string, error)
+
+	// GetDeviceElectricSides 识别设备电气方向（上下侧/左右侧）。
 	GetDeviceElectricSides(ctx context.Context, graphId string, switchId string) ([]*api.DeviceElectricSide, error)
+
+	// QueryAllFeederConnectionTopology 批量查询多条馈线的连接拓扑（已用批量接口消除 N+1）。
 	QueryAllFeederConnectionTopology(ctx context.Context, feederIds []string) (*model.Graph, error)
 }
 
@@ -73,12 +90,14 @@ func (s *topoToolBoxSrv) QueryAllFeederConnectionTopology(ctx context.Context, f
 	}()
 	graphToFeedersMap := make(map[string]string)
 	// 1. 批量获取馈线信息，按图ID分组
-	for _, feederId := range feederIds {
-		data, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(ctx, feederId)
-		if err != nil {
-			continue
-		}
-		graphToFeedersMap[data.MonitorGraph] = feederId
+	// S2.3 整改：消除 N+1（之前是 N 次 GetFeeder HTTP 调用）
+	feeders, err := yfkclient.NewYfkHttpClient().BaseFeederService().ListByMridList(ctx, &feeder.FeederQueryDTO{MridSet: feederIds})
+	if err != nil {
+		log.Errorf("批量查询馈线信息失败: %v", err)
+		return nil, err
+	}
+	for _, data := range feeders {
+		graphToFeedersMap[data.MonitorGraph] = data.Mrid
 	}
 	// 2. 合并所有图的拓扑数据
 	mergedAdjacencyMap := make(map[string]map[string]struct{})
@@ -366,13 +385,13 @@ func (s *topoToolBoxSrv) QueryNodeConnectRelationshipByGraphIds(ctx context.Cont
 		totalValue, exists := record.Get("total")
 		if !exists {
 			log.Errorf("查询结果中没有找到total字段")
-			return nil, fmt.Errorf("查询结果中没有找到total字段")
+			return nil, errors.WithCode(code.ErrInvalidJSON, "查询结果中没有找到total字段")
 		}
 		if total, ok := totalValue.(int64); ok {
 			totalNode = total
 		} else {
 			log.Errorf("total字段不是期望的类型")
-			return nil, fmt.Errorf("total字段不是期望的类型")
+			return nil, errors.WithCode(code.ErrInvalidJSON, "total字段不是期望的类型")
 		}
 	}
 	// 使用map[string]map[string]struct{}来模拟Map<String, Set<String>>
@@ -799,7 +818,7 @@ func (s *topoToolBoxSrv) QueryAllConductiveEquipmentNodeIds(ctx context.Context,
 		values, exists := record.Get("ids")
 		if !exists {
 			log.Errorf("查询结果中没有找到ids字段")
-			return nil, fmt.Errorf("查询结果中没有找到ids字段")
+			return nil, errors.WithCode(code.ErrInvalidJSON, "查询结果中没有找到ids字段")
 		}
 
 		// 将查询结果转换为字符串切片

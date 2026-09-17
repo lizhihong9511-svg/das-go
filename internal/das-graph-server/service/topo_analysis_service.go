@@ -19,19 +19,47 @@ import (
 	"github.com/FalkorDB/falkordb-go/v2"
 )
 
+// TopoAnalysisService 拓扑分析服务接口。
+//
+// 提供孤岛识别、电源追溯、供电范围着色、运行模式等高级分析能力。
 type TopoAnalysisService interface {
+	// IslandColor 识别图中所有连通区域（孤岛）并返回着色数据。
 	IslandColor(ctx context.Context, graphId string) ([]*api.IslandDTO, error)
+
+	// GetPSRTypeMap 获取 PSR 类型映射（PSRType → 元数据）。
 	GetPSRTypeMap(ctx context.Context) (map[string]*api.PSRTypeDTO, error)
+
+	// GetEquipmentContainerMap 获取设备容器映射（用于拓扑分组）。
 	GetEquipmentContainerMap(ctx context.Context) (map[string]map[string]string, error)
+
+	// QueryNode 按 label 标签查询图中节点原始属性。
 	QueryNode(ctx context.Context, graphId string, label string) ([]map[string]string, error)
+
+	// PowerTrace 从指定节点向上追溯所有电源路径（电源点为终点）。
 	PowerTrace(ctx context.Context, id string, graphId string) ([]*api.NodeDTO, error)
+
+	// GetSubstationList 获取指定图所属的变电站列表。
 	GetSubstationList(ctx context.Context, fileName string) ([]*api.NodeDTO, error)
+
+	// GetFeederSupplyRangeColorByDeviceId 查询设备所在馈线供电范围的着色节点。
 	GetFeederSupplyRangeColorByDeviceId(ctx context.Context, deviceId string) ([]*api.NodeDTO, error)
+
+	// GetPowerSupplyRangeColor 查询变电站供电范围的着色节点。
 	GetPowerSupplyRangeColor(ctx context.Context, graphId string, stationId string) ([]*api.NodeDTO, error)
+
+	// QueryOutputSwitchByFeeder 查询馈线对应的出线开关。
 	QueryOutputSwitchByFeeder(ctx context.Context, feederId string) (*api.NodeDTO, error)
+
+	// GetRunMode 获取图运行模式（实时/研究/测试等）。
 	GetRunMode(ctx context.Context, graphId string) (*api.RunModeDTO, error)
+
+	// QueryAllOutputSwitchBusbarSectionPairMap 查询所有出线开关与母线段配对映射。
 	QueryAllOutputSwitchBusbarSectionPairMap(ctx context.Context) (*api.OutputSwitchBusbarSectionPair, error)
+
+	// QueryAllOutputSwitchList 查询所有出线开关列表。
 	QueryAllOutputSwitchList(ctx context.Context) ([]*api.SwitchDTO, error)
+
+	// QueryFeederByOutputSwitchId 通过出线开关 ID 反查所属馈线。
 	QueryFeederByOutputSwitchId(ctx context.Context, switchId string) (*api.FeederDTO, error)
 }
 
