@@ -184,7 +184,7 @@ func (c *topoController) powerTrace(ctx *gin.Context) {
 func (c *topoController) getSubstationList(ctx *gin.Context) {
 	fileName := ctx.Query("fileName")
 	if fileName == "" {
-		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "文件名不能为空", nil), nil)
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "文件名不能为空"), nil)
 		return
 	}
 	result, err := c.srv.TopoAnalysisService().GetSubstationList(ctx, fileName)

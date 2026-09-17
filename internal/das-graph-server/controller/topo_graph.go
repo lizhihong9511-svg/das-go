@@ -11,7 +11,6 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/converter"
 	"git.utapp.cn/das-go/internal/pkg/response"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -71,12 +70,12 @@ func newTopoGraphController(srv *service.Service) *TopoGraphController {
 // @Accept       json
 // @Produce      json
 // @Param        request body api.TopoGraphReq true "查询条件（所有字段均为可选）"
-// @Success      200 {object} core.Response{data=[]api.TopoGraphVO,meta=v1.ListMeta} "查询成功"
+// @Success      200 {object} response.DasResponse{data=[]api.TopoGraphVO,meta=v1.ListMeta} "查询成功"
 // @Router       /topoGraph/graphPageQuery [post]
 func (ctrl *TopoGraphController) graphPageQuery(c *gin.Context) {
 	var topoGraphReq api.TopoGraphReq
 	if err := c.ShouldBindBodyWithJSON(&topoGraphReq); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	list, total, err := ctrl.topoGraphService.GraphPageQuery(c, &topoGraphReq)
@@ -95,12 +94,12 @@ func (ctrl *TopoGraphController) graphPageQuery(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request body api.TopoGraphVO true "删除图形请求"
-// @Success      200 {object} core.Response{data=bool}
+// @Success      200 {object} response.DasResponse{data=bool}
 // @Router       /topoGraph/delGraph [post]
 func (ctrl *TopoGraphController) delGraph(c *gin.Context) {
 	var req api.TopoGraphVO
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 
@@ -119,12 +118,12 @@ func (ctrl *TopoGraphController) delGraph(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request body []string true "图ID列表"
-// @Success      200 {object} core.Response{data=bool}
+// @Success      200 {object} response.DasResponse{data=bool}
 // @Router       /topoGraph/delGraphs [post]
 func (ctrl *TopoGraphController) delGraphs(c *gin.Context) {
 	var graphIds []string
 	if err := c.ShouldBindBodyWithJSON(&graphIds); err != nil {
-		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 
@@ -149,13 +148,13 @@ func (ctrl *TopoGraphController) delGraphs(c *gin.Context) {
 // @Param        updateBy formData string false "更新人"
 // @Param        isGetCim formData bool false "获取CIM"
 // @Param        isGetSvg formData bool false "获取SVG"
-// @Success      200 {object} core.Response{data=[]string}
+// @Success      200 {object} response.DasResponse{data=[]string}
 // @Router       /topoGraph/batchImport [post]
 func (ctrl *TopoGraphController) batchImport(c *gin.Context) {
 	start := time.Now()
 	var req api.BatchImportReq
 	if err := c.ShouldBind(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	log.Infof("[文件导入] 开始 batchImport directoryId=%d drawType=%s updateBy=%s",
@@ -191,12 +190,12 @@ func (ctrl *TopoGraphController) batchImport(c *gin.Context) {
 // @Param        genUserGraphFlag formData bool false "是否自动生成用户图" default(false)
 // @Param        algorithmType formData string false "算法类型"
 // @Param        userGraphDirectoryId formData int64 false "用户图目录id" default(0)
-// @Success      200 {object} core.Response{data=api.BatchUploadResultVO}
+// @Success      200 {object} response.DasResponse{data=api.BatchUploadResultVO}
 // @Router       /topoGraph/batchUploadCIMFile [post]
 func (ctrl *TopoGraphController) batchUploadCIMFile(c *gin.Context) {
 	var req api.BatchUploadCIMFileReq
 	if err := c.ShouldBind(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	result, err := ctrl.topoGraphService.UploadCIMFiles(c, &req)
@@ -214,12 +213,12 @@ func (ctrl *TopoGraphController) batchUploadCIMFile(c *gin.Context) {
 // @Accept       multipart/form-data
 // @Produce      json
 // @Param        request body api.BatchUploadCIMFileReq true "请求参数"
-// @Success      200 {object} core.Response{data=bool} "更新成功"
+// @Success      200 {object} response.DasResponse{data=bool} "更新成功"
 // @Router       /topoGraph/updateModelWithoutCIMFile [post]
 func (ctrl *TopoGraphController) updateModelWithoutCIMFile(c *gin.Context) {
 	var req api.BatchUploadCIMFileReq
 	if err := c.ShouldBind(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	err := ctrl.topoGraphService.UpdateModelWithoutCIMFile(c, &req)
@@ -238,7 +237,7 @@ func (ctrl *TopoGraphController) updateModelWithoutCIMFile(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request body object{graphIds=[]string,subRegionId=string} true "批量重新生成请求"
-// @Success      200 {object} core.Response{data=map[string]string}
+// @Success      200 {object} response.DasResponse{data=map[string]string}
 // @Router       /topoGraph/batchRegenerate [post]
 func (ctrl *TopoGraphController) batchRegenerate(c *gin.Context) {
 	var req struct {
@@ -248,7 +247,7 @@ func (ctrl *TopoGraphController) batchRegenerate(c *gin.Context) {
 		SubRegionId string `json:"subRegionId"`
 	}
 	if err := c.ShouldBind(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	graphs, err := ctrl.topoGraphService.GetByIds(c, req.GraphIds)
@@ -284,12 +283,12 @@ func (ctrl *TopoGraphController) batchRegenerate(c *gin.Context) {
 // @Accept       multipart/form-data
 // @Produce      json
 // @Param        request body api.BatchUploadCIMFileReq true "请求参数（包含新的CIM文件）"
-// @Success      200 {object} core.Response{data=bool} "更新成功"
+// @Success      200 {object} response.DasResponse{data=bool} "更新成功"
 // @Router       /topoGraph/updateModelWithCIMFile [post]
 func (ctrl *TopoGraphController) updateModelWithCIMFile(c *gin.Context) {
 	var req api.BatchUploadCIMFileReq
 	if err := c.ShouldBind(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	err := ctrl.topoGraphService.UpdateModelWithCIMFile(c, &req)
@@ -304,7 +303,7 @@ func (ctrl *TopoGraphController) updateModelWithCIMFile(c *gin.Context) {
 func (ctrl *TopoGraphController) uploadCIMFileOnly(c *gin.Context) {
 	var req api.BatchUploadCIMFileReq
 	if err := c.ShouldBind(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	err := ctrl.topoGraphService.UploadCIMFileOnly(c, &req)
@@ -322,7 +321,7 @@ func (ctrl *TopoGraphController) uploadCIMFileOnly(c *gin.Context) {
 // @Tags         拓扑图管理
 // @Accept       json
 // @Produce      json
-// @Success      200 {object} core.Response{data=int} "队列大小"
+// @Success      200 {object} response.DasResponse{data=int} "队列大小"
 // @Router       /topoGraph/getModelGenQueueSize [get]
 func (ctrl *TopoGraphController) getModelGenQueueSize(c *gin.Context) {
 	size := ctrl.topoGraphService.GetModelGenQueueSize(c)
@@ -336,7 +335,7 @@ func (ctrl *TopoGraphController) getModelGenQueueSize(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        graphId query string true "图ID"
-// @Success      200 {object} core.Response{data=bool}
+// @Success      200 {object} response.DasResponse{data=bool}
 // @Router       /topoGraph/cleanGraph [get]
 func (ctrl *TopoGraphController) cleanGraph(c *gin.Context) {
 	graphId := c.Query("graphId")
@@ -362,7 +361,7 @@ func (ctrl *TopoGraphController) cleanGraph(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request body object{graphId=int64,version=int,subRegionId=string} true "切换版本请求"
-// @Success      200 {object} core.Response{data=bool} "切换成功"
+// @Success      200 {object} response.DasResponse{data=bool} "切换成功"
 // @Router       /topoGraph/changeVersion [post]
 func (ctrl *TopoGraphController) changeVersion(c *gin.Context) {
 	var req = struct {
@@ -374,7 +373,7 @@ func (ctrl *TopoGraphController) changeVersion(c *gin.Context) {
 		SubRegionID string `json:"subRegionId"`
 	}{}
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	if err := ctrl.topoGraphService.ChangeVersionAndGenModel(c, req.GraphID, req.SubRegionID, req.Version, true); err != nil {
@@ -393,7 +392,7 @@ func (ctrl *TopoGraphController) changeVersion(c *gin.Context) {
 // @Param        graphId formData int64 true "图id"
 // @Param        subregionId formData string true "子区域ID"
 // @Param        updateBy formData string false "更新人"
-// @Success      200 {object} core.Response{data=bool} "操作成功"
+// @Success      200 {object} response.DasResponse{data=bool} "操作成功"
 // @Router       /topoGraph/uploadAndChangeVersion [post]
 func (ctrl *TopoGraphController) uploadAndChangeVersion(c *gin.Context) {
 	var req = struct {
@@ -402,7 +401,7 @@ func (ctrl *TopoGraphController) uploadAndChangeVersion(c *gin.Context) {
 		UpdateBy    string `form:"updateBy"`
 	}{}
 	if err := c.ShouldBindQuery(&req); err != nil {
-		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	if err := ctrl.topoGraphService.RebindAnalogsToUsf(c, req.GraphID, req.SubregionId, req.UpdateBy); err != nil {
@@ -423,7 +422,7 @@ func (ctrl *TopoGraphController) uploadAndChangeVersion(c *gin.Context) {
 // @Param        subregionId formData string true "子区域id"
 // @Param        graphId formData int64 false "图id（默认0表示新增）"
 // @Param        updateBy formData string false "更新人"
-// @Success      200 {object} core.Response{data=bool} "更新成功"
+// @Success      200 {object} response.DasResponse{data=bool} "更新成功"
 // @Router       /topoGraph/updateCIMFile [post]
 func (ctrl *TopoGraphController) updateCIMFile(c *gin.Context) {
 	// 解析表单参数
@@ -433,7 +432,7 @@ func (ctrl *TopoGraphController) updateCIMFile(c *gin.Context) {
 		UpdateBy    string `form:"updateBy"`
 	}{}
 	if err := c.ShouldBind(&req); err != nil {
-		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 
@@ -462,7 +461,7 @@ func (ctrl *TopoGraphController) updateCIMFile(c *gin.Context) {
 // @Param        graphId query int64 true "图id"
 // @Param        subRegionId query string true "子区域id"
 // @Param        generateLedgerFlag query bool false "是否生成台账" default(false)
-// @Success      200 {object} core.Response{data=bool} "生成成功"
+// @Success      200 {object} response.DasResponse{data=bool} "生成成功"
 // @Router       /topoGraph/genModel [get]
 func (ctrl *TopoGraphController) genModel(c *gin.Context) {
 	var req struct {
@@ -475,7 +474,7 @@ func (ctrl *TopoGraphController) genModel(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindQuery(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 
@@ -494,7 +493,7 @@ func (ctrl *TopoGraphController) genModel(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        request body object{graphIds=[]string,generateLedgerFlag=bool,subRegionId=string} true "批量生成模型请求"
-// @Success      200 {object} core.Response{data=bool} "操作成功"
+// @Success      200 {object} response.DasResponse{data=bool} "操作成功"
 // @Router       /topoGraph/genModels [post]
 func (ctrl *TopoGraphController) genModels(c *gin.Context) {
 	var req struct {
@@ -507,7 +506,7 @@ func (ctrl *TopoGraphController) genModels(c *gin.Context) {
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	for _, graphId := range req.GraphIds {
@@ -534,7 +533,7 @@ func (ctrl *TopoGraphController) batchDownload(c *gin.Context) {
 		Type enums.TopoFileTypeEnum `json:"type"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	graphs, err := ctrl.topoGraphService.GetByIds(c, req.GraphIds)
@@ -672,9 +671,9 @@ func (ctrl *TopoGraphController) getGraphList(ctx *gin.Context) {
 // @Accept json
 // @Produce json
 // @Param request body object{feederId=string,name=string} true "查询条件"
-// @Success 200 {object} core.Response{data=api.TopoGraphVOTree} "查询成功"
-// @Failure 400 {object} core.Response "请求错误"
-// @Failure 500 {object} core.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=api.TopoGraphVOTree} "查询成功"
+// @Failure 400 {object} response.DasResponse "请求错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /topoGraph/queryGraphInfoByFeeder [post]
 func (ctrl *TopoGraphController) queryGraphInfoByFeeder(c *gin.Context) {
 	var req struct {
@@ -684,7 +683,7 @@ func (ctrl *TopoGraphController) queryGraphInfoByFeeder(c *gin.Context) {
 		FeederId string `json:"feederId"`
 	}
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	tree, err := ctrl.topoGraphService.QueryGraphInfoByFeeder(c, req.FeederId, req.Name)
@@ -703,14 +702,14 @@ func (ctrl *TopoGraphController) queryGraphInfoByFeeder(c *gin.Context) {
 // @Accept json
 // @Produce json
 // @Param request body api.BindUsfFileToLedgerReq true "绑定请求参数"
-// @Success 200 {object} core.Response{data=bool} "绑定成功"
-// @Failure 400 {object} core.Response "请求错误"
-// @Failure 500 {object} core.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=bool} "绑定成功"
+// @Failure 400 {object} response.DasResponse "请求错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /topoGraph/bindUsfFileToLedger [post]
 func (ctrl *TopoGraphController) bindUsfFileToLedger(c *gin.Context) {
 	var req api.BindUsfFileToLedgerReq
 	if err := c.ShouldBind(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	// 设置默认值
@@ -734,14 +733,14 @@ func (ctrl *TopoGraphController) bindUsfFileToLedger(c *gin.Context) {
 // @Accept json
 // @Produce json
 // @Param request body api.GenerateDedicatedAreaDiagramReq true "生成请求参数"
-// @Success 200 {object} core.Response{data=bool} "生成成功"
-// @Failure 400 {object} core.Response "请求错误"
-// @Failure 500 {object} core.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=bool} "生成成功"
+// @Failure 400 {object} response.DasResponse "请求错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /topoGraph/generateDedicatedAreaDiagram [post]
 func (ctrl *TopoGraphController) generateDedicatedAreaDiagram(c *gin.Context) {
 	var req api.GenerateDedicatedAreaDiagramReq
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	err := ctrl.topoGraphService.GenerateDedicatedAreaDiagram(c, &req)
@@ -760,14 +759,14 @@ func (ctrl *TopoGraphController) generateDedicatedAreaDiagram(c *gin.Context) {
 // @Accept json
 // @Produce json
 // @Param request body api.GenerateFeederBalanceDiagramReq true "生成请求参数"
-// @Success 200 {object} core.Response{data=bool} "生成成功"
-// @Failure 400 {object} core.Response "请求错误"
-// @Failure 500 {object} core.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=bool} "生成成功"
+// @Failure 400 {object} response.DasResponse "请求错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /topoGraph/generateFeederBalanceDiagram [post]
 func (ctrl *TopoGraphController) generateFeederBalanceDiagram(c *gin.Context) {
 	var req api.GenerateFeederBalanceDiagramReq
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteDasResponse(c, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
 		return
 	}
 	err := ctrl.topoGraphService.GenerateFeederBalanceDiagram(c, &req)
@@ -786,9 +785,9 @@ func (ctrl *TopoGraphController) generateFeederBalanceDiagram(c *gin.Context) {
 // @Accept json
 // @Produce json
 // @Param graphId query string true "图形ID"
-// @Success 200 {object} core.Response{data=api.TopoGraphVO} "查询成功"
-// @Failure 400 {object} core.Response "请求错误"
-// @Failure 500 {object} core.Response "内部服务器错误"
+// @Success 200 {object} response.DasResponse{data=api.TopoGraphVO} "查询成功"
+// @Failure 400 {object} response.DasResponse "请求错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
 // @Router /topoGraph/getGraphInfoByGraphId [get]
 func (ctrl *TopoGraphController) getGraphInfoByGraphId(c *gin.Context) {
 	graphId := c.Query("graphId")

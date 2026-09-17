@@ -54,6 +54,7 @@ func controllerSource(t *testing.T, filename string) []string {
 //   - @Summary
 //   - @Tags
 //   - @Router
+//
 // -------------------------------------------------------------------------
 func TestSwag_AllCriticalHandlersAnnotated(t *testing.T) {
 	src := controllerSource(t, "topo_graph.go")

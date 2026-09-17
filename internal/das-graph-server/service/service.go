@@ -40,10 +40,10 @@ func NewService() *Service {
 	// S1-2 整改：从 mqttclient 包构造 Publisher 实例，注入容器
 	mqttCli, _ := mqttclient.GetClientIns(nil, nil, nil, nil)
 	return &Service{
-		store:     storeIns,
-		mqClient:  mq,
-		graphdb:   graphdatabase.GetGraphDB(),
-		redisIns:  redisIns,
+		store:    storeIns,
+		mqClient: mq,
+		graphdb:  graphdatabase.GetGraphDB(),
+		redisIns: redisIns,
 		// S1-3 整改：从 LoadGraphConfig 加载，集中所有 viper 调用
 		graphCfg: config.LoadGraphConfig(),
 		// S1-2 整改：注入 publisher；若 MQTT 未启用则用 noop 兜底

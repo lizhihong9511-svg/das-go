@@ -361,8 +361,8 @@ func (s *topoGraphService) buildModelFiles(ctx context.Context, file *multipart.
 	// 低压台区图
 	if drawType == enums.LOWVOLTAGEAREAS {
 		// 获取变电站数据
-lowVoltageAreasInfo := s.getLowVoltageAreasInfo(ctx, idPropertiesMap)
-	modelFile.LowVoltageAreasPowerTransformId = lowVoltageAreasInfo.BelongToPowerTransformer
+		lowVoltageAreasInfo := s.getLowVoltageAreasInfo(ctx, idPropertiesMap)
+		modelFile.LowVoltageAreasPowerTransformId = lowVoltageAreasInfo.BelongToPowerTransformer
 
 		collect := make(map[string]interface{})
 		if lowVoltageAreasInfo.BreakerInfoMap != nil && len(lowVoltageAreasInfo.BreakerInfoMap) > 0 {
@@ -1223,11 +1223,11 @@ func (s *topoGraphService) buildDedicatedAreaDiagramParams(ctx context.Context, 
 	// 为每个 CIM 文件创建参数
 	args := &api2.DrawBatchReq{}
 	// 设置 algorithmConfig
-algoConfig := map[string]interface{}{
-			"DONT_MERGE_COMBINE_SWITCH": s.graphCfg.YtDontMergeCombineSwitch,
-			"SKIP_SHAPE_NAME":           s.graphCfg.YtSkipShapeName,
-		}
-		args.AlgorithmConfig = algoConfig
+	algoConfig := map[string]interface{}{
+		"DONT_MERGE_COMBINE_SWITCH": s.graphCfg.YtDontMergeCombineSwitch,
+		"SKIP_SHAPE_NAME":           s.graphCfg.YtSkipShapeName,
+	}
+	args.AlgorithmConfig = algoConfig
 	args.AlgorithmType = "FEEDER_LOWVOLTAGEAREAS"
 	// 设置 drawType
 	args.DrawType = "FEEDLOWVOLTAGEAREASUSER"

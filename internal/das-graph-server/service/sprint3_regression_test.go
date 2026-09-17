@@ -33,10 +33,10 @@ import (
 func TestS14_NoAntipatternFunctions(t *testing.T) {
 	// 这两个反模式函数的"裸调用"形式
 	barePatterns := []string{
-		"getLocalDirectory()",       // 反模式函数调用
-		"defaultGraphCfg()",         // 反模式函数调用
-		"func getLocalDirectory",    // 反模式函数定义
-		"func defaultGraphCfg",      // 反模式函数定义
+		"getLocalDirectory()",    // 反模式函数调用
+		"defaultGraphCfg()",      // 反模式函数调用
+		"func getLocalDirectory", // 反模式函数定义
+		"func defaultGraphCfg",   // 反模式函数定义
 	}
 
 	// 注释/文档说明是允许的（用于说明整改意图），但我们要排除注释行
@@ -135,8 +135,8 @@ func TestS21_ErrorsCentralized(t *testing.T) {
 	}
 
 	banned := []string{
-		"errors.New(",    // 必须用 errors.WithCode(code.X, msg)
-		"fmt.Errorf(",   // 必须用 errors.WithCode(code.X, msg)
+		"errors.New(", // 必须用 errors.WithCode(code.X, msg)
+		"fmt.Errorf(", // 必须用 errors.WithCode(code.X, msg)
 	}
 
 	totalViolations := 0
