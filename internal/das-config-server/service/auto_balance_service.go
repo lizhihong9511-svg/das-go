@@ -198,6 +198,22 @@ func getPVLimSwitchIsYK() bool {
 	return viper.GetBool("auto-balance.pv-lim-switch-is-yk")
 }
 
+// getAutoRecoverOnRestart 获取服务启动时是否按并网点状态自动恢复微网服务
+// 配置项：auto-balance.auto-recover-on-restart
+func getAutoRecoverOnRestart() bool {
+	return viper.GetBool("auto-balance.auto-recover-on-restart")
+}
+
+// getRecoverStartupDelay 获取启动恢复延迟,用于等待 SCADA/并网点服务就绪
+// 配置项：auto-balance.recover-startup-delay，默认 5s
+func getRecoverStartupDelay() time.Duration {
+	v := viper.GetDuration("auto-balance.recover-startup-delay")
+	if v <= 0 {
+		return 5 * time.Second
+	}
+	return v
+}
+
 // ControlResult 控制命令结果
 type ControlResult struct {
 	Status         string  `json:"status"`
@@ -242,6 +258,10 @@ type autoBalanceService struct {
 	// 与 cancelFuncs 同由 s.mutex 保护：保证"服务是否运行"与"当前模式"两个视图原子一致，
 	// 避免出现 cancelFuncs 已删除而 mode 仍残留（或反之）的瞬时不一致
 	modes map[string]AutoBalanceMode
+	// autoRecoverOnRestart 是否在服务启动时按并网点状态自动恢复微网服务（从配置读取，运维显式开启）
+	autoRecoverOnRestart bool
+	// recoverStartupDelay 启动恢复延迟，等待 SCADA/并网点服务就绪（避免服务未就绪时查询失败）
+	recoverStartupDelay time.Duration
 	// gridYxLostCount 记录并网遥信连续丢失次数
 	gridYxLostCount map[string]int
 	gridYxMutex     sync.RWMutex
@@ -324,6 +344,8 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		pvEquipmentCache:          make(map[string][]*tbaseequipment.TBaseEquipment),
 		pvEquipmentCacheTime:      make(map[string]time.Time),
 		pvLimSwitchIsYK:           getPVLimSwitchIsYK(),
+		autoRecoverOnRestart:      getAutoRecoverOnRestart(),
+		recoverStartupDelay:       getRecoverStartupDelay(),
 		storageSocSoftStates:      make(map[string]string),
 		natsCli:                   client,
 		historyCh:                 make(chan *tautobalancehistory.TAutoBalanceHistory, 64),
@@ -339,6 +361,9 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 	go svc.recoverPanicSafe(func() { svc.restorePVLimitedDevices() })
 	// 从 Redis 恢复"开关已启用"中间态（进程重启后避免重复下发第一步开关命令）
 	go svc.recoverPanicSafe(func() { svc.restorePVSwitchEnabledDevices() })
+
+	// 服务启动时按并网点状态自动恢复各微网的自平衡/SOC维护服务（需配置 AutoRecoverOnRestart=true）
+	go svc.recoverPanicSafe(func() { svc.recoverMicrogridsOnStartup(svc.ctx) })
 
 	return svc, nil
 }

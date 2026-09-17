@@ -266,3 +266,11 @@ auto-balance:
   # true:  开关启停通过遥控接口（SendYkCmdSyn）下发
   # false: 开关启停通过设点接口（SendSetCmdSyn）下发
   pv-lim-switch-is-yk: false
+  # 服务重启时是否按并网点状态自动恢复微网的自平衡/SOC维护服务
+  # true:  启动时自动查询每个微网并网点事实状态（connected/reliable），
+  #       已并网 → 启动 SOC 维护；离网 → 启动自平衡；遥信不可用 → 跳过
+  # false: 启动后所有微网需业务方显式调用 Start/StartGridSOCMaintenance
+  # 建议：先在测试环境验证后再开启，避免 K8s 滚动升级期间双实例双跑
+  auto-recover-on-restart: true
+  # 启动恢复延迟，等待 SCADA/并网点服务就绪（避免服务未就绪时查询失败）
+  recover-startup-delay: 5s
