@@ -22,7 +22,7 @@ type SQLMigrationRecord struct {
 	Description   string    `gorm:"size:255"`
 	FileName      string    `gorm:"size:255;not null"`
 	ExecutedAt    time.Time `gorm:"column:executed_at;type:timestamp;default:current_timestamp"`
-	Success       bool      `gorm:"default:false"`
+	Success       bool      `gorm:"default:0"`
 	ExecutionTime int64     `gorm:"comment:执行时间(毫秒)"`
 	Error         string    `gorm:"type:text"`
 }
