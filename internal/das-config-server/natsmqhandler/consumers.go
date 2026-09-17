@@ -44,7 +44,6 @@ func RegisterConsumers(srv srv_interface.Service) func(*message.NATSConsumerRegi
 		}{
 			{AlarmMessageSubject, alarmMessageHandler(srv), consumerQueueGroup(queueGroupPrefix, "alarm-message")},
 			{BasicAlarmSubject, basicAlarmHandler(srv), consumerQueueGroup(queueGroupPrefix, "basic-alarm")},
-			{FrequentAlarmSubject, frequentAlarmHandler(srv), consumerQueueGroup(queueGroupPrefix, "frequent-alarm")},
 			{HistoryOperateSubject, historyOperateHandler(srv), consumerQueueGroup(queueGroupPrefix, "history-operate")},
 			{ZNYFK_YXCHG, ZNYFKYXCHGHandler(srv), consumerQueueGroup(queueGroupPrefix, "yx-change")},
 		}
@@ -90,13 +89,13 @@ func basicAlarmHandler(srv srv_interface.Service) nats.MsgHandler {
 	}
 }
 
-func frequentAlarmHandler(srv srv_interface.Service) nats.MsgHandler {
-	return func(msg *nats.Msg) {
-		handleNATSMessage(msg, "frequent alarm", func() error {
-			return frequentalarmconsumer.HandleMessage(context.Background(), srv, msg.Data)
-		})
-	}
-}
+//func frequentAlarmHandler(srv srv_interface.Service) nats.MsgHandler {
+//	return func(msg *nats.Msg) {
+//		handleNATSMessage(msg, "frequent alarm", func() error {
+//			return frequentalarmconsumer.HandleMessage(context.Background(), srv, msg.Data)
+//		})
+//	}
+//}
 
 func historyOperateHandler(srv srv_interface.Service) nats.MsgHandler {
 	return func(msg *nats.Msg) {
@@ -108,7 +107,9 @@ func historyOperateHandler(srv srv_interface.Service) nats.MsgHandler {
 func ZNYFKYXCHGHandler(srv srv_interface.Service) nats.MsgHandler {
 	return func(msg *nats.Msg) {
 		handleNATSMessage(msg, "ZNYFK_YXCHG", func() error {
-			return uiot_yx_consumer.HandleMessage(context.Background(), srv, msg.Data)
+			err := frequentalarmconsumer.HandleMessage(context.Background(), srv, msg.Data)
+			err = uiot_yx_consumer.HandleMessage(context.Background(), srv, msg.Data)
+			return err
 		})
 	}
 }
