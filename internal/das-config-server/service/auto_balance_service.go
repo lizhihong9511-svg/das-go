@@ -932,6 +932,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 	// 2. 对微网下全部光伏按"系统加权SOC"下发限功率档位（先确认有健康储能才限功率）
 	//    档位：80%非全限 / 0%全限；进入全限 SOC≥85%，全限下需 SOC≤80% 才恢复（滞环）；
 	//    已按目标档位限功率的光伏跳过，档位切换时对该类光伏重发功率限制值
+	log.Infof("微网%s触发光伏限功率: 自平衡调控", microgridMrid)
 	s.limitPVPowerForBalanceCycle(microgridMrid, healthyStorages, socMap)
 
 	// 3. 批量读取健康储能SOC并筛选可参与设备（SOC无效台自动挂网），同时得到平均SOC
@@ -1119,6 +1120,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 			// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
 			s.stopNoWait(microgridMrid)
 			// 遥信不可用无法判断运行状态，按安全侧恢复光伏满发，避免光伏长期受限
+			log.Infof("微网%s触发取消光伏限功率: 并网遥信连续%d次不可用, 无法判断运行状态, 按安全侧恢复光伏满发", microgridMrid, cnt)
 			s.CancelPVLimPower(microgridMrid)
 			// 记录自动停止事件，保证运维追溯连续
 			s.saveHistory(&tautobalancehistory.TAutoBalanceHistory{
@@ -1147,6 +1149,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 		// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
 		s.stopNoWait(microgridMrid)
 		// 已并网说明大电网可支撑，恢复光伏满发
+		log.Infof("微网%s触发取消光伏限功率: 检测到已并网, 恢复光伏满发", microgridMrid)
 		s.CancelPVLimPower(microgridMrid)
 		// 兜底：若"并网成功"消息丢失(MQTT丢包等)，本自检是唯一的并网感知途径。
 		// 此时仅停止自平衡会导致储能SOC长期无人维护，故在此主动切换为并网SOC维护。
@@ -1222,11 +1225,11 @@ func (s *autoBalanceService) checkGridConnection(microgridMrid string) (connecte
 	}
 
 	if cast.ToInt(val) == 1 {
-		log.Debugf("储能自平衡服务:微网%s并网开关处于合闸状态(并网)", microgridMrid)
+		log.Warnf("储能自平衡服务:微网%s并网开关%处于合闸状态(并网)", microgridMrid, switchEntity.Name)
 		return true, true, switchEntity
 	}
 
-	log.Debugf("储能自平衡服务:微网%s并网开关处于分闸状态(离网)", microgridMrid)
+	log.Warnf("储能自平衡服务:微网%s并网开关%处于分闸状态(离网)", microgridMrid, switchEntity.Name)
 	return false, true, switchEntity
 }
 
@@ -2123,6 +2126,7 @@ func (s *autoBalanceService) clearModeLocked(microgridMrid string) {
 func (s *autoBalanceService) StartGridSOCMaintenance(ctx context.Context, microgridMrid string) error {
 	return s.startMicrogridService(ctx, microgridMrid, ModeGridSOCMaintenance, s.runGridSOCMaintenance, "并网SOC维护", func() {
 		// 模式切换时取消光伏限功率（并网SOC维护不需要限功率）
+		log.Infof("微网%s触发取消光伏限功率: 模式切换为并网SOC维护, 不需要限功率", microgridMrid)
 		s.cancelAllPVLimPower(microgridMrid)
 	})
 }
