@@ -400,6 +400,10 @@ func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchMapBySwitchDTO
 		dasmiddleware.InfofCtx(ctx, "[故障定位] 结束 SearchFaultDownstreamLinkSwitchMapBySwitchDTOList graphId=%s ids=%d elapsed=%dms", graphId, len(ids), time.Since(start).Milliseconds())
 	}()
 	var result = api.TopoRelationshipDTO{Nodes: make(map[string]*api.NodeDTO), Relationship: make(map[string]map[string]bool)}
+	// TODO（S2.3 已知问题）：循环内 Cypher 是 N+1 模式。
+	//   ids 长度决定 Cypher 调用次数。可改造为 UNWIND 一次查询，但 shortestPath + ANY 的 Cypher 改造
+	//   需要仔细验证业务等价性（短路逻辑、最短路径选择可能因 id 顺序变化而变化）。
+	//   暂不改，避免引入业务风险。如有性能问题建议优先做 benchmark 验证。
 	for _, id := range ids {
 		query := "MATCH (a:BusbarSection), (b:Breaker {normalOpen:'true', open:'true'})\n" +
 			"WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId\n" +

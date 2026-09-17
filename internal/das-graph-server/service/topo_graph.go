@@ -262,7 +262,7 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 		}
 		for _, file := range files {
 			topoFileType, _ := s.suffixToEnum(filepath.Ext(file.Filename))
-			ossFile, err := s.storeFileLocally(file, topoFileType)
+			ossFile, err := s.storeFileLocally(ctx, file, topoFileType)
 			if err != nil {
 				return err
 			}
@@ -618,7 +618,7 @@ func (s *topoGraphService) BatchImport(ctx context.Context, req *api.BatchImport
 			lastVersion := s.getLastVersion(typeVersionMap)
 
 			for topoFileType, infoVO := range fileMap {
-				ossFile, err := s.storeFileLocally(infoVO.File, topoFileType)
+				ossFile, err := s.storeFileLocally(ctx, infoVO.File, topoFileType)
 				if err != nil {
 					return err
 				}
@@ -755,7 +755,7 @@ func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUpl
 	fileNameList := make([]string, 0)
 	cfFiles := make([]string, 0)
 	// 1. 云图自动成图接口
-	drawDataMap, err := s.executeAutoDraw(req)
+	drawDataMap, err := s.executeAutoDraw(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -829,19 +829,19 @@ func (s *topoGraphService) UploadCIMFiles(ctx context.Context, req *api.BatchUpl
 				failedFiles = append(failedFiles, fileName)
 				continue
 			}
-			cimFile, err := s.storeFileLocally(file, enums.TopoFileTypeXMLCIM)
+			cimFile, err := s.storeFileLocally(ctx, file, enums.TopoFileTypeXMLCIM)
 			if err != nil {
 				failedFiles = append(failedFiles, fileName)
 				log.Error("cim文件异常: %+v")
 				continue
 			}
-			usfFile, err := s.storeFileLocally(usfMultipartFile, enums.TopoFileTypeUSF)
+			usfFile, err := s.storeFileLocally(ctx, usfMultipartFile, enums.TopoFileTypeUSF)
 			if err != nil {
 				failedFiles = append(failedFiles, fileName)
 				log.Error("usf文件异常: %+v")
 				continue
 			}
-			svgFile, err := s.storeFileLocally(svgMultipartFile, enums.TopoFileTypeSVG)
+			svgFile, err := s.storeFileLocally(ctx, svgMultipartFile, enums.TopoFileTypeSVG)
 			if err != nil {
 				failedFiles = append(failedFiles, fileName)
 				log.Error("svg文件异常: %+v")
@@ -981,7 +981,7 @@ func (s *topoGraphService) RebindAnalogsToUsf(ctx context.Context, graphId int64
 		return errors.Wrap(err, "读取 cim 文件异常")
 	}
 	cimFile, _ := createMultipartFile(entity.GraphName, ".cim", string(cimData))
-	measurementConfigs, err := s.buildMeasurementConfigArgs(cimFile, enums.DrawTypeEnum(converter.StringValue(entity.DrawType)), true)
+	measurementConfigs, err := s.buildMeasurementConfigArgs(ctx, cimFile, enums.DrawTypeEnum(converter.StringValue(entity.DrawType)), true)
 	if err != nil {
 		return err
 	}
@@ -1005,8 +1005,8 @@ func (s *topoGraphService) RebindAnalogsToUsf(ctx context.Context, graphId int64
 	svgContent, _ := decodeBase64AndUnzip(resp.Svg)
 	newUsfFile, _ := createMultipartFile(entity.GraphName, ".usf", usfContent)
 	newSvgFile, _ := createMultipartFile(entity.GraphName, ".svg", svgContent)
-	usfOssFile, _ := s.storeFileLocally(newUsfFile, enums.TopoFileTypeUSF)
-	svgOssFile, _ := s.storeFileLocally(newSvgFile, enums.TopoFileTypeSVG)
+	usfOssFile, _ := s.storeFileLocally(ctx, newUsfFile, enums.TopoFileTypeUSF)
+	svgOssFile, _ := s.storeFileLocally(ctx, newSvgFile, enums.TopoFileTypeSVG)
 	now := time.Now()
 	// 更新文件记录
 	topoUsfFileEntity.FilePath = converter.StringPtr(usfOssFile.FilePath)
@@ -1046,7 +1046,7 @@ func (s *topoGraphService) UpdateCIMFile(ctx context.Context, cimFile *multipart
 		graph.UpdateBy = converter.StringPtr(updateBy)
 	}
 	_, _ = s.repo.UpdateById(ctx, graph)
-	storageCimFile, err := s.storeFileLocally(cimFile, enums.TopoFileTypeXMLCIM)
+	storageCimFile, err := s.storeFileLocally(ctx, cimFile, enums.TopoFileTypeXMLCIM)
 	if err != nil {
 		log.Errorf("存储文件异常: %v", err)
 		return errors.WithCode(code.ErrBusinessCode, "存储文件异常")
@@ -1065,7 +1065,7 @@ func (s *topoGraphService) UpdateCIMFile(ctx context.Context, cimFile *multipart
 	} else {
 		fileName = cimFile.Filename[:dotIndex]
 	}
-	respData, err := s.drawLowVoltageAreas(fileName, cimFile, usfFile, converter.StringValue(graph.DrawType))
+	respData, err := s.drawLowVoltageAreas(ctx, fileName, cimFile, usfFile, converter.StringValue(graph.DrawType))
 	if err != nil {
 		return err
 	}
@@ -1073,12 +1073,12 @@ func (s *topoGraphService) UpdateCIMFile(ctx context.Context, cimFile *multipart
 	newUsfContent, _ := decodeBase64AndUnzip(respData.Output)
 	newUsf, _ := createMultipartFile(fileName, ".usf", newUsfContent)
 	newSvg, _ := createMultipartFile(fileName, ".svg", newSvgContent)
-	newUsfOssFile, err := s.storeFileLocally(newUsf, enums.TopoFileTypeUSF)
+	newUsfOssFile, err := s.storeFileLocally(ctx, newUsf, enums.TopoFileTypeUSF)
 	if err != nil {
 		log.Errorf("存储文件异常: %v", err)
 		return errors.WithCode(code.ErrBusinessCode, "存储文件异常")
 	}
-	newSvgOssFile, err := s.storeFileLocally(newSvg, enums.TopoFileTypeSVG)
+	newSvgOssFile, err := s.storeFileLocally(ctx, newSvg, enums.TopoFileTypeSVG)
 	if err != nil {
 		log.Errorf("存储文件异常: %v", err)
 		return errors.WithCode(code.ErrBusinessCode, "存储文件异常")
@@ -1114,7 +1114,7 @@ func (s *topoGraphService) UploadCIMFileOnly(ctx context.Context, req *api.Batch
 			UpdateTime:     converter.TimePtr(time.Now()),
 			CreateTime:     converter.TimePtr(time.Now()),
 		}
-		f, _ := s.storeFileLocally(file, enums.TopoFileTypeXMLCIM)
+		f, _ := s.storeFileLocally(ctx, file, enums.TopoFileTypeXMLCIM)
 		fileEntity := createFileEntity(time.Now(), f, enums.TopoFileTypeXMLCIM, 0, graphId)
 		equipments, err := s.graphModelSrv.generateLedgerAndPoint(ctx, converter.StringValue(fileEntity.FilePath), strconv.FormatInt(graphEntity.ID, 10), req.SubregionId)
 		if err != nil {
@@ -1185,7 +1185,7 @@ func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart
 	fileEntities := make([]*ttopofile.TTopoFile, 0)
 	for _, file := range files {
 		fType, _ := s.suffixToEnum(filepath.Ext(file.Filename))
-		ossFile, _ := s.storeFileLocally(file, fType)
+		ossFile, _ := s.storeFileLocally(ctx, file, fType)
 		// 这里的版本号会自动加1，为了不修改版本号，这里需要-1
 		fileEntity := createFileEntity(now, ossFile, fType, version-1, graphId)
 		fileEntity.Size = converter.Int64Ptr(ossFile.Size)
@@ -1205,7 +1205,7 @@ func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart
 
 // GenerateDedicatedAreaDiagram 生成专变台区拓扑图
 func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) error {
-	args, err := s.buildDedicatedAreaDiagramParams(req)
+	args, err := s.buildDedicatedAreaDiagramParams(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -1277,8 +1277,8 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 			usfFile, _ := createMultipartFile(graphData.SrcName, ".usf", usfData)
 			svgFile, _ := createMultipartFile(graphData.SrcName, ".svg", svgData)
 
-			usfFileTmp, _ := s.storeFileLocally(usfFile, enums.TopoFileTypeUSF)
-			svgFileTmp, _ := s.storeFileLocally(svgFile, enums.TopoFileTypeSVG)
+			usfFileTmp, _ := s.storeFileLocally(ctx, usfFile, enums.TopoFileTypeUSF)
+			svgFileTmp, _ := s.storeFileLocally(ctx, svgFile, enums.TopoFileTypeSVG)
 
 			//cimFileEntity := createFileEntity(now, cimFileTmp, enums.TopoFileTypeXMLCIM, lastVersion, graphRecord.ID)
 			usfFileEntity := createFileEntity(now, usfFileTmp, enums.TopoFileTypeUSF, lastVersion, graphRecord.ID)
@@ -1480,8 +1480,8 @@ func (s *topoGraphService) processUserGraphs(ctx context.Context, req *api.Batch
 			svgMultipartFile, _ := createMultipartFile(fileName, ".svg", svgData)
 
 			// 本地存储USF和SVG文件
-			usfFile, _ := s.storeFileLocally(usfMultipartFile, enums.TopoFileTypeUSF)
-			svgFile, _ := s.storeFileLocally(svgMultipartFile, enums.TopoFileTypeSVG)
+			usfFile, _ := s.storeFileLocally(ctx, usfMultipartFile, enums.TopoFileTypeUSF)
+			svgFile, _ := s.storeFileLocally(ctx, svgMultipartFile, enums.TopoFileTypeSVG)
 
 			// 生成文件实体记录（版本为0表示用户图文件）
 			usfFileEntity := createFileEntity(now, usfFile, enums.TopoFileTypeUSF, 0, userGraphID)
@@ -1663,7 +1663,7 @@ func (s *topoGraphService) getLowVoltageAreaUserInfo(idPropertiesMap map[string]
 }
 
 // 将上传的文件保存到本地指定目录
-func (s *topoGraphService) storeFileLocally(file *multipart.FileHeader, topoFileType enums.TopoFileTypeEnum) (*api.OssFile, error) {
+func (s *topoGraphService) storeFileLocally(ctx context.Context, file *multipart.FileHeader, topoFileType enums.TopoFileTypeEnum) (*api.OssFile, error) {
 	// 参数校验
 	if file == nil || file.Size == 0 {
 		return nil, errors.WithCode(code.ErrBusinessCode, "文件为空")
@@ -1838,7 +1838,7 @@ func (s *topoGraphService) autoDrawBalanceGraph(ctx context.Context, feederMrid 
 	if err != nil {
 		return "", err
 	}
-	oFile, err := s.storeFileLocally(file, enums.TopoFileTypeSVG)
+	oFile, err := s.storeFileLocally(ctx, file, enums.TopoFileTypeSVG)
 	if err != nil {
 		return "", err
 	}

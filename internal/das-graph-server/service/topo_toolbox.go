@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/api/feeder"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/config"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
@@ -72,12 +73,14 @@ func (s *topoToolBoxSrv) QueryAllFeederConnectionTopology(ctx context.Context, f
 	}()
 	graphToFeedersMap := make(map[string]string)
 	// 1. 批量获取馈线信息，按图ID分组
-	for _, feederId := range feederIds {
-		data, err := yfkclient.NewYfkHttpClient().BaseFeederService().GetFeeder(ctx, feederId)
-		if err != nil {
-			continue
-		}
-		graphToFeedersMap[data.MonitorGraph] = feederId
+	// S2.3 整改：消除 N+1（之前是 N 次 GetFeeder HTTP 调用）
+	feeders, err := yfkclient.NewYfkHttpClient().BaseFeederService().ListByMridList(ctx, &feeder.FeederQueryDTO{MridSet: feederIds})
+	if err != nil {
+		log.Errorf("批量查询馈线信息失败: %v", err)
+		return nil, err
+	}
+	for _, data := range feeders {
+		graphToFeedersMap[data.MonitorGraph] = data.Mrid
 	}
 	// 2. 合并所有图的拓扑数据
 	mergedAdjacencyMap := make(map[string]map[string]struct{})
