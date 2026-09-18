@@ -962,7 +962,22 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		}
 		//组装构网指令遥调参数
 		var tyInfo model.SetpointReqInfo
-		reqInfo := model.ReqInfo{
+		reqVSGInfo := model.ReqInfo{
+			Operator: Operator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		}
+		reqVInfo := model.ReqInfo{
+			Operator: Operator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		}
+		reqFInfo := model.ReqInfo{
+			Operator: Operator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		}
+		reqPInfo := model.ReqInfo{
 			Operator: Operator,
 			UUID:     utils.GenerateSnowflakeIDStr(),
 			Time:     time.Now().UnixMilli(),
@@ -979,7 +994,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			var tyDataVSG model.SetpointReqData
 			tyDataVSG.Type = CtrlTypeYT
 			tyDataVSG.MRID = storageEquipment.Mrid + COLON + constant.StorageConstructCmd
-			tyDataVSG.BatchGroupID = reqInfo.UUID
+			tyDataVSG.BatchGroupID = reqVSGInfo.UUID
 			tyDataVSG.IntValue = CtrlValueConstruct
 			tyVSGDatas = append(tyVSGDatas, tyDataVSG)
 			// 2. 下发初始电压
@@ -987,21 +1002,21 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			tyDataV.Type = CtrlTypeYTFloat
 			tyDataV.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
 			tyDataV.DecValue = ConstructInitVoltage
-			tyDataV.BatchGroupID = reqInfo.UUID
+			tyDataV.BatchGroupID = reqVInfo.UUID
 			tyVDatas = append(tyVDatas, tyDataV)
 			// 3. 下发初始频率
 			var tyDataF model.SetpointReqData
 			tyDataF.Type = CtrlTypeYTFloat
 			tyDataF.MRID = storageEquipment.Mrid + COLON + constant.StorageFSet
 			tyDataF.DecValue = ConstructInitFrequency
-			tyDataF.BatchGroupID = reqInfo.UUID
+			tyDataF.BatchGroupID = reqFInfo.UUID
 			tyFDatas = append(tyFDatas, tyDataF)
 			// 4. 下发初始功率
 			var tyDataP model.SetpointReqData
 			tyDataP.Type = CtrlTypeYTFloat
 			tyDataP.MRID = storageEquipment.Mrid + COLON + constant.StoragePSet
 			tyDataP.DecValue = ConstructInitPower
-			tyDataP.BatchGroupID = reqInfo.UUID
+			tyDataP.BatchGroupID = reqPInfo.UUID
 			tyPDatas = append(tyPDatas, tyDataP)
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageCommStatus)
@@ -1041,7 +1056,8 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		// 装置能力限制必须分批发送；任一批次失败立即停止后续批次下发，并走"失败处理"路径
 		// （更新 cngwReqType 并 publish 一次失败消息，continue 跳出本次重试）。
 		// 用 stage = "xxx" 让失败原因保留是哪一阶段失败，便于运维定位。
-		orderedSetCmd := func(stage string, datas []model.SetpointReqData) (ok bool, reason string) {
+		orderedSetCmd := func(stage string, datas []model.SetpointReqData, reqInfo model.ReqInfo) (ok bool, reason string) {
+			tyInfo.ReqInfo = reqInfo
 			tyInfo.Data = datas
 			syn := b.controllerService.SendSetCmdSyn(tyInfo)
 			if syn == nil {
@@ -1072,24 +1088,24 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			}
 		}
 
-		tyInfo.ReqInfo = reqInfo
+		log.Infof("开始分批下发微网:%s 储能构网遥调指令", microgridMrid)
 		// 第 1 批：VSG 构网模式
-		if ok, reason := orderedSetCmd("VSG 构网模式", tyVSGDatas); !ok {
+		if ok, reason := orderedSetCmd("VSG 构网模式", tyVSGDatas, reqVSGInfo); !ok {
 			reportStageFailure(reason)
 			continue
 		}
 		// 第 2 批：初始电压
-		if ok, reason := orderedSetCmd("初始电压", tyVDatas); !ok {
+		if ok, reason := orderedSetCmd("初始电压", tyVDatas, reqVInfo); !ok {
 			reportStageFailure(reason)
 			continue
 		}
 		// 第 3 批：初始频率
-		if ok, reason := orderedSetCmd("初始频率", tyFDatas); !ok {
+		if ok, reason := orderedSetCmd("初始频率", tyFDatas, reqFInfo); !ok {
 			reportStageFailure(reason)
 			continue
 		}
 		// 第 4 批：初始功率
-		if ok, reason := orderedSetCmd("初始功率", tyPDatas); !ok {
+		if ok, reason := orderedSetCmd("初始功率", tyPDatas, reqPInfo); !ok {
 			reportStageFailure(reason)
 			continue
 		}
