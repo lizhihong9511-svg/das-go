@@ -2,76 +2,97 @@ package service
 
 import (
 	"context"
-	"strings"
+	"fmt"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
-// 本文件实现"服务启动时按并网点状态自动恢复各微网服务"的功能。
+// 本文件实现"服务启动时按微网状态自动恢复各微网服务"的功能。
 //
-// 设计目标：
+// 设计原则（v3: bs_state + 并网点兜底双驱动版本）：
 //  1. 通过配置开关 AutoRecoverOnRestart 控制，运维显式开启
-//  2. 基于并网点实时遥信(connected/reliable)决策目标模式
-//  3. 不持久化运行模式，避免引入新的状态一致性问题
+//  2. 恢复源决策链：
+//     A. 黑启动状态机记录的稳态 (bs_state) - 最可信
+//     B. 并网点实时遥信 - bs_state 缺失时的兜底
+//  3. bs_state 与并网点矛盾时：warn 但不阻塞（执行中由 checkGridConnectionAndHandleExit 自动切换兜底）
 //  4. 完全异步，不阻塞服务初始化
 //  5. panic-safe，单个微网恢复失败不影响整体
 //
-// 决策表（来自 checkGridConnection）：
-//   connected=true,  reliable=true  → 已并网    → ModeGridSOCMaintenance
-//   connected=false, reliable=true  → 离网      → ModeAutoBalance
-//   reliable=false                  → 遥信不可用 → 跳过
+// 决策表：
+//   bs_state == "auto_balance"          → 调 Start()                      恢复自平衡
+//   bs_state == "grid_soc_maintenance"  → 调 StartGridSOCMaintenance()     恢复 SOC 维护
+//   bs_state == "" / 不存在 且 并网点可靠:
+//     connected=true   → 调 StartGridSOCMaintenance()
+//     connected=false  → 调 Start()
+//   两者都不可用       → 跳过
 
-// decideModeByGridStatus 根据并网点状态决定目标运行模式
-// 参数:
-//
-//	connected - 并网点遥信合位(true=已并网)
-//	reliable  - 遥信是否可信(false=设备查询失败/点表缺失等)
-//
-// 返回:
-//
-//	mode    - 目标模式(reliable=false 时返回 "")
-//	action  - 决策动作描述("start_xxx" / "skip")
-func decideModeByGridStatus(connected, reliable bool) (AutoBalanceMode, string) {
-	if !reliable {
-		return "", "skip_unreliable"
-	}
-	if connected {
-		return ModeGridSOCMaintenance, "start_soc_maintainup"
-	}
-	return ModeAutoBalance, "start_auto_balance"
-}
+const (
+	// bsStateCollectTimeout SCAN 收集候选微网超时
+	bsStateCollectTimeout = 10 * time.Second
+	// bsStateCheckTimeout 单微网并网点遥信检查超时
+	bsStateCheckTimeout = 10 * time.Second
+)
 
-// collectRecoverCandidates 收集需要自动恢复的微网列表
-// 来源: 扫描 PV 限功率中间态 Redis key 反推(避免引入新的持久化字段)
-// 优点: 复用现有 PV 持久化,零额外状态
+// collectRecoverCandidatesFromBSState 收集需要自动恢复的微网列表
+// 来源: 扫描 bs_state:* 的 Redis key，过滤出处于稳态(auto_balance / grid_soc_maintenance)的微网
 // 返回: 去重后的 microgridMrid 列表
-func (s *autoBalanceService) collectRecoverCandidates(ctx context.Context) []string {
-	seen := make(map[string]struct{})
+func (s *autoBalanceService) collectRecoverCandidatesFromBSState(ctx context.Context) []string {
+	keys, err := s.scanRedisKeys(ctx, BSStateKeyPrefix+"*")
+	if err != nil {
+		log.Warnf("扫描 %s 前缀失败: %v, 跳过本次自动恢复", BSStateKeyPrefix, err)
+		return nil
+	}
 
-	// 扫描两类 PV 中间态 key:限功率成功 / 开关已启用
-	for _, prefix := range []string{PVLimitedHashKeyPrefix, PVSwitchEnabledHashKeyPrefix} {
-		keys, err := s.scanRedisKeys(ctx, prefix+"*")
-		if err != nil {
-			log.Warnf("扫描%s前缀失败: %v,跳过该来源", prefix, err)
+	collectCtx, cancelCollect := context.WithTimeout(ctx, bsStateCollectTimeout)
+	defer cancelCollect()
+
+	candidates := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if err := collectCtx.Err(); err != nil {
+			log.Warnf("收集候选微网阶段被取消: %v", err)
+			break
+		}
+
+		mrid, ok := trimBSStateKey(key)
+		if !ok {
 			continue
 		}
-		for _, key := range keys {
-			mrid := strings.TrimPrefix(key, prefix)
-			if mrid == "" || mrid == key {
-				continue // 防御: 不应出现的前缀不匹配
-			}
-			seen[mrid] = struct{}{}
-		}
-	}
 
-	candidates := make([]string, 0, len(seen))
-	for mrid := range seen {
+		// 读取稳态值,只保留已知稳态
+		val, err := s.redisCli.Client.Get(collectCtx, key).Result()
+		if err != nil {
+			log.Warnf("读取 bs_state 失败 (key=%s, err=%v), 跳过该微网", key, err)
+			continue
+		}
+		mode := AutoBalanceMode(val)
+		if mode != ModeAutoBalance && mode != ModeGridSOCMaintenance {
+			// 防御: 写入路径已校验,理论上不会出现
+			log.Warnf("bs_state 值非法 (key=%s, val=%s), 跳过", key, val)
+			continue
+		}
 		candidates = append(candidates, mrid)
 	}
-	log.Infof("自动恢复候选微网: 共%d个 (来自PV中间态key反推)", len(candidates))
+
+	log.Infof("自动恢复候选微网: 共%d个 (来自 bs_state)", len(candidates))
 	return candidates
+}
+
+// trimBSStateKey 从完整 key 中剥离前缀，得到 microgridMrid
+// 返回 ok=false 表示前缀不匹配(防御性,scanRedisKeys 不会产生这种情况)
+func trimBSStateKey(key string) (string, bool) {
+	if len(key) <= len(BSStateKeyPrefix) {
+		return "", false
+	}
+	if key[:len(BSStateKeyPrefix)] != BSStateKeyPrefix {
+		return "", false
+	}
+	mrid := key[len(BSStateKeyPrefix):]
+	if mrid == "" {
+		return "", false
+	}
+	return mrid, true
 }
 
 // recoverMicrogridsOnStartup 服务启动时自动恢复各微网服务(主入口)
@@ -79,7 +100,7 @@ func (s *autoBalanceService) collectRecoverCandidates(ctx context.Context) []str
 // 流程:
 //  1. 检查配置开关 AutoRecoverOnRestart
 //  2. 等待 SCADA/并网点服务就绪 (recoverStartupDelay)
-//  3. 收集候选微网
+//  3. 收集候选微网(从 bs_state)
 //  4. 串行评估(避免启动时对 SCADA 集中压力)
 //  5. 单个失败不阻塞其他
 //
@@ -103,10 +124,7 @@ func (s *autoBalanceService) recoverMicrogridsOnStartup(ctx context.Context) {
 		return
 	}
 
-	// 收集候选(独立 ctx,避免 SCAN 超长时阻塞)
-	collectCtx, collectCancel := context.WithTimeout(ctx, 10*time.Second)
-	candidates := s.collectRecoverCandidates(collectCtx)
-	collectCancel()
+	candidates := s.collectRecoverCandidatesFromBSState(ctx)
 
 	if len(candidates) == 0 {
 		log.Info("未找到需要自动恢复的微网,跳过")
@@ -138,33 +156,124 @@ func (s *autoBalanceService) recoverMicrogridsOnStartup(ctx context.Context) {
 }
 
 // recoverOneMicrogrid 恢复单个微网服务
+// 决策链:
+//  1. 读取 bs_state (主驱动,黑启动消息触发的稳态最可信)
+//     - 有值 → 按 bs_state 启动 (矛盾时 warn 不阻塞,执行中由 checkGridConnectionAndHandleExit 兜底切换)
+//  2. bs_state 缺失 (过渡态/未启用/曾跑过但未黑启动) → 按并网点遥信决策
+//     - 并网点不可用 → 跳过
+//     - 已并网 → 启动 SOC 维护
+//     - 已离网 → 启动自平衡
+//  3. 都无 → 跳过
+//
 // 返回:
 //
 //	"started"  - 已启动
-//	"skipped"  - 跳过(如遥信不可用)
+//	"skipped"  - 跳过(如遥信不可用、bs_state+并网点都不可用)
 //	"errored"  - 启动失败
 func (s *autoBalanceService) recoverOneMicrogrid(ctx context.Context, mg string) string {
-	// 每次调用独立超时,避免单个微网查询阻塞整体
-	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	checkCtx, cancel := context.WithTimeout(ctx, bsStateCheckTimeout)
 	defer cancel()
 
-	connected, reliable, switchEntity := s.checkGridConnectionCtx(checkCtx, mg)
-
-	targetMode, action := decideModeByGridStatus(connected, reliable)
-	log.Infof("微网%s自动恢复评估: 并网点 connected=%v reliable=%v 开关=%v → 决策=%s 目标模式=%s",
-		mg, connected, reliable, switchEntity != nil, action, targetMode)
-
-	if targetMode == "" {
-		// 遥信不可用,跳过
+	// 1. 读取 bs_state (优先)
+	targetMode, ok := s.readBSStateWithCtx(checkCtx, mg)
+	if !ok {
 		return "skipped"
 	}
 
+	if targetMode != "" {
+		// 路径 A: 有 bs_state, 按记录恢复, 并网点仅作矛盾告警
+		connected, reliable, switchEntity := s.checkGridConnectionCtx(checkCtx, mg)
+		log.Infof("微网%s自动恢复评估: 来源=bs_state=%s, 并网点 connected=%v reliable=%v 开关=%v",
+			mg, targetMode, connected, reliable, switchEntity != nil)
+
+		if !reliable {
+			log.Warnf("微网%s并网点遥信不可靠,仍按 bs_state=%s 恢复(并网点状态可能瞬变,告警供运维参考)",
+				mg, targetMode)
+		} else {
+			s.warnOnGridMismatch(mg, targetMode, connected)
+		}
+	} else {
+		// 路径 B: bs_state 缺失,按并网点遥信决策
+		connected, reliable, switchEntity := s.checkGridConnectionCtx(checkCtx, mg)
+		log.Infof("微网%s自动恢复评估: 来源=并网点遥信 (bs_state缺失), connected=%v reliable=%v 开关=%v",
+			mg, connected, reliable, switchEntity != nil)
+
+		if !reliable {
+			log.Warnf("微网%s bs_state 缺失且并网点遥信不可用,无可靠恢复源,跳过", mg)
+			return "skipped"
+		}
+
+		if connected {
+			targetMode = ModeGridSOCMaintenance
+			log.Infof("微网%s按并网点(已并网)自动选 mode=grid_soc_maintenance", mg)
+		} else {
+			targetMode = ModeAutoBalance
+			log.Infof("微网%s按并网点(已离网)自动选 mode=auto_balance", mg)
+		}
+	}
+
+	// 按目标模式启动
 	if err := s.startByMode(ctx, mg, targetMode); err != nil {
 		log.Errorf("微网%s自动恢复失败: %v", mg, err)
 		return "errored"
 	}
 
+	log.Infof("微网%s自动恢复成功: mode=%s", mg, targetMode)
 	return "started"
+}
+
+// readBSStateWithCtx 从 Redis 读取 bs_state，带 ctx 感知
+// 返回:
+//
+//	mode - 稳态值(空表示过渡态或不存在)
+//	ok   - 是否成功读取(Redis 错误时 false)
+func (s *autoBalanceService) readBSStateWithCtx(ctx context.Context, mg string) (AutoBalanceMode, bool) {
+	if s.redisCli == nil || s.redisCli.Client == nil {
+		log.Warnf("Redis 客户端为空,跳过读取 bs_state (mg=%s)", mg)
+		return "", false
+	}
+	if err := ctx.Err(); err != nil {
+		log.Warnf("读取 bs_state 前 ctx 已取消 (mg=%s, err=%v)", mg, err)
+		return "", false
+	}
+
+	key := BSStateKeyPrefix + mg
+	val, err := s.redisCli.Client.Get(ctx, key).Result()
+	if err != nil {
+		// key 不存在是 redis.Nil, 这时 mode="" 且 ok=true (让上层视为跳过)
+		if err.Error() == "redis: nil" {
+			return "", true
+		}
+		log.Warnf("读取 bs_state 失败 (mg=%s, err=%v)", mg, err)
+		return "", false
+	}
+
+	mode := AutoBalanceMode(val)
+	if mode != ModeAutoBalance && mode != ModeGridSOCMaintenance {
+		// 防御: 写入路径已校验
+		return "", true
+	}
+	return mode, true
+}
+
+// warnOnGridMismatch 当并网点与 bs_state 记录矛盾时告警(但不阻塞恢复)
+//
+// 期望映射:
+//
+//	bs_state=auto_balance (离网自平衡)         → connected=false
+//	bs_state=grid_soc_maintenance (并网 SOC)  → connected=true
+//
+// 矛盾场景:
+//   - 记录 SOC 维护但当前离网: 可能刚刚瞬时离网,记录比瞬时遥信更可信,继续按记录恢复
+//   - 记录自平衡但当前并网: 可能刚刚瞬时并网,同上
+func (s *autoBalanceService) warnOnGridMismatch(mg string, mode AutoBalanceMode, connected bool) {
+	expectedOffGrid := mode == ModeAutoBalance
+	actuallyOffGrid := !connected
+	if expectedOffGrid != actuallyOffGrid {
+		log.Warnf("微网%s bs_state=%s 与并网点遥信不一致 (connected=%v, 期望离网=%v), "+
+			"按 bs_state 恢复(并网点遥信可能瞬变,告警供运维参考)",
+			mg, mode, connected, expectedOffGrid)
+	}
 }
 
 // startByMode 按指定模式启动服务,分发到 Start 或 StartGridSOCMaintenance
@@ -175,7 +284,7 @@ func (s *autoBalanceService) startByMode(ctx context.Context, mg string, mode Au
 	case ModeGridSOCMaintenance:
 		return s.StartGridSOCMaintenance(ctx, mg)
 	default:
-		return nil // 空模式视为不需要启动
+		return fmt.Errorf("不支持的恢复模式: %s", mode)
 	}
 }
 
@@ -187,7 +296,6 @@ func (s *autoBalanceService) checkGridConnectionCtx(ctx context.Context, microgr
 		log.Warnf("微网%s并网点查询在调用前已取消: %v", microgridMrid, err)
 		return false, false, nil
 	}
-	// 原方法不接受 ctx, 此处仅"调用前 ctx 检查 + 调用后 ctx 检查"
 	connected, reliable, switchEntity = s.checkGridConnection(microgridMrid)
 	if err := ctx.Err(); err != nil {
 		log.Warnf("微网%s并网点查询完成后 ctx 已取消,结果可能不可靠: %v", microgridMrid, err)

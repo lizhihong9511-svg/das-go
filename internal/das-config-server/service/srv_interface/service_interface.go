@@ -1111,6 +1111,11 @@ type AutoBalanceService interface {
 	StopGridSOCMaintenance(microgridMrid string)
 	// GetMode 获取指定微网的当前运行模式
 	GetMode(microgridMrid string) string
+	// MarkBSState 持久化黑启动状态机记录的稳态（用于服务重启时按此恢复）
+	// mode 取值: "auto_balance" / "grid_soc_maintenance"
+	// 传 "" 表示清空记录(过渡态)
+	// 注: 用 string 而非 service.AutoBalanceMode 是为避免 srv_interface → service 循环依赖
+	MarkBSState(microgridMrid string, mode string)
 	// GetStorageStatus 获取指定微网下全部储能设备的实时状态
 	GetStorageStatus(microgridMrid string) (*auto_balance.StorageStatusVO, error)
 	// Shutdown 释放服务后台资源（停止缓存清理定时器等），供进程优雅关停时调用

@@ -190,6 +190,17 @@ const (
 	// 该中间态用于下一轮调控跳过第一步（开关已开），只补发第二步功率限制值
 	// Hash 结构：key=auto_balance:pv_switch_enabled:{microgridMrid}, field=pvMrid, value="1"
 	PVSwitchEnabledHashKeyPrefix = "auto_balance:pv_switch_enabled:"
+
+	// BSStateKeyPrefix 黑启动状态机稳态记录前缀
+	// 由 mqtthandler/subscribers.go 中黑启动消息处理逻辑写入/清空，
+	// 用于服务重启时按"状态机记录的稳态"自动恢复微网的自平衡/SOC维护服务。
+	// Key:  autobalance:bs_state:{microgridMrid}
+	// Value:
+	//   "auto_balance"          - 稳态:OffGrid+Finish 或 OnGrid+Failure 触发的自平衡在跑
+	//   "grid_soc_maintenance"  - 稳态:OnGrid+Finish 触发的 SOC 维护在跑
+	//   "" (空)                  - 过渡态:OffGrid+Start / OnGrid+Start, 不应被恢复
+	//   key 不存在               - 从未黑启动过, 不应被恢复
+	BSStateKeyPrefix = "autobalance:bs_state:"
 )
 
 // getPVLimSwitchIsYK 获取光伏限功率开关是否为遥控点（支持通过 yaml 配置覆盖）
@@ -451,6 +462,46 @@ func (s *autoBalanceService) recoverPanicSafe(fn func()) {
 		}
 	}()
 	fn()
+}
+
+// MarkBSState 持久化黑启动状态机当前稳态，用于服务重启时按此恢复各微网服务。
+// 由 mqtthandler/subscribers.go 的 5 个状态机转移调用:
+//   - 稳态(OffGrid+Finish / OnGrid+Finish / OnGrid+Failure) 调 Start/StartGridSOCMaintenance 成功后传入对应 mode
+//   - 过渡态(OffGrid+Start / OnGrid+Start) 传入 "" 清空记录
+//
+// 参数 mode 为 string(而非 AutoBalanceMode 类型)是因 srv_interface 不能依赖 service 包,见接口处说明。
+// 同步实现 + 1s 超时：保证"调用方确认模式切换后立即可被读到"，宁可慢 1ms 也不丢记录。
+// Redis 不可用时静默跳过（不影响主流程，恢复逻辑见 auto_balance_recovery.go）。
+func (s *autoBalanceService) MarkBSState(microgridMrid string, mode string) {
+	if s.redisCli == nil || s.redisCli.Client == nil {
+		log.Warnf("自平衡服务: Redis 客户端为空，跳过 MarkBSState (mg=%s, mode=%s)", microgridMrid, mode)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+	defer cancel()
+
+	key := BSStateKeyPrefix + microgridMrid
+	if mode == "" {
+		// 过渡态: 清空记录
+		if err := s.redisCli.Client.Del(ctx, key).Err(); err != nil {
+			log.Warnf("自平衡服务: 清空黑启动稳态失败 (mg=%s, err=%v)", microgridMrid, err)
+			return
+		}
+		log.Infof("[自平衡-黑启动协同] 微网%s黑启动稳态已清空(过渡态)", microgridMrid)
+		return
+	}
+
+	// 仅接受已知稳态值，防止外部误传导致恢复时无法识别
+	if mode != string(ModeAutoBalance) && mode != string(ModeGridSOCMaintenance) {
+		log.Warnf("自平衡服务: MarkBSState 收到非稳态模式 (mg=%s, mode=%s), 忽略", microgridMrid, mode)
+		return
+	}
+
+	if err := s.redisCli.Client.Set(ctx, key, mode, 0).Err(); err != nil {
+		log.Warnf("自平衡服务: 持久化黑启动稳态失败 (mg=%s, mode=%s, err=%v)", microgridMrid, mode, err)
+		return
+	}
+	log.Infof("[自平衡-黑启动协同] 微网%s黑启动稳态已记录: mode=%s", microgridMrid, mode)
 }
 
 // startCacheCleaner 定时清理过期缓存项（每天一次），ctx 取消时优雅退出
@@ -1184,6 +1235,9 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 		// StartGridSOCMaintenance 幂等：模式相同时直接返回，不会与正常并网流程重复启动。
 		if err := s.StartGridSOCMaintenance(context.Background(), microgridMrid); err != nil {
 			log.Errorf("微网%s检测到已并网后启动并网SOC维护失败: %v", microgridMrid, err)
+		} else {
+			// 同步黑启动稳态记录: 与黑启动消息路径(bqs_on_grid_finish)保持一致, 保证服务重启时按此恢复
+			s.MarkBSState(microgridMrid, string(ModeGridSOCMaintenance))
 		}
 		// 记录自动停止/切换事件，保证运维追溯连续
 		s.saveHistory(&tautobalancehistory.TAutoBalanceHistory{
@@ -1250,11 +1304,11 @@ func (s *autoBalanceService) checkGridConnection(microgridMrid string) (connecte
 	}
 
 	if cast.ToInt(val) == 1 {
-		log.Warnf("储能自平衡服务:微网%s并网开关%处于合闸状态(并网)", microgridMrid, switchEntity.Name)
+		log.Warnf("储能自平衡服务:微网%s并网开关%s处于合闸状态(并网)", microgridMrid, switchEntity.Name)
 		return true, true, switchEntity
 	}
 
-	log.Warnf("储能自平衡服务:微网%s并网开关%处于分闸状态(离网)", microgridMrid, switchEntity.Name)
+	log.Warnf("储能自平衡服务:微网%s并网开关%s处于分闸状态(离网)", microgridMrid, switchEntity.Name)
 	return false, true, switchEntity
 }
 
