@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	AlarmMessageSubject   = "ZNYFK_ALARMMESSAGE_REV"
+	AlarmMessageSubject   = "ZNYFK_ALARMMESSAGE_REV.ALARM"
 	BasicAlarmSubject     = "BASIC_ALARM"
 	FrequentAlarmSubject  = "ZNYFK_DTCHG.YXCHG"
 	HistoryOperateSubject = "ZNYFK_HISTORY.OPERATE"
