@@ -967,7 +967,10 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			UUID:     utils.GenerateSnowflakeIDStr(),
 			Time:     time.Now().UnixMilli(),
 		}
-		var tyDatas []model.SetpointReqData
+		var tyVSGDatas []model.SetpointReqData
+		var tyVDatas []model.SetpointReqData
+		var tyFDatas []model.SetpointReqData
+		var tyPDatas []model.SetpointReqData
 		//储能构网是遥调指令
 		//下发运行模式/初始电压400v/初始功率1w/初始频率50hz
 		for _, storageEquipment := range storageEquipments {
@@ -978,28 +981,28 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			tyDataVSG.MRID = storageEquipment.Mrid + COLON + constant.StorageConstructCmd
 			tyDataVSG.BatchGroupID = reqInfo.UUID
 			tyDataVSG.IntValue = CtrlValueConstruct
-			tyDatas = append(tyDatas, tyDataVSG)
+			tyVSGDatas = append(tyVSGDatas, tyDataVSG)
 			// 2. 下发初始电压
 			var tyDataV model.SetpointReqData
 			tyDataV.Type = CtrlTypeYTFloat
 			tyDataV.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
 			tyDataV.DecValue = ConstructInitVoltage
 			tyDataV.BatchGroupID = reqInfo.UUID
-			tyDatas = append(tyDatas, tyDataV)
+			tyVDatas = append(tyVDatas, tyDataV)
 			// 3. 下发初始频率
 			var tyDataF model.SetpointReqData
 			tyDataF.Type = CtrlTypeYTFloat
 			tyDataF.MRID = storageEquipment.Mrid + COLON + constant.StorageFSet
 			tyDataF.DecValue = ConstructInitFrequency
 			tyDataF.BatchGroupID = reqInfo.UUID
-			tyDatas = append(tyDatas, tyDataF)
+			tyFDatas = append(tyFDatas, tyDataF)
 			// 4. 下发初始功率
 			var tyDataP model.SetpointReqData
 			tyDataP.Type = CtrlTypeYTFloat
 			tyDataP.MRID = storageEquipment.Mrid + COLON + constant.StoragePSet
 			tyDataP.DecValue = ConstructInitPower
 			tyDataP.BatchGroupID = reqInfo.UUID
-			tyDatas = append(tyDatas, tyDataP)
+			tyPDatas = append(tyPDatas, tyDataP)
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageCommStatus)
 		}
@@ -1034,30 +1037,32 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			}
 			continue
 		}
-		tyInfo.ReqInfo = reqInfo
-		tyInfo.Data = tyDatas
-		syn := b.controllerService.SendSetCmdSyn(tyInfo)
-		// 修复：原代码遥调请求失败（syn==nil 或 !syn.Success）时，只设置 cngwReqType 后继续往下走，
-		// 直接进入"下发开机遥控 + 回查 VSG"。而开机遥控失败是 continue 重试的，这种策略不一致；
-		// 实际上，遥调是构网的前置条件，遥调失败继续下发开机遥控几乎没有意义，因此直接 continue 重试。
-		if syn == nil {
-			log.Errorf("微网：%s储能构网遥调请求无响应", microgridMrid)
-			*cngwReqType = ControlFailed
-			gwReq.Success = false
-			gwReq.Reason = "遥调请求无响应"
-			cngwReq = append(cngwReq, gwReq)
-			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
-				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s", microgridMrid)
+		// 储能构网遥调指令分 4 批次依次下发（VSG 模式 / 初始电压 / 初始频率 / 初始功率），
+		// 装置能力限制必须分批发送；任一批次失败立即停止后续批次下发，并走"失败处理"路径
+		// （更新 cngwReqType 并 publish 一次失败消息，continue 跳出本次重试）。
+		// 用 stage = "xxx" 让失败原因保留是哪一阶段失败，便于运维定位。
+		orderedSetCmd := func(stage string, datas []model.SetpointReqData) (ok bool, reason string) {
+			tyInfo.Data = datas
+			syn := b.controllerService.SendSetCmdSyn(tyInfo)
+			if syn == nil {
+				return false, stage + " 遥调请求无响应"
 			}
-			continue
+			if !syn.Success {
+				if syn.Reason == YkReasonTimeOut {
+					return false, stage + " 遥调超时"
+				}
+				return false, stage + " 遥调失败: " + syn.Reason
+			}
+			return true, ""
 		}
-		if !syn.Success {
-			log.Errorf("微网：%s储能构网遥调失败: %v, microgridMrid:%s", microgridMrid, syn.Reason, microgridMrid)
+		// 失败处理统一收敛：填 cngwReq、cngwReqType、发 mqtt。
+		// 修复：原代码 4 个批次每个都重复写一遍日志+append+publish；现在 4 批次共享同一段失败处理。
+		reportStageFailure := func(reason string) {
+			log.Errorf("微网:%s 储能构网遥调(%s)失败, microgridMrid:%s", microgridMrid, reason, microgridMrid)
 			gwReq.Success = false
-			gwReq.Reason = "遥调失败:" + syn.Reason
-			// BUG 修复：原代码此处曾存在重复 append（同步给 else 分支又 append 一次），导致 cngwReq 含重复元素污染历史记录。
+			gwReq.Reason = reason
 			cngwReq = append(cngwReq, gwReq)
-			if syn.Reason == YkReasonTimeOut {
+			if strings.Contains(reason, "超时") {
 				*cngwReqType = ControlTimeout
 			} else {
 				*cngwReqType = ControlFailed
@@ -1065,12 +1070,33 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
 				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s, mqRes=%v", microgridMrid, mqRes)
 			}
+		}
+
+		tyInfo.ReqInfo = reqInfo
+		// 第 1 批：VSG 构网模式
+		if ok, reason := orderedSetCmd("VSG 构网模式", tyVSGDatas); !ok {
+			reportStageFailure(reason)
 			continue
 		}
-		// 遥调成功，更新 cngwReqType 与历史 request 原因
-		log.Infof("微网：%s储能构网遥调请求结果: %v", microgridMrid, syn.Success)
+		// 第 2 批：初始电压
+		if ok, reason := orderedSetCmd("初始电压", tyVDatas); !ok {
+			reportStageFailure(reason)
+			continue
+		}
+		// 第 3 批：初始频率
+		if ok, reason := orderedSetCmd("初始频率", tyFDatas); !ok {
+			reportStageFailure(reason)
+			continue
+		}
+		// 第 4 批：初始功率
+		if ok, reason := orderedSetCmd("初始功率", tyPDatas); !ok {
+			reportStageFailure(reason)
+			continue
+		}
+		// 4 批全部成功
+		log.Infof("微网:%s 储能构网遥调 4 批次全部成功", microgridMrid)
 		*cngwReqType = ControlSuccess
-		gwReq.Reason = fmt.Sprintf("微网：%s储能构网遥调请求结果: %s", microgridMrid, syn.Reason)
+		gwReq.Reason = "微网:" + microgridMrid + " 储能构网遥调全部成功"
 		// 等待TimeOut（提前配置的时间）
 		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
 		waitDur := time.Duration(b.setWaitTime) * time.Second
@@ -1097,7 +1123,9 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			})
 		}
 		ykReq.Data = powerOnInfos
-		syn = b.controllerService.SendPwYkCmdSyn(c, ykReq)
+		// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+		// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 		//如果遥控失败了，不用继续回查了直接下一次重试
 		if syn == nil {
 			gwReq.Success = false

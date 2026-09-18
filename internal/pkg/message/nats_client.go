@@ -311,8 +311,11 @@ type ConsumerConfig struct {
 	Subject      string
 	QueueGroup   string
 	Handler      nats.MsgHandler
-	UseJetStream bool
-	ManualAck    bool
+	UseJetStream bool // 是否使用 JetStream 持久化模式
+	ManualAck    bool // 是否手动 ACK（ManualAck=true 时 handler 必须显式 msg.Ack()/Nak()，否则消息会一直堆积直到 stream 删除）
+	// StreamName 如果为非空且 UseJetStream=true，启动 consumer 前会自动创建/复用 stream，
+	// 避免 server 端忘建 stream 导致 subscribe 失败。
+	StreamName string
 }
 
 // NATSConsumerRegistry 消费者注册中心
@@ -378,9 +381,19 @@ func (r *NATSConsumerRegistry) Start(ctx context.Context) error {
 
 	js := r.client.JetStream()
 
+	// 强制：如果任何一个 config 要求 JS 但 js 不可用，fail-fast
+	// 避免 fallback 到 startCoreConsumer 让 ManualAck 失效（core 模式不支持 msg.Ack()），
+	// 静默退化比显式报错更危险。
+	for _, cfg := range r.configs {
+		if cfg.UseJetStream && js == nil {
+			return fmt.Errorf("消费者要求 JetStream 但 NATS 未启用 JetStream（subject=%s）。请检查 NATS server 配置", cfg.Subject)
+		}
+	}
+
+	// 启动消费者
 	for _, config := range r.configs {
 		var err error
-		if config.UseJetStream && js != nil {
+		if config.UseJetStream {
 			err = r.startJetStreamConsumer(js, config)
 		} else {
 			err = r.startCoreConsumer(config)
@@ -397,7 +410,40 @@ func (r *NATSConsumerRegistry) Start(ctx context.Context) error {
 	return nil
 }
 
+// ensureJetStreamStream 确保 JetStream stream 存在，存在则复用，不存在则创建。
+// 这是 JS subscribe 的前置条件；server 端忘建 stream 时客户端运行期会爆 "no stream" 错误。
+// 该函数幂等，可以重复调用。
+func ensureJetStreamStream(js nats.JetStreamContext, streamName string, subjects []string) error {
+	if streamName == "" {
+		return fmt.Errorf("stream 名不能为空")
+	}
+	info, err := js.StreamInfo(streamName)
+	if err == nil && info != nil {
+		// stream 已存在
+		return nil
+	}
+	// 不存在则创建；存储类型选 File 保证持久化 + 高速写入；
+	// MaxAge/AckPolicy 等由 caller 通过 opts 定制。
+	_, err = js.AddStream(&nats.StreamConfig{
+		Name:     streamName,
+		Subjects: subjects,
+		Storage:  nats.FileStorage,
+	})
+	if err != nil {
+		return fmt.Errorf("创建 JetStream stream 失败: %w", err)
+	}
+	log.Infof("[NATS] JetStream stream 已创建: name=%s, subjects=%v", streamName, subjects)
+	return nil
+}
+
 func (r *NATSConsumerRegistry) startJetStreamConsumer(js nats.JetStreamContext, config ConsumerConfig) error {
+	// stream 存在性保证：jetStream.QueueSubscribe 没找到 stream 会立即报错。
+	if config.StreamName != "" {
+		if err := ensureJetStreamStream(js, config.StreamName, []string{config.Subject}); err != nil {
+			return err
+		}
+	}
+
 	var opts []nats.SubOpt
 	if config.ManualAck {
 		opts = append(opts, nats.ManualAck())

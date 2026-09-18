@@ -3,6 +3,10 @@ package uiot_yx_consumer
 import (
 	"context"
 	"encoding/json"
+	"runtime/debug"
+	"sync"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
@@ -12,8 +16,13 @@ import (
 
 func HandleMessage(ctx context.Context, srv srv_interface.Service, body []byte) error {
 	message := string(body)
-	log.Infof("收到遥信变位数据！数据详情：: %s", message)
+	log.Infof("收到黑启动遥信变位数据！数据详情：: %s", message)
 	return handleUIOTYXCHG(ctx, srv, message)
+}
+
+func HandleUIOTMessage(ctx context.Context, srv srv_interface.Service, body []byte) error {
+	message := string(body)
+	return handleUIOTYXCHGToWeb(ctx, srv, message)
 }
 
 type OperationWrapper struct {
@@ -31,7 +40,7 @@ const (
 	SignalOff      = 0 // 信号关
 )
 
-func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message string) error {
+func handleUIOTYXCHGToWeb(ctx context.Context, srv srv_interface.Service, message string) error {
 	// 解析消息
 	var yxChangeWrapper *api.YxChangeWrapper
 	if err := json.Unmarshal([]byte(message), &yxChangeWrapper); err != nil {
@@ -51,8 +60,22 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 					Value:     yxChange.Value,
 				}
 				ms, _ := json.Marshal(mqttMsg)
+				log.Infof("推送前端遥信变位数据！数据详情：: %s", string(ms))
 				mqttclient.SendMessage("/UIOT/HB/T30/OPERATION", ms)
 			}
+		}
+	}
+	return nil
+}
+func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message string) error {
+	// 解析消息
+	var yxChangeWrapper *api.YxChangeWrapper
+	if err := json.Unmarshal([]byte(message), &yxChangeWrapper); err != nil {
+		log.Errorf("解析消息失败! 消息=%s, 错误=%v", message, err)
+		return nil
+	}
+	if yxChangeWrapper != nil && len(yxChangeWrapper.Data) != 0 {
+		if "YXCHG" == yxChangeWrapper.Code {
 			//在进行黑启动判断
 			var gridConnectedSwitchs []*tbaseequipment.TBaseEquipment
 			//查询所有FTU，是否为聚合体来判断是否是并网开关
@@ -97,11 +120,35 @@ func handleUIOTYXCHG(ctx context.Context, srv srv_interface.Service, message str
 				if bsErr != nil || bs == nil {
 					log.Errorf("获取黑启动服务实例失败，本次离网流程跳过: %v", bsErr)
 				} else {
+					// 关键修复：
+					//   - 不能沿用外层 ctx：调用方传入的 ctx 寿命可能远短于黑启动流程
+					//   （日志中"context canceled [0.000ms]"即 ctx 触发取消时 DB 查询被 GORM 直接回绝）。
+					//   - 每个 equipmentMrid 启一个独立 goroutine，避免前一个 mrid 阻塞 10 分钟
+					//     影响同批后续 mrid 的处理。
+					//   - 使用 context.Background() + 30min 超时，独立于 NATS handler ctx。
+					//
+					// 设计上：把"启动 N 个 mrid 并 wait 全部完成"包装进一个独立的 goroutine，
+					// 这样 NATS handler 可以立刻返回不阻塞，但又能确保 ctx 在所有黑启动流程
+					// 跑完之后才被 cancel。
 					go func() {
+						bgCtx, bgCancel := context.WithTimeout(context.Background(), 30*time.Minute)
+						defer bgCancel()
+						var wg sync.WaitGroup
+						wg.Add(len(blackStartOffGridSwitch))
 						for _, equipmentMrid := range blackStartOffGridSwitch {
-							// 进行黑启动离网流程判断
-							bs.OfflineProcess(ctx, equipmentMrid)
+							go func(mrid string) {
+								defer wg.Done()
+								// panic 兜底：单点 panic 不能拖垮进程，也不能再通过 wg 传播。
+								defer func() {
+									if r := recover(); r != nil {
+										log.Errorf("黑启动离网流程 panic: equipmentMrid=%s, panic=%v, stack=%s",
+											mrid, r, debug.Stack())
+									}
+								}()
+								bs.OfflineProcess(bgCtx, mrid)
+							}(equipmentMrid)
 						}
+						wg.Wait() // 这里等所有离线流程跑完，确保 ctx 寿命期间启动的流程能完成。
 					}()
 				}
 			}

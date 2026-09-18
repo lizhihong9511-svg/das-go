@@ -2,6 +2,7 @@ package utils
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -15,6 +16,39 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 	"github.com/apache/rocketmq-client-go/v2/primitive"
 )
+
+// jetStreamSubjects 列举已经在 JetStream 上注册、并要求走 PublishJetStream 的 subject 名。
+// 这些 subject 必须用 JetStream Publish 才能落到 stream，否则订阅拿不到。
+//
+// 注意：consumer 端位于 internal/das-config-server/natsmqhandler/consumers.go ZNYFKYXCHGHandler。
+var jetStreamSubjects = map[string]struct{}{
+	"ZNYFK_DTCHG.YXCHG": {},
+}
+
+// isJetStreamSubject 判定 subject 是否走 JetStream。
+func isJetStreamSubject(subject string) bool {
+	_, ok := jetStreamSubjects[subject]
+	return ok
+}
+
+// payloadBytes 把 payload 序列化到 []byte 用于 JetStream Publish。
+func payloadBytes(_ context.Context, payload interface{}) []byte {
+	switch v := payload.(type) {
+	case nil:
+		return nil
+	case string:
+		return []byte(v)
+	case []byte:
+		return v
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			log.Errorf("序列化 payload 失败: %v", err)
+			return nil
+		}
+		return b
+	}
+}
 
 // SendMQUtil 发送MQ消息工具类
 type SendMQUtil struct {
@@ -53,6 +87,17 @@ func (s *SendMQUtil) SendToMQ(payload interface{}, topic string, info interface{
 	ctx := context.Background()
 	if natsClient, err := message.GetNATSClient(); err == nil && natsClient.IsConnected() {
 		subject := natsSubject(topic)
+		// 关键：如果 subject 已经在 JetStream stream 上注册，必须用 PublishJetStream，
+		// 否则消息走 core NATS 不会落到 stream 里，订阅 JS persistence 拿不到，导致业务丢失。
+		// 这里采用 heuristic：subject 在已知的 JS 名单中（YXCHG_STREAM）就走 JS。
+		if isJetStreamSubject(subject) {
+			if _, err := natsClient.PublishJetStream(ctx, subject, payloadBytes(ctx, payload)); err != nil {
+				log.Errorf("发送消息到 NATS JetStream 失败,subject=%s,info=%v,error=%v", subject, info, err)
+				return
+			}
+			log.Infof("发送消息到 NATS JetStream 成功,subject=%s,info=%v", subject, info)
+			return
+		}
 		if err := natsClient.PublishData(ctx, subject, payload); err != nil {
 			log.Errorf("发送消息到NATS失败,subject=%s,info=%v,error=%v", subject, info, err)
 			return
