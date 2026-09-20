@@ -72,8 +72,9 @@ func (dt *DirectCtrlTask) Run() {
 		return
 	}
 
-	// 直接控制由： 预置(或预置)+执行 两个操作组合而成。
-	// 注意：直接控制必须是：预置(或预置)+执行 两个操作组合而成,不受遥控配置表中的【控制方式】影响
+	// 直接控制由： 预置+执行 两个操作组合而成。
+	// 默认不受遥控配置表中的【控制方式】影响;但当 ControlType=YKControlTypeDirect(2)（跳过预置只执行）时,跳过预置步骤。
+	// 其余流程（防护、控后检查、审计）和 ControlType=2（直接遥控）完全一致。
 	selectTask := NewSelectTask()   // 遥控预置任务
 	executeTask := NewExecuteTask() // 遥控执行任务
 
@@ -86,21 +87,31 @@ func (dt *DirectCtrlTask) Run() {
 	selectTask.TaskInfo.YKType = model.Select
 	selectTask.TaskInfo.YKData.Type = int(model.Select)
 
-	// 遥控预置
-	selectTask.SetRedisUtil(dt.RedisUtil)
-	selectTask.SetMQTTProducer(dt.MQTTProducer)
-
-	result := selectTask.DoTask(ykCfg, resultReason)
-	if !result {
-		log.Printf("遥控预置失败! 失败原因=%s, 任务信息=%+v", resultReason.Reason, dt.TaskInfo)
-		// 返回操作结果给界面
-		dt.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		dt.SetRunStatus(model.YKTaskRunStatusEnd)
-		return
+	// 特殊情况：当 ykCfg.ControlType == YKControlTypeDirect（跳过预置只执行）时,跳过遥控预置步骤,仅执行遥控执行步骤。
+	skipSelect := ykCfg.ControlType == int(model.YKControlTypeDirect)
+	if skipSelect {
+		log.Printf("检测到 YKControlTypeDirect(2)（跳过预置只执行）,将跳过遥控预置步骤,仅执行遥控执行步骤。 mrid=%s, description=%s", mrid, ykCfg.Description)
 	}
 
-	// 如果预置成功，则执行执行任务
-	if resultReason.YKResult == model.YKRspResultSuccess {
+	result := true
+	if !skipSelect {
+		// 遥控预置
+		selectTask.SetRedisUtil(dt.RedisUtil)
+		selectTask.SetMQTTProducer(dt.MQTTProducer)
+
+		result = selectTask.DoTask(ykCfg, resultReason)
+		if !result {
+			log.Printf("遥控预置失败! 失败原因=%s, 任务信息=%+v", resultReason.Reason, dt.TaskInfo)
+			// 返回操作结果给界面
+			dt.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
+			dt.SetRunStatus(model.YKTaskRunStatusEnd)
+			return
+		}
+	}
+
+	// 如果预置成功（或跳过预置），则执行执行任务
+	// 注意：跳过预置时 resultReason.YKResult 保持初始 Success 状态
+	if skipSelect || resultReason.YKResult == model.YKRspResultSuccess {
 		executeTask.SetRedisUtil(dt.RedisUtil)
 		executeTask.SetMQTTProducer(dt.MQTTProducer)
 

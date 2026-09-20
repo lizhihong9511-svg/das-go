@@ -62,6 +62,7 @@ func (bdct *BatchDirectCtrlTask) Run() {
 
 	// 2. 验证整组 mrid 都能查到遥控配置
 	items := make([]BatchYKItem, 0, len(bdct.TaskInfo.BatchYKData))
+	allSkipSelect := true // 是否整组所有点都配置为 YKControlTypeDirect(2)（跳过预置只执行）
 	for _, data := range bdct.TaskInfo.BatchYKData {
 		ykCfg, err := bdct.RedisUtil.GetTScadaYk(data.MRID)
 		if err != nil || ykCfg == nil {
@@ -71,46 +72,59 @@ func (bdct *BatchDirectCtrlTask) Run() {
 			bdct.SetRunStatus(model.YKTaskRunStatusEnd)
 			return
 		}
+		// 特殊情况：YKControlTypeDirect(2) 表示跳过预置只执行,与单点 DirectCtrlTask 行为一致
+		if ykCfg.ControlType != int(model.YKControlTypeDirect) {
+			allSkipSelect = false
+		}
 		items = append(items, BatchYKItem{Data: data, YKCfg: ykCfg})
+	}
+	if allSkipSelect {
+		log.Printf("批量直控任务: 检测到整组所有点均为 YKControlTypeDirect(2)（跳过预置只执行）,将跳过批量预置阶段,仅执行批量执行阶段。 组ID=%s, 组内点数=%d",
+			bdct.TaskInfo.BatchGroupID, len(items))
 	}
 
 	// 3. 阶段1：批量预置（1 条 MQTT 含 N 个 Type=Select 的 mrid）
-	//    使用独立的 TaskID 后缀区分预置和执行两个阶段的响应
-	//    保存整组【预置-请求】操作记录（直控预置的"请求/成功"记录按 Java 语义不落库，
-	//    由 genBatchYKRecordInfo → GenYKRecordInfo 内部过滤，仅预置异常时才落库）
-	bdct.saveBatchPhaseRecords(items, model.Select, nil)
-	selectTaskID := bdct.TaskInfo.TaskID + "-select"
-	if !bdct.sendBatchPhase(items, selectTaskID, int(model.Select), resultReason) {
-		log.Printf("批量预置下发失败, 组ID=%s, 原因=%s", bdct.TaskInfo.BatchGroupID, resultReason.Reason)
-		bdct.saveBatchPhaseRecords(items, model.Select, allFailedPhaseResults(items, resultReason.Reason))
-		bdct.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		bdct.SetRunStatus(model.YKTaskRunStatusEnd)
-		return
-	}
-
-	// 4. 同步等待整组预置响应
-	selectResults := bdct.waitBatchPhaseResults(items, selectTaskID, bdct.TaskInfo.Timeout)
-	successMRIDs, failedMRIDs := bdct.analyzeBatchPhaseResults(selectResults, items)
-	// 保存整组【预置-结果】操作记录（按每个 mrid 的实际响应逐点落库）
-	bdct.saveBatchPhaseRecords(items, model.Select, selectResults)
-	if len(failedMRIDs) > 0 {
-		// 任一预置失败 → 整组不下发执行 + 逆向取消已成功预置的 mrid
-		log.Printf("批量预置部分失败, 组ID=%s, 失败=%v, 成功=%v",
-			bdct.TaskInfo.BatchGroupID, failedMRIDs, successMRIDs)
-
-		if len(successMRIDs) > 0 {
-			log.Printf("开始逆向取消已预置成功的 mrid=%v", successMRIDs)
-			bdct.cancelBatchSelected(successMRIDs, items)
+	//    仅当整组并非全部 YKControlTypeDirect(2) 时执行;否则跳过预置直接进入执行阶段。
+	if !allSkipSelect {
+		//    使用独立的 TaskID 后缀区分预置和执行两个阶段的响应
+		//    保存整组【预置-请求】操作记录（直控预置的"请求/成功"记录按 Java 语义不落库，
+		//    由 genBatchYKRecordInfo → GenYKRecordInfo 内部过滤，仅预置异常时才落库）
+		bdct.saveBatchPhaseRecords(items, model.Select, nil)
+		selectTaskID := bdct.TaskInfo.TaskID + "-select"
+		if !bdct.sendBatchPhase(items, selectTaskID, int(model.Select), resultReason) {
+			log.Printf("批量预置下发失败, 组ID=%s, 原因=%s", bdct.TaskInfo.BatchGroupID, resultReason.Reason)
+			bdct.saveBatchPhaseRecords(items, model.Select, allFailedPhaseResults(items, resultReason.Reason))
+			bdct.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
+			bdct.SetRunStatus(model.YKTaskRunStatusEnd)
+			return
 		}
 
-		resultReason.YKResult = model.YKRspResultFailed
-		resultReason.Reason = "批量预置失败: " + joinMRIDs(failedMRIDs)
-		bdct.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
-		bdct.SetRunStatus(model.YKTaskRunStatusEnd)
-		return
-	}
+		// 4. 同步等待整组预置响应
+		selectResults := bdct.waitBatchPhaseResults(items, selectTaskID, bdct.TaskInfo.Timeout)
+		successMRIDs, failedMRIDs := bdct.analyzeBatchPhaseResults(selectResults, items)
+		// 保存整组【预置-结果】操作记录（按每个 mrid 的实际响应逐点落库）
+		bdct.saveBatchPhaseRecords(items, model.Select, selectResults)
+		if len(failedMRIDs) > 0 {
+			// 任一预置失败 → 整组不下发执行 + 逆向取消已成功预置的 mrid
+			log.Printf("批量预置部分失败, 组ID=%s, 失败=%v, 成功=%v",
+				bdct.TaskInfo.BatchGroupID, failedMRIDs, successMRIDs)
 
-	log.Printf("批量预置全部成功, 组ID=%s, 进入批量执行阶段", bdct.TaskInfo.BatchGroupID)
+			if len(successMRIDs) > 0 {
+				log.Printf("开始逆向取消已预置成功的 mrid=%v", successMRIDs)
+				bdct.cancelBatchSelected(successMRIDs, items)
+			}
+
+			resultReason.YKResult = model.YKRspResultFailed
+			resultReason.Reason = "批量预置失败: " + joinMRIDs(failedMRIDs)
+			bdct.BaseTask.SendToGWProxy(resultReason.YKResult, resultReason.Reason)
+			bdct.SetRunStatus(model.YKTaskRunStatusEnd)
+			return
+		}
+
+		log.Printf("批量预置全部成功, 组ID=%s, 进入批量执行阶段", bdct.TaskInfo.BatchGroupID)
+	} else {
+		log.Printf("批量直控任务: 已跳过批量预置阶段(整组 YKControlTypeDirect(2)),直接进入批量执行阶段。 组ID=%s", bdct.TaskInfo.BatchGroupID)
+	}
 
 	// 5. 阶段2：批量执行（1 条 MQTT 含 N 个 Type=Execute 的 mrid）
 	//    保存整组【执行-请求】操作记录

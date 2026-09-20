@@ -302,6 +302,16 @@ func (t YKReqType) String() string {
 	}
 }
 
+// YKControlType 遥控控制方式（对应 TScadaYk.model / TScadaTwoYk.model）
+type YKControlType int
+
+const (
+	YKControlTypeSelect       YKControlType = 1 // 选择遥控
+	YKControlTypeDirect       YKControlType = 2 // 直接遥控(不预置,只下发执行)
+	YKControlTypeSimpleDirect YKControlType = 3 // 简单直控
+	YKControlTypeDualSeat     YKControlType = 4 // 双席遥控
+)
+
 // YKRspResult 遥控响应结果
 type YKRspResult int
 
@@ -330,7 +340,7 @@ const (
 type TScadaYk struct {
 	MRID              string `json:"mrid"`
 	Description       string `json:"description"`
-	ControlType       int    `json:"controlType"`       // 控制方式：1选择遥控 2直接遥控 3简单直控 4双席遥控
+	ControlType       int    `json:"model"`             // 控制方式：1选择遥控(YKControlTypeSelect) 2直接遥控(YKControlTypeDirect) 3简单直控(YKControlTypeSimpleDirect) 4双席遥控(YKControlTypeDualSeat)
 	EquipmentMrid     string `json:"equipmentMrid"`     // 关联设备
 	FwFlag            int    `json:"fwFlag"`            // 防误校验标志（0：不校验；1：校验）
 	AssociateMrid     string `json:"associateMrid"`     // 关联点ID
@@ -389,7 +399,7 @@ type YKStatics struct {
 type TScadaTwoYk struct {
 	MRID              string `json:"mrid"`
 	Description       string `json:"description"`
-	ControlType       int    `json:"controlType"`       // 控制方式：1选择遥控 2直接遥控 3简单直控 4双席遥控
+	ControlType       int    `json:"model"`             // 控制方式：1选择遥控(YKControlTypeSelect) 2直接遥控(YKControlTypeDirect) 3简单直控(YKControlTypeSimpleDirect) 4双席遥控(YKControlTypeDualSeat)
 	EquipmentMrid     string `json:"equipmentMrid"`     // 关联设备
 	FwFlag            int    `json:"fwFlag"`            // 防误校验标志（0：不校验；1：校验）
 	AssociateMrid     string `json:"associateMrid"`     // 关联点ID
