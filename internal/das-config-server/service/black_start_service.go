@@ -336,7 +336,7 @@ func (b *blackStartService) QueryInitial(c context.Context, mrid string) (*black
 	return &black_strat.InitialDataVO{
 		EquipmentMrid: equipmentEntity.Mrid,
 		EquipmentName: equipmentEntity.Name,
-		OutTime:       int(b.timeout),
+		TimeOut:       int(b.timeout),
 	}, nil
 }
 
