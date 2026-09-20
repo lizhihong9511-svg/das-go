@@ -127,6 +127,9 @@ const (
 	// StoragePowerCmd 储能充放电控制参数名
 	StoragePowerCmd = "PhW_Set"
 
+	// StorageRestartYK 储能复位(重启)遥控点号
+	StorageRestartYK = "Restart"
+
 	// AutoBalanceOperator 自平衡服务遥控操作人标识
 	AutoBalanceOperator = "@@AUTO_BALANCE@@"
 
@@ -2076,6 +2079,70 @@ func (s *autoBalanceService) sendStorageControlCommandBatch(items []storageCmdIt
 	return result
 }
 
+// storageRestartItem 单台储能复位遥控命令项
+type storageRestartItem struct {
+	MRID string // 完整 MRID（含 :StorageRestartYK 后缀）
+}
+
+// sendStorageRestartBatch 批量下发多台储能复位遥控（单请求一次）
+// 并网SOC维护在下发功率设置之前调用,数采端在收到复位脉冲后才接受功率指令。
+// SOC 维护每周期最多针对"本轮需要下发功率"的储能下发一次 Restart,避免无谓复位。
+// 返回逐点结果：key 为完整 MRID(含点号后缀),value 为是否成功。
+func (s *autoBalanceService) sendStorageRestartBatch(items []storageRestartItem) map[string]bool {
+	result := make(map[string]bool, len(items))
+	if len(items) == 0 {
+		return result
+	}
+	batchGroupID := utils.GenerateSnowflakeIDStr()
+	data := make([]model.CtrlReqData, 0, len(items))
+	for _, it := range items {
+		if it.MRID == "" {
+			continue
+		}
+		data = append(data, model.CtrlReqData{
+			MRID:         it.MRID,
+			Value:        1, // 复位脉冲值:1=触发复位
+			Type:         3, // 直接控制(预置+执行一次完成)
+			BatchGroupID: batchGroupID,
+		})
+	}
+	if len(data) == 0 {
+		return result
+	}
+	req := model.CtrlReqInfo{
+		ReqInfo: model.ReqInfo{
+			Operator: AutoBalanceOperator,
+			UUID:     utils.GenerateSnowflakeIDStr(),
+			Time:     time.Now().UnixMilli(),
+		},
+		Data: data,
+	}
+	results, err := s.controllerService.SendYkCmdSynDetail(req)
+	if err != nil {
+		log.Errorf("储能复位遥控命令批量下发失败: %v", err)
+		for _, it := range items {
+			if it.MRID != "" {
+				result[it.MRID] = false
+			}
+		}
+		return result
+	}
+	// 逐点统计结果
+	for _, r := range results {
+		result[r.Mrid] = r.Result == conf.YKRspResultSuccess
+	}
+	// 未返回结果的 mrid 视为失败（采集未应答）
+	for _, it := range items {
+		if it.MRID == "" {
+			continue
+		}
+		if _, ok := result[it.MRID]; !ok {
+			result[it.MRID] = false
+		}
+	}
+	return result
+}
+
 // redisCtx 创建本次 Redis 操作的上下文：父 ctx 复用服务级 s.ctx（Shutdown 时统一取消），
 // 超时统一为 RedisOpTimeout，避免连接池满时无限阻塞。
 // cancel 必须由调用方以 defer 释放，否则会累积未到期的 context timer。
@@ -2487,6 +2554,40 @@ func (s *autoBalanceService) computeGridSOCActions(ctx context.Context, healthyS
 				})
 			}
 		}
+
+		// 3.5 SOC 维护前置：先批量下发复位遥控,仅针对本轮需要下发功率的储能。
+		// 复位失败的设备从 cmdItems 中剔除,本轮不下发功率,标记为 Failed 便于汇总上报。
+		if len(cmdItems) > 0 {
+			suffix := ":" + StoragePowerCmd
+			restartItems := make([]storageRestartItem, 0, len(cmdItems))
+			for _, it := range cmdItems {
+				baseMRID := strings.TrimSuffix(it.MRID, suffix)
+				restartItems = append(restartItems, storageRestartItem{
+					MRID: baseMRID + ":" + StorageRestartYK,
+				})
+			}
+			restartResults := s.sendStorageRestartBatch(restartItems)
+			// 过滤失败的设备:从 cmdItems 中剔除,并更新 decisions 中相应设备的动作状态
+			filtered := cmdItems[:0]
+			for _, it := range cmdItems {
+				baseMRID := strings.TrimSuffix(it.MRID, suffix)
+				restartMRID := baseMRID + ":" + StorageRestartYK
+				if ok := restartResults[restartMRID]; ok {
+					filtered = append(filtered, it)
+				} else {
+					log.Errorf("并网SOC维护:储能设备%s 复位遥控失败, 本轮不下发功率", baseMRID)
+					for i := range decisions {
+						if decisions[i].storage != nil && decisions[i].storage.Mrid == baseMRID {
+							decisions[i].action = GridSOCActionFailed
+							decisions[i].errMsg = "restart_failed, power skipped"
+							decisions[i].sendState = "" // 防止后续功率失败处理逻辑再次覆盖 errMsg
+							break
+						}
+					}
+				}
+			}
+			cmdItems = filtered
+		}
 	}
 
 	// 需下发命令统一批量下发（单请求一次），避免每台一次请求
@@ -2531,6 +2632,8 @@ func (s *autoBalanceService) computeGridSOCActions(ctx context.Context, healthyS
 			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: GridSOCActionStop})
 		case GridSOCActionSkipped:
 			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: GridSOCActionSkipped, Error: d.errMsg})
+		case GridSOCActionFailed:
+			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: GridSOCActionFailed, Error: d.errMsg})
 		default: // idle
 			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: GridSOCActionIdle})
 		}
