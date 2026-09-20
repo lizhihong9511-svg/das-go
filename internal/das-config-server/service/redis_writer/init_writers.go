@@ -113,7 +113,7 @@ func InitSimpleConfigWriters(db *gorm.DB, redisCli *redis.Redis) *WriterRegistry
 	registry.Register(factory.CreateWriter("t_scada_yc_glossary", &tscadaycglossary.TScadaYcGlossary{}, "id"))
 	registry.Register(factory.CreateWriter("t_scada_yx_glossary", &tscadayxglossary.TScadaYxGlossary{}, "id"))
 	registry.Register(factory.CreateWriter("t_scada_yk_glossary", &tscadaykglossary.TScadaYkGlossary{}, "id"))
-	registry.Register(factory.CreateWriter("t_sys_setting", &tsyssetting.TSysSetting{}, "id"))
+	registry.Register(factory.CreateWriter("t_sys_setting", &tsyssetting.TSysSetting{}, "code"))
 	registry.Register(factory.CreateWriter("t_statistics_cfg_default", &tstatisticscfgdefault.TStatisticsCfgDefault{}, "id"))
 
 	// 电池和多状态配置
