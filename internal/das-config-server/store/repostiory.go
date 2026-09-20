@@ -665,7 +665,7 @@ type HistoryAlarmRepository interface {
 	// CountByTimeRange 根据时间范围统计历史告警记录数量
 	CountByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 	// SaveOrUpdateBatch 批量保存或更新历史告警记录
-	SaveOrUpdateBatch(c *gin.Context, alarmList []*t_history_alarm.THistoryAlarm) (bool, error)
+	SaveOrUpdateBatch(ctx context.Context, alarmList []*t_history_alarm.THistoryAlarm) (bool, error)
 }
 
 type RingAlarmRepository interface {

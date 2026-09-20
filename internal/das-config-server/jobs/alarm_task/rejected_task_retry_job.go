@@ -3,6 +3,8 @@ package alarm_task
 import (
 	"context"
 	"encoding/json"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_mq"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
@@ -10,6 +12,8 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	redispkg "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
+	"github.com/google/uuid"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // RejectedTaskRetryJob 被拒绝任务重试定时任务
@@ -20,8 +24,52 @@ type RejectedTaskRetryJob struct {
 	config              options.RejectedTaskRetryJobConfig
 }
 
-// Redis重试队列Key（与拒绝策略中一致）
-const RedisRejectedKey = "alarm:rejected:task:queue"
+const (
+	// RedisRejectedKey Redis重试队列Key（与拒绝策略中一致）。LPUSH保证最新消息位于队首。
+	RedisRejectedKey = "alarm:rejected:task:queue"
+	processingKey    = RedisRejectedKey + ":processing"
+	jobLockKey       = RedisRejectedKey + ":job-lock"
+	retryBatchSize   = 100
+	jobLockTTL       = 5 * time.Minute
+)
+
+var (
+	// 原子恢复上次未完成的批次，并从队首领取本批次，避免LRANGE和LTRIM之间的新消息被误删。
+	claimTasksScript = goredis.NewScript(`
+local stale = redis.call('LRANGE', KEYS[2], 0, -1)
+if #stale > 0 then
+    redis.call('DEL', KEYS[2])
+    for i = 1, #stale do
+        redis.call('RPUSH', KEYS[1], stale[i])
+    end
+end
+
+local tasks = redis.call('LRANGE', KEYS[1], 0, tonumber(ARGV[1]) - 1)
+if #tasks > 0 then
+    redis.call('LTRIM', KEYS[1], #tasks, -1)
+    for i = 1, #tasks do
+        redis.call('RPUSH', KEYS[2], tasks[i])
+    end
+end
+return tasks
+`)
+	restoreTasksScript = goredis.NewScript(`
+local tasks = redis.call('LRANGE', KEYS[2], 0, -1)
+if #tasks > 0 then
+    redis.call('DEL', KEYS[2])
+    for i = 1, #tasks do
+        redis.call('RPUSH', KEYS[1], tasks[i])
+    end
+end
+return #tasks
+`)
+	unlockScript = goredis.NewScript(`
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+end
+return 0
+`)
+)
 
 // NewRejectedTaskRetryJob 创建被拒绝任务重试定时任务实例
 func NewRejectedTaskRetryJob(
@@ -41,17 +89,37 @@ func NewRejectedTaskRetryJob(
 func (j *RejectedTaskRetryJob) Run() {
 	log.Info("开始执行被拒绝任务重试定时任务")
 
-	// 1. 从Redis中取出所有被拒绝的任务（一次取100条，避免阻塞）
-	// 对应Java: redisUtil.getRedisTemplate().opsForList().range(REDIS_REJECTED_KEY, 0, 99)
 	if j.redisClient == nil {
 		log.Warn("redisClient未初始化，跳过被拒绝任务重试")
 		return
 	}
 
 	ctx := context.Background()
-	taskJsonList, err := j.redisClient.Client.LRange(ctx, RedisRejectedKey, 0, 99).Result()
+	lockToken := uuid.NewString()
+	locked, err := j.redisClient.Client.SetNX(ctx, jobLockKey, lockToken, jobLockTTL).Result()
 	if err != nil {
-		log.Errorf("从Redis读取被拒绝任务失败: %v", err)
+		log.Errorf("获取被拒绝任务重试锁失败: %v", err)
+		return
+	}
+	if !locked {
+		log.Warn("已有实例正在处理被拒绝任务，本次跳过")
+		return
+	}
+	defer func() {
+		if err := unlockScript.Run(ctx, j.redisClient.Client, []string{jobLockKey}, lockToken).Err(); err != nil {
+			log.Errorf("释放被拒绝任务重试锁失败: %v", err)
+		}
+	}()
+
+	// 1. 原子领取最新的任务。进程异常退出时，processing中的任务会在下次执行时恢复。
+	taskJsonList, err := claimTasksScript.Run(
+		ctx,
+		j.redisClient.Client,
+		[]string{RedisRejectedKey, processingKey},
+		retryBatchSize,
+	).StringSlice()
+	if err != nil {
+		log.Errorf("从Redis领取被拒绝任务失败: %v", err)
 		return
 	}
 
@@ -116,32 +184,50 @@ func (j *RejectedTaskRetryJob) Run() {
 	}
 
 	if len(alarmDataList) == 0 {
-		log.Warn("没有可重试的被拒绝任务")
+		log.Warn("本批被拒绝任务均无法解析，已从重试队列移除")
+		j.ackTasks(ctx)
 		return
 	}
 
 	// 3. 批量保存到数据库
 	// 对应Java: historyAlarmService.saveOrUpdateBatch(alarmDataList)
-	res, err := j.historyAlarmService.SaveOrUpdateBatch(nil, alarmDataList)
+	res, err := j.historyAlarmService.SaveOrUpdateBatch(ctx, alarmDataList)
 	if err != nil {
 		log.Errorf("批量保存被拒绝任务失败: %v", err)
+		j.restoreTasks(ctx)
 		return
 	}
 
-	// 4. 保存成功后，从Redis队列中移除已处理的任务
-	// 对应Java: redisUtil.getRedisTemplate().opsForList().trim(REDIS_REJECTED_KEY, taskJsonList.size(), -1)
+	// 4. 保存成功后确认本批任务；失败则归还到队尾，让更新的消息保持优先。
 	if res {
-		// LTRIM: 保留从index开始的元素，-1表示到列表末尾
-		// trim(start, end): 保留start到end之间的元素
-		// 我们要删除0到taskJsonList.size()-1的元素，所以保留从taskJsonList.size()开始的元素
-		err = j.redisClient.Client.LTrim(ctx, RedisRejectedKey, int64(len(taskJsonList)), -1).Err()
-		if err != nil {
-			log.Errorf("从Redis队列移除已处理任务失败: %v", err)
+		if !j.ackTasks(ctx) {
 			return
 		}
 
 		log.Infof("成功重试并保存 %d 条被拒绝任务，已从Redis队列移除", len(alarmDataList))
 	} else {
-		log.Errorf("批量保存被拒绝任务失败，不从Redis队列移除")
+		log.Error("批量保存被拒绝任务失败，任务将归还Redis队列")
+		j.restoreTasks(ctx)
 	}
+}
+
+func (j *RejectedTaskRetryJob) ackTasks(ctx context.Context) bool {
+	if err := j.redisClient.Client.Del(ctx, processingKey).Err(); err != nil {
+		log.Errorf("确认被拒绝任务处理完成失败: %v", err)
+		return false
+	}
+	return true
+}
+
+func (j *RejectedTaskRetryJob) restoreTasks(ctx context.Context) {
+	count, err := restoreTasksScript.Run(
+		ctx,
+		j.redisClient.Client,
+		[]string{RedisRejectedKey, processingKey},
+	).Int64()
+	if err != nil {
+		log.Errorf("归还被拒绝任务到Redis失败: %v", err)
+		return
+	}
+	log.Warnf("已将 %d 条被拒绝任务归还Redis队列: key=%s", count, RedisRejectedKey)
 }

@@ -1781,30 +1781,23 @@ func (r *historyAlarmRepository) CountByTimeRange(ctx context.Context, beginTime
 
 // SaveOrUpdateBatch 批量保存或更新历史告警记录
 // 对应Java: historyAlarmService.saveOrUpdateBatch(alarmDataList)
-func (r *historyAlarmRepository) SaveOrUpdateBatch(c *gin.Context, alarmList []*t_history_alarm.THistoryAlarm) (bool, error) {
+func (r *historyAlarmRepository) SaveOrUpdateBatch(ctx context.Context, alarmList []*t_history_alarm.THistoryAlarm) (bool, error) {
 	if len(alarmList) == 0 {
 		return true, nil
 	}
 
-	// 使用事务批量保存
-	tx := r.db.WithContext(c).Begin()
-	defer func() {
-		if err := recover(); err != nil {
-			tx.Rollback()
+	// 逐条保存（GORM的Create方法支持批量，但这里使用逐条以确保ID正确生成）。
+	// Transaction会在错误或panic时自动回滚，避免吞掉panic后返回无意义的零值结果。
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, alarm := range alarmList {
+			if err := tx.Create(alarm).Error; err != nil {
+				return fmt.Errorf("批量保存历史告警失败: %w", err)
+			}
 		}
-	}()
-
-	// 逐条保存（GORM的Create方法支持批量，但这里使用逐条以确保ID正确生成）
-	for _, alarm := range alarmList {
-		if err := tx.Create(alarm).Error; err != nil {
-			tx.Rollback()
-			return false, fmt.Errorf("批量保存历史告警失败: %w", err)
-		}
-	}
-
-	// 提交事务
-	if err := tx.Commit().Error; err != nil {
-		return false, fmt.Errorf("提交事务失败: %w", err)
+		return nil
+	})
+	if err != nil {
+		return false, err
 	}
 
 	return true, nil

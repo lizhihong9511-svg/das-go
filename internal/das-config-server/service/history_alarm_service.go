@@ -409,11 +409,11 @@ func (s *historyAlarmService) CountByTimeRange(ctx context.Context, beginTime, e
 
 // SaveOrUpdateBatch 批量保存或更新历史告警记录
 // 对应Java: historyAlarmService.saveOrUpdateBatch(alarmDataList)
-func (s *historyAlarmService) SaveOrUpdateBatch(c *gin.Context, alarmList []*t_history_alarm.THistoryAlarm) (bool, error) {
+func (s *historyAlarmService) SaveOrUpdateBatch(ctx context.Context, alarmList []*t_history_alarm.THistoryAlarm) (bool, error) {
 	if len(alarmList) == 0 {
 		return true, nil
 	}
 
 	// 使用Repository的批量保存方法
-	return s.repo.SaveOrUpdateBatch(c, alarmList)
+	return s.repo.SaveOrUpdateBatch(ctx, alarmList)
 }
