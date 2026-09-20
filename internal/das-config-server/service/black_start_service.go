@@ -1169,7 +1169,12 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 				continue
 			}
 		}
-
+		//等待3秒等待遥信上送
+		waitDur = time.Duration(3) * time.Second
+		log.Infof("等待储能开机%s", waitDur)
+		if !SafeSleepWithCancel(c, waitDur) {
+			return false, *cngwReqType, cngwReq
+		}
 		data2Map, err := utils.HPipGetData2Map(c, b.redisCli.Client, storageKeys)
 		if err != nil {
 			log.Errorf("获取储能构网遥信数据失败: %v, microgridMrid:%s", err, microgridMrid)
