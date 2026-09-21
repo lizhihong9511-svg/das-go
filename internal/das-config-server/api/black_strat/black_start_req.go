@@ -3,7 +3,7 @@ package black_strat
 type InitialDataVO struct {
 	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
 	EquipmentName string `json:"equipmentName" form:"equipmentName"`
-	OutTime       int    `json:"outTime" form:"outTime"`
+	TimeOut       int    `json:"timeOut" form:"timeOut"`
 }
 type BigPowerAndPv struct {
 	FeederMrid    string        `json:"feederMrid" form:"feederMrid"`       // 馈线Mrid
