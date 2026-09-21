@@ -156,7 +156,7 @@ const (
 	// 遥控类型常量
 	CtrlTypeYK      = 3 // 遥控
 	CtrlTypeYT      = 1 // 遥调整数
-	CtrlTypeYTFloat = 0 // 遥调浮点数
+	CtrlTypeYTFloat = 2 // 遥调浮点数
 	CtrlTypeYX      = 2 // 遥信
 
 	// 遥控值常量
@@ -1001,21 +1001,21 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			var tyDataV model.SetpointReqData
 			tyDataV.Type = CtrlTypeYTFloat
 			tyDataV.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
-			tyDataV.DecValue = ConstructInitVoltage
+			tyDataV.FloatValue = ConstructInitVoltage
 			tyDataV.BatchGroupID = reqVInfo.UUID
 			tyVDatas = append(tyVDatas, tyDataV)
 			// 3. 下发初始频率
 			var tyDataF model.SetpointReqData
 			tyDataF.Type = CtrlTypeYTFloat
 			tyDataF.MRID = storageEquipment.Mrid + COLON + constant.StorageFSet
-			tyDataF.DecValue = ConstructInitFrequency
+			tyDataF.FloatValue = ConstructInitFrequency
 			tyDataF.BatchGroupID = reqFInfo.UUID
 			tyFDatas = append(tyFDatas, tyDataF)
 			// 4. 下发初始功率
 			var tyDataP model.SetpointReqData
 			tyDataP.Type = CtrlTypeYTFloat
 			tyDataP.MRID = storageEquipment.Mrid + COLON + constant.StoragePSet
-			tyDataP.DecValue = ConstructInitPower
+			tyDataP.FloatValue = ConstructInitPower
 			tyDataP.BatchGroupID = reqPInfo.UUID
 			tyPDatas = append(tyPDatas, tyDataP)
 			storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
@@ -1260,7 +1260,7 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		tyData.Type = CtrlTypeYTFloat
 		tyData.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
 		tyData.BatchGroupID = reqInfo.UUID
-		tyData.DecValue = ugRes
+		tyData.FloatValue = float32(ugRes)
 		tyDatas = append(tyDatas, tyData)
 	}
 	//先判断储能是否通信正常

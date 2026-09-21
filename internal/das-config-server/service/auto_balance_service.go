@@ -1928,7 +1928,32 @@ func (s *autoBalanceService) dispatchControlCommands(
 			allocatedMap[storage.Mrid] = allocatedPower
 		}
 	} else {
-		log.Warnf("储能自平衡服务:没有SOC合格的储能设备可参与%s", requiredState)
+		// 详细输出每台储能的排除原因，便于排查SOC阈值问题
+		var detailParts []string
+		for _, st := range storages {
+			if st == nil {
+				continue
+			}
+			soc := socMap[st.Mrid]
+			ratedPower := s.parseLedgerFloat(st, "RatedPower")
+			if ratedPower <= 0 {
+				detailParts = append(detailParts, fmt.Sprintf("%s:额定功率无效(%.2f)", st.Mrid, ratedPower))
+				continue
+			}
+			if soc < 0 {
+				detailParts = append(detailParts, fmt.Sprintf("%s:SOC读取失败(soc=%.1f)", st.Mrid, soc))
+				continue
+			}
+			socSoftState := s.updateStorageSocSoftState(st.Mrid, soc)
+			if requiredState == Discharging && socSoftState == storageSocSoftLow {
+				detailParts = append(detailParts, fmt.Sprintf("%s:SOC=%.1f%%,低于放电低限(进入≤%.0f%%,退出≥%.0f%%)", st.Mrid, soc, SocSoftLowEntry, SocSoftLowExit))
+			} else if requiredState != Discharging && socSoftState == storageSocSoftHigh {
+				detailParts = append(detailParts, fmt.Sprintf("%s:SOC=%.1f%%,高于充电高限(进入≥%.0f%%,退出≤%.0f%%)", st.Mrid, soc, SocSoftHighEntry, SocSoftHighExit))
+			} else {
+				detailParts = append(detailParts, fmt.Sprintf("%s:SOC=%.1f%%(状态未知,socSoftState=%s)", st.Mrid, soc, socSoftState))
+			}
+		}
+		log.Warnf("储能自平衡服务:没有SOC合格的储能设备可参与%s,详情:%s", requiredState, strings.Join(detailParts, "; "))
 		// 无任何合格台时推送微网级汇总告警，避免逐台重复告警
 		for _, st := range storages {
 			if st != nil {
@@ -2033,9 +2058,9 @@ func (s *autoBalanceService) sendStorageControlCommandBatch(items []storageCmdIt
 		data = append(data, model.SetpointReqData{
 			BaseData: model.BaseData{
 				MRID: it.MRID,
-				Type: 0,
+				Type: 2,
 			},
-			DecValue:     value,
+			FloatValue:   float32(value),
 			BatchGroupID: batchGroupID,
 		})
 	}
@@ -3133,9 +3158,9 @@ func (s *autoBalanceService) sendPVParamBatch(items []pvParamItem) map[string]bo
 		data = append(data, model.SetpointReqData{
 			BaseData: model.BaseData{
 				MRID: it.MRID,
-				Type: 0,
+				Type: 2,
 			},
-			DecValue:     cast.ToFloat64(it.paramValue),
+			FloatValue:   float32(cast.ToFloat64(it.paramValue)),
 			BatchGroupID: batchGroupID,
 		})
 	}
