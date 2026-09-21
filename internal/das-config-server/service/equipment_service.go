@@ -33,7 +33,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
-	"github.com/spf13/viper"
 	"sort"
 	"strconv"
 	"strings"
@@ -2163,21 +2162,34 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 	}
 	if beforeEquipment != nil && beforeEquipment.Mrid != "" {
 		if equipmentEntity.EquipmentSmalltype != nil && *equipmentEntity.EquipmentSmalltype != 0 {
-			if equipmentEntity.EquipmentSmalltype != beforeEquipment.EquipmentSmalltype {
+			// BUG 修复：原代码比较两个 *int64 指针（EquipmentSmalltype 字段类型），指针永远不相等，
+			// 导致每次更新都会无条件认为"小类变了"并触发重建测点。改为解引用后的值比较。
+			if beforeEquipment.EquipmentSmalltype == nil ||
+				*equipmentEntity.EquipmentSmalltype != *beforeEquipment.EquipmentSmalltype {
 				log.Info("设备小类改变，需要更新设备小类")
 				addPointFlag = true
 				removeFlag = true
 			}
 		}
 	}
-	equipmentUpdateSendMq := viper.GetBool("equipment.update.sendMq")
-	//如果
-	if equipmentUpdateSendMq {
-		if beforeEquipment == nil || beforeEquipment.ParentMrid != equipmentEntity.ParentMrid {
-			//通知一二次设备转换服务
-			//todo
-		}
-	}
+	//equipmentUpdateSendMq := viper.GetBool("equipment.update.sendMq")
+	////如果
+	//if equipmentUpdateSendMq {
+	//	// BUG 修复：原代码 beforeEquipment.ParentMrid（*string）!= equipmentEntity.ParentMrid（*string）
+	//	// 是指针比较，永远 true。改为值比较，并补 nil 防护。
+	//	beforeParent := ""
+	//	if beforeEquipment != nil && beforeEquipment.ParentMrid != nil {
+	//		beforeParent = *beforeEquipment.ParentMrid
+	//	}
+	//	currentParent := ""
+	//	if equipmentEntity.ParentMrid != nil {
+	//		currentParent = *equipmentEntity.ParentMrid
+	//	}
+	//	if beforeEquipment == nil || beforeParent != currentParent {
+	//		//通知一二次设备转换服务
+	//		//todo
+	//	}
+	//}
 	var equipmentTypes []tbaseequipmenttype.TBaseEquipmentType
 	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipmenttype.TBaseEquipmentType{}).Find(&equipmentTypes)
 	equipmentOneMap := make(map[int32]*tbaseequipmenttype.TBaseEquipmentType)
