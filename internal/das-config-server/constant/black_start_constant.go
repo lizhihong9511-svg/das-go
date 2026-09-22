@@ -24,6 +24,8 @@ const (
 	BreakerOffCmd       = "CSWI_OpOpn"     //塑壳分闸遥控点
 	BreakerOnCmd        = "CSWI_OpCls"     //塑壳合闸遥控点
 	PvShutdownCmd       = "SE_Sw"          //光伏关机遥控点
+	PVLimSwitchCtl      = "SE_LimCtl"      //光伏限流开关遥调点
+	PVLimPowerValue     = "P_LimVal"       //光伏限流功率值遥调点
 	StorageConstructCmd = "RunMode"        //储能构网设置点
 	StoragePSet         = "PhW_Set"        //储能构网有功设置点
 	StorageFSet         = "HzVSet_OffGrid" //储能构网频率设置点
@@ -43,6 +45,12 @@ const (
 	BlackStartDelay     = "Delay"       //并网步骤延时5秒
 	BlackStartJudge     = "Judge"       //并网步骤判断并网是否成功
 	BlackStartReport    = "Report"      //并网步骤上报并网失败指令
+
+	/*==============任务类型枚举========================*/
+	// TaskTypeOffGrid 离网黑启动任务类型（写 t_black_start_history.task_type 字段）
+	TaskTypeOffGrid = "OFFGRID"
+	// TaskTypeOnGrid 并网黑启动任务类型（写 t_black_start_history.task_type 字段）
+	TaskTypeOnGrid = "ONGRID"
 
 	BlackStartCutOffHeavyLoads        = "BlackStartCutOffHeavyLoads"        //切除大负荷
 	BlackStartCutOffDistributedPower  = "BlackStartCutOffDistributedPower"  //切除分布式电源
