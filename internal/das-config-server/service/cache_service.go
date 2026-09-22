@@ -14,7 +14,10 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
-const baseNameCacheRefreshInterval = 15 * time.Second
+const (
+	baseNameCacheRefreshInterval = 15 * time.Second
+	cacheQueryIndexKeyPrefix     = "\x00query-index:"
+)
 
 var baseNameCacheTables = []string{
 	common.TBaseStation,
@@ -76,6 +79,7 @@ func (s *cacheService) ReloadTables(ctx context.Context, tableKeys []string) err
 
 		prefix := tableKey + ":"
 		prefixes = append(prefixes, prefix)
+		indexedValues := make([]map[string]interface{}, 0)
 		redisKeys, scanErr := utils.ScanKeys(ctx, redisClient.Client, prefix+common.SYMBOL_STAR)
 		if scanErr != nil {
 			return fmt.Errorf("扫描Redis表[%s]失败: %w", tableKey, scanErr)
@@ -96,8 +100,11 @@ func (s *cacheService) ReloadTables(ctx context.Context, tableKeys []string) err
 					valueMap[field] = value
 				}
 				replacements[key] = valueMap
+				indexedValues = append(indexedValues, valueMap)
 			}
 		}
+		// 索引和数据放入同一个sync.Map快照，保证刷新时一起原子切换。
+		replacements[cacheQueryIndexKeyPrefix+prefix] = indexedValues
 	}
 
 	s.cacheUtil.ReplaceByPrefixes(common.CACHE_KEY, prefixes, replacements)
@@ -137,7 +144,7 @@ func (s *cacheService) Stop() {
 	})
 }
 
-// QueryDataByKey 根据key前缀从缓存中查询数据。
+// QueryDataByKey 根据完整key或key前缀从缓存中查询数据。
 func (s *cacheService) QueryDataByKey(key string) []map[string]interface{} {
 	cacheSyncMap := s.cacheUtil.GetCache(common.CACHE_KEY)
 	if cacheSyncMap == nil {
@@ -147,7 +154,25 @@ func (s *cacheService) QueryDataByKey(key string) []map[string]interface{} {
 		}
 		cacheSyncMap = s.cacheUtil.GetCache(common.CACHE_KEY)
 	}
+	if cacheSyncMap == nil {
+		return nil
+	}
 
+	// 告警描述查询使用完整key，这是最高频路径，直接查询即可。
+	if value, ok := cacheSyncMap.Load(key); ok {
+		if valueMap, ok := value.(map[string]interface{}); ok {
+			return []map[string]interface{}{valueMap}
+		}
+	}
+
+	// 告警分类等整表查询直接读取刷新时构建的不可变索引。
+	if value, ok := cacheSyncMap.Load(cacheQueryIndexKeyPrefix + key); ok {
+		if values, ok := value.([]map[string]interface{}); ok {
+			return values
+		}
+	}
+
+	// 保留非常规前缀查询的兼容行为；常规告警路径不会进入全量扫描。
 	matchList := make([]map[string]interface{}, 0)
 	cacheSyncMap.Range(func(cacheKey, value interface{}) bool {
 		if k, ok := cacheKey.(string); ok && strings.HasPrefix(k, key) {
@@ -159,7 +184,6 @@ func (s *cacheService) QueryDataByKey(key string) []map[string]interface{} {
 	})
 	return matchList
 }
-
 func (s *cacheService) GetCacheUtil() *utils.CacheUtil {
 	return s.cacheUtil
 }

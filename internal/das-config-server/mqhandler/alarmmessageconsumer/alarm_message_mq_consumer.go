@@ -12,7 +12,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/error_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tsyssetting"
 	"git.utapp.cn/das-go/internal/das-config-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
@@ -82,13 +81,12 @@ func NewBodyHandler(srv srv_interface.Service) func(context.Context, []byte) err
 
 // HandleMessage processes an alarm message payload from any message transport.
 func HandleMessage(ctx context.Context, srv srv_interface.Service, pool *utils.SimpleConnectionPool, body []byte) error {
-	message := string(body)
-	log.Infof("收到MQ消息: %s", message)
+	log.Debugf("收到MQ消息: %s", body)
 
 	// 解析告警消息
 	var alarmMessagePushInfo alarm_mq.AlarmMessagePushInfo
-	if err := json.Unmarshal([]byte(message), &alarmMessagePushInfo); err != nil {
-		log.Errorf("Failed to parse message! msg=%s, error=%v", message, err)
+	if err := json.Unmarshal(body, &alarmMessagePushInfo); err != nil {
+		log.Errorf("Failed to parse message! msg=%s, error=%v", body, err)
 		return nil
 	}
 
@@ -136,7 +134,7 @@ func processError(ctx context.Context, srv srv_interface.Service, alarmMessagePu
 
 	// 检测消息合法性
 	if alarmData.Mrid == "" || alarmData.StationMrid == "" {
-		log.Infof("The message is not legitimate: %+v", alarmMessagePushInfo)
+		log.Debugf("The message is not legitimate: %+v", alarmMessagePushInfo)
 		return
 	}
 
@@ -148,10 +146,10 @@ func processError(ctx context.Context, srv srv_interface.Service, alarmMessagePu
 
 	errorTypeEnum := error_type_enum.GetEnumByLabel(mridParts[len(mridParts)-1])
 	if errorTypeEnum != nil {
-		log.Infof("检测到%s%s信号", alarmData.EquipmentMrid, errorTypeEnum.Description)
+		log.Debugf("检测到%s%s信号", alarmData.EquipmentMrid, errorTypeEnum.Description)
 
 		isWarn := alarmData.AlarmValue == 1
-		log.Infof("是否告警: %v", isWarn)
+		log.Debugf("是否告警: %v", isWarn)
 
 		// 时间戳转换（毫秒转time.Time）
 		localDateTime := time.UnixMilli(alarmData.Time)
@@ -181,7 +179,7 @@ func analysisZoneAreaError(ctx context.Context, srv srv_interface.Service, tenan
 	oldZoneAreaError := getLatestWarningByDeviceIDAndDesc(ctx, srv, deviceID, warnType, tenantID)
 	key := fmt.Sprintf("%s:device_warn:%s-%s", tenantID, deviceID, warnType)
 
-	log.Infof("查询到上次最新告警记录: %+v", oldZoneAreaError)
+	log.Debugf("查询到上次最新告警记录: %+v", oldZoneAreaError)
 
 	if oldZoneAreaError == nil {
 		// 当前设备没有异常，接收到正常的数据，则结束
@@ -199,9 +197,9 @@ func analysisZoneAreaError(ctx context.Context, srv srv_interface.Service, tenan
 			SaveFlag:      false,
 		}
 
-		log.Infof("写入缓存: %+v", zoneAreaError)
+		log.Debugf("写入缓存: %+v", zoneAreaError)
 		res := utils.Set(ctx, redisClient.Client, key, zoneAreaError)
-		log.Infof("写入: %v", res)
+		log.Debugf("写入: %v", res)
 		return true
 	}
 
@@ -218,9 +216,9 @@ func analysisZoneAreaError(ctx context.Context, srv srv_interface.Service, tenan
 	}
 
 	now := time.Now()
-	log.Infof("计算持续时间: now=%v, startTime=%v, 时区=%v", now, startTime, time.Local)
+	log.Debugf("计算持续时间: now=%v, startTime=%v, 时区=%v", now, startTime, time.Local)
 	duration = now.Sub(startTime)
-	log.Infof("持续时间: %v (%.2f 分钟)", duration, duration.Minutes())
+	log.Debugf("持续时间: %v (%.2f 分钟)", duration, duration.Minutes())
 
 	// 接收到正常的信号，重新计算
 	if !isWarn {
@@ -228,9 +226,9 @@ func analysisZoneAreaError(ctx context.Context, srv srv_interface.Service, tenan
 		oldZoneAreaError.EndTime = sampleTime.Format("2006-01-02 15:04:05")
 		oldZoneAreaError.ErrorValue = int64(duration.Minutes())
 
-		log.Infof("删除缓存: %+v", oldZoneAreaError)
+		log.Debugf("删除缓存: %+v", oldZoneAreaError)
 		res := utils.Del(ctx, redisClient.Client, key)
-		log.Infof("删除: %v", res)
+		log.Debugf("删除: %v", res)
 	}
 
 	// 异常持续时间大于1分钟，且还没有存入DEVICE_WARN_LIST，入库
@@ -239,13 +237,13 @@ func analysisZoneAreaError(ctx context.Context, srv srv_interface.Service, tenan
 	if int64(duration.Minutes()) >= 1 {
 		keyHis := fmt.Sprintf("%s:device_warn_list", tenantID)
 		if !isWarn {
-			log.Infof("入库0: %+v", oldZoneAreaError)
+			log.Debugf("入库0: %+v", oldZoneAreaError)
 			utils.LPush(ctx, redisClient.Client, keyHis, oldZoneAreaError)
 			return true
 		}
 
 		if !oldZoneAreaError.SaveFlag {
-			log.Infof("入库1: %+v", oldZoneAreaError)
+			log.Debugf("入库1: %+v", oldZoneAreaError)
 			utils.LPush(ctx, redisClient.Client, keyHis, oldZoneAreaError)
 			oldZoneAreaError.SaveFlag = true
 			utils.Set(ctx, redisClient.Client, key, oldZoneAreaError)
@@ -287,7 +285,7 @@ func getLatestWarningByDeviceIDAndDesc(ctx context.Context, srv srv_interface.Se
 			if err := json.Unmarshal([]byte(cacheZoneAreaErrorStr), cacheZoneAreaError); err != nil {
 				log.Errorf("反序列化Redis中的台区错误失败: %v", err)
 			} else {
-				log.Infof("从Redis缓存获取到台区错误: %+v", cacheZoneAreaError)
+				log.Debugf("从Redis缓存获取到台区错误: %+v", cacheZoneAreaError)
 				return cacheZoneAreaError
 			}
 		}
@@ -356,9 +354,8 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 		redisClient, err := redisMgr.GetClient("DB0")
 		if err == nil {
 			baseRegionKey := tBaseSubRegionKey + alarmData.SubregionMrid
-			baseRegionMap := utils.HMGetAll(ctx, redisClient.Client, baseRegionKey)
-			if val, ok := baseRegionMap["region_mrid"]; ok {
-				alarmData.RegionMrid = fmt.Sprintf("%v", val)
+			if regionMrid, getErr := redisClient.Client.HGet(ctx, baseRegionKey, "region_mrid").Result(); getErr == nil {
+				alarmData.RegionMrid = regionMrid
 			}
 		}
 	}
@@ -369,7 +366,7 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 		historyAlarmService := srv.HistoryAlarmService()
 		if historyAlarmService != nil {
 			historyAlarmService.SendSaveHistoryAlarm(alarmData)
-			log.Info("告警已发送到历史库")
+			log.Debug("告警已发送到历史库")
 		}
 	}
 
@@ -377,32 +374,14 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 		redisClient, err := redisMgr.GetClient("DB0")
 		if err == nil {
 			settingKey := SysSettingKey + "alarm_mqtt_push"
-			settingMap := utils.HMGetAll(ctx, redisClient.Client, settingKey)
-			if settingMap == nil || len(settingMap) == 0 {
-				log.Info("告警配置alarm_mqtt_push不存在")
+			settingValue, getErr := redisClient.Client.HGet(ctx, settingKey, "value").Result()
+			if getErr != nil || settingValue == "" {
+				log.Debug("告警配置alarm_mqtt_push不存在")
 				return
 			}
 
-			// 将map转换为TSysSetting结构体
-			setting := &tsyssetting.TSysSetting{}
-			if val, ok := settingMap["code"]; ok {
-				setting.Code = fmt.Sprintf("%v", val)
-			}
-			if val, ok := settingMap["name"]; ok {
-				setting.Name = fmt.Sprintf("%v", val)
-			}
-			if val, ok := settingMap["value"]; ok {
-				setting.Value = fmt.Sprintf("%v", val)
-			}
-			if val, ok := settingMap["groups"]; ok {
-				setting.Groups = fmt.Sprintf("%v", val)
-			}
-			if val, ok := settingMap["extend"]; ok {
-				setting.Extend = fmt.Sprintf("%v", val)
-			}
-
-			if LabelValue == setting.Value {
-				log.Info("告警消息推送前端")
+			if LabelValue == settingValue {
+				log.Debug("告警消息推送前端")
 
 				// 使用异步方式推送MQTT消息，避免阻塞主处理流程
 				mqtthandler.PublishAsync(context.Background(), "/UIOT/Alarm/Push", 1, alarmMessagePushInfo, func(err error) {
@@ -501,7 +480,7 @@ func getAlarmData(ctx context.Context, srv srv_interface.Service, alarmMessagePu
 
 	// 检测消息合法性
 	if alarmData.Mrid == "" || alarmData.StationMrid == "" {
-		log.Infof("The message is not legitimate: %+v", alarmMessagePushInfo)
+		log.Debugf("The message is not legitimate: %+v", alarmMessagePushInfo)
 		return nil
 	}
 
@@ -509,7 +488,7 @@ func getAlarmData(ctx context.Context, srv srv_interface.Service, alarmMessagePu
 	if alarmData.PublishFlag == 1 {
 		alarmCategory := matchAlarmCategory(srv, alarmData)
 		alarmData.AlarmCategory = alarmCategory
-		log.Infof("The matched alarm category is: %s", alarmCategory)
+		log.Debugf("The matched alarm category is: %s", alarmCategory)
 	}
 
 	// 合成告警内容

@@ -95,14 +95,14 @@ func (s *SendMQUtil) SendToMQ(payload interface{}, topic string, info interface{
 				log.Errorf("发送消息到 NATS JetStream 失败,subject=%s,info=%v,error=%v", subject, info, err)
 				return
 			}
-			log.Infof("发送消息到 NATS JetStream 成功,subject=%s,info=%v", subject, info)
+			log.Debugf("发送消息到 NATS JetStream 成功,subject=%s,info=%v", subject, info)
 			return
 		}
 		if err := natsClient.PublishData(ctx, subject, payload); err != nil {
 			log.Errorf("发送消息到NATS失败,subject=%s,info=%v,error=%v", subject, info, err)
 			return
 		}
-		log.Infof("发送消息到NATS成功,subject=%s,info=%v", subject, info)
+		log.Debugf("发送消息到NATS成功,subject=%s,info=%v", subject, info)
 		return
 	}
 
@@ -124,7 +124,7 @@ func (s *SendMQUtil) SendToMQ(payload interface{}, topic string, info interface{
 		if e != nil {
 			log.Errorf("发送消息到MQ失败,主题为:%s,alarmData=%v, error=%v", topic, info, e)
 		} else {
-			log.Infof("发送消息到MQ成功,主题为:%s,alarmData=%v, sendResult=%v", topic, info, result)
+			log.Debugf("发送消息到MQ成功,主题为:%s,alarmData=%v, sendResult=%v", topic, info, result)
 		}
 	})
 	if err != nil {

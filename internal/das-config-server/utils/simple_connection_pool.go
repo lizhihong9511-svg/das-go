@@ -204,14 +204,16 @@ func (pool *SimpleConnectionPool) ExecuteWithInfo(taskInfo interface{}, task fun
 	default:
 		// 队列已满，拒绝任务
 		count := pool.rejectedTaskCount.Add(1)
-		status := pool.GetStatus()
-		log.Warnf("任务被拒绝，累计拒绝数: %d, 当前线程池状态: 活跃线程=%d, 队列大小=%d, 最大线程=%d",
-			count, status.ActiveCount, status.QueueSize, status.MaxPoolSize)
+		if count == 1 || count%1000 == 0 {
+			status := pool.GetStatus()
+			log.Warnf("任务被拒绝，累计拒绝数: %d, 当前线程池状态: 活跃线程=%d, 队列大小=%d, 最大线程=%d",
+				count, status.ActiveCount, status.QueueSize, status.MaxPoolSize)
+		}
 
 		// 调用拒绝任务处理函数（对应Java的SimpleRejectedExecutionHandler）
 		handler := pool.GetRejectedHandler()
 		if handler != nil && taskInfo != nil {
-			go handler(taskInfo)
+			handler(taskInfo)
 		}
 	}
 }
@@ -391,11 +393,108 @@ func (pool *SimpleConnectionPool) GetPoolUsage() float64 {
 
 // RejectedTaskHandler 创建拒绝任务处理器（对应Java的SimpleRejectedExecutionHandler）
 // Redis重试队列Key
-const RedisRejectedKey = "alarm:rejected:task:queue"
+const (
+	RedisRejectedKey          = "alarm:rejected:task:queue"
+	rejectedWriteBatchSize    = 500
+	rejectedWriteQueueSize    = 20000
+	rejectedWriteFlushTimeout = 5 * time.Millisecond
+	rejectedWriteRetryDelay   = time.Second
+)
+
+type alarmRejectedWriter struct {
+	queue chan *alarm_mq.AlarmData
+}
+
+var (
+	alarmRejectedWriterOnce sync.Once
+	alarmRejectedWriterIns  *alarmRejectedWriter
+)
+
+func getAlarmRejectedWriter() *alarmRejectedWriter {
+	alarmRejectedWriterOnce.Do(func() {
+		alarmRejectedWriterIns = &alarmRejectedWriter{
+			queue: make(chan *alarm_mq.AlarmData, rejectedWriteQueueSize),
+		}
+		go alarmRejectedWriterIns.run()
+	})
+	return alarmRejectedWriterIns
+}
+
+func (w *alarmRejectedWriter) run() {
+	batch := make([]*alarm_mq.AlarmData, 0, rejectedWriteBatchSize)
+	timer := time.NewTimer(time.Hour)
+	if !timer.Stop() {
+		<-timer.C
+	}
+
+	for {
+		batch = append(batch[:0], <-w.queue)
+		timer.Reset(rejectedWriteFlushTimeout)
+
+	collectBatch:
+		for len(batch) < rejectedWriteBatchSize {
+			select {
+			case alarmData := <-w.queue:
+				batch = append(batch, alarmData)
+			case <-timer.C:
+				break collectBatch
+			}
+		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+
+		w.persist(batch)
+	}
+}
+
+func (w *alarmRejectedWriter) persist(batch []*alarm_mq.AlarmData) {
+	values := make([]interface{}, 0, len(batch))
+	for _, alarmData := range batch {
+		alarmDataJSON, err := json.Marshal(alarmData)
+		if err != nil {
+			log.Errorf("序列化被拒绝告警消息失败: %v", err)
+			continue
+		}
+		// go-redis accepts []byte directly; avoid an extra allocation for string conversion.
+		values = append(values, alarmDataJSON)
+	}
+	if len(values) == 0 {
+		return
+	}
+
+	for attempt := 1; ; attempt++ {
+		redisMgr := datasource.GetRedisManager()
+		var err error
+		if redisMgr == nil {
+			err = fmt.Errorf("Redis管理器未初始化")
+		} else {
+			client, getErr := redisMgr.GetClient("DB0")
+			if getErr != nil {
+				err = getErr
+			} else {
+				err = client.Client.LPush(context.Background(), RedisRejectedKey, values...).Err()
+			}
+		}
+		if err == nil {
+			log.Debugf("已批量存入 %d 条被拒绝告警消息到Redis重试队列", len(values))
+			return
+		}
+
+		if attempt == 1 || attempt%10 == 0 {
+			log.Errorf("批量存入被拒绝任务到Redis失败，将在内存中重试: attempt=%d, error=%v", attempt, err)
+		}
+		time.Sleep(rejectedWriteRetryDelay)
+	}
+}
 
 // CreateAlarmRejectedHandler 创建告警任务拒绝处理器
 // 当任务被拒绝时，将告警消息存入Redis重试队列
 func CreateAlarmRejectedHandler() func(task interface{}) {
+	writer := getAlarmRejectedWriter()
 	return func(task interface{}) {
 		// 提取告警任务
 		alarmTask, ok := task.(*AlarmTask)
@@ -410,34 +509,7 @@ func CreateAlarmRejectedHandler() func(task interface{}) {
 			return
 		}
 
-		// 获取Redis DB0实例
-		redisMgr := datasource.GetRedisManager()
-		if redisMgr == nil {
-			log.Error("Redis管理器未初始化")
-			return
-		}
-
-		redisClient, err := redisMgr.GetClient("DB0")
-		if err != nil {
-			log.Errorf("获取Redis DB0实例失败: %v", err)
-			return
-		}
-
-		// 序列化告警数据
-		alarmDataJson, err := json.Marshal(alarmInfo.Data)
-		if err != nil {
-			log.Errorf("序列化告警消息失败: %v", err)
-			return
-		}
-
-		// 存入Redis重试队列（使用LPush，FIFO顺序）
-		ctx := context.Background()
-		err = redisClient.Client.LPush(ctx, RedisRejectedKey, string(alarmDataJson)).Err()
-		if err != nil {
-			log.Errorf("存入被拒绝任务到Redis失败: %v", err)
-			return
-		}
-
-		log.Infof("被拒绝的告警消息已存入Redis重试队列，mrid=%s", alarmInfo.Data.Mrid)
+		// 有界队列满时阻塞入口形成背压，避免为每条拒绝任务创建goroutine导致内存失控。
+		writer.queue <- alarmInfo.Data
 	}
 }
