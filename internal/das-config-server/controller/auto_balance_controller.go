@@ -30,7 +30,7 @@ func InstallAutoBalanceRouter(router *gin.Engine) {
 	g.GET("/overview", autoBalanceCtrl.Overview)
 
 	// 分页查询自平衡调控记录
-	g.GET("/history", autoBalanceCtrl.QueryHistory)
+	g.POST("/history", autoBalanceCtrl.QueryHistory)
 
 	// 获取指定微网下全部储能设备的实时状态
 	g.GET("/storage-status", autoBalanceCtrl.StorageStatus)
@@ -95,7 +95,7 @@ func (c *AutoBalanceController) TriggerCycle(ctx *gin.Context) {
 // QueryHistory 分页查询自平衡调控记录
 func (c *AutoBalanceController) QueryHistory(ctx *gin.Context) {
 	var dto auto_balance.AutoBalanceHistoryQueryDTO
-	if err := ctx.ShouldBindQuery(&dto); err != nil {
+	if err := ctx.ShouldBindJSON(&dto); err != nil {
 		response.WriteYfkResponse(ctx, errors.WithCode(code.ErrValidation, "参数绑定失败: "+err.Error()), nil)
 		return
 	}

@@ -440,6 +440,8 @@ func (w *alarmRejectedWriter) run() {
 				break collectBatch
 			}
 		}
+		// 落盘前确保 timer 已停止且 channel 已排空,
+		// 防止下次 for 循环 Reset 之前 timer 仍然触发导致首条数据立即超时落盘。
 		if !timer.Stop() {
 			select {
 			case <-timer.C:
@@ -448,6 +450,12 @@ func (w *alarmRejectedWriter) run() {
 		}
 
 		w.persist(batch)
+		// 准备下一轮:将 timer 复位为"长时间不触发"状态,
+		// 防止外层 Reset 之前仍残留的 tick 立即触发。
+		timer.Reset(time.Hour)
+		if !timer.Stop() {
+			<-timer.C
+		}
 	}
 }
 

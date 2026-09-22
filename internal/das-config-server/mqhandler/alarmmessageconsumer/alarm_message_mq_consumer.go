@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,6 +43,8 @@ const (
 	// PoolMaxThreads 线程池最大线程数
 	PoolMaxThreads    = 20
 	tBaseSubRegionKey = "t_base_subregion:"
+	// timeFormat 告警时间格式（StartTime / EndTime 序列化使用）
+	timeFormat = "2006-01-02 15:04:05"
 )
 
 // AlarmMessageMQConsumer 告警消息MQ消费者
@@ -65,17 +68,11 @@ func NewAlarmMessageMQConsumer(srv srv_interface.Service) *AlarmMessageMQConsume
 	}
 }
 
-// handleMessage 处理单条消息
-// 对应Java: onMessage
-func handleMessage(ctx context.Context, srv srv_interface.Service, pool *utils.SimpleConnectionPool, msg *primitive.MessageExt) error {
-	return HandleMessage(ctx, srv, pool, msg.Body)
-}
-
 // NewBodyHandler creates a transport-independent handler with one shared alarm worker pool.
 func NewBodyHandler(srv srv_interface.Service) func(context.Context, []byte) error {
-	consumer := NewAlarmMessageMQConsumer(srv)
+	amc := NewAlarmMessageMQConsumer(srv)
 	return func(ctx context.Context, body []byte) error {
-		return HandleMessage(ctx, consumer.srv, consumer.pool, body)
+		return HandleMessage(ctx, amc.srv, amc.pool, body)
 	}
 }
 
@@ -108,13 +105,10 @@ func HandleMessage(ctx context.Context, srv srv_interface.Service, pool *utils.S
 }
 
 // processAlarmAsync 异步处理告警消息
+//
+// 注意: panic recover 已由 SimpleConnectionPool.worker 统一处理(含堆栈),
+// 这里不再重复 recover,否则外层永远拿不到 panic,属无效死代码。
 func processAlarmAsync(ctx context.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) {
-	defer func() {
-		if err := recover(); err != nil {
-			log.Errorf("处理告警消息异常: %v", err)
-		}
-	}()
-
 	// 处理告警消息主流程（对应Java: processMessage先执行）
 	processMessage(ctx, srv, alarmMessagePushInfo)
 
@@ -126,7 +120,7 @@ func processAlarmAsync(ctx context.Context, srv srv_interface.Service, alarmMess
 // 对应Java: processError
 func processError(ctx context.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) {
 	if alarmMessagePushInfo == nil || alarmMessagePushInfo.Data == nil {
-		log.Error("alarm process runnable var exist null")
+		log.Error("processError: 告警消息或 Data 为空")
 		return
 	}
 
@@ -140,11 +134,18 @@ func processError(ctx context.Context, srv srv_interface.Service, alarmMessagePu
 
 	// 判断 PTOV_Alm 过压告警 PTUV_Alm 欠压告警 ImbNgA_Alm 电流不平衡 PowerOff_Alm 停电告警
 	mridParts := strings.Split(alarmData.Mrid, ":")
-	if len(mridParts) == 0 {
+	if len(mridParts) < 2 {
+		// 至少需要 "前缀:枚举名" 两段,否则视为非法消息。
 		return
 	}
 
-	errorTypeEnum := error_type_enum.GetEnumByLabel(mridParts[len(mridParts)-1])
+	lastPart := mridParts[len(mridParts)-1]
+	if lastPart == "" {
+		// 末尾枚举名为空,无法匹配告警类型。
+		return
+	}
+
+	errorTypeEnum := error_type_enum.GetEnumByLabel(lastPart)
 	if errorTypeEnum != nil {
 		log.Debugf("检测到%s%s信号", alarmData.EquipmentMrid, errorTypeEnum.Description)
 
@@ -192,7 +193,7 @@ func analysisZoneAreaError(ctx context.Context, srv srv_interface.Service, tenan
 			Id:            uuid.New().String(),
 			RadioAreaMrid: areaID,
 			EquipmentMrid: deviceID,
-			StartTime:     sampleTime.Format("2006-01-02 15:04:05"),
+			StartTime:     sampleTime.Format(timeFormat),
 			ErrorType:     warnType,
 			SaveFlag:      false,
 		}
@@ -207,23 +208,23 @@ func analysisZoneAreaError(ctx context.Context, srv srv_interface.Service, tenan
 	// 对应Java: Duration duration = Duration.between(oldZoneAreaError.getStartTime(), LocalDateTime.now());
 	var duration time.Duration
 
-	// 先计算当前持续时间（用当前时间）
+	// 使用 sampleTime 作为持续时间右端点,与 StartTime 使用同一条告警时间线,
+	// 避免 now() 与 sampleTime 之间因系统时区/时钟漂移产生负数或异常时长。
 	// 注意：使用 ParseInLocation 指定本地时区，避免 UTC 与本地时间混用导致负数
-	startTime, err := time.ParseInLocation("2006-01-02 15:04:05", oldZoneAreaError.StartTime, time.Local)
+	startTime, err := time.ParseInLocation(timeFormat, oldZoneAreaError.StartTime, time.Local)
 	if err != nil {
 		log.Errorf("解析开始时间失败: %v", err)
 		return false
 	}
 
-	now := time.Now()
-	log.Debugf("计算持续时间: now=%v, startTime=%v, 时区=%v", now, startTime, time.Local)
-	duration = now.Sub(startTime)
+	log.Debugf("计算持续时间: sampleTime=%v, startTime=%v, 时区=%v", sampleTime, startTime, time.Local)
+	duration = sampleTime.Sub(startTime)
 	log.Debugf("持续时间: %v (%.2f 分钟)", duration, duration.Minutes())
 
 	// 接收到正常的信号，重新计算
 	if !isWarn {
 		duration = sampleTime.Sub(startTime)
-		oldZoneAreaError.EndTime = sampleTime.Format("2006-01-02 15:04:05")
+		oldZoneAreaError.EndTime = sampleTime.Format(timeFormat)
 		oldZoneAreaError.ErrorValue = int64(duration.Minutes())
 
 		log.Debugf("删除缓存: %+v", oldZoneAreaError)
@@ -244,7 +245,12 @@ func analysisZoneAreaError(ctx context.Context, srv srv_interface.Service, tenan
 
 		if !oldZoneAreaError.SaveFlag {
 			log.Debugf("入库1: %+v", oldZoneAreaError)
-			utils.LPush(ctx, redisClient.Client, keyHis, oldZoneAreaError)
+			if !utils.LPush(ctx, redisClient.Client, keyHis, oldZoneAreaError) {
+				// 入库失败不更新 SaveFlag,等待下次重试,
+				// 避免 LPush 失败但 SaveFlag=true 导致告警状态丢失。
+				log.Errorf("LPush 失败,等待下次告警重试入库: deviceID=%s, warnType=%s", deviceID, warnType)
+				return false
+			}
 			oldZoneAreaError.SaveFlag = true
 			utils.Set(ctx, redisClient.Client, key, oldZoneAreaError)
 			return true
@@ -283,7 +289,10 @@ func getLatestWarningByDeviceIDAndDesc(ctx context.Context, srv srv_interface.Se
 			// 反序列化JSON字符串为TRadioAreaError
 			cacheZoneAreaError := &t_radio_area_error.TRadioAreaError{}
 			if err := json.Unmarshal([]byte(cacheZoneAreaErrorStr), cacheZoneAreaError); err != nil {
-				log.Errorf("反序列化Redis中的台区错误失败: %v", err)
+				// 反序列化失败说明缓存中是脏数据,清理后回落到 DB 查询路径,
+				// 避免每次都先失败再走数据库导致性能浪费。
+				log.Errorf("反序列化Redis中的台区错误失败,清理脏数据: %v", err)
+				utils.Del(ctx, redisClient.Client, key)
 			} else {
 				log.Debugf("从Redis缓存获取到台区错误: %+v", cacheZoneAreaError)
 				return cacheZoneAreaError
@@ -326,6 +335,10 @@ func getZoneAreaError(ctx context.Context, srv srv_interface.Service, deviceID s
 // processMessage 处理告警消息主流程
 // 对应Java: processMessage
 func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessagePushInfo *alarm_mq.AlarmMessagePushInfo) {
+	if alarmMessagePushInfo == nil || alarmMessagePushInfo.Data == nil {
+		log.Error("processMessage 入参为空,跳过处理")
+		return
+	}
 	alarmData := getAlarmData(ctx, srv, alarmMessagePushInfo)
 	if alarmData == nil {
 		return
@@ -383,8 +396,10 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 			if LabelValue == settingValue {
 				log.Debug("告警消息推送前端")
 
-				// 使用异步方式推送MQTT消息，避免阻塞主处理流程
-				mqtthandler.PublishAsync(context.Background(), "/UIOT/Alarm/Push", 1, alarmMessagePushInfo, func(err error) {
+				// 使用异步方式推送MQTT消息，避免阻塞主处理流程。
+				// 使用上游 ctx 携带 trace / deadline 信息,
+				// MQTT 客户端内部应自行处理 ctx 取消(若不支持可在此包一层 timeout)。
+				mqtthandler.PublishAsync(ctx, "/UIOT/Alarm/Push", 1, alarmMessagePushInfo, func(err error) {
 					if err != nil {
 						log.Errorf("发送MQTT消息失败: %v", err)
 					} else {
@@ -438,7 +453,7 @@ func getAlarmData(ctx context.Context, srv srv_interface.Service, alarmMessagePu
 	alarmData := alarmMessagePushInfo.Data
 
 	if alarmMessagePushInfo == nil || alarmData == nil {
-		log.Error("alarm process runnable var exist null")
+		log.Error("getAlarmData: 告警消息或 Data 为空")
 		return nil
 	}
 
@@ -464,14 +479,13 @@ func getAlarmData(ctx context.Context, srv srv_interface.Service, alarmMessagePu
 					}
 				}
 				if equipmentType, ok := deviceMap["equipment_type"]; ok {
-					if val, err := fmt.Sscanf(fmt.Sprintf("%v", equipmentType), "%d", &alarmData.EquipmentType); err == nil && val == 1 {
-						// 成功解析
+					if v, err := strconv.Atoi(fmt.Sprintf("%v", equipmentType)); err == nil {
+						alarmData.EquipmentType = v
 					}
 				}
 				if equipmentSmallType, ok := deviceMap["equipment_small_type"]; ok {
-					var smallType int
-					if val, err := fmt.Sscanf(fmt.Sprintf("%v", equipmentSmallType), "%d", &smallType); err == nil && val == 1 && smallType != 0 {
-						alarmData.EquipmentSmalltype = smallType
+					if v, err := strconv.Atoi(fmt.Sprintf("%v", equipmentSmallType)); err == nil && v != 0 {
+						alarmData.EquipmentSmalltype = v
 					}
 				}
 			}
@@ -688,12 +702,10 @@ func getSubstring(input string) string {
 func Consume(ctx context.Context, c *rocketmqclient.Client, srv srv_interface.Service) error {
 	log.Infof("监听主题: %s, 消费者组: %s（由配置前缀自动生成）", Topic, ConsumerGroup)
 
-	// 创建线程池
-	pool := utils.NewSimpleConnectionPool(PoolName, PoolMaxThreads)
-	// 设置拒绝任务处理器（对应Java的SimpleRejectedExecutionHandler）
-	pool.SetRejectedHandler(utils.CreateAlarmRejectedHandler())
-
-	h := handler(srv, pool)
+	// 复用 NewAlarmMessageMQConsumer 创建的线程池与拒绝处理器,
+	// 避免重复创建导致资源浪费与拒绝重试逻辑分散。
+	amc := NewAlarmMessageMQConsumer(srv)
+	h := handler(amc.srv, amc.pool)
 
 	// 使用 rocketmqx.WithConsumerGroupName 指定消费者组
 	// 使用 rocketmqx.WithTagExpression 指定标签表达式（* 表示消费所有标签）
@@ -708,7 +720,7 @@ func Consume(ctx context.Context, c *rocketmqclient.Client, srv srv_interface.Se
 func handler(srv srv_interface.Service, pool *utils.SimpleConnectionPool) func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error) {
 	return func(ctx context.Context, msgs ...*primitive.MessageExt) (consumer.ConsumeResult, error) {
 		for _, msg := range msgs {
-			if err := handleMessage(ctx, srv, pool, msg); err != nil {
+			if err := HandleMessage(ctx, srv, pool, msg.Body); err != nil {
 				log.Errorf("处理告警消息失败，跳过: %v, MsgId: %s", err, msg.MsgId)
 				// 跳过失败消息，继续处理下一条
 				continue

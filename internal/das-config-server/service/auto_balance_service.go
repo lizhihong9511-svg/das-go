@@ -2967,13 +2967,54 @@ func (s *autoBalanceService) GetOverview(microgridMrid string) (*auto_balance.Ov
 		}
 	}
 	if state != string(Fault) {
-		if storagePower > 0 {
+		if storagePower > PowerDeadband {
 			state = string(Discharging)
-		} else if storagePower < 0 {
+		} else if storagePower < -PowerDeadband {
 			state = string(Charging)
 		} else {
 			state = string(Free)
 		}
+	}
+
+	// 6.5 组装每台储能明细列表 复用本函数内已读好的 socMap 和 faultSet,仅多发一次功率批量读取。
+	powerMap := s.getStoragePowerBatch(storages)
+	storageItems := make([]auto_balance.StorageItemVO, 0, len(storages))
+	for _, storage := range storages {
+		if storage == nil {
+			continue
+		}
+		soc := socMap[storage.Mrid]
+		power := powerMap[storage.Mrid]
+		ratedCapacity := s.parseLedgerFloat(storage, "RatedCapacity")
+
+		// 单台状态:故障优先,否则按功率符号 + 死区判定(与整体状态逻辑保持一致)
+		var itemState auto_balance.StorageItemState
+		switch {
+		case faultSet[storage.Mrid]:
+			itemState = auto_balance.StorageItemStateFault
+		case power > PowerDeadband:
+			itemState = auto_balance.StorageItemStateDischarging
+		case power < -PowerDeadband:
+			itemState = auto_balance.StorageItemStateCharging
+		default:
+			itemState = auto_balance.StorageItemStateIdle
+		}
+
+		// 剩余电量 = SOC/100 × 额定容量;SOC 或额定容量无效时记 0,
+		// 前端可据此显示"—"或"未知",避免误以为有数据。
+		var remainingEnergy float64
+		if soc >= 0 && ratedCapacity > 0 {
+			remainingEnergy = soc / 100.0 * ratedCapacity
+		}
+
+		storageItems = append(storageItems, auto_balance.StorageItemVO{
+			Mrid:            storage.Mrid,
+			Name:            storage.Name,
+			SOC:             soc,
+			CurrentPower:    power,
+			State:           itemState,
+			RemainingEnergy: remainingEnergy,
+		})
 	}
 
 	// 7. 检查服务是否运行
@@ -2998,6 +3039,7 @@ func (s *autoBalanceService) GetOverview(microgridMrid string) (*auto_balance.Ov
 		BalanceState:     state,
 		StorageSOC:       avgSOC,
 		IsRunning:        isRunning,
+		Storages:         storageItems,
 	}, nil
 }
 

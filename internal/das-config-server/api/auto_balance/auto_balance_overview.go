@@ -29,6 +29,9 @@ type OverviewVO struct {
 
 	// IsRunning 该微网自平衡服务是否运行中
 	IsRunning bool `json:"isRunning"`
+
+	// Storages 每台储能设备的实时状态明细
+	Storages []StorageItemVO `json:"storages"`
 }
 
 // AutoBalanceHistoryQueryDTO 自平衡调控记录查询请求DTO
@@ -122,6 +125,9 @@ const (
 	StorageItemStateCharging    StorageItemState = "charging"
 	StorageItemStateDischarging StorageItemState = "discharging"
 	StorageItemStateIdle        StorageItemState = "idle"
+	// StorageItemStateFault 设备遥测处于故障状态（如储能内部故障、保护动作等）
+	// 优先级最高：单台故障时该字段强制覆盖充放电状态，便于运维一眼可见。
+	StorageItemStateFault StorageItemState = "fault"
 )
 
 // StorageItemVO 单台储能设备实时状态
@@ -132,14 +138,18 @@ type StorageItemVO struct {
 	// 设备名称
 	Name string `json:"name"`
 
-	// 当前SOC(%)
+	// 当前SOC(%)，SOC无效时为 -1
 	SOC float64 `json:"soc"`
 
 	// 当前功率(kW)，正值放电、负值充电、0空闲
 	CurrentPower float64 `json:"currentPower"`
 
-	// 运行状态：charging/discharging/idle
+	// 运行状态：charging/discharging/idle/fault，故障时优先于充放电判断
 	State StorageItemState `json:"state"`
+
+	// 剩余电量(kWh) = SOC/100 × 额定容量；SOC或额定容量无效时为 0，
+	// 供前端与 SOC 联合展示（"SOC 65% / 剩余 650kWh"）。
+	RemainingEnergy float64 `json:"remainingEnergy"`
 }
 
 // AutoBalanceHistoryPageVO 自平衡调控记录分页响应VO
