@@ -183,7 +183,7 @@ const (
 	ServiceStopWaitTimeout = 5 * time.Second
 
 	// ZNYFKAlarmMessageRev 告警推送 NATS 主题
-	ZNYFKAlarmMessageRev = "ZNYFK_ALARMMESSAGE_REV"
+	ZNYFKAlarmMessageRev = "ZNYFK_ALARMMESSAGE_REV.ALARM"
 
 	// PVLimitedHashKeyPrefix Redis key 前缀，用于持久化已限功率的光伏设备（第一步开关+第二步功率值均成功）
 	// Hash 结构：key=auto_balance:pv_limited:{microgridMrid}, field=pvMrid, value="1"

@@ -103,23 +103,23 @@ func newBlackStartService(srv srv_interface.Service) (srv_interface.BlackStartSe
 }
 
 const (
-	COLON                  = ":"                      //冒号
-	MaxOnlineRetryTimes    = 6                        //并网失败最大重试次数
-	MaxConstructRetryTimes = 3                        //构网失败最大重试次数
-	SwitchOn               = 1                        //开关合闸（遥信值/聚合标志共用）
-	SwitchOff              = 0                        //开关分闸（遥信值/聚合标志共用）
-	YkCode                 = "YkCode"                 //遥控操作码
-	Operator               = "@@BLACK_START@@"        //遥控操作人
-	BlackStartOffGrid      = "BlackStartOffGrid"      //黑启动离网
-	BlackStartOnGrid       = "BlackStartOnGrid"       //黑启动并网
-	MGCoordCtl             = "MGCoordCtl"             // MG协调控制
-	codeYKReq              = "YKReq"                  // 遥控消息code
-	codeYKRsp              = "YKRsp"                  // 遥控消息code
-	codeYXCHG              = "YXCHG"                  // 遥信变位Code
-	GridConnStartCtl       = ":GridConn_StartCtl"     // 并网启动遥控点
-	YxUploadTopic          = "PW_GRID_ACQ_YX"         // 上送主站遥信点mq主题
-	ZNYFK_ACQ_YX           = "ZNYFK_ACQ_YX"           // 发送遥信变位mq主题
-	ZNYFK_ALARMMESSAGE_REV = "ZNYFK_ALARMMESSAGE_REV" // 发送遥信告警Nats主题
+	COLON                  = ":"                            //冒号
+	MaxOnlineRetryTimes    = 6                              //并网失败最大重试次数
+	MaxConstructRetryTimes = 3                              //构网失败最大重试次数
+	SwitchOn               = 1                              //开关合闸（遥信值/聚合标志共用）
+	SwitchOff              = 0                              //开关分闸（遥信值/聚合标志共用）
+	YkCode                 = "YkCode"                       //遥控操作码
+	Operator               = "@@BLACK_START@@"              //遥控操作人
+	BlackStartOffGrid      = "BlackStartOffGrid"            //黑启动离网
+	BlackStartOnGrid       = "BlackStartOnGrid"             //黑启动并网
+	MGCoordCtl             = "MGCoordCtl"                   // MG协调控制
+	codeYKReq              = "YKReq"                        // 遥控消息code
+	codeYKRsp              = "YKRsp"                        // 遥控消息code
+	codeYXCHG              = "YXCHG"                        // 遥信变位Code
+	GridConnStartCtl       = ":GridConn_StartCtl"           // 并网启动遥控点
+	YxUploadTopic          = "PW_GRID_ACQ_YX"               // 上送主站遥信点mq主题
+	ZNYFK_ACQ_YX           = "ZNYFK_ACQ_YX"                 // 发送遥信变位mq主题
+	ZNYFK_ALARMMESSAGE_REV = "ZNYFK_ALARMMESSAGE_REV.ALARM" // 发送遥信告警Nats主题
 	// 调控结果码
 	YkReasonTimeOut = "超时" // 遥控操作超时原因
 	// ControlSuccess=调控成功，ControlFailed=调控失败，ControlTimeout=调控超时
