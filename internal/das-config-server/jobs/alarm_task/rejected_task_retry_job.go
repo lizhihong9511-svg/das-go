@@ -29,7 +29,7 @@ const (
 	RedisRejectedKey = "alarm:rejected:task:queue"
 	processingKey    = RedisRejectedKey + ":processing"
 	jobLockKey       = RedisRejectedKey + ":job-lock"
-	retryBatchSize   = 100
+	retryBatchSize   = 6000
 	jobLockTTL       = 5 * time.Minute
 )
 
