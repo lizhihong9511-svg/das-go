@@ -248,6 +248,7 @@ func (ctrl FeederController) ExcelExport(context *gin.Context) {
 	var feederQueryDTO = feeder.FeederQueryDTO{
 		StationMrid: feederDTO.StationMrid,
 		BusMrid:     feederDTO.BusMrid,
+		MridSet:     feederDTO.MridList,
 	}
 	list, err := ctrl.feederService.List(context, &feederQueryDTO)
 	if err != nil {
