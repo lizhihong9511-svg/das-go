@@ -9,10 +9,13 @@ import (
 	"fmt"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/config"
+	"git.utapp.cn/das-go/internal/das-forecast-server/httpclient"
 	"git.utapp.cn/das-go/internal/das-forecast-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-forecast-server/options"
+	"git.utapp.cn/das-go/internal/das-forecast-server/service"
 	"git.utapp.cn/das-go/internal/das-forecast-server/store/database"
 	"git.utapp.cn/das-go/internal/das-forecast-server/store/mqttclient"
+	"git.utapp.cn/das-go/internal/das-forecast-server/task"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
@@ -86,6 +89,46 @@ func run(opts *options.Options) app.RunFunc {
 		if err != nil {
 			return err
 		}
+
+		// 启动预测准确率定时任务（每日 23:50:00）。
+		// 任务自管后台 goroutine，服务退出时由 OS 终止。
+		accuracyTask := task.NewAccuracyTask(service.NewService().ForecastAccuracyService(), &task.AccuracyTaskOptions{
+			Enable: true,
+			Cron:   "0 50 23 * * *",
+		})
+		accuracyTask.Start()
+
+		// 启动气象定时任务（每日 23:45:00）。
+		// 注意：regions 为空时任务直接跳过（不打日志、不落库），
+		// 业务方在配置文件中维护 region 列表后即可生效。
+		weatherTask := task.NewWeatherTask(service.NewService().WeatherDataService(), &task.WeatherTaskOptions{
+			Enable: true,
+			Cron:   "0 45 23 * * *",
+			// Regions 暂时为空；实际部署时由 viper 配置文件注入。
+			Regions: nil,
+		})
+		weatherTask.Start()
+
+		// 启动预测定时任务（每日 23:55:00）。
+		// 行为：遍历 t_base_forecast_model 中 status='Apply' 的 Mrid，
+		// 取过去 7 天历史 + 当前温度，调预测接口得到未来 1 天 96 点并落库。
+		// 当 PredictionBaseURL 未配置时，PredictionClient 自动走 Mock 占位分支，
+		// 保证定时任务不挂（用于联调 / 演示）。
+		// PredictionBaseURL 当前从 options.PredictionBaseURL 读取；若未注入则为空串走 Mock。
+		predictionClient := httpclient.NewPredictionClient(opts.PredictionBaseURL)
+		svcForPrediction := service.NewService()
+		predictionTask := task.NewPredictionTask(
+			svcForPrediction.ForecastDataService(),
+			svcForPrediction.WeatherDataService(),
+			svcForPrediction.ForecastModelService(),
+			predictionClient,
+			&task.PredictionTaskOptions{
+				Enable:   true,
+				Cron:     "0 55 23 * * *",
+				Lookback: 7,
+			},
+		)
+		predictionTask.Start()
 
 		return Run(cfg)
 	}
