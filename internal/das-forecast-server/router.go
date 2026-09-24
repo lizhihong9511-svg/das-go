@@ -21,6 +21,9 @@ func initRouter(g *gin.Engine) {
 	installMiddleware(g)
 	installController(g)
 	controller.InstallForecastModelRouter(g)
+	controller.InstallForecastDataRouter(g)
+	controller.InstallForecastWeatherRouter(g)
+	controller.InstallForecastAccuracyRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

@@ -6,7 +6,7 @@ const (
 	ColId                  = "id"
 	ColModelName           = "model_name"
 	ColDescription         = "description"
-	ColRadioAreaMrid       = "radio_area_mrid"
+	ColMrid                = "mrid"
 	ColModelType           = "model_type"
 	ColAlgorithmType       = "algorithm_type"
 	ColTrainingDataSize    = "training_data_size"
@@ -22,7 +22,7 @@ type TBaseForecastModel struct {
 	ID                  string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
 	ModelName           string  `gorm:"column:model_name;comment:模型名称" json:"model_name"`
 	Description         string  `gorm:"column:description;comment:描述" json:"description"`
-	RadioAreaMrid       string  `gorm:"column:radio_area_mrid;comment:台区MRID" json:"radio_area_mrid"`
+	Mrid                string  `gorm:"column:mrid;comment:台账mrid" json:"mrid"`
 	ModelType           string  `gorm:"column:model_type;comment:模型类型" json:"model_type"`
 	AlgorithmType       string  `gorm:"column:algorithm_type;comment:算法类型" json:"algorithm_type"`
 	TrainingDataSize    int     `gorm:"column:training_data_size;comment:训练数据大小" json:"training_data_size"`

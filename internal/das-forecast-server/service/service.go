@@ -22,3 +22,16 @@ func (s *service) Store() store.Factory {
 func (s *service) ForecastModelService() srv_interface.ForecastModelService {
 	return newForecastModelService(s)
 }
+func (s *service) ForecastDataService() srv_interface.ForecastDataService {
+	return newForecastDataService(s)
+}
+
+// ForecastAccuracyService 返回预测准确率服务实例。
+func (s *service) ForecastAccuracyService() srv_interface.ForecastAccuracyService {
+	return newForecastAccuracyService(s)
+}
+
+// WeatherDataService 返回气象数据服务实例（按 96 点 + 月分表）。
+func (s *service) WeatherDataService() srv_interface.WeatherDataService {
+	return newWeatherDataService(s)
+}
