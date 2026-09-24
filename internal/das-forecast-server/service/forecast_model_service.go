@@ -67,7 +67,7 @@ func (f forecastModelService) Update(context *gin.Context, t *tbaseforecastmodel
 	// 只覆盖可更新字段，避免传入 id 覆盖主键
 	existing.ModelName = t.ModelName
 	existing.Description = t.Description
-	existing.RadioAreaMrid = t.RadioAreaMrid
+	existing.Mrid = t.Mrid
 	existing.Status = t.Status
 	if t.Status == "Apply" {
 		existing.ApplyTime = time.Now().Format("2006-01-02 15:04:05")
@@ -88,6 +88,37 @@ func (f forecastModelService) Get(context *gin.Context, id string) (*tbaseforeca
 		Where("id = ?", id).
 		First(&out).Error
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetByMrid 按 Mrid 查询预测模型。
+//
+// 多条命中时优先取 status='Apply' 的；都没有则按 create_time asc 取最早一条。
+// 用于预测定时任务按业务标识 (mrid) 拿 model_type / algorithm_type。
+func (f forecastModelService) GetByMrid(context *gin.Context, mrid string) (*tbaseforecastmodel.TBaseForecastModel, error) {
+	if mrid == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "mrid不能为空")
+	}
+	db := f.srv.Store().GetGORMDB().WithContext(context).
+		Where("mrid = ?", mrid)
+	// 优先取 Apply。
+	var out tbaseforecastmodel.TBaseForecastModel
+	err := db.Where("status = ?", "Apply").
+		Order("create_time asc").
+		First(&out).Error
+	if err == nil {
+		return &out, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	// 无 Apply 时回退到最早一条。
+	if err := db.Order("create_time asc").First(&out).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}

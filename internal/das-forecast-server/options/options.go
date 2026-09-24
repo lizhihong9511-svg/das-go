@@ -22,6 +22,9 @@ type Options struct {
 	SkywalkingOptions       *genericoptions.SkywalkingOptions      `json:"skywalking" mapstructure:"skywalking"`
 	DatabaseOptions         *genericoptions.MySQLOptions           `json:"database"    mapstructure:"database"`
 	MQTTOptions             *genericoptions.MQTTOptions            `json:"mqtt" mapstructure:"mqtt"`
+
+	// 预测接口 base URL（可选）。留空时 PredictionClient 自动走 Mock 占位分支。
+	PredictionBaseURL string `json:"prediction_base_url" mapstructure:"prediction_base_url"`
 }
 
 // NewOptions creates a new Options object with default parameters.
