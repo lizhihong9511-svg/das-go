@@ -538,6 +538,8 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	}
 	//通知主站黑启动成功
 	b.publishUploadMsg(c, controller, constant.BlackStartSuccess)
+	//发送告警消息
+	b.publishAlarmMsg(c, controller, constant.BlackStartSuccess)
 	// 最终持久化整条记录
 	b.saveHistory(c, history)
 	//离网成功,黑启动完成，通知自平衡开启
@@ -786,6 +788,8 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			history.GwInfo = b.marshalIndentMust(cntyInfos)
 			//通知主站并网成功并且存盘
 			b.publishUploadMsg(c, controller, constant.GridConnStartSuccessSt)
+			//发送告警消息
+			b.publishAlarmMsg(c, controller, constant.GridConnStartSuccessSt)
 			b.saveHistory(c, history)
 			//通知自平衡并网成功停止自平衡
 			b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFinish)
@@ -1181,6 +1185,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		ykReq.Data = powerOnInfos
 		// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
 		// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+		log.Infof("发送储能开机遥控指令 %v", ykReq)
 		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 		//如果遥控失败了，不用继续回查了直接下一次重试
 		if syn == nil {
@@ -1899,10 +1904,7 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 		val, _ := utils.ParseYcFloatValue(redisData, tag)
 		totalPower += val
 		// 根据操作类型设置遥控值
-		ctrlValue := CtrlValueClose // 默认分闸/断开
-		if !isCut {                 // 如果是恢复操作，则合闸
-			ctrlValue = CtrlValueOpen
-		}
+		ctrlValue := CtrlValueOpen // 塑壳开关是遥控点不同都是发1
 		ctrlDatas = append(ctrlDatas, model.CtrlReqData{
 			MRID:         user.BreakerMrid + ":" + cmd,
 			BatchGroupID: ykReq.UUID,
@@ -2324,6 +2326,7 @@ func (b *blackStartService) publishAlarmMsg(c context.Context, controller *tbase
 	data.Time = time.Now().UnixMilli()
 	data.PublishFlag = AlarmPublishFlag
 	alarmMsg.Data = data
+	log.Infof("发布告警消息(alarmMsg=%+v)", alarmMsg)
 	if publishJSON := utils.NatsPublishJSON(b.natsCli, ZNYFK_ALARMMESSAGE_REV, alarmMsg); !publishJSON {
 		// BUG 修复：原 print %v 表示打印 bool 值（false），没有诊断价值；改为打印函数名/对象便于定位。
 		log.Errorf("nats发布告警消息失败(alarmMsg=%+v), publishJSON=%v", alarmMsg, publishJSON)

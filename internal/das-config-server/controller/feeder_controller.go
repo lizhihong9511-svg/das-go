@@ -14,6 +14,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"reflect"
+	"strings"
 	"time"
 )
 
@@ -245,9 +246,14 @@ func (ctrl FeederController) ExcelExport(context *gin.Context) {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
+	var mridList []string
+	if feederDTO.MridList != "" {
+		mridList = strings.Split(feederDTO.MridList, ",")
+	}
 	var feederQueryDTO = feeder.FeederQueryDTO{
 		StationMrid: feederDTO.StationMrid,
 		BusMrid:     feederDTO.BusMrid,
+		MridSet:     mridList,
 	}
 	list, err := ctrl.feederService.List(context, &feederQueryDTO)
 	if err != nil {

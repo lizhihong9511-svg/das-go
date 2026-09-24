@@ -22,6 +22,7 @@ type FeederExportDTO struct {
 	StationMrid     string `json:"stationMrid" form:"stationMrid"`         // 站点Mrid
 	VoltageBaseMrid string `json:"voltageBaseMrid" form:"voltageBaseMrid"` // 电压等级
 	BusMrid         string `json:"busMrid" form:"busMrid"`                 // 母线Mrid
+	MridList        string `json:"mridList" form:"mridList"`               // Mrid列表
 }
 
 type BaseFeederTypeDTO struct {

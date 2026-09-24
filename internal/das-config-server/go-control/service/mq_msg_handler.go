@@ -623,7 +623,7 @@ func (g batchCtrlGroup) isBatchable() bool {
 		return false
 	}
 	switch g.YKType {
-	case model.Select, model.Execute, model.Cancel:
+	case model.Select, model.Execute, model.Cancel, model.Directctrl:
 		return true
 	default:
 		return false
