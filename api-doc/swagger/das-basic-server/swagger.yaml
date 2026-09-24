@@ -1,0 +1,117 @@
+definitions:
+  api.HistoryOperateQueryDTO:
+    properties:
+      beginTime:
+        description: 起始时间
+        type: string
+      endTime:
+        description: 结束时间
+        type: string
+      equipmentMrid:
+        description: 设备id
+        type: string
+      listLength:
+        description: 查询列表长度
+        type: integer
+      mrid:
+        description: 遥控点号
+        type: string
+      operator:
+        description: 操作人
+        type: string
+      pageIndex:
+        description: 当前页数(默认为1)
+        type: integer
+      pageSize:
+        description: 每页长度(默认为10)
+        type: integer
+      subregionMrid:
+        description: 子区域id
+        type: string
+      type:
+        description: 操作类型
+        type: string
+    type: object
+  response.ApiResult:
+    properties:
+      data:
+        description: Data 返回值（任意类型）
+      message:
+        description: Message 编码对应的文本信息
+        type: string
+      statusCode:
+        description: StatusCode 服务处理结果编码
+        type: integer
+      success:
+        description: Success 请求处理是否成功
+        type: boolean
+    type: object
+info:
+  contact: {}
+paths:
+  /hisOperation/getHisOperateById:
+    get:
+      consumes:
+      - application/json
+      description: 根据记录ID查询单条历史操作记录
+      parameters:
+      - description: 记录ID
+        in: query
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 根据ID获取操作记录详情
+      tags:
+      - 历史操作记录管理
+  /hisOperation/getHisOperateData:
+    post:
+      consumes:
+      - application/json
+      description: 根据条件分页查询历史操作记录
+      parameters:
+      - description: 查询参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.HistoryOperateQueryDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 操作记录数据查询接口(分页)
+      tags:
+      - 历史操作记录管理
+  /hisOperation/getHisOperateList:
+    post:
+      consumes:
+      - application/json
+      description: 根据条件查询历史操作记录列表
+      parameters:
+      - description: 查询参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.HistoryOperateQueryDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 操作记录数据查询接口(列表)
+      tags:
+      - 历史操作记录管理
+swagger: "2.0"
