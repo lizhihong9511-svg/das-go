@@ -1913,6 +1913,7 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 		})
 	}
 	ykReq.Data = ctrlDatas
+	log.Infof("切除遥控报文：%v", ykReq)
 	syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 	log.Infof("切除遥控结果：%v", syn)
 	ykRes := true
@@ -2114,6 +2115,7 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 			})
 		}
 		ykReq.Data = ctrlDatas
+		log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
 		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 		if syn == nil {
 			return false, "遥控无响应", power
