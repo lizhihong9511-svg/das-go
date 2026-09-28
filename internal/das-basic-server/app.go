@@ -7,8 +7,10 @@ package das_basic_server
 
 import (
 	"git.utapp.cn/das-go/internal/das-basic-server/config"
+	"git.utapp.cn/das-go/internal/das-basic-server/mqhandler"
 	"git.utapp.cn/das-go/internal/das-basic-server/options"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/message"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/sky"
@@ -68,6 +70,14 @@ func run(opts *options.Options) app.RunFunc {
 		cfg, err := config.CreateConfigFromOptions(opts)
 		if err != nil {
 			return err
+		}
+
+		// 初始化并注册 NATS 消费者
+		_, err = message.InitAndRegisterNATSConsumer(func(registry *message.NATSConsumerRegistry) error {
+			return mqhandler.RegisterNATSConsumers(registry)
+		})
+		if err != nil {
+			log.Warnf("初始化 NATS 消费者失败: %v", err)
 		}
 
 		return Run(cfg)

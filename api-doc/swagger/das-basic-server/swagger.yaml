@@ -32,6 +32,60 @@ definitions:
         description: 操作类型
         type: string
     type: object
+  api.YxYcYkLockReqDTO:
+    properties:
+      deviceId:
+        description: 设备ID
+        type: string
+      deviceName:
+        description: 设备名称
+        type: string
+      graphId:
+        description: 监视图id
+        type: string
+      mrid:
+        description: 采集点mrid
+        type: string
+      name:
+        description: 采集点名称
+        type: string
+      operator:
+        description: 操作人
+        type: string
+      reason:
+        description: 操作原因
+        type: string
+      sectionId:
+        description: 断面id
+        type: string
+    type: object
+  api.YxYcYkUnLockReqDTO:
+    properties:
+      deviceId:
+        description: 设备ID
+        type: string
+      deviceName:
+        description: 设备名称
+        type: string
+      graphId:
+        description: 监视图id
+        type: string
+      mrid:
+        description: 采集点mrid
+        type: string
+      name:
+        description: 采集点名称
+        type: string
+      operator:
+        description: 操作人
+        type: string
+      reason:
+        description: 操作原因
+        type: string
+      sectionId:
+        description: 断面id
+        type: string
+    type: object
   response.ApiResult:
     properties:
       data:
@@ -114,4 +168,48 @@ paths:
       summary: 操作记录数据查询接口(列表)
       tags:
       - 历史操作记录管理
+  /yxLock/yxLock:
+    post:
+      consumes:
+      - application/json
+      description: 遥信封锁操作
+      parameters:
+      - description: 封锁参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.YxYcYkLockReqDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 遥信封锁
+      tags:
+      - 遥信封锁解锁管理
+  /yxLock/yxUnlock:
+    post:
+      consumes:
+      - application/json
+      description: 遥信解锁操作
+      parameters:
+      - description: 解锁参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.YxYcYkUnLockReqDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 遥信解锁
+      tags:
+      - 遥信封锁解锁管理
 swagger: "2.0"

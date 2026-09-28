@@ -13,6 +13,7 @@ import (
 
 type Service struct {
 	historyOperateService HistoryOperateService
+	yxLockService         YxLockService
 	store                 store.Factory
 }
 
@@ -33,4 +34,12 @@ func (s *Service) HistoryOperateService() HistoryOperateService {
 		s.historyOperateService = newHistoryOperateService(s.store.HistoryOperateRepository())
 	}
 	return s.historyOperateService
+}
+
+// YxLockService 创建遥信封锁解锁服务
+func (s *Service) YxLockService() YxLockService {
+	if s.yxLockService == nil {
+		s.yxLockService = newYxLockService(s.store.HistoryOperateRepository())
+	}
+	return s.yxLockService
 }

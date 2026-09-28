@@ -22,4 +22,8 @@ type HistoryOperateRepository interface {
 	List(ctx context.Context, conds ...func(*gorm.DB) *gorm.DB) ([]*model.HistoryOperate, error)
 	// GetById 根据ID查询
 	GetById(ctx context.Context, id string) (*model.HistoryOperate, error)
+	// Save 保存记录
+	Save(ctx context.Context, record *model.HistoryOperate) error
+	// UpdateById 根据ID更新记录
+	UpdateById(ctx context.Context, record *model.HistoryOperate) error
 }

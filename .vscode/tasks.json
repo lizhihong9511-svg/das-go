@@ -1,0 +1,91 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build das-config-server",
+            "type": "shell",
+            "command": "go",
+            "args": ["build", "-o", "das-config-server.exe", "./cmd/das-config-server"],
+            "options": {
+                "env": {
+                    "GOPROXY": "https://goproxy.cn,direct",
+                    "GOPRIVATE": "git.utapp.cn",
+                    "GONOPROXY": "git.utapp.cn",
+                    "GONOSUMDB": "git.utapp.cn"
+                }
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": ["$go"],
+            "detail": "编译 das-config-server"
+        },
+        {
+            "label": "Build all services",
+            "type": "shell",
+            "command": "go",
+            "args": ["build", "./cmd/..."],
+            "options": {
+                "env": {
+                    "GOPROXY": "https://goproxy.cn,direct",
+                    "GOPRIVATE": "git.utapp.cn",
+                    "GONOPROXY": "git.utapp.cn",
+                    "GONOSUMDB": "git.utapp.cn"
+                }
+            },
+            "group": "build",
+            "problemMatcher": ["$go"],
+            "detail": "编译所有服务"
+        },
+        {
+            "label": "Run das-config-server",
+            "type": "shell",
+            "command": "go",
+            "args": ["run", "./cmd/das-config-server"],
+            "options": {
+                "env": {
+                    "GOPROXY": "https://goproxy.cn,direct",
+                    "GOPRIVATE": "git.utapp.cn",
+                    "GONOPROXY": "git.utapp.cn",
+                    "GONOSUMDB": "git.utapp.cn"
+                }
+            },
+            "problemMatcher": ["$go"],
+            "detail": "运行 das-config-server"
+        },
+        {
+            "label": "Build das-basic-server",
+            "type": "shell",
+            "command": "go",
+            "args": ["build", "-o", "das-basic-server.exe", "./cmd/das-basic-server"],
+            "options": {
+                "env": {
+                    "GOPROXY": "https://goproxy.cn,direct",
+                    "GOPRIVATE": "git.utapp.cn",
+                    "GONOPROXY": "git.utapp.cn",
+                    "GONOSUMDB": "git.utapp.cn"
+                }
+            },
+            "group": "build",
+            "problemMatcher": ["$go"],
+            "detail": "编译 das-basic-server"
+        },
+        {
+            "label": "Run das-basic-server",
+            "type": "shell",
+            "command": "go",
+            "args": ["run", "./cmd/das-basic-server"],
+            "options": {
+                "env": {
+                    "GOPROXY": "https://goproxy.cn,direct",
+                    "GOPRIVATE": "git.utapp.cn",
+                    "GONOPROXY": "git.utapp.cn",
+                    "GONOSUMDB": "git.utapp.cn"
+                }
+            },
+            "problemMatcher": ["$go"],
+            "detail": "运行 das-basic-server"
+        }
+    ]
+}

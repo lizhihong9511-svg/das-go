@@ -114,6 +114,74 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/yxLock/yxLock": {
+            "post": {
+                "description": "遥信封锁操作",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "遥信封锁解锁管理"
+                ],
+                "summary": "遥信封锁",
+                "parameters": [
+                    {
+                        "description": "封锁参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.YxYcYkLockReqDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/yxLock/yxUnlock": {
+            "post": {
+                "description": "遥信解锁操作",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "遥信封锁解锁管理"
+                ],
+                "summary": "遥信解锁",
+                "parameters": [
+                    {
+                        "description": "解锁参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.YxYcYkUnLockReqDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -158,6 +226,80 @@ const docTemplate = `{
                 },
                 "type": {
                     "description": "操作类型",
+                    "type": "string"
+                }
+            }
+        },
+        "api.YxYcYkLockReqDTO": {
+            "type": "object",
+            "properties": {
+                "deviceId": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "deviceName": {
+                    "description": "设备名称",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "监视图id",
+                    "type": "string"
+                },
+                "mrid": {
+                    "description": "采集点mrid",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "采集点名称",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "操作人",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "操作原因",
+                    "type": "string"
+                },
+                "sectionId": {
+                    "description": "断面id",
+                    "type": "string"
+                }
+            }
+        },
+        "api.YxYcYkUnLockReqDTO": {
+            "type": "object",
+            "properties": {
+                "deviceId": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "deviceName": {
+                    "description": "设备名称",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "监视图id",
+                    "type": "string"
+                },
+                "mrid": {
+                    "description": "采集点mrid",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "采集点名称",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "操作人",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "操作原因",
+                    "type": "string"
+                },
+                "sectionId": {
+                    "description": "断面id",
                     "type": "string"
                 }
             }

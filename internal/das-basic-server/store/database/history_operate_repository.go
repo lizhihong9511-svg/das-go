@@ -66,3 +66,13 @@ func (r *HistoryOperateRepository) GetById(ctx context.Context, id string) (*mod
 	}
 	return &record, nil
 }
+
+// Save 保存记录
+func (r *HistoryOperateRepository) Save(ctx context.Context, record *model.HistoryOperate) error {
+	return r.db.WithContext(ctx).Create(record).Error
+}
+
+// UpdateById 根据ID更新记录
+func (r *HistoryOperateRepository) UpdateById(ctx context.Context, record *model.HistoryOperate) error {
+	return r.db.WithContext(ctx).Model(record).Where("id = ?", record.Id).Updates(record).Error
+}

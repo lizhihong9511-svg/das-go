@@ -1,0 +1,57 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug das-config-server",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}/cmd/das-config-server",
+            "cwd": "${workspaceFolder}",
+            "env": {},
+            "args": [],
+            "dlvFlags": ["--check-go-version=false"]
+        },
+        {
+            "name": "Debug das-graph-server",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}/cmd/das-graph-server",
+            "env": {},
+            "args": [],
+            "dlvFlags": ["--check-go-version=false"]
+        },
+        {
+            "name": "Debug das-dispatch-server",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}/cmd/das-dispatch-server",
+            "env": {},
+            "args": [],
+            "dlvFlags": ["--check-go-version=false"]
+        },
+        {
+            "name": "Debug das-fault-server",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}/cmd/das-fault-server",
+            "env": {},
+            "args": [],
+            "dlvFlags": ["--check-go-version=false"]
+        },
+        {
+            "name": "Debug das-basic-server",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}/cmd/das-basic-server",
+            "cwd": "${workspaceFolder}",
+            "env": {},
+            "args": [],
+            "dlvFlags": ["--check-go-version=false"]
+        }
+    ]
+}

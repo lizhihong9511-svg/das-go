@@ -83,6 +83,8 @@ type EquipmentService interface {
 	ListVo(ctx context.Context, mrid string) (*equipment.EquipmentPageVO, error)
 	QueryEquipmentRatedCurrent(ctx context.Context, equipmentIdList []string) ([]*equipment.EquipmentRatedCurrent, error)
 	List(ctx context.Context, dto *equipment.EquipmentQueryOneDTO) ([]*equipment.EquipmentVO, error)
+	PageOneNew(ctx context.Context, dto *equipment.EquipmentQueryNewDTO) ([]*equipment.EquipmentPageVO, int, error)
+	PageSecondNew(ctx context.Context, dto *equipment.EquipmentQueryNewDTO) ([]*equipment.EquipmentPageVO, int, error)
 }
 
 type BaseRadioAreaService interface {
@@ -126,6 +128,10 @@ type BasePowerAreaClient interface {
 }
 type ScadaYkService interface {
 	Page(ctx context.Context, dto *scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, error)
+}
+
+type ScadaYxService interface {
+	FindByMrid(ctx context.Context, mrid string) (*scada_api.YxPageVO, error)
 }
 
 type RemoteControlService interface {

@@ -38,6 +38,14 @@ redis:
     username: ""              # redis 登录用户名
     database: 0            # redis 数据库
 
+# NATS 配置
+nats:
+  url: nats://192.168.59.164:4222
+  username: ""
+  password: ""
+  server-name: das-basic-server
+  queue-group: das-basic-consumer
+
 log:
   name: das-go-basic # Logger的名字
   development: true # 是否是开发模式。如果是开发模式，会对DPanicLevel进行堆栈跟踪。
@@ -54,3 +62,10 @@ log:
 feature:
   enable-metrics: true # 开启 metrics, router:  /metrics
   profiling: true # 开启性能分析，可以通过 <host>:<port>/debug/pprof/地址查看程序栈、线程等系统信息，默认值为 true
+
+# 发送请求客户端配置
+client:
+  debug: true
+  das-config-server:
+    http:
+      base-path: http://192.168.59.164:41123

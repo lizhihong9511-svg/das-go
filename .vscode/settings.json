@@ -1,0 +1,22 @@
+{
+    "go.goroot": "D:\\software\\go",
+    "go.gopath": "C:\\Users\\liuweihao\\go",
+    "go.toolsManagement.autoUpdate": true,
+    "go.useLanguageServer": true,
+    "go.alternateTools": {
+        "gopls": "C:\\Users\\liuweihao\\go\\bin\\gopls.exe",
+        "dlv": "C:\\Users\\liuweihao\\go\\bin\\dlv.exe"
+    },
+    "go.formatting.gofumpt": false,
+    "go.diagnostic.vulncheck": "Off",
+    "go.buildOnSave": "off",
+    "go.lintOnSave": "off",
+    "go.vulncheck.OnSave": "Off",
+    "gopls": {
+        "formatting.gofumpt": false
+    },
+    "editor.fontFamily": "JetBrains Mono, Consolas, 'Courier New', monospace",
+    "editor.fontSize": 14,
+    "editor.lineHeight": 1.5,
+    "editor.fontLigatures": true
+}

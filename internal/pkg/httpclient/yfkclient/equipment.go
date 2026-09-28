@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -225,4 +226,99 @@ func (c *equipment) List(ctx context.Context, dto *equipmentapi.EquipmentQueryOn
 	}
 
 	return resp, nil
+}
+
+func (c *equipment) PageOneNew(ctx context.Context, dto *equipmentapi.EquipmentQueryNewDTO) ([]*equipmentapi.EquipmentPageVO, int, error) {
+	return c.pageNew(ctx, "/pageOneNew", dto)
+}
+
+func (c *equipment) PageSecondNew(ctx context.Context, dto *equipmentapi.EquipmentQueryNewDTO) ([]*equipmentapi.EquipmentPageVO, int, error) {
+	return c.pageNew(ctx, "/pageSecondNew", dto)
+}
+
+func (c *equipment) pageNew(ctx context.Context, path string, dto *equipmentapi.EquipmentQueryNewDTO) ([]*equipmentapi.EquipmentPageVO, int, error) {
+	params := url.Values{}
+	if dto.Page != nil {
+		params.Set("page", strconv.FormatInt(*dto.Page, 10))
+	}
+	if dto.Rows != nil {
+		params.Set("rows", strconv.FormatInt(*dto.Rows, 10))
+	}
+	if dto.SubregionMrid != "" {
+		params.Set("subregionMrid", dto.SubregionMrid)
+	}
+	if dto.StationMrid != "" {
+		params.Set("stationMrid", dto.StationMrid)
+	}
+	if dto.FeederMrid != "" {
+		params.Set("feederMrid", dto.FeederMrid)
+	}
+	if dto.RadioAreaMrid != "" {
+		params.Set("radioAreaMrid", dto.RadioAreaMrid)
+	}
+	if dto.ParentMrid != "" {
+		params.Set("parentMrid", dto.ParentMrid)
+	}
+	if dto.RtuMrid != "" {
+		params.Set("rtuMrid", dto.RtuMrid)
+	}
+	if dto.EquipmentType != nil {
+		params.Set("equipmentType", strconv.FormatInt(*dto.EquipmentType, 10))
+	}
+	if dto.SnId != "" {
+		params.Set("snId", dto.SnId)
+	}
+	if dto.EquipmentSmallType != nil {
+		params.Set("equipmentSmallType", strconv.FormatInt(*dto.EquipmentSmallType, 10))
+	}
+	if dto.ElectricityUserMrid != "" {
+		params.Set("electricityUserMrid", dto.ElectricityUserMrid)
+	}
+	if dto.Keyword != "" {
+		params.Set("keyword", dto.Keyword)
+	}
+
+	fullURL := c.addr + path
+	if len(params) > 0 {
+		fullURL = fullURL + "?" + params.Encode()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
+	if err != nil {
+		return nil, 0, errors.WithStack(err)
+	}
+
+	var respBody []byte
+	if contentType := req.Header.Get("Content-Type"); contentType == "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	respBody, err = io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var responseData struct {
+		Code    int                           `json:"code"`
+		Msg     string                        `json:"msg"`
+		Data    []*equipmentapi.EquipmentPageVO `json:"data"`
+		Success bool                          `json:"success"`
+		Pages   int                           `json:"pages"`
+		Total   int                           `json:"total"`
+	}
+	if err := json.Unmarshal(respBody, &responseData); err != nil {
+		return nil, 0, err
+	}
+	if responseData.Code != 200 {
+		errMsg := responseData.Msg
+		if errMsg == "" {
+			errMsg = "请求失败:" + req.URL.Path
+		}
+		return nil, 0, errors.New(errMsg)
+	}
+	return responseData.Data, responseData.Total, nil
 }
