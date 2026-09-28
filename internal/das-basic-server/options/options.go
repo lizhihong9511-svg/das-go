@@ -1,0 +1,58 @@
+// @File options.go
+// @Description
+// @Author  liuweihao
+// @Create  2026/09/23
+
+// Package options contains flags and options for initializing a das-basic-server
+package options
+
+import (
+	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
+	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/json"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+)
+
+// Options basic server所需要的配置
+type Options struct {
+	GenericServerRunOptions *genericoptions.ServerRunOptions       `json:"server"           mapstructure:"server"`
+	GRPCOptions             *genericoptions.GRPCOptions            `json:"grpc"             mapstructure:"grpc"`
+	InsecureServing         *genericoptions.InsecureServingOptions `json:"insecure"         mapstructure:"insecure"`
+	DatabaseOptions         *genericoptions.MySQLOptions           `json:"database"         mapstructure:"database"`
+	Log                     *log.Options                           `json:"log"              mapstructure:"log"`
+	FeatureOptions          *genericoptions.FeatureOptions         `json:"feature"          mapstructure:"feature"`
+	SkywalkingOptions       *genericoptions.SkywalkingOptions      `json:"skywalking"       mapstructure:"skywalking"`
+	RedisOptions            []*genericoptions.RedisOptions         `json:"redis"            mapstructure:"redis"`
+}
+
+// NewOptions creates a new Options object with default parameters.
+func NewOptions() *Options {
+	o := Options{
+		GenericServerRunOptions: genericoptions.NewServerRunOptions(),
+		GRPCOptions:             genericoptions.NewGRPCOptions(),
+		InsecureServing:         genericoptions.NewInsecureServingOptions(),
+		DatabaseOptions:         genericoptions.NewMySQLOptions(),
+		Log:                     log.NewOptions(),
+		FeatureOptions:          genericoptions.NewFeatureOptions(),
+		SkywalkingOptions:       genericoptions.NewSkywalkingOptions(),
+		RedisOptions:            []*genericoptions.RedisOptions{genericoptions.NewRedisOptions()},
+	}
+
+	return &o
+}
+
+func (o *Options) ApplyTo(c *genericapiserver.Config) error {
+	return nil
+}
+
+func (o *Options) String() string {
+	data, _ := json.Marshal(o)
+
+	return string(data)
+}
+
+// Complete 对选项进行补全
+// 比如在某些值缺失的情况下补充默认值
+func (o *Options) Complete() error {
+	return nil
+}

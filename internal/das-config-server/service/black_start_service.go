@@ -1904,10 +1904,7 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 		val, _ := utils.ParseYcFloatValue(redisData, tag)
 		totalPower += val
 		// 根据操作类型设置遥控值
-		ctrlValue := CtrlValueClose // 默认分闸/断开
-		if !isCut {                 // 如果是恢复操作，则合闸
-			ctrlValue = CtrlValueOpen
-		}
+		ctrlValue := CtrlValueOpen // 塑壳开关是遥控点不同都是发1
 		ctrlDatas = append(ctrlDatas, model.CtrlReqData{
 			MRID:         user.BreakerMrid + ":" + cmd,
 			BatchGroupID: ykReq.UUID,

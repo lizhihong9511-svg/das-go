@@ -158,6 +158,9 @@ func (r *feederRepository) List(context *gin.Context, f *feeder.FeederQueryDTO) 
 	if f.BusMrid != "" {
 		query = query.Where("bus_mrid = ?", f.BusMrid)
 	}
+	if f.MridSet != nil && len(f.MridSet) > 0 {
+		query = query.Where("mrid in (?)", f.MridSet)
+	}
 	if f.Keyword != "" {
 		keyword := "%" + f.Keyword + "%"
 		query = query.Where("name LIKE ? or alias_name LIKE ? or description LIKE ?", keyword, keyword, keyword)

@@ -1,0 +1,73 @@
+// @File database_migrate.go
+// @Description forecast 数据源表结构迁移
+// @Author  wuhanqin
+
+package database
+
+import (
+	"time"
+
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/actualweatherdata"
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/flywayschemahistory"
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastaccuracyrecord"
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastdata"
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastweatherdata"
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/tbaseforecastmodel"
+	"gorm.io/gorm"
+)
+
+// migrateDatabase 执行 forecast 库的表迁移
+//
+// 1. 主表：t_base_forecast_model、forecast_accuracy_record 等
+// 2. 分表：
+//   - forecast_data 按月分表，启动时为「当前月 ± 1 月」建表
+//   - forecast_weather_data 按月分表，启动时为「当前月 ± 1 月」建表（预测气象）
+//   - actual_weather_data 按月分表，启动时为「当前月 ± 1 月」建表（实测气象）
+//
+// 冷启动写入路径：其他历史月可由定时任务 / Import 触发 AutoMigrate 兜底建表。
+func migrateDatabase(db *gorm.DB) error {
+	if err := db.AutoMigrate(
+		&flywayschemahistory.FlywaySchemaHistory{},
+		&tbaseforecastmodel.TBaseForecastModel{},
+		&forecastaccuracyrecord.ForecastAccuracyRecord{},
+	); err != nil {
+		return err
+	}
+
+	now := time.Now()
+	months := []time.Time{
+		now.AddDate(0, -1, 0),
+		now,
+		now.AddDate(0, 1, 0),
+	}
+
+	// forecast_data 月分表
+	for _, m := range months {
+		suffix := m.Format(forecastdata.ForecastDataSubTableMonthLayout)
+		if err := db.Table(forecastdata.TableNameByMonth(suffix)).
+			AutoMigrate(&forecastdata.ForecastData{}); err != nil {
+			return err
+		}
+	}
+
+	// forecast_weather_data 月分表（预测气象）。
+	for _, m := range months {
+		suffix := m.Format(forecastweatherdata.ForecastWeatherSubTableMonthLayout)
+		if err := db.Table(forecastweatherdata.TableNameByMonth(suffix)).
+			AutoMigrate(&forecastweatherdata.ForecastWeatherData{}); err != nil {
+			return err
+		}
+	}
+
+	// actual_weather_data 月分表（实测气象）。
+	// 启动预热当前月 ±1 月；其他月份由 service.saveActualWeatherRowsWithAutoMigrate
+	// 写入时 AutoMigrate 兜底建表（幂等操作）。
+	for _, m := range months {
+		suffix := m.Format(actualweatherdata.ActualWeatherSubTableMonthLayout)
+		if err := db.Table(actualweatherdata.TableNameByMonth(suffix)).
+			AutoMigrate(&actualweatherdata.ActualWeatherData{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
