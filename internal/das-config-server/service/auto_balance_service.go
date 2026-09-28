@@ -421,6 +421,7 @@ func (s *autoBalanceService) publishAutoBalanceAlarm(microgridMrid, desc string,
 	alarmMsg := alarm_mq.NewAlarmMessagePushInfo()
 	alarmMsg.Source = "autoBalance"
 	alarmMsg.Code = "alarmEvent"
+	alarmMsg.Time = time.Now().UnixMilli()
 	data := &alarm_mq.AlarmData{
 		StationMrid:   switchEntity.StationMrid,
 		MridType:      1, // 遥信
