@@ -32,6 +32,7 @@ func InstallStationRouter(router *gin.Engine) {
 	g.POST("/excelImport", stationCtrl.ExcelImport)
 	g.PATCH("/update", stationCtrl.Update)
 	g.POST("/listByMridList", stationCtrl.ListByMridList)
+	g.POST("/getByStationId", stationCtrl.GetByStationId)
 }
 
 type StationController struct {
@@ -336,4 +337,14 @@ func (ctr StationController) ExcelImport(context *gin.Context) {
 
 func (ctr StationController) ListByMridList(context *gin.Context) {
 	//todo 暂时不用
+}
+
+func (ctr StationController) GetByStationId(context *gin.Context) {
+	mrid := context.Query("mrid")
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid不能为空！"), nil)
+		return
+	}
+	res, _ := ctr.stationService.GetById(context, mrid)
+	response.WriteYfkResponse(context, nil, res)
 }
