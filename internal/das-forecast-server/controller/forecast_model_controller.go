@@ -22,11 +22,17 @@ const (
 func InstallForecastModelRouter(router *gin.Engine) {
 	g := router.Group("config/forecast/model")
 	forecastModelController := newForecastModelController(service.NewService().ForecastModelService())
-	g.POST("/add", forecastModelController.Add)
-	g.DELETE("/delete", forecastModelController.Delete)
-	g.PUT("/update", forecastModelController.Update)
+	g.POST("/add", forecastModelController.Add)      // 合并新增 + 上传 Excel
+	g.GET("/delete", forecastModelController.Delete) // 物理删除 + 联动清理 Excel
+	g.POST("/update", forecastModelController.Update)
 	g.GET("/get", forecastModelController.Get)
 	g.GET("/page", forecastModelController.Page)
+	g.POST("/train", forecastModelController.Train) // 触发模型训练
+	g.GET("/apply", forecastModelController.Apply)  // 应用模型（仅更新 status + apply_time）
+
+	// Excel 文件元信息 + 下载（GET，浏览器可直接打开 / a 标签触发）。
+	g.GET("/excel/info", forecastModelController.GetExcelInfo)
+	g.GET("/excel/download", forecastModelController.DownloadExcel)
 }
 
 type ForecastModelController struct {
@@ -37,22 +43,50 @@ func newForecastModelController(srv srv_interface.ForecastModelService) *Forecas
 	return &ForecastModelController{forecastModelService: srv}
 }
 
+// Add 新增预测模型 + 上传 Excel 文件（multipart/form-data 一步完成）。
+//
+// 业务字段（form 必填，缺失时给空字符串也可，service 层不强校验）：
+//   - model_name       模型名称
+//   - description      模型描述
+//   - mrid             业务标识（设备/区域）
+//   - model_type       模型类型
+//   - algorithm_type   算法类型
+//   - status           状态（Apply/Train/...）
+//
+// 文件字段（可选，但本接口设计目的就是携带 Excel）：
+//   - file  Excel 文件
+//
+// 行为：
+//  1. server 端生成 id（utils.GenerateID）；
+//  2. 保存到 options.ForecastExcelUploadPath 下，命名 {id}_{YYYYMMDDHHMMSS}.xlsx；
+//  3. 完整路径写入 t_base_forecast_model.excel_path 并 Create；
+//  4. 不解析 Excel 内容、不赋值 training_data_size / training_data_quality；
+//  5. 数据库写入失败时回滚删除已保存的文件。
+//
+// 响应：{"data": {"id": "新生成的模型ID", "excel_path": "完整保存路径"}}
 func (ctrl *ForecastModelController) Add(context *gin.Context) {
-	var forecastModel tbaseforecastmodel.TBaseForecastModel
-	if err := context.ShouldBindBodyWithJSON(&forecastModel); err != nil {
-		// 通过 fmt.Sprintf 把 err 塞进 const 模板，再返回 string，
-		// 仍会被 go vet 判作 non-constant format string。
-		// 改用 errors.WithCode 把 err 单独作为业务码说明，第二参数 const msg。
-		//nolint:govet
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errParseBody), nil)
-		return
+	// 业务字段通过 form 取（非 JSON）。
+	forecastModel := tbaseforecastmodel.TBaseForecastModel{
+		Name:          context.PostForm("name"),
+		SubregionMrid: context.PostForm("subregionMrid"),
+		Description:   context.PostForm("description"),
+		Mrid:          context.PostForm("mrid"),
+		ModelType:     context.PostForm("modelType"),
+		AlgorithmType: context.PostForm("algorithmType"),
 	}
-	res, err := ctrl.forecastModelService.Add(context, &forecastModel)
+
+	// 文件字段可选；未上传时本接口仍允许创建不带 Excel 的记录。
+	file, _ := context.FormFile("file")
+
+	id, err := ctrl.forecastModelService.AddWithExcel(context, &forecastModel, file)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	response.WriteYfkResponse(context, nil, res)
+	response.WriteYfkResponse(context, nil, map[string]string{
+		"id":         id,
+		"excel_path": forecastModel.ExcelPath,
+	})
 }
 
 // Delete 按 ID 物理删除预测模型，ID 从 query 参数 id 读取
@@ -70,20 +104,47 @@ func (ctrl *ForecastModelController) Delete(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, res)
 }
 
-// Update 按 ID 更新预测模型，ID 走 body 内（与 Add 对称）
+// Update 按 ID 更新预测模型 +（可选）保存上传的 Excel 文件。
+//
+// 入参（multipart/form-data）：
+//   - id              必填（form 或 query）
+//   - model_name      模型名称
+//   - description     模型描述
+//   - mrid            业务标识
+//   - status          状态（Apply/Train/...）
+//   - file            可选 Excel 文件；存在则重新保存并回写 excel_path
+//
+// 行为：
+//  1. 业务字段全量覆盖；Status="Apply" 时刷新 ApplyTime；
+//  2. file 非空：保存到 options.FortExcelUploadPath 下，命名 {id}_{YYYYMMDDHHMMSS}.xlsx，
+//     完整路径写入 excel_path；数据库 Save 失败时回滚删除文件。
+//  3. file 为空：仅按业务字段更新，excel_path 保持原值不变。
 func (ctrl *ForecastModelController) Update(context *gin.Context) {
-	var forecastModel tbaseforecastmodel.TBaseForecastModel
-	if err := context.ShouldBindBodyWithJSON(&forecastModel); err != nil {
-		//nolint:govet
-		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errParseBody), nil)
+	id := context.PostForm("id")
+	if id == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errIDEmpty), nil)
 		return
 	}
-	res, err := ctrl.forecastModelService.Update(context, &forecastModel)
+	forecastModel := tbaseforecastmodel.TBaseForecastModel{
+		ID:            id,
+		Name:          context.PostForm("name"),
+		SubregionMrid: context.PostForm("subregionMrid"),
+		Description:   context.PostForm("description"),
+		Mrid:          context.PostForm("mrid"),
+		ModelType:     context.PostForm("modelType"),
+		AlgorithmType: context.PostForm("algorithmType"),
+	}
+
+	file, _ := context.FormFile("file")
+	ok, err := ctrl.forecastModelService.UpdateWithExcel(context, &forecastModel, file)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	response.WriteYfkResponse(context, nil, res)
+	response.WriteYfkResponse(context, nil, map[string]any{
+		"updated":    ok,
+		"excel_path": forecastModel.ExcelPath,
+	})
 }
 
 // Get 按 ID 查询单条预测模型，ID 从 query 参数 id 读取
@@ -116,4 +177,96 @@ func (ctrl *ForecastModelController) Page(context *gin.Context) {
 	// 与 yfk return msg {"list":[], "total":int} 结构对齐：
 	// 复用一个匿名结构体返回，避免 response 工具不支持复杂对象。
 	response.WriteYfkResponse(context, nil, res, response.WithYfkResponsePage(int(*modelQueryPageDTO.Page), int(total)))
+}
+
+// Apply 启用模型：仅把 status 置为 "Apply" 并刷新 apply_time。
+//
+// 入参（form / query）：
+//   - id  必填
+//
+// 设计动机：与 Update 语义拆分，前端"应用"按钮不应该有覆盖其他字段的能力。
+func (ctrl *ForecastModelController) Apply(context *gin.Context) {
+	id := context.Query("id")
+	if id == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errIDEmpty), nil)
+		return
+	}
+	if _, err := ctrl.forecastModelService.Apply(context, id); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, true)
+}
+
+// Train 触发模型训练：按 id 查模型 → 解析已保存的 Excel → 按 (model_type, algorithm_type)
+// 路由到上游训练服务 → 成功后回写 training_data_size 和 status=Train。
+//
+// 入参（form / query）：
+//   - id  必填
+//
+// 响应（成功）：
+//   - data.success       上游 success 字段
+//   - data.message       上游 message 字段
+//   - data.model_id      上游返回的模型 id（如有）
+//   - data.point_count   实际解析到的采样点数（≥1344）
+func (ctrl *ForecastModelController) Train(context *gin.Context) {
+	id := context.Query("id")
+	if id == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errIDEmpty), nil)
+		return
+	}
+	result, pointCount, err := ctrl.forecastModelService.Train(context, id)
+	if err != nil {
+		// 上游 / 解析 / 路由错误一并抛出（业务已经包成 WithCode）。
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	payload := map[string]any{
+		"point_count": pointCount,
+	}
+	if result != nil {
+		payload["success"] = result.Success
+		payload["message"] = result.Message
+		payload["model_id"] = result.ModelID
+	}
+	response.WriteYfkResponse(context, nil, payload)
+}
+
+// GetExcelInfo 查询模型训练 Excel 的元信息（id 取 query）。
+//
+// 响应：api.ExcelInfoVO{id, createTime, fileName, fileSize}
+func (ctrl *ForecastModelController) GetExcelInfo(context *gin.Context) {
+	id := context.Query("id")
+	if id == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errIDEmpty), nil)
+		return
+	}
+	info, err := ctrl.forecastModelService.GetExcelInfo(context, id)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, info)
+}
+
+// DownloadExcel 下载模型训练 Excel 文件（id 取 query）。
+//
+// 行为：
+//   - 服务层校验模型存在 + excel_path 已落盘；
+//   - 通过 gin's c.FileAttachment 触发浏览器下载；
+//     filename 仅取 Base 后的纯文件名（含扩展名），不会暴露服务器目录。
+func (ctrl *ForecastModelController) DownloadExcel(context *gin.Context) {
+	id := context.Query("id")
+	if id == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errIDEmpty), nil)
+		return
+	}
+	fileName, absPath, err := ctrl.forecastModelService.DownloadExcel(context, id)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	// FileAttachment = File + Content-Disposition: attachment; filename="..."
+	// 由浏览器接管"另存为"弹窗。
+	context.FileAttachment(absPath, fileName)
 }

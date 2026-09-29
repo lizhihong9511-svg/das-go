@@ -18,7 +18,7 @@ datasource:
   - name: forecast
     database: D:/data/forecast.db # 系统所用的数据库名
     database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.59.164}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    host: ${DM_HOST:192.168.52.184}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
@@ -30,7 +30,7 @@ datasource:
 #  - name: forecast
 #    database: yfk_forecast # 系统所用的数据库名
 #    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-#    host: ${DM_HOST:192.168.59.164}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+#    host: ${DM_HOST:192.168.52.184}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
 #    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
 #    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
 #    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
@@ -42,10 +42,10 @@ datasource:
 
 rocketmq:
   name-srvs:
-    - http://${ROCKETMQ_HOST:192.168.59.164}:${ROCKETMQ_PORT:19876}
+    - http://${ROCKETMQ_HOST:192.168.52.184}:${ROCKETMQ_PORT:19876}
   log-level: "warn"
   brokers:
-    - 192.168.59.164:20909
+    - 192.168.52.184:20909
   credentials:
     AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
     SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}
@@ -58,34 +58,19 @@ rocketmq:
 # Redis 配置
 redis:
   - name: DB0           # 实例名称，用于代码中获取对应实例
-    enable: true           # 是否开启
-    host: ${REDIS_HOST:192.168.59.164}   # redis 地址
+    enable: false           # 是否开启
+    host: ${REDIS_HOST:192.168.52.184}   # redis 地址
     port: ${REDIS_PORT:6379}             # redis 端口
     password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
     username: ""              # redis 登录用户名
     database: 0            # redis 数据库
-  - name: DB4           # 实例名称，用于代码中获取对应实例
-    enable: true           # 是否开启
-    host: ${REDIS_HOST:192.168.59.164}   # redis 地址
-    port: ${REDIS_PORT:6379}             # redis 端口
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
-    username: ""              # redis 登录用户名
-    database: 4            # redis 数据库
-
-  - name: DB5          # 历史数据Redis实例
-    enable: true
-    host: ${REDIS_HOST:192.168.59.164}
-    port: ${REDIS_PORT:6379}
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}
-    username: ""
-    database: 5
 
 
 # mqtt配置
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://${EMQX_HOST:192.168.59.164}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.52.184}:${EMQX_PORT:1883}
   sender:
     clientId: das-forecast-server-mqttProducer
   receiver:
@@ -110,5 +95,25 @@ log:
 feature:
   enable-metrics: true # 开启 metrics, router:  /metrics
   profiling: true # 开启性能分析，可以通过 <host>:<port>/debug/pprof/地址查看程序栈、线程等系统信息，默认值为 true
+
+# 预测接口配置（可选）
+# prediction_base_url: ""         # 预测接口 base URL；留空时 PredictionClient 自动走 Mock 占位分支
+
+# 预测模型 Excel 文件上传根目录
+# 用于 /config/forecast/model/importExcel 接口保存用户上传的 Excel 训练数据文件。
+# 留空时使用默认值 ./uploads/forecast/excel/
+# 注意使用绝对路径，避免 Windows/Linux 路径差异
+## linux路径示例:
+#forecast_excel_upload_path: ./uploads/forecast/excel/
+## windows路径示例:
+forecast_excel_upload_path: D:/data/excel/
+
+# 训练服务 URL 表（按 {model_type}:{algorithm_type} 组合路由）。
+# 未命中任何 key 时调用 /config/forecast/model/train 直接返回"未找到训练路由"业务错误。
+forecast_train_urls: {}
+  # 例：实际部署时按业务开启
+  # load:lstm: "http://algo-train.internal/v1/load/lstm/train"
+  # load:cnn:  "http://algo-train.internal/v1/load/cnn/train"
+  # weather:lstm: "http://algo-train.internal/v1/weather/lstm/train"
 
 

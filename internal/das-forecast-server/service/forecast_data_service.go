@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-forecast-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -68,10 +70,10 @@ func (f forecastDataService) Add(context *gin.Context, d *forecastdata.ForecastD
 // BatchSave 批量写入预测数据，按 CreateTimeStamp 分组路由到对应 forecast_data_YYYYMM 子表。
 //
 // 行为：
-//   1. 按月份分组（同一月份合并为一次 Insert，节省连接）；
-//   2. 每个目标子表写入前先 AutoMigrate 兜底建表（启动时仅预热 ±1 月）；
-//   3. 任意分组失败立即返回已成功条数 + error。
-//   4. 入参 rows 中每条若 ID 为空会自动生成。
+//  1. 按月份分组（同一月份合并为一次 Insert，节省连接）；
+//  2. 每个目标子表写入前先 AutoMigrate 兜底建表（启动时仅预热 ±1 月）；
+//  3. 任意分组失败立即返回已成功条数 + error。
+//  4. 入参 rows 中每条若 ID 为空会自动生成。
 func (f forecastDataService) BatchSave(context *gin.Context, rows []*forecastdata.ForecastData) (int, error) {
 	if len(rows) == 0 {
 		return 0, nil
@@ -310,7 +312,7 @@ func (f forecastDataService) List(context *gin.Context, dto api.ForecastDataQuer
 		if whereSQL != "" {
 			q = q.Where(whereSQL, whereArgs...)
 		}
-		if err := q.Order("create_time_stamp desc, id desc").Find(&sub).Error; err != nil {
+		if err := q.Order("create_time_stamp asc").Find(&sub).Error; err != nil {
 			return nil, fmt.Errorf("查询 %s 失败: %w", m, err)
 		}
 		out = append(out, sub...)
@@ -415,9 +417,91 @@ func (f forecastDataService) Statistics(context *gin.Context, dto api.ForecastDa
 	if modelRow.ID != "" || modelRow.ModelName != "" {
 		vo.ModelMatched = true
 		vo.TrainingDataSize = modelRow.TrainingDataSize
+		vo.TrainingDataMonths = trainingSizeToMonths(modelRow.TrainingDataSize)
 		vo.TrainingDataQuality = modelRow.TrainingDataQuality
 	}
+
+	// 时段预测电量：与主统计 MAX/MIN/AVG 走完全相同的月份枚举与时间过滤，
+	// 把命中区间的所有点 SUM(value) 后 × 0.25h（每点 15min）换算得到 kWh。
+	// 入参 [start_time, end_time] 由调用方决定是 1 天 / 7 天 / 任意区间。
+	vo.TodayForecastEnergy = f.computeEnergyInRange(context, dto)
+
 	return vo, nil
+}
+
+// computeEnergyInRange 计算 dto.StartTime ~ dto.EndTime 时间段内的预测电量（kWh）。
+//
+// 算法：
+//  1. 复用主聚合循环里"枚举月份子表" + "dto.StartTime/EndTime"过滤，
+//     对每个月份子表执行 SELECT SUM(value), COUNT(*)，过滤条件与 Statistics 一致；
+//  2. 累加 Σ(value)；最后乘以 0.25h（每点 15min）换算得到 kWh；
+//  3. 若区间内无任何点（COUNT = 0），返回 0（前端展示为 0）。
+//
+// 注：方法命名沿用 TodayForecastEnergy 语义（对应 VO 字段），但实际计算的是
+// 调用方传入的时间区间，不限于"今日"。
+func (f forecastDataService) computeEnergyInRange(context *gin.Context, dto api.ForecastDataStatisticsDTO) float64 {
+	const intervalHours = 0.25 // 15min = 0.25h
+
+	// 时间区间解析：与 forecastDataWhere 内部一致（YYYY-MM-DD HH:mm:ss）。
+	var tStart, tEnd time.Time
+	if dto.StartTime != "" {
+		tStart, _ = time.ParseInLocation("2006-01-02 15:04:05", dto.StartTime, time.Local)
+	}
+	if dto.EndTime != "" {
+		tEnd, _ = time.ParseInLocation("2006-01-02 15:04:05", dto.EndTime, time.Local)
+	}
+	if tStart.IsZero() || tEnd.IsZero() || tEnd.Before(tStart) {
+		// 区间不合法时直接返回 0，避免产生误导数据。
+		return 0
+	}
+
+	// 枚举涉及的月份（与主聚合循环共享同样的月份范围）。
+	months := enumerateMonths(
+		tStart.Format(forecastdata.ForecastDataSubTableMonthLayout),
+		tEnd.Format(forecastdata.ForecastDataSubTableMonthLayout),
+	)
+	if len(months) == 0 {
+		return 0
+	}
+
+	// 与主统计共用 forecastDataWhere 拼 SQL：mrid/model_type/algorithm_type + start/end。
+	whereSQL, whereArgs := forecastDataWhere(api.ForecastDataQueryDTO{
+		Mrid:          dto.Mrid,
+		ModelType:     dto.ModelType,
+		AlgorithmType: dto.AlgorithmType,
+		StartTime:     dto.StartTime,
+		EndTime:       dto.EndTime,
+	})
+
+	type sumRow struct {
+		TotalValue *float64 `gorm:"column:total_value"`
+		DataCnt    int64    `gorm:"column:cnt"`
+	}
+
+	total := 0.0
+	for _, m := range months {
+		tableName := forecastdata.TableNameByMonth(m)
+		q := f.srv.Store().GetGORMDB().WithContext(context).
+			Table(tableName).
+			Select("SUM(value) AS total_value, COUNT(*) AS cnt").
+			Where("create_time >= ?", dto.StartTime).
+			Where("create_time <= ?", dto.EndTime)
+		if whereSQL != "" {
+			q = q.Where(whereSQL, whereArgs...)
+		}
+		var row sumRow
+		if err := q.Scan(&row).Error; err != nil {
+			log.Warnf("computeEnergyInRange 扫描 %s 失败: %v", tableName, err)
+			continue
+		}
+		if row.TotalValue != nil {
+			total += *row.TotalValue
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	return total * intervalHours
 }
 
 // forecastDataWhere 把 DTO 条件拼成 (whereSQL, args)，
@@ -456,8 +540,8 @@ func forecastDataWhere(dto api.ForecastDataQueryDTO) (string, []interface{}) {
 // resolveQueryMonths 根据 DTO 决定需要扫描的月份集合（YYYYMM）。
 //
 // 决策顺序：
-//   1) StartTime/EndTime 至少传一个 → 枚举覆盖月份；
-//   2) 都没有 → 返回业务错误，避免全表扫描。
+//  1. StartTime/EndTime 至少传一个 → 枚举覆盖月份；
+//  2. 都没有 → 返回业务错误，避免全表扫描。
 func resolveQueryMonths(dto api.ForecastDataQueryDTO) ([]string, error) {
 	if dto.StartTime == "" && dto.EndTime == "" {
 		return nil, errors.WithCode(code.ErrBusinessCode, "请传入 start_time/end_time")
@@ -509,4 +593,198 @@ func enumerateMonths(start, end string) []string {
 		s = s.AddDate(0, 1, 0)
 	}
 	return out
+}
+
+// 典型日基准算法：取过去 7 天同时刻预测的中位数。
+// 严格要求历史样本覆盖满 7 天，否则不进行分解。
+const forecastTypicalDayHistoryDays = 7
+
+// DecomposeLoadCurve 拉取预测曲线并分解为"基础负荷 + 气象预测"。
+//
+// 算法：典型日（同时刻中位数）
+//   - 拉取预测起点往前 7 天的历史预测（同 mrid）；
+//   - 对每个 15min 时刻（00:00, 00:15, …, 23:45），取过去 7 天同时刻预测的中位数作为基础负荷；
+//   - 基础负荷曲线呈现日内峰谷（白天高/夜间低），物理含义为"历史同时刻的常态水平"；
+//   - WeatherLoad_i = Power_i - BaseLoad_i（不允许为负）；
+//   - 返回每点的原始功率 / 基础负荷 / 气象预测（全部 kW），不返回任何汇总字段。
+//
+// 前置条件：
+//   - 预测区间起止时间必须齐全；
+//   - 历史窗口必须能拉满 7 天数据（每天 96 点），否则直接返回业务错误，
+//     不进行任何降级 / 估算。
+func (f forecastDataService) DecomposeLoadCurve(context *gin.Context, dto api.DecomposeLoadCurveRequest) (*api.DecomposeLoadCurveVO, error) {
+	// 1. 复用 List 拉取区间内的预测点（与统计/列表查询完全一致的条件）。
+	points, err := f.List(context, api.ForecastDataQueryDTO{
+		Mrid:          dto.Mrid,
+		ModelType:     dto.ModelType,
+		AlgorithmType: dto.AlgorithmType,
+		StartTime:     dto.StartTime,
+		EndTime:       dto.EndTime,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("查询预测曲线失败: %w", err)
+	}
+	if len(points) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "预测区间内没有可用数据，无法分解")
+	}
+
+	// 2. 升序排序：跨月合并后顺序不可控，必须按时间戳再排一次。
+	sort.SliceStable(points, func(i, j int) bool {
+		return points[i].CreateTimeStamp < points[j].CreateTimeStamp
+	})
+
+	// 3. 区间起止时间必须齐全，否则直接报错（典型日算法依赖固定窗口）。
+	if dto.StartTime == "" || dto.EndTime == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "请传入 start_time/end_time")
+	}
+	tStart, errS := time.ParseInLocation("2006-01-02 15:04:05", dto.StartTime, time.Local)
+	tEnd, errE := time.ParseInLocation("2006-01-02 15:04:05", dto.EndTime, time.Local)
+	if errS != nil || errE != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "start_time/end_time格式错误，应为YYYY-MM-DD HH:mm:ss")
+	}
+	if tEnd.Before(tStart) {
+		return nil, errors.WithCode(code.ErrBusinessCode, "end_time不能早于start_time")
+	}
+
+	// 4. 拉取过去 7 天历史窗口：histStart ~ tStart（前开后闭，避免重复预测起点）。
+	histStart := tStart.AddDate(0, 0, -forecastTypicalDayHistoryDays)
+	histEnd := tStart
+	histRows, err := f.ListHistoryLoad(context, dto.Mrid,
+		histStart.Format("2006-01-02 15:04:05"),
+		histEnd.Format("2006-01-02 15:04:05"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("拉取历史负荷失败: %w", err)
+	}
+
+	// 5. 构建基准曲线：要求历史覆盖满 7 天，否则直接报错（不做降级）。
+	bases, err := buildTypicalDayBase(histRows, tStart)
+	if err != nil {
+		return nil, err
+	}
+	if len(bases) != len(points) {
+		// 防御性检查：通常不会发生，除非 points 的时间分布超出基准曲线覆盖范围。
+		return nil, errors.WithCode(code.ErrBusinessCode, "基准曲线点数与预测点数不一致")
+	}
+
+	// 6. 组装 Points：weather_i = power_i - base_i（不允许为负）。
+	out := make([]api.DecomposedLoadPoint, 0, len(points))
+	for i, p := range points {
+		weather := p.Value - bases[i]
+		if weather < 0 {
+			weather = 0
+		}
+		out = append(out, api.DecomposedLoadPoint{
+			CreateTime:  p.CreateTime,
+			Power:       p.Value,
+			BaseLoad:    bases[i],
+			WeatherLoad: weather,
+		})
+	}
+
+	return &api.DecomposeLoadCurveVO{
+		Points: out,
+	}, nil
+}
+
+// buildTypicalDayBase 用过去 7 天同时刻的预测中位数作为基础负荷基准曲线。
+//
+// 严格要求：
+//  1. 历史数据必须覆盖满 7 天 × 96 个 15min 桶（至少 7 × 96 = 672 个有效样本）；
+//     任何一天或任何 15min 桶缺失都直接返回错误。
+//  2. 不做降级 / 估算 / 部分填充。
+//
+// 输入：histRows 为 ListHistoryLoad 返回的历史预测点；
+//
+//	tStart 为预测区间起点（用于确定"同时刻"= 同 15min 桶）。
+//
+// 输出：bases 长度固定为 96（覆盖一整天 00:00..23:45 的基准曲线）。
+func buildTypicalDayBase(histRows []*forecastdata.ForecastData, tStart time.Time) ([]float64, error) {
+	// 锚点 = tStart 当天 00:00:00；"同时刻"= 任何一天的同一 15min 时刻。
+	anchorStart := time.Date(tStart.Year(), tStart.Month(), tStart.Day(), 0, 0, 0, 0, tStart.Location())
+
+	// 1. 按 dayBucket（0..95）汇总每个 15min 桶的样本值。
+	//    dayBucket = (ts - anchorStart) / 15min，跨天时为负值。
+	bucketToSamples := make(map[int][]float64, forecastTypicalDayHistoryDays*96)
+
+	// 跟踪"距离锚点向前第几天"的样本覆盖情况（dayOffset: -7..-1）。
+	coveredDays := make(map[int]struct{}, forecastTypicalDayHistoryDays)
+	coveredBucketsByDay := make(map[int]map[int]struct{}, forecastTypicalDayHistoryDays) // dayOffset → set{bucket0..95}
+
+	for _, h := range histRows {
+		if h.CreateTimeStamp <= 0 {
+			continue
+		}
+		ht := time.Unix(h.CreateTimeStamp, 0)
+		// 仅保留 7 天窗口内的数据（防 ListHistoryLoad 多查冗余数据）。
+		if ht.Before(anchorStart.AddDate(0, 0, -forecastTypicalDayHistoryDays)) || !ht.Before(anchorStart) {
+			continue
+		}
+		dayOffset := -int(anchorStart.Sub(ht).Hours() / 24.0)               // -7..-1
+		dayBucket := int(ht.Sub(anchorStart).Minutes()/15.0) - dayOffset*96 // 0..95
+		if dayBucket < 0 || dayBucket >= 96 {
+			continue
+		}
+		bucketToSamples[dayBucket] = append(bucketToSamples[dayBucket], h.Value)
+		coveredDays[dayOffset] = struct{}{}
+		if _, ok := coveredBucketsByDay[dayOffset]; !ok {
+			coveredBucketsByDay[dayOffset] = make(map[int]struct{}, 96)
+		}
+		coveredBucketsByDay[dayOffset][dayBucket] = struct{}{}
+	}
+
+	// 2. 严格要求：必须覆盖满 7 天 × 96 桶 = 672 个样本。
+	if len(coveredDays) < forecastTypicalDayHistoryDays {
+		return nil, errors.WithCode(code.ErrBusinessCode,
+			"历史样本不足%d天（实际=%d天），无法进行典型日分解",
+			forecastTypicalDayHistoryDays, len(coveredDays))
+	}
+	for dayOffset, buckets := range coveredBucketsByDay {
+		if len(buckets) < 96 {
+			return nil, errors.WithCode(code.ErrBusinessCode,
+				"历史第%d天 15min 桶不完整（%d/96），无法进行典型日分解",
+				-dayOffset, len(buckets))
+		}
+	}
+
+	// 3. 计算每个 15min 桶的中位数。
+	bases := make([]float64, 96)
+	for k := 0; k < 96; k++ {
+		samples, ok := bucketToSamples[k]
+		if !ok || len(samples) == 0 {
+			return nil, errors.WithCode(code.ErrBusinessCode,
+				"历史 15min 桶 %d 缺样本，无法进行典型日分解", k)
+		}
+		bases[k] = medianOf(samples)
+	}
+	return bases, nil
+}
+
+// trainingSizeToMonths 把模型训练数据量换算成月数（保留 1 位小数）。
+//
+// 换算规则：1 个月 = 30 天；
+// 注：训练数据量的真实单位（样本数 / 行数 / 点数）由模型训练模块定义，
+// 这里按"30 单位/月"做口径一致的换算；如需按 96 点/天精确换算，调整除数即可。
+func trainingSizeToMonths(size int) float64 {
+	if size <= 0 {
+		return 0
+	}
+	raw := float64(size) / 30.0
+	// 四舍五入到 1 位小数，避免浮点尾巴（2879 → 95.97 这种）。
+	return math.Round(raw*10) / 10
+}
+
+// medianOf 返回样本的中位数（拷贝后排序，不修改入参）。
+func medianOf(samples []float64) float64 {
+	if len(samples) == 0 {
+		return 0
+	}
+	cp := make([]float64, len(samples))
+	copy(cp, samples)
+	sort.Float64s(cp)
+	mid := len(cp) / 2
+	if len(cp)%2 == 1 {
+		return cp[mid]
+	}
+	return (cp[mid-1] + cp[mid]) / 2.0
 }

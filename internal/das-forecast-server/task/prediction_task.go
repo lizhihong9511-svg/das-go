@@ -16,6 +16,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/tbaseforecastmodel"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	"github.com/gin-gonic/gin"
 )
 
 // PredictionTaskOptions 预测定时任务配置。

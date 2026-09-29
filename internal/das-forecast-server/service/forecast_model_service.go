@@ -2,12 +2,19 @@ package service
 
 import (
 	"fmt"
+	"mime/multipart"
+	"os"
+	"path/filepath"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
+	"git.utapp.cn/das-go/internal/das-forecast-server/httpclient"
+	"git.utapp.cn/das-go/internal/das-forecast-server/options"
 	"git.utapp.cn/das-go/internal/das-forecast-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
-	"time"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/tbaseforecastmodel"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
@@ -36,16 +43,155 @@ func (f forecastModelService) Add(context *gin.Context, t *tbaseforecastmodel.TB
 	return true, nil
 }
 
-// Delete 按 ID 物理删除预测模型
+// AddWithExcel 新增预测模型并同时保存上传的 Excel 文件到 options.ForecastExcelUploadPath。
+// 流程：
+//  1. 生成 id（覆盖 t.ID）；
+//  2. 保存文件到 {UploadPath}/{id}_{YYYYMMDDHHMMSS}.xlsx，拿绝对路径；
+//  3. 把绝对路径写入 t.ExcelPath 并 Create 到数据库；
+//  4. 若数据库写入失败，回滚删除刚保存的文件，避免脏文件残留。
+//
+// 返回新创建的预测模型 id。
+func (f forecastModelService) AddWithExcel(context *gin.Context, t *tbaseforecastmodel.TBaseForecastModel, file *multipart.FileHeader) (string, error) {
+	if t == nil {
+		return "", errors.WithCode(code.ErrBusinessCode, "预测模型参数为空")
+	}
+
+	// 1. 生成 id。
+	t.ID = utils.GenerateID()
+	//初始化都是待训练
+	t.Status = api.StatusNoTrain
+	t.CreateTime = time.Now().Format("2006-01-02 15:04:05")
+
+	// 2. 解析上传目录。
+	uploadDir := options.GetExcelUploadPath()
+	if uploadDir == "" {
+		uploadDir = "./uploads/forecast/excel/"
+	}
+	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
+		return "", fmt.Errorf("创建上传目录失败: %w", err)
+	}
+
+	// 3. 文件名规则：{id}_{YYYYMMDDHHMMSS}.xlsx（保留原始扩展名，空则默认 .xlsx）。
+	var fileName string
+	if file != nil {
+		ext := filepath.Ext(file.Filename)
+		if ext == "" {
+			ext = ".xlsx"
+		}
+		fileName = fmt.Sprintf("%s_%s%s", t.ID, time.Now().Format("20060102150405"), ext)
+	} else {
+		// 不传文件时给一个默认占位（保持接口幂等；业务可自行忽略 excel_path 字段）。
+		fileName = fmt.Sprintf("%s_%s.xlsx", t.ID, time.Now().Format("20060102150405"))
+	}
+	absPath, err := filepath.Abs(filepath.Join(uploadDir, fileName))
+	if err != nil {
+		return "", fmt.Errorf("解析保存路径失败: %w", err)
+	}
+
+	// 4. 保存文件（仅在传入 file 时执行）。
+	if file != nil {
+		if err := context.SaveUploadedFile(file, absPath); err != nil {
+			return "", fmt.Errorf("保存上传文件失败: %w", err)
+		}
+		t.ExcelPath = absPath
+	}
+
+	// 5. 落库；失败时把已保存的文件回滚删除，避免脏文件残留。
+	db := f.srv.Store().GetGORMDB().WithContext(context)
+	if err := db.Create(t).Error; err != nil {
+		if file != nil {
+			if rmErr := os.Remove(absPath); rmErr != nil {
+				log.Warnf("数据库写入失败，删除已保存文件 %s 失败: %v", absPath, rmErr)
+			}
+		}
+		return "", fmt.Errorf("新增预测模型失败: %w", err)
+	}
+
+	return t.ID, nil
+}
+
+// Delete 按 ID 物理删除预测模型 + 联动清理关联的 Excel 文件。
+//
+// 修复点（之前 Delete 看起来成功但记录没真删掉的根因）：
+//  1. 之前的实现不检查 RowsAffected，命中 0 行也返回 (true, nil) ——
+//     如果 id 拼写或前端传参异常就完全静默成功，运维会误以为是后端 bug；
+//  2. 没有联动清理 Excel 文件，删除模型后 server 上 Excel 会变成孤儿文件。
+//
+// 新语义：
+//   - id 为空 / 模型不存在（0 行受影响）→ 业务错误；
+//   - DB 删除成功后再 best-effort 删除 Excel 文件，失败仅 warn 不影响业务正确性；
+//   - 返回 (true, nil)。
 func (f forecastModelService) Delete(context *gin.Context, id string) (bool, error) {
 	if id == "" {
 		return false, errors.WithCode(code.ErrBusinessCode, "id不能为空")
 	}
-	err := f.srv.Store().GetGORMDB().WithContext(context).
-		Where("id = ?", id).
-		Delete(&tbaseforecastmodel.TBaseForecastModel{}).Error
-	if err != nil {
+	db := f.srv.Store().GetGORMDB().WithContext(context)
+
+	// 1. 先把记录查出来，拿到 excel_path（用于删除后清理文件）。
+	var existing tbaseforecastmodel.TBaseForecastModel
+	if err := db.Where("id = ?", id).First(&existing).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, errors.WithCode(code.ErrBusinessCode, "预测模型不存在")
+		}
 		return false, err
+	}
+
+	// 2. 物理删除。
+	res := db.Where("id = ?", id).Delete(&tbaseforecastmodel.TBaseForecastModel{})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	if res.RowsAffected == 0 {
+		// 防御性：刚才 First 明明命中，这里却说没删掉 —— 通常意味着并发删除。
+		return false, errors.WithCode(code.ErrBusinessCode, "预测模型已被并发删除")
+	}
+
+	// 3. 联动清理 Excel 文件（best-effort，失败仅记日志）。
+	if existing.ExcelPath != "" {
+		if rmErr := os.Remove(existing.ExcelPath); rmErr != nil && !os.IsNotExist(rmErr) {
+			log.Warnf("清理已删除模型的 Excel 文件 %s 失败: %v（数据库记录已删除，运维可手动清理）", existing.ExcelPath, rmErr)
+		}
+	}
+
+	return true, nil
+}
+
+// statusApply 模型启用后的状态值（业务约定，与 prediction_task 里的 status='Apply' 过滤对齐）。
+const statusApply = "Apply"
+
+// Apply 启用模型：仅更新 status="Apply" 与 apply_time=now，不动其他业务字段。
+//
+// 设计动机：
+//   - 老 Update 也能把 status 改成 Apply 并刷新 apply_time，但同时还会覆盖
+//     model_name / description / mrid，与"应用"的最小动作语义不符；
+//   - 前端"应用"按钮只需要确认这次启用动作，把整行覆盖能力暴露给它既不安全
+//     也容易被误用；
+//   - 单独接口便于将来加审计 / 鉴权 / 业务事件通知。
+//
+// 语义：
+//   - id 为空 → 业务错误；
+//   - 模型不存在 → 业务错误；
+//   - 幂等：重复 Apply 仅刷新 apply_time（前端可重复点击）。
+func (f forecastModelService) Apply(context *gin.Context, id string) (bool, error) {
+	if id == "" {
+		return false, errors.WithCode(code.ErrBusinessCode, "id不能为空")
+	}
+	db := f.srv.Store().GetGORMDB().WithContext(context)
+
+	// 1. 先查记录存在性，给前端更精确的错误。
+	var existing tbaseforecastmodel.TBaseForecastModel
+	if err := db.Where("id = ?", id).First(&existing).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, errors.WithCode(code.ErrBusinessCode, "预测模型不存在")
+		}
+		return false, err
+	}
+
+	// 2. 仅更新状态与应用时间。
+	existing.Status = api.StatusApply
+	existing.ApplyTime = time.Now().Format("2006-01-02 15:04:05")
+	if err := db.Save(&existing).Error; err != nil {
+		return false, fmt.Errorf("更新模型应用状态失败: %w", err)
 	}
 	return true, nil
 }
@@ -74,6 +220,86 @@ func (f forecastModelService) Update(context *gin.Context, t *tbaseforecastmodel
 	}
 	if err := db.Save(&existing).Error; err != nil {
 		return false, err
+	}
+	return true, nil
+}
+
+// UpdateWithExcel 更新预测模型 +（可选）保存上传的 Excel 文件。
+//
+// 行为：
+//  1. 校验 id 必填 + 模型存在；
+//  2. file 非空时：保存到 options.ForecastExcelUploadPath/{id}_{YYYYMMDDHHMMSS}.xlsx，
+//     把绝对路径写入 t.ExcelPath，再走 Save 落库；落库失败回滚删除文件；
+//  3. file 为空时：仅按业务字段更新，excel_path 保持原值不变。
+//  4. 落库成功后，若旧 excel_path 存在且与新路径不同，则清理旧文件，避免目录积累；
+//     旧文件缺失时静默跳过，不影响业务正确性。
+func (f forecastModelService) UpdateWithExcel(context *gin.Context, t *tbaseforecastmodel.TBaseForecastModel, file *multipart.FileHeader) (bool, error) {
+	if t == nil || t.ID == "" {
+		return false, errors.WithCode(code.ErrBusinessCode, "id不能为空")
+	}
+	db := f.srv.Store().GetGORMDB().WithContext(context)
+
+	var existing tbaseforecastmodel.TBaseForecastModel
+	if err := db.Where("id = ?", t.ID).First(&existing).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, errors.WithCode(code.ErrBusinessCode, "预测模型不存在")
+		}
+		return false, err
+	}
+	// 记下旧文件路径，落库成功后用于清理（防止目录积累）。
+	oldExcelPath := existing.ExcelPath
+	existing.Description = t.Description
+	existing.Mrid = t.Mrid
+	existing.SubregionMrid = t.SubregionMrid
+	existing.Name = t.Name
+	// 2. 可选文件：保存到 {UploadPath}/{id}_{YYYYMMDDHHMMSS}.xlsx。
+	var newExcelPath string
+	var savedFile bool
+	if file != nil {
+		uploadDir := options.GetExcelUploadPath()
+		if uploadDir == "" {
+			uploadDir = "./uploads/forecast/excel/"
+		}
+		if err := os.MkdirAll(uploadDir, 0o755); err != nil {
+			return false, fmt.Errorf("创建上传目录失败: %w", err)
+		}
+
+		ext := filepath.Ext(file.Filename)
+		if ext == "" {
+			ext = ".xlsx"
+		}
+		fileName := fmt.Sprintf("%s_%s%s", t.ID, time.Now().Format("20060102150405"), ext)
+		absPath, err := filepath.Abs(filepath.Join(uploadDir, fileName))
+		if err != nil {
+			return false, fmt.Errorf("解析保存路径失败: %w", err)
+		}
+		if err := context.SaveUploadedFile(file, absPath); err != nil {
+			return false, fmt.Errorf("保存上传文件失败: %w", err)
+		}
+		newExcelPath = absPath
+		savedFile = true
+		existing.ExcelPath = absPath
+	}
+
+	// 3. 落库；失败时若上传了文件则回滚删除，避免脏文件残留。
+	if err := db.Save(&existing).Error; err != nil {
+		if savedFile {
+			if rmErr := os.Remove(newExcelPath); rmErr != nil {
+				log.Warnf("数据库更新失败，删除已保存文件 %s 失败: %v", newExcelPath, rmErr)
+			}
+		}
+		return false, fmt.Errorf("更新预测模型失败: %w", err)
+	}
+
+	// 4. 落库成功后清理旧 Excel 文件：
+	//    - 仅在本次实际上传了新文件时清理（避免误删老附件）；
+	//    - 新旧路径不同才删（防御性，正常不会相等）；
+	//    - 文件不存在时静默跳过（已被外部清理 / 第一次清盘路径）。
+	if savedFile && oldExcelPath != "" && oldExcelPath != newExcelPath {
+		if rmErr := os.Remove(oldExcelPath); rmErr != nil && !os.IsNotExist(rmErr) {
+			// 文件删除失败不阻塞业务正确性（数据库已是新路径），仅记日志供运维清理。
+			log.Warnf("清理旧 Excel 文件 %s 失败: %v（数据库已更新为新路径，业务无影响）", oldExcelPath, rmErr)
+		}
 	}
 	return true, nil
 }
@@ -129,9 +355,9 @@ func (f forecastModelService) GetByMrid(context *gin.Context, mrid string) (*tba
 
 func (f forecastModelService) Page(context *gin.Context, dto api.ModelQueryPageDTO) ([]*tbaseforecastmodel.TBaseForecastModel, int64, error) {
 	var out []*tbaseforecastmodel.TBaseForecastModel
-	query := f.srv.Store().GetGORMDB().WithContext(context)
+	query := f.srv.Store().GetGORMDB().WithContext(context).Model(&tbaseforecastmodel.TBaseForecastModel{})
 	if dto.ModelName != "" {
-		query = query.Where("model_name LIKE ?", "%"+dto.ModelName+"%")
+		query = query.Where("model_name LIKE ? or name LIKE ?", "%"+dto.ModelName+"%", "%"+dto.ModelName+"%")
 	}
 	if dto.ModelType != "" {
 		query = query.Where("model_type = ?", dto.ModelType)
@@ -163,4 +389,140 @@ func (f forecastModelService) Page(context *gin.Context, dto api.ModelQueryPageD
 		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
 	}
 	return out, total, nil
+}
+
+// Train 触发模型训练：按 id 查记录 → 解析已保存的 Excel → 按 (model_type, algorithm_type)
+// 路由到上游训练服务 → 上游 200 后回写训练数据量 + 状态。
+//
+// 失败语义（所有阶段都给业务错误）：
+//   - id 为空 → 业务错误；
+//   - 模型不存在 → 业务错误；
+//   - excel_path 为空或文件不存在 → 业务错误；
+//   - 解析失败 / 样本数 < 1344 → 业务错误；
+//   - 未配置 (model_type, algorithm_type) 对应的训练 URL → 业务错误；
+//   - 上游非 200 → 业务错误（携带上游 message）。
+//
+// 落库策略：训练成功后才回写 training_data_size / status；
+// 落库失败仅记日志，不重试也不冲销上游（训练动作已发生）。
+func (f forecastModelService) Train(context *gin.Context, id string) (*httpclient.TrainResult, int, error) {
+	if id == "" {
+		return nil, 0, errors.WithCode(code.ErrBusinessCode, "id不能为空")
+	}
+	db := f.srv.Store().GetGORMDB().WithContext(context)
+
+	// 1. 查模型。
+	var m tbaseforecastmodel.TBaseForecastModel
+	if err := db.Where("id = ?", id).First(&m).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, 0, errors.WithCode(code.ErrBusinessCode, "预测模型不存在")
+		}
+		return nil, 0, err
+	}
+
+	// 2. 校验 Excel 路径 + 文件存在。
+	if m.ExcelPath == "" {
+		return nil, 0, errors.WithCode(code.ErrBusinessCode, "模型未上传训练数据文件")
+	}
+	if _, statErr := os.Stat(m.ExcelPath); statErr != nil {
+		if os.IsNotExist(statErr) {
+			return nil, 0, errors.WithCode(code.ErrBusinessCode, "训练数据文件不存在")
+		}
+		return nil, 0, fmt.Errorf("检查训练数据文件失败: %w", statErr)
+	}
+
+	// 3. 解析 Excel → {mrid, load_data}（要求 ≥14 天 × 96 点）。
+	payload, err := utils.ParseTrainingExcel(m.ExcelPath, m.Mrid, nil)
+	if err != nil {
+		return nil, 0, errors.WithCode(code.ErrBusinessCode, "解析训练Excel失败: %v", err)
+	}
+
+	// 4. 构造训练客户端并调用上游（按 model_type:algorithm_type 路由）。
+	cli := httpclient.NewDefaultTrainingClient()
+	result, callErr := cli.Train(context.Request.Context(), m.ModelType, m.AlgorithmType, payload)
+	if callErr != nil {
+		// 上游失败：直接给业务错误，不回写训练数据量 / 状态。
+		return result, len(payload.LoadData), errors.WithCode(code.ErrBusinessCode, "调用训练服务失败: %v", callErr)
+	}
+
+	// 5. 上游成功 → 回写训练数据量与状态（落库失败仅记日志，不冲销上游）。
+	m.TrainingDataSize = len(payload.LoadData)
+	m.Status = api.StatusTraining
+	if saveErr := db.Save(&m).Error; saveErr != nil {
+		log.Warnf("训练结果回写数据库失败: id=%s, err=%v（训练已成功生效，不影响业务正确性）", m.ID, saveErr)
+	}
+
+	return result, len(payload.LoadData), nil
+}
+
+// GetExcelInfo 取指定模型记录的训练 Excel 元信息（createTime / fileName / fileSize）。
+//
+// 注意：
+//   - 这里复用 forecastModelService.Get；其内部已校验 ID 必填；
+//     我们额外补"模型未上传 Excel"的业务错误，避免前端拿到 nil 后还要再行猜。
+//   - 文件不存在场景：仍返回元信息，但 fileSize = 0；让前端可区分"未上传"和"已丢失"。
+func (f forecastModelService) GetExcelInfo(context *gin.Context, id string) (*api.ExcelInfoVO, error) {
+	if id == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "id不能为空")
+	}
+	m, err := f.Get(context, id)
+	if err != nil {
+		return nil, err
+	}
+	if m == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "预测模型不存在")
+	}
+	if m.ExcelPath == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "模型未上传训练数据文件")
+	}
+
+	vo := &api.ExcelInfoVO{
+		ID:         m.ID,
+		CreateTime: m.CreateTime,
+		FileName:   filepath.Base(m.ExcelPath), // 仅暴露文件名，不暴露服务器目录
+		FileSize:   0,
+	}
+	if fi, statErr := os.Stat(m.ExcelPath); statErr == nil {
+		vo.FileSize = fi.Size()
+	} else if !os.IsNotExist(statErr) {
+		// 非 "不存在" 的 stat 错误：报业务错误（避免静默吞错）。
+		return nil, fmt.Errorf("读取文件信息失败: %w", statErr)
+	}
+	return vo, nil
+}
+
+// DownloadExcel 取指定模型记录的训练 Excel 用于下载。
+//
+// 语义：
+//   - id / 模型存在性 / excel_path 必填校验与 GetExcelInfo 保持一致；
+//   - 文件物理不存在时给业务错误（前端应回 404 提示，不下发 0 字节文件）。
+//
+// 返回值：
+//   - fileName  给前端做 download 文件名（"建议另存为"）；
+//   - absPath   给 controller.FileAttachment 取真实流。
+func (f forecastModelService) DownloadExcel(context *gin.Context, id string) (fileName, absPath string, err error) {
+	if id == "" {
+		return "", "", errors.WithCode(code.ErrBusinessCode, "id不能为空")
+	}
+	m, err := f.Get(context, id)
+	if err != nil {
+		return "", "", err
+	}
+	if m == nil {
+		return "", "", errors.WithCode(code.ErrBusinessCode, "预测模型不存在")
+	}
+	if m.ExcelPath == "" {
+		return "", "", errors.WithCode(code.ErrBusinessCode, "模型未上传训练数据文件")
+	}
+
+	abs, absErr := filepath.Abs(m.ExcelPath)
+	if absErr != nil {
+		return "", "", fmt.Errorf("解析文件路径失败: %w", absErr)
+	}
+	if _, statErr := os.Stat(abs); statErr != nil {
+		if os.IsNotExist(statErr) {
+			return "", "", errors.WithCode(code.ErrBusinessCode, "训练数据文件不存在")
+		}
+		return "", "", fmt.Errorf("检查训练数据文件失败: %w", statErr)
+	}
+	return filepath.Base(abs), abs, nil
 }

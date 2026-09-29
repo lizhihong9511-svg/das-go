@@ -90,6 +90,14 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
+		// 把 Excel 上传路径注入 options 全局持有者，供 forecast_model_service.ImportExcel 使用。
+		options.SetExcelUploadPath(opts.ForecastExcelUploadPath)
+		log.Infof("Excel 上传根目录: %s", options.GetExcelUploadPath())
+
+		// 把训练服务 URL 表注入 options 全局持有者，供 TrainingClient 按 (model_type, algorithm_type) 路由。
+		options.SetTrainURLs(opts.ForecastTrainURLs)
+		log.Infof("训练服务 URL 表初始化完成，已配置路由数: %d", len(opts.ForecastTrainURLs))
+
 		// 启动预测准确率定时任务（每日 23:50:00）。
 		// 任务自管后台 goroutine，服务退出时由 OS 终止。
 		accuracyTask := task.NewAccuracyTask(service.NewService().ForecastAccuracyService(), &task.AccuracyTaskOptions{
