@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"git.utapp.cn/das-go/internal/pkg/common"
 	"mime/multipart"
 	"os"
 	"path/filepath"
@@ -33,8 +34,8 @@ func newForecastModelService(srv srv_interface.Server) srv_interface.ForecastMod
 }
 
 func (f forecastModelService) Add(context *gin.Context, t *tbaseforecastmodel.TBaseForecastModel) (bool, error) {
-	//给id赋值使用zTz1Rk1bS4T格式，确保唯一性
-	t.ID = utils.GenerateID()
+	//给id赋值使用雪花id格式，确保唯一性
+	t.ID = common.GenerateID()
 	t.CreateTime = time.Now().Format("2006-01-02 15:04:05")
 	err := f.srv.Store().GetGORMDB().WithContext(context).Create(t).Error
 	if err != nil {
@@ -45,6 +46,7 @@ func (f forecastModelService) Add(context *gin.Context, t *tbaseforecastmodel.TB
 
 // AddWithExcel 新增预测模型并同时保存上传的 Excel 文件到 options.ForecastExcelUploadPath。
 // 流程：
+//  0. 联合唯一性校验：mrid + model_type + algorithm_type 不能与已有记录重复；
 //  1. 生成 id（覆盖 t.ID）；
 //  2. 保存文件到 {UploadPath}/{id}_{YYYYMMDDHHMMSS}.xlsx，拿绝对路径；
 //  3. 把绝对路径写入 t.ExcelPath 并 Create 到数据库；
@@ -56,8 +58,23 @@ func (f forecastModelService) AddWithExcel(context *gin.Context, t *tbaseforecas
 		return "", errors.WithCode(code.ErrBusinessCode, "预测模型参数为空")
 	}
 
+	db := f.srv.Store().GetGORMDB().WithContext(context)
+
+	// 0. 联合唯一性预检：mrid + model_type + algorithm_type 不能与已有记录重复。
+	//    命中则直接返回业务错误，避免后续白白落盘 Excel 与抢 id。
+	var dup tbaseforecastmodel.TBaseForecastModel
+	if err := db.Where("mrid = ? AND model_type = ? AND algorithm_type = ?",
+		t.Mrid, t.ModelType, t.AlgorithmType).
+		First(&dup).Error; err == nil {
+		return "", errors.WithCode(code.ErrBusinessCode,
+			"台账[%s]模型类型[%s]算法类型[%s]已存在",
+			t.Mrid, t.ModelType, t.AlgorithmType)
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", fmt.Errorf("联合唯一性校验失败: %w", err)
+	}
+
 	// 1. 生成 id。
-	t.ID = utils.GenerateID()
+	t.ID = common.GenerateID()
 	//初始化都是待训练
 	t.Status = api.StatusNoTrain
 	t.CreateTime = time.Now().Format("2006-01-02 15:04:05")
@@ -97,7 +114,6 @@ func (f forecastModelService) AddWithExcel(context *gin.Context, t *tbaseforecas
 	}
 
 	// 5. 落库；失败时把已保存的文件回滚删除，避免脏文件残留。
-	db := f.srv.Store().GetGORMDB().WithContext(context)
 	if err := db.Create(t).Error; err != nil {
 		if file != nil {
 			if rmErr := os.Remove(absPath); rmErr != nil {

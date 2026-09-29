@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"git.utapp.cn/das-go/internal/pkg/common"
 	"math"
 	"sort"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/tbaseforecastmodel"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
-	"git.utapp.cn/das-go/internal/das-forecast-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -48,7 +48,7 @@ func (f forecastDataService) Add(context *gin.Context, d *forecastdata.ForecastD
 	if d == nil {
 		return false, errors.WithCode(code.ErrBusinessCode, "数据不能为空")
 	}
-	d.ID = utils.GenerateID()
+	d.ID = common.GenerateID()
 	d.CreateTimeStamp = ensureMonthTimestamp(d)
 	if d.CreateTime == "" {
 		d.CreateTime = time.Unix(d.CreateTimeStamp, 0).Format("2006-01-02 15:04:05")
@@ -89,7 +89,7 @@ func (f forecastDataService) BatchSave(context *gin.Context, rows []*forecastdat
 			continue
 		}
 		if d.ID == "" {
-			d.ID = utils.GenerateID()
+			d.ID = common.GenerateID()
 		}
 		d.CreateTimeStamp = ensureMonthTimestamp(d)
 		if d.CreateTime == "" {
