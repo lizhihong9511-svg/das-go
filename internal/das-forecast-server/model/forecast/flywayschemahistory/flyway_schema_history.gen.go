@@ -5,7 +5,6 @@
 package flywayschemahistory
 
 import (
-	"database/sql"
 	"time"
 )
 
@@ -28,15 +27,15 @@ const (
 type FlywaySchemaHistory struct {
 
 	// Required: true
-	InstalledRank int32          `gorm:"column:installed_rank;primaryKey;autoIncrement:false" json:"installedRank" valid:"installedRank"`
-	Version       sql.NullString `gorm:"column:version" json:"version" valid:"version"`
+	InstalledRank int32  `gorm:"column:installed_rank;primaryKey;autoIncrement:false" json:"installedRank" valid:"installedRank"`
+	Version       string `gorm:"column:version" json:"version" valid:"version"`
 	// Required: true
 	Description string `gorm:"column:description;not null" json:"description" valid:"description"`
 	// Required: true
 	Type string `gorm:"column:type;not null" json:"type" valid:"type"`
 	// Required: true
-	Script   string        `gorm:"column:script;not null" json:"script" valid:"script"`
-	Checksum sql.NullInt64 `gorm:"column:checksum" json:"checksum" valid:"checksum"`
+	Script   string `gorm:"column:script;not null" json:"script" valid:"script"`
+	Checksum int64  `gorm:"column:checksum" json:"checksum" valid:"checksum"`
 	// Required: true
 	InstalledBy string `gorm:"column:installed_by;not null" json:"installedBy" valid:"installedBy"`
 	// Required: true
@@ -44,7 +43,7 @@ type FlywaySchemaHistory struct {
 	// Required: true
 	ExecutionTime int32 `gorm:"column:execution_time;not null" json:"executionTime" valid:"executionTime"`
 	// Required: true
-	Success sql.RawBytes `gorm:"column:success;not null;uniqueIndex:flyway_schema_history_s_idx,priority:1" json:"success" valid:"success"`
+	Success int `gorm:"column:success;not null;" json:"success" valid:"success"`
 }
 
 // TableName FlywaySchemaHistory's table name
