@@ -36,6 +36,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallRegionRouter(g)
 	controller.InstallSubregionRouter(g)
 	controller.InstallFeederRouter(g)
+	controller.InstallBaseTagRouter(g)
 	controller.InstallRadioAreaRouter(g)
 	controller.InstallElectricityUserRouter(g)
 	controller.InstallPowerAreaRouter(g)

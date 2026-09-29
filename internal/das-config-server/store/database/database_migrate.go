@@ -53,6 +53,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasetag"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagelevel"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstarthistory"
@@ -114,6 +115,7 @@ func migrateDatabase(db *gorm.DB) error {
 		&t_radio_area_error.TRadioAreaError{},
 		// &t_record.TRecord{},  // 已移除：record 表属于季度DB，不在 config 数据源中
 		&t_ring_alarm.TRingAlarm{},
+		&tbasetag.TBaseTag{},
 		//--------------------------yfk-config表------------------------------
 		&tbasealarmcategory.TBaseAlarmCategory{},
 		&tbasealarmlevel.TBaseAlarmLevel{},
