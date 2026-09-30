@@ -32,6 +32,123 @@ definitions:
         description: 操作类型
         type: string
     type: object
+  api.YcSetReqDTO:
+    properties:
+      desc:
+        description: 描述
+        type: string
+      deviceId:
+        description: 设备ID
+        type: string
+      deviceName:
+        description: 设备名称
+        type: string
+      electricityUserMrid:
+        description: 用电用户MRID
+        type: string
+      feederMrid:
+        description: 馈线ID
+        type: string
+      feederName:
+        description: 馈线名称
+        type: string
+      graphId:
+        description: 图形ID
+        type: string
+      name:
+        description: 点位名称
+        type: string
+      operator:
+        description: 操作人
+        type: string
+      pointId:
+        description: 点id
+        type: string
+      pointType:
+        description: 点类型
+        type: string
+      powerAreaMrid:
+        description: 供电区域MRID
+        type: string
+      radioAreaMrid:
+        description: 台区ID
+        type: string
+      radioAreaName:
+        description: 台区名称
+        type: string
+      reason:
+        description: 操作原因
+        type: string
+      stationMrid:
+        description: 变电站ID
+        type: string
+      stationName:
+        description: 变电站名称
+        type: string
+      subregionMrid:
+        description: 子区域MRID
+        type: string
+      value:
+        description: 遥测值
+        type: number
+    type: object
+  api.YxSetReqDTO:
+    properties:
+      desc:
+        description: 描述
+        type: string
+      deviceId:
+        description: 设备ID
+        type: string
+      deviceName:
+        description: 设备名称
+        type: string
+      electricityUserMrid:
+        description: 用电用户MRID
+        type: string
+      feederMrid:
+        description: 馈线ID
+        type: string
+      feederName:
+        description: 馈线名称
+        type: string
+      graphId:
+        description: 图形ID
+        type: string
+      name:
+        description: 点位名称
+        type: string
+      operator:
+        description: 操作人
+        type: string
+      pointId:
+        description: 点位ID
+        type: string
+      powerAreaMrid:
+        description: 供电区域MRID
+        type: string
+      radioAreaMrid:
+        description: 台区ID
+        type: string
+      radioAreaName:
+        description: 台区名称
+        type: string
+      reason:
+        description: 操作原因
+        type: string
+      stationMrid:
+        description: 变电站ID
+        type: string
+      stationName:
+        description: 变电站名称
+        type: string
+      subregionMrid:
+        description: 子区域MRID
+        type: string
+      value:
+        description: 遥信值
+        type: integer
+    type: object
   api.YxYcYkLockReqDTO:
     properties:
       deviceId:
@@ -168,6 +285,74 @@ paths:
       summary: 操作记录数据查询接口(列表)
       tags:
       - 历史操作记录管理
+  /yc/newManualSetYc:
+    post:
+      consumes:
+      - application/json
+      description: 遥测置数操作
+      parameters:
+      - description: 置数参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.YcSetReqDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 遥测置数-送检
+      tags:
+      - 遥测置数管理
+  /yx/batchManualSetYx:
+    post:
+      consumes:
+      - application/json
+      description: 批量遥信置位操作
+      parameters:
+      - description: 批量置位参数
+        in: body
+        name: body
+        required: true
+        schema:
+          items:
+            $ref: '#/definitions/api.YxSetReqDTO'
+          type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 遥信批量置位-送检
+      tags:
+      - 遥信置位管理
+  /yx/newManualSetYx:
+    post:
+      consumes:
+      - application/json
+      description: 单条遥信置位操作
+      parameters:
+      - description: 置位参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.YxSetReqDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 遥信置位-送检
+      tags:
+      - 遥信置位管理
   /yxLock/yxLock:
     post:
       consumes:

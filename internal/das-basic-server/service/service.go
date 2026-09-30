@@ -14,6 +14,8 @@ import (
 type Service struct {
 	historyOperateService HistoryOperateService
 	yxLockService         YxLockService
+	yxSetService          YxSetService
+	ycSetService          YcSetService
 	store                 store.Factory
 }
 
@@ -42,4 +44,20 @@ func (s *Service) YxLockService() YxLockService {
 		s.yxLockService = newYxLockService(s.store.HistoryOperateRepository())
 	}
 	return s.yxLockService
+}
+
+// YxSetService 创建遥信置位服务
+func (s *Service) YxSetService() YxSetService {
+	if s.yxSetService == nil {
+		s.yxSetService = newYxSetService(s.store.HistoryOperateRepository())
+	}
+	return s.yxSetService
+}
+
+// YcSetService 创建遥测置数服务
+func (s *Service) YcSetService() YcSetService {
+	if s.ycSetService == nil {
+		s.ycSetService = newYcSetService(s.store.HistoryOperateRepository())
+	}
+	return s.ycSetService
 }

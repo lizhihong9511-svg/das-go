@@ -115,6 +115,111 @@ const docTemplate = `{
                 }
             }
         },
+        "/yc/newManualSetYc": {
+            "post": {
+                "description": "遥测置数操作",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "遥测置数管理"
+                ],
+                "summary": "遥测置数-送检",
+                "parameters": [
+                    {
+                        "description": "置数参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.YcSetReqDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/yx/batchManualSetYx": {
+            "post": {
+                "description": "批量遥信置位操作",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "遥信置位管理"
+                ],
+                "summary": "遥信批量置位-送检",
+                "parameters": [
+                    {
+                        "description": "批量置位参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/api.YxSetReqDTO"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/yx/newManualSetYx": {
+            "post": {
+                "description": "单条遥信置位操作",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "遥信置位管理"
+                ],
+                "summary": "遥信置位-送检",
+                "parameters": [
+                    {
+                        "description": "置位参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.YxSetReqDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
         "/yxLock/yxLock": {
             "post": {
                 "description": "遥信封锁操作",
@@ -227,6 +332,164 @@ const docTemplate = `{
                 "type": {
                     "description": "操作类型",
                     "type": "string"
+                }
+            }
+        },
+        "api.YcSetReqDTO": {
+            "type": "object",
+            "properties": {
+                "desc": {
+                    "description": "描述",
+                    "type": "string"
+                },
+                "deviceId": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "deviceName": {
+                    "description": "设备名称",
+                    "type": "string"
+                },
+                "electricityUserMrid": {
+                    "description": "用电用户MRID",
+                    "type": "string"
+                },
+                "feederMrid": {
+                    "description": "馈线ID",
+                    "type": "string"
+                },
+                "feederName": {
+                    "description": "馈线名称",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "图形ID",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "点位名称",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "操作人",
+                    "type": "string"
+                },
+                "pointId": {
+                    "description": "点id",
+                    "type": "string"
+                },
+                "pointType": {
+                    "description": "点类型",
+                    "type": "string"
+                },
+                "powerAreaMrid": {
+                    "description": "供电区域MRID",
+                    "type": "string"
+                },
+                "radioAreaMrid": {
+                    "description": "台区ID",
+                    "type": "string"
+                },
+                "radioAreaName": {
+                    "description": "台区名称",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "操作原因",
+                    "type": "string"
+                },
+                "stationMrid": {
+                    "description": "变电站ID",
+                    "type": "string"
+                },
+                "stationName": {
+                    "description": "变电站名称",
+                    "type": "string"
+                },
+                "subregionMrid": {
+                    "description": "子区域MRID",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "遥测值",
+                    "type": "number"
+                }
+            }
+        },
+        "api.YxSetReqDTO": {
+            "type": "object",
+            "properties": {
+                "desc": {
+                    "description": "描述",
+                    "type": "string"
+                },
+                "deviceId": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "deviceName": {
+                    "description": "设备名称",
+                    "type": "string"
+                },
+                "electricityUserMrid": {
+                    "description": "用电用户MRID",
+                    "type": "string"
+                },
+                "feederMrid": {
+                    "description": "馈线ID",
+                    "type": "string"
+                },
+                "feederName": {
+                    "description": "馈线名称",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "图形ID",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "点位名称",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "操作人",
+                    "type": "string"
+                },
+                "pointId": {
+                    "description": "点位ID",
+                    "type": "string"
+                },
+                "powerAreaMrid": {
+                    "description": "供电区域MRID",
+                    "type": "string"
+                },
+                "radioAreaMrid": {
+                    "description": "台区ID",
+                    "type": "string"
+                },
+                "radioAreaName": {
+                    "description": "台区名称",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "操作原因",
+                    "type": "string"
+                },
+                "stationMrid": {
+                    "description": "变电站ID",
+                    "type": "string"
+                },
+                "stationName": {
+                    "description": "变电站名称",
+                    "type": "string"
+                },
+                "subregionMrid": {
+                    "description": "子区域MRID",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "遥信值",
+                    "type": "integer"
                 }
             }
         },

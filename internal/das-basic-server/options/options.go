@@ -23,6 +23,7 @@ type Options struct {
 	FeatureOptions          *genericoptions.FeatureOptions         `json:"feature"          mapstructure:"feature"`
 	SkywalkingOptions       *genericoptions.SkywalkingOptions      `json:"skywalking"       mapstructure:"skywalking"`
 	RedisOptions            []*genericoptions.RedisOptions         `json:"redis"            mapstructure:"redis"`
+	MQTTOptions             *genericoptions.MQTTOptions            `json:"mqtt"             mapstructure:"mqtt"`
 }
 
 // NewOptions creates a new Options object with default parameters.
@@ -36,6 +37,7 @@ func NewOptions() *Options {
 		FeatureOptions:          genericoptions.NewFeatureOptions(),
 		SkywalkingOptions:       genericoptions.NewSkywalkingOptions(),
 		RedisOptions:            []*genericoptions.RedisOptions{genericoptions.NewRedisOptions()},
+		MQTTOptions:             genericoptions.NewMQTTOptions(),
 	}
 
 	return &o

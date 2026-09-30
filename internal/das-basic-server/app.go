@@ -6,14 +6,19 @@
 package das_basic_server
 
 import (
+	"fmt"
+
 	"git.utapp.cn/das-go/internal/das-basic-server/config"
 	"git.utapp.cn/das-go/internal/das-basic-server/mqhandler"
 	"git.utapp.cn/das-go/internal/das-basic-server/options"
+	"git.utapp.cn/das-go/internal/das-basic-server/store/mqttclient"
+	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/message"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/sky"
+	mt "github.com/eclipse/paho.mqtt.golang"
 )
 
 const commandDesc = `this is a server `
@@ -72,6 +77,11 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
+		// 初始化MQTT
+		if err := initMqtt(opts.MQTTOptions); err != nil {
+			log.Warnf("初始化 MQTT 失败: %v", err)
+		}
+
 		// 初始化并注册 NATS 消费者
 		_, err = message.InitAndRegisterNATSConsumer(func(registry *message.NATSConsumerRegistry) error {
 			return mqhandler.RegisterNATSConsumers(registry)
@@ -82,4 +92,36 @@ func run(opts *options.Options) app.RunFunc {
 
 		return Run(cfg)
 	}
+}
+
+func initMqtt(opts *genericoptions.MQTTOptions) error {
+	log.Info("启动MQTT...")
+	if opts == nil || opts.Url == "" {
+		log.Warn("MQTT未配置完整, 将不启用")
+		return nil
+	}
+
+	ins, err := mqttclient.GetClientIns(opts, defaultMessageHandler, connectHandler, connectLostHandler)
+	if err != nil {
+		return fmt.Errorf("获取MQTT客户端实例失败: %w", err)
+	}
+
+	if ins == nil {
+		return fmt.Errorf("MQTT客户端实例为空")
+	}
+
+	log.Info("MQTT客户端初始化完成")
+	return nil
+}
+
+func defaultMessageHandler(client mt.Client, msg mt.Message) {
+	log.Infof("MQTT默认消息处理器收到消息, topic=%s", msg.Topic())
+}
+
+func connectHandler(client mt.Client) {
+	log.Info("MQTT连接成功")
+}
+
+func connectLostHandler(client mt.Client, err error) {
+	log.Warnf("MQTT连接断开: %v", err)
 }

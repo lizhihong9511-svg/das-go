@@ -27,6 +27,16 @@ func RegisterNATSConsumers(registry *message.NATSConsumerRegistry) error {
 		return err
 	}
 
+	// 注册人工置数置位响应消费者
+	yxYcSetValueHandler := NewYxYcSetValueHandler(store.HistoryOperateRepository())
+	if err := registry.Register(message.ConsumerConfig{
+		Subject:    YxYcSetValueTopic,
+		QueueGroup: YxYcSetValueConsumerGroup,
+		Handler:    func(msg *nats.Msg) { yxYcSetValueHandler.Handle(msg) },
+	}); err != nil {
+		return err
+	}
+
 	log.Info("das-basic-server NATS 消费者注册完成")
 	return nil
 }
