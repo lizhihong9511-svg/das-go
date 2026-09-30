@@ -1,5 +1,10 @@
 package black_strat
 
+import (
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstarthistory"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstartprocess"
+)
+
 type InitialDataVO struct {
 	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
 	EquipmentName string `json:"equipmentName" form:"equipmentName"`
@@ -49,6 +54,7 @@ type OffGridMQReq struct {
 	Step          string  `json:"step" form:"step"`
 	NextStep      string  `json:"nextStep" form:"nextStep"`
 	Success       bool    `json:"success" form:"success"`
+	ProcessMrid   string  `json:"processMrid" form:"processMrid"`
 	MicrogridMrid string  `json:"microgridMrid" form:"microgridMrid"`
 	EquipmentMrid string  `json:"equipmentMrid" form:"equipmentMrid"`
 	EquipmentName string  `json:"equipmentName" form:"equipmentName"`
@@ -93,6 +99,7 @@ type OnGridMQReq struct {
 	NextStep      string  `json:"nextStep" form:"nextStep"`
 	Success       bool    `json:"success" form:"success"`
 	MicrogridMrid string  `json:"microgridMrid" form:"microgridMrid"`
+	ProcessMrid   string  `json:"processMrid" form:"processMrid"`
 	EquipmentMrid string  `json:"equipmentMrid" form:"equipmentMrid"`
 	EquipmentName string  `json:"equipmentName" form:"equipmentName"`
 	RadioAreaMrid string  `json:"radioAreaMrid" form:"radioAreaMrid"`
@@ -112,4 +119,31 @@ type BlackHistoryDTO struct {
 	EndTime       string `json:"endTime" form:"endTime"`
 	Page          *int64 `json:"page" form:"page"`
 	Rows          *int64 `json:"rows" form:"rows"`
+	ProcessStatus string `json:"processStatus" form:"processStatus"`
+}
+
+// VoltageAdjustResult 储能循环调压结果。
+//
+// runVoltageAdjustLoop 只负责"调压 + 判断"两件事；调压结束后是否恢复负荷、
+// 是否上报主站、是否落库、是否通知自平衡等收尾动作统一交给 OnlineProcess 主方法
+// 按 result.success / result.cntyType 分支处理。
+//
+// 字段：
+//   - success     ：true 表示并网成功（开关已合闸），false 表示调压失败；
+//   - iter        ：退出循环时的轮次（用于消息中的 i 字段）；
+//   - voltageRate ：退出循环时的压差率（用于消息中的 rate 字段）；
+//   - cntyInfos   ：调压过程累计的调压指令详情，主方法落库时写入 history.GwInfo；
+//   - cntyType    ：最后一次调压控制类型（ControlSuccess / ControlTimeout / …），
+//     主方法据此选择上报主站的状态码。
+type VoltageAdjustResult struct {
+	Success     bool      `json:"success" form:"success"`
+	Iter        int       `json:"iter" form:"iter"`
+	VoltageRate float64   `json:"voltageRate" form:"voltageRate"`
+	CntyInfos   []CntyReq `json:"cntyInfos" form:"cntyInfos"`
+	CntyType    int       `json:"cntyType" form:"cntyType"`
+}
+
+type HistoryProcessVO struct {
+	tblackstartprocess.TBlackStartProcess
+	HistoryInfo []*tblackstarthistory.TBlackStartHistory
 }

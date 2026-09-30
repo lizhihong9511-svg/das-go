@@ -2,6 +2,7 @@ package srv_interface
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstartprocess"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
@@ -1088,6 +1089,9 @@ type BlackStartService interface {
 	QueryInitial(c context.Context, mrid string) (*black_strat.InitialDataVO, error)
 	QueryHistory(c context.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
 	QueryHistoryPage(c context.Context, dto black_strat.BlackHistoryDTO) ([]*tblackstarthistory.TBlackStartHistory, int64, error)
+	QueryProcessNow(c *gin.Context, mrid string) (*tblackstartprocess.TBlackStartProcess, error)
+	QueryProcessPage(c *gin.Context, dto black_strat.BlackHistoryDTO) ([]*black_strat.HistoryProcessVO, int64, error)
+	DownProcess(c *gin.Context, mrid string) (bool, error)
 }
 
 // AutoBalanceService 储能自平衡服务接口
