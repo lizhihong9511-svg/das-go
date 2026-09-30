@@ -30,7 +30,8 @@ func InstallForecastDataRouter(router *gin.Engine) {
 	g.GET("/get", forecastDataController.Get)
 	g.POST("/list", forecastDataController.List)
 	g.POST("/statisticsData", forecastDataController.StatisticsData)
-	g.GET("/excelExport", forecastDataController.ExcelExport)
+	g.POST("/decomposeLoadCurve", forecastDataController.DecomposeLoadCurve)
+	g.POST("/excelExport", forecastDataController.ExcelExport)
 }
 
 type ForecastDataController struct {
@@ -139,7 +140,7 @@ func (ctrl *ForecastDataController) List(context *gin.Context) {
 
 // StatisticsData 预测数据统计：
 //   - 跨月聚合预测值的 MAX / MIN / AVG / COUNT；
-//   - 通过 Mrid/model_type/algorithm_type 在 t_base_forecast_model
+//   - 通过 Mrid/modelType/algorithmType 在 t_base_forecast_model
 //     中查找匹配模型，返回训练数据量与质量。
 func (ctrl *ForecastDataController) StatisticsData(context *gin.Context) {
 	var dto api.ForecastDataStatisticsDTO
@@ -149,6 +150,28 @@ func (ctrl *ForecastDataController) StatisticsData(context *gin.Context) {
 		return
 	}
 	res, err := ctrl.forecastDataService.Statistics(context, dto)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+// DecomposeLoadCurve 负荷预测曲线分解：
+//   - 入参：mrid/model_type/algorithm_type/start_time/end_time（与 List 一致）；
+//   - 返回：每个采样点的 power / base_load / weather_load，
+//     以及区间总电量 / 基础电量 / 气象贡献电量；
+//   - 算法：min-baseline（基础负荷 = 全段最小值）。
+//
+// 前端可基于 points 直接画双线/堆叠面积图；电量字段用于卡片统计。
+func (ctrl *ForecastDataController) DecomposeLoadCurve(context *gin.Context) {
+	var dto api.DecomposeLoadCurveRequest
+	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
+		//nolint:govet
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errForecastDataParseBody), nil)
+		return
+	}
+	res, err := ctrl.forecastDataService.DecomposeLoadCurve(context, dto)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
@@ -167,7 +190,7 @@ func (ctrl *ForecastDataController) StatisticsData(context *gin.Context) {
 //   - 数据量较大时建议在调用方对时间范围收敛。
 func (ctrl *ForecastDataController) ExcelExport(context *gin.Context) {
 	var dto api.ForecastDataExportDTO
-	if err := context.ShouldBindQuery(&dto); err != nil {
+	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "绑定参数失败"), nil)
 		return
 	}

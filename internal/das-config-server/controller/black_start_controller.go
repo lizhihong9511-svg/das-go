@@ -25,6 +25,10 @@ func InstallBlackStartRouter(router *gin.Engine) {
 	g.POST("/offlineProcess", blackStartCtrl.OfflineProcess)
 	g.GET("/onlineProcess", blackStartCtrl.OnlineProcess)
 	g.GET("/queryHistoryPage", blackStartCtrl.QueryHistoryPage)
+	g.GET("/queryProcessNow", blackStartCtrl.QueryProcessNow)
+	g.GET("/queryProcessPage", blackStartCtrl.QueryProcessPage)
+	g.GET("/queryHistoryByProcess", blackStartCtrl.queryHistoryByProcess)
+	g.GET("/downProcess", blackStartCtrl.DownProcess)
 }
 
 type BlackStartController struct {
@@ -146,4 +150,48 @@ func (c BlackStartController) OnlineProcess(context *gin.Context) {
 	switchList := context.Query("switchList")
 	c.blackStartService.OnlineProcess(context, switchList)
 	response.WriteYfkResponse(context, nil, nil)
+}
+
+func (c BlackStartController) QueryProcessNow(context *gin.Context) {
+	microgridMrid := context.Query("microgridMrid")
+	res, err := c.blackStartService.QueryProcessNow(context, microgridMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, res)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
+}
+
+func (c BlackStartController) QueryProcessPage(context *gin.Context) {
+	var blackHistoryDTO black_strat.BlackHistoryDTO
+	if err := context.ShouldBindQuery(&blackHistoryDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, total, err := c.blackStartService.QueryProcessPage(context, blackHistoryDTO)
+	var pageVO common.PageVO
+	pageVO.Total = total
+	pageVO.Records = res
+	pageVO.Current = *blackHistoryDTO.Page
+	pageVO.Size = *blackHistoryDTO.Rows
+	pageVO.Pages = int64(int(total) / int(*blackHistoryDTO.Rows))
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, pageVO, response.WithYfkResponsePage(int(*blackHistoryDTO.Rows), int(total)))
+}
+
+func (c BlackStartController) queryHistoryByProcess(context *gin.Context) {
+
+}
+
+func (c BlackStartController) DownProcess(context *gin.Context) {
+	mrid := context.Query("mrid")
+	res, err := c.blackStartService.DownProcess(context, mrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, res)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
 }

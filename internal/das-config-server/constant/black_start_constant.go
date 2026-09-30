@@ -70,4 +70,9 @@ const (
 
 	PW_GRID_ACQ_YKRSP = "PW_GRID_ACQ_YKRSP" //回复转发规约服务
 
+	/*===============黑启动流程状态==================*/
+
+	DuringOffGrid = "DuringOffGrid" //离网运行中
+	Finished      = "Finished"      //流程已结束
+
 )

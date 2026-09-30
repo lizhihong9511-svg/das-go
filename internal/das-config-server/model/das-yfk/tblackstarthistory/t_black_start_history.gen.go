@@ -61,6 +61,8 @@ type TBlackStartHistory struct {
 	FeederMrid string `gorm:"column:feeder_mrid;comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
 	// 微网mrid
 	MicrogridMrid string `gorm:"column:microgrid_mrid;comment:微网" json:"microgridMrid" valid:"microgridMrid"`
+	// 流程mrid
+	ProcessMrid string `gorm:"column:process_mrid;comment:流程mrid" json:"processMrid" valid:"processMrid"`
 }
 
 // TableName TBlackStartHistory's table name

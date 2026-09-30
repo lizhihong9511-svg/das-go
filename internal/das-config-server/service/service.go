@@ -319,6 +319,9 @@ func (service *service) CacheService() srv_interface.CacheService {
 func (service *service) ConfigVersionDb0Service() srv_interface.ConfigVersionDb0Service {
 	return NewConfigVersionDb0Service(service)
 }
+func (service *service) BaseTagService() srv_interface.BaseTagService {
+	return newBaseTagService(service)
+}
 
 // ------------------------数据查询相关-------------------------------
 func (service *service) DataQueryService() srv_interface.DataQueryService {

@@ -6,9 +6,10 @@ package forecastweatherdata
 // 字段名必须与 Excel 表头配置中 ExcelHeader.Field 一致；
 // Excel 表头：时间 | 地区 | 纬度 | 经度 | 辐射 | 温度
 type WeatherImportVO struct {
-	DataTimeStamp int64   `json:"data_time_stamp"` // Excel 可留空，由 DataTime 解析生成
-	DataTime      string  `json:"data_time"`       // YYYY-MM-DD HH:mm:ss
-	Region        string  `json:"region"`
+	DataTimeStamp int64   `json:"dataTimeStamp"` // Excel 可留空，由 DataTime 解析生成
+	DataTime      string  `json:"dataTime"`      // YYYY-MM-DD HH:mm:ss
+	SubregionMrid string  `json:"subregionMrid"`
+	SubregionName string  `json:"subregionName"`
 	Latitude      float64 `json:"latitude"`
 	Longitude     float64 `json:"longitude"`
 	Radiation     float64 `json:"radiation"`

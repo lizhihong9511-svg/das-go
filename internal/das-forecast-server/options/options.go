@@ -25,6 +25,24 @@ type Options struct {
 
 	// 预测接口 base URL（可选）。留空时 PredictionClient 自动走 Mock 占位分支。
 	PredictionBaseURL string `json:"prediction_base_url" mapstructure:"prediction_base_url"`
+
+	// 预测模型 Excel 文件上传根目录。
+	//   - 用于 /config/forecast/model/importExcel 接口保存用户上传的 Excel 训练数据文件；
+	//   - 文件命名规则：{id}_{YYYYMMDDHHMMSS}.xlsx；
+	//   - 保存完整路径会回写到 t_base_forecast_model.excel_path 字段，便于后续按模型定位文件。
+	//   - 为空时 service 层使用默认值 "./uploads/forecast/excel/"。
+	ForecastExcelUploadPath string `json:"forecast_excel_upload_path" mapstructure:"forecast_excel_upload_path"`
+
+	// 训练服务 URL 表（按 (model_type, algorithm_type) 组合路由）。
+	//   - key 形如 "{model_type}:{algorithm_type}"，例 "load:lstm"、"weather:cnn"；
+	//   - value 为上游训练服务的完整 URL（含 http(s):// 前缀）；
+	//   - 未配置任何 key 时所有训练请求直接拒绝。
+	//   - 配置示例：
+	//     forecast_train_urls:
+	//       load:lstm: "http://algo-train.internal/v1/load/lstm/train"
+	//       load:cnn:  "http://algo-train.internal/v1/load/cnn/train"
+	//       weather:lstm: "http://algo-train.internal/v1/weather/lstm/train"
+	ForecastTrainURLs map[string]string `json:"forecast_train_urls" mapstructure:"forecast_train_urls"`
 }
 
 // NewOptions creates a new Options object with default parameters.
@@ -55,5 +73,54 @@ func (o *Options) String() string {
 // Complete 对选项进行补全
 // 比如在某些值缺失的情况下补充默认值
 func (o *Options) Complete() error {
+	if o.ForecastExcelUploadPath == "" {
+		o.ForecastExcelUploadPath = "./uploads/forecast/excel/"
+	}
 	return nil
+}
+
+// ExcelUploadPath 的运行时持有者，避免在 service/controller/task 之间显式传 options。
+//
+// 启动流程：app.go 在 run() 中调用 options.SetExcelUploadPath(opts.ForecastExcelUploadPath)
+// 完成注入；service 层通过 options.GetExcelUploadPath() 读取。
+//
+// 为什么用全局：现有 service / controller / task 都通过 service.NewService() 无参构造，
+// 没办法把 options 沿调用链透下去；引入运行时全局是改动最小的方案。
+// 仅在 app 启动期写入一次，运行时只读，安全。
+var excelUploadPath = "./uploads/forecast/excel/"
+
+// SetExcelUploadPath 设置 Excel 上传根目录（启动时调用一次）。
+func SetExcelUploadPath(path string) {
+	if path == "" {
+		return
+	}
+	excelUploadPath = path
+}
+
+// GetExcelUploadPath 读取 Excel 上传根目录（未显式设置时返回默认值）。
+func GetExcelUploadPath() string {
+	return excelUploadPath
+}
+
+// trainURLs 训练服务 URL 表的运行时持有者（拷贝 map，避免上游配置改动污染运行时）。
+//
+// 启动流程：app.go 在 run() 中调用 options.SetTrainURLs(opts.ForecastTrainURLs)
+// 完成注入；service / httpclient 通过 options.GetTrainURLs() 读取。
+//
+// 为什么用全局：同上（service 链无 options 透传能力）。
+var trainURLs = map[string]string{}
+
+// SetTrainURLs 设置训练服务 URL 表（启动时调用一次）。空 map 也会覆盖默认值。
+func SetTrainURLs(urls map[string]string) {
+	// 拷贝一份，防止调用方后续修改 map 影响运行时。
+	cp := make(map[string]string, len(urls))
+	for k, v := range urls {
+		cp[k] = v
+	}
+	trainURLs = cp
+}
+
+// GetTrainURLs 读取训练服务 URL 表（从未设置过时会得到空 map）。
+func GetTrainURLs() map[string]string {
+	return trainURLs
 }

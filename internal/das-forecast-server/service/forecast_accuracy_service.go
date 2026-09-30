@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/pkg/common"
 	"math"
 	"sort"
 	"time"
@@ -99,6 +100,7 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 
 		mae, mape, rmse, sample, acc := computeAccuracy(preds, realItems)
 		rec := &forecastaccuracyrecord.ForecastAccuracyRecord{
+			ID:              common.GenerateID(),
 			StatDate:        statDate,
 			Mrid:            k.Mrid,
 			ModelType:       k.ModelType,

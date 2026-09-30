@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/actualweatherdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastweatherdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
@@ -21,7 +22,8 @@ import (
 func InstallForecastWeatherRouter(router *gin.Engine) {
 	g := router.Group("config/forecast/weather")
 	ctrl := newForecastWeatherController(service.NewService().WeatherDataService())
-	g.POST("/import", ctrl.Import)              // Excel 兜底导入
+	g.POST("/import", ctrl.Import)              // Excel 兜底导入（预测）
+	g.POST("/importActual", ctrl.ImportActual)  // Excel 兜底导入（实测）
 	g.POST("/list", ctrl.List)                  // 查询
 	g.GET("/excelExport", ctrl.ExcelExport)     // 数据导出
 	g.GET("/excelTemplate", ctrl.ExcelTemplate) // 模板下载
@@ -46,9 +48,9 @@ func (ctrl *forecastWeatherController) ExcelExport(context *gin.Context) {
 	}
 
 	list, err := ctrl.weatherService.List(context, api.WeatherDataQueryDTO{
-		Region:    dto.Region,
-		StartTime: dto.StartTime,
-		EndTime:   dto.EndTime,
+		SubregionMrid: dto.SubregionMrid,
+		StartTime:     dto.StartTime,
+		EndTime:       dto.EndTime,
 	})
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
@@ -62,7 +64,8 @@ func (ctrl *forecastWeatherController) ExcelExport(context *gin.Context) {
 		FreezePane: "A2",
 		Headers: []utils.ExcelHeader{
 			{Field: "DataTime", Title: "时间", Width: 22},
-			{Field: "Region", Title: "地区", Width: 15},
+			{Field: "SubregionMrid", Title: "地区mrid", Width: 15},
+			{Field: "SubregionName", Title: "地区name", Width: 15},
 			{Field: "Latitude", Title: "纬度", Width: 12},
 			{Field: "Longitude", Title: "经度", Width: 12},
 			{Field: "Radiation", Title: "辐射", Width: 14},
@@ -97,12 +100,13 @@ func (ctrl *forecastWeatherController) ExcelExport(context *gin.Context) {
 func (ctrl *forecastWeatherController) ExcelTemplate(context *gin.Context) {
 	templates := []forecastweatherdata.WeatherImportVO{
 		{
-			DataTime:  "2026-09-25 00:00:00",
-			Region:    "成都",
-			Latitude:  30.66,
-			Longitude: 104.07,
-			Radiation: 0,
-			Temp:      18.5,
+			DataTime:      "2026-09-25 00:00:00",
+			SubregionMrid: "cd1213131",
+			SubregionName: "成都",
+			Latitude:      30.66,
+			Longitude:     104.07,
+			Radiation:     0,
+			Temp:          18.5,
 		},
 	}
 
@@ -113,7 +117,8 @@ func (ctrl *forecastWeatherController) ExcelTemplate(context *gin.Context) {
 		FreezePane:   "A2",
 		Headers: []utils.ExcelHeader{
 			{Field: "DataTime", Title: "时间", Required: true, Width: 22},
-			{Field: "Region", Title: "地区", Required: true, Width: 15},
+			{Field: "SubregionMrid", Title: "地区mrid", Required: true, Width: 15},
+			{Field: "SubregionName", Title: "地区name", Width: 15},
 			{Field: "Latitude", Title: "纬度", Width: 12},
 			{Field: "Longitude", Title: "经度", Width: 12},
 			{Field: "Radiation", Title: "辐射", Width: 14},
@@ -151,7 +156,8 @@ func (ctrl *forecastWeatherController) Import(context *gin.Context) {
 		DataStartRow: 2,
 		Headers: []utils.ExcelHeader{
 			{Field: "DataTime", Title: "时间", Required: true, Width: 22},
-			{Field: "Region", Title: "地区", Required: true, Width: 15},
+			{Field: "SubregionMrid", Title: "地区mrid", Required: true, Width: 15},
+			{Field: "SubregionName", Title: "地区name", Width: 15},
 			{Field: "Latitude", Title: "纬度", Width: 12},
 			{Field: "Longitude", Title: "经度", Width: 12},
 			{Field: "Radiation", Title: "辐射", Width: 14},
@@ -174,7 +180,7 @@ func (ctrl *forecastWeatherController) Import(context *gin.Context) {
 	// 把 VO 转换为领域实体，再调用 service 落库（按 DataTimeStamp 自动分表）。
 	now := time.Now()
 	createStr := now.Format("2006-01-02 15:04:05")
-	createStamp := now.Unix()
+	createStamp := now.UnixMilli()
 	rows := make([]*forecastweatherdata.ForecastWeatherData, 0, len(vos))
 	for _, vo := range vos {
 		// 1. 时间归一化：兼容 Excel 各种时间格式（"2026/9/25 0:00:15" / Excel 序列号等）。
@@ -196,7 +202,8 @@ func (ctrl *forecastWeatherController) Import(context *gin.Context) {
 			continue
 		}
 		rows = append(rows, &forecastweatherdata.ForecastWeatherData{
-			Region:          vo.Region,
+			SubregionMrid:   vo.SubregionMrid,
+			SubregionName:   vo.SubregionName,
 			Latitude:        vo.Latitude,
 			Longitude:       vo.Longitude,
 			DataTime:        dataTime,
@@ -215,6 +222,99 @@ func (ctrl *forecastWeatherController) Import(context *gin.Context) {
 		return
 	}
 	log.Infof("导入气象数据%d条", n)
+	response.WriteYfkResponse(context, nil, map[string]int{"imported": n})
+}
+
+// ImportActual 实测气象数据 Excel 兜底导入。
+//
+// 与 Import 的差异：
+//   - 落表：actual_weather_data_YYYYMM（实测表，与预测表物理隔离，互不覆盖）；
+//   - 默认 Source：archive（实测来源）；
+//   - Excel 表头布局与预测导入完全一致，便于维护同一份模板。
+//
+// 行为：
+//  1. 通过 utils.ExcelUtil.Import 反射映射到 actualweatherdata.ActualWeatherImportVO；
+//  2. 行级校验失败聚合到 utils.ImportError；
+//  3. 时间字段归一化（utils.ParseTimeString）；
+//  4. 校验通过的数据交给 weatherService.BatchSaveActual 落库（按 DataTimeStamp 自动分表）。
+func (ctrl *forecastWeatherController) ImportActual(context *gin.Context) {
+	file, err := context.FormFile("file")
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(400, "请上传文件"), nil)
+		return
+	}
+
+	config := &utils.ExcelConfig{
+		SheetName:    "气象数据",
+		DataStartRow: 2,
+		Headers: []utils.ExcelHeader{
+			{Field: "DataTime", Title: "时间", Required: true, Width: 22},
+			{Field: "SubregionMrid", Title: "地区mrid", Required: true, Width: 15},
+			{Field: "SubregionName", Title: "地区name", Width: 15},
+			{Field: "Latitude", Title: "纬度", Width: 12},
+			{Field: "Longitude", Title: "经度", Width: 12},
+			{Field: "Radiation", Title: "辐射", Width: 14},
+			{Field: "Temp", Title: "温度", Width: 12},
+		},
+	}
+
+	excelUtil := utils.NewExcelUtil(config)
+	result, err := excelUtil.Import(file, reflect.TypeOf(actualweatherdata.ActualWeatherImportVO{}))
+	if err != nil {
+		if importErr, ok := err.(*utils.ImportError); ok {
+			response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "%s", importErr.Error()), nil)
+			return
+		}
+		response.WriteYfkResponse(context, errors.WithCode(500, "%s", err.Error()), nil)
+		return
+	}
+	vos := result.([]actualweatherdata.ActualWeatherImportVO)
+
+	// 把 VO 转换为领域实体，再调用 service 落库（按 DataTimeStamp 自动分表到实测表）。
+	now := time.Now()
+	createStr := now.Format("2006-01-02 15:04:05")
+	createStamp := now.Unix()
+	rows := make([]*actualweatherdata.ActualWeatherData, 0, len(vos))
+	for _, vo := range vos {
+		// 1. 时间归一化：兼容 Excel 各种时间格式（"2026/9/25 0:00:15" / Excel 序列号等）。
+		var ts int64
+		var dataTime string
+		if vo.DataTime != "" {
+			t, normalized, parseErr := utils.ParseTimeString(vo.DataTime)
+			if parseErr != nil {
+				log.Warnf("实测气象数据导入跳过一行，时间格式无法解析: %s, raw=%q", parseErr.Error(), vo.DataTime)
+				continue
+			}
+			ts = t.Unix()
+			dataTime = normalized
+		} else if vo.DataTimeStamp > 0 {
+			// 没有 DataTime 但有 DataTimeStamp，按秒级时间戳回填。
+			ts = vo.DataTimeStamp
+			dataTime = time.Unix(ts, 0).Format("2006-01-02 15:04:05")
+		} else {
+			continue
+		}
+		rows = append(rows, &actualweatherdata.ActualWeatherData{
+			SubregionMrid:   vo.SubregionMrid,
+			SubregionName:   vo.SubregionName,
+			Latitude:        vo.Latitude,
+			Longitude:       vo.Longitude,
+			DataTime:        dataTime,
+			DataTimeStamp:   ts,
+			Radiation:       vo.Radiation,
+			Temp:            vo.Temp,
+			Source:          "archive",
+			CreateTime:      createStr,
+			CreateTimeStamp: createStamp,
+		})
+	}
+
+	n, err := ctrl.weatherService.BatchSaveActual(context, rows)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	log.Infof("导入实测气象数据%d条", n)
 	response.WriteYfkResponse(context, nil, map[string]int{"imported": n})
 }
 

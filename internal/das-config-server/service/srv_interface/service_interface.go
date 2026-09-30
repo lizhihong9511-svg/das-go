@@ -2,6 +2,7 @@ package srv_interface
 
 import (
 	"context"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstartprocess"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
@@ -60,6 +61,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregion"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasesubregiontype"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasetag"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagebase"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasevoltagelevel"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstarthistory"
@@ -162,6 +164,7 @@ type Service interface {
 	AlarmService() AlarmService
 	CacheService() CacheService
 	ConfigVersionDb0Service() ConfigVersionDb0Service
+	BaseTagService() BaseTagService
 }
 
 // EquipmentTypeService 设备类型服务接口
@@ -1086,6 +1089,9 @@ type BlackStartService interface {
 	QueryInitial(c context.Context, mrid string) (*black_strat.InitialDataVO, error)
 	QueryHistory(c context.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
 	QueryHistoryPage(c context.Context, dto black_strat.BlackHistoryDTO) ([]*tblackstarthistory.TBlackStartHistory, int64, error)
+	QueryProcessNow(c *gin.Context, mrid string) (*tblackstartprocess.TBlackStartProcess, error)
+	QueryProcessPage(c *gin.Context, dto black_strat.BlackHistoryDTO) ([]*black_strat.HistoryProcessVO, int64, error)
+	DownProcess(c *gin.Context, mrid string) (bool, error)
 }
 
 // AutoBalanceService 储能自平衡服务接口
@@ -1160,4 +1166,21 @@ type ConfigVersionDb0Service interface {
 
 	// Stop 停止配置版本轮询任务
 	Stop()
+}
+
+type BaseTagService interface {
+	// Add 新增自定义标识牌
+	Add(c *gin.Context, t *tbasetag.TBaseTag) (bool, error)
+	// Update 更新自定义标识牌
+	Update(c *gin.Context, t *tbasetag.TBaseTag) (bool, error)
+	// Delete 根据 mrid 删除单条标识牌
+	Delete(c *gin.Context, mrid string) (bool, error)
+	// Page 分页查询标识牌（支持 typeCode / keyword / logicFactorCode / builtIn 多条件）
+	Page(c *gin.Context, dto *tbasetag.TBaseTagQueryDTO) ([]*tbasetag.TBaseTag, int64, error)
+	// List 全量/条件查询标识牌（不分页，支持 typeCode / keyword / logicFactorCode）
+	List(c *gin.Context, dto *tbasetag.TBaseTagQueryDTO) ([]*tbasetag.TBaseTag, error)
+	// GetById 按 mrid 查询单条标识牌
+	GetById(c *gin.Context, mrid string) (*tbasetag.TBaseTag, bool, error)
+	// GetBatchByIds 批量按 mrid 查询标识牌
+	GetBatchByIds(c *gin.Context, mrids []string) ([]*tbasetag.TBaseTag, error)
 }

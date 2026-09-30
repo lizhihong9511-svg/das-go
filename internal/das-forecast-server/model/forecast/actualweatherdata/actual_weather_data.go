@@ -31,7 +31,8 @@ const ActualWeatherSubTableMonthLayout = "200601"
 //   - Source：数据来源（archive）。
 type ActualWeatherData struct {
 	ID              string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
-	Region          string  `gorm:"column:region;comment:地区名称" json:"region"`
+	SubregionMrid   string  `gorm:"column:subregion_mrid;comment:地区名称" json:"SubregionMrid"`
+	SubregionName   string  `gorm:"column:subregion_name;comment:地区名称" json:"SubregionName"`
 	Latitude        float64 `gorm:"column:latitude;comment:纬度" json:"latitude"`
 	Longitude       float64 `gorm:"column:longitude;comment:经度" json:"longitude"`
 	DataTime        string  `gorm:"column:data_time;comment:观测时间 YYYY-MM-DD HH:mm:ss" json:"data_time"`

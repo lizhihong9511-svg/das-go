@@ -20,7 +20,7 @@ func InstallForecastAccuracyRouter(router *gin.Engine) {
 	g := router.Group("config/forecast/accuracy")
 	ctrl := newForecastAccuracyController(service.NewService().ForecastAccuracyService())
 	g.POST("/list", ctrl.List)
-	g.GET("/excelExport", ctrl.ExcelExport)
+	g.POST("/excelExport", ctrl.ExcelExport)
 }
 
 type forecastAccuracyController struct {
@@ -56,7 +56,7 @@ func (ctrl *forecastAccuracyController) List(context *gin.Context) {
 //   - 通过 utils.ExcelUtil.Export 流式写入 HTTP 响应。
 func (ctrl *forecastAccuracyController) ExcelExport(context *gin.Context) {
 	var dto api.ForecastAccuracyRecordExportDTO
-	if err := context.ShouldBindQuery(&dto); err != nil {
+	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, "绑定参数失败"), nil)
 		return
 	}

@@ -2,8 +2,10 @@ package srv_interface
 
 import (
 	"context"
+	"mime/multipart"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
+	"git.utapp.cn/das-go/internal/das-forecast-server/httpclient"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/actualweatherdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastaccuracyrecord"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastdata"
@@ -26,6 +28,18 @@ type ForecastModelService interface {
 	Delete(context *gin.Context, id string) (bool, error)
 	// Update 按 ID 更新预测模型字段
 	Update(context *gin.Context, t *tbaseforecastmodel.TBaseForecastModel) (bool, error)
+	// UpdateWithExcel 更新预测模型 +（可选）保存上传的 Excel 文件。
+	//
+	// 流程：
+	//  1. 校验 id 必填 + 模型存在；
+	//  2. 若 file 非空：
+	//       - 保存到 options.ForecastExcelUploadPath，命名 {id}_{YYYYMMDDHHMMSS}.xlsx；
+	//       - 新路径写入 t.ExcelPath 字段；
+	//       - 数据库 Save 失败时回滚删除刚保存的文件；
+	//  3. 若 file 为空：仅按业务字段更新，excel_path 不变。
+	//
+	// 返回是否成功。
+	UpdateWithExcel(context *gin.Context, t *tbaseforecastmodel.TBaseForecastModel, file *multipart.FileHeader) (bool, error)
 	// Get 按 ID 查询单条预测模型
 	Get(context *gin.Context, id string) (*tbaseforecastmodel.TBaseForecastModel, error)
 	// GetByMrid 按 Mrid 查询预测模型（用于定时任务按业务标识匹配）。
@@ -33,7 +47,62 @@ type ForecastModelService interface {
 	GetByMrid(context *gin.Context, mrid string) (*tbaseforecastmodel.TBaseForecastModel, error)
 	// List 分页查询预测模型列表
 	Page(context *gin.Context, dto api.ModelQueryPageDTO) ([]*tbaseforecastmodel.TBaseForecastModel, int64, error)
-}
+	// AddWithExcel 新增预测模型 + 保存上传 Excel 文件一步完成（合并原 Add + ImportExcel）。
+	//
+	// 流程：
+	//  1. 由 controller 从 multipart form 解析业务字段后构造 t 传入；
+	//  2. 服务端生成 id（utils.GenerateID）并写入 t.ID；
+	//  3. 保存 Excel 文件到 options.ForecastExcelUploadPath，命名为 {id}_{YYYYMMDDHHMMSS}.xlsx；
+	//  4. 完整路径回写到 t.ExcelPath 并 Create 到数据库（单事务，写库失败时文件回滚删除）；
+	//  5. 不解析 Excel 内容、不赋值 training_data_size / training_data_quality。
+	//
+	// 返回：新创建的预测模型 id。
+	AddWithExcel(context *gin.Context, t *tbaseforecastmodel.TBaseForecastModel, file *multipart.FileHeader) (string, error)
+	// Train 触发模型训练：按 id 查找模型、解析已保存的 Excel、按 (model_type, algorithm_type)
+	// 路由到上游训练服务、回写训练结果到数据库。
+		//
+		// 流程：
+		//  1. 按 id 查 t_base_forecast_model；缺失 / 已删除 → 返回业务错误；
+		//  2. excel_path 为空或文件不存在 → 返回业务错误；
+		//  3. utils.ParseTrainingExcel 解析为 api.TrainLoadData；要求 ≥14天×96点=1344个采样点；
+		//  4. 按 "{model_type}:{algorithm_type}" 去 options.ForecastTrainURLs 查训练 URL；
+		//     命中失败 → 返回业务错误；
+		//  5. httpclient.TrainingClient.POST {mrid, load_data} 到上游；
+		//  6. 上游 200 后回写：
+		//       - training_data_size = len(load_data)（解析点数）
+		//       - status = "Train"
+		//     Save 失败时仅 log，不冲销上游训练动作（训练本身已成功）。
+		//
+		// 返回：上游响应解析后的 TrainResult + 解析点数（用于前端展示）。
+		Train(context *gin.Context, id string) (*httpclient.TrainResult, int, error)
+		// GetExcelInfo 查询指定模型记录的训练 Excel 元信息（createTime / fileName / fileSize）。
+		//
+		// 语义：
+		//  - id 为空 / 模型不存在 / 模型 excel_path 为空 → 业务错误；
+		//  - 文件不存在 → 仍返回元信息，但 fileSize = 0（不报错，方便前端区分"还没上传" vs "已丢失"）；
+		//  - 走 filepath.Base 从完整路径中提取文件名，不会泄露目录结构。
+		GetExcelInfo(context *gin.Context, id string) (*api.ExcelInfoVO, error)
+		// DownloadExcel 下载指定模型记录的训练 Excel 文件。
+		//
+		// 语义：
+		//  - id 为空 / 模型不存在 / 模型 excel_path 为空 → 业务错误；
+		//  - 文件不存在 → 业务错误（GET 404 给前端，而不是给 0 字节）；
+		//  - 成功时回传 (fileName, absPath) 给 controller，controller 用
+		//    c.FileAttachment 触发下载并注入 Content-Disposition。
+		DownloadExcel(context *gin.Context, id string) (fileName, absPath string, err error)
+		// Apply 启用模型：把 t_base_forecast_model.status 置为 "Apply" 并刷新 apply_time。
+		//
+		// 与 Update 的区别：Update 接受任意业务字段 + 可选 Excel；本接口：
+		//   - 不动 model_name / description / mrid / excel_path 等其他字段；
+		//   - 不接受 Excel 文件（应用与训练解耦，避免上传意外覆盖训练数据）；
+		//   - 幂等：再次 Apply 仅刷新 apply_time，不引入新状态。
+		//
+		// 语义：
+		//   - id 必填；
+		//   - 记录不存在 → 业务错误；
+		//   - 更新失败 → 原样抛错。
+		Apply(context *gin.Context, id string) (bool, error)
+	}
 
 // ForecastDataService 预测数据业务接口。
 //
@@ -64,6 +133,17 @@ type ForecastDataService interface {
 	// ListHistoryLoad 按 mrid + 时间范围从本地 forecast_data 子表拉取历史负荷数据。
 	// 用于预测定时任务组装 7 天入参（避免 HTTP 依赖）。
 	ListHistoryLoad(context *gin.Context, mrid, startTime, endTime string) ([]*forecastdata.ForecastData, error)
+	// DecomposeLoadCurve 按时间范围 + 可选过滤条件拉取预测曲线，
+	// 分解为"基础负荷 + 气象预测"两条曲线返回。
+	//
+	// 算法：典型日（同时刻中位数）
+	//   - 拉取预测起点往前 7 天的历史预测（同 mrid）；
+	//   - 对每个 15min 时刻取过去 7 天同时刻预测的中位数作为基础负荷；
+	//   - 历史样本必须覆盖满 7 天 × 96 桶 = 672 个样本，否则直接返回业务错误，
+	//     不进行任何降级 / 估算。
+	//
+	// 用途：对接前端"负荷预测构成"图表展示；不依赖外部气象源。
+	DecomposeLoadCurve(context *gin.Context, dto api.DecomposeLoadCurveRequest) (*api.DecomposeLoadCurveVO, error)
 }
 
 // ForecastAccuracyService 预测准确率业务接口。
@@ -94,4 +174,10 @@ type WeatherDataService interface {
 	// 按 DataTimeStamp 自动分表批量落库；返回成功条数。
 	// 默认写入预测表 forecast_weather_data_YYYYMM。
 	BatchSave(context *gin.Context, rows []*forecastweatherdata.ForecastWeatherData) (int, error)
+	// BatchSaveActual 接收 controller 通过 utils.ExcelUtil.Import 解析后的结构化数据，
+	// 按 DataTimeStamp 自动分表批量落库到实测表 actual_weather_data_YYYYMM。
+	//
+	// 与 BatchSave 的区别仅物理表与 Source 默认值（实测 → archive）。
+	// 用于 Excel 兜底导入"实测气象数据"场景，避免覆盖预测数据；返回成功条数。
+	BatchSaveActual(context *gin.Context, rows []*actualweatherdata.ActualWeatherData) (int, error)
 }
