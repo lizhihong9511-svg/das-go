@@ -581,7 +581,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	// 新增一条流程记录
 	b.saveRecord(c, blackStartProcess)
 	//离网成功,黑启动完成，通知自平衡开启
-	b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, BlackStartOffGrid, api.StepFinish)
+	b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, BlackStartOffGrid, api.StepFinish, blackStartProcess.Mrid)
 	log.Infof("离网流程判断结束")
 }
 func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid string) {
@@ -650,8 +650,8 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	}
 	feederMird := *equipmentEntity.FeederMrid
 	powerAreaMrid := *equipmentEntity.PowerAreaMrid
-	//通知自平衡停止定时
-	b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepStart)
+	//通知自平衡停止定时（StepStart 时还未查询流程记录，此处无 processMrid 可传，留空）
+	b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepStart, "")
 	feederMrid := *equipmentEntity.FeederMrid
 
 	var blackStartProcess *tblackstartprocess.TBlackStartProcess
@@ -713,7 +713,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		b.saveHistory(c, history)
 		b.saveRecord(c, blackStartProcess)
 		//通知自平衡并网失败继续自平衡
-		b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure)
+		b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure, blackStartProcess.Mrid)
 		return
 	}
 	history.SmallStepOne = b.marshalMust(cutMsg)
@@ -747,7 +747,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		blackStartProcess.RecordEndTime = time.Now().Format(time.DateTime)
 		b.saveRecord(c, blackStartProcess)
 		//通知自平衡并网成功停止自平衡
-		b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFinish)
+		b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFinish, blackStartProcess.Mrid)
 		return
 	}
 
@@ -777,7 +777,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	b.saveRecord(c, blackStartProcess)
 	b.saveHistory(c, history)
 	//通知自平衡并网失败继续自平衡
-	b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure)
+	b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure, blackStartProcess.Mrid)
 }
 
 // runVoltageAdjustLoop 并网储能循环调压 + 开关判断（只做调压和判断）。
@@ -2347,8 +2347,9 @@ func (b *blackStartService) queryGridConnectionSwitch(c context.Context, microgr
 	return gridConnectedSwitchs, nil
 }
 
-// PublishBlackStartState 发布黑启动状态消息到MQTT,通知自平衡服务
-func (b *blackStartService) PublishBlackStartState(microgridMrid, action, step string) {
+// PublishBlackStartState 发布黑启动状态消息到MQTT,通知自平衡服务。
+// processMrid 为当前整体黑启动流程ID，传 "" 时订阅端不写入 process_mrid。
+func (b *blackStartService) PublishBlackStartState(microgridMrid, action, step, processMrid string) {
 	stateMsg := api.BlackStartStateMessage{
 		Code:          "BLACK_START_STATE",
 		MicrogridMrid: microgridMrid,
@@ -2356,6 +2357,7 @@ func (b *blackStartService) PublishBlackStartState(microgridMrid, action, step s
 		Step:          step,
 		Timestamp:     time.Now().UnixMilli(),
 		Source:        api.MessageSourceBlackStart,
+		ProcessMrid:   processMrid,
 	}
 
 	// 使用MQTT发布消息

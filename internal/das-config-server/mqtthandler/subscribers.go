@@ -151,7 +151,9 @@ func subscribeYkResponse(mtClient mqtt.Client) error {
 // subscribeAutoBalanceBlackStart 订阅自平衡-黑启动协同消息
 // 关键设计: MQTT 回调必须立即返回, 不能阻塞 MQTT 分发 goroutine
 // 原因: paho mqtt 默认所有回调串行执行于同一分发 goroutine, 若此回调阻塞(如同步等数采 YK 应答),
-//  会导致 subscribeYkResponse 等其他订阅的回调无法被处理, 引发死锁/超时误判.
+//
+//	会导致 subscribeYkResponse 等其他订阅的回调无法被处理, 引发死锁/超时误判.
+//
 // 方案: handler 内 goroutine 化 + 按 microgridMrid 加锁保持同微网消息时序.
 func subscribeAutoBalanceBlackStart(mtClient mqtt.Client) error {
 	topic := common.AUTO_BALANCE_BLACK_START_STATE
@@ -244,6 +246,8 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 	// 3. 并网开始(OnGrid+Start)   -> 仅停止自平衡，保持光伏限功率
 	// 4. 并网成功(OnGrid+Finish)  -> 取消光伏限功率(大电网已可吸收过剩功率)并启动并网SOC维护
 	// 5. 并网异常(OnGrid+Failure) -> 恢复自平衡(并网失败,系统仍在离网运行,光伏保持受限)
+	processMrid := stateMsg.ProcessMrid
+
 	switch stateMsg.Action {
 	case service.BlackStartOnGrid:
 		if stateMsg.Step == api.StepStart {
@@ -260,7 +264,7 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 			log.Infof("[自平衡-黑启动协同] 微网%s并网成功,启动并网SOC维护(自动取消光伏限功率)",
 				stateMsg.MicrogridMrid)
 			ctx := context.Background()
-			if err := autoBalanceSvcIns.StartGridSOCMaintenance(ctx, stateMsg.MicrogridMrid); err != nil {
+			if err := autoBalanceSvcIns.StartGridSOCMaintenanceWithProcess(ctx, stateMsg.MicrogridMrid, processMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动并网SOC维护失败: %v", err)
 			} else {
 				// 稳态: 记录 SOC 维护, 重启时按此恢复
@@ -272,7 +276,7 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 				stateMsg.MicrogridMrid)
 			autoBalanceSvcIns.StopGridSOCMaintenance(stateMsg.MicrogridMrid)
 			ctx := context.Background()
-			if err := autoBalanceSvcIns.Start(ctx, stateMsg.MicrogridMrid); err != nil {
+			if err := autoBalanceSvcIns.StartWithProcess(ctx, stateMsg.MicrogridMrid, processMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
 			} else {
 				// 稳态: 记录自平衡, 重启时按此恢复
@@ -300,7 +304,7 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 			log.Infof("[自平衡-黑启动协同] 微网%s黑启动离网成功,开启自平衡调控",
 				stateMsg.MicrogridMrid)
 			autoBalanceSvcIns.StopGridSOCMaintenance(stateMsg.MicrogridMrid)
-			if err := autoBalanceSvcIns.Start(ctx, stateMsg.MicrogridMrid); err != nil {
+			if err := autoBalanceSvcIns.StartWithProcess(ctx, stateMsg.MicrogridMrid, processMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
 			} else {
 				// 稳态: 记录自平衡, 重启时按此恢复

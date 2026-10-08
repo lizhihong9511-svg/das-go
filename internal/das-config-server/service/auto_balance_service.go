@@ -317,6 +317,9 @@ type autoBalanceService struct {
 	historyCh chan *tautobalancehistory.TAutoBalanceHistory
 	historyWg sync.WaitGroup
 	natsCli   *message.NATSClient
+	// processMrid 各微网当前关联的整体流程ID（黑启动等场景填入）
+	processMrid      map[string]string
+	processMridMutex sync.RWMutex
 }
 
 // newAutoBalanceService 创建自平衡服务实例
@@ -363,6 +366,7 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		storageSocSoftStates:      make(map[string]string),
 		natsCli:                   client,
 		historyCh:                 make(chan *tautobalancehistory.TAutoBalanceHistory, 64),
+		processMrid:               make(map[string]string),
 	}
 
 	// 启动定时清理缓存的 goroutine，防止已下线设备的缓存永久残留
@@ -571,6 +575,15 @@ func (s *autoBalanceService) Start(ctx context.Context, microgridMrid string) er
 	return s.startMicrogridService(ctx, microgridMrid, ModeAutoBalance, s.runCycle, "自平衡服务", nil)
 }
 
+// StartWithProcess 启动自平衡并登记所属整体流程（如黑启动）。
+// processMrid 非空时，所有 saveHistory 落库的历史记录会自动带上该 ID，
+// 便于后续按 process_mrid 查询这轮流程下的全部自平衡周期；
+// processMrid 为空时与普通 Start 等价（人工触发/服务重启恢复等场景）。
+func (s *autoBalanceService) StartWithProcess(ctx context.Context, microgridMrid, processMrid string) error {
+	s.setProcessMrid(microgridMrid, processMrid)
+	return s.Start(ctx, microgridMrid)
+}
+
 // startMicrogridService 启动微网服务的公共逻辑，分三个阶段执行：
 //  1. 持锁：幂等检查 + 取消旧任务 + 登记新任务（cancelFuncs/modes 原子更新）
 //  2. 锁外：执行模式切换清理回调 onSwitch（如取消光伏限功率）。
@@ -730,6 +743,9 @@ func (s *autoBalanceService) stopInternal(microgridMrid string, wantMode AutoBal
 	if waitDone {
 		s.waitGoroutineExit(done, microgridMrid)
 	}
+
+	// 清理 processMrid 登记：避免旧的流程ID漏到下一次人工触发（无 processMrid 的 Start）
+	s.clearProcessMrid(microgridMrid)
 
 	// 清理残留瞬态状态，避免 Stop/Start 后以上一轮状态起步
 	s.clearMicrogridTransientState(microgridMrid)
@@ -1031,7 +1047,8 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 	// 4. 批量读取储能/配变/光伏功率快照
 	// TotalPower = Pt + Ps（配变总交换功率 + 储能总出力，正为放电，负为充电）
 	totalStoragePower, transformerPower, totalPVPower, totalPower := s.collectBalancePowerSnapshot(microgridMrid, healthyStorages)
-	history.PowerDiff = totalPower
+	history.TotalStoragePower = totalStoragePower
+	// PowerDiff 老列不再写入(老数据保留,新数据走 TotalStoragePower)
 	history.TotalPvPower = totalPVPower
 	history.TotalLoadPower = transformerPower + totalStoragePower + totalPVPower
 
@@ -1057,6 +1074,14 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 			break
 		}
 	}
+	// 累加"真实下发的调控功率": 限额压缩 + SOC 闭锁后真正写到 PCS 的总功率
+	var realControlPower float64
+	for _, result := range commandResults {
+		if result.Success {
+			realControlPower += result.AllocatedPower
+		}
+	}
+	history.RealControlPower = realControlPower
 
 	// 7. 记录控制结果
 	if resultJSON, err := json.Marshal(commandResults); err == nil {
@@ -2233,6 +2258,15 @@ func (s *autoBalanceService) saveHistory(history *tautobalancehistory.TAutoBalan
 	if history == nil {
 		return
 	}
+	// 若调用方未显式指定 processMrid，则自动填入该微网当前关联的整体流程ID
+	// （StartWithProcess/StartGridSOCMaintenanceWithProcess 已登记），
+	// 使人工调用 saveHistory 的代码路径（runCycle/runGridSOCMaintenance）也自动获得串联。
+	// 已显式填入则尊重调用方赋值（极少，如需覆盖默认行为可手动设置）。
+	if history.ProcessMrid == "" && history.MicrogridMrid != "" {
+		if pm := s.getProcessMrid(history.MicrogridMrid); pm != "" {
+			history.ProcessMrid = pm
+		}
+	}
 	// 独立拷贝，脱离调用方对象生命周期（worker 异步读取，避免读共享/复用中的指针）
 	snapshot := *history
 	if s.ctx.Err() != nil {
@@ -2294,6 +2328,33 @@ func (s *autoBalanceService) clearModeLocked(microgridMrid string) {
 	delete(s.modes, microgridMrid)
 }
 
+// setProcessMrid 登记微网所属的整体流程ID（StartWithProcess 调用）。
+// 用于让 saveHistory 在历史落库时自动带上 process_mrid。
+// processMrid 为空时等价于清空。
+func (s *autoBalanceService) setProcessMrid(microgridMrid, processMrid string) {
+	s.processMridMutex.Lock()
+	defer s.processMridMutex.Unlock()
+	if processMrid == "" {
+		delete(s.processMrid, microgridMrid)
+	} else {
+		s.processMrid[microgridMrid] = processMrid
+	}
+}
+
+// getProcessMrid 获取微网当前登记的整体流程ID，未登记返回空串。
+func (s *autoBalanceService) getProcessMrid(microgridMrid string) string {
+	s.processMridMutex.RLock()
+	defer s.processMridMutex.RUnlock()
+	return s.processMrid[microgridMrid]
+}
+
+// clearProcessMrid 清除微网登记的整体流程ID（Stop 时清空，避免脏数据）。
+func (s *autoBalanceService) clearProcessMrid(microgridMrid string) {
+	s.processMridMutex.Lock()
+	defer s.processMridMutex.Unlock()
+	delete(s.processMrid, microgridMrid)
+}
+
 // StartGridSOCMaintenance 启动指定微网的并网SOC维护服务
 func (s *autoBalanceService) StartGridSOCMaintenance(ctx context.Context, microgridMrid string) error {
 	return s.startMicrogridService(ctx, microgridMrid, ModeGridSOCMaintenance, s.runGridSOCMaintenance, "并网SOC维护", func() {
@@ -2301,6 +2362,13 @@ func (s *autoBalanceService) StartGridSOCMaintenance(ctx context.Context, microg
 		log.Infof("微网%s触发取消光伏限功率: 模式切换为并网SOC维护, 不需要限功率", microgridMrid)
 		s.cancelAllPVLimPower(microgridMrid)
 	})
+}
+
+// StartGridSOCMaintenanceWithProcess 启动并网SOC维护并登记所属整体流程。
+// 语义同 StartWithProcess：processMrid 非空时落库历史自动串联。
+func (s *autoBalanceService) StartGridSOCMaintenanceWithProcess(ctx context.Context, microgridMrid, processMrid string) error {
+	s.setProcessMrid(microgridMrid, processMrid)
+	return s.StartGridSOCMaintenance(ctx, microgridMrid)
 }
 
 // runGridSOCMaintenance 并网SOC维护定时循环
@@ -2409,11 +2477,17 @@ func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
 		return
 	}
 
+	// 当前储能总功率(SOC 维护模式下储能"现在在跑多少")——
+	// 与自平衡周期共用同一条 Redis 批量读路径,数值在调 computeGridSOCActions
+	// 内部 powerMap 的同源批次中可重算,但为保证 history 落库时序与读时刻一致,
+	// 此处在调用前单独算一次,避免依赖 compute 内部局部变量。
+	totalStoragePower := s.calculateTotalStoragePower(healthyStorages)
+
 	// 阶段3：SOC/功率已批量预读，逐台设备独立判断并下发（循环内不再访问Redis）
-	actions, totalControlPower, avgSOC, commandIssued := s.computeGridSOCActions(context.Background(), healthyStorages)
+	actions, totalControlPower, realControlPower, avgSOC, commandIssued := s.computeGridSOCActions(context.Background(), healthyStorages)
 
 	// 阶段4：更新运行状态、汇总控制结果并写历史
-	s.finalizeGridSOCMaintenance(microgridMrid, history, actions, totalControlPower, avgSOC, commandIssued)
+	s.finalizeGridSOCMaintenance(microgridMrid, history, actions, totalControlPower, realControlPower, totalStoragePower, avgSOC, commandIssued)
 
 	log.Infof("微网%s的并网SOC维护执行完成", microgridMrid)
 }
@@ -2442,8 +2516,10 @@ type storageSOCAction struct {
 // SOC<MinSOCThreshold 充电、区间内保持现状(idle)、>=MaxSOCThreshold 停止。
 // 所有需下发的充电/停止命令统一收集后，一次 sendStorageControlCommandBatch 批量下发
 // （单请求含多台），再按批量结果回填 actions，避免每台一次下发请求。
-// 返回 (动作明细, 总控制功率, 平均SOC, 是否已下发命令)。
-func (s *autoBalanceService) computeGridSOCActions(ctx context.Context, healthyStorages []*tbaseequipment.TBaseEquipment) (actions []storageSOCAction, totalControlPower float64, avgSOC float64, commandIssued bool) {
+// 返回 (动作明细, 目标总控制功率, 真实下发的总控制功率, 平均SOC, 是否已下发命令)。
+//   - totalControlPower  = 所有 GridSOCActionCharging 的 TargetPower 之和(算法"想让储能跑多少")
+//   - realControlPower   = 仅 sendOK=true 的充电动作 TargetPower 之和(实际"下发了多少")
+func (s *autoBalanceService) computeGridSOCActions(ctx context.Context, healthyStorages []*tbaseequipment.TBaseEquipment) (actions []storageSOCAction, totalControlPower float64, realControlPower float64, avgSOC float64, commandIssued bool) {
 	// 先批量读取全部健康储能的SOC与实时功率，供平均SOC与逐台判断复用，
 	// 避免循环内每台各发多次 Redis 往返
 	socMap := s.getStorageSOCBatch(healthyStorages)
@@ -2646,6 +2722,8 @@ func (s *autoBalanceService) computeGridSOCActions(ctx context.Context, healthyS
 				log.Infof("并网SOC维护:储能设备%s SOC=%.2f%% < %.0f%%，开始充电 %.2f kW",
 					storage.Mrid, d.soc, MinSOCThreshold, d.power)
 				commandIssued = true
+				// 真实下发的调控功率:仅累加 sendOK 的充电功率
+				realControlPower += d.power
 			}
 			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: GridSOCActionCharging, TargetPower: d.power})
 			totalControlPower += d.power
@@ -2664,13 +2742,17 @@ func (s *autoBalanceService) computeGridSOCActions(ctx context.Context, healthyS
 			actions = append(actions, storageSOCAction{Mrid: storage.Mrid, SOC: d.soc, Action: GridSOCActionIdle})
 		}
 	}
-	return actions, totalControlPower, avgSOC, commandIssued
+	return actions, totalControlPower, realControlPower, avgSOC, commandIssued
 }
 
 // finalizeGridSOCMaintenance 更新运行状态并汇总并网SOC维护历史：
-// 设置 PreviousState/TargetState/平均SOC/总控制功率/动作明细/执行结果并落库。
+// 设置 PreviousState/TargetState/平均SOC/三组功率字段/动作明细/执行结果并落库。
+// 三组功率语义:
+//   - totalStoragePower  当前储能总功率(储能"现在在跑多少")
+//   - totalControlPower  目标调控功率(算法"想让储能跑多少")
+//   - realControlPower   真实下发的调控功率(实际"下发了多少")
 func (s *autoBalanceService) finalizeGridSOCMaintenance(microgridMrid string, history *tautobalancehistory.TAutoBalanceHistory,
-	actions []storageSOCAction, totalControlPower, avgSOC float64, commandIssued bool) {
+	actions []storageSOCAction, totalControlPower, realControlPower, totalStoragePower, avgSOC float64, commandIssued bool) {
 	// 避免停止后残留 GridSOCMaintenance 状态与过期历史（状态由守卫收尾兜底收敛为Free）。
 	if !s.isRunning(microgridMrid) {
 		log.Warnf("微网%s并网SOC维护执行期间服务已被停止,本轮状态与历史不更新", microgridMrid)
@@ -2679,7 +2761,9 @@ func (s *autoBalanceService) finalizeGridSOCMaintenance(microgridMrid string, hi
 	history.PreviousState = s.setStateWithPrevious(microgridMrid, GridSOCMaintenance)
 	history.TargetState = string(GridSOCMaintenance)
 	history.AvgSoc = avgSOC
+	history.TotalStoragePower = totalStoragePower
 	history.TotalControlPower = totalControlPower
+	history.RealControlPower = realControlPower
 	history.CommandIssued = commandIssued
 	if resultJSON, err := json.Marshal(actions); err == nil {
 		history.CommandResult = string(resultJSON)
@@ -3018,8 +3102,8 @@ func (s *autoBalanceService) GetOverview(microgridMrid string) (*auto_balance.Ov
 		})
 	}
 
-	// 7. 检查服务是否运行
-	isRunning := s.isRunning(microgridMrid)
+	// 7. 自平衡/并网SOC维护服务是否运行中（bool）。
+	isRunning := s.getMode(microgridMrid) == ModeAutoBalance
 
 	// 8. 配变交换功率
 	transformerPower := s.calculateTotalTransformerPower(microgridMrid)
@@ -3105,7 +3189,9 @@ func (s *autoBalanceService) QueryHistory(ctx *gin.Context, dto *auto_balance.Au
 			CycleTime:           record.CycleTime,
 			TotalLoadPower:      record.TotalLoadPower,
 			TotalPvPower:        record.TotalPvPower,
+			TotalStoragePower:   record.TotalStoragePower,
 			PowerDiff:           record.PowerDiff,
+			RealControlPower:    record.RealControlPower,
 			TargetState:         record.TargetState,
 			PreviousState:       record.PreviousState,
 			AvgSoc:              record.AvgSoc,
