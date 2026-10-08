@@ -2552,7 +2552,8 @@ func (b *blackStartService) QueryProcessNow(c *gin.Context, mrid string) (*tblac
 	err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstartprocess.TBlackStartProcess{}).Where("microgrid_mrid = ? and process_status != ?", mrid, constant.Finished).First(&blackStartProcess).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.WithCode(code.ErrBusinessCode, "当前无正在进行的流程")
+			log.Errorf("当前无正在进行的流程")
+			return nil, nil
 		} else {
 			return nil, err
 		}
