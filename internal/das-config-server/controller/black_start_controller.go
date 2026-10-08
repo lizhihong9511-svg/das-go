@@ -22,8 +22,6 @@ func InstallBlackStartRouter(router *gin.Engine) {
 	g.GET("/queryBigPowerAndPv", blackStartCtrl.QueryBigPowerAndPv)
 	g.GET("/queryInitial", blackStartCtrl.QueryInitial)
 	g.POST("/queryHistory", blackStartCtrl.QueryHistory)
-	g.POST("/offlineProcess", blackStartCtrl.OfflineProcess)
-	g.GET("/onlineProcess", blackStartCtrl.OnlineProcess)
 	g.GET("/queryHistoryPage", blackStartCtrl.QueryHistoryPage)
 	g.GET("/queryProcessNow", blackStartCtrl.QueryProcessNow)
 	g.GET("/queryProcessPage", blackStartCtrl.QueryProcessPage)
@@ -116,40 +114,36 @@ func (c BlackStartController) QueryHistoryPage(context *gin.Context) {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
+
+	// 防御：分页参数 Page / Rows 为 *int64 指针，客户端不传时会得到 nil，
+	//      直接解引用会 panic。默认 page=1, rows=20。
+	page := int64(1)
+	if blackHistoryDTO.Page != nil && *blackHistoryDTO.Page > 0 {
+		page = *blackHistoryDTO.Page
+	}
+	rows := int64(20)
+	if blackHistoryDTO.Rows != nil && *blackHistoryDTO.Rows > 0 {
+		rows = *blackHistoryDTO.Rows
+	}
+
 	res, total, err := c.blackStartService.QueryHistoryPage(context, blackHistoryDTO)
-	var pageVO common.PageVO
-	pageVO.Total = total
-	pageVO.Records = res
-	pageVO.Current = *blackHistoryDTO.Page
-	pageVO.Size = *blackHistoryDTO.Rows
-	pageVO.Pages = int64(int(total) / int(*blackHistoryDTO.Rows))
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	response.WriteYfkResponse(context, nil, pageVO, response.WithYfkResponsePage(int(*blackHistoryDTO.Rows), int(total)))
-}
-
-// 方便测试手动触发接口，具体实现不是http请求
-func (c BlackStartController) OfflineProcess(context *gin.Context) {
-	var s struct {
-		SwitchList string `json:"switchList"`
+	// 计算总页数：(total + rows - 1) / rows 向上取整，避免 total=0 时出现 -0 页 / 0 页
+	pages := int64(0)
+	if rows > 0 {
+		pages = (total + rows - 1) / rows
 	}
-	if err := context.ShouldBindBodyWithJSON(&s); err != nil {
-		response.WriteYfkResponse(context, err, nil)
-		return
+	pageVO := common.PageVO{
+		Total:   total,
+		Records: res,
+		Current: page,
+		Size:    rows,
+		Pages:   pages,
 	}
-	switchList := s.SwitchList
-	ctx := context.Request.Context()
-	c.blackStartService.OfflineProcess(ctx, switchList)
-	response.WriteYfkResponse(context, nil, nil)
-}
-
-// 方便测试手动触发接口，具体实现不是http请求
-func (c BlackStartController) OnlineProcess(context *gin.Context) {
-	switchList := context.Query("switchList")
-	c.blackStartService.OnlineProcess(context, switchList)
-	response.WriteYfkResponse(context, nil, nil)
+	response.WriteYfkResponse(context, nil, pageVO, response.WithYfkResponsePage(int(rows), int(total)))
 }
 
 func (c BlackStartController) QueryProcessNow(context *gin.Context) {
