@@ -503,8 +503,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	history.StepOne = b.marshalMust(startMsg)
 	// ========== 步骤2：并网开关断开后所有设备自动脱扣断电，无需手动切除大负荷/PV。 ==========
 	// 此处仅推送"切除完成"的前端动画消息，用于前端状态推进。
-	cutMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartCutOff, constant.BlackStartConstruct, true)
-	cutMsg.ProcessMrid = blackStartProcess.Mrid
+	cutMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartCutOff, constant.BlackStartConstruct, true, blackStartProcess.Mrid)
 	history.SmallStepOne = b.marshalMust(cutMsg)
 	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_OFFGRID, 0, false, cutMsg); !mqRes {
 		log.Errorf("mqtt发布黑启动切除大负荷消息失败:%v", mqRes)
@@ -513,10 +512,10 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	//开始调用储能构网控制指令
 	// ========== 步骤3：储能构网 ==========
 	//组装构网开始消息并且发送给前端
-	cngwMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartConstruct, constant.BlackStartRecover, false)
+	cngwMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartConstruct, constant.BlackStartRecover, false, blackStartProcess.Mrid)
 	var cngwReqInfo []*black_strat.CngwReq
 	cngwReqType := ControlSuccess
-	cngwSuccess, controlRes, infoCngw := b.CngwControl(c, powerAreaMrid, 1, &cngwReqType, cngwReqInfo)
+	cngwSuccess, controlRes, infoCngw := b.CngwControl(c, powerAreaMrid, 1, &cngwReqType, cngwReqInfo, blackStartProcess.Mrid)
 	cngwMsg.Success = cngwSuccess
 	cngwMsg.ProcessMrid = blackStartProcess.Mrid
 	if !cngwSuccess {
@@ -537,8 +536,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		default:
 			status = constant.BlackStartFailed
 		}
-		reportMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartReport, "", true)
-		reportMsg.ProcessMrid = blackStartProcess.Mrid
+		reportMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartReport, "", true, blackStartProcess.Mrid)
 		history.SmallStepFour = b.marshalMust(reportMsg)
 		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_OFFGRID, 0, false, reportMsg); !mqRes {
 			log.Errorf("mqtt发布黑启动报告消息失败:%v", mqRes)
@@ -564,8 +562,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	log.Infof("调用储能构网控制指令成功")
 	// ========== 步骤4：恢复负荷与光伏 ==========
 	restoreInfo, restoreSuccess := b.RestorePowerAndPv(c, *equipmentEntity.PowerAreaMrid, BlackStartOffGrid, blackStartProcess.Mrid)
-	restoreMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartRecover, "", restoreSuccess)
-	restoreMsg.ProcessMrid = blackStartProcess.Mrid
+	restoreMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartRecover, "", restoreSuccess, blackStartProcess.Mrid)
 	history.SmallStepThree = b.marshalMust(restoreMsg)
 	history.RestoreInfo = b.marshalIndentMust(restoreInfo)
 	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_OFFGRID, 0, false, restoreMsg); !mqRes {
@@ -690,8 +687,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	}
 	// ========== 步骤2：切除大负荷与分布式电源 ==========
 	cutOffInfo, cutSuccess := b.CutOffHeavyLoads(c, microgridMrid, BlackStartOnGrid, blackStartProcess.Mrid)
-	cutMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartCutOff, constant.BlackStartTiaoYa, cutSuccess, 0, 0)
-	cutMsg.ProcessMrid = blackStartProcess.Mrid
+	cutMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartCutOff, constant.BlackStartTiaoYa, cutSuccess, 0, 0, blackStartProcess.Mrid)
 	history.CutOffInfo = b.marshalIndentMust(cutOffInfo)
 	//只有当关键分布式光伏切除失败时这一步才失败
 	if cutSuccess {
@@ -721,7 +717,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	log.Infof("开始调用储能调压控制迭代流程,微网:%s", microgridMrid)
 	b.publishUploadMsg(c, controller, constant.GridConnStartReadySt)
 	// ========== 步骤3：储能循环调压 ==========
-	adjustResult := b.runVoltageAdjustLoop(c, equipmentEntity, history)
+	adjustResult := b.runVoltageAdjustLoop(c, equipmentEntity, history, blackStartProcess.Mrid)
 	// ========== 调压结束后流程（恢复/上报/落库/通知）由主方法统一处理 ==========
 	// 调压细节：无论成败，cntyInfos 都需要落库到 history.GwInfo
 	history.GwInfo = b.marshalIndentMust(adjustResult.CntyInfos)
@@ -730,8 +726,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		// ========== 步骤4：恢复负荷与光伏 ==========
 		log.Infof("开始恢复大负荷与电源,switchMrid:%s", switchMrid)
 		restoreInfo, restoreSuccess := b.RestorePowerAndPv(c, microgridMrid, BlackStartOnGrid, blackStartProcess.Mrid)
-		restoreMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartRecover, "", restoreSuccess, adjustResult.Iter, adjustResult.VoltageRate)
-		restoreMsg.ProcessMrid = blackStartProcess.Mrid
+		restoreMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartRecover, "", restoreSuccess, adjustResult.Iter, adjustResult.VoltageRate, blackStartProcess.Mrid)
 		history.SmallStepFive = b.marshalMust(restoreMsg)
 		history.RestoreInfo = b.marshalIndentMust(restoreInfo)
 		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, restoreMsg); !mqRes {
@@ -754,8 +749,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	// ========== 调压失败分支：步骤5（报告/上报主站/落库/通知自平衡） ==========
 	// 注：循环内部已经在 history 上写入了 SmallStepTwo/Three/Four（与调压/判断动画同步），
 	//     但 SmallStepSix（报告消息）属于收尾动作，由主方法在此统一写入后再 saveHistory。
-	reportMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartReport, "", false, adjustResult.Iter, adjustResult.VoltageRate)
-	reportMsg.ProcessMrid = blackStartProcess.Mrid
+	reportMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartReport, "", false, adjustResult.Iter, adjustResult.VoltageRate, blackStartProcess.Mrid)
 	history.SmallStepSix = b.marshalMust(reportMsg)
 
 	//根据 cntyType 设置不同的状态：控制超时 vs 控制失败。
@@ -799,7 +793,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 //     GwInfo / SmallStepFive / SmallStepSix / RestoreInfo 由主方法在 saveHistory 前补齐。
 //
 // 储能保护电压是 340—440V，超过这个范围会自动触发过压或欠压保护。
-func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEntity *tbaseequipment.TBaseEquipment, history *tblackstarthistory.TBlackStartHistory) *black_strat.VoltageAdjustResult {
+func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEntity *tbaseequipment.TBaseEquipment, history *tblackstarthistory.TBlackStartHistory, processMrid string) *black_strat.VoltageAdjustResult {
 	switchMrid := equipmentEntity.Mrid
 	cntyType := ControlSuccess
 	var cntyInfos []black_strat.CntyReq
@@ -813,7 +807,7 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			// BUG 51 修复：原代码仅 i==1 才推送"压差已达标，跳过调压"消息给前端；
 			// i>1 循环里 skipAdjust 时静默等待，前端"调压中"状态机会卡死。
 			// 改为：每一轮 skipAdjust 都推送"本轮已达标，进入延时"消息，前端动画才能持续推进。
-			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, newRate)
+			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, newRate, processMrid)
 			cntyMsg.Success = true
 			history.SmallStepTwo = b.marshalMust(cntyMsg)
 			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, cntyMsg); !mqRes {
@@ -823,8 +817,8 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			log.Infof("压差未超过允许范围，进入延时等待,switchMrid:%s", switchMrid)
 		} else {
 			//压差超出允许范围，执行调压操作
-			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, newRate)
-			cntyRes, cntyReq := b.CntyControl(c, equipmentEntity, i, &cntyType)
+			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, newRate, processMrid)
+			cntyRes, cntyReq := b.CntyControl(c, equipmentEntity, i, &cntyType, processMrid)
 			cntyInfos = append(cntyInfos, cntyReq...)
 			if cntyRes {
 				log.Infof("调用储能调压控制指令成功,switchMrid:%s", switchMrid)
@@ -839,7 +833,7 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			}
 		}
 
-		delayMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartDelay, constant.BlackStartJudge, true, i, newRate)
+		delayMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartDelay, constant.BlackStartJudge, true, i, newRate, processMrid)
 		// 等待5s
 		waitDur := 5 * time.Second
 		log.Infof("等待%s", waitDur)
@@ -867,7 +861,7 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			log.Errorf("mqtt发布并网延迟消息失败,switchMrid:%s", switchMrid)
 		}
 		swPos := b.getSwitchPosition(c, switchMrid)
-		judgeMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartJudge, "", false, i, newRate)
+		judgeMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartJudge, "", false, i, newRate, processMrid)
 		judgeMsg.ResultI = i
 		judgeMsg.ResultYc = dU
 		// BUG 修复：getSwitchPosition 在 redis 读取失败时返回 -1，原代码 -1 != SwitchOn 会进入"分闸未合"分支继续重试，
@@ -1074,7 +1068,7 @@ func (b *blackStartService) RestorePowerAndPv(c context.Context, microgridMrid s
 // CngwControl 储能构网控制方法：每次循环下发运行模式/初始电压400v/初始功率1w/初始频率50hz遥调指令后回查 VSG 遥信（VSGMOD），
 // 全部为 1 表示构网成功；任一不为 1 则重试，最多 MaxConstructRetryTimes(3) 次。
 // 返回值: (是否构网成功, 失败原因码, 本次调用的请求快照)。
-func (b *blackStartService) CngwControl(c context.Context, microgridMrid string, i int, cngwReqType *int, cngwReq []*black_strat.CngwReq) (bool, int, []*black_strat.CngwReq) {
+func (b *blackStartService) CngwControl(c context.Context, microgridMrid string, i int, cngwReqType *int, cngwReq []*black_strat.CngwReq, processMird string) (bool, int, []*black_strat.CngwReq) {
 	//查询微网下所有构网型储能10014设备类型
 
 	var storageEquipments []*tbaseequipment.TBaseEquipment
@@ -1095,6 +1089,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		gwReq := &black_strat.CngwReq{
 			Code:          constant.UBLACKSTART_Construct,
 			MicrogridMrid: microgridMrid,
+			ProcessMrid:   processMird,
 			Step:          constant.BlackStartConstructDetail,
 			ResultI:       i,
 			TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
@@ -1357,7 +1352,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 }
 
 // CntyControl 储能调压控制方法
-func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbaseequipment.TBaseEquipment, i int, cntyType *int) (bool, []black_strat.CntyReq) {
+func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbaseequipment.TBaseEquipment, i int, cntyType *int, processMrid string) (bool, []black_strat.CntyReq) {
 	var cntyInfo []black_strat.CntyReq
 	// 显式 nil 检查，并先解引用出 powerAreaMrid 再传入 Where；history：传指针由 database/sql 兼容才不报错，对人不友好。
 	if equipmentEntity == nil {
@@ -1395,6 +1390,7 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 	cntyRes := black_strat.CntyReq{
 		Code:          constant.UBLACKSTART_ONGRID_ADJUST,
 		MicrogridMrid: powerAreaMrid,
+		ProcessMrid:   processMrid,
 		Step:          constant.BlackStartTiaoYaDetail,
 		ResultI:       i,
 		TimeStr:       time.Now().Format("2006-01-02 15:04:05"),
@@ -1662,7 +1658,7 @@ func (b *blackStartService) newOffStartGridMsg(equip *tbaseequipment.TBaseEquipm
 
 // newOffGridMsg 构造统一离网MQ消息结构体
 // BUG 81 修复：同上，nil 检查 + 返回 nil 让调用方优雅降级。
-func (b *blackStartService) newOffGridMsg(equip *tbaseequipment.TBaseEquipment, step, nextStep string, success bool) *black_strat.OffGridMQReq {
+func (b *blackStartService) newOffGridMsg(equip *tbaseequipment.TBaseEquipment, step, nextStep string, success bool, processMrid string) *black_strat.OffGridMQReq {
 	if equip == nil || equip.PowerAreaMrid == nil {
 		log.Errorf("newOffGridMsg 入参 equip 或 PowerAreaMrid 为 nil: equip=%v, step=%s", equip, step)
 		return nil
@@ -1670,6 +1666,7 @@ func (b *blackStartService) newOffGridMsg(equip *tbaseequipment.TBaseEquipment, 
 	return &black_strat.OffGridMQReq{
 		Code:          constant.UBLACKSTART_OFFGRID,
 		MicrogridMrid: *equip.PowerAreaMrid,
+		ProcessMrid:   processMrid,
 		EquipmentMrid: equip.Mrid,
 		EquipmentName: equip.Name,
 		MainStep:      BlackStartOffGrid,
@@ -1760,7 +1757,7 @@ func (b *blackStartService) newOnStartGridMsg(equip *tbaseequipment.TBaseEquipme
 
 // newOnGridMsg 统一构造并网MQ消息结构体
 // BUG 81 修复：nil 检查。
-func (b *blackStartService) newOnGridMsg(equip *tbaseequipment.TBaseEquipment, step, nextStep string, success bool, resI int, resYc float64) *black_strat.OnGridMQReq {
+func (b *blackStartService) newOnGridMsg(equip *tbaseequipment.TBaseEquipment, step, nextStep string, success bool, resI int, resYc float64, processMrid string) *black_strat.OnGridMQReq {
 	if equip == nil || equip.PowerAreaMrid == nil {
 		log.Errorf("newOnGridMsg 入参 equip 或 PowerAreaMrid 为 nil: equip=%v, step=%s", equip, step)
 		return nil
@@ -1769,6 +1766,7 @@ func (b *blackStartService) newOnGridMsg(equip *tbaseequipment.TBaseEquipment, s
 	return &black_strat.OnGridMQReq{
 		Code:          constant.UBLACKSTART_ONGRID,
 		MicrogridMrid: *equip.PowerAreaMrid,
+		ProcessMrid:   processMrid,
 		EquipmentMrid: equip.Mrid,
 		EquipmentName: equip.Name,
 		MainStep:      BlackStartOnGrid,

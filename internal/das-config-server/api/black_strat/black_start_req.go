@@ -69,6 +69,7 @@ type OffGridMQReq struct {
 type CngwReq struct {
 	Code          string `json:"code" form:"code"`
 	MicrogridMrid string `json:"microgridMrid" form:"microgridMrid"`
+	ProcessMrid   string `json:"processMrid" form:"processMrid"`
 	Step          string `json:"step" form:"step"`
 	ResultI       int    `json:"resultI" form:"resultI"`
 	TimeStr       string `json:"timeStr" form:"timeStr"`
@@ -80,6 +81,7 @@ type CngwReq struct {
 type CntyReq struct {
 	Code          string  `json:"code" form:"code"`
 	MicrogridMrid string  `json:"microgridMrid" form:"microgridMrid"`
+	ProcessMrid   string  `json:"processMrid" form:"processMrid"`
 	StorageName   string  `json:"storageName" form:"storageName"`
 	StorageMrid   string  `json:"storageMrid" form:"storageMrid"`
 	Step          string  `json:"step" form:"step"`
