@@ -21,6 +21,7 @@ const (
 	ColCommandIssued      = "command_issued"
 	ColCommandResult      = "command_result"
 	ColRemark             = "remark"
+	ColBalanceMode        = "balance_mode"
 	ColProcessMrid        = "process_mrid"
 )
 
@@ -79,6 +80,9 @@ type TAutoBalanceHistory struct {
 
 	// 备注/异常信息
 	Remark string `gorm:"column:remark;comment:备注" json:"remark"`
+
+	// BalanceMode 业务类型：auto_balance(离网自平衡) / grid_soc_maintenance(并网SOC维护)
+	BalanceMode string `gorm:"column:balance_mode;index;default:'';comment:业务类型 auto_balance/grid_soc_maintenance" json:"balanceMode"`
 
 	// 所属整体流程ID
 	ProcessMrid string `gorm:"column:process_mrid;index;comment:所属整体流程ID" json:"processMrid"`

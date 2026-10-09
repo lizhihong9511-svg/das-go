@@ -985,6 +985,7 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 		Mrid:          utils.GenerateSnowflakeIDStr(),
 		MicrogridMrid: microgridMrid,
 		CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
+		BalanceMode:   string(ModeAutoBalance),
 	}
 
 	// 1. 加载储能设备并过滤出健康设备（含额定容量统计；
@@ -1234,6 +1235,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 				CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
 				PreviousState: prevState,
 				TargetState:   string(Free),
+				BalanceMode:   string(ModeAutoBalance),
 				Remark:        fmt.Sprintf("并网遥信连续%d次不可用,自平衡服务自动停止并恢复光伏满发", cnt),
 			})
 			switchName := ""
@@ -1275,6 +1277,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 			CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
 			PreviousState: prevState,
 			TargetState:   string(Free),
+			BalanceMode:   string(ModeAutoBalance),
 			Remark:        "检测到已并网,自平衡服务自动停止并切换为并网SOC维护",
 		})
 		// connected=true ⇒ reliable=true ⇒ switchEntity 必不为 nil（checkGridConnection 仅在查询到设备且遥信完整时返回 reliable=true）
@@ -2420,6 +2423,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid s
 				CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
 				PreviousState: prevState,
 				TargetState:   string(Free),
+				BalanceMode:   string(ModeGridSOCMaintenance),
 				Remark:        fmt.Sprintf("并网遥信连续%d次不可用,并网SOC维护自动停止", cnt),
 			})
 			switchName := ""
@@ -2444,6 +2448,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid s
 			CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
 			PreviousState: prevState,
 			TargetState:   string(Free),
+			BalanceMode:   string(ModeGridSOCMaintenance),
 			Remark:        "检测到已离网,并网SOC维护自动停止",
 		})
 		// 此分支 reliable=true，switchEntity 不为 nil（checkGridConnection 仅在查询到设备且遥信完整时返回 reliable=true）
@@ -2468,6 +2473,7 @@ func (s *autoBalanceService) executeGridSOCMaintenance(microgridMrid string) {
 		Mrid:          utils.GenerateSnowflakeIDStr(),
 		MicrogridMrid: microgridMrid,
 		CycleTime:     time.Now().Format("2006-01-02 15:04:05"),
+		BalanceMode:   string(ModeGridSOCMaintenance),
 	}
 
 	// 阶段2：设备加载与健康过滤（与储能自平衡调控周期共用 loadHealthyStorages）
@@ -3158,6 +3164,9 @@ func (s *autoBalanceService) QueryHistory(ctx *gin.Context, dto *auto_balance.Au
 		if dto.TargetState != "" {
 			db = db.Where("target_state = ?", dto.TargetState)
 		}
+		if dto.BalanceMode != "" {
+			db = db.Where("balance_mode = ?", dto.BalanceMode)
+		}
 		return db
 	}
 
@@ -3202,6 +3211,7 @@ func (s *autoBalanceService) QueryHistory(ctx *gin.Context, dto *auto_balance.Au
 			CommandIssued:       record.CommandIssued,
 			CommandResult:       record.CommandResult,
 			Remark:              record.Remark,
+			BalanceMode:         record.BalanceMode,
 		}
 		vos = append(vos, vo)
 	}

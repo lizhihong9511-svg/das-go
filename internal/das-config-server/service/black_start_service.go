@@ -11,6 +11,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/constant"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	controlService "git.utapp.cn/das-go/internal/das-config-server/go-control/service"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tautobalancehistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipmentsmalltype"
@@ -2594,16 +2595,53 @@ func (b *blackStartService) QueryProcessPage(c *gin.Context, dto black_strat.Bla
 		return nil, 0, fmt.Errorf("查询数据失败: %w", err)
 	}
 
-	for _, black := range blackStratList {
-		var historyInfos []*tblackstarthistory.TBlackStartHistory
-		err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{}).Where("process_mrid = ?", black.Mrid).Find(&historyInfos).Error
-		if err != nil {
-			log.Errorf("流程：%s查询数据失败", black.Mrid)
-			continue
+	// 批量预取当前页所有流程关联的两类历史明细，避免 N+1。
+	// 一次 IN 查询两表，按 process_mrid + balance_mode 分桶到对应 VO。
+	historyMap := make(map[string][]*tblackstarthistory.TBlackStartHistory, len(blackStratList))
+	autoBalanceMap := make(map[string][]*tautobalancehistory.TAutoBalanceHistory, len(blackStratList))
+	gridSOCMap := make(map[string][]*tautobalancehistory.TAutoBalanceHistory, len(blackStratList))
+	if len(blackStratList) > 0 {
+		processMrids := make([]string, 0, len(blackStratList))
+		for _, p := range blackStratList {
+			processMrids = append(processMrids, p.Mrid)
 		}
+		var historyRows []*tblackstarthistory.TBlackStartHistory
+		if err := b.srv.Store().GetGORMDB().WithContext(c).
+			Model(&tblackstarthistory.TBlackStartHistory{}).
+			Where("process_mrid IN ?", processMrids).
+			Find(&historyRows).Error; err != nil {
+			log.Errorf("批量查询黑启动历史明细失败: %v", err)
+		} else {
+			for _, h := range historyRows {
+				historyMap[h.ProcessMrid] = append(historyMap[h.ProcessMrid], h)
+			}
+		}
+		var autoBalanceRows []*tautobalancehistory.TAutoBalanceHistory
+		if err := b.srv.Store().GetGORMDB().WithContext(c).
+			Model(&tautobalancehistory.TAutoBalanceHistory{}).
+			Where("process_mrid IN ?", processMrids).
+			Find(&autoBalanceRows).Error; err != nil {
+			log.Errorf("批量查询自平衡调控历史失败: %v", err)
+		} else {
+			for _, a := range autoBalanceRows {
+				switch a.BalanceMode {
+				case "grid_soc_maintenance":
+					gridSOCMap[a.ProcessMrid] = append(gridSOCMap[a.ProcessMrid], a)
+				default:
+					// auto_balance 与历史未打标数据（balance_mode 为空）统一进离网自平衡桶，
+					// 保持与拆分前相同的展示语义，避免老数据丢失。
+					autoBalanceMap[a.ProcessMrid] = append(autoBalanceMap[a.ProcessMrid], a)
+				}
+			}
+		}
+	}
+
+	for _, black := range blackStratList {
 		blackStratVO := &black_strat.HistoryProcessVO{
-			TBlackStartProcess: *black,
-			HistoryInfo:        historyInfos, // 没查到就是 nil
+			TBlackStartProcess:        *black,
+			HistoryInfo:               historyMap[black.Mrid],     // 没查到就是 nil
+			AutoBalanceHistory:        autoBalanceMap[black.Mrid], // 没查到就是 nil
+			GridSOCMaintenanceHistory: gridSOCMap[black.Mrid],     // 没查到就是 nil
 		}
 		blackStratListVO = append(blackStratListVO, blackStratVO)
 	}

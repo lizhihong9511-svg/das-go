@@ -48,6 +48,9 @@ type AutoBalanceHistoryQueryDTO struct {
 	// 目标状态（free/discharge/charge/fault）
 	TargetState string `json:"targetState" form:"targetState"`
 
+	// BalanceMode 业务类型过滤：auto_balance(离网自平衡) / grid_soc_maintenance(并网SOC维护)；为空不过滤
+	BalanceMode string `json:"balanceMode" form:"balanceMode"`
+
 	// 页码
 	Page int64 `json:"page" form:"page" binding:"required"`
 
@@ -110,6 +113,9 @@ type AutoBalanceHistoryVO struct {
 
 	// 备注/异常信息
 	Remark string `json:"remark"`
+
+	// BalanceMode 业务类型：auto_balance(离网自平衡) / grid_soc_maintenance(并网SOC维护)；旧数据为空
+	BalanceMode string `json:"balanceMode"`
 }
 
 // StorageStatusVO 微网下各储能设备实时状态VO

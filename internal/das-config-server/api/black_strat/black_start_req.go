@@ -1,6 +1,7 @@
 package black_strat
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tautobalancehistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstarthistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstartprocess"
 )
@@ -149,4 +150,9 @@ type VoltageAdjustResult struct {
 type HistoryProcessVO struct {
 	tblackstartprocess.TBlackStartProcess
 	HistoryInfo []*tblackstarthistory.TBlackStartHistory
+	// AutoBalanceHistory 离网自平衡调控明细（balance_mode=auto_balance）；
+	// 兼容老数据：balance_mode 为空的历史也会落在这里，保证前端展示不丢记录。
+	AutoBalanceHistory []*tautobalancehistory.TAutoBalanceHistory
+	// GridSOCMaintenanceHistory 并网SOC维护明细（balance_mode=grid_soc_maintenance）。
+	GridSOCMaintenanceHistory []*tautobalancehistory.TAutoBalanceHistory
 }
