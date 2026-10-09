@@ -576,7 +576,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	b.publishUploadMsg(c, controller, constant.BlackStartSuccess)
 	//发送告警消息
 	b.publishAlarmMsg(c, controller, constant.BlackStartSuccess)
-	blackStartProcess.ProcessStatus = constant.DuringOffGrid
+	blackStartProcess.ProcessStatus = constant.AutoBalance
 	// 最终持久化整条记录
 	history.Result = constant.BlackStartSuccess
 	b.saveHistory(c, history)
@@ -728,7 +728,14 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	adjustResult := b.runVoltageAdjustLoop(c, equipmentEntity, history, blackStartProcess.Mrid)
 	// ========== 调压结束后流程（恢复/上报/落库/通知）由主方法统一处理 ==========
 	// 调压细节：无论成败，cntyInfos 都需要落库到 history.GwInfo
-	history.GwInfo = b.marshalIndentMust(adjustResult.CntyInfos)
+	// BUG 修复：marshalIndentMust(nil) 返回 "null" 字符串，落库后前端解析成 null。
+	// 显式 nil 检查并传入非 nil 切片以避免此问题。
+	if adjustResult.CntyInfos == nil {
+		history.GwInfo = ""
+		log.Warnf("调压循环未产生 CntyInfos（压差可能一直在允许范围内）switchMrid=%s", switchMrid)
+	} else {
+		history.GwInfo = b.marshalIndentMust(adjustResult.CntyInfos)
+	}
 
 	if adjustResult.Success {
 		// ========== 步骤4：恢复负荷与光伏 ==========
@@ -807,7 +814,12 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEntity *tbaseequipment.TBaseEquipment, history *tblackstarthistory.TBlackStartHistory, processMrid string) *black_strat.VoltageAdjustResult {
 	switchMrid := equipmentEntity.Mrid
 	cntyType := ControlSuccess
-	var cntyInfos []black_strat.CntyReq
+	// 初始为非 nil 空切片（而非 var 声明的 nil）：
+	//   1. 业务上"调压过 N 次"= "len(cntyInfos) > 0"，nil 切片长度也是 0，逻辑等价；
+	//   2. 序列化时 json.MarshalIndent(emptySlice) = "[]"，而 json.MarshalIndent(nilSlice) = "null"；
+	//      字符串列存 "null" 会让前端解析成 null，落库后再读会出现"明明存了但是 null"的现象。
+	//   3. 业务上"未调压"是正常路径（压差一直在阈值内），不应被识别为脏数据。
+	cntyInfos := make([]black_strat.CntyReq, 0)
 	//最多重试 6 次（每次间隔 5s，共 30s），对应需求"30秒即重试6次"。
 	//初始化数据让rate大于0.05，第一次进入会先计算压差率再决定是否调压
 	for i := 1; i <= MaxOnlineRetryTimes; i++ {
