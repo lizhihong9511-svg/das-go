@@ -464,7 +464,6 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		RecordStartTime: time.Now().Format(time.DateTime),
 		ProcessStatus:   constant.DuringOffGrid,
 	}
-	b.saveRecord(c, blackStartProcess)
 	//查询微网下的协调控制器
 	controller, err := b.queryCoordController(c, powerAreaMrid)
 	if err != nil || controller == nil {
@@ -486,6 +485,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	if !ok {
 		return
 	}
+	b.saveRecord(c, blackStartProcess)
 	//如果达到触发条件开始黑启动流程
 	//初始化黑启动历史记录载体
 	history := &tblackstarthistory.TBlackStartHistory{
