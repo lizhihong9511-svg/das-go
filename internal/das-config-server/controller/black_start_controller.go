@@ -177,8 +177,11 @@ func (c BlackStartController) QueryProcessPage(context *gin.Context) {
 }
 
 func (c BlackStartController) queryHistoryByProcess(context *gin.Context) {
+	// BUG 修复：路由是 GET，请求参数全部走 query string，DTO 字段带 `form:"..."` tag，
+	// 必须用 ShouldBindQuery；之前误用 ShouldBindBodyWithJSON 读空 body，直接返回 EOF 错误。
+	// BUG 二次确认：日志 "EOF&errors.errorString{s:"EOF"}" 即此根因。
 	var blackHistoryDTO black_strat.BlackHistoryDTO
-	if err := context.ShouldBindBodyWithJSON(&blackHistoryDTO); err != nil {
+	if err := context.ShouldBindQuery(&blackHistoryDTO); err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
