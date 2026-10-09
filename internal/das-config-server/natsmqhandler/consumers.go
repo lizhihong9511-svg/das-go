@@ -174,7 +174,7 @@ func runYXCHGBusiness(srv srv_interface.Service, subject string, data []byte, ms
 	// 独立 context：与 NATS handler 的同步路径完全解耦；30 分钟硬上限兜底。
 	bizCtx, bizCancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer bizCancel()
-
+	log.Infof("收到遥信变位消息，主题：ZNYFK_DTCHG.YXCHG")
 	var fqErr, uiPushErr, uiErr error
 	if err := frequentalarmconsumer.HandleMessage(bizCtx, srv, data); err != nil {
 		log.Errorf("频繁告警处理失败 [subject=%s]: %v", subject, err)
