@@ -1092,6 +1092,7 @@ type BlackStartService interface {
 	QueryProcessNow(c *gin.Context, mrid string) (*tblackstartprocess.TBlackStartProcess, error)
 	QueryProcessPage(c *gin.Context, dto black_strat.BlackHistoryDTO) ([]*black_strat.HistoryProcessVO, int64, error)
 	DownProcess(c *gin.Context, mrid string) (bool, error)
+	QueryByProcess(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
 }
 
 // AutoBalanceService 储能自平衡服务接口

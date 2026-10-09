@@ -2632,3 +2632,26 @@ func (b *blackStartService) DownProcess(c *gin.Context, mrid string) (bool, erro
 	}
 	return true, nil
 }
+func (b *blackStartService) QueryByProcess(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error) {
+	microgridMrid := dto.MicrogridMrid
+	taskType := dto.TaskType
+	if microgridMrid == "" || taskType == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "参数不能为空")
+	}
+	var blackStrat *tblackstarthistory.TBlackStartHistory
+	query := b.srv.Store().GetGORMDB().WithContext(c).Model(&tblackstarthistory.TBlackStartHistory{})
+	if dto.MicrogridMrid != "" {
+		query = query.Where("microgrid_mrid = ?", dto.MicrogridMrid)
+	}
+	if dto.TaskType != "" {
+		query = query.Where("task_type = ?", dto.TaskType)
+	}
+	if dto.ProcessMrid != "" {
+		query = query.Where("process_mrid = ?", dto.ProcessMrid)
+	}
+	err := query.Order("record_time_unix desc").Limit(1).Find(&blackStrat).Error
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "数据库查询失败！")
+	}
+	return blackStrat, nil
+}

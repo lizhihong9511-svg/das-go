@@ -177,7 +177,17 @@ func (c BlackStartController) QueryProcessPage(context *gin.Context) {
 }
 
 func (c BlackStartController) queryHistoryByProcess(context *gin.Context) {
-
+	var blackHistoryDTO black_strat.BlackHistoryDTO
+	if err := context.ShouldBindBodyWithJSON(&blackHistoryDTO); err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	res, err := c.blackStartService.QueryByProcess(context, blackHistoryDTO)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
 }
 
 func (c BlackStartController) DownProcess(context *gin.Context) {

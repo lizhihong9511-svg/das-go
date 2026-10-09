@@ -116,6 +116,7 @@ type OnGridMQReq struct {
 type BlackHistoryDTO struct {
 	FeederMrid    string `json:"feederMrid" form:"feederMrid"`
 	MicrogridMrid string `json:"microgridMrid" form:"microgridMrid"`
+	ProcessMrid   string `json:"processMrid" form:"processMrid"`
 	TaskType      string `json:"taskType" form:"taskType"`
 	BeginTime     string `json:"beginTime" form:"beginTime"`
 	EndTime       string `json:"endTime" form:"endTime"`
