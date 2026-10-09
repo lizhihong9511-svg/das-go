@@ -73,6 +73,7 @@ const (
 	/*===============黑启动流程状态==================*/
 
 	DuringOffGrid = "DuringOffGrid" //离网运行中
+	AutoBalance   = "AutoBalance"   //离网运行中
 	DuringOnGrid  = "DuringOnGrid"  //并网进行中
 	Finished      = "Finished"      //流程已结束
 

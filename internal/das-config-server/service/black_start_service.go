@@ -462,7 +462,9 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		FeederMrid:      feederMrid,
 		MicrogridMrid:   powerAreaMrid,
 		RecordStartTime: time.Now().Format(time.DateTime),
+		ProcessStatus:   constant.DuringOffGrid,
 	}
+	b.saveRecord(c, blackStartProcess)
 	//查询微网下的协调控制器
 	controller, err := b.queryCoordController(c, powerAreaMrid)
 	if err != nil || controller == nil {
@@ -551,6 +553,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		//发送告警消息
 		b.publishAlarmMsg(c, controller, status)
 		//持久化历史记录
+		history.Result = status
 		b.saveHistory(c, history)
 		b.saveRecord(c, blackStartProcess)
 		return
@@ -575,6 +578,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	b.publishAlarmMsg(c, controller, constant.BlackStartSuccess)
 	blackStartProcess.ProcessStatus = constant.DuringOffGrid
 	// 最终持久化整条记录
+	history.Result = constant.BlackStartSuccess
 	b.saveHistory(c, history)
 	// 新增一条流程记录
 	b.saveRecord(c, blackStartProcess)
@@ -667,10 +671,11 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 			Mrid:            commonPkg.GenerateSnowflakeIDStr(),
 			FeederMrid:      feederMird,
 			MicrogridMrid:   powerAreaMrid,
-			ProcessStatus:   constant.DuringOffGrid,
 			RecordStartTime: time.Now().Format(time.DateTime),
 		}
 	}
+	blackStartProcess.ProcessStatus = constant.DuringOnGrid
+	b.saveRecord(c, blackStartProcess)
 	//初始化并网历史记录载体
 	history := &tblackstarthistory.TBlackStartHistory{
 		Mrid:          commonPkg.GenerateSnowflakeIDStr(),
@@ -707,7 +712,9 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		//发送告警消息
 		b.publishAlarmMsg(c, controller, constant.GridConnFailKeyDGSt)
 		//持久化历史记录
+		history.Result = constant.GridConnFailKeyDGSt
 		b.saveHistory(c, history)
+		blackStartProcess.ProcessStatus = constant.AutoBalance
 		b.saveRecord(c, blackStartProcess)
 		//通知自平衡并网失败继续自平衡
 		b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure, blackStartProcess.Mrid)
@@ -737,6 +744,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		b.publishUploadMsg(c, controller, constant.GridConnStartSuccessSt)
 		//发送告警消息
 		b.publishAlarmMsg(c, controller, constant.GridConnStartSuccessSt)
+		history.Result = constant.GridConnStartSuccessSt
 		b.saveHistory(c, history)
 		blackStartProcess.ProcessStatus = constant.Finished
 		blackStartProcess.ProcessDownReason = constant.GridConnStartSuccessSt
@@ -769,7 +777,9 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, reportMsg); !mqRes {
 		log.Errorf("mqtt发布并网报告消息失败,switchMrid:%s", switchMrid)
 	}
+	blackStartProcess.ProcessStatus = constant.AutoBalance
 	b.saveRecord(c, blackStartProcess)
+	history.Result = status
 	b.saveHistory(c, history)
 	//通知自平衡并网失败继续自平衡
 	b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure, blackStartProcess.Mrid)
