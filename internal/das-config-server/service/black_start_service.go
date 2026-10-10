@@ -951,7 +951,11 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 		// 因此 skipAdjust 时不再重复推送 judgeMsg；只有调压过（else 分支）才推 judgeMsg。
 		if skipAdjust {
 			log.Infof("压差未超过允许范围，进入延时等待,switchMrid:%s", switchMrid)
-			// 跳过 judgeMsg 推送，避免与顶部 cntyMsg 错位
+			judgeMsg.Success = true
+			judgeMsg.NextStep = constant.BlackStartDelay
+			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, judgeMsg); !mqRes {
+				log.Errorf("mqtt发布并网判断消息失败,switchMrid:%s", switchMrid)
+			}
 		} else {
 			log.Infof("压差超过允许范围，继续调压流程,switchMrid:%s", switchMrid)
 			judgeMsg.NextStep = constant.BlackStartTiaoYa
