@@ -456,6 +456,23 @@ func (c *Client) SetYKLockInfoIfAbsent(key string, lockInfo *model.YKLockInfo, t
 	return ok, nil
 }
 
+// SetDeduplicationIfAbsent 幂等去重(F6 修复:TaskID+Nonce 幂等去重)
+//
+// 仅当 key 不存在时设置,返回 (acquired, err):
+//   - acquired == true : 本次调用首次受理,调用方应继续处理
+//   - acquired == false: key 已存在(重复消息),调用方应拒
+//   - err != nil       : Redis 错误(网络/序列化等),调用方按失败处理
+//
+// 对应 Redis SET key value NX EX ttl —— 单条命令原子完成"检查 + 设置 + 过期"三步,
+// 彻底消除 TOCTOU 竞态。TTL 应 ≥ conf.MaxTaskExpireTime(120s),覆盖"截获合法消息后
+// 在 30s 预置锁外的 90s 残留窗口重发"以及 MQTT QoS1 "至少一次"重投的去重兜底。
+func (c *Client) SetDeduplicationIfAbsent(key string, ttlSeconds int) (bool, error) {
+	if ttlSeconds <= 0 {
+		return false, fmt.Errorf("SetDeduplicationIfAbsent: ttlSeconds 必须 > 0,实际=%d", ttlSeconds)
+	}
+	return c.rdb.SetNX(ctx, key, "1", time.Duration(ttlSeconds)*time.Second).Result()
+}
+
 // HasKey 检查键是否存在
 func (c *Client) HasKey(key string) (bool, error) {
 	count, err := c.rdb.Exists(ctx, key).Result()

@@ -43,6 +43,16 @@ type ReqInfo struct {
 	UUID     string `json:"uuid"`
 	FaultID  string `json:"faultId"`
 	Token    string `json:"token"`
+	// SignTs / Signature: 仅系统身份(@@XXX@@)消息必填
+	// 普通用户消息可为空。omitempty 让 JSON 输出干净。
+	SignTs    int64  `json:"signTs,omitempty"`
+	Signature string `json:"signature,omitempty"`
+	// TaskID / Nonce: 系统身份消息必填(F6 修复幂等去重)。
+	//   - TaskID: 业务任务 ID(同一任务重试时复用,接收方按"已处理"对待)
+	//   - Nonce : 一次性随机数(每次新生成,与 TaskID 联合做去重 key)
+	// 普通用户消息可为空。omitempty 让 JSON 输出干净。
+	TaskID string `json:"taskId,omitempty"`
+	Nonce  string `json:"nonce,omitempty"`
 }
 
 // CtrlReqInfo 遥控请求信息
@@ -209,6 +219,10 @@ type ReqInfoInterface interface {
 	GetOperator() string
 	GetUUID() string
 	GetToken() string
+	GetSignTs() int64
+	GetSignature() string
+	GetTaskID() string
+	GetNonce() string
 }
 
 // Getter 方法
@@ -230,6 +244,22 @@ func (r *ReqInfo) GetUUID() string {
 
 func (r *ReqInfo) GetToken() string {
 	return r.Token
+}
+
+func (r *ReqInfo) GetSignTs() int64 {
+	return r.SignTs
+}
+
+func (r *ReqInfo) GetSignature() string {
+	return r.Signature
+}
+
+func (r *ReqInfo) GetTaskID() string {
+	return r.TaskID
+}
+
+func (r *ReqInfo) GetNonce() string {
+	return r.Nonce
 }
 
 // YKReqType 遥控请求类型

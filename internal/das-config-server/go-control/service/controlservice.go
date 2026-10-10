@@ -13,9 +13,11 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	myMqtt "git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
+	util2 "git.utapp.cn/das-go/internal/das-config-server/go-control/util"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/store/database"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 var (
@@ -111,6 +113,11 @@ func (s *ControlService) SendYkCmd(req model.CtrlReqInfo) error {
 	}
 
 	req.Code = conf.YkCodeYkReq
+
+	// F2:系统身份消息在 ControlService 层统一 HMAC 签名,业务方零改造。
+	if err := s.signSystemMsgIfNeeded(&req.ReqInfo); err != nil {
+		return err
+	}
 
 	// 将请求对象转换为JSON字符串
 	reqJson, err := json.Marshal(req)
@@ -366,6 +373,10 @@ func (s *ControlService) resolvePwYkData(c context.Context, data []model.CtrlReq
 
 // sendPwYkCmdInternal 将已解析的遥控请求序列化并发送给 MQTT
 func (s *ControlService) sendPwYkCmdInternal(req model.CtrlReqInfo) error {
+	// F2:系统身份消息统一 HMAC 签名
+	if err := s.signSystemMsgIfNeeded(&req.ReqInfo); err != nil {
+		return err
+	}
 	reqJson, err := json.Marshal(req)
 	if err != nil {
 		log.Printf("序列化遥控请求失败: %v", err)
@@ -419,6 +430,11 @@ func (s *ControlService) SendPWCallCmd(req model.PWCallReqInfo) (string, error) 
 	// 设置时间戳
 	req.Time = time.Now().UnixMilli()
 
+	// F2:系统身份消息统一 HMAC 签名
+	if err := s.signSystemMsgIfNeeded(&req.ReqInfo); err != nil {
+		return "", err
+	}
+
 	// 将请求对象转换为JSON字符串
 	reqJson, err := json.Marshal(req)
 	if err != nil {
@@ -462,6 +478,11 @@ func (s *ControlService) SendPWParamCmd(req model.PWParamReqInfo) (string, error
 	// 设置时间戳
 	req.Time = time.Now().UnixMilli()
 
+	// F2:系统身份消息统一 HMAC 签名
+	if err := s.signSystemMsgIfNeeded(&req.ReqInfo); err != nil {
+		return "", err
+	}
+
 	// 将请求对象转换为JSON字符串
 	reqJson, err := json.Marshal(req)
 	if err != nil {
@@ -485,6 +506,11 @@ func (s *ControlService) SendSetCmd(req model.SetpointReqInfo) error {
 		log.Printf("设置点请求time字段为0，自动设置为当前时间戳: %d", req.Time)
 	}
 
+	// F2:系统身份消息统一 HMAC 签名
+	if err := s.signSystemMsgIfNeeded(&req.ReqInfo); err != nil {
+		return err
+	}
+
 	// 将请求对象转换为JSON字符串
 	reqJson, err := json.Marshal(req)
 	if err != nil {
@@ -494,6 +520,50 @@ func (s *ControlService) SendSetCmd(req model.SetpointReqInfo) error {
 
 	// 处理消息
 	s.mqMsgHandler.HandleMsg(conf.MQTagTypeSetpoint, string(reqJson))
+	return nil
+}
+
+// signSystemMsgIfNeeded 修复:如果 reqInfo 是系统身份消息(@@XXX@@),
+// 在 ControlService 层统一填 HMAC 签名,业务方(黑启动/自平衡/定时任务)零改造。
+// 密钥从 env DAS_GO_CONTROL_SYSTEM_SECRET 读,永不外发;
+// 消息只携带 signTs+signature,截获无法重放。
+//
+// 修复:同时自动填 TaskID + Nonce(系统身份消息必填,接收方做幂等去重)。
+//   - 已有值(HTTP 客户端自带)不覆盖,留给接收方 L2 校验
+//   - 未填(仓内 Go 调用方)→ helper 帮忙新生成 uuid.New().String()
+func (s *ControlService) signSystemMsgIfNeeded(reqInfo *model.ReqInfo) error {
+	if !util2.NewYKCommonUtil().SkipUserCheck(reqInfo.Operator) {
+		return nil // 普通用户消息,无需签名
+	}
+	// 已有签名(外部 HTTP 客户端自带),不覆盖,留给 L2 验签
+	if reqInfo.Signature != "" && reqInfo.SignTs > 0 {
+		// F6:HTTP 客户端自带签名时,TaskID+Nonce 应该是它自己填的;
+		// 兜底:HTTP 客户端可能只填了签名没填 TaskID+Nonce(不规范),这里补一个
+		if reqInfo.TaskID == "" {
+			reqInfo.TaskID = uuid.New().String()
+		}
+		if reqInfo.Nonce == "" {
+			reqInfo.Nonce = uuid.New().String()
+		}
+		return nil
+	}
+	secret, ok := util2.SystemSecret()
+	if !ok {
+		return fmt.Errorf("DAS_GO_CONTROL_SYSTEM_SECRET 未配置,系统身份消息无法签名,operator=%s", reqInfo.Operator)
+	}
+	// F6:系统身份消息必带 TaskID + Nonce(接收方做幂等去重)
+	if reqInfo.TaskID == "" {
+		reqInfo.TaskID = uuid.New().String()
+	}
+	if reqInfo.Nonce == "" {
+		reqInfo.Nonce = uuid.New().String()
+	}
+	reqInfo.SignTs = time.Now().Unix()
+	reqInfo.Signature = util2.SignRequest(secret, util2.SignPayload{
+		Operator: reqInfo.Operator,
+		UUID:     reqInfo.UUID,
+		SignTs:   reqInfo.SignTs,
+	})
 	return nil
 }
 

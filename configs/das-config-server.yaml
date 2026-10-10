@@ -88,6 +88,10 @@ history-storage:
     interval-days: 3
     precreate-days: 90
 
+# 业务消费链消息中间件类型
+mq:
+  type: nats
+
 nats:
   url: nats://192.168.59.164:4222
   username: ""
@@ -172,7 +176,9 @@ feature:
 control:
   task-queue-size: 100    # 任务队列缓冲容量（默认 100）
   task-worker-count: 20   # 同时执行任务的 worker 数量（默认 20）
-
+  auth:
+    # 模式:strict(默认,生产用) / legacy(关 HMAC,业务方改造期过渡) / off(全关,仅本地调试)
+    mode: off
 # ===== 定时任务配置 =====
 scheduled-tasks:
   enabled: true  # 定时任务总开关
@@ -274,3 +280,4 @@ auto-balance:
   auto-recover-on-restart: true
   # 启动恢复延迟，等待 SCADA/并网点服务就绪（避免服务未就绪时查询失败）
   recover-startup-delay: 5s
+

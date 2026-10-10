@@ -95,6 +95,12 @@ func HandleMessage(ctx context.Context, srv srv_interface.Service, pool *utils.S
 			// 使用context.Background()代替空的gin.Context
 			// 因为异步处理不需要HTTP请求上下文
 			processAlarmAsync(ctx, srv, &alarmMessagePushInfo)
+			// :异步任务不能沿用外层 MQ ctx(MQ 框架可能在 handler 返回后 cancel),
+			// 改用独立 ctx + 超时,避免 DB 查询被 GORM 拒绝(context canceled)。
+			// 参照 uiot_yx_consumer.go:120-145 已修复的同类问题。
+			bgCtx, bgCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer bgCancel()
+			processAlarmAsync(bgCtx, srv, &alarmMessagePushInfo)
 		})
 
 		// 提交任务到线程池
