@@ -1,7 +1,6 @@
 package black_strat
 
 import (
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tautobalancehistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstarthistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstartprocess"
 )
@@ -149,10 +148,53 @@ type VoltageAdjustResult struct {
 
 type HistoryProcessVO struct {
 	tblackstartprocess.TBlackStartProcess
+	// HistoryInfo 黑启动历史明细(单流程下多条,按 record_time_unix 升序)。
+	// 兼容旧前端:仍可按"大步骤/小步骤"展示。后续稳定后与 Timeline 合并。
 	HistoryInfo []*tblackstarthistory.TBlackStartHistory
-	// AutoBalanceHistory 离网自平衡调控明细（balance_mode=auto_balance）；
-	// 兼容老数据：balance_mode 为空的历史也会落在这里，保证前端展示不丢记录。
-	AutoBalanceHistory []*tautobalancehistory.TAutoBalanceHistory
-	// GridSOCMaintenanceHistory 并网SOC维护明细（balance_mode=grid_soc_maintenance）。
-	GridSOCMaintenanceHistory []*tautobalancehistory.TAutoBalanceHistory
+	// Timeline 时间线数组(按 timeUnix 升序),每个元素已是展示形态:
+	//   - EventType=off_grid / on_grid: 离网/并网(单对象,顶层字段有效)
+	//   - EventType=auto_balance_session:  离网自平衡段(嵌套 Cycles 数组)
+	//   - EventType=soc_maintenance_session: 并网SOC维护段(嵌套 Cycles 数组)
+	// 前端按 eventType 分发渲染即可,无需自行聚合。
+	Timeline []*TimelineItem
+}
+
+// TimelineItem 时间线元素(扁平数组元素,见 HistoryProcessVO.Timeline 注释)。
+// eventType 决定可用字段:
+//   - off_grid / on_grid: 顶层字段(Mrid/Result/TaskType/StepOne/StepTwo/CutOffInfo/RestoreInfo)有值
+//   - auto_balance_session / soc_maintenance_session: SessionMrid + Cycles 数组有值
+type TimelineItem struct {
+	EventType   string `json:"eventType"` // off_grid / on_grid / auto_balance_session / soc_maintenance_session
+	Time        string `json:"time"`      // yyyy-MM-dd HH:mm:ss
+	TimeUnix    int64  `json:"timeUnix"`  // Unix 毫秒(13位),与黑启动 record_time_unix 同基准
+	ProcessMrid string `json:"processMrid"`
+
+	// 黑启动单事件字段(off_grid/on_grid 时填充)
+	Mrid        string `json:"mrid,omitempty"`
+	Result      string `json:"result,omitempty"`
+	TaskType    string `json:"taskType,omitempty"` // OFFGRID / ONGRID
+	StepOne     string `json:"stepOne,omitempty"`
+	StepTwo     string `json:"stepTwo,omitempty"`
+	CutOffInfo  string `json:"cutOffInfo,omitempty"`
+	RestoreInfo string `json:"restoreInfo,omitempty"`
+
+	// 自平衡段字段(*_session 时填充)
+	SessionMrid string          `json:"sessionMrid,omitempty"`
+	Cycles      []TimelineCycle `json:"cycles,omitempty"`
+}
+
+// TimelineCycle 自平衡段内单 cycle 记录,嵌套在 TimelineItem.Cycles 中。
+// 字段固定为自平衡属性,前端直接表格化展示即可。
+type TimelineCycle struct {
+	Mrid              string  `json:"mrid"`
+	Time              string  `json:"time"`
+	TimeUnix          int64   `json:"timeUnix"`
+	BalanceMode       string  `json:"balanceMode"` // auto_balance / grid_soc_maintenance
+	AvgSoc            float64 `json:"avgSoc"`
+	RealControlPower  float64 `json:"realControlPower"`
+	TotalControlPower float64 `json:"totalControlPower"`
+	PreviousState     string  `json:"previousState"`
+	TargetState       string  `json:"targetState"`
+	Remark            string  `json:"remark"`
+	CommandIssued     bool    `json:"commandIssued"`
 }

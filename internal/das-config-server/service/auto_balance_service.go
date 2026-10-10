@@ -320,6 +320,10 @@ type autoBalanceService struct {
 	// processMrid 各微网当前关联的整体流程ID（黑启动等场景填入）
 	processMrid      map[string]string
 	processMridMutex sync.RWMutex
+	// sessionMrid 各微网当前的自平衡段ID。StartWithProcess 时生成,Stop 时清空。
+	// 用途:区分同一 processMrid 下多次自平衡段(重试场景:自平衡→并网失败→再自平衡)。
+	sessionMrid      map[string]string
+	sessionMridMutex sync.RWMutex
 }
 
 // newAutoBalanceService 创建自平衡服务实例
@@ -367,6 +371,7 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		natsCli:                   client,
 		historyCh:                 make(chan *tautobalancehistory.TAutoBalanceHistory, 64),
 		processMrid:               make(map[string]string),
+		sessionMrid:               make(map[string]string),
 	}
 
 	// 启动定时清理缓存的 goroutine，防止已下线设备的缓存永久残留
@@ -579,8 +584,10 @@ func (s *autoBalanceService) Start(ctx context.Context, microgridMrid string) er
 // processMrid 非空时，所有 saveHistory 落库的历史记录会自动带上该 ID，
 // 便于后续按 process_mrid 查询这轮流程下的全部自平衡周期；
 // processMrid 为空时与普通 Start 等价（人工触发/服务重启恢复等场景）。
+// 每次调用都会生成一个新的 sessionMrid,标记本轮自平衡为"新段",前端可按段聚合展示。
 func (s *autoBalanceService) StartWithProcess(ctx context.Context, microgridMrid, processMrid string) error {
 	s.setProcessMrid(microgridMrid, processMrid)
+	s.setSessionMrid(microgridMrid, utils.GenerateSnowflakeIDStr())
 	return s.Start(ctx, microgridMrid)
 }
 
@@ -746,6 +753,8 @@ func (s *autoBalanceService) stopInternal(microgridMrid string, wantMode AutoBal
 
 	// 清理 processMrid 登记：避免旧的流程ID漏到下一次人工触发（无 processMrid 的 Start）
 	s.clearProcessMrid(microgridMrid)
+	// 清理 sessionMrid 登记：避免旧的段ID漏到下一段自平衡
+	s.clearSessionMrid(microgridMrid)
 
 	// 清理残留瞬态状态，避免 Stop/Start 后以上一轮状态起步
 	s.clearMicrogridTransientState(microgridMrid)
@@ -2270,6 +2279,14 @@ func (s *autoBalanceService) saveHistory(history *tautobalancehistory.TAutoBalan
 			history.ProcessMrid = pm
 		}
 	}
+	// 若调用方未显式指定 sessionMrid,则自动填入该微网当前的自平衡段ID
+	// (StartWithProcess/StartGridSOCMaintenanceWithProcess 已登记),
+	// 便于前端按段聚合展示同一 processMrid 下的多次自平衡段。
+	if history.SessionMrid == "" && history.MicrogridMrid != "" {
+		if sm := s.getSessionMrid(history.MicrogridMrid); sm != "" {
+			history.SessionMrid = sm
+		}
+	}
 	// 独立拷贝，脱离调用方对象生命周期（worker 异步读取，避免读共享/复用中的指针）
 	snapshot := *history
 	if s.ctx.Err() != nil {
@@ -2358,6 +2375,33 @@ func (s *autoBalanceService) clearProcessMrid(microgridMrid string) {
 	delete(s.processMrid, microgridMrid)
 }
 
+// setSessionMrid 登记微网当前的自平衡段ID（StartWithProcess/StartGridSOCMaintenanceWithProcess 调用）。
+// 用于让 saveHistory 在历史落库时自动带上 session_mrid。
+// sessionMrid 为空时等价于清空。
+func (s *autoBalanceService) setSessionMrid(microgridMrid, sessionMrid string) {
+	s.sessionMridMutex.Lock()
+	defer s.sessionMridMutex.Unlock()
+	if sessionMrid == "" {
+		delete(s.sessionMrid, microgridMrid)
+	} else {
+		s.sessionMrid[microgridMrid] = sessionMrid
+	}
+}
+
+// getSessionMrid 获取微网当前的自平衡段ID，未登记返回空串。
+func (s *autoBalanceService) getSessionMrid(microgridMrid string) string {
+	s.sessionMridMutex.RLock()
+	defer s.sessionMridMutex.RUnlock()
+	return s.sessionMrid[microgridMrid]
+}
+
+// clearSessionMrid 清除微网登记的自平衡段ID（Stop 时清空，避免脏数据漏到下一段）。
+func (s *autoBalanceService) clearSessionMrid(microgridMrid string) {
+	s.sessionMridMutex.Lock()
+	defer s.sessionMridMutex.Unlock()
+	delete(s.sessionMrid, microgridMrid)
+}
+
 // StartGridSOCMaintenance 启动指定微网的并网SOC维护服务
 func (s *autoBalanceService) StartGridSOCMaintenance(ctx context.Context, microgridMrid string) error {
 	return s.startMicrogridService(ctx, microgridMrid, ModeGridSOCMaintenance, s.runGridSOCMaintenance, "并网SOC维护", func() {
@@ -2369,8 +2413,10 @@ func (s *autoBalanceService) StartGridSOCMaintenance(ctx context.Context, microg
 
 // StartGridSOCMaintenanceWithProcess 启动并网SOC维护并登记所属整体流程。
 // 语义同 StartWithProcess：processMrid 非空时落库历史自动串联。
+// 每次调用也会生成新的 sessionMrid,区分同一 processMrid 下多次 SOC 维护段。
 func (s *autoBalanceService) StartGridSOCMaintenanceWithProcess(ctx context.Context, microgridMrid, processMrid string) error {
 	s.setProcessMrid(microgridMrid, processMrid)
+	s.setSessionMrid(microgridMrid, utils.GenerateSnowflakeIDStr())
 	return s.StartGridSOCMaintenance(ctx, microgridMrid)
 }
 

@@ -23,6 +23,7 @@ const (
 	ColRemark             = "remark"
 	ColBalanceMode        = "balance_mode"
 	ColProcessMrid        = "process_mrid"
+	ColSessionMrid        = "session_mrid"
 )
 
 // TAutoBalanceHistory 自平衡调控历史记录表
@@ -86,6 +87,11 @@ type TAutoBalanceHistory struct {
 
 	// 所属整体流程ID
 	ProcessMrid string `gorm:"column:process_mrid;index;comment:所属整体流程ID" json:"processMrid"`
+
+	// SessionMrid 自平衡段ID,StartWithProcess 时生成。
+	// 同一 processMrid 下,自平衡可能多次(重试:离网→自平衡→并网失败→再次自平衡),
+	// 用此字段区分不同段,前端可按段聚合展示。
+	SessionMrid string `gorm:"column:session_mrid;index;default:'';comment:自平衡段ID" json:"sessionMrid"`
 }
 
 // TableName TAutoBalanceHistory's table name
