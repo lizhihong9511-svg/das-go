@@ -27,6 +27,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallYxLockRouter(g)
 	controller.InstallYxSetRouter(g)
 	controller.InstallYcSetRouter(g)
+	controller.InstallYkRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

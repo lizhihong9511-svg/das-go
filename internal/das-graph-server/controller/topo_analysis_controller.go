@@ -1,7 +1,10 @@
 package controller
 
 import (
+	"fmt"
+
 	_ "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -23,6 +26,9 @@ func InstallTopoAnalysisRouter(router *gin.Engine, srv *service.Service) {
 	router.GET("/graph/getPSRTypeMap", topoCtrl.getPSRTypeMap)
 	router.GET("/graph/getEquipmentContainerMap", topoCtrl.getEquipmentContainerMap)
 	router.GET("/graph/queryNode", topoCtrl.queryNode)
+
+	// 拓扑工具服务
+	router.GET("/topo/queryGraphById", topoCtrl.queryGraphById)
 
 	// 原故障服务
 	router.GET("/fault/queryOutputSwitchByFeederId", topoCtrl.queryOutputSwitchByFeederId)
@@ -298,6 +304,41 @@ func (c *topoController) queryAllOutputSwitchBusbarSectionPairMap(ctx *gin.Conte
 // @Router /topo/queryAllOutputSwitchList [get]
 func (c *topoController) queryAllOutputSwitchList(ctx *gin.Context) {
 	result, err := c.srv.TopoAnalysisService().QueryAllOutputSwitchList(ctx)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// queryGraphById 查询指定图的全部节点与连接关系
+// @Summary 查询指定图的全部节点与连接关系
+// @Description 根据图形ID和层级查询图数据
+// @Tags 拓扑分析服务
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图形ID"
+// @Param level query int false "层级：1-一级, 2-二级" default(1)
+// @Success 200 {object} response.DasResponse{data=model.Graph}
+// @Failure 400 {object} response.DasResponse
+// @Router /topo/queryGraphById [get]
+func (c *topoController) queryGraphById(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(ctx, errors.New("graphId不能为空"), nil)
+		return
+	}
+	level := 1
+	if levelStr := ctx.Query("level"); levelStr != "" {
+		fmt.Sscanf(levelStr, "%d", &level)
+	}
+	var graphLevel enums.GraphLevel
+	if level == 2 {
+		graphLevel = enums.LevelTwo
+	} else {
+		graphLevel = enums.LevelOne
+	}
+	result, err := c.srv.TopoToolbox().QueryGraphById(ctx, graphId, graphLevel)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
