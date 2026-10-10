@@ -190,6 +190,7 @@ type TimelineCycle struct {
 	Time              string  `json:"time"`
 	TimeUnix          int64   `json:"timeUnix"`
 	BalanceMode       string  `json:"balanceMode"` // auto_balance / grid_soc_maintenance
+	PowerDiff         float64 `json:"powerDiff"`   // 配变总交换功率(kW),正为购电
 	AvgSoc            float64 `json:"avgSoc"`
 	RealControlPower  float64 `json:"realControlPower"`
 	TotalControlPower float64 `json:"totalControlPower"`

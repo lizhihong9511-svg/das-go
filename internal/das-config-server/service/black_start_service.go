@@ -2709,6 +2709,7 @@ func (b *blackStartService) QueryProcessPage(c *gin.Context, dto black_strat.Bla
 					Time:              a.CycleTime,
 					TimeUnix:          p.timeUnix,
 					BalanceMode:       a.BalanceMode,
+					PowerDiff:         a.PowerDiff,
 					AvgSoc:            a.AvgSoc,
 					RealControlPower:  a.RealControlPower,
 					TotalControlPower: a.TotalControlPower,

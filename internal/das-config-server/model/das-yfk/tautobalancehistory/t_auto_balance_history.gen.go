@@ -46,8 +46,8 @@ type TAutoBalanceHistory struct {
 	// TotalStoragePower 当前储能总功率(kW)，正值放电、负值充电。
 	TotalStoragePower float64 `gorm:"column:total_storage_power;comment:当前储能总功率(kW)" json:"totalStoragePower"`
 
-	// PowerDiff 兼容老字段(已废弃,新代码请用 TotalStoragePower)。
-	PowerDiff float64 `gorm:"column:power_diff;comment:已废弃-历史遗留字段,新数据不写" json:"powerDiff"`
+	// PowerDiff 配变总交换功率(kW),自平衡调控的核心判据。
+	PowerDiff float64 `gorm:"column:power_diff;comment:配变总交换功率(kW),正为购电" json:"powerDiff"`
 
 	// RealControlPower 储能真实下发的调控功率(kW)。
 	RealControlPower float64 `gorm:"column:real_control_power;comment:真实下发的调控功率(kW)" json:"realControlPower"`

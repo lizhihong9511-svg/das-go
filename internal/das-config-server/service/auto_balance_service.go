@@ -1058,7 +1058,8 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 	// TotalPower = Pt + Ps（配变总交换功率 + 储能总出力，正为放电，负为充电）
 	totalStoragePower, transformerPower, totalPVPower, totalPower := s.collectBalancePowerSnapshot(microgridMrid, healthyStorages)
 	history.TotalStoragePower = totalStoragePower
-	// PowerDiff 老列不再写入(老数据保留,新数据走 TotalStoragePower)
+	// PowerDiff 配变总交换功率 Pt(自平衡核心判据)
+	history.PowerDiff = transformerPower
 	history.TotalPvPower = totalPVPower
 	history.TotalLoadPower = transformerPower + totalStoragePower + totalPVPower
 
@@ -2256,7 +2257,7 @@ func (s *autoBalanceService) writeHistory(history *tautobalancehistory.TAutoBala
 	if err := s.srv.Store().GetGORMDB().WithContext(ctx).Create(history).Error; err != nil {
 		log.Errorf("微网%s的自平衡调控历史记录保存失败: %v", history.MicrogridMrid, err)
 	} else {
-		log.Infof("微网%s的自平衡调控历史记录已保存: 状态=%s, 功率差=%.2f kW",
+		log.Infof("微网%s的自平衡调控历史记录已保存: 状态=%s, 配变交换功率=%.2f kW",
 			history.MicrogridMrid, history.TargetState, history.PowerDiff)
 	}
 }
