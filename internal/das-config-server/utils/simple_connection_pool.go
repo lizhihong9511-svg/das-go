@@ -232,22 +232,6 @@ func (pool *SimpleConnectionPool) maybeAddWorker() {
 	}
 }
 
-// Submit 提交任务并等待完成（同步）
-// 对应Java: submit(Callable<T> task)
-func (pool *SimpleConnectionPool) Submit(task func() error) error {
-	if atomic.LoadInt32(&pool.isShutdown) == 1 {
-		return fmt.Errorf("连接池已关闭")
-	}
-
-	done := make(chan error, 1)
-
-	pool.Execute(func() {
-		done <- task()
-	})
-
-	return <-done
-}
-
 // SubmitWithTimeout 提交任务并设置超时时间
 // 对应Java: submit(Callable<T> task, long timeout, TimeUnit unit)
 func (pool *SimpleConnectionPool) SubmitWithTimeout(task func() error, timeout time.Duration) error {

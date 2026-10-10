@@ -5,6 +5,7 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/service"
+	util2 "git.utapp.cn/das-go/internal/das-config-server/go-control/util"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"github.com/gin-gonic/gin"
 )
@@ -57,6 +58,9 @@ func (ctrl *RemoteControlController) sendYkCmd(c *gin.Context) {
 		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
 		return
 	}
+	if !checkControlAuth(c, &req.ReqInfo) {
+		return
+	}
 
 	if req.Operator == "" {
 		response.FailWithMessage(c, 400, "操作人不能为空")
@@ -91,6 +95,9 @@ func (ctrl *RemoteControlController) sendPwYkCmd(c *gin.Context) {
 	var req model.CtrlReqInfo
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+	if !checkControlAuth(c, &req.ReqInfo) {
 		return
 	}
 
@@ -129,6 +136,9 @@ func (ctrl *RemoteControlController) sendPwYkCmdSyn(c *gin.Context) {
 		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
 		return
 	}
+	if !checkControlAuth(c, &req.ReqInfo) {
+		return
+	}
 
 	if req.Operator == "" {
 		response.FailWithMessage(c, 400, "操作人不能为空")
@@ -160,6 +170,9 @@ func (ctrl *RemoteControlController) sendPWCallCmd(c *gin.Context) {
 	var req model.PWCallReqInfo
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+	if !checkControlAuth(c, &req.ReqInfo) {
 		return
 	}
 
@@ -196,6 +209,9 @@ func (ctrl *RemoteControlController) sendPWParamCmd(c *gin.Context) {
 		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
 		return
 	}
+	if !checkControlAuth(c, &req.ReqInfo) {
+		return
+	}
 
 	if req.UUID == "" {
 		response.FailWithMessage(c, 400, "传入的【客户端请求UUID唯一编号】不能为空")
@@ -230,6 +246,9 @@ func (ctrl *RemoteControlController) sendPWParamCmdSyn(c *gin.Context) {
 		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
 		return
 	}
+	if !checkControlAuth(c, &req.ReqInfo) {
+		return
+	}
 
 	if req.UUID == "" {
 		response.FailWithMessage(c, 400, "传入的【客户端请求UUID唯一编号】不能为空")
@@ -258,6 +277,9 @@ func (ctrl *RemoteControlController) sendSetCmdSyn(c *gin.Context) {
 	var req model.SetpointReqInfo
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+	if !checkControlAuth(c, &req.ReqInfo) {
 		return
 	}
 
@@ -298,6 +320,9 @@ func (ctrl *RemoteControlController) sendSetCmdSynDetail(c *gin.Context) {
 	var req model.SetpointReqInfo
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+	if !checkControlAuth(c, &req.ReqInfo) {
 		return
 	}
 
@@ -342,6 +367,9 @@ func (ctrl *RemoteControlController) sendSetCmd(c *gin.Context) {
 	var req model.SetpointReqInfo
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.FailWithMessage(c, 400, "请求参数错误: "+err.Error())
+		return
+	}
+	if !checkControlAuth(c, &req.ReqInfo) {
 		return
 	}
 
@@ -432,4 +460,40 @@ func (ctrl *RemoteControlController) getYkCmdResult(c *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(c, nil, resultList)
+}
+
+// checkControlAuth HTTP 入口校验身份
+//
+// F2/F6 修复后增加 env 开关(部署控制,不改代码):
+//   - DAS_GO_CONTROL_AUTH_MODE=strict(默认):HMAC + TaskID+Nonce 都必填
+//   - DAS_GO_CONTROL_AUTH_MODE=legacy :不强制 HMAC + TaskID+Nonce(业务方改造期临时用)
+//   - DAS_GO_CONTROL_AUTH_MODE=off    :全跳(仅本地调试,严禁生产)
+func checkControlAuth(c *gin.Context, reqInfo *model.ReqInfo) bool {
+	// off 模式:全跳(便于本地调试)
+	if util2.GetAuthMode() == util2.AuthModeOff {
+		return true
+	}
+	isSystem := util2.NewYKCommonUtil().SkipUserCheck(reqInfo.Operator)
+	if isSystem {
+		// strict 模式:HMAC 必带;legacy 模式:不强制
+		if util2.IsHmacCheckEnabled() {
+			if reqInfo.SignTs == 0 || reqInfo.Signature == "" {
+				response.FailWithMessage(c, 401, "系统身份消息必须携带 signTs + signature(HTTP 客户端必须自签)")
+				return false
+			}
+		}
+		// strict 模式:TaskID+Nonce 必带;legacy 模式:不强制
+		if util2.IsNonceCheckEnabled() {
+			if reqInfo.TaskID == "" || reqInfo.Nonce == "" {
+				response.FailWithMessage(c, 401, "系统身份消息必须携带 TaskID + Nonce(HTTP 客户端必须自填,接收方做幂等去重)")
+				return false
+			}
+		}
+	} else {
+		if reqInfo.Token == "" {
+			response.FailWithMessage(c, 401, "操作人 token 不能为空")
+			return false
+		}
+	}
+	return true
 }

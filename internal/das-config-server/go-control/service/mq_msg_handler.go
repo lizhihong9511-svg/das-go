@@ -4,14 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"strconv"
+	"time"
+
 	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	myMqtt "git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
 	util2 "git.utapp.cn/das-go/internal/das-config-server/go-control/util"
-	"log"
-	"strconv"
-	"time"
 )
 
 // MQMsgHandler 针对从网关代理服务转发的消息（流程为：客户端界面-》网关代理-》控制服务）的处理器
@@ -116,10 +117,68 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 		return
 	}
 
-	/*检查用户操作权限（与 Java: MQMsgHandler.java 186-214 对应）*/
+	/*检查用户操作权限*/
 	ykCommonUtil := util2.NewYKCommonUtil()
 	if !ykCommonUtil.SkipAllUserCheck() {
-		if !ykCommonUtil.SkipUserCheck(reqInfo.GetOperator()) {
+		// 系统身份(@@XXX@@)消息必须 HMAC 验签通过(密钥仅走 env DAS_GO_CONTROL_SYSTEM_SECRET,不外发)。
+		// 消息只携带 signTs+signature(密文+时间戳),无法截获重放;密钥明文永远不出现在消息里。
+		isSystem := ykCommonUtil.SkipUserCheck(reqInfo.GetOperator())
+		if isSystem {
+			secret, ok := util2.SystemSecret()
+			if !ok {
+				log.Printf("系统身份消息验签失败:共享密钥未配置(须设 env DAS_GO_CONTROL_SYSTEM_SECRET),operator=%s", reqInfo.GetOperator())
+				h.sendToGWProxy(reqInfo, model.YKRspResultFailed, "系统身份消息验签失败:共享密钥未配置")
+				return
+			}
+			// F2 修复:系统身份消息必走 HMAC 验签(密钥仅走 env,不外发;消息只携带 signTs+signature,无法截获重放)。
+			// 开关:env DAS_GO_CONTROL_AUTH_MODE=legacy 时跳过(业务方改造期临时用,生产严禁);默认 strict 必走。
+			if util2.IsHmacCheckEnabled() {
+				if !util2.VerifyRequestHMAC(secret, util2.VerifyPayload{
+					Operator:  reqInfo.GetOperator(),
+					UUID:      reqInfo.GetUUID(),
+					SignTs:    reqInfo.GetSignTs(),
+					Signature: reqInfo.GetSignature(),
+				}) {
+					log.Printf("系统身份消息 HMAC 验签未通过,拒绝 operator=%s, uuid=%s", reqInfo.GetOperator(), reqInfo.GetUUID())
+					h.sendToGWProxy(reqInfo, model.YKRspResultFailed, "系统身份消息 HMAC 验签未通过,拒绝")
+					return
+				}
+			} else {
+				log.Printf("[F2-legacy] 系统身份消息 HMAC 验签已跳过(AUTH_MODE=legacy),operator=%s, uuid=%s, signTs=%d",
+					reqInfo.GetOperator(), reqInfo.GetUUID(), reqInfo.GetSignTs())
+			}
+			// F6 修复:系统身份消息必走 TaskID+Nonce 幂等去重(在 L2 HMAC 验签通过之后,
+			// 防止"截获合法消息后 30s 预置锁外的 90s 残留窗口重发"以及 MQTT QoS1 "至少一次"重投)。
+			//   - 业务方发新任务(TaskID+Nonce 新)→ Redis 首次记录 → 受理
+			//   - 业务方重试(同 TaskID 复用)→ 已记录 → 拒(接收方应返"已处理"语义,业务方按重试结果对待)
+			//   - 攻击者截获合法消息原样重发(TaskID+Nonce 同)→ 已记录 → 拒
+			//   - 攻击者改 Nonce 重发 → 改 Nonce 必改 Signature(HMAC 验签已拒,HMAC 验签分支拦截)
+			// TTL = conf.MaxTaskExpireTime(120s, 业务过期窗),覆盖 F2 HMAC 5 分钟窗内的"同消息重发"场景。
+			// 开关:env DAS_GO_CONTROL_AUTH_MODE=legacy 时跳过(注意:此时同一消息可重投,业务方需自行去重);默认 strict 必走。
+			if util2.IsNonceCheckEnabled() {
+				taskID := reqInfo.GetTaskID()
+				nonce := reqInfo.GetNonce()
+				if taskID == "" || nonce == "" {
+					log.Printf("[F6] 系统身份消息缺少 TaskID+Nonce,拒绝 operator=%s, taskID=%q, nonce=%q", reqInfo.GetOperator(), taskID, nonce)
+					h.sendToGWProxy(reqInfo, model.YKRspResultFailed, "系统身份消息必须携带 TaskID+Nonce(业务方 helper 应自动填,HTTP 客户端必须自填)")
+					return
+				}
+				dedupKey := fmt.Sprintf("yk:dedup:%s:%s:%s", reqInfo.GetOperator(), taskID, nonce)
+				acquired, err := h.RedisUtil.SetDeduplicationIfAbsent(dedupKey, int(conf.MaxTaskExpireTime))
+				if err != nil {
+					log.Printf("[F6] 幂等去重 Redis 错误: %v,降级 fail-closed 拒绝,operator=%s, taskID=%s", err, reqInfo.GetOperator(), taskID)
+					h.sendToGWProxy(reqInfo, model.YKRspResultFailed, "幂等去重服务异常,拒绝(降级 fail-closed)")
+					return
+				}
+				if !acquired {
+					log.Printf("[F6] 重复消息拒,operator=%s, taskID=%s, nonce=%s", reqInfo.GetOperator(), taskID, nonce)
+					h.sendToGWProxy(reqInfo, model.YKRspResultFailed, "重复消息,已处理过")
+					return
+				}
+			} else {
+				log.Printf("[F6-legacy] 系统身份消息 TaskID+Nonce 幂等去重已跳过(AUTH_MODE=legacy),operator=%s", reqInfo.GetOperator())
+			}
+		} else {
 			if reqInfo.GetToken() == "" {
 				log.Printf("解析请求消息失败: 消息中的token值为空！")
 				h.sendToGWProxy(reqInfo, model.YKRspResultFailed, "解析请求消息失败: 消息中的token值为空！")
@@ -231,6 +290,12 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 					log.Printf("%s 任务信息=%+v", reason, taskInfo)
 					task.SendToGWProxy(model.YKRspResultFailed, reason)
 					continue // 此任务失败,继续其它任务
+				}
+
+				// Execute 流程:预置校验已通过(Select 任务已完成、进程一致、锁类型为 Select),
+				// 先释放 Select 留下的 Redis 锁,避免下一步 LockPointByMRID 撞自己的锁
+				for _, mrid := range mrids {
+					h.YKPointLocker.DelLockInfo(mrid)
 				}
 			} else {
 				// 逐点检查该遥控任务下遥控点是否被其他用户锁定

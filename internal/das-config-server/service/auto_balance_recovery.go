@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-config-server/constant"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstartprocess"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
@@ -276,16 +278,46 @@ func (s *autoBalanceService) warnOnGridMismatch(mg string, mode AutoBalanceMode,
 	}
 }
 
-// startByMode 按指定模式启动服务,分发到 Start 或 StartGridSOCMaintenance
+// startByMode 按指定模式启动服务,分发到 Start 或 StartGridSOCMaintenance 的 WithProcess 变体
+// (恢复时去 t_black_start_process 查活跃流程,关联上 process_mrid,
+//
+//	否则恢复期产生的自平衡/SOC 维护历史 process_mrid 字段会全部留空,
+//	无法按 process_mrid 串联查询这一轮流程下的全部调控记录)
 func (s *autoBalanceService) startByMode(ctx context.Context, mg string, mode AutoBalanceMode) error {
+	// 查活跃流程 mrid;查不到(人工触发场景)传空串,与 WithProcess 变体兼容
+	processMrid := s.lookupActiveProcessMrid(ctx, mg)
 	switch mode {
 	case ModeAutoBalance:
-		return s.Start(ctx, mg)
+		return s.StartWithProcess(ctx, mg, processMrid)
 	case ModeGridSOCMaintenance:
-		return s.StartGridSOCMaintenance(ctx, mg)
+		return s.StartGridSOCMaintenanceWithProcess(ctx, mg, processMrid)
 	default:
 		return fmt.Errorf("不支持的恢复模式: %s", mode)
 	}
+}
+
+// lookupActiveProcessMrid 查询指定微网当前仍在进行中的黑启动流程 mrid。
+//
+// 用途:服务启动恢复自平衡/SOC 维护时,把 saveHistory 的 process_mrid 关联回
+// 触发它的黑启动流程,使恢复期产生的自平衡历史也能按 process_mrid 串联查询。
+func (s *autoBalanceService) lookupActiveProcessMrid(ctx context.Context, microgridMrid string) string {
+	var proc tblackstartprocess.TBlackStartProcess
+	err := s.srv.Store().GetGORMDB().WithContext(ctx).
+		Model(&tblackstartprocess.TBlackStartProcess{}).
+		Where("microgrid_mrid = ? AND process_status = ?", microgridMrid, constant.DuringOffGrid).
+		Order("record_start_time DESC").
+		Limit(1).
+		Find(&proc).Error
+	if err != nil {
+		log.Warnf("查询微网%s的活跃黑启动流程失败: %v (恢复时 process_mrid 将留空)", microgridMrid, err)
+		return ""
+	}
+	if proc.Mrid == "" {
+		// 查不到活跃流程(可能是人工触发的自平衡),留空 process_mrid 是正确的
+		return ""
+	}
+	log.Infof("微网%s关联到活跃黑启动流程: mrid=%s", microgridMrid, proc.Mrid)
+	return proc.Mrid
 }
 
 // checkGridConnectionCtx 是 checkGridConnection 的 ctx-aware 包装

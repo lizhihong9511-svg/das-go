@@ -21,13 +21,13 @@ type OverviewVO struct {
 	// StorageRemaining 储能剩余电量(kWh)
 	StorageRemaining float64 `json:"storageRemaining"`
 
-	// BalanceState 自平衡状态：free/discharge/charge/fault
+	// BalanceState 储能状态
 	BalanceState string `json:"balanceState"`
 
 	// StorageSOC 储能平均SOC(%)
 	StorageSOC float64 `json:"storageSoc"`
 
-	// IsRunning 该微网自平衡服务是否运行中
+	// IsRunning 自平衡服务当前是否运行：
 	IsRunning bool `json:"isRunning"`
 
 	// Storages 每台储能设备的实时状态明细
@@ -47,6 +47,9 @@ type AutoBalanceHistoryQueryDTO struct {
 
 	// 目标状态（free/discharge/charge/fault）
 	TargetState string `json:"targetState" form:"targetState"`
+
+	// BalanceMode 业务类型过滤：auto_balance(离网自平衡) / grid_soc_maintenance(并网SOC维护)；为空不过滤
+	BalanceMode string `json:"balanceMode" form:"balanceMode"`
 
 	// 页码
 	Page int64 `json:"page" form:"page" binding:"required"`
@@ -72,8 +75,14 @@ type AutoBalanceHistoryVO struct {
 	// 总光伏功率(kW)
 	TotalPvPower float64 `json:"totalPvPower"`
 
-	// 功率差值(负荷-光伏)
+	// TotalStoragePower 当前储能总功率(kW)，正值放电、负值充电。
+	TotalStoragePower float64 `json:"totalStoragePower"`
+
+	// PowerDiff 已废弃(历史遗留字段,新数据不写,保留兼容老查询展示)。
 	PowerDiff float64 `json:"powerDiff"`
+
+	// RealControlPower 真实下发的调控功率(kW)。
+	RealControlPower float64 `json:"realControlPower"`
 
 	// 目标状态(free/discharge/charge/fault)
 	TargetState string `json:"targetState"`
@@ -87,7 +96,7 @@ type AutoBalanceHistoryVO struct {
 	// 储能总额定容量(kWh)
 	TotalRatedCapacity float64 `json:"totalRatedCapacity"`
 
-	// 调控总功率(kW)
+	// TotalControlPower 目标调控功率(kW)。
 	TotalControlPower float64 `json:"totalControlPower"`
 
 	// 健康储能设备数
@@ -104,6 +113,9 @@ type AutoBalanceHistoryVO struct {
 
 	// 备注/异常信息
 	Remark string `json:"remark"`
+
+	// BalanceMode 业务类型：auto_balance(离网自平衡) / grid_soc_maintenance(并网SOC维护)；旧数据为空
+	BalanceMode string `json:"balanceMode"`
 }
 
 // StorageStatusVO 微网下各储能设备实时状态VO

@@ -10,6 +10,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+
 	"git.utapp.cn/das-go/internal/das-config-server/config"
 	goControlMqtt "git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
 	goControlRedis "git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
@@ -102,16 +103,25 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
-		//// RocketMQ
-		//err = initRocketMQ(opts.RocketMQOptions)
-		//if err != nil {
-		//	return err
-		//}
-
-		// NATS
-		err = initNATS()
-		if err != nil {
-			return err
+		// 业务消费链消息中间件(NATS / RocketMQ 互斥)
+		// F10 修复:用配置开关表达 MQ 类型(mq.type),避免 RocketMQ 消费链"代码保留
+		// 但实际停用"造成的认知偏差。切换 mq.type 即可在两种消费链之间切换。
+		switch opts.MQType {
+		case options.MQTypeRocketMQ:
+			log.Info("业务消费链: RocketMQ (mq.type=rocketmq)")
+			if err := initRocketMQ(opts.RocketMQOptions); err != nil {
+				return err
+			}
+		case options.MQTypeNATS:
+			fallthrough // 默认走 NATS
+		default:
+			if opts.MQType != options.MQTypeNATS {
+				log.Warnf("未识别的 mq.type=%q,回退到默认 nats", opts.MQType)
+			}
+			log.Info("业务消费链: NATS (mq.type=nats)")
+			if err := initNATS(); err != nil {
+				return err
+			}
 		}
 		// MQTT（内部会初始化 ControlService，供 RegistrySubscribers 中的服务使用）
 		err = initMqtt(opts.MQTTOptions)

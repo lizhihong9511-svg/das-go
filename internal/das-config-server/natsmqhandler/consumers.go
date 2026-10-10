@@ -55,9 +55,13 @@ func RegisterConsumers(srv srv_interface.Service) func(*message.NATSConsumerRegi
 			{AlarmMessageSubject, alarmMessageHandler(srv), consumerQueueGroup(queueGroupPrefix, "alarm-message"), false, false, ""},
 			{BasicAlarmSubject, basicAlarmHandler(srv), consumerQueueGroup(queueGroupPrefix, "basic-alarm"), false, false, ""},
 			{HistoryOperateSubject, historyOperateHandler(srv), consumerQueueGroup(queueGroupPrefix, "history-operate"), false, false, ""},
-			// 关键消费：YXCHG 涉及黑启动 10 分钟级流程，必须走 JetStream + ManualAck + Stream 持久化，
-			// 否则频繁告警 + 黑启动 goroutine 同时跑时会导致核心订阅阻塞。
-			{ZNYFK_YXCHG, ZNYFKYXCHGHandler(srv), consumerQueueGroup(queueGroupPrefix, "yx-change"), true, true, "YXCHG_STREAM"},
+			// 关键消费：YXCHG 上游 producer 是 core NATS Publish，不是 JetStream。
+			// 若用 JetStream Subscribe 同一 subject，消息不会进任何 stream，
+			// JS consumer 永远收不到（典型症状：桌面工具 core NATS 能收到，config-server JS 收不到）。
+			// 修复：与 dispatch-server / fault-server 保持一致，使用 core NATS 订阅。
+			//   - 业务跑独立 goroutine，handler 立即返回，避免阻塞 NATS 读循环；
+			//   - 业务失败不靠 NATS 重投（core NATS 没这个机制），由 handler 内部做去重 + 告警 + 落库。
+			{ZNYFK_YXCHG, ZNYFKYXCHGHandler(srv), consumerQueueGroup(queueGroupPrefix, "yx-change"), false, false, ""},
 		}
 
 		for _, consumer := range consumers {
@@ -118,35 +122,31 @@ func historyOperateHandler(srv srv_interface.Service) nats.MsgHandler {
 	}
 }
 
-// ZNYFKYXCHGHandler 注册为 JetStream + ManualAck 后内部 handler 是 JetStream subscription
-// ZNYFKYXCHGHandler 注册为 JetStream + ManualAck 后内部 handler 是 JetStream subscription，
-// 同步返回不会触发 NATS ACK；必须显式 msg.Ack()（成功）或 msg.Nak()（失败重试），
-// 业务流程可以放到独立 goroutine 中跑也不阻塞主 handler。
+// ZNYFKYXCHGHandler 注册为 core NATS 订阅（YxChgTopic = "ZNYFK_DTCHG.YXCHG"）。
+//
+// 重要前提：上游 producer 是 **core NATS Publish**，不走 JetStream stream。
+// 因此 consumer 也必须是 core NATS Subscribe（UseJetStream=false）才能收到消息。
+// 之前误用 JetStream Subscribe 同一 subject，消息被 NATS 静默丢弃，导致桌面工具能收、
+// config-server 收不到（"3 个 handler 都没跑"）。已修正为 core NATS，与 dispatch-server / fault-server
+// 的订阅方式保持一致。
 //
 // 改造要点：
-//   - 同步路径只做轻量幂等检查（解析 + SimpleAckID 比对），确保 NATS handler 能在毫秒级返回；
-//   - 真正的黑启动流程（可能 10+ 分钟）放到 goroutine 中跑，跑完自己 Ack/Nak；
+//   - 同步路径只做轻量合法性校验，确保 NATS handler 能在毫秒级返回（core NATS handler
+//     同步阻塞会拖累整个 NATS 读循环，进而阻塞整个进程的 NATS 收发）；
+//   - 真正的业务（可能 10+ 分钟）放到 goroutine 中跑，避免阻塞 handler；
 //   - msg.Data 是 []byte，goroutine 闭包捕获需 append 复制（防止 NATS 内部 buffer pool 覆盖）；
 //   - goroutine 内 panic recover 兜底，避免某条消息 panic 拖累进程；
-//   - Nak 在 JS 语义下默认 redelivery delay 0 让 NATS server 立刻重投；
-//   - 不要尝试同步等慢业务跑完再 ack（会回到老问题：handler 同步阻塞）。
+//   - core NATS 模式下 msg.Ack() 是 no-op，业务失败不靠 NATS 重投，由 handler 自身去重 + 告警。
 func ZNYFKYXCHGHandler(srv srv_interface.Service) nats.MsgHandler {
 	return func(msg *nats.Msg) {
-		// 同步只做"消息合法性 + 幂等"的微秒级校验，立刻返回，让 handler 调用在毫秒级结束。
-		// 这一步即使有错误也不直接返回——所有业务都用 Ack/Nak 表达。
+		// 同步只做"消息合法性"的微秒级校验，立刻返回，让 handler 调用在毫秒级结束。
 		if err := quickValidateYXCHG(msg.Data); err != nil {
-			log.Errorf("YXCHG 消息格式校验失败，不再重试（malformed message）: %v, subject=%s", err, msg.Subject)
-			// 消息结构本身有问题，反复重试也无效。用 NakWithDelay + Term() 之外的策略：
-			// 直接 Ack 掉，避免 malformed 消息占用重试资源导致后续消息阻塞。
-			// 在 ManualAck 模式下手工 Ack 即视为完成。
-			if ackErr := msg.Ack(); ackErr != nil {
-				log.Errorf("YXCHG malformed Ack 失败: %v, subject=%s", ackErr, msg.Subject)
-			}
+			log.Errorf("YXCHG 消息格式校验失败,丢弃该消息 (malformed message): %v, subject=%s", err, msg.Subject)
+			// core NATS 模式没有 Ack 概念；malformed 消息直接丢弃即可。
 			return
 		}
 
-		// 同步解析一次拿到关键字段（次次可解析；这一步不进 DB）
-		// 真正需要 DB 锁的流程仍可下发，但解析部分同步完成，让开发排障时仍能从 NATS 看到处理意图。
+		// 同步解析一次拿到关键字段（这一步不进 DB），让开发排障时仍能从 NATS 看到处理意图。
 		dataCopy := append([]byte(nil), msg.Data...)
 
 		// 后台 goroutine 跑真实业务，独立于 NATS MsgHandler。
@@ -154,51 +154,89 @@ func ZNYFKYXCHGHandler(srv srv_interface.Service) nats.MsgHandler {
 	}
 }
 
-// runYXCHGBusiness 在独立 goroutine 内跑 YXCHG 主业务，业务完成后由该 goroutine 决定
-// 向 JetStream 发 Ack 或 Nak。这是 ManualAck 模式下唯一能"业务完成才确认"的姿势。
+// runYXCHGBusiness 在独立 goroutine 内跑 YXCHG 主业务。
+//
+// 模式：core NATS 订阅（UseJetStream=false）。msg.Ack() 在 core NATS 模式下是 no-op，
+// 这里调用 msg.Ack() 仅作"未来切回 JetStream 时兼容"占位；当前不依赖 NATS 确认语义。
+//
+// 业务失败处理（F10 修复）：
+//   - 落库类（频繁告警 / UIOT 主表）：失败时在 goroutine 内有限重试 3 次 + 指数退避
+//     （1s → 2s → 4s），覆盖瞬时故障（DB 锁等待/网络抖动）；3 次仍失败 → 记 ERROR 兜底。
+//   - 推前端类（UIOT push）：best-effort，失败仅记日志，不重试（前端最终一致）。
+//   - core NATS 仍无重投机制，3 次重试后仍失败的消息依赖去重表 + 上游重发兜底。
+//   - 不能在业务成功路径上同步等所有 handler 跑完才返回（会重新引入 handler 同步阻塞问题）。
 func runYXCHGBusiness(srv srv_interface.Service, subject string, data []byte, msg *nats.Msg) {
 	defer func() {
-		// 兜底：业务跑 panic 也要 ack，避免堆在 stream 里反复重投。
+		// 兜底：业务跑 panic 也要打 log，避免某条消息 panic 后无人知晓。
 		if r := recover(); r != nil {
 			log.Errorf("YXCHG 主业务 panic [subject=%s]: %v, stack=%s", subject, r, debug.Stack())
-			if ackErr := msg.Ack(); ackErr != nil {
-				log.Errorf("YXCHG panic 后 Ack 失败 [subject=%s]: %v", subject, ackErr)
-			}
 		}
 	}()
 
 	// 独立 context：与 NATS handler 的同步路径完全解耦；30 分钟硬上限兜底。
 	bizCtx, bizCancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer bizCancel()
+	log.Infof("收到遥信变位消息，主题：ZNYFK_DTCHG.YXCHG")
 
-	var fqErr, uiPushErr, uiErr error
-	if err := frequentalarmconsumer.HandleMessage(bizCtx, srv, data); err != nil {
-		log.Errorf("频繁告警处理失败 [subject=%s]: %v", subject, err)
-		fqErr = fmt.Errorf("frequent alarm: %w", err)
-	}
+	// 落库类失败：goroutine 内有限重试 + 指数退避（覆盖瞬时故障）。
+	fqErr := retryYXCHG(bizCtx, subject, "frequent alarm", func(c context.Context) error {
+		return frequentalarmconsumer.HandleMessage(c, srv, data)
+	})
+	uiErr := retryYXCHG(bizCtx, subject, "uiot yx", func(c context.Context) error {
+		return uiot_yx_consumer.HandleMessage(c, srv, data)
+	})
+
+	// 推前端类：best-effort，失败仅记日志，不重试。
+	var uiPushErr error
 	if err := uiot_yx_consumer.HandleUIOTMessage(bizCtx, srv, data); err != nil {
-		log.Errorf("遥信变位推送前端失败 [subject=%s]: %v", subject, err)
+		log.Warnf("YXCHG 推前端失败（不重试，best-effort） [subject=%s]: %v", subject, err)
 		uiPushErr = fmt.Errorf("uiot yx push: %w", err)
-	}
-	if err := uiot_yx_consumer.HandleMessage(bizCtx, srv, data); err != nil {
-		log.Errorf("遥信变位处理失败 [subject=%s]: %v", subject, err)
-		uiErr = fmt.Errorf("uiot yx: %w", err)
 	}
 
 	joinErr := errors.Join(fqErr, uiPushErr, uiErr)
 	if joinErr != nil {
-		log.Errorf("YXCHG 业务部分失败，但已落库或可以下次重试 [subject=%s]: %v", subject, joinErr)
-		// 业务失败时人工 Ack：Nak 走 JetStream 默认 redelivery（瞬时），但内部 handler 自身已带去重逻辑，
-		// 反复重试的价值有限；为防止某条问题消息无限循环占用 stream 资源，这里选择 Ack 替代 Nak。
-		// 如果业务上需要"必重投"，把下面的 Ack 改成 msg.Nak()（接收方仍自动重试一次）。
-		if ackErr := msg.Ack(); ackErr != nil {
-			log.Errorf("YXCHG 业务失败后 Ack 失败 [subject=%s]: %v", subject, ackErr)
-		}
+		log.Errorf("YXCHG 业务部分失败 [subject=%s]: %v", subject, joinErr)
+		// core NATS 模式下消息已"消费"过；不重投。3 次重试后仍依赖去重表 + 上游重发兜底。
 		return
 	}
-	if ackErr := msg.Ack(); ackErr != nil {
-		log.Errorf("YXCHG 成功 Ack 失败 [subject=%s]: %v", subject, ackErr)
+	// core NATS 模式下 msg.Ack() 是 no-op；保留调用是"未来切回 JetStream 时兼容"。
+	_ = msg.Ack()
+}
+
+// yxchgRetryConfig YXCHG 落库类失败重试配置。
+// 3 次重试 + 指数退避（1s → 2s → 4s），单条消息最多阻塞 7s，远小于 30min bizCtx 上限。
+const (
+	yxchgMaxRetries     = 3
+	yxchgInitialBackoff = 1 * time.Second
+)
+
+// retryYXCHG 对落库类业务做有限重试 + 指数退避。
+// 返回最后一次的错误（nil 表示成功）。
+// F10 修复:core NATS 模式下业务失败无法重投,业务侧需自己保证"至少一次"语义。
+// 此处通过 goroutine 内有限重试覆盖瞬时故障(DB 锁等待/网络抖动),3 次仍失败
+// 依赖上游 producer 重发 + 业务去重表兜底(注释已说明)。
+func retryYXCHG(bizCtx context.Context, subject, name string, fn func(c context.Context) error) error {
+	var err error
+	backoff := yxchgInitialBackoff
+	for attempt := 1; attempt <= yxchgMaxRetries; attempt++ {
+		if err = fn(bizCtx); err == nil {
+			if attempt > 1 {
+				log.Infof("YXCHG %s 第 %d 次重试成功 [subject=%s]", name, attempt, subject)
+			}
+			return nil
+		}
+		if attempt < yxchgMaxRetries {
+			log.Warnf("YXCHG %s 第 %d 次失败 [subject=%s]: %v (等待 %v 后重试)",
+				name, attempt, subject, err, backoff)
+			select {
+			case <-bizCtx.Done():
+				return fmt.Errorf("%s 等待重试时 ctx 取消: %w", name, bizCtx.Err())
+			case <-time.After(backoff):
+			}
+			backoff *= 2 // 指数退避
+		}
 	}
+	return fmt.Errorf("%s 重试 %d 次仍失败: %w", name, yxchgMaxRetries, err)
 }
 
 // quickValidateYXCHG 轻量校验：仅做 JSON 解析拿到 wrapper.Data。

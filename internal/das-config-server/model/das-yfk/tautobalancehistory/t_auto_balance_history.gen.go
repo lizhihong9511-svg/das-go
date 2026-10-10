@@ -8,17 +8,21 @@ const (
 	ColCycleTime          = "cycle_time"
 	ColTotalLoadPower     = "total_load_power"
 	ColTotalPvPower       = "total_pv_power"
+	ColTotalStoragePower  = "total_storage_power"
 	ColPowerDiff          = "power_diff"
+	ColRealControlPower   = "real_control_power"
 	ColTargetState        = "target_state"
 	ColPreviousState      = "previous_state"
 	ColAvgSoc             = "avg_soc"
 	ColTotalRatedCapacity = "total_rated_capacity"
-	ColTotalControlPower  = "total_control_power"
+	ColTargetControlPower = "total_control_power"
 	ColHealthyCount       = "healthy_storage_count"
 	ColTotalCount         = "total_storage_count"
 	ColCommandIssued      = "command_issued"
 	ColCommandResult      = "command_result"
 	ColRemark             = "remark"
+	ColBalanceMode        = "balance_mode"
+	ColProcessMrid        = "process_mrid"
 )
 
 // TAutoBalanceHistory 自平衡调控历史记录表
@@ -38,8 +42,14 @@ type TAutoBalanceHistory struct {
 	// 总光伏功率(kW)
 	TotalPvPower float64 `gorm:"column:total_pv_power;comment:总光伏功率(kW)" json:"totalPvPower"`
 
-	// 功率差值(负荷-光伏)
-	PowerDiff float64 `gorm:"column:power_diff;comment:功率差值(负荷-光伏)" json:"powerDiff"`
+	// TotalStoragePower 当前储能总功率(kW)，正值放电、负值充电。
+	TotalStoragePower float64 `gorm:"column:total_storage_power;comment:当前储能总功率(kW)" json:"totalStoragePower"`
+
+	// PowerDiff 兼容老字段(已废弃,新代码请用 TotalStoragePower)。
+	PowerDiff float64 `gorm:"column:power_diff;comment:已废弃-历史遗留字段,新数据不写" json:"powerDiff"`
+
+	// RealControlPower 储能真实下发的调控功率(kW)。
+	RealControlPower float64 `gorm:"column:real_control_power;comment:真实下发的调控功率(kW)" json:"realControlPower"`
 
 	// 目标状态(free/discharge/charge/fault)
 	TargetState string `gorm:"column:target_state;index;comment:目标状态" json:"targetState"`
@@ -53,8 +63,8 @@ type TAutoBalanceHistory struct {
 	// 储能总额定容量(kWh)
 	TotalRatedCapacity float64 `gorm:"column:total_rated_capacity;comment:储能总额定容量(kWh)" json:"totalRatedCapacity"`
 
-	// 调控总功率(kW)
-	TotalControlPower float64 `gorm:"column:total_control_power;comment:调控总功率(kW)" json:"totalControlPower"`
+	// TotalControlPower 储能需要调控的目标功率(kW)。
+	TotalControlPower float64 `gorm:"column:total_control_power;comment:目标调控功率(kW)" json:"totalControlPower"`
 
 	// 健康储能设备数
 	HealthyStorageCount int `gorm:"column:healthy_storage_count;comment:健康储能设备数" json:"healthyStorageCount"`
@@ -70,6 +80,12 @@ type TAutoBalanceHistory struct {
 
 	// 备注/异常信息
 	Remark string `gorm:"column:remark;comment:备注" json:"remark"`
+
+	// BalanceMode 业务类型：auto_balance(离网自平衡) / grid_soc_maintenance(并网SOC维护)
+	BalanceMode string `gorm:"column:balance_mode;index;default:'';comment:业务类型 auto_balance/grid_soc_maintenance" json:"balanceMode"`
+
+	// 所属整体流程ID
+	ProcessMrid string `gorm:"column:process_mrid;index;comment:所属整体流程ID" json:"processMrid"`
 }
 
 // TableName TAutoBalanceHistory's table name

@@ -1,6 +1,7 @@
 package black_strat
 
 import (
+	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tautobalancehistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstarthistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstartprocess"
 )
@@ -69,6 +70,7 @@ type OffGridMQReq struct {
 type CngwReq struct {
 	Code          string `json:"code" form:"code"`
 	MicrogridMrid string `json:"microgridMrid" form:"microgridMrid"`
+	ProcessMrid   string `json:"processMrid" form:"processMrid"`
 	Step          string `json:"step" form:"step"`
 	ResultI       int    `json:"resultI" form:"resultI"`
 	TimeStr       string `json:"timeStr" form:"timeStr"`
@@ -80,6 +82,7 @@ type CngwReq struct {
 type CntyReq struct {
 	Code          string  `json:"code" form:"code"`
 	MicrogridMrid string  `json:"microgridMrid" form:"microgridMrid"`
+	ProcessMrid   string  `json:"processMrid" form:"processMrid"`
 	StorageName   string  `json:"storageName" form:"storageName"`
 	StorageMrid   string  `json:"storageMrid" form:"storageMrid"`
 	Step          string  `json:"step" form:"step"`
@@ -114,6 +117,7 @@ type OnGridMQReq struct {
 type BlackHistoryDTO struct {
 	FeederMrid    string `json:"feederMrid" form:"feederMrid"`
 	MicrogridMrid string `json:"microgridMrid" form:"microgridMrid"`
+	ProcessMrid   string `json:"processMrid" form:"processMrid"`
 	TaskType      string `json:"taskType" form:"taskType"`
 	BeginTime     string `json:"beginTime" form:"beginTime"`
 	EndTime       string `json:"endTime" form:"endTime"`
@@ -146,4 +150,9 @@ type VoltageAdjustResult struct {
 type HistoryProcessVO struct {
 	tblackstartprocess.TBlackStartProcess
 	HistoryInfo []*tblackstarthistory.TBlackStartHistory
+	// AutoBalanceHistory 离网自平衡调控明细（balance_mode=auto_balance）；
+	// 兼容老数据：balance_mode 为空的历史也会落在这里，保证前端展示不丢记录。
+	AutoBalanceHistory []*tautobalancehistory.TAutoBalanceHistory
+	// GridSOCMaintenanceHistory 并网SOC维护明细（balance_mode=grid_soc_maintenance）。
+	GridSOCMaintenanceHistory []*tautobalancehistory.TAutoBalanceHistory
 }
