@@ -184,8 +184,41 @@ func (u *YKCommonUtil) SkipUserCheck(operator string) bool {
 }
 
 // SkipAllUserCheck 是否跳过所有用户校验
+//
+// F2/F6 修复后增加 env 开关(部署控制,不改代码):
+//   - DAS_GO_CONTROL_AUTH_MODE=strict(默认,生产用):所有校验全开
+//   - DAS_GO_CONTROL_AUTH_MODE=legacy :关 HMAC + 关 Nonce 去重(业务方改造期临时用)
+//   - DAS_GO_CONTROL_AUTH_MODE=off    :全跳(仅本地调试,严禁生产)
 func (u *YKCommonUtil) SkipAllUserCheck() bool {
-	return false
+	return GetAuthMode() == AuthModeOff
+}
+
+// AuthMode 鉴权模式(env 开关)
+const (
+	AuthModeStrict = "strict" // 默认:HMAC + Nonce + 业务过期窗全开
+	AuthModeLegacy = "legacy" // 业务过期窗开,关 HMAC + 关 Nonce(改造期临时)
+	AuthModeOff    = "off"    // 全跳(仅本地调试)
+)
+
+// EnvAuthMode 鉴权模式 env 变量名
+const EnvAuthMode = "DAS_GO_CONTROL_AUTH_MODE"
+
+// GetAuthMode 读 env,默认 strict
+func GetAuthMode() string {
+	if v := os.Getenv(EnvAuthMode); v != "" {
+		return v
+	}
+	return AuthModeStrict
+}
+
+// IsHmacCheckEnabled strict 模式才开 HMAC 验签,legacy/off 关
+func IsHmacCheckEnabled() bool {
+	return GetAuthMode() == AuthModeStrict
+}
+
+// IsNonceCheckEnabled strict 模式才开 TaskID+Nonce 幂等去重,legacy/off 关
+func IsNonceCheckEnabled() bool {
+	return GetAuthMode() == AuthModeStrict
 }
 
 // NewYKCommonUtil 创建新的遥控公共工具实例
