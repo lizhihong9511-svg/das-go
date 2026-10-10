@@ -150,7 +150,7 @@ func (h *YxYcSetValueHandler) handleBatchResponse(ctx context.Context, rspInfo *
 		if rspData.Result == 1 && rspData.MridType == 1 && rspData.Type == 1 {
 			successItems = append(successItems, api.YxChangeWrapper2Item{
 				Mrid:    rspData.Mrid,
-				Value:   rspData.Value,
+				Value:   int(rspData.Value),
 				Quality: 1,
 			})
 		}
@@ -218,7 +218,7 @@ func (h *YxYcSetValueHandler) sendMqttOnSuccess(ctx context.Context, rspInfo *ap
 				Data: []api.YxChangeWrapper2Item{
 					{
 						Mrid:    rspData.Mrid,
-						Value:   rspData.Value,
+						Value:   int(rspData.Value),
 						Quality: 1,
 					},
 				},

@@ -11,6 +11,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-basic-server/config"
 	"git.utapp.cn/das-go/internal/das-basic-server/mqhandler"
 	"git.utapp.cn/das-go/internal/das-basic-server/options"
+	"git.utapp.cn/das-go/internal/das-basic-server/store/database"
 	"git.utapp.cn/das-go/internal/das-basic-server/store/mqttclient"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
@@ -101,7 +102,26 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 		return nil
 	}
 
-	ins, err := mqttclient.GetClientIns(opts, defaultMessageHandler, connectHandler, connectLostHandler)
+	onConnect := func(client mt.Client) {
+		log.Info("MQTT连接成功")
+
+		// 订阅遥控响应主题
+		storeIns, err := database.GetRDSFactory()
+		if err != nil {
+			log.Warnf("获取数据库工厂失败，无法订阅遥控响应主题: %v", err)
+			return
+		}
+		handler := mqhandler.NewYkControlHandler(storeIns.HistoryOperateRepository())
+		if token := client.Subscribe("/UIOT/Yk/Response/#", 1, func(c mt.Client, msg mt.Message) {
+			handler.HandleMQTTMessage(msg.Payload())
+		}); token.Wait() && token.Error() != nil {
+			log.Warnf("订阅遥控响应主题失败: %v", token.Error())
+		} else {
+			log.Info("订阅遥控响应主题成功")
+		}
+	}
+
+	ins, err := mqttclient.GetClientIns(opts, defaultMessageHandler, onConnect, connectLostHandler)
 	if err != nil {
 		return fmt.Errorf("获取MQTT客户端实例失败: %w", err)
 	}
@@ -116,10 +136,6 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 
 func defaultMessageHandler(client mt.Client, msg mt.Message) {
 	log.Infof("MQTT默认消息处理器收到消息, topic=%s", msg.Topic())
-}
-
-func connectHandler(client mt.Client) {
-	log.Info("MQTT连接成功")
 }
 
 func connectLostHandler(client mt.Client, err error) {

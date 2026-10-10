@@ -149,6 +149,108 @@ const docTemplate = `{
                 }
             }
         },
+        "/yk/ykCancelControl": {
+            "post": {
+                "description": "遥控取消操作",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "遥控操作"
+                ],
+                "summary": "遥控取消",
+                "parameters": [
+                    {
+                        "description": "遥控参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.YkReqDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/yk/ykExecuteControl": {
+            "post": {
+                "description": "遥控执行操作",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "遥控操作"
+                ],
+                "summary": "遥控执行",
+                "parameters": [
+                    {
+                        "description": "遥控参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.YkReqDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/yk/ykPreControl": {
+            "post": {
+                "description": "遥控预置操作",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "遥控操作"
+                ],
+                "summary": "遥控预置",
+                "parameters": [
+                    {
+                        "description": "遥控参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.YkReqDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
         "/yx/batchManualSetYx": {
             "post": {
                 "description": "批量遥信置位操作",
@@ -412,6 +514,47 @@ const docTemplate = `{
                 },
                 "value": {
                     "description": "遥测值",
+                    "type": "number"
+                }
+            }
+        },
+        "api.YkReqDTO": {
+            "type": "object",
+            "properties": {
+                "deviceId": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "deviceName": {
+                    "description": "设备名称",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "监视图id",
+                    "type": "string"
+                },
+                "mrid": {
+                    "description": "采集点mrid",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "采集点名称",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "操作人",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "操作原因",
+                    "type": "string"
+                },
+                "uuid": {
+                    "description": "遥控消息唯一ID",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "遥控值",
                     "type": "number"
                 }
             }

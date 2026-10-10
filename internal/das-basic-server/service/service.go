@@ -16,6 +16,7 @@ type Service struct {
 	yxLockService         YxLockService
 	yxSetService          YxSetService
 	ycSetService          YcSetService
+	ykService             YkService
 	store                 store.Factory
 }
 
@@ -60,4 +61,12 @@ func (s *Service) YcSetService() YcSetService {
 		s.ycSetService = newYcSetService(s.store.HistoryOperateRepository())
 	}
 	return s.ycSetService
+}
+
+// YkService 创建遥控服务
+func (s *Service) YkService() YkService {
+	if s.ykService == nil {
+		s.ykService = newYkService(s.store.HistoryOperateRepository())
+	}
+	return s.ykService
 }

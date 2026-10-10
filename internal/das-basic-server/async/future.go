@@ -11,8 +11,9 @@ import (
 // 单例模式，service和mqhandler包均可引用
 type FutureManager struct {
 	mu                   sync.RWMutex
-	pendingRequests      map[string]chan bool          // uuid -> 单条Future channel
-	pendingBatchRequests map[string]map[string]string  // batchUuid -> mrid -> recordId
+	pendingRequests      map[string]chan bool         // uuid -> 单条Future channel
+	pendingBatchRequests map[string]map[string]string // batchUuid -> mrid -> recordId
+	pendingFailReasons   map[string]string            // uuid -> 失败原因
 }
 
 var (
@@ -26,6 +27,7 @@ func GetFutureManager() *FutureManager {
 		instance = &FutureManager{
 			pendingRequests:      make(map[string]chan bool),
 			pendingBatchRequests: make(map[string]map[string]string),
+			pendingFailReasons:   make(map[string]string),
 		}
 	})
 	return instance
@@ -89,6 +91,26 @@ func (fm *FutureManager) GetBatch(batchUuid string) map[string]string {
 	fm.mu.RLock()
 	defer fm.mu.RUnlock()
 	return fm.pendingBatchRequests[batchUuid]
+}
+
+// PutFailReason 缓存失败原因，5分钟后自动过期
+func (fm *FutureManager) PutFailReason(uuid, reason string) {
+	fm.mu.Lock()
+	fm.pendingFailReasons[uuid] = reason
+	fm.mu.Unlock()
+
+	time.AfterFunc(5*time.Minute, func() {
+		fm.mu.Lock()
+		delete(fm.pendingFailReasons, uuid)
+		fm.mu.Unlock()
+	})
+}
+
+// GetFailReason 获取失败原因
+func (fm *FutureManager) GetFailReason(uuid string) string {
+	fm.mu.RLock()
+	defer fm.mu.RUnlock()
+	return fm.pendingFailReasons[uuid]
 }
 
 // InvalidateBatch 清理批量请求映射

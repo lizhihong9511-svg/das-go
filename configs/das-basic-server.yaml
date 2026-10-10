@@ -63,6 +63,14 @@ feature:
   enable-metrics: true # 开启 metrics, router:  /metrics
   profiling: true # 开启性能分析，可以通过 <host>:<port>/debug/pprof/地址查看程序栈、线程等系统信息，默认值为 true
 
+# MQTT 配置
+mqtt:
+  username: admin
+  password: wW9xziO@0#IsaW1Q
+  url: tcp://192.168.59.164:1883
+  sender:
+    clientId: das-basic-server-mqttConsumer
+
 # 发送请求客户端配置
 client:
   debug: true
