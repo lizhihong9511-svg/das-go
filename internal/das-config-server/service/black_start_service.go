@@ -38,6 +38,7 @@ import (
 	"gorm.io/gorm/clause"
 	"math"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -2622,10 +2623,10 @@ func (b *blackStartService) QueryProcessPage(c *gin.Context, dto black_strat.Bla
 	}
 
 	// 批量预取当前页所有流程关联的两类历史明细，避免 N+1。
-	// 一次 IN 查询两表，按 process_mrid + balance_mode 分桶到对应 VO。
+	// 黑启动:按 process_mrid 分桶到 historyMap,供 HistoryInfo 字段使用(兼容旧前端)。
+	// 自平衡:统一收集到 allAutoBalanceRows,后转成扁平 Timeline 事件数组。
 	historyMap := make(map[string][]*tblackstarthistory.TBlackStartHistory, len(blackStratList))
-	autoBalanceMap := make(map[string][]*tautobalancehistory.TAutoBalanceHistory, len(blackStratList))
-	gridSOCMap := make(map[string][]*tautobalancehistory.TAutoBalanceHistory, len(blackStratList))
+	allAutoBalanceRows := make([]*tautobalancehistory.TAutoBalanceHistory, 0)
 	if len(blackStratList) > 0 {
 		processMrids := make([]string, 0, len(blackStratList))
 		for _, p := range blackStratList {
@@ -2642,32 +2643,150 @@ func (b *blackStartService) QueryProcessPage(c *gin.Context, dto black_strat.Bla
 				historyMap[h.ProcessMrid] = append(historyMap[h.ProcessMrid], h)
 			}
 		}
-		var autoBalanceRows []*tautobalancehistory.TAutoBalanceHistory
 		if err := b.srv.Store().GetGORMDB().WithContext(c).
 			Model(&tautobalancehistory.TAutoBalanceHistory{}).
 			Where("process_mrid IN ?", processMrids).
-			Find(&autoBalanceRows).Error; err != nil {
+			Find(&allAutoBalanceRows).Error; err != nil {
 			log.Errorf("批量查询自平衡调控历史失败: %v", err)
-		} else {
-			for _, a := range autoBalanceRows {
-				switch a.BalanceMode {
-				case "grid_soc_maintenance":
-					gridSOCMap[a.ProcessMrid] = append(gridSOCMap[a.ProcessMrid], a)
-				default:
-					// auto_balance 与历史未打标数据（balance_mode 为空）统一进离网自平衡桶，
-					// 保持与拆分前相同的展示语义，避免老数据丢失。
-					autoBalanceMap[a.ProcessMrid] = append(autoBalanceMap[a.ProcessMrid], a)
-				}
-			}
 		}
+	}
+
+	// 装配 Timeline(后端聚合为嵌套结构,前端按 eventType 分发渲染即可):
+	//   1. 把黑启动/自平衡事件打成统一扁平条目,按 process_mrid 分组
+	//   2. 每组按 timeUnix 升序
+	//   3. 顺序遍历:相邻同 sessionMrid 的 cycle 合并成一个 Session(自平衡数组),
+	//      任何非 cycle 事件或不同 sessionMrid 触发 flush,保证"单对象 + 数组"交替
+	type timelineFlat struct {
+		isCycle   bool // true=自平衡 cycle, false=黑启动单事件
+		timeUnix  int64
+		bsHistory *tblackstarthistory.TBlackStartHistory   // isCycle=false 时有效
+		abHistory *tautobalancehistory.TAutoBalanceHistory // isCycle=true 时有效
+	}
+	flatByProc := make(map[string][]*timelineFlat, len(blackStratList))
+	for _, histories := range historyMap {
+		for _, h := range histories {
+			flatByProc[h.ProcessMrid] = append(flatByProc[h.ProcessMrid], &timelineFlat{
+				isCycle:   false,
+				timeUnix:  h.RecordTimeUnix,
+				bsHistory: h,
+			})
+		}
+	}
+	for _, a := range allAutoBalanceRows {
+		// 解析 cycle_time 为 Unix 毫秒(13位),与黑启动 record_time_unix 同基准。
+		// 解析失败用 math.MaxInt64 排到末尾,避免 zero time 把异常数据推到最前。
+		tUnix, err := time.ParseInLocation("2006-01-02 15:04:05", a.CycleTime, time.Local)
+		timeUnix := int64(math.MaxInt64)
+		if err != nil {
+			log.Warnf("process_mrid=%s cycle_time=%q 解析失败,排到时间线末尾: %v",
+				a.ProcessMrid, a.CycleTime, err)
+		} else {
+			timeUnix = tUnix.UnixMilli()
+		}
+		flatByProc[a.ProcessMrid] = append(flatByProc[a.ProcessMrid], &timelineFlat{
+			isCycle:   true,
+			timeUnix:  timeUnix,
+			abHistory: a,
+		})
+	}
+	for _, flats := range flatByProc {
+		sort.Slice(flats, func(i, j int) bool { return flats[i].timeUnix < flats[j].timeUnix })
+	}
+
+	// 把每个 process 的扁平流转换为"单对象 + 数组"嵌套结构。
+	timelineByProc := make(map[string][]*black_strat.TimelineItem, len(blackStratList))
+	for procMrid, flats := range flatByProc {
+		items := make([]*black_strat.TimelineItem, 0, len(flats))
+		// pendingCycleFlush 把累积中的 cycle 打包成 Session 推入 items
+		var pendingCycles []*timelineFlat
+		var pendingSessionMrid, pendingSessionEventType, pendingSessionTime string
+		var pendingSessionTimeUnix int64
+		flushSession := func() {
+			if len(pendingCycles) == 0 {
+				return
+			}
+			cycles := make([]black_strat.TimelineCycle, 0, len(pendingCycles))
+			for _, p := range pendingCycles {
+				a := p.abHistory
+				cycles = append(cycles, black_strat.TimelineCycle{
+					Mrid:              a.Mrid,
+					Time:              a.CycleTime,
+					TimeUnix:          p.timeUnix,
+					BalanceMode:       a.BalanceMode,
+					TotalLoadPower:    a.TotalLoadPower,
+					TotalPvPower:      a.TotalPvPower,
+					TotalStoragePower: a.TotalStoragePower,
+					PowerDiff:         a.PowerDiff,
+					AvgSoc:            a.AvgSoc,
+					RealControlPower:  a.RealControlPower,
+					TotalControlPower: a.TotalControlPower,
+					PreviousState:     a.PreviousState,
+					TargetState:       a.TargetState,
+					Remark:            a.Remark,
+					CommandIssued:     a.CommandIssued,
+				})
+			}
+			items = append(items, &black_strat.TimelineItem{
+				EventType:   pendingSessionEventType,
+				Time:        pendingSessionTime,
+				TimeUnix:    pendingSessionTimeUnix,
+				ProcessMrid: procMrid,
+				SessionMrid: pendingSessionMrid,
+				Cycles:      cycles,
+			})
+			pendingCycles = nil
+			pendingSessionMrid = ""
+		}
+		for _, f := range flats {
+			if !f.isCycle {
+				// 黑启动事件:任何 cycle 段在此处结束,先 flush 累积的 session
+				flushSession()
+				h := f.bsHistory
+				eventType := black_strat.EventTypeOnGrid
+				if h.TaskType == "OFFGRID" {
+					eventType = black_strat.EventTypeOffGrid
+				}
+				items = append(items, &black_strat.TimelineItem{
+					EventType:   eventType,
+					Time:        h.RecordTime,
+					TimeUnix:    h.RecordTimeUnix,
+					ProcessMrid: h.ProcessMrid,
+					Mrid:        h.Mrid,
+					Result:      h.Result,
+					TaskType:    h.TaskType,
+					StepOne:     h.StepOne,
+					StepTwo:     h.StepTwo,
+					CutOffInfo:  h.CutOffInfo,
+					RestoreInfo: h.RestoreInfo,
+				})
+				continue
+			}
+			// cycle: 累积到 pending;遇到不同 sessionMrid 时先 flush 旧 session
+			a := f.abHistory
+			if pendingSessionMrid != "" && pendingSessionMrid != a.SessionMrid {
+				flushSession()
+			}
+			if pendingSessionMrid == "" {
+				pendingSessionMrid = a.SessionMrid
+				pendingSessionEventType = black_strat.EventTypeAutoBalance
+				if a.BalanceMode == "grid_soc_maintenance" {
+					pendingSessionEventType = black_strat.EventTypeSocMaintenance
+				}
+				pendingSessionTime = a.CycleTime
+				pendingSessionTimeUnix = f.timeUnix
+			}
+			pendingCycles = append(pendingCycles, f)
+		}
+		// flush 末尾累积的 cycle 段
+		flushSession()
+		timelineByProc[procMrid] = items
 	}
 
 	for _, black := range blackStratList {
 		blackStratVO := &black_strat.HistoryProcessVO{
-			TBlackStartProcess:        *black,
-			HistoryInfo:               historyMap[black.Mrid],     // 没查到就是 nil
-			AutoBalanceHistory:        autoBalanceMap[black.Mrid], // 没查到就是 nil
-			GridSOCMaintenanceHistory: gridSOCMap[black.Mrid],     // 没查到就是 nil
+			TBlackStartProcess: *black,
+			HistoryInfo:        historyMap[black.Mrid], // 没查到就是 nil(兼容旧前端)
+			Timeline:           timelineByProc[black.Mrid],
 		}
 		blackStratListVO = append(blackStratListVO, blackStratVO)
 	}

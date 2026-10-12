@@ -23,6 +23,7 @@ const (
 	ColRemark             = "remark"
 	ColBalanceMode        = "balance_mode"
 	ColProcessMrid        = "process_mrid"
+	ColSessionMrid        = "session_mrid"
 )
 
 // TAutoBalanceHistory 自平衡调控历史记录表
@@ -45,8 +46,8 @@ type TAutoBalanceHistory struct {
 	// TotalStoragePower 当前储能总功率(kW)，正值放电、负值充电。
 	TotalStoragePower float64 `gorm:"column:total_storage_power;comment:当前储能总功率(kW)" json:"totalStoragePower"`
 
-	// PowerDiff 兼容老字段(已废弃,新代码请用 TotalStoragePower)。
-	PowerDiff float64 `gorm:"column:power_diff;comment:已废弃-历史遗留字段,新数据不写" json:"powerDiff"`
+	// PowerDiff 配变总交换功率(kW),自平衡调控的核心判据。
+	PowerDiff float64 `gorm:"column:power_diff;comment:配变总交换功率(kW),正为购电" json:"powerDiff"`
 
 	// RealControlPower 储能真实下发的调控功率(kW)。
 	RealControlPower float64 `gorm:"column:real_control_power;comment:真实下发的调控功率(kW)" json:"realControlPower"`
@@ -86,6 +87,11 @@ type TAutoBalanceHistory struct {
 
 	// 所属整体流程ID
 	ProcessMrid string `gorm:"column:process_mrid;index;comment:所属整体流程ID" json:"processMrid"`
+
+	// SessionMrid 自平衡段ID,StartWithProcess 时生成。
+	// 同一 processMrid 下,自平衡可能多次(重试:离网→自平衡→并网失败→再次自平衡),
+	// 用此字段区分不同段,前端可按段聚合展示。
+	SessionMrid string `gorm:"column:session_mrid;index;default:'';comment:自平衡段ID" json:"sessionMrid"`
 }
 
 // TableName TAutoBalanceHistory's table name
