@@ -489,12 +489,19 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	b.saveRecord(c, blackStartProcess)
 	//如果达到触发条件开始黑启动流程
 	//初始化黑启动历史记录载体
+	// RecordTime / RecordTimeUnix 必须在构造时定:saveHistory 函数会保留构造时的值,
+	// 这是"业务事件发生时刻"(与 t_auto_balance_history.cycle_time 同基准),
+	// 而不是 saveHistory 实际落库时刻——后者会被 publishAlarmMsg 等耗时操作推后 100ms+,
+	// 与自平衡 cycle_time 对比排序时会出现"自平衡早于 OFFGRID"的错乱。
+	now := time.Now()
 	history := &tblackstarthistory.TBlackStartHistory{
-		Mrid:          commonPkg.GenerateSnowflakeIDStr(),
-		FeederMrid:    feederMrid,
-		MicrogridMrid: powerAreaMrid,
-		ProcessMrid:   blackStartProcess.Mrid,
-		TaskType:      constant.TaskTypeOffGrid,
+		Mrid:           commonPkg.GenerateSnowflakeIDStr(),
+		FeederMrid:     feederMrid,
+		MicrogridMrid:  powerAreaMrid,
+		ProcessMrid:    blackStartProcess.Mrid,
+		TaskType:       constant.TaskTypeOffGrid,
+		RecordTime:     now.Format("2006-01-02 15:04:05"),
+		RecordTimeUnix: now.UnixMilli(),
 	}
 
 	// ========== 步骤1：故障开始推送 ==========
@@ -678,12 +685,16 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	blackStartProcess.ProcessStatus = constant.DuringOnGrid
 	b.saveRecord(c, blackStartProcess)
 	//初始化并网历史记录载体
+	// RecordTime / RecordTimeUnix 必须在构造时定:见 OfflineProcess 中同样注释的说明。
+	now := time.Now()
 	history := &tblackstarthistory.TBlackStartHistory{
-		Mrid:          commonPkg.GenerateSnowflakeIDStr(),
-		FeederMrid:    feederMrid,
-		MicrogridMrid: microgridMrid,
-		ProcessMrid:   blackStartProcess.Mrid,
-		TaskType:      constant.TaskTypeOnGrid,
+		Mrid:           commonPkg.GenerateSnowflakeIDStr(),
+		FeederMrid:     feederMrid,
+		MicrogridMrid:  microgridMrid,
+		ProcessMrid:    blackStartProcess.Mrid,
+		TaskType:       constant.TaskTypeOnGrid,
+		RecordTime:     now.Format("2006-01-02 15:04:05"),
+		RecordTimeUnix: now.UnixMilli(),
 	}
 	// ========== 步骤1：并网开始推送 ==========
 	startMsg := b.newOnStartGridMsg(equipmentEntity, constant.FaultBegins, constant.BlackStartCutOff, true, 0, 0)
@@ -1847,10 +1858,19 @@ func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switc
 // 避免在黑启动主流程 10 分钟总超时被触发（恰好是"最需要留痕"的中断路径）时，
 // GORM 因 context canceled 直接返回错误，导致关键历史丢失。
 // 历史记录属于"流程结束后留痕"语义，不应受主流程 ctx 状态影响。
+//
+// RecordTime / RecordTimeUnix 语义说明：
+// 调用方在构造 history 时就应填好（业务事件发生时刻），与 t_auto_balance_history.cycle_time
+// 同基准用于时间线混合排序；saveHistory 函数内**不再覆盖**，只在调用方漏填时兜底赋当前时刻。
+// 兜底值会与同 processMrid 下其他事件产生 ~100ms 误差，前端排序会异常——log.Warn 提醒排查。
 func (b *blackStartService) saveHistory(c context.Context, record *tblackstarthistory.TBlackStartHistory) {
-	now := time.Now()
-	record.RecordTime = now.Format("2006-01-02 15:04:05")
-	record.RecordTimeUnix = now.UnixMilli()
+	if record.RecordTime == "" {
+		log.Warnf("黑启动历史 record_time 未在构造时填入(saveHistory 内兜底赋当前时刻),process_mrid=%s task_type=%s——与 t_auto_balance_history.cycle_time 排序时可能错位,请检查调用方",
+			record.ProcessMrid, record.TaskType)
+		now := time.Now()
+		record.RecordTime = now.Format("2006-01-02 15:04:05")
+		record.RecordTimeUnix = now.UnixMilli()
+	}
 	saveCtx, cancel := context.WithTimeout(context.Background(), saveHistoryTimeout)
 	defer cancel()
 	db := b.srv.Store().GetGORMDB().WithContext(saveCtx)
@@ -2672,6 +2692,25 @@ func (b *blackStartService) QueryProcessPage(c *gin.Context, dto black_strat.Bla
 			})
 		}
 	}
+
+	// 预取 cycle 涉及的微网设备配置,供 TimelineCycle 装配"配置感知"用:
+	//   未配负荷/光伏等设备 → 字段 nil(前端不展示);已配 → DB 值(可能为 0)。
+	// 复用 auto_balance_service.go 的包级 loadMicrogridConfigs,跨 service 共享。
+	cycleMicrogridMrids := make([]string, 0, len(allAutoBalanceRows))
+	for _, a := range allAutoBalanceRows {
+		if a.MicrogridMrid != "" {
+			cycleMicrogridMrids = append(cycleMicrogridMrids, a.MicrogridMrid)
+		}
+	}
+	cycleConfigs, err := loadMicrogridConfigs(c, b.srv.Store().GetGORMDB(), cycleMicrogridMrids)
+	if err != nil {
+		// 配置查询失败不阻塞主流程,降级为"全部按未配置"处理。
+		log.Warnf("loadMicrogridConfigs 失败,降级为全部 nil: %v", err)
+		cycleConfigs = make(map[string]*microgridConfig, len(cycleMicrogridMrids))
+		for _, mrid := range cycleMicrogridMrids {
+			cycleConfigs[mrid] = &microgridConfig{}
+		}
+	}
 	for _, a := range allAutoBalanceRows {
 		// 解析 cycle_time 为 Unix 毫秒(13位),与黑启动 record_time_unix 同基准。
 		// 解析失败用 math.MaxInt64 排到末尾,避免 zero time 把异常数据推到最前。
@@ -2694,91 +2733,94 @@ func (b *blackStartService) QueryProcessPage(c *gin.Context, dto black_strat.Bla
 	}
 
 	// 把每个 process 的扁平流转换为"单对象 + 数组"嵌套结构。
+	// 关键点:同 sessionMrid 的 cycle 不论中间夹多少黑启动事件都视为同一段,
+	// session 项的 timeUnix = 段内最早 cycle 的时间,用于与黑启动事件统一排序。
 	timelineByProc := make(map[string][]*black_strat.TimelineItem, len(blackStratList))
 	for procMrid, flats := range flatByProc {
 		items := make([]*black_strat.TimelineItem, 0, len(flats))
-		// pendingCycleFlush 把累积中的 cycle 打包成 Session 推入 items
-		var pendingCycles []*timelineFlat
-		var pendingSessionMrid, pendingSessionEventType, pendingSessionTime string
-		var pendingSessionTimeUnix int64
-		flushSession := func() {
-			if len(pendingCycles) == 0 {
-				return
-			}
-			cycles := make([]black_strat.TimelineCycle, 0, len(pendingCycles))
-			for _, p := range pendingCycles {
-				a := p.abHistory
-				cycles = append(cycles, black_strat.TimelineCycle{
-					Mrid:              a.Mrid,
-					Time:              a.CycleTime,
-					TimeUnix:          p.timeUnix,
-					BalanceMode:       a.BalanceMode,
-					TotalLoadPower:    a.TotalLoadPower,
-					TotalPvPower:      a.TotalPvPower,
-					TotalStoragePower: a.TotalStoragePower,
-					PowerDiff:         a.PowerDiff,
-					AvgSoc:            a.AvgSoc,
-					RealControlPower:  a.RealControlPower,
-					TotalControlPower: a.TotalControlPower,
-					PreviousState:     a.PreviousState,
-					TargetState:       a.TargetState,
-					Remark:            a.Remark,
-					CommandIssued:     a.CommandIssued,
-				})
-			}
-			items = append(items, &black_strat.TimelineItem{
-				EventType:   pendingSessionEventType,
-				Time:        pendingSessionTime,
-				TimeUnix:    pendingSessionTimeUnix,
-				ProcessMrid: procMrid,
-				SessionMrid: pendingSessionMrid,
-				Cycles:      cycles,
-			})
-			pendingCycles = nil
-			pendingSessionMrid = ""
-		}
+
+		// 1. 把 cycle 按 sessionMrid 分桶(同 sessionMrid 不论分散在何处都进同一桶)
+		sessionBuckets := make(map[string][]*black_strat.TimelineCycle)
 		for _, f := range flats {
 			if !f.isCycle {
-				// 黑启动事件:任何 cycle 段在此处结束,先 flush 累积的 session
-				flushSession()
-				h := f.bsHistory
-				eventType := black_strat.EventTypeOnGrid
-				if h.TaskType == "OFFGRID" {
-					eventType = black_strat.EventTypeOffGrid
-				}
-				items = append(items, &black_strat.TimelineItem{
-					EventType:   eventType,
-					Time:        h.RecordTime,
-					TimeUnix:    h.RecordTimeUnix,
-					ProcessMrid: h.ProcessMrid,
-					Mrid:        h.Mrid,
-					Result:      h.Result,
-					TaskType:    h.TaskType,
-					StepOne:     h.StepOne,
-					StepTwo:     h.StepTwo,
-					CutOffInfo:  h.CutOffInfo,
-					RestoreInfo: h.RestoreInfo,
-				})
 				continue
 			}
-			// cycle: 累积到 pending;遇到不同 sessionMrid 时先 flush 旧 session
 			a := f.abHistory
-			if pendingSessionMrid != "" && pendingSessionMrid != a.SessionMrid {
-				flushSession()
+			// 取该微网的设备配置快照;未查到视为"全部未配",预留字段都置 nil
+			cfg := cycleConfigs[a.MicrogridMrid]
+			if cfg == nil {
+				cfg = &microgridConfig{}
 			}
-			if pendingSessionMrid == "" {
-				pendingSessionMrid = a.SessionMrid
-				pendingSessionEventType = black_strat.EventTypeAutoBalance
-				if a.BalanceMode == "grid_soc_maintenance" {
-					pendingSessionEventType = black_strat.EventTypeSocMaintenance
-				}
-				pendingSessionTime = a.CycleTime
-				pendingSessionTimeUnix = f.timeUnix
+			cycle := &black_strat.TimelineCycle{
+				Mrid:              a.Mrid,
+				Time:              a.CycleTime,
+				TimeUnix:          f.timeUnix,
+				BalanceMode:       a.BalanceMode,
+				TotalLoadPower:    a.TotalLoadPower,
+				TotalPvPower:      a.TotalPvPower,
+				TotalStoragePower: a.TotalStoragePower,
+				PowerDiff:         a.PowerDiff,
+				AvgSoc:            a.AvgSoc,
+				RealControlPower:  a.RealControlPower,
+				TotalControlPower: a.TotalControlPower,
+				PreviousState:     a.PreviousState,
+				TargetState:       a.TargetState,
+				Remark:            a.Remark,
+				CommandIssued:     a.CommandIssued,
 			}
-			pendingCycles = append(pendingCycles, f)
+			// 配置感知:3 个预留字段(风机/沼气/充电桩)按设备配置 nil 化
+			setPtrFloat64(cfg.HasWind, &a.WindPower, &cycle.WindPower)
+			setPtrFloat64(cfg.HasBiogas, &a.BiogasPower, &cycle.BiogasPower)
+			setPtrFloat64(cfg.HasChargingPile, &a.ChargingPilePower, &cycle.ChargingPilePower)
+			sessionBuckets[a.SessionMrid] = append(sessionBuckets[a.SessionMrid], cycle)
 		}
-		// flush 末尾累积的 cycle 段
-		flushSession()
+
+		// 2. 每个 session 桶 → 一个 TimelineItem,桶内 cycle 按 timeUnix 升序
+		for sessMrid, cycles := range sessionBuckets {
+			sort.Slice(cycles, func(i, j int) bool { return cycles[i].TimeUnix < cycles[j].TimeUnix })
+			firstCycle := cycles[0]
+			eventType := black_strat.EventTypeAutoBalance
+			if firstCycle.BalanceMode == "grid_soc_maintenance" {
+				eventType = black_strat.EventTypeSocMaintenance
+			}
+			items = append(items, &black_strat.TimelineItem{
+				EventType:   eventType,
+				Time:        firstCycle.Time,
+				TimeUnix:    firstCycle.TimeUnix,
+				ProcessMrid: procMrid,
+				SessionMrid: sessMrid,
+				Cycles:      cycles,
+			})
+		}
+
+		// 3. 黑启动事件 → 单个 TimelineItem
+		for _, f := range flats {
+			if f.isCycle {
+				continue
+			}
+			h := f.bsHistory
+			eventType := black_strat.EventTypeOnGrid
+			if h.TaskType == "OFFGRID" {
+				eventType = black_strat.EventTypeOffGrid
+			}
+			items = append(items, &black_strat.TimelineItem{
+				EventType:   eventType,
+				Time:        h.RecordTime,
+				TimeUnix:    h.RecordTimeUnix,
+				ProcessMrid: h.ProcessMrid,
+				Mrid:        h.Mrid,
+				Result:      h.Result,
+				TaskType:    h.TaskType,
+				StepOne:     h.StepOne,
+				StepTwo:     h.StepTwo,
+				CutOffInfo:  h.CutOffInfo,
+				RestoreInfo: h.RestoreInfo,
+			})
+		}
+
+		// 4. 整体按 timeUnix 升序(session 项的 timeUnix = 最早 cycle,自然融进统一序列)
+		sort.Slice(items, func(i, j int) bool { return items[i].TimeUnix < items[j].TimeUnix })
+
 		timelineByProc[procMrid] = items
 	}
 

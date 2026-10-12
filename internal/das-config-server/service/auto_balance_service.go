@@ -3181,6 +3181,108 @@ func (s *autoBalanceService) GetOverview(microgridMrid string) (*auto_balance.Ov
 	}, nil
 }
 
+// microgridConfig 微网设备配置快照(用于 QueryHistory 装配 VO 时的"配置感知")。
+// 设计动机:前端按"配了什么资源展示什么"——无负荷设备就展示"无负荷",有负荷但本周期为 0
+// (空载)就展示"0 kW"。装配时根据本结构决定字段为 nil(未配)或具体值(已配,可能为 0)。
+type microgridConfig struct {
+	// 是否有负荷设备(NORMAL_LOAD)
+	HasLoad bool
+	// 是否有光伏设备(PHOTOVOLTAIC)
+	HasPV bool
+	// 是否有储能设备(STORAGE)
+	// 同时管控 RealControlPower / TotalControlPower 的配置感知(目标都是储能)。
+	HasStorage bool
+	// 是否有风机设备(WIND)
+	HasWind bool
+	// 是否有沼气设备(BIOGAS)
+	HasBiogas bool
+	// 是否有充电桩设备(CHARGING)
+	HasChargingPile bool
+}
+
+// loadMicrogridConfigs 批量预取微网的设备配置快照,按 radio_area_mrid 索引。
+// 包级函数(非方法)以便 blackStartService.QueryProcessPage 等其他 service 复用同一份"配置感知"逻辑。
+// SQL 命中 equipment_type ∈ {NORMAL_LOAD, PHOTOVOLTAIC, STORAGE, WIND, BIOGAS, CHARGING}
+// 的行(其它设备类型如 BREAKER/QYCOMMBOARD 不影响 power 字段展示,无需查询)。
+// 在线状态:用 active=1 过滤(设备离线视为"无数据")。
+func loadMicrogridConfigs(ctx *gin.Context, db *gorm.DB, microgridMrids []string) (map[string]*microgridConfig, error) {
+	configs := make(map[string]*microgridConfig, len(microgridMrids))
+	for _, mrid := range microgridMrids {
+		if mrid != "" {
+			configs[mrid] = &microgridConfig{}
+		}
+	}
+	if len(configs) == 0 {
+		return configs, nil
+	}
+
+	// 转 []string 给 IN 查询
+	mrids := make([]string, 0, len(configs))
+	for k := range configs {
+		mrids = append(mrids, k)
+	}
+	// 设备类型 label(数据库存的是 int id)
+	loadLabel := equipment_type_enum.NORMAL_LOAD.GetEquipmentTypeLabel()
+	pvLabel := equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel()
+	storageLabel := equipment_type_enum.STORAGE.GetEquipmentTypeLabel()
+	windLabel := equipment_type_enum.WIND.GetEquipmentTypeLabel()
+	biogasLabel := equipment_type_enum.BIOGAS.GetEquipmentTypeLabel()
+	chargingLabel := equipment_type_enum.CHARGING.GetEquipmentTypeLabel()
+
+	type equipRow struct {
+		RadioAreaMrid string
+		EquipmentType int
+	}
+	var rows []equipRow
+	if err := db.WithContext(ctx).
+		Table(tbaseequipment.TableNameTBaseEquipment).
+		Select("radio_area_mrid, equipment_type").
+		Where("radio_area_mrid IN ?", mrids).
+		Where("equipment_type IN ?", []int{loadLabel, pvLabel, storageLabel, windLabel, biogasLabel, chargingLabel}).
+		Where("active = 1").
+		Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("查询微网设备配置失败: %w", err)
+	}
+
+	for _, r := range rows {
+		cfg, ok := configs[r.RadioAreaMrid]
+		if !ok || cfg == nil {
+			continue
+		}
+		switch r.EquipmentType {
+		case loadLabel:
+			cfg.HasLoad = true
+		case pvLabel:
+			cfg.HasPV = true
+		case storageLabel:
+			cfg.HasStorage = true
+		case windLabel:
+			cfg.HasWind = true
+		case biogasLabel:
+			cfg.HasBiogas = true
+		case chargingLabel:
+			cfg.HasChargingPile = true
+		}
+	}
+	return configs, nil
+}
+
+// setPtrFloat64 配置感知赋值 helper(包级,跨 service 共享):
+//
+//	has=true 且 src 非 nil → dst 指向 *src(可能为 0);否则 dst = nil
+//	必填字段传 &record.X(float64 地址);预留字段 Model 端是 *float64,同样传地址,
+//	内部 nil-safe 处理。
+//
+// 用于 QueryHistory / QueryProcessPage 装配 VO/TimelineCycle 时的"未配设备字段置 nil"逻辑。
+func setPtrFloat64(has bool, src *float64, dst **float64) {
+	if has && src != nil {
+		v := *src
+		*dst = &v
+	} else {
+		*dst = nil
+	}
+}
+
 // QueryHistory 分页查询自平衡调控记录
 func (s *autoBalanceService) QueryHistory(ctx *gin.Context, dto *auto_balance.AutoBalanceHistoryQueryDTO) (*auto_balance.AutoBalanceHistoryPageVO, error) {
 	if dto == nil {
@@ -3236,30 +3338,64 @@ func (s *autoBalanceService) QueryHistory(ctx *gin.Context, dto *auto_balance.Au
 		return nil, fmt.Errorf("查询数据失败: %w", err)
 	}
 
-	// 4. 转换为 VO
+	// 4. 预取微网设备配置快照(配置感知:无负荷/无光伏等设备时,对应功率字段装配为 nil)
+	// 复用同一份 IN 查询,避免 N+1。
+	microgridMrids := make([]string, 0, len(records))
+	for _, r := range records {
+		if r.MicrogridMrid != "" {
+			microgridMrids = append(microgridMrids, r.MicrogridMrid)
+		}
+	}
+	configs, err := loadMicrogridConfigs(ctx, s.srv.Store().GetGORMDB(), microgridMrids)
+	if err != nil {
+		// 配置查询失败不阻塞主流程,降级为"全部按未配置"处理(所有 power 字段 nil),
+		// 避免一个辅助查询的失败导致历史查询不可用。记 warn 便于后续排查。
+		log.Warnf("loadMicrogridConfigs 失败,降级为全部 nil: %v", err)
+		configs = make(map[string]*microgridConfig, len(microgridMrids))
+		for _, mrid := range microgridMrids {
+			configs[mrid] = &microgridConfig{}
+		}
+	}
+
+	// 配置感知赋值 helper:has=true 且 src 非 nil → dst 指向 *src;否则 nil
+	//   必填字段:src 是 &record.TotalLoadPower(float64 地址)
+	//   预留字段:src 本身是 *float64,内部已 nil-safe
+	setPtr := setPtrFloat64
+
+	// 5. 转换为 VO
 	vos := make([]auto_balance.AutoBalanceHistoryVO, 0, len(records))
 	for _, record := range records {
+		cfg := configs[record.MicrogridMrid]
+		if cfg == nil {
+			cfg = &microgridConfig{} // 兜底:微网没查到配置(没设备)→ 全部 nil
+		}
 		vo := auto_balance.AutoBalanceHistoryVO{
 			Mrid:                record.Mrid,
 			MicrogridMrid:       record.MicrogridMrid,
 			CycleTime:           record.CycleTime,
-			TotalLoadPower:      record.TotalLoadPower,
-			TotalPvPower:        record.TotalPvPower,
-			TotalStoragePower:   record.TotalStoragePower,
-			PowerDiff:           record.PowerDiff,
-			RealControlPower:    record.RealControlPower,
 			TargetState:         record.TargetState,
 			PreviousState:       record.PreviousState,
 			AvgSoc:              record.AvgSoc,
 			TotalRatedCapacity:  record.TotalRatedCapacity,
-			TotalControlPower:   record.TotalControlPower,
 			HealthyStorageCount: record.HealthyStorageCount,
 			TotalStorageCount:   record.TotalStorageCount,
 			CommandIssued:       record.CommandIssued,
 			CommandResult:       record.CommandResult,
 			Remark:              record.Remark,
 			BalanceMode:         record.BalanceMode,
+			// PowerDiff 已废弃,不做配置感知,保持 float64
+			PowerDiff: record.PowerDiff,
 		}
+		// 配置感知字段:未配设备 → nil;已配 → 字段值(可能为 0)
+		setPtr(cfg.HasLoad, &record.TotalLoadPower, &vo.TotalLoadPower)
+		setPtr(cfg.HasPV, &record.TotalPvPower, &vo.TotalPvPower)
+		setPtr(cfg.HasStorage, &record.TotalStoragePower, &vo.TotalStoragePower)
+		setPtr(cfg.HasStorage, &record.RealControlPower, &vo.RealControlPower) // 调控目标=储能
+		setPtr(cfg.HasStorage, &record.TotalControlPower, &vo.TotalControlPower)
+		// 预留字段 Model 端是 float64,此处加 & 取址(与必填字段保持一致的 setPtr 调用形式)
+		setPtr(cfg.HasWind, &record.WindPower, &vo.WindPower)
+		setPtr(cfg.HasBiogas, &record.BiogasPower, &vo.BiogasPower)
+		setPtr(cfg.HasChargingPile, &record.ChargingPilePower, &vo.ChargingPilePower)
 		vos = append(vos, vo)
 	}
 

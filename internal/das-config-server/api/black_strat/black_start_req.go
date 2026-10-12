@@ -189,8 +189,8 @@ type TimelineItem struct {
 	RestoreInfo string `json:"restoreInfo,omitempty"`
 
 	// 自平衡段字段(*_session 时填充)
-	SessionMrid string          `json:"sessionMrid,omitempty"`
-	Cycles      []TimelineCycle `json:"cycles,omitempty"`
+	SessionMrid string           `json:"sessionMrid,omitempty"`
+	Cycles      []*TimelineCycle `json:"cycles,omitempty"`
 }
 
 // TimelineCycle 自平衡段内单 cycle 记录,嵌套在 TimelineItem.Cycles 中。
@@ -200,7 +200,7 @@ type TimelineCycle struct {
 	Time        string `json:"time"`
 	TimeUnix    int64  `json:"timeUnix"`
 	BalanceMode string `json:"balanceMode"` // auto_balance / grid_soc_maintenance
-	// 四类功率快照(kW),自平衡 cycle 落库时的实时采集值
+	// 八类功率快照(kW),自平衡 cycle 落库时的实时采集值。
 	TotalLoadPower    float64 `json:"totalLoadPower"`    // 总负荷 = 配变 + 储能 + 光伏
 	TotalPvPower      float64 `json:"totalPvPower"`      // 总光伏出力
 	TotalStoragePower float64 `json:"totalStoragePower"` // 储能总出力(正为放电,负为充电)
@@ -208,8 +208,12 @@ type TimelineCycle struct {
 	AvgSoc            float64 `json:"avgSoc"`
 	RealControlPower  float64 `json:"realControlPower"`
 	TotalControlPower float64 `json:"totalControlPower"`
-	PreviousState     string  `json:"previousState"`
-	TargetState       string  `json:"targetState"`
-	Remark            string  `json:"remark"`
-	CommandIssued     bool    `json:"commandIssued"`
+	// 预留字段(已配才展示,未配为 null)
+	WindPower         *float64 `json:"windPower"`
+	BiogasPower       *float64 `json:"biogasPower"`
+	ChargingPilePower *float64 `json:"chargingPilePower"`
+	PreviousState     string   `json:"previousState"`
+	TargetState       string   `json:"targetState"`
+	Remark            string   `json:"remark"`
+	CommandIssued     bool     `json:"commandIssued"`
 }
