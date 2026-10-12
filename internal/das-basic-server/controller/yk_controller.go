@@ -29,6 +29,8 @@ func InstallYkRouter(router *gin.Engine) {
 // @Tags        遥控操作
 // @Accept      json
 // @Produce     json
+// @Param       X-Token header string false "认证Token"
+// @Param       Status header string false "状态"
 // @Param       body body api.YkReqDTO true "遥控参数"
 // @Success     200 {object} response.ApiResult
 // @Router      /yk/ykCancelControl [post]
@@ -55,6 +57,8 @@ func (c *YkController) ykCancelControl(ctx *gin.Context) {
 // @Tags        遥控操作
 // @Accept      json
 // @Produce     json
+// @Param       X-Token header string false "认证Token"
+// @Param       Status header string false "状态"
 // @Param       body body api.YkReqDTO true "遥控参数"
 // @Success     200 {object} response.ApiResult
 // @Router      /yk/ykPreControl [post]
@@ -81,6 +85,8 @@ func (c *YkController) ykPreControl(ctx *gin.Context) {
 // @Tags        遥控操作
 // @Accept      json
 // @Produce     json
+// @Param       X-Token header string false "认证Token"
+// @Param       Status header string false "状态"
 // @Param       body body api.YkReqDTO true "遥控参数"
 // @Success     200 {object} response.ApiResult
 // @Router      /yk/ykExecuteControl [post]

@@ -36,6 +36,8 @@ func InstallHistoryRouter(router *gin.Engine) {
 // @Tags        历史操作记录管理
 // @Accept      json
 // @Produce     json
+// @Param       X-Token header string false "认证Token"
+// @Param       Status header string false "状态"
 // @Param       body body api.HistoryOperateQueryDTO true "查询参数"
 // @Success     200 {object} response.ApiResult
 // @Router      /hisOperation/getHisOperateData [post]
@@ -62,6 +64,8 @@ func (c *HistoryController) getHisOperateData(ctx *gin.Context) {
 // @Tags        历史操作记录管理
 // @Accept      json
 // @Produce     json
+// @Param       X-Token header string false "认证Token"
+// @Param       Status header string false "状态"
 // @Param       body body api.HistoryOperateQueryDTO true "查询参数"
 // @Success     200 {object} response.ApiResult
 // @Router      /hisOperation/getHisOperateList [post]
@@ -88,6 +92,8 @@ func (c *HistoryController) getHisOperateList(ctx *gin.Context) {
 // @Tags        历史操作记录管理
 // @Accept      json
 // @Produce     json
+// @Param       X-Token header string false "认证Token"
+// @Param       Status header string false "状态"
 // @Param       id query string true "记录ID"
 // @Success     200 {object} response.ApiResult
 // @Router      /hisOperation/getHisOperateById [get]
@@ -123,7 +129,7 @@ func extractTokenAndStatus(c *gin.Context) (token, status string) {
 		token = c.GetHeader("X-Token")
 	}
 	if status == "" {
-		status = c.GetHeader("X-Status")
+		status = c.GetHeader("Status")
 	}
 	return
 }

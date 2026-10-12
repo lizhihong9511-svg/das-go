@@ -31,6 +31,18 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
                         "description": "记录ID",
                         "name": "id",
                         "in": "query",
@@ -61,6 +73,18 @@ const docTemplate = `{
                 ],
                 "summary": "操作记录数据查询接口(分页)",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
                     {
                         "description": "查询参数",
                         "name": "body",
@@ -96,12 +120,234 @@ const docTemplate = `{
                 "summary": "操作记录数据查询接口(列表)",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
                         "description": "查询参数",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
                             "$ref": "#/definitions/api.HistoryOperateQueryDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/newTag/addTag": {
+            "post": {
+                "description": "设备挂牌操作",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "挂牌操作(新版)"
+                ],
+                "summary": "挂牌",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
+                        "description": "挂牌参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.TagHangReqDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/newTag/queryTagsByDeviceId": {
+            "get": {
+                "description": "根据设备ID查询设备的所有挂牌信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "挂牌操作(新版)"
+                ],
+                "summary": "查询设备的挂牌信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "设备ID",
+                        "name": "deviceId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.TagDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/newTag/queryTagsByGraphId": {
+            "get": {
+                "description": "根据监视图ID查询图上所有设备的挂牌信息",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "挂牌操作(新版)"
+                ],
+                "summary": "查询图上的挂牌信息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "监视图ID",
+                        "name": "graphId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.ApiResult"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.BaseTagDeviceDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/newTag/removeTag": {
+            "post": {
+                "description": "设备摘牌操作",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "挂牌操作(新版)"
+                ],
+                "summary": "摘牌",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
+                        "description": "摘牌参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.TagDeleteReqDTO"
                         }
                     }
                 ],
@@ -129,6 +375,18 @@ const docTemplate = `{
                 ],
                 "summary": "遥测置数-送检",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
                     {
                         "description": "置数参数",
                         "name": "body",
@@ -164,6 +422,18 @@ const docTemplate = `{
                 "summary": "遥控取消",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
                         "description": "遥控参数",
                         "name": "body",
                         "in": "body",
@@ -197,6 +467,18 @@ const docTemplate = `{
                 ],
                 "summary": "遥控执行",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
                     {
                         "description": "遥控参数",
                         "name": "body",
@@ -232,6 +514,18 @@ const docTemplate = `{
                 "summary": "遥控预置",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
                         "description": "遥控参数",
                         "name": "body",
                         "in": "body",
@@ -265,6 +559,18 @@ const docTemplate = `{
                 ],
                 "summary": "遥信批量置位-送检",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
                     {
                         "description": "批量置位参数",
                         "name": "body",
@@ -303,6 +609,18 @@ const docTemplate = `{
                 "summary": "遥信置位-送检",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
                         "description": "置位参数",
                         "name": "body",
                         "in": "body",
@@ -336,6 +654,18 @@ const docTemplate = `{
                 ],
                 "summary": "遥信封锁",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
                     {
                         "description": "封锁参数",
                         "name": "body",
@@ -371,6 +701,18 @@ const docTemplate = `{
                 "summary": "遥信解锁",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
                         "description": "解锁参数",
                         "name": "body",
                         "in": "body",
@@ -392,6 +734,107 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "api.BaseTagDeviceDTO": {
+            "type": "object",
+            "properties": {
+                "builtIn": {
+                    "description": "是否固有标识牌：0-自定义, 1-固有",
+                    "type": "integer"
+                },
+                "createTime": {
+                    "description": "创建时间",
+                    "type": "integer"
+                },
+                "createUser": {
+                    "description": "创建人",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "标识牌描述",
+                    "type": "string"
+                },
+                "deviceId": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "deviceName": {
+                    "description": "设备名称",
+                    "type": "string"
+                },
+                "enableTestMode": {
+                    "description": "启用试验模式",
+                    "type": "integer"
+                },
+                "fallbackCustomMsg": {
+                    "description": "缺省自定义提示信息",
+                    "type": "string"
+                },
+                "forceConfirm": {
+                    "description": "强制确认",
+                    "type": "integer"
+                },
+                "graphId": {
+                    "description": "监视图",
+                    "type": "string"
+                },
+                "lockClosing": {
+                    "description": "禁止合",
+                    "type": "integer"
+                },
+                "lockOpening": {
+                    "description": "禁止分",
+                    "type": "integer"
+                },
+                "lockRemoteControl": {
+                    "description": "闭锁遥控",
+                    "type": "integer"
+                },
+                "mrid": {
+                    "description": "唯一标识",
+                    "type": "string"
+                },
+                "operateTime": {
+                    "description": "操作时间",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "操作人",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "操作原因",
+                    "type": "string"
+                },
+                "sectionId": {
+                    "description": "断面id",
+                    "type": "string"
+                },
+                "stateGrounded": {
+                    "description": "状态_接地",
+                    "type": "integer"
+                },
+                "suppressAlarm": {
+                    "description": "抑制告警",
+                    "type": "integer"
+                },
+                "tagId": {
+                    "description": "牌id",
+                    "type": "string"
+                },
+                "tagName": {
+                    "description": "牌名称",
+                    "type": "string"
+                },
+                "typeCode": {
+                    "description": "标识牌类型编码",
+                    "type": "string"
+                },
+                "typeName": {
+                    "description": "标识牌类型名称",
+                    "type": "string"
+                }
+            }
+        },
         "api.HistoryOperateQueryDTO": {
             "type": "object",
             "properties": {
@@ -433,6 +876,161 @@ const docTemplate = `{
                 },
                 "type": {
                     "description": "操作类型",
+                    "type": "string"
+                }
+            }
+        },
+        "api.TagDTO": {
+            "type": "object",
+            "properties": {
+                "builtIn": {
+                    "description": "是否固有标识牌：0-自定义, 1-固有",
+                    "type": "integer"
+                },
+                "createTime": {
+                    "description": "创建时间",
+                    "type": "integer"
+                },
+                "createUser": {
+                    "description": "创建人",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "标识牌描述",
+                    "type": "string"
+                },
+                "enableTestMode": {
+                    "description": "启用试验模式",
+                    "type": "integer"
+                },
+                "fallbackCustomMsg": {
+                    "description": "缺省自定义提示信息",
+                    "type": "string"
+                },
+                "forceConfirm": {
+                    "description": "强制确认",
+                    "type": "integer"
+                },
+                "lockClosing": {
+                    "description": "禁止合",
+                    "type": "integer"
+                },
+                "lockOpening": {
+                    "description": "禁止分",
+                    "type": "integer"
+                },
+                "lockRemoteControl": {
+                    "description": "闭锁遥控",
+                    "type": "integer"
+                },
+                "mrid": {
+                    "description": "唯一标识",
+                    "type": "string"
+                },
+                "operateTime": {
+                    "description": "操作时间",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "操作人",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "操作原因",
+                    "type": "string"
+                },
+                "sectionId": {
+                    "description": "断面id",
+                    "type": "string"
+                },
+                "stateGrounded": {
+                    "description": "状态_接地",
+                    "type": "integer"
+                },
+                "suppressAlarm": {
+                    "description": "抑制告警",
+                    "type": "integer"
+                },
+                "tagId": {
+                    "description": "牌id",
+                    "type": "string"
+                },
+                "tagName": {
+                    "description": "牌名称",
+                    "type": "string"
+                },
+                "typeCode": {
+                    "description": "标识牌类型编码",
+                    "type": "string"
+                },
+                "typeName": {
+                    "description": "标识牌类型名称",
+                    "type": "string"
+                }
+            }
+        },
+        "api.TagDeleteReqDTO": {
+            "type": "object",
+            "properties": {
+                "deviceId": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "deviceName": {
+                    "description": "设备名称",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "监视图id",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "操作人",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "操作原因",
+                    "type": "string"
+                },
+                "tagName": {
+                    "description": "牌名称",
+                    "type": "string"
+                },
+                "tagTypeId": {
+                    "description": "牌类型ID",
+                    "type": "string"
+                }
+            }
+        },
+        "api.TagHangReqDTO": {
+            "type": "object",
+            "properties": {
+                "deviceId": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "deviceName": {
+                    "description": "设备名称",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "监视图id",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "操作者",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "操作原因",
+                    "type": "string"
+                },
+                "tagName": {
+                    "description": "牌名称",
+                    "type": "string"
+                },
+                "tagTypeId": {
+                    "description": "牌类型ID",
                     "type": "string"
                 }
             }

@@ -19,6 +19,9 @@ const (
 
 	// MQTAG_CONTROL 遥控Tag
 	MQTAG_CONTROL = "CONTROL"
+
+	// MQTAG_HANGTAG 挂牌摘牌Tag
+	MQTAG_HANGTAG = "HANGTAG"
 )
 
 // NATS Subject 常量（NATS 使用 . 作为分隔符）
@@ -35,4 +38,9 @@ const (
 
 	// MQSubjectControlRespond 遥控响应 subject
 	MQSubjectControlRespond = MQTOPIC_ZNYFK_CONTROL_RESPOND + "." + MQTAG_CONTROL
+
+	// MQSubjectHangtagRequest 挂牌摘牌请求 subject
+	MQSubjectHangtagRequest = MQTOPIC_ZNYFK_DATASERVICE_CONTROL_REQUEST + "." + MQTAG_HANGTAG
+	// MQSubjectHangtagRespond 挂牌摘牌响应 subject
+	MQSubjectHangtagRespond = MQTOPIC_ZNYFK_DATASERVICE_CONTROL_RESPOND + "." + MQTAG_HANGTAG
 )

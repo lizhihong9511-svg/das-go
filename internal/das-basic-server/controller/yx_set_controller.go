@@ -28,6 +28,8 @@ func InstallYxSetRouter(router *gin.Engine) {
 // @Tags        遥信置位管理
 // @Accept      json
 // @Produce     json
+// @Param       X-Token header string false "认证Token"
+// @Param       Status header string false "状态"
 // @Param       body body api.YxSetReqDTO true "置位参数"
 // @Success     200 {object} response.ApiResult
 // @Router      /yx/newManualSetYx [post]
@@ -56,6 +58,8 @@ func (c *YxSetController) newManualSetYx(ctx *gin.Context) {
 // @Tags        遥信置位管理
 // @Accept      json
 // @Produce     json
+// @Param       X-Token header string false "认证Token"
+// @Param       Status header string false "状态"
 // @Param       body body []api.YxSetReqDTO true "批量置位参数"
 // @Success     200 {object} response.ApiResult
 // @Router      /yx/batchManualSetYx [post]

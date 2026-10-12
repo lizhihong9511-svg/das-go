@@ -18,6 +18,7 @@
             "request": "launch",
             "mode": "auto",
             "program": "${workspaceFolder}/cmd/das-graph-server",
+            "cwd": "${workspaceFolder}",
             "env": {},
             "args": [],
             "dlvFlags": ["--check-go-version=false"]

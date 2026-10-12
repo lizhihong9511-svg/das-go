@@ -27,6 +27,8 @@ func InstallYcSetRouter(router *gin.Engine) {
 // @Tags        遥测置数管理
 // @Accept      json
 // @Produce     json
+// @Param       X-Token header string false "认证Token"
+// @Param       Status header string false "状态"
 // @Param       body body api.YcSetReqDTO true "置数参数"
 // @Success     200 {object} response.ApiResult
 // @Router      /yc/newManualSetYc [post]

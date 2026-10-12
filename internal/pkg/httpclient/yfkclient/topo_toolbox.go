@@ -1,0 +1,65 @@
+package yfkclient
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+
+	"git.utapp.cn/das-go/internal/das-graph-server/model"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"github.com/spf13/viper"
+)
+
+type topoToolboxClient struct {
+	*baseClient
+	addr string
+}
+
+func newTopoToolbox(c *baseClient) httpclient.TopoToolboxService {
+	return &topoToolboxClient{
+		baseClient: c,
+		addr:       viper.GetString("client.das-graph-server.http.base-path"),
+	}
+}
+
+func (c *topoToolboxClient) QueryGraphById(ctx context.Context, graphId string, level int) (*model.Graph, error) {
+	fullURL := fmt.Sprintf("%s/topo/queryGraphById?graphId=%s&level=%d", c.addr, graphId, level)
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	var responseData struct {
+		Code    int         `json:"statusCode"`
+		Msg     string      `json:"message"`
+		Data    *model.Graph `json:"data"`
+		Success bool        `json:"success"`
+	}
+
+	if err := json.Unmarshal(respBody, &responseData); err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if responseData.Code != 200 {
+		errMsg := responseData.Msg
+		if errMsg == "" {
+			errMsg = "请求失败:" + req.URL.Path
+		}
+		return nil, errors.New(errMsg)
+	}
+	return responseData.Data, nil
+}
