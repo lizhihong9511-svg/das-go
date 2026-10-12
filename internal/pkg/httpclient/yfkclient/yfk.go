@@ -102,6 +102,14 @@ func (c *yfkHTTPClient) RemoteControlService() httpclient.RemoteControlService {
 	return newRemoteControl(c.baseClient)
 }
 
+func (c *yfkHTTPClient) BaseTagService() httpclient.BaseTagService {
+	return newBaseTag(c.baseClient)
+}
+
+func (c *yfkHTTPClient) TopoToolboxService() httpclient.TopoToolboxService {
+	return newTopoToolbox(c.baseClient)
+}
+
 // yfkResponse 通用响应结构体
 type yfkResponse[T any] struct {
 	// Code 业务错误码

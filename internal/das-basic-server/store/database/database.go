@@ -63,8 +63,13 @@ func (ds *datastore) HistoryOperateRepository() store.HistoryOperateRepository {
 	return NewHistoryOperateRepository(ds)
 }
 
+func (ds *datastore) DeviceHangTagRepository() store.DeviceHangTagRepository {
+	return NewDeviceHangTagRepository(ds)
+}
+
 func migrateDatabase(db *gorm.DB) error {
 	return db.AutoMigrate(
 		&model.HistoryOperate{},
+		&model.DeviceHangTag{},
 	)
 }

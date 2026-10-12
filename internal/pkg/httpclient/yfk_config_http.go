@@ -3,6 +3,7 @@ package httpclient
 import (
 	"context"
 
+	dasbasicapi "git.utapp.cn/das-go/internal/das-basic-server/api"
 	das_config_api "git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
@@ -17,6 +18,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
+	graphmodel "git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 )
 
@@ -35,6 +37,8 @@ type YfkHttpClient interface {
 	BaseSubregionService() BaseSubregionService
 	ScadaYkService() ScadaYkService
 	RemoteControlService() RemoteControlService
+	BaseTagService() BaseTagService
+	TopoToolboxService() TopoToolboxService
 }
 
 type SettingService interface {
@@ -137,4 +141,13 @@ type ScadaYxService interface {
 type RemoteControlService interface {
 	SendPwYkCmd(ctx context.Context, ctrlReqInfo *model.CtrlReqInfo) (string, error)
 	SendPwParamCmd(ctx context.Context, paramReqInfo *model.PWParamReqInfo) (string, error)
+}
+
+type BaseTagService interface {
+	GetById(ctx context.Context, mrid string) (*dasbasicapi.BaseTagDTO, error)
+	GetBatchByIds(ctx context.Context, mrids []string) ([]*dasbasicapi.BaseTagDTO, error)
+}
+
+type TopoToolboxService interface {
+	QueryGraphById(ctx context.Context, graphId string, level int) (*graphmodel.Graph, error)
 }

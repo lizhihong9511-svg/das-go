@@ -37,6 +37,16 @@ func RegisterNATSConsumers(registry *message.NATSConsumerRegistry) error {
 		return err
 	}
 
+	// 注册挂牌/摘牌响应消费者
+	hangtagHandler := NewHangtagHandler(store.HistoryOperateRepository())
+	if err := registry.Register(message.ConsumerConfig{
+		Subject:    HangtagTopic,
+		QueueGroup: HangtagConsumerGroup,
+		Handler:    func(msg *nats.Msg) { hangtagHandler.Handle(msg) },
+	}); err != nil {
+		return err
+	}
+
 	log.Info("das-basic-server NATS 消费者注册完成")
 	return nil
 }

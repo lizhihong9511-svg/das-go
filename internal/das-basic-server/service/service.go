@@ -17,6 +17,7 @@ type Service struct {
 	yxSetService          YxSetService
 	ycSetService          YcSetService
 	ykService             YkService
+	newTagService         NewTagService
 	store                 store.Factory
 }
 
@@ -69,4 +70,12 @@ func (s *Service) YkService() YkService {
 		s.ykService = newYkService(s.store.HistoryOperateRepository())
 	}
 	return s.ykService
+}
+
+// NewTagService 创建挂牌服务
+func (s *Service) NewTagService() NewTagService {
+	if s.newTagService == nil {
+		s.newTagService = newNewTagService(s.store.HistoryOperateRepository(), s.store.DeviceHangTagRepository())
+	}
+	return s.newTagService
 }
