@@ -70,19 +70,26 @@ type AutoBalanceHistoryVO struct {
 	CycleTime string `json:"cycleTime"`
 
 	// 总负荷功率(kW)
-	TotalLoadPower float64 `json:"totalLoadPower"`
+	// *float64 语义:
+	//   - null  → 微网未配置 NORMAL_LOAD 设备,前端不展示
+	//   - 0     → 微网配了负荷设备,本周期负荷为 0(空载场景)
+	//   - 数字  → 实际功率
+	TotalLoadPower *float64 `json:"totalLoadPower"`
 
-	// 总光伏功率(kW)
-	TotalPvPower float64 `json:"totalPvPower"`
+	// 总光伏功率(kW)。语义同 TotalLoadPower,设备类型 PHOTOVOLTAIC。
+	TotalPvPower *float64 `json:"totalPvPower"`
 
 	// TotalStoragePower 当前储能总功率(kW)，正值放电、负值充电。
-	TotalStoragePower float64 `json:"totalStoragePower"`
+	// 语义同 TotalLoadPower,设备类型 STORAGE。
+	TotalStoragePower *float64 `json:"totalStoragePower"`
 
 	// PowerDiff 已废弃(历史遗留字段,新数据不写,保留兼容老查询展示)。
+	// 不做配置感知,保持 float64 简化。
 	PowerDiff float64 `json:"powerDiff"`
 
 	// RealControlPower 真实下发的调控功率(kW)。
-	RealControlPower float64 `json:"realControlPower"`
+	// 调控目标是储能,设备类型 STORAGE。语义同 TotalLoadPower。
+	RealControlPower *float64 `json:"realControlPower"`
 
 	// 目标状态(free/discharge/charge/fault)
 	TargetState string `json:"targetState"`
@@ -96,8 +103,8 @@ type AutoBalanceHistoryVO struct {
 	// 储能总额定容量(kWh)
 	TotalRatedCapacity float64 `json:"totalRatedCapacity"`
 
-	// TotalControlPower 目标调控功率(kW)。
-	TotalControlPower float64 `json:"totalControlPower"`
+	// TotalControlPower 目标调控功率(kW)。设备类型 STORAGE。语义同 TotalLoadPower。
+	TotalControlPower *float64 `json:"totalControlPower"`
 
 	// 健康储能设备数
 	HealthyStorageCount int `json:"healthyStorageCount"`
@@ -116,6 +123,20 @@ type AutoBalanceHistoryVO struct {
 
 	// BalanceMode 业务类型：auto_balance(离网自平衡) / grid_soc_maintenance(并网SOC维护)；旧数据为空
 	BalanceMode string `json:"balanceMode"`
+
+	// WindPower 预留字段:总风机功率(kW)。
+	// 前端按以下规则展示:
+	//   - value === null  → 微网未配 WIND 设备,不展示
+	//   - value === 0     → 微网配了风机,本周期为 0
+	//   - 数字            → 实际功率
+	// nil 化由 Service 层"配置感知"完成(cfg.HasWind=false 时设为 nil)。
+	WindPower *float64 `json:"windPower"`
+
+	// BiogasPower 预留字段:总沼气功率(kW)。语义同 WindPower。
+	BiogasPower *float64 `json:"biogasPower"`
+
+	// ChargingPilePower 预留字段:总充电桩功率(kW)。语义同 WindPower。
+	ChargingPilePower *float64 `json:"chargingPilePower"`
 }
 
 // StorageStatusVO 微网下各储能设备实时状态VO
