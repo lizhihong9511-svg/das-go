@@ -2713,6 +2713,9 @@ func (b *blackStartService) QueryProcessPage(c *gin.Context, dto black_strat.Bla
 					Time:              a.CycleTime,
 					TimeUnix:          p.timeUnix,
 					BalanceMode:       a.BalanceMode,
+					TotalLoadPower:    a.TotalLoadPower,
+					TotalPvPower:      a.TotalPvPower,
+					TotalStoragePower: a.TotalStoragePower,
 					PowerDiff:         a.PowerDiff,
 					AvgSoc:            a.AvgSoc,
 					RealControlPower:  a.RealControlPower,
@@ -2739,9 +2742,9 @@ func (b *blackStartService) QueryProcessPage(c *gin.Context, dto black_strat.Bla
 				// 黑启动事件:任何 cycle 段在此处结束,先 flush 累积的 session
 				flushSession()
 				h := f.bsHistory
-				eventType := "on_grid"
+				eventType := black_strat.EventTypeOnGrid
 				if h.TaskType == "OFFGRID" {
-					eventType = "off_grid"
+					eventType = black_strat.EventTypeOffGrid
 				}
 				items = append(items, &black_strat.TimelineItem{
 					EventType:   eventType,
@@ -2765,9 +2768,9 @@ func (b *blackStartService) QueryProcessPage(c *gin.Context, dto black_strat.Bla
 			}
 			if pendingSessionMrid == "" {
 				pendingSessionMrid = a.SessionMrid
-				pendingSessionEventType = "auto_balance_session"
+				pendingSessionEventType = black_strat.EventTypeAutoBalance
 				if a.BalanceMode == "grid_soc_maintenance" {
-					pendingSessionEventType = "soc_maintenance_session"
+					pendingSessionEventType = black_strat.EventTypeSocMaintenance
 				}
 				pendingSessionTime = a.CycleTime
 				pendingSessionTimeUnix = f.timeUnix

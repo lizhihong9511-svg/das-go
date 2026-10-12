@@ -5,6 +5,16 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstartprocess"
 )
 
+// Timeline.EventType 枚举值(全大写,前后端统一)。
+// 响应字段 TimelineItem.EventType 取值必须为下列常量之一,
+// 严禁随意小写或加后缀(如 _SESSION),避免前后端字符串错位。
+const (
+	EventTypeOffGrid        = "OFF_GRID"        // 黑启动离网
+	EventTypeOnGrid         = "ON_GRID"         // 黑启动并网
+	EventTypeAutoBalance    = "AUTO_BALANCE"    // 离网自平衡段(内含 cycles)
+	EventTypeSocMaintenance = "SOC_MAINTENANCE" // 并网SOC维护段(内含 cycles)
+)
+
 type InitialDataVO struct {
 	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
 	EquipmentName string `json:"equipmentName" form:"equipmentName"`
@@ -153,8 +163,8 @@ type HistoryProcessVO struct {
 	HistoryInfo []*tblackstarthistory.TBlackStartHistory
 	// Timeline 时间线数组(按 timeUnix 升序),每个元素已是展示形态:
 	//   - EventType=off_grid / on_grid: 离网/并网(单对象,顶层字段有效)
-	//   - EventType=auto_balance_session:  离网自平衡段(嵌套 Cycles 数组)
-	//   - EventType=soc_maintenance_session: 并网SOC维护段(嵌套 Cycles 数组)
+	//   - EventType=auto_balance:  离网自平衡段(嵌套 Cycles 数组)
+	//   - EventType=soc_maintenance: 并网SOC维护段(嵌套 Cycles 数组)
 	// 前端按 eventType 分发渲染即可,无需自行聚合。
 	Timeline []*TimelineItem
 }
@@ -162,9 +172,9 @@ type HistoryProcessVO struct {
 // TimelineItem 时间线元素(扁平数组元素,见 HistoryProcessVO.Timeline 注释)。
 // eventType 决定可用字段:
 //   - off_grid / on_grid: 顶层字段(Mrid/Result/TaskType/StepOne/StepTwo/CutOffInfo/RestoreInfo)有值
-//   - auto_balance_session / soc_maintenance_session: SessionMrid + Cycles 数组有值
+//   - auto_balance / soc_maintenance: SessionMrid + Cycles 数组有值
 type TimelineItem struct {
-	EventType   string `json:"eventType"` // off_grid / on_grid / auto_balance_session / soc_maintenance_session
+	EventType   string `json:"eventType"` // off_grid / on_grid / auto_balance / soc_maintenance
 	Time        string `json:"time"`      // yyyy-MM-dd HH:mm:ss
 	TimeUnix    int64  `json:"timeUnix"`  // Unix 毫秒(13位),与黑启动 record_time_unix 同基准
 	ProcessMrid string `json:"processMrid"`
@@ -186,11 +196,15 @@ type TimelineItem struct {
 // TimelineCycle 自平衡段内单 cycle 记录,嵌套在 TimelineItem.Cycles 中。
 // 字段固定为自平衡属性,前端直接表格化展示即可。
 type TimelineCycle struct {
-	Mrid              string  `json:"mrid"`
-	Time              string  `json:"time"`
-	TimeUnix          int64   `json:"timeUnix"`
-	BalanceMode       string  `json:"balanceMode"` // auto_balance / grid_soc_maintenance
-	PowerDiff         float64 `json:"powerDiff"`   // 配变总交换功率(kW),正为购电
+	Mrid        string `json:"mrid"`
+	Time        string `json:"time"`
+	TimeUnix    int64  `json:"timeUnix"`
+	BalanceMode string `json:"balanceMode"` // auto_balance / grid_soc_maintenance
+	// 四类功率快照(kW),自平衡 cycle 落库时的实时采集值
+	TotalLoadPower    float64 `json:"totalLoadPower"`    // 总负荷 = 配变 + 储能 + 光伏
+	TotalPvPower      float64 `json:"totalPvPower"`      // 总光伏出力
+	TotalStoragePower float64 `json:"totalStoragePower"` // 储能总出力(正为放电,负为充电)
+	PowerDiff         float64 `json:"powerDiff"`         // 配变总交换功率(正为购电)
 	AvgSoc            float64 `json:"avgSoc"`
 	RealControlPower  float64 `json:"realControlPower"`
 	TotalControlPower float64 `json:"totalControlPower"`
