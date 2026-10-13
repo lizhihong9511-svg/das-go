@@ -60,49 +60,64 @@ type ForecastModelService interface {
 	AddWithExcel(context *gin.Context, t *tbaseforecastmodel.TBaseForecastModel, file *multipart.FileHeader) (string, error)
 	// Train 触发模型训练：按 id 查找模型、解析已保存的 Excel、按 (model_type, algorithm_type)
 	// 路由到上游训练服务、回写训练结果到数据库。
-		//
-		// 流程：
-		//  1. 按 id 查 t_base_forecast_model；缺失 / 已删除 → 返回业务错误；
-		//  2. excel_path 为空或文件不存在 → 返回业务错误；
-		//  3. utils.ParseTrainingExcel 解析为 api.TrainLoadData；要求 ≥14天×96点=1344个采样点；
-		//  4. 按 "{model_type}:{algorithm_type}" 去 options.ForecastTrainURLs 查训练 URL；
-		//     命中失败 → 返回业务错误；
-		//  5. httpclient.TrainingClient.POST {mrid, load_data} 到上游；
-		//  6. 上游 200 后回写：
-		//       - training_data_size = len(load_data)（解析点数）
-		//       - status = "Train"
-		//     Save 失败时仅 log，不冲销上游训练动作（训练本身已成功）。
-		//
-		// 返回：上游响应解析后的 TrainResult + 解析点数（用于前端展示）。
-		Train(context *gin.Context, id string) (*httpclient.TrainResult, int, error)
-		// GetExcelInfo 查询指定模型记录的训练 Excel 元信息（createTime / fileName / fileSize）。
-		//
-		// 语义：
-		//  - id 为空 / 模型不存在 / 模型 excel_path 为空 → 业务错误；
-		//  - 文件不存在 → 仍返回元信息，但 fileSize = 0（不报错，方便前端区分"还没上传" vs "已丢失"）；
-		//  - 走 filepath.Base 从完整路径中提取文件名，不会泄露目录结构。
-		GetExcelInfo(context *gin.Context, id string) (*api.ExcelInfoVO, error)
-		// DownloadExcel 下载指定模型记录的训练 Excel 文件。
-		//
-		// 语义：
-		//  - id 为空 / 模型不存在 / 模型 excel_path 为空 → 业务错误；
-		//  - 文件不存在 → 业务错误（GET 404 给前端，而不是给 0 字节）；
-		//  - 成功时回传 (fileName, absPath) 给 controller，controller 用
-		//    c.FileAttachment 触发下载并注入 Content-Disposition。
-		DownloadExcel(context *gin.Context, id string) (fileName, absPath string, err error)
-		// Apply 启用模型：把 t_base_forecast_model.status 置为 "Apply" 并刷新 apply_time。
-		//
-		// 与 Update 的区别：Update 接受任意业务字段 + 可选 Excel；本接口：
-		//   - 不动 model_name / description / mrid / excel_path 等其他字段；
-		//   - 不接受 Excel 文件（应用与训练解耦，避免上传意外覆盖训练数据）；
-		//   - 幂等：再次 Apply 仅刷新 apply_time，不引入新状态。
-		//
-		// 语义：
-		//   - id 必填；
-		//   - 记录不存在 → 业务错误；
-		//   - 更新失败 → 原样抛错。
-		Apply(context *gin.Context, id string) (bool, error)
-	}
+	//
+	// 流程：
+	//  1. 按 id 查 t_base_forecast_model；缺失 / 已删除 → 返回业务错误；
+	//  2. excel_path 为空或文件不存在 → 返回业务错误；
+	//  3. utils.ParseTrainingExcel 解析为 api.TrainLoadData；要求 ≥14天×96点=1344个采样点；
+	//  4. 按 "{model_type}:{algorithm_type}" 去 options.ForecastTrainURLs 查训练 URL；
+	//     命中失败 → 返回业务错误；
+	//  5. httpclient.TrainingClient.POST {mrid, load_data} 到上游；
+	//  6. 上游 200 后回写：
+	//       - training_data_size = len(load_data)（解析点数）
+	//       - status = "Train"
+	//     Save 失败时仅 log，不冲销上游训练动作（训练本身已成功）。
+	//
+	// 返回：上游响应解析后的 TrainResult + 解析点数（用于前端展示）。
+	Train(context *gin.Context, id string) (*httpclient.TrainResult, int, error)
+	// GetExcelInfo 查询指定模型记录的训练 Excel 元信息（createTime / fileName / fileSize）。
+	//
+	// 语义：
+	//  - id 为空 / 模型不存在 / 模型 excel_path 为空 → 业务错误；
+	//  - 文件不存在 → 仍返回元信息，但 fileSize = 0（不报错，方便前端区分"还没上传" vs "已丢失"）；
+	//  - 走 filepath.Base 从完整路径中提取文件名，不会泄露目录结构。
+	GetExcelInfo(context *gin.Context, id string) (*api.ExcelInfoVO, error)
+	// DownloadExcel 下载指定模型记录的训练 Excel 文件。
+	//
+	// 语义：
+	//  - id 为空 / 模型不存在 / 模型 excel_path 为空 → 业务错误；
+	//  - 文件不存在 → 业务错误（GET 404 给前端，而不是给 0 字节）；
+	//  - 成功时回传 (fileName, absPath) 给 controller，controller 用
+	//    c.FileAttachment 触发下载并注入 Content-Disposition。
+	DownloadExcel(context *gin.Context, id string) (fileName, absPath string, err error)
+	// Apply 启用模型：把 t_base_forecast_model.status 置为 "Apply" 并刷新 apply_time。
+	//
+	// 与 Update 的区别：Update 接受任意业务字段 + 可选 Excel；本接口：
+	//   - 不动 model_name / description / mrid / excel_path 等其他字段；
+	//   - 不接受 Excel 文件（应用与训练解耦，避免上传意外覆盖训练数据）；
+	//   - 幂等：再次 Apply 仅刷新 apply_time，不引入新状态。
+	//
+	// 语义：
+	//   - id 必填；
+	//   - 记录不存在 → 业务错误；
+	//   - 更新失败 → 原样抛错。
+	Apply(context *gin.Context, id string) (bool, error)
+	// ManualPredict 手动预测（测试接口）：按模型 id 取 (mrid, model_type, algorithm_type)，
+	// 调用上游 PredictionClient.ForecastStrict 实时预测并把结果原样返回。
+	//
+	// 与定时任务的 Forecast(...) 区别：
+	//   - 不做 Mock 降级：URL 未配置 / 上游失败 / 解析失败 / 上游未返回 load_data 一律返回 error，
+	//     便于测试接口把错误透传到前端；
+	//   - 入参 dto 完整接管 request body（包括 forecast_temp / forecast_irradiance），
+	//     不再做 96 点数量校验（避免和前端约定不一致造成 400）；数量由上游检查。
+	//
+	// 业务校验：
+	//   - id 必填；
+	//   - 模型不存在 → 业务错误；
+	//   - 模型 status != "Apply" → 业务错误（未就绪模型不应触发预测测试，避免误判）；
+	//   - dto 校验（load_data 非空、forecast_temp / forecast_irradiance 非空）→ 业务错误。
+	ManualPredict(context *gin.Context, dto api.ManualPredictRequest) (*httpclient.ForecastResult, error)
+}
 
 // ForecastDataService 预测数据业务接口。
 //
@@ -153,6 +168,8 @@ type ForecastAccuracyService interface {
 	CalculateDailyAccuracy(ctx context.Context, statDate string) ([]*forecastaccuracyrecord.ForecastAccuracyRecord, error)
 	// List 历史准确率查询，按入参字段过滤后返回命中记录（不分页）。
 	List(context *gin.Context, dto api.ForecastAccuracyRecordQueryDTO) ([]*forecastaccuracyrecord.ForecastAccuracyRecord, error)
+	// SetRealDataClient 注入对接 config-server 的真实数据 HTTP 客户端（启动期由 app.go 调用）。
+	SetRealDataClient(c *httpclient.RealDataClient)
 }
 
 // WeatherDataService 气象数据业务接口（按月分表 forecast_weather_data_YYYYMM）。

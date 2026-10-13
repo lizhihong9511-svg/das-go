@@ -696,6 +696,28 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		RecordTime:     now.Format("2006-01-02 15:04:05"),
 		RecordTimeUnix: now.UnixMilli(),
 	}
+	swPos := b.getSwitchPosition(c, switchMrid)
+	//如果已经是并网状态则不能进行流程记录错误操作
+	if swPos == SwitchOn {
+		log.Infof("并网开关：%s已闭合，无法进行并网流程", switchMrid)
+		// ========== 步骤1：并网开始推送 ==========
+		startMsg := b.newOnStartGridMsg(equipmentEntity, constant.FaultBegins, constant.BlackStartCutOff, false, 0, 0)
+		startMsg.ProcessMrid = blackStartProcess.Mrid
+		history.StepOne = b.marshalMust(startMsg)
+		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, startMsg); !mqRes {
+			log.Errorf("mqtt发布并网开始消息失败,switchMrid:%s", switchMrid)
+		}
+		history.Result = constant.GridConnStartFailedSt
+		blackStartProcess.ProcessStatus = constant.Finished
+		blackStartProcess.RecordEndTime = time.Now().Format(time.DateTime)
+		//通知主站并网失败并且存盘
+		b.publishUploadMsg(c, controller, constant.GridConnStartFailedSt)
+		//发送告警消息
+		b.publishAlarmMsg(c, controller, constant.GridConnStartFailedSt)
+		b.saveHistory(c, history)
+		b.saveRecord(c, blackStartProcess)
+		return
+	}
 	// ========== 步骤1：并网开始推送 ==========
 	startMsg := b.newOnStartGridMsg(equipmentEntity, constant.FaultBegins, constant.BlackStartCutOff, true, 0, 0)
 	startMsg.ProcessMrid = blackStartProcess.Mrid

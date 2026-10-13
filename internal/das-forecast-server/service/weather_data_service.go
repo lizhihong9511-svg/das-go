@@ -14,7 +14,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm/clause"
 )
 
 type weatherDataService struct {
@@ -119,6 +121,11 @@ func (s *weatherDataService) saveActualWeatherRowsWithAutoMigrate(ctx context.Co
 		db := s.srv.Store().GetGORMDB().WithContext(ctx)
 		if err := db.Table(tableName).AutoMigrate(&actualweatherdata.ActualWeatherData{}); err != nil {
 			return fmt.Errorf("建表 %s 失败: %w", tableName, err)
+		}
+		// 手动建唯一索引（按月命名，避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突）。
+		// ON CONFLICT 兜底依赖这个索引。
+		if err := actualweatherdata.EnsureUniqueIndex(db, month); err != nil {
+			return fmt.Errorf("建唯一索引 %s 失败: %w", tableName, err)
 		}
 		if err := db.Table(tableName).Create(&group).Error; err != nil {
 			return fmt.Errorf("写入 %s 失败: %w", month, err)
@@ -294,6 +301,16 @@ func actualToForecast(a *actualweatherdata.ActualWeatherData) *forecastweatherda
 //   - ImportFromExcel 是"老解析路径"（直接调 utils.ParseWeatherDataFile）；
 //   - BatchSave 接收已结构化的 []*ForecastWeatherData，由 controller 通过
 //     utils.ExcelUtil.Import(file, reflect.TypeOf(...)) 完成反射映射后传入。
+//
+// 唯一性保证（同子区域同观测时刻只能一条记录，新值覆盖旧值）：
+//  1. 模型层：ForecastWeatherData 的 (subregion_mrid, data_time_stamp) 字段
+//     联合挂 uniqueIndex:uk_subregion_data_time，AutoMigrate 会建唯一索引。
+//  2. 应用层：BatchSave 入口对入参 rows 按 (subregion_mrid, data_time_stamp) 在内存内
+//     去重（保留最后一条），削减不必要的 DB 写。
+//  3. DB 层 UPSERT：Create 时挂 clause.OnConflict{DoUpdates}，sqlite 翻译为
+//     ON CONFLICT (...) DO UPDATE，dm8 由 gorm-dameng 翻译为 MERGE INTO。
+//     DB 唯一索引作为并发竞态兜底——两个请求同时写同一 (subregion, time) 时，
+//     后到的会覆盖前到的（最后一个写者赢）。
 func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastweatherdata.ForecastWeatherData) (int, error) {
 	if len(rows) == 0 {
 		return 0, nil
@@ -302,13 +319,24 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 	createStr := now.Format("2006-01-02 15:04:05")
 	createStamp := now.Unix()
 
-	// 补齐 ID / DataTime / CreateTime / Source。
+	// 1. 补齐 ID / DataTime / DataTimeStamp / CreateTime / Source。
+	//    DataTime 与 DataTimeStamp 互为冗余：传一个即可，另一个由这里补齐。
 	for _, r := range rows {
 		if r.ID == "" {
 			r.ID = common.GenerateID()
 		}
 		if r.DataTime == "" && r.DataTimeStamp > 0 {
 			r.DataTime = time.Unix(r.DataTimeStamp, 0).Format("2006-01-02 15:04:05")
+		}
+		if r.DataTimeStamp == 0 && r.DataTime != "" {
+			// 优先按秒级时间戳解析（Open-Meteo 字段）；失败再回退到 "2006-01-02 15:04:05"。
+			if t, parseErr := time.Parse(time.DateTime, r.DataTime); parseErr == nil {
+				r.DataTimeStamp = t.Unix()
+			} else if t, parseErr := time.ParseInLocation("2006-01-02 15:04:05", r.DataTime, time.Local); parseErr == nil {
+				r.DataTimeStamp = t.Unix()
+			} else {
+				log.Warnf("BatchSave 解析 DataTime 失败, id=%s, DataTime=%q: %v", r.ID, r.DataTime, parseErr)
+			}
 		}
 		if r.Source == "" {
 			r.Source = "excel"
@@ -321,12 +349,31 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 		}
 	}
 
-	// 按月份分组批量插入（每张子表一次 Create）。
-	groups := make(map[string][]*forecastweatherdata.ForecastWeatherData)
+	// 2. 应用层去重：按 (subregion_mrid, data_time_stamp) 保留最后一条。
+	//    - 关键：保留"后写覆盖前写"语义，与 UPSERT 行为一致；
+	//    - 顺序遍历后用 map 覆盖天然实现"最后一条胜出"；
+	//    - SubregionMrid 为空的"无归属数据"按 "" 归并（业务上不应出现，但兜底）。
+	uniq := make(map[string]*forecastweatherdata.ForecastWeatherData, len(rows))
 	for _, r := range rows {
 		if r.DataTimeStamp <= 0 {
+			// 时间戳异常的脏数据直接丢弃，避免污染 DB
+			log.Warnf("BatchSave 丢弃时间戳异常行: id=%s, subregion=%s", r.ID, r.SubregionMrid)
 			continue
 		}
+		key := r.SubregionMrid + "|" + fmt.Sprintf("%d", r.DataTimeStamp)
+		uniq[key] = r
+	}
+	if len(uniq) == 0 {
+		return 0, nil
+	}
+	deduped := make([]*forecastweatherdata.ForecastWeatherData, 0, len(uniq))
+	for _, r := range uniq {
+		deduped = append(deduped, r)
+	}
+
+	// 3. 按月份分组（每张子表一次 UPSERT）。
+	groups := make(map[string][]*forecastweatherdata.ForecastWeatherData)
+	for _, r := range deduped {
 		month := time.Unix(r.DataTimeStamp, 0).Format(forecastweatherdata.ForecastWeatherSubTableMonthLayout)
 		groups[month] = append(groups[month], r)
 	}
@@ -342,7 +389,29 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 		if err := db.Table(tableName).AutoMigrate(&forecastweatherdata.ForecastWeatherData{}); err != nil {
 			return saved, fmt.Errorf("建表 %s 失败: %w", tableName, err)
 		}
-		if err := db.Table(tableName).Create(&group).Error; err != nil {
+		// 手动建唯一索引（按月命名，避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突）。
+		// ON CONFLICT 兜底依赖这个索引。
+		if err := forecastweatherdata.EnsureUniqueIndex(db, month); err != nil {
+			return saved, fmt.Errorf("建唯一索引 %s 失败: %w", tableName, err)
+		}
+		// 4. UPSERT：唯一键 (subregion_mrid, data_time_stamp) 命中时全字段覆盖（除主键 id 外）。
+		//    - id 保留原值（DoUpdates 不显式覆盖 id），保持历史记录的 id 稳定；
+		//    - create_time / create_time_stamp 也不覆盖（首次创建时间稳定），
+		//      业务上"覆盖的是气象数据本身而非元数据"。
+		if err := db.Table(tableName).
+			Clauses(clause.OnConflict{
+				Columns: []clause.Column{
+					{Name: "subregion_mrid"},
+					{Name: "data_time_stamp"},
+				},
+				DoUpdates: clause.Assignments(map[string]interface{}{
+					"data_time":  clause.Expr{SQL: "EXCLUDED.data_time"},
+					"radiation":  clause.Expr{SQL: "EXCLUDED.radiation"},
+					"temp":       clause.Expr{SQL: "EXCLUDED.temp"},
+					"source":     clause.Expr{SQL: "EXCLUDED.source"},
+				}),
+			}).
+			Create(&group).Error; err != nil {
 			return saved, fmt.Errorf("写入 %s 失败: %w", month, err)
 		}
 		saved += len(group)
@@ -350,6 +419,11 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 	return saved, nil
 }
 
+// BatchSaveActual 接收实测气象数据（来自 Open-Meteo Archive API 或 Excel 实测补录），
+// 按 DataTimeStamp 自动分表批量落库到 actual_weather_data_YYYYMM 月表。
+//
+// 与 BatchSave 行为对齐：同子区域同观测时刻唯一，UPSERT 语义（新值覆盖旧值）。
+// 三重防护：内存去重 → UPSERT → DB 唯一索引兜底。
 func (s *weatherDataService) BatchSaveActual(context *gin.Context, rows []*actualweatherdata.ActualWeatherData) (int, error) {
 	if len(rows) == 0 {
 		return 0, nil
@@ -358,13 +432,24 @@ func (s *weatherDataService) BatchSaveActual(context *gin.Context, rows []*actua
 	createStr := now.Format("2006-01-02 15:04:05")
 	createStamp := now.Unix()
 
-	// 补齐 ID / DataTime / CreateTime / Source。
+	// 1. 补齐 ID / DataTime / DataTimeStamp / CreateTime / Source。
+	//    DataTime 与 DataTimeStamp 互为冗余：传一个即可，另一个由这里补齐。
 	for _, r := range rows {
 		if r.ID == "" {
 			r.ID = common.GenerateID()
 		}
 		if r.DataTime == "" && r.DataTimeStamp > 0 {
 			r.DataTime = time.Unix(r.DataTimeStamp, 0).Format("2006-01-02 15:04:05")
+		}
+		if r.DataTimeStamp == 0 && r.DataTime != "" {
+			// 优先按秒级时间戳解析；失败再回退到 "2006-01-02 15:04:05" 本地时区。
+			if t, parseErr := time.Parse(time.DateTime, r.DataTime); parseErr == nil {
+				r.DataTimeStamp = t.Unix()
+			} else if t, parseErr := time.ParseInLocation("2006-01-02 15:04:05", r.DataTime, time.Local); parseErr == nil {
+				r.DataTimeStamp = t.Unix()
+			} else {
+				log.Warnf("BatchSaveActual 解析 DataTime 失败, id=%s, DataTime=%q: %v", r.ID, r.DataTime, parseErr)
+			}
 		}
 		if r.Source == "" {
 			r.Source = "excel"
@@ -377,12 +462,27 @@ func (s *weatherDataService) BatchSaveActual(context *gin.Context, rows []*actua
 		}
 	}
 
-	// 按月份分组批量插入（每张子表一次 Create）。
-	groups := make(map[string][]*actualweatherdata.ActualWeatherData)
+	// 2. 应用层去重：按 (subregion_mrid, data_time_stamp) 保留最后一条。
+	uniq := make(map[string]*actualweatherdata.ActualWeatherData, len(rows))
 	for _, r := range rows {
 		if r.DataTimeStamp <= 0 {
+			log.Warnf("BatchSaveActual 丢弃时间戳异常行: id=%s, subregion=%s", r.ID, r.SubregionMrid)
 			continue
 		}
+		key := r.SubregionMrid + "|" + fmt.Sprintf("%d", r.DataTimeStamp)
+		uniq[key] = r
+	}
+	if len(uniq) == 0 {
+		return 0, nil
+	}
+	deduped := make([]*actualweatherdata.ActualWeatherData, 0, len(uniq))
+	for _, r := range uniq {
+		deduped = append(deduped, r)
+	}
+
+	// 3. 按月份分组（每张子表一次 UPSERT）。
+	groups := make(map[string][]*actualweatherdata.ActualWeatherData)
+	for _, r := range deduped {
 		month := time.Unix(r.DataTimeStamp, 0).Format(actualweatherdata.ActualWeatherSubTableMonthLayout)
 		groups[month] = append(groups[month], r)
 	}
@@ -398,7 +498,29 @@ func (s *weatherDataService) BatchSaveActual(context *gin.Context, rows []*actua
 		if err := db.Table(tableName).AutoMigrate(&actualweatherdata.ActualWeatherData{}); err != nil {
 			return saved, fmt.Errorf("建表 %s 失败: %w", tableName, err)
 		}
-		if err := db.Table(tableName).Create(&group).Error; err != nil {
+		// 手动建唯一索引（按月命名，避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突）。
+		// ON CONFLICT 兜底依赖这个索引。
+		if err := actualweatherdata.EnsureUniqueIndex(db, month); err != nil {
+			return saved, fmt.Errorf("建唯一索引 %s 失败: %w", tableName, err)
+		}
+		// 4. UPSERT：唯一键 (subregion_mrid, data_time_stamp) 命中时全字段覆盖（除主键 id / create_time 外）。
+		//    - id 保留原值（DoUpdates 不显式覆盖 id），保持历史记录的 id 稳定；
+		//    - create_time / create_time_stamp 也不覆盖（首次创建时间稳定），
+		//      业务上"覆盖的是气象数据本身而非元数据"。
+		if err := db.Table(tableName).
+			Clauses(clause.OnConflict{
+				Columns: []clause.Column{
+					{Name: "subregion_mrid"},
+					{Name: "data_time_stamp"},
+				},
+				DoUpdates: clause.Assignments(map[string]interface{}{
+					"data_time": clause.Expr{SQL: "EXCLUDED.data_time"},
+					"radiation": clause.Expr{SQL: "EXCLUDED.radiation"},
+					"temp":      clause.Expr{SQL: "EXCLUDED.temp"},
+					"source":    clause.Expr{SQL: "EXCLUDED.source"},
+				}),
+			}).
+			Create(&group).Error; err != nil {
 			return saved, fmt.Errorf("写入 %s 失败: %w", month, err)
 		}
 		saved += len(group)

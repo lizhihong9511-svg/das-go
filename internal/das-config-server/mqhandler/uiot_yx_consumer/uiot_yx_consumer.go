@@ -3,6 +3,7 @@ package uiot_yx_consumer
 import (
 	"context"
 	"encoding/json"
+	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -61,7 +62,10 @@ func handleUIOTYXCHGToWeb(ctx context.Context, srv srv_interface.Service, messag
 				}
 				ms, _ := json.Marshal(mqttMsg)
 				log.Infof("推送前端遥信变位数据！数据详情：: %s", string(ms))
-				mqttclient.SendMessage("/UIOT/HB/T30/OPERATION", ms)
+				if publishJSON := utils.MqttPublishJSON(mqttclient.Cli, "/UIOT/HB/T30/OPERATION", 0, false, mqttMsg); !publishJSON {
+					log.Errorf("推送前端遥信变位数据失败！数据详情：: %s", string(ms))
+				}
+				//mqttclient.SendMessage("/UIOT/HB/T30/OPERATION", ms)
 			}
 		}
 	}

@@ -80,6 +80,14 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
+		// 训练结果订阅注入：必须放在 initMqtt 之前！
+		// 原因：initMqtt 内部 GetClientIns → Connect() 成功会立即（异步）触发 ConnectHandler，
+		//   ConnectHandler 里 RegistrySubscribers 依赖 trainResultHandler 已注入；
+		//   若放在 initMqtt 之后，首次连接时 handler 尚为 nil → 订阅被跳过，
+		//   而 OnConnect 仅在断线重连时再次触发 → 订阅永远建立不起来，消息收不到。
+		//   service 依赖的 DB Factory 在上方 datasource 初始化时已就绪，提前调用安全。
+		mqtthandler.SetTrainResultHandler(opts.TrainResultTopic, service.NewService())
+
 		// MQTT（必须放在 Redis 之后，因为部分消息处理可能依赖 Redis 客户端）
 		if err := initMqtt(opts.MQTTOptions); err != nil {
 			return err
@@ -94,9 +102,14 @@ func run(opts *options.Options) app.RunFunc {
 		options.SetExcelUploadPath(opts.ForecastExcelUploadPath)
 		log.Infof("Excel 上传根目录: %s", options.GetExcelUploadPath())
 
-		// 把训练服务 URL 表注入 options 全局持有者，供 TrainingClient 按 (model_type, algorithm_type) 路由。
+		// 把训练 / 预测 URL 表注入 options 全局持有者。
+		//   - TrainingClient  通过 options.GetTrainURLs() → NewDefaultTrainingClient() 读取；
+		//   - PredictionClient 通过 options.GetPredictURLs() → NewDefaultPredictionClient() 读取。
+		// 两份 URL 表是 options 包内唯一的运行期持有者，httpclient 包不再持全局状态。
 		options.SetTrainURLs(opts.ForecastTrainURLs)
+		options.SetPredictURLs(opts.ForecastPredictURLs)
 		log.Infof("训练服务 URL 表初始化完成，已配置路由数: %d", len(opts.ForecastTrainURLs))
+		log.Infof("预测服务 URL 表初始化完成，已配置路由数: %d", len(opts.ForecastPredictURLs))
 
 		// 启动预测准确率定时任务（每日 23:50:00）。
 		// 任务自管后台 goroutine，服务退出时由 OS 终止。
@@ -120,10 +133,11 @@ func run(opts *options.Options) app.RunFunc {
 		// 启动预测定时任务（每日 23:55:00）。
 		// 行为：遍历 t_base_forecast_model 中 status='Apply' 的 Mrid，
 		// 取过去 7 天历史 + 当前温度，调预测接口得到未来 1 天 96 点并落库。
-		// 当 PredictionBaseURL 未配置时，PredictionClient 自动走 Mock 占位分支，
-		// 保证定时任务不挂（用于联调 / 演示）。
-		// PredictionBaseURL 当前从 options.PredictionBaseURL 读取；若未注入则为空串走 Mock。
-		predictionClient := httpclient.NewPredictionClient(opts.PredictionBaseURL)
+		// URL 路由：PredictionClient.Forecast 按 (model_type, algorithm_type) 查自身 urls 字段，
+		// 命中则调真实上游，未命中 / 上游失败则走 Mock（保证定时任务不挂、便于联调 / 演示）。
+		// 与 TrainingClient 完全对齐：构造函数接收 urls 注入到结构体，URL 表由
+		// NewDefaultPredictionClient() 内部从 options.GetPredictURLs() 读取。
+		predictionClient := httpclient.NewDefaultPredictionClient()
 		svcForPrediction := service.NewService()
 		predictionTask := task.NewPredictionTask(
 			svcForPrediction.ForecastDataService(),
