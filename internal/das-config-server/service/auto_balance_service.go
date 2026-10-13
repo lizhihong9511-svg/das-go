@@ -1252,6 +1252,9 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 		if cnt >= GridYxLostStopThreshold {
 			// PreviousState 须在 Stop() 重置状态为 Free 前读取
 			prevState := s.GetState(microgridMrid)
+			// SessionMrid 必须在 stopNoWait 之前先取：stopInternal 内部 line 776 clearSessionMrid
+			// 会清掉登记,导致 saveHistory 自动推断 (line 2329 getSessionMrid) 拿不到,DB 写空。
+			sessionMrid := s.getSessionMrid(microgridMrid)
 			// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
 			s.stopNoWait(microgridMrid)
 			// 遥信不可用无法判断运行状态，按安全侧恢复光伏满发，避免光伏长期受限
@@ -1265,6 +1268,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 				PreviousState: prevState,
 				TargetState:   string(Free),
 				BalanceMode:   string(ModeAutoBalance),
+				SessionMrid:   sessionMrid,
 				Remark:        fmt.Sprintf("并网遥信连续%d次不可用,自平衡服务自动停止并恢复光伏满发", cnt),
 			})
 			switchName := ""
@@ -1282,6 +1286,9 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 		log.Warnf("微网%s检测到已并网,自平衡服务已停止,切换为并网SOC维护", microgridMrid)
 		// PreviousState 须在 Stop() 重置状态为 Free 前读取
 		prevState := s.GetState(microgridMrid)
+		// SessionMrid 必须在 stopNoWait 之前先取：stopInternal 内部 line 776 clearSessionMrid
+		// 会清掉登记,导致 saveHistory 自动推断 (line 2329 getSessionMrid) 拿不到,DB 写空。
+		sessionMrid := s.getSessionMrid(microgridMrid)
 		// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
 		s.stopNoWait(microgridMrid)
 		// 已并网说明大电网可支撑，恢复光伏满发
@@ -1307,6 +1314,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 			PreviousState: prevState,
 			TargetState:   string(Free),
 			BalanceMode:   string(ModeAutoBalance),
+			SessionMrid:   sessionMrid,
 			Remark:        "检测到已并网,自平衡服务自动停止并切换为并网SOC维护",
 		})
 		// connected=true ⇒ reliable=true ⇒ switchEntity 必不为 nil（checkGridConnection 仅在查询到设备且遥信完整时返回 reliable=true）
@@ -2504,6 +2512,9 @@ func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid s
 		log.Errorf("微网%s并网开关遥信不可用(连续%d次),并网SOC维护本轮不执行", microgridMrid, cnt)
 		if cnt >= GridYxLostStopThreshold {
 			prevState := s.GetState(microgridMrid)
+			// SessionMrid 必须在 stopGridSOCMaintenanceNoWait 之前先取：stopInternal 内部 line 776
+			// clearSessionMrid 会清掉登记,导致 saveHistory 自动推断拿不到,DB 写空。
+			sessionMrid := s.getSessionMrid(microgridMrid)
 			// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
 			s.stopGridSOCMaintenanceNoWait(microgridMrid)
 			s.saveHistory(&tautobalancehistory.TAutoBalanceHistory{
@@ -2513,6 +2524,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid s
 				PreviousState: prevState,
 				TargetState:   string(Free),
 				BalanceMode:   string(ModeGridSOCMaintenance),
+				SessionMrid:   sessionMrid,
 				Remark:        fmt.Sprintf("并网遥信连续%d次不可用,并网SOC维护自动停止", cnt),
 			})
 			switchName := ""
