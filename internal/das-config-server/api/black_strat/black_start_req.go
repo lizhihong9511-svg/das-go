@@ -171,7 +171,7 @@ type HistoryProcessVO struct {
 
 // TimelineItem 时间线元素(扁平数组元素,见 HistoryProcessVO.Timeline 注释)。
 // eventType 决定可用字段:
-//   - off_grid / on_grid: 顶层字段(Mrid/Result/TaskType/StepOne/StepTwo/CutOffInfo/RestoreInfo)有值
+//   - off_grid / on_grid: 顶层字段(Mrid/Result/TaskType/StepOne/StepTwo/SmallStepOne-六/CutOffInfo/GwInfo/RestoreInfo)有值
 //   - auto_balance / soc_maintenance: SessionMrid + Cycles 数组有值
 type TimelineItem struct {
 	EventType   string `json:"eventType"` // off_grid / on_grid / auto_balance / soc_maintenance
@@ -179,14 +179,25 @@ type TimelineItem struct {
 	TimeUnix    int64  `json:"timeUnix"`  // Unix 毫秒(13位),与黑启动 record_time_unix 同基准
 	ProcessMrid string `json:"processMrid"`
 
-	// 黑启动单事件字段(off_grid/on_grid 时填充)
-	Mrid        string `json:"mrid,omitempty"`
-	Result      string `json:"result,omitempty"`
-	TaskType    string `json:"taskType,omitempty"` // OFFGRID / ONGRID
-	StepOne     string `json:"stepOne,omitempty"`
-	StepTwo     string `json:"stepTwo,omitempty"`
-	CutOffInfo  string `json:"cutOffInfo,omitempty"`
-	RestoreInfo string `json:"restoreInfo,omitempty"`
+	// 黑启动单事件字段(off_grid/on_grid 时填充)。
+	// 与 t_black_start_history 表一一对应,前端按 taskType 分发:
+	//   - OFFGRID: StepOne=FaultBegins,SmallStepOne-三=CutOff/Construct/Recover,GwInfo=构网详情,RestoreInfo=恢复详情
+	//   - ONGRID:  StepOne=并网开始,SmallStepOne-六=调压循环/恢复/报告,CutOffInfo/GwInfo=切除/调压详情,RestoreInfo=恢复详情
+	// 空字段 omitempty——前端只看到有数据的 step,不会看到 13 个空字符串。
+	Mrid           string `json:"mrid,omitempty"`
+	Result         string `json:"result,omitempty"`
+	TaskType       string `json:"taskType,omitempty"` // OFFGRID / ONGRID
+	StepOne        string `json:"stepOne,omitempty"`
+	StepTwo        string `json:"stepTwo,omitempty"`
+	SmallStepOne   string `json:"smallStepOne,omitempty"`
+	SmallStepTwo   string `json:"smallStepTwo,omitempty"`
+	SmallStepThree string `json:"smallStepThree,omitempty"`
+	SmallStepFour  string `json:"smallStepFour,omitempty"`
+	SmallStepFive  string `json:"smallStepFive,omitempty"`
+	SmallStepSix   string `json:"smallStepSix,omitempty"`
+	CutOffInfo     string `json:"cutOffInfo,omitempty"`
+	GwInfo         string `json:"gwInfo,omitempty"`
+	RestoreInfo    string `json:"restoreInfo,omitempty"`
 
 	// 自平衡段字段(*_session 时填充)
 	SessionMrid string           `json:"sessionMrid,omitempty"`

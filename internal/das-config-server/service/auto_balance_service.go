@@ -44,6 +44,25 @@ const (
 	GridSOCMaintenance AutoBalanceState = "grid_soc_maintenance" // 并网SOC维护
 )
 
+// autoBalanceStateCN 自平衡状态枚举的中文映射。专用于面向运维/前端的告警/日志文案,
+// 避免英文 discharging/charging 直接出现在告警信息中。未知值原样返回,便于排错。
+func autoBalanceStateCN(s AutoBalanceState) string {
+	switch s {
+	case Discharging:
+		return "放电"
+	case Charging:
+		return "充电"
+	case Free:
+		return "自由"
+	case Fault:
+		return "故障"
+	case GridSOCMaintenance:
+		return "并网SOC维护"
+	default:
+		return string(s)
+	}
+}
+
 // 运行模式枚举
 type AutoBalanceMode string
 
@@ -1969,6 +1988,8 @@ func (s *autoBalanceService) dispatchControlCommands(
 	} else {
 		// 详细输出每台储能的排除原因，便于排查SOC阈值问题
 		var detailParts []string
+		// 按排除原因分类计数,用于微网级汇总告警精确指出"高限/低限/混合",避免模糊措辞
+		var lowCount, highCount, otherCount int
 		for _, st := range storages {
 			if st == nil {
 				continue
@@ -1977,27 +1998,48 @@ func (s *autoBalanceService) dispatchControlCommands(
 			ratedPower := s.parseLedgerFloat(st, "RatedPower")
 			if ratedPower <= 0 {
 				detailParts = append(detailParts, fmt.Sprintf("%s:额定功率无效(%.2f)", st.Mrid, ratedPower))
+				otherCount++
 				continue
 			}
 			if soc < 0 {
 				detailParts = append(detailParts, fmt.Sprintf("%s:SOC读取失败(soc=%.1f)", st.Mrid, soc))
+				otherCount++
 				continue
 			}
 			socSoftState := s.updateStorageSocSoftState(st.Mrid, soc)
 			if requiredState == Discharging && socSoftState == storageSocSoftLow {
 				detailParts = append(detailParts, fmt.Sprintf("%s:SOC=%.1f%%,低于放电低限(进入≤%.0f%%,退出≥%.0f%%)", st.Mrid, soc, SocSoftLowEntry, SocSoftLowExit))
+				lowCount++
 			} else if requiredState != Discharging && socSoftState == storageSocSoftHigh {
 				detailParts = append(detailParts, fmt.Sprintf("%s:SOC=%.1f%%,高于充电高限(进入≥%.0f%%,退出≤%.0f%%)", st.Mrid, soc, SocSoftHighEntry, SocSoftHighExit))
+				highCount++
 			} else {
 				detailParts = append(detailParts, fmt.Sprintf("%s:SOC=%.1f%%(状态未知,socSoftState=%s)", st.Mrid, soc, socSoftState))
+				otherCount++
 			}
 		}
 		log.Warnf("储能自平衡服务:没有SOC合格的储能设备可参与%s,详情:%s", requiredState, strings.Join(detailParts, "; "))
+		// 按 lowCount/highCount/otherCount 分布精确生成"高限/低限/混合"措辞,避免模糊。
+		// requiredState 同步转中文,告警文案无英文残留。
+		var limitType string
+		switch {
+		case lowCount > 0 && highCount == 0 && otherCount == 0:
+			limitType = "低限"
+		case highCount > 0 && lowCount == 0 && otherCount == 0:
+			limitType = "高限"
+		case otherCount == 0:
+			// 同时存在高限+低限(如部分高+部分低),不丢信息
+			limitType = "高/低限"
+		default:
+			// 存在非高/低限原因(额定功率无效/SOC读取失败/状态未知等),保持模糊兜底
+			limitType = "极限状态(高限/低限)"
+		}
+		requiredStateCN := autoBalanceStateCN(requiredState)
 		// 无任何合格台时推送微网级汇总告警，避免逐台重复告警
 		for _, st := range storages {
 			if st != nil {
 				s.publishAutoBalanceAlarm(microgridMrid,
-					fmt.Sprintf("微网下全部储能处于SOC极限状态(高限/低限),本轮%s无设备参与调控", requiredState),
+					fmt.Sprintf("微网下全部储能处于SOC%s状态,本轮%s无设备参与调控", limitType, requiredStateCN),
 					st)
 				break
 			}

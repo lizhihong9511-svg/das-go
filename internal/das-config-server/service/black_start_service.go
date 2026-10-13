@@ -2804,17 +2804,24 @@ func (b *blackStartService) QueryProcessPage(c *gin.Context, dto black_strat.Bla
 				eventType = black_strat.EventTypeOffGrid
 			}
 			items = append(items, &black_strat.TimelineItem{
-				EventType:   eventType,
-				Time:        h.RecordTime,
-				TimeUnix:    h.RecordTimeUnix,
-				ProcessMrid: h.ProcessMrid,
-				Mrid:        h.Mrid,
-				Result:      h.Result,
-				TaskType:    h.TaskType,
-				StepOne:     h.StepOne,
-				StepTwo:     h.StepTwo,
-				CutOffInfo:  h.CutOffInfo,
-				RestoreInfo: h.RestoreInfo,
+				EventType:      eventType,
+				Time:           h.RecordTime,
+				TimeUnix:       h.RecordTimeUnix,
+				ProcessMrid:    h.ProcessMrid,
+				Mrid:           h.Mrid,
+				Result:         h.Result,
+				TaskType:       h.TaskType,
+				StepOne:        h.StepOne,
+				StepTwo:        h.StepTwo,
+				SmallStepOne:   h.SmallStepOne,
+				SmallStepTwo:   h.SmallStepTwo,
+				SmallStepThree: h.SmallStepThree,
+				SmallStepFour:  h.SmallStepFour,
+				SmallStepFive:  h.SmallStepFive,
+				SmallStepSix:   h.SmallStepSix,
+				CutOffInfo:     h.CutOffInfo,
+				GwInfo:         h.GwInfo,
+				RestoreInfo:    h.RestoreInfo,
 			})
 		}
 
