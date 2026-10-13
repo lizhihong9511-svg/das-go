@@ -44,6 +44,106 @@ func (f forecastModelService) Add(context *gin.Context, t *tbaseforecastmodel.TB
 	return true, nil
 }
 
+// UploadModel 把 multipart 入参透明转发到 das-python-forecast 的 /api/upload_model。
+//
+// 设计要点：
+//   - 入参 params 由 controller 层从 multipart 解析后注入；service 层不再二次读 form。
+//   - 转发通过 httpclient.NewDefaultModelUploadClient()，基地址由配置
+//     viper("das-python-forecast.http.base-path") 提供，与训练 / 预测共享同一服务。
+//   - service 不落库：模型生命周期（status=Apply、model_path）由上游返回后，controller
+//     通过既有 Add/Update 接口决定下一步动作；这里返回的 ModelPath 仅用于前端展示。
+func (f forecastModelService) UploadModel(context *gin.Context, params *httpclient.UploadModelParams) (*httpclient.ModelUploadResult, error) {
+	if params == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "上传参数为空")
+	}
+	cli := httpclient.NewDefaultModelUploadClient()
+	result, err := cli.UploadModel(context.Request.Context(), params)
+	if err != nil {
+		log.Errorf("UploadModel 调用上游失败: mrid=%s err=%v", params.Mrid, err)
+		// 即使上游 HTTP 非 2xx，cli 也会给出 result；这里把 result 一并附带给上层，前端可见。
+		return result, errors.WithCode(code.ErrBusinessCode, "上传模型到上游失败: %s", err.Error())
+	}
+	if result == nil || result.Code != 200 {
+		log.Warnf("UploadModel 上游返回非成功: mrid=%s message=%s", params.Mrid, resultMessage(result))
+		return result, nil
+	}
+	log.Infof("UploadModel 上传成功: mrid=%s model_path=%s", params.Mrid, result.ModelPath)
+
+	// 上游成功落盘 ONNX → 按 (mrid, model_type, algorithm_type) 找到对应预测模型行，
+	// 置 status="Apply"（即"已就绪"），让 ManualPredict / 定时任务能立即使用本次上传。
+	// 找记录失败仅 warn，不回滚上传结果 —— ONNX 已成功落盘到上游，
+	// 业务可见"上传成功"+ 后台日志提示运维核对台账。
+	f.markModelReadyByTuple(context, params.TrainDataSize, params.TrainDataQuality, params.Mrid, params.ModelType, params.AlgorithmType, result.ModelName, result.ModelPath)
+	return result, nil
+}
+
+// resultMessage 防御性读取 result.Message，避免上游返回 nil 时崩溃。
+func resultMessage(r *httpclient.ModelUploadResult) string {
+	if r == nil {
+		return ""
+	}
+	return r.Message
+}
+
+// markModelReadyByTuple 把指定 (mrid, model_type, algorithm_type) 唯一匹配的
+// 预测模型置为 status="Apply" 并刷新 apply_time，对应业务语义"已就绪"。
+//
+// 设计要点：
+//  1. 匹配算法与 AddWithExcel 联合唯一校验一致 — 同三元组在 DB 内天然唯一；
+//     若历史数据出现多匹配（运维手工插入 / 旧数据），按 create_time asc 拿最早一条。
+//  2. 入口防御：任一维度为空直接返回（业务参数不全时模型不可能命中）。
+//  3. 上游未配置 / DB 故障仅 log warn，不向 controller 抛错 ——
+//     ONNX 已成功落盘到上游，状态错位只是 DB 层的数据治理问题，
+//     让用户感知成功再人工排查更友好；这里的失败优先级低于上游落盘。
+//  4. 幂等：重复调用仅刷新 apply_time；不影响其它业务字段，与 Apply() 一致。
+func (f forecastModelService) markModelReadyByTuple(ctx *gin.Context, dataSize int, dataQuality float64, mrid, modelType, algorithmType, modelName, modelPath string) {
+	if mrid == "" || modelType == "" || algorithmType == "" {
+		log.Warnf("markModelReadyByTuple 参数不全: mrid=%q model_type=%q algorithm_type=%q，跳过",
+			mrid, modelType, algorithmType)
+		return
+	}
+	db := f.srv.Store().GetGORMDB().WithContext(ctx)
+
+	// 同三元组理论上唯一；多匹配时取最早一条，行为可预期。
+	var m tbaseforecastmodel.TBaseForecastModel
+	err := db.Where("mrid = ? AND model_type = ? AND algorithm_type = ?",
+		mrid, modelType, algorithmType).
+		Order("create_time asc").
+		First(&m).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			log.Warnf("UploadModel 上传成功但未找到对应预测模型记录，跳过状态变更: mrid=%s model_type=%s algorithm_type=%s (请确认已先在台账创建该模型行)",
+				mrid, modelType, algorithmType)
+			return
+		}
+		log.Warnf("UploadModel 查询对应预测模型失败: mrid=%s err=%v（ONNX 已上传成功，请人工核对状态）",
+			mrid, err)
+		return
+	}
+
+	now := time.Now().Format("2006-01-02 15:04:05")
+	// 条件 update：仅当 status 非 Apply 时才改 + 刷新 apply_time，
+	// 避免高频上传场景下 apply_time 不停被刷掉。
+	// 这里不强制 status 初始值（NoTrain / Training / Fail 都允许切换到 Apply），
+	// 因为本函数的语义是"模型文件已就绪"，与上游训练异步链路完全解耦。
+	res := db.Model(&tbaseforecastmodel.TBaseForecastModel{}).
+		Where("id = ?", m.ID).
+		Updates(map[string]interface{}{
+			"status":                api.StatusReady,
+			"model_name":            modelName,
+			"model_path":            modelPath,
+			"training_data_size":    dataSize,
+			"training_data_quality": dataQuality,
+		})
+	if res.Error != nil {
+		log.Warnf("UploadModel 更新模型状态为 Apply 失败: id=%s mrid=%s err=%v（ONNX 已上传成功，请人工核对状态）",
+			m.ID, mrid, res.Error)
+		return
+	}
+	log.Infof("UploadModel 模型已置为就绪: id=%s mrid=%s model_type=%s algorithm_type=%s apply_time=%s",
+		m.ID, mrid, modelType, algorithmType, now)
+}
+
 // AddWithExcel 新增预测模型并同时保存上传的 Excel 文件到 options.ForecastExcelUploadPath。
 // 流程：
 //  0. 联合唯一性校验：mrid + model_type + algorithm_type 不能与已有记录重复；

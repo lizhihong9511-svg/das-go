@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
+	"git.utapp.cn/das-go/internal/das-forecast-server/httpclient"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/tbaseforecastmodel"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
@@ -156,48 +157,63 @@ func (f forecastDataService) ListActiveMrids(context *gin.Context) ([]string, er
 	return out, nil
 }
 
-// ListHistoryLoad 按 mrid + 时间范围跨月枚举 forecast_data_YYYYMM 子表，
-// 返回 Value 字段作为负荷序列（按 create_time_stamp asc）。
+// ListHistoryLoad 按 mrid + 时间范围通过 yfk-common-dataquery HTTP 接口
+// 拉取真实历史测量点，转换成 forecastdata.ForecastData 切片返回。
 //
-// 用途：预测定时任务组装过去 7 天入参（load_data）。
-func (f forecastDataService) ListHistoryLoad(context *gin.Context, mrid, startTime, endTime string) ([]*forecastdata.ForecastData, error) {
+// 用途：
+//   - 预测定时任务组装过去 7 天入参（load_data）；
+//   - DecomposeLoadCurve 典型日算法拉取过去 7 天历史窗口。
+//
+// 数据源：das-config-server 的 radioAreaMonitor 子模块
+//   - GET <base-path>/monitor/radioArea/getHistroyUserList?beginTime=...&endTime=...&mrid=...
+//   - 注意 upstream 路径 "Histroy" 是拼写错误，必须原样保留；
+//   - 响应是 YfkResponse 信封 + []HistoryRecordVo 列表。
+//
+// 字段映射（上游 → 本服务 ForecastData）：
+//   - Mrid          = HistoryRecordData.Mrid（设备 mrid）
+//   - CreateTime    = HistoryRecordData.TimeStr（"yyyy-MM-dd HH:mm:ss"）
+//   - CreateTimeStamp = HistoryRecordData.Time / 1000（上游是毫秒，ForecastData 是秒，downstream time.Unix 依赖秒级）
+//   - Value         = HistoryRecordData.Value
+//
+// 失败语义（与 RealDataClient 一致）：
+//   - mrid/startTime/endTime 缺失或解析失败 → 业务错误；
+//   - HTTP 调用 / YfkResponse code != 200 → 错误原样抛回；
+//   - 数据为空 → 返回空切片（不报错），由调用方自行判定"历史不足"。
+func (f forecastDataService) ListHistoryLoad(context *gin.Context, mrid, startTime, endTime string) ([]*api.TrainLoadPoint, error) {
 	if mrid == "" {
 		return nil, errors.WithCode(code.ErrBusinessCode, "mrid不能为空")
 	}
 	if startTime == "" || endTime == "" {
 		return nil, errors.WithCode(code.ErrBusinessCode, "请传入 start_time/end_time")
 	}
-	tStart, err := time.ParseInLocation("2006-01-02 15:04:05", startTime, time.Local)
-	if err != nil {
+	if _, err := time.ParseInLocation("2006-01-02 15:04:05", startTime, time.Local); err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "start_time格式错误")
 	}
-	tEnd, err := time.ParseInLocation("2006-01-02 15:04:05", endTime, time.Local)
-	if err != nil {
+	if _, err := time.ParseInLocation("2006-01-02 15:04:05", endTime, time.Local); err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "end_time格式错误")
 	}
-	if tEnd.Before(tStart) {
-		return nil, errors.WithCode(code.ErrBusinessCode, "end_time不能早于start_time")
-	}
-	months := enumerateMonths(
-		tStart.Format(forecastdata.ForecastDataSubTableMonthLayout),
-		tEnd.Format(forecastdata.ForecastDataSubTableMonthLayout),
+
+	client := httpclient.NewYfkDataQueryClient()
+	// 仅取光伏数据：上游按设备类型分组（TRANSFORMER/PHOTOVOLTAIC/STORAGE），
+	// 光伏/储能在 "PHOTOVOLTAIC" vo 下；这里硬编码白名单，按未来业务扩展追加。
+	pts, err := client.GetRadioAreaHistoryUserList(
+		context.Request.Context(),
+		mrid, startTime, endTime,
+		"PHOTOVOLTAIC",
 	)
-	if len(months) == 0 {
+	if err != nil {
+		return nil, fmt.Errorf("拉取真实历史负荷失败: %w", err)
+	}
+	if len(pts) == 0 {
 		return nil, nil
 	}
-	var out []*forecastdata.ForecastData
-	for _, m := range months {
-		var sub []*forecastdata.ForecastData
-		q := f.srv.Store().GetGORMDB().WithContext(context).
-			Table(forecastdata.TableNameByMonth(m)).
-			Where("mrid = ?", mrid).
-			Where("create_time >= ?", tStart.Format("2006-01-02 15:04:05")).
-			Where("create_time <= ?", tEnd.Format("2006-01-02 15:04:05")).
-			Order("create_time_stamp asc, id asc")
-		if err := q.Find(&sub).Error; err != nil {
-			return nil, fmt.Errorf("查询 %s 失败: %w", m, err)
-		}
-		out = append(out, sub...)
+
+	out := make([]*api.TrainLoadPoint, 0, len(pts))
+	for _, p := range pts {
+		out = append(out, &api.TrainLoadPoint{
+			Time:  p.TimeStr,
+			Power: p.Value,
+		})
 	}
 	return out, nil
 }
@@ -699,7 +715,7 @@ func (f forecastDataService) DecomposeLoadCurve(context *gin.Context, dto api.De
 //	tStart 为预测区间起点（用于确定"同时刻"= 同 15min 桶）。
 //
 // 输出：bases 长度固定为 96（覆盖一整天 00:00..23:45 的基准曲线）。
-func buildTypicalDayBase(histRows []*forecastdata.ForecastData, tStart time.Time) ([]float64, error) {
+func buildTypicalDayBase(histRows []*api.TrainLoadPoint, tStart time.Time) ([]float64, error) {
 	// 锚点 = tStart 当天 00:00:00；"同时刻"= 任何一天的同一 15min 时刻。
 	anchorStart := time.Date(tStart.Year(), tStart.Month(), tStart.Day(), 0, 0, 0, 0, tStart.Location())
 
@@ -712,10 +728,16 @@ func buildTypicalDayBase(histRows []*forecastdata.ForecastData, tStart time.Time
 	coveredBucketsByDay := make(map[int]map[int]struct{}, forecastTypicalDayHistoryDays) // dayOffset → set{bucket0..95}
 
 	for _, h := range histRows {
-		if h.CreateTimeStamp <= 0 {
+		if h.Time == "" {
 			continue
 		}
-		ht := time.Unix(h.CreateTimeStamp, 0)
+		// 用 TimeStr（"yyyy-MM-dd HH:mm:ss"）解析得到 time.Time，
+		//   避免上游毫秒戳 / 本地秒级 ts 转换时引入的秒级抖动与桶定位偏移；
+		//   与 ListHistoryLoad 端传递的 TimeStr 同源，1:1 还原。
+		ht, err := time.ParseInLocation("2006-01-02 15:04:05", h.Time, time.Local)
+		if err != nil {
+			continue
+		}
 		// 仅保留 7 天窗口内的数据（防 ListHistoryLoad 多查冗余数据）。
 		if ht.Before(anchorStart.AddDate(0, 0, -forecastTypicalDayHistoryDays)) || !ht.Before(anchorStart) {
 			continue
@@ -725,7 +747,7 @@ func buildTypicalDayBase(histRows []*forecastdata.ForecastData, tStart time.Time
 		if dayBucket < 0 || dayBucket >= 96 {
 			continue
 		}
-		bucketToSamples[dayBucket] = append(bucketToSamples[dayBucket], h.Value)
+		bucketToSamples[dayBucket] = append(bucketToSamples[dayBucket], h.Power)
 		coveredDays[dayOffset] = struct{}{}
 		if _, ok := coveredBucketsByDay[dayOffset]; !ok {
 			coveredBucketsByDay[dayOffset] = make(map[int]struct{}, 96)

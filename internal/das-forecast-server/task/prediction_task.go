@@ -159,34 +159,49 @@ func (t *PredictionTask) runOnce() {
 	log.Infof("预测任务完成, 落库 %d 条", totalSaved)
 }
 
-// runOnceForMrid 处理单个 Mrid：拉历史 + 温度 + 预测 + 落库。
+// runOnceForMrid 处理单个 Mrid：拉历史 + 气象 + 预测 + 落库。
+//
+// 数据流：
+//  1. 拉过去 7 天的历史负荷（yfk-common-dataquery），归一化为 672 个 15min 整桶；
+//  2. 拉过去 7 天的实测气象（actual_weather_data_YYYYMM），按桶时间把 temp/irradiance 填入 histPoints；
+//  3. 拉未来 1 天的预测气象（forecast_weather_data_YYYYMM），得到 96 点 forecastTemp/forecastIrradiance；
+//  4. 调预测接口，传 LoadData（含历史气象）+ ForecastTemp/ForecastIrradiance；
+//  5. 解析预测结果并落库。
 func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, mrid, startTime, endTime string) (int, error) {
-	// 1. 拉过去 N 天的历史负荷（本地 forecast_data_YYYYMM）。
+	// 1. 拉过去 N 天的历史负荷（HTTP 调 yfk-common-dataquery）。
 	histRows, err := t.forecastDataService.ListHistoryLoad(gc, mrid, startTime, endTime)
 	if err != nil {
 		return 0, fmt.Errorf("拉取历史负荷失败: %w", err)
 	}
-	histPoints := make([]httpclient.HistoryLoadPoint, 0, len(histRows))
-	for _, r := range histRows {
-		if r.CreateTime == "" {
-			continue
-		}
-		histPoints = append(histPoints, httpclient.HistoryLoadPoint{
-			Time:  r.CreateTime,
-			Power: r.Value,
-		})
-	}
-	if len(histPoints) == 0 {
-		log.Warnf("prediction task: mrid=%s 过去 %s ~ %s 无历史数据，跳过", mrid, startTime, endTime)
-		return 0, nil
+	histPoints, err := normalizeHistoryTo15MinBuckets(histRows, startTime)
+	if err != nil {
+		return 0, err
 	}
 
-	// 2. 拉对应时间段的温度序列（forecast_weather_data_YYYYMM）。
-	//    当前简化实现：拉任意一个 region 的温度序列；无气象数据时降级为 nil。
-	temps, err := t.fetchTemperatureSeries(gc, startTime, endTime)
+	// 2. 拉过去 7 天的实测气象 + 未来 1 天的预测气象。
+	//    历史窗口 [startTime - 7d, startTime)，未来窗口 [startTime, endTime) — 但预测是按 1 天，所以按 startTime 起点 + 1d 算。
+	anchor, _ := time.ParseInLocation("2006-01-02 15:04:05", startTime, time.Local)
+	historyWeatherStart := anchor.AddDate(0, 0, -7)
+	historyWeatherEnd := anchor
+	forecastWeatherStart := anchor
+	forecastWeatherEnd := anchor.AddDate(0, 0, 1)
+
+	histWeather, err := t.fetchHistoryWeather(gc, mrid, historyWeatherStart.Format("2006-01-02 15:04:05"), historyWeatherEnd.Format("2006-01-02 15:04:05"))
 	if err != nil {
-		log.Warnf("prediction task: mrid=%s 拉取温度失败, 继续按无温度预测: %v", mrid, err)
-		temps = nil
+		log.Warnf("prediction task: mrid=%s 拉取历史气象失败, 继续按无气象预测: %v", mrid, err)
+		histWeather = nil
+	}
+	// 3. 把历史气象按桶时间填入 histPoints（每点都带 Temp / Irradiance，缺失保持 0）。
+	fillHistoryWeatherIntoLoadPoints(histPoints, histWeather)
+
+	forecastTemp, forecastIrradiance, err := t.fetchForecastWeather(gc, mrid,
+		forecastWeatherStart.Format("2006-01-02 15:04:05"),
+		forecastWeatherEnd.Format("2006-01-02 15:04:05"),
+	)
+	if err != nil {
+		log.Warnf("prediction task: mrid=%s 拉取未来气象失败, 继续按无气象预测: %v", mrid, err)
+		forecastTemp = nil
+		forecastIrradiance = nil
 	}
 
 	// 4. 取模型元数据（model_type / algorithm_type），用于路由预测接口 + 落库字段填充。
@@ -203,8 +218,8 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, mr
 		}
 	}
 
-	// 3. 调预测接口（或 Mock）；按 (modelType, algorithmType) 查 URL 表。
-	result, err := t.predictionClient.Forecast(ctx, modelType, algorithmType, mrid, histPoints, temps)
+	// 5. 调预测接口（或 Mock）；按 (modelType, algorithmType) 查 URL 表。
+	result, err := t.predictionClient.Forecast(ctx, modelType, algorithmType, mrid, histPoints, forecastTemp, forecastIrradiance)
 	if err != nil {
 		return 0, fmt.Errorf("调用预测接口失败: %w", err)
 	}
@@ -247,17 +262,65 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, mr
 	return saved, nil
 }
 
-// fetchTemperatureSeries 拉取 startTime~endTime 区间内的温度序列。
+// WeatherSample 拉取到的单条气象测点（统一内部格式，避免 forecast/actual 两套 model 互引）。
+type WeatherSample struct {
+	Time       string  // 时刻字符串 "yyyy-MM-dd HH:mm:ss"
+	Temp       float64 // 气温 ℃
+	Irradiance float64 // 短波辐射 W/m²
+}
+
+// fetchHistoryWeather 拉取 [startTime, endTime) 区间内的实测气象（actual 表）。
 //
-// 数据源：forecast_weather_data_YYYYMM。简化策略：取任意 region 的温度序列，
-// 按 data_time_stamp asc 拼接成 []float64；无数据时返回 nil。
-func (t *PredictionTask) fetchTemperatureSeries(gc *gin.Context, startTime, endTime string) ([]float64, error) {
+// 数据源：actual_weather_data_YYYYMM（Open-Meteo Archive 拉取）；
+// 查询时按 model.SubregionMrid 过滤；按 data_time asc 返回。
+// 无数据时返回空切片（不报错，调用方按"无气象"继续预测）。
+func (t *PredictionTask) fetchHistoryWeather(gc *gin.Context, mrid, startTime, endTime string) ([]WeatherSample, error) {
 	if t.weatherDataService == nil {
 		return nil, nil
 	}
+	forecastModel, err := t.getModelInfo(gc, mrid)
+	if err != nil || forecastModel == nil {
+		return nil, err
+	}
+	return t.queryWeather(gc, forecastModel.SubregionMrid, startTime, endTime, "archive")
+}
+
+// fetchForecastWeather 拉取 [startTime, endTime) 区间内的预测气象（forecast 表）。
+//
+// 数据源：forecast_weather_data_YYYYMM（Open-Meteo Forecast 或历史预测值）；
+// 返回两个等长切片：temps[0..95]、irradiance[0..95]，与预测入参 ForecastTemp/ForecastIrradiance 对齐。
+// 无数据时返回空切片，调用方按"无气象"继续预测。
+func (t *PredictionTask) fetchForecastWeather(gc *gin.Context, mrid, startTime, endTime string) ([]float64, []float64, error) {
+	if t.weatherDataService == nil {
+		return nil, nil, nil
+	}
+	forecastModel, err := t.getModelInfo(gc, mrid)
+	if err != nil || forecastModel == nil {
+		return nil, nil, err
+	}
+	samples, err := t.queryWeather(gc, forecastModel.SubregionMrid, startTime, endTime, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	temps := make([]float64, 0, len(samples))
+	irrs := make([]float64, 0, len(samples))
+	for _, s := range samples {
+		temps = append(temps, s.Temp)
+		irrs = append(irrs, s.Irradiance)
+	}
+	return temps, irrs, nil
+}
+
+// queryWeather 通用按时间区间拉取气象测点（按 source 区分实测/预测表）。
+//
+// 返回：[]WeatherSample，按 data_time asc；
+// 错误语义：service 出错立即返回（数据库层错误），无数据时返回空切片（不报错）。
+func (t *PredictionTask) queryWeather(gc *gin.Context, subregionMrid, startTime, endTime, source string) ([]WeatherSample, error) {
 	dto := api.WeatherDataQueryDTO{
-		StartTime: startTime,
-		EndTime:   endTime,
+		SubregionMrid: subregionMrid,
+		StartTime:     startTime,
+		EndTime:       endTime,
+		Source:        source,
 	}
 	rows, err := t.weatherDataService.List(gc, dto)
 	if err != nil {
@@ -266,11 +329,45 @@ func (t *PredictionTask) fetchTemperatureSeries(gc *gin.Context, startTime, endT
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	out := make([]float64, 0, len(rows))
+	out := make([]WeatherSample, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, r.Temp)
+		out = append(out, WeatherSample{
+			Time:       r.DataTime,
+			Temp:       r.Temp,
+			Irradiance: r.Radiation,
+		})
 	}
 	return out, nil
+}
+
+// fillHistoryWeatherIntoLoadPoints 把过去 7 天的实测气象按时刻精确填入 histPoints 每点的 Temp/Irradiance 字段。
+//
+// 实现：
+//   - 用 time.Time Unix() 作为 map key 做 O(1) 查找；
+//   - histPoints[i].Time 已是 15min 整倍数（normalizeHistoryTo15MinBuckets 保证了），遍历一遍 map 写入即可；
+//   - 缺失的桶（上游没数据）保持 0（与历史功率缺失补 0 一致语义）。
+func fillHistoryWeatherIntoLoadPoints(histPoints []httpclient.HistoryLoadPoint, samples []WeatherSample) {
+	if len(histPoints) == 0 || len(samples) == 0 {
+		return
+	}
+	sampleByTs := make(map[int64]WeatherSample, len(samples))
+	for _, s := range samples {
+		pt, err := time.ParseInLocation("2006-01-02 15:04:05", s.Time, time.Local)
+		if err != nil {
+			continue
+		}
+		sampleByTs[pt.Unix()] = s
+	}
+	for i := range histPoints {
+		pt, err := time.ParseInLocation("2006-01-02 15:04:05", histPoints[i].Time, time.Local)
+		if err != nil {
+			continue
+		}
+		if s, ok := sampleByTs[pt.Unix()]; ok {
+			histPoints[i].Temp = s.Temp
+			histPoints[i].Irradiance = s.Irradiance
+		}
+	}
 }
 
 // getModelInfo 取 Mrid 对应的模型元数据（仅读，便于获取 model_type / algorithm_type）。
@@ -281,4 +378,94 @@ func (t *PredictionTask) getModelInfo(gc *gin.Context, mrid string) (*tbaseforec
 		return nil, nil
 	}
 	return t.forecastModelService.GetByMrid(gc, mrid)
+}
+
+// forecastHistoryBuckets 预测入参要求 7 天 × 96 桶 = 672 个 15min 采样点。
+const forecastHistoryBuckets = 96 * 7
+
+// forecastHistoryDayBuckets 每天 96 桶（24h × 4 个/小时）。
+const forecastHistoryDayBuckets = 96
+
+// normalizeHistoryTo15MinBuckets 把上游拉到的历史点规整为 672 个 15min 整倍数点。
+//
+// 入参：
+//   - histRows : ListHistoryLoad 返回的原始点（来自 yfk-common-dataquery）；
+//   - startTime: 预测窗口起点（字符串 "yyyy-MM-dd HH:mm:ss"），历史窗口 = [startTime - 7days, startTime)。
+//
+// 行为：
+//   - **整 15min 校验**：Time 解析后若 minute 不是 0/15/30/45 或 second/nanosecond != 0 → 剔除；
+//   - **去重**：同一 15min 桶多个值只保留第一个；
+//   - **缺失补 0**：从 windowStart 到 startTime 共 672 桶，缺失桶补 0（"合理补全"，由上游偶发漏采或补采但未到对齐边界引起）；
+//   - **顺序**：返回的切片按 15min 升序，便于预测接口按序消费。
+//
+// 失败语义：
+//   - startTime 解析失败 → 立即 error；
+//   - histRows 完全为空（上游 0 条数据） → 立即 error（"未查询到过去7天的历史数据"）。
+func normalizeHistoryTo15MinBuckets(histRows []*api.TrainLoadPoint, startTime string) ([]httpclient.HistoryLoadPoint, error) {
+	anchor, err := time.ParseInLocation("2006-01-02 15:04:05", startTime, time.Local)
+	if err != nil {
+		return nil, fmt.Errorf("start_time格式错误: %w", err)
+	}
+	// 历史窗口 [anchor - 7days, anchor)，含左不含右。
+	windowStart := anchor.AddDate(0, 0, -7)
+
+	if len(histRows) == 0 {
+		return nil, fmt.Errorf("未查询到过去7天的历史数据（mrid对应设备无任何测点），无法预测")
+	}
+
+	// 1. 过滤 15min 整倍数点 + 去重。
+	bucketToPower := make(map[int64]float64, forecastHistoryBuckets)
+	dropped := 0
+	for _, r := range histRows {
+		if r == nil || r.Time == "" {
+			continue
+		}
+		pt, err := time.ParseInLocation("2006-01-02 15:04:05", r.Time, time.Local)
+		if err != nil {
+			dropped++
+			continue
+		}
+		// 整 15min 边界：minute ∈ {0,15,30,45} 且秒/纳秒必须为 0。
+		if pt.Nanosecond() != 0 || pt.Second() != 0 || pt.Minute()%15 != 0 {
+			dropped++
+			continue
+		}
+		// 桶外（早于 windowStart 或 晚于/等于 anchor）→ 丢弃。
+		if pt.Before(windowStart) || !pt.Before(anchor) {
+			dropped++
+			continue
+		}
+		bucketKey := pt.Unix() // 整 15min 的秒级 ts 唯一
+		if _, exists := bucketToPower[bucketKey]; exists {
+			// 同一桶多次出现：保留首次，丢弃后续。
+			dropped++
+			continue
+		}
+		bucketToPower[bucketKey] = r.Power
+	}
+	if dropped > 0 {
+		log.Warnf("normalizeHistoryTo15MinBuckets: 丢弃非整15min / 重复 / 桶外点 %d 条", dropped)
+	}
+
+	// 2. 缺失补 0：按 672 桶顺序输出。
+	out := make([]httpclient.HistoryLoadPoint, 0, forecastHistoryBuckets)
+	missing := 0
+	for i := 0; i < forecastHistoryBuckets; i++ {
+		ts := windowStart.Add(time.Duration(i) * 15 * time.Minute)
+		key := ts.Unix()
+		power, ok := bucketToPower[key]
+		if !ok {
+			missing++
+			power = 0
+		}
+		out = append(out, httpclient.HistoryLoadPoint{
+			Time:  ts.Format("2006-01-02 15:04:05"),
+			Power: power,
+		})
+	}
+	if missing > 0 {
+		log.Warnf("normalizeHistoryTo15MinBuckets: 历史窗口内 %d/%d 桶缺失，已补 0 (mrid 设备存在漏采或上游未到 15min 边界)",
+			missing, forecastHistoryBuckets)
+	}
+	return out, nil
 }
