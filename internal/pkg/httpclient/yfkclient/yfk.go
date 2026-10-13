@@ -110,6 +110,10 @@ func (c *yfkHTTPClient) TopoToolboxService() httpclient.TopoToolboxService {
 	return newTopoToolbox(c.baseClient)
 }
 
+func (c *yfkHTTPClient) TopoGraphService() httpclient.TopoGraphService {
+	return newTopoGraph(c.baseClient)
+}
+
 // yfkResponse 通用响应结构体
 type yfkResponse[T any] struct {
 	// Code 业务错误码

@@ -12,12 +12,14 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/power_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/station"
 	"git.utapp.cn/das-go/internal/das-config-server/api/subregion"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasepowerarea"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
+	topoapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	graphmodel "git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
 )
@@ -39,6 +41,7 @@ type YfkHttpClient interface {
 	RemoteControlService() RemoteControlService
 	BaseTagService() BaseTagService
 	TopoToolboxService() TopoToolboxService
+	TopoGraphService() TopoGraphService
 }
 
 type SettingService interface {
@@ -109,6 +112,7 @@ type BaseFeederService interface {
 }
 
 type BaseStationService interface {
+	GetById(ctx context.Context, mrid string) (*station.StationPageVO, error)
 }
 
 type RealtimeDataQueryService interface {
@@ -150,4 +154,8 @@ type BaseTagService interface {
 
 type TopoToolboxService interface {
 	QueryGraphById(ctx context.Context, graphId string, level int) (*graphmodel.Graph, error)
+}
+
+type TopoGraphService interface {
+	GetGraphInfoByGraphId(ctx context.Context, graphId string) (*topoapi.TopoGraphVO, error)
 }
