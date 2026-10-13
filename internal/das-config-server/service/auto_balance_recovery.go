@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/constant"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tautobalancehistory"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tblackstartprocess"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -36,10 +35,6 @@ const (
 	bsStateCollectTimeout = 10 * time.Second
 	// bsStateCheckTimeout 单微网并网点遥信检查超时
 	bsStateCheckTimeout = 10 * time.Second
-	// restoreDBWindow L3 DB 启动恢复的查询时间窗。落库历史在 2 小时内有数据 →
-	// 视作该段"最近还活着"→ 复用其 processMrid + sessionMrid,避免 service 重启后切到新段。
-	// 自平衡段通常一次几小时,2 小时是经验值;若实际段长普遍 >2h 可放宽到 4h。
-	restoreDBWindow = 2 * time.Hour
 )
 
 // collectRecoverCandidatesFromBSState 收集需要自动恢复的微网列表
@@ -293,8 +288,13 @@ func (s *autoBalanceService) warnOnGridMismatch(mg string, mode AutoBalanceMode,
 //
 //	本函数不需要单独处理 L3——只要查到 processMrid 后调对应 *WithProcess 方法即可。
 func (s *autoBalanceService) startByMode(ctx context.Context, mg string, mode AutoBalanceMode) error {
-	// 查活跃黑启动流程的 mrid,关联上 process_mrid(为恢复期产生的历史做串联)
-	processMrid := s.lookupActiveProcessMrid(ctx, mg)
+	// 查活跃黑启动流程的 mrid,关联上 process_mrid(为恢复期产生的历史做串联)。
+	// 查不到直接 return error,不允许 pm="" 继续——否则恢复期 history pm 字段全空,
+	// 既无法按 process_mrid 串联查询,也会污染后续 L3 恢复(查 pm="" 命中历史脏段 → sm 串段)。
+	processMrid, err := s.lookupActiveProcessMrid(ctx, mg)
+	if err != nil {
+		return err
+	}
 	switch mode {
 	case ModeAutoBalance:
 		return s.StartWithProcess(ctx, mg, processMrid)
@@ -307,48 +307,52 @@ func (s *autoBalanceService) startByMode(ctx context.Context, mg string, mode Au
 
 // restoreSessionMridFromDB L3 DB sessionMrid 状态持久化:从 t_auto_balance_history 查
 //
-//	指定微网在指定 processMrid 下、2h 窗内、session_mrid 非空的最后一条,
+//	指定微网在指定 processMrid 下、不带时间窗、按 session_mrid 分组的"段维度最新一段"的 sm,
 //	用于 service 重启后 StartWithProcess 续接同段。
-//
-// 关键:按 process_mrid 过滤 → 同 processMrid 续接;跨 processMrid 视为新流程,不命中 → 新生成。
-// 排除: session_mrid=”(人工触发未带段ID的旧数据) + cycle_time 超出 2h 窗。
-//
-// 返回:
-//
-//	sessionMrid: 命中的非空值
-//	found: true=命中,false=2h 窗内无数据 / processMrid 不匹配 / DB 错误
-//
-// 调用方处理: 命中复用;未命中由调用方决定是 GenerateSnowflakeIDStr 还是其他兜底。
 func (s *autoBalanceService) restoreSessionMridFromDB(ctx context.Context, microgridMrid, processMrid string) (sessionMrid string, found bool) {
+	if processMrid == "" {
+		// pm 为空时不查 L3:查了会命中历史脏段(历史上 service 重启 pm 缺失时落下的
+		// "pm=空 sm=非空"数据),续接到的 sm 实际是其他段的尾部 → sm 跨段串。
+		// pm 为空时由调用方 GenerateSnowflakeIDStr() 生成全新 sm,语义清晰。
+		return "", false
+	}
 	if s.srv == nil || s.srv.Store() == nil {
 		log.Warnf("L3 恢复: 微网%s store 不可用,跳过", microgridMrid)
 		return "", false
 	}
-	threshold := time.Now().Add(-restoreDBWindow).Format("2006-01-02 15:04:05")
-	var h tautobalancehistory.TAutoBalanceHistory
-	// processMrid 过滤:同流程续接,跨流程视为新段
+	// 不带时间窗: processMrid 维度天然限制"该 pm 活跃期间"的数据,无需再加 cycle_time 过滤
+	// GROUP BY sm: 按段分组,避免"多段穿插"时 ORDER BY 命中"非活跃段最后一行"
+	// ORDER BY MAX(cycle_time) DESC: 段维度最新一段(取段最后活跃时间排序)
+	var smList []string
 	err := s.srv.Store().GetGORMDB().WithContext(ctx).
-		Model(&tautobalancehistory.TAutoBalanceHistory{}).
-		Where("microgrid_mrid = ? AND process_mrid = ? AND session_mrid != '' AND cycle_time > ?",
-			microgridMrid, processMrid, threshold).
-		Order("cycle_time DESC").
-		Limit(1).
-		Find(&h).Error
+		Table("t_auto_balance_history").
+		Where("microgrid_mrid = ? AND process_mrid = ? AND session_mrid != ''",
+			microgridMrid, processMrid).
+		Group("session_mrid").
+		Order("MAX(cycle_time) DESC").
+		Pluck("session_mrid", &smList).Error
 	if err != nil {
 		log.Warnf("L3 恢复: 查询微网%s历史失败: %v", microgridMrid, err)
 		return "", false
 	}
-	if h.Mrid == "" {
+	if len(smList) == 0 {
 		return "", false
 	}
-	return h.SessionMrid, true
+	return smList[0], true
 }
 
 // lookupActiveProcessMrid 查询指定微网当前仍在进行中的黑启动流程 mrid。
 //
 // 用途:服务启动恢复自平衡/SOC 维护时,把 saveHistory 的 process_mrid 关联回
 // 触发它的黑启动流程,使恢复期产生的自平衡历史也能按 process_mrid 串联查询。
-func (s *autoBalanceService) lookupActiveProcessMrid(ctx context.Context, microgridMrid string) string {
+func (s *autoBalanceService) lookupActiveProcessMrid(ctx context.Context, microgridMrid string) (string, error) {
+	// L1: 本地内存
+	if pm := s.getProcessMrid(microgridMrid); pm != "" {
+		log.Infof("L1 命中: 微网%s 从内存续接 pm=%s", microgridMrid, pm)
+		return pm, nil
+	}
+
+	// L3: DB 查 t_black_start_process 活跃黑启动流程
 	var proc tblackstartprocess.TBlackStartProcess
 	err := s.srv.Store().GetGORMDB().WithContext(ctx).
 		Model(&tblackstartprocess.TBlackStartProcess{}).
@@ -357,15 +361,15 @@ func (s *autoBalanceService) lookupActiveProcessMrid(ctx context.Context, microg
 		Limit(1).
 		Find(&proc).Error
 	if err != nil {
-		log.Warnf("查询微网%s的活跃黑启动流程失败: %v (恢复时 process_mrid 将留空)", microgridMrid, err)
-		return ""
+		return "", fmt.Errorf("查询微网%s的活跃黑启动流程失败: %w", microgridMrid, err)
 	}
 	if proc.Mrid == "" {
-		// 查不到活跃流程(可能是人工触发的自平衡),留空 process_mrid 是正确的
-		return ""
+		autoBalanceMridMiss.WithLabelValues("pm").Inc()
+		return "", fmt.Errorf("微网%s L1/L3 均未命中可用黑启动流程(L1 空, DB 无 status=DuringOffGrid 记录),"+
+			"自动恢复终止——请先触发黑启动或人工调用 StartWithProcess(pm=\"\") 降级启动", microgridMrid)
 	}
-	log.Infof("微网%s关联到活跃黑启动流程: mrid=%s", microgridMrid, proc.Mrid)
-	return proc.Mrid
+	log.Infof("L3 命中: 微网%s 从 DB 续接 pm=%s", microgridMrid, proc.Mrid)
+	return proc.Mrid, nil
 }
 
 // checkGridConnectionCtx 是 checkGridConnection 的 ctx-aware 包装
