@@ -1116,7 +1116,8 @@ type AutoBalanceService interface {
 	StartGridSOCMaintenance(ctx context.Context, microgridMrid string) error
 	// StartWithProcess 启动自平衡并登记所属整体流程ID
 	// 内部 L3 状态持久化:sessionMrid 不再每次新生成,而是从 t_auto_balance_history
-	//   查同 processMrid 2h 窗内最后一条非空 session_mrid,命中复用(续接)/未命中新生成。
+	//   按 processMrid 维度 GROUP BY session_mrid 取段维度最新一段(MAX(cycle_time) DESC),
+	//   命中复用(续接)/未命中新生成。
 	// 如需显式控制 sessionMrid(如重试场景主动开新段),调 StartWithProcessAndSession。
 	StartWithProcess(ctx context.Context, microgridMrid, processMrid string) error
 	// StartGridSOCMaintenanceWithProcess 启动并网SOC维护并登记所属整体流程ID
