@@ -685,6 +685,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 			RecordStartTime: time.Now().Format(time.DateTime),
 		}
 	}
+	blackStartProcess.HadOnGrid = true
 	blackStartProcess.ProcessStatus = constant.DuringOnGrid
 	b.saveRecord(c, blackStartProcess)
 	//初始化并网历史记录载体
