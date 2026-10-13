@@ -419,11 +419,33 @@ func (f forecastModelService) Page(context *gin.Context, dto api.ModelQueryPageD
 //   - 上游非 200 → 业务错误（携带上游 message）。
 //
 // 落库策略：训练成功后才回写 training_data_size / status；
+// Train 训练指定预测模型（异步：函数返回 ≠ 训练完成）。
+//
+// 异步训练语义：
+//   - 本函数只做"入队 + 状态变 Training"，训练实际执行由上游 alg-train 异步完成；
+//   - 训练完成后 alg-train 通过 MQ 回调推训练结果，本服务消费方再改 status=Apply / Fail。
+//   - 用户重复点击 /train 时，本函数在入口与抢占点两处拒绝。
+//
+// 防重入（DB 条件 update，原子 + 跨实例安全）：
+//
+//	入口 + 抢占点双层防护：
+//	  - 入口：m.Status == Training → 直接拒绝（快速路径，避免无谓的 Excel 解析）。
+//	  - 抢占：调上游之前用条件 update 原子改 status='Training' WHERE status != 'Training'，
+//	    影响 0 行说明被并发请求或 MQ 抢占 → 拒绝。
+//	  - 失败回滚：调上游失败时条件回滚 status（仅当 status 还是 Training 时回滚），
+//	    避免冲掉 MQ 在窗口期改的 Apply / Fail。
+//	  - 入队成功：保留 status=Training（已经是了）+ 落库 ModelName / TaskID / TrainingDataSize。
+//	    用 Select 显式指定要保存的字段（不写 status），避免 m.Status 旧值覆盖。
+//
+// 已知边界：进程崩溃在抢占后、调上游前，status 会永远停在 Training。
+// 需要 MQ 侧加"训练超时自动 Fail"或定时任务清扫（暂未实现）。
+//
 // 落库失败仅记日志，不重试也不冲销上游（训练动作已发生）。
 func (f forecastModelService) Train(context *gin.Context, id string) (*httpclient.TrainResult, int, error) {
 	if id == "" {
 		return nil, 0, errors.WithCode(code.ErrBusinessCode, "id不能为空")
 	}
+
 	db := f.srv.Store().GetGORMDB().WithContext(context)
 
 	// 1. 查模型。
@@ -435,7 +457,15 @@ func (f forecastModelService) Train(context *gin.Context, id string) (*httpclien
 		return nil, 0, err
 	}
 
-	// 2. 校验 Excel 路径 + 文件存在。
+	// 2. 入口检查：已经是 Training 状态直接拒绝（快速路径，避免无谓的 Excel 解析）。
+	if m.Status == api.StatusTraining {
+		return nil, 0, errors.WithCode(
+			code.ErrBusinessCode,
+			"该模型正在训练中（status=Training），请等待训练完成后再试",
+		)
+	}
+
+	// 3. 校验 Excel 路径 + 文件存在。
 	if m.ExcelPath == "" {
 		return nil, 0, errors.WithCode(code.ErrBusinessCode, "模型未上传训练数据文件")
 	}
@@ -446,28 +476,164 @@ func (f forecastModelService) Train(context *gin.Context, id string) (*httpclien
 		return nil, 0, fmt.Errorf("检查训练数据文件失败: %w", statErr)
 	}
 
-	// 3. 解析 Excel → {mrid, load_data}（要求 ≥14 天 × 96 点）。
+	// 4. 解析 Excel → {mrid, load_data}（要求 ≥14 天 × 96 点）。
 	payload, err := utils.ParseTrainingExcel(m.ExcelPath, m.Mrid, nil)
 	if err != nil {
 		return nil, 0, errors.WithCode(code.ErrBusinessCode, "解析训练Excel失败: %v", err)
 	}
 
-	// 4. 构造训练客户端并调用上游（按 model_type:algorithm_type 路由）。
+	// 5. 抢占训练位：原子条件 update（DB 层面，多实例 / 多进程都安全）。
+	//    覆盖了 step 1 读 m 到 step 5 之间被 MQ / 并发请求改成 Training 的窗口。
+	res := db.Model(&tbaseforecastmodel.TBaseForecastModel{}).
+		Where("id = ? AND status != ?", id, api.StatusTraining).
+		Update("status", api.StatusTraining)
+	if res.Error != nil {
+		return nil, 0, res.Error
+	}
+	if res.RowsAffected == 0 {
+		// 抢占失败：被并发请求 / MQ 在窗口期改成 Training。
+		return nil, 0, errors.WithCode(
+			code.ErrBusinessCode,
+			"该模型正在训练中（被并发请求或 MQ 抢占），请等待训练完成后重试",
+		)
+	}
+	log.Infof("训练: 抢占成功 id=%s, 准备调上游", id)
+
+	// 6. 构造训练客户端并调用上游（按 model_type:algorithm_type 路由）。
 	cli := httpclient.NewDefaultTrainingClient()
 	result, callErr := cli.Train(context.Request.Context(), m.ModelType, m.AlgorithmType, payload)
 	if callErr != nil {
-		// 上游失败：直接给业务错误，不回写训练数据量 / 状态。
+		// 6a. 条件回滚 status 到 step 1 读出的 m.Status（仅当 status 还是 Training 时才回滚），
+		//     避免冲掉 MQ 在窗口期改的 Apply / Fail。回滚失败仅记日志（不影响业务正确性）。
+		if m.Status != api.StatusTraining {
+			rollRes := db.Model(&tbaseforecastmodel.TBaseForecastModel{}).
+				Where("id = ? AND status = ?", id, api.StatusTraining).
+				Update("status", m.Status)
+			if rollRes.Error != nil {
+				log.Warnf("训练失败后回滚 status 失败: id=%s, 原 status=%s, err=%v", id, m.Status, rollRes.Error)
+			} else if rollRes.RowsAffected > 0 {
+				log.Infof("训练: 调上游失败, 已回滚 status=%s id=%s", m.Status, id)
+			}
+		}
 		return result, len(payload.LoadData), errors.WithCode(code.ErrBusinessCode, "调用训练服务失败: %v", callErr)
 	}
 
-	// 5. 上游成功 → 回写训练数据量与状态（落库失败仅记日志，不冲销上游）。
-	m.TrainingDataSize = len(payload.LoadData)
-	m.Status = api.StatusTraining
-	if saveErr := db.Save(&m).Error; saveErr != nil {
-		log.Warnf("训练结果回写数据库失败: id=%s, err=%v（训练已成功生效，不影响业务正确性）", m.ID, saveErr)
+	// 7. 入队成功：保留 status=Training（step 5 已是），落库 ModelName / TaskID / TrainingDataSize。
+	//    用 Updates(map) 显式指定要保存的字段，避免 m.Status 旧值覆盖 step 5 写入的 Training。
+	updates := map[string]interface{}{
+		"training_data_size": len(payload.LoadData),
+	}
+	if result != nil {
+		// 上游 data 块带回 model_name（ONNX 文件名）和 task_id（异步任务 id）。
+		// 两个字段都非空时才覆盖，避免扁平响应里 model_name 为空把数据库原值洗掉。
+		if result.ModelName != "" {
+			updates["model_name"] = result.ModelName
+		}
+		if result.TaskID != "" {
+			updates["task_id"] = result.TaskID
+		}
+	}
+	if saveErr := db.Model(&tbaseforecastmodel.TBaseForecastModel{}).
+		Where("id = ?", id).
+		Updates(updates).Error; saveErr != nil {
+		log.Warnf("训练结果回写数据库失败: id=%s, err=%v（训练已成功生效，不影响业务正确性）", id, saveErr)
 	}
 
+	log.Infof("训练: 入队成功 id=%s, status=Training（等待 MQ 回调）", id)
 	return result, len(payload.LoadData), nil
+}
+
+// ManualPredict 手动预测（测试接口）：按模型 id 取 (mrid, model_type, algorithm_type)，
+// 调用 PredictionClient.ForecastStrict 实时预测并把结果原样返回。
+//
+// 行为差异（与定时任务不同）：
+//   - 不做 Mock 降级：URL 未配置 / 上游失败 / 解析失败 / 上游未返回 load_data 一律返回 error，
+//     便于测试接口把错误透传到前端；
+//   - 入参 dto 完整接管 request body（load_data / start_time / forecast_temp / forecast_irradiance），
+//     不再做 96 点数量校验（避免和前端约定不一致造成 400）；数量由上游检查。
+//
+// 业务校验：
+//   - id 必填；
+//   - 模型不存在 → 业务错误；
+//   - 模型 status != "Apply" → 业务错误（未就绪模型不应触发预测测试，避免误判）；
+//   - dto.LoadData 非空、ForecastTemp 非空、ForecastIrradiance 非空 → 业务错误。
+//
+// 备注：
+//   - PredictionClient 实例与定时任务不同（每次 NewDefaultPredictionClient() 都是新实例，
+//     内部从 options.GetPredictURLs() 读最新配置），状态无共享，URL 路由表是只读 map。
+//   - 入参样例里的 "mrid" 字段不会被读取 —— 系统从数据库 t_base_forecast_model.mrid 取。
+func (f forecastModelService) ManualPredict(context *gin.Context, dto api.ManualPredictRequest) (*httpclient.ForecastResult, error) {
+	if dto.Id == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "id不能为空")
+	}
+	if len(dto.LoadData) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "load_data不能为空")
+	}
+	if len(dto.ForecastTemp) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "forecast_temp不能为空")
+	}
+	if len(dto.ForecastIrradiance) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "forecast_irradiance不能为空")
+	}
+
+	// 1. 按 id 查模型。
+	var m tbaseforecastmodel.TBaseForecastModel
+	if err := f.srv.Store().GetGORMDB().WithContext(context).
+		Where("id = ?", dto.Id).First(&m).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.WithCode(code.ErrBusinessCode, "预测模型不存在")
+		}
+		return nil, err
+	}
+
+	// 2. 仅允许 Apply 状态的模型手动预测：
+	//    未就绪模型（Training / Fail / NoTrain）调上游意义不大，且易误判结果。
+	if m.Status != api.StatusApply {
+		return nil, errors.WithCode(code.ErrBusinessCode,
+			"模型未就绪（当前 status=%s），不允许手动预测", m.Status)
+	}
+
+	// 3. 准备 ForecastRequest，把"按 id 查到的事实"覆盖到请求体，避免传错。
+	//
+	//    注意 dto.LoadData 是 []api.TrainLoadPoint（*float64，区分 nil/0），
+	//    上游 httpclient.HistoryLoadPoint 是 float64，nil 视为 0（与训练链路语义一致）。
+	loadData := make([]httpclient.HistoryLoadPoint, 0, len(dto.LoadData))
+	for _, p := range dto.LoadData {
+		h := httpclient.HistoryLoadPoint{
+			Time:  p.Time,
+			Power: p.Power,
+		}
+		if p.Temp != nil {
+			h.Temp = *p.Temp
+		}
+		if p.Irradiance != nil {
+			h.Irradiance = *p.Irradiance
+		}
+		loadData = append(loadData, h)
+	}
+	ForecastReq := &httpclient.ForecastRequest{
+		StartTime:          dto.StartTime,
+		LoadData:           loadData,
+		ForecastTemp:       dto.ForecastTemp,
+		ForecastIrradiance: dto.ForecastIrradiance,
+	}
+
+	// 4. 调上游（不降级）。
+	predictionClient := httpclient.NewDefaultPredictionClient()
+	result, err := predictionClient.ForecastStrict(
+		context.Request.Context(),
+		m.ModelType,
+		m.AlgorithmType,
+		m.Mrid,
+		ForecastReq,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	log.Infof("手动预测: id=%s, mrid=%s, model_type=%s, algorithm_type=%s, load_in=%d, load_out=%d, success=%v",
+		dto.Id, m.Mrid, m.ModelType, m.AlgorithmType, len(dto.LoadData), len(result.LoadData), result.Success)
+	return result, nil
 }
 
 // GetExcelInfo 取指定模型记录的训练 Excel 元信息（createTime / fileName / fileSize）。

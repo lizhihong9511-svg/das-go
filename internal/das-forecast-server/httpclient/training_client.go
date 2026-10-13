@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
@@ -32,9 +33,23 @@ type TrainingClient struct {
 // NewTrainingClient 构造训练客户端。
 //
 // urls 一般直接传 options.GetTrainURLs()，允许传 nil（路由时一律 not found）。
+//
+// Key 归一化：Viper v1.x 的 Unmarshal 对 map[string]string 的 key 强制应用 ToLower
+// （case-insensitive 配置副作用），所以 YAML 里的 "Photovoltaic:Transform" 读出
+// 来实际是 "photovoltaic:transform"。同时业务侧数据库 t_base_forecast_model 存的
+// ModelType/AlgorithmType 是大写（"Photovoltaic"/"Transform"），调用方拼出来的
+// key 又是 "Photovoltaic:Transform"。
+//
+// 为同时兼容两侧大小写差异，本构造函数在存储时统一 ToLower 化 key；Train() 查表
+// 时也对入参 ToLower。这样无论是 viper 小写化副作用还是数据库大写原值，都能命中
+// 同一张路由表，不会出现"未找到训练路由"误报。
 func NewTrainingClient(urls map[string]string) *TrainingClient {
+	normalized := make(map[string]string, len(urls))
+	for k, v := range urls {
+		normalized[strings.ToLower(k)] = v
+	}
 	return &TrainingClient{
-		urls:    urls,
+		urls:    normalized,
 		timeout: 30 * time.Second,
 		http:    &http.Client{Timeout: 30 * time.Second},
 	}
@@ -44,11 +59,27 @@ func NewTrainingClient(urls map[string]string) *TrainingClient {
 //
 // 字段命名为通用形态（success / message / model_id 等），具体含义以
 // 上游训练服务实际响应为准；解析失败时将原始 body 放在 Raw 字段中。
+//
+// 注意：上游真实响应是 {"code":200,"message":"训练已入队","data":{...}}，
+// 所以这里包一层 rawEnvelope 用于反序列化最外层，并保留 TrainResult
+// 作为"data 块（或扁平形态）"的视图（ModelName / TaskID 在 data 里）。
 type TrainResult struct {
-	Success bool   `json:"success"`
-	Message string `json:"message"`
-	ModelID string `json:"model_id"`
-	Raw     string `json:"-"`
+	Success   bool   `json:"success"`
+	Message   string `json:"message"`
+	ModelID   string `json:"model_id"`
+	ModelName string `json:"model_name"`
+	TaskID    string `json:"task_id"`
+	Mrid      string `json:"mrid"`
+	Raw       string `json:"-"`
+}
+
+// TrainResponseEnvelope 上游真实外层响应。
+// code=200 代表业务成功，message 是中文提示，data 才是真正的训练入队回执。
+// 保留 Raw 字段存放未成功解析的原始 body。
+type TrainResponseEnvelope struct {
+	Code    int          `json:"code"`
+	Message string       `json:"message"`
+	Data    *TrainResult `json:"data"`
 }
 
 // Train 向训练服务发起 POST 请求。
@@ -60,10 +91,12 @@ func (c *TrainingClient) Train(ctx context.Context, modelType, algorithmType str
 	if c.urls == nil {
 		return nil, fmt.Errorf("训练路由表为空")
 	}
-	key := modelType + ":" + algorithmType
+	// 查表时也对入参 ToLower，与 NewTrainingClient 归一化策略对齐：
+	// 容忍数据库大写原值 / YAML 大写约定 / viper 小写化副作用三种来源。
+	key := strings.ToLower(modelType + ":" + algorithmType)
 	url, ok := c.urls[key]
 	if !ok || url == "" {
-		return nil, fmt.Errorf("未找到训练路由: %s", key)
+		return nil, fmt.Errorf("未找到训练路由: %s（modelType=%s algorithmType=%s）", key, modelType, algorithmType)
 	}
 
 	body, err := json.Marshal(payload)
@@ -94,10 +127,21 @@ func (c *TrainingClient) Train(ctx context.Context, modelType, algorithmType str
 
 	var out TrainResult
 	if len(respBody) > 0 {
-		if err := json.Unmarshal(respBody, &out); err != nil {
-			// 响应体不是 JSON 也允许，记到 Raw 不报错（按成功处理）。
-			out.Success = true
+		// 先尝试按外层信封 {code, message, data} 解析；
+		// 成功就只取 data 块作为 TrainResult，data 缺失时降级为扁平形态。
+		var env TrainResponseEnvelope
+		if err := json.Unmarshal(respBody, &env); err == nil && env.Data != nil {
+			out = *env.Data
+			if env.Message != "" && out.Message == "" {
+				out.Message = env.Message
+			}
 			out.Raw = string(respBody)
+		} else {
+			// 退回扁平形态 {success, message, model_id, ...}。
+			if err := json.Unmarshal(respBody, &out); err != nil {
+				out.Success = true
+				out.Raw = string(respBody)
+			}
 		}
 	} else {
 		out.Success = true

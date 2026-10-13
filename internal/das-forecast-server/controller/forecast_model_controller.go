@@ -1,10 +1,14 @@
 package controller
 
 import (
+	"fmt"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/tbaseforecastmodel"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/das-forecast-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -27,12 +31,13 @@ func InstallForecastModelRouter(router *gin.Engine) {
 	g.POST("/update", forecastModelController.Update)
 	g.GET("/get", forecastModelController.Get)
 	g.GET("/page", forecastModelController.Page)
-	g.POST("/train", forecastModelController.Train) // 触发模型训练
-	g.GET("/apply", forecastModelController.Apply)  // 应用模型（仅更新 status + apply_time）
+	g.GET("/train", forecastModelController.Train) // 触发模型训练
+	g.GET("/apply", forecastModelController.Apply) // 应用模型（仅更新 status + apply_time）
 
 	// Excel 文件元信息 + 下载（GET，浏览器可直接打开 / a 标签触发）。
 	g.GET("/excel/info", forecastModelController.GetExcelInfo)
 	g.GET("/excel/download", forecastModelController.DownloadExcel)
+	g.GET("/trainExcelTemplate", forecastModelController.TrainExcelTemplate) // 训练数据导入模板
 }
 
 type ForecastModelController struct {
@@ -228,6 +233,10 @@ func (ctrl *ForecastModelController) Train(context *gin.Context) {
 		payload["success"] = result.Success
 		payload["message"] = result.Message
 		payload["model_id"] = result.ModelID
+		// 上游 data 块带回的字段：ONNX 文件名 + 异步任务 id（已落库）。
+		payload["model_name"] = result.ModelName
+		payload["task_id"] = result.TaskID
+		payload["mrid"] = result.Mrid
 	}
 	response.WriteYfkResponse(context, nil, payload)
 }
@@ -269,4 +278,67 @@ func (ctrl *ForecastModelController) DownloadExcel(context *gin.Context) {
 	// FileAttachment = File + Content-Disposition: attachment; filename="..."
 	// 由浏览器接管"另存为"弹窗。
 	context.FileAttachment(absPath, fileName)
+}
+
+// floatPtr 返回 *float64 字面量（TrainLoadPoint.Temp / Irradiance 是 *float64 指针）。
+func floatPtr(f float64) *float64 { return &f }
+
+// TrainExcelTemplate 下载训练数据导入模板。
+//
+// 仅导出表头 + 两行示例行，方便用户参照填写。
+//
+// 表头对齐（与 utils.DefaultTrainingExcelConfig 严格一致）：
+//
+//	台区名称 (RadioAreaName) | 时间 (Time) | 功率值 (Power) | 温度 (Temp) | 辐照度 (Irradiance)
+//
+// 保证 utils.ParseTrainingExcel 的列名匹配能命中，不退化到列下标兜底。
+//
+// 关于"台区名称（RadioAreaName）"：
+//
+//	作为 Excel 正式列（顺序 = 第 1 列），解析后进入 api.TrainLoadPoint.RadioAreaName。
+//	归属台区仍以 t_base_forecast_model.mrid 为唯一权威（/config/forecast/model/add 与
+//	/config/forecast/model/train 的 mrid 表单字段），Excel 里的台区名称仅作业务侧辅助标识，
+//	供前端 / 上游 alg-train 联调时一眼可见。
+//
+// 行要求：sheet 数据行 ≥ 14 天 × 96 点/天 = 1344 行（utils.minTrainingPoints），
+// 模板只展示 2 行示例，实际导入时请按 15min 步长铺平后再上传。
+func (ctrl *ForecastModelController) TrainExcelTemplate(context *gin.Context) {
+	templates := []api.TrainLoadPoint{
+		{
+			RadioAreaName: "示例台区A",
+			Time:          "2024-11-14 00:00:00",
+			Power:         123.4,
+			Temp:          floatPtr(15.0),
+			Irradiance:    floatPtr(0),
+		},
+		{
+			RadioAreaName: "示例台区A",
+			Time:          "2024-11-14 00:15:00",
+			Power:         125.6,
+			// Temp / Irradiance 不赋值 → 序列化为 null，
+			// 对应"温度 / 辐照度缺列/留空"的真实业务样本。
+		},
+	}
+
+	// 表头 Title 直接绑定 utils.DefaultTrainingExcelConfig 的列名字段，
+	// 任何人改了默认列名，模板会跟随更新，不会出现"模板能导入但解析不到列"的不一致。
+	config := &utils.ExcelConfig{
+		SheetName:    "训练数据",
+		DataStartRow: 2,
+		AutoFilter:   true,
+		FreezePane:   "A2",
+		Headers: []utils.ExcelHeader{
+			{Field: "RadioAreaName", Title: utils.DefaultTrainingExcelConfig.RadioAreaNameColName, Width: 18},
+			{Field: "Time", Title: utils.DefaultTrainingExcelConfig.TimeColName, Required: true, Width: 22},
+			{Field: "Power", Title: utils.DefaultTrainingExcelConfig.PowerColName, Required: true, Width: 14},
+			{Field: "Temp", Title: utils.DefaultTrainingExcelConfig.TempColName, Width: 12},
+			{Field: "Irradiance", Title: utils.DefaultTrainingExcelConfig.IrradianceColName, Width: 14},
+		},
+	}
+	excelUtil := utils.NewExcelUtil(config)
+	fileName := fmt.Sprintf("训练数据导入模板_%s.xlsx", time.Now().Format("20060102"))
+	if err := excelUtil.Export(context, templates, fileName); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(500, "导出模板失败"), nil)
+		return
+	}
 }

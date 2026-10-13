@@ -53,8 +53,14 @@ func migrateDatabase(db *gorm.DB) error {
 	// forecast_weather_data 月分表（预测气象）。
 	for _, m := range months {
 		suffix := m.Format(forecastweatherdata.ForecastWeatherSubTableMonthLayout)
-		if err := db.Table(forecastweatherdata.TableNameByMonth(suffix)).
+		tableName := forecastweatherdata.TableNameByMonth(suffix)
+		if err := db.Table(tableName).
 			AutoMigrate(&forecastweatherdata.ForecastWeatherData{}); err != nil {
+			return err
+		}
+		// 手动建唯一索引：避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突
+		// （SQLite 索引名 schema-wide 唯一）。
+		if err := forecastweatherdata.EnsureUniqueIndex(db, suffix); err != nil {
 			return err
 		}
 	}
@@ -64,8 +70,13 @@ func migrateDatabase(db *gorm.DB) error {
 	// 写入时 AutoMigrate 兜底建表（幂等操作）。
 	for _, m := range months {
 		suffix := m.Format(actualweatherdata.ActualWeatherSubTableMonthLayout)
-		if err := db.Table(actualweatherdata.TableNameByMonth(suffix)).
+		tableName := actualweatherdata.TableNameByMonth(suffix)
+		if err := db.Table(tableName).
 			AutoMigrate(&actualweatherdata.ActualWeatherData{}); err != nil {
+			return err
+		}
+		// 手动建唯一索引（同上，跨月表避免索引名冲突）。
+		if err := actualweatherdata.EnsureUniqueIndex(db, suffix); err != nil {
 			return err
 		}
 	}

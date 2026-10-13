@@ -88,8 +88,8 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 	for k, preds := range groups {
 		realCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		realItems, rErr := s.realDataHTTP.QueryRealData(realCtx, httpclient.RealDataQueryRequest{
-			Mrid:      k.Mrid,
-			StartTime: start,
+			MridList:  []string{k.Mrid},
+			BeginTime: start,
 			EndTime:   end,
 		})
 		cancel()
@@ -132,16 +132,22 @@ func dayRange(statDate string) (string, string) {
 // 对齐策略：每个预测样本取真实数据中时间戳最接近的样本；
 // 若真实数据缺失，则该样本不计入统计。
 //
+// 时间单位：
+//   - preds[i].CreateTimeStamp 是秒（与 forecast_data 表一致）；
+//   - reals[i].Time 是毫秒（上游 config-server 返回的时间戳），
+//     此处除以 1000 折成秒后与 preds 对齐；
+//   - 30 分钟（1800s）偏差阈值按秒比较，与原逻辑一致。
+//
 // 返回：MAE/MAPE/RMSE/sampleCount/accuracy（accuracy = 1 - mape）。
-func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.RealDataItem) (mae, mape, rmse float64, sample int64, accuracy float64) {
+func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.HistoryRealPoint) (mae, mape, rmse float64, sample int64, accuracy float64) {
 	if len(preds) == 0 || len(reals) == 0 {
 		return 0, 0, 0, 0, 0
 	}
-	// 真实数据按时间戳排序便于二分。
+	// 真实数据按时间戳排序便于二分（毫秒→秒）。
 	realTS := make([]int64, len(reals))
 	realVals := make([]float64, len(reals))
 	for i, r := range reals {
-		realTS[i] = r.Timestamp
+		realTS[i] = r.Time / 1000
 		realVals[i] = r.Value
 	}
 	sort.Slice(realTS, func(i, j int) bool { return realTS[i] < realTS[j] })

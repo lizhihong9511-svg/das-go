@@ -23,9 +23,11 @@ type TrainRequest struct {
 //   - power 负荷功率 kW；
 //   - temp  温度 ℃，来自 Excel temp 列。
 type TrainLoadPoint struct {
-	Time  string  `json:"time"`  // "2006-01-02 15:04:05"
-	Power float64 `json:"power"` // kW
-	Temp  float64 `json:"temp"`  // ℃
+	Time          string   `json:"time"`                     // "2006-01-02 15:04:05"
+	Power         float64  `json:"power"`                    // kW
+	Temp          *float64 `json:"temp"`                     // ℃；nil → JSON null（"未采集"），0 → 0（"显式 0"，夜间合法值）
+	Irradiance    *float64 `json:"irradiance"`               // 辐照度 W/m²；同上
+	RadioAreaName string   `json:"radioAreaName,omitempty"`  // 台区名称（业务侧辅助标识）
 }
 
 // TrainLoadData 训练上报的负载数据整体 payload。

@@ -189,17 +189,7 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, mr
 		temps = nil
 	}
 
-	// 3. 调预测接口（或 Mock）。
-	result, err := t.predictionClient.Forecast(ctx, mrid, histPoints, temps)
-	if err != nil {
-		return 0, fmt.Errorf("调用预测接口失败: %w", err)
-	}
-	if result == nil || len(result.LoadData) == 0 {
-		log.Warnf("prediction task: mrid=%s 预测结果为空，跳过", mrid)
-		return 0, nil
-	}
-
-	// 4. 取模型元数据（model_type / algorithm_type），用于落库字段填充。
+	// 4. 取模型元数据（model_type / algorithm_type），用于路由预测接口 + 落库字段填充。
 	modelName := ""
 	modelType := ""
 	algorithmType := ""
@@ -211,6 +201,16 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, mr
 		} else if gErr != nil {
 			log.Warnf("prediction task: mrid=%s 取模型信息失败: %v", mrid, gErr)
 		}
+	}
+
+	// 3. 调预测接口（或 Mock）；按 (modelType, algorithmType) 查 URL 表。
+	result, err := t.predictionClient.Forecast(ctx, modelType, algorithmType, mrid, histPoints, temps)
+	if err != nil {
+		return 0, fmt.Errorf("调用预测接口失败: %w", err)
+	}
+	if result == nil || len(result.LoadData) == 0 {
+		log.Warnf("prediction task: mrid=%s 预测结果为空，跳过", mrid)
+		return 0, nil
 	}
 	if result.ModelName != "" {
 		modelName = result.ModelName

@@ -23,7 +23,11 @@ const (
 
 func InstallForecastDataRouter(router *gin.Engine) {
 	g := router.Group("config/forecast/data")
-	forecastDataController := newForecastDataController(service.NewService().ForecastDataService())
+	// 注意：同一服务实例上既挂 ForecastDataService（预测数据 CRUD）
+	//   又挂 ForecastModelService（手动预测测试接口要走模型服务），
+	//   避免构造两次 *service.NewService() 造成两份独立实例。
+	svc := service.NewService()
+	forecastDataController := newForecastDataController(svc.ForecastDataService(), svc.ForecastModelService())
 	g.POST("/add", forecastDataController.Add)
 	g.DELETE("/delete", forecastDataController.Delete)
 	g.PUT("/update", forecastDataController.Update)
@@ -32,14 +36,23 @@ func InstallForecastDataRouter(router *gin.Engine) {
 	g.POST("/statisticsData", forecastDataController.StatisticsData)
 	g.POST("/decomposeLoadCurve", forecastDataController.DecomposeLoadCurve)
 	g.POST("/excelExport", forecastDataController.ExcelExport)
+	// 手动预测测试接口：
+	//   - 按 ?id=xxx 取模型；
+	//   - body 含 load_data / start_time / forecast_temp / forecast_irradiance；
+	//   - 调上游 PredictionClient.ForecastStrict（不降级），失败原样透传。
+	g.POST("/manualPredict", forecastDataController.ManualPredict)
 }
 
 type ForecastDataController struct {
-	forecastDataService srv_interface.ForecastDataService
+	forecastDataService  srv_interface.ForecastDataService
+	forecastModelService srv_interface.ForecastModelService
 }
 
-func newForecastDataController(srv srv_interface.ForecastDataService) *ForecastDataController {
-	return &ForecastDataController{forecastDataService: srv}
+func newForecastDataController(forecastDataService srv_interface.ForecastDataService, forecastModelService srv_interface.ForecastModelService) *ForecastDataController {
+	return &ForecastDataController{
+		forecastDataService:  forecastDataService,
+		forecastModelService: forecastModelService,
+	}
 }
 
 // Add 写入预测数据。
@@ -240,4 +253,42 @@ func (ctrl *ForecastDataController) ExcelExport(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, nil, true)
+}
+
+// ManualPredict 手动预测测试接口。
+//
+// 路由：POST /config/forecast/data/manualPredict?id={model_id}
+//   - query id 必填：模型主键（雪花 id）；
+//   - body 格式（与 alg-train manualPredictRequest 完全对齐）：
+//     {
+//     "mrid": "TAIQU_PV_001",                  # 注：不会被读取，按 id 取表里 mrid
+//     "load_data": [                           # 672 点（过去 7 天，每 15min 1 点）
+//     { "time":"2026-10-01 00:00:00", "power":1234.5, "temp":25.3, "irradiance":123.4 },
+//     ...
+//     ],
+//     "start_time": "2026-10-08 00:00:00",    # 预测窗口起点（= load_data[671].time + 15min）
+//     "forecast_temp": [25.0, 25.3, ...],      # 96 点未来温度
+//     "forecast_irradiance": [0.0, 100.0, ...] # 96 点未来辐照度
+//     }
+//
+// 行为：
+//   - id 缺失 / 模型不存在 / 模型 status != Apply / dto 任一必填字段缺失 → 业务错误（HTTP 200 + 业务码 4xx）；
+//   - 调 upstream 失败（URL 未配置 / 非 200 / 解析失败 / 上游未返回 load_data）→ 业务错误（透传到前端）；
+//   - 成功时把上游 data 块（含 LoadData）原样返回给前端，便于调试。
+func (ctrl *ForecastDataController) ManualPredict(context *gin.Context) {
+
+	var dto api.ManualPredictRequest
+	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errForecastDataParseBody), nil)
+		return
+	}
+
+	result, err := ctrl.forecastModelService.ManualPredict(context, dto)
+	if err != nil {
+		// ManualPredict 内部已经把"上游失败 / 解析失败 / 上游未返回 load_data"等
+		// 全部包成业务错误（含 httpclient 原始 message），这里原样透传给前端即可。
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
 }
