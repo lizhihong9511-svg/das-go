@@ -95,10 +95,7 @@ func (f forecastModelService) AddWithExcel(context *gin.Context, t *tbaseforecas
 		if ext == "" {
 			ext = ".xlsx"
 		}
-		fileName = fmt.Sprintf("%s_%s%s", t.ID, time.Now().Format("20060102150405"), ext)
-	} else {
-		// 不传文件时给一个默认占位（保持接口幂等；业务可自行忽略 excel_path 字段）。
-		fileName = fmt.Sprintf("%s_%s.xlsx", t.ID, time.Now().Format("20060102150405"))
+		fileName = fmt.Sprintf("%s_%s%s", t.Name, time.Now().Format("20060102150405"), ext)
 	}
 	absPath, err := filepath.Abs(filepath.Join(uploadDir, fileName))
 	if err != nil {

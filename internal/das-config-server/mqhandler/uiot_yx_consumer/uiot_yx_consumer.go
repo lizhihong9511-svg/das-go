@@ -62,7 +62,7 @@ func handleUIOTYXCHGToWeb(ctx context.Context, srv srv_interface.Service, messag
 				}
 				ms, _ := json.Marshal(mqttMsg)
 				log.Infof("推送前端遥信变位数据！数据详情：: %s", string(ms))
-				if publishJSON := utils.MqttPublishJSON(mqttclient.Cli, "/UIOT/HB/T30/OPERATION", 0, false, ms); !publishJSON {
+				if publishJSON := utils.MqttPublishJSON(mqttclient.Cli, "/UIOT/HB/T30/OPERATION", 0, false, mqttMsg); !publishJSON {
 					log.Errorf("推送前端遥信变位数据失败！数据详情：: %s", string(ms))
 				}
 				//mqttclient.SendMessage("/UIOT/HB/T30/OPERATION", ms)
