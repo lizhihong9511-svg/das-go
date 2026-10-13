@@ -462,6 +462,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		Mrid:            commonPkg.GenerateSnowflakeIDStr(),
 		FeederMrid:      feederMrid,
 		MicrogridMrid:   powerAreaMrid,
+		HadOffGrid:      true,
 		RecordStartTime: time.Now().Format(time.DateTime),
 		ProcessStatus:   constant.DuringOffGrid,
 	}
@@ -680,6 +681,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 			Mrid:            commonPkg.GenerateSnowflakeIDStr(),
 			FeederMrid:      feederMird,
 			MicrogridMrid:   powerAreaMrid,
+			HadOffGrid:      false,
 			RecordStartTime: time.Now().Format(time.DateTime),
 		}
 	}

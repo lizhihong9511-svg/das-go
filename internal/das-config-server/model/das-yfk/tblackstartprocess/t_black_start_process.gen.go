@@ -39,6 +39,8 @@ type TBlackStartProcess struct {
 	RecordEndTime string `gorm:"column:record_end_time;comment:流程结束时间Str" json:"recordEndTime" valid:"recordEndTime"`
 	// 流程关闭原因
 	ProcessDownReason string `gorm:"column:process_down_reason;comment:流程关闭原因" json:"processDownReason" valid:"processDownReason"`
+	//是否执行有过离网
+	HadOffGrid bool `gorm:"column:had_off_grid;comment:是否有过离网" json:"hadOffGrid" valid:"hadOffGrid"`
 }
 
 // TableName TBlackStartHistory's table name
