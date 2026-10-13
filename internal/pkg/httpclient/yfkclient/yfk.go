@@ -98,6 +98,9 @@ func (c *yfkHTTPClient) ScadaYkService() httpclient.ScadaYkService {
 func (c *yfkHTTPClient) ScadaYxService() httpclient.ScadaYxService {
 	return newScadaYx(c.baseClient)
 }
+func (c *yfkHTTPClient) RemoteControlService() httpclient.RemoteControlService {
+	return newRemoteControl(c.baseClient)
+}
 
 func (c *yfkHTTPClient) BaseTagService() httpclient.BaseTagService {
 	return newBaseTag(c.baseClient)
