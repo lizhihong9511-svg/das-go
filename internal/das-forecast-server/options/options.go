@@ -23,9 +23,6 @@ type Options struct {
 	DatabaseOptions         *genericoptions.MySQLOptions           `json:"database"    mapstructure:"database"`
 	MQTTOptions             *genericoptions.MQTTOptions            `json:"mqtt" mapstructure:"mqtt"`
 
-	// 预测接口 base URL（可选）。留空时 PredictionClient 自动走 Mock 占位分支。
-	PredictionBaseURL string `json:"prediction_base_url" mapstructure:"prediction_base_url"`
-
 	// 预测模型 Excel 文件上传根目录。
 	//   - 用于 /config/forecast/model/importExcel 接口保存用户上传的 Excel 训练数据文件；
 	//   - 文件命名规则：{id}_{YYYYMMDDHHMMSS}.xlsx；
@@ -42,7 +39,16 @@ type Options struct {
 	//       load:lstm: "http://algo-train.internal/v1/load/lstm/train"
 	//       load:cnn:  "http://algo-train.internal/v1/load/cnn/train"
 	//       weather:lstm: "http://algo-train.internal/v1/weather/lstm/train"
-	ForecastTrainURLs map[string]string `json:"forecast_train_urls" mapstructure:"forecast_train_urls"`
+	ForecastTrainURLs   map[string]string `json:"forecast_train_urls" mapstructure:"forecast_train_urls"`
+	ForecastPredictURLs map[string]string `json:"forecast_predict_urls" mapstructure:"forecast_predict_urls"`
+
+	// TrainResultTopic alg-train 推送训练结果消息的 MQTT 主题；本服务订阅此主题消费结果以更新模型终态。
+	//   - 字段名加 mqtt 前缀是为了与通用 mqtt topic 字段区分；
+	//   - 完整 yaml 形如：
+	//       mqtt:
+	//         train_result_topic: das/forecast/train/result
+	//   - 空值时走默认值 "das/forecast/train/result"，与 alg-train 推送端约定保持一致。
+	TrainResultTopic string `json:"train_result_topic" mapstructure:"train_result_topic"`
 }
 
 // NewOptions creates a new Options object with default parameters.
@@ -75,6 +81,9 @@ func (o *Options) String() string {
 func (o *Options) Complete() error {
 	if o.ForecastExcelUploadPath == "" {
 		o.ForecastExcelUploadPath = "./uploads/forecast/excel/"
+	}
+	if o.TrainResultTopic == "" {
+		o.TrainResultTopic = "das/forecast/train/result"
 	}
 	return nil
 }
@@ -110,6 +119,8 @@ func GetExcelUploadPath() string {
 // 为什么用全局：同上（service 链无 options 透传能力）。
 var trainURLs = map[string]string{}
 
+var predictURLs = map[string]string{}
+
 // SetTrainURLs 设置训练服务 URL 表（启动时调用一次）。空 map 也会覆盖默认值。
 func SetTrainURLs(urls map[string]string) {
 	// 拷贝一份，防止调用方后续修改 map 影响运行时。
@@ -123,4 +134,19 @@ func SetTrainURLs(urls map[string]string) {
 // GetTrainURLs 读取训练服务 URL 表（从未设置过时会得到空 map）。
 func GetTrainURLs() map[string]string {
 	return trainURLs
+}
+
+// SetPredictURLs 设置训练服务 URL 表（启动时调用一次）。空 map 也会覆盖默认值。
+func SetPredictURLs(urls map[string]string) {
+	// 拷贝一份，防止调用方后续修改 map 影响运行时。
+	cp := make(map[string]string, len(urls))
+	for k, v := range urls {
+		cp[k] = v
+	}
+	predictURLs = cp
+}
+
+// GetPredictURLs 读取训练服务 URL 表（从未设置过时会得到空 map）。
+func GetPredictURLs() map[string]string {
+	return predictURLs
 }

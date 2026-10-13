@@ -8,6 +8,8 @@ package actualweatherdata
 import (
 	"fmt"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // ActualWeatherTablePrefix 月度子表命名前缀。
@@ -24,6 +26,19 @@ const ActualWeatherSubTableMonthLayout = "200601"
 // 每个采样点对应一条记录；每天 24h * 4 = 96 个点。
 // 表名按 DataTimeStamp 自动路由到 actual_weather_data_YYYYMM 月表。
 //
+// 唯一性约束：同子区域同观测时刻只能存在一条记录——
+//   - (subregion_mrid, data_time_stamp) 联合唯一索引
+//   - 索引名按月动态生成：uk_actual_subregion_data_time_YYYYMM
+//     （不可硬编码，因为 SQLite 的索引名是 schema-wide 唯一的，
+//     跨月表同名会触发 "index already exists"）。
+//   - 由 BatchSaveActual 的 UPSERT 保证"新值覆盖旧值"语义
+//   - 由 DB 唯一索引兜底（防并发竞态）
+//
+// 索引的创建路径由本包 EnsureUniqueIndex(db, yyyymm) 提供：
+//   - 启动期：migrateDatabase 在 AutoMigrate 之后调用，预热当前月 ±1 月；
+//   - 写前：saveActualWeatherRowsWithAutoMigrate / BatchSaveActual 兜底建表后立即调用；
+//   - 幂等：SQLite 原生 "CREATE UNIQUE INDEX IF NOT EXISTS"，已存在则跳过。
+//
 // 字段含义：
 //   - DataTime / DataTimeStamp：观测时间点（小时整 15min 边界），用于分表 + 查询。
 //   - Radiation：当前时刻的短波辐射（W/m²）。
@@ -31,7 +46,7 @@ const ActualWeatherSubTableMonthLayout = "200601"
 //   - Source：数据来源（archive）。
 type ActualWeatherData struct {
 	ID              string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
-	SubregionMrid   string  `gorm:"column:subregion_mrid;comment:地区名称" json:"SubregionMrid"`
+	SubregionMrid   string  `gorm:"column:subregion_mrid;comment:子区域mrid" json:"SubregionMrid"`
 	SubregionName   string  `gorm:"column:subregion_name;comment:地区名称" json:"SubregionName"`
 	Latitude        float64 `gorm:"column:latitude;comment:纬度" json:"latitude"`
 	Longitude       float64 `gorm:"column:longitude;comment:经度" json:"longitude"`
@@ -72,4 +87,30 @@ func IsValidMonthSuffix(month string) bool {
 		return false
 	}
 	return true
+}
+
+// EnsureUniqueIndex 在指定月份子表上建唯一索引（按月命名避免 SQLite schema-wide 唯一冲突）。
+//
+// 索引：(subregion_mrid, data_time_stamp) 联合唯一。
+// 命名：uk_actual_subregion_data_time_YYYYMM（YYYYMM = 202610 这种 6 位字符串）。
+//
+// 幂等：使用 SQLite 原生 "CREATE UNIQUE INDEX IF NOT EXISTS"，已存在则跳过。
+//
+// 调用时机（任选其一）：
+//   - 启动期 migrateDatabase 在 AutoMigrate 后对 ±1 月预热；
+//   - 写数据前 saveActualWeatherRowsWithAutoMigrate / BatchSaveActual 兜底建表后立即调用；
+//   - 任意对历史月首次写入的场景。
+//
+// 入参校验：yyyymm 必须符合 YYYYMM 格式（IsValidMonthSuffix），否则直接报错不拼 SQL。
+func EnsureUniqueIndex(db *gorm.DB, yyyymm string) error {
+	if !IsValidMonthSuffix(yyyymm) {
+		return fmt.Errorf("actualweatherdata: invalid month suffix %q (want YYYYMM)", yyyymm)
+	}
+	idxName := "uk_actual_subregion_data_time_" + yyyymm
+	tableName := TableNameByMonth(yyyymm)
+	sql := fmt.Sprintf(
+		"CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s(subregion_mrid, data_time_stamp)",
+		idxName, tableName,
+	)
+	return db.Exec(sql).Error
 }

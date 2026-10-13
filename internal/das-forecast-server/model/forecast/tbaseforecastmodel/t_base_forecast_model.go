@@ -36,6 +36,7 @@ type TBaseForecastModel struct {
 	Status              string  `gorm:"column:status;comment:状态" json:"status"`
 	ExcelPath           string  `gorm:"column:excel_path;comment:excel路径" json:"excelPath"`
 	ModelPath           string  `gorm:"column:model_path;comment:模型路径" json:"modelPath"`
+	TaskId              string  `gorm:"column:task_id;comment:任务iD" json:"taskId"`
 }
 
 func (*TBaseForecastModel) TableName() string {

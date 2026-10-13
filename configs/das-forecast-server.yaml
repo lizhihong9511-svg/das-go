@@ -1,8 +1,8 @@
-# das-config-server 全配置
+# das-forecast-server 全配置
 
 # RESTful 服务配置
 server:
-  name: "das-go-config" # 服务名称，用于服务注册
+  name: "das-go-forecast" # 服务名称，用于服务注册
   mode: debug # server mode: release, debug, test，默认 release
   healthz: true # 是否开启健康检查，如果开启会安装 /healthz 路由，默认 true
   # 注意dump(用于打印请求参数和结果)和链路追踪互斥, 开启了链路追踪就不要添加 dump 中间件
@@ -70,12 +70,14 @@ redis:
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://${EMQX_HOST:192.168.52.184}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.59.164}:${EMQX_PORT:1883}
   sender:
     clientId: das-forecast-server-mqttProducer
   receiver:
     clientId: das-forecast-server-mqttReceiver
-  topic: ZNYFK_ACQ_YKRSP,ZNYFK_ACQ_CALLRSP  #MQTT-默认的消息推送主题,实际可在调用接口时指定；多个主题,用逗号分割
+  # forecast-server 在 MQTT 连上后自动订阅该主题，消费后按 task_id 更新模型终态。
+  # 留空时使用 "das/forecast/train/result"（与 alg-train 默认推送端约定一致）。
+  train_result_topic: das/forecast/train/result
 
 log:
   name: das-go-forecast # Logger的名字
@@ -108,12 +110,48 @@ feature:
 ## windows路径示例:
 forecast_excel_upload_path: D:/data/excel/
 
+das-forecast-biz:
+  http:
+    # alg-train 服务发现 host：默认走 K8s Service 名 / Docker Compose service 名。
+    # 本地裸跑时用环境变量覆盖为 127.0.0.1 即可，不用改 YAML。
+    host: ${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}
+    port: ${DAS_FORECAST_PYTHON_SERVER_PORT:5100}
+
 # 训练服务 URL 表（按 {model_type}:{algorithm_type} 组合路由）。
-# 未命中任何 key 时调用 /config/forecast/model/train 直接返回"未找到训练路由"业务错误。
-forecast_train_urls: {}
-  # 例：实际部署时按业务开启
-  # load:lstm: "http://algo-train.internal/v1/load/lstm/train"
-  # load:cnn:  "http://algo-train.internal/v1/load/cnn/train"
-  # weather:lstm: "http://algo-train.internal/v1/weather/lstm/train"
+#   - key 形如 "{model_type}:{algorithm_type}"，严格匹配 t_base_forecast_model 表里的值：
+#       model_type     ：Load（负荷）/ Photovoltaic（光伏）
+#       algorithm_type ：LSTM / TCN / Transform（全大写）
+#   - value 是上游 alg-train 服务的完整 URL（含 http:// + host:port + 路径段）。
+#     host 用服务名（默认 alg-train），由 K8s Service / Docker Compose DNS / 内网 DNS 解析。
+#     alg-train 换机器 / 换 IP / 水平扩展都不用改 YAML。
+#     本地裸跑覆盖方式：export DAS_FORECAST_PYTHON_SERVER_HOST=127.0.0.1
+#   - 注意：alg-train 端路径段前面带 /api 前缀，必须原样保留。
+#   - 未配置 / 配置错的 key 在调用 /config/forecast/model/train 时会直接报业务错误
+#     "未找到训练路由: {model_type}:{algorithm_type}"。
+#
+# 调用链：
+#   前端 → http://<本服务地址>/api/config/forecast/model/train?id={id}
+#   Go 端 → 用 (model_type, algorithm_type) 拼 "{model_type}:{algorithm_type}" 当 key 查下表
+#         → 拿到完整 URL 后 POST 过去（host 由 DNS 解析）
+forecast_train_urls:
+  Photovoltaic:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer/load_forecast/train"
+  Photovoltaic:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer_v2/load_forecast/train"
+  Photovoltaic:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm/load_forecast/train"
+  Photovoltaic:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm_v2/load_forecast/train"
+  Photovoltaic:TCN:  "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn/load_forecast/train"
+  Photovoltaic:TCN:fixedNd:  "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn_v2/load_forecast/train"
+  # Load:LSTM:        "http://${DAS_FORECAST_PYTHON_SERVER_HOST:alg-train}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/<待补>/load_forecast/train"
+  # Load:TCN:         "http://${DAS_FORECAST_PYTHON_SERVER_HOST:alg-train}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/<待补>/load_forecast/train"
+  # Load:Transform:   "http://${DAS_FORECAST_PYTHON_SERVER_HOST:alg-train}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/<待补>/load_forecast/train"
+
+forecast_predict_urls:
+  Photovoltaic:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer/load_forecast/predict"
+  Photovoltaic:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer_v2/load_forecast/predict"
+  Photovoltaic:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm/load_forecast/predict"
+  Photovoltaic:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm_v2/load_forecast/predict"
+  Photovoltaic:TCN:  "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn/load_forecast/predict"
+  Photovoltaic:TCN:fixedNd:  "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn_v2/load_forecast/predict"
+
+
 
 

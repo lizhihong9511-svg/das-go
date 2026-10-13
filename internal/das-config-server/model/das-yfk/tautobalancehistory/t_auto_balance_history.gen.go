@@ -24,6 +24,9 @@ const (
 	ColBalanceMode        = "balance_mode"
 	ColProcessMrid        = "process_mrid"
 	ColSessionMrid        = "session_mrid"
+	ColWindPower          = "total_wind_power"
+	ColBiogasPower        = "total_biogas_power"
+	ColChargingPilePower  = "total_charging_pile_power"
 )
 
 // TAutoBalanceHistory 自平衡调控历史记录表
@@ -92,6 +95,15 @@ type TAutoBalanceHistory struct {
 	// 同一 processMrid 下,自平衡可能多次(重试:离网→自平衡→并网失败→再次自平衡),
 	// 用此字段区分不同段,前端可按段聚合展示。
 	SessionMrid string `gorm:"column:session_mrid;index;default:'';comment:自平衡段ID" json:"sessionMrid"`
+
+	// WindPower 预留字段:总风机功率(kW)
+	WindPower float64 `gorm:"column:total_wind_power;comment:总风机功率(kW)" json:"windPower"`
+
+	// BiogasPower 预留字段:总沼气功率(kW)
+	BiogasPower float64 `gorm:"column:total_biogas_power;comment:总沼气功率(kW)" json:"biogasPower"`
+
+	// ChargingPilePower 预留字段:总充电桩功率(kW)
+	ChargingPilePower float64 `gorm:"column:total_charging_pile_power;comment:总充电桩功率(kW)" json:"chargingPilePower"`
 }
 
 // TableName TAutoBalanceHistory's table name
