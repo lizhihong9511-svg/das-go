@@ -603,11 +603,37 @@ func (s *autoBalanceService) Start(ctx context.Context, microgridMrid string) er
 // processMrid 非空时，所有 saveHistory 落库的历史记录会自动带上该 ID，
 // 便于后续按 process_mrid 查询这轮流程下的全部自平衡周期；
 // processMrid 为空时与普通 Start 等价（人工触发/服务重启恢复等场景）。
-// 每次调用都会生成一个新的 sessionMrid,标记本轮自平衡为"新段",前端可按段聚合展示。
+//
+// L3 状态持久化:sessionMrid 不再每次新生成,而是先查 t_auto_balance_history
+//   2h 窗内 process_mrid=? AND session_mrid!='' 的最后一条;命中复用(续接同段),
+//   未命中再 GenerateSnowflakeIDStr 生成新段。这样 service 异常重启后
+//   任何 StartWithProcess 调用方(包括 autoRecoverOnRestart=false 时的手动 Start)
+//   都能从 DB 续上 sessionMrid,前端按 sessionMrid 聚合的历史保持连续。
+//
+// 如需"显式控制 sessionMrid"(如重试场景主动开新段),调 StartWithProcessAndSession。
 func (s *autoBalanceService) StartWithProcess(ctx context.Context, microgridMrid, processMrid string) error {
 	s.setProcessMrid(microgridMrid, processMrid)
-	s.setSessionMrid(microgridMrid, utils.GenerateSnowflakeIDStr())
+	s.setSessionMrid(microgridMrid, s.resolveSessionMrid(ctx, microgridMrid, processMrid))
 	return s.Start(ctx, microgridMrid)
+}
+
+// StartWithProcessAndSession 显式控制 sessionMrid 的变体,跳过 L3 恢复。
+// 用途:业务上需要"我指定一个新段 ID"时(如同 processMrid 下重试,
+//   主动切到新段,旧段落库历史已结束),调本方法,sessionMrid 完全由调用方控制。
+// sessionMrid 必须显式传入非空值(本方法不做 L3 兜底,避免业务意图被隐式覆盖)。
+func (s *autoBalanceService) StartWithProcessAndSession(ctx context.Context, microgridMrid, processMrid, sessionMrid string) error {
+	s.setProcessMrid(microgridMrid, processMrid)
+	s.setSessionMrid(microgridMrid, sessionMrid)
+	return s.Start(ctx, microgridMrid)
+}
+
+// resolveSessionMrid 解析 sessionMrid 来源:L3 恢复命中复用 / 未命中生成新 ID。
+// processMrid 用于过滤 DB 查询(同 processMrid 续接,跨 processMrid 视为新流程新段)。
+func (s *autoBalanceService) resolveSessionMrid(ctx context.Context, microgridMrid, processMrid string) string {
+	if sm, found := s.restoreSessionMridFromDB(ctx, microgridMrid, processMrid); found {
+		return sm
+	}
+	return utils.GenerateSnowflakeIDStr()
 }
 
 // startMicrogridService 启动微网服务的公共逻辑，分三个阶段执行：
@@ -2463,11 +2489,20 @@ func (s *autoBalanceService) StartGridSOCMaintenance(ctx context.Context, microg
 }
 
 // StartGridSOCMaintenanceWithProcess 启动并网SOC维护并登记所属整体流程。
-// 语义同 StartWithProcess：processMrid 非空时落库历史自动串联。
-// 每次调用也会生成新的 sessionMrid,区分同一 processMrid 下多次 SOC 维护段。
+// 语义同 StartWithProcess:processMrid 非空时落库历史自动串联;
+//   sessionMrid 通过 L3 恢复(同 processMrid 2h 窗内命中复用 / 未命中新生成)。
+// 如需显式控制 sessionMrid 调 StartGridSOCMaintenanceWithProcessAndSession。
 func (s *autoBalanceService) StartGridSOCMaintenanceWithProcess(ctx context.Context, microgridMrid, processMrid string) error {
 	s.setProcessMrid(microgridMrid, processMrid)
-	s.setSessionMrid(microgridMrid, utils.GenerateSnowflakeIDStr())
+	s.setSessionMrid(microgridMrid, s.resolveSessionMrid(ctx, microgridMrid, processMrid))
+	return s.StartGridSOCMaintenance(ctx, microgridMrid)
+}
+
+// StartGridSOCMaintenanceWithProcessAndSession 显式控制 sessionMrid 的变体(并网SOC维护版),
+//   跳过 L3 恢复。sessionMrid 必须由调用方显式传入非空值。
+func (s *autoBalanceService) StartGridSOCMaintenanceWithProcessAndSession(ctx context.Context, microgridMrid, processMrid, sessionMrid string) error {
+	s.setProcessMrid(microgridMrid, processMrid)
+	s.setSessionMrid(microgridMrid, sessionMrid)
 	return s.StartGridSOCMaintenance(ctx, microgridMrid)
 }
 
