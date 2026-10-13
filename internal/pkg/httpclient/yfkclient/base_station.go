@@ -1,15 +1,14 @@
 package yfkclient
 
 import (
-	"git.utapp.cn/das-go/internal/pkg/httpclient"
-)
+	"context"
+	"fmt"
+	"net/http"
 
-/**
- * @author wangshuo1
- * @time 2026/6/4 16:30
- * @desc
- * @version 1.0
- */
+	"git.utapp.cn/das-go/internal/das-config-server/api/station"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+)
 
 type baseStation struct {
 	*baseClient
@@ -21,4 +20,17 @@ func newBaseStation(c *baseClient) httpclient.BaseStationService {
 		baseClient: c,
 		addr:       c.addr + "/config/base/station",
 	}
+}
+
+func (c *baseStation) GetById(ctx context.Context, mrid string) (*station.StationPageVO, error) {
+	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%s/getByStationId?mrid=%s", c.addr, mrid), nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	data, err := executeHttpRequest[*station.StationPageVO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }

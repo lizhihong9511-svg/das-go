@@ -196,7 +196,21 @@ func (s *ykService) createAndSavePendingRecord(ctx context.Context, dto *api.YkR
 		historyOperate.FeederName = feeder.Name
 	}
 
-	// TODO: 补充 stationName、graphName
+	if equipment != nil && equipment.StationMrid != "" {
+		if station, err := yfkClient.BaseStationService().GetById(ctx, equipment.StationMrid); err != nil {
+			log.Warnf("调用配置服务查询厂站失败: %v", err)
+		} else if station != nil {
+			historyOperate.StationName = station.Name
+		}
+	}
+
+	if dto.GraphId != "" {
+		if graph, err := yfkClient.TopoGraphService().GetGraphInfoByGraphId(ctx, dto.GraphId); err != nil {
+			log.Warnf("调用图服务查询图形失败: %v", err)
+		} else if graph != nil {
+			historyOperate.GraphName = graph.GraphName
+		}
+	}
 
 	return s.repo.Save(ctx, historyOperate)
 }
