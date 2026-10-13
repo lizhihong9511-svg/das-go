@@ -24,6 +24,10 @@ type Server interface {
 }
 type ForecastModelService interface {
 	Add(context *gin.Context, t *tbaseforecastmodel.TBaseForecastModel) (bool, error)
+	// UploadModel 把前端 multipart 上传的 ONNX 文件转发到
+	// das-python-forecast 的 POST /api/upload_model，并由服务层负责拼装 params。
+	// 不做持久化，结果由 controller 直接回传给前端。
+	UploadModel(context *gin.Context, params *httpclient.UploadModelParams) (*httpclient.ModelUploadResult, error)
 	// Delete 按 ID 物理删除预测模型
 	Delete(context *gin.Context, id string) (bool, error)
 	// Update 按 ID 更新预测模型字段
@@ -147,7 +151,7 @@ type ForecastDataService interface {
 	ListActiveMrids(context *gin.Context) ([]string, error)
 	// ListHistoryLoad 按 mrid + 时间范围从本地 forecast_data 子表拉取历史负荷数据。
 	// 用于预测定时任务组装 7 天入参（避免 HTTP 依赖）。
-	ListHistoryLoad(context *gin.Context, mrid, startTime, endTime string) ([]*forecastdata.ForecastData, error)
+	ListHistoryLoad(context *gin.Context, mrid, startTime, endTime string) ([]*api.TrainLoadPoint, error)
 	// DecomposeLoadCurve 按时间范围 + 可选过滤条件拉取预测曲线，
 	// 分解为"基础负荷 + 气象预测"两条曲线返回。
 	//

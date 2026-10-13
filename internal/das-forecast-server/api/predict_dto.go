@@ -54,3 +54,10 @@ func (r *ManualPredictRequest) StartTimeAsTime() (time.Time, error) {
 	}
 	return time.ParseInLocation("2006-01-02 15:04:05", r.StartTime, time.Local)
 }
+
+type PredictRequestVO struct {
+	LoadData           []TrainLoadPoint `json:"load_data"            mapstructure:"load_data"`
+	StartTime          string           `json:"start_time"           mapstructure:"start_time"`
+	ForecastTemp       []float64        `json:"forecast_temp"        mapstructure:"forecast_temp"`
+	ForecastIrradiance []float64        `json:"forecast_irradiance"  mapstructure:"forecast_irradiance"`
+}
