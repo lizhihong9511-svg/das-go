@@ -735,6 +735,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	cutMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartCutOff, constant.BlackStartTiaoYa, cutSuccess, 0, 0, blackStartProcess.Mrid)
 	history.CutOffInfo = b.marshalIndentMust(cutOffInfo)
 	//只有当关键分布式光伏切除失败时这一步才失败
+	history.SmallStepOne = b.marshalMust(cutMsg)
 	if cutSuccess {
 		log.Infof("切除大负荷与光伏成功,并网开关:%s", switchMrid)
 		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, history); !mqRes {
@@ -745,7 +746,6 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, history); !mqRes {
 			log.Errorf("mqtt发布并网切除大负荷与光伏消息失败,switchMrid:%s", switchMrid)
 		}
-		history.SmallStepOne = b.marshalMust(cutMsg)
 		//通知主站切除失败
 		b.publishUploadMsg(c, controller, constant.GridConnFailKeyDGSt)
 		//发送告警消息
@@ -759,7 +759,6 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFailure, blackStartProcess.Mrid)
 		return
 	}
-	history.SmallStepOne = b.marshalMust(cutMsg)
 	// 步骤3前置：发布遥信 GridConnStartReadySt(1) 给主站，告知"微网协调控制器已就绪可开始调压并网"。
 	log.Infof("开始调用储能调压控制迭代流程,微网:%s", microgridMrid)
 	b.publishUploadMsg(c, controller, constant.GridConnStartReadySt)
