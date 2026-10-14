@@ -148,10 +148,14 @@ type ForecastDataService interface {
 	Statistics(context *gin.Context, dto api.ForecastDataStatisticsDTO) (*api.ForecastDataStatisticsVO, error)
 	// ListActiveMrids 返回 status='Apply' 的全部预测模型 Mrid。
 	// 当前实现从本地 t_base_forecast_model 拉取（后续可改为 HTTP 调用）。
-	ListActiveMrids(context *gin.Context) ([]string, error)
-	// ListHistoryLoad 按 mrid + 时间范围从本地 forecast_data 子表拉取历史负荷数据。
-	// 用于预测定时任务组装 7 天入参（避免 HTTP 依赖）。
-	ListHistoryLoad(context *gin.Context, mrid, startTime, endTime string) ([]*api.TrainLoadPoint, error)
+	ListActiveMrids(context *gin.Context) ([]*tbaseforecastmodel.TBaseForecastModel, error)
+	// ListHistoryLoad 按 mrid + 时间范围从上游 yfk-common-dataquery 拉取历史负荷数据，
+	// 用于预测定时任务组装 7 天入参。
+	//
+	// deviceType 用于上游按设备类型分组过滤（"PHOTOVOLTAIC" / "NORMAL_LOAD" /
+	// "TRANSFORMER" 等，含义见 upstream YfkDataQueryClient 注释）；
+	// 由调用方按 model_type 派生，禁止 service 内部硬编码，便于后续扩展储能/变压器。
+	ListHistoryLoad(context *gin.Context, mrid, startTime, endTime, deviceType string) ([]*api.TrainLoadPoint, error)
 	// DecomposeLoadCurve 按时间范围 + 可选过滤条件拉取预测曲线，
 	// 分解为"基础负荷 + 气象预测"两条曲线返回。
 	//

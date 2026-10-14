@@ -381,7 +381,7 @@ func (f forecastModelService) UpdateWithExcel(context *gin.Context, t *tbasefore
 		if ext == "" {
 			ext = ".xlsx"
 		}
-		fileName := fmt.Sprintf("%s_%s%s", t.ID, time.Now().Format("20060102150405"), ext)
+		fileName := fmt.Sprintf("%s_%s%s", t.Name, time.Now().Format("20060102150405"), ext)
 		absPath, err := filepath.Abs(filepath.Join(uploadDir, fileName))
 		if err != nil {
 			return false, fmt.Errorf("解析保存路径失败: %w", err)

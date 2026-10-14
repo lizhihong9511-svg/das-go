@@ -7,6 +7,7 @@ package task
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -128,17 +129,21 @@ func (t *PredictionTask) runOnce() {
 	defer cancel()
 	gc := newTaskGinContext(ctx)
 
-	// 1. 取全部已启用 Mrid。
-	mrids, err := t.forecastDataService.ListActiveMrids(gc)
+	// 1. 取全部已启用 Mrid。ListActiveMrids 返回 []*TBaseForecastModel，
+	//    这里按 model 分组（光伏 / 负荷 / ...）选不同的设备类型传参拉历史；
+	//    同一 (mrid, model_type, algorithm_type) 的行允许 Apply 多份，
+	//    为避免重复预测：对 (mrid, model_type, algorithm_type) 三元组去重，保留最早一条。
+	models, err := t.forecastDataService.ListActiveMrids(gc)
 	if err != nil {
 		log.Errorf("prediction task: 拉取已应用模型列表失败: %v", err)
 		return
 	}
-	if len(mrids) == 0 {
+	if len(models) == 0 {
 		log.Warn("prediction task skipped: 未找到 status='Apply' 的预测模型")
 		return
 	}
-	log.Infof("预测任务: 待处理 Mrid=%d 个", len(mrids))
+	deduped := dedupActiveModels(models)
+	log.Infof("预测任务: 候选模型 %d 个，去重后 %d 个", len(models), len(deduped))
 
 	// 2. 计算过去 N 天的起止时间（窗口对齐到 00:00 ~ 23:45，避免边界丢点）。
 	now := time.Now()
@@ -148,10 +153,10 @@ func (t *PredictionTask) runOnce() {
 	endStr := endTime.Format("2006-01-02 15:04:05")
 
 	totalSaved := 0
-	for _, mrid := range mrids {
-		saved, err := t.runOnceForMrid(ctx, gc, mrid, startStr, endStr)
+	for _, m := range deduped {
+		saved, err := t.runOnceForMrid(ctx, gc, m, startStr, endStr)
 		if err != nil {
-			log.Errorf("prediction task: mrid=%s 失败: %v", mrid, err)
+			log.Errorf("prediction task: mrid=%s model_type=%s 失败: %v", m.Mrid, m.ModelType, err)
 			continue
 		}
 		totalSaved += saved
@@ -159,17 +164,75 @@ func (t *PredictionTask) runOnce() {
 	log.Infof("预测任务完成, 落库 %d 条", totalSaved)
 }
 
-// runOnceForMrid 处理单个 Mrid：拉历史 + 气象 + 预测 + 落库。
+// dedupActiveModels 对 ListActiveMrids 结果按 (mrid, model_type, algorithm_type) 去重。
+//
+// 背景：t_base_forecast_model 没有强联合唯一约束（AddWithExcel 是 service 层校验），
+// 历史数据允许同一 mrid + model_type + algorithm_type 多行 status='Apply'。
+// 同一三元组重复预测会产生完全相同的下游数据，落库重复键会冲突。
+//
+// 规则：同三元组保留 create_time 最早的一条（与 manual_predict 优先级一致）。
+// 不引入额外 DB 查询，纯内存去重；ListActiveMrids 单次扫描 O(n) 完成。
+func dedupActiveModels(models []*tbaseforecastmodel.TBaseForecastModel) []*tbaseforecastmodel.TBaseForecastModel {
+	if len(models) <= 1 {
+		return models
+	}
+	type key struct{ mrid, modelType, algoType string }
+	order := make([]key, 0, len(models))
+	best := make(map[key]*tbaseforecastmodel.TBaseForecastModel, len(models))
+	for _, m := range models {
+		if m == nil || m.Mrid == "" {
+			continue
+		}
+		k := key{m.Mrid, m.ModelType, m.AlgorithmType}
+		if existing, ok := best[k]; ok {
+			if m.CreateTime != "" && (existing.CreateTime == "" || m.CreateTime < existing.CreateTime) {
+				best[k] = m
+			}
+		} else {
+			best[k] = m
+			order = append(order, k)
+		}
+	}
+	out := make([]*tbaseforecastmodel.TBaseForecastModel, 0, len(order))
+	for _, k := range order {
+		out = append(out, best[k])
+	}
+	return out
+}
+
+// runOnceForMrid 处理单个模型：拉历史 + 气象 + 预测 + 落库。
+//
+// 模型分组（deviceType 决定上游历史通道）：
+//   - model_type='Load'         → 上游设备类型 NORMAL_LOAD（负荷预测）
+//   - model_type='Photovoltaic' → 上游设备类型 PHOTOVOLTAIC（光伏预测）
+//   - model_type='Storage' / 'Transformer' → 暂不接入，留待扩展
 //
 // 数据流：
-//  1. 拉过去 7 天的历史负荷（yfk-common-dataquery），归一化为 672 个 15min 整桶；
+//  1. 按 model_type 派生 deviceType，拉过去 7 天历史负荷（yfk-common-dataquery），
+//     归一化为 672 个 15min 整桶；
 //  2. 拉过去 7 天的实测气象（actual_weather_data_YYYYMM），按桶时间把 temp/irradiance 填入 histPoints；
 //  3. 拉未来 1 天的预测气象（forecast_weather_data_YYYYMM），得到 96 点 forecastTemp/forecastIrradiance；
 //  4. 调预测接口，传 LoadData（含历史气象）+ ForecastTemp/ForecastIrradiance；
-//  5. 解析预测结果并落库。
-func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, mrid, startTime, endTime string) (int, error) {
-	// 1. 拉过去 N 天的历史负荷（HTTP 调 yfk-common-dataquery）。
-	histRows, err := t.forecastDataService.ListHistoryLoad(gc, mrid, startTime, endTime)
+//  5. 解析预测结果并落库，model_type 写入 forecast_data.model_type 用于查询 / 统计分组。
+func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, m *tbaseforecastmodel.TBaseForecastModel, startTime, endTime string) (int, error) {
+	if m == nil || m.Mrid == "" {
+		return 0, fmt.Errorf("模型元数据为空或 mrid 缺失")
+	}
+	mrid := m.Mrid
+	modelType := m.ModelType
+	algorithmType := m.AlgorithmType
+
+	// 0. 把 model_type 映射到上游历史通道的设备类型，不识别的类型直接跳过该模型。
+	deviceType, err := resolveDeviceType(modelType)
+	if err != nil {
+		log.Warnf("prediction task: mrid=%s model_type=%s 不接入上游历史通道, 跳过: %v",
+			mrid, modelType, err)
+		return 0, nil
+	}
+
+	// 1. 拉过去 N 天的历史负荷（HTTP 调 yfk-common-dataquery），
+	//    deviceType 决定上游按哪个 vo.Mrid 过滤（光伏/负荷分组）。
+	histRows, err := t.forecastDataService.ListHistoryLoad(gc, mrid, startTime, endTime, deviceType)
 	if err != nil {
 		return 0, fmt.Errorf("拉取历史负荷失败: %w", err)
 	}
@@ -186,7 +249,12 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, mr
 	forecastWeatherStart := anchor
 	forecastWeatherEnd := anchor.AddDate(0, 0, 1)
 
-	histWeather, err := t.fetchHistoryWeather(gc, mrid, historyWeatherStart.Format("2006-01-02 15:04:05"), historyWeatherEnd.Format("2006-01-02 15:04:05"))
+	// subregionMrid 缺省时空气象拉取将由 queryWeather 返回空切片；
+	// 这里不报错，便于"未配气象测点的模型"也能继续预测（按纯气象=0）。
+	subregionMrid := m.SubregionMrid
+	histWeather, err := t.fetchHistoryWeather(gc, subregionMrid,
+		historyWeatherStart.Format("2006-01-02 15:04:05"),
+		historyWeatherEnd.Format("2006-01-02 15:04:05"))
 	if err != nil {
 		log.Warnf("prediction task: mrid=%s 拉取历史气象失败, 继续按无气象预测: %v", mrid, err)
 		histWeather = nil
@@ -194,7 +262,7 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, mr
 	// 3. 把历史气象按桶时间填入 histPoints（每点都带 Temp / Irradiance，缺失保持 0）。
 	fillHistoryWeatherIntoLoadPoints(histPoints, histWeather)
 
-	forecastTemp, forecastIrradiance, err := t.fetchForecastWeather(gc, mrid,
+	forecastTemp, forecastIrradiance, err := t.fetchForecastWeather(gc, subregionMrid,
 		forecastWeatherStart.Format("2006-01-02 15:04:05"),
 		forecastWeatherEnd.Format("2006-01-02 15:04:05"),
 	)
@@ -204,19 +272,11 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, mr
 		forecastIrradiance = nil
 	}
 
-	// 4. 取模型元数据（model_type / algorithm_type），用于路由预测接口 + 落库字段填充。
-	modelName := ""
-	modelType := ""
-	algorithmType := ""
-	if t.forecastModelService != nil {
-		if m, gErr := t.forecastModelService.GetByMrid(gc, mrid); gErr == nil && m != nil {
-			modelName = m.ModelName
-			modelType = m.ModelType
-			algorithmType = m.AlgorithmType
-		} else if gErr != nil {
-			log.Warnf("prediction task: mrid=%s 取模型信息失败: %v", mrid, gErr)
-		}
-	}
+	// 4. 模型元数据已经在入参 m 中拿到（modelName / modelType / algorithmType），
+	//    用于路由预测接口 + 落库字段填充；不再二次 GetByMrid 节省 DB 调用。
+	modelName := m.ModelName
+	modelTypeForSave := modelType
+	algorithmTypeForSave := algorithmType
 
 	// 5. 调预测接口（或 Mock）；按 (modelType, algorithmType) 查 URL 表。
 	result, err := t.predictionClient.Forecast(ctx, modelType, algorithmType, mrid, histPoints, forecastTemp, forecastIrradiance)
@@ -242,8 +302,8 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, mr
 		rows = append(rows, &forecastdata.ForecastData{
 			Mrid:            mrid,
 			ModelName:       modelName,
-			ModelType:       modelType,
-			AlgorithmType:   algorithmType,
+			ModelType:       modelTypeForSave,
+			AlgorithmType:   algorithmTypeForSave,
 			Value:           p.Power,
 			CreateTime:      t.Format("2006-01-02 15:04:05"),
 			CreateTimeStamp: t.Unix(),
@@ -272,17 +332,13 @@ type WeatherSample struct {
 // fetchHistoryWeather 拉取 [startTime, endTime) 区间内的实测气象（actual 表）。
 //
 // 数据源：actual_weather_data_YYYYMM（Open-Meteo Archive 拉取）；
-// 查询时按 model.SubregionMrid 过滤；按 data_time asc 返回。
+// 查询时按 subregionMrid 过滤；按 data_time asc 返回。
 // 无数据时返回空切片（不报错，调用方按"无气象"继续预测）。
-func (t *PredictionTask) fetchHistoryWeather(gc *gin.Context, mrid, startTime, endTime string) ([]WeatherSample, error) {
+func (t *PredictionTask) fetchHistoryWeather(gc *gin.Context, subregionMrid, startTime, endTime string) ([]WeatherSample, error) {
 	if t.weatherDataService == nil {
 		return nil, nil
 	}
-	forecastModel, err := t.getModelInfo(gc, mrid)
-	if err != nil || forecastModel == nil {
-		return nil, err
-	}
-	return t.queryWeather(gc, forecastModel.SubregionMrid, startTime, endTime, "archive")
+	return t.queryWeather(gc, subregionMrid, startTime, endTime, "archive")
 }
 
 // fetchForecastWeather 拉取 [startTime, endTime) 区间内的预测气象（forecast 表）。
@@ -290,15 +346,11 @@ func (t *PredictionTask) fetchHistoryWeather(gc *gin.Context, mrid, startTime, e
 // 数据源：forecast_weather_data_YYYYMM（Open-Meteo Forecast 或历史预测值）；
 // 返回两个等长切片：temps[0..95]、irradiance[0..95]，与预测入参 ForecastTemp/ForecastIrradiance 对齐。
 // 无数据时返回空切片，调用方按"无气象"继续预测。
-func (t *PredictionTask) fetchForecastWeather(gc *gin.Context, mrid, startTime, endTime string) ([]float64, []float64, error) {
+func (t *PredictionTask) fetchForecastWeather(gc *gin.Context, subregionMrid, startTime, endTime string) ([]float64, []float64, error) {
 	if t.weatherDataService == nil {
 		return nil, nil, nil
 	}
-	forecastModel, err := t.getModelInfo(gc, mrid)
-	if err != nil || forecastModel == nil {
-		return nil, nil, err
-	}
-	samples, err := t.queryWeather(gc, forecastModel.SubregionMrid, startTime, endTime, "")
+	samples, err := t.queryWeather(gc, subregionMrid, startTime, endTime, "")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -370,21 +422,47 @@ func fillHistoryWeatherIntoLoadPoints(histPoints []httpclient.HistoryLoadPoint, 
 	}
 }
 
-// getModelInfo 取 Mrid 对应的模型元数据（仅读，便于获取 model_type / algorithm_type）。
-//
-// 该方法保留为可选实现：forecastModelService 注入为 nil 时跳过。
-func (t *PredictionTask) getModelInfo(gc *gin.Context, mrid string) (*tbaseforecastmodel.TBaseForecastModel, error) {
-	if t.forecastModelService == nil {
-		return nil, nil
-	}
-	return t.forecastModelService.GetByMrid(gc, mrid)
-}
-
 // forecastHistoryBuckets 预测入参要求 7 天 × 96 桶 = 672 个 15min 采样点。
 const forecastHistoryBuckets = 96 * 7
 
 // forecastHistoryDayBuckets 每天 96 桶（24h × 4 个/小时）。
 const forecastHistoryDayBuckets = 96
+
+// resolveDeviceType 把 model_type 字符串规范化为上游 yfk-common-dataquery 的
+// HistoryRecordVo.Mrid 取值（设备类型白名单）。
+//
+// 支持的形态（大小写不敏感，按 ToUpper 比较）：
+//   - "Photovoltaic" / "photovoltaic" / "PHOTOVOLTAIC" / "PV" → "PHOTOVOLTAIC"
+//   - "Load"         / "load"         / "NORMAL_LOAD"         → "NORMAL_LOAD"
+//   - "Storage"      / "storage"      / "STORAGE"             → "STORAGE"
+//   - "Transformer"  / "transformer"  / "TRANSFORMER"         → "TRANSFORMER"
+//   - "Weather"      / "weather"      / "WEATHER"             → 返回 error，气象模型不接入历史通道
+//   - 其它 / 空      → 返回 error，避免误拉到陌生 vo
+//
+// 设计要点：
+//  1. 与 service/forecast_data_service.go resolveDeviceType 功能重叠但允许 task 层
+//     本地调用，避免跨包 import；规则完全一致；
+//  2. 返回 error 而非静默默认值，是为了避免新增的 model_type 字段拼写错误时拉不到
+//     历史却被预测任务"静默继续"；建议运维核对台账命名后再启动预测。
+func resolveDeviceType(modelType string) (string, error) {
+	key := strings.ToUpper(strings.TrimSpace(modelType))
+	switch key {
+	case "PHOTOVOLTAIC", "PV":
+		return "PHOTOVOLTAIC", nil
+	case "LOAD", "NORMAL_LOAD":
+		return "NORMAL_LOAD", nil
+	case "STORAGE":
+		return "STORAGE", nil
+	case "TRANSFORMER":
+		return "TRANSFORMER", nil
+	case "WEATHER":
+		return "", fmt.Errorf("气象模型不接入历史通道")
+	case "":
+		return "", fmt.Errorf("model_type 为空，无法决定上游历史通道")
+	default:
+		return "", fmt.Errorf("未知的 model_type=%q，无法映射到上游设备类型", modelType)
+	}
+}
 
 // normalizeHistoryTo15MinBuckets 把上游拉到的历史点规整为 672 个 15min 整倍数点。
 //

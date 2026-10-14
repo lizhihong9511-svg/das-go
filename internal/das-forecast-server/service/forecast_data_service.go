@@ -134,7 +134,7 @@ func (f forecastDataService) BatchSave(context *gin.Context, rows []*forecastdat
 //
 // 数据源：本地 t_base_forecast_model；后续若需要走 HTTP 调用，
 // 切到 httpclient.PredictionClient.ListActiveMrids 即可。
-func (f forecastDataService) ListActiveMrids(context *gin.Context) ([]string, error) {
+func (f forecastDataService) ListActiveMrids(context *gin.Context) ([]*tbaseforecastmodel.TBaseForecastModel, error) {
 	var models []*tbaseforecastmodel.TBaseForecastModel
 	if err := f.srv.Store().GetGORMDB().WithContext(context).
 		Table(tbaseforecastmodel.TableNameTBaseForecastModel).
@@ -142,19 +142,7 @@ func (f forecastDataService) ListActiveMrids(context *gin.Context) ([]string, er
 		Find(&models).Error; err != nil {
 		return nil, err
 	}
-	seen := make(map[string]struct{}, len(models))
-	out := make([]string, 0, len(models))
-	for _, m := range models {
-		if m.Mrid == "" {
-			continue
-		}
-		if _, ok := seen[m.Mrid]; ok {
-			continue
-		}
-		seen[m.Mrid] = struct{}{}
-		out = append(out, m.Mrid)
-	}
-	return out, nil
+	return models, nil
 }
 
 // ListHistoryLoad 按 mrid + 时间范围通过 yfk-common-dataquery HTTP 接口
@@ -179,7 +167,45 @@ func (f forecastDataService) ListActiveMrids(context *gin.Context) ([]string, er
 //   - mrid/startTime/endTime 缺失或解析失败 → 业务错误；
 //   - HTTP 调用 / YfkResponse code != 200 → 错误原样抛回；
 //   - 数据为空 → 返回空切片（不报错），由调用方自行判定"历史不足"。
-func (f forecastDataService) ListHistoryLoad(context *gin.Context, mrid, startTime, endTime string) ([]*api.TrainLoadPoint, error) {
+
+// resolveDeviceType 把 model_type 字符串规范化为上游 yfk-common-dataquery 接受的
+// 设备类型白名单（HistoryRecordVo.Mrid 取值）。
+//
+// 支持的形态：
+//   - "Photovoltaic" / "photovoltaic" / "PHOTOVOLTAIC" → "PHOTOVOLTAIC"
+//   - "Load"         / "load"         / "NORMAL_LOAD" → "NORMAL_LOAD"
+//   - "Storage"      / "storage"      / "STORAGE"      → "STORAGE"
+//   - "Transformer"  / "transformer"  / "TRANSFORMER"  → "TRANSFORMER"
+//   - "Weather"      / "weather"      / "WEATHER"      → 无（暂未启用）
+//   - 空串 / 未知    → "PHOTOVOLTAIC"（保持旧行为，向后兼容）
+//
+// 返回：上游可接受的设备类型字符串切片（与 YfkDataQueryClient.GetRadioAreaHistoryUserList
+// 的 variadic deviceTypes 对齐），任意一张表匹配即返数据；多值时上游按并集去重。
+//
+// 说明：设备类型属于上游约定常量（case-insensitive 接受），这里统一 ToUpper 输出
+// 与 yfk_dataquery_client.go 中的白名单 / 日志一致；约定变更需同步 update。
+func resolveDeviceType(modelType string) ([]string, error) {
+	key := strings.ToUpper(strings.TrimSpace(modelType))
+	switch key {
+	case "", "PHOTOVOLTAIC", "PV":
+		return []string{"PHOTOVOLTAIC"}, nil
+	case "LOAD", "NORMAL_LOAD":
+		return []string{"NORMAL_LOAD"}, nil
+	case "STORAGE":
+		return []string{"STORAGE"}, nil
+	case "TRANSFORMER":
+		return []string{"TRANSFORMER"}, nil
+	case "WEATHER":
+		return nil, errors.WithCode(code.ErrBusinessCode, "气象模型不接入负荷历史通道: model_type=Weather")
+	default:
+		// 未知类型不静默猜，避免误拉到陌生表：
+		//   显式报错让 controller 在 4xx 时把字段值回传前端，便于核对台账命名规范。
+		return nil, errors.WithCode(code.ErrBusinessCode,
+			"未知的 model_type，无法映射到上游设备类型: %q（应为 Photovoltaic / Load / Storage / Transformer）",
+			modelType)
+	}
+}
+func (f forecastDataService) ListHistoryLoad(context *gin.Context, mrid, startTime, endTime, deviceType string) ([]*api.TrainLoadPoint, error) {
 	if mrid == "" {
 		return nil, errors.WithCode(code.ErrBusinessCode, "mrid不能为空")
 	}
@@ -193,13 +219,21 @@ func (f forecastDataService) ListHistoryLoad(context *gin.Context, mrid, startTi
 		return nil, errors.WithCode(code.ErrBusinessCode, "end_time格式错误")
 	}
 
+	// deviceType 由调用方按 model_type 派生（PV/Load/...），service 层不再硬编码。
+	// 解析 → 校验 → 兜底，避免空串把上游白名单覆盖成无过滤。
+	allowedDeviceTypes, err := resolveDeviceType(deviceType)
+	if err != nil {
+		return nil, err
+	}
+
 	client := httpclient.NewYfkDataQueryClient()
-	// 仅取光伏数据：上游按设备类型分组（TRANSFORMER/PHOTOVOLTAIC/STORAGE），
-	// 光伏/储能在 "PHOTOVOLTAIC" vo 下；这里硬编码白名单，按未来业务扩展追加。
+	// 上游按设备类型分组（TRANSFORMER/PHOTOVOLTAIC/STORAGE/NORMAL_LOAD），
+	// vo.Mrid 取值是 upstream 约定字符串常量；resolved 列表由调用方按 model_type 派生，
+	// 派生规则见 prediction_task.go:resolveDeviceType。
 	pts, err := client.GetRadioAreaHistoryUserList(
 		context.Request.Context(),
 		mrid, startTime, endTime,
-		"PHOTOVOLTAIC",
+		allowedDeviceTypes...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("拉取真实历史负荷失败: %w", err)
@@ -668,6 +702,7 @@ func (f forecastDataService) DecomposeLoadCurve(context *gin.Context, dto api.De
 	histRows, err := f.ListHistoryLoad(context, dto.Mrid,
 		histStart.Format("2006-01-02 15:04:05"),
 		histEnd.Format("2006-01-02 15:04:05"),
+		dto.ModelType,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("拉取历史负荷失败: %w", err)
