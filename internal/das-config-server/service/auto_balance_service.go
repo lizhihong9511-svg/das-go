@@ -623,6 +623,26 @@ func (s *autoBalanceService) StartWithProcess(ctx context.Context, microgridMrid
 	return s.Start(ctx, microgridMrid)
 }
 
+// StartWithProcessFreshSession 业务段切换场景专用:同 processMrid 主动切到新段(并网失败/离网成功/并网成功等),
+//
+//	强制 GenerateSnowflakeIDStr 生成新 sessionMrid,完全跳过 L3 续接。
+//
+// 与 StartWithProcess 的关键区别:
+//
+//   - StartWithProcess: 用于 service 异常重启恢复(auto_balance_recovery.go),业务段没变,
+//     应续接老 sm 让前端按 sm 聚合的历史保持连续。
+//   - StartWithProcessFreshSession: 用于业务主动段切换(订阅黑启动状态机步骤回调),业务段变了,
+//     必须新 sm 让前端按 sm 聚合时看到"断点"——并网前自平衡 vs 并网失败后自平衡是不同段。
+//
+// sm 由方法内部统一生成,不接受外部传入,避免业务方误用。
+func (s *autoBalanceService) StartWithProcessFreshSession(ctx context.Context, microgridMrid, processMrid string) error {
+	s.setProcessMrid(microgridMrid, processMrid)
+	sm := utils.GenerateSnowflakeIDStr()
+	s.setSessionMrid(microgridMrid, sm)
+	log.Infof("微网%s 业务段切换,强制新 sm=%s (同 pm 主动切段)", microgridMrid, sm)
+	return s.Start(ctx, microgridMrid)
+}
+
 // StartWithProcessAndSession 显式控制 sessionMrid 的变体,跳过 L3 恢复。
 // 用途:业务上需要"我指定一个新段 ID"时(如同 processMrid 下重试,
 //
@@ -2561,6 +2581,19 @@ func (s *autoBalanceService) StartGridSOCMaintenance(ctx context.Context, microg
 func (s *autoBalanceService) StartGridSOCMaintenanceWithProcess(ctx context.Context, microgridMrid, processMrid string) error {
 	s.setProcessMrid(microgridMrid, processMrid)
 	s.setSessionMrid(microgridMrid, s.resolveSessionMrid(ctx, microgridMrid, processMrid))
+	return s.StartGridSOCMaintenance(ctx, microgridMrid)
+}
+
+// StartGridSOCMaintenanceWithProcessFreshSession 业务段切换场景专用(并网SOC维护版):同 processMrid
+//
+//	主动切到新段(并网成功),强制生成新 sessionMrid,完全跳过 L3 续接。
+//
+// 语义同 StartWithProcessFreshSession,详见该方法注释。
+func (s *autoBalanceService) StartGridSOCMaintenanceWithProcessFreshSession(ctx context.Context, microgridMrid, processMrid string) error {
+	s.setProcessMrid(microgridMrid, processMrid)
+	sm := utils.GenerateSnowflakeIDStr()
+	s.setSessionMrid(microgridMrid, sm)
+	log.Infof("微网%s 业务段切换,强制新 sm=%s (同 pm 主动切段,SOC维护)", microgridMrid, sm)
 	return s.StartGridSOCMaintenance(ctx, microgridMrid)
 }
 

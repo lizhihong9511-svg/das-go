@@ -264,7 +264,8 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 			log.Infof("[自平衡-黑启动协同] 微网%s并网成功,启动并网SOC维护(自动取消光伏限功率)",
 				stateMsg.MicrogridMrid)
 			ctx := context.Background()
-			if err := autoBalanceSvcIns.StartGridSOCMaintenanceWithProcess(ctx, stateMsg.MicrogridMrid, processMrid); err != nil {
+			// 业务段切换:并网前自平衡 vs 并网后SOC维护是不同段,强制新 sm(避免前端按 sm 聚合时把两段并到一起)
+			if err := autoBalanceSvcIns.StartGridSOCMaintenanceWithProcessFreshSession(ctx, stateMsg.MicrogridMrid, processMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动并网SOC维护失败: %v", err)
 			} else {
 				// 稳态: 记录 SOC 维护, 重启时按此恢复
@@ -276,7 +277,9 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 				stateMsg.MicrogridMrid)
 			autoBalanceSvcIns.StopGridSOCMaintenance(stateMsg.MicrogridMrid)
 			ctx := context.Background()
-			if err := autoBalanceSvcIns.StartWithProcess(ctx, stateMsg.MicrogridMrid, processMrid); err != nil {
+			// 业务段切换:并网前自平衡 vs 并网失败后自平衡是不同段,强制新 sm
+			// (避免前端按 sm 聚合时把"并网前 + 并网后"两段当成一段连续历史)
+			if err := autoBalanceSvcIns.StartWithProcessFreshSession(ctx, stateMsg.MicrogridMrid, processMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
 			} else {
 				// 稳态: 记录自平衡, 重启时按此恢复
@@ -304,7 +307,8 @@ func handleAutoBalanceBlackStartMessage(topic string, payload []byte) {
 			log.Infof("[自平衡-黑启动协同] 微网%s黑启动离网成功,开启自平衡调控",
 				stateMsg.MicrogridMrid)
 			autoBalanceSvcIns.StopGridSOCMaintenance(stateMsg.MicrogridMrid)
-			if err := autoBalanceSvcIns.StartWithProcess(ctx, stateMsg.MicrogridMrid, processMrid); err != nil {
+			// 业务段切换:黑启动离网前的"等待启动阶段"(无 sm 持久化) → 离网成功后开始自平衡是不同段,强制新 sm
+			if err := autoBalanceSvcIns.StartWithProcessFreshSession(ctx, stateMsg.MicrogridMrid, processMrid); err != nil {
 				log.Errorf("[自平衡-黑启动协同] 启动自平衡服务失败: %v", err)
 			} else {
 				// 稳态: 记录自平衡, 重启时按此恢复

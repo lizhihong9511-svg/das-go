@@ -1129,6 +1129,15 @@ type AutoBalanceService interface {
 	StartWithProcessAndSession(ctx context.Context, microgridMrid, processMrid, sessionMrid string) error
 	// StartGridSOCMaintenanceWithProcessAndSession 同上,用于并网SOC维护。
 	StartGridSOCMaintenanceWithProcessAndSession(ctx context.Context, microgridMrid, processMrid, sessionMrid string) error
+	// StartWithProcessFreshSession 业务段切换场景:同 processMrid 主动切到新段(并网失败/离网成功/并网成功等),
+	//   强制生成新 sessionMrid(GenerateSnowflakeIDStr),完全跳过 L3 续接。
+	// 与 StartWithProcess(L3 续接)的关键区别:
+	//   - StartWithProcess: 用于 service 异常重启恢复,业务段没变,应续接老 sm 让前端按 sm 聚合的历史保持连续。
+	//   - StartWithProcessFreshSession: 用于业务主动段切换(订阅黑启动状态机步骤回调),业务段变了,必须新 sm 让前端按 sm 看到"断点"。
+	// 不接受外部传入 sm(避免调用方误用),统一由方法内部生成。
+	StartWithProcessFreshSession(ctx context.Context, microgridMrid, processMrid string) error
+	// StartGridSOCMaintenanceWithProcessFreshSession 同上,并网SOC维护版本。
+	StartGridSOCMaintenanceWithProcessFreshSession(ctx context.Context, microgridMrid, processMrid string) error
 	// StopGridSOCMaintenance 停止指定微网的并网SOC维护服务
 	StopGridSOCMaintenance(microgridMrid string)
 	// GetMode 获取指定微网的当前运行模式
