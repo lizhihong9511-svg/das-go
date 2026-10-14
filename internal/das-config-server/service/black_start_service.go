@@ -1936,6 +1936,7 @@ func (b *blackStartService) saveRecord(c context.Context, record *tblackstartpro
 			"process_status",
 			"record_end_time",
 			"process_down_reason",
+			"had_on_grid",
 		}),
 	}).Create(record).Error
 	if err != nil {
