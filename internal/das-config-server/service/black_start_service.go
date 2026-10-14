@@ -782,7 +782,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		restoreMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartRecover, "", restoreSuccess, adjustResult.Iter, adjustResult.VoltageRate, blackStartProcess.Mrid)
 		history.SmallStepFive = b.marshalMust(restoreMsg)
 		history.RestoreInfo = b.marshalIndentMust(restoreInfo)
-		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, restoreMsg); !mqRes {
+		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, history); !mqRes {
 			log.Errorf("mqtt发布并网恢复消息失败,switchMrid:%s", switchMrid)
 		}
 		//通知主站并网成功并且存盘
@@ -819,7 +819,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	b.publishUploadMsg(c, controller, status)
 	//发送告警消息
 	b.publishAlarmMsg(c, controller, status)
-	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, reportMsg); !mqRes {
+	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, history); !mqRes {
 		log.Errorf("mqtt发布并网报告消息失败,switchMrid:%s", switchMrid)
 	}
 	blackStartProcess.ProcessStatus = constant.AutoBalance
