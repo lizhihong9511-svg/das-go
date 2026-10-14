@@ -1036,7 +1036,7 @@ func (b *blackStartService) CutOffHeavyLoads(c context.Context, microgridMrid st
 				area.Status = "fail"
 			}
 			area.OperateTime = time.Now().Format("2006-01-02 15:04:05")
-			history.RestoreInfo = b.marshalIndentMust(bigPowerAndPv)
+			history.CutOffInfo = b.marshalIndentMust(bigPowerAndPv)
 			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Removal, 0, false, history); !mqRes {
 				log.Errorf("推送前端MQ异常: %v", mqRes)
 			}
@@ -1062,7 +1062,7 @@ func (b *blackStartService) CutOffHeavyLoads(c context.Context, microgridMrid st
 				area.Status = "fail"
 			}
 			area.OperateTime = time.Now().Format("2006-01-02 15:04:05")
-			history.RestoreInfo = b.marshalIndentMust(bigPowerAndPv)
+			history.CutOffInfo = b.marshalIndentMust(bigPowerAndPv)
 			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Removal, 0, false, history); !mqRes {
 				log.Errorf("推送前端MQ异常: %v", mqRes)
 			}
