@@ -114,6 +114,14 @@ feature:
   profiling: true # 开启性能分析, 可以通过 <host>:<port>/debug/pprof/地址查看程序栈、线程等系统信息，默认值为 true
 
 
+# ===== FA故障处理业务配置 =====
+#是否遥控
+issendYkCmd: 1
+#是否加入区间设备校验
+isIntervalDeviceCheck: 0
+#是否加入隔离设备校验
+isIsolationDeviceCheck: 0
+
 # ===== 定时任务配置 =====
 scheduled-task:
   enable: true  # 定时任务总开关
@@ -136,3 +144,7 @@ client:
   das-config-server:
     http:
       base-path: ${DAS_CONFIG_SERVER:http://192.168.59.164:41123}
+  # 基础业务服务（设备挂牌查询）
+  das-basic-server:
+    http:
+      base-path: ${DAS_BASIC_SERVER:http://192.168.59.164:41124}

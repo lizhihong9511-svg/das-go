@@ -140,6 +140,7 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 			tm = t.UnixMilli()
 		}
 	}
+	// TODO 推送事件告警
 	log.Info("推送事件告警 ", zap.Any("告警内容", strValue), zap.Any("time", tm))
 
 	// 根据过流信号进行故障定位，获取故障区间
@@ -162,6 +163,7 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 	if faultRecordTable.KeepClose == 1 {
 		faultTypeEnum = enums.FaultTypeTransient
 	}
+	// 更新故障自愈记录：与 Java 一致，无论瞬时/永久故障均执行更新
 	now := time.Now()
 	err = s.faultRecoveryRecordRepo.Update(ctx, &api.FaultRecoveryRecord{
 		FaultId:       faultId,
@@ -172,6 +174,9 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 			UpdateTime: &now,
 		},
 	})
+	if err != nil {
+		log.Error("更新故障自愈记录失败", zap.String("faultId", faultId), zap.Error(err))
+	}
 
 	if faultRecordTable.KeepClose == 1 {
 		log.Info("瞬时故障", zap.String("faultId", faultId))

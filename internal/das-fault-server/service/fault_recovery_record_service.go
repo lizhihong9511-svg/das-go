@@ -16,6 +16,7 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
@@ -35,6 +36,8 @@ type FaultRecoveryRecordService interface {
 	QueryExecutingRecoveryRecordList(ctx context.Context, region string) ([]*api.FaultRecoveryRecordDTO, error)
 	CreateFaultRecoveryRecord(ctx context.Context, graphId, tripEquipId string,
 		faultInfoDTO *api.FaultInfoDTO, protectInfoDevIDs []string, faultType enums.FaultRecoveryTypeEnum) error
+	CreateFaultRecoveryRecord2(ctx context.Context, graphId, tripEquipId string,
+		faultInfoDTO *api.FaultInfoDTO, yxDataList []*api.YxItem, faultType enums.FaultRecoveryTypeEnum) error
 }
 
 type faultRecoveryRecordService struct {
@@ -259,6 +262,145 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 	err = s.faultRecoveryRecordRepo.CreateFaultRecoveryRecord(ctx, &faultRecoveryRecord)
 	if err != nil {
 		return errors.WithCode(code.ErrBusinessCode, "创建故障自愈记录失败: %v", err)
+	}
+	return nil
+}
+
+// CreateFaultRecoveryRecord2 创建故障自愈记录（对应 Java createFaultRecoveryRecord2）。
+// 与 CreateFaultRecoveryRecord 的差异：判定依据中保护动作的时间取遥信真实信号时间
+// （yxItem.LastTime），断路器分闸时间取故障记录的 happentime；并将判定依据同步写入
+// Redis（FA_JUDGE_SIGNAL+faultId，有效期180天）。
+func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord2(ctx context.Context, graphId, tripEquipId string,
+	faultInfoDTO *api.FaultInfoDTO, yxDataList []*api.YxItem, faultType enums.FaultRecoveryTypeEnum) error {
+
+	if graphId == "" {
+		return errors.WithCode(code.ErrBusinessCode, "图形ID为空")
+	}
+	faultId := faultInfoDTO.FaultID
+	if faultId == "" {
+		return errors.WithCode(code.ErrBusinessCode, "faultId为空")
+	}
+	if tripEquipId == "" {
+		log.Error("tripSwitchId为空")
+	}
+	if len(yxDataList) == 0 {
+		log.Error("yxDataList为空", zap.String("faultId", faultId))
+		return errors.WithCode(code.ErrBusinessCode, "保护信号为空")
+	}
+	redisClient := s.redisClientDB1
+	faultRecord := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	if faultRecord == nil {
+		return errors.WithCode(code.ErrBusinessCode, "faultRecord为空,faultId:%s", faultId)
+	}
+
+	// 保护信号归属设备ID集合
+	protectionSwitchIds := make([]string, 0, len(yxDataList))
+	for _, item := range yxDataList {
+		if item != nil && item.EquipmentMrid != "" {
+			protectionSwitchIds = append(protectionSwitchIds, item.EquipmentMrid)
+		}
+	}
+
+	dasGraphHttpClient := dasclient.NewDasGraphHttpClient()
+	// 查询保护开关节点信息
+	proDevNodeMap, err := dasGraphHttpClient.TopoAnalysisService().QueryNodeMapByIds(ctx, protectionSwitchIds)
+	if err != nil {
+		return errors.WithCode(code.ErrBusinessCode, "查询保护开关节点信息失败: %v", err)
+	}
+	// 获取故障开关信息
+	yfkHttpClient := yfkclient.NewYfkHttpClient()
+	faultEquipmentInfo, err := yfkHttpClient.EquipmentService().ListVo(ctx, tripEquipId)
+	if err != nil {
+		log.Error("通过配置服务-获取故障开关信息失败", zap.Error(err))
+	}
+	if faultEquipmentInfo == nil {
+		node, err := dasGraphHttpClient.TopoAnalysisService().QuerySingleNode(ctx, tripEquipId)
+		if err != nil {
+			return errors.WithCode(code.ErrBusinessCode, "查询节点信息失败: %v", err)
+		}
+		faultEquipmentInfo = &equipment.EquipmentPageVO{
+			Mrid: node.ID,
+			Name: node.Name,
+		}
+		log.Info("通过拓扑服务-查询节点信息成功（QuerySingleNode）", zap.String("Mrid", node.ID), zap.String("Name", node.Name))
+	}
+
+	// 构建判定依据：保护动作项使用遥信真实信号时间
+	var judgeBasisItemDTOList []api.JudgeBasisItemDTO
+	if len(proDevNodeMap) > 0 {
+		for _, item := range yxDataList {
+			if item == nil {
+				continue
+			}
+			node := proDevNodeMap[item.EquipmentMrid]
+			if node == nil {
+				continue
+			}
+			judgeBasisItemDTOList = append(judgeBasisItemDTOList, api.JudgeBasisItemDTO{
+				Time:       time.UnixMilli(item.LastTime).Format("2006-01-02 15:04:05.000"),
+				SignalType: enums.SignalProtectAction,
+				DeviceId:   item.EquipmentMrid,
+				DeviceName: node.Name,
+			})
+		}
+		// 断路器分闸项，时间取故障记录 happentime
+		judgeBasisItemDTOList = append(judgeBasisItemDTOList, api.JudgeBasisItemDTO{
+			Time:       faultRecord.HappenTime,
+			SignalType: enums.SignalBreakerOpen,
+			DeviceId:   faultEquipmentInfo.Mrid,
+			DeviceName: faultEquipmentInfo.Name,
+		})
+	}
+	if len(judgeBasisItemDTOList) > 0 {
+		judgeBasisJSON, _ := json.Marshal(judgeBasisItemDTOList)
+		// 判定依据存入Redis，有效期180天
+		if err := redisClient.Set(ctx, constant.FA_JUDGE_SIGNAL+faultId, string(judgeBasisJSON), 180*24*time.Hour).Err(); err != nil {
+			log.Error("判定依据写入Redis失败", zap.String("faultId", faultId), zap.Error(err))
+		}
+	}
+
+	startCondition := faultRecord.Protype
+	// 跳闸描述
+	faTripDesc := fmt.Sprintf("%s %s跳闸", faultRecord.HappenTime, faultRecord.TripEquipmentName)
+	faultTypeEnum := enums.FaultTypeTrip
+	if faultRecord.KeepClose == 1 {
+		faultTypeEnum = enums.FaultTypeTransient
+	}
+
+	faultTime := faultInfoDTO.FaultList[0].Datetime
+	parseTime, err := time.Parse("2006-01-02 15:04:05.000", faultTime)
+	if err != nil {
+		return errors.WithCode(code.ErrBusinessCode, "解析故障时间失败: %v", err)
+	}
+
+	intGraphId, _ := strconv.ParseUint(graphId, 10, 64)
+	judgeBasisJSON, _ := json.Marshal(judgeBasisItemDTOList)
+
+	faultRecoveryRecord := api.FaultRecoveryRecord{
+		FaultId:          faultId,
+		RecordNumber:     faultRecord.RecordID,
+		ErrorMessage:     faTripDesc,
+		StartCondition:   startCondition,
+		SnapName:         faultRecord.AreaDescribe,
+		RegionId:         faultInfoDTO.RegionId,
+		StationId:        faultRecord.StationID,
+		StationName:      faultRecord.StationName,
+		FeederId:         faultInfoDTO.FeederID,
+		FeederName:       faultRecord.FeederName,
+		GraphId:          intGraphId,
+		OperateResult:    enums.OperateResultUnExecute,
+		ExecuteMethod:    enums.ExecuteMethodAutomatic,
+		TripGateId:       faultEquipmentInfo.Mrid,
+		TripGateName:     faultEquipmentInfo.Name,
+		OperationVersion: 1,
+		FaultType:        faultType,
+		FaultTypeEnum:    faultTypeEnum,
+		JudgeBasisJson:   string(judgeBasisJSON),
+		CreateTime:       &parseTime,
+	}
+	err = s.faultRecoveryRecordRepo.CreateFaultRecoveryRecord(ctx, &faultRecoveryRecord)
+	if err != nil {
+		return errors.WithCode(code.ErrBusinessCode, "创建故障自愈记录失败[createFaultRecoveryRecord2]: %v", err)
 	}
 	return nil
 }

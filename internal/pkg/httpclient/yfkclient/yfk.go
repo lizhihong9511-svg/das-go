@@ -106,6 +106,10 @@ func (c *yfkHTTPClient) BaseTagService() httpclient.BaseTagService {
 	return newBaseTag(c.baseClient)
 }
 
+func (c *yfkHTTPClient) NewTagService() httpclient.NewTagService {
+	return newNewTag(c.baseClient)
+}
+
 func (c *yfkHTTPClient) TopoToolboxService() httpclient.TopoToolboxService {
 	return newTopoToolbox(c.baseClient)
 }

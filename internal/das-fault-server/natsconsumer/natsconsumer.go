@@ -3,19 +3,14 @@ package natsconsumer
 import (
 	"fmt"
 
+	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/pkg/message"
-)
-
-const (
-	FaultYxChangeTopic = "ZNYFK_DTCHG_FAULT"
-	ConsumerGroupFA    = "das-fault-consumer-fa"
-	ConsumerGroupSave  = "das-fault-consumer-save"
 )
 
 func RegisterConsumers(registry *message.NATSConsumerRegistry) error {
 	if err := registry.Register(message.ConsumerConfig{
-		Subject:      FaultYxChangeTopic,
-		QueueGroup:   ConsumerGroupFA,
+		Subject:      constant.FaultYxChangeTopic,
+		QueueGroup:   constant.YXConsumerGroup,
 		Handler:      handleYxChangeFault,
 		UseJetStream: false,
 		ManualAck:    false,
@@ -24,8 +19,8 @@ func RegisterConsumers(registry *message.NATSConsumerRegistry) error {
 	}
 
 	if err := registry.Register(message.ConsumerConfig{
-		Subject:      FaultYxChangeTopic,
-		QueueGroup:   ConsumerGroupSave,
+		Subject:      constant.FaultYxChangeTopic,
+		QueueGroup:   constant.YXConsumerGroupSave,
 		Handler:      saveYxChangeSignal,
 		UseJetStream: false,
 		ManualAck:    false,

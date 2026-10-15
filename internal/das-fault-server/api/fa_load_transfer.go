@@ -204,4 +204,6 @@ type LoadTransferAnalysisDTO struct {
 	TransferAreaNo int `json:"transferAreaNo"`
 	// 是否负荷拆分方案
 	IsLoadSplitter bool `json:"isloadSplitter"`
+	// 是否方案固化（固化线路）
+	IsFixedLine bool `json:"isFixedLine"`
 }
