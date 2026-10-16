@@ -348,7 +348,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 			}
 		}
 
-		// 把故障区域连接的馈线段着黄色（对齐Java：仅当跳闸开关处于分闸状态时才着色）
+		// 把故障区域连接的馈线段着黄色（仅当跳闸开关处于分闸状态时才着色）
 		if onOff {
 			for _, FaAreaEnddevCon := range topoList {
 				devType := FaAreaEnddevCon.Type

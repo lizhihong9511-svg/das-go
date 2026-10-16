@@ -144,6 +144,7 @@ type ScadaYxService interface {
 }
 
 type RemoteControlService interface {
+	SendYkCmd(ctx context.Context, ctrlReqInfo *model.CtrlReqInfo) (string, error)
 	SendPwYkCmd(ctx context.Context, ctrlReqInfo *model.CtrlReqInfo) (string, error)
 	SendPwParamCmd(ctx context.Context, paramReqInfo *model.PWParamReqInfo) (string, error)
 }

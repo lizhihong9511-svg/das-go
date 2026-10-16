@@ -77,7 +77,7 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 
 	redisClient := s.redisClientDB1
 
-	// 判定依据：优先解析DB中的judgeBasisJson，失败时回退读取Redis（对齐Java）
+	// 判定依据：优先解析DB中的judgeBasisJson，失败时回退读取Redis
 	judgeBasisItemDTOList, err := JsonToJudgeBasisList(faultRecoveryRecord.JudgeBasisJson)
 	if err != nil {
 		log.Warn("judgeBasisJson解析失败，回退读取Redis判定依据数据", zap.Error(err), zap.String("faultId", faultId))
@@ -203,7 +203,7 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 		if o.ProcessType != enums.ProcessTypeLoadShift {
 			continue
 		}
-		// 对齐Java：仅取 BlockSchemeSelected == 1 的操作票
+		// 仅取已选择(BlockSchemeSelected == 1)的操作票
 		if o.BlockSchemeSelected != 1 {
 			continue
 		}

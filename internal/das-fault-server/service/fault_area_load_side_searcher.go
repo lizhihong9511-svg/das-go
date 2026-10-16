@@ -13,7 +13,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// faTagList 禁止隔离的挂牌类型名称列表（对齐Java FaConstants.taglist，待配置补充）
+// faTagList 禁止隔离的挂牌类型名称列表（待配置补充）
 var faTagList = []string{}
 
 // StopType 停止类型枚举
@@ -353,7 +353,7 @@ func (s *FaultAreaLoadSideSearcher) checkStopCondition(devID string) *StopReason
 			}
 		}
 
-		// 4.4 判断设备退投运状态（对齐Java baseEquipmentService.getById）
+		// 4.4 判断设备退投运状态
 		baseFaEquipment2, _ := s.equipmentService.ListVo(context.Background(), parentID)
 		activeStatus := device.DebugState
 		activeStatus2 := ""

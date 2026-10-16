@@ -744,7 +744,7 @@ func (s *faLoadTransferService) getCriticalDevFromAreaInfo(faultId string) []*gr
 	return criticalDevs
 }
 
-// isDownstreamOfTieSwitch BFS判断联络开关是否在故障区间边界开关的拓扑下游（对齐Java isDownstreamOfTripSwitch）
+// isDownstreamOfTieSwitch BFS判断联络开关是否在故障区间边界开关的拓扑下游
 func (s *faLoadTransferService) isDownstreamOfTieSwitch(tieSwitchId string, faultCriticalDevID string) bool {
 	if s.graphFaData == nil {
 		return false

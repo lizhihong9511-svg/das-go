@@ -720,7 +720,8 @@ func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.Swi
 		Data: data,
 	}
 
-	result, err := f.ykfHttpClient.RemoteControlService().SendPwYkCmd(ctx, ctrlReqInfo)
+	// 通过config服务的sendYkCmd接口下发（mrid已换算为遥控点mrid）
+	result, err := f.ykfHttpClient.RemoteControlService().SendYkCmd(ctx, ctrlReqInfo)
 	if err != nil {
 		log.Error("下发遥控命令失败", zap.String("deviceName", switchDTO.Name), zap.Error(err))
 		return err

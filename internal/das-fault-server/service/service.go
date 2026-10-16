@@ -70,6 +70,7 @@ func (s *Service) FaultProcessRecordService() FaultProcessRecordService {
 		s.FaultSectionJudgeService(),
 		s.FaultRecoveryRecordService(),
 		s.FaLoadTransferService(),
+		s.FaBasicFunction(),
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
 		s.topoClient.TopoAnalysisService(),

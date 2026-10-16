@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"strconv"
+
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -40,7 +42,7 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 	g.POST("/releaseFaultInterval", faultProcessRecordCtrl.releaseFaultInterval)
 	g.POST("/faultIsolation", faultProcessRecordCtrl.faultIsolation)
 	g.POST("/faultRecovery", faultProcessRecordCtrl.faultRecovery)
-	g.GET("/loadTransfer", faultProcessRecordCtrl.loadTransfer)
+	g.POST("/loadTransfer", faultProcessRecordCtrl.loadTransfer)
 
 }
 
@@ -154,7 +156,8 @@ func (c *FaultProcessRecordController) confirmScheme(ctx *gin.Context) {
 
 	if loadTransferAnalysisDTOList == nil {
 		log.Error("方案确认请求体为空")
-		response.WriteDasResponse(ctx, nil, "方案确认请求体为空")
+		// 返回失败响应
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "请求体不能为空"), nil)
 		return
 	}
 	result, err := c.faultProcessRecordService.ConfirmScheme(ctx, loadTransferAnalysisDTOList)
@@ -202,16 +205,37 @@ func (c *FaultProcessRecordController) executeSchemeOne(ctx *gin.Context) {
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/executeScheme [post]
 func (c *FaultProcessRecordController) executeScheme(ctx *gin.Context) {
+	// 优先从 URL query 读取参数，为空时回退从 JSON body 读取
+	faultId := ctx.Query("faultId")
+	executeMethodStr := ctx.Query("executeMethod")
+	var executeMethod int
+	if executeMethodStr != "" {
+		v, err := strconv.Atoi(executeMethodStr)
+		if err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, "executeMethod必须为整数: %v", err), nil)
+			return
+		}
+		executeMethod = v
+	}
 
-	var req struct {
-		FaultId       string `json:"faultId"`
-		ExecuteMethod int    `json:"executeMethod"`
+	if faultId == "" || executeMethodStr == "" {
+		var req struct {
+			FaultId       string `json:"faultId"`
+			ExecuteMethod int    `json:"executeMethod"`
+		}
+		if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+			return
+		}
+		if faultId == "" {
+			faultId = req.FaultId
+		}
+		if executeMethodStr == "" {
+			executeMethod = req.ExecuteMethod
+		}
 	}
-	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	result, err := c.faultProcessRecordService.ExecuteScheme(ctx, req.FaultId, req.ExecuteMethod)
+
+	result, err := c.faultProcessRecordService.ExecuteScheme(ctx, faultId, executeMethod)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
@@ -320,7 +344,7 @@ func (c *FaultProcessRecordController) faultRecovery(ctx *gin.Context) {
 // @Produce     JSON
 // @Param       faultId query string true "故障ID"
 // @Success     200 {object} response.DasResponse
-// @Router      /faultProcessRecord/loadTransfer [get]
+// @Router      /faultProcessRecord/loadTransfer [post]
 func (c *FaultProcessRecordController) loadTransfer(ctx *gin.Context) {
 	faultId := ctx.Query("faultId")
 
