@@ -130,13 +130,18 @@ func run(opts *options.Options) app.RunFunc {
 		})
 		weatherTask.Start()
 
-		// 启动预测定时任务（每日 23:55:00）。
+		// 启动预测定时任务（默认每日 23:55:00）。
 		// 行为：遍历 t_base_forecast_model 中 status='Apply' 的 Mrid，
 		// 取过去 7 天历史 + 当前温度，调预测接口得到未来 1 天 96 点并落库。
 		// URL 路由：PredictionClient.Forecast 按 (model_type, algorithm_type) 查自身 urls 字段，
 		// 命中则调真实上游，未命中 / 上游失败则走 Mock（保证定时任务不挂、便于联调 / 演示）。
 		// 与 TrainingClient 完全对齐：构造函数接收 urls 注入到结构体，URL 表由
 		// NewDefaultPredictionClient() 内部从 options.GetPredictURLs() 读取。
+		//
+		// 配置：传 nil 让 NewPredictionTask 自动从 viper 读取 prediction_task.*
+		// （enabled / cron / lookback）。需要关闭或调整定时任务时改
+		// configs/das-forecast-server.yaml 或设置 PREDICTION_TASK_ENABLED 环境变量即可，
+		// 无需修改 / 重新编译 Go 代码。
 		predictionClient := httpclient.NewDefaultPredictionClient()
 		svcForPrediction := service.NewService()
 		predictionTask := task.NewPredictionTask(
@@ -144,11 +149,7 @@ func run(opts *options.Options) app.RunFunc {
 			svcForPrediction.WeatherDataService(),
 			svcForPrediction.ForecastModelService(),
 			predictionClient,
-			&task.PredictionTaskOptions{
-				Enable:   true,
-				Cron:     "0 55 23 * * *",
-				Lookback: 7,
-			},
+			nil, // 由 NewPredictionTask 自动从 prediction_task.* viper 配置读取
 		)
 		predictionTask.Start()
 

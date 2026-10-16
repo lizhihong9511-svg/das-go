@@ -130,6 +130,19 @@ forecast_train:
   # 误以为"系统坏了"。留空时使用默认文案。
   deny_message: "训练入口已被关闭（forecast_train.enabled=false），如需训练请在配置文件 / 环境变量中开启"
 
+# 预测定时任务开关（每日 23:55 触发预测落库）。
+#   - 展示服务器 / 演示环境通常希望"上传模型/查看结果"但不想每天定时跑预测
+#     （避免数据库写入、服务调度开销）。将 enabled 设为 false 即可禁用。
+#   - 默认 true（开启），与历史行为一致；关闭后：
+#       PredictionTask.Start() 直接 log "prediction task disabled" 退出，
+#       不进入 runOnce、不写 forecast_data_* 表、不调度下一次 timer。
+#   - 环境变量 PREDICTION_TASK_ENABLED 可覆盖（true/false 字符串）。
+#   - cron / lookback 同样可在此调整；cron 为 6 段式（秒 分 时 日 月 周）。
+prediction_task:
+  enabled: ${PREDICTION_TASK_ENABLED:true}
+  cron: "0 55 23 * * *"   # 每日 23:55:00 触发
+  lookback: 7            # 回看天数（取过去 7 天历史负荷作为预测入参）
+
 yfk-common-dataquery:
   http:
     base-path: ${YFK_DATAQUERY_SERVER:http://localhost:41151}

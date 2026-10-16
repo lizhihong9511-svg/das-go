@@ -7,6 +7,7 @@ package task
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
+	"github.com/spf13/viper"
 )
 
 // PredictionTaskOptions 预测定时任务配置。
@@ -32,6 +34,60 @@ const defaultPredictionCron = "0 55 23 * * *"
 
 // defaultPredictionLookback 默认回看天数。
 const defaultPredictionLookback = 7
+
+// prediction_task.* 配置 key 集中常量（与 forecast_train.* 风格对齐，便于跨文件引用 + 单测 mock）。
+const (
+	predictionTaskEnabledKey  = "prediction_task.enabled"
+	predictionTaskCronKey     = "prediction_task.cron"
+	predictionTaskLookbackKey = "prediction_task.lookback"
+)
+
+// loadPredictionTaskConfig 从 viper 读取 prediction_task.* 配置并组装 PredictionTaskOptions。
+//
+// 语义：
+//   - prediction_task.enabled 未配置时视为 true（向后兼容，避免升级后默认禁用预测任务）；
+//   - prediction_task.enabled 已配置时走 IsSet + GetString 解析，
+//     避免 viper.GetBool 对 "ture"/"yes" 这类 typo 静默返回 false 导致预测被误禁用；
+//   - cron 留空时使用默认 "0 55 23 * * *"；
+//   - lookback <= 0 / 未配置时使用默认 7；
+//   - 解析失败会 warn 一次但不会让 NewPredictionTask panic，方便 ops 即时改正。
+//
+// 与 forecast_train.isTrainEnabled 风格一致：集中常量、typo-safe、向后兼容。
+func loadPredictionTaskConfig() *PredictionTaskOptions {
+	opts := &PredictionTaskOptions{
+		Enable:   true,
+		Cron:     defaultPredictionCron,
+		Lookback: defaultPredictionLookback,
+	}
+	if viper.IsSet(predictionTaskEnabledKey) {
+		raw := viper.GetString(predictionTaskEnabledKey)
+		switch raw {
+		case "true", "True", "TRUE", "1", "yes", "YES", "on", "ON":
+			opts.Enable = true
+		case "false", "False", "FALSE", "0", "no", "NO", "off", "OFF":
+			opts.Enable = false
+		default:
+			log.Warnf("prediction_task.enabled=%q 无法解析，按默认 true 处理（请使用 true/false/1/0/yes/no/on/off）", raw)
+			opts.Enable = true
+		}
+	}
+	if viper.IsSet(predictionTaskCronKey) {
+		if c := strings.TrimSpace(viper.GetString(predictionTaskCronKey)); c != "" {
+			opts.Cron = c
+		}
+	}
+	if viper.IsSet(predictionTaskLookbackKey) {
+		// viper.GetInt 对 "abc" 这类无效字符串会返回 0；为避免静默重置 lookback，
+		// 走 IsSet + 手动解析：解析失败保留 default。
+		raw := viper.GetString(predictionTaskLookbackKey)
+		if v, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && v > 0 {
+			opts.Lookback = v
+		} else {
+			log.Warnf("prediction_task.lookback=%q 无法解析，按默认 %d 处理", raw, defaultPredictionLookback)
+		}
+	}
+	return opts
+}
 
 // PredictionTask 预测定时任务。
 //
@@ -54,6 +110,9 @@ type PredictionTask struct {
 }
 
 // NewPredictionTask 构造定时任务实例。
+//
+// config 为 nil 时自动从 viper 读取 prediction_task.* 配置（typo-safe、向后兼容）；
+// 调用方显式传入 config 时，使用调用方提供的值（用于单测 / 特殊部署）。
 func NewPredictionTask(
 	forecastDataService srv_interface.ForecastDataService,
 	weatherDataService srv_interface.WeatherDataService,
@@ -62,7 +121,7 @@ func NewPredictionTask(
 	config *PredictionTaskOptions,
 ) *PredictionTask {
 	if config == nil {
-		config = &PredictionTaskOptions{Enable: true, Cron: defaultPredictionCron, Lookback: defaultPredictionLookback}
+		config = loadPredictionTaskConfig()
 	}
 	if config.Cron == "" {
 		config.Cron = defaultPredictionCron
