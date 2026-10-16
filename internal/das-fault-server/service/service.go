@@ -105,6 +105,7 @@ func (s *Service) FeederAutomationService() FeederAutomationService {
 		s.topoClient.TopoAnalysisService(),
 		s.yfkHttpClient,
 		s.store.FaultRecoveryRecordRepository(),
+		s.store.FaultSimulationRecordRepository(),
 		s.store.OperationRepository(),
 	)
 	if err != nil {

@@ -11,12 +11,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand"
+	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
+	"git.utapp.cn/das-go/internal/das-fault-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -31,20 +36,28 @@ import (
 type FeederAutomationService interface {
 	FaultSimulation(ctx context.Context, graphId, deviceId string) (*api.SimulationRespDTO, error)
 	Monitor(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error)
+	//Simulation(ctx context.Context, id string) (*api.SimulationRespDTO, error)
+	FaultSimulationLogInfo(ctx context.Context, graphId, deviceId, faultId string) (*api.FaultLogInfoVO, error)
+	FaultSimulationLogInfoByFaultId(ctx context.Context, faultId string) (*api.FaultLogInfoVO, error)
+	FaultLogInfoByFaultId(ctx context.Context, faultId string) (*api.FaultLogInfoVO, error)
+	GetFaultEventDetail(ctx context.Context, faultId string) ([]*api.AlarmEventDetail, error)
+	MonitorDriveWithEquipment(ctx context.Context, faultDriveVO *api.FaultDriveVO) (bool, error)
 }
 
 type feederAutomationService struct {
-	topoService             httpclient.TopoAnalysisService
-	ykfHttpClient           httpclient.YfkHttpClient
-	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository
-	operationRepo           store.OperationRepository
-	redisClientDB1          *redis.Client
+	topoService               httpclient.TopoAnalysisService
+	ykfHttpClient             httpclient.YfkHttpClient
+	faultRecoveryRecordRepo   store.FaultRecoveryRecordRepository
+	faultSimulationRecordRepo store.FaultSimulationRecordRepository
+	operationRepo             store.OperationRepository
+	redisClientDB1            *redis.Client
 }
 
 func newFeederAutomationService(
 	topoService httpclient.TopoAnalysisService,
 	ykfHttpClient httpclient.YfkHttpClient,
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
+	faultSimulationRecordRepo store.FaultSimulationRecordRepository,
 	operationRepo store.OperationRepository,
 ) (*feederAutomationService, error) {
 	redisDB1, err := utils.RedisDB("DB1")
@@ -52,11 +65,12 @@ func newFeederAutomationService(
 		return nil, errors.WithCode(code.ErrBusinessCode, "init redis db1 failed: %v", err)
 	}
 	return &feederAutomationService{
-		topoService:             topoService,
-		ykfHttpClient:           ykfHttpClient,
-		faultRecoveryRecordRepo: faultRecoveryRecordRepo,
-		operationRepo:           operationRepo,
-		redisClientDB1:          redisDB1,
+		topoService:               topoService,
+		ykfHttpClient:             ykfHttpClient,
+		faultRecoveryRecordRepo:   faultRecoveryRecordRepo,
+		faultSimulationRecordRepo: faultSimulationRecordRepo,
+		operationRepo:             operationRepo,
+		redisClientDB1:            redisDB1,
 	}, nil
 }
 
@@ -757,4 +771,875 @@ func ternary(cond bool, trueVal, falseVal string) string {
 		return trueVal
 	}
 	return falseVal
+}
+
+const (
+	// mqttJumpToDebugTopic 传动调试界面消息主题
+	mqttJumpToDebugTopic = "/UIOT/JUMP_TO_DEBUG"
+)
+
+// jumpToDebugMsg 传动调试消息体
+type jumpToDebugMsg struct {
+	Time     string `json:"time"`
+	Desc     string `json:"desc"`
+	DeviceId string `json:"deviceId"`
+	FaultId  string `json:"faultId"`
+}
+
+// formatIsoDateTime 时间转ISO字符串（秒级，含毫秒时带毫秒）
+func formatIsoDateTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	if t.Nanosecond() == 0 {
+		return t.Format("2006-01-02T15:04:05")
+	}
+	return t.Format("2006-01-02T15:04:05.000")
+}
+
+// addMillisLogTime 时间加毫秒偏移后格式化为日志时间（yyyy-MM-dd HH:mm:ss.SSS）
+func addMillisLogTime(t *time.Time, offsetMs int64) string {
+	if t == nil {
+		return ""
+	}
+	return t.Add(time.Duration(offsetMs) * time.Millisecond).Format("2006-01-02 15:04:05.000")
+}
+
+// addMillisIsoTime 时间加毫秒偏移后格式化为ISO字符串
+func addMillisIsoTime(t *time.Time, offsetMs int64) string {
+	if t == nil {
+		return ""
+	}
+	added := t.Add(time.Duration(offsetMs) * time.Millisecond)
+	return formatIsoDateTime(&added)
+}
+
+// buildFaultUpstreamItems 整合故障上游提示信息：各开关"保护动作"，末位开关跳闸后整体反转
+func buildFaultUpstreamItems(faultUpstreamSwitchList []*graphapi.SwitchDTO) []*api.SimulationRespItemDTO {
+	items := make([]*api.SimulationRespItemDTO, 0, len(faultUpstreamSwitchList)+1)
+	for _, sw := range faultUpstreamSwitchList {
+		items = append(items, &api.SimulationRespItemDTO{ID: sw.ID, Desc: sw.Name + "保护动作"})
+	}
+	if len(faultUpstreamSwitchList) > 0 {
+		brokenSwitchDTO := faultUpstreamSwitchList[0]
+		brokenSwitchDTO.IsOpen = true
+		faultUpstreamSwitchList[len(faultUpstreamSwitchList)-1] = brokenSwitchDTO
+		items = append(items, &api.SimulationRespItemDTO{
+			ID:     brokenSwitchDTO.ID,
+			Desc:   brokenSwitchDTO.Name + "跳闸",
+			Status: enums.OperateContentOpen.Value(),
+		})
+		for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
+			items[i], items[j] = items[j], items[i]
+		}
+	}
+	return items
+}
+
+// removeIntersectionByID 去除两个开关列表的交集，返回各自剩余部分（按ID比较）
+func removeIntersectionByID(src, other []*graphapi.SwitchDTO) (srcRest, otherRest []*graphapi.SwitchDTO) {
+	otherSet := make(map[string]struct{}, len(other))
+	for _, o := range other {
+		otherSet[o.ID] = struct{}{}
+	}
+	srcSet := make(map[string]struct{}, len(src))
+	for _, s := range src {
+		srcSet[s.ID] = struct{}{}
+	}
+	srcRest = make([]*graphapi.SwitchDTO, 0, len(src))
+	for _, s := range src {
+		if _, ok := otherSet[s.ID]; !ok {
+			srcRest = append(srcRest, s)
+		}
+	}
+	otherRest = make([]*graphapi.SwitchDTO, 0, len(other))
+	for _, o := range other {
+		if _, ok := srcSet[o.ID]; !ok {
+			otherRest = append(otherRest, o)
+		}
+	}
+	return srcRest, otherRest
+}
+
+// stripSuffixDesc 去掉描述中的动作后缀，得到开关名称
+func stripSuffixDesc(desc string, suffixes ...string) string {
+	name := desc
+	for _, suffix := range suffixes {
+		name = strings.ReplaceAll(name, suffix, "")
+	}
+	return name
+}
+
+// joinAreaDesc 拼接故障区域描述（名称用顿号连接，多于一个追加"之间"，否则追加"以下"）
+func joinAreaDesc(switchList []*graphapi.SwitchDTO) string {
+	names := make([]string, 0, len(switchList))
+	for _, n := range switchList {
+		names = append(names, n.Name)
+	}
+	desc := strings.Join(names, "、")
+	if len(switchList) > 1 {
+		desc += "之间"
+	} else {
+		desc += "以下"
+	}
+	return desc
+}
+
+// Simulation 简化版故障模拟（单一设备ID入口）
+//func (s *feederAutomationService) Simulation(ctx context.Context, id string) (*api.SimulationRespDTO, error) {
+//	// 获取故障开关信息
+//	faultAreaNodeDTO, err := s.topoService.QuerySingleNode(ctx, id)
+//	if err != nil {
+//		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障节点失败: %v", err)
+//	}
+//	if faultAreaNodeDTO == nil {
+//		return nil, errors.WithCode(code.ErrBusinessCode, "未找到故障节点: %s", id)
+//	}
+//
+//	// 故障区域判定：查找上游全部开关
+//	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamSwitchListById(ctx, id)
+//	if err != nil {
+//		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障上游开关失败: %v", err)
+//	}
+//	faultUpstreamSwitchItemDTOList := buildFaultUpstreamItems(faultUpstreamSwitchList)
+//
+//	// 故障区域隔离
+//	faultAreaNodeDTOList, err := s.topoService.SearchFaultAreaSwitchListById(ctx, id)
+//	if err != nil {
+//		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障区域开关失败: %v", err)
+//	}
+//
+//	// 负荷转供：查询下游联络开关
+//	faultDownstreamNodeDTOList, err := s.topoService.SearchFaultDownstreamLinkSwitchListById(ctx, id)
+//	if err != nil {
+//		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障下游联络开关失败: %v", err)
+//	}
+//
+//	// 去除故障区域和故障下游联络开关的公共区域
+//	faultAreaNodeDTOList, faultDownstreamNodeDTOList = removeIntersectionByID(faultAreaNodeDTOList, faultDownstreamNodeDTOList)
+//
+//	// 负荷转供部分
+//	loadShift := &api.SimulationRespItemDTO{Desc: "完成负荷转供", Children: make([]*api.SimulationRespItemDTO, 0)}
+//
+//	downstreamLinkItems := make([]*api.SimulationRespItemDTO, 0, len(faultDownstreamNodeDTOList))
+//	for _, n := range faultDownstreamNodeDTOList {
+//		downstreamLinkItems = append(downstreamLinkItems, &api.SimulationRespItemDTO{
+//			ID:     n.ID,
+//			Desc:   "合闸" + n.Name,
+//			Status: enums.OperateContentClose.Value(),
+//		})
+//	}
+//
+//	// 跳过第一个（站内断路器），取上游仍处于分位的开关
+//	upstreamOpenItems := make([]*api.SimulationRespItemDTO, 0)
+//	for i, sw := range faultUpstreamSwitchList {
+//		if i == 0 {
+//			continue
+//		}
+//		if sw.IsOpen {
+//			upstreamOpenItems = append(upstreamOpenItems, &api.SimulationRespItemDTO{
+//				ID:     sw.ID,
+//				Desc:   "合闸" + sw.Name,
+//				Status: enums.OperateContentClose.Value(),
+//			})
+//		}
+//	}
+//
+//	if len(upstreamOpenItems) > 0 {
+//		loadShift.Children = append(loadShift.Children, &api.SimulationRespItemDTO{
+//			Desc:     "完成故障上游复电",
+//			Children: upstreamOpenItems,
+//		})
+//	}
+//	if len(downstreamLinkItems) > 0 {
+//		loadShift.Children = append(loadShift.Children, &api.SimulationRespItemDTO{
+//			Desc:     "完成故障下游复电",
+//			Children: downstreamLinkItems,
+//		})
+//	}
+//	if len(loadShift.Children) == 0 {
+//		loadShift.Children = nil
+//		loadShift.Desc = "无转供路径"
+//	}
+//
+//	// 故障恢复
+//	faultRecoveryChildren := make([]*api.SimulationRespItemDTO, 0, len(faultAreaNodeDTOList)+len(faultDownstreamNodeDTOList))
+//	for _, n := range faultAreaNodeDTOList {
+//		faultRecoveryChildren = append(faultRecoveryChildren, &api.SimulationRespItemDTO{
+//			ID:     n.ID,
+//			Desc:   "合闸" + n.Name,
+//			Status: enums.OperateContentClose.Value(),
+//		})
+//	}
+//	for _, n := range faultDownstreamNodeDTOList {
+//		faultRecoveryChildren = append(faultRecoveryChildren, &api.SimulationRespItemDTO{
+//			ID:     n.ID,
+//			Desc:   "分闸" + n.Name,
+//			Status: enums.OperateContentOpen.Value(),
+//		})
+//	}
+//	faultRecovery := &api.SimulationRespItemDTO{Desc: "完成故障恢复", Children: faultRecoveryChildren}
+//
+//	// 故障隔离
+//	isolationChildren := make([]*api.SimulationRespItemDTO, 0, len(faultAreaNodeDTOList))
+//	for _, n := range faultAreaNodeDTOList {
+//		isolationChildren = append(isolationChildren, &api.SimulationRespItemDTO{
+//			ID:   n.ID,
+//			Desc: n.Name + "闭锁",
+//			Children: []*api.SimulationRespItemDTO{
+//				{ID: n.ID, Desc: n.Name + "分闸", Status: enums.OperateContentOpen.Value()},
+//			},
+//		})
+//	}
+//	isolation := &api.SimulationRespItemDTO{
+//		ID:       faultAreaNodeDTO.ID,
+//		Desc:     "完成故障区域隔离",
+//		Children: isolationChildren,
+//	}
+//
+//	return &api.SimulationRespDTO{
+//		FaultOccur: &api.SimulationRespItemDTO{
+//			ID:       faultAreaNodeDTO.ID,
+//			Desc:     "故障区域判定为：" + faultAreaNodeDTO.Name,
+//			Children: faultUpstreamSwitchItemDTOList,
+//		},
+//		Isolation:     isolation,
+//		LoadShift:     loadShift,
+//		FaultRecovery: faultRecovery,
+//	}, nil
+//}
+
+// branchEntry 故障区域分支的联络开关集合
+type branchEntry struct {
+	branch *graphapi.SwitchDTO
+	links  []*graphapi.SwitchDTO
+}
+
+// FaultSimulationLogInfo 查询故障模拟过程的开关动作日志（调试开始时间为时间基准）
+func (s *feederAutomationService) FaultSimulationLogInfo(ctx context.Context, graphId, deviceId, faultId string) (*api.FaultLogInfoVO, error) {
+	faultSimulationRecord, err := s.faultSimulationRecordRepo.GetByFaultId(ctx, faultId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障模拟记录失败: %v", err)
+	}
+	if faultSimulationRecord == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "故障模拟记录不存在")
+	}
+
+	faultLogInfoVO := &api.FaultLogInfoVO{
+		ReportNum:      strconv.FormatInt(time.Now().UnixMilli(), 10),
+		FaultAccorTime: formatIsoDateTime(faultSimulationRecord.TestStartTime),
+		Operator:       "system",
+	}
+
+	// 线路名称（依赖图服务开关反查馈线接口，暂未实现，待接口就绪后启用）
+	// feederDTO, err := s.topoService.QueryFeederBySwitchId(ctx, deviceId)
+	// if err != nil {
+	// 	log.Warnf("查询开关所属馈线失败: %v", err)
+	// 	faultLogInfoVO.LineName = ""
+	// } else if feederDTO != nil {
+	// 	faultLogInfoVO.LineName = feederDTO.Name
+	// }
+	faultLogInfoVO.LineName = ""
+
+	// 获取故障开关信息
+	faultAreaNodeDTO, err := s.topoService.QuerySingleNode(ctx, deviceId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障节点失败: %v", err)
+	}
+	if faultAreaNodeDTO == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "未找到故障节点: %s", deviceId)
+	}
+
+	// 故障区域隔离
+	faultAreaNodeDTOList, err := s.topoService.SearchFaultAreaSwitchBySwitchId(ctx, graphId, deviceId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障区域开关失败: %v", err)
+	}
+	// 故障区间描述
+	faultLogInfoVO.FaultAreaDesc = joinAreaDesc(faultAreaNodeDTOList)
+
+	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(ctx, graphId, deviceId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障上游断路器失败: %v", err)
+	}
+	faultUpstreamSwitchItemDTOList := buildFaultUpstreamItems(faultUpstreamSwitchList)
+
+	var tempValue int64
+	// 故障发生
+	faultAccor := make([]*api.SwitchLogVO, 0, len(faultUpstreamSwitchItemDTOList))
+	for _, itemDTO := range faultUpstreamSwitchItemDTOList {
+		tempValue++
+		signalType := enums.SignalProtectAction
+		if strings.Contains(itemDTO.Desc, "跳闸") {
+			signalType = enums.SignalBreakerOpen
+		}
+		faultAccor = append(faultAccor, &api.SwitchLogVO{
+			SwitchId:     itemDTO.ID,
+			SignalType:   signalType,
+			SwitchName:   stripSuffixDesc(itemDTO.Desc, "跳闸", "保护动作"),
+			ExecuteTime:  addMillisLogTime(faultSimulationRecord.TestStartTime, tempValue*888),
+			ExecuteState: enums.OperateResultExecuted,
+		})
+	}
+	faultLogInfoVO.FaultAccor = faultAccor
+
+	// 故障隔离（区域中处于分位的开关，逐一分闸+闭锁）
+	faultIsolation := make([]*api.SwitchLogVO, 0)
+	for _, n := range faultAreaNodeDTOList {
+		if n.IsOpen {
+			continue
+		}
+		tempValue++
+		faultIsolation = append(faultIsolation,
+			&api.SwitchLogVO{
+				SwitchId:      n.ID,
+				SwitchName:    n.Name,
+				CurrentState:  "合闸",
+				OperatorState: "分闸",
+				ExecuteTime:   addMillisLogTime(faultSimulationRecord.TestStartTime, tempValue*888),
+				ExecuteState:  enums.OperateResultExecuted,
+			},
+			&api.SwitchLogVO{
+				SwitchId:      n.ID,
+				SwitchName:    n.Name,
+				CurrentState:  "分闸",
+				OperatorState: "闭锁",
+				ExecuteTime:   addMillisLogTime(faultSimulationRecord.TestStartTime, tempValue*888+432),
+				ExecuteState:  enums.OperateResultExecuted,
+			},
+		)
+	}
+	faultLogInfoVO.FaultIsolation = faultIsolation
+
+	// 负荷转供部分：查询下游联络开关
+	faultDownstreamNodeDTOList, err := s.topoService.SearchFaultDownstreamLinkSwitchById(ctx, graphId, deviceId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障下游联络开关失败: %v", err)
+	}
+
+	// 去除故障区域和故障下游联络开关的公共区域
+	faultAreaNodeDTOList, _ = removeIntersectionByID(faultAreaNodeDTOList, faultDownstreamNodeDTOList)
+
+	// 获取故障下游各个分支的联络开关
+	branchEntries := make([]branchEntry, 0)
+	for _, switchDTO := range faultAreaNodeDTOList {
+		if switchDTO.ID == faultAreaNodeDTO.ID {
+			continue
+		}
+		branchLinkSwitches, err := s.topoService.SearchFaultDownstreamLinkSwitchById(ctx, graphId, switchDTO.ID)
+		if err != nil {
+			log.Warnf("查询分支联络开关失败: %v", err)
+			continue
+		}
+		branchEntries = append(branchEntries, branchEntry{branch: switchDTO, links: branchLinkSwitches})
+	}
+
+	var faultDownstreamLinkSwitchItemDTOList []*api.SimulationRespItemDTO
+	for _, entry := range branchEntries {
+		var usefulSwitches []*graphapi.SwitchDTO
+		for _, link := range entry.links {
+			if link.IsOpen {
+				usefulSwitches = append(usefulSwitches, link)
+			}
+		}
+		if len(usefulSwitches) == 0 {
+			continue
+		}
+		first := usefulSwitches[0]
+		faultDownstreamLinkSwitchItemDTOList = append(faultDownstreamLinkSwitchItemDTOList, &api.SimulationRespItemDTO{
+			ID:             first.ID,
+			BranchSwitchID: entry.branch.ID,
+			Desc:           first.Name + "闭锁",
+			Status:         enums.OperateContentClose.Value(),
+			Children: []*api.SimulationRespItemDTO{
+				{ID: first.ID, Desc: first.Name + "合闸", Status: enums.OperateContentClose.Value()},
+			},
+		})
+	}
+
+	// 负荷转供日志
+	loadTransaction := make([]*api.SwitchLogVO, 0)
+	for _, itemDTO := range faultDownstreamLinkSwitchItemDTOList {
+		for _, child := range itemDTO.Children {
+			tempValue++
+			name := stripSuffixDesc(child.Desc, "合闸")
+			loadTransaction = append(loadTransaction,
+				&api.SwitchLogVO{
+					SwitchId:      child.ID,
+					SwitchName:    name,
+					ExecuteTime:   addMillisLogTime(faultSimulationRecord.TestStartTime, tempValue*888),
+					CurrentState:  "分闸",
+					OperatorState: "合闸",
+					ExecuteState:  enums.OperateResultExecuted,
+				},
+				&api.SwitchLogVO{
+					SwitchId:      child.ID,
+					SwitchName:    name,
+					ExecuteTime:   addMillisLogTime(faultSimulationRecord.TestStartTime, tempValue*888+433),
+					CurrentState:  "合闸",
+					OperatorState: "闭锁",
+					ExecuteState:  enums.OperateResultExecuted,
+				},
+			)
+		}
+	}
+	faultLogInfoVO.LoadTransaction = loadTransaction
+
+	return faultLogInfoVO, nil
+}
+
+// FaultSimulationLogInfoByFaultId 根据自愈故障ID查询动作日志（记录创建时间为时间基准）
+func (s *feederAutomationService) FaultSimulationLogInfoByFaultId(ctx context.Context, faultId string) (*api.FaultLogInfoVO, error) {
+	if strings.TrimSpace(faultId) == "" {
+		return nil, errors.New("faultId为空")
+	}
+	faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障记录失败: %v", err)
+	}
+	if faultRecoveryRecord == nil {
+		log.Info("找不到故障记录，对应的故障id为：" + faultId)
+		return nil, errors.WithCode(code.ErrBusinessCode, "找不到故障记录，对应的故障id为：%s", faultId)
+	}
+
+	faultLogInfoVO := &api.FaultLogInfoVO{
+		ReportNum:      faultRecoveryRecord.RecordNumber,
+		FaultAccorTime: formatIsoDateTime(faultRecoveryRecord.CreateTime),
+		Operator:       "system",
+	}
+	graphId := strconv.FormatUint(faultRecoveryRecord.GraphId, 10)
+	judgeBasisItemDTOList, err := JsonToJudgeBasisList(faultRecoveryRecord.JudgeBasisJson)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "判定依据数据解析失败: %v", err)
+	}
+	if len(judgeBasisItemDTOList) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "判定依据数据为空，无法定位故障设备")
+	}
+	deviceId := judgeBasisItemDTOList[0].DeviceId
+
+	// 故障区域隔离
+	faultAreaNodeDTOList, err := s.topoService.SearchFaultAreaSwitchBySwitchId(ctx, graphId, deviceId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障区域开关失败: %v", err)
+	}
+	// 故障区间描述
+	faultLogInfoVO.FaultAreaDesc = joinAreaDesc(faultAreaNodeDTOList)
+
+	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(ctx, graphId, deviceId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障上游断路器失败: %v", err)
+	}
+	faultUpstreamSwitchItemDTOList := buildFaultUpstreamItems(faultUpstreamSwitchList)
+
+	// 故障发生（执行时间统一取记录创建时间）
+	faultAccor := make([]*api.SwitchLogVO, 0, len(faultUpstreamSwitchItemDTOList))
+	for _, itemDTO := range faultUpstreamSwitchItemDTOList {
+		signalType := enums.SignalProtectAction
+		if strings.Contains(itemDTO.Desc, "跳闸") {
+			signalType = enums.SignalBreakerOpen
+		}
+		faultAccor = append(faultAccor, &api.SwitchLogVO{
+			SwitchId:     itemDTO.ID,
+			SignalType:   signalType,
+			SwitchName:   stripSuffixDesc(itemDTO.Desc, "跳闸", "保护动作"),
+			ExecuteTime:  formatIsoDateTime(faultRecoveryRecord.CreateTime),
+			ExecuteState: enums.OperateResultExecuted,
+		})
+	}
+	faultLogInfoVO.FaultAccor = faultAccor
+
+	operations, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "获取操作列表失败: %v", err)
+	}
+
+	// 故障隔离
+	faultIsolation := make([]*api.SwitchLogVO, 0)
+	for _, operation := range operations {
+		if operation.ProcessType != enums.ProcessTypeFaultIsolation {
+			continue
+		}
+		faultIsolation = append(faultIsolation,
+			&api.SwitchLogVO{
+				SwitchId:      operation.DeviceID,
+				SwitchName:    operation.DeviceName,
+				CurrentState:  "合闸",
+				OperatorState: "分闸",
+				ExecuteTime:   formatIsoDateTime(operation.CreateTime),
+				ExecuteState:  operation.OperateResult,
+			},
+			&api.SwitchLogVO{
+				SwitchId:      operation.DeviceID,
+				SwitchName:    operation.DeviceName,
+				CurrentState:  "分闸",
+				OperatorState: "闭锁",
+				ExecuteTime:   addMillisIsoTime(operation.CreateTime, 443),
+				ExecuteState:  operation.OperateResult,
+			},
+		)
+	}
+	faultLogInfoVO.FaultIsolation = faultIsolation
+
+	// 负荷转供
+	loadTransaction := make([]*api.SwitchLogVO, 0)
+	for _, operation := range operations {
+		if operation.ProcessType != enums.ProcessTypeLoadShift {
+			continue
+		}
+		loadTransaction = append(loadTransaction,
+			&api.SwitchLogVO{
+				SwitchId:      operation.DeviceID,
+				SwitchName:    operation.DeviceName,
+				ExecuteTime:   formatIsoDateTime(operation.UpdateTime),
+				CurrentState:  "分闸",
+				OperatorState: "合闸",
+				ExecuteState:  operation.OperateResult,
+			},
+			&api.SwitchLogVO{
+				SwitchId:      operation.DeviceID,
+				SwitchName:    operation.DeviceName,
+				ExecuteTime:   addMillisIsoTime(operation.CreateTime, 443),
+				CurrentState:  "合闸",
+				OperatorState: "闭锁",
+				ExecuteState:  operation.OperateResult,
+			},
+		)
+	}
+	faultLogInfoVO.LoadTransaction = loadTransaction
+
+	return faultLogInfoVO, nil
+}
+
+// FaultLogInfoByFaultId 根据自愈故障ID查询真实故障日志（结合Redis故障记录表）
+func (s *feederAutomationService) FaultLogInfoByFaultId(ctx context.Context, faultId string) (*api.FaultLogInfoVO, error) {
+	if strings.TrimSpace(faultId) == "" {
+		return nil, errors.New("faultId为空")
+	}
+	faultRecordTable, _ := DefaultFaBasicFunction().GetSingleFaultRecordTable(faultId)
+	faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障记录失败: %v", err)
+	}
+	if faultRecoveryRecord == nil {
+		log.Info("找不到故障记录，对应的故障id为：" + faultId)
+		return nil, errors.WithCode(code.ErrBusinessCode, "找不到故障记录，对应的故障id为：%s", faultId)
+	}
+
+	faultLogInfoVO := &api.FaultLogInfoVO{
+		ReportNum:           faultRecoveryRecord.RecordNumber,
+		FaultAccorTime:      formatIsoDateTime(faultRecoveryRecord.CreateTime),
+		Operator:            "system",
+		FaultType:           faultRecoveryRecord.FaultTypeEnum.Desc(),
+		ExecMode:            "集中型",
+		FaultAreaDesc:       faultRecoveryRecord.SnapName,
+		ProcessEndTime:      formatIsoDateTime(faultRecoveryRecord.FinishTime),
+		AffectedPubTransNum: 0,
+		OutagePubTransNum:   0,
+		AffectedPriTransNum: 0,
+		OutagePriTransNum:   0,
+	}
+	if faultRecordTable != nil {
+		faultLogInfoVO.LineName = faultRecordTable.FeederName
+		faultLogInfoVO.ProcessStartTime = faultRecordTable.HappenTime
+	}
+
+	graphId := strconv.FormatUint(faultRecoveryRecord.GraphId, 10)
+	judgeBasisItemDTOList, err := JsonToJudgeBasisList(faultRecoveryRecord.JudgeBasisJson)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "判定依据数据解析失败: %v", err)
+	}
+	if len(judgeBasisItemDTOList) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "判定依据数据为空，无法定位故障设备")
+	}
+	deviceId := judgeBasisItemDTOList[0].DeviceId
+
+	// 获取所有操作票
+	operations, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "获取操作列表失败: %v", err)
+	}
+
+	// 从Redis获取转供用户数
+	schemeSetKey := constant.FA_LOAD_TRANSFER_SCHEME + ":" + faultId
+	schemeKeys, err := s.redisClientDB1.SMembers(ctx, schemeSetKey).Result()
+	if err != nil {
+		log.Warn("未查询到故障转供方案，转供用户数为默认", zap.String("faultId", faultId), zap.Error(err))
+	}
+	for _, key := range schemeKeys {
+		valStr, err := s.redisClientDB1.Get(ctx, key).Result()
+		if err != nil {
+			log.Warn("不存在该转供方案key: "+key, zap.String("faultId", faultId))
+			continue
+		}
+		var dto api.LoadTransferAnalysisDTO
+		if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
+			log.Warn("Redis数据类型转换错误，key: "+key, zap.String("faultId", faultId))
+			continue
+		}
+		if dto.TransferUserCount != 0 {
+			faultLogInfoVO.AffectedPriTransNum = dto.TransferUserCount
+			faultLogInfoVO.OutagePriTransNum = dto.TransferUserCount
+			break
+		}
+	}
+
+	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(ctx, graphId, deviceId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障上游断路器失败: %v", err)
+	}
+	buildFaultUpstreamItems(faultUpstreamSwitchList)
+
+	// 故障发生：优先取操作票，无操作票时回退判定依据
+	faultAccor := make([]*api.SwitchLogVO, 0)
+	for _, operation := range operations {
+		if operation.ProcessType != enums.ProcessTypeFaultOverview {
+			continue
+		}
+		logVO := &api.SwitchLogVO{
+			SwitchId:     operation.DeviceID,
+			SwitchName:   operation.DeviceName,
+			ExecuteTime:  formatIsoDateTime(operation.CreateTime),
+			ExecuteState: enums.OperateResultExecuted,
+		}
+		if operation.OperateContent == enums.OperateContentOpen {
+			logVO.SignalType = enums.SignalBreakerOpen
+		}
+		if operation.OperateContent == enums.OperateContentFaultPro {
+			logVO.SignalType = enums.SignalProtectAction
+		}
+		faultAccor = append(faultAccor, logVO)
+	}
+	if len(faultAccor) == 0 {
+		for _, judgeBasisItemDTO := range judgeBasisItemDTOList {
+			faultAccor = append(faultAccor, &api.SwitchLogVO{
+				SwitchId:     judgeBasisItemDTO.DeviceId,
+				SwitchName:   judgeBasisItemDTO.DeviceName,
+				ExecuteTime:  judgeBasisItemDTO.Time,
+				ExecuteState: enums.OperateResultExecuted,
+				SignalType:   judgeBasisItemDTO.SignalType,
+			})
+		}
+	}
+	faultLogInfoVO.FaultAccor = faultAccor
+
+	// 故障隔离
+	faultIsolation := make([]*api.SwitchLogVO, 0)
+	for _, operation := range operations {
+		if operation.ProcessType != enums.ProcessTypeFaultIsolation {
+			continue
+		}
+		faultIsolation = append(faultIsolation,
+			&api.SwitchLogVO{
+				SwitchId:      operation.DeviceID,
+				SwitchName:    operation.DeviceName,
+				CurrentState:  "合闸",
+				OperatorState: "分闸",
+				ExecuteTime:   formatIsoDateTime(operation.UpdateTime),
+				ExecuteState:  operation.OperateResult,
+			},
+			&api.SwitchLogVO{
+				SwitchId:      operation.DeviceID,
+				SwitchName:    operation.DeviceName,
+				CurrentState:  "分闸",
+				OperatorState: "闭锁",
+				ExecuteTime:   addMillisIsoTime(operation.UpdateTime, 443),
+				ExecuteState:  operation.OperateResult,
+			},
+		)
+	}
+	faultLogInfoVO.FaultIsolation = faultIsolation
+
+	// 负荷转供
+	loadTransaction := make([]*api.SwitchLogVO, 0)
+	for _, operation := range operations {
+		if operation.ProcessType != enums.ProcessTypeLoadShift {
+			continue
+		}
+		loadTransaction = append(loadTransaction,
+			&api.SwitchLogVO{
+				SwitchId:      operation.DeviceID,
+				SwitchName:    operation.DeviceName,
+				ExecuteTime:   formatIsoDateTime(operation.UpdateTime),
+				CurrentState:  "分闸",
+				OperatorState: "合闸",
+				ExecuteState:  operation.OperateResult,
+			},
+			&api.SwitchLogVO{
+				SwitchId:      operation.DeviceID,
+				SwitchName:    operation.DeviceName,
+				ExecuteTime:   addMillisIsoTime(operation.UpdateTime, 443),
+				CurrentState:  "合闸",
+				OperatorState: "闭锁",
+				ExecuteState:  operation.OperateResult,
+			},
+		)
+	}
+	faultLogInfoVO.LoadTransaction = loadTransaction
+
+	return faultLogInfoVO, nil
+}
+
+// randomMonitorSleep 随机休眠1~2秒，模拟传动节奏
+func randomMonitorSleep() {
+	time.Sleep(time.Duration(rand.Int63n(1000)+1000) * time.Millisecond)
+}
+
+// GetFaultEventDetail 查询故障事件明细（按故障发生/故障隔离/负荷转供顺序输出）
+func (s *feederAutomationService) GetFaultEventDetail(ctx context.Context, faultId string) ([]*api.AlarmEventDetail, error) {
+	// 获取所有操作票并按创建时间升序
+	operations, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "获取操作列表失败: %v", err)
+	}
+	sort.Slice(operations, func(i, j int) bool {
+		a, b := operations[i].CreateTime, operations[j].CreateTime
+		if a == nil {
+			return false
+		}
+		if b == nil {
+			return true
+		}
+		return a.Before(*b)
+	})
+
+	alarmEventDetails := make([]*api.AlarmEventDetail, 0)
+
+	// 故障发生
+	for _, operation := range operations {
+		if operation.ProcessType != enums.ProcessTypeFaultOverview {
+			continue
+		}
+		alarmDesc := "故障发生：" + operation.DeviceName
+		if operation.OperateContent == enums.OperateContentOpen {
+			alarmDesc += " " + enums.SignalBreakerOpen.Desc()
+		}
+		if operation.OperateContent == enums.OperateContentFaultPro {
+			alarmDesc += " " + enums.SignalProtectAction.Desc()
+		}
+		alarmEventDetails = append(alarmEventDetails, &api.AlarmEventDetail{
+			AlarmTime: addMillisLogTime(operation.CreateTime, 0),
+			AlarmDesc: alarmDesc,
+		})
+	}
+
+	// 故障隔离
+	for _, operation := range operations {
+		if operation.ProcessType != enums.ProcessTypeFaultIsolation {
+			continue
+		}
+		alarmEventDetails = append(alarmEventDetails,
+			&api.AlarmEventDetail{
+				AlarmTime: addMillisLogTime(operation.UpdateTime, 0),
+				AlarmDesc: "故障隔离：" + operation.DeviceName + " 分闸",
+			},
+			&api.AlarmEventDetail{
+				AlarmTime: addMillisLogTime(operation.UpdateTime, 443),
+				AlarmDesc: "故障隔离：" + operation.DeviceName + " 闭锁",
+			},
+		)
+	}
+
+	// 负荷转供
+	for _, operation := range operations {
+		if operation.ProcessType != enums.ProcessTypeLoadShift {
+			continue
+		}
+		alarmEventDetails = append(alarmEventDetails,
+			&api.AlarmEventDetail{
+				AlarmTime: addMillisLogTime(operation.UpdateTime, 0),
+				AlarmDesc: "负荷转供：" + operation.DeviceName + " 合闸",
+			},
+			&api.AlarmEventDetail{
+				AlarmTime: addMillisLogTime(operation.UpdateTime, 443),
+				AlarmDesc: "负荷转供：" + operation.DeviceName + " 闭锁",
+			},
+		)
+	}
+
+	return alarmEventDetails, nil
+}
+
+// MonitorDriveWithEquipment 传动调试：按故障模拟流程向调试界面推送开关变位消息
+func (s *feederAutomationService) MonitorDriveWithEquipment(ctx context.Context, faultDriveVO *api.FaultDriveVO) (bool, error) {
+	if faultDriveVO.DeviceId == "" || faultDriveVO.FaultId == "" || faultDriveVO.GraphId == "" {
+		return false, errors.WithCode(code.ErrBusinessCode, "传参错误")
+	}
+
+	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(ctx, faultDriveVO.GraphId, faultDriveVO.DeviceId)
+	if err != nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "查询故障上游断路器失败: %v", err)
+	}
+	if len(faultUpstreamSwitchList) == 0 {
+		log.Error("故障上游开关不存在", zap.String("deviceId", faultDriveVO.DeviceId))
+		return false, nil
+	}
+
+	// 整合故障上游提示信息（此处不反转，保持上游→故障点顺序）
+	items := make([]*api.SimulationRespItemDTO, 0, len(faultUpstreamSwitchList)+1)
+	for _, sw := range faultUpstreamSwitchList {
+		items = append(items, &api.SimulationRespItemDTO{ID: sw.ID, Desc: sw.Name + "保护动作"})
+	}
+	brokenSwitchDTO := faultUpstreamSwitchList[0]
+	brokenSwitchDTO.IsOpen = true
+	faultUpstreamSwitchList[len(faultUpstreamSwitchList)-1] = brokenSwitchDTO
+	items = append(items, &api.SimulationRespItemDTO{
+		ID:     brokenSwitchDTO.ID,
+		Desc:   brokenSwitchDTO.Name + "跳闸",
+		Status: enums.OperateContentOpen.Value(),
+	})
+
+	for _, itemDTO := range items {
+		if strings.Contains(itemDTO.Desc, "跳闸") {
+			msg := &jumpToDebugMsg{
+				Time:     time.Now().Format("2006-01-02 15:04:05.000"),
+				Desc:     strings.Replace(itemDTO.Desc, "跳闸", "开关位置 分", -1),
+				DeviceId: itemDTO.ID,
+				FaultId:  faultDriveVO.FaultId,
+			}
+			s.publishJumpToDebugMsg(msg)
+			randomMonitorSleep()
+		} else if strings.Contains(itemDTO.Desc, "保护动作") {
+			msg := &jumpToDebugMsg{
+				Time:     time.Now().Format("2006-01-02 15:04:05.000"),
+				Desc:     strings.Replace(itemDTO.Desc, "保护动作", "过流I段动作 出现", -1),
+				DeviceId: itemDTO.ID,
+				FaultId:  faultDriveVO.FaultId,
+			}
+			s.publishJumpToDebugMsg(msg)
+			randomMonitorSleep()
+			msg = &jumpToDebugMsg{
+				Time:     time.Now().Format("2006-01-02 15:04:05.000"),
+				Desc:     strings.Replace(itemDTO.Desc, "保护动作", "过流I段告警 出现", -1),
+				DeviceId: itemDTO.ID,
+				FaultId:  faultDriveVO.FaultId,
+			}
+			s.publishJumpToDebugMsg(msg)
+			randomMonitorSleep()
+		}
+		randomMonitorSleep()
+	}
+
+	s.publishJumpToDebugMsg(&jumpToDebugMsg{
+		Time:    time.Now().Format("2006-01-02 15:04:05.000"),
+		FaultId: faultDriveVO.FaultId,
+		Desc:    "over",
+	})
+
+	return true, nil
+}
+
+// publishJumpToDebugMsg 推送传动调试消息至MQTT
+func (s *feederAutomationService) publishJumpToDebugMsg(msg *jumpToDebugMsg) {
+	if mqttclient.Cli == nil || mqttclient.Cli.Client == nil {
+		log.Warn("MQTT客户端未初始化，跳过传动调试消息发布")
+		return
+	}
+	payload, err := json.Marshal(msg)
+	if err != nil {
+		log.Error("序列化传动调试消息失败", zap.Error(err))
+		return
+	}
+	if token := mqttclient.Cli.Publish(mqttJumpToDebugTopic, 0, false, payload); token.Wait() && token.Error() != nil {
+		log.Error("发布传动调试消息失败", zap.String("topic", mqttJumpToDebugTopic), zap.Error(token.Error()))
+	}
 }

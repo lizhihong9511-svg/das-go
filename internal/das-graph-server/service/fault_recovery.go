@@ -74,6 +74,15 @@ type FaultRecoveryService interface {
 
 	// GetDeviceElectricSides 获取设备电气侧（电气方向识别）。
 	GetDeviceElectricSides(ctx context.Context, graphId string, switchId string) ([]*api.DeviceElectricSide, error)
+
+	// SearchFaultUpstreamSwitchListById 查找上游开关列表（不过滤路径闭合状态，返回路径上全部开关）。
+	SearchFaultUpstreamSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
+
+	// SearchFaultAreaSwitchListById 查找故障区域开关列表（无需图ID，按同图约束定位）。
+	SearchFaultAreaSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
+
+	// SearchFaultDownstreamLinkSwitchListById 查找下游联络开关列表（无需图ID，按同图约束定位，返回全部）。
+	SearchFaultDownstreamLinkSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
 }
 
 // faultRecoveryServiceImpl 故障恢复服务实现
@@ -421,6 +430,70 @@ func (f *faultRecoveryServiceImpl) SearchFaultAreaSwitchBySwitchId(ctx context.C
 		}
 	}
 	if queryResult.Next() {
+		record := queryResult.Record()
+		b, _ := record.Get("b")
+		node, _ := convertToGraphNode(b)
+		result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+	}
+	return result, nil
+}
+
+// SearchFaultUpstreamSwitchListById 查找上游开关列表（不过滤路径闭合状态）
+func (f *faultRecoveryServiceImpl) SearchFaultUpstreamSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error) {
+	query := "MATCH path = (a {id: $id})-[:Connect*]->(b:Breaker {PSRType:'PD_30500000'})\n" +
+		"WHERE a.fileName=b.fileName\n" +
+		"WITH nodes(path) AS pathNodes WITH [node IN pathNodes WHERE 'Switch' IN labels(node)] AS switchNodes RETURN switchNodes"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.SwitchDTO, 0)
+	if queryResult.Next() {
+		record := queryResult.Record()
+		switchNodes, _ := record.Get("switchNodes")
+		for _, node := range switchNodes.([]interface{}) {
+			n, _ := convertToGraphNode(node)
+			result = append(result, (&api.SwitchDTO{}).FromMap(n.Properties))
+		}
+	}
+	return result, nil
+}
+
+// SearchFaultAreaSwitchListById 查找故障区域开关列表（按同图约束定位，返回全部记录）
+func (f *faultRecoveryServiceImpl) SearchFaultAreaSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error) {
+	query := "MATCH (a:BusbarSection), (b) WHERE a.fileName = b.fileName AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND (b.type='Breaker' OR b.type='LoadBreakSwitch')\n" +
+		"WITH SHORTESTPATH((a)-[:Connect*1..200]->(b)) as path\n" +
+		"WHERE path IS NOT NULL WITH nodes(path) AS pathNodes\n" +
+		"WITH [node IN pathNodes WHERE 'Breaker'=node.type OR 'LoadBreakSwitch'=node.type] AS breakerNodes\n" +
+		"WHERE none(n in breakerNodes WHERE n.normalOpen IS NOT NULL AND n.normalOpen = 'true' AND n <> last(breakerNodes)) UNWIND range(0, size(breakerNodes) - 2) AS i\n" +
+		"WITH breakerNodes[i] AS currentBreaker, breakerNodes[i + 1] AS b WHERE currentBreaker.id = $id RETURN b"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.SwitchDTO, 0)
+	for queryResult.Next() {
+		record := queryResult.Record()
+		b, _ := record.Get("b")
+		node, _ := convertToGraphNode(b)
+		result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+	}
+	return result, nil
+}
+
+// SearchFaultDownstreamLinkSwitchListById 查找下游联络开关列表（按同图约束定位，返回全部记录）
+func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error) {
+	query := "MATCH (a:BusbarSection), (b:Breaker {normalOpen:'true', open:'true'})\n" +
+		"WHERE a.fileName = b.fileName AND a.EquipmentContainer STARTS WITH 'PD_30000000_'\n" +
+		"WITH shortestPath((a)-[:Connect*1..200]->(b)) as path,b\n" +
+		"WHERE path IS NOT NULL AND ANY(n IN nodes(path) WHERE n.id=$id) AND single(n IN nodes(path) WHERE n.type='Breaker' AND n.normalOpen IS NOT NULL AND n.normalOpen = 'true')\n" +
+		"RETURN DISTINCT b ORDER BY LENGTH(path) ASC"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.SwitchDTO, 0)
+	for queryResult.Next() {
 		record := queryResult.Record()
 		b, _ := record.Get("b")
 		node, _ := convertToGraphNode(b)

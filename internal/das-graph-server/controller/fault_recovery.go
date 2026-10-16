@@ -30,6 +30,9 @@ func InstallFaultRecoveryRouter(router *gin.Engine, srv *service.Service) {
 		faultRecoveryGroup.GET("/queryOneFeedRelatedBySwitchId", faultRecoveryCtrl.QueryOneFeedRelatedBySwitchId)
 		faultRecoveryGroup.GET("/queryAllFeedRelatedBySwitchId", faultRecoveryCtrl.QueryAllFeedRelatedBySwitchId)
 		faultRecoveryGroup.GET("/getDeviceElectricSides", faultRecoveryCtrl.GetDeviceElectricSides)
+		faultRecoveryGroup.GET("/searchFaultUpstreamSwitchListById", faultRecoveryCtrl.SearchFaultUpstreamSwitchListById)
+		faultRecoveryGroup.GET("/searchFaultAreaSwitchListById", faultRecoveryCtrl.SearchFaultAreaSwitchListById)
+		faultRecoveryGroup.GET("/searchFaultDownstreamLinkSwitchListById", faultRecoveryCtrl.SearchFaultDownstreamLinkSwitchListById)
 		faultRecoveryGroup.POST("/queryNodeByIds", faultRecoveryCtrl.QueryNodeByIds)
 		faultRecoveryGroup.POST("/searchFaultDownstreamLinkSwitchMapBySwitchDTOList", faultRecoveryCtrl.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList)
 	}
@@ -498,6 +501,81 @@ func (f *FaultRecoveryController) GetDeviceElectricSides(ctx *gin.Context) {
 		return
 	}
 	result, err := f.faultSrv.GetDeviceElectricSides(ctx, graphId, switchId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// SearchFaultUpstreamSwitchListById 根据ID查询上游开关列表
+// @Summary 根据ID查询上游开关列表
+// @Description 根据设备ID查询到电源点路径上的全部开关（不过滤闭合状态）
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param id query string true "设备ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/searchFaultUpstreamSwitchListById [get]
+func (f *FaultRecoveryController) SearchFaultUpstreamSwitchListById(ctx *gin.Context) {
+	id := ctx.Query("id")
+	if id == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "id不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.SearchFaultUpstreamSwitchListById(ctx, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// SearchFaultAreaSwitchListById 根据ID查询故障区域开关列表
+// @Summary 根据ID查询故障区域开关列表
+// @Description 根据设备ID查询故障区域开关列表（按同图约束定位，无需图ID）
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param id query string true "设备ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/searchFaultAreaSwitchListById [get]
+func (f *FaultRecoveryController) SearchFaultAreaSwitchListById(ctx *gin.Context) {
+	id := ctx.Query("id")
+	if id == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "id不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.SearchFaultAreaSwitchListById(ctx, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// SearchFaultDownstreamLinkSwitchListById 根据ID查询下游联络开关列表
+// @Summary 根据ID查询下游联络开关列表
+// @Description 根据设备ID查询下游联络开关列表（按同图约束定位，返回全部）
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param id query string true "设备ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/searchFaultDownstreamLinkSwitchListById [get]
+func (f *FaultRecoveryController) SearchFaultDownstreamLinkSwitchListById(ctx *gin.Context) {
+	id := ctx.Query("id")
+	if id == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "id不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.SearchFaultDownstreamLinkSwitchListById(ctx, id)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
