@@ -100,10 +100,17 @@ func (s *Service) FaultLineConfigService() FaultLineConfigService {
 
 // FeederAutomationService 创建馈线自动化服务
 func (s *Service) FeederAutomationService() FeederAutomationService {
-	return newFeederAutomationService(
+	svc, err := newFeederAutomationService(
 		s.topoClient.TopoAnalysisService(),
 		s.yfkHttpClient,
+		s.store.FaultRecoveryRecordRepository(),
+		s.store.OperationRepository(),
 	)
+	if err != nil {
+		log.Errorf("创建馈线自动化服务失败: %v", err)
+		return nil
+	}
+	return svc
 }
 
 // FaultRecoveryRecordService 创建故障自愈记录服务

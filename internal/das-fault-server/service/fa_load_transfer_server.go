@@ -41,6 +41,7 @@ type faLoadTransferService struct {
 	faultLineConfigService    FaultLineConfigService
 	loadStatisticsService     LoadStatisticsService
 	faultAreaLoadSideSearcher *FaultAreaLoadSideSearcher
+	faBasicFunction           *FaBasicFunction
 	faultRecoveryRecordRepo   store.FaultRecoveryRecordRepository
 	operationRepo             store.OperationRepository
 	transferLinePriorityRepo  store.TransferLinePriorityRepository
@@ -92,6 +93,8 @@ func newFaLoadTransferService(
 	allLineDevIDs := make(map[string]struct{})
 	controlFailDevIDs := make(map[string]struct{})
 
+	faBasicFunction := NewFaBasicFunction(nil, yfkHttpClient, topoService)
+
 	faultAreaLoadSideSearcher := NewFaultAreaLoadSideSearcher(
 		graphFaData,
 		criticalSwitchIDs,
@@ -99,13 +102,14 @@ func newFaLoadTransferService(
 		controlFailDevIDs,
 		redisDB0,
 		yfkHttpClient.EquipmentService(),
-		yfkHttpClient.NewTagService(),
+		faBasicFunction,
 	)
 
 	return &faLoadTransferService{
 		faultLineConfigService:    faultLineConfigService,
 		loadStatisticsService:     loadStatisticsService,
 		faultAreaLoadSideSearcher: faultAreaLoadSideSearcher,
+		faBasicFunction:           faBasicFunction,
 		faultRecoveryRecordRepo:   faultRecoveryRecordRepo,
 		operationRepo:             operationRepo,
 		transferLinePriorityRepo:  transferLinePriorityRepo,
@@ -238,7 +242,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		controlFailDevIdSet,
 		redisClient0,
 		s.yfkHttpClient.EquipmentService(),
-		s.yfkHttpClient.NewTagService(),
+		s.faBasicFunction,
 	)
 	faultAreaLoadSideSearcher1.ExecuteSearch()
 	allSearchedDevices := faultAreaLoadSideSearcher1.GetAllSearchedDevIds()
@@ -276,7 +280,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		controlFailDevIdSet,
 		redisClient0,
 		s.yfkHttpClient.EquipmentService(),
-		s.yfkHttpClient.NewTagService(),
+		s.faBasicFunction,
 	)
 	faultAreaLoadSideSearcher2.ExecuteSearch2()
 	outageEquipmentIds := faultAreaLoadSideSearcher2.GetAllSearchedDevIds()

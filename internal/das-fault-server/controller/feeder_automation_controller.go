@@ -16,8 +16,11 @@ type FeederAutomationController struct {
 	feederAutomationService service.FeederAutomationService
 }
 
-func newFeederAutomationController(feederAutomationService service.FeederAutomationService) *FeederAutomationController {
-	return &FeederAutomationController{feederAutomationService: feederAutomationService}
+func newFeederAutomationController(
+	feederAutomationService service.FeederAutomationService) *FeederAutomationController {
+	return &FeederAutomationController{
+		feederAutomationService: feederAutomationService,
+	}
 }
 
 func InstallFeederAutomationRouter(router *gin.Engine) {
@@ -25,6 +28,7 @@ func InstallFeederAutomationRouter(router *gin.Engine) {
 	ctrl := newFeederAutomationController(service.NewService().FeederAutomationService())
 
 	g.GET("/faultSimulation", ctrl.faultSimulation)
+	g.GET("/monitor", ctrl.monitor)
 
 	// 以下方法暂未转换，保留注释以备后续实现
 	// g.GET("/simulation", ctrl.simulation)
@@ -41,7 +45,6 @@ func InstallFeederAutomationRouter(router *gin.Engine) {
 	// g.GET("/create", ctrl.create)
 	// g.GET("/createFault", ctrl.createFault)
 	// g.GET("/monitorTrigger", ctrl.monitorTrigger)
-	// g.GET("/monitor", ctrl.monitor)
 	// g.GET("/monitorDriveWithEquipment", ctrl.monitordriveWithEquipment)
 }
 
@@ -64,6 +67,26 @@ func (c *FeederAutomationController) faultSimulation(ctx *gin.Context) {
 		return
 	}
 	response.WriteDasResponse(ctx, nil, result)
+}
+
+// monitor 自愈记录监视
+// @Summary     自愈记录监视
+// @Description 根据故障ID查询自愈记录监视信息
+// @Tags        馈线自动化
+// @Accept      JSON
+// @Produce     JSON
+// @Param       faultId query string true "故障ID"
+// @Success     200 {object} response.DasResponse{data=api.FaultMonitorRespDTO}
+// @Router      /feeder/monitor [get]
+func (c *FeederAutomationController) monitor(ctx *gin.Context) {
+	faultId := ctx.Query("faultId")
+
+	res, err := c.feederAutomationService.Monitor(ctx, faultId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, res)
 }
 
 // 以下方法暂未转换，保留方法签名注释以备后续实现：

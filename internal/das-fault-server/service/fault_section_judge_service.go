@@ -98,7 +98,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 		return nil, errors.WithCode(code.ErrBusinessCode, "CurFaultSectionJudge读取故障记录表失败:%v", err)
 	}
 
-	mapFaultRecord := make(map[string]string)
+	mapFaultRecord := make(map[string]interface{})
 	faultDev := make(map[string]*graphapi.SwitchDTO)
 
 	// 创建上下文

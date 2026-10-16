@@ -155,6 +155,7 @@ type BaseTagService interface {
 
 type NewTagService interface {
 	QueryTagsByDeviceId(ctx context.Context, status, deviceId string) ([]*dasbasicapi.TagDTO, error)
+	QueryTagsByDeviceIds(ctx context.Context, status string, deviceIds []string) ([]*dasbasicapi.BaseTagDeviceDTO, error)
 }
 
 type TopoToolboxService interface {

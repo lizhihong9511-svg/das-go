@@ -17,24 +17,67 @@ import (
 )
 
 type FaultController struct {
-	faultYKService service.FaultYKService
+	faultYKService  service.FaultYKService
+	faBasicFunction *service.FaBasicFunction
 }
 
-func newFaultController(faultYKService service.FaultYKService) *FaultController {
-	return &FaultController{faultYKService: faultYKService}
+func newFaultController(faultYKService service.FaultYKService, faBasicFunction *service.FaBasicFunction) *FaultController {
+	return &FaultController{faultYKService: faultYKService, faBasicFunction: faBasicFunction}
 }
 
 func InstallFaultRouter(router *gin.Engine) {
 	g := router.Group("/fault")
-	faultCtrl := newFaultController(service.NewService().FaultYKService())
+	svc := service.NewService()
+	faultCtrl := newFaultController(svc.FaultYKService(), svc.FaBasicFunction())
 	g.POST("/faultYKCmd", faultCtrl.faultYKCmd)
+	g.GET("/getAllFaAreaColour", faultCtrl.getAllFaAreaColour)
+	g.POST("/getAllFaDevColour", faultCtrl.getAllFaDevColour)
 }
 
-func (c *FaultController) RegisterRoutes(r *gin.Engine) {
-	g := r.Group("/fault")
-	{
-		g.POST("/faultYKCmd", c.faultYKCmd)
+// getAllFaAreaColour 实时获取故障区间所有设备实时着色
+// @Summary     实时获取故障区间所有设备实时着色
+// @Description 从Redis读取 t_fa_area_alllsonline 的hash数据，返回馈线段ID与名称列表
+// @Tags        故障处理
+// @Produce     json
+// @Success     200 {object} response.DasResponse
+// @Router      /fault/getAllFaAreaColour [get]
+func (c *FaultController) getAllFaAreaColour(ctx *gin.Context) {
+	if c.faBasicFunction == nil {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrValidation, "故障基础功能未初始化"), nil)
+		return
 	}
+
+	result, err := c.faBasicFunction.GetLsColour()
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// getAllFaDevColour 实时获取故障设备实时着色
+// @Summary     实时获取故障设备实时着色
+// @Description 根据设备ID列表查询实时着色结果，body为设备ID数组（可为空）
+// @Tags        故障处理
+// @Accept      json
+// @Produce     json
+// @Param       body body []string false "设备ID列表"
+// @Success     200 {object} response.DasResponse
+// @Router      /fault/getAllFaDevColour [post]
+func (c *FaultController) getAllFaDevColour(ctx *gin.Context) {
+	if c.faBasicFunction == nil {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrValidation, "故障基础功能未初始化"), nil)
+		return
+	}
+
+	var devlist []string
+	if err := ctx.ShouldBindJSON(&devlist); err != nil && err.Error() != "EOF" {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrValidation, "参数解析失败: "+err.Error()), nil)
+		return
+	}
+
+	result := c.faBasicFunction.GetDevColour(ctx.Request.Context(), devlist)
+	response.WriteDasResponse(ctx, nil, result)
 }
 
 // faultYKCmd 下发遥控命令

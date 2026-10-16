@@ -9,8 +9,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
+	dasbasicapi "git.utapp.cn/das-go/internal/das-basic-server/api"
 	dataqueryapi "git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
@@ -18,10 +23,13 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
+	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	goredis "github.com/redis/go-redis/v9"
@@ -81,9 +89,20 @@ type FaAreaOnlineVO struct {
 // FaBasicFunction 故障基础功能工具类
 type FaBasicFunction struct {
 	operationService OperationService
+	redisClientDB0   *goredis.Client
 	redisClientDB1   *goredis.Client
 	ykfHttpClient    httpclient.YfkHttpClient
 	topoService      httpclient.TopoAnalysisService
+}
+
+// OriginalList 遥信原始点号后缀列表（对应Java的OriginalListConfig.original-list）
+var OriginalList = []string{
+	"PTOC_Op_I",
+	"PTOC_Op_II",
+	"PTOC_Op_III",
+	"Tot_ACC",
+	"PTOC_Op_II_c0",
+	"PTOC_Op_I_c0",
 }
 
 // NewFaBasicFunction 创建故障基础功能工具类实例
@@ -97,13 +116,37 @@ func NewFaBasicFunction(operationService OperationService,
 		log.Error("init redis db1 failed", zap.Error(err))
 		return nil
 	}
+	redisClientDB0, err := utils.RedisDB("DB0")
+	if err != nil {
+		log.Error("init redis db0 failed", zap.Error(err))
+		return nil
+	}
 
 	return &FaBasicFunction{
 		operationService: operationService,
+		redisClientDB0:   redisClientDB0,
 		redisClientDB1:   redisClientDB1,
 		ykfHttpClient:    ykfHttpClient,
 		topoService:      topoService,
 	}
+}
+
+// 默认实例（惰性初始化），供未显式注入FaBasicFunction的服务/任务使用
+var (
+	defaultFaBasicFunction     *FaBasicFunction
+	defaultFaBasicFunctionOnce sync.Once
+)
+
+// DefaultFaBasicFunction 返回FaBasicFunction默认实例
+func DefaultFaBasicFunction() *FaBasicFunction {
+	defaultFaBasicFunctionOnce.Do(func() {
+		defaultFaBasicFunction = NewFaBasicFunction(
+			nil,
+			yfkclient.NewYfkHttpClient(),
+			dasclient.NewDasGraphHttpClient().TopoAnalysisService(),
+		)
+	})
+	return defaultFaBasicFunction
 }
 
 // GetMapBef 获取故障前设备状态映射（对应Java的getmapBef）
@@ -202,6 +245,35 @@ func (f *FaBasicFunction) GetNodes(faultRecordId string) (map[string]*graphapi.S
 	return result, nil
 }
 
+// GetDeviceTagsByDeviceIds 根据设备id列表获取设备挂牌信息（对应Java的getDeviceTagsByDeviceIds）
+// Java中该方法涉及两个远程调用（controlDubbo.getHangTagResult + baseTagDubbo.getBatchByIds），
+// Go侧统一由 das-basic-server 的 QueryTagsByDeviceIds 一次调用完成（其内部已含getHangTagResult逻辑）
+// 返回 map[设备ID]挂牌信息列表
+func (f *FaBasicFunction) GetDeviceTagsByDeviceIds(ctx context.Context, deviceIds []string, status string) map[string][]*dasbasicapi.TagDTO {
+	result := make(map[string][]*dasbasicapi.TagDTO)
+	if f.ykfHttpClient == nil || len(deviceIds) == 0 {
+		return result
+	}
+
+	tagList, err := f.ykfHttpClient.NewTagService().QueryTagsByDeviceIds(ctx, status, deviceIds)
+	if err != nil {
+		log.Errorf("GetDeviceTagsByDeviceIds: 调用配置服务获取设备挂牌信息异常, err=%v", err)
+		return result
+	}
+	if len(tagList) == 0 {
+		return result
+	}
+
+	for _, item := range tagList {
+		if item == nil || item.DeviceId == "" {
+			continue
+		}
+		tag := item.TagDTO
+		result[item.DeviceId] = append(result[item.DeviceId], &tag)
+	}
+	return result
+}
+
 // GetLsColour 获取区域着色列表（对应Java的getlsColour）
 // 从Redis读取 FA_AREA_ALLLSONLINE 的hash数据
 func (f *FaBasicFunction) GetLsColour() ([]*FaAreaOnlineVO, error) {
@@ -223,6 +295,103 @@ func (f *FaBasicFunction) GetLsColour() ([]*FaAreaOnlineVO, error) {
 		})
 	}
 	return result, nil
+}
+
+// GetDevColour 实时获取故障设备着色列表（对应Java的getDevColour）
+// 先查实时遥信库 t_dt_yx:{devid}:{点号}（DB0），value=1且quality=1 认为带电；
+// 未命中的再查故障缓存库 t_fa_yx_data:{devid}:{点号}（DB1），key存在即认为带电
+func (f *FaBasicFunction) GetDevColour(ctx context.Context, devlist []string) []string {
+	devColour := make([]string, 0)
+	if len(devlist) == 0 {
+		return devColour
+	}
+
+	exists := make(map[string]struct{})
+
+	// 第一批：DB0 实时遥信 t_dt_yx:{devid}:{suffix}
+	devAllMrid := make([]string, 0, len(devlist)*len(OriginalList))
+	for _, devid := range devlist {
+		for _, suffix := range OriginalList {
+			devAllMrid = append(devAllMrid, "t_dt_yx:"+devid+":"+suffix)
+		}
+	}
+
+	allHashData := batchGetHashData(ctx, f.redisClientDB0, devAllMrid)
+
+	// 第二批：未命中的设备补充查询 DB1 故障缓存 t_fa_yx_data:{devid}:{suffix}
+	devAllMridFa := make([]string, 0)
+	for outerKey, innerMap := range allHashData {
+		if len(innerMap) == 0 {
+			continue
+		}
+		parts := strings.Split(outerKey, ":")
+		if len(parts) < 3 {
+			log.Warnf("GetDevColour: key分隔符不足, key=%s", outerKey)
+			continue
+		}
+		middle := parts[1]
+		if innerMap["value"] == "1" && innerMap["quality"] == "1" {
+			if _, ok := exists[middle]; !ok {
+				exists[middle] = struct{}{}
+				devColour = append(devColour, middle)
+			}
+		} else {
+			for _, suffix := range OriginalList {
+				devAllMridFa = append(devAllMridFa, constant.YX_DATA_PREFIX_KEY+middle+":"+suffix)
+			}
+		}
+	}
+
+	if len(devAllMridFa) == 0 {
+		return devColour
+	}
+
+	allHashDataFa := batchGetHashData(ctx, f.redisClientDB1, devAllMridFa)
+	for outerKey := range allHashDataFa {
+		parts := strings.Split(outerKey, ":")
+		if len(parts) < 3 {
+			log.Warnf("GetDevColour: fa key分隔符不足, key=%s", outerKey)
+			continue
+		}
+		middle := parts[1]
+		hasKey, err := f.redisClientDB1.Exists(ctx, outerKey).Result()
+		if err != nil || hasKey == 0 {
+			continue
+		}
+		if _, ok := exists[middle]; !ok {
+			exists[middle] = struct{}{}
+			devColour = append(devColour, middle)
+		}
+	}
+
+	return devColour
+}
+
+// batchGetHashData 批量获取多个Hash表的字段和值（对应Java的RedisBatchService.batchGetHashData）
+func batchGetHashData(ctx context.Context, rdb *goredis.Client, hashKeys []string) map[string]map[string]string {
+	result := make(map[string]map[string]string, len(hashKeys))
+	if rdb == nil || len(hashKeys) == 0 {
+		return result
+	}
+
+	pipe := rdb.Pipeline()
+	cmds := make([]*goredis.MapStringStringCmd, 0, len(hashKeys))
+	for _, key := range hashKeys {
+		cmds = append(cmds, pipe.HGetAll(ctx, key))
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		log.Errorf("batchGetHashData: pipeline执行失败, err=%v", err)
+		return result
+	}
+
+	for i, cmd := range cmds {
+		data, err := cmd.Result()
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		result[hashKeys[i]] = data
+	}
+	return result
 }
 
 // DevYxMap 获取设备遥信保护信号类型映射（对应Java的DevYxMap）
@@ -626,7 +795,7 @@ func (f *FaBasicFunction) GetSingleFaultRecordTable(faultRecordId string) (*api.
 }
 
 // SetFaultRecordTable 向Redis写入故障记录表字段（对应Java的FaultRecord.setFaultRecordTable）
-func (f *FaBasicFunction) SetFaultRecordTable(faultRecordId string, data map[string]string) error {
+func (f *FaBasicFunction) SetFaultRecordTable(faultRecordId string, data map[string]interface{}) error {
 	key := FA_RECORD + faultRecordId
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -642,6 +811,221 @@ func (f *FaBasicFunction) SetFaultRecordTable(faultRecordId string, data map[str
 		return err
 	}
 	return nil
+}
+
+// GetFaultAreaInfo 获取故障区域信息（对应Java的getFaultAreaInfo）
+// 读取 FA_AREA_AREAINFO:faultId 的hash数据，返回 map[区域字段]设备列表
+func (f *FaBasicFunction) GetFaultAreaInfo(ctx context.Context, faultId string) (map[string][]*graphapi.SwitchDTO, error) {
+	redisKey := FA_AREA_AREAINFO + faultId
+	areaInfo := make(map[string][]*graphapi.SwitchDTO)
+
+	rawMap, err := f.redisClientDB1.HGetAll(ctx, redisKey).Result()
+	if err != nil {
+		log.Errorf("GetFaultAreaInfo failed, faultId: %s, err: %v", faultId, err)
+		return areaInfo, nil
+	}
+
+	for key, valStr := range rawMap {
+		key = unwrapRedisString(key)
+		var switches []*graphapi.SwitchDTO
+		if err := json.Unmarshal([]byte(valStr), &switches); err != nil {
+			log.Errorf("解析SwitchDTO失败 key: %s, err: %v", key, err)
+			continue
+		}
+		areaInfo[key] = switches
+	}
+
+	return areaInfo, nil
+}
+
+// GetFaultBeforeStatus 获取故障前设备状态映射（读取 FA_KEEP_BEFORE:faultId）
+func (f *FaBasicFunction) GetFaultBeforeStatus(ctx context.Context, faultId string) (map[string]string, error) {
+	redisKey := FA_KEEP_BEFORE + faultId
+	rawMap, err := f.redisClientDB1.HGetAll(ctx, redisKey).Result()
+	if err != nil {
+		log.Errorf("GetFaultBeforeStatus: 查询Redis失败, key=%s, err=%v", redisKey, err)
+		return nil, err
+	}
+	return rawMap, nil
+}
+
+// GetNextOperationVersion 查询并返回下一个操作版本号（对应Java的getNextOperationVersion）
+func (f *FaBasicFunction) GetNextOperationVersion(ctx context.Context, faultId string, processType enums.ProcessTypeEnum, op store.OperationRepository) (int, error) {
+	if faultId == "" {
+		log.Warn("GetNextOperationVersion: faultId为空")
+		return 1, nil
+	}
+
+	maxIsolation, err := op.GetMaxOperationVersion(ctx, faultId, processType)
+	if err != nil {
+		log.Error("获取操作版本号失败", zap.Error(err))
+		return 1, err
+	}
+
+	// 无数据时返回1
+	if maxIsolation == 0 {
+		log.Warnf("GetNextOperationVersion: 未查询到版本号，使用默认版本1, faultId:%s", faultId)
+		return 1, nil
+	}
+
+	nextVersion := maxIsolation + 1
+	log.Info("获取下一个操作版本号成功",
+		zap.String("faultId", faultId),
+		zap.Int("currentMaxVersion", maxIsolation),
+		zap.Int("nextVersion", nextVersion))
+	return nextVersion, nil
+}
+
+// GetFaProTripMrid 获取故障相关设备保护跳闸信号的点表信息mrid（对应Java的getFaProTripMrid）
+func (f *FaBasicFunction) GetFaProTripMrid(ctx context.Context, tripTime int64,
+	equipmentMrid string, protectTripTime int) (string, error) {
+	proTripType := ""
+
+	yxList, err := f.QueryYxDataListById(ctx, f.redisClientDB1, equipmentMrid)
+	if err != nil {
+		log.Errorf("查询设备遥信数据失败: %v", err)
+		return proTripType, err
+	}
+	log.Info("设备保护信号信息", zap.Any("yx", yxList))
+
+	var proYx []int
+	allYx := make(map[string]int)
+
+	// 最大允许时间差（毫秒）
+	maxDiffMs := int64(protectTripTime) * 1000
+
+	for _, item := range yxList {
+		if item == nil {
+			continue
+		}
+		proTime := item.LastTime
+		timeDiff := proTime - tripTime
+
+		if timeDiff <= maxDiffMs {
+			proYx = append(proYx, item.Type)
+			allYx[item.Mrid] = item.Type
+		} else {
+			log.Info("时间差超过设置时间", zap.Any("item", item))
+		}
+	}
+
+	if len(proYx) == 0 {
+		log.Error("未收集到保护信号", zap.Any("保护信号", proYx))
+		return proTripType, nil
+	}
+
+	// 如果最小值是事故总且数量>1，则移除事故总
+	minVal := slices.Min(proYx)
+	if minVal == enums.AccidentGeneral.Value() && len(proYx) > 1 {
+		for i, v := range proYx {
+			if v == enums.AccidentGeneral.Value() {
+				proYx = append(proYx[:i], proYx[i+1:]...)
+				break
+			}
+		}
+	}
+	if len(proYx) > 0 {
+		proTripType = strconv.Itoa(minVal)
+	}
+
+	return proTripType, nil
+}
+
+// GetYxDataList 获取设备保护信号遥信列表（对应Java的getYxDataList）
+// fcbId（出线开关）设备直接读取遥信；其余设备经父设备（终端）读取后，
+// 将遥信 mrid 前缀替换为设备自身ID，保证记录中保护信号归属真实设备。
+func (f *FaBasicFunction) GetYxDataList(ctx context.Context, fcbId string, allDevIds []string) ([]*api.YxItem, error) {
+	yxList := make([]*api.YxItem, 0)
+
+	for _, devId := range allDevIds {
+		if devId == fcbId {
+			items, err := f.QueryYxDataListById(ctx, f.redisClientDB1, devId)
+			if err != nil {
+				log.Error("查询设备遥信数据失败", zap.String("devId", devId), zap.Error(err))
+				continue
+			}
+			yxList = append(yxList, items...)
+			continue
+		}
+
+		equipment, err := f.ykfHttpClient.EquipmentService().ListVo(ctx, devId)
+		if err != nil || equipment == nil || equipment.ParentMrid == "" {
+			log.Warn("GetYxDataList: 获取设备基础信息失败，跳过", zap.String("devId", devId), zap.Error(err))
+			continue
+		}
+		items, err := f.QueryYxDataListById(ctx, f.redisClientDB1, equipment.ParentMrid)
+		if err != nil || len(items) == 0 {
+			continue
+		}
+		for _, item := range items {
+			if item == nil {
+				continue
+			}
+			// mrid 形如 "终端ID:点号"，将前缀替换为设备自身ID
+			pointSuffix := item.Mrid
+			if parts := strings.Split(item.Mrid, ":"); len(parts) > 1 {
+				pointSuffix = parts[1]
+			}
+			item.Mrid = devId + ":" + pointSuffix
+			item.EquipmentMrid = devId
+			yxList = append(yxList, item)
+		}
+	}
+	return yxList, nil
+}
+
+// GetAllDevFaProTripType 获取有保护信号的设备ID（对应Java的getAllDevFaProTripType）
+func (f *FaBasicFunction) GetAllDevFaProTripType(ctx context.Context, fcbId string, allDevId []string) ([]string, error) {
+	var protectInfoDevices []string
+
+	for _, devID := range allDevId {
+		var yxList []*api.YxItem
+
+		if devID == fcbId {
+			// 是 fcbId，直接查
+			yxList, _ = f.QueryYxDataListById(ctx, f.redisClientDB1, devID)
+		} else {
+			// 不是，获取设备信息 → 取父ID查询
+			equipmentInfo, err := f.ykfHttpClient.EquipmentService().ListVo(ctx, devID)
+			if err != nil {
+				continue
+			}
+			yxList, _ = f.QueryYxDataListById(ctx, f.redisClientDB1, equipmentInfo.ParentMrid)
+		}
+
+		if len(yxList) > 0 {
+			protectInfoDevices = append(protectInfoDevices, devID)
+		}
+	}
+
+	return protectInfoDevices, nil
+}
+
+// JudgeBasisToJsonStr 判定依据列表转JSON字符串（对应Java的toJsonStr）
+func JudgeBasisToJsonStr(list []*api.JudgeBasisItemDTO) (string, error) {
+	data, err := json.Marshal(list)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// JsonToJudgeBasisList JSON字符串转判定依据列表（对应Java的toJudgeBasisItemDTOList）
+func JsonToJudgeBasisList(jsonArray string) ([]*api.JudgeBasisItemDTO, error) {
+	if jsonArray == "" {
+		return nil, nil
+	}
+	var list []*api.JudgeBasisItemDTO
+	err := json.Unmarshal([]byte(jsonArray), &list)
+	return list, err
+}
+
+// unwrapRedisString 去掉Redis值外层多余引号
+func unwrapRedisString(s string) string {
+	if unquoted, err := strconv.Unquote(s); err == nil {
+		return unquoted
+	}
+	return strings.Trim(s, `"`)
 }
 
 // getStrData 获取字符串值（对应Java的getStrData）

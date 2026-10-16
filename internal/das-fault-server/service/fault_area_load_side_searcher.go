@@ -55,7 +55,7 @@ type FaultAreaLoadSideSearcher struct {
 	controlFailDevIDs map[string]struct{}
 	redisClient       *redis.Client
 	equipmentService  httpclient.EquipmentService
-	newTagService     httpclient.NewTagService
+	faBasicFunction   *FaBasicFunction
 	allDeviceTagsMap  map[string][]*dasbasicapi.TagDTO
 
 	// 搜索结果
@@ -79,7 +79,7 @@ func NewFaultAreaLoadSideSearcher(
 	controlFailDevIDs map[string]struct{},
 	redisClient *redis.Client,
 	equipmentService httpclient.EquipmentService,
-	newTagService httpclient.NewTagService,
+	faBasicFunction *FaBasicFunction,
 ) *FaultAreaLoadSideSearcher {
 
 	// 初始化空集合
@@ -100,7 +100,7 @@ func NewFaultAreaLoadSideSearcher(
 		controlFailDevIDs: controlFailDevIDs,
 		redisClient:       redisClient,
 		equipmentService:  equipmentService,
-		newTagService:     newTagService,
+		faBasicFunction:   faBasicFunction,
 		allDeviceTagsMap:  make(map[string][]*dasbasicapi.TagDTO),
 		searchResults:     make(map[string]*SearchPathResult),
 		allSearchedDevIDs: make(map[string]struct{}),
@@ -118,21 +118,17 @@ func (s *FaultAreaLoadSideSearcher) preloadDeviceTags() {
 	if len(s.allLineDevIDs) == 0 {
 		return
 	}
-	if s.newTagService == nil {
-		log.Warn("FaultAreaLoadSideSearcher: 挂牌服务未注入，跳过预加载挂牌信息")
+	if s.faBasicFunction == nil {
+		log.Warn("FaultAreaLoadSideSearcher: faBasicFunction未注入，跳过预加载挂牌信息")
 		return
 	}
+
+	deviceIdList := make([]string, 0, len(s.allLineDevIDs))
 	for devID := range s.allLineDevIDs {
-		tags, err := s.newTagService.QueryTagsByDeviceId(context.TODO(), constant.REAL_TIME_STATE, devID)
-		if err != nil {
-			log.Error("FaultAreaLoadSideSearcher: 查询设备挂牌信息失败",
-				zap.String("devId", devID), zap.Error(err))
-			continue
-		}
-		if len(tags) > 0 {
-			s.allDeviceTagsMap[devID] = tags
-		}
+		deviceIdList = append(deviceIdList, devID)
 	}
+
+	s.allDeviceTagsMap = s.faBasicFunction.GetDeviceTagsByDeviceIds(context.Background(), deviceIdList, constant.REAL_TIME_STATE)
 	log.Info("FaultAreaLoadSideSearcher: 预加载设备挂牌信息完成", zap.Int("设备数", len(s.allDeviceTagsMap)))
 }
 
@@ -347,7 +343,7 @@ func (s *FaultAreaLoadSideSearcher) checkStopCondition(devID string) *StopReason
 
 		// 4.3 终端是否在线（Redis key: iot:device:active:{parentMrid}）
 		termMrid := FA_Terminal_ACTIVE + parentID
-		val, err := s.redisClient.Get(context.TODO(), termMrid).Result()
+		val, err := s.redisClient.Get(context.Background(), termMrid).Result()
 		if err != nil || val == "0" {
 			log.Info("开关设备终端不在线，不进行隔离",
 				zap.String("设备名", device.Name), zap.String("终端", parentID))
@@ -358,7 +354,7 @@ func (s *FaultAreaLoadSideSearcher) checkStopCondition(devID string) *StopReason
 		}
 
 		// 4.4 判断设备退投运状态（对齐Java baseEquipmentService.getById）
-		baseFaEquipment2, _ := s.equipmentService.ListVo(context.TODO(), parentID)
+		baseFaEquipment2, _ := s.equipmentService.ListVo(context.Background(), parentID)
 		activeStatus := device.DebugState
 		activeStatus2 := ""
 		if baseFaEquipment2 != nil {
