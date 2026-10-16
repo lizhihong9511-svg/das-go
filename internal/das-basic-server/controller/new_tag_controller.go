@@ -22,6 +22,7 @@ func InstallNewTagRouter(router *gin.Engine) {
 	g.POST("/removeTag", newTagCtrl.removeTag)
 	g.GET("/queryTagsByGraphId", newTagCtrl.queryTagsByGraphId)
 	g.GET("/queryTagsByDeviceId", newTagCtrl.queryTagsByDeviceId)
+	g.POST("/queryTagsByDeviceIds", newTagCtrl.queryTagsByDeviceIds)
 }
 
 // addTag 挂牌
@@ -134,6 +135,39 @@ func (c *NewTagController) queryTagsByDeviceId(ctx *gin.Context) {
 	_, status := extractTokenAndStatus(ctx)
 
 	tags, err := c.newTagService.QueryTagsByDeviceId(ctx, status, deviceId)
+	if err != nil {
+		response.WriteApiResult(ctx, err, nil)
+		return
+	}
+
+	response.WriteApiResult(ctx, nil, tags)
+}
+
+// queryTagsByDeviceIds 批量查询设备的挂牌信息
+// @Summary     批量查询设备的挂牌信息
+// @Description 根据设备ID列表批量查询设备的挂牌信息
+// @Tags        挂牌操作(新版)
+// @Accept      json
+// @Produce     json
+// @Param       X-Token header string false "认证Token"
+// @Param       Status header string false "状态"
+// @Param       body body api.TagBatchQueryReqDTO true "设备ID列表"
+// @Success     200 {object} response.ApiResult{data=[]api.BaseTagDeviceDTO}
+// @Router      /newTag/queryTagsByDeviceIds [post]
+func (c *NewTagController) queryTagsByDeviceIds(ctx *gin.Context) {
+	var dto api.TagBatchQueryReqDTO
+	if err := ctx.ShouldBindJSON(&dto); err != nil {
+		response.FailWithMessage(ctx, 400, err.Error())
+		return
+	}
+	if len(dto.DeviceIds) == 0 {
+		response.FailWithMessage(ctx, 400, "deviceIds不能为空")
+		return
+	}
+
+	_, status := extractTokenAndStatus(ctx)
+
+	tags, err := c.newTagService.QueryTagsByDeviceIds(ctx, status, dto.DeviceIds)
 	if err != nil {
 		response.WriteApiResult(ctx, err, nil)
 		return

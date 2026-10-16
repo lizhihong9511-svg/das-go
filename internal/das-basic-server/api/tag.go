@@ -13,6 +13,11 @@ type TagHangReqDTO struct {
 	GraphId    string `json:"graphId"`    // 监视图id
 }
 
+// TagBatchQueryReqDTO 批量查询设备挂牌请求DTO
+type TagBatchQueryReqDTO struct {
+	DeviceIds []string `json:"deviceIds"` // 设备ID列表
+}
+
 // TagDeleteReqDTO 摘牌请求DTO
 type TagDeleteReqDTO struct {
 	DeviceId   string `json:"deviceId"`   // 设备ID

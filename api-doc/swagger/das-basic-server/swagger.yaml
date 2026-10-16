@@ -107,6 +107,14 @@ definitions:
         description: 操作类型
         type: string
     type: object
+  api.TagBatchQueryReqDTO:
+    properties:
+      deviceIds:
+        description: 设备ID列表
+        items:
+          type: string
+        type: array
+    type: object
   api.TagDTO:
     properties:
       builtIn:
@@ -592,6 +600,43 @@ paths:
                   type: array
               type: object
       summary: 查询设备的挂牌信息
+      tags:
+      - 挂牌操作(新版)
+  /newTag/queryTagsByDeviceIds:
+    post:
+      consumes:
+      - application/json
+      description: 根据设备ID列表批量查询设备的挂牌信息
+      parameters:
+      - description: 认证Token
+        in: header
+        name: X-Token
+        type: string
+      - description: 状态
+        in: header
+        name: Status
+        type: string
+      - description: 设备ID列表
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.TagBatchQueryReqDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ApiResult'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.BaseTagDeviceDTO'
+                  type: array
+              type: object
+      summary: 批量查询设备的挂牌信息
       tags:
       - 挂牌操作(新版)
   /newTag/queryTagsByGraphId:

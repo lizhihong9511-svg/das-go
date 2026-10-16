@@ -352,3 +352,6 @@ dist
 __debug_bin*
 
 # config files, may contain sensitive information
+
+# CodeBuddy local data (plans etc.), do not commit
+.codebuddy/

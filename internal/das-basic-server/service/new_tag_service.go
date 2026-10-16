@@ -28,6 +28,7 @@ type NewTagService interface {
 	RemoveTag(ctx context.Context, token, status string, dto *api.TagDeleteReqDTO) (chan bool, error)
 	QueryTagsByGraphId(ctx context.Context, status, graphId string) ([]*api.BaseTagDeviceDTO, error)
 	QueryTagsByDeviceId(ctx context.Context, status, deviceId string) ([]*api.TagDTO, error)
+	QueryTagsByDeviceIds(ctx context.Context, status string, deviceIds []string) ([]*api.BaseTagDeviceDTO, error)
 }
 
 type newTagService struct {
@@ -168,6 +169,11 @@ func (s *newTagService) QueryTagsByGraphId(ctx context.Context, status, graphId 
 // QueryTagsByDeviceId 查询设备的所有牌
 func (s *newTagService) QueryTagsByDeviceId(ctx context.Context, status, deviceId string) ([]*api.TagDTO, error) {
 	return s.getTagsByDeviceIds(ctx, []string{deviceId}, status)
+}
+
+// QueryTagsByDeviceIds 批量查询设备挂的牌
+func (s *newTagService) QueryTagsByDeviceIds(ctx context.Context, status string, deviceIds []string) ([]*api.BaseTagDeviceDTO, error) {
+	return s.getDeviceTagsByDeviceIds(ctx, deviceIds, status, "")
 }
 
 // getHangTagResult 从Redis获取设备挂牌结果（参考Java ControlResultCache）
