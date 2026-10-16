@@ -90,10 +90,10 @@ func NewDefaultPredictionClient() *PredictionClient {
 // 上游 PV 场景要求带 irradiance / temp，Load 场景只用 time + power；
 // 客户端不做区分，零值序列化为 "字段缺失"。
 type HistoryLoadPoint struct {
-	Time       string  `json:"time,omitempty"`
+	Time       string  `json:"time"`
 	Power      float64 `json:"power"`
-	Irradiance float64 `json:"irradiance,omitempty"`
-	Temp       float64 `json:"temp,omitempty"`
+	Irradiance float64 `json:"irradiance"`
+	Temp       float64 `json:"temp"`
 }
 
 // LoadPoint 预测返回的未来时刻点。
@@ -108,7 +108,9 @@ type LoadPoint struct {
 // 强类型而非 map[string]any，便于上游字段约定变更时集中调整。
 //
 // 当前 PV 场景上游约定：
-//   {mrid, load_data[{irradiance, power, temp}], start_time, forecast_temp, forecast_irradiance}
+//
+//	{mrid, load_data[{irradiance, power, temp}], start_time, forecast_temp, forecast_irradiance}
+//
 // Load 场景上游约定尚未确认，字段全部 omitempty 调用方按需填充。
 type ForecastRequest struct {
 	Mrid               string             `json:"mrid"`
@@ -116,8 +118,8 @@ type ForecastRequest struct {
 	AlgorithmType      string             `json:"algorithm_type,omitempty"`
 	StartTime          string             `json:"start_time,omitempty"`
 	LoadData           []HistoryLoadPoint `json:"load_data"`
-	ForecastTemp       []float64          `json:"forecast_temp,omitempty"`
-	ForecastIrradiance []float64          `json:"forecast_irradiance,omitempty"`
+	ForecastTemp       []float64          `json:"forecast_temp"        mapstructure:"forecast_temp"`
+	ForecastIrradiance []float64          `json:"forecast_irradiance"  mapstructure:"forecast_irradiance"`
 }
 
 // ForecastResult 预测响应 data 块（与 TrainResult 风格一致）。
@@ -131,7 +133,7 @@ type ForecastRequest struct {
 //   - ModelName       ：上游模型文件名；
 //   - ModelVersion    ：模型版本（PV 场景上游返回）；
 //   - Mrid            ：模型 ID；
-//   - StartHour       ：上游返回的起始小时（PV 场景）；
+//   - StartHour       ：上游返回的起始小时（PV 场景，float 避免上游返 0.0 时 int 解析失败）；
 //   - UsesHourFeature ：是否使用时序特征（PV 场景）；
 //   - ForecastDays    ：预测天数；
 //   - LoadData        ：预测点序列；
@@ -142,7 +144,7 @@ type ForecastResult struct {
 	ModelName       string      `json:"model_name"`
 	ModelVersion    string      `json:"model_version"`
 	Mrid            string      `json:"mrid"`
-	StartHour       int         `json:"start_hour"`
+	StartHour       float64     `json:"start_hour"`
 	UsesHourFeature bool        `json:"uses_hour_feature"`
 	ForecastDays    int         `json:"forecast_days"`
 	LoadData        []LoadPoint `json:"load_data"`
@@ -153,9 +155,9 @@ type ForecastResult struct {
 //
 // code=200 代表业务成功，message 是中文提示，data 才是真正的预测回执。
 type ForecastResponseEnvelope struct {
-	Code    int              `json:"code"`
-	Message string           `json:"message"`
-	Data    *ForecastResult  `json:"data"`
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    *ForecastResult `json:"data"`
 }
 
 // ---------------------------------------------------------------------------
@@ -168,11 +170,14 @@ type ForecastResponseEnvelope struct {
 //   - 命中：POST URL 表里配置的完整 URL（含 http:// + host:port + /api/.../predict 路径段）；
 //   - 命中但上游失败 / 解析失败 / data.load_data 为空 → 降级为 Mock（定时任务不挂）；
 //   - 未命中（URL 表里没有对应 key 或 urls 未注入）→ 直接走 Mock。
+//
+// forecastIrradiance 与 forecastTemp 一一对应，96 点（PV 场景需要），其他场景可传 nil。
 func (c *PredictionClient) Forecast(
 	ctx context.Context,
 	modelType, algorithmType, mrid string,
 	loadData []HistoryLoadPoint,
 	forecastTemp []float64,
+	forecastIrradiance []float64,
 ) (*ForecastResult, error) {
 	url := c.resolvePredictURL(modelType, algorithmType)
 	if url == "" {
@@ -182,11 +187,12 @@ func (c *PredictionClient) Forecast(
 	}
 
 	payload := ForecastRequest{
-		Mrid:          mrid,
-		ModelType:     modelType,
-		AlgorithmType: algorithmType,
-		LoadData:      loadData,
-		ForecastTemp:  forecastTemp,
+		Mrid:               mrid,
+		ModelType:          modelType,
+		AlgorithmType:      algorithmType,
+		LoadData:           loadData,
+		ForecastTemp:       forecastTemp,
+		ForecastIrradiance: forecastIrradiance,
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -292,6 +298,8 @@ func (c *PredictionClient) ForecastStrict(ctx context.Context, modelType, algori
 
 	out := &ForecastResult{Raw: string(respBody)}
 	if len(respBody) > 0 {
+		// 先尝试按外层信封 {code, message, data} 解析；
+		// 成功就只取 data 块作为 ForecastResult，data 缺失时降级为扁平形态。
 		var env ForecastResponseEnvelope
 		if err := json.Unmarshal(respBody, &env); err == nil && env.Data != nil {
 			*out = *env.Data

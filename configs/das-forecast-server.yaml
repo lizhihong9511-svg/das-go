@@ -117,6 +117,14 @@ das-forecast-biz:
     host: ${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}
     port: ${DAS_FORECAST_PYTHON_SERVER_PORT:5100}
 
+yfk-common-dataquery:
+  http:
+    base-path: ${YFK_DATAQUERY_SERVER:http://localhost:41151}
+
+das-python-forecast:
+  http:
+    base-path: ${DAS_PYTHON_FORECAST:http://localhost:5100}
+
 # 训练服务 URL 表（按 {model_type}:{algorithm_type} 组合路由）。
 #   - key 形如 "{model_type}:{algorithm_type}"，严格匹配 t_base_forecast_model 表里的值：
 #       model_type     ：Load（负荷）/ Photovoltaic（光伏）
@@ -138,20 +146,28 @@ forecast_train_urls:
   Photovoltaic:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer_v2/load_forecast/train"
   Photovoltaic:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm/load_forecast/train"
   Photovoltaic:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm_v2/load_forecast/train"
-  Photovoltaic:TCN:  "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn/load_forecast/train"
-  Photovoltaic:TCN:fixedNd:  "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn_v2/load_forecast/train"
-  # Load:LSTM:        "http://${DAS_FORECAST_PYTHON_SERVER_HOST:alg-train}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/<待补>/load_forecast/train"
-  # Load:TCN:         "http://${DAS_FORECAST_PYTHON_SERVER_HOST:alg-train}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/<待补>/load_forecast/train"
-  # Load:Transform:   "http://${DAS_FORECAST_PYTHON_SERVER_HOST:alg-train}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/<待补>/load_forecast/train"
+  Photovoltaic:TCN: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn/load_forecast/train"
+  Photovoltaic:TCN:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn_v2/load_forecast/train"
+  Load:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_forecast_lstm/load_forecast/train"
+  Load:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_lstm_v2/load_forecast/train"
+  Load:TCN: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/tcn/load_forecast/train"
+  Load:TCN:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/tcn_v2/load_forecast/train"
+  Load:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_transformer/load_forecast/train"
+  Load:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_transformer_v2/load_forecast/train"
 
 forecast_predict_urls:
   Photovoltaic:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer/load_forecast/predict"
   Photovoltaic:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer_v2/load_forecast/predict"
   Photovoltaic:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm/load_forecast/predict"
   Photovoltaic:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm_v2/load_forecast/predict"
-  Photovoltaic:TCN:  "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn/load_forecast/predict"
-  Photovoltaic:TCN:fixedNd:  "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn_v2/load_forecast/predict"
-
+  Photovoltaic:TCN: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn/load_forecast/predict"
+  Photovoltaic:TCN:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn_v2/load_forecast/predict"
+  Load:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_forecast_lstm/load_forecast/predict"
+  Load:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_lstm_v2/load_forecast/predict"
+  Load:TCN: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/tcn/load_forecast/predict"
+  Load:TCN:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/tcn_v2/load_forecast/predict"
+  Load:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_transformer/load_forecast/predict"
+  Load:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_transformer_v2/load_forecast/predict"
 
 
 

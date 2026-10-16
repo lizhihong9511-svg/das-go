@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -160,7 +161,7 @@ func (t *TripTask) Run() {
 		return
 	}
 
-	log.Info("电源点信息", zap.Any("busbarSectionPath", busbarSectionPaths))
+	//log.Info("电源点信息", zap.Any("busbarSectionPath", busbarSectionPaths))
 	if len(busbarSectionPaths) <= 0 {
 		log.Info("设备无实时电源点", zap.String("equipmentMrid", equipmentMrid))
 		return
@@ -430,30 +431,45 @@ func (t *TripTask) Run() {
 			allDevIdSet = append(allDevIdSet, devID)
 		}
 
-		// 获取保护设备列表
-		proTripTypeDevs, err := utils.GetAllDevFaProTripType(t.ctx, faultInfoDto.FcbID, allDevIdSet, redisClient)
-		if err != nil {
-			log.Error("获取保护设备列表失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
-			return
+		// 创建故障自愈记录：优先使用真实信号时间的新方法，失败则兜底原方法（对应 Java createFaultRecoveryRecord2 + 兜底）
+		recordCreated := false
+		yxDataList, yxErr := utils.GetYxDataList(t.ctx, faultInfoDto.FcbID, allDevIdSet, redisClient)
+		if yxErr != nil {
+			log.Error("获取设备保护信号信息失败", zap.Error(yxErr), zap.String("faultId", strFaultRecordId))
+		} else {
+			if err := t.faultRecoveryRecordService.CreateFaultRecoveryRecord2(t.ctx, graphId, equipmentMrid,
+				faultInfoDto, yxDataList, enums.FaultRecoveryTypeReal); err != nil {
+				log.Error("createFaultRecoveryRecord2失败，采用原方法兜底", zap.Error(err), zap.String("faultId", strFaultRecordId))
+			} else {
+				recordCreated = true
+				log.Info("createFaultRecoveryRecord2:success", zap.String("faultId", strFaultRecordId))
+			}
 		}
-		err = t.faultRecoveryRecordService.CreateFaultRecoveryRecord(t.ctx, graphId, equipmentMrid, faultInfoDto, proTripTypeDevs, enums.FaultRecoveryTypeReal)
-		if err != nil {
-			log.Error("创建故障恢复记录失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
-			return
+		if !recordCreated {
+			// 兜底：采用原方法创建
+			proTripTypeDevs, err := utils.GetAllDevFaProTripType(t.ctx, faultInfoDto.FcbID, allDevIdSet, redisClient)
+			if err != nil {
+				log.Error("获取保护设备列表失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
+				return
+			}
+			if err := t.faultRecoveryRecordService.CreateFaultRecoveryRecord(t.ctx, graphId, equipmentMrid,
+				faultInfoDto, proTripTypeDevs, enums.FaultRecoveryTypeReal); err != nil {
+				log.Error("创建故障恢复记录失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
+				return
+			}
+			log.Info("createFaultRecoveryRecord:success", zap.String("faultId", strFaultRecordId))
 		}
-		log.Info("创建故障恢复记录成功", zap.String("faultId", strFaultRecordId))
 
-		//---------------------------------------------------------
-		// 推送跳转监视界面
-		//t.mqttClient.Publish("/UIOT/JUMP_TO_PROCESS_MONITORING", 0, false,
-		//	fmt.Sprintf(`{"faultExecWaitTime":"%d","subregionId":"%s"}`, 0, subregionMrid))
-		//log.Info("推送前端数据成功")
+		// 推送跳转监视界面（对应 Java /UIOT/JUMP_TO_PROCESS_MONITORING）
+		t.publishMQTTMsg("/UIOT/JUMP_TO_PROCESS_MONITORING",
+			fmt.Sprintf(`{"faultExecWaitTime":"0","subregionId":"%s"}`, subregionMrid))
+		log.Info("推送前端成功", zap.String("faultId", strFaultRecordId))
 
 		//-------------------------------------------------------
 		// 故障区间判定时间
 		time.Sleep(time.Duration(currentFaultIntervalJudgeTime) * time.Second)
 		// 推送故障处理
-		log.Info("推送故障处理", zap.String("faultId", strFaultRecordId))
+		log.Info("事件推送至故障服务", zap.String("faultId", strFaultRecordId))
 		result, err := t.faultRecoveryProcessService.FaultRecoveryProcessRun(t.ctx, faultInfoDto)
 		if err != nil {
 			log.Error("推送故障处理失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
@@ -461,13 +477,26 @@ func (t *TripTask) Run() {
 		}
 		log.Info("调用故障服务FaultRecoveryProcessRun结果:", zap.Bool("result", result))
 
-		//---------------------------------------------------------
-		//log.Info("推送给前端刷新数据mq：/UIOT/FAULT_RECOVERY/" + enums.MsgTypeRefreshProcessMonitoring.String())
-		//t.mqttClient.Publish("/UIOT/FAULT_RECOVERY/"+enums.MsgTypeRefreshProcessMonitoring.String(), 0, false,
-		//	"刷新故障监视界面")
+		// 推送给前端刷新数据（对应 Java REFRESH_PROCESS_MONITORING）
+		t.publishMQTTMsg("/UIOT/FAULT_RECOVERY/"+enums.MsgTypeRefreshProcessMonitoring.String(), "刷新故障监视界面")
+		// 推送事故反演（对应 Java /UIOT/FAULT_RECOVERY）
+		t.publishMQTTMsg("/UIOT/FAULT_RECOVERY", fmt.Sprintf(`{"faultId":"%s"}`, strFaultRecordId))
+		log.Info("推送事故反演成功", zap.String("faultId", strFaultRecordId))
 
 	}
 
+}
+
+// publishMQTTMsg 发布MQTT消息（对应 Java mqttServiceWrapSyncProxy.publishMQTTMsg）
+func (t *TripTask) publishMQTTMsg(topic, payload string) {
+	if t.mqttClient == nil {
+		log.Error("MQTT客户端未初始化，消息发送失败", zap.String("topic", topic))
+		return
+	}
+	token := t.mqttClient.Publish(topic, 0, false, payload)
+	if token.WaitTimeout(3*time.Second) && token.Error() != nil {
+		log.Error("MQTT消息推送失败", zap.String("topic", topic), zap.String("payload", payload), zap.Error(token.Error()))
+	}
 }
 
 func countProtectionSignalTypes(ctx context.Context, startSwitch *graphapi.SwitchDTO,

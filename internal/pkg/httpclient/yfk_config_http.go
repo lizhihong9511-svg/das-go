@@ -40,6 +40,7 @@ type YfkHttpClient interface {
 	ScadaYkService() ScadaYkService
 	RemoteControlService() RemoteControlService
 	BaseTagService() BaseTagService
+	NewTagService() NewTagService
 	TopoToolboxService() TopoToolboxService
 	TopoGraphService() TopoGraphService
 }
@@ -150,6 +151,10 @@ type RemoteControlService interface {
 type BaseTagService interface {
 	GetById(ctx context.Context, mrid string) (*dasbasicapi.BaseTagDTO, error)
 	GetBatchByIds(ctx context.Context, mrids []string) ([]*dasbasicapi.BaseTagDTO, error)
+}
+
+type NewTagService interface {
+	QueryTagsByDeviceId(ctx context.Context, status, deviceId string) ([]*dasbasicapi.TagDTO, error)
 }
 
 type TopoToolboxService interface {

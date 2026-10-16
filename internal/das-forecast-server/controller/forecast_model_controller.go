@@ -2,9 +2,12 @@ package controller
 
 import (
 	"fmt"
+	"io"
+	"strconv"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
+	"git.utapp.cn/das-go/internal/das-forecast-server/httpclient"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/tbaseforecastmodel"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
@@ -12,6 +15,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 )
 
@@ -19,8 +23,11 @@ import (
 // 视为 format string（依赖 pkg-base/errors.WithCode 的签名风格），
 // 所以字面量需用 const 声明而非 :=，避免触发 "non-constant format string" 报警。
 const (
-	errIDEmpty   = "id不能为空"
-	errParseBody = "请求体解析失败"
+	errIDEmpty             = "id不能为空"
+	errParseBody           = "请求体解析失败"
+	errReadUploadFile      = "读取上传文件失败: %s"
+	errReadUploadOpenFail  = "打开上传文件失败: %s"
+	errReadUploadBytesFail = "读取 ONNX 字节失败: %s"
 )
 
 func InstallForecastModelRouter(router *gin.Engine) {
@@ -38,6 +45,10 @@ func InstallForecastModelRouter(router *gin.Engine) {
 	g.GET("/excel/info", forecastModelController.GetExcelInfo)
 	g.GET("/excel/download", forecastModelController.DownloadExcel)
 	g.GET("/trainExcelTemplate", forecastModelController.TrainExcelTemplate) // 训练数据导入模板
+
+	// ONNX 模型上传：把前端 multipart/form-data 透传到 das-python-forecast 的
+	// POST /api/upload_model。
+	g.POST("/upload", forecastModelController.UploadModel)
 }
 
 type ForecastModelController struct {
@@ -92,6 +103,128 @@ func (ctrl *ForecastModelController) Add(context *gin.Context) {
 		"id":         id,
 		"excel_path": forecastModel.ExcelPath,
 	})
+}
+
+// UploadModel 把前端 multipart/form-data 上传的 ONNX 模型透明转发到
+// das-python-forecast 的 POST /api/upload_model。
+//
+// 入参（multipart/form-data 字段）：
+//   - mrid                必填 form 字段（业务标识，model 落盘后上游用作模型 namespace）
+//   - model_type          必填 form 字段
+//   - algorithm_type      必填 form 字段
+//   - is_variable_length  必填 form 字段（true/false）
+//   - file                必填文件字段，ONNX 字节（curl -F "file=@model.onnx"）
+//
+// 行为：
+//  1. 校验 mrid / model_type / algorithm_type / file 全部非空；
+//  2. 把文件整块读入内存（ONNX 单文件通常 < 100 MB，可接受）；
+//  3. 构造 httpclient.UploadModelParams，调 service.UploadModel；
+//  4. 上游成功 → 回写 {"data": {success, message, model_path, status_code}}，
+//     controller 不再二次落库（由前端按需触发 Add / Update）；
+//  5. 任意环节失败 → 通过 WriteYfkResponse 统一返回业务错误。
+func (ctrl *ForecastModelController) UploadModel(context *gin.Context) {
+	mrid := context.PostForm("mrid")
+	modelType := context.PostForm("modelType")
+	algorithmType := context.PostForm("algorithmType")
+	isVariableStr := context.PostForm("isVariableLength")
+	dataSize := context.PostForm("dataSize")
+	dataQuality := context.PostForm("dataQuality")
+	dataSizeInt := 0
+	dataQualityFloat := 0.0
+	if mrid == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "mrid 不能为空"), nil)
+		return
+	}
+	if modelType == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "model_type 不能为空"), nil)
+		return
+	}
+	if algorithmType == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "algorithm_type 不能为空"), nil)
+		return
+	}
+	if isVariableStr == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "is_variable_length 不能为空"), nil)
+		return
+	}
+	if dataSize != "" {
+		parsedSize, parseErr := strconv.Atoi(dataSize)
+		if parseErr != nil {
+			response.WriteYfkResponse(context,
+				errors.WithCode(code.ErrBusinessCode, "dataSize 解析失败，必须为整数: %s", parseErr.Error()),
+				nil)
+			return
+		}
+		dataSizeInt = parsedSize
+	}
+	if dataQuality != "" {
+		parsedQuality, parseErr := strconv.ParseFloat(dataQuality, 64)
+		if parseErr != nil {
+			response.WriteYfkResponse(context,
+				errors.WithCode(code.ErrBusinessCode, "dataQuality 解析失败，必须为浮点数: %s", parseErr.Error()),
+				nil)
+			return
+		}
+		dataQualityFloat = parsedQuality
+	}
+	isVariable, err := strconv.ParseBool(isVariableStr)
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "is_variable_length 解析失败，必须为 true/false"), nil)
+		return
+	}
+
+	fileHeader, err := context.FormFile("file")
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errReadUploadFile, err.Error()), nil)
+		return
+	}
+	if fileHeader == nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "ONNX 文件未上传"), nil)
+		return
+	}
+	if fileHeader.Size <= 0 {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "ONNX 文件为空"), nil)
+		return
+	}
+
+	src, err := fileHeader.Open()
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errReadUploadOpenFail, err.Error()), nil)
+		return
+	}
+	defer src.Close()
+
+	fileBytes, err := io.ReadAll(src)
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errReadUploadBytesFail, err.Error()), nil)
+		return
+	}
+
+	log.Infof("UploadModel 接收上传: mrid=%s model_type=%s algorithm_type=%s variable=%v size=%d",
+		mrid, modelType, algorithmType, isVariable, len(fileBytes))
+
+	params := &httpclient.UploadModelParams{
+		Mrid:             mrid,
+		ModelType:        modelType,
+		AlgorithmType:    algorithmType,
+		IsVariableLength: isVariable,
+		FileName:         fileHeader.Filename,
+		FileContent:      fileBytes,
+		TrainDataSize:    dataSizeInt,
+		TrainDataQuality: dataQualityFloat,
+	}
+	result, err := ctrl.forecastModelService.UploadModel(context, params)
+	if err != nil {
+		// 上游非 2xx 或本地解析失败：把上游详细 result 也回传给前端，便于排查。
+		if result != nil {
+			response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "上传模型失败: %s", err.Error()),
+				result)
+			return
+		}
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
 }
 
 // Delete 按 ID 物理删除预测模型，ID 从 query 参数 id 读取

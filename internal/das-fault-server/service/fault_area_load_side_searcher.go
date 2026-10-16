@@ -4,13 +4,17 @@ import (
 	"context"
 	"sync"
 
+	dasbasicapi "git.utapp.cn/das-go/internal/das-basic-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
-	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
+
+// faTagList 禁止隔离的挂牌类型名称列表（对齐Java FaConstants.taglist，待配置补充）
+var faTagList = []string{}
 
 // StopType 停止类型枚举
 type StopType string
@@ -50,6 +54,10 @@ type FaultAreaLoadSideSearcher struct {
 	allLineDevIDs     map[string]struct{}
 	controlFailDevIDs map[string]struct{}
 	redisClient       *redis.Client
+	equipmentService  httpclient.EquipmentService
+	newTagService     httpclient.NewTagService
+	allDeviceTagsMap  map[string][]*dasbasicapi.TagDTO
+
 	// 搜索结果
 	searchResults     map[string]*SearchPathResult
 	allSearchedDevIDs map[string]struct{}
@@ -63,12 +71,15 @@ type FaultAreaLoadSideSearcher struct {
 }
 
 // NewFaultAreaLoadSideSearcher 构造函数
+
 func NewFaultAreaLoadSideSearcher(
 	graphFaData *graphapi.GraphFaData,
 	criticalSwitchIDs map[string]struct{},
 	allLineDevIDs map[string]struct{},
 	controlFailDevIDs map[string]struct{},
 	redisClient *redis.Client,
+	equipmentService httpclient.EquipmentService,
+	newTagService httpclient.NewTagService,
 ) *FaultAreaLoadSideSearcher {
 
 	// 初始化空集合
@@ -88,6 +99,9 @@ func NewFaultAreaLoadSideSearcher(
 		allLineDevIDs:     allLineDevIDs,
 		controlFailDevIDs: controlFailDevIDs,
 		redisClient:       redisClient,
+		equipmentService:  equipmentService,
+		newTagService:     newTagService,
+		allDeviceTagsMap:  make(map[string][]*dasbasicapi.TagDTO),
 		searchResults:     make(map[string]*SearchPathResult),
 		allSearchedDevIDs: make(map[string]struct{}),
 		stopPointDevIDs:   make(map[string]struct{}),
@@ -96,8 +110,30 @@ func NewFaultAreaLoadSideSearcher(
 	}
 
 	// 预加载设备挂牌信息
-	//searcher.preloadDeviceTags()
+	searcher.preloadDeviceTags()
 	return searcher
+}
+
+func (s *FaultAreaLoadSideSearcher) preloadDeviceTags() {
+	if len(s.allLineDevIDs) == 0 {
+		return
+	}
+	if s.newTagService == nil {
+		log.Warn("FaultAreaLoadSideSearcher: 挂牌服务未注入，跳过预加载挂牌信息")
+		return
+	}
+	for devID := range s.allLineDevIDs {
+		tags, err := s.newTagService.QueryTagsByDeviceId(context.TODO(), constant.REAL_TIME_STATE, devID)
+		if err != nil {
+			log.Error("FaultAreaLoadSideSearcher: 查询设备挂牌信息失败",
+				zap.String("devId", devID), zap.Error(err))
+			continue
+		}
+		if len(tags) > 0 {
+			s.allDeviceTagsMap[devID] = tags
+		}
+	}
+	log.Info("FaultAreaLoadSideSearcher: 预加载设备挂牌信息完成", zap.Int("设备数", len(s.allDeviceTagsMap)))
 }
 
 // ExecuteSearch 执行搜索（入口方法，原逻辑）
@@ -228,27 +264,29 @@ func (s *FaultAreaLoadSideSearcher) dfsSearch(devID string, level int, pathResul
 	return true
 }
 
-// checkStopCondition 检查停止条件
 func (s *FaultAreaLoadSideSearcher) checkStopCondition(devID string) *StopReason {
-	device, err := yfkclient.NewYfkHttpClient().EquipmentService().ListVo(context.TODO(), devID)
-	if err != nil {
+	if s.equipmentService == nil {
+		log.Warn("FaultAreaLoadSideSearcher: 设备服务(equipmentService)未注入，视为正常设备", zap.String("devId", devID))
+		return &StopReason{Type: StopTypeNormalDevice, Reason: "正常设备"}
+	}
+	device, err := s.equipmentService.ListVo(context.Background(), devID)
+	if err != nil || device == nil {
 		return &StopReason{
-			Type:   StopTypeControlFail,
+			Type:   StopTypeDeviceNotFound,
 			Reason: "查询设备失败",
 		}
-
 	}
 
-	// 1. 遥控失败
+	// 1. 检查是否是遥控失败设备
 	if _, ok := s.controlFailDevIDs[devID]; ok {
-		log.Info("开关设备遥控失败，不进行隔离", zap.String("设备名", device.Name))
+		log.Info("开关设备遥控失败设备，不进行隔离", zap.String("设备名", device.Name))
 		return &StopReason{
 			Type:   StopTypeControlFail,
 			Reason: "遥控失败设备",
 		}
 	}
 
-	// 2. 非本线路设备
+	// 2. 检查设备是否不在本线路
 	if _, ok := s.allLineDevIDs[devID]; !ok {
 		return &StopReason{
 			Type:   StopTypeOutOfLine,
@@ -262,6 +300,78 @@ func (s *FaultAreaLoadSideSearcher) checkStopCondition(devID string) *StopReason
 		return &StopReason{
 			Type:   StopTypeDeviceNotFound,
 			Reason: "设备不存在",
+		}
+	}
+
+	// 4. 检查是否是断路器或负荷开关（开合设备）
+	isSwitchDevice := sw.Type == constant.EQUIPMENT_BK || sw.Type == constant.EQUIPMENT_SW
+	if isSwitchDevice {
+		// 4.1 检查是否挂牌 - 从缓存中获取设备挂牌信息
+		devTagList := s.allDeviceTagsMap[devID]
+		for _, devTagInfo := range devTagList {
+			if devTagInfo == nil {
+				continue
+			}
+			log.Info("设备挂牌信息", zap.String("devId", devID), zap.String("牌类型", devTagInfo.TypeName))
+			// 判断牌的属性是否阻止隔离操作
+			// lockRemoteControl=1: 闭锁遥控; lockClosing=1: 禁止合; lockOpening=1: 禁止分
+			if devTagInfo.LockRemoteControl == 1 || devTagInfo.LockOpening == 1 ||
+				(devTagInfo.LockClosing == 1 && devTagInfo.EnableTestMode == 1) {
+				log.Info("开关设备挂牌具有闭锁属性，不进行隔离",
+					zap.String("设备名", device.Name),
+					zap.String("牌类型", devTagInfo.TypeName))
+				return &StopReason{
+					Type:   StopTypeTagged,
+					Reason: "挂牌设备:" + devTagInfo.TypeName,
+				}
+			}
+			if containsString(faTagList, devTagInfo.TypeName) {
+				log.Info("设备挂牌在禁止列表中，不启动故障",
+					zap.String("devId", devID), zap.String("牌类型", devTagInfo.TypeName))
+				return &StopReason{
+					Type:   StopTypeTagged,
+					Reason: "挂牌设备:" + devTagInfo.TypeName,
+				}
+			}
+		}
+
+		// 4.2 判断设备是否自动化
+		parentID := device.ParentMrid
+		if parentID == "" {
+			log.Info("开关设备非自动化，不进行隔离", zap.String("设备名", device.Name))
+			return &StopReason{
+				Type:   StopTypeNotAuto,
+				Reason: "非自动化设备",
+			}
+		}
+
+		// 4.3 终端是否在线（Redis key: iot:device:active:{parentMrid}）
+		termMrid := FA_Terminal_ACTIVE + parentID
+		val, err := s.redisClient.Get(context.TODO(), termMrid).Result()
+		if err != nil || val == "0" {
+			log.Info("开关设备终端不在线，不进行隔离",
+				zap.String("设备名", device.Name), zap.String("终端", parentID))
+			return &StopReason{
+				Type:   StopTypeTerminalOffline,
+				Reason: "终端不在线",
+			}
+		}
+
+		// 4.4 判断设备退投运状态（对齐Java baseEquipmentService.getById）
+		baseFaEquipment2, _ := s.equipmentService.ListVo(context.TODO(), parentID)
+		activeStatus := device.DebugState
+		activeStatus2 := ""
+		if baseFaEquipment2 != nil {
+			activeStatus2 = baseFaEquipment2.DebugState
+		}
+		if device.OperationStatus != 1 {
+			if activeStatus != putdevstatus && activeStatus2 != putdevstatus {
+				log.Info("开关设备设备退运，不进行区间判定", zap.String("devId", devID))
+				return &StopReason{
+					Type:   StopTypeDeviceNotFound,
+					Reason: "二次设备不存在",
+				}
+			}
 		}
 	}
 

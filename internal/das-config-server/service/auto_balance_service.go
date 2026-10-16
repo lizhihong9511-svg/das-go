@@ -28,6 +28,8 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/spf13/cast"
 	"github.com/spf13/viper"
 	"gorm.io/gorm"
@@ -223,6 +225,8 @@ const (
 	//   "" (空)                  - 过渡态:OffGrid+Start / OnGrid+Start, 不应被恢复
 	//   key 不存在               - 从未黑启动过, 不应被恢复
 	BSStateKeyPrefix = "autobalance:bs_state:"
+
+	// (L2 Redis 已删除: pm/sm 持久化仅依赖 L1 内存 + L3 DB 两层)
 )
 
 // getPVLimSwitchIsYK 获取光伏限功率开关是否为遥控点（支持通过 yaml 配置覆盖）
@@ -603,11 +607,83 @@ func (s *autoBalanceService) Start(ctx context.Context, microgridMrid string) er
 // processMrid 非空时，所有 saveHistory 落库的历史记录会自动带上该 ID，
 // 便于后续按 process_mrid 查询这轮流程下的全部自平衡周期；
 // processMrid 为空时与普通 Start 等价（人工触发/服务重启恢复等场景）。
-// 每次调用都会生成一个新的 sessionMrid,标记本轮自平衡为"新段",前端可按段聚合展示。
+//
+// L3 状态持久化:sessionMrid 不再每次新生成,而是先查 t_auto_balance_history
+//
+//	按 process_mrid 维度查 t_auto_balance_history,GROUP BY session_mrid
+//	取段维度最新一段(MAX(cycle_time) DESC);命中复用(续接同段),
+//	未命中再 GenerateSnowflakeIDStr 生成新段。这样 service 异常重启后
+//	任何 StartWithProcess 调用方(包括 autoRecoverOnRestart=false 时的手动 Start)
+//	都能从 DB 续上 sessionMrid,前端按 sessionMrid 聚合的历史保持连续。
+//
+// 如需"显式控制 sessionMrid"(如重试场景主动开新段),调 StartWithProcessAndSession。
 func (s *autoBalanceService) StartWithProcess(ctx context.Context, microgridMrid, processMrid string) error {
 	s.setProcessMrid(microgridMrid, processMrid)
-	s.setSessionMrid(microgridMrid, utils.GenerateSnowflakeIDStr())
+	s.setSessionMrid(microgridMrid, s.resolveSessionMrid(ctx, microgridMrid, processMrid))
 	return s.Start(ctx, microgridMrid)
+}
+
+// StartWithProcessFreshSession 业务段切换场景专用:同 processMrid 主动切到新段(并网失败/离网成功/并网成功等),
+//
+//	强制 GenerateSnowflakeIDStr 生成新 sessionMrid,完全跳过 L3 续接。
+//
+// 与 StartWithProcess 的关键区别:
+//
+//   - StartWithProcess: 用于 service 异常重启恢复(auto_balance_recovery.go),业务段没变,
+//     应续接老 sm 让前端按 sm 聚合的历史保持连续。
+//   - StartWithProcessFreshSession: 用于业务主动段切换(订阅黑启动状态机步骤回调),业务段变了,
+//     必须新 sm 让前端按 sm 聚合时看到"断点"——并网前自平衡 vs 并网失败后自平衡是不同段。
+//
+// sm 由方法内部统一生成,不接受外部传入,避免业务方误用。
+func (s *autoBalanceService) StartWithProcessFreshSession(ctx context.Context, microgridMrid, processMrid string) error {
+	s.setProcessMrid(microgridMrid, processMrid)
+	sm := utils.GenerateSnowflakeIDStr()
+	s.setSessionMrid(microgridMrid, sm)
+	log.Infof("微网%s 业务段切换,强制新 sm=%s (同 pm 主动切段)", microgridMrid, sm)
+	return s.Start(ctx, microgridMrid)
+}
+
+// StartWithProcessAndSession 显式控制 sessionMrid 的变体,跳过 L3 恢复。
+// 用途:业务上需要"我指定一个新段 ID"时(如同 processMrid 下重试,
+//
+//	主动切到新段,旧段落库历史已结束),调本方法,sessionMrid 完全由调用方控制。
+//
+// sessionMrid 必须显式传入非空值(本方法不做 L3 兜底,避免业务意图被隐式覆盖)。
+func (s *autoBalanceService) StartWithProcessAndSession(ctx context.Context, microgridMrid, processMrid, sessionMrid string) error {
+	s.setProcessMrid(microgridMrid, processMrid)
+	s.setSessionMrid(microgridMrid, sessionMrid)
+	return s.Start(ctx, microgridMrid)
+}
+
+// resolveSessionMrid 解析 sessionMrid 来源:两层兜底命中复用 / 全未命中生成新 ID。
+//
+// 两层兜底链 (L1 → L3):
+//
+//	L1 本地内存: 此函数被 StartWithProcess/StartGridSOCMaintenanceWithProcess 首次登记 sm 时调用,
+//	             此时 L1 一定为空,跳过(留给运行时调用的快速路径)。
+//	L3 DB:       L1 未命中时查 t_auto_balance_history 同 pm 按 sm 分组的最新一段。
+//	全无:        GenerateSnowflakeIDStr() 生成全新 sm,语义清晰。
+//
+// processMrid 用于过滤 L3 DB 查询(同 processMrid 续接,跨 processMrid 视为新流程新段)。
+func (s *autoBalanceService) resolveSessionMrid(ctx context.Context, microgridMrid, processMrid string) string {
+	// L1: 本地内存(本函数调用场景 L1 必空,跳过;保留以应对运行期罕见调用)
+	if sm := s.getSessionMrid(microgridMrid); sm != "" {
+		log.Infof("L1 命中: 微网%s 从内存续接 sm=%s", microgridMrid, sm)
+		return sm
+	}
+
+	// L3: DB 查 t_auto_balance_history 同 pm 按 sm 分组的最新一段(restoreSessionMridFromDB 内部已做 pm 空短路)
+	// 注:不带时间窗, pm 维度天然限制"该 pm 活跃期间"的数据;按 sm 分组避免"多段穿插"时命中非活跃段尾部
+	if sm, found := s.restoreSessionMridFromDB(ctx, microgridMrid, processMrid); found {
+		log.Infof("L3 命中: 微网%s 从 DB 续接 sm=%s", microgridMrid, sm)
+		return sm
+	}
+
+	// 全未命中:生成新 sm
+	sm := utils.GenerateSnowflakeIDStr()
+	log.Infof("微网%s L1/L3 均未命中 sm,生成新 sm=%s", microgridMrid, sm)
+	autoBalanceMridMiss.WithLabelValues("sm").Inc()
+	return sm
 }
 
 // startMicrogridService 启动微网服务的公共逻辑，分三个阶段执行：
@@ -872,6 +948,13 @@ func (s *autoBalanceService) TriggerCycle(microgridMrid string) {
 
 // runCycle 定时循环执行自平衡调控
 func (s *autoBalanceService) runCycle(ctx context.Context, microgridMrid string) {
+	// L1 健康检查:pm/sm 必须非空,否则拒绝运行防止脏数据落库;失败则自动 Stop 释放资源
+	if !s.checkSchedulerL1Health(microgridMrid) {
+		log.Errorf("微网%s自平衡调度循环 L1 健康检查失败,自动停止", microgridMrid)
+		s.Stop(microgridMrid)
+		return
+	}
+
 	log.Infof("微网%s的自平衡定时任务已启动,每%v执行一次", microgridMrid, AutoBalanceCycle)
 
 	// 立即执行一次调控；模式切换瞬间旧任务可能仍在执行而被守卫跳过，短时重试避免首个周期空窗
@@ -1252,6 +1335,9 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 		if cnt >= GridYxLostStopThreshold {
 			// PreviousState 须在 Stop() 重置状态为 Free 前读取
 			prevState := s.GetState(microgridMrid)
+			// SessionMrid 必须在 stopNoWait 之前先取：stopInternal 内部 line 776 clearSessionMrid
+			// 会清掉登记,导致 saveHistory 自动推断 (line 2329 getSessionMrid) 拿不到,DB 写空。
+			sessionMrid := s.getSessionMrid(microgridMrid)
 			// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
 			s.stopNoWait(microgridMrid)
 			// 遥信不可用无法判断运行状态，按安全侧恢复光伏满发，避免光伏长期受限
@@ -1265,6 +1351,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 				PreviousState: prevState,
 				TargetState:   string(Free),
 				BalanceMode:   string(ModeAutoBalance),
+				SessionMrid:   sessionMrid,
 				Remark:        fmt.Sprintf("并网遥信连续%d次不可用,自平衡服务自动停止并恢复光伏满发", cnt),
 			})
 			switchName := ""
@@ -1282,6 +1369,9 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 		log.Warnf("微网%s检测到已并网,自平衡服务已停止,切换为并网SOC维护", microgridMrid)
 		// PreviousState 须在 Stop() 重置状态为 Free 前读取
 		prevState := s.GetState(microgridMrid)
+		// SessionMrid 必须在 stopNoWait 之前先取：stopInternal 内部 line 776 clearSessionMrid
+		// 会清掉登记,导致 saveHistory 自动推断 (line 2329 getSessionMrid) 拿不到,DB 写空。
+		sessionMrid := s.getSessionMrid(microgridMrid)
 		// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
 		s.stopNoWait(microgridMrid)
 		// 已并网说明大电网可支撑，恢复光伏满发
@@ -1307,6 +1397,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 			PreviousState: prevState,
 			TargetState:   string(Free),
 			BalanceMode:   string(ModeAutoBalance),
+			SessionMrid:   sessionMrid,
 			Remark:        "检测到已并网,自平衡服务自动停止并切换为并网SOC维护",
 		})
 		// connected=true ⇒ reliable=true ⇒ switchEntity 必不为 nil（checkGridConnection 仅在查询到设备且遥信完整时返回 reliable=true）
@@ -2396,12 +2487,12 @@ func (s *autoBalanceService) clearModeLocked(microgridMrid string) {
 // processMrid 为空时等价于清空。
 func (s *autoBalanceService) setProcessMrid(microgridMrid, processMrid string) {
 	s.processMridMutex.Lock()
-	defer s.processMridMutex.Unlock()
 	if processMrid == "" {
 		delete(s.processMrid, microgridMrid)
 	} else {
 		s.processMrid[microgridMrid] = processMrid
 	}
+	s.processMridMutex.Unlock()
 }
 
 // getProcessMrid 获取微网当前登记的整体流程ID，未登记返回空串。
@@ -2414,8 +2505,8 @@ func (s *autoBalanceService) getProcessMrid(microgridMrid string) string {
 // clearProcessMrid 清除微网登记的整体流程ID（Stop 时清空，避免脏数据）。
 func (s *autoBalanceService) clearProcessMrid(microgridMrid string) {
 	s.processMridMutex.Lock()
-	defer s.processMridMutex.Unlock()
 	delete(s.processMrid, microgridMrid)
+	s.processMridMutex.Unlock()
 }
 
 // setSessionMrid 登记微网当前的自平衡段ID（StartWithProcess/StartGridSOCMaintenanceWithProcess 调用）。
@@ -2423,12 +2514,12 @@ func (s *autoBalanceService) clearProcessMrid(microgridMrid string) {
 // sessionMrid 为空时等价于清空。
 func (s *autoBalanceService) setSessionMrid(microgridMrid, sessionMrid string) {
 	s.sessionMridMutex.Lock()
-	defer s.sessionMridMutex.Unlock()
 	if sessionMrid == "" {
 		delete(s.sessionMrid, microgridMrid)
 	} else {
 		s.sessionMrid[microgridMrid] = sessionMrid
 	}
+	s.sessionMridMutex.Unlock()
 }
 
 // getSessionMrid 获取微网当前的自平衡段ID，未登记返回空串。
@@ -2441,8 +2532,35 @@ func (s *autoBalanceService) getSessionMrid(microgridMrid string) string {
 // clearSessionMrid 清除微网登记的自平衡段ID（Stop 时清空，避免脏数据漏到下一段）。
 func (s *autoBalanceService) clearSessionMrid(microgridMrid string) {
 	s.sessionMridMutex.Lock()
-	defer s.sessionMridMutex.Unlock()
 	delete(s.sessionMrid, microgridMrid)
+	s.sessionMridMutex.Unlock()
+}
+
+// ===== Prometheus 监控 =====
+//
+// auto_balance_mrid_miss_total{type=pm|sm}  L1 + L3 全 miss 次数(告警指标,业务异常唯一信号)
+
+var autoBalanceMridMiss = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "auto_balance_mrid_miss_total",
+	Help: "pm/sm miss count after L1 + L3 both exhausted (alert metric)",
+}, []string{"type"})
+
+// checkSchedulerL1Health 调度循环 L1 健康检查:pm/sm 必须都已登记,
+// 否则拒绝运行,防止产生"pm=空,sm=空"的历史脏数据。
+//
+// 防御场景:StartWithProcess/StartGridSOCMaintenanceWithProcess 路径上 pm/sm 必然非空;
+// 外部若绕过 WithProcess 变体直接调 Start/StartGridSOCMaintenance,pm/sm 不会被登记——
+// 此检查拦截此类误用,让脏数据无法落库,而不是出现后再人工清理。
+func (s *autoBalanceService) checkSchedulerL1Health(microgridMrid string) bool {
+	if s.getProcessMrid(microgridMrid) == "" {
+		log.Errorf("微网%s L1 processMrid 为空,调度循环拒绝启动(必须用 StartWithProcess/StartGridSOCMaintenanceWithProcess 入口)", microgridMrid)
+		return false
+	}
+	if s.getSessionMrid(microgridMrid) == "" {
+		log.Errorf("微网%s L1 sessionMrid 为空,调度循环拒绝启动", microgridMrid)
+		return false
+	}
+	return true
 }
 
 // StartGridSOCMaintenance 启动指定微网的并网SOC维护服务
@@ -2455,16 +2573,48 @@ func (s *autoBalanceService) StartGridSOCMaintenance(ctx context.Context, microg
 }
 
 // StartGridSOCMaintenanceWithProcess 启动并网SOC维护并登记所属整体流程。
-// 语义同 StartWithProcess：processMrid 非空时落库历史自动串联。
-// 每次调用也会生成新的 sessionMrid,区分同一 processMrid 下多次 SOC 维护段。
+// 语义同 StartWithProcess:processMrid 非空时落库历史自动串联;
+//
+//	sessionMrid 通过 L3 恢复(同 processMrid GROUP BY sm 取最新一段 / 未命中新生成)。
+//
+// 如需显式控制 sessionMrid 调 StartGridSOCMaintenanceWithProcessAndSession。
 func (s *autoBalanceService) StartGridSOCMaintenanceWithProcess(ctx context.Context, microgridMrid, processMrid string) error {
 	s.setProcessMrid(microgridMrid, processMrid)
-	s.setSessionMrid(microgridMrid, utils.GenerateSnowflakeIDStr())
+	s.setSessionMrid(microgridMrid, s.resolveSessionMrid(ctx, microgridMrid, processMrid))
+	return s.StartGridSOCMaintenance(ctx, microgridMrid)
+}
+
+// StartGridSOCMaintenanceWithProcessFreshSession 业务段切换场景专用(并网SOC维护版):同 processMrid
+//
+//	主动切到新段(并网成功),强制生成新 sessionMrid,完全跳过 L3 续接。
+//
+// 语义同 StartWithProcessFreshSession,详见该方法注释。
+func (s *autoBalanceService) StartGridSOCMaintenanceWithProcessFreshSession(ctx context.Context, microgridMrid, processMrid string) error {
+	s.setProcessMrid(microgridMrid, processMrid)
+	sm := utils.GenerateSnowflakeIDStr()
+	s.setSessionMrid(microgridMrid, sm)
+	log.Infof("微网%s 业务段切换,强制新 sm=%s (同 pm 主动切段,SOC维护)", microgridMrid, sm)
+	return s.StartGridSOCMaintenance(ctx, microgridMrid)
+}
+
+// StartGridSOCMaintenanceWithProcessAndSession 显式控制 sessionMrid 的变体(并网SOC维护版),
+//
+//	跳过 L3 恢复。sessionMrid 必须由调用方显式传入非空值。
+func (s *autoBalanceService) StartGridSOCMaintenanceWithProcessAndSession(ctx context.Context, microgridMrid, processMrid, sessionMrid string) error {
+	s.setProcessMrid(microgridMrid, processMrid)
+	s.setSessionMrid(microgridMrid, sessionMrid)
 	return s.StartGridSOCMaintenance(ctx, microgridMrid)
 }
 
 // runGridSOCMaintenance 并网SOC维护定时循环
 func (s *autoBalanceService) runGridSOCMaintenance(ctx context.Context, microgridMrid string) {
+	// L1 健康检查:pm/sm 必须非空,否则拒绝运行防止脏数据落库
+	if !s.checkSchedulerL1Health(microgridMrid) {
+		log.Errorf("微网%s并网SOC维护调度循环 L1 健康检查失败,自动停止", microgridMrid)
+		s.StopGridSOCMaintenance(microgridMrid)
+		return
+	}
+
 	log.Infof("微网%s的并网SOC维护定时任务已启动,每%v执行一次", microgridMrid, AutoBalanceCycle)
 
 	// 立即执行一次；模式切换瞬间旧任务可能仍在执行而被守卫跳过，短时重试避免首个周期空窗
@@ -2504,6 +2654,9 @@ func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid s
 		log.Errorf("微网%s并网开关遥信不可用(连续%d次),并网SOC维护本轮不执行", microgridMrid, cnt)
 		if cnt >= GridYxLostStopThreshold {
 			prevState := s.GetState(microgridMrid)
+			// SessionMrid 必须在 stopGridSOCMaintenanceNoWait 之前先取：stopInternal 内部 line 776
+			// clearSessionMrid 会清掉登记,导致 saveHistory 自动推断拿不到,DB 写空。
+			sessionMrid := s.getSessionMrid(microgridMrid)
 			// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
 			s.stopGridSOCMaintenanceNoWait(microgridMrid)
 			s.saveHistory(&tautobalancehistory.TAutoBalanceHistory{
@@ -2513,6 +2666,7 @@ func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid s
 				PreviousState: prevState,
 				TargetState:   string(Free),
 				BalanceMode:   string(ModeGridSOCMaintenance),
+				SessionMrid:   sessionMrid,
 				Remark:        fmt.Sprintf("并网遥信连续%d次不可用,并网SOC维护自动停止", cnt),
 			})
 			switchName := ""

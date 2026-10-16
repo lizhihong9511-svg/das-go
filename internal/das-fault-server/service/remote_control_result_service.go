@@ -111,6 +111,12 @@ func (s *remoteControlResultService) HandleRemoteControlResult(msg string) error
 		return errors.WithCode(code.ErrBusinessCode, "接收到遥控上送非故障消息返回")
 	}
 
+	// 返回原因包含"正在执行"，说明设备仍在执行遥控中，不进行失败逻辑处理
+	if strings.Contains(reason, "正在执行") {
+		log.Info("----接收到遥控上送故障消息返回：对应的遥控设备id为 -> " + deviceId + "，原因：" + reason + "，不进行失败逻辑处理")
+		return nil
+	}
+
 	ctx := context.Background()
 
 	// 获取故障相关信息
@@ -215,6 +221,10 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 
 	if len(remainingOperations) == 0 {
 		log.Info("----故障 " + faultId + " 的所有操作已完成，剩余操作数为 0")
+
+		// 固化转供方案
+		s.fixTransferScheme(ctx, faultId)
+
 		tryReleaseFeederLock(ctx, s.redisClientDB1, s.topoService, faultId, faultRecordTable.FeederID)
 		// 更新故障记录，标记已解除故障区间
 		faultRecord := map[string]interface{}{
@@ -233,45 +243,80 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 			if err := s.faultRecoveryRecordRepo.Update(ctx, faultRecoveryRecord); err != nil {
 				log.Error("更新故障自愈记录失败", zap.Error(err), zap.String("faultId", faultId))
 			}
+		}
 
-			// 向前端推送故障自愈成功的消息
-			faultProcessMessage.Data = api.FaultProcessMessageData{
-				FaultID:      faultId,
-				ProcessID:    currentOperation.OperationID,
-				DeviceName:   deviceInfo.Name,
-				DeviceMrid:   deviceInfo.ID,
-				ProcessStage: MsgTypeFaultSelfHealingSuccess,
-			}
-			s.publishMQTTMsg(fmt.Sprintf("/UIOT/FAULT_NEWRECOVERY/%s/%s", MsgTypeFaultSelfHealingSuccess, deviceId), faultProcessMessage)
-			log.Info("----给前端发送故障自愈成功结果MQTT消息，设备名称为：" + deviceInfo.Name)
+		// 向前端推送故障自愈成功的消息
+		faultProcessMessage.Data = api.FaultProcessMessageData{
+			FaultID:      faultId,
+			ProcessID:    currentOperation.OperationID,
+			DeviceName:   deviceInfo.Name,
+			DeviceMrid:   deviceInfo.ID,
+			ProcessStage: MsgTypeFaultRecoverySuccess,
+		}
+		s.publishMQTTMsg(fmt.Sprintf("/UIOT/FAULT_NEWRECOVERY/%s/%s", MsgTypeFaultSelfHealingSuccess, deviceId), faultProcessMessage)
+		log.Info("----给前端发送故障自愈成功结果MQTT消息，设备名称为：" + deviceInfo.Name)
 
-			topoSet, err := s.faultAreaColorService.GetAreaColor(ctx, faultId, 4)
-			if err != nil {
-				log.Error("获取故障区域颜色失败", zap.Error(err), zap.String("faultId", faultId))
-			}
-			devSet := make(map[string]*graphapi.SwitchDTO)
-			for _, id := range topoSet {
-				devSet[id] = &graphapi.SwitchDTO{ID: id}
-			}
-			areaInfoKey := constant.FA_AREA_AREAINFO + faultId
-			areaInfoData := make(map[string]interface{})
-			for k, v := range map[string][]*graphapi.SwitchDTO{
-				"faultLoadDEV": switchDTOMapToSlice(devSet),
-			} {
-				jsonBytes, _ := json.Marshal(v)
-				areaInfoData[k] = string(jsonBytes)
-			}
-			if err := s.redisClientDB1.HSet(ctx, areaInfoKey, areaInfoData).Err(); err != nil {
-				log.Error("保存故障区域信息失败", zap.Error(err), zap.String("faultId", faultId))
-			}
+		topoSet, err := s.faultAreaColorService.GetAreaColor(ctx, faultId, 4)
+		if err != nil {
+			log.Error("获取故障区域颜色失败", zap.Error(err), zap.String("faultId", faultId))
+		}
+		devSet := make(map[string]*graphapi.SwitchDTO)
+		for _, id := range topoSet {
+			devSet[id] = &graphapi.SwitchDTO{ID: id}
+		}
+		areaInfoKey := constant.FA_AREA_AREAINFO + faultId
+		areaInfoData := make(map[string]interface{})
+		for k, v := range map[string][]*graphapi.SwitchDTO{
+			"faultLoadDEV": switchDTOMapToSlice(devSet),
+		} {
+			jsonBytes, _ := json.Marshal(v)
+			areaInfoData[k] = string(jsonBytes)
+		}
+		if err := s.redisClientDB1.HSet(ctx, areaInfoKey, areaInfoData).Err(); err != nil {
+			log.Error("保存故障区域信息失败", zap.Error(err), zap.String("faultId", faultId))
 		}
 	} else {
 		if expandIsolation == 1 {
 			return
 		}
-		// 还有未执行的操作，按顺序执行下一个操作
-		nextOperation := remainingOperations[0]
-		log.Info("准备执行下一个操作", zap.String("deviceId", nextOperation.DeviceID), zap.String("operateContent", string(nextOperation.OperateContent)))
+		// 检查故障执行方式，单步执行不自动下发后续操作
+		executeMethodStr, err := s.redisClientDB1.Get(ctx, constant.FA_EXECUTE_TYPE+faultId).Result()
+		if err == nil && executeMethodStr != "" {
+			if executeMethod, err := strconv.Atoi(executeMethodStr); err == nil && executeMethod == 1 {
+				log.Info("----故障 " + faultId + " 执行方式为单步执行，不进行后续操作")
+				return
+			}
+		}
+		// 上下游流水线相互隔离：下一票优先取当前操作同侧（上游/下游）的票，本侧无票才回退全局第一张
+		nextOperation := s.pickNextOperation(remainingOperations, currentOperation)
+		if nextOperation == nil {
+			return
+		}
+		log.Info("准备执行下一个操作", zap.String("deviceId", nextOperation.DeviceID),
+			zap.String("operateContent", string(nextOperation.OperateContent)),
+			zap.String("operateArea", nextOperation.OperateArea.String()))
+
+		// 目标流水线（同区域或同侧）内存在失败票（该侧冻结，等待人工处理）或执行中票（等待其遥控回调推进）时不自动下发，
+		// 保证各侧"先隔离后转供"的侧内顺序，且一侧的失败/执行状态不影响另一侧
+		operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+		if err != nil {
+			log.Error("查询操作票失败", zap.Error(err), zap.String("faultId", faultId))
+		}
+		pipelineBusy := false
+		for _, blocking := range operationList {
+			if blocking == nil {
+				continue
+			}
+			if (blocking.OperateResult == enums.OperateResultExecuteFail || blocking.OperateResult == enums.OperateResultExecuting) &&
+				samePipeline(blocking.OperateArea, nextOperation.OperateArea) {
+				pipelineBusy = true
+				break
+			}
+		}
+		if pipelineBusy {
+			log.Info("----故障 " + faultId + " 目标流水线[" + nextOperation.OperateArea.String() + "]存在失败或执行中的操作票，暂不自动执行下一票[" + nextOperation.OperationID + "]")
+			return
+		}
 
 		switchDTO := &graphapi.SwitchDTO{
 			ID:   nextOperation.DeviceID,
@@ -284,6 +329,16 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 		nextOperation.UpdateTime = &t
 		if err := s.operationRepo.UpdateOperationList(ctx, []*api.Operation{nextOperation}); err != nil {
 			log.Error("更新下一操作票状态失败", zap.Error(err), zap.String("operationId", nextOperation.OperationID))
+		}
+		faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
+		if err != nil {
+			log.Error("查询故障自愈记录失败", zap.Error(err), zap.String("faultId", faultId))
+		}
+		if faultRecoveryRecord != nil {
+			faultRecoveryRecord.OperateResult = enums.OperateResultExecuting
+			if err := s.faultRecoveryRecordRepo.Update(ctx, faultRecoveryRecord); err != nil {
+				log.Error("更新故障自愈记录失败", zap.Error(err), zap.String("faultId", faultId))
+			}
 		}
 
 		// 发送遥控命令
@@ -299,9 +354,162 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 	}
 }
 
+// pickNextOperation 选取下一张待执行操作票（上下游流水线相互隔离）：
+// 1. 与当前成功操作同区域（operateArea 完全相同）的票优先；
+// 2. 其次取同侧（上游=FAULT_UP_ISOLATION/FAULT_UPSTREAM，下游=FAULT_DOWN_ISOLATION/FAULT_DOWNSTREAM）的票，
+// 实现"上游隔离→上游转供"的侧内流转，不涉及另一侧；
+// 3. 本侧已无待执行票时回退全局第一张，用于启动另一侧流水线（另一侧的后续推进由其自身的遥控结果回调触发）。
+func (s *remoteControlResultService) pickNextOperation(remainingOperations []*api.Operation, currentOperation *api.Operation) *api.Operation {
+	if len(remainingOperations) == 0 {
+		return nil
+	}
+	currentArea := currentOperation.OperateArea
+	// 同区域优先
+	for _, op := range remainingOperations {
+		if op != nil && op.OperateArea == currentArea {
+			return op
+		}
+	}
+	// 同侧（同为上游或同为下游）次之
+	currentSide := sideOf(currentArea)
+	if currentSide != 0 {
+		for _, op := range remainingOperations {
+			if op != nil && sideOf(op.OperateArea) == currentSide {
+				return op
+			}
+		}
+	}
+	// 回退全局第一张
+	return remainingOperations[0]
+}
+
+// sideOf 操作区域的上下游归属：1=上游，-1=下游，0=无上下游属性
+func sideOf(area enums.OperateAreaEnum) int {
+	if area == enums.OperateAreaFaultUpIsolation || area == enums.OperateAreaFaultUpstream {
+		return 1
+	}
+	if area == enums.OperateAreaFaultDownIsolation || area == enums.OperateAreaFaultDownstream {
+		return -1
+	}
+	return 0
+}
+
+// samePipeline 两个操作是否属于同一条流水线：区域完全相同，或同属上游/下游。
+// 无上下游属性的区域（FAULT_AREA、FAULT_ISOLATION、POWER_LOSS_INTERVAL、INDEPENDENT_POWER_SUPPLY）仅区域完全相同时才算
+func samePipeline(areaA, areaB enums.OperateAreaEnum) bool {
+	if areaA == areaB {
+		return true
+	}
+	sideA := sideOf(areaA)
+	sideB := sideOf(areaB)
+	return sideA != 0 && sideA == sideB
+}
+
+// fixTransferScheme 固化转供方案（对应Java的fixTransferScheme）
+func (s *remoteControlResultService) fixTransferScheme(ctx context.Context, faultId string) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("故障 "+faultId+" 转供方案固化失败", zap.Any("panic", r))
+		}
+	}()
+
+	// 查询该故障下已选择的转供操作
+	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
+	if err != nil {
+		log.Error("查询操作票失败", zap.Error(err), zap.String("faultId", faultId))
+		return
+	}
+	var transferOperations []*api.Operation
+	for _, op := range operationList {
+		if op != nil && op.ProcessType == enums.ProcessTypeLoadShift && op.BlockSchemeSelected == 1 {
+			transferOperations = append(transferOperations, op)
+		}
+	}
+	if len(transferOperations) == 0 {
+		log.Info("----故障 " + faultId + " 没有转供操作，不进行转供方案固化")
+		return
+	}
+	for _, op := range transferOperations {
+		if op.OperateResult != enums.OperateResultExecuted {
+			log.Info("----故障 " + faultId + " 转供的操作未全部执行完毕，不进行转供方案固化")
+			return
+		}
+	}
+	blockSchemeNos := make([]string, 0)
+	for _, op := range transferOperations {
+		blockSchemeNos = append(blockSchemeNos, op.BlockSchemeNo)
+	}
+	log.Info("----故障 "+faultId+" 转供方案固化，转供块内方案号（blockSchemeNo）", zap.Strings("blockSchemeNos", blockSchemeNos))
+
+	// 转供区域编号
+	transferAreaNo := -1
+	for _, blockSchemeNo := range blockSchemeNos {
+		valStr, err := s.redisClientDB1.Get(ctx, blockSchemeNo).Result()
+		if err != nil {
+			log.Warn("----故障 " + faultId + " 转供方案固化失败，Redis中不存在该转供方案key: " + blockSchemeNo)
+			continue
+		}
+		var dto api.LoadTransferAnalysisDTO
+		if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
+			log.Warn("Redis中的数据类型不正确，key: " + blockSchemeNo)
+			continue
+		}
+		transferAreaNo = dto.TransferAreaNo
+		log.Info("----故障 "+faultId+" 转供方案固化，转供区域编号（transferAreaNo）", zap.Int("transferAreaNo", transferAreaNo))
+	}
+	// operation -> blockSchemeNo -> transferAreaPlanNo -> transferAreaNo -> list -> isFixedLine为true
+	// 从Redis获取转供方案key集合
+	schemeSetKey := fmt.Sprintf("%s:%s", constant.FA_LOAD_TRANSFER_SCHEME, faultId)
+	schemeKeys, err := s.redisClientDB1.SMembers(ctx, schemeSetKey).Result()
+	if err != nil {
+		log.Error("获取Redis方案集合失败", zap.Error(err), zap.String("faultId", faultId))
+		return
+	}
+	for _, key := range schemeKeys {
+		valStr, err := s.redisClientDB1.Get(ctx, key).Result()
+		if err != nil {
+			log.Warn("----故障 " + faultId + " 转供方案固化失败，不存在该转供方案key: " + key)
+			continue
+		}
+		var dto api.LoadTransferAnalysisDTO
+		if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
+			log.Warn("Redis数据类型转换错误，key: " + key)
+			continue
+		}
+		if dto.TransferAreaNo == transferAreaNo {
+			dto.IsFixedLine = true
+			jsonBytes, err := json.Marshal(dto)
+			if err != nil {
+				log.Error("序列化转供方案失败", zap.Error(err), zap.String("key", key))
+				continue
+			}
+			if err := s.redisClientDB1.Set(ctx, key, string(jsonBytes), 0).Err(); err != nil {
+				log.Error("更新转供方案失败", zap.Error(err), zap.String("key", key))
+				continue
+			}
+			log.Info("方案固化完成，" + dto.SeqNo)
+		}
+	}
+}
+
 // handleFailedControl 遥控失败时的处理逻辑
 func (s *remoteControlResultService) handleFailedControl(ctx context.Context, faultId, deviceId string, deviceInfo *graphapi.NodeDTO, currentOperation *api.Operation, result int, faultProcessMessage api.FaultProcessMessage) {
 	log.Info("----开关 " + deviceInfo.Name + " 遥控失败")
+
+	// 获取故障自愈记录表，更新为执行失败
+	faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
+	if err != nil {
+		log.Error("查询故障自愈记录失败", zap.Error(err), zap.String("faultId", faultId))
+	}
+	if faultRecoveryRecord != nil {
+		now := time.Now()
+		faultRecoveryRecord.FinishTime = &now
+		faultRecoveryRecord.OperateResult = enums.OperateResultExecuteFail
+		if err := s.faultRecoveryRecordRepo.Update(ctx, faultRecoveryRecord); err != nil {
+			log.Error("更新故障自愈记录失败", zap.Error(err), zap.String("faultId", faultId))
+		}
+		log.Info("----故障 " + faultId + " 遥控失败，更新故障自愈记录表")
+	}
 
 	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClientDB1)
 	faultConfigParamDTO := &api.FaultConfigParamDTO{LineID: faultRecordTable.FeederID}
@@ -314,7 +522,8 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 	}
 
 	// 将遥控失败的设备ID存入Redis
-	redisKey := constant.FA_CONTROL_FAILDEV + ":" + faultId
+	redisKey := constant.FA_CONTROL_FAILSUDEV + faultId
+	// 检查设备是否已有失败记录，如果没有则初始化为0
 	currentCountStr, err := s.redisClientDB1.HGet(ctx, redisKey, deviceInfo.ID).Result()
 	currentCount := 0
 	if err == nil && currentCountStr != "" {
@@ -323,13 +532,12 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 		} else {
 			currentCount = 1
 		}
-	} else {
-		currentCount = 1
 	}
+	// 失败次数存入Redis
 	s.redisClientDB1.HSet(ctx, redisKey, deviceId, strconv.Itoa(currentCount))
 
 	devRemoteControlTimes := 3
-	if lineCfg.AutoProcessDTO != nil {
+	if lineCfg.FaDownRecoveryDTO != nil && lineCfg.AutoProcessDTO != nil {
 		devRemoteControlTimes = lineCfg.AutoProcessDTO.DevRemoteControlTimes
 	}
 	if currentCount >= devRemoteControlTimes {
@@ -354,57 +562,105 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 	log.Info("----给前端发送遥控失败结果MQTT消息，设备名称为：" + deviceInfo.Name)
 
 	// 检查线路配置中的隔离失败策略
-	if lineCfg.FaDownRecoveryDTO != nil && lineCfg.FaDownRecoveryDTO.IsolateFailStrategy == enums.IsolateFailStrategyAutoToManual &&
-		currentOperation.ProcessType == enums.ProcessTypeFaultIsolation {
-		// 配置为自动转手动
-		s.redisClientDB1.HSet(ctx, faRecordKey, "isautos", "1")
-		log.Info("隔离遥控失败，根据配置转为人工处理模式，故障ID: " + faultId)
-	} else {
-		// 扩大隔离范围，重新生成转供方案
-		log.Info("隔离遥控失败，执行扩大隔离策略，故障ID: " + faultId)
-		if err := s.faultProcessRecordService.LoadTransfer(ctx, faultId); err != nil {
-			log.Error("重新创建故障转供计算失败", zap.Error(err), zap.String("faultId", faultId))
-		}
-		if _, err := s.faultProcessRecordService.ExecuteScheme(ctx, faultId, 2); err != nil {
-			log.Error("执行转供方案失败", zap.Error(err), zap.String("faultId", faultId))
-		}
-	}
-
-	// 检查线路配置中的转供失败策略
-	if lineCfg.FaDownRecoveryDTO != nil && lineCfg.FaDownRecoveryDTO.TransferFailStrategy == enums.TransferFailStrategyAutoToManual &&
-		currentOperation.ProcessType == enums.ProcessTypeLoadShift {
-		// 配置为自动转手动
-		s.redisClientDB1.HSet(ctx, faRecordKey, "isautos", "1")
-		log.Info("转供遥控失败，根据配置转为人工处理模式，故障ID: " + faultId)
-	} else {
-		// 扩大隔离范围，重新生成转供方案
-		log.Info("转供遥控失败，执行多次转供策略，故障ID: " + faultId)
-		loadfailsu := 0
-		hasKey, _ := s.redisClientDB1.HExists(ctx, faRecordKey, "loadfailsu").Result()
-		if hasKey {
-			valStr, _ := s.redisClientDB1.HGet(ctx, faRecordKey, "loadfailsu").Result()
-			loadfailsu = getIntData(valStr) + 1
-		} else {
-			loadfailsu = 1
-		}
-		s.redisClientDB1.HSet(ctx, faRecordKey, "loadfailsu", strconv.Itoa(loadfailsu))
-
-		transferRetryTimes := 3
-		if lineCfg.FaDownRecoveryDTO != nil {
-			transferRetryTimes = lineCfg.FaDownRecoveryDTO.TransferRetryTimes
-		}
-		if loadfailsu >= transferRetryTimes {
-			log.Info("负荷转供超过" + strconv.Itoa(transferRetryTimes) + "次，终止负荷转供，故障ID: " + faultId)
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Error("处理遥控失败策略时发生异常", zap.String("faultId", faultId), zap.Any("panic", r))
+			}
+		}()
+		if currentOperation.ProcessType != enums.ProcessTypeFaultIsolation {
 			return
 		}
-		// 重新创建故障转供计算
-		if err := s.faultProcessRecordService.LoadTransfer(ctx, faultId); err != nil {
-			log.Error("重新创建故障转供计算失败", zap.Error(err), zap.String("faultId", faultId))
+		if lineCfg.FaDownRecoveryDTO != nil && lineCfg.FaDownRecoveryDTO.IsolateFailStrategy == enums.IsolateFailStrategyAutoToManual {
+			// 配置为自动转手动，推送消息转为人工处理
+			s.redisClientDB1.HSet(ctx, faRecordKey, "isautos", "1")
+
+			manualModeMsg := struct {
+				FaultID  string `json:"faultId"`
+				Code     string `json:"code"`
+				SendTime string `json:"sendTime"`
+				Result   int    `json:"result"`
+			}{
+				FaultID:  faultId,
+				Code:     "MANUAL_MODE",
+				SendTime: time.Now().Format("2006-01-02 15:04:05"),
+				Result:   result,
+			}
+			s.publishMQTTMsg("/UIOT/FAULT_NEWEXECUTE/MANUAL_MODE", manualModeMsg)
+
+			log.Info("隔离遥控失败，根据配置转为人工处理模式，故障ID: " + faultId)
+		} else {
+			// 扩大隔离范围，重新生成转供方案
+			log.Info("隔离遥控失败，执行扩大隔离策略，故障ID: " + faultId)
+			// 重新创建故障转供计算
+			if err := s.faultProcessRecordService.LoadTransfer(ctx, faultId); err != nil {
+				log.Error("重新创建故障转供计算失败", zap.Error(err), zap.String("faultId", faultId))
+			}
+			if _, err := s.faultProcessRecordService.ExecuteScheme(ctx, faultId, 2); err != nil {
+				log.Error("执行转供方案失败", zap.Error(err), zap.String("faultId", faultId))
+			}
 		}
-		if _, err := s.faultProcessRecordService.ExecuteScheme(ctx, faultId, 2); err != nil {
-			log.Error("执行转供方案失败", zap.Error(err), zap.String("faultId", faultId))
+	}()
+
+	// 检查线路配置中的转供失败策略
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Error("处理转供遥控失败策略时发生异常", zap.String("faultId", faultId), zap.Any("panic", r))
+			}
+		}()
+		if currentOperation.ProcessType != enums.ProcessTypeLoadShift {
+			return
 		}
-	}
+		if lineCfg.FaDownRecoveryDTO != nil && lineCfg.FaDownRecoveryDTO.TransferFailStrategy == enums.TransferFailStrategyAutoToManual {
+			// 配置为自动转手动，推送消息转为人工处理
+			s.redisClientDB1.HSet(ctx, faRecordKey, "isautos", "1")
+
+			manualModeMsg := struct {
+				FaultID  string `json:"faultId"`
+				Code     string `json:"code"`
+				SendTime string `json:"sendTime"`
+				Result   int    `json:"result"`
+			}{
+				FaultID:  faultId,
+				Code:     "MANUAL_MODE",
+				SendTime: time.Now().Format("2006-01-02 15:04:05"),
+				Result:   result,
+			}
+			s.publishMQTTMsg("/UIOT/FAULT_NEWEXECUTE/MANUAL_MODE", manualModeMsg)
+
+			log.Info("隔离遥控失败，根据配置转为人工处理模式，故障ID: " + faultId)
+		} else {
+			// 扩大隔离范围，重新生成转供方案
+			log.Info("转供遥控失败，执行多次转供策略，故障ID: " + faultId)
+			// 设置扩大隔离标志
+			loadfailsu := 0
+			hasKey, _ := s.redisClientDB1.HExists(ctx, faRecordKey, "loadfailsu").Result()
+			if hasKey {
+				valStr, _ := s.redisClientDB1.HGet(ctx, faRecordKey, "loadfailsu").Result()
+				loadfailsu = getIntData(valStr) + 1
+			} else {
+				loadfailsu = 1
+			}
+			s.redisClientDB1.HSet(ctx, faRecordKey, "loadfailsu", strconv.Itoa(loadfailsu))
+
+			transferRetryTimes := 3
+			if lineCfg.FaDownRecoveryDTO != nil {
+				transferRetryTimes = lineCfg.FaDownRecoveryDTO.TransferRetryTimes
+			}
+			if loadfailsu >= transferRetryTimes {
+				log.Info("负荷转供超过" + strconv.Itoa(transferRetryTimes) + "次，终止负荷转供，故障ID: " + faultId)
+				return
+			}
+			// 重新创建故障转供计算
+			if err := s.faultProcessRecordService.LoadTransfer(ctx, faultId); err != nil {
+				log.Error("重新创建故障转供计算失败", zap.Error(err), zap.String("faultId", faultId))
+			}
+			if _, err := s.faultProcessRecordService.ExecuteScheme(ctx, faultId, 2); err != nil {
+				log.Error("执行转供方案失败", zap.Error(err), zap.String("faultId", faultId))
+			}
+		}
+	}()
 }
 
 // getOperationTicketSequence 获取操作票序列（对应Java的getOperationTicketSequence）
@@ -468,8 +724,8 @@ func (s *remoteControlResultService) sortByOpenThenCloseWithTransferBlockNo(oper
 	return result
 }
 
-// publishMQTTMsg 发布MQTT消息
-func (s *remoteControlResultService) publishMQTTMsg(topic string, msg api.FaultProcessMessage) {
+// publishMQTTMsg 发布MQTT消息（支持任意可JSON序列化的消息体）
+func (s *remoteControlResultService) publishMQTTMsg(topic string, msg any) {
 	if mqttclient.Cli == nil || mqttclient.Cli.Client == nil {
 		log.Warn("MQTT客户端未初始化，跳过消息发布")
 		return

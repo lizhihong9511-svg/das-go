@@ -1115,9 +1115,29 @@ type AutoBalanceService interface {
 	// StartGridSOCMaintenance 启动指定微网的并网SOC维护服务
 	StartGridSOCMaintenance(ctx context.Context, microgridMrid string) error
 	// StartWithProcess 启动自平衡并登记所属整体流程ID
+	// 内部 L3 状态持久化:sessionMrid 不再每次新生成,而是从 t_auto_balance_history
+	//   按 processMrid 维度 GROUP BY session_mrid 取段维度最新一段(MAX(cycle_time) DESC),
+	//   命中复用(续接)/未命中新生成。
+	// 如需显式控制 sessionMrid(如重试场景主动开新段),调 StartWithProcessAndSession。
 	StartWithProcess(ctx context.Context, microgridMrid, processMrid string) error
 	// StartGridSOCMaintenanceWithProcess 启动并网SOC维护并登记所属整体流程ID
+	// 语义同 StartWithProcess(sessionMrid 同样 L3 恢复)。
 	StartGridSOCMaintenanceWithProcess(ctx context.Context, microgridMrid, processMrid string) error
+	// StartWithProcessAndSession 显式控制 sessionMrid 的变体,完全跳过 L3 恢复。
+	// 适用:业务上需要"我指定一个新段 ID"(如同 processMrid 下重试,主动切到新段)。
+	// sessionMrid 必须显式传入非空值(本方法不做 L3 兜底,避免业务意图被隐式覆盖)。
+	StartWithProcessAndSession(ctx context.Context, microgridMrid, processMrid, sessionMrid string) error
+	// StartGridSOCMaintenanceWithProcessAndSession 同上,用于并网SOC维护。
+	StartGridSOCMaintenanceWithProcessAndSession(ctx context.Context, microgridMrid, processMrid, sessionMrid string) error
+	// StartWithProcessFreshSession 业务段切换场景:同 processMrid 主动切到新段(并网失败/离网成功/并网成功等),
+	//   强制生成新 sessionMrid(GenerateSnowflakeIDStr),完全跳过 L3 续接。
+	// 与 StartWithProcess(L3 续接)的关键区别:
+	//   - StartWithProcess: 用于 service 异常重启恢复,业务段没变,应续接老 sm 让前端按 sm 聚合的历史保持连续。
+	//   - StartWithProcessFreshSession: 用于业务主动段切换(订阅黑启动状态机步骤回调),业务段变了,必须新 sm 让前端按 sm 看到"断点"。
+	// 不接受外部传入 sm(避免调用方误用),统一由方法内部生成。
+	StartWithProcessFreshSession(ctx context.Context, microgridMrid, processMrid string) error
+	// StartGridSOCMaintenanceWithProcessFreshSession 同上,并网SOC维护版本。
+	StartGridSOCMaintenanceWithProcessFreshSession(ctx context.Context, microgridMrid, processMrid string) error
 	// StopGridSOCMaintenance 停止指定微网的并网SOC维护服务
 	StopGridSOCMaintenance(microgridMrid string)
 	// GetMode 获取指定微网的当前运行模式

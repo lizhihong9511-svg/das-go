@@ -1,14 +1,14 @@
 package service
 
 import (
-	"context"
 	"container/list"
+	"context"
 	"log/slog"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/constant"
 	"git.utapp.cn/das-go/internal/das-fault-server/service/load_transfer/dto"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
-	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"go.uber.org/zap"
 )
@@ -40,15 +40,17 @@ type TopoTransferBlockAndRoute struct {
 	SearchState     int // 1-标准态,2-实时态,3-仿真态,4-临时断面（默认实时态）
 
 	// ========== 输入参数 ==========
-	GraphFaData       *graphapi.GraphFaData
-	GraphId           string
-	StartDevId        string
-	BlockDevIds       map[string]struct{} // 转供块设备集合（线路所有设备）
-	TransferDevIds    map[string]struct{} // 转供设备集合（停电设备）
-	RemoveEquipIds    map[string]struct{} // 故障边界设备集合
-	ConnectedEquipIds map[string]struct{} // 已连接设备集合
-	ProcessedEquipIds map[string]struct{} // 已处理的转供设备集合
-	AllTopoSearchKey  map[string]interface{}
+	GraphFaData         *graphapi.GraphFaData
+	GraphId             string
+	StartDevId          string
+	BlockDevIds         map[string]struct{} // 转供块设备集合（线路所有设备）
+	TransferDevIds      map[string]struct{} // 转供设备集合（停电设备）
+	RemoveEquipIds      map[string]struct{} // 故障边界设备集合
+	ConnectedEquipIds   map[string]struct{} // 已连接设备集合
+	ProcessedEquipIds   map[string]struct{} // 已处理的转供设备集合
+	AllTopoSearchKey    map[string]interface{}
+	TopoAnalysisService httpclient.TopoAnalysisService
+	EquipmentService    httpclient.EquipmentService
 
 	// ========== 搜索结果 ==========
 	RouteAndBlock *dto.RouteAndBlock
@@ -72,6 +74,8 @@ func NewTopoTransferBlockAndRoute(
 	connectedEquipIds map[string]struct{},
 	processedEquipIds map[string]struct{},
 	allTopoSearchKey map[string]interface{},
+	topoAnalysisService httpclient.TopoAnalysisService,
+	equipmentService httpclient.EquipmentService,
 ) *TopoTransferBlockAndRoute {
 	// 空值初始化
 	if blockDevIds == nil {
@@ -91,24 +95,26 @@ func NewTopoTransferBlockAndRoute(
 	}
 
 	return &TopoTransferBlockAndRoute{
-		SearchKind:         2, // 默认BFS
-		SearchDirection:    3, // 默认两侧
-		SearchState:        2, // 默认实时态
-		GraphFaData:        graphFaData,
-		GraphId:            graphId,
-		StartDevId:         startDevId,
-		BlockDevIds:        blockDevIds,
-		TransferDevIds:     transferDevIds,
-		RemoveEquipIds:     removeEquipIds,
-		ConnectedEquipIds:  connectedEquipIds,
-		ProcessedEquipIds:  processedEquipIds,
-		AllTopoSearchKey:   allTopoSearchKey,
-		RouteAndBlock:      dto.NewRouteAndBlock(),
-		VisitedDevs:        make(map[string]struct{}),
-		DevParentMap:       make(map[string]string),
-		DevLevelMap:        make(map[string]int),
-		InsulateEquipIds:   make(map[string]struct{}),
-		PathPowerSourceMap: make(map[string]string),
+		SearchKind:          2, // 默认BFS
+		SearchDirection:     3, // 默认两侧
+		SearchState:         2, // 默认实时态
+		GraphFaData:         graphFaData,
+		GraphId:             graphId,
+		StartDevId:          startDevId,
+		BlockDevIds:         blockDevIds,
+		TransferDevIds:      transferDevIds,
+		RemoveEquipIds:      removeEquipIds,
+		ConnectedEquipIds:   connectedEquipIds,
+		ProcessedEquipIds:   processedEquipIds,
+		AllTopoSearchKey:    allTopoSearchKey,
+		TopoAnalysisService: topoAnalysisService,
+		EquipmentService:    equipmentService,
+		RouteAndBlock:       dto.NewRouteAndBlock(),
+		VisitedDevs:         make(map[string]struct{}),
+		DevParentMap:        make(map[string]string),
+		DevLevelMap:         make(map[string]int),
+		InsulateEquipIds:    make(map[string]struct{}),
+		PathPowerSourceMap:  make(map[string]string),
 	}
 }
 
@@ -159,7 +165,7 @@ func (t *TopoTransferBlockAndRoute) conchk(devId string) bool {
 
 	// 获取设备状态
 	connectSw := t.getConnectSwitchStatus(devId, t.GraphId)
-	_ = t.getOnOffStatus(devId)
+	onOff := t.getOnOffStatus(devId)
 	isOkIn := t.getIsOkInStatus(devId)
 
 	// 保存到转供块
@@ -167,8 +173,8 @@ func (t *TopoTransferBlockAndRoute) conchk(devId string) bool {
 	t.VisitedDevs[devId] = struct{}{}
 	t.ProcessedEquipIds[devId] = struct{}{}
 
-	// 判断联络开关，记录转供路径
-	if connectSw == 1 && isOkIn == 0 {
+	// 判断联络开关并记录转供路径（联络开关 且 可操作 且 处于分位）
+	if connectSw == 1 && isOkIn == 0 && onOff == 0 {
 		t.RouteAndBlock.AddRouteEquip(devId)
 	}
 
@@ -302,8 +308,11 @@ func (t *TopoTransferBlockAndRoute) getConnectSwitchStatus(devId, graphId string
 		return 0
 	}
 
-	// 调用Dubbo接口获取电气侧
-	electricSides, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().GetDeviceElectricSides(context.TODO(), graphId, devId)
+	if t.TopoAnalysisService == nil {
+		log.Warn("TopTransferBlockAndRoute: 拓扑服务未注入，视为非联络开关", zap.String("devId", devId))
+		return 0
+	}
+	electricSides, err := t.TopoAnalysisService.GetDeviceElectricSides(context.Background(), graphId, devId)
 	if err != nil {
 		log.Error("TopTransferBlockAndRoute: 获取设备电气侧失败", zap.String("devId", devId), zap.Error(err))
 		return 0
@@ -357,8 +366,22 @@ func (t *TopoTransferBlockAndRoute) getOnOffStatus(devId string) int {
 
 // getIsOkInStatus 获取设备可操作状态
 // return: 0=可操作，1=不可操作
+
 func (t *TopoTransferBlockAndRoute) getIsOkInStatus(devId string) int {
-	// 与原Java保持一致：默认可操作
+	if t.EquipmentService == nil {
+		log.Debug("TopTransferBlockAndRoute: 设备服务未注入，默认可操作", zap.String("devId", devId))
+		return 0
+	}
+	deviceInfo, err := t.EquipmentService.ListVo(context.Background(), devId)
+	if err != nil {
+		log.Error("TopTransferBlockAndRoute: 查询设备信息失败", zap.String("devId", devId), zap.Error(err))
+		return 1
+	}
+	if deviceInfo == nil || deviceInfo.ParentMrid == "" {
+		// 该联络开关不是自动化开关
+		log.Debug("TopTransferBlockAndRoute: 联络开关设备不是自动化开关", zap.String("devId", devId))
+		return 1
+	}
 	return 0
 }
 

@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +18,6 @@ import (
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
-	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/google/uuid"
@@ -46,6 +47,7 @@ type faLoadTransferService struct {
 	topoService               httpclient.TopoAnalysisService
 	yfkHttpClient             httpclient.YfkHttpClient
 	redisClientDB1            *redis.Client
+	redisClientDB0            *redis.Client
 	allFeederSwitchDTOMap     map[string]*graphapi.SwitchDTO
 	graphFaDataAll            *graphapi.GraphFaData
 	graphFaData               *graphapi.GraphFaData
@@ -54,6 +56,7 @@ type faLoadTransferService struct {
 	lockedFeedFaultMap        map[string]string
 	allFeedSwitchDTOMap       map[string]*graphapi.SwitchDTO
 	isDelayRetry              bool
+	tripEquipId               string
 }
 
 func newFaLoadTransferService(
@@ -69,6 +72,10 @@ func newFaLoadTransferService(
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "init redis db1 failed: %v", err)
+	}
+	redisDB0, err := utils.RedisDB("DB0")
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "init redis db0 failed: %v", err)
 	}
 
 	allFeederSwitchDTOMap := make(map[string]*graphapi.SwitchDTO)
@@ -90,7 +97,9 @@ func newFaLoadTransferService(
 		criticalSwitchIDs,
 		allLineDevIDs,
 		controlFailDevIDs,
-		redisDB1,
+		redisDB0,
+		yfkHttpClient.EquipmentService(),
+		yfkHttpClient.NewTagService(),
 	)
 
 	return &faLoadTransferService{
@@ -103,6 +112,7 @@ func newFaLoadTransferService(
 		topoService:               topoService,
 		yfkHttpClient:             yfkHttpClient,
 		redisClientDB1:            redisDB1,
+		redisClientDB0:            redisDB0,
 		allFeederSwitchDTOMap:     allFeederSwitchDTOMap,
 		graphFaDataAll:            graphFaDataAll,
 		graphFaData:               graphFaData,
@@ -129,9 +139,11 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 	faultId := faLoadTransferDTO.FaultId
 	feederId := faLoadTransferDTO.FeederID
 	graphId := faLoadTransferDTO.GraphID
-	redisClient := s.redisClientDB1
-	dasGraphHttpClient := dasclient.NewDasGraphHttpClient()
-	topoAnalysisService := dasGraphHttpClient.TopoAnalysisService()
+	redisClient1 := s.redisClientDB1
+	redisClient0 := s.redisClientDB0
+	//dasGraphHttpClient := dasclient.NewDasGraphHttpClient()
+	//topoAnalysisService := dasGraphHttpClient.TopoAnalysisService()
+	topoAnalysisService := s.topoService
 	outputSwitch, err := topoAnalysisService.QueryOutputSwitchByFeederId(ctx, feederId)
 	if err != nil {
 		log.Error("调用拓扑服务查询出线开关失败", zap.Error(err))
@@ -142,15 +154,16 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		log.Error("调用拓扑服务查询馈线关系数据失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询馈线关系数据失败: %v", err)
 	}
-	log.Info("调用拓扑服务获取本线路馈线拓扑图成功", zap.Any("graphFaData", s.graphFaData))
-
 	s.graphFaDataAll, err = topoAnalysisService.QueryAllFeedRelatedBySwitchId(ctx, feederId, outputSwitch.ID)
 	if err != nil {
 		log.Error("调用拓扑服务查询所有馈线关系数据失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询所有馈线关系数据失败: %v", err)
 	}
-	log.Infof("调用拓扑服务获取馈线对侧拓扑图成功，graphFaDataAll,nodes: %d,AdjacencyMap: %d,ParentMap: %d",
-		len(s.graphFaDataAll.Nodes), len(s.graphFaDataAll.AdjacencyMap), len(s.graphFaDataAll.ParentMap))
+
+	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient1)
+	if faultRecordTable != nil {
+		s.tripEquipId = faultRecordTable.TripEquipID
+	}
 
 	// 获取线路配置
 	faultConfigParamDTO := &api.FaultConfigParamDTO{
@@ -174,7 +187,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 	s.allFeederSwitchDTOMap = s.graphFaDataAll.Nodes
 	log.Info("所有馈线拓扑图设备数量", zap.Int("数量", len(s.graphFaDataAll.Nodes)))
 
-	faultAreaInfo, err := utils.GetFaultAreaInfo(ctx, faLoadTransferDTO.FaultId, redisClient)
+	faultAreaInfo, err := utils.GetFaultAreaInfo(ctx, faLoadTransferDTO.FaultId, redisClient1)
 	if err != nil {
 		log.Error("获取故障区域信息失败", zap.Error(err), zap.String("faultId", faLoadTransferDTO.FaultId))
 		return errors.WithCode(code.ErrBusinessCode, "获取故障区域信息失败: %v", err)
@@ -205,7 +218,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 	}
 
 	// 查找遥控失败的设备
-	s.controlFailDevIds, err = redisClient.SMembers(ctx, constant.FA_CONTROL_FAILDEV+faultId).Result()
+	s.controlFailDevIds, err = redisClient1.SMembers(ctx, constant.FA_CONTROL_FAILDEV+faultId).Result()
 	if s.controlFailDevIds == nil || len(s.controlFailDevIds) == 0 || err != nil {
 		log.Warn("获取遥控失败设备集合失败",
 			zap.Error(err),
@@ -223,7 +236,9 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		faultAreaCriticalDevIds,
 		allLineDevIds,
 		controlFailDevIdSet,
-		redisClient,
+		redisClient0,
+		s.yfkHttpClient.EquipmentService(),
+		s.yfkHttpClient.NewTagService(),
 	)
 	faultAreaLoadSideSearcher1.ExecuteSearch()
 	allSearchedDevices := faultAreaLoadSideSearcher1.GetAllSearchedDevIds()
@@ -259,7 +274,9 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		faultTripDevid,
 		allLineDevIds,
 		controlFailDevIdSet,
-		redisClient,
+		redisClient0,
+		s.yfkHttpClient.EquipmentService(),
+		s.yfkHttpClient.NewTagService(),
 	)
 	faultAreaLoadSideSearcher2.ExecuteSearch2()
 	outageEquipmentIds := faultAreaLoadSideSearcher2.GetAllSearchedDevIds()
@@ -352,6 +369,8 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 			connectedEquipIds,
 			processedEquipIds,
 			nil,
+			topoAnalysisService,
+			s.yfkHttpClient.EquipmentService(),
 		)
 
 		// 设置搜索参数
@@ -583,14 +602,14 @@ func (s *faLoadTransferService) ProcessRouteAndBlocks(ctx context.Context, mapRo
 				continue
 			}
 			// 构建转供路径信息
-			routeInfo := s.BuildRouteInfo(strTieSwitch, strPowerSourceId, fblockfuk, feederId, fcbDevBef)
+			routeInfo := s.BuildRouteInfo(strTieSwitch, strPowerSourceId, fblockfuk, feederId, fcbDevBef, faultId)
 			if routeInfo == nil {
 				continue
 			}
 
 			mapRouteInfo[strTieSwitch] = routeInfo
-			log.Infof("  - 路径 %s：预备力=%.2fA，负荷=%.2fA",
-				strTieSwitch, routeInfo.Ffdryb, routeInfo.Fblockfuk)
+			log.Infof("  - 路径 %s：预备力=%.2fA，负荷=%.2fA,配电线允许最大电流=%.2fA",
+				strTieSwitch, routeInfo.Ffdryb, routeInfo.Fblockfuk, routeInfo.FfdrMaxCur)
 		}
 
 		// 回写路径信息至转供块
@@ -622,7 +641,7 @@ func (s *faLoadTransferService) ProcessRouteAndBlocks(ctx context.Context, mapRo
 
 // BuildRouteInfo 构建单条转供路径信息
 func (s *faLoadTransferService) BuildRouteInfo(strTieSwitch string, strPowerSourceId string,
-	fblockfuk float64, feederId string, fcbDevbef *graphapi.NodeDTO) *dto.RouteInfo {
+	fblockfuk float64, feederId string, fcbDevbef *graphapi.NodeDTO, faultId string) *dto.RouteInfo {
 
 	routeInfo := &dto.RouteInfo{}
 	// 1. 获取故障前段开关ID、电源侧馈线ID
@@ -647,10 +666,35 @@ func (s *faLoadTransferService) BuildRouteInfo(strTieSwitch string, strPowerSour
 	}
 
 	// 3. 判断电源侧/负荷侧转供标记 NDgFlag
-	if fcbid == strTieSwitch {
-		routeInfo.NDgFlag = 1 // 电源侧转供
-	} else {
+	// 0=负荷侧转供（联络开关在故障区间边界开关下游），1=电源侧转供
+	tieIsDownstream := false
+	judged := false
+	criticalDevs := s.getCriticalDevFromAreaInfo(faultId)
+	if len(criticalDevs) > 0 && s.graphFaData != nil && len(s.graphFaData.AdjacencyMap) > 0 {
+		// 用故障区间边界开关替代跳闸开关逐个进行下游判定，任一边界开关的下游含联络开关即为负荷侧转供
+		for _, criticalDev := range criticalDevs {
+			if criticalDev == nil || criticalDev.ID == "" {
+				continue
+			}
+			if s.isDownstreamOfTieSwitch(strTieSwitch, criticalDev.ID) {
+				tieIsDownstream = true
+				break
+			}
+		}
+		judged = true
+		log.Infof("转供路径方向判定(拓扑下游)：联络开关[%s]，结果：%s", strTieSwitch,
+			map[bool]string{true: "负荷侧转供", false: "电源侧转供"}[tieIsDownstream])
+	}
+	if !judged {
+		// 故障区间边界开关缺失或拓扑图不可用时，回退跳闸开关判断逻辑
+		log.Warnf("转供路径方向判定数据缺失(故障区间边界开关或拓扑图)，回退跳闸开关判断逻辑：联络开关[%s]，跳闸开关[%s]",
+			strTieSwitch, s.tripEquipId)
+		tieIsDownstream = !(fcbid == strTieSwitch || strTieSwitch == s.tripEquipId)
+	}
+	if tieIsDownstream {
 		routeInfo.NDgFlag = 0 // 负荷侧转供
+	} else {
+		routeInfo.NDgFlag = 1 // 电源侧转供
 	}
 
 	// 4. 获取线路最大允许电流
@@ -674,6 +718,64 @@ func (s *faLoadTransferService) BuildRouteInfo(strTieSwitch string, strPowerSour
 	routeInfo.StrFeederName = baseFeeder.Name
 
 	return routeInfo
+}
+
+// getCriticalDevFromAreaInfo 从故障区间信息(AREAINFO)读取故障区间边界开关列表
+func (s *faLoadTransferService) getCriticalDevFromAreaInfo(faultId string) []*graphapi.SwitchDTO {
+	if faultId == "" {
+		return nil
+	}
+	criticalDevJSON, err := s.redisClientDB1.HGet(context.TODO(), FA_AREA_AREAINFO+faultId, "CriticalDev").Result()
+	if err != nil {
+		return nil
+	}
+	if criticalDevJSON == "" {
+		return nil
+	}
+	var criticalDevs []*graphapi.SwitchDTO
+	if err := json.Unmarshal([]byte(criticalDevJSON), &criticalDevs); err != nil {
+		log.Errorf("解析故障区间边界开关失败，faultId:%s, %v", faultId, err)
+		return nil
+	}
+	return criticalDevs
+}
+
+// isDownstreamOfTieSwitch BFS判断联络开关是否在故障区间边界开关的拓扑下游（对齐Java isDownstreamOfTripSwitch）
+func (s *faLoadTransferService) isDownstreamOfTieSwitch(tieSwitchId string, faultCriticalDevID string) bool {
+	if s.graphFaData == nil {
+		return false
+	}
+	adjacencyMap := s.graphFaData.AdjacencyMap
+	children, ok := adjacencyMap[faultCriticalDevID]
+	if !ok {
+		log.Warnf("拓扑图中未找到故障区间边界开关[%s]，视为联络开关[%s]不在其下游", faultCriticalDevID, tieSwitchId)
+		return false
+	}
+	visited := make(map[string]struct{})
+	visited[faultCriticalDevID] = struct{}{}
+	queue := make([]string, 0, len(children))
+	for childID := range children {
+		queue = append(queue, childID)
+	}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		if _, ok := visited[current]; ok {
+			continue
+		}
+		visited[current] = struct{}{}
+		if current == tieSwitchId {
+			return true
+		}
+		nextChildren, ok := adjacencyMap[current]
+		if !ok {
+			continue
+		}
+		for childID := range nextChildren {
+			queue = append(queue, childID)
+		}
+	}
+	return false
 }
 
 // GetFeederMaxCurrent 获取线路最大允许电流，兜底默认630A
@@ -1038,13 +1140,13 @@ func (s *faLoadTransferService) SingleAreaTransferCalc(ctx context.Context, faLo
 			fcurfuk := routeInfo.Fcurfuk       // 当前电流
 			ffdrMaxCur := routeInfo.FfdrMaxCur // 最大允许电流
 			if ffdrMaxCur > 0 {
-				loadTransferAnalysisDTO.CurrentLoadRate = (fcurfuk / ffdrMaxCur) * 100
+				loadTransferAnalysisDTO.CurrentLoadRate = math.Round((fcurfuk/ffdrMaxCur)*100*100) / 100
 			}
 
 			// 转供后负载率 = (当前电流 + 转供块负荷) / 最大允许电流 * 100
 			afterLoad := fcurfuk + fblkfuk // 转供后负荷
 			if ffdrMaxCur > 0 {
-				loadTransferAnalysisDTO.AfterTransferLoadRate = (afterLoad / ffdrMaxCur) * 100
+				loadTransferAnalysisDTO.AfterTransferLoadRate = math.Round((afterLoad/ffdrMaxCur)*100*100) / 100
 			}
 
 			// 是否允许环网（根据 NDgFlag 判断：1=电源侧不允许环网，0=负荷侧可能允许）
@@ -1142,6 +1244,10 @@ func (s *faLoadTransferService) SingleAreaTransferCalc(ctx context.Context, faLo
 			s.isDelayRetry = true
 			if s.isDelayRetry {
 				faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+				if faultRecordTable == nil {
+					log.Error("无故障记录", zap.String("faultId", faultId))
+					return false
+				}
 				success := faultRecordTable.ZiyuSuccess != 1
 				if success {
 					// 当前毫秒 +30秒
@@ -1151,63 +1257,62 @@ func (s *faLoadTransferService) SingleAreaTransferCalc(ctx context.Context, faLo
 						Member: faultId,
 					})
 					log.Info("进行转供设备延迟重试")
-
 				} else {
-					hashKey := FA_RECORD + faultId
-					redisClient.HDel(ctx, hashKey, "delayRetryCount")
 					redisClient.ZRem(ctx, constant.FA_LOAD_TRANSFER_DELAY_RETRY, faultId)
 					log.Info("转供设备延迟重试次数达到上限，进行故障记录")
 				}
+				return true
 			}
 			if len(mapRouteInfo) >= 2 {
-
 				powerSourceIds := make(map[string]struct{})
 				distinctPowerSourceMap := make(map[string]*dto.RouteInfo)
 				totalFfdryb := 0.0
-				for _, routeInfo := range mapRouteInfo {
-					boolFaCheck := s.FaCheck(routeInfo.StrRutDevId, routeInfo.StrSourceFeederId, routeInfo.StrRutDgDevId, faLoadTransferDto)
-					if routeInfo.StrRutDgDevId != "" && boolFaCheck {
-						powerSourceId := routeInfo.StrRutDgDevId
-						if _, exists := powerSourceIds[powerSourceId]; !exists {
-							powerSourceIds[powerSourceId] = struct{}{}
-							distinctPowerSourceMap[powerSourceId] = routeInfo
-							// 累加预备力
-							totalFfdryb += routeInfo.Ffdryb
-						}
+				for strRutDevId, routeInfo := range mapRouteInfo {
+					if routeInfo == nil || routeInfo.StrRutDgDevId == "" {
+						continue
+					}
+					boolFaCheck := s.FaCheck(strRutDevId, routeInfo.StrSourceFeederId, routeInfo.StrRutDgDevId, faLoadTransferDto)
+					if !boolFaCheck {
+						continue
+					}
+					powerSourceId := routeInfo.StrRutDgDevId
+					if _, ok := powerSourceIds[powerSourceId]; !ok {
+						powerSourceIds[powerSourceId] = struct{}{}
+						distinctPowerSourceMap[powerSourceId] = routeInfo
+						// 累加预备力
+						totalFfdryb += routeInfo.Ffdryb
 					}
 				}
-
 				if len(powerSourceIds) >= 2 {
 					insEquipId := ""
 					for id := range routeAndBlock.InsEquipIds {
 						insEquipId = id
 						break
 					}
-					log.Info("满足拆分条件，开始执行最小转供块拆分",
+					log.Info("转供路径数量、去重后电源点数量、总预备力满足拆分条件，开始执行最小转供块拆分",
 						zap.Int("转供路径数量", len(mapRouteInfo)),
-						zap.Int("去重后电源点数量", len(powerSourceIds)),
+						zap.Int("电源点数量", len(powerSourceIds)),
 						zap.Float64("总预备力", totalFfdryb))
-					allSwitchSet := make(map[*graphapi.SwitchDTO]struct{})
-					for _, v := range allFeedSwitchDTOMap {
-						allSwitchSet[v] = struct{}{}
-					}
-					rutBlockArls := s.RutBlockArl(ctx, routeAndBlock, s.graphFaData, allSwitchSet, insEquipId)
-					rutBlockArlsLen := 0
-					if rutBlockArls != nil {
-						rutBlockArlsLen = len(rutBlockArls)
-					}
-					log.Info("最小转供块拆分完成", zap.Int("count", rutBlockArlsLen))
 
-					if rutBlockArls != nil && len(rutBlockArls) > 0 {
+					allSwitches := make(map[*graphapi.SwitchDTO]struct{})
+					for _, sw := range allFeedSwitchDTOMap {
+						if sw != nil {
+							allSwitches[sw] = struct{}{}
+						}
+					}
+					rutBlockArls := s.RutBlockArl(ctx, routeAndBlock, s.graphFaData, allSwitches, insEquipId)
+					log.Info("最小转供块拆分完成", zap.Int("最小转供块数量", len(rutBlockArls)))
+
+					if len(rutBlockArls) > 0 {
 						setTransferPathIdsForBlocks(distinctPowerSourceMap, rutBlockArls)
 						s.MultiPathLoadDistribution(ctx, rutBlockArls, distinctPowerSourceMap, routeAndBlock,
 							allFeedSwitchDTOMap, faLoadTransferDto, transBlockNo)
 					}
 				} else {
-					log.Info("电源点数量不足，不满足拆分条件", zap.Int("count", len(powerSourceIds)))
+					log.Info("电源点数量不足，不满足拆分条件", zap.Int("电源点数量", len(powerSourceIds)))
 				}
 			} else {
-				log.Info("转供路径数量不足，不满足拆分条件", zap.Int("count", len(mapRouteInfo)))
+				log.Info("转供路径数量不足，不满足拆分条件", zap.Int("转供路径数量", len(mapRouteInfo)))
 			}
 			return true
 		}
@@ -1792,8 +1897,8 @@ func (s *faLoadTransferService) MakeOperateTicket(ctx context.Context, faLoadTra
 				}
 			} else {
 				log.Warn("线路配置为空，转供合闸操作票直接保存", zap.String("feederId", feederId))
-				operations = append(operations, operation)
 			}
+			operations = append(operations, operation)
 
 			log.Info("转供合闸操作票",
 				zap.String("routeDevId", routeDevId),
@@ -2072,9 +2177,9 @@ func (s *faLoadTransferService) BuildLoadTransferAnalysisDTO(ctx context.Context
 	fcurfuk := float64(routeInfo.Fcurfuk)
 	ffdrMaxCur := float64(routeInfo.FfdrMaxCur)
 	if ffdrMaxCur > 0 {
-		loadTransferAnalysisDto.CurrentLoadRate = (fcurfuk / ffdrMaxCur) * 100
+		loadTransferAnalysisDto.CurrentLoadRate = math.Round((fcurfuk/ffdrMaxCur)*100*100) / 100
 		afterLoad := fcurfuk + aggBlock.TotalLoad
-		loadTransferAnalysisDto.AfterTransferLoadRate = (afterLoad / ffdrMaxCur) * 100
+		loadTransferAnalysisDto.AfterTransferLoadRate = math.Round((afterLoad/ffdrMaxCur)*100*100) / 100
 	}
 
 	loadTransferAnalysisDto.AllowLoopNetwork = routeInfo.NDgFlag == 0

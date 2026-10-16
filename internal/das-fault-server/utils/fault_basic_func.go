@@ -327,6 +327,50 @@ func GetYxData(ctx context.Context, rdb *redis.Client, key string) (*api.YxItem,
 	return &item, nil
 }
 
+// GetYxDataList 获取设备保护信号遥信列表（对应 Java faBaiscfunction.getYxDataList）。
+// fcbId（出线开关）设备直接读取遥信；其余设备经父设备（终端）读取后，
+// 将遥信 mrid 前缀替换为设备自身ID，保证记录中保护信号归属真实设备。
+func GetYxDataList(ctx context.Context, fcbId string, allDevIds []string, rdb *redis.Client) ([]*api.YxItem, error) {
+	yxList := make([]*api.YxItem, 0)
+	yfkHttpClient := yfkclient.NewYfkHttpClient()
+
+	for _, devId := range allDevIds {
+		if devId == fcbId {
+			items, err := queryYxDataListById(ctx, rdb, devId)
+			if err != nil {
+				log.Error("查询设备遥信数据失败", zap.String("devId", devId), zap.Error(err))
+				continue
+			}
+			yxList = append(yxList, items...)
+			continue
+		}
+
+		equipment, err := yfkHttpClient.EquipmentService().ListVo(ctx, devId)
+		if err != nil || equipment == nil || equipment.ParentMrid == "" {
+			log.Warn("getYxDataList: 获取设备基础信息失败，跳过", zap.String("devId", devId), zap.Error(err))
+			continue
+		}
+		items, err := queryYxDataListById(ctx, rdb, equipment.ParentMrid)
+		if err != nil || len(items) == 0 {
+			continue
+		}
+		for _, item := range items {
+			if item == nil {
+				continue
+			}
+			// mrid 形如 "终端ID:点号"，将前缀替换为设备自身ID
+			pointSuffix := item.Mrid
+			if parts := strings.Split(item.Mrid, ":"); len(parts) > 1 {
+				pointSuffix = parts[1]
+			}
+			item.Mrid = devId + ":" + pointSuffix
+			item.EquipmentMrid = devId
+			yxList = append(yxList, item)
+		}
+	}
+	return yxList, nil
+}
+
 // DevYxMap 获取设备遥信保护信号类型映射
 // 返回 map[测点mrid]保护类型
 func DevYxMap(ctx context.Context, equipmentId, fcbId string) (map[string]int, error) {

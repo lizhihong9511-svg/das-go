@@ -22,6 +22,7 @@ import (
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
+	"github.com/spf13/viper"
 )
 
 // FaultSectionJudgeService 故障区间判断服务接口
@@ -31,14 +32,15 @@ type FaultSectionJudgeService interface {
 }
 
 type faultSectionJudgeService struct {
-	redisClientDB0    *goredis.Client
-	redisClientDB1    *goredis.Client
-	faBasicFunction   *FaBasicFunction
-	topoService       httpclient.TopoAnalysisService
-	yfkHttpClient     httpclient.YfkHttpClient
-	faultRecoveryRepo store.FaultRecoveryRecordRepository
-	faultProcess      FaultProcessService
-	mqttClient        mqtt.Client
+	redisClientDB0        *goredis.Client
+	redisClientDB1        *goredis.Client
+	faBasicFunction       *FaBasicFunction
+	topoService           httpclient.TopoAnalysisService
+	yfkHttpClient         httpclient.YfkHttpClient
+	faultRecoveryRepo     store.FaultRecoveryRecordRepository
+	faultProcess          FaultProcessService
+	mqttClient            mqtt.Client
+	isIntervalDeviceCheck int
 }
 
 // FaultSectionContext 故障区间判断的上下文对象，用于存储线程本地状态
@@ -65,14 +67,15 @@ func newFaultSectionJudgeService(
 	redisClientDB0, _ := utils.RedisDB("DB0")
 	redisClientDB1, _ := utils.RedisDB("DB1")
 	return &faultSectionJudgeService{
-		redisClientDB0:    redisClientDB0,
-		redisClientDB1:    redisClientDB1,
-		faBasicFunction:   faBasicFunction,
-		topoService:       topoService,
-		yfkHttpClient:     yfkHttpClient,
-		faultRecoveryRepo: faultRecoveryRepo,
-		faultProcess:      faultProcess,
-		mqttClient:        mqttClient,
+		redisClientDB0:        redisClientDB0,
+		redisClientDB1:        redisClientDB1,
+		faBasicFunction:       faBasicFunction,
+		topoService:           topoService,
+		yfkHttpClient:         yfkHttpClient,
+		faultRecoveryRepo:     faultRecoveryRepo,
+		faultProcess:          faultProcess,
+		mqttClient:            mqttClient,
+		isIntervalDeviceCheck: viper.GetInt("isIntervalDeviceCheck"),
 	}
 }
 
@@ -133,7 +136,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 		queryNodeList = append(queryNodeList, devId)
 		sectionCtx.strAlldevjudge[devId] = nodes[devId]
 	}
-	log.Infof("curFaultAreaJudge:00 strAlldevjudge=%v", sectionCtx.strAlldevjudge)
+	log.Infof("curFaultAreaJudge:00 strAlldevjudge size:%v", len(sectionCtx.strAlldevjudge))
 
 	startTime := time.Now()
 	log.Infof("start2: faultService.queryOneFeedRelatedBySwitchId：%s", startTime.Format("2006-01-02 15:04:05"))
@@ -189,9 +192,12 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 	tripEqpSingle, _ := s.faBasicFunction.DevYxMap(context.TODO(), Tripeqpid, sectionCtx.strfcbid)
 	tripEqpProMrid, _ := s.faBasicFunction.GetFaPromrid(context.TODO(), Tripeqpid, sectionCtx.strfcbid)
 
-	if tripEqpSingle != nil {
-		sectionCtx.TripeqpFaSingle = tripEqpSingle[tripEqpProMrid]
+	tripVal, ok := tripEqpSingle[tripEqpProMrid]
+	if !ok {
+		log.Errorf("CurFaultSectionJudge: 跳闸开关%s保护信号取不到(proMrid=%s)，中止判定", Tripeqpid, tripEqpProMrid)
+		return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("跳闸开关%s保护信号取不到，中止故障区间判定", Tripeqpid))
 	}
+	sectionCtx.TripeqpFaSingle = tripVal
 
 	sectionCtx.FeedDevFaSingle = AccidentGeneral
 
@@ -257,7 +263,10 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 					_, _ = s.faBasicFunction.DevYxMap(context.TODO(), strAfterDevId, sectionCtx.strfcbid)
 					_, _ = s.faBasicFunction.GetFaPromrid(context.TODO(), strAfterDevId, sectionCtx.strfcbid)
 				}
-				boolResult := s.conAfterBrachFaultSingle(strAfterDevId, 0, sectionCtx.mapBef, sectionCtx)
+				boolResult, err := s.conAfterBrachFaultSingle(strAfterDevId, 0, sectionCtx.mapBef, sectionCtx)
+				if err != nil {
+					return nil, err
+				}
 				log.Infof("getFaultEndEquipment bool = %v", boolResult)
 			}
 		}
@@ -339,20 +348,21 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 			}
 		}
 
-		// 把故障区域连接的馈线段着黄色
+		// 把故障区域连接的馈线段着黄色（对齐Java：仅当跳闸开关处于分闸状态时才着色）
+		if onOff {
+			for _, FaAreaEnddevCon := range topoList {
+				devType := FaAreaEnddevCon.Type
+				topoListAll = append(topoListAll, FaAreaEnddevCon)
+				_ = s.redisClientDB1.HSet(ctx, FA_AREA_ALLLSONLINE, FaAreaEnddevCon.ID, FaAreaEnddevCon.Name).Err()
 
-		for _, FaAreaEnddevCon := range topoList {
-			devType := FaAreaEnddevCon.Type
-			topoListAll = append(topoListAll, FaAreaEnddevCon)
-			_ = s.redisClientDB1.HSet(ctx, FA_AREA_ALLLSONLINE, FaAreaEnddevCon.ID, FaAreaEnddevCon.Name).Err()
-
-			nconpsu++
-			if strTmpCon.Len() > 0 {
-				strTmpCon.WriteString(":")
-			}
-			strTmpCon.WriteString(FaAreaEnddevCon.ID)
-			if devType == EQUIPMENT_BK || devType == EQUIPMENT_SW {
-				faultAreaSwitches = append(faultAreaSwitches, FaAreaEnddevCon)
+				nconpsu++
+				if strTmpCon.Len() > 0 {
+					strTmpCon.WriteString(":")
+				}
+				strTmpCon.WriteString(FaAreaEnddevCon.ID)
+				if devType == EQUIPMENT_BK || devType == EQUIPMENT_SW {
+					faultAreaSwitches = append(faultAreaSwitches, FaAreaEnddevCon)
+				}
 			}
 		}
 
@@ -494,11 +504,10 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 }
 
 // conAfterBrachFaultSingle 通过后端分支查找是否存在故障设备（对应Java的conAfterBrachFaultSingle）
-// 返回值：false 无故障设备，true 存在故障设备（实际上此方法主要通过副作用修改context.truedevid）
-func (s *faultSectionJudgeService) conAfterBrachFaultSingle(NowDevId string, InitTProType int, mapBef map[string]string, sectionCtx *FaultSectionContext) bool {
+func (s *faultSectionJudgeService) conAfterBrachFaultSingle(NowDevId string, InitTProType int, mapBef map[string]string, sectionCtx *FaultSectionContext) (bool, error) {
 	Nowdto := sectionCtx.strAlldevjudge[NowDevId]
 	if Nowdto == nil {
-		return false
+		return false, nil
 	}
 	strDevType := Nowdto.Type
 
@@ -509,11 +518,13 @@ func (s *faultSectionJudgeService) conAfterBrachFaultSingle(NowDevId string, Ini
 			if istrueProType {
 				// 往前拓扑故障信号设备如果有删除
 				parentDTO := sectionCtx.parentMap[NowDevId]
-				if parentDTO != nil {
-					strBefDevId := parentDTO.ID
-					strFaultDevId := s.judgeFaultEndEquipment(sectionCtx.strAlldevjudge, strBefDevId, sectionCtx)
-					delete(sectionCtx.truedevid, strFaultDevId)
+				if parentDTO == nil {
+					log.Errorf("conAfterBrachFaultSingle: 设备%s的父设备缺失，中止判定", NowDevId)
+					return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("设备%s的父设备缺失，中止故障区间判定", NowDevId))
 				}
+				strBefDevId := parentDTO.ID
+				strFaultDevId := s.judgeFaultEndEquipment(sectionCtx.strAlldevjudge, strBefDevId, sectionCtx)
+				delete(sectionCtx.truedevid, strFaultDevId)
 				// 当前设备就是故障设备，则记录当前设备
 				newPromrid, _ := s.faBasicFunction.GetFaPromrid(context.TODO(), NowDevId, sectionCtx.strfcbid)
 				sectionCtx.truedevid[NowDevId] = newPromrid
@@ -530,13 +541,16 @@ func (s *faultSectionJudgeService) conAfterBrachFaultSingle(NowDevId string, Ini
 		}
 		strAfterDevId := Nextdto.ID
 		if strAfterDevId != "" {
-			boolResult := s.conAfterBrachFaultSingle(strAfterDevId, InitTProType, mapBef, sectionCtx)
+			boolResult, err := s.conAfterBrachFaultSingle(strAfterDevId, InitTProType, mapBef, sectionCtx)
+			if err != nil {
+				return false, err
+			}
 			if boolResult {
-				return boolResult
+				return boolResult, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
 // judgeFaultEndEquipment 通过末端设备往电源侧方向检索找到检索方向上的故障设备（对应Java的judgeFaultEndEquipment）
@@ -587,6 +601,9 @@ func (s *faultSectionJudgeService) judgeFaultEndEquipment(strAlldevjudge map[str
 // conbeforeBrachFaultSingle 挂牌退运故障信号不匹配后通过负荷侧方向后端分支查找是否存在有相匹配的故障设备（对应Java的conbeforeBrachFaultSingle）
 // 返回值：false 无匹配故障区间设备，true 存在匹配故障区间设备
 func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string, sectionCtx *FaultSectionContext) bool {
+	if s.isIntervalDeviceCheck == 0 {
+		return true
+	}
 	SwitchDTO := sectionCtx.strAlldevjudge[strEndDevId]
 	if SwitchDTO == nil {
 		return false
