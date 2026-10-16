@@ -121,6 +121,24 @@ type ForecastModelService interface {
 	//   - 模型 status != "Apply" → 业务错误（未就绪模型不应触发预测测试，避免误判）；
 	//   - dto 校验（load_data 非空、forecast_temp / forecast_irradiance 非空）→ 业务错误。
 	ManualPredict(context *gin.Context, dto api.ManualPredictRequest) (*httpclient.ForecastResult, error)
+	// ManualPredictWithExcel 手动预测（测试接口）—— Excel 入参版。
+	//
+	// 与 ManualPredict 的区别：
+	//   - 入参通过 multipart/form-data 上传的 Excel 文件提供，不要求前端手工拼接 672+96 个点；
+	//   - Excel 结构：
+	//       * Sheet1：过去 7 天历史负荷（672 行，每行 时间/功率/温度/辐照度）
+	//       * Sheet2：未来 1 天输入（96 行，每行 时间/温度/辐照度）
+	//   - service 端保存 Excel 到 options.ForecastExcelUploadPath，命名 {id}_{YYYYMMDDHHMMSS}.xlsx；
+	//   - 解析失败时回滚删除刚保存的 Excel；
+	//   - 解析成功后按 (mrid, model_type, algorithm_type) 调上游 ForecastStrict（同 ManualPredict 不降级）；
+	//   - 不落库，结果原样返回给 controller。
+	//
+	// 业务校验（与 ManualPredict 保持一致）：
+	//   - id 必填；
+	//   - 模型不存在 → 业务错误；
+	//   - 模型 status != "Apply" → 业务错误；
+	//   - Excel 文件为空 / 解析失败 / 行数不为 672+96 → 业务错误。
+	ManualPredictWithExcel(context *gin.Context, id string, file *multipart.FileHeader) (*httpclient.ForecastResult, error)
 }
 
 // ForecastDataService 预测数据业务接口。

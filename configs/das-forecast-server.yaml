@@ -117,6 +117,19 @@ das-forecast-biz:
     host: ${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}
     port: ${DAS_FORECAST_PYTHON_SERVER_PORT:5100}
 
+# 预测模型训练开关。
+#   - 展示服务器（与其它业务共用一台机）通常训练会抢占大量 CPU/内存，
+#     直接关闭训练入口可以避免无谓的资源挤占和服务卡顿。
+#   - 关闭后：HTTP /config/forecast/model/train 直接返回业务错误，
+#     不进入训练前置流程（DB select / Excel 解析 / 抢占 Training 状态）。
+#   - 默认 true（开启），与历史行为一致；展示服务器部署时按需改为 false
+#     或通过环境变量 FORECAST_TRAIN_ENABLED=false 覆盖。
+forecast_train:
+  enabled: ${FORECAST_TRAIN_ENABLED:true}
+  # 关闭时的拒绝原因（可选）；为业务方解释清楚"为什么不能训练"，避免
+  # 误以为"系统坏了"。留空时使用默认文案。
+  deny_message: "训练入口已被关闭（forecast_train.enabled=false），如需训练请在配置文件 / 环境变量中开启"
+
 yfk-common-dataquery:
   http:
     base-path: ${YFK_DATAQUERY_SERVER:http://localhost:41151}

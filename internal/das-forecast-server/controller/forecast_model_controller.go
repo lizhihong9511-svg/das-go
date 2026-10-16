@@ -48,7 +48,10 @@ func InstallForecastModelRouter(router *gin.Engine) {
 
 	// ONNX 模型上传：把前端 multipart/form-data 透传到 das-python-forecast 的
 	// POST /api/upload_model。
-	g.POST("/upload", forecastModelController.UploadModel)
+	g.POST("/uploadModel", forecastModelController.UploadModel)
+
+	// 手动预测（Excel 入参）：按 id 选模型，把 Excel 文件交给 service 解析后调上游预测。
+	g.POST("/manualPredictExcel", forecastModelController.ManualPredictWithExcel)
 }
 
 type ForecastModelController struct {
@@ -123,6 +126,7 @@ func (ctrl *ForecastModelController) Add(context *gin.Context) {
 //     controller 不再二次落库（由前端按需触发 Add / Update）；
 //  5. 任意环节失败 → 通过 WriteYfkResponse 统一返回业务错误。
 func (ctrl *ForecastModelController) UploadModel(context *gin.Context) {
+	id := context.PostForm("id")
 	mrid := context.PostForm("mrid")
 	modelType := context.PostForm("modelType")
 	algorithmType := context.PostForm("algorithmType")
@@ -204,6 +208,7 @@ func (ctrl *ForecastModelController) UploadModel(context *gin.Context) {
 		mrid, modelType, algorithmType, isVariable, len(fileBytes))
 
 	params := &httpclient.UploadModelParams{
+		Id:               id,
 		Mrid:             mrid,
 		ModelType:        modelType,
 		AlgorithmType:    algorithmType,
@@ -474,4 +479,49 @@ func (ctrl *ForecastModelController) TrainExcelTemplate(context *gin.Context) {
 		response.WriteYfkResponse(context, errors.WithCode(500, "导出模板失败"), nil)
 		return
 	}
+}
+
+// ManualPredictWithExcel 手动预测（Excel 入参版）。
+//
+// 入参（multipart/form-data）：
+//   - id    必填 form 字段，预测模型 id（与 Apply 状态绑定，未就绪会被 service 拒绝）；
+//   - file  必填文件字段，.xlsx 格式。
+//
+// Excel 结构（与 utils.ParsePredictExcel 严格一致）：
+//   - Sheet1：过去 7 天历史负荷，每行 4 列（时间/功率/温度/辐照度），共 672 行；
+//   - Sheet2：未来 1 天输入，每行 3 列（时间/温度/辐照度），共 96 行。
+//
+// 响应：与 ManualPredict 一致 —— httpclient.ForecastResult 原样透传（model_name /
+// model_version / forecast_days / load_data 等），由 service 层负责按 model_type /
+// algorithm_type 路由到上游。
+//
+// 与 ManualPredict 的差异：仅入参渠道（Excel vs JSON body），不落库预测结果，
+// 业务校验（id 必填、status=Apply）保持一致。
+func (ctrl *ForecastModelController) ManualPredictWithExcel(context *gin.Context) {
+	id := context.PostForm("id")
+	if id == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errIDEmpty), nil)
+		return
+	}
+	fileHeader, err := context.FormFile("file")
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errReadUploadFile, err.Error()), nil)
+		return
+	}
+	if fileHeader == nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "Excel 文件未上传"), nil)
+		return
+	}
+	if fileHeader.Size <= 0 {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "Excel 文件为空"), nil)
+		return
+	}
+	log.Infof("ManualPredictWithExcel 接收上传: id=%s filename=%s size=%d", id, fileHeader.Filename, fileHeader.Size)
+
+	result, err := ctrl.forecastModelService.ManualPredictWithExcel(context, id, fileHeader)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
 }

@@ -148,7 +148,12 @@ type ForecastResult struct {
 	UsesHourFeature bool        `json:"uses_hour_feature"`
 	ForecastDays    int         `json:"forecast_days"`
 	LoadData        []LoadPoint `json:"load_data"`
-	Raw             string      `json:"-"`
+	// SavedCount 是调用方层（service / controller）落库到 forecast_data_YYYYMM 的成功条数；
+	// 仅 ManualPredictWithExcel 写入；其它调用方不感知（0 表示未落库）。
+	// 之所以放在 ForecastResult 上：避免再次破坏 service 接口签名，
+	// controller 端通过 response.WriteYfkResponse 一次透传给前端。
+	SavedCount int    `json:"saved_count,omitempty"`
+	Raw        string `json:"-"`
 }
 
 // ForecastResponseEnvelope 上游真实外层响应。
