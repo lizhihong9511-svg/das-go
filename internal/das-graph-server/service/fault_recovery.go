@@ -457,34 +457,52 @@ func (f *faultRecoveryServiceImpl) SearchFaultUpstreamOpenSwitchById(ctx context
 }
 
 func (f *faultRecoveryServiceImpl) SearchFaultAreaSwitchBySwitchId(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error) {
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图形ID为空")
+	}
+	if id == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "开关ID为空")
+	}
 	start := time.Now()
 	dasmiddleware.InfofCtx(ctx, "[故障定位] 开始 SearchFaultAreaSwitchBySwitchId graphId=%s id=%s", graphId, id)
 	defer func() {
 		dasmiddleware.InfofCtx(ctx, "[故障定位] 结束 SearchFaultAreaSwitchBySwitchId graphId=%s id=%s elapsed=%dms", graphId, id, time.Since(start).Milliseconds())
 	}()
-	query := "MATCH (a:BusbarSection), (b) WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId AND (b.type='Breaker' OR b.type='LoadBreakSwitch')\n" +
+	// 对齐 Java searchFaultAreaSwitchBySwitchId：query1 按 id 直查，query2 沿母线最短路径找相邻开关，两结果合并、按 BaseVoltage=PD_BaseVoltage_22 过滤去重
+	query1 := "MATCH (b {id: $id}) RETURN b"
+	query2 := "MATCH (a:BusbarSection), (b) WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId AND (b.type='Breaker' OR b.type='LoadBreakSwitch')\n" +
 		"WITH SHORTESTPATH((a)-[:Connect*1..200]->(b)) as path\n" +
 		"WHERE path IS NOT NULL WITH nodes(path) AS pathNodes\n" +
 		"WITH [node IN pathNodes WHERE 'Breaker'=node.type OR 'LoadBreakSwitch'=node.type] AS breakerNodes\n" +
 		"WHERE none(n in breakerNodes WHERE n.normalOpen IS NOT NULL AND n.normalOpen = 'true' AND n <> last(breakerNodes)) UNWIND range(0, size(breakerNodes) - 2) AS i\n" +
 		"WITH breakerNodes[i] AS currentBreaker, breakerNodes[i + 1] AS b WHERE currentBreaker.id = $id RETURN b"
-	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId, "id": id}, nil)
-	if err != nil {
-		return nil, err
-	}
 	var result = make([]*api.SwitchDTO, 0)
-	if queryResult.Empty() {
-		query = "MATCH (b:GRAPH_NODE {id: $id}) RETURN b"
-		queryResult, err = f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
+	seen := make(map[string]struct{})
+	for _, query := range []string{query1, query2} {
+		queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId, "id": id}, nil)
 		if err != nil {
 			return nil, err
 		}
-	}
-	if queryResult.Next() {
-		record := queryResult.Record()
-		b, _ := record.Get("b")
-		node, _ := convertToGraphNode(b)
-		result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+		for queryResult.Next() {
+			record := queryResult.Record()
+			b, ok := record.Get("b")
+			if !ok {
+				continue
+			}
+			node, err := convertToGraphNode(b)
+			if err != nil || node == nil {
+				continue
+			}
+			if node.Properties["BaseVoltage"] != "PD_BaseVoltage_22" {
+				continue
+			}
+			nodeId := node.Properties["id"]
+			if _, dup := seen[nodeId]; dup {
+				continue
+			}
+			seen[nodeId] = struct{}{}
+			result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+		}
 	}
 	return result, nil
 }
