@@ -347,5 +347,5 @@ func (ctrl *forecastWeatherController) Page(context *gin.Context) {
 	}
 	// 包装为 {list, total} 给前端 PageInfo 组件算总页数；
 	// 与 forecastModelController.Page 的分页响应结构保持一致。
-	response.WriteYfkResponse(context, nil, api.WeatherDataPageVO{List: rows, Total: total})
+	response.WriteYfkResponse(context, nil, rows, response.WithYfkResponsePage(int(*dto.Rows), int(total)))
 }

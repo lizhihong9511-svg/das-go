@@ -326,7 +326,7 @@ func (ctrl *ForecastModelController) Page(context *gin.Context) {
 	}
 	// 与 yfk return msg {"list":[], "total":int} 结构对齐：
 	// 复用一个匿名结构体返回，避免 response 工具不支持复杂对象。
-	response.WriteYfkResponse(context, nil, res, response.WithYfkResponsePage(int(*modelQueryPageDTO.Page), int(total)))
+	response.WriteYfkResponse(context, nil, res, response.WithYfkResponsePage(int(*modelQueryPageDTO.Rows), int(total)))
 }
 
 // Apply 启用模型：仅把 status 置为 "Apply" 并刷新 apply_time。

@@ -78,4 +78,5 @@ type WeatherDataImportDTO struct {
 type WeatherDataPageVO struct {
 	List  []*forecastweatherdata.ForecastWeatherData `json:"list"`
 	Total int64                                      `json:"total"`
+	Pages int64                                      `json:"page"`
 }

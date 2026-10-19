@@ -424,6 +424,7 @@ func actualToForecast(a *actualweatherdata.ActualWeatherData) *forecastweatherda
 	return &forecastweatherdata.ForecastWeatherData{
 		ID:              a.ID,
 		SubregionMrid:   a.SubregionMrid,
+		SubregionName:   a.SubregionName,
 		Latitude:        a.Latitude,
 		Longitude:       a.Longitude,
 		DataTime:        a.DataTime,

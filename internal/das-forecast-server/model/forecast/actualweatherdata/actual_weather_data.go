@@ -46,17 +46,17 @@ const ActualWeatherSubTableMonthLayout = "200601"
 //   - Source：数据来源（archive）。
 type ActualWeatherData struct {
 	ID              string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
-	SubregionMrid   string  `gorm:"column:subregion_mrid;comment:子区域mrid" json:"SubregionMrid"`
-	SubregionName   string  `gorm:"column:subregion_name;comment:地区名称" json:"SubregionName"`
+	SubregionMrid   string  `gorm:"column:subregion_mrid;comment:子区域mrid" json:"subregionMrid"`
+	SubregionName   string  `gorm:"column:subregion_name;comment:地区名称" json:"subregionName"`
 	Latitude        float64 `gorm:"column:latitude;comment:纬度" json:"latitude"`
 	Longitude       float64 `gorm:"column:longitude;comment:经度" json:"longitude"`
-	DataTime        string  `gorm:"column:data_time;comment:观测时间 YYYY-MM-DD HH:mm:ss" json:"data_time"`
-	DataTimeStamp   int64   `gorm:"column:data_time_stamp;comment:观测时间戳(秒)" json:"data_time_stamp"`
+	DataTime        string  `gorm:"column:data_time;comment:观测时间 YYYY-MM-DD HH:mm:ss" json:"dataTime"`
+	DataTimeStamp   int64   `gorm:"column:data_time_stamp;comment:观测时间戳(秒)" json:"dataTimeStamp"`
 	Radiation       float64 `gorm:"column:radiation;comment:短波辐射 W/m2" json:"radiation"`
 	Temp            float64 `gorm:"column:temp;comment:气温 ℃" json:"temp"`
 	Source          string  `gorm:"column:source;comment:数据来源" json:"source"`
-	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"create_time"`
-	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳(秒)" json:"create_time_stamp"`
+	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
+	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳(秒)" json:"createTimeStamp"`
 }
 
 // TableName 根据 DataTimeStamp 返回对应月份子表名；为空时回退到当前时间。
