@@ -223,4 +223,5 @@ type WeatherDataService interface {
 	// 与 BatchSave 的区别仅物理表与 Source 默认值（实测 → archive）。
 	// 用于 Excel 兜底导入"实测气象数据"场景，避免覆盖预测数据；返回成功条数。
 	BatchSaveActual(context *gin.Context, rows []*actualweatherdata.ActualWeatherData) (int, error)
+	Page(c *gin.Context, dto api.WeatherDataQueryDTO) ([]*forecastweatherdata.ForecastWeatherData, int64, error)
 }

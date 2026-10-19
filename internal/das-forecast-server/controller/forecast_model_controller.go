@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
+	"github.com/xuri/excelize/v2"
 )
 
 // 预先定义的 const 字符串字面量：errors.WithCode 第二个参数被 go vet
@@ -52,6 +54,11 @@ func InstallForecastModelRouter(router *gin.Engine) {
 
 	// 手动预测（Excel 入参）：按 id 选模型，把 Excel 文件交给 service 解析后调上游预测。
 	g.POST("/manualPredictExcel", forecastModelController.ManualPredictWithExcel)
+
+	// 手动预测 Excel 模板下载（GET，浏览器可直接打开 / a 标签触发）。
+	// 模板结构与 utils.DefaultPredictExcelConfig 严格对齐（Sheet1=历史672行 / Sheet2=未来96行），
+	// 任何对列名的修改都自动同步到模板，避免"模板能导入但解析不到列"的不一致。
+	g.GET("/manualPredictExcelTemplate", forecastModelController.ManualPredictExcelTemplate)
 }
 
 type ForecastModelController struct {
@@ -524,4 +531,129 @@ func (ctrl *ForecastModelController) ManualPredictWithExcel(context *gin.Context
 		return
 	}
 	response.WriteYfkResponse(context, nil, result)
+}
+
+// ManualPredictExcelTemplate 手动预测 Excel 数据模板下载。
+//
+// 用途：前端"准备数据"页面提供 .xlsx 下载，让用户按约定的列结构填写后再
+// 调用 POST /config/forecast/model/manualPredictExcel。
+//
+// Excel 结构（与 utils.DefaultPredictExcelConfig 严格对齐，解析侧与生成侧共用列名常量）：
+//   - Sheet1（默认名 "Sheet1"，name 可改但 ParsePredictExcel 按配置匹配）：
+//     列：时间 / 功率 / 温度 / 辐照度
+//     行数：≤672（用户至少要填过去 7 天 × 96 点/天 = 672 条记录，缺一行 ParsePredictExcel 会拒）
+//   - Sheet2（默认名 "Sheet2"）：
+//     列：时间 / 温度 / 辐照度
+//     行数：≤96（未来 1 天 × 96 点/天）
+//
+// 行为：
+//   - 用 excelize 直接写两个 sheet + 表头；不预先塞示例数据行（避免用户照抄示例后误传 5 行 /
+//     12 行等不合规样本），仅在 A2 单元格写一行"请按 15min 步长填写 672 行"提示；
+//   - 表头标题直接绑定 utils.DefaultPredictExcelConfig 的列名常量，列名改了模板自动同步；
+//   - 时间列宽度给到 22、功率 / 温度 / 辐照度按需宽度，方便人工填写；
+//   - Sheet1 / Sheet2 都冻结首行，便于横向滚动查看字段名。
+//   - 文件名：手动预测数据模板_YYYYMMDD.xlsx，避免覆盖用户本地同名文件。
+func (ctrl *ForecastModelController) ManualPredictExcelTemplate(context *gin.Context) {
+	// 列名 / sheet 名从 utils.DefaultPredictExcelConfig 取（唯一真源）。
+	cfg := utils.DefaultPredictExcelConfig
+
+	f := excelize.NewFile()
+	defer f.Close()
+
+	// ----- Sheet1：过去 7 天历史负荷（672 行上限） -----
+	historySheet := cfg.HistorySheetName
+	if historySheet == "" {
+		historySheet = "Sheet1"
+	}
+	if _, err := f.NewSheet(historySheet); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "创建 Sheet1 失败: %s", err.Error()), nil)
+		return
+	}
+	// 默认新文件自带 "Sheet1" 工作区，我们重命名为目标名。
+	if err := f.SetSheetName("Sheet1", historySheet); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "重命名 Sheet1 失败: %s", err.Error()), nil)
+		return
+	}
+	historyHeaders := []string{
+		cfg.HistoryTimeColName,
+		cfg.HistoryPowerColName,
+		cfg.HistoryTempColName,
+		cfg.HistoryIrradianceColName,
+	}
+	if err := writeExcelTemplateHeader(f, historySheet, historyHeaders, []int{22, 14, 12, 14}); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "写入 Sheet1 表头失败: %s", err.Error()), nil)
+		return
+	}
+	if err := f.SetCellValue(historySheet, "A2", "请按 15min 步长填写 672 行（7 天 × 96 点/天），第 1 列为时间、第 2 列为功率（必填）、第 3 列为温度、第 4 列为辐照度"); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "写入 Sheet1 提示失败: %s", err.Error()), nil)
+		return
+	}
+
+	// ----- Sheet2：未来 1 天输入（96 行上限） -----
+	forecastSheet := cfg.ForecastSheetName
+	if forecastSheet == "" {
+		forecastSheet = "Sheet2"
+	}
+	if _, err := f.NewSheet(forecastSheet); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "创建 Sheet2 失败: %s", err.Error()), nil)
+		return
+	}
+	forecastHeaders := []string{
+		cfg.ForecastTimeColName,
+		cfg.ForecastTempColName,
+		cfg.ForecastIrradianceColName,
+	}
+	if err := writeExcelTemplateHeader(f, forecastSheet, forecastHeaders, []int{22, 12, 14}); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "写入 Sheet2 表头失败: %s", err.Error()), nil)
+		return
+	}
+	if err := f.SetCellValue(forecastSheet, "A2", "请按 15min 步长填写 96 行（1 天 × 96 点/天），第 1 列为时间、第 2 列为温度、第 3 列为辐照度（光伏必填，负荷可留空）"); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "写入 Sheet2 提示失败: %s", err.Error()), nil)
+		return
+	}
+
+	// ----- 序列化到内存 + 触发浏览器下载 -----
+	buf, err := f.WriteToBuffer()
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "生成 Excel 失败: %s", err.Error()), nil)
+		return
+	}
+	fileName := fmt.Sprintf("手动预测数据模板_%s.xlsx", time.Now().Format("20060102"))
+	context.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	context.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, fileName))
+	context.Header("Content-Length", strconv.Itoa(buf.Len()))
+	if _, err := io.Copy(context.Writer, bytes.NewReader(buf.Bytes())); err != nil {
+		log.Errorf("ManualPredictExcelTemplate 写出响应失败: %v", err)
+		return
+	}
+}
+
+// writeExcelTemplateHeader 把 headers 按列宽写入 sheet 第 1 行并冻结首行。
+// 失败原因：传 widths 长度与 headers 不一致时，返回 error 让上层直接报错。
+func writeExcelTemplateHeader(f *excelize.File, sheet string, headers []string, widths []int) error {
+	if len(widths) != len(headers) {
+		return fmt.Errorf("列宽数(%d)与表头数(%d)不匹配", len(widths), len(headers))
+	}
+	for i, h := range headers {
+		cell, err := excelize.CoordinatesToCellName(i+1, 1)
+		if err != nil {
+			return fmt.Errorf("计算单元格坐标失败: %w", err)
+		}
+		if err := f.SetCellValue(sheet, cell, h); err != nil {
+			return fmt.Errorf("写入表头 %s 失败: %w", h, err)
+		}
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		if err := f.SetColWidth(sheet, col, col, float64(widths[i])); err != nil {
+			return fmt.Errorf("设置列宽 %s 失败: %w", col, err)
+		}
+	}
+	if err := f.SetPanes(sheet, &excelize.Panes{
+		Freeze:      true,
+		YSplit:      1,
+		TopLeftCell: "A2",
+		ActivePane:  "bottomLeft",
+	}); err != nil {
+		return fmt.Errorf("冻结首行失败: %w", err)
+	}
+	return nil
 }

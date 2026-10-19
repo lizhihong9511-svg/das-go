@@ -826,7 +826,7 @@ func trainingSizeToMonths(size int) float64 {
 	if size <= 0 {
 		return 0
 	}
-	raw := float64(size) / 30.0
+	raw := float64(size) / 96 / 30.0
 	// 四舍五入到 1 位小数，避免浮点尾巴（2879 → 95.97 这种）。
 	return math.Round(raw*10) / 10
 }

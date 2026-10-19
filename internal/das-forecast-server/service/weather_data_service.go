@@ -3,9 +3,11 @@ package service
 import (
 	"context"
 	"fmt"
-	"git.utapp.cn/das-go/internal/pkg/common"
+	"sort"
 	"strings"
 	"time"
+
+	"git.utapp.cn/das-go/internal/pkg/common"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
 	"git.utapp.cn/das-go/internal/das-forecast-server/httpclient"
@@ -268,6 +270,146 @@ func (s *weatherDataService) List(context *gin.Context, dto api.WeatherDataQuery
 	return out, nil
 }
 
+// Page 分页查询气象数据（按时间范围 + region 跨月合并 + count + limit/offset）。
+//
+// 与 List 的区别：
+//   - List 是"全量 + 不分页"（返回命中行集全部）；
+//   - Page 是"分页 + total"，给前端 PageInfo 组件算总页数 / 翻页。
+//
+// 实现策略：
+//   - 复用 List 的"按 Source 路由物理表 + 按月分表"查询逻辑（archive → actual_weather_data_YYYYMM；
+//     其他 → forecast_weather_data_YYYYMM），保持两接口查询语义一致；
+//   - 跨月时各月分别取全量，**在内存里按 (data_time_stamp asc, subregion_mrid asc) 稳定排序**，
+//     满足过滤条件的总行数即为 total；再按 dto.page/dto.rows 在排序结果上做切片。
+//   - 为什么不在 DB 层做 count+limit+offset：跨月分页要求"按全局稳定顺序截取",
+//     而不同月份子表是独立物理表，单条 SQL 无法跨表 OFFSET；
+//     折中方案是"全量回 + 内存分页"，适用数据量级为：单次查询覆盖的月份数 ×
+//     (地区数 × 96 点/天 × 30 天/月) ≈ 1w~10w 行，O(N log N) 排序 + 切片完全可接受；
+//     若未来覆盖范围扩大（如多年 / 全地区），再考虑给每张子表加 (subregion_mrid, data_time_stamp)
+//     复合索引 + "按月分段 offset"的策略（接口签名保持不变）。
+//
+// 分页兜底：
+//   - page/rows 留空时按 page=1/rows=20 处理；
+//   - rows<=0 或 >5000 时按 20 兜底，避免前端"全量"查询打爆内存。
+func (s *weatherDataService) Page(c *gin.Context, dto api.WeatherDataQueryDTO) ([]*forecastweatherdata.ForecastWeatherData, int64, error) {
+	page, rows := normalizeWeatherPageParams(dto.Page, dto.Rows)
+
+	months, err := weatherResolveQueryMonths(dto)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(months) == 0 {
+		return []*forecastweatherdata.ForecastWeatherData{}, 0, nil
+	}
+
+	var all []*forecastweatherdata.ForecastWeatherData
+
+	// 实测表查询：与 List 保持一致，先按月份取 ActualWeatherData，再转换为 ForecastWeatherData 形态。
+	if isActualSource(dto.Source) {
+		for _, m := range months {
+			q := s.srv.Store().GetGORMDB().WithContext(c).
+				Table(actualweatherdata.TableNameByMonth(m))
+			if dto.SubregionMrid != "" {
+				q = q.Where("subregion_mrid = ?", dto.SubregionMrid)
+			}
+			if dto.StartTime != "" {
+				q = q.Where("data_time >= ?", dto.StartTime)
+			}
+			if dto.EndTime != "" {
+				q = q.Where("data_time <= ?", dto.EndTime)
+			}
+			var sub []*actualweatherdata.ActualWeatherData
+			if err := q.Order("data_time_stamp asc, subregion_mrid asc").Find(&sub).Error; err != nil {
+				return nil, 0, fmt.Errorf("分页查询 %s 失败: %w", m, err)
+			}
+			for _, a := range sub {
+				all = append(all, actualToForecast(a))
+			}
+		}
+	} else {
+		for _, m := range months {
+			q := s.srv.Store().GetGORMDB().WithContext(c).
+				Table(forecastweatherdata.TableNameByMonth(m))
+			if dto.SubregionMrid != "" {
+				q = q.Where("subregion_mrid = ?", dto.SubregionMrid)
+			}
+			if dto.StartTime != "" {
+				q = q.Where("data_time >= ?", dto.StartTime)
+			}
+			if dto.EndTime != "" {
+				q = q.Where("data_time <= ?", dto.EndTime)
+			}
+			var sub []*forecastweatherdata.ForecastWeatherData
+			if err := q.Order("data_time_stamp asc, subregion_mrid asc").Find(&sub).Error; err != nil {
+				return nil, 0, fmt.Errorf("分页查询 %s 失败: %w", m, err)
+			}
+			all = append(all, sub...)
+		}
+	}
+
+	total := int64(len(all))
+	if total == 0 {
+		return []*forecastweatherdata.ForecastWeatherData{}, 0, nil
+	}
+
+	// 跨月合并时各月份子表已分别 Order by，append 顺序天然满足"按月升序拼接"，
+	// 但当月份表之间时间戳交错（如跨月查 1 月 25 日 ~ 2 月 5 日）需再次稳定排序，
+	// 保证翻页时同一 (data_time, subregion) 不会跨页移动。
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].DataTimeStamp != all[j].DataTimeStamp {
+			return all[i].DataTimeStamp < all[j].DataTimeStamp
+		}
+		return all[i].SubregionMrid < all[j].SubregionMrid
+	})
+
+	start, end := pageOffset(page, rows, total)
+	return all[start:end], total, nil
+}
+
+// normalizeWeatherPageParams 兜底 page/rows，语义与 forecastModelService.Page
+// （gormutil.GetLimitAndOffset）保持一致：缺省按 page=1/rows=20。
+func normalizeWeatherPageParams(page, rows *int64) (int, int) {
+	const (
+		defaultPage = 1
+		defaultRows = 20
+		maxRows     = 5000 // 防止前端"传 rows=0 取全量"导致内存爆
+	)
+	p := defaultPage
+	r := defaultRows
+	if page != nil {
+		if v := int(*page); v > 0 {
+			p = v
+		}
+	}
+	if rows != nil {
+		switch {
+		case *rows <= 0:
+			r = defaultRows
+		case int(*rows) > maxRows:
+			r = maxRows
+		default:
+			r = int(*rows)
+		}
+	}
+	return p, r
+}
+
+// pageOffset 算半开区间 [start, end)，最后一页不足 rows 时 end 收敛到 total。
+func pageOffset(page, rows int, total int64) (int, int) {
+	start := (page - 1) * rows
+	if start < 0 {
+		start = 0
+	}
+	if int64(start) >= total {
+		return 0, 0
+	}
+	end := start + rows
+	if int64(end) > total {
+		end = int(total)
+	}
+	return start, end
+}
+
 // isActualSource 判断 dto.Source 是否指向实测表。
 func isActualSource(src string) bool {
 	return strings.EqualFold(strings.TrimSpace(src), "archive")
@@ -405,10 +547,10 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 					{Name: "data_time_stamp"},
 				},
 				DoUpdates: clause.Assignments(map[string]interface{}{
-					"data_time":  clause.Expr{SQL: "EXCLUDED.data_time"},
-					"radiation":  clause.Expr{SQL: "EXCLUDED.radiation"},
-					"temp":       clause.Expr{SQL: "EXCLUDED.temp"},
-					"source":     clause.Expr{SQL: "EXCLUDED.source"},
+					"data_time": clause.Expr{SQL: "EXCLUDED.data_time"},
+					"radiation": clause.Expr{SQL: "EXCLUDED.radiation"},
+					"temp":      clause.Expr{SQL: "EXCLUDED.temp"},
+					"source":    clause.Expr{SQL: "EXCLUDED.source"},
 				}),
 			}).
 			Create(&group).Error; err != nil {

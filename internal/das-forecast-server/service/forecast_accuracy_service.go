@@ -3,17 +3,19 @@ package service
 import (
 	"context"
 	"fmt"
-	"git.utapp.cn/das-go/internal/pkg/common"
 	"math"
+	"net/http"
 	"sort"
 	"time"
+
+	"git.utapp.cn/das-go/internal/pkg/code"
+
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
 	"git.utapp.cn/das-go/internal/das-forecast-server/httpclient"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastaccuracyrecord"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
-	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 )
@@ -44,9 +46,15 @@ func (s *forecastAccuracyService) SetRealDataClient(c *httpclient.RealDataClient
 // 流程：
 //  1. 跨月拉取 statDate 当日的全部 forecast_data；
 //  2. 按 (mrid,model_type,algorithm_type) 分组；
-//  3. 对每组调用真实数据接口（占位：假设成功）；
-//  4. 按最近时间戳对齐样本，计算 MAE/MAPE/RMSE/Accuracy；
-//  5. 写入 forecast_accuracy_record。
+//  3. 对每组按 model_type 派生 deviceType，复用 ForecastDataService.ListHistoryLoad
+//     从上游 yfk-common-dataquery 拉当日真实历史负荷（与预测任务 / 手工预测走同一条通道，
+//     保证"预测/真实"两侧的设备类型语义一致，避免光伏模型误对负荷表）；
+//  4. 把 ListHistoryLoad 返回的 []*api.TrainLoadPoint 转成 []httpclient.HistoryRealPoint
+//     （毫秒时间戳 = parse(s).Unix() * 1000），复用 computeAccuracy；
+//  5. 按最近时间戳对齐样本，计算 MAE/MAPE/RMSE/Accuracy；
+//  6. 写入 forecast_accuracy_record。
+//
+// 失败语义：单组拉真实数据失败时跳过该组（不污染总体统计），与原 RealDataClient 行为一致。
 func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, statDate string) ([]*forecastaccuracyrecord.ForecastAccuracyRecord, error) {
 	if statDate == "" {
 		statDate = time.Now().Format("2006-01-02")
@@ -85,16 +93,22 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 	createTime := now.Format("2006-01-02 15:04:05")
 	out := make([]*forecastaccuracyrecord.ForecastAccuracyRecord, 0, len(groups))
 
+	// gin.Context 复用：与 ListHistoryLoad 接口签名一致（接受 *gin.Context 拿上游 HTTP 请求 context）。
+	gc := newAccuracyGinContext(ctx)
+
 	for k, preds := range groups {
-		realCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		realItems, rErr := s.realDataHTTP.QueryRealData(realCtx, httpclient.RealDataQueryRequest{
-			MridList:  []string{k.Mrid},
-			BeginTime: start,
-			EndTime:   end,
-		})
-		cancel()
-		if rErr != nil {
-			// 真实接口失败时跳过该组（不污染总体统计）。
+		// 2) 拉当日真实历史：deviceType 直接传 model_type，ListHistoryLoad 内部
+		//    会再调用 service 层的 resolveDeviceType 校验（Photovoltaic→PHOTOVOLTAIC / Load→NORMAL_LOAD），
+		//    未知 / 空 model_type 会在底层直接抛业务错误，由本循环 skip 处理。
+		loadPoints, lErr := s.srv.ForecastDataService().ListHistoryLoad(gc, k.Mrid, start, end, k.ModelType)
+		if lErr != nil {
+			// 真实接口 / 解析失败时跳过该组（不污染总体统计）。
+			continue
+		}
+		realItems := convertLoadPointsToRealPoints(loadPoints)
+		if len(realItems) == 0 {
+			// 上游无可用真实点（mrid 设备 0 测点 / 全部超出 30min 阈值都会走到这里），
+			// 跳过该组，不写入 0 样本的"假准确率"记录。
 			continue
 		}
 
@@ -120,6 +134,57 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 		out = append(out, rec)
 	}
 	return out, nil
+}
+
+// convertLoadPointsToRealPoints 把 ListHistoryLoad 返回的 TrainLoadPoint 转为
+// computeAccuracy 期望的 HistoryRealPoint。
+//
+// 转换规则：
+//   - Time 字符串 → 毫秒时间戳 = parse(LoadPoint.Time).Unix() * 1000；
+//     与 RealDataClient.QueryRealData 返回的毫秒时间戳保持一致（Java 上游约定），
+//     computeAccuracy 内部统一按毫秒解析后除以 1000 折成秒。
+//   - Power → Value 直接拷贝。
+//   - Time 解析失败的点直接丢弃（不污染对齐逻辑）。
+func convertLoadPointsToRealPoints(pts []*api.TrainLoadPoint) []httpclient.HistoryRealPoint {
+	if len(pts) == 0 {
+		return nil
+	}
+	out := make([]httpclient.HistoryRealPoint, 0, len(pts))
+	for _, p := range pts {
+		if p == nil || p.Time == "" {
+			continue
+		}
+		t, err := time.ParseInLocation("2006-01-02 15:04:05", p.Time, time.Local)
+		if err != nil {
+			continue
+		}
+		out = append(out, httpclient.HistoryRealPoint{
+			Mrid:    "", // LoadPoint 不携带 mrid（按 mrid 单点查询时无歧义）
+			Time:    t.Unix() * 1000,
+			TimeStr: p.Time,
+			Value:   p.Power,
+		})
+	}
+	return out
+}
+
+// newAccuracyGinContext 把 context.Context 包装成 *gin.Context，
+// 让 ListHistoryLoad（签名是 *gin.Context）可以从非 HTTP 入口被调用。
+//
+// 与 task/newTaskGinContext 实现一致；不复用是因为 service → task 跨包调用
+// 会把分层倒过来，且 helper 本身很小（< 20 行）。
+func newAccuracyGinContext(ctx context.Context) *gin.Context {
+	engine := gin.New()
+	c := gin.CreateTestContextOnly(nil, engine)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	c.Request = c.Request.WithContext(ctx)
+	if c.Request == nil {
+		c.Request, _ = http.NewRequest(http.MethodGet, "/accuracy", nil)
+		c.Request = c.Request.WithContext(ctx)
+	}
+	return c
 }
 
 // dayRange 给定 YYYY-MM-DD，返回 [00:00:00, 23:59:59]。
