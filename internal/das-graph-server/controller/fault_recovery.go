@@ -18,6 +18,7 @@ func InstallFaultRecoveryRouter(router *gin.Engine, srv *service.Service) {
 		faultRecoveryGroup.GET("/queryBreakerByGraphId", faultRecoveryCtrl.QueryBreakerByGraphId)
 		faultRecoveryGroup.GET("/queryRelationshipOfSwitchByGraphId", faultRecoveryCtrl.QueryRelationshipOfSwitchByGraphId)
 		faultRecoveryGroup.GET("/searchFaultUpstreamBreakerById", faultRecoveryCtrl.SearchFaultUpstreamBreakerById)
+		faultRecoveryGroup.GET("/searchFaultUpstreamBreakerByIdV2", faultRecoveryCtrl.SearchFaultUpstreamBreakerByIdV2)
 		faultRecoveryGroup.GET("/queryLowVoltageSwitchByFaultAreaSwitchId", faultRecoveryCtrl.QueryLowVoltageSwitchByFaultAreaSwitchId)
 		faultRecoveryGroup.GET("/querySingleNode", faultRecoveryCtrl.QuerySingleNode)
 		faultRecoveryGroup.GET("/queryBusbarSectionPathBySwitchId", faultRecoveryCtrl.QueryBusbarSectionPathBySwitchId)
@@ -99,7 +100,7 @@ func (f *FaultRecoveryController) QueryRelationshipOfSwitchByGraphId(ctx *gin.Co
 	response.WriteDasResponse(ctx, nil, result)
 }
 
-// SearchFaultUpstreamBreakerById 根据ID搜索上游故障断路器
+// SearchFaultUpstreamBreakerByIdV2 根据ID搜索上游故障断路器
 // @Summary 根据ID搜索上游故障断路器
 // @Description 根据设备ID搜索上游故障断路器
 // @Tags 故障恢复
@@ -109,14 +110,45 @@ func (f *FaultRecoveryController) QueryRelationshipOfSwitchByGraphId(ctx *gin.Co
 // @Success 200 {object} response.DasResponse{data=api.SwitchDTO} "成功"
 // @Failure 400 {object} response.DasResponse "请求参数错误"
 // @Failure 500 {object} response.DasResponse "内部服务器错误"
-// @Router /faultRecovery/searchFaultUpstreamBreakerById [get]
-func (f *FaultRecoveryController) SearchFaultUpstreamBreakerById(ctx *gin.Context) {
+// @Router /faultRecovery/searchFaultUpstreamBreakerByIdV2 [get]
+func (f *FaultRecoveryController) SearchFaultUpstreamBreakerByIdV2(ctx *gin.Context) {
 	id := ctx.Query("id")
 	if id == "" {
 		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "id不能为空"), nil)
 		return
 	}
-	result, err := f.faultSrv.SearchFaultUpstreamBreakerById(ctx, id)
+	result, err := f.faultSrv.SearchFaultUpstreamBreakerByIdV2(ctx, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// SearchFaultUpstreamBreakerById 根据图ID和设备ID搜索上游故障断路器列表
+// @Summary 根据图ID和设备ID搜索上游故障断路器列表
+// @Description 对齐Java双参数版本：从目标开关出发查找通往变电站母线的最短路径（路径上开关需全部闭合），返回路径上的断路器/负荷开关列表
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图ID"
+// @Param id query string true "设备ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/searchFaultUpstreamBreakerById [get]
+func (f *FaultRecoveryController) SearchFaultUpstreamBreakerById(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "graphId不能为空"), nil)
+		return
+	}
+	id := ctx.Query("id")
+	if id == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "id不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.SearchFaultUpstreamBreakerById(ctx, graphId, id)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

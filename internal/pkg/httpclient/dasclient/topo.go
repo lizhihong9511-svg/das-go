@@ -214,6 +214,7 @@ func (c *dasGraphClient) QueryRelationshipOfSwitchByGraphId(ctx context.Context,
 
 func (c *dasGraphClient) SearchFaultUpstreamBreakerById(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error) {
 	params := url.Values{}
+	params.Set("graphId", graphId)
 	params.Set("id", switchId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/searchFaultUpstreamBreakerById?%s", c.addr, params.Encode())
 	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
@@ -222,14 +223,11 @@ func (c *dasGraphClient) SearchFaultUpstreamBreakerById(ctx context.Context, gra
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	data, err := executeHttpRequest[*api.SwitchDTO](c.httpClient, req)
+	data, err := executeHttpRequest[[]*api.SwitchDTO](c.httpClient, req)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	if data == nil {
-		return nil, nil
-	}
-	return []*api.SwitchDTO{data}, nil
+	return data, nil
 }
 
 func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, switchId, graphId string) ([]*api.SwitchDTO, error) {
