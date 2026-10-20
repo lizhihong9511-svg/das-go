@@ -19,6 +19,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
 	"git.utapp.cn/das-go/internal/das-fault-server/utils"
+	dasgraphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	hcapi "git.utapp.cn/das-go/internal/pkg/httpclient/api"
@@ -51,6 +52,10 @@ const (
 type SectionRecordService interface {
 	// ManualSaveSection 手动保存断面（对应Java manualSaveSection）
 	ManualSaveSection(ctx context.Context, req *api.SaveSectionDTO, status string) (string, error)
+	// Status 断面状态（对应Java status，快照岛着色结果）
+	Status(ctx context.Context, sectionId string) ([]*dasgraphapi.IslandDTO, error)
+	// GetYcDataList 获取断面遥测数据（对应Java SectionYcDataServiceImpl.getYcDataList）
+	GetYcDataList(ctx context.Context, sectionId string) ([]*api.SectionYcData, error)
 }
 
 type sectionRecordService struct {
@@ -428,6 +433,96 @@ func (s *sectionRecordService) fetchSnapName(ctx context.Context, graphId string
 		return "", err
 	}
 	return snapName, nil
+}
+
+// Status 断面状态（对应Java status）：快照名 → 构建开关遥信map → 断面遥信覆盖 → 快照岛着色
+func (s *sectionRecordService) Status(ctx context.Context, sectionId string) ([]*dasgraphapi.IslandDTO, error) {
+	if strings.TrimSpace(sectionId) == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "sectionId不能为空")
+	}
+
+	// 1. 获取快照名：优先Redis缓存，兜底查t_section_data（data_type=MODEL的operation）
+	snapName, _ := s.redisClientDB0.Get(ctx, sectionId+sectionSnapNameCachePrefix).Result()
+	if strings.TrimSpace(snapName) == "" {
+		snapName, _ = s.store.SectionDataRepository().GetOperationBySectionId(ctx, sectionId, sectionDataTypeModel)
+	}
+	if strings.TrimSpace(snapName) == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "未找到对应的断面拓扑数据，请重新保存断面重试")
+	}
+
+	// 2. 构建开关遥信基础数据（对应Java buildDeviceYxDataMap）
+	deviceYxDataMap, err := s.buildDeviceYxDataMap(ctx, snapName)
+	if err != nil {
+		return nil, err
+	}
+
+	// 3. 用断面保存的开关位置遥信覆盖（对应Java like ":SwitchPos" 查询）
+	sectionYxDataList, err := s.store.SectionYxDataRepository().GetSwitchPosBySectionId(ctx, sectionId)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询断面遥信数据失败: %v", err)
+	}
+	for _, item := range sectionYxDataList {
+		if _, ok := deviceYxDataMap[item.Mrid]; ok {
+			value := "0"
+			if item.Value != nil {
+				// 对齐Java String.valueOf(value.intValue())：数值截断
+				value = strconv.FormatInt(int64(*item.Value), 10)
+			}
+			deviceYxDataMap[item.Mrid] = &dasgraphapi.DeviceYxData{
+				Mrid:    item.Mrid,
+				Quality: "1",
+				Value:   value,
+			}
+		}
+	}
+
+	// 4. 快照岛着色（对应Java colorDubbo.snapIslandColor）
+	return s.snapService.SnapIslandColor(ctx, snapName, deviceYxDataMap)
+}
+
+// buildDeviceYxDataMap 构建快照中开关设备遥信map（对应Java buildDeviceYxDataMap）
+// key = {开关id}:SwitchPos，value = {mrid, quality="1", value=closed?"1":"0"}
+func (s *sectionRecordService) buildDeviceYxDataMap(ctx context.Context, snapName string) (map[string]*dasgraphapi.DeviceYxData, error) {
+	switchIds, err := s.snapService.GetSwitchIdsFromSnap(ctx, snapName)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "调用图形服务-获取快照开关设备失败: %v", err)
+	}
+	snapGraph, err := s.snapService.GetSnapGraphFromFile(ctx, snapName)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "调用图形服务-读取快照图形失败: %v", err)
+	}
+	if snapGraph == nil || len(snapGraph.NodeIdMap) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "未在拓扑图中找到对应的开关设备")
+	}
+
+	result := make(map[string]*dasgraphapi.DeviceYxData)
+	for _, id := range switchIds {
+		node, ok := snapGraph.NodeIdMap[id]
+		if !ok || node == nil {
+			continue
+		}
+		switchStatus := "0"
+		if node.Closed {
+			switchStatus = "1"
+		}
+		result[id+":SwitchPos"] = &dasgraphapi.DeviceYxData{
+			Mrid:    id + ":SwitchPos",
+			Quality: "1",
+			Value:   switchStatus,
+		}
+	}
+	if len(result) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "未在拓扑图中找到对应的开关设备")
+	}
+	return result, nil
+}
+
+// GetYcDataList 获取断面遥测数据（对应Java SectionYcDataServiceImpl.getYcDataList：按sectionId全量查询）
+func (s *sectionRecordService) GetYcDataList(ctx context.Context, sectionId string) ([]*api.SectionYcData, error) {
+	if strings.TrimSpace(sectionId) == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "sectionId不能为空")
+	}
+	return s.store.SectionYcDataRepository().GetBySectionId(ctx, sectionId)
 }
 
 // buildSectionData 构造断面基础数据记录

@@ -28,10 +28,11 @@ func InstallBasicSectionRouter(router *gin.Engine) {
 
 	// 以下方法暂未转换，保留注释以备后续实现
 	g.POST("/manualSaveSection", ctrl.manualSaveSection)
+	g.GET("/status", ctrl.status)
+	g.GET("/getYcDataList", ctrl.getYcDataList)
 	// g.POST("/saveDeviceHangTagSection", ctrl.saveDeviceHangTagSection)
 	// g.GET("/deleteSection", ctrl.deleteSection)
 	// g.POST("/deleteDeviceHangTagSection", ctrl.deleteDeviceHangTagSection)
-	// g.GET("/status", ctrl.status)
 	// g.POST("/sectionStatus", ctrl.sectionStatus)
 	// g.GET("/getTopoSnapDevInfo", ctrl.getTopoSnapDevInfo)
 }
@@ -60,4 +61,42 @@ func (c *BasicSectionController) manualSaveSection(ctx *gin.Context) {
 		return
 	}
 	response.WriteDasResponse(ctx, nil, sectionId)
+}
+
+// status 断面状态
+// @Summary     断面状态
+// @Description 根据断面id获取断面开关遥信着色后的电气岛信息
+// @Tags        运行操作断面管理
+// @Accept      json
+// @Produce     json
+// @Param       sectionId query string true "断面id"
+// @Success     200 {object} response.DasResponse{data=[]api.IslandDTO} "断面状态"
+// @Router      /basic/section/status [get]
+func (c *BasicSectionController) status(ctx *gin.Context) {
+	sectionId := ctx.Query("sectionId")
+	result, err := c.sectionRecordService.Status(ctx, sectionId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// getYcDataList 获取断面遥测数据
+// @Summary     获取断面遥测数据
+// @Description 根据断面id查询断面遥测数据列表（对齐Java SectionYcDataController#getYcDataList）
+// @Tags        运行操作断面管理
+// @Accept      json
+// @Produce     json
+// @Param       sectionId query string true "断面id"
+// @Success     200 {object} response.DasResponse{data=[]api.SectionYcData} "断面遥测数据列表"
+// @Router      /basic/section/ycData/getYcDataList [get]
+func (c *BasicSectionController) getYcDataList(ctx *gin.Context) {
+	sectionId := ctx.Query("sectionId")
+	result, err := c.sectionRecordService.GetYcDataList(ctx, sectionId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
 }

@@ -11,10 +11,16 @@ type DasGraphClient interface {
 	SnapService() SnapService
 }
 
-// SnapService 拓扑快照服务（对应Java snapDubbo）
+// SnapService 拓扑快照服务（对应Java snapDubbo/snapService/colorDubbo）
 type SnapService interface {
 	// ExportSnapGraphToFile 导出当前拓扑快照到文件，返回快照文件名
 	ExportSnapGraphToFile(ctx context.Context, graphId string) (string, error)
+	// GetSwitchIdsFromSnap 获取快照中开关设备id列表（对应Java snapDubbo.getSwitchIdsFromSnap，下游待补齐）
+	GetSwitchIdsFromSnap(ctx context.Context, snapName string) ([]string, error)
+	// GetSnapGraphFromFile 读取快照图形（对应Java snapService.getSnapGraphFromFile，下游待补齐）
+	GetSnapGraphFromFile(ctx context.Context, snapName string) (*api.SnapGraphDTO, error)
+	// SnapIslandColor 快照岛着色（对应Java colorDubbo.snapIslandColor，下游待补齐）
+	SnapIslandColor(ctx context.Context, snapName string, yxData map[string]*api.DeviceYxData) ([]*api.IslandDTO, error)
 }
 
 type TopoAnalysisService interface {

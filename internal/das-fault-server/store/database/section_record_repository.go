@@ -10,6 +10,7 @@ import (
 	"context"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"gorm.io/gorm"
 )
 
@@ -63,6 +64,21 @@ func (r *SectionDataRepositoryImpl) UpdateOperationBySectionId(ctx context.Conte
 		Update("operation", operation).Error
 }
 
+func (r *SectionDataRepositoryImpl) GetOperationBySectionId(ctx context.Context, sectionId, dataType string) (string, error) {
+	var record api.SectionData
+	err := r.db.WithContext(ctx).
+		Select("operation").
+		Where("section_id = ? AND data_type = ?", sectionId, dataType).
+		First(&record).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	return record.Operation, nil
+}
+
 // SectionYcDataRepositoryImpl 断面遥测数据表仓储
 type SectionYcDataRepositoryImpl struct {
 	db *gorm.DB
@@ -79,6 +95,14 @@ func (r *SectionYcDataRepositoryImpl) SaveBatch(ctx context.Context, dataList []
 	return r.db.WithContext(ctx).CreateInBatches(dataList, 100).Error
 }
 
+func (r *SectionYcDataRepositoryImpl) GetBySectionId(ctx context.Context, sectionId string) ([]*api.SectionYcData, error) {
+	var list []*api.SectionYcData
+	err := r.db.WithContext(ctx).
+		Where("section_id = ?", sectionId).
+		Find(&list).Error
+	return list, err
+}
+
 // SectionYxDataRepositoryImpl 断面遥信数据表仓储
 type SectionYxDataRepositoryImpl struct {
 	db *gorm.DB
@@ -93,6 +117,15 @@ func (r *SectionYxDataRepositoryImpl) SaveBatch(ctx context.Context, dataList []
 		return nil
 	}
 	return r.db.WithContext(ctx).CreateInBatches(dataList, 100).Error
+}
+
+func (r *SectionYxDataRepositoryImpl) GetSwitchPosBySectionId(ctx context.Context, sectionId string) ([]*api.SectionYxData, error) {
+	var list []*api.SectionYxData
+	err := r.db.WithContext(ctx).
+		Select("mrid", "value").
+		Where("section_id = ? AND mrid LIKE ?", sectionId, "%:SwitchPos%").
+		Find(&list).Error
+	return list, err
 }
 
 // SectionDeviceHangTagRepositoryImpl 断面挂牌数据表仓储
