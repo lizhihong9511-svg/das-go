@@ -173,6 +173,7 @@ func (s *sectionRecordService) ManualSaveSection(ctx context.Context, req *api.S
 	var sectionYcDataList []*api.SectionYcData
 	for _, ycData := range ycList {
 		item := &api.SectionYcData{
+			Id:            utils.NewUUID(),
 			SectionId:     sectionId,
 			Mrid:          ycData.Mrid,
 			MridName:      ycData.Name,
@@ -202,6 +203,7 @@ func (s *sectionRecordService) ManualSaveSection(ctx context.Context, req *api.S
 	var sectionYxDataList []*api.SectionYxData
 	for _, yxData := range yxList {
 		item := &api.SectionYxData{
+			Id:            utils.NewUUID(),
 			SectionId:     sectionId,
 			Mrid:          yxData.Mrid,
 			MridName:      yxData.Description,
@@ -230,6 +232,7 @@ func (s *sectionRecordService) ManualSaveSection(ctx context.Context, req *api.S
 	var sectionHangTagList []*api.SectionDeviceHangTag
 	for _, tagDTO := range tagList {
 		sectionHangTagList = append(sectionHangTagList, &api.SectionDeviceHangTag{
+			Id:            utils.NewUUID(),
 			SectionId:     sectionId,
 			EquipmentMrid: tagDTO.DeviceId,
 			EquipmentName: tagDTO.DeviceName,
@@ -244,6 +247,7 @@ func (s *sectionRecordService) ManualSaveSection(ctx context.Context, req *api.S
 	var sectionRemoteCtlList []*api.SectionRemoteCtl
 	for mrid := range remoteCtlSet {
 		sectionRemoteCtlList = append(sectionRemoteCtlList, &api.SectionRemoteCtl{
+			Id:        utils.NewUUID(),
 			SectionId: sectionId,
 			Mrid:      mrid,
 			Status:    status,
@@ -527,10 +531,8 @@ func (s *sectionRecordService) GetYcDataList(ctx context.Context, sectionId stri
 	return s.store.SectionYcDataRepository().GetBySectionId(ctx, sectionId)
 }
 
-// DeleteSection 删除断面（对应Java deleteSection）
-// 与Java差异：Java的Mapper SQL删除10张表（含t_section_history_alarm/t_section_equipment_info/
-// t_inversion_step/t_inversion_yc/t_inversion_yx等），Go侧仅删除保存断面（manualSaveSection）
-// 实际落库的6张表：主表、数据记录、遥测、遥信、挂牌、遥控封锁；但补上了Java漏删的遥控封锁表
+// DeleteSection 删除断面
+// 实际落库的6张表：主表、数据记录、遥测、遥信、挂牌、遥控封锁
 func (s *sectionRecordService) DeleteSection(ctx context.Context, sectionId string) (bool, error) {
 	// 1. 参数校验
 	if strings.TrimSpace(sectionId) == "" {
