@@ -96,6 +96,7 @@ func (ctrl *ForecastModelController) Add(context *gin.Context) {
 		Name:          context.PostForm("name"),
 		SubregionMrid: context.PostForm("subregionMrid"),
 		Description:   context.PostForm("description"),
+		RadioAreaMrid: context.PostForm("radioAreaMrid"),
 		Mrid:          context.PostForm("mrid"),
 		ModelType:     context.PostForm("modelType"),
 		AlgorithmType: context.PostForm("algorithmType"),

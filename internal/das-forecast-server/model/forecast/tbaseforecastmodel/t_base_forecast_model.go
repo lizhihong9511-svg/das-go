@@ -7,6 +7,7 @@ const (
 	ColName                = "name"
 	ColDescription         = "description"
 	ColSubregionMrid       = "subregion_mrid"
+	ColRadioAreaMrid       = "radio_area_mrid"
 	ColMrid                = "mrid"
 	ColModelName           = "model_name"
 	ColModelType           = "model_type"
@@ -25,7 +26,8 @@ type TBaseForecastModel struct {
 	Name                string  `gorm:"column:name;comment:模型名称" json:"name"`
 	Description         string  `gorm:"column:description;comment:描述" json:"description"`
 	Mrid                string  `gorm:"column:mrid;comment:台账mrid" json:"mrid"`
-	SubregionMrid       string  `gorm:"column:subregion_mrid;comment:子区域mrid" json:"subregion_mrid"`
+	SubregionMrid       string  `gorm:"column:subregion_mrid;comment:子区域mrid" json:"subregionMrid"`
+	RadioAreaMrid       string  `gorm:"column:radio_area_mrid;comment:台区mrid" json:"radio_areaMrid"`
 	ModelName           string  `gorm:"column:model_name;comment:ONNX算法模型名称" json:"modelName"`
 	ModelType           string  `gorm:"column:model_type;comment:模型类型" json:"modelType"`
 	AlgorithmType       string  `gorm:"column:algorithm_type;comment:算法类型" json:"algorithmType"`
