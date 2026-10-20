@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"git.utapp.cn/das-go/internal/das-basic-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
@@ -40,6 +41,22 @@ func (c *newTagClient) QueryTagsByDeviceId(ctx context.Context, status, deviceId
 	}
 
 	data, err := executeHttpRequest[[]*api.TagDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
+// QueryTagsByGraphId 查询监视图上的所有挂牌信息（对应Java newTagDubbo.queryTagsByGraphId，
+// 服务提供方为 das-basic-server 路由 GET /newTag/queryTagsByGraphId）
+func (c *newTagClient) QueryTagsByGraphId(ctx context.Context, graphId string) ([]*api.BaseTagDeviceDTO, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		fmt.Sprintf("%s/queryTagsByGraphId?graphId=%s", c.addr, url.QueryEscape(graphId)), nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	data, err := executeHttpRequest[[]*api.BaseTagDeviceDTO](c.httpClient, req)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}

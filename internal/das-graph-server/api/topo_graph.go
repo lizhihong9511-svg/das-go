@@ -76,6 +76,12 @@ type TopoGraphVO struct {
 	// UpdateTime 最后更新时间
 	UpdateTime        *time.Time `json:"updateTime" example:"2024-02-20T14:22:00+08:00"`
 	FullDirectoryPath string     `json:"fullDirectoryPath"`
+
+	// PsrId 同源ID（馈线/台区等，对应Java TopoGraphVO.psrId）
+	PsrId string `json:"psrId" example:"FEEDER_001"`
+
+	// PsrName 同源名称
+	PsrName string `json:"psrName" example:"110kVxx线"`
 }
 
 func (v *TopoGraphVO) FromModel(model *ttopograph.TTopoGraph) *TopoGraphVO {
@@ -86,6 +92,8 @@ func (v *TopoGraphVO) FromModel(model *ttopograph.TTopoGraph) *TopoGraphVO {
 	v.UpdateBy = converter.StringValue(model.UpdateBy)
 	v.ModelFailureReason = converter.StringValue(model.ModelFailureReason)
 	v.AutoFlag = converter.IntValue(model.AutoFlag)
+	v.PsrId = converter.StringValue(model.PsrID)
+	v.PsrName = converter.StringValue(model.PsrName)
 
 	// 状态枚举转换
 	if model.GraphStatus != nil {

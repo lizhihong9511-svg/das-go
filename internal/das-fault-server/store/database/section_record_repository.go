@@ -1,0 +1,128 @@
+package database
+
+/**
+* @author wangshuo1
+* @version 1.0
+* @description: 断面记录/断面数据/遥测遥信/挂牌/遥控封锁 仓储实现
+ */
+
+import (
+	"context"
+
+	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"gorm.io/gorm"
+)
+
+// SectionRecordRepositoryImpl 断面记录表仓储
+type SectionRecordRepositoryImpl struct {
+	db *gorm.DB
+}
+
+func NewSectionRecordRepository(ds *datastore) *SectionRecordRepositoryImpl {
+	return &SectionRecordRepositoryImpl{db: ds.db}
+}
+
+func (r *SectionRecordRepositoryImpl) Save(ctx context.Context, record *api.SectionRecord) error {
+	return r.db.WithContext(ctx).Create(record).Error
+}
+
+func (r *SectionRecordRepositoryImpl) UpdateDataType(ctx context.Context, sectionId, dataType string) error {
+	return r.db.WithContext(ctx).Model(&api.SectionRecord{}).
+		Where("section_id = ?", sectionId).
+		Update("data_type", dataType).Error
+}
+
+func (r *SectionRecordRepositoryImpl) GetBySectionId(ctx context.Context, sectionId string) (*api.SectionRecord, error) {
+	var record api.SectionRecord
+	err := r.db.WithContext(ctx).Where("section_id = ?", sectionId).First(&record).Error
+	if err != nil {
+		return nil, err
+	}
+	return &record, nil
+}
+
+// SectionDataRepositoryImpl 断面数据记录表仓储
+type SectionDataRepositoryImpl struct {
+	db *gorm.DB
+}
+
+func NewSectionDataRepository(ds *datastore) *SectionDataRepositoryImpl {
+	return &SectionDataRepositoryImpl{db: ds.db}
+}
+
+func (r *SectionDataRepositoryImpl) SaveBatch(ctx context.Context, dataList []*api.SectionData) error {
+	if len(dataList) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).CreateInBatches(dataList, 100).Error
+}
+
+func (r *SectionDataRepositoryImpl) UpdateOperationBySectionId(ctx context.Context, sectionId, operation string) error {
+	return r.db.WithContext(ctx).Model(&api.SectionData{}).
+		Where("section_id = ?", sectionId).
+		Update("operation", operation).Error
+}
+
+// SectionYcDataRepositoryImpl 断面遥测数据表仓储
+type SectionYcDataRepositoryImpl struct {
+	db *gorm.DB
+}
+
+func NewSectionYcDataRepository(ds *datastore) *SectionYcDataRepositoryImpl {
+	return &SectionYcDataRepositoryImpl{db: ds.db}
+}
+
+func (r *SectionYcDataRepositoryImpl) SaveBatch(ctx context.Context, dataList []*api.SectionYcData) error {
+	if len(dataList) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).CreateInBatches(dataList, 100).Error
+}
+
+// SectionYxDataRepositoryImpl 断面遥信数据表仓储
+type SectionYxDataRepositoryImpl struct {
+	db *gorm.DB
+}
+
+func NewSectionYxDataRepository(ds *datastore) *SectionYxDataRepositoryImpl {
+	return &SectionYxDataRepositoryImpl{db: ds.db}
+}
+
+func (r *SectionYxDataRepositoryImpl) SaveBatch(ctx context.Context, dataList []*api.SectionYxData) error {
+	if len(dataList) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).CreateInBatches(dataList, 100).Error
+}
+
+// SectionDeviceHangTagRepositoryImpl 断面挂牌数据表仓储
+type SectionDeviceHangTagRepositoryImpl struct {
+	db *gorm.DB
+}
+
+func NewSectionDeviceHangTagRepository(ds *datastore) *SectionDeviceHangTagRepositoryImpl {
+	return &SectionDeviceHangTagRepositoryImpl{db: ds.db}
+}
+
+func (r *SectionDeviceHangTagRepositoryImpl) SaveBatch(ctx context.Context, tagList []*api.SectionDeviceHangTag) error {
+	if len(tagList) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).CreateInBatches(tagList, 100).Error
+}
+
+// SectionRemoteCtlRepositoryImpl 断面遥控封锁记录表仓储
+type SectionRemoteCtlRepositoryImpl struct {
+	db *gorm.DB
+}
+
+func NewSectionRemoteCtlRepository(ds *datastore) *SectionRemoteCtlRepositoryImpl {
+	return &SectionRemoteCtlRepositoryImpl{db: ds.db}
+}
+
+func (r *SectionRemoteCtlRepositoryImpl) SaveBatch(ctx context.Context, ctlList []*api.SectionRemoteCtl) error {
+	if len(ctlList) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).CreateInBatches(ctlList, 100).Error
+}

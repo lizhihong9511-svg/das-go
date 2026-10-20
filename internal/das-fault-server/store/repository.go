@@ -96,3 +96,39 @@ type LoadStatisticsRepository interface {
 type TransferLinePriorityRepository interface {
 	List() ([]*api.TransferLinePriority, error)
 }
+
+// SectionRecordRepository 断面记录表
+type SectionRecordRepository interface {
+	Save(ctx context.Context, record *api.SectionRecord) error
+	// UpdateDataType 更新断面数据类型说明（遥测/遥信/挂牌/遥控封锁/拓扑 斜杠拼接）
+	UpdateDataType(ctx context.Context, sectionId, dataType string) error
+	// GetBySectionId 根据断面id查询断面记录
+	GetBySectionId(ctx context.Context, sectionId string) (*api.SectionRecord, error)
+}
+
+// SectionDataRepository 断面数据记录表
+type SectionDataRepository interface {
+	SaveBatch(ctx context.Context, dataList []*api.SectionData) error
+	// UpdateOperationBySectionId 按断面id更新数据操作（保存拓扑快照名）
+	UpdateOperationBySectionId(ctx context.Context, sectionId, operation string) error
+}
+
+// SectionYcDataRepository 断面遥测数据表
+type SectionYcDataRepository interface {
+	SaveBatch(ctx context.Context, dataList []*api.SectionYcData) error
+}
+
+// SectionYxDataRepository 断面遥信数据表
+type SectionYxDataRepository interface {
+	SaveBatch(ctx context.Context, dataList []*api.SectionYxData) error
+}
+
+// SectionDeviceHangTagRepository 断面挂牌数据表
+type SectionDeviceHangTagRepository interface {
+	SaveBatch(ctx context.Context, tagList []*api.SectionDeviceHangTag) error
+}
+
+// SectionRemoteCtlRepository 断面遥控封锁记录表
+type SectionRemoteCtlRepository interface {
+	SaveBatch(ctx context.Context, ctlList []*api.SectionRemoteCtl) error
+}

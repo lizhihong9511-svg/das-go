@@ -85,3 +85,27 @@ func (ds *datastore) LoadStatisticsRepository() store.LoadStatisticsRepository {
 func (ds *datastore) TransferLinePriorityRepository() store.TransferLinePriorityRepository {
 	return NewTransferLinePriorityRepository(ds)
 }
+
+func (ds *datastore) SectionRecordRepository() store.SectionRecordRepository {
+	return NewSectionRecordRepository(ds)
+}
+
+func (ds *datastore) SectionDataRepository() store.SectionDataRepository {
+	return NewSectionDataRepository(ds)
+}
+
+func (ds *datastore) SectionYcDataRepository() store.SectionYcDataRepository {
+	return NewSectionYcDataRepository(ds)
+}
+
+func (ds *datastore) SectionYxDataRepository() store.SectionYxDataRepository {
+	return NewSectionYxDataRepository(ds)
+}
+
+func (ds *datastore) SectionDeviceHangTagRepository() store.SectionDeviceHangTagRepository {
+	return NewSectionDeviceHangTagRepository(ds)
+}
+
+func (ds *datastore) SectionRemoteCtlRepository() store.SectionRemoteCtlRepository {
+	return NewSectionRemoteCtlRepository(ds)
+}

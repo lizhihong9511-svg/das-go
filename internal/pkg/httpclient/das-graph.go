@@ -8,6 +8,13 @@ import (
 
 type DasGraphClient interface {
 	TopoAnalysisService() TopoAnalysisService
+	SnapService() SnapService
+}
+
+// SnapService 拓扑快照服务（对应Java snapDubbo）
+type SnapService interface {
+	// ExportSnapGraphToFile 导出当前拓扑快照到文件，返回快照文件名
+	ExportSnapGraphToFile(ctx context.Context, graphId string) (string, error)
 }
 
 type TopoAnalysisService interface {

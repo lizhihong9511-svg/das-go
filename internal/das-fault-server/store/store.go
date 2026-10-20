@@ -18,6 +18,12 @@ type Factory interface {
 	LoadStatisticsStatusRepository() LoadStatisticsStatusRepository
 	LoadStatisticsRepository() LoadStatisticsRepository
 	TransferLinePriorityRepository() TransferLinePriorityRepository
+	SectionRecordRepository() SectionRecordRepository
+	SectionDataRepository() SectionDataRepository
+	SectionYcDataRepository() SectionYcDataRepository
+	SectionYxDataRepository() SectionYxDataRepository
+	SectionDeviceHangTagRepository() SectionDeviceHangTagRepository
+	SectionRemoteCtlRepository() SectionRemoteCtlRepository
 }
 
 // Client 返回仓库层实例
