@@ -33,6 +33,7 @@ type Service struct {
 	faultYKService               FaultYKService
 	loadStatisticsService        LoadStatisticsService
 	remoteControlResultService   RemoteControlResultService
+	sectionRecordService         SectionRecordService
 	store                        store.Factory
 	mqClient                     *rocketmqclient.Client // 消息队列客户端
 	redisClient                  *redis.Redis           // Redis客户端
@@ -54,6 +55,15 @@ func NewService() *Service {
 		redisClient:   redisClient,
 	}
 	return s
+}
+
+// SectionRecordService 创建断面记录服务
+func (s *Service) SectionRecordService() SectionRecordService {
+	svc, err := newSectionRecordService(s.store, s.yfkHttpClient, s.topoClient)
+	if err != nil {
+		log.Errorf("初始化 SectionRecordService 失败: %v ", err)
+	}
+	return svc
 }
 
 // OperationService 创建操作票服务

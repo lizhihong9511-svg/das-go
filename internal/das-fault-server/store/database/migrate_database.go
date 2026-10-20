@@ -18,6 +18,12 @@ func migrateDatabase(db *gorm.DB) error {
 		&api.TransferLinePriority{},
 		&api.LoadStatisticsStatus{},
 		&api.LoadStatistics{},
+		&api.SectionRecord{},
+		&api.SectionData{},
+		&api.SectionYcData{},
+		&api.SectionYxData{},
+		&api.SectionDeviceHangTag{},
+		&api.SectionRemoteCtl{},
 	); err != nil {
 		return err
 	}

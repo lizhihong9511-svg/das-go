@@ -8,6 +8,7 @@ package das_fault_server
 import (
 	_ "git.utapp.cn/das-go/api-doc/swagger/das-fault-server"
 	"git.utapp.cn/das-go/internal/das-fault-server/controller"
+	basiccontroller "git.utapp.cn/das-go/internal/das-fault-server/controller/basic"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -30,6 +31,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallFaultRecoveryRecordRouter(g)
 	controller.InstallFaultAreaColorRouter(g)
 	controller.InstallFaultRouter(g)
+	basiccontroller.InstallBasicSectionRouter(g)
 
 }
 
