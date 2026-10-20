@@ -30,8 +30,8 @@ func InstallBasicSectionRouter(router *gin.Engine) {
 	g.POST("/manualSaveSection", ctrl.manualSaveSection)
 	g.GET("/status", ctrl.status)
 	g.GET("/getYcDataList", ctrl.getYcDataList)
+	g.GET("/deleteSection", ctrl.deleteSection)
 	// g.POST("/saveDeviceHangTagSection", ctrl.saveDeviceHangTagSection)
-	// g.GET("/deleteSection", ctrl.deleteSection)
 	// g.POST("/deleteDeviceHangTagSection", ctrl.deleteDeviceHangTagSection)
 	// g.POST("/sectionStatus", ctrl.sectionStatus)
 	// g.GET("/getTopoSnapDevInfo", ctrl.getTopoSnapDevInfo)
@@ -94,6 +94,25 @@ func (c *BasicSectionController) status(ctx *gin.Context) {
 func (c *BasicSectionController) getYcDataList(ctx *gin.Context) {
 	sectionId := ctx.Query("sectionId")
 	result, err := c.sectionRecordService.GetYcDataList(ctx, sectionId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// deleteSection 删除断面
+// @Summary     删除断面
+// @Description 根据断面id删除断面（清理Redis缓存并删除保存断面涉及的6张表数据）
+// @Tags        运行操作断面管理
+// @Accept      json
+// @Produce     json
+// @Param       sectionId query string true "断面id"
+// @Success     200 {object} response.DasResponse{data=bool} "删除成功返回true"
+// @Router      /basic/section/deleteSection [get]
+func (c *BasicSectionController) deleteSection(ctx *gin.Context) {
+	sectionId := ctx.Query("sectionId")
+	result, err := c.sectionRecordService.DeleteSection(ctx, sectionId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

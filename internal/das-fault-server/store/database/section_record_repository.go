@@ -42,6 +42,12 @@ func (r *SectionRecordRepositoryImpl) GetBySectionId(ctx context.Context, sectio
 	return &record, nil
 }
 
+func (r *SectionRecordRepositoryImpl) DeleteBySectionId(ctx context.Context, sectionId string) error {
+	return r.db.WithContext(ctx).
+		Where("section_id = ?", sectionId).
+		Delete(&api.SectionRecord{}).Error
+}
+
 // SectionDataRepositoryImpl 断面数据记录表仓储
 type SectionDataRepositoryImpl struct {
 	db *gorm.DB
@@ -79,6 +85,12 @@ func (r *SectionDataRepositoryImpl) GetOperationBySectionId(ctx context.Context,
 	return record.Operation, nil
 }
 
+func (r *SectionDataRepositoryImpl) DeleteBySectionId(ctx context.Context, sectionId string) error {
+	return r.db.WithContext(ctx).
+		Where("section_id = ?", sectionId).
+		Delete(&api.SectionData{}).Error
+}
+
 // SectionYcDataRepositoryImpl 断面遥测数据表仓储
 type SectionYcDataRepositoryImpl struct {
 	db *gorm.DB
@@ -101,6 +113,12 @@ func (r *SectionYcDataRepositoryImpl) GetBySectionId(ctx context.Context, sectio
 		Where("section_id = ?", sectionId).
 		Find(&list).Error
 	return list, err
+}
+
+func (r *SectionYcDataRepositoryImpl) DeleteBySectionId(ctx context.Context, sectionId string) error {
+	return r.db.WithContext(ctx).
+		Where("section_id = ?", sectionId).
+		Delete(&api.SectionYcData{}).Error
 }
 
 // SectionYxDataRepositoryImpl 断面遥信数据表仓储
@@ -128,6 +146,12 @@ func (r *SectionYxDataRepositoryImpl) GetSwitchPosBySectionId(ctx context.Contex
 	return list, err
 }
 
+func (r *SectionYxDataRepositoryImpl) DeleteBySectionId(ctx context.Context, sectionId string) error {
+	return r.db.WithContext(ctx).
+		Where("section_id = ?", sectionId).
+		Delete(&api.SectionYxData{}).Error
+}
+
 // SectionDeviceHangTagRepositoryImpl 断面挂牌数据表仓储
 type SectionDeviceHangTagRepositoryImpl struct {
 	db *gorm.DB
@@ -144,6 +168,12 @@ func (r *SectionDeviceHangTagRepositoryImpl) SaveBatch(ctx context.Context, tagL
 	return r.db.WithContext(ctx).CreateInBatches(tagList, 100).Error
 }
 
+func (r *SectionDeviceHangTagRepositoryImpl) DeleteBySectionId(ctx context.Context, sectionId string) error {
+	return r.db.WithContext(ctx).
+		Where("section_id = ?", sectionId).
+		Delete(&api.SectionDeviceHangTag{}).Error
+}
+
 // SectionRemoteCtlRepositoryImpl 断面遥控封锁记录表仓储
 type SectionRemoteCtlRepositoryImpl struct {
 	db *gorm.DB
@@ -158,4 +188,10 @@ func (r *SectionRemoteCtlRepositoryImpl) SaveBatch(ctx context.Context, ctlList 
 		return nil
 	}
 	return r.db.WithContext(ctx).CreateInBatches(ctlList, 100).Error
+}
+
+func (r *SectionRemoteCtlRepositoryImpl) DeleteBySectionId(ctx context.Context, sectionId string) error {
+	return r.db.WithContext(ctx).
+		Where("section_id = ?", sectionId).
+		Delete(&api.SectionRemoteCtl{}).Error
 }

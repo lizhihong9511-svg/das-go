@@ -104,6 +104,8 @@ type SectionRecordRepository interface {
 	UpdateDataType(ctx context.Context, sectionId, dataType string) error
 	// GetBySectionId 根据断面id查询断面记录
 	GetBySectionId(ctx context.Context, sectionId string) (*api.SectionRecord, error)
+	// DeleteBySectionId 按断面id删除主表记录
+	DeleteBySectionId(ctx context.Context, sectionId string) error
 }
 
 // SectionDataRepository 断面数据记录表
@@ -113,6 +115,8 @@ type SectionDataRepository interface {
 	UpdateOperationBySectionId(ctx context.Context, sectionId, operation string) error
 	// GetOperationBySectionId 按断面id与数据类型查询数据操作（拓扑快照名），无记录返回空串
 	GetOperationBySectionId(ctx context.Context, sectionId, dataType string) (string, error)
+	// DeleteBySectionId 按断面id删除
+	DeleteBySectionId(ctx context.Context, sectionId string) error
 }
 
 // SectionYcDataRepository 断面遥测数据表
@@ -120,6 +124,8 @@ type SectionYcDataRepository interface {
 	SaveBatch(ctx context.Context, dataList []*api.SectionYcData) error
 	// GetBySectionId 按断面id查询全部遥测数据
 	GetBySectionId(ctx context.Context, sectionId string) ([]*api.SectionYcData, error)
+	// DeleteBySectionId 按断面id删除
+	DeleteBySectionId(ctx context.Context, sectionId string) error
 }
 
 // SectionYxDataRepository 断面遥信数据表
@@ -127,14 +133,20 @@ type SectionYxDataRepository interface {
 	SaveBatch(ctx context.Context, dataList []*api.SectionYxData) error
 	// GetSwitchPosBySectionId 按断面id查询开关位置遥信（mrid含:SwitchPos后缀）
 	GetSwitchPosBySectionId(ctx context.Context, sectionId string) ([]*api.SectionYxData, error)
+	// DeleteBySectionId 按断面id删除
+	DeleteBySectionId(ctx context.Context, sectionId string) error
 }
 
 // SectionDeviceHangTagRepository 断面挂牌数据表
 type SectionDeviceHangTagRepository interface {
 	SaveBatch(ctx context.Context, tagList []*api.SectionDeviceHangTag) error
+	// DeleteBySectionId 按断面id删除
+	DeleteBySectionId(ctx context.Context, sectionId string) error
 }
 
 // SectionRemoteCtlRepository 断面遥控封锁记录表
 type SectionRemoteCtlRepository interface {
 	SaveBatch(ctx context.Context, ctlList []*api.SectionRemoteCtl) error
+	// DeleteBySectionId 按断面id删除
+	DeleteBySectionId(ctx context.Context, sectionId string) error
 }

@@ -56,6 +56,8 @@ type SectionRecordService interface {
 	Status(ctx context.Context, sectionId string) ([]*dasgraphapi.IslandDTO, error)
 	// GetYcDataList 获取断面遥测数据（对应Java SectionYcDataServiceImpl.getYcDataList）
 	GetYcDataList(ctx context.Context, sectionId string) ([]*api.SectionYcData, error)
+	// DeleteSection 删除断面（对应Java deleteSection，仅删除Go侧保存断面涉及的表）
+	DeleteSection(ctx context.Context, sectionId string) (bool, error)
 }
 
 type sectionRecordService struct {
@@ -523,6 +525,53 @@ func (s *sectionRecordService) GetYcDataList(ctx context.Context, sectionId stri
 		return nil, errors.WithCode(code.ErrBusinessCode, "sectionId不能为空")
 	}
 	return s.store.SectionYcDataRepository().GetBySectionId(ctx, sectionId)
+}
+
+// DeleteSection 删除断面（对应Java deleteSection）
+// 与Java差异：Java的Mapper SQL删除10张表（含t_section_history_alarm/t_section_equipment_info/
+// t_inversion_step/t_inversion_yc/t_inversion_yx等），Go侧仅删除保存断面（manualSaveSection）
+// 实际落库的6张表：主表、数据记录、遥测、遥信、挂牌、遥控封锁；但补上了Java漏删的遥控封锁表
+func (s *sectionRecordService) DeleteSection(ctx context.Context, sectionId string) (bool, error) {
+	// 1. 参数校验
+	if strings.TrimSpace(sectionId) == "" {
+		return false, errors.WithCode(code.ErrBusinessCode, "sectionId不能为空")
+	}
+
+	// 2. 清理Redis中该断面的缓存（对应Java redisTemplate.keys(sectionId+":*")）
+	cacheKeys, err := s.redisClientDB0.Keys(ctx, sectionId+":*").Result()
+	if err != nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "查询断面缓存失败: %v", err)
+	}
+	if len(cacheKeys) > 0 {
+		if err := s.redisClientDB0.Del(ctx, cacheKeys...).Err(); err != nil {
+			return false, errors.WithCode(code.ErrBusinessCode, "删除断面缓存失败: %v", err)
+		}
+	}
+
+	// 3. 事务内多表删除：先关联表，最后主表（对齐Java deleteSection SQL顺序）
+	err = s.store.WithTransaction(func(txStore store.Factory) error {
+		if err := txStore.SectionDataRepository().DeleteBySectionId(ctx, sectionId); err != nil {
+			return err
+		}
+		if err := txStore.SectionYcDataRepository().DeleteBySectionId(ctx, sectionId); err != nil {
+			return err
+		}
+		if err := txStore.SectionYxDataRepository().DeleteBySectionId(ctx, sectionId); err != nil {
+			return err
+		}
+		if err := txStore.SectionDeviceHangTagRepository().DeleteBySectionId(ctx, sectionId); err != nil {
+			return err
+		}
+		if err := txStore.SectionRemoteCtlRepository().DeleteBySectionId(ctx, sectionId); err != nil {
+			return err
+		}
+		return txStore.SectionRecordRepository().DeleteBySectionId(ctx, sectionId)
+	})
+	if err != nil {
+		log.Error("删除断面失败", zap.String("sectionId", sectionId), zap.Error(err))
+		return false, errors.WithCode(code.ErrBusinessCode, "删除断面失败: %v", err)
+	}
+	return true, nil
 }
 
 // buildSectionData 构造断面基础数据记录
