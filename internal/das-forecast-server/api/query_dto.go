@@ -18,6 +18,7 @@ type ModelQueryPageDTO struct {
 // 至少传一个时间范围（startTime/endTime），枚举覆盖 YYYYMM 子表并合并返回。
 // 格式：YYYY-MM-DD HH:mm:ss。
 type ForecastDataQueryDTO struct {
+	RadioAreaMrid string `json:"radioAreaMrid"`
 	Mrid          string `json:"mrid"`
 	ModelType     string `json:"modelType"`
 	AlgorithmType string `json:"algorithmType"`
@@ -30,6 +31,7 @@ type ForecastDataQueryDTO struct {
 // 入参字段：mrid/modelType/algorithmType/startTime/endTime。
 // 至少传一个时间范围（startTime/endTime）。
 type ForecastDataStatisticsDTO struct {
+	RadioAreaMrid string `json:"radioAreaMrid"`
 	Mrid          string `json:"mrid"`
 	ModelType     string `json:"modelType"`
 	AlgorithmType string `json:"algorithmType"`

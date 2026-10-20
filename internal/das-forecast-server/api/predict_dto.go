@@ -36,10 +36,10 @@ import "time"
 //   - 历史每个数据点的 time 字段是上游必填（第 0 步对齐 hour 特征），复用 TrainLoadPoint 已带该字段。
 type ManualPredictRequest struct {
 	Id                 string           `json:"id"            mapstructure:"id"`
-	LoadData           []TrainLoadPoint `json:"load_data"            mapstructure:"load_data"`
-	StartTime          string           `json:"start_time"           mapstructure:"start_time"`
-	ForecastTemp       []float64        `json:"forecast_temp"        mapstructure:"forecast_temp"`
-	ForecastIrradiance []float64        `json:"forecast_irradiance"  mapstructure:"forecast_irradiance"`
+	LoadData           []TrainLoadPoint `json:"load_data"            mapstructure:"loadData"`
+	StartTime          string           `json:"start_time"           mapstructure:"startTime"`
+	ForecastTemp       []float64        `json:"forecast_temp"        mapstructure:"forecastTemp"`
+	ForecastIrradiance []float64        `json:"forecast_irradiance"  mapstructure:"forecastIrradiance"`
 }
 
 // StartTimeAsTime 把 StartTime 字符串解析为 time.Time，便于校验 / 调试日志。
@@ -56,8 +56,8 @@ func (r *ManualPredictRequest) StartTimeAsTime() (time.Time, error) {
 }
 
 type PredictRequestVO struct {
-	LoadData           []TrainLoadPoint `json:"load_data"            mapstructure:"load_data"`
-	StartTime          string           `json:"start_time"           mapstructure:"start_time"`
-	ForecastTemp       []float64        `json:"forecast_temp"        mapstructure:"forecast_temp"`
-	ForecastIrradiance []float64        `json:"forecast_irradiance"  mapstructure:"forecast_irradiance"`
+	LoadData           []TrainLoadPoint `json:"load_data"            mapstructure:"loadData"`
+	StartTime          string           `json:"start_time"           mapstructure:"startTime"`
+	ForecastTemp       []float64        `json:"forecast_temp"        mapstructure:"forecastTemp"`
+	ForecastIrradiance []float64        `json:"forecast_irradiance"  mapstructure:"forecastIrradiance"`
 }

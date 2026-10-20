@@ -111,11 +111,12 @@ func run(opts *options.Options) app.RunFunc {
 		log.Infof("训练服务 URL 表初始化完成，已配置路由数: %d", len(opts.ForecastTrainURLs))
 		log.Infof("预测服务 URL 表初始化完成，已配置路由数: %d", len(opts.ForecastPredictURLs))
 
-		// 启动预测准确率定时任务（每日 23:50:00）。
+		// 启动预测准确率定时任务（每日 00:20:00，排在 00:05 历史补数任务之后）。
+		// 统计昨日预测准确率，昨日真实数据查本地历史实时库（history_real_data_YYYYMM）。
 		// 任务自管后台 goroutine，服务退出时由 OS 终止。
 		accuracyTask := task.NewAccuracyTask(service.NewService().ForecastAccuracyService(), &task.AccuracyTaskOptions{
 			Enable: true,
-			Cron:   "0 50 23 * * *",
+			Cron:   "0 20 0 * * *",
 		})
 		accuracyTask.Start()
 
@@ -130,9 +131,10 @@ func run(opts *options.Options) app.RunFunc {
 		})
 		weatherTask.Start()
 
-		// 启动预测定时任务（默认每日 23:55:00）。
+		// 启动预测定时任务（默认每日 00:30:00，排在 00:05 历史补数任务之后）。
 		// 行为：遍历 t_base_forecast_model 中 status='Apply' 的 Mrid，
-		// 取过去 7 天历史 + 当前温度，调预测接口得到未来 1 天 96 点并落库。
+		// 取过去 7 天历史（直接查本地历史实时库 history_real_data_YYYYMM，不走上游 HTTP）
+		// + 当前温度，调预测接口得到未来 1 天 96 点并落库。
 		// URL 路由：PredictionClient.Forecast 按 (model_type, algorithm_type) 查自身 urls 字段，
 		// 命中则调真实上游，未命中 / 上游失败则走 Mock（保证定时任务不挂、便于联调 / 演示）。
 		// 与 TrainingClient 完全对齐：构造函数接收 urls 注入到结构体，URL 表由
@@ -148,10 +150,26 @@ func run(opts *options.Options) app.RunFunc {
 			svcForPrediction.ForecastDataService(),
 			svcForPrediction.WeatherDataService(),
 			svcForPrediction.ForecastModelService(),
+			svcForPrediction.HistoryRealDataService(),
 			predictionClient,
 			nil, // 由 NewPredictionTask 自动从 prediction_task.* viper 配置读取
 		)
 		predictionTask.Start()
+
+		// 启动历史实时数据补数定时任务（每日 00:05:00）。
+		// 行为：遍历 t_base_forecast_model 中 status='Apply' 的模型，
+		//   - 负荷（Load）        → yfk-common-dataquery /monitor/radioArea/getHistroyUserList；
+		//   - 光伏（Photovoltaic）→ /common/dataquery/history/listHisYcByCondition（采集点 = mrid+"TotW"）；
+		// 按该 mrid 是否已有历史数据决定回看窗口：首次回补过去 7 天，非首次只补过去 1 天。
+		// 落库到 history_real_data_YYYYMM（按月分表，(mrid, record_time) UPSERT 幂等）。
+		svcForHistoryReal := service.NewService()
+		historyRealDataTask := task.NewHistoryRealDataTask(
+			svcForHistoryReal.ForecastDataService(),
+			svcForHistoryReal.HistoryRealDataService(),
+			httpclient.NewYfkDataQueryClient(),
+			&task.HistoryRealDataTaskOptions{Enable: true},
+		)
+		historyRealDataTask.Start()
 
 		return Run(cfg)
 	}

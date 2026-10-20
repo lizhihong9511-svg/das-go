@@ -140,7 +140,7 @@ forecast_train:
 #   - cron / lookback 同样可在此调整；cron 为 6 段式（秒 分 时 日 月 周）。
 prediction_task:
   enabled: ${PREDICTION_TASK_ENABLED:true}
-  cron: "0 55 23 * * *"   # 每日 23:55:00 触发
+  cron: "0 30 0 * * *"   # 每日 00:30:00 触发（排在 00:05 历史实时数据补数任务之后）
   lookback: 7            # 回看天数（取过去 7 天历史负荷作为预测入参）
 
 yfk-common-dataquery:

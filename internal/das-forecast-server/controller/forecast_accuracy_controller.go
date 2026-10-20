@@ -63,6 +63,7 @@ func (ctrl *forecastAccuracyController) ExcelExport(context *gin.Context) {
 
 	list, err := ctrl.accuracyService.List(context, api.ForecastAccuracyRecordQueryDTO{
 		Mrid:          dto.Mrid,
+		RadioAreaMrid: dto.RadioAreaMrid,
 		ModelType:     dto.ModelType,
 		AlgorithmType: dto.AlgorithmType,
 		StartTime:     dto.StartTime,

@@ -931,6 +931,7 @@ func (f forecastModelService) ManualPredictWithExcel(context *gin.Context, id st
 			Mrid:            m.Mrid,
 			ModelName:       m.ModelName,
 			ModelType:       m.ModelType,
+			RadioAreaMrid:   m.RadioAreaMrid,
 			AlgorithmType:   m.AlgorithmType,
 			Value:           p.Power,
 			CreateTime:      t.Format("2006-01-02 15:04:05"),

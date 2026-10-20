@@ -12,6 +12,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastaccuracyrecord"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastweatherdata"
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/historyrealdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/tbaseforecastmodel"
 	"gorm.io/gorm"
 )
@@ -23,6 +24,7 @@ import (
 //   - forecast_data 按月分表，启动时为「当前月 ± 1 月」建表
 //   - forecast_weather_data 按月分表，启动时为「当前月 ± 1 月」建表（预测气象）
 //   - actual_weather_data 按月分表，启动时为「当前月 ± 1 月」建表（实测气象）
+//   - history_real_data 按月分表，启动时为「当前月 ± 1 月」建表（历史实时数据，手动维护为主）
 //
 // 冷启动写入路径：其他历史月可由定时任务 / Import 触发 AutoMigrate 兜底建表。
 func migrateDatabase(db *gorm.DB) error {
@@ -77,6 +79,24 @@ func migrateDatabase(db *gorm.DB) error {
 		}
 		// 手动建唯一索引（同上，跨月表避免索引名冲突）。
 		if err := actualweatherdata.EnsureUniqueIndex(db, suffix); err != nil {
+			return err
+		}
+	}
+
+	// history_real_data 月分表（历史实时数据，手动维护为主）。
+	// 启动预热当前月 ±1 月；其他月份由 service.ensureTable
+	//（Add / BatchSave 写入路径）兜底建表（幂等操作）。
+	// 唯一索引 uk_history_real_data_mrid_time_YYYYMM 按月动态命名，
+	// 保证"一个设备台账 mrid + 一个记录时间"在子表内只允许一条数据。
+	for _, m := range months {
+		suffix := m.Format(historyrealdata.HistoryRealDataSubTableMonthLayout)
+		tableName := historyrealdata.TableNameByMonth(suffix)
+		if err := db.Table(tableName).
+			AutoMigrate(&historyrealdata.HistoryRealData{}); err != nil {
+			return err
+		}
+		// 手动建唯一索引（同上，跨月表避免索引名冲突）。
+		if err := historyrealdata.EnsureUniqueIndex(db, suffix); err != nil {
 			return err
 		}
 	}

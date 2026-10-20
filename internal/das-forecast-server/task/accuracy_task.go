@@ -1,5 +1,7 @@
 // @File accuracy_task.go
-// @Description 每日 23:50:00 触发，统计今日预测准确率
+// @Description 每日 00:20:00 触发（排在 00:05 历史实时数据补数任务之后），
+// @Description 统计昨日预测准确率；昨日真实数据直接查本地历史实时库
+// @Description （history_real_data_YYYYMM），不走上游 HTTP 历史接口。
 
 package task
 
@@ -15,11 +17,14 @@ import (
 // AccuracyTaskOptions 准确率定时任务配置。
 type AccuracyTaskOptions struct {
 	Enable bool   // 是否启用
-	Cron   string // cron 表达式（6段式：秒 分 时 日 月 周）；默认 "0 50 23 * * *"
+	Cron   string // cron 表达式（6段式：秒 分 时 日 月 周）；默认 "0 20 0 * * *"（每日 00:20）
 }
 
-// defaultAccuracyCron 每日 23:50:00。
-const defaultAccuracyCron = "0 50 23 * * *"
+// defaultAccuracyCron 每日 00:20:00。
+//
+// 排班依赖：00:05 历史实时数据补数任务先把昨日历史落库，
+// 00:20 再基于本地历史实时库计算昨日预测准确率（补数 → 准确率 → 00:30 预测）。
+const defaultAccuracyCron = "0 20 0 * * *"
 
 // AccuracyTask 预测准确率定时任务。
 type AccuracyTask struct {
@@ -90,8 +95,9 @@ func (t *AccuracyTask) runOnce() {
 			log.Errorf("accuracy task panic: %v", r)
 		}
 	}()
-	statDate := time.Now().Format("2006-01-02")
-	log.Infof("执行预测准确率统计, stat_date=%s", statDate)
+	// 统计昨日：昨日 00:00:00 ~ 23:59:59 的预测数据与真实历史（本地历史实时库）。
+	statDate := time.Now().AddDate(0, 0, -1).Format("2006-01-02")
+	log.Infof("执行预测准确率统计, stat_date=%s (昨日)", statDate)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 

@@ -46,15 +46,13 @@ func (s *forecastAccuracyService) SetRealDataClient(c *httpclient.RealDataClient
 // 流程：
 //  1. 跨月拉取 statDate 当日的全部 forecast_data；
 //  2. 按 (mrid,model_type,algorithm_type) 分组；
-//  3. 对每组按 model_type 派生 deviceType，复用 ForecastDataService.ListHistoryLoad
-//     从上游 yfk-common-dataquery 拉当日真实历史负荷（与预测任务 / 手工预测走同一条通道，
-//     保证"预测/真实"两侧的设备类型语义一致，避免光伏模型误对负荷表）；
-//  4. 把 ListHistoryLoad 返回的 []*api.TrainLoadPoint 转成 []httpclient.HistoryRealPoint
-//     （毫秒时间戳 = parse(s).Unix() * 1000），复用 computeAccuracy；
+//  3. 对每组按 mrid + 当日时间范围查本地历史实时库（history_real_data_YYYYMM 按月路由，
+//     数据由每日 00:05 补数任务落库，不再调上游 yfk-common-dataquery）；
+//  4. 把历史库返回的记录转成 []httpclient.HistoryRealPoint（毫秒时间戳 = parse(s).Unix() * 1000）；
 //  5. 按最近时间戳对齐样本，计算 MAE/MAPE/RMSE/Accuracy；
 //  6. 写入 forecast_accuracy_record。
 //
-// 失败语义：单组拉真实数据失败时跳过该组（不污染总体统计），与原 RealDataClient 行为一致。
+// 失败语义：单组查真实数据失败时跳过该组（不污染总体统计），与原 RealDataClient 行为一致。
 func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, statDate string) ([]*forecastaccuracyrecord.ForecastAccuracyRecord, error) {
 	if statDate == "" {
 		statDate = time.Now().Format("2006-01-02")
@@ -71,7 +69,7 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 	}
 
 	type key struct {
-		Mrid, ModelType, AlgorithmType string
+		Mrid, RadioAreaMrid, ModelType, AlgorithmType string
 	}
 	groups := make(map[key][]*forecastdata.ForecastData)
 	for _, m := range months {
@@ -83,7 +81,7 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 			return nil, fmt.Errorf("拉取 %s 数据失败: %w", m, err)
 		}
 		for _, r := range rows {
-			k := key{Mrid: r.Mrid, ModelType: r.ModelType, AlgorithmType: r.AlgorithmType}
+			k := key{Mrid: r.Mrid, RadioAreaMrid: r.RadioAreaMrid, ModelType: r.ModelType, AlgorithmType: r.AlgorithmType}
 			groups[k] = append(groups[k], r)
 		}
 	}
@@ -93,21 +91,32 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 	createTime := now.Format("2006-01-02 15:04:05")
 	out := make([]*forecastaccuracyrecord.ForecastAccuracyRecord, 0, len(groups))
 
-	// gin.Context 复用：与 ListHistoryLoad 接口签名一致（接受 *gin.Context 拿上游 HTTP 请求 context）。
+	// gin.Context 复用：与 HistoryRealDataService.List 接口签名一致（承载 ctx 查询取消/超时）。
 	gc := newAccuracyGinContext(ctx)
 
 	for k, preds := range groups {
-		// 2) 拉当日真实历史：deviceType 直接传 model_type，ListHistoryLoad 内部
-		//    会再调用 service 层的 resolveDeviceType 校验（Photovoltaic→PHOTOVOLTAIC / Load→NORMAL_LOAD），
-		//    未知 / 空 model_type 会在底层直接抛业务错误，由本循环 skip 处理。
-		loadPoints, lErr := s.srv.ForecastDataService().ListHistoryLoad(gc, k.Mrid, start, end, k.ModelType)
+		// 2) 查昨日（statDate）真实功率：直接走本地历史实时库，
+		//    history_real_data_YYYYMM 按 record_time 落在 statDate 自动路由到对应子表；
+		//    真实数据由每日 00:05 补数任务先行落库，本任务 00:20 执行。
+		histRows, lErr := s.srv.HistoryRealDataService().List(gc, api.HistoryRealDataQueryDTO{
+			Mrid:      k.Mrid,
+			StartTime: start,
+			EndTime:   end,
+		})
 		if lErr != nil {
-			// 真实接口 / 解析失败时跳过该组（不污染总体统计）。
+			// 历史库查询失败时跳过该组（不污染总体统计）。
 			continue
+		}
+		loadPoints := make([]*api.TrainLoadPoint, 0, len(histRows))
+		for _, r := range histRows {
+			if r == nil || r.RecordTime == "" {
+				continue
+			}
+			loadPoints = append(loadPoints, &api.TrainLoadPoint{Time: r.RecordTime, Power: r.Value})
 		}
 		realItems := convertLoadPointsToRealPoints(loadPoints)
 		if len(realItems) == 0 {
-			// 上游无可用真实点（mrid 设备 0 测点 / 全部超出 30min 阈值都会走到这里），
+			// 历史库无可用真实点（该 mrid 当日未补到数），
 			// 跳过该组，不写入 0 样本的"假准确率"记录。
 			continue
 		}
@@ -117,6 +126,7 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 			ID:              common.GenerateID(),
 			StatDate:        statDate,
 			Mrid:            k.Mrid,
+			RadioAreaMrid:   k.RadioAreaMrid,
 			ModelType:       k.ModelType,
 			AlgorithmType:   k.AlgorithmType,
 			SampleCount:     sample,
@@ -136,8 +146,8 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 	return out, nil
 }
 
-// convertLoadPointsToRealPoints 把 ListHistoryLoad 返回的 TrainLoadPoint 转为
-// computeAccuracy 期望的 HistoryRealPoint。
+// convertLoadPointsToRealPoints 把历史点（TrainLoadPoint，来自本地历史实时库）
+// 转为 computeAccuracy 期望的 HistoryRealPoint。
 //
 // 转换规则：
 //   - Time 字符串 → 毫秒时间戳 = parse(LoadPoint.Time).Unix() * 1000；
@@ -169,7 +179,7 @@ func convertLoadPointsToRealPoints(pts []*api.TrainLoadPoint) []httpclient.Histo
 }
 
 // newAccuracyGinContext 把 context.Context 包装成 *gin.Context，
-// 让 ListHistoryLoad（签名是 *gin.Context）可以从非 HTTP 入口被调用。
+// 让 HistoryRealDataService.List（签名是 *gin.Context）可以从非 HTTP 入口被调用。
 //
 // 与 task/newTaskGinContext 实现一致；不复用是因为 service → task 跨包调用
 // 会把分层倒过来，且 helper 本身很小（< 20 行）。
@@ -209,13 +219,22 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		return 0, 0, 0, 0, 0
 	}
 	// 真实数据按时间戳排序便于二分（毫秒→秒）。
-	realTS := make([]int64, len(reals))
-	realVals := make([]float64, len(reals))
-	for i, r := range reals {
-		realTS[i] = r.Time / 1000
-		realVals[i] = r.Value
+	// 时间戳与功率必须成对排序：只对 realTS 排序会让功率值与时间错位。
+	type realSample struct {
+		ts int64
+		v  float64
 	}
-	sort.Slice(realTS, func(i, j int) bool { return realTS[i] < realTS[j] })
+	samples := make([]realSample, 0, len(reals))
+	for _, r := range reals {
+		samples = append(samples, realSample{ts: r.Time / 1000, v: r.Value})
+	}
+	sort.Slice(samples, func(i, j int) bool { return samples[i].ts < samples[j].ts })
+	realTS := make([]int64, len(samples))
+	realVals := make([]float64, len(samples))
+	for i, s := range samples {
+		realTS[i] = s.ts
+		realVals[i] = s.v
+	}
 
 	var absSum, pctSum, sqSum float64
 	for _, p := range preds {
@@ -282,20 +301,40 @@ func abs(x int64) int64 {
 
 // List 历史预测准确率查询。
 //
-// 入参字段：mrid/model_type/algorithm_type/start_time/end_time。
-// 行为：
+// 入口分流（与预测数据 List / Statistics 同一套语义，按 model_type 区分负荷 / 光伏）：
+//   - Photovoltaic（model_type = PV/Photovoltaic）：
+//   - 传了 mrid（设备级）→ 直接按 mrid 查明细，与负荷分支同一条 SQL；
+//   - 未传 mrid（通常只传 radio_area_mrid，台区聚合）→ 按 stat_date 分组聚合，
+//     mae/mape/rmse/accuracy 取 AVG 作为该台区"当天的预测准确度"，
+//     sample_count 求和，mrid/id 留空（聚合行无单台含义）；
+//   - Load / 其他 → 按 mrid/radio_area_mrid 过滤直接返回明细（不聚合，
+//     负荷的 forecast_accuracy_record.mrid 即台区 mrid，语义等价）。
+//
+// 通用行为：
 //   - 至少传一个时间范围（start_time/end_time），否则返回业务错误；
-//   - 过滤字段为空时跳过对应 SQL 条件；
+//   - mrid 优先于 radio_area_mrid（与 forecastDataWhere 口径一致）；
 //   - 时间字段对 stat_date 字符串进行 between 比对。
 func (s *forecastAccuracyService) List(context *gin.Context, dto api.ForecastAccuracyRecordQueryDTO) ([]*forecastaccuracyrecord.ForecastAccuracyRecord, error) {
 	if dto.StartTime == "" && dto.EndTime == "" {
 		return nil, errors.WithCode(code.ErrBusinessCode, "请传入 start_time/end_time")
 	}
+	// 光伏 + 未指定 mrid → 台区（或全量）按天聚合取平均准确度。
+	if isPhotovoltaicModel(dto.ModelType) && dto.Mrid == "" {
+		return s.listPhotovoltaicAggregated(context, dto)
+	}
+	return s.listRaw(context, dto)
+}
+
+// listRaw 明细查询：负荷 / 光伏设备级共用（不做任何聚合）。
+func (s *forecastAccuracyService) listRaw(context *gin.Context, dto api.ForecastAccuracyRecordQueryDTO) ([]*forecastaccuracyrecord.ForecastAccuracyRecord, error) {
 	q := s.srv.Store().GetGORMDB().WithContext(context).
 		Table(forecastaccuracyrecord.TableNameForecastAccuracyRecord)
 
+	// mrid 优先：传了 mrid 就是设备/台区级直查，radio_area_mrid 不再叠加。
 	if dto.Mrid != "" {
 		q = q.Where("mrid = ?", dto.Mrid)
+	} else if dto.RadioAreaMrid != "" {
+		q = q.Where("radio_area_mrid = ?", dto.RadioAreaMrid)
 	}
 	if dto.ModelType != "" {
 		q = q.Where("model_type = ?", dto.ModelType)
@@ -313,6 +352,75 @@ func (s *forecastAccuracyService) List(context *gin.Context, dto api.ForecastAcc
 	var rows []*forecastaccuracyrecord.ForecastAccuracyRecord
 	if err := q.Order("stat_date desc, id desc").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("查询历史准确率失败: %w", err)
+	}
+	return rows, nil
+}
+
+// listPhotovoltaicAggregated 光伏台区聚合查询。
+//
+// 语义：光伏 forecast_accuracy_record.mrid 是设备 mrid，同一台区同一天下有多台设备
+// 各自一行准确率；台区级"当天的预测准确度" = 各设备指标的算术平均。
+//
+// 分组粒度：(stat_date, radio_area_mrid, model_type, algorithm_type)——
+//   - 传了 radio_area_mrid 时天然收敛为"该台区每天"一行；
+//   - 保留 algorithm_type 分组，避免不同算法的准确率被混算；
+//     若需要每天单行，调用方带上 algorithm_type 过滤即可。
+//
+// 指标口径：
+//   - mae / mape / rmse / accuracy → AVG（保留 6 位小数，收敛浮点尾巴）；
+//   - sample_count → SUM（台区当天参与对比的样本总量）；
+//   - id / mrid → 不输出（聚合行无单条记录 / 单台设备含义）；
+//   - create_time / create_time_stamp → MAX（最近一次写入时间）。
+func (s *forecastAccuracyService) listPhotovoltaicAggregated(context *gin.Context, dto api.ForecastAccuracyRecordQueryDTO) ([]*forecastaccuracyrecord.ForecastAccuracyRecord, error) {
+	q := s.srv.Store().GetGORMDB().WithContext(context).
+		Table(forecastaccuracyrecord.TableNameForecastAccuracyRecord).
+		Select(
+			"stat_date, " +
+				"radio_area_mrid, " +
+				"MAX(model_type) AS model_type, " +
+				"MAX(algorithm_type) AS algorithm_type, " +
+				"SUM(sample_count) AS sample_count, " +
+				"AVG(mae) AS mae, " +
+				"AVG(mape) AS mape, " +
+				"AVG(rmse) AS rmse, " +
+				"AVG(accuracy) AS accuracy, " +
+				"MAX(create_time) AS create_time, " +
+				"MAX(create_time_stamp) AS create_time_stamp",
+		).
+		Group("stat_date, radio_area_mrid, model_type, algorithm_type")
+
+	// mrid 优先的口径在聚合分支不生效（本分支仅在 mrid 为空时进入），
+	// 直接按台区 / 模型 / 算法 / 时间过滤。
+	if dto.RadioAreaMrid != "" {
+		q = q.Where("radio_area_mrid = ?", dto.RadioAreaMrid)
+	}
+	if dto.ModelType != "" {
+		q = q.Where("model_type = ?", dto.ModelType)
+	}
+	if dto.AlgorithmType != "" {
+		q = q.Where("algorithm_type = ?", dto.AlgorithmType)
+	}
+	if dto.StartTime != "" {
+		q = q.Where("stat_date >= ?", dto.StartTime[:10])
+	}
+	if dto.EndTime != "" {
+		q = q.Where("stat_date <= ?", dto.EndTime[:10])
+	}
+
+	var rows []*forecastaccuracyrecord.ForecastAccuracyRecord
+	if err := q.Order("stat_date desc, radio_area_mrid asc").
+		Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("查询历史准确率(台区聚合)失败: %w", err)
+	}
+	// AVG 产生的浮点尾巴统一收敛，避免透出到前端。
+	for _, r := range rows {
+		if r == nil {
+			continue
+		}
+		r.Mae = roundToDecimals(r.Mae, 2)
+		r.Mape = roundToDecimals(r.Mape, 2)
+		r.Rmse = roundToDecimals(r.Rmse, 2)
+		r.Accuracy = roundToDecimals(r.Accuracy, 2)
 	}
 	return rows, nil
 }
