@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	"git.utapp.cn/das-go/internal/das-config-server/api/history"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -15,19 +16,24 @@ import (
 )
 
 type HistoryAlarmController struct {
-	historyAlarmService srv_interface.HistoryAlarmService
+	historyAlarmService   srv_interface.HistoryAlarmService
+	unifiedHistoryService srv_interface.UnifiedHistoryService
 }
 
-func newHistoryAlarmController(srv srv_interface.HistoryAlarmService) *HistoryAlarmController {
+func newHistoryAlarmController(srv srv_interface.Service) *HistoryAlarmController {
 	return &HistoryAlarmController{
-		historyAlarmService: srv,
+		historyAlarmService:   srv.HistoryAlarmService(),
+		unifiedHistoryService: srv.UnifiedHistoryService(),
 	}
 }
 
 func InstallHistoryAlarmRouter(router *gin.Engine) {
-	g := router.Group("/alarm/history")
-	historyAlarmCtrl := newHistoryAlarmController(service.NewService().HistoryAlarmService())
+	srv := service.NewService()
+	historyAlarmCtrl := newHistoryAlarmController(srv)
 
+	// 路由前缀统一为 /alarm/history；本 controller 同时承载告警 + 统一历史（SOE）。
+	// SOE 端点：POST /alarm/history/querySOEPage（数据来源：告警 + 操作 + 故障 三源聚合）
+	g := router.Group("/alarm/history")
 	// 根据时间范围和厂站ID分页查询
 	g.GET("/page", historyAlarmCtrl.Page)
 	// 根据条件分页查询
@@ -46,6 +52,42 @@ func InstallHistoryAlarmRouter(router *gin.Engine) {
 	g.POST("/confirmAlarm", historyAlarmCtrl.ConfirmAlarm)
 	// 根据电源ID获取告警信息
 	g.POST("/getAlarmByPowerId", historyAlarmCtrl.GetAlarmByPowerId)
+
+	// 统一历史（SOE）查询：与告警共用 HistoryAlarmController；三源聚合
+	// （见 service.unifiedHistoryService）。
+	g.POST("/querySOEPage", historyAlarmCtrl.QuerySOEPage)
+}
+
+// QuerySOEPage SOE 记录查询（告警 + 操作 + 故障 三源聚合）。
+//
+// @Summary      SOE 记录查询（告警 + 操作 + 故障 三源聚合）
+// @Description  按时间范围 + 设备/馈线/厂站条件，把"告警 / 操作 / 故障"三源数据聚合成统一时间序列返回
+// @Tags         SOE 统一历史
+// @Accept       json
+// @Produce      json
+// @Param        request body history.UnifiedHistoryReqDTO true "查询条件"
+// @Success      200 {object} response.YfkResponse{data=history.IPageUnifiedHistoryRecordVO}
+// @Router       /alarm/history/querySOEPage [post]
+func (ctrl *HistoryAlarmController) QuerySOEPage(c *gin.Context) {
+	var req history.UnifiedHistoryReqDTO
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+
+	// region 优先取 header（与 das-fault-server 约定一致），其次取 body
+	if req.Region == "" {
+		req.Region = c.GetHeader("region")
+	}
+
+	result, err := ctrl.unifiedHistoryService.QuerySOERecord(c, &req)
+	if err != nil {
+		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+
+	response.WriteYfkResponse(c, nil, result,
+		response.WithYfkResponsePage(req.PageSize, int(result.Total)))
 }
 
 // Page 根据时间范围和厂站ID分页查询历史告警

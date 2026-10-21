@@ -142,6 +142,12 @@ func buildFaultRecoveryRecordQueryConds(
 		})
 	}
 
+	if strings.TrimSpace(dto.FaultDeviceId) != "" {
+		conds = append(conds, func(db *gorm.DB) *gorm.DB {
+			return db.Where("trip_gate_id = ?", dto.FaultDeviceId)
+		})
+	}
+
 	// 开始时间
 	if strings.TrimSpace(dto.BeginTime) != "" {
 		conds = append(conds, func(db *gorm.DB) *gorm.DB {

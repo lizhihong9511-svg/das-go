@@ -766,6 +766,8 @@ type HistoryOperateRepository interface {
 	SaveBatch(c *gin.Context, historyOperates []*t_history_operate.THistoryOperate) (bool, error)
 
 	GetByCondition(ctx *gin.Context, req *history.OperationReqDTO) ([]*t_history_operate.THistoryOperate, error)
+	// PageByCondition 按条件分页查询历史操作记录（SOE 统一历史全量预取用）
+	PageByCondition(ctx *gin.Context, dto history.OperationHistoryDTO) ([]*t_history_operate.THistoryOperate, int64, error)
 	// DeleteByTimeRange 根据时间范围删除历史操作记录
 	DeleteByTimeRange(ctx context.Context, beginTime, endTime int64) (int64, error)
 	// CountByTimeRange 根据时间范围统计历史操作记录数量

@@ -261,6 +261,10 @@ client:
     http:
       base-path: ${DAS_GRAPH_SERVER:http://localhost:10800}
     range-years: 3              # 维护未来3年的表(提前建好)
+  # 故障自愈服务（SOE 统一历史第三源：故障记录）
+  das-fault-server:
+    http:
+      base-path: ${DAS_FAULT_SERVER:http://localhost:21006}
 
 microgrid:
   blackStart:

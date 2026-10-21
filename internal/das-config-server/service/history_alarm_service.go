@@ -109,6 +109,21 @@ func (s *historyAlarmService) QueryHistoryAlarmPage(c *gin.Context, alarmRequest
 	return s.repo.QueryHistoryAlarmPage(c, alarmRequest)
 }
 
+// GetByConditionForSOE SOE 统一历史专用：不分页，一次拉满 SOEMergeLimitAlarm 条。
+//
+// 为什么不复用 QueryHistoryAlarmPage 让 caller 传 pageSize=10000？
+//  1. 防止其他业务误传超大 pageSize 把内存打爆；
+//  2. 表达"这是给 SOE 聚合用的内部入口"的意图。
+//
+// 上限常量见 service 包 SOEMergeLimitAlarm。
+func (s *historyAlarmService) GetByConditionForSOE(c *gin.Context, src *api.AlarmRequest) ([]*api.HistoryAlarmVO, int64, error) {
+	// 拷贝一份，避免污染调用方
+	req := *src
+	req.PageIndex = 1
+	req.PageSize = SOEMergeLimitAlarm
+	return s.repo.QueryHistoryAlarmPage(c, &req)
+}
+
 // GetAlarmByPowerId 根据电源ID获取告警信息
 func (s *historyAlarmService) GetAlarmByPowerId(c *gin.Context, pageIndex, pageSize int, id string) ([]*api.HistoryAlarmVO, int64, error) {
 	return s.repo.GetAlarmByPowerId(c, pageIndex, pageSize, id)
