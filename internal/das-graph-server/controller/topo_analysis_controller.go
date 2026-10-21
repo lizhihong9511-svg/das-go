@@ -3,7 +3,7 @@ package controller
 import (
 	"fmt"
 
-	_ "git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -20,6 +20,7 @@ func InstallTopoAnalysisRouter(router *gin.Engine, srv *service.Service) {
 	router.GET("/color/getSubstationList", topoCtrl.getSubstationList)
 	router.GET("/color/getFeederSupplyRangeColorByDeviceId", topoCtrl.getFeederSupplyRangeColorByDeviceId)
 	router.GET("/color/getPowerSupplyRangeColor", topoCtrl.getPowerSupplyRangeColor)
+	router.POST("/color/linkGraphIslandColorSimulation", topoCtrl.linkGraphIslandColorSimulation)
 
 	// 原图形服务
 	router.GET("/graph/getBaseVoltageMap", topoCtrl.getBaseVoltageMap)
@@ -229,6 +230,30 @@ func (c *topoController) getFeederSupplyRangeColorByDeviceId(ctx *gin.Context) {
 // @Success 200 {object} response.DasResponse{data=[]api.NodeDTO}
 // @Failure 400 {object} response.DasResponse
 // @Router /color/getPowerSupplyRangeColor [get]
+// linkGraphIslandColorSimulation godoc
+// @Summary 联络图开关状态着色仿真
+// @Description 按指定设备的实时开关状态（SwitchPos遥信）逐个着色：断开开关标记为 IslandNo=-1/NOT_ELECTRIC，其余为 IslandNo=1/ELECTRIC。不做电气岛连通分量划分。
+// @Tags 拓扑分析
+// @Accept json
+// @Produce json
+// @Param request body api.LinkGraphIslandColorSimulationReqDTO true "设备id列表"
+// @Success 200 {object} response.DasResponse{data=[]api.IslandDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /color/linkGraphIslandColorSimulation [post]
+func (c *topoController) linkGraphIslandColorSimulation(ctx *gin.Context) {
+	var req api.LinkGraphIslandColorSimulationReqDTO
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBind, "%s", err.Error()), nil)
+		return
+	}
+	result, err := c.srv.TopoAnalysisService().LinkGraphIslandColorSimulation(ctx, req.Ids)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
 func (c *topoController) getPowerSupplyRangeColor(ctx *gin.Context) {
 	fileName := ctx.Query("fileName")
 	substationId := ctx.Query("substationId")

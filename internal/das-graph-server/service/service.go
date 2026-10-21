@@ -96,6 +96,10 @@ func (s *Service) FaultRecoveryService() FaultRecoveryService {
 	return NewFaultRecoveryService(s)
 }
 
+func (s *Service) SnapService() SnapService {
+	return newSnapService(s)
+}
+
 // LocalDirectory 暴露注入的本地存储目录，供 service 内部使用。
 // S1-4 整改：取代之前的全局 getLocalDirectory() 反模式。
 // Sprint 3 测试补强：graphCfg 为 nil 时安全降级（与 GraphDefaultDepth 行为一致）。

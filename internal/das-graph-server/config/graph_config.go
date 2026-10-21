@@ -48,12 +48,20 @@ type GraphConfig struct {
 	//   yt.priorityOrder          → YtPriorityOrder
 	//   usf.energyConsumerPsrType → UsfEnergyConsumerPsrType
 	//   graph.default_depth       → GraphDefaultDepth
-	LocalDirectory             string
-	YtDontMergeCombineSwitch   bool
-	YtSkipShapeName            string
-	YtPriorityOrder            string
-	UsfEnergyConsumerPsrType   string
-	GraphDefaultDepth          int
+	LocalDirectory           string
+	YtDontMergeCombineSwitch bool
+	YtSkipShapeName          string
+	YtPriorityOrder          string
+	UsfEnergyConsumerPsrType string
+	GraphDefaultDepth        int
+
+	// SnapDirectory 断面（快照）文件存储目录。
+	// 对应 Java ${graph.snap-directory:/data/snap}。
+	// 断面以 gzip 压缩的 JSON 文件落盘，文件名 {snapName}.bat。
+	SnapDirectory string
+
+	// SnapFileSuffix 断面文件扩展名（对应 Java 的 .bat）。
+	SnapFileSuffix string
 }
 
 // NewGraphConfig 返回带默认值的配置，行为与原硬编码完全一致。
@@ -72,6 +80,8 @@ func NewGraphConfig() *GraphConfig {
 		YtPriorityOrder:          "",
 		UsfEnergyConsumerPsrType: "",
 		GraphDefaultDepth:        3,
+		SnapDirectory:            "/data/snap",
+		SnapFileSuffix:           ".bat",
 	}
 }
 
@@ -89,6 +99,15 @@ func LoadGraphConfig() *GraphConfig {
 	c.GraphDefaultDepth = viper.GetInt("graph.default_depth")
 	if c.GraphDefaultDepth == 0 {
 		c.GraphDefaultDepth = 3
+	}
+	// 断面目录：对应 Java ${graph.snap-directory:/data/snap}
+	c.SnapDirectory = viper.GetString("graph.snap-directory")
+	if c.SnapDirectory == "" {
+		c.SnapDirectory = "/data/snap"
+	}
+	c.SnapFileSuffix = viper.GetString("graph.snap-file-suffix")
+	if c.SnapFileSuffix == "" {
+		c.SnapFileSuffix = ".bat"
 	}
 	return c
 }
