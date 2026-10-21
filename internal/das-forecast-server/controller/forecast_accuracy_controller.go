@@ -21,6 +21,7 @@ func InstallForecastAccuracyRouter(router *gin.Engine) {
 	ctrl := newForecastAccuracyController(service.NewService().ForecastAccuracyService())
 	g.POST("/list", ctrl.List)
 	g.POST("/excelExport", ctrl.ExcelExport)
+	g.GET("/calculateDailyAccuracy", ctrl.CalculateDailyAccuracy)
 }
 
 type forecastAccuracyController struct {
@@ -110,4 +111,14 @@ func (ctrl *forecastAccuracyController) ExcelExport(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, nil, true)
+}
+
+func (ctrl *forecastAccuracyController) CalculateDailyAccuracy(context *gin.Context) {
+	date := context.Query("date")
+	res, err := ctrl.accuracyService.CalculateDailyAccuracy(context, date)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, res)
 }

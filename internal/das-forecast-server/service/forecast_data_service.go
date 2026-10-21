@@ -122,12 +122,70 @@ func (f forecastDataService) BatchSave(context *gin.Context, rows []*forecastdat
 		if err := db.Table(tableName).AutoMigrate(&forecastdata.ForecastData{}); err != nil {
 			return saved, fmt.Errorf("建表 %s 失败: %w", tableName, err)
 		}
+
+		// 覆盖语义：同一张月度子表内，若 (model_name, create_time) 已存在旧行，
+		// 则先按这两个键删除旧行再插入新行（实现"重复值覆盖更新"）。
+		// 之所以不依赖 DB 唯一索引：
+		//   1. 子表是月度自动建表，跨月重建时不会自动创建复合唯一索引；
+		//   2. create_time 是 varchar 字符串，跨月唯一索引的合并键无意义；
+		//   3. 跨月不会互相影响（不同物理表，互不影响）。
+		// 使用 In + 仅 model_name+create_time 两列定位，索引需求由这两个字段的现有 B-Tree 索引承担，
+		// 单月内单模型通常 ≤ 2976 行（31×96），delete 代价可忽略。
+		if deleted, err := deleteByModelNameAndCreateTime(db, tableName, group); err != nil {
+			return saved, fmt.Errorf("清理 %s 旧预测数据失败: %w", tableName, err)
+		} else if deleted > 0 {
+			log.Infof("BatchSave: %s 已清理 %d 条 (model_name, create_time) 重复的旧预测数据", tableName, deleted)
+		}
+
 		if err := db.Table(tableName).Create(&group).Error; err != nil {
 			return saved, fmt.Errorf("写入 %s 失败: %w", month, err)
 		}
 		saved += len(group)
 	}
 	return saved, nil
+}
+
+// deleteByModelNameAndCreateTime 删除子表中与入参 rows 重复的 (model_name, create_time) 行。
+//
+// 实现要点：
+//   - 拼接成 (model_name, create_time) 元组用 IN 子句匹配，避免 N 次单点删除的连接开销；
+//   - 同一 model_name + create_time 组合在本批内可能多次出现（理论不会，但兜底去重），
+//     也可能在不同 model_name 之间共享 create_time，因此严格按两列同时命中；
+//   - 单月内单模型 96×31≈2976 行上限，单次 delete 影响面可控；
+//   - model_name / create_time 在表中已是常规字段（非主键），现有索引足够支撑。
+func deleteByModelNameAndCreateTime(db *gorm.DB, tableName string, rows []*forecastdata.ForecastData) (int64, error) {
+	// 1. 构造 (model_name, create_time) 维度唯一集，去掉本批内部重复。
+	type mtKey struct{ model, t string }
+	seen := make(map[mtKey]struct{}, len(rows))
+	for _, r := range rows {
+		if r == nil || r.ModelName == "" || r.CreateTime == "" {
+			continue
+		}
+		seen[mtKey{r.ModelName, r.CreateTime}] = struct{}{}
+	}
+	if len(seen) == 0 {
+		return 0, nil
+	}
+
+	// 2. 按 model_name 聚合，把同一 model_name 的多个 create_time 合并为一条 IN，
+	//    既降低 SQL 复杂度，又便于命中 (model_name) 上的索引。
+	byModel := make(map[string][]string, len(seen))
+	for k := range seen {
+		byModel[k.model] = append(byModel[k.model], k.t)
+	}
+
+	totalDeleted := int64(0)
+	for modelName, times := range byModel {
+		// 同 model_name + 同 create_time 在去重后已唯一，但 IN 仍按值集合展开，幂等。
+		res := db.Table(tableName).
+			Where(forecastdata.ColModelName+" = ? AND "+forecastdata.ColCreateTime+" IN ?", modelName, times).
+			Delete(&forecastdata.ForecastData{})
+		if res.Error != nil {
+			return totalDeleted, res.Error
+		}
+		totalDeleted += res.RowsAffected
+	}
+	return totalDeleted, nil
 }
 
 // ListActiveMrids 返回 status='Apply' 的全部预测模型 Mrid（去重）。

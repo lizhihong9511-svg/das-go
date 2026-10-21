@@ -27,11 +27,12 @@ func newTaskGinContext(ctx context.Context) *gin.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	c.Request = c.Request.WithContext(ctx)
+	// 注意：必须先判空再调用 WithContext。
+	// gin.CreateTestContextOnly 传入 nil writer 时，c.Request 初始就是 nil，
+	// 直接 c.Request.WithContext(ctx) 会 nil 解引用 panic。
 	if c.Request == nil {
-		// 极端兜底：CreateTestContextOnly 在某些版本会返回 Request 为 nil 的 Context。
 		c.Request, _ = http.NewRequest(http.MethodGet, "/task", nil)
-		c.Request = c.Request.WithContext(ctx)
 	}
+	c.Request = c.Request.WithContext(ctx)
 	return c
 }

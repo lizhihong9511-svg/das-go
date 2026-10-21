@@ -51,6 +51,7 @@ func historyRealDataExcelHeaders() []utils.ExcelHeader {
 		{Field: "MonitorMrid", Title: "采集点mrid", Width: 22},
 		{Field: "RecordTime", Title: "记录时间", Required: true, Width: 22},
 		{Field: "Value", Title: "功率值", Required: true, Width: 14},
+		{Field: "ModelType", Title: "数据类型（Photovoltaic/Load）", Required: true, Width: 14},
 	}
 }
 
@@ -164,6 +165,7 @@ func (ctrl *historyRealDataController) ExcelExport(context *gin.Context) {
 	list, err := ctrl.service.List(context, api.HistoryRealDataQueryDTO{
 		RadioAreaMrid: dto.RadioAreaMrid,
 		Mrid:          dto.Mrid,
+		ModelType:     dto.ModelType,
 		MonitorMrid:   dto.MonitorMrid,
 		StartTime:     dto.StartTime,
 		EndTime:       dto.EndTime,
@@ -211,6 +213,7 @@ func (ctrl *historyRealDataController) ExcelTemplate(context *gin.Context) {
 			MonitorMrid:   "MP_0001",
 			RecordTime:    "2026-10-20 00:00:00",
 			Value:         12.5,
+			ModelType:     "Photovoltaic",
 		},
 	}
 
@@ -279,6 +282,7 @@ func (ctrl *historyRealDataController) Import(context *gin.Context) {
 			Mrid:            vo.Mrid,
 			MonitorMrid:     vo.MonitorMrid,
 			RecordTime:      normalized,
+			ModelType:       vo.ModelType,
 			RecordTimeStamp: t.Unix(),
 			Value:           vo.Value,
 			CreateTime:      createStr,

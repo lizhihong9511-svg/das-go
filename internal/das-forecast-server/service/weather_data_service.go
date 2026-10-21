@@ -18,7 +18,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm/clause"
+	"gorm.io/gorm"
 )
 
 type weatherDataService struct {
@@ -235,7 +235,7 @@ func (s *weatherDataService) List(context *gin.Context, dto api.WeatherDataQuery
 				q = q.Where("data_time >= ?", dto.StartTime)
 			}
 			if dto.EndTime != "" {
-				q = q.Where("data_time <= ?", dto.EndTime)
+				q = q.Where("data_time < ?", dto.EndTime)
 			}
 			var sub []*actualweatherdata.ActualWeatherData
 			if err := q.Order("data_time_stamp asc, subregion_mrid asc").Find(&sub).Error; err != nil {
@@ -259,7 +259,7 @@ func (s *weatherDataService) List(context *gin.Context, dto api.WeatherDataQuery
 			q = q.Where("data_time >= ?", dto.StartTime)
 		}
 		if dto.EndTime != "" {
-			q = q.Where("data_time <= ?", dto.EndTime)
+			q = q.Where("data_time < ?", dto.EndTime)
 		}
 		var sub []*forecastweatherdata.ForecastWeatherData
 		if err := q.Order("data_time_stamp asc, subregion_mrid asc").Find(&sub).Error; err != nil {
@@ -450,8 +450,10 @@ func actualToForecast(a *actualweatherdata.ActualWeatherData) *forecastweatherda
 //     联合挂 uniqueIndex:uk_subregion_data_time，AutoMigrate 会建唯一索引。
 //  2. 应用层：BatchSave 入口对入参 rows 按 (subregion_mrid, data_time_stamp) 在内存内
 //     去重（保留最后一条），削减不必要的 DB 写。
-//  3. DB 层 UPSERT：Create 时挂 clause.OnConflict{DoUpdates}，sqlite 翻译为
-//     ON CONFLICT (...) DO UPDATE，dm8 由 gorm-dameng 翻译为 MERGE INTO。
+//  3. DB 层"先删后插"：按 (subregion_mrid, data_time_stamp) 在同一事务内
+//     先 DELETE 既有行、再 INSERT 新行（见 DeleteBySubregionAndStamps）。
+//     不使用 ON CONFLICT / UPSERT —— 该语法依赖方言支持与列匹配，在目标数据库上
+//     可能静默失效；delete + insert 跨 SQLite / MySQL 行为一致。
 //     DB 唯一索引作为并发竞态兜底——两个请求同时写同一 (subregion, time) 时，
 //     后到的会覆盖前到的（最后一个写者赢）。
 func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastweatherdata.ForecastWeatherData) (int, error) {
@@ -493,7 +495,7 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 	}
 
 	// 2. 应用层去重：按 (subregion_mrid, data_time_stamp) 保留最后一条。
-	//    - 关键：保留"后写覆盖前写"语义，与 UPSERT 行为一致；
+	//    - 关键：保留"后写覆盖前写"语义，与"先删后插"写入行为一致；
 	//    - 顺序遍历后用 map 覆盖天然实现"最后一条胜出"；
 	//    - SubregionMrid 为空的"无归属数据"按 "" 归并（业务上不应出现，但兜底）。
 	uniq := make(map[string]*forecastweatherdata.ForecastWeatherData, len(rows))
@@ -514,7 +516,7 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 		deduped = append(deduped, r)
 	}
 
-	// 3. 按月份分组（每张子表一次 UPSERT）。
+	// 3. 按月份分组（每张子表一次"先删后插"覆盖写入）。
 	groups := make(map[string][]*forecastweatherdata.ForecastWeatherData)
 	for _, r := range deduped {
 		month := time.Unix(r.DataTimeStamp, 0).Format(forecastweatherdata.ForecastWeatherSubTableMonthLayout)
@@ -533,31 +535,42 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 			return saved, fmt.Errorf("建表 %s 失败: %w", tableName, err)
 		}
 		// 手动建唯一索引（按月命名，避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突）。
-		// ON CONFLICT 兜底依赖这个索引。
+		// 该索引同时作为"先删后插"的 DB 层兜底，防止应用层判断被绕过时产生重复脏数据。
 		if err := forecastweatherdata.EnsureUniqueIndex(db, month); err != nil {
 			return saved, fmt.Errorf("建唯一索引 %s 失败: %w", tableName, err)
 		}
-		// 4. UPSERT：唯一键 (subregion_mrid, data_time_stamp) 命中时全字段覆盖（除主键 id 外）。
-		//    - id 保留原值（DoUpdates 不显式覆盖 id），保持历史记录的 id 稳定；
-		//    - create_time / create_time_stamp 也不覆盖（首次创建时间稳定），
-		//      业务上"覆盖的是气象数据本身而非元数据"。
-		if err := db.Table(tableName).
-			Clauses(clause.OnConflict{
-				Columns: []clause.Column{
-					{Name: "subregion_mrid"},
-					{Name: "data_time_stamp"},
-				},
-				DoUpdates: clause.Assignments(map[string]interface{}{
-					"data_time": clause.Expr{SQL: "EXCLUDED.data_time"},
-					"radiation": clause.Expr{SQL: "EXCLUDED.radiation"},
-					"temp":      clause.Expr{SQL: "EXCLUDED.temp"},
-					"source":    clause.Expr{SQL: "EXCLUDED.source"},
-				}),
-			}).
-			Create(&group).Error; err != nil {
-			return saved, fmt.Errorf("写入 %s 失败: %w", month, err)
+		// 4. 覆盖写入：按 (subregion_mrid, data_time_stamp) 唯一键先删除既有行、再插入本次数据，
+		//    "后导入者为准"。
+		//
+		// 为什么不用 ON CONFLICT / UPSERT：该语法依赖方言支持与列匹配，
+		// 在目标数据库上可能静默失效（表现为重复插入或报唯一键冲突），不易排查；
+		// delete + insert 语义直白，跨 SQLite / MySQL 行为一致。
+		//
+		// 删除与插入同处一个事务：插入失败则一并回滚，不会出现"删成功、插失败"的
+		// 数据丢失窗口。DDL（AutoMigrate / CREATE INDEX）在部分方言会隐式提交，
+		// 故放在事务之前、仅用外层句柄执行。
+		//
+		// 注：批内已在步骤2 按同一唯一键去重（uniq map），不存在跨批重复，
+		// 因此删除可与本月的插入在同一次循环内成对完成。
+		inserted := 0
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			deleted, delErr := forecastweatherdata.DeleteBySubregionAndStamps(tx, month, group)
+			if delErr != nil {
+				return fmt.Errorf("清理 %s 旧数据失败: %w", tableName, delErr)
+			}
+			if deleted > 0 {
+				log.Infof("forecast_weather_data %s 覆盖写入: 已删除 %d 条 (subregion_mrid, data_time_stamp) 重复的旧数据",
+					tableName, deleted)
+			}
+			if cErr := tx.Table(tableName).Create(&group).Error; cErr != nil {
+				return fmt.Errorf("写入 %s 失败: %w", tableName, cErr)
+			}
+			inserted = len(group)
+			return nil
+		}); err != nil {
+			return saved, err
 		}
-		saved += len(group)
+		saved += inserted
 	}
 	return saved, nil
 }
@@ -565,8 +578,8 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 // BatchSaveActual 接收实测气象数据（来自 Open-Meteo Archive API 或 Excel 实测补录），
 // 按 DataTimeStamp 自动分表批量落库到 actual_weather_data_YYYYMM 月表。
 //
-// 与 BatchSave 行为对齐：同子区域同观测时刻唯一，UPSERT 语义（新值覆盖旧值）。
-// 三重防护：内存去重 → UPSERT → DB 唯一索引兜底。
+// 与 BatchSave 行为对齐：同子区域同观测时刻唯一，"先删后插"覆盖语义（新值覆盖旧值）。
+// 三重防护：内存去重 → 先删后插 → DB 唯一索引兜底。
 func (s *weatherDataService) BatchSaveActual(context *gin.Context, rows []*actualweatherdata.ActualWeatherData) (int, error) {
 	if len(rows) == 0 {
 		return 0, nil
@@ -623,7 +636,7 @@ func (s *weatherDataService) BatchSaveActual(context *gin.Context, rows []*actua
 		deduped = append(deduped, r)
 	}
 
-	// 3. 按月份分组（每张子表一次 UPSERT）。
+	// 3. 按月份分组（每张子表一次"先删后插"覆盖写入）。
 	groups := make(map[string][]*actualweatherdata.ActualWeatherData)
 	for _, r := range deduped {
 		month := time.Unix(r.DataTimeStamp, 0).Format(actualweatherdata.ActualWeatherSubTableMonthLayout)
@@ -642,31 +655,35 @@ func (s *weatherDataService) BatchSaveActual(context *gin.Context, rows []*actua
 			return saved, fmt.Errorf("建表 %s 失败: %w", tableName, err)
 		}
 		// 手动建唯一索引（按月命名，避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突）。
-		// ON CONFLICT 兜底依赖这个索引。
+		// 该索引同时作为"先删后插"的 DB 层兜底，防止应用层判断被绕过时产生重复脏数据。
 		if err := actualweatherdata.EnsureUniqueIndex(db, month); err != nil {
 			return saved, fmt.Errorf("建唯一索引 %s 失败: %w", tableName, err)
 		}
-		// 4. UPSERT：唯一键 (subregion_mrid, data_time_stamp) 命中时全字段覆盖（除主键 id / create_time 外）。
-		//    - id 保留原值（DoUpdates 不显式覆盖 id），保持历史记录的 id 稳定；
-		//    - create_time / create_time_stamp 也不覆盖（首次创建时间稳定），
-		//      业务上"覆盖的是气象数据本身而非元数据"。
-		if err := db.Table(tableName).
-			Clauses(clause.OnConflict{
-				Columns: []clause.Column{
-					{Name: "subregion_mrid"},
-					{Name: "data_time_stamp"},
-				},
-				DoUpdates: clause.Assignments(map[string]interface{}{
-					"data_time": clause.Expr{SQL: "EXCLUDED.data_time"},
-					"radiation": clause.Expr{SQL: "EXCLUDED.radiation"},
-					"temp":      clause.Expr{SQL: "EXCLUDED.temp"},
-					"source":    clause.Expr{SQL: "EXCLUDED.source"},
-				}),
-			}).
-			Create(&group).Error; err != nil {
-			return saved, fmt.Errorf("写入 %s 失败: %w", month, err)
+		// 4. 覆盖写入：按 (subregion_mrid, data_time_stamp) 唯一键先删除既有行、再插入本次数据，
+		//    "后导入者为准"。语义与 BatchSave 完全对齐。
+		//
+		// 删除与插入同处一个事务：插入失败则一并回滚，不会出现"删成功、插失败"的
+		// 数据丢失窗口。DDL（AutoMigrate / CREATE INDEX）在部分方言会隐式提交，
+		// 故放在事务之前、仅用外层句柄执行。
+		inserted := 0
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			deleted, delErr := actualweatherdata.DeleteBySubregionAndStamps(tx, month, group)
+			if delErr != nil {
+				return fmt.Errorf("清理 %s 旧数据失败: %w", tableName, delErr)
+			}
+			if deleted > 0 {
+				log.Infof("actual_weather_data %s 覆盖写入: 已删除 %d 条 (subregion_mrid, data_time_stamp) 重复的旧数据",
+					tableName, deleted)
+			}
+			if cErr := tx.Table(tableName).Create(&group).Error; cErr != nil {
+				return fmt.Errorf("写入 %s 失败: %w", tableName, cErr)
+			}
+			inserted = len(group)
+			return nil
+		}); err != nil {
+			return saved, err
 		}
-		saved += len(group)
+		saved += inserted
 	}
 	return saved, nil
 }

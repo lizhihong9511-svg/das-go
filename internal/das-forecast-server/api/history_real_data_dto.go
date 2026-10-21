@@ -8,6 +8,7 @@ type HistoryRealDataQueryDTO struct {
 	Rows          *int64 `json:"rows"`          // 每页大小
 	RadioAreaMrid string `json:"radioAreaMrid"` // 台区mrid（精确匹配）
 	Mrid          string `json:"mrid"`          // 设备台账mrid（精确匹配）
+	ModelType     string `json:"modelType"`     //模型类型
 	MonitorMrid   string `json:"monitorMrid"`   // 采集点mrid（精确匹配）
 	StartTime     string `json:"startTime"`     // YYYY-MM-DD HH:mm:ss（含）
 	EndTime       string `json:"endTime"`       // YYYY-MM-DD HH:mm:ss（含）
@@ -21,6 +22,7 @@ type HistoryRealDataExportDTO struct {
 	RadioAreaMrid string `form:"radioAreaMrid" json:"radioAreaMrid"`
 	Mrid          string `form:"mrid"          json:"mrid"`
 	MonitorMrid   string `form:"monitorMrid"   json:"monitorMrid"`
+	ModelType     string `json:"modelType"`
 	StartTime     string `form:"startTime"     json:"startTime"`
 	EndTime       string `form:"endTime"       json:"endTime"`
 	FileName      string `form:"fileName"      json:"fileName"`

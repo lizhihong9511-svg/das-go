@@ -141,6 +141,18 @@ type ForecastModelService interface {
 	//   - 模型 status != "Apply" → 业务错误；
 	//   - Excel 文件为空 / 解析失败 / 行数不为 672+96 → 业务错误。
 	ManualPredictWithExcel(context *gin.Context, id string, file *multipart.FileHeader) (*httpclient.ForecastResult, error)
+
+	// ManualPredictById 按模型 id 手动触发一次预测并落库，返回落库条数。
+	//
+	// 与 ManualPredictWithExcel 的差异：不依赖 Excel 入参，历史数据与气象
+	// 全部由服务端从库中自行获取（与每日 00:30 定时任务链路一致），并落库结果。
+	//
+	// 业务校验：
+	//   - id 必填；
+	//   - 模型不存在 → 业务错误；
+	//   - 模型 status != "Apply" → 业务错误（禁止对未训练完成的模型发起预测）；
+	//   - 预测链路任一环节失败（历史数据不足 / 气象缺失 / 上游异常）→ 业务错误。
+	ManualPredictById(context *gin.Context, id string) (int, error)
 }
 
 // ForecastDataService 预测数据业务接口。

@@ -305,7 +305,7 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, m 
 
 	// 1. 查本地历史实时库取过去 N 天历史功率（history_real_data_YYYYMM 跨月合并），
 	//    数据由每日 00:05 历史补数任务 / 手动导入 提前落库。
-	histRows, err := t.fetchHistoryFromLocalStore(gc, mrid, startTime, endTime)
+	histRows, err := t.fetchHistoryFromLocalStore(gc, mrid, modelType, startTime, endTime)
 	if err != nil {
 		return 0, fmt.Errorf("查询历史实时库失败: %w", err)
 	}
@@ -354,7 +354,7 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, m 
 	algorithmTypeForSave := algorithmType
 
 	// 5. 调预测接口（或 Mock）；按 (modelType, algorithmType) 查 URL 表。
-	result, err := t.predictionClient.Forecast(ctx, modelType, algorithmType, mrid, histPoints, forecastTemp, forecastIrradiance)
+	result, err := t.predictionClient.Forecast(ctx, modelType, algorithmType, mrid, histPoints, forecastTemp, forecastIrradiance, anchor.Format("2006-01-02 15:04:05"))
 	if err != nil {
 		return 0, fmt.Errorf("调用预测接口失败: %w", err)
 	}
@@ -402,12 +402,13 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, m 
 // 数据源：history_real_data_YYYYMM（按 record_time 跨月子表合并，record_time asc）；
 // 只按 mrid + 时间范围过滤，光伏 / 负荷共用同一条查询路径（补数任务已按模型分流写入）。
 // 返回 []api.TrainLoadPoint 与原 HTTP 通道结构对齐，供 normalizeHistoryTo15MinBuckets 复用。
-func (t *PredictionTask) fetchHistoryFromLocalStore(gc *gin.Context, mrid, startTime, endTime string) ([]*api.TrainLoadPoint, error) {
+func (t *PredictionTask) fetchHistoryFromLocalStore(gc *gin.Context, mrid, modelType, startTime, endTime string) ([]*api.TrainLoadPoint, error) {
 	if t.historyRealService == nil {
 		return nil, fmt.Errorf("历史实时库服务未注入")
 	}
 	rows, err := t.historyRealService.List(gc, api.HistoryRealDataQueryDTO{
 		Mrid:      mrid,
+		ModelType: modelType,
 		StartTime: startTime,
 		EndTime:   endTime,
 	})

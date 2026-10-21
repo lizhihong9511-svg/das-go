@@ -52,6 +52,10 @@ func InstallForecastModelRouter(router *gin.Engine) {
 	// POST /api/upload_model。
 	g.POST("/uploadModel", forecastModelController.UploadModel)
 
+	// 手动预测（按模型 id 触发）：服务端自行取历史 + 气象，调上游预测后落库。
+	// 用 GET 而非 POST：本接口无请求体、语义为"对既有资源触发动作"，与 /train、/apply 保持一致。
+	g.GET("/manualPredict", forecastModelController.ManualPredict)
+
 	// 手动预测（Excel 入参）：按 id 选模型，把 Excel 文件交给 service 解析后调上游预测。
 	g.POST("/manualPredictExcel", forecastModelController.ManualPredictWithExcel)
 
@@ -487,6 +491,48 @@ func (ctrl *ForecastModelController) TrainExcelTemplate(context *gin.Context) {
 		response.WriteYfkResponse(context, errors.WithCode(500, "导出模板失败"), nil)
 		return
 	}
+}
+
+// ManualPredict 手动预测（按模型 id 触发）。
+//
+// 入参（query / form）：
+//   - id  必填，预测模型 id
+//
+// 行为链路与每日 00:30 定时任务完全一致，由 service 复用 task.PredictionTask.RunOnceForModel：
+//  1. 按 id 查模型，校验存在且 status='Apply'（未应用模型禁止预测）；
+//  2. 按今日 00:00 为锚点取过去 7 天（672 点）历史功率；
+//  3. 拉历史实测气象填入每点 temp / irradiance，拉目标日预测气象（96 点）；
+//  4. 按 (model_type, algorithm_type) 路由到上游预测接口后返回结果并落库；
+//  5. 落库 forecast_data_YYYYMM，同 model_name + create_time 覆盖写，重复调用幂等。
+//
+// 与 ManualPredictWithExcel 的差异：入参只需 id（无需 Excel），历史与气象由服务端自取，
+// 且结果落库；Excel 版由用户提供数据、只返回预测结果不落库。
+//
+// 注意：这是同步接口，链路较长（查历史 → 拉气象 → 调上游 → 落库），
+// 前端需给出足够的等待时间（服务端上限 10 分钟）。
+// 若上游响应较慢导致前端超时，建议改用异步任务接口，此处会随请求取消而中止。
+//
+// 响应：{"data": {"saved": 落库条数, "mrid": 模型业务标识}}
+func (ctrl *ForecastModelController) ManualPredict(context *gin.Context) {
+	id := context.Query("id")
+	if id == "" {
+		id = context.PostForm("id")
+	}
+	if id == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errIDEmpty), nil)
+		return
+	}
+	log.Infof("ManualPredict 接收请求: id=%s", id)
+
+	saved, err := ctrl.forecastModelService.ManualPredictById(context, id)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, map[string]any{
+		"saved": saved,
+		"id":    id,
+	})
 }
 
 // ManualPredictWithExcel 手动预测（Excel 入参版）。

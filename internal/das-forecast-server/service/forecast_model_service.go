@@ -1,11 +1,13 @@
 package service
 
 import (
+	contextpkg "context"
 	"fmt"
 	"git.utapp.cn/das-go/internal/pkg/common"
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
@@ -383,6 +385,326 @@ func (f forecastModelService) Apply(context *gin.Context, id string) (bool, erro
 		return false, fmt.Errorf("更新模型应用状态失败: %w", err)
 	}
 	return true, nil
+}
+
+// manualPredictTimeout 手动预测整体超时上限。
+//
+// 单次预测链路较长：查历史（跨月子表）→ 拉两次气象 → 调上游预测 → 落库（按月分表建表 + 覆盖写）。
+// 给 10 分钟余量；超时后 ctx 取消，各步 DB / HTTP 调用会相应返回 context deadline 错误，
+// 不会出现任务悬挂。
+const manualPredictTimeout = 10 * time.Minute
+
+// ManualPredictById 按模型 id 手动触发一次预测并落库，返回落库条数。
+//
+// 行为链路（不依赖 task 包，本方法自包含一套完整实现）：
+//  1. 按 id 查模型，校验存在且 status='Apply'（未应用的模型禁止预测，避免对未训练完成的模型发起请求）；
+//  2. 按今日 00:00 为锚点取过去 manualPredictLookbackDays 天（7 天 = 672 点）历史功率；
+//  3. 拉历史实测气象填入每点 temp / irradiance，拉目标日预测气象（96 点）；
+//  4. 按 (model_type, algorithm_type) 路由到上游预测接口（如 Photovoltaic:Transform:fixedNd）；
+//  5. 解析结果落库 forecast_data_YYYYMM（同 model_name + create_time 覆盖写，天然幂等，
+//     重复手动预测不会产生重复行）。
+//
+// 与定时任务（task.PredictionTask，cron "0 30 0 * * *"）的关系：
+// 两者的时间窗口、数据来源、URL 路由、落库逻辑完全一致，因此产出数据同构、可互相覆盖；
+// 差别仅在于本方法只处理单个模型、由HTTP 请求触发而非定时调度。
+//
+// 错误语义：id 为空 / 模型不存在 / status 非 Apply / 预测链路失败，一律返回带业务码的错误，
+// 由 controller 统一转成响应，不在此处吞异常。
+func (f forecastModelService) ManualPredictById(context *gin.Context, id string) (int, error) {
+	if id == "" {
+		return 0, errors.WithCode(code.ErrBusinessCode, "id不能为空")
+	}
+
+	// 1. 按 id 查模型，校验存在性与应用状态。
+	var model tbaseforecastmodel.TBaseForecastModel
+	if err := f.srv.Store().GetGORMDB().WithContext(context).
+		Where("id = ?", id).
+		First(&model).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, errors.WithCode(code.ErrBusinessCode, "预测模型不存在")
+		}
+		return 0, err
+	}
+	if model.Status != api.StatusApply {
+		return 0, errors.WithCode(code.ErrBusinessCode,
+			"模型未应用（当前 status=%s），请先执行应用操作", model.Status)
+	}
+
+	// 2. model_type 白名单校验：气象 / 未知类型不接入历史数据通道。
+	//    显式报错而非静默跳过，避免新增 model_type 拼写错误时前端只看到"落库0 条"而无从排查。
+	if err := validateManualPredictModelType(model.ModelType); err != nil {
+		return 0, errors.WithCode(code.ErrBusinessCode, "%v", err)
+	}
+
+	// 3. 时间窗口：按今日 00:00 对齐（与定时任务一致）。
+	//    - 历史窗口 = [今日-7天 00:00, 今日 00:00)：7*96 = 672 个15min 桶；
+	//    - 预测气象 / 目标日 = [今日 00:00, 明日 00:00)：96 点。
+	now := time.Now()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	anchor := dayStart.Format("2006-01-02 15:04:05")
+	histStart := dayStart.AddDate(0, 0, -manualPredictLookbackDays).Format("2006-01-02 15:04:05")
+	forecastEnd := dayStart.AddDate(0, 0, 1).Format("2006-01-02 15:04:05")
+
+	log.Infof("手动预测开始: id=%s mrid=%s model_type=%s algorithm_type=%s, 历史窗口 [%s, %s)",
+		id, model.Mrid, model.ModelType, model.AlgorithmType, histStart, anchor)
+
+	// 4. 超时上下文：gin.Context 不是 context.Context，取其内嵌的 Request.Context()。
+	//    不剥离请求取消 —— 前端断开即放弃本次预测，属于同步接口的预期语义。
+	execCtx, cancel := contextpkg.WithTimeout(context.Request.Context(), manualPredictTimeout)
+	defer cancel()
+
+	// 5. 查历史功率并归一化为 15min 整桶（672 点）。
+	histRows, err := f.srv.HistoryRealDataService().List(context, api.HistoryRealDataQueryDTO{
+		Mrid:      model.Mrid,
+		ModelType: model.ModelType,
+		StartTime: histStart,
+		EndTime:   anchor,
+	})
+	if err != nil {
+		return 0, errors.WithCode(code.ErrBusinessCode, "查询历史实时库失败: %v", err)
+	}
+	loadPoints := make([]*api.TrainLoadPoint, 0, len(histRows))
+	for _, r := range histRows {
+		if r == nil || r.RecordTime == "" {
+			continue
+		}
+		loadPoints = append(loadPoints, &api.TrainLoadPoint{Time: r.RecordTime, Power: r.Value})
+	}
+	histPoints, err := normalizeManualPredictBuckets(loadPoints, anchor, manualPredictLookbackDays)
+	if err != nil {
+		return 0, errors.WithCode(code.ErrBusinessCode, "%v", err)
+	}
+
+	// 6. 拉气象：历史实测（archive）填入每个历史点；目标日预测气象作为 forecast 入参。
+	//    气象缺失不阻断 —— 上游允许气象序列为空，按无气象预测。
+	weatherSvc := f.srv.WeatherDataService()
+	if histSamples, wErr := queryManualPredictWeather(weatherSvc, context, model.SubregionMrid,
+		histStart, anchor, "archive"); wErr != nil {
+		log.Warnf("手动预测: mrid=%s 拉取历史气象失败, 按无气象预测: %v", model.Mrid, wErr)
+	} else {
+		fillManualPredictWeather(histPoints, histSamples)
+	}
+
+	var forecastTemp, forecastIrradiance []float64
+	if samples, wErr := queryManualPredictWeather(weatherSvc, context, model.SubregionMrid,
+		anchor, forecastEnd, ""); wErr != nil {
+		log.Warnf("手动预测: mrid=%s 拉取预测气象失败, 按无气象预测: %v", model.Mrid, wErr)
+	} else {
+		forecastTemp = make([]float64, 0, len(samples))
+		forecastIrradiance = make([]float64, 0, len(samples))
+		for _, s := range samples {
+			forecastTemp = append(forecastTemp, s.Temp)
+			forecastIrradiance = append(forecastIrradiance, s.Irradiance)
+		}
+	}
+
+	// 7. 调上游预测接口（按 model_type:algorithm_type 路由 URL）。
+	result, err := httpclient.NewDefaultPredictionClient().Forecast(
+		execCtx, model.ModelType, model.AlgorithmType, model.Mrid,
+		histPoints, forecastTemp, forecastIrradiance, anchor,
+	)
+	if err != nil {
+		return 0, errors.WithCode(code.ErrBusinessCode, "调用预测接口失败: %v", err)
+	}
+	if result == nil || len(result.LoadData) == 0 {
+		return 0, errors.WithCode(code.ErrBusinessCode, "预测接口未返回数据")
+	}
+
+	modelName := model.ModelName
+	if result.ModelName != "" {
+		modelName = result.ModelName
+	}
+
+	// 8. 解析结果并落库（时间格式异常的点跳过，不影响其余点）。
+	rows := make([]*forecastdata.ForecastData, 0, len(result.LoadData))
+	for _, p := range result.LoadData {
+		ts, pErr := time.ParseInLocation("2006-01-02 15:04:05", p.Time, time.Local)
+		if pErr != nil {
+			log.Warnf("手动预测: mrid=%s 跳过时间格式异常点 %q: %v", model.Mrid, p.Time, pErr)
+			continue
+		}
+		rows = append(rows, &forecastdata.ForecastData{
+			Mrid:            model.Mrid,
+			ModelName:       modelName,
+			ModelType:       model.ModelType,
+			AlgorithmType:   model.AlgorithmType,
+			Value:           p.Power,
+			CreateTime:      ts.Format("2006-01-02 15:04:05"),
+			CreateTimeStamp: ts.Unix(),
+		})
+	}
+	if len(rows) == 0 {
+		return 0, errors.WithCode(code.ErrBusinessCode, "预测结果时间格式全部异常，无有效数据")
+	}
+
+	saved, err := f.srv.ForecastDataService().BatchSave(context, rows)
+	if err != nil {
+		return saved, errors.WithCode(code.ErrBusinessCode, "落库失败: %v", err)
+	}
+	log.Infof("手动预测完成: id=%s mrid=%s 落库 %d 条 (预测 %d 点)", id, model.Mrid, saved, len(result.LoadData))
+	return saved, nil
+}
+
+// manualPredictLookbackDays 手动预测回看的历史天数（7 天 = 672 个 15min 点）。
+const manualPredictLookbackDays = 7
+
+// manualPredictBucketsPerDay 每天 96 个 15min 桶（24h × 4）。
+const manualPredictBucketsPerDay = 96
+
+// validateManualPredictModelType 校验 model_type 是否可接入预测历史通道。
+//
+// 支持（大小写不敏感）：Photovoltaic / PV、Load / NORMAL_LOAD、Storage、Transformer。
+// 拒绝：Weather（气象模型自身即气象源，无需预测）、空串、未知类型。
+//
+// 与 task 包的 resolveDeviceType 规则一致，但独立实现以避免 service → task 的依赖。
+// 未知类型显式报错而非静默跳过，避免 model_type 拼写错误时前端只看到"落库 0 条"无从排查。
+func validateManualPredictModelType(modelType string) error {
+	switch strings.ToUpper(strings.TrimSpace(modelType)) {
+	case "PHOTOVOLTAIC", "PV", "LOAD", "NORMAL_LOAD", "STORAGE", "TRANSFORMER":
+		return nil
+	case "WEATHER", "":
+		return fmt.Errorf("model_type=%q 不接入预测历史通道", modelType)
+	default:
+		return fmt.Errorf("未知的 model_type=%q，无法执行预测", modelType)
+	}
+}
+
+// manualPredictWeatherSample 单条气象测点（统一内部格式，避免 forecast/actual 两套 model 互引）。
+type manualPredictWeatherSample struct {
+	Time       string  // 时刻字符串 "yyyy-MM-dd HH:mm:ss"
+	Temp       float64 // 气温 ℃
+	Irradiance float64 // 短波辐射 W/m²
+}
+
+// queryManualPredictWeather 按时间区间拉取气象测点（source 区分实测/预测表）。
+//
+// 返回按 data_time asc 排列的样本；无数据时返回空切片而非报错（调用方按"无气象"继续预测）。
+func queryManualPredictWeather(
+	svc srv_interface.WeatherDataService,
+	gc *gin.Context,
+	subregionMrid, startTime, endTime, source string,
+) ([]manualPredictWeatherSample, error) {
+	if svc == nil {
+		return nil, nil
+	}
+	rows, err := svc.List(gc, api.WeatherDataQueryDTO{
+		SubregionMrid: subregionMrid,
+		StartTime:     startTime,
+		EndTime:       endTime,
+		Source:        source,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]manualPredictWeatherSample, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, manualPredictWeatherSample{
+			Time:       r.DataTime,
+			Temp:       r.Temp,
+			Irradiance: r.Radiation,
+		})
+	}
+	return out, nil
+}
+
+// normalizeManualPredictBuckets 把历史功率归一化为 [windowEnd-days, windowEnd) 内的
+// days*96 个 15min 整桶，时间升序、缺失补 0。
+//
+// 过滤规则：
+//   - 仅保留 15min 整倍数（minute%15==0 且秒/纳秒为 0）的点；
+//   - 丢弃窗口外与重复桶（同桶保留首次）；
+//   - 桶数不足 days*96 时按缺测补 0（上游预测需要定长入参）。
+//
+// 注意：桶数严重不足（如全为 0）会让预测失去意义，故当有效点占比过低时直接报错，
+// 避免用全 0 历史产出看似成功、实则无意义的预测数据。
+func normalizeManualPredictBuckets(
+	histRows []*api.TrainLoadPoint,
+	windowEnd string,
+	days int,
+) ([]httpclient.HistoryLoadPoint, error) {
+	anchor, err := time.ParseInLocation("2006-01-02 15:04:05", windowEnd, time.Local)
+	if err != nil {
+		return nil, fmt.Errorf("历史窗口右界时间格式错误(%q): %v", windowEnd, err)
+	}
+	if days <= 0 {
+		days = manualPredictLookbackDays
+	}
+	windowStart := anchor.AddDate(0, 0, -days)
+	bucketCount := days * manualPredictBucketsPerDay
+
+	if len(histRows) == 0 {
+		return nil, fmt.Errorf("未查询到过去%d天的历史数据（请确认历史补数任务已落库），无法预测", days)
+	}
+
+	// 1. 过滤 15min 整桶 + 去重。
+	bucketToPower := make(map[int64]float64, bucketCount)
+	for _, r := range histRows {
+		if r == nil || r.Time == "" {
+			continue
+		}
+		pt, pErr := time.ParseInLocation("2006-01-02 15:04:05", r.Time, time.Local)
+		if pErr != nil {
+			continue
+		}
+		// 整 15min 边界：minute ∈ {0,15,30,45} 且秒/纳秒为 0。
+		if pt.Nanosecond() != 0 || pt.Second() != 0 || pt.Minute()%15 != 0 {
+			continue
+		}
+		// 窗口外（早于windowStart 或 大于等于 anchor）→ 丢弃。
+		if pt.Before(windowStart) || !pt.Before(anchor) {
+			continue
+		}
+		// 同桶多次出现：保留首次。
+		if _, exists := bucketToPower[pt.Unix()]; !exists {
+			bucketToPower[pt.Unix()] = r.Power
+		}
+	}
+
+	// 2. 有效点过低直接报错：全 0 或严重缺测的历史会让预测结果失去参考价值。
+	//    阈值取50%，低于此值认为历史数据不可用。
+	if len(bucketToPower)*2 < bucketCount {
+		return nil, fmt.Errorf(
+			"历史数据不足：%d天窗口应有 %d 个15min 点，实际仅 %d 个有效点，请确认历史补数任务已落库",
+			days, bucketCount, len(bucketToPower))
+	}
+
+	// 3. 按时间升序输出，缺失桶补 0，保证定长。
+	out := make([]httpclient.HistoryLoadPoint, 0, bucketCount)
+	for i := 0; i < bucketCount; i++ {
+		pt := windowStart.Add(time.Duration(i) * 15 * time.Minute)
+		out = append(out, httpclient.HistoryLoadPoint{
+			Time:  pt.Format("2006-01-02 15:04:05"),
+			Power: bucketToPower[pt.Unix()],
+		})
+	}
+	return out, nil
+}
+
+// fillManualPredictWeather 把历史实测气象按时刻精确填入histPoints 每点的 Temp/Irradiance。
+//
+// 用 time.Time Unix() 作为 map key 做 O(1) 查找；缺失的桶保持 0（与历史功率缺测补 0 语义一致）。
+func fillManualPredictWeather(histPoints []httpclient.HistoryLoadPoint, samples []manualPredictWeatherSample) {
+	if len(histPoints) == 0 || len(samples) == 0 {
+		return
+	}
+	sampleByTs := make(map[int64]manualPredictWeatherSample, len(samples))
+	for _, s := range samples {
+		pt, err := time.ParseInLocation("2006-01-02 15:04:05", s.Time, time.Local)
+		if err != nil {
+			continue
+		}
+		sampleByTs[pt.Unix()] = s
+	}
+	for i := range histPoints {
+		pt, err := time.ParseInLocation("2006-01-02 15:04:05", histPoints[i].Time, time.Local)
+		if err != nil {
+			continue
+		}
+		if s, ok := sampleByTs[pt.Unix()]; ok {
+			histPoints[i].Temp = s.Temp
+			histPoints[i].Irradiance = s.Irradiance
+		}
+	}
 }
 
 // Update 按 ID 更新预测模型字段（先校验存在，再整行更新）

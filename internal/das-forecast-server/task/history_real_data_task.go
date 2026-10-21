@@ -55,7 +55,7 @@ const defaultFirstJudgeMonths = 3
 
 // pvPointSuffix 光伏采集点 mrid 后缀：模型台账 mrid + 该后缀 = 实际功率采集点 mrid。
 // 与 das-config-server statistics_ photovoltaic.go 的 mrid+":TotW" 口径一致（少一个冒号）。
-const pvPointSuffix = "TotW"
+const pvPointSuffix = ":TotW"
 
 // HistoryRealDataTask 历史实时数据定时补数任务。
 type HistoryRealDataTask struct {
@@ -236,6 +236,7 @@ func (t *HistoryRealDataTask) runOnceForModel(gc *gin.Context, m *tbaseforecastm
 		}
 		rows = append(rows, &historyrealdata.HistoryRealData{
 			RadioAreaMrid:   m.RadioAreaMrid,
+			ModelType:       m.ModelType,
 			Mrid:            m.Mrid,
 			MonitorMrid:     monitorMrid,
 			RecordTime:      tPoint.Format("2006-01-02 15:04:05"),
