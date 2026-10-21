@@ -102,6 +102,7 @@ func (t *TripTask) Run() {
 	stationName := ""
 	stationMrid := ""
 	equipmentName := ""
+	parentMrid := ""
 	if equipment != nil {
 		log.Info("设备信息", zap.String("equipmentMrid", equipmentMrid), zap.String("equipmentName", equipment.Name))
 		equipmentType := equipment.EquipmentType
@@ -113,6 +114,7 @@ func (t *TripTask) Run() {
 		stationName = equipment.StationName
 		stationMrid = equipment.StationMrid
 		equipmentName = equipment.Name
+		parentMrid = equipment.ParentMrid
 	}
 
 	// 馈线信息
@@ -304,7 +306,7 @@ func (t *TripTask) Run() {
 
 	queryDevId := equipmentMrid
 	if equipmentMrid != fcbDevId {
-		queryDevId = equipment.ParentMrid
+		queryDevId = parentMrid
 	}
 	// 获取故障信号
 	proTripMrid, err := utils.GetFaProTripMrid(t.ctx, tripTime, queryDevId, protectTripTime, redisClient)
@@ -323,44 +325,43 @@ func (t *TripTask) Run() {
 				}
 			}
 			if startSwitch == nil {
-				// 对齐 Java：Java 中 startSwitch 为 null 时直接取 id/name 会 NPE，被外层 catch 捕获后任务终止
 				log.Warn("邻接表中未找到跳闸设备，任务终止", zap.String("equipmentMrid", equipmentMrid), zap.String("faultId", strFaultRecordId))
 				return
 			}
-			if startSwitch != nil {
-				log.Info("startSwitch信息", zap.String("id", startSwitch.ID), zap.String("name", startSwitch.Name))
-				signalCounts := countProtectionSignalTypes(t.ctx, startSwitch, adjacencyMap, nodes, tripTime, protectTripTime)
-				totalSignalCount := 0
-				for _, count := range signalCounts {
-					totalSignalCount += count
-				}
-				log.Info("totalSignalCount信息", zap.Int("count", totalSignalCount))
 
-				if totalSignalCount > 1 {
-					proTripMrid = strconv.Itoa(constant.OverCurrent)
-
-					item := &api.YxItem{
-						Quality:       1,
-						Value:         1,
-						StationMrid:   equipment.StationMrid,
-						LastTime:      time.Now().UnixMilli(),
-						Type:          constant.OverCurrent,
-						Mrid:          equipmentMrid + ":PTOC_Op_I",
-						EquipmentMrid: equipmentMrid,
-					}
-
-					key := constant.YX_DATA_PREFIX_KEY + item.Mrid
-					log.Info("key信息", zap.String("key", key))
-					log.Info("item信息", zap.Any("item", item))
-
-					err := utils.SaveYxData(t.ctx, t.redisClient, key, item)
-					if err != nil {
-						log.Error("保存保护信号数据失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
-						return
-					}
-					log.Info("ProTripMrid信息end:getIsFaultNoProJudge", zap.String("ProTripMrid", proTripMrid))
-				}
+			log.Info("startSwitch信息", zap.String("id", startSwitch.ID), zap.String("name", startSwitch.Name))
+			signalCounts := countProtectionSignalTypes(t.ctx, startSwitch, adjacencyMap, nodes, tripTime, protectTripTime)
+			totalSignalCount := 0
+			for _, count := range signalCounts {
+				totalSignalCount += count
 			}
+			log.Info("totalSignalCount信息", zap.Int("count", totalSignalCount))
+
+			if totalSignalCount > 1 {
+				proTripMrid = strconv.Itoa(constant.OverCurrent)
+
+				item := &api.YxItem{
+					Quality:       1,
+					Value:         1,
+					StationMrid:   stationMrid,
+					LastTime:      time.Now().UnixMilli(),
+					Type:          constant.OverCurrent,
+					Mrid:          equipmentMrid + ":PTOC_Op_I",
+					EquipmentMrid: equipmentMrid,
+				}
+
+				key := constant.YX_DATA_PREFIX_KEY + item.Mrid
+				log.Info("key信息", zap.String("key", key))
+				log.Info("item信息", zap.Any("item", item))
+
+				err := utils.SaveYxData(t.ctx, t.redisClient, key, item)
+				if err != nil {
+					log.Error("保存保护信号数据失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
+					return
+				}
+				log.Info("ProTripMrid信息end:getIsFaultNoProJudge", zap.String("ProTripMrid", proTripMrid))
+			}
+
 		}
 	}
 

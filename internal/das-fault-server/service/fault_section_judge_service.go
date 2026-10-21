@@ -181,7 +181,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 
 	if len(powerList) == 0 {
 		log.Infof("%s设备无实时电源点", Tripeqpid)
-		return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("%s设备无实时电源点", Tripeqpid))
+		return nil, nil
 	} else if len(powerList) != 1 {
 		log.Infof("%s设备不止一个电源点，合环运行", Tripeqpid)
 	}
@@ -213,7 +213,7 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 				if sectionCtx.FeedDevFaSingle == AccidentGeneral {
 					sectionCtx.FeedDevFaSingle = val
 				}
-				if val > 0 && sectionCtx.FeedDevFaSingle > val {
+				if sectionCtx.FeedDevFaSingle > val {
 					sectionCtx.FeedDevFaSingle = val
 				}
 			}
@@ -323,7 +323,10 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 					if FaAreaEndDev.IsOpen {
 						continue
 					}
-					isTrueEqp := s.conbeforeBrachFaultSingle(FaAreaEndDev.ID, sectionCtx)
+					isTrueEqp, err := s.conbeforeBrachFaultSingle(FaAreaEndDev.ID, sectionCtx)
+					if err != nil {
+						return nil, err
+					}
 					if isTrueEqp {
 						continue
 					}
@@ -341,7 +344,11 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 				continue
 			}
 
-			for _, Nowdto := range sectionCtx.ALLSWITCHDTO[FaAreaEndDev.ID] {
+			nextDevs := sectionCtx.ALLSWITCHDTO[FaAreaEndDev.ID]
+			if nextDevs == nil {
+				return nil, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("设备%s下游拓扑缺失，中止故障区间判定", FaAreaEndDev.ID))
+			}
+			for _, Nowdto := range nextDevs {
 				if Nowdto != nil {
 					topoList = append(topoList, Nowdto)
 				}
@@ -373,7 +380,10 @@ func (s *faultSectionJudgeService) CurFaultSectionJudge(faultRecordId string) ([
 		for _, FaAreaEnddevCon := range topoList {
 			devType := FaAreaEnddevCon.Type
 			if devType == EQUIPMENT_BK || devType == EQUIPMENT_SW {
-				istrueEqp := s.conbeforeBrachFaultSingle(FaAreaEnddevCon.ID, sectionCtx)
+				istrueEqp, err := s.conbeforeBrachFaultSingle(FaAreaEnddevCon.ID, sectionCtx)
+				if err != nil {
+					return nil, err
+				}
 				if istrueEqp || FaAreaEnddevCon.IsOpen || containsKey(faDevIds, FaAreaEnddevCon.ID) {
 					if strBuffer.Len() > 0 {
 						strBuffer.WriteString(",")
@@ -599,37 +609,40 @@ func (s *faultSectionJudgeService) judgeFaultEndEquipment(strAlldevjudge map[str
 }
 
 // conbeforeBrachFaultSingle 挂牌退运故障信号不匹配后通过负荷侧方向后端分支查找是否存在有相匹配的故障设备（对应Java的conbeforeBrachFaultSingle）
-// 返回值：false 无匹配故障区间设备，true 存在匹配故障区间设备
-func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string, sectionCtx *FaultSectionContext) bool {
+// 返回值：false 无匹配故障区间设备，true 存在匹配故障区间设备；error 数据异常需中止整个区间判定
+func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string, sectionCtx *FaultSectionContext) (bool, error) {
 	if s.isIntervalDeviceCheck == 0 {
-		return true
+		return true, nil
 	}
 	SwitchDTO := sectionCtx.strAlldevjudge[strEndDevId]
 	if SwitchDTO == nil {
-		return false
+		return false, nil
 	}
 	strDevType := SwitchDTO.Type
 
-	device, _ := s.faBasicFunction.GetDeviceInfo(context.Background(), strEndDevId)
-	ParentId := ""
-	if device != nil {
-		ParentId = device.ParentMrid
+	device, err := s.faBasicFunction.GetDeviceInfo(context.Background(), strEndDevId)
+	if err != nil || device == nil {
+		return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("获取设备%s信息失败，中止故障区间判定", strEndDevId))
 	}
+	ParentId := device.ParentMrid
 
 	// 判断设备是否自动化,是否在线
 	if strDevType == EQUIPMENT_BK || strDevType == EQUIPMENT_SW {
 		if strEndDevId != sectionCtx.strfcbid {
 			if ParentId == "" {
 				log.Infof("开关设备%s非自动化，不进行区间判定", strEndDevId)
-				return false
+				return false, nil
 			}
 		}
 
 		// 是否存在事故测点以及对应逻辑种别
-		fiisFaSingle := s.istrueFaTermSingle(strEndDevId, sectionCtx)
+		fiisFaSingle, err := s.istrueFaTermSingle(strEndDevId, sectionCtx)
+		if err != nil {
+			return false, err
+		}
 		if !fiisFaSingle {
 			log.Infof("开关设备%s不存在对应事故测点以及逻辑种别", strEndDevId)
-			return false
+			return false, nil
 		}
 
 		// 是否在线
@@ -637,7 +650,7 @@ func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string,
 		val, err := s.redisClientDB0.Get(context.Background(), Termmrid).Result()
 		if err != nil || val == "0" {
 			log.Infof("开关设备%s终端不在线，不进行区间判定", ParentId)
-			return false
+			return false, nil
 		}
 	}
 	yfkHttpClient := s.yfkHttpClient
@@ -647,23 +660,23 @@ func (s *faultSectionJudgeService) conbeforeBrachFaultSingle(strEndDevId string,
 	// 判断故障设备退投运状态
 	if baseFaEquipment == nil {
 		log.Infof("开关设备%s不存在", strEndDevId)
-		return false
+		return false, nil
 	}
 
 	activeStatus := baseFaEquipment.DebugState
-	activeStatus2 := ""
-	if baseFaEquipment2 != nil {
-		activeStatus2 = baseFaEquipment2.DebugState
+	if baseFaEquipment2 == nil {
+		return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("设备%s父设备%s台账取不到，中止故障区间判定", strEndDevId, ParentId))
 	}
+	activeStatus2 := baseFaEquipment2.DebugState
 	devOperationStatus := baseFaEquipment.OperationStatus
 
 	if devOperationStatus != 1 {
 		if activeStatus != putdevstatus && activeStatus2 != putdevstatus {
 			log.Infof("开关设备%s设备退运，不进行区间判定", strEndDevId)
-			return false
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
 }
 
 // isTrueFaultSingle 故障区间判断末端设备故障配合保护信号是否匹配（对应Java的istrueFaultSingle）
@@ -739,11 +752,11 @@ func (s *faultSectionJudgeService) isTrueFaultSingle(EndDevto *graphapi.SwitchDT
 }
 
 // istrueFaTermSingle 故障区间判断后端边界设备故障终端保护信号测点是否配置匹配测点（对应Java的istrueFaTermSingle）
-// 返回值：false 无匹配故障测点，true 存在匹配故障测点
-func (s *faultSectionJudgeService) istrueFaTermSingle(strEndDevId string, sectionCtx *FaultSectionContext) bool {
+// 返回值：false 无匹配故障测点，true 存在匹配故障测点；error 数据异常需中止整个区间判定
+func (s *faultSectionJudgeService) istrueFaTermSingle(strEndDevId string, sectionCtx *FaultSectionContext) (bool, error) {
 	EndDevDTO := sectionCtx.strAlldevjudge[strEndDevId]
 	if EndDevDTO == nil {
-		return false
+		return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("设备%s不在事故前快照中，中止故障区间判定", strEndDevId))
 	}
 	res := true
 	strDevType := EndDevDTO.Type
@@ -752,7 +765,11 @@ func (s *faultSectionJudgeService) istrueFaTermSingle(strEndDevId string, sectio
 	yxSTypeMap := make(map[string]int)
 
 	if strDevType == EQUIPMENT_BK || strDevType == EQUIPMENT_SW {
-		yxSTypeMap, _ = s.faBasicFunction.DevYxMap(context.TODO(), strEndDevId, sectionCtx.strfcbid)
+		yxMap, err := s.faBasicFunction.DevYxMap(context.TODO(), strEndDevId, sectionCtx.strfcbid)
+		if err != nil || yxMap == nil {
+			return false, errors.WithCode(code.ErrBusinessCode, fmt.Sprintf("获取设备%s事故遥信点表失败，中止故障区间判定", strEndDevId))
+		}
+		yxSTypeMap = yxMap
 	}
 
 	for _, IntMeasTypeId := range yxSTypeMap {
@@ -762,28 +779,28 @@ func (s *faultSectionJudgeService) istrueFaTermSingle(strEndDevId string, sectio
 	if len(Prokind) == 0 {
 		log.Infof("开关设备%s设备没有配置事故遥信点号，不进行区间判定", strEndDevId)
 		res = false
-		return res
+		return res, nil
 	}
 
 	if sectionCtx.TripeqpFaSingle == OverCurrent || sectionCtx.TripeqpFaSingle == InstantaneousTrip {
 		if !(containsIntKey(Prokind, OverCurrent) || containsIntKey(Prokind, InstantaneousTrip)) {
 			log.Infof("开关设备%s设备没有之前配置过流与速断遥信点号一致，不进行区间判定", strEndDevId)
 			res = false
-			return res
+			return res, nil
 		}
 	}
 	if sectionCtx.TripeqpFaSingle == ZeroSequence {
 		if !containsIntKey(Prokind, ZeroSequence) {
 			log.Infof("开关设备%s设备没有之前配置零序遥信点号一致，不进行区间判定", strEndDevId)
 			res = false
-			return res
+			return res, nil
 		}
 	}
 	if sectionCtx.TripeqpFaSingle == Grounding {
 		if !containsIntKey(Prokind, Grounding) {
 			log.Infof("开关设备%s设备没有之前配置接地遥信点号一致，不进行区间判定", strEndDevId)
 			res = false
-			return res
+			return res, nil
 		}
 	}
 	if sectionCtx.TripeqpFaSingle == AccidentGeneral {
@@ -791,32 +808,32 @@ func (s *faultSectionJudgeService) istrueFaTermSingle(strEndDevId string, sectio
 			if !(containsIntKey(Prokind, OverCurrent) || containsIntKey(Prokind, InstantaneousTrip)) {
 				log.Infof("开关设备%s跳闸保护事故总，设备没有之前配置过流与速断遥信点号一致，不进行区间判定", strEndDevId)
 				res = false
-				return res
+				return res, nil
 			}
 		}
 		if sectionCtx.FeedDevFaSingle == ZeroSequence {
 			if !containsIntKey(Prokind, ZeroSequence) {
 				log.Infof("开关设备%s跳闸保护事故总，设备没有之前配置零序遥信点号一致，不进行区间判定", strEndDevId)
 				res = false
-				return res
+				return res, nil
 			}
 		}
 		if sectionCtx.FeedDevFaSingle == Grounding {
 			if !containsIntKey(Prokind, Grounding) {
 				log.Infof("开关设备%s跳闸保护事故总，设备没有之前配置接地遥信点号一致，不进行区间判定", strEndDevId)
 				res = false
-				return res
+				return res, nil
 			}
 		}
 		if sectionCtx.FeedDevFaSingle == AccidentGeneral {
 			if !containsIntKey(Prokind, AccidentGeneral) {
 				log.Infof("开关设备%s跳闸保护事故总，设备没有之前配置事故总遥信点号一致，不进行区间判定", strEndDevId)
 				res = false
-				return res
+				return res, nil
 			}
 		}
 	}
-	return res
+	return res, nil
 }
 
 // contains 判断字符串切片是否包含指定元素

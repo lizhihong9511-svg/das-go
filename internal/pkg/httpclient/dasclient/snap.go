@@ -13,9 +13,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 )
 
-// SnapService 拓扑快照服务客户端（对应Java snapDubbo，服务提供方为拓扑图形服务）
-// getSwitchIdsFromSnap/getSnapGraphFromFile/snapIslandColor 下游约定路径 /snap/*，待下游服务补齐
-
 // SnapService 返回拓扑快照服务客户端
 func (c *dasGraphClient) SnapService() httpclient.SnapService {
 	return c
