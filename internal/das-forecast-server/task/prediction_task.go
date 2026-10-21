@@ -378,6 +378,7 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, m 
 			Mrid:            mrid,
 			ModelName:       modelName,
 			ModelType:       modelTypeForSave,
+			RadioAreaMrid:   m.RadioAreaMrid,
 			AlgorithmType:   algorithmTypeForSave,
 			Value:           p.Power,
 			CreateTime:      t.Format("2006-01-02 15:04:05"),

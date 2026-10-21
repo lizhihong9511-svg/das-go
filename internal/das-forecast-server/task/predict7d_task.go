@@ -357,6 +357,7 @@ func (t *Predict7dTask) runOnceForMrid(
 			Mrid:            mrid,
 			ModelName:       modelName,
 			ModelType:       modelType,
+			RadioAreaMrid:   m.RadioAreaMrid,
 			AlgorithmType:   algorithmType,
 			Value:           p.Power,
 			CreateTime:      ts.Format("2006-01-02 15:04:05"),

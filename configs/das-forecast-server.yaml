@@ -70,7 +70,7 @@ redis:
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://${EMQX_HOST:192.168.59.164}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.52.184}:${EMQX_PORT:1883}
   sender:
     clientId: das-forecast-server-mqttProducer
   receiver:

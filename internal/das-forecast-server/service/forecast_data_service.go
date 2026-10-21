@@ -398,7 +398,7 @@ func (f forecastDataService) Get(context *gin.Context, id string, yyyymm string)
 //
 // 入口分流（与 Statistics 同一套语义）：
 //   - Photovoltaic（model_type = PV/Photovoltaic）→ listPhotovoltaic：
-//     处理"台区聚合 / 设备级"两种模式下的多设备同时刻 SUM(value) 聚合；
+//     处理"台区聚合 / 设备级"两种模式下的多设备同时刻聚合；
 //   - Load（model_type = Load）→ listLoad：
 //     forecast_data.mrid 即台区 mrid，按 mrid/radio_area_mrid 过滤后返回原始明细；
 //   - 其他 / 未指定 model_type：兜底走 Load 分支（语义最接近，避免无谓报错）。
@@ -424,9 +424,8 @@ func (f forecastDataService) listLoad(context *gin.Context, dto api.ForecastData
 //
 // 查询模式（与 statisticsPhotovoltaic 一致，由 dto.Mrid 是否提供决定）：
 //   - 台区聚合（dto.Mrid == ""）：forecast_data.mrid 是设备 mrid，同一 create_time
-//     下多设备的预测值先 SUM(value) 聚合成"台区×时刻"单点后再返回；
-//     SUM 组内的 model_name/model_type/algorithm_type/radio_area_mrid 用 MAX 输出
-//     （同组语义一致，仅满足 SQL 合法性），mrid/id 无业务含义留空。
+//     下多设备的预测值在应用层按 create_time 聚合成"台区×时刻"单点后再返回，
+//     实现见 aggregateForecastByCreateTime。
 //   - 设备级（dto.Mrid != ""）：按 mrid 过滤，直接返回原始明细。
 func (f forecastDataService) listPhotovoltaic(context *gin.Context, dto api.ForecastDataQueryDTO) ([]*forecastdata.ForecastData, error) {
 	return f.listRaw(context, dto, dto.Mrid == "")
@@ -435,8 +434,8 @@ func (f forecastDataService) listPhotovoltaic(context *gin.Context, dto api.Fore
 // listRaw List 的公共实现：枚举月份子表 → 应用相同条件 → 合并返回。
 //
 // 参数 aggregateByCreateTime：
-//   - true（光伏台区聚合）：每个月份子表内先按 create_time 分组 SUM(value)，
-//     得到"台区×时刻"聚合点后再合并；
+//   - true（光伏台区聚合）：跨月合并明细后，在应用层按 create_time 分组 SUM(value)，
+//     得到"台区×时刻"聚合点（见 aggregateForecastByCreateTime）；
 //   - false（负荷 / 光伏设备级）：直接返回原始明细。
 //
 // 排序：月份按升序枚举、子表内 create_time asc，合并结果天然有序；
@@ -457,18 +456,6 @@ func (f forecastDataService) listRaw(context *gin.Context, dto api.ForecastDataQ
 		var sub []*forecastdata.ForecastData
 		q := f.srv.Store().GetGORMDB().WithContext(context).
 			Table(forecastdata.TableNameByMonth(m))
-		if aggregateByCreateTime {
-			// 先按 create_time 维度 SUM(value)，得到 "台区×时刻" 的聚合功率点，
-			// 与 statisticsPhotovoltaic / computeEnergyInRange 的台区聚合口径一致。
-			q = q.Select(
-				"MAX(radio_area_mrid) AS radio_area_mrid, " +
-					"MAX(model_name) AS model_name, " +
-					"MAX(model_type) AS model_type, " +
-					"MAX(algorithm_type) AS algorithm_type, " +
-					"create_time, MIN(create_time_stamp) AS create_time_stamp, " +
-					"SUM(value) AS value",
-			).Group("create_time")
-		}
 		if whereSQL != "" {
 			q = q.Where(whereSQL, whereArgs...)
 		}
@@ -477,7 +464,98 @@ func (f forecastDataService) listRaw(context *gin.Context, dto api.ForecastDataQ
 		}
 		out = append(out, sub...)
 	}
-	return out, nil
+	if !aggregateByCreateTime {
+		return out, nil
+	}
+	return aggregateForecastByCreateTime(out, dto.Mrid), nil
+}
+
+// aggregateForecastByCreateTime 在应用层按 create_time 聚合多设备预测点。
+//
+// 语义：光伏场景下 forecast_data.mrid 是设备 mrid，同一 create_time 下有多个设备的
+// 预测值，需要 SUM 聚合成"台区×时刻"单点。与 statisticsPhotovoltaic /
+// computeEnergyInRange 的台区聚合口径保持一致。
+//
+// 为什么在应用层聚合而不是 SQL GROUP BY：
+//  1. ForecastData 实现了自定义 TableName()（按 CreateTimeStamp 推导月分表），
+//     GORM 的 Find 在 struct scan 路径会调用它；若同时用 SQL 聚合，
+//     结果行的 CreateTimeStamp 在扫描前为 0，该方法会回退到 time.Now()，
+//     与显式指定的月表冲突，导致 Value 等字段静默置 0
+//     （表现为"明细有值、聚合全 0"，且不报错，极难排查）。
+//  2. 明细行自带真实 CreateTimeStamp，Find 扫描路径稳定，不会有上述问题；
+//     现有非聚合分支（listLoad）一直正常也印证了这一点。
+//  3. 分组键直接复用已解析好的 create_time 字符串，无需在 SQL 与 Go 之间
+//     反复对齐时间戳与时间字符串，减少一层口径不一致的隐患。
+//
+// 代价：需要把明细行全部拉进内存。光伏单台区设备数有限、查询已限定时间范围，
+// 量级可控（详见 listPhotovoltaic 的入口分流说明）。
+//
+// 分组内字段取值：
+//   - value            → SUM（台区总功率）
+//   - model_name/type/algorithm_type/radio_area_mrid → 首个非空值
+//     （同组语义一致，取首个即可；不照搬 SQL 的 MAX，避免"字典序最大"这类无意义语义）
+//   - create_time_stamp → MIN（同组时间戳一致，取最小值语义明确）
+//   - mrid             → 入参 dto.Mrid（聚合行无单一设备含义）
+//
+// 跨月合并后再聚合：create_time 是绝对时间字符串，跨月子表的同一时刻能被正确归到同一组。
+func aggregateForecastByCreateTime(rows []*forecastdata.ForecastData, mrid string) []*forecastdata.ForecastData {
+	if len(rows) == 0 {
+		return rows
+	}
+
+	// 按 create_time 分组，组内保序累加，保证结果按 create_time asc 稳定输出。
+	groupOrder := make([]string, 0, len(rows))
+	grouped := make(map[string]*forecastdata.ForecastData, len(rows))
+	for _, r := range rows {
+		if r == nil {
+			continue
+		}
+		g, ok := grouped[r.CreateTime]
+		if !ok {
+			groupOrder = append(groupOrder, r.CreateTime)
+			g = &forecastdata.ForecastData{
+				Mrid:            mrid,
+				RadioAreaMrid:   r.RadioAreaMrid,
+				ModelName:       r.ModelName,
+				ModelType:       r.ModelType,
+				AlgorithmType:   r.AlgorithmType,
+				Value:           0,
+				CreateTime:      r.CreateTime,
+				CreateTimeStamp: r.CreateTimeStamp,
+			}
+			grouped[r.CreateTime] = g
+		}
+		// value 累加。
+		g.Value += r.Value
+		// 描述性字段取首个非空值（组内语义一致，非空兜底防个别行字段缺失）。
+		if g.RadioAreaMrid == "" {
+			g.RadioAreaMrid = r.RadioAreaMrid
+		}
+		if g.ModelName == "" {
+			g.ModelName = r.ModelName
+		}
+		if g.ModelType == "" {
+			g.ModelType = r.ModelType
+		}
+		if g.AlgorithmType == "" {
+			g.AlgorithmType = r.AlgorithmType
+		}
+		// create_time_stamp 取组内最小值（同组应一致，取最小语义明确）。
+		if r.CreateTimeStamp > 0 && (g.CreateTimeStamp == 0 || r.CreateTimeStamp < g.CreateTimeStamp) {
+			g.CreateTimeStamp = r.CreateTimeStamp
+		}
+	}
+
+	out := make([]*forecastdata.ForecastData, 0, len(groupOrder))
+	for _, ct := range groupOrder {
+		out = append(out, grouped[ct])
+	}
+	// 查询阶段已按 create_time asc 排序，groupOrder 天然有序；此处兜底排序，
+	// 防止上游查询实现变化（如未来改为并发查多表）导致返回乱序。
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].CreateTime < out[j].CreateTime
+	})
+	return out
 }
 
 // Statistics 按时间范围统计预测值最大/最小/平均/条数，

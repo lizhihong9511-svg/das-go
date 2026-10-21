@@ -527,6 +527,7 @@ func (f forecastModelService) ManualPredictById(context *gin.Context, id string)
 			Mrid:            model.Mrid,
 			ModelName:       modelName,
 			ModelType:       model.ModelType,
+			RadioAreaMrid:   model.RadioAreaMrid,
 			AlgorithmType:   model.AlgorithmType,
 			Value:           p.Power,
 			CreateTime:      ts.Format("2006-01-02 15:04:05"),
