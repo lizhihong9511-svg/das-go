@@ -9,6 +9,19 @@ type IslandDTO struct {
 	IslandNo     int    `json:"islandNo"`
 	BaseVoltage  string `json:"baseVoltage"`
 	ElectricEnum string `json:"electricEnum"`
+	// GraphID 所属图形id（对应 Java IslandDTO.graphId，来源节点 fileName 属性）。
+	// 用于前端按图分组展示；未赋值时序列化为空字符串。
+	GraphID string `json:"graphId,omitempty"`
+	// YxForbidden 遥信是否被禁止（对应 Java IslandDTO.yxForbidden）。
+	// 依赖遥信的人工置数标志 manualFlag，当前图服务遥信缓存未提供该字段，
+	// 故暂由 LinkGraphIslandColorSimulation 填充。
+	YxForbidden bool `json:"yxForbidden,omitempty"`
+}
+
+// LinkGraphIslandColorSimulationReqDTO 联络图着色仿真请求（对应 /color/linkGraphIslandColorSimulation）。
+type LinkGraphIslandColorSimulationReqDTO struct {
+	// Ids 待仿真的设备id列表；为空时服务返回空列表，不报错
+	Ids []string `json:"ids"`
 }
 
 type PSRTypeDTO struct {

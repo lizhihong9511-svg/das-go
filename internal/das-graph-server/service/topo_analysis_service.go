@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
-	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/converter"
+	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/FalkorDB/falkordb-go/v2"
@@ -46,6 +46,19 @@ type TopoAnalysisService interface {
 
 	// GetPowerSupplyRangeColor 查询变电站供电范围的着色节点。
 	GetPowerSupplyRangeColor(ctx context.Context, graphId string, stationId string) ([]*api.NodeDTO, error)
+
+	// LinkGraphIslandColorSimulation 联络图开关状态着色仿真。
+	//
+	// 与 IslandColor 的区别：本方法不做电气岛连通分量划分，
+	// 仅按指定设备的实时开关状态（SwitchPos 遥信）逐个着色：
+	//   - 开关节点且处于断开状态 → IslandNo=-1, ElectricEnum=NOT_ELECTRIC
+	//   - 其余设备              → IslandNo=1,  ElectricEnum=ELECTRIC
+	//
+	// 用于联络图转供/负荷转移方案预演时，快速预览一批开关的通断着色。
+	//
+	// ids: 待仿真的设备id列表；为空时返回空列表
+	// 返回: 按 ElectricEnum 排序后的着色结果
+	LinkGraphIslandColorSimulation(ctx context.Context, ids []string) ([]*api.IslandDTO, error)
 
 	// QueryOutputSwitchByFeeder 查询馈线对应的出线开关。
 	QueryOutputSwitchByFeeder(ctx context.Context, feederId string) (*api.NodeDTO, error)
@@ -158,7 +171,83 @@ func (t *topoAnalysisService) IslandColor(ctx context.Context, graphId string) (
 	return result, nil
 }
 
-// performDfsPartition 根据节点的连通性进行电气岛编号分组
+// LinkGraphIslandColorSimulation 联络图开关状态着色仿真。
+//
+// 对应 Java ColorServiceImpl.linkGraphIslandColorSimulation。
+// 注意：Java 版本不做电气岛连通分量划分，仅按开关通断状态逐个着色，
+// 因此全部设备默认归属 islandNo=1，断开开关单独标记为 -1。
+func (t *topoAnalysisService) LinkGraphIslandColorSimulation(ctx context.Context, ids []string) ([]*api.IslandDTO, error) {
+	// 与 Java CollectionUtil.isEmpty 保持一致：空列表直接返回空结果，不报错
+	if len(ids) == 0 {
+		return []*api.IslandDTO{}, nil
+	}
+
+	// 1. 查询这些设备的 SwitchPos 遥信数据
+	deviceIds := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if strings.TrimSpace(id) != "" {
+			deviceIds[id] = struct{}{}
+		}
+	}
+	if len(deviceIds) == 0 {
+		return []*api.IslandDTO{}, nil
+	}
+
+	toolbox, ok := t.srv.TopoToolbox().(*topoToolBoxSrv)
+	if !ok {
+		return nil, errors.WithCode(code.ErrBusinessCode, "拓扑工具集不可用")
+	}
+	yxData, err := toolbox.batchQueryDeviceYxData(ctx, deviceIds, ":SwitchPos")
+	if err != nil {
+		dasmiddleware.ErrorfCtx(ctx, "[拓扑分析] LinkGraphIslandColorSimulation 查询遥信失败 err=%v", err)
+		return nil, err
+	}
+
+	// 2. 查询这些设备的图节点属性
+	nodes, err := toolbox.GetGraphNodeByIds(ctx, ids)
+	if err != nil {
+		dasmiddleware.ErrorfCtx(ctx, "[拓扑分析] LinkGraphIslandColorSimulation 查询节点失败 err=%v", err)
+		return nil, err
+	}
+
+	// 3. 逐个着色
+	result := make([]*api.IslandDTO, 0, len(nodes))
+	for _, node := range nodes {
+		if node == nil {
+			continue
+		}
+		// 注入实时遥信，使 IsClosed() 按 SwitchPos 判定
+		if yx, ok := yxData[node.ID+":SwitchPos"]; ok {
+			node.SetYxPropValue("SwitchPos", yx)
+		}
+
+		dto := &api.IslandDTO{
+			IslandNo:     1,
+			ID:           node.ID,
+			MRID:         node.GetProperty("mRID"),
+			Type:         node.Type,
+			Name:         node.Name,
+			GraphID:      node.GetProperty("fileName"),
+			BaseVoltage:  node.GetProperty("BaseVoltage"),
+			ElectricEnum: "ELECTRIC",
+		}
+
+		// 开关节点且断开 → 单独标记
+		if node.HasLabel("Switch") && !node.IsClosed() {
+			dto.IslandNo = -1
+			dto.ElectricEnum = "NOT_ELECTRIC"
+		}
+		result = append(result, dto)
+	}
+
+	// 4. 按 ElectricEnum 排序（复用 IslandColor 的排序规则）
+	result = t.sortIslandDTOs(result)
+
+	dasmiddleware.InfofCtx(ctx, "[拓扑分析] LinkGraphIslandColorSimulation 完成 idCount=%d resultCount=%d",
+		len(ids), len(result))
+	return result, nil
+}
+
 // performDfsPartition 根据节点的连通性进行电气岛编号分组
 func (t *topoAnalysisService) performDfsPartition(graph *model.Graph) map[int][]*model.GraphNode {
 	if graph == nil || len(graph.GraphNodes) == 0 || len(graph.AdjacencyList) == 0 {

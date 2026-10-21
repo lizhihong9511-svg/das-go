@@ -41,6 +41,7 @@ func initRouter(g *gin.Engine) {
 	controller.InstallTopoAnalysisRouter(g, srv)
 	controller.InstallBalanceRouter(g, srv)
 	controller.InstallFaultRecoveryRouter(g, srv)
+	controller.InstallSnapRouter(g, srv)
 }
 
 func installMiddleware(g *gin.Engine) {
