@@ -70,7 +70,7 @@ func (s *Service) HandleYxChangeSignal(
 			feederDTO, err := dasGraphClient.TopoAnalysisService().QueryFeederByOutputSwitchId(ctx, equipmentMrid)
 			if err != nil {
 				log.Error("调用拓扑分析服务查询馈线信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
-				return
+				continue
 			}
 			if feederMrid == "" {
 				feederMrid = feederDTO.ID
