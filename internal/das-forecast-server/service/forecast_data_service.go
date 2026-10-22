@@ -907,7 +907,7 @@ func (f forecastDataService) computeEnergyInRange(context *gin.Context, dto api.
 	if total == 0 {
 		return 0
 	}
-	return total * intervalHours
+	return roundToDecimals(total*intervalHours, 2)
 }
 
 // isPhotovoltaicModel 判断 model_type 是否为光伏场景（大小写不敏感）。
@@ -1080,12 +1080,20 @@ func (f forecastDataService) DecomposeLoadCurve(context *gin.Context, dto api.De
 	}
 
 	// 4. 拉取过去 7 天历史窗口：histStart ~ tStart（前开后闭，避免重复预测起点）。
+	//
+	//    数据源为本地 history_real_data 月分表（由每日 00:05 历史补数任务写入），
+	//    不再走上游 HTTP 接口：
+	//      1. 避免每次分解都依赖外部服务，接口可用性与延迟不受上游影响；
+	//      2. 本地表与预测数据同源同为本地存储，口径一致；
+	//      3. 定时任务与手动预测链路均已改为读本地历史库，保持全系统口径统一。
+	//
+	//    区间语义对齐 ListHistoryLoad：起止均含（DTO 注释为"含"），
+	//    而 buildTypicalDayBase 只取 tStart 之前的样本，tStart 当刻不影响基准曲线。
 	histStart := tStart.AddDate(0, 0, -forecastTypicalDayHistoryDays)
 	histEnd := tStart
-	histRows, err := f.ListHistoryLoad(context, dto.Mrid,
+	histRows, err := f.listHistoryLoadFromLocal(context, dto.Mrid, dto.ModelType,
 		histStart.Format("2006-01-02 15:04:05"),
 		histEnd.Format("2006-01-02 15:04:05"),
-		dto.ModelType,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("拉取历史负荷失败: %w", err)
@@ -1121,14 +1129,79 @@ func (f forecastDataService) DecomposeLoadCurve(context *gin.Context, dto api.De
 	}, nil
 }
 
-// buildTypicalDayBase 用过去 7 天同时刻的预测中位数作为基础负荷基准曲线。
+// listHistoryLoadFromLocal 从本地 history_real_data 月分表查历史负荷点，
+// 供典型日分解（DecomposeLoadCurve）使用。
+//
+// 与 ListHistoryLoad 的差异：
+//   - 数据源：本地 history_real_data 表，而非上游 yfk-data-query HTTP 接口；
+//   - 过滤：按 mrid + model_type + 时间区间（不再按设备类型白名单派生）。
+//
+// 返回 api.TrainLoadPoint（Time / Power）以保持与 buildTypicalDayBase 的入参契约一致，
+// 使调用方无需感知数据源变化。
+//
+// 时间区间按 record_time 精确匹配字符串，与 history_real_data 的存储格式一致
+// （该列由 List/BatchSave 统一以 "2006-01-02 15:04:05" 写入）。
+// 跨月：按起止时间枚举月份子表逐月查询后合并，月份升序保证结果整体时间有序。
+func (f forecastDataService) listHistoryLoadFromLocal(
+	context *gin.Context,
+	mrid, modelType, startTime, endTime string,
+) ([]*api.TrainLoadPoint, error) {
+	if mrid == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "mrid不能为空")
+	}
+	if startTime == "" || endTime == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "请传入 start_time/end_time")
+	}
+	// 仅用于校验格式与区间顺序，实际查询按原始字符串下发（与该表存储格式一致）。
+	start, err := time.ParseInLocation("2006-01-02 15:04:05", startTime, time.Local)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "start_time格式错误")
+	}
+	end, err := time.ParseInLocation("2006-01-02 15:04:05", endTime, time.Local)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "end_time格式错误")
+	}
+	if end.Before(start) {
+		return nil, errors.WithCode(code.ErrBusinessCode, "end_time不能早于start_time")
+	}
+
+	svc := f.srv.HistoryRealDataService()
+	if svc == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "历史实时数据服务未初始化")
+	}
+
+	rows, err := svc.List(context, api.HistoryRealDataQueryDTO{
+		Mrid:      mrid,
+		ModelType: modelType,
+		StartTime: startTime,
+		EndTime:   endTime,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("查询 history_real_data 失败: %w", err)
+	}
+
+	out := make([]*api.TrainLoadPoint, 0, len(rows))
+	for _, r := range rows {
+		if r == nil || r.RecordTime == "" {
+			continue
+		}
+		out = append(out, &api.TrainLoadPoint{
+			Time:  r.RecordTime,
+			Power: r.Value,
+		})
+	}
+	return out, nil
+}
+
+// buildTypicalDayBase 用过去 7 天同时刻的历史实测值中位数作为基础负荷基准曲线。
 //
 // 严格要求：
 //  1. 历史数据必须覆盖满 7 天 × 96 个 15min 桶（至少 7 × 96 = 672 个有效样本）；
 //     任何一天或任何 15min 桶缺失都直接返回错误。
 //  2. 不做降级 / 估算 / 部分填充。
 //
-// 输入：histRows 为 ListHistoryLoad 返回的历史预测点；
+// 输入：histRows 为 listHistoryLoadFromLocal 返回的历史实测负荷点
+// （数据源 history_real_data 月分表）；
 //
 //	tStart 为预测区间起点（用于确定"同时刻"= 同 15min 桶）。
 //
@@ -1150,40 +1223,89 @@ func buildTypicalDayBase(histRows []*api.TrainLoadPoint, tStart time.Time) ([]fl
 			continue
 		}
 		// 用 TimeStr（"yyyy-MM-dd HH:mm:ss"）解析得到 time.Time，
-		//   避免上游毫秒戳 / 本地秒级 ts 转换时引入的秒级抖动与桶定位偏移；
-		//   与 ListHistoryLoad 端传递的 TimeStr 同源，1:1 还原。
+		//   与history_real_data.record_time 存储格式 1:1 对应，无时区/精度二次转换。
 		ht, err := time.ParseInLocation("2006-01-02 15:04:05", h.Time, time.Local)
 		if err != nil {
 			continue
 		}
-		// 仅保留 7 天窗口内的数据（防 ListHistoryLoad 多查冗余数据）。
+		// 仅保留 [anchorStart-7d, anchorStart) 窗口内的数据（防上游多查冗余数据）。
 		if ht.Before(anchorStart.AddDate(0, 0, -forecastTypicalDayHistoryDays)) || !ht.Before(anchorStart) {
 			continue
 		}
-		dayOffset := -int(anchorStart.Sub(ht).Hours() / 24.0)               // -7..-1
-		dayBucket := int(ht.Sub(anchorStart).Minutes()/15.0) - dayOffset*96 // 0..95
-		if dayBucket < 0 || dayBucket >= 96 {
+		// 定位"第几天 / 当天第几个 15min 桶"，全部用整型时间差计算。
+		//
+		// 不能用 anchorStart.Sub(ht).Hours()/24.0 这类浮点写法：
+		//   跨天时结果是 -143.9999999 而非 -144，int() 截断会让 dayOffset 偏一天，
+		//   进而 dayBucket 越界被 continue 丢弃，表现为"某天只有 1/96 个桶"。
+		// 改用 Unix 秒整除 + 向下取整，与本地时区的自然日边界严格对齐。
+		deltaSec := anchorStart.Unix() - ht.Unix() // > 0
+		if deltaSec <= 0 {
 			continue
 		}
-		bucketToSamples[dayBucket] = append(bucketToSamples[dayBucket], h.Power)
+		// dayOffset: 距离锚点向前第几天，取值区间 [-7, -1]。
+		//
+		// 向上取整（+86399 再整除 86400）保证 ht 当天 00:00:00 归到"1 天前"而不是"2 天前"：
+		//   deltaSec=86400（昨天 00:00）→ dayOffset=-1
+		//   deltaSec=43200（昨天 12:00）→ dayOffset=-1
+		//   deltaSec=604800（7 天前 00:00）→ dayOffset=-7
+		dayOffset := -int((deltaSec + 86399) / 86400)
+		// 仅保留 [-7, -1]：超出 7 天的窗口外数据，或刚好落在锚点当天的数据，都丢弃。
+		// 注意不能写成 `dayOffset > -7`：那样会把 -1..-6 全部误杀，
+		// 只剩 -7 一天，表现为"672 行数据却只识别出 1 天"。
+		if dayOffset > -1 || dayOffset < -forecastTypicalDayHistoryDays {
+			continue
+		}
+		// dayBucket: 该天内的 15min 序号（0..95）= 距当天 00:00 的分钟数 / 15。
+		// 同样不能用 .Minutes()/15.0（浮点）：跨天差值可能出现 14.999999999，
+		// int() 截断后桶号偏一。这里继续用 Unix 秒整除，保证桶号精确。
+		dayBase := anchorStart.AddDate(0, 0, dayOffset)
+		secOfDay := ht.Unix() - dayBase.Unix() // 0 .. 86399
+		if secOfDay < 0 || secOfDay >= 86400 {
+			continue
+		}
+		minuteOfDay := int(secOfDay / 900) // 0..95
+		if minuteOfDay < 0 || minuteOfDay >= 96 {
+			continue
+		}
+		// 二次校验：桶起点必须与 ht 落在同一个自然日 15min 整点上，
+		//   排除 15min 整倍数之外的时间点（如上游脏数据的 07:03:20）。
+		bucketStart := dayBase.Add(time.Duration(minuteOfDay) * 15 * time.Minute)
+		if !bucketStart.Equal(ht) {
+			continue
+		}
+
+		bucketToSamples[minuteOfDay] = append(bucketToSamples[minuteOfDay], h.Power)
 		coveredDays[dayOffset] = struct{}{}
 		if _, ok := coveredBucketsByDay[dayOffset]; !ok {
 			coveredBucketsByDay[dayOffset] = make(map[int]struct{}, 96)
 		}
-		coveredBucketsByDay[dayOffset][dayBucket] = struct{}{}
+		coveredBucketsByDay[dayOffset][minuteOfDay] = struct{}{}
 	}
 
 	// 2. 严格要求：必须覆盖满 7 天 × 96 桶 = 672 个样本。
+	//    任一天缺桶即报错，避免用残缺样本算出偏差的基准曲线。
 	if len(coveredDays) < forecastTypicalDayHistoryDays {
 		return nil, errors.WithCode(code.ErrBusinessCode,
-			"历史样本不足%d天（实际=%d天），无法进行典型日分解",
-			forecastTypicalDayHistoryDays, len(coveredDays))
+			"历史样本不足%d天（实际=%d天，窗口=[%s, %s)），无法进行典型日分解",
+			forecastTypicalDayHistoryDays, len(coveredDays),
+			anchorStart.AddDate(0, 0, -forecastTypicalDayHistoryDays).Format("2006-01-02 15:04:05"),
+			anchorStart.Format("2006-01-02 15:04:05"))
 	}
 	for dayOffset, buckets := range coveredBucketsByDay {
 		if len(buckets) < 96 {
+			// 列出缺失的桶序号，便于直接定位是哪个时段没数据
+			// （常见原因：历史补数任务漏跑、某时段设备离线、上游未上报）。
+			missing := make([]int, 0, 96-len(buckets))
+			for b := 0; b < 96; b++ {
+				if _, ok := buckets[b]; !ok {
+					missing = append(missing, b)
+				}
+			}
 			return nil, errors.WithCode(code.ErrBusinessCode,
-				"历史第%d天 15min 桶不完整（%d/96），无法进行典型日分解",
-				-dayOffset, len(buckets))
+				"历史第%d天（%s）15min 桶不完整（%d/96），缺失桶序号=%v，无法进行典型日分解",
+				-dayOffset,
+				anchorStart.AddDate(0, 0, dayOffset).Format("2006-01-02"),
+				len(buckets), missing)
 		}
 	}
 

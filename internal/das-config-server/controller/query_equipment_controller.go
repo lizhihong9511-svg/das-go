@@ -190,5 +190,8 @@ func (ctrl QueryEquipmentController) QueryTerminalSecondLedger(context *gin.Cont
 }
 
 func (ctrl QueryEquipmentController) QueryPhotovoltaicCapacity(context *gin.Context) {
-
+	radioAreaMrid := context.Query("radiAreaMrid")
+	mrid := context.Query("mrid")
+	res, err := ctrl.queryEquipmentService.QueryPhotovoltaicCapacity(context, radioAreaMrid, mrid)
+	response.WriteYfkResponse(context, err, res)
 }

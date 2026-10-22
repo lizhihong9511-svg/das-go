@@ -256,6 +256,7 @@ type QueryEquipmentService interface {
 	PageOneNoParent(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*equipment.EquipmentPageVO, int, error)
 	DeleteEquipmentPartPoint(c *gin.Context, dto equipment.DeleteEquipmentPartPointDTO) (bool, error)
 	QueryTerminalSecondLedger(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*equipment.TerminalSecondLedgerVO, error)
+	QueryPhotovoltaicCapacity(c *gin.Context, radioAreaMrid string, mrid string) (float64, error)
 }
 
 // StationService 厂站服务接口

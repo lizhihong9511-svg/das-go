@@ -9,8 +9,10 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
@@ -36,6 +38,7 @@ func newQueryEquipmentService(srv srv_interface.Service) srv_interface.QueryEqui
 
 const (
 	SwitchEquipmentTypeId = 10007
+	PhotovoltaicTypeId    = 10012
 )
 
 func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQueryVO) ([]*equipment.SwitchEquipmentVO, error) {
@@ -362,4 +365,45 @@ func (s queryEquipmentService) QueryTerminalSecondLedger(c *gin.Context, dto equ
 		list = append(list, vo)
 	}
 	return list, nil
+}
+
+func (s queryEquipmentService) QueryPhotovoltaicCapacity(c *gin.Context, radioAreaMrid string, mrid string) (float64, error) {
+	if mrid == "" && radioAreaMrid == "" {
+		return 0.0, errors.WithCode(code.ErrBusinessCode, "传参不能为空")
+	}
+	query := s.srv.Store().GetGORMDB().WithContext(c).Model(tbaseequipment.TBaseEquipment{}).Where("equipment_type = ?", PhotovoltaicTypeId)
+	if mrid != "" {
+		query = query.Where("mrid = ?", mrid)
+	}
+	if radioAreaMrid != "" {
+		query = query.Where("radio_area_mrid = ?", radioAreaMrid)
+	}
+	var equipments []*tbaseequipment.TBaseEquipment
+	err := query.Find(equipments).Error
+	if err != nil {
+		return 0.0, err
+	}
+	//解析xml文件
+	var capacity float64
+	if len(equipments) > 0 {
+		for _, baseEquipment := range equipments {
+			// 解析XML模板文件获取额定电流
+			xmlModelUtil := common.NewXmlModelUtil()
+			baseEquipmentSmalltypeDto := &common.XmlTypeDto{}
+			err := xmlModelUtil.ParseXMLToModel(*baseEquipment.LedgerCase, baseEquipmentSmalltypeDto)
+			if err == nil && baseEquipmentSmalltypeDto.ObjectModelLedger != nil {
+				for _, modelXML := range baseEquipmentSmalltypeDto.ObjectModelLedger {
+					if modelXML.Name == "RatedCapacity" {
+						if ratedCapacityStr := modelXML.Mrid; ratedCapacityStr != "" {
+							if ratedCapacity, err := strconv.ParseFloat(ratedCapacityStr, 64); err == nil {
+								capacity += ratedCapacity
+							}
+						}
+						break
+					}
+				}
+			}
+		}
+	}
+	return capacity, nil
 }
