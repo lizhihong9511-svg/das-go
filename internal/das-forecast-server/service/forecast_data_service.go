@@ -1058,7 +1058,8 @@ func (f forecastDataService) DecomposeLoadCurve(context *gin.Context, dto api.De
 		return nil, fmt.Errorf("查询预测曲线失败: %w", err)
 	}
 	if len(points) == 0 {
-		return nil, errors.WithCode(code.ErrBusinessCode, "预测区间内没有可用数据，无法分解")
+		log.Infof("预测区间内没有可用数据，无法分解")
+		return nil, nil
 	}
 
 	// 2. 升序排序：跨月合并后顺序不可控，必须按时间戳再排一次。
