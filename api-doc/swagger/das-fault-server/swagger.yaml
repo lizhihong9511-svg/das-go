@@ -1,4 +1,13 @@
 definitions:
+  api.AlarmEventDetail:
+    properties:
+      alarmDesc:
+        description: 告警描述
+        type: string
+      alarmTime:
+        description: 告警时间
+        type: string
+    type: object
   api.AutoProcessDTO:
     properties:
       devRemoteControlTimeOut:
@@ -216,6 +225,68 @@ definitions:
       substationName:
         type: string
     type: object
+  api.FaultLogInfoVO:
+    properties:
+      affectedPriTransNum:
+        description: 受影响专变数量
+        type: integer
+      affectedPubTransNum:
+        description: 受影响公变数量
+        type: integer
+      execMode:
+        description: 执行模式
+        type: string
+      faultAccor:
+        description: 故障发生
+        items:
+          $ref: '#/definitions/api.SwitchLogVO'
+        type: array
+      faultAccorTime:
+        description: 故障发生时间
+        type: string
+      faultAreaDesc:
+        description: 故障区域描述
+        type: string
+      faultIsolation:
+        description: 故障隔离
+        items:
+          $ref: '#/definitions/api.SwitchLogVO'
+        type: array
+      faultType:
+        description: 故障类型
+        type: string
+      independentPower:
+        description: 独立供电
+        items:
+          $ref: '#/definitions/api.SwitchLogVO'
+        type: array
+      lineName:
+        description: 线路名称
+        type: string
+      loadTransaction:
+        description: 负荷转供
+        items:
+          $ref: '#/definitions/api.SwitchLogVO'
+        type: array
+      operator:
+        description: 操作者
+        type: string
+      outagePriTransNum:
+        description: 停电专变数量
+        type: integer
+      outagePubTransNum:
+        description: 停电公变数量
+        type: integer
+      processEndTime:
+        description: 处理结束时间
+        type: string
+      processStartTime:
+        description: 处理开始时间
+        type: string
+      reportNum:
+        description: 故障编号
+        type: string
+    type: object
   api.FaultMonitorItemDTO:
     properties:
       children:
@@ -356,6 +427,9 @@ definitions:
       faultDevice:
         description: 设备名称（用于模糊查询跳闸开关名称）
         type: string
+      faultDeviceId:
+        description: 设备Id
+        type: string
       faultRecoveryTypeEnum:
         allOf:
         - $ref: '#/definitions/enums.FaultRecoveryTypeEnum'
@@ -383,6 +457,9 @@ definitions:
       pageSize:
         description: 每页大小
         type: integer
+      regionId:
+        description: 区域id
+        type: string
       stationId:
         description: 变电站id
         type: string
@@ -411,6 +488,34 @@ definitions:
         description: 区域id
         type: string
     type: object
+  api.IslandDTO:
+    properties:
+      baseVoltage:
+        type: string
+      electricEnum:
+        type: string
+      graphId:
+        description: |-
+          GraphID 所属图形id（对应 Java IslandDTO.graphId，来源节点 fileName 属性）。
+          用于前端按图分组展示；未赋值时序列化为空字符串。
+        type: string
+      id:
+        type: string
+      islandNo:
+        type: integer
+      mrid:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
+      yxForbidden:
+        description: |-
+          YxForbidden 遥信是否被禁止（对应 Java IslandDTO.yxForbidden）。
+          依赖遥信的人工置数标志 manualFlag，当前图服务遥信缓存未提供该字段，
+          故暂由 LinkGraphIslandColorSimulation 填充。
+        type: boolean
+    type: object
   api.IsolationAndLoadShiftDTO:
     properties:
       isolationSchema:
@@ -437,6 +542,9 @@ definitions:
       feederName:
         description: 配电线
         type: string
+      isFixedLine:
+        description: 是否方案固化（固化线路）
+        type: boolean
       isSelected:
         description: 是否选择方案
         type: boolean
@@ -476,53 +584,53 @@ definitions:
     type: object
   api.Operation:
     properties:
-      block_operation_seq:
+      blockOperationSeq:
         type: integer
-      block_scheme_no:
+      blockSchemeNo:
         type: string
-      block_scheme_selected:
+      blockSchemeSelected:
         type: integer
-      control_results:
+      controlResults:
         type: integer
-      create_by:
+      createBy:
         type: string
-      create_time:
+      createTime:
         type: string
-      device_id:
+      deviceId:
         type: string
-      device_name:
+      deviceName:
         type: string
-      fault_id:
+      faultId:
         type: string
-      feeder_id:
+      feederId:
         type: string
-      interval_type:
+      intervalType:
         $ref: '#/definitions/enums.IntervalTypeEnum'
-      main_type:
+      mainType:
         type: string
-      operate_area:
+      operateArea:
         $ref: '#/definitions/enums.OperateAreaEnum'
-      operate_content:
+      operateContent:
         $ref: '#/definitions/enums.OperateContentEnum'
-      operate_result:
+      operateResult:
         $ref: '#/definitions/enums.OperateResultEnum'
-      operation_id:
+      operationId:
         type: string
-      operation_version:
+      operationVersion:
         type: integer
-      process_type:
+      processType:
         $ref: '#/definitions/enums.ProcessTypeEnum'
-      sub_type:
+      subType:
         type: string
-      transfer_block_no:
+      transferBlockNo:
         type: integer
-      try_times:
+      tryTimes:
         type: integer
-      update_by:
+      updateBy:
         type: string
-      update_time:
+      updateTime:
         type: string
-      warn_message:
+      warnMessage:
         type: string
     type: object
   api.OperationInfoVO:
@@ -552,6 +660,47 @@ definitions:
       graphId:
         description: 图id
         type: string
+    type: object
+  api.SaveSectionDTO:
+    properties:
+      equipmentIds:
+        description: EquipmentIds 设备列表
+        items:
+          type: string
+        type: array
+      graphId:
+        description: GraphId 图id
+        type: string
+    type: object
+  api.SectionYcData:
+    properties:
+      equipmentName:
+        description: EquipmentName 设备名称
+        type: string
+      id:
+        description: Id 唯一标识
+        type: string
+      mrid:
+        description: Mrid 点id
+        type: string
+      mridName:
+        description: MridName 测点名
+        type: string
+      qualityCode:
+        description: QualityCode 质量码
+        type: string
+      sectionId:
+        description: SectionId 断面id
+        type: string
+      time:
+        description: Time 时间戳（毫秒）
+        type: integer
+      timeStr:
+        description: TimeStr 时间格式
+        type: string
+      value:
+        description: Value 采集值
+        type: number
     type: object
   api.SimulationRespDTO:
     properties:
@@ -608,6 +757,32 @@ definitions:
         type: integer
       status:
         type: integer
+    type: object
+  api.SwitchLogVO:
+    properties:
+      currentState:
+        description: 当前状态
+        type: string
+      executeState:
+        allOf:
+        - $ref: '#/definitions/enums.OperateResultEnum'
+        description: 执行状态
+      executeTime:
+        description: 执行时间
+        type: string
+      operatorState:
+        description: 操作状态
+        type: string
+      signalType:
+        allOf:
+        - $ref: '#/definitions/enums.SignalTypeEnum'
+        description: 信号类型
+      switchId:
+        description: 开关ID
+        type: string
+      switchName:
+        description: 开关名称
+        type: string
     type: object
   core.Response:
     properties:
@@ -930,6 +1105,20 @@ definitions:
     - ProcessTypeFaultRecovery
     - ProcessTypeIndependentPowerSupply
     - ProcessTypeFinish
+  enums.SignalTypeEnum:
+    enum:
+    - BREAKER_OPEN
+    - BREAKER_CLOSE
+    - PROTECT_ACTION
+    - OVERFLOW_ACTION
+    - ACCIDENT_SUMMARY
+    type: string
+    x-enum-varnames:
+    - SignalBreakerOpen
+    - SignalBreakerClose
+    - SignalProtectAction
+    - SignalOverflowAction
+    - SignalAccidentSummary
   enums.StartConditionEnum:
     enum:
     - TRIP_PROTECT
@@ -1021,32 +1210,6 @@ definitions:
       success:
         type: boolean
     type: object
-  service.PageResult-api_FaultConfigVO:
-    properties:
-      list:
-        items:
-          $ref: '#/definitions/api.FaultConfigVO'
-        type: array
-      page:
-        type: integer
-      pageSize:
-        type: integer
-      total:
-        type: integer
-    type: object
-  service.PageResult-api_FaultRecoveryRecordDTO:
-    properties:
-      list:
-        items:
-          $ref: '#/definitions/api.FaultRecoveryRecordDTO'
-        type: array
-      page:
-        type: integer
-      pageSize:
-        type: integer
-      total:
-        type: integer
-    type: object
   v1.ListMeta:
     properties:
       hasNext:
@@ -1061,18 +1224,134 @@ definitions:
 info:
   contact: {}
 paths:
+  /basic/section/deleteSection:
+    get:
+      consumes:
+      - application/json
+      description: 根据断面id删除断面（清理Redis缓存并删除保存断面涉及的6张表数据）
+      parameters:
+      - description: 断面id
+        in: query
+        name: sectionId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 删除成功返回true
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  type: boolean
+              type: object
+      summary: 删除断面
+      tags:
+      - 运行操作断面管理
+  /basic/section/getYcDataList:
+    get:
+      consumes:
+      - application/json
+      description: 根据断面id查询断面遥测数据列表（对齐Java SectionYcDataController#getYcDataList）
+      parameters:
+      - description: 断面id
+        in: query
+        name: sectionId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 断面遥测数据列表
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.SectionYcData'
+                  type: array
+              type: object
+      summary: 获取断面遥测数据
+      tags:
+      - 运行操作断面管理
+  /basic/section/manualSaveSection:
+    post:
+      consumes:
+      - application/json
+      description: 手动保存断面（遥测/遥信/挂牌/遥控封锁/拓扑），返回断面id
+      parameters:
+      - description: 断面状态（红线图状态，缺省为实时态）
+        in: header
+        name: Status
+        type: string
+      - description: 保存断面参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.SaveSectionDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 保存成功，返回断面id
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  type: string
+              type: object
+      summary: 手动保存断面
+      tags:
+      - 运行操作断面管理
+  /basic/section/status:
+    get:
+      consumes:
+      - application/json
+      description: 根据断面id获取断面开关遥信着色后的电气岛信息
+      parameters:
+      - description: 断面id
+        in: query
+        name: sectionId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 断面状态
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.IslandDTO'
+                  type: array
+              type: object
+      summary: 断面状态
+      tags:
+      - 运行操作断面管理
   /fault/faultYKCmd:
     post:
       consumes:
       - application/json
       description: 根据faultId和faultStepType下发遥控命令
       parameters:
-      - description: 请求参数：faultId,faultStepType
-        in: body
-        name: body
+      - description: 故障ID
+        in: query
+        name: faultId
         required: true
-        schema:
-          type: object
+        type: string
+      - description: 故障步骤类型
+        in: query
+        name: faultStepType
+        type: string
       produces:
       - application/json
       responses:
@@ -1081,6 +1360,42 @@ paths:
           schema:
             $ref: '#/definitions/response.DasResponse'
       summary: 下发遥控命令
+      tags:
+      - 故障处理
+  /fault/getAllFaAreaColour:
+    get:
+      description: 从Redis读取 t_fa_area_alllsonline 的hash数据，返回馈线段ID与名称列表
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 实时获取故障区间所有设备实时着色
+      tags:
+      - 故障处理
+  /fault/getAllFaDevColour:
+    post:
+      consumes:
+      - application/json
+      description: 根据设备ID列表查询实时着色结果，body为设备ID数组（可为空）
+      parameters:
+      - description: 设备ID列表
+        in: body
+        name: body
+        schema:
+          items:
+            type: string
+          type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 实时获取故障设备实时着色
       tags:
       - 故障处理
   /faultAreaColor/getAreaColor:
@@ -1257,13 +1572,17 @@ paths:
       - application/json
       responses:
         "200":
-          description: OK
+          description: 查询成功
           schema:
             allOf:
             - $ref: '#/definitions/core.Response'
             - properties:
                 data:
-                  $ref: '#/definitions/service.PageResult-api_FaultConfigVO'
+                  items:
+                    $ref: '#/definitions/api.FaultConfigVO'
+                  type: array
+                meta:
+                  $ref: '#/definitions/v1.ListMeta'
               type: object
       summary: 分页查询配置列表
       tags:
@@ -1396,10 +1715,14 @@ paths:
       - application/json
       description: 隔离故障
       parameters:
-      - description: 请求参数：faultId
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      - description: 请求参数：faultId（query 未传时生效）
         in: body
         name: body
-        required: true
         schema:
           type: object
       produces:
@@ -1418,10 +1741,14 @@ paths:
       - application/json
       description: 恢复故障前状态
       parameters:
-      - description: 请求参数：faultId
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      - description: 请求参数：faultId（query 未传时生效）
         in: body
         name: body
-        required: true
         schema:
           type: object
       produces:
@@ -1440,10 +1767,14 @@ paths:
       - application/json
       description: 根据故障ID获取操作票序列
       parameters:
-      - description: 请求参数：faultId
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      - description: 请求参数：faultId（query 未传时生效）
         in: body
         name: body
-        required: true
         schema:
           type: object
       produces:
@@ -1469,12 +1800,11 @@ paths:
       - application/json
       description: 计算负荷转供
       parameters:
-      - description: 请求参数：faultId
-        in: body
-        name: body
+      - description: 故障ID
+        in: query
+        name: faultId
         required: true
-        schema:
-          type: object
+        type: string
       produces:
       - application/json
       responses:
@@ -1491,10 +1821,14 @@ paths:
       - application/json
       description: 根据故障ID分析负荷转供方案
       parameters:
-      - description: 请求参数：faultId
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      - description: 请求参数：faultId（query 未传时生效）
         in: body
         name: body
-        required: true
         schema:
           type: object
       produces:
@@ -1514,37 +1848,20 @@ paths:
       summary: 转供方案分析
       tags:
       - 故障处理
-  /faultProcessRecord/monitor:
-    get:
-      consumes:
-      - application/json
-      description: 自愈记录监视
-      parameters:
-      - description: 故障Id
-        in: query
-        name: faultId
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.DasResponse'
-      summary: 自愈记录监视
-      tags:
-      - 故障处理
   /faultProcessRecord/queryFaultStageRecord:
     post:
       consumes:
       - application/json
       description: 根据故障ID查询故障可视化监视信息
       parameters:
-      - description: 请求参数：faultId
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      - description: 请求参数：faultId（query 未传时生效）
         in: body
         name: body
-        required: true
         schema:
           type: object
       produces:
@@ -1568,10 +1885,14 @@ paths:
       - application/json
       description: 解除故障区间
       parameters:
-      - description: 请求参数：faultId
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      - description: 请求参数：faultId（query 未传时生效）
         in: body
         name: body
-        required: true
         schema:
           type: object
       produces:
@@ -1622,61 +1943,47 @@ paths:
       - application/json
       responses:
         "200":
-          description: OK
+          description: 查询成功
           schema:
             allOf:
             - $ref: '#/definitions/core.Response'
             - properties:
                 data:
-                  $ref: '#/definitions/service.PageResult-api_FaultRecoveryRecordDTO'
+                  items:
+                    $ref: '#/definitions/api.FaultRecoveryRecordDTO'
+                  type: array
+                meta:
+                  $ref: '#/definitions/v1.ListMeta'
               type: object
       summary: 分页查询故障记录
       tags:
       - 故障自愈记录
-  /faultSimulation/saveFaultSimulationScheme:
-    post:
+  /feeder/faultLogInfoByFaultId:
+    get:
       consumes:
       - application/json
-      description: 生成自愈总览记录
+      description: 根据自愈故障ID查询真实故障动作日志与转供统计
       parameters:
-      - description: 请求参数
-        in: body
-        name: body
+      - description: 故障ID
+        in: query
+        name: faultId
         required: true
-        schema:
-          $ref: '#/definitions/api.GraphInfoVO'
+        type: string
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.DasResponse'
-      summary: 生成自愈总览记录
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.FaultLogInfoVO'
+              type: object
+      summary: 故障自愈动作分析报告（按故障ID）
       tags:
-      - 故障模拟
-  /faultSimulation/updateFaultSimulationScheme:
-    post:
-      consumes:
-      - application/json
-      description: 更新自愈总览记录
-      parameters:
-      - description: 请求参数
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/api.OperationInfoVO'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.DasResponse'
-      summary: 更新自愈总览记录
-      tags:
-      - 故障模拟
+      - 馈线自动化
   /feeder/faultSimulation:
     get:
       consumes:
@@ -1708,4 +2015,200 @@ paths:
       summary: 故障模拟
       tags:
       - 馈线自动化
+  /feeder/faultSimulationLogInfo:
+    get:
+      consumes:
+      - application/json
+      description: 根据拓扑图ID、设备ID与故障ID查询故障模拟过程开关动作日志
+      parameters:
+      - description: 拓扑图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      - description: 设备ID
+        in: query
+        name: deviceId
+        required: true
+        type: string
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.FaultLogInfoVO'
+              type: object
+      summary: 故障模拟日志记录
+      tags:
+      - 馈线自动化
+  /feeder/faultSimulationLogInfoByFaultId:
+    get:
+      consumes:
+      - application/json
+      description: 根据自愈故障ID查询故障模拟过程开关动作日志
+      parameters:
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.FaultLogInfoVO'
+              type: object
+      summary: 故障模拟日志记录（按故障ID）
+      tags:
+      - 馈线自动化
+  /feeder/getFaultEventDetail:
+    get:
+      consumes:
+      - application/json
+      description: 根据故障ID查询事件明细（故障发生/故障隔离/负荷转供）
+      parameters:
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.AlarmEventDetail'
+                  type: array
+              type: object
+      summary: 故障事件详情
+      tags:
+      - 馈线自动化
+  /feeder/monitor:
+    get:
+      consumes:
+      - application/json
+      description: 根据故障ID查询自愈记录监视信息
+      parameters:
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.FaultMonitorRespDTO'
+              type: object
+      summary: 自愈记录监视
+      tags:
+      - 馈线自动化
+  /feeder/monitorDriveWithEquipment:
+    get:
+      consumes:
+      - application/json
+      description: 按故障模拟流程向调试界面推送开关变位消息
+      parameters:
+      - description: 拓扑图ID
+        in: query
+        name: graphId
+        required: true
+        type: string
+      - description: 设备ID
+        in: query
+        name: deviceId
+        required: true
+        type: string
+      - description: 故障ID
+        in: query
+        name: faultId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  type: boolean
+              type: object
+      summary: 带线设备传动过程监视触发
+      tags:
+      - 馈线自动化
+  /newSimulation/saveFaultSimulationScheme:
+    post:
+      consumes:
+      - application/json
+      description: 生成自愈总览记录
+      parameters:
+      - description: 请求参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.GraphInfoVO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 生成自愈总览记录
+      tags:
+      - 故障模拟
+  /newSimulation/updateFaultSimulationScheme:
+    post:
+      consumes:
+      - application/json
+      description: 更新自愈总览记录
+      parameters:
+      - description: 请求参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.OperationInfoVO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.DasResponse'
+      summary: 更新自愈总览记录
+      tags:
+      - 故障模拟
 swagger: "2.0"

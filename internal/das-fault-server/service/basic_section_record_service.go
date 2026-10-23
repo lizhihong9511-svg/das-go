@@ -160,13 +160,22 @@ func (s *sectionRecordService) ManualSaveSection(ctx context.Context, req *api.S
 		FeederId:          feederId,
 	}
 
-	// 5条基础数据记录：遥信/遥测/遥控封锁(实时) + 挂牌 + 拓扑(模型)
-	sectionDataList := []*api.SectionData{
-		buildSectionData(sectionId, feederName+"遥信数据", sectionDataTypeRealTime, now, graphId, feederId),
-		buildSectionData(sectionId, feederName+"遥测数据", sectionDataTypeRealTime, now, graphId, feederId),
-		buildSectionData(sectionId, feederName+"遥控封锁", sectionDataTypeRealTime, now, graphId, feederId),
-		buildSectionData(sectionId, feederName+"挂牌数据", sectionDataTypeTag, now, graphId, feederId),
-		buildSectionData(sectionId, feederName+"拓扑数据", sectionDataTypeModel, now, graphId, feederId),
+	// 基础数据记录：仅保存实际查询到数据的数据类型（遥信/遥测/遥控封锁(实时) + 挂牌 + 拓扑(模型)）
+	var sectionDataList []*api.SectionData
+	if len(yxList) > 0 {
+		sectionDataList = append(sectionDataList, buildSectionData(sectionId, feederName+"遥信数据", sectionDataTypeRealTime, now, graphId, feederId))
+	}
+	if len(ycList) > 0 {
+		sectionDataList = append(sectionDataList, buildSectionData(sectionId, feederName+"遥测数据", sectionDataTypeRealTime, now, graphId, feederId))
+	}
+	if len(remoteCtlSet) > 0 {
+		sectionDataList = append(sectionDataList, buildSectionData(sectionId, feederName+"遥控封锁", sectionDataTypeRealTime, now, graphId, feederId))
+	}
+	if len(tagList) > 0 {
+		sectionDataList = append(sectionDataList, buildSectionData(sectionId, feederName+"挂牌数据", sectionDataTypeTag, now, graphId, feederId))
+	}
+	if snapName != "" {
+		sectionDataList = append(sectionDataList, buildSectionData(sectionId, feederName+"拓扑数据", sectionDataTypeModel, now, graphId, feederId))
 	}
 
 	// 遥测数据映射（Java quirk：description为空时mridName存null，否则存mrid）
@@ -280,12 +289,16 @@ func (s *sectionRecordService) ManualSaveSection(ctx context.Context, req *api.S
 			return errors.WithCode(code.ErrBusinessCode, "保存断面记录失败: %v", err)
 		}
 		log.Info("保存断面记录成功")
-		// 保存5条基础数据记录
-		if err := tx.SectionDataRepository().SaveBatch(ctx, sectionDataList); err != nil {
-			log.Error("保存断面数据失败", zap.Error(err))
-			return errors.WithCode(code.ErrBusinessCode, "保存断面数据失败: %v", err)
+		// 保存基础数据记录（仅包含实际查询到数据的类型）
+		if len(sectionDataList) > 0 {
+			if err := tx.SectionDataRepository().SaveBatch(ctx, sectionDataList); err != nil {
+				log.Error("保存断面数据失败", zap.Error(err))
+				return errors.WithCode(code.ErrBusinessCode, "保存断面数据失败: %v", err)
+			}
+			log.Info("保存断面数据(SectionData)成功")
+		} else {
+			log.Info("无断面基础数据记录")
 		}
-		log.Info("保存断面数据(SectionData)成功")
 		// 保存遥测数据
 		if len(sectionYcDataList) > 0 {
 			if err := tx.SectionYcDataRepository().SaveBatch(ctx, sectionYcDataList); err != nil {
