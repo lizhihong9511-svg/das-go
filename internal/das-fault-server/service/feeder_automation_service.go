@@ -435,6 +435,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 	if err != nil {
 		return nil, fmt.Errorf("查询故障区域开关失败: %w", err)
 	}
+	if len(faultAreaNodeDTOList) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询故障区域失败(SearchFaultAreaSwitchBySwitchId)")
+	}
 	faultAreaIds := make([]string, 0, len(faultAreaNodeDTOList))
 	faultAreaNames := make([]string, 0, len(faultAreaNodeDTOList))
 	for _, n := range faultAreaNodeDTOList {
