@@ -379,7 +379,10 @@ func (s queryEquipmentService) QueryPhotovoltaicCapacity(c *gin.Context, radioAr
 		query = query.Where("radio_area_mrid = ?", radioAreaMrid)
 	}
 	var equipments []*tbaseequipment.TBaseEquipment
-	err := query.Find(equipments).Error
+	// 必须传 &equipments：GORM 内部对参数做 reflect.MakeSlice 后回写，
+	// 传切片值（nil slice）会得到 unaddressable value 并 panic：
+	//   reflect: reflect.Value.Set using unaddressable value
+	err := query.Find(&equipments).Error
 	if err != nil {
 		return 0.0, err
 	}
