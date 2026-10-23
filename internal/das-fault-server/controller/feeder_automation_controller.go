@@ -68,8 +68,8 @@ func (c *FeederAutomationController) faultSimulation(ctx *gin.Context) {
 // @Summary     自愈记录监视
 // @Description 根据故障ID查询自愈记录监视信息
 // @Tags        馈线自动化
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       faultId query string true "故障ID"
 // @Success     200 {object} response.DasResponse{data=api.FaultMonitorRespDTO}
 // @Router      /feeder/monitor [get]

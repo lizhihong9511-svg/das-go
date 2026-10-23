@@ -86,7 +86,8 @@ func (c *FaultController) getAllFaDevColour(ctx *gin.Context) {
 // @Tags        故障处理
 // @Accept      json
 // @Produce     json
-// @Param       body body object true "请求参数：faultId,faultStepType"
+// @Param       faultId query string true "故障ID"
+// @Param       faultStepType query string false "故障步骤类型"
 // @Success     200 {object} response.DasResponse
 // @Router      /fault/faultYKCmd [post]
 func (c *FaultController) faultYKCmd(ctx *gin.Context) {

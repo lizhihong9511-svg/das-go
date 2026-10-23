@@ -50,8 +50,8 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 // @Summary     获取故障可视化过程
 // @Description 根据故障ID查询故障可视化监视信息
 // @Tags        故障处理
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       faultId query string true "故障ID"
 // @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse{data=api.FaultMonitorRespDTO}
@@ -82,8 +82,8 @@ func (c *FaultProcessRecordController) queryFaultStageRecord(ctx *gin.Context) {
 // @Summary     转供方案分析
 // @Description 根据故障ID分析负荷转供方案
 // @Tags        故障处理
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       faultId query string true "故障ID"
 // @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse{data=[]api.LoadTransferAnalysisDTO}
@@ -113,8 +113,8 @@ func (c *FaultProcessRecordController) loadTransferAnalysis(ctx *gin.Context) {
 // @Summary     操作票序列返回
 // @Description 根据故障ID获取操作票序列
 // @Tags        故障处理
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       faultId query string true "故障ID"
 // @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse{data=[]api.Operation}
@@ -144,8 +144,8 @@ func (c *FaultProcessRecordController) getOperationTicketSequence(ctx *gin.Conte
 // @Summary     方案确认
 // @Description 确认负荷转供方案
 // @Tags        故障处理
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       body body []api.LoadTransferAnalysisDTO true "转供方案列表"
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/confirmScheme [post]
@@ -174,8 +174,8 @@ func (c *FaultProcessRecordController) confirmScheme(ctx *gin.Context) {
 // @Summary     方案执行1单步
 // @Description 单步执行操作票方案
 // @Tags        故障处理
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       body body api.Operation true "单步执行操作票方案"
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/executeSchemeOne [post]
@@ -199,8 +199,8 @@ func (c *FaultProcessRecordController) executeSchemeOne(ctx *gin.Context) {
 // @Summary     顺序执行操作票方案
 // @Description 顺序执行操作票方案
 // @Tags        故障处理
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       body body object true "请求参数：faultId,executeMethod"
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/executeScheme [post]
@@ -247,8 +247,8 @@ func (c *FaultProcessRecordController) executeScheme(ctx *gin.Context) {
 // @Summary     解除故障区间
 // @Description 解除故障区间
 // @Tags        故障处理
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       faultId query string true "故障ID"
 // @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse
@@ -278,8 +278,8 @@ func (c *FaultProcessRecordController) releaseFaultInterval(ctx *gin.Context) {
 // @Summary     隔离故障
 // @Description 隔离故障
 // @Tags        故障处理
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       faultId query string true "故障ID"
 // @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse
@@ -309,8 +309,8 @@ func (c *FaultProcessRecordController) faultIsolation(ctx *gin.Context) {
 // @Summary     恢复故障前状态
 // @Description 恢复故障前状态
 // @Tags        故障处理
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       faultId query string true "故障ID"
 // @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse
@@ -340,8 +340,8 @@ func (c *FaultProcessRecordController) faultRecovery(ctx *gin.Context) {
 // @Summary     计算负荷转供
 // @Description 计算负荷转供
 // @Tags        故障处理
-// @Accept      JSON
-// @Produce     JSON
+// @Accept      json
+// @Produce     json
 // @Param       faultId query string true "故障ID"
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/loadTransfer [post]
