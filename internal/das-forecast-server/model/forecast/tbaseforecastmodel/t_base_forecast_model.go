@@ -27,7 +27,7 @@ type TBaseForecastModel struct {
 	Description         string  `gorm:"column:description;comment:描述" json:"description"`
 	Mrid                string  `gorm:"column:mrid;comment:台账mrid（可为台区也可为设备）" json:"mrid"`
 	SubregionMrid       string  `gorm:"column:subregion_mrid;comment:子区域mrid" json:"subregionMrid"`
-	RadioAreaMrid       string  `gorm:"column:radio_area_mrid;comment:台区mrid" json:"radio_areaMrid"`
+	RadioAreaMrid       string  `gorm:"column:radio_area_mrid;comment:台区mrid" json:"radioAreaMrid"`
 	ModelName           string  `gorm:"column:model_name;comment:ONNX算法模型名称" json:"modelName"`
 	ModelType           string  `gorm:"column:model_type;comment:模型类型" json:"modelType"`
 	AlgorithmType       string  `gorm:"column:algorithm_type;comment:算法类型" json:"algorithmType"`
