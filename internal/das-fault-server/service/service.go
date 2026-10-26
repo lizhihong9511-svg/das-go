@@ -57,6 +57,16 @@ func NewService() *Service {
 	return s
 }
 
+// TopoAnalysisService 获取图形服务拓扑分析HTTP客户端
+func (s *Service) TopoAnalysisService() httpclient.TopoAnalysisService {
+	return s.topoClient.TopoAnalysisService()
+}
+
+// FaultService 创建故障处理服务（对应Java FaultService），内部聚合遥控与基础功能能力
+func (s *Service) FaultService() FaultService {
+	return newFaultService(s.FaultYKService(), s.FaBasicFunction(), s.topoClient.TopoAnalysisService())
+}
+
 // SectionRecordService 创建断面记录服务
 func (s *Service) SectionRecordService() SectionRecordService {
 	svc, err := newSectionRecordService(s.store, s.yfkHttpClient, s.topoClient)

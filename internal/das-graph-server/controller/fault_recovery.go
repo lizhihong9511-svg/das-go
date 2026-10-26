@@ -34,6 +34,7 @@ func InstallFaultRecoveryRouter(router *gin.Engine, srv *service.Service) {
 		faultRecoveryGroup.GET("/searchFaultUpstreamSwitchListById", faultRecoveryCtrl.SearchFaultUpstreamSwitchListById)
 		faultRecoveryGroup.GET("/searchFaultAreaSwitchListById", faultRecoveryCtrl.SearchFaultAreaSwitchListById)
 		faultRecoveryGroup.GET("/searchFaultDownstreamLinkSwitchListById", faultRecoveryCtrl.SearchFaultDownstreamLinkSwitchListById)
+		faultRecoveryGroup.GET("/queryDownStreamACLineSegmentBySwitchId", faultRecoveryCtrl.QueryDownStreamACLineSegmentBySwitchId)
 		faultRecoveryGroup.POST("/queryNodeByIds", faultRecoveryCtrl.QueryNodeByIds)
 		faultRecoveryGroup.POST("/searchFaultDownstreamLinkSwitchMapBySwitchDTOList", faultRecoveryCtrl.SearchFaultDownstreamLinkSwitchMapBySwitchDTOList)
 	}
@@ -608,6 +609,29 @@ func (f *FaultRecoveryController) SearchFaultDownstreamLinkSwitchListById(ctx *g
 		return
 	}
 	result, err := f.faultSrv.SearchFaultDownstreamLinkSwitchListById(ctx, id)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// QueryDownStreamACLineSegmentBySwitchId 查询指定开关下游的交流线段（终端）
+// @Summary 查询指定开关下游的交流线段（终端）
+// @Description 根据图ID和开关ID，查找从变电站母线到该开关路径上倒数第二个节点为该开关的交流线段，返回该线段节点
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图ID"
+// @Param switchId query string true "开关ID"
+// @Success 200 {object} response.DasResponse{data=api.NodeDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/queryDownStreamACLineSegmentBySwitchId [get]
+func (f *FaultRecoveryController) QueryDownStreamACLineSegmentBySwitchId(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	switchId := ctx.Query("switchId")
+	result, err := f.faultSrv.QueryDownStreamACLineSegmentBySwitchId(ctx, graphId, switchId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

@@ -39,6 +39,7 @@ const (
 	SwitchChangeYX = 5 // 开关变位遥信类型
 	QualityValid   = 1 // 质量码有效
 	SignalOff      = 0 // 信号关
+	SignalOn       = 1 // 信号开
 )
 
 func handleUIOTYXCHGToWeb(ctx context.Context, srv srv_interface.Service, message string) error {

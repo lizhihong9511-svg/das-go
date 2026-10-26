@@ -256,6 +256,7 @@ type QueryEquipmentService interface {
 	PageOneNoParent(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*equipment.EquipmentPageVO, int, error)
 	DeleteEquipmentPartPoint(c *gin.Context, dto equipment.DeleteEquipmentPartPointDTO) (bool, error)
 	QueryTerminalSecondLedger(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*equipment.TerminalSecondLedgerVO, error)
+	QueryPhotovoltaicCapacity(c *gin.Context, radioAreaMrid string, mrid string) (float64, error)
 }
 
 // StationService 厂站服务接口
@@ -1122,6 +1123,7 @@ type BlackStartService interface {
 	QueryProcessPage(c *gin.Context, dto black_strat.BlackHistoryDTO) ([]*black_strat.HistoryProcessVO, int64, error)
 	DownProcess(c *gin.Context, mrid string) (bool, error)
 	QueryByProcess(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
+	PublishUploadMsg(c context.Context, controller *tbaseequipment.TBaseEquipment, status string)
 }
 
 // AutoBalanceService 储能自平衡服务接口

@@ -14,7 +14,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 type historyRealDataService struct {
@@ -192,28 +191,47 @@ func (h historyRealDataService) BatchSave(context *gin.Context, rows []*historyr
 			}
 			continue
 		}
-		// UPSERT：命中唯一索引 uk_history_real_data_mrid_time_YYYYMM 时覆盖业务字段，
-		// "后导入者为准"，避免手动维护整批导入因个别重复行失败。
-		db := h.srv.Store().GetGORMDB().WithContext(context).Clauses(clause.OnConflict{
-			Columns: []clause.Column{{Name: historyrealdata.ColMrid}, {Name: historyrealdata.ColRecordTime}},
-			DoUpdates: clause.AssignmentColumns([]string{
-				"radio_area_mrid", "monitor_mrid", "record_time_stamp", "value", "create_time", "create_time_stamp",
-			}),
-		}).Table(historyrealdata.TableNameByMonth(m))
 
-		const batchSize = 500
-		for i := 0; i < len(list); i += batchSize {
-			end := i + batchSize
-			if end > len(list) {
-				end = len(list)
-			}
-			if err := db.Create(list[i:end]).Error; err != nil {
-				if firstErr == nil {
-					firstErr = errors.WithCode(code.ErrBusinessCode, "批量写入 %s 失败: %v", m, err)
+		// 覆盖写入：按 (mrid, record_time) 复合唯一键先删除既有行、再插入本次数据，
+		// "后导入者为准"，避免手动维护整批导入因个别重复行失败。
+		//
+		// 为什么不用 ON CONFLICT / UPSERT：该语法依赖方言支持与列匹配，
+		// 在目标数据库上可能静默失效（表现为重复插入或报唯一键冲突），不易排查；
+		// delete + insert 语义直白，跨 SQLite / MySQL 行为一致。
+		//
+		// 删除针对整月 list 一次性完成（在分批插入之前），不能放到批循环内：
+		// 同一 (mrid, record_time) 若跨批重复，分批删除只删掉第一批的旧行，
+		// 后续批次仍会撞唯一键。且删除与插入同处一个事务，插入失败则一并回滚，
+		// 不会出现"删成功、插失败"的历史数据丢失窗口。
+		err := h.srv.Store().GetGORMDB().WithContext(context).
+			Transaction(func(tx *gorm.DB) error {
+				deleted, delErr := historyrealdata.DeleteByMridAndRecordTimes(tx, m, list)
+				if delErr != nil {
+					return errors.WithCode(code.ErrBusinessCode, "清理 %s 旧数据失败: %v", m, delErr)
 				}
-				continue
+				if deleted > 0 {
+					log.Infof("history_real_data %s 覆盖写入: 已删除 %d 条 (mrid, record_time) 重复的旧数据", m, deleted)
+				}
+
+				const batchSize = 500
+				for i := 0; i < len(list); i += batchSize {
+					end := i + batchSize
+					if end > len(list) {
+						end = len(list)
+					}
+					if cErr := tx.Table(historyrealdata.TableNameByMonth(m)).
+						Create(list[i:end]).Error; cErr != nil {
+						return errors.WithCode(code.ErrBusinessCode, "批量写入 %s 失败: %v", m, cErr)
+					}
+					saved += end - i
+				}
+				return nil
+			})
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
 			}
-			saved += end - i
+			continue
 		}
 	}
 	return saved, firstErr
@@ -434,6 +452,10 @@ func (h historyRealDataService) buildWhere(dto api.HistoryRealDataQueryDTO) (str
 		conds = append(conds, "mrid = ?")
 		args = append(args, dto.Mrid)
 	}
+	if dto.ModelType != "" {
+		conds = append(conds, "model_type = ?")
+		args = append(args, dto.ModelType)
+	}
 	if dto.MonitorMrid != "" {
 		conds = append(conds, "monitor_mrid = ?")
 		args = append(args, dto.MonitorMrid)
@@ -451,7 +473,7 @@ func (h historyRealDataService) buildWhere(dto api.HistoryRealDataQueryDTO) (str
 		if err != nil {
 			return "", nil, errors.WithCode(code.ErrBusinessCode, "endTime格式无法解析: %s", dto.EndTime)
 		}
-		conds = append(conds, "record_time_stamp <= ?")
+		conds = append(conds, "record_time_stamp < ?")
 		args = append(args, t.Unix())
 	}
 	if len(conds) == 0 {

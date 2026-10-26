@@ -122,12 +122,70 @@ func (f forecastDataService) BatchSave(context *gin.Context, rows []*forecastdat
 		if err := db.Table(tableName).AutoMigrate(&forecastdata.ForecastData{}); err != nil {
 			return saved, fmt.Errorf("建表 %s 失败: %w", tableName, err)
 		}
+
+		// 覆盖语义：同一张月度子表内，若 (model_name, create_time) 已存在旧行，
+		// 则先按这两个键删除旧行再插入新行（实现"重复值覆盖更新"）。
+		// 之所以不依赖 DB 唯一索引：
+		//   1. 子表是月度自动建表，跨月重建时不会自动创建复合唯一索引；
+		//   2. create_time 是 varchar 字符串，跨月唯一索引的合并键无意义；
+		//   3. 跨月不会互相影响（不同物理表，互不影响）。
+		// 使用 In + 仅 model_name+create_time 两列定位，索引需求由这两个字段的现有 B-Tree 索引承担，
+		// 单月内单模型通常 ≤ 2976 行（31×96），delete 代价可忽略。
+		if deleted, err := deleteByModelNameAndCreateTime(db, tableName, group); err != nil {
+			return saved, fmt.Errorf("清理 %s 旧预测数据失败: %w", tableName, err)
+		} else if deleted > 0 {
+			log.Infof("BatchSave: %s 已清理 %d 条 (model_name, create_time) 重复的旧预测数据", tableName, deleted)
+		}
+
 		if err := db.Table(tableName).Create(&group).Error; err != nil {
 			return saved, fmt.Errorf("写入 %s 失败: %w", month, err)
 		}
 		saved += len(group)
 	}
 	return saved, nil
+}
+
+// deleteByModelNameAndCreateTime 删除子表中与入参 rows 重复的 (model_name, create_time) 行。
+//
+// 实现要点：
+//   - 拼接成 (model_name, create_time) 元组用 IN 子句匹配，避免 N 次单点删除的连接开销；
+//   - 同一 model_name + create_time 组合在本批内可能多次出现（理论不会，但兜底去重），
+//     也可能在不同 model_name 之间共享 create_time，因此严格按两列同时命中；
+//   - 单月内单模型 96×31≈2976 行上限，单次 delete 影响面可控；
+//   - model_name / create_time 在表中已是常规字段（非主键），现有索引足够支撑。
+func deleteByModelNameAndCreateTime(db *gorm.DB, tableName string, rows []*forecastdata.ForecastData) (int64, error) {
+	// 1. 构造 (model_name, create_time) 维度唯一集，去掉本批内部重复。
+	type mtKey struct{ model, t string }
+	seen := make(map[mtKey]struct{}, len(rows))
+	for _, r := range rows {
+		if r == nil || r.ModelName == "" || r.CreateTime == "" {
+			continue
+		}
+		seen[mtKey{r.ModelName, r.CreateTime}] = struct{}{}
+	}
+	if len(seen) == 0 {
+		return 0, nil
+	}
+
+	// 2. 按 model_name 聚合，把同一 model_name 的多个 create_time 合并为一条 IN，
+	//    既降低 SQL 复杂度，又便于命中 (model_name) 上的索引。
+	byModel := make(map[string][]string, len(seen))
+	for k := range seen {
+		byModel[k.model] = append(byModel[k.model], k.t)
+	}
+
+	totalDeleted := int64(0)
+	for modelName, times := range byModel {
+		// 同 model_name + 同 create_time 在去重后已唯一，但 IN 仍按值集合展开，幂等。
+		res := db.Table(tableName).
+			Where(forecastdata.ColModelName+" = ? AND "+forecastdata.ColCreateTime+" IN ?", modelName, times).
+			Delete(&forecastdata.ForecastData{})
+		if res.Error != nil {
+			return totalDeleted, res.Error
+		}
+		totalDeleted += res.RowsAffected
+	}
+	return totalDeleted, nil
 }
 
 // ListActiveMrids 返回 status='Apply' 的全部预测模型 Mrid（去重）。
@@ -340,7 +398,7 @@ func (f forecastDataService) Get(context *gin.Context, id string, yyyymm string)
 //
 // 入口分流（与 Statistics 同一套语义）：
 //   - Photovoltaic（model_type = PV/Photovoltaic）→ listPhotovoltaic：
-//     处理"台区聚合 / 设备级"两种模式下的多设备同时刻 SUM(value) 聚合；
+//     处理"台区聚合 / 设备级"两种模式下的多设备同时刻聚合；
 //   - Load（model_type = Load）→ listLoad：
 //     forecast_data.mrid 即台区 mrid，按 mrid/radio_area_mrid 过滤后返回原始明细；
 //   - 其他 / 未指定 model_type：兜底走 Load 分支（语义最接近，避免无谓报错）。
@@ -366,9 +424,8 @@ func (f forecastDataService) listLoad(context *gin.Context, dto api.ForecastData
 //
 // 查询模式（与 statisticsPhotovoltaic 一致，由 dto.Mrid 是否提供决定）：
 //   - 台区聚合（dto.Mrid == ""）：forecast_data.mrid 是设备 mrid，同一 create_time
-//     下多设备的预测值先 SUM(value) 聚合成"台区×时刻"单点后再返回；
-//     SUM 组内的 model_name/model_type/algorithm_type/radio_area_mrid 用 MAX 输出
-//     （同组语义一致，仅满足 SQL 合法性），mrid/id 无业务含义留空。
+//     下多设备的预测值在应用层按 create_time 聚合成"台区×时刻"单点后再返回，
+//     实现见 aggregateForecastByCreateTime。
 //   - 设备级（dto.Mrid != ""）：按 mrid 过滤，直接返回原始明细。
 func (f forecastDataService) listPhotovoltaic(context *gin.Context, dto api.ForecastDataQueryDTO) ([]*forecastdata.ForecastData, error) {
 	return f.listRaw(context, dto, dto.Mrid == "")
@@ -377,8 +434,8 @@ func (f forecastDataService) listPhotovoltaic(context *gin.Context, dto api.Fore
 // listRaw List 的公共实现：枚举月份子表 → 应用相同条件 → 合并返回。
 //
 // 参数 aggregateByCreateTime：
-//   - true（光伏台区聚合）：每个月份子表内先按 create_time 分组 SUM(value)，
-//     得到"台区×时刻"聚合点后再合并；
+//   - true（光伏台区聚合）：跨月合并明细后，在应用层按 create_time 分组 SUM(value)，
+//     得到"台区×时刻"聚合点（见 aggregateForecastByCreateTime）；
 //   - false（负荷 / 光伏设备级）：直接返回原始明细。
 //
 // 排序：月份按升序枚举、子表内 create_time asc，合并结果天然有序；
@@ -399,18 +456,6 @@ func (f forecastDataService) listRaw(context *gin.Context, dto api.ForecastDataQ
 		var sub []*forecastdata.ForecastData
 		q := f.srv.Store().GetGORMDB().WithContext(context).
 			Table(forecastdata.TableNameByMonth(m))
-		if aggregateByCreateTime {
-			// 先按 create_time 维度 SUM(value)，得到 "台区×时刻" 的聚合功率点，
-			// 与 statisticsPhotovoltaic / computeEnergyInRange 的台区聚合口径一致。
-			q = q.Select(
-				"MAX(radio_area_mrid) AS radio_area_mrid, " +
-					"MAX(model_name) AS model_name, " +
-					"MAX(model_type) AS model_type, " +
-					"MAX(algorithm_type) AS algorithm_type, " +
-					"create_time, MIN(create_time_stamp) AS create_time_stamp, " +
-					"SUM(value) AS value",
-			).Group("create_time")
-		}
 		if whereSQL != "" {
 			q = q.Where(whereSQL, whereArgs...)
 		}
@@ -419,7 +464,98 @@ func (f forecastDataService) listRaw(context *gin.Context, dto api.ForecastDataQ
 		}
 		out = append(out, sub...)
 	}
-	return out, nil
+	if !aggregateByCreateTime {
+		return out, nil
+	}
+	return aggregateForecastByCreateTime(out, dto.Mrid), nil
+}
+
+// aggregateForecastByCreateTime 在应用层按 create_time 聚合多设备预测点。
+//
+// 语义：光伏场景下 forecast_data.mrid 是设备 mrid，同一 create_time 下有多个设备的
+// 预测值，需要 SUM 聚合成"台区×时刻"单点。与 statisticsPhotovoltaic /
+// computeEnergyInRange 的台区聚合口径保持一致。
+//
+// 为什么在应用层聚合而不是 SQL GROUP BY：
+//  1. ForecastData 实现了自定义 TableName()（按 CreateTimeStamp 推导月分表），
+//     GORM 的 Find 在 struct scan 路径会调用它；若同时用 SQL 聚合，
+//     结果行的 CreateTimeStamp 在扫描前为 0，该方法会回退到 time.Now()，
+//     与显式指定的月表冲突，导致 Value 等字段静默置 0
+//     （表现为"明细有值、聚合全 0"，且不报错，极难排查）。
+//  2. 明细行自带真实 CreateTimeStamp，Find 扫描路径稳定，不会有上述问题；
+//     现有非聚合分支（listLoad）一直正常也印证了这一点。
+//  3. 分组键直接复用已解析好的 create_time 字符串，无需在 SQL 与 Go 之间
+//     反复对齐时间戳与时间字符串，减少一层口径不一致的隐患。
+//
+// 代价：需要把明细行全部拉进内存。光伏单台区设备数有限、查询已限定时间范围，
+// 量级可控（详见 listPhotovoltaic 的入口分流说明）。
+//
+// 分组内字段取值：
+//   - value            → SUM（台区总功率）
+//   - model_name/type/algorithm_type/radio_area_mrid → 首个非空值
+//     （同组语义一致，取首个即可；不照搬 SQL 的 MAX，避免"字典序最大"这类无意义语义）
+//   - create_time_stamp → MIN（同组时间戳一致，取最小值语义明确）
+//   - mrid             → 入参 dto.Mrid（聚合行无单一设备含义）
+//
+// 跨月合并后再聚合：create_time 是绝对时间字符串，跨月子表的同一时刻能被正确归到同一组。
+func aggregateForecastByCreateTime(rows []*forecastdata.ForecastData, mrid string) []*forecastdata.ForecastData {
+	if len(rows) == 0 {
+		return rows
+	}
+
+	// 按 create_time 分组，组内保序累加，保证结果按 create_time asc 稳定输出。
+	groupOrder := make([]string, 0, len(rows))
+	grouped := make(map[string]*forecastdata.ForecastData, len(rows))
+	for _, r := range rows {
+		if r == nil {
+			continue
+		}
+		g, ok := grouped[r.CreateTime]
+		if !ok {
+			groupOrder = append(groupOrder, r.CreateTime)
+			g = &forecastdata.ForecastData{
+				Mrid:            mrid,
+				RadioAreaMrid:   r.RadioAreaMrid,
+				ModelName:       r.ModelName,
+				ModelType:       r.ModelType,
+				AlgorithmType:   r.AlgorithmType,
+				Value:           0,
+				CreateTime:      r.CreateTime,
+				CreateTimeStamp: r.CreateTimeStamp,
+			}
+			grouped[r.CreateTime] = g
+		}
+		// value 累加。
+		g.Value += r.Value
+		// 描述性字段取首个非空值（组内语义一致，非空兜底防个别行字段缺失）。
+		if g.RadioAreaMrid == "" {
+			g.RadioAreaMrid = r.RadioAreaMrid
+		}
+		if g.ModelName == "" {
+			g.ModelName = r.ModelName
+		}
+		if g.ModelType == "" {
+			g.ModelType = r.ModelType
+		}
+		if g.AlgorithmType == "" {
+			g.AlgorithmType = r.AlgorithmType
+		}
+		// create_time_stamp 取组内最小值（同组应一致，取最小语义明确）。
+		if r.CreateTimeStamp > 0 && (g.CreateTimeStamp == 0 || r.CreateTimeStamp < g.CreateTimeStamp) {
+			g.CreateTimeStamp = r.CreateTimeStamp
+		}
+	}
+
+	out := make([]*forecastdata.ForecastData, 0, len(groupOrder))
+	for _, ct := range groupOrder {
+		out = append(out, grouped[ct])
+	}
+	// 查询阶段已按 create_time asc 排序，groupOrder 天然有序；此处兜底排序，
+	// 防止上游查询实现变化（如未来改为并发查多表）导致返回乱序。
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].CreateTime < out[j].CreateTime
+	})
+	return out
 }
 
 // Statistics 按时间范围统计预测值最大/最小/平均/条数，
@@ -771,7 +907,7 @@ func (f forecastDataService) computeEnergyInRange(context *gin.Context, dto api.
 	if total == 0 {
 		return 0
 	}
-	return total * intervalHours
+	return roundToDecimals(total*intervalHours, 2)
 }
 
 // isPhotovoltaicModel 判断 model_type 是否为光伏场景（大小写不敏感）。
@@ -922,7 +1058,8 @@ func (f forecastDataService) DecomposeLoadCurve(context *gin.Context, dto api.De
 		return nil, fmt.Errorf("查询预测曲线失败: %w", err)
 	}
 	if len(points) == 0 {
-		return nil, errors.WithCode(code.ErrBusinessCode, "预测区间内没有可用数据，无法分解")
+		log.Infof("预测区间内没有可用数据，无法分解")
+		return nil, nil
 	}
 
 	// 2. 升序排序：跨月合并后顺序不可控，必须按时间戳再排一次。
@@ -944,12 +1081,20 @@ func (f forecastDataService) DecomposeLoadCurve(context *gin.Context, dto api.De
 	}
 
 	// 4. 拉取过去 7 天历史窗口：histStart ~ tStart（前开后闭，避免重复预测起点）。
+	//
+	//    数据源为本地 history_real_data 月分表（由每日 00:05 历史补数任务写入），
+	//    不再走上游 HTTP 接口：
+	//      1. 避免每次分解都依赖外部服务，接口可用性与延迟不受上游影响；
+	//      2. 本地表与预测数据同源同为本地存储，口径一致；
+	//      3. 定时任务与手动预测链路均已改为读本地历史库，保持全系统口径统一。
+	//
+	//    区间语义对齐 ListHistoryLoad：起止均含（DTO 注释为"含"），
+	//    而 buildTypicalDayBase 只取 tStart 之前的样本，tStart 当刻不影响基准曲线。
 	histStart := tStart.AddDate(0, 0, -forecastTypicalDayHistoryDays)
 	histEnd := tStart
-	histRows, err := f.ListHistoryLoad(context, dto.Mrid,
+	histRows, err := f.listHistoryLoadFromLocal(context, dto.Mrid, dto.ModelType,
 		histStart.Format("2006-01-02 15:04:05"),
 		histEnd.Format("2006-01-02 15:04:05"),
-		dto.ModelType,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("拉取历史负荷失败: %w", err)
@@ -985,14 +1130,79 @@ func (f forecastDataService) DecomposeLoadCurve(context *gin.Context, dto api.De
 	}, nil
 }
 
-// buildTypicalDayBase 用过去 7 天同时刻的预测中位数作为基础负荷基准曲线。
+// listHistoryLoadFromLocal 从本地 history_real_data 月分表查历史负荷点，
+// 供典型日分解（DecomposeLoadCurve）使用。
+//
+// 与 ListHistoryLoad 的差异：
+//   - 数据源：本地 history_real_data 表，而非上游 yfk-data-query HTTP 接口；
+//   - 过滤：按 mrid + model_type + 时间区间（不再按设备类型白名单派生）。
+//
+// 返回 api.TrainLoadPoint（Time / Power）以保持与 buildTypicalDayBase 的入参契约一致，
+// 使调用方无需感知数据源变化。
+//
+// 时间区间按 record_time 精确匹配字符串，与 history_real_data 的存储格式一致
+// （该列由 List/BatchSave 统一以 "2006-01-02 15:04:05" 写入）。
+// 跨月：按起止时间枚举月份子表逐月查询后合并，月份升序保证结果整体时间有序。
+func (f forecastDataService) listHistoryLoadFromLocal(
+	context *gin.Context,
+	mrid, modelType, startTime, endTime string,
+) ([]*api.TrainLoadPoint, error) {
+	if mrid == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "mrid不能为空")
+	}
+	if startTime == "" || endTime == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "请传入 start_time/end_time")
+	}
+	// 仅用于校验格式与区间顺序，实际查询按原始字符串下发（与该表存储格式一致）。
+	start, err := time.ParseInLocation("2006-01-02 15:04:05", startTime, time.Local)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "start_time格式错误")
+	}
+	end, err := time.ParseInLocation("2006-01-02 15:04:05", endTime, time.Local)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "end_time格式错误")
+	}
+	if end.Before(start) {
+		return nil, errors.WithCode(code.ErrBusinessCode, "end_time不能早于start_time")
+	}
+
+	svc := f.srv.HistoryRealDataService()
+	if svc == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "历史实时数据服务未初始化")
+	}
+
+	rows, err := svc.List(context, api.HistoryRealDataQueryDTO{
+		Mrid:      mrid,
+		ModelType: modelType,
+		StartTime: startTime,
+		EndTime:   endTime,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("查询 history_real_data 失败: %w", err)
+	}
+
+	out := make([]*api.TrainLoadPoint, 0, len(rows))
+	for _, r := range rows {
+		if r == nil || r.RecordTime == "" {
+			continue
+		}
+		out = append(out, &api.TrainLoadPoint{
+			Time:  r.RecordTime,
+			Power: r.Value,
+		})
+	}
+	return out, nil
+}
+
+// buildTypicalDayBase 用过去 7 天同时刻的历史实测值中位数作为基础负荷基准曲线。
 //
 // 严格要求：
 //  1. 历史数据必须覆盖满 7 天 × 96 个 15min 桶（至少 7 × 96 = 672 个有效样本）；
 //     任何一天或任何 15min 桶缺失都直接返回错误。
 //  2. 不做降级 / 估算 / 部分填充。
 //
-// 输入：histRows 为 ListHistoryLoad 返回的历史预测点；
+// 输入：histRows 为 listHistoryLoadFromLocal 返回的历史实测负荷点
+// （数据源 history_real_data 月分表）；
 //
 //	tStart 为预测区间起点（用于确定"同时刻"= 同 15min 桶）。
 //
@@ -1014,40 +1224,89 @@ func buildTypicalDayBase(histRows []*api.TrainLoadPoint, tStart time.Time) ([]fl
 			continue
 		}
 		// 用 TimeStr（"yyyy-MM-dd HH:mm:ss"）解析得到 time.Time，
-		//   避免上游毫秒戳 / 本地秒级 ts 转换时引入的秒级抖动与桶定位偏移；
-		//   与 ListHistoryLoad 端传递的 TimeStr 同源，1:1 还原。
+		//   与history_real_data.record_time 存储格式 1:1 对应，无时区/精度二次转换。
 		ht, err := time.ParseInLocation("2006-01-02 15:04:05", h.Time, time.Local)
 		if err != nil {
 			continue
 		}
-		// 仅保留 7 天窗口内的数据（防 ListHistoryLoad 多查冗余数据）。
+		// 仅保留 [anchorStart-7d, anchorStart) 窗口内的数据（防上游多查冗余数据）。
 		if ht.Before(anchorStart.AddDate(0, 0, -forecastTypicalDayHistoryDays)) || !ht.Before(anchorStart) {
 			continue
 		}
-		dayOffset := -int(anchorStart.Sub(ht).Hours() / 24.0)               // -7..-1
-		dayBucket := int(ht.Sub(anchorStart).Minutes()/15.0) - dayOffset*96 // 0..95
-		if dayBucket < 0 || dayBucket >= 96 {
+		// 定位"第几天 / 当天第几个 15min 桶"，全部用整型时间差计算。
+		//
+		// 不能用 anchorStart.Sub(ht).Hours()/24.0 这类浮点写法：
+		//   跨天时结果是 -143.9999999 而非 -144，int() 截断会让 dayOffset 偏一天，
+		//   进而 dayBucket 越界被 continue 丢弃，表现为"某天只有 1/96 个桶"。
+		// 改用 Unix 秒整除 + 向下取整，与本地时区的自然日边界严格对齐。
+		deltaSec := anchorStart.Unix() - ht.Unix() // > 0
+		if deltaSec <= 0 {
 			continue
 		}
-		bucketToSamples[dayBucket] = append(bucketToSamples[dayBucket], h.Power)
+		// dayOffset: 距离锚点向前第几天，取值区间 [-7, -1]。
+		//
+		// 向上取整（+86399 再整除 86400）保证 ht 当天 00:00:00 归到"1 天前"而不是"2 天前"：
+		//   deltaSec=86400（昨天 00:00）→ dayOffset=-1
+		//   deltaSec=43200（昨天 12:00）→ dayOffset=-1
+		//   deltaSec=604800（7 天前 00:00）→ dayOffset=-7
+		dayOffset := -int((deltaSec + 86399) / 86400)
+		// 仅保留 [-7, -1]：超出 7 天的窗口外数据，或刚好落在锚点当天的数据，都丢弃。
+		// 注意不能写成 `dayOffset > -7`：那样会把 -1..-6 全部误杀，
+		// 只剩 -7 一天，表现为"672 行数据却只识别出 1 天"。
+		if dayOffset > -1 || dayOffset < -forecastTypicalDayHistoryDays {
+			continue
+		}
+		// dayBucket: 该天内的 15min 序号（0..95）= 距当天 00:00 的分钟数 / 15。
+		// 同样不能用 .Minutes()/15.0（浮点）：跨天差值可能出现 14.999999999，
+		// int() 截断后桶号偏一。这里继续用 Unix 秒整除，保证桶号精确。
+		dayBase := anchorStart.AddDate(0, 0, dayOffset)
+		secOfDay := ht.Unix() - dayBase.Unix() // 0 .. 86399
+		if secOfDay < 0 || secOfDay >= 86400 {
+			continue
+		}
+		minuteOfDay := int(secOfDay / 900) // 0..95
+		if minuteOfDay < 0 || minuteOfDay >= 96 {
+			continue
+		}
+		// 二次校验：桶起点必须与 ht 落在同一个自然日 15min 整点上，
+		//   排除 15min 整倍数之外的时间点（如上游脏数据的 07:03:20）。
+		bucketStart := dayBase.Add(time.Duration(minuteOfDay) * 15 * time.Minute)
+		if !bucketStart.Equal(ht) {
+			continue
+		}
+
+		bucketToSamples[minuteOfDay] = append(bucketToSamples[minuteOfDay], h.Power)
 		coveredDays[dayOffset] = struct{}{}
 		if _, ok := coveredBucketsByDay[dayOffset]; !ok {
 			coveredBucketsByDay[dayOffset] = make(map[int]struct{}, 96)
 		}
-		coveredBucketsByDay[dayOffset][dayBucket] = struct{}{}
+		coveredBucketsByDay[dayOffset][minuteOfDay] = struct{}{}
 	}
 
 	// 2. 严格要求：必须覆盖满 7 天 × 96 桶 = 672 个样本。
+	//    任一天缺桶即报错，避免用残缺样本算出偏差的基准曲线。
 	if len(coveredDays) < forecastTypicalDayHistoryDays {
 		return nil, errors.WithCode(code.ErrBusinessCode,
-			"历史样本不足%d天（实际=%d天），无法进行典型日分解",
-			forecastTypicalDayHistoryDays, len(coveredDays))
+			"历史样本不足%d天（实际=%d天，窗口=[%s, %s)），无法进行典型日分解",
+			forecastTypicalDayHistoryDays, len(coveredDays),
+			anchorStart.AddDate(0, 0, -forecastTypicalDayHistoryDays).Format("2006-01-02 15:04:05"),
+			anchorStart.Format("2006-01-02 15:04:05"))
 	}
 	for dayOffset, buckets := range coveredBucketsByDay {
 		if len(buckets) < 96 {
+			// 列出缺失的桶序号，便于直接定位是哪个时段没数据
+			// （常见原因：历史补数任务漏跑、某时段设备离线、上游未上报）。
+			missing := make([]int, 0, 96-len(buckets))
+			for b := 0; b < 96; b++ {
+				if _, ok := buckets[b]; !ok {
+					missing = append(missing, b)
+				}
+			}
 			return nil, errors.WithCode(code.ErrBusinessCode,
-				"历史第%d天 15min 桶不完整（%d/96），无法进行典型日分解",
-				-dayOffset, len(buckets))
+				"历史第%d天（%s）15min 桶不完整（%d/96），缺失桶序号=%v，无法进行典型日分解",
+				-dayOffset,
+				anchorStart.AddDate(0, 0, dayOffset).Format("2006-01-02"),
+				len(buckets), missing)
 		}
 	}
 

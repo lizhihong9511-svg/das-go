@@ -15,29 +15,29 @@ insecure:
   bind-port: 41142 # 提供非安全认证的监听端口，默认为 8080
 
 datasource:
-  - name: forecast
-    database: D:/data/forecast.db # 系统所用的数据库名
-    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.52.184}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
-    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
-    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
-    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
-    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-    log-level: 2 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-    auto-migrate: true
-    sql-migrate: true
 #  - name: forecast
-#    database: yfk_forecast # 系统所用的数据库名
-#    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+#    database: D:/data/forecast.db # 系统所用的数据库名
+#    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
 #    host: ${DM_HOST:192.168.52.184}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
 #    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
 #    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
 #    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
 #    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
 #    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-#    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-#    auto-migrate: false
+#    log-level: 2 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+#    auto-migrate: true
+#    sql-migrate: true
+  - name: forecast
+    database: das_forecast_go # 系统所用的数据库名
+    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    host: ${DM_HOST:192.168.59.199}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
+    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
+    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+    auto-migrate: false
 
 
 rocketmq:
@@ -70,7 +70,7 @@ redis:
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://${EMQX_HOST:192.168.59.164}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.52.184}:${EMQX_PORT:1883}
   sender:
     clientId: das-forecast-server-mqttProducer
   receiver:
@@ -143,6 +143,14 @@ prediction_task:
   cron: "0 30 0 * * *"   # 每日 00:30:00 触发（排在 00:05 历史实时数据补数任务之后）
   lookback: 7            # 回看天数（取过去 7 天历史负荷作为预测入参）
 
+# 未来 7 日预测定时任务：对已 Apply 的模型预测未来 7 日数据（每日 00:15 触发）。
+# 排在 00:05 历史补数之后、00:20 准确率统计之前，保证历史窗口数据已就绪。
+predict7d_task:
+  enabled: ${PREDICT7D_TASK_ENABLED:true}
+  cron: "0 15 0 * * *"   # 每日 00:15:00 触发
+  lookback: 7            # 回看天数（load_data = 过去 7 天 × 96 = 672 点）
+  days: 7                # 预测天数（forecast_temp/irradiance = 96 × 7 = 672 点）
+
 yfk-common-dataquery:
   http:
     base-path: ${YFK_DATAQUERY_SERVER:http://localhost:41151}
@@ -184,11 +192,11 @@ forecast_train_urls:
 forecast_predict_urls:
   Photovoltaic:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer/load_forecast/predict"
   Photovoltaic:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer_v2/load_forecast/predict"
-  Photovoltaic:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm/load_forecast/predict"
+  Photovoltaic:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:192.168.59.199}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm/load_forecast/predict"
   Photovoltaic:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm_v2/load_forecast/predict"
   Photovoltaic:TCN: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn/load_forecast/predict"
   Photovoltaic:TCN:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn_v2/load_forecast/predict"
-  Load:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_forecast_lstm/load_forecast/predict"
+  Load:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:192.168.59.199}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_forecast_lstm/load_forecast/predict"
   Load:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_lstm_v2/load_forecast/predict"
   Load:TCN: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/tcn/load_forecast/predict"
   Load:TCN:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/tcn_v2/load_forecast/predict"

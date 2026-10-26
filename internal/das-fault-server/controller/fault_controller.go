@@ -17,21 +17,21 @@ import (
 )
 
 type FaultController struct {
-	faultYKService  service.FaultYKService
-	faBasicFunction *service.FaBasicFunction
+	faultService service.FaultService
 }
 
-func newFaultController(faultYKService service.FaultYKService, faBasicFunction *service.FaBasicFunction) *FaultController {
-	return &FaultController{faultYKService: faultYKService, faBasicFunction: faBasicFunction}
+func newFaultController(faultService service.FaultService) *FaultController {
+	return &FaultController{faultService: faultService}
 }
 
 func InstallFaultRouter(router *gin.Engine) {
 	g := router.Group("/fault")
 	svc := service.NewService()
-	faultCtrl := newFaultController(svc.FaultYKService(), svc.FaBasicFunction())
+	faultCtrl := newFaultController(svc.FaultService())
 	g.POST("/faultYKCmd", faultCtrl.faultYKCmd)
 	g.GET("/getAllFaAreaColour", faultCtrl.getAllFaAreaColour)
 	g.POST("/getAllFaDevColour", faultCtrl.getAllFaDevColour)
+	g.GET("/getDownstreamTerminalByDeviceId", faultCtrl.getDownstreamTerminalByDeviceId)
 }
 
 // getAllFaAreaColour 实时获取故障区间所有设备实时着色
@@ -42,12 +42,7 @@ func InstallFaultRouter(router *gin.Engine) {
 // @Success     200 {object} response.DasResponse
 // @Router      /fault/getAllFaAreaColour [get]
 func (c *FaultController) getAllFaAreaColour(ctx *gin.Context) {
-	if c.faBasicFunction == nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrValidation, "故障基础功能未初始化"), nil)
-		return
-	}
-
-	result, err := c.faBasicFunction.GetLsColour()
+	result, err := c.faultService.GetAllFaAreaColour(ctx)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
@@ -65,18 +60,13 @@ func (c *FaultController) getAllFaAreaColour(ctx *gin.Context) {
 // @Success     200 {object} response.DasResponse
 // @Router      /fault/getAllFaDevColour [post]
 func (c *FaultController) getAllFaDevColour(ctx *gin.Context) {
-	if c.faBasicFunction == nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrValidation, "故障基础功能未初始化"), nil)
-		return
-	}
-
 	var devlist []string
 	if err := ctx.ShouldBindJSON(&devlist); err != nil && err.Error() != "EOF" {
 		core.WriteResponse(ctx, errors.WithCode(code.ErrValidation, "参数解析失败: "+err.Error()), nil)
 		return
 	}
 
-	result := c.faBasicFunction.GetDevColour(ctx.Request.Context(), devlist)
+	result := c.faultService.GetAllFaDevColour(ctx, devlist)
 	response.WriteDasResponse(ctx, nil, result)
 }
 
@@ -86,7 +76,8 @@ func (c *FaultController) getAllFaDevColour(ctx *gin.Context) {
 // @Tags        故障处理
 // @Accept      json
 // @Produce     json
-// @Param       body body object true "请求参数：faultId,faultStepType"
+// @Param       faultId query string true "故障ID"
+// @Param       faultStepType query string false "故障步骤类型"
 // @Success     200 {object} response.DasResponse
 // @Router      /fault/faultYKCmd [post]
 func (c *FaultController) faultYKCmd(ctx *gin.Context) {
@@ -98,7 +89,32 @@ func (c *FaultController) faultYKCmd(ctx *gin.Context) {
 		return
 	}
 
-	result, err := c.faultYKService.FaultYKCmd(ctx, faultID, faultStepType)
+	result, err := c.faultService.FaultYKCmd(ctx, faultID, faultStepType)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// getDownstreamTerminalByDeviceId 根据设备ID查询下游终端（交流线段）
+// @Summary 根据设备ID查询下游终端（交流线段）
+// @Description 根据设备ID（开关ID）查询其下游交流线段。graphId可选，缺省时通过图形服务按设备ID反查所属图；HTTP调用graph服务 queryDownStreamACLineSegmentBySwitchId
+// @Tags        故障处理
+// @Produce     json
+// @Param       deviceId query string true "设备ID（开关ID）"
+// @Param       graphId query string false "图ID，缺省时自动反查"
+// @Success     200 {object} response.DasResponse{data=api.NodeDTO}
+// @Router      /fault/getDownstreamTerminalByDeviceId [get]
+func (c *FaultController) getDownstreamTerminalByDeviceId(ctx *gin.Context) {
+	deviceId := ctx.Query("deviceId")
+	if deviceId == "" {
+		core.WriteResponse(ctx, errors.WithCode(code.ErrValidation, "设备ID不能为空"), nil)
+		return
+	}
+	graphId := ctx.Query("graphId")
+
+	result, err := c.faultService.GetDownstreamTerminalByDeviceId(ctx, deviceId, graphId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

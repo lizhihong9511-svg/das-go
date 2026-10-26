@@ -8,10 +8,12 @@ const (
 	BlackStartFailed        = "BlackStart_FailRegulateSt" //黑启动失败告知主站黑启动失败（调控失败）
 	BlackStartFailedTimeout = "BlackStart_FailTimeoutSt"  //黑启动失败告知主站黑启动失败（调控超时）
 	GridConnStartReadySt    = "GridConn_StartReadySt"     //控制器通知主站可以启动并网
+	GridConnStartCutKeyDG   = "GridConn_StartCutKeyDG"    //并网开始切除关键负荷与分布式电源
 	GridConnStartSuccessSt  = "GridConn_SuccessSt"        //控制器通知主站并网成功
 	GridConnStartFailedSt   = "GridConn_FailRegulateSt"   //并网失败告知主站微网并网失败（调控失败）
 	GridConnFailTimeoutSt   = "GridConn_FailTimeoutSt"    //并网失败告知主站微网并网失败（调控超时）
 	GridConnFailKeyDGSt     = "GridConn_FailCutKeyDGSt"   //并网失败告知主站微网并网失败（切除关键分布式电源失败）
+	BlackStartBegin         = "BlackStart_Begin"          //开始黑启动流程
 
 	/*=============黑启动设备相关遥信遥测点=================*/
 

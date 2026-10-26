@@ -31,7 +31,7 @@ const ActualWeatherSubTableMonthLayout = "200601"
 //   - 索引名按月动态生成：uk_actual_subregion_data_time_YYYYMM
 //     （不可硬编码，因为 SQLite 的索引名是 schema-wide 唯一的，
 //     跨月表同名会触发 "index already exists"）。
-//   - 由 BatchSaveActual 的 UPSERT 保证"新值覆盖旧值"语义
+//   - 由 BatchSaveActual 的"先删后插"覆盖写入保证"新值覆盖旧值"语义
 //   - 由 DB 唯一索引兜底（防并发竞态）
 //
 // 索引的创建路径由本包 EnsureUniqueIndex(db, yyyymm) 提供：
@@ -113,4 +113,57 @@ func EnsureUniqueIndex(db *gorm.DB, yyyymm string) error {
 		idxName, tableName,
 	)
 	return db.Exec(sql).Error
+}
+
+// DeleteBySubregionAndStamps 按 (subregion_mrid, data_time_stamp) 复合键删除子表既有行，
+// 用于写入前"先删后插"的覆盖语义（替代 ON CONFLICT UPSERT）。
+//
+// 为什么不使用 ON CONFLICT / UPSERT：该语法依赖方言支持与列匹配，
+// 在目标数据库上可能静默失效（表现为重复插入或报唯一键冲突），不易排查；
+// delete + insert 语义直白，跨 SQLite / MySQL 行为一致。
+//
+// 为控制 SQL 数量，先按 subregion_mrid 聚合，再对每个子区域用
+// data_time_stamp IN (...) 一次删除，避免"每行一次 DELETE"导致 N 次网络往返。
+//
+// 入参 db 需为调用方的事务句柄（Transaction 的 tx），以保证删除与后续插入在同一事务内：
+// 插入失败时随事务回滚，不会出现"删成功、插失败"的数据丢失窗口。
+//
+// 返回被删除的总行数（0 表示均为首次写入，属正常情况）。
+func DeleteBySubregionAndStamps(db *gorm.DB, yyyymm string, rows []*ActualWeatherData) (int64, error) {
+	if !IsValidMonthSuffix(yyyymm) {
+		return 0, fmt.Errorf("actualweatherdata: invalid month suffix %q (want YYYYMM)", yyyymm)
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	table := TableNameByMonth(yyyymm)
+
+	// 1. 按 subregion_mrid 聚合 data_time_stamp 集合；同一键只保留一次。
+	bySubregion := make(map[string]map[int64]struct{})
+	for _, r := range rows {
+		if r == nil || r.DataTimeStamp <= 0 {
+			continue
+		}
+		if _, ok := bySubregion[r.SubregionMrid]; !ok {
+			bySubregion[r.SubregionMrid] = make(map[int64]struct{})
+		}
+		bySubregion[r.SubregionMrid][r.DataTimeStamp] = struct{}{}
+	}
+
+	// 2. 逐子区域执行 DELETE ... WHERE subregion_mrid = ? AND data_time_stamp IN (...).
+	total := int64(0)
+	for subregion, stampSet := range bySubregion {
+		stamps := make([]int64, 0, len(stampSet))
+		for s := range stampSet {
+			stamps = append(stamps, s)
+		}
+		res := db.Table(table).
+			Where("subregion_mrid = ? AND data_time_stamp IN ?", subregion, stamps).
+			Delete(&ActualWeatherData{})
+		if res.Error != nil {
+			return total, res.Error
+		}
+		total += res.RowsAffected
+	}
+	return total, nil
 }

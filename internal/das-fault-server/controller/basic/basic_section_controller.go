@@ -90,7 +90,7 @@ func (c *BasicSectionController) status(ctx *gin.Context) {
 // @Produce     json
 // @Param       sectionId query string true "断面id"
 // @Success     200 {object} response.DasResponse{data=[]api.SectionYcData} "断面遥测数据列表"
-// @Router      /basic/section/ycData/getYcDataList [get]
+// @Router      /basic/section/getYcDataList [get]
 func (c *BasicSectionController) getYcDataList(ctx *gin.Context) {
 	sectionId := ctx.Query("sectionId")
 	result, err := c.sectionRecordService.GetYcDataList(ctx, sectionId)

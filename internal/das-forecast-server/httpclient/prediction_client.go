@@ -75,6 +75,11 @@ func NewDefaultPredictionClient() *PredictionClient {
 	return NewPredictionClient(options.GetPredictURLs())
 }
 
+// forecastDayBuckets 每天 96 桶（24h × 4 个/小时）。
+//
+// 用于 ForecastNDays 校验 96×days 长度约定，避免在 task / service 各处散落魔数。
+const forecastDayBuckets = 96
+
 // ---------------------------------------------------------------------------
 // 类型定义（与 TrainingClient 完全对齐：在本文件内集中定义，避免散落各包）
 // ---------------------------------------------------------------------------
@@ -113,10 +118,14 @@ type LoadPoint struct {
 //
 // Load 场景上游约定尚未确认，字段全部 omitempty 调用方按需填充。
 type ForecastRequest struct {
-	Mrid               string             `json:"mrid"`
-	ModelType          string             `json:"model_type,omitempty"`
-	AlgorithmType      string             `json:"algorithm_type,omitempty"`
-	StartTime          string             `json:"start_time,omitempty"`
+	Mrid          string `json:"mrid"`
+	ModelType     string `json:"model_type,omitempty"`
+	AlgorithmType string `json:"algorithm_type,omitempty"`
+	// StartTime 预测窗口起点，格式 "2006-01-02 15:04:05"。
+	// 约定 = load_data 末点时间 + 15min，即首点预测时刻。
+	// 不带 omitempty：上游把 start_time 视为必填字段，恒定序列化输出，
+	// 调用方未填充时序列化为空串（由上游按 400 参数校验报错暴露），不在本地静默省略。
+	StartTime          string             `json:"start_time"`
 	LoadData           []HistoryLoadPoint `json:"load_data"`
 	ForecastTemp       []float64          `json:"forecast_temp"        mapstructure:"forecast_temp"`
 	ForecastIrradiance []float64          `json:"forecast_irradiance"  mapstructure:"forecast_irradiance"`
@@ -183,12 +192,13 @@ func (c *PredictionClient) Forecast(
 	loadData []HistoryLoadPoint,
 	forecastTemp []float64,
 	forecastIrradiance []float64,
+	anchor string,
 ) (*ForecastResult, error) {
 	url := c.resolvePredictURL(modelType, algorithmType)
 	if url == "" {
-		// 未配置对应路由 → 走 Mock，保证定时任务不挂。
-		log.Debugf("prediction: 未配置 [%s:%s] 的预测路由，mrid=%s 走 Mock", modelType, algorithmType, mrid)
-		return mockForecast(mrid, loadData), nil
+		// 未配置对应路由
+		log.Debugf("prediction: 未配置 [%s:%s] 的预测路由，mrid=%s", modelType, algorithmType, mrid)
+		return nil, nil
 	}
 
 	payload := ForecastRequest{
@@ -196,6 +206,7 @@ func (c *PredictionClient) Forecast(
 		ModelType:          modelType,
 		AlgorithmType:      algorithmType,
 		LoadData:           loadData,
+		StartTime:          anchor,
 		ForecastTemp:       forecastTemp,
 		ForecastIrradiance: forecastIrradiance,
 	}
@@ -212,14 +223,14 @@ func (c *PredictionClient) Forecast(
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		log.Warnf("prediction: 调上游失败 url=%s, err=%v, 降级走 Mock", url, err)
-		return mockForecast(mrid, loadData), nil
+		log.Warnf("prediction: 调上游失败 url=%s, err=%v", url, err)
+		return nil, fmt.Errorf("prediction: 调上游失败 url=%s, err=%v", url, err)
 	}
 	defer resp.Body.Close()
 
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		log.Warnf("prediction: 上游非 200 url=%s, code=%d, 降级走 Mock", url, resp.StatusCode)
+		log.Warnf("prediction: 上游非 200 url=%s, code=%d", url, resp.StatusCode)
 		return &ForecastResult{
 			Success: false,
 			Message: fmt.Sprintf("预测服务返回 %d", resp.StatusCode),
@@ -249,13 +260,107 @@ func (c *PredictionClient) Forecast(
 	} else {
 		out.Success = true
 	}
+	//if len(out.LoadData) == 0 {
+	//	// 上游没返回数据时降级为 Mock，避免落库 0 条。
+	//	log.Warnf("prediction: 上游未返回数据 url=%s, mrid=%s, 降级走 Mock", url, mrid)
+	//	return mockForecast(mrid, loadData), nil
+	//}
+	return &out, nil
+}
+
+// ForecastNDays 调用预测接口生成未来 N 天（96×N 点）的负荷/光伏预测数据。
+//
+// 与 Forecast / ForecastStrict 的差异：
+//  1. 严格模式，不做任何降级：URL 未配置、上游失败、解析失败、load_data 为空
+//     一律返回 error。批量场景下 Mock 兜底会让整批任务落库脏数据，不可用。
+//  2. 显式传 start_time（预测窗口起点 = load_data 末点 + 15min），满足上游
+//     "用 start_time 对齐 hour 特征"的强依赖；Forecast 走的是历史默认推断。
+//  3. forecastTemp / forecastIrradiance 长度需为 96×days，方法内校验，
+//     避免长度不匹配导致上游静默错位预测。
+//
+// URL 路由与 Forecast 完全一致：按 "{model_type}:{algorithm_type}" 查 URL 表，
+// 命中即 POST 表内配置的完整 URL（如 Photovoltaic:Transform:fixedNd）。
+func (c *PredictionClient) ForecastNDays(
+	ctx context.Context,
+	modelType, algorithmType, mrid string,
+	loadData []HistoryLoadPoint,
+	startTime string,
+	forecastTemp []float64,
+	forecastIrradiance []float64,
+	days int,
+) (*ForecastResult, error) {
+	if mrid == "" {
+		return nil, fmt.Errorf("ForecastNDays: mrid 不能为空")
+	}
+	if days <= 0 {
+		return nil, fmt.Errorf("ForecastNDays: days 必须大于 0，当前=%d", days)
+	}
+	url := c.resolvePredictURL(modelType, algorithmType)
+	if url == "" {
+		return nil, fmt.Errorf("未配置 [%s:%s] 的预测路由", modelType, algorithmType)
+	}
+
+	expected := days * forecastDayBuckets
+	// 气象序列允许为空（未配气象测点的模型按纯气象=0 兜底由上游处理），
+	// 但一旦非空就必须等长 96×days，否则 hour 特征会错位。
+	if len(forecastTemp) != 0 && len(forecastTemp) != expected {
+		return nil, fmt.Errorf("forecast_temp 长度应为 %d（%d 天×96 点），实际=%d", expected, days, len(forecastTemp))
+	}
+	if len(forecastIrradiance) != 0 && len(forecastIrradiance) != expected {
+		return nil, fmt.Errorf("forecast_irradiance 长度应为 %d（%d 天×96 点），实际=%d", expected, days, len(forecastIrradiance))
+	}
+
+	payload := ForecastRequest{
+		Mrid:               mrid,
+		ModelType:          modelType,
+		AlgorithmType:      algorithmType,
+		StartTime:          startTime,
+		LoadData:           loadData,
+		ForecastTemp:       forecastTemp,
+		ForecastIrradiance: forecastIrradiance,
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("序列化预测请求失败: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("构造预测请求失败: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("调用上游预测接口失败 url=%s: %w", url, err)
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("预测服务返回非 200, url=%s, code=%d, body=%s", url, resp.StatusCode, string(respBody))
+	}
+
+	out := &ForecastResult{Raw: string(respBody)}
+	if len(respBody) > 0 {
+		// 先尝试按外层信封 {code, message, data} 解析；成功取 data 块，
+		// data 缺失时退回扁平形态 {success, message, load_data, ...}。
+		var env ForecastResponseEnvelope
+		if err := json.Unmarshal(respBody, &env); err == nil && env.Data != nil {
+			*out = *env.Data
+			if env.Message != "" && out.Message == "" {
+				out.Message = env.Message
+			}
+			out.Raw = string(respBody)
+		} else if err := json.Unmarshal(respBody, out); err != nil {
+			return nil, fmt.Errorf("解析上游响应失败: %w, body=%s", err, string(respBody))
+		}
+	}
 
 	if len(out.LoadData) == 0 {
-		// 上游没返回数据时降级为 Mock，避免落库 0 条。
-		log.Warnf("prediction: 上游未返回数据 url=%s, mrid=%s, 降级走 Mock", url, mrid)
-		return mockForecast(mrid, loadData), nil
+		return nil, fmt.Errorf("上游未返回 load_data, url=%s, mrid=%s", url, mrid)
 	}
-	return &out, nil
+	return out, nil
 }
 
 // ForecastStrict 与 Forecast 一致但不做任何降级：URL 未配置、上游失败、解析失败、

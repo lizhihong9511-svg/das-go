@@ -149,10 +149,6 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 		log.Error("获取故障区间失败", zap.Error(err))
 		return false, errors.WithCode(code.ErrBusinessCode, "获取故障区间失败:%v", err)
 	}
-	if faultSection == nil || len(faultSection) == 0 {
-		log.Error("调用CurFaultSectionJudge获取故障区间为空", zap.String("faultId", faultId))
-		return false, errors.WithCode(code.ErrBusinessCode, "调用CurFaultSectionJudge获取故障区间为空")
-	}
 	faultRecordTable = utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
 	if faultRecordTable == nil {
 		log.Error("无故障记录", zap.String("faultId", faultId))
@@ -181,6 +177,11 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 	if faultRecordTable.KeepClose == 1 {
 		log.Info("瞬时故障", zap.String("faultId", faultId))
 		return true, nil
+	}
+
+	if faultSection == nil || len(faultSection) == 0 {
+		log.Error("调用CurFaultSectionJudge获取故障区间为空", zap.String("faultId", faultId))
+		return false, errors.WithCode(code.ErrBusinessCode, "调用CurFaultSectionJudge获取故障区间为空")
 	}
 
 	switch lineCfg.FaStage {

@@ -17,7 +17,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/service/srv_interface"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 type forecastAccuracyService struct {
@@ -100,6 +102,7 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 		//    真实数据由每日 00:05 补数任务先行落库，本任务 00:20 执行。
 		histRows, lErr := s.srv.HistoryRealDataService().List(gc, api.HistoryRealDataQueryDTO{
 			Mrid:      k.Mrid,
+			ModelType: k.ModelType,
 			StartTime: start,
 			EndTime:   end,
 		})
@@ -137,9 +140,34 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 			CreateTime:      createTime,
 			CreateTimeStamp: nowStamp,
 		}
+		// 覆盖写入：按 (stat_date, mrid, model_type, algorithm_type) 唯一键，
+		// 先删除既有记录再插入本次计算结果，保证同一模型 + 台账 + 日期只有一条数据。
+		//
+		// 为什么不用 ON CONFLICT / UPSERT：该语法依赖方言支持与列匹配，
+		// 在目标数据库上可能静默失效（表现为重复插入或报唯一键冲突），不易排查；
+		// delete + insert 语义直白，跨 SQLite / MySQL 行为一致。
+		//
+		// 放在事务内保证原子性：若插入失败，已删除的旧记录会随事务回滚，
+		// 不会因"删成功、插失败"导致历史统计数据丢失。
+		// 数据库侧另有 forecast_accuracy_record 上的唯一索引兜底，
+		// 防止应用层判断被绕过时产生重复脏数据。
 		if err := s.srv.Store().GetGORMDB().WithContext(ctx).
-			Create(rec).Error; err != nil {
-			return nil, fmt.Errorf("写入准确率记录失败: %w", err)
+			Transaction(func(tx *gorm.DB) error {
+				deleted, err := forecastaccuracyrecord.DeleteByUniqueKey(
+					tx, rec.StatDate, rec.Mrid, rec.ModelType, rec.AlgorithmType)
+				if err != nil {
+					return fmt.Errorf("删除旧的准确率记录失败: %w", err)
+				}
+				if deleted > 0 {
+					log.Infof("准确率记录已存在并被覆盖: statDate=%s mrid=%s modelType=%s algorithmType=%s, 删除旧 %d 条",
+						rec.StatDate, rec.Mrid, rec.ModelType, rec.AlgorithmType, deleted)
+				}
+				if err := tx.Create(rec).Error; err != nil {
+					return fmt.Errorf("写入准确率记录失败: %w", err)
+				}
+				return nil
+			}); err != nil {
+			return nil, err
 		}
 		out = append(out, rec)
 	}
@@ -189,11 +217,13 @@ func newAccuracyGinContext(ctx context.Context) *gin.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	c.Request = c.Request.WithContext(ctx)
+	// 注意：必须先判空再调用 WithContext。
+	// gin.CreateTestContextOnly 传入 nil writer 时，c.Request 初始就是 nil，
+	// 直接 c.Request.WithContext(ctx) 会 nil 解引用 panic。
 	if c.Request == nil {
 		c.Request, _ = http.NewRequest(http.MethodGet, "/accuracy", nil)
-		c.Request = c.Request.WithContext(ctx)
 	}
+	c.Request = c.Request.WithContext(ctx)
 	return c
 }
 
@@ -202,16 +232,42 @@ func dayRange(statDate string) (string, string) {
 	return statDate + " 00:00:00", statDate + " 23:59:59"
 }
 
+// mapeMinRealValue 真实值分母下限（单位与功率一致，如 kW / MW，需按台账量纲确认）。
+//
+// 背景：MAPE = |p-v| / |v|，当真实值 v 趋近 0 时分母塌缩，比值被放大到任意大。
+// 典型触发场景（A 类根因）：
+//   - 光伏：夜间出力≈0，白天/夜间交替，夜间点若 pred 有微正偏差即贡献数百个百分点；
+//   - 负荷：深夜低谷负荷≈0，若与白天量级混算同理。
+//
+// 单个 v=0.5、p=3 的样本就能贡献 5.0（500%），把整日 MAPE 推到 >1，
+// 进而使 accuracy = 1 - mape 被 clamp 到 0，指标彻底失去区分度。
+//
+// 处置：真实值低于该阈值的样本视为"无统计意义"，整点剔除（MAE/MAPE/RMSE 同口径剔除），
+// 保证三个指标基于同一批有效样本、可横向比较。
+// 注意：不能用"仅 MAPE 跳过、MAE 仍计入"的方式，否则三个指标分母不同，
+// 会出现 MAE 正常而 MAPE 爆炸的失真对比。
+//
+// 阈值取值原则：取远大于浮点噪声、且远小于正常运行段最小出力；
+// 若台账量纲为 MW 而非 kW，需同步下调该阈值。
+const mapeMinRealValue = 1.0
+
 // computeAccuracy 按"预测时间戳"与真实数据时间戳一一对齐计算误差指标。
 //
 // 对齐策略：每个预测样本取真实数据中时间戳最接近的样本；
-// 若真实数据缺失，则该样本不计入统计。
+// 若真实数据缺失、或真实值低于 mapeMinRealValue（MAPE 分母塌缩），则该样本不计入统计。
 //
 // 时间单位：
 //   - preds[i].CreateTimeStamp 是秒（与 forecast_data 表一致）；
 //   - reals[i].Time 是毫秒（上游 config-server 返回的时间戳），
 //     此处除以 1000 折成秒后与 preds 对齐；
 //   - 30 分钟（1800s）偏差阈值按秒比较，与原逻辑一致。
+//
+// 指标量纲（重要，避免误读）：
+//   - MAE / RMSE 的量纲 = 功率绝对值（与预测值同单位，典型为 kW/MW）。
+//     因此数值大于 1 是正常现象，不代表"精度差"，必须结合设备额定容量解读；
+//     例如 5000kW 台账的 MAE=300 意为平均偏差 300kW（6%）。
+//   - MAPE 为无量纲相对误差，正常落在 [0,1]（0.2 = 20%）。
+//   - Accuracy = 1 - MAPE，正常落在 [0,1]。
 //
 // 返回：MAE/MAPE/RMSE/sampleCount/accuracy（accuracy = 1 - mape）。
 func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.HistoryRealPoint) (mae, mape, rmse float64, sample int64, accuracy float64) {
@@ -237,6 +293,8 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 	}
 
 	var absSum, pctSum, sqSum float64
+	// skippedLowReal 统计因真实值低于分母下限被剔除的样本数，仅用于日志观测。
+	skippedLowReal := 0
 	for _, p := range preds {
 		idx := nearestIndex(realTS, p.CreateTimeStamp)
 		if idx < 0 {
@@ -247,7 +305,10 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 			continue
 		}
 		v := realVals[idx]
-		if v == 0 {
+		// 真实值为 0 或低于分母下限：MAPE 分母塌缩，整点剔除。
+		// 用 math.Abs 同时覆盖负值（个别设备存在负功率，如反送电 / 计量负值）。
+		if math.Abs(v) < mapeMinRealValue {
+			skippedLowReal++
 			continue
 		}
 		diff := p.Value - v
@@ -264,8 +325,14 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 	mae = absSum / n
 	mape = pctSum / n
 	rmse = math.Sqrt(sqSum / n)
-	accuracy = 1 - mape
+	accuracy = (1 - mape) * 100
+	// MAPE 仍 >1 说明剔除低值样本后模型偏差依然过大（模型退化 / 数据错位），
+	// 此时 clamp 到 0 会掩盖问题，故显式告警，便于发现异常而非静默归零。
 	if accuracy < 0 {
+		log.Warnf(
+			"computeAccuracy: MAPE=%.4f 超过 1，accuracy 被 clamp 到 0（mapeMinRealValue=%.2f，低值样本已剔除 %d/%d），"+
+				"请核查模型效果或预测/真实数据是否错位",
+			mape, mapeMinRealValue, skippedLowReal, sample)
 		accuracy = 0
 	}
 	return mae, mape, rmse, sample, accuracy

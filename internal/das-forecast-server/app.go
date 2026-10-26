@@ -156,6 +156,28 @@ func run(opts *options.Options) app.RunFunc {
 		)
 		predictionTask.Start()
 
+		// 启动未来 7 日预测定时任务（默认每日 00:15:00）。
+		// 行为：遍历 t_base_forecast_model 中 status='Apply' 的 Mrid，取过去 7 天历史
+		//（672 点）+ 未来 7 天预测气象（96×7=672 点），调预测接口得到未来 7 天（672 点）
+		// 并落库到 forecast_data_YYYYMM。显式传 start_time = 历史窗口右界（= 末点 +15min）。
+		// URL 路由：与 prediction_task 共用同一张 URL 表（forecast_predict_urls 节点），
+		// key = "{model_type}:{algorithm_type}"，例如 Photovoltaic:Transform:fixedNd。
+		// 与 prediction_task 的差异：严格模式，不做 Mock 降级 —— 7 天批量数据一旦 Mock
+		// 兜底会把整批 672 点脏数据写进库，代价远大于单天失败。
+		//
+		// 配置：传 nil 让 NewPredict7dTask 自动从 viper 读取 predict7d_task.*
+		// （enabled / cron / lookback / days），可通过 PREDICT7D_TASK_ENABLED 等环境变量覆盖。
+		svcForPredict7d := service.NewService()
+		predict7dTask := task.NewPredict7dTask(
+			svcForPredict7d.ForecastDataService(),
+			svcForPredict7d.WeatherDataService(),
+			svcForPredict7d.ForecastModelService(),
+			svcForPredict7d.HistoryRealDataService(),
+			predictionClient, // 复用同一 PredictionClient 实例（URL 表共享）
+			nil,              // 由 NewPredict7dTask 自动从 predict7d_task.* viper 配置读取
+		)
+		predict7dTask.Start()
+
 		// 启动历史实时数据补数定时任务（每日 00:05:00）。
 		// 行为：遍历 t_base_forecast_model 中 status='Apply' 的模型，
 		//   - 负荷（Load）        → yfk-common-dataquery /monitor/radioArea/getHistroyUserList；
