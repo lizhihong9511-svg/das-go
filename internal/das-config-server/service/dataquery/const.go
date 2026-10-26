@@ -17,17 +17,31 @@ const (
 
 // Redis Key 前缀常量
 const (
-	DT_YX_KEY         = "t_dt_yx:"
-	DT_YC_KEY         = "t_dt_yc:"
-	DT_CALC_KEY       = "t_dt_calc:"
-	DT_LOAD           = "t_dt_load:"
-	DT_DD_KEY         = "t_dt_dd:"
-	DT_YK_KEY         = "t_dt_yk:"
-	T_DAY_YC          = "t_day_yc:"
-	T_YEAR_YC         = "t_year_yc:"
-	T_HISTORY_YC      = "t_history_yc:"
-	DT_STATISTICS_KEY = "t_dt_statistics_key:"
-	IOT_KEY           = "iot:device:active:"
+	DT_YX_KEY   = "t_dt_yx:"
+	DT_YC_KEY   = "t_dt_yc:"
+	DT_CALC_KEY = "t_dt_calc:"
+	DT_LOAD     = "t_dt_load:"
+	DT_DD_KEY   = "t_dt_dd:"
+	DT_YK_KEY   = "t_dt_yk:"
+	// T_TMP_CONTROL_LOCK 遥控闭锁设备集合 Redis key 前缀(对应 Java: TDtKeyConstant.T_TMP_CONTROL_LOCK)
+	T_TMP_CONTROL_LOCK = "t_tmp_control_lock:"
+	T_DAY_YC           = "t_day_yc:"
+	T_YEAR_YC          = "t_year_yc:"
+	T_HISTORY_YC       = "t_history_yc:"
+	DT_STATISTICS_KEY  = "t_dt_statistics_key:"
+	IOT_KEY            = "iot:device:active:"
+)
+
+// 实时库 Hash 字段名常量
+const (
+	// YX_FIELD_VALUE 遥信实时值
+	YX_FIELD_VALUE = "value"
+	// YX_FIELD_QUALITY 遥信质量码
+	YX_FIELD_QUALITY = "quality"
+	// YX_FIELD_TIME_STAMP 遥信更新时间
+	YX_FIELD_TIME_STAMP = "time_stamp"
+	// YX_FIELD_LOCK 遥信封锁标志
+	YX_FIELD_LOCK = "lock"
 )
 
 // 配置相关 Key 模式

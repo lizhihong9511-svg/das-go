@@ -352,6 +352,9 @@ type YcRepository interface {
 
 	// ListQuery 列表查询遥测配置
 	ListQuery(ctx context.Context, stationMrid string, equipmentMrids []string, types []int, keyword string) ([]*dataquery_api.YcPageVO, error)
+
+	// PageQueryByEquipment 按设备分页查询遥测配置(关键字对名称/mrid做包含匹配)
+	PageQueryByEquipment(ctx context.Context, page int, rows int, equipmentMrid string, keyword string) ([]*dataquery_api.YcPageVO, int, error)
 }
 
 /*---------------------量测类型相关接口----------------------------*/
@@ -519,6 +522,8 @@ type ScadaYxRepository interface {
 	QueryList(c *gin.Context, mrid string, typeNew int64) ([]*scada_api.YxPageVO, error)
 	ListQuery(ctx context.Context, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, error)
 	PageQuery(ctx context.Context, page int, rows int, stationMrid string, equipmentMrids []string, types []string, keyword string, sourceType int) ([]*dataquery_api.YxPageVo, int, error)
+	// PageQueryByEquipment 按设备分页查询遥信配置(关键字对名称/mrid做包含匹配)
+	PageQueryByEquipment(ctx context.Context, page int, rows int, equipmentMrid string, keyword string) ([]*dataquery_api.YxPageVo, int, error)
 	GetOneById(c *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
 	ListByIds(c *gin.Context, list []string) ([]*tscadayx.TScadaYx, error)
 	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
@@ -572,6 +577,8 @@ type ScadaYkRepository interface {
 	Delete(c *gin.Context, mrid string) (bool, error)
 	BatchDelete(c *gin.Context, list []string) (bool, error)
 	Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDTO) ([]*scada_api.YkPageVO, int, error)
+	// PageQueryByEquipment 按设备分页查询遥控配置(关键字对名称/mrid做包含匹配)
+	PageQueryByEquipment(ctx context.Context, page int, rows int, equipmentMrid string, keyword string) ([]*scada_api.YkPageVO, int, error)
 	FindByMrid(c *gin.Context, mrid string) (*scada_api.YkPageVO, error)
 	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
 	SaveOrUpdateBatch(c *gin.Context, yks []*tscadayk.TScadaYk) (bool, error)

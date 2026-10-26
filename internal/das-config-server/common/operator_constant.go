@@ -5,6 +5,9 @@ const (
 	SUCCEED = iota // 成功
 	FAILED  = -1   // 失败
 
+	// 遥信点类型(用于告警抑制 Key 的命名空间)
+	YX_TYPE = 1
+
 	// 确认状态
 	ACK = 1
 
@@ -56,6 +59,17 @@ const (
 
 	// Redis数据库编号 - 系统基础数据存放在内存库编号：0-9
 	REDIS_BASEDATA_DB_NO = 0
+)
+
+// 多态状态常量
+// 对应 Java: BlackRedConstant
+const (
+	// STATUS_REALTIME 实时态
+	STATUS_REALTIME = "RealTimeState"
+	// STATUS_FUTURE 未来态(红线图)
+	STATUS_FUTURE = "FutureState"
+	// STATUS_RESEARCH 研究态，此时数据来自断面
+	STATUS_RESEARCH = "ResearchState"
 )
 
 // 一些额外的常量定义，可能在其他地方使用

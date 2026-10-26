@@ -1,6 +1,8 @@
 package database
 
 import (
+	"context"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadayk"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
@@ -187,6 +189,45 @@ func (r scadaYkRepository) Page(c *gin.Context, dto scada_api.ScadaYkPageQueryDT
 	}
 	return results, int(total), nil
 }
+
+// PageQueryByEquipment 按设备分页查询遥控配
+// PageQueryByEquipment 按设备分页查询遥控配置
+// 对应 Java: getDtYkPageStatus 中 ykService.getPage(page, equipmentMrid, keyword)
+func (r scadaYkRepository) PageQueryByEquipment(ctx context.Context, page int, rows int, equipmentMrid string, keyword string) ([]*scada_api.YkPageVO, int, error) {
+	query := r.db.WithContext(ctx).Table("t_scada_yk AS yk").
+		Select("yk.*, equipment.name AS equipment_name").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON yk.equipment_mrid = equipment.mrid")
+
+	if equipmentMrid != "" {
+		query = query.Where("yk.equipment_mrid = ?", equipmentMrid)
+	}
+
+	if keyword != "" {
+		// 括号包裹 OR 条件，避免与其他条件相互拆散
+		kw := "%" + keyword + "%"
+		query = query.Where("(yk.name LIKE ? ESCAPE '\\' OR yk.mrid LIKE ? ESCAPE '\\')", kw, kw)
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	if page <= 0 {
+		page = 1
+	}
+	if rows <= 0 {
+		rows = 10
+	}
+	offset := (page - 1) * rows
+
+	results := make([]*scada_api.YkPageVO, 0)
+	if err := query.Order("yk.mrid ASC").Offset(offset).Limit(rows).Scan(&results).Error; err != nil {
+		return nil, 0, err
+	}
+	return results, int(total), nil
+}
+
 func (r scadaYkRepository) FindByMrid(c *gin.Context, mrid string) (*scada_api.YkPageVO, error) {
 	var result scada_api.YkPageVO
 	err := r.db.WithContext(c).Table("t_scada_yk AS yk").
