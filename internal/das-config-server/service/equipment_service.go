@@ -3430,6 +3430,10 @@ func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.Mod
 	sets := make([]*tscadaset.TScadaSet, 0, len(scadaPoints))
 	for _, dto := range scadaPoints {
 		temp := int8(1)
+		modules := int32(1)
+		if dto.Modulus != nil {
+			modules = int32(*dto.Modulus)
+		}
 		set := &tscadaset.TScadaSet{
 			Mrid:            dto.Mrid,
 			Name:            dto.Name,
@@ -3447,7 +3451,7 @@ func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.Mod
 			FirstTag:        &dto.FirstTag,
 			SecondTag:       &dto.SecondTag,
 			Accuracy:        dto.Accuracy,
-			Modulus:         int32(*dto.Modulus),
+			Modulus:         modules,
 		}
 		sets = append(sets, set)
 	}
