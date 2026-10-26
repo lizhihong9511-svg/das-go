@@ -48,4 +48,5 @@ type TopoAnalysisService interface {
 	GetDeviceElectricSides(ctx context.Context, graphId, switchId string) ([]*api.DeviceElectricSide, error)
 	QueryAssetKindMapByGraphId(ctx context.Context, graphId string) (map[string]string, error)
 	QueryRelationShipMapByGraphId(ctx context.Context, graphId string) (map[string][]map[string]string, error)
+	QueryDownStreamACLineSegmentBySwitchId(ctx context.Context, graphId, switchId string) (*api.NodeDTO, error)
 }

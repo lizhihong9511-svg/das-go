@@ -585,6 +585,26 @@ func (c *dasGraphClient) OrderNearestTransformerList(ctx context.Context, device
 	return data, nil
 }
 
+// QueryDownStreamACLineSegmentBySwitchId 查询指定开关下游的交流线段（终端）
+// 对应Java: GraphOperationServiceImpl.queryDownStreamACLineSegmentBySwitchId
+func (c *dasGraphClient) QueryDownStreamACLineSegmentBySwitchId(ctx context.Context, graphId, switchId string) (*api.NodeDTO, error) {
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	params.Set("switchId", switchId)
+	fullURL := fmt.Sprintf("%s/faultRecovery/queryDownStreamACLineSegmentBySwitchId?%s", c.addr, params.Encode())
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[*api.NodeDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
 // 使用 json.Decoder 流式解析，减少大 JSON 的内存占用
 func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {

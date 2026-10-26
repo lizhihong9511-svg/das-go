@@ -64,8 +64,8 @@ func (r *OperationRepository) GetMaxOperationVersion(
 	var maxVersion int
 
 	err := r.db.WithContext(ctx).
-		Table("operation"). // 表名：对应你的 operation 表
-		Select("MAX(operation_version) as maxVersion").
+		Model(&api.Operation{}). // 实际表名 t_operation，见 api.Operation.TableName
+		Select("COALESCE(MAX(operation_version), 0) as maxVersion").
 		Where("fault_id = ?", faultId).
 		Where("process_type = ?", processType).
 		Where("operate_content != ?", enums.OperateContentFaultPro).

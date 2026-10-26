@@ -86,6 +86,10 @@ type FaultRecoveryService interface {
 
 	// SearchFaultDownstreamLinkSwitchListById 查找下游联络开关列表（无需图ID，按同图约束定位，返回全部）。
 	SearchFaultDownstreamLinkSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
+
+	// QueryDownStreamACLineSegmentBySwitchId 查询指定开关下游的交流线段（终端）。
+	// 对应Java: GraphOperationServiceImpl.queryDownStreamACLineSegmentBySwitchId
+	QueryDownStreamACLineSegmentBySwitchId(ctx context.Context, graphId, switchId string) (*api.NodeDTO, error)
 }
 
 // faultRecoveryServiceImpl 故障恢复服务实现
@@ -372,6 +376,48 @@ func (f *faultRecoveryServiceImpl) QueryBusbarSectionPathBySwitchId(ctx context.
 	}
 	return pathResult, nil
 
+}
+
+// QueryDownStreamACLineSegmentBySwitchId 查询指定开关下游的交流线段（终端）。
+// 对应Java: MATCH (a:BusbarSction), (b:ACLineSegment) WHERE a.fileName CONTAINS graphId
+// AND a.fileName STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS graphId
+// WITH SHORTESTPATH((a)-[:Connect*1..N]->(b)) AS path,b
+// WHERE nodes(path)[LENGTH(path)-2].id=switchId RETURN b LIMIT 1
+// 说明：Java侧母线标签写作 BusbarSction（疑似拼写笔误），Go侧图库统一使用 BusbarSection。
+// 搜索深度对齐代码库中既有 SHORTESTPATH 用法，固定 200（对应Java ParamProvider.getSearchLength()）。
+func (f *faultRecoveryServiceImpl) QueryDownStreamACLineSegmentBySwitchId(ctx context.Context, graphId, switchId string) (*api.NodeDTO, error) {
+	_ = ctx
+	if switchId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "开关ID不能为空")
+	}
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图形ID不能为空")
+	}
+	query := "MATCH (a:BusbarSection), (b:ACLineSegment)\n" +
+		"WHERE a.fileName CONTAINS $graphId AND a.fileName STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId\n" +
+		"WITH SHORTESTPATH((a)-[:Connect*1..200]->(b)) AS path,b\n" +
+		"WHERE path IS NOT NULL AND nodes(path)[LENGTH(path)-2].id=$switchId\n" +
+		"RETURN b LIMIT 1"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId, "switchId": switchId}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !queryResult.Next() {
+		return nil, nil
+	}
+	record := queryResult.Record()
+	b, _ := record.Get("b")
+	node, err := convertToGraphNode(b)
+	if err != nil {
+		return nil, err
+	}
+	return &api.NodeDTO{
+		ID:      node.ID,
+		Name:    node.Name,
+		Type:    node.Type,
+		MRID:    node.GetProperty("mRID"),
+		GraphID: node.GetProperty("fileName"),
+	}, nil
 }
 
 func (f *faultRecoveryServiceImpl) QueryNodeByIds(ctx context.Context, ids []string) ([]*api.NodeDTO, error) {
