@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	dasbasicapi "git.utapp.cn/das-go/internal/das-basic-server/api"
@@ -28,8 +27,6 @@ import (
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
-	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
-	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	goredis "github.com/redis/go-redis/v9"
@@ -129,24 +126,6 @@ func NewFaBasicFunction(operationService OperationService,
 		ykfHttpClient:    ykfHttpClient,
 		topoService:      topoService,
 	}
-}
-
-// 默认实例（惰性初始化），供未显式注入FaBasicFunction的服务/任务使用
-var (
-	defaultFaBasicFunction     *FaBasicFunction
-	defaultFaBasicFunctionOnce sync.Once
-)
-
-// DefaultFaBasicFunction 返回FaBasicFunction默认实例
-func DefaultFaBasicFunction() *FaBasicFunction {
-	defaultFaBasicFunctionOnce.Do(func() {
-		defaultFaBasicFunction = NewFaBasicFunction(
-			nil,
-			yfkclient.NewYfkHttpClient(),
-			dasclient.NewDasGraphHttpClient().TopoAnalysisService(),
-		)
-	})
-	return defaultFaBasicFunction
 }
 
 // GetMapBef 获取故障前设备状态映射（对应Java的getmapBef）
@@ -837,6 +816,27 @@ func (f *FaBasicFunction) GetFaultAreaInfo(ctx context.Context, faultId string) 
 	}
 
 	return areaInfo, nil
+}
+
+// DelFaultRecordId 删除故障记录（对应Java FaultRecord.delFaultRecordId）
+// 清理：FA_RECORD_LIST 成员、故障记录hash、事故前状态、设备总路径、父关系节点、FA_DEV_NODES节点信息
+func (f *FaBasicFunction) DelFaultRecordId(ctx context.Context, faultId string) error {
+	faultRecordKey := constant.FA_RECORD + faultId
+	if err := f.redisClientDB1.SRem(ctx, constant.FA_RECORD_LIST, faultRecordKey).Err(); err != nil {
+		log.Errorf("从故障记录列表删除成员失败", zap.String("faultId", faultId), zap.Error(err))
+		return err
+	}
+	if err := f.redisClientDB1.Del(ctx,
+		faultRecordKey,
+		constant.FA_KEEP_BEFORE+faultId,
+		constant.FA_DEV_ALLSWITCHDTO+faultId,
+		constant.FA_DEV_PARENTMAP+faultId,
+		constant.FA_DEV_NODES+faultId,
+	).Err(); err != nil {
+		log.Errorf("删除故障记录相关Redis键失败", zap.String("faultId", faultId), zap.Error(err))
+		return err
+	}
+	return nil
 }
 
 // GetFaultBeforeStatus 获取故障前设备状态映射（读取 FA_KEEP_BEFORE:faultId）

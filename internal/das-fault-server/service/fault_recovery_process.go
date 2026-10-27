@@ -42,6 +42,7 @@ type faultRecoveryProcessService struct {
 	faultRecoveryRecordRepo    store.FaultRecoveryRecordRepository
 	operationRepo              store.OperationRepository
 	redisClientDB1             *redis.Client
+	faBasicFunction            *FaBasicFunction
 }
 
 func newFaultRecoveryProcessService(
@@ -53,6 +54,7 @@ func newFaultRecoveryProcessService(
 	faultSectionJudgeService FaultSectionJudgeService,
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
 	operationRepo store.OperationRepository,
+	faBasicFunction *FaBasicFunction,
 ) (*faultRecoveryProcessService, error) {
 
 	redisDB1, err := utils.RedisDB("DB1")
@@ -69,6 +71,7 @@ func newFaultRecoveryProcessService(
 		faultRecoveryRecordRepo:    faultRecoveryRecordRepo,
 		operationRepo:              operationRepo,
 		redisClientDB1:             redisDB1,
+		faBasicFunction:            faBasicFunction,
 	}, nil
 }
 
@@ -84,7 +87,10 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 	}
 	graphId := strconv.FormatInt(faultInfoDto.GraphID, 10)
 	redisClient := s.redisClientDB1
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecordTable, recErr := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
+	if recErr != nil {
+		faultRecordTable = nil
+	}
 	if faultRecordTable == nil {
 		log.Error("无故障记录", zap.String("faultId", faultId))
 		return false, errors.WithCode(code.ErrBusinessCode, "无故障记录")
@@ -149,7 +155,10 @@ func (s *faultRecoveryProcessService) FaultRecoveryProcessRun(ctx context.Contex
 		log.Error("获取故障区间失败", zap.Error(err))
 		return false, errors.WithCode(code.ErrBusinessCode, "获取故障区间失败:%v", err)
 	}
-	faultRecordTable = utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecordTable, recErr2 := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
+	if recErr2 != nil {
+		faultRecordTable = nil
+	}
 	if faultRecordTable == nil {
 		log.Error("无故障记录", zap.String("faultId", faultId))
 		return false, errors.WithCode(code.ErrBusinessCode, "无故障记录")

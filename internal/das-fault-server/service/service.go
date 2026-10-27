@@ -29,7 +29,7 @@ type Service struct {
 	faultProcessRecordService    FaultProcessRecordService
 	faultRecoveryProcessService  FaultRecoveryProcessService
 	faultDelayProcessService     FaultDelayProcessService
-	faBasicFunction              FaBasicFunction
+	faBasicFunction              *FaBasicFunction
 	faultYKService               FaultYKService
 	loadStatisticsService        LoadStatisticsService
 	remoteControlResultService   RemoteControlResultService
@@ -127,6 +127,7 @@ func (s *Service) FeederAutomationService() FeederAutomationService {
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.FaultSimulationRecordRepository(),
 		s.store.OperationRepository(),
+		s.FaBasicFunction(),
 	)
 	if err != nil {
 		log.Errorf("创建馈线自动化服务失败: %v", err)
@@ -139,6 +140,7 @@ func (s *Service) FeederAutomationService() FeederAutomationService {
 func (s *Service) FaultRecoveryRecordService() FaultRecoveryRecordService {
 	return newFaultRecoveryRecordService(
 		s.store.FaultRecoveryRecordRepository(),
+		s.FaBasicFunction(),
 	)
 }
 
@@ -149,6 +151,7 @@ func (s *Service) FaultAreaColorService() FaultAreaColorService {
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
 		s.topoClient.TopoAnalysisService(),
+		s.FaBasicFunction(),
 	)
 
 	if err != nil {
@@ -210,6 +213,7 @@ func (s *Service) FaultRecoveryStepService() FaultRecoveryStepService {
 		s.topoClient.TopoAnalysisService(),
 		s.yfkHttpClient.BaseFeederService(),
 		s.yfkHttpClient.EquipmentService(),
+		s.FaBasicFunction(),
 	)
 
 	if err != nil {
@@ -228,6 +232,7 @@ func (s *Service) FaultRecoveryProcessService() FaultRecoveryProcessService {
 		s.FaultSectionJudgeService(),
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
+		s.FaBasicFunction(),
 	)
 
 	if err != nil {

@@ -154,7 +154,10 @@ func (s *Service) HandleYxChangeSignal(
 
 					faultId := executingRecords[0].FaultId
 
-					singleFaultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+					singleFaultRecordTable, recErr := s.FaBasicFunction().GetSingleFaultRecordTable(faultId)
+					if recErr != nil {
+						singleFaultRecordTable = nil
+					}
 					if singleFaultRecordTable != nil {
 						feederId := singleFaultRecordTable.FeederID
 						feederTopology, err := dasGraphClient.TopoAnalysisService().QueryAdjacentFaGraphAndFeederTopology(ctx, feederId)

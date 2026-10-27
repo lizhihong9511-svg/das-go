@@ -89,6 +89,7 @@ func newFaultProcessRecordService(
 		faultSectionJudgeService:   faultSectionJudgeService,
 		faultRecoveryRecordService: faultRecoveryRecordService,
 		faLoadTransferService:      faLoadTransferService,
+		faBasicFunction:            faBasicFunction,
 		faultRecoveryRecordRepo:    faultRecoveryRecordRepo,
 		operationRepo:              operationRepo,
 		topoService:                topoService,
@@ -125,7 +126,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 
 	redisClient := s.redisClientDB1
 	// 3. 获取故障记录redis数据
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 
 	// 4. 故障阶段集合
 	faultStage := make(map[string]struct{})
@@ -469,7 +470,7 @@ func (s *faultProcessRecordService) LoadTransfer(ctx context.Context, faultId st
 		log.Warn("Redis写入isautos失败", zap.Error(err), zap.String("faultId", faultId))
 	}
 
-	singleFaultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	singleFaultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	if singleFaultRecordTable == nil {
 		log.Error("未找到故障记录", zap.String("faultId", faultId))
 		return errors.WithCode(code.ErrBusinessCode, "未找到故障记录")
@@ -877,7 +878,7 @@ func (s *faultProcessRecordService) ReleaseFaultInterval(ctx context.Context, fa
 		return errors.WithCode(code.ErrBusinessCode, "faultId为空")
 	}
 	redisClient := s.redisClientDB1
-	areaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
+	areaInfo, err := s.faBasicFunction.GetFaultAreaInfo(ctx, faultId)
 	if err != nil {
 		log.Error("获取故障区域信息失败", zap.Error(err))
 		return fmt.Errorf("获取故障区域信息失败: %w", err)
@@ -898,7 +899,7 @@ func (s *faultProcessRecordService) ReleaseFaultInterval(ctx context.Context, fa
 	faultRecord := map[string]interface{}{
 		"faremovearea": "1",
 	}
-	if err := utils.SetFaultRecordTable(ctx, faultId, faultRecord, redisClient); err != nil {
+	if err := s.faBasicFunction.SetFaultRecordTable(faultId, faultRecord); err != nil {
 		log.Error("更新故障记录表失败", zap.Error(err), zap.String("faultId", faultId))
 	}
 
@@ -915,10 +916,9 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 	log.Info("故障隔离", zap.String("faultId", faultId))
 
 	i := 0
-	redisClient := s.redisClientDB1
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	graphId := faultRecordTable.GraphID
-	faultAreaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
+	faultAreaInfo, err := s.faBasicFunction.GetFaultAreaInfo(ctx, faultId)
 	if err != nil {
 		log.Error("获取故障区域信息失败", zap.Error(err), zap.String("faultId", faultId))
 	}
@@ -972,7 +972,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 		// 调用故障隔离处理
 		switchVOSet := make([]*api.SwitchVO, 0)
 		if err := s.faultRecoveryStepService.DealFaultIsolation(ctx, faultAreaSwitchSet, idPropertyMap, switchVOSet,
-			faultId, graphId, faultRecordTable.FeederID); err != nil {
+			graphId, faultId, faultRecordTable.FeederID); err != nil {
 			log.Error("执行故障隔离处理失败", zap.Error(err), zap.String("faultId", faultId))
 			continue
 		}
@@ -1138,10 +1138,9 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 	}
 	log.Info("故障恢复", zap.String("faultId", faultId))
 
-	redisClient := s.redisClientDB1
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	feederId := faultRecordTable.FeederID
-	faultBeforeStatus, err := utils.GetFaultBeforeStatus(ctx, faultId, redisClient)
+	faultBeforeStatus, err := s.faBasicFunction.GetFaultBeforeStatus(ctx, faultId)
 	if err != nil {
 		log.Error("获取故障前状态失败", zap.Error(err), zap.String("faultId", faultId))
 		return errors.WithCode(code.ErrBusinessCode, "获取故障前状态失败: %v", err)
@@ -1323,7 +1322,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		}
 
 		// 获取下一个操作版本号
-		maxRecoveryVersion, err := utils.GetNextOperationVersion(
+		maxRecoveryVersion, err := s.faBasicFunction.GetNextOperationVersion(
 			ctx,
 			faultId,
 			enums.ProcessTypeFaultRecovery,

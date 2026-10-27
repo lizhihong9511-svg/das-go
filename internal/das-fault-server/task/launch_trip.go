@@ -42,6 +42,7 @@ func NewLaunchTripFunc(srv *service.Service, storeFactory store.Factory) func(ct
 			yfkHttpClient,
 			dasGraphClient,
 			mqttClient,
+			srv.FaBasicFunction(),
 		)
 		// 启动异步协程
 		go func(t *TripTask) {

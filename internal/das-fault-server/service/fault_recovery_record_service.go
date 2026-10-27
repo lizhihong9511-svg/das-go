@@ -43,10 +43,12 @@ type FaultRecoveryRecordService interface {
 type faultRecoveryRecordService struct {
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository
 	redisClientDB1          *redis.Client
+	faBasicFunction         *FaBasicFunction
 }
 
 func newFaultRecoveryRecordService(
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
+	faBasicFunction *FaBasicFunction,
 ) *faultRecoveryRecordService {
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
@@ -55,6 +57,7 @@ func newFaultRecoveryRecordService(
 	return &faultRecoveryRecordService{
 		faultRecoveryRecordRepo: faultRecoveryRecordRepo,
 		redisClientDB1:          redisDB1,
+		faBasicFunction:         faBasicFunction,
 	}
 }
 
@@ -177,8 +180,10 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord(ctx context.Conte
 	}
 	feederId := faultInfoDTO.FeederID
 	regionId := faultInfoDTO.RegionId
-	redisClient := s.redisClientDB1
-	faultRecord := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecord, recErr := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
+	if recErr != nil {
+		faultRecord = nil
+	}
 	if faultRecord == nil {
 		return errors.WithCode(code.ErrBusinessCode, "faultRecord为空,faultId:%s", faultId)
 	}
@@ -294,7 +299,10 @@ func (s *faultRecoveryRecordService) CreateFaultRecoveryRecord2(ctx context.Cont
 		return errors.WithCode(code.ErrBusinessCode, "保护信号为空")
 	}
 	redisClient := s.redisClientDB1
-	faultRecord := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecord, recErr := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
+	if recErr != nil {
+		faultRecord = nil
+	}
 	if faultRecord == nil {
 		return errors.WithCode(code.ErrBusinessCode, "faultRecord为空,faultId:%s", faultId)
 	}

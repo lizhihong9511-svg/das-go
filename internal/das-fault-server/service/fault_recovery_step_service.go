@@ -40,11 +40,13 @@ type faultRecoveryStepService struct {
 	equipmentService  httpclient.EquipmentService
 	baseFeederService httpclient.BaseFeederService
 	redisClientDB1    *redis.Client
+	faBasicFunction   *FaBasicFunction
 }
 
 func newFaultRecoveryStepService(operationRepo store.OperationRepository, topoService httpclient.TopoAnalysisService,
 	baseFeederService httpclient.BaseFeederService,
 	equipmentService httpclient.EquipmentService,
+	faBasicFunction *FaBasicFunction,
 ) (*faultRecoveryStepService, error) {
 
 	redisDB1, err := utils.RedisDB("DB1")
@@ -59,6 +61,7 @@ func newFaultRecoveryStepService(operationRepo store.OperationRepository, topoSe
 		equipmentService:  equipmentService,
 		baseFeederService: baseFeederService,
 		redisClientDB1:    redisDB1,
+		faBasicFunction:   faBasicFunction,
 	}, nil
 }
 
@@ -99,11 +102,11 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 
 	// 1. 获取故障记录
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	tripEquipId := faultRecordTable.TripEquipID
 
 	// 2. 获取区域信息
-	areaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
+	areaInfo, err := s.faBasicFunction.GetFaultAreaInfo(ctx, faultId)
 	if err != nil {
 		log.Error("获取故障区域信息失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "获取故障区域信息失败: %v", err)
@@ -197,8 +200,9 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 			}
 		} else {
 			if _, ok := frctx.StrAllDevJudge[devId]; ok {
+				visited := make(map[string]struct{})
 				for _, nowDto := range frctx.AllSwitchDTO[devId] {
-					s.conAfterBranchFaultSingle(ctx, nowDto.ID, nowDto, frctx)
+					s.conAfterBranchFaultSingle(ctx, nowDto.ID, nowDto, frctx, visited)
 				}
 			}
 		}
@@ -221,7 +225,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 
 	// 9. 生成隔离操作票
-	maxIsolation, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeFaultIsolation, s.operationRepo)
+	maxIsolation, err := s.faBasicFunction.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeFaultIsolation, s.operationRepo)
 	if err != nil {
 		log.Error("获取隔离操作版本号失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "获取隔离操作版本号失败: %v", err)
@@ -271,7 +275,7 @@ func (s *faultRecoveryStepService) DealFaultIsolation(
 	}
 
 	// 11. 负荷转供版本号与上下游处理
-	maxLoadShift, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeLoadShift, s.operationRepo)
+	maxLoadShift, err := s.faBasicFunction.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeLoadShift, s.operationRepo)
 	if err != nil {
 		log.Error("获取负荷转供版本号失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "获取负荷转供版本号失败: %v", err)
@@ -377,8 +381,14 @@ func (s *faultRecoveryStepService) conBeforeBranchFaultSingle(ctx context.Contex
 }
 
 // conAfterBranchFaultSingle 递归遍历下游分支，记录真实故障设备
+// visited 用于记录已访问设备，防止拓扑环导致死循环
 func (s *faultRecoveryStepService) conAfterBranchFaultSingle(ctx context.Context, nowDevId string,
-	switchDTO *graphapi.SwitchDTO, frctx *FaultRecoveryContext) bool {
+	switchDTO *graphapi.SwitchDTO, frctx *FaultRecoveryContext, visited map[string]struct{}) bool {
+	if _, ok := visited[nowDevId]; ok {
+		return false
+	}
+	visited[nowDevId] = struct{}{}
+
 	nowDto := frctx.StrAllDevJudge[nowDevId]
 	if nowDto == nil || nowDto.IsOpen {
 		return false
@@ -391,7 +401,7 @@ func (s *faultRecoveryStepService) conAfterBranchFaultSingle(ctx context.Context
 	}
 	for _, nextDto := range frctx.AllSwitchDTO[nowDevId] {
 		if nextDto.ID != "" {
-			if s.conAfterBranchFaultSingle(ctx, nextDto.ID, nextDto, frctx) {
+			if s.conAfterBranchFaultSingle(ctx, nextDto.ID, nextDto, frctx, visited) {
 				return true
 			}
 		}

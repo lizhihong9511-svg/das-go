@@ -51,6 +51,7 @@ type feederAutomationService struct {
 	faultSimulationRecordRepo store.FaultSimulationRecordRepository
 	operationRepo             store.OperationRepository
 	redisClientDB1            *redis.Client
+	faBasicFunction           *FaBasicFunction
 }
 
 func newFeederAutomationService(
@@ -59,6 +60,7 @@ func newFeederAutomationService(
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
 	faultSimulationRecordRepo store.FaultSimulationRecordRepository,
 	operationRepo store.OperationRepository,
+	faBasicFunction *FaBasicFunction,
 ) (*feederAutomationService, error) {
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
@@ -71,6 +73,7 @@ func newFeederAutomationService(
 		faultSimulationRecordRepo: faultSimulationRecordRepo,
 		operationRepo:             operationRepo,
 		redisClientDB1:            redisDB1,
+		faBasicFunction:           faBasicFunction,
 	}, nil
 }
 
@@ -340,7 +343,7 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 		log.Error("解析负荷转供信息失败", zap.String("faultId", faultId), zap.Error(err))
 	}
 
-	faultRecordTable, _ := DefaultFaBasicFunction().GetSingleFaultRecordTable(faultId)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	var expandIsolation int
 	if faultRecordTable != nil {
 		expandIsolation = faultRecordTable.ExpandIsolation
@@ -1318,7 +1321,7 @@ func (s *feederAutomationService) FaultLogInfoByFaultId(ctx context.Context, fau
 	if strings.TrimSpace(faultId) == "" {
 		return nil, errors.New("faultId为空")
 	}
-	faultRecordTable, _ := DefaultFaBasicFunction().GetSingleFaultRecordTable(faultId)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
 	if err != nil {
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障记录失败: %v", err)

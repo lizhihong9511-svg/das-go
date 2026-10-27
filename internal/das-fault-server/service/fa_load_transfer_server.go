@@ -164,7 +164,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 		return errors.WithCode(code.ErrBusinessCode, "调用拓扑服务查询所有馈线关系数据失败: %v", err)
 	}
 
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient1)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	if faultRecordTable != nil {
 		s.tripEquipId = faultRecordTable.TripEquipID
 	}
@@ -191,7 +191,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 	s.allFeederSwitchDTOMap = s.graphFaDataAll.Nodes
 	log.Info("所有馈线拓扑图设备数量", zap.Int("数量", len(s.graphFaDataAll.Nodes)))
 
-	faultAreaInfo, err := utils.GetFaultAreaInfo(ctx, faLoadTransferDTO.FaultId, redisClient1)
+	faultAreaInfo, err := s.faBasicFunction.GetFaultAreaInfo(ctx, faLoadTransferDTO.FaultId)
 	if err != nil {
 		log.Error("获取故障区域信息失败", zap.Error(err), zap.String("faultId", faLoadTransferDTO.FaultId))
 		return errors.WithCode(code.ErrBusinessCode, "获取故障区域信息失败: %v", err)
@@ -630,7 +630,10 @@ func (s *faLoadTransferService) ProcessRouteAndBlocks(ctx context.Context, mapRo
 			routeAndBlock.MapRouteInfo = mapRouteInfo
 		} else {
 			log.Infof("转供块 %d 未找到有效转供路径", blockNum)
-			faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faLoadTransferDto.FaultId, redisClient)
+			faultRecordTable, tblErr := s.faBasicFunction.GetSingleFaultRecordTable(faLoadTransferDto.FaultId)
+			if tblErr != nil {
+				faultRecordTable = nil
+			}
 			if faultRecordTable == nil {
 				log.Error("无故障记录，中断转供路径处理", zap.String("faultId", faLoadTransferDto.FaultId))
 				return errors.WithCode(code.ErrBusinessCode, "故障记录[%s]不存在", faLoadTransferDto.FaultId)
@@ -860,7 +863,7 @@ func (s *faLoadTransferService) MakeFaultInsulate(ctx context.Context, faLoadTra
 	log.Infof("开始编制故障隔离操作票,faultId:%s,tripDevId:%s", faultId, tripDevId)
 
 	// 1. 获取操作版本号
-	maxIsolationVersion, err := utils.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeFaultIsolation, s.operationRepo)
+	maxIsolationVersion, err := s.faBasicFunction.GetNextOperationVersion(ctx, faultId, enums.ProcessTypeFaultIsolation, s.operationRepo)
 	if err != nil {
 		log.Error("获取隔离操作版本号失败", zap.Error(err))
 		return errors.WithCode(code.ErrBusinessCode, "获取隔离操作版本号失败: %v", err)
@@ -1273,7 +1276,10 @@ func (s *faLoadTransferService) SingleAreaTransferCalc(ctx context.Context, faLo
 			log.Info("无满足条件的单条转供设备")
 			s.isDelayRetry = true
 			if s.isDelayRetry {
-				faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+				faultRecordTable, tblErr := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
+				if tblErr != nil {
+					faultRecordTable = nil
+				}
 				if faultRecordTable == nil {
 					log.Error("无故障记录", zap.String("faultId", faultId))
 					return false, errors.WithCode(code.ErrBusinessCode, "故障记录[%s]不存在", faultId)

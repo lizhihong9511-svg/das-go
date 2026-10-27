@@ -12,7 +12,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-fault-server/enums"
 	"git.utapp.cn/das-go/internal/das-fault-server/service"
 	"git.utapp.cn/das-go/internal/das-fault-server/store"
-	"git.utapp.cn/das-go/internal/das-fault-server/utils"
 	graphapi "git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -46,6 +45,7 @@ type TripTask struct {
 	yfkHttpClient               httpclient.YfkHttpClient
 	dasGraphClient              httpclient.DasGraphClient
 	mqttClient                  mqtt.Client
+	faBasic                     *service.FaBasicFunction
 }
 
 // NewTripTask 构造函数
@@ -59,7 +59,8 @@ func NewTripTask(ctx context.Context,
 	redisClient *redis.Client,
 	yfkHttpClient httpclient.YfkHttpClient,
 	dasGraphClient httpclient.DasGraphClient,
-	mqttClient mqtt.Client) *TripTask {
+	mqttClient mqtt.Client,
+	faBasic *service.FaBasicFunction) *TripTask {
 
 	return &TripTask{
 		ctx:                         ctx,
@@ -73,6 +74,7 @@ func NewTripTask(ctx context.Context,
 		yfkHttpClient:               yfkHttpClient,
 		dasGraphClient:              dasGraphClient,
 		mqttClient:                  mqttClient,
+		faBasic:                     faBasic,
 	}
 }
 
@@ -91,7 +93,7 @@ func (t *TripTask) Run() {
 	protectTripTime := ProtectTripTimeDefault
 	tripProtectTime := TripProtectTimeDefault
 	currentFaultIntervalJudgeTime := CurrentFaultIntervalJudgeDefault
-	strFaultRecordId := utils.GetStrFaRecordId(t.tripTime, t.equipmentMrid)
+	strFaultRecordId := service.GetStrFaRecordId(t.tripTime, t.equipmentMrid)
 
 	// 设备信息
 	equipment, err := yfkHttpClient.EquipmentService().ListVo(t.ctx, equipmentMrid)
@@ -309,7 +311,7 @@ func (t *TripTask) Run() {
 		queryDevId = parentMrid
 	}
 	// 获取故障信号
-	proTripMrid, err := utils.GetFaProTripMrid(t.ctx, tripTime, queryDevId, protectTripTime, redisClient)
+	proTripMrid, err := t.faBasic.GetFaProTripMrid(t.ctx, tripTime, queryDevId, protectTripTime)
 	if err != nil {
 		log.Error("获取故障前跳闸设备失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 		return
@@ -330,7 +332,7 @@ func (t *TripTask) Run() {
 			}
 
 			log.Info("startSwitch信息", zap.String("id", startSwitch.ID), zap.String("name", startSwitch.Name))
-			signalCounts := countProtectionSignalTypes(t.ctx, startSwitch, adjacencyMap, nodes, tripTime, protectTripTime)
+			signalCounts := countProtectionSignalTypes(t.ctx, startSwitch, adjacencyMap, nodes, tripTime, protectTripTime, t.faBasic)
 			totalSignalCount := 0
 			for _, count := range signalCounts {
 				totalSignalCount += count
@@ -354,7 +356,7 @@ func (t *TripTask) Run() {
 				log.Info("key信息", zap.String("key", key))
 				log.Info("item信息", zap.Any("item", item))
 
-				err := utils.SaveYxData(t.ctx, t.redisClient, key, item)
+				err := t.faBasic.SaveYxData(t.ctx, t.redisClient, key, item)
 				if err != nil {
 					log.Error("保存保护信号数据失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 					return
@@ -376,7 +378,7 @@ func (t *TripTask) Run() {
 			return
 		}
 
-		yxMap, _ := utils.DevYxMap(t.ctx, equipmentMrid, fcbDevId)
+		yxMap, _ := t.faBasic.DevYxMap(t.ctx, equipmentMrid, fcbDevId)
 		yxType := yxMap[proTripMrid]
 
 		mapFaultRecord["status"] = constant.FaRecordStateJudge
@@ -400,7 +402,7 @@ func (t *TripTask) Run() {
 		log.Info("故障信息", zap.Any("faultList", faultList))
 
 		// 保存故障记录数据
-		err = utils.SetFaultRecordTable(t.ctx, strFaultRecordId, mapFaultRecord, redisClient)
+		err = t.faBasic.SetFaultRecordTable(strFaultRecordId, mapFaultRecord)
 		if err != nil {
 			log.Error("保存故障记录数据失败", zap.Error(err), zap.Any("faultList", faultList))
 			return
@@ -429,7 +431,7 @@ func (t *TripTask) Run() {
 
 		// 创建故障自愈记录：优先使用真实信号时间的新方法，失败则兜底原方法（对应 Java createFaultRecoveryRecord2 + 兜底）
 		recordCreated := false
-		yxDataList, yxErr := utils.GetYxDataList(t.ctx, faultInfoDto.FcbID, allDevIdSet, redisClient)
+		yxDataList, yxErr := t.faBasic.GetYxDataList(t.ctx, faultInfoDto.FcbID, allDevIdSet)
 		if yxErr != nil {
 			log.Error("获取设备保护信号信息失败", zap.Error(yxErr), zap.String("faultId", strFaultRecordId))
 		} else {
@@ -443,7 +445,7 @@ func (t *TripTask) Run() {
 		}
 		if !recordCreated {
 			// 兜底：采用原方法创建
-			proTripTypeDevs, err := utils.GetAllDevFaProTripType(t.ctx, faultInfoDto.FcbID, allDevIdSet, redisClient)
+			proTripTypeDevs, err := t.faBasic.GetAllDevFaProTripType(t.ctx, faultInfoDto.FcbID, allDevIdSet)
 			if err != nil {
 				log.Error("获取保护设备列表失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 				return
@@ -485,7 +487,7 @@ func (t *TripTask) Run() {
 		// 2) sleep(tripProtectTime) 后重新获取保护信号
 		// 3) 收到保护信号 → 登录正式故障并走完整流程（Java 该分支推送顺序与主流程不同）
 		// 4) 仍未收到且 isformal != "1" → 删除临时故障记录
-		if err := utils.SetFaultRecordTable(t.ctx, strFaultRecordId, mapFaultRecord, redisClient); err != nil {
+		if err := t.faBasic.SetFaultRecordTable(strFaultRecordId, mapFaultRecord); err != nil {
 			log.Error("保存临时故障记录数据失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 			return
 		}
@@ -496,7 +498,7 @@ func (t *TripTask) Run() {
 			zap.String("跳闸设备", equipmentMrid),
 			zap.Int("delay秒数", tripProtectTime))
 		time.Sleep(time.Duration(tripProtectTime) * time.Second)
-		retryProTripMrid, err := utils.GetFaProTripMrid(t.ctx, tripTime, queryDevId, protectTripTime, redisClient)
+		retryProTripMrid, err := t.faBasic.GetFaProTripMrid(t.ctx, tripTime, queryDevId, protectTripTime)
 		if err != nil {
 			log.Error("获取故障前跳闸设备失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 			return
@@ -506,9 +508,12 @@ func (t *TripTask) Run() {
 		if retryProTripMrid == "" {
 			// 未收到保护，临时故障删除（对齐 Java isformal != "1" 判断）
 			log.Info("faultLogin:临时故障删除", zap.String("faultId", strFaultRecordId))
-			faultRecordTable := utils.GetSingleFaultRecordTable(t.ctx, strFaultRecordId, redisClient)
+			faultRecordTable, tblErr := t.faBasic.GetSingleFaultRecordTable(strFaultRecordId)
+			if tblErr != nil {
+				faultRecordTable = nil
+			}
 			if faultRecordTable != nil && faultRecordTable.IsFormal != "1" {
-				if err := utils.DelFaultRecordId(t.ctx, strFaultRecordId, redisClient); err != nil {
+				if err := t.faBasic.DelFaultRecordId(t.ctx, strFaultRecordId); err != nil {
 					log.Error("删除临时故障记录失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 					return
 				}
@@ -522,7 +527,7 @@ func (t *TripTask) Run() {
 			log.Error("保护信号跳闸设备转换失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 			return
 		}
-		yxMap, _ := utils.DevYxMap(t.ctx, equipmentMrid, fcbDevId)
+		yxMap, _ := t.faBasic.DevYxMap(t.ctx, equipmentMrid, fcbDevId)
 		mapFaultRecord["status"] = constant.FaRecordStateJudge
 		mapFaultRecord["protype"] = enums.ProtectionType(retryIntProTrip).Desc()
 		mapFaultRecord["protypemax"] = yxMap[retryProTripMrid]
@@ -536,7 +541,7 @@ func (t *TripTask) Run() {
 			ErrMsg:   enums.SignalOverflowAction,
 			Device:   equipmentMrid,
 		}}
-		if err := utils.SetFaultRecordTable(t.ctx, strFaultRecordId, mapFaultRecord, redisClient); err != nil {
+		if err := t.faBasic.SetFaultRecordTable(strFaultRecordId, mapFaultRecord); err != nil {
 			log.Error("保存故障记录数据失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 			return
 		}
@@ -574,11 +579,12 @@ func countProtectionSignalTypes(ctx context.Context, startSwitch *graphapi.Switc
 	adjacencyMap map[string]map[string]struct{},
 	nodes map[string]*graphapi.SwitchDTO,
 	triptime int64,
-	protectTripTime int) map[string]int {
+	protectTripTime int,
+	faBasic *service.FaBasicFunction) map[string]int {
 
 	typeCountMap := make(map[string]int)
 	visited := make(map[string]struct{})
-	countProtectionSignalTypesRecursive(ctx, startSwitch, adjacencyMap, nodes, triptime, protectTripTime, typeCountMap, visited)
+	countProtectionSignalTypesRecursive(ctx, startSwitch, adjacencyMap, nodes, triptime, protectTripTime, typeCountMap, visited, faBasic)
 	return typeCountMap
 }
 
@@ -588,7 +594,8 @@ func countProtectionSignalTypesRecursive(ctx context.Context, current *graphapi.
 	tripTime int64,
 	protectTripTime int,
 	typeCountMap map[string]int,
-	visited map[string]struct{}) {
+	visited map[string]struct{},
+	faBasic *service.FaBasicFunction) {
 
 	downstreamSwitches, ok := adjacencyMap[current.ID]
 	if !ok || len(downstreamSwitches) == 0 {
@@ -609,14 +616,8 @@ func countProtectionSignalTypesRecursive(ctx context.Context, current *graphapi.
 		devType := nodes[downstreamSwitch].Type
 		log.Info("下游设备类型", zap.String("type", devType), zap.String("id", downstreamSwitch))
 
-		redisClient, err := utils.RedisDB("DB1")
-		if err != nil {
-			log.Error("获取 Redis 客户端失败", zap.Error(err))
-			return
-		}
-
 		if devType == constant.EQUIPMENT_BK || devType == constant.EQUIPMENT_SW {
-			proTripMrid, err := utils.GetFaProTripMrid(ctx, tripTime, downstreamSwitch, protectTripTime, redisClient)
+			proTripMrid, err := faBasic.GetFaProTripMrid(ctx, tripTime, downstreamSwitch, protectTripTime)
 			if err != nil {
 				log.Error("获取保护跳闸信息失败",
 					zap.String("deviceId", downstreamSwitch),
@@ -634,7 +635,7 @@ func countProtectionSignalTypesRecursive(ctx context.Context, current *graphapi.
 			}
 		}
 
-		countProtectionSignalTypesRecursive(ctx, nodes[downstreamSwitch], adjacencyMap, nodes, tripTime, protectTripTime, typeCountMap, visited)
+		countProtectionSignalTypesRecursive(ctx, nodes[downstreamSwitch], adjacencyMap, nodes, tripTime, protectTripTime, typeCountMap, visited, faBasic)
 	}
 }
 

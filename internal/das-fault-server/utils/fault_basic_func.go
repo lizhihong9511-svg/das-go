@@ -31,7 +31,6 @@ import (
 // FaultBasicFunc 故障记录工具类
 type FaultBasicFunc struct{}
 
-// GetSingleFaultRecordTable 从Redis获取单条故障记录
 func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient *redis.Client) *api.FaultRecordTable {
 	redisKey := constant.FA_RECORD + faultId
 
