@@ -11,6 +11,9 @@ import (
 
 //go:generate swag init  -d ./,../../internal/das-config-server/controller -o ../../api-doc/swagger/das-config-server   --parseDependency --parseInternal
 
+// 生成本服务国际化目录，同时更新并校验内嵌目录。
+//go:generate go run ../../tools/i18n-catalog -root ../.. -service das-config-server -update
+
 func main() {
 	das_config_server.NewApp("das-config-server").Run()
 }

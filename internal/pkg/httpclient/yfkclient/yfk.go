@@ -2,14 +2,16 @@ package yfkclient
 
 import (
 	"encoding/json"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"io"
 	"net/http"
 	"time"
 
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	baseerrors "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/spf13/viper"
 )
@@ -136,13 +138,10 @@ type yfkResponse[T any] struct {
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
 func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	var result T
+	prepareInternalRequest(req)
 	// 发送请求
 	if contentType := req.Header.Get("Content-Type"); contentType == "" {
 		req.Header.Set("Content-Type", "application/json")
-	}
-	// 透传 request_id（若 req.Context() 中存在）：支持跨服务追踪
-	if rid := dasmiddleware.GetRequestID(req.Context()); rid != "" {
-		req.Header.Set(dasmiddleware.HeaderRequestID, rid)
 	}
 	resp, err := c.Do(req)
 	if err != nil {
@@ -166,10 +165,25 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 		if errMsg == "" {
 			errMsg = "请求失败:" + req.URL.Path
 		}
-		if responseData.Code == code.ErrBusinessCode {
-			return result, errors.WithCode(responseData.Code, errMsg)
+		remote := bizerr.NewRemote(resp, req, responseData.Code, errMsg, "das-config-server", responseData.Code == code.ErrBusinessCode)
+		if responseData.Msg == "" {
+			// The fallback text is generated here, independently of downstream metadata.
+			remote.Language = locale.Chinese
 		}
-		return result, errors.New(errMsg)
+		if responseData.Code == code.ErrBusinessCode {
+			// Retain the legacy top-level coded error used by the response policy;
+			// the cause carries remote metadata without formatting message content.
+			return result, baseerrors.WrapC(remote, code.ErrBusinessCode, "%s", errMsg)
+		}
+		return result, remote
 	}
 	return responseData.Data, nil
+}
+
+// prepareInternalRequest also serves the clients that bypass the generic executor.
+func prepareInternalRequest(req *http.Request) {
+	locale.PrepareInternalRequest(req)
+	if rid := dasmiddleware.GetRequestID(req.Context()); rid != "" {
+		req.Header.Set(dasmiddleware.HeaderRequestID, rid)
+	}
 }

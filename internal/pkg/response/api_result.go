@@ -4,7 +4,9 @@ import (
 	"net/http"
 
 	"git.utapp.cn/das-go/internal/pkg/code"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/das-go/internal/pkg/i18n"
+	"git.utapp.cn/das-go/internal/pkg/locale"
+	"git.utapp.cn/das-go/internal/pkg/messages"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 )
@@ -27,54 +29,79 @@ type ApiResult struct {
 
 // Ok 返回成功响应（无数据）
 func Ok(c *gin.Context) {
-	c.JSON(http.StatusOK, ApiResult{
+	if err := i18n.WriteJSON(c, http.StatusOK, ApiResult{
 		Success:    true,
 		StatusCode: 200,
-		Message:    "success",
+		Message:    apiSuccessMessage(c),
 		Data:       nil,
-	})
+	}); err != nil {
+		writeAPITranslationUnavailable(c)
+	}
 }
 
 // OkWithData 返回成功响应（带数据）
 func OkWithData(c *gin.Context, data interface{}) {
-	c.JSON(http.StatusOK, ApiResult{
+	if err := i18n.WriteJSON(c, http.StatusOK, ApiResult{
 		Success:    true,
 		StatusCode: 200,
-		Message:    "success",
+		Message:    apiSuccessMessage(c),
 		Data:       data,
-	})
+	}); err != nil {
+		writeAPITranslationUnavailable(c)
+	}
 }
 
 // OkWithMessage 返回成功响应（带自定义消息）
 func OkWithMessage(c *gin.Context, message string) {
-	c.JSON(http.StatusOK, ApiResult{
+	if err := i18n.WriteJSON(c, http.StatusOK, ApiResult{
 		Success:    true,
 		StatusCode: 200,
 		Message:    message,
 		Data:       nil,
-	})
+	}); err != nil {
+		writeAPITranslationUnavailable(c)
+	}
 }
 
 // Fail 返回失败响应
 func Fail(c *gin.Context, err error) {
-	log.Errorf("API error: %v", err)
+	failApiResult(c, err, nil)
+}
+
+func failApiResult(c *gin.Context, err error, key *messages.Key) {
+	if key == nil {
+		log.Errorf("API error: %v", err)
+	} else {
+		log.Errorf("查询失败；key=%q error=%+v", *key, err)
+	}
 
 	apiResult := ApiResult{
 		Success: false,
 		Data:    nil,
 	}
 
-	if e, ok := err.(errors.CustomError); ok && e.GetErrCode() == code.ErrBusinessCode {
+	resolved, message := resolveError(c, err)
+	if key != nil && resolved.Remote == nil {
+		lang := locale.FromRequest(c.Request)
+		var ok bool
+		message, ok = messages.Business(*key, lang)
+		if !ok {
+			log.Errorf("国际化固定错误提示未注册；key=%q", *key)
+			message, _ = messages.Error(code.ErrUnknown, lang)
+		}
+		resolved.MessageLanguage = lang
+	}
+	writeErrorHeaders(c, resolved, http.StatusOK)
+	if resolved.LegacyBusiness {
 		apiResult.StatusCode = 500
-		apiResult.Message = e.GetErrMessage()
+		apiResult.Message = message
 	} else {
-		coder := errors.ParseCoder(err)
-		apiResult.StatusCode = coder.Code()
-		// 如果 ParseCoder 返回的是通用错误消息，则使用原始错误消息
-		if coder.String() == "An internal server error occurred" || coder.Code() == 1 {
+		apiResult.StatusCode = resolved.Code
+		// 未知本地错误继续使用原始错误文本，保留原接口行为。
+		if key == nil && resolved.Remote == nil && resolved.Owner == "" && (resolved.Message == "An internal server error occurred" || resolved.Code == 1) {
 			apiResult.Message = err.Error()
 		} else {
-			apiResult.Message = coder.String()
+			apiResult.Message = message
 		}
 	}
 
