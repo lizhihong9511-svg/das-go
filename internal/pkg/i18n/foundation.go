@@ -194,9 +194,9 @@ func PrepareFoundationFromConfig() (*Foundation, error) {
 	return PrepareFoundation(options, resolve)
 }
 
-// PrepareFoundation defaults to the dedicated i18n data source; an explicit
-// datasource=config retains the migration window. Supplying a resolver makes
-// isolated tests independent of global configuration and business databases.
+// PrepareFoundation requires the dedicated i18n data source. Legacy config-store
+// translations must be migrated offline before enabling it. Supplying a resolver
+// keeps initialization independent of global database resolution.
 func PrepareFoundation(options FoundationOptions, resolve func(string) (*gorm.DB, error)) (*Foundation, error) {
 	if !options.Enabled {
 		return nil, nil

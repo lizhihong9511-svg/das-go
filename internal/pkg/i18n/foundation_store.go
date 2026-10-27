@@ -47,7 +47,7 @@ func validateStoreCutoverContext(ctx context.Context, legacy, target *gorm.DB) e
 		return fmt.Errorf("i18n cutover database is nil")
 	}
 	if legacy.Dialector.Name() != "sqlite" || target.Dialector.Name() != "sqlite" {
-		return fmt.Errorf("dedicated i18n cutover requires SQLite stores; explicitly retain i18n.datasource=config until the legacy store is migrated")
+		return fmt.Errorf("dedicated i18n cutover requires SQLite stores; set i18n.enabled=false or restore the previous program and configuration until a supported SQLite cutover is prepared")
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("i18n cutover probe: %w", err)
@@ -136,7 +136,7 @@ func validateStoreCutoverContext(ctx context.Context, legacy, target *gorm.DB) e
 		return err
 	}
 	if targetEmpty {
-		return fmt.Errorf("legacy config contains i18n data but the dedicated store is empty: run cmd/i18n-migrate --offline before cutover, or explicitly retain i18n.datasource=config")
+		return fmt.Errorf("legacy config contains i18n data but the dedicated store is empty: run cmd/i18n-migrate --offline with the source and target paths before cutover; otherwise set i18n.enabled=false or restore the previous program and configuration")
 	}
 	return nil
 }
