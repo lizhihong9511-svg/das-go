@@ -107,6 +107,16 @@ type LoadPoint struct {
 	Power float64 `json:"power"`
 }
 
+// ForecastPoint 预测目标时点的未来协变量（无 power）。
+//
+// 上游按"日内时刻编号"分组建模：同一个时刻 id（如都是 10:00）的
+// 未来协变量必须自带 time，上游才能定位到该时刻并与同钟点的历史序列对齐。
+type ForecastPoint struct {
+	Time       string  `json:"time"`
+	Temp       float64 `json:"temp"`
+	Irradiance float64 `json:"irradiance"`
+}
+
 // ForecastRequest 预测入参。
 //
 // 与 TrainingClient 直接 marshal 业务类型 api.TrainLoadData 的风格对齐：
@@ -114,7 +124,21 @@ type LoadPoint struct {
 //
 // 当前 PV 场景上游约定：
 //
-//	{mrid, load_data[{irradiance, power, temp}], start_time, forecast_temp, forecast_irradiance}
+//	{
+//	  "mrid": "TAIQU_PV_001",
+//	  "load_data":    [{"time":..., "power":..., "temp":..., "irradiance":...}, ...],
+//	  "forecast_data":[{"time":..., "temp":..., "irradiance":...}, ...]
+//	}
+//
+// 说明：
+//   - load_data 是连续多天的完整序列（如过去 7 天 × 96 点 = 672 点）；
+//     上游内部按"日内时刻编号"把它重组成 96 组 × 7 token 的矩阵，
+//     每组的历史 token 全部是同一天内同一钟点（10:00 的历史不会混进 9:45）。
+//   - forecast_data 是预测目标日的逐点未来协变量（96 点，或多日 96×N 点），
+//     每点自带 time，上游按 time 取其"日内时刻编号"，
+//     与对应时刻 id 的历史序列拼接成"7 token 历史 + 1 token 未来"的样本。
+//   - 上游输出为标量序列：输入 96 个未来点就输出 96 个预测值（未来一天 96 点），
+//     输入 96×N 个未来点就输出 96×N 个（未来 N 天）。
 //
 // Load 场景上游约定尚未确认，字段全部 omitempty 调用方按需填充。
 type ForecastRequest struct {
@@ -125,10 +149,11 @@ type ForecastRequest struct {
 	// 约定 = load_data 末点时间 + 15min，即首点预测时刻。
 	// 不带 omitempty：上游把 start_time 视为必填字段，恒定序列化输出，
 	// 调用方未填充时序列化为空串（由上游按 400 参数校验报错暴露），不在本地静默省略。
-	StartTime          string             `json:"start_time"`
-	LoadData           []HistoryLoadPoint `json:"load_data"`
-	ForecastTemp       []float64          `json:"forecast_temp"        mapstructure:"forecast_temp"`
-	ForecastIrradiance []float64          `json:"forecast_irradiance"  mapstructure:"forecast_irradiance"`
+	StartTime string             `json:"start_time"`
+	LoadData  []HistoryLoadPoint `json:"load_data"`
+	// ForecastData 预测目标时点的未来协变量（不带 power）。
+	// 上游按 time 分组到"日内时刻编号"，与 load_data 中同时刻的历史序列配对。
+	ForecastData []ForecastPoint `json:"forecast_data"`
 }
 
 // ForecastResult 预测响应 data 块（与 TrainResult 风格一致）。
@@ -185,13 +210,13 @@ type ForecastResponseEnvelope struct {
 //   - 命中但上游失败 / 解析失败 / data.load_data 为空 → 降级为 Mock（定时任务不挂）；
 //   - 未命中（URL 表里没有对应 key 或 urls 未注入）→ 直接走 Mock。
 //
-// forecastIrradiance 与 forecastTemp 一一对应，96 点（PV 场景需要），其他场景可传 nil。
+// forecastData 是预测目标日 96 点的未来协变量（每点自带 time / temp / irradiance），
+// PV 场景需要，其他场景可传 nil。
 func (c *PredictionClient) Forecast(
 	ctx context.Context,
 	modelType, algorithmType, mrid string,
 	loadData []HistoryLoadPoint,
-	forecastTemp []float64,
-	forecastIrradiance []float64,
+	forecastData []ForecastPoint,
 	anchor string,
 ) (*ForecastResult, error) {
 	url := c.resolvePredictURL(modelType, algorithmType)
@@ -202,13 +227,12 @@ func (c *PredictionClient) Forecast(
 	}
 
 	payload := ForecastRequest{
-		Mrid:               mrid,
-		ModelType:          modelType,
-		AlgorithmType:      algorithmType,
-		LoadData:           loadData,
-		StartTime:          anchor,
-		ForecastTemp:       forecastTemp,
-		ForecastIrradiance: forecastIrradiance,
+		Mrid:          mrid,
+		ModelType:     modelType,
+		AlgorithmType: algorithmType,
+		LoadData:      loadData,
+		StartTime:     anchor,
+		ForecastData:  forecastData,
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -275,7 +299,7 @@ func (c *PredictionClient) Forecast(
 //     一律返回 error。批量场景下 Mock 兜底会让整批任务落库脏数据，不可用。
 //  2. 显式传 start_time（预测窗口起点 = load_data 末点 + 15min），满足上游
 //     "用 start_time 对齐 hour 特征"的强依赖；Forecast 走的是历史默认推断。
-//  3. forecastTemp / forecastIrradiance 长度需为 96×days，方法内校验，
+//  3. forecastData 长度需为 96×days，方法内校验，
 //     避免长度不匹配导致上游静默错位预测。
 //
 // URL 路由与 Forecast 完全一致：按 "{model_type}:{algorithm_type}" 查 URL 表，
@@ -285,8 +309,7 @@ func (c *PredictionClient) ForecastNDays(
 	modelType, algorithmType, mrid string,
 	loadData []HistoryLoadPoint,
 	startTime string,
-	forecastTemp []float64,
-	forecastIrradiance []float64,
+	forecastData []ForecastPoint,
 	days int,
 ) (*ForecastResult, error) {
 	if mrid == "" {
@@ -301,23 +324,19 @@ func (c *PredictionClient) ForecastNDays(
 	}
 
 	expected := days * forecastDayBuckets
-	// 气象序列允许为空（未配气象测点的模型按纯气象=0 兜底由上游处理），
-	// 但一旦非空就必须等长 96×days，否则 hour 特征会错位。
-	if len(forecastTemp) != 0 && len(forecastTemp) != expected {
-		return nil, fmt.Errorf("forecast_temp 长度应为 %d（%d 天×96 点），实际=%d", expected, days, len(forecastTemp))
-	}
-	if len(forecastIrradiance) != 0 && len(forecastIrradiance) != expected {
-		return nil, fmt.Errorf("forecast_irradiance 长度应为 %d（%d 天×96 点），实际=%d", expected, days, len(forecastIrradiance))
+	// 未来协变量序列允许为空（未配气象测点的模型按纯气象=0 兜底由上游处理），
+	// 但一旦非空就必须等长 96×days，否则上游按日内时刻分组后会错位。
+	if len(forecastData) != 0 && len(forecastData) != expected {
+		return nil, fmt.Errorf("forecast_data 长度应为 %d（%d 天×96 点），实际=%d", expected, days, len(forecastData))
 	}
 
 	payload := ForecastRequest{
-		Mrid:               mrid,
-		ModelType:          modelType,
-		AlgorithmType:      algorithmType,
-		StartTime:          startTime,
-		LoadData:           loadData,
-		ForecastTemp:       forecastTemp,
-		ForecastIrradiance: forecastIrradiance,
+		Mrid:          mrid,
+		ModelType:     modelType,
+		AlgorithmType: algorithmType,
+		StartTime:     startTime,
+		LoadData:      loadData,
+		ForecastData:  forecastData,
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -366,7 +385,7 @@ func (c *PredictionClient) ForecastNDays(
 // ForecastStrict 与 Forecast 一致但不做任何降级：URL 未配置、上游失败、解析失败、
 // 上游 data.load_data 为空等异常一律返回，便于手动预测测试接口把真实错误抛回前端。
 //
-// 入参 req 把"调用方组装好的 ForecastRequest" 整体传入，包括 forecast_temp / forecast_irradiance，
+// 入参 req 把"调用方组装好的 ForecastRequest" 整体传入，包括 load_data / forecast_data，
 // 避免接口签名继续膨胀。reason="manual_test" 等保留字段也会随 req 一并发出，方便上游日志排查。
 func (c *PredictionClient) ForecastStrict(ctx context.Context, modelType, algorithmType, mrid string, req *ForecastRequest) (*ForecastResult, error) {
 	if req == nil {

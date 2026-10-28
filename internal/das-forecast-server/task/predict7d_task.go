@@ -276,7 +276,7 @@ func (t *Predict7dTask) runOnce() {
 // runOnceForMrid 处理单个模型：拉历史 + 气象 + 7 日预测 + 落库。
 //
 // 数据流与 prediction_task 的 runOnceForMrid 完全对齐，仅两处不同：
-//  1. 预测气象窗口扩到 Days 天（672 点），由 fetchForecastWeather 返回等长两个切片；
+//  1. 预测气象窗口扩到 Days 天（672 点），由 fetchForecastWeather 返回 672 个带 time 的点；
 //  2. 调 ForecastNDays（严格模式 + 显式 start_time），不做 Mock 降级。
 func (t *Predict7dTask) runOnceForMrid(
 	ctx context.Context,
@@ -317,19 +317,22 @@ func (t *Predict7dTask) runOnceForMrid(
 	fillHistoryWeatherIntoLoadPoints(histPoints, histWeather)
 
 	// 3. 拉未来 Days 天（7 天 = 672 点）预测气象。
-	forecastTemp, forecastIrradiance, err := t.fetchForecastWeather(gc, subregionMrid, forecastStart, forecastEnd)
+	forecastData, err := t.fetchForecastWeather(gc, subregionMrid, forecastStart, forecastEnd)
 	if err != nil {
 		log.Warnf("predict7d task: mrid=%s 拉取未来气象失败, 继续按无气象预测: %v", mrid, err)
-		forecastTemp = nil
-		forecastIrradiance = nil
+		forecastData = nil
 	}
 
 	// 4. 调预测接口（严格模式；URL 按 {model_type}:{algorithm_type} 路由，
 	//    例如 Photovoltaic:Transform:fixedNd）。不做 Mock 降级。
+	//    请求体：load_data = 过去 7 天 × 96 点历史，
+	//             forecast_data = 未来 7 天 × 96 点未来协变量（带 time）。
+	//    上游按"日内时刻编号"分组，每时刻输出一个标量，
+	//    合计输出 96×Days 个预测值（与 forecast_data 等长）。
 	result, err := t.predictionClient.ForecastNDays(
 		ctx, modelType, algorithmType, mrid,
 		histPoints, startTimeForReq,
-		forecastTemp, forecastIrradiance,
+		forecastData,
 		t.config.Days,
 	)
 	if err != nil {
@@ -390,10 +393,10 @@ func (t *Predict7dTask) fetchHistoryWeather(gc *gin.Context, subregionMrid, star
 	return t.helper.fetchHistoryWeather(gc, subregionMrid, startTime, endTime)
 }
 
-// fetchForecastWeather 拉取 [startTime, endTime) 区间内的预测气象，返回等长的 temp / irradiance 切片。
+// fetchForecastWeather 拉取 [startTime, endTime) 区间内的预测气象，返回逐点带 time 的样本列表。
 //
 // 与 PredictionTask 同名方法的唯一差异：本方法不做长度校验，长度校验由
 // ForecastNDays 内部按 96×Days 统一执行（避免两处魔数）。
-func (t *Predict7dTask) fetchForecastWeather(gc *gin.Context, subregionMrid, startTime, endTime string) ([]float64, []float64, error) {
+func (t *Predict7dTask) fetchForecastWeather(gc *gin.Context, subregionMrid, startTime, endTime string) ([]httpclient.ForecastPoint, error) {
 	return t.helper.fetchForecastWeather(gc, subregionMrid, startTime, endTime)
 }

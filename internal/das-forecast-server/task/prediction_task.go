@@ -285,8 +285,8 @@ func dedupActiveModels(models []*tbaseforecastmodel.TBaseForecastModel) []*tbase
 //  1. 按 mrid + 时间范围查本地历史实时库（history_real_data_YYYYMM，跨月合并），
 //     归一化为 N*96 个 15min 整桶（不再调上游 HTTP 历史接口）；
 //  2. 拉历史窗口内的实测气象（actual_weather_data_YYYYMM），按桶时间把 temp/irradiance 填入 histPoints；
-//  3. 拉预测目标日的预测气象（forecast_weather_data_YYYYMM），得到 96 点 forecastTemp/forecastIrradiance；
-//  4. 调预测接口，传 LoadData（含历史气象）+ ForecastTemp/ForecastIrradiance；
+//  3. 拉预测目标日的预测气象（forecast_weather_data_YYYYMM），得到 96 点 forecastData（带 time）；
+//  4. 调预测接口，传 LoadData（含历史气象）+ ForecastData（未来协变量）；
 //  5. 解析预测结果并落库，model_type 写入 forecast_data.model_type 用于查询 / 统计分组。
 func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, m *tbaseforecastmodel.TBaseForecastModel, startTime, endTime string) (int, error) {
 	if m == nil || m.Mrid == "" {
@@ -337,14 +337,13 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, m 
 	// 3. 把历史气象按桶时间填入 histPoints（每点都带 Temp / Irradiance，缺失保持 0）。
 	fillHistoryWeatherIntoLoadPoints(histPoints, histWeather)
 
-	forecastTemp, forecastIrradiance, err := t.fetchForecastWeather(gc, subregionMrid,
+	forecastData, err := t.fetchForecastWeather(gc, subregionMrid,
 		forecastWeatherStart.Format("2006-01-02 15:04:05"),
 		forecastWeatherEnd.Format("2006-01-02 15:04:05"),
 	)
 	if err != nil {
 		log.Warnf("prediction task: mrid=%s 拉取未来气象失败, 继续按无气象预测: %v", mrid, err)
-		forecastTemp = nil
-		forecastIrradiance = nil
+		forecastData = nil
 	}
 
 	// 4. 模型元数据已经在入参 m 中拿到（modelName / modelType / algorithmType），
@@ -354,7 +353,11 @@ func (t *PredictionTask) runOnceForMrid(ctx context.Context, gc *gin.Context, m 
 	algorithmTypeForSave := algorithmType
 
 	// 5. 调预测接口（或 Mock）；按 (modelType, algorithmType) 查 URL 表。
-	result, err := t.predictionClient.Forecast(ctx, modelType, algorithmType, mrid, histPoints, forecastTemp, forecastIrradiance, anchor.Format("2006-01-02 15:04:05"))
+	//    请求体：load_data = 过去 7 天 × 96 点历史（含 temp/irradiance），
+	//             forecast_data = 预测目标日 96 点未来协变量（带 time）。
+	//    上游按"日内时刻编号"分组：96 个时刻 id 各自取 7 天同钟点历史 + 1 个未来点，
+	//    逐时刻输出一个标量，合计 96 个预测值。
+	result, err := t.predictionClient.Forecast(ctx, modelType, algorithmType, mrid, histPoints, forecastData, anchor.Format("2006-01-02 15:04:05"))
 	if err != nil {
 		return 0, fmt.Errorf("调用预测接口失败: %w", err)
 	}
@@ -451,23 +454,28 @@ func (t *PredictionTask) fetchHistoryWeather(gc *gin.Context, subregionMrid, sta
 // fetchForecastWeather 拉取 [startTime, endTime) 区间内的预测气象（forecast 表）。
 //
 // 数据源：forecast_weather_data_YYYYMM（Open-Meteo Forecast 或历史预测值）；
-// 返回两个等长切片：temps[0..95]、irradiance[0..95]，与预测入参 ForecastTemp/ForecastIrradiance 对齐。
+// 返回逐点带 time 的样本列表，与预测入参 ForecastData 对齐。
+//
+// 每点必须自带 time：上游按"日内时刻编号"分组建模 —— 同一个时刻 id
+// （如都是 10:00）的未来协变量靠 time 定位，才能与同时刻的 7 天历史序列配对。
 // 无数据时返回空切片，调用方按"无气象"继续预测。
-func (t *PredictionTask) fetchForecastWeather(gc *gin.Context, subregionMrid, startTime, endTime string) ([]float64, []float64, error) {
+func (t *PredictionTask) fetchForecastWeather(gc *gin.Context, subregionMrid, startTime, endTime string) ([]httpclient.ForecastPoint, error) {
 	if t.weatherDataService == nil {
-		return nil, nil, nil
+		return nil, nil
 	}
 	samples, err := t.queryWeather(gc, subregionMrid, startTime, endTime, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	temps := make([]float64, 0, len(samples))
-	irrs := make([]float64, 0, len(samples))
+	out := make([]httpclient.ForecastPoint, 0, len(samples))
 	for _, s := range samples {
-		temps = append(temps, s.Temp)
-		irrs = append(irrs, s.Irradiance)
+		out = append(out, httpclient.ForecastPoint{
+			Time:       s.Time,
+			Temp:       s.Temp,
+			Irradiance: s.Irradiance,
+		})
 	}
-	return temps, irrs, nil
+	return out, nil
 }
 
 // queryWeather 通用按时间区间拉取气象测点（按 source 区分实测/预测表）。

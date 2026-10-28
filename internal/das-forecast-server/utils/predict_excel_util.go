@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
 
@@ -73,10 +74,12 @@ const (
 //   - LoadData[0..671]         历史 672 点，按时间升序；
 //   - ForecastTemp[0..95]      未来 96 点温度；
 //   - ForecastIrradiance[0..95] 未来 96 点辐照度（PV 场景必填；Load 场景可全为 0）；
+//   - ForecastData[0..95]      未来 96 点协变量（新协议，每点带 time/temp/irradiance）；
 //   - StartTime                预测窗口起点（= LoadData[671].Time + 15min），
 //     由最后一行的"未来时间"或"历史末尾 + 15min"派生。
 type PredictExcelResult struct {
 	LoadData           []api.TrainLoadPoint
+	ForecastData       []api.ForecastDataPoint
 	ForecastTemp       []float64
 	ForecastIrradiance []float64
 	StartTime          string
@@ -146,21 +149,16 @@ func parsePredictExcelFromFile(f *excelize.File, cfg *PredictExcelConfig) (*Pred
 		return nil, err
 	}
 
-	// 2. 解析 Sheet2：未来 96 点。
-	forecastTemp, forecastIrradiance, err := parseForecastSheet(f, cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	// 3. start_time 派生：取未来第一点的时间，约定未来段紧跟历史段 + 15min。
+	// 2. start_time 派生：优先取未来Sheet 首行时间列，兜底用"历史末尾 + 15min"。
+	//    必须在解析 Sheet2 之前拿到 —— Sheet2 无时间列时要用它按 15min 步进派生每点时间。
 	startTime := ""
-	if len(forecastTemp) > 0 {
-		rows, gErr := f.GetRows(cfg.ForecastSheetName)
-		if gErr == nil && len(rows) >= cfg.DataStartRow {
-			headerRow := rows[cfg.HeaderRow-1]
-			tIdx := locateColumn(headerRow, cfg.ForecastTimeColName, 0)
-			if tIdx >= 0 && tIdx < len(rows[cfg.DataStartRow-1]) {
-				startTime = rows[cfg.DataStartRow-1][tIdx]
+	rows, gErr := f.GetRows(cfg.ForecastSheetName)
+	if gErr == nil && len(rows) >= cfg.DataStartRow {
+		headerRow := rows[cfg.HeaderRow-1]
+		tIdx := locateColumn(headerRow, cfg.ForecastTimeColName, -1)
+		if tIdx >= 0 && tIdx < len(rows[cfg.DataStartRow-1]) {
+			if _, timeStr, tErr := ParseTimeString(rows[cfg.DataStartRow-1][tIdx]); tErr == nil {
+				startTime = timeStr
 			}
 		}
 	}
@@ -173,8 +171,15 @@ func parsePredictExcelFromFile(f *excelize.File, cfg *PredictExcelConfig) (*Pred
 		}
 	}
 
+	// 3. 解析 Sheet2：未来 96 点（温度/辐照度 + 带 time 的协变量点）。
+	forecastTemp, forecastIrradiance, forecastData, err := parseForecastSheet(f, cfg, startTime)
+	if err != nil {
+		return nil, err
+	}
+
 	return &PredictExcelResult{
 		LoadData:           loadData,
+		ForecastData:       forecastData,
 		ForecastTemp:       forecastTemp,
 		ForecastIrradiance: forecastIrradiance,
 		StartTime:          startTime,
@@ -239,24 +244,38 @@ func parseHistorySheet(f *excelize.File, cfg *PredictExcelConfig) ([]api.TrainLo
 	return points, nil
 }
 
-// parseForecastSheet 解析 Sheet2 → (temps, irradiance) 两个等长切片（96 点）。
-func parseForecastSheet(f *excelize.File, cfg *PredictExcelConfig) ([]float64, []float64, error) {
+// parseForecastSheet 解析 Sheet2 → (temps, irradiance, forecastData)。
+//
+// forecastData 是新协议产物：每点自带 time / temp / irradiance，
+// 上游按"日内时刻编号"分组时靠 time 定位到具体钟点，
+// 再与 load_data 中同时刻的 7 天历史序列配对成样本。
+//
+// 时间列的处理：
+//   - 有"时间"列 → 直接取该列（用户手填，可能带秒）；
+//   - 无"时间"列 → 按 startTime + 15min 步进派生，保证 96 点时间严格连续对齐。
+//
+// 返回的 temps / irradiance 保留给旧协议路径使用（兼容既有前端）。
+func parseForecastSheet(f *excelize.File, cfg *PredictExcelConfig, startTime string) ([]float64, []float64, []api.ForecastDataPoint, error) {
 	rows, err := f.GetRows(cfg.ForecastSheetName)
 	if err != nil {
-		return nil, nil, fmt.Errorf("读取未来Sheet失败: %w", err)
+		return nil, nil, nil, fmt.Errorf("读取未来Sheet失败: %w", err)
 	}
 	if len(rows) < cfg.DataStartRow {
-		return nil, nil, fmt.Errorf("未来Sheet数据行不足")
+		return nil, nil, nil, fmt.Errorf("未来Sheet数据行不足")
 	}
 	header := rows[cfg.HeaderRow-1]
+	timeIdx := locateColumn(header, cfg.ForecastTimeColName, -1)
 	tempIdx := locateColumn(header, cfg.ForecastTempColName, 0)
 	irrIdx := locateColumn(header, cfg.ForecastIrradianceColName, 1)
 	if tempIdx < 0 {
-		return nil, nil, fmt.Errorf("未来Sheet表头缺少必要列: 温度=%d 辐照度=%d", tempIdx, irrIdx)
+		return nil, nil, nil, fmt.Errorf("未来Sheet表头缺少必要列: 温度=%d 辐照度=%d", tempIdx, irrIdx)
 	}
 
 	temps := make([]float64, 0, predictForecastBuckets)
 	irrs := make([]float64, 0, predictForecastBuckets)
+	points := make([]api.ForecastDataPoint, 0, predictForecastBuckets)
+	// startBase 用于无时间列时按 15min 步进派生时间。
+	startBase, _, startErr := ParseTimeString(startTime)
 	for i := cfg.DataStartRow - 1; i < len(rows); i++ {
 		row := rows[i]
 		if isEmptyRow(row) {
@@ -267,7 +286,7 @@ func parseForecastSheet(f *excelize.File, cfg *PredictExcelConfig) ([]float64, [
 		}
 		t, tErr := parseNumericCell(getCell(row, tempIdx))
 		if tErr != nil {
-			return nil, nil, fmt.Errorf("未来Sheet第%d行温度解析失败: %w", i+1, tErr)
+			return nil, nil, nil, fmt.Errorf("未来Sheet第%d行温度解析失败: %w", i+1, tErr)
 		}
 		// 辐照度允许为 0（Load 场景不关心），缺列或单元空格视为 0。
 		var irr float64
@@ -276,19 +295,39 @@ func parseForecastSheet(f *excelize.File, cfg *PredictExcelConfig) ([]float64, [
 			if irrStr != "" {
 				parsed, perr := parseNumericCell(irrStr)
 				if perr != nil {
-					return nil, nil, fmt.Errorf("未来Sheet第%d行辐照度解析失败: %w", i+1, perr)
+					return nil, nil, nil, fmt.Errorf("未来Sheet第%d行辐照度解析失败: %w", i+1, perr)
 				}
 				irr = parsed
 			}
 		}
 		temps = append(temps, t)
 		irrs = append(irrs, irr)
+
+		// 时间：优先取时间列；缺失时按 startTime + 15min×序号 派生。
+		var ts string
+		if timeIdx >= 0 && maxIdx(row) >= timeIdx {
+			_, timeStr, perr := ParseTimeString(getCell(row, timeIdx))
+			if perr != nil {
+				return nil, nil, nil, fmt.Errorf("未来Sheet第%d行时间解析失败: %w", i+1, perr)
+			}
+			ts = timeStr
+		} else {
+			if startErr != nil {
+				return nil, nil, nil, fmt.Errorf("未来Sheet缺少时间列，且 start_time(%q)无法解析以派生时间: %w", startTime, startErr)
+			}
+			ts = startBase.Add(time.Duration(len(points)) * 15 * time.Minute).Format("2006-01-02 15:04:05")
+		}
+		points = append(points, api.ForecastDataPoint{
+			Time:       ts,
+			Temp:       t,
+			Irradiance: irr,
+		})
 	}
 
 	if len(temps) != predictForecastBuckets {
-		return nil, nil, fmt.Errorf("未来Sheet点数必须为 %d，实际 %d", predictForecastBuckets, len(temps))
+		return nil, nil, nil, fmt.Errorf("未来Sheet点数必须为 %d，实际 %d", predictForecastBuckets, len(temps))
 	}
-	return temps, irrs, nil
+	return temps, irrs, points, nil
 }
 
 // locateColumn 按表头名匹配列下标；未匹配则返回 fallback（兜底下标）。

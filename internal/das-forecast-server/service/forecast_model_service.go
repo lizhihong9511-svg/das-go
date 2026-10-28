@@ -485,23 +485,29 @@ func (f forecastModelService) ManualPredictById(context *gin.Context, id string)
 		fillManualPredictWeather(histPoints, histSamples)
 	}
 
-	var forecastTemp, forecastIrradiance []float64
+	// 目标日预测气象作为 forecast_data 入参。
+	//    每点必须自带 time：上游按"日内时刻编号"分组，
+	//    靠 time 把该点定位到具体钟点，再与同时刻的 7 天历史序列配对。
+	//    气象缺失不阻断 —— 上游允许协变量序列为空，按无气象预测。
+	var forecastData []httpclient.ForecastPoint
 	if samples, wErr := queryManualPredictWeather(weatherSvc, context, model.SubregionMrid,
 		anchor, forecastEnd, ""); wErr != nil {
 		log.Warnf("手动预测: mrid=%s 拉取预测气象失败, 按无气象预测: %v", model.Mrid, wErr)
 	} else {
-		forecastTemp = make([]float64, 0, len(samples))
-		forecastIrradiance = make([]float64, 0, len(samples))
+		forecastData = make([]httpclient.ForecastPoint, 0, len(samples))
 		for _, s := range samples {
-			forecastTemp = append(forecastTemp, s.Temp)
-			forecastIrradiance = append(forecastIrradiance, s.Irradiance)
+			forecastData = append(forecastData, httpclient.ForecastPoint{
+				Time:       s.Time,
+				Temp:       s.Temp,
+				Irradiance: s.Irradiance,
+			})
 		}
 	}
 
 	// 7. 调上游预测接口（按 model_type:algorithm_type 路由 URL）。
 	result, err := httpclient.NewDefaultPredictionClient().Forecast(
 		execCtx, model.ModelType, model.AlgorithmType, model.Mrid,
-		histPoints, forecastTemp, forecastIrradiance, anchor,
+		histPoints, forecastData, anchor,
 	)
 	if err != nil {
 		return 0, errors.WithCode(code.ErrBusinessCode, "调用预测接口失败: %v", err)
@@ -1049,20 +1055,78 @@ func (f forecastModelService) Train(context *gin.Context, id string) (*httpclien
 	return result, len(payload.LoadData), nil
 }
 
+// buildForecastData 把"未来协变量"组装成上游新协议要求的 forecast_data 列表。
+//
+// 新协议（优先）：直接用入参已带 time 的 forecast_data ——
+// 上游按"日内时刻编号"分组，每点自带 time 才能定位到具体钟点，
+// 与 load_data 中同时刻的 7 天历史序列配对成样本。
+//
+// 旧协议回落（兼容）：入参只给了 forecast_temp / forecast_irradiance 两个裸数组时，
+// 按 start_time + 15min × 序号 派生每点时间，补齐成等价的 forecast_data。
+//
+// 为什么要回落而不是直接报错：旧前端/旧 Excel 模板仍在用裸数组，
+// 直接断掉会让手动预测接口不可用；这里做无损转换，行为与旧协议等价。
+//
+// 时间派生失败（start_time 不可解析）时返回 nil：
+// 此时无法保证每点 time 正确，交由上游按参数校验报错暴露，
+// 不在这里用错误时间静默污染整个 forecast_data。
+func buildForecastData(
+	points []api.ForecastDataPoint,
+	forecastTemp []float64,
+	forecastIrradiance []float64,
+	startTime string,
+) []httpclient.ForecastPoint {
+	// 新协议：已有带 time 的点，直接转换。
+	if len(points) > 0 {
+		out := make([]httpclient.ForecastPoint, 0, len(points))
+		for _, p := range points {
+			out = append(out, httpclient.ForecastPoint{
+				Time:       p.Time,
+				Temp:       p.Temp,
+				Irradiance: p.Irradiance,
+			})
+		}
+		return out
+	}
+
+	// 旧协议回落：裸数组 + start_time 派生时间。
+	n := len(forecastTemp)
+	if len(forecastIrradiance) < n {
+		n = len(forecastIrradiance)
+	}
+	if n == 0 {
+		return nil
+	}
+	base, err := time.ParseInLocation("2006-01-02 15:04:05", startTime, time.Local)
+	if err != nil {
+		log.Warnf("buildForecastData: start_time=%q 无法解析，旧协议 forecast_temp/forecast_irradiance 无法派生时间: %v", startTime, err)
+		return nil
+	}
+	out := make([]httpclient.ForecastPoint, 0, n)
+	for i := 0; i < n; i++ {
+		out = append(out, httpclient.ForecastPoint{
+			Time:       base.Add(time.Duration(i) * 15 * time.Minute).Format("2006-01-02 15:04:05"),
+			Temp:       forecastTemp[i],
+			Irradiance: forecastIrradiance[i],
+		})
+	}
+	return out
+}
+
 // ManualPredict 手动预测（测试接口）：按模型 id 取 (mrid, model_type, algorithm_type)，
 // 调用 PredictionClient.ForecastStrict 实时预测并把结果原样返回。
 //
 // 行为差异（与定时任务不同）：
 //   - 不做 Mock 降级：URL 未配置 / 上游失败 / 解析失败 / 上游未返回 load_data 一律返回 error，
 //     便于测试接口把错误透传到前端；
-//   - 入参 dto 完整接管 request body（load_data / start_time / forecast_temp / forecast_irradiance），
+//   - 入参 dto 完整接管 request body（load_data / start_time / forecast_data），
 //     不再做 96 点数量校验（避免和前端约定不一致造成 400）；数量由上游检查。
 //
 // 业务校验：
 //   - id 必填；
 //   - 模型不存在 → 业务错误；
 //   - 模型 status != "Apply" → 业务错误（未就绪模型不应触发预测测试，避免误判）；
-//   - dto.LoadData 非空、ForecastTemp 非空、ForecastIrradiance 非空 → 业务错误。
+//   - dto.LoadData 非空；未来协变量（forecast_data，或旧协议的 forecast_temp/forecast_irradiance）非空 → 业务错误。
 //
 // 备注：
 //   - PredictionClient 实例与定时任务不同（每次 NewDefaultPredictionClient() 都是新实例，
@@ -1075,11 +1139,14 @@ func (f forecastModelService) ManualPredict(context *gin.Context, dto api.Manual
 	if len(dto.LoadData) == 0 {
 		return nil, errors.WithCode(code.ErrBusinessCode, "load_data不能为空")
 	}
-	if len(dto.ForecastTemp) == 0 {
-		return nil, errors.WithCode(code.ErrBusinessCode, "forecast_temp不能为空")
-	}
-	if len(dto.ForecastIrradiance) == 0 {
-		return nil, errors.WithCode(code.ErrBusinessCode, "forecast_irradiance不能为空")
+	// 未来协变量：新协议 forecast_data 优先；没填才回落到旧协议的裸数组。
+	if len(dto.ForecastData) == 0 {
+		if len(dto.ForecastTemp) == 0 {
+			return nil, errors.WithCode(code.ErrBusinessCode, "forecast_data不能为空（或填写旧协议的 forecast_temp/forecast_irradiance）")
+		}
+		if len(dto.ForecastIrradiance) == 0 {
+			return nil, errors.WithCode(code.ErrBusinessCode, "forecast_data不能为空（或填写旧协议的 forecast_temp/forecast_irradiance）")
+		}
 	}
 
 	// 1. 按 id 查模型。
@@ -1118,10 +1185,10 @@ func (f forecastModelService) ManualPredict(context *gin.Context, dto api.Manual
 		loadData = append(loadData, h)
 	}
 	ForecastReq := &httpclient.ForecastRequest{
-		StartTime:          dto.StartTime,
-		LoadData:           loadData,
-		ForecastTemp:       dto.ForecastTemp,
-		ForecastIrradiance: dto.ForecastIrradiance,
+		StartTime: dto.StartTime,
+		LoadData:  loadData,
+		ForecastData: buildForecastData(
+			dto.ForecastData, dto.ForecastTemp, dto.ForecastIrradiance, dto.StartTime),
 	}
 
 	// 4. 调上游（不降级）。
@@ -1211,10 +1278,9 @@ func (f forecastModelService) ManualPredictWithExcel(context *gin.Context, id st
 		loadData = append(loadData, h)
 	}
 	ForecastReq := &httpclient.ForecastRequest{
-		StartTime:          parsed.StartTime,
-		LoadData:           loadData,
-		ForecastTemp:       parsed.ForecastTemp,
-		ForecastIrradiance: parsed.ForecastIrradiance,
+		StartTime:    parsed.StartTime,
+		LoadData:     loadData,
+		ForecastData: buildForecastData(parsed.ForecastData, parsed.ForecastTemp, parsed.ForecastIrradiance, parsed.StartTime),
 	}
 
 	predictionClient := httpclient.NewDefaultPredictionClient()
