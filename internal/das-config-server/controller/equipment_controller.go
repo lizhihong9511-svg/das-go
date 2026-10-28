@@ -135,6 +135,7 @@ func (ctrl *EquipmentController) UpdateEquipment(c *gin.Context) {
 	res, err := ctrl.equipmentService.UpdateEquipment(c, &equipmentEntity)
 	if err != nil {
 		core.WriteResponse(c, err, nil)
+		return
 	}
 	core.WriteResponse(c, nil, res)
 }
@@ -157,6 +158,7 @@ func (ctrl *EquipmentController) AddEquipmentAndCaseRPC(context *gin.Context) {
 	res, err := ctrl.equipmentService.AddEquipmentAndCaseRPC(context, &addEquipmentRpcDTO)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
+		return
 	}
 	response.WriteYfkResponse(context, nil, res)
 }
@@ -202,6 +204,7 @@ func (ctrl *EquipmentController) AddEquipmentAndCaseCipherRPC(context *gin.Conte
 	res, err := ctrl.equipmentService.AddEquipmentAndCaseCipherRPC(context, &addEquipmentRpcDTO)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
+		return
 	}
 	response.WriteYfkResponse(context, nil, res)
 }
@@ -416,6 +419,7 @@ func (ctrl *EquipmentController) BatchDelete(context *gin.Context) {
 	res, err := ctrl.equipmentService.BatchDelete(context, mrids)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
+		return
 	}
 	response.WriteYfkResponse(context, nil, res)
 }
