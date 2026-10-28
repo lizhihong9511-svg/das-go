@@ -40,6 +40,7 @@ type faultRecoveryStepService struct {
 	equipmentService  httpclient.EquipmentService
 	baseFeederService httpclient.BaseFeederService
 	redisClientDB1    *redis.Client
+	redisClientDB0    *redis.Client
 	faBasicFunction   *FaBasicFunction
 }
 
@@ -55,12 +56,19 @@ func newFaultRecoveryStepService(operationRepo store.OperationRepository, topoSe
 		return nil, errors.WithCode(code.ErrBusinessCode, "init redis db1 failed: %v", err)
 	}
 
+	redisDB0, err := utils.RedisDB("DB0")
+	if err != nil {
+		log.Error("init redis db0 failed", zap.Error(err))
+		return nil, errors.WithCode(code.ErrBusinessCode, "init redis db0 failed: %v", err)
+	}
+
 	return &faultRecoveryStepService{
 		operationRepo:     operationRepo,
 		topoService:       topoService,
 		equipmentService:  equipmentService,
 		baseFeederService: baseFeederService,
 		redisClientDB1:    redisDB1,
+		redisClientDB0:    redisDB0,
 		faBasicFunction:   faBasicFunction,
 	}, nil
 }
@@ -347,14 +355,14 @@ func (s *faultRecoveryStepService) conBeforeBranchFaultSingle(ctx context.Contex
 	}
 
 	// 3. 校验终端是否在线（Redis Key: iot_api:device:active:{parentId}）
-	redisClientDB1 := s.redisClientDB1
+	redisClientDB0 := s.redisClientDB0
 	termMrid := constant.FA_TERMINAL_ACTIVE + parentMrid
-	exists, err := redisClientDB1.Exists(ctx, termMrid).Result()
+	exists, err := redisClientDB0.Exists(ctx, termMrid).Result()
 	if err != nil || exists == 0 {
 		log.Info("开关设备" + switchDTO.Name + parentMrid + "终端不在线，不进行区间判定")
 		return false
 	}
-	value, err := redisClientDB1.Get(ctx, termMrid).Result()
+	value, err := redisClientDB0.Get(ctx, termMrid).Result()
 	if err != nil || value == "0" {
 		log.Info("开关设备" + switchDTO.Name + parentMrid + "终端不在线，不进行隔离")
 		return false
