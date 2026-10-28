@@ -244,11 +244,6 @@ func retainCatalogRules(previous []Rule, old, next *Catalog) []Rule {
 		if !existed || !exists || fieldContractKey(a.route, a.field) != fieldContractKey(b.route, b.field) {
 			continue
 		}
-		if technicalCatalogField(b.field, b.route.RoutePattern) {
-			// Keep the original release for audit, but do not carry a machine
-			// identity into a newly confirmed display-rule snapshot.
-			continue
-		}
 		if rule.SourceLangMode != "FIXED" || rule.SourceLang != b.field.SourceLang || rule.ResourceCode != b.field.ResourceCode || rule.FieldCode != b.field.FieldCode {
 			continue
 		}

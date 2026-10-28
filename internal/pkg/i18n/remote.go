@@ -294,7 +294,7 @@ func NewRemoteFoundation(resolver Resolver, service string, catalog *Catalog, bi
 		if !found || !hasField || route.ServiceCode != service || !sharedFieldAllowed(route, field) {
 			cancel()
 			f.usageRunner.diag.close()
-			return nil, fmt.Errorf("i18n remote binding is not connected and source reviewed")
+			return nil, fmt.Errorf("i18n remote binding requires a supported string path and common JSON response exit")
 		}
 		if _, duplicate := f.bindings[key]; duplicate {
 			cancel()

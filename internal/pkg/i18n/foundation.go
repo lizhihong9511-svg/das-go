@@ -339,9 +339,9 @@ func PrepareFoundation(options FoundationOptions, resolve func(string) (*gorm.DB
 	return f, nil
 }
 
-// Bind must precede business route registration. Only fields explicitly
-// connected in the reviewed catalog can receive translated output, including
-// when legacy DB rules exist.
+// Bind must precede business route registration. The catalog supplies supported
+// response paths, while published rules carry the maintainer's selection.
+// A rule cannot connect a handler that bypasses the common response writer.
 func (f *Foundation) Bind(router *gin.Engine) {
 	if f == nil {
 		return

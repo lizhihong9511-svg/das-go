@@ -304,7 +304,7 @@ func (f *Foundation) managementRoutes(c *gin.Context, catalog *Catalog) {
 		}
 		translatable, connected := 0, 0
 		for _, field := range route.Fields {
-			if field.CanTranslate && !technicalCatalogField(field, route.RoutePattern) {
+			if field.CanTranslate {
 				translatable++
 			}
 			if field.Connected {
@@ -378,12 +378,6 @@ func (f *Foundation) managementFields(c *gin.Context, catalog *Catalog) {
 				field.Reason = "HISTORICAL_RULE_METADATA"
 			}
 			field.ResourceCode, field.FieldCode, field.SourceLang = saved.ResourceCode, saved.FieldCode, saved.SourceLang
-		}
-		// An older confirmed snapshot can still carry permissive metadata.
-		// Show the same technical boundary enforced by publication and loading.
-		if technicalCatalogField(field, route.RoutePattern) {
-			field.CanTranslate = false
-			field.Reason = "TECHNICAL_FIELD_PROTECTED"
 		}
 		saved, configured := byPath[field.FieldPath]
 		fields = append(fields, ManagedField{CatalogField: field, Enabled: saved.Enabled, Configured: configured})

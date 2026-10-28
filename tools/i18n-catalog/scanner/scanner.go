@@ -909,18 +909,18 @@ func auditedBehavior(service, method, p string) (string, string, bool) {
 		"das-config-server POST /alarm/history/queryHistoryAlarmPage":                 {"QUERY", "HistoryAlarmController.QueryHistoryAlarmPage → Service.QueryHistoryAlarmPage → Repository.QueryHistoryAlarmPage；分页副本content来自t_history_alarm.content，确认按ID更新不使用展示文字"},
 		"das-config-server POST /alarm/history/queryHistoryAlarmByDeviceMrid":         {"QUERY", "HistoryAlarmController.QueryHistoryAlarmByDeviceMrid → HistoryAlarmService.QueryHistoryAlarmByDeviceMrid；只读告警"},
 		"das-config-server POST /alarm/history/queryHistoryAlarmListByFeederId":       {"QUERY", "HistoryAlarmController.QueryHistoryAlarmListByFeederId → HistoryAlarmService.QueryHistoryAlarmListByFeederId；只读告警"},
-		"das-config-server GET /alarm/history/queryHistoryAlarm":                      {"QUERY", "HistoryAlarmController.QueryHistoryAlarm → Service.QueryHistoryAlarm → Repository.QueryHistoryAlarm；当前响应翻译试点"},
-		"das-config-server POST /config/base/feeder/pageNew":                          {"EDIT_QUERY", "FeederController.PageNew → FeederService.PageNew；分页查询结果用于完整编辑表单，文字字段保护"},
-		"das-config-server GET /config/base/equipment/page":                           {"EDIT_QUERY", "EquipmentController.PageOneNew别名 → equipmentService.PageOneNew → Repository.PageOneNew；设备行用于编辑，仅审核类型字典说明副本，其余编辑字段保持原值"},
-		"das-config-server GET /config/base/equipment/pageOneNew":                     {"EDIT_QUERY", "EquipmentController.PageOneNew → equipmentService.PageOneNew → Repository.PageOneNew；审核列表设备名称、关联设备名称和类型说明的响应副本，编辑必须重新读取raw原文"},
+		"das-config-server GET /alarm/history/queryHistoryAlarm":                      {"QUERY", "HistoryAlarmController.QueryHistoryAlarm → Service.QueryHistoryAlarm → Repository.QueryHistoryAlarm；只读历史告警查询，展示字段由维护人员选择"},
+		"das-config-server POST /config/base/feeder/pageNew":                          {"EDIT_QUERY", "FeederController.PageNew → FeederService.PageNew；分页查询结果用于编辑表单，编辑取数使用raw原文"},
+		"das-config-server GET /config/base/equipment/page":                           {"EDIT_QUERY", "EquipmentController.PageOneNew别名 → equipmentService.PageOneNew → Repository.PageOneNew；设备行用于编辑，展示字段由维护人员选择，编辑取数使用raw原文"},
+		"das-config-server GET /config/base/equipment/pageOneNew":                     {"EDIT_QUERY", "EquipmentController.PageOneNew → equipmentService.PageOneNew → Repository.PageOneNew；列表字符串由维护人员选择翻译，编辑必须重新读取raw原文"},
 		"das-config-server GET /common/dataquery/realtime/getEquipmentFiveValue":      {"QUERY", "RealtimeDataQueryController.getEquipmentFiveValue → realtimeDataQueryService.GetEquipmentFiveValue；点表名称和类型字典说明生成FiveValueDate展示副本，实时值来自Redis；前端按MRID另取编辑详情"},
-		"das-config-server GET /config/base/equipmentType/list":                       {"EDIT_QUERY", "equipmentTypeController.ListType → EquipmentTypeService.List；设备页面按类型ID映射name，编辑须使用raw，其他同模型接口不继承准入"},
+		"das-config-server GET /config/base/equipmentType/list":                       {"EDIT_QUERY", "equipmentTypeController.ListType → EquipmentTypeService.List；设备页面按类型ID映射name，编辑须使用raw，各接口独立配置展示字段"},
 		"das-config-server GET /acq/rtu/listExcept12":                                 {"EDIT_QUERY", "AcqRtuController.ListExcept12 → acqRtuService.ListExcept12 → Repository.ListExcept12；设备页面按RTU MRID映射name，编辑须使用raw"},
 		"das-config-server GET /config/base/station/list":                             {"EDIT_QUERY", "StationController.List → stationService.List → Repository.List；设备详情按MRID映射厂站名称，编辑须使用raw"},
 		"das-config-server GET /config/base/feeder/list":                              {"EDIT_QUERY", "FeederController.List → feederService.List → Repository.List；设备详情按MRID映射馈线名称，编辑须使用raw"},
 		"das-config-server GET /config/base/baseRadioArea/list":                       {"EDIT_QUERY", "RadioAreaController.List → radioAreaService.List → Repository.List；设备详情按MRID映射台区名称，编辑须使用raw"},
-		"das-config-server GET /config/base/equipment/pageSecondNew":                  {"EDIT_QUERY", "EquipmentController.PageSecondNew → equipmentService.PageSecondNew → Repository.PageSecondNew；设备行用于编辑，仅审核类型与业务字典说明副本"},
-		"das-config-server GET /config/base/equipment/listVo":                         {"EDIT_QUERY", "EquipmentController.ListVo → equipmentService.ListVo → Repository.PageVO；详情用于编辑和防误关联，仅审核三类字典说明副本；内部yfkclient请求raw"},
+		"das-config-server GET /config/base/equipment/pageSecondNew":                  {"EDIT_QUERY", "EquipmentController.PageSecondNew → equipmentService.PageSecondNew → Repository.PageSecondNew；设备行用于编辑，字符串由维护人员选择，编辑取数使用raw原文"},
+		"das-config-server GET /config/base/equipment/listVo":                         {"EDIT_QUERY", "EquipmentController.ListVo → equipmentService.ListVo → Repository.PageVO；详情用于编辑和防误关联，展示字段由维护人员选择；内部yfkclient请求raw"},
 		"das-config-server GET /config/base/equipment/clone":                          {"EDIT_QUERY", "EquipmentController.Clone → equipmentService.Clone；只读PageVO后在返回副本生成MRID和克隆名称，尚未入库，属于编辑取数"},
 		"das-config-server GET /config/base/equipment/updateEquipmentOperationStatus": {"WRITE", "EquipmentController.UpdateEquipmentOperationStatus → EquipmentService.UpdateEquipmentOperationStatus；GET实际更新运行状态"},
 		"das-basic-server POST /hisOperation/getHisOperateData":                       {"QUERY", "HistoryController.getHisOperateData → HistoryOperateService.GetHistoryOperatePage；只读操作历史分页"},
@@ -939,14 +939,14 @@ func auditedBehavior(service, method, p string) (string, string, bool) {
 		"das-graph-server GET /topoGraph/getGraphList":                                {"QUERY", "TopoGraphController.getGraphList → TopoGraphService.GetGraphList → TopoGraphRepository.List；只读图形列表，固定枚举说明仅在响应副本中本地化"},
 		"das-graph-server GET /topoGraph/getGraphInfoByGraphId":                       {"QUERY", "TopoGraphController.getGraphInfoByGraphId → TopoGraphService.GetByIds → TopoGraphRepository.GetByIds；只读图形详情，固定枚举说明不开放动态翻译"},
 		"das-graph-server POST /file/graphVersionPageQuery":                           {"QUERY", "topoFileController.GraphVersionPageQuery → TopoFileService.GraphVersionPageQuery → TopoGraphRepository.GetById与TopoFileRepository.Page；POST只读图形版本分页"},
-		"das-graph-server GET /fileDirectory/tree":                                    {"QUERY", "FileDirectoryController.Tree → FileDirectoryService.Tree → FileDirectoryRepository.ListTreeVOs；只读目录树，目录名及递归子节点仍保持原值"},
+		"das-graph-server GET /fileDirectory/tree":                                    {"QUERY", "FileDirectoryController.Tree → FileDirectoryService.Tree → FileDirectoryRepository.ListTreeVOs；只读目录树，可执行路径中的字符串由维护人员选择，递归路径须符合技术能力"},
 		"das-graph-server GET /topoGraph/cleanGraph":                                  {"WRITE", "TopoGraphController.cleanGraph → TopoGraphService.CleanGraphModel；GET实际清理模型"},
-		"das-forecast-server GET /config/forecast/model/get":                          {"EDIT_QUERY", "ForecastModelController.Get → ForecastModelService.Get → GORM；模型详情用于编辑，名称、说明及机器码保持原值，仅适配固定错误提示"},
-		"das-forecast-server GET /config/forecast/model/page":                         {"EDIT_QUERY", "ForecastModelController.Page → ForecastModelService.Page；模型资源用于编辑，字段保持原值"},
-		"das-forecast-server GET /config/forecast/data/get":                           {"QUERY", "ForecastDataController.Get → ForecastDataService.Get → GORM；按ID和月份只读预测数据，数值与模型标识保持原值"},
+		"das-forecast-server GET /config/forecast/model/get":                          {"EDIT_QUERY", "ForecastModelController.Get → ForecastModelService.Get → GORM；模型详情用于编辑，展示字符串由维护人员选择，编辑取数使用raw原文"},
+		"das-forecast-server GET /config/forecast/model/page":                         {"EDIT_QUERY", "ForecastModelController.Page → ForecastModelService.Page；模型资源用于编辑，展示字符串由维护人员选择，编辑取数使用raw原文"},
+		"das-forecast-server GET /config/forecast/data/get":                           {"QUERY", "ForecastDataController.Get → ForecastDataService.Get → GORM；按ID和月份只读预测数据，字符串由维护人员选择，数值保持原值"},
 		"das-forecast-server POST /config/forecast/data/list":                         {"QUERY", "ForecastDataController.List → ForecastDataService.List → GORM；POST跨月只读预测数据，仅适配固定错误提示"},
 		"das-forecast-server POST /config/forecast/data/statisticsData":               {"QUERY", "ForecastDataController.StatisticsData → ForecastDataService.Statistics → GORM；只读月表聚合及模型信息，不触发预测或训练"},
-		"das-forecast-server POST /config/forecast/weather/list":                      {"QUERY", "forecastWeatherController.List → WeatherDataService.List → GORM；只读预测或实测天气月表，来源、区域名称及数值保持原值"},
+		"das-forecast-server POST /config/forecast/weather/list":                      {"QUERY", "forecastWeatherController.List → WeatherDataService.List → GORM；只读预测或实测天气月表，字符串由维护人员选择，数值保持原值"},
 		"das-forecast-server POST /config/forecast/accuracy/list":                     {"QUERY", "forecastAccuracyController.List → ForecastAccuracyService.List → GORM；只读历史准确率，不执行准确率计算任务"},
 		"das-forecast-server GET /config/forecast/model/delete":                       {"WRITE", "ForecastModelController.Delete → ForecastModelService.Delete；GET删除模型及关联文件"},
 		"das-forecast-server GET /config/forecast/model/train":                        {"CONTROL", "ForecastModelController.Train → ForecastModelService.Train；GET触发外部模型训练"},
@@ -1222,7 +1222,6 @@ func (s *scan) typeFields(r Route, t typ, p string, depth int, seen map[string]b
 	if shape != nil && shape.conflict != "" {
 		return []Field{s.unknownField(r, p, "UNKNOWN", shape.conflict, evidence, pos)}
 	}
-	enum := s.stringEnum(t)
 	t = s.expand(t, 0)
 	switch n := t.expr.(type) {
 	case *ast.ArrayType:
@@ -1278,9 +1277,6 @@ func (s *scan) typeFields(r Route, t typ, p string, depth int, seen map[string]b
 		kind := "UNKNOWN"
 		switch n.Name {
 		case "string":
-			if enum {
-				return []Field{s.unknownField(r, p, "string", "字符串枚举值保持原值", evidence, pos)}
-			}
 			kind = "string"
 		case "bool":
 			kind = "boolean"
@@ -1292,10 +1288,7 @@ func (s *scan) typeFields(r Route, t typ, p string, depth int, seen map[string]b
 		return []Field{s.unknownField(r, p+".*", "UNKNOWN", "动态map键或值无法静态确定字段路径", evidence, pos)}
 	case *ast.SelectorExpr:
 		if id, ok := n.X.(*ast.Ident); ok && t.source != nil && t.source.imports[id.Name] == "time" && n.Sel.Name == "Time" {
-			f := s.unknownField(r, p, "string", "时间值保持原格式", evidence, pos)
-			f.ReviewStatus = "PROHIBITED"
-			f.Reason = "时间值保持原格式"
-			return []Field{f}
+			return []Field{s.reviewField(r, p, "string", evidence, pos)}
 		}
 	}
 	return []Field{s.unknownField(r, p, "UNKNOWN", "接口或动态返回值无法静态确定JSON形状，保持原值", evidence, pos)}
@@ -1317,19 +1310,16 @@ func (s *scan) reviewField(r Route, p, kind string, src *source, pos token.Pos) 
 		f.Reason = "不支持该字段路径：仅支持data下命名字符串字段、对象及对象数组，最多16段和255字节"
 		return f
 	}
-	// Legacy identities are compatibility metadata, never a whitelist. Every
-	// other ordinary display field gets an automatic route/field identity.
+	// Operators choose which string fields to translate. Names, source models
+	// and enum declarations do not grant or deny that choice. Preserve existing
+	// identities so enabling more fields does not invalidate stored translations.
 	resource, fieldCode, legacy := legacyFieldIdentity(r, p, src, pos)
-	if protectedModelAttributePath(f.FieldPath) || protectedDisplaySourceField(f.Name, src) || (protectedDisplayField(f.Name) && !legacy) {
-		f.Reason = "标识、编码、状态、时间、凭据或结构化内容保持原值"
-		return f
-	}
 	if !legacy {
 		resource, fieldCode = "route."+r.ID, "field."+f.ID
 	}
 	f.ResourceCode, f.FieldCode, f.SourceLang = resource, fieldCode, "zh-CN"
 	f.CanTranslate = true
-	f.Reason = "普通展示字符串，可在译文管理配置；仅翻译响应副本，编辑使用raw原文"
+	f.Reason = "字符串字段，由维护人员选择是否翻译；未启用保持原值，仅翻译响应副本"
 	return f
 }
 

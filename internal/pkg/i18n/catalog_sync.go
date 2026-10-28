@@ -178,9 +178,7 @@ func catalogDiff(old, next *Catalog, rules []Rule) []CatalogServiceDiff {
 				key := routeKey(rule.ServiceCode, rule.HTTPMethod, rule.RoutePattern) + "\x00" + rule.FieldPath
 				prior := before[key]
 				reason := "FIELD_CONTRACT_CHANGED"
-				if next, exists := after[key]; exists && technicalCatalogField(next.field, next.route.RoutePattern) {
-					reason = "TECHNICAL_FIELD_PROTECTED"
-				} else if !exists {
+				if _, exists := after[key]; !exists {
 					reason = "FIELD_REMOVED"
 				}
 				diff.InvalidatedRules = append(diff.InvalidatedRules, CatalogRuleInvalidation{prior.route.ID, prior.field.ID, rule.FieldPath, reason})
