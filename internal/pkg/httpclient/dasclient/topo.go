@@ -13,7 +13,10 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/das-go/internal/pkg/locale"
+	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/spf13/viper"
 )
@@ -609,6 +612,10 @@ func (c *dasGraphClient) QueryDownStreamACLineSegmentBySwitchId(ctx context.Cont
 // 使用 json.Decoder 流式解析，减少大 JSON 的内存占用
 func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	var result T
+	locale.PrepareInternalRequest(req)
+	if rid := dasmiddleware.GetRequestID(req.Context()); rid != "" {
+		req.Header.Set(dasmiddleware.HeaderRequestID, rid)
+	}
 	// 发送请求
 	if contentType := req.Header.Get("Content-Type"); contentType == "" {
 		req.Header.Set("Content-Type", "application/json")
@@ -640,7 +647,12 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 		if errMsg == "" {
 			errMsg = "请求失败:" + req.URL.Path
 		}
-		return result, errors.New(errMsg)
+		remote := bizerr.NewRemote(resp, req, responseData.Code, errMsg, "das-graph-server", false)
+		if responseData.Msg == "" {
+			// The fallback text is generated here, independently of downstream metadata.
+			remote.Language = locale.Chinese
+		}
+		return result, remote
 	}
 	return responseData.Data, nil
 }

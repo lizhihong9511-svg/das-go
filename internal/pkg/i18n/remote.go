@@ -1,0 +1,813 @@
+package i18n
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	"git.utapp.cn/das-go/internal/pkg/locale"
+	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
+	"github.com/gin-gonic/gin"
+	"github.com/spf13/viper"
+)
+
+const remoteContextKey = "das.i18n.remote"
+
+type HTTPResolverOptions struct {
+	BaseURL               string
+	Token                 string
+	Service               string
+	Client                *http.Client
+	ServiceCatalogVersion string
+	// LegacyV1 is an explicit migration/test opt-in, never an automatic fallback.
+	LegacyV1 bool
+}
+
+type HTTPResolver struct {
+	baseURL               string
+	token                 string
+	service               string
+	client                *http.Client
+	serviceCatalogVersion string
+	legacyV1              bool
+}
+
+func NewHTTPResolver(options HTTPResolverOptions) (*HTTPResolver, error) {
+	base, err := url.Parse(options.BaseURL)
+	if err != nil || base == nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") {
+		return nil, fmt.Errorf("i18n remote base-url must be an http(s) origin without credentials, path, query or fragment")
+	}
+	if len(options.Token) < 32 || len(options.Token) > 4096 || strings.TrimSpace(options.Token) != options.Token || !categoryCode.MatchString(options.Service) {
+		return nil, fmt.Errorf("i18n remote requires a service and a token of 32-4096 bytes")
+	}
+	client := &http.Client{Transport: &http.Transport{MaxIdleConns: 100, MaxIdleConnsPerHost: 20, IdleConnTimeout: 90 * time.Second}}
+	if options.Client != nil {
+		copy := *options.Client
+		client = &copy
+	}
+	client.Timeout = 35 * time.Second
+	// A redirect must never forward this internal credential to another origin.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	version := options.ServiceCatalogVersion
+	if version == "" && !options.LegacyV1 {
+		version = ServiceCatalogVersion(DefaultCatalog(), options.Service)
+	}
+	return &HTTPResolver{baseURL: strings.TrimRight(options.BaseURL, "/"), token: options.Token, service: options.Service, client: client, serviceCatalogVersion: version, legacyV1: options.LegacyV1}, nil
+}
+
+func (r *HTTPResolver) request(ctx context.Context, method, path string, request, result any) error {
+	return r.requestChecked(ctx, method, path, request, result, nil)
+}
+
+func (r *HTTPResolver) requestChecked(ctx context.Context, method, path string, request, result any, checkResponse func(*http.Response) error) error {
+	return r.requestCheckedPrefix(ctx, SharedPrefix, method, path, request, result, checkResponse)
+}
+
+func (r *HTTPResolver) requestCheckedPrefix(ctx context.Context, prefix, method, path string, request, result any, checkResponse func(*http.Response) error) error {
+	var reader io.Reader
+	if request != nil {
+		body, err := json.Marshal(request)
+		if err != nil || len(body) > sharedMaxBody {
+			return sharedError(413, "REQUEST_TOO_LARGE")
+		}
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, r.baseURL+prefix+path, reader)
+	if err != nil {
+		return sharedError(503, "TRANSPORT_UNAVAILABLE")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(SharedTokenHeader, r.token)
+	// raw prevents response-exit transformations. The explicit protocol still
+	// returns requested translations and never derives its target from headers.
+	locale.PrepareInternalRequest(req)
+	if id := dasmiddleware.GetRequestID(ctx); id != "" {
+		req.Header.Set(dasmiddleware.HeaderRequestID, id)
+	}
+	resp, err := r.client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return sharedError(503, "TRANSPORT_UNAVAILABLE")
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, sharedMaxBody+1))
+	if err != nil || len(body) > sharedMaxBody {
+		return sharedError(502, "INVALID_RESPONSE")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		protocol := &SharedError{Status: resp.StatusCode, Code: "REMOTE_FAILURE"}
+		var wire SharedError
+		if json.Unmarshal(body, &wire) == nil && wire.Code != "" && len(wire.Code) <= 64 && categoryCode.MatchString(wire.Code) {
+			protocol.Code = wire.Code
+		}
+		return protocol
+	}
+	if result == nil {
+		if resp.StatusCode != http.StatusNoContent {
+			return sharedError(502, "INVALID_RESPONSE")
+		}
+		if checkResponse != nil {
+			return checkResponse(resp)
+		}
+		return nil
+	}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, result) != nil {
+		return sharedError(502, "INVALID_RESPONSE")
+	}
+	return nil
+}
+
+func (r *HTTPResolver) Rules(ctx context.Context, service string) (SharedRules, error) {
+	result, err := r.RulesConditional(ctx, service, "")
+	return result.Rules, err
+}
+
+func (r *HTTPResolver) Resolve(ctx context.Context, request ResolveRequest) (ResolveResponse, error) {
+	if !r.legacyV1 {
+		return r.ResolveForCatalog(ctx, request)
+	}
+	if request.ServiceCode != r.service {
+		return ResolveResponse{}, sharedError(403, "SERVICE_NOT_ALLOWED")
+	}
+	if err := validateResolveRequest(request); err != nil {
+		return ResolveResponse{}, err
+	}
+	var result ResolveResponse
+	err := r.request(ctx, http.MethodPost, "/translations/resolve", request, &result)
+	if err != nil {
+		return ResolveResponse{}, err
+	}
+	if err := validateResolveResponse(request, result); err != nil {
+		return ResolveResponse{}, err
+	}
+	return result, nil
+}
+
+func (r *HTTPResolver) ResolveForCatalog(ctx context.Context, request ResolveRequest) (ResolveResponse, error) {
+	if request.ServiceCode != r.service {
+		return ResolveResponse{}, sharedError(403, "SERVICE_NOT_ALLOWED")
+	}
+	if err := validateResolveRequest(request); err != nil {
+		return ResolveResponse{}, err
+	}
+	wire := ResolveRequestV2{ServiceCode: request.ServiceCode, ServiceCatalogVersion: request.CatalogVersion, ServiceRuleVersion: request.RuleVersion, TargetLang: request.TargetLang, Items: request.Items}
+	var result ResolveResponseV2
+	if err := r.requestCheckedPrefix(ctx, SharedV2Prefix, http.MethodPost, "/translations/resolve", wire, &result, nil); err != nil {
+		return ResolveResponse{}, err
+	}
+	if result.ServiceCatalogVersion != request.CatalogVersion {
+		return ResolveResponse{}, sharedError(502, "INVALID_RESPONSE")
+	}
+	normalized := ResolveResponse{RuleVersion: result.ServiceRuleVersion, Items: result.Items}
+	if err := validateResolveResponse(request, normalized); err != nil {
+		return ResolveResponse{}, err
+	}
+	return normalized, nil
+}
+
+// validateResolveResponse also protects consumers backed by a custom Resolver.
+// FALLBACK remains a valid protocol result; display exits reject it separately.
+func validateResolveResponse(request ResolveRequest, result ResolveResponse) error {
+	if result.RuleVersion != request.RuleVersion || len(result.Items) != len(request.Items) {
+		return sharedError(502, "INVALID_RESPONSE")
+	}
+	seen := make(map[string]bool, len(result.Items))
+	want := make(map[string]string, len(request.Items))
+	for _, item := range request.Items {
+		want[item.ItemID] = item.SourceText
+	}
+	for _, item := range result.Items {
+		source, exists := want[item.ItemID]
+		if !exists || seen[item.ItemID] || !utf8.ValidString(item.Text) || len(item.Text) > sharedMaxText {
+			return sharedError(502, "INVALID_RESPONSE")
+		}
+		seen[item.ItemID] = true
+		switch item.State {
+		case "READY":
+			id, err := parseRuleVersion(item.TranslationID)
+			version, versionErr := parseRuleVersion(item.TranslationVersion)
+			if err != nil || versionErr != nil || id == 0 || version == 0 || strings.TrimSpace(item.Text) == "" {
+				return sharedError(502, "INVALID_RESPONSE")
+			}
+		case "FALLBACK":
+			if item.Text != source || item.TranslationID != "" {
+				return sharedError(502, "INVALID_RESPONSE")
+			}
+		default:
+			return sharedError(502, "INVALID_RESPONSE")
+		}
+	}
+	return nil
+}
+
+func (r *HTTPResolver) ReportUsage(ctx context.Context, request UsageRequest) error {
+	if request.ServiceCode != r.service {
+		return sharedError(403, "SERVICE_NOT_ALLOWED")
+	}
+	expected := distinctUsageIDs(request.Items)
+	return r.requestChecked(ctx, http.MethodPost, "/translations/usage", request, nil, func(response *http.Response) error {
+		accepted, state := response.Header.Values(UsageAcceptedHeader), response.Header.Values(UsageStateHeader)
+		if len(accepted) == 0 || len(state) == 0 {
+			return sharedError(502, "USAGE_ACK_MISSING")
+		}
+		if len(accepted) != 1 || len(state) != 1 || state[0] != "queued" {
+			return sharedError(502, "USAGE_ACK_INVALID")
+		}
+		count, err := strconv.ParseUint(accepted[0], 10, 64)
+		if err != nil || expected == 0 || count != uint64(expected) || strconv.FormatUint(count, 10) != accepted[0] {
+			return sharedError(502, "USAGE_ACK_INVALID")
+		}
+		return nil
+	})
+}
+
+func (r *HTTPResolver) Close() { r.client.CloseIdleConnections() }
+
+type RemoteBinding struct{ RouteID, FieldID string }
+
+type remoteRuleSnapshot struct {
+	SharedRules
+	ETag                  string
+	loaded                bool
+	byRoute               map[string][]SharedRule
+	serviceCatalogVersion string
+}
+
+// RemoteFoundation owns only consumer-side rules and usage aggregation. It
+// never opens SQLite, Redis or a model client and contains no automatic route
+// enrollment based on names, HTTP methods or newly published rules.
+type RemoteFoundation struct {
+	resolver              Resolver
+	service               string
+	catalog               *Catalog
+	serviceCatalogVersion string
+	bindings              map[string]SharedRule
+	boundRoutes           map[string]struct{}
+	current               atomic.Pointer[remoteRuleSnapshot]
+	rulesRefreshInterval  time.Duration
+	ruleSync              *ruleSyncDiagnostics
+	display               bool
+	ctx                   context.Context
+	cancel                context.CancelFunc
+	start                 sync.Once
+	close                 sync.Once
+	lifeMu                sync.Mutex
+	closed                bool
+	wg                    sync.WaitGroup
+	refreshGate           chan struct{}
+	usageMu               sync.Mutex
+	usage                 map[uint64]time.Time
+	usageStopped          bool
+	usageDropped          atomic.Uint64
+	usageRunner           *usageScheduler
+}
+
+func NewRemoteFoundation(resolver Resolver, service string, catalog *Catalog, bindings []RemoteBinding) (*RemoteFoundation, error) {
+	if resolver == nil || !categoryCode.MatchString(service) {
+		return nil, fmt.Errorf("i18n remote foundation requires a resolver and service")
+	}
+	copy := cloneSharedCatalog(catalog)
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &RemoteFoundation{resolver: resolver, service: service, catalog: copy, bindings: make(map[string]SharedRule), boundRoutes: make(map[string]struct{}), display: true, ctx: ctx, cancel: cancel, usage: make(map[uint64]time.Time), rulesRefreshInterval: 2 * time.Second, refreshGate: make(chan struct{}, 1)}
+	f.serviceCatalogVersion = ServiceCatalogVersion(copy, service)
+	f.usageRunner = newUsageScheduler(service, "consumer", f.pendingUsage, f.sendUsage, &f.usageDropped)
+	f.current.Store(&remoteRuleSnapshot{SharedRules: SharedRules{ServiceCode: service, CatalogVersion: copy.Version, RuleVersion: "0", Rules: []SharedRule{}}, byRoute: make(map[string][]SharedRule)})
+	for _, binding := range bindings {
+		route, found := copy.Route(binding.RouteID)
+		field, hasField := copy.Field(binding.RouteID, binding.FieldID)
+		key := binding.RouteID + "\x00" + binding.FieldID
+		if !found || !hasField || route.ServiceCode != service || !sharedFieldAllowed(route, field) {
+			cancel()
+			f.usageRunner.diag.close()
+			return nil, fmt.Errorf("i18n remote binding is not connected and source reviewed")
+		}
+		if _, duplicate := f.bindings[key]; duplicate {
+			cancel()
+			f.usageRunner.diag.close()
+			return nil, fmt.Errorf("i18n remote binding is duplicated")
+		}
+		f.bindings[key] = SharedRule{RouteID: route.ID, FieldID: field.ID, HTTPMethod: route.HTTPMethod, RoutePattern: route.RoutePattern, FieldPath: field.FieldPath, ResourceCode: field.ResourceCode, FieldCode: field.FieldCode, SourceLang: field.SourceLang}
+		f.boundRoutes[routeKey(service, route.HTTPMethod, route.RoutePattern)] = struct{}{}
+	}
+	f.ruleSync = newRuleSyncDiagnostics(service)
+	return f, nil
+}
+
+func (f *RemoteFoundation) Refresh(ctx context.Context) (err error) {
+	if f == nil || len(f.bindings) == 0 {
+		return nil
+	}
+	// Register explicit and periodic refreshes before Close starts waiting.
+	f.lifeMu.Lock()
+	if f.closed {
+		f.lifeMu.Unlock()
+		return context.Canceled
+	}
+	f.wg.Add(1)
+	f.lifeMu.Unlock()
+	defer f.wg.Done()
+	result := "error"
+	defer func() { f.ruleSync.record(result, err) }()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(f.ctx, cancel)
+	defer stop()
+	// The same budget covers both serialization and the actual HTTP request.
+	select {
+	case f.refreshGate <- struct{}{}:
+		defer func() { <-f.refreshGate }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	old := f.current.Load()
+	var fetched RulesFetchResult
+	if versioned, ok := f.resolver.(ServiceCatalogResolver); ok {
+		fetched, err = versioned.RulesForCatalog(ctx, f.service, f.serviceCatalogVersion, old.ETag)
+	} else if conditional, ok := f.resolver.(ConditionalRulesResolver); ok {
+		fetched, err = conditional.RulesConditional(ctx, f.service, old.ETag)
+	} else {
+		fetched.Rules, err = f.resolver.Rules(ctx, f.service)
+	}
+	if err != nil {
+		var protocol *SharedError
+		if errors.As(err, &protocol) && protocol.Code == "INVALID_RESPONSE" {
+			f.clearRulesETag(old)
+		}
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if fetched.NotModified {
+		if !old.loaded || old.ETag == "" || !sameRuleETag(old.ETag, fetched.ETag) || old.serviceCatalogVersion != fetched.ServiceCatalogVersion {
+			f.clearRulesETag(old)
+			return sharedError(502, "INVALID_RESPONSE")
+		}
+		result = "not_modified"
+		return nil
+	}
+	if fetched.ETag != "" && !validRuleETag(fetched.ETag) {
+		f.clearRulesETag(old)
+		return sharedError(502, "INVALID_RESPONSE")
+	}
+	next := fetched.Rules
+	expectedCatalog := f.catalog.Version
+	if fetched.ServiceCatalogVersion != "" {
+		expectedCatalog = f.serviceCatalogVersion
+		if fetched.ServiceCatalogVersion != expectedCatalog {
+			return sharedError(409, "CATALOG_CHANGED")
+		}
+	}
+	if next.ServiceCode != f.service || next.CatalogVersion != expectedCatalog {
+		return sharedError(409, "CATALOG_CHANGED")
+	}
+	version, err := parseRuleVersion(next.RuleVersion)
+	if err != nil {
+		return sharedError(502, "INVALID_RESPONSE")
+	}
+	oldVersion, _ := parseRuleVersion(old.RuleVersion)
+	if version < oldVersion {
+		return sharedError(409, "RULE_VERSION_CHANGED")
+	}
+	seen := make(map[string]bool)
+	filtered := make([]SharedRule, 0, len(f.bindings))
+	byRoute := make(map[string][]SharedRule)
+	for _, remote := range next.Rules {
+		key := remote.RouteID + "\x00" + remote.FieldID
+		if seen[key] {
+			return sharedError(502, "INVALID_RESPONSE")
+		}
+		seen[key] = true
+		if local, bound := f.bindings[key]; bound {
+			if remote != local {
+				return sharedError(409, "CATALOG_CHANGED")
+			}
+			filtered = append(filtered, local)
+			route := routeKey(f.service, local.HTTPMethod, local.RoutePattern)
+			byRoute[route] = append(byRoute[route], local)
+		}
+	}
+	next.Rules = filtered
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.current.Store(&remoteRuleSnapshot{SharedRules: next, ETag: fetched.ETag, loaded: true, byRoute: byRoute, serviceCatalogVersion: fetched.ServiceCatalogVersion})
+	result = "updated"
+	return nil
+}
+
+// refreshGate serializes updates to both accepted rules and their validator.
+func (f *RemoteFoundation) clearRulesETag(old *remoteRuleSnapshot) {
+	if old.ETag != "" {
+		next := *old
+		next.ETag = ""
+		f.current.Store(&next)
+	}
+}
+
+func (f *RemoteFoundation) Start() {
+	if f == nil {
+		return
+	}
+	f.lifeMu.Lock()
+	defer f.lifeMu.Unlock()
+	if f.closed {
+		return
+	}
+	f.start.Do(func() {
+		if len(f.bindings) > 0 {
+			f.wg.Add(1)
+			go func() {
+				defer f.wg.Done()
+				_ = f.Refresh(f.ctx)
+				ticker := time.NewTicker(f.rulesRefreshInterval)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-f.ctx.Done():
+						return
+					case <-ticker.C:
+						_ = f.Refresh(f.ctx)
+					}
+				}
+			}()
+		}
+		f.wg.Add(1)
+		go func() {
+			defer f.wg.Done()
+			f.usageRunner.run(f.ctx)
+		}()
+	})
+}
+
+func (f *RemoteFoundation) Close() {
+	if f == nil {
+		return
+	}
+	f.close.Do(func() {
+		f.lifeMu.Lock()
+		f.closed = true
+		f.usageMu.Lock()
+		f.usageStopped = true
+		f.usageMu.Unlock()
+		f.cancel()
+		f.lifeMu.Unlock()
+		f.wg.Wait()
+		// wg also includes explicit Refresh calls and queued refresh waiters.
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		if err := f.flushUsage(ctx); err != nil {
+			log.Printf("国际化退出前使用记录提交失败；service=%s role=consumer pending=%d", f.service, f.pendingUsage())
+		}
+		f.usageRunner.diag.close()
+		f.ruleSync.close()
+		if closer, ok := f.resolver.(interface{ Close() }); ok {
+			closer.Close()
+		}
+	})
+}
+
+func (f *RemoteFoundation) Bind(router *gin.Engine) {
+	if f == nil || !f.display || len(f.bindings) == 0 {
+		return
+	}
+	router.Use(func(c *gin.Context) {
+		if _, bound := f.boundRoutes[routeKey(f.service, c.Request.Method, c.FullPath())]; bound {
+			c.Set(remoteContextKey, f)
+		}
+		c.Next()
+	})
+}
+
+type remoteLeaf struct {
+	object        map[string]any
+	field, itemID string
+}
+
+func (f *RemoteFoundation) Transform(ctx context.Context, method, path string, body []byte, target string, raw bool) ([]byte, []uint64, error) {
+	if f == nil || !f.display || raw || target != "en" {
+		return body, nil, nil
+	}
+	if _, bound := f.boundRoutes[routeKey(f.service, method, path)]; !bound {
+		return body, nil, nil
+	}
+	snapshot := f.current.Load()
+	if snapshot == nil || !snapshot.loaded {
+		return body, nil, newDisplayError("RULES_UNAVAILABLE", nil)
+	}
+	rules := snapshot.byRoute[routeKey(f.service, method, path)]
+	if len(rules) == 0 {
+		return body, nil, nil
+	}
+	if len(body) > sharedMaxBody {
+		return body, nil, newDisplayError("RESPONSE_TOO_LARGE", nil)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var root any
+	if err := decoder.Decode(&root); err != nil {
+		return body, nil, newDisplayError("INVALID_RESPONSE", err)
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return body, nil, newDisplayError("INVALID_RESPONSE", err)
+	}
+	request := ResolveRequest{ServiceCode: f.service, CatalogVersion: snapshot.CatalogVersion, RuleVersion: snapshot.RuleVersion, TargetLang: target, Items: []ResolveItem{}}
+	var leaves []remoteLeaf
+	dedup := make(map[string]string)
+	for _, rule := range rules {
+		err := collectDisplayLeaves(root, rule.FieldPath, func(object map[string]any, field, text string) error {
+			if strings.TrimSpace(text) == "" {
+				return nil
+			}
+			if len(text) > sharedMaxText {
+				return newDisplayError("TEXT_TOO_LARGE", nil)
+			}
+			if len(leaves) >= sharedMaxItems {
+				return newDisplayError("TOO_MANY_FIELDS", nil)
+			}
+			key := rule.RouteID + "\x00" + rule.FieldID + "\x00" + text
+			id, found := dedup[key]
+			if !found {
+				id = strconv.Itoa(len(request.Items) + 1)
+				dedup[key] = id
+				request.Items = append(request.Items, ResolveItem{ItemID: id, RouteID: rule.RouteID, FieldID: rule.FieldID, SourceText: text})
+			}
+			leaves = append(leaves, remoteLeaf{object: object, field: field, itemID: id})
+			return nil
+		})
+		if err != nil {
+			return body, nil, err
+		}
+	}
+	if len(request.Items) == 0 {
+		return body, nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	if err := validateResolveRequest(request); err != nil {
+		return body, nil, newDisplayError("INVALID_REQUEST", err)
+	}
+	var result ResolveResponse
+	var err error
+	if snapshot.serviceCatalogVersion != "" {
+		versioned, ok := f.resolver.(ServiceCatalogResolver)
+		if !ok {
+			return body, nil, newDisplayError("RESOLVE_FAILED", sharedError(502, "INVALID_RESPONSE"))
+		}
+		result, err = versioned.ResolveForCatalog(ctx, request)
+	} else {
+		result, err = f.resolver.Resolve(ctx, request)
+	}
+	if err != nil {
+		var protocol *SharedError
+		if errors.As(err, &protocol) && protocol.Code == "RULE_VERSION_CHANGED" {
+			_ = f.Refresh(ctx)
+		}
+		return body, nil, newDisplayError("RESOLVE_FAILED", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return body, nil, newDisplayError("RESOLVE_FAILED", err)
+	}
+	if err := validateResolveResponse(request, result); err != nil {
+		return body, nil, newDisplayError("INVALID_RESPONSE", err)
+	}
+	byID := make(map[string]ResolveResult, len(result.Items))
+	for _, item := range result.Items {
+		if item.State != "READY" {
+			return body, nil, newDisplayError("TRANSLATION_UNAVAILABLE", nil)
+		}
+		byID[item.ItemID] = item
+	}
+	used := make(map[uint64]bool)
+	for _, leaf := range leaves {
+		item := byID[leaf.itemID]
+		id, _ := strconv.ParseUint(item.TranslationID, 10, 64)
+		leaf.object[leaf.field] = item.Text
+		used[id] = true
+	}
+	out, err := json.Marshal(root)
+	if err != nil {
+		return body, nil, newDisplayError("INVALID_RESPONSE", err)
+	}
+	if len(out) > sharedMaxBody {
+		return body, nil, newDisplayError("RESPONSE_TOO_LARGE", nil)
+	}
+	ids := make([]uint64, 0, len(used))
+	for id := range used {
+		ids = append(ids, id)
+	}
+	return out, ids, nil
+}
+
+// TryWriteRemoteJSON is called at the common successful response exit. The
+// returned bool says whether this explicitly bound remote writer handled it.
+// An error is returned only before any status or response bytes are written.
+func TryWriteRemoteJSON(c *gin.Context, status int, value any) (bool, error) {
+	bound, exists := c.Get(remoteContextKey)
+	if !exists {
+		return false, nil
+	}
+	f, ok := bound.(*RemoteFoundation)
+	if !ok || f == nil {
+		return false, nil
+	}
+	c.Writer.Header().Add("Vary", "Accept-Language")
+	c.Writer.Header().Add("Vary", locale.HeaderLanguage)
+	c.Writer.Header().Add("Vary", locale.HeaderResponseMode)
+	body, err := json.Marshal(value)
+	if err != nil {
+		return true, newDisplayError("INVALID_RESPONSE", err)
+	}
+	out, used, err := f.Transform(c.Request.Context(), c.Request.Method, c.FullPath(), body, locale.FromRequest(c.Request), locale.IsRaw(c.Request.Context()))
+	if err != nil {
+		return true, err
+	}
+	c.Status(status)
+	c.Header("Content-Type", "application/json; charset=utf-8")
+	written, writeErr := c.Writer.Write(out)
+	if writeErr == nil && written == len(out) && c.Writer.Status() == status && status >= 200 && status < 300 {
+		f.RecordUsage(used, time.Now().UTC())
+	} else if writeErr != nil || written != len(out) {
+		log.Printf("国际化响应写出失败；service=%s role=consumer error=%v", f.service, writeErr)
+	}
+	return true, nil
+}
+
+func (f *RemoteFoundation) RecordUsage(ids []uint64, at time.Time) {
+	if f == nil {
+		return
+	}
+	f.usageMu.Lock()
+	if f.usageStopped {
+		f.usageMu.Unlock()
+		return
+	}
+	var dropped uint64
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		prior, exists := f.usage[id]
+		if !exists && len(f.usage) >= maxPendingUsage {
+			dropped++
+			continue
+		}
+		if at.After(prior) {
+			f.usage[id] = at
+		}
+	}
+	pending := len(f.usage)
+	f.usageMu.Unlock()
+	if dropped > 0 {
+		f.usageRunner.diag.drop(dropped)
+	}
+	if pending >= usageFlushThreshold {
+		f.usageRunner.signal()
+	}
+}
+
+func (f *RemoteFoundation) pendingUsage() int {
+	f.usageMu.Lock()
+	defer f.usageMu.Unlock()
+	return len(f.usage)
+}
+
+// Status reports consumer-local diagnostics; it never queries the provider.
+func (f *RemoteFoundation) Status() gin.H {
+	if f == nil {
+		return gin.H{}
+	}
+	return gin.H{"serviceCode": f.service, "scope": "CURRENT_INSTANCE", "usageDropped": f.usageDropped.Load(), "usage": f.usageRunner.diag.status(), "ruleSync": f.ruleSync.status(len(f.bindings) > 0, len(f.bindings), f.rulesRefreshInterval, f.current.Load().RuleVersion)}
+}
+
+func (f *RemoteFoundation) flushUsage(ctx context.Context) error {
+	return f.usageRunner.submit(ctx)
+}
+
+func (f *RemoteFoundation) sendUsage(ctx context.Context) error {
+	f.usageMu.Lock()
+	batch := make(map[uint64]time.Time, len(f.usage))
+	for id, at := range f.usage {
+		batch[id] = at
+	}
+	f.usageMu.Unlock()
+	for len(batch) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		request := UsageRequest{ServiceCode: f.service, Items: []UsageItem{}}
+		part := make(map[uint64]time.Time)
+		for id, at := range batch {
+			part[id] = at
+			delete(batch, id)
+			request.Items = append(request.Items, UsageItem{TranslationID: strconv.FormatUint(id, 10), UsedAt: at})
+			if len(request.Items) == 200 {
+				break
+			}
+		}
+		if err := f.resolver.ReportUsage(ctx, request); err != nil {
+			return err
+		}
+		f.usageMu.Lock()
+		for id, at := range part {
+			if !f.usage[id].After(at) {
+				delete(f.usage, id)
+			}
+		}
+		f.usageMu.Unlock()
+	}
+	return nil
+}
+
+type RemoteOptions struct {
+	Enabled              bool
+	DisplayEnabled       bool
+	BaseURL              string
+	Token                string
+	TokenEnv             string
+	RulesRefreshInterval string
+}
+
+func ReadRemoteOptions(configuration *viper.Viper) RemoteOptions {
+	BindEnvironment(configuration)
+	interval := "2s"
+	if configuration.IsSet("i18n.remote.rules-refresh-interval") {
+		interval = configuration.GetString("i18n.remote.rules-refresh-interval")
+	}
+	return RemoteOptions{Enabled: configuration.GetBool("i18n.remote.enabled"), DisplayEnabled: configuration.GetBool("i18n.display.enabled"), BaseURL: configuration.GetString("i18n.remote.base-url"), Token: configuration.GetString("i18n.remote.token"), TokenEnv: configuration.GetString("i18n.remote.token-env"), RulesRefreshInterval: interval}
+}
+
+// RemoteServerWriteTimeout reserves time for the original business query and
+// the bounded synchronous translation request. Explicit incompatible settings
+// fail at startup rather than silently truncating translated business responses.
+func RemoteServerWriteTimeout(configuration *viper.Viper, current time.Duration, explicit bool) (time.Duration, error) {
+	if !ReadRemoteOptions(configuration).Enabled {
+		return current, nil
+	}
+	const required = 60 * time.Second
+	if current < required {
+		if explicit {
+			return current, fmt.Errorf("i18n.remote.enabled requires server.write-timeout of at least 60s")
+		}
+		return required, nil
+	}
+	return current, nil
+}
+
+func PrepareRemoteFromConfig(service string) (*RemoteFoundation, error) {
+	options := ReadRemoteOptions(viper.GetViper())
+	interval, err := parseRulesRefreshInterval(options.RulesRefreshInterval)
+	if err != nil {
+		return nil, err
+	}
+	if !options.Enabled {
+		return nil, nil
+	}
+	if options.TokenEnv != "" {
+		// An explicitly named environment variable has priority, including the
+		// normal Docker case where it is also bound to i18n.remote.token.
+		options.Token = os.Getenv(options.TokenEnv)
+	}
+	resolver, err := NewHTTPResolver(HTTPResolverOptions{BaseURL: options.BaseURL, Token: options.Token, Service: service})
+	if err != nil {
+		return nil, err
+	}
+	catalog := DefaultCatalog()
+	bindings := []RemoteBinding{}
+	for _, route := range catalog.Routes {
+		if route.ServiceCode != service {
+			continue
+		}
+		for _, field := range route.Fields {
+			if sharedFieldAllowed(route, field) {
+				bindings = append(bindings, RemoteBinding{RouteID: route.ID, FieldID: field.ID})
+			}
+		}
+	}
+	foundation, err := NewRemoteFoundation(resolver, service, catalog, bindings)
+	if err != nil {
+		resolver.Close()
+		return nil, err
+	}
+	foundation.display = options.DisplayEnabled
+	foundation.rulesRefreshInterval = interval
+	return foundation, nil
+}

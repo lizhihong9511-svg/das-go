@@ -8,6 +8,7 @@ package das_config_server
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/config"
@@ -19,12 +20,14 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/i18n"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
 	"git.utapp.cn/das-go/internal/pkg/server/grpcserver"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/shutdown"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/shutdown/shutdownmanagers/posixsignal"
+	"github.com/spf13/viper"
 )
 
 type apiServer struct {
@@ -38,6 +41,7 @@ type apiServer struct {
 	storageTask      *history_task.StorageTask
 	configVersionSvc srv_interface.ConfigVersionDb0Service
 	cacheService     srv_interface.CacheService
+	translations     *i18n.Foundation
 }
 
 type preparedAPIServer struct {
@@ -117,7 +121,8 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 
 func (s *apiServer) PrepareRun() preparedAPIServer {
 	log.Info("加载路由和中间件...")
-	initRouter(s.genericAPIServer.Engine)
+	initRouter(s.genericAPIServer.Engine, s.translations)
+	s.translations.Start()
 
 	// 启动时初始化基础配置缓存（厂站/馈线/台区等），
 	// 否则告警等接口在 MQ 首次消费前做名称富化时缓存为空，导致字段返回空字符串
@@ -173,6 +178,7 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 			ctrlSvc.Close()
 			log.Info("✓ 遥控业务服务已停止")
 		}
+		s.translations.Close()
 		datasource.GetDataSourceManager().CloseAll()
 
 		return nil
@@ -223,9 +229,28 @@ func (s preparedAPIServer) Run() error {
 }
 
 func buildGenericConfig(cfg *config.Config) (genericConfig *genericapiserver.Config, lastErr error) {
+	return buildGenericConfigWithViper(cfg, viper.GetViper())
+}
+
+func buildGenericConfigWithViper(cfg *config.Config, configuration *viper.Viper) (genericConfig *genericapiserver.Config, lastErr error) {
 	genericConfig = genericapiserver.NewConfig()
 	if lastErr = cfg.GenericServerRunOptions.ApplyTo(genericConfig); lastErr != nil {
 		return
+	}
+	// Prepare the HTTP write budget before enabling the model at runtime. A URL
+	// reserves that capability even when model.enabled initially remains false.
+	synchronousTranslation := configuration.GetBool("i18n.enabled") &&
+		(configuration.GetBool("i18n.display.enabled") || configuration.GetBool("i18n.internal.enabled")) &&
+		(configuration.GetBool("i18n.model.enabled") || strings.TrimSpace(configuration.GetString("i18n.model.url")) != "")
+	if synchronousTranslation {
+		const requiredWriteTimeout = 60 * time.Second
+		if !configuration.IsSet("server.write-timeout") && cfg.GenericServerRunOptions.WriteTimeout == 0 {
+			genericConfig.WriteTimeout = requiredWriteTimeout
+		}
+		if genericConfig.WriteTimeout < requiredWriteTimeout {
+			lastErr = fmt.Errorf("server.write-timeout must be at least 60s when synchronous translation is configured")
+			return
+		}
 	}
 
 	if lastErr = cfg.FeatureOptions.ApplyTo(genericConfig); lastErr != nil {

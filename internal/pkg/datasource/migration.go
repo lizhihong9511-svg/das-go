@@ -126,6 +126,12 @@ func (m *MultiDataSourceMigrationManager) MigrateAll() error {
 	totalFailed := 0
 
 	for name, config := range m.dbInstances {
+		// The dedicated internationalization store owns its schema and ledger.
+		// Never even create the business schema_migrations table in this file,
+		// including when SQL migrations were accidentally enabled in YAML.
+		if name == "i18n" || config.Name == "i18n" {
+			continue
+		}
 		// 自动创建迁移记录表
 		if err := config.DB.AutoMigrate(&SQLMigrationRecord{}); err != nil {
 			return fmt.Errorf("数据源 [%s] 创建迁移记录表失败: %w", config.Name, err)

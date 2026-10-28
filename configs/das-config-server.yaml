@@ -1,10 +1,61 @@
 # das-config-server 全配置
 
+# 公共国际化默认关闭，启用前配置模型地址并发布审核通过的字段规则。
+# 模型地址和名称由部署环境配置；已有译文不依赖模型在线。
+i18n:
+  enabled: false # 总开关：初始化独立译文库、管理接口、规则加载和使用记录
+  datasource: i18n # 仅允许独立i18n数据源；旧config库须先通过迁移工具迁出
+  default-source-lang: ""
+  catalog:
+    sync-enabled: false # 目录同步默认关闭；开启前准备六服务候选文件和独立国际化SQLite
+    candidate-dir: "" # Docker中只读挂载至 /app/i18n/catalogs；目录变化须在管理页预览并确认应用
+  sqlite:
+    read-pool:
+      enabled: false # 专用译文库只读连接池；250ms查询预算不变
+      connections: 4 # 隔离诊断参数；未达到全部零回退门槛，默认不启用
+  display:
+    enabled: false # 响应展示开关：仅英文请求按有效规则替换已审核字段
+  redis:
+    enabled: false
+    address: i18n-redis:6379 # 专用缓存容器，不复用遥控或实时告警Redis
+    database: 0
+    password-env: DAS_I18N_REDIS_PASSWORD
+  internal:
+    enabled: false
+    token-env: DAS_I18N_INTERNAL_TOKEN # 至少32字节，凭证不写入仓库
+    allowed-cidrs: [127.0.0.1/32, "::1/128"] # Docker部署显式覆盖为专用内网子网
+    services: [das-config-server, das-basic-server, das-dispatch-server, das-graph-server, das-fault-server, das-forecast-server]
+  worker:
+    enabled: false
+    paused: true
+  model:
+    enabled: false # 自动补译：启用字段缺译时调用模型，保存并重读后返回
+    paused: true # enabled=true且paused=false时才允许调用模型
+    protocol: chat-completions
+    url: "" # 填写config实际可达的Chat Completions服务地址；Docker使用模型网络名和容器端口
+    name: hy-mt2-7b # 通用默认；请求模型别名必须与所选模型服务一致
+    concurrency: 1 # 启动固定，范围1–4；完整批次的复核、HTTP、保存和重读名额
+    batch-size: 8 # 每批最多文本数，默认8、范围1–16；修改后重启，不改变HTTP并发或模型槽位
+    http-concurrency: 4 # 单config实例的模型HTTP上限，范围1–16，所有批次共享
+    api-key-env: "" # 可选：保存模型凭证的环境变量名，不在YAML保存密钥
+    text-prompt-file: "" # 空值使用内置Hy-MT普通文本模板；非空为config容器内可读路径
+    html-prompt-file: "" # 空值使用内置受保护HTML模板，仍执行标签/编号恢复校验
+    generation:
+      temperature: 0.7
+      top-p: 0.6
+      top-k: 20 # 非标准参数可整行删除，兼容不支持此字段的服务
+      min-p: 0
+      repeat-penalty: 1.05
+      max-tokens: 512 # 单条输出上限，截断返回失败，不能视为完整译文
+      seed: 42
+    # 总预算30s、单批8条、最多32批等待；配置在启动时冻结，只有enabled/paused继续动态刷新。
+
 # RESTful 服务配置
 server:
   name: "das-go-config" # 服务名称，用于服务注册
   mode: debug # server mode: release, debug, test，默认 release
   healthz: true # 是否开启健康检查，如果开启会安装 /healthz 路由，默认 true
+  # write-timeout: 60s # 同步翻译配置后默认60s，显式配置时不可低于60s；其他情况默认30s
   # 注意dump(用于打印请求参数和结果)和链路追踪互斥, 开启了链路追踪就不要添加 dump 中间件
   middlewares: recovery,logger,secure,nocache,cors # 加载的 gin 中间件列表，多个中间件，逗号(,)隔开,支持: recovery,logger,secure,nocache,cors,dump
   max-ping-count: 3 # http 服务启动后，自检尝试次数，默认 3
@@ -15,6 +66,15 @@ insecure:
   bind-port: 41123 # 提供非安全认证的监听端口，默认为 8080
 
 datasource:
+  - name: i18n
+    database: ./data/i18n/i18n.db # 创建可写持久化目录；可通过DAS_I18N_DATABASE覆盖绝对路径
+    database-type: sqlite
+    max-idle-connections: 1
+    max-open-connections: 1
+    max-connection-life-time: 0s
+    log-level: 2
+    auto-migrate: false
+    sql-migrate: false
   - name: config
     database: D:/data/yfk_basedata.db # 系统所用的数据库名
     database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database

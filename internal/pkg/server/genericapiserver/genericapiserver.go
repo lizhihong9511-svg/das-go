@@ -43,6 +43,9 @@ type GenericAPIServer struct {
 	// gracefully shutdown returns.
 	ShutdownTimeout time.Duration
 
+	// WriteTimeout bounds writing each HTTP response, including handler execution.
+	WriteTimeout time.Duration
+
 	*gin.Engine
 	healthz         bool
 	enableMetrics   bool
@@ -137,13 +140,7 @@ func (s *GenericAPIServer) Run() error {
 	if s.ShutdownTimeout == 0 {
 		s.ShutdownTimeout = 30 * time.Second
 	}
-	s.insecureServer = &http.Server{
-		Addr:         s.InsecureServingInfo.Address,
-		Handler:      s,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  60 * time.Second,
-	}
+	s.insecureServer = s.newHTTPServer()
 
 	// For scalability, use custom HTTP configuration mode here
 	//s.secureServer = &http.Server{
@@ -242,6 +239,21 @@ func (s *GenericAPIServer) Run() error {
 	}
 
 	return nil
+}
+
+// newHTTPServer keeps timeout construction independent of listeners and service registration.
+func (s *GenericAPIServer) newHTTPServer() *http.Server {
+	writeTimeout := s.WriteTimeout
+	if writeTimeout == 0 {
+		writeTimeout = DefaultWriteTimeout
+	}
+	return &http.Server{
+		Addr:         s.InsecureServingInfo.Address,
+		Handler:      s,
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: writeTimeout,
+		IdleTimeout:  60 * time.Second,
+	}
 }
 
 // Close graceful shutdown the api server.

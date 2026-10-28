@@ -11,8 +11,10 @@ import (
 	"strconv"
 
 	equipmentapi "git.utapp.cn/das-go/internal/das-config-server/api/equipment"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/api"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 )
 
@@ -289,6 +291,7 @@ func (c *equipment) pageNew(ctx context.Context, path string, dto *equipmentapi.
 	}
 
 	var respBody []byte
+	prepareInternalRequest(req)
 	if contentType := req.Header.Get("Content-Type"); contentType == "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -303,12 +306,12 @@ func (c *equipment) pageNew(ctx context.Context, path string, dto *equipmentapi.
 	}
 
 	var responseData struct {
-		Code    int                           `json:"code"`
-		Msg     string                        `json:"msg"`
+		Code    int                             `json:"code"`
+		Msg     string                          `json:"msg"`
 		Data    []*equipmentapi.EquipmentPageVO `json:"data"`
-		Success bool                          `json:"success"`
-		Pages   int                           `json:"pages"`
-		Total   int                           `json:"total"`
+		Success bool                            `json:"success"`
+		Pages   int                             `json:"pages"`
+		Total   int                             `json:"total"`
 	}
 	if err := json.Unmarshal(respBody, &responseData); err != nil {
 		return nil, 0, err
@@ -318,7 +321,12 @@ func (c *equipment) pageNew(ctx context.Context, path string, dto *equipmentapi.
 		if errMsg == "" {
 			errMsg = "请求失败:" + req.URL.Path
 		}
-		return nil, 0, errors.New(errMsg)
+		remote := bizerr.NewRemote(resp, req, responseData.Code, errMsg, "das-config-server", false)
+		if responseData.Msg == "" {
+			// The fallback text is generated here, independently of downstream metadata.
+			remote.Language = locale.Chinese
+		}
+		return nil, 0, remote
 	}
 	return responseData.Data, responseData.Total, nil
 }

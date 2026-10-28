@@ -1,0 +1,3 @@
+{
+  "fault.trip_description": "{{.OccurredAt}} {{.DeviceName}}跳闸"
+}

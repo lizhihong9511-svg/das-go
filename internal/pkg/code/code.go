@@ -26,6 +26,14 @@ type ErrCode struct {
 
 var _ errors.Coder = &ErrCode{}
 
+// definitions is populated by this package's generated init registration.
+// Expose a copy so resource validation uses the existing numeric registry.
+var definitions []ErrCode
+
+func Definitions() []ErrCode {
+	return append([]ErrCode(nil), definitions...)
+}
+
 // Code returns the integer code of ErrCode.
 func (coder ErrCode) Code() int {
 	return coder.C
@@ -61,4 +69,5 @@ func register(code int, httpStatus int, message string, refs ...string) {
 	}
 
 	errors.MustRegister(coder)
+	definitions = append(definitions, *coder)
 }
