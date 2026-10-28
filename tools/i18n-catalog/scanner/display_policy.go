@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/token"
 	"strings"
+
+	"git.utapp.cn/das-go/internal/pkg/i18n/fieldpolicy"
 )
 
 // Match the imported common response package, not a coincidentally named
@@ -14,7 +16,7 @@ func commonResponseCall(src *source, call *ast.SelectorExpr) bool {
 		return false
 	}
 	switch call.Sel.Name {
-	case "WriteYfkResponse", "WriteDasResponse", "WriteApiResult", "OkWithData":
+	case "WriteYfkResponse", "WriteDasResponse", "WriteApiResult", "OkWithData", "WriteCoreResponse":
 		return true
 	}
 	return false
@@ -23,6 +25,9 @@ func commonResponseCall(src *source, call *ast.SelectorExpr) bool {
 // Naming guards cover protocol scalars, not arbitrary substrings: typeName,
 // statusDesc and controlAreaName are ordinary configurable display strings.
 func protectedDisplayField(name string) bool {
+	if fieldpolicy.Technical(name, "") {
+		return true
+	}
 	lower := strings.ToLower(name)
 	for _, credential := range []string{"password", "passwd", "token", "secret", "credential"} {
 		if strings.Contains(lower, credential) {
@@ -47,6 +52,18 @@ func protectedDisplayField(name string) bool {
 		}
 	}
 	return false
+}
+
+func protectedDisplaySourceField(name string, src *source) bool {
+	sourcePath := ""
+	if src != nil {
+		sourcePath = src.rel
+	}
+	return fieldpolicy.Technical(name, sourcePath)
+}
+
+func protectedModelAttributePath(fieldPath string) bool {
+	return fieldpolicy.ModelAttributeName(fieldPath)
 }
 
 // Named string enums with declared constants remain protocol values even if

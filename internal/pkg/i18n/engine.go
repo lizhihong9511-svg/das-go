@@ -73,6 +73,8 @@ type Engine struct {
 	catalogSyncEnabled  bool
 	compiledCatalog     *Catalog
 	catalogMu           sync.Mutex
+
+	displayMaxResponseBytes int
 }
 
 var processEngine *Engine
@@ -275,7 +277,8 @@ func (e *Engine) Status() gin.H {
 }
 
 // WriteJSON is called only from successful business response branches.
-func WriteJSON(c *gin.Context, status int, value any) error {
+func WriteJSON(c *gin.Context, status int, value any) (resultErr error) {
+	defer func() { reportDisplayFailure(c, resultErr) }()
 	if handled, err := TryWriteRemoteJSON(c, status, value); handled || err != nil {
 		return err
 	}
@@ -317,7 +320,7 @@ func WriteJSON(c *gin.Context, status int, value any) error {
 	if err != nil {
 		return newDisplayError("SERIALIZATION_FAILED", err)
 	}
-	if len(body) > sharedMaxBody {
+	if len(body) > e.displayResponseLimit() {
 		return newDisplayError("INPUT_TOO_LARGE", nil)
 	}
 	translated, used, err := e.transform(c.Request.Context(), body, rules, lang)
@@ -358,7 +361,7 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 	if len(active) == 0 {
 		return body, nil, nil
 	}
-	if len(body) > sharedMaxBody {
+	if len(body) > e.displayResponseLimit() {
 		return body, nil, newDisplayError("INPUT_TOO_LARGE", nil)
 	}
 	ctx, stop := context.WithTimeout(ctx, TranslationBudget)
@@ -435,7 +438,7 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 	if err != nil {
 		return body, nil, newDisplayError("SERIALIZATION_FAILED", err)
 	}
-	if len(out) > sharedMaxBody {
+	if len(out) > e.displayResponseLimit() {
 		return body, nil, newDisplayError("RESPONSE_TOO_LARGE", nil)
 	}
 	return out, used, nil

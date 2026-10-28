@@ -669,16 +669,16 @@ func (ctrl *EquipmentController) GetChildren(c *gin.Context) {
 	mrid := c.Query("mrid")
 
 	if stationMrid == "" || mrid == "" {
-		core.WriteResponse(c, errors.WithCode(code.ErrBusinessCode, "厂站MRID和父设备MRID不能为空"), nil)
+		response.WriteCoreResponse(c, errors.WithCode(code.ErrBusinessCode, "厂站MRID和父设备MRID不能为空"), nil)
 		return
 	}
 
 	list, err := ctrl.equipmentService.GetChildren(c, stationMrid, mrid)
 	if err != nil {
-		core.WriteResponse(c, err, nil)
+		response.WriteCoreResponse(c, err, nil)
 		return
 	}
-	core.WriteResponse(c, nil, list)
+	response.WriteCoreResponse(c, nil, list)
 }
 
 // ExcelExportOne godoc

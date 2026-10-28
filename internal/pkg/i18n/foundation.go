@@ -49,6 +49,9 @@ type FoundationOptions struct {
 	ModelTranslator       Translator
 	ModelControlReader    func() (ModelControl, error)
 	ModelConfigError      error
+
+	DisplayMaxResponseBytes int
+	DisplayConfigError      error
 }
 
 func ReadFoundationOptions(config *viper.Viper) FoundationOptions {
@@ -66,8 +69,10 @@ func ReadFoundationOptions(config *viper.Viper) FoundationOptions {
 	if err == nil {
 		err = clientErr
 	}
+	displayMaxBytes, displayErr := readDisplayMaxResponseBytes(config)
 	options := FoundationOptions{
 		Enabled: config.GetBool("i18n.enabled"), DisplayEnabled: config.GetBool("i18n.display.enabled"),
+		DisplayMaxResponseBytes: displayMaxBytes, DisplayConfigError: displayErr,
 		Datasource: config.GetString("i18n.datasource"), DefaultSourceLang: config.GetString("i18n.default-source-lang"),
 		CatalogCandidateDir: strings.TrimSpace(config.GetString("i18n.catalog.candidate-dir")), CatalogSyncEnabled: config.GetBool("i18n.catalog.sync-enabled"),
 		SQLiteReadPoolEnabled: config.GetBool("i18n.sqlite.read-pool.enabled"), SQLiteReadConnections: defaultSQLiteReadConnections,
@@ -116,6 +121,32 @@ func ReadFoundationOptions(config *viper.Viper) FoundationOptions {
 		}
 	}
 	return options
+}
+
+func readDisplayMaxResponseBytes(config *viper.Viper) (int, error) {
+	const key = "i18n.display.max-response-bytes"
+	if !config.IsSet(key) {
+		return defaultDisplayMaxResponseBytes, nil
+	}
+	var size int64
+	switch value := config.Get(key).(type) {
+	case int:
+		size = int64(value)
+	case int64:
+		size = value
+	case string:
+		parsed, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("%s must be an integer between %d and %d", key, minDisplayMaxResponseBytes, maxDisplayMaxResponseBytes)
+		}
+		size = parsed
+	default:
+		return 0, fmt.Errorf("%s must be an integer between %d and %d", key, minDisplayMaxResponseBytes, maxDisplayMaxResponseBytes)
+	}
+	if size < minDisplayMaxResponseBytes || size > maxDisplayMaxResponseBytes {
+		return 0, fmt.Errorf("%s must be an integer between %d and %d", key, minDisplayMaxResponseBytes, maxDisplayMaxResponseBytes)
+	}
+	return int(size), nil
 }
 
 func readModelConcurrency(config *viper.Viper) (int, error) {
@@ -201,6 +232,15 @@ func PrepareFoundation(options FoundationOptions, resolve func(string) (*gorm.DB
 	if !options.Enabled {
 		return nil, nil
 	}
+	if options.DisplayConfigError != nil {
+		return nil, options.DisplayConfigError
+	}
+	if options.DisplayMaxResponseBytes == 0 {
+		options.DisplayMaxResponseBytes = defaultDisplayMaxResponseBytes
+	}
+	if options.DisplayMaxResponseBytes < minDisplayMaxResponseBytes || options.DisplayMaxResponseBytes > maxDisplayMaxResponseBytes {
+		return nil, fmt.Errorf("i18n.display.max-response-bytes must be an integer between %d and %d", minDisplayMaxResponseBytes, maxDisplayMaxResponseBytes)
+	}
 	if options.WorkerEnabled {
 		return nil, fmt.Errorf("i18n.worker.enabled must remain false; missing translations are resolved synchronously")
 	}
@@ -265,6 +305,7 @@ func PrepareFoundation(options FoundationOptions, resolve func(string) (*gorm.DB
 	}
 	e := New(db, nil, "das-config-server")
 	e.defaultSourceLang = options.DefaultSourceLang
+	e.displayMaxResponseBytes = options.DisplayMaxResponseBytes
 	if options.SQLiteReadPoolEnabled && name == "i18n" {
 		if err := e.configureSQLiteReadPool(options.SQLiteReadConnections); err != nil {
 			e.Close()

@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.utapp.cn/das-go/internal/pkg/i18n/fieldpolicy"
 	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -209,8 +210,14 @@ func displayFieldSupported(route CatalogRoute, field CatalogField) bool {
 	return (route.Behavior == "QUERY" || route.Behavior == "EDIT_QUERY") &&
 		(route.ResponseKind == "JSON" || route.ResponseKind == "YFK" || route.ResponseKind == "DAS" || route.ResponseKind == "API_RESULT" || route.ResponseKind == "CORE") &&
 		field.CanTranslate && field.ValueType == "string" && field.SourceLang == "zh-CN" &&
+		!technicalCatalogField(field, route.RoutePattern) &&
 		categoryCode.MatchString(field.ResourceCode) && categoryCode.MatchString(field.FieldCode) &&
 		validatePath(field.FieldPath) == nil
+}
+
+func technicalCatalogField(field CatalogField, routePattern ...string) bool {
+	return fieldpolicy.ModelAttributeName(field.FieldPath) ||
+		fieldpolicy.Technical(fieldpolicy.LeafName(field.FieldPath), field.SourcePath, routePattern...)
 }
 
 func sharedFieldAllowed(route CatalogRoute, field CatalogField) bool {

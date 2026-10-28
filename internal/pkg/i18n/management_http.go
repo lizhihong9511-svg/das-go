@@ -69,7 +69,7 @@ func (f *Foundation) installManagement(router *gin.Engine) {
 			managementFailure(c, err)
 			return
 		}
-		managementResponse(c, 200, 200, gin.H{"catalogVersion": catalog.Version, "catalogSync": gin.H{"enabled": f.engine.catalogSyncEnabled, "candidateConfigured": f.engine.catalogCandidateDir != ""}, "services": managementServices(catalog), "languages": []gin.H{{"code": "zh-CN", "name": "中文"}, {"code": "en", "name": "English"}}, "defaultTargetLang": "en", "permissions": []string{"rules.read", "rules.publish", "translations.read", "translations.edit"}, "displayEnabled": f.display, "redisEnabled": f.engine.CacheEnabled(), "runtime": f.engine.Status(), "scope": "CURRENT_INSTANCE", "limits": gin.H{"routePageSize": 20, "routePageSizeMax": 100, "translationPageSize": 20, "translationPageSizeMax": 100, "keywordMaxLength": 128, "exactSourceMaxBytes": sharedMaxText, "manualTargetTextMaxBytes": 16384}}, nil)
+		managementResponse(c, 200, 200, gin.H{"catalogVersion": catalog.Version, "catalogSync": gin.H{"enabled": f.engine.catalogSyncEnabled, "candidateConfigured": f.engine.catalogCandidateDir != ""}, "services": managementServices(catalog), "languages": []gin.H{{"code": "zh-CN", "name": "中文"}, {"code": "en", "name": "English"}}, "defaultTargetLang": "en", "permissions": []string{"rules.read", "rules.publish", "translations.read", "translations.edit"}, "displayEnabled": f.display, "redisEnabled": f.engine.CacheEnabled(), "runtime": f.engine.Status(), "scope": "CURRENT_INSTANCE", "limits": gin.H{"routePageSize": 20, "routePageSizeMax": 100, "translationPageSize": 20, "translationPageSizeMax": 100, "keywordMaxLength": 128, "exactSourceMaxBytes": sharedMaxText, "manualTargetTextMaxBytes": 16384, "displayMaxResponseBytes": f.engine.displayResponseLimit(), "sharedResolveMaxBodyBytes": sharedMaxBody}}, nil)
 	})
 	g.GET("/routes", func(c *gin.Context) { f.managementRoutes(c, f.engine.activeCatalog()) })
 	g.GET("/routes/:routeId/fields", func(c *gin.Context) { f.managementFields(c, f.engine.activeCatalog()) })
@@ -304,7 +304,7 @@ func (f *Foundation) managementRoutes(c *gin.Context, catalog *Catalog) {
 		}
 		translatable, connected := 0, 0
 		for _, field := range route.Fields {
-			if field.CanTranslate {
+			if field.CanTranslate && !technicalCatalogField(field, route.RoutePattern) {
 				translatable++
 			}
 			if field.Connected {
@@ -378,6 +378,12 @@ func (f *Foundation) managementFields(c *gin.Context, catalog *Catalog) {
 				field.Reason = "HISTORICAL_RULE_METADATA"
 			}
 			field.ResourceCode, field.FieldCode, field.SourceLang = saved.ResourceCode, saved.FieldCode, saved.SourceLang
+		}
+		// An older confirmed snapshot can still carry permissive metadata.
+		// Show the same technical boundary enforced by publication and loading.
+		if technicalCatalogField(field, route.RoutePattern) {
+			field.CanTranslate = false
+			field.Reason = "TECHNICAL_FIELD_PROTECTED"
 		}
 		saved, configured := byPath[field.FieldPath]
 		fields = append(fields, ManagedField{CatalogField: field, Enabled: saved.Enabled, Configured: configured})

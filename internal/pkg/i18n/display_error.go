@@ -1,9 +1,37 @@
 package i18n
 
 import (
+	"errors"
+	"log"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/gin-gonic/gin"
 )
+
+const (
+	defaultDisplayMaxResponseBytes = 2 << 20
+	minDisplayMaxResponseBytes     = 1 << 20
+	maxDisplayMaxResponseBytes     = 32 << 20
+)
+
+// displayResponseLimit is independent of the shared resolve protocol and model
+// transport limits: a business response can contain large untranslated data.
+func (e *Engine) displayResponseLimit() int {
+	if e.displayMaxResponseBytes == 0 {
+		return defaultDisplayMaxResponseBytes
+	}
+	return e.displayMaxResponseBytes
+}
+
+func reportDisplayFailure(c *gin.Context, err error) {
+	var displayErr *DisplayError
+	if errors.As(err, &displayErr) {
+		// FullPath is the registered route pattern. Do not log request values,
+		// source/translated text, or the wrapped error, which may contain them.
+		log.Printf("i18n display rejected method=%s route=%s reason=%s", c.Request.Method, c.FullPath(), displayErr.Reason)
+	}
+}
 
 // DisplayError is returned before a business response has been committed.
 // Reason is a fixed diagnostic identifier; neither Error nor the public prompt

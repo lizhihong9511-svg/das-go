@@ -10,6 +10,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -48,17 +49,17 @@ func newHistoryOperationController(srv srv_interface.HistoryOperateService) *His
 func (ctrl *HistoryOperationController) getByCondition(c *gin.Context) {
 	var req history.OperationReqDTO
 	if err := c.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteCoreResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 
 	list, err := ctrl.historyOperateService.GetByCondition(c, &req)
 	if err != nil {
-		core.WriteResponse(c, err, nil)
+		response.WriteCoreResponse(c, err, nil)
 		return
 	}
 
-	core.WriteResponse(c, nil, list)
+	response.WriteCoreResponse(c, nil, list)
 }
 
 func (ctrl *HistoryOperationController) testMQTT(c *gin.Context) {
@@ -169,14 +170,14 @@ func (ctrl *HistoryOperationController) testMQTT(c *gin.Context) {
 func (ctrl *HistoryOperationController) getHisOperateData(c *gin.Context) {
 	var resDTO history.OperationHistoryDTO
 	if err := c.ShouldBindQuery(&resDTO); err != nil {
-		core.WriteResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
+		response.WriteCoreResponse(c, errors.WithCode(code.ErrBind, err.Error()), nil)
 		return
 	}
 	list, err := ctrl.historyOperateService.GetHisOperateData(c, resDTO)
 	if err != nil {
-		core.WriteResponse(c, err, nil)
+		response.WriteCoreResponse(c, err, nil)
 		return
 	}
 
-	core.WriteResponse(c, nil, list)
+	response.WriteCoreResponse(c, nil, list)
 }

@@ -82,15 +82,19 @@ type named struct {
 	spec   *ast.TypeSpec
 }
 type scan struct {
-	root      string
-	fset      *token.FileSet
-	files     []*source
-	funcs     map[string]*fn
-	methods   map[string]*fn
-	types     map[string]named
-	constants map[string]string
-	routes    map[string]Route
-	visiting  map[string]bool
+	root           string
+	fset           *token.FileSet
+	files          []*source
+	funcs          map[string]*fn
+	methods        map[string]*fn
+	types          map[string]named
+	constants      map[string]string
+	routes         map[string]Route
+	visiting       map[string]bool
+	shapes         map[ast.Expr]*responseShape
+	shapeCalls     map[*fn]bool
+	shapeCache     map[string][]typ
+	boundReceivers map[*fn]typ
 }
 
 var serviceNames = map[string]string{
@@ -275,6 +279,10 @@ func (s *scan) group(src *source, e ast.Expr, env map[string]string) (string, bo
 
 func (s *scan) resolveFunction(src *source, e ast.Expr) *fn {
 	switch n := e.(type) {
+	case *ast.IndexExpr:
+		return s.resolveFunction(src, n.X)
+	case *ast.IndexListExpr:
+		return s.resolveFunction(src, n.X)
 	case *ast.Ident:
 		return s.funcs[src.pkg+"."+n.Name]
 	case *ast.SelectorExpr:
@@ -318,6 +326,7 @@ func (s *scan) walkInstaller(service string, f *fn, env map[string]string) error
 			}
 		}
 		if value, ok := n.(*ast.ValueSpec); ok {
+			s.declareValues(f.source, value, types, 0)
 			for i, name := range value.Names {
 				if i < len(value.Values) {
 					if err := s.checkGroupLiteral(f.source, value.Values[i], env); err != nil {
@@ -459,6 +468,9 @@ func (s *scan) environment(f *fn) map[string]typ {
 		for _, field := range f.decl.Recv.List {
 			for _, name := range field.Names {
 				env[name.Name] = typ{f.source, field.Type}
+				if bound, ok := s.boundReceivers[f]; ok {
+					env[name.Name] = bound
+				}
 			}
 		}
 	}
@@ -477,8 +489,10 @@ func (s *scan) assign(src *source, a *ast.AssignStmt, env map[string]typ) {
 		if call, ok := a.Rhs[0].(*ast.CallExpr); ok {
 			values := s.results(src, call, env, 0)
 			for i, lhs := range a.Lhs {
-				if name, ok := lhs.(*ast.Ident); ok && name.Name != "_" && i < len(values) {
-					env[name.Name] = values[i]
+				if i < len(values) {
+					s.assignValue(lhs, values[i], env)
+				} else {
+					s.assignValue(lhs, typ{}, env)
 				}
 			}
 			return
@@ -486,9 +500,7 @@ func (s *scan) assign(src *source, a *ast.AssignStmt, env map[string]typ) {
 	}
 	for i, lhs := range a.Lhs {
 		if i < len(a.Rhs) {
-			if name, ok := lhs.(*ast.Ident); ok && name.Name != "_" {
-				env[name.Name] = s.infer(src, a.Rhs[i], env, 0)
-			}
+			s.assignValue(lhs, s.infer(src, a.Rhs[i], env, 0), env)
 		}
 	}
 }
@@ -499,7 +511,17 @@ func (s *scan) resolveHandler(src *source, e ast.Expr, env map[string]typ) *fn {
 	}
 	if sel, ok := e.(*ast.SelectorExpr); ok {
 		t := s.infer(src, sel.X, env, 0)
-		return s.method(t, sel.Sel.Name)
+		f := s.method(t, sel.Sel.Name)
+		if f != nil {
+			if s.boundReceivers == nil {
+				s.boundReceivers = map[*fn]typ{}
+			}
+			if old, ok := s.boundReceivers[f]; ok {
+				t = s.mergeShapes(old, t)
+			}
+			s.boundReceivers[f] = t
+		}
+		return f
 	}
 	return nil
 }
@@ -509,6 +531,8 @@ func (s *scan) expand(t typ, depth int) typ {
 		return t
 	}
 	switch n := t.expr.(type) {
+	case *ast.ParenExpr:
+		return s.expand(typ{t.source, n.X}, depth+1)
 	case *ast.StarExpr:
 		return s.expand(typ{t.source, n.X}, depth+1)
 	case *ast.Ident:
@@ -532,6 +556,8 @@ func (s *scan) namedKey(t typ) string {
 		return ""
 	}
 	switch n := t.expr.(type) {
+	case *ast.ParenExpr:
+		return s.namedKey(typ{t.source, n.X})
 	case *ast.StarExpr:
 		return s.namedKey(typ{t.source, n.X})
 	case *ast.Ident:
@@ -561,16 +587,16 @@ func functionResults(src *source, f *ast.FuncType) []typ {
 }
 
 func (s *scan) results(src *source, call *ast.CallExpr, env map[string]typ, depth int) []typ {
-	if depth > 15 {
+	if depth > 24 {
 		return nil
 	}
 	if f := s.resolveFunction(src, call.Fun); f != nil {
-		return functionResults(f.source, f.decl.Type)
+		return s.refinedResults(f, typ{}, src, call.Args, env, depth+1)
 	}
 	if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
 		t := s.infer(src, sel.X, env, depth+1)
 		if f := s.method(t, sel.Sel.Name); f != nil {
-			return functionResults(f.source, f.decl.Type)
+			return s.refinedResults(f, t, src, call.Args, env, depth+1)
 		}
 		t = s.expand(t, 0)
 		if face, ok := t.expr.(*ast.InterfaceType); ok {
@@ -591,7 +617,32 @@ func (s *scan) results(src *source, call *ast.CallExpr, env map[string]typ, dept
 			}
 		case "append":
 			if len(call.Args) > 0 {
-				return []typ{s.infer(src, call.Args[0], env, depth+1)}
+				base := s.infer(src, call.Args[0], env, depth+1)
+				array := s.expand(s.shapeBase(base), 0)
+				if arr, ok := array.expr.(*ast.ArrayType); ok && s.hasDynamic(typ{array.source, arr.Elt}, map[string]bool{}, 0) {
+					var value typ
+					if shape := s.shape(base); shape != nil && shape.element != nil {
+						value = *shape.element
+					}
+					for _, arg := range call.Args[1:] {
+						added := s.infer(src, arg, env, depth+1)
+						if call.Ellipsis.IsValid() {
+							if shape := s.shape(added); shape != nil && shape.element != nil {
+								added = *shape.element
+							} else if arr, ok := s.expand(added, 0).expr.(*ast.ArrayType); ok {
+								added = typ{added.source, arr.Elt}
+							}
+						}
+						if added.expr == nil {
+							added = s.shaped(typ{src, ast.NewIdent("any")}, nil, nil, "数组元素的实际类型无法静态确定")
+						}
+						value = s.mergeShapes(value, added)
+					}
+					if value.expr != nil {
+						return []typ{s.shaped(base, nil, &value, "")}
+					}
+				}
+				return []typ{base}
 			}
 		}
 		if _, ok := s.types[src.pkg+"."+id.Name]; ok {
@@ -602,7 +653,7 @@ func (s *scan) results(src *source, call *ast.CallExpr, env map[string]typ, dept
 }
 
 func (s *scan) infer(src *source, e ast.Expr, env map[string]typ, depth int) typ {
-	if depth > 15 || e == nil {
+	if depth > 24 || e == nil {
 		return typ{}
 	}
 	switch n := e.(type) {
@@ -620,7 +671,7 @@ func (s *scan) infer(src *source, e ast.Expr, env map[string]typ, depth int) typ
 	case *ast.ParenExpr:
 		return s.infer(src, n.X, env, depth+1)
 	case *ast.CompositeLit:
-		return typ{src, n.Type}
+		return s.literalShape(src, n, env, depth+1)
 	case *ast.BasicLit:
 		if n.Kind == token.STRING {
 			return typ{src, ast.NewIdent("string")}
@@ -634,7 +685,11 @@ func (s *scan) infer(src *source, e ast.Expr, env map[string]typ, depth int) typ
 			return values[0]
 		}
 	case *ast.SelectorExpr:
-		t := s.expand(s.infer(src, n.X, env, depth+1), 0)
+		receiver := s.infer(src, n.X, env, depth+1)
+		if value := s.fieldType(receiver, n.Sel.Name); value.expr != nil {
+			return value
+		}
+		t := s.expand(receiver, 0)
 		if st, ok := t.expr.(*ast.StructType); ok {
 			for _, field := range st.Fields.List {
 				for _, name := range field.Names {
@@ -645,13 +700,19 @@ func (s *scan) infer(src *source, e ast.Expr, env map[string]typ, depth int) typ
 			}
 		}
 	case *ast.IndexExpr:
-		t := s.expand(s.infer(src, n.X, env, depth+1), 0)
+		value := s.infer(src, n.X, env, depth+1)
+		if shape := s.shape(value); shape != nil && shape.element != nil {
+			return *shape.element
+		}
+		t := s.expand(value, 0)
 		if arr, ok := t.expr.(*ast.ArrayType); ok {
 			return typ{t.source, arr.Elt}
 		}
 		if m, ok := t.expr.(*ast.MapType); ok {
 			return typ{t.source, m.Value}
 		}
+	case *ast.SliceExpr:
+		return s.infer(src, n.X, env, depth+1)
 	case *ast.TypeAssertExpr:
 		return typ{src, n.Type}
 	}
@@ -689,6 +750,9 @@ func classify(routePath, handler string, f *fn) (string, string, string) {
 	name := strings.ToLower(handler)
 	leaf := strings.ToLower(path.Base(routePath))
 	joined := name + " " + leaf
+	// A noun followed by List/Page/Query is a query name, not a setter:
+	// SetTypeList names the set-point type dictionary. A standalone mutating
+	// route leaf still wins, and file/control checks below remain authoritative.
 	if strings.HasPrefix(routePath, "/yk/") || strings.HasPrefix(routePath, "/yxLock/") || strings.Contains(joined, "manualset") || strings.Contains(routePath, "/control/send") || strings.Contains(joined, "sendlb") || strings.HasPrefix(leaf, "faultyk") || leaf == "faultisolation" || leaf == "faultrecovery" || leaf == "regulate" || leaf == "putequipmentintooperation" {
 		return "CONTROL", "JSON", "源码注册于遥控、置位、挂牌闭锁、故障处置或命令发送入口"
 	}
@@ -728,6 +792,9 @@ func classify(routePath, handler string, f *fn) (string, string, string) {
 		}
 		for _, prefix := range []string{"add", "create", "update", "save", "delete", "del", "remove", "clear", "clean", "import", "upload", "batchimport", "batchupload", "batchadd", "batchdelete", "batchdel", "batchupdate", "batchregenerate", "insert", "modify", "edit", "set", "bind", "unbind", "change", "genmodel", "genmodels", "generate", "ack", "confirm", "enable", "disable", "reset", "refresh", "rename", "copy", "move", "lock", "unlock", "revoke", "cancel", "release"} {
 			if strings.HasPrefix(candidate, prefix) {
+				if candidate == name && prefix == "set" && leaf == "list" && strings.HasSuffix(candidate, "typelist") {
+					continue
+				}
 				return "WRITE", "JSON", "处理函数或路由明确表示保存、生成、删除或其他写操作"
 			}
 		}
@@ -753,7 +820,7 @@ func classify(routePath, handler string, f *fn) (string, string, string) {
 	if f != nil {
 		summary := docText(f, "@Summary")
 		for _, word := range []string{"查询", "获取", "统计", "查看"} {
-			if strings.HasPrefix(summary, word) {
+			if strings.HasPrefix(summary, word) || strings.HasPrefix(summary, "分页"+word) {
 				if editableResource(routePath) {
 					return "EDIT_QUERY", "JSON", "资源查询支持展示翻译，编辑取数使用raw原文"
 				}
@@ -779,6 +846,24 @@ func (s *scan) describe(service, method, p string, installer *fn, call *ast.Call
 		handlerName = handler.decl.Name.Name
 	}
 	behavior, kind, reason := classify(p, handlerName, handler)
+	// JSON serialization and response integration are independent of whether
+	// a handler's purpose can be classified from its business name.
+	if kind != "FILE" && handler != nil {
+		ast.Inspect(handler.decl.Body, func(node ast.Node) bool {
+			if _, ok := node.(*ast.FuncLit); ok {
+				return false
+			}
+			if c, ok := node.(*ast.CallExpr); ok {
+				if sel, ok := c.Fun.(*ast.SelectorExpr); ok {
+					switch sel.Sel.Name {
+					case "WriteYfkResponse", "WriteDasResponse", "WriteApiResult", "WriteCoreResponse", "WriteResponse", "OkWithData", "SuccessWithData", "JSON", "IndentedJSON", "PureJSON":
+						kind = "JSON"
+					}
+				}
+			}
+			return true
+		})
+	}
 	moduleCode := strings.Trim(path.Dir(p), "/")
 	if moduleCode == "." {
 		moduleCode = "root"
@@ -814,6 +899,11 @@ func (s *scan) describe(service, method, p string, installer *fn, call *ast.Call
 func auditedBehavior(service, method, p string) (string, string, bool) {
 	key := service + " " + method + " " + p
 	audited := map[string][2]string{
+		"das-config-server GET /auto/balance/overview":                                {"QUERY", "只读储能运行概览，不发调控命令"},
+		"das-config-server GET /auto/balance/storage-status":                          {"QUERY", "只读储能状态及名称，不改变运行状态"},
+		"das-config-server GET /common/dataquery/statistics/chargingList":             {"QUERY", "只读充电站用户列表及统计"},
+		"das-config-server GET /monitor/feeder/radioAreaList":                         {"QUERY", "只读馈线关联台区展示列表"},
+		"das-config-server GET /monitor/feeder/lineOperatingByFeederMrid":             {"QUERY", "只读馈线运行指标，状态业务值仍受字段保护"},
 		"das-config-server GET /alarm/history/page":                                   {"QUERY", "HistoryAlarmController.Page → HistoryAlarmService.Page；只读历史告警分页"},
 		"das-config-server POST /alarm/history/pageByMrids":                           {"QUERY", "HistoryAlarmController.PageByMrids → HistoryAlarmService.PageByMrids；POST只读分页"},
 		"das-config-server POST /alarm/history/queryHistoryAlarmPage":                 {"QUERY", "HistoryAlarmController.QueryHistoryAlarmPage → Service.QueryHistoryAlarmPage → Repository.QueryHistoryAlarmPage；分页副本content来自t_history_alarm.content，确认按ID更新不使用展示文字"},
@@ -879,75 +969,69 @@ func (s *scan) unknownField(r Route, p, kind, reason string, src *source, pos to
 func (s *scan) responseFields(r Route, f *fn) []Field {
 	env := s.environment(f)
 	byPath := map[string]Field{}
-	ast.Inspect(f.decl.Body, func(n ast.Node) bool {
-		if a, ok := n.(*ast.AssignStmt); ok {
-			s.assign(f.source, a, env)
-		}
-		if v, ok := n.(*ast.ValueSpec); ok {
-			for i, name := range v.Names {
-				if v.Type != nil {
-					env[name.Name] = typ{f.source, v.Type}
-				} else if i < len(v.Values) {
-					env[name.Name] = s.infer(f.source, v.Values[i], env, 0)
+	observe := func(expression ast.Expr, env map[string]typ) {
+		ast.Inspect(expression, func(n ast.Node) bool {
+			if _, ok := n.(*ast.FuncLit); ok {
+				return false
+			}
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			dataIndex := -1
+			prefix := "data"
+			switch sel.Sel.Name {
+			case "WriteYfkResponse", "WriteDasResponse", "WriteApiResult", "WriteCoreResponse", "WriteResponse":
+				if len(call.Args) >= 3 {
+					dataIndex = 2
+				}
+			case "OkWithData", "SuccessWithData":
+				if len(call.Args) >= 2 {
+					dataIndex = 1
+				}
+			case "JSON", "IndentedJSON", "PureJSON":
+				if len(call.Args) >= 2 {
+					if !successStatus(call.Args[0]) {
+						return true
+					}
+					dataIndex = 1
+					prefix = ""
 				}
 			}
-		}
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		dataIndex := -1
-		prefix := "data"
-		switch sel.Sel.Name {
-		case "WriteYfkResponse", "WriteDasResponse", "WriteApiResult", "WriteResponse":
-			if len(call.Args) >= 3 {
-				dataIndex = 2
+			if dataIndex < 0 {
+				return true
 			}
-		case "OkWithData", "SuccessWithData":
-			if len(call.Args) >= 2 {
-				dataIndex = 1
+			expr := call.Args[dataIndex]
+			if id, ok := expr.(*ast.Ident); ok && id.Name == "nil" {
+				return true
 			}
-		case "JSON", "IndentedJSON", "PureJSON":
-			if len(call.Args) >= 2 {
-				if !successStatus(call.Args[0]) {
-					return true
+			fields := s.exprFields(r, f.source, expr, prefix, env, 0)
+			if reviewed := s.historyOperatePageFields(r, f, expr, prefix, env); len(reviewed) > 0 {
+				fields = reviewed
+			}
+			for _, field := range fields {
+				field.Connected = r.ResponseKind == "JSON" && commonResponseCall(f.source, sel)
+				if field.CanTranslate && !field.Connected {
+					field.Reason = "响应出口未接入公共翻译；字段可识别，需接入公共JSON响应方法"
 				}
-				dataIndex = 1
-				prefix = ""
+				if prior, ok := byPath[field.FieldPath]; !ok {
+					byPath[field.FieldPath] = field
+				} else if prior.ValueType != field.ValueType || prior.Connected != field.Connected || prior.CanTranslate != field.CanTranslate {
+					// A route with different success shapes/exits/field semantics must not claim that
+					// a published field can always be translated.
+					prior.CanTranslate, prior.Connected = false, false
+					prior.Reason = "成功响应分支的字段类型、翻译能力或响应出口不一致"
+					byPath[field.FieldPath] = prior
+				}
 			}
-		}
-		if dataIndex < 0 {
 			return true
-		}
-		expr := call.Args[dataIndex]
-		if id, ok := expr.(*ast.Ident); ok && id.Name == "nil" {
-			return true
-		}
-		fields := s.exprFields(r, f.source, expr, prefix, env, 0)
-		if reviewed := s.historyOperatePageFields(r, f, expr, prefix, env); len(reviewed) > 0 {
-			fields = reviewed
-		}
-		for _, field := range fields {
-			field.Connected = r.ResponseKind == "JSON" && commonResponseCall(f.source, sel)
-			if field.CanTranslate && !field.Connected {
-				field.Reason = "响应出口未接入公共翻译；字段可识别，需接入公共JSON响应方法"
-			}
-			if prior, ok := byPath[field.FieldPath]; !ok {
-				byPath[field.FieldPath] = field
-			} else if prior.ValueType != field.ValueType || prior.Connected != field.Connected || prior.CanTranslate != field.CanTranslate {
-				// A route with different success shapes/exits/field semantics must not claim that
-				// a published field can always be translated.
-				prior.CanTranslate, prior.Connected = false, false
-				prior.Reason = "成功响应分支的字段类型、翻译能力或响应出口不一致"
-				byPath[field.FieldPath] = prior
-			}
-		}
-		return true
-	})
+		})
+	}
+	s.walkShapeBlock(f.source, f.decl.Body.List, env, func(*ast.ReturnStmt, map[string]typ) {}, 0, observe)
 	fields := make([]Field, 0, len(byPath))
 	for _, field := range byPath {
 		fields = append(fields, field)
@@ -1121,17 +1205,32 @@ func (s *scan) typeFields(r Route, t typ, p string, depth int, seen map[string]b
 	}
 	key := s.namedKey(t)
 	if key != "" {
-		if seen[key] {
+		prior := seen[key]
+		if prior && !recursiveChildPath(p) {
 			return []Field{s.unknownField(r, p, "UNKNOWN", "递归响应类型不支持自动展开", evidence, pos)}
 		}
 		seen[key] = true
-		defer delete(seen, key)
+		defer func() {
+			if prior {
+				seen[key] = true
+			} else {
+				delete(seen, key)
+			}
+		}()
+	}
+	shape := s.shape(t)
+	if shape != nil && shape.conflict != "" {
+		return []Field{s.unknownField(r, p, "UNKNOWN", shape.conflict, evidence, pos)}
 	}
 	enum := s.stringEnum(t)
 	t = s.expand(t, 0)
 	switch n := t.expr.(type) {
 	case *ast.ArrayType:
-		return s.typeFields(r, typ{t.source, n.Elt}, p+"[*]", depth+1, seen, evidence, pos)
+		element := typ{t.source, n.Elt}
+		if shape != nil && shape.element != nil {
+			element = *shape.element
+		}
+		return s.typeFields(r, element, p+"[*]", depth+1, seen, evidence, pos)
 	case *ast.StructType:
 		var fields []Field
 		for _, field := range n.Fields.List {
@@ -1162,7 +1261,7 @@ func (s *scan) typeFields(r Route, t typ, p string, depth int, seen map[string]b
 			if p != "" {
 				at = p + "." + name
 			}
-			nested := s.typeFields(r, typ{t.source, field.Type}, at, depth+1, seen, t.source, field.Pos())
+			nested := s.typeFields(r, s.jsonStructField(t, field, shape), at, depth+1, seen, t.source, field.Pos())
 			for i := range nested {
 				if nested[i].FieldPath == at {
 					if field.Doc != nil && strings.TrimSpace(field.Doc.Text()) != "" {
@@ -1221,7 +1320,7 @@ func (s *scan) reviewField(r Route, p, kind string, src *source, pos token.Pos) 
 	// Legacy identities are compatibility metadata, never a whitelist. Every
 	// other ordinary display field gets an automatic route/field identity.
 	resource, fieldCode, legacy := legacyFieldIdentity(r, p, src, pos)
-	if protectedDisplayField(f.Name) && !legacy {
+	if protectedModelAttributePath(f.FieldPath) || protectedDisplaySourceField(f.Name, src) || (protectedDisplayField(f.Name) && !legacy) {
 		f.Reason = "标识、编码、状态、时间、凭据或结构化内容保持原值"
 		return f
 	}

@@ -177,6 +177,9 @@ func (f *Foundation) releaseStatus(ctx context.Context, id uint64, catalog *Cata
 					if field.FieldPath == rule.FieldPath {
 						item.FieldID = field.ID
 						item.Connected = sharedFieldAllowed(route, field) && rule.SourceLangMode == "FIXED" && rule.SourceLang == field.SourceLang && rule.ResourceCode == field.ResourceCode && rule.FieldCode == field.FieldCode
+						if technicalCatalogField(field, route.RoutePattern) {
+							item.Reason = "TECHNICAL_FIELD_PROTECTED"
+						}
 						break
 					}
 				}

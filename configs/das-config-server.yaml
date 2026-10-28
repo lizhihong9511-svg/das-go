@@ -1,7 +1,7 @@
 # das-config-server 全配置
 
-# 公共国际化默认关闭，启用前配置模型地址并发布审核通过的字段规则。
-# 模型地址和名称由部署环境配置；已有译文不依赖模型在线。
+# 公共国际化默认关闭，启用前配置模型地址并发布需要翻译的字段规则。
+# 模型地址和名称在部署YAML中配置；已有译文不依赖模型在线。
 i18n:
   enabled: false # 总开关：初始化独立译文库、管理接口、规则加载和使用记录
   datasource: i18n # 仅允许独立i18n数据源；旧config库须先通过迁移工具迁出
@@ -14,7 +14,8 @@ i18n:
       enabled: false # 专用译文库只读连接池；250ms查询预算不变
       connections: 4 # 隔离诊断参数；未达到全部零回退门槛，默认不启用
   display:
-    enabled: false # 响应展示开关：仅英文请求按有效规则替换已审核字段
+    enabled: false # 响应展示开关：仅英文请求按已发布规则翻译已启用字段
+    max-response-bytes: 8388608 # 本地完整展示响应上限8MiB；未配置时2MiB，独立于内部翻译请求限制
   redis:
     enabled: false
     address: i18n-redis:6379 # 专用缓存容器，不复用遥控或实时告警Redis
