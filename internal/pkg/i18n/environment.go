@@ -17,7 +17,6 @@ func BindEnvironment(config *viper.Viper) {
 		"i18n.redis.address":                   "DAS_I18N_REDIS_ADDRESS",
 		"i18n.redis.password":                  "DAS_I18N_REDIS_PASSWORD",
 		"i18n.internal.enabled":                "DAS_I18N_INTERNAL_ENABLED",
-		"i18n.internal.token":                  "DAS_I18N_INTERNAL_TOKEN",
 		"i18n.internal.allowed-cidrs":          "DAS_I18N_INTERNAL_ALLOWED_CIDRS",
 		"i18n.internal.services":               "DAS_I18N_INTERNAL_SERVICES",
 		"i18n.model.url":                       "DAS_I18N_MODEL_URL",
@@ -38,7 +37,6 @@ func BindEnvironment(config *viper.Viper) {
 		"i18n.model.generation.seed":           "DAS_I18N_MODEL_SEED",
 		"i18n.remote.enabled":                  "DAS_I18N_REMOTE_ENABLED",
 		"i18n.remote.base-url":                 "DAS_I18N_REMOTE_BASE_URL",
-		"i18n.remote.token":                    "DAS_I18N_REMOTE_TOKEN",
 		"i18n.remote.rules-refresh-interval":   "DAS_I18N_REMOTE_RULES_REFRESH_INTERVAL",
 	} {
 		_ = config.BindEnv(key, name)

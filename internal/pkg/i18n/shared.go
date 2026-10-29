@@ -2,8 +2,6 @@ package i18n
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,7 +23,6 @@ import (
 const (
 	SharedPrefix        = "/internal/i18n/v1"
 	SharedV2Prefix      = "/internal/i18n/v2"
-	SharedTokenHeader   = "X-DAS-I18n-Token"
 	UsageAcceptedHeader = "X-I18n-Usage-Accepted"
 	UsageStateHeader    = "X-I18n-Usage-State"
 	sharedMaxBody       = 2 << 20
@@ -437,27 +434,19 @@ func distinctUsageIDs(items []UsageItem) int {
 	return len(ids)
 }
 
-type SharedCredential struct {
-	Token    string   `json:"-" mapstructure:"token"`
-	Services []string `json:"services" mapstructure:"services"`
-}
-
 type SharedServerOptions struct {
-	Catalog     *Catalog
-	Credentials []SharedCredential
+	Catalog *Catalog
+	// Services is the config-owned allowlist for trusted internal callers.
+	// It identifies requested service scope, not authenticated caller identity.
+	Services []string
 	// Nil keeps the safe loopback-only default. An explicitly empty list is a
 	// configuration error; operators must name the Docker subnet deliberately.
 	AllowedCIDRs []string
 }
 
-type sharedCredential struct {
-	digest   [32]byte
-	services map[string]bool
-}
-
 type SharedServer struct {
 	resolver        *LocalResolver
-	credentials     []sharedCredential
+	services        map[string]bool
 	allowedNetworks []netip.Prefix
 }
 
@@ -466,10 +455,10 @@ func NewSharedServer(engine *Engine, options SharedServerOptions) (*SharedServer
 	if err != nil {
 		return nil, err
 	}
-	if len(options.Credentials) == 0 {
-		return nil, fmt.Errorf("i18n shared server requires service credentials")
+	if len(options.Services) == 0 {
+		return nil, fmt.Errorf("i18n shared server requires explicit services")
 	}
-	server := &SharedServer{resolver: resolver}
+	server := &SharedServer{resolver: resolver, services: make(map[string]bool)}
 	networks := options.AllowedCIDRs
 	if networks == nil {
 		networks = []string{"127.0.0.1/32", "::1/128"}
@@ -484,44 +473,17 @@ func NewSharedServer(engine *Engine, options SharedServerOptions) (*SharedServer
 		}
 		server.allowedNetworks = append(server.allowedNetworks, network.Masked())
 	}
-	seen := make(map[[32]byte]bool)
-	for _, credential := range options.Credentials {
-		if len(credential.Token) < 32 || len(credential.Token) > 4096 || strings.TrimSpace(credential.Token) != credential.Token || len(credential.Services) == 0 {
-			return nil, fmt.Errorf("i18n shared credential requires a token of 32-4096 bytes and explicit services")
+	for _, service := range options.Services {
+		if !resolver.serviceExists(service) {
+			return nil, fmt.Errorf("i18n shared server contains an unknown service")
 		}
-		digest := sha256.Sum256([]byte(credential.Token))
-		if seen[digest] {
-			return nil, fmt.Errorf("i18n shared credentials contain a duplicate token")
-		}
-		seen[digest] = true
-		entry := sharedCredential{digest: digest, services: make(map[string]bool)}
-		for _, service := range credential.Services {
-			if !resolver.serviceExists(service) {
-				return nil, fmt.Errorf("i18n shared credential contains an unknown service")
-			}
-			entry.services[service] = true
-		}
-		server.credentials = append(server.credentials, entry)
+		server.services[service] = true
 	}
 	return server, nil
 }
 
-func (s *SharedServer) authorize(c *gin.Context, service string) bool {
-	token := c.GetHeader(SharedTokenHeader)
-	digest := sha256.Sum256([]byte(token))
-	matched, allowed := 0, 0
-	for _, credential := range s.credentials {
-		match := subtle.ConstantTimeCompare(digest[:], credential.digest[:])
-		matched |= match
-		if credential.services[service] {
-			allowed |= match
-		}
-	}
-	if matched != 1 {
-		writeSharedError(c, sharedError(401, "UNAUTHORIZED"))
-		return false
-	}
-	if allowed != 1 {
+func (s *SharedServer) allowService(c *gin.Context, service string) bool {
+	if !s.services[service] {
 		writeSharedError(c, sharedError(403, "SERVICE_NOT_ALLOWED"))
 		return false
 	}
@@ -581,7 +543,7 @@ func (s *SharedServer) Bind(router *gin.Engine) {
 	group.Use(dasmiddleware.RequestIDMiddleware())
 	group.GET("/rules", func(c *gin.Context) {
 		service := c.Query("serviceCode")
-		if !s.authorize(c, service) {
+		if !s.allowService(c, service) {
 			return
 		}
 		entry, err := s.resolver.ruleSnapshot(c.Request.Context(), service)
@@ -603,7 +565,7 @@ func (s *SharedServer) Bind(router *gin.Engine) {
 			writeSharedError(c, err)
 			return
 		}
-		if !s.authorize(c, request.ServiceCode) {
+		if !s.allowService(c, request.ServiceCode) {
 			return
 		}
 		value, err := s.resolver.Resolve(c.Request.Context(), request)
@@ -619,7 +581,7 @@ func (s *SharedServer) Bind(router *gin.Engine) {
 			writeSharedError(c, err)
 			return
 		}
-		if !s.authorize(c, request.ServiceCode) {
+		if !s.allowService(c, request.ServiceCode) {
 			return
 		}
 		if err := s.resolver.ReportUsage(c.Request.Context(), request); err != nil {
@@ -646,7 +608,7 @@ func (s *SharedServer) bindV2(router *gin.Engine) {
 	group.Use(dasmiddleware.RequestIDMiddleware())
 	group.GET("/rules", func(c *gin.Context) {
 		service := c.Query("serviceCode")
-		if !s.authorize(c, service) {
+		if !s.allowService(c, service) {
 			return
 		}
 		entry, err := s.resolver.ruleSnapshot(c.Request.Context(), service)
@@ -673,7 +635,7 @@ func (s *SharedServer) bindV2(router *gin.Engine) {
 			writeSharedError(c, err)
 			return
 		}
-		if !s.authorize(c, request.ServiceCode) {
+		if !s.allowService(c, request.ServiceCode) {
 			return
 		}
 		value, err := s.resolver.ResolveForCatalog(c.Request.Context(), request.normalized())

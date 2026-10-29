@@ -23,7 +23,6 @@ i18n:
     password-env: DAS_I18N_REDIS_PASSWORD
   internal:
     enabled: false
-    token-env: DAS_I18N_INTERNAL_TOKEN # 至少32字节，凭证不写入仓库
     allowed-cidrs: [127.0.0.1/32, "::1/128"] # Docker部署显式覆盖为专用内网子网
     services: [das-config-server, das-basic-server, das-dispatch-server, das-graph-server, das-fault-server, das-forecast-server]
   worker:

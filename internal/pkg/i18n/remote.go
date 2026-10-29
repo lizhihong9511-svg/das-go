@@ -10,7 +10,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,7 +27,6 @@ const remoteContextKey = "das.i18n.remote"
 
 type HTTPResolverOptions struct {
 	BaseURL               string
-	Token                 string
 	Service               string
 	Client                *http.Client
 	ServiceCatalogVersion string
@@ -38,7 +36,6 @@ type HTTPResolverOptions struct {
 
 type HTTPResolver struct {
 	baseURL               string
-	token                 string
 	service               string
 	client                *http.Client
 	serviceCatalogVersion string
@@ -50,8 +47,8 @@ func NewHTTPResolver(options HTTPResolverOptions) (*HTTPResolver, error) {
 	if err != nil || base == nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") {
 		return nil, fmt.Errorf("i18n remote base-url must be an http(s) origin without credentials, path, query or fragment")
 	}
-	if len(options.Token) < 32 || len(options.Token) > 4096 || strings.TrimSpace(options.Token) != options.Token || !categoryCode.MatchString(options.Service) {
-		return nil, fmt.Errorf("i18n remote requires a service and a token of 32-4096 bytes")
+	if !categoryCode.MatchString(options.Service) {
+		return nil, fmt.Errorf("i18n remote requires a valid service")
 	}
 	client := &http.Client{Transport: &http.Transport{MaxIdleConns: 100, MaxIdleConnsPerHost: 20, IdleConnTimeout: 90 * time.Second}}
 	if options.Client != nil {
@@ -59,13 +56,13 @@ func NewHTTPResolver(options HTTPResolverOptions) (*HTTPResolver, error) {
 		client = &copy
 	}
 	client.Timeout = 35 * time.Second
-	// A redirect must never forward this internal credential to another origin.
+	// Keep internal translation traffic on the configured config origin.
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	version := options.ServiceCatalogVersion
 	if version == "" && !options.LegacyV1 {
 		version = ServiceCatalogVersion(DefaultCatalog(), options.Service)
 	}
-	return &HTTPResolver{baseURL: strings.TrimRight(options.BaseURL, "/"), token: options.Token, service: options.Service, client: client, serviceCatalogVersion: version, legacyV1: options.LegacyV1}, nil
+	return &HTTPResolver{baseURL: strings.TrimRight(options.BaseURL, "/"), service: options.Service, client: client, serviceCatalogVersion: version, legacyV1: options.LegacyV1}, nil
 }
 
 func (r *HTTPResolver) request(ctx context.Context, method, path string, request, result any) error {
@@ -90,7 +87,6 @@ func (r *HTTPResolver) requestCheckedPrefix(ctx context.Context, prefix, method,
 		return sharedError(503, "TRANSPORT_UNAVAILABLE")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(SharedTokenHeader, r.token)
 	// raw prevents response-exit transformations. The explicit protocol still
 	// returns requested translations and never derives its target from headers.
 	locale.PrepareInternalRequest(req)
@@ -741,8 +737,6 @@ type RemoteOptions struct {
 	Enabled              bool
 	DisplayEnabled       bool
 	BaseURL              string
-	Token                string
-	TokenEnv             string
 	RulesRefreshInterval string
 }
 
@@ -752,7 +746,7 @@ func ReadRemoteOptions(configuration *viper.Viper) RemoteOptions {
 	if configuration.IsSet("i18n.remote.rules-refresh-interval") {
 		interval = configuration.GetString("i18n.remote.rules-refresh-interval")
 	}
-	return RemoteOptions{Enabled: configuration.GetBool("i18n.remote.enabled"), DisplayEnabled: configuration.GetBool("i18n.display.enabled"), BaseURL: configuration.GetString("i18n.remote.base-url"), Token: configuration.GetString("i18n.remote.token"), TokenEnv: configuration.GetString("i18n.remote.token-env"), RulesRefreshInterval: interval}
+	return RemoteOptions{Enabled: configuration.GetBool("i18n.remote.enabled"), DisplayEnabled: configuration.GetBool("i18n.display.enabled"), BaseURL: configuration.GetString("i18n.remote.base-url"), RulesRefreshInterval: interval}
 }
 
 // RemoteServerWriteTimeout reserves time for the original business query and
@@ -781,12 +775,7 @@ func PrepareRemoteFromConfig(service string) (*RemoteFoundation, error) {
 	if !options.Enabled {
 		return nil, nil
 	}
-	if options.TokenEnv != "" {
-		// An explicitly named environment variable has priority, including the
-		// normal Docker case where it is also bound to i18n.remote.token.
-		options.Token = os.Getenv(options.TokenEnv)
-	}
-	resolver, err := NewHTTPResolver(HTTPResolverOptions{BaseURL: options.BaseURL, Token: options.Token, Service: service})
+	resolver, err := NewHTTPResolver(HTTPResolverOptions{BaseURL: options.BaseURL, Service: service})
 	if err != nil {
 		return nil, err
 	}

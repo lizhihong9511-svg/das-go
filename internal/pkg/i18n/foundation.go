@@ -37,7 +37,7 @@ type FoundationOptions struct {
 	RedisEnabled          bool
 	RedisOptions          *redis.Options
 	SharedEnabled         bool
-	SharedCredentials     []SharedCredential
+	SharedServices        []string
 	SharedAllowedCIDRs    []string
 	WorkerEnabled         bool
 	ModelEnabled          bool
@@ -98,11 +98,7 @@ func ReadFoundationOptions(config *viper.Viper) FoundationOptions {
 	}
 	options.SharedEnabled = config.GetBool("i18n.internal.enabled")
 	if options.SharedEnabled {
-		token := config.GetString("i18n.internal.token")
-		if name := config.GetString("i18n.internal.token-env"); name != "" {
-			token = os.Getenv(name)
-		}
-		options.SharedCredentials = []SharedCredential{{Token: token, Services: config.GetStringSlice("i18n.internal.services")}}
+		options.SharedServices = config.GetStringSlice("i18n.internal.services")
 		if config.IsSet("i18n.internal.allowed-cidrs") {
 			options.SharedAllowedCIDRs = config.GetStringSlice("i18n.internal.allowed-cidrs")
 			if options.SharedAllowedCIDRs == nil {
@@ -330,7 +326,7 @@ func PrepareFoundation(options FoundationOptions, resolve func(string) (*gorm.DB
 	}
 	f := &Foundation{engine: e, display: options.DisplayEnabled}
 	if options.SharedEnabled {
-		f.shared, err = NewSharedServer(e, SharedServerOptions{Credentials: options.SharedCredentials, AllowedCIDRs: options.SharedAllowedCIDRs})
+		f.shared, err = NewSharedServer(e, SharedServerOptions{Services: options.SharedServices, AllowedCIDRs: options.SharedAllowedCIDRs})
 		if err != nil {
 			e.Close()
 			return nil, err

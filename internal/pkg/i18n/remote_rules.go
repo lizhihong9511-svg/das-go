@@ -55,7 +55,6 @@ func (r *HTTPResolver) fetchRules(ctx context.Context, service, catalogVersion, 
 		return RulesFetchResult{}, sharedError(503, "TRANSPORT_UNAVAILABLE")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(SharedTokenHeader, r.token)
 	if ifNoneMatch != "" {
 		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
