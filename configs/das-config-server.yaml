@@ -55,7 +55,6 @@ server:
   name: "das-go-config" # 服务名称，用于服务注册
   mode: debug # server mode: release, debug, test，默认 release
   healthz: true # 是否开启健康检查，如果开启会安装 /healthz 路由，默认 true
-  # write-timeout: 60s # 同步翻译配置后默认60s，显式配置时不可低于60s；其他情况默认30s
   # 注意dump(用于打印请求参数和结果)和链路追踪互斥, 开启了链路追踪就不要添加 dump 中间件
   middlewares: recovery,logger,secure,nocache,cors # 加载的 gin 中间件列表，多个中间件，逗号(,)隔开,支持: recovery,logger,secure,nocache,cors,dump
   max-ping-count: 3 # http 服务启动后，自检尝试次数，默认 3

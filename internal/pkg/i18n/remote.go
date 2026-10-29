@@ -764,23 +764,6 @@ func remoteConfigBaseURL(configuration *viper.Viper) string {
 	return strings.TrimSpace(os.Getenv("DAS_CONFIG_SERVER"))
 }
 
-// RemoteServerWriteTimeout reserves time for the original business query and
-// the bounded synchronous translation request. Explicit incompatible settings
-// fail at startup rather than silently truncating translated business responses.
-func RemoteServerWriteTimeout(configuration *viper.Viper, current time.Duration, explicit bool) (time.Duration, error) {
-	if !ReadRemoteOptions(configuration).Enabled {
-		return current, nil
-	}
-	const required = 60 * time.Second
-	if current < required {
-		if explicit {
-			return current, fmt.Errorf("i18n.remote.enabled requires server.write-timeout of at least 60s")
-		}
-		return required, nil
-	}
-	return current, nil
-}
-
 func PrepareRemoteFromConfig(service string) (*RemoteFoundation, error) {
 	options := ReadRemoteOptions(viper.GetViper())
 	interval, err := parseRulesRefreshInterval(options.RulesRefreshInterval)

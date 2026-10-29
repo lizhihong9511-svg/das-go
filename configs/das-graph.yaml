@@ -10,7 +10,6 @@ i18n:
 
 # RESTful 服务配置
 server:
-  write-timeout: 60s # 为业务查询和首次同步补译预留响应时间
   name: "das-go" # 服务名称，用于服务注册
   mode: debug # server mode: release, debug, test，默认 release
   healthz: true # 是否开启健康检查，如果开启会安装 /healthz 路由，默认 true

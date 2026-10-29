@@ -13,7 +13,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/shutdown"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/shutdown/shutdownmanagers/posixsignal"
-	"github.com/spf13/viper"
 )
 
 type apiServer struct {
@@ -85,9 +84,6 @@ func (s preparedAPIServer) Run() error {
 func buildGenericConfig(cfg *config.Config) (genericConfig *genericapiserver.Config, lastErr error) {
 	genericConfig = genericapiserver.NewConfig()
 	if lastErr = cfg.GenericServerRunOptions.ApplyTo(genericConfig); lastErr != nil {
-		return
-	}
-	if genericConfig.WriteTimeout, lastErr = i18n.RemoteServerWriteTimeout(viper.GetViper(), genericConfig.WriteTimeout, cfg.GenericServerRunOptions.WriteTimeout != 0 || viper.IsSet("server.write-timeout")); lastErr != nil {
 		return
 	}
 

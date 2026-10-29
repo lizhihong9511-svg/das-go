@@ -8,7 +8,6 @@ package das_config_server
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/config"
@@ -27,7 +26,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/shutdown"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/shutdown/shutdownmanagers/posixsignal"
-	"github.com/spf13/viper"
 )
 
 type apiServer struct {
@@ -229,28 +227,9 @@ func (s preparedAPIServer) Run() error {
 }
 
 func buildGenericConfig(cfg *config.Config) (genericConfig *genericapiserver.Config, lastErr error) {
-	return buildGenericConfigWithViper(cfg, viper.GetViper())
-}
-
-func buildGenericConfigWithViper(cfg *config.Config, configuration *viper.Viper) (genericConfig *genericapiserver.Config, lastErr error) {
 	genericConfig = genericapiserver.NewConfig()
 	if lastErr = cfg.GenericServerRunOptions.ApplyTo(genericConfig); lastErr != nil {
 		return
-	}
-	// Prepare the HTTP write budget before enabling the model at runtime. A URL
-	// reserves that capability even when model.enabled initially remains false.
-	synchronousTranslation := configuration.GetBool("i18n.enabled") &&
-		(configuration.GetBool("i18n.display.enabled") || configuration.GetBool("i18n.internal.enabled")) &&
-		(configuration.GetBool("i18n.model.enabled") || strings.TrimSpace(configuration.GetString("i18n.model.url")) != "")
-	if synchronousTranslation {
-		const requiredWriteTimeout = 60 * time.Second
-		if !configuration.IsSet("server.write-timeout") && cfg.GenericServerRunOptions.WriteTimeout == 0 {
-			genericConfig.WriteTimeout = requiredWriteTimeout
-		}
-		if genericConfig.WriteTimeout < requiredWriteTimeout {
-			lastErr = fmt.Errorf("server.write-timeout must be at least 60s when synchronous translation is configured")
-			return
-		}
 	}
 
 	if lastErr = cfg.FeatureOptions.ApplyTo(genericConfig); lastErr != nil {

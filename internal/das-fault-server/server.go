@@ -8,7 +8,6 @@ package das_fault_server
 import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/pkg/i18n"
-	"github.com/spf13/viper"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/config"
 	"git.utapp.cn/das-go/internal/das-fault-server/service"
@@ -141,9 +140,6 @@ func (s preparedAPIServer) Run() error {
 func buildGenericConfig(cfg *config.Config) (genericConfig *genericapiserver.Config, lastErr error) {
 	genericConfig = genericapiserver.NewConfig()
 	if lastErr = cfg.GenericServerRunOptions.ApplyTo(genericConfig); lastErr != nil {
-		return
-	}
-	if genericConfig.WriteTimeout, lastErr = i18n.RemoteServerWriteTimeout(viper.GetViper(), genericConfig.WriteTimeout, cfg.GenericServerRunOptions.WriteTimeout != 0 || viper.IsSet("server.write-timeout")); lastErr != nil {
 		return
 	}
 
