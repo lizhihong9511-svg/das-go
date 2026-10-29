@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -746,7 +747,21 @@ func ReadRemoteOptions(configuration *viper.Viper) RemoteOptions {
 	if configuration.IsSet("i18n.remote.rules-refresh-interval") {
 		interval = configuration.GetString("i18n.remote.rules-refresh-interval")
 	}
-	return RemoteOptions{Enabled: configuration.GetBool("i18n.remote.enabled"), DisplayEnabled: configuration.GetBool("i18n.display.enabled"), BaseURL: configuration.GetString("i18n.remote.base-url"), RulesRefreshInterval: interval}
+	return RemoteOptions{Enabled: configuration.GetBool("i18n.remote.enabled"), DisplayEnabled: configuration.GetBool("i18n.display.enabled"), BaseURL: remoteConfigBaseURL(configuration), RulesRefreshInterval: interval}
+}
+
+func remoteConfigBaseURL(configuration *viper.Viper) string {
+	// Reuse the resolved business client's config origin unless an i18n override
+	// is supplied. Do not bind the shared env var to the business key: doing so
+	// could change the address used by existing business clients.
+	for _, key := range []string{"i18n.remote.base-url", "client.das-config-server.http.base-path"} {
+		if value := strings.TrimSpace(configuration.GetString(key)); value != "" {
+			return value
+		}
+	}
+	// Services such as forecast may only have a data-query client. Its address
+	// is not necessarily config; use the explicit shared config env var instead.
+	return strings.TrimSpace(os.Getenv("DAS_CONFIG_SERVER"))
 }
 
 // RemoteServerWriteTimeout reserves time for the original business query and
@@ -774,6 +789,9 @@ func PrepareRemoteFromConfig(service string) (*RemoteFoundation, error) {
 	}
 	if !options.Enabled {
 		return nil, nil
+	}
+	if options.BaseURL == "" {
+		return nil, fmt.Errorf("i18n remote config address is missing: set client.das-config-server.http.base-path or DAS_CONFIG_SERVER; i18n.remote.base-url is an optional override")
 	}
 	resolver, err := NewHTTPResolver(HTTPResolverOptions{BaseURL: options.BaseURL, Service: service})
 	if err != nil {
