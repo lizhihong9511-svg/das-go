@@ -899,6 +899,26 @@ func (s *scan) describe(service, method, p string, installer *fn, call *ast.Call
 func auditedBehavior(service, method, p string) (string, string, bool) {
 	key := service + " " + method + " " + p
 	audited := map[string][2]string{
+		"das-dispatch-server GET /yfkAdapter/transformerPowerLine":                    {"QUERY", "TransformerPowerLine读取历史测量点，不发调控指令"},
+		"das-dispatch-server POST /balance/mockBalance":                               {"CONTROL", "MockBalance执行模拟并发布MQTT消息"},
+		"das-dispatch-server POST /balance/mockBalanceVol":                            {"CONTROL", "MockBalanceVol执行模拟并发布MQTT消息"},
+		"das-dispatch-server POST /lineBalance/mockLineBalance":                       {"CONTROL", "MockLineBalance发起馈线模拟并记录结果"},
+		"das-dispatch-server POST /lineBalance/mockLineBalancePlus":                   {"CONTROL", "MockLineBalancePlus发起模拟并发布结果"},
+		"das-fault-server POST /basic/section/manualSaveSection":                      {"WRITE", "ManualSaveSection保存运行断面"},
+		"das-fault-server GET /basic/section/status":                                  {"QUERY", "Status读取断面遥信并计算响应副本中的电气岛"},
+		"das-fault-server GET /feeder/monitor":                                        {"QUERY", "Monitor读取恢复记录和操作日志供页面展示"},
+		"das-fault-server GET /feeder/faultSimulationLogInfo":                         {"QUERY", "FaultSimulationLogInfo读取模拟记录和拓扑组装报告"},
+		"das-fault-server GET /feeder/faultSimulationLogInfoByFaultId":                {"QUERY", "FaultSimulationLogInfoByFaultId读取恢复记录组装报告"},
+		"das-fault-server GET /feeder/faultLogInfoByFaultId":                          {"QUERY", "FaultLogInfoByFaultId读取恢复记录及开关动作日志"},
+		"das-fault-server GET /feeder/faultSimulation":                                {"CONTROL", "FaultSimulation执行故障模拟流程"},
+		"das-fault-server GET /feeder/monitorDriveWithEquipment":                      {"CONTROL", "MonitorDriveWithEquipment推送开关变位消息"},
+		"das-forecast-server GET /config/forecast/accuracy/calculateDailyAccuracy":    {"WRITE", "CalculateDailyAccuracy写入预测准确率记录"},
+		"das-forecast-server POST /config/forecast/data/decomposeLoadCurve":           {"QUERY", "DecomposeLoadCurve只读本地历史并返回数值分解结果"},
+		"das-forecast-server POST /config/forecast/data/manualPredict":                {"CONTROL", "ManualPredict主动调用外部预测操作"},
+		"das-forecast-server GET /config/forecast/model/manualPredict":                {"CONTROL", "ManualPredict主动调用外部预测操作"},
+		"das-forecast-server POST /config/forecast/model/manualPredictExcel":          {"CONTROL", "ManualPredictWithExcel使用上传文件调用预测操作"},
+		"das-graph-server GET /color/powerTrace":                                      {"QUERY", "PowerTrace读取拓扑并返回供电路径"},
+		"das-graph-server POST /snap/snapIslandColor":                                 {"QUERY", "SnapIslandColor读取断面并对响应使用的图副本着色"},
 		"das-config-server GET /auto/balance/overview":                                {"QUERY", "只读储能运行概览，不发调控命令"},
 		"das-config-server GET /auto/balance/storage-status":                          {"QUERY", "只读储能状态及名称，不改变运行状态"},
 		"das-config-server GET /common/dataquery/statistics/chargingList":             {"QUERY", "只读充电站用户列表及统计"},
@@ -1070,8 +1090,11 @@ func (s *scan) historyOperatePageFields(r Route, controller *fn, e ast.Expr, pre
 				continue
 			}
 			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if ok && sel.Sel.Name == "GetHistoryOperatePage" && s.namedKey(s.infer(controller.source, sel.X, env, 0)) == module+"internal/das-basic-server/service.HistoryOperateService" {
-				valid = true
+			if ok && sel.Sel.Name == "GetHistoryOperatePage" {
+				// Constructor tracing can resolve the interface to its concrete
+				// implementation. Both identify the same reviewed service method.
+				receiver := s.namedKey(s.shapeBase(s.infer(controller.source, sel.X, env, 0)))
+				valid = receiver == module+"internal/das-basic-server/service.HistoryOperateService" || receiver == module+"internal/das-basic-server/service.historyOperateService"
 			}
 		}
 		return true
@@ -1114,7 +1137,7 @@ func (s *scan) historyOperatePageFields(r Route, controller *fn, e ast.Expr, pre
 				uncertain = true
 				break
 			}
-			items := s.infer(implementation.source, call.Args[0], local, 0)
+			items := s.shapeBase(s.infer(implementation.source, call.Args[0], local, 0))
 			array, ok := items.expr.(*ast.ArrayType)
 			if !ok || s.namedKey(typ{items.source, array.Elt}) != module+"internal/das-basic-server/api.HistoryOperateVO" {
 				uncertain = true

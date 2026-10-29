@@ -9,15 +9,18 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/config"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/database"
+	"git.utapp.cn/das-go/internal/pkg/i18n"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
 	"git.utapp.cn/das-go/internal/pkg/server/grpcserver"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/shutdown"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/shutdown/shutdownmanagers/posixsignal"
+	"github.com/spf13/viper"
 )
 
 type apiServer struct {
+	translations *i18n.RemoteFoundation
 	gs           *shutdown.GracefulShutdown
 	redisOptions *genericoptions.RedisOptions
 	//gRPCAPIServer    *grpcserver.GRPCAPIServer
@@ -69,7 +72,8 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 
 func (s *apiServer) PrepareRun() preparedAPIServer {
 	log.Info("加载路由和中间件...")
-	initRouter(s.genericAPIServer.Engine)
+	initRouter(s.genericAPIServer.Engine, s.translations)
+	s.translations.Start()
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
@@ -107,6 +111,9 @@ func (s preparedAPIServer) Run() error {
 func buildGenericConfig(cfg *config.Config) (genericConfig *genericapiserver.Config, lastErr error) {
 	genericConfig = genericapiserver.NewConfig()
 	if lastErr = cfg.GenericServerRunOptions.ApplyTo(genericConfig); lastErr != nil {
+		return
+	}
+	if genericConfig.WriteTimeout, lastErr = i18n.RemoteServerWriteTimeout(viper.GetViper(), genericConfig.WriteTimeout, cfg.GenericServerRunOptions.WriteTimeout != 0 || viper.IsSet("server.write-timeout")); lastErr != nil {
 		return
 	}
 

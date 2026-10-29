@@ -7,6 +7,8 @@ package das_fault_server
 
 import (
 	"fmt"
+	"git.utapp.cn/das-go/internal/pkg/i18n"
+	"github.com/spf13/viper"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/config"
 	"git.utapp.cn/das-go/internal/das-fault-server/service"
@@ -24,6 +26,7 @@ import (
 )
 
 type apiServer struct {
+	translations     *i18n.RemoteFoundation
 	gs               *shutdown.GracefulShutdown
 	redisOptions     *genericoptions.RedisOptions
 	gRPCAPIServer    *grpcserver.GRPCAPIServer
@@ -87,7 +90,8 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 
 func (s *apiServer) PrepareRun() preparedAPIServer {
 	log.Info("加载路由和中间件...")
-	initRouter(s.genericAPIServer.Engine)
+	initRouter(s.genericAPIServer.Engine, s.translations)
+	s.translations.Start()
 
 	// 启动定时任务
 	if s.scheduledTask != nil {
@@ -137,6 +141,9 @@ func (s preparedAPIServer) Run() error {
 func buildGenericConfig(cfg *config.Config) (genericConfig *genericapiserver.Config, lastErr error) {
 	genericConfig = genericapiserver.NewConfig()
 	if lastErr = cfg.GenericServerRunOptions.ApplyTo(genericConfig); lastErr != nil {
+		return
+	}
+	if genericConfig.WriteTimeout, lastErr = i18n.RemoteServerWriteTimeout(viper.GetViper(), genericConfig.WriteTimeout, cfg.GenericServerRunOptions.WriteTimeout != 0 || viper.IsSet("server.write-timeout")); lastErr != nil {
 		return
 	}
 

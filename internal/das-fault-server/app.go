@@ -8,6 +8,7 @@ package das_fault_server
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/pkg/messages"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/config"
 	"git.utapp.cn/das-go/internal/das-fault-server/mqtthandler"
@@ -27,6 +28,8 @@ const commandDesc = `this is a server `
 // NewApp 创建一个包含默认值的App对象
 // 注意配置文件的名称跟 basename 相同
 func NewApp(basename string) *app.App {
+	messages.MustLoad()
+
 	// 初始化默认配置
 	opts := options.NewOptions()
 

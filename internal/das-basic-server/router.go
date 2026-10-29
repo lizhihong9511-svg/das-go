@@ -8,9 +8,9 @@ package das_basic_server
 import (
 	_ "git.utapp.cn/das-go/api-doc/swagger/das-basic-server"
 	"git.utapp.cn/das-go/internal/das-basic-server/controller"
-	"git.utapp.cn/das-go/internal/pkg/code"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/das-go/internal/pkg/i18n"
+	"git.utapp.cn/das-go/internal/pkg/locale"
+	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/middleware"
 	"github.com/SkyAPM/go2sky"
 	v3 "github.com/SkyAPM/go2sky-plugins/gin/v3"
@@ -20,8 +20,11 @@ import (
 )
 
 // initRouter 初始化路由和中间件
-func initRouter(g *gin.Engine) {
+func initRouter(g *gin.Engine, translations ...*i18n.RemoteFoundation) {
 	installMiddleware(g)
+	if len(translations) > 0 {
+		translations[0].Bind(g)
+	}
 	installController(g)
 	controller.InstallHistoryRouter(g)
 	controller.InstallYxLockRouter(g)
@@ -32,6 +35,8 @@ func initRouter(g *gin.Engine) {
 }
 
 func installMiddleware(g *gin.Engine) {
+	g.Use(locale.Middleware("das-basic-server"))
+
 	// 链路追踪中间件
 	g.Use(v3.Middleware(g, go2sky.GetGlobalTracer()))
 
@@ -42,9 +47,7 @@ func installMiddleware(g *gin.Engine) {
 }
 
 func installController(g *gin.Engine) *gin.Engine {
-	g.NoRoute(func(c *gin.Context) {
-		core.WriteResponse(c, errors.WithCode(code.ErrPageNotFound, "Page not found."), nil)
-	})
+	g.NoRoute(response.WriteNoRoute)
 	g.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	return g
 }
