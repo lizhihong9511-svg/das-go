@@ -255,81 +255,56 @@ const mapeMinRealValue = 1.0
 // 准确率（accuracy）口径常量。
 //
 // 准确率 = 命中点数 / 当日 96 个标准时点 × 100，
-// 命中判定采用"逐点误差带"：
+// 命中判定采用"纯相对误差"：
 //
-//	误差带_i = accuracyRelErrorRatio × max(|真实值_i|, floorReal)
-//	floorReal = 当日真实值峰值 × accuracyNightFloorRatio
+//	命中条件：|预测值 - 实际值| / |实际值| <= hitRatio
 //
-// 为什么需要 floorReal：
-//   - 纯相对误差（|Δ| / |v|）：夜间真实值≈0 时分母塌缩，比值爆炸，判定失去意义；
-//   - 纯绝对误差（固定 kW 阈值）：不同容量台区之间无法横向比较，
-//     同一个 10kW 阈值对 5000kW 台区过松、对 50kW 台区过严。
+// 说明：
+//   - 相对误差分母为实际值的绝对值（负值设备按绝对值参与计算）；
+//   - 实际值为 0 时分母塌缩，单独判定：预测值也为 0 视为命中（误差为 0），
+//     否则视为未命中；
+//   - 命中阈值 hitRatio 可配置，默认 0.05（即 ±5%）。
 //
-// 用"当日真实值峰值 × 固定比例"作分母下限，等价于给夜间配了一条随容量伸缩的绝对误
-// 用"当日真实值峰值 × 固定比例"作分母下限，等价于给夜间配了一条随容量伸缩的绝对误差带：
-// 5000kW 台区夜间允许约 25kW 误差，50kW 台区夜间允许约 0.25kW —— 同口径、可横比。
+// 为什么分母固定为 96：
 //
-// 同时夜间误差天然很小，判定自然落在带内，**不需要像 MAPE 那样整点剔除**，
-// 因此准确率的分母可以恒定为 96（一天 96 个 15min 时点），
-// 与"当日应评估 96 点"的语义对齐，不同台区/不同模型之间可直接比较。
+//	一天 15min 粒度共 96 个时点，准确率分母固定为该值，
+//	缺失时点计为未命中，语义 = "当日 96 个时点中预测落在误差带内的占比"，
+//	不同台区 / 不同模型之间可直接比较。
 const (
 	// accuracyDayPoints 当日标准预测点数：15min 粒度 × 96 = 一天 96 个点。
 	// 准确率的分母固定为该值，不随有效样本数变化。
 	accuracyDayPoints = 96
 
-	// defaultAccuracyRelErrorRatio 命中判定的相对误差阈值默认值（20%）。
-	// 命中条件：|预测值-真实值| / max(|真实值|, floorReal) <= 该值。
-	// 取值参考国网/南网侧光伏、负荷 15min 预测常用的 10%~20% 误差带。
-	defaultAccuracyRelErrorRatio = 0.20
-
-	// defaultAccuracyNightFloorRatio 误差带分母下限占当日真实值峰值的比例默认值（5%）。
-	// 见上方说明：用于夜间（真实值≈0）的绝对误差带基准。
-	defaultAccuracyNightFloorRatio = 0.05
-
-	// accuracyMinPeakReal 真实值峰值的下限。
-	// 防止当日真实值全为 0（补数异常 / 设备停运）时误差带被压成 0，
-	// 导致本该算命中的点（预测值同为 0）反而被判为未命中。
-	accuracyMinPeakReal = 1.0
+	// defaultAccuracyHitRatio 命中判定的相对误差阈值默认值（5%）。
+	// 命中条件：|预测值-实际值| / |实际值| <= 该值。
+	defaultAccuracyHitRatio = 0.05
 )
 
 // 准确率阈值配置 key（viper）。集中常量便于跨文件引用 + 单测 mock。
 const (
-	forecastAccuracyRelErrorRatioKey   = "forecast_accuracy.rel_error_ratio"
-	forecastAccuracyNightFloorRatioKey = "forecast_accuracy.night_floor_ratio"
+	forecastAccuracyHitRatioKey = "forecast_accuracy.rel_error_ratio"
 )
 
-// accuracyHitThresholds 读准确率命中判定阈值配置，缺省回落到内置默认值。
+// accuracyHitThreshold 读准确率命中判定阈值配置，缺省回落到内置默认值。
 //
 // 语义：
-//   - relErrorRatio：命中判定的相对误差上限，取值范围 (0,1]。
+//   - rel_error_ratio：命中判定的相对误差上限，取值 (0,1]。
 //     超出范围时按默认值处理并告警，避免误配置把准确率压成 0 或放大到无意义。
-//   - nightFloorRatio：误差带分母下限占当日真实值峰值的比例，取值范围 [0,1]。
-//     0 表示夜间不额外放宽（误差带退化为纯相对误差）。
 //
 // 未配置时保持与升级前一致的默认行为，保证平滑上线。
-func accuracyHitThresholds() (relErrorRatio, nightFloorRatio float64) {
-	relErrorRatio = defaultAccuracyRelErrorRatio
-	nightFloorRatio = defaultAccuracyNightFloorRatio
+func accuracyHitThreshold() (hitRatio float64) {
+	hitRatio = defaultAccuracyHitRatio
 
-	if viper.IsSet(forecastAccuracyRelErrorRatioKey) {
-		v := viper.GetFloat64(forecastAccuracyRelErrorRatioKey)
+	if viper.IsSet(forecastAccuracyHitRatioKey) {
+		v := viper.GetFloat64(forecastAccuracyHitRatioKey)
 		if v > 0 && v <= 1 {
-			relErrorRatio = v
+			hitRatio = v
 		} else {
 			log.Warnf("%s=%v 非法（应在 (0,1] 内），回退默认值 %.2f",
-				forecastAccuracyRelErrorRatioKey, v, defaultAccuracyRelErrorRatio)
+				forecastAccuracyHitRatioKey, v, defaultAccuracyHitRatio)
 		}
 	}
-	if viper.IsSet(forecastAccuracyNightFloorRatioKey) {
-		v := viper.GetFloat64(forecastAccuracyNightFloorRatioKey)
-		if v >= 0 && v <= 1 {
-			nightFloorRatio = v
-		} else {
-			log.Warnf("%s=%v 非法（应在 [0,1] 内），回退默认值 %.2f",
-				forecastAccuracyNightFloorRatioKey, v, defaultAccuracyNightFloorRatio)
-		}
-	}
-	return relErrorRatio, nightFloorRatio
+	return hitRatio
 }
 
 // computeAccuracy 按"预测时间戳"与真实数据时间戳一一对齐计算误差指标。
@@ -343,8 +318,9 @@ func accuracyHitThresholds() (relErrorRatio, nightFloorRatio float64) {
 //     （MAPE 分母塌缩）的样本整点剔除，三个指标共用同一批有效样本，可横向比较。
 //
 //  2. 准确率 Accuracy：命中点数 / 96 × 100。
-//     命中判定用逐点误差带（见上方常量说明），**不剔除夜间样本**，
-//     因此分母恒为当日 96 个标准时点，语义 = "当日 96 个时点中预测落在误差带内的占比"。
+//     命中判定为纯相对误差：|预测值-实际值| / |实际值| <= hitRatio（默认 5%），
+//     **不剔除夜间样本**，因此分母恒为当日 96 个标准时点，
+//     语义 = "当日 96 个时点中预测落在误差带内的占比"。
 //
 // 时间单位：
 //   - preds[i].CreateTimeStamp 是秒（与 forecast_data 表一致）；
@@ -401,14 +377,13 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		return ordered[i].ID < ordered[j].ID
 	})
 
-	// 第一轮：按时间戳对齐真实数据，收集可对比样本并统计当日真实值峰值。
-	// 峰值用于推导夜间误差带基准（floorReal），必须先扫全量再判命中。
+	// 第一轮：按时间戳对齐真实数据，收集可对比样本。
+	// 命中判定只依赖逐点相对误差，无需预扫全量统计峰值。
 	type alignedSample struct {
 		pred float64
 		real float64
 	}
 	aligned := make([]alignedSample, 0, len(ordered))
-	peakReal := 0.0
 	dupCount := 0
 	seenTS := make(map[int64]struct{}, len(ordered))
 	for _, p := range ordered {
@@ -425,11 +400,7 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		if abs(realTS[idx]-p.CreateTimeStamp) > 1800 {
 			continue
 		}
-		v := realVals[idx]
-		aligned = append(aligned, alignedSample{pred: p.Value, real: v})
-		if a := math.Abs(v); a > peakReal {
-			peakReal = a
-		}
+		aligned = append(aligned, alignedSample{pred: p.Value, real: realVals[idx]})
 	}
 	if len(aligned) == 0 {
 		return 0, 0, 0, 0, 0
@@ -444,11 +415,7 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 			"请核查预测数据完整性或历史实时数据补数情况",
 			len(aligned), accuracyDayPoints, accuracyDayPoints)
 	}
-	if peakReal < accuracyMinPeakReal {
-		peakReal = accuracyMinPeakReal
-	}
-	relErrorRatio, nightFloorRatio := accuracyHitThresholds()
-	floorReal := peakReal * nightFloorRatio
+	hitRatio := accuracyHitThreshold()
 
 	// 第二轮：分别按两套口径累加。
 	var absSum, pctSum, sqSum float64
@@ -459,12 +426,15 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		diff := s.pred - s.real
 		absDiff := math.Abs(diff)
 
-		// (1) 准确率口径：逐点误差带判定命中，不剔除夜间样本。
+		// (1) 准确率口径：纯相对误差判定命中，不剔除夜间样本。
+		//     命中条件：|预测值-实际值| / |实际值| <= hitRatio（默认 5%）。
+		//     实际值为 0 时分母塌缩，单独判定：预测值同为 0 视为命中，否则未命中。
 		denom := math.Abs(s.real)
-		if denom < floorReal {
-			denom = floorReal
-		}
-		if absDiff/denom <= relErrorRatio {
+		if denom == 0 {
+			if math.Abs(s.pred) == 0 {
+				hitCount++
+			}
+		} else if absDiff/denom <= hitRatio {
 			hitCount++
 		}
 

@@ -61,6 +61,7 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.POST("/queryEquipmentRatedCurrent", equipmentCtrl.QueryEquipmentRatedCurrent)
 	g.GET("/listLedgerCaseByEquipmentMrid", equipmentCtrl.ListLedgerCaseByEquipmentMrid)
 	g.GET("/updateEquipmentOperationStatus", equipmentCtrl.UpdateEquipmentOperationStatus)
+	g.POST("/getSimpleListByFiledsNew", equipmentCtrl.GetSimpleListByFiledsNew)
 }
 
 type EquipmentController struct {
@@ -1109,6 +1110,20 @@ func (ctrl *EquipmentController) QueryPTFList(context *gin.Context) {
 		return
 	}
 	list, err := ctrl.equipmentService.QueryPTFList(context, feederMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, list)
+}
+
+func (ctrl *EquipmentController) GetSimpleListByFiledsNew(context *gin.Context) {
+	var queryDTO *equipment.EquipmentSimpleQueryDTO
+	if err := context.ShouldBindBodyWithJSON(&queryDTO); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	list, err := ctrl.equipmentService.GetSimpleListByFiledsNew(context, queryDTO)
 	if err != nil {
 		response.WriteYfkResponse(context, nil, nil)
 		return

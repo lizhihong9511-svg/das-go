@@ -153,6 +153,22 @@ type ForecastModelService interface {
 	//   - 模型 status != "Apply" → 业务错误（禁止对未训练完成的模型发起预测）；
 	//   - 预测链路任一环节失败（历史数据不足 / 气象缺失 / 上游异常）→ 业务错误。
 	ManualPredictById(context *gin.Context, id string) (int, error)
+
+	// ManualPredictByRange 按时间段手动触发一次预测并落库，返回落库条数。
+	//
+	// 与 ManualPredictById 的差异：不按 id 选模型，而是通过
+	// (mrid, modelType, algorithmType) 三元组定位预测模型台账行；
+	// 预测时间窗口由 startTime / endTime 指定（而非固定为"今日"）。
+	//
+	// 行为链路：
+	//  1. 按 (mrid, modelType, algorithmType) 查模型台账；
+	//  2. 以 startTime 为锚点取过去 7 天历史功率 + 实测气象；
+	//  3. 查 [startTime, endTime) 未来气候数据作为预测协变量；
+	//  4. 调上游预测接口（ForecastStrict），预测点数 = 未来气象输入点数；
+	//  5. 解析结果落库 forecast_data_YYYYMM。
+	//
+	// 预测时间段不要求整数天——输入多少个未来气象值就输出多少个预测值。
+	ManualPredictByRange(context *gin.Context, dto api.ManualPredictByRangeRequest) (int, error)
 }
 
 // ForecastDataService 预测数据业务接口。

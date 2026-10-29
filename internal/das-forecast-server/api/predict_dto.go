@@ -74,6 +74,26 @@ func (r *ManualPredictRequest) StartTimeAsTime() (time.Time, error) {
 	return time.ParseInLocation("2006-01-02 15:04:05", r.StartTime, time.Local)
 }
 
+// ManualPredictByRangeRequest 手动预测（按时间段）请求体。
+//
+// 与 ManualPredictById 的差异：不按 id 选模型，而是通过
+// (mrid, modelType, algorithmType) 三元组定位预测模型台账行；
+// 预测时间窗口由 startTime / endTime 指定（而非固定为"今日"）。
+//
+// 时间语义：
+//   - startTime：预测窗口起点（同时也是历史窗口右界），须为 15min 对齐；
+//   - endTime：预测窗口终点（开区间），须为 15min 对齐且晚于 startTime；
+//     预测点数 = (endTime-startTime)/15min，不要求整数天——
+//     输入多少个未来气象值就输出多少个预测值。
+type ManualPredictByRangeRequest struct {
+	RadioAreaMrid string `json:"radioAreaMrid" mapstructure:"radioAreaMrid"`
+	Mrid          string `json:"mrid"          mapstructure:"mrid"`
+	ModelType     string `json:"modelType"     mapstructure:"modelType"`
+	AlgorithmType string `json:"algorithmType" mapstructure:"algorithmType"`
+	StartTime     string `json:"startTime"     mapstructure:"startTime"`
+	EndTime       string `json:"endTime"       mapstructure:"endTime"`
+}
+
 type PredictRequestVO struct {
 	LoadData           []TrainLoadPoint    `json:"load_data"            mapstructure:"loadData"`
 	StartTime          string              `json:"start_time"           mapstructure:"startTime"`

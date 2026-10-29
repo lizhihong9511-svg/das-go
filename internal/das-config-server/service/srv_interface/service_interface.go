@@ -245,6 +245,7 @@ type EquipmentService interface {
 	ListLedgerCaseByEquipmentMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error)
 	UpdateEquipmentOperationStatus(c *gin.Context, list []string, status string) (bool, error)
 	QueryPTFList(c *gin.Context, mrid string) ([]*equipment.SpecificPowerTransformer, error)
+	GetSimpleListByFiledsNew(c *gin.Context, dto *equipment.EquipmentSimpleQueryDTO) ([]*equipment.EquipmentSimpleVO, error)
 }
 
 type QueryEquipmentService interface {

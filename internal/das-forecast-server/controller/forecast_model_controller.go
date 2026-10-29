@@ -56,6 +56,11 @@ func InstallForecastModelRouter(router *gin.Engine) {
 	// 用 GET 而非 POST：本接口无请求体、语义为"对既有资源触发动作"，与 /train、/apply 保持一致。
 	g.GET("/manualPredict", forecastModelController.ManualPredict)
 
+	// 手动预测（按时间段）：通过 (radioAreaMrid, mrid, modelType, algorithmType) 定位预测目标，
+	// startTime/endTime 指定预测时间段（不要求整数天，预测点数 = (endTime-startTime)/15min），
+	// 服务端自行取过去 7 天历史 + 未来气候，调上游预测后落库。
+	g.POST("/manualPredictByRange", forecastModelController.ManualPredictByRange)
+
 	// 手动预测（Excel 入参）：按 id 选模型，把 Excel 文件交给 service 解析后调上游预测。
 	g.POST("/manualPredictExcel", forecastModelController.ManualPredictWithExcel)
 
@@ -532,6 +537,42 @@ func (ctrl *ForecastModelController) ManualPredict(context *gin.Context) {
 	response.WriteYfkResponse(context, nil, map[string]any{
 		"saved": saved,
 		"id":    id,
+	})
+}
+
+// ManualPredictByRange 手动预测（按时间段）。
+//
+// 入参（JSON body）：
+//   - radioAreaMrid：台区 mrid（可选，留空时取模型台账中的 radioAreaMrid）；
+//   - mrid：预测对象台账 mrid（必填）；
+//   - modelType：模型类型（必填）；
+//   - algorithmType：算法类型（必填）；
+//   - startTime：预测时间段起点（必填，格式 yyyy-MM-dd HH:mm:ss，须 15min 对齐）；
+//   - endTime：预测时间段终点（必填，须 15min 对齐且晚于 startTime，预测点数 = (endTime-startTime)/15min）。
+//
+// 预测流程：
+//   - 以 startTime 为锚点取过去 7 天历史功率 + 实测气象；
+//   - 查 [startTime, endTime) 未来气候数据作为预测协变量；
+//   - 调上游 ForecastStrict 接口，预测点数 = 未来气象输入点数（不要求整数天）；
+//   - 预测结果落库 forecast_data_YYYYMM。
+func (ctrl *ForecastModelController) ManualPredictByRange(context *gin.Context) {
+	var req api.ManualPredictByRangeRequest
+	if err := context.ShouldBindJSON(&req); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode,
+			"请求参数解析失败: %v", err), nil)
+		return
+	}
+
+	saved, err := ctrl.forecastModelService.ManualPredictByRange(context, req)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, map[string]any{
+		"saved":     saved,
+		"mrid":      req.Mrid,
+		"startTime": req.StartTime,
+		"endTime":   req.EndTime,
 	})
 }
 
