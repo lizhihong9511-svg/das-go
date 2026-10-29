@@ -1,7 +1,16 @@
 # das-forecast-server 全配置
 
+# 公共国际化：复用共享环境变量 DAS_CONFIG_SERVER（或已有 client.das-config-server.http.base-path）。
+# 数据查询地址不是翻译中心地址；字段规则由 config 统一管理。
+i18n:
+  display:
+    enabled: true
+  remote:
+    enabled: true
+
 # RESTful 服务配置
 server:
+  write-timeout: 60s # 为业务查询和首次同步补译预留响应时间
   name: "das-go-forecast" # 服务名称，用于服务注册
   mode: debug # server mode: release, debug, test，默认 release
   healthz: true # 是否开启健康检查，如果开启会安装 /healthz 路由，默认 true
