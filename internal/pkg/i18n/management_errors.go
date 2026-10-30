@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	ManagementGone                  = 201512
 	ManagementVersionConflict       = 201501
 	ManagementBaseConflict          = 201502
 	ManagementCatalogChanged        = 201503
@@ -35,6 +36,7 @@ var managementMessages = func() *messages.Registry {
 		Owner: "das-config-server", Chinese: managementChinese, English: managementEnglish,
 		Definitions: []messages.Definition{
 			{Code: ManagementVersionConflict, HTTPStatus: 409},
+			{Code: ManagementGone, HTTPStatus: 410},
 			{Code: ManagementBaseConflict, HTTPStatus: 409},
 			{Code: ManagementCatalogChanged, HTTPStatus: 409},
 			{Code: ManagementCursorInvalid, HTTPStatus: 400},
@@ -49,6 +51,7 @@ var managementMessages = func() *messages.Registry {
 }()
 
 var (
+	errManagementGone     = errors.New("history is no longer available; use current configuration")
 	errManagementInvalid  = errors.New("invalid management request")
 	errManagementNotFound = errors.New("management record not found")
 	errTranslationVersion = errors.New("translation version changed")
@@ -87,6 +90,8 @@ func managementResponse(c *gin.Context, status, value int, data, details any) {
 func managementFailure(c *gin.Context, err error) {
 	status, value := http.StatusInternalServerError, code.ErrUnknown
 	switch {
+	case errors.Is(err, errManagementGone), errors.Is(err, errTranslationRetired):
+		status, value = 410, ManagementGone
 	case errors.Is(err, errCatalogSyncDisabled):
 		status, value = 403, ManagementCatalogSyncDisabled
 	case errors.Is(err, errCatalogPreviewChanged):

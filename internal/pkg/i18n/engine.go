@@ -21,17 +21,18 @@ import (
 const contextKey = "das.i18n.engine"
 
 type snapshot struct {
+	DefaultSourceLang      string
 	Version                uint64
 	Routes                 map[string][]Rule
 	Catalog                *Catalog
 	ServiceVersions        map[string]uint64
-	UsageSources           map[string]map[string]bool
 	ServiceCatalogVersions map[string]string
 }
 type leaf struct {
 	Object      map[string]any
 	Field       string
 	Translation Translation
+	Rule        Rule
 }
 
 type Engine struct {
@@ -61,6 +62,10 @@ type Engine struct {
 	usageStopped        bool
 	usageDropped        atomic.Uint64
 	usageRunner         *usageScheduler
+	usageGrantMu        sync.Mutex
+	usageGrants         map[uint64]uint64
+	usageGrantOrder     []uint64
+	usageGrantNext      int
 	modelCalls          atomic.Uint64
 	cacheHits           atomic.Uint64
 	misses              atomic.Uint64
@@ -204,19 +209,16 @@ func (e *Engine) reloadContext(parent context.Context) (err error) {
 			if release.ID <= e.current.Load().Version {
 				return nil
 			}
-			if err = tx.Where("release_id = ? AND enabled = ?", release.ID, true).Find(&rules).Error; err != nil {
+			if err = tx.Where("release_id = ? AND enabled = ?", currentRuleSet, true).Find(&rules).Error; err != nil {
 				return err
 			}
-			next = &snapshot{Version: release.ID, Routes: make(map[string][]Rule)}
+			next = &snapshot{DefaultSourceLang: release.DefaultSourceLang, Version: release.ID, Routes: make(map[string][]Rule)}
 			if release.CatalogVersion != "" {
 				catalogRecord, err = readCatalogSnapshotRecord(tx, release.CatalogVersion)
 				if err != nil {
 					return err
 				}
-				next.UsageSources, err = loadHistoricalUsageSources(tx)
-				if err != nil {
-					return err
-				}
+
 			}
 			return nil
 		})
@@ -265,7 +267,7 @@ func (e *Engine) Status() gin.H {
 			}
 		}
 	}
-	status := gin.H{"serviceCode": e.service, "version": s.Version, "ruleCount": n, "workerEnabled": false, "modelCalls": e.modelCalls.Load(), "cacheHits": e.cacheHits.Load(), "missingFields": e.misses.Load(), "usageDropped": e.usageDropped.Load()}
+	status := gin.H{"serviceCode": e.service, "version": fmt.Sprint(s.Version), "ruleCount": n, "workerEnabled": false, "modelCalls": e.modelCalls.Load(), "cacheHits": e.cacheHits.Load(), "missingFields": e.misses.Load(), "usageDropped": e.usageDropped.Load()}
 	status["translationReadQueries"], status["translationReadNanos"], status["translationTotalNanos"] = e.readQueries.Load(), e.readNanos.Load(), e.transformNanos.Load()
 	status["cacheEnabled"], status["cacheMisses"], status["cacheErrors"], status["cacheNanos"] = e.CacheEnabled(), e.cacheMisses.Load(), e.cacheErrors.Load(), e.cacheNanos.Load()
 	status["sqliteStorage"] = e.storageStatus()
@@ -293,7 +295,7 @@ func WriteJSON(c *gin.Context, status int, value any) (resultErr error) {
 		return nil
 	}
 	lang := locale.FromRequest(c.Request)
-	if mismatch, _ := c.Get("das.i18n.catalog-mismatch"); mismatch == true && lang == locale.English && !locale.IsRaw(c.Request.Context()) {
+	if mismatch, _ := c.Get("das.i18n.catalog-mismatch"); mismatch == true && e.rulesNeedTranslation(e.current.Load().Routes[routeKey(e.service, c.Request.Method, c.FullPath())], lang) && !locale.IsRaw(c.Request.Context()) {
 		return newDisplayError("CATALOG_VERSION_CHANGED", nil)
 	}
 	c.Writer.Header().Add("Vary", "Accept-Language")
@@ -307,12 +309,12 @@ func WriteJSON(c *gin.Context, status int, value any) (resultErr error) {
 	}
 	active := false
 	for _, rule := range rules {
-		if rule.Enabled && e.ruleSourceLanguage(rule) == locale.Chinese {
+		if rule.Enabled && translationNeeded(e.ruleSourceLanguage(rule), lang) {
 			active = true
 			break
 		}
 	}
-	if lang != locale.English || locale.IsRaw(c.Request.Context()) || !active {
+	if !supportedSourceLanguage(lang) || locale.IsRaw(c.Request.Context()) || !active {
 		c.JSON(status, value)
 		return nil
 	}
@@ -349,12 +351,12 @@ func (e *Engine) Transform(ctx context.Context, body []byte, rules []Rule, targe
 func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, target string) ([]byte, []uint64, error) {
 	started := time.Now()
 	defer func() { e.transformNanos.Add(uint64(time.Since(started))) }()
-	if target != locale.English {
+	if !supportedSourceLanguage(target) {
 		return body, nil, nil
 	}
 	active := make([]Rule, 0, len(rules))
 	for _, rule := range rules {
-		if rule.Enabled && e.ruleSourceLanguage(rule) == locale.Chinese {
+		if rule.Enabled && translationNeeded(e.ruleSourceLanguage(rule), target) {
 			active = append(active, rule)
 		}
 	}
@@ -381,9 +383,8 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 	unique := make(map[string]Translation)
 	for _, rule := range active {
 		sourceLang := e.ruleSourceLanguage(rule)
-		// This first release supports only a confirmed Simplified Chinese source.
-		// Display-language negotiation must never guess the source of stored text.
-		if !rule.Enabled || sourceLang != locale.Chinese || sourceLang == target {
+		// Use the declared source, never the requested display language, as provenance.
+		if !rule.Enabled || !translationNeeded(sourceLang, target) {
 			continue
 		}
 		err := collectDisplayLeaves(root, rule.FieldPath, func(obj map[string]any, field, text string) error {
@@ -400,7 +401,7 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 			t := Translation{ResourceCode: rule.ResourceCode, FieldCode: rule.FieldCode, SourceLang: sourceLang, SourceText: source, SourceHash: hash(source), TargetLang: target, TranslateSource: "AUTO", Status: "PENDING", Version: 1}
 			key := identity(t)
 			unique[key] = t
-			leaves = append(leaves, leaf{obj, field, t})
+			leaves = append(leaves, leaf{Object: obj, Field: field, Translation: t, Rule: rule})
 			return nil
 		})
 		if err != nil {
@@ -419,7 +420,7 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 	applyStarted := time.Now()
 	var missing uint64
 	for _, row := range unique {
-		if !validDisplayTranslation(translations[identity(row)]) {
+		if t := translations[identity(row)]; t.Status != "DISABLED" && !validDisplayTranslation(t) {
 			missing++
 		}
 	}
@@ -430,8 +431,15 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 	used := make([]uint64, 0, len(translations))
 	for _, l := range leaves {
 		t := translations[identity(l.Translation)]
+		if t.Status == "DISABLED" {
+			continue
+		}
 		l.Object[l.Field] = t.TargetText
 		used = append(used, t.ID)
+	}
+	if len(used) == 0 {
+		e.recordStorageStage(ctx, "response", "apply", applyStarted, nil)
+		return body, nil, nil
 	}
 	out, err := json.Marshal(root)
 	e.recordStorageStage(ctx, "response", "apply", applyStarted, err)
@@ -499,11 +507,11 @@ func (e *Engine) lookupDatabaseWith(ctx context.Context, want map[string]Transla
 		return result, ctx.Err()
 	}
 	type lookupGroup struct {
-		resource, field, source, target string
+		source, target string
 	}
 	groups := make(map[lookupGroup][]string)
 	for _, t := range want {
-		key := lookupGroup{t.ResourceCode, t.FieldCode, t.SourceLang, t.TargetLang}
+		key := lookupGroup{t.SourceLang, t.TargetLang}
 		groups[key] = append(groups[key], t.SourceHash)
 	}
 	// Each query is one exact semantic/language group, and stays below SQLite's
@@ -519,8 +527,8 @@ func (e *Engine) lookupDatabaseWith(ctx context.Context, want map[string]Transla
 				e.readQueries.Add(1)
 				queryStarted := time.Now()
 				queryErr := connection.Session(&gorm.Session{NewDB: true}).
-					Select("id", "resource_code", "field_code", "source_lang", "source_hash", "target_lang", "target_text", "status", "version", "translate_source", "locked", "lease_until", "next_attempt_at", "attempts").
-					Where("resource_code = ? AND field_code = ? AND source_lang = ? AND target_lang = ? AND source_hash IN ?", group.resource, group.field, group.source, group.target, hashes[start:end]).
+					Select("id", "usage_service_mask", "resource_code", "field_code", "source_lang", "source_hash", "source_text", "target_lang", "target_text", "status", "version", "translate_source", "locked", "lease_until", "next_attempt_at", "attempts").
+					Where("source_lang = ? AND target_lang = ? AND source_hash IN ?", group.source, group.target, hashes[start:end]).
 					Find(&rows).Error
 				e.recordStorageStage(ctx, purpose, "query", queryStarted, queryErr)
 				if queryErr != nil {
@@ -528,7 +536,7 @@ func (e *Engine) lookupDatabaseWith(ctx context.Context, want map[string]Transla
 				}
 				for _, t := range rows {
 					id := identity(t)
-					if _, ok := want[id]; !ok {
+					if requested, ok := want[id]; !ok || requested.SourceText != t.SourceText {
 						continue
 					}
 					result[id] = t
@@ -551,10 +559,8 @@ func (e *Engine) lookupDatabaseWith(ctx context.Context, want map[string]Transla
 func (e *Engine) ruleSourceLanguage(rule Rule) string {
 	var source string
 	switch rule.SourceLangMode {
-	case "FIXED":
-		source = rule.SourceLang
-	case "", "INHERIT":
-		source = e.defaultSourceLang
+	case "", "INHERIT", "FIXED":
+		source = effectiveSourceLanguage(e.defaultSourceLang, rule.SourceLang)
 	default:
 		return ""
 	}

@@ -17,7 +17,6 @@ import (
 
 	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 )
 
 const (
@@ -206,7 +205,7 @@ func catalogServiceExists(catalog *Catalog, service string) bool {
 func displayFieldSupported(route CatalogRoute, field CatalogField) bool {
 	return (route.Behavior == "QUERY" || route.Behavior == "EDIT_QUERY") &&
 		(route.ResponseKind == "JSON" || route.ResponseKind == "YFK" || route.ResponseKind == "DAS" || route.ResponseKind == "API_RESULT" || route.ResponseKind == "CORE") &&
-		field.CanTranslate && field.ValueType == "string" && field.SourceLang == "zh-CN" &&
+		field.CanTranslate && field.ValueType == "string" && (field.SourceLang == "" || supportedSourceLanguage(field.SourceLang)) &&
 		categoryCode.MatchString(field.ResourceCode) && categoryCode.MatchString(field.FieldCode) &&
 		validatePath(field.FieldPath) == nil
 }
@@ -224,7 +223,7 @@ func (r *LocalResolver) Rules(ctx context.Context, service string) (SharedRules,
 }
 
 func validateResolveRequest(request ResolveRequest) error {
-	if request.ServiceCode == "" || request.TargetLang != "en" || len(request.Items) == 0 || len(request.Items) > sharedMaxItems {
+	if request.ServiceCode == "" || !supportedSourceLanguage(request.TargetLang) || len(request.Items) == 0 || len(request.Items) > sharedMaxItems {
 		return sharedError(400, "INVALID_REQUEST")
 	}
 	if _, err := parseRuleVersion(request.RuleVersion); err != nil {
@@ -286,6 +285,13 @@ func (r *LocalResolver) resolve(parent context.Context, request ResolveRequest, 
 			out.Items[i].Reason = "EMPTY_SOURCE"
 			continue
 		}
+		if rule.SourceLang == request.TargetLang {
+			out.Items[i].Reason = "SAME_LANGUAGE"
+			continue
+		}
+		if !supportedSourceLanguage(rule.SourceLang) {
+			return ResolveResponse{}, sharedError(400, "UNKNOWN_SOURCE_LANGUAGE")
+		}
 		translation := Translation{ResourceCode: rule.ResourceCode, FieldCode: rule.FieldCode, SourceLang: rule.SourceLang, SourceText: text, SourceHash: hash(text), TargetLang: request.TargetLang, TranslateSource: "AUTO", Status: "PENDING", Version: 1}
 		key := identity(translation)
 		identities[i], want[key] = key, translation
@@ -301,6 +307,9 @@ func (r *LocalResolver) resolve(parent context.Context, request ResolveRequest, 
 			}
 		}
 		return out, nil
+	}
+	if err := r.engine.grantTranslationUsage(ctx, request.ServiceCode, found); err != nil {
+		return ResolveResponse{}, sharedError(503, "STORE_UNAVAILABLE")
 	}
 	for i, key := range identities {
 		if key == "" {
@@ -366,21 +375,6 @@ func (r *LocalResolver) ReportUsage(ctx context.Context, request UsageRequest) e
 	if len(request.Items) == 0 || len(request.Items) > sharedMaxItems {
 		return sharedError(400, "INVALID_REQUEST")
 	}
-	allowed := source.UsageSources[request.ServiceCode]
-	if source.UsageSources == nil {
-		// Compatibility for engines created without the publication registry.
-		allowed = make(map[string]bool)
-		for _, route := range catalog.Routes {
-			if route.ServiceCode != request.ServiceCode {
-				continue
-			}
-			for _, field := range route.Fields {
-				if sharedFieldAllowed(route, field) {
-					allowed[field.ResourceCode+"\x00"+field.FieldCode+"\x00"+field.SourceLang] = true
-				}
-			}
-		}
-	}
 	used := make(map[uint64]time.Time)
 	now := time.Now().UTC()
 	for _, item := range request.Items {
@@ -392,36 +386,12 @@ func (r *LocalResolver) ReportUsage(ctx context.Context, request UsageRequest) e
 			used[id] = item.UsedAt.UTC()
 		}
 	}
-	ids := make([]uint64, 0, len(used))
-	for id := range used {
-		ids = append(ids, id)
-	}
-	ctx, cancel := context.WithTimeout(ctx, translationReadBudget)
-	defer cancel()
-	var valid []uint64
-	err := r.engine.translationConnection(ctx, func(db *gorm.DB) error {
-		for start := 0; start < len(ids); start += 200 {
-			end := start + 200
-			if end > len(ids) {
-				end = len(ids)
-			}
-			var rows []Translation
-			if err := db.Session(&gorm.Session{NewDB: true}).Select("id", "resource_code", "field_code", "source_lang", "target_lang").Where("id IN ?", ids[start:end]).Find(&rows).Error; err != nil {
-				return err
-			}
-			for _, row := range rows {
-				if row.TargetLang == "en" && allowed[row.ResourceCode+"\x00"+row.FieldCode+"\x00"+row.SourceLang] {
-					valid = append(valid, row.ID)
-				}
-			}
+	if err := r.engine.authorizeTranslationUsage(ctx, request.ServiceCode, used); err != nil {
+		var protocol *SharedError
+		if errors.As(err, &protocol) {
+			return err
 		}
-		return nil
-	})
-	if err != nil {
 		return sharedError(503, "USAGE_UNAVAILABLE")
-	}
-	if len(valid) != len(used) {
-		return sharedError(403, "USAGE_NOT_ALLOWED")
 	}
 	return r.engine.acceptUsage(used)
 }

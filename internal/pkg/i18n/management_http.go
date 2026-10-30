@@ -12,7 +12,6 @@ import (
 
 	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm"
 )
 
 const ManagementPrefix = "/config/i18n/v2"
@@ -69,21 +68,22 @@ func (f *Foundation) installManagement(router *gin.Engine) {
 			managementFailure(c, err)
 			return
 		}
-		managementResponse(c, 200, 200, gin.H{"catalogVersion": catalog.Version, "catalogSync": gin.H{"enabled": f.engine.catalogSyncEnabled, "candidateConfigured": f.engine.catalogCandidateDir != ""}, "services": managementServices(catalog), "languages": []gin.H{{"code": "zh-CN", "name": "中文"}, {"code": "en", "name": "English"}}, "defaultTargetLang": "en", "permissions": []string{"rules.read", "rules.publish", "translations.read", "translations.edit"}, "displayEnabled": f.display, "redisEnabled": f.engine.CacheEnabled(), "runtime": f.engine.Status(), "scope": "CURRENT_INSTANCE", "limits": gin.H{"routePageSize": 20, "routePageSizeMax": 100, "translationPageSize": 20, "translationPageSizeMax": 100, "keywordMaxLength": 128, "exactSourceMaxBytes": sharedMaxText, "manualTargetTextMaxBytes": 16384, "displayMaxResponseBytes": f.engine.displayResponseLimit(), "sharedResolveMaxBodyBytes": sharedMaxBody}}, nil)
+		managementResponse(c, 200, 200, gin.H{"catalogVersion": catalog.Version, "catalogSync": gin.H{"enabled": f.engine.catalogSyncEnabled, "candidateConfigured": f.engine.catalogCandidateDir != ""}, "services": managementServices(catalog), "languages": []gin.H{{"code": "zh-CN", "name": "中文"}, {"code": "en", "name": "English"}}, "defaultTargetLang": f.engine.defaultTargetLanguage(), "defaultSourceLang": f.engine.defaultSourceLang, "sourceLanguagePolicy": "ENV_THEN_CATALOG", "permissions": []string{"rules.read", "rules.publish", "translations.read", "translations.edit"}, "displayEnabled": f.display, "redisEnabled": f.engine.CacheEnabled(), "runtime": f.engine.Status(), "scope": "CURRENT_INSTANCE", "limits": gin.H{"routePageSize": 20, "routePageSizeMax": 100, "translationPageSize": 20, "translationPageSizeMax": 100, "keywordMaxLength": 128, "exactSourceMaxBytes": sharedMaxText, "manualTargetTextMaxBytes": 16384, "displayMaxResponseBytes": f.engine.displayResponseLimit(), "sharedResolveMaxBodyBytes": sharedMaxBody}}, nil)
 	})
 	g.GET("/routes", func(c *gin.Context) { f.managementRoutes(c, f.engine.activeCatalog()) })
 	g.GET("/routes/:routeId/fields", func(c *gin.Context) { f.managementFields(c, f.engine.activeCatalog()) })
 	g.POST("/rules/publish", func(c *gin.Context) { f.managementPublish(c, f.engine.activeCatalog()) })
 	g.POST("/rules/import/preview", f.managementRuleImportPreview)
 	g.POST("/rules/import/apply", f.managementRuleImportApply)
-	g.GET("/rules/releases", func(c *gin.Context) { f.managementReleases(c) })
-	g.GET("/rules/releases/:releaseId/status", func(c *gin.Context) {
-		id, err := positiveID(c.Param("releaseId"), false)
+	g.GET("/rules/releases", func(c *gin.Context) { managementFailure(c, errManagementGone) })
+	g.GET("/rules/releases/:releaseId/status", func(c *gin.Context) { managementFailure(c, errManagementGone) })
+	g.GET("/rules/status", func(c *gin.Context) {
+		head, _, err := f.engine.managementRules(c.Request.Context(), nil)
 		if err != nil {
 			managementFailure(c, err)
 			return
 		}
-		status, err := f.releaseStatus(c.Request.Context(), id, f.engine.activeCatalog())
+		status, err := f.releaseStatus(c.Request.Context(), head.ID, f.engine.activeCatalog())
 		if err != nil {
 			managementFailure(c, err)
 			return
@@ -96,7 +96,7 @@ func (f *Foundation) installManagement(router *gin.Engine) {
 			managementFailure(c, err)
 			return
 		}
-		search := translationSearch{TargetLang: c.Query("targetLang"), SearchMode: c.Query("searchMode"), Keyword: c.Query("keyword"), ResourceCode: c.Query("resourceCode"), FieldCode: c.Query("fieldCode"), Source: c.Query("source"), Status: c.Query("status"), TimeType: c.Query("timeType"), From: c.Query("from"), To: c.Query("to"), PageSize: size}
+		search := translationSearch{SourceLang: c.Query("sourceLang"), TargetLang: c.Query("targetLang"), SearchMode: c.Query("searchMode"), Keyword: c.Query("keyword"), ResourceCode: c.Query("resourceCode"), FieldCode: c.Query("fieldCode"), Source: c.Query("source"), Status: c.Query("status"), TimeType: c.Query("timeType"), From: c.Query("from"), To: c.Query("to"), PageSize: size}
 		page, err := f.engine.listTranslations(c.Request.Context(), search, c.Query("cursor"))
 		if err != nil {
 			managementFailure(c, err)
@@ -198,15 +198,10 @@ func queryInteger(c *gin.Context, key string, def, min, max int) (int, error) {
 }
 
 func requestedRelease(c *gin.Context) (*uint64, error) {
-	value, exists := c.GetQuery("releaseId")
-	if !exists {
-		return nil, nil
+	if _, exists := c.GetQuery("releaseId"); exists {
+		return nil, errManagementInvalid
 	}
-	id, err := positiveID(value, false)
-	if err != nil {
-		return nil, err
-	}
-	return &id, nil
+	return nil, nil
 }
 
 type ManagedRoute struct {
@@ -268,19 +263,16 @@ func (f *Foundation) managementRoutes(c *gin.Context, catalog *Catalog) {
 		managementFailure(c, err)
 		return
 	}
-	configured, enabled := map[string]bool{}, map[string]int{}
+	enabled := map[string]int{}
 	for _, rule := range rules {
 		key := routeKey(rule.ServiceCode, rule.HTTPMethod, rule.RoutePattern)
-		configured[key] = true
 		if rule.Enabled {
 			enabled[key]++
 		}
 	}
 	rows := []ManagedRoute{}
 	routes := catalog.Routes
-	if id != nil && release.CatalogVersion == "" {
-		routes = historicalRoutes(catalog, rules)
-	}
+
 	for _, route := range routes {
 		if value := c.Query("serviceCode"); value != "" && value != route.ServiceCode {
 			continue
@@ -296,7 +288,8 @@ func (f *Foundation) managementRoutes(c *gin.Context, catalog *Catalog) {
 		}
 		key := routeKey(route.ServiceCode, route.HTTPMethod, route.RoutePattern)
 		status := "unconfigured"
-		if configured[key] {
+		// The list describes enabled translation, not whether a saved off marker exists.
+		if enabled[key] > 0 {
 			status = "configured"
 		}
 		if filter != "" && filter != status {
@@ -326,6 +319,7 @@ func (f *Foundation) managementRoutes(c *gin.Context, catalog *Catalog) {
 }
 
 type ManagedField struct {
+	EffectiveSourceLang string `json:"effectiveSourceLang"`
 	CatalogField
 	Enabled    bool `json:"enabled"`
 	Configured bool `json:"configured"`
@@ -348,14 +342,7 @@ func (f *Foundation) managementFields(c *gin.Context, catalog *Catalog) {
 		return
 	}
 	route, exists := catalog.Route(c.Param("routeId"))
-	if !exists && id != nil && release.CatalogVersion == "" {
-		for _, candidate := range historicalRoutes(catalog, rules) {
-			if candidate.ID == c.Param("routeId") {
-				route, exists = candidate, true
-				break
-			}
-		}
-	}
+
 	if !exists {
 		managementFailure(c, errManagementNotFound)
 		return
@@ -367,49 +354,12 @@ func (f *Foundation) managementFields(c *gin.Context, catalog *Catalog) {
 		}
 	}
 	fields := []ManagedField{}
-	known := map[string]bool{}
 	for _, field := range route.Fields {
-		known[field.FieldPath] = true
-		if saved, ok := byPath[field.FieldPath]; id != nil && ok {
-			if field.ResourceCode != saved.ResourceCode || field.FieldCode != saved.FieldCode || field.SourceLang != saved.SourceLang || saved.SourceLangMode != "FIXED" {
-				field.CanTranslate = false
-				field.Connected = false
-				field.ReviewStatus = "UNKNOWN"
-				field.Reason = "HISTORICAL_RULE_METADATA"
-			}
-			field.ResourceCode, field.FieldCode, field.SourceLang = saved.ResourceCode, saved.FieldCode, saved.SourceLang
-		}
 		saved, configured := byPath[field.FieldPath]
-		fields = append(fields, ManagedField{CatalogField: field, Enabled: saved.Enabled, Configured: configured})
-	}
-	for path, rule := range byPath {
-		if known[path] || release.CatalogVersion != "" {
-			continue
-		}
-		fields = append(fields, ManagedField{CatalogField: CatalogField{ID: hash(route.ID + "\x00" + path), Name: path, FieldPath: path, ValueType: "unknown", ResourceCode: rule.ResourceCode, FieldCode: rule.FieldCode, SourceLang: rule.SourceLang, ReviewStatus: "UNKNOWN", Reason: "NOT_IN_CURRENT_CATALOG"}, Enabled: rule.Enabled, Configured: true})
+		fields = append(fields, ManagedField{CatalogField: field, Enabled: saved.Enabled, Configured: configured, EffectiveSourceLang: f.engine.effectiveFieldLanguage(field)})
 	}
 	sort.Slice(fields, func(i, j int) bool { return fields[i].FieldPath < fields[j].FieldPath })
 	managementResponse(c, 200, 200, gin.H{"routeId": route.ID, "catalogVersion": catalog.Version, "baseVersion": strconv.FormatUint(release.ID, 10), "releaseId": strconv.FormatUint(release.ID, 10), "readOnly": id != nil, "displayEnabled": f.display, "fields": fields}, nil)
-}
-
-// History owns its saved rule values, even after an endpoint leaves the current
-// directory. The current directory is only supplementary review information.
-func historicalRoutes(catalog *Catalog, rules []Rule) []CatalogRoute {
-	routes := append([]CatalogRoute(nil), catalog.Routes...)
-	known := map[string]bool{}
-	for _, route := range routes {
-		known[route.ID] = true
-	}
-	for _, rule := range rules {
-		id := hash(routeKey(rule.ServiceCode, rule.HTTPMethod, rule.RoutePattern))
-		if known[id] {
-			continue
-		}
-		known[id] = true
-		routes = append(routes, CatalogRoute{ID: id, ServiceCode: rule.ServiceCode, ServiceName: rule.ServiceCode, ModuleCode: "historical", ModuleName: "历史配置", HTTPMethod: rule.HTTPMethod, RoutePattern: rule.RoutePattern, Title: rule.RoutePattern, Behavior: "UNKNOWN", ResponseKind: "UNKNOWN", ReviewStatus: "UNKNOWN", Reason: "NOT_IN_CURRENT_CATALOG", Fields: []CatalogField{}})
-	}
-	sort.Slice(routes, func(i, j int) bool { return routes[i].ID < routes[j].ID })
-	return routes
 }
 
 func (f *Foundation) managementPublish(c *gin.Context, catalog *Catalog) {
@@ -449,45 +399,10 @@ func (f *Foundation) managementPublish(c *gin.Context, catalog *Catalog) {
 	_ = f.engine.reloadContext(c.Request.Context()) // The load diagnostic is reported separately from persistence.
 	status, err := f.releaseStatus(c.Request.Context(), release.ID, catalog)
 	if err != nil {
-		managementResponse(c, 202, 200, gin.H{"releaseId": strconv.FormatUint(release.ID, 10), "publishedVersion": strconv.FormatUint(release.ID, 10), "saved": true, "status": "UNKNOWN", "scope": "CURRENT_INSTANCE", "reason": "STATUS_UNAVAILABLE"}, nil)
+		managementResponse(c, 202, 200, gin.H{"savedVersion": strconv.FormatUint(release.ID, 10), "releaseId": strconv.FormatUint(release.ID, 10), "publishedVersion": strconv.FormatUint(release.ID, 10), "saved": true, "status": "UNKNOWN", "scope": "CURRENT_INSTANCE", "reason": "STATUS_UNAVAILABLE"}, nil)
 		return
 	}
 	managementResponse(c, 202, 200, status, nil)
-}
-
-func (f *Foundation) managementReleases(c *gin.Context) {
-	page, err := queryInteger(c, "page", 1, 1, 1000000)
-	if err != nil {
-		managementFailure(c, err)
-		return
-	}
-	size, err := queryInteger(c, "pageSize", 20, 1, 100)
-	if err != nil {
-		managementFailure(c, err)
-		return
-	}
-	ctx, cancel := contextWithManagementRead(c)
-	defer cancel()
-	rows := []Release{}
-	var total int64
-	err = f.engine.translationConnection(ctx, func(db *gorm.DB) error {
-		return db.Transaction(func(tx *gorm.DB) error {
-			q := tx.Model(&Release{}).Where("status IN ?", []string{"PUBLISHED", "ARCHIVED"})
-			if err := q.Count(&total).Error; err != nil {
-				return err
-			}
-			return q.Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&rows).Error
-		})
-	})
-	if err != nil {
-		managementFailure(c, err)
-		return
-	}
-	views := []ReleaseView{}
-	for _, row := range rows {
-		views = append(views, releaseView(row))
-	}
-	managementResponse(c, 200, 200, gin.H{"rows": views, "page": page, "pageSize": size, "total": total}, nil)
 }
 
 // A separate helper keeps every management query bound to the incoming request.

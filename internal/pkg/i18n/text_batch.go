@@ -107,12 +107,11 @@ func (f *Foundation) ResolveTextBatch(parent context.Context, request TextBatchR
 		return TextBatchResult{}, textBatchUnavailable("REQUEST_CANCELLED", err)
 	}
 	result := TextBatchResult{Items: append([]TextBatchItem(nil), request.Items...)}
-	if lang == locale.Chinese || raw {
+	sourceLang := effectiveSourceLanguage(engine.defaultSourceLang, scene.sourceLang)
+	if raw || !display || !translationNeeded(sourceLang, lang) {
 		return result, nil
 	}
-	if !display {
-		return TextBatchResult{}, textBatchUnavailable("DISPLAY_DISABLED", nil)
-	}
+
 	ctx, cancel := context.WithTimeout(parent, TranslationBudget)
 	defer cancel()
 	stopEngineCancellation := context.AfterFunc(engine.ctx, cancel)
@@ -128,7 +127,7 @@ func (f *Foundation) ResolveTextBatch(parent context.Context, request TextBatchR
 		}
 		source := strings.TrimSpace(item.Text)
 		row := Translation{
-			ResourceCode: scene.resourceCode, FieldCode: scene.fieldCode, SourceLang: scene.sourceLang,
+			ResourceCode: scene.resourceCode, FieldCode: scene.fieldCode, SourceLang: sourceLang, SceneCode: request.SceneCode,
 			SourceText: source, SourceHash: hash(source), TargetLang: lang,
 			TranslateSource: "AUTO", Status: "PENDING", Version: 1,
 		}
@@ -146,6 +145,9 @@ func (f *Foundation) ResolveTextBatch(parent context.Context, request TextBatchR
 		return TextBatchResult{}, textBatchUnavailable("REQUEST_CANCELLED", err)
 	}
 	for key, source := range want {
+		if found[key].Status == "DISABLED" {
+			continue
+		}
 		if !validDisplayTranslation(found[key]) {
 			return TextBatchResult{}, textBatchUnavailable("NOT_READY", nil)
 		}
@@ -159,6 +161,9 @@ func (f *Foundation) ResolveTextBatch(parent context.Context, request TextBatchR
 			continue
 		}
 		row := found[key]
+		if row.Status == "DISABLED" {
+			continue
+		}
 		result.Items[index].Text = row.TargetText
 		if _, exists := used[row.ID]; !exists {
 			result.UsedIDs = append(result.UsedIDs, row.ID)

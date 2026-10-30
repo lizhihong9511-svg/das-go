@@ -14,9 +14,9 @@ var categoryCode = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
 func hash(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 func identity(t Translation) string {
-	return hash(t.ResourceCode + "\x00" + t.FieldCode + "\x00" + t.SourceLang + "\x00" + t.SourceHash + "\x00" + t.TargetLang)
+	return hash(t.SourceLang + "\x00" + t.SourceHash + "\x00" + t.TargetLang)
 }
-func cacheKey(t Translation) string { return "das:i18n:trans:v2:" + identity(t) }
+func cacheKey(t Translation) string { return "das:i18n:trans:v4:" + identity(t) }
 func location(r Rule) string {
 	return r.ServiceCode + "\x00" + r.HTTPMethod + "\x00" + r.RoutePattern + "\x00" + r.FieldPath
 }

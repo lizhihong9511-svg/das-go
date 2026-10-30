@@ -118,5 +118,5 @@ func (f *Foundation) managementRuleImportApply(c *gin.Context) {
 			return
 		}
 	}
-	managementResponse(c, code, 200, gin.H{"import": result, "status": gin.H{"releaseId": result.ReleaseID, "saved": result.Saved, "status": "UNKNOWN", "scope": "CURRENT_INSTANCE", "reason": "STATUS_UNAVAILABLE"}}, nil)
+	managementResponse(c, code, 200, gin.H{"import": result, "status": gin.H{"savedVersion": result.SavedVersion, "releaseId": result.ReleaseID, "saved": result.Saved, "status": "UNKNOWN", "scope": "CURRENT_INSTANCE", "reason": "STATUS_UNAVAILABLE"}}, nil)
 }

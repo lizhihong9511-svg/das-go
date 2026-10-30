@@ -42,10 +42,11 @@ func translationView(row Translation) TranslationView {
 		value := row.TranslateSource
 		source = &value
 	}
-	return TranslationView{ID: strconv.FormatUint(row.ID, 10), Version: strconv.FormatUint(row.Version, 10), ResourceCode: row.ResourceCode, FieldCode: row.FieldCode, SourceLang: row.SourceLang, TargetLang: row.TargetLang, SourceText: row.SourceText, TargetText: text, TranslateSource: source, Status: row.Status, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, LastUsedAt: row.LastUsedAt}
+	return TranslationView{ID: strconv.FormatUint(row.ID, 10), Version: strconv.FormatUint(row.Version, 10), ResourceCode: "", FieldCode: "", SourceLang: row.SourceLang, TargetLang: row.TargetLang, SourceText: row.SourceText, TargetText: text, TranslateSource: source, Status: row.Status, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, LastUsedAt: row.LastUsedAt}
 }
 
 type translationSearch struct {
+	SourceLang   string `json:"sourceLang,omitempty"`
 	TargetLang   string `json:"targetLang"`
 	Keyword      string `json:"keyword,omitempty"`
 	SearchMode   string `json:"searchMode,omitempty"`
@@ -92,7 +93,7 @@ func (e *Engine) translationDetail(ctx context.Context, id uint64) (TranslationV
 	var row Translation
 	err := e.translationConnection(ctx, func(db *gorm.DB) error { return db.Select(translationManagementColumns).First(&row, id).Error })
 	if err == gorm.ErrRecordNotFound {
-		err = errManagementNotFound
+		err = e.translationConnection(ctx, func(db *gorm.DB) error { return translationNotFound(db, id) })
 	}
 	return translationView(row), err
 }
@@ -110,7 +111,7 @@ func (e *Engine) modifyTranslation(ctx context.Context, id, version uint64, text
 				var prior Translation
 				if err := tx.Select("id", "version", "status").First(&prior, id).Error; err != nil {
 					if err == gorm.ErrRecordNotFound {
-						return errManagementNotFound
+						return translationNotFound(tx, id)
 					}
 					return err
 				}
@@ -161,12 +162,12 @@ func validateTranslationSearch(s *translationSearch) error {
 	if s.TargetLang == "" {
 		s.TargetLang = "en"
 	}
-	if s.TargetLang != "en" {
+	if !supportedSourceLanguage(s.TargetLang) || (s.SourceLang != "" && !supportedSourceLanguage(s.SourceLang)) {
 		return errManagementInvalid
 	}
 	s.Keyword = strings.TrimSpace(s.Keyword)
 	// The legacy/default contains mode stays absent from the canonical cursor
-	// filter, so existing clients and cursors keep their original semantics.
+	// filter, so both keyword-query spellings retain the same semantics.
 	if s.SearchMode == "contains" {
 		s.SearchMode = ""
 	}
@@ -176,10 +177,9 @@ func validateTranslationSearch(s *translationSearch) error {
 	if !utf8.ValidString(s.Keyword) || (s.SearchMode == "exact" && len(s.Keyword) > sharedMaxText) || (s.SearchMode == "" && utf8.RuneCountInString(s.Keyword) > 128) {
 		return errManagementInvalid
 	}
-	if s.ResourceCode != "" && !categoryCode.MatchString(s.ResourceCode) {
-		return errManagementInvalid
-	}
-	if s.FieldCode != "" && !categoryCode.MatchString(s.FieldCode) {
+	// Shared records have no interface/field ownership. Reject retired filters
+	// explicitly instead of silently widening an old client's query.
+	if s.ResourceCode != "" || s.FieldCode != "" {
 		return errManagementInvalid
 	}
 	if s.Source != "" && s.Source != "AUTO" && s.Source != "MANUAL" {
@@ -245,7 +245,7 @@ func decodeTranslationCursor(raw string, s translationSearch) (*translationCurso
 		return nil, errManagementCursor
 	}
 	canonical, _ := json.Marshal(s)
-	if cursor.Version != 1 || cursor.Filter != hash(string(canonical)) || cursor.AnchorID == 0 || cursor.BeforeID == 0 || cursor.AnchorTime.IsZero() || cursor.BeforeTime.IsZero() {
+	if cursor.Version != 2 || cursor.Filter != hash(string(canonical)) || cursor.AnchorID == 0 || cursor.BeforeID == 0 || cursor.AnchorTime.IsZero() || cursor.BeforeTime.IsZero() {
 		return nil, errManagementCursor
 	}
 	if cursor.AnchorOrder == 0 && cursor.BeforeOrder == 0 {
@@ -282,7 +282,7 @@ func (e *Engine) listTranslations(ctx context.Context, search translationSearch,
 		if cursor != nil && ((sqlite && cursor.AnchorOrder == 0) || (!sqlite && cursor.AnchorOrder != 0)) {
 			return errManagementCursor
 		}
-		for _, filter := range []struct{ column, value string }{{"resource_code", search.ResourceCode}, {"field_code", search.FieldCode}, {"translate_source", search.Source}, {"status", search.Status}} {
+		for _, filter := range []struct{ column, value string }{{"source_lang", search.SourceLang}, {"translate_source", search.Source}, {"status", search.Status}} {
 			if filter.value != "" {
 				q = q.Where(filter.column+" = ?", filter.value)
 			}
@@ -349,7 +349,7 @@ func (e *Engine) listTranslations(ctx context.Context, search translationSearch,
 	if page.HasNext {
 		last := rows[len(rows)-1]
 		canonical, _ := json.Marshal(search)
-		data, _ := json.Marshal(translationCursor{Version: 1, Filter: hash(string(canonical)), AnchorTime: anchorTime, AnchorID: anchorID, BeforeTime: last.CreatedAt, BeforeID: last.ID, AnchorOrder: anchorOrder, BeforeOrder: last.ManagementOrder})
+		data, _ := json.Marshal(translationCursor{Version: 2, Filter: hash(string(canonical)), AnchorTime: anchorTime, AnchorID: anchorID, BeforeTime: last.CreatedAt, BeforeID: last.ID, AnchorOrder: anchorOrder, BeforeOrder: last.ManagementOrder})
 		raw := base64.RawURLEncoding.EncodeToString(data)
 		page.NextCursor = &raw
 	}

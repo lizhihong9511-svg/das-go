@@ -45,7 +45,7 @@ const managementWriteBudget = 10 * time.Second
 
 type ruleSnapshotChanges func(*gorm.DB, Release, []Rule, *Catalog) ([]publicationChange, error)
 
-// PublishRules saves a complete immutable snapshot. Applying that snapshot to an
+// PublishRules updates only changed locations in the single current rule set. Applying that snapshot to an
 // instance is a separate operation: a successful commit must remain distinguishable
 // from a failed instance reload.
 func (e *Engine) PublishRules(ctx context.Context, request PublishRequest, catalog *Catalog) (Release, error) {
@@ -66,7 +66,7 @@ func (e *Engine) PublishRules(ctx context.Context, request PublishRequest, catal
 }
 
 // The caller holds catalogMu. Selection runs inside every transaction attempt,
-// before archiving the current release, so imports never race an online edit.
+// before updating the current configuration, so imports never race an online edit.
 func (e *Engine) publishRuleSnapshot(ctx context.Context, base uint64, catalogVersion string, catalog *Catalog, selectChanges ruleSnapshotChanges) (Release, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, managementWriteBudget)
 	defer cancel()
@@ -110,7 +110,7 @@ func (e *Engine) publishRuleSnapshot(ctx context.Context, base uint64, catalogVe
 				}
 				var previous []Rule
 				if currentID != 0 {
-					if err := tx.Where("release_id = ?", currentID).Find(&previous).Error; err != nil {
+					if err := tx.Where("release_id = ?", currentRuleSet).Find(&previous).Error; err != nil {
 						return err
 					}
 				}
@@ -122,39 +122,25 @@ func (e *Engine) publishRuleSnapshot(ctx context.Context, base uint64, catalogVe
 				if err != nil {
 					return err
 				}
-				if len(changes) == 0 {
+				rules := mergePublishedRules(previous, changes, currentRuleSet)
+				changed, err := persistCurrentRules(tx, previous, rules)
+				if err != nil {
+					return err
+				}
+				if !changed {
 					saved, written = head, false
 					return nil
 				}
-				if currentID != 0 {
-					archived := tx.Model(&Release{}).Where("id = ? AND status = ?", base, "PUBLISHED").UpdateColumn("status", "ARCHIVED")
-					if archived.Error != nil {
-						return archived.Error
-					}
-					if archived.RowsAffected != 1 {
-						return ErrRuleVersionConflict
-					}
-				}
-				release := Release{Status: "PUBLISHED", BaseVersion: base, CreatedAt: time.Now().UTC()}
-				if err := tx.Create(&release).Error; err != nil {
+				release := Release{ID: head.ID + 1, Status: "PUBLISHED", BaseVersion: base, CreatedAt: time.Now().UTC(), CatalogVersion: catalogVersion, DefaultSourceLang: e.defaultSourceLang}
+				release.ServiceVersions, err = nextServiceVersions(head, publicationCatalog, publicationCatalog, previous, rules, release.ID)
+				if err != nil {
 					return err
 				}
-				rules := mergePublishedRules(previous, changes, release.ID)
-				if len(current) == 1 && current[0].CatalogVersion != "" {
-					release.CatalogVersion = current[0].CatalogVersion
-					var versionErr error
-					release.ServiceVersions, versionErr = nextServiceVersions(current[0], publicationCatalog, publicationCatalog, previous, rules, release.ID)
-					if versionErr != nil {
-						return versionErr
-					}
-					if err := tx.Model(&release).Updates(map[string]any{"catalog_version": release.CatalogVersion, "service_versions": release.ServiceVersions}).Error; err != nil {
-						return err
-					}
+				if err = saveCurrentHead(tx, head, release); err != nil {
+					return err
 				}
-				if len(rules) > 0 {
-					if err := tx.CreateInBatches(rules, 100).Error; err != nil {
-						return err
-					}
+				if err = cleanupCatalogCandidates(tx, time.Now().UTC()); err != nil {
+					return err
 				}
 				saved, written = release, true
 				return nil
@@ -217,7 +203,7 @@ func publicationChanges(changes []RouteChange, catalog *Catalog) ([]publicationC
 			}
 			supported := displayFieldSupported(route, field)
 			if fieldChange.Enabled && !supported {
-				return nil, fmt.Errorf("%w: field is not supported for Chinese to English display", ErrRuleInvalid)
+				return nil, fmt.Errorf("%w: field is not supported for configured display translation", ErrRuleInvalid)
 			}
 			if fieldChange.Enabled && !field.Connected {
 				return nil, fmt.Errorf("%w: response exit is not connected", ErrRuleInvalid)
@@ -232,7 +218,7 @@ func publicationChanges(changes []RouteChange, catalog *Catalog) ([]publicationC
 			}
 			rule := Rule{ServiceCode: route.ServiceCode, HTTPMethod: route.HTTPMethod, RoutePattern: route.RoutePattern,
 				FieldPath: field.FieldPath, ResourceCode: field.ResourceCode, FieldCode: field.FieldCode,
-				SourceLangMode: "FIXED", SourceLang: field.SourceLang, Enabled: fieldChange.Enabled}
+				SourceLangMode: "INHERIT", SourceLang: field.SourceLang, Enabled: fieldChange.Enabled}
 			key := location(rule)
 			if seenLocations[key] {
 				return nil, fmt.Errorf("%w: duplicate field location", ErrRuleInvalid)

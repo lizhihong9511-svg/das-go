@@ -204,7 +204,7 @@ var (
 )
 
 func svgLabelTranslation(row Translation) bool {
-	return row.ResourceCode == "svg_diagram" && row.FieldCode == "label" && row.SourceLang == "zh-CN" && row.TargetLang == "en"
+	return row.SceneCode == "graph_svg_label" && translationNeeded(row.SourceLang, row.TargetLang)
 }
 
 func svgLabelUnit(word string) bool {

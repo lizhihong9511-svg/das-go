@@ -77,7 +77,7 @@ func (e *Engine) translationCacheSnapshot() translationCacheSnapshot {
 }
 
 func (s translationCacheSnapshot) key(id string) string {
-	return "das:i18n:trans:v3:" + s.namespace + ":" + strconv.FormatUint(s.epoch, 10) + ":" + id
+	return "das:i18n:trans:v4:" + s.namespace + ":" + strconv.FormatUint(s.epoch, 10) + ":" + id
 }
 
 // The single config writer rotates after a committed manual/state change and
@@ -87,26 +87,28 @@ func (s translationCacheSnapshot) key(id string) string {
 func (e *Engine) rotateCacheEpoch() { e.cacheEpoch.Add(1) }
 
 type translationCacheValue struct {
-	Schema          int    `json:"schema"`
-	ID              uint64 `json:"id"`
-	Version         uint64 `json:"version"`
-	ResourceCode    string `json:"resourceCode"`
-	FieldCode       string `json:"fieldCode"`
-	SourceLang      string `json:"sourceLang"`
-	SourceHash      string `json:"sourceHash"`
-	TargetLang      string `json:"targetLang"`
-	TargetText      string `json:"targetText"`
-	TranslateSource string `json:"translateSource"`
-	Locked          bool   `json:"locked"`
-	Status          string `json:"status"`
+	UsageServiceMask uint64 `json:"usageServiceMask"`
+	Schema           int    `json:"schema"`
+	ID               uint64 `json:"id"`
+	Version          uint64 `json:"version"`
+	ResourceCode     string `json:"resourceCode"`
+	FieldCode        string `json:"fieldCode"`
+	SourceLang       string `json:"sourceLang"`
+	SourceHash       string `json:"sourceHash"`
+	SourceText       string `json:"sourceText"`
+	TargetLang       string `json:"targetLang"`
+	TargetText       string `json:"targetText"`
+	TranslateSource  string `json:"translateSource"`
+	Locked           bool   `json:"locked"`
+	Status           string `json:"status"`
 }
 
 func cacheValue(t Translation) translationCacheValue {
-	return translationCacheValue{Schema: 1, ID: t.ID, Version: t.Version, ResourceCode: t.ResourceCode, FieldCode: t.FieldCode, SourceLang: t.SourceLang, SourceHash: t.SourceHash, TargetLang: t.TargetLang, TargetText: t.TargetText, TranslateSource: t.TranslateSource, Locked: t.Locked, Status: t.Status}
+	return translationCacheValue{Schema: 3, UsageServiceMask: t.UsageServiceMask, ID: t.ID, Version: t.Version, ResourceCode: t.ResourceCode, FieldCode: t.FieldCode, SourceLang: t.SourceLang, SourceHash: t.SourceHash, SourceText: t.SourceText, TargetLang: t.TargetLang, TargetText: t.TargetText, TranslateSource: t.TranslateSource, Locked: t.Locked, Status: t.Status}
 }
 
 func (v translationCacheValue) translation() Translation {
-	return Translation{ID: v.ID, Version: v.Version, ResourceCode: v.ResourceCode, FieldCode: v.FieldCode, SourceLang: v.SourceLang, SourceHash: v.SourceHash, TargetLang: v.TargetLang, TargetText: v.TargetText, TranslateSource: v.TranslateSource, Locked: v.Locked, Status: v.Status}
+	return Translation{UsageServiceMask: v.UsageServiceMask, ID: v.ID, Version: v.Version, ResourceCode: v.ResourceCode, FieldCode: v.FieldCode, SourceLang: v.SourceLang, SourceHash: v.SourceHash, SourceText: v.SourceText, TargetLang: v.TargetLang, TargetText: v.TargetText, TranslateSource: v.TranslateSource, Locked: v.Locked, Status: v.Status}
 }
 
 func cacheable(t Translation) bool {
@@ -140,12 +142,12 @@ func (e *Engine) readTranslationCache(ctx context.Context, snapshot translationC
 				continue
 			}
 			var cached translationCacheValue
-			if len(data) > 128*1024 || json.Unmarshal([]byte(data), &cached) != nil || cached.Schema != 1 {
+			if len(data) > 128*1024 || json.Unmarshal([]byte(data), &cached) != nil || cached.Schema != 3 {
 				e.cacheErrors.Add(1)
 				continue
 			}
 			row := cached.translation()
-			if !cacheable(row) || identity(row) != ids[i] {
+			if !cacheable(row) || identity(row) != ids[i] || row.SourceText != want[ids[i]].SourceText {
 				e.cacheErrors.Add(1)
 				continue
 			}

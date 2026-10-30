@@ -37,10 +37,9 @@ func (e *Engine) managementRules(ctx context.Context, id *uint64) (Release, []Ru
 	err := e.translationConnection(ctx, func(db *gorm.DB) error {
 		return db.Transaction(func(tx *gorm.DB) error {
 			var err error
-			if id == nil {
-				release, err = latest(tx)
-			} else {
-				err = tx.Where("id = ? AND status IN ?", *id, []string{"PUBLISHED", "ARCHIVED"}).First(&release).Error
+			release, err = latest(tx)
+			if err == nil && id != nil && *id != release.ID {
+				return errManagementGone
 			}
 			if err == gorm.ErrRecordNotFound {
 				return errManagementNotFound
@@ -51,7 +50,7 @@ func (e *Engine) managementRules(ctx context.Context, id *uint64) (Release, []Ru
 			if release.ID == 0 {
 				return nil
 			}
-			if err = tx.Where("release_id = ?", release.ID).Order("id").Limit(10001).Find(&rules).Error; err != nil {
+			if err = tx.Where("release_id = ?", currentRuleSet).Order("id").Limit(10001).Find(&rules).Error; err != nil {
 				return err
 			}
 			if len(rules) > 10000 {
@@ -61,23 +60,6 @@ func (e *Engine) managementRules(ctx context.Context, id *uint64) (Release, []Ru
 		})
 	})
 	return release, rules, err
-}
-
-type ReleaseView struct {
-	CatalogVersion       string    `json:"catalogVersion"`
-	CatalogCompatibility string    `json:"catalogCompatibility"`
-	ReleaseID            string    `json:"releaseId"`
-	BaseVersion          string    `json:"baseVersion"`
-	Status               string    `json:"status"`
-	PublishedAt          time.Time `json:"publishedAt"`
-}
-
-func releaseView(release Release) ReleaseView {
-	compatibility := "SNAPSHOT"
-	if release.CatalogVersion == "" {
-		compatibility = "LEGACY_UNAVAILABLE"
-	}
-	return ReleaseView{CatalogVersion: release.CatalogVersion, CatalogCompatibility: compatibility, ReleaseID: strconv.FormatUint(release.ID, 10), BaseVersion: strconv.FormatUint(release.BaseVersion, 10), Status: release.Status, PublishedAt: release.CreatedAt}
 }
 
 type FieldIntegration struct {
@@ -98,6 +80,8 @@ type ServiceLoadView struct {
 }
 
 type ReleaseStatusView struct {
+	SavedVersion     string            `json:"savedVersion"`
+	CurrentVersion   string            `json:"currentVersion"`
 	ReleaseID        string            `json:"releaseId"`
 	PublishedVersion string            `json:"publishedVersion"`
 	Saved            bool              `json:"saved"`
@@ -112,7 +96,7 @@ type ReleaseStatusView struct {
 }
 
 func (f *Foundation) releaseStatus(ctx context.Context, id uint64, catalog *Catalog) (ReleaseStatusView, error) {
-	selected, rules, err := f.engine.managementRules(ctx, &id)
+	selected, rules, err := f.engine.managementRules(ctx, nil)
 	if err != nil {
 		return ReleaseStatusView{}, err
 	}
@@ -134,7 +118,7 @@ func (f *Foundation) releaseStatus(ctx context.Context, id uint64, catalog *Cata
 			compiledCompatible = loadedSnapshot.ServiceCatalogVersions[f.engine.service] == ServiceCatalogVersion(f.engine.compiledCatalog, f.engine.service)
 		}
 	}
-	view := ReleaseStatusView{ReleaseID: strconv.FormatUint(selected.ID, 10), PublishedVersion: strconv.FormatUint(current.ID, 10), Saved: true, Status: "LOADING", Scope: "CURRENT_INSTANCE", LoadedVersion: strconv.FormatUint(loaded, 10), DisplayEnabled: f.display, Services: []ServiceLoadView{}}
+	view := ReleaseStatusView{SavedVersion: strconv.FormatUint(id, 10), CurrentVersion: strconv.FormatUint(current.ID, 10), ReleaseID: strconv.FormatUint(id, 10), PublishedVersion: strconv.FormatUint(current.ID, 10), Saved: true, Status: "LOADING", Scope: "CURRENT_INSTANCE", LoadedVersion: strconv.FormatUint(loaded, 10), DisplayEnabled: f.display, Services: []ServiceLoadView{}}
 	if loaded >= id {
 		view.Status = "LOADED"
 	}
@@ -147,7 +131,7 @@ func (f *Foundation) releaseStatus(ctx context.Context, id uint64, catalog *Cata
 			view.Reason = &reason
 		}
 	}
-	if selected.ID < current.ID {
+	if id < current.ID {
 		view.Status = "SUPERSEDED"
 	}
 	routeByKey := make(map[string]CatalogRoute, len(catalog.Routes))
@@ -176,7 +160,7 @@ func (f *Foundation) releaseStatus(ctx context.Context, id uint64, catalog *Cata
 				for _, field := range route.Fields {
 					if field.FieldPath == rule.FieldPath {
 						item.FieldID = field.ID
-						item.Connected = sharedFieldAllowed(route, field) && rule.SourceLangMode == "FIXED" && rule.SourceLang == field.SourceLang && rule.ResourceCode == field.ResourceCode && rule.FieldCode == field.FieldCode
+						item.Connected = sharedFieldAllowed(route, field) && (rule.SourceLangMode == "INHERIT" || rule.SourceLangMode == "FIXED") && rule.SourceLang == field.SourceLang && rule.ResourceCode == field.ResourceCode && rule.FieldCode == field.FieldCode
 						break
 					}
 				}
@@ -186,7 +170,7 @@ func (f *Foundation) releaseStatus(ctx context.Context, id uint64, catalog *Cata
 				fields := localBindings[routeKey(rule.ServiceCode, rule.HTTPMethod, rule.RoutePattern)]
 				locallyBound = len(localDisplayRules([]Rule{rule}, fields)) > 0
 			}
-			item.Active = item.Connected && service.Code == f.engine.service && compiledCompatible && locallyBound && f.display && rule.Enabled && loaded == id && view.Status == "LOADED"
+			item.Active = item.Connected && supportedSourceLanguage(f.engine.ruleSourceLanguage(rule)) && service.Code == f.engine.service && compiledCompatible && locallyBound && f.display && rule.Enabled && loaded == current.ID && (view.Status == "LOADED" || view.Status == "SUPERSEDED")
 			if item.Connected {
 				item.Reason = "CONNECTED"
 				if service.Code != f.engine.service {
@@ -195,9 +179,11 @@ func (f *Foundation) releaseStatus(ctx context.Context, id uint64, catalog *Cata
 					item.Reason = "DISPLAY_DISABLED"
 				} else if !rule.Enabled {
 					item.Reason = "RULE_DISABLED"
+				} else if !supportedSourceLanguage(f.engine.ruleSourceLanguage(rule)) {
+					item.Reason = "UNKNOWN_SOURCE_LANGUAGE"
 				} else if !compiledCompatible || !locallyBound {
 					item.Reason = "CATALOG_VERSION_CHANGED"
-				} else if loaded != id || view.Status != "LOADED" {
+				} else if loaded != current.ID || (view.Status != "LOADED" && view.Status != "SUPERSEDED") {
 					item.Reason = "VERSION_NOT_ACTIVE"
 				}
 			}

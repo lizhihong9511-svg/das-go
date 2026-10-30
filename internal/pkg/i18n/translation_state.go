@@ -10,8 +10,8 @@ import (
 )
 
 // setTranslationEnabled deliberately does not change translation provenance or
-// manual protection. Only ready translations can be disabled; enabling never
-// starts a model job or repairs missing text implicitly.
+// manual protection. Enabling a migrated decision without saved text leaves it
+// pending; only a subsequent translation request may generate that text.
 func (e *Engine) setTranslationEnabled(ctx context.Context, id, version uint64, enabled bool) (TranslationView, error) {
 	if id == 0 || version == 0 {
 		return TranslationView{}, errManagementInvalid
@@ -25,22 +25,25 @@ func (e *Engine) setTranslationEnabled(ctx context.Context, id, version uint64, 
 			transactionErr := db.Transaction(func(tx *gorm.DB) error {
 				if err := tx.Select(translationManagementColumns).First(&row, id).Error; err != nil {
 					if err == gorm.ErrRecordNotFound {
-						return errManagementNotFound
+						return translationNotFound(tx, id)
 					}
 					return err
 				}
 				if row.Version != version {
 					return errTranslationVersion
 				}
-				if row.Status != "READY" && row.Status != "DISABLED" {
+				if row.Status != "READY" && row.Status != "DISABLED" && row.Status != "PENDING" {
 					return errManagementInvalid
 				}
 				status := "DISABLED"
 				if enabled {
-					if strings.TrimSpace(row.TargetText) == "" || !utf8.ValidString(row.TargetText) || len(row.TargetText) > sharedMaxText {
+					if !utf8.ValidString(row.TargetText) || len(row.TargetText) > sharedMaxText {
 						return errManagementInvalid
 					}
 					status = "READY"
+					if strings.TrimSpace(row.TargetText) == "" {
+						status = "PENDING"
+					}
 				}
 				if row.Status == status {
 					return nil

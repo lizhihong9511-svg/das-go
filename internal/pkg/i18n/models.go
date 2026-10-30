@@ -21,36 +21,39 @@ type Rule struct {
 func (Rule) TableName() string { return "sys_i18n_rule" }
 
 type Release struct {
-	ID          uint64    `json:"id" gorm:"primaryKey"`
-	Status      string    `json:"status" gorm:"size:16;index"`
-	BaseVersion uint64    `json:"baseVersion"`
-	CreatedAt   time.Time `json:"createdAt"`
-	CatalogVersion string `json:"catalogVersion" gorm:"size:64"`
-	ServiceVersions string `json:"-" gorm:"type:text"`
+	ID                uint64    `json:"id" gorm:"primaryKey"`
+	Status            string    `json:"status" gorm:"size:16;index"`
+	BaseVersion       uint64    `json:"baseVersion"`
+	CreatedAt         time.Time `json:"createdAt"`
+	CatalogVersion    string    `json:"catalogVersion" gorm:"size:64"`
+	ServiceVersions   string    `json:"-" gorm:"type:text"`
+	DefaultSourceLang string    `json:"defaultSourceLang"`
 }
 
 func (Release) TableName() string { return "sys_i18n_rule_release" }
 
 type Translation struct {
-	ID              uint64     `json:"id" gorm:"primaryKey"`
-	ResourceCode    string     `json:"resourceCode" gorm:"size:128;uniqueIndex:translation_identity"`
-	FieldCode       string     `json:"fieldCode" gorm:"size:128;uniqueIndex:translation_identity"`
-	SourceLang      string     `json:"sourceLang" gorm:"size:16;default:'';uniqueIndex:translation_identity"`
-	SourceText      string     `json:"sourceText" gorm:"type:text"`
-	SourceHash      string     `json:"sourceHash" gorm:"size:64;uniqueIndex:translation_identity;index"`
-	TargetLang      string     `json:"targetLang" gorm:"size:16;uniqueIndex:translation_identity"`
-	TargetText      string     `json:"targetText" gorm:"type:text"`
-	TranslateSource string     `json:"translateSource" gorm:"size:16"`
-	Locked          bool       `json:"locked"`
-	Status          string     `json:"status" gorm:"size:16;index"`
-	Version         uint64     `json:"version"`
-	Attempts        int        `json:"attempts"`
-	LeaseUntil      time.Time  `json:"leaseUntil"`
-	NextAttemptAt   time.Time  `json:"nextAttemptAt"`
-	LastError       string     `json:"lastError" gorm:"type:text"`
-	CreatedAt       time.Time  `json:"createdAt"`
-	UpdatedAt       time.Time  `json:"updatedAt"`
-	LastUsedAt      *time.Time `json:"lastUsedAt"`
+	UsageServiceMask uint64     `json:"-" gorm:"not null;default:0"`
+	SceneCode        string     `json:"-" gorm:"-"`
+	ID               uint64     `json:"id" gorm:"primaryKey"`
+	ResourceCode     string     `json:"resourceCode" gorm:"size:128"`
+	FieldCode        string     `json:"fieldCode" gorm:"size:128"`
+	SourceLang       string     `json:"sourceLang" gorm:"size:16;default:'';uniqueIndex:translation_identity"`
+	SourceText       string     `json:"sourceText" gorm:"type:text"`
+	SourceHash       string     `json:"sourceHash" gorm:"size:64;uniqueIndex:translation_identity;index"`
+	TargetLang       string     `json:"targetLang" gorm:"size:16;uniqueIndex:translation_identity"`
+	TargetText       string     `json:"targetText" gorm:"type:text"`
+	TranslateSource  string     `json:"translateSource" gorm:"size:16"`
+	Locked           bool       `json:"locked"`
+	Status           string     `json:"status" gorm:"size:16;index"`
+	Version          uint64     `json:"version"`
+	Attempts         int        `json:"attempts"`
+	LeaseUntil       time.Time  `json:"leaseUntil"`
+	NextAttemptAt    time.Time  `json:"nextAttemptAt"`
+	LastError        string     `json:"lastError" gorm:"type:text"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	UpdatedAt        time.Time  `json:"updatedAt"`
+	LastUsedAt       *time.Time `json:"lastUsedAt"`
 }
 
 func (Translation) TableName() string { return "sys_i18n_translation" }

@@ -54,8 +54,8 @@ func migrateSchema(db *gorm.DB) error {
 				return err
 			}
 			if count == 0 {
-				if !tx.Migrator().HasColumn(&Translation{}, "LastUsedAt") {
-					if err := tx.Migrator().AddColumn(&Translation{}, "LastUsedAt"); err != nil {
+				if !tx.Migrator().HasColumn(&legacyV4Translation{}, "LastUsedAt") {
+					if err := tx.Migrator().AddColumn(&legacyV4Translation{}, "LastUsedAt"); err != nil {
 						return err
 					}
 				}
@@ -77,13 +77,35 @@ func migrateSchema(db *gorm.DB) error {
 			if err := tx.Model(&schemaMigration{}).Where("version = ?", 4).Count(&count).Error; err != nil {
 				return err
 			}
-			if count > 0 {
-				return nil
+			if count == 0 {
+				if err := tx.AutoMigrate(&legacyV4Release{}, &CatalogSnapshotRecord{}, &CatalogSyncRecord{}); err != nil {
+					return err
+				}
+				if err := tx.Create(&schemaMigration{Version: 4, Name: "confirmed_service_catalogs", AppliedAt: time.Now().UTC()}).Error; err != nil {
+					return err
+				}
 			}
-			if err := tx.AutoMigrate(&Release{}, &CatalogSnapshotRecord{}, &CatalogSyncRecord{}); err != nil {
+			if err := tx.Model(&schemaMigration{}).Where("version = ?", 5).Count(&count).Error; err != nil {
 				return err
 			}
-			return tx.Create(&schemaMigration{Version: 4, Name: "confirmed_service_catalogs", AppliedAt: time.Now().UTC()}).Error
+			if count == 0 {
+				if err := migrateSharedCurrent(tx); err != nil {
+					return err
+				}
+				if err := tx.Create(&schemaMigration{Version: 5, Name: "shared_translations_current_rules", AppliedAt: time.Now().UTC()}).Error; err != nil {
+					return err
+				}
+			}
+			if err := tx.Model(&schemaMigration{}).Where("version = ?", 6).Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 0 {
+				if err := migrateCompactTranslationUsage(tx); err != nil {
+					return err
+				}
+				return tx.Create(&schemaMigration{Version: 6, Name: "compact_translation_usage", AppliedAt: time.Now().UTC()}).Error
+			}
+			return nil
 		})
 		if err == nil || !retryableMigrationError(err) {
 			return err
@@ -106,8 +128,8 @@ func migrateManagementIndexes(tx *gorm.DB) error {
 	// Exact management lookup deliberately uses the hash index. Repair an old
 	// database whose index was removed independently of its migration ledger.
 	hashIndex := tx.NamingStrategy.IndexName((Translation{}).TableName(), "SourceHash")
-	if !tx.Migrator().HasIndex(&Translation{}, hashIndex) {
-		if err := tx.Migrator().CreateIndex(&Translation{}, hashIndex); err != nil {
+	if !tx.Migrator().HasIndex(&legacyV4Translation{}, hashIndex) {
+		if err := tx.Migrator().CreateIndex(&legacyV4Translation{}, hashIndex); err != nil {
 			return err
 		}
 	}
@@ -123,11 +145,11 @@ func migrateManagementIndexes(tx *gorm.DB) error {
 }
 
 func migrateSourceLanguageIdentity(tx *gorm.DB) error {
-	if err := tx.AutoMigrate(&Release{}, &Rule{}, &Translation{}); err != nil {
+	if err := tx.AutoMigrate(&legacyV4Release{}, &legacyV4Rule{}, &legacyV4Translation{}); err != nil {
 		return err
 	}
 	// NULL and empty both mean unknown; never assign a language by inspecting text.
-	for _, model := range []any{&Translation{}} {
+	for _, model := range []any{&legacyV4Translation{}} {
 		if err := tx.Model(model).Where("source_lang IS NULL").UpdateColumn("source_lang", "").Error; err != nil {
 			return err
 		}
@@ -137,7 +159,7 @@ func migrateSourceLanguageIdentity(tx *gorm.DB) error {
 	for _, index := range []struct {
 		model any
 		name  string
-	}{{&Translation{}, "translation_identity"}} {
+	}{{&legacyV4Translation{}, "translation_identity"}} {
 		if tx.Migrator().HasIndex(index.model, index.name) {
 			if err := tx.Migrator().DropIndex(index.model, index.name); err != nil {
 				return err

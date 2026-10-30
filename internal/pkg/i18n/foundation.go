@@ -273,8 +273,8 @@ func PrepareFoundation(options FoundationOptions, resolve func(string) (*gorm.DB
 	if options.ModelEnabled && translator == nil {
 		return nil, fmt.Errorf("i18n.model.url is required before enabling synchronous translation")
 	}
-	if options.DefaultSourceLang != "" && options.DefaultSourceLang != "zh-CN" {
-		return nil, fmt.Errorf("i18n.default-source-lang must be empty (unknown) or zh-CN for this stage")
+	if options.DefaultSourceLang != "" && !supportedSourceLanguage(options.DefaultSourceLang) {
+		return nil, fmt.Errorf("i18n.default-source-lang must be empty, zh-CN or en")
 	}
 	name := strings.TrimSpace(options.Datasource)
 	if name == "" {
@@ -363,7 +363,7 @@ func (f *Foundation) Bind(router *gin.Engine) {
 			if len(source.Routes[key]) > 0 && source.ServiceCatalogVersions != nil && source.ServiceCatalogVersions[f.engine.service] != compiledVersion {
 				c.Set("das.i18n.catalog-mismatch", true)
 			}
-			if len(approved) > 0 && locale.FromRequest(c.Request) == locale.English && !locale.IsRaw(c.Request.Context()) {
+			if f.engine.rulesNeedTranslation(approved, locale.FromRequest(c.Request)) && !locale.IsRaw(c.Request.Context()) {
 				ctx, cancel := context.WithTimeout(c.Request.Context(), PilotRequestBudget)
 				defer cancel()
 				c.Request = c.Request.WithContext(ctx)

@@ -167,7 +167,7 @@ func (e *Engine) resolveMissing(ctx context.Context, want, found map[string]Tran
 		return
 	}
 	// Sorting makes batches stable and groups all language pairs without relying
-	// on Go map order. Semantic identities remain separate even for equal text.
+	// on Go map order. Equal texts share one identity across locations.
 	keys := make([]string, 0, len(want))
 	for key := range want {
 		row, ok := found[key]
@@ -264,7 +264,7 @@ func (e *Engine) resolveBatch(ctx context.Context, keys []string, want, found ma
 		case <-ctx.Done():
 			return
 		case <-f.done:
-			if usable(f.value) {
+			if f.value.ID != 0 {
 				found[keys[i]] = f.value
 			}
 		}
@@ -439,6 +439,7 @@ func (e *Engine) saveTranslations(ctx context.Context, keys []string, want, prev
 				now := time.Now().UTC()
 				if !exists {
 					row := want[key]
+					row.ResourceCode, row.FieldCode = "", ""
 					row.TargetText, row.Status, row.TranslateSource = texts[i], "READY", "AUTO"
 					row.CreatedAt, row.UpdatedAt = now, now
 					if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {

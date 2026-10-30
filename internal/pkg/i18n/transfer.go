@@ -24,11 +24,12 @@ import (
 var transferTables = []string{
 	"sys_i18n_schema_migration", "sys_i18n_rule_release", "sys_i18n_rule", "sys_i18n_translation",
 	"sys_i18n_catalog_snapshot", "sys_i18n_catalog_sync",
+	"sys_i18n_translation_location", "sys_i18n_translation_retired",
 }
 
 const (
 	transferMinSchemaVersion = 2
-	transferMaxSchemaVersion = 4
+	transferMaxSchemaVersion = 6
 )
 
 // TransferOptions requires an explicit acknowledgement that internationalization
@@ -88,16 +89,16 @@ func TransferSQLite(ctx context.Context, options TransferOptions) (TransferResul
 	// Force the snapshot before opening or changing the target.
 	var version uint64
 	if err := read.QueryRowContext(ctx, "SELECT max(version) FROM sys_i18n_schema_migration").Scan(&version); err != nil || version < transferMinSchemaVersion || version > transferMaxSchemaVersion {
-		return result, fmt.Errorf("source must have supported i18n schema version 2, 3 or 4; use a matching migration tool or upgrade the existing service first (version=%d, error=%v)", version, err)
+		return result, fmt.Errorf("source must have supported i18n schema version 2 through 6; use a matching migration tool or upgrade the existing service first (version=%d, error=%v)", version, err)
 	}
-	tables := transferTables
-	if version < 4 {
-		tables = transferTables[:4]
-		for _, table := range transferTables[4:] {
-			var present int
-			if err := read.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE name=?", table).Scan(&present); err != nil || present != 0 {
-				return result, fmt.Errorf("legacy source contains unexpected catalog schema %s: %v", table, err)
-			}
+	tables := transferTablesForVersion(version)
+	for _, table := range transferTables {
+		if transferContains(tables, table) {
+			continue
+		}
+		var present int
+		if err := read.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE name=?", table).Scan(&present); err != nil || present != 0 {
+			return result, fmt.Errorf("source schema version %d contains unexpected table %s: %v", version, table, err)
 		}
 	}
 	for _, table := range tables {
@@ -129,7 +130,7 @@ func TransferSQLite(ctx context.Context, options TransferOptions) (TransferResul
 				return err
 			}
 			if found == 0 {
-				if version >= 4 || table != "sys_i18n_catalog_snapshot" && table != "sys_i18n_catalog_sync" {
+				if transferContains(tables, table) {
 					allExist = false
 				}
 				continue
@@ -144,27 +145,17 @@ func TransferSQLite(ctx context.Context, options TransferOptions) (TransferResul
 					return fmt.Errorf("target has an unsupported i18n schema version: %d (%v)", latest, err)
 				}
 			}
-			if version >= 4 || table != "sys_i18n_catalog_snapshot" && table != "sys_i18n_catalog_sync" {
+			if transferContains(tables, table) {
 				existing = append(existing, fingerprint)
+			} else {
+				// Extra schema is not an identical copy, even when its rows are empty.
+				allExist = false
 			}
 			if table != "sys_i18n_schema_migration" && fingerprint.Rows > 0 {
 				empty = false
 			}
 		}
 		if allExist && reflect.DeepEqual(existing, result.Tables) {
-			// Additional v4 rows must never be discarded by a legacy import.
-			for _, table := range transferTables[len(tables):] {
-				var present int
-				if err := connection.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&present); err != nil {
-					return err
-				}
-				if present > 0 {
-					var count int
-					if err := connection.QueryRowContext(ctx, "SELECT count(*) FROM "+quoteTransferIdentifier(table)).Scan(&count); err != nil || count > 0 {
-						return fmt.Errorf("target contains different i18n data in %s: %v", table, err)
-					}
-				}
-			}
 			if err := compareTransferSequences(ctx, read, connection); err != nil {
 				return err
 			}
@@ -230,10 +221,22 @@ func initializeTransferSchema(tx *gorm.DB, version uint64) error {
 			return err
 		}
 	}
-	if version >= 4 {
+	if version == 6 {
 		return Migrate(tx)
 	}
-	if err := tx.AutoMigrate(&schemaMigration{}, &transferLegacyRelease{}, &Rule{}, &Translation{}); err != nil {
+	if version == 5 {
+		if err := tx.AutoMigrate(&schemaMigration{}, &legacyV5Release{}, &legacyV4Rule{}, &legacyV5Translation{}, &CatalogSnapshotRecord{}, &CatalogSyncRecord{}, &legacyV5TranslationLocation{}, &RetiredTranslation{}); err != nil {
+			return err
+		}
+		return migrateManagementIndexes(tx)
+	}
+	if version == 4 {
+		if err := tx.AutoMigrate(&schemaMigration{}, &legacyV4Release{}, &legacyV4Rule{}, &legacyV4Translation{}, &CatalogSnapshotRecord{}, &CatalogSyncRecord{}); err != nil {
+			return err
+		}
+		return migrateManagementIndexes(tx)
+	}
+	if err := tx.AutoMigrate(&schemaMigration{}, &transferLegacyRelease{}, &legacyV4Rule{}, &legacyV4Translation{}); err != nil {
 		return err
 	}
 	return migrateManagementIndexes(tx)
@@ -370,6 +373,9 @@ func transferColumns(ctx context.Context, db transferQueryer, table string) ([]s
 func walkTransferRows(ctx context.Context, db transferQueryer, table string, columns []string, consume func([]any, []string) error) error {
 	selects := make([]string, 0, len(columns)*2)
 	order := "id"
+	if table == "sys_i18n_translation_retired" {
+		order = "translation_id, service_code"
+	}
 	if table == "sys_i18n_schema_migration" || table == "sys_i18n_catalog_snapshot" {
 		order = "version"
 	}
@@ -497,7 +503,7 @@ func readTransferSequences(ctx context.Context, db transferQueryer) ([]transferS
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE name='sqlite_sequence'").Scan(&count); err != nil || count == 0 {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, "SELECT name,seq FROM sqlite_sequence WHERE name IN ('sys_i18n_rule','sys_i18n_rule_release','sys_i18n_translation') ORDER BY name")
+	rows, err := db.QueryContext(ctx, "SELECT name,seq FROM sqlite_sequence WHERE name IN ('sys_i18n_rule','sys_i18n_rule_release','sys_i18n_translation','sys_i18n_translation_location') ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -518,7 +524,7 @@ func copyTransferSequences(ctx context.Context, source transferQueryer, target t
 	if err != nil {
 		return err
 	}
-	if _, err := target.ExecContext(ctx, "DELETE FROM sqlite_sequence WHERE name IN ('sys_i18n_rule','sys_i18n_rule_release','sys_i18n_translation')"); err != nil {
+	if _, err := target.ExecContext(ctx, "DELETE FROM sqlite_sequence WHERE name IN ('sys_i18n_rule','sys_i18n_rule_release','sys_i18n_translation','sys_i18n_translation_location')"); err != nil {
 		return err
 	}
 	for _, sequence := range sequences {
@@ -539,4 +545,27 @@ func compareTransferSequences(ctx context.Context, source, target transferQuerye
 		return fmt.Errorf("autoincrement sequence verification failed: %v", err)
 	}
 	return nil
+}
+
+func transferContains(tables []string, name string) bool {
+	for _, t := range tables {
+		if t == name {
+			return true
+		}
+	}
+	return false
+}
+
+func transferTablesForVersion(version uint64) []string {
+	if version < 4 {
+		return transferTables[:4]
+	}
+	if version == 4 {
+		return transferTables[:6]
+	}
+	if version == 5 {
+		return transferTables
+	}
+	tables := append([]string{}, transferTables[:6]...)
+	return append(tables, "sys_i18n_translation_retired")
 }

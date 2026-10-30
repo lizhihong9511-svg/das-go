@@ -81,7 +81,7 @@ func (t *ChatTranslator) TranslateFormatted(ctx context.Context, sourceLang, tar
 	if err := ctx.Err(); err != nil {
 		return nil, modelContextError(err)
 	}
-	if sourceLang != "zh-CN" || targetLang != "en" {
+	if !translationNeeded(sourceLang, targetLang) {
 		return nil, modelLocalError("capability")
 	}
 	if len(texts) == 0 || len(texts) > modelClientBatchLimit {
@@ -102,7 +102,7 @@ func (t *ChatTranslator) TranslateFormatted(ctx context.Context, sourceLang, tar
 			return nil, modelLocalError("local_validation")
 		}
 		var rendered bytes.Buffer
-		if err := prompt.Execute(&rendered, modelPromptValues{SourceText: text, SourceLanguage: "简体中文", TargetLanguage: "英语"}); err != nil {
+		if err := prompt.Execute(&rendered, modelPromptValues{SourceText: text, SourceLanguage: modelLanguageName(sourceLang), TargetLanguage: modelLanguageName(targetLang)}); err != nil {
 			return nil, modelLocalError("local_validation")
 		}
 		prompts[i] = rendered.String()

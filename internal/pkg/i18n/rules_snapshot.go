@@ -18,6 +18,7 @@ type sharedRulesGeneration struct {
 }
 
 type serviceRulesSnapshot struct {
+	catalog *Catalog
 	rules   SharedRules
 	allowed map[string]SharedRule
 	body    []byte
@@ -100,8 +101,8 @@ func buildSharedRulesGeneration(source *snapshot, catalog *Catalog) *sharedRules
 				continue
 			}
 			for _, rule := range source.Routes[routeKey(route.ServiceCode, route.HTTPMethod, route.RoutePattern)] {
-				if rule.Enabled && rule.FieldPath == field.FieldPath && rule.ResourceCode == field.ResourceCode && rule.FieldCode == field.FieldCode && rule.SourceLangMode == "FIXED" && rule.SourceLang == field.SourceLang {
-					shared := SharedRule{RouteID: route.ID, FieldID: field.ID, HTTPMethod: route.HTTPMethod, RoutePattern: route.RoutePattern, FieldPath: field.FieldPath, ResourceCode: field.ResourceCode, FieldCode: field.FieldCode, SourceLang: field.SourceLang}
+				if rule.Enabled && rule.FieldPath == field.FieldPath && rule.ResourceCode == field.ResourceCode && rule.FieldCode == field.FieldCode && (rule.SourceLangMode == "INHERIT" || rule.SourceLangMode == "FIXED") && rule.SourceLang == field.SourceLang {
+					shared := SharedRule{RouteID: route.ID, FieldID: field.ID, HTTPMethod: route.HTTPMethod, RoutePattern: route.RoutePattern, FieldPath: field.FieldPath, ResourceCode: field.ResourceCode, FieldCode: field.FieldCode, SourceLang: effectiveSourceLanguage(source.DefaultSourceLang, field.SourceLang)}
 					entry.rules.Rules = append(entry.rules.Rules, shared)
 					entry.allowed[shared.RouteID+"\x00"+shared.FieldID] = shared
 					break
@@ -126,6 +127,7 @@ func buildSharedRulesGeneration(source *snapshot, catalog *Catalog) *sharedRules
 		if source.ServiceVersions != nil {
 			version = source.ServiceVersions[entry.rules.ServiceCode]
 		}
+		entry.catalog = catalog
 		entry.v2 = SharedRulesV2{ServiceCode: entry.rules.ServiceCode, ServiceCatalogVersion: ServiceCatalogVersion(catalog, entry.rules.ServiceCode), ServiceRuleVersion: strconv.FormatUint(version, 10), Rules: entry.rules.Rules}
 		entry.v2Body, _ = json.Marshal(entry.v2)
 		v2Digest := sha256.Sum256(entry.v2Body)

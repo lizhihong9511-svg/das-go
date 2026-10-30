@@ -63,6 +63,7 @@ type CatalogSyncStatus struct {
 	PreviewID      string `json:"previewId"`
 	State          string `json:"state"`
 	Saved          bool   `json:"saved"`
+	SavedVersion   string `json:"savedVersion"`
 	ReleaseID      string `json:"releaseId"`
 	CatalogVersion string `json:"catalogVersion"`
 	LoadStatus     string `json:"loadStatus"`
@@ -129,7 +130,7 @@ func catalogDiff(old, next *Catalog, rules []Rule) []CatalogServiceDiff {
 	before, after := catalogFields(old), catalogFields(next)
 	kept := map[string]bool{}
 	for _, rule := range retainCatalogRules(rules, old, next) {
-		kept[location(rule)] = true
+		kept[location(rule)] = rule.Enabled
 	}
 	for _, service := range CatalogServiceCodes() {
 		diff := CatalogServiceDiff{ServiceCode: service}
@@ -173,7 +174,7 @@ func catalogDiff(old, next *Catalog, rules []Rule) []CatalogServiceDiff {
 			}
 		}
 		for _, rule := range rules {
-			if rule.ServiceCode == service && !kept[location(rule)] {
+			if rule.ServiceCode == service && rule.Enabled && !kept[location(rule)] {
 				diff.AffectedRules++
 				key := routeKey(rule.ServiceCode, rule.HTTPMethod, rule.RoutePattern) + "\x00" + rule.FieldPath
 				prior := before[key]
@@ -249,10 +250,17 @@ func (e *Engine) previewCatalog(ctx context.Context) (CatalogPreview, error) {
 }
 
 func cleanupCatalogCandidates(tx *gorm.DB, now time.Time) error {
-	if err := tx.Where("state = ? AND expires_at < ?", "PREVIEWED", now).Delete(&CatalogSyncRecord{}).Error; err != nil {
+	head, err := latest(tx)
+	if err != nil {
 		return err
 	}
-	return tx.Exec("DELETE FROM sys_i18n_catalog_snapshot WHERE version NOT IN (SELECT catalog_version FROM sys_i18n_rule_release WHERE catalog_version IS NOT NULL) AND version NOT IN (SELECT target_version FROM sys_i18n_catalog_sync)").Error
+	if err := tx.Where("state = ? AND (expires_at < ? OR base_version <> ? OR catalog_version <> ?)", "PREVIEWED", now, head.ID, head.CatalogVersion).Delete(&CatalogSyncRecord{}).Error; err != nil {
+		return err
+	}
+	if err := tx.Where("state = ? AND id <> ? AND id NOT IN (SELECT id FROM sys_i18n_catalog_sync WHERE state = 'APPLIED' AND id <> 'bootstrap' ORDER BY release_id DESC, created_at DESC LIMIT 1)", "APPLIED", "bootstrap").Delete(&CatalogSyncRecord{}).Error; err != nil {
+		return err
+	}
+	return tx.Exec("DELETE FROM sys_i18n_catalog_snapshot WHERE version NOT IN (SELECT catalog_version FROM sys_i18n_rule_release WHERE catalog_version IS NOT NULL) AND version NOT IN (SELECT target_version FROM sys_i18n_catalog_sync WHERE state = 'PREVIEWED')").Error
 }
 
 func validPreviewID(id string) bool {
@@ -261,7 +269,7 @@ func validPreviewID(id string) bool {
 }
 
 func (e *Engine) catalogSyncStatus(ctx context.Context, id string) (CatalogSyncStatus, error) {
-	result := CatalogSyncStatus{PreviewID: id, Scope: "CURRENT_INSTANCE", ReleaseID: "0", LoadStatus: "NOT_APPLIED"}
+	result := CatalogSyncStatus{PreviewID: id, Scope: "CURRENT_INSTANCE", SavedVersion: "0", ReleaseID: "0", LoadStatus: "NOT_APPLIED"}
 	if !validPreviewID(id) {
 		return result, errManagementInvalid
 	}
@@ -282,6 +290,7 @@ func (e *Engine) catalogSyncStatus(ctx context.Context, id string) (CatalogSyncS
 	}
 	result.Saved = true
 	result.ReleaseID = catalogBaseVersion(row.ReleaseID)
+	result.SavedVersion = result.ReleaseID
 	result.LoadStatus = "LOADING"
 	loaded := e.current.Load()
 	if loaded.Version == row.ReleaseID {
@@ -360,32 +369,20 @@ func (e *Engine) applyCatalog(ctx context.Context, request CatalogApplyRequest) 
 				return err
 			}
 			var previous []Rule
-			if err = tx.Where("release_id = ?", current.ID).Find(&previous).Error; err != nil {
+			if err = tx.Where("release_id = ?", currentRuleSet).Find(&previous).Error; err != nil {
 				return err
 			}
-			result := tx.Model(&Release{}).Where("id = ? AND status = ?", current.ID, "PUBLISHED").UpdateColumn("status", "ARCHIVED")
-			if result.Error != nil {
-				return result.Error
-			}
-			if result.RowsAffected != 1 {
-				return ErrRuleVersionConflict
-			}
-			release := Release{BaseVersion: current.ID, Status: "PUBLISHED", CatalogVersion: next.Version, CreatedAt: time.Now().UTC()}
-			if err = tx.Create(&release).Error; err != nil {
-				return err
-			}
-			rules := mergePublishedRules(retainCatalogRules(previous, old, next), nil, release.ID)
+			release := Release{ID: current.ID + 1, BaseVersion: current.ID, Status: "PUBLISHED", CatalogVersion: next.Version, DefaultSourceLang: e.defaultSourceLang, CreatedAt: time.Now().UTC()}
+			rules := mergePublishedRules(retainCatalogRules(previous, old, next), nil, currentRuleSet)
 			release.ServiceVersions, err = nextServiceVersions(current, old, next, previous, rules, release.ID)
 			if err != nil {
 				return err
 			}
-			if err = tx.Model(&release).UpdateColumn("service_versions", release.ServiceVersions).Error; err != nil {
+			if _, err = persistCurrentRules(tx, previous, rules); err != nil {
 				return err
 			}
-			if len(rules) > 0 {
-				if err = tx.CreateInBatches(rules, 100).Error; err != nil {
-					return err
-				}
+			if err = saveCurrentHead(tx, current, release); err != nil {
+				return err
 			}
 			changed := tx.Model(&CatalogSyncRecord{}).Where("id = ? AND state = ?", preview.ID, "PREVIEWED").Updates(map[string]any{"state": "APPLIED", "release_id": release.ID})
 			if changed.Error != nil {
@@ -395,7 +392,7 @@ func (e *Engine) applyCatalog(ctx context.Context, request CatalogApplyRequest) 
 				return fmt.Errorf("catalog preview was concurrently changed")
 			}
 			preview.State, preview.ReleaseID = "APPLIED", release.ID
-			return nil
+			return cleanupCatalogCandidates(tx, time.Now().UTC())
 		})
 	})
 	if err != nil {
@@ -411,7 +408,7 @@ func (e *Engine) committedCatalogStatus(ctx context.Context, row CatalogSyncReco
 	if err == nil {
 		return status
 	}
-	return CatalogSyncStatus{PreviewID: row.ID, State: "APPLIED", Saved: true, ReleaseID: catalogBaseVersion(row.ReleaseID), CatalogVersion: row.TargetVersion, LoadStatus: "UNKNOWN", Scope: "CURRENT_INSTANCE"}
+	return CatalogSyncStatus{PreviewID: row.ID, State: "APPLIED", Saved: true, SavedVersion: catalogBaseVersion(row.ReleaseID), ReleaseID: catalogBaseVersion(row.ReleaseID), CatalogVersion: row.TargetVersion, LoadStatus: "UNKNOWN", Scope: "CURRENT_INSTANCE"}
 }
 
 // A busy read-to-write upgrade must reread the base in a fresh transaction.

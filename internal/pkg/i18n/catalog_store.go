@@ -125,7 +125,10 @@ func (e *Engine) InitializeCatalog(ctx context.Context, compiled *Catalog, dir s
 					return fmt.Errorf("confirmed catalog head is missing")
 				}
 				_, err = loadCatalogSnapshot(tx, current.CatalogVersion)
-				return err
+				if err != nil {
+					return err
+				}
+				return cleanupCatalogCandidates(tx, time.Now().UTC())
 			}
 			if probe != gorm.ErrRecordNotFound {
 				return probe
@@ -137,7 +140,7 @@ func (e *Engine) InitializeCatalog(ctx context.Context, compiled *Catalog, dir s
 				return err
 			}
 			if current.ID == 0 {
-				current = Release{Status: "PUBLISHED", CreatedAt: time.Now().UTC()}
+				current = Release{Status: "PUBLISHED", CreatedAt: time.Now().UTC(), DefaultSourceLang: e.defaultSourceLang}
 				if err = tx.Create(&current).Error; err != nil {
 					return err
 				}
@@ -154,6 +157,9 @@ func (e *Engine) InitializeCatalog(ctx context.Context, compiled *Catalog, dir s
 		})
 	})
 	if err != nil {
+		return err
+	}
+	if err := e.reconcileSourceLanguage(ctx); err != nil {
 		return err
 	}
 	return e.Reload()
@@ -185,22 +191,6 @@ func decodeServiceVersions(release Release) (map[string]uint64, error) {
 
 func usageSourceKey(rule Rule) string {
 	return rule.ResourceCode + "\x00" + rule.FieldCode + "\x00" + rule.SourceLang
-}
-
-func loadHistoricalUsageSources(tx *gorm.DB) (map[string]map[string]bool, error) {
-	var rules []Rule
-	err := tx.Table("sys_i18n_rule AS r").Select("DISTINCT r.service_code,r.resource_code,r.field_code,r.source_lang").Joins("JOIN sys_i18n_rule_release AS p ON p.id = r.release_id").Where("p.status IN ? AND r.enabled = ? AND r.source_lang_mode = ? AND r.source_lang = ?", []string{"PUBLISHED", "ARCHIVED"}, true, "FIXED", "zh-CN").Scan(&rules).Error
-	if err != nil {
-		return nil, err
-	}
-	sources := map[string]map[string]bool{}
-	for _, rule := range rules {
-		if sources[rule.ServiceCode] == nil {
-			sources[rule.ServiceCode] = map[string]bool{}
-		}
-		sources[rule.ServiceCode][usageSourceKey(rule)] = true
-	}
-	return sources, nil
 }
 
 // Contract comparison deliberately excludes descriptions, paths to Go files and line numbers.
@@ -236,16 +226,13 @@ func catalogFields(catalog *Catalog) map[string]struct {
 
 func retainCatalogRules(previous []Rule, old, next *Catalog) []Rule {
 	before, after := catalogFields(old), catalogFields(next)
-	kept := []Rule{}
+	kept := make([]Rule, 0, len(previous))
 	for _, rule := range previous {
-		key := routeKey(rule.ServiceCode, rule.HTTPMethod, rule.RoutePattern) + "\x00" + rule.FieldPath
+		key := location(rule)
 		a, existed := before[key]
 		b, exists := after[key]
-		if !existed || !exists || fieldContractKey(a.route, a.field) != fieldContractKey(b.route, b.field) {
-			continue
-		}
-		if rule.SourceLangMode != "FIXED" || rule.SourceLang != b.field.SourceLang || rule.ResourceCode != b.field.ResourceCode || rule.FieldCode != b.field.FieldCode {
-			continue
+		if !existed || !exists || fieldContractKey(a.route, a.field) != fieldContractKey(b.route, b.field) || rule.SourceLang != b.field.SourceLang || rule.ResourceCode != b.field.ResourceCode || rule.FieldCode != b.field.FieldCode || !sharedFieldAllowed(b.route, b.field) {
+			rule.Enabled = false
 		}
 		kept = append(kept, rule)
 	}
@@ -297,7 +284,7 @@ func effectiveRulesFingerprint(catalog *Catalog, rules []Rule, service string) s
 			continue
 		}
 		item, ok := fields[routeKey(service, rule.HTTPMethod, rule.RoutePattern)+"\x00"+rule.FieldPath]
-		if !ok || !sharedFieldAllowed(item.route, item.field) || rule.SourceLangMode != "FIXED" || rule.SourceLang != item.field.SourceLang || rule.ResourceCode != item.field.ResourceCode || rule.FieldCode != item.field.FieldCode {
+		if !ok || !sharedFieldAllowed(item.route, item.field) || (rule.SourceLangMode != "INHERIT" && rule.SourceLangMode != "FIXED") || rule.SourceLang != item.field.SourceLang || rule.ResourceCode != item.field.ResourceCode || rule.FieldCode != item.field.FieldCode {
 			continue
 		}
 		rows = append(rows, location(rule)+"\x00"+usageSourceKey(rule))

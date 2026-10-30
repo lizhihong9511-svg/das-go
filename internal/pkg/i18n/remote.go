@@ -202,7 +202,7 @@ func validateResolveResponse(request ResolveRequest, result ResolveResponse) err
 				return sharedError(502, "INVALID_RESPONSE")
 			}
 		case "FALLBACK":
-			if item.Text != source || item.TranslationID != "" {
+			if item.Text != source || item.TranslationID != "" || item.TranslationVersion != "" {
 				return sharedError(502, "INVALID_RESPONSE")
 			}
 		default:
@@ -394,9 +394,12 @@ func (f *RemoteFoundation) Refresh(ctx context.Context) (err error) {
 		}
 		seen[key] = true
 		if local, bound := f.bindings[key]; bound {
-			if remote != local {
+			remoteSource := remote.SourceLang
+			remote.SourceLang = local.SourceLang
+			if remote != local || (remoteSource != "" && !supportedSourceLanguage(remoteSource)) {
 				return sharedError(409, "CATALOG_CHANGED")
 			}
+			local.SourceLang = remoteSource
 			filtered = append(filtered, local)
 			route := routeKey(f.service, local.HTTPMethod, local.RoutePattern)
 			byRoute[route] = append(byRoute[route], local)
@@ -500,7 +503,11 @@ type remoteLeaf struct {
 }
 
 func (f *RemoteFoundation) Transform(ctx context.Context, method, path string, body []byte, target string, raw bool) ([]byte, []uint64, error) {
-	if f == nil || !f.display || raw || target != "en" {
+	return f.transformAttempt(ctx, method, path, body, target, raw, true)
+}
+
+func (f *RemoteFoundation) transformAttempt(ctx context.Context, method, path string, body []byte, target string, raw, retry bool) ([]byte, []uint64, error) {
+	if f == nil || !f.display || raw || !supportedSourceLanguage(target) {
 		return body, nil, nil
 	}
 	if _, bound := f.boundRoutes[routeKey(f.service, method, path)]; !bound {
@@ -511,7 +518,14 @@ func (f *RemoteFoundation) Transform(ctx context.Context, method, path string, b
 		return body, nil, newDisplayError("RULES_UNAVAILABLE", nil)
 	}
 	rules := snapshot.byRoute[routeKey(f.service, method, path)]
-	if len(rules) == 0 {
+	needed := false
+	for _, rule := range rules {
+		if translationNeeded(rule.SourceLang, target) {
+			needed = true
+			break
+		}
+	}
+	if !needed {
 		return body, nil, nil
 	}
 	if len(body) > sharedMaxBody {
@@ -530,6 +544,9 @@ func (f *RemoteFoundation) Transform(ctx context.Context, method, path string, b
 	var leaves []remoteLeaf
 	dedup := make(map[string]string)
 	for _, rule := range rules {
+		if !translationNeeded(rule.SourceLang, target) {
+			continue
+		}
 		err := collectDisplayLeaves(root, rule.FieldPath, func(object map[string]any, field, text string) error {
 			if strings.TrimSpace(text) == "" {
 				return nil
@@ -575,8 +592,10 @@ func (f *RemoteFoundation) Transform(ctx context.Context, method, path string, b
 	}
 	if err != nil {
 		var protocol *SharedError
-		if errors.As(err, &protocol) && protocol.Code == "RULE_VERSION_CHANGED" {
-			_ = f.Refresh(ctx)
+		if retry && errors.As(err, &protocol) && protocol.Code == "RULE_VERSION_CHANGED" {
+			if refreshErr := f.Refresh(ctx); refreshErr == nil {
+				return f.transformAttempt(ctx, method, path, body, target, raw, false)
+			}
 		}
 		return body, nil, newDisplayError("RESOLVE_FAILED", err)
 	}
@@ -588,7 +607,7 @@ func (f *RemoteFoundation) Transform(ctx context.Context, method, path string, b
 	}
 	byID := make(map[string]ResolveResult, len(result.Items))
 	for _, item := range result.Items {
-		if item.State != "READY" {
+		if item.State != "READY" && !originalResolveResult(item) {
 			return body, nil, newDisplayError("TRANSLATION_UNAVAILABLE", nil)
 		}
 		byID[item.ItemID] = item
@@ -596,9 +615,15 @@ func (f *RemoteFoundation) Transform(ctx context.Context, method, path string, b
 	used := make(map[uint64]bool)
 	for _, leaf := range leaves {
 		item := byID[leaf.itemID]
+		if originalResolveResult(item) {
+			continue
+		}
 		id, _ := strconv.ParseUint(item.TranslationID, 10, 64)
 		leaf.object[leaf.field] = item.Text
 		used[id] = true
+	}
+	if len(used) == 0 {
+		return body, nil, nil
 	}
 	out, err := json.Marshal(root)
 	if err != nil {

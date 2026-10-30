@@ -29,9 +29,9 @@ func localDisplayRules(rules []Rule, fields map[string]CatalogField) []Rule {
 	approved := make([]Rule, 0, len(fields))
 	for _, rule := range rules {
 		field, connected := fields[rule.FieldPath]
-		// INHERIT must already have been resolved into the publication's fixed
-		// source snapshot. A legacy rule cannot supply a different identity.
-		if connected && rule.Enabled && rule.ResourceCode == field.ResourceCode && rule.FieldCode == field.FieldCode && rule.SourceLangMode == "FIXED" && rule.SourceLang == field.SourceLang {
+		// Compare the declared catalog contract here. The effective source
+		// language is resolved independently from the environment setting.
+		if connected && rule.Enabled && rule.ResourceCode == field.ResourceCode && rule.FieldCode == field.FieldCode && (rule.SourceLangMode == "INHERIT" || rule.SourceLangMode == "FIXED") && rule.SourceLang == field.SourceLang {
 			approved = append(approved, rule)
 		}
 	}

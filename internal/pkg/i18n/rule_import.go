@@ -55,9 +55,10 @@ type RuleImportApplyRequest struct {
 
 type RuleImportResult struct {
 	RuleImportPreview
-	Saved     bool   `json:"saved"`
-	Unchanged bool   `json:"unchanged"`
-	ReleaseID string `json:"releaseId"`
+	Saved        bool   `json:"saved"`
+	Unchanged    bool   `json:"unchanged"`
+	SavedVersion string `json:"savedVersion"`
+	ReleaseID    string `json:"releaseId"`
 }
 
 func importLocation(field RuleImportField) string {
@@ -138,8 +139,7 @@ func previouslyConfiguredLocations(tx *gorm.DB, pkg RuleImportPackage) (map[stri
 	var rules []Rule
 	err := tx.Table("sys_i18n_rule AS r").
 		Select("DISTINCT r.service_code,r.http_method,r.route_pattern,r.field_path").
-		Joins("JOIN sys_i18n_rule_release AS p ON p.id = r.release_id").
-		Where("p.status IN ? AND r.service_code IN ?", []string{"PUBLISHED", "ARCHIVED"}, services).Scan(&rules).Error
+		Where("r.release_id = ? AND r.service_code IN ?", currentRuleSet, services).Scan(&rules).Error
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +213,7 @@ func (e *Engine) PreviewRuleImport(ctx context.Context, input RuleImportPackage)
 			}
 			var previous []Rule
 			if current.ID != 0 {
-				if err := tx.Where("release_id = ?", current.ID).Find(&previous).Error; err != nil {
+				if err := tx.Where("release_id = ?", currentRuleSet).Find(&previous).Error; err != nil {
 					return err
 				}
 			}
@@ -255,5 +255,6 @@ func (e *Engine) ApplyRuleImport(ctx context.Context, input RuleImportPackage, r
 	result.Saved = release.ID != 0
 	result.Unchanged = !written
 	result.ReleaseID = strconv.FormatUint(release.ID, 10)
+	result.SavedVersion = result.ReleaseID
 	return result, nil
 }
