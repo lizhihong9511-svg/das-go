@@ -125,7 +125,7 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 			continue
 		}
 
-		mae, mape, rmse, sample, acc := computeAccuracy(preds, realItems)
+		mae, mape, rmse, sample, acc, r2 := computeAccuracy(preds, realItems)
 		rec := &forecastaccuracyrecord.ForecastAccuracyRecord{
 			ID:              common.GenerateID(),
 			StatDate:        statDate,
@@ -137,6 +137,7 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 			Mae:             mae,
 			Mape:            mape,
 			Rmse:            rmse,
+			Fit:             r2,
 			Accuracy:        acc,
 			CreateTime:      createTime,
 			CreateTimeStamp: nowStamp,
@@ -254,16 +255,25 @@ const mapeMinRealValue = 1.0
 
 // 准确率（accuracy）口径常量。
 //
-// 准确率 = 命中点数 / 当日 96 个标准时点 × 100，
-// 命中判定采用"纯相对误差"：
+// 准确率 = 命中点数 / 当日 96 个标准时点 × 100。
 //
-//	命中条件：|预测值 - 实际值| / |实际值| <= hitRatio
+// 命中判定采用"混合阈值"（稳健口径）：
+//
+//	命中条件：|预测值 - 实际值| <= max(absFloor, hitRatio × |实际值|)
+//	  其中 absFloor = 当日真实值峰值 × floorRatio
+//
+// 为什么用混合阈值而不是纯相对误差：
+//   - 纯相对误差（|Δ|/|real| <= hitRatio）在真实值趋近 0 时（夜间光伏/低谷负荷）
+//     分母塌缩，比值爆炸，判定失去意义；
+//   - 纯绝对误差（固定 kW 阈值）跨容量无法横向比较，
+//     同一 10kW 阈值对 5000kW 台区过松、对 50kW 台区过严；
+//   - 混合阈值取两者较大值：低出力段走 absFloor（随容量伸缩），
+//     高出力段走 relRatio×|real|（相对误差约束），既稳健又可横比。
 //
 // 说明：
 //   - 相对误差分母为实际值的绝对值（负值设备按绝对值参与计算）；
-//   - 实际值为 0 时分母塌缩，单独判定：预测值也为 0 视为命中（误差为 0），
-//     否则视为未命中；
-//   - 命中阈值 hitRatio 可配置，默认 0.05（即 ±5%）。
+//   - 实际值为 0 且预测值也为 0 → absFloor 起作用 → 命中；
+//     实际值为 0 但预测值 ≠ 0 → 只要 |Δ| <= absFloor 仍命中（夜间小波动容差）。
 //
 // 为什么分母固定为 96：
 //
@@ -276,24 +286,38 @@ const (
 	accuracyDayPoints = 96
 
 	// defaultAccuracyHitRatio 命中判定的相对误差阈值默认值（5%）。
-	// 命中条件：|预测值-实际值| / |实际值| <= 该值。
+	// 命中条件：|预测值-实际值| <= max(absFloor, hitRatio × |实际值|)。
 	defaultAccuracyHitRatio = 0.05
+
+	// defaultAccuracyFloorRatio 绝对误差地板 absFloor 占当日真实值峰值的比例默认值（5%）。
+	// absFloor = peakReal × floorRatio，随台区容量自动伸缩，无需按台区单独调参。
+	// 取 0 表示不启用地板（退化为纯相对误差，夜间易失真）。
+	defaultAccuracyFloorRatio = 0.05
+
+	// accuracyMinPeakReal 真实值峰值的下限。
+	// 防止当日真实值全为 0（补数异常 / 设备停运）时 absFloor 被压成 0，
+	// 导致本该算命中的点（预测值同为 0）反而被判为未命中。
+	accuracyMinPeakReal = 1.0
 )
 
 // 准确率阈值配置 key（viper）。集中常量便于跨文件引用 + 单测 mock。
 const (
-	forecastAccuracyHitRatioKey = "forecast_accuracy.rel_error_ratio"
+	forecastAccuracyHitRatioKey   = "forecast_accuracy.rel_error_ratio"
+	forecastAccuracyFloorRatioKey = "forecast_accuracy.floor_ratio"
 )
 
-// accuracyHitThreshold 读准确率命中判定阈值配置，缺省回落到内置默认值。
+// accuracyHitThresholds 读准确率命中判定阈值配置，缺省回落到内置默认值。
 //
 // 语义：
 //   - rel_error_ratio：命中判定的相对误差上限，取值 (0,1]。
 //     超出范围时按默认值处理并告警，避免误配置把准确率压成 0 或放大到无意义。
+//   - floor_ratio：绝对误差地板 absFloor 占当日真实值峰值的比例，取值 [0,1]。
+//     0 表示不启用地板（退化为纯相对误差）。
 //
 // 未配置时保持与升级前一致的默认行为，保证平滑上线。
-func accuracyHitThreshold() (hitRatio float64) {
+func accuracyHitThresholds() (hitRatio, floorRatio float64) {
 	hitRatio = defaultAccuracyHitRatio
+	floorRatio = defaultAccuracyFloorRatio
 
 	if viper.IsSet(forecastAccuracyHitRatioKey) {
 		v := viper.GetFloat64(forecastAccuracyHitRatioKey)
@@ -304,7 +328,16 @@ func accuracyHitThreshold() (hitRatio float64) {
 				forecastAccuracyHitRatioKey, v, defaultAccuracyHitRatio)
 		}
 	}
-	return hitRatio
+	if viper.IsSet(forecastAccuracyFloorRatioKey) {
+		v := viper.GetFloat64(forecastAccuracyFloorRatioKey)
+		if v >= 0 && v <= 1 {
+			floorRatio = v
+		} else {
+			log.Warnf("%s=%v 非法（应在 [0,1] 内），回退默认值 %.2f",
+				forecastAccuracyFloorRatioKey, v, defaultAccuracyFloorRatio)
+		}
+	}
+	return hitRatio, floorRatio
 }
 
 // computeAccuracy 按"预测时间戳"与真实数据时间戳一一对齐计算误差指标。
@@ -318,9 +351,14 @@ func accuracyHitThreshold() (hitRatio float64) {
 //     （MAPE 分母塌缩）的样本整点剔除，三个指标共用同一批有效样本，可横向比较。
 //
 //  2. 准确率 Accuracy：命中点数 / 96 × 100。
-//     命中判定为纯相对误差：|预测值-实际值| / |实际值| <= hitRatio（默认 5%），
+//     命中判定为混合阈值：|预测值-实际值| <= max(absFloor, hitRatio×|实际值|)，
+//     其中 absFloor = 当日真实值峰值 × floorRatio（默认 5%），
 //     **不剔除夜间样本**，因此分母恒为当日 96 个标准时点，
 //     语义 = "当日 96 个时点中预测落在误差带内的占比"。
+//
+//  3. 拟合优度 R² = 1 - SS_res/SS_tot（SS_tot = Σ(real-mean)²）。
+//     与 MAE/MAPE/RMSE 共用同一批有效样本（剔除真实值过低样本），
+//     无量纲，跨台账可比；R²=1 完美拟合，R²<0 说明不如"直接预测均值"。
 //
 // 时间单位：
 //   - preds[i].CreateTimeStamp 是秒（与 forecast_data 表一致）；
@@ -334,36 +372,40 @@ func accuracyHitThreshold() (hitRatio float64) {
 //     例如 5000kW 台账的 MAE=300 意为平均偏差 300kW（6%）。
 //   - MAPE 为无量纲相对误差，正常落在 [0,1]（0.2 = 20%）。
 //   - Accuracy 为命中率百分比，落在 [0,100]（85 表示 96 个时点中 81.6 个命中）。
+//   - R² 为无量纲拟合优度，正常落在 (-∞, 1]。
 //
-// 返回：MAE/MAPE/RMSE/sampleCount/accuracy。
-//   - sampleCount = MAE/MAPE/RMSE 的有效样本数（剔除真实值过低样本后的数量），
+// 返回：MAE/MAPE/RMSE/sampleCount/accuracy/R2。
+//   - sampleCount = MAE/MAPE/RMSE/R2 的有效样本数（剔除真实值过低样本后的数量），
 //     **不是**准确率的分母（准确率分母固定为 accuracyDayPoints = 96）。
-func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.HistoryRealPoint) (mae, mape, rmse float64, sample int64, accuracy float64) {
+func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.HistoryRealPoint) (mae, mape, rmse float64, sample int64, accuracy float64, r2 float64) {
 	if len(preds) == 0 || len(reals) == 0 {
-		return 0, 0, 0, 0, 0
+		return 0, 0, 0, 0, 0, 0
 	}
-	// 真实数据按时间戳排序便于二分（毫秒→秒）。
-	// 时间戳与功率必须成对排序：只对 realTS 排序会让功率值与时间错位。
-	type realSample struct {
-		ts int64
-		v  float64
-	}
-	samples := make([]realSample, 0, len(reals))
+	// 真实数据按 TimeStr 建立"时间字符串 → 真实值"精确索引。
+	//
+	// 对齐口径：直接用 TimeStr 与预测行的 CreateTime 字符串做**精确匹配**，
+	// 同一时间字符串视为同一时刻配对，避免解析/时区/精度误差导致的错位。
+	realByTimeStr := make(map[string]float64, len(reals))
+	invalidRealCount := 0
 	for _, r := range reals {
-		samples = append(samples, realSample{ts: r.Time / 1000, v: r.Value})
+		if r.TimeStr == "" {
+			invalidRealCount++
+			continue
+		}
+		// 同时间重复时保留后一条（与上游"最后一条胜出"语义一致）。
+		realByTimeStr[r.TimeStr] = r.Value
 	}
-	sort.Slice(samples, func(i, j int) bool { return samples[i].ts < samples[j].ts })
-	realTS := make([]int64, len(samples))
-	realVals := make([]float64, len(samples))
-	for i, s := range samples {
-		realTS[i] = s.ts
-		realVals[i] = s.v
+	if invalidRealCount > 0 {
+		log.Warnf("computeAccuracy: 真实数据 %d 条 TimeStr 为空，已跳过", invalidRealCount)
+	}
+	if len(realByTimeStr) == 0 {
+		return 0, 0, 0, 0, 0, 0
 	}
 
-	// 按时间戳去重：同一 (mrid, radio_area_mrid, model_type, algorithm_type) 分组下
+	// 按时间字符串去重：同一 (mrid, radio_area_mrid, model_type, algorithm_type) 分组下
 	// 可能存在多个 model_name 的预测行（不同模型台账行写入了同一时刻）。
 	// 不去重会让命中点数超过 96，准确率可能 >100%，误差指标也会被重复计权。
-	// 去重规则：按 (create_time_stamp, id) 升序取第一条，保证结果确定可复现。
+	// 去重规则：按 (create_time, id) 升序取第一条，保证结果确定可复现。
 	ordered := make([]*forecastdata.ForecastData, 0, len(preds))
 	for _, p := range preds {
 		if p != nil {
@@ -371,39 +413,40 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		}
 	}
 	sort.SliceStable(ordered, func(i, j int) bool {
-		if ordered[i].CreateTimeStamp != ordered[j].CreateTimeStamp {
-			return ordered[i].CreateTimeStamp < ordered[j].CreateTimeStamp
+		if ordered[i].CreateTime != ordered[j].CreateTime {
+			return ordered[i].CreateTime < ordered[j].CreateTime
 		}
 		return ordered[i].ID < ordered[j].ID
 	})
 
-	// 第一轮：按时间戳对齐真实数据，收集可对比样本。
-	// 命中判定只依赖逐点相对误差，无需预扫全量统计峰值。
+	// 第一轮：按 TimeStr 精确对齐真实数据，收集可对比样本并统计当日真实值峰值。
+	// 峰值用于推导绝对误差地板 absFloor（混合阈值的低值段容差），需先扫全量再判命中。
 	type alignedSample struct {
 		pred float64
 		real float64
 	}
 	aligned := make([]alignedSample, 0, len(ordered))
+	peakReal := 0.0
 	dupCount := 0
-	seenTS := make(map[int64]struct{}, len(ordered))
+	seenTimeStr := make(map[string]struct{}, len(ordered))
 	for _, p := range ordered {
-		if _, ok := seenTS[p.CreateTimeStamp]; ok {
+		if _, ok := seenTimeStr[p.CreateTime]; ok {
 			dupCount++
 			continue
 		}
-		seenTS[p.CreateTimeStamp] = struct{}{}
-		idx := nearestIndex(realTS, p.CreateTimeStamp)
-		if idx < 0 {
+		seenTimeStr[p.CreateTime] = struct{}{}
+		// 按时间字符串精确匹配（同一时刻配对），不做"就近取值"。
+		realVal, ok := realByTimeStr[p.CreateTime]
+		if !ok {
 			continue
 		}
-		// 时间戳偏差 > 30 分钟视为不对齐，跳过。
-		if abs(realTS[idx]-p.CreateTimeStamp) > 1800 {
-			continue
+		aligned = append(aligned, alignedSample{pred: p.Value, real: realVal})
+		if a := math.Abs(realVal); a > peakReal {
+			peakReal = a
 		}
-		aligned = append(aligned, alignedSample{pred: p.Value, real: realVals[idx]})
 	}
 	if len(aligned) == 0 {
-		return 0, 0, 0, 0, 0
+		return 0, 0, 0, 0, 0, 0
 	}
 	if dupCount > 0 {
 		log.Warnf("computeAccuracy: 预测数据存在 %d 条同时间戳重复记录（已按时间戳去重），请检查多模型台账写入", dupCount)
@@ -415,10 +458,17 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 			"请核查预测数据完整性或历史实时数据补数情况",
 			len(aligned), accuracyDayPoints, accuracyDayPoints)
 	}
-	hitRatio := accuracyHitThreshold()
+	if peakReal < accuracyMinPeakReal {
+		peakReal = accuracyMinPeakReal
+	}
+	hitRatio, floorRatio := accuracyHitThresholds()
+	absFloor := peakReal * floorRatio
 
 	// 第二轮：分别按两套口径累加。
+	// R² 与 MAE/MAPE/RMSE 共用同一批有效样本，便于横向对比。
 	var absSum, pctSum, sqSum float64
+	// realSum/realSumSq 用于 R² 分母 SS_tot = Σ(real-mean)² = Σreal² - n×mean²。
+	var realSum, realSumSq float64
 	// skippedLowReal 统计因真实值低于分母下限被剔除的样本数，仅用于日志观测。
 	skippedLowReal := 0
 	hitCount := 0
@@ -426,15 +476,16 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		diff := s.pred - s.real
 		absDiff := math.Abs(diff)
 
-		// (1) 准确率口径：纯相对误差判定命中，不剔除夜间样本。
-		//     命中条件：|预测值-实际值| / |实际值| <= hitRatio（默认 5%）。
-		//     实际值为 0 时分母塌缩，单独判定：预测值同为 0 视为命中，否则未命中。
-		denom := math.Abs(s.real)
-		if denom == 0 {
-			if math.Abs(s.pred) == 0 {
-				hitCount++
-			}
-		} else if absDiff/denom <= hitRatio {
+		// (1) 准确率口径：混合阈值判定命中，不剔除夜间样本。
+		//     命中条件：|预测值-实际值| <= max(absFloor, hitRatio × |实际值|)。
+		//     absFloor = 当日真实值峰值 × floorRatio，低出力段（夜间/低谷）走 absFloor
+		//     避免相对误差分母塌缩，高出力段走相对误差保证精度要求。
+		//     实际值为 0 且预测值也为 0 时 absFloor >= 0 → 自然命中（误差=0）。
+		threshold := hitRatio * math.Abs(s.real)
+		if absFloor > threshold {
+			threshold = absFloor
+		}
+		if absDiff <= threshold {
 			hitCount++
 		}
 
@@ -447,6 +498,8 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		absSum += absDiff
 		pctSum += absDiff / math.Abs(s.real)
 		sqSum += diff * diff
+		realSum += s.real
+		realSumSq += s.real * s.real
 		sample++
 	}
 
@@ -455,6 +508,15 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		mae = absSum / n
 		mape = pctSum / n
 		rmse = math.Sqrt(sqSum / n)
+		// R² = 1 - SS_res/SS_tot，SS_tot = Σ(real-mean)² = Σreal² - n×mean²。
+		// SS_tot = 0（所有真实值相同）时 R² 无定义，保持 0 并告警。
+		mean := realSum / n
+		ssTot := realSumSq - n*mean*mean
+		if ssTot > 0 {
+			r2 = 1 - sqSum/ssTot
+		} else {
+			log.Warnf("computeAccuracy: 真实值方差为 0（n=%d, mean=%.4f），R² 无定义，置 0", sample, mean)
+		}
 	}
 	// 准确率 = 命中点数 / 96 × 100（分母固定，不随有效样本数变化）。
 	accuracy = float64(hitCount) / float64(accuracyDayPoints) * 100
@@ -470,35 +532,11 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 				"请核查模型效果或预测/真实数据是否错位",
 			mape, mapeMinRealValue, skippedLowReal, sample)
 	}
-	return mae, mape, rmse, sample, accuracy
-}
-
-// nearestIndex 二分查找最接近 target 的下标。
-func nearestIndex(arr []int64, target int64) int {
-	if len(arr) == 0 {
-		return -1
+	// R² < 0 说明模型拟合劣于"直接预测均值"，必须显式告警。
+	if sample > 0 && r2 < 0 {
+		log.Warnf("computeAccuracy: R²=%.4f < 0（n=%d），模型拟合劣于直接预测均值，请核查模型效果", r2, sample)
 	}
-	lo, hi := 0, len(arr)-1
-	for lo < hi {
-		mid := (lo + hi) / 2
-		if arr[mid] < target {
-			lo = mid + 1
-		} else {
-			hi = mid
-		}
-	}
-	// 比较 lo 与 lo-1 谁更接近。
-	if lo > 0 && math.Abs(float64(arr[lo-1]-target)) < math.Abs(float64(arr[lo]-target)) {
-		return lo - 1
-	}
-	return lo
-}
-
-func abs(x int64) int64 {
-	if x < 0 {
-		return -x
-	}
-	return x
+	return mae, mape, rmse, int64(hitCount), accuracy, r2
 }
 
 // List 历史预测准确率查询。
@@ -555,6 +593,16 @@ func (s *forecastAccuracyService) listRaw(context *gin.Context, dto api.Forecast
 	if err := q.Order("stat_date desc, id desc").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("查询历史准确率失败: %w", err)
 	}
+	for _, r := range rows {
+		if r == nil {
+			continue
+		}
+		r.Mae = roundToDecimals(r.Mae, 2)
+		r.Mape = roundToDecimals(r.Mape, 2)
+		r.Rmse = roundToDecimals(r.Rmse, 2)
+		r.Fit = roundToDecimals(r.Fit, 2)
+		r.Accuracy = roundToDecimals(r.Accuracy, 2)
+	}
 	return rows, nil
 }
 
@@ -585,6 +633,7 @@ func (s *forecastAccuracyService) listPhotovoltaicAggregated(context *gin.Contex
 				"AVG(mae) AS mae, " +
 				"AVG(mape) AS mape, " +
 				"AVG(rmse) AS rmse, " +
+				"AVG(r2) AS r2, " +
 				"AVG(accuracy) AS accuracy, " +
 				"MAX(create_time) AS create_time, " +
 				"MAX(create_time_stamp) AS create_time_stamp",
@@ -622,6 +671,7 @@ func (s *forecastAccuracyService) listPhotovoltaicAggregated(context *gin.Contex
 		r.Mae = roundToDecimals(r.Mae, 2)
 		r.Mape = roundToDecimals(r.Mape, 2)
 		r.Rmse = roundToDecimals(r.Rmse, 2)
+		r.Fit = roundToDecimals(r.Fit, 2)
 		r.Accuracy = roundToDecimals(r.Accuracy, 2)
 	}
 	return rows, nil

@@ -37,10 +37,11 @@ import (
 
 // Predict7dTaskOptions 未来 7 日预测定时任务配置。
 type Predict7dTaskOptions struct {
-	Enable   bool   // 是否启用
-	Cron     string // cron 表达式（6 段式：秒 分 时 日 月 周）；默认 "0 15 0 * * *"
-	Lookback int    // 回看天数，默认 7（load_data 需正好 Lookback×96 点）
-	Days     int    // 预测天数，默认 7（forecast_temp / forecast_irradiance 需 96×Days 点）
+	Enable       bool   // 是否启用
+	Cron         string // cron 表达式（6 段式：秒 分 时 日 月 周）；默认 "0 15 0 * * *"
+	Lookback     int    // 回看天数，默认 7（load_data 需正好 Lookback×96 点）
+	Days         int    // 预测天数，默认 7（forecast_temp / forecast_irradiance 需 96×Days 点）
+	RunOnStartup bool   // 启动时是否立即执行一次；默认 true（幂等：预测窗口已有数据则跳过）
 }
 
 // 默认值。
@@ -52,10 +53,11 @@ const (
 
 // predict7d_task.* 配置 key 集中常量（与 prediction_task.* 风格对齐，便于单测 mock）。
 const (
-	predict7dTaskEnabledKey  = "predict7d_task.enabled"
-	predict7dTaskCronKey     = "predict7d_task.cron"
-	predict7dTaskLookbackKey = "predict7d_task.lookback"
-	predict7dTaskDaysKey     = "predict7d_task.days"
+	predict7dTaskEnabledKey      = "predict7d_task.enabled"
+	predict7dTaskCronKey         = "predict7d_task.cron"
+	predict7dTaskLookbackKey     = "predict7d_task.lookback"
+	predict7dTaskDaysKey         = "predict7d_task.days"
+	predict7dTaskRunOnStartupKey = "predict7d_task.run_on_startup"
 )
 
 // loadPredict7dTaskConfig 从 viper 读取 predict7d_task.* 配置并组装 Predict7dTaskOptions。
@@ -66,10 +68,11 @@ const (
 //   - cron / lookback / days 留空或解析失败时回退默认值，仅 warn 不 panic。
 func loadPredict7dTaskConfig() *Predict7dTaskOptions {
 	opts := &Predict7dTaskOptions{
-		Enable:   true,
-		Cron:     defaultPredict7dCron,
-		Lookback: defaultPredict7dLookback,
-		Days:     defaultPredict7dDays,
+		Enable:       true,
+		Cron:         defaultPredict7dCron,
+		Lookback:     defaultPredict7dLookback,
+		Days:         defaultPredict7dDays,
+		RunOnStartup: true,
 	}
 	if viper.IsSet(predict7dTaskEnabledKey) {
 		raw := viper.GetString(predict7dTaskEnabledKey)
@@ -86,6 +89,18 @@ func loadPredict7dTaskConfig() *Predict7dTaskOptions {
 	if viper.IsSet(predict7dTaskCronKey) {
 		if c := strings.TrimSpace(viper.GetString(predict7dTaskCronKey)); c != "" {
 			opts.Cron = c
+		}
+	}
+	if viper.IsSet(predict7dTaskRunOnStartupKey) {
+		raw := viper.GetString(predict7dTaskRunOnStartupKey)
+		switch raw {
+		case "true", "True", "TRUE", "1", "yes", "YES", "on", "ON":
+			opts.RunOnStartup = true
+		case "false", "False", "FALSE", "0", "no", "NO", "off", "OFF":
+			opts.RunOnStartup = false
+		default:
+			log.Warnf("predict7d_task.run_on_startup=%q 无法解析，按默认 true 处理（请使用 true/false/1/0/yes/no/on/off）", raw)
+			opts.RunOnStartup = true
 		}
 	}
 	opts.Lookback = readPredict7dPositiveInt(predict7dTaskLookbackKey, opts.Lookback)
@@ -186,14 +201,49 @@ func (t *Predict7dTask) Start() {
 		log.Info("predict7d task disabled")
 		return
 	}
-	log.Infof("启动未来7日预测定时任务, cron=%s, lookback=%d天, days=%d天",
-		t.config.Cron, t.config.Lookback, t.config.Days)
+	log.Infof("启动未来7日预测定时任务, cron=%s, lookback=%d天, days=%d天, runOnStartup=%v",
+		t.config.Cron, t.config.Lookback, t.config.Days, t.config.RunOnStartup)
 
-	// 首次启动立即执行一次，便于冷启动补做 7 日预测。
-	t.runOnce()
+	// 启动补跑：可配置关闭；默认幂等——预测窗口已有数据则跳过，防止重启重复预测。
+	if t.config.RunOnStartup {
+		if t.hasForecastDataForToday() {
+			log.Info("predict7d task: 今日预测窗口已有数据，跳过启动补跑（幂等）")
+		} else {
+			t.runOnce()
+		}
+	}
 
 	wait := nextRunDuration(time.Now(), t.config.Cron)
 	t.timer = time.AfterFunc(wait, t.schedule)
+}
+
+// hasForecastDataForToday 检查今日预测窗口是否已有 forecast_data 记录。
+//
+// 幂等判据：查 forecast_data 中该预测窗口起点（今日 00:00）的任意一条记录，
+// 只要有数据就视为"本轮已跑过"，跳过启动补跑，防止服务重启时重复调上游预测接口。
+//
+// 查询走 ForecastDataService.List（跨月路由 + mrid/model_type 过滤由 List 内部处理），
+// 仅取 1 条即可判断有无，避免全量拉取浪费内存。
+func (t *Predict7dTask) hasForecastDataForToday() bool {
+	now := time.Now()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	forecastStartStr := dayStart.Format("2006-01-02 15:04:05")
+	forecastEndStr := dayStart.AddDate(0, 0, t.config.Days).Format("2006-01-02 15:04:05")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	gc := newTaskGinContext(ctx)
+
+	rows, err := t.forecastDataService.List(gc, api.ForecastDataQueryDTO{
+		StartTime: forecastStartStr,
+		EndTime:   forecastEndStr,
+	})
+	if err != nil {
+		// 查询失败时不阻塞启动补跑（宁可多跑一次也不漏跑）。
+		log.Warnf("predict7d task: 检查预测窗口已有数据失败, 将执行启动补跑: %v", err)
+		return false
+	}
+	return len(rows) > 0
 }
 
 // Stop 停止调度。
