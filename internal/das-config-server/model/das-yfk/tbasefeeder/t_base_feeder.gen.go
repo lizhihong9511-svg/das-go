@@ -42,7 +42,7 @@ type TBaseFeeder struct {
 	// 所属变电站t_base_station (mrid)
 	StationMrid string `gorm:"column:station_mrid;comment:所属变电站t_base_station (mrid)" json:"stationMrid" valid:"stationMrid"`
 	// 基准电压等级t_base_voltage_base(mrid)
-	VoltageBaseMrid *int `gorm:"column:voltage_base_mrid;comment:基准电压等级t_base_voltage_base(mrid)" json:"voltageBaseMrid" valid:"voltageBaseMrid"`
+	VoltageBaseMrid string `gorm:"column:voltage_base_mrid;comment:基准电压等级t_base_voltage_base(mrid)" json:"voltageBaseMrid" valid:"voltageBaseMrid"`
 	// 所属母线t_base_equipment(mrid)
 	BusMrid string `gorm:"column:bus_mrid;comment:所属母线t_base_equipment(mrid)" json:"busMrid" valid:"busMrid"`
 	// 监视图
