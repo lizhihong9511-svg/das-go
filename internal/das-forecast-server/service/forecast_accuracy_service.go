@@ -633,7 +633,7 @@ func (s *forecastAccuracyService) listPhotovoltaicAggregated(context *gin.Contex
 				"AVG(mae) AS mae, " +
 				"AVG(mape) AS mape, " +
 				"AVG(rmse) AS rmse, " +
-				"AVG(r2) AS r2, " +
+				"AVG(fit) AS fit, " +
 				"AVG(accuracy) AS accuracy, " +
 				"MAX(create_time) AS create_time, " +
 				"MAX(create_time_stamp) AS create_time_stamp",
