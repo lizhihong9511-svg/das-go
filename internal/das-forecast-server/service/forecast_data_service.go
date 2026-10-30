@@ -1100,27 +1100,34 @@ func (f forecastDataService) DecomposeLoadCurve(context *gin.Context, dto api.De
 		return nil, fmt.Errorf("拉取历史负荷失败: %w", err)
 	}
 
-	// 5. 构建基准曲线：要求历史覆盖满 7 天，否则直接报错（不做降级）。
+	// 5. 构建基准曲线（典型日 96 桶中位数，与预测区间长度无关）。
+	//    典型日基准只覆盖"一天 96 个 15min 时刻"，预测区间可能为多天/非整天，
+	//    因此逐点按时刻映射到典型日桶（每天同一时刻复用同一基准值），
+	//    不做 len(bases) == len(points) 的等长校验。
 	bases, err := buildTypicalDayBase(histRows, tStart)
 	if err != nil {
 		return nil, err
 	}
-	if len(bases) != len(points) {
-		// 防御性检查：通常不会发生，除非 points 的时间分布超出基准曲线覆盖范围。
-		return nil, errors.WithCode(code.ErrBusinessCode, "基准曲线点数与预测点数不一致")
-	}
 
-	// 6. 组装 Points：weather_i = power_i - base_i（不允许为负）。
+	// 6. 组装 Points：base_i = bases[bucketOfDay(point_i)]，weather_i = power_i - base_i（不允许为负）。
 	out := make([]api.DecomposedLoadPoint, 0, len(points))
-	for i, p := range points {
-		weather := p.Value - bases[i]
+	for _, p := range points {
+		// 按预测点时间定位典型日 15min 桶（0..95）。
+		// 未对齐 15min 的脏数据按就近取整到最近桶，保证不丢点。
+		bucket, ok := typicalDayBucket(p.CreateTimeStamp, tStart.Location())
+		if !ok {
+			log.Warnf("DecomposeLoadCurve: 预测点时间无法定位 15min 桶，跳过: mrid=%s time=%q", dto.Mrid, p.CreateTime)
+			continue
+		}
+		base := bases[bucket]
+		weather := p.Value - base
 		if weather < 0 {
 			weather = 0
 		}
 		out = append(out, api.DecomposedLoadPoint{
 			CreateTime:  p.CreateTime,
 			Power:       p.Value,
-			BaseLoad:    bases[i],
+			BaseLoad:    base,
 			WeatherLoad: weather,
 		})
 	}
@@ -1207,6 +1214,21 @@ func (f forecastDataService) listHistoryLoadFromLocal(
 //	tStart 为预测区间起点（用于确定"同时刻"= 同 15min 桶）。
 //
 // 输出：bases 长度固定为 96（覆盖一整天 00:00..23:45 的基准曲线）。
+// typicalDayBucket 把任意时刻映射到典型日 15min 桶（0..95）。
+//
+// 规则：取该时刻在**当天**内的秒数 / 900 向下取整，得到 0..95 的桶号。
+// 未对齐 15min 的脏数据（如 07:03:20）按向下取整到最近桶，保证不丢点。
+//
+// 返回 (bucket, true)；ts 非法时返回 (0, false)。
+func typicalDayBucket(ts int64, loc *time.Location) (int, bool) {
+	t := time.Unix(ts, 0).In(loc)
+	secOfDay := t.Hour()*3600 + t.Minute()*60 + t.Second()
+	if secOfDay < 0 || secOfDay >= 86400 {
+		return 0, false
+	}
+	return secOfDay / 900, true
+}
+
 func buildTypicalDayBase(histRows []*api.TrainLoadPoint, tStart time.Time) ([]float64, error) {
 	// 锚点 = tStart 当天 00:00:00；"同时刻"= 任何一天的同一 15min 时刻。
 	anchorStart := time.Date(tStart.Year(), tStart.Month(), tStart.Day(), 0, 0, 0, 0, tStart.Location())
