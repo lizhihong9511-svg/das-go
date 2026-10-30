@@ -35,21 +35,19 @@ package mqtthandler
 //   - eval_metrics         : 详细评估指标（MAPE / RMSE / MAE / R2 / ...，日志）
 //   - plots                : 训练产物图路径 map（仅日志）
 type TrainResultMessage struct {
-	TaskID               string             `json:"task_id"`
-	Mrid                 string             `json:"mrid"`
-	Status               string             `json:"status"`
-	ModelName            string             `json:"model_name"`
-	ModelPath            string             `json:"model_path"`
-	ModelVersion         string             `json:"model_version"`
-	AccuracyPercent      float64            `json:"accuracy_percent"`
-	TrainLoss            float64            `json:"train_loss"`
-	ValLoss              float64            `json:"val_loss"`
-	TrainDurationSeconds float64            `json:"train_duration_seconds"`
-	Epochs               int                `json:"epochs"`
-	ModelSizeBytes       int64              `json:"model_size_bytes"`
-	FinishedAt           string             `json:"finished_at"`
-	SupportsForecastDays string             `json:"supports_forecast_days"`
-	UsesHourFeature      bool               `json:"uses_hour_feature"`
-	EvalMetrics          map[string]float64 `json:"eval_metrics"`
-	Plots                map[string]string  `json:"plots"`
+	TaskID               string  `json:"task_id"`
+	Mrid                 string  `json:"mrid"`
+	Status               string  `json:"status"`
+	ModelName            string  `json:"model_name"`
+	ModelPath            string  `json:"model_path"`
+	ModelVersion         string  `json:"model_version"`
+	AccuracyPercent      float64 `json:"accuracy_percent"`
+	TrainLoss            float64 `json:"train_loss"`
+	ValLoss              float64 `json:"val_loss"`
+	TrainDurationSeconds float64 `json:"train_duration_seconds"`
+	Epochs               int     `json:"epochs"`
+	ModelSizeBytes       int64   `json:"model_size_bytes"`
+	FinishedAt           string  `json:"finished_at"`
+	SupportsForecastDays string  `json:"supports_forecast_days"`
+	UsesHourFeature      bool    `json:"uses_hour_feature"`
 }
