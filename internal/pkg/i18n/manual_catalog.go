@@ -395,13 +395,23 @@ func (e *Engine) listManualFields(ctx context.Context, service, routeID string) 
 			if head.CatalogVersion == "" {
 				return ErrRuleCatalogChanged
 			}
-			catalog, err := loadCatalogSnapshot(tx, head.CatalogVersion)
-			if err != nil {
-				return err
-			}
 			rows, err := manualCatalogRows(tx)
 			if err != nil {
 				return err
+			}
+			if len(rows) == 0 {
+				return nil
+			}
+			// Reuse the immutable loaded catalog only when it matches this
+			// transaction's head, avoiding a full catalog decode on every read.
+			var catalog *Catalog
+			if loaded := e.current.Load(); loaded != nil && loaded.Catalog != nil && loaded.Catalog.Version == head.CatalogVersion {
+				catalog = loaded.Catalog
+			} else {
+				catalog, err = loadCatalogSnapshot(tx, head.CatalogVersion)
+				if err != nil {
+					return err
+				}
 			}
 			for _, row := range rows {
 				if (service != "" && row.ServiceCode != service) || (routeID != "" && row.RouteID != routeID) {
