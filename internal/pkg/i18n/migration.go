@@ -38,6 +38,12 @@ func migrateSchema(db *gorm.DB) error {
 			if err := tx.AutoMigrate(&schemaMigration{}); err != nil {
 				return err
 			}
+			// The local manual-field pilot used v5 before the deployed shared
+			// dictionary migrations were integrated. Move only that named ledger
+			// entry to v7 so deployed v5/v6 still execute in this transaction.
+			if err := relocateManualPilotMigration(tx); err != nil {
+				return err
+			}
 			var count int64
 			if err := tx.Model(&schemaMigration{}).Where("version = ?", 1).Count(&count).Error; err != nil {
 				return err
@@ -85,6 +91,11 @@ func migrateSchema(db *gorm.DB) error {
 					return err
 				}
 			}
+			// v5 compacts snapshots using the current cleanup helper. Add the
+			// nullable automatic link first so old v4 stores can be read by it.
+			if err := tx.AutoMigrate(&CatalogSnapshotRecord{}); err != nil {
+				return err
+			}
 			if err := tx.Model(&schemaMigration{}).Where("version = ?", 5).Count(&count).Error; err != nil {
 				return err
 			}
@@ -103,7 +114,18 @@ func migrateSchema(db *gorm.DB) error {
 				if err := migrateCompactTranslationUsage(tx); err != nil {
 					return err
 				}
-				return tx.Create(&schemaMigration{Version: 6, Name: "compact_translation_usage", AppliedAt: time.Now().UTC()}).Error
+				if err := tx.Create(&schemaMigration{Version: 6, Name: "compact_translation_usage", AppliedAt: time.Now().UTC()}).Error; err != nil {
+					return err
+				}
+			}
+			if err := tx.AutoMigrate(&CatalogSnapshotRecord{}, &ManualCatalogField{}); err != nil {
+				return err
+			}
+			if err := tx.Model(&schemaMigration{}).Where("version = ?", 7).Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 0 {
+				return tx.Create(&schemaMigration{Version: 7, Name: "manual_response_fields", AppliedAt: time.Now().UTC()}).Error
 			}
 			return nil
 		})
@@ -117,6 +139,27 @@ func migrateSchema(db *gorm.DB) error {
 		}
 	}
 	return fmt.Errorf("i18n migration after retries: %w", err)
+}
+
+func relocateManualPilotMigration(tx *gorm.DB) error {
+	var rows []schemaMigration
+	if err := tx.Where("version = ?", 5).Find(&rows).Error; err != nil {
+		return err
+	}
+	if len(rows) == 0 || rows[0].Name != "manual_response_fields" {
+		return nil
+	}
+	if !tx.Migrator().HasTable(&ManualCatalogField{}) || !tx.Migrator().HasColumn(&CatalogSnapshotRecord{}, "AutomaticVersion") {
+		return fmt.Errorf("manual pilot migration ledger does not match its schema")
+	}
+	var occupied int64
+	if err := tx.Model(&schemaMigration{}).Where("version = ?", 7).Count(&occupied).Error; err != nil {
+		return err
+	}
+	if occupied != 0 {
+		return fmt.Errorf("manual pilot migration conflicts with existing v7")
+	}
+	return tx.Model(&schemaMigration{}).Where("version = ? AND name = ?", 5, "manual_response_fields").UpdateColumn("version", 7).Error
 }
 
 func migrateManagementIndexes(tx *gorm.DB) error {

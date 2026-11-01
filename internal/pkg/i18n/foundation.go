@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"git.utapp.cn/das-go/internal/pkg/datasource"
-	"git.utapp.cn/das-go/internal/pkg/locale"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 	"github.com/spf13/viper"
@@ -353,20 +352,25 @@ func (f *Foundation) Bind(router *gin.Engine) {
 	if compiled == nil {
 		compiled = DefaultCatalog()
 	}
-	bindings := localDisplayBindings(compiled, f.engine.service)
-	compiledVersion := ServiceCatalogVersion(compiled, f.engine.service)
+	knownRoutes := compiledJSONRoutes(compiled, f.engine.service)
+	var bindingMu sync.Mutex
+	var bindingSource *snapshot
+	var bindings map[string]map[string]CatalogField
+	compatible := true
 	router.Use(func(c *gin.Context) {
 		key := routeKey(f.engine.service, c.Request.Method, c.FullPath())
-		if fields, connected := bindings[key]; connected {
+		if _, connected := knownRoutes[key]; connected {
 			source := f.engine.current.Load()
-			approved := localDisplayRules(source.Routes[key], fields)
-			if len(source.Routes[key]) > 0 && source.ServiceCatalogVersions != nil && source.ServiceCatalogVersions[f.engine.service] != compiledVersion {
-				c.Set("das.i18n.catalog-mismatch", true)
+			bindingMu.Lock()
+			if bindingSource != source {
+				bindings, compatible = effectiveLocalDisplayBindings(source, compiled, f.engine.service)
+				bindingSource = source
 			}
-			if f.engine.rulesNeedTranslation(approved, locale.FromRequest(c.Request)) && !locale.IsRaw(c.Request.Context()) {
-				ctx, cancel := context.WithTimeout(c.Request.Context(), PilotRequestBudget)
-				defer cancel()
-				c.Request = c.Request.WithContext(ctx)
+			fields, matches := bindings[key], compatible
+			bindingMu.Unlock()
+			approved := localDisplayRules(source.Routes[key], fields)
+			if len(source.Routes[key]) > 0 && !matches {
+				c.Set("das.i18n.catalog-mismatch", true)
 			}
 			c.Set(contextKey, f.engine)
 			c.Set(approvedRulesContextKey, approved)

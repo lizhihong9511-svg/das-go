@@ -1,7 +1,44 @@
 package i18n
 
-// localDisplayBindings takes its permissions from the same immutable catalog
-// used by shared consumers. Publication alone cannot connect a response field.
+// An UNKNOWN field can still prove the route uses the common JSON response
+// exit. Its string leaves may be declared centrally after deployment.
+func compiledJSONRoutes(catalog *Catalog, service string) map[string]CatalogRoute {
+	routes := make(map[string]CatalogRoute)
+	if catalog == nil {
+		return routes
+	}
+	for _, route := range catalog.Routes {
+		if route.ServiceCode != service || (route.ResponseKind != "JSON" && route.ResponseKind != "YFK" && route.ResponseKind != "DAS" && route.ResponseKind != "API_RESULT" && route.ResponseKind != "CORE") {
+			continue
+		}
+		for _, field := range route.Fields {
+			if field.Connected {
+				routes[routeKey(service, route.HTTPMethod, route.RoutePattern)] = route
+				break
+			}
+		}
+	}
+	return routes
+}
+
+func effectiveLocalDisplayBindings(source *snapshot, compiled *Catalog, service string) (map[string]map[string]CatalogField, bool) {
+	compatible := ServiceCatalogVersion(automaticSnapshotCatalog(source, compiled), service) == ServiceCatalogVersion(compiled, service)
+	effective := compiled
+	if source != nil && source.Catalog != nil {
+		effective = source.Catalog
+	}
+	bindings := localDisplayBindings(effective, service)
+	known := compiledJSONRoutes(compiled, service)
+	for key := range bindings {
+		if _, exists := known[key]; !exists {
+			delete(bindings, key)
+		}
+	}
+	return bindings, compatible
+}
+
+// localDisplayBindings derives field eligibility from one immutable catalog
+// generation. The caller also checks the compiled automatic route contract.
 func localDisplayBindings(catalog *Catalog, service string) map[string]map[string]CatalogField {
 	bindings := make(map[string]map[string]CatalogField)
 	if catalog == nil {

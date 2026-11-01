@@ -13,8 +13,9 @@ import (
 
 // Catalog is a generated source-shape snapshot, never an observation of live payloads.
 type Catalog struct {
-	Version string         `json:"catalogVersion"`
-	Routes  []CatalogRoute `json:"routes"`
+	Version          string         `json:"catalogVersion"`
+	AutomaticVersion string         `json:"automaticCatalogVersion,omitempty"`
+	Routes           []CatalogRoute `json:"routes"`
 }
 
 type CatalogRoute struct {
@@ -37,6 +38,7 @@ type CatalogRoute struct {
 }
 
 type CatalogField struct {
+	Origin       string `json:"origin,omitempty"`
 	ID           string `json:"fieldId"`
 	Name         string `json:"name"`
 	FieldPath    string `json:"fieldPath"`

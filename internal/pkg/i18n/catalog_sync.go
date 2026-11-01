@@ -211,6 +211,29 @@ func (e *Engine) previewCatalog(ctx context.Context) (CatalogPreview, error) {
 	if len(failures) > 0 {
 		return view, nil
 	}
+	// Manual definitions and the publication head are read together. A concurrent
+	// edit advances the head and invalidates this preview before it can commit.
+	automatic := candidate
+	err = e.translationConnection(ctx, func(db *gorm.DB) error {
+		return db.Transaction(func(tx *gorm.DB) error {
+			head, err := latest(tx)
+			if err != nil {
+				return err
+			}
+			if head.ID != release.ID || head.CatalogVersion != release.CatalogVersion {
+				return ErrRuleVersionConflict
+			}
+			rows, err := manualCatalogRows(tx)
+			if err != nil {
+				return err
+			}
+			candidate, err = mergeManualCatalog(automatic, rows)
+			return err
+		})
+	})
+	if err != nil {
+		return view, err
+	}
 	view.TargetCatalogVersion = candidate.Version
 	view.Changed = candidate.Version != old.Version
 	view.Services = catalogDiff(old, candidate, rules)
@@ -240,6 +263,9 @@ func (e *Engine) previewCatalog(ctx context.Context) (CatalogPreview, error) {
 			if err = cleanupCatalogCandidates(tx, now); err != nil {
 				return err
 			}
+			if err = saveCatalogSnapshot(tx, automatic); err != nil {
+				return err
+			}
 			if err = saveCatalogSnapshot(tx, candidate); err != nil {
 				return err
 			}
@@ -260,7 +286,7 @@ func cleanupCatalogCandidates(tx *gorm.DB, now time.Time) error {
 	if err := tx.Where("state = ? AND id <> ? AND id NOT IN (SELECT id FROM sys_i18n_catalog_sync WHERE state = 'APPLIED' AND id <> 'bootstrap' ORDER BY release_id DESC, created_at DESC LIMIT 1)", "APPLIED", "bootstrap").Delete(&CatalogSyncRecord{}).Error; err != nil {
 		return err
 	}
-	return tx.Exec("DELETE FROM sys_i18n_catalog_snapshot WHERE version NOT IN (SELECT catalog_version FROM sys_i18n_rule_release WHERE catalog_version IS NOT NULL) AND version NOT IN (SELECT target_version FROM sys_i18n_catalog_sync WHERE state = 'PREVIEWED')").Error
+	return tx.Exec("DELETE FROM sys_i18n_catalog_snapshot WHERE version NOT IN (SELECT catalog_version FROM sys_i18n_rule_release WHERE catalog_version IS NOT NULL) AND version NOT IN (SELECT target_version FROM sys_i18n_catalog_sync WHERE state = 'PREVIEWED') AND version NOT IN (SELECT automatic_version FROM sys_i18n_catalog_snapshot WHERE automatic_version <> '')").Error
 }
 
 func validPreviewID(id string) bool {
@@ -318,6 +344,21 @@ func (e *Engine) applyCatalog(ctx context.Context, request CatalogApplyRequest) 
 	var preview CatalogSyncRecord
 	err = e.translationConnection(ctx, func(db *gorm.DB) error { return db.Where("id = ?", request.PreviewID).Take(&preview).Error })
 	if errors.Is(err, gorm.ErrRecordNotFound) {
+		// Current-state cleanup removes stale previews after another edit.
+		// Preserve the optimistic-concurrency response for their old base.
+		err = e.translationConnection(ctx, func(db *gorm.DB) error {
+			head, err := latest(db)
+			if err != nil {
+				return err
+			}
+			if head.ID != base {
+				return ErrRuleVersionConflict
+			}
+			return nil
+		})
+		if err != nil {
+			return CatalogSyncStatus{}, err
+		}
 		return CatalogSyncStatus{}, errManagementNotFound
 	}
 	if err != nil {

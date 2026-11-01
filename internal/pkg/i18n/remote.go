@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.utapp.cn/das-go/internal/pkg/i18n/fieldpath"
 	"git.utapp.cn/das-go/internal/pkg/locale"
 	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"github.com/gin-gonic/gin"
@@ -246,8 +247,8 @@ type remoteRuleSnapshot struct {
 }
 
 // RemoteFoundation owns only consumer-side rules and usage aggregation. It
-// never opens SQLite, Redis or a model client and contains no automatic route
-// enrollment based on names, HTTP methods or newly published rules.
+// never opens SQLite, Redis or a model client. Dynamic fields remain restricted
+// to compiled common-JSON routes and the provider's matching automatic contract.
 type RemoteFoundation struct {
 	resolver              Resolver
 	service               string
@@ -255,6 +256,8 @@ type RemoteFoundation struct {
 	serviceCatalogVersion string
 	bindings              map[string]SharedRule
 	boundRoutes           map[string]struct{}
+	dynamicFields         bool
+	dynamicRoutes         map[string]CatalogRoute
 	current               atomic.Pointer[remoteRuleSnapshot]
 	rulesRefreshInterval  time.Duration
 	ruleSync              *ruleSyncDiagnostics
@@ -305,8 +308,48 @@ func NewRemoteFoundation(resolver Resolver, service string, catalog *Catalog, bi
 	return f, nil
 }
 
+// NewDynamicRemoteFoundation is the production automatic-binding mode. Explicit
+// NewRemoteFoundation callers retain their fixed field allowlist and v2 contract.
+func NewDynamicRemoteFoundation(resolver Resolver, service string, catalog *Catalog) (*RemoteFoundation, error) {
+	copy := cloneSharedCatalog(catalog)
+	bindings := []RemoteBinding{}
+	for _, route := range copy.Routes {
+		if route.ServiceCode == service {
+			for _, field := range route.Fields {
+				if sharedFieldAllowed(route, field) {
+					bindings = append(bindings, RemoteBinding{RouteID: route.ID, FieldID: field.ID})
+				}
+			}
+		}
+	}
+	f, err := NewRemoteFoundation(resolver, service, copy, bindings)
+	if err != nil {
+		return nil, err
+	}
+	f.dynamicFields = true
+	f.dynamicRoutes = make(map[string]CatalogRoute)
+	for key, route := range compiledJSONRoutes(copy, service) {
+		f.boundRoutes[key] = struct{}{}
+		f.dynamicRoutes[route.ID] = route
+	}
+	return f, nil
+}
+
+func (f *RemoteFoundation) hasDisplayBindings() bool {
+	return len(f.bindings) > 0 || (f.dynamicFields && len(f.boundRoutes) > 0)
+}
+
+func (f *RemoteFoundation) acceptsEffectiveRule(rule SharedRule) bool {
+	route, exists := f.dynamicRoutes[rule.RouteID]
+	if !exists || route.ServiceCode != f.service || rule.HTTPMethod != route.HTTPMethod || rule.RoutePattern != route.RoutePattern || rule.RouteID != hash(routeKey(f.service, rule.HTTPMethod, rule.RoutePattern))[:32] || rule.FieldID != hash(rule.RouteID + "\x00" + rule.FieldPath)[:32] {
+		return false
+	}
+	field := CatalogField{ID: rule.FieldID, FieldPath: rule.FieldPath, ValueType: "string", ResourceCode: rule.ResourceCode, FieldCode: rule.FieldCode, SourceLang: rule.SourceLang, CanTranslate: true, Connected: true}
+	return sharedFieldAllowed(route, field)
+}
+
 func (f *RemoteFoundation) Refresh(ctx context.Context) (err error) {
-	if f == nil || len(f.bindings) == 0 {
+	if f == nil || !f.hasDisplayBindings() {
 		return nil
 	}
 	// Register explicit and periodic refreshes before Close starts waiting.
@@ -336,7 +379,16 @@ func (f *RemoteFoundation) Refresh(ctx context.Context) (err error) {
 	}
 	old := f.current.Load()
 	var fetched RulesFetchResult
-	if versioned, ok := f.resolver.(ServiceCatalogResolver); ok {
+	effectiveFetch := false
+	if resolver, ok := f.resolver.(EffectiveCatalogResolver); ok && f.dynamicFields {
+		effectiveFetch = true
+		var result EffectiveRulesFetchResult
+		result, err = resolver.RulesForEffectiveCatalog(ctx, f.service, f.serviceCatalogVersion, old.ETag)
+		fetched = result.RulesFetchResult
+		if err == nil && (result.BaseCatalogVersion != f.serviceCatalogVersion || !validCatalogFingerprint(result.ServiceCatalogVersion)) {
+			err = sharedError(502, "INVALID_RESPONSE")
+		}
+	} else if versioned, ok := f.resolver.(ServiceCatalogResolver); ok {
 		fetched, err = versioned.RulesForCatalog(ctx, f.service, f.serviceCatalogVersion, old.ETag)
 	} else if conditional, ok := f.resolver.(ConditionalRulesResolver); ok {
 		fetched, err = conditional.RulesConditional(ctx, f.service, old.ETag)
@@ -367,7 +419,9 @@ func (f *RemoteFoundation) Refresh(ctx context.Context) (err error) {
 	}
 	next := fetched.Rules
 	expectedCatalog := f.catalog.Version
-	if fetched.ServiceCatalogVersion != "" {
+	if effectiveFetch {
+		expectedCatalog = fetched.ServiceCatalogVersion
+	} else if fetched.ServiceCatalogVersion != "" {
 		expectedCatalog = f.serviceCatalogVersion
 		if fetched.ServiceCatalogVersion != expectedCatalog {
 			return sharedError(409, "CATALOG_CHANGED")
@@ -385,6 +439,9 @@ func (f *RemoteFoundation) Refresh(ctx context.Context) (err error) {
 		return sharedError(409, "RULE_VERSION_CHANGED")
 	}
 	seen := make(map[string]bool)
+	if (effectiveFetch && next.Rules == nil) || len(next.Rules) > sharedMaxRules {
+		return sharedError(502, "INVALID_RESPONSE")
+	}
 	filtered := make([]SharedRule, 0, len(f.bindings))
 	byRoute := make(map[string][]SharedRule)
 	for _, remote := range next.Rules {
@@ -393,7 +450,14 @@ func (f *RemoteFoundation) Refresh(ctx context.Context) (err error) {
 			return sharedError(502, "INVALID_RESPONSE")
 		}
 		seen[key] = true
-		if local, bound := f.bindings[key]; bound {
+		if effectiveFetch {
+			if !f.acceptsEffectiveRule(remote) {
+				return sharedError(502, "INVALID_RESPONSE")
+			}
+			filtered = append(filtered, remote)
+			route := routeKey(f.service, remote.HTTPMethod, remote.RoutePattern)
+			byRoute[route] = append(byRoute[route], remote)
+		} else if local, bound := f.bindings[key]; bound {
 			remoteSource := remote.SourceLang
 			remote.SourceLang = local.SourceLang
 			if remote != local || (remoteSource != "" && !supportedSourceLanguage(remoteSource)) {
@@ -403,6 +467,11 @@ func (f *RemoteFoundation) Refresh(ctx context.Context) (err error) {
 			filtered = append(filtered, local)
 			route := routeKey(f.service, local.HTTPMethod, local.RoutePattern)
 			byRoute[route] = append(byRoute[route], local)
+		}
+	}
+	if effectiveFetch {
+		if err := validateEffectiveRulePaths(ctx, filtered); err != nil {
+			return err
 		}
 	}
 	next.Rules = filtered
@@ -433,7 +502,7 @@ func (f *RemoteFoundation) Start() {
 		return
 	}
 	f.start.Do(func() {
-		if len(f.bindings) > 0 {
+		if f.hasDisplayBindings() {
 			f.wg.Add(1)
 			go func() {
 				defer f.wg.Done()
@@ -486,7 +555,7 @@ func (f *RemoteFoundation) Close() {
 }
 
 func (f *RemoteFoundation) Bind(router *gin.Engine) {
-	if f == nil || !f.display || len(f.bindings) == 0 {
+	if f == nil || !f.display || !f.hasDisplayBindings() {
 		return
 	}
 	router.Use(func(c *gin.Context) {
@@ -498,8 +567,8 @@ func (f *RemoteFoundation) Bind(router *gin.Engine) {
 }
 
 type remoteLeaf struct {
-	object        map[string]any
-	field, itemID string
+	reference fieldpath.Reference
+	itemID    string
 }
 
 func (f *RemoteFoundation) Transform(ctx context.Context, method, path string, body []byte, target string, raw bool) ([]byte, []uint64, error) {
@@ -531,6 +600,10 @@ func (f *RemoteFoundation) transformAttempt(ctx context.Context, method, path st
 	if len(body) > sharedMaxBody {
 		return body, nil, newDisplayError("RESPONSE_TOO_LARGE", nil)
 	}
+	// Start the display budget only after business handling has completed;
+	// collection, resolution and response-copy encoding share this deadline.
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	var root any
@@ -543,11 +616,12 @@ func (f *RemoteFoundation) transformAttempt(ctx context.Context, method, path st
 	request := ResolveRequest{ServiceCode: f.service, CatalogVersion: snapshot.CatalogVersion, RuleVersion: snapshot.RuleVersion, TargetLang: target, Items: []ResolveItem{}}
 	var leaves []remoteLeaf
 	dedup := make(map[string]string)
+	walker := fieldpath.NewWalker(ctx)
 	for _, rule := range rules {
 		if !translationNeeded(rule.SourceLang, target) {
 			continue
 		}
-		err := collectDisplayLeaves(root, rule.FieldPath, func(object map[string]any, field, text string) error {
+		err := collectDisplayLeaves(walker, root, rule.FieldPath, func(ref fieldpath.Reference, text string) error {
 			if strings.TrimSpace(text) == "" {
 				return nil
 			}
@@ -564,7 +638,7 @@ func (f *RemoteFoundation) transformAttempt(ctx context.Context, method, path st
 				dedup[key] = id
 				request.Items = append(request.Items, ResolveItem{ItemID: id, RouteID: rule.RouteID, FieldID: rule.FieldID, SourceText: text})
 			}
-			leaves = append(leaves, remoteLeaf{object: object, field: field, itemID: id})
+			leaves = append(leaves, remoteLeaf{reference: ref, itemID: id})
 			return nil
 		})
 		if err != nil {
@@ -574,8 +648,6 @@ func (f *RemoteFoundation) transformAttempt(ctx context.Context, method, path st
 	if len(request.Items) == 0 {
 		return body, nil, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
-	defer cancel()
 	if err := validateResolveRequest(request); err != nil {
 		return body, nil, newDisplayError("INVALID_REQUEST", err)
 	}
@@ -619,7 +691,7 @@ func (f *RemoteFoundation) transformAttempt(ctx context.Context, method, path st
 			continue
 		}
 		id, _ := strconv.ParseUint(item.TranslationID, 10, 64)
-		leaf.object[leaf.field] = item.Text
+		leaf.reference.SetString(item.Text)
 		used[id] = true
 	}
 	if len(used) == 0 {
@@ -632,6 +704,9 @@ func (f *RemoteFoundation) transformAttempt(ctx context.Context, method, path st
 	if len(out) > sharedMaxBody {
 		return body, nil, newDisplayError("RESPONSE_TOO_LARGE", nil)
 	}
+	if err := ctx.Err(); err != nil {
+		return body, nil, newDisplayError("RESOLVE_FAILED", err)
+	}
 	ids := make([]uint64, 0, len(used))
 	for id := range used {
 		ids = append(ids, id)
@@ -641,7 +716,8 @@ func (f *RemoteFoundation) transformAttempt(ctx context.Context, method, path st
 
 // TryWriteRemoteJSON is called at the common successful response exit. The
 // returned bool says whether this explicitly bound remote writer handled it.
-// An error is returned only before any status or response bytes are written.
+// Display failures preserve the original business response and are not returned
+// to response adapters. Transport failures also never trigger a second write.
 func TryWriteRemoteJSON(c *gin.Context, status int, value any) (bool, error) {
 	bound, exists := c.Get(remoteContextKey)
 	if !exists {
@@ -654,22 +730,9 @@ func TryWriteRemoteJSON(c *gin.Context, status int, value any) (bool, error) {
 	c.Writer.Header().Add("Vary", "Accept-Language")
 	c.Writer.Header().Add("Vary", locale.HeaderLanguage)
 	c.Writer.Header().Add("Vary", locale.HeaderResponseMode)
-	body, err := json.Marshal(value)
-	if err != nil {
-		return true, newDisplayError("INVALID_RESPONSE", err)
-	}
-	out, used, err := f.Transform(c.Request.Context(), c.Request.Method, c.FullPath(), body, locale.FromRequest(c.Request), locale.IsRaw(c.Request.Context()))
-	if err != nil {
-		return true, err
-	}
-	c.Status(status)
-	c.Header("Content-Type", "application/json; charset=utf-8")
-	written, writeErr := c.Writer.Write(out)
-	if writeErr == nil && written == len(out) && c.Writer.Status() == status && status >= 200 && status < 300 {
-		f.RecordUsage(used, time.Now().UTC())
-	} else if writeErr != nil || written != len(out) {
-		log.Printf("国际化响应写出失败；service=%s role=consumer error=%v", f.service, writeErr)
-	}
+	writeResponseCopy(c, status, value, f.service, "consumer", func(body []byte) ([]byte, []uint64, error) {
+		return f.Transform(c.Request.Context(), c.Request.Method, c.FullPath(), body, locale.FromRequest(c.Request), locale.IsRaw(c.Request.Context()))
+	}, f.RecordUsage)
 	return true, nil
 }
 
@@ -717,7 +780,12 @@ func (f *RemoteFoundation) Status() gin.H {
 	if f == nil {
 		return gin.H{}
 	}
-	return gin.H{"serviceCode": f.service, "scope": "CURRENT_INSTANCE", "usageDropped": f.usageDropped.Load(), "usage": f.usageRunner.diag.status(), "ruleSync": f.ruleSync.status(len(f.bindings) > 0, len(f.bindings), f.rulesRefreshInterval, f.current.Load().RuleVersion)}
+	current := f.current.Load()
+	bindings := len(f.bindings)
+	if f.dynamicFields && current.loaded {
+		bindings = len(current.Rules)
+	}
+	return gin.H{"serviceCode": f.service, "scope": "CURRENT_INSTANCE", "usageDropped": f.usageDropped.Load(), "usage": f.usageRunner.diag.status(), "ruleSync": f.ruleSync.status(f.hasDisplayBindings(), bindings, f.rulesRefreshInterval, current.RuleVersion)}
 }
 
 func (f *RemoteFoundation) flushUsage(ctx context.Context) error {
@@ -806,18 +874,7 @@ func PrepareRemoteFromConfig(service string) (*RemoteFoundation, error) {
 		return nil, err
 	}
 	catalog := DefaultCatalog()
-	bindings := []RemoteBinding{}
-	for _, route := range catalog.Routes {
-		if route.ServiceCode != service {
-			continue
-		}
-		for _, field := range route.Fields {
-			if sharedFieldAllowed(route, field) {
-				bindings = append(bindings, RemoteBinding{RouteID: route.ID, FieldID: field.ID})
-			}
-		}
-	}
-	foundation, err := NewRemoteFoundation(resolver, service, catalog, bindings)
+	foundation, err := NewDynamicRemoteFoundation(resolver, service, catalog)
 	if err != nil {
 		resolver.Close()
 		return nil, err
