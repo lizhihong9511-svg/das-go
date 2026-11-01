@@ -26,6 +26,7 @@ import (
 )
 
 const remoteContextKey = "das.i18n.remote"
+const defaultRulesRefreshInterval = 15 * time.Second
 
 type HTTPResolverOptions struct {
 	BaseURL               string
@@ -283,7 +284,7 @@ func NewRemoteFoundation(resolver Resolver, service string, catalog *Catalog, bi
 	}
 	copy := cloneSharedCatalog(catalog)
 	ctx, cancel := context.WithCancel(context.Background())
-	f := &RemoteFoundation{resolver: resolver, service: service, catalog: copy, bindings: make(map[string]SharedRule), boundRoutes: make(map[string]struct{}), display: true, ctx: ctx, cancel: cancel, usage: make(map[uint64]time.Time), rulesRefreshInterval: 2 * time.Second, refreshGate: make(chan struct{}, 1)}
+	f := &RemoteFoundation{resolver: resolver, service: service, catalog: copy, bindings: make(map[string]SharedRule), boundRoutes: make(map[string]struct{}), display: true, ctx: ctx, cancel: cancel, usage: make(map[uint64]time.Time), rulesRefreshInterval: defaultRulesRefreshInterval, refreshGate: make(chan struct{}, 1)}
 	f.serviceCatalogVersion = ServiceCatalogVersion(copy, service)
 	f.usageRunner = newUsageScheduler(service, "consumer", f.pendingUsage, f.sendUsage, &f.usageDropped)
 	f.current.Store(&remoteRuleSnapshot{SharedRules: SharedRules{ServiceCode: service, CatalogVersion: copy.Version, RuleVersion: "0", Rules: []SharedRule{}}, byRoute: make(map[string][]SharedRule)})
@@ -836,7 +837,7 @@ type RemoteOptions struct {
 
 func ReadRemoteOptions(configuration *viper.Viper) RemoteOptions {
 	BindEnvironment(configuration)
-	interval := "2s"
+	interval := defaultRulesRefreshInterval.String()
 	if configuration.IsSet("i18n.remote.rules-refresh-interval") {
 		interval = configuration.GetString("i18n.remote.rules-refresh-interval")
 	}
