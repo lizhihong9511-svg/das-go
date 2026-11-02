@@ -26,6 +26,9 @@ type serviceRulesSnapshot struct {
 	v2      SharedRulesV2
 	v2Body  []byte
 	v2ETag  string
+	v3      SharedRulesV3
+	v3Body  []byte
+	v3ETag  string
 }
 
 func (r *LocalResolver) catalogForSnapshot(source *snapshot) *Catalog {
@@ -132,6 +135,10 @@ func buildSharedRulesGeneration(source *snapshot, catalog *Catalog) *sharedRules
 		entry.v2Body, _ = json.Marshal(entry.v2)
 		v2Digest := sha256.Sum256(entry.v2Body)
 		entry.v2ETag = `"i18n-service-rules-` + hex.EncodeToString(v2Digest[:]) + `"`
+		entry.v3 = SharedRulesV3{ServiceCode: entry.v2.ServiceCode, BaseCatalogVersion: ServiceCatalogVersion(automaticSnapshotCatalog(source, catalog), entry.v2.ServiceCode), ServiceCatalogVersion: entry.v2.ServiceCatalogVersion, ServiceRuleVersion: entry.v2.ServiceRuleVersion, Rules: entry.v2.Rules}
+		entry.v3Body, _ = json.Marshal(entry.v3)
+		v3Digest := sha256.Sum256(entry.v3Body)
+		entry.v3ETag = `"i18n-effective-rules-` + hex.EncodeToString(v3Digest[:]) + `"`
 	}
 	return generation
 }

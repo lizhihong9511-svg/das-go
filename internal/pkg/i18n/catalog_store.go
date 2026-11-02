@@ -17,9 +17,10 @@ import (
 
 // Candidate rows are not active. Only the current PUBLISHED release is the head.
 type CatalogSnapshotRecord struct {
-	Version   string `gorm:"primaryKey;size:64"`
-	Content   []byte
-	CreatedAt time.Time
+	Version          string `gorm:"primaryKey;size:64"`
+	AutomaticVersion string `gorm:"size:64;index"`
+	Content          []byte
+	CreatedAt        time.Time
 }
 
 func (CatalogSnapshotRecord) TableName() string { return "sys_i18n_catalog_snapshot" }
@@ -57,7 +58,7 @@ func saveCatalogSnapshot(tx *gorm.DB, catalog *Catalog) error {
 	if err = writer.Close(); err != nil {
 		return err
 	}
-	record := CatalogSnapshotRecord{Version: catalog.Version, Content: content.Bytes(), CreatedAt: time.Now().UTC()}
+	record := CatalogSnapshotRecord{Version: catalog.Version, AutomaticVersion: catalog.AutomaticVersion, Content: content.Bytes(), CreatedAt: time.Now().UTC()}
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&record).Error
 }
 
@@ -95,7 +96,7 @@ func decodeCatalogSnapshot(record CatalogSnapshotRecord) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	if canonical.Version != record.Version || saved.Version != record.Version {
+	if canonical.Version != record.Version || saved.Version != record.Version || saved.AutomaticVersion != record.AutomaticVersion {
 		return nil, fmt.Errorf("confirmed catalog hash mismatch")
 	}
 	return canonical, nil
@@ -200,7 +201,7 @@ func fieldContractKey(route CatalogRoute, field CatalogField) string {
 	data, _ := json.Marshal(struct {
 		Service, ID, Method, Path, Behavior, Kind              string
 		FieldID, FieldPath, ValueType, Resource, Field, Source string
-	}{route.ServiceCode, route.ID, route.HTTPMethod, route.RoutePattern, route.Behavior, route.ResponseKind,
+	}{route.ServiceCode, route.ID, route.HTTPMethod, route.RoutePattern, "", route.ResponseKind,
 		field.ID, field.FieldPath, field.ValueType, field.ResourceCode, field.FieldCode, field.SourceLang})
 	return hash(string(data))
 }
@@ -231,7 +232,8 @@ func retainCatalogRules(previous []Rule, old, next *Catalog) []Rule {
 		key := location(rule)
 		a, existed := before[key]
 		b, exists := after[key]
-		if !existed || !exists || fieldContractKey(a.route, a.field) != fieldContractKey(b.route, b.field) || rule.SourceLang != b.field.SourceLang || rule.ResourceCode != b.field.ResourceCode || rule.FieldCode != b.field.FieldCode || !sharedFieldAllowed(b.route, b.field) {
+		manual := exists && (b.field.Origin == "MANUAL" || b.field.Origin == "AUTO_AND_MANUAL")
+		if !existed || !exists || (!manual && (fieldContractKey(a.route, a.field) != fieldContractKey(b.route, b.field) || !sharedFieldAllowed(b.route, b.field))) || rule.SourceLang != b.field.SourceLang || rule.ResourceCode != b.field.ResourceCode || rule.FieldCode != b.field.FieldCode {
 			rule.Enabled = false
 		}
 		kept = append(kept, rule)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"git.utapp.cn/das-go/internal/pkg/i18n/fieldpath"
 	"git.utapp.cn/das-go/internal/pkg/locale"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -25,12 +27,12 @@ type snapshot struct {
 	Version                uint64
 	Routes                 map[string][]Rule
 	Catalog                *Catalog
+	AutomaticCatalog       *Catalog
 	ServiceVersions        map[string]uint64
 	ServiceCatalogVersions map[string]string
 }
 type leaf struct {
-	Object      map[string]any
-	Field       string
+	Reference   fieldpath.Reference
 	Translation Translation
 	Rule        Rule
 }
@@ -196,6 +198,7 @@ func (e *Engine) reloadContext(parent context.Context) (err error) {
 	var release Release
 	var rules []Rule
 	var catalogRecord CatalogSnapshotRecord
+	var automaticRecord CatalogSnapshotRecord
 	var target uint64
 	defer func() { e.recordManagementLoad(target, err) }()
 	err = e.translationConnection(ctx, func(db *gorm.DB) error {
@@ -218,7 +221,12 @@ func (e *Engine) reloadContext(parent context.Context) (err error) {
 				if err != nil {
 					return err
 				}
-
+				if catalogRecord.AutomaticVersion != "" {
+					automaticRecord, err = readCatalogSnapshotRecord(tx, catalogRecord.AutomaticVersion)
+					if err != nil {
+						return err
+					}
+				}
 			}
 			return nil
 		})
@@ -233,6 +241,14 @@ func (e *Engine) reloadContext(parent context.Context) (err error) {
 		if release.CatalogVersion != "" {
 			if next.Catalog, err = decodeCatalogSnapshot(catalogRecord); err != nil {
 				return err
+			}
+			if next.Catalog.AutomaticVersion != "" {
+				if automaticRecord.Version != next.Catalog.AutomaticVersion {
+					return fmt.Errorf("automatic catalog snapshot is missing")
+				}
+				if next.AutomaticCatalog, err = decodeCatalogSnapshot(automaticRecord); err != nil {
+					return err
+				}
 			}
 			if next.ServiceVersions, err = decodeServiceVersions(release); err != nil {
 				return err
@@ -295,9 +311,6 @@ func WriteJSON(c *gin.Context, status int, value any) (resultErr error) {
 		return nil
 	}
 	lang := locale.FromRequest(c.Request)
-	if mismatch, _ := c.Get("das.i18n.catalog-mismatch"); mismatch == true && e.rulesNeedTranslation(e.current.Load().Routes[routeKey(e.service, c.Request.Method, c.FullPath())], lang) && !locale.IsRaw(c.Request.Context()) {
-		return newDisplayError("CATALOG_VERSION_CHANGED", nil)
-	}
 	c.Writer.Header().Add("Vary", "Accept-Language")
 	c.Writer.Header().Add("Vary", locale.HeaderLanguage)
 	c.Writer.Header().Add("Vary", locale.HeaderResponseMode)
@@ -318,29 +331,70 @@ func WriteJSON(c *gin.Context, status int, value any) (resultErr error) {
 		c.JSON(status, value)
 		return nil
 	}
+	if mismatch, _ := c.Get("das.i18n.catalog-mismatch"); mismatch == true {
+		logDisplayFallback(e.service, "provider", newDisplayError("CATALOG_VERSION_CHANGED", nil))
+		c.JSON(status, value)
+		return nil
+	}
+	writeResponseCopy(c, status, value, e.service, "provider", func(body []byte) ([]byte, []uint64, error) {
+		return e.transform(c.Request.Context(), body, rules, lang)
+	}, e.recordUsage)
+	return nil
+}
+
+// writeResponseCopy keeps optional display translation outside the business
+// result. A failed transform discards its entire copy and writes the original
+// serialized envelope once, with the original status. Explicit translation APIs
+// still receive errors from Transform/resolve rather than using this exit.
+func writeResponseCopy(c *gin.Context, status int, value any, service, role string,
+	transform func([]byte) ([]byte, []uint64, error), recordUsage func([]uint64, time.Time),
+) {
 	body, err := json.Marshal(value)
 	if err != nil {
-		return newDisplayError("SERIALIZATION_FAILED", err)
+		// Let Gin keep its normal serialization-error behavior; an invalid
+		// business value must not become an i18n error envelope.
+		logDisplayFallback(service, role, newDisplayError("SERIALIZATION_FAILED", err))
+		c.JSON(status, value)
+		return
 	}
-	if len(body) > e.displayResponseLimit() {
-		return newDisplayError("INPUT_TOO_LARGE", nil)
-	}
-	translated, used, err := e.transform(c.Request.Context(), body, rules, lang)
+	translated, used, err := transform(body)
 	if err != nil {
-		return err
+		logDisplayFallback(service, role, err)
+		translated, used = body, nil
 	}
 	c.Status(status)
 	c.Header("Content-Type", "application/json; charset=utf-8")
 	written, writeErr := c.Writer.Write(translated)
-	if err == nil && writeErr == nil && written == len(translated) && c.Writer.Status() == status && status >= 200 && status < 300 {
-		e.recordUsage(used, time.Now().UTC())
+	if err == nil && writeErr == nil && written == len(translated) && c.Writer.Status() == status && status >= 200 && status < 300 && len(used) > 0 {
+		recordUsage(used, time.Now().UTC())
 	}
 	if writeErr != nil || written != len(translated) {
-		log.Printf("国际化响应写出失败，未记录译文使用时间")
+		log.Printf("国际化响应写出失败，未记录译文使用时间 service=%s role=%s", service, role)
 	}
 	// Headers or body may already have reached the caller. Never ask the
 	// response adapter to append another JSON document after a transport error.
-	return nil
+}
+
+func logDisplayFallback(service, role string, err error) {
+	// Do not log Cause, a resolver error, request values or response text.
+	// Reasons are a bounded diagnostic vocabulary, even for custom resolvers.
+	reason := "TRANSLATION_UNAVAILABLE"
+	var display *DisplayError
+	if errors.As(err, &display) {
+		switch display.Reason {
+		case "CATALOG_VERSION_CHANGED", "RULES_UNAVAILABLE", "SERIALIZATION_FAILED",
+			"INPUT_TOO_LARGE", "RESPONSE_TOO_LARGE", "INVALID_RESPONSE", "INVALID_REQUEST",
+			"FIELD_SHAPE_INVALID", "INVALID_FIELD_PATH", "TRAVERSAL_LIMIT", "TEXT_TOO_LARGE", "TOO_MANY_ITEMS", "TOO_MANY_FIELDS",
+			"STORE_UNAVAILABLE", "NOT_READY", "RESOLVE_FAILED":
+			reason = display.Reason
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		reason = "TIMEOUT"
+	} else if errors.Is(err, context.Canceled) {
+		reason = "CANCELED"
+	}
+	log.Printf("国际化响应翻译失败，保留原业务响应 service=%s role=%s reason=%s", service, role, reason)
 }
 
 func (e *Engine) Transform(ctx context.Context, body []byte, rules []Rule, target string) ([]byte, error) {
@@ -381,13 +435,14 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 	}
 	var leaves []leaf
 	unique := make(map[string]Translation)
+	walker := fieldpath.NewWalker(ctx)
 	for _, rule := range active {
 		sourceLang := e.ruleSourceLanguage(rule)
 		// Use the declared source, never the requested display language, as provenance.
 		if !rule.Enabled || !translationNeeded(sourceLang, target) {
 			continue
 		}
-		err := collectDisplayLeaves(root, rule.FieldPath, func(obj map[string]any, field, text string) error {
+		err := collectDisplayLeaves(walker, root, rule.FieldPath, func(ref fieldpath.Reference, text string) error {
 			source := strings.TrimSpace(text)
 			if source == "" {
 				return nil
@@ -401,7 +456,7 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 			t := Translation{ResourceCode: rule.ResourceCode, FieldCode: rule.FieldCode, SourceLang: sourceLang, SourceText: source, SourceHash: hash(source), TargetLang: target, TranslateSource: "AUTO", Status: "PENDING", Version: 1}
 			key := identity(t)
 			unique[key] = t
-			leaves = append(leaves, leaf{Object: obj, Field: field, Translation: t, Rule: rule})
+			leaves = append(leaves, leaf{Reference: ref, Translation: t, Rule: rule})
 			return nil
 		})
 		if err != nil {
@@ -414,7 +469,6 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 	}
 	translations, err := e.resolveTranslations(ctx, unique)
 	if err != nil {
-		log.Printf("国际化译文查询失败：%v", err)
 		return body, nil, newDisplayError("STORE_UNAVAILABLE", err)
 	}
 	applyStarted := time.Now()
@@ -434,7 +488,7 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 		if t.Status == "DISABLED" {
 			continue
 		}
-		l.Object[l.Field] = t.TargetText
+		l.Reference.SetString(t.TargetText)
 		used = append(used, t.ID)
 	}
 	if len(used) == 0 {
@@ -448,6 +502,9 @@ func (e *Engine) transform(ctx context.Context, body []byte, rules []Rule, targe
 	}
 	if len(out) > e.displayResponseLimit() {
 		return body, nil, newDisplayError("RESPONSE_TOO_LARGE", nil)
+	}
+	if err := ctx.Err(); err != nil {
+		return body, nil, newDisplayError("STORE_UNAVAILABLE", err)
 	}
 	return out, used, nil
 }

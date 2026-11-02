@@ -56,6 +56,7 @@ func (f *Foundation) installManagement(router *gin.Engine) {
 	g := router.Group(ManagementPrefix)
 	g.Use(dasmiddleware.RequestIDMiddleware())
 	f.installCatalogSync(g)
+	f.installManualCatalog(g)
 	g.GET("/metadata", func(c *gin.Context) {
 		catalog := f.engine.activeCatalog()
 		release, _, err := f.engine.managementRules(c.Request.Context(), nil)

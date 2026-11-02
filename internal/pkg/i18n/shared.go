@@ -162,7 +162,7 @@ func cloneSharedCatalog(catalog *Catalog) *Catalog {
 	if catalog == nil {
 		return DefaultCatalog()
 	}
-	copy := &Catalog{Version: catalog.Version, Routes: make([]CatalogRoute, len(catalog.Routes))}
+	copy := &Catalog{Version: catalog.Version, AutomaticVersion: catalog.AutomaticVersion, Routes: make([]CatalogRoute, len(catalog.Routes))}
 	for i, route := range catalog.Routes {
 		copy.Routes[i] = cloneCatalogRoute(route)
 	}
@@ -199,12 +199,12 @@ func catalogServiceExists(catalog *Catalog, service string) bool {
 	return false
 }
 
-// ReviewStatus and field names do not choose translation policy. Maintainers
-// choose fields through published rules; this check only describes executable
-// string paths and response shapes. Connected is checked separately.
+// Behavior and ReviewStatus describe the endpoint; they do not grant or deny
+// response translation. Maintenance staff select supported string fields from
+// any connected JSON response, including successful write/control operations.
+// Connected describes the common response exit; CanTranslate describes shape.
 func displayFieldSupported(route CatalogRoute, field CatalogField) bool {
-	return (route.Behavior == "QUERY" || route.Behavior == "EDIT_QUERY") &&
-		(route.ResponseKind == "JSON" || route.ResponseKind == "YFK" || route.ResponseKind == "DAS" || route.ResponseKind == "API_RESULT" || route.ResponseKind == "CORE") &&
+	return (route.ResponseKind == "JSON" || route.ResponseKind == "YFK" || route.ResponseKind == "DAS" || route.ResponseKind == "API_RESULT" || route.ResponseKind == "CORE") &&
 		field.CanTranslate && field.ValueType == "string" && (field.SourceLang == "" || supportedSourceLanguage(field.SourceLang)) &&
 		categoryCode.MatchString(field.ResourceCode) && categoryCode.MatchString(field.FieldCode) &&
 		validatePath(field.FieldPath) == nil
@@ -564,6 +564,7 @@ func (s *SharedServer) Bind(router *gin.Engine) {
 		c.Status(http.StatusNoContent)
 	})
 	s.bindV2(router)
+	s.bindEffectiveRules(router)
 }
 
 func (s *SharedServer) bindV2(router *gin.Engine) {

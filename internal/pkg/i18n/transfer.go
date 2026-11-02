@@ -25,11 +25,12 @@ var transferTables = []string{
 	"sys_i18n_schema_migration", "sys_i18n_rule_release", "sys_i18n_rule", "sys_i18n_translation",
 	"sys_i18n_catalog_snapshot", "sys_i18n_catalog_sync",
 	"sys_i18n_translation_location", "sys_i18n_translation_retired",
+	"sys_i18n_manual_field",
 }
 
 const (
 	transferMinSchemaVersion = 2
-	transferMaxSchemaVersion = 6
+	transferMaxSchemaVersion = 7
 )
 
 // TransferOptions requires an explicit acknowledgement that internationalization
@@ -89,9 +90,19 @@ func TransferSQLite(ctx context.Context, options TransferOptions) (TransferResul
 	// Force the snapshot before opening or changing the target.
 	var version uint64
 	if err := read.QueryRowContext(ctx, "SELECT max(version) FROM sys_i18n_schema_migration").Scan(&version); err != nil || version < transferMinSchemaVersion || version > transferMaxSchemaVersion {
-		return result, fmt.Errorf("source must have supported i18n schema version 2 through 6; use a matching migration tool or upgrade the existing service first (version=%d, error=%v)", version, err)
+		return result, fmt.Errorf("source must have supported i18n schema version 2 through 7; use a matching migration tool or upgrade the existing service first (version=%d, error=%v)", version, err)
 	}
+	var pilotName string
+	if version == 5 {
+		if err := read.QueryRowContext(ctx, "SELECT name FROM sys_i18n_schema_migration WHERE version=5").Scan(&pilotName); err != nil {
+			return result, err
+		}
+	}
+	pilotManual := pilotName == "manual_response_fields"
 	tables := transferTablesForVersion(version)
+	if pilotManual {
+		tables = append(append([]string{}, transferTables[:6]...), "sys_i18n_manual_field")
+	}
 	for _, table := range transferTables {
 		if transferContains(tables, table) {
 			continue
@@ -165,7 +176,7 @@ func TransferSQLite(ctx context.Context, options TransferOptions) (TransferResul
 		if !empty {
 			return fmt.Errorf("target contains different i18n data; refusing to overwrite")
 		}
-		if err := initializeTransferSchema(tx, version); err != nil {
+		if err := initializeTransferSchema(tx, version, pilotManual); err != nil {
 			return fmt.Errorf("initialize dedicated i18n schema: %w", err)
 		}
 		for _, table := range tables {
@@ -212,7 +223,15 @@ type transferLegacyRelease struct {
 
 func (transferLegacyRelease) TableName() string { return "sys_i18n_rule_release" }
 
-func initializeTransferSchema(tx *gorm.DB, version uint64) error {
+type transferLegacyCatalogSnapshot struct {
+	Version   string `gorm:"primaryKey;size:64"`
+	Content   []byte
+	CreatedAt time.Time
+}
+
+func (transferLegacyCatalogSnapshot) TableName() string { return "sys_i18n_catalog_snapshot" }
+
+func initializeTransferSchema(tx *gorm.DB, version uint64, pilotManual ...bool) error {
 	// Emptiness was checked for every allowed table before this transaction step.
 	// Rebuild an initialized empty target in the source generation; rollback also
 	// restores its old schema if a later copy or verification fails.
@@ -221,17 +240,29 @@ func initializeTransferSchema(tx *gorm.DB, version uint64) error {
 			return err
 		}
 	}
-	if version == 6 {
+	if version == 7 {
 		return Migrate(tx)
 	}
+	if version == 6 {
+		if err := tx.AutoMigrate(&schemaMigration{}, &Release{}, &Rule{}, &Translation{}, &transferLegacyCatalogSnapshot{}, &CatalogSyncRecord{}, &RetiredTranslation{}); err != nil {
+			return err
+		}
+		return migrateManagementIndexes(tx)
+	}
 	if version == 5 {
-		if err := tx.AutoMigrate(&schemaMigration{}, &legacyV5Release{}, &legacyV4Rule{}, &legacyV5Translation{}, &CatalogSnapshotRecord{}, &CatalogSyncRecord{}, &legacyV5TranslationLocation{}, &RetiredTranslation{}); err != nil {
+		if len(pilotManual) > 0 && pilotManual[0] {
+			if err := tx.AutoMigrate(&schemaMigration{}, &legacyV4Release{}, &legacyV4Rule{}, &legacyV4Translation{}, &CatalogSnapshotRecord{}, &CatalogSyncRecord{}, &ManualCatalogField{}); err != nil {
+				return err
+			}
+			return migrateManagementIndexes(tx)
+		}
+		if err := tx.AutoMigrate(&schemaMigration{}, &legacyV5Release{}, &legacyV4Rule{}, &legacyV5Translation{}, &transferLegacyCatalogSnapshot{}, &CatalogSyncRecord{}, &legacyV5TranslationLocation{}, &RetiredTranslation{}); err != nil {
 			return err
 		}
 		return migrateManagementIndexes(tx)
 	}
 	if version == 4 {
-		if err := tx.AutoMigrate(&schemaMigration{}, &legacyV4Release{}, &legacyV4Rule{}, &legacyV4Translation{}, &CatalogSnapshotRecord{}, &CatalogSyncRecord{}); err != nil {
+		if err := tx.AutoMigrate(&schemaMigration{}, &legacyV4Release{}, &legacyV4Rule{}, &legacyV4Translation{}, &transferLegacyCatalogSnapshot{}, &CatalogSyncRecord{}); err != nil {
 			return err
 		}
 		return migrateManagementIndexes(tx)
@@ -564,8 +595,12 @@ func transferTablesForVersion(version uint64) []string {
 		return transferTables[:6]
 	}
 	if version == 5 {
-		return transferTables
+		return transferTables[:8]
 	}
 	tables := append([]string{}, transferTables[:6]...)
-	return append(tables, "sys_i18n_translation_retired")
+	tables = append(tables, "sys_i18n_translation_retired")
+	if version >= 7 {
+		tables = append(tables, "sys_i18n_manual_field")
+	}
+	return tables
 }

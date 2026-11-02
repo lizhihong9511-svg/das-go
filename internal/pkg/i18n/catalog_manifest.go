@@ -42,7 +42,7 @@ func CanonicalCatalog(catalog *Catalog) (*Catalog, error) {
 	if catalog == nil || catalog.Routes == nil {
 		return nil, fmt.Errorf("catalog routes are required")
 	}
-	result := &Catalog{Routes: make([]CatalogRoute, len(catalog.Routes))}
+	result := &Catalog{AutomaticVersion: catalog.AutomaticVersion, Routes: make([]CatalogRoute, len(catalog.Routes))}
 	routeIDs, locations := map[string]bool{}, map[string]bool{}
 	for i, original := range catalog.Routes {
 		route := cloneCatalogRoute(original)
@@ -78,6 +78,15 @@ func CanonicalCatalog(catalog *Catalog) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
+	if result.AutomaticVersion != "" {
+		data, err = json.Marshal(struct {
+			AutomaticVersion string
+			Routes           []CatalogRoute
+		}{result.AutomaticVersion, result.Routes})
+		if err != nil {
+			return nil, err
+		}
+	}
 	result.Version = hash(string(data))
 	return result, nil
 }
@@ -111,7 +120,8 @@ func ServiceCatalogVersion(catalog *Catalog, service string) string {
 		if route.ServiceCode != service {
 			continue
 		}
-		item := routeContract{ID: route.ID, Method: route.HTTPMethod, Pattern: route.RoutePattern, Behavior: route.Behavior, ResponseKind: route.ResponseKind, Fields: []fieldContract{}}
+		// Operation labels are display metadata, not a runtime contract boundary.
+		item := routeContract{ID: route.ID, Method: route.HTTPMethod, Pattern: route.RoutePattern, ResponseKind: route.ResponseKind, Fields: []fieldContract{}}
 		for _, field := range route.Fields {
 			item.Fields = append(item.Fields, fieldContract{ID: field.ID, Path: field.FieldPath, Type: field.ValueType, Resource: field.ResourceCode, Field: field.FieldCode, SourceLang: field.SourceLang, CanTranslate: field.CanTranslate, Connected: field.Connected})
 		}

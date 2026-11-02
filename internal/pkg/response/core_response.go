@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"git.utapp.cn/das-go/internal/pkg/bizerr"
-	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/i18n"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	baseerrors "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -23,9 +22,9 @@ func WriteCoreResponse(c *gin.Context, err error, data interface{}, opts ...core
 	if err == nil {
 		resp.Data = data
 		if err := i18n.WriteJSON(c, http.StatusOK, resp); err != nil && !c.Writer.Written() {
-			// A fresh CORE envelope preserves the legacy wire shape and never
-			// exposes successful data or metadata after translation failure.
-			c.JSON(http.StatusOK, core.Response{Code: code.ErrTranslationUnavailable, Msg: translationFailureMessage(c)})
+			// Translation is a response-copy operation. A successful business
+			// result, including metadata and options, survives display failure.
+			c.JSON(http.StatusOK, resp)
 		}
 		return
 	}

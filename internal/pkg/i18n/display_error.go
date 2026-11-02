@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"git.utapp.cn/das-go/internal/pkg/i18n/fieldpath"
 	"github.com/gin-gonic/gin"
 )
 
@@ -55,45 +56,17 @@ func validDisplayTranslation(row Translation) bool {
 
 // collectDisplayLeaves distinguishes absent/empty data from an incompatible
 // response shape so configured string fields cannot be silently skipped.
-func collectDisplayLeaves(node any, path string, fn func(map[string]any, string, string) error) error {
-	var walk func(any, []string) error
-	walk = func(node any, parts []string) error {
-		if node == nil || len(parts) == 0 {
-			return nil
-		}
-		object, ok := node.(map[string]any)
-		if !ok {
-			return newDisplayError("FIELD_SHAPE_INVALID", nil)
-		}
-		part := parts[0]
-		array := strings.HasSuffix(part, "[*]")
-		name := strings.TrimSuffix(part, "[*]")
-		value, exists := object[name]
-		if !exists || value == nil {
-			return nil
-		}
-		if array {
-			items, ok := value.([]any)
-			if !ok {
-				return newDisplayError("FIELD_SHAPE_INVALID", nil)
-			}
-			for _, item := range items {
-				if err := walk(item, parts[1:]); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-		if len(parts) == 1 {
-			text, ok := value.(string)
-			if !ok {
-				// Numeric/boolean leaves are business values, not text to translate.
-				// Preserve the existing response contract even in a mixed collection.
-				return nil
-			}
-			return fn(object, name, text)
-		}
-		return walk(value, parts[1:])
+func collectDisplayLeaves(walker *fieldpath.Walker, node any, path string, fn func(fieldpath.Reference, string) error) error {
+	parsed, err := fieldpath.Parse(path)
+	if err != nil {
+		return newDisplayError("INVALID_FIELD_PATH", err)
 	}
-	return walk(node, strings.Split(path, "."))
+	err = walker.Walk(node, parsed, fn)
+	if errors.Is(err, fieldpath.ErrShape) {
+		return newDisplayError("FIELD_SHAPE_INVALID", err)
+	}
+	if errors.Is(err, fieldpath.ErrVisitLimit) {
+		return newDisplayError("TRAVERSAL_LIMIT", err)
+	}
+	return err
 }

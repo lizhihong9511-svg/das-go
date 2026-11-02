@@ -168,6 +168,7 @@ func (s *statisticsService) PhotovoltaicList(ctx context.Context, regionMrid str
 
 	// 10. 构建Redis查询键
 	ycList := make(map[string]bool)
+	yxList := make(map[string]bool)
 	calcList := make(map[string]bool)
 
 	for _, equipment := range equipmentList {
@@ -175,11 +176,20 @@ func (s *statisticsService) PhotovoltaicList(ctx context.Context, regionMrid str
 		ycList[DT_YC_KEY+equipment.Mrid+":DWh"] = true
 		ycList[DT_YC_KEY+equipment.Mrid+":TotVar"] = true
 		ycList[DT_YC_KEY+equipment.Mrid+":TotWh"] = true
+		// 运行状态监视遥信：故障停运、限电停机、点检，动作(=1)时判定为异常
+		yxList[DT_YX_KEY+equipment.Mrid+":"+pv_flt_stop] = true
+		yxList[DT_YX_KEY+equipment.Mrid+":"+pv_lim_pwr_stop] = true
+		yxList[DT_YX_KEY+equipment.Mrid+":"+pv_test_alm] = true
 		calcList[IOT_KEY+equipment.Mrid] = true
 	}
 	ycListSlice := make([]string, 0, len(ycList))
 	for key := range ycList {
 		ycListSlice = append(ycListSlice, key)
+	}
+
+	yxListSlice := make([]string, 0, len(yxList))
+	for key := range yxList {
+		yxListSlice = append(yxListSlice, key)
 	}
 
 	calcListSlice := make([]string, 0, len(calcList))
@@ -188,6 +198,11 @@ func (s *statisticsService) PhotovoltaicList(ctx context.Context, regionMrid str
 	}
 	// 查设备实时数据
 	ycMap, err := utils.HPipGetData2Map(ctx, s.redisCli.Client, ycListSlice)
+	if err != nil {
+		return nil, err
+	}
+	// 遥信数据（YX）
+	yxMap, err := utils.HPipGetData2Map(ctx, s.redisCli.Client, yxListSlice)
 	if err != nil {
 		return nil, err
 	}
@@ -222,6 +237,8 @@ func (s *statisticsService) PhotovoltaicList(ctx context.Context, regionMrid str
 		status := 0
 		rated := 0.0
 		power := 0.0
+		// yxAbnormal 任一设备故障停运/限电停机/点检遥信动作 → 运行状态异常
+		yxAbnormal := false
 
 		// 遍历用户下的每个设备
 		for _, equipment := range equipments {
@@ -235,6 +252,13 @@ func (s *statisticsService) PhotovoltaicList(ctx context.Context, regionMrid str
 			sumPower = s.getDtDoubleValue(ycMap, DT_YC_KEY+equipment.Mrid+":TotWh", sumPower)
 			// 状态
 			status = s.getDtIntegerValuePlus(statusMap, IOT_KEY+equipment.Mrid, status)
+			// 遥信监视：故障停运、限电停机、点检任一动作视为异常
+			for _, yxSuffix := range []string{pv_flt_stop, pv_lim_pwr_stop, pv_test_alm} {
+				yxKey := DT_YX_KEY + equipment.Mrid + ":" + yxSuffix
+				if value, ok := utils.ParseYxIntValue(yxMap, yxKey); ok && value == 1 {
+					yxAbnormal = true
+				}
+			}
 
 			// 台账解析
 			if equipment.LedgerCase != nil && *equipment.LedgerCase != "" {
@@ -297,8 +321,8 @@ func (s *statisticsService) PhotovoltaicList(ctx context.Context, regionMrid str
 			userVO.SumPower = *sumPower
 		}
 
-		// 状态
-		if status > 0 {
+		// 状态（终端在线且无故障停运/限电停机/点检动作才算正常）
+		if status > 0 && !yxAbnormal {
 			userVO.Status = 1
 		} else {
 			userVO.Status = 0
@@ -432,11 +456,14 @@ func (s *statisticsService) PhotovoltaicStationInfo(ctx context.Context, userMri
 
 	// 2. 构建Redis查询键列表
 	ycList := make([]string, 0, len(equipmentList)*4)
-	//yxList := make([]string, 0, len(equipmentList))
+	yxList := make([]string, 0, len(equipmentList)*3)
 	stsList := make([]string, 0, len(equipmentList))
 	calcList := make([]string, 0, len(equipmentList))
 	for _, equipment := range equipmentList {
-		//yxList = append(yxList, equipment.Mrid+":OpSt")
+		// 运行状态监视遥信：故障停运、限电停机、点检，动作(=1)时判定为异常
+		yxList = append(yxList, DT_YX_KEY+equipment.Mrid+":"+pv_flt_stop)
+		yxList = append(yxList, DT_YX_KEY+equipment.Mrid+":"+pv_lim_pwr_stop)
+		yxList = append(yxList, DT_YX_KEY+equipment.Mrid+":"+pv_test_alm)
 		ycList = append(ycList, DT_YC_KEY+equipment.Mrid+":TotW")
 		ycList = append(ycList, DT_YC_KEY+equipment.Mrid+":DWh")
 		stsList = append(stsList, DT_STATISTICS_KEY+equipment.Mrid+":MonthWh")
@@ -453,6 +480,11 @@ func (s *statisticsService) PhotovoltaicStationInfo(ctx context.Context, userMri
 	}
 
 	// 遥信数据（YX）
+	dtYxMap, err := utils.HPipGetData2Map(ctx, s.redisCli.Client, yxList)
+	if err != nil {
+		return nil, err
+	}
+
 	dtWeekMap, err := utils.HPipGetData2Map(ctx, s.redisCli.Client, stsList)
 	statusMap, err := utils.PipGetData2Map(ctx, s.redisCli.Client, calcList)
 	if err != nil {
@@ -462,6 +494,8 @@ func (s *statisticsService) PhotovoltaicStationInfo(ctx context.Context, userMri
 	// 4. 累加统计值
 	var active, monthWh, dayPower, sumPower, weekPower *float64
 	var status int
+	// yxAbnormal 任一设备故障停运/限电停机/点检遥信动作 → 运行状态异常
+	yxAbnormal := false
 	for _, equipment := range equipmentList {
 		// 有功
 		active = s.getDtValue(dtYcMap, DT_YC_KEY+equipment.Mrid+":TotW", active)
@@ -475,10 +509,17 @@ func (s *statisticsService) PhotovoltaicStationInfo(ctx context.Context, userMri
 		sumPower = s.getDtValue(dtYcMap, DT_YC_KEY+equipment.Mrid+":TotWh", sumPower)
 		// 状态
 		status = s.getDtIntegerValuePlus(statusMap, IOT_KEY+equipment.Mrid, status)
+		// 遥信监视：故障停运、限电停机、点检任一动作视为异常
+		for _, yxSuffix := range []string{pv_flt_stop, pv_lim_pwr_stop, pv_test_alm} {
+			yxKey := DT_YX_KEY + equipment.Mrid + ":" + yxSuffix
+			if value, ok := utils.ParseYxIntValue(dtYxMap, yxKey); ok && value == 1 {
+				yxAbnormal = true
+			}
+		}
 	}
 
-	// 5. 设置运行状态（全部正常才算正常）
-	if status > 0 {
+	// 5. 设置运行状态（终端在线且无故障停运/限电停机/点检动作才算正常）
+	if status > 0 && !yxAbnormal {
 		photovoltaicVO.Status = 1
 	} else {
 		photovoltaicVO.Status = 0

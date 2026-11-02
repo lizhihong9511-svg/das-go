@@ -159,6 +159,8 @@ func (s *scan) hasDynamic(t typ, seen map[string]bool, depth int) bool {
 		return true
 	case *ast.ArrayType:
 		return s.hasDynamic(typ{t.source, n.Elt}, seen, depth+1)
+	case *ast.MapType:
+		return s.hasDynamic(typ{t.source, n.Value}, seen, depth+1)
 	case *ast.StructType:
 		for _, f := range n.Fields.List {
 			if s.hasDynamic(typ{t.source, f.Type}, seen, depth+1) {
@@ -345,7 +347,7 @@ func (s *scan) instantiate(src *source, expr ast.Expr, env map[string]typ) typ {
 		}
 		return typ{src, expr}
 	}
-	def, ok := s.types[s.namedKey(typ{src, target})]
+	def, ok := s.namedDefinition(typ{src, target})
 	if !ok || def.spec.TypeParams == nil {
 		return typ{src, expr}
 	}
@@ -383,6 +385,12 @@ func (s *scan) substitute(src *source, expr ast.Expr, bound map[string]typ) typ 
 	}
 	if arr, ok := expr.(*ast.ArrayType); ok {
 		value := s.substitute(src, arr.Elt, bound)
+		if value.expr != nil {
+			return s.shaped(typ{src, expr}, nil, &value, "")
+		}
+	}
+	if m, ok := expr.(*ast.MapType); ok {
+		value := s.substitute(src, m.Value, bound)
 		if value.expr != nil {
 			return s.shaped(typ{src, expr}, nil, &value, "")
 		}

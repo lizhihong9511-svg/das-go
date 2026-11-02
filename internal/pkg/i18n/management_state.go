@@ -113,10 +113,7 @@ func (f *Foundation) releaseStatus(ctx context.Context, id uint64, catalog *Cata
 	compiledCompatible := true
 	var localBindings map[string]map[string]CatalogField
 	if f.engine.compiledCatalog != nil {
-		localBindings = localDisplayBindings(f.engine.compiledCatalog, f.engine.service)
-		if loadedSnapshot.ServiceCatalogVersions != nil {
-			compiledCompatible = loadedSnapshot.ServiceCatalogVersions[f.engine.service] == ServiceCatalogVersion(f.engine.compiledCatalog, f.engine.service)
-		}
+		localBindings, compiledCompatible = effectiveLocalDisplayBindings(loadedSnapshot, f.engine.compiledCatalog, f.engine.service)
 	}
 	view := ReleaseStatusView{SavedVersion: strconv.FormatUint(id, 10), CurrentVersion: strconv.FormatUint(current.ID, 10), ReleaseID: strconv.FormatUint(id, 10), PublishedVersion: strconv.FormatUint(current.ID, 10), Saved: true, Status: "LOADING", Scope: "CURRENT_INSTANCE", LoadedVersion: strconv.FormatUint(loaded, 10), DisplayEnabled: f.display, Services: []ServiceLoadView{}}
 	if loaded >= id {

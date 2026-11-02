@@ -28,39 +28,6 @@ func validatePath(path string) error {
 	return fieldpath.Validate(path)
 }
 
-// Visit only configured leaves; dynamic map keys, scripts and recursive descent are unsupported.
-func visit(node any, parts []string, fn func(map[string]any, string, string)) {
-	if len(parts) == 0 {
-		return
-	}
-	obj, ok := node.(map[string]any)
-	if !ok {
-		return
-	}
-	part := parts[0]
-	array := strings.HasSuffix(part, "[*]")
-	name := strings.TrimSuffix(part, "[*]")
-	value, exists := obj[name]
-	if !exists {
-		return
-	}
-	if array {
-		if items, ok := value.([]any); ok {
-			for _, item := range items {
-				visit(item, parts[1:], fn)
-			}
-		}
-		return
-	}
-	if len(parts) == 1 {
-		if s, ok := value.(string); ok {
-			fn(obj, name, s)
-		}
-		return
-	}
-	visit(value, parts[1:], fn)
-}
-
 func hasChinese(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.Han, r) })
 }

@@ -123,6 +123,9 @@ func (e *Engine) publishRuleSnapshot(ctx context.Context, base uint64, catalogVe
 					return err
 				}
 				rules := mergePublishedRules(previous, changes, currentRuleSet)
+				if err := validateRulePathConflicts(rules); err != nil {
+					return err
+				}
 				changed, err := persistCurrentRules(tx, previous, rules)
 				if err != nil {
 					return err

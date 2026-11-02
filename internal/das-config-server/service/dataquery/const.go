@@ -147,6 +147,11 @@ const (
 	solar_power_totwh = "TotWh" // 光伏总发电量模型
 	solar_power_totw  = "TotW"  // 光伏总有功功率模型
 
+	// 光伏遥信相关（动作=1 时运行状态判定为异常）
+	pv_flt_stop     = "FltStop"    // 光伏故障停运遥信
+	pv_lim_pwr_stop = "LimPwrStop" // 光伏限电停机遥信
+	pv_test_alm     = "TestAlm"    // 光伏点检遥信
+
 	// 量测开关相关
 	smart_measuring_switch_totw   = "TotW"  // 量测开关总有功功率模型
 	smart_measuring_switch_sup_wh = "SupWh" // 量测开关正向有功电量模型

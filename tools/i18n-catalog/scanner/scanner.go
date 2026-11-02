@@ -68,6 +68,7 @@ type source struct {
 	rel, pkg string
 	file     *ast.File
 	imports  map[string]string
+	locals   map[string][]localType
 }
 type fn struct {
 	source *source
@@ -130,6 +131,7 @@ func Scan(root string) (*Catalog, error) {
 			}
 			rel = filepath.ToSlash(rel)
 			src := &source{rel: rel, pkg: module + path.Dir(rel), file: parsed, imports: map[string]string{}}
+			indexLocalTypes(src)
 			for _, imp := range parsed.Imports {
 				p, _ := strconv.Unquote(imp.Path.Value)
 				alias := path.Base(p)
@@ -536,16 +538,12 @@ func (s *scan) expand(t typ, depth int) typ {
 	case *ast.StarExpr:
 		return s.expand(typ{t.source, n.X}, depth+1)
 	case *ast.Ident:
-		if t.source != nil {
-			if def, ok := s.types[t.source.pkg+"."+n.Name]; ok {
-				return s.expand(typ{def.source, def.spec.Type}, depth+1)
-			}
+		if def, ok := s.namedDefinition(t); ok {
+			return s.expand(typ{def.source, def.spec.Type}, depth+1)
 		}
 	case *ast.SelectorExpr:
-		if p, ok := n.X.(*ast.Ident); ok && t.source != nil {
-			if def, ok := s.types[t.source.imports[p.Name]+"."+n.Sel.Name]; ok {
-				return s.expand(typ{def.source, def.spec.Type}, depth+1)
-			}
+		if def, ok := s.namedDefinition(t); ok {
+			return s.expand(typ{def.source, def.spec.Type}, depth+1)
 		}
 	}
 	return t
@@ -561,6 +559,9 @@ func (s *scan) namedKey(t typ) string {
 	case *ast.StarExpr:
 		return s.namedKey(typ{t.source, n.X})
 	case *ast.Ident:
+		if local, ok := localDefinition(t.source, n); ok {
+			return t.source.pkg + "." + n.Name + "@" + strconv.Itoa(int(local.spec.Pos()))
+		}
 		return t.source.pkg + "." + n.Name
 	case *ast.SelectorExpr:
 		if p, ok := n.X.(*ast.Ident); ok {
@@ -645,7 +646,7 @@ func (s *scan) results(src *source, call *ast.CallExpr, env map[string]typ, dept
 				return []typ{base}
 			}
 		}
-		if _, ok := s.types[src.pkg+"."+id.Name]; ok {
+		if _, ok := s.namedDefinition(typ{src, id}); ok {
 			return []typ{{src, call.Fun}}
 		}
 	}
@@ -750,22 +751,22 @@ func classify(routePath, handler string, f *fn) (string, string, string) {
 	name := strings.ToLower(handler)
 	leaf := strings.ToLower(path.Base(routePath))
 	joined := name + " " + leaf
-	// A noun followed by List/Page/Query is a query name, not a setter:
-	// SetTypeList names the set-point type dictionary. A standalone mutating
-	// route leaf still wins, and file/control checks below remain authoritative.
-	if strings.HasPrefix(routePath, "/yk/") || strings.HasPrefix(routePath, "/yxLock/") || strings.Contains(joined, "manualset") || strings.Contains(routePath, "/control/send") || strings.Contains(joined, "sendlb") || strings.HasPrefix(leaf, "faultyk") || leaf == "faultisolation" || leaf == "faultrecovery" || leaf == "regulate" || leaf == "putequipmentintooperation" {
-		return "CONTROL", "JSON", "源码注册于遥控、置位、挂牌闭锁、故障处置或命令发送入口"
-	}
-	for _, word := range []string{"download", "export", "template", "inlinesvg", "inlinegraphsvg", "viewsvg", "getsvg", "getfilecontent", "stream"} {
-		if strings.Contains(joined, word) {
-			return "FILE", "FILE", "文件、SVG或下载输出，不适用JSON字段翻译"
-		}
-	}
+	commonJSON := false
 	if f != nil {
 		fileResponse := false
 		ast.Inspect(f.decl.Body, func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok {
 				if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+					if commonResponseCall(f.source, sel) {
+						dataIndex := 2
+						if sel.Sel.Name == "OkWithData" {
+							dataIndex = 1
+						}
+						if len(call.Args) > dataIndex {
+							data, nilData := call.Args[dataIndex].(*ast.Ident)
+							commonJSON = commonJSON || !nilData || data.Name != "nil"
+						}
+					}
 					switch sel.Sel.Name {
 					case "File", "FileAttachment", "FileFromFS", "Stream", "SSEvent":
 						fileResponse = true
@@ -782,6 +783,19 @@ func classify(routePath, handler string, f *fn) (string, string, string) {
 		})
 		if fileResponse {
 			return "FILE", "FILE", "处理函数包含文件或流式响应，不适用JSON字段翻译"
+		}
+	}
+	if strings.HasPrefix(routePath, "/yk/") || strings.HasPrefix(routePath, "/yxLock/") || strings.Contains(joined, "manualset") || strings.Contains(routePath, "/control/send") || strings.Contains(joined, "sendlb") || strings.HasPrefix(leaf, "faultyk") || leaf == "faultisolation" || leaf == "faultrecovery" || leaf == "regulate" || leaf == "putequipmentintooperation" {
+		return "CONTROL", "JSON", "源码注册于遥控、置位、挂牌闭锁、故障处置或命令发送入口"
+	}
+	// A name is only a fallback hint: upstream/downstream and download-status
+	// queries can return ordinary JSON. An actual file/stream branch above still
+	// wins, even when the handler also contains a common JSON response.
+	if !commonJSON {
+		for _, word := range []string{"download", "export", "template", "inlinesvg", "inlinegraphsvg", "viewsvg", "getsvg", "getfilecontent", "stream"} {
+			if strings.Contains(joined, word) {
+				return "FILE", "FILE", "文件、SVG或下载输出，不适用JSON字段翻译"
+			}
 		}
 	}
 	for _, candidate := range []string{name, leaf} {
@@ -828,7 +842,7 @@ func classify(routePath, handler string, f *fn) (string, string, string) {
 			}
 		}
 	}
-	return "UNKNOWN", "UNKNOWN", "接口用途或响应无法仅凭静态证据可靠确认，未开放翻译"
+	return "UNKNOWN", "UNKNOWN", "接口用途无法仅凭静态证据可靠确认，分类仅供参考"
 }
 
 func editableResource(p string) bool {
@@ -887,6 +901,15 @@ func (s *scan) describe(service, method, p string, installer *fn, call *ast.Call
 	}
 	if handler != nil {
 		r.Fields = s.responseFields(r, handler)
+	}
+	if r.ResponseKind == "UNKNOWN" {
+		for _, field := range r.Fields {
+			if field.Connected {
+				r.ResponseKind = "JSON"
+				r.Reason = "接口用途暂未分类；成功响应已接入公共JSON出口"
+				break
+			}
+		}
 	}
 	if len(r.Fields) == 0 {
 		r.Fields = []Field{s.unknownField(r, "data", "UNKNOWN", "未找到可靠的成功响应类型；接口已列入目录，字段待核实", installer.source, call.Pos())}
@@ -1030,11 +1053,14 @@ func (s *scan) responseFields(r Route, f *fn) []Field {
 				return true
 			}
 			fields := s.exprFields(r, f.source, expr, prefix, env, 0)
+			if declared := s.declaredResponseFields(r, f, expr, prefix, env); len(declared) > 0 {
+				fields = declared
+			}
 			if reviewed := s.historyOperatePageFields(r, f, expr, prefix, env); len(reviewed) > 0 {
 				fields = reviewed
 			}
 			for _, field := range fields {
-				field.Connected = r.ResponseKind == "JSON" && commonResponseCall(f.source, sel)
+				field.Connected = commonResponseCall(f.source, sel)
 				if field.CanTranslate && !field.Connected {
 					field.Reason = "响应出口未接入公共翻译；字段可识别，需接入公共JSON响应方法"
 				}
@@ -1215,7 +1241,12 @@ func (s *scan) exprFields(r Route, src *source, e ast.Expr, p string, env map[st
 				}
 				fields = append(fields, s.exprFields(r, src, kv.Value, at, env, depth+1)...)
 			}
-			return fields
+			if len(fields) > 0 {
+				return fields
+			}
+			// A typed map literal with dynamic keys (or no entries) still has a
+			// usable value contract. Preserve existing fixed-key literal paths.
+			return s.typeFields(r, typ{src, composite.Type}, p, 0, map[string]bool{}, src, e.Pos())
 		}
 	}
 	t := s.infer(src, e, env, 0)
@@ -1244,6 +1275,12 @@ func (s *scan) typeFields(r Route, t typ, p string, depth int, seen map[string]b
 	shape := s.shape(t)
 	if shape != nil && shape.conflict != "" {
 		return []Field{s.unknownField(r, p, "UNKNOWN", shape.conflict, evidence, pos)}
+	}
+	if s.hasCustomJSONMarshaler(s.shapeBase(t), map[string]bool{}) {
+		if s.customJSONReturnsString(s.shapeBase(t)) {
+			return []Field{s.reviewField(r, p, "string", evidence, pos)}
+		}
+		return []Field{s.unknownField(r, p, "UNKNOWN", "自定义JSON序列化的实际响应形状无法静态确定", evidence, pos)}
 	}
 	t = s.expand(t, 0)
 	switch n := t.expr.(type) {
@@ -1308,7 +1345,14 @@ func (s *scan) typeFields(r Route, t typ, p string, depth int, seen map[string]b
 		}
 		return []Field{s.reviewField(r, p, kind, evidence, pos)}
 	case *ast.MapType:
-		return []Field{s.unknownField(r, p+".*", "UNKNOWN", "动态map键或值无法静态确定字段路径", evidence, pos)}
+		if !s.jsonMapKeySupported(typ{t.source, n.Key}) {
+			return []Field{s.unknownField(r, p+".*", "UNKNOWN", "Map键的JSON对象编码无法静态确定", evidence, pos)}
+		}
+		value := typ{t.source, n.Value}
+		if shape != nil && shape.element != nil {
+			value = *shape.element
+		}
+		return s.typeFields(r, value, p+".*", depth+1, seen, evidence, pos)
 	case *ast.SelectorExpr:
 		if id, ok := n.X.(*ast.Ident); ok && t.source != nil && t.source.imports[id.Name] == "time" && n.Sel.Name == "Time" {
 			return []Field{s.reviewField(r, p, "string", evidence, pos)}
@@ -1325,24 +1369,19 @@ func (s *scan) reviewField(r Route, p, kind string, src *source, pos token.Pos) 
 		f.Reason = "非字符串字段保持原值"
 		return f
 	}
-	if r.Behavior != "QUERY" && r.Behavior != "EDIT_QUERY" {
-		f.Reason = "非查询或用途无法识别，不在展示翻译范围"
-		return f
-	}
 	if fieldpath.Validate(p) != nil {
-		f.Reason = "不支持该字段路径：仅支持data下命名字符串字段、对象及对象数组，最多16段和255字节"
+		f.Reason = "不支持该字段路径：必须符合公共响应路径语法及深度、长度限制"
 		return f
 	}
-	// Operators choose which string fields to translate. Names, source models
-	// and enum declarations do not grant or deny that choice. Preserve existing
-	// identities so enabling more fields does not invalidate stored translations.
+	// Legacy identities are compatibility metadata, never a whitelist. Every
+	// other identified string field gets an automatic route/field identity.
 	resource, fieldCode, legacy := legacyFieldIdentity(r, p, src, pos)
 	if !legacy {
 		resource, fieldCode = "route."+r.ID, "field."+f.ID
 	}
 	f.ResourceCode, f.FieldCode, f.SourceLang = resource, fieldCode, "zh-CN"
 	f.CanTranslate = true
-	f.Reason = "字符串字段，由维护人员选择是否翻译；未启用保持原值，仅翻译响应副本"
+	f.Reason = "已识别的JSON字符串，可按需勾选；仅翻译响应副本，新增字段默认关闭"
 	return f
 }
 
