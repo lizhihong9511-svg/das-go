@@ -348,6 +348,18 @@ func handleMqttMessage(topic string, payload []byte, ringAlarmService srv_interf
 	case PW_GRID_ACQ_YKREQ:
 		// 处理并网控制指令
 		log.Info("收到并网控制指令，Topic: PW_GRID_ACQ_YKREQ")
+		// (#2) 该主题直接触发真实并网控制(切除负荷/PV、储能循环调压),分发前必须做来源校验:
+		// 严格模式(默认)要求 v2 HMAC 签名通过,验签不过直接拒;legacy/off 跳过(与遥控入口
+		// 口径一致,#8 已有 ERROR 降级告警)。解析失败同样拒绝,不进入业务流程。
+		var gridMsg api.GridYkresq
+		if err := json.Unmarshal(payload, &gridMsg); err != nil {
+			log.Errorf("并网控制指令解析失败,拒绝受理: err=%v, payload=%s", err, string(payload))
+			return
+		}
+		if ok, reason := gridMsg.VerifyHMAC(); !ok {
+			log.Errorf("并网控制指令%s,拒绝受理: nodeKey=%s, uuid=%s, payload=%s", reason, gridMsg.NodeKey, gridMsg.UUID, string(payload))
+			return
+		}
 		if err := startService.HandleMQTTMessage(string(payload)); err != nil {
 			log.Errorf("处理并网控制指令失败: %v, payload: %s", err, string(payload))
 		}

@@ -25,6 +25,46 @@ type MQMsgHandler struct {
 	UserRpcService UserRpcService
 }
 
+// permissionURLForReq 根据消息标签与请求码映射对应的权限 URL(#5)。
+// 此前 CheckUserPermission 被误传消息自报的 operator 作 apiUrl,权限校验退化为
+// "operator 是否系统前缀",可被自报冒充绕过;权限常量也因此沦为死代码。
+// 现按消息类型映射真实权限 URL,接入真实用户RPC后即可直接生效。
+func permissionURLForReq(mqTagType, code string) string {
+	switch mqTagType {
+	case conf.MQTagTypeSetpoint:
+		return conf.PermissionYfkControlSetpoint
+	case conf.MQTagTypeManset:
+		return conf.PermissionYfkControlManset
+	case conf.MQTagTypeHangtag:
+		return conf.PermissionYfkControlHangtag
+	case conf.MQTagTypeControl:
+		if code == conf.YkCodeYtReq {
+			return conf.PermissionYfkControlYt
+		}
+		return conf.PermissionYfkControlYk
+	default:
+		return conf.PermissionYfkControlYk
+	}
+}
+
+// clampOutTime 将请求自带的 OutTime 钳制到合法区间 [TimeoutRangeMin, TimeoutRangeMax](#6)。
+// OutTime 会成为遥控点锁的 TTL:用户可控且无上界时,一条消息即可把遥控点锁死任意长时间(DoS);
+// 过短则锁形同虚设。<=0 视为未指定,保持原值走默认超时逻辑。
+func clampOutTime(outTime int, mrid string) int {
+	if outTime <= 0 {
+		return outTime
+	}
+	if outTime < conf.TimeoutRangeMin || outTime > conf.TimeoutRangeMax {
+		log.Printf("[安全钳制] 请求 OutTime=%d 超出合法区间 [%d,%d],已钳制。mrid=%s",
+			outTime, conf.TimeoutRangeMin, conf.TimeoutRangeMax, mrid)
+		if outTime < conf.TimeoutRangeMin {
+			return conf.TimeoutRangeMin
+		}
+		return conf.TimeoutRangeMax
+	}
+	return outTime
+}
+
 // NewMQMsgHandler 创建新的消息处理器
 func NewMQMsgHandler(
 	mqProducer *myMqtt.Client,
@@ -87,6 +127,13 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 		return
 	}
 
+	// 指令载荷摘要必须在任何"归一化/补全"之前算出来:
+	// 后面 convertRequestInfoToTaskList 会按 type 把 dec/int/float/str 归一成 Value、
+	// 从 Redis 补 Name 等。虽然它当前只操作副本,但把摘要钉在解析后的原始载荷上,
+	// 可以从根本上杜绝"因后续改写导致收发两侧摘要不一致 → 合法消息被误拒"。
+	// 篡改检测同样成立:摘要对应的是 MQ 上真实收到的载荷。
+	dataDigest := requestDataDigest(mqTagType, reqInfo)
+
 	// 检查收到的请求是否已经超过最大有效时间
 	if h.isRequestExpired(reqInfo) {
 		log.Printf("请求消息已过期(超过 %d 秒)！过滤掉！ operator=%s, uuid=%s, code=%s", conf.MaxTaskExpireTime, reqInfo.GetOperator(), reqInfo.GetUUID(), reqInfo.GetCode())
@@ -130,14 +177,21 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 				h.sendToGWProxy(reqInfo, model.YKRspResultFailed, "系统身份消息验签失败:共享密钥未配置")
 				return
 			}
-			// F2 修复:系统身份消息必走 HMAC 验签(密钥仅走 env,不外发;消息只携带 signTs+signature,无法截获重放)。
+			// F2 修复:系统身份消息必走 HMAC 验签(密钥仅走 env,不外发)。
+			// v2 签名覆盖 taskId/nonce/code/time/载荷摘要 —— 改测点、改控制值、改类型、
+			// 换 taskId/nonce 绕幂等、改 time 续期,任一动作都会让验签失败。
 			// 开关:env DAS_GO_CONTROL_AUTH_MODE=legacy 时跳过(业务方改造期临时用,生产严禁);默认 strict 必走。
 			if util2.IsHmacCheckEnabled() {
 				if !util2.VerifyRequestHMAC(secret, util2.VerifyPayload{
-					Operator:  reqInfo.GetOperator(),
-					UUID:      reqInfo.GetUUID(),
-					SignTs:    reqInfo.GetSignTs(),
-					Signature: reqInfo.GetSignature(),
+					Operator:   reqInfo.GetOperator(),
+					UUID:       reqInfo.GetUUID(),
+					SignTs:     reqInfo.GetSignTs(),
+					TaskID:     reqInfo.GetTaskID(),
+					Nonce:      reqInfo.GetNonce(),
+					Code:       reqInfo.GetCode(),
+					Time:       reqInfo.GetTime(),
+					DataDigest: dataDigest,
+					Signature:  reqInfo.GetSignature(),
 				}) {
 					log.Printf("系统身份消息 HMAC 验签未通过,拒绝 operator=%s, uuid=%s", reqInfo.GetOperator(), reqInfo.GetUUID())
 					h.sendToGWProxy(reqInfo, model.YKRspResultFailed, "系统身份消息 HMAC 验签未通过,拒绝")
@@ -152,7 +206,7 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 			//   - 业务方发新任务(TaskID+Nonce 新)→ Redis 首次记录 → 受理
 			//   - 业务方重试(同 TaskID 复用)→ 已记录 → 拒(接收方应返"已处理"语义,业务方按重试结果对待)
 			//   - 攻击者截获合法消息原样重发(TaskID+Nonce 同)→ 已记录 → 拒
-			//   - 攻击者改 Nonce 重发 → 改 Nonce 必改 Signature(HMAC 验签已拒,HMAC 验签分支拦截)
+			//   - 攻击者改 Nonce 重发 → Nonce 参与 v2 签名 → 上面 HMAC 验签已拒(到不了这一步)
 			// TTL = conf.MaxTaskExpireTime(120s, 业务过期窗),覆盖 F2 HMAC 5 分钟窗内的"同消息重发"场景。
 			// 开关:env DAS_GO_CONTROL_AUTH_MODE=legacy 时跳过(注意:此时同一消息可重投,业务方需自行去重);默认 strict 必走。
 			if util2.IsNonceCheckEnabled() {
@@ -192,11 +246,22 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 				h.sendToGWProxy(reqInfo, model.YKRspResultFailed, "通过用户服务获取用户信息失败！")
 				return
 			}
+			// 当前仅校验 token 非空,用户信息里没有 UserID/UserName,
+			// 用消息 operator 补齐:否则锁竞争分支会因 UserID 为空误报"获取用户详细信息失败"。
+			// operator 本来就是本消息的锁归属标识,这里不引入新的信任面。
+			if userInfo.UserID == "" {
+				userInfo.UserID = reqInfo.GetOperator()
+			}
+			if userInfo.UserName == "" {
+				userInfo.UserName = reqInfo.GetOperator()
+			}
 			for _, task := range taskList {
 				task.GetTaskInfo().UserInfo = *userInfo
 			}
 			/*校验用户是否有控制权限*/
-			resultReason = h.UserRpcService.CheckUserPermission(reqInfo.GetOperator(), reqInfo.GetToken())
+			// (#5) 权限URL必须按消息类型映射(permissionURLForReq),不能把消息自报的
+			// operator 当作 apiUrl——否则权限校验退化为前缀匹配,可被自报冒充绕过。
+			resultReason = h.UserRpcService.CheckUserPermission(permissionURLForReq(mqTagType, reqInfo.GetCode()), reqInfo.GetToken())
 			if resultReason.YKResult != model.YKRspResultSuccess {
 				reason := "无权限,不允许操作！具体原因：" + resultReason.Reason
 				log.Printf("%s operator=%s, uuid=%s, code=%s", reason, reqInfo.GetOperator(), reqInfo.GetUUID(), reqInfo.GetCode())
@@ -235,6 +300,8 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 				silentSkip := false
 				selectTaskIDs := make([]string, 0, len(mrids))
 				seenTaskID := make(map[string]struct{}, len(mrids))
+				// (#9) 记录每个点当前预置锁的归属 TaskID,供后续原子改写时逐点校验锁归属
+				selectTaskIDByMrid := make(map[string]string, len(mrids))
 				for _, mrid := range mrids {
 					ykLockInfo, err := h.YKPointLocker.GetYKLockInfo(mrid)
 					if err != nil {
@@ -256,6 +323,9 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 						silentSkip = true
 						break
 					}
+
+					// (#9) 该点预置锁归属已校验通过,记录 TaskID 供原子改写
+					selectTaskIDByMrid[mrid] = ykLockInfo.TaskID
 
 					if _, ok := seenTaskID[ykLockInfo.TaskID]; !ok {
 						seenTaskID[ykLockInfo.TaskID] = struct{}{}
@@ -292,10 +362,32 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 					continue // 此任务失败,继续其它任务
 				}
 
-				// Execute 流程:预置校验已通过(Select 任务已完成、进程一致、锁类型为 Select),
-				// 先释放 Select 留下的 Redis 锁,避免下一步 LockPointByMRID 撞自己的锁
+				// Execute 流程:预置校验已通过(Select 任务已完成、进程一致、锁类型为 Select)。
+				// (#9) 不再"先删预置锁再重加执行锁"——两步之间预置锁已消失,第三方可抢锁(TOCTOU)。
+				// 改为原子改写:锁归属校验(expectSelectTaskID+预置类型)与执行锁写入在同一 Lua 脚本内完成。
+				rewriteFailReason := ""
+				rewrittenMRIDs := make([]string, 0, len(mrids))
 				for _, mrid := range mrids {
-					h.YKPointLocker.DelLockInfo(mrid)
+					rewritten, err := h.YKPointLocker.RewriteLockForExecute(task, mrid, selectTaskIDByMrid[mrid])
+					if err != nil {
+						rewriteFailReason = fmt.Sprintf("预置锁原子改写为执行锁失败! mrid=%s, err=%v", mrid, err)
+						break
+					}
+					if !rewritten {
+						rewriteFailReason = fmt.Sprintf("预置锁已失效,无法改写为执行锁! mrid=%s, selectTaskID=%s", mrid, selectTaskIDByMrid[mrid])
+						break
+					}
+					rewrittenMRIDs = append(rewrittenMRIDs, mrid)
+				}
+				if rewriteFailReason != "" {
+					// 回滚:删除本次已改写的执行锁。预置锁已无法恢复,本任务按失败处理,
+					// 操作人需重新预置;残留的执行锁若不删会锁死该点直到 TTL 过期。
+					for _, mrid := range rewrittenMRIDs {
+						h.YKPointLocker.DelLockInfo(mrid)
+					}
+					log.Printf("%s 任务信息=%+v", rewriteFailReason, taskInfo)
+					task.SendToGWProxy(model.YKRspResultFailed, rewriteFailReason)
+					continue // 此任务失败,继续其它任务
 				}
 			} else {
 				// 逐点检查该遥控任务下遥控点是否被其他用户锁定
@@ -320,35 +412,38 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 				}
 			}
 
-			// 逐点锁定本次任务涉及的所有遥控点；任一失败则回滚已加的锁，避免锁残留
-			lockedMRIDs := make([]string, 0, len(mrids))
-			lockFailReason := ""
-			for _, mrid := range mrids {
-				locked, err := h.YKPointLocker.LockPointByMRID(task, mrid)
-				if err != nil {
-					if errors.Is(err, ErrYKPointAlreadyLocked) {
-						lockFailReason = fmt.Sprintf("该遥控点已被其他任务锁定! mrid=%s", mrid)
-					} else {
-						lockFailReason = fmt.Sprintf("锁定遥控点失败! mrid=%s, err=%v", mrid, err)
+			// (#9) 逐点锁定本次任务涉及的所有遥控点；任一失败则回滚已加的锁，避免锁残留。
+			// Execute 任务的锁已在上方原子改写为执行锁,跳过本加锁流程(NX 会撞自己的锁)。
+			if taskInfo.YKType != model.Execute {
+				lockedMRIDs := make([]string, 0, len(mrids))
+				lockFailReason := ""
+				for _, mrid := range mrids {
+					locked, err := h.YKPointLocker.LockPointByMRID(task, mrid)
+					if err != nil {
+						if errors.Is(err, ErrYKPointAlreadyLocked) {
+							lockFailReason = fmt.Sprintf("该遥控点已被其他任务锁定! mrid=%s", mrid)
+						} else {
+							lockFailReason = fmt.Sprintf("锁定遥控点失败! mrid=%s, err=%v", mrid, err)
+						}
+						log.Printf("%s 任务信息=%+v", lockFailReason, taskInfo)
+						break
+					}
+					if !locked {
+						// 双保险:即便 err==nil 也不允许继续(避免上层漏判)
+						lockFailReason = fmt.Sprintf("锁定遥控点失败! mrid=%s", mrid)
+						log.Printf("%s 任务信息=%+v", lockFailReason, taskInfo)
+						break
+					}
+					lockedMRIDs = append(lockedMRIDs, mrid)
+				}
+				if lockFailReason != "" {
+					for _, mrid := range lockedMRIDs {
+						h.YKPointLocker.DelLockInfo(mrid)
 					}
 					log.Printf("%s 任务信息=%+v", lockFailReason, taskInfo)
-					break
+					task.SendToGWProxy(model.YKRspResultFailed, lockFailReason)
+					continue // 此任务失败,继续其它任务
 				}
-				if !locked {
-					// 双保险:即便 err==nil 也不允许继续(避免上层漏判)
-					lockFailReason = fmt.Sprintf("锁定遥控点失败! mrid=%s", mrid)
-					log.Printf("%s 任务信息=%+v", lockFailReason, taskInfo)
-					break
-				}
-				lockedMRIDs = append(lockedMRIDs, mrid)
-			}
-			if lockFailReason != "" {
-				for _, mrid := range lockedMRIDs {
-					h.YKPointLocker.DelLockInfo(mrid)
-				}
-				log.Printf("%s 任务信息=%+v", lockFailReason, taskInfo)
-				task.SendToGWProxy(model.YKRspResultFailed, lockFailReason)
-				continue // 此任务失败,继续其它任务
 			}
 
 			// 收集到批量添加列表（循环结束后一次性加入监控列表，减少锁竞争）
@@ -385,6 +480,39 @@ func (h *MQMsgHandler) HandleMsg(mqTagType string, msg string) {
 	if len(tasksToAdd) > 0 {
 		h.TaskManager.AddYKTasks(tasksToAdd)
 	}
+}
+
+// requestDataDigest 按消息类型计算指令载荷摘要（参与 v2 HMAC 验签）
+//
+// 必须与发送侧 signSystemMsgIfNeeded 的调用传入完全同一套归一化：
+//
+//	control  → util2.ControlDataDigest
+//	setpoint → util2.SetpointDataDigest
+//	pwcall   → util2.PWCallDataDigest
+//	pwparam  → util2.PWParamDataDigest
+//
+// 类型无法识别时返回占位摘要 → 与发方摘要必然不一致 → 验签失败（fail-closed）。
+func requestDataDigest(mqTagType string, reqInfo model.ReqInfoInterface) string {
+	switch mqTagType {
+	case conf.MQTagTypeControl:
+		if v, ok := reqInfo.(*model.CtrlReqInfo); ok {
+			return util2.ControlDataDigest(v.Data)
+		}
+	case conf.MQTagTypeSetpoint:
+		if v, ok := reqInfo.(*model.SetpointReqInfo); ok {
+			return util2.SetpointDataDigest(v.Data)
+		}
+	case conf.MQTagTypePwcall:
+		if v, ok := reqInfo.(*model.PWCallReqInfo); ok {
+			return util2.PWCallDataDigest(v.Data)
+		}
+	case conf.MQTagTypePwparam:
+		if v, ok := reqInfo.(*model.PWParamReqInfo); ok {
+			return util2.PWParamDataDigest(v.Data)
+		}
+	}
+	log.Printf("验签无法识别载荷类型,按 fail-closed 处理: mqTagType=%s, operator=%s", mqTagType, reqInfo.GetOperator())
+	return util2.NoDataDigest()
 }
 
 // getMRIDDataType 获取本次任务中指定遥控点的点位类型（锁定校验时用于区分"取消"等类型）
@@ -777,6 +905,8 @@ func (h *MQMsgHandler) createSingleCtrlTask(data model.CtrlReqData, ctrlReqInfo 
 		return nil
 	}
 
+	// (#6) 请求自带的 OutTime 将成为 Redis 锁 TTL,钳制到合法区间,防止无上界锁死遥控点(DoS)
+	data.OutTime = clampOutTime(data.OutTime, data.MRID)
 	if data.OutTime > timeout {
 		timeout = data.OutTime
 	}
@@ -807,7 +937,9 @@ func (h *MQMsgHandler) createBatchCtrlTask(dataList []model.CtrlReqData, ctrlReq
 	}
 
 	// 同组内 OutTime 取最大值
+	// (#6) 逐点钳制请求自带的 OutTime(将成为 Redis 锁 TTL),防止无上界锁死遥控点(DoS)
 	for _, data := range dataList {
+		data.OutTime = clampOutTime(data.OutTime, data.MRID)
 		if data.OutTime > timeout {
 			timeout = data.OutTime
 		}

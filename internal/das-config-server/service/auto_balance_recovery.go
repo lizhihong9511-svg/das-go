@@ -13,22 +13,24 @@ import (
 
 // 本文件实现"服务启动时按微网状态自动恢复各微网服务"的功能。
 //
-// 设计原则（v3: bs_state + 并网点兜底双驱动版本）：
+// 设计原则（v4: 自平衡恢复唯一入口收敛为 bs_state）：
 //  1. 通过配置开关 AutoRecoverOnRestart 控制，运维显式开启
-//  2. 恢复源决策链：
-//     A. 黑启动状态机记录的稳态 (bs_state) - 最可信
-//     B. 并网点实时遥信 - bs_state 缺失时的兜底
-//  3. bs_state 与并网点矛盾时：warn 但不阻塞（执行中由 checkGridConnectionAndHandleExit 自动切换兜底）
-//  4. 完全异步，不阻塞服务初始化
-//  5. panic-safe，单个微网恢复失败不影响整体
+//  2. 自平衡恢复当且仅当 bs_state == auto_balance —— 该稳态只由两个合法入口写入:
+//     黑启动离网成功(OffGrid+StepFinish) / 并网失败(OnGrid+StepFailure), 见 subscribers.go;
+//     二者均保证储能已构网(VSG), 这是自平衡下发充放电指令的物理前置
+//  3. bs_state 缺失时仅允许按并网点遥信恢复 SOC 维护(并网态由电网支撑电压频率,不依赖构网);
+//     已离网时不得从遥信推断自平衡(构网未确认成功,宁停勿抢)
+//  4. bs_state 与并网点矛盾时：warn 但不阻塞（执行中由 checkGridConnectionAndHandleExit 自动切换兜底）
+//  5. 完全异步，不阻塞服务初始化
+//  6. panic-safe，单个微网恢复失败不影响整体
 //
 // 决策表：
-//   bs_state == "auto_balance"          → 调 Start()                      恢复自平衡
+//   bs_state == "auto_balance"          → 调 Start()                      恢复自平衡(构网已确认)
 //   bs_state == "grid_soc_maintenance"  → 调 StartGridSOCMaintenance()     恢复 SOC 维护
 //   bs_state == "" / 不存在 且 并网点可靠:
 //     connected=true   → 调 StartGridSOCMaintenance()
-//     connected=false  → 调 Start()
-//   两者都不可用       → 跳过
+//     connected=false  → 跳过(不从遥信推断自平衡,构网未确认)
+//   其余情况            → 跳过
 
 const (
 	// bsStateCollectTimeout SCAN 收集候选微网超时
@@ -160,11 +162,13 @@ func (s *autoBalanceService) recoverMicrogridsOnStartup(ctx context.Context) {
 // recoverOneMicrogrid 恢复单个微网服务
 // 决策链:
 //  1. 读取 bs_state (主驱动,黑启动消息触发的稳态最可信)
-//     - 有值 → 按 bs_state 启动 (矛盾时 warn 不阻塞,执行中由 checkGridConnectionAndHandleExit 兜底切换)
-//  2. bs_state 缺失 (过渡态/未启用/曾跑过但未黑启动) → 按并网点遥信决策
+//     - auto_balance → 恢复自平衡(唯一自平衡恢复入口;该稳态仅由黑启动成功/并网失败写入,构网已确认)
+//     - grid_soc_maintenance → 恢复 SOC 维护
+//     - 矛盾时 warn 不阻塞,执行中由 checkGridConnectionAndHandleExit 兜底切换
+//  2. bs_state 缺失 (过渡态/未启用/曾跑过但未黑启动) → 仅按并网点遥信恢复 SOC 维护
 //     - 并网点不可用 → 跳过
 //     - 已并网 → 启动 SOC 维护
-//     - 已离网 → 启动自平衡
+//     - 已离网 → 跳过(构网未确认,不推断自平衡,交还黑启动链路/人工)
 //  3. 都无 → 跳过
 //
 // 返回:
@@ -195,7 +199,11 @@ func (s *autoBalanceService) recoverOneMicrogrid(ctx context.Context, mg string)
 			s.warnOnGridMismatch(mg, targetMode, connected)
 		}
 	} else {
-		// 路径 B: bs_state 缺失,按并网点遥信决策
+		// 路径 B: bs_state 缺失,仅允许按并网点遥信恢复 SOC 维护。
+		// 已离网时不得从遥信推断启动自平衡——自平衡的物理前置是储能已构网(VSG),
+		// 该凭证只有黑启动构网序列完成(OffGrid+StepFinish 消息)能提供,并网点遥信证明不了。
+		// bs_state 缺失+已离网 = 本轮构网未确认成功(进行中/失败/未触发),此时拉自平衡
+		// 会向未构网储能下发充放电指令(宁停勿抢),交还黑启动链路或人工处置。
 		connected, reliable, switchEntity := s.checkGridConnectionCtx(checkCtx, mg)
 		log.Infof("微网%s自动恢复评估: 来源=并网点遥信 (bs_state缺失), connected=%v reliable=%v 开关=%v",
 			mg, connected, reliable, switchEntity != nil)
@@ -205,13 +213,14 @@ func (s *autoBalanceService) recoverOneMicrogrid(ctx context.Context, mg string)
 			return "skipped"
 		}
 
-		if connected {
-			targetMode = ModeGridSOCMaintenance
-			log.Infof("微网%s按并网点(已并网)自动选 mode=grid_soc_maintenance", mg)
-		} else {
-			targetMode = ModeAutoBalance
-			log.Infof("微网%s按并网点(已离网)自动选 mode=auto_balance", mg)
+		if !connected {
+			log.Warnf("微网%s bs_state 缺失且并网点已离网: 本轮黑启动构网未确认成功,"+
+				"不推断启动自平衡(防向未构网储能下发充放电指令),跳过恢复,等待黑启动链路或人工处置", mg)
+			return "skipped"
 		}
+
+		targetMode = ModeGridSOCMaintenance
+		log.Infof("微网%s按并网点(已并网)自动选 mode=grid_soc_maintenance", mg)
 	}
 
 	// 按目标模式启动
@@ -352,23 +361,38 @@ func (s *autoBalanceService) lookupActiveProcessMrid(ctx context.Context, microg
 		return pm, nil
 	}
 
-	// L3: DB 查 t_black_start_process 活跃黑启动流程
+	// L3: DB 查 t_black_start_process 该微网最近一条黑启动流程。
+	//
+	// 注意不能只查 DuringOffGrid: 流程状态在稳态下会流转为
+	//   AutoBalance(离网成功/black_start_service.go:591) 或
+	//   Finished(并网成功/:798) / 并网失败退回 AutoBalance(:760),
+	// 而服务重启自动恢复针对的恰是稳态微网, 只查 DuringOffGrid 必然 miss
+	// (该状态仅存在于离网流程执行窗口内)。
+	//
+	// 因此改为取最近一条流程: 稳态下它要么是未封闭的 AutoBalance/DuringOnGrid,
+	// 要么是已封闭的 Finished(SOC 维护场景), 都能正确续接 pm。
+	// 新流程创建前会先检查存在未封闭流程则拒绝(black_start_service.go:449),
+	// 故"最近一条"天然就是当前有效的那条, 不会出现旧未封闭流程被新流程盖过的情况。
 	var proc tblackstartprocess.TBlackStartProcess
 	err := s.srv.Store().GetGORMDB().WithContext(ctx).
 		Model(&tblackstartprocess.TBlackStartProcess{}).
-		Where("microgrid_mrid = ? AND process_status = ?", microgridMrid, constant.DuringOffGrid).
+		Where("microgrid_mrid = ?", microgridMrid).
 		Order("record_start_time DESC").
 		Limit(1).
 		Find(&proc).Error
 	if err != nil {
-		return "", fmt.Errorf("查询微网%s的活跃黑启动流程失败: %w", microgridMrid, err)
+		return "", fmt.Errorf("查询微网%s的黑启动流程失败: %w", microgridMrid, err)
 	}
 	if proc.Mrid == "" {
 		autoBalanceMridMiss.WithLabelValues("pm").Inc()
-		return "", fmt.Errorf("微网%s L1/L3 均未命中可用黑启动流程(L1 空, DB 无 status=DuringOffGrid 记录),"+
-			"自动恢复终止——请先触发黑启动或人工调用 StartWithProcess(pm=\"\") 降级启动", microgridMrid)
+		return "", fmt.Errorf("微网%s L1/L3 均未命中可用黑启动流程(L1 空, DB 无任何 t_black_start_process 记录),"+
+			"自动恢复终止——请先对该微网触发黑启动(离网)流程, 使 DB 中存在流程记录后重启服务", microgridMrid)
 	}
-	log.Infof("L3 命中: 微网%s 从 DB 续接 pm=%s", microgridMrid, proc.Mrid)
+	if proc.ProcessStatus == constant.Finished {
+		log.Infof("L3 命中(最近流程已封闭 Finished, 按最近一条续接): 微网%s pm=%s", microgridMrid, proc.Mrid)
+	} else {
+		log.Infof("L3 命中(未封闭流程 status=%s): 微网%s pm=%s", proc.ProcessStatus, microgridMrid, proc.Mrid)
+	}
 	return proc.Mrid, nil
 }
 

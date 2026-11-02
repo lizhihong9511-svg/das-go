@@ -115,7 +115,8 @@ func (s *ControlService) SendYkCmd(req model.CtrlReqInfo) error {
 	req.Code = conf.YkCodeYkReq
 
 	// F2:系统身份消息在 ControlService 层统一 HMAC 签名,业务方零改造。
-	if err := s.signSystemMsgIfNeeded(&req.ReqInfo); err != nil {
+	// v2:签名覆盖 taskId/nonce/code/time 与载荷摘要,改任一字段即验签失败。
+	if err := s.signSystemMsgIfNeeded(&req.ReqInfo, util2.ControlDataDigest(req.Data)); err != nil {
 		return err
 	}
 
@@ -374,7 +375,7 @@ func (s *ControlService) resolvePwYkData(c context.Context, data []model.CtrlReq
 // sendPwYkCmdInternal 将已解析的遥控请求序列化并发送给 MQTT
 func (s *ControlService) sendPwYkCmdInternal(req model.CtrlReqInfo) error {
 	// F2:系统身份消息统一 HMAC 签名
-	if err := s.signSystemMsgIfNeeded(&req.ReqInfo); err != nil {
+	if err := s.signSystemMsgIfNeeded(&req.ReqInfo, util2.ControlDataDigest(req.Data)); err != nil {
 		return err
 	}
 	reqJson, err := json.Marshal(req)
@@ -431,7 +432,7 @@ func (s *ControlService) SendPWCallCmd(req model.PWCallReqInfo) (string, error) 
 	req.Time = time.Now().UnixMilli()
 
 	// F2:系统身份消息统一 HMAC 签名
-	if err := s.signSystemMsgIfNeeded(&req.ReqInfo); err != nil {
+	if err := s.signSystemMsgIfNeeded(&req.ReqInfo, util2.PWCallDataDigest(req.Data)); err != nil {
 		return "", err
 	}
 
@@ -479,7 +480,7 @@ func (s *ControlService) SendPWParamCmd(req model.PWParamReqInfo) (string, error
 	req.Time = time.Now().UnixMilli()
 
 	// F2:系统身份消息统一 HMAC 签名
-	if err := s.signSystemMsgIfNeeded(&req.ReqInfo); err != nil {
+	if err := s.signSystemMsgIfNeeded(&req.ReqInfo, util2.PWParamDataDigest(req.Data)); err != nil {
 		return "", err
 	}
 
@@ -507,7 +508,7 @@ func (s *ControlService) SendSetCmd(req model.SetpointReqInfo) error {
 	}
 
 	// F2:系统身份消息统一 HMAC 签名
-	if err := s.signSystemMsgIfNeeded(&req.ReqInfo); err != nil {
+	if err := s.signSystemMsgIfNeeded(&req.ReqInfo, util2.SetpointDataDigest(req.Data)); err != nil {
 		return err
 	}
 
@@ -523,27 +524,34 @@ func (s *ControlService) SendSetCmd(req model.SetpointReqInfo) error {
 	return nil
 }
 
-// signSystemMsgIfNeeded 修复:如果 reqInfo 是系统身份消息(@@XXX@@),
+// signSystemMsgIfNeeded 如果 reqInfo 是系统身份消息(@@XXX@@),
 // 在 ControlService 层统一填 HMAC 签名,业务方(黑启动/自平衡/定时任务)零改造。
-// 密钥从 env DAS_GO_CONTROL_SYSTEM_SECRET 读,永不外发;
-// 消息只携带 signTs+signature,截获无法重放。
+// 密钥从 env DAS_GO_CONTROL_SYSTEM_SECRET 读,永不外发。
 //
-// 修复:同时自动填 TaskID + Nonce(系统身份消息必填,接收方做幂等去重)。
-//   - 已有值(HTTP 客户端自带)不覆盖,留给接收方 L2 校验
-//   - 未填(仓内 Go 调用方)→ helper 帮忙新生成 uuid.New().String()
-func (s *ControlService) signSystemMsgIfNeeded(reqInfo *model.ReqInfo) error {
+// v2 签名覆盖: operator / uuid / signTs / taskId / nonce / code / time / 载荷摘要
+//   - 改测点(MRID)、改控制值、改控制类型 → 载荷摘要变化 → 验签失败
+//   - 换 taskId / 换 nonce 绕幂等去重 → 签名变化 → 验签失败
+//   - 改 time 续期绕过期检查 → 签名变化 → 验签失败
+//
+// 调用方必须在调用前把 Code / Time 填好(它们参与签名),并传入与 req.Data
+// 对应的载荷摘要。
+//
+// dataDigest 由调用方按请求类型计算:
+//
+//	CtrlReqInfo     → util2.ControlDataDigest(req.Data)
+//	SetpointReqInfo → util2.SetpointDataDigest(req.Data)
+//	PWCallReqInfo   → util2.PWCallDataDigest(req.Data)
+//	PWParamReqInfo  → util2.PWParamDataDigest(req.Data)
+func (s *ControlService) signSystemMsgIfNeeded(reqInfo *model.ReqInfo, dataDigest string) error {
 	if !util2.NewYKCommonUtil().SkipUserCheck(reqInfo.Operator) {
 		return nil // 普通用户消息,无需签名
 	}
-	// 已有签名(外部 HTTP 客户端自带),不覆盖,留给 L2 验签
+	// 已有签名(外部 HTTP 客户端自带),不覆盖,留给接收方验签。
+	// 注意:v2 的 taskId/nonce 也参与签名,所以客户端必须自己把这两个字段
+	// 一并填好再签。这里若替它补填,签名立刻失效 —— 与其静默失败,不如明确报错。
 	if reqInfo.Signature != "" && reqInfo.SignTs > 0 {
-		// F6:HTTP 客户端自带签名时,TaskID+Nonce 应该是它自己填的;
-		// 兜底:HTTP 客户端可能只填了签名没填 TaskID+Nonce(不规范),这里补一个
-		if reqInfo.TaskID == "" {
-			reqInfo.TaskID = uuid.New().String()
-		}
-		if reqInfo.Nonce == "" {
-			reqInfo.Nonce = uuid.New().String()
+		if reqInfo.TaskID == "" || reqInfo.Nonce == "" {
+			return fmt.Errorf("系统身份消息自带 signature 时必须同时携带 taskId 和 nonce(两者均参与 v2 签名),operator=%s", reqInfo.Operator)
 		}
 		return nil
 	}
@@ -560,9 +568,14 @@ func (s *ControlService) signSystemMsgIfNeeded(reqInfo *model.ReqInfo) error {
 	}
 	reqInfo.SignTs = time.Now().Unix()
 	reqInfo.Signature = util2.SignRequest(secret, util2.SignPayload{
-		Operator: reqInfo.Operator,
-		UUID:     reqInfo.UUID,
-		SignTs:   reqInfo.SignTs,
+		Operator:   reqInfo.Operator,
+		UUID:       reqInfo.UUID,
+		SignTs:     reqInfo.SignTs,
+		TaskID:     reqInfo.TaskID,
+		Nonce:      reqInfo.Nonce,
+		Code:       reqInfo.Code,
+		Time:       reqInfo.Time,
+		DataDigest: dataDigest,
 	})
 	return nil
 }

@@ -1,6 +1,12 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strconv"
+	"strings"
+
+	goCtrlUtil "git.utapp.cn/das-go/internal/das-config-server/go-control/util"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
 )
@@ -281,12 +287,95 @@ type Item struct {
 }
 
 // GridYkresq 遥信变位数据
+//
+// #2 签名字段(与 go-control ReqInfo 同名同义,复用 v2 HMAC 机制):
+// 发方在 code="YKReq" 的原始消息上携带 Operator/UUID/SignTs/Signature(+TaskId/Nonce),
+// 签名 canonical 与 Time、Code 一起参与 v2 摘要(见 GridYkDataDigest)。
 type GridYkresq struct {
 	NodeKey string     `json:"nodeKey"`
 	Code    string     `json:"code"`
 	Time    int64      `json:"time"`
 	Data    []*ItemReq `json:"data"`
+	// 签名四件套 + 业务标识(系统身份 @@XXX@@ 消息必填,见 util.SignRequest)
+	Operator  string `json:"operator,omitempty"`
+	UUID      string `json:"uuid,omitempty"`
+	SignTs    int64  `json:"signTs,omitempty"`
+	Signature string `json:"signature,omitempty"`
+	TaskID    string `json:"taskId,omitempty"`
+	Nonce     string `json:"nonce,omitempty"`
 }
+
+// GridYkDataDigest (#2) 并网控制消息载荷摘要
+// 覆盖:kind | code | time | nodeKey | cchId | mrid | value | type | taskId
+// 任一字段被改动(换 mrid、改 value、改 time 续期)都会让摘要变化 → 验签失败。
+func (m *GridYkresq) GridYkDataDigest() string {
+	b := newGridDigestBuilder().add("gridyk").add(m.Code).add(strconv.FormatInt(m.Time, 10)).add(m.NodeKey)
+	b.add(strconv.Itoa(len(m.Data)))
+	for _, it := range m.Data {
+		if it == nil {
+			b.add("")
+			continue
+		}
+		b.add(it.CchId).
+			add(it.Mrid).
+			add(strconv.Itoa(it.Value)).
+			add(strconv.Itoa(it.Type)).
+			add(it.TaskId)
+	}
+	return "sha256:" + sha256HexGrid(b.String())
+}
+
+// VerifyHMAC (#2) 校验并网控制消息的 v2 HMAC 签名(来源校验)
+//   - DAS_GO_CONTROL_AUTH_MODE=strict(默认):必须验签通过,否则拒绝
+//   - legacy/off:跳过(与遥控入口口径一致,#8 已有 ERROR 告警),仅限联调/本地调试
+//   - 密钥缺失(fail-closed):拒绝
+// 返回:(是否放行, 失败原因)。
+func (m *GridYkresq) VerifyHMAC() (bool, string) {
+	if !goCtrlUtil.IsHmacCheckEnabled() {
+		return true, ""
+	}
+	secret, ok := goCtrlUtil.SystemSecret()
+	if !ok {
+		return false, "共享密钥未配置(须设 env DAS_GO_CONTROL_SYSTEM_SECRET)"
+	}
+	if !goCtrlUtil.VerifyRequestHMAC(secret, goCtrlUtil.VerifyPayload{
+		Operator:   m.Operator,
+		UUID:       m.UUID,
+		SignTs:     m.SignTs,
+		TaskID:     m.TaskID,
+		Nonce:      m.Nonce,
+		Code:       m.Code,
+		Time:       m.Time,
+		DataDigest: m.GridYkDataDigest(),
+		Signature:  m.Signature,
+	}) {
+		return false, "HMAC验签未通过"
+	}
+	return true, ""
+}
+
+// gridDigestBuilder 长度前缀拼装器(与 util.CanonicalV2 同编码规则,避免分隔符注入)
+type gridDigestBuilder struct{ sb strings.Builder }
+
+func newGridDigestBuilder() *gridDigestBuilder {
+	return &gridDigestBuilder{sb: strings.Builder{}}
+}
+
+func (b *gridDigestBuilder) add(s string) *gridDigestBuilder {
+	b.sb.WriteString(strconv.Itoa(len(s)))
+	b.sb.WriteByte(':')
+	b.sb.WriteString(s)
+	b.sb.WriteByte('|')
+	return b
+}
+
+func (b *gridDigestBuilder) String() string { return strings.TrimSuffix(b.sb.String(), "|") }
+
+func sha256HexGrid(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
 type ItemReq struct {
 	CchId  string `json:"cchId"`
 	Mrid   string `json:"mrid"`

@@ -43,7 +43,7 @@ datasource:
     sql-migrate: true
 
 nats:
-  url: ${NATS_URL:nats://192.168.59.164:4222}
+  url: ${NATS_URL:nats://192.168.59.161:4222}
   username: ${NATS_USERNAME:}
   password: ${NATS_PASSWORD:}
   server-name: das-dispatch-server
@@ -122,6 +122,12 @@ calc-url: "localhost:5000/calc"
 balance:
   # 电压查询表达式，默认"Ua/Uab1"
   query-voltage-prop: "Ua/Uab1"
+  # 台区下发模式：SCU=按设备类型聚合下发到台区SCU（默认）；DEVICE=类型目标再分配到单台设备后直接控制设备
+  courts-dispatch-mode: "SCU"
+  # 设备级下发属性名覆盖（可选）：key 为 StorageDevice/PhotoVoltaicDevice/ChargingGun
+  # 不配置时沿用SCU聚合属性名（储能 TotW_Set_StorageD，光伏/充电桩 targetPower 待云辅控确认）
+  # courts-device-props:
+  #   StorageDevice: "TotW_Set_StorageD"
 
 # 发送请求客户端配置
 # 部署到生产环境建议使用**服务名+内部端口**作为地址

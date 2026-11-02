@@ -1,9 +1,12 @@
 package util
 
 import (
+	"log"
+	"os"
+	"sync"
+
 	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
-	"os"
 )
 
 const (
@@ -16,6 +19,20 @@ const (
 	operatorBlackStart    = "@@BLACK_START@@"
 	operatorAutoBalance   = "@@AUTO_BALANCE@@"
 )
+
+// SystemOperatorPrefixes 系统操作者前缀白名单——全模块单一数据源(#7)。
+// 此前 service/user_rpc_service.go 维护了第二份白名单且缺 @@BLACK_START@@,
+// 两处口径不一致(黑启动系统消息会被误判);新增系统操作者只改本列表。
+var SystemOperatorPrefixes = []string{
+	operatorJoinCtrl,
+	operatorScheduledTask,
+	operatorDispatch,
+	operatorFault,
+	operatorTerminal,
+	operatorTopo,
+	operatorBlackStart,
+	operatorAutoBalance,
+}
 
 // YKCommonUtil 遥控公共工具类
 type YKCommonUtil struct {
@@ -173,12 +190,13 @@ func (u *YKCommonUtil) GetYkLockKey(mrid string) string {
 }
 
 // SkipUserCheck 是否跳过用户校验
+// (#7) 遍历单一数据源 SystemOperatorPrefixes,不再维护本函数私有名单——
+// 此前 service 侧另有一份白名单且缺 @@BLACK_START@@,两处口径漂移导致系统消息被误判。
 func (u *YKCommonUtil) SkipUserCheck(operator string) bool {
-	if operator == operatorScheduledTask || operator == operatorJoinCtrl ||
-		operator == operatorDispatch || operator == operatorFault ||
-		operator == operatorTerminal || operator == operatorTopo ||
-		operator == operatorAutoBalance || operator == operatorBlackStart {
-		return true
+	for _, prefix := range SystemOperatorPrefixes {
+		if operator == prefix {
+			return true
+		}
 	}
 	return false
 }
@@ -203,12 +221,23 @@ const (
 // EnvAuthMode 鉴权模式 env 变量名
 const EnvAuthMode = "DAS_GO_CONTROL_AUTH_MODE"
 
+// authModeWarnOnce #8:降级鉴权模式只告警一次(sync.Once),避免每条消息刷屏
+var authModeWarnOnce sync.Once
+
 // GetAuthMode 读 env,默认 strict
 func GetAuthMode() string {
-	if v := os.Getenv(EnvAuthMode); v != "" {
-		return v
+	v := os.Getenv(EnvAuthMode)
+	if v == "" {
+		return AuthModeStrict
 	}
-	return AuthModeStrict
+	if v != AuthModeStrict {
+		// (#8) 鉴权降级开关被打开必须有 ERROR 级告警:否则生产误配 legacy/off 后,
+		// HMAC验签/幂等去重静默失效无人察觉。sync.Once 保证不刷屏,但日志必有记录。
+		authModeWarnOnce.Do(func() {
+			log.Printf("ERROR [AUTH-DOWNGRADED] 鉴权处于降级模式! %s=%q(非 strict)——HMAC验签/幂等去重等保护被关闭或部分关闭,仅限业务方改造期联调,生产环境必须移除该环境变量!", EnvAuthMode, v)
+		})
+	}
+	return v
 }
 
 // IsHmacCheckEnabled strict 模式才开 HMAC 验签,legacy/off 关

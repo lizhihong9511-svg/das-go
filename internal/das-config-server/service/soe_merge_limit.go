@@ -26,4 +26,4 @@ const (
 // faultLoopPageSize 故障源单页拉取条数（HTTP 物理分页的 pageSize）。
 //
 // 取 1000 与 Java 版一致：既能压住单次响应体大小，又能减少往返次数。
-const faultLoopPageSize = 1000
+const faultLoopPageSize = 10000

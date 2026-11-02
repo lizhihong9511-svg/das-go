@@ -215,6 +215,14 @@ func (b *blackStartService) HandleMQTTMessage(payload string) error {
 	if gridYkresq.Code != codeYKReq || len(gridYkresq.Data) == 0 {
 		return nil
 	}
+	// (#2) 并网控制入口来源校验(纵深防御,勿删):该消息触发 OnlineProcess 真实设备控制,
+	// 严格模式下必须 v2 HMAC 验签通过(密钥仅走 env DAS_GO_CONTROL_SYSTEM_SECRET)。
+	// 放在回复 YKRsp 之前——未通过校验的请求不应得到受理回执,避免攻击者探测入口。
+	if ok, reason := gridYkresq.VerifyHMAC(); !ok {
+		log.Errorf("并网控制消息%s,拒绝受理: nodeKey=%s, uuid=%s, taskId=%s, payload=%s",
+			reason, gridYkresq.NodeKey, gridYkresq.UUID, gridYkresq.TaskID, payload)
+		return nil
+	}
 	// 回复转发服务接受到消息
 	gridYkresq.Code = codeYKRsp
 	for _, ykData := range gridYkresq.Data {

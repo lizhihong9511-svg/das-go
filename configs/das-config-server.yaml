@@ -235,9 +235,9 @@ feature:
 control:
   task-queue-size: 100    # 任务队列缓冲容量（默认 100）
   task-worker-count: 20   # 同时执行任务的 worker 数量（默认 20）
-  auth:
-    # 模式:strict(默认,生产用) / legacy(关 HMAC,业务方改造期过渡) / off(全关,仅本地调试)
-    mode: off
+  # 注意:鉴权模式不在此配置,由环境变量 DAS_GO_CONTROL_AUTH_MODE 控制
+  #   strict(默认,生产用) / legacy(关 HMAC+Nonce,业务方改造期过渡) / off(全关,仅本地调试)
+  # 此处不要再添加 auth.mode —— 代码中没有读取点,写了也不生效,只会误导现场。
 # ===== 定时任务配置 =====
 scheduled-tasks:
   enabled: true  # 定时任务总开关

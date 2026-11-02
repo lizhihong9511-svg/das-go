@@ -138,7 +138,8 @@ func (ts *TaskSubmitter) ProcessCtrlRequest(ctrlReqInfo *model.CtrlReqInfo) erro
 	result := ts.MsgHandler.convertRequestInfoToTaskList("CONTROL", ctrlReqInfo, &tasks)
 
 	if result.YKResult != model.YKRspResultSuccess {
-		return fmt.Errorf(result.Reason)
+		// (#17) 非常量格式串:result.Reason 含 % 时输出错乱,统一按纯文本格式化
+		return fmt.Errorf("%s", result.Reason)
 	}
 	// 提交任务
 	err := ts.SubmitTasks(tasks)
