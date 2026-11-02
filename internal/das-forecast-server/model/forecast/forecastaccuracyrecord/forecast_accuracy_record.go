@@ -38,7 +38,7 @@ type ForecastAccuracyRecord struct {
 	Mape            float64 `gorm:"column:mape;comment:平均绝对百分比误差(0-1)" json:"mape"`
 	Rmse            float64 `gorm:"column:rmse;comment:均方根误差" json:"rmse"`
 	Fit             float64 `gorm:"column:fit;comment:拟合优度/决定系数" json:"fit"`
-	Accuracy        float64 `gorm:"column:accuracy;comment:命中率(命中点数/96*100,0-100)" json:"accuracy"`
+	Accuracy        float64 `gorm:"column:accuracy;comment:准确率=(1-MAPE)*100(0-100,MAPE>100%时可为负)" json:"accuracy"`
 	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
 	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳" json:"createTimeStamp"`
 }

@@ -19,7 +19,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
-	"github.com/spf13/viper"
 	"gorm.io/gorm"
 )
 
@@ -253,130 +252,36 @@ func dayRange(statDate string) (string, string) {
 // 若台账量纲为 MW 而非 kW，需同步下调该阈值。
 const mapeMinRealValue = 1.0
 
-// 准确率（accuracy）口径常量。
-//
-// 准确率 = 命中点数 / 当日 96 个标准时点 × 100。
-//
-// 命中判定采用"混合阈值"（稳健口径）：
-//
-//	命中条件：|预测值 - 实际值| <= max(absFloor, hitRatio × |实际值|)
-//	  其中 absFloor = 当日真实值峰值 × floorRatio
-//
-// 为什么用混合阈值而不是纯相对误差：
-//   - 纯相对误差（|Δ|/|real| <= hitRatio）在真实值趋近 0 时（夜间光伏/低谷负荷）
-//     分母塌缩，比值爆炸，判定失去意义；
-//   - 纯绝对误差（固定 kW 阈值）跨容量无法横向比较，
-//     同一 10kW 阈值对 5000kW 台区过松、对 50kW 台区过严；
-//   - 混合阈值取两者较大值：低出力段走 absFloor（随容量伸缩），
-//     高出力段走 relRatio×|real|（相对误差约束），既稳健又可横比。
-//
-// 说明：
-//   - 相对误差分母为实际值的绝对值（负值设备按绝对值参与计算）；
-//   - 实际值为 0 且预测值也为 0 → absFloor 起作用 → 命中；
-//     实际值为 0 但预测值 ≠ 0 → 只要 |Δ| <= absFloor 仍命中（夜间小波动容差）。
-//
-// 为什么分母固定为 96：
-//
-//	一天 15min 粒度共 96 个时点，准确率分母固定为该值，
-//	缺失时点计为未命中，语义 = "当日 96 个时点中预测落在误差带内的占比"，
-//	不同台区 / 不同模型之间可直接比较。
-const (
-	// accuracyDayPoints 当日标准预测点数：15min 粒度 × 96 = 一天 96 个点。
-	// 准确率的分母固定为该值，不随有效样本数变化。
-	accuracyDayPoints = 96
-
-	// defaultAccuracyHitRatio 命中判定的相对误差阈值默认值（5%）。
-	// 命中条件：|预测值-实际值| <= max(absFloor, hitRatio × |实际值|)。
-	defaultAccuracyHitRatio = 0.05
-
-	// defaultAccuracyFloorRatio 绝对误差地板 absFloor 占当日真实值峰值的比例默认值（5%）。
-	// absFloor = peakReal × floorRatio，随台区容量自动伸缩，无需按台区单独调参。
-	// 取 0 表示不启用地板（退化为纯相对误差，夜间易失真）。
-	defaultAccuracyFloorRatio = 0.05
-
-	// accuracyMinPeakReal 真实值峰值的下限。
-	// 防止当日真实值全为 0（补数异常 / 设备停运）时 absFloor 被压成 0，
-	// 导致本该算命中的点（预测值同为 0）反而被判为未命中。
-	accuracyMinPeakReal = 1.0
-)
-
-// 准确率阈值配置 key（viper）。集中常量便于跨文件引用 + 单测 mock。
-const (
-	forecastAccuracyHitRatioKey   = "forecast_accuracy.rel_error_ratio"
-	forecastAccuracyFloorRatioKey = "forecast_accuracy.floor_ratio"
-)
-
-// accuracyHitThresholds 读准确率命中判定阈值配置，缺省回落到内置默认值。
-//
-// 语义：
-//   - rel_error_ratio：命中判定的相对误差上限，取值 (0,1]。
-//     超出范围时按默认值处理并告警，避免误配置把准确率压成 0 或放大到无意义。
-//   - floor_ratio：绝对误差地板 absFloor 占当日真实值峰值的比例，取值 [0,1]。
-//     0 表示不启用地板（退化为纯相对误差）。
-//
-// 未配置时保持与升级前一致的默认行为，保证平滑上线。
-func accuracyHitThresholds() (hitRatio, floorRatio float64) {
-	hitRatio = defaultAccuracyHitRatio
-	floorRatio = defaultAccuracyFloorRatio
-
-	if viper.IsSet(forecastAccuracyHitRatioKey) {
-		v := viper.GetFloat64(forecastAccuracyHitRatioKey)
-		if v > 0 && v <= 1 {
-			hitRatio = v
-		} else {
-			log.Warnf("%s=%v 非法（应在 (0,1] 内），回退默认值 %.2f",
-				forecastAccuracyHitRatioKey, v, defaultAccuracyHitRatio)
-		}
-	}
-	if viper.IsSet(forecastAccuracyFloorRatioKey) {
-		v := viper.GetFloat64(forecastAccuracyFloorRatioKey)
-		if v >= 0 && v <= 1 {
-			floorRatio = v
-		} else {
-			log.Warnf("%s=%v 非法（应在 [0,1] 内），回退默认值 %.2f",
-				forecastAccuracyFloorRatioKey, v, defaultAccuracyFloorRatio)
-		}
-	}
-	return hitRatio, floorRatio
-}
-
 // computeAccuracy 按"预测时间戳"与真实数据时间戳一一对齐计算误差指标。
 //
-// 对齐策略：每个预测样本取真实数据中时间戳最接近的样本；
-// 时间戳偏差超过 30 分钟视为不对齐，该样本不计入统计。
+// 对齐策略：直接用 TimeStr 与预测行的 CreateTime 字符串做**精确匹配**，
+// 同一时间字符串视为同一时刻配对，避免解析/时区/精度误差导致的错位。
 //
 // 两套口径并存（分母不同，各自清晰）：
 //
-//  1. 误差指标 MAE / MAPE / RMSE：沿用原口径 —— 真实值低于 mapeMinRealValue
+//  1. 误差指标 MAE / MAPE / RMSE：真实值低于 mapeMinRealValue
 //     （MAPE 分母塌缩）的样本整点剔除，三个指标共用同一批有效样本，可横向比较。
 //
-//  2. 准确率 Accuracy：命中点数 / 96 × 100。
-//     命中判定为混合阈值：|预测值-实际值| <= max(absFloor, hitRatio×|实际值|)，
-//     其中 absFloor = 当日真实值峰值 × floorRatio（默认 5%），
-//     **不剔除夜间样本**，因此分母恒为当日 96 个标准时点，
-//     语义 = "当日 96 个时点中预测落在误差带内的占比"。
+//  2. 准确率 Accuracy = (1 - MAPE) × 100。
+//     以 MAPE 为基础推导：MAPE 越小准确率越高，完美预测 MAPE=0 → 准确率=100%。
+//     **不剔除夜间样本**，与 MAPE 共用同一批有效样本。
 //
 //  3. 拟合优度 R² = 1 - SS_res/SS_tot（SS_tot = Σ(real-mean)²）。
 //     与 MAE/MAPE/RMSE 共用同一批有效样本（剔除真实值过低样本），
 //     无量纲，跨台账可比；R²=1 完美拟合，R²<0 说明不如"直接预测均值"。
 //
-// 时间单位：
-//   - preds[i].CreateTimeStamp 是秒（与 forecast_data 表一致）；
-//   - reals[i].Time 是毫秒（上游 config-server 返回的时间戳），
-//     此处除以 1000 折成秒后与 preds 对齐；
-//   - 30 分钟（1800s）偏差阈值按秒比较，与原逻辑一致。
-//
 // 指标量纲（重要，避免误读）：
 //   - MAE / RMSE 的量纲 = 功率绝对值（与预测值同单位，典型为 kW/MW）。
-//     因此数值大于 1 是正常现象，不代表"精度差"，必须结合设备额定容量解读；
-//     例如 5000kW 台账的 MAE=300 意为平均偏差 300kW（6%）。
+//     因此数值大于 1 是正常现象，不代表"精度差"，必须结合设备额定容量解读。
 //   - MAPE 为无量纲相对误差，正常落在 [0,1]（0.2 = 20%）。
-//   - Accuracy 为命中率百分比，落在 [0,100]（85 表示 96 个时点中 81.6 个命中）。
+//   - Accuracy = (1 - MAPE) × 100，落在 (-∞, 100]（MAPE=0.2 → 80%）。
 //   - R² 为无量纲拟合优度，正常落在 (-∞, 1]。
 //
+// MAE = Σ|pred-real|/n
+// MAPE = Σ(|pred-real|/|real|)/n
+// RMSE = sqrt(Σ(pred-real)²/n)
 // 返回：MAE/MAPE/RMSE/sampleCount/accuracy/R2。
-//   - sampleCount = MAE/MAPE/RMSE/R2 的有效样本数（剔除真实值过低样本后的数量），
-//     **不是**准确率的分母（准确率分母固定为 accuracyDayPoints = 96）。
+//   - sampleCount = MAE/MAPE/RMSE/R2 的有效样本数（剔除真实值过低样本后的数量）。
 func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.HistoryRealPoint) (mae, mape, rmse float64, sample int64, accuracy float64, r2 float64) {
 	if len(preds) == 0 || len(reals) == 0 {
 		return 0, 0, 0, 0, 0, 0
@@ -419,14 +324,12 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		return ordered[i].ID < ordered[j].ID
 	})
 
-	// 第一轮：按 TimeStr 精确对齐真实数据，收集可对比样本并统计当日真实值峰值。
-	// 峰值用于推导绝对误差地板 absFloor（混合阈值的低值段容差），需先扫全量再判命中。
+	// 第一轮：按 TimeStr 精确对齐真实数据，收集可对比样本。
 	type alignedSample struct {
 		pred float64
 		real float64
 	}
 	aligned := make([]alignedSample, 0, len(ordered))
-	peakReal := 0.0
 	dupCount := 0
 	seenTimeStr := make(map[string]struct{}, len(ordered))
 	for _, p := range ordered {
@@ -441,9 +344,6 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 			continue
 		}
 		aligned = append(aligned, alignedSample{pred: p.Value, real: realVal})
-		if a := math.Abs(realVal); a > peakReal {
-			peakReal = a
-		}
 	}
 	if len(aligned) == 0 {
 		return 0, 0, 0, 0, 0, 0
@@ -451,18 +351,6 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 	if dupCount > 0 {
 		log.Warnf("computeAccuracy: 预测数据存在 %d 条同时间戳重复记录（已按时间戳去重），请检查多模型台账写入", dupCount)
 	}
-	if len(aligned) < accuracyDayPoints {
-		// 准确率分母固定为 96，可对比样本不足时缺失部分计为未命中；
-		// 这会拉低准确率，但属于"数据缺失"而非"模型不准"，必须显式告警便于区分。
-		log.Warnf("computeAccuracy: 当日可对比样本仅 %d 个（标准 %d 个），准确率分母固定为 %d，缺失部分计为未命中；"+
-			"请核查预测数据完整性或历史实时数据补数情况",
-			len(aligned), accuracyDayPoints, accuracyDayPoints)
-	}
-	if peakReal < accuracyMinPeakReal {
-		peakReal = accuracyMinPeakReal
-	}
-	hitRatio, floorRatio := accuracyHitThresholds()
-	absFloor := peakReal * floorRatio
 
 	// 第二轮：分别按两套口径累加。
 	// R² 与 MAE/MAPE/RMSE 共用同一批有效样本，便于横向对比。
@@ -471,25 +359,11 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 	var realSum, realSumSq float64
 	// skippedLowReal 统计因真实值低于分母下限被剔除的样本数，仅用于日志观测。
 	skippedLowReal := 0
-	hitCount := 0
 	for _, s := range aligned {
 		diff := s.pred - s.real
 		absDiff := math.Abs(diff)
 
-		// (1) 准确率口径：混合阈值判定命中，不剔除夜间样本。
-		//     命中条件：|预测值-实际值| <= max(absFloor, hitRatio × |实际值|)。
-		//     absFloor = 当日真实值峰值 × floorRatio，低出力段（夜间/低谷）走 absFloor
-		//     避免相对误差分母塌缩，高出力段走相对误差保证精度要求。
-		//     实际值为 0 且预测值也为 0 时 absFloor >= 0 → 自然命中（误差=0）。
-		threshold := hitRatio * math.Abs(s.real)
-		if absFloor > threshold {
-			threshold = absFloor
-		}
-		if absDiff <= threshold {
-			hitCount++
-		}
-
-		// (2) 误差指标口径：真实值为 0 或低于分母下限时 MAPE 分母塌缩，整点剔除。
+		// 误差指标口径：真实值为 0 或低于分母下限时 MAPE 分母塌缩，整点剔除。
 		// 用 math.Abs 同时覆盖负值（个别设备存在负功率，如反送电 / 计量负值）。
 		if math.Abs(s.real) < mapeMinRealValue {
 			skippedLowReal++
@@ -518,14 +392,16 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 			log.Warnf("computeAccuracy: 真实值方差为 0（n=%d, mean=%.4f），R² 无定义，置 0", sample, mean)
 		}
 	}
-	// 准确率 = 命中点数 / 96 × 100（分母固定，不随有效样本数变化）。
-	accuracy = float64(hitCount) / float64(accuracyDayPoints) * 100
-	if accuracy > 100 {
-		// 理论上不会出现（去重后每时刻至多一条），兜底防止脏数据导致 >100%。
-		accuracy = 100
+	// 准确率 = (1 - MAPE) × 100，与 MAPE 共用同一批有效样本。
+	// MAPE 越小准确率越高：完美预测 MAPE=0 → 准确率=100%。
+	// MAPE > 1（模型偏差超过 100%）时准确率为负，不 clamp，如实反映模型质量。
+	if sample > 0 {
+		accuracy = (1 - mape) * 100
+		if accuracy < 0 {
+			accuracy = 0
+		}
 	}
-	// MAPE > 1 说明剔除低值样本后模型偏差依然过大（模型退化 / 数据错位）。
-	// 准确率已与 MAPE 解耦，此处只告警、不再 clamp。
+	// MAPE > 1 说明剔除低值样本后模型偏差依然过大（模型退化 / 数据错位），必须告警。
 	if sample > 0 && mape > 1 {
 		log.Warnf(
 			"computeAccuracy: MAPE=%.4f 超过 1（mapeMinRealValue=%.2f，低值样本已剔除 %d/%d），"+
@@ -536,7 +412,7 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 	if sample > 0 && r2 < 0 {
 		log.Warnf("computeAccuracy: R²=%.4f < 0（n=%d），模型拟合劣于直接预测均值，请核查模型效果", r2, sample)
 	}
-	return mae, mape, rmse, int64(hitCount), accuracy, r2
+	return mae, mape, rmse, sample, accuracy, r2
 }
 
 // List 历史预测准确率查询。
