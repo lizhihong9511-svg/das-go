@@ -2,7 +2,6 @@ package i18n
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -326,22 +325,6 @@ func (e *Engine) runModelBatch(ctx context.Context, flights map[string]*translat
 	for i, key := range keys {
 		texts[i] = batch[key].SourceText
 	}
-	modelTexts, protectedItems, htmlMode, err := prepareSVGModelBatch(keys, batch, texts)
-	if err != nil {
-		// Input expansion and SVG protection are local scene failures, not an
-		// outage of the shared model. Do not cool down other business scenes.
-		m.failed.Add(1)
-		log.Printf("国际化SVG工程文字保护失败")
-		return latest
-	}
-	formatted, supportsFormat := m.translator.(FormattedTranslator)
-	if htmlMode && !supportsFormat {
-		// Capability rejection is local: no translator invocation, model-call
-		// count, HTTP stage, persistence, or shared-service cooldown is warranted.
-		m.failed.Add(1)
-		log.Printf("国际化模型批次翻译失败；reason=capability")
-		return latest
-	}
 	// Reserve time for commit/re-read. Every phase shares the original deadline.
 	deadline, ok := ctx.Deadline()
 	if !ok || time.Until(deadline) <= translationSaveBudget+translationReadBudget {
@@ -357,12 +340,9 @@ func (e *Engine) runModelBatch(ctx context.Context, flights map[string]*translat
 	callAt := time.Now()
 	e.modelCalls.Add(1)
 	source := batch[keys[0]]
-	var translated []string
-	if htmlMode {
-		translated, err = formatted.TranslateFormatted(modelCtx, source.SourceLang, source.TargetLang, modelTexts, ProtectedHTMLFormat)
-	} else {
-		translated, err = m.translator.Translate(modelCtx, source.SourceLang, source.TargetLang, modelTexts)
-	}
+	// Display text, including extracted SVG labels, is translated as complete
+	// plain text. The model receives no generated markup or protected fragments.
+	translated, err := m.translator.Translate(modelCtx, source.SourceLang, source.TargetLang, texts)
 	// Capture this before stop marks an otherwise successful child cancelled.
 	// This deadline reserves persistence time within one request's budget; its
 	// expiry says nothing about model availability for later requests.
@@ -370,9 +350,6 @@ func (e *Engine) runModelBatch(ctx context.Context, flights map[string]*translat
 	stop()
 	if err == nil && len(translated) != len(keys) {
 		err = &modelClientError{reason: "invalid_output"}
-	}
-	if err == nil {
-		translated, err = restoreSVGModelBatch(translated, protectedItems, htmlMode)
 	}
 	if err == nil {
 		for _, text := range translated {
@@ -384,7 +361,7 @@ func (e *Engine) runModelBatch(ctx context.Context, flights map[string]*translat
 	}
 	m.recordStage(ctx, "http", callAt, err)
 	if err != nil {
-		if !errors.Is(err, errSVGLabelProtection) && modelContextErr == nil && ctx.Err() == nil && jobHasWaiters(m, flights) {
+		if modelContextErr == nil && ctx.Err() == nil && jobHasWaiters(m, flights) {
 			if cooldown := modelErrorCooldown(err); cooldown > 0 {
 				until := time.Now().Add(cooldown).UnixNano()
 				for old := m.coolUntil.Load(); until > old && !m.coolUntil.CompareAndSwap(old, until); old = m.coolUntil.Load() {
