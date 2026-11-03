@@ -233,24 +233,8 @@ func dayRange(statDate string) (string, string) {
 	return statDate + " 00:00:00", statDate + " 23:59:59"
 }
 
-// mapeMinRealValue 真实值分母下限（单位与功率一致，如 kW / MW，需按台账量纲确认）。
-//
-// 背景：MAPE = |p-v| / |v|，当真实值 v 趋近 0 时分母塌缩，比值被放大到任意大。
-// 典型触发场景（A 类根因）：
-//   - 光伏：夜间出力≈0，白天/夜间交替，夜间点若 pred 有微正偏差即贡献数百个百分点；
-//   - 负荷：深夜低谷负荷≈0，若与白天量级混算同理。
-//
-// 单个 v=0.5、p=3 的样本就能贡献 5.0（500%），把整日 MAPE 推到 >1，
-// 进而使 accuracy = 1 - mape 被 clamp 到 0，指标彻底失去区分度。
-//
-// 处置：真实值低于该阈值的样本视为"无统计意义"，整点剔除（MAE/MAPE/RMSE 同口径剔除），
-// 保证三个指标基于同一批有效样本、可横向比较。
-// 注意：不能用"仅 MAPE 跳过、MAE 仍计入"的方式，否则三个指标分母不同，
-// 会出现 MAE 正常而 MAPE 爆炸的失真对比。
-//
-// 阈值取值原则：取远大于浮点噪声、且远小于正常运行段最小出力；
-// 若台账量纲为 MW 而非 kW，需同步下调该阈值。
-const mapeMinRealValue = 1.0
+// 注：MAPE 分母已改为当日真实值最大绝对值 realMax（全局归一化），
+// 不再需要 mapeMinRealValue 低值整点剔除阈值。
 
 // computeAccuracy 按"预测时间戳"与真实数据时间戳一一对齐计算误差指标。
 //
@@ -259,26 +243,26 @@ const mapeMinRealValue = 1.0
 //
 // 两套口径并存（分母不同，各自清晰）：
 //
-//  1. 误差指标 MAE / MAPE / RMSE：真实值低于 mapeMinRealValue
-//     （MAPE 分母塌缩）的样本整点剔除，三个指标共用同一批有效样本，可横向比较。
+//  1. 误差指标 MAE / MAPE / RMSE：全部样本参与统计，不做低值剔除。
+//     MAPE 分母为当日真实值最大绝对值 realMax（全局归一化），
+//     不会出现逐点相对误差在低值样本上爆炸的问题。
 //
 //  2. 准确率 Accuracy = (1 - MAPE) × 100。
 //     以 MAPE 为基础推导：MAPE 越小准确率越高，完美预测 MAPE=0 → 准确率=100%。
-//     **不剔除夜间样本**，与 MAPE 共用同一批有效样本。
 //
 //  3. 拟合优度 R² = 1 - SS_res/SS_tot（SS_tot = Σ(real-mean)²）。
-//     与 MAE/MAPE/RMSE 共用同一批有效样本（剔除真实值过低样本），
+//     与 MAE/MAPE/RMSE 共用同一批有效样本，
 //     无量纲，跨台账可比；R²=1 完美拟合，R²<0 说明不如"直接预测均值"。
 //
 // 指标量纲（重要，避免误读）：
 //   - MAE / RMSE 的量纲 = 功率绝对值（与预测值同单位，典型为 kW/MW）。
 //     因此数值大于 1 是正常现象，不代表"精度差"，必须结合设备额定容量解读。
-//   - MAPE 为无量纲相对误差，正常落在 [0,1]（0.2 = 20%）。
+//   - MAPE 为无量纲相对误差（分母为当日真实值最大绝对值），正常落在 [0,1]（0.2 = 20%）。
 //   - Accuracy = (1 - MAPE) × 100，落在 (-∞, 100]（MAPE=0.2 → 80%）。
 //   - R² 为无量纲拟合优度，正常落在 (-∞, 1]。
 //
 // MAE = Σ|pred-real|/n
-// MAPE = Σ(|pred-real|/|real|)/n
+// MAPE = Σ(|pred-real|/|realmax|)/n
 // RMSE = sqrt(Σ(pred-real)²/n)
 // 返回：MAE/MAPE/RMSE/sampleCount/accuracy/R2。
 //   - sampleCount = MAE/MAPE/RMSE/R2 的有效样本数（剔除真实值过低样本后的数量）。
@@ -354,34 +338,38 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 
 	// 第二轮：分别按两套口径累加。
 	// R² 与 MAE/MAPE/RMSE 共用同一批有效样本，便于横向对比。
-	var absSum, pctSum, sqSum float64
+	// MAPE 分母为当日真实值最大绝对值 realMax（全局归一化），
+	// 避免逐点相对误差在低值样本上爆炸，同时消除 mapeMinRealValue 整点剔除的需要。
+	var absSum, absDiffSum, sqSum float64
 	// realSum/realSumSq 用于 R² 分母 SS_tot = Σ(real-mean)² = Σreal² - n×mean²。
 	var realSum, realSumSq float64
-	// skippedLowReal 统计因真实值低于分母下限被剔除的样本数，仅用于日志观测。
-	skippedLowReal := 0
+	realMax := 0.0
 	for _, s := range aligned {
 		diff := s.pred - s.real
 		absDiff := math.Abs(diff)
 
-		// 误差指标口径：真实值为 0 或低于分母下限时 MAPE 分母塌缩，整点剔除。
-		// 用 math.Abs 同时覆盖负值（个别设备存在负功率，如反送电 / 计量负值）。
-		if math.Abs(s.real) < mapeMinRealValue {
-			skippedLowReal++
-			continue
-		}
 		absSum += absDiff
-		pctSum += absDiff / math.Abs(s.real)
+		absDiffSum += absDiff
 		sqSum += diff * diff
 		realSum += s.real
 		realSumSq += s.real * s.real
+		if a := math.Abs(s.real); a > realMax {
+			realMax = a
+		}
 		sample++
 	}
 
 	if sample > 0 {
 		n := float64(sample)
 		mae = absSum / n
-		mape = pctSum / n
 		rmse = math.Sqrt(sqSum / n)
+		// MAPE = Σ(|pred-real|/|realMax|)/n = Σ|pred-real| / (n × |realMax|)。
+		// realMax = 0（真实值全为 0）时分母塌缩，MAPE 置 0 并告警。
+		if realMax > 0 {
+			mape = absDiffSum / (n * realMax)
+		} else {
+			log.Warnf("computeAccuracy: 真实值最大值为 0（n=%d），MAPE 分母塌缩，置 0", sample)
+		}
 		// R² = 1 - SS_res/SS_tot，SS_tot = Σ(real-mean)² = Σreal² - n×mean²。
 		// SS_tot = 0（所有真实值相同）时 R² 无定义，保持 0 并告警。
 		mean := realSum / n
@@ -401,12 +389,12 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 			accuracy = 0
 		}
 	}
-	// MAPE > 1 说明剔除低值样本后模型偏差依然过大（模型退化 / 数据错位），必须告警。
+	// MAPE > 1 说明模型偏差依然过大（模型退化 / 数据错位），必须告警。
 	if sample > 0 && mape > 1 {
 		log.Warnf(
-			"computeAccuracy: MAPE=%.4f 超过 1（mapeMinRealValue=%.2f，低值样本已剔除 %d/%d），"+
+			"computeAccuracy: MAPE=%.4f 超过 1（realMax=%.2f），"+
 				"请核查模型效果或预测/真实数据是否错位",
-			mape, mapeMinRealValue, skippedLowReal, sample)
+			mape, realMax)
 	}
 	// R² < 0 说明模型拟合劣于"直接预测均值"，必须显式告警。
 	if sample > 0 && r2 < 0 {

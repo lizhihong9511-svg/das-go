@@ -33,9 +33,9 @@ type ForecastAccuracyRecord struct {
 	RadioAreaMrid   string  `gorm:"column:radio_area_mrid;comment:台区mrid" json:"radioAreaMrid"`
 	ModelType       string  `gorm:"column:model_type;comment:模型类型" json:"modelType"`
 	AlgorithmType   string  `gorm:"column:algorithm_type;comment:算法类型" json:"algorithmType"`
-	SampleCount     int64   `gorm:"column:sample_count;comment:误差指标参与统计的样本数(剔除真实值过低样本后)" json:"sampleCount"`
+	SampleCount     int64   `gorm:"column:sample_count;comment:误差指标参与统计的样本数" json:"sampleCount"`
 	Mae             float64 `gorm:"column:mae;comment:平均绝对误差" json:"mae"`
-	Mape            float64 `gorm:"column:mape;comment:平均绝对百分比误差(0-1)" json:"mape"`
+	Mape            float64 `gorm:"column:mape;comment:平均绝对百分比误差=Σ|pred-real|/(n*|realMax|)(0-1)" json:"mape"`
 	Rmse            float64 `gorm:"column:rmse;comment:均方根误差" json:"rmse"`
 	Fit             float64 `gorm:"column:fit;comment:拟合优度/决定系数" json:"fit"`
 	Accuracy        float64 `gorm:"column:accuracy;comment:准确率=(1-MAPE)*100(0-100,MAPE>100%时可为负)" json:"accuracy"`
