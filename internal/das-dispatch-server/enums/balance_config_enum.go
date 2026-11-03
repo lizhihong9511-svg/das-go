@@ -748,6 +748,7 @@ const (
 	ControlStatusFail    ControlStatusEnum = "FAIL"     // 失败
 	ControlStatusRun     ControlStatusEnum = "RUN"      // 进行中
 	ControlStatusTimeOut ControlStatusEnum = "TIME_OUT" // 超时
+	ControlStatusNotSent ControlStatusEnum = "NOT_SENT" // 未下发（如自动下发开关关闭）
 )
 
 var controlStatusEnums = map[string]ControlStatusEnum{
@@ -755,6 +756,7 @@ var controlStatusEnums = map[string]ControlStatusEnum{
 	"FAIL":     ControlStatusFail,
 	"RUN":      ControlStatusRun,
 	"TIME_OUT": ControlStatusTimeOut,
+	"NOT_SENT": ControlStatusNotSent,
 }
 
 func (c *ControlStatusEnum) UnmarshalJSON(data []byte) error {

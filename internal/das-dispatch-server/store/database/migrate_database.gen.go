@@ -21,6 +21,7 @@ func migrateDatabase(db *gorm.DB) error {
 		&api.DeductionData{},
 		&api.SimulationLog{},
 		&api.FeederImpedance{},
+		&api.CourtsPvLimit{},
 	); err != nil {
 		return err
 	}

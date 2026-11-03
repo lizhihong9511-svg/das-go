@@ -100,6 +100,9 @@ type BalanceParamVo struct {
 
 	// 管理id
 	ManageID string `json:"manageId"`
+
+	// 分配方式（设备级下发时用于类型目标到单台设备的分配：均分/按可调能力）
+	Allot enums.AllotTypeEnum `json:"allot"`
 }
 
 // NetWorkBalanceParamVo 微电网主动平衡参数展示数据

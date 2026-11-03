@@ -84,8 +84,9 @@ func (s *balanceControlLogService) UpdateLbControlStatus(ctx context.Context, id
 		}
 	}
 
-	// 4. 完成管理器（TODO: lineBalanceHelper.completeManager）
-	// TODO: 调用 lineBalanceHelper.completeManager(balanceControlLog.ControlManageID)
+	// 4. 管理器闭环不在此处处理：
+	// 台区/线路下发路径均由超时回调按 manager 下全部日志聚合（courtsBalanceService.aggregateCourtsManagerStatus、
+	// SensitivityLineBalanceTask.aggregateLineManagerStatus），此处仅更新单条记录状态，避免重复回写管理器。
 
 	// 5. 更新记录
 	return s.repo.UpdateById(ctx, balanceControlLog)

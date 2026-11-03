@@ -32,7 +32,7 @@ datasource:
   - name: dispatch
     database: D:/data/dispatch.db # 系统所用的数据库名(SQLite为文件路径)
     database-type: sqlite  # 数据库类型，支持 sqlite, mysql, mssql, dm8
-    host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: SYSDBA # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:Unitech@1998} # MySQL 用户密码
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
@@ -43,7 +43,7 @@ datasource:
     sql-migrate: true
 
 nats:
-  url: ${NATS_URL:nats://192.168.59.161:4222}
+  url: ${NATS_URL:nats://192.168.59.165:4222}
   username: ${NATS_USERNAME:}
   password: ${NATS_PASSWORD:}
   server-name: das-dispatch-server
@@ -53,7 +53,7 @@ nats:
 mqtt:
   username: platform
   password: ${EMQX_PASSWORD:wW9xziO@0#IsaW1Q}
-  url: tcp://${EMQX_HOST:192.168.59.161}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.59.165}:${EMQX_PORT:1883}
   sender:
     clientId: das-dispatch-server-mqttProducer
   receiver:
@@ -62,7 +62,7 @@ mqtt:
 # Redis 配置
 redis:
   enable: true  # 是否开启
-  host: ${REDIS_HOST:192.168.59.161} # redis 地址，默认 127.0.0.1:6379
+  host: ${REDIS_HOST:192.168.59.165} # redis 地址，默认 127.0.0.1:6379
   port: ${REDIS_PORT:6379} # redis 端口，默认 6379
   password: ${REDIS_PASSWORD:Unitech@1998} # redis 密码(无密码则为空
   username: ""# redis 登录用户名(无用户名则为空)
@@ -123,11 +123,17 @@ balance:
   # 电压查询表达式，默认"Ua/Uab1"
   query-voltage-prop: "Ua/Uab1"
   # 台区下发模式：SCU=按设备类型聚合下发到台区SCU（默认）；DEVICE=类型目标再分配到单台设备后直接控制设备
-  courts-dispatch-mode: "SCU"
+  courts-dispatch-mode: "DEVICE"
   # 设备级下发属性名覆盖（可选）：key 为 StorageDevice/PhotoVoltaicDevice/ChargingGun
-  # 不配置时沿用SCU聚合属性名（储能 TotW_Set_StorageD，光伏/充电桩 targetPower 待云辅控确认）
+  # 不配置时沿用SCU聚合属性名（储能 TotW_Set_StorageD，充电桩 targetPower 待云辅控确认）
   # courts-device-props:
   #   StorageDevice: "TotW_Set_StorageD"
+  # 光伏限功率百分比控制属性名（光伏只能按百分比限功率，云辅控确认点表后配置，默认 targetPower）
+  courts-pv-percent-prop: "targetPower"
+  # 光伏恢复限功率时下发的百分比（100 表示满出力、不限功率）
+  courts-pv-restore-percent: 100
+  # 光伏限功率最长保持分钟数（超时兜底强制恢复，0 表示不启用兜底）
+  courts-pv-limit-max-minutes: 30
 
 # 发送请求客户端配置
 # 部署到生产环境建议使用**服务名+内部端口**作为地址
@@ -136,7 +142,7 @@ client:
   # 配网图形服务
   das-graph-server:
     http:
-      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.161:10800}
+      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.165:10800}
 
   das-config-server:
     http:

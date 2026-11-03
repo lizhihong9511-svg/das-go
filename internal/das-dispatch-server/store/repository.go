@@ -222,3 +222,16 @@ type LineBalanceLogRepository interface {
 	// PageLineBalanceLog 分页查询馈线主动平衡日志（从BalanceManager表查询）
 	PageLineBalanceLog(ctx context.Context, query *api.LineBalanceLogQuery) ([]*api.BalanceManager, int64, error)
 }
+
+// CourtsPvLimitRepository 台区光伏限功率状态 Repository 接口
+// 必要性：光伏只能按百分比限功率，且限功率是跨轮次黏性状态，需要持久化才能在调控结束后恢复
+type CourtsPvLimitRepository interface {
+	// GetByCourtsID 根据台区id查询光伏限功率状态
+	GetByCourtsID(ctx context.Context, courtsId string) (*api.CourtsPvLimit, error)
+
+	// Save 保存光伏限功率状态（不存在则新增，存在则更新）
+	Save(ctx context.Context, limit *api.CourtsPvLimit) error
+
+	// ListLimited 查询所有处于限功率状态的记录（用于超时兜底恢复）
+	ListLimited(ctx context.Context) ([]*api.CourtsPvLimit, error)
+}

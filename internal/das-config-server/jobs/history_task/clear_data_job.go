@@ -4,20 +4,20 @@ import (
 	"context"
 	"time"
 
-	"git.utapp.cn/das-go/internal/das-config-server/constant"
-	"git.utapp.cn/das-go/internal/das-config-server/enums"
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
-	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
-	redispkg "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 )
 
 // ClearDataJob 历史数据清除任务
+//
+// 清理策略：只保留最近 retention-years 年的数据，早于截止时间的历史告警
+// （t_history_alarm）与历史操作（t_history_operate）记录全部删除。
+// 保留年限来自配置文件 scheduled-tasks.clear-data-job.retention-years，
+// 不再读取 Redis 中的运行期配置，也不再依赖磁盘使用率阈值。
 type ClearDataJob struct {
 	historyAlarmService   srv_interface.HistoryAlarmService
 	historyOperateService srv_interface.HistoryOperateService
-	redisClient           *redispkg.Redis
 	config                options.ClearDataJobConfig
 }
 
@@ -25,13 +25,11 @@ type ClearDataJob struct {
 func NewClearDataJob(
 	historyAlarmService srv_interface.HistoryAlarmService,
 	historyOperateService srv_interface.HistoryOperateService,
-	redisClient *redispkg.Redis,
 	cfg options.ClearDataJobConfig,
 ) *ClearDataJob {
 	return &ClearDataJob{
 		historyAlarmService:   historyAlarmService,
 		historyOperateService: historyOperateService,
-		redisClient:           redisClient,
 		config:                cfg,
 	}
 }
@@ -47,102 +45,47 @@ func (j *ClearDataJob) Run() {
 		}
 	}()
 
+	retentionYears := j.config.RetentionYears
+	// 防呆：保留年限必须 >= 1 年，否则截止时间会落在未来，导致全量数据被删除
+	if retentionYears < 1 {
+		log.Errorf("任务 clear-data-job 配置项 retention-years 非法（当前值:%d），为避免误删历史数据，本次不执行清理", retentionYears)
+		return
+	}
+
 	// 关键修复: 使用带超时的 Context,防止协程僵死
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 
-	log.Info("历史数据清除检测开始")
-
-	code := enums.DISK_USE.String()
-	diskUseInfo := utils.NewMonitorUtil().GetInfo(code)
-
-	if diskUseInfo == nil || diskUseInfo[code] == nil {
-		log.Info("历史数据清除检测结束")
+	beginTime, endTime, deadline := calcClearTimeRange(retentionYears)
+	if endTime <= beginTime {
+		log.Errorf("任务 clear-data-job 计算出的删除时间范围非法（begin:%d, end:%d），本次不执行清理", beginTime, endTime)
 		return
 	}
 
-	diskUse, ok := diskUseInfo[code].(float64)
-	if !ok {
-		log.Info("历史数据清除检测结束")
-		return
-	}
+	log.Infof("历史数据清除开始，保留年限:%d 年，删除 %s 及之前的数据（begin:%d, end:%d）",
+		retentionYears, deadline.Format("2006-01-02 15:04:05.000"), beginTime, endTime)
 
-	canDelete := false
-	diskUseFromRedis := 80.0
+	// 删除告警历史数据
+	j.checkAndDeleteHistoryAlarmData(ctx, beginTime, endTime)
 
-	// 检查 Redis 中是否有硬盘使用率配置
-	hasDiskUse := j.hasRedisKey(ctx, constant.T_SYS_SETTING_DISK_USE)
-	if hasDiskUse {
-		val, err := j.getRedisFloat(ctx, constant.T_SYS_SETTING_DISK_USE, constant.FIELD_VALUE)
-		if err == nil && val > 20 {
-			diskUseFromRedis = val
-		}
-	}
+	// 删除操作(遥控)历史数据
+	j.checkAndDeleteHistoryOperateData(ctx, beginTime, endTime)
 
-	// 硬盘使用率大于设定值时，执行清除
-	if diskUseFromRedis > 20 && diskUse > diskUseFromRedis {
-		canDelete = true
-	}
+	log.Info("历史数据清除结束")
+}
 
-	// 检查最短和最长保留时间
-	minHoldMonths := int64(3)  // 默认值
-	maxHoldMonths := int64(12) // 默认值
+// calcClearTimeRange 计算待删除数据的时间范围（左闭右闭，单位：毫秒时间戳）
+//
+// 截止时间取"今天 0 点往前推 retentionYears 年"，早于该时刻的数据全部删除，
+// 因此 beginTime 固定为 0（不设下限），endTime 即截止时间。
+func calcClearTimeRange(retentionYears int) (beginTime, endTime int64, deadline time.Time) {
+	now := time.Now()
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	deadline = todayStart.AddDate(-retentionYears, 0, 0)
 
-	hasMinHoldTime := j.hasRedisKey(ctx, constant.T_SYS_SETTING_MIN_HOLD_TIME)
-	hasMaxHoldTime := j.hasRedisKey(ctx, constant.T_SYS_SETTING_MAX_HOLD_TIME)
-
-	if hasMinHoldTime {
-		val := j.getRedisInt(ctx, constant.T_SYS_SETTING_MIN_HOLD_TIME, constant.FIELD_VALUE)
-		if val > 0 {
-			minHoldMonths = val
-		}
-	}
-
-	if hasMaxHoldTime {
-		val := j.getRedisInt(ctx, constant.T_SYS_SETTING_MAX_HOLD_TIME, constant.FIELD_VALUE)
-		if val > 0 {
-			maxHoldMonths = val
-		}
-	}
-
-	var beginTime, endTime int64
-	var beginDateTimeStr, endDateTimeStr string
-	if minHoldMonths > 1 && maxHoldMonths > 3 && maxHoldMonths > minHoldMonths {
-		now := time.Now()
-		yesterday := now.AddDate(0, 0, -1)
-
-		dateFormat := yesterday.Format("2006-01-02")
-		lastDayBeginStr := dateFormat + " 00:00:00"
-		lastDayEndStr := dateFormat + " 23:59:59.999"
-
-		layout := "2006-01-02 15:04:05"
-
-		lastDayBegin, _ := time.ParseInLocation(layout, lastDayBeginStr, time.Local)
-		lastDayEnd, _ := time.ParseInLocation(layout, lastDayEndStr, time.Local)
-
-		beginDateTime := lastDayBegin.AddDate(0, -int(maxHoldMonths), 0)
-		endDateTime := lastDayEnd.AddDate(0, -int(minHoldMonths), 0)
-
-		beginDateTimeStr = beginDateTime.Format("2006-01-02 15:04:05.000")
-		endDateTimeStr = endDateTime.Format("2006-01-02 15:04:05.000")
-
-		beginTime = beginDateTime.UnixMilli()
-		endTime = endDateTime.UnixMilli()
-		canDelete = true
-	}
-
-	if canDelete {
-		log.Infof("删除参数：开始时间:%s(%d),结束时间:%s(%d),硬盘使用率 (%%):%.2f(设定值:%.2f)",
-			beginDateTimeStr, beginTime, endDateTimeStr, endTime, diskUse, diskUseFromRedis)
-
-		// 删除告警历史数据
-		j.checkAndDeleteHistoryAlarmData(ctx, beginTime, endTime)
-
-		// 删除操作(遥控)历史数据
-		j.checkAndDeleteHistoryOperateData(ctx, beginTime, endTime)
-	}
-
-	log.Info("历史数据清除检测结束")
+	beginTime = 0
+	endTime = deadline.UnixMilli()
+	return beginTime, endTime, deadline
 }
 
 // checkAndDeleteHistoryAlarmData 删除告警历史数据
@@ -181,35 +124,4 @@ func (j *ClearDataJob) checkAndDeleteHistoryOperateData(ctx context.Context, beg
 			log.Infof("实际删除%d条，与预期数量%d不一致", deletedCount, count)
 		}
 	}
-}
-
-// ===== Redis 辅助方法 =====
-
-func (j *ClearDataJob) hasRedisKey(ctx context.Context, key string) bool {
-	if j.redisClient == nil {
-		return false
-	}
-	exists := j.redisClient.Client.Exists(ctx, key).Val()
-	return exists > 0
-}
-
-func (j *ClearDataJob) getRedisFloat(ctx context.Context, key, field string) (float64, error) {
-	if j.redisClient == nil {
-		return 0, nil
-	}
-	// 使用 go-redis 原生方法,替代 fmt.Sscanf
-	return j.redisClient.Client.HGet(ctx, key, field).Float64()
-}
-
-func (j *ClearDataJob) getRedisInt(ctx context.Context, key, field string) int64 {
-	if j.redisClient == nil {
-		return 0
-	}
-	//  使用 go-redis 原生方法,替代 fmt.Sscanf
-	val, err := j.redisClient.Client.HGet(ctx, key, field).Int64()
-	if err != nil {
-		log.Warnf("读取Redis字段失败 key=%s field=%s: %v", key, field, err)
-		return 0
-	}
-	return val
 }
