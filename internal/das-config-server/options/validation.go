@@ -16,6 +16,11 @@ func (o *Options) Validate() []error {
 	errs = append(errs, o.DatabaseOptions.Validate()...)
 	errs = append(errs, o.Log.Validate()...)
 	errs = append(errs, o.FeatureOptions.Validate()...)
+	if o.HistoryStorage != nil {
+		if err := o.HistoryStorage.Retention.Validate(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 
 	return errs
 }
