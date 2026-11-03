@@ -1,14 +1,40 @@
 package options
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // HistoryStorageConfig describes the physical layout used by the history store.
 // Connection settings remain under datasource; this section only contains
 // partitioning and storage-policy settings.
 type HistoryStorageConfig struct {
 	DatasourceName string                     `json:"datasource-name" mapstructure:"datasource-name"`
+	Retention      HistoryRetentionConfig     `json:"retention" mapstructure:"retention"`
 	SQLite         SQLiteHistoryStorageConfig `json:"sqlite" mapstructure:"sqlite"`
 	DM             DMHistoryStorageConfig     `json:"dm" mapstructure:"dm"`
+}
+
+// HistoryRetentionConfig applies to every history point in a physical partition.
+// A nil Months means 24; keeping the pointer distinguishes an omitted value from
+// an explicitly invalid zero. Retention is disabled unless explicitly enabled.
+type HistoryRetentionConfig struct {
+	Enabled bool `json:"enabled" mapstructure:"enabled"`
+	Months  *int `json:"months,omitempty" mapstructure:"months"`
+}
+
+func (c HistoryRetentionConfig) KeepMonths() int {
+	if c.Months == nil {
+		return 24
+	}
+	return *c.Months
+}
+
+func (c HistoryRetentionConfig) Validate() error {
+	if c.KeepMonths() <= 0 {
+		return fmt.Errorf("history-storage.retention.months 必须为正整数")
+	}
+	return nil
 }
 
 type SQLiteHistoryStorageConfig struct {

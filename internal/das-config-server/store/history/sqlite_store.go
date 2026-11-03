@@ -2,10 +2,12 @@ package history_store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"sync"
 	"time"
@@ -13,12 +15,18 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/options"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormloggerx"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/glebarez/sqlite"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 )
 
 type sqliteStore struct {
+	// lifecycle covers the full duration of DB use, not just cache lookup.
+	lifecycle   sync.RWMutex
+	closed      bool
+	maintainMu  sync.Mutex
+	retention   retentionPolicy
 	dir         string
 	prefix      string
 	pastYears   int
@@ -34,8 +42,20 @@ type sqliteStore struct {
 	writeMu sync.Mutex
 }
 
-func NewSQLiteStore(ds *genericoptions.MySQLOptions, cfg options.SQLiteHistoryStorageConfig) (Store, error) {
+func NewSQLiteStore(ds *genericoptions.MySQLOptions, cfg options.SQLiteHistoryStorageConfig, retention ...options.HistoryRetentionConfig) (Store, error) {
+	if ds == nil {
+		return nil, fmt.Errorf("SQLite history datasource为空")
+	}
+	var retentionCfg options.HistoryRetentionConfig
+	if len(retention) > 0 {
+		retentionCfg = retention[0]
+	}
+	policy, err := newRetentionPolicy(retentionCfg)
+	if err != nil {
+		return nil, err
+	}
 	s := &sqliteStore{
+		retention:   policy,
 		dir:         ds.Database,
 		prefix:      cfg.DatabasePrefix,
 		pastYears:   cfg.PastYears,
@@ -49,6 +69,9 @@ func NewSQLiteStore(ds *genericoptions.MySQLOptions, cfg options.SQLiteHistorySt
 	if s.prefix == "" {
 		s.prefix = "data_server"
 	}
+	if s.retention.enabled && (filepath.Base(s.prefix) != s.prefix || regexp.MustCompile(`[/\\]`).MatchString(s.prefix)) {
+		return nil, fmt.Errorf("SQLite历史库前缀不能包含路径: %q", s.prefix)
+	}
 	if s.pastYears <= 0 {
 		s.pastYears = 1
 	}
@@ -59,6 +82,7 @@ func NewSQLiteStore(ds *genericoptions.MySQLOptions, cfg options.SQLiteHistorySt
 		return nil, fmt.Errorf("创建SQLite历史目录失败: %w", err)
 	}
 	if err := s.preloadAndPrecreate(); err != nil {
+		_ = s.Close(context.Background())
 		return nil, err
 	}
 	return s, nil
@@ -153,6 +177,9 @@ func (s *sqliteStore) openDB(t time.Time, create bool) (*gorm.DB, error) {
 	}
 	if create {
 		if err := ensureSQLiteRecordTable(db); err != nil {
+			if sqlDB, closeErr := db.DB(); closeErr == nil {
+				_ = sqlDB.Close()
+			}
 			return nil, err
 		}
 	} else if !db.Migrator().HasTable("record") {
@@ -163,6 +190,7 @@ func (s *sqliteStore) openDB(t time.Time, create bool) (*gorm.DB, error) {
 	}
 	s.mu.Lock()
 	if existing := s.dbs[key]; existing != nil {
+		s.mu.Unlock()
 		if sqlDB, closeErr := db.DB(); closeErr == nil {
 			_ = sqlDB.Close()
 		}
@@ -185,17 +213,30 @@ func ensureSQLiteRecordTable(db *gorm.DB) error {
     )`).Error
 }
 
-func (s *sqliteStore) GetDBForRead(t time.Time) (*gorm.DB, bool, error) {
+// These helpers require lifecycle to be held by the caller (except construction).
+func (s *sqliteStore) dbForRead(t time.Time) (*gorm.DB, bool, error) {
 	db, err := s.openDB(t, false)
 	return db, db != nil, err
 }
 
-func (s *sqliteStore) GetDBForWrite(t time.Time) (*gorm.DB, error) {
+func (s *sqliteStore) dbForWrite(t time.Time) (*gorm.DB, error) {
 	db, err := s.openDB(t, true)
 	return db, err
 }
 
 func (s *sqliteStore) InsertBatch(ctx context.Context, records []Record, batchSize int) error {
+	s.lifecycle.RLock()
+	defer s.lifecycle.RUnlock()
+	if s.closed {
+		return ErrStoreClosed
+	}
+	cutoff := s.retention.cutoff(time.Now())
+	// Validate the whole batch before writing any partition.
+	for _, record := range records {
+		if s.retention.enabled && !addQuarter(quarterStart(time.UnixMilli(record.ReportTime).In(time.Local))).After(cutoff) {
+			return fmt.Errorf("%w: %s", ErrExpiredPartition, s.dbKey(time.UnixMilli(record.ReportTime).In(time.Local)))
+		}
+	}
 	if len(records) == 0 {
 		return nil
 	}
@@ -219,7 +260,7 @@ func (s *sqliteStore) InsertBatch(ctx context.Context, records []Record, batchSi
 		if _, err := fmt.Sscanf(key, "%dQ%d", &year, &quarter); err != nil {
 			return err
 		}
-		db, err := s.GetDBForWrite(time.Date(year, time.Month((quarter-1)*3+1), 1, 0, 0, 0, 0, time.Local))
+		db, err := s.dbForWrite(time.Date(year, time.Month((quarter-1)*3+1), 1, 0, 0, 0, 0, time.Local))
 		if err != nil {
 			return err
 		}
@@ -233,6 +274,11 @@ func (s *sqliteStore) InsertBatch(ctx context.Context, records []Record, batchSi
 }
 
 func (s *sqliteStore) QueryRecords(ctx context.Context, mrids []string, startTime, endTime int64) ([]Record, error) {
+	s.lifecycle.RLock()
+	defer s.lifecycle.RUnlock()
+	if s.closed {
+		return nil, ErrStoreClosed
+	}
 	var result []Record
 	var resultMu sync.Mutex
 	start, end := time.UnixMilli(startTime).In(time.Local), time.UnixMilli(endTime).In(time.Local)
@@ -241,7 +287,7 @@ func (s *sqliteStore) QueryRecords(ctx context.Context, mrids []string, startTim
 	for q := quarterStart(start); !q.After(end); q = addQuarter(q) {
 		quarter := q
 		group.Go(func() error {
-			db, exists, err := s.GetDBForRead(quarter)
+			db, exists, err := s.dbForRead(quarter)
 			if err != nil || !exists {
 				return err
 			}
@@ -272,6 +318,11 @@ func (s *sqliteStore) QueryRecords(ctx context.Context, mrids []string, startTim
 }
 
 func (s *sqliteStore) QueryDistinctNos(ctx context.Context, startTime, endTime int64, prop string) ([]string, error) {
+	s.lifecycle.RLock()
+	defer s.lifecycle.RUnlock()
+	if s.closed {
+		return nil, ErrStoreClosed
+	}
 	seen := make(map[string]struct{})
 	var seenMu sync.Mutex
 	start, end := time.UnixMilli(startTime).In(time.Local), time.UnixMilli(endTime).In(time.Local)
@@ -280,7 +331,7 @@ func (s *sqliteStore) QueryDistinctNos(ctx context.Context, startTime, endTime i
 	for q := quarterStart(start); !q.After(end); q = addQuarter(q) {
 		quarter := q
 		group.Go(func() error {
-			db, exists, err := s.GetDBForRead(quarter)
+			db, exists, err := s.dbForRead(quarter)
 			if err != nil || !exists {
 				return err
 			}
@@ -312,8 +363,22 @@ func (s *sqliteStore) QueryDistinctNos(ctx context.Context, startTime, endTime i
 }
 
 func (s *sqliteStore) EnsurePartitions(ctx context.Context, start, end time.Time) error {
+	s.lifecycle.RLock()
+	defer s.lifecycle.RUnlock()
+	if s.closed {
+		return ErrStoreClosed
+	}
+	if end.Before(start) {
+		return nil
+	}
+	if s.retention.enabled && !addQuarter(quarterStart(start)).After(s.retention.cutoff(time.Now())) {
+		return fmt.Errorf("%w: %s", ErrExpiredPartition, s.dbKey(start))
+	}
 	for q := quarterStart(start); !q.After(end); q = addQuarter(q) {
-		if _, err := s.GetDBForWrite(q); err != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := s.dbForWrite(q); err != nil {
 			return err
 		}
 	}
@@ -321,18 +386,132 @@ func (s *sqliteStore) EnsurePartitions(ctx context.Context, start, end time.Time
 }
 
 func (s *sqliteStore) Maintain(ctx context.Context, now time.Time) error {
+	if !s.maintainMu.TryLock() {
+		return nil
+	}
+	defer s.maintainMu.Unlock()
 	end := time.Date(now.Year()+s.futureYears, 12, 31, 23, 59, 59, 0, now.Location())
-	return s.EnsurePartitions(ctx, now, end)
+	if err := s.EnsurePartitions(ctx, now, end); err != nil {
+		return err
+	}
+	if !s.retention.enabled {
+		return nil
+	}
+	return s.prune(ctx, s.retention.cutoff(now))
 }
 
 func (s *sqliteStore) Close(ctx context.Context) error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	if s.closed {
+		return nil
+	}
+	s.closed = true
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var errs []error
 	for key, db := range s.dbs {
 		if sqlDB, err := db.DB(); err == nil {
-			_ = sqlDB.Close()
+			if err := sqlDB.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		} else {
+			errs = append(errs, err)
 		}
 		delete(s.dbs, key)
+	}
+	return errors.Join(errs...)
+}
+
+// prune scans disk rather than the connection cache: old quarters outside
+// past-years are intentionally not preloaded. Orphan sidecars are retried too.
+func (s *sqliteStore) prune(ctx context.Context, cutoff time.Time) error {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return err
+	}
+	pattern := regexp.MustCompile(`^` + regexp.QuoteMeta(s.prefix) + `([0-9]{4}Q[1-4])\.db(?:-(?:wal|shm))?$`)
+	candidates := make(map[string]time.Time)
+	for _, entry := range entries {
+		match := pattern.FindStringSubmatch(entry.Name())
+		if match == nil || entry.Type()&os.ModeSymlink != 0 || entry.IsDir() {
+			continue
+		}
+		var year, quarter int
+		if _, err := fmt.Sscanf(match[1], "%dQ%d", &year, &quarter); err != nil || year < 1 {
+			continue
+		}
+		start := time.Date(year, time.Month((quarter-1)*3+1), 1, 0, 0, 0, 0, cutoff.Location())
+		if !addQuarter(start).After(cutoff) {
+			candidates[match[1]] = start
+		}
+	}
+	keys := make([]string, 0, len(candidates))
+	for key := range candidates {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var errs []error
+	deleted := 0
+	for _, key := range keys {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
+		if err := s.removeQuarter(ctx, candidates[key]); err != nil {
+			log.Errorf("清理SQLite历史季度失败: quarter=%s, error=%v", key, err)
+			errs = append(errs, err)
+		} else {
+			deleted++
+			log.Infof("已清理SQLite历史季度: quarter=%s", key)
+		}
+	}
+	log.Infof("SQLite历史清理完成: cutoff=%s, candidates=%d, deleted=%d, errors=%d", cutoff.Format(time.RFC3339), len(keys), deleted, len(errs))
+	return errors.Join(errs...)
+}
+
+func (s *sqliteStore) removeQuarter(ctx context.Context, start time.Time) error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	if s.closed {
+		return ErrStoreClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	path := s.dbPath(start)
+	// Check all owned paths before deleting anything; never follow symlinks.
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		info, err := os.Lstat(path + suffix)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("拒绝删除非普通历史文件: %s", path+suffix)
+		}
+	}
+	key := s.dbKey(start)
+	s.mu.Lock()
+	db := s.dbs[key]
+	delete(s.dbs, key)
+	s.mu.Unlock()
+	if db != nil {
+		sqlDB, err := db.DB()
+		if err != nil {
+			return err
+		}
+		if err := sqlDB.Close(); err != nil {
+			return fmt.Errorf("关闭历史季度库失败: %w", err)
+		}
+	}
+	// Remove the main file first. If that fails, keep recovery files intact.
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(path + suffix); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("删除历史文件%s失败: %w", path+suffix, err)
+		}
 	}
 	return nil
 }

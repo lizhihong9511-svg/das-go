@@ -134,18 +134,27 @@ datasource:
     log-level: 2                     # GORM log level: 1=silent, 2=error, 3=warn, 4=info
     auto-migrate: false               # 自动迁移表结构
 
-# 历史数据分区策略。datasource-name对应上面的datasource.name；实际后端由database-type选择。
+# 历史数据存储策略：服务启动时加载，修改后重启生效。
 history-storage:
+  # 引用上面同名数据源；实际使用 SQLite 还是 DM 由其 database-type 决定。
   datasource-name: history
+  # 定时清理该历史数据源中的遥测、计算点、统计点及区域负荷历史。
+  # 未配置 retention 时默认不清理；不影响告警和操作历史的原有清理策略。
+  retention:
+    enabled: true  # 开启后在分区维护任务中直接删除，不在启动时删除
+    months: 24     # 至少保留24个自然月；仅删除完全过期分区，边界分区整体保留
+  # SQLite 按季度存放数据库文件，仅在历史数据源为 SQLite 时生效。
+  # 开启清理时须由单个服务实例独占该目录，不能多进程共享。
   sqlite:
-    database-prefix: data_server
-    past-years: 1
-    future-years: 1
+    database-prefix: data_server  # 文件名前缀，例如 data_server2026Q4.db
+    past-years: 1                 # 启动预加载从上一年1月起的已有库，不限制查询或删除旧库
+    future-years: 1               # 预创建到下一年年底，与数据保留期限无关
+  # DM 按时间范围分表，仅在历史数据源为 DM 时生效。
   dm:
-    table-prefix: record_
-    start-date: "2026-07-01"
-    interval-days: 3
-    precreate-days: 90
+    table-prefix: record_          # 历史分表前缀，清理只处理符合该分表规则的表
+    start-date: "2026-07-01"       # 分表时间范围的计算基准日期
+    interval-days: 3               # 每个分表覆盖3天；已有数据时不要随意修改分表规则
+    precreate-days: 90             # 提前创建未来90天需要的分表
 
 # 业务消费链消息中间件类型
 mq:
@@ -279,7 +288,8 @@ scheduled-tasks:
       statistics: 1   # 保留但无效
 
 
-  # 历史分区维护任务：SQLite预创建季度库，DM预创建未来分表
+  # 历史分区维护：先预创建未来分区，成功后按 history-storage.retention 删除过期分区。
+  # 清理需同时开启定时任务总开关、本任务开关和 retention.enabled。
   create-shard-table-job:
     enabled: true
     cron: "0 0 2 * * *"  # 每天凌晨2点执行
