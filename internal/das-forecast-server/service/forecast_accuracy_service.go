@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -124,7 +125,7 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 			continue
 		}
 
-		mae, mape, rmse, sample, acc, r2 := computeAccuracy(preds, realItems)
+		mae, mape, rmse, sample, acc, r2 := computeAccuracyByModelType(preds, realItems, k.ModelType)
 		rec := &forecastaccuracyrecord.ForecastAccuracyRecord{
 			ID:              common.GenerateID(),
 			StatDate:        statDate,
@@ -233,47 +234,48 @@ func dayRange(statDate string) (string, string) {
 	return statDate + " 00:00:00", statDate + " 23:59:59"
 }
 
-// 注：MAPE 分母已改为当日真实值最大绝对值 realMax（全局归一化），
-// 不再需要 mapeMinRealValue 低值整点剔除阈值。
-
-// computeAccuracy 按"预测时间戳"与真实数据时间戳一一对齐计算误差指标。
+// mapeMinRealValue 真实值分母下限（单位与功率一致，如 kW / MW）。
 //
-// 对齐策略：直接用 TimeStr 与预测行的 CreateTime 字符串做**精确匹配**，
+// 仅 computeAccuracyLoad（负荷口径）使用：MAPE/RMSE 的分母为逐点 |real|，
+// 当真实值 v 趋近 0 时分母塌缩，比值被放大到任意大，因此整点剔除低值样本。
+// 光伏口径（computeAccuracy）已改用 realMax 全局归一化，不需要此阈值。
+const mapeMinRealValue = 1.0
+
+// isLoadModel 判断 model_type 是否为负荷场景（大小写不敏感）。
+// 与 forecast_data_service.go 的 resolveDeviceType 中 NORMAL_LOAD 判定一致。
+func isLoadModel(modelType string) bool {
+	key := strings.ToUpper(strings.TrimSpace(modelType))
+	return key == "LOAD" || key == "NORMAL_LOAD"
+}
+
+// computeAccuracyByModelType 按 model_type 分流误差指标计算口径：
+//   - 负荷（Load / NORMAL_LOAD）→ computeAccuracyLoad（逐点相对误差 + 归一化 RMSE）
+//   - 光伏 / 其他 → computeAccuracy（realMax 全局归一化 MAPE）
+func computeAccuracyByModelType(preds []*forecastdata.ForecastData, reals []httpclient.HistoryRealPoint, modelType string) (mae, mape, rmse float64, sample int64, accuracy float64, r2 float64) {
+	if isLoadModel(modelType) {
+		return computeAccuracyLoad(preds, reals)
+	}
+	return computeAccuracy(preds, reals)
+}
+
+// alignedSample 预测-真实配对样本（内部结构）。
+type alignedSample struct {
+	pred float64
+	real float64
+}
+
+// alignPredReal 把预测行与真实数据按 TimeStr 精确对齐，返回去重后的配对样本。
+//
+// 对齐口径：直接用 TimeStr 与预测行的 CreateTime 字符串做**精确匹配**，
 // 同一时间字符串视为同一时刻配对，避免解析/时区/精度误差导致的错位。
 //
-// 两套口径并存（分母不同，各自清晰）：
+// 去重规则：同一 (mrid, radio_area_mrid, model_type, algorithm_type) 分组下
+// 可能存在多个 model_name 的预测行（不同模型台账行写入了同一时刻）。
+// 不去重会让指标被重复计权。按 (create_time, id) 升序取第一条，保证结果确定可复现。
 //
-//  1. 误差指标 MAE / MAPE / RMSE：全部样本参与统计，不做低值剔除。
-//     MAPE 分母为当日真实值最大绝对值 realMax（全局归一化），
-//     不会出现逐点相对误差在低值样本上爆炸的问题。
-//
-//  2. 准确率 Accuracy = (1 - MAPE) × 100。
-//     以 MAPE 为基础推导：MAPE 越小准确率越高，完美预测 MAPE=0 → 准确率=100%。
-//
-//  3. 拟合优度 R² = 1 - SS_res/SS_tot（SS_tot = Σ(real-mean)²）。
-//     与 MAE/MAPE/RMSE 共用同一批有效样本，
-//     无量纲，跨台账可比；R²=1 完美拟合，R²<0 说明不如"直接预测均值"。
-//
-// 指标量纲（重要，避免误读）：
-//   - MAE / RMSE 的量纲 = 功率绝对值（与预测值同单位，典型为 kW/MW）。
-//     因此数值大于 1 是正常现象，不代表"精度差"，必须结合设备额定容量解读。
-//   - MAPE 为无量纲相对误差（分母为当日真实值最大绝对值），正常落在 [0,1]（0.2 = 20%）。
-//   - Accuracy = (1 - MAPE) × 100，落在 (-∞, 100]（MAPE=0.2 → 80%）。
-//   - R² 为无量纲拟合优度，正常落在 (-∞, 1]。
-//
-// MAE = Σ|pred-real|/n
-// MAPE = Σ(|pred-real|/|realmax|)/n
-// RMSE = sqrt(Σ(pred-real)²/n)
-// 返回：MAE/MAPE/RMSE/sampleCount/accuracy/R2。
-//   - sampleCount = MAE/MAPE/RMSE/R2 的有效样本数（剔除真实值过低样本后的数量）。
-func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.HistoryRealPoint) (mae, mape, rmse float64, sample int64, accuracy float64, r2 float64) {
-	if len(preds) == 0 || len(reals) == 0 {
-		return 0, 0, 0, 0, 0, 0
-	}
+// 重复记录数通过 dupCount 返回，由调用方决定是否告警。
+func alignPredReal(preds []*forecastdata.ForecastData, reals []httpclient.HistoryRealPoint) (aligned []alignedSample, dupCount int) {
 	// 真实数据按 TimeStr 建立"时间字符串 → 真实值"精确索引。
-	//
-	// 对齐口径：直接用 TimeStr 与预测行的 CreateTime 字符串做**精确匹配**，
-	// 同一时间字符串视为同一时刻配对，避免解析/时区/精度误差导致的错位。
 	realByTimeStr := make(map[string]float64, len(reals))
 	invalidRealCount := 0
 	for _, r := range reals {
@@ -285,16 +287,12 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		realByTimeStr[r.TimeStr] = r.Value
 	}
 	if invalidRealCount > 0 {
-		log.Warnf("computeAccuracy: 真实数据 %d 条 TimeStr 为空，已跳过", invalidRealCount)
+		log.Warnf("alignPredReal: 真实数据 %d 条 TimeStr 为空，已跳过", invalidRealCount)
 	}
 	if len(realByTimeStr) == 0 {
-		return 0, 0, 0, 0, 0, 0
+		return nil, 0
 	}
 
-	// 按时间字符串去重：同一 (mrid, radio_area_mrid, model_type, algorithm_type) 分组下
-	// 可能存在多个 model_name 的预测行（不同模型台账行写入了同一时刻）。
-	// 不去重会让命中点数超过 96，准确率可能 >100%，误差指标也会被重复计权。
-	// 去重规则：按 (create_time, id) 升序取第一条，保证结果确定可复现。
 	ordered := make([]*forecastdata.ForecastData, 0, len(preds))
 	for _, p := range preds {
 		if p != nil {
@@ -308,13 +306,7 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		return ordered[i].ID < ordered[j].ID
 	})
 
-	// 第一轮：按 TimeStr 精确对齐真实数据，收集可对比样本。
-	type alignedSample struct {
-		pred float64
-		real float64
-	}
-	aligned := make([]alignedSample, 0, len(ordered))
-	dupCount := 0
+	aligned = make([]alignedSample, 0, len(ordered))
 	seenTimeStr := make(map[string]struct{}, len(ordered))
 	for _, p := range ordered {
 		if _, ok := seenTimeStr[p.CreateTime]; ok {
@@ -329,6 +321,27 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		}
 		aligned = append(aligned, alignedSample{pred: p.Value, real: realVal})
 	}
+	return aligned, dupCount
+}
+
+// computeAccuracy 光伏/通用场景误差指标计算。
+//
+// 公式：
+//
+//	MAE  = Σ|pred-real|/n
+//	MAPE = Σ(|pred-real|/|realMax|)/n（分母为当日真实值最大绝对值，全局归一化）
+//	RMSE = sqrt(Σ((pred-real)/real)²/n)（归一化 RMSE，与负荷口径一致）
+//	Acc  = (1 - MAPE) × 100
+//	R²   = 1 - SS_res/SS_tot
+//
+// 样本过滤：真实值 |real| < mapeMinRealValue 时整点剔除（避免 RMSE 分母塌缩）。
+//
+// 返回：MAE/MAPE/RMSE/sampleCount/accuracy/R2。
+func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.HistoryRealPoint) (mae, mape, rmse float64, sample int64, accuracy float64, r2 float64) {
+	if len(preds) == 0 || len(reals) == 0 {
+		return 0, 0, 0, 0, 0, 0
+	}
+	aligned, dupCount := alignPredReal(preds, reals)
 	if len(aligned) == 0 {
 		return 0, 0, 0, 0, 0, 0
 	}
@@ -336,20 +349,27 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 		log.Warnf("computeAccuracy: 预测数据存在 %d 条同时间戳重复记录（已按时间戳去重），请检查多模型台账写入", dupCount)
 	}
 
-	// 第二轮：分别按两套口径累加。
-	// R² 与 MAE/MAPE/RMSE 共用同一批有效样本，便于横向对比。
-	// MAPE 分母为当日真实值最大绝对值 realMax（全局归一化），
-	// 避免逐点相对误差在低值样本上爆炸，同时消除 mapeMinRealValue 整点剔除的需要。
-	var absSum, absDiffSum, sqSum float64
+	// absDiffSum 累计 |Δ| 供 MAPE（realMax 归一化）；nrmseSum 累计 (Δ/real)² 供归一化 RMSE；
+	// sqSum 累计原始 Δ² 供 R²。
+	var absSum, absDiffSum, nrmseSum, sqSum float64
 	// realSum/realSumSq 用于 R² 分母 SS_tot = Σ(real-mean)² = Σreal² - n×mean²。
 	var realSum, realSumSq float64
 	realMax := 0.0
+	skippedLowReal := 0
 	for _, s := range aligned {
 		diff := s.pred - s.real
 		absDiff := math.Abs(diff)
 
+		// 真实值为 0 或低于分母下限时归一化 RMSE 分母塌缩，整点剔除。
+		if math.Abs(s.real) < mapeMinRealValue {
+			skippedLowReal++
+			continue
+		}
+		relSq := diff / s.real // (pred-real) / real（可为负，平方后无影响）
+
 		absSum += absDiff
 		absDiffSum += absDiff
+		nrmseSum += relSq * relSq
 		sqSum += diff * diff
 		realSum += s.real
 		realSumSq += s.real * s.real
@@ -362,7 +382,7 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 	if sample > 0 {
 		n := float64(sample)
 		mae = absSum / n
-		rmse = math.Sqrt(sqSum / n)
+		rmse = math.Sqrt(nrmseSum / n) // 归一化 RMSE = sqrt(Σ((pred-real)/real)²/n)
 		// MAPE = Σ(|pred-real|/|realMax|)/n = Σ|pred-real| / (n × |realMax|)。
 		// realMax = 0（真实值全为 0）时分母塌缩，MAPE 置 0 并告警。
 		if realMax > 0 {
@@ -382,23 +402,111 @@ func computeAccuracy(preds []*forecastdata.ForecastData, reals []httpclient.Hist
 	}
 	// 准确率 = (1 - MAPE) × 100，与 MAPE 共用同一批有效样本。
 	// MAPE 越小准确率越高：完美预测 MAPE=0 → 准确率=100%。
-	// MAPE > 1（模型偏差超过 100%）时准确率为负，不 clamp，如实反映模型质量。
 	if sample > 0 {
 		accuracy = (1 - mape) * 100
 		if accuracy < 0 {
 			accuracy = 0
 		}
 	}
-	// MAPE > 1 说明模型偏差依然过大（模型退化 / 数据错位），必须告警。
 	if sample > 0 && mape > 1 {
 		log.Warnf(
-			"computeAccuracy: MAPE=%.4f 超过 1（realMax=%.2f），"+
+			"computeAccuracy: MAPE=%.4f 超过 1（realMax=%.2f，低值样本已剔除 %d/%d），"+
 				"请核查模型效果或预测/真实数据是否错位",
-			mape, realMax)
+			mape, realMax, skippedLowReal, sample)
 	}
-	// R² < 0 说明模型拟合劣于"直接预测均值"，必须显式告警。
 	if sample > 0 && r2 < 0 {
 		log.Warnf("computeAccuracy: R²=%.4f < 0（n=%d），模型拟合劣于直接预测均值，请核查模型效果", r2, sample)
+	}
+	return mae, mape, rmse, sample, accuracy, r2
+}
+
+// computeAccuracyLoad 负荷预测场景误差指标计算。
+//
+// 与 computeAccuracy（光伏/通用）的差异：负荷预测用**逐点相对误差**归一化，
+// 不使用 realMax 全局归一化（负荷通常不趋近 0，逐点相对误差更精确）。
+//
+// 公式（负荷专用）：
+//
+//	MAE  = Σ|pred-real|/n
+//	MAPE = Σ(|pred-real|/|real|)/n     ← 逐点相对误差，分母为各点 |real|
+//	RMSE = sqrt(Σ((pred-real)/real)²/n) ← 归一化 RMSE，分母为各点 real
+//	Acc  = (1 - RMSE) × 100             ← 准确率基于归一化 RMSE
+//	R²   = 1 - SS_res/SS_tot
+//
+// 样本过滤：真实值 |real| < mapeMinRealValue 时整点剔除（避免 MAPE/RMSE 分母塌缩）。
+//
+// 返回：MAE/MAPE/RMSE/sampleCount/accuracy/R2。
+func computeAccuracyLoad(preds []*forecastdata.ForecastData, reals []httpclient.HistoryRealPoint) (mae, mape, rmse float64, sample int64, accuracy float64, r2 float64) {
+	if len(preds) == 0 || len(reals) == 0 {
+		return 0, 0, 0, 0, 0, 0
+	}
+	aligned, dupCount := alignPredReal(preds, reals)
+	if len(aligned) == 0 {
+		return 0, 0, 0, 0, 0, 0
+	}
+	if dupCount > 0 {
+		log.Warnf("computeAccuracyLoad: 预测数据存在 %d 条同时间戳重复记录（已按时间戳去重），请检查多模型台账写入", dupCount)
+	}
+
+	// 逐点相对误差累加（负荷口径）。
+	// pctSum 累计 |Δ|/|real|，nrmseSum 累计 (Δ/real)²，sqSum 累计原始 Δ²（供 R²）。
+	var absSum, pctSum, nrmseSum, sqSum float64
+	// realSum/realSumSq 用于 R² 分母 SS_tot = Σ(real-mean)² = Σreal² - n×mean²。
+	var realSum, realSumSq float64
+	skippedLowReal := 0
+	for _, s := range aligned {
+		diff := s.pred - s.real
+		absDiff := math.Abs(diff)
+
+		// 真实值为 0 或低于分母下限时 MAPE/RMSE 分母塌缩，整点剔除。
+		// 用 math.Abs 同时覆盖负值（个别设备存在负功率，如反送电 / 计量负值）。
+		if math.Abs(s.real) < mapeMinRealValue {
+			skippedLowReal++
+			continue
+		}
+		rel := absDiff / math.Abs(s.real) // |pred-real| / |real|
+		relSq := diff / s.real            // (pred-real) / real（可为负，平方后无影响）
+
+		absSum += absDiff
+		pctSum += rel
+		nrmseSum += relSq * relSq
+		sqSum += diff * diff
+		realSum += s.real
+		realSumSq += s.real * s.real
+		sample++
+	}
+
+	if sample > 0 {
+		n := float64(sample)
+		mae = absSum / n
+		mape = pctSum / n
+		rmse = math.Sqrt(nrmseSum / n) // 归一化 RMSE = sqrt(Σ((pred-real)/real)²/n)
+		// R² = 1 - SS_res/SS_tot，SS_tot = Σ(real-mean)² = Σreal² - n×mean²。
+		// SS_res 用原始残差平方和（非归一化），与 R² 标准定义一致。
+		mean := realSum / n
+		ssTot := realSumSq - n*mean*mean
+		if ssTot > 0 {
+			r2 = 1 - sqSum/ssTot
+		} else {
+			log.Warnf("computeAccuracyLoad: 真实值方差为 0（n=%d, mean=%.4f），R² 无定义，置 0", sample, mean)
+		}
+	}
+	// 准确率 = (1 - RMSE) × 100（负荷口径，基于归一化 RMSE）。
+	// RMSE 越小准确率越高：完美预测 RMSE=0 → 准确率=100%。
+	if sample > 0 {
+		accuracy = (1 - rmse) * 100
+		if accuracy < 0 {
+			accuracy = 0
+		}
+	}
+	if sample > 0 && rmse > 1 {
+		log.Warnf(
+			"computeAccuracyLoad: 归一化 RMSE=%.4f 超过 1（低值样本已剔除 %d/%d），"+
+				"请核查模型效果或预测/真实数据是否错位",
+			rmse, skippedLowReal, sample)
+	}
+	if sample > 0 && r2 < 0 {
+		log.Warnf("computeAccuracyLoad: R²=%.4f < 0（n=%d），模型拟合劣于直接预测均值，请核查模型效果", r2, sample)
 	}
 	return mae, mape, rmse, sample, accuracy, r2
 }

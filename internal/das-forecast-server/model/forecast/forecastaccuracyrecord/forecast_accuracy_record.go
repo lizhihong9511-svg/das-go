@@ -34,11 +34,11 @@ type ForecastAccuracyRecord struct {
 	ModelType       string  `gorm:"column:model_type;comment:模型类型" json:"modelType"`
 	AlgorithmType   string  `gorm:"column:algorithm_type;comment:算法类型" json:"algorithmType"`
 	SampleCount     int64   `gorm:"column:sample_count;comment:误差指标参与统计的样本数" json:"sampleCount"`
-	Mae             float64 `gorm:"column:mae;comment:平均绝对误差" json:"mae"`
-	Mape            float64 `gorm:"column:mape;comment:平均绝对百分比误差=Σ|pred-real|/(n*|realMax|)(0-1)" json:"mape"`
-	Rmse            float64 `gorm:"column:rmse;comment:均方根误差" json:"rmse"`
-	Fit             float64 `gorm:"column:fit;comment:拟合优度/决定系数" json:"fit"`
-	Accuracy        float64 `gorm:"column:accuracy;comment:准确率=(1-MAPE)*100(0-100,MAPE>100%时可为负)" json:"accuracy"`
+	Mae             float64 `gorm:"column:mae;comment:MAE=Σ|pred-real|/n" json:"mae"`
+	Mape            float64 `gorm:"column:mape;comment:MAPE(光伏:Σ|pred-real|/(n*|realMax|);负荷:Σ(|pred-real|/|real|)/n)" json:"mape"`
+	Rmse            float64 `gorm:"column:rmse;comment:归一化RMSE=sqrt(Σ((pred-real)/real)²/n)" json:"rmse"`
+	Fit             float64 `gorm:"column:fit;comment:拟合优度/决定系数(1-SS_res/SS_tot,1=完美,<0劣于均值)" json:"fit"`
+	Accuracy        float64 `gorm:"column:accuracy;comment:准确率(光伏:(1-MAPE)*100;负荷:(1-RMSE)*100)" json:"accuracy"`
 	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
 	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳" json:"createTimeStamp"`
 }
