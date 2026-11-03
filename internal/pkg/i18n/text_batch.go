@@ -144,15 +144,12 @@ func (f *Foundation) ResolveTextBatch(parent context.Context, request TextBatchR
 	if err := ctx.Err(); err != nil {
 		return TextBatchResult{}, textBatchUnavailable("REQUEST_CANCELLED", err)
 	}
-	for key, source := range want {
+	for key := range want {
 		if found[key].Status == "DISABLED" {
 			continue
 		}
 		if !validDisplayTranslation(found[key]) {
 			return TextBatchResult{}, textBatchUnavailable("NOT_READY", nil)
-		}
-		if svgLabelTranslation(source) && !validSVGLabelInvariants(source.SourceText, found[key].TargetText) {
-			return TextBatchResult{}, textBatchUnavailable("SVG_PROTECTION_FAILED", nil)
 		}
 	}
 	used := make(map[uint64]struct{}, len(want))
