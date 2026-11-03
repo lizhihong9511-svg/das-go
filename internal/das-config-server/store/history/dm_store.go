@@ -24,12 +24,16 @@ type dmStore struct {
 	startDate   time.Time
 	interval    int
 	precreate   int
+	retention   retentionPolicy
+	lifecycle   sync.RWMutex
+	maintenance sync.Mutex
+	closed      bool
 	mu          sync.RWMutex
 	exists      map[string]bool
 	createLocks map[string]*sync.Mutex
 }
 
-func NewDMStore(db *gorm.DB, schema string, cfg options.DMHistoryStorageConfig) (Store, error) {
+func NewDMStore(db *gorm.DB, schema string, cfg options.DMHistoryStorageConfig, retention ...options.HistoryRetentionConfig) (Store, error) {
 	if db == nil {
 		return nil, fmt.Errorf("DM history db为空")
 	}
@@ -43,16 +47,28 @@ func NewDMStore(db *gorm.DB, schema string, cfg options.DMHistoryStorageConfig) 
 	if cfg.TablePrefix == "" {
 		cfg.TablePrefix = "record_"
 	}
+	if !identifierPattern.MatchString(cfg.TablePrefix) {
+		return nil, fmt.Errorf("非法DM历史表前缀: %q", cfg.TablePrefix)
+	}
 	if cfg.IntervalDays <= 0 {
 		cfg.IntervalDays = 3
 	}
 	if cfg.PrecreateDays <= 0 {
 		cfg.PrecreateDays = 90
 	}
+	var retentionCfg options.HistoryRetentionConfig
+	if len(retention) > 0 {
+		retentionCfg = retention[0]
+	}
+	policy, err := newRetentionPolicy(retentionCfg)
+	if err != nil {
+		return nil, err
+	}
 	return &dmStore{
 		db: db, schema: schema, prefix: cfg.TablePrefix, startDate: start,
 		interval: cfg.IntervalDays, precreate: cfg.PrecreateDays,
-		exists: make(map[string]bool), createLocks: make(map[string]*sync.Mutex),
+		retention: policy,
+		exists:    make(map[string]bool), createLocks: make(map[string]*sync.Mutex),
 	}, nil
 }
 
@@ -84,18 +100,27 @@ func (s *dmStore) tableExists(ctx context.Context, table string) (bool, error) {
 	if ok {
 		return known, nil
 	}
-	var name string
-	err := s.db.WithContext(ctx).Raw("SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME = ?", table).Scan(&name).Error
+	exists, err := s.lookupTable(ctx, table)
 	if err != nil {
 		return false, err
 	}
-	exists := strings.EqualFold(name, table)
 	if exists {
 		s.mu.Lock()
 		s.exists[table] = true
 		s.mu.Unlock()
 	}
 	return exists, nil
+}
+
+// lookupTable bypasses the cache when checking a table that may have been removed.
+func (s *dmStore) lookupTable(ctx context.Context, table string) (bool, error) {
+	var name string
+	err := s.db.WithContext(ctx).Raw("SELECT TABLE_NAME FROM ALL_TABLES WHERE OWNER = ? AND TABLE_NAME = ?", s.schema, table).Scan(&name).Error
+	return strings.EqualFold(name, table), err
+}
+
+func (s *dmStore) qualifiedTable(table string) string {
+	return fmt.Sprintf(`"%s"."%s"`, s.schema, table)
 }
 
 func (s *dmStore) logCaseSensitivity(ctx context.Context) {
@@ -165,6 +190,11 @@ func buildDMCreateTableSQL(schema, table string) (string, error) {
 }
 
 func (s *dmStore) InsertBatch(ctx context.Context, records []Record, batchSize int) error {
+	s.lifecycle.RLock()
+	defer s.lifecycle.RUnlock()
+	if s.closed {
+		return ErrStoreClosed
+	}
 	if len(records) == 0 {
 		return nil
 	}
@@ -172,8 +202,12 @@ func (s *dmStore) InsertBatch(ctx context.Context, records []Record, batchSize i
 		batchSize = 300
 	}
 	grouped := make(map[string][]Record)
+	cutoff := s.retention.cutoff(time.Now().In(s.startDate.Location()))
 	for _, record := range records {
 		recordTime := time.UnixMilli(record.ReportTime).In(s.startDate.Location())
+		if s.partitionExpired(recordTime, cutoff) {
+			return fmt.Errorf("%w: DM历史分表%s", ErrExpiredPartition, s.tableName(recordTime))
+		}
 		table := s.tableName(recordTime)
 		grouped[table] = append(grouped[table], record)
 	}
@@ -187,7 +221,7 @@ func (s *dmStore) InsertBatch(ctx context.Context, records []Record, batchSize i
 			return err
 		}
 		if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			return tx.Session(&gorm.Session{SkipHooks: true, PrepareStmt: true}).Table(table).CreateInBatches(grouped[table], batchSize).Error
+			return tx.Session(&gorm.Session{SkipHooks: true, PrepareStmt: true}).Table(s.schema+"."+table).CreateInBatches(grouped[table], batchSize).Error
 		}); err != nil {
 			return fmt.Errorf("写入DM历史表%s失败: %w", table, err)
 		}
@@ -196,6 +230,11 @@ func (s *dmStore) InsertBatch(ctx context.Context, records []Record, batchSize i
 }
 
 func (s *dmStore) QueryRecords(ctx context.Context, mrids []string, startTime, endTime int64) ([]Record, error) {
+	s.lifecycle.RLock()
+	defer s.lifecycle.RUnlock()
+	if s.closed {
+		return nil, ErrStoreClosed
+	}
 	var result []Record
 	var resultMu sync.Mutex
 	start, end := time.UnixMilli(startTime).In(s.startDate.Location()), time.UnixMilli(endTime).In(s.startDate.Location())
@@ -208,7 +247,7 @@ func (s *dmStore) QueryRecords(ctx context.Context, mrids []string, startTime, e
 			if err != nil || !exists {
 				return err
 			}
-			query := s.db.WithContext(queryCtx).Table(table).Select("\"NO\"", "station", "prop", "value", "report_time", "record_id").Where("report_time BETWEEN ? AND ?", startTime, endTime)
+			query := s.db.WithContext(queryCtx).Table(s.schema+"."+table).Select("\"NO\"", "station", "prop", "value", "report_time", "record_id").Where("report_time BETWEEN ? AND ?", startTime, endTime)
 			if len(mrids) > 0 {
 				query = query.Where("\"NO\" IN ?", mrids)
 			}
@@ -235,6 +274,11 @@ func (s *dmStore) QueryRecords(ctx context.Context, mrids []string, startTime, e
 }
 
 func (s *dmStore) QueryDistinctNos(ctx context.Context, startTime, endTime int64, prop string) ([]string, error) {
+	s.lifecycle.RLock()
+	defer s.lifecycle.RUnlock()
+	if s.closed {
+		return nil, ErrStoreClosed
+	}
 	seen := make(map[string]struct{})
 	var seenMu sync.Mutex
 	start, end := time.UnixMilli(startTime).In(s.startDate.Location()), time.UnixMilli(endTime).In(s.startDate.Location())
@@ -247,7 +291,7 @@ func (s *dmStore) QueryDistinctNos(ctx context.Context, startTime, endTime int64
 			if err != nil || !exists {
 				return err
 			}
-			query := s.db.WithContext(queryCtx).Table(table).Select("\"NO\"").Where("report_time BETWEEN ? AND ?", startTime, endTime)
+			query := s.db.WithContext(queryCtx).Table(s.schema+"."+table).Select("\"NO\"").Where("report_time BETWEEN ? AND ?", startTime, endTime)
 			if prop != "" {
 				query = query.Where("prop = ?", prop)
 			}
@@ -275,10 +319,21 @@ func (s *dmStore) QueryDistinctNos(ctx context.Context, startTime, endTime int64
 }
 
 func (s *dmStore) EnsurePartitions(ctx context.Context, start, end time.Time) error {
+	s.lifecycle.RLock()
+	defer s.lifecycle.RUnlock()
+	if s.closed {
+		return ErrStoreClosed
+	}
 	if end.Before(start) {
 		return nil
 	}
+	if s.partitionExpired(start, s.retention.cutoff(time.Now().In(s.startDate.Location()))) {
+		return fmt.Errorf("%w: DM历史分表%s", ErrExpiredPartition, s.tableName(start))
+	}
 	for t := s.partitionStart(start); !t.After(end); t = t.AddDate(0, 0, s.interval) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := s.ensureTable(ctx, s.tableName(t)); err != nil {
 			return err
 		}
@@ -287,12 +342,30 @@ func (s *dmStore) EnsurePartitions(ctx context.Context, start, end time.Time) er
 }
 
 func (s *dmStore) Maintain(ctx context.Context, now time.Time) error {
-	return s.EnsurePartitions(ctx, now, now.AddDate(0, 0, s.precreate))
+	if !s.maintenance.TryLock() {
+		log.Warn("DM历史分区维护仍在运行，跳过本轮")
+		return nil
+	}
+	defer s.maintenance.Unlock()
+	if err := s.EnsurePartitions(ctx, now, now.AddDate(0, 0, s.precreate)); err != nil {
+		return err
+	}
+	if !s.retention.enabled {
+		return nil
+	}
+	return s.cleanupExpired(ctx, s.retention.cutoff(now.In(s.startDate.Location())))
 }
 
 func (s *dmStore) Close(ctx context.Context) error {
-	if sqlDB, err := s.db.DB(); err == nil {
-		return sqlDB.Close()
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	if s.closed {
+		return nil
 	}
-	return nil
+	sqlDB, err := s.db.DB()
+	if err != nil {
+		return err
+	}
+	s.closed = true
+	return sqlDB.Close()
 }
