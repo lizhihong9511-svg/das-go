@@ -24,6 +24,7 @@ type Factory interface {
 	SimulationLogRepository() SimulationLogRepository
 	FeederImpedanceRepository() FeederImpedanceRepository
 	LineBalanceLogRepository() LineBalanceLogRepository
+	CourtsPvLimitRepository() CourtsPvLimitRepository
 }
 
 // Client 返回仓库层实例

@@ -101,8 +101,8 @@ func (repo *BalanceControlLogRepository) UpdateControlStatus(ctx context.Context
 		return nil
 	}
 
-	// 从Redis获取执行结果
-	key := fmt.Sprintf("t_tmp_config_peiwang_result:%s:%s", controlLog.ID, controlLog.ControlID)
+	// 从Redis获取执行结果（key 与 config-server base_task.go 写入格式一致：t_tmp_peiwang_result:<uuid>:<deviceId>）
+	key := fmt.Sprintf("t_tmp_peiwang_result:%s:%s", controlLog.ID, controlLog.ControlID)
 	resultStr, err := repo.getRedisValue(ctx, key)
 	if err != nil || resultStr == "" {
 		// Redis中没有结果，设置为超时

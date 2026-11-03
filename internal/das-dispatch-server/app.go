@@ -132,6 +132,16 @@ func run(opts *options.Options) app.RunFunc {
 		service.SetCalcOverLoadedMinutes(opts.BalanceOptions.Line.CalcOverLoadedMinutes)
 		// 设置是否自动发送遥控指令
 		service.SetAutoSendYk(opts.BalanceOptions.Line.AutoSendYk)
+		// 设置台区下发模式（SCU聚合下发 / DEVICE设备级下发）
+		service.SetCourtsDispatchMode(opts.BalanceOptions.Line.CourtsDispatchMode)
+		// 设置设备级下发属性名覆盖（云辅控确认设备本体属性名后按需配置）
+		service.SetCourtsDeviceProps(opts.BalanceOptions.Line.CourtsDeviceProps)
+		// 设置光伏限功率百分比控制属性名（云辅控确认点表后配置）
+		service.SetCourtsPvPercentProp(opts.BalanceOptions.Line.CourtsPvPercentProp)
+		// 设置光伏恢复限功率时下发的百分比（100 表示满出力）
+		service.SetCourtsPvRestorePercent(float32(opts.BalanceOptions.Line.CourtsPvRestorePercent))
+		// 设置光伏限功率最长保持分钟数（超时兜底恢复）
+		service.SetCourtsPvLimitMaxMinutes(opts.BalanceOptions.Line.CourtsPvLimitMaxMinutes)
 		// 设置需要几个台区进行馈线平衡
 		service.SetBalanceNodeNum(opts.BalanceOptions.Line.BalanceNodeNum)
 		// 设置是否关闭储能标志

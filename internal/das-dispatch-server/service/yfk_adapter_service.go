@@ -103,6 +103,8 @@ func (s *yfkAdapterService) GetRangeById(ctx context.Context, tokenId, areaId st
 		StorageLower:         float32(data.StorageDown),
 		PhotovoltaicUpper:    float32(data.PhotovoltaicUp),
 		PhotovoltaicLower:    float32(data.PhotovoltaicDown),
+		Photovoltaic:         float32(data.Photovoltaic),
+		PhotovoltaicRated:    float32(data.PhotovoltaicRated),
 		ChargingPileGunUpper: float32(data.ChargingUp),
 		ChargingPileGunLower: float32(data.ChargingDown),
 		BiogasUpper:          float32(data.BiogasUp),

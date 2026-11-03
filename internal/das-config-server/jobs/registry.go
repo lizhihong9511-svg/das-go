@@ -157,18 +157,10 @@ func BuildClearDataJob(
 	svc srv_interface.Service,
 	config *options.ScheduledTaskConfig,
 ) (cron.Job, error) {
-	cfg := config.ClearDataJob
-
-	redisClient, err := datasource.GetRedisManager().GetClient(cfg.RedisName)
-	if err != nil {
-		return nil, fmt.Errorf("获取Redis失败 redisName=%s: %w", cfg.RedisName, err)
-	}
-
 	return history_task.NewClearDataJob(
 		svc.HistoryAlarmService(),
 		svc.HistoryOperateService(),
-		redisClient,
-		cfg,
+		config.ClearDataJob,
 	), nil
 }
 

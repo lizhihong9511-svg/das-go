@@ -15,17 +15,22 @@ import (
 
 // BalanceLineOptions 线路平衡配置
 type BalanceLineOptions struct {
-	CalculateLbIntervalMinutes    int     `json:"calculate-lb-interval-minutes" mapstructure:"calculateLbIntervalMinutes"`                 // 主动平衡计算计算间隔（分钟）
-	UpdateControlValueDelayMin    int     `json:"update-control-value-delay-minutes" mapstructure:"updateControlValueDelayMinutes"`        // 延迟更新控制值（分钟）
-	BalanceNodeNum                int     `json:"balance-node-num" mapstructure:"balanceNodeNum"`                                          // 需要几个台区进行馈线平衡
-	QueryVoltageProp              string  `json:"query-voltage-prop" mapstructure:"queryVoltageProp"`                                      // 电压查询表达式
-	QueryElectricityProp          string  `json:"query-electricity-prop" mapstructure:"queryElectricityProp"`                              // 电流查询表达式
-	CalcOverLoadedMinutes         int     `json:"calc-over-loaded-minutes" mapstructure:"calcOverLoadedMinutes"`                           // 过载计算时间范围（分钟）
-	AutoSendYk                    bool    `json:"auto-send-yk" mapstructure:"autoSendYk"`                                                  // 是否自动发送遥控指令
-	ToCloseStorageTag             bool    `json:"to-close-storage-tag" mapstructure:"toCloseStorageTag"`                                   // 是否关闭储能标志
-	ToCloseStorageAfterMinutes    int     `json:"to-close-storage-after-minutes" mapstructure:"toCloseStorageAfterMinutes"`                // 关闭储能的延迟时间（分钟）
-	QueryToCloseStorageManagerMin int     `json:"query-to-close-storage-manager-minutes" mapstructure:"queryToCloseStorageManagerMinutes"` // 查询关闭储能管理器的时间范围（分钟）
-	AdjustablePowFactor           float64 `json:"adjustable-pow-factor" mapstructure:"adjustablePowFactor"`                                // 可调范围的因子
+	CalculateLbIntervalMinutes    int               `json:"calculate-lb-interval-minutes" mapstructure:"calculateLbIntervalMinutes"`                 // 主动平衡计算计算间隔（分钟）
+	UpdateControlValueDelayMin    int               `json:"update-control-value-delay-minutes" mapstructure:"updateControlValueDelayMinutes"`        // 延迟更新控制值（分钟）
+	BalanceNodeNum                int               `json:"balance-node-num" mapstructure:"balanceNodeNum"`                                          // 需要几个台区进行馈线平衡
+	QueryVoltageProp              string            `json:"query-voltage-prop" mapstructure:"queryVoltageProp"`                                      // 电压查询表达式
+	QueryElectricityProp          string            `json:"query-electricity-prop" mapstructure:"queryElectricityProp"`                              // 电流查询表达式
+	CalcOverLoadedMinutes         int               `json:"calc-over-loaded-minutes" mapstructure:"calcOverLoadedMinutes"`                           // 过载计算时间范围（分钟）
+	AutoSendYk                    bool              `json:"auto-send-yk" mapstructure:"autoSendYk"`                                                  // 是否自动发送遥控指令
+	ToCloseStorageTag             bool              `json:"to-close-storage-tag" mapstructure:"toCloseStorageTag"`                                   // 是否关闭储能标志
+	ToCloseStorageAfterMinutes    int               `json:"to-close-storage-after-minutes" mapstructure:"toCloseStorageAfterMinutes"`                // 关闭储能的延迟时间（分钟）
+	QueryToCloseStorageManagerMin int               `json:"query-to-close-storage-manager-minutes" mapstructure:"queryToCloseStorageManagerMinutes"` // 查询关闭储能管理器的时间范围（分钟）
+	AdjustablePowFactor           float64           `json:"adjustable-pow-factor" mapstructure:"adjustablePowFactor"`                                // 可调范围的因子
+	CourtsDispatchMode            string            `json:"courts-dispatch-mode" mapstructure:"courtsDispatchMode"`                                  // 台区下发模式：SCU=聚合下发到台区SCU，DEVICE=分配到单台设备直接控制
+	CourtsDeviceProps             map[string]string `json:"courts-device-props" mapstructure:"courtsDeviceProps"`                                    // 设备级下发属性名覆盖（key：StorageDevice/PhotoVoltaicDevice/ChargingGun）
+	CourtsPvPercentProp           string            `json:"courts-pv-percent-prop" mapstructure:"courtsPvPercentProp"`                               // 光伏限功率百分比控制属性名（云辅控确认后配置）
+	CourtsPvRestorePercent        float64           `json:"courts-pv-restore-percent" mapstructure:"courtsPvRestorePercent"`                         // 光伏恢复限功率时下发的百分比（100=满出力）
+	CourtsPvLimitMaxMinutes       int               `json:"courts-pv-limit-max-minutes" mapstructure:"courtsPvLimitMaxMinutes"`                      // 光伏限功率最长保持分钟数（超时兜底恢复，0=不启用）
 }
 
 // BalanceScheduledTaskOptions 定时任务配置
@@ -94,6 +99,10 @@ func NewOptions() *Options {
 				ToCloseStorageAfterMinutes:    15,
 				QueryToCloseStorageManagerMin: 45,
 				AdjustablePowFactor:           0.8,
+				CourtsDispatchMode:            "SCU",
+				CourtsPvPercentProp:           "targetPower",
+				CourtsPvRestorePercent:        100,
+				CourtsPvLimitMaxMinutes:       30,
 			},
 			ScheduledTask: BalanceScheduledTaskOptions{
 				Enable:               true,

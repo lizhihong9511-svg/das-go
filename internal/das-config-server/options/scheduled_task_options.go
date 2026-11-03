@@ -9,7 +9,8 @@ type BaseJobConfig struct {
 // ClearDataJobConfig 清理数据任务配置
 type ClearDataJobConfig struct {
 	BaseJobConfig `json:",inline" mapstructure:",squash"`
-	RedisName     string `json:"redis-name" mapstructure:"redis-name"`
+	// RetentionYears 历史告警/操作记录保留年限，早于该年限的数据会被删除（必须 >= 1）
+	RetentionYears int `json:"retention-years" mapstructure:"retention-years"`
 }
 
 // RejectedTaskRetryJobConfig 被拒绝任务重试任务配置
