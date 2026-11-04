@@ -1117,6 +1117,9 @@ func (f forecastModelService) GetByMrid(context *gin.Context, mrid string) (*tba
 func (f forecastModelService) Page(context *gin.Context, dto api.ModelQueryPageDTO) ([]*tbaseforecastmodel.TBaseForecastModel, int64, error) {
 	var out []*tbaseforecastmodel.TBaseForecastModel
 	query := f.srv.Store().GetGORMDB().WithContext(context).Model(&tbaseforecastmodel.TBaseForecastModel{})
+	if dto.SubregionMrid != "" {
+		query = query.Where("subregion_mrid = ?", dto.SubregionMrid)
+	}
 	if dto.ModelName != "" {
 		query = query.Where("model_name LIKE ? or name LIKE ?", "%"+dto.ModelName+"%", "%"+dto.ModelName+"%")
 	}

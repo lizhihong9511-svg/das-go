@@ -185,7 +185,14 @@ func (r *calculationRepository) Add(c *gin.Context, calculation tcalculation.TCa
 }
 
 func (r *calculationRepository) Update(c *gin.Context, calculation tcalculation.TCalculation) (bool, error) {
-	result := r.db.WithContext(c).Model(&tcalculation.TCalculation{}).Where("mrid = ?", calculation.Mrid).Updates(&calculation)
+	// 使用 Select 显式指定列，避免 GORM 跳过零值字段（如 enable_flag=0、period=0 等）
+	result := r.db.WithContext(c).Model(&tcalculation.TCalculation{}).
+		Where("mrid = ?", calculation.Mrid).
+		Select("name", "description", "expr",
+			"mrid_type", "eval_type", "type", "period",
+			"station_mrid", "equipment_mrid", "enable_flag", "save_period", "delay",
+			"reset", "extreme_flag", "measure_type").
+		Updates(&calculation)
 	if result.Error != nil {
 		return false, result.Error
 	}

@@ -10,6 +10,7 @@ type ModelQueryPageDTO struct {
 	EndTime       string `json:"endTime" form:"endTime"`
 	ModelName     string `json:"modelName" form:"modelName"`
 	Status        string `json:"status" form:"status"`
+	SubregionMrid string `json:"subregionMrid" form:"subregionMrid"`
 }
 
 // ForecastDataQueryDTO 预测数据查询 DTO（不分页，按时间范围跨月合并）。
