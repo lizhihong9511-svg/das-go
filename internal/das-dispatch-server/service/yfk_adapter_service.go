@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	equipmentapi "git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
 	goCtrlConf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
@@ -145,51 +146,82 @@ func (s *yfkAdapterService) GetAdjustRange(ctx context.Context, tokenId, areaId 
 // GetVoltageOverTime 获取电压合格率
 // 作用：从 yfk-dataquery-service 获取设备的电压合格率
 // 必要性：用于线路平衡计算中的电压合格率分析
+// 返回说明：数据无效（质量码非1、值缺失或解析失败）时返回 (nil, nil)，表示"无有效数据"，
+// 调用方必须按"数据无效"处理（跳本轮平衡判定），不能当作 0 参与计算
 func (s *yfkAdapterService) GetVoltageOverTime(ctx context.Context, tokenId, deviceId string) (*float32, error) {
 	data, err := yfkclient.NewYfkHttpClient().RealtimeDataQueryService().GetRealtimeData(ctx, "data_yc", deviceId+":PhVPassDay_phsA")
 	if err != nil {
 		return nil, err
 	}
-	if data != nil && len(data.Data) > 0 {
-		if item, ok := data.Data[0].(map[string]interface{}); ok {
-			// 判断质量码是否为1（有效数据）
-			if quality, ok := item["quality"].(float64); ok && quality != 1 {
-				return nil, nil
-			}
-			if valueStr, ok := item["value"].(string); ok && valueStr != "" {
-				var value float64
-				if _, err := fmt.Sscanf(valueStr, "%f", &value); err == nil {
-					v := float32(value)
-					return &v, nil
-				}
-			}
-		}
-	}
-	return nil, nil
+	return realtimeDataValue(data), nil
 }
 
 // GetOverLoadValue 获取过载值
+// 返回说明：数据无效时返回 (nil, nil)，含义同 GetVoltageOverTime
 func (s *yfkAdapterService) GetOverLoadValue(ctx context.Context, tokenId, deviceId string) (*float32, error) {
 	data, err := yfkclient.NewYfkHttpClient().RealtimeDataQueryService().GetRealtimeData(ctx, "data_yc", deviceId+":LoadRate")
 	if err != nil {
 		return nil, err
 	}
-	if data != nil && len(data.Data) > 0 {
-		if item, ok := data.Data[0].(map[string]interface{}); ok {
-			// 判断质量码是否为1（有效数据）
-			if quality, ok := item["quality"].(float64); ok && quality != 1 {
-				return nil, nil
-			}
-			if valueStr, ok := item["value"].(string); ok && valueStr != "" {
-				var value float64
-				if _, err := fmt.Sscanf(valueStr, "%f", &value); err == nil {
-					v := float32(value)
-					return &v, nil
-				}
-			}
-		}
+	return realtimeDataValue(data), nil
+}
+
+// realtimeDataValue 取实时数据响应中的第一个有效值
+// 无效场景：响应为空、非对象、质量码非1、值缺失或无法解析，统一返回 nil
+func realtimeDataValue(data *dataquery_api.RealTimeData) *float32 {
+	if data == nil || len(data.Data) == 0 {
+		return nil
 	}
-	return nil, nil
+	item, ok := data.Data[0].(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	if !isQualityValid(item["quality"]) {
+		return nil
+	}
+	value, ok := parseRealtimeValue(item["value"])
+	if !ok {
+		return nil
+	}
+	return &value
+}
+
+// isQualityValid 判断质量码是否有效（==1）
+// 说明：实时数据源为 Redis Hash，字段值统一序列化为字符串（如 "0"），
+// 因此必须按字符串比较；同时兼容数字类型，缺失或未知类型一律判为无效（fail-close）
+func isQualityValid(raw interface{}) bool {
+	switch quality := raw.(type) {
+	case string:
+		return strings.TrimSpace(quality) == "1"
+	case float64:
+		return quality == 1
+	case float32:
+		return quality == 1
+	case int:
+		return quality == 1
+	case int64:
+		return quality == 1
+	default:
+		return false
+	}
+}
+
+// parseRealtimeValue 解析实时数据的值，兼容字符串与数字类型
+func parseRealtimeValue(raw interface{}) (float32, bool) {
+	switch value := raw.(type) {
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if err != nil {
+			return 0, false
+		}
+		return float32(parsed), true
+	case float64:
+		return float32(value), true
+	case float32:
+		return value, true
+	default:
+		return 0, false
+	}
 }
 
 // GetDeviceById 根据ID获取设备信息

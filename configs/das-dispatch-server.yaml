@@ -120,9 +120,11 @@ calc-url: "localhost:5000/calc"
 
 # 主动平衡配置
 balance:
-  # 注意层级：代码结构为 balance.line.xxx / balance.scheduledTask.xxx，
-  # viper 解码按 mapstructure tag 匹配，直挂 balance 下的键（如下面的 query-voltage-prop）
-  # 实际不会被读到，一直是默认值 —— 需要生效请挪到 line: 下面。
+  # 注意两点，否则配置会被静默忽略（一直用代码默认值）：
+  # 1. 层级：代码结构是 balance.line.xxx，键必须挂在 line: 下面；
+  # 2. 键名：viper.Unmarshal + mapstructure 是按"忽略大小写的全等"匹配 tag，
+  #    不会把 kebab-case 转成 camelCase，所以键名必须写成 tag 的驼峰形式
+  #    （courtsDispatchMode，而不是 courts-dispatch-mode）。
   line:
     # 自动下发遥控开关：管自动平衡流程的下发，以及馈线手动下发（SendLbYkCmd）
     # 默认 false，此时不发送任何遥控指令，馈线手动下发会被拒绝
@@ -131,20 +133,25 @@ balance:
     # 仅作用于台区人工下发（SendManualControl）；馈线手动下发 SendLbYkCmd 仍受 autoSendYk 控制
     # true：允许台区手动下发；false：直接拒绝，返回 "manualSendYk=false"
     manualSendYk: true
-  # 电压查询表达式，默认"Ua/Uab1"
-  query-voltage-prop: "Ua/Uab1"
-  # 台区下发模式：SCU=按设备类型聚合下发到台区SCU（默认）；DEVICE=类型目标再分配到单台设备后直接控制设备
-  courts-dispatch-mode: "DEVICE"
-  # 设备级下发属性名覆盖（可选）：key 为 StorageDevice/PhotoVoltaicDevice/ChargingGun
-  # 不配置时沿用SCU聚合属性名（储能 TotW_Set_StorageD，充电桩 targetPower 待云辅控确认）
-  # courts-device-props:
-  #   StorageDevice: "TotW_Set_StorageD"
-  # 光伏限功率百分比控制属性名（光伏只能按百分比限功率，云辅控确认点表后配置，默认 targetPower）
-  courts-pv-percent-prop: "targetPower"
-  # 光伏恢复限功率时下发的百分比（100 表示满出力、不限功率）
-  courts-pv-restore-percent: 100
-  # 光伏限功率最长保持分钟数（超时兜底强制恢复，0 表示不启用兜底）
-  courts-pv-limit-max-minutes: 30
+    # 电压查询表达式，默认"Ua/Uab1"
+    queryVoltageProp: "Ua/Uab1"
+    # 台区下发模式：SCU=按设备类型聚合下发到台区SCU（默认）；DEVICE=类型目标再分配到单台设备后直接控制设备
+    courtsDispatchMode: "DEVICE"
+    # 设备级下发属性名覆盖（可选）：key 为可控区域类型
+    # 不配置时沿用SCU聚合属性名（储能 TotW_Set_StorageD，充电桩 targetPower）
+    # 现场已确认设备本体属性名：储能 PhW_Set，光伏 P_LimVal，充电桩 P_LimVal
+    # 仅作用于 DEVICE 模式下直接控制设备本体的指令；SCU 聚合下发仍用策略默认属性名
+    # key 大小写不敏感（viper 会把嵌套 key 统一小写，代码侧已做归一化）
+    courtsDeviceProps:
+      StorageDevice: "PhW_Set"
+      PhotoVoltaicDevice: "P_LimVal"
+      ChargingGun: "P_LimVal"
+    # 光伏限功率百分比控制属性名（光伏只能按百分比限功率，云辅控确认点表后配置，默认 targetPower）
+    courtsPvPercentProp: "targetPower"
+    # 光伏恢复限功率时下发的百分比（100 表示满出力、不限功率）
+    courtsPvRestorePercent: 100
+    # 光伏限功率最长保持分钟数（超时兜底强制恢复，0 表示不启用兜底）
+    courtsPvLimitMaxMinutes: 30
 
 # 发送请求客户端配置
 # 部署到生产环境建议使用**服务名+内部端口**作为地址

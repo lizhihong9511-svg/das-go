@@ -103,6 +103,10 @@ type BalanceParamVo struct {
 
 	// 分配方式（设备级下发时用于类型目标到单台设备的分配：均分/按可调能力）
 	Allot enums.AllotTypeEnum `json:"allot"`
+
+	// 实时数据是否无效：任一输入指标数据无效时为 true
+	// 此时调节值为0不代表台区已平衡，定时任务必须跳过本轮判定与下发
+	DataInvalid bool `json:"dataInvalid"`
 }
 
 // NetWorkBalanceParamVo 微电网主动平衡参数展示数据

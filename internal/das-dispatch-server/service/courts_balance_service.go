@@ -127,6 +127,7 @@ func (s *courtsBalanceService) DoCalcCourts(ctx context.Context, courtsId string
 
 	inputVoList := make([]*api.BalanceInputVo, 0)
 	flag := true
+	dataInvalid := false
 
 	for _, config := range configList {
 		if config.Identifier.Key == "" {
@@ -149,7 +150,12 @@ func (s *courtsBalanceService) DoCalcCourts(ctx context.Context, courtsId string
 		}
 
 		if realValue == nil {
+			// 数据无效（质量码非1/查询失败/解析失败）：不能当作 0 处理，
+			// 否则会误判为"指标已满足"，进而得出台区已平衡的结论
 			vo.RealValue = "--"
+			vo.DataInvalid = true
+			dataInvalid = true
+			log.Printf("台区实时数据无效，标识=%s, courtsId=%s, deviceId=%s", config.Identifier.Key, courtsId, deviceInfo.Id)
 		} else {
 			vo.RealValue = fmt.Sprintf("%f", *realValue)
 			vo.RealNumValue = *realValue
@@ -191,6 +197,7 @@ func (s *courtsBalanceService) DoCalcCourts(ctx context.Context, courtsId string
 		return inputVoList[i].PriorityLevel.Code < inputVoList[j].PriorityLevel.Code
 	})
 	paramVo.Inputs = inputVoList
+	paramVo.DataInvalid = dataInvalid
 
 	// 3、查询主动平衡输出参数
 	outputList := s.handleCourtsOutputList(ctx, courtsId)
@@ -225,7 +232,16 @@ func (s *courtsBalanceService) TaskCalcCourts(ctx context.Context, courtsId stri
 		return paramVo, nil
 	}
 
-	// 2、判断是否全部平衡
+	// 2、数据有效性守卫
+	// 任一输入指标实时数据无效（质量码非1/查询失败/解析失败）时，其调节值恒为0，
+	// 但 0 只代表"无法判断"，不代表台区已平衡；此时必须跳过本轮，
+	// 否则会误判已平衡并执行恢复光伏满出力等撤销动作，风险远高于不下发
+	if paramVo.DataInvalid {
+		log.Printf("台区实时数据存在无效指标，本轮跳过平衡判定与下发: courtsId=%s", courtsId)
+		return paramVo, nil
+	}
+
+	// 3、判断是否全部平衡
 	allBalance := true
 	totalControlValue := float32(0)
 	for _, inputVo := range paramVo.Inputs {
@@ -235,7 +251,7 @@ func (s *courtsBalanceService) TaskCalcCourts(ctx context.Context, courtsId stri
 		}
 	}
 
-	// 3、生成或更新台区BalanceManager记录
+	// 4、生成或更新台区BalanceManager记录
 	now := time.Now()
 	var courtsBalanceManager *api.BalanceManager
 
@@ -258,7 +274,7 @@ func (s *courtsBalanceService) TaskCalcCourts(ctx context.Context, courtsId stri
 			return nil, err
 		}
 
-		// 4、不平衡时，保存输入输出记录并下发控制指令
+		// 5、不平衡时，保存输入输出记录并下发控制指令
 		s.saveCourtsBalanceIO(ctx, courtsId, paramVo, courtsBalanceManager, now)
 		s.sendCourtsControlCmd(ctx, courtsId, paramVo, courtsBalanceManager)
 	}

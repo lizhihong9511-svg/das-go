@@ -42,19 +42,24 @@ func GetCourtsDispatchMode() string {
 var courtsDevicePropOverrides = make(map[string]string)
 
 // SetCourtsDeviceProps 设置设备级下发属性名覆盖，key 为可控区域类型（StorageDevice/PhotoVoltaicDevice/ChargingGun）
+// 注意：viper 解码时会把嵌套 map 的 key 统一小写（StorageDevice -> storagedevice），
+// 这里统一做小写归一，查找时同样小写，避免大小写不一致导致覆盖配置读不到
 func SetCourtsDeviceProps(props map[string]string) {
 	courtsDevicePropOverrides = make(map[string]string, len(props))
 	for key, value := range props {
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
 		if key == "" || value == "" {
 			continue
 		}
-		courtsDevicePropOverrides[key] = value
+		courtsDevicePropOverrides[strings.ToLower(key)] = value
 	}
 }
 
 // courtsDevicePropertyName 返回设备级下发使用的属性名，未配置覆盖时使用策略默认属性名
 func courtsDevicePropertyName(controlAreaType, fallback string) string {
-	if prop, ok := courtsDevicePropOverrides[controlAreaType]; ok && prop != "" {
+	// 大小写不敏感查找：配置侧被 viper 小写化，代码侧常量是首字母大写
+	if prop, ok := courtsDevicePropOverrides[strings.ToLower(controlAreaType)]; ok && prop != "" {
 		return prop
 	}
 	return fallback
