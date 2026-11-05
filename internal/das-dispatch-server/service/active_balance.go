@@ -213,30 +213,29 @@ func (s *ActiveBalanceServiceImpl) currentToPower(balanceDto *api.BalanceDto) {
 			continue
 		}
 
-		// 可以完全消纳：由目标功率因数f3反解需要调节的有功功率
-		innerDenom := math.Abs(dto.CurrentQ) + math.Abs(sumI*dto.CurrentU*tempValue)
-		if innerDenom <= balanceMinPower {
+		// 可以完全消纳：按实测电流同比例反解目标有功。
+		// 目标电流 iLimit = 当前电流 + sumI（sumI 为"限值-实际"，过载时为负），
+		// 视在功率与电流成正比：S2 = S1 × iLimit / I；无功不变，再由 S2 反解目标有功幅值。
+		// 必须保留 sumI 的符号，否则"需削减"会被算成"需增大"。
+		if dto.CurrentI <= balanceMinPower {
 			applyFallbackRegulateP(dto)
 			continue
 		}
-		inner := (dto.CurrentQ * tempValue) / innerDenom
-		if math.Abs(inner) >= 1 {
-			// 目标功率因数退化，无法反解
+		iLimit := dto.CurrentI + sumI
+		if !isFiniteNumber(iLimit) || iLimit <= 0 {
+			applyFallbackRegulateP(dto)
+			continue
+		}
+		targetS := apparent1 * iLimit / dto.CurrentI
+		// 目标视在功率不超过无功幅值：仅靠调有功降不到目标，退化为按允许限值削减
+		if targetS <= math.Abs(dto.CurrentQ) {
 			applyFallbackRegulateP(dto)
 			continue
 		}
 
-		// 计算功率因数f3
-		factor3 := math.Sqrt(1 - inner*inner)
-		sinFactor3 := math.Sqrt(1 - factor3*factor3)
-		if sinFactor3 <= balanceMinPower {
-			applyFallbackRegulateP(dto)
-			continue
-		}
-
-		// 根据f3求需要调节的有功功率：公式以"当前有功幅值"为基准，正向过载时结果为负（需削减）；
-		// 反向倒送时配变需增大有功（往0收），故取反，保证 ΔP 与倒送方向一致
-		needP := ((factor3 * dto.CurrentQ) / sinFactor3) - math.Abs(dto.CurrentP)
+		// 方向由配变有功符号决定（与模拟调控一致）：
+		// 正向过载(P>0)需削减有功，ΔP<0；反向倒送(P<0)需增大有功（少倒送），ΔP>0
+		needP := math.Sqrt(targetS*targetS-dto.CurrentQ*dto.CurrentQ) - math.Abs(dto.CurrentP)
 		if dto.CurrentP < 0 {
 			needP = -needP
 		}

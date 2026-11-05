@@ -125,20 +125,25 @@ func buildCourtsAreaCommand(s *courtsBalanceService, output *api.BalanceOutput,
 }
 
 // buildCourtsDefaultDeviceCommand 通用设备级指令构建（储能/充电桩等直接下发功率值的类型）
+// 下发值为绝对设定功率 = 当前功率 + 分得调节量：设备属性（TotW_Set_StorageD / PhW_Set）
+// 语义是"设定功率"而非"调节增量"，与手动下发（manualSendValue + realValue）口径一致；
+// 同时把该绝对值落到 targetPower，遥测采样后才能按"实测 - 目标"算偏差
 func buildCourtsDefaultDeviceCommand(output *api.BalanceOutput, device *courtsDeviceTarget, propertyName string) *courtsControlCommand {
 	name := device.DeviceName
 	if name == "" {
 		name = output.ControlAreaName
 	}
+	targetPower := roundCourtsValue(device.CurrentPower + device.AllocValue)
 	return &courtsControlCommand{
 		controlId:       device.DeviceID,
 		controlName:     name,
 		controlAreaID:   output.ControlAreaID,
 		controlAreaType: output.ControlAreaType,
 		propertyName:    propertyName,
-		value:           fmt.Sprintf("%.2f", device.AllocValue),
+		value:           fmt.Sprintf("%.2f", targetPower),
 		planValue:       device.AllocValue,
 		realValue:       device.CurrentPower,
+		targetPower:     targetPower,
 	}
 }
 
