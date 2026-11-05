@@ -67,7 +67,6 @@ type courtsBalanceService struct {
 	activeBalanceService  ActiveBalanceService
 	yfkAdapter            IYfkAdapterService
 	tokenId               string
-	autoSendYkFlag        bool
 }
 
 // newCourtsBalanceService 创建台区平衡服务实例
@@ -616,6 +615,7 @@ func (s *courtsBalanceService) saveCourtsBalanceIO(ctx context.Context, courtsId
 // 单设备（仅储能有分配值）场景与阶段2行为一致
 func (s *courtsBalanceService) sendCourtsControlCmd(ctx context.Context, courtsId string, paramVo *api.BalanceParamVo, balanceManager *api.BalanceManager) {
 	if isZero(paramVo.Counts, 2) {
+		log.Printf("台区调节值为0，无需下发: courtsId=%s, counts=%.2f, managerId=%s", courtsId, paramVo.Counts, balanceManager.ID)
 		return
 	}
 
@@ -638,6 +638,17 @@ func (s *courtsBalanceService) sendCourtsControlCmd(ctx context.Context, courtsI
 		}
 	}
 	if len(pendingOutputs) == 0 {
+		// 全部类型目标值都是0：通常是因为可调能力为0（实时功率/额定容量都取不到），
+		// 此时没有可下发的设备，打日志便于区分"未分配"与"开关未开"
+		targetDesc := ""
+		for _, output := range paramVo.Outputs {
+			if output == nil {
+				continue
+			}
+			targetDesc += fmt.Sprintf("%s=%.2f ", output.ControlAreaType, output.TargetValue)
+		}
+		log.Printf("台区无可下发设备（各类型目标值均为0），本轮不下发: courtsId=%s, counts=%.2f, 目标值[%s], managerId=%s",
+			courtsId, paramVo.Counts, targetDesc, balanceManager.ID)
 		return
 	}
 
@@ -646,9 +657,11 @@ func (s *courtsBalanceService) sendCourtsControlCmd(ctx context.Context, courtsI
 	pendingCmds, err := s.buildCourtsCommands(ctx, courtsId, paramVo, pendingOutputs)
 	if err != nil {
 		// 构建失败（如查询控制ID出错）：中止本轮下发，不改变管理器状态
+		log.Printf("构建台区控制指令失败，本轮不下发: courtsId=%s, mode=%s, err=%v", courtsId, GetCourtsDispatchMode(), err)
 		return
 	}
 	if len(pendingCmds) == 0 {
+		log.Printf("台区控制指令为空（无匹配下发策略或无可控设备），本轮不下发: courtsId=%s, mode=%s", courtsId, GetCourtsDispatchMode())
 		return
 	}
 
@@ -669,9 +682,18 @@ func (s *courtsBalanceService) dispatchCourtsCommands(ctx context.Context, court
 		return 0
 	}
 
-	// 检查是否自动发送遥控指令
-	if !GetAutoSendYk() {
-		log.Printf("自动发送遥控指令功能未启用，跳过发送控制命令")
+	// 检查台区自动下发遥控开关（与线路/馈线开关独立，只影响台区自动平衡流程）
+	if !GetCourtsAutoSendYk() {
+		log.Printf("台区自动下发遥控指令功能未启用（balance.line.courtsAutoSendYk=false），跳过发送控制命令: courtsId=%s, 待下发指令数=%d, managerId=%s",
+			courtsId, len(pendingCmds), balanceManager.ID)
+		// 把本轮"本应下发"的指令打印出来：不打开开关也能核对目标设备、属性名、下发值是否正确
+		for _, cmd := range pendingCmds {
+			if cmd == nil {
+				continue
+			}
+			log.Printf("台区待下发指令[未发送]: courtsId=%s, 设备=%s(%s), 类型=%s, 属性=%s, 值=%s, planValue=%.2f",
+				courtsId, cmd.controlName, cmd.controlId, cmd.controlAreaType, cmd.propertyName, cmd.value, cmd.planValue)
+		}
 		// 未下发：每台设备标记为 NOT_SENT，不进入等待回执流程
 		notSentLogs := make([]*api.BalanceControlLog, 0, len(pendingCmds))
 		for _, cmd := range pendingCmds {

@@ -126,10 +126,18 @@ balance:
   #    不会把 kebab-case 转成 camelCase，所以键名必须写成 tag 的驼峰形式
   #    （courtsDispatchMode，而不是 courts-dispatch-mode）。
   line:
-    # 自动下发遥控开关：管自动平衡流程的下发，以及馈线手动下发（SendLbYkCmd）
-    # 默认 false，此时不发送任何遥控指令，馈线手动下发会被拒绝
+    # 【线路/馈线】自动下发遥控开关
+    # 作用范围：线路平衡定时任务的自动下发 + 馈线手动下发（SendLbYkCmd）
+    # 与台区开关 courtsAutoSendYk 相互独立，可以只开一个
+    # 默认 false，此时线路平衡只计算不发送，馈线手动下发会被拒绝
     autoSendYk: false
-    # 台区手动下发遥控开关（与自动下发 autoSendYk 相互独立，只影响台区）
+    # 【台区】自动下发遥控开关
+    # 作用范围：仅台区平衡定时任务的下发（SCU聚合与设备级下发均受控）
+    # 与线路开关 autoSendYk 相互独立；台区人工下发由 manualSendYk 控制
+    # 默认 false：台区只计算、落控制记录，不向设备发送任何遥控指令，日志会打印"待下发指令[未发送]"
+    # 现场确认 courtsDeviceProps 属性名无误后再置 true
+    courtsAutoSendYk: true
+    # 台区手动下发遥控开关（与两个自动下发开关均独立，只影响台区）
     # 仅作用于台区人工下发（SendManualControl）；馈线手动下发 SendLbYkCmd 仍受 autoSendYk 控制
     # true：允许台区手动下发；false：直接拒绝，返回 "manualSendYk=false"
     manualSendYk: true

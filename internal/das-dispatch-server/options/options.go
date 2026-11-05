@@ -21,7 +21,8 @@ type BalanceLineOptions struct {
 	QueryVoltageProp              string            `json:"query-voltage-prop" mapstructure:"queryVoltageProp"`                                      // 电压查询表达式
 	QueryElectricityProp          string            `json:"query-electricity-prop" mapstructure:"queryElectricityProp"`                              // 电流查询表达式
 	CalcOverLoadedMinutes         int               `json:"calc-over-loaded-minutes" mapstructure:"calcOverLoadedMinutes"`                           // 过载计算时间范围（分钟）
-	AutoSendYk                    bool              `json:"auto-send-yk" mapstructure:"autoSendYk"`                                                  // 是否自动发送遥控指令
+	AutoSendYk                    bool              `json:"auto-send-yk" mapstructure:"autoSendYk"`                                                  // 线路（馈线）自动发送遥控指令：控制线路平衡自动下发与馈线手动下发（SendLbYkCmd）
+	CourtsAutoSendYk              bool              `json:"courts-auto-send-yk" mapstructure:"courtsAutoSendYk"`                                     // 台区自动发送遥控指令：仅控制台区平衡定时任务的下发，与线路开关相互独立
 	ManualSendYk                  bool              `json:"manual-send-yk" mapstructure:"manualSendYk"`                                              // 是否允许台区手动下发遥控指令（仅作用于台区 SendManualControl，馈线手动下发仍受 autoSendYk 控制）
 	ToCloseStorageTag             bool              `json:"to-close-storage-tag" mapstructure:"toCloseStorageTag"`                                   // 是否关闭储能标志
 	ToCloseStorageAfterMinutes    int               `json:"to-close-storage-after-minutes" mapstructure:"toCloseStorageAfterMinutes"`                // 关闭储能的延迟时间（分钟）
@@ -96,6 +97,7 @@ func NewOptions() *Options {
 				QueryElectricityProp:          "Ia1",
 				CalcOverLoadedMinutes:         2,
 				AutoSendYk:                    false,
+				CourtsAutoSendYk:              false,
 				ManualSendYk:                  false,
 				ToCloseStorageTag:             false,
 				ToCloseStorageAfterMinutes:    15,
