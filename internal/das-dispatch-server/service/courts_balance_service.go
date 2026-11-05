@@ -1390,18 +1390,49 @@ func courtsFloat32OrZero(v *float32) float32 {
 }
 
 // courtsMaxActivePower 折算用的"允许最大有功"(kW)，即配变在当前限值下允许的输出上限。
-// 电流类指标（配变不过载/线路重载）：由限流值按当前功率等比例折算，
-// 保证 MaxP-CurrentP 恰好等于需要削减的量，与 sumI 同源；
+// 电流类指标（配变不过载/线路重载）：由限流值折算目标视在功率，再由无功不变反解有功幅值，
+// 即 S2 = S1 × iLimit / I、MaxP = √(S2²-Q²)；
 // 电压类指标：没有限流概念，退化为台账额定容量，仅作可调上限约束。
 func courtsMaxActivePower(deviceInfo *api.DeviceDTO, info *api.DeviceInfoDto, sumI float64, identifier enums.IdentifyTypeEnum) float64 {
 	if isCourtsCurrentIdentify(identifier) && info != nil && float64(info.Current) > courtsMinValidCurrent {
-		iLimit := float64(info.Current) + sumI // sumI = 限值电流 - 实际电流
+		iLimit := float64(info.Current) + sumI // sumI = 限值电流 - 实际电流，越限时为负
 		if isFiniteNumber(iLimit) && iLimit > 0 {
-			return math.Abs(float64(info.ActivePower)) * iLimit / float64(info.Current)
+			current := float64(info.Current)
+			p := math.Abs(float64(info.ActivePower))
+			q := float64(info.ReactivePower)
+			// 视在功率与电流同比例：目标视在功率按 iLimit/current 缩放
+			targetS := math.Hypot(p, q) * iLimit / current
+			if targetS <= math.Abs(q) {
+				// 无功已超过目标视在功率：仅调有功无法达标，按最大削减处理(MaxP=0 → ΔP=-P)
+				log.Printf("配变限值折算无解：目标视在%.2fkVA不大于无功%.2fkvar，按最大削减处理",
+					targetS, math.Abs(q))
+				return 0
+			}
+			// 无功保持不变，反解允许的有功幅值；与 currentToPower 精确解同值，
+			// 方向仍由 CurrentP 符号决定（正向过载削减、反向倒送增大）
+			return math.Sqrt(targetS*targetS - q*q)
 		}
 		return 0
 	}
 	return courtsRatedCapacity(deviceInfo)
+}
+
+// courtsEffectiveRatedCurrent 折算限值电流用的等效额定电流(A)。
+// 方法作用：由同一时刻的实测电流与负载率反算 Ie = I/(LoadRate/100)，使限值电流与越限判定
+// (LoadRate)同口径，避免台账额定电流与实测数据不自洽时把调节方向算反。
+// 回退：负载率缺失/非正或实测电流无效时返回台账额定电流，行为与改造前一致。
+func courtsEffectiveRatedCurrent(ratedCurrent, measuredCurrent float32, loadRate *float32) float32 {
+	if loadRate == nil || !isFiniteNumber(float64(*loadRate)) || *loadRate <= 0 {
+		log.Printf("配变负载率缺失或非法(%.2f)，限值电流退回台账额定电流%.2fA",
+			courtsFloat32OrZero(loadRate), ratedCurrent)
+		return ratedCurrent
+	}
+	if float64(measuredCurrent) <= courtsMinValidCurrent {
+		log.Printf("配变实测电流无效(%.2fA)，限值电流退回台账额定电流%.2fA",
+			measuredCurrent, ratedCurrent)
+		return ratedCurrent
+	}
+	return measuredCurrent * api.CTL_VALUE / *loadRate
 }
 
 // courtsRatedCapacity 台账额定容量(kVA)，缺失时返回 0
@@ -1481,6 +1512,12 @@ func (s *courtsBalanceService) getDeviceInfo(ctx context.Context, deviceId, tena
 	var count float32 = 0
 
 	if config.Identifier.Key == enums.IdentifyTransformerNotOver.Key {
+		// 限值电流的基准改取"等效额定电流"：越限判定用的是负载率(LoadRate)，而台账额定电流
+		// 与实测电流往往不同源（现场存在台账150A与负载率92%并存，此时0.8×150A=120A 远超实测
+		// 54.2A，会把"正向过载"算成"仍有65A裕度"，最终输出 +71kW 的反向结论）。
+		// 用同一时刻的 (实测电流, 实测负载率) 反算 Ie = I/(LoadRate/100)，与判越限同口径。
+		ratedValue = courtsEffectiveRatedCurrent(ratedValue, currentValue, equipmentDTO.LoadRate)
+		// 模拟试算：只替换"当前电流"，基准仍取实测对反算值，保证试算与定时任务同口径
 		if current != nil {
 			currentValue = *current
 		}

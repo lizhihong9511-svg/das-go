@@ -159,6 +159,19 @@ func (s *ActiveBalanceServiceImpl) currentToPower(balanceDto *api.BalanceDto) {
 
 	sumI := balanceDto.SumI
 
+	// 限值电流仍有裕度（sumI>0，即未越限）时不做有功调节。
+	// 定时任务由上游越限判定拦截，但模拟试算传入的 testCurrent 可能低于限值电流，
+	// 此时按比例折算会得出"需增大有功"的假调节，必须直接归零。
+	if isFiniteNumber(sumI) && sumI >= 0 {
+		for _, dto := range balanceDto.ControlEquipments {
+			if dto != nil {
+				dto.NeedRegulateP = 0
+			}
+		}
+		log.Printf("电流未越限(sumI=%.2fA≥0)，不做有功调节: %+v", sumI, balanceDto)
+		return
+	}
+
 	for _, dto := range balanceDto.ControlEquipments {
 		if dto == nil {
 			continue
