@@ -299,7 +299,13 @@ func (s *courtsBalanceService) TaskCalcCourts(ctx context.Context, courtsId stri
 		}
 
 		// 5、不平衡时，保存输入输出记录并下发控制指令
-		s.saveCourtsBalanceIO(ctx, courtsId, paramVo, courtsBalanceManager, now)
+		// 明细保存失败必须中止：本轮若照常下发，设备侧已动作但库里没有明细，
+		// 回执聚合与事后追溯都失去依据，只能靠现场记忆还原
+		if err := s.saveCourtsBalanceIO(ctx, courtsId, paramVo, courtsBalanceManager, now); err != nil {
+			log.Printf("保存台区平衡明细失败，本轮不下发: courtsId=%s, managerId=%s, err=%v",
+				courtsId, courtsBalanceManager.ID, err)
+			return paramVo, nil
+		}
 		s.sendCourtsControlCmd(ctx, courtsId, paramVo, courtsBalanceManager)
 	}
 
@@ -576,7 +582,10 @@ func (s *courtsBalanceService) genCourtsBalanceManager(courtsId string, now time
 }
 
 // saveCourtsBalanceIO 保存台区平衡输入输出记录
-func (s *courtsBalanceService) saveCourtsBalanceIO(ctx context.Context, courtsId string, paramVo *api.BalanceParamVo, balanceManager *api.BalanceManager, now time.Time) {
+// 返回值：任一环节保存失败都返回错误，由调用方中止本轮下发
+// 必要性：这两张表是回执追溯与 /balance/getLastParam 回放的唯一数据来源，
+// 静默失败会留下"有管理器、无明细"的空壳，事后无法定位
+func (s *courtsBalanceService) saveCourtsBalanceIO(ctx context.Context, courtsId string, paramVo *api.BalanceParamVo, balanceManager *api.BalanceManager, now time.Time) error {
 	managerId := balanceManager.ID
 
 	// 1、保存BalanceInput记录
@@ -606,9 +615,8 @@ func (s *courtsBalanceService) saveCourtsBalanceIO(ctx context.Context, courtsId
 	}
 
 	if len(inputList) > 0 {
-		err := s.balanceInputRepo.BatchSave(ctx, inputList)
-		if err != nil {
-			return
+		if err := s.balanceInputRepo.BatchSave(ctx, inputList); err != nil {
+			return fmt.Errorf("保存台区平衡输入记录失败: %w", err)
 		}
 	}
 
@@ -621,18 +629,17 @@ func (s *courtsBalanceService) saveCourtsBalanceIO(ctx context.Context, courtsId
 			output.ControlTime = &now
 			outputList[i] = output
 		}
-		err := s.balanceOutputRepo.SaveOrUpdateBatch(ctx, outputList)
-		if err != nil {
-			return
+		if err := s.balanceOutputRepo.SaveOrUpdateBatch(ctx, outputList); err != nil {
+			return fmt.Errorf("保存台区平衡输出记录失败: %w", err)
 		}
 	}
 
 	// 3、更新BalanceManager的调控总值
 	balanceManager.SumCalculateBalanceValue = float64(paramVo.Counts)
-	err := s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
-	if err != nil {
-		return
+	if err := s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager); err != nil {
+		return fmt.Errorf("更新台区平衡管理器调控总值失败: %w", err)
 	}
+	return nil
 }
 
 // sendCourtsControlCmd 下发台区控制指令

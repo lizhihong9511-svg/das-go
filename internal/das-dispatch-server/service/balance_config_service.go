@@ -528,22 +528,28 @@ func (s *balanceConfigService) GetCourtsLastParam(ctx context.Context, courtsId 
 		}
 	}
 
+	// usedCalc 标记响应是否来自实算：兜底口径只对实算结果使用，历史回放是既有事实不做改写
+	usedCalc := false
+
 	if queryLast {
 		// 查询最新的 - 调用核心计算方法，但不生成BalanceManager记录
+		usedCalc = true
 		calcResult, err := s.doCalcCourts(ctx, courtsId)
 		if err != nil {
 			return nil, fmt.Errorf("计算台区平衡参数失败: %w", err)
 		}
-		if calcResult != nil {
-			paramVo.AreaName = calcResult.AreaName
-			paramVo.Inputs = calcResult.Inputs
-			paramVo.Counts = calcResult.Counts
-			paramVo.CourtsValue = calcResult.CourtsValue
-			paramVo.Outputs = calcResult.Outputs
+		applyCourtsCalcResult(paramVo, calcResult)
+	} else if !s.getHistoryCourtsParam(ctx, paramVo, balanceManager) {
+		// 该管理器没有任何输入/输出明细：手动下发（DataType=MOCK）只写管理器与控制日志，
+		// 回放只能得到 inputs/outputs 全空的响应。此时回落实时计算，保证前端有数据可显示。
+		log.Printf("台区无历史快照，回落实时计算: courtsId=%s, managerId=%s, dataType=%s, processStatus=%s",
+			courtsId, balanceManager.ID, balanceManager.DataType, balanceManager.ManagerProcessStatus)
+		usedCalc = true
+		calcResult, err := s.doCalcCourts(ctx, courtsId)
+		if err != nil {
+			return nil, fmt.Errorf("计算台区平衡参数失败: %w", err)
 		}
-	} else {
-		// 查询历史数据
-		s.getHistoryCourtsParam(ctx, paramVo, balanceManager)
+		applyCourtsCalcResult(paramVo, calcResult)
 	}
 	// 查询微电网功率数据
 	powerInfo, err := s.yfkAdapter.GetPowerByNetId(ctx, "", courtsId)
@@ -557,12 +563,29 @@ func (s *balanceConfigService) GetCourtsLastParam(ctx context.Context, courtsId 
 		paramVo.PhotovoltaicPower = float32(powerInfo.PhotovoltaicPac)
 	}
 	// 兜底口径与 calculateCourtsCounts 保持一致：Counts 为 ΔP_配变，
-	// "光伏 - 负荷"即把配变有功拉回 0 所需的调节量，正值表示配变有功需增大
-	if paramVo.Counts == 0 {
+	// "光伏 - 负荷"即把配变有功拉回 0 所需的调节量，正值表示配变有功需增大。
+	// 两个限定条件：只对实算结果兜底（回放的 0 就是 0，不能改写历史）；
+	// 至少有一个指标参与（台区没配置指标时没有任何依据，编出调节量会误导现场）。
+	if usedCalc && len(paramVo.Inputs) > 0 && paramVo.Counts == 0 {
 		paramVo.Counts = paramVo.PhotovoltaicPower - paramVo.LoadValue
 		paramVo.CourtsValue = paramVo.PhotovoltaicPower - paramVo.LoadValue
 	}
 	return paramVo, nil
+}
+
+// applyCourtsCalcResult 把核心计算结果回填到接口响应
+// 必要性：实算分支与"回放无快照后的回落实算"共用同一套字段映射，避免两处漏字段
+func applyCourtsCalcResult(paramVo *api.BalanceParamVo, calcResult *api.BalanceParamVo) {
+	if calcResult == nil {
+		return
+	}
+	paramVo.AreaName = calcResult.AreaName
+	paramVo.Inputs = calcResult.Inputs
+	paramVo.Counts = calcResult.Counts
+	paramVo.CourtsValue = calcResult.CourtsValue
+	paramVo.Outputs = calcResult.Outputs
+	paramVo.Allot = calcResult.Allot
+	paramVo.DataInvalid = calcResult.DataInvalid
 }
 
 // doCalcCourts 台区主动平衡核心计算方法
@@ -573,11 +596,15 @@ func (s *balanceConfigService) doCalcCourts(ctx context.Context, courtsId string
 }
 
 // getHistoryCourtsParam 获取台区历史参数
-func (s *balanceConfigService) getHistoryCourtsParam(ctx context.Context, paramVo *api.BalanceParamVo, balanceManager *api.BalanceManager) {
+// 返回值：是否存在可回放的明细（输入或输出任一非空）
+// 必要性：手动下发（DataType=MOCK）只写管理器与控制日志、不写输入输出明细，
+// 调用方依据返回值决定是否回落实时计算，避免返回 inputs/outputs 全空的响应
+func (s *balanceConfigService) getHistoryCourtsParam(ctx context.Context, paramVo *api.BalanceParamVo, balanceManager *api.BalanceManager) bool {
 	// 查询输入参数
 	inputList, err := s.inputRepo.ListByControlManageId(ctx, balanceManager.ID)
 	if err != nil {
-		return
+		log.Printf("查询台区历史输入参数失败: managerId=%s, err=%v", balanceManager.ID, err)
+		return false
 	}
 
 	inputVoList := make([]*api.BalanceInputVo, 0)
@@ -603,13 +630,15 @@ func (s *balanceConfigService) getHistoryCourtsParam(ctx context.Context, paramV
 	// 查询输出参数
 	outputList, err := s.outputRepo.ListByControlManageId(ctx, balanceManager.ID)
 	if err != nil {
-		return
+		log.Printf("查询台区历史输出参数失败: managerId=%s, err=%v", balanceManager.ID, err)
+		return len(inputVoList) > 0
 	}
 	for _, output := range outputList {
 		output.ControlAreaType = output.ControlAreaID
 	}
 	paramVo.CourtsValue = counts
 	paramVo.Outputs = outputList
+	return len(inputVoList) > 0 || len(outputList) > 0
 }
 
 // SpecialHandleConfig 特殊处理配置（根据线路ID获取启用的平衡配置）
