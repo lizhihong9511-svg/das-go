@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
@@ -51,6 +52,10 @@ func InstallForecastModelRouter(router *gin.Engine) {
 	// ONNX 模型上传：把前端 multipart/form-data 透传到 das-python-forecast 的
 	// POST /api/upload_model。
 	g.POST("/uploadModel", forecastModelController.UploadModel)
+
+	// 模型模版下载：把入参透传到 das-python-forecast 的 POST /api/upload_model/download。
+	// 上游返回二进制模版文件 → 以附件形式下载；返回 JSON → 原样透传给前端。
+	g.POST("/downloadModelTemplate", forecastModelController.DownloadModelTemplate)
 
 	// 手动预测（按模型 id 触发）：服务端自行取历史 + 气象，调上游预测后落库。
 	// 用 GET 而非 POST：本接口无请求体、语义为"对既有资源触发动作"，与 /train、/apply 保持一致。
@@ -247,6 +252,92 @@ func (ctrl *ForecastModelController) UploadModel(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, nil, result)
+}
+
+// DownloadModelTemplate 下载模型模版：把入参透传到 das-python-forecast 的
+// POST /api/upload_model/download。
+//
+// 入参（JSON body，也可走 query / form）：
+//   - mrid                必填，业务标识
+//   - modelType           必填，模型类型（也兼容下划线写法 model_type）
+//   - algorithmType       必填，算法类型（也兼容下划线写法 algorithm_type）
+//   - isVariableLength    可选，是否变长序列（也兼容下划线写法 is_variable_length，默认 false）
+//
+// 行为：
+//  1. service 层转发上游，不落库、不改台账状态；
+//  2. 上游返回二进制模版文件（Content-Type 非 JSON）→ 以附件形式写回浏览器，
+//     文件名优先取上游 Content-Disposition，其次按 mrid/模型类型/算法类型生成；
+//  3. 上游返回 JSON → 去掉外层信封后把 data 透传给前端（无 data 时透传整个 body）。
+func (ctrl *ForecastModelController) DownloadModelTemplate(context *gin.Context) {
+	var req api.ModelTemplateDownloadRequest
+	// JSON body 优先（兼容驼峰 / 下划线两种字段名，见 api.ModelTemplateDownloadRequest）；
+	// 未带 JSON 时回落到 query / form（便于 a 标签直接下载）。
+	if strings.Contains(context.ContentType(), "application/json") {
+		if err := context.ShouldBindJSON(&req); err != nil {
+			response.WriteYfkResponse(context,
+				errors.WithCode(code.ErrBusinessCode, "请求参数解析失败: %v", err), nil)
+			return
+		}
+	} else if err := context.ShouldBind(&req); err != nil {
+		response.WriteYfkResponse(context,
+			errors.WithCode(code.ErrBusinessCode, "请求参数解析失败: %v", err), nil)
+		return
+	}
+	// query / form 兜底：JSON body 里只给了部分字段时，剩余字段允许从 query 补齐。
+	if req.Mrid == "" {
+		req.Mrid = context.Query("mrid")
+	}
+	if req.ModelType == "" {
+		req.ModelType = context.Query("modelType")
+		if req.ModelType == "" {
+			req.ModelType = context.Query("model_type")
+		}
+	}
+	if req.AlgorithmType == "" {
+		req.AlgorithmType = context.Query("algorithmType")
+		if req.AlgorithmType == "" {
+			req.AlgorithmType = context.Query("algorithm_type")
+		}
+	}
+
+	params := &httpclient.ModelTemplateParams{
+		Mrid:             req.Mrid,
+		ModelType:        req.ModelType,
+		AlgorithmType:    req.AlgorithmType,
+		IsVariableLength: req.IsVariableLength,
+	}
+
+	result, err := ctrl.forecastModelService.DownloadModelTemplate(context, params)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+
+	// 上游返回 JSON：原样透传业务数据。
+	if result.IsJSON {
+		if data, ok := result.BusinessData(); ok {
+			response.WriteYfkResponse(context, nil, data)
+			return
+		}
+		response.WriteYfkResponse(context, nil, result.Payload)
+		return
+	}
+
+	// 上游返回二进制模版文件：触发浏览器下载。
+	fileName := httpclient.ExtractFileName(result.ContentDisposition)
+	if fileName == "" {
+		fileName = fmt.Sprintf("模型模版_%s_%s_%s.onnx", params.Mrid, params.ModelType, params.AlgorithmType)
+	}
+	contentType := result.ContentType
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	context.Header("Content-Type", contentType)
+	context.Header("Content-Disposition", httpclient.BuildContentDisposition(fileName))
+	context.Header("Content-Length", strconv.Itoa(len(result.Content)))
+	if _, err := io.Copy(context.Writer, bytes.NewReader(result.Content)); err != nil {
+		log.Errorf("DownloadModelTemplate 写出响应失败: mrid=%s err=%v", params.Mrid, err)
+	}
 }
 
 // Delete 按 ID 物理删除预测模型，ID 从 query 参数 id 读取

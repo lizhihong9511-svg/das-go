@@ -1,5 +1,7 @@
 package api
 
+import "encoding/json"
+
 // ModelQueryPageDTO 模型分页查询 DTO。
 type ModelQueryPageDTO struct {
 	Page          *int64 `json:"page" form:"page"`
@@ -10,6 +12,65 @@ type ModelQueryPageDTO struct {
 	EndTime       string `json:"endTime" form:"endTime"`
 	ModelName     string `json:"modelName" form:"modelName"`
 	Status        string `json:"status" form:"status"`
+	SubregionMrid string `json:"subregionMrid" form:"subregionMrid"`
+}
+
+// ModelTemplateDownloadRequest 模型模版下载入参。
+//
+// 对应上游 das-python-forecast 的 POST /api/upload_model/download 请求体：
+//
+//	{
+//	    "mrid": "TAIQU_001",
+//	    "model_type": "Photovoltaic",
+//	    "algorithm_type": "LSTM",
+//	    "is_variable_length": false
+//	}
+//
+// 字段命名兼容两种风格：JSON body 优先按本服务前端习惯的驼峰解析
+// （modelType / algorithmType / isVariableLength），
+// 同时兼容上游样例中的下划线写法（model_type / algorithm_type / is_variable_length），
+// query / form 参数同样支持驼峰。
+type ModelTemplateDownloadRequest struct {
+	Mrid             string `json:"mrid"             form:"mrid"             mapstructure:"mrid"`
+	ModelType        string `json:"modelType"        form:"modelType"        mapstructure:"modelType"`
+	AlgorithmType    string `json:"algorithmType"    form:"algorithmType"    mapstructure:"algorithmType"`
+	IsVariableLength bool   `json:"isVariableLength" form:"isVariableLength" mapstructure:"isVariableLength"`
+}
+
+// UnmarshalJSON 兼容驼峰 / 下划线两种字段名。
+//
+// 上游样例用 model_type / algorithm_type / is_variable_length（下划线），
+// 而本服务其它前端接口惯用驼峰，这里两种都接受，避免前端按不同风格调用时解析失败。
+// 冲突时以驼峰为准。
+func (r *ModelTemplateDownloadRequest) UnmarshalJSON(data []byte) error {
+	type alias struct {
+		Mrid                 string `json:"mrid"`
+		ModelType            string `json:"modelType"`
+		ModelTypeSnake       string `json:"model_type"`
+		AlgorithmType        string `json:"algorithmType"`
+		AlgorithmTypeSnake   string `json:"algorithm_type"`
+		IsVariableLength     *bool  `json:"isVariableLength"`
+		IsVariableLengthSnak *bool  `json:"is_variable_length"`
+	}
+	var a alias
+	if err := json.Unmarshal(data, &a); err != nil {
+		return err
+	}
+	r.Mrid = a.Mrid
+	r.ModelType = a.ModelType
+	if r.ModelType == "" {
+		r.ModelType = a.ModelTypeSnake
+	}
+	r.AlgorithmType = a.AlgorithmType
+	if r.AlgorithmType == "" {
+		r.AlgorithmType = a.AlgorithmTypeSnake
+	}
+	if a.IsVariableLength != nil {
+		r.IsVariableLength = *a.IsVariableLength
+	} else if a.IsVariableLengthSnak != nil {
+		r.IsVariableLength = *a.IsVariableLengthSnak
+	}
+	return nil
 }
 
 // ForecastDataQueryDTO 预测数据查询 DTO（不分页，按时间范围跨月合并）。

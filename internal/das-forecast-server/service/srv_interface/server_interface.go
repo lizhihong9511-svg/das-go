@@ -30,6 +30,16 @@ type ForecastModelService interface {
 	// das-python-forecast 的 POST /api/upload_model，并由服务层负责拼装 params。
 	// 不做持久化，结果由 controller 直接回传给前端。
 	UploadModel(context *gin.Context, params *httpclient.UploadModelParams) (*httpclient.ModelUploadResult, error)
+	// DownloadModelTemplate 下载模型模版：把入参转发到 das-python-forecast 的
+	// POST /api/upload_model/download，并把上游响应原样带回（不落库、不改台账）。
+	//
+	// 语义：
+	//  - params 为空 / mrid、model_type、algorithm_type 缺失 → 业务错误；
+	//  - 上游返回二进制模板文件 → result.Content 承载字节、result.ContentDisposition
+	//    承载文件名提示，controller 透传为浏览器下载；
+	//  - 上游返回 JSON → result.IsJSON=true、result.Payload 承载原始响应体；
+	//  - 上游非 2xx → 返回业务错误（附带上游 message）。
+	DownloadModelTemplate(context *gin.Context, params *httpclient.ModelTemplateParams) (*httpclient.ModelTemplateResult, error)
 	// Delete 按 ID 物理删除预测模型
 	Delete(context *gin.Context, id string) (bool, error)
 	// Update 按 ID 更新预测模型字段

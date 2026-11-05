@@ -32,8 +32,8 @@ type JoinData struct {
 	Mrid string `json:"mrid"`
 	// 表码值
 	AlarmState int `json:"alarmState"`
-	// 告警值
-	AlarmValue int `json:"alarmValue"`
+	// 告警值：保留遥测小数。
+	AlarmValue float64 `json:"alarmValue"`
 	// 告警时间(毫秒时间戳),用于匹配历史记录
 	Time int64 `json:"time"`
 	// 详情类型,0无,1图形文件svg,2照片

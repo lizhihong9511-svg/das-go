@@ -144,6 +144,55 @@ func (f forecastModelService) UploadModel(context *gin.Context, params *httpclie
 	return result, nil
 }
 
+// DownloadModelTemplate 把模版下载入参转发到 das-python-forecast 的
+// POST /api/upload_model/download。
+//
+// 设计要点：
+//   - 与 UploadModel 共用同一上游（das-python-forecast）与同一基地址配置；
+//   - 本接口是"只读取模版"，不写台账、不落库，因此不做 UploadModel 那样的
+//     台账存在性预检；
+//   - 上游返回二进制模板文件时，result.Content 承载字节、result.ContentDisposition
+//     承载文件名提示，由 controller 透传为浏览器下载；
+//   - 上游返回 JSON 时，result.IsJSON=true、result.Payload 承载原始响应体，
+//     由 controller 决定透传内容。
+func (f forecastModelService) DownloadModelTemplate(context *gin.Context, params *httpclient.ModelTemplateParams) (*httpclient.ModelTemplateResult, error) {
+	if params == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "模版下载参数为空")
+	}
+
+	cli := httpclient.NewDefaultModelUploadClient()
+	result, err := cli.DownloadModelTemplate(context.Request.Context(), params)
+	if err != nil {
+		log.Errorf("DownloadModelTemplate 调用上游失败: mrid=%s err=%v", params.Mrid, err)
+		return nil, errors.WithCode(code.ErrBusinessCode, "下载模版到上游失败: %s", err.Error())
+	}
+	if result == nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "上游返回为空")
+	}
+	if result.HTTPStatus < 200 || result.HTTPStatus >= 300 {
+		msg := result.Message
+		if msg == "" {
+			msg = fmt.Sprintf("上游 HTTP %d", result.HTTPStatus)
+		}
+		log.Warnf("DownloadModelTemplate 上游返回非成功: mrid=%s status=%d message=%s",
+			params.Mrid, result.HTTPStatus, msg)
+		return result, errors.WithCode(code.ErrBusinessCode, "下载模版失败: %s", msg)
+	}
+	// JSON 响应额外校验上游业务码：HTTP 200 但 code != 200 同样算业务失败。
+	if bizCode := result.BusinessCode(); bizCode != 0 && bizCode != 200 {
+		msg := result.Message
+		if msg == "" {
+			msg = fmt.Sprintf("上游 code %d", bizCode)
+		}
+		log.Warnf("DownloadModelTemplate 上游业务码非成功: mrid=%s code=%d message=%s",
+			params.Mrid, bizCode, msg)
+		return result, errors.WithCode(code.ErrBusinessCode, "下载模版失败: %s", msg)
+	}
+	log.Infof("DownloadModelTemplate 上游返回成功: mrid=%s is_json=%v size=%d",
+		params.Mrid, result.IsJSON, len(result.Content))
+	return result, nil
+}
+
 // findModelByTuple 按 (mrid, model_type, algorithm_type) 三元组查询预测模型台账行。
 //
 // 设计意图：UploadModel 的存在性预检复用与 AddWithExcel 完全相同的唯一约束，
@@ -1117,6 +1166,9 @@ func (f forecastModelService) GetByMrid(context *gin.Context, mrid string) (*tba
 func (f forecastModelService) Page(context *gin.Context, dto api.ModelQueryPageDTO) ([]*tbaseforecastmodel.TBaseForecastModel, int64, error) {
 	var out []*tbaseforecastmodel.TBaseForecastModel
 	query := f.srv.Store().GetGORMDB().WithContext(context).Model(&tbaseforecastmodel.TBaseForecastModel{})
+	if dto.SubregionMrid != "" {
+		query = query.Where("subregion_mrid = ?", dto.SubregionMrid)
+	}
 	if dto.ModelName != "" {
 		query = query.Where("model_name LIKE ? or name LIKE ?", "%"+dto.ModelName+"%", "%"+dto.ModelName+"%")
 	}

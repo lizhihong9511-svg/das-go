@@ -10,6 +10,8 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"sync"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/config"
 	"git.utapp.cn/das-go/internal/das-config-server/errcode"
@@ -148,6 +150,7 @@ func run(opts *options.Options) app.RunFunc {
 			}
 		}
 		// MQTT（内部会初始化 ControlService，供 RegistrySubscribers 中的服务使用）
+		defer stopMqtt()
 		err = initMqtt(opts.MQTTOptions)
 		if err != nil {
 			return err
@@ -217,8 +220,8 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 		return err
 	}
 
-	// 订阅主题
-	err = mqtthandler.RegistrySubscribers(context.Background(), ins)
+	// 首次订阅成功后再启用重连订阅，避免 OnConnect 抢在 ControlService 初始化前执行。
+	err = mqtthandler.StartSubscriptions(context.Background(), ins)
 	if err != nil {
 		return err
 	}
@@ -226,6 +229,22 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 	log.Info("MQTT客户端初始化完成")
 
 	return nil
+}
+
+var mqttStopOnce sync.Once
+
+func stopMqtt() {
+	mqttStopOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := mqtthandler.StopSubscriptions(ctx); err != nil {
+			log.Errorf("停止MQTT订阅重试失败: %v", err)
+		}
+		// Disconnect also stops Paho's reconnect loop when the broker is offline.
+		if mqttclient.Cli.Client != nil {
+			mqttclient.Cli.Client.Disconnect(1000)
+		}
+	})
 }
 
 //go:embed migrations

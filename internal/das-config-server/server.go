@@ -99,6 +99,13 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 		log.Info("定时任务总开关已关闭或负荷计算任务未启用，跳过初始化")
 	}
 
+	// 启动逻辑点定时计算任务：按 period 分组调度，表达式求值后写入 Redis
+	if cfg.ScheduledTasks.Enabled && cfg.ScheduledTasks.CalcEvalTask.Enabled {
+		listener.InitCalcEvalTaskOnStartup(svc, &cfg.ScheduledTasks.CalcEvalTask)
+	} else {
+		log.Info("定时任务总开关或逻辑点计算任务未启用，跳过初始化")
+	}
+
 	// 创建定时任务管理器
 	manager := jobs.NewManager(svc, cfg.ScheduledTasks, jobs.RuntimeDependencies{StorageTask: storageTask})
 	cacheService := svc.CacheService()
@@ -139,6 +146,8 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
+		// Stop MQTT callbacks and retries before closing their business dependencies.
+		stopMqtt()
 		//// rocketmq生产者和消费者停止
 		//rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
 		//rocketmqIns.Shutdown()

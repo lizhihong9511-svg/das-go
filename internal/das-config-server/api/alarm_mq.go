@@ -61,8 +61,8 @@ type JoinData struct {
 	Mrid *string `json:"mrid"`
 	// 表码值
 	AlarmState *int `json:"alarmState"`
-	// 告警值
-	AlarmValue *int `json:"alarmValue"`
+	// 告警值：保留遥测小数。
+	AlarmValue *float64 `json:"alarmValue"`
 	// 告警时间,用于匹配历史记录
 	Time *int64 `json:"time"`
 	// 详情类型,0无,1图形文件svg,2照片
@@ -103,8 +103,8 @@ type AlarmData struct {
 	MridType *int `json:"mridType"`
 	// 测量类型
 	MeasureType *int `json:"measureType"`
-	// 报警值
-	AlarmValue *int `json:"alarmValue"`
+	// 报警值：遥测允许小数，遥信使用 0/1。
+	AlarmValue *float64 `json:"alarmValue"`
 	// 告警描述
 	Desc *string `json:"desc"`
 	// 报警类型
@@ -329,6 +329,8 @@ func (m *GridYkresq) GridYkDataDigest() string {
 //   - DAS_GO_CONTROL_AUTH_MODE=strict(默认):必须验签通过,否则拒绝
 //   - legacy/off:跳过(与遥控入口口径一致,#8 已有 ERROR 告警),仅限联调/本地调试
 //   - 密钥缺失(fail-closed):拒绝
+//
+// 返回:(是否放行, 失败原
 // 返回:(是否放行, 失败原因)。
 func (m *GridYkresq) VerifyHMAC() (bool, string) {
 	if !goCtrlUtil.IsHmacCheckEnabled() {

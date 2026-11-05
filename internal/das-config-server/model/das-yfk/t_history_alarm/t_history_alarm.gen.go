@@ -61,8 +61,8 @@ type THistoryAlarm struct {
 	Level int `gorm:"column:level;comment:告警级别" json:"level" valid:"level"`
 	// 告警点所属厂站
 	StationMrid string `gorm:"column:station_mrid;comment:告警点所属厂站" json:"stationMrid" valid:"stationMrid"`
-	// 告警值
-	Value int `gorm:"column:value;comment:告警值" json:"value" valid:"value"`
+	// 告警值：遥测允许小数，遥信使用 0/1。
+	Value float64 `gorm:"column:value;comment:告警值" json:"value" valid:"value"`
 	// 告警状态
 	State int `gorm:"column:state;comment:告警状态" json:"state" valid:"state"`
 	// 拓展字段

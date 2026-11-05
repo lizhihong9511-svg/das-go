@@ -100,8 +100,8 @@ type HistoryAlarmVO struct {
 	StationMrid *string `json:"stationMrid"`
 	// 所属厂站名称
 	StationName *string `json:"stationName"`
-	// 告警值
-	Value *int `json:"value"`
+	// 告警值：保留遥测小数。
+	Value *float64 `json:"value"`
 	// 告警状态
 	State *int `json:"state"`
 	// 拓展字段

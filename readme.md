@@ -1,8 +1,46 @@
 # 目录
+- [服务启动](#服务启动)
 - [服务之间的调用使用http调用方式](#服务之间的调用使用http调用方式)
 - [数据库初始化](#数据库初始化)
 - [NATS消息中间件使用指南](#NATS消息中间件使用指南)
 
+
+### 服务启动
+
+从仓库根目录启动配置服务：
+
+```powershell
+go run ./cmd/das-config-server -c ./configs/das-config-server.yaml
+```
+
+GoLand 选择共享运行配置 **das-config-server (NATS)**，配置文件位于 `.run/das-config-server.run.xml`。手动创建配置时，Run kind 选择 Package，Package path 填 `git.utapp.cn/das-go/cmd/das-config-server`，Working directory 为项目根目录，Program arguments 为 `-c ./configs/das-config-server.yaml`。
+
+各服务的标准入口位于 `cmd/<service>/`。根目录的 `main.go` 同时提供配置服务的兼容入口，因此旧的 `git.utapp.cn/das-go` 包启动配置和以下命令也会运行配置服务：
+
+```powershell
+go run . -c ./configs/das-config-server.yaml
+```
+
+原根目录的 `test_basic_alarm_producer.go` 是独立的 RocketMQ 测试消息生产者，现移至 `tools/rocketmq-consumer-check/main.go`；仅手动验证 RocketMQ 时运行 `go run ./tools/rocketmq-consumer-check`，该工具会连接 RocketMQ 并发送测试消息。
+
+配置服务通过 `mq.type: nats` 使用 `nats` 配置段中的连接信息。上游生产者也需向 NATS 发布对应 subject，当前订阅为 `BASIC_ALARM`、`ZNYFK_DTCHG.YXCHG`、`ZNYFK_HISTORY.OPERATE`、`ZNYFK_ALARMMESSAGE_REV.ALARM`。正常启动日志会显示 `业务消费链: NATS (mq.type=nats)` 和 `NATS消费者注册并启动完成`。
+
+默认日志写入 `stdout/stderr`，可直接在 Windows 或 Linux 启动。需要文件日志时设置 `DAS_LOG_OUTPUT_PATHS` 和 `DAS_LOG_ERROR_OUTPUT_PATHS`，并先创建日志目录；Windows 绝对文件路径使用 `winfile:///E:/path/to/log.log` 格式。不要在 Windows 本地配置中直接使用容器里的 `/app/logs/...` 路径。
+
+#### NATS 告警模拟
+
+在 NATS Desktop 中选择与服务 `nats.url` 相同的服务器，并将 `AlarmEvent` 消息发送到完整主题 `ZNYFK_ALARMMESSAGE_REV.ALARM`。
+
+- `data.alarmSaveFlag: 1` 才写入 `t_history_alarm`；`0` 表示不保存。
+- `data.publishFlag: 1` 控制前端推送，不会自动开启历史保存。
+- `mridType: 6` 的计算点告警允许 `equipmentMrid` 为空；设备和 `subregionMrid` 均缺失时，通过 `stationMrid` 查询厂站并补全所属子区域，保留消息已有的子区域，不关联其他设备。
+- 遥测 `alarmValue` 支持小数（如 `430.0`、`430.75`）；存量库的 `t_history_alarm.value` 若仍为 `INT`，需按[数值类型修复说明](docs/telemetry_alarm_value_fix.md)同步调整字段并更新全部同组消费者。
+- `data.time` 使用毫秒时间戳，查询历史告警时应覆盖该时间，而不是发送测试消息的当前时间。
+- NATS 的 `success: true` 回复表示消息处理器已接收并提交任务，数据库结果需要另行查询确认。
+
+同一主题、同一队列组的多个服务实例会分摊消息，因此只观察本地日志不能判断消息是否已被其他实例消费。修复版本需要同步到同组各消费者；仅修改队列组会让不同组分别收到消息，连接同一业务库时可能产生重复记录。
+
+`AlarmEvent` 的历史记录与 `BASIC_ALARM` 主题维护的基础告警记录属于不同处理链，模拟时应查询对应的表和接口。
 
 ### 服务之间的调用使用http调用方式
 服务之间的调用使用http调用方式，统一使用json格式进行数据交换。API调用方式的逻辑写在:   

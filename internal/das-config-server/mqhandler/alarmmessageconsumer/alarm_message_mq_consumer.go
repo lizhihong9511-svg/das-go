@@ -346,16 +346,25 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 		return
 	}
 
-	// 二次转一次
-	equipmentService := srv.EquipmentService()
-	if equipmentService != nil {
-		// 创建一个最小的gin.Context用于调用GetChildren
-		// GetChildren内部使用r.db.WithContext(c)，需要gin.Context
-		ginCtx := &gin.Context{}
-		// 创建一个http.Request并附加context
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "", nil)
-		ginCtx.Request = req
+	// 厂站和设备服务使用 gin.Context，保留后台任务的超时上下文。
+	ginCtx := &gin.Context{}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "", nil)
+	ginCtx.Request = req
 
+	if alarmData.EquipmentMrid == "" {
+		// 逻辑点可以没有设备；只补全缺失的子区域，不查询空父设备。
+		if alarmData.SubregionMrid == "" {
+			if stationService := srv.StationService(); stationService != nil {
+				station, found := stationService.GetById(ginCtx, alarmData.StationMrid)
+				if found && station != nil {
+					alarmData.SubregionMrid = station.SubregionMrid
+				} else {
+					log.Warnf("根据厂站补全告警子区域失败: stationMrid=%s, alarmMrid=%s", alarmData.StationMrid, alarmData.Mrid)
+				}
+			}
+		}
+	} else if equipmentService := srv.EquipmentService(); equipmentService != nil {
+		// 二次转一次，同时保留原二次设备标识。
 		equipmentList, err := equipmentService.GetChildren(ginCtx, alarmData.StationMrid, alarmData.EquipmentMrid)
 		if err == nil && len(equipmentList) > 0 {
 			convertSecondaryEquipmentToPrimary(alarmData, equipmentList[0].Mrid, equipmentList[0].Name)
@@ -365,7 +374,7 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 	// 读取缓存配置，判断是否推送前端
 	redisMgr := datasource.GetRedisManager()
 
-	if redisMgr != nil {
+	if redisMgr != nil && alarmData.SubregionMrid != "" {
 		redisClient, err := redisMgr.GetClient("DB0")
 		if err == nil {
 			baseRegionKey := tBaseSubRegionKey + alarmData.SubregionMrid
@@ -461,7 +470,7 @@ func getAlarmData(ctx context.Context, srv srv_interface.Service, alarmMessagePu
 
 	// 从Redis获取设备信息
 	redisMgr := datasource.GetRedisManager()
-	if redisMgr != nil {
+	if redisMgr != nil && alarmData.EquipmentMrid != "" {
 		redisClient, err := redisMgr.GetClient("DB0")
 		if err == nil {
 			deviceKey := fmt.Sprintf("t_base_equipment:%s", alarmData.EquipmentMrid)
