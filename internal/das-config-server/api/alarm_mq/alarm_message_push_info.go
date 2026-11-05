@@ -40,8 +40,8 @@ type AlarmData struct {
 	MridType int `json:"mridType"`
 	// 测量类型
 	MeasureType int `json:"measureType"`
-	// 报警值
-	AlarmValue int `json:"alarmValue"`
+	// 报警值：遥测允许小数，遥信使用 0/1。
+	AlarmValue float64 `json:"alarmValue"`
 	// 告警描述
 	Desc string `json:"desc"`
 	// 报警类型
@@ -76,7 +76,7 @@ type AlarmData struct {
 	ProfessionType int `json:"professionType"`
 	// 是否推送
 	PublishFlag int `json:"publishFlag"`
-	// 存盘标志
+	// 存盘标志：1 写入历史告警，0 不保存；与 PublishFlag 的推送开关相互独立。
 	AlarmSaveFlag int `json:"alarmSaveFlag"`
 	// 告警类别
 	AlarmCategory string `json:"alarmCategory"`

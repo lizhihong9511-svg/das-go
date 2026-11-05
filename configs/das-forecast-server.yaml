@@ -1,5 +1,13 @@
 # das-forecast-server 全配置
 
+# 公共国际化：复用共享环境变量 DAS_CONFIG_SERVER（或已有 client.das-config-server.http.base-path）。
+# 数据查询地址不是翻译中心地址；字段规则由 config 统一管理。
+i18n:
+  display:
+    enabled: true
+  remote:
+    enabled: true
+
 # RESTful 服务配置
 server:
   name: "das-go-forecast" # 服务名称，用于服务注册
@@ -15,29 +23,29 @@ insecure:
   bind-port: 41142 # 提供非安全认证的监听端口，默认为 8080
 
 datasource:
-  - name: forecast
-    database: D:/data/forecast.db # 系统所用的数据库名
-    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.52.184}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
-    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
-    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
-    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
-    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-    log-level: 2 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-    auto-migrate: true
-    sql-migrate: true
 #  - name: forecast
-#    database: yfk_forecast # 系统所用的数据库名
-#    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+#    database: D:/data/forecast.db # 系统所用的数据库名
+#    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
 #    host: ${DM_HOST:192.168.52.184}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
 #    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
 #    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
 #    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
 #    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
 #    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-#    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-#    auto-migrate: false
+#    log-level: 2 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+#    auto-migrate: true
+#    sql-migrate: true
+  - name: forecast
+    database: das_forecast_go # 系统所用的数据库名
+    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    host: ${DM_HOST:192.168.52.152}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
+    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
+    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+    auto-migrate: true
 
 
 rocketmq:
@@ -70,7 +78,7 @@ redis:
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://${EMQX_HOST:192.168.59.164}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.52.184}:${EMQX_PORT:1883}
   sender:
     clientId: das-forecast-server-mqttProducer
   receiver:
@@ -117,11 +125,67 @@ das-forecast-biz:
     host: ${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}
     port: ${DAS_FORECAST_PYTHON_SERVER_PORT:5100}
 
+# 预测模型训练开关。
+#   - 展示服务器（与其它业务共用一台机）通常训练会抢占大量 CPU/内存，
+#     直接关闭训练入口可以避免无谓的资源挤占和服务卡顿。
+#   - 关闭后：HTTP /config/forecast/model/train 直接返回业务错误，
+#     不进入训练前置流程（DB select / Excel 解析 / 抢占 Training 状态）。
+#   - 默认 true（开启），与历史行为一致；展示服务器部署时按需改为 false
+#     或通过环境变量 FORECAST_TRAIN_ENABLED=false 覆盖。
+forecast_train:
+  enabled: ${FORECAST_TRAIN_ENABLED:true}
+  # 关闭时的拒绝原因（可选）；为业务方解释清楚"为什么不能训练"，避免
+  # 误以为"系统坏了"。留空时使用默认文案。
+  deny_message: "训练入口已被关闭（forecast_train.enabled=false），如需训练请在配置文件 / 环境变量中开启"
+
+# 预测定时任务开关（每日 23:55 触发预测落库）。
+#   - 展示服务器 / 演示环境通常希望"上传模型/查看结果"但不想每天定时跑预测
+#     （避免数据库写入、服务调度开销）。将 enabled 设为 false 即可禁用。
+#   - 默认 true（开启），与历史行为一致；关闭后：
+#       PredictionTask.Start() 直接 log "prediction task disabled" 退出，
+#       不进入 runOnce、不写 forecast_data_* 表、不调度下一次 timer。
+#   - 环境变量 PREDICTION_TASK_ENABLED 可覆盖（true/false 字符串）。
+#   - cron / lookback 同样可在此调整；cron 为 6 段式（秒 分 时 日 月 周）。
+prediction_task:
+  enabled: ${PREDICTION_TASK_ENABLED:false}
+  cron: "0 30 0 * * *"   # 每日 00:30:00 触发（排在 00:05 历史实时数据补数任务之后）
+  lookback: 7            # 回看天数（取过去 7 天历史负荷作为预测入参）
+
+# 未来 7 日预测定时任务：对已 Apply 的模型预测未来 7 日数据（每日 00:15 触发）。
+# 排在 00:05 历史补数之后、00:20 准确率统计之前，保证历史窗口数据已就绪。
+predict7d_task:
+  enabled: ${PREDICT7D_TASK_ENABLED:false}
+  cron: "0 15 0 * * *"   # 每日 00:15:00 触发
+  lookback: 7            # 回看天数（load_data = 过去 7 天 × 96 = 672 点）
+  days: 7                # 预测天数（forecast_temp/irradiance = 96 × 7 = 672 点）
+  # 启动补跑开关：true = 服务启动时立即执行一次（幂等，预测窗口已有数据则跳过），
+  # false = 启动时不执行，仅按 cron 调度。
+  run_on_startup: ${PREDICT7D_TASK_RUN_ON_STARTUP:true}
+
+# 预测准确率（accuracy）阈值配置。
+#
+# 准确率口径 = 命中点数 / 96 × 100（一天 96 个 15min 时点，命中占比）。
+# 命中判定（混合阈值）：|预测值-实际值| <= max(absFloor, rel_error_ratio × |实际值|)
+#   其中 absFloor = 当日真实值峰值 × floor_ratio（随台区容量自动伸缩）。
+#   - 低出力段（夜间/低谷）走 absFloor，避免相对误差分母塌缩；
+#   - 高出力段走相对误差，保证精度要求；
+#   - 实际值为 0 且预测值也为 0 → 误差=0 → 命中。
+#
+#   - rel_error_ratio：命中判定的相对误差阈值，取值 (0,1]。默认 0.05（±5%）。
+#     按考核要求调整即可（如 ±10% 配 0.1）。
+#   - floor_ratio：绝对误差地板 absFloor 占当日真实值峰值的比例，取值 [0,1]。默认 0.05（5%）。
+#     调大 → 低出力段判定更宽松；调为 0 → 退化为纯相对误差（夜间易失真）。
+#
+# 留空 / 未配置时使用上述默认值，保证平滑上线。
+forecast_accuracy:
+  rel_error_ratio: ${FORECAST_ACCURACY_REL_ERROR_RATIO:0.05}
+  floor_ratio: ${FORECAST_ACCURACY_FLOOR_RATIO:0.05}
+
 yfk-common-dataquery:
   http:
     base-path: ${YFK_DATAQUERY_SERVER:http://localhost:41151}
 
-das-python-forecast:
+192.168.52.152:
   http:
     base-path: ${DAS_PYTHON_FORECAST:http://localhost:5100}
 
@@ -142,32 +206,16 @@ das-python-forecast:
 #   Go 端 → 用 (model_type, algorithm_type) 拼 "{model_type}:{algorithm_type}" 当 key 查下表
 #         → 拿到完整 URL 后 POST 过去（host 由 DNS 解析）
 forecast_train_urls:
-  Photovoltaic:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer/load_forecast/train"
-  Photovoltaic:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer_v2/load_forecast/train"
-  Photovoltaic:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm/load_forecast/train"
-  Photovoltaic:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm_v2/load_forecast/train"
-  Photovoltaic:TCN: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn/load_forecast/train"
-  Photovoltaic:TCN:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn_v2/load_forecast/train"
-  Load:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_forecast_lstm/load_forecast/train"
-  Load:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_lstm_v2/load_forecast/train"
-  Load:TCN: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/tcn/load_forecast/train"
-  Load:TCN:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/tcn_v2/load_forecast/train"
-  Load:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_transformer/load_forecast/train"
-  Load:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_transformer_v2/load_forecast/train"
+  Photovoltaic:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:192.168.52.152}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_slot_transformer/load_forecast/train"
+  Photovoltaic:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:192.168.52.152}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_slot_lstm/load_forecast/train"
+  Load:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:192.168.52.152}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_slot_lstm/load_forecast/train"
+  Load:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:192.168.52.152}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_slot_transformer/load_forecast/train"
 
 forecast_predict_urls:
-  Photovoltaic:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer/load_forecast/predict"
-  Photovoltaic:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_transformer_v2/load_forecast/predict"
-  Photovoltaic:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm/load_forecast/predict"
-  Photovoltaic:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_lstm_v2/load_forecast/predict"
-  Photovoltaic:TCN: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn/load_forecast/predict"
-  Photovoltaic:TCN:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_tcn_v2/load_forecast/predict"
-  Load:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_forecast_lstm/load_forecast/predict"
-  Load:LSTM:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_lstm_v2/load_forecast/predict"
-  Load:TCN: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/tcn/load_forecast/predict"
-  Load:TCN:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/tcn_v2/load_forecast/predict"
-  Load:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_transformer/load_forecast/predict"
-  Load:Transform:fixedNd: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:127.0.0.1}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_transformer_v2/load_forecast/predict"
+  Photovoltaic:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:192.168.52.152}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_slot_transformer/load_forecast/predict"
+  Photovoltaic:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:192.168.52.152}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/pv_slot_lstm/load_forecast/predict"
+  Load:LSTM: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:192.168.52.152}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_slot_lstm/load_forecast/predict"
+  Load:Transform: "http://${DAS_FORECAST_PYTHON_SERVER_HOST:192.168.52.152}:${DAS_FORECAST_PYTHON_SERVER_PORT:5100}/api/load_slot_transformer/load_forecast/predict"
 
 
 

@@ -60,6 +60,7 @@ type QueryEquipmentService interface {
 	GetStatisticData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.StatisticsDataVO, error)
 	ListPointInfoByDevices(ctx context.Context, params *api.ObjectDataDTO) ([]*api.DeviceObject, error)
 	GetDtYc(ctx context.Context, stationMrid, bayMrids, equipmentMrids, types, keyword string) ([]*api.YcPageVo, error)
+	GetDtYx(ctx context.Context, stationMrid, bayMrids, equipmentMrids, types, keyword string) ([]*dataquery_api.YxPageVo, error)
 	GetRangeData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.RangeDataVO, error)
 	GetAdjustRange(ctx context.Context, powerAreaMrid string) (*api.RangeDataVO, error)
 	GetHistoryRecordVoList(ctx context.Context, mridList []string, beginTime, endTime string) ([]*api.HistoryRecordVo, error)
@@ -144,6 +145,7 @@ type ScadaYxService interface {
 }
 
 type RemoteControlService interface {
+	SendYkCmd(ctx context.Context, ctrlReqInfo *model.CtrlReqInfo) (string, error)
 	SendPwYkCmd(ctx context.Context, ctrlReqInfo *model.CtrlReqInfo) (string, error)
 	SendPwParamCmd(ctx context.Context, paramReqInfo *model.PWParamReqInfo) (string, error)
 }
@@ -155,6 +157,8 @@ type BaseTagService interface {
 
 type NewTagService interface {
 	QueryTagsByDeviceId(ctx context.Context, status, deviceId string) ([]*dasbasicapi.TagDTO, error)
+	QueryTagsByDeviceIds(ctx context.Context, status string, deviceIds []string) ([]*dasbasicapi.BaseTagDeviceDTO, error)
+	QueryTagsByGraphId(ctx context.Context, graphId string) ([]*dasbasicapi.BaseTagDeviceDTO, error)
 }
 
 type TopoToolboxService interface {

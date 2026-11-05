@@ -29,8 +29,11 @@ type FaultRecoveryService interface {
 	// QueryRelationshipOfSwitchByGraphId 查询指定图中开关之间的拓扑关系。
 	QueryRelationshipOfSwitchByGraphId(ctx context.Context, graphId string) (*api.TopoRelationshipDTO, error)
 
-	// SearchFaultUpstreamBreakerById 根据节点 ID 查找上游故障断路器（仅返回第一个）。
-	SearchFaultUpstreamBreakerById(ctx context.Context, id string) (*api.SwitchDTO, error)
+	// SearchFaultUpstreamBreakerByIdV2 根据节点 ID 查找上游故障断路器（仅返回第一个）。
+	SearchFaultUpstreamBreakerByIdV2(ctx context.Context, id string) (*api.SwitchDTO, error)
+
+	// SearchFaultUpstreamBreakerById 根据图 ID + 节点 ID 查找上游故障断路器列表。
+	SearchFaultUpstreamBreakerById(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error)
 
 	// QueryLowVoltageSwitchByFaultAreaSwitchId 查询故障区域开关下的低压开关列表。
 	QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, graphId string, switchId string) ([]*api.SwitchDTO, error)
@@ -74,6 +77,19 @@ type FaultRecoveryService interface {
 
 	// GetDeviceElectricSides 获取设备电气侧（电气方向识别）。
 	GetDeviceElectricSides(ctx context.Context, graphId string, switchId string) ([]*api.DeviceElectricSide, error)
+
+	// SearchFaultUpstreamSwitchListById 查找上游开关列表（不过滤路径闭合状态，返回路径上全部开关）。
+	SearchFaultUpstreamSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
+
+	// SearchFaultAreaSwitchListById 查找故障区域开关列表（无需图ID，按同图约束定位）。
+	SearchFaultAreaSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
+
+	// SearchFaultDownstreamLinkSwitchListById 查找下游联络开关列表（无需图ID，按同图约束定位，返回全部）。
+	SearchFaultDownstreamLinkSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
+
+	// QueryDownStreamACLineSegmentBySwitchId 查询指定开关下游的交流线段（终端）。
+	// 对应Java: GraphOperationServiceImpl.queryDownStreamACLineSegmentBySwitchId
+	QueryDownStreamACLineSegmentBySwitchId(ctx context.Context, graphId, switchId string) (*api.NodeDTO, error)
 }
 
 // faultRecoveryServiceImpl 故障恢复服务实现
@@ -191,11 +207,11 @@ func (f *faultRecoveryServiceImpl) QueryRelationshipOfSwitchByGraphId(ctx contex
 	return &api.TopoRelationshipDTO{Nodes: nodes, Relationship: tmpResult}, nil
 }
 
-func (f *faultRecoveryServiceImpl) SearchFaultUpstreamBreakerById(ctx context.Context, id string) (*api.SwitchDTO, error) {
+func (f *faultRecoveryServiceImpl) SearchFaultUpstreamBreakerByIdV2(ctx context.Context, id string) (*api.SwitchDTO, error) {
 	start := time.Now()
-	dasmiddleware.InfofCtx(ctx, "[故障定位] 开始 SearchFaultUpstreamBreakerById id=%s", id)
+	dasmiddleware.InfofCtx(ctx, "[故障定位] 开始 SearchFaultUpstreamBreakerByIdV2 id=%s", id)
 	defer func() {
-		dasmiddleware.InfofCtx(ctx, "[故障定位] 结束 SearchFaultUpstreamBreakerById id=%s elapsed=%dms", id, time.Since(start).Milliseconds())
+		dasmiddleware.InfofCtx(ctx, "[故障定位] 结束 SearchFaultUpstreamBreakerByIdV2 id=%s elapsed=%dms", id, time.Since(start).Milliseconds())
 	}()
 	query := "MATCH path = (a {id: $id})-[:Connect*]->(b:Breaker {PSRType:'PD_30500000'})\n" +
 		"WHERE a.fileName=b.fileName AND ALL(node IN nodes(path) WHERE NOT EXISTS(node.normalOpen) OR (EXISTS(node.normalOpen) AND node.normalOpen = 'false'))\n" +
@@ -212,6 +228,54 @@ func (f *faultRecoveryServiceImpl) SearchFaultUpstreamBreakerById(ctx context.Co
 	}
 	dasmiddleware.WarnfCtx(ctx, "[故障定位] 未找到上游断路器 id=%s", id)
 	return nil, errors.WithCode(code.ErrBusinessCode, "未找到上游断路器")
+}
+
+// SearchFaultUpstreamBreakerById 根据图ID和开关ID查找上游故障断路器列表。
+//
+// 从目标开关出发查找通往变电站母线（BusbarSection 且 EquipmentContainer 以 PD_30000000_ 开头）
+// 的最短路径，要求路径上所有节点均闭合（normalOpen 不存在或为 'false'），
+// 返回路径上类型为 Breaker/LoadBreakSwitch 的开关（按节点 ID 去重，保持路径顺序）。
+func (f *faultRecoveryServiceImpl) SearchFaultUpstreamBreakerById(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error) {
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "graphId不能为空")
+	}
+	if id == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "id不能为空")
+	}
+	query := "MATCH (a {id: $id}), (b:BusbarSection)\n" +
+		"WHERE a.fileName CONTAINS $graphId AND b.fileName CONTAINS $graphId AND b.EquipmentContainer STARTS WITH 'PD_30000000_'\n" +
+		"WITH shortestPath((a)-[:Connect*1..200]->(b)) as path\n" +
+		"WHERE ALL(node IN nodes(path) WHERE NOT EXISTS(node.normalOpen) OR (EXISTS(node.normalOpen) AND node.normalOpen = 'false'))\n" +
+		"WITH nodes(path) AS pathNodes WITH [node IN pathNodes WHERE 'Switch' IN labels(node)] AS switchNodes RETURN switchNodes"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId, "id": id}, nil)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*api.SwitchDTO, 0)
+	seen := make(map[string]struct{})
+	if queryResult.Next() {
+		record := queryResult.Record()
+		switchNodes, _ := record.Get("switchNodes")
+		nodeArr, ok := switchNodes.([]interface{})
+		if !ok {
+			return result, nil
+		}
+		for _, item := range nodeArr {
+			node, err := convertToGraphNode(item)
+			if err != nil {
+				continue
+			}
+			if node.Type != "Breaker" && node.Type != "LoadBreakSwitch" {
+				continue
+			}
+			if _, exists := seen[node.ID]; exists {
+				continue
+			}
+			seen[node.ID] = struct{}{}
+			result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+		}
+	}
+	return result, nil
 }
 func (f *faultRecoveryServiceImpl) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, graphId string, switchId string) ([]*api.SwitchDTO, error) {
 	query := "MATCH (a:Breaker {PSRType: 'PD_30500000'}),(b:EnergySource) WHERE a.fileName CONTAINS $graphId AND b.fileName CONTAINS $graphId \n" +
@@ -314,6 +378,48 @@ func (f *faultRecoveryServiceImpl) QueryBusbarSectionPathBySwitchId(ctx context.
 
 }
 
+// QueryDownStreamACLineSegmentBySwitchId 查询指定开关下游的交流线段（终端）。
+// 对应Java: MATCH (a:BusbarSction), (b:ACLineSegment) WHERE a.fileName CONTAINS graphId
+// AND a.fileName STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS graphId
+// WITH SHORTESTPATH((a)-[:Connect*1..N]->(b)) AS path,b
+// WHERE nodes(path)[LENGTH(path)-2].id=switchId RETURN b LIMIT 1
+// 说明：Java侧母线标签写作 BusbarSction（疑似拼写笔误），Go侧图库统一使用 BusbarSection。
+// 搜索深度对齐代码库中既有 SHORTESTPATH 用法，固定 200（对应Java ParamProvider.getSearchLength()）。
+func (f *faultRecoveryServiceImpl) QueryDownStreamACLineSegmentBySwitchId(ctx context.Context, graphId, switchId string) (*api.NodeDTO, error) {
+	_ = ctx
+	if switchId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "开关ID不能为空")
+	}
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图形ID不能为空")
+	}
+	query := "MATCH (a:BusbarSection), (b:ACLineSegment)\n" +
+		"WHERE a.fileName CONTAINS $graphId AND a.fileName STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId\n" +
+		"WITH SHORTESTPATH((a)-[:Connect*1..200]->(b)) AS path,b\n" +
+		"WHERE path IS NOT NULL AND nodes(path)[LENGTH(path)-2].id=$switchId\n" +
+		"RETURN b LIMIT 1"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId, "switchId": switchId}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !queryResult.Next() {
+		return nil, nil
+	}
+	record := queryResult.Record()
+	b, _ := record.Get("b")
+	node, err := convertToGraphNode(b)
+	if err != nil {
+		return nil, err
+	}
+	return &api.NodeDTO{
+		ID:      node.ID,
+		Name:    node.Name,
+		Type:    node.Type,
+		MRID:    node.GetProperty("mRID"),
+		GraphID: node.GetProperty("fileName"),
+	}, nil
+}
+
 func (f *faultRecoveryServiceImpl) QueryNodeByIds(ctx context.Context, ids []string) ([]*api.NodeDTO, error) {
 	nodes, err := f.srv.TopoToolbox().GetGraphNodeByIds(ctx, ids)
 	if err != nil {
@@ -397,30 +503,112 @@ func (f *faultRecoveryServiceImpl) SearchFaultUpstreamOpenSwitchById(ctx context
 }
 
 func (f *faultRecoveryServiceImpl) SearchFaultAreaSwitchBySwitchId(ctx context.Context, graphId string, id string) ([]*api.SwitchDTO, error) {
+	if graphId == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "图形ID为空")
+	}
+	if id == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "开关ID为空")
+	}
 	start := time.Now()
 	dasmiddleware.InfofCtx(ctx, "[故障定位] 开始 SearchFaultAreaSwitchBySwitchId graphId=%s id=%s", graphId, id)
 	defer func() {
 		dasmiddleware.InfofCtx(ctx, "[故障定位] 结束 SearchFaultAreaSwitchBySwitchId graphId=%s id=%s elapsed=%dms", graphId, id, time.Since(start).Milliseconds())
 	}()
-	query := "MATCH (a:BusbarSection), (b) WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId AND (b.type='Breaker' OR b.type='LoadBreakSwitch')\n" +
+	// 对齐 Java searchFaultAreaSwitchBySwitchId：query1 按 id 直查，query2 沿母线最短路径找相邻开关，两结果合并、按 BaseVoltage=PD_BaseVoltage_22 过滤去重
+	query1 := "MATCH (b {id: $id}) RETURN b"
+	query2 := "MATCH (a:BusbarSection), (b) WHERE a.fileName CONTAINS $graphId AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND b.fileName CONTAINS $graphId AND (b.type='Breaker' OR b.type='LoadBreakSwitch')\n" +
 		"WITH SHORTESTPATH((a)-[:Connect*1..200]->(b)) as path\n" +
 		"WHERE path IS NOT NULL WITH nodes(path) AS pathNodes\n" +
 		"WITH [node IN pathNodes WHERE 'Breaker'=node.type OR 'LoadBreakSwitch'=node.type] AS breakerNodes\n" +
 		"WHERE none(n in breakerNodes WHERE n.normalOpen IS NOT NULL AND n.normalOpen = 'true' AND n <> last(breakerNodes)) UNWIND range(0, size(breakerNodes) - 2) AS i\n" +
 		"WITH breakerNodes[i] AS currentBreaker, breakerNodes[i + 1] AS b WHERE currentBreaker.id = $id RETURN b"
-	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId, "id": id}, nil)
+	var result = make([]*api.SwitchDTO, 0)
+	seen := make(map[string]struct{})
+	for _, query := range []string{query1, query2} {
+		queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"graphId": graphId, "id": id}, nil)
+		if err != nil {
+			return nil, err
+		}
+		for queryResult.Next() {
+			record := queryResult.Record()
+			b, ok := record.Get("b")
+			if !ok {
+				continue
+			}
+			node, err := convertToGraphNode(b)
+			if err != nil || node == nil {
+				continue
+			}
+			if node.Properties["BaseVoltage"] != "PD_BaseVoltage_22" {
+				continue
+			}
+			nodeId := node.Properties["id"]
+			if _, dup := seen[nodeId]; dup {
+				continue
+			}
+			seen[nodeId] = struct{}{}
+			result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+		}
+	}
+	return result, nil
+}
+
+// SearchFaultUpstreamSwitchListById 查找上游开关列表（不过滤路径闭合状态）
+func (f *faultRecoveryServiceImpl) SearchFaultUpstreamSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error) {
+	query := "MATCH path = (a {id: $id})-[:Connect*]->(b:Breaker {PSRType:'PD_30500000'})\n" +
+		"WHERE a.fileName=b.fileName\n" +
+		"WITH nodes(path) AS pathNodes WITH [node IN pathNodes WHERE 'Switch' IN labels(node)] AS switchNodes RETURN switchNodes"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
 	if err != nil {
 		return nil, err
 	}
 	var result = make([]*api.SwitchDTO, 0)
-	if queryResult.Empty() {
-		query = "MATCH (b:GRAPH_NODE {id: $id}) RETURN b"
-		queryResult, err = f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
-		if err != nil {
-			return nil, err
+	if queryResult.Next() {
+		record := queryResult.Record()
+		switchNodes, _ := record.Get("switchNodes")
+		for _, node := range switchNodes.([]interface{}) {
+			n, _ := convertToGraphNode(node)
+			result = append(result, (&api.SwitchDTO{}).FromMap(n.Properties))
 		}
 	}
-	if queryResult.Next() {
+	return result, nil
+}
+
+// SearchFaultAreaSwitchListById 查找故障区域开关列表（按同图约束定位，返回全部记录）
+func (f *faultRecoveryServiceImpl) SearchFaultAreaSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error) {
+	query := "MATCH (a:BusbarSection), (b) WHERE a.fileName = b.fileName AND a.EquipmentContainer STARTS WITH 'PD_30000000_' AND (b.type='Breaker' OR b.type='LoadBreakSwitch')\n" +
+		"WITH SHORTESTPATH((a)-[:Connect*1..200]->(b)) as path\n" +
+		"WHERE path IS NOT NULL WITH nodes(path) AS pathNodes\n" +
+		"WITH [node IN pathNodes WHERE 'Breaker'=node.type OR 'LoadBreakSwitch'=node.type] AS breakerNodes\n" +
+		"WHERE none(n in breakerNodes WHERE n.normalOpen IS NOT NULL AND n.normalOpen = 'true' AND n <> last(breakerNodes)) UNWIND range(0, size(breakerNodes) - 2) AS i\n" +
+		"WITH breakerNodes[i] AS currentBreaker, breakerNodes[i + 1] AS b WHERE currentBreaker.id = $id RETURN b"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.SwitchDTO, 0)
+	for queryResult.Next() {
+		record := queryResult.Record()
+		b, _ := record.Get("b")
+		node, _ := convertToGraphNode(b)
+		result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+	}
+	return result, nil
+}
+
+// SearchFaultDownstreamLinkSwitchListById 查找下游联络开关列表（按同图约束定位，返回全部记录）
+func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error) {
+	query := "MATCH (a:BusbarSection), (b:Breaker {normalOpen:'true', open:'true'})\n" +
+		"WHERE a.fileName = b.fileName AND a.EquipmentContainer STARTS WITH 'PD_30000000_'\n" +
+		"WITH shortestPath((a)-[:Connect*1..200]->(b)) as path,b\n" +
+		"WHERE path IS NOT NULL AND ANY(n IN nodes(path) WHERE n.id=$id) AND single(n IN nodes(path) WHERE n.type='Breaker' AND n.normalOpen IS NOT NULL AND n.normalOpen = 'true')\n" +
+		"RETURN DISTINCT b ORDER BY LENGTH(path) ASC"
+	queryResult, err := f.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"id": id}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var result = make([]*api.SwitchDTO, 0)
+	for queryResult.Next() {
 		record := queryResult.Record()
 		b, _ := record.Get("b")
 		node, _ := convertToGraphNode(b)

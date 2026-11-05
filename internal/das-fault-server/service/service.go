@@ -29,10 +29,11 @@ type Service struct {
 	faultProcessRecordService    FaultProcessRecordService
 	faultRecoveryProcessService  FaultRecoveryProcessService
 	faultDelayProcessService     FaultDelayProcessService
-	faBasicFunction              FaBasicFunction
+	faBasicFunction              *FaBasicFunction
 	faultYKService               FaultYKService
 	loadStatisticsService        LoadStatisticsService
 	remoteControlResultService   RemoteControlResultService
+	sectionRecordService         SectionRecordService
 	store                        store.Factory
 	mqClient                     *rocketmqclient.Client // 消息队列客户端
 	redisClient                  *redis.Redis           // Redis客户端
@@ -56,6 +57,25 @@ func NewService() *Service {
 	return s
 }
 
+// TopoAnalysisService 获取图形服务拓扑分析HTTP客户端
+func (s *Service) TopoAnalysisService() httpclient.TopoAnalysisService {
+	return s.topoClient.TopoAnalysisService()
+}
+
+// FaultService 创建故障处理服务（对应Java FaultService），内部聚合遥控与基础功能能力
+func (s *Service) FaultService() FaultService {
+	return newFaultService(s.FaultYKService(), s.FaBasicFunction(), s.topoClient.TopoAnalysisService())
+}
+
+// SectionRecordService 创建断面记录服务
+func (s *Service) SectionRecordService() SectionRecordService {
+	svc, err := newSectionRecordService(s.store, s.yfkHttpClient, s.topoClient)
+	if err != nil {
+		log.Errorf("初始化 SectionRecordService 失败: %v ", err)
+	}
+	return svc
+}
+
 // OperationService 创建操作票服务
 func (s *Service) OperationService() OperationService {
 	return newOperationService(s.store.OperationRepository())
@@ -70,6 +90,7 @@ func (s *Service) FaultProcessRecordService() FaultProcessRecordService {
 		s.FaultSectionJudgeService(),
 		s.FaultRecoveryRecordService(),
 		s.FaLoadTransferService(),
+		s.FaBasicFunction(),
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
 		s.topoClient.TopoAnalysisService(),
@@ -100,16 +121,26 @@ func (s *Service) FaultLineConfigService() FaultLineConfigService {
 
 // FeederAutomationService 创建馈线自动化服务
 func (s *Service) FeederAutomationService() FeederAutomationService {
-	return newFeederAutomationService(
+	svc, err := newFeederAutomationService(
 		s.topoClient.TopoAnalysisService(),
 		s.yfkHttpClient,
+		s.store.FaultRecoveryRecordRepository(),
+		s.store.FaultSimulationRecordRepository(),
+		s.store.OperationRepository(),
+		s.FaBasicFunction(),
 	)
+	if err != nil {
+		log.Errorf("创建馈线自动化服务失败: %v", err)
+		return nil
+	}
+	return svc
 }
 
 // FaultRecoveryRecordService 创建故障自愈记录服务
 func (s *Service) FaultRecoveryRecordService() FaultRecoveryRecordService {
 	return newFaultRecoveryRecordService(
 		s.store.FaultRecoveryRecordRepository(),
+		s.FaBasicFunction(),
 	)
 }
 
@@ -120,6 +151,7 @@ func (s *Service) FaultAreaColorService() FaultAreaColorService {
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
 		s.topoClient.TopoAnalysisService(),
+		s.FaBasicFunction(),
 	)
 
 	if err != nil {
@@ -181,6 +213,7 @@ func (s *Service) FaultRecoveryStepService() FaultRecoveryStepService {
 		s.topoClient.TopoAnalysisService(),
 		s.yfkHttpClient.BaseFeederService(),
 		s.yfkHttpClient.EquipmentService(),
+		s.FaBasicFunction(),
 	)
 
 	if err != nil {
@@ -199,6 +232,7 @@ func (s *Service) FaultRecoveryProcessService() FaultRecoveryProcessService {
 		s.FaultSectionJudgeService(),
 		s.store.FaultRecoveryRecordRepository(),
 		s.store.OperationRepository(),
+		s.FaBasicFunction(),
 	)
 
 	if err != nil {

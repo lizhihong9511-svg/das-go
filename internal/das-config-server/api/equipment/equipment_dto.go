@@ -147,6 +147,8 @@ type AddScadaPointDTO struct {
 }
 
 type EquipmentSimpleQueryDTO struct {
+	// 子区域mrid
+	SubregionMrid string `json:"subregionMrid" form:"subregionMrid"`
 	// 所属变电站
 	StationMrid string `json:"stationMrid" form:"stationMrid"`
 	// 所属馈线
@@ -155,6 +157,10 @@ type EquipmentSimpleQueryDTO struct {
 	RadioAreaMrid string `json:"radioAreaMrid" form:"radioAreaMrid"`
 	// 设备名称
 	EquipmentName string `json:"equipmentName" form:"equipmentName"`
+	// 设备类型
+	EquipmentType *int64 `json:"equipmentType" form:"equipmentType"`
+	// 设备小类
+	EquipmentSmallType *int64 `json:"equipmentSmallType" form:"equipmentSmallType"`
 	// 设备大类
 	EquipmentClass *int64 `json:"equipmentClass" form:"equipmentClass"`
 	// 是否返回最大数量

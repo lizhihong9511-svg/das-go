@@ -79,6 +79,49 @@ func (r *ycRepository) ListQuery(ctx context.Context, stationMrid string, equipm
 	return ycList, nil
 }
 
+// PageQueryByEquipment 按设备分页查询遥测配置
+// 对应 Java: getDtYcPageStatus 中 LambdaQueryWrapper.eq(equipmentMrid) + and(like name or like mrid)
+func (r *ycRepository) PageQueryByEquipment(ctx context.Context, page int, rows int, equipmentMrid string, keyword string) ([]*dataquery_api.YcPageVO, int, error) {
+	query := r.db.WithContext(ctx).Table("t_scada_yc AS yc").
+		Select("yc.*, " +
+			"equipment.name AS equipment_name, " +
+			"equipment.description AS equipment_description, " +
+			"station.name AS station_name, " +
+			"station.description AS station_description").
+		Joins("LEFT JOIN t_base_station AS station ON yc.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON yc.equipment_mrid = equipment.mrid")
+
+	if equipmentMrid != "" {
+		query = query.Where("yc.equipment_mrid = ?", equipmentMrid)
+	}
+
+	if keyword != "" {
+		// 括号包裹 OR 条件，避免与上面的等值条件相互拆散
+		kw := "%" + keyword + "%"
+		query = query.Where("(yc.name LIKE ? ESCAPE '\\' OR yc.mrid LIKE ? ESCAPE '\\')", kw, kw)
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	if page <= 0 {
+		page = 1
+	}
+	if rows <= 0 {
+		rows = 10
+	}
+	offset := (page - 1) * rows
+
+	ycPageVOs := make([]*dataquery_api.YcPageVO, 0)
+	if err := query.Order("yc.mrid ASC").Offset(offset).Limit(rows).Find(&ycPageVOs).Error; err != nil {
+		return nil, 0, err
+	}
+
+	return ycPageVOs, int(total), nil
+}
+
 // applyFilters 应用筛选条件
 func (r *ycRepository) applyFilters(query *gorm.DB, stationMrid string, equipmentMrids []string, types []int, keyword string) *gorm.DB {
 	if stationMrid != "" {

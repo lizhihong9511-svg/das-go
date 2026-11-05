@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
@@ -161,6 +163,7 @@ type yuntuResponse[T any] struct {
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
 func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	var result T
+	locale.PrepareInternalRequest(req)
 	// 发送请求
 	if contentType := req.Header.Get("Content-Type"); contentType == "" {
 		req.Header.Set("Content-Type", "application/json")
@@ -176,7 +179,30 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return result, errors.New("http request failed with status: " + resp.Status)
+		// Keep the existing HTTP failure rule even when a body claims success.
+		remoteCode := 1 // Preserve the legacy unknown business code when no envelope exists.
+		message := "http request failed with status: " + resp.Status
+		localFallback := true
+		var failure struct {
+			Code int    `json:"code"`
+			Msg  string `json:"msg"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&failure) == nil {
+			// Do not let a contradictory success code become a successful envelope
+			// when an intermediate service writes this transport failure back out.
+			if failure.Code != 0 && failure.Code != http.StatusOK {
+				remoteCode = failure.Code
+			}
+			if failure.Msg != "" {
+				message = failure.Msg
+				localFallback = false
+			}
+		}
+		remote := bizerr.NewRemote(resp, req, remoteCode, message, "yuntu-server", false)
+		if localFallback {
+			remote.Language = locale.English
+		}
+		return result, remote
 	}
 	// 读取响应
 	respBody, err := io.ReadAll(resp.Body)
@@ -194,7 +220,12 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 		if errMsg == "" {
 			errMsg = "请求失败:" + req.URL.Path
 		}
-		return result, errors.New(errMsg)
+		remote := bizerr.NewRemote(resp, req, responseData.Code, errMsg, "yuntu-server", false)
+		if responseData.Msg == "" {
+			// The fallback text is generated here, independently of downstream metadata.
+			remote.Language = locale.Chinese
+		}
+		return result, remote
 	}
 	return responseData.Data, nil
 }

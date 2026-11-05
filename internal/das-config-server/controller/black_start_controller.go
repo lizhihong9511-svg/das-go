@@ -163,17 +163,35 @@ func (c BlackStartController) QueryProcessPage(context *gin.Context) {
 		return
 	}
 	res, total, err := c.blackStartService.QueryProcessPage(context, blackHistoryDTO)
-	var pageVO common.PageVO
-	pageVO.Total = total
-	pageVO.Records = res
-	pageVO.Current = *blackHistoryDTO.Page
-	pageVO.Size = *blackHistoryDTO.Rows
-	pageVO.Pages = int64(int(total) / int(*blackHistoryDTO.Rows))
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	response.WriteYfkResponse(context, nil, pageVO, response.WithYfkResponsePage(int(*blackHistoryDTO.Rows), int(total)))
+
+	// 防御(#13)：Page / Rows 为 *int64 指针,缺参时为 nil,直接解引用会 panic(HTTP 500);
+	// 与 QueryHistoryPage 同样处理:默认 page=1, rows=20,并避免 Rows=0 时除零。
+	page := int64(1)
+	if blackHistoryDTO.Page != nil && *blackHistoryDTO.Page > 0 {
+		page = *blackHistoryDTO.Page
+	}
+	rows := int64(20)
+	if blackHistoryDTO.Rows != nil && *blackHistoryDTO.Rows > 0 {
+		rows = *blackHistoryDTO.Rows
+	}
+
+	// 计算总页数：(total + rows - 1) / rows 向上取整
+	pages := int64(0)
+	if rows > 0 {
+		pages = (total + rows - 1) / rows
+	}
+
+	var pageVO common.PageVO
+	pageVO.Total = total
+	pageVO.Records = res
+	pageVO.Current = page
+	pageVO.Size = rows
+	pageVO.Pages = pages
+	response.WriteYfkResponse(context, nil, pageVO, response.WithYfkResponsePage(int(rows), int(total)))
 }
 
 func (c BlackStartController) queryHistoryByProcess(context *gin.Context) {

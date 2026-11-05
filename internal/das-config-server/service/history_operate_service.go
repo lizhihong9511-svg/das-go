@@ -174,3 +174,27 @@ func (s *historyOperateService) SaveOrUpdate(c *gin.Context, historyOperate *t_h
 func (s *historyOperateService) SaveBatch(c *gin.Context, historyOperates []*t_history_operate.THistoryOperate) (bool, error) {
 	return s.repo.SaveBatch(c, historyOperates)
 }
+
+// PageByCondition 按条件分页查询历史操作记录（SOE 统一历史用）
+func (s *historyOperateService) PageByCondition(
+	c *gin.Context,
+	dto history.OperationHistoryDTO,
+) ([]*t_history_operate.THistoryOperate, int64, error) {
+	return s.repo.PageByCondition(c, dto)
+}
+
+// GetByConditionForSOE SOE 统一历史专用：内部固定 page=1, rows=SOEMergeLimitOperate，
+// 一次拉满上限条，避免调用方误传超大 pageSize 打爆内存。
+//
+// 上限常量见 service 包 SOEMergeLimitOperate。
+func (s *historyOperateService) GetByConditionForSOE(
+	c *gin.Context,
+	src history.OperationHistoryDTO,
+) ([]*t_history_operate.THistoryOperate, int64, error) {
+	page := int64(1)
+	rows := int64(SOEMergeLimitOperate)
+	dto := src
+	dto.Page = &page
+	dto.Rows = &rows
+	return s.repo.PageByCondition(c, dto)
+}

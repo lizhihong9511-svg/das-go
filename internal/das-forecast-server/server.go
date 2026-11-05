@@ -7,6 +7,7 @@ package das_forecast_server
 import (
 	"git.utapp.cn/das-go/internal/das-forecast-server/config"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/i18n"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/shutdown"
@@ -14,6 +15,7 @@ import (
 )
 
 type apiServer struct {
+	translations     *i18n.RemoteFoundation
 	gs               *shutdown.GracefulShutdown
 	genericAPIServer *genericapiserver.GenericAPIServer
 	cfg              *config.Config
@@ -52,7 +54,8 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 // PrepareRun 启动前的最后准备
 func (s *apiServer) PrepareRun() preparedAPIServer {
 	log.Info("加载路由和中间件...")
-	initRouter(s.genericAPIServer.Engine)
+	initRouter(s.genericAPIServer.Engine, s.translations)
+	s.translations.Start()
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {

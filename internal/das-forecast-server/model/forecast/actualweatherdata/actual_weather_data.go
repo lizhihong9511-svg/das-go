@@ -31,7 +31,7 @@ const ActualWeatherSubTableMonthLayout = "200601"
 //   - 索引名按月动态生成：uk_actual_subregion_data_time_YYYYMM
 //     （不可硬编码，因为 SQLite 的索引名是 schema-wide 唯一的，
 //     跨月表同名会触发 "index already exists"）。
-//   - 由 BatchSaveActual 的 UPSERT 保证"新值覆盖旧值"语义
+//   - 由 BatchSaveActual 的"先删后插"覆盖写入保证"新值覆盖旧值"语义
 //   - 由 DB 唯一索引兜底（防并发竞态）
 //
 // 索引的创建路径由本包 EnsureUniqueIndex(db, yyyymm) 提供：
@@ -46,17 +46,17 @@ const ActualWeatherSubTableMonthLayout = "200601"
 //   - Source：数据来源（archive）。
 type ActualWeatherData struct {
 	ID              string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
-	SubregionMrid   string  `gorm:"column:subregion_mrid;comment:子区域mrid" json:"SubregionMrid"`
-	SubregionName   string  `gorm:"column:subregion_name;comment:地区名称" json:"SubregionName"`
+	SubregionMrid   string  `gorm:"column:subregion_mrid;comment:子区域mrid" json:"subregionMrid"`
+	SubregionName   string  `gorm:"column:subregion_name;comment:地区名称" json:"subregionName"`
 	Latitude        float64 `gorm:"column:latitude;comment:纬度" json:"latitude"`
 	Longitude       float64 `gorm:"column:longitude;comment:经度" json:"longitude"`
-	DataTime        string  `gorm:"column:data_time;comment:观测时间 YYYY-MM-DD HH:mm:ss" json:"data_time"`
-	DataTimeStamp   int64   `gorm:"column:data_time_stamp;comment:观测时间戳(秒)" json:"data_time_stamp"`
+	DataTime        string  `gorm:"column:data_time;comment:观测时间 YYYY-MM-DD HH:mm:ss" json:"dataTime"`
+	DataTimeStamp   int64   `gorm:"column:data_time_stamp;comment:观测时间戳(秒)" json:"dataTimeStamp"`
 	Radiation       float64 `gorm:"column:radiation;comment:短波辐射 W/m2" json:"radiation"`
 	Temp            float64 `gorm:"column:temp;comment:气温 ℃" json:"temp"`
 	Source          string  `gorm:"column:source;comment:数据来源" json:"source"`
-	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"create_time"`
-	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳(秒)" json:"create_time_stamp"`
+	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
+	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳(秒)" json:"createTimeStamp"`
 }
 
 // TableName 根据 DataTimeStamp 返回对应月份子表名；为空时回退到当前时间。
@@ -113,4 +113,57 @@ func EnsureUniqueIndex(db *gorm.DB, yyyymm string) error {
 		idxName, tableName,
 	)
 	return db.Exec(sql).Error
+}
+
+// DeleteBySubregionAndStamps 按 (subregion_mrid, data_time_stamp) 复合键删除子表既有行，
+// 用于写入前"先删后插"的覆盖语义（替代 ON CONFLICT UPSERT）。
+//
+// 为什么不使用 ON CONFLICT / UPSERT：该语法依赖方言支持与列匹配，
+// 在目标数据库上可能静默失效（表现为重复插入或报唯一键冲突），不易排查；
+// delete + insert 语义直白，跨 SQLite / MySQL 行为一致。
+//
+// 为控制 SQL 数量，先按 subregion_mrid 聚合，再对每个子区域用
+// data_time_stamp IN (...) 一次删除，避免"每行一次 DELETE"导致 N 次网络往返。
+//
+// 入参 db 需为调用方的事务句柄（Transaction 的 tx），以保证删除与后续插入在同一事务内：
+// 插入失败时随事务回滚，不会出现"删成功、插失败"的数据丢失窗口。
+//
+// 返回被删除的总行数（0 表示均为首次写入，属正常情况）。
+func DeleteBySubregionAndStamps(db *gorm.DB, yyyymm string, rows []*ActualWeatherData) (int64, error) {
+	if !IsValidMonthSuffix(yyyymm) {
+		return 0, fmt.Errorf("actualweatherdata: invalid month suffix %q (want YYYYMM)", yyyymm)
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	table := TableNameByMonth(yyyymm)
+
+	// 1. 按 subregion_mrid 聚合 data_time_stamp 集合；同一键只保留一次。
+	bySubregion := make(map[string]map[int64]struct{})
+	for _, r := range rows {
+		if r == nil || r.DataTimeStamp <= 0 {
+			continue
+		}
+		if _, ok := bySubregion[r.SubregionMrid]; !ok {
+			bySubregion[r.SubregionMrid] = make(map[int64]struct{})
+		}
+		bySubregion[r.SubregionMrid][r.DataTimeStamp] = struct{}{}
+	}
+
+	// 2. 逐子区域执行 DELETE ... WHERE subregion_mrid = ? AND data_time_stamp IN (...).
+	total := int64(0)
+	for subregion, stampSet := range bySubregion {
+		stamps := make([]int64, 0, len(stampSet))
+		for s := range stampSet {
+			stamps = append(stamps, s)
+		}
+		res := db.Table(table).
+			Where("subregion_mrid = ? AND data_time_stamp IN ?", subregion, stamps).
+			Delete(&ActualWeatherData{})
+		if res.Error != nil {
+			return total, res.Error
+		}
+		total += res.RowsAffected
+	}
+	return total, nil
 }

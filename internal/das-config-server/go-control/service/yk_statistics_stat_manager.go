@@ -57,11 +57,14 @@ func (sm *YKStatisticsStatManager) CheckDtStatisticsStat() {
 		}
 
 		// 检查是否统计完成 (假设ResetFlag字段存在)
-		resetFlag, ok := tDtStatisticsStat["ResetFlag"].(int)
+		// (#14) GetObject 底层 json.Unmarshal 会把数字统一反序列化为 float64,
+		// 断言 int 永远失败导致该分支永不命中;改为断言 float64 再转换。
+		resetFlagF64, ok := tDtStatisticsStat["ResetFlag"].(float64)
 		if !ok {
 			log.Printf("Could not get ResetFlag from statistics status")
 			return
 		}
+		resetFlag := int(resetFlagF64)
 
 		if resetFlag == conf.StatisticsStatFinish {
 			log.Println("遥控统计已经完成,开始清空内存库中所有遥控实时数据！")

@@ -58,6 +58,12 @@ type BalanceOutput struct {
 	// 平衡方向类型
 	BalanceDispatchType string `json:"balanceDispatchType" gorm:"column:balance_dispatch_type"`
 
+	// 额定容量（kW）：光伏限功率百分比换算的分母
+	RatedValue float32 `json:"ratedValue" gorm:"column:rated_value"`
+
+	// 当前实际功率（kW）：光伏限功率百分比换算的基准
+	BaseValue float32 `json:"baseValue" gorm:"column:base_value"`
+
 	// 可控区域类型（非数据库字段）
 	ControlAreaType string `json:"controlAreaType" gorm:"-"`
 }
@@ -95,6 +101,8 @@ type RangeInfo struct {
 	StorageLower         float32 `json:"storageLower"`         // 储能下限
 	PhotovoltaicUpper    float32 `json:"photovoltaicUpper"`    // 光伏上限
 	PhotovoltaicLower    float32 `json:"photovoltaicLower"`    // 光伏下限
+	Photovoltaic         float32 `json:"photovoltaic"`         // 光伏当前发电功率（kW）
+	PhotovoltaicRated    float32 `json:"photovoltaicRated"`    // 光伏额定容量（kW）
 	ChargingPileGunUpper float32 `json:"chargingPileGunUpper"` // 充电桩上限
 	ChargingPileGunLower float32 `json:"chargingPileGunLower"` // 充电桩下限
 	BiogasUpper          float32 `json:"biogasUpper"`          // 沼气上限

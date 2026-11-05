@@ -92,12 +92,8 @@ func HandleMessage(ctx context.Context, srv srv_interface.Service, pool *utils.S
 		// 使用线程池异步处理（对应Java的SimpleConnectionPool）
 		// 创建AlarmTask包装器，便于在拒绝策略中提取告警信息
 		alarmTask := utils.NewAlarmTask(&alarmMessagePushInfo, func() {
-			// 使用context.Background()代替空的gin.Context
-			// 因为异步处理不需要HTTP请求上下文
-			processAlarmAsync(ctx, srv, &alarmMessagePushInfo)
-			// :异步任务不能沿用外层 MQ ctx(MQ 框架可能在 handler 返回后 cancel),
-			// 改用独立 ctx + 超时,避免 DB 查询被 GORM 拒绝(context canceled)。
-			// 参照 uiot_yx_consumer.go:120-145 已修复的同类问题。
+			// MQ handler 返回后外层 ctx 可能被取消，任务只用独立超时上下文执行一次，
+			// 避免重复生成历史告警和重复推送前端。
 			bgCtx, bgCancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer bgCancel()
 			processAlarmAsync(bgCtx, srv, &alarmMessagePushInfo)
@@ -350,16 +346,25 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 		return
 	}
 
-	// 二次转一次
-	equipmentService := srv.EquipmentService()
-	if equipmentService != nil {
-		// 创建一个最小的gin.Context用于调用GetChildren
-		// GetChildren内部使用r.db.WithContext(c)，需要gin.Context
-		ginCtx := &gin.Context{}
-		// 创建一个http.Request并附加context
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "", nil)
-		ginCtx.Request = req
+	// 厂站和设备服务使用 gin.Context，保留后台任务的超时上下文。
+	ginCtx := &gin.Context{}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "", nil)
+	ginCtx.Request = req
 
+	if alarmData.EquipmentMrid == "" {
+		// 逻辑点可以没有设备；只补全缺失的子区域，不查询空父设备。
+		if alarmData.SubregionMrid == "" {
+			if stationService := srv.StationService(); stationService != nil {
+				station, found := stationService.GetById(ginCtx, alarmData.StationMrid)
+				if found && station != nil {
+					alarmData.SubregionMrid = station.SubregionMrid
+				} else {
+					log.Warnf("根据厂站补全告警子区域失败: stationMrid=%s, alarmMrid=%s", alarmData.StationMrid, alarmData.Mrid)
+				}
+			}
+		}
+	} else if equipmentService := srv.EquipmentService(); equipmentService != nil {
+		// 二次转一次，同时保留原二次设备标识。
 		equipmentList, err := equipmentService.GetChildren(ginCtx, alarmData.StationMrid, alarmData.EquipmentMrid)
 		if err == nil && len(equipmentList) > 0 {
 			convertSecondaryEquipmentToPrimary(alarmData, equipmentList[0].Mrid, equipmentList[0].Name)
@@ -369,7 +374,7 @@ func processMessage(ctx context.Context, srv srv_interface.Service, alarmMessage
 	// 读取缓存配置，判断是否推送前端
 	redisMgr := datasource.GetRedisManager()
 
-	if redisMgr != nil {
+	if redisMgr != nil && alarmData.SubregionMrid != "" {
 		redisClient, err := redisMgr.GetClient("DB0")
 		if err == nil {
 			baseRegionKey := tBaseSubRegionKey + alarmData.SubregionMrid
@@ -465,7 +470,7 @@ func getAlarmData(ctx context.Context, srv srv_interface.Service, alarmMessagePu
 
 	// 从Redis获取设备信息
 	redisMgr := datasource.GetRedisManager()
-	if redisMgr != nil {
+	if redisMgr != nil && alarmData.EquipmentMrid != "" {
 		redisClient, err := redisMgr.GetClient("DB0")
 		if err == nil {
 			deviceKey := fmt.Sprintf("t_base_equipment:%s", alarmData.EquipmentMrid)

@@ -13,7 +13,10 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/das-go/internal/pkg/locale"
+	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/spf13/viper"
 )
@@ -214,6 +217,7 @@ func (c *dasGraphClient) QueryRelationshipOfSwitchByGraphId(ctx context.Context,
 
 func (c *dasGraphClient) SearchFaultUpstreamBreakerById(ctx context.Context, graphId, switchId string) ([]*api.SwitchDTO, error) {
 	params := url.Values{}
+	params.Set("graphId", graphId)
 	params.Set("id", switchId)
 	fullURL := fmt.Sprintf("%s/faultRecovery/searchFaultUpstreamBreakerById?%s", c.addr, params.Encode())
 	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
@@ -222,14 +226,11 @@ func (c *dasGraphClient) SearchFaultUpstreamBreakerById(ctx context.Context, gra
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	data, err := executeHttpRequest[*api.SwitchDTO](c.httpClient, req)
+	data, err := executeHttpRequest[[]*api.SwitchDTO](c.httpClient, req)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	if data == nil {
-		return nil, nil
-	}
-	return []*api.SwitchDTO{data}, nil
+	return data, nil
 }
 
 func (c *dasGraphClient) QueryLowVoltageSwitchByFaultAreaSwitchId(ctx context.Context, switchId, graphId string) ([]*api.SwitchDTO, error) {
@@ -587,10 +588,34 @@ func (c *dasGraphClient) OrderNearestTransformerList(ctx context.Context, device
 	return data, nil
 }
 
+// QueryDownStreamACLineSegmentBySwitchId 查询指定开关下游的交流线段（终端）
+// 对应Java: GraphOperationServiceImpl.queryDownStreamACLineSegmentBySwitchId
+func (c *dasGraphClient) QueryDownStreamACLineSegmentBySwitchId(ctx context.Context, graphId, switchId string) (*api.NodeDTO, error) {
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	params.Set("switchId", switchId)
+	fullURL := fmt.Sprintf("%s/faultRecovery/queryDownStreamACLineSegmentBySwitchId?%s", c.addr, params.Encode())
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[*api.NodeDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
 // 使用 json.Decoder 流式解析，减少大 JSON 的内存占用
 func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 	var result T
+	locale.PrepareInternalRequest(req)
+	if rid := dasmiddleware.GetRequestID(req.Context()); rid != "" {
+		req.Header.Set(dasmiddleware.HeaderRequestID, rid)
+	}
 	// 发送请求
 	if contentType := req.Header.Get("Content-Type"); contentType == "" {
 		req.Header.Set("Content-Type", "application/json")
@@ -622,7 +647,12 @@ func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
 		if errMsg == "" {
 			errMsg = "请求失败:" + req.URL.Path
 		}
-		return result, errors.New(errMsg)
+		remote := bizerr.NewRemote(resp, req, responseData.Code, errMsg, "das-graph-server", false)
+		if responseData.Msg == "" {
+			// The fallback text is generated here, independently of downstream metadata.
+			remote.Language = locale.Chinese
+		}
+		return result, remote
 	}
 	return responseData.Data, nil
 }

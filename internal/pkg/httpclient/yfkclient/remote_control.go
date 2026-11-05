@@ -23,6 +23,25 @@ func newRemoteControl(c *baseClient) httpclient.RemoteControlService {
 	}
 }
 
+func (c *remoteControlClient) SendYkCmd(ctx context.Context, ctrlReqInfo *model.CtrlReqInfo) (string, error) {
+	jsonData, err := json.Marshal(ctrlReqInfo)
+	if err != nil {
+		return "", errors.WithStack(err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", c.addr+"/sendYkCmd", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return "", errors.WithStack(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[string](c.httpClient, req)
+	if err != nil {
+		return "", errors.WithStack(err)
+	}
+	return data, nil
+}
+
 func (c *remoteControlClient) SendPwYkCmd(ctx context.Context, ctrlReqInfo *model.CtrlReqInfo) (string, error) {
 	jsonData, err := json.Marshal(ctrlReqInfo)
 	if err != nil {

@@ -235,7 +235,9 @@ func (c *Client) GetTBaseFeeder(mrid string) (*model.TBaseFeeder, error) {
 
 // GetTScadaYkGlossary 获取遥控术语配置信息
 func (c *Client) GetTScadaYkGlossary(ykType int, value int) (*model.TScadaYkGlossary, error) {
-	key := fmt.Sprintf("t_scada_yx_glossary:%d:%d", ykType, value)
+	// (#12) 修复:键名与格式双错——旧键 "%d:%d" 无 type_/value_ 段,
+	// 与写入端及 GetTScadaYxGlossary 的键格式不一致,导致术语永远查不到
+	key := fmt.Sprintf("%s:type_%d_value_%d", conf.RedisKeyTScadaYxGlossary, ykType, value)
 	result, err := utils.HGetAllData(ctx, c.rdb, key)
 	if err != nil {
 		if err == redis.Nil {
@@ -321,9 +323,16 @@ func (c *Client) getYKAcqRspResultWithTaskID(mrid, taskId string) (*model.AcqCtr
 	// 注：数采暂未复制 Go 端 TaskID，精确键 miss 后回退旧键时，若因 TaskID 不一致而拒绝，
 	//     会导致正常响应无法读取。标准流程有 YKPointLocker 锁定保护，同点不会并发，
 	//     旧键被覆盖的 M2 风险可控。数采修复 TaskID 复制后，优先走精确键，不会走到此处。
-	if taskId != "" && r.TaskID != "" && r.TaskID != taskId {
-		log.Printf("旧键命中但 TaskID 不一致,仍返回结果（数采未复制TaskID）。mrid=%s, expectedTaskID=%s, gotTaskID=%s",
-			mrid, taskId, r.TaskID)
+	// (#11) taskId 非空却落到旧键兜底 = 返回的结果可能属于其它任务,必须 WARN 留痕,
+	// 便于运维/测试发现该不确定路径(数采补齐 TaskID 复制后此路径应消失)。
+	if taskId != "" {
+		if r.TaskID != "" && r.TaskID != taskId {
+			log.Printf("WARN [acq-rsp-legacy-fallback] 旧键命中但 TaskID 不一致,仍返回结果（数采未复制TaskID）。mrid=%s, expectedTaskID=%s, gotTaskID=%s",
+				mrid, taskId, r.TaskID)
+		} else {
+			log.Printf("WARN [acq-rsp-legacy-fallback] 精确键未命中,按mrid旧键兜底返回,结果可能属于其它任务。mrid=%s, expectedTaskID=%s, gotTaskID=%q",
+				mrid, taskId, r.TaskID)
+		}
 	}
 	return r, nil
 }
@@ -454,6 +463,49 @@ func (c *Client) SetYKLockInfoIfAbsent(key string, lockInfo *model.YKLockInfo, t
 		return false, err
 	}
 	return ok, nil
+}
+
+// rewriteLockAsExecuteLua (#9) 预置锁→执行锁 原子改写脚本:
+// 仅当现有锁属于 expectTaskID(ARGV[1]) 且类型为 expectYKType(ARGV[2]) 时,
+// 才用 ARGV[3](新锁JSON) 覆盖并重设 TTL 为 ARGV[4] 秒。读-校验-写在单脚本内完成,
+// 替代"Del + 重新SETNX"两步调用,消除两步之间第三方抢锁的 TOCTOU 窗口。
+// 校验不通过返回 0,不触碰锁。字段名 taskId/yktype 与 model.YKLockInfo 的 json tag 一致。
+const rewriteLockAsExecuteLua = `
+local cur = redis.call('GET', KEYS[1])
+if not cur then
+  return 0
+end
+local ok, lock = pcall(cjson.decode, cur)
+if not ok or type(lock) ~= 'table' then
+  return 0
+end
+if tostring(lock['taskId']) ~= ARGV[1] then
+  return 0
+end
+if tonumber(lock['yktype']) ~= tonumber(ARGV[2]) then
+  return 0
+end
+redis.call('SET', KEYS[1], ARGV[3], 'EX', tonumber(ARGV[4]))
+return 1
+`
+
+// RewriteYKLockAsExecute (#9) 原子地把"属于 expectTaskID 且类型为 expectYKType 的锁"
+// 改写为 newLockInfo 并重设 TTL(用于把遥控预置锁改写为执行锁,消除先删后加的 TOCTOU 竞态)。
+// 返回 (rewritten, err):
+//   - rewritten == true : 改写成功
+//   - rewritten == false: 锁不存在/不属于 expectTaskID/类型不符,调用方按校验失败处理
+//   - err != nil        : Redis 错误,调用方应 fail-closed
+func (c *Client) RewriteYKLockAsExecute(key, expectTaskID string, expectYKType int, newLockInfo *model.YKLockInfo, ttlSeconds int) (bool, error) {
+	jsonBytes, err := json.Marshal(newLockInfo)
+	if err != nil {
+		return false, err
+	}
+	n, err := c.rdb.Eval(ctx, rewriteLockAsExecuteLua, []string{key},
+		expectTaskID, expectYKType, string(jsonBytes), ttlSeconds).Int64()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
 }
 
 // SetDeduplicationIfAbsent 幂等去重(F6 修复:TaskID+Nonce 幂等去重)

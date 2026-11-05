@@ -31,7 +31,6 @@ import (
 // FaultBasicFunc 故障记录工具类
 type FaultBasicFunc struct{}
 
-// GetSingleFaultRecordTable 从Redis获取单条故障记录
 func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient *redis.Client) *api.FaultRecordTable {
 	redisKey := constant.FA_RECORD + faultId
 
@@ -192,6 +191,28 @@ func GetStrFaRecordId(lCurTime int64, dev string) string {
 		zap.String("recordId", result))
 
 	return result
+}
+
+// DelFaultRecordId 删除故障记录（对应 Java FaultRecord.delFaultRecordId）
+// 清理：FA_RECORD_LIST 成员、故障记录hash、事故前状态、设备总路径、父关系节点
+// （Go 额外清理 FA_DEV_NODES，为 Go 版本新增的节点信息存储）
+func DelFaultRecordId(ctx context.Context, faultId string, redisClient *redis.Client) error {
+	faultRecordKey := constant.FA_RECORD + faultId
+	if err := redisClient.SRem(ctx, constant.FA_RECORD_LIST, faultRecordKey).Err(); err != nil {
+		log.Errorf("从故障记录列表删除成员失败", zap.String("faultId", faultId), zap.Error(err))
+		return err
+	}
+	if err := redisClient.Del(ctx,
+		faultRecordKey,
+		constant.FA_KEEP_BEFORE+faultId,
+		constant.FA_DEV_ALLSWITCHDTO+faultId,
+		constant.FA_DEV_PARENTMAP+faultId,
+		constant.FA_DEV_NODES+faultId,
+	).Err(); err != nil {
+		log.Errorf("删除故障记录相关Redis键失败", zap.String("faultId", faultId), zap.Error(err))
+		return err
+	}
+	return nil
 }
 
 // GetFaProTripMrid 获取故障相关设备保护跳闸信号的点表信息（mrid）

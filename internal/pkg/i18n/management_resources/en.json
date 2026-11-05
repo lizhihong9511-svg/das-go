@@ -1,0 +1,9 @@
+{
+  "201501": "The translation has changed. Refresh and review it before saving.",
+  "201502": "The rules have changed. Refresh and review them before saving.",
+  "201503": "The interface field catalog has changed. Refresh and review it.",
+  "201509": "The pagination cursor is invalid. Start a new search.",
+  "201510": "Interface catalog synchronization is not enabled.",
+  "201511": "The catalog preview has changed or expired. Check and confirm it again.",
+  "201512": "This record or history is no longer available. Refresh the current configuration or translation list."
+}

@@ -35,3 +35,8 @@ func (s *service) ForecastAccuracyService() srv_interface.ForecastAccuracyServic
 func (s *service) WeatherDataService() srv_interface.WeatherDataService {
 	return newWeatherDataService(s)
 }
+
+// HistoryRealDataService 返回历史实时数据服务实例（单表，手动维护为主）。
+func (s *service) HistoryRealDataService() srv_interface.HistoryRealDataService {
+	return newHistoryRealDataService(s)
+}

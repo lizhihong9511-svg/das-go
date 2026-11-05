@@ -13,6 +13,7 @@ func init() {
 	register(ErrRecordNotFound, 404, "找不到记录")
 	register(ErrCallApi, 400, "调用接口错误")
 	register(ErrUnrealized, 500, "Internal server error")
+	register(ErrTranslationUnavailable, 200, "翻译暂不可用，请稍后重试。")
 	register(ErrDatabase, 500, "数据库错误")
 	register(ErrRecordExist, 400, "记录已存在")
 	register(ErrNoLogin, 401, "未登录")

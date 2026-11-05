@@ -84,9 +84,11 @@ type FaultRecoveryRecordPageReqDTO struct {
 	FaultTypeEnum         enums.FaultTypeEnum         `json:"faultTypeEnum"`         // 故障类型
 	FaultRecoveryTypeEnum enums.FaultRecoveryTypeEnum `json:"faultRecoveryTypeEnum"` // 故障来源类型
 	FeederName            string                      `json:"feederName"`            // 故障线路名称
+	RegionId              string                      `json:"regionId"`              // 区域id
 	StationId             string                      `json:"stationId"`             // 变电站id
 	StationName           string                      `json:"stationName"`           // 变电站名称
 	BeginTime             string                      `json:"beginTime"`             // 开始时间
 	EndTime               string                      `json:"endTime"`               // 结束时间
 	FaultDevice           string                      `json:"faultDevice"`           // 设备名称（用于模糊查询跳闸开关名称）
+	FaultDeviceId         string                      `json:"faultDeviceId"`         // 设备Id
 }

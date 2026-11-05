@@ -15,9 +15,10 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server/service"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/database"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
-	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/i18n"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
+	"git.utapp.cn/das-go/internal/pkg/response"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/middleware"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
@@ -29,8 +30,11 @@ import (
 )
 
 // initRouter 初始化路由和中间件
-func initRouter(g *gin.Engine) {
+func initRouter(g *gin.Engine, translations ...*i18n.RemoteFoundation) {
 	installMiddleware(g)
+	if len(translations) > 0 {
+		translations[0].Bind(g)
+	}
 	installController(g)
 	// S1-1 整改：Service 单例化，所有 controller 共享同一 Service 实例
 	// 避免之前 6 个 controller 各 new 一次导致 6 份缓存 / graphdb / redis 实例
@@ -41,11 +45,13 @@ func initRouter(g *gin.Engine) {
 	controller.InstallTopoAnalysisRouter(g, srv)
 	controller.InstallBalanceRouter(g, srv)
 	controller.InstallFaultRecoveryRouter(g, srv)
+	controller.InstallSnapRouter(g, srv)
 }
 
 func installMiddleware(g *gin.Engine) {
 	// P0 整改：panic recovery 必须放最前端，统一兜底避免进程崩溃
 	g.Use(gin.Recovery())
+	g.Use(locale.Middleware("das-graph-server"))
 
 	// RequestID 中间件（保证后续所有中间件/handler 都能拿到 request_id）
 	g.Use(dasmiddleware.RequestIDMiddleware())
@@ -60,9 +66,7 @@ func installMiddleware(g *gin.Engine) {
 }
 
 func installController(g *gin.Engine) *gin.Engine {
-	g.NoRoute(func(c *gin.Context) {
-		core.WriteResponse(c, errors.WithCode(code.ErrPageNotFound, "Page not found."), nil)
-	})
+	g.NoRoute(response.WriteNoRoute)
 
 	g.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 

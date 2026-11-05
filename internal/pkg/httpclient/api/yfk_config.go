@@ -232,6 +232,10 @@ type RangeDataVO struct {
 	PhotovoltaicUp float64 `json:"photovoltaicUp"`
 	// PhotovoltaicDown 光伏下调能力
 	PhotovoltaicDown float64 `json:"photovoltaicDown"`
+	// Photovoltaic 光伏当前发电功率（kW）
+	Photovoltaic float64 `json:"photovoltaic"`
+	// PhotovoltaicRated 光伏额定容量（kW）
+	PhotovoltaicRated float64 `json:"photovoltaicRated"`
 	// StorageUp 储能上调能力
 	StorageUp float64 `json:"storageUp"`
 	// StorageDown 储能下调能力
@@ -340,13 +344,13 @@ type GetListByTypesDTO struct {
 
 // BaseEquipment 基础设备信息
 type BaseEquipment struct {
-	Mrid              string `json:"mrid"`
-	Name              string `json:"name"`
-	EquipmentType     int64  `json:"equipmentType"`
-	EquipmentSmallType int64 `json:"equipmentSmallType"`
-	StationMrid       string `json:"stationMrid"`
-	FeederMrid        string `json:"feederMrid"`
-	RadioAreaMrid     string `json:"radioAreaMrid"`
+	Mrid               string `json:"mrid"`
+	Name               string `json:"name"`
+	EquipmentType      int64  `json:"equipmentType"`
+	EquipmentSmallType int64  `json:"equipmentSmallType"`
+	StationMrid        string `json:"stationMrid"`
+	FeederMrid         string `json:"feederMrid"`
+	RadioAreaMrid      string `json:"radioAreaMrid"`
 }
 
 // SwitchQueryVO 开关设备查询参数VO

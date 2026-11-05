@@ -196,8 +196,77 @@ func (c *YfkDataQueryClient) GetRadioAreaHistoryUserList(
 	if resp.StatusCode >= 400 {
 		return nil, fmt.Errorf("yfk-common-dataquery 返回错误: status=%d, body=%s", resp.StatusCode, string(respBytes))
 	}
+	return parseAndFlattenYfkHistoryResp(respBytes, wanted)
+}
 
-	// 主路径：YfkResponse 包装。
+// GetYcHistoryByCondition 调 das-config-server 的通用遥测历史查询接口（POST JSON）。
+//
+// 路由：POST {BaseURL}/common/dataquery/history/listHisYcByCondition
+// 入参（JSON body，与 config-server 端 dataquery_api.HistoryRecordDTO 对齐）：
+//   - mridList ：采集点 mrid 列表（注意是"采集点"级，如 "{设备mrid}:TotW"）；
+//   - beginTime / endTime ："yyyy-MM-dd HH:mm:ss"。
+//
+// 响应与 getHistroyUserList 同一套 YfkResponse 信封 + []HistoryRecordVo 形态，
+// 复用 parseAndFlattenYfkHistoryResp 解析；不做 vo.Mrid 分组过滤（入参已是采集点级）。
+//
+// 失败语义与 GetRadioAreaHistoryUserList 一致：
+// BaseURL 为空 / 入参不完整 / HTTP 失败 / 业务 code != 200 → 返回 error；
+// data 为空切片 → 仍返回成功。
+func (c *YfkDataQueryClient) GetYcHistoryByCondition(
+	ctx context.Context,
+	mridList []string,
+	beginTime, endTime string,
+) ([]YfkHistoryRecordData, error) {
+	if c == nil || c.BaseURL == "" {
+		return nil, fmt.Errorf("yfk-common-dataquery 客户端未配置 BaseURL")
+	}
+	if len(mridList) == 0 || beginTime == "" || endTime == "" {
+		return nil, fmt.Errorf("遥测历史查询入参不完整: mridList/beginTime/endTime 必填")
+	}
+
+	endpoint := strings.TrimRight(c.BaseURL, "/") + "/common/dataquery/history/listHisYcByCondition"
+	body := map[string]interface{}{
+		"mridList":  mridList,
+		"beginTime": beginTime,
+		"endTime":   endTime,
+	}
+	bodyBytes, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("构造请求体失败: %w", err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(string(bodyBytes)))
+	if err != nil {
+		return nil, fmt.Errorf("构造请求失败: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+
+	resp, err := c.HTTP.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("调用 listHisYcByCondition 失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("读取响应失败: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("listHisYcByCondition 返回错误: status=%d, body=%s", resp.StatusCode, string(respBytes))
+	}
+	// wanted 为 nil：不过滤 vo.Mrid 分组（入参 mridList 已经是采集点级，分组无意义）。
+	return parseAndFlattenYfkHistoryResp(respBytes, nil)
+}
+
+// parseAndFlattenYfkHistoryResp 解析 YfkResponse 信封并扁平化 data 块为 []YfkHistoryRecordData。
+//
+//   - wanted 非空时：只保留 vo.Mrid 命中的分组（白名单过滤）；
+//   - wanted 为 nil / 空 map：不过滤，全部分组扁平化。
+//
+// 兼容形态：
+//   - data 是 []yfkHistoryRecordVo 列表（主路径，config-server 返回）；
+//   - data 直接是 []YfkHistoryRecordData 平铺（无 vo 包装的兜底）。
+func parseAndFlattenYfkHistoryResp(respBytes []byte, wanted map[string]struct{}) ([]YfkHistoryRecordData, error) {
 	var yfk yfkRadioAreaHistoryResp
 	if err := json.Unmarshal(respBytes, &yfk); err != nil {
 		return nil, fmt.Errorf("解析响应失败: %w, body=%s", err, string(respBytes))
@@ -206,9 +275,6 @@ func (c *YfkDataQueryClient) GetRadioAreaHistoryUserList(
 		return nil, fmt.Errorf("yfk-common-dataquery 业务失败: code=%d, success=%v, msg=%s", yfk.Code, yfk.Success, yfk.Msg)
 	}
 
-	// 解析 data 块为 []yfkHistoryRecordVo：
-	//   - 正常：data 是 []yfkHistoryRecordVo 列表；
-	//   - 兼容：上游也可能直接返回 []YfkHistoryRecordData 平铺形态（无 vo 包装）。
 	raw, err := json.Marshal(yfk.Data)
 	if err != nil {
 		return nil, fmt.Errorf("序列化 data 块失败: %w", err)
@@ -223,8 +289,6 @@ func (c *YfkDataQueryClient) GetRadioAreaHistoryUserList(
 		}
 	}
 
-	// 扁平化 vo.data → []YfkHistoryRecordData；
-	//  当 wanted 非空时，只保留 vo.Mrid 命中的分组。
 	out := make([]YfkHistoryRecordData, 0)
 	for _, vo := range vos {
 		if vo == nil {

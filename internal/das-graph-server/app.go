@@ -16,6 +16,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-graph-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/messages"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -30,6 +31,8 @@ const commandDesc = `this is a server `
 // NewApp 创建一个包含默认值的App对象
 // 注意配置文件的名称跟 basename 相同
 func NewApp(basename string) *app.App {
+	messages.MustLoad()
+
 	// 初始化默认配置
 	opts := options.NewOptions()
 

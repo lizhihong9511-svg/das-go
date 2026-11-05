@@ -17,17 +17,31 @@ const (
 
 // Redis Key 前缀常量
 const (
-	DT_YX_KEY         = "t_dt_yx:"
-	DT_YC_KEY         = "t_dt_yc:"
-	DT_CALC_KEY       = "t_dt_calc:"
-	DT_LOAD           = "t_dt_load:"
-	DT_DD_KEY         = "t_dt_dd:"
-	DT_YK_KEY         = "t_dt_yk:"
-	T_DAY_YC          = "t_day_yc:"
-	T_YEAR_YC         = "t_year_yc:"
-	T_HISTORY_YC      = "t_history_yc:"
-	DT_STATISTICS_KEY = "t_dt_statistics_key:"
-	IOT_KEY           = "iot:device:active:"
+	DT_YX_KEY   = "t_dt_yx:"
+	DT_YC_KEY   = "t_dt_yc:"
+	DT_CALC_KEY = "t_dt_calc:"
+	DT_LOAD     = "t_dt_load:"
+	DT_DD_KEY   = "t_dt_dd:"
+	DT_YK_KEY   = "t_dt_yk:"
+	// T_TMP_CONTROL_LOCK 遥控闭锁设备集合 Redis key 前缀(对应 Java: TDtKeyConstant.T_TMP_CONTROL_LOCK)
+	T_TMP_CONTROL_LOCK = "t_tmp_control_lock:"
+	T_DAY_YC           = "t_day_yc:"
+	T_YEAR_YC          = "t_year_yc:"
+	T_HISTORY_YC       = "t_history_yc:"
+	DT_STATISTICS_KEY  = "t_dt_statistics_key:"
+	IOT_KEY            = "iot:device:active:"
+)
+
+// 实时库 Hash 字段名常量
+const (
+	// YX_FIELD_VALUE 遥信实时值
+	YX_FIELD_VALUE = "value"
+	// YX_FIELD_QUALITY 遥信质量码
+	YX_FIELD_QUALITY = "quality"
+	// YX_FIELD_TIME_STAMP 遥信更新时间
+	YX_FIELD_TIME_STAMP = "time_stamp"
+	// YX_FIELD_LOCK 遥信封锁标志
+	YX_FIELD_LOCK = "lock"
 )
 
 // 配置相关 Key 模式
@@ -132,6 +146,11 @@ const (
 	solar_power_dwh   = "DWh"   // 光伏日发电量模型
 	solar_power_totwh = "TotWh" // 光伏总发电量模型
 	solar_power_totw  = "TotW"  // 光伏总有功功率模型
+
+	// 光伏遥信相关（动作=1 时运行状态判定为异常）
+	pv_flt_stop     = "FltStop"    // 光伏故障停运遥信
+	pv_lim_pwr_stop = "LimPwrStop" // 光伏限电停机遥信
+	pv_test_alm     = "TestAlm"    // 光伏点检遥信
 
 	// 量测开关相关
 	smart_measuring_switch_totw   = "TotW"  // 量测开关总有功功率模型

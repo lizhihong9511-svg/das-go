@@ -25,6 +25,7 @@ func InstallForecastWeatherRouter(router *gin.Engine) {
 	g.POST("/import", ctrl.Import)              // Excel 兜底导入（预测）
 	g.POST("/importActual", ctrl.ImportActual)  // Excel 兜底导入（实测）
 	g.POST("/list", ctrl.List)                  // 查询
+	g.POST("/page", ctrl.Page)                  // 查询
 	g.GET("/excelExport", ctrl.ExcelExport)     // 数据导出
 	g.GET("/excelTemplate", ctrl.ExcelTemplate) // 模板下载
 }
@@ -210,7 +211,7 @@ func (ctrl *forecastWeatherController) Import(context *gin.Context) {
 			DataTimeStamp:   ts,
 			Radiation:       vo.Radiation,
 			Temp:            vo.Temp,
-			Source:          "excel",
+			Source:          "forecast",
 			CreateTime:      createStr,
 			CreateTimeStamp: createStamp,
 		})
@@ -331,4 +332,20 @@ func (ctrl *forecastWeatherController) List(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, nil, res)
+}
+
+func (ctrl *forecastWeatherController) Page(context *gin.Context) {
+	var dto api.WeatherDataQueryDTO
+	if err := context.ShouldBindBodyWithJSON(&dto); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "请求体解析失败"), nil)
+		return
+	}
+	rows, total, err := ctrl.weatherService.Page(context, dto)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	// 包装为 {list, total} 给前端 PageInfo 组件算总页数；
+	// 与 forecastModelController.Page 的分页响应结构保持一致。
+	response.WriteYfkResponse(context, nil, rows, response.WithYfkResponsePage(int(*dto.Rows), int(total)))
 }

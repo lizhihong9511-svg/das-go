@@ -35,10 +35,19 @@ func GetClientIns(opts *options.MQTTOptions, messageHandler mt.MessageHandler, c
 			log.Errorf("创建MQTT选项失败: %v", err)
 			return
 		}
+		// Bound connection startup and subscription/publish send-queue waits.
+		clientOptions.SetConnectTimeout(30 * time.Second).SetWriteTimeout(5 * time.Second)
 
 		Cli.Client = mt.NewClient(clientOptions)
-		if token := Cli.Client.Connect(); token.Wait() && token.Error() != nil {
+		token := Cli.Client.Connect()
+		if !token.WaitTimeout(30 * time.Second) {
+			err = fmt.Errorf("连接MQTT超时: 30s")
+			Cli.Client.Disconnect(0)
+			return
+		}
+		if token.Error() != nil {
 			err = fmt.Errorf("连接MQTT失败: %w", token.Error())
+			Cli.Client.Disconnect(0)
 			log.Errorf("连接MQTT失败: %v", err)
 			return
 		}

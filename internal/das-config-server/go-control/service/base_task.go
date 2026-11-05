@@ -812,7 +812,7 @@ func (bt *BaseTask) CheckTwoYk(ykCfg *model.TScadaYk, resultReason *model.YKResu
 				realYkMrid = twoYk.OffMRID
 			} else {
 				errMsg := fmt.Sprintf("%s 失败！传入的遥控值 '%.0f' 不支持！", operDesc, bt.TaskInfo.YKData.Value)
-				log.Printf(errMsg)
+				log.Printf("%s", errMsg) // (#17) 非常量格式串:errMsg 含 % 时输出错乱
 				resultReason.YKResult = model.YKRspResultFailed
 				resultReason.Reason = errMsg
 				return ykCfg
@@ -823,7 +823,7 @@ func (bt *BaseTask) CheckTwoYk(ykCfg *model.TScadaYk, resultReason *model.YKResu
 				realYkCfg, err := bt.RedisUtil.GetTScadaYk(realYkMrid)
 				if err != nil || realYkCfg == nil {
 					errMsg := fmt.Sprintf("%s 失败！从内存库获取【双遥控】下的遥控点配置信息失败！ 【双遥控点:%s】下【遥控点：%s】", operDesc, ykCfg.MRID, realYkMrid)
-					log.Printf(errMsg)
+					log.Printf("%s", errMsg) // (#17) 非常量格式串:errMsg 含 % 时输出错乱
 					resultReason.YKResult = model.YKRspResultFailed
 					resultReason.Reason = errMsg
 					return ykCfg
@@ -888,7 +888,7 @@ func (bt *BaseTask) oneAllowCheck(isOff bool, allowExp string, ykCfg *model.TSca
 	parts := strings.Split(allowExp, "=")
 	if len(parts) != 2 {
 		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误！", onOffStr, allowExp)
-		log.Printf(reason)
+		log.Printf("%s", reason) // (#17) 非常量格式串:reason 含 % 时输出错乱
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = reason
 		return false
@@ -898,7 +898,7 @@ func (bt *BaseTask) oneAllowCheck(isOff bool, allowExp string, ykCfg *model.TSca
 	// 兼容 2 段（type:mrid）和 3 段（type:mrid:subtype）两种格式，与 Java 参考实现对齐
 	if len(mridTypeMridParts) != 2 && len(mridTypeMridParts) != 3 {
 		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误！", onOffStr, allowExp)
-		log.Printf(reason)
+		log.Printf("%s", reason) // (#17) 非常量格式串:reason 含 % 时输出错乱
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = reason
 		return false
@@ -916,7 +916,7 @@ func (bt *BaseTask) oneAllowCheck(isOff bool, allowExp string, ykCfg *model.TSca
 
 	if err1 != nil || err2 != nil {
 		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误!", onOffStr, allowExp)
-		log.Printf(reason)
+		log.Printf("%s", reason) // (#17) 非常量格式串:reason 含 % 时输出错乱
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = reason
 		return false
@@ -927,7 +927,7 @@ func (bt *BaseTask) oneAllowCheck(isOff bool, allowExp string, ykCfg *model.TSca
 		dtYx, err := bt.RedisUtil.GetTDtYx(mrid)
 		if err != nil || dtYx == nil {
 			reason := fmt.Sprintf("%s允许操作条件校验失败! 未找到点'%s'的内存库实时遥信数据！", onOffStr, mrid)
-			log.Printf(reason)
+			log.Printf("%s", reason) // (#17) 非常量格式串:reason 含 % 时输出错乱
 			resultReason.YKResult = model.YKRspResultFailed
 			resultReason.Reason = reason
 			return false
@@ -947,7 +947,7 @@ func (bt *BaseTask) oneAllowCheck(isOff bool, allowExp string, ykCfg *model.TSca
 			}
 
 			reason := fmt.Sprintf("不满足%s允许操作条件：%s ", onOffStr, allowDescription)
-			log.Printf(reason)
+			log.Printf("%s", reason) // (#17) 非常量格式串:reason 含 % 时输出错乱
 			resultReason.YKResult = model.YKRspResultFailed
 			resultReason.Reason = reason
 			return false
@@ -957,7 +957,7 @@ func (bt *BaseTask) oneAllowCheck(isOff bool, allowExp string, ykCfg *model.TSca
 		dtCalc, err := bt.RedisUtil.GetTDtCalc(mrid)
 		if err != nil || dtCalc == nil {
 			reason := fmt.Sprintf("%s允许操作条件校验失败! 未找到点'%s'的内存库实时逻辑计算数据！", onOffStr, mrid)
-			log.Printf(reason)
+			log.Printf("%s", reason) // (#17) 非常量格式串:reason 含 % 时输出错乱
 			resultReason.YKResult = model.YKRspResultFailed
 			resultReason.Reason = reason
 			return false
@@ -967,18 +967,18 @@ func (bt *BaseTask) oneAllowCheck(isOff bool, allowExp string, ykCfg *model.TSca
 			tCalculation, _ := bt.RedisUtil.GetTCalculation(mrid)
 			allowDescription := allowExp
 			if tCalculation != nil {
-				allowDescription = fmt.Sprintf("%s=%s", tCalculation.Description, value)
+				allowDescription = fmt.Sprintf("%s=%v", tCalculation.Description, value) // (#17) value 为数值,不能用 %s
 			}
 
 			reason := fmt.Sprintf("不满足%s允许操作条件：%s ", onOffStr, allowDescription)
-			log.Printf(reason)
+			log.Printf("%s", reason) // (#17) 非常量格式串:reason 含 % 时输出错乱
 			resultReason.YKResult = model.YKRspResultFailed
 			resultReason.Reason = reason
 			return false
 		}
 	} else {
 		reason := fmt.Sprintf("%s允许操作条件:%s 格式有误! 不支持的点类型:%d！", onOffStr, allowExp, mridType)
-		log.Printf(reason)
+		log.Printf("%s", reason) // (#17) 非常量格式串:reason 含 % 时输出错乱
 		resultReason.YKResult = model.YKRspResultFailed
 		resultReason.Reason = reason
 		return false

@@ -16,9 +16,12 @@ func InstallRealtimeDataQueryRouter(router *gin.Engine) {
 	g := router.Group("/common/dataquery/realtime")
 	g.POST("/data", realtimeDataQueryCtrl.getRealtimeData)
 	g.GET("/getDtYxPage", realtimeDataQueryCtrl.getDtYxPage)
+	g.GET("/getDtYxPageStatus", realtimeDataQueryCtrl.getDtYxPageStatus)
 	g.GET("/getDtYx", realtimeDataQueryCtrl.getDtYx)
 	g.GET("/getDtYcPage", realtimeDataQueryCtrl.getDtYcPage)
+	g.GET("/getDtYcPageStatus", realtimeDataQueryCtrl.getDtYcPageStatus)
 	g.GET("/getDtYc", realtimeDataQueryCtrl.getDtYc)
+	g.GET("/getDtYkPageStatus", realtimeDataQueryCtrl.getDtYkPageStatus)
 	g.GET("/getDtCalcPage", realtimeDataQueryCtrl.getDtCalcPage)
 	g.GET("/getDtStatPage", realtimeDataQueryCtrl.getDtStatPage)
 	g.GET("/getSCDtYxPage", realtimeDataQueryCtrl.getSCDtYxPage)
@@ -102,6 +105,101 @@ func (ctrl *RealtimeDataQueryController) getDtYxPage(c *gin.Context) {
 	result, total, err := ctrl.realtimeDataQueryService.GetDtYxPage(c, &req)
 	if err != nil {
 		response.WriteYfkResponse(c, err, nil)
+		return
+	}
+	response.WriteYfkResponse(c, nil, result, response.WithYfkResponsePage(req.Rows, total))
+}
+
+// GetDtYxPageStatus godoc
+// @Summary 分页查询实时遥信数据(多态)
+// @Description 分页查询实时遥信数据，支持多态：研究态按断面查询，实时态从实时库查询；结果补充术语、遥信封锁、告警抑制
+// @Tags 实时数据查询
+// @Accept json
+// @Produce json
+// @Param page query int true "当前页"
+// @Param rows query int true "每页记录数"
+// @Param keyword query string false "关键字(名称或前缀模糊查询)"
+// @Param equipmentMrid query string false "设备"
+// @Param sectionId query string false "断面ID(研究态下需要)"
+// @Success 200 {object} response.YfkResponse{data=[]dataquery_api.YxPageStatusVo}
+// @Router /common/dataquery/realtime/getDtYxPageStatus [get]
+func (ctrl *RealtimeDataQueryController) getDtYxPageStatus(c *gin.Context) {
+	var req dataquery_api.YxPageStatusQueryDTO
+	if err := c.ShouldBindQuery(&req); err != nil || req.Page <= 0 || req.Rows <= 0 {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		return
+	}
+	// 对应 Java: RpcTraceContext extraAttributes("status")，Go 侧沿用 HTTP Header Status 传递
+	if req.Status == "" {
+		req.Status = c.GetHeader("Status")
+	}
+
+	result, total, err := ctrl.realtimeDataQueryService.GetDtYxPageStatus(c, &req)
+	if err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "操作失败！原因：分页查询实时遥信发生异常！%v", err), nil)
+		return
+	}
+	response.WriteYfkResponse(c, nil, result, response.WithYfkResponsePage(req.Rows, total))
+}
+
+// GetDtYcPageStatus godoc
+// @Summary 分页查询实时遥测数据(多态)
+// @Description 分页查询实时遥测数据，支持多态：研究态回退为实时态取值；结果补充单位、实时值、遥测封锁
+// @Tags 实时数据查询
+// @Accept json
+// @Produce json
+// @Param page query int true "当前页"
+// @Param rows query int true "每页记录数"
+// @Param keyword query string false "关键字(名称或mrid模糊查询)"
+// @Param equipmentMrid query string false "设备"
+// @Success 200 {object} response.YfkResponse{data=[]dataquery_api.YcPageStatusVo}
+// @Router /common/dataquery/realtime/getDtYcPageStatus [get]
+func (ctrl *RealtimeDataQueryController) getDtYcPageStatus(c *gin.Context) {
+	var req dataquery_api.YcPageStatusQueryDTO
+	if err := c.ShouldBindQuery(&req); err != nil || req.Page <= 0 || req.Rows <= 0 {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		return
+	}
+	// 对应 Java: RpcTraceContext extraAttributes("status")，Go 侧沿用 HTTP Header Status 传递
+	if req.Status == "" {
+		req.Status = c.GetHeader("Status")
+	}
+
+	result, total, err := ctrl.realtimeDataQueryService.GetDtYcPageStatus(c, &req)
+	if err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "操作失败！原因：分页查询实时遥测发生异常！%v", err), nil)
+		return
+	}
+	response.WriteYfkResponse(c, nil, result, response.WithYfkResponsePage(req.Rows, total))
+}
+
+// GetDtYkPageStatus godoc
+// @Summary 分页查询实时遥控数据(多态)
+// @Description 分页查询实时遥控数据，支持多态：研究态使用断面遥控封锁；结果补充实时值、质量码、遥控闭锁
+// @Tags 实时数据查询
+// @Accept json
+// @Produce json
+// @Param page query int true "当前页"
+// @Param rows query int true "每页记录数"
+// @Param keyword query string false "关键字(名称或mrid模糊查询)"
+// @Param equipmentMrid query string false "设备"
+// @Param sectionId query string false "断面ID(研究态下需要)"
+// @Success 200 {object} response.YfkResponse{data=[]dataquery_api.YkPageStatusVo}
+// @Router /common/dataquery/realtime/getDtYkPageStatus [get]
+func (ctrl *RealtimeDataQueryController) getDtYkPageStatus(c *gin.Context) {
+	var req dataquery_api.YkPageStatusQueryDTO
+	if err := c.ShouldBindQuery(&req); err != nil || req.Page <= 0 || req.Rows <= 0 {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "参数错误"), nil)
+		return
+	}
+	// 对应 Java: RpcTraceContext extraAttributes("status")，Go 侧沿用 HTTP Header Status 传递
+	if req.Status == "" {
+		req.Status = c.GetHeader("Status")
+	}
+
+	result, total, err := ctrl.realtimeDataQueryService.GetDtYkPageStatus(c, &req)
+	if err != nil {
+		response.WriteYfkResponse(c, errors.WithCode(code.ErrBusinessCode, "操作失败！原因：分页查询实时遥控发生异常！%v", err), nil)
 		return
 	}
 	response.WriteYfkResponse(c, nil, result, response.WithYfkResponsePage(req.Rows, total))

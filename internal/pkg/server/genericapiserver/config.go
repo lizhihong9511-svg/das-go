@@ -19,6 +19,8 @@ const (
 
 	// RecommendedEnvPrefix 定义环境变量前缀
 	RecommendedEnvPrefix = "BDS_SERVER"
+
+	DefaultWriteTimeout = 30 * time.Second
 )
 
 // Config is a structure used to configure a GenericAPIServer.
@@ -33,6 +35,7 @@ type Config struct {
 	Healthz         bool
 	EnableProfiling bool
 	EnableMetrics   bool
+	WriteTimeout    time.Duration
 }
 
 // CertKey contains configuration items related to certificate.
@@ -80,6 +83,7 @@ func NewConfig() *Config {
 		Middlewares:     []string{},
 		EnableProfiling: true,
 		EnableMetrics:   true,
+		WriteTimeout:    DefaultWriteTimeout,
 		Jwt: &JwtInfo{
 			Realm:      "bds jwt",
 			Timeout:    1 * time.Hour,
@@ -112,6 +116,7 @@ func (c CompletedConfig) New() (*GenericAPIServer, error) {
 		enableMetrics:       c.EnableMetrics,
 		enableProfiling:     c.EnableProfiling,
 		middlewares:         c.Middlewares,
+		WriteTimeout:        c.WriteTimeout,
 		Engine:              gin.New(),
 	}
 

@@ -34,6 +34,7 @@ type faultAreaColorService struct {
 	operationRepo              store.OperationRepository
 	topoService                httpclient.TopoAnalysisService
 	redisClientDB1             *redis.Client
+	faBasicFunction            *FaBasicFunction
 }
 
 // newFaultAreaColorService 构造函数
@@ -42,7 +43,8 @@ func newFaultAreaColorService(
 	faultProcessRecordService FaultProcessRecordService,
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
 	operationRepo store.OperationRepository,
-	topoService httpclient.TopoAnalysisService) (*faultAreaColorService, error) {
+	topoService httpclient.TopoAnalysisService,
+	faBasicFunction *FaBasicFunction) (*faultAreaColorService, error) {
 
 	redisDB1, err := utils.RedisDB("DB1")
 	if err != nil {
@@ -56,6 +58,7 @@ func newFaultAreaColorService(
 		operationRepo:              operationRepo,
 		topoService:                topoService,
 		redisClientDB1:             redisDB1,
+		faBasicFunction:            faBasicFunction,
 	}, nil
 }
 
@@ -94,8 +97,7 @@ func (s *faultAreaColorService) GetAreaColor(ctx context.Context,
 		return nil, errors.WithCode(code.ErrBusinessCode, "graphId为空")
 	}
 
-	redisClient := s.redisClientDB1
-	areaInfoMap, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
+	areaInfoMap, err := s.faBasicFunction.GetFaultAreaInfo(ctx, faultId)
 	if err != nil {
 		log.Error("Redis故障信息查询失败", zap.String("faultId", faultId), zap.Any("error", err))
 		return nil, errors.WithCode(code.ErrBusinessCode, "Redis故障信息查询失败：%v", err)

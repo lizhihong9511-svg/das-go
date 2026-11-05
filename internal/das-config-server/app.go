@@ -10,8 +10,11 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"sync"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/config"
+	"git.utapp.cn/das-go/internal/das-config-server/errcode"
 	goControlMqtt "git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
 	goControlRedis "git.utapp.cn/das-go/internal/das-config-server/go-control/redis"
 	goControlService "git.utapp.cn/das-go/internal/das-config-server/go-control/service"
@@ -26,12 +29,15 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/das-config-server/store/rocketmqclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
+	"git.utapp.cn/das-go/internal/pkg/i18n"
 	"git.utapp.cn/das-go/internal/pkg/message"
+	"git.utapp.cn/das-go/internal/pkg/messages"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/queue/rocketmqx"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/sky"
+	"github.com/spf13/viper"
 )
 
 const commandDesc = `this is a server `
@@ -39,6 +45,9 @@ const commandDesc = `this is a server `
 // NewApp 创建一个包含默认值的App对象
 // 注意配置文件的名称跟 basename 相同
 func NewApp(basename string) *app.App {
+	messages.MustLoad()
+	errcode.MustLoad()
+
 	// 初始化默认配置
 	opts := options.NewOptions()
 
@@ -58,10 +67,20 @@ func NewApp(basename string) *app.App {
 // run 应用入口方法，runCommand 中调用此方法，最终执行的是此方法返回的匿名函数
 func run(opts *options.Options) app.RunFunc {
 	return func(basename string) error {
+		i18n.BindEnvironment(viper.GetViper())
 		// 初始化日志
 		log.Info("初始化日志...")
 		log.Init(opts.Log)
 		defer log.Flush()
+		// Validate the synchronous response budget before opening databases or
+		// starting consumers. This builds configuration only, never an HTTP server.
+		cfg, err := config.CreateConfigFromOptions(opts)
+		if err != nil {
+			return err
+		}
+		if _, err := buildGenericConfig(cfg); err != nil {
+			return err
+		}
 		// 初始化数据源
 		log.Info("初始化多数据源...")
 		if err := datasource.GetDataSourceManager().InitFromViper(); err != nil {
@@ -71,6 +90,13 @@ func run(opts *options.Options) app.RunFunc {
 		if err := runMigration(); err != nil {
 			return err
 		}
+
+		// Prepare only i18n tables before consumers and other background work.
+		translationFoundation, err := i18n.PrepareFoundationFromConfig()
+		if err != nil {
+			return err
+		}
+		defer translationFoundation.Close()
 
 		if opts.HistoryStorage == nil {
 			opts.HistoryStorage = &options.HistoryStorageConfig{}
@@ -124,17 +150,13 @@ func run(opts *options.Options) app.RunFunc {
 			}
 		}
 		// MQTT（内部会初始化 ControlService，供 RegistrySubscribers 中的服务使用）
+		defer stopMqtt()
 		err = initMqtt(opts.MQTTOptions)
 		if err != nil {
 			return err
 		}
 
-		cfg, err := config.CreateConfigFromOptions(opts)
-		if err != nil {
-			return err
-		}
-
-		return Run(cfg)
+		return Run(cfg, translationFoundation)
 	}
 }
 
@@ -198,8 +220,8 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 		return err
 	}
 
-	// 订阅主题
-	err = mqtthandler.RegistrySubscribers(context.Background(), ins)
+	// 首次订阅成功后再启用重连订阅，避免 OnConnect 抢在 ControlService 初始化前执行。
+	err = mqtthandler.StartSubscriptions(context.Background(), ins)
 	if err != nil {
 		return err
 	}
@@ -207,6 +229,22 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 	log.Info("MQTT客户端初始化完成")
 
 	return nil
+}
+
+var mqttStopOnce sync.Once
+
+func stopMqtt() {
+	mqttStopOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := mqtthandler.StopSubscriptions(ctx); err != nil {
+			log.Errorf("停止MQTT订阅重试失败: %v", err)
+		}
+		// Disconnect also stops Paho's reconnect loop when the broker is offline.
+		if mqttclient.Cli.Client != nil {
+			mqttclient.Cli.Client.Disconnect(1000)
+		}
+	})
 }
 
 //go:embed migrations

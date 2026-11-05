@@ -30,12 +30,13 @@ const (
 // 表名根据 CreateTimeStamp 自动路由到对应月份子表（forecast_data_YYYYMM）。
 type ForecastData struct {
 	ID              string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
-	ModelName       string  `gorm:"column:model_name;comment:模型名称" json:"model_name"`
+	ModelName       string  `gorm:"column:model_name;comment:模型名称" json:"modelName"`
+	RadioAreaMrid   string  `gorm:"column:radio_area_mrid;comment:台区mrid" json:"radioAreaMrid"`
 	Mrid            string  `gorm:"column:mrid;comment:台账mrid" json:"mrid"`
-	ModelType       string  `gorm:"column:model_type;comment:模型类型" json:"model_type"`
-	AlgorithmType   string  `gorm:"column:algorithm_type;comment:算法类型" json:"algorithm_type"`
-	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"create_time"`
-	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳" json:"create_time_stamp"`
+	ModelType       string  `gorm:"column:model_type;comment:模型类型" json:"modelType"`
+	AlgorithmType   string  `gorm:"column:algorithm_type;comment:算法类型" json:"algorithmType"`
+	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
+	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳" json:"createTimeStamp"`
 	Value           float64 `gorm:"column:value;comment:预测值" json:"value"`
 }
 

@@ -2,6 +2,13 @@
 HOST_IP: "192.168.59.164"
 DM_HOST: "192.168.59.164"
 
+# 公共国际化：地址复用 client.das-config-server.http.base-path 或 DAS_CONFIG_SERVER，字段规则由 config 统一管理。
+i18n:
+  display:
+    enabled: true
+  remote:
+    enabled: true
+
 # RESTful 服务配置
 server:
   name: "das-fault-server" # 服务名称，用于服务注册

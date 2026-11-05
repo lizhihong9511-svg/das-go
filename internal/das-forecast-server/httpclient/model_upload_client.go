@@ -93,6 +93,7 @@ func NewDefaultModelUploadClient() *ModelUploadClient {
 //   - FileName + FileContent: 上传的 ONNX 文件名与原始字节，
 //     controller 层直接传 multipart.FileHeader 即可。
 type UploadModelParams struct {
+	Id               string
 	Mrid             string
 	TrainDataSize    int
 	TrainDataQuality float64

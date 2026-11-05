@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 /**
@@ -42,7 +43,6 @@ type FaultProcessRecordService interface {
 	ReleaseFaultInterval(ctx context.Context, faultId string) error
 	FaultIsolation(ctx context.Context, faultId string) error
 	FaultRecovery(ctx context.Context, faultId string) error
-	Monitor(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error)
 }
 
 // faultProcessRecordService 业务实现
@@ -53,6 +53,7 @@ type faultProcessRecordService struct {
 	faultSectionJudgeService   FaultSectionJudgeService
 	faultRecoveryRecordService FaultRecoveryRecordService
 	faLoadTransferService      FaLoadTransferService
+	faBasicFunction            *FaBasicFunction
 	faultRecoveryRecordRepo    store.FaultRecoveryRecordRepository
 	operationRepo              store.OperationRepository
 	topoService                httpclient.TopoAnalysisService
@@ -67,6 +68,7 @@ func newFaultProcessRecordService(
 	faultSectionJudgeService FaultSectionJudgeService,
 	faultRecoveryRecordService FaultRecoveryRecordService,
 	faLoadTransferService FaLoadTransferService,
+	faBasicFunction *FaBasicFunction,
 	faultRecoveryRecordRepo store.FaultRecoveryRecordRepository,
 	operationRepo store.OperationRepository,
 	topoService httpclient.TopoAnalysisService) (*faultProcessRecordService, error) {
@@ -87,6 +89,7 @@ func newFaultProcessRecordService(
 		faultSectionJudgeService:   faultSectionJudgeService,
 		faultRecoveryRecordService: faultRecoveryRecordService,
 		faLoadTransferService:      faLoadTransferService,
+		faBasicFunction:            faBasicFunction,
 		faultRecoveryRecordRepo:    faultRecoveryRecordRepo,
 		operationRepo:              operationRepo,
 		topoService:                topoService,
@@ -105,6 +108,11 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	// 1. 获取故障记录
 	faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
 	if err != nil {
+		// 记录不存在时返回明确的业务异常提示
+		if errors.Is(gorm.ErrRecordNotFound, err) {
+			log.Info(fmt.Sprintf("找不到故障记录，对应的故障id为：%s", faultId))
+			return nil, errors.WithCode(code.ErrBusinessCode, "找不到故障记录，对应的故障id为：%s", faultId)
+		}
 		log.Error("查询故障记录失败", zap.Error(err))
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询故障记录失败: %v", err)
 	}
@@ -118,7 +126,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 
 	redisClient := s.redisClientDB1
 	// 3. 获取故障记录redis数据
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 
 	// 4. 故障阶段集合
 	faultStage := make(map[string]struct{})
@@ -137,6 +145,8 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		Desc:          dataOccur,
 		OperateResult: enums.OperateResultExecuted,
 	}
+	// 解析judgeBasisJson，填充故障发生的判定依据children
+	faultOccur.Children = buildJudgeBasisChildren(faultRecoveryRecord.JudgeBasisJson, faultId)
 
 	// ====================== 故障判定 ======================
 	keyJudge := fmt.Sprintf("%s:%s", constant.FA_PRO_JUDGE, faultId)
@@ -216,18 +226,20 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		}
 	}
 
-	shouldWriteLoadShift := len(faultUpstreamOperations) > 0 || len(faultDownstreamOperations) > 0
+	// 上游操作按(故障ID, 设备ID, 操作内容)去重保留先出现的，避免重复展示；下游不去重
+	updistinctOperations := distinctUpstreamOperations(faultUpstreamOperations)
+	downdistinctOperations := faultDownstreamOperations
 
 	shouldWriteLoadShiftDesc := "无转供路径"
-	if shouldWriteLoadShift {
+	if len(updistinctOperations) > 0 || len(downdistinctOperations) > 0 {
 		shouldWriteLoadShiftDesc = "完成负荷转供"
 	}
 
-	if len(faultUpstreamOperations) > 0 {
+	if len(updistinctOperations) > 0 {
 		faultStage = make(map[string]struct{})
 		faultStage[constant.UPRECOVER] = struct{}{}
 	}
-	if len(faultDownstreamOperations) > 0 {
+	if len(downdistinctOperations) > 0 {
 		faultStage = make(map[string]struct{})
 		faultStage[constant.DOWNRECOVER] = struct{}{}
 	}
@@ -240,14 +252,14 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 
 	// 拼接上游 + 下游
 	var loadChildren []*api.FaultMonitorItemDTO
-	if len(faultUpstreamOperations) > 0 {
+	if len(updistinctOperations) > 0 {
 		upItem := &api.FaultMonitorItemDTO{
 			Desc:          "完成故障上游复电",
-			OperateResult: ProcessOperationResult(faultUpstreamOperations),
-			Time:          ProcessOperationTime(faultUpstreamOperations),
+			OperateResult: ProcessOperationResult(updistinctOperations),
+			Time:          ProcessOperationTime(updistinctOperations),
 		}
 		var upChildren []*api.FaultMonitorItemDTO
-		for _, o := range faultUpstreamOperations {
+		for _, o := range updistinctOperations {
 			upChildren = append(upChildren, &api.FaultMonitorItemDTO{
 				ID:            o.DeviceID,
 				Desc:          fmt.Sprintf("%s %s 合闸", utils.TimeToStringWithMS(o.UpdateTime), o.DeviceName),
@@ -259,14 +271,14 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		upItem.Children = upChildren
 		loadChildren = append(loadChildren, upItem)
 	}
-	if len(faultDownstreamOperations) > 0 {
+	if len(downdistinctOperations) > 0 {
 		downItem := &api.FaultMonitorItemDTO{
 			Desc:          "完成故障下游复电",
-			OperateResult: ProcessOperationResult(faultDownstreamOperations),
-			Time:          ProcessOperationTime(faultDownstreamOperations),
+			OperateResult: ProcessOperationResult(downdistinctOperations),
+			Time:          ProcessOperationTime(downdistinctOperations),
 		}
 		var downChildren []*api.FaultMonitorItemDTO
-		for _, o := range faultDownstreamOperations {
+		for _, o := range downdistinctOperations {
 			downChildren = append(downChildren, &api.FaultMonitorItemDTO{
 				ID:            o.DeviceID,
 				Desc:          fmt.Sprintf("%s %s 合闸", utils.TimeToStringWithMS(o.UpdateTime), o.DeviceName),
@@ -292,21 +304,29 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		faultStage[constant.ZIYUEND] = struct{}{}
 	}
 
-	faultRecovery := &api.FaultMonitorItemDTO{
-		Desc:          "完成故障恢复",
-		OperateResult: ProcessOperationResult(faultRecoveryOperations),
-		Time:          ProcessOperationTime(faultRecoveryOperations),
+	// 有恢复操作时展示"完成故障恢复"，否则展示"无恢复数据"
+	var faultRecovery *api.FaultMonitorItemDTO
+	if len(faultRecoveryOperations) > 0 {
+		faultRecovery = &api.FaultMonitorItemDTO{
+			Desc:          "完成故障恢复",
+			OperateResult: ProcessOperationResult(faultRecoveryOperations),
+			Time:          ProcessOperationTime(faultRecoveryOperations),
+		}
+		var recoveryChildren []*api.FaultMonitorItemDTO
+		for _, o := range faultRecoveryOperations {
+			recoveryChildren = append(recoveryChildren, &api.FaultMonitorItemDTO{
+				ID:            o.DeviceID,
+				Desc:          fmt.Sprintf("%s %s %s", utils.TimeToStringWithMS(o.UpdateTime), o.OperateContent.Desc(), o.DeviceName),
+				OperateResult: o.OperateResult,
+				Time:          utils.TimeToStringWithMS(o.UpdateTime),
+			})
+		}
+		faultRecovery.Children = recoveryChildren
+	} else {
+		faultRecovery = &api.FaultMonitorItemDTO{
+			Desc: "无恢复数据",
+		}
 	}
-	var recoveryChildren []*api.FaultMonitorItemDTO
-	for _, o := range faultRecoveryOperations {
-		recoveryChildren = append(recoveryChildren, &api.FaultMonitorItemDTO{
-			ID:            o.DeviceID,
-			Desc:          fmt.Sprintf("%s %s %s", utils.TimeToStringWithMS(o.UpdateTime), o.OperateContent.Desc(), o.DeviceName),
-			OperateResult: o.OperateResult,
-			Time:          utils.TimeToStringWithMS(o.UpdateTime),
-		})
-	}
-	faultRecovery.Children = recoveryChildren
 
 	// ====================== 处理进行中的操作 ======================
 	// 上游隔离
@@ -335,6 +355,14 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 		}
 	}
 
+	// 上游复电存在未执行/执行中操作时，补标UPRECOVER阶段
+	for _, o := range operations {
+		if o.OperateArea == enums.OperateAreaFaultUpstream && // FAULT_UPSTREAM
+			(o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting) {
+			faultStage[constant.UPRECOVER] = struct{}{}
+		}
+	}
+
 	// 故障解除标识
 	if faultRecordTable != nil && faultRecordTable.FareMoveArea == "1" {
 		faultStage[constant.FAULTRELEASE] = struct{}{}
@@ -358,6 +386,42 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	}, nil
 }
 
+// buildJudgeBasisChildren 解析judgeBasisJson构建故障发生的判定依据children
+// 解析失败时仅记录日志并返回空，不中断流程
+func buildJudgeBasisChildren(judgeBasisJson, faultId string) []*api.FaultMonitorItemDTO {
+	list, err := JsonToJudgeBasisList(judgeBasisJson)
+	if err != nil {
+		log.Error(fmt.Sprintf("故障[%s]判断依据数据转换失败(judgeBasisJson): %v", faultId, err))
+		return nil
+	}
+	children := make([]*api.FaultMonitorItemDTO, 0, len(list))
+	for _, item := range list {
+		children = append(children, &api.FaultMonitorItemDTO{
+			Time:          item.Time,
+			ID:            item.DeviceId,
+			Desc:          item.DeviceName + item.SignalType.Desc(),
+			OperateResult: enums.OperateResultExecuted,
+		})
+	}
+	return children
+}
+
+// distinctUpstreamOperations 按(faultId, deviceId, operateContent)去重，保留先出现的
+// 相同(故障ID, 设备ID, 操作内容)保留先出现的记录
+func distinctUpstreamOperations(list []*api.Operation) []*api.Operation {
+	seen := make(map[string]struct{}, len(list))
+	result := make([]*api.Operation, 0, len(list))
+	for _, o := range list {
+		key := fmt.Sprintf("%s|%s|%v", o.FaultID, o.DeviceID, o.OperateContent)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, o)
+	}
+	return result
+}
+
 // LoadTransferAnalysis 转供方案分析
 func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error) {
 	if strings.TrimSpace(faultId) == "" {
@@ -373,7 +437,8 @@ func (s *faultProcessRecordService) LoadTransferAnalysis(ctx context.Context, fa
 	var schemeList []*api.LoadTransferAnalysisDTO
 	if len(transferSchemeKeys) == 0 {
 		log.Warn("未找到转供方案", zap.String("faultId", faultId))
-		return schemeList, errors.WithCode(code.ErrBusinessCode, "未找到转供方案")
+		// 无方案时返回空列表而非报错
+		return make([]*api.LoadTransferAnalysisDTO, 0), nil
 	}
 
 	for _, schemeKey := range transferSchemeKeys {
@@ -400,13 +465,26 @@ func (s *faultProcessRecordService) LoadTransfer(ctx context.Context, faultId st
 	// 先清除已有方案，重新计算
 	redisClient := s.redisClientDB1
 
-	singleFaultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	// 手动触发负荷转供时标记故障记录 isautos=1（controller写Redis的动作下沉到业务层）
+	if err := redisClient.HSet(ctx, fmt.Sprintf("%s:%s", constant.FA_RECORD, faultId), "isautos", 1).Err(); err != nil {
+		log.Warn("Redis写入isautos失败", zap.Error(err), zap.String("faultId", faultId))
+	}
+
+	singleFaultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	if singleFaultRecordTable == nil {
 		log.Error("未找到故障记录", zap.String("faultId", faultId))
 		return errors.WithCode(code.ErrBusinessCode, "未找到故障记录")
 	}
 
 	schemeKey := fmt.Sprintf("%s:%s", constant.FA_LOAD_TRANSFER_SCHEME, faultId)
+	// 先逐个删除集合成员指向的方案数据key，再删除集合本身
+	if transferSchemeKeys, err := redisClient.SMembers(ctx, schemeKey).Result(); err == nil && len(transferSchemeKeys) > 0 {
+		for _, key := range transferSchemeKeys {
+			if err := redisClient.Del(ctx, key).Err(); err != nil {
+				log.Warn("删除转供方案数据失败", zap.Error(err), zap.String("key", key))
+			}
+		}
+	}
 	if err := redisClient.Del(ctx, schemeKey).Err(); err != nil {
 		log.Warn("清除已有转供方案失败", zap.Error(err), zap.String("faultId", faultId))
 	}
@@ -474,12 +552,27 @@ func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Conte
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询操作票失败: %v", err)
 	}
 
-	// 3. 按执行状态分组
-	groupedByResult := make(map[enums.OperateResultEnum][]*api.Operation)
+	// 仅保留已选择(BlockSchemeSelected=1)的操作票，并按创建时间升序
+	selectedList := make([]*api.Operation, 0, len(operationList))
 	for _, op := range operationList {
+		if op != nil && op.BlockSchemeSelected == 1 {
+			selectedList = append(selectedList, op)
+		}
+	}
+	sort.Slice(selectedList, func(i, j int) bool {
+		if selectedList[i].CreateTime == nil || selectedList[j].CreateTime == nil {
+			// 空时间排最后
+			return selectedList[i].CreateTime != nil
+		}
+		return selectedList[i].CreateTime.Before(*selectedList[j].CreateTime)
+	})
+
+	// 按执行状态分组
+	groupedByResult := make(map[enums.OperateResultEnum][]*api.Operation)
+	for _, op := range selectedList {
 		groupedByResult[op.OperateResult] = append(groupedByResult[op.OperateResult], op)
 	}
-	result := make([]*api.Operation, 0, len(operationList))
+	result := make([]*api.Operation, 0, len(selectedList))
 
 	// 1. 已执行的（按transferBlockNo、blockOperationSeq排序）
 	executedList := groupedByResult[enums.OperateResultExecuted]
@@ -498,7 +591,7 @@ func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Conte
 	result = append(result, sortByOpenThenCloseWithTransferBlockNo(unExecuteList)...)
 
 	log.Info("获取操作票顺序",
-		zap.Int("total", len(operationList)),
+		zap.Int("total", len(selectedList)),
 		zap.Int("executed", len(executedList)),
 		zap.Int("failed", len(failedList)),
 		zap.Int("executing", len(executingList)),
@@ -688,11 +781,17 @@ func (s *faultProcessRecordService) ExecuteSchemeOne(ctx context.Context, operat
 	log.Infof("faultId: %s, schemeId: %s, value: %d ,switchDTO : %s",
 		faultId, operation.BlockSchemeNo, value, switchDTO.Name)
 
-	// 下发遥控命令
-	//if err := s.faBasicFunc.SendYKCmd(switchDTO, 3, value, faultId, operation.OperationId); err != nil {
-	//	log.Error("下发遥控命令失败", zap.Error(err))
-	//	return nil, err
-	//}
+	// 下发遥控命令（type=3直接控制，经config服务sendYkCmd下发，失败仅记录日志不中断后续流程）
+	if err := s.faBasicFunction.SendYKCmd(ctx, &switchDTO, 3, value, faultId, operation.OperationID); err != nil {
+		log.Error("下发遥控命令失败", zap.Error(err), zap.String("deviceId", operation.DeviceID))
+	}
+
+	// 设置故障执行类型标记为单步，有效期30天
+	if err := redisClient.Set(ctx, constant.FA_EXECUTE_TYPE+faultId, enums.FaultExecuteTypeSingleStep, 30*24*time.Hour).Err(); err != nil {
+		log.Warn("设置故障执行类型失败", zap.Error(err), zap.String("faultId", faultId))
+	} else {
+		log.Info("设置故障执行类型成功", zap.String("faultId", faultId), zap.String("executeMethod", "单步"))
+	}
 	return nil, nil
 }
 
@@ -705,7 +804,8 @@ func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId s
 
 	redisClient := s.redisClientDB1
 	faRecordKey := fmt.Sprintf("%s:%s", constant.FA_RECORD, faultId)
-	if err := redisClient.HSet(ctx, faRecordKey, "isautos", 1).Err(); err != nil {
+	// 顺序执行方案标记 isautos=0（手动模式）
+	if err := redisClient.HSet(ctx, faRecordKey, "isautos", 0).Err(); err != nil {
 		log.Warn("Redis写入isautos失败", zap.Error(err), zap.String("key", faRecordKey))
 	}
 	log.Info("方案执行", zap.String("faultId", faultId), zap.Int("executeMethod", executeMethod))
@@ -725,6 +825,8 @@ func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId s
 	log.Infof("获取到待执行操作票数量: %d", len(operationList))
 	operation := operationList[0]
 	operation.OperateResult = enums.OperateResultExecuting
+	now := time.Now()
+	operation.UpdateTime = &now
 
 	if err := s.operationRepo.UpdateOperationList(ctx, []*api.Operation{operation}); err != nil {
 		log.Error("更新操作票状态失败", zap.Error(err), zap.String("faultId", faultId), zap.String("operationId", operation.OperationID))
@@ -743,12 +845,31 @@ func (s *faultProcessRecordService) ExecuteScheme(ctx context.Context, faultId s
 	}
 	log.Infof("faultId: %s, schemeId: %s, value: %d ,switchDTO : %s",
 		faultId, operation.BlockSchemeNo, value, switchDTO.Name)
+	// 下发遥控命令（type=3直接控制，经config服务sendYkCmd下发，失败仅记录日志不中断后续流程）
+	if err := s.faBasicFunction.SendYKCmd(ctx, &switchDTO, 3, value, faultId, operation.OperationID); err != nil {
+		log.Error("下发遥控命令失败", zap.Error(err), zap.String("deviceId", operation.DeviceID))
+	}
 
-	// 下发遥控命令
-	//if err := s.faBasicFunc.SendYKCmd(switchDTO, 3, value, faultId, operation.OperationId); err != nil {
-	//	log.Error("下发遥控命令失败", zap.Error(err))
-	//	return nil, err
-	//}
+	// 更新故障恢复记录为执行中
+	if err := s.faultRecoveryRecordRepo.Update(ctx, &api.FaultRecoveryRecord{
+		FaultId:       faultId,
+		OperateResult: enums.OperateResultExecuting,
+		BaseModel: api.BaseModel{
+			UpdateBy: "System",
+		},
+	}); err != nil {
+		log.Error("更新故障恢复记录失败", zap.Error(err), zap.String("faultId", faultId))
+	} else {
+		log.Info("下发遥控命令，记录已更新为->EXECUTING", zap.String("faultId", faultId))
+	}
+
+	// 设置故障执行类型标记，有效期30天
+	if err := redisClient.Set(ctx, constant.FA_EXECUTE_TYPE+operation.FaultID, executeMethod, 30*24*time.Hour).Err(); err != nil {
+		log.Warn("设置故障执行类型失败", zap.Error(err), zap.String("faultId", faultId))
+	} else {
+		log.Info("设置故障执行类型成功", zap.String("faultId", faultId), zap.Int("executeMethod", executeMethod))
+	}
+	log.Info("方案执行完成", zap.String("faultId", faultId))
 	return nil, nil
 }
 
@@ -757,31 +878,32 @@ func (s *faultProcessRecordService) ReleaseFaultInterval(ctx context.Context, fa
 		return errors.WithCode(code.ErrBusinessCode, "faultId为空")
 	}
 	redisClient := s.redisClientDB1
-	areaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
+	areaInfo, err := s.faBasicFunction.GetFaultAreaInfo(ctx, faultId)
 	if err != nil {
 		log.Error("获取故障区域信息失败", zap.Error(err))
 		return fmt.Errorf("获取故障区域信息失败: %w", err)
 	}
 	switchSet, _ := areaInfo["faultAreaAllDEV"]
-	if len(switchSet) == 0 {
-		log.Warn("未找到故障区域设备", zap.String("faultId", faultId))
-	} else {
+	if len(switchSet) > 0 {
 		// 遍历故障区域设备，从 Redis Hash 中移除
 		for _, sw := range switchSet {
 			if err := redisClient.HDel(ctx, constant.FA_AREA_ALLLSONLINE, sw.ID).Err(); err != nil {
 				log.Error("删除故障区间设备缓存失败", zap.Error(err), zap.String("faultId", faultId), zap.String("deviceId", sw.ID))
 			}
 		}
-		// 更新故障记录，标记已解除故障区间
-		faultRecord := map[string]interface{}{
-			"faremovearea": "1",
-		}
-		if err := utils.SetFaultRecordTable(ctx, faultId, faultRecord, redisClient); err != nil {
-			log.Error("更新故障记录表失败", zap.Error(err), zap.String("faultId", faultId))
-		}
-
-		log.Info("解除故障区间", zap.String("faultId", faultId))
+	} else {
+		log.Warn("未找到故障区域设备", zap.String("faultId", faultId))
 	}
+
+	// 更新故障记录，标记已解除故障区间（无论是否存在故障区域设备均写入）
+	faultRecord := map[string]interface{}{
+		"faremovearea": "1",
+	}
+	if err := s.faBasicFunction.SetFaultRecordTable(faultId, faultRecord); err != nil {
+		log.Error("更新故障记录表失败", zap.Error(err), zap.String("faultId", faultId))
+	}
+
+	log.Info("解除故障区间", zap.String("faultId", faultId))
 	return nil
 
 }
@@ -794,10 +916,9 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 	log.Info("故障隔离", zap.String("faultId", faultId))
 
 	i := 0
-	redisClient := s.redisClientDB1
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	graphId := faultRecordTable.GraphID
-	faultAreaInfo, err := utils.GetFaultAreaInfo(ctx, faultId, redisClient)
+	faultAreaInfo, err := s.faBasicFunction.GetFaultAreaInfo(ctx, faultId)
 	if err != nil {
 		log.Error("获取故障区域信息失败", zap.Error(err), zap.String("faultId", faultId))
 	}
@@ -851,7 +972,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 		// 调用故障隔离处理
 		switchVOSet := make([]*api.SwitchVO, 0)
 		if err := s.faultRecoveryStepService.DealFaultIsolation(ctx, faultAreaSwitchSet, idPropertyMap, switchVOSet,
-			faultId, graphId, faultRecordTable.FeederID); err != nil {
+			graphId, faultId, faultRecordTable.FeederID); err != nil {
 			log.Error("执行故障隔离处理失败", zap.Error(err), zap.String("faultId", faultId))
 			continue
 		}
@@ -1017,10 +1138,9 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 	}
 	log.Info("故障恢复", zap.String("faultId", faultId))
 
-	redisClient := s.redisClientDB1
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	feederId := faultRecordTable.FeederID
-	faultBeforeStatus, err := utils.GetFaultBeforeStatus(ctx, faultId, redisClient)
+	faultBeforeStatus, err := s.faBasicFunction.GetFaultBeforeStatus(ctx, faultId)
 	if err != nil {
 		log.Error("获取故障前状态失败", zap.Error(err), zap.String("faultId", faultId))
 		return errors.WithCode(code.ErrBusinessCode, "获取故障前状态失败: %v", err)
@@ -1161,7 +1281,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 
 			// 当前和故障前状态一致，跳过
 			if currentState == beforeState {
-				log.Info("设备 {} 当前状态与故障前一致，无需恢复", zap.String("deviceId", deviceID))
+				log.Info("设备当前状态与故障前一致，无需恢复", zap.String("deviceId", deviceID))
 				continue
 			}
 
@@ -1169,7 +1289,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 			needOpen := beforeState == "0"
 			// isOpen不为空且等于目标状态，直接跳过
 			if isOpen == needOpen {
-				log.Info("设备 {} 已处于目标状态，跳过", zap.String("deviceId", deviceID))
+				log.Info("设备已处于目标状态，跳过", zap.String("deviceId", deviceID))
 				continue
 			}
 
@@ -1183,7 +1303,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 			// else分支：非本地智能，反向执行历史操作
 			executedOp, hasOp := executedDevMap[deviceID]
 			if !hasOp || executedOp == nil {
-				log.Warn("设备 {} 无历史操作记录，跳过恢复", zap.String("deviceId", deviceID))
+				log.Warn("设备无历史操作记录，跳过恢复", zap.String("deviceId", deviceID))
 				continue
 			}
 
@@ -1196,13 +1316,13 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 
 			needOpen := operateContent == enums.OperateContentOpen
 			if isOpen == needOpen {
-				log.Info("设备 {} 已处于目标状态，跳过", zap.String("deviceId", deviceID))
+				log.Info("设备已处于目标状态，跳过", zap.String("deviceId", deviceID))
 				continue
 			}
 		}
 
 		// 获取下一个操作版本号
-		maxRecoveryVersion, err := utils.GetNextOperationVersion(
+		maxRecoveryVersion, err := s.faBasicFunction.GetNextOperationVersion(
 			ctx,
 			faultId,
 			enums.ProcessTypeFaultRecovery,
@@ -1214,7 +1334,7 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 		}
 
 		operationSeq++
-		// 构建Operation对象，对齐Java builder所有字段
+		// 构建Operation对象，填充所有字段
 		now := time.Now()
 		operation := &api.Operation{
 			OperationID:         strings.ReplaceAll(uuid.NewString(), "-", ""),
@@ -1242,14 +1362,13 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 
 		recoveryOperations = append(recoveryOperations, operation)
 
-		// 对齐Java完整打印日志
-		log.Info("故障恢复操作票：设备 {} ({}), 操作: {}, transferBlockNo: {}, 序号: {}",
-			zap.String("deviceId", deviceID),
-			zap.String("deviceName", switchDTO.Name),
-			zap.String("operateContent", operateContent.Desc()),
-			zap.Int("transferBlockNo", startTransferBlockNo),
-			zap.Int("operationSeq", operationSeq),
-		)
+		// 完整打印操作票生成日志
+		log.Infof("故障恢复操作票：设备 %s (%s), 操作: %s, transferBlockNo: %d, 序号: %d",
+			deviceID,
+			switchDTO.Name,
+			operateContent.Desc(),
+			startTransferBlockNo,
+			operationSeq)
 	}
 
 	// 7. 批量保存故障恢复操作票
@@ -1261,284 +1380,21 @@ func (s *faultProcessRecordService) FaultRecovery(ctx context.Context, faultId s
 			zap.Int("count", len(recoveryOperations)),
 			zap.Int("transferBlockNo", startTransferBlockNo),
 			zap.Int("maxSeq", operationSeq))
+
+		// 生成新的操作票后，更新故障恢复记录的操作结果为执行中
+		record, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
+		if err != nil {
+			log.Warn("查询故障恢复记录失败", zap.Error(err), zap.String("faultId", faultId))
+		} else if record != nil {
+			record.OperateResult = enums.OperateResultExecuting
+			if err := s.faultRecoveryRecordRepo.Update(ctx, record); err != nil {
+				log.Error("更新故障恢复记录失败", zap.Error(err), zap.String("faultId", faultId))
+			} else {
+				log.Info("生成故障恢复操作票，恢复记录操作结果更新为执行中", zap.String("faultId", faultId))
+			}
+		}
 	}
 	return nil
-}
-
-func (s *faultProcessRecordService) Monitor(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error) {
-	if strings.TrimSpace(faultId) == "" {
-		return nil, errors.New("faultId为空")
-	}
-	faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
-	if err != nil {
-		log.Error("获取故障恢复记录失败", zap.Error(err), zap.String("faultId", faultId))
-		return nil, errors.WithCode(code.ErrBusinessCode, "获取故障恢复记录失败: %v", err)
-	}
-	if faultRecoveryRecord == nil {
-		log.Error("故障恢复记录不存在", zap.String("faultId", faultId))
-		return nil, errors.WithCode(code.ErrBusinessCode, "故障恢复记录不存在")
-	}
-
-	judgeBasisItemDTOList, err := utils.JsonToJudgeBasisList(faultRecoveryRecord.JudgeBasisJson)
-	if err != nil {
-		log.Error("JsonToJudgeBasisList失败", zap.Error(err), zap.String("faultId", faultId))
-		return nil, errors.WithCode(code.ErrBusinessCode, "JsonToJudgeBasisList失败: %v", err)
-	}
-
-	redisClient := s.redisClientDB1
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, redisClient)
-	operationsList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
-	if err != nil {
-		log.Error("获取操作列表失败", zap.Error(err), zap.String("faultId", faultId))
-		return nil, errors.WithCode(code.ErrBusinessCode, "获取操作列表失败: %v", err)
-	}
-	if len(operationsList) == 0 || operationsList == nil {
-		log.Error("操作票列表为空", zap.String("faultId", faultId))
-		return nil, errors.WithCode(code.ErrBusinessCode, "操作列表为空")
-	}
-
-	// ================== 故障发生 ==================
-	var faultOccurOperations []*api.Operation
-	for _, o := range operationsList {
-		if o.ProcessType == enums.ProcessTypeFaultOverview {
-			faultOccurOperations = append(faultOccurOperations, o)
-		}
-	}
-
-	var faultOccurChildren []*api.FaultMonitorItemDTO
-	for _, i := range judgeBasisItemDTOList {
-		itemTime := i.Time
-		for _, operation := range faultOccurOperations {
-			if i.DeviceId == operation.DeviceID && operation.ProcessType == enums.ProcessTypeFaultOverview {
-				if i.SignalType == enums.SignalProtectAction && operation.OperateContent == enums.OperateContentFaultPro {
-					itemTime = operation.CreateTime.Format("2006-01-02 15:04:05.000")
-				} else if i.SignalType == enums.SignalBreakerOpen && operation.OperateContent == enums.OperateContentOpen {
-					itemTime = operation.CreateTime.Format("2006-01-02 15:04:05.000")
-				}
-			}
-		}
-
-		child := &api.FaultMonitorItemDTO{
-			ID:            i.DeviceId,
-			Desc:          i.DeviceName + i.SignalType.Desc(),
-			Time:          itemTime,
-			OperateResult: enums.OperateResultExecuted,
-		}
-		if i.SignalType == enums.SignalBreakerOpen {
-			child.Status = enums.OperateContentOpen.Value()
-		}
-		faultOccurChildren = append(faultOccurChildren, child)
-	}
-
-	faultOccur := &api.FaultMonitorItemDTO{
-		Time:          faultRecoveryRecord.CreateTime.Format("2006-01-02 15:04:05.000"),
-		ID:            faultRecoveryRecord.FeederId,
-		Desc:          "故障区域判定为：" + faultRecoveryRecord.FaultAreaDesc,
-		OperateResult: enums.OperateResultExecuted,
-		Children:      faultOccurChildren,
-	}
-
-	// ================== 故障隔离 ==================
-	var faultIsolationOperations []*api.Operation
-	for _, o := range operationsList {
-		if o.ProcessType == enums.ProcessTypeFaultIsolation {
-			faultIsolationOperations = append(faultIsolationOperations, o)
-		}
-	}
-	shouldWriteIsolationDesc := len(faultIsolationOperations) > 0
-
-	var isolationChildren []*api.FaultMonitorItemDTO
-	for _, o := range faultIsolationOperations {
-		if o.ProcessType != enums.ProcessTypeFaultIsolation {
-			continue
-		}
-		isDownLink := o.OperateResult.Desc() == enums.OperateResultExecuteFail.Desc()
-
-		child := &api.FaultMonitorItemDTO{
-			ID:            o.DeviceID,
-			Desc:          o.DeviceName + "闭锁",
-			Time:          o.UpdateTime.Format("2006-01-02 15:04:05.000"),
-			Status:        enums.OperateContentShut.Value(),
-			OperateResult: o.OperateResult,
-			Children: []*api.FaultMonitorItemDTO{
-				{
-					ID:            o.DeviceID,
-					Status:        o.OperateContent.Value(),
-					Time:          o.UpdateTime.Format("2006-01-02 15:04:05.000"),
-					OperateResult: o.OperateResult,
-					Desc: func() string {
-						if isDownLink {
-							return o.DeviceName + "分闸遥控失败"
-						}
-						return o.DeviceName + "分闸"
-					}(),
-				},
-			},
-		}
-		isolationChildren = append(isolationChildren, child)
-	}
-
-	isolation := &api.FaultMonitorItemDTO{
-		ID:            faultRecoveryRecord.FeederId,
-		OperateResult: ProcessOperationResult(faultIsolationOperations),
-		Time:          ProcessOperationTime(faultIsolationOperations),
-		Children:      isolationChildren,
-		Desc: func() string {
-			if shouldWriteIsolationDesc {
-				return "完成故障区间隔离"
-			}
-			return "无隔离开关条件"
-		}(),
-	}
-
-	// ================== 负荷转供 ==================
-	var loadShiftOperations []*api.Operation
-	var faultUpstreamOperations []*api.Operation
-	var faultDownstreamOperations []*api.Operation
-	for _, o := range operationsList {
-		if o.ProcessType != enums.ProcessTypeLoadShift {
-			continue
-		}
-		if o.OperateResult != enums.OperateResultUnExecute || o.BlockSchemeSelected == 1 {
-			loadShiftOperations = append(loadShiftOperations, o)
-			switch o.OperateArea {
-			case enums.OperateAreaFaultUpstream:
-				faultUpstreamOperations = append(faultUpstreamOperations, o)
-			case enums.OperateAreaFaultDownstream:
-				faultDownstreamOperations = append(faultDownstreamOperations, o)
-			}
-		}
-	}
-
-	// 上游按 faultId+deviceId+operateContent 去重
-	upDistinctMap := make(map[string]*api.Operation)
-	for _, o := range faultUpstreamOperations {
-		key := fmt.Sprintf("%s|%s|%s", o.FaultID, o.DeviceID, o.OperateContent)
-		if _, exists := upDistinctMap[key]; !exists {
-			upDistinctMap[key] = o
-		}
-	}
-	var upDistinctOperations []*api.Operation
-	for _, o := range upDistinctMap {
-		upDistinctOperations = append(upDistinctOperations, o)
-	}
-
-	shouldWriteLoadShiftDesc := len(upDistinctOperations) > 0 || len(faultDownstreamOperations) > 0
-
-	var loadShiftChildren []*api.FaultMonitorItemDTO
-
-	if len(upDistinctOperations) > 0 {
-		var upChildren []*api.FaultMonitorItemDTO
-		for _, o := range upDistinctOperations {
-			upChildren = append(upChildren, &api.FaultMonitorItemDTO{
-				ID:            o.DeviceID,
-				Desc:          o.DeviceName + "闭锁",
-				OperateResult: o.OperateResult,
-				Status:        enums.OperateContentShut.Value(),
-				Time:          o.UpdateTime.Format("2006-01-02 15:04:05.000"),
-				Children: []*api.FaultMonitorItemDTO{
-					{
-						ID:            o.DeviceID,
-						Desc:          o.DeviceName + "合闸",
-						Status:        o.OperateContent.Value(),
-						Time:          o.UpdateTime.Format("2006-01-02 15:04:05.000"),
-						OperateResult: o.OperateResult,
-					},
-				},
-			})
-		}
-		loadShiftChildren = append(loadShiftChildren, &api.FaultMonitorItemDTO{
-			Desc:          "完成故障上游复电",
-			OperateResult: ProcessOperationResult(upDistinctOperations),
-			Time:          ProcessOperationTime(upDistinctOperations),
-			Children:      upChildren,
-		})
-	}
-
-	if len(faultDownstreamOperations) > 0 {
-		var downChildren []*api.FaultMonitorItemDTO
-		for _, o := range faultDownstreamOperations {
-			downChildren = append(downChildren, &api.FaultMonitorItemDTO{
-				ID:            o.DeviceID,
-				Desc:          o.DeviceName + "闭锁",
-				Status:        enums.OperateContentShut.Value(),
-				OperateResult: o.OperateResult,
-				Time:          o.UpdateTime.Format("2006-01-02 15:04:05.000"),
-				Children: []*api.FaultMonitorItemDTO{
-					{
-						ID:            o.DeviceID,
-						Status:        o.OperateContent.Value(),
-						Desc:          o.DeviceName + "合闸",
-						Time:          o.UpdateTime.Format("2006-01-02 15:04:05.000"),
-						OperateResult: o.OperateResult,
-					},
-				},
-			})
-		}
-		loadShiftChildren = append(loadShiftChildren, &api.FaultMonitorItemDTO{
-			Desc:          "完成故障下游复电",
-			OperateResult: ProcessOperationResult(faultDownstreamOperations),
-			Time:          ProcessOperationTime(faultDownstreamOperations),
-			Children:      downChildren,
-		})
-	}
-
-	loadShift := &api.FaultMonitorItemDTO{
-		OperateResult: ProcessOperationResult(loadShiftOperations),
-		Time:          ProcessOperationTime(loadShiftOperations),
-		Children:      loadShiftChildren,
-		Desc: func() string {
-			if shouldWriteLoadShiftDesc {
-				return "完成负荷转供"
-			}
-			return "无转供路径"
-		}(),
-	}
-
-	// ================== 故障恢复 ==================
-	var faultRecoveryOperations []*api.Operation
-	for _, o := range operationsList {
-		if o.ProcessType == enums.ProcessTypeFaultRecovery {
-			faultRecoveryOperations = append(faultRecoveryOperations, o)
-		}
-	}
-	var recoveryChildren []*api.FaultMonitorItemDTO
-	for _, o := range faultRecoveryOperations {
-		recoveryChildren = append(recoveryChildren, &api.FaultMonitorItemDTO{
-			ID:            o.DeviceID,
-			Desc:          o.OperateContent.Desc() + o.DeviceName,
-			OperateResult: o.OperateResult,
-			Time:          o.UpdateTime.Format("2006-01-02 15:04:05.000"),
-		})
-	}
-	faultRecovery := &api.FaultMonitorItemDTO{
-		Desc:          "完成故障恢复",
-		OperateResult: ProcessOperationResult(faultRecoveryOperations),
-		Time:          ProcessOperationTime(faultRecoveryOperations),
-		Children:      recoveryChildren,
-	}
-
-	// 从 Redis 获取负荷转供信息
-	redisKey := constant.FA_Isolation_LoadShiftINFO + faultId
-	data, err := redisClient.HGet(ctx, redisKey, faultId).Bytes()
-	if err != nil {
-		log.Error("获取负荷转供信息失败,(t_fa_Isolation_LoadShiftInfo)", zap.String("faultId", faultId), zap.Error(err))
-	}
-
-	var isolationAndLoadShiftDTOS []*api.IsolationAndLoadShiftDTO
-	if err := json.Unmarshal(data, &isolationAndLoadShiftDTOS); err != nil {
-		log.Error("解析负荷转供信息失败", zap.String("faultId", faultId), zap.Error(err))
-	}
-
-	return &api.FaultMonitorRespDTO{
-		FaultOccur:            faultOccur,
-		Isolation:             isolation,
-		LoadShift:             loadShift,
-		FaultRecovery:         faultRecovery,
-		IsolationAndLoadShift: isolationAndLoadShiftDTOS,
-		ExpandIsolation:       faultRecordTable.ExpandIsolation,
-	}, nil
-
 }
 
 // ProcessOperationResult 工具类方法：处理操作结果
@@ -1598,14 +1454,33 @@ func sortByTransferBlockNoAndSeq(list []*api.Operation) []*api.Operation {
 	})
 	return list
 }
+
+// sortByOpenThenCloseWithTransferBlockNo 按分前合后排序：先按transferBlockNo、blockOperationSeq升序，
+// 再分闸(OPEN)操作在前、合闸(CLOSE)操作在后
 func sortByOpenThenCloseWithTransferBlockNo(list []*api.Operation) []*api.Operation {
-	sort.Slice(list, func(i, j int) bool {
-		if list[i].TransferBlockNo != list[j].TransferBlockNo {
-			return list[i].TransferBlockNo < list[j].TransferBlockNo
+	if len(list) == 0 {
+		return list
+	}
+
+	// 先按transferBlockNo、blockOperationSeq排序
+	sortedBySeq := sortByTransferBlockNoAndSeq(list)
+
+	// 分闸操作 / 合闸操作
+	var openList, closeList []*api.Operation
+	for _, op := range sortedBySeq {
+		switch op.OperateContent {
+		case enums.OperateContentOpen:
+			openList = append(openList, op)
+		case enums.OperateContentClose:
+			closeList = append(closeList, op)
 		}
-		return list[i].BlockOperationSeq < list[j].BlockOperationSeq
-	})
-	return list
+	}
+
+	// 合并：分前合后
+	result := make([]*api.Operation, 0, len(sortedBySeq))
+	result = append(result, openList...)
+	result = append(result, closeList...)
+	return result
 }
 
 // GetOperationTicketSequenceOwn 获取操作票序列

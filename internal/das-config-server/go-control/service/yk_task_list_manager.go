@@ -160,29 +160,49 @@ func (m *YKTaskListManager) CheckTaskStatus() {
 		ykTask := tasksCopy[i]
 		taskInfo := ykTask.GetTaskInfo()
 
-		// 取该任务用于检查锁定的 MRID:批量任务取 BatchYKData[0],单点取 YKData.MRID
-		mrid := taskInfo.YKData.MRID
-		if mrid == "" && len(taskInfo.BatchYKData) > 0 {
-			mrid = taskInfo.BatchYKData[0].MRID
+		// (#16) 收集该任务涉及的全部遥控点:单点任务为 YKData.MRID,批量任务为 BatchYKData 各项。
+		// 原实现只检查第一个点的锁,其余点的锁过期/缺失被漏检,批量任务的超时/残留全部失真。
+		mrids := make([]string, 0, 1+len(taskInfo.BatchYKData))
+		if taskInfo.YKData.MRID != "" {
+			mrids = append(mrids, taskInfo.YKData.MRID)
 		}
-		ykLockKey := ykCommonUtil.GetYkLockKey(mrid)
+		for _, data := range taskInfo.BatchYKData {
+			if data.MRID != "" {
+				mrids = append(mrids, data.MRID)
+			}
+		}
 
 		log.Printf("Checking task status: taskInfo=%+v, runStatus=%d", taskInfo, ykTask.GetRunStatus())
 
 		// 检查Redis中的任务锁定信息是否过期(key不存在了),如果过期了则将任务从监听列表中移除
 		// 同时如果对应的任务未完成,则发送超时提示到界面
-		hasKey, err := m.redisUtil.HasKey(ykLockKey)
-		if err != nil {
-			log.Printf("Error checking key existence: %v", err)
+		// (#16) 逐点检查全部锁键:批量任务逐点持锁,任一点锁缺失(或检查出错)即视为
+		// 任务锁定信息过期——部分点锁已失效说明任务无法正常完成,必须整单移除并提示超时。
+		allLocked := len(mrids) > 0
+		var keyErr error
+		for _, mrid := range mrids {
+			hasKey, err := m.redisUtil.HasKey(ykCommonUtil.GetYkLockKey(mrid))
+			if err != nil {
+				keyErr = err
+				allLocked = false
+				break
+			}
+			if !hasKey {
+				allLocked = false
+				break
+			}
 		}
-		if err != nil || !hasKey {
+		if keyErr != nil {
+			log.Printf("Error checking key existence: %v", keyErr)
+		}
+		if keyErr != nil || !allLocked {
 			// 任务锁定信息已过期
 			if ykTask.GetRunStatus() != model.YKTaskRunStatusEnd { // 任务未完成,但已经超时,提示操作超时到界面
 				ykTask.SetRunStatus(model.YKTaskRunStatusTimeout) // 设置为超时
 				ykOperation := ykCommonUtil.GetYkOperationDesc(int(taskInfo.YKType))
 				reason := ykOperation + " 在规定时间(" + fmt.Sprintf("%d", taskInfo.Timeout) + " 秒)内未完成,操作已超时！"
 				ykTask.SendToGWProxy(model.YKRspResultFailed, reason)
-				log.Printf(reason)
+				log.Printf("%s", reason) // (#17) 非常量格式串
 			}
 			toRemove = append(toRemove, taskInfo.TaskID)
 		} else {

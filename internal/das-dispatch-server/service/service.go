@@ -307,6 +307,7 @@ func (s *Service) CourtsBalanceService() CourtsBalanceService {
 		s.store.BalanceInputRepository(),
 		s.store.BalanceOutputRepository(),
 		s.store.BalanceControlLogRepository(),
+		s.store.CourtsPvLimitRepository(),
 		NewActiveBalanceService(),
 	)
 }

@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"strconv"
+
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/das-go/internal/das-fault-server/service"
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -40,8 +42,7 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 	g.POST("/releaseFaultInterval", faultProcessRecordCtrl.releaseFaultInterval)
 	g.POST("/faultIsolation", faultProcessRecordCtrl.faultIsolation)
 	g.POST("/faultRecovery", faultProcessRecordCtrl.faultRecovery)
-	g.GET("/monitor", faultProcessRecordCtrl.monitor)
-	g.GET("/loadTransfer", faultProcessRecordCtrl.loadTransfer)
+	g.POST("/loadTransfer", faultProcessRecordCtrl.loadTransfer)
 
 }
 
@@ -51,19 +52,25 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 // @Tags        故障处理
 // @Accept      json
 // @Produce     json
-// @Param       body body object true "请求参数：faultId"
+// @Param       faultId query string true "故障ID"
+// @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse{data=api.FaultMonitorRespDTO}
 // @Router      /faultProcessRecord/queryFaultStageRecord [post]
 func (c *FaultProcessRecordController) queryFaultStageRecord(ctx *gin.Context) {
-	var req struct {
-		FaultId string `json:"faultId"`
-	}
-	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
+	// 优先从 URL query 读取 faultId，为空时回退从 JSON body 读取
+	faultId := ctx.Query("faultId")
+	if faultId == "" {
+		var req struct {
+			FaultId string `json:"faultId"`
+		}
+		if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+			return
+		}
+		faultId = req.FaultId
 	}
 
-	result, err := c.faultProcessRecordService.QueryFaultStageRecord(ctx, req.FaultId)
+	result, err := c.faultProcessRecordService.QueryFaultStageRecord(ctx, faultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
@@ -77,18 +84,24 @@ func (c *FaultProcessRecordController) queryFaultStageRecord(ctx *gin.Context) {
 // @Tags        故障处理
 // @Accept      json
 // @Produce     json
-// @Param       body body object true "请求参数：faultId"
+// @Param       faultId query string true "故障ID"
+// @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse{data=[]api.LoadTransferAnalysisDTO}
 // @Router      /faultProcessRecord/loadTransferAnalysis [post]
 func (c *FaultProcessRecordController) loadTransferAnalysis(ctx *gin.Context) {
-	var req struct {
-		FaultId string `json:"faultId"`
+	// 优先从 URL query 读取 faultId，为空时回退从 JSON body 读取
+	faultId := ctx.Query("faultId")
+	if faultId == "" {
+		var req struct {
+			FaultId string `json:"faultId"`
+		}
+		if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+			return
+		}
+		faultId = req.FaultId
 	}
-	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	result, err := c.faultProcessRecordService.LoadTransferAnalysis(ctx, req.FaultId)
+	result, err := c.faultProcessRecordService.LoadTransferAnalysis(ctx, faultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
@@ -102,18 +115,24 @@ func (c *FaultProcessRecordController) loadTransferAnalysis(ctx *gin.Context) {
 // @Tags        故障处理
 // @Accept      json
 // @Produce     json
-// @Param       body body object true "请求参数：faultId"
+// @Param       faultId query string true "故障ID"
+// @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse{data=[]api.Operation}
 // @Router      /faultProcessRecord/getOperationTicketSequence [post]
 func (c *FaultProcessRecordController) getOperationTicketSequence(ctx *gin.Context) {
-	var req struct {
-		FaultId string `json:"faultId"`
+	// 优先从 URL query 读取 faultId，为空时回退从 JSON body 读取
+	faultId := ctx.Query("faultId")
+	if faultId == "" {
+		var req struct {
+			FaultId string `json:"faultId"`
+		}
+		if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+			return
+		}
+		faultId = req.FaultId
 	}
-	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	result, err := c.faultProcessRecordService.GetOperationTicketSequence(ctx, req.FaultId)
+	result, err := c.faultProcessRecordService.GetOperationTicketSequence(ctx, faultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
@@ -137,7 +156,8 @@ func (c *FaultProcessRecordController) confirmScheme(ctx *gin.Context) {
 
 	if loadTransferAnalysisDTOList == nil {
 		log.Error("方案确认请求体为空")
-		response.WriteDasResponse(ctx, nil, "方案确认请求体为空")
+		// 返回失败响应
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "请求体不能为空"), nil)
 		return
 	}
 	result, err := c.faultProcessRecordService.ConfirmScheme(ctx, loadTransferAnalysisDTOList)
@@ -185,16 +205,37 @@ func (c *FaultProcessRecordController) executeSchemeOne(ctx *gin.Context) {
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/executeScheme [post]
 func (c *FaultProcessRecordController) executeScheme(ctx *gin.Context) {
+	// 优先从 URL query 读取参数，为空时回退从 JSON body 读取
+	faultId := ctx.Query("faultId")
+	executeMethodStr := ctx.Query("executeMethod")
+	var executeMethod int
+	if executeMethodStr != "" {
+		v, err := strconv.Atoi(executeMethodStr)
+		if err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, "executeMethod必须为整数: %v", err), nil)
+			return
+		}
+		executeMethod = v
+	}
 
-	var req struct {
-		FaultId       string `json:"faultId"`
-		ExecuteMethod int    `json:"executeMethod"`
+	if faultId == "" || executeMethodStr == "" {
+		var req struct {
+			FaultId       string `json:"faultId"`
+			ExecuteMethod int    `json:"executeMethod"`
+		}
+		if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+			return
+		}
+		if faultId == "" {
+			faultId = req.FaultId
+		}
+		if executeMethodStr == "" {
+			executeMethod = req.ExecuteMethod
+		}
 	}
-	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	result, err := c.faultProcessRecordService.ExecuteScheme(ctx, req.FaultId, req.ExecuteMethod)
+
+	result, err := c.faultProcessRecordService.ExecuteScheme(ctx, faultId, executeMethod)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
@@ -208,18 +249,24 @@ func (c *FaultProcessRecordController) executeScheme(ctx *gin.Context) {
 // @Tags        故障处理
 // @Accept      json
 // @Produce     json
-// @Param       body body object true "请求参数：faultId"
+// @Param       faultId query string true "故障ID"
+// @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/releaseFaultInterval [post]
 func (c *FaultProcessRecordController) releaseFaultInterval(ctx *gin.Context) {
-	var req struct {
-		FaultId string `json:"faultId"`
+	// 优先从 URL query 读取 faultId，为空时回退从 JSON body 读取
+	faultId := ctx.Query("faultId")
+	if faultId == "" {
+		var req struct {
+			FaultId string `json:"faultId"`
+		}
+		if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+			return
+		}
+		faultId = req.FaultId
 	}
-	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	err := c.faultProcessRecordService.ReleaseFaultInterval(ctx, req.FaultId)
+	err := c.faultProcessRecordService.ReleaseFaultInterval(ctx, faultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
@@ -233,18 +280,24 @@ func (c *FaultProcessRecordController) releaseFaultInterval(ctx *gin.Context) {
 // @Tags        故障处理
 // @Accept      json
 // @Produce     json
-// @Param       body body object true "请求参数：faultId"
+// @Param       faultId query string true "故障ID"
+// @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/faultIsolation [post]
 func (c *FaultProcessRecordController) faultIsolation(ctx *gin.Context) {
-	var req struct {
-		FaultId string `json:"faultId"`
+	// 优先从 URL query 读取 faultId，为空时回退从 JSON body 读取
+	faultId := ctx.Query("faultId")
+	if faultId == "" {
+		var req struct {
+			FaultId string `json:"faultId"`
+		}
+		if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+			return
+		}
+		faultId = req.FaultId
 	}
-	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	err := c.faultProcessRecordService.FaultIsolation(ctx, req.FaultId)
+	err := c.faultProcessRecordService.FaultIsolation(ctx, faultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
@@ -258,43 +311,29 @@ func (c *FaultProcessRecordController) faultIsolation(ctx *gin.Context) {
 // @Tags        故障处理
 // @Accept      json
 // @Produce     json
-// @Param       body body object true "请求参数：faultId"
+// @Param       faultId query string true "故障ID"
+// @Param       body body object false "请求参数：faultId（query 未传时生效）"
 // @Success     200 {object} response.DasResponse
 // @Router      /faultProcessRecord/faultRecovery [post]
 func (c *FaultProcessRecordController) faultRecovery(ctx *gin.Context) {
-	var req struct {
-		FaultId string `json:"faultId"`
+	// 优先从 URL query 读取 faultId，为空时回退从 JSON body 读取
+	faultId := ctx.Query("faultId")
+	if faultId == "" {
+		var req struct {
+			FaultId string `json:"faultId"`
+		}
+		if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+			return
+		}
+		faultId = req.FaultId
 	}
-	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
-		core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
-		return
-	}
-	err := c.faultProcessRecordService.FaultRecovery(ctx, req.FaultId)
+	err := c.faultProcessRecordService.FaultRecovery(ctx, faultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
 	}
 	response.WriteDasResponse(ctx, nil, nil)
-}
-
-// monitor 自愈记录监视
-// @Summary     自愈记录监视
-// @Description 自愈记录监视
-// @Tags        故障处理
-// @Accept      json
-// @Produce     json
-// @Param       faultId query string true "故障Id"
-// @Success     200 {object} response.DasResponse
-// @Router      /faultProcessRecord/monitor [get]
-func (c *FaultProcessRecordController) monitor(ctx *gin.Context) {
-	faultId := ctx.Query("faultId")
-
-	res, err := c.faultProcessRecordService.Monitor(ctx, faultId)
-	if err != nil {
-		response.WriteDasResponse(ctx, err, nil)
-		return
-	}
-	response.WriteDasResponse(ctx, nil, res)
 }
 
 // loadTransfer 负荷转供
@@ -303,9 +342,9 @@ func (c *FaultProcessRecordController) monitor(ctx *gin.Context) {
 // @Tags        故障处理
 // @Accept      json
 // @Produce     json
-// @Param       body body object true "请求参数：faultId"
+// @Param       faultId query string true "故障ID"
 // @Success     200 {object} response.DasResponse
-// @Router      /faultProcessRecord/loadTransfer [get]
+// @Router      /faultProcessRecord/loadTransfer [post]
 func (c *FaultProcessRecordController) loadTransfer(ctx *gin.Context) {
 	faultId := ctx.Query("faultId")
 

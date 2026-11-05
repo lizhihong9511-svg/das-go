@@ -61,6 +61,18 @@ type RealtimeDataQueryService interface {
 
 	GetDtYxPage(ctx context.Context, dto *dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, int, error)
 
+	// GetDtYxPageStatus 分页查询实时遥信数据(多态)
+	// 实时态取实时库，研究态取断面数据；结果补充术语、遥信封锁、告警抑制
+	GetDtYxPageStatus(ctx context.Context, dto *dataquery_api.YxPageStatusQueryDTO) ([]*dataquery_api.YxPageStatusVo, int, error)
+
+	// GetDtYcPageStatus 分页查询实时遥测数据(多态)
+	// 结果补充单位、实时值/质量码、遥测封锁
+	GetDtYcPageStatus(ctx context.Context, dto *dataquery_api.YcPageStatusQueryDTO) ([]*dataquery_api.YcPageStatusVo, int, error)
+
+	// GetDtYkPageStatus 分页查询实时遥控数据(多态)
+	// 结果补充实时值/质量码、遥控闭锁；研究态走断面服务，Go 侧暂按断面封锁集合为空处理
+	GetDtYkPageStatus(ctx context.Context, dto *dataquery_api.YkPageStatusQueryDTO) ([]*dataquery_api.YkPageStatusVo, int, error)
+
 	GetDtYx(ctx context.Context, d *dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error)
 	// GetDtYcPage 分页查询实时遥测数据
 	GetDtYcPage(ctx context.Context, page int, rows int, stationMrid string, bayMrids string, equipmentMrids string, types string, keyword string) ([]*dataquery_api.YcPageVO, int, error)

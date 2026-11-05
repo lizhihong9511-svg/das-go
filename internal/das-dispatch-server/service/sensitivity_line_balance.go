@@ -3137,6 +3137,21 @@ func (t *SensitivityLineBalanceTask) saveControlAndSendCmd(ctx context.Context, 
 	// 判断是否需要发送指令：自动下发且非模拟模式
 	toSendCmd := t.autoSendYkFlag && !t.isMockMode()
 
+	// 未下发（开关关闭或模拟模式）：标记 NOT_SENT，不进入等待回执流程
+	if !toSendCmd {
+		for _, balanceControlLog := range balanceManageVO.BalanceControlLogs {
+			if balanceControlLog == nil {
+				continue
+			}
+			balanceControlLog.ControlStatus = enums.ControlStatusNotSent
+			balanceControlLog.HasSendYkCmd = false
+		}
+		if err := t.balanceControlLogRepo.SaveOrUpdateBatch(ctx, balanceManageVO.BalanceControlLogs); err != nil {
+			log.Printf("保存未下发控制日志失败: %v", err)
+		}
+		return
+	}
+
 	for _, balanceControlLog := range balanceManageVO.BalanceControlLogs {
 		if balanceControlLog == nil {
 			continue
@@ -3156,6 +3171,10 @@ func (t *SensitivityLineBalanceTask) saveControlAndSendCmd(ctx context.Context, 
 				fmt.Sprintf("%.2f", balanceControlLog.PlanValue), 1, id)
 			if err != nil {
 				log.Printf("发送控制指令失败: %v", err)
+				// 下发失败不会再有回执：直接置失败，避免后续被误判为超时
+				balanceControlLog.HasSendYkCmd = false
+				balanceControlLog.ControlStatus = enums.ControlStatusFail
+				balanceControlLog.Reason = fmt.Sprintf("下发控制指令失败: %v", err)
 				continue
 			}
 
@@ -3164,38 +3183,122 @@ func (t *SensitivityLineBalanceTask) saveControlAndSendCmd(ctx context.Context, 
 			balanceControlLog.HasSendYkCmd = true
 			balanceControlLog.SendTime = &now
 
-			// 三分钟后超时检测
+			// 三分钟后超时检测，并按该管理器下全部日志聚合回管理器
+			managerId := balanceControlLog.ControlManageID
 			scheduler := utils.GetScheduler()
 			scheduler.Schedule(id, 3*time.Minute, func() {
 				log.Printf("三分钟之后对下发的平衡控制指令balanceControlLog进行超时检测：%s", id)
-				err := t.balanceControlLogRepo.UpdateControlStatus(ctx, id)
-				if err != nil {
+				timeoutCtx := context.Background()
+				if err := t.balanceControlLogRepo.UpdateControlStatus(timeoutCtx, id); err != nil {
 					log.Printf("更新控制状态失败: %v", err)
+					return
 				}
+				t.aggregateLineManagerStatus(timeoutCtx, managerId)
 			})
 		}
 	}
 
-	// 如果需要发送指令，更新管理器状态
-	if toSendCmd {
-		manager := balanceManageVO.BalanceManager
-		if manager != nil {
-			manager.ManagerProcessStatus = enums.ManagerStatusInProgress
-			err := t.balanceManagerRepo.UpdateBalanceManager(ctx, manager)
-			if err != nil {
-				log.Printf("更新管理器状态失败: %v", err)
+	// 更新管理器状态：全部下发失败则直接置失败，避免无回执可等导致流程悬挂
+	manager := balanceManageVO.BalanceManager
+	if manager != nil {
+		sentCount := 0
+		for _, balanceControlLog := range balanceManageVO.BalanceControlLogs {
+			if balanceControlLog != nil && balanceControlLog.HasSendYkCmd {
+				sentCount++
 			}
-
-			// 记录日志数量
-			log.Printf("记录控制日志数量，managerId: %s, count: %d", manager.ID, len(balanceManageVO.BalanceControlLogs))
+		}
+		if sentCount == 0 {
+			manager.ManagerProcessStatus = enums.ManagerStatusFailed
+		} else {
+			manager.ManagerProcessStatus = enums.ManagerStatusInProgress
+		}
+		if err := t.balanceManagerRepo.UpdateBalanceManager(ctx, manager); err != nil {
+			log.Printf("更新管理器状态失败: %v", err)
 		}
 
-		// 再次保存更新后的控制日志
-		err := t.balanceControlLogRepo.SaveOrUpdateBatch(ctx, balanceManageVO.BalanceControlLogs)
-		if err != nil {
-			log.Printf("保存更新后的控制日志失败: %v", err)
+		// 记录日志数量
+		log.Printf("记录控制日志数量，managerId: %s, count: %d, 下发成功: %d", manager.ID, len(balanceManageVO.BalanceControlLogs), sentCount)
+	}
+
+	// 再次保存更新后的控制日志
+	if err := t.balanceControlLogRepo.SaveOrUpdateBatch(ctx, balanceManageVO.BalanceControlLogs); err != nil {
+		log.Printf("保存更新后的控制日志失败: %v", err)
+	}
+}
+
+// aggregateLineManagerStatus 将某管理器下所有控制日志的终态聚合回管理器
+// 聚合规则：全部终态且无失败 -> COMPLETED；任一 FAIL/TIME_OUT -> FAILED；仍有 RUN -> 保持进行中
+// 必要性：线路一次调节会下发多条指令（多台区），需以全部指令终态为粒度闭环管理器
+func (t *SensitivityLineBalanceTask) aggregateLineManagerStatus(ctx context.Context, managerId string) {
+	if managerId == "" {
+		return
+	}
+
+	manager, err := t.balanceManagerRepo.GetByID(ctx, managerId)
+	if err != nil || manager == nil {
+		log.Printf("线路回执聚合：管理器不存在: %s, err=%v", managerId, err)
+		return
+	}
+
+	// 已终态的管理器不再回写
+	if manager.ManagerProcessStatus == enums.ManagerStatusCompleted ||
+		manager.ManagerProcessStatus == enums.ManagerStatusFailed {
+		return
+	}
+
+	logs, err := t.balanceControlLogRepo.ListByManagerIds(ctx, []string{managerId})
+	if err != nil {
+		log.Printf("线路回执聚合：查询控制日志失败: %v, managerId=%s", err, managerId)
+		return
+	}
+
+	pending := 0
+	hasFail := false
+	sentCount := 0
+	for _, item := range logs {
+		if item == nil {
+			continue
+		}
+		switch item.ControlStatus {
+		case enums.ControlStatusRun:
+			pending++
+		case enums.ControlStatusFail, enums.ControlStatusTimeOut:
+			hasFail = true
+		}
+		if item.HasSendYkCmd {
+			sentCount++
 		}
 	}
+
+	// 未下发任何指令（开关关闭、模拟模式、下发失败）：不进入等待回执状态
+	if sentCount == 0 {
+		return
+	}
+
+	manager.UpdateTime = time.Now()
+	if pending > 0 {
+		// 仍有设备未回执，保持进行中
+		return
+	}
+
+	if hasFail {
+		manager.ManagerProcessStatus = enums.ManagerStatusFailed
+	} else {
+		manager.ManagerProcessStatus = enums.ManagerStatusCompleted
+	}
+
+	if err := t.balanceManagerRepo.UpdateBalanceManager(ctx, manager); err != nil {
+		log.Printf("线路回执聚合：更新管理器失败: %v, managerId=%s", err, managerId)
+		return
+	}
+
+	// 流程闭环，清理本地回执计数
+	if t.lineBalanceHelper != nil {
+		t.lineBalanceHelper.ClearLogCount(managerId)
+	}
+
+	log.Printf("线路回执聚合完成: managerId=%s, status=%s, sentCount=%d, hasFail=%v",
+		managerId, manager.ManagerProcessStatus, sentCount, hasFail)
 }
 
 // clearMock 清除模拟状态

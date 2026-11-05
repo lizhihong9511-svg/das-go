@@ -3,9 +3,11 @@ package service
 import (
 	"context"
 	"fmt"
-	"git.utapp.cn/das-go/internal/pkg/common"
+	"sort"
 	"strings"
 	"time"
+
+	"git.utapp.cn/das-go/internal/pkg/common"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
 	"git.utapp.cn/das-go/internal/das-forecast-server/httpclient"
@@ -16,7 +18,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm/clause"
+	"gorm.io/gorm"
 )
 
 type weatherDataService struct {
@@ -233,7 +235,7 @@ func (s *weatherDataService) List(context *gin.Context, dto api.WeatherDataQuery
 				q = q.Where("data_time >= ?", dto.StartTime)
 			}
 			if dto.EndTime != "" {
-				q = q.Where("data_time <= ?", dto.EndTime)
+				q = q.Where("data_time < ?", dto.EndTime)
 			}
 			var sub []*actualweatherdata.ActualWeatherData
 			if err := q.Order("data_time_stamp asc, subregion_mrid asc").Find(&sub).Error; err != nil {
@@ -257,7 +259,7 @@ func (s *weatherDataService) List(context *gin.Context, dto api.WeatherDataQuery
 			q = q.Where("data_time >= ?", dto.StartTime)
 		}
 		if dto.EndTime != "" {
-			q = q.Where("data_time <= ?", dto.EndTime)
+			q = q.Where("data_time < ?", dto.EndTime)
 		}
 		var sub []*forecastweatherdata.ForecastWeatherData
 		if err := q.Order("data_time_stamp asc, subregion_mrid asc").Find(&sub).Error; err != nil {
@@ -266,6 +268,146 @@ func (s *weatherDataService) List(context *gin.Context, dto api.WeatherDataQuery
 		out = append(out, sub...)
 	}
 	return out, nil
+}
+
+// Page 分页查询气象数据（按时间范围 + region 跨月合并 + count + limit/offset）。
+//
+// 与 List 的区别：
+//   - List 是"全量 + 不分页"（返回命中行集全部）；
+//   - Page 是"分页 + total"，给前端 PageInfo 组件算总页数 / 翻页。
+//
+// 实现策略：
+//   - 复用 List 的"按 Source 路由物理表 + 按月分表"查询逻辑（archive → actual_weather_data_YYYYMM；
+//     其他 → forecast_weather_data_YYYYMM），保持两接口查询语义一致；
+//   - 跨月时各月分别取全量，**在内存里按 (data_time_stamp asc, subregion_mrid asc) 稳定排序**，
+//     满足过滤条件的总行数即为 total；再按 dto.page/dto.rows 在排序结果上做切片。
+//   - 为什么不在 DB 层做 count+limit+offset：跨月分页要求"按全局稳定顺序截取",
+//     而不同月份子表是独立物理表，单条 SQL 无法跨表 OFFSET；
+//     折中方案是"全量回 + 内存分页"，适用数据量级为：单次查询覆盖的月份数 ×
+//     (地区数 × 96 点/天 × 30 天/月) ≈ 1w~10w 行，O(N log N) 排序 + 切片完全可接受；
+//     若未来覆盖范围扩大（如多年 / 全地区），再考虑给每张子表加 (subregion_mrid, data_time_stamp)
+//     复合索引 + "按月分段 offset"的策略（接口签名保持不变）。
+//
+// 分页兜底：
+//   - page/rows 留空时按 page=1/rows=20 处理；
+//   - rows<=0 或 >5000 时按 20 兜底，避免前端"全量"查询打爆内存。
+func (s *weatherDataService) Page(c *gin.Context, dto api.WeatherDataQueryDTO) ([]*forecastweatherdata.ForecastWeatherData, int64, error) {
+	page, rows := normalizeWeatherPageParams(dto.Page, dto.Rows)
+
+	months, err := weatherResolveQueryMonths(dto)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(months) == 0 {
+		return []*forecastweatherdata.ForecastWeatherData{}, 0, nil
+	}
+
+	var all []*forecastweatherdata.ForecastWeatherData
+
+	// 实测表查询：与 List 保持一致，先按月份取 ActualWeatherData，再转换为 ForecastWeatherData 形态。
+	if isActualSource(dto.Source) {
+		for _, m := range months {
+			q := s.srv.Store().GetGORMDB().WithContext(c).
+				Table(actualweatherdata.TableNameByMonth(m))
+			if dto.SubregionMrid != "" {
+				q = q.Where("subregion_mrid = ?", dto.SubregionMrid)
+			}
+			if dto.StartTime != "" {
+				q = q.Where("data_time >= ?", dto.StartTime)
+			}
+			if dto.EndTime != "" {
+				q = q.Where("data_time <= ?", dto.EndTime)
+			}
+			var sub []*actualweatherdata.ActualWeatherData
+			if err := q.Order("data_time_stamp asc, subregion_mrid asc").Find(&sub).Error; err != nil {
+				return nil, 0, fmt.Errorf("分页查询 %s 失败: %w", m, err)
+			}
+			for _, a := range sub {
+				all = append(all, actualToForecast(a))
+			}
+		}
+	} else {
+		for _, m := range months {
+			q := s.srv.Store().GetGORMDB().WithContext(c).
+				Table(forecastweatherdata.TableNameByMonth(m))
+			if dto.SubregionMrid != "" {
+				q = q.Where("subregion_mrid = ?", dto.SubregionMrid)
+			}
+			if dto.StartTime != "" {
+				q = q.Where("data_time >= ?", dto.StartTime)
+			}
+			if dto.EndTime != "" {
+				q = q.Where("data_time <= ?", dto.EndTime)
+			}
+			var sub []*forecastweatherdata.ForecastWeatherData
+			if err := q.Order("data_time_stamp asc, subregion_mrid asc").Find(&sub).Error; err != nil {
+				return nil, 0, fmt.Errorf("分页查询 %s 失败: %w", m, err)
+			}
+			all = append(all, sub...)
+		}
+	}
+
+	total := int64(len(all))
+	if total == 0 {
+		return []*forecastweatherdata.ForecastWeatherData{}, 0, nil
+	}
+
+	// 跨月合并时各月份子表已分别 Order by，append 顺序天然满足"按月升序拼接"，
+	// 但当月份表之间时间戳交错（如跨月查 1 月 25 日 ~ 2 月 5 日）需再次稳定排序，
+	// 保证翻页时同一 (data_time, subregion) 不会跨页移动。
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].DataTimeStamp != all[j].DataTimeStamp {
+			return all[i].DataTimeStamp < all[j].DataTimeStamp
+		}
+		return all[i].SubregionMrid < all[j].SubregionMrid
+	})
+
+	start, end := pageOffset(page, rows, total)
+	return all[start:end], total, nil
+}
+
+// normalizeWeatherPageParams 兜底 page/rows，语义与 forecastModelService.Page
+// （gormutil.GetLimitAndOffset）保持一致：缺省按 page=1/rows=20。
+func normalizeWeatherPageParams(page, rows *int64) (int, int) {
+	const (
+		defaultPage = 1
+		defaultRows = 20
+		maxRows     = 5000 // 防止前端"传 rows=0 取全量"导致内存爆
+	)
+	p := defaultPage
+	r := defaultRows
+	if page != nil {
+		if v := int(*page); v > 0 {
+			p = v
+		}
+	}
+	if rows != nil {
+		switch {
+		case *rows <= 0:
+			r = defaultRows
+		case int(*rows) > maxRows:
+			r = maxRows
+		default:
+			r = int(*rows)
+		}
+	}
+	return p, r
+}
+
+// pageOffset 算半开区间 [start, end)，最后一页不足 rows 时 end 收敛到 total。
+func pageOffset(page, rows int, total int64) (int, int) {
+	start := (page - 1) * rows
+	if start < 0 {
+		start = 0
+	}
+	if int64(start) >= total {
+		return 0, 0
+	}
+	end := start + rows
+	if int64(end) > total {
+		end = int(total)
+	}
+	return start, end
 }
 
 // isActualSource 判断 dto.Source 是否指向实测表。
@@ -282,6 +424,7 @@ func actualToForecast(a *actualweatherdata.ActualWeatherData) *forecastweatherda
 	return &forecastweatherdata.ForecastWeatherData{
 		ID:              a.ID,
 		SubregionMrid:   a.SubregionMrid,
+		SubregionName:   a.SubregionName,
 		Latitude:        a.Latitude,
 		Longitude:       a.Longitude,
 		DataTime:        a.DataTime,
@@ -307,8 +450,10 @@ func actualToForecast(a *actualweatherdata.ActualWeatherData) *forecastweatherda
 //     联合挂 uniqueIndex:uk_subregion_data_time，AutoMigrate 会建唯一索引。
 //  2. 应用层：BatchSave 入口对入参 rows 按 (subregion_mrid, data_time_stamp) 在内存内
 //     去重（保留最后一条），削减不必要的 DB 写。
-//  3. DB 层 UPSERT：Create 时挂 clause.OnConflict{DoUpdates}，sqlite 翻译为
-//     ON CONFLICT (...) DO UPDATE，dm8 由 gorm-dameng 翻译为 MERGE INTO。
+//  3. DB 层"先删后插"：按 (subregion_mrid, data_time_stamp) 在同一事务内
+//     先 DELETE 既有行、再 INSERT 新行（见 DeleteBySubregionAndStamps）。
+//     不使用 ON CONFLICT / UPSERT —— 该语法依赖方言支持与列匹配，在目标数据库上
+//     可能静默失效；delete + insert 跨 SQLite / MySQL 行为一致。
 //     DB 唯一索引作为并发竞态兜底——两个请求同时写同一 (subregion, time) 时，
 //     后到的会覆盖前到的（最后一个写者赢）。
 func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastweatherdata.ForecastWeatherData) (int, error) {
@@ -350,7 +495,7 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 	}
 
 	// 2. 应用层去重：按 (subregion_mrid, data_time_stamp) 保留最后一条。
-	//    - 关键：保留"后写覆盖前写"语义，与 UPSERT 行为一致；
+	//    - 关键：保留"后写覆盖前写"语义，与"先删后插"写入行为一致；
 	//    - 顺序遍历后用 map 覆盖天然实现"最后一条胜出"；
 	//    - SubregionMrid 为空的"无归属数据"按 "" 归并（业务上不应出现，但兜底）。
 	uniq := make(map[string]*forecastweatherdata.ForecastWeatherData, len(rows))
@@ -371,7 +516,7 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 		deduped = append(deduped, r)
 	}
 
-	// 3. 按月份分组（每张子表一次 UPSERT）。
+	// 3. 按月份分组（每张子表一次"先删后插"覆盖写入）。
 	groups := make(map[string][]*forecastweatherdata.ForecastWeatherData)
 	for _, r := range deduped {
 		month := time.Unix(r.DataTimeStamp, 0).Format(forecastweatherdata.ForecastWeatherSubTableMonthLayout)
@@ -390,31 +535,42 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 			return saved, fmt.Errorf("建表 %s 失败: %w", tableName, err)
 		}
 		// 手动建唯一索引（按月命名，避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突）。
-		// ON CONFLICT 兜底依赖这个索引。
+		// 该索引同时作为"先删后插"的 DB 层兜底，防止应用层判断被绕过时产生重复脏数据。
 		if err := forecastweatherdata.EnsureUniqueIndex(db, month); err != nil {
 			return saved, fmt.Errorf("建唯一索引 %s 失败: %w", tableName, err)
 		}
-		// 4. UPSERT：唯一键 (subregion_mrid, data_time_stamp) 命中时全字段覆盖（除主键 id 外）。
-		//    - id 保留原值（DoUpdates 不显式覆盖 id），保持历史记录的 id 稳定；
-		//    - create_time / create_time_stamp 也不覆盖（首次创建时间稳定），
-		//      业务上"覆盖的是气象数据本身而非元数据"。
-		if err := db.Table(tableName).
-			Clauses(clause.OnConflict{
-				Columns: []clause.Column{
-					{Name: "subregion_mrid"},
-					{Name: "data_time_stamp"},
-				},
-				DoUpdates: clause.Assignments(map[string]interface{}{
-					"data_time":  clause.Expr{SQL: "EXCLUDED.data_time"},
-					"radiation":  clause.Expr{SQL: "EXCLUDED.radiation"},
-					"temp":       clause.Expr{SQL: "EXCLUDED.temp"},
-					"source":     clause.Expr{SQL: "EXCLUDED.source"},
-				}),
-			}).
-			Create(&group).Error; err != nil {
-			return saved, fmt.Errorf("写入 %s 失败: %w", month, err)
+		// 4. 覆盖写入：按 (subregion_mrid, data_time_stamp) 唯一键先删除既有行、再插入本次数据，
+		//    "后导入者为准"。
+		//
+		// 为什么不用 ON CONFLICT / UPSERT：该语法依赖方言支持与列匹配，
+		// 在目标数据库上可能静默失效（表现为重复插入或报唯一键冲突），不易排查；
+		// delete + insert 语义直白，跨 SQLite / MySQL 行为一致。
+		//
+		// 删除与插入同处一个事务：插入失败则一并回滚，不会出现"删成功、插失败"的
+		// 数据丢失窗口。DDL（AutoMigrate / CREATE INDEX）在部分方言会隐式提交，
+		// 故放在事务之前、仅用外层句柄执行。
+		//
+		// 注：批内已在步骤2 按同一唯一键去重（uniq map），不存在跨批重复，
+		// 因此删除可与本月的插入在同一次循环内成对完成。
+		inserted := 0
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			deleted, delErr := forecastweatherdata.DeleteBySubregionAndStamps(tx, month, group)
+			if delErr != nil {
+				return fmt.Errorf("清理 %s 旧数据失败: %w", tableName, delErr)
+			}
+			if deleted > 0 {
+				log.Infof("forecast_weather_data %s 覆盖写入: 已删除 %d 条 (subregion_mrid, data_time_stamp) 重复的旧数据",
+					tableName, deleted)
+			}
+			if cErr := tx.Table(tableName).Create(&group).Error; cErr != nil {
+				return fmt.Errorf("写入 %s 失败: %w", tableName, cErr)
+			}
+			inserted = len(group)
+			return nil
+		}); err != nil {
+			return saved, err
 		}
-		saved += len(group)
+		saved += inserted
 	}
 	return saved, nil
 }
@@ -422,8 +578,8 @@ func (s *weatherDataService) BatchSave(context *gin.Context, rows []*forecastwea
 // BatchSaveActual 接收实测气象数据（来自 Open-Meteo Archive API 或 Excel 实测补录），
 // 按 DataTimeStamp 自动分表批量落库到 actual_weather_data_YYYYMM 月表。
 //
-// 与 BatchSave 行为对齐：同子区域同观测时刻唯一，UPSERT 语义（新值覆盖旧值）。
-// 三重防护：内存去重 → UPSERT → DB 唯一索引兜底。
+// 与 BatchSave 行为对齐：同子区域同观测时刻唯一，"先删后插"覆盖语义（新值覆盖旧值）。
+// 三重防护：内存去重 → 先删后插 → DB 唯一索引兜底。
 func (s *weatherDataService) BatchSaveActual(context *gin.Context, rows []*actualweatherdata.ActualWeatherData) (int, error) {
 	if len(rows) == 0 {
 		return 0, nil
@@ -480,7 +636,7 @@ func (s *weatherDataService) BatchSaveActual(context *gin.Context, rows []*actua
 		deduped = append(deduped, r)
 	}
 
-	// 3. 按月份分组（每张子表一次 UPSERT）。
+	// 3. 按月份分组（每张子表一次"先删后插"覆盖写入）。
 	groups := make(map[string][]*actualweatherdata.ActualWeatherData)
 	for _, r := range deduped {
 		month := time.Unix(r.DataTimeStamp, 0).Format(actualweatherdata.ActualWeatherSubTableMonthLayout)
@@ -499,31 +655,35 @@ func (s *weatherDataService) BatchSaveActual(context *gin.Context, rows []*actua
 			return saved, fmt.Errorf("建表 %s 失败: %w", tableName, err)
 		}
 		// 手动建唯一索引（按月命名，避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突）。
-		// ON CONFLICT 兜底依赖这个索引。
+		// 该索引同时作为"先删后插"的 DB 层兜底，防止应用层判断被绕过时产生重复脏数据。
 		if err := actualweatherdata.EnsureUniqueIndex(db, month); err != nil {
 			return saved, fmt.Errorf("建唯一索引 %s 失败: %w", tableName, err)
 		}
-		// 4. UPSERT：唯一键 (subregion_mrid, data_time_stamp) 命中时全字段覆盖（除主键 id / create_time 外）。
-		//    - id 保留原值（DoUpdates 不显式覆盖 id），保持历史记录的 id 稳定；
-		//    - create_time / create_time_stamp 也不覆盖（首次创建时间稳定），
-		//      业务上"覆盖的是气象数据本身而非元数据"。
-		if err := db.Table(tableName).
-			Clauses(clause.OnConflict{
-				Columns: []clause.Column{
-					{Name: "subregion_mrid"},
-					{Name: "data_time_stamp"},
-				},
-				DoUpdates: clause.Assignments(map[string]interface{}{
-					"data_time": clause.Expr{SQL: "EXCLUDED.data_time"},
-					"radiation": clause.Expr{SQL: "EXCLUDED.radiation"},
-					"temp":      clause.Expr{SQL: "EXCLUDED.temp"},
-					"source":    clause.Expr{SQL: "EXCLUDED.source"},
-				}),
-			}).
-			Create(&group).Error; err != nil {
-			return saved, fmt.Errorf("写入 %s 失败: %w", month, err)
+		// 4. 覆盖写入：按 (subregion_mrid, data_time_stamp) 唯一键先删除既有行、再插入本次数据，
+		//    "后导入者为准"。语义与 BatchSave 完全对齐。
+		//
+		// 删除与插入同处一个事务：插入失败则一并回滚，不会出现"删成功、插失败"的
+		// 数据丢失窗口。DDL（AutoMigrate / CREATE INDEX）在部分方言会隐式提交，
+		// 故放在事务之前、仅用外层句柄执行。
+		inserted := 0
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			deleted, delErr := actualweatherdata.DeleteBySubregionAndStamps(tx, month, group)
+			if delErr != nil {
+				return fmt.Errorf("清理 %s 旧数据失败: %w", tableName, delErr)
+			}
+			if deleted > 0 {
+				log.Infof("actual_weather_data %s 覆盖写入: 已删除 %d 条 (subregion_mrid, data_time_stamp) 重复的旧数据",
+					tableName, deleted)
+			}
+			if cErr := tx.Table(tableName).Create(&group).Error; cErr != nil {
+				return fmt.Errorf("写入 %s 失败: %w", tableName, cErr)
+			}
+			inserted = len(group)
+			return nil
+		}); err != nil {
+			return saved, err
 		}
-		saved += len(group)
+		saved += inserted
 	}
 	return saved, nil
 }

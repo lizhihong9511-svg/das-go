@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_equipment_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/equipment_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasefeeder"
@@ -337,6 +338,145 @@ func (r *realtimeDataQueryService) GetDtYxPage(ctx context.Context, dto *dataque
 	}
 	return list, total, nil
 }
+
+// GetDtYxPageStatus 分页查询实时遥信数据(多态)
+// 对应 Java: getDtYxPageStatus
+//
+// 从遥信配置表分页 + 实时库批量取实时值/质量码，并补充术语、遥信封锁、告警抑制。
+// 多态状态仅用于拼接告警抑制 Key 的命名空间，为空时默认实时态(RealTimeState)。
+// 说明：研究态(ResearchState)在 Java 侧走断面服务(sectionYxDataDubbo)从断面表取数，
+// Go 侧暂不支持跨库截面访问，因此各状态均按实时库装配。
+func (r *realtimeDataQueryService) GetDtYxPageStatus(ctx context.Context, dto *dataquery_api.YxPageStatusQueryDTO) ([]*dataquery_api.YxPageStatusVo, int, error) {
+	if dto == nil {
+		return make([]*dataquery_api.YxPageStatusVo, 0), 0, nil
+	}
+	return r.getRealtimeYxPageStatus(ctx, dto, normalizeMultiStatus(dto.Status))
+}
+
+// normalizeMultiStatus 归一化多态状态，为空时默认实时态
+func normalizeMultiStatus(status string) string {
+	if status == "" {
+		return common.STATUS_REALTIME
+	}
+	return status
+}
+
+// buildMultiStatusInhibitionKey 按多态状态拼接告警抑制 Key
+// 对应 Java: CombinationInhibitionKey(mrid, YX_TYPE)，最终格式 t_dt_inhibition:{status}:1:{mrid}
+func buildMultiStatusInhibitionKey(status, mrid string) string {
+	if mrid == "" {
+		return ""
+	}
+	return common.INHIBITION_HEADER + normalizeMultiStatus(status) + ":" +
+		strconv.Itoa(common.YX_TYPE) + ":" + mrid
+}
+
+// getRealtimeYxPageStatus 分页取遥信配置并装配实时值、术语、封锁、告警抑制
+func (r *realtimeDataQueryService) getRealtimeYxPageStatus(ctx context.Context, dto *dataquery_api.YxPageStatusQueryDTO, status string) ([]*dataquery_api.YxPageStatusVo, int, error) {
+	list, total, err := r.dasConfigSrv.Store().ScadaYxRepository().
+		PageQueryByEquipment(ctx, dto.Page, dto.Rows, dto.EquipmentMrid, dto.Keyword)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(list) == 0 {
+		return make([]*dataquery_api.YxPageStatusVo, 0), 0, nil
+	}
+
+	// 批量取实时遥信数据
+	ids := make([]string, 0, len(list))
+	for _, item := range list {
+		ids = append(ids, DT_YX_KEY+item.Mrid)
+	}
+	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	// 批量取告警抑制数据
+	suppressIds := make([]string, 0, len(list))
+	for _, item := range list {
+		suppressIds = append(suppressIds, buildMultiStatusInhibitionKey(status, item.Mrid))
+	}
+	suppressMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, suppressIds)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	yxGlossaryMap, err := r.getYxGlossaryMap(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	// 二次设备封锁适配：父设备不是终端时，封锁状态取父设备的
+	parentMrid, useParentLock := r.resolveParentLockMrid(ctx, dto.EquipmentMrid)
+
+	result := make([]*dataquery_api.YxPageStatusVo, 0, len(list))
+	for _, item := range list {
+		redisKey := DT_YX_KEY + item.Mrid
+		vo := &dataquery_api.YxPageStatusVo{
+			Mrid: item.Mrid,
+			Name: item.Name,
+			Type: item.Type,
+		}
+
+		if data, exists := dtMap[redisKey]; exists && data != nil {
+			vo.DtValue = data[YX_FIELD_VALUE]
+			vo.DtQuality = data[YX_FIELD_QUALITY]
+			vo.UpdateTime = data[YX_FIELD_TIME_STAMP]
+
+			// 术语：按 "类型:值" 匹配
+			key := fmt.Sprintf("%d:%s", item.Type, vo.DtValue)
+			vo.GlossaryName = yxGlossaryMap[key]
+
+			// 遥信封锁
+			lock := data[YX_FIELD_LOCK]
+			if useParentLock {
+				parentKey := DT_YX_KEY + parentMrid + ":" + item.Mrid
+				parentData := utils.HScanAllToMap(ctx, r.redisCli.Client, parentKey)
+				if parentLock, ok := parentData[YX_FIELD_LOCK]; ok {
+					lock = parentLock
+				}
+			}
+			if lock != "" {
+				lockValue, convErr := strconv.Atoi(lock)
+				vo.Lock = convErr == nil && lockValue == 1
+			}
+		}
+
+		// 是否抑制告警
+		suppressKey := buildMultiStatusInhibitionKey(status, item.Mrid)
+		vo.Suppress = suppressMap[suppressKey] != nil
+
+		result = append(result, vo)
+	}
+
+	return result, total, nil
+}
+
+// resolveParentLockMrid 判定封锁是否需要取父设备
+// 设备存在父设备、且父设备不是配电融合终端(20002)时，封锁状态以父设备为准。
+// 遥信、遥测共用该规则(pointsStatus 多态接口)。
+func (r *realtimeDataQueryService) resolveParentLockMrid(ctx context.Context, equipmentMrid string) (string, bool) {
+	if equipmentMrid == "" {
+		return "", false
+	}
+	equipment, err := r.dasConfigSrv.Store().EquipmentRepository().GetByIdContext(ctx, equipmentMrid)
+	if err != nil || equipment == nil || equipment.ParentMrid == nil || *equipment.ParentMrid == "" {
+		return "", false
+	}
+	parentMrid := *equipment.ParentMrid
+
+	parentEquipment, err := r.dasConfigSrv.Store().EquipmentRepository().GetByIdContext(ctx, parentMrid)
+	if err != nil || parentEquipment == nil || parentEquipment.EquipmentType == nil {
+		return "", false
+	}
+	// 父设备是配电融合终端(20002)时，封锁状态取自身
+	if *parentEquipment.EquipmentType == int64(alarm_equipment_type_enum.TerminalUnit.Label) {
+		return "", false
+	}
+	return parentMrid, true
+}
+
 func (r *realtimeDataQueryService) GetDtYx(ctx context.Context, dto *dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error) {
 
 	var typeList []string
@@ -947,6 +1087,188 @@ func (r *realtimeDataQueryService) GetRangeDataFromRedis(ctx context.Context, st
 
 	return vo, nil
 }
+
+// GetDtYcPageStatus 分页查询实时遥测数据(多态)
+// 对应 Java: getDtYcPageStatus
+//
+// 从遥测配置表分页 + 实时库批量取实时值/质量码，并补充单位、遥测封锁。
+// 说明：Go 侧暂不支持跨库断面访问，各状态均按实时库装配；研究态回退为实时态取值。
+func (r *realtimeDataQueryService) GetDtYcPageStatus(ctx context.Context, dto *dataquery_api.YcPageStatusQueryDTO) ([]*dataquery_api.YcPageStatusVo, int, error) {
+	if dto == nil {
+		return make([]*dataquery_api.YcPageStatusVo, 0), 0, nil
+	}
+	return r.getRealtimeYcPageStatus(ctx, dto, normalizeMultiStatus(dto.Status))
+}
+
+// getRealtimeYcPageStatus 分页取遥测配置并装配实时值、单位、封锁
+func (r *realtimeDataQueryService) getRealtimeYcPageStatus(ctx context.Context, dto *dataquery_api.YcPageStatusQueryDTO, status string) ([]*dataquery_api.YcPageStatusVo, int, error) {
+	// Java 侧研究态直接按实时态(黑态)取数，这里保留归一逻辑以对齐调用链
+	if status == common.STATUS_RESEARCH {
+		status = common.STATUS_REALTIME
+	}
+
+	list, total, err := r.dasConfigSrv.Store().YcRepository().
+		PageQueryByEquipment(ctx, dto.Page, dto.Rows, dto.EquipmentMrid, dto.Keyword)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(list) == 0 {
+		return make([]*dataquery_api.YcPageStatusVo, 0), 0, nil
+	}
+
+	// 批量取实时遥测数据
+	ids := make([]string, 0, len(list))
+	for _, item := range list {
+		ids = append(ids, DT_YC_KEY+item.Mrid)
+	}
+	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	// 遥测类型单位映射
+	ycTypeList, err := r.dasConfigSrv.Store().ScadaYcTypeRepository().List(&gin.Context{}, "")
+	if err != nil {
+		return nil, 0, err
+	}
+	ycTypeUnitMap := make(map[int64]string)
+	for _, ycType := range ycTypeList {
+		ycTypeUnitMap[ycType.ID] = ycType.Unit
+	}
+
+	// 二次设备封锁适配：父设备不是终端时，封锁状态取父设备的
+	parentMrid, useParentLock := r.resolveParentLockMrid(ctx, dto.EquipmentMrid)
+
+	result := make([]*dataquery_api.YcPageStatusVo, 0, len(list))
+	for _, item := range list {
+		redisKey := DT_YC_KEY + item.Mrid
+		vo := &dataquery_api.YcPageStatusVo{
+			Mrid: item.Mrid,
+			Name: item.Name,
+			Unit: item.UnitText,
+		}
+		// 单位以遥测类型配置为准，缺失时回退到点表冗余字段
+		if unit, ok := ycTypeUnitMap[int64(item.Type)]; ok && unit != "" {
+			vo.Unit = unit
+		}
+
+		data, exists := dtMap[redisKey]
+		if exists && data != nil {
+			vo.DtValue = data[YX_FIELD_VALUE]
+			vo.DtQuality = data[YX_FIELD_QUALITY]
+			vo.UpdateTime = data[YX_FIELD_TIME_STAMP]
+
+			// 遥测封锁
+			lock := data[YX_FIELD_LOCK]
+			if useParentLock {
+				parentKey := DT_YC_KEY + parentMrid + ":" + item.Mrid
+				parentData := utils.HScanAllToMap(ctx, r.redisCli.Client, parentKey)
+				if parentLock, ok := parentData[YX_FIELD_LOCK]; ok {
+					lock = parentLock
+				}
+			}
+			if lock != "" {
+				lockValue, convErr := strconv.Atoi(lock)
+				vo.Lock = convErr == nil && lockValue == 1
+			}
+		}
+
+		result = append(result, vo)
+	}
+
+	return result, total, nil
+}
+
+// GetDtYkPageStatus 分页查询实时遥控数据(多态)
+// 对应 Java: getDtYkPageStatus
+//
+// 从遥控配置表分页 + 实时库批量取实时值/质量码，并补充遥控闭锁。
+// 说明：研究态(ResearchState)在 Java 侧由断面服务(sectionRemoteCtlDubbo)提供遥控封锁集合，
+// Go 侧暂未接入断面服务，因此研究态下闭锁固定为 false、质量码置 "0"(与 Java 断面集合为空时一致)。
+func (r *realtimeDataQueryService) GetDtYkPageStatus(ctx context.Context, dto *dataquery_api.YkPageStatusQueryDTO) ([]*dataquery_api.YkPageStatusVo, int, error) {
+	if dto == nil {
+		return make([]*dataquery_api.YkPageStatusVo, 0), 0, nil
+	}
+	return r.getRealtimeYkPageStatus(ctx, dto, normalizeMultiStatus(dto.Status))
+}
+
+// getRealtimeYkPageStatus 分页取遥控配置并装配实时值、遥控闭锁
+func (r *realtimeDataQueryService) getRealtimeYkPageStatus(ctx context.Context, dto *dataquery_api.YkPageStatusQueryDTO, status string) ([]*dataquery_api.YkPageStatusVo, int, error) {
+	list, total, err := r.dasConfigSrv.Store().ScadaYkRepository().
+		PageQueryByEquipment(ctx, dto.Page, dto.Rows, dto.EquipmentMrid, dto.Keyword)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(list) == 0 {
+		return make([]*dataquery_api.YkPageStatusVo, 0), 0, nil
+	}
+
+	// 批量取实时遥控数据
+	ids := make([]string, 0, len(list))
+	for _, item := range list {
+		ids = append(ids, DT_YK_KEY+item.Mrid)
+	}
+	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	// 查询遥控闭锁设备集合(对应 Java: redisUtil.get(t_tmp_control_lock:{tempStatus}))
+	lockSet, err := r.getControlLockSet(ctx, status)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	isResearch := status == common.STATUS_RESEARCH
+	result := make([]*dataquery_api.YkPageStatusVo, 0, len(list))
+	for _, item := range list {
+		redisKey := DT_YK_KEY + item.Mrid
+		vo := &dataquery_api.YkPageStatusVo{
+			Mrid: item.Mrid,
+			Name: item.Name,
+		}
+
+		if data, exists := dtMap[redisKey]; exists && data != nil {
+			vo.DtValue = data[YX_FIELD_VALUE]
+			vo.DtQuality = data[YX_FIELD_QUALITY]
+			vo.UpdateTime = data[YX_FIELD_TIME_STAMP]
+		}
+
+		// 是否遥控闭锁
+		if isResearch {
+			// 研究态：Go 侧暂未接入断面遥控封锁集合，闭锁固定为 false、质量码置 "0"
+			vo.Lock = false
+			vo.DtQuality = "0"
+		} else {
+			vo.Lock = lockSet[item.Mrid]
+		}
+
+		result = append(result, vo)
+	}
+
+	return result, total, nil
+}
+
+// getControlLockSet 获取遥控闭锁设备集合
+// 对应 Java: 从 t_tmp_control_lock:{status} 读取 Set<String>(序列化为 JSON 数组)；
+// key 不存在或格式异常时按无闭锁处理。
+func (r *realtimeDataQueryService) getControlLockSet(ctx context.Context, status string) (map[string]bool, error) {
+	lockSet := make(map[string]bool)
+	key := T_TMP_CONTROL_LOCK + normalizeMultiStatus(status)
+	val, err := r.redisCli.Client.Get(ctx, key).Result()
+	if err != nil || val == "" {
+		return lockSet, nil
+	}
+	var mridList []string
+	if err := json.Unmarshal([]byte(val), &mridList); err != nil {
+		return lockSet, nil
+	}
+	for _, mrid := range mridList {
+		lockSet[mrid] = true
+	}
+	return lockSet, nil
+}
+
 func (r *realtimeDataQueryService) GetDtYcPage(ctx context.Context, page int, rows int, stationMrid string, bayMrids string, equipmentMrids string, types string, keyword string) ([]*dataquery_api.YcPageVO, int, error) {
 	// 1. 解析types参数
 	var typeList []int

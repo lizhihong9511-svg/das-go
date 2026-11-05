@@ -29,6 +29,8 @@ func InstallQueryEquipmentRouter(router *gin.Engine) {
 	g.GET("/pageOneNoParent", queryEquipmentCtrl.PageOneNoParent)
 	g.POST("/deleteEquipmentPartPoint", queryEquipmentCtrl.DeleteEquipmentPartPoint)
 	g.GET("/queryTerminalSecondLedger", queryEquipmentCtrl.QueryTerminalSecondLedger)
+	//查询指定台区下或者具体光伏设备的装机容量
+	g.GET("/queryPhotovoltaicCapacity", queryEquipmentCtrl.QueryPhotovoltaicCapacity)
 }
 
 // ListSwitch godoc
@@ -184,5 +186,12 @@ func (ctrl QueryEquipmentController) QueryTerminalSecondLedger(context *gin.Cont
 		return
 	}
 	res, err := ctrl.queryEquipmentService.QueryTerminalSecondLedger(context, queryEquipmentDTO)
+	response.WriteYfkResponse(context, err, res)
+}
+
+func (ctrl QueryEquipmentController) QueryPhotovoltaicCapacity(context *gin.Context) {
+	radioAreaMrid := context.Query("radioAreaMrid")
+	mrid := context.Query("mrid")
+	res, err := ctrl.queryEquipmentService.QueryPhotovoltaicCapacity(context, radioAreaMrid, mrid)
 	response.WriteYfkResponse(context, err, res)
 }

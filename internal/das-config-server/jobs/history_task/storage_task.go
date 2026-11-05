@@ -2,6 +2,7 @@ package history_task
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"runtime"
@@ -826,6 +827,9 @@ func (s *StorageTask) batchInsert(ctx context.Context, records []t_record.TRecor
 		}
 
 		lastErr = err
+		if errors.Is(err, historystore.ErrExpiredPartition) || errors.Is(err, historystore.ErrStoreClosed) {
+			break
+		}
 
 		// 判断是否是可重试的错误（死锁、连接超时、连接关闭等）
 		// 转小写防止达梦报错信息的大小写随机变动导致重试拦截失效

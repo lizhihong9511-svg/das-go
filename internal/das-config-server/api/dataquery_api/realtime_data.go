@@ -146,6 +146,118 @@ type YxPageQueryDTO struct {
 	SourceType int `json:"sourceType" form:"sourceType"`
 }
 
+// YxPageStatusQueryDTO 多态遥信分页查询请求参数
+// 对应 Java: getDtYxPageStatus 的查询参数
+type YxPageStatusQueryDTO struct {
+	// Page 当前页
+	Page int `json:"page" form:"page"`
+	// Rows 每页记录数
+	Rows int `json:"rows" form:"rows"`
+	// Keyword 关键字(名称或mrid模糊查询)
+	Keyword string `json:"keyword" form:"keyword"`
+	// EquipmentMrid 关联设备
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
+	// SectionId 断面ID(研究态下需要)；当前 Go 侧未接入断面服务，仅保留参数占位
+	SectionId string `json:"sectionId" form:"sectionId"`
+	// Status 多态状态，取值 RealTimeState/FutureState/ResearchState，为空表示实时态
+	Status string `json:"status" form:"status"`
+}
+
+// YxPageStatusVo 多态遥信分页查询结果对象
+// 对应 Java: YxPageVo(包含实时值、质量码、术语、封锁、告警抑制)
+type YxPageStatusVo struct {
+	// Mrid 点ID
+	Mrid string `json:"mrid"`
+	// Name 点名
+	Name string `json:"name"`
+	// DtValue 实时值(研究态为断面值)
+	DtValue string `json:"dtValue"`
+	// DtQuality 实时质量码(研究态为断面质量码)
+	DtQuality string `json:"dtQuality"`
+	// GlossaryName 术语名称
+	GlossaryName string `json:"glossaryName"`
+	// Lock 是否遥信封锁
+	Lock bool `json:"lock"`
+	// Suppress 是否抑制告警
+	Suppress bool `json:"suppress"`
+	// Type 遥信类型
+	Type int `json:"type"`
+	// UpdateTime 更新时间。时间戳字符串格式
+	UpdateTime string `json:"updateTime"`
+}
+
+// YcPageStatusQueryDTO 多态遥测分页查询请求参数
+// 对应 Java: getDtYcPageStatus 的查询参数
+type YcPageStatusQueryDTO struct {
+	// Page 当前页
+	Page int `json:"page" form:"page"`
+	// Rows 每页记录数
+	Rows int `json:"rows" form:"rows"`
+	// Keyword 关键字(名称或mrid模糊查询)
+	Keyword string `json:"keyword" form:"keyword"`
+	// EquipmentMrid 关联设备
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
+	// SectionId 断面ID(研究态下需要)；当前 Go 侧未接入断面服务，仅保留参数占位
+	SectionId string `json:"sectionId" form:"sectionId"`
+	// Status 多态状态，取值 RealTimeState/FutureState/ResearchState，为空表示实时态
+	Status string `json:"status" form:"status"`
+}
+
+// YcPageStatusVo 多态遥测分页查询结果对象
+// 对应 Java: YcPageVo(包含实时值、质量码、单位、封锁)
+type YcPageStatusVo struct {
+	// Mrid 点ID
+	Mrid string `json:"mrid"`
+	// Name 点名
+	Name string `json:"name"`
+	// Type 遥测类型
+	Type int `json:"type"`
+	// Unit 单位
+	Unit string `json:"unit"`
+	// DtValue 实时值(研究态为断面值)
+	DtValue string `json:"dtValue"`
+	// DtQuality 实时质量码(研究态为断面质量码)
+	DtQuality string `json:"dtQuality"`
+	// UpdateTime 更新时间。时间戳字符串格式
+	UpdateTime string `json:"updateTime"`
+	// Lock 是否遥测封锁
+	Lock bool `json:"lock"`
+}
+
+// YkPageStatusQueryDTO 多态遥控分页查询请求参数
+// 对应 Java: getDtYkPageStatus 的查询参数
+type YkPageStatusQueryDTO struct {
+	// Page 当前页
+	Page int `json:"page" form:"page"`
+	// Rows 每页记录数
+	Rows int `json:"rows" form:"rows"`
+	// Keyword 关键字(名称或mrid模糊查询)
+	Keyword string `json:"keyword" form:"keyword"`
+	// EquipmentMrid 关联设备
+	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
+	// SectionId 断面ID(研究态下需要)；当前 Go 侧未接入断面服务，仅保留参数占位
+	SectionId string `json:"sectionId" form:"sectionId"`
+	// Status 多态状态，取值 RealTimeState/FutureState/ResearchState，为空表示实时态
+	Status string `json:"status" form:"status"`
+}
+
+// YkPageStatusVo 多态遥控分页查询结果对象
+// 对应 Java: YkPageVO(包含实时值、质量码、遥控闭锁)
+type YkPageStatusVo struct {
+	// Mrid 点ID
+	Mrid string `json:"mrid"`
+	// Name 点名
+	Name string `json:"name"`
+	// DtValue 实时值(研究态为断面值)
+	DtValue string `json:"dtValue"`
+	// DtQuality 实时质量码(研究态为断面质量码)
+	DtQuality string `json:"dtQuality"`
+	// UpdateTime 更新时间。时间戳字符串格式
+	UpdateTime string `json:"updateTime"`
+	// Lock 是否遥控闭锁
+	Lock bool `json:"lock"`
+}
+
 // YxPageVo 遥信配置分页查询结果对象
 type YxPageVo struct {
 	// Mrid 点ID

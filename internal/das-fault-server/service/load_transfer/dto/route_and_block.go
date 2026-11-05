@@ -34,7 +34,6 @@ func NewRouteAndBlock() *RouteAndBlock {
 }
 
 // RouteInfo 路径信息结构体
-// 对应Java类：ut.pw.das.fault.service.FaLoadTransferServer.Dto.RouteInfo
 type RouteInfo struct {
 	StrFeederId       string  // 所属馈线ID
 	StrSourceFeederId string  // 源馈线ID
@@ -48,38 +47,38 @@ type RouteInfo struct {
 	StrFeederName     string  // 配电线名称
 }
 
-// AddBlockEquip 添加转供块设备（对齐Java addBlockEquip）
+// AddBlockEquip 添加转供块设备
 func (r *RouteAndBlock) AddBlockEquip(equipId string) {
 	r.BlockEquipIds[equipId] = struct{}{}
 }
 
-// AddRouteEquip 添加转供路径设备（对齐Java addRouteEquip）
+// AddRouteEquip 添加转供路径设备
 func (r *RouteAndBlock) AddRouteEquip(equipId string) {
 	r.RouteEquipIds[equipId] = struct{}{}
 }
 
-// AddMapRouteInfo 添加路径信息（对齐Java addMapRouteInfo）
+// AddMapRouteInfo 添加路径信息
 func (r *RouteAndBlock) AddMapRouteInfo(equipId string, routeInfo *RouteInfo) {
 	r.MapRouteInfo[equipId] = routeInfo
 }
 
-// IsEmpty 判断转供块是否为空（对齐Java isEmpty）
+// IsEmpty 判断转供块是否为空
 func (r *RouteAndBlock) IsEmpty() bool {
 	return len(r.BlockEquipIds) == 0
 }
 
-// GetSetBlockEquip 获取转供块设备集合（对齐Java）
+// GetSetBlockEquip 获取转供块设备集合
 // 返回 slice 模拟 Set
 func (r *RouteAndBlock) GetSetBlockEquip() []string {
 	return setToSlice(r.BlockEquipIds)
 }
 
-// GetSetRouteEquip 获取转供路径设备集合（对齐Java）
+// GetSetRouteEquip 获取转供路径设备集合
 func (r *RouteAndBlock) GetSetRouteEquip() []string {
 	return setToSlice(r.RouteEquipIds)
 }
 
-// GetSetInsEquip 获取隔离开关集合（对齐Java）
+// GetSetInsEquip 获取隔离开关集合
 func (r *RouteAndBlock) GetSetInsEquip() []string {
 	return setToSlice(r.InsEquipIds)
 }

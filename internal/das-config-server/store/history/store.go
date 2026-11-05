@@ -63,6 +63,11 @@ func NewFromConfig(cfg *options.HistoryStorageConfig) (Store, error) {
 		cfg = &options.HistoryStorageConfig{}
 	}
 	cfg.FillDefaults()
+	if err := cfg.Retention.Validate(); err != nil {
+		return nil, err
+	}
+	log.Infof("历史保留策略: datasource=%s, enabled=%t, months=%d (整分区清理，配置重启生效)",
+		cfg.DatasourceName, cfg.Retention.Enabled, cfg.Retention.KeepMonths())
 
 	dsCfg, err := datasource.GetDataSourceManager().GetOptions(cfg.DatasourceName)
 	if err != nil {
@@ -71,13 +76,13 @@ func NewFromConfig(cfg *options.HistoryStorageConfig) (Store, error) {
 
 	switch string(dsCfg.DatabaseType) {
 	case "sqlite":
-		return NewSQLiteStore(dsCfg, cfg.SQLite)
+		return NewSQLiteStore(dsCfg, cfg.SQLite, cfg.Retention)
 	case "dm8", "dm":
 		db, err := datasource.GetDataSourceManager().GetInstance(cfg.DatasourceName)
 		if err != nil {
 			return nil, err
 		}
-		store, err := NewDMStore(db, dsCfg.Database, cfg.DM)
+		store, err := NewDMStore(db, dsCfg.Database, cfg.DM, cfg.Retention)
 		if err != nil {
 			return nil, err
 		}

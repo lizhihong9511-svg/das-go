@@ -1,5 +1,13 @@
 # das-graph-server-server 全配置
 DM_HOST: "192.168.52.184"
+
+# 公共国际化：地址复用 client.das-config-server.http.base-path 或 DAS_CONFIG_SERVER，字段规则由 config 统一管理。
+i18n:
+  display:
+    enabled: true
+  remote:
+    enabled: true
+
 # RESTful 服务配置
 server:
   name: "das-go" # 服务名称，用于服务注册
@@ -53,20 +61,9 @@ mqtt:
   receiver:
     clientId: das-graph-server-mqttReceiver
 
-rocketmq:
-  name-srvs:
-    - ${ROCKETMQ_HOST:http://192.168.59.164}:${ROCKETMQ_PORT:19876}
-  credentials:
-    AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
-    SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}
-#  brokers:
-#    - 192.168.44.148:10911
-  log-level: "warn"
-  # 消费者分组前缀
-  # 该配置是为确保不同服务中订阅了相同主题的消费者分在不同的群组(群组名不重复)
-  # 从而不同服务可以各自收到消息并独立地处理消息
-  # 群组的作用是是消费者在集群中起到负载均衡的作用, 对于集群模式的消息, 相同群组的消费者,只要有一个消费了,同群组的消费者就不会再消费了
-  consumer-group-prefix: "das-graph-go"
+graph:
+  snap-directory: F:\data\snap
+  snap-file-suffix: .snap   # 可改后缀
 
 log:
   name: das-go # Logger的名字

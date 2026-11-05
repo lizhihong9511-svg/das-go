@@ -175,6 +175,27 @@ type YKTaskInfo struct {
 	BatchGroupID string          `json:"batchGroupId"` // 批量同发分组ID（用于逆向取消、审计关联）
 }
 
+// MaskToken 脱敏 Token:保留前 6 位,其余以 *** 代替;空值原样返回。
+func MaskToken(token string) string {
+	if token == "" {
+		return ""
+	}
+	if len(token) <= 6 {
+		return "***"
+	}
+	return token[:6] + "***"
+}
+
+// String 实现 fmt.Stringer:打印 YKTaskInfo 时脱敏 Token(#15)。
+// 此前 %+v 直接打印任务信息会把操作者 Token 一并落日志,日志汇集系统中泄露面大;
+// 所有 %v/%+v 打印 YKTaskInfo(含作为结构体字段被嵌套打印)统一走本方法。
+func (t YKTaskInfo) String() string {
+	type ykTaskInfoPlain YKTaskInfo // 别名类型剥离 Stringer,避免 fmt 递归调用本方法
+	masked := t
+	masked.Token = MaskToken(t.Token)
+	return fmt.Sprintf("%+v", ykTaskInfoPlain(masked))
+}
+
 // UserPermissionInfo 用户权限信息
 type UserPermissionInfo struct {
 	PermissionID   int    `json:"permissionId"`

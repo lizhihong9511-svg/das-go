@@ -1,9 +1,11 @@
 package controller
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/api"
@@ -17,6 +19,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
+	"github.com/xuri/excelize/v2"
 )
 
 // 预先定义的 const 字符串字面量：errors.WithCode 第二个参数被 go vet
@@ -48,7 +51,28 @@ func InstallForecastModelRouter(router *gin.Engine) {
 
 	// ONNX 模型上传：把前端 multipart/form-data 透传到 das-python-forecast 的
 	// POST /api/upload_model。
-	g.POST("/upload", forecastModelController.UploadModel)
+	g.POST("/uploadModel", forecastModelController.UploadModel)
+
+	// 模型模版下载：把入参透传到 das-python-forecast 的 POST /api/upload_model/download。
+	// 上游返回二进制模版文件 → 以附件形式下载；返回 JSON → 原样透传给前端。
+	g.POST("/downloadModelTemplate", forecastModelController.DownloadModelTemplate)
+
+	// 手动预测（按模型 id 触发）：服务端自行取历史 + 气象，调上游预测后落库。
+	// 用 GET 而非 POST：本接口无请求体、语义为"对既有资源触发动作"，与 /train、/apply 保持一致。
+	g.GET("/manualPredict", forecastModelController.ManualPredict)
+
+	// 手动预测（按时间段）：通过 (radioAreaMrid, mrid, modelType, algorithmType) 定位预测目标，
+	// startTime/endTime 指定预测时间段（不要求整数天，预测点数 = (endTime-startTime)/15min），
+	// 服务端自行取过去 7 天历史 + 未来气候，调上游预测后落库。
+	g.POST("/manualPredictByRange", forecastModelController.ManualPredictByRange)
+
+	// 手动预测（Excel 入参）：按 id 选模型，把 Excel 文件交给 service 解析后调上游预测。
+	g.POST("/manualPredictExcel", forecastModelController.ManualPredictWithExcel)
+
+	// 手动预测 Excel 模板下载（GET，浏览器可直接打开 / a 标签触发）。
+	// 模板结构与 utils.DefaultPredictExcelConfig 严格对齐（Sheet1=历史672行 / Sheet2=未来96行），
+	// 任何对列名的修改都自动同步到模板，避免"模板能导入但解析不到列"的不一致。
+	g.GET("/manualPredictExcelTemplate", forecastModelController.ManualPredictExcelTemplate)
 }
 
 type ForecastModelController struct {
@@ -86,6 +110,7 @@ func (ctrl *ForecastModelController) Add(context *gin.Context) {
 		Name:          context.PostForm("name"),
 		SubregionMrid: context.PostForm("subregionMrid"),
 		Description:   context.PostForm("description"),
+		RadioAreaMrid: context.PostForm("radioAreaMrid"),
 		Mrid:          context.PostForm("mrid"),
 		ModelType:     context.PostForm("modelType"),
 		AlgorithmType: context.PostForm("algorithmType"),
@@ -123,6 +148,7 @@ func (ctrl *ForecastModelController) Add(context *gin.Context) {
 //     controller 不再二次落库（由前端按需触发 Add / Update）；
 //  5. 任意环节失败 → 通过 WriteYfkResponse 统一返回业务错误。
 func (ctrl *ForecastModelController) UploadModel(context *gin.Context) {
+	id := context.PostForm("id")
 	mrid := context.PostForm("mrid")
 	modelType := context.PostForm("modelType")
 	algorithmType := context.PostForm("algorithmType")
@@ -204,6 +230,7 @@ func (ctrl *ForecastModelController) UploadModel(context *gin.Context) {
 		mrid, modelType, algorithmType, isVariable, len(fileBytes))
 
 	params := &httpclient.UploadModelParams{
+		Id:               id,
 		Mrid:             mrid,
 		ModelType:        modelType,
 		AlgorithmType:    algorithmType,
@@ -225,6 +252,92 @@ func (ctrl *ForecastModelController) UploadModel(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, nil, result)
+}
+
+// DownloadModelTemplate 下载模型模版：把入参透传到 das-python-forecast 的
+// POST /api/upload_model/download。
+//
+// 入参（JSON body，也可走 query / form）：
+//   - mrid                必填，业务标识
+//   - modelType           必填，模型类型（也兼容下划线写法 model_type）
+//   - algorithmType       必填，算法类型（也兼容下划线写法 algorithm_type）
+//   - isVariableLength    可选，是否变长序列（也兼容下划线写法 is_variable_length，默认 false）
+//
+// 行为：
+//  1. service 层转发上游，不落库、不改台账状态；
+//  2. 上游返回二进制模版文件（Content-Type 非 JSON）→ 以附件形式写回浏览器，
+//     文件名优先取上游 Content-Disposition，其次按 mrid/模型类型/算法类型生成；
+//  3. 上游返回 JSON → 去掉外层信封后把 data 透传给前端（无 data 时透传整个 body）。
+func (ctrl *ForecastModelController) DownloadModelTemplate(context *gin.Context) {
+	var req api.ModelTemplateDownloadRequest
+	// JSON body 优先（兼容驼峰 / 下划线两种字段名，见 api.ModelTemplateDownloadRequest）；
+	// 未带 JSON 时回落到 query / form（便于 a 标签直接下载）。
+	if strings.Contains(context.ContentType(), "application/json") {
+		if err := context.ShouldBindJSON(&req); err != nil {
+			response.WriteYfkResponse(context,
+				errors.WithCode(code.ErrBusinessCode, "请求参数解析失败: %v", err), nil)
+			return
+		}
+	} else if err := context.ShouldBind(&req); err != nil {
+		response.WriteYfkResponse(context,
+			errors.WithCode(code.ErrBusinessCode, "请求参数解析失败: %v", err), nil)
+		return
+	}
+	// query / form 兜底：JSON body 里只给了部分字段时，剩余字段允许从 query 补齐。
+	if req.Mrid == "" {
+		req.Mrid = context.Query("mrid")
+	}
+	if req.ModelType == "" {
+		req.ModelType = context.Query("modelType")
+		if req.ModelType == "" {
+			req.ModelType = context.Query("model_type")
+		}
+	}
+	if req.AlgorithmType == "" {
+		req.AlgorithmType = context.Query("algorithmType")
+		if req.AlgorithmType == "" {
+			req.AlgorithmType = context.Query("algorithm_type")
+		}
+	}
+
+	params := &httpclient.ModelTemplateParams{
+		Mrid:             req.Mrid,
+		ModelType:        req.ModelType,
+		AlgorithmType:    req.AlgorithmType,
+		IsVariableLength: req.IsVariableLength,
+	}
+
+	result, err := ctrl.forecastModelService.DownloadModelTemplate(context, params)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+
+	// 上游返回 JSON：原样透传业务数据。
+	if result.IsJSON {
+		if data, ok := result.BusinessData(); ok {
+			response.WriteYfkResponse(context, nil, data)
+			return
+		}
+		response.WriteYfkResponse(context, nil, result.Payload)
+		return
+	}
+
+	// 上游返回二进制模版文件：触发浏览器下载。
+	fileName := httpclient.ExtractFileName(result.ContentDisposition)
+	if fileName == "" {
+		fileName = fmt.Sprintf("模型模版_%s_%s_%s.onnx", params.Mrid, params.ModelType, params.AlgorithmType)
+	}
+	contentType := result.ContentType
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	context.Header("Content-Type", contentType)
+	context.Header("Content-Disposition", httpclient.BuildContentDisposition(fileName))
+	context.Header("Content-Length", strconv.Itoa(len(result.Content)))
+	if _, err := io.Copy(context.Writer, bytes.NewReader(result.Content)); err != nil {
+		log.Errorf("DownloadModelTemplate 写出响应失败: mrid=%s err=%v", params.Mrid, err)
+	}
 }
 
 // Delete 按 ID 物理删除预测模型，ID 从 query 参数 id 读取
@@ -314,7 +427,7 @@ func (ctrl *ForecastModelController) Page(context *gin.Context) {
 	}
 	// 与 yfk return msg {"list":[], "total":int} 结构对齐：
 	// 复用一个匿名结构体返回，避免 response 工具不支持复杂对象。
-	response.WriteYfkResponse(context, nil, res, response.WithYfkResponsePage(int(*modelQueryPageDTO.Page), int(total)))
+	response.WriteYfkResponse(context, nil, res, response.WithYfkResponsePage(int(*modelQueryPageDTO.Rows), int(total)))
 }
 
 // Apply 启用模型：仅把 status 置为 "Apply" 并刷新 apply_time。
@@ -474,4 +587,252 @@ func (ctrl *ForecastModelController) TrainExcelTemplate(context *gin.Context) {
 		response.WriteYfkResponse(context, errors.WithCode(500, "导出模板失败"), nil)
 		return
 	}
+}
+
+// ManualPredict 手动预测（按模型 id 触发）。
+//
+// 入参（query / form）：
+//   - id  必填，预测模型 id
+//
+// 行为链路与每日 00:30 定时任务完全一致，由 service 复用 task.PredictionTask.RunOnceForModel：
+//  1. 按 id 查模型，校验存在且 status='Apply'（未应用模型禁止预测）；
+//  2. 按今日 00:00 为锚点取过去 7 天（672 点）历史功率；
+//  3. 拉历史实测气象填入每点 temp / irradiance，拉目标日预测气象（96 点）；
+//  4. 按 (model_type, algorithm_type) 路由到上游预测接口后返回结果并落库；
+//  5. 落库 forecast_data_YYYYMM，同 model_name + create_time 覆盖写，重复调用幂等。
+//
+// 与 ManualPredictWithExcel 的差异：入参只需 id（无需 Excel），历史与气象由服务端自取，
+// 且结果落库；Excel 版由用户提供数据、只返回预测结果不落库。
+//
+// 注意：这是同步接口，链路较长（查历史 → 拉气象 → 调上游 → 落库），
+// 前端需给出足够的等待时间（服务端上限 10 分钟）。
+// 若上游响应较慢导致前端超时，建议改用异步任务接口，此处会随请求取消而中止。
+//
+// 响应：{"data": {"saved": 落库条数, "mrid": 模型业务标识}}
+func (ctrl *ForecastModelController) ManualPredict(context *gin.Context) {
+	id := context.Query("id")
+	if id == "" {
+		id = context.PostForm("id")
+	}
+	if id == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errIDEmpty), nil)
+		return
+	}
+	log.Infof("ManualPredict 接收请求: id=%s", id)
+
+	saved, err := ctrl.forecastModelService.ManualPredictById(context, id)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, map[string]any{
+		"saved": saved,
+		"id":    id,
+	})
+}
+
+// ManualPredictByRange 手动预测（按时间段）。
+//
+// 入参（JSON body）：
+//   - radioAreaMrid：台区 mrid（可选，留空时取模型台账中的 radioAreaMrid）；
+//   - mrid：预测对象台账 mrid（必填）；
+//   - modelType：模型类型（必填）；
+//   - algorithmType：算法类型（必填）；
+//   - startTime：预测时间段起点（必填，格式 yyyy-MM-dd HH:mm:ss，须 15min 对齐）；
+//   - endTime：预测时间段终点（必填，须 15min 对齐且晚于 startTime，预测点数 = (endTime-startTime)/15min）。
+//
+// 预测流程：
+//   - 以 startTime 为锚点取过去 7 天历史功率 + 实测气象；
+//   - 查 [startTime, endTime) 未来气候数据作为预测协变量；
+//   - 调上游 ForecastStrict 接口，预测点数 = 未来气象输入点数（不要求整数天）；
+//   - 预测结果落库 forecast_data_YYYYMM。
+func (ctrl *ForecastModelController) ManualPredictByRange(context *gin.Context) {
+	var req api.ManualPredictByRangeRequest
+	if err := context.ShouldBindJSON(&req); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode,
+			"请求参数解析失败: %v", err), nil)
+		return
+	}
+
+	saved, err := ctrl.forecastModelService.ManualPredictByRange(context, req)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, map[string]any{
+		"saved":     saved,
+		"mrid":      req.Mrid,
+		"startTime": req.StartTime,
+		"endTime":   req.EndTime,
+	})
+}
+
+// ManualPredictWithExcel 手动预测（Excel 入参版）。
+//
+// 入参（multipart/form-data）：
+//   - id    必填 form 字段，预测模型 id（与 Apply 状态绑定，未就绪会被 service 拒绝）；
+//   - file  必填文件字段，.xlsx 格式。
+//
+// Excel 结构（与 utils.ParsePredictExcel 严格一致）：
+//   - Sheet1：过去 7 天历史负荷，每行 4 列（时间/功率/温度/辐照度），共 672 行；
+//   - Sheet2：未来 1 天输入，每行 3 列（时间/温度/辐照度），共 96 行。
+//
+// 响应：与 ManualPredict 一致 —— httpclient.ForecastResult 原样透传（model_name /
+// model_version / forecast_days / load_data 等），由 service 层负责按 model_type /
+// algorithm_type 路由到上游。
+//
+// 与 ManualPredict 的差异：仅入参渠道（Excel vs JSON body），不落库预测结果，
+// 业务校验（id 必填、status=Apply）保持一致。
+func (ctrl *ForecastModelController) ManualPredictWithExcel(context *gin.Context) {
+	id := context.PostForm("id")
+	if id == "" {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errIDEmpty), nil)
+		return
+	}
+	fileHeader, err := context.FormFile("file")
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, errReadUploadFile, err.Error()), nil)
+		return
+	}
+	if fileHeader == nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "Excel 文件未上传"), nil)
+		return
+	}
+	if fileHeader.Size <= 0 {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "Excel 文件为空"), nil)
+		return
+	}
+	log.Infof("ManualPredictWithExcel 接收上传: id=%s filename=%s size=%d", id, fileHeader.Filename, fileHeader.Size)
+
+	result, err := ctrl.forecastModelService.ManualPredictWithExcel(context, id, fileHeader)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, result)
+}
+
+// ManualPredictExcelTemplate 手动预测 Excel 数据模板下载。
+//
+// 用途：前端"准备数据"页面提供 .xlsx 下载，让用户按约定的列结构填写后再
+// 调用 POST /config/forecast/model/manualPredictExcel。
+//
+// Excel 结构（与 utils.DefaultPredictExcelConfig 严格对齐，解析侧与生成侧共用列名常量）：
+//   - Sheet1（默认名 "Sheet1"，name 可改但 ParsePredictExcel 按配置匹配）：
+//     列：时间 / 功率 / 温度 / 辐照度
+//     行数：≤672（用户至少要填过去 7 天 × 96 点/天 = 672 条记录，缺一行 ParsePredictExcel 会拒）
+//   - Sheet2（默认名 "Sheet2"）：
+//     列：时间 / 温度 / 辐照度
+//     行数：≤96（未来 1 天 × 96 点/天）
+//
+// 行为：
+//   - 用 excelize 直接写两个 sheet + 表头；不预先塞示例数据行（避免用户照抄示例后误传 5 行 /
+//     12 行等不合规样本），仅在 A2 单元格写一行"请按 15min 步长填写 672 行"提示；
+//   - 表头标题直接绑定 utils.DefaultPredictExcelConfig 的列名常量，列名改了模板自动同步；
+//   - 时间列宽度给到 22、功率 / 温度 / 辐照度按需宽度，方便人工填写；
+//   - Sheet1 / Sheet2 都冻结首行，便于横向滚动查看字段名。
+//   - 文件名：手动预测数据模板_YYYYMMDD.xlsx，避免覆盖用户本地同名文件。
+func (ctrl *ForecastModelController) ManualPredictExcelTemplate(context *gin.Context) {
+	// 列名 / sheet 名从 utils.DefaultPredictExcelConfig 取（唯一真源）。
+	cfg := utils.DefaultPredictExcelConfig
+
+	f := excelize.NewFile()
+	defer f.Close()
+
+	// ----- Sheet1：过去 7 天历史负荷（672 行上限） -----
+	historySheet := cfg.HistorySheetName
+	if historySheet == "" {
+		historySheet = "Sheet1"
+	}
+	if _, err := f.NewSheet(historySheet); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "创建 Sheet1 失败: %s", err.Error()), nil)
+		return
+	}
+	// 默认新文件自带 "Sheet1" 工作区，我们重命名为目标名。
+	if err := f.SetSheetName("Sheet1", historySheet); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "重命名 Sheet1 失败: %s", err.Error()), nil)
+		return
+	}
+	historyHeaders := []string{
+		cfg.HistoryTimeColName,
+		cfg.HistoryPowerColName,
+		cfg.HistoryTempColName,
+		cfg.HistoryIrradianceColName,
+	}
+	if err := writeExcelTemplateHeader(f, historySheet, historyHeaders, []int{22, 14, 12, 14}); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "写入 Sheet1 表头失败: %s", err.Error()), nil)
+		return
+	}
+	if err := f.SetCellValue(historySheet, "A2", "请按 15min 步长填写 672 行（7 天 × 96 点/天），第 1 列为时间、第 2 列为功率（必填）、第 3 列为温度、第 4 列为辐照度"); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "写入 Sheet1 提示失败: %s", err.Error()), nil)
+		return
+	}
+
+	// ----- Sheet2：未来 1 天输入（96 行上限） -----
+	forecastSheet := cfg.ForecastSheetName
+	if forecastSheet == "" {
+		forecastSheet = "Sheet2"
+	}
+	if _, err := f.NewSheet(forecastSheet); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "创建 Sheet2 失败: %s", err.Error()), nil)
+		return
+	}
+	forecastHeaders := []string{
+		cfg.ForecastTimeColName,
+		cfg.ForecastTempColName,
+		cfg.ForecastIrradianceColName,
+	}
+	if err := writeExcelTemplateHeader(f, forecastSheet, forecastHeaders, []int{22, 12, 14}); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "写入 Sheet2 表头失败: %s", err.Error()), nil)
+		return
+	}
+	if err := f.SetCellValue(forecastSheet, "A2", "请按 15min 步长填写 96 行（1 天 × 96 点/天），第 1 列为时间、第 2 列为温度、第 3 列为辐照度（光伏必填，负荷可留空）"); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "写入 Sheet2 提示失败: %s", err.Error()), nil)
+		return
+	}
+
+	// ----- 序列化到内存 + 触发浏览器下载 -----
+	buf, err := f.WriteToBuffer()
+	if err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, "生成 Excel 失败: %s", err.Error()), nil)
+		return
+	}
+	fileName := fmt.Sprintf("手动预测数据模板_%s.xlsx", time.Now().Format("20060102"))
+	context.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	context.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, fileName))
+	context.Header("Content-Length", strconv.Itoa(buf.Len()))
+	if _, err := io.Copy(context.Writer, bytes.NewReader(buf.Bytes())); err != nil {
+		log.Errorf("ManualPredictExcelTemplate 写出响应失败: %v", err)
+		return
+	}
+}
+
+// writeExcelTemplateHeader 把 headers 按列宽写入 sheet 第 1 行并冻结首行。
+// 失败原因：传 widths 长度与 headers 不一致时，返回 error 让上层直接报错。
+func writeExcelTemplateHeader(f *excelize.File, sheet string, headers []string, widths []int) error {
+	if len(widths) != len(headers) {
+		return fmt.Errorf("列宽数(%d)与表头数(%d)不匹配", len(widths), len(headers))
+	}
+	for i, h := range headers {
+		cell, err := excelize.CoordinatesToCellName(i+1, 1)
+		if err != nil {
+			return fmt.Errorf("计算单元格坐标失败: %w", err)
+		}
+		if err := f.SetCellValue(sheet, cell, h); err != nil {
+			return fmt.Errorf("写入表头 %s 失败: %w", h, err)
+		}
+		col, _ := excelize.ColumnNumberToName(i + 1)
+		if err := f.SetColWidth(sheet, col, col, float64(widths[i])); err != nil {
+			return fmt.Errorf("设置列宽 %s 失败: %w", col, err)
+		}
+	}
+	if err := f.SetPanes(sheet, &excelize.Panes{
+		Freeze:      true,
+		YSplit:      1,
+		TopLeftCell: "A2",
+		ActivePane:  "bottomLeft",
+	}); err != nil {
+		return fmt.Errorf("冻结首行失败: %w", err)
+	}
+	return nil
 }

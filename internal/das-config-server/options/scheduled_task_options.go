@@ -9,7 +9,8 @@ type BaseJobConfig struct {
 // ClearDataJobConfig 清理数据任务配置
 type ClearDataJobConfig struct {
 	BaseJobConfig `json:",inline" mapstructure:",squash"`
-	RedisName     string `json:"redis-name" mapstructure:"redis-name"`
+	// RetentionYears 历史告警/操作记录保留年限，早于该年限的数据会被删除（必须 >= 1）
+	RetentionYears int `json:"retention-years" mapstructure:"retention-years"`
 }
 
 // RejectedTaskRetryJobConfig 被拒绝任务重试任务配置
@@ -100,6 +101,16 @@ type LoadCalcTaskConfig struct {
 	Cron    string `json:"cron" mapstructure:"cron"`       // cron表达式
 }
 
+// CalcEvalTaskConfig 逻辑点定时计算任务配置
+type CalcEvalTaskConfig struct {
+	Enabled          bool   `json:"enabled" mapstructure:"enabled"`                       // 是否启用
+	RedisName        string `json:"redis-name" mapstructure:"redis-name"`                 // Redis实例名
+	MinPeriodSec     int    `json:"min-period-sec" mapstructure:"min-period-sec"`         // 最小计算周期（秒）
+	MaxPeriodSec     int    `json:"max-period-sec" mapstructure:"max-period-sec"`         // 最大计算周期（秒）
+	DefaultPeriodSec int    `json:"default-period-sec" mapstructure:"default-period-sec"` // 默认周期（period<=0时使用）
+	ReloadInterval   int    `json:"reload-interval" mapstructure:"reload-interval"`       // 配置重载间隔（秒）
+}
+
 // ScheduledTaskConfig 定时任务配置
 type ScheduledTaskConfig struct {
 	Enabled               bool                        `json:"enabled" mapstructure:"enabled"`
@@ -113,6 +124,7 @@ type ScheduledTaskConfig struct {
 	LoadCalcTask           LoadCalcTaskConfig        `json:"load-calc-task" mapstructure:"load-calc-task"`
 	TableVersionSyncJob    TableVersionSyncJobConfig `json:"table-version-sync-job" mapstructure:"table-version-sync-job"`
 	AcqTableVersionSyncJob TableVersionSyncJobConfig `json:"acq-table-version-sync-job" mapstructure:"acq-table-version-sync-job"`
+	CalcEvalTask           CalcEvalTaskConfig        `json:"calc-eval-task" mapstructure:"calc-eval-task"`
 }
 
 // NewScheduledTaskConfig 创建配置实例
@@ -121,6 +133,14 @@ func NewScheduledTaskConfig() *ScheduledTaskConfig {
 		Enabled: true,
 		StorageTask: StorageTaskConfig{
 			Enabled: true,
+		},
+		CalcEvalTask: CalcEvalTaskConfig{
+			Enabled:          true,
+			RedisName:        "DB0",
+			MinPeriodSec:     1,
+			MaxPeriodSec:     86400,
+			DefaultPeriodSec: 60,
+			ReloadInterval:   300,
 		},
 	}
 	cfg.StorageTask.FillDefaults() // 填充默认值

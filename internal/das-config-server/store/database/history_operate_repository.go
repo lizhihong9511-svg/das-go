@@ -3,6 +3,8 @@ package database
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/history"
 	thistoryoperate "git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
@@ -70,6 +72,80 @@ func (r *historyOperateRepository) SaveBatch(c *gin.Context, historyOperates []*
 		return false, err
 	}
 	return true, nil
+}
+
+// PageByCondition 按条件分页查询历史操作记录（SOE 统一历史全量预取用）。
+//
+// 与 GetHisOperateData（普通分页查询）的关键差异：
+//   - 时间过滤用 parseSOETimeMs 精确到**秒**，而不是 utils.DateToDayTimestamp 的整天对齐。
+//     Java 版用 Timestamp.valueOf(beginTime).getTime()，语义精确到秒；
+//     若沿用整天对齐，会把查询窗口放大到整天，导致 SOE 预取打满上限。
+//   - 返回 total 供上层监控截断使用。
+func (r *historyOperateRepository) PageByCondition(
+	ctx *gin.Context,
+	dto history.OperationHistoryDTO,
+) ([]*thistoryoperate.THistoryOperate, int64, error) {
+	query := r.db.WithContext(ctx).Model(&thistoryoperate.THistoryOperate{})
+
+	// 时间范围（精确到秒，与 Java Timestamp.valueOf 对齐）
+	if beginMs, ok := parseSOETimeMs(dto.BeginTime); ok {
+		query = query.Where(thistoryoperate.ColTime+" >= ?", beginMs)
+	}
+	if endMs, ok := parseSOETimeMs(dto.EndTime); ok {
+		query = query.Where(thistoryoperate.ColTime+" <= ?", endMs)
+	}
+
+	// 维度过滤（空值不过滤，与 Java StringUtils.isNotBlank 语义一致）
+	if dto.EquipmentMrids != "" {
+		query = query.Where(thistoryoperate.ColEquipmentMrid+" = ?", dto.EquipmentMrids)
+	}
+	if dto.SubregionMrid != "" {
+		query = query.Where(thistoryoperate.ColSubregionMrid+" = ?", dto.SubregionMrid)
+	}
+	if dto.FeederMrid != "" {
+		query = query.Where(thistoryoperate.ColFeederMrid+" = ?", dto.FeederMrid)
+	}
+	if dto.StationMrid != "" {
+		query = query.Where(thistoryoperate.ColStationMrid+" = ?", dto.StationMrid)
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("PageByCondition count 失败: %w", err)
+	}
+
+	page := int64(1)
+	rows := int64(10)
+	if dto.Page != nil && *dto.Page > 0 {
+		page = *dto.Page
+	}
+	if dto.Rows != nil && *dto.Rows > 0 {
+		rows = *dto.Rows
+	}
+
+	var records []*thistoryoperate.THistoryOperate
+	if err := query.
+		Order(thistoryoperate.ColTime + " desc").
+		Limit(int(rows)).
+		Offset(int((page - 1) * rows)).
+		Find(&records).Error; err != nil {
+		return nil, 0, fmt.Errorf("PageByCondition find 失败: %w", err)
+	}
+	return records, total, nil
+}
+
+// parseSOETimeMs 解析 "yyyy-MM-dd HH:mm:ss" 为毫秒时间戳。
+// 空串或格式非法时返回 ok=false（调用方据此**不过滤该维度**，与 Java 的
+// StringUtils.isNotBlank 保护语义一致）。
+func parseSOETimeMs(v string) (int64, bool) {
+	if v == "" {
+		return 0, false
+	}
+	t, err := time.ParseInLocation("2006-01-02 15:04:05", v, time.Local)
+	if err != nil {
+		return 0, false
+	}
+	return t.UnixMilli(), true
 }
 
 // GetByCondition 根据条件查询历史操作记录

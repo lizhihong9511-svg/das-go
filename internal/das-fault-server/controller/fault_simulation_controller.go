@@ -40,7 +40,7 @@ func InstallFaultSimulationRouter(router *gin.Engine) {
 // @Produce     json
 // @Param       body body api.GraphInfoVO true "请求参数"
 // @Success     200 {object} response.DasResponse
-// @Router      /faultSimulation/saveFaultSimulationScheme [post]
+// @Router      /newSimulation/saveFaultSimulationScheme [post]
 func (c *FaultSimulationController) saveFaultSimulationScheme(ctx *gin.Context) {
 	var req api.GraphInfoVO
 	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
@@ -64,7 +64,7 @@ func (c *FaultSimulationController) saveFaultSimulationScheme(ctx *gin.Context) 
 // @Produce     json
 // @Param       body body api.OperationInfoVO true "请求参数"
 // @Success     200 {object} response.DasResponse
-// @Router      /faultSimulation/updateFaultSimulationScheme [post]
+// @Router      /newSimulation/updateFaultSimulationScheme [post]
 func (c *FaultSimulationController) updateFaultSimulationScheme(ctx *gin.Context) {
 	var req api.OperationInfoVO
 	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {

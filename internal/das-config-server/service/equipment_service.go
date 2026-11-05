@@ -3430,6 +3430,10 @@ func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.Mod
 	sets := make([]*tscadaset.TScadaSet, 0, len(scadaPoints))
 	for _, dto := range scadaPoints {
 		temp := int8(1)
+		modules := int32(1)
+		if dto.Modulus != nil {
+			modules = int32(*dto.Modulus)
+		}
 		set := &tscadaset.TScadaSet{
 			Mrid:            dto.Mrid,
 			Name:            dto.Name,
@@ -3447,7 +3451,7 @@ func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.Mod
 			FirstTag:        &dto.FirstTag,
 			SecondTag:       &dto.SecondTag,
 			Accuracy:        dto.Accuracy,
-			Modulus:         int32(*dto.Modulus),
+			Modulus:         modules,
 		}
 		sets = append(sets, set)
 	}
@@ -3671,5 +3675,55 @@ func (s *equipmentService) QueryEquipmentRatedCurrent(c *gin.Context, equipmentI
 		result = append(result, currentInfo)
 	}
 
+	return result, nil
+}
+func (s *equipmentService) GetSimpleListByFiledsNew(c *gin.Context, dto *equipment.EquipmentSimpleQueryDTO) ([]*equipment.EquipmentSimpleVO, error) {
+	if dto == nil {
+		return nil, nil
+	}
+	returnMaxCount := dto.ReturnMaxCount
+	if returnMaxCount <= 0 {
+		returnMaxCount = 200
+	}
+	// SELECT equipment.mrid AS equipment_mrid, equipment.name AS equipment_name
+	// FROM t_base_equipment AS equipment
+	// LEFT JOIN t_base_equipment_type AS equipment_type ON equipment.equipment_type = equipment_type.id
+	// WHERE ... LIMIT returnMaxCount
+	db := s.srv.Store().GetGORMDB().WithContext(c).
+		Table("t_base_equipment AS equipment").
+		Select("equipment.mrid AS equipment_mrid, equipment.name AS equipment_name").
+		Joins("LEFT JOIN t_base_equipment_type AS equipment_type ON equipment.equipment_type = equipment_type.id")
+
+	if dto.SubregionMrid != "" {
+		db = db.Where("equipment.subregion_mrid = ?", dto.SubregionMrid)
+	}
+	if dto.StationMrid != "" {
+		db = db.Where("equipment.station_mrid = ?", dto.StationMrid)
+	}
+	if dto.FeederMrid != "" {
+		db = db.Where("equipment.feeder_mrid = ?", dto.FeederMrid)
+	}
+	if dto.RadioAreaMrid != "" {
+		db = db.Where("equipment.radio_area_mrid = ?", dto.RadioAreaMrid)
+	}
+	if dto.EquipmentType != nil && *dto.EquipmentType != 0 {
+		db = db.Where("equipment.equipment_type = ?", *dto.EquipmentType)
+	}
+	if dto.EquipmentSmallType != nil && *dto.EquipmentSmallType != 0 {
+		db = db.Where("equipment.equipment_smalltype = ?", *dto.EquipmentSmallType)
+	}
+	if dto.EquipmentClass != nil && *dto.EquipmentClass != 0 {
+		db = db.Where("equipment_type.equipment_class = ?", *dto.EquipmentClass)
+	}
+	if dto.EquipmentName != "" {
+		db = db.Where("equipment.name LIKE ?", "%"+dto.EquipmentName+"%")
+	}
+
+	db = db.Limit(int(returnMaxCount))
+
+	var result []*equipment.EquipmentSimpleVO
+	if err := db.Scan(&result).Error; err != nil {
+		return nil, err
+	}
 	return result, nil
 }

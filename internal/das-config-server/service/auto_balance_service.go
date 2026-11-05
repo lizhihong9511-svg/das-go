@@ -1372,6 +1372,10 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 		// SessionMrid 必须在 stopNoWait 之前先取：stopInternal 内部 line 776 clearSessionMrid
 		// 会清掉登记,导致 saveHistory 自动推断 (line 2329 getSessionMrid) 拿不到,DB 写空。
 		sessionMrid := s.getSessionMrid(microgridMrid)
+		// ProcessMrid 同理须在 stopNoWait 之前先取：stopInternal 的 clearProcessMrid 会清空登记，
+		// 而拉起 SOC 维护必须走 WithProcess 入口（runGridSOCMaintenance 的 L1 健康检查要求 pm/sm 非空），
+		// 用普通 Start 会被 L1 检查拒绝——一启动即自杀。
+		processMrid := s.getProcessMrid(microgridMrid)
 		// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
 		s.stopNoWait(microgridMrid)
 		// 已并网说明大电网可支撑，恢复光伏满发
@@ -1379,15 +1383,22 @@ func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid stri
 		s.CancelPVLimPower(microgridMrid)
 		// 兜底：若"并网成功"消息丢失(MQTT丢包等)，本自检是唯一的并网感知途径。
 		// 此时仅停止自平衡会导致储能SOC长期无人维护，故在此主动切换为并网SOC维护。
-		// 注意：StartGridSOCMaintenance 内部父 ctx 统一取自服务级 s.ctx，不再依赖此处传入的 ctx；
+		// FreshSession：检测到并网 = 进入新业务段（与黑启动消息路径 bqs_on_grid_finish 一致），
+		// 强制新 sm，前端按 sm 聚合时不会把"离网自平衡段"和"并网SOC维护段"混为一段。
+		// 注意：WithProcess 变体内部父 ctx 统一取自服务级 s.ctx，不再依赖此处传入的 ctx；
 		// stopNoWait 已 cancel 并移除当前自平衡任务，故 startMicrogridService 不会再等待旧任务，
 		// 在此（run goroutine 栈内）直接切换模式是安全的，不会等待自身退出。
-		// StartGridSOCMaintenance 幂等：模式相同时直接返回，不会与正常并网流程重复启动。
-		if err := s.StartGridSOCMaintenance(context.Background(), microgridMrid); err != nil {
-			log.Errorf("微网%s检测到已并网后启动并网SOC维护失败: %v", microgridMrid, err)
+		if processMrid != "" {
+			if err := s.StartGridSOCMaintenanceWithProcessFreshSession(context.Background(), microgridMrid, processMrid); err != nil {
+				log.Errorf("微网%s检测到已并网后启动并网SOC维护失败: %v", microgridMrid, err)
+			} else {
+				// 同步黑启动稳态记录: 与黑启动消息路径(bqs_on_grid_finish)保持一致, 保证服务重启时按此恢复
+				s.MarkBSState(microgridMrid, string(ModeGridSOCMaintenance))
+			}
 		} else {
-			// 同步黑启动稳态记录: 与黑启动消息路径(bqs_on_grid_finish)保持一致, 保证服务重启时按此恢复
-			s.MarkBSState(microgridMrid, string(ModeGridSOCMaintenance))
+			// pm 为空说明当前自平衡不是经 StartWithProcess 入口启动的(理论被 L1 检查拦截,防御性分支)
+			log.Errorf("微网%s检测到已并网,但 processMrid 为空,无法以 WithProcess 入口切换并网SOC维护,"+
+				"仅停止自平衡;请人工触发或检查启动入口", microgridMrid)
 		}
 		// 记录自动停止/切换事件，保证运维追溯连续
 		s.saveHistory(&tautobalancehistory.TAutoBalanceHistory{
@@ -2681,8 +2692,19 @@ func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid s
 	delete(s.gridYxLostCount, microgridMrid)
 	s.gridYxMutex.Unlock()
 	if !connected {
-		log.Warnf("微网%s检测到已离网,并网SOC维护停止", microgridMrid)
+		// 只停不切：SOC 维护仅在并网态运行，它检测到"已离网"意味着一次新的离网事件刚发生，
+		// 此刻 PCS 仍处于并网跟随模式，本轮构网尚未执行。自平衡的物理前置是"储能已构网(VSG)"，
+		// 该凭证只有黑启动构网序列完成(OffGrid+StepFinish 消息, subscribers.go)能提供；
+		// DB 流程状态(status=AutoBalance)是上一轮离网事件的记录，证明不了本轮构网已完成。
+		// 若在此切入自平衡，充放电指令会下发给未构网的储能，并与随后的构网控制争抢
+		// (这正是 OffGrid+StepStart 要先停自平衡的原因)。故仅停止 SOC 维护，控制权交还
+		// 黑启动链路：开关跳闸遥信 → uiot_yx_consumer 触发 OfflineProcess → 构网 →
+		// 恢复负荷 → OffGrid+StepFinish → subscribers.go 启动自平衡(自平衡唯一合法入口)。
+		log.Warnf("微网%s检测到已离网,并网SOC维护停止(只停不切,等待黑启动构网完成后由黑启动链路接管)", microgridMrid)
 		prevState := s.GetState(microgridMrid)
+		// SessionMrid 必须在 stop 之前先取：stopInternal 的 clearSessionMrid 会清空登记，
+		// 之后 saveHistory 自动推断拿到空串，DB 写空 sm，前端按 sm 聚合时该段历史成孤儿。
+		sessionMrid := s.getSessionMrid(microgridMrid)
 		// 本函数运行在 run goroutine 栈内，必须用 NoWait 变体避免等待自身退出而死锁
 		s.stopGridSOCMaintenanceNoWait(microgridMrid)
 		s.saveHistory(&tautobalancehistory.TAutoBalanceHistory{
@@ -2692,10 +2714,15 @@ func (s *autoBalanceService) checkGridConnectionAndHandleSOCExit(microgridMrid s
 			PreviousState: prevState,
 			TargetState:   string(Free),
 			BalanceMode:   string(ModeGridSOCMaintenance),
-			Remark:        "检测到已离网,并网SOC维护自动停止",
+			SessionMrid:   sessionMrid,
+			Remark:        "检测到已离网,并网SOC维护自动停止(只停不切,等待黑启动构网完成后接管)",
 		})
+		// bs_state 清空为过渡态：当前既非 SOC 维护稳态也未进自平衡稳态，清空可防止
+		// 服务重启时按过期的 grid_soc_maintenance 再拉起 SOC 维护空转；
+		// 自平衡恢复只认 bs_state=auto_balance(仅由黑启动成功/并网失败两个合法入口写入)。
+		s.MarkBSState(microgridMrid, "")
 		// 此分支 reliable=true，switchEntity 不为 nil（checkGridConnection 仅在查询到设备且遥信完整时返回 reliable=true）
-		s.publishAutoBalanceAlarm(microgridMrid, fmt.Sprintf("检测到%s状态已离网,并网SOC维护自动停止", switchEntity.Name), switchEntity)
+		s.publishAutoBalanceAlarm(microgridMrid, fmt.Sprintf("检测到%s状态已离网,并网SOC维护已自动停止,等待黑启动构网完成后接管调控", switchEntity.Name), switchEntity)
 		return true
 	}
 	return false

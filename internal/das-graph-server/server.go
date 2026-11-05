@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-graph-server/config"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/database"
+	"git.utapp.cn/das-go/internal/pkg/i18n"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/das-go/internal/pkg/server/genericapiserver"
 	"git.utapp.cn/das-go/internal/pkg/server/grpcserver"
@@ -18,6 +19,7 @@ import (
 )
 
 type apiServer struct {
+	translations *i18n.RemoteFoundation
 	gs           *shutdown.GracefulShutdown
 	redisOptions *genericoptions.RedisOptions
 	//gRPCAPIServer    *grpcserver.GRPCAPIServer
@@ -69,7 +71,8 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 
 func (s *apiServer) PrepareRun() preparedAPIServer {
 	log.Info("加载路由和中间件...")
-	initRouter(s.genericAPIServer.Engine)
+	initRouter(s.genericAPIServer.Engine, s.translations)
+	s.translations.Start()
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {

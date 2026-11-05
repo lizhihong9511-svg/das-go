@@ -215,6 +215,14 @@ func (b *blackStartService) HandleMQTTMessage(payload string) error {
 	if gridYkresq.Code != codeYKReq || len(gridYkresq.Data) == 0 {
 		return nil
 	}
+	// (#2) 并网控制入口来源校验(纵深防御,勿删):该消息触发 OnlineProcess 真实设备控制,
+	// 严格模式下必须 v2 HMAC 验签通过(密钥仅走 env DAS_GO_CONTROL_SYSTEM_SECRET)。
+	// 放在回复 YKRsp 之前——未通过校验的请求不应得到受理回执,避免攻击者探测入口。
+	if ok, reason := gridYkresq.VerifyHMAC(); !ok {
+		log.Errorf("并网控制消息%s,拒绝受理: nodeKey=%s, uuid=%s, taskId=%s, payload=%s",
+			reason, gridYkresq.NodeKey, gridYkresq.UUID, gridYkresq.TaskID, payload)
+		return nil
+	}
 	// 回复转发服务接受到消息
 	gridYkresq.Code = codeYKRsp
 	for _, ykData := range gridYkresq.Data {
@@ -514,6 +522,8 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_OFFGRID, 0, false, history); !mqRes {
 		log.Errorf("mqtt发布黑启动开始消息失败:%v", mqRes)
 	}
+	//推送消息给主站开始离网
+	b.PublishUploadMsg(c, controller, constant.BlackStartBegin)
 	// ========== 步骤2：并网开关断开后所有设备自动脱扣断电，无需手动切除大负荷/PV。 ==========
 	// 此处仅推送"切除完成"的前端动画消息，用于前端状态推进。
 	cutMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartCutOff, constant.BlackStartConstruct, true, blackStartProcess.Mrid)
@@ -559,7 +569,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		blackStartProcess.RecordEndTime = time.Now().Format(time.DateTime)
 		blackStartProcess.ProcessDownReason = status
 		//推送消息给主站并产生告警
-		b.publishUploadMsg(c, controller, status)
+		b.PublishUploadMsg(c, controller, status)
 		//发送告警消息
 		b.publishAlarmMsg(c, controller, status)
 		//持久化历史记录
@@ -583,7 +593,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		log.Errorf("mqtt发布黑启动恢复负荷与光伏消息失败:%v", mqRes)
 	}
 	//通知主站黑启动成功
-	b.publishUploadMsg(c, controller, constant.BlackStartSuccess)
+	b.PublishUploadMsg(c, controller, constant.BlackStartSuccess)
 	//发送告警消息
 	b.publishAlarmMsg(c, controller, constant.BlackStartSuccess)
 	blackStartProcess.ProcessStatus = constant.AutoBalance
@@ -716,7 +726,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		blackStartProcess.ProcessDownReason = constant.GridConnStartFailedSt
 		blackStartProcess.RecordEndTime = time.Now().Format(time.DateTime)
 		//通知主站并网失败并且存盘
-		b.publishUploadMsg(c, controller, constant.GridConnStartFailedSt)
+		b.PublishUploadMsg(c, controller, constant.GridConnStartFailedSt)
 		//发送告警消息
 		b.publishAlarmMsg(c, controller, constant.GridConnStartFailedSt)
 		b.saveHistory(c, history)
@@ -731,6 +741,8 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		log.Errorf("mqtt发布并网开始消息失败,switchMrid:%s", switchMrid)
 	}
 	// ========== 步骤2：切除大负荷与分布式电源 ==========
+	//遥信变位
+	b.PublishUploadMsg(c, controller, constant.GridConnStartCutKeyDG)
 	cutOffInfo, cutSuccess := b.CutOffHeavyLoads(c, microgridMrid, BlackStartOnGrid, blackStartProcess.Mrid, history)
 	cutMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartCutOff, constant.BlackStartTiaoYa, cutSuccess, 0, 0, blackStartProcess.Mrid)
 	history.CutOffInfo = b.marshalIndentMust(cutOffInfo)
@@ -747,7 +759,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 			log.Errorf("mqtt发布并网切除大负荷与光伏消息失败,switchMrid:%s", switchMrid)
 		}
 		//通知主站切除失败
-		b.publishUploadMsg(c, controller, constant.GridConnFailKeyDGSt)
+		b.PublishUploadMsg(c, controller, constant.GridConnFailKeyDGSt)
 		//发送告警消息
 		b.publishAlarmMsg(c, controller, constant.GridConnFailKeyDGSt)
 		//持久化历史记录
@@ -761,7 +773,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	}
 	// 步骤3前置：发布遥信 GridConnStartReadySt(1) 给主站，告知"微网协调控制器已就绪可开始调压并网"。
 	log.Infof("开始调用储能调压控制迭代流程,微网:%s", microgridMrid)
-	b.publishUploadMsg(c, controller, constant.GridConnStartReadySt)
+	b.PublishUploadMsg(c, controller, constant.GridConnStartReadySt)
 	// ========== 步骤3：储能循环调压 ==========
 	adjustResult := b.runVoltageAdjustLoop(c, equipmentEntity, history, blackStartProcess.Mrid)
 	// ========== 调压结束后流程（恢复/上报/落库/通知）由主方法统一处理 ==========
@@ -786,7 +798,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 			log.Errorf("mqtt发布并网恢复消息失败,switchMrid:%s", switchMrid)
 		}
 		//通知主站并网成功并且存盘
-		b.publishUploadMsg(c, controller, constant.GridConnStartSuccessSt)
+		b.PublishUploadMsg(c, controller, constant.GridConnStartSuccessSt)
 		//发送告警消息
 		b.publishAlarmMsg(c, controller, constant.GridConnStartSuccessSt)
 		history.Result = constant.GridConnStartSuccessSt
@@ -816,7 +828,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		status = constant.GridConnFailTimeoutSt
 	}
 	//通知主站并网失败并且存盘
-	b.publishUploadMsg(c, controller, status)
+	b.PublishUploadMsg(c, controller, status)
 	//发送告警消息
 	b.publishAlarmMsg(c, controller, status)
 	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, history); !mqRes {
@@ -1766,14 +1778,38 @@ func (b *blackStartService) newOffGridMsg(equip *tbaseequipment.TBaseEquipment, 
 // newUploadMsg 构造统一上送主站MQ消息结构体
 func (b *blackStartService) newUploadMsg(equip *tbaseequipment.TBaseEquipment, reason string) api.GridAcqMq {
 	var gridAcqMq api.GridAcqMq
+	var yxMrid []tscadayx.TScadaYx
+	if equip == nil {
+		return gridAcqMq
+	}
 	gridAcqMq.Code = codeYXCHG
 	var data []api.ItemData
-	data = append(data, api.ItemData{
-		Mrid:    equip.Mrid + ":" + reason,
-		Value:   1,
-		Quality: QualityGood,
-		Time:    time.Now().UnixMilli(),
-	})
+	mrid := equip.Mrid
+	err := b.srv.Store().GetGORMDB().Model(&tscadayx.TScadaYx{}).Where("equipment_mrid = ?", mrid).Find(&yxMrid).Error
+	if err != nil {
+		log.Errorf("设备mrid：%s查询遥信失败: %v", mrid, err)
+		return gridAcqMq
+	}
+	tempMrid := mrid + COLON + reason
+	if len(yxMrid) > 0 {
+		for _, yx := range yxMrid {
+			if yx.Mrid == tempMrid {
+				data = append(data, api.ItemData{
+					Mrid:    equip.Mrid + ":" + reason,
+					Value:   AlarmValueActive,
+					Quality: QualityGood,
+					Time:    time.Now().UnixMilli(),
+				})
+			} else {
+				data = append(data, api.ItemData{
+					Mrid:    equip.Mrid + ":" + reason,
+					Value:   AlarmValueInactive,
+					Quality: QualityGood,
+					Time:    time.Now().UnixMilli(),
+				})
+			}
+		}
+	}
 	gridAcqMq.Data = data
 	return gridAcqMq
 }
@@ -2470,7 +2506,7 @@ func (b *blackStartService) PublishBlackStartState(microgridMrid, action, step, 
 // 必须使用 QoS 1 确保主站至少收一次（自平衡服务已为 MQTT 丢包做过并网自检兜底）。
 // 本地遥信变位（ZNYFK_ACQ_YX）仍使用 QoS 0，因前端订阅会自行重拉最新值。
 // BUG 28 修复：新增 c 参数透传到 newYxResetMsg，让其内部 GORM 查询支持 ctx 取消。
-func (b *blackStartService) publishUploadMsg(c context.Context, controller *tbaseequipment.TBaseEquipment, status string) {
+func (b *blackStartService) PublishUploadMsg(c context.Context, controller *tbaseequipment.TBaseEquipment, status string) {
 	uploadMsg := b.newUploadMsg(controller, status)
 	// BUG 修复：原代码命名 `err` 但 MqttPublishJSON 返回 bool，!err 失败时打印 err=false 没有诊断价值。
 	// 改为 mqRes 把失败状态本身打出来。

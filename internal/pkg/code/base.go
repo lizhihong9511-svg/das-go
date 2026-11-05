@@ -36,6 +36,9 @@ const (
 	ErrUnrealized
 )
 
+// ErrTranslationUnavailable - 200: 翻译暂不可用，请稍后重试。
+const ErrTranslationUnavailable int = 100010
+
 // createsnowflake: 数据库错误
 const (
 	// ErrDatabase - 500: 数据库错误

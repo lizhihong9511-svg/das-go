@@ -339,7 +339,9 @@ func (st *SetpointTask) waitBatchSetpointResults(reqInfo *model.AcqSetpointReqIn
 			if _, ok := results[mrid]; ok {
 				continue
 			}
-			rspResult, err := st.RedisUtil.GetYKAcqRspResult(mrid)
+			// (#10) 改用 mrid+TaskID 精确键:旧键仅按 mrid 索引,并发设点时可能读到其他任务的响应;
+			// 数采未写精确键时 getByMRIDAndTaskID 会回退旧键,行为与旧实现一致,无兼容风险
+			rspResult, err := st.RedisUtil.GetYKAcqRspResultByMRIDAndTaskID(mrid, reqInfo.TaskID)
 			if err != nil {
 				log.Printf("获取设点结果失败, mrid=%s, err=%v", mrid, err)
 				allDone = false

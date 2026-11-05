@@ -159,6 +159,7 @@ type Service interface {
 	RadioAreaErrorService() RadioAreaErrorService
 	MessageHistoryService() MessageHistoryService
 	HistoryOperateService() HistoryOperateService
+	UnifiedHistoryService() UnifiedHistoryService
 	DataQueryService() DataQueryService
 	AcqService() AcqService
 	AlarmService() AlarmService
@@ -244,6 +245,7 @@ type EquipmentService interface {
 	ListLedgerCaseByEquipmentMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error)
 	UpdateEquipmentOperationStatus(c *gin.Context, list []string, status string) (bool, error)
 	QueryPTFList(c *gin.Context, mrid string) ([]*equipment.SpecificPowerTransformer, error)
+	GetSimpleListByFiledsNew(c *gin.Context, dto *equipment.EquipmentSimpleQueryDTO) ([]*equipment.EquipmentSimpleVO, error)
 }
 
 type QueryEquipmentService interface {
@@ -255,6 +257,7 @@ type QueryEquipmentService interface {
 	PageOneNoParent(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*equipment.EquipmentPageVO, int, error)
 	DeleteEquipmentPartPoint(c *gin.Context, dto equipment.DeleteEquipmentPartPointDTO) (bool, error)
 	QueryTerminalSecondLedger(c *gin.Context, dto equipment.QueryEquipmentDTO) ([]*equipment.TerminalSecondLedgerVO, error)
+	QueryPhotovoltaicCapacity(c *gin.Context, radioAreaMrid string, mrid string) (float64, error)
 }
 
 // StationService 厂站服务接口
@@ -831,6 +834,9 @@ type HistoryAlarmService interface {
 	GetStatistisc(c *gin.Context, detailDto *api.StatisticsDetailDto) ([]*api.HistoryAlarmVO, int64, error)
 	// QueryHistoryAlarmPage 分页查询历史告警-配网
 	QueryHistoryAlarmPage(c *gin.Context, alarmRequest *api.AlarmRequest) ([]*api.HistoryAlarmVO, int64, error)
+	// GetByConditionForSOE SOE 统一历史专用：忽略入参分页，一次拉满 service.SOEMergeLimitAlarm 条。
+	// 用于 unifiedHistoryService 做 3 源全量预取后内存归并。
+	GetByConditionForSOE(c *gin.Context, src *api.AlarmRequest) ([]*api.HistoryAlarmVO, int64, error)
 	// GetAlarmByPowerId 根据电源ID获取告警信息
 	GetAlarmByPowerId(c *gin.Context, pageIndex, pageSize int, id string) ([]*api.HistoryAlarmVO, int64, error)
 	// ConfirmAlarm 告警确认
@@ -975,6 +981,31 @@ type HistoryOperateService interface {
 	// SaveBatch 批量保存遥控历史记录
 	SaveBatch(c *gin.Context, historyOperates []*t_history_operate.THistoryOperate) (bool, error)
 	GetHisOperateData(c *gin.Context, dto history.OperationHistoryDTO) (*history.IPageTHistoryOperateVO, error)
+	// PageByCondition 按条件分页查询历史操作记录（SOE 统一历史用；返回 ORM 实体 + 总数）
+	PageByCondition(c *gin.Context, dto history.OperationHistoryDTO) ([]*t_history_operate.THistoryOperate, int64, error)
+	// GetByConditionForSOE SOE 统一历史专用：忽略入参分页，一次拉满 service.SOEMergeLimitOperate 条。
+	// 用于 unifiedHistoryService 做 3 源全量预取后内存归并。
+	GetByConditionForSOE(c *gin.Context, src history.OperationHistoryDTO) ([]*t_history_operate.THistoryOperate, int64, error)
+}
+
+// UnifiedHistoryService 统一历史记录服务（SOE 聚合查询）。
+//
+// 数据来源：
+//   - 告警  t_history_alarm          → DB
+//   - 操作  t_history_operate        → DB
+//   - 故障  t_fault_recovery_record  → HTTP 调 das-fault-server
+//
+// 行为：3 源分别拉当前页 → 转 UnifiedHistoryRecordDTO → 按 Time 正序 → 裁前 pageSize 条。
+type UnifiedHistoryService interface {
+	// QuerySOERecord 查询统一历史记录（SOE）。
+	//
+	// 流程：
+	//  1. 告警：调 historyAlarmService.QueryHistoryAlarmPage（已分页）
+	//  2. 操作：调 historyOperateService.PageByCondition（已分页）
+	//  3. 故障：调 faultClient.FaultRecoveryRecordService().QueryFaultRecoveryRecordPage（HTTP）
+	//  4. 3 源转 UnifiedHistoryRecordDTO；按 Time 升序；裁前 pageSize 条
+	//  5. 返回 records + total（三源 total 之和作为近似值）
+	QuerySOERecord(ctx *gin.Context, req *history.UnifiedHistoryReqDTO) (*history.IPageUnifiedHistoryRecordVO, error)
 }
 
 // BasicAlarmService 基础告警服务接口
@@ -1093,6 +1124,7 @@ type BlackStartService interface {
 	QueryProcessPage(c *gin.Context, dto black_strat.BlackHistoryDTO) ([]*black_strat.HistoryProcessVO, int64, error)
 	DownProcess(c *gin.Context, mrid string) (bool, error)
 	QueryByProcess(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
+	PublishUploadMsg(c context.Context, controller *tbaseequipment.TBaseEquipment, status string)
 }
 
 // AutoBalanceService 储能自平衡服务接口

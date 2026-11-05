@@ -216,7 +216,7 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 	}
 	log.Info("获取到操作票序列", zap.Int("count", len(remainingOperations)))
 
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClientDB1)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	expandIsolation := faultRecordTable.ExpandIsolation
 
 	if len(remainingOperations) == 0 {
@@ -230,7 +230,7 @@ func (s *remoteControlResultService) handleSuccessfulControl(ctx context.Context
 		faultRecord := map[string]interface{}{
 			"ziyusuccess": "1",
 		}
-		_ = utils.SetFaultRecordTable(ctx, faultId, faultRecord, s.redisClientDB1)
+		_ = s.faBasicFunction.SetFaultRecordTable(faultId, faultRecord)
 
 		faultRecoveryRecord, err := s.faultRecoveryRecordRepo.GetFaultRecoveryRecordByFaultId(ctx, faultId)
 		if err != nil {
@@ -511,7 +511,7 @@ func (s *remoteControlResultService) handleFailedControl(ctx context.Context, fa
 		log.Info("----故障 " + faultId + " 遥控失败，更新故障自愈记录表")
 	}
 
-	faultRecordTable := utils.GetSingleFaultRecordTable(ctx, faultId, s.redisClientDB1)
+	faultRecordTable, _ := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 	faultConfigParamDTO := &api.FaultConfigParamDTO{LineID: faultRecordTable.FeederID}
 	lineCfg, err := s.faultLineConfigService.GetLineCfg(ctx, faultConfigParamDTO)
 	if err != nil {

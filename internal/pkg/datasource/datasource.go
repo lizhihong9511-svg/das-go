@@ -2,6 +2,8 @@ package datasource
 
 import (
 	"fmt"
+	"os"
+	"strings"
 	"sync"
 
 	"git.utapp.cn/das-go/internal/pkg/options"
@@ -52,6 +54,18 @@ func (m *DataSourceManager) InitFromViper() error {
 	log.Infof("检测到 %d 个数据源配置", len(databaseInstances))
 
 	for idx, opt := range databaseInstances {
+		// The optional translation store has its own schema and lifecycle. Keep
+		// default-off and explicit legacy-config deployments free of new DB I/O.
+		if opt.Name == "i18n" {
+			if !viper.GetBool("i18n.enabled") || strings.TrimSpace(viper.GetString("i18n.datasource")) == "config" {
+				continue
+			}
+			copy := *opt
+			opt = &copy
+			if database := os.Getenv("DAS_I18N_DATABASE"); database != "" {
+				opt.Database = database
+			}
+		}
 		if err := m.initSingleDataSource(idx, opt); err != nil {
 			return err
 		}

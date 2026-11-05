@@ -1,5 +1,55 @@
 # das-config-server 全配置
 
+# 公共国际化默认关闭，启用前配置模型地址并发布需要翻译的字段规则。
+# 模型地址和名称在部署YAML中配置；已有译文不依赖模型在线。
+i18n:
+  enabled: false # 总开关：初始化独立译文库、管理接口、规则加载和使用记录
+  datasource: i18n # 仅允许独立i18n数据源；旧config库须先通过迁移工具迁出
+  default-source-lang: ""
+  catalog:
+    sync-enabled: false # 目录同步默认关闭；开启前准备六服务候选文件和独立国际化SQLite
+    candidate-dir: "" # Docker中只读挂载至 /app/i18n/catalogs；目录变化须在管理页预览并确认应用
+  sqlite:
+    read-pool:
+      enabled: false # 专用译文库只读连接池；250ms查询预算不变
+      connections: 4 # 隔离诊断参数；未达到全部零回退门槛，默认不启用
+  display:
+    enabled: false # 响应展示开关：仅英文请求按已发布规则翻译已启用字段
+    max-response-bytes: 8388608 # 本地完整展示响应上限8MiB；未配置时2MiB，独立于内部翻译请求限制
+  redis:
+    enabled: false
+    address: i18n-redis:6379 # 专用缓存容器，不复用遥控或实时告警Redis
+    database: 0
+    password-env: DAS_I18N_REDIS_PASSWORD
+  internal:
+    enabled: false
+    allowed-cidrs: [127.0.0.1/32, "::1/128"] # Docker部署显式覆盖为专用内网子网
+    services: [das-config-server, das-basic-server, das-dispatch-server, das-graph-server, das-fault-server, das-forecast-server]
+  worker:
+    enabled: false
+    paused: true
+  model:
+    enabled: false # 自动补译：启用字段缺译时调用模型，保存并重读后返回
+    paused: true # enabled=true且paused=false时才允许调用模型
+    protocol: chat-completions
+    url: "" # 填写config实际可达的Chat Completions服务地址；Docker使用模型网络名和容器端口
+    name: hy-mt2-7b # 通用默认；请求模型别名必须与所选模型服务一致
+    concurrency: 1 # 启动固定，范围1–4；完整批次的复核、HTTP、保存和重读名额
+    batch-size: 8 # 每批最多文本数，默认8、范围1–16；修改后重启，不改变HTTP并发或模型槽位
+    http-concurrency: 4 # 单config实例的模型HTTP上限，范围1–16，所有批次共享
+    api-key-env: "" # 可选：保存模型凭证的环境变量名，不在YAML保存密钥
+    text-prompt-file: "" # 空值使用内置Hy-MT普通文本模板；非空为config容器内可读路径
+    html-prompt-file: "" # 空值使用内置受保护HTML模板，仍执行标签/编号恢复校验
+    generation:
+      temperature: 0.7
+      top-p: 0.6
+      top-k: 20 # 非标准参数可整行删除，兼容不支持此字段的服务
+      min-p: 0
+      repeat-penalty: 1.05
+      max-tokens: 512 # 单条输出上限，截断返回失败，不能视为完整译文
+      seed: 42
+    # 总预算30s、单批8条、最多32批等待；配置在启动时冻结，只有enabled/paused继续动态刷新。
+
 # RESTful 服务配置
 server:
   name: "das-go-config" # 服务名称，用于服务注册
@@ -15,10 +65,19 @@ insecure:
   bind-port: 41123 # 提供非安全认证的监听端口，默认为 8080
 
 datasource:
+  - name: i18n
+    database: ./data/i18n/i18n.db # 创建可写持久化目录；可通过DAS_I18N_DATABASE覆盖绝对路径
+    database-type: sqlite
+    max-idle-connections: 1
+    max-open-connections: 1
+    max-connection-life-time: 0s
+    log-level: 2
+    auto-migrate: false
+    sql-migrate: false
   - name: config
     database: D:/data/yfk_basedata.db # 系统所用的数据库名
     database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.59.164}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
@@ -30,7 +89,7 @@ datasource:
 #  - name: config
 #    database: yfk_basedata # 系统所用的数据库名
 #    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-#    host: ${DM_HOST:192.168.59.164}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+#    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
 #    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
 #    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
 #    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
@@ -42,7 +101,7 @@ datasource:
   - name: acq
     database: D:/data/yfk_acq.db # 系统所用的数据库名
     database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.59.164}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
@@ -57,7 +116,7 @@ datasource:
 #   # database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
 #    database: D:/data/config.db # 系统所用的数据库名
 #    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-#    host: ${DM_HOST:192.168.59.164}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+#    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
 #    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
 #    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
 #    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
@@ -75,25 +134,34 @@ datasource:
     log-level: 2                     # GORM log level: 1=silent, 2=error, 3=warn, 4=info
     auto-migrate: false               # 自动迁移表结构
 
-# 历史数据分区策略。datasource-name对应上面的datasource.name；实际后端由database-type选择。
+# 历史数据存储策略：服务启动时加载，修改后重启生效。
 history-storage:
+  # 引用上面同名数据源；实际使用 SQLite 还是 DM 由其 database-type 决定。
   datasource-name: history
+  # 定时清理该历史数据源中的遥测、计算点、统计点及区域负荷历史。
+  # 未配置 retention 时默认不清理；不影响告警和操作历史的原有清理策略。
+  retention:
+    enabled: true  # 开启后在分区维护任务中直接删除，不在启动时删除
+    months: 24     # 至少保留24个自然月；仅删除完全过期分区，边界分区整体保留
+  # SQLite 按季度存放数据库文件，仅在历史数据源为 SQLite 时生效。
+  # 开启清理时须由单个服务实例独占该目录，不能多进程共享。
   sqlite:
-    database-prefix: data_server
-    past-years: 1
-    future-years: 1
+    database-prefix: data_server  # 文件名前缀，例如 data_server2026Q4.db
+    past-years: 1                 # 启动预加载从上一年1月起的已有库，不限制查询或删除旧库
+    future-years: 1               # 预创建到下一年年底，与数据保留期限无关
+  # DM 按时间范围分表，仅在历史数据源为 DM 时生效。
   dm:
-    table-prefix: record_
-    start-date: "2026-07-01"
-    interval-days: 3
-    precreate-days: 90
+    table-prefix: record_          # 历史分表前缀，清理只处理符合该分表规则的表
+    start-date: "2026-07-01"       # 分表时间范围的计算基准日期
+    interval-days: 3               # 每个分表覆盖3天；已有数据时不要随意修改分表规则
+    precreate-days: 90             # 提前创建未来90天需要的分表
 
 # 业务消费链消息中间件类型
 mq:
   type: nats
 
 nats:
-  url: nats://192.168.59.164:4222
+  url: nats://192.168.59.165:4222
   username: ""
   password: ""
   server-name: das-config-server
@@ -101,10 +169,10 @@ nats:
 
 rocketmq:
   name-srvs:
-    - http://${ROCKETMQ_HOST:192.168.59.164}:${ROCKETMQ_PORT:19876}
+    - http://${ROCKETMQ_HOST:192.168.59.165}:${ROCKETMQ_PORT:19876}
   log-level: "warn"
   brokers:
-    - 192.168.59.164:20909
+    - 192.168.59.165:20909
   credentials:
     AccessKey: ${ROCKETMQ_USERNAME:mqadmin}
     SecretKey: ${ROCKETMQ_PASSWORD:UrOc#39KhMUu3P@4}
@@ -118,14 +186,14 @@ rocketmq:
 redis:
   - name: DB0           # 实例名称，用于代码中获取对应实例
     enable: true           # 是否开启
-    host: ${REDIS_HOST:192.168.59.164}   # redis 地址
+    host: ${REDIS_HOST:192.168.59.165}   # redis 地址
     port: ${REDIS_PORT:6379}             # redis 端口
     password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
     username: ""              # redis 登录用户名
     database: 0            # redis 数据库
   - name: DB4           # 实例名称，用于代码中获取对应实例
     enable: true           # 是否开启
-    host: ${REDIS_HOST:192.168.59.164}   # redis 地址
+    host: ${REDIS_HOST:192.168.59.165}   # redis 地址
     port: ${REDIS_PORT:6379}             # redis 端口
     password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
     username: ""              # redis 登录用户名
@@ -133,7 +201,7 @@ redis:
 
   - name: DB5          # 历史数据Redis实例
     enable: true
-    host: ${REDIS_HOST:192.168.59.164}
+    host: ${REDIS_HOST:192.168.59.165}
     port: ${REDIS_PORT:6379}
     password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}
     username: ""
@@ -144,7 +212,7 @@ redis:
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://${EMQX_HOST:192.168.59.164}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.59.165}:${EMQX_PORT:1883}
   sender:
     clientId: das-config-server-mqttProducer
   receiver:
@@ -176,9 +244,9 @@ feature:
 control:
   task-queue-size: 100    # 任务队列缓冲容量（默认 100）
   task-worker-count: 20   # 同时执行任务的 worker 数量（默认 20）
-  auth:
-    # 模式:strict(默认,生产用) / legacy(关 HMAC,业务方改造期过渡) / off(全关,仅本地调试)
-    mode: off
+  # 注意:鉴权模式不在此配置,由环境变量 DAS_GO_CONTROL_AUTH_MODE 控制
+  #   strict(默认,生产用) / legacy(关 HMAC+Nonce,业务方改造期过渡) / off(全关,仅本地调试)
+  # 此处不要再添加 auth.mode —— 代码中没有读取点,写了也不生效,只会误导现场。
 # ===== 定时任务配置 =====
 scheduled-tasks:
   enabled: true  # 定时任务总开关
@@ -186,7 +254,7 @@ scheduled-tasks:
   clear-data-job:
     enabled: true
     cron: "0 0/15 * * * *"
-    redis-name: DB0
+    retention-years: 2   # 历史告警/历史操作记录保留年限，早于该年限的数据会被删除（必须 >= 1）
 
   # 被拒绝任务重试任务
   rejected-task-retry-job:
@@ -220,7 +288,8 @@ scheduled-tasks:
       statistics: 1   # 保留但无效
 
 
-  # 历史分区维护任务：SQLite预创建季度库，DM预创建未来分表
+  # 历史分区维护：先预创建未来分区，成功后按 history-storage.retention 删除过期分区。
+  # 清理需同时开启定时任务总开关、本任务开关和 retention.enabled。
   create-shard-table-job:
     enabled: true
     cron: "0 0 2 * * *"  # 每天凌晨2点执行
@@ -261,6 +330,10 @@ client:
     http:
       base-path: ${DAS_GRAPH_SERVER:http://localhost:10800}
     range-years: 3              # 维护未来3年的表(提前建好)
+  # 故障自愈服务
+  das-fault-server:
+    http:
+      base-path: ${DAS_FAULT_SERVER:http://localhost:21006}
 
 microgrid:
   blackStart:
@@ -280,4 +353,12 @@ auto-balance:
   auto-recover-on-restart: true
   # 启动恢复延迟，等待 SCADA/并网点服务就绪（避免服务未就绪时查询失败）
   recover-startup-delay: 5s
+
+# swagger 接口文档路由开关
+# 判定规则：
+#   server.mode=release    → 一律不注册 /swagger/*any（enabled 写 true 也不生效）
+#   server.mode=debug/test → 默认注册；显式 enabled: false 可关闭
+# 生产环境禁止开启：该路由会完整暴露内部接口清单与参数结构。
+swagger:
+  enabled: false
 

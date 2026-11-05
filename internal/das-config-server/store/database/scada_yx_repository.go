@@ -326,6 +326,50 @@ func (r *scadaYxRepository) PageQuery(ctx context.Context, page int, rows int, s
 
 	return yxPageVos, int(total), nil
 }
+
+// PageQueryByEquipment 按设备分页查询遥信配置
+// 对应 Java: getDtYxPageStatus 中 LambdaQueryWrapper.eq(equipmentMrid) + and(like name or like mrid)
+func (r *scadaYxRepository) PageQueryByEquipment(ctx context.Context, page int, rows int, equipmentMrid string, keyword string) ([]*dataquery_api.YxPageVo, int, error) {
+	query := r.db.WithContext(ctx).Table("t_scada_yx AS yx").
+		Select("yx.*, " +
+			"equipment.name AS equipment_name, " +
+			"equipment.description AS equipment_description, " +
+			"station.name AS station_name, " +
+			"station.description AS station_description").
+		Joins("LEFT JOIN t_base_station AS station ON yx.station_mrid = station.mrid").
+		Joins("LEFT JOIN t_base_equipment AS equipment ON yx.equipment_mrid = equipment.mrid")
+
+	if equipmentMrid != "" {
+		query = query.Where("yx.equipment_mrid = ?", equipmentMrid)
+	}
+
+	if keyword != "" {
+		// 括号包裹 OR 条件，避免与上面的等值条件相互拆散
+		kw := "%" + keyword + "%"
+		query = query.Where("(yx.name LIKE ? ESCAPE '\\' OR yx.mrid LIKE ? ESCAPE '\\')", kw, kw)
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	if page <= 0 {
+		page = 1
+	}
+	if rows <= 0 {
+		rows = 10
+	}
+	offset := (page - 1) * rows
+
+	yxPageVos := make([]*dataquery_api.YxPageVo, 0)
+	if err := query.Order("yx.mrid ASC").Offset(offset).Limit(rows).Find(&yxPageVos).Error; err != nil {
+		return nil, 0, err
+	}
+
+	return yxPageVos, int(total), nil
+}
+
 func (r *scadaYxRepository) GetOneById(c *gin.Context, mrid string) (*tscadayx.TScadaYx, error) {
 	var result *tscadayx.TScadaYx
 	if err := r.db.WithContext(c).Table("t_scada_yx").Where("mrid = ?", mrid).Find(&result).Error; err != nil {

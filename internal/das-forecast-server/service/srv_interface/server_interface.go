@@ -10,6 +10,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastaccuracyrecord"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastweatherdata"
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/historyrealdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/tbaseforecastmodel"
 	"git.utapp.cn/das-go/internal/das-forecast-server/store"
 	"github.com/gin-gonic/gin"
@@ -21,6 +22,7 @@ type Server interface {
 	ForecastDataService() ForecastDataService
 	ForecastAccuracyService() ForecastAccuracyService
 	WeatherDataService() WeatherDataService
+	HistoryRealDataService() HistoryRealDataService
 }
 type ForecastModelService interface {
 	Add(context *gin.Context, t *tbaseforecastmodel.TBaseForecastModel) (bool, error)
@@ -28,6 +30,16 @@ type ForecastModelService interface {
 	// das-python-forecast 的 POST /api/upload_model，并由服务层负责拼装 params。
 	// 不做持久化，结果由 controller 直接回传给前端。
 	UploadModel(context *gin.Context, params *httpclient.UploadModelParams) (*httpclient.ModelUploadResult, error)
+	// DownloadModelTemplate 下载模型模版：把入参转发到 das-python-forecast 的
+	// POST /api/upload_model/download，并把上游响应原样带回（不落库、不改台账）。
+	//
+	// 语义：
+	//  - params 为空 / mrid、model_type、algorithm_type 缺失 → 业务错误；
+	//  - 上游返回二进制模板文件 → result.Content 承载字节、result.ContentDisposition
+	//    承载文件名提示，controller 透传为浏览器下载；
+	//  - 上游返回 JSON → result.IsJSON=true、result.Payload 承载原始响应体；
+	//  - 上游非 2xx → 返回业务错误（附带上游 message）。
+	DownloadModelTemplate(context *gin.Context, params *httpclient.ModelTemplateParams) (*httpclient.ModelTemplateResult, error)
 	// Delete 按 ID 物理删除预测模型
 	Delete(context *gin.Context, id string) (bool, error)
 	// Update 按 ID 更新预测模型字段
@@ -121,6 +133,52 @@ type ForecastModelService interface {
 	//   - 模型 status != "Apply" → 业务错误（未就绪模型不应触发预测测试，避免误判）；
 	//   - dto 校验（load_data 非空、forecast_temp / forecast_irradiance 非空）→ 业务错误。
 	ManualPredict(context *gin.Context, dto api.ManualPredictRequest) (*httpclient.ForecastResult, error)
+	// ManualPredictWithExcel 手动预测（测试接口）—— Excel 入参版。
+	//
+	// 与 ManualPredict 的区别：
+	//   - 入参通过 multipart/form-data 上传的 Excel 文件提供，不要求前端手工拼接 672+96 个点；
+	//   - Excel 结构：
+	//       * Sheet1：过去 7 天历史负荷（672 行，每行 时间/功率/温度/辐照度）
+	//       * Sheet2：未来 1 天输入（96 行，每行 时间/温度/辐照度）
+	//   - service 端保存 Excel 到 options.ForecastExcelUploadPath，命名 {id}_{YYYYMMDDHHMMSS}.xlsx；
+	//   - 解析失败时回滚删除刚保存的 Excel；
+	//   - 解析成功后按 (mrid, model_type, algorithm_type) 调上游 ForecastStrict（同 ManualPredict 不降级）；
+	//   - 不落库，结果原样返回给 controller。
+	//
+	// 业务校验（与 ManualPredict 保持一致）：
+	//   - id 必填；
+	//   - 模型不存在 → 业务错误；
+	//   - 模型 status != "Apply" → 业务错误；
+	//   - Excel 文件为空 / 解析失败 / 行数不为 672+96 → 业务错误。
+	ManualPredictWithExcel(context *gin.Context, id string, file *multipart.FileHeader) (*httpclient.ForecastResult, error)
+
+	// ManualPredictById 按模型 id 手动触发一次预测并落库，返回落库条数。
+	//
+	// 与 ManualPredictWithExcel 的差异：不依赖 Excel 入参，历史数据与气象
+	// 全部由服务端从库中自行获取（与每日 00:30 定时任务链路一致），并落库结果。
+	//
+	// 业务校验：
+	//   - id 必填；
+	//   - 模型不存在 → 业务错误；
+	//   - 模型 status != "Apply" → 业务错误（禁止对未训练完成的模型发起预测）；
+	//   - 预测链路任一环节失败（历史数据不足 / 气象缺失 / 上游异常）→ 业务错误。
+	ManualPredictById(context *gin.Context, id string) (int, error)
+
+	// ManualPredictByRange 按时间段手动触发一次预测并落库，返回落库条数。
+	//
+	// 与 ManualPredictById 的差异：不按 id 选模型，而是通过
+	// (mrid, modelType, algorithmType) 三元组定位预测模型台账行；
+	// 预测时间窗口由 startTime / endTime 指定（而非固定为"今日"）。
+	//
+	// 行为链路：
+	//  1. 按 (mrid, modelType, algorithmType) 查模型台账；
+	//  2. 以 startTime 为锚点取过去 7 天历史功率 + 实测气象；
+	//  3. 查 [startTime, endTime) 未来气候数据作为预测协变量；
+	//  4. 调上游预测接口（ForecastStrict），预测点数 = 未来气象输入点数；
+	//  5. 解析结果落库 forecast_data_YYYYMM。
+	//
+	// 预测时间段不要求整数天——输入多少个未来气象值就输出多少个预测值。
+	ManualPredictByRange(context *gin.Context, dto api.ManualPredictByRangeRequest) (int, error)
 }
 
 // ForecastDataService 预测数据业务接口。
@@ -175,6 +233,12 @@ type ForecastAccuracyService interface {
 	// 维度落库到 forecast_accuracy_record 表。
 	CalculateDailyAccuracy(ctx context.Context, statDate string) ([]*forecastaccuracyrecord.ForecastAccuracyRecord, error)
 	// List 历史准确率查询，按入参字段过滤后返回命中记录（不分页）。
+	//
+	// 负荷 / 光伏按 model_type 分流（与预测数据 List 同语义）：
+	//   - 光伏 + 传 mrid → 直查设备明细；
+	//   - 光伏 + 只传 radio_area_mrid（mrid 为空）→ 按 stat_date 聚合，
+	//     mae/mape/rmse/accuracy 取平均值作为台区当天的预测准确度；
+	//   - 负荷 / 其他 → 按 mrid/radio_area_mrid 直查明细（mrid 优先）。
 	List(context *gin.Context, dto api.ForecastAccuracyRecordQueryDTO) ([]*forecastaccuracyrecord.ForecastAccuracyRecord, error)
 	// SetRealDataClient 注入对接 config-server 的真实数据 HTTP 客户端（启动期由 app.go 调用）。
 	SetRealDataClient(c *httpclient.RealDataClient)
@@ -205,4 +269,35 @@ type WeatherDataService interface {
 	// 与 BatchSave 的区别仅物理表与 Source 默认值（实测 → archive）。
 	// 用于 Excel 兜底导入"实测气象数据"场景，避免覆盖预测数据；返回成功条数。
 	BatchSaveActual(context *gin.Context, rows []*actualweatherdata.ActualWeatherData) (int, error)
+	Page(c *gin.Context, dto api.WeatherDataQueryDTO) ([]*forecastweatherdata.ForecastWeatherData, int64, error)
+}
+
+// HistoryRealDataService 历史实时数据业务接口（按月分表 history_real_data_YYYYMM，手动维护为主）。
+//
+// 分表路由：写入按 RecordTimeStamp 自动路由月份子表，查询按 StartTime/EndTime
+// 枚举覆盖月份合并（同 forecast_data 一月一表模式）。
+// 唯一性：子表内唯一索引 uk_history_real_data_mrid_time_YYYYMM (mrid, record_time)
+// 保证"一个设备台账 mrid + 一个记录时间"只允许一条数据；
+// 手动新增/更新冲突时报业务错误，Excel 导入冲突时 UPSERT 覆盖（后导入者为准）。
+type HistoryRealDataService interface {
+	// Add 手动新增一条（按 record_time 自动路由子表，子表不存在时兜底建表）；
+	// (mrid, record_time) 冲突时报业务错误。
+	Add(context *gin.Context, d *historyrealdata.HistoryRealData) (bool, error)
+	// BatchSave 批量导入：按月份分组，子表内去重 + UPSERT（冲突覆盖旧值）；
+	// 返回成功条数（跨月部分失败时返回已成功条数与首个错误）。
+	BatchSave(context *gin.Context, rows []*historyrealdata.HistoryRealData) (int, error)
+	// Delete 按 ID 物理删除（yyyymm = 记录所在月份子表后缀，如 "202610"）。
+	Delete(context *gin.Context, id, yyyymm string) (bool, error)
+	// Update 按 ID 更新（按新 record_time 定位子表；不支持跨月改记录时间，需删除重建）。
+	Update(context *gin.Context, d *historyrealdata.HistoryRealData) (bool, error)
+	// Get 按 ID 查询单条（yyyymm = 记录所在月份子表后缀）。
+	Get(context *gin.Context, id, yyyymm string) (*historyrealdata.HistoryRealData, error)
+	// List 按时间范围查询全部命中记录，跨月子表合并（不分页，record_time asc）。
+	List(context *gin.Context, dto api.HistoryRealDataQueryDTO) ([]*historyrealdata.HistoryRealData, error)
+	// Page 跨月分页查询；Page/Rows 为空时按 1/20 兜底。
+	Page(context *gin.Context, dto api.HistoryRealDataQueryDTO) ([]*historyrealdata.HistoryRealData, int64, error)
+	// HasAnyData 判断台账 mrid 在给定月份子表列表中是否已有历史数据
+	// （供定时任务决定"首次回补 7 天 / 非首次只拉 1 天"）。
+	// 子表不存在视为无数据（冷启动场景），其他 DB 错误返回 error。
+	HasAnyData(context *gin.Context, yyyymmList []string, mrid string) (bool, error)
 }

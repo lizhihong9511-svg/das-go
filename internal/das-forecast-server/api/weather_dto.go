@@ -1,5 +1,9 @@
 package api
 
+import (
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastweatherdata"
+)
+
 // WeatherRegionDTO 地区经纬度。
 type WeatherRegionDTO struct {
 	SubregionMrid string  `json:"subregionMrid"`
@@ -15,10 +19,12 @@ type WeatherRegionDTO struct {
 //
 // 留空时按"预测"处理，便于兼容已有调用方。
 type WeatherDataQueryDTO struct {
+	Page          *int64 `json:"page"`          //页码
+	Rows          *int64 `json:"rows"`          //每页大小
 	SubregionMrid string `json:"subregionMrid"` // 地区（精确匹配）
 	StartTime     string `json:"startTime"`     // YYYY-MM-DD HH:mm:ss
 	EndTime       string `json:"endTime"`       // YYYY-MM-DD HH:mm:ss
-	Source        string `json:"source"`        // 数据来源（openmeteo/excel/archive），留空=预测
+	Source        string `json:"source"`        // 数据来源（excel/archive），留空=预测
 }
 
 // WeatherDataImportRowDTO 单行 Excel 导入结构。
@@ -57,4 +63,20 @@ type WeatherDataExportDTO struct {
 type WeatherDataImportDTO struct {
 	FileType string `form:"fileType" json:"fileType"`
 	FileName string `form:"fileName" json:"fileName"`
+}
+
+// WeatherDataPageVO 气象数据分页查询结果。
+//
+// 设计：
+//   - List 当前行集（已按 data_time_stamp asc, subregion_mrid asc 稳定排序，
+//     跨月合并时与 List 接口顺序一致）；
+//   - Total 满足过滤条件的全量行数（跨月求和），前端用于计算总页数；
+//   - 字段命名与现有"约定式"VO（ExcelInfoVO / ForecastDataStatisticsVO）保持一致。
+//
+// 当前端不传 page/rows 时，service 默认按 page=1/rows=20 兜底，
+// 行为与 List 兼容（不传分页时拿到第 1 页前 20 条）。
+type WeatherDataPageVO struct {
+	List  []*forecastweatherdata.ForecastWeatherData `json:"list"`
+	Total int64                                      `json:"total"`
+	Pages int64                                      `json:"page"`
 }

@@ -8,7 +8,9 @@ import (
 	"net/http"
 
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/spf13/viper"
 )
@@ -32,6 +34,7 @@ func (c *topoGraphClient) GetGraphInfoByGraphId(ctx context.Context, graphId str
 		return nil, errors.WithStack(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	prepareInternalRequest(req)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -45,10 +48,10 @@ func (c *topoGraphClient) GetGraphInfoByGraphId(ctx context.Context, graphId str
 	}
 
 	var responseData struct {
-		Code    int             `json:"statusCode"`
-		Msg     string          `json:"message"`
+		Code    int              `json:"statusCode"`
+		Msg     string           `json:"message"`
 		Data    *api.TopoGraphVO `json:"data"`
-		Success bool            `json:"success"`
+		Success bool             `json:"success"`
 	}
 
 	if err := json.Unmarshal(respBody, &responseData); err != nil {
@@ -59,7 +62,12 @@ func (c *topoGraphClient) GetGraphInfoByGraphId(ctx context.Context, graphId str
 		if errMsg == "" {
 			errMsg = "请求失败:" + req.URL.Path
 		}
-		return nil, errors.New(errMsg)
+		remote := bizerr.NewRemote(resp, req, responseData.Code, errMsg, "das-graph-server", false)
+		if responseData.Msg == "" {
+			// The fallback text is generated here, independently of downstream metadata.
+			remote.Language = locale.Chinese
+		}
+		return nil, remote
 	}
 	return responseData.Data, nil
 }

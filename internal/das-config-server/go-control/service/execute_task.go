@@ -275,7 +275,7 @@ func (et *ExecuteTask) waitDtValueChanged(ctrlData *model.CtrlReqData, afterValu
 			reason := getReasonWithDescription(
 				ctrlData.AssociateMridType, ctrlData.AssociateMrid,
 				fmt.Sprintf(" 检查关联点 '%s' 控后值已达超时时间！", ctrlData.AssociateMrid))
-			log.Printf(reason)
+			log.Printf("%s", reason) // (#17) 非常量格式串
 			resultReason.YKResult = model.YKRspResultFailed
 			resultReason.Reason = reason
 			return

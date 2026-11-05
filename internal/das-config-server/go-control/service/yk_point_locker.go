@@ -83,17 +83,17 @@ func (locker *YKPointLocker) CheckIfCompletedYKSelect(task YKTask, ykLockInfo *m
 				return true, nil
 			} else {
 				msg := fmt.Sprintf("当前用户 '%s' 正在执行 %s 操作,还未完成,请稍等！", taskInfo.Operator, ykOper)
-				return false, fmt.Errorf(msg)
+				return false, fmt.Errorf("%s", msg) // (#17) 非常量格式串
 			}
 		} else {
 			// 当前用户已被锁定执行其他操作
 			msg := fmt.Sprintf("该控点已被用户 '%s' 预置成功,拒绝本次操作！", taskInfo.Operator)
-			return false, fmt.Errorf(msg)
+			return false, fmt.Errorf("%s", msg) // (#17) 非常量格式串
 		}
 	} else {
 		// 不同用户
 		msg := fmt.Sprintf("该控点已被用户 '%s' 锁定,请稍等！", ykLockInfo.Operator)
-		return false, fmt.Errorf(msg)
+		return false, fmt.Errorf("%s", msg) // (#17) 非常量格式串
 	}
 }
 
@@ -139,7 +139,7 @@ func (locker *YKPointLocker) CheckPointIsLockByMRID(task YKTask, mrid string, da
 		if dataType != 0 { // 对应Java中的 ControlConstant.CtrlType.Cancel.getValue()
 			// 如果是同一人,则返回提示信息"正在执行XX操作,请勿重复执行"
 			msg := fmt.Sprintf("当前用户 '%s' 正在执行 %s 操作,请稍等！", taskInfo.Operator, ykOper)
-			return true, fmt.Errorf(msg)
+			return true, fmt.Errorf("%s", msg) // (#17) 非常量格式串:msg 含 % 时输出错乱
 		}
 	} else { // 不同操作人
 		// 检查是否跳过用户检查
@@ -149,31 +149,32 @@ func (locker *YKPointLocker) CheckPointIsLockByMRID(task YKTask, mrid string, da
 			curUserInfo := taskInfo.UserInfo
 			if curUserInfo.UserID == "" {
 				msg := fmt.Sprintf("获取当前用户 '%s' 详细信息失败！请检查用户服务是否开启！", curOperator)
-				return true, fmt.Errorf(msg)
+				return true, fmt.Errorf("%s", msg) // (#17) 非常量格式串:msg 含 % 时输出错乱
 			}
 
-			// 获取锁定该点的用户真实等级
-			// 严格模式下 userRpcService.GetUserInfo() 在未接入真实 RPC 时返回 nil —— 此时**默认拒绝删除他人锁**,
-			// 而不是像旧实现那样用空 UserInfo (Level=0) 让当前用户"看起来更高",从而挤掉他人锁
+			// 获取锁定该点的用户等级
+			// 当前 userRpcService 只校验 token 非空,能拿到用户则比较 Level;
+			// 拿不到(返回 nil)时**默认拒绝挤锁**,而不是用空 UserInfo (Level=0)
+			// 让当前用户"看起来更高",从而挤掉他人锁
 			lockUserInfo := locker.UserRpcService.GetUserInfo(ykLockInfo.Token)
 			if lockUserInfo == nil {
 				msg := fmt.Sprintf("获取锁定该点的用户 '%s' 详细信息失败！拒绝跨用户挤锁！请检查用户服务是否开启或等待真实 RPC 接入！", ykLockInfo.Operator)
 				log.Printf("[锁竞争-拒绝] %s, mrid=%s, lockedBy=%s, currentUser=%s",
 					msg, mrid, ykLockInfo.Operator, curOperator)
-				return true, fmt.Errorf(msg)
+				return true, fmt.Errorf("%s", msg) // (#17) 非常量格式串:msg 含 % 时输出错乱
 			}
 
 			// 比较当前用户与锁定该点的用户等级,如果当前用户等级更高,则将之前用户的锁定信息移除,以便当前用户进行锁定
 			if curUserInfo.Level < lockUserInfo.Level {
 				// 如果当前用户比锁定的用户等级更低,则返回提示信息"该点已经被XX用户锁定,不允许操作"
 				msg := fmt.Sprintf("该点已经被用户 '%s' 锁定,不允许操作！", ykLockInfo.Operator)
-				return true, fmt.Errorf(msg)
+				return true, fmt.Errorf("%s", msg) // (#17) 非常量格式串:msg 含 % 时输出错乱
 			} else if curUserInfo.Level == lockUserInfo.Level {
 				// 同等级不允许挤锁——只有严格更高的等级才能抢占（H1 报告核心修复点）
 				msg := fmt.Sprintf("该点已被用户 '%s' 锁定,同等级用户不允许挤锁！", ykLockInfo.Operator)
 				log.Printf("[锁竞争-拒绝] %s, mrid=%s, lockedBy=%s(level=%d), currentUser=%s(level=%d)",
 					msg, mrid, ykLockInfo.Operator, lockUserInfo.Level, curOperator, curUserInfo.Level)
-				return true, fmt.Errorf(msg)
+				return true, fmt.Errorf("%s", msg) // (#17) 非常量格式串:msg 含 % 时输出错乱
 			} else {
 				// 当前用户等级严格更高,才允许将之前用户的锁定信息移除,以便当前用户进行锁定
 				log.Printf("[锁竞争-允许抢占] 严格更高等级用户挤掉低等级用户的锁。mrid=%s, lockedBy=%s(level=%d), currentUser=%s(level=%d)",
@@ -187,7 +188,7 @@ func (locker *YKPointLocker) CheckPointIsLockByMRID(task YKTask, mrid string, da
 		} else {
 			// 如果当前用户比锁定的用户等级更低,则返回提示信息"该点已经被XX用户锁定,不允许操作"
 			msg := fmt.Sprintf("该点已经被用户 '%s' 锁定,不允许操作！", ykLockInfo.Operator)
-			return true, fmt.Errorf(msg)
+			return true, fmt.Errorf("%s", msg) // (#17) 非常量格式串:msg 含 % 时输出错乱
 		}
 	}
 
@@ -242,6 +243,48 @@ func (locker *YKPointLocker) LockPointByMRID(task YKTask, mrid string) (bool, er
 	log.Printf("锁定遥控点成功! 点唯一标识(mrid)=%s,键值(ykLockKey)=%s,锁定信息【任务号=%s,进程号=%d,超时时间=%d】",
 		mrid, ykLockKey, curLockInfo.TaskID, curLockInfo.ProcessID, curLockInfo.Timeout)
 
+	return true, nil
+}
+
+// RewriteLockForExecute (#9) 将指定点的"遥控预置锁"原子改写为执行锁。
+// 锁归属校验(属于 expectSelectTaskID 且类型为预置)与执行锁写入在同一 Lua 脚本内完成,
+// 替代旧的"DelLockInfo + 重新 LockPointByMRID"两步操作——预置锁删除后、执行锁写入前,
+// 第三方可抢锁,存在 TOCTOU 窗口。
+//   - true, nil  : 改写成功,任务锁信息已更新为执行锁
+//   - false, nil : 当前锁不属于该预置任务(已过期/被抢占/类型不符),调用方按校验失败处理
+//   - false, err : Redis 错误,调用方应 fail-closed
+func (locker *YKPointLocker) RewriteLockForExecute(task YKTask, mrid string, expectSelectTaskID string) (bool, error) {
+	taskInfo := task.GetTaskInfo()
+
+	ykCommonUtil := util.NewYKCommonUtil()
+	ykLockKey := ykCommonUtil.GetYkLockKey(mrid)
+
+	newLockInfo := &model.YKLockInfo{
+		MRID:      mrid,
+		Operator:  taskInfo.Operator,
+		Token:     taskInfo.Token,
+		YKType:    int(taskInfo.YKType),
+		Timeout:   taskInfo.Timeout,
+		ProcessID: ykCommonUtil.GetProcessId(),
+		TaskID:    taskInfo.TaskID,
+	}
+
+	rewritten, err := locker.RedisUtil.RewriteYKLockAsExecute(ykLockKey, expectSelectTaskID, int(model.Select), newLockInfo, taskInfo.Timeout)
+	if err != nil {
+		log.Printf("原子改写预置锁为执行锁失败(Redis错误)! mrid=%s, ykLockKey=%s, expectSelectTaskID=%s, newTaskID=%s, err=%v",
+			mrid, ykLockKey, expectSelectTaskID, newLockInfo.TaskID, err)
+		return false, err
+	}
+	if !rewritten {
+		log.Printf("原子改写预置锁未生效(锁不属于该预置任务或已消失)! mrid=%s, ykLockKey=%s, expectSelectTaskID=%s, newTaskID=%s",
+			mrid, ykLockKey, expectSelectTaskID, newLockInfo.TaskID)
+		return false, nil
+	}
+
+	task.SetLockInfo(*newLockInfo)
+
+	log.Printf("原子改写预置锁为执行锁成功! mrid=%s, ykLockKey=%s, expectSelectTaskID=%s, newTaskID=%s",
+		mrid, ykLockKey, expectSelectTaskID, newLockInfo.TaskID)
 	return true, nil
 }
 

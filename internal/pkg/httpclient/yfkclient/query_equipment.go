@@ -149,6 +149,39 @@ func (c *queryEquipment) GetDtYc(ctx context.Context, stationMrid, bayMrids, equ
 	return data, nil
 }
 
+// GetDtYx 查询遥信实时数据
+func (c *queryEquipment) GetDtYx(ctx context.Context, stationMrid, bayMrids, equipmentMrids, types, keyword string) ([]*dataquery_api.YxPageVo, error) {
+	u := c.addr + "/common/dataquery/realtime/getDtYx"
+	queryParams := url.Values{}
+	if stationMrid != "" {
+		queryParams.Set("stationMrid", stationMrid)
+	}
+	if bayMrids != "" {
+		queryParams.Set("bayMrids", bayMrids)
+	}
+	if equipmentMrids != "" {
+		queryParams.Set("equipmentMrids", equipmentMrids)
+	}
+	if types != "" {
+		queryParams.Set("types", types)
+	}
+	if keyword != "" {
+		queryParams.Set("keyword", keyword)
+	}
+	if len(queryParams) > 0 {
+		u = u + "?" + queryParams.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	data, err := executeHttpRequest[[]*dataquery_api.YxPageVo](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
 func (c *queryEquipment) GetRangeData(ctx context.Context, stationMrid, feederMrid, radioAreaMrid string) (*api.RangeDataVO, error) {
 	u := c.addr + "/common/dataquery/realtime/getRangeData"
 	queryParams := url.Values{}

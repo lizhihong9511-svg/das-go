@@ -118,11 +118,11 @@ func (h *TrainResultHandler) Handle(ctx context.Context, raw []byte) error {
 		"[MQ] 训练结果处理成功: id=%s, mrid=%s, task_id=%s, status=%s → %s, "+
 			"model_name=%s, model_path=%s, model_version=%s, accuracy=%.4f%%, "+
 			"train_loss=%.6f, val_loss=%.6f, duration=%.1fs, model_size=%d bytes, "+
-			"finished_at=%s, supports_forecast_days=%s, uses_hour_feature=%v, eval_metrics=%v",
+			"finished_at=%s, supports_forecast_days=%s, uses_hour_feature=%v,",
 		m.ID, payload.Mrid, payload.TaskID, payload.Status, newStatus,
 		payload.ModelName, payload.ModelPath, payload.ModelVersion, payload.AccuracyPercent,
 		payload.TrainLoss, payload.ValLoss, payload.TrainDurationSeconds, payload.ModelSizeBytes,
-		payload.FinishedAt, payload.SupportsForecastDays, payload.UsesHourFeature, payload.EvalMetrics,
+		payload.FinishedAt, payload.SupportsForecastDays, payload.UsesHourFeature,
 	)
 	return nil
 }

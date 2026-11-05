@@ -8,6 +8,15 @@ import (
 
 type DasGraphClient interface {
 	TopoAnalysisService() TopoAnalysisService
+	SnapService() SnapService
+}
+
+// SnapService 拓扑快照服务（对应Java snapDubbo/snapService/colorDubbo）
+type SnapService interface {
+	ExportSnapGraphToFile(ctx context.Context, graphId string) (string, error)
+	GetSwitchIdsFromSnap(ctx context.Context, snapName string) ([]string, error)
+	GetSnapGraphFromFile(ctx context.Context, snapName string) (*api.SnapGraphDTO, error)
+	SnapIslandColor(ctx context.Context, snapName string, yxData map[string]*api.DeviceYxData) ([]*api.IslandDTO, error)
 }
 
 type TopoAnalysisService interface {
@@ -39,4 +48,5 @@ type TopoAnalysisService interface {
 	GetDeviceElectricSides(ctx context.Context, graphId, switchId string) ([]*api.DeviceElectricSide, error)
 	QueryAssetKindMapByGraphId(ctx context.Context, graphId string) (map[string]string, error)
 	QueryRelationShipMapByGraphId(ctx context.Context, graphId string) (map[string][]map[string]string, error)
+	QueryDownStreamACLineSegmentBySwitchId(ctx context.Context, graphId, switchId string) (*api.NodeDTO, error)
 }

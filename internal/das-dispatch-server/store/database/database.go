@@ -124,3 +124,8 @@ func (ds *datastore) FeederImpedanceRepository() store.FeederImpedanceRepository
 func (ds *datastore) LineBalanceLogRepository() store.LineBalanceLogRepository {
 	return NewLineBalanceLogRepository(ds)
 }
+
+// CourtsPvLimitRepository 实现store.go中 Factory 接口
+func (ds *datastore) CourtsPvLimitRepository() store.CourtsPvLimitRepository {
+	return NewCourtsPvLimitRepository(ds)
+}

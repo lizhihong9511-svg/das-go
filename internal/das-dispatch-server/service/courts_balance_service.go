@@ -7,7 +7,6 @@ import (
 	"log"
 	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
@@ -41,6 +40,10 @@ const (
 	CalculateLbIntervalMinutes = 5
 	// ClearManagerIntervalMinutes 清除管理记录间隔（2分钟）
 	ClearManagerIntervalMinutes = 2
+	// courtsTimeoutMinutes 下发后回执超时检测分钟数
+	courtsTimeoutMinutes = 3
+	// courtsInProgressTimeoutMinutes 进行中流程的兜底超时分钟数（超时后强制对账并放行下一轮）
+	courtsInProgressTimeoutMinutes = 10
 )
 
 // courtsBalanceService 台区平衡服务实现
@@ -50,6 +53,7 @@ type courtsBalanceService struct {
 	balanceInputRepo      store.BalanceInputRepository
 	balanceOutputRepo     store.BalanceOutputRepository
 	balanceControlLogRepo store.BalanceControlLogRepository
+	courtsPvLimitRepo     store.CourtsPvLimitRepository
 	activeBalanceService  ActiveBalanceService
 	yfkAdapter            IYfkAdapterService
 	tokenId               string
@@ -63,6 +67,7 @@ func newCourtsBalanceService(
 	balanceInputRepo store.BalanceInputRepository,
 	balanceOutputRepo store.BalanceOutputRepository,
 	balanceControlLogRepo store.BalanceControlLogRepository,
+	courtsPvLimitRepo store.CourtsPvLimitRepository,
 	activeBalanceService ActiveBalanceService,
 
 ) CourtsBalanceService {
@@ -72,6 +77,7 @@ func newCourtsBalanceService(
 		balanceInputRepo:      balanceInputRepo,
 		balanceOutputRepo:     balanceOutputRepo,
 		balanceControlLogRepo: balanceControlLogRepo,
+		courtsPvLimitRepo:     courtsPvLimitRepo,
 		activeBalanceService:  activeBalanceService,
 		yfkAdapter:            NewYfkAdapterService(),
 	}
@@ -99,6 +105,8 @@ func (s *courtsBalanceService) DoCalcCourts(ctx context.Context, courtsId string
 	}
 
 	paramVo.AreaName = configList[0].AreaName
+	// 记录分配方式：设备级下发时用于类型目标到单台设备的分配
+	paramVo.Allot = configList[0].Allot
 
 	// 2、查询主动平衡输入参数
 	// 查询台区下配变
@@ -186,27 +194,9 @@ func (s *courtsBalanceService) DoCalcCourts(ctx context.Context, courtsId string
 	// 台区总的调节
 	paramVo.Counts = paramVo.CourtsValue + paramVo.LineValue
 
-	// 分配调节值
+	// 分配调节值（阶段3：多设备分配——储能优先吸收，余量依次分摊给光伏/充电桩）
 	if paramVo.Counts != 0 {
-		balanceOutput := s.getStoredBalanceOutput(outputList)
-		if balanceOutput != nil {
-			balanceOutput.TargetValue = paramVo.Counts
-			balanceOutput.RealValue = paramVo.Counts
-
-			if balanceOutput.DownValue <= paramVo.Counts && paramVo.Counts <= balanceOutput.UpValue {
-				balanceOutput.Deviation = 0
-			} else {
-				var controlledDeviation float32
-				if paramVo.Counts > 0 {
-					controlledDeviation = paramVo.Counts - balanceOutput.UpValue
-				} else if paramVo.Counts < 0 {
-					controlledDeviation = paramVo.Counts - balanceOutput.DownValue
-				} else {
-					controlledDeviation = 0
-				}
-				balanceOutput.Deviation = controlledDeviation
-			}
-		}
+		s.allocateCourtsOutputs(outputList, paramVo.Counts)
 	}
 	paramVo.Outputs = outputList
 
@@ -240,8 +230,18 @@ func (s *courtsBalanceService) TaskCalcCourts(ctx context.Context, courtsId stri
 	var courtsBalanceManager *api.BalanceManager
 
 	if allBalance {
+		// 已平衡：将进行中的调节流程收尾为完成（控制已生效）
+		s.completeInFlightManagerWhenBalanced(ctx, courtsId, now)
 		courtsBalanceManager = s.handleCourtsBalanceManagerWhenInBalance(ctx, courtsId, now)
+		// 光伏恢复：本轮台区已平衡，不再需要限功率，若设备侧仍处于限功率状态则恢复满出力
+		s.restoreCourtsPvLimit(ctx, courtsId, "台区已平衡，恢复光伏满出力")
 	} else {
+		// 防重入：上一轮调节流程仍在等待回执时跳过本轮，避免重复下发覆盖指令
+		if s.isCourtsFlowBusy(ctx, courtsId, now) {
+			log.Printf("台区存在进行中的调节流程，本轮跳过下发: courtsId=%s", courtsId)
+			return paramVo, nil
+		}
+
 		courtsBalanceManager = s.genCourtsBalanceManager(courtsId, now, enums.BalanceStatusNoBalance, enums.DataTypeHistoryPointCount)
 		err := s.balanceManagerRepo.SaveBalanceManager(ctx, courtsBalanceManager)
 		if err != nil {
@@ -326,8 +326,11 @@ func (s *courtsBalanceService) handleCourtsOutputList(ctx context.Context, areaI
 	storage.ControlAreaType = "StorageDevice"
 
 	// 光伏发电 PhotoVoltaicDevice
-	photoVoltaicDevice.UpValue = rangeInfo.PhotovoltaicUpper
+	// 光伏物理约束：只能降低出力，不能增加出力，因此上调能力强制为0
+	photoVoltaicDevice.UpValue = 0
 	photoVoltaicDevice.DownValue = rangeInfo.PhotovoltaicLower
+	photoVoltaicDevice.BaseValue = rangeInfo.Photovoltaic
+	photoVoltaicDevice.RatedValue = rangeInfo.PhotovoltaicRated
 	photoVoltaicDevice.ControlAreaType = "PhotoVoltaicDevice"
 
 	// 充电桩 ChargingGun
@@ -369,17 +372,46 @@ func getXnyTypeDescription(xnyType string) string {
 	}
 }
 
-// getStoredBalanceOutput 获取储能输出
-func (s *courtsBalanceService) getStoredBalanceOutput(outputList []*api.BalanceOutput) *api.BalanceOutput {
-	if len(outputList) == 0 {
-		return nil
-	}
+// courtsDispatchPriority 台区多设备分配优先级（阶段3）
+// 储能优先吸收全部调节量，不足/超出部分依次分摊给光伏、充电桩
+var courtsDispatchPriority = []string{"StorageDevice", "PhotoVoltaicDevice", "ChargingGun"}
+
+// findCourtsOutputByType 按可控区域类型查找输出记录
+func findCourtsOutputByType(outputList []*api.BalanceOutput, areaType string) *api.BalanceOutput {
 	for i := range outputList {
-		if strings.HasPrefix(outputList[i].ControlAreaName, "储能") {
+		if outputList[i] != nil && outputList[i].ControlAreaType == areaType {
 			return outputList[i]
 		}
 	}
 	return nil
+}
+
+// allocateCourtsOutputs 多设备分配台区总调节值
+// 方法作用：将counts按优先级分摊到各可控设备的TargetValue，并计算各自Deviation
+// 必要性：阶段3支持多设备参与调控；单设备（仅储能有可调范围）场景下与原分配逻辑等价
+// 分配规则：按优先级依次吸收剩余调节量，每台设备吸收量受其上下限钳位；
+// Deviation为该设备因自身可调范围未能吸收的部分（单设备时口径与原逻辑一致）
+func (s *courtsBalanceService) allocateCourtsOutputs(outputList []*api.BalanceOutput, counts float32) {
+	remaining := counts
+
+	for _, areaType := range courtsDispatchPriority {
+		output := findCourtsOutputByType(outputList, areaType)
+		if output == nil {
+			continue
+		}
+
+		// 按设备可调范围吸收当前剩余调节量
+		assigned := clampCourtsTarget(remaining, output.UpValue, output.DownValue)
+		output.TargetValue = assigned
+		output.RealValue = assigned
+		// 该设备因自身范围未能吸收的部分
+		output.Deviation = remaining - assigned
+		remaining -= assigned
+
+		if isZero(remaining, 2) {
+			remaining = 0
+		}
+	}
 }
 
 // calculateCourtsCounts 计算台区控制值
@@ -510,131 +542,330 @@ func (s *courtsBalanceService) saveCourtsBalanceIO(ctx context.Context, courtsId
 }
 
 // sendCourtsControlCmd 下发台区控制指令
+// 阶段3：多设备遍历下发——对每台分得调节量的设备从策略注册表取指令，逐台下发并闭环
+// 单设备（仅储能有分配值）场景与阶段2行为一致
 func (s *courtsBalanceService) sendCourtsControlCmd(ctx context.Context, courtsId string, paramVo *api.BalanceParamVo, balanceManager *api.BalanceManager) {
 	if isZero(paramVo.Counts, 2) {
 		return
 	}
 
-	// 获取储能设备输出信息
-	storageOutput := s.getStoredBalanceOutput(paramVo.Outputs)
-	if storageOutput == nil {
+	// 光伏是否处于限功率状态：若处于限功率但本轮光伏无调节量，需要附带恢复指令
+	pvLimited := s.isCourtsPvLimited(ctx, courtsId)
+
+	// 1、收集分得调节量的设备（阶段3分配后各设备TargetValue已写入；单设备场景仅储能非零）
+	pendingOutputs := make([]*api.BalanceOutput, 0, len(paramVo.Outputs))
+	for _, output := range paramVo.Outputs {
+		if output == nil {
+			continue
+		}
+		if !isZero(output.TargetValue, 2) {
+			pendingOutputs = append(pendingOutputs, output)
+			continue
+		}
+		// 光伏：本轮不再需要限功率但设备侧仍处于限功率状态时，需要下发恢复指令
+		if output.ControlAreaType == courtsAreaPV && pvLimited {
+			pendingOutputs = append(pendingOutputs, output)
+		}
+	}
+	if len(pendingOutputs) == 0 {
 		return
 	}
 
-	// 获取控制目标值
-	targetValue := paramVo.Counts
-
-	// 检查是否在可调范围内
-	upValue := storageOutput.UpValue
-	downValue := storageOutput.DownValue
-
-	// 限制目标值在可调范围内
-	if targetValue > 0 && targetValue > upValue {
-		targetValue = upValue
-	} else if targetValue < 0 && targetValue < downValue {
-		targetValue = downValue
-	}
-
-	// 获取储能设备的控制ID(mrid)
-	courtsScuId, err := s.yfkAdapter.QueryCourtsScuId(context.Background(), storageOutput.ControlAreaID)
+	// 2、按下发模式构建指令（先构建完再统一发送，构建失败整轮放弃不改管理器）
+	// SCU 模式：每个类型一条指令（目标为台区SCU）；DEVICE 模式：类型目标再分配到单台设备后逐台构建
+	pendingCmds, err := s.buildCourtsCommands(ctx, courtsId, paramVo, pendingOutputs)
 	if err != nil {
-		log.Printf("查询台区SCU ID失败: %v, courtsId=%s", err, storageOutput.ControlAreaID)
+		// 构建失败（如查询控制ID出错）：中止本轮下发，不改变管理器状态
 		return
 	}
-	if courtsScuId == "" {
-		log.Printf("未找到台区对应的SCU设备, courtsId=%s", storageOutput.ControlAreaID)
+	if len(pendingCmds) == 0 {
 		return
 	}
-	log.Printf("查询台区SCU ID成功: %s, courtsId=%s", courtsScuId, storageOutput.ControlAreaID)
+
+	// 3、统一发送并落库控制记录
+	sentCount := s.dispatchCourtsCommands(ctx, courtsId, paramVo, balanceManager, pendingCmds)
+
+	// 4、同步光伏限功率状态：本轮下发了限功率指令则登记，下发了恢复指令则注销
+	pvOutput := findCourtsOutputByType(paramVo.Outputs, courtsAreaPV)
+	syncCourtsPvLimitState(ctx, s, courtsId, pvOutput, balanceManager.ID, paramVo.AreaName, pendingCmds, sentCount)
+}
+
+// dispatchCourtsCommands 统一发送控制指令：落库控制记录、更新管理器状态、注册回执超时检测
+// 返回值：下发成功的指令条数
+// 必要性：正常调节与光伏限功率恢复共用同一套下发/回执闭环逻辑
+func (s *courtsBalanceService) dispatchCourtsCommands(ctx context.Context, courtsId string, paramVo *api.BalanceParamVo,
+	balanceManager *api.BalanceManager, pendingCmds []*courtsControlCommand) int {
+	if len(pendingCmds) == 0 {
+		return 0
+	}
 
 	// 检查是否自动发送遥控指令
 	if !GetAutoSendYk() {
 		log.Printf("自动发送遥控指令功能未启用，跳过发送控制命令")
-		// 仍然保存控制记录，但标记为未发送
-		now := time.Now()
-		controlLog := &api.BalanceControlLog{
-			ID:              utils.GenerateUUID(),
-			AreaID:          courtsId,
-			AreaName:        paramVo.AreaName,
-			FeederID:        courtsId,
-			ControlManageID: balanceManager.ID,
-			ControlID:       courtsScuId,
-			ControlName:     storageOutput.ControlAreaName,
-			BalanceType:     "COURTS", // 台区平衡
-			ControlStatus:   enums.ControlStatusRun,
-			ControlType:     enums.AssessActive, // 有功控制
-			RealValue:       storageOutput.RealValue,
-			PlanValue:       targetValue,
-			AutoSendValue:   targetValue,
-			SendTime:        &now,
-			HasSendYkCmd:    false, // 未发送
+		// 未下发：每台设备标记为 NOT_SENT，不进入等待回执流程
+		notSentLogs := make([]*api.BalanceControlLog, 0, len(pendingCmds))
+		for _, cmd := range pendingCmds {
+			notSentLogs = append(notSentLogs, s.genCourtsControlLog(courtsId, paramVo, balanceManager, cmd, enums.ControlStatusNotSent))
 		}
-
-		err = s.balanceControlLogRepo.SaveOrUpdateBatch(ctx, []*api.BalanceControlLog{controlLog})
-		if err != nil {
-			log.Printf("保存控制记录失败: %v, logId=%s", err, controlLog.ID)
+		if err := s.balanceControlLogRepo.SaveOrUpdateBatch(ctx, notSentLogs); err != nil {
+			log.Printf("保存控制记录失败: %v, managerId=%s", err, balanceManager.ID)
 		}
-		return
+		return 0
 	}
 
-	if GetAutoSendYk() {
-		// 发送设置参数命令，设置储能功率
-		// 属性名: TotW_Set_StorageD (储能有功功率设置)
-		// 属性值: targetValue (目标功率值，单位: kW)
-		err = s.yfkAdapter.SendSetParamCmd(
+	// 逐台下发并落库控制记录
+	sentCount := 0
+	sentLogIds := make([]string, 0, len(pendingCmds))
+	for _, cmd := range pendingCmds {
+		// 预先生成控制记录ID：作为execId参与回执，超时检测按 logID+controlID 读取Redis结果
+		logId := utils.GenerateUUID()
+		controlLog := s.genCourtsControlLog(courtsId, paramVo, balanceManager, cmd, enums.ControlStatusRun)
+		controlLog.ID = logId
+
+		// 发送设置参数命令
+		// execId: 控制记录ID，配网结果以 t_tmp_peiwang_result:<execId>:<controlId> 写回
+		err := s.yfkAdapter.SendSetParamCmd(
 			context.Background(),
-			courtsScuId, // controlId: SCU设备ID
+			cmd.controlId, // controlId: 目标设备ID（策略解析）
 			"@@DISPATCH@@",
-			s.tokenId,                        // tokenId: 租户ID
-			"TotW_Set_StorageD",              // propertyName: 储能有功功率属性
-			fmt.Sprintf("%.2f", targetValue), // value: 目标功率值(保留2位小数)
-			1,                                // execType: 执行类型
-			balanceManager.ID,                // execId: 使用管理器ID作为执行ID
+			s.tokenId,        // tokenId: 租户ID
+			cmd.propertyName, // propertyName: 策略提供的属性名
+			cmd.value,        // value: 目标值字符串（策略已格式化）
+			1,                // execType: 执行类型
+			logId,            // execId: 控制记录ID（回执对齐）
 		)
 		if err != nil {
-			log.Printf("发送储能控制命令失败: %v, scuId=%s, targetValue=%.2f", err, courtsScuId, targetValue)
-			// 发送失败，更新状态为失败
-			balanceManager.ManagerProcessStatus = enums.ManagerStatusFailed
-			_ = s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
-			return
+			log.Printf("发送台区控制命令失败: %v, controlId=%s, planValue=%.2f", err, cmd.controlId, cmd.planValue)
+			// 下发失败不会再有回执：日志置失败，不注册超时；继续尝试其余设备
+			controlLog.ControlStatus = enums.ControlStatusFail
+			controlLog.Reason = fmt.Sprintf("下发控制指令失败: %v", err)
+			if saveErr := s.balanceControlLogRepo.SaveOrUpdateBatch(ctx, []*api.BalanceControlLog{controlLog}); saveErr != nil {
+				log.Printf("保存控制记录失败: %v, logId=%s", saveErr, controlLog.ID)
+			}
+			continue
 		}
+
+		controlLog.HasSendYkCmd = true
+		sentCount++
+
+		if err := s.balanceControlLogRepo.SaveOrUpdateBatch(ctx, []*api.BalanceControlLog{controlLog}); err != nil {
+			log.Printf("保存控制记录失败: %v, logId=%s", err, controlLog.ID)
+			// 保存失败不影响主流程，只记录日志
+		}
+		log.Printf("保存控制记录成功: logId=%s, areaId=%s, controlId=%s, planValue=%.2f", controlLog.ID, courtsId, cmd.controlId, cmd.planValue)
+		sentLogIds = append(sentLogIds, logId)
 	}
 
-	// 保存控制记录
+	// 全部下发失败：管理器置失败（等价单设备原行为）
+	if sentCount == 0 {
+		balanceManager.ManagerProcessStatus = enums.ManagerStatusFailed
+		_ = s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
+		return 0
+	}
+
+	// 至少一台下发成功：进入调节中状态，等待回执
+	balanceManager.ManagerProcessStatus = enums.ManagerStatusInProgress
+	balanceManager.BalanceStatus = enums.BalanceStatusNoBalanceHandling
+	err1 := s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
+	if err1 != nil {
+		log.Printf("更新管理器状态失败: %v, managerId=%s", err1, balanceManager.ID)
+		return sentCount
+	}
+
+	// 对每台已下发设备注册回执超时检测：到点后对账（更新单条日志状态并聚合回管理器）
+	for _, logId := range sentLogIds {
+		s.scheduleCourtsTimeoutCheck(logId)
+	}
+	return sentCount
+}
+
+// genCourtsControlLog 生成台区控制日志（下发/未下发/失败共用）
+func (s *courtsBalanceService) genCourtsControlLog(courtsId string, paramVo *api.BalanceParamVo,
+	balanceManager *api.BalanceManager, cmd *courtsControlCommand, status enums.ControlStatusEnum) *api.BalanceControlLog {
 	now := time.Now()
-	controlLog := &api.BalanceControlLog{
+	return &api.BalanceControlLog{
 		ID:              utils.GenerateUUID(),
 		AreaID:          courtsId,
 		AreaName:        paramVo.AreaName,
 		FeederID:        courtsId,
 		ControlManageID: balanceManager.ID,
-		ControlID:       courtsScuId,
-		ControlName:     storageOutput.ControlAreaName,
+		ControlID:       cmd.controlId,
+		ControlName:     cmd.controlName,
 		BalanceType:     "COURTS", // 台区平衡
-		ControlStatus:   enums.ControlStatusRun,
+		ControlStatus:   status,
 		ControlType:     enums.AssessActive, // 有功控制
-		RealValue:       storageOutput.RealValue,
-		PlanValue:       targetValue,
-		AutoSendValue:   targetValue,
+		RealValue:       cmd.realValue,
+		PlanValue:       cmd.planValue,
+		AutoSendValue:   cmd.planValue,
 		SendTime:        &now,
-		HasSendYkCmd:    true, // 已发送
+		HasSendYkCmd:    status == enums.ControlStatusRun,
 	}
+}
 
-	err = s.balanceControlLogRepo.SaveOrUpdateBatch(ctx, []*api.BalanceControlLog{controlLog})
-	if err != nil {
-		log.Printf("保存控制记录失败: %v, logId=%s", err, controlLog.ID)
-		// 保存失败不影响主流程，只记录日志
-	}
+// scheduleCourtsTimeoutCheck 注册台区控制日志的回执超时检测
+// 方法作用：下发后延迟检查Redis回执，将单条日志状态与管理器状态闭环
+// 必要性：台区路径此前没有超时检测，管理器会永久停留在进行中
+func (s *courtsBalanceService) scheduleCourtsTimeoutCheck(logId string) {
+	scheduler := utils.GetScheduler()
+	scheduler.Schedule("courts_timeout_"+logId, courtsTimeoutMinutes*time.Minute, func() {
+		ctx := context.Background()
+		log.Printf("台区下发%v分钟后对控制指令进行回执检测：%s", courtsTimeoutMinutes, logId)
+		if err := s.balanceControlLogRepo.UpdateControlStatus(ctx, logId); err != nil {
+			log.Printf("台区控制记录回执检测失败: %v, logId=%s", err, logId)
+			return
+		}
+		// 按该管理器下的全部日志对账，聚合回管理器
+		s.refreshCourtsManagerStatus(ctx, logId)
+	})
+}
 
-	log.Printf("保存控制记录成功: logId=%s, areaId=%s, controlId=%s, planValue=%.2f", controlLog.ID, courtsId, courtsScuId, targetValue)
-
-	// 更新管理记录状态为处理中
-	balanceManager.ManagerProcessStatus = enums.ManagerStatusInProgress
-	err1 := s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
-	if err1 != nil {
-		log.Printf("更新管理器状态失败: %v, managerId=%s", err1, balanceManager.ID)
+// refreshCourtsManagerStatus 按控制日志聚合结果更新管理器状态
+// 方法作用：查询日志所属管理器，聚合其下所有日志状态并回写管理器
+// 必要性：多设备参与调控时需要以"全部设备终态"为粒度闭环管理器
+func (s *courtsBalanceService) refreshCourtsManagerStatus(ctx context.Context, logId string) {
+	controlLog, err := s.balanceControlLogRepo.GetByID(ctx, logId)
+	if err != nil || controlLog == nil {
+		log.Printf("查询台区控制记录失败: %v, logId=%s", err, logId)
 		return
 	}
+	s.aggregateCourtsManagerStatus(ctx, controlLog.ControlManageID)
+}
+
+// aggregateCourtsManagerStatus 将某管理器下所有控制日志的终态聚合回管理器
+// 聚合规则：全部 SUCCESS -> COMPLETED+HAS_BALANCE；任一 FAIL/TIME_OUT -> FAILED；仍有 RUN -> 保持进行中
+func (s *courtsBalanceService) aggregateCourtsManagerStatus(ctx context.Context, managerId string) {
+	manager, err := s.balanceManagerRepo.GetByID(ctx, managerId)
+	if err != nil || manager == nil {
+		log.Printf("台区回执聚合：管理器不存在: %s, err=%v", managerId, err)
+		return
+	}
+
+	// 已终态的管理器不再回写
+	if manager.ManagerProcessStatus == enums.ManagerStatusCompleted ||
+		manager.ManagerProcessStatus == enums.ManagerStatusFailed {
+		return
+	}
+
+	logs, err := s.balanceControlLogRepo.ListByManagerIds(ctx, []string{managerId})
+	if err != nil {
+		log.Printf("台区回执聚合：查询控制日志失败: %v, managerId=%s", err, managerId)
+		return
+	}
+
+	pending := 0
+	hasFail := false
+	sentCount := 0
+	for _, item := range logs {
+		switch item.ControlStatus {
+		case enums.ControlStatusRun:
+			pending++
+		case enums.ControlStatusFail, enums.ControlStatusTimeOut:
+			hasFail = true
+		}
+		if item.HasSendYkCmd {
+			sentCount++
+		}
+	}
+
+	// 未下发任何指令（如开关关闭、SCU缺失）：不进入等待回执状态
+	if sentCount == 0 {
+		return
+	}
+
+	now := time.Now()
+	manager.UpdateTime = now
+	if pending > 0 {
+		// 仍有设备未回执，保持进行中
+		return
+	}
+
+	if hasFail {
+		manager.ManagerProcessStatus = enums.ManagerStatusFailed
+	} else {
+		manager.ManagerProcessStatus = enums.ManagerStatusCompleted
+		manager.BalanceStatus = enums.BalanceStatusHasBalance
+	}
+
+	if err := s.balanceManagerRepo.UpdateBalanceManager(ctx, manager); err != nil {
+		log.Printf("台区回执聚合：更新管理器失败: %v, managerId=%s", err, managerId)
+		return
+	}
+	log.Printf("台区回执聚合完成: managerId=%s, status=%s, balanceStatus=%s",
+		managerId, manager.ManagerProcessStatus, manager.BalanceStatus)
+
+	// 失败恢复：限功率指令执行失败时设备侧可能处于未知限功率状态，立即恢复满出力
+	if hasFail {
+		s.restoreCourtsPvLimitByManager(ctx, managerId)
+	}
+}
+
+// isCourtsFlowBusy 判断台区是否存在进行中的调节流程
+// 方法作用：防重入守卫，上一轮下发仍在等待回执时阻止重复下发
+// 必要性：定时任务周期短于指令执行周期时，避免重复下发覆盖前一条指令
+func (s *courtsBalanceService) isCourtsFlowBusy(ctx context.Context, courtsId string, now time.Time) bool {
+	lastManager, err := s.balanceManagerRepo.QueryLastManager(ctx, courtsId)
+	if err != nil || lastManager == nil {
+		return false
+	}
+
+	// 仅关注下发后等待回执的流程
+	// 兼容旧数据：历史记录下发后 BalanceStatus 未置为 NO_BALANCE_HANDLING，仍为 NO_BALANCE
+	if lastManager.ManagerProcessStatus != enums.ManagerStatusInProgress {
+		return false
+	}
+	if lastManager.BalanceStatus != enums.BalanceStatusNoBalanceHandling &&
+		lastManager.BalanceStatus != enums.BalanceStatusNoBalance {
+		return false
+	}
+
+	// 兜底：长时间未收到回执则先对账（可能超时检测未触发，如进程重启），再放行
+	refTime := lastManager.UpdateTime
+	if refTime.IsZero() {
+		refTime = lastManager.CreateTime
+	}
+	if !refTime.IsZero() && now.Sub(refTime) >= courtsInProgressTimeoutMinutes*time.Minute {
+		log.Printf("台区调节流程超过%v分钟未闭环，先对账后放行: courtsId=%s, managerId=%s",
+			courtsInProgressTimeoutMinutes, courtsId, lastManager.ID)
+		s.aggregateCourtsManagerStatus(ctx, lastManager.ID)
+		// 对账后仍未终态（超时检测被跳过等）：强制置失败放行
+		latest, err := s.balanceManagerRepo.GetByID(ctx, lastManager.ID)
+		if err == nil && latest != nil &&
+			latest.ManagerProcessStatus == enums.ManagerStatusInProgress {
+			latest.ManagerProcessStatus = enums.ManagerStatusFailed
+			latest.UpdateTime = now
+			_ = s.balanceManagerRepo.UpdateBalanceManager(ctx, latest)
+		}
+		return false
+	}
+
+	return true
+}
+
+// completeInFlightManagerWhenBalanced 台区已平衡时收尾进行中的调节流程
+// 方法作用：周期判断已平衡，但上一轮调节流程仍在等待回执时，将管理器闭环为已完成
+// 必要性：控制生效后平衡状态自动恢复，若不收尾管理器会永久停留进行中并阻塞后续调节
+func (s *courtsBalanceService) completeInFlightManagerWhenBalanced(ctx context.Context, courtsId string, now time.Time) {
+	lastManager, err := s.balanceManagerRepo.QueryLastManager(ctx, courtsId)
+	if err != nil || lastManager == nil {
+		return
+	}
+	if lastManager.ManagerProcessStatus != enums.ManagerStatusInProgress {
+		return
+	}
+	// 兼容旧数据：历史记录下发后 BalanceStatus 未置为 NO_BALANCE_HANDLING
+	if lastManager.BalanceStatus != enums.BalanceStatusNoBalanceHandling &&
+		lastManager.BalanceStatus != enums.BalanceStatusNoBalance {
+		return
+	}
+
+	lastManager.ManagerProcessStatus = enums.ManagerStatusCompleted
+	lastManager.BalanceStatus = enums.BalanceStatusHasBalance
+	lastManager.UpdateTime = now
+	if err := s.balanceManagerRepo.UpdateBalanceManager(ctx, lastManager); err != nil {
+		log.Printf("台区已平衡收尾管理器失败: %v, managerId=%s", err, lastManager.ID)
+		return
+	}
+	log.Printf("台区已平衡，收尾进行中的调节流程: managerId=%s", lastManager.ID)
 }
 
 // isZero 判断浮点数是否接近零
@@ -911,6 +1142,9 @@ func (s *courtsBalanceService) mockGetLineInfo() *api.DeviceInfoDto {
 func (s *courtsBalanceService) CalcCourtsBalance() error {
 	ctx := context.Background()
 
+	// 光伏限功率超时兜底恢复：防止光伏被长期压制在低出力（独立于台区配置，含已停运台区）
+	s.restoreExpiredCourtsPvLimitAll(ctx)
+
 	// 获取所有运行中的台区ID列表
 	courtsIds, err := s.listRunConfigCourtsIds(ctx)
 	if err != nil {
@@ -951,9 +1185,12 @@ func (s *courtsBalanceService) listRunConfigCourtsIds(ctx context.Context) ([]st
 		return nil, err
 	}
 
-	// 提取台区ID并去重
+	// 提取台区ID并去重（仅限台区类型，避免线路/微网配置误入台区平衡）
 	courtsIdMap := make(map[string]struct{})
 	for _, config := range configs {
+		if config.Type.Label != enums.AreaTypeCourts.Label {
+			continue
+		}
 		if config.AreaId != "" {
 			courtsIdMap[config.AreaId] = struct{}{}
 		}

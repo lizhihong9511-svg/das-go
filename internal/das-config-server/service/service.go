@@ -309,6 +309,15 @@ func (service *service) HistoryOperateService() srv_interface.HistoryOperateServ
 	return NewHistoryOperateService(service)
 }
 
+// UnifiedHistoryService 统一历史（SOE）聚合查询服务。
+//
+// 三源依赖（告警 / 操作 / 故障）都在此装配：
+//   - 告警、操作：DB 直查（historyAlarmService / historyOperateService）
+//   - 故障：HTTP 调 das-fault-server（httpclient.NewFaultClient）
+func (service *service) UnifiedHistoryService() srv_interface.UnifiedHistoryService {
+	return newUnifiedHistoryService(service)
+}
+
 func (service *service) BasicAlarmService() srv_interface.BasicAlarmService {
 	return NewBasicAlarmService(service)
 }
