@@ -75,8 +75,9 @@ func TestAllocateCourtsOutputsLoadDownFallbackToCharging(t *testing.T) {
 	assertCourtsValue(t, "充电桩 target", findTestOutput(list, courtsAreaCharging).TargetValue, -20)
 	// 减载方向光伏不入顺序表，即使有下调能力也保持0
 	assertCourtsValue(t, "光伏 target", findTestOutput(list, courtsAreaPV).TargetValue, 0)
-	// 缺口记在最后一个参与的设备上
-	assertCourtsValue(t, "充电桩 deviation", findTestOutput(list, courtsAreaCharging).Deviation, -25)
+	// 能力不足的未吸收部分不是误差，分配阶段不写入任何偏差值
+	assertCourtsValue(t, "储能 deviation", findTestOutput(list, courtsAreaStorage).Deviation, 0)
+	assertCourtsValue(t, "充电桩 deviation", findTestOutput(list, courtsAreaCharging).Deviation, 0)
 }
 
 // TestAllocateCourtsOutputsLoadUpAllThree counts>0 且三类能力均不足：储能充电 → 充电桩增充 → 光伏弃光依次吃满

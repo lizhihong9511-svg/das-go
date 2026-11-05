@@ -170,9 +170,9 @@ func (s *courtsBalanceService) buildCourtsDeviceCommands(ctx context.Context, co
 
 		remain := allocateCourtsDeviceTargets(devices, output.TargetValue, paramVo.Allot)
 		if !isZero(remain, 2) {
-			log.Printf("设备级下发：设备可调能力不足，未分配调节量 %.2f 记为偏差: courtsId=%s, type=%s",
+			// 未分配到设备的调节量是设备可调能力缺口，不是下发与反馈之间的误差，不写入 Deviation
+			log.Printf("设备级下发：设备可调能力不足，未分配调节量 %.2f（仅记缺口，不计入误差）: courtsId=%s, type=%s",
 				remain, courtsId, output.ControlAreaType)
-			output.Deviation = remain
 		}
 
 		for _, device := range devices {

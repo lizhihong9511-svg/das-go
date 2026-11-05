@@ -479,7 +479,7 @@ func courtsTargetSignByAreaType(areaType string) float32 {
 }
 
 // allocateCourtsOutputs 多设备分配台区总调节值（第一层：跨类型顺序填充）
-// 方法作用：将counts（ΔP_配变）按方向相关的类型顺序换算并分摊到各类型TargetValue，并计算各自Deviation
+// 方法作用：将counts（ΔP_配变）按方向相关的类型顺序换算并分摊到各类型TargetValue
 // 必要性：阶段3支持多设备参与调控；单设备（仅储能有可调范围）场景下与原分配逻辑等价
 // 分配规则（两层）：
 //  1. 第一层（本方法）：按 counts 方向选取顺序表，依次吸收剩余调节量，每类型吸收量受其上下限钳位；
@@ -487,14 +487,31 @@ func courtsTargetSignByAreaType(areaType string) float32 {
 //
 // 顺序填充是"能动用就用到满"，后顺位并非按比例少调，而是在前序能力耗尽后承担剩余全部；
 // 因此光伏排最后不等于少调，需求超过前序能力时它承担的份额反而最大。
-// Deviation为累计到该类型时仍未吸收的部分，最后一台非零者即为本轮缺口（单设备时口径与原逻辑一致）
+//
+// 输出值只表达"计划值"：
+//   - 当前方向无可调能力的类型不参与分配（TargetValue保持原值），不计算误差；
+//   - 供给能力不足时仅分配到能力上限，未吸收部分只记日志，不写入任何输出字段。
+//
+// Deviation语义是"下发值与反馈值的差值"，只能由回执阶段（fillCourtsControlDeviation）
+// 按实测数据填写；分配阶段不得赋值，避免把"计划缺口"误报成"调控误差"。
 func (s *courtsBalanceService) allocateCourtsOutputs(outputList []*api.BalanceOutput, counts float32) {
 	// counts 为 ΔP_配变（正=配变有功需增大），分配时需换算到各设备 target 口径
 	remaining := counts
+	var areaID string
 
 	for _, areaType := range courtsDispatchPriorityByDirection(counts) {
 		output := findCourtsOutputByType(outputList, areaType)
 		if output == nil {
+			continue
+		}
+		if areaID == "" {
+			areaID = output.AreaID
+		}
+
+		// 该类型在当前方向上没有调节能力：不分配、不写任何值，也就不产生误差
+		if !courtsTypeCanAbsorb(output, counts) {
+			log.Printf("台区该类型无可调能力，不参与分配: courtsId=%s, type=%s, counts=%.2f",
+				output.AreaID, areaType, counts)
 			continue
 		}
 
@@ -503,15 +520,34 @@ func (s *courtsBalanceService) allocateCourtsOutputs(outputList []*api.BalanceOu
 		assigned := clampCourtsTarget(sign*remaining, output.UpValue, output.DownValue)
 		output.TargetValue = assigned
 		output.RealValue = assigned
-		// 换算回 ΔP_配变 口径，得到该设备实际吸收量与未吸收部分
+		// 换算回 ΔP_配变 口径，得到该类型实际吸收量与剩余调节需求
 		consumed := sign * assigned
-		output.Deviation = remaining - consumed
 		remaining -= consumed
 
 		if isZero(remaining, 2) {
 			remaining = 0
 		}
 	}
+
+	// 未吸收部分是设备可调能力缺口，不是下发与反馈之间的误差，仅留痕供运维定位
+	if !isZero(remaining, 2) {
+		log.Printf("台区设备可调能力不足，未吸收调节量（仅记缺口，不计入误差）: courtsId=%s, counts=%.2f, 未吸收=%.2f",
+			areaID, counts, remaining)
+	}
+}
+
+// courtsTypeCanAbsorb 判断该类型在 counts 方向上能否承担调节量
+// 方法作用：当前方向上 up/down 恒为0（如该方向的充电桩/光伏）视为无可调能力，直接跳过
+// 必要性：无能力类型既无从下发也无从响应，参与计算只会把"计划缺口"显示成"调控误差"
+func courtsTypeCanAbsorb(output *api.BalanceOutput, counts float32) bool {
+	if output == nil {
+		return false
+	}
+	sign := courtsTargetSignByAreaType(output.ControlAreaType)
+	if sign*counts > 0 {
+		return output.UpValue > 0
+	}
+	return output.DownValue < 0
 }
 
 // calculateCourtsCounts 计算台区控制值
