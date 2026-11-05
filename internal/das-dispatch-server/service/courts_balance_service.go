@@ -36,6 +36,9 @@ type CourtsBalanceService interface {
 	// AdjustPowerForBalance 调节功率（用于模拟主动平衡）
 	AdjustPowerForBalance(ctx context.Context, balanceDto *api.BalanceDto) error
 
+	// AllocateMockOutputs 模拟试算：把台区总调节值分配到各设备类型（储能/光伏/充电桩），不落库
+	AllocateMockOutputs(ctx context.Context, courtsId string, counts float32) []*api.BalanceOutput
+
 	// ListManualControlDevices 查询台区可手动下发的设备清单（储能/光伏/充电桩）
 	ListManualControlDevices(ctx context.Context, areaId string) ([]*api.ControlAreaVo, error)
 
@@ -1513,4 +1516,23 @@ func (s *courtsBalanceService) CalcCurrentBalance(ctx context.Context, item api.
 // AdjustPowerForBalance 调节功率（用于模拟主动平衡）
 func (s *courtsBalanceService) AdjustPowerForBalance(ctx context.Context, balanceDto *api.BalanceDto) error {
 	return s.activeBalanceService.AdjustPower(ctx, balanceDto)
+}
+
+// AllocateMockOutputs 模拟试算：把台区总调节值分配到各设备类型，不落库
+// 方法作用：按当前可调范围生成储能/光伏/充电桩三类输出记录，并复用真实下发链路的
+// allocateCourtsOutputs 完成"跨类型顺序填充"，使试算结果与指令下发口径完全一致
+// 必要性：模拟调控此前只推送台区总量，前端无法展示每类设备的目标值与偏差
+func (s *courtsBalanceService) AllocateMockOutputs(ctx context.Context, courtsId string, counts float32) []*api.BalanceOutput {
+	outputs := make([]*api.BalanceOutput, 0, 3)
+	if courtsId == "" || s.yfkAdapter == nil {
+		return outputs
+	}
+
+	outputs = s.handleCourtsOutputList(ctx, courtsId)
+	if len(outputs) == 0 || isZero(counts, 2) {
+		return outputs
+	}
+
+	s.allocateCourtsOutputs(outputs, counts)
+	return outputs
 }

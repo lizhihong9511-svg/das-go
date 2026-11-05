@@ -775,32 +775,89 @@ func (s *balanceConfigService) MockBalanceVol(ctx context.Context, loadInfoVo *a
 	if err != nil {
 		return nil, fmt.Errorf("调节功率失败: %w", err)
 	}
-	// 验证 NeedRegulateP 不为空，并推送调节值到前端
+
+	// 校验并汇总台区总调节值，统一推送一次（台区场景 ControlEquipments 恒为配变一条）
+	total, err := sumCourtsRegulateValue(balanceDto)
+	if err != nil {
+		return nil, err
+	}
+	s.pushMockBalanceResult(ctx, loadInfoVo.AreaId, loadInfoVo.MessageId, total)
+
+	return balanceDto, nil
+}
+
+// sumCourtsRegulateValue 汇总台区总调节值(kW)
+func sumCourtsRegulateValue(balanceDto *api.BalanceDto) (float32, error) {
+	total := float32(0)
 	for _, dto := range balanceDto.ControlEquipments {
-		if dto.NeedRegulateP == 0 {
-			return nil, fmt.Errorf("主动平衡计算错误，返回值为null")
+		if dto == nil || dto.NeedRegulateP == 0 {
+			return 0, fmt.Errorf("主动平衡计算错误，返回值为null")
 		}
 		// NeedRegulateP 由 TotW(kW) 推导，单位本就是 kW，与前端功率口径一致，不再换算
-		balance := float32(dto.NeedRegulateP)
-		vo := &api.ControlResultVo{
-			Counts:      balance,
-			TargetValue: balance,
-			CourtsValue: balance,
-			LineValue:   0,
-		}
-		topic := fmt.Sprintf("/UIOT/hb/Balance/%s", loadInfoVo.MessageId)
-		msg := api.NewMqttMessageVo(vo)
-		data, _ := json.Marshal(msg)
-		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
-			token := mqttclient.Cli.Publish(topic, 1, false, data)
-			if token.Wait() && token.Error() != nil {
-				log.Printf("MQTT推送调节值失败: %v", token.Error())
-			} else {
-				log.Printf("MQTT推送调节值成功: %s", data)
-			}
-		}
+		total += float32(dto.NeedRegulateP)
 	}
-	return balanceDto, nil
+	return total, nil
+}
+
+// pushMockBalanceResult 推送模拟试算结果到前端
+// 方法作用：一次推送"台区总量 + 各设备类型分配明细"
+// 必要性：多类型设备参与调控后，前端设备面板需要按类型取目标值与偏差；
+// 且同一 messageId 的 topic 不能发多条同结构报文（前端无法区分，后到者覆盖先到者）
+func (s *balanceConfigService) pushMockBalanceResult(ctx context.Context, areaId, messageId string, total float32) {
+	if messageId == "" {
+		log.Printf("模拟调节值推送跳过：messageId 为空, areaId=%s", areaId)
+		return
+	}
+
+	vo := &api.ControlResultVo{
+		Counts:      total,
+		TargetValue: total,
+		CourtsValue: total,
+		LineValue:   0,
+		Outputs:     s.buildMockControlOutputs(ctx, areaId, total),
+	}
+	topic := fmt.Sprintf("/UIOT/hb/Balance/%s", messageId)
+	msg := api.NewMqttMessageVo(vo)
+	data, err := json.Marshal(msg)
+	if err != nil {
+		log.Printf("模拟调节值序列化失败: %v", err)
+		return
+	}
+	if mqttclient.Cli == nil || mqttclient.Cli.Client == nil || !mqttclient.Cli.IsConnected() {
+		return
+	}
+	token := mqttclient.Cli.Publish(topic, 1, false, data)
+	if token.Wait() && token.Error() != nil {
+		log.Printf("MQTT推送调节值失败: %v", token.Error())
+	} else {
+		log.Printf("MQTT推送调节值成功: %s", data)
+	}
+}
+
+// buildMockControlOutputs 生成各设备类型的模拟分配明细
+// 说明：复用真实下发链路的跨类型分配逻辑（储能优先 → 充电桩 → 光伏），
+// 试算只读不落库；可调范围查询失败时区间为 0，此时目标值为 0、偏差等于总量
+func (s *balanceConfigService) buildMockControlOutputs(ctx context.Context, areaId string, total float32) []*api.ControlResultOutputVo {
+	result := make([]*api.ControlResultOutputVo, 0, 3)
+	if s.courtsBalanceService == nil || areaId == "" {
+		return result
+	}
+
+	outputs := s.courtsBalanceService.AllocateMockOutputs(ctx, areaId, total)
+	for _, output := range outputs {
+		if output == nil {
+			continue
+		}
+		result = append(result, &api.ControlResultOutputVo{
+			ControlAreaType: output.ControlAreaType,
+			ControlAreaName: output.ControlAreaName,
+			UpValue:         output.UpValue,
+			DownValue:       output.DownValue,
+			TargetValue:     output.TargetValue,
+			Deviation:       output.Deviation,
+		})
+	}
+	return result
 }
 
 // GetTransformerInfo 查询配变负载信息
@@ -929,31 +986,12 @@ func (s *balanceConfigService) MockBalance(ctx context.Context, loadInfoVo *api.
 		return nil, fmt.Errorf("调节功率失败: %w", err)
 	}
 
-	// 验证 NeedRegulateP 不为空，并推送调节值到前端
-	for _, dto := range balanceDto.ControlEquipments {
-		if dto.NeedRegulateP == 0 {
-			return nil, fmt.Errorf("主动平衡计算错误，返回值为null")
-		}
-		// NeedRegulateP 由 TotW(kW) 推导，单位本就是 kW，与前端功率口径一致，不再换算
-		balance := float32(dto.NeedRegulateP)
-		vo := &api.ControlResultVo{
-			Counts:      balance,
-			TargetValue: balance,
-			CourtsValue: balance,
-			LineValue:   0,
-		}
-		topic := fmt.Sprintf("/UIOT/hb/Balance/%s", loadInfoVo.MessageId)
-		msg := api.NewMqttMessageVo(vo)
-		data, _ := json.Marshal(msg)
-		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
-			token := mqttclient.Cli.Publish(topic, 1, false, data)
-			if token.Wait() && token.Error() != nil {
-				log.Printf("MQTT推送调节值失败: %v", token.Error())
-			} else {
-				log.Printf("MQTT推送调节值成功: %s", data)
-			}
-		}
+	// 校验并汇总台区总调节值，统一推送一次（台区场景 ControlEquipments 恒为配变一条）
+	total, err := sumCourtsRegulateValue(balanceDto)
+	if err != nil {
+		return nil, err
 	}
+	s.pushMockBalanceResult(ctx, loadInfoVo.AreaId, loadInfoVo.MessageId, total)
 
 	return balanceDto, nil
 }
