@@ -1017,9 +1017,68 @@ func joinMapValues(m map[string]any) string {
 	sort.Strings(keys)
 	values := make([]string, 0, len(m))
 	for _, k := range keys {
-		values = append(values, fmt.Sprintf("%v", m[k]))
+		values = append(values, formatParamValue(m[k]))
 	}
 	return strings.Join(values, ",")
+}
+
+// formatParamValue 把参数值格式化成操作记录里可直接阅读的文本
+// 必要性：参数设置/查询的 paras 值是分类型对象 {type,decValue,intValue,floatValue,strValue}，
+// 直接用 %v 会写成 "map[decValue:20 floatValue:0 intValue:0 strValue: type:0]"，
+// 记录里看不出实际下发的数值；这里按 type 取对应字段，只保留真实值（如 "20"）。
+// 非分类型值（总召等场景的普通标量）仍按 %v 输出，保持原行为。
+func formatParamValue(v any) string {
+	typed, ok := v.(map[string]any)
+	if !ok {
+		return fmt.Sprintf("%v", v)
+	}
+	rawType, hasType := typed["type"]
+	if !hasType {
+		return fmt.Sprintf("%v", v)
+	}
+	valueType, ok := toIntValue(rawType)
+	if !ok {
+		return fmt.Sprintf("%v", v)
+	}
+	switch valueType {
+	case model.PWParamValueTypeInt:
+		return fmt.Sprintf("%v", typed["intValue"])
+	case model.PWParamValueTypeFloat:
+		return fmt.Sprintf("%v", typed["floatValue"])
+	case model.PWParamValueTypeStr:
+		if s, ok := typed["strValue"].(string); ok {
+			return s
+		}
+		return fmt.Sprintf("%v", typed["strValue"])
+	default:
+		// PWParamValueTypeDec 及未知类型：按小数取值
+		return fmt.Sprintf("%v", typed["decValue"])
+	}
+}
+
+// toIntValue 宽松整数转换
+// 必要性：type 在直连构造时是 int，经 JSON/Redis 反序列化后是 float64，
+// 统一成 int 再与枚举比较，避免两条链路取值不一致
+func toIntValue(v any) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int32:
+		return int(n), true
+	case int64:
+		return int(n), true
+	case float32:
+		return int(n), true
+	case float64:
+		return int(n), true
+	case json.Number:
+		i, err := n.Int64()
+		if err != nil {
+			return 0, false
+		}
+		return int(i), true
+	}
+	return 0, false
 }
 
 // generateHistoryOperateID 生成 t_history_operate 表的唯一ID

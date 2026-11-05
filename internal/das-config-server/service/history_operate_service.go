@@ -109,7 +109,7 @@ func (s *historyOperateService) GetHisOperateData(c *gin.Context, dto history.Op
 	var recordPage *history.IPageTHistoryOperateVO
 	var voList []*history.THistoryOperateVO
 	for _, record := range resultPage {
-		var vo *history.THistoryOperateVO
+		vo := &history.THistoryOperateVO{}
 		vo.Id = &record.Id
 		vo.Mrid = record.Mrid
 		vo.Time = strconv.FormatInt(record.Time, 10)

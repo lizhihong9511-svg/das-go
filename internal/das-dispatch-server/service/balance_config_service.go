@@ -883,6 +883,7 @@ func (s *balanceConfigService) buildMockControlOutputs(ctx context.Context, area
 			UpValue:         output.UpValue,
 			DownValue:       output.DownValue,
 			TargetValue:     output.TargetValue,
+			RealValue:       output.RealValue,
 			Deviation:       output.Deviation,
 		})
 	}

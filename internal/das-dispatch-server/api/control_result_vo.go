@@ -17,6 +17,10 @@ type ControlResultOutputVo struct {
 	DownValue float32 `json:"downValue"`
 	// TargetValue 本轮该类型分得的目标调节值(kW)
 	TargetValue float32 `json:"targetValue"`
+	// RealValue 该类型实际执行值(kW)
+	// 必要性：与 /balance/getLastParam 的 outputs.realValue 保持同口径，
+	// 前端用同一套字段渲染试算结果与实时结果，缺该字段会导致两处回显不一致
+	RealValue float32 `json:"realValue"`
 	// Deviation 该类型吸收后仍未消纳的余量(kW)，0 表示需求已被完全吸收
 	Deviation float32 `json:"deviation"`
 }
