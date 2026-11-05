@@ -124,6 +124,12 @@ func (s *courtsBalanceService) DoCalcCourts(ctx context.Context, courtsId string
 		return nil, fmt.Errorf("查询配变信息失败: %w", err)
 	}
 
+	// 按优先级从高到低遍历：flag 保证只有第一个越限指标产生调节量，
+	// 而数据库查询未加排序，若顺序不定则"实际采用的调节量"可能来自低优先级指标
+	sort.SliceStable(configList, func(i, j int) bool {
+		return configList[i].PriorityLevel.Code < configList[j].PriorityLevel.Code
+	})
+
 	inputVoList := make([]*api.BalanceInputVo, 0)
 	flag := true
 	dataInvalid := false
@@ -154,7 +160,7 @@ func (s *courtsBalanceService) DoCalcCourts(ctx context.Context, courtsId string
 			vo.RealValue = "--"
 			vo.DataInvalid = true
 			dataInvalid = true
-			log.Printf("台区实时数据无效，标识=%s, courtsId=%s, deviceId=%s", config.Identifier.Key, courtsId, deviceInfo.Id)
+			log.Printf("台区实时数据无效，跳过该指标判定: 标识=%s, courtsId=%s, deviceId=%s", config.Identifier.Key, courtsId, deviceInfo.Id)
 		} else {
 			vo.RealValue = fmt.Sprintf("%f", *realValue)
 			vo.RealNumValue = *realValue
@@ -232,12 +238,26 @@ func (s *courtsBalanceService) TaskCalcCourts(ctx context.Context, courtsId stri
 	}
 
 	// 2、数据有效性守卫
-	// 任一输入指标实时数据无效（质量码非1/查询失败/解析失败）时，其调节值恒为0，
-	// 但 0 只代表"无法判断"，不代表台区已平衡；此时必须跳过本轮，
-	// 否则会误判已平衡并执行恢复光伏满出力等撤销动作，风险远高于不下发
+	// 数据无效的指标只跳过其自身判定，不影响其余指标：
+	// 调节量本就按单个指标独立计算（CalcCourtControlValue 只用当前指标的 config），
+	// DoCalcCourts 中也已用 realValue != nil 拦住无效指标，不会污染其他指标。
+	// 唯一必须整轮跳过的情况：全部指标都无效，此时没有任何指标参与判定，结论无从得出。
 	if paramVo.DataInvalid {
-		log.Printf("台区实时数据存在无效指标，本轮跳过平衡判定与下发: courtsId=%s", courtsId)
-		return paramVo, nil
+		invalidKeys := make([]string, 0, len(paramVo.Inputs))
+		validCount := 0
+		for _, inputVo := range paramVo.Inputs {
+			if inputVo.DataInvalid {
+				invalidKeys = append(invalidKeys, inputVo.Identifier.Key)
+				continue
+			}
+			validCount++
+		}
+		if validCount == 0 {
+			log.Printf("台区全部指标实时数据无效，无可判定指标，本轮跳过: courtsId=%s, 无效标识=%v", courtsId, invalidKeys)
+			return paramVo, nil
+		}
+		log.Printf("台区部分指标实时数据无效，跳过这些指标的判定，其余指标照常判断: courtsId=%s, 无效标识=%v",
+			courtsId, invalidKeys)
 	}
 
 	// 3、判断是否全部平衡
@@ -258,8 +278,13 @@ func (s *courtsBalanceService) TaskCalcCourts(ctx context.Context, courtsId stri
 		// 已平衡：将进行中的调节流程收尾为完成（控制已生效）
 		s.completeInFlightManagerWhenBalanced(ctx, courtsId, now)
 		courtsBalanceManager = s.handleCourtsBalanceManagerWhenInBalance(ctx, courtsId, now)
-		// 光伏恢复：本轮台区已平衡，不再需要限功率，若设备侧仍处于限功率状态则恢复满出力
-		s.restoreCourtsPvLimit(ctx, courtsId, "台区已平衡，恢复光伏满出力")
+		// 光伏恢复：本轮已判定平衡，不再需要限功率，若设备侧仍处于限功率状态则恢复满出力
+		// 但存在无效指标时恢复满出力等于用不完整数据做撤销动作，故本轮只记录不恢复
+		if paramVo.DataInvalid {
+			log.Printf("台区判定为已平衡，但存在无效指标，暂不恢复光伏满出力: courtsId=%s", courtsId)
+		} else {
+			s.restoreCourtsPvLimit(ctx, courtsId, "台区已平衡，恢复光伏满出力")
+		}
 	} else {
 		// 防重入：上一轮调节流程仍在等待回执时跳过本轮，避免重复下发覆盖指令
 		if s.isCourtsFlowBusy(ctx, courtsId, now) {

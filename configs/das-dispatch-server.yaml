@@ -120,26 +120,12 @@ calc-url: "localhost:5000/calc"
 
 # 主动平衡配置
 balance:
-  # 注意两点，否则配置会被静默忽略（一直用代码默认值）：
-  # 1. 层级：代码结构是 balance.line.xxx，键必须挂在 line: 下面；
-  # 2. 键名：viper.Unmarshal + mapstructure 是按"忽略大小写的全等"匹配 tag，
-  #    不会把 kebab-case 转成 camelCase，所以键名必须写成 tag 的驼峰形式
-  #    （courtsDispatchMode，而不是 courts-dispatch-mode）。
   line:
     # 【线路/馈线】自动下发遥控开关
-    # 作用范围：线路平衡定时任务的自动下发 + 馈线手动下发（SendLbYkCmd）
-    # 与台区开关 courtsAutoSendYk 相互独立，可以只开一个
-    # 默认 false，此时线路平衡只计算不发送，馈线手动下发会被拒绝
     autoSendYk: false
     # 【台区】自动下发遥控开关
-    # 作用范围：仅台区平衡定时任务的下发（SCU聚合与设备级下发均受控）
-    # 与线路开关 autoSendYk 相互独立；台区人工下发由 manualSendYk 控制
-    # 默认 false：台区只计算、落控制记录，不向设备发送任何遥控指令，日志会打印"待下发指令[未发送]"
-    # 现场确认 courtsDeviceProps 属性名无误后再置 true
     courtsAutoSendYk: true
     # 台区手动下发遥控开关（与两个自动下发开关均独立，只影响台区）
-    # 仅作用于台区人工下发（SendManualControl）；馈线手动下发 SendLbYkCmd 仍受 autoSendYk 控制
-    # true：允许台区手动下发；false：直接拒绝，返回 "manualSendYk=false"
     manualSendYk: true
     # 电压查询表达式，默认"Ua/Uab1"
     queryVoltageProp: "Ua/Uab1"
@@ -147,9 +133,6 @@ balance:
     courtsDispatchMode: "DEVICE"
     # 设备级下发属性名覆盖（可选）：key 为可控区域类型
     # 不配置时沿用SCU聚合属性名（储能 TotW_Set_StorageD，充电桩 targetPower）
-    # 现场已确认设备本体属性名：储能 PhW_Set，光伏 P_LimVal，充电桩 P_LimVal
-    # 仅作用于 DEVICE 模式下直接控制设备本体的指令；SCU 聚合下发仍用策略默认属性名
-    # key 大小写不敏感（viper 会把嵌套 key 统一小写，代码侧已做归一化）
     courtsDeviceProps:
       StorageDevice: "PhW_Set"
       PhotoVoltaicDevice: "P_LimVal"
