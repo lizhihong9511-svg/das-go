@@ -81,11 +81,6 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
-		// Redis客户端设置到store层（供Repository使用）
-		if service.GetGlobalRedisClient() != nil {
-			storeIns.SetRedisClient(service.GetGlobalRedisClient())
-		}
-
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
 		err = sky.New(&sky.Options{
@@ -107,6 +102,13 @@ func run(opts *options.Options) app.RunFunc {
 		err = initRedis(opts.RedisOptions)
 		if err != nil {
 			return err
+		}
+
+		// Redis客户端注入store层（供Repository使用）
+		// 必要性：必须放在 initRedis 之后，此前放在 initRedis 之前，此时全局客户端恒为 nil，
+		// 导致 datastore.redisClient 一直为空，Repository 读取数采回执时报"redis客户端未初始化"
+		if redisCli := service.GetGlobalRedisClient(); redisCli != nil {
+			storeIns.SetRedisClient(redisCli)
 		}
 
 		// MQTT
@@ -132,6 +134,8 @@ func run(opts *options.Options) app.RunFunc {
 		service.SetCalcOverLoadedMinutes(opts.BalanceOptions.Line.CalcOverLoadedMinutes)
 		// 设置是否自动发送遥控指令
 		service.SetAutoSendYk(opts.BalanceOptions.Line.AutoSendYk)
+		// 设置是否允许台区手动下发遥控指令（与自动下发开关独立）
+		service.SetManualSendYk(opts.BalanceOptions.Line.ManualSendYk)
 		// 设置台区下发模式（SCU聚合下发 / DEVICE设备级下发）
 		service.SetCourtsDispatchMode(opts.BalanceOptions.Line.CourtsDispatchMode)
 		// 设置设备级下发属性名覆盖（云辅控确认设备本体属性名后按需配置）

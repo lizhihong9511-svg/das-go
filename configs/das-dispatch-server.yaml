@@ -120,6 +120,17 @@ calc-url: "localhost:5000/calc"
 
 # 主动平衡配置
 balance:
+  # 注意层级：代码结构为 balance.line.xxx / balance.scheduledTask.xxx，
+  # viper 解码按 mapstructure tag 匹配，直挂 balance 下的键（如下面的 query-voltage-prop）
+  # 实际不会被读到，一直是默认值 —— 需要生效请挪到 line: 下面。
+  line:
+    # 自动下发遥控开关：管自动平衡流程的下发，以及馈线手动下发（SendLbYkCmd）
+    # 默认 false，此时不发送任何遥控指令，馈线手动下发会被拒绝
+    autoSendYk: false
+    # 台区手动下发遥控开关（与自动下发 autoSendYk 相互独立，只影响台区）
+    # 仅作用于台区人工下发（SendManualControl）；馈线手动下发 SendLbYkCmd 仍受 autoSendYk 控制
+    # true：允许台区手动下发；false：直接拒绝，返回 "manualSendYk=false"
+    manualSendYk: true
   # 电压查询表达式，默认"Ua/Uab1"
   query-voltage-prop: "Ua/Uab1"
   # 台区下发模式：SCU=按设备类型聚合下发到台区SCU（默认）；DEVICE=类型目标再分配到单台设备后直接控制设备

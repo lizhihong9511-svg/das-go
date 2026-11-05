@@ -49,15 +49,17 @@ func SetCourtsPvLimitMaxMinutes(minutes int) {
 
 // courtsPvLimitPercent 将光伏功率下调目标换算为"占额定容量"的限功率百分比
 // 方法作用：current 当前发电功率(kW)、rated 额定容量(kW)、delta 本轮调节量(kW，负值为降出力)
-// 返回：(百分比, 是否可下发)
+// 返回：(目标有功功率绝对值kW, 百分比, 是否可下发)
 // 必要性：光伏只能按百分比限功率，内部计算仍统一用 kW，仅在最终下发时换算，避免百分比渗透到分配算法
 // 说明：
 //  1. 调节量非负（上调）时不可下发：光伏物理上无法增大出力；
 //  2. 分母优先取额定容量；台账缺失时退化为"当前发电功率"，即降出力比例语义；
 //  3. 结果钳位在 [0,100]，100 表示不限功率。
-func courtsPvLimitPercent(current, rated, delta float32) (float32, bool) {
+//  4. 同时返回目标功率绝对值：方案值对光伏是百分比、对储能/充电桩是调节量，口径不统一，
+//     只有把绝对目标功率一并落到控制记录，遥测采回来的实测功率才能直接与之比较算偏差
+func courtsPvLimitPercent(current, rated, delta float32) (float32, float32, bool) {
 	if delta >= 0 || isZero(delta, 2) {
-		return 0, false
+		return 0, 0, false
 	}
 	if current < 0 {
 		current = 0
@@ -72,7 +74,7 @@ func courtsPvLimitPercent(current, rated, delta float32) (float32, bool) {
 	if denominator <= 0 {
 		denominator = current
 		if denominator <= 0 {
-			return 0, false
+			return 0, 0, false
 		}
 		log.Printf("光伏限功率：额定容量缺失，按当前发电功率折算百分比: current=%.2f, target=%.2f", current, target)
 	}
@@ -86,11 +88,19 @@ func courtsPvLimitPercent(current, rated, delta float32) (float32, bool) {
 			current, rated, target, percent)
 		percent = 100
 	}
-	return float32(math.Round(float64(percent)*100) / 100), true
+	percent = float32(math.Round(float64(percent)*100) / 100)
+
+	// 目标功率按"最终下发的百分比"反算：percent 经过两位小数与上限钳位后，
+	// 直接用钳位前的 target 会与设备实际执行的目标出现偏差，反算才能保证两者严格自洽
+	targetPower := float32(math.Round(float64(denominator*percent/100)*100) / 100)
+	return targetPower, percent, true
 }
 
 // newCourtsPvDeviceCommand 构建设备级光伏限功率指令（按单台设备额定容量换算百分比）
-func newCourtsPvDeviceCommand(output *api.BalanceOutput, device *courtsDeviceTarget, percent float32) *courtsControlCommand {
+// targetPower 为目标有功功率绝对值(kW)，仅用于遥测采样后计算调控偏差；恢复满出力时无确定目标，传 0
+func newCourtsPvDeviceCommand(output *api.BalanceOutput, device *courtsDeviceTarget,
+	targetPower, percent float32) *courtsControlCommand {
+
 	name := device.DeviceName
 	if name == "" {
 		name = output.ControlAreaName
@@ -104,6 +114,7 @@ func newCourtsPvDeviceCommand(output *api.BalanceOutput, device *courtsDeviceTar
 		value:           fmt.Sprintf("%.2f", percent),
 		planValue:       percent,
 		realValue:       device.CurrentPower,
+		targetPower:     targetPower,
 		percent:         percent,
 	}
 }
@@ -132,7 +143,8 @@ func (s *courtsBalanceService) buildCourtsPvRestoreCommands(ctx context.Context,
 
 	cmds := make([]*courtsControlCommand, 0, len(devices))
 	for _, device := range devices {
-		cmds = append(cmds, newCourtsPvDeviceCommand(output, device, courtsPvRestorePercent))
+		// 恢复满出力没有确定的功率目标（实际出力受光照制约），targetPower 置 0 不参与偏差计算
+		cmds = append(cmds, newCourtsPvDeviceCommand(output, device, 0, courtsPvRestorePercent))
 	}
 	return cmds, nil
 }

@@ -321,12 +321,12 @@ func (c *BalanceConfigController) GetControlList(ctx *gin.Context) {
 
 // SendControlValue godoc
 // @Summary     下发调节命令值
-// @Description 下发调节命令值到设备
+// @Description 手动下发调节命令值，逐台直接控制设备本体（储能/光伏/充电桩），并落控制日志、进入回执闭环
 // @Tags        设备管理
 // @Accept      json
 // @Produce     json
-// @Param       list body []api.ControlAreaVo true "控制区域列表"
-// @Success     200 {object} response.ApiResult{data=bool} "下发成功"
+// @Param       list body []api.ControlAreaVo true "控制区域列表（ctlActivePower 为设备目标有功功率，单位kW）"
+// @Success     200 {object} response.ApiResult{data=api.ManualControlResultVo} "下发结果"
 // @Router      /balance/sendControlValue [post]
 func (c *BalanceConfigController) SendControlValue(ctx *gin.Context) {
 	var list []*api.ControlAreaVo

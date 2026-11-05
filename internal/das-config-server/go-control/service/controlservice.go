@@ -476,8 +476,12 @@ func (s *ControlService) SendPWParamCmd(req model.PWParamReqInfo) (string, error
 		return "", fmt.Errorf("传入的操作类型(type)不支持！")
 	}
 
-	// 设置时间戳
-	req.Time = time.Now().UnixMilli()
+	// 设置时间戳：仅在调用方未提供时补全。
+	// Time 参与 v2 HMAC 签名，HTTP 客户端若已按原始 Time 自签，这里必须保留其值，
+	// 否则服务端覆盖后验签必然失败（SendSetCmd 已是"仅补零"口径，此处对齐）。
+	if req.Time == 0 {
+		req.Time = time.Now().UnixMilli()
+	}
 
 	// F2:系统身份消息统一 HMAC 签名
 	if err := s.signSystemMsgIfNeeded(&req.ReqInfo, util2.PWParamDataDigest(req.Data)); err != nil {
@@ -545,6 +549,13 @@ func (s *ControlService) SendSetCmd(req model.SetpointReqInfo) error {
 func (s *ControlService) signSystemMsgIfNeeded(reqInfo *model.ReqInfo, dataDigest string) error {
 	if !util2.NewYKCommonUtil().SkipUserCheck(reqInfo.Operator) {
 		return nil // 普通用户消息,无需签名
+	}
+	// AUTH_MODE=off:接收方(checkControlAuth/HandleMsg)已整体跳过鉴权与验签,
+	// 发送方也不再补签 —— 该模式下允许完全不配置 DAS_GO_CONTROL_SYSTEM_SECRET。
+	// 仅限本地/联调调试,日志会在降级时打 ERROR 告警(见 util.GetAuthMode)。
+	if util2.GetAuthMode() == util2.AuthModeOff {
+		log.Printf("[AUTH-OFF] 系统身份消息签名已跳过(AUTH_MODE=off,无需密钥),operator=%s, uuid=%s", reqInfo.Operator, reqInfo.UUID)
+		return nil
 	}
 	// 已有签名(外部 HTTP 客户端自带),不覆盖,留给接收方验签。
 	// 注意:v2 的 taskId/nonce 也参与签名,所以客户端必须自己把这两个字段

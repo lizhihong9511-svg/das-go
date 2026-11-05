@@ -349,12 +349,15 @@ func allocateCourtsDeviceTargets(devices []*courtsDeviceTarget, target float32, 
 	}
 
 	for round := 0; round < len(devices)+1 && len(candidates) > 0 && !isZero(remaining, 2); round++ {
+		// 本轮待分配量快照：权重与份额都必须基于同一份基数，
+		// 若在循环内使用已被扣减的 remaining 计算 share，会造成比例失真且余量无法在有限轮次内收敛
+		roundRemaining := remaining
 		weights := make([]float32, len(candidates))
 		totalWeight := float32(0)
 		for i, device := range candidates {
 			weight := float32(1) // 均分
 			if allot.Key != enums.AllotAdjustMean.Key {
-				weight = courtsDeviceRemain(device, remaining) // 按可调能力
+				weight = courtsDeviceRemain(device, roundRemaining) // 按可调能力
 			}
 			weights[i] = weight
 			totalWeight += weight
@@ -366,8 +369,8 @@ func allocateCourtsDeviceTargets(devices []*courtsDeviceTarget, target float32, 
 		progressed := false
 		next := make([]*courtsDeviceTarget, 0, len(candidates))
 		for i, device := range candidates {
-			share := remaining * weights[i] / totalWeight
-			available := courtsDeviceRemain(device, remaining)
+			share := roundRemaining * weights[i] / totalWeight
+			available := courtsDeviceRemain(device, roundRemaining)
 			amount := float32(share)
 			if math.Abs(float64(amount)) > float64(available) {
 				amount = float32(math.Copysign(float64(available), float64(share)))

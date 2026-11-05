@@ -751,3 +751,43 @@ type HasControlVO struct {
 	// Reason 原因
 	Reason string `json:"reason"`
 }
+
+// CourtsControlVO 台区回执结果推送VO
+// 必要性：馈线的 HasControlVO 表达的是"下发时刻的指令"，而台区推送的是"回执聚合后的终态结果"，
+// 两者语义不同，且台区需要 managerProcessStatus/balanceStatus 才能让前端判断调节成败，因此单独定义
+type CourtsControlVO struct {
+	// AreaTypeEnum 区域类型（固定为 COURTS）
+	AreaTypeEnum enums.AreaTypeEnum `json:"areaTypeEnum"`
+
+	// AreaId 台区ID
+	AreaId string `json:"areaId"`
+
+	// AreaName 台区名称
+	AreaName string `json:"areaName"`
+
+	// ControlManageId 管理器ID（本轮调节的唯一标识）
+	ControlManageId string `json:"controlManageId"`
+
+	// ManagerProcessStatus 管理器流程状态：IN_PROGRESS/COMPLETED/FAILED
+	ManagerProcessStatus enums.ManagerProcessStatusEnum `json:"managerProcessStatus"`
+
+	// BalanceStatus 平衡状态：HAS_BALANCE/NO_BALANCE_HANDLING
+	BalanceStatus enums.BalanceStatus `json:"balanceStatus"`
+
+	// ControlValue 本轮总调节值
+	ControlValue float32 `json:"controlValue"`
+
+	// SendControlTime 本轮下发时间
+	SendControlTime *time.Time `json:"sendControlTime"`
+
+	// BalanceControlLogs 逐台设备的回执明细
+	BalanceControlLogs []*BalanceControlLog `json:"balanceControlLogs"`
+
+	// Reason 聚合原因（如失败台数、超时台数）
+	Reason string `json:"reason"`
+
+	// PushType 推送类型：RECEIPT-回执聚合结果（默认）/ RESULT-遥测调控结果
+	// 必要性：同一 ControlManageId 会先后推送两次（回执一次、遥测采样一次），
+	// 前端必须能区分，否则会把回执报文里的 ControlValue=0 当成真实响应值
+	PushType string `json:"pushType,omitempty"`
+}

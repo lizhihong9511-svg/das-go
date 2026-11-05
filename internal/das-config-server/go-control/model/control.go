@@ -688,6 +688,67 @@ type PWBaseData struct {
 	Paras    map[string]any `json:"paras"`
 }
 
+// 配网参数值类型（语义与设点 SetpointReqData 的 type 保持一致）
+const (
+	PWParamValueTypeDec   = 0 // 小数
+	PWParamValueTypeInt   = 1 // 整型
+	PWParamValueTypeFloat = 2 // 浮点
+	PWParamValueTypeStr   = 3 // 位串
+)
+
+// NewPWParamValue 按设点 type 语义构造配网参数值对象，形如 {type:2, floatValue:100}。
+//
+// 为什么返回 map 而不是 struct：Paras 是 map[string]any，收方反序列化后嵌套值也是
+// map[string]any，只有收发两侧都用 map，json.Marshal 才会输出同一段 JSON（map key 有序）；
+// 若发方用 struct，会按字段声明顺序输出，与收方重排后的结果不一致，
+// PWParamDataDigest 对不上，验签必然失败。
+//
+// 四个值字段始终输出，与数采约定保持一致（同 SetpointReqData，不加 omitempty）。
+func NewPWParamValue(valueType int, value any) map[string]any {
+	v := map[string]any{
+		"type":       valueType,
+		"decValue":   float64(0),
+		"intValue":   0,
+		"floatValue": float64(0),
+		"strValue":   "",
+	}
+	switch valueType {
+	case PWParamValueTypeDec:
+		v["decValue"] = anyToFloat64(value)
+	case PWParamValueTypeInt:
+		v["intValue"] = int(anyToFloat64(value))
+	case PWParamValueTypeFloat:
+		// 统一用 float64 承载，避免 float32 截断导致收发两侧摘要不一致
+		v["floatValue"] = anyToFloat64(value)
+	case PWParamValueTypeStr:
+		if s, ok := value.(string); ok {
+			v["strValue"] = s
+		} else {
+			v["strValue"] = fmt.Sprint(value)
+		}
+	}
+	return v
+}
+
+// anyToFloat64 宽松数值转换，无法识别时返回 0
+func anyToFloat64(value any) float64 {
+	switch v := value.(type) {
+	case float64:
+		return v
+	case float32:
+		return float64(v)
+	case int:
+		return float64(v)
+	case int64:
+		return float64(v)
+	case string:
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return f
+		}
+	}
+	return 0
+}
+
 // PWCallReqInfo 总召请求信息
 type PWCallReqInfo struct {
 	ReqInfo

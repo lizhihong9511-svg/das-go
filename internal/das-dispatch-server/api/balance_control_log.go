@@ -77,6 +77,25 @@ type BalanceControlLog struct {
 	// 是否已经下发yk命令
 	HasSendYkCmd bool `json:"hasSendYkCmd" gorm:"column:has_send_yk_cmd"`
 
+	// 设备类型（储能/光伏/充电桩，与 courtsAreaStorage 等口径一致）
+	// 必要性：遥测采样要按设备类型选择实时功率遥测点，前端也要按类型分组展示
+	ControlAreaType string `json:"controlAreaType" gorm:"column:control_area_type"`
+
+	// TargetPower 目标有功功率绝对值(kW)
+	// 必要性：PlanValue 对储能/充电桩是"调节量"、对光伏是"限功率百分比"，两者口径不同，
+	// 只有下发时一并记下绝对目标值，才能让"调控偏差 = ControlValue - TargetPower"对所有类型统一成立
+	TargetPower float32 `json:"targetPower" gorm:"column:target_power"`
+
+	// SampleTime 最近一次遥测采样时间；非空表示该设备的采样流程已结束
+	SampleTime *time.Time `json:"sampleTime" gorm:"column:sample_time"`
+
+	// SampleStatus 采样状态：SAMPLED-已采到刷新后的值 / STALE-遥测未刷新 / NO_DATA-无遥测数据
+	SampleStatus string `json:"sampleStatus" gorm:"column:sample_status"`
+
+	// Deviation 调控偏差(kW)：ControlValue - TargetPower
+	// 仅在采样状态为 SAMPLED 时下发，非数据库字段
+	Deviation *float32 `json:"deviation" gorm:"-"`
+
 	// 设备类型（非数据库字段）
 	Type enums.EquipmentTypeEnum `json:"type" gorm:"-"`
 }

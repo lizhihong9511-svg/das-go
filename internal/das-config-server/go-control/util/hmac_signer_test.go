@@ -272,6 +272,24 @@ func TestDigestStableAcrossJSONRoundTrip(t *testing.T) {
 		},
 	}
 	roundTrip(t, pwparam, func(v *model.PWParamReqInfo) string { return PWParamDataDigest(v.Data) })
+
+	// 参数:paras 值为带类型对象(沿用设点 type 语义,四字段全量输出)
+	// 发送侧构造的 map 与接收侧反序列化出的 map 必须序列化出同一段 JSON,否则验签会失败
+	pwparamTyped := &model.PWParamReqInfo{
+		ReqInfo: model.ReqInfo{Code: "PWParamSetReq", Operator: "@@SCHEDULEDTASK@@", UUID: "u"},
+		Data: model.PWParamReqData{
+			PWBaseData: model.PWBaseData{DeviceId: "DEV-004", Paras: map[string]any{
+				"TotW_Set_StorageD": model.NewPWParamValue(model.PWParamValueTypeDec, 100.5),
+				"intPara":           model.NewPWParamValue(model.PWParamValueTypeInt, 5),
+				"floatPara":         model.NewPWParamValue(model.PWParamValueTypeFloat, -0.1),
+				"strPara":           model.NewPWParamValue(model.PWParamValueTypeStr, "abc"),
+			}},
+			Area:       "0",
+			IsActivate: 1,
+			Type:       1,
+		},
+	}
+	roundTrip(t, pwparamTyped, func(v *model.PWParamReqInfo) string { return PWParamDataDigest(v.Data) })
 }
 
 // TestSignedMessageSurvivesJSONTransport 签名后再经 JSON 传输,验签仍须通过

@@ -113,6 +113,20 @@ func GetAutoSendYk() bool {
 	return autoSendYk
 }
 
+var manualSendYk bool
+
+// SetManualSendYk 设置是否允许台区手动下发遥控指令
+// 与 autoSendYk 相互独立：autoSendYk 管自动平衡流程的下发以及馈线手动下发（SendLbYkCmd），
+// manualSendYk 只管台区人工触发的下发（SendManualControl）。
+func SetManualSendYk(v bool) {
+	manualSendYk = v
+}
+
+// GetManualSendYk 获取是否允许台区手动下发遥控指令
+func GetManualSendYk() bool {
+	return manualSendYk
+}
+
 var balanceNodeNum int
 
 // SetBalanceNodeNum 设置需要几个台区进行馈线平衡

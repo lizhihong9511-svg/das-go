@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/utils"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/enums"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/store/mqttclient"
 )
 
 // CourtsBalanceService 台区平衡服务接口
@@ -33,6 +35,12 @@ type CourtsBalanceService interface {
 
 	// AdjustPowerForBalance 调节功率（用于模拟主动平衡）
 	AdjustPowerForBalance(ctx context.Context, balanceDto *api.BalanceDto) error
+
+	// ListManualControlDevices 查询台区可手动下发的设备清单（储能/光伏/充电桩）
+	ListManualControlDevices(ctx context.Context, areaId string) ([]*api.ControlAreaVo, error)
+
+	// SendManualControl 手动下发控制值：逐台直接控制设备本体
+	SendManualControl(ctx context.Context, req *api.ManualControlReqVo, token string) (*api.ManualControlResultVo, error)
 }
 
 const (
@@ -40,10 +48,9 @@ const (
 	CalculateLbIntervalMinutes = 5
 	// ClearManagerIntervalMinutes 清除管理记录间隔（2分钟）
 	ClearManagerIntervalMinutes = 2
-	// courtsTimeoutMinutes 下发后回执超时检测分钟数
-	courtsTimeoutMinutes = 3
 	// courtsInProgressTimeoutMinutes 进行中流程的兜底超时分钟数（超时后强制对账并放行下一轮）
 	courtsInProgressTimeoutMinutes = 10
+	// 回执检测的检测点与截止时间统一见 controlResultCheckOffsets、controlResultTimeout
 )
 
 // courtsBalanceService 台区平衡服务实现
@@ -372,9 +379,35 @@ func getXnyTypeDescription(xnyType string) string {
 	}
 }
 
-// courtsDispatchPriority 台区多设备分配优先级（阶段3）
-// 储能优先吸收全部调节量，不足/超出部分依次分摊给光伏、充电桩
-var courtsDispatchPriority = []string{"StorageDevice", "PhotoVoltaicDevice", "ChargingGun"}
+// 台区多设备分配：第一层——跨设备类型的顺序填充（阶段3）
+// 方法作用：按成本与可逆性确定各类型参与调节的先后顺序，前序类型吃满自身可调能力后余量顺延
+// 必要性：三类设备能力量纲同为kW，但成本/可逆性/政策口径不可比，不能用比例分摊代替顺序
+// 排序依据：
+//  1. 储能：调节无发电损失、双向可逆，优先承担全部量；
+//  2. 充电桩：仅影响充电需求，下一轮可恢复，次之；
+//  3. 光伏：弃光有发电损失与消纳考核代价，仅在"需增大配变有功"方向作兜底最后承担。
+//
+// 说明：光伏 UpValue 恒为0（物理上只能降出力、不能超发），"需减小配变有功"方向它无法承担
+// 任何调节量，故该方向不列入顺序表，避免空转一轮。
+// 该方向光伏唯一可用的手段是"解除此前的限功率"：若设备侧仍处于限功率状态，sendCourtsControlCmd
+// 会因 TargetValue 为0且 pvLimited 为真补发恢复指令（恢复满出力），效果等价于增出力。
+// 第二层（同一类型内多台设备）由 allocateCourtsDeviceTargets 按各设备可调能力比例水填充。
+var (
+	// courtsDispatchPriorityLoadDown counts<0（需减小配变有功）：储能放电 → 充电桩降充电功率
+	courtsDispatchPriorityLoadDown = []string{courtsAreaStorage, courtsAreaCharging}
+	// courtsDispatchPriorityLoadUp counts>0（需增大配变有功）：储能充电 → 充电桩增充电功率 → 光伏弃光兜底
+	courtsDispatchPriorityLoadUp = []string{courtsAreaStorage, courtsAreaCharging, courtsAreaPV}
+)
+
+// courtsDispatchPriorityByDirection 按 ΔP_配变 方向选取第一层跨类型分配顺序
+// 方法作用：counts<0 走减载方向顺序表，counts>0（含0）走增载方向顺序表
+// 必要性：两个方向上各设备能否承担调节量不同（光伏仅单向可用），顺序表必须区分方向
+func courtsDispatchPriorityByDirection(counts float32) []string {
+	if counts < 0 {
+		return courtsDispatchPriorityLoadDown
+	}
+	return courtsDispatchPriorityLoadUp
+}
 
 // findCourtsOutputByType 按可控区域类型查找输出记录
 func findCourtsOutputByType(outputList []*api.BalanceOutput, areaType string) *api.BalanceOutput {
@@ -386,27 +419,45 @@ func findCourtsOutputByType(outputList []*api.BalanceOutput, areaType string) *a
 	return nil
 }
 
-// allocateCourtsOutputs 多设备分配台区总调节值
-// 方法作用：将counts按优先级分摊到各可控设备的TargetValue，并计算各自Deviation
+// courtsTargetSignByAreaType 返回"ΔP_配变 → 设备 target"的换算系数。
+// 配变有功增大 ⇔ 设备少注入：储能/光伏 target 取负（负=充电/降出力）；
+// 充电桩充电会增加台区负荷、使配变有功增大，故取正。
+func courtsTargetSignByAreaType(areaType string) float32 {
+	if areaType == courtsAreaCharging {
+		return 1
+	}
+	return -1
+}
+
+// allocateCourtsOutputs 多设备分配台区总调节值（第一层：跨类型顺序填充）
+// 方法作用：将counts（ΔP_配变）按方向相关的类型顺序换算并分摊到各类型TargetValue，并计算各自Deviation
 // 必要性：阶段3支持多设备参与调控；单设备（仅储能有可调范围）场景下与原分配逻辑等价
-// 分配规则：按优先级依次吸收剩余调节量，每台设备吸收量受其上下限钳位；
-// Deviation为该设备因自身可调范围未能吸收的部分（单设备时口径与原逻辑一致）
+// 分配规则（两层）：
+//  1. 第一层（本方法）：按 counts 方向选取顺序表，依次吸收剩余调节量，每类型吸收量受其上下限钳位；
+//  2. 第二层（allocateCourtsDeviceTargets）：已定类型的 TargetValue 在同类多台设备间按可调能力比例水填充。
+//
+// 顺序填充是"能动用就用到满"，后顺位并非按比例少调，而是在前序能力耗尽后承担剩余全部；
+// 因此光伏排最后不等于少调，需求超过前序能力时它承担的份额反而最大。
+// Deviation为累计到该类型时仍未吸收的部分，最后一台非零者即为本轮缺口（单设备时口径与原逻辑一致）
 func (s *courtsBalanceService) allocateCourtsOutputs(outputList []*api.BalanceOutput, counts float32) {
+	// counts 为 ΔP_配变（正=配变有功需增大），分配时需换算到各设备 target 口径
 	remaining := counts
 
-	for _, areaType := range courtsDispatchPriority {
+	for _, areaType := range courtsDispatchPriorityByDirection(counts) {
 		output := findCourtsOutputByType(outputList, areaType)
 		if output == nil {
 			continue
 		}
 
-		// 按设备可调范围吸收当前剩余调节量
-		assigned := clampCourtsTarget(remaining, output.UpValue, output.DownValue)
+		sign := courtsTargetSignByAreaType(areaType)
+		// 先换算到设备 target 口径，再按设备可调范围吸收当前剩余调节量
+		assigned := clampCourtsTarget(sign*remaining, output.UpValue, output.DownValue)
 		output.TargetValue = assigned
 		output.RealValue = assigned
-		// 该设备因自身范围未能吸收的部分
-		output.Deviation = remaining - assigned
-		remaining -= assigned
+		// 换算回 ΔP_配变 口径，得到该设备实际吸收量与未吸收部分
+		consumed := sign * assigned
+		output.Deviation = remaining - consumed
+		remaining -= consumed
 
 		if isZero(remaining, 2) {
 			remaining = 0
@@ -654,12 +705,29 @@ func (s *courtsBalanceService) dispatchCourtsCommands(ctx context.Context, court
 		}
 		log.Printf("保存控制记录成功: logId=%s, areaId=%s, controlId=%s, planValue=%.2f", controlLog.ID, courtsId, cmd.controlId, cmd.planValue)
 		sentLogIds = append(sentLogIds, logId)
+
+		// 注册遥测采样：与回执检测并行，回执超时/失败的设备同样能采到实际出力，
+		// 避免"回执失败"被误读成"设备没有执行"
+		sampleSendTime := time.Now()
+		if controlLog.SendTime != nil {
+			sampleSendTime = *controlLog.SendTime
+		}
+		s.scheduleCourtsPowerSample(&courtsPowerSampleTarget{
+			ManagerID:       balanceManager.ID,
+			LogID:           logId,
+			ControlID:       cmd.controlId,
+			ControlAreaType: cmd.controlAreaType,
+			SendTime:        sampleSendTime,
+		})
 	}
 
 	// 全部下发失败：管理器置失败（等价单设备原行为）
 	if sentCount == 0 {
 		balanceManager.ManagerProcessStatus = enums.ManagerStatusFailed
 		_ = s.balanceManagerRepo.UpdateBalanceManager(ctx, balanceManager)
+		// 未成功下发即终态，不会再有回执触发聚合，需在此推送
+		logs, _ := s.balanceControlLogRepo.ListByManagerIds(ctx, []string{balanceManager.ID})
+		s.sendCourtsControlMessage(ctx, balanceManager, logs, "全部指令下发失败")
 		return 0
 	}
 
@@ -694,26 +762,23 @@ func (s *courtsBalanceService) genCourtsControlLog(courtsId string, paramVo *api
 		BalanceType:     "COURTS", // 台区平衡
 		ControlStatus:   status,
 		ControlType:     enums.AssessActive, // 有功控制
+		ControlAreaType: cmd.controlAreaType,
 		RealValue:       cmd.realValue,
 		PlanValue:       cmd.planValue,
-		AutoSendValue:   cmd.planValue,
-		SendTime:        &now,
-		HasSendYkCmd:    status == enums.ControlStatusRun,
+		// 绝对目标功率：方案值口径随设备类型不同（储能/充电桩为调节量、光伏为百分比），
+		// 只有落库绝对目标值，遥测采回的实测功率才能统一按"实测-目标"算偏差
+		TargetPower:   cmd.targetPower,
+		AutoSendValue: cmd.planValue,
+		SendTime:      &now,
+		HasSendYkCmd:  status == enums.ControlStatusRun,
 	}
 }
 
-// scheduleCourtsTimeoutCheck 注册台区控制日志的回执超时检测
-// 方法作用：下发后延迟检查Redis回执，将单条日志状态与管理器状态闭环
+// scheduleCourtsTimeoutCheck 注册台区控制日志的回执检测
+// 方法作用：在回执有效期(TTL 120s)内提前检测并重试，将单条日志状态与管理器状态闭环
 // 必要性：台区路径此前没有超时检测，管理器会永久停留在进行中
 func (s *courtsBalanceService) scheduleCourtsTimeoutCheck(logId string) {
-	scheduler := utils.GetScheduler()
-	scheduler.Schedule("courts_timeout_"+logId, courtsTimeoutMinutes*time.Minute, func() {
-		ctx := context.Background()
-		log.Printf("台区下发%v分钟后对控制指令进行回执检测：%s", courtsTimeoutMinutes, logId)
-		if err := s.balanceControlLogRepo.UpdateControlStatus(ctx, logId); err != nil {
-			log.Printf("台区控制记录回执检测失败: %v, logId=%s", err, logId)
-			return
-		}
+	scheduleControlResultCheck("courts_timeout_"+logId, logId, s.balanceControlLogRepo, func(ctx context.Context) {
 		// 按该管理器下的全部日志对账，聚合回管理器
 		s.refreshCourtsManagerStatus(ctx, logId)
 	})
@@ -729,6 +794,119 @@ func (s *courtsBalanceService) refreshCourtsManagerStatus(ctx context.Context, l
 		return
 	}
 	s.aggregateCourtsManagerStatus(ctx, controlLog.ControlManageID)
+}
+
+// courtsControlPushTopic 台区回执结果推送topic
+// 与馈线 /UIOT/dispatch/lb/ins-send 对称，前端按 topic 区分区域类型
+const courtsControlPushTopic = "/UIOT/dispatch/courts/ins-send"
+
+// 推送类型：同一 controlManageId 会先后推送两次，前端据此区分
+const (
+	// courtsPushTypeReceipt 指令回执聚合结果（是否送达/超时），不含遥测实测值
+	courtsPushTypeReceipt = "RECEIPT"
+	// courtsPushTypeResult 遥测采样得到的调控结果（含控制响应值与调控偏差）
+	courtsPushTypeResult = "RESULT"
+)
+
+// sendCourtsControlMessage 推送台区回执聚合结果到前端
+// 方法作用：管理器进入终态（COMPLETED/FAILED）时，把管理器状态与该轮逐台设备回执明细推给前端
+// 必要性：台区查询接口 /balance/getLastParam 依赖 t_balance_input/t_balance_output，
+// 而手动下发（DataTypeMock）只写管理器与控制日志，前端轮询拿不到本轮结果，只能靠推送闭环
+func (s *courtsBalanceService) sendCourtsControlMessage(ctx context.Context, manager *api.BalanceManager,
+	logs []*api.BalanceControlLog, reason string) {
+
+	if manager == nil {
+		return
+	}
+	s.pushCourtsControl(ctx, manager, logs, reason, courtsPushTypeReceipt,
+		float32(manager.SumCalculateBalanceValue))
+}
+
+// sendCourtsSampleMessage 推送遥测采样得到的调控结果
+// 与回执推送的区别：带 pushType=RESULT，且 totalValue 取本轮实际调节量（目标值-控制前值）
+func (s *courtsBalanceService) sendCourtsSampleMessage(ctx context.Context, manager *api.BalanceManager,
+	logs []*api.BalanceControlLog, reason string) {
+
+	total := float32(0)
+	for _, item := range logs {
+		if item == nil || !item.HasSendYkCmd {
+			continue
+		}
+		total += item.TargetPower - item.RealValue
+	}
+	s.pushCourtsControl(ctx, manager, logs, reason, courtsPushTypeResult, roundCourtsValue(total))
+}
+
+// pushCourtsControl 组装并发送台区控制报文
+func (s *courtsBalanceService) pushCourtsControl(ctx context.Context, manager *api.BalanceManager,
+	logs []*api.BalanceControlLog, reason string, pushType string, controlValue float32) {
+
+	if manager == nil {
+		return
+	}
+
+	// 回执推送可能晚于采样推送（回执截止 180s，采样最后一点 120s），
+	// 此时日志里已有采样值，必须一并算出偏差，否则前端会被这条后到的报文覆盖成"无偏差"
+	fillCourtsControlDeviation(logs)
+
+	vo := &api.CourtsControlVO{
+		AreaTypeEnum:         enums.AreaTypeCourts,
+		AreaId:               manager.FeederID,
+		AreaName:             manager.FeederName,
+		ControlManageId:      manager.ID,
+		ManagerProcessStatus: manager.ManagerProcessStatus,
+		BalanceStatus:        manager.BalanceStatus,
+		ControlValue:         controlValue,
+		BalanceControlLogs:   logs,
+		Reason:               reason,
+		PushType:             pushType,
+	}
+	if !manager.CreateTime.IsZero() {
+		sendTime := manager.CreateTime
+		vo.SendControlTime = &sendTime
+	}
+
+	data, err := json.Marshal(vo)
+	if err != nil {
+		log.Printf("台区推送报文序列化失败: %v, managerId=%s", err, manager.ID)
+		return
+	}
+
+	if mqttclient.Cli == nil || mqttclient.Cli.Client == nil || !mqttclient.Cli.IsConnected() {
+		log.Printf("MQTT客户端未连接，跳过台区推送: topic=%s, data=%s", courtsControlPushTopic, string(data))
+		return
+	}
+
+	token := mqttclient.Cli.Publish(courtsControlPushTopic, 1, false, data)
+	log.Printf("台区推送: topic=%s, data=%s", courtsControlPushTopic, string(data))
+	if token.Wait() && token.Error() != nil {
+		log.Printf("台区MQTT推送失败: %v, managerId=%s", token.Error(), manager.ID)
+	}
+}
+
+// buildCourtsAggregateReason 构建聚合原因
+// 方法作用：统计该管理器下成功/失败/超时的设备台数，生成前端可直接展示的结论
+func buildCourtsAggregateReason(logs []*api.BalanceControlLog) string {
+	successCount, failCount, timeoutCount := 0, 0, 0
+	for _, item := range logs {
+		switch item.ControlStatus {
+		case enums.ControlStatusSuccess:
+			successCount++
+		case enums.ControlStatusFail:
+			failCount++
+		case enums.ControlStatusTimeOut:
+			timeoutCount++
+		}
+	}
+
+	if failCount == 0 && timeoutCount == 0 {
+		if successCount > 0 {
+			return fmt.Sprintf("全部%d台设备回执成功", successCount)
+		}
+		return "无设备参与本轮调节"
+	}
+
+	return fmt.Sprintf("%d台成功，%d台失败，%d台超时未回执", successCount, failCount, timeoutCount)
 }
 
 // aggregateCourtsManagerStatus 将某管理器下所有控制日志的终态聚合回管理器
@@ -793,6 +971,10 @@ func (s *courtsBalanceService) aggregateCourtsManagerStatus(ctx context.Context,
 	log.Printf("台区回执聚合完成: managerId=%s, status=%s, balanceStatus=%s",
 		managerId, manager.ManagerProcessStatus, manager.BalanceStatus)
 
+	// 推送终态结果到前端：管理器已由上方守卫保证只从非终态进入终态一次，此处不会重复推送
+	// 注意放在失败恢复之前，推送的日志是"本轮下发"的快照，恢复指令属于后续动作，不混入本轮回执
+	s.sendCourtsControlMessage(ctx, manager, logs, buildCourtsAggregateReason(logs))
+
 	// 失败恢复：限功率指令执行失败时设备侧可能处于未知限功率状态，立即恢复满出力
 	if hasFail {
 		s.restoreCourtsPvLimitByManager(ctx, managerId)
@@ -834,6 +1016,10 @@ func (s *courtsBalanceService) isCourtsFlowBusy(ctx context.Context, courtsId st
 			latest.ManagerProcessStatus = enums.ManagerStatusFailed
 			latest.UpdateTime = now
 			_ = s.balanceManagerRepo.UpdateBalanceManager(ctx, latest)
+			log.Printf("台区调节流程超时强制置失败: managerId=%s", latest.ID)
+			// 该路径绕过了聚合函数，需单独推送，否则前端收不到本轮结束
+			logs, _ := s.balanceControlLogRepo.ListByManagerIds(ctx, []string{latest.ID})
+			s.sendCourtsControlMessage(ctx, latest, logs, "调节流程超时未闭环，已强制置失败")
 		}
 		return false
 	}
@@ -866,6 +1052,10 @@ func (s *courtsBalanceService) completeInFlightManagerWhenBalanced(ctx context.C
 		return
 	}
 	log.Printf("台区已平衡，收尾进行中的调节流程: managerId=%s", lastManager.ID)
+
+	// 收尾同样是一次终态，需推送，否则前端停留在"调节中"
+	logs, _ := s.balanceControlLogRepo.ListByManagerIds(ctx, []string{lastManager.ID})
+	s.sendCourtsControlMessage(ctx, lastManager, logs, "台区已恢复平衡，调节流程收尾")
 }
 
 // isZero 判断浮点数是否接近零
@@ -990,12 +1180,25 @@ func (s *courtsBalanceService) getVolLineBalance(ctx context.Context, tenantId, 
 		sumU = sumI
 	}
 
+	// 补齐折算所需字段：AdjustPower 依赖 AllotType/IdentifyType 选择折算算法，
+	// 依赖 SumU/SumI 与设备侧 CurrentU/CurrentQ/MaxP/Sensitivity 完成"电学量 -> 有功功率"折算。
+	// 上述字段任一缺省，折算会被整体跳过（电流差被直接当成功率使用），因此这里整体赋值。
+	balanceDto.IdentifyType = item.Identifier
+	balanceDto.AllotType = allotType
+	balanceDto.AreaType = areaType
+	balanceDto.SumI = sumI
+	balanceDto.SumU = sumU
+	balanceDto.CurrentU = float64(deviceInfoDto.Voltage)
+	balanceDto.CurrentI = float64(deviceInfoDto.Current)
+
 	controlEquipments := make([]*api.ControlEquipment, 0)
 
 	mean := sumU
 	if allotType.Key == enums.AllotAdjustMean.Key {
-		// 平均分配
-		mean = sumU / float64(len(controlAreas))
+		// 平均分配：台区场景控制区域即台区本身、一般只有一个配变，仍做除零保护
+		if len(controlAreas) > 0 {
+			mean = sumU / float64(len(controlAreas))
+		}
 	}
 
 	for _, area := range controlAreas {
@@ -1004,22 +1207,46 @@ func (s *courtsBalanceService) getVolLineBalance(ctx context.Context, tenantId, 
 		if device != nil && device.Id != "" && s.yfkAdapter != nil {
 			deviceInfo, err := s.yfkAdapter.GetDeviceById(ctx, tenantId, device.Id)
 			if err != nil || deviceInfo == nil {
+				fmt.Printf("未查询到设备%s%s实时量测\n", area.ControlAreaId, area.ControlAreaName)
 				continue
 			}
 
 			equipmentDto.ControlEquipmentId = device.Id
+			equipmentDto.ControlEquipmentName = device.Name
+			equipmentDto.RegionId = item.AreaId
 
-			// 计算需要调节的有功功率
-			needRegulateP := mean
-			equipmentDto.NeedRegulateP = needRegulateP
+			// 配变实时量测：折算公式的必需输入
+			// P/Q 取实时遥测；U/I 取 getDeviceInfo 的口径（与差值 sumI 同源），
+			// 否则模拟场景下差值基于 testCurrent、而 I 取实测值，折算结果会被放大数倍。
+			currentP := float64(courtsFloat32OrZero(deviceInfo.ActivePower))
+			currentQ := float64(courtsFloat32OrZero(deviceInfo.ReactivePower))
+			currentU := float64(deviceInfoDto.Voltage)
+			currentI := float64(deviceInfoDto.Current)
 
-			// 当前有功功率
-			curActivePower := float32(0)
-			if deviceInfo.ActivePower != nil {
-				curActivePower = *deviceInfo.ActivePower
-			}
-			currentP := float64(curActivePower)
 			equipmentDto.CurrentP = currentP
+			equipmentDto.CurrentQ = currentQ
+			// 当前有功功率：台区场景即配变当前有功(kW)，与馈线口径一致，供上层展示/判向使用
+			balanceDto.CurrentP1 = float32(currentP)
+			equipmentDto.CurrentU = currentU
+			equipmentDto.CurrentI = currentI
+			equipmentDto.MaxP = courtsMaxActivePower(deviceInfo, deviceInfoDto, sumI, item.Identifier)
+			// 配变侧本身没有无功调节资源，可调无功上限即当前无功，使 NeedRegulateQ 恒为 0
+			equipmentDto.MaxQ = currentQ
+			equipmentDto.Sensitivity = courtsDefaultSensitivity
+			equipmentDto.U = mean
+			equipmentDto.I = mean
+
+			// 计算需要调节的有功功率：
+			// 先用"电流-功率线性比例"给一个可用的降级初值，AdjustPower 折算成功后会覆盖；
+			// 折算因量测缺失而跳过时，该初值仍具备物理意义，避免把电流差(A)当作功率(kW)。
+			// 仅配变过载/线路重载使用电流口径，电压类指标不能用电流差折算。
+			needRegulateP := mean
+			if isCourtsCurrentIdentify(item.Identifier) {
+				if fallback, ok := courtsFallbackRegulateP(currentP, currentI, sumI); ok {
+					needRegulateP = fallback
+				}
+			}
+			equipmentDto.NeedRegulateP = needRegulateP
 		} else {
 			fmt.Printf("未查询到设备%s%s设备信息\n", area.ControlAreaId, area.ControlAreaName)
 			continue
@@ -1030,6 +1257,72 @@ func (s *courtsBalanceService) getVolLineBalance(ctx context.Context, tenantId, 
 
 	balanceDto.ControlEquipments = controlEquipments
 	return balanceDto
+}
+
+// courtsDefaultSensitivity 电压-有功灵敏度缺省值(kV/kW)。
+// 配变侧无灵敏度量测，取经验值仅用于让折算公式可运行；实际下发前仍受可调范围钳位。
+const courtsDefaultSensitivity = 0.4
+
+// courtsMinValidCurrent 电流折算下限(A)：小于该值无法按比例估算功率
+const courtsMinValidCurrent = 0.1
+
+// isCourtsCurrentIdentify 判断标识是否为电流口径（配变不过载、线路重载）
+func isCourtsCurrentIdentify(identifier enums.IdentifyTypeEnum) bool {
+	return identifier.Key == enums.IdentifyTransformerNotOver.Key ||
+		identifier.Key == enums.IdentifyLineNotOverload.Key
+}
+
+// courtsFloat32OrZero 取指针值，nil 视为 0
+func courtsFloat32OrZero(v *float32) float32 {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
+// courtsMaxActivePower 折算用的"允许最大有功"(kW)，即配变在当前限值下允许的输出上限。
+// 电流类指标（配变不过载/线路重载）：由限流值按当前功率等比例折算，
+// 保证 MaxP-CurrentP 恰好等于需要削减的量，与 sumI 同源；
+// 电压类指标：没有限流概念，退化为台账额定容量，仅作可调上限约束。
+func courtsMaxActivePower(deviceInfo *api.DeviceDTO, info *api.DeviceInfoDto, sumI float64, identifier enums.IdentifyTypeEnum) float64 {
+	if isCourtsCurrentIdentify(identifier) && info != nil && float64(info.Current) > courtsMinValidCurrent {
+		iLimit := float64(info.Current) + sumI // sumI = 限值电流 - 实际电流
+		if isFiniteNumber(iLimit) && iLimit > 0 {
+			return math.Abs(float64(info.ActivePower)) * iLimit / float64(info.Current)
+		}
+		return 0
+	}
+	return courtsRatedCapacity(deviceInfo)
+}
+
+// courtsRatedCapacity 台账额定容量(kVA)，缺失时返回 0
+func courtsRatedCapacity(deviceInfo *api.DeviceDTO) float64 {
+	if deviceInfo == nil || deviceInfo.RatedPower == nil {
+		return 0
+	}
+	rated := float64(*deviceInfo.RatedPower)
+	if !isFiniteNumber(rated) || rated <= 0 {
+		return 0
+	}
+	return rated
+}
+
+// courtsFallbackRegulateP 按"电流-功率线性比例"估算配变需要调节的有功(kW)。
+// 幅值 = |P| × |ΔI| / I，其中 ΔI 为需要调节的电流(A)；方向由当前有功符号决定：
+// 正向过载需削减有功(负)，反向倒送需增大有功(正)，与 ΔP_配变 口径一致。
+// 不依赖电压与功率因数，用于无功/电压量测缺失或公式退化时的兜底。
+func courtsFallbackRegulateP(currentP, currentI, diffI float64) (float64, bool) {
+	if !isFiniteNumber(currentP) || !isFiniteNumber(diffI) {
+		return 0, false
+	}
+	if currentI <= courtsMinValidCurrent || !isFiniteNumber(currentI) {
+		return 0, false
+	}
+	v := math.Abs(currentP) * math.Abs(diffI) / currentI
+	if currentP >= 0 {
+		v = -v
+	}
+	return v, true
 }
 
 // getDeviceInfo 查询设备需要的信息（额定电压、电流、当前电压、电流、功率等）

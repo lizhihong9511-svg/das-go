@@ -232,6 +232,21 @@ type ControlAreaVo struct {
 	// EquipmentType 设备类型
 	EquipmentType int `json:"equipmentType"`
 
+	// ControlAreaType 可控区域类型：StorageDevice-储能 / PhotoVoltaicDevice-光伏 / ChargingGun-充电桩
+	ControlAreaType string `json:"controlAreaType"`
+
+	// ControlAreaName 可控区域类型名称（储能/光伏/充电桩）
+	ControlAreaName string `json:"controlAreaName"`
+
+	// RatedPower 额定功率(kW)；光伏按额定容量折算限功率百分比
+	RatedPower *float32 `json:"ratedPower"`
+
+	// UpValue 可上调容量(kW)
+	UpValue *float32 `json:"upValue"`
+
+	// DownValue 可下调容量(kW，负值)
+	DownValue *float32 `json:"downValue"`
+
 	// AreaId 区域id
 	AreaId string `json:"areaId"`
 

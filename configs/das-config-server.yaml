@@ -86,17 +86,17 @@ datasource:
     log-level: 2 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
     auto-migrate: true
     sql-migrate: true
-#  - name: config
-#    database: yfk_basedata # 系统所用的数据库名
-#    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-#    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-#    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
-#    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
-#    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
-#    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
-#    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-#    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-#    auto-migrate: false
+  #  - name: config
+  #    database: yfk_basedata # 系统所用的数据库名
+  #    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+  #    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+  #    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+  #    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
+  #    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+  #    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+  #    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
+  #    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+  #    auto-migrate: false
 
   - name: acq
     database: D:/data/yfk_acq.db # 系统所用的数据库名
@@ -111,19 +111,19 @@ datasource:
     auto-migrate: true
     sql-migrate: true
 
-#  - name: history
-#   # database: data_server # 系统所用的数据库名
-#   # database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-#    database: D:/data/config.db # 系统所用的数据库名
-#    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-#    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-#    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
-#    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
-#    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
-#    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
-#    max-connection-life-time: 30m # 连接最大存活时间（改为 30 分钟，避免批量插入时连接断开）
-#    log-level: 2 # GORM log level, 1: silent(关闭SQL日志), 2:error, 3:warn, 4:info  (打印sql影响数据存储速率)
-#    auto-migrate: false
+  #  - name: history
+  #   # database: data_server # 系统所用的数据库名
+  #   # database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+  #    database: D:/data/config.db # 系统所用的数据库名
+  #    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+  #    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+  #    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+  #    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
+  #    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+  #    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+  #    max-connection-life-time: 30m # 连接最大存活时间（改为 30 分钟，避免批量插入时连接断开）
+  #    log-level: 2 # GORM log level, 1: silent(关闭SQL日志), 2:error, 3:warn, 4:info  (打印sql影响数据存储速率)
+  #    auto-migrate: false
 
   - name: history                     # 名字不能改，历史数据存储通过该名称选择数据源。
     database: D:/data/sqlite              # Windows本机SQLite季度库目录
@@ -188,14 +188,14 @@ redis:
     enable: true           # 是否开启
     host: ${REDIS_HOST:192.168.59.165}   # redis 地址
     port: ${REDIS_PORT:6379}             # redis 端口
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
+    password: ${REDIS_PASSWORD:Unitech@1998}  # redis 密码
     username: ""              # redis 登录用户名
     database: 0            # redis 数据库
   - name: DB4           # 实例名称，用于代码中获取对应实例
     enable: true           # 是否开启
     host: ${REDIS_HOST:192.168.59.165}   # redis 地址
     port: ${REDIS_PORT:6379}             # redis 端口
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
+    password: ${REDIS_PASSWORD:Unitech@1998}  # redis 密码
     username: ""              # redis 登录用户名
     database: 4            # redis 数据库
 
@@ -203,7 +203,7 @@ redis:
     enable: true
     host: ${REDIS_HOST:192.168.59.165}
     port: ${REDIS_PORT:6379}
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}
+    password: ${REDIS_PASSWORD:Unitech@1998}
     username: ""
     database: 5
 
@@ -246,6 +246,10 @@ control:
   task-worker-count: 20   # 同时执行任务的 worker 数量（默认 20）
   # 注意:鉴权模式不在此配置,由环境变量 DAS_GO_CONTROL_AUTH_MODE 控制
   #   strict(默认,生产用) / legacy(关 HMAC+Nonce,业务方改造期过渡) / off(全关,仅本地调试)
+  # 密钥 env `DAS_GO_CONTROL_SYSTEM_SECRET`:
+  #   strict/legacy —— 必须配置(发送方仍会签名,缺密钥直接报错)
+  #   off          —— 不需要配置(接收方不校验、发送方也不补签)
+  # 注意:dispatch 侧签名读的是 dispatch 自己进程的同名环境变量,两端要一致(都设 off 才免密钥)。
   # 此处不要再添加 auth.mode —— 代码中没有读取点,写了也不生效,只会误导现场。
 # ===== 定时任务配置 =====
 scheduled-tasks:
