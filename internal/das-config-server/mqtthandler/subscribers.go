@@ -90,25 +90,23 @@ func RegistrySubscribers(ctx context.Context, mtClient mqtt.Client) error {
 	}
 
 	for topic, qos := range topics {
-		token := mtClient.Subscribe(topic, qos, func(client mqtt.Client, msg mqtt.Message) {
+		err := subscribeTopic(ctx, mtClient, topic, qos, func(client mqtt.Client, msg mqtt.Message) {
 			handleMqttMessage(msg.Topic(), msg.Payload(), ringAlarmSvcIns, blackStartSvcIns)
 		})
-
-		// 等待订阅完成
-		if token.Wait() && token.Error() != nil {
-			log.Errorf("订阅主题 %s 失败: %v", topic, token.Error())
-			return token.Error()
+		if err != nil {
+			log.Errorf("订阅主题 %s 失败: %v", topic, err)
+			return err
 		}
 		log.Infof("成功订阅主题: %s, QoS: %d", topic, qos)
 	}
 
 	// 订阅遥控响应主题（go-control模块）- 统一处理所有数采响应（遥控、总召、参数）
-	if err := subscribeYkResponse(mtClient); err != nil {
+	if err := subscribeYkResponse(ctx, mtClient); err != nil {
 		return err
 	}
 
 	// 订阅自平衡-黑启动协同消息
-	if err := subscribeAutoBalanceBlackStart(mtClient); err != nil {
+	if err := subscribeAutoBalanceBlackStart(ctx, mtClient); err != nil {
 		return err
 	}
 
@@ -116,7 +114,7 @@ func RegistrySubscribers(ctx context.Context, mtClient mqtt.Client) error {
 }
 
 // subscribeYkResponse 订阅数采遥控响应消息
-func subscribeYkResponse(mtClient mqtt.Client) error {
+func subscribeYkResponse(ctx context.Context, mtClient mqtt.Client) error {
 	// 获取Redis工具实例
 	redisCli, err := datasource.GetRedisManager().GetClient("DB0")
 	if err != nil {
@@ -138,10 +136,9 @@ func subscribeYkResponse(mtClient mqtt.Client) error {
 		acqService.HandleAcqResponse(message)
 	}
 
-	token := mtClient.Subscribe(conf.MqttTopicZNYFKAcqYkRsp, 1, handler)
-	if token.Wait() && token.Error() != nil {
-		log.Errorf("订阅数采响应主题 %s 失败: %v", conf.MqttTopicZNYFKAcqYkRsp, token.Error())
-		return token.Error()
+	if err := subscribeTopic(ctx, mtClient, conf.MqttTopicZNYFKAcqYkRsp, 1, handler); err != nil {
+		log.Errorf("订阅数采响应主题 %s 失败: %v", conf.MqttTopicZNYFKAcqYkRsp, err)
+		return err
 	}
 
 	log.Infof("成功订阅数采响应主题: %s, QoS: 1", conf.MqttTopicZNYFKAcqYkRsp)
@@ -155,7 +152,7 @@ func subscribeYkResponse(mtClient mqtt.Client) error {
 //	会导致 subscribeYkResponse 等其他订阅的回调无法被处理, 引发死锁/超时误判.
 //
 // 方案: handler 内 goroutine 化 + 按 microgridMrid 加锁保持同微网消息时序.
-func subscribeAutoBalanceBlackStart(mtClient mqtt.Client) error {
+func subscribeAutoBalanceBlackStart(ctx context.Context, mtClient mqtt.Client) error {
 	topic := common.AUTO_BALANCE_BLACK_START_STATE
 
 	handler := func(client mqtt.Client, msg mqtt.Message) {
@@ -196,10 +193,9 @@ func subscribeAutoBalanceBlackStart(mtClient mqtt.Client) error {
 		}()
 	}
 
-	token := mtClient.Subscribe(topic, 1, handler)
-	if token.Wait() && token.Error() != nil {
-		log.Errorf("订阅自平衡-黑启动状态主题 %s 失败: %v", topic, token.Error())
-		return token.Error()
+	if err := subscribeTopic(ctx, mtClient, topic, 1, handler); err != nil {
+		log.Errorf("订阅自平衡-黑启动状态主题 %s 失败: %v", topic, err)
+		return err
 	}
 
 	log.Infof("成功订阅自平衡-黑启动状态主题: %s, QoS: 1", topic)

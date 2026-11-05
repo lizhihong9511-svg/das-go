@@ -146,6 +146,8 @@ func (s *apiServer) PrepareRun() preparedAPIServer {
 
 	// 注册关停回调
 	s.gs.AddShutdownCallback(shutdown.ShutdownFunc(func(string) error {
+		// Stop MQTT callbacks and retries before closing their business dependencies.
+		stopMqtt()
 		//// rocketmq生产者和消费者停止
 		//rocketmqIns, _ := rocketmqclient.GetClientIns(nil)
 		//rocketmqIns.Shutdown()
