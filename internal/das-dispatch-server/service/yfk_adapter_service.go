@@ -446,8 +446,11 @@ func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, oper
 		Data: model.PWParamReqData{
 			PWBaseData: model.PWBaseData{
 				DeviceId: controlId,
+				// paras 的值必须是"点号 -> 字符串值"，如 {"SwPos":"1","ImbA_strVal":"5"}：
+				// 参数表点号本身已携带类型语义（_strVal/_intVal/_decVal 等后缀），数采据此编码 104 报文；
+				// 不能下发 {type,decValue,intValue,floatValue,strValue} 类型化对象，否则数采取到的是对象而非值。
 				Paras: map[string]any{
-					propertyName: newPWParamValue(value),
+					propertyName: value,
 				},
 			},
 			Area:       "0",
@@ -471,17 +474,6 @@ func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, oper
 
 	log.Printf("发送参数设置命令成功: controlId=%s, propertyName=%s, value=%s, execId=%s", controlId, propertyName, value, execId)
 	return nil
-}
-
-// newPWParamValue 把字符串参数值转成带类型的参数值对象（数采按 type 取对应值字段）。
-//
-// 能解析为数值时按"小数"(type=0)下发，用 float64 承载不丢精度；
-// 解析失败则按"位串"(type=3)下发，保证非数值参数也能透传。
-func newPWParamValue(value string) map[string]any {
-	if f, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
-		return model.NewPWParamValue(model.PWParamValueTypeDec, f)
-	}
-	return model.NewPWParamValue(model.PWParamValueTypeStr, value)
 }
 
 // signPWParamReq 为系统身份(@@XXX@@)控制命令补齐 v2 HMAC 签名四件套。
