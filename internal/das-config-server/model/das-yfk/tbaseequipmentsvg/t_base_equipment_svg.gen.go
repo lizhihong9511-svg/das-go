@@ -25,10 +25,10 @@ type TBaseEquipmentSvg struct {
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:节点id" json:"mrid" valid:"mrid"`
 	// 名称
 	// Required: true
-	ParentMrid string `gorm:"column:parent_mrid;not null;index:INDEX33571958,priority:1;comment:名称" json:"parentMrid" valid:"parentMrid"`
+	ParentMrid string `gorm:"column:parent_mrid;not null;comment:名称" json:"parentMrid" valid:"parentMrid"`
 	// svg的地址
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33571958,priority:2;comment:svg的地址" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:svg的地址" json:"name" valid:"name"`
 	// 所属角色
 	SvgURL sql.NullString `gorm:"column:svg_url;default:NULL;comment:所属角色" json:"svgURL" valid:"svgURL"`
 	Role   sql.NullString `gorm:"column:role;default:NULL" json:"role" valid:"role"`

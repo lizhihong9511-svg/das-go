@@ -25,7 +25,7 @@ type TBaseNode struct {
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:节点号" json:"mrid" valid:"mrid"`
 	// 服务名称
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33571978,priority:1;comment:服务名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:服务名称" json:"name" valid:"name"`
 	// 描述
 	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
 	// 服务器IP

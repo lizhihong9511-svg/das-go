@@ -20,7 +20,7 @@ type TBaseMridType struct {
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:编号" json:"id" valid:"id"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33571975,priority:1;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 描述
 	Description string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
 }

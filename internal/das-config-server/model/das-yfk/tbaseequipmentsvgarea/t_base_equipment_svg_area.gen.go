@@ -17,10 +17,10 @@ type TBaseEquipmentSvgArea struct {
 
 	// 责任区id
 	// Required: true
-	AreaMrid string `gorm:"column:area_mrid;not null;index:INDEX33571961,priority:1;comment:责任区id" json:"areaMrid" valid:"areaMrid"`
+	AreaMrid string `gorm:"column:area_mrid;not null;comment:责任区id" json:"areaMrid" valid:"areaMrid"`
 	// 树节点id
 	// Required: true
-	NodeMrid string `gorm:"column:node_mrid;not null;index:INDEX33571961,priority:2;comment:树节点id" json:"nodeMrid" valid:"nodeMrid"`
+	NodeMrid string `gorm:"column:node_mrid;not null;comment:树节点id" json:"nodeMrid" valid:"nodeMrid"`
 	// 递增id
 	// Required: true
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:递增id" json:"id" valid:"id"`

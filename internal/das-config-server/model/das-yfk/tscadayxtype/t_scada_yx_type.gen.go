@@ -20,7 +20,7 @@ type TScadaYxType struct {
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一标识" json:"id" valid:"id"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33572082,priority:1;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 描述
 	// Required: true
 	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`

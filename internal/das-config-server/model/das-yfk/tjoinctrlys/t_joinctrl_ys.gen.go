@@ -36,7 +36,7 @@ type TJoinctrlYs struct {
 	Description sql.NullString `gorm:"column:description;comment:联动描述,根据联动触发点描述自动生成" json:"description" valid:"description"`
 	// 监控点id
 	// Required: true
-	JkpointID int64 `gorm:"column:jkpoint_id;not null;index:INDEX33571768,priority:1;comment:监控点id" json:"jkpointID,string" valid:"jkpointID"`
+	JkpointID int64 `gorm:"column:jkpoint_id;not null;comment:监控点id" json:"jkpointID,string" valid:"jkpointID"`
 	/*
 		视频联动模式
 		:本地联动(1)、远端联动(2)

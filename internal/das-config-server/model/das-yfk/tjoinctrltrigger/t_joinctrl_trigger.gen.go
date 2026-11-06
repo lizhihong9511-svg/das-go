@@ -30,18 +30,18 @@ type TJoinctrlTrigger struct {
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:trigger_id" json:"id" valid:"id"`
 	// 名称,不能重复
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33571764,priority:1;comment:名称,不能重复" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:名称,不能重复" json:"name" valid:"name"`
 	// 描述
 	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
 	// 厂站ID
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;index:INDEX33571765,priority:1;comment:厂站ID" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;not null;comment:厂站ID" json:"stationMrid" valid:"stationMrid"`
 	// 点类型
 	// Required: true
-	MridType int32 `gorm:"column:mrid_type;not null;index:INDEX33571765,priority:2;comment:点类型" json:"mridType" valid:"mridType"`
+	MridType int32 `gorm:"column:mrid_type;not null;comment:点类型" json:"mridType" valid:"mridType"`
 	// 点唯一ID
 	// Required: true
-	Mrid string `gorm:"column:mrid;not null;index:INDEX33571765,priority:3;comment:点唯一ID" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;not null;comment:点唯一ID" json:"mrid" valid:"mrid"`
 	// 触发联动状态(0复归,1告警),默认1
 	// Required: true
 	State int8 `gorm:"column:state;not null;comment:触发联动状态(0复归,1告警),默认1" json:"state" valid:"state"`
@@ -52,7 +52,7 @@ type TJoinctrlTrigger struct {
 	EnableFlag int8 `gorm:"column:enable_flag;not null;default:1;comment:启用标志:0不启用,1启用,默认1" json:"enableFlag" valid:"enableFlag"`
 	// 状态值,遥信、逻辑点:0:正常,1:报警;遥测:-3:越三级下限;-2:越二级下限;-1: 越一级下限;0: 正常 ;1:越一级上限;2:越二级上限;3:越三级上限
 	// Required: true
-	Value int32 `gorm:"column:value;not null;index:INDEX33571765,priority:4;comment:状态值,遥信、逻辑点:0:正常,1:报警;遥测:-3:越三级下限;-2:越二级下限;-1: 越一级下限;0: 正常 ;1:越一级上限;2:越二级上限;3:越三级上限" json:"value" valid:"value"`
+	Value int32 `gorm:"column:value;not null;comment:状态值,遥信、逻辑点:0:正常,1:报警;遥测:-3:越三级下限;-2:越二级下限;-1: 越一级下限;0: 正常 ;1:越一级上限;2:越二级上限;3:越三级上限" json:"value" valid:"value"`
 	// 扩展信息
 	Extend sql.NullString `gorm:"column:extend;comment:扩展信息" json:"extend" valid:"extend"`
 }

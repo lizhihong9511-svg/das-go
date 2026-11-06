@@ -30,7 +30,7 @@ type TBaseBay struct {
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33571885,priority:1;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 别名
 	AliasName *string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
@@ -52,7 +52,7 @@ type TBaseBay struct {
 	BusBarConfiguration *int64 `gorm:"column:bus_bar_configuration;comment:母线接线方式,枚举型:singleBus: 单母线;doubleBus: 双母线;mainWithTransfer: 主母线带旁路母线;ringBus: 环形母线" json:"busBarConfiguration" valid:"busBarConfiguration"`
 	// 所属变电站,t_base_station (mrid),默认mrid为0的系统站
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;index:INDEX33571885,priority:2;default:0;comment:所属变电站,t_base_station (mrid),默认mrid为0的系统站" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;not null;default:0;comment:所属变电站,t_base_station (mrid),默认mrid为0的系统站" json:"stationMrid" valid:"stationMrid"`
 	// 所属电压等级,t_base-voltage_level(mrid)
 	VoltageLevelMrid *string `gorm:"column:voltage_level_mrid;comment:所属电压等级,t_base-voltage_level(mrid)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
 	// 系统属性

@@ -81,7 +81,7 @@ type TBaseEquipment struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;index:INDEX33580712,priority:1;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称,station_mrid+ name唯一
 	// Required: true
 	Name string `gorm:"column:name;not null;comment:名称,station_mrid+ name唯一" json:"name" valid:"name"`

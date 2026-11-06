@@ -26,7 +26,7 @@ type TBasePowerGridUnit struct {
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33571990,priority:1;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 别名
 	AliasName *string `gorm:"column:alias_name;default:NULL;comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述

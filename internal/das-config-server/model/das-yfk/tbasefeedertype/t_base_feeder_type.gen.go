@@ -23,7 +23,7 @@ type TBaseFeederType struct {
 	// Required: true
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
 	// Required: true
-	Name      string `gorm:"column:name;not null;index:INDEX33571969,priority:1" json:"name" valid:"name"`
+	Name      string `gorm:"column:name;not null" json:"name" valid:"name"`
 	AliasName string `gorm:"column:alias_name;default:NULL" json:"aliasName" valid:"aliasName"`
 	// Required: true
 	Description   string `gorm:"column:description;not null" json:"description" valid:"description"`

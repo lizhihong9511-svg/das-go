@@ -19,9 +19,9 @@ type TScadaYkGlossary struct {
 	// Required: true
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
 	// Required: true
-	Type int32 `gorm:"column:type;not null;index:INDEX33572067,priority:1" json:"type" valid:"type"`
+	Type int32 `gorm:"column:type;not null" json:"type" valid:"type"`
 	// Required: true
-	Value int32 `gorm:"column:value;not null;index:INDEX33572067,priority:2" json:"value" valid:"value"`
+	Value int32 `gorm:"column:value;not null" json:"value" valid:"value"`
 	// Required: true
 	Term string `gorm:"column:term;not null" json:"term" valid:"term"`
 }

@@ -24,7 +24,7 @@ type TBaseSubregionType struct {
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一标识" json:"id" valid:"id"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33572014,priority:1;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 别名(模板名)
 	AliasName string `gorm:"column:alias_name;default:NULL;comment:别名(模板名)" json:"aliasName" valid:"aliasName"`
 	// 描述

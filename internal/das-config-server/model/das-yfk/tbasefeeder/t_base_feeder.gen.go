@@ -30,9 +30,9 @@ type TBaseFeeder struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;index:INDEX33580734,priority:1;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
-	Name string `gorm:"column:name;index:INDEX33580734,priority:2;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;comment:名称" json:"name" valid:"name"`
 	// 别名
 	AliasName string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述

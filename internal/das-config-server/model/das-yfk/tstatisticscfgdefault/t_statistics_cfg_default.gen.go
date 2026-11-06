@@ -71,7 +71,7 @@ type TStatisticsCfgDefault struct {
 	EquipmentClass sql.NullInt64 `gorm:"column:equipment_class;comment:设备大类t_base_equipment_class(id)" json:"equipmentClass" valid:"equipmentClass"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33572090,priority:1;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 告警分类(点类型_告警类型_量测类型)三种类型可以独立
 	AlarmCategory sql.NullString `gorm:"column:alarm_category;comment:告警分类(点类型_告警类型_量测类型)三种类型可以独立" json:"alarmCategory" valid:"alarmCategory"`
 	// 统计周期(1:月;2:年)

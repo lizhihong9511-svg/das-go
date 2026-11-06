@@ -20,7 +20,7 @@ type TBaseEquipmentArea struct {
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 责任区名称
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33571946,priority:1;comment:责任区名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:责任区名称" json:"name" valid:"name"`
 	// 描述
 	// Required: true
 	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`

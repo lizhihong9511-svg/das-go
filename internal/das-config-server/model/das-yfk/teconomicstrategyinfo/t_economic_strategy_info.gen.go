@@ -29,7 +29,7 @@ type TEconomicStrategyInfo struct {
 	// Required: true
 	ID string `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一标识" json:"id" valid:"id"`
 	// 策略id
-	StrategyID *string `gorm:"column:strategy_id;uniqueIndex:INDEX33577559,priority:1;comment:策略id" json:"strategyID" valid:"strategyID"`
+	StrategyID *string `gorm:"column:strategy_id;comment:策略id" json:"strategyID" valid:"strategyID"`
 	// 调控资源
 	RegulationResource *string `gorm:"column:regulation_resource;comment:调控资源" json:"regulationResource" valid:"regulationResource"`
 	// 目标状态

@@ -22,7 +22,7 @@ type TBaseStationType struct {
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:编号" json:"id" valid:"id"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33576801,priority:1;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
 	// 说明
 	Description string `gorm:"column:description;comment:说明" json:"description" valid:"description"`
 	// 备注

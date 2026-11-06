@@ -33,7 +33,7 @@ type TCalculation struct {
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一id" json:"mrid" valid:"mrid"`
 	// 点名
 	// Required: true
-	Name string `gorm:"column:name;not null;index:INDEX33580721,priority:1;comment:点名" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;comment:点名" json:"name" valid:"name"`
 	// 点描述
 	// Required: true
 	Description string `gorm:"column:description;not null;comment:点描述" json:"description" valid:"description"`
