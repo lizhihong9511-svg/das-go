@@ -24,7 +24,7 @@ type TBaseAlarmLevel struct {
 	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:编号" json:"id" valid:"id"`
 	// 告警级别
 	// Required: true
-	AlarmLevel int32 `gorm:"column:alarm_level;not null;index:INDEX33571877,priority:1;comment:告警级别" json:"alarmLevel" valid:"alarmLevel"`
+	AlarmLevel int32 `gorm:"column:alarm_level;not null;comment:告警级别" json:"alarmLevel" valid:"alarmLevel"`
 	// 名称
 	// Required: true
 	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
