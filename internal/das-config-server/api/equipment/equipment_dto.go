@@ -307,6 +307,8 @@ type RadioAreaAsset struct {
 
 type PowerTransformerAsset struct {
 	Index                    string   `json:"index" form:"index"`                                                 // 序号
+	SubregionMrid            string   `json:"subregionMrid" form:"subregionMrid"`                                 // 所属子区域
+	SubregionName            string   `json:"subregionName" form:"subregionName"`                                 // 所属子区域名称
 	StationMrid              string   `json:"stationMrid" form:"stationMrid"`                                     // 所属厂站
 	StationName              string   `json:"stationName" form:"stationName"`                                     // 所属厂站名称
 	FeederMrid               string   `json:"feederMrid" form:"feederMrid"`                                       // 所属馈线

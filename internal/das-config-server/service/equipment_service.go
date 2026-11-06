@@ -30,6 +30,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	pkgCommon "git.utapp.cn/das-go/internal/pkg/common"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -102,313 +103,597 @@ func (s *equipmentService) ListLedgerCaseByEquipmentMrid(c *gin.Context, mrid st
 	return &baseEquipmentSmalltypeDto, nil
 }
 
+// ptTopology 记录一次收资导入过程中推导出的拓扑信息。
+//
+// 区域/子区域/供区三级均来自 t_base_subregion：
+//   - 区域：subregion.region_mrid
+//   - 子区域：parent_mrid 为空的记录
+//   - 供区：parent_mrid 指向子区域的记录（变电站表的 subregion_child_mrid 即指向它）
+type ptTopology struct {
+	regionMrid    string // 区域
+	subregionMrid string // 子区域
+	powerAreaMrid string // 供区
+	stationMrid   string // 变电站
+	stationName   string // 变电站名称
+	feederMrid    string // 馈线
+	feederName    string // 馈线名称
+}
+
+// ptTopologyResolver 用于解析收资导入中的区域/子区域/供区，内置缓存避免逐行重复查库。
+type ptTopologyResolver struct {
+	srv        srv_interface.Service
+	subregions map[string]*tbasesubregion.TBaseSubregion // 子区域（含供区）缓存，key=mrid
+	children   map[string][]string                       // 子区域下的供区缓存，key=子区域mrid
+}
+
+// getSubregion 按 mrid 查询子区域（供区）记录，带缓存。
+func (r *ptTopologyResolver) getSubregion(c *gin.Context, mrid string) *tbasesubregion.TBaseSubregion {
+	if mrid == "" {
+		return nil
+	}
+	if subregion, ok := r.subregions[mrid]; ok {
+		return subregion
+	}
+	var subregion tbasesubregion.TBaseSubregion
+	if err := r.srv.Store().GetGORMDB().WithContext(c).
+		Where("mrid = ?", mrid).First(&subregion).Error; err != nil {
+		r.subregions[mrid] = nil
+		return nil
+	}
+	r.subregions[mrid] = &subregion
+	return &subregion
+}
+
+// getPowerAreaChildren 查询某个子区域下的供区（parent_mrid 指向该子区域的记录），带缓存。
+func (r *ptTopologyResolver) getPowerAreaChildren(c *gin.Context, subregionMrid string) []string {
+	if subregionMrid == "" {
+		return nil
+	}
+	if children, ok := r.children[subregionMrid]; ok {
+		return children
+	}
+	var list []*tbasesubregion.TBaseSubregion
+	if err := r.srv.Store().GetGORMDB().WithContext(c).
+		Where("parent_mrid = ?", subregionMrid).Find(&list).Error; err != nil {
+		r.children[subregionMrid] = nil
+		return nil
+	}
+	var mrids []string
+	for _, item := range list {
+		mrids = append(mrids, item.Mrid)
+	}
+	r.children[subregionMrid] = mrids
+	return mrids
+}
+
+// resolveBySubregionMrid 通过子区域 mrid 解析出区域/子区域/供区。
+//
+// 收资数据给出的子区域 mrid 既可能指向子区域本身，也可能直接指向其下的供区，
+// 这里根据 parent_mrid 是否为空自动区分：
+//   - parent_mrid 非空 → 该记录即供区，其父节点即子区域；
+//   - parent_mrid 为空 → 该记录即子区域，其下第一个子节点即供区。
+func (r *ptTopologyResolver) resolveBySubregionMrid(c *gin.Context, mrid string) (regionMrid, subregionMrid, powerAreaMrid string, err error) {
+	if mrid == "" {
+		return "", "", "", errors.WithCode(code.ErrBusinessCode, "子区域MRID不能为空")
+	}
+	subregion := r.getSubregion(c, mrid)
+	if subregion == nil {
+		return "", "", "", errors.WithCode(code.ErrBusinessCode, "子区域[%s]不存在", mrid)
+	}
+	regionMrid = subregion.RegionMrid
+	if subregion.ParentMrid != "" {
+		// 该记录本身即供区
+		return regionMrid, subregion.ParentMrid, subregion.Mrid, nil
+	}
+	// 该记录是子区域，其下的子节点即供区
+	if children := r.getPowerAreaChildren(c, subregion.Mrid); len(children) > 0 {
+		powerAreaMrid = children[0]
+	}
+	return regionMrid, subregion.Mrid, powerAreaMrid, nil
+}
+
+// resolveByStation 依据已存在的变电站解析区域/子区域/供区。
+//
+// 变电站上记录了子区域(subregion_mrid)与供区(subregion_child_mrid)，
+// 区域需要通过子区域记录反查；若厂站信息不全，则回落到收资数据给出的子区域 mrid。
+func (r *ptTopologyResolver) resolveByStation(c *gin.Context, station *tbasestation.TBaseStation, fallbackSubregionMrid string) (regionMrid, subregionMrid, powerAreaMrid string, err error) {
+	subregionMrid = station.SubregionMrid
+	powerAreaMrid = station.SubregionChildMrid
+	if subregion := r.getSubregion(c, subregionMrid); subregion != nil {
+		regionMrid = subregion.RegionMrid
+	}
+	if regionMrid == "" {
+		if subregion := r.getSubregion(c, powerAreaMrid); subregion != nil {
+			regionMrid = subregion.RegionMrid
+		}
+	}
+	if subregionMrid == "" || powerAreaMrid == "" {
+		fbRegion, fbSubregion, fbPowerArea, fbErr := r.resolveBySubregionMrid(c, fallbackSubregionMrid)
+		if fbErr == nil {
+			if subregionMrid == "" {
+				subregionMrid = fbSubregion
+			}
+			if powerAreaMrid == "" {
+				powerAreaMrid = fbPowerArea
+			}
+			if regionMrid == "" {
+				regionMrid = fbRegion
+			}
+		}
+	}
+	return regionMrid, subregionMrid, powerAreaMrid, nil
+}
+
+// toStationValues 把变电站指针切片转换为仓储层需要的值切片。
+func toStationValues(list []*tbasestation.TBaseStation) []tbasestation.TBaseStation {
+	values := make([]tbasestation.TBaseStation, 0, len(list))
+	for _, item := range list {
+		if item == nil {
+			continue
+		}
+		values = append(values, *item)
+	}
+	return values
+}
+
+// toFeederValues 把馈线指针切片转换为仓储层需要的值切片。
+func toFeederValues(list []*tbasefeeder.TBaseFeeder) []tbasefeeder.TBaseFeeder {
+	values := make([]tbasefeeder.TBaseFeeder, 0, len(list))
+	for _, item := range list {
+		if item == nil {
+			continue
+		}
+		values = append(values, *item)
+	}
+	return values
+}
+
+// toRadioAreaValues 把台区指针切片转换为仓储层需要的值切片。
+func toRadioAreaValues(list []*tbaseradioarea.TBaseRadioArea) []tbaseradioarea.TBaseRadioArea {
+	values := make([]tbaseradioarea.TBaseRadioArea, 0, len(list))
+	for _, item := range list {
+		if item == nil {
+			continue
+		}
+		values = append(values, *item)
+	}
+	return values
+}
+
+// pickEquipmentByName 按名称在候选设备中挑选出可以复用的设备。
+//
+// 系统中变压器名称并非全局唯一（不同变电站可能存在同名变压器），
+// 因此按名称匹配时优先选择归属同一变电站的设备；
+// 只有唯一候选时才允许跨变电站复用，避免误改其它变电站的设备。
+func pickEquipmentByName(candidates []*tbaseequipment.TBaseEquipment, stationMrid string) *tbaseequipment.TBaseEquipment {
+	if len(candidates) == 0 {
+		return nil
+	}
+	if stationMrid != "" {
+		for _, item := range candidates {
+			if item.StationMrid == stationMrid {
+				return item
+			}
+		}
+	}
+	if len(candidates) == 1 {
+		return candidates[0]
+	}
+	return nil
+}
+
 func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, assets []equipment.PowerTransformerAsset) (bool, error) {
 	if assets == nil || len(assets) == 0 {
 		return false, errors.WithCode(code.ErrBusinessCode, "资产列表为空")
 	}
+	// 本接口只处理变压器：设备类型固定为 PowerTransformer，设备小类固定为 transformer2
 	var powerTransformerType *tbaseequipmenttype.TBaseEquipmentType
 	s.srv.Store().GetGORMDB().Model(&tbaseequipmenttype.TBaseEquipmentType{}).WithContext(c).Where("alias_name = ?", "PowerTransformer").Find(&powerTransformerType)
+	if powerTransformerType == nil || powerTransformerType.ID == 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "设备类型[PowerTransformer]不存在")
+	}
 	var powerTransformerSmallType *tbaseequipmentsmalltype.TBaseEquipmentSmalltype
 	s.srv.Store().GetGORMDB().Model(&tbaseequipmentsmalltype.TBaseEquipmentSmalltype{}).WithContext(c).Where("alias_name = ?", "transformer2").Find(&powerTransformerSmallType)
+	if powerTransformerSmallType == nil || powerTransformerSmallType.ID == 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "设备小类[transformer2]不存在")
+	}
+	// 预加载系统已有的厂站、馈线、台区、变压器并建立索引，避免逐行查库
+	stationByMrid := map[string]*tbasestation.TBaseStation{}
+	stationByName := map[string]*tbasestation.TBaseStation{}
 	var stationListDB []*tbasestation.TBaseStation
-	s.srv.Store().GetGORMDB().Model(&tbasestation.TBaseStation{}).WithContext(c).Find(&stationListDB)
-	var feederListDB []*tbasefeeder.TBaseFeeder
-	s.srv.Store().GetGORMDB().Model(&tbasefeeder.TBaseFeeder{}).WithContext(c).Find(&feederListDB)
-	var radioAreaListDB []*tbaseradioarea.TBaseRadioArea
-	s.srv.Store().GetGORMDB().Model(&tbaseradioarea.TBaseRadioArea{}).WithContext(c).Find(&radioAreaListDB)
-	equipmentSKType, _ := s.srv.Store().EquipmentSmallTypeRepository().GetEquipmentSmallTypeIdsByAliasName(c, []string{"BreakerHY", "BreakerMD"})
-	var equipmentSKTypes []int64
-	for _, smallType := range equipmentSKType {
-		equipmentSKTypes = append(equipmentSKTypes, smallType.ID)
-	}
-	equipmentOtherTypes := []int64{10001, 10011, 10012, 10013, 10014, 10015, 10016, 10017} //变压器、风机、光伏、沼气、储能、电动汽车、充电桩、充电枪,塑壳断路器查询出所有数据
-	var equipmentListDB []*tbaseequipment.TBaseEquipment
-	queryEq := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Select("mrid", "name", "description", "equipment_type", "equipment_smalltype", "station_mrid", "feeder_mrid", "subregion_mrid", "radio_area_mrid", "rtu_mrid")
-	if len(equipmentOtherTypes) > 0 {
-		queryEq = queryEq.Where("equipment_type IN ? or equipment_smalltype IN ?", equipmentOtherTypes, equipmentSKTypes)
-	}
-	if err := queryEq.Find(&equipmentListDB).Error; err != nil {
+	if err := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbasestation.TBaseStation{}).Find(&stationListDB).Error; err != nil {
 		return false, err
 	}
-	var stationsAdd []tbasestation.TBaseStation
-	var feederListAdd []tbasefeeder.TBaseFeeder
-	var radioAreaListAdd []tbaseradioarea.TBaseRadioArea
-	var stationsUpdate []tbasestation.TBaseStation
-	var feederListUpdate []tbasefeeder.TBaseFeeder
-	var radioAreaListUpdate []tbaseradioarea.TBaseRadioArea
+	for _, station := range stationListDB {
+		stationByMrid[station.Mrid] = station
+		if _, ok := stationByName[station.Name]; !ok {
+			stationByName[station.Name] = station
+		}
+	}
+	feederByMrid := map[string]*tbasefeeder.TBaseFeeder{}
+	feederByName := map[string]*tbasefeeder.TBaseFeeder{}
+	var feederListDB []*tbasefeeder.TBaseFeeder
+	if err := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbasefeeder.TBaseFeeder{}).Find(&feederListDB).Error; err != nil {
+		return false, err
+	}
+	for _, feeder := range feederListDB {
+		feederByMrid[feeder.Mrid] = feeder
+		if _, ok := feederByName[feeder.Name]; !ok {
+			feederByName[feeder.Name] = feeder
+		}
+	}
+	radioAreaByMrid := map[string]*tbaseradioarea.TBaseRadioArea{}
+	radioAreaByName := map[string]*tbaseradioarea.TBaseRadioArea{}
+	var radioAreaListDB []*tbaseradioarea.TBaseRadioArea
+	if err := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Find(&radioAreaListDB).Error; err != nil {
+		return false, err
+	}
+	for _, radioArea := range radioAreaListDB {
+		radioAreaByMrid[radioArea.Mrid] = radioArea
+		if _, ok := radioAreaByName[radioArea.Name]; !ok {
+			radioAreaByName[radioArea.Name] = radioArea
+		}
+	}
+	// 变压器设备：只查询变压器类型的数据（去掉风机/光伏/断路器等其它设备类型）
+	equipmentByMrid := map[string]*tbaseequipment.TBaseEquipment{}
+	// 同名变压器在系统中并非唯一（不同变电站可能存在同名设备），这里保留全部候选
+	equipmentByName := map[string][]*tbaseequipment.TBaseEquipment{}
+	var equipmentListDB []*tbaseequipment.TBaseEquipment
+	if err := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+		Where("equipment_type = ?", powerTransformerType.ID).Find(&equipmentListDB).Error; err != nil {
+		return false, err
+	}
+	for _, equip := range equipmentListDB {
+		equipmentByMrid[equip.Mrid] = equip
+		equipmentByName[equip.Name] = append(equipmentByName[equip.Name], equip)
+	}
+	// 台区占用关系：台区已被别的设备占用时不能被本行的变压器复用
+	radioAreaOwner := map[string]string{}
+	var radioAreaRefList []*tbaseequipment.TBaseEquipment
+	if err := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+		Select("mrid", "radio_area_mrid").Find(&radioAreaRefList).Error; err != nil {
+		return false, err
+	}
+	for _, equip := range radioAreaRefList {
+		if equip.RadioAreaMrid != nil && *equip.RadioAreaMrid != "" {
+			radioAreaOwner[*equip.RadioAreaMrid] = equip.Mrid
+		}
+	}
+	resolver := &ptTopologyResolver{
+		srv:        s.srv,
+		subregions: map[string]*tbasesubregion.TBaseSubregion{},
+		children:   map[string][]string{},
+	}
+	var stationsAdd []*tbasestation.TBaseStation
+	var feederListAdd []*tbasefeeder.TBaseFeeder
+	var radioAreaListAdd []*tbaseradioarea.TBaseRadioArea
+	var radioAreaListUpdate []*tbaseradioarea.TBaseRadioArea
 	var equipmentsAdd []*tbaseequipment.TBaseEquipment
 	var equipmentsUpdate []*tbaseequipment.TBaseEquipment
-	var powerTransformIdList []string
-	// 在使用feederMap之前必须先初始化
-	feederMap := make(map[string]*tbasefeeder.TBaseFeeder) // 初始化map
-	var xmlTypeDto common.XmlTypeDto
-	for _, asset := range assets {
-		// ==================== 变电站 ====================
-		tmpStation := &tbasestation.TBaseStation{
-			Mrid: asset.StationMrid,
+	// 本次导入中已处理过的对象，避免同一份 Excel 内重复新增/重复更新
+	createdRadioAreaMrids := map[string]bool{}
+	createdEquipmentMrids := map[string]bool{}
+	updatedRadioAreaMrids := map[string]bool{}
+	updatedEquipmentMrids := map[string]bool{}
+	// 同一份收资文件内的变压器名称不允许重复，否则台区/设备会被反复覆盖
+	batchNameRow := map[string]int{}
+	for index, asset := range assets {
+		row := index + 1
+		transformerName := strings.TrimSpace(asset.PowerTransformerName)
+		if transformerName == "" {
+			return false, errors.WithCode(code.ErrBusinessCode, "第%d行:变压器名称不能为空", row)
 		}
-		if asset.StationMrid == "" && asset.StationName != "" {
-			tmpStation.Name = asset.StationName
-			for _, station := range stationListDB {
-				if station.Name == asset.StationName {
-					tmpStation.Mrid = station.Mrid
-					stationsUpdate = append(stationsUpdate, *tmpStation)
-					break
-				}
+		if firstRow, ok := batchNameRow[transformerName]; ok {
+			return false, errors.WithCode(code.ErrBusinessCode, "第%d行:变压器名称[%s]与第%d行重复", row, transformerName, firstRow)
+		}
+		batchNameRow[transformerName] = row
+		topo := ptTopology{}
+		// ==================== 馈线匹配 ====================
+		// 先匹配馈线：馈线上记录的变电站可用于反查变电站，且不依赖变电站的解析结果
+		feederMridInput := strings.TrimSpace(asset.FeederMrid)
+		feederNameInput := strings.TrimSpace(asset.FeederName)
+		var feeder *tbasefeeder.TBaseFeeder
+		if feederMridInput != "" {
+			feeder = feederByMrid[feederMridInput]
+		}
+		if feeder == nil && feederNameInput != "" {
+			feeder = feederByName[feederNameInput]
+		}
+		// ==================== 变电站 ====================
+		// 变电站只新增不更新：已存在的一律沿用系统中数据，不修改任何字段
+		stationMridInput := strings.TrimSpace(asset.StationMrid)
+		stationNameInput := strings.TrimSpace(asset.StationName)
+		var station *tbasestation.TBaseStation
+		if feeder != nil && feeder.StationMrid != "" {
+			// 馈线已存在：其归属变电站即设备所属变电站
+			station = stationByMrid[feeder.StationMrid]
+		} else {
+			if stationMridInput != "" {
+				station = stationByMrid[stationMridInput]
 			}
-			if tmpStation.Mrid == "" {
-				tmpStation.StationType = 1
-				tmpStation.Mrid = "PD_" + utils.GenerateSnowflakeIDStr()
-				tmpStation.AliasName = asset.StationName
-				tmpStation.Description = asset.StationName
-				stationsAdd = append(stationsAdd, *tmpStation)
+			if station == nil && stationNameInput != "" {
+				station = stationByName[stationNameInput]
 			}
-		} else if asset.StationMrid != "" && asset.StationName != "" {
-			tmpStation.Name = asset.StationName
-			tmpStation.Mrid = asset.StationMrid
-			stationsUpdate = append(stationsUpdate, *tmpStation)
+		}
+		if station != nil {
+			// 厂站已存在：只读取其区域/子区域/供区供设备与台区使用，不回写变电站
+			regionMrid, subregionMrid, powerAreaMrid, err := resolver.resolveByStation(c, station, asset.SubregionMrid)
+			if err != nil {
+				return false, errors.WithCode(code.ErrBusinessCode, "第%d行:变电站[%s]%v", row, stationNameInput, err)
+			}
+			topo.regionMrid = regionMrid
+			topo.subregionMrid = subregionMrid
+			topo.powerAreaMrid = powerAreaMrid
+			topo.stationMrid = station.Mrid
+			topo.stationName = station.Name
+		} else {
+			// 厂站不存在：新增，依据收资数据给出的子区域确定区域/子区域/供区
+			subregionMridInput := strings.TrimSpace(asset.SubregionMrid)
+			if subregionMridInput == "" && feeder != nil {
+				subregionMridInput = feeder.SubregionMrid
+			}
+			if subregionMridInput == "" {
+				return false, errors.WithCode(code.ErrBusinessCode, "第%d行:变电站[%s]缺少子区域MRID，无法确定区域与供区", row, stationNameInput)
+			}
+			regionMrid, subregionMrid, powerAreaMrid, err := resolver.resolveBySubregionMrid(c, subregionMridInput)
+			if err != nil {
+				return false, errors.WithCode(code.ErrBusinessCode, "第%d行:变电站[%s]%v", row, stationNameInput, err)
+			}
+			newStationMrid := stationMridInput
+			if feeder != nil && feeder.StationMrid != "" {
+				// 馈线已存在但其归属变电站缺失，按馈线记录的变电站MRID补建，保证馈线与设备归属一致
+				newStationMrid = feeder.StationMrid
+			}
+			newStation := &tbasestation.TBaseStation{
+				Mrid:               newStationMrid,
+				Name:               stationNameInput,
+				AliasName:          stationNameInput,
+				Description:        stationNameInput,
+				StationType:        1,
+				SubregionMrid:      subregionMrid,
+				SubregionChildMrid: powerAreaMrid,
+			}
+			if newStation.Mrid == "" {
+				newStation.Mrid = "PD_" + pkgCommon.GenerateID()
+			}
+			if newStation.Name == "" {
+				newStation.Name = newStation.Mrid
+				newStation.AliasName = newStation.Mrid
+				newStation.Description = newStation.Mrid
+			}
+			stationsAdd = append(stationsAdd, newStation)
+			stationByMrid[newStation.Mrid] = newStation
+			stationByName[newStation.Name] = newStation
+			// 新增的变电站同样给设备赋值
+			topo.regionMrid = regionMrid
+			topo.subregionMrid = subregionMrid
+			topo.powerAreaMrid = powerAreaMrid
+			topo.stationMrid = newStation.Mrid
+			topo.stationName = newStation.Name
 		}
 		// ==================== 馈线 ====================
-		tmpFeeder := &tbasefeeder.TBaseFeeder{Mrid: asset.FeederMrid}
-		if asset.FeederMrid == "" && asset.FeederName != "" {
-			tmpFeeder.Name = asset.FeederName
-			for _, feeder := range feederListDB {
-				if asset.FeederName == feeder.Name {
-					tmpFeeder.Mrid = feeder.Mrid
-					feederListUpdate = append(feederListUpdate, *tmpFeeder)
+		if feeder != nil {
+			// 馈线已存在：沿用其记录的变电站/区域/子区域，不做任何更新
+			if feeder.RegionMrid != "" {
+				topo.regionMrid = feeder.RegionMrid
+			}
+			if feeder.SubregionMrid != "" {
+				topo.subregionMrid = feeder.SubregionMrid
+			}
+			if feeder.StationMrid != "" {
+				topo.stationMrid = feeder.StationMrid
+			}
+			topo.feederMrid = feeder.Mrid
+			topo.feederName = feeder.Name
+			// 供区按馈线所属子区域解析，保证与馈线归属保持一致
+			if feeder.SubregionMrid != "" {
+				if _, _, powerAreaMrid, err := resolver.resolveBySubregionMrid(c, feeder.SubregionMrid); err == nil {
+					topo.powerAreaMrid = powerAreaMrid
 				}
 			}
-			if tmpFeeder.Mrid == "" {
-				tmpFeeder.Mrid = "PD_" + utils.GenerateSnowflakeIDStr()
-				tmpFeeder.StationMrid = tmpStation.Mrid
-				tmpFeeder.AliasName = asset.FeederName
-				tmpFeeder.Description = asset.FeederName
-				feederListAdd = append(feederListAdd, *tmpFeeder)
+		} else if feederMridInput != "" || feederNameInput != "" {
+			// 馈线不存在：用变电站的数据新增馈线
+			newFeeder := &tbasefeeder.TBaseFeeder{
+				Mrid:          feederMridInput,
+				Name:          feederNameInput,
+				AliasName:     feederNameInput,
+				Description:   feederNameInput,
+				StationMrid:   topo.stationMrid,
+				SubregionMrid: topo.subregionMrid,
+				RegionMrid:    topo.regionMrid,
 			}
-		} else if asset.FeederMrid != "" && asset.FeederName != "" {
-			tmpFeeder.Name = asset.FeederName
-			tmpFeeder.Mrid = asset.FeederMrid
-			feederListUpdate = append(feederListUpdate, *tmpFeeder)
+			if newFeeder.Mrid == "" {
+				newFeeder.Mrid = "PD_" + pkgCommon.GenerateID()
+			}
+			if newFeeder.Name == "" {
+				newFeeder.Name = newFeeder.Mrid
+				newFeeder.AliasName = newFeeder.Mrid
+				newFeeder.Description = newFeeder.Mrid
+			}
+			feederListAdd = append(feederListAdd, newFeeder)
+			feederByMrid[newFeeder.Mrid] = newFeeder
+			feederByName[newFeeder.Name] = newFeeder
+			topo.feederMrid = newFeeder.Mrid
+			topo.feederName = newFeeder.Name
+		}
+		// 供区兜底：馈线数据可能未带供区，用最终确定的子区域反查供区
+		if topo.powerAreaMrid == "" && topo.subregionMrid != "" {
+			if _, _, powerAreaMrid, err := resolver.resolveBySubregionMrid(c, topo.subregionMrid); err == nil {
+				topo.powerAreaMrid = powerAreaMrid
+			}
 		}
 		// ==================== 台区 ====================
-		tmpRadioArea := &tbaseradioarea.TBaseRadioArea{}
-		if asset.PowerTransformerMrid == "" && asset.PowerTransformerName != "" {
-			for _, radioArea := range radioAreaListDB {
-				if asset.PowerTransformerName == radioArea.Name {
-					tmpRadioArea.Mrid = radioArea.Mrid
-					tmpRadioArea.Name = radioArea.Name
-					if asset.FeederMrid != "" {
-						tmpRadioArea.FeederMrid = asset.FeederMrid
-					}
-					radioAreaListUpdate = append(radioAreaListUpdate, *tmpRadioArea)
+		// 先定位已存在的变压器设备，用于判断台区与设备是新增还是更新
+		var existEquipment *tbaseequipment.TBaseEquipment
+		if strings.TrimSpace(asset.PowerTransformerMrid) != "" {
+			existEquipment = equipmentByMrid[strings.TrimSpace(asset.PowerTransformerMrid)]
+		}
+		if existEquipment == nil {
+			existEquipment = pickEquipmentByName(equipmentByName[transformerName], topo.stationMrid)
+		}
+		var radioArea *tbaseradioarea.TBaseRadioArea
+		if existEquipment != nil && existEquipment.RadioAreaMrid != nil && *existEquipment.RadioAreaMrid != "" {
+			radioArea = radioAreaByMrid[*existEquipment.RadioAreaMrid]
+		}
+		if radioArea == nil {
+			// 按名称匹配台区：台区已被其它设备占用时不能复用，否则会抢占他人台区
+			if candidate := radioAreaByName[transformerName]; candidate != nil {
+				owner, occupied := radioAreaOwner[candidate.Mrid]
+				occupiedBySelf := existEquipment != nil && owner == existEquipment.Mrid
+				if occupied && !occupiedBySelf {
+					return false, errors.WithCode(code.ErrBusinessCode, "第%d行:台区[%s]已被设备[%s]占用，无法复用", row, candidate.Name, owner)
 				}
+				radioArea = candidate
 			}
-			if tmpRadioArea.Mrid == "" {
-				tmpRadioArea.Mrid = "PD_" + utils.GenerateSnowflakeIDStr()
-				tmpRadioArea.StationMrid = tmpStation.Mrid
-				tmpRadioArea.FeederMrid = tmpFeeder.Mrid
-				tmpRadioArea.Name = asset.PowerTransformerName
-				tmpRadioArea.AliasName = asset.PowerTransformerName
-				tmpRadioArea.Description = asset.PowerTransformerName
-				radioAreaListAdd = append(radioAreaListAdd, *tmpRadioArea)
+		}
+		prefix := "收资导入-" + transformerName
+		if radioArea != nil {
+			// 台区已存在：更新其归属的变电站、馈线、区域、子区域、供区
+			radioArea.StationMrid = topo.stationMrid
+			radioArea.FeederMrid = topo.feederMrid
+			radioArea.RegionMrid = topo.regionMrid
+			radioArea.SubregionMrid = topo.subregionMrid
+			radioArea.PowerAreaMrid = topo.powerAreaMrid
+			radioArea.Prefix = prefix
+			// 本批次内刚新建的台区无需再进更新列表，其指针已是最新值
+			if !createdRadioAreaMrids[radioArea.Mrid] && !updatedRadioAreaMrids[radioArea.Mrid] {
+				updatedRadioAreaMrids[radioArea.Mrid] = true
+				radioAreaListUpdate = append(radioAreaListUpdate, radioArea)
 			}
-		} else if asset.PowerTransformerMrid != "" {
-			for _, pt := range equipmentListDB {
-				tmpRadioArea.Name = asset.PowerTransformerName
-				tmpRadioArea.Description = asset.PowerTransformerName
-				// 使用三元运算符样式的函数来处理nil值
-				if pt.RegionMrid != nil {
-					tmpRadioArea.RegionMrid = *pt.RegionMrid
-				} else {
-					tmpRadioArea.RegionMrid = "" // 或其他默认值
-				}
-				tmpRadioArea.SubregionMrid = *pt.SubregionMrid
-				tmpRadioArea.StationMrid = pt.StationMrid
-				tmpRadioArea.FeederMrid = *pt.FeederMrid
-
-				if pt.Mrid == asset.PowerTransformerMrid {
-					if pt.RadioAreaMrid != nil && *pt.RadioAreaMrid != "" {
-						tmpRadioArea.Mrid = *pt.RadioAreaMrid
-						for _, ra := range radioAreaListDB {
-							if *pt.RadioAreaMrid == ra.Mrid {
-								tmpRadioArea.Mrid = ra.Mrid
-								if tmpRadioArea.Name != "" {
-									tmpRadioArea.Name = ra.Name
-								}
-								if tmpRadioArea.Description != "" {
-									tmpRadioArea.Description = ra.Name
-								}
-								radioAreaListUpdate = append(radioAreaListUpdate, *tmpRadioArea)
-							}
-						}
-					} else {
-						tmpRadioArea.Mrid = asset.PowerTransformerMrid
-					}
-					if tmpRadioArea.Name != "" {
-						tmpRadioArea.Name = pt.Name
-						tmpRadioArea.Description = pt.Name
-					}
-					break
-				}
+		} else {
+			newRadioArea := &tbaseradioarea.TBaseRadioArea{
+				Mrid:          "PD_" + pkgCommon.GenerateID(),
+				Name:          transformerName,
+				AliasName:     transformerName,
+				Description:   transformerName,
+				Prefix:        prefix,
+				StationMrid:   topo.stationMrid,
+				FeederMrid:    topo.feederMrid,
+				RegionMrid:    topo.regionMrid,
+				SubregionMrid: topo.subregionMrid,
+				PowerAreaMrid: topo.powerAreaMrid,
 			}
-
-			existFlag := false
-			for _, ra := range radioAreaListDB {
-				if ra.Name == tmpRadioArea.Name {
-					existFlag = true
-					break
-				}
-			}
-			existFlagT := false
-			for _, rp := range powerTransformIdList {
-				if rp == tmpRadioArea.Mrid {
-					existFlagT = true
-					break
-				}
-			}
-			if !existFlag && !existFlagT {
-				powerTransformIdList = append(powerTransformIdList, tmpRadioArea.Mrid)
-				radioAreaListAdd = append(radioAreaListAdd, *tmpRadioArea)
-			}
+			radioAreaListAdd = append(radioAreaListAdd, newRadioArea)
+			radioAreaByMrid[newRadioArea.Mrid] = newRadioArea
+			radioAreaByName[newRadioArea.Name] = newRadioArea
+			createdRadioAreaMrids[newRadioArea.Mrid] = true
+			radioArea = newRadioArea
 		}
 		// ==================== 变压器设备 ====================
-		tmpPowerTransformer := &tbaseequipment.TBaseEquipment{}
+		// 台账实例：按小类台账模板生成，变压器容量取收资数据
+		var ledgerCase string
+		var ledgerCaseFlag int64
 		if powerTransformerSmallType.LedgerModel != "" {
-			_ = s.xmlUtil.ParseXMLToModel(powerTransformerSmallType.LedgerModel, &xmlTypeDto)
-			for i := range xmlTypeDto.ObjectModelLedger {
-				model := &xmlTypeDto.ObjectModelLedger[i]
-				tempModel := *model
-				if tempModel.Name == "RatedCapacity" {
-					if asset.PowerTransformerCapacity != nil {
-						tempModel.Mrid = strconv.FormatFloat(*asset.PowerTransformerCapacity, 'f', -1, 64)
+			var xmlTypeDto common.XmlTypeDto
+			if err := s.xmlUtil.ParseXMLToModel(powerTransformerSmallType.LedgerModel, &xmlTypeDto); err == nil {
+				for _, model := range xmlTypeDto.ObjectModelLedger {
+					if model != nil && model.Name == "RatedCapacity" && asset.PowerTransformerCapacity != nil {
+						model.Mrid = strconv.FormatFloat(*asset.PowerTransformerCapacity, 'f', -1, 64)
 					}
 				}
-				model = &tempModel
+				ledgerCase, _ = s.xmlUtil.SmalltypeToLedgerModel(&xmlTypeDto)
 			}
-			flag := int64(0)
-			leadCase, _ := s.xmlUtil.SmalltypeToLedgerModel(&xmlTypeDto)
-			tmpPowerTransformer.LedgerCase = &leadCase
-			tmpPowerTransformer.LedgerCaseFlag = &flag
 		}
-		tmpPowerTransformer.SuperiorUnitEquipID = &asset.SuperiorUnitEquipId
-
-		if asset.PowerTransformerMrid == "" && asset.PowerTransformerName != "" {
-			tmpPowerTransformer.Name = asset.PowerTransformerName
-			for _, equ := range equipmentListDB {
-				if equ.EquipmentType != nil && *equ.EquipmentType != int64(powerTransformerType.ID) {
-					continue
-				}
-				if asset.PowerTransformerName == equ.Name {
-					tmpPowerTransformer.Mrid = equ.Mrid
-					if tmpFeeder.Mrid != "" {
-						tmpPowerTransformer.FeederMrid = &tmpFeeder.Mrid
-						feeder, ok := feederMap[tmpFeeder.Mrid]
-						if !ok {
-							feeder, _ = s.srv.FeederService().GetFeeder(c, tmpFeeder.Mrid)
-							feederMap[tmpFeeder.Mrid] = feeder
-						}
-						if feeder.Mrid != "" {
-							tmpPowerTransformer.RegionMrid = &feeder.RegionMrid
-							tmpPowerTransformer.SubregionMrid = &feeder.SubregionMrid
-							tmpRadioArea.RegionMrid = feeder.RegionMrid
-							tmpRadioArea.SubregionMrid = feeder.SubregionMrid
-							if tmpPowerTransformer.StationMrid == "" {
-								tmpPowerTransformer.StationMrid = feeder.StationMrid
-							}
-							if tmpRadioArea.StationMrid == "" {
-								tmpRadioArea.StationMrid = feeder.StationMrid
-							}
-						}
-					}
-					equipmentsUpdate = append(equipmentsUpdate, tmpPowerTransformer)
-				}
+		equipmentTypeID := int64(powerTransformerType.ID)
+		equipmentSmallTypeID := int64(powerTransformerSmallType.ID)
+		objectCaseFlag := int64(0)
+		superiorUnitEquipID := asset.SuperiorUnitEquipId
+		regionMrid := topo.regionMrid
+		subregionMrid := topo.subregionMrid
+		//powerAreaMrid := topo.powerAreaMrid
+		feederMrid := topo.feederMrid
+		radioAreaMrid := radioArea.Mrid
+		if existEquipment != nil {
+			// 设备已存在（MRID 或名称命中）：走更新，基于库中已有数据做合并，避免整行覆盖丢失其它字段
+			existEquipment.Name = transformerName
+			existEquipment.AliasName = &transformerName
+			existEquipment.Description = transformerName
+			existEquipment.Prefix = &prefix
+			existEquipment.SuperiorUnitEquipID = &superiorUnitEquipID
+			existEquipment.StationMrid = topo.stationMrid
+			existEquipment.FeederMrid = &feederMrid
+			existEquipment.RegionMrid = &regionMrid
+			existEquipment.SubregionMrid = &subregionMrid
+			//existEquipment.PowerAreaMrid = &powerAreaMrid
+			existEquipment.RadioAreaMrid = &radioAreaMrid
+			radioAreaOwner[radioAreaMrid] = existEquipment.Mrid
+			existEquipment.EquipmentType = &equipmentTypeID
+			existEquipment.EquipmentSmalltype = &equipmentSmallTypeID
+			existEquipment.ObjectCase = &powerTransformerSmallType.ObjectModel
+			existEquipment.ObjectCaseFlag = &objectCaseFlag
+			if ledgerCase != "" {
+				existEquipment.LedgerCase = &ledgerCase
+				existEquipment.LedgerCaseFlag = &ledgerCaseFlag
 			}
-
-			if tmpPowerTransformer.Mrid == "" {
-				tmpPowerTransformer.Mrid = "PD_zb_30200002_" + utils.GenerateSnowflakeIDStr()
-				if tmpStation.Mrid != "" {
-					tmpPowerTransformer.StationMrid = tmpStation.Mrid
-				}
-				if tmpFeeder.Mrid != "" {
-					tmpPowerTransformer.FeederMrid = &tmpFeeder.Mrid
-					feeder, ok := feederMap[tmpFeeder.Mrid]
-					if !ok {
-						feeder, _ = s.srv.FeederService().GetFeeder(c, tmpFeeder.Mrid)
-						feederMap[tmpFeeder.Mrid] = feeder
-					}
-					if feeder.Mrid != "" {
-						tmpPowerTransformer.RegionMrid = &feeder.RegionMrid
-						tmpPowerTransformer.SubregionMrid = &feeder.SubregionMrid
-						tmpRadioArea.RegionMrid = feeder.RegionMrid
-						tmpRadioArea.SubregionMrid = feeder.SubregionMrid
-						if tmpPowerTransformer.StationMrid == "" {
-							tmpPowerTransformer.StationMrid = feeder.StationMrid
-						}
-						if tmpRadioArea.StationMrid == "" {
-							tmpRadioArea.StationMrid = feeder.StationMrid
-						}
-					}
-				} else if tmpStation.Mrid != "" {
-					station, _ := s.srv.StationService().GetById(c, tmpStation.Mrid)
-					if station.Mrid != "" {
-						tmpPowerTransformer.SubregionMrid = &station.SubregionMrid
-					}
-				}
-				tempType := int64(powerTransformerType.ID)
-				tmpPowerTransformer.EquipmentType = &tempType
-				tmpPowerTransformer.EquipmentSmalltype = &powerTransformerSmallType.ID
-				tmpPowerTransformer.ObjectCase = &powerTransformerSmallType.ObjectModel
-				tempFlag := int64(0)
-				tmpPowerTransformer.ObjectCaseFlag = &tempFlag
-				tmpPowerTransformer.RadioAreaMrid = &tmpRadioArea.Mrid
-				tmpPowerTransformer.AliasName = &asset.PowerTransformerName
-				tmpPowerTransformer.Description = asset.PowerTransformerName
-				equipmentsAdd = append(equipmentsAdd, tmpPowerTransformer)
+			// 本批次内刚新建的设备无需再进更新列表，其指针已是最新值
+			if !createdEquipmentMrids[existEquipment.Mrid] && !updatedEquipmentMrids[existEquipment.Mrid] {
+				updatedEquipmentMrids[existEquipment.Mrid] = true
+				equipmentsUpdate = append(equipmentsUpdate, existEquipment)
 			}
-		} else if asset.PowerTransformerMrid != "" {
-			if tmpStation.Mrid != "" {
-				tmpPowerTransformer.StationMrid = tmpStation.Mrid
+		} else {
+			// 设备不存在：新增变压器
+			newEquipment := &tbaseequipment.TBaseEquipment{
+				Mrid:                strings.TrimSpace(asset.PowerTransformerMrid),
+				Name:                transformerName,
+				AliasName:           &transformerName,
+				Description:         transformerName,
+				Prefix:              &prefix,
+				SuperiorUnitEquipID: &superiorUnitEquipID,
+				StationMrid:         topo.stationMrid,
+				FeederMrid:          &feederMrid,
+				RegionMrid:          &regionMrid,
+				SubregionMrid:       &subregionMrid,
+				//PowerAreaMrid:       &powerAreaMrid,
+				RadioAreaMrid:      &radioAreaMrid,
+				EquipmentType:      &equipmentTypeID,
+				EquipmentSmalltype: &equipmentSmallTypeID,
+				ObjectCase:         &powerTransformerSmallType.ObjectModel,
+				ObjectCaseFlag:     &objectCaseFlag,
 			}
-			if tmpFeeder.Mrid != "" {
-				tmpPowerTransformer.FeederMrid = &tmpFeeder.Mrid
+			if newEquipment.Mrid == "" {
+				newEquipment.Mrid = "PD_zb_30200002_" + pkgCommon.GenerateID()
 			}
-			if asset.PowerTransformerName != "" {
-				tmpPowerTransformer.Name = asset.PowerTransformerName
+			if ledgerCase != "" {
+				newEquipment.LedgerCase = &ledgerCase
+				newEquipment.LedgerCaseFlag = &ledgerCaseFlag
 			}
-			tmpPowerTransformer.Mrid = asset.PowerTransformerMrid
-			tmpPowerTransformer.RadioAreaMrid = &tmpRadioArea.Mrid
-			equipmentsUpdate = append(equipmentsUpdate, tmpPowerTransformer)
+			equipmentsAdd = append(equipmentsAdd, newEquipment)
+			equipmentByMrid[newEquipment.Mrid] = newEquipment
+			equipmentByName[newEquipment.Name] = append(equipmentByName[newEquipment.Name], newEquipment)
+			createdEquipmentMrids[newEquipment.Mrid] = true
+			radioAreaOwner[radioAreaMrid] = newEquipment.Mrid
 		}
-		// 统一设置前缀
-		tmpStation.Description = "收资导入-" + tmpRadioArea.Name
-		tmpFeeder.Prefix = "收资导入-" + tmpRadioArea.Name
-		tmpRadioArea.Prefix = "收资导入-" + tmpRadioArea.Name
-		tempEqFix := "收资导入-" + tmpRadioArea.Name
-		tmpPowerTransformer.Prefix = &tempEqFix
 	}
+	// 落库顺序：变电站 → 馈线 → 台区 → 变压器设备，保证外键引用的对象先存在
 	if len(stationsAdd) > 0 {
-		_, _ = s.srv.Store().StationRepository().BatchCreateOrUpdate(c, stationsAdd)
-	}
-	if len(stationsUpdate) > 0 {
-		_, _ = s.srv.Store().StationRepository().BatchCreateOrUpdate(c, stationsUpdate)
+		if _, err := s.srv.Store().StationRepository().BatchCreateOrUpdate(c, toStationValues(stationsAdd)); err != nil {
+			return false, err
+		}
 	}
 	if len(feederListAdd) > 0 {
-		_, _ = s.srv.Store().FeederRepository().BatchCreateOrUpdate(c, feederListAdd)
-	}
-	if len(feederListUpdate) > 0 {
-		_, _ = s.srv.Store().FeederRepository().BatchCreateOrUpdate(c, feederListUpdate)
+		if _, err := s.srv.Store().FeederRepository().BatchCreateOrUpdate(c, toFeederValues(feederListAdd)); err != nil {
+			return false, err
+		}
 	}
 	if len(radioAreaListAdd) > 0 {
-		_, _ = s.srv.Store().RadioAreaRepository().BatchCreateOrUpdate(c, radioAreaListAdd)
+		if _, err := s.srv.Store().RadioAreaRepository().BatchCreateOrUpdate(c, toRadioAreaValues(radioAreaListAdd)); err != nil {
+			return false, err
+		}
 	}
 	if len(radioAreaListUpdate) > 0 {
-		_, _ = s.srv.Store().RadioAreaRepository().BatchCreateOrUpdate(c, radioAreaListUpdate)
+		if _, err := s.srv.Store().RadioAreaRepository().BatchCreateOrUpdate(c, toRadioAreaValues(radioAreaListUpdate)); err != nil {
+			return false, err
+		}
 	}
 	if len(equipmentsAdd) > 0 {
-		_, _ = s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentsAdd)
+		if _, err := s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentsAdd); err != nil {
+			return false, err
+		}
 	}
 	if len(equipmentsUpdate) > 0 {
-		_, _ = s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentsUpdate)
+		if _, err := s.srv.Store().EquipmentRepository().BatchCreateOrUpdate(c, equipmentsUpdate); err != nil {
+			return false, err
+		}
 	}
 	return true, nil
 }

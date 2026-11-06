@@ -338,6 +338,8 @@ func (c EquipmentImportController) ExportPowerTransformerAssetFile(context *gin.
 	tmpVar := 500.0
 	asset = append(asset, equipment.PowerTransformerAsset{
 		Index:                    "",
+		SubregionMrid:            "",
+		SubregionName:            "",
 		StationMrid:              "",
 		StationName:              "",
 		FeederMrid:               "",
@@ -352,6 +354,8 @@ func (c EquipmentImportController) ExportPowerTransformerAssetFile(context *gin.
 	})
 	asset = append(asset, equipment.PowerTransformerAsset{
 		Index:                    "",
+		SubregionMrid:            "系统子区域MRID（新增变电站时必填）",
+		SubregionName:            "系统子区域名称",
 		StationMrid:              "",
 		StationName:              "",
 		FeederMrid:               "PD_10000100_5170",
@@ -371,6 +375,8 @@ func (c EquipmentImportController) ExportPowerTransformerAssetFile(context *gin.
 		FreezePane: "A2",
 		Headers: []utils.ExcelHeader{
 			{Field: "Index", Title: "序号", Width: 25},
+			{Field: "SubregionMrid", Title: "系统子区域MRID", Width: 25},
+			{Field: "SubregionName", Title: "系统子区域名称", Width: 25},
 			{Field: "StationMrid", Title: "系统变电站MRID", Width: 20},
 			{Field: "StationName", Title: "系统变电站名称", Width: 30},
 			{Field: "FeederMrid", Title: "系统馈线MRID", Width: 20},
@@ -409,6 +415,8 @@ func (c EquipmentImportController) ImportPowerTransformerAssetFile(context *gin.
 		DataStartRow: 2,
 		Headers: []utils.ExcelHeader{
 			{Field: "Index", Title: "序号", Width: 25},
+			{Field: "SubregionMrid", Title: "系统子区域MRID", Width: 25},
+			{Field: "SubregionName", Title: "系统子区域名称", Width: 25},
 			{Field: "StationMrid", Title: "系统变电站MRID", Width: 20},
 			{Field: "StationName", Title: "系统变电站名称", Width: 30},
 			{Field: "FeederMrid", Title: "系统馈线MRID", Width: 20},
