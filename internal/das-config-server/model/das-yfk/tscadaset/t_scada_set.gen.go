@@ -120,6 +120,8 @@ type TScadaSet struct {
 	ProAttr *string `gorm:"column:pro_attr;comment:属性名" json:"proAttr" valid:"proAttr"`
 	// 属性名称
 	ProAttrName *string `gorm:"column:pro_attr_name;comment:属性名称" json:"proAttrName" valid:"proAttrName"`
+	// 单位
+	UnitText string `gorm:"column:unit_text;comment:单位" json:"unitText" valid:"unitText"`
 }
 
 // TableName TScadaSet's table name

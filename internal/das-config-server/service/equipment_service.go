@@ -3737,6 +3737,7 @@ func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.Mod
 			SecondTag:       &dto.SecondTag,
 			Accuracy:        dto.Accuracy,
 			Modulus:         modules,
+			UnitText:        dto.UnitText,
 		}
 		sets = append(sets, set)
 	}
@@ -3777,6 +3778,7 @@ func (s *equipmentService) processDdBatch(c *gin.Context, accumulate []*common.M
 			SecondTag:     &dto.SecondTag,
 			Accuracy:      &tempAccuracy,
 			Modulus:       dto.Modulus,
+			UnitText:      &dto.UnitText,
 		}
 		dds = append(dds, dd)
 	}

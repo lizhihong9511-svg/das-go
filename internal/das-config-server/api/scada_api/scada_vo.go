@@ -137,6 +137,7 @@ type SetPageVo struct {
 	Extend               string  `json:"extend" form:"extend"`                             // 扩展
 	FirstTag             string  `json:"firstTag" form:"firstTag"`                         // 一级标签
 	SecondTag            string  `json:"secondTag" form:"secondTag"`                       // 二级标签
+	UnitText             string  `json:"unitText" form:"unitText"`                         // 单位
 }
 
 type DdPageVo struct {
