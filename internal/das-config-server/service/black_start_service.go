@@ -2059,20 +2059,23 @@ func (b *blackStartService) calcVoltageDiffRate(c context.Context, gridMrid stri
 		log.Errorf("calcVoltageDiffRate 参数错误: gridMrid=%s", gridMrid)
 		return 0, 0
 	}
-	keyUx := constant.T_DT_YC + gridMrid + COLON + constant.Ux //10kV系统侧电压：Ux
-	keyUm := constant.T_DT_YC + gridMrid + COLON + constant.Um //10kV微网侧电压
-	keys := []string{keyUx, keyUm}
+
+	keyUx := constant.T_DT_YC + gridMrid + COLON + constant.Ux         //10kV系统侧电压：Ux
+	keyDiffUx := constant.T_DT_YC + gridMrid + COLON + constant.DiffUx //10kV系统侧电压：Ux
+	//keyUm := constant.T_DT_YC + gridMrid + COLON + constant.Um //10kV微网侧电压
+	keys := []string{keyUx, keyDiffUx}
 	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, keys)
 	if err != nil {
 		log.Errorf("计算压差电压数据失败: %v", err)
 		return 0, 0
 	}
 	uxValue, resUx := utils.ParseYcFloatValue(valueMap, keyUx)
-	umValue, resUm := utils.ParseYcFloatValue(valueMap, keyUm)
+	//umValue, resUm := utils.ParseYcFloatValue(valueMap, keyUm)
+	diffUxValue, resUm := utils.ParseYcFloatValue(valueMap, keyDiffUx)
 	if !resUx || !resUm {
 		// BUG 修复：原日志打印的是 bool（resUx/resUm），不打印原始值不便排查；改为打印实际 Ux/Um 值。
-		log.Errorf("解析遥测值异常: uxValue=%v (resUx=%v), umValue=%v (resUm=%v), gridMrid=%s",
-			uxValue, resUx, umValue, resUm, gridMrid)
+		log.Errorf("解析遥测值异常: uxValue=%v (resUx=%v), diffUxValue=%v (resUm=%v), gridMrid=%s",
+			uxValue, resUx, diffUxValue, resUm, gridMrid)
 		return 0, 0
 	}
 	// 单位防御：检测电压单位并进行转换
@@ -2082,18 +2085,18 @@ func (b *blackStartService) calcVoltageDiffRate(c context.Context, gridMrid stri
 		convertedUxValue = uxValue / 1000
 	}
 	// Um: 可能是V单位，如果>VoltageThreshold则认为是V单位，需转为kV
-	convertedUmValue := umValue
-	if math.Abs(umValue) > VoltageThreshold { // 如果umValue大于阈值，假设它是V单位，转换为kV
-		convertedUmValue = umValue / 1000
-	}
+	//convertedUmValue := umValue
+	//if math.Abs(umValue) > VoltageThreshold { // 如果umValue大于阈值，假设它是V单位，转换为kV
+	//	convertedUmValue = umValue / 1000
+	//}
 	//压差
-	diff := convertedUxValue - convertedUmValue
-	dU := diff / TransformerRatio
+	diff := diffUxValue
+	//dU := diff / TransformerRatio
 	var rate float64
 	if convertedUxValue != 0 { //系统侧电压不为0
 		rate = math.Abs(diff / convertedUxValue) //计算压差率
 	}
-	return dU, rate
+	return diff, rate
 }
 
 // 发给储能电站的电压调整目标值为Ug’=Ug+dU
