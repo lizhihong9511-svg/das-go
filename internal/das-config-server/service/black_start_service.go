@@ -1351,6 +1351,27 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s", microgridMrid)
 		}
 		*cngwReqType = ControlSuccess
+
+		//下发黑启动遥控使能遥控点
+		var yksnReq model.CtrlReqInfo
+		yksnReq.Code = YkCode
+		yksnReq.Operator = Operator
+		yksnReq.UUID = utils.GenerateSnowflakeIDStr()
+		yksnReq.Time = time.Now().UnixMilli()
+		var yksnOnInfos []model.CtrlReqData
+		for _, storageEquipment := range storageEquipments {
+			yksnOnInfos = append(yksnOnInfos, model.CtrlReqData{
+				MRID:         storageEquipment.Mrid + COLON + constant.StorageSynEnableCmd,
+				BatchGroupID: yksnReq.UUID,
+				Value:        CtrlValueOpen,
+				Type:         CtrlTypeYK,
+			})
+		}
+		yksnReq.Data = yksnOnInfos
+		// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+		// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+		log.Infof("发送储能同步使能遥控指令 %v", yksnReq)
+		syn := b.controllerService.SendPwYkCmdSyn(c, yksnReq)
 		// 等待TimeOut（提前配置的时间）
 		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
 		waitDur := time.Duration(b.setWaitTime) * time.Second
@@ -1380,7 +1401,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
 		// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
 		log.Infof("发送储能开机遥控指令 %v", ykReq)
-		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
+		syn = b.controllerService.SendPwYkCmdSyn(c, ykReq)
 		//如果遥控失败了，不用继续回查了直接下一次重试
 		if syn == nil {
 			gwReq.Success = false
