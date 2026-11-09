@@ -78,6 +78,6 @@ const (
 	YXConsumerGroup     = "FA_YX_CHANGE_CONSUMER_GROUP"   // 遥信变位消息监听消费者组
 	YXConsumerGroupSave = "FA_YX_CHANGE_CONSUMER_GROUP_3" // 保存遥信变位消息内容
 
-	FaultYxChangeTopic = "ZNYFK_DTCHG" // 遥信变位消息监听topic
+	FaultYxChangeTopic = "ZNYFK_DTCHG.YXCHG" // 遥信变位消息监听topic
 
 )
