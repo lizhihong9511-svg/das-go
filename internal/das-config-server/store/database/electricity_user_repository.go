@@ -72,11 +72,16 @@ func (r *electricityUserRepository) Save(c *gin.Context, e tbaseelectricityuser.
 	return true, nil
 }
 
+// Update 更新电力用户。
+// 注意两点：
+//  1. 必须用 Select 显式列出列，结构体 Updates 才会把零值（空字符串/0）也写进 SET，否则 GORM 会跳过零值字段，导致"清空"不生效；
+//  2. Select 必须按变参/数组形式传列名，不能传逗号串 —— 逗号串会被 GORM 当成一个列名，导致一条字段都更新不到（RowsAffected=0）。
 func (r *electricityUserRepository) Update(c *gin.Context, e tbaseelectricityuser.TBaseElectricityUser) (bool, error) {
 	result := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).Where("mrid = ?", e.Mrid).
-		Select("mrid, name, alias_name, description, prefix, feeder_mrid, power_area_mrid," +
-			"power_grid_unit_mrid, radio_area_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, graph_fh," +
-			"graph_fd, grade, region_mrid, subregion_mrid, station_mrid, \"type\",object_case, object_case_flag, meter_barcode").Updates(&e)
+		Select("mrid", "name", "alias_name", "description", "prefix", "feeder_mrid", "power_area_mrid",
+			"power_grid_mrid", "power_grid_unit_mrid", "radio_area_mrid", "graph_main", "graph_gf", "graph_cn",
+			"graph_zq", "graph_cd", "graph_fh", "graph_fd", "grade", "region_mrid", "subregion_mrid",
+			"station_mrid", "type", "object_case", "object_case_flag", "meter_barcode").Updates(&e)
 	if result.Error != nil {
 		return false, result.Error
 	}
