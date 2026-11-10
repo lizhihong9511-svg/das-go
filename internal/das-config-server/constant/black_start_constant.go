@@ -17,25 +17,27 @@ const (
 
 	/*=============黑启动设备相关遥信遥测点=================*/
 
-	SwitchPos           = "SwitchPos"      //开关位置，用于判断设备是否闭合
-	SwitchVoltage       = "Ua/Uab1"        // 开关电压
-	Ux                  = "Ua/Uab1"        //10kv系统侧电压
-	Um                  = "Ub/Ubc1"        //10千伏微网侧电压（一般Uab是电源侧，Ubc是负荷侧）
-	Ug                  = "LinV_phsAB"     //储能母线电压(暂取储能交流AB线电压)
-	BreakerTotw         = "TotW"           // 塑壳总功率
-	BreakerOffCmd       = "CSWI_OpOpn"     //塑壳分闸遥控点
-	BreakerOnCmd        = "CSWI_OpCls"     //塑壳合闸遥控点
-	PvShutdownCmd       = "SE_Sw"          //光伏关机遥控点
-	PVLimSwitchCtl      = "SE_LimCtl"      //光伏限流开关遥调点
-	PVLimPowerValue     = "P_LimVal"       //光伏限流功率值遥调点
-	StorageConstructCmd = "RunMode"        //储能构网设置点
-	StoragePSet         = "PhW_Set"        //储能构网有功设置点
-	StorageFSet         = "HzVSet_OffGrid" //储能构网频率设置点
-	StorageShutdownCmd  = "PowOn_Off"      //储能关机遥控点
-	StorageVSGMOD       = "VSGMod_Center"  //储能VSG运行模式遥信点
-	StorageCommStatus   = "Comm_Failure"   //储能通信状态遥信点
-	StorageTiaoYaCmd    = "PhVSet_OffGrid" //储能调压点:离网交流输出电压定值
-	PvTotw              = "TotW"           // 光伏总功率
+	SwitchPos           = "SwitchPos"             //开关位置，用于判断设备是否闭合
+	SwitchVoltage       = "Ua/Uab1"               // 开关电压
+	Ux                  = "Ua/Uab1"               //10kv系统侧电压
+	Um                  = "Ub/Ubc1"               //10千伏微网侧电压（一般Uab是电源侧，Ubc是负荷侧）
+	Ug                  = "LinV_phsAB"            //储能母线电压(暂取储能交流AB线电压)
+	DiffUx              = "Diff_Ux"               //7405压差(kv)
+	BreakerTotw         = "TotW"                  // 塑壳总功率
+	BreakerOffCmd       = "CSWI_OpOpn"            //塑壳分闸遥控点
+	BreakerOnCmd        = "CSWI_OpCls"            //塑壳合闸遥控点
+	PvShutdownCmd       = "SE_Sw"                 //光伏关机遥控点
+	PVLimSwitchCtl      = "SE_LimCtl"             //光伏限流开关遥调点
+	PVLimPowerValue     = "P_LimVal"              //光伏限流功率值遥调点
+	StorageConstructCmd = "RunMode"               //储能构网设置点
+	StoragePSet         = "PhW_Set"               //储能构网有功设置点
+	StorageFSet         = "HzVSet_OffGrid"        //储能构网频率设置点
+	StorageShutdownCmd  = "PowOn_Off"             //储能关机遥控点
+	StorageSynEnableCmd = "BlackStart_Syn_Enable" //储能关机遥控点
+	StorageVSGMOD       = "VSGMod_Center"         //储能VSG运行模式遥信点
+	StorageCommStatus   = "Comm_Failure"          //储能通信状态遥信点
+	StorageTiaoYaCmd    = "PhVSet_OffGrid"        //储能调压点:离网交流输出电压定值
+	PvTotw              = "TotW"                  // 光伏总功率
 
 	/*==============黑启动步骤枚举========================*/
 
