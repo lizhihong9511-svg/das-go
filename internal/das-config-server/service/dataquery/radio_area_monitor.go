@@ -14,7 +14,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"sort"
 	"strconv"
-	"strings"
 )
 
 type radioAreaMonitorService struct {
@@ -134,34 +133,10 @@ func (s *radioAreaMonitorService) GetRadioUserList(ctx context.Context, userIds 
 		return result, nil
 	}
 
-	// 3. 构建Redis查询键
+	// 3. 构建Redis查询键（按设备类型取对应的有功功率测点）
 	ids := make(map[string]bool)
 	for _, equipment := range equipmentList {
-		if equipment.EquipmentType == nil {
-			continue
-		}
-
-		equipType := int(*equipment.EquipmentType)
-		key := DT_YC_KEY + equipment.Mrid + ":TotW"
-
-		switch equipType {
-		case equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel():
-			fallthrough
-		case equipment_type_enum.BIOGAS.GetEquipmentTypeLabel():
-			key = DT_YC_KEY + equipment.Mrid + ":TotW"
-		case equipment_type_enum.CHARGING.GetEquipmentTypeLabel():
-			key = DT_YC_KEY + equipment.Mrid + ":ChaW"
-		case equipment_type_enum.STORAGE.GetEquipmentTypeLabel():
-			key = DT_YC_KEY + equipment.Mrid + ":TotW_SE"
-		case equipment_type_enum.WIND.GetEquipmentTypeLabel():
-			key = DT_YC_KEY + equipment.Mrid + ":Out_W_Fan"
-		case equipment_type_enum.BREAKER.GetEquipmentTypeLabel():
-			key = DT_YC_KEY + equipment.Mrid + ":TotW"
-		default:
-			key = DT_YC_KEY + equipment.Mrid + ":TotW"
-		}
-
-		ids[key] = true
+		ids[DT_YC_KEY+equipment.Mrid+powerKeySuffix(equipment.EquipmentType)] = true
 	}
 
 	// 4. 批量查询Redis实时数据
@@ -185,81 +160,98 @@ func (s *radioAreaMonitorService) GetRadioUserList(ctx context.Context, userIds 
 			Mrid: userMrid,
 		}
 
-		// 计算功率
-		var value *float64
+		// 区分设备构成：断路器（塑壳）代表用户关口总功率，与其他设备同时存在时
+		// 再累加会重复计算，因此仅在用户下无其他设备时才使用断路器数据
+		targets := selectAggregationEquipments(equipments)
+		radioAreaUserVO.Value = sumEquipmentPower(dtMap, targets)
 
-		for _, equipment := range equipments {
-			if equipment.EquipmentType == nil {
-				continue
-			}
-
-			equipType := int(*equipment.EquipmentType)
-
-			// 获取不同类型设备的Redis数据
-			mapData := dtMap[DT_YC_KEY+equipment.Mrid+":TotW"]
-			mapCharging := dtMap[DT_YC_KEY+equipment.Mrid+":ChaW"]
-			mapStorage := dtMap[DT_YC_KEY+equipment.Mrid+":TotW_SE"]
-			mapWind := dtMap[DT_YC_KEY+equipment.Mrid+":Out_W_Fan"]
-
-			var mapValue map[string]string
-
-			switch equipType {
-			case equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel():
-				fallthrough
-			case equipment_type_enum.BIOGAS.GetEquipmentTypeLabel():
-				if mapData != nil {
-					mapValue = mapData
-				}
-			case equipment_type_enum.CHARGING.GetEquipmentTypeLabel():
-				if mapCharging != nil {
-					mapValue = mapCharging
-				}
-			case equipment_type_enum.STORAGE.GetEquipmentTypeLabel():
-				if mapStorage != nil {
-					mapValue = mapStorage
-				}
-			case equipment_type_enum.WIND.GetEquipmentTypeLabel():
-				if mapWind != nil {
-					mapValue = mapWind
-				}
-			case equipment_type_enum.BREAKER.GetEquipmentTypeLabel():
-				if mapData != nil {
-					mapValue = mapData
-				}
-			default:
-				if mapData != nil {
-					mapValue = mapData
-				}
-			}
-
-			// 判空
-			if mapValue == nil {
-				continue
-			}
-
-			// 校验质量码
-			quality, exists := mapValue["quality"]
-			if !exists || quality == "0" {
-				continue
-			}
-
-			// 累加功率值
-			if valueStr, exists := mapValue["value"]; exists && valueStr != "" {
-				if currentValue, err := strconv.ParseFloat(valueStr, 64); err == nil {
-					if value == nil {
-						value = &currentValue
-					} else {
-						sum := *value + currentValue
-						value = &sum
-					}
-				}
-			}
-		}
-
-		radioAreaUserVO.Value = value
 		result = append(result, radioAreaUserVO)
 	}
 	return result, nil
+}
+
+// powerKeySuffix 获取设备有功功率测点在Redis中的key后缀
+// 光伏、沼气、断路器及默认类型统一取TotW，充电桩、储能、风机取各自专有测点
+func powerKeySuffix(equipmentType *int64) string {
+	if equipmentType == nil {
+		return ":TotW"
+	}
+
+	switch int(*equipmentType) {
+	case equipment_type_enum.CHARGING.GetEquipmentTypeLabel():
+		return ":ChaW"
+	case equipment_type_enum.STORAGE.GetEquipmentTypeLabel():
+		return ":TotW_SE"
+	case equipment_type_enum.WIND.GetEquipmentTypeLabel():
+		return ":Out_W_Fan"
+	default:
+		return ":TotW"
+	}
+}
+
+// selectAggregationEquipments 筛选参与用户功率聚合的设备
+// 用户下存在非断路器设备时只聚合这些设备，断路器不参与累加；
+// 仅当用户下只有断路器时，才以断路器功率作为用户聚合值
+func selectAggregationEquipments(equipments []*tbaseequipment.TBaseEquipment) []*tbaseequipment.TBaseEquipment {
+	others := make([]*tbaseequipment.TBaseEquipment, 0, len(equipments))
+	breakers := make([]*tbaseequipment.TBaseEquipment, 0, len(equipments))
+
+	for _, equipment := range equipments {
+		if equipment.EquipmentType == nil {
+			continue
+		}
+
+		if int(*equipment.EquipmentType) == equipment_type_enum.BREAKER.GetEquipmentTypeLabel() {
+			breakers = append(breakers, equipment)
+			continue
+		}
+
+		others = append(others, equipment)
+	}
+
+	if len(others) > 0 {
+		return others
+	}
+
+	return breakers
+}
+
+// sumEquipmentPower 累加设备的有功功率实时值，无有效数据时返回nil
+func sumEquipmentPower(dtMap map[string]map[string]string, equipments []*tbaseequipment.TBaseEquipment) *float64 {
+	var value *float64
+
+	for _, equipment := range equipments {
+		mapValue := dtMap[DT_YC_KEY+equipment.Mrid+powerKeySuffix(equipment.EquipmentType)]
+		if mapValue == nil {
+			continue
+		}
+
+		// 校验质量码
+		quality, exists := mapValue["quality"]
+		if !exists || quality == "0" {
+			continue
+		}
+
+		// 累加功率值
+		valueStr, exists := mapValue["value"]
+		if !exists || valueStr == "" {
+			continue
+		}
+
+		currentValue, err := strconv.ParseFloat(valueStr, 64)
+		if err != nil {
+			continue
+		}
+
+		if value == nil {
+			value = &currentValue
+		} else {
+			sum := *value + currentValue
+			value = &sum
+		}
+	}
+
+	return value
 }
 
 func (s *radioAreaMonitorService) GetHistoryUserList(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordVo, error) {
@@ -282,12 +274,13 @@ func (s *radioAreaMonitorService) GetHistoryUserList(ctx context.Context, beginT
 		return nil, fmt.Errorf("开始时间不能大于结束时间")
 	}
 	// 3. 查询台区下的光储充等设备
+	// 断路器（塑壳）代表台区关口总功率，与其他设备同时存在时会重复计算，不参与聚合
 	var equipmentList []*tbaseequipment.TBaseEquipment
 	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
 		Model(&tbaseequipment.TBaseEquipment{}).
-		Where("radio_area_mrid = ? AND radio_area_mrid IS NOT NULL", mrid)
-	equipmentTypes := equipment_type_enum.GetAllEquipmentTypeLabels()
-	query = query.Where("equipment_type IN ?", equipmentTypes)
+		Select("mrid", "equipment_type").
+		Where("radio_area_mrid = ? AND radio_area_mrid IS NOT NULL", mrid).
+		Where("equipment_type IN ?", historyAggregationTypeLabels())
 
 	if err := query.Find(&equipmentList).Error; err != nil {
 		return nil, err
@@ -296,19 +289,22 @@ func (s *radioAreaMonitorService) GetHistoryUserList(ctx context.Context, beginT
 	if len(equipmentList) == 0 {
 		return analysisHistoryYcVoList, nil
 	}
-	// 4. 构建设备MRID列表
-	mridList := make([]string, 0)
+
+	// 4. 构建测点MRID列表，每台设备只取对应类型的有功功率测点
+	mridList := make([]string, 0, len(equipmentList))
 	for _, equipment := range equipmentList {
-		mridList = append(mridList, equipment.Mrid+":TotW")
-		// 充电枪
-		mridList = append(mridList, equipment.Mrid+":ChaW")
-		// 储能
-		mridList = append(mridList, equipment.Mrid+":TotW_SE")
+		mridList = append(mridList, equipment.Mrid+powerKeySuffix(equipment.EquipmentType))
 	}
-	// 5. 查询历史数据
+
+	// 5. 查询历史数据，并按测点MRID建立索引
 	temp, err := s.historyService.GetHistoryRecordVoList(ctx, mridList, beginTime, endTime)
 	if err != nil {
 		return nil, err
+	}
+
+	historyMap := make(map[string][]*dataquery_api.HistoryRecordData, len(temp))
+	for _, vo := range temp {
+		historyMap[vo.Mrid] = append(historyMap[vo.Mrid], vo.Data...)
 	}
 
 	// 6. 按设备类型分组
@@ -321,39 +317,12 @@ func (s *radioAreaMonitorService) GetHistoryUserList(ctx context.Context, beginT
 	}
 
 	// 7. 按类型聚合数据
-	if _, exists := listMap[equipment_type_enum.TRANSFORMER.GetEquipmentTypeLabel()]; exists {
-		vo := s.getVo(temp, listMap, equipment_type_enum.TRANSFORMER)
-		if vo != nil {
-			analysisHistoryYcVoList = append(analysisHistoryYcVoList, vo)
+	for _, equipType := range historyAggregationTypes {
+		equipments, exists := listMap[equipType.GetEquipmentTypeLabel()]
+		if !exists {
+			continue
 		}
-	}
-
-	if _, exists := listMap[equipment_type_enum.PHOTOVOLTAIC.GetEquipmentTypeLabel()]; exists {
-		vo := s.getVo(temp, listMap, equipment_type_enum.PHOTOVOLTAIC)
-		if vo != nil {
-			analysisHistoryYcVoList = append(analysisHistoryYcVoList, vo)
-		}
-	}
-
-	if _, exists := listMap[equipment_type_enum.STORAGE.GetEquipmentTypeLabel()]; exists {
-		vo := s.getVo(temp, listMap, equipment_type_enum.STORAGE)
-		if vo != nil {
-			analysisHistoryYcVoList = append(analysisHistoryYcVoList, vo)
-		}
-	}
-
-	if _, exists := listMap[equipment_type_enum.CHARGING.GetEquipmentTypeLabel()]; exists {
-		vo := s.getVo(temp, listMap, equipment_type_enum.CHARGING)
-		if vo != nil {
-			analysisHistoryYcVoList = append(analysisHistoryYcVoList, vo)
-		}
-	}
-
-	if _, exists := listMap[equipment_type_enum.BIOGAS.GetEquipmentTypeLabel()]; exists {
-		vo := s.getVo(temp, listMap, equipment_type_enum.BIOGAS)
-		if vo != nil {
-			analysisHistoryYcVoList = append(analysisHistoryYcVoList, vo)
-		}
+		analysisHistoryYcVoList = append(analysisHistoryYcVoList, s.aggregateHistoryByType(historyMap, equipments, equipType))
 	}
 
 	// 8. 负荷单独处理
@@ -380,40 +349,38 @@ func NewRadioAreaMonitorService(srv srv_interface.Service) srv_interface.RadioAr
 	}
 }
 
-// getVo 按设备类型聚合历史数据
-func (s *radioAreaMonitorService) getVo(
-	temp []*dataquery_api.HistoryRecordVo,
-	listMap map[int][]*tbaseequipment.TBaseEquipment,
-	key equipment_type_enum.EquipmentTypeEnum,
+// historyAggregationTypes 台区历史曲线按设备类型分条输出的类型及顺序
+// 断路器（塑壳）代表台区关口总功率，不在此列，避免与光储充等设备重复累加
+var historyAggregationTypes = []equipment_type_enum.EquipmentTypeEnum{
+	equipment_type_enum.TRANSFORMER,
+	equipment_type_enum.PHOTOVOLTAIC,
+	equipment_type_enum.STORAGE,
+	equipment_type_enum.CHARGING,
+	equipment_type_enum.BIOGAS,
+}
+
+// historyAggregationTypeLabels 参与台区历史曲线聚合的设备类型标签值
+func historyAggregationTypeLabels() []int {
+	labels := make([]int, 0, len(historyAggregationTypes))
+	for _, equipType := range historyAggregationTypes {
+		labels = append(labels, equipType.GetEquipmentTypeLabel())
+	}
+	return labels
+}
+
+// aggregateHistoryByType 按设备类型聚合该类型下所有设备的历史功率曲线
+// historyMap: 测点MRID -> 历史数据
+func (s *radioAreaMonitorService) aggregateHistoryByType(
+	historyMap map[string][]*dataquery_api.HistoryRecordData,
+	equipments []*tbaseequipment.TBaseEquipment,
+	equipType equipment_type_enum.EquipmentTypeEnum,
 ) *dataquery_api.HistoryRecordVo {
 	ycVo := &dataquery_api.HistoryRecordVo{}
-	ycVo.Mrid = string(key)
+	ycVo.Mrid = string(equipType)
 
 	data := make([]*dataquery_api.HistoryRecordData, 0)
-
-	// 确定Redis键后缀
-	identify := ":TotW"
-	switch key {
-	case equipment_type_enum.STORAGE:
-		identify = ":TotW_SE"
-	case equipment_type_enum.CHARGING:
-		identify = ":ChaW"
-	}
-
-	// 获取该类型的设备列表
-	equipments, exists := listMap[key.GetEquipmentTypeLabel()]
-	if !exists {
-		return ycVo
-	}
-
-	// 遍历历史数据，匹配设备MRID
-	for _, vo := range temp {
-		for _, equipment := range equipments {
-			keyStr := equipment.Mrid + identify
-			if strings.Contains(vo.Mrid, keyStr) {
-				data = append(data, vo.Data...)
-			}
-		}
+	for _, equipment := range equipments {
+		data = append(data, historyMap[equipment.Mrid+powerKeySuffix(equipment.EquipmentType)]...)
 	}
 
 	// 合并相同时间点的数据
