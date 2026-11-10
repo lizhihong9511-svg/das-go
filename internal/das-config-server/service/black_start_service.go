@@ -2090,11 +2090,11 @@ func (b *blackStartService) calcVoltageDiffRate(c context.Context, gridMrid stri
 	//	convertedUmValue = umValue / 1000
 	//}
 	//压差
-	diff := diffUxValue
+	diff := diffUxValue / TransformerRatio
 	//dU := diff / TransformerRatio
 	var rate float64
 	if convertedUxValue != 0 { //系统侧电压不为0
-		rate = math.Abs(diff / convertedUxValue) //计算压差率
+		rate = math.Abs(diffUxValue / convertedUxValue) //计算压差率
 	}
 	return diff, rate
 }
