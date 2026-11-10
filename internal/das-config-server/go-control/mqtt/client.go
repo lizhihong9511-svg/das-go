@@ -127,7 +127,7 @@ func (c *Client) SendPWParamRequest(taskInfo *model.YKTaskInfo, reqData *model.A
 	}
 	log.Printf("Sending PWParam request via MQTT: %+v", reqInfo)
 
-	topic := conf.MqttTopicZNYFKAcqDown
+	topic := conf.MqttTopicZNYFKAcqYkReq
 	err := c.Publish(topic, reqInfo)
 	if err != nil {
 		return nil, err

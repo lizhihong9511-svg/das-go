@@ -1005,12 +1005,14 @@ func getPage[T any](list []*T, pageNum, pageSize int) []*T {
 // UserPowerLine 用户功率曲线查询-配网
 func (s *statisticsService) UserPowerLine(ctx context.Context, beginTime, endTime, mrid string) ([]*dataquery_api.HistoryRecordData, error) {
 
-	// 3. 查询台区下的光储充等设备
+	// 3. 查询用户下的光储充等设备
+	// 断路器（塑壳）代表用户关口总功率，与光储充等设备同时存在时会重复计算，不参与用户功率聚合
 	var equipmentList []*tbaseequipment.TBaseEquipment
 	query := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
 		Model(&tbaseequipment.TBaseEquipment{}).
-		Select("mrid", "name").
-		Where("electricity_user_mrid = ?", mrid)
+		Select("mrid", "name", "equipment_type").
+		Where("electricity_user_mrid = ?", mrid).
+		Where("equipment_type IS NULL OR equipment_type <> ?", equipment_type_enum.BREAKER.GetEquipmentTypeLabel())
 
 	if err := query.Find(&equipmentList).Error; err != nil {
 		return nil, err
@@ -1020,12 +1022,11 @@ func (s *statisticsService) UserPowerLine(ctx context.Context, beginTime, endTim
 		return []*dataquery_api.HistoryRecordData{}, nil
 	}
 
-	// 4. 构建MRID列表（充电功率、总有功、储能功率）
-	mridList := make([]string, 0, len(equipmentList)*3)
+	// 4. 构建MRID列表，按设备类型取对应的有功功率测点
+	// 每台设备只取一个测点，避免同一设备多个测点被重复累加
+	mridList := make([]string, 0, len(equipmentList))
 	for _, equipment := range equipmentList {
-		mridList = append(mridList, equipment.Mrid+":ChaW")    // 充电功率
-		mridList = append(mridList, equipment.Mrid+":TotW")    // 总有功
-		mridList = append(mridList, equipment.Mrid+":TotW_SE") // 储能功率
+		mridList = append(mridList, equipment.Mrid+powerKeySuffix(equipment.EquipmentType))
 	}
 
 	// 5. 查询历史数据
