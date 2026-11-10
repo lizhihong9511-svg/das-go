@@ -96,7 +96,11 @@ func (r *radioAreaRepository) Add(c *gin.Context, area tbaseradioarea.TBaseRadio
 }
 
 func (r *radioAreaRepository) Update(c *gin.Context, area tbaseradioarea.TBaseRadioArea) (bool, error) {
-	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid = ?", area.Mrid).Updates(area)
+	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid = ?", area.Mrid).
+		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
+			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
+			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
+			"power_grid_unit_mrid, area, \"type\",object_case,object_case_flag").Updates(area)
 	if result.Error != nil {
 		return false, result.Error
 	}

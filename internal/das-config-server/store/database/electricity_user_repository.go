@@ -73,7 +73,10 @@ func (r *electricityUserRepository) Save(c *gin.Context, e tbaseelectricityuser.
 }
 
 func (r *electricityUserRepository) Update(c *gin.Context, e tbaseelectricityuser.TBaseElectricityUser) (bool, error) {
-	result := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).Where("mrid = ?", e.Mrid).Updates(&e)
+	result := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).Where("mrid = ?", e.Mrid).
+		Select("mrid, name, alias_name, description, prefix, feeder_mrid, power_area_mrid," +
+			"power_grid_unit_mrid, radio_area_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, graph_fh," +
+			"graph_fd, grade, region_mrid, subregion_mrid, station_mrid, \"type\",object_case, object_case_flag, meter_barcode").Updates(&e)
 	if result.Error != nil {
 		return false, result.Error
 	}
