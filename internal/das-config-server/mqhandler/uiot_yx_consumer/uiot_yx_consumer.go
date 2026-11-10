@@ -26,13 +26,17 @@ func HandleUIOTMessage(ctx context.Context, srv srv_interface.Service, body []by
 	return handleUIOTYXCHGToWeb(ctx, srv, message)
 }
 
+// OperationWrapper 前端运行操作MQTT消息体（与 Java OperationMQTTReqDTO 结构对齐）
 type OperationWrapper struct {
-	Code      string `json:"code"`      // 类型代码
-	Timestamp int64  `json:"timestamp"` // 时间戳
-	DeviceId  string `json:"deviceId"`  // 设备ID
-	OtherId   string `json:"otherId"`   // 牌ID, 遥测遥信点位ID, 跳接线ID
-	Operator  string `json:"operator"`  // 操作人
-	Value     int    `json:"value"`     // 操作后的值
+	Code      string               `json:"code"`      // 类型代码
+	Timestamp int64                `json:"timestamp"` // 时间戳(毫秒)
+	Data      OperationWrapperData `json:"data"`      // 操作数据
+}
+
+// OperationWrapperData 操作数据体
+type OperationWrapperData struct {
+	DeviceId string `json:"deviceId"` // 设备ID
+	OtherId  string `json:"otherId"`  // 牌ID, 遥测遥信点位ID, 跳接线ID
 }
 
 const (
@@ -53,17 +57,20 @@ func handleUIOTYXCHGToWeb(ctx context.Context, srv srv_interface.Service, messag
 		if "YXCHG" == yxChangeWrapper.Code {
 			//先发给前端遥信变位消息在进行黑启动判断
 			for _, yxChange := range yxChangeWrapper.Data {
+				if yxChange == nil {
+					continue
+				}
 				mqttMsg := OperationWrapper{
 					Code:      "MANUAL_SET_YX",
 					Timestamp: yxChangeWrapper.Time,
-					DeviceId:  yxChange.EquipmentMrid,
-					OtherId:   yxChange.Mrid,
-					Operator:  "云辅控实时库同步置位",
-					Value:     yxChange.Value,
+					Data: OperationWrapperData{
+						DeviceId: yxChange.EquipmentMrid,
+						OtherId:  yxChange.Mrid,
+					},
 				}
 				ms, _ := json.Marshal(mqttMsg)
 				log.Infof("推送前端遥信变位数据！数据详情：: %s", string(ms))
-				if publishJSON := utils.MqttPublishJSON(mqttclient.Cli, "/UIOT/HB/T30/OPERATION", 0, false, mqttMsg); !publishJSON {
+				if publishJSON := utils.MqttPublishJSON(mqttclient.Cli, "/UIOT/T30/OPERATION", 0, false, mqttMsg); !publishJSON {
 					log.Errorf("推送前端遥信变位数据失败！数据详情：: %s", string(ms))
 				}
 				//mqttclient.SendMessage("/UIOT/HB/T30/OPERATION", ms)
