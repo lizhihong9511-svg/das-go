@@ -16,13 +16,17 @@ const (
 	ConsumerGroupYxChg = "das-dispatch-consumer-yxchg"
 )
 
+// OperationWrapper 操作MQ包装类（与 Java OperationMQTTReqDTO 结构对齐）
 type OperationWrapper struct {
-	Code      string `json:"code"`      // 类型代码
-	Timestamp int64  `json:"timestamp"` // 时间戳
-	DeviceId  string `json:"deviceId"`  // 设备ID
-	OtherId   string `json:"otherId"`   // 牌ID, 遥测遥信点位ID, 跳接线ID
-	Operator  string `json:"operator"`  // 操作人
-	Value     int    `json:"value"`     // 操作后的值
+	Code      string               `json:"code"`      // 类型代码
+	Timestamp int64                `json:"timestamp"` // 时间戳(毫秒)
+	Data      OperationWrapperData `json:"data"`      // 操作数据
+}
+
+// OperationWrapperData 操作数据体
+type OperationWrapperData struct {
+	DeviceId string `json:"deviceId"` // 设备ID
+	OtherId  string `json:"otherId"`  // 牌ID, 遥测遥信点位ID, 跳接线ID
 }
 
 func RegisterConsumers(registry *message.NATSConsumerRegistry) error {
@@ -54,16 +58,19 @@ func handleYxChange(msg *nats.Msg) {
 	}
 
 	for _, item := range yxChangeMessage.Data {
+		if item.Mrid == "" {
+			continue
+		}
 		mqttMsg := OperationWrapper{
 			Code:      "MANUAL_SET_YX",
 			Timestamp: yxChangeMessage.Time,
-			DeviceId:  item.EquipmentMrid,
-			OtherId:   item.Mrid,
-			Operator:  "云辅控实时库同步置位",
-			Value:     item.Value,
+			Data: OperationWrapperData{
+				DeviceId: item.EquipmentMrid,
+				OtherId:  item.Mrid,
+			},
 		}
 		ms, _ := json.Marshal(mqttMsg)
-		if err := mqttclient.Cli.Publish("/UIOT/HB/T30/OPERATION", 0, false, ms); err != nil {
+		if err := mqttclient.Cli.Publish("/UIOT/T30/OPERATION", 0, false, ms); err != nil {
 			log.Errorf("MQTT发布遥信变位消息失败: %v", err)
 		}
 	}

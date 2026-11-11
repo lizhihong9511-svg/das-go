@@ -1925,7 +1925,7 @@ func (b *blackStartService) newOnGridMsg(equip *tbaseequipment.TBaseEquipment, s
 // checkSwitchOfflineCondition 读取实时遥信遥测，校验是否满足离网触发条件
 func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switchMrid string) bool {
 	keySwitchPos := constant.T_DT_YX + switchMrid + COLON + constant.SwitchPos
-	keySwitchVoltage := constant.T_DT_YC + switchMrid + COLON + constant.SwitchVoltage
+	keySwitchVoltage := constant.T_DT_YC + switchMrid + COLON + constant.Um //微网侧电压
 	keys := []string{keySwitchPos, keySwitchVoltage}
 	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, keys)
 	if err != nil {
@@ -1948,7 +1948,7 @@ func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switc
 		log.Infof("%s设备已闭合,故障已恢复", switchMrid)
 		return false
 	}
-	if switchVoltage > 0 {
+	if switchVoltage > 0.5 { //无电压阈值
 		log.Infof("%s设备电压正常,请检查故障是否恢复", switchMrid)
 		return false
 	}
@@ -2060,22 +2060,22 @@ func (b *blackStartService) calcVoltageDiffRate(c context.Context, gridMrid stri
 		return 0, 0
 	}
 
-	keyUx := constant.T_DT_YC + gridMrid + COLON + constant.Ux         //10kV系统侧电压：Ux
-	keyDiffUx := constant.T_DT_YC + gridMrid + COLON + constant.DiffUx //10kV系统侧电压：Ux
-	//keyUm := constant.T_DT_YC + gridMrid + COLON + constant.Um //10kV微网侧电压
-	keys := []string{keyUx, keyDiffUx}
+	keyUx := constant.T_DT_YC + gridMrid + COLON + constant.Ux //10kV系统侧电压：Ux
+	//keyDiffUx := constant.T_DT_YC + gridMrid + COLON + constant.DiffUx //10kV系统侧电压：Ux
+	keyUm := constant.T_DT_YC + gridMrid + COLON + constant.Um //10kV微网侧电压
+	keys := []string{keyUx, keyUm}
 	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, keys)
 	if err != nil {
 		log.Errorf("计算压差电压数据失败: %v", err)
 		return 0, 0
 	}
 	uxValue, resUx := utils.ParseYcFloatValue(valueMap, keyUx)
-	//umValue, resUm := utils.ParseYcFloatValue(valueMap, keyUm)
-	diffUxValue, resUm := utils.ParseYcFloatValue(valueMap, keyDiffUx)
+	umValue, resUm := utils.ParseYcFloatValue(valueMap, keyUm)
+	//diffUxValue, resUm := utils.ParseYcFloatValue(valueMap, keyDiffUx)
 	if !resUx || !resUm {
 		// BUG 修复：原日志打印的是 bool（resUx/resUm），不打印原始值不便排查；改为打印实际 Ux/Um 值。
 		log.Errorf("解析遥测值异常: uxValue=%v (resUx=%v), diffUxValue=%v (resUm=%v), gridMrid=%s",
-			uxValue, resUx, diffUxValue, resUm, gridMrid)
+			uxValue, resUx, umValue, resUm, gridMrid)
 		return 0, 0
 	}
 	// 单位防御：检测电压单位并进行转换
@@ -2084,19 +2084,20 @@ func (b *blackStartService) calcVoltageDiffRate(c context.Context, gridMrid stri
 	if math.Abs(uxValue) > VoltageThreshold { // 如果uxValue大于阈值，假设它是V单位，转换为kV
 		convertedUxValue = uxValue / 1000
 	}
-	// Um: 可能是V单位，如果>VoltageThreshold则认为是V单位，需转为kV
-	//convertedUmValue := umValue
-	//if math.Abs(umValue) > VoltageThreshold { // 如果umValue大于阈值，假设它是V单位，转换为kV
-	//	convertedUmValue = umValue / 1000
-	//}
+	//Um: 可能是V单位，如果>VoltageThreshold则认为是V单位，需转为kV
+	convertedUmValue := umValue
+	if math.Abs(umValue) > VoltageThreshold { // 如果umValue大于阈值，假设它是V单位，转换为kV
+		convertedUmValue = umValue / 1000
+	}
 	//压差
-	diff := diffUxValue / TransformerRatio
-	//dU := diff / TransformerRatio
+
+	diff := convertedUmValue - convertedUxValue
+	dU := diff / TransformerRatio
 	var rate float64
 	if convertedUxValue != 0 { //系统侧电压不为0
-		rate = math.Abs(diffUxValue / convertedUxValue) //计算压差率
+		rate = math.Abs(diff / convertedUxValue) //计算压差率
 	}
-	return diff, rate
+	return dU, rate
 }
 
 // 发给储能电站的电压调整目标值为Ug’=Ug+dU
