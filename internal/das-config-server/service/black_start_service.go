@@ -2111,7 +2111,7 @@ func (b *blackStartService) calcVoltageDiffRate(c context.Context, gridMrid stri
 	}
 	//压差
 
-	diff := convertedUmValue - convertedUxValue
+	diff := convertedUxValue - convertedUmValue
 	dU := diff / TransformerRatio
 	var rate float64
 	if convertedUxValue != 0 { //系统侧电压不为0
