@@ -1095,12 +1095,12 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 				child := &api.SimulationRespItemDTO{
 					ID:     s.ID,
 					Desc:   s.Name + enums.OperateContentOpen.Desc(),
-					Status: enums.OperateContentOpen.Value(),
+					Status: enums.OperateContentOpen.Ptr(),
 				}
 				testValue = append(testValue, &api.SimulationRespItemDTO{
 					ID:       s.ID,
 					Desc:     s.Name + enums.OperateContentShut.Desc(),
-					Status:   enums.OperateContentShut.Value(),
+					Status:   enums.OperateContentShut.Ptr(),
 					Children: []*api.SimulationRespItemDTO{child},
 				})
 			}
@@ -1118,7 +1118,7 @@ func (s *faultProcessRecordService) FaultIsolation(ctx context.Context, faultId 
 			_ = &api.SimulationRespItemDTO{
 				ID:           itemID,
 				Desc:         desc,
-				Number:       j,
+				Number:       &j,
 				FaultAreaIDs: ids,
 				Children:     testValue,
 			}

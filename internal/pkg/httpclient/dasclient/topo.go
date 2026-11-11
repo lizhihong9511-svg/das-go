@@ -331,11 +331,15 @@ func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx c
 	if topoData == nil || len(topoData.Relationship) == 0 {
 		return nil, nil
 	}
+	queriedMap := make(map[string]*api.SwitchDTO, len(switchDTOList))
+	for i := range switchDTOList {
+		queriedMap[switchDTOList[i].ID] = &switchDTOList[i]
+	}
 
-	switchMap := make(map[string]*api.SwitchDTO)
+	linkMap := make(map[string]*api.SwitchDTO, len(topoData.Nodes))
 	for id, node := range topoData.Nodes {
 		if node != nil {
-			switchMap[id] = &api.SwitchDTO{
+			linkMap[id] = &api.SwitchDTO{
 				ID:   node.ID,
 				Name: node.Name,
 				Type: node.Type,
@@ -345,18 +349,18 @@ func (c *dasGraphClient) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx c
 	}
 
 	result := make(map[*api.SwitchDTO][]*api.SwitchDTO)
-	for parentId, childrenMap := range topoData.Relationship {
-		parent := switchMap[parentId]
-		if parent == nil {
+	for linkId, queriedIds := range topoData.Relationship {
+		link := linkMap[linkId]
+		if link == nil {
 			continue
 		}
-		var children []*api.SwitchDTO
-		for childId := range childrenMap {
-			if child := switchMap[childId]; child != nil {
-				children = append(children, child)
+		for queriedId := range queriedIds {
+			parent := queriedMap[queriedId]
+			if parent == nil {
+				continue
 			}
+			result[parent] = append(result[parent], link)
 		}
-		result[parent] = children
 	}
 	return result, nil
 }

@@ -49,6 +49,11 @@ func (e OperateContentEnum) Value() int {
 	}
 }
 
+func (e OperateContentEnum) Ptr() *int {
+	v := e.Value()
+	return &v
+}
+
 func (e OperateContentEnum) StringToValue() int {
 	switch e {
 	case "OPEN":

@@ -424,7 +424,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 		faultUpstreamSwitchItemDTOList = append(faultUpstreamSwitchItemDTOList, &api.SimulationRespItemDTO{
 			ID:     brokenSwitchDTO.ID,
 			Desc:   brokenSwitchDTO.Name + "跳闸",
-			Status: enums.OperateContentOpen.Value(),
+			Status: enums.OperateContentOpen.Ptr(),
 		})
 		// 反转列表
 		for i, j := 0, len(faultUpstreamSwitchItemDTOList)-1; i < j; i, j = i+1, j-1 {
@@ -567,9 +567,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 				testValue = append(testValue, &api.SimulationRespItemDTO{
 					ID:     s.ID,
 					Desc:   s.Name + "闭锁",
-					Status: enums.OperateContentShut.Value(),
+					Status: enums.OperateContentShut.Ptr(),
 					Children: []*api.SimulationRespItemDTO{
-						{ID: s.ID, Desc: s.Name + "分闸", Status: enums.OperateContentOpen.Value()},
+						{ID: s.ID, Desc: s.Name + "分闸", Status: enums.OperateContentOpen.Ptr()},
 					},
 				})
 			}
@@ -605,9 +605,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 				{
 					ID:     tripSwitchDTONow.ID,
 					Desc:   tripSwitchDTONow.Name + "闭锁",
-					Status: enums.OperateContentShut.Value(),
+					Status: enums.OperateContentShut.Ptr(),
 					Children: []*api.SimulationRespItemDTO{
-						{ID: tripSwitchDTONow.ID, Desc: tripSwitchDTONow.Name + "合闸", Status: enums.OperateContentClose.Value()},
+						{ID: tripSwitchDTONow.ID, Desc: tripSwitchDTONow.Name + "合闸", Status: enums.OperateContentClose.Ptr()},
 					},
 				},
 			}
@@ -619,9 +619,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 					faultDownstreamLinkSwitchItemDTO = append(faultDownstreamLinkSwitchItemDTO, &api.SimulationRespItemDTO{
 						ID:     s.ID,
 						Desc:   s.Name + "闭锁",
-						Status: enums.OperateContentShut.Value(),
+						Status: enums.OperateContentShut.Ptr(),
 						Children: []*api.SimulationRespItemDTO{
-							{ID: s.ID, Desc: s.Name + "合闸", Status: enums.OperateContentClose.Value()},
+							{ID: s.ID, Desc: s.Name + "合闸", Status: enums.OperateContentClose.Ptr()},
 						},
 					})
 				}
@@ -833,7 +833,7 @@ func buildFaultUpstreamItems(faultUpstreamSwitchList []*graphapi.SwitchDTO) []*a
 		items = append(items, &api.SimulationRespItemDTO{
 			ID:     brokenSwitchDTO.ID,
 			Desc:   brokenSwitchDTO.Name + "跳闸",
-			Status: enums.OperateContentOpen.Value(),
+			Status: enums.OperateContentOpen.Ptr(),
 		})
 		for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
 			items[i], items[j] = items[j], items[i]
@@ -981,7 +981,7 @@ func joinAreaDesc(switchList []*graphapi.SwitchDTO) string {
 //		faultRecoveryChildren = append(faultRecoveryChildren, &api.SimulationRespItemDTO{
 //			ID:     n.ID,
 //			Desc:   "分闸" + n.Name,
-//			Status: enums.OperateContentOpen.Value(),
+//			Status: enums.OperateContentOpen.Ptr(),
 //		})
 //	}
 //	faultRecovery := &api.SimulationRespItemDTO{Desc: "完成故障恢复", Children: faultRecoveryChildren}
@@ -993,7 +993,7 @@ func joinAreaDesc(switchList []*graphapi.SwitchDTO) string {
 //			ID:   n.ID,
 //			Desc: n.Name + "闭锁",
 //			Children: []*api.SimulationRespItemDTO{
-//				{ID: n.ID, Desc: n.Name + "分闸", Status: enums.OperateContentOpen.Value()},
+//				{ID: n.ID, Desc: n.Name + "分闸", Status: enums.OperateContentOpen.Ptr()},
 //			},
 //		})
 //	}
@@ -1156,9 +1156,9 @@ func (s *feederAutomationService) FaultSimulationLogInfo(ctx context.Context, gr
 			ID:             first.ID,
 			BranchSwitchID: entry.branch.ID,
 			Desc:           first.Name + "闭锁",
-			Status:         enums.OperateContentClose.Value(),
+			Status:         enums.OperateContentClose.Ptr(),
 			Children: []*api.SimulationRespItemDTO{
-				{ID: first.ID, Desc: first.Name + "合闸", Status: enums.OperateContentClose.Value()},
+				{ID: first.ID, Desc: first.Name + "合闸", Status: enums.OperateContentClose.Ptr()},
 			},
 		})
 	}
@@ -1591,7 +1591,7 @@ func (s *feederAutomationService) MonitorDriveWithEquipment(ctx context.Context,
 	items = append(items, &api.SimulationRespItemDTO{
 		ID:     brokenSwitchDTO.ID,
 		Desc:   brokenSwitchDTO.Name + "跳闸",
-		Status: enums.OperateContentOpen.Value(),
+		Status: enums.OperateContentOpen.Ptr(),
 	})
 
 	for _, itemDTO := range items {
