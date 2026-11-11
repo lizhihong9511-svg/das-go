@@ -74,6 +74,17 @@ type TopoAnalysisService interface {
 
 	// QueryFeederByOutputSwitchId 通过出线开关 ID 反查所属馈线。
 	QueryFeederByOutputSwitchId(ctx context.Context, switchId string) (*api.FeederDTO, error)
+
+	// AnalysisCloseRing 合环分析：查找图中所有当前处于合环运行状态的馈线对及其环路径节点。
+	//
+	// 从每个出线开关（电源点）出发，沿闭合开关深搜至对侧出线开关（成环），
+	// 收集全部合环路径上的节点（按节点 id 去重，ConnectivityNode 不返回），
+	// 供前端对合环设备进行着色。
+	//
+	// 对应 Java ColorServiceImpl.analysisCloseRing(status, graphId)。
+	// 差异说明：Java 版多一个 status 参数用于查询研究态图形快照；
+	// Go 当前图查询（QueryGraphById）仅支持实时图库，该参数暂未承接。
+	AnalysisCloseRing(ctx context.Context, graphId string) ([]*api.CloseRingNodeDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -109,6 +120,113 @@ func (t *topoAnalysisService) QueryAllOutputSwitchList(ctx context.Context) ([]*
 		})
 	}
 	return result, nil
+}
+
+// AnalysisCloseRing 合环分析。
+// 实现逻辑见 collectCloseRingNodes；此处负责加载二级图（含联络关联图）并记录耗时。
+// 对应 Java ColorServiceImpl.analysisCloseRing(status, graphId)，
+// status（研究态快照）参数在 Go 侧暂未承接，当前固定读实时图库。
+func (t *topoAnalysisService) AnalysisCloseRing(ctx context.Context, graphId string) ([]*api.CloseRingNodeDTO, error) {
+	start := time.Now()
+	graph, err := t.srv.TopoToolbox().QueryGraphById(ctx, graphId, enums.LevelTwo)
+	if err != nil {
+		dasmiddleware.ErrorfCtx(ctx, "[合环分析] 查询图形失败 graphId=%s err=%v", graphId, err)
+		return nil, err
+	}
+	result := collectCloseRingNodes(graph)
+	dasmiddleware.InfofCtx(ctx, "[合环分析] 完成 graphId=%s nodeCount=%d elapsed=%dms",
+		graphId, len(result), time.Since(start).Milliseconds())
+	return result, nil
+}
+
+// collectCloseRingNodes 合环分析核心逻辑（纯函数，不依赖外部资源，便于单测）。
+//
+// 遍历图中所有出线开关（电源点），沿闭合开关深搜至对侧出线开关（成环）：
+//   - 排除条件：从出线开关出发第 3 个节点若是电源母线/对侧出线开关，
+//     说明走的是"开关→自身站内母线"的反方向，整枝剪掉；断开的开关不可穿越。
+//   - 终止条件：到达对侧出线开关，按 "id###startId" 归一化键去重
+//     （同一条环从两侧各搜一次，只收一次），记录整条路径。
+//
+// 收集所有合环路径节点并按节点 id 去重；ConnectivityNode 类型不对外返回。
+// 与 Java 版差异：出线开关遍历顺序与结果顺序固定按 id 排序（Java 为 HashMap 无序）。
+func collectCloseRingNodes(graph *model.Graph) []*api.CloseRingNodeDTO {
+	if graph == nil {
+		return []*api.CloseRingNodeDTO{}
+	}
+	// 找出所有的电源点（出线开关）
+	outputSwitchIDs := make([]string, 0, len(graph.GraphNodes))
+	for id, node := range graph.GraphNodes {
+		if node.IsOutputSwitch() {
+			outputSwitchIDs = append(outputSwitchIDs, id)
+		}
+	}
+	sort.Strings(outputSwitchIDs)
+
+	// A###B / B###A 双向键去重：避免同一条环路径被两侧起点各收一次
+	keySet := make(map[string]struct{})
+	result := make(map[string]*api.CloseRingNodeDTO)
+
+	for _, startID := range outputSwitchIDs {
+		paths := graph.FindPaths(
+			startID,
+			// 排除条件（对应 Java breakCondition）
+			func(n *model.GraphNode, p []*model.GraphNode) bool {
+				// 阻止出现"开关→自身站内母线"的方向
+				if len(p) >= 3 && (p[2].IsPowerSource() || p[2].IsOutputSwitch()) {
+					return true
+				}
+				return !n.IsClosed()
+			},
+			// 终止条件（对应 Java endCondition）：到达对侧出线开关即成环
+			func(n *model.GraphNode, p []*model.GraphNode) bool {
+				if n.IsOutputSwitch() && n.ID != startID {
+					k1 := n.ID + "###" + startID
+					k2 := startID + "###" + n.ID
+					if _, seen := keySet[k1]; !seen {
+						if _, seen2 := keySet[k2]; !seen2 {
+							keySet[k1] = struct{}{}
+							keySet[k2] = struct{}{}
+							return true
+						}
+					}
+				}
+				return false
+			},
+			100, -1)
+		for _, p := range paths {
+			names := make([]string, 0, len(p))
+			for _, node := range p {
+				names = append(names, node.Name)
+			}
+			log.Infof("查找的合环路径: %s", strings.Join(names, "->"))
+			for _, node := range p {
+				graphID := node.GetProperty("graphId")
+				if graphID == "" {
+					graphID = node.GetProperty("fileName")
+				}
+				result[node.ID] = &api.CloseRingNodeDTO{
+					ID:                      node.ID,
+					Name:                    node.Name,
+					Type:                    node.Type,
+					EquipmentContainer:      node.GetProperty("EquipmentContainer"),
+					EquipmentBelongtoFeeder: node.GetProperty("EquipmentBelongtoFeeder"),
+					MRID:                    node.GetProperty("mRID"),
+					GraphID:                 graphID,
+				}
+			}
+		}
+	}
+
+	// map → slice，过滤 ConnectivityNode（图建模辅助节点，不对外返回），按 id 排序保证输出稳定
+	nodes := make([]*api.CloseRingNodeDTO, 0, len(result))
+	for _, dto := range result {
+		if dto.Type == "ConnectivityNode" {
+			continue
+		}
+		nodes = append(nodes, dto)
+	}
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
+	return nodes
 }
 
 func (t *topoAnalysisService) QueryAllOutputSwitchBusbarSectionPairMap(ctx context.Context) (*api.OutputSwitchBusbarSectionPair, error) {
