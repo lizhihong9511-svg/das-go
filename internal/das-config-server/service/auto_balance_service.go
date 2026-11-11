@@ -126,14 +126,21 @@ const (
 	// StorageSOCYC 储能SOC遥测点号（主）
 	StorageSOCYC = "SOC"
 
-	// StorageSOCBMS 储能BMS SOC遥测点号列表（备用）
+	// StorageSOCBMS 储能BMS模块SOC遥测点号列表（备用，主SOC不可用时才用）
+	// 与 ErrStopMod 按“同一位置”成对解释：第 i 个 SOC_BMS(i+1) 对应第 i 个故障遥信点。
+	// 两条配置项数必须一致，不一致时按较短的取齐并打错误日志。
 	StorageSOCBMS = "SOC_BMS1,SOC_BMS2,SOC_BMS3,SOC_BMS4,SOC_BMS5"
 
-	// ErrStopMod 储能模块故障
-	ErrStopMod = "ErrStop_Mod1,ErrStop_Mod2,ErrStop_Mod3,ErrStop_Mod4,ErrStop_Mod5"
+	// ErrStopMod 储能模块故障遥信点号列表（按模块顺序排列，与 StorageSOCBMS 逐位配对）
+	// 点表固定 5 个点，装置可能只上送其中若干个，甚至一个都不上送：
+	//   - 未上送的模块（redis 无该点）视为设备没有该模块，既不算故障也不进 SOC 分母；
+	//   - 上送了但质量码/值不可用的模块，故障判定上"不计为故障"，SOC 上"不进分母"。
+	// 故障遥信只决定整台是否可调度，不参与 SOC 分母计算（故障模块若仍上报有效 SOC 就照常计入）。
+	ErrStopMod = "Abnor1_Center,Abnor2_Center,Abnor3_Center,Abnor4_Center,Abnor5_Center"
 
 	// StorageCommFailure 储能设备通讯状态遥信点号（0=正常, 1=通讯失败）
-	// 设备级(整台一个)，与 ErrStop_ModN(模块级)区分
+	// 设备级(整台一个)，与 ErrStopMod 的 AbnorN_Center(模块级)区分。
+	// 质量码有效且=1 时直接判整台故障（不看模块遥信），同时 SOC 置不可用。
 	StorageCommFailure = "Comm_Failure"
 
 	// PVPowerYC 光伏功率遥测点号
@@ -1560,9 +1567,10 @@ func (s *autoBalanceService) loadHealthyStorages(microgridMrid string, history *
 	return healthyStorages, "", false
 }
 
-// collectStorageFaultSet 一次批量读取全部储能的模块故障遥信（单次 Redis 往返），
+// collectStorageFaultSet 一次批量读取全部储能的故障遥信（单次 Redis 往返），
 // 返回故障设备集合 map[mrid]bool（含 storage==nil 之外的全部输入设备）。
-// 遥信点: ErrStop_Mod1~ErrStop_Mod5，值为1表示故障,0表示正常。
+// 判据（详见 probeStorageData）：设备级通讯失败(Comm_Failure=1)立即判故障；
+// 模块级 Abnor1_Center~Abnor5_Center 全无正常态判故障。
 // 整体读取失败视为通信异常，全部按故障处理（与“单台读取失败按故障处理”语义一致）。
 func (s *autoBalanceService) collectStorageFaultSet(storages []*tbaseequipment.TBaseEquipment) map[string]bool {
 	faultSet := make(map[string]bool, len(storages))
@@ -1570,15 +1578,20 @@ func (s *autoBalanceService) collectStorageFaultSet(storages []*tbaseequipment.T
 		return faultSet
 	}
 
-	// 一次性拼接全部遥信 key，单次 Redis 往返读回
-	keys := make([]string, 0, len(storages)*5)
-	items := make([]*tbaseequipment.TBaseEquipment, 0, len(storages))
+	// 一次性拼接全部 key，单次 Redis 往返读回
+	keys := make([]string, 0, len(storages)*storageKeysPerStorage())
+	type item struct {
+		storage *tbaseequipment.TBaseEquipment
+		keys    storageProbeKeys
+	}
+	items := make([]item, 0, len(storages))
 	for _, storage := range storages {
 		if storage == nil {
 			continue
 		}
-		items = append(items, storage)
-		keys = append(keys, buildStorageFaultKeys(storage)...)
+		subKeys := buildStorageProbeKeys(storage)
+		items = append(items, item{storage: storage, keys: subKeys})
+		keys = append(keys, subKeys.allKeys()...)
 	}
 	if len(items) == 0 {
 		return faultSet
@@ -1587,89 +1600,368 @@ func (s *autoBalanceService) collectStorageFaultSet(storages []*tbaseequipment.T
 	allData, err := s.pipGetData(keys)
 	if err != nil || allData == nil {
 		log.Warnf("储能自平衡服务:批量读取%d台储能故障遥信失败: %v,全部按故障处理", len(items), err)
-		for _, storage := range items {
-			faultSet[storage.Mrid] = true
+		for _, it := range items {
+			faultSet[it.storage.Mrid] = true
 		}
 		return faultSet
 	}
 
-	for _, storage := range items {
-		faultSet[storage.Mrid] = isStorageFaultFromData(storage, allData)
+	for _, it := range items {
+		faultSet[it.storage.Mrid] = probeStorageData(it.storage, it.keys, allData).fault
 	}
 	return faultSet
 }
 
-// buildStorageFaultKeys 构建单台储能的全部模块故障遥信 key 列表（ErrStop_Mod1~ErrStop_Mod5）
-func buildStorageFaultKeys(storage *tbaseequipment.TBaseEquipment) []string {
-	errStopModTags := strings.Split(ErrStopMod, ",")
-	keys := make([]string, 0, len(errStopModTags))
-	for _, modTag := range errStopModTags {
-		keys = append(keys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, modTag))
-	}
+// ============================================================================
+// 储能模块点号：SOC 遥测与模块故障遥信成对定义
+//
+// 点表固定给出 5 组模块点，但装置可能只上送其中若干个（甚至一个都不上送）。
+// 因此不再用两条独立切片靠下标对齐，而是先合并成一张模块点表，后续解析只依赖它，
+// 避免两条配置项数不一致时 SOC 点与故障点错位配对。
+// ============================================================================
+
+// storageModulePoint 单个 BMS 模块的两个点号
+type storageModulePoint struct {
+	socTag   string // SOC 遥测点号，如 SOC_BMS1
+	faultTag string // 故障遥信点号，如 ErrStop_Mod1
+}
+
+var (
+	storageModulePointsOnce sync.Once
+	storageModulePointsVal  []storageModulePoint
+)
+
+// storageModulePoints 返回模块点表，切片下标即模块序号（第 i 个模块 = Mod(i+1)）
+func storageModulePoints() []storageModulePoint {
+	storageModulePointsOnce.Do(func() {
+		socTags := strings.Split(StorageSOCBMS, ",")
+		faultTags := strings.Split(ErrStopMod, ",")
+		n := len(socTags)
+		if len(faultTags) < n {
+			n = len(faultTags)
+		}
+		if len(socTags) != len(faultTags) {
+			log.Errorf("储能自平衡服务:StorageSOCBMS共%d个点,ErrStopMod共%d个点,数量不一致,按较短的%d个模块取齐",
+				len(socTags), len(faultTags), n)
+		}
+		points := make([]storageModulePoint, 0, n)
+		for i := 0; i < n; i++ {
+			points = append(points, storageModulePoint{
+				socTag:   strings.TrimSpace(socTags[i]),
+				faultTag: strings.TrimSpace(faultTags[i]),
+			})
+		}
+		storageModulePointsVal = points
+	})
+	return storageModulePointsVal
+}
+
+// storageKeysPerStorage 单台储能探测所需 key 个数（主SOC + 通讯状态 + 各模块SOC + 各模块故障遥信）
+func storageKeysPerStorage() int { return 2 + 2*len(storageModulePoints()) }
+
+// storageProbeKeys 单台储能一次批量探测需要的全部 redis key
+type storageProbeKeys struct {
+	socKey    string   // 主 SOC 遥测
+	commKey   string   // 设备级通讯状态遥信
+	socKeys   []string // 各模块 SOC 遥测，与 storageModulePoints 同序
+	faultKeys []string // 各模块故障遥信，与 storageModulePoints 同序
+}
+
+// allKeys 返回本次需要批量读取的全部 key
+func (k storageProbeKeys) allKeys() []string {
+	keys := make([]string, 0, 2+len(k.socKeys)+len(k.faultKeys))
+	keys = append(keys, k.socKey, k.commKey)
+	keys = append(keys, k.socKeys...)
+	keys = append(keys, k.faultKeys...)
 	return keys
 }
 
-// isStorageFaultFromData 依据已批量读回的遥信数据判断单台储能是否故障（纯内存解析，不访问Redis）
-// 遥信点: ErrStop_Mod1~ErrStop_Mod5，值为1表示故障,0表示正常。
-// 全部模块遥信值为1即故障；全部遥信点无效/quality非1时按通信异常判定为故障。
-func isStorageFaultFromData(storage *tbaseequipment.TBaseEquipment, allData map[string]map[string]string) bool {
-	errStopModTags := strings.Split(ErrStopMod, ",")
+// buildStorageProbeKeys 构建单台储能的探测 key 集合
+func buildStorageProbeKeys(storage *tbaseequipment.TBaseEquipment) storageProbeKeys {
+	points := storageModulePoints()
+	k := storageProbeKeys{
+		socKey:    fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, StorageSOCYC),
+		commKey:   fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, StorageCommFailure),
+		socKeys:   make([]string, 0, len(points)),
+		faultKeys: make([]string, 0, len(points)),
+	}
+	for _, point := range points {
+		k.socKeys = append(k.socKeys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, point.socTag))
+		k.faultKeys = append(k.faultKeys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, point.faultTag))
+	}
+	return k
+}
 
-	validDataCount := 0 // 有效数据点数量
-	faultDataCount := 0 // 故障数据点数量
+// storageModuleState 单个 BMS 模块的探测状态。
+// 关键用途：区分“装置没上送这个模块”与“有模块但本次数据不可用/故障”，
+// 使只上送部分模块点的储能（如只上送 1 个或 3 个）不会因为末位模块点缺失而被误判为整台故障。
+type storageModuleState int
 
-	for _, modTag := range errStopModTags {
-		yxKey := fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, modTag)
+const (
+	// storageModuleAbsent redis 中无该模块遥信点 → 设备没有这个模块，跳过（不计入分母、不计为故障）
+	storageModuleAbsent storageModuleState = iota
+	// storageModuleInvalid 点存在但 quality!=1 或缺 value → 数据异常，本次不参与判定
+	storageModuleInvalid
+	// storageModuleFault quality==1 且 value==1 → 模块真故障
+	storageModuleFault
+	// storageModuleNormal quality==1 且 value==0 → 模块正常
+	storageModuleNormal
+)
+
+func (s storageModuleState) String() string {
+	switch s {
+	case storageModuleAbsent:
+		return "absent"
+	case storageModuleInvalid:
+		return "invalid"
+	case storageModuleFault:
+		return "fault"
+	case storageModuleNormal:
+		return "normal"
+	}
+	return "unknown"
+}
+
+// probeStorageModules 依据已批量读回的遥信数据，逐模块给出状态（纯内存解析，不访问Redis）。
+// 返回切片下标与 storageModulePoints 顺序一致，长度等于模块点表长度。
+// 注意：HPipGetData2Map 对“redis 中不存在的 key”会返回空 map，因此用 len(data)==0 判定“无此模块”。
+func probeStorageModules(keys storageProbeKeys, allData map[string]map[string]string) []storageModuleState {
+	states := make([]storageModuleState, len(keys.faultKeys))
+	for i, yxKey := range keys.faultKeys {
 		yxData, ok := allData[yxKey]
-		if !ok || yxData == nil {
-			log.Warnf("储能自平衡服务:读取储能设备%s的遥信%s无数据", storage.Mrid, modTag)
+		if !ok || len(yxData) == 0 {
+			states[i] = storageModuleAbsent
 			continue
 		}
-
-		// 检查通信质量(quality=1表示数据有效)
-		if quality, ok := yxData["quality"]; ok {
-			if cast.ToInt(quality) != 1 {
-				log.Warnf("储能自平衡服务:储能设备%s的%s数据无效,quality=%s",
-					storage.Mrid, modTag, quality)
-				continue // 数据无效,跳过该遥信点的判断
-			}
-		} else {
-			log.Warnf("储能自平衡服务:储能设备%s的%s缺少quality字段",
-				storage.Mrid, modTag)
-			continue // 缺少quality字段,跳过判断
-		}
-
-		// 检查遥信值(仅当数据有效时)
-		if val, ok := yxData["value"]; ok {
-			// 数据完整且有效,计数
-			validDataCount++
-			// 遥信值为1表示故障
-			if status := cast.ToInt(val); status == 1 {
-				log.Warnf("储能自平衡服务:储能设备%s的%s故障,遥信值=%d",
-					storage.Mrid, modTag, status)
-				faultDataCount++
-			}
-		} else {
-			log.Warnf("储能自平衡服务:储能设备%s的%s缺少value字段",
-				storage.Mrid, modTag)
+		quality, hasQuality := yxData["quality"]
+		if !hasQuality || cast.ToInt(quality) != 1 {
+			states[i] = storageModuleInvalid
 			continue
 		}
+		val, hasVal := yxData["value"]
+		if !hasVal {
+			states[i] = storageModuleInvalid
+			continue
+		}
+		if cast.ToInt(val) == 1 {
+			states[i] = storageModuleFault
+		} else {
+			states[i] = storageModuleNormal
+		}
+	}
+	return states
+}
+
+// storageCommState 设备级通讯状态（基于 Comm_Failure 遥信）
+type storageCommState int
+
+const (
+	// storageCommUnknown 通讯点未上送或质量码无效 → 未采集到可信通讯状态，不作为判据
+	storageCommUnknown storageCommState = iota
+	// storageCommNormal quality==1 且 value==0
+	storageCommNormal
+	// storageCommFailed quality==1 且 value==1
+	storageCommFailed
+)
+
+func (s storageCommState) String() string {
+	switch s {
+	case storageCommUnknown:
+		return "unknown"
+	case storageCommNormal:
+		return "normal"
+	case storageCommFailed:
+		return "failed"
+	}
+	return "unknown"
+}
+
+// probeStorageComm 解析设备通讯状态遥信（0=正常, 1=通讯失败）
+//   - 点不存在        → unknown：点表没配这个点，不能仅凭缺失把整台判死，
+//     后续由 SOC 缺失兜底（SOC 不可用即挂网，不会误下发命令）
+//   - quality!=1/缺值 → unknown：该点自身不可信，同样不作判据
+//   - quality==1      → value==1 为失败，否则为正常
+func probeStorageComm(storage *tbaseequipment.TBaseEquipment, commKey string, allData map[string]map[string]string) storageCommState {
+	yxData, ok := allData[commKey]
+	if !ok || len(yxData) == 0 {
+		log.Debugf("储能自平衡服务:储能设备%s的%s遥信未上送,通讯状态按未知处理",
+			storage.Mrid, StorageCommFailure)
+		return storageCommUnknown
+	}
+	if q, hasQuality := yxData["quality"]; !hasQuality || cast.ToInt(q) != 1 {
+		log.Warnf("储能自平衡服务:储能设备%s的%s质量码无效,quality=%v,通讯状态按未知处理",
+			storage.Mrid, StorageCommFailure, yxData["quality"])
+		return storageCommUnknown
+	}
+	if cast.ToInt(yxData["value"]) == 1 {
+		log.Warnf("储能自平衡服务:储能设备%s的%s=1,通讯失败", storage.Mrid, StorageCommFailure)
+		return storageCommFailed
+	}
+	return storageCommNormal
+}
+
+// storageProbe 单台储能一次探测的结果。
+// SOC 与故障判定共用同一份解析结果，保证两个口径不会各自解析出不同结论。
+type storageProbe struct {
+	comm    storageCommState     // 设备级通讯状态
+	modules []storageModuleState // 各模块状态，与 storageModulePoints 同序
+	soc     float64              // 最终 SOC，-1 表示不可用
+	fault   bool                 // 整台是否故障（不可调度）
+
+	presentModules    int // 实际存在的模块数（absent 不计）
+	normalModules     int // 正常模块数
+	faultModules      int // 故障模块数
+	validSOCModules   int // SOC 有效并计入平均的模块数（平均分母）
+	faultedSOCModules int // 其中带故障标志但仍计入平均的模块数（仅日志）
+	badSOCModules     int // 有该点但质量码/取值不可用的模块数（仅日志）
+}
+
+// probeStorageData 依据一次批量读回的数据，同时给出单台储能的 SOC 与故障判定（纯内存解析，不访问 Redis）。
+//
+// SOC 规则（三层）：
+//
+//	① 通讯明确失败                → -1
+//	② 主 SOC({YC}mrid:SOC) 有效    → 主 SOC
+//	③ 否则回退模块平均：Σ(有效模块 SOC) / 有效模块数
+//
+// 模块平均的分母只数“本次确实上送了有效 SOC 值”的模块；未上送、质量码无效、值越界的模块
+// 既不进分子也不进分母。故障遥信与分母解耦：故障模块若仍上报有效 SOC 就照常计入
+// （该模块电量仍属于整台储能，剔除会让 SOC 虚高）。例：5 个点里上送 3 个、其中 1 个故障 → Σ(3 个值)/3。
+//
+// 故障规则：
+//
+//	通讯明确失败（{YX}mrid:Comm_Failure=1 且质量码有效）→ 整台故障，与模块遥信无关，立即生效
+//	absent  → 设备没有该模块，不算故障也不算正常
+//	invalid → 计入"存在"，但不计为故障
+//	value=1 → 模块故障
+//	存在的模块全部无正常状态（全故障/全数据异常）→ 整台故障
+//	一个模块点都没上送且通讯状态未知（点缺失/质量无效）→ 不判死，交由 SOC 不可用兜底
+func probeStorageData(storage *tbaseequipment.TBaseEquipment, keys storageProbeKeys, allData map[string]map[string]string) storageProbe {
+	points := storageModulePoints()
+	probe := storageProbe{
+		comm:    probeStorageComm(storage, keys.commKey, allData),
+		modules: probeStorageModules(keys, allData),
+		soc:     -1,
 	}
 
-	// 如果所有遥信点都查询不到或质量码都是0,说明通信异常,判定为故障
-	if validDataCount == 0 {
-		log.Errorf("储能自平衡服务:储能设备%s的所有故障遥信点均无效,判定为故障", storage.Mrid)
-		return true
+	// ① 逐模块统计：absent 不进任何分母
+	for i, state := range probe.modules {
+		switch state {
+		case storageModuleAbsent:
+			log.Debugf("储能自平衡服务:储能设备%s无模块%s遥信,视为该设备无此模块",
+				storage.Mrid, points[i].faultTag)
+		case storageModuleInvalid:
+			probe.presentModules++
+			log.Warnf("储能自平衡服务:储能设备%s的%s数据异常(quality无效或缺value),本次不计为故障",
+				storage.Mrid, points[i].faultTag)
+		case storageModuleFault:
+			probe.presentModules++
+			probe.faultModules++
+			log.Warnf("储能自平衡服务:储能设备%s的%s故障,遥信值=1",
+				storage.Mrid, points[i].faultTag)
+		case storageModuleNormal:
+			probe.presentModules++
+			probe.normalModules++
+		}
 	}
 
-	// 如果所有有效模块都故障,则判定为故障
-	if faultDataCount == validDataCount {
-		log.Errorf("储能自平衡服务:储能设备%s全部%d个模块均故障,判定为故障",
-			storage.Mrid, faultDataCount)
-		return true
+	// ② 整台故障判定
+	switch {
+	case probe.comm == storageCommFailed:
+		// 通讯明确失败即判整台故障，不再看模块遥信（设备已失联，模块状态不可信）
+		log.Errorf("储能自平衡服务:储能设备%s通讯失败(%s=1),判定为故障",
+			storage.Mrid, StorageCommFailure)
+		probe.fault = true
+	case probe.presentModules == 0:
+		// 一个模块故障点都没上送，且通讯状态未知（点缺失/质量无效）：不判死，由 SOC 不可用兜底
+		log.Debugf("储能自平衡服务:储能设备%s无模块故障遥信,通讯状态=%s,不判定为故障",
+			storage.Mrid, probe.comm)
+	case probe.normalModules == 0:
+		log.Errorf("储能自平衡服务:储能设备%s存在的%d个模块均无正常状态(故障%d个),判定为故障",
+			storage.Mrid, probe.presentModules, probe.faultModules)
+		probe.fault = true
 	}
 
-	return false
+	// ③ 通讯明确失败 → SOC 不可用（点缺失/质量无效已按 unknown 处理，走到这里说明通讯确实坏了）
+	if probe.comm == storageCommFailed {
+		log.Warnf("储能自平衡服务:储能设备%s通讯失败,跳过SOC计算", storage.Mrid)
+		return probe
+	}
+
+	// ④ 主 SOC 优先
+	if soc, ok := probeMainSOC(storage, keys.socKey, allData); ok {
+		probe.soc = soc
+		return probe
+	}
+
+	// ⑤ 回退模块平均
+	var totalSOC float64
+	for i, socKey := range keys.socKeys {
+		socData := allData[socKey]
+		if len(socData) == 0 {
+			// 装置没上送这个模块的 SOC：没有值可加，不参与分母
+			continue
+		}
+		if q, hasQuality := socData["quality"]; !hasQuality || cast.ToInt(q) != 1 {
+			probe.badSOCModules++
+			log.Debugf("储能自平衡服务:储能设备%s的%s质量码无效,quality=%v,不计入SOC平均",
+				storage.Mrid, points[i].socTag, socData["quality"])
+			continue
+		}
+		val, hasVal := socData["value"]
+		if !hasVal {
+			probe.badSOCModules++
+			continue
+		}
+		soc := cast.ToFloat64(val)
+		if soc < SOCValidMin || soc > SOCValidMax {
+			probe.badSOCModules++
+			log.Warnf("储能自平衡服务:储能设备%s的%s SOC值异常,soc=%.2f,有效范围%.0f-%.0f",
+				storage.Mrid, points[i].socTag, soc, SOCValidMin, SOCValidMax)
+			continue
+		}
+		totalSOC += soc
+		probe.validSOCModules++
+		if i < len(probe.modules) && probe.modules[i] == storageModuleFault {
+			probe.faultedSOCModules++
+			log.Debugf("储能自平衡服务:储能设备%s模块%s故障,其SOC仍计入平均",
+				storage.Mrid, points[i].faultTag)
+		}
+	}
+
+	if probe.validSOCModules > 0 {
+		probe.soc = totalSOC / float64(probe.validSOCModules)
+		log.Debugf("储能自平衡服务:储能设备%s回退BMS平均,有效模块=%d,其中故障计入=%d,数据不可用=%d",
+			storage.Mrid, probe.validSOCModules, probe.faultedSOCModules, probe.badSOCModules)
+		return probe
+	}
+
+	log.Warnf("储能自平衡服务:储能设备%s无任何有效SOC数据(主SOC与模块SOC均不可用)", storage.Mrid)
+	return probe
+}
+
+// probeMainSOC 解析主 SOC 遥测；点不存在/质量码无效/缺值/越界时返回 false，交由模块平均兜底
+func probeMainSOC(storage *tbaseequipment.TBaseEquipment, socKey string, allData map[string]map[string]string) (float64, bool) {
+	socData, ok := allData[socKey]
+	if !ok || len(socData) == 0 {
+		return 0, false
+	}
+	if q, hasQuality := socData["quality"]; !hasQuality || cast.ToInt(q) != 1 {
+		log.Debugf("储能自平衡服务:储能设备%s的主SOC质量码无效,quality=%v,尝试备用方案",
+			storage.Mrid, socData["quality"])
+		return 0, false
+	}
+	val, hasVal := socData["value"]
+	if !hasVal {
+		return 0, false
+	}
+	soc := cast.ToFloat64(val)
+	if soc < SOCValidMin || soc > SOCValidMax {
+		log.Warnf("储能自平衡服务:储能设备%s的主SOC值异常,soc=%.2f,有效范围%.0f-%.0f",
+			storage.Mrid, soc, SOCValidMin, SOCValidMax)
+		return 0, false
+	}
+	return soc, true
 }
 
 // parseLedgerFloat 从台账 XML 解析指定字段的浮点值，带缓存（含失败缓存）
@@ -1752,140 +2044,6 @@ func (s *autoBalanceService) setLedgerCache(cacheKey string, val float64) {
 	s.ledgerMutex.Unlock()
 }
 
-// buildStorageSOCKeys 构建单个储能的 SOC key 列表（主点 + BMS + 通讯状态 + 模块故障）
-func buildStorageSOCKeys(storage *tbaseequipment.TBaseEquipment) (socKey string, keys []string) {
-	bmsTags := strings.Split(StorageSOCBMS, ",")
-	errStopTags := strings.Split(ErrStopMod, ",")
-
-	keys = make([]string, 0, 2+len(bmsTags)+len(errStopTags))
-
-	// 1) 主 SOC
-	socKey = fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, StorageSOCYC)
-	keys = append(keys, socKey)
-
-	// 2) BMS SOC
-	for _, bmsTag := range bmsTags {
-		keys = append(keys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YC, storage.Mrid, bmsTag))
-	}
-
-	// 3) 设备通讯状态(遥信)
-	keys = append(keys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, StorageCommFailure))
-
-	// 4) 各模块故障(遥信)
-	for _, modTag := range errStopTags {
-		keys = append(keys, fmt.Sprintf("%s%s:%s", common_config.T_DT_YX, storage.Mrid, modTag))
-	}
-	return socKey, keys
-}
-
-// isStorageCommsNormal 判断整台储能通讯是否正常
-// 设备级遥信 StorageCommFailure(=Comm_Failure), 值 0 表示正常, 1 表示通讯失败
-// 数据缺失或质量码无效视为异常（与"故障按异常处理"语义一致）
-func isStorageCommsNormal(storage *tbaseequipment.TBaseEquipment, commKey string, allData map[string]map[string]string) bool {
-	yxData, ok := allData[commKey]
-	if !ok || yxData == nil {
-		log.Warnf("储能自平衡服务:储能设备%s的%s遥信缺失,按通讯异常处理", storage.Mrid, StorageCommFailure)
-		return false
-	}
-	if q, ok := yxData["quality"]; !ok || cast.ToInt(q) != 1 {
-		log.Debugf("储能自平衡服务:储能设备%s的%s质量码无效 quality=%v", storage.Mrid, StorageCommFailure, q)
-		return false
-	}
-	return cast.ToInt(yxData["value"]) == 0 // 0=正常, 1=通讯失败
-}
-
-// isStorageModuleNormal 判断单个 BMS 模块是否健康（无故障且遥信有效）
-// 模块级遥信 ErrStop_ModN, 值 0 表示正常, 1 表示故障
-// 缺失/质量码无效/值=1 均视为不健康
-func isStorageModuleNormal(storage *tbaseequipment.TBaseEquipment, modTag string, yxKey string, allData map[string]map[string]string) bool {
-	yxData, ok := allData[yxKey]
-	if !ok || yxData == nil {
-		return false
-	}
-	if q, ok := yxData["quality"]; !ok || cast.ToInt(q) != 1 {
-		return false
-	}
-	return cast.ToInt(yxData["value"]) == 0
-}
-
-// parseSOCFromTelemetry 从已读回的遥测/遥信数据中解析单台储能 SOC
-// 三层取值:
-//
-//	① 设备通讯正常 + 主 SOC 有效       → 返回主 SOC
-//	② 设备通讯正常 + 模块无故障 + 模块SOC有效子集平均 → 返回平均
-//	③ 通讯异常或无任何有效模块        → 返回 -1
-func parseSOCFromTelemetry(storage *tbaseequipment.TBaseEquipment, socKey string, keys []string, allData map[string]map[string]string) float64 {
-	const bmsCount = 5
-	commKey := keys[6]
-	bmsKeys := keys[1 : 1+bmsCount]
-	errKeys := keys[7 : 7+bmsCount]
-
-	// ① 设备通讯判断：通讯失败直接整台不可用
-	if !isStorageCommsNormal(storage, commKey, allData) {
-		log.Warnf("储能自平衡服务:储能设备%s通讯异常,跳过SOC计算", storage.Mrid)
-		return -1
-	}
-
-	// ② 主 SOC 优先(通讯正常前提下)
-	if socData, ok := allData[socKey]; ok && socData != nil {
-		if q, ok := socData["quality"]; ok && cast.ToInt(q) == 1 {
-			if val, ok := socData["value"]; ok {
-				soc := cast.ToFloat64(val)
-				if soc >= SOCValidMin && soc <= SOCValidMax {
-					return soc
-				}
-				log.Warnf("储能自平衡服务:储能设备%s的主SOC值异常,soc=%.2f,有效范围%.0f-%.0f",
-					storage.Mrid, soc, SOCValidMin, SOCValidMax)
-			}
-		} else {
-			log.Debugf("储能自平衡服务:储能设备%s的SOC数据无效,quality=%v,尝试备用方案",
-				storage.Mrid, socData["quality"])
-		}
-	}
-
-	// ③ BMS 平均：通讯正常 + 模块无故障 + SOC 有效
-	bmsTags := strings.Split(StorageSOCBMS, ",")
-	errStopTags := strings.Split(ErrStopMod, ",")
-
-	var totalSOC float64
-	validCount := 0
-	for i := 0; i < bmsCount; i++ {
-		// 3a) 模块健康判定（ErrStop_ModN = 0 才纳入）
-		if !isStorageModuleNormal(storage, errStopTags[i], errKeys[i], allData) {
-			log.Debugf("储能自平衡服务:储能设备%s模块%s故障或遥信无效,跳过其SOC",
-				storage.Mrid, errStopTags[i])
-			continue
-		}
-		// 3b) 模块 SOC 取值与质量校验
-		bmsData, ok := allData[bmsKeys[i]]
-		if !ok || bmsData == nil {
-			continue
-		}
-		if q, ok := bmsData["quality"]; !ok || cast.ToInt(q) != 1 {
-			continue
-		}
-		val, ok := bmsData["value"]
-		if !ok {
-			continue
-		}
-		soc := cast.ToFloat64(val)
-		if soc < SOCValidMin || soc > SOCValidMax {
-			log.Warnf("储能自平衡服务:储能设备%s的BMS%s SOC值异常,soc=%.2f,有效范围%.0f-%.0f",
-				storage.Mrid, bmsTags[i], soc, SOCValidMin, SOCValidMax)
-			continue
-		}
-		totalSOC += soc
-		validCount++
-	}
-
-	if validCount > 0 {
-		log.Debugf("储能自平衡服务:储能设备%s回退BMS平均,有效模块=%d/%d",
-			storage.Mrid, validCount, bmsCount)
-		return totalSOC / float64(bmsCount)
-	}
-	return -1
-}
-
 // getStorageSOCBatch 批量读取多台储能设备的SOC（主点 + BMS 备用点一次 Redis 往返）
 // 返回 map[mrid]soc；读取失败或SOC无效的台返回 -1。
 // 调用热路径（executeBalanceCycle/executeGridSOCMaintenance/dispatchControlCommands）
@@ -1897,20 +2055,20 @@ func (s *autoBalanceService) getStorageSOCBatch(storages []*tbaseequipment.TBase
 	}
 
 	// 一次性构造全部 key，单次 Redis 往返读回
-	keys := make([]string, 0, len(storages)*6)
+	// 每台 key 数 = 主SOC + 通讯状态 + 各模块SOC + 各模块故障遥信，随点号配置变化
+	keys := make([]string, 0, len(storages)*storageKeysPerStorage())
 	type item struct {
 		storage *tbaseequipment.TBaseEquipment
-		socKey  string
-		keys    []string
+		keys    storageProbeKeys
 	}
 	items := make([]item, 0, len(storages))
 	for _, storage := range storages {
 		if storage == nil {
 			continue
 		}
-		socKey, subKeys := buildStorageSOCKeys(storage)
-		items = append(items, item{storage: storage, socKey: socKey, keys: subKeys})
-		keys = append(keys, subKeys...)
+		subKeys := buildStorageProbeKeys(storage)
+		items = append(items, item{storage: storage, keys: subKeys})
+		keys = append(keys, subKeys.allKeys()...)
 	}
 	if len(items) == 0 {
 		return result
@@ -1925,7 +2083,7 @@ func (s *autoBalanceService) getStorageSOCBatch(storages []*tbaseequipment.TBase
 		return result
 	}
 	for _, it := range items {
-		result[it.storage.Mrid] = parseSOCFromTelemetry(it.storage, it.socKey, it.keys, allData)
+		result[it.storage.Mrid] = probeStorageData(it.storage, it.keys, allData).soc
 	}
 	return result
 }

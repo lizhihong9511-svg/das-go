@@ -32,6 +32,15 @@ type IsolatedIslandInfo struct {
 
 // DetectIsolatedIslands 检测孤岛
 // 检测方式：通过BFS遍历所有连通区域，如果某个连通区域不存在电源点，则为孤岛
+//
+// 特殊场景兜底：整张图不存在任何电源点，但所有导电设备彼此连通
+// （BFS 只划分出 1 个区域，该区域恰好是"无电源点"的孤岛）。此时这个"孤岛"
+// 覆盖了全图，说明区域本身就是连通的，并未出现被割裂的孤立部分，
+// 因此不认为是孤岛问题，返回空列表。
+//
+// 反之，若无电源点但划分出 ≥2 个区域，说明图被切成互不相连的多块，
+// 属于真实的孤立岛问题，仍需如实上报。
+//
 // 返回值：
 //   - []IsolatedIslandInfo: 孤岛区域列表（不含电源点的连通区域）
 //   - error: 错误信息
@@ -118,6 +127,16 @@ func (g *Graph) DetectIsolatedIslands() []IsolatedIslandInfo {
 	visitedCount := 0
 	for _, region := range isolatedIslands {
 		visitedCount += len(region.NodeIDs)
+	}
+
+	// 步骤5: 特殊场景兜底 —— 全图无电源点 且 仅存在 1 个连通区域
+	//
+	// 此时唯一的连通区域必然是孤岛（无电源点），且它覆盖了全图所有导电设备，
+	// 说明整个区域本身就是连通的，不存在被割裂的孤立部分，判定为非孤岛。
+	if len(powerSourceSet) == 0 && len(isolatedIslands) == 1 {
+		log.Infof("孤岛检测完成: 全图无电源点且仅存在1个连通区域(设备数=%d), 判定为整体连通, 不视为孤岛",
+			len(isolatedIslands[0].NodeIDs))
+		return nil
 	}
 
 	log.Infof("孤岛检测完成: 发现孤岛数=%d, 总导电节点数=%d",
