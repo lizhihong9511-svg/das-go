@@ -8,6 +8,7 @@ package das_basic_server
 import (
 	_ "git.utapp.cn/das-go/api-doc/swagger/das-basic-server"
 	"git.utapp.cn/das-go/internal/das-basic-server/controller"
+	"git.utapp.cn/das-go/internal/pkg/auth"
 	"git.utapp.cn/das-go/internal/pkg/i18n"
 	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -44,6 +45,9 @@ func installMiddleware(g *gin.Engine) {
 	g.Use(middleware.WrapSpanForHttp())
 	// 设置tokenId
 	g.Use(middleware.SetTokenId())
+
+	// 静态 token 鉴权：注册 /auth/login + 挂载校验中间件（全服务唯一登录入口）
+	auth.Install(g)
 }
 
 func installController(g *gin.Engine) *gin.Engine {

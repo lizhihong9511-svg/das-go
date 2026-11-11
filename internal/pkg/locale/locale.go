@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"git.utapp.cn/das-go/internal/pkg/auth"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/text/language"
 )
@@ -121,6 +122,8 @@ func Middleware(service string) gin.HandlerFunc {
 
 // PrepareInternalRequest changes presentation headers only. Unwrapping a Gin
 // context keeps the incoming request's actual cancellation and deadline.
+// 该函数同时是全部内部 HTTP 客户端（yfkclient/yuntuclient/dasclient）的统一出口，
+// 故在此顺附服务间永久 token（未配置时不附加，零影响）。
 func PrepareInternalRequest(req *http.Request) {
 	ctx := RequestContext(req.Context())
 	lang, ok := ctx.Value(languageKey).(string)
@@ -134,4 +137,5 @@ func PrepareInternalRequest(req *http.Request) {
 	req.Header.Set(HeaderLanguage, lang)
 	req.Header.Set("Accept-Language", lang)
 	req.Header.Set(HeaderResponseMode, "raw")
+	auth.ApplyServiceToken(req)
 }

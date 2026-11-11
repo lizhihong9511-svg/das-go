@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
+	"git.utapp.cn/das-go/internal/pkg/auth"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/spf13/viper"
@@ -133,6 +134,8 @@ func (s *faultRecoveryRecordService) QueryFaultRecoveryRecordPage(
 	if region != "" {
 		req.Header.Set("region", region)
 	}
+	// 服务间调用附加永久 token（fault-client 不走 locale 统一出口，需单独注入）
+	auth.ApplyServiceToken(req)
 
 	// 3. 发送
 	resp, err := s.client.httpClient.Do(req)
