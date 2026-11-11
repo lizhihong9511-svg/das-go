@@ -38,6 +38,17 @@ type NodeDTO struct {
 	GraphID string `json:"graphId"`
 }
 
+// CloseRingNodeDTO 合环分析结果节点（对应 Java analysisCloseRing 返回的 NodeDTO 元素）。
+type CloseRingNodeDTO struct {
+	ID                      string `json:"id"`
+	Name                    string `json:"name"`
+	Type                    string `json:"type"`
+	EquipmentContainer      string `json:"equipmentContainer"`
+	EquipmentBelongtoFeeder string `json:"equipmentBelongtoFeeder"`
+	MRID                    string `json:"mRID"`
+	GraphID                 string `json:"graphId"`
+}
+
 type SwitchRelationship struct {
 	Parent   *NodeDTO   `json:"parent"`
 	Children []*NodeDTO `json:"children"`
