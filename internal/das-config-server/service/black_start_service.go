@@ -1315,7 +1315,26 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s, mqRes=%v", microgridMrid, mqRes)
 			}
 		}
-
+		//下发储能复归遥控点
+		var ykfgReq model.CtrlReqInfo
+		ykfgReq.Code = YkCode
+		ykfgReq.Operator = Operator
+		ykfgReq.UUID = utils.GenerateSnowflakeIDStr()
+		ykfgReq.Time = time.Now().UnixMilli()
+		var ykfgInfos []model.CtrlReqData
+		for _, storageEquipment := range storageEquipments {
+			ykfgInfos = append(ykfgInfos, model.CtrlReqData{
+				MRID:         storageEquipment.Mrid + COLON + constant.StorageRestartCmd,
+				BatchGroupID: ykfgReq.UUID,
+				Value:        CtrlValueOpen,
+				Type:         CtrlTypeYK,
+			})
+		}
+		ykfgReq.Data = ykfgInfos
+		// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+		// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+		log.Infof("发送储能复归遥控指令 %v", ykfgInfos)
+		_ = b.controllerService.SendPwYkCmdSyn(c, ykfgReq)
 		log.Infof("开始分批下发微网:%s 储能构网遥调指令", microgridMrid)
 		// 第 1 批：VSG 构网模式
 		if ok, reason := orderedSetCmd("VSG 构网模式", tyVSGDatas, reqVSGInfo); !ok {
@@ -1447,6 +1466,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			vsg, res := utils.ParseYxIntValue(data2Map, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
 			if vsg != SwitchOn || !res {
 				ykRes = false
+				log.Infof("微网:%s 储能：%s构网遥信检查失败, 跳过本轮检查等待下次重试", microgridMrid, storageEquipment.Mrid)
 				if *cngwReqType == ControlSuccess {
 					*cngwReqType = ControlFailed
 				}
