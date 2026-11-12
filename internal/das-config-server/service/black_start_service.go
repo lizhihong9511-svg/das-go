@@ -3074,8 +3074,20 @@ func (b *blackStartService) restartStorage(ctx context.Context, microgridMrid st
 		UUID:     utils.GenerateSnowflakeIDStr(),
 		Time:     time.Now().UnixMilli(),
 	}
+	reqFInfo := model.ReqInfo{
+		Operator: Operator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
+	reqVInfo := model.ReqInfo{
+		Operator: Operator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
 	var tyVSGDatas []model.SetpointReqData
 	var tyPDatas []model.SetpointReqData
+	var tyVDatas []model.SetpointReqData
+	var tyFDatas []model.SetpointReqData
 	//储能构网是遥调指令
 	//下发运行模式/初始电压400v/初始功率1w/初始频率50hz
 	for _, storageEquipment := range storageEquipments {
@@ -3087,6 +3099,20 @@ func (b *blackStartService) restartStorage(ctx context.Context, microgridMrid st
 		tyDataVSG.BatchGroupID = reqVSGInfo.UUID
 		tyDataVSG.IntValue = CtrlPQValueConstruct
 		tyVSGDatas = append(tyVSGDatas, tyDataVSG)
+		// 2. 下发初始电压
+		var tyDataV model.SetpointReqData
+		tyDataV.Type = CtrlTypeYTFloat
+		tyDataV.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
+		tyDataV.FloatValue = ConstructInitVoltage
+		tyDataV.BatchGroupID = reqVInfo.UUID
+		tyVDatas = append(tyVDatas, tyDataV)
+		// 3. 下发初始频率
+		var tyDataF model.SetpointReqData
+		tyDataF.Type = CtrlTypeYTFloat
+		tyDataF.MRID = storageEquipment.Mrid + COLON + constant.StorageFSet
+		tyDataF.FloatValue = ConstructInitFrequency
+		tyDataF.BatchGroupID = reqFInfo.UUID
+		tyFDatas = append(tyFDatas, tyDataF)
 		// 4. 下发初始功率
 		var tyDataP model.SetpointReqData
 		tyDataP.Type = CtrlTypeYTFloat
@@ -3136,10 +3162,15 @@ func (b *blackStartService) restartStorage(ctx context.Context, microgridMrid st
 	log.Infof("开始分批下发微网:%s 储能构网遥调指令", microgridMrid)
 	// 第 1 批：VSG 构网模式
 	orderedSetCmd("PQ 构网模式", tyVSGDatas, reqVSGInfo)
+	// 第 2 批：初始电压
+	orderedSetCmd("初始电压", tyVDatas, reqVInfo)
+	// 第 3 批：初始频率
+	orderedSetCmd("初始频率", tyFDatas, reqFInfo)
 	// 第 4 批：初始功率
 	orderedSetCmd("初始功率", tyPDatas, reqPInfo)
+
 	// 4 批全部成功
-	log.Infof("微网:%s 储能构网遥调 2 批次全部成功", microgridMrid)
+	log.Infof("微网:%s 储能构网遥调 4 批次全部成功", microgridMrid)
 	//下发黑启动遥控使能遥控点
 	var yksnReq model.CtrlReqInfo
 	yksnReq.Code = YkCode
