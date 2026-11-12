@@ -2208,13 +2208,14 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 		UCode = constant.UBLACKSTART_Recover
 		MainStep = stepPrefix + "_" + constant.BlackStartRestoreHeavyLoads
 	}
-	// 组装遥控报文
-	var ykReq model.CtrlReqInfo
-	ykReq.Code = YkCode
-	ykReq.Operator = Operator
-	ykReq.UUID = utils.GenerateSnowflakeIDStr()
-	ykReq.Time = time.Now().UnixMilli()
+	ykRes := true
 	for _, user := range area.ElectricityUser {
+		// 组装遥控报文
+		var ykReq model.CtrlReqInfo
+		ykReq.Code = YkCode
+		ykReq.Operator = Operator
+		ykReq.UUID = utils.GenerateSnowflakeIDStr()
+		ykReq.Time = time.Now().UnixMilli()
 		if user.BreakerMrid == "" {
 			continue
 		}
@@ -2231,16 +2232,15 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 			Value:        float64(ctrlValue),
 			Type:         CtrlTypeYK,
 		})
-	}
-	ykReq.Data = ctrlDatas
-	log.Infof("切除遥控报文：%v", ykReq)
-	syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
-	log.Infof("切除遥控结果：%v", syn)
-	ykRes := true
-	if syn == nil {
-		ykRes = false
-	} else {
-		ykRes = syn.Success
+		ykReq.Data = ctrlDatas
+		log.Infof("切除遥控报文：%v", ykReq)
+		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
+		log.Infof("切除遥控结果：%v", syn)
+		if syn == nil {
+			ykRes = false
+		} else {
+			ykRes = syn.Success
+		}
 	}
 	// 推送前端MQ用于展示动画
 	now := time.Now()
@@ -2416,8 +2416,7 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 	//给光伏下发遥调指令让其光伏发电功率为0
 	if equipPv != nil && len(equipPv) > 0 {
 		//组装调压指令遥调参数
-		var ytLimValInfo model.SetpointReqInfo
-		var limValDatas []model.SetpointReqData
+
 		var value float64
 		// 切除：0.0 恢复：50.0
 		if isCut {
@@ -2430,40 +2429,43 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 			UUID:     utils.GenerateSnowflakeIDStr(),
 			Time:     time.Now().UnixMilli(),
 		}
-		var ykReq model.CtrlReqInfo
-		ykReq.Code = YkCode
-		ykReq.Operator = Operator
-		ykReq.UUID = utils.GenerateSnowflakeIDStr()
-		ykReq.Time = time.Now().UnixMilli()
-		var ctrlDatas []model.CtrlReqData
+		//无需发光伏遥控，可以直接发
+		//var ykReq model.CtrlReqInfo
+		//ykReq.Code = YkCode
+		//ykReq.Operator = Operator
+		//ykReq.UUID = utils.GenerateSnowflakeIDStr()
+		//ykReq.Time = time.Now().UnixMilli()
+		//var ctrlDatas []model.CtrlReqData
+		//for _, eq := range equipPv {
+		//	ctrlDatas = append(ctrlDatas, model.CtrlReqData{
+		//		MRID:         eq.Mrid + COLON + constant.PVLimSwitchCtl,
+		//		Value:        float64(1),
+		//		BatchGroupID: ykReq.UUID,
+		//		Type:         CtrlTypeYK,
+		//	})
+		//}
+		//ykReq.Data = ctrlDatas
+		//log.Infof("用户:%s下发光伏功率遥控指令:%v", user.ElectricityUserName, ykReq)
+		//syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 		for _, eq := range equipPv {
-			ctrlDatas = append(ctrlDatas, model.CtrlReqData{
-				MRID:         eq.Mrid + COLON + constant.PVLimSwitchCtl,
-				Value:        float64(1),
-				BatchGroupID: ykReq.UUID,
-				Type:         CtrlTypeYK,
-			})
-		}
-		ykReq.Data = ctrlDatas
-		log.Infof("用户:%s下发光伏功率遥控指令:%v", user.ElectricityUserName, ykReq)
-		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
-		ytLimValInfo.ReqInfo = reqInfo
-		for _, eq := range equipPv {
+			var ytLimValInfo model.SetpointReqInfo
+			var limValDatas []model.SetpointReqData
+			ytLimValInfo.ReqInfo = reqInfo
 			var limValData model.SetpointReqData
 			limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
 			limValData.DecValue = value
 			limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
 			limValData.Type = CtrlTypeYTFloat
 			limValDatas = append(limValDatas, limValData)
-		}
-		ytLimValInfo.Data = limValDatas
-		//发送调压指令
-		syn = b.controllerService.SendSetCmdSyn(ytLimValInfo)
-		if syn == nil {
-			return false, "遥控无响应", power
-		}
-		if !syn.Success {
-			return false, syn.Reason, power
+			ytLimValInfo.Data = limValDatas
+			//发送调压指令
+			syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
+			if syn == nil {
+				return false, "遥控无响应", power
+			}
+			if !syn.Success {
+				return false, syn.Reason, power
+			}
 		}
 	}
 	//给绑定了塑壳断路器的用户下发遥控指令
@@ -2475,28 +2477,28 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 		} else {
 			ctrlValue = constant.BreakerOnCmd
 		}
-		var ykReq model.CtrlReqInfo
-		ykReq.Code = YkCode
-		ykReq.Operator = Operator
-		ykReq.UUID = utils.GenerateSnowflakeIDStr()
-		ykReq.Time = time.Now().UnixMilli()
-		var ctrlDatas []model.CtrlReqData
 		for _, eq := range breaker {
+			var ykReq model.CtrlReqInfo
+			ykReq.Code = YkCode
+			ykReq.Operator = Operator
+			ykReq.UUID = utils.GenerateSnowflakeIDStr()
+			ykReq.Time = time.Now().UnixMilli()
+			var ctrlDatas []model.CtrlReqData
 			ctrlDatas = append(ctrlDatas, model.CtrlReqData{
 				MRID:         eq.Mrid + COLON + ctrlValue,
 				Value:        float64(1),
 				BatchGroupID: ykReq.UUID,
 				Type:         CtrlTypeYK,
 			})
-		}
-		ykReq.Data = ctrlDatas
-		log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
-		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
-		if syn == nil {
-			return false, "遥控无响应", power
-		}
-		if !syn.Success {
-			return false, syn.Reason, power
+			ykReq.Data = ctrlDatas
+			log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
+			syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
+			if syn == nil {
+				return false, "遥控无响应", power
+			}
+			if !syn.Success {
+				return false, syn.Reason, power
+			}
 		}
 	}
 	return true, "", power
