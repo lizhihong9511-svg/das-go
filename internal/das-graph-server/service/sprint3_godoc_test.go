@@ -31,7 +31,7 @@ var godocAuditTargets = []interfaceWithMethods{
 	{File: "fault_recovery.go", InterfaceName: "FaultRecoveryService", ExpectedMethod: 22},
 	{File: "file_directory.go", InterfaceName: "FileDirectoryService", ExpectedMethod: 4},
 	{File: "topo_file.go", InterfaceName: "TopoFileService", ExpectedMethod: 8},
-	{File: "topo_analysis_service.go", InterfaceName: "TopoAnalysisService", ExpectedMethod: 14},
+	{File: "topo_analysis_service.go", InterfaceName: "TopoAnalysisService", ExpectedMethod: 15},
 	{File: "graph_model.go", InterfaceName: "GraphModelService", ExpectedMethod: 4},
 	{File: "topo_toolbox.go", InterfaceName: "TopoToolbox", ExpectedMethod: 7},
 }
