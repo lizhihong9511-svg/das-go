@@ -495,23 +495,23 @@ func (f *FaBasicFunction) SetFaultdevProRecord(ctx context.Context, equipmentId,
 
 	redisClient := f.redisClientDB1
 
+	// 对齐 Java：无条件查询设备信息（getDeviceInfo），deviceName 任何分支都要赋值，
+	// 避免 FAULT_PRO 操作票设备名为空
 	queryId := equipmentId
-
-	var device *equipment.EquipmentPageVO
 	deviceName := ""
-	if equipmentId != fcbId {
-		device, _ = f.ykfHttpClient.EquipmentService().ListVo(ctx, equipmentId)
-		if device != nil && device.ParentMrid != "" {
+
+	device, _ := f.ykfHttpClient.EquipmentService().ListVo(ctx, equipmentId)
+	if device != nil {
+		deviceName = device.Name
+		if equipmentId != fcbId && device.ParentMrid != "" {
 			queryId = device.ParentMrid
-			deviceName = device.Name
 		}
-		if device == nil {
-			singleNode, _ := f.topoService.QuerySingleNode(ctx, equipmentId)
-			if singleNode == nil {
-				return errors.WithCode(code.ErrBusinessCode, "设备不存在")
-			}
-			deviceName = singleNode.Name
+	} else if equipmentId != fcbId {
+		singleNode, _ := f.topoService.QuerySingleNode(ctx, equipmentId)
+		if singleNode == nil {
+			return errors.WithCode(code.ErrBusinessCode, "设备不存在")
 		}
+		deviceName = singleNode.Name
 	}
 
 	// 查询遥信变化数据列表
