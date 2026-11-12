@@ -467,9 +467,14 @@ func (s *statisticsService) EnergyStorageInfo(ctx context.Context, userMrid stri
 	ycSet := make(map[string]bool)
 	stsSet := make(map[string]bool)
 	iotSet := make(map[string]bool)
+	yxSet := make(map[string]bool)
 
 	for _, equipment := range equipmentList {
 		iotSet[IOT_KEY+equipment.Mrid] = true
+		// SOC 口径与自平衡 / 并网SOC维护保持一致：主 SOC 优先、模块 SOC 兜底；
+		// 通讯失败遥信用于判定整台储能是否参与 SOC 平均
+		ycSet[DT_YC_KEY+equipment.Mrid+":SOC"] = true
+		yxSet[DT_YX_KEY+equipment.Mrid+":Comm_Failure"] = true
 		ycSet[DT_YC_KEY+equipment.Mrid+":TotW_SE"] = true
 		ycSet[DT_YC_KEY+equipment.Mrid+":SOC_BMS1"] = true
 		ycSet[DT_YC_KEY+equipment.Mrid+":SOC_BMS2"] = true
@@ -508,10 +513,16 @@ func (s *statisticsService) EnergyStorageInfo(ctx context.Context, userMrid stri
 	for key := range iotSet {
 		iotList = append(iotList, key)
 	}
+
+	yxList := make([]string, 0, len(yxSet))
+	for key := range yxSet {
+		yxList = append(yxList, key)
+	}
 	// 3. 批量查询Redis
 	ycMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, ycList)
 	weekMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, stsList)
 	iotMap, _ := utils.PipGetData2Map(ctx, s.redisCli.Client, iotList)
+	yxMap, _ := utils.HPipGetData2Map(ctx, s.redisCli.Client, yxList)
 
 	// 4. 初始化统计变量
 	installedCapacity := 0.0
@@ -522,7 +533,8 @@ func (s *statisticsService) EnergyStorageInfo(ctx context.Context, userMrid stri
 	monthCharge := 0.0
 	weekDischarge := 0.0
 	monthDischarge := 0.0
-	soc := 0.0
+	socSum := 0.0
+	socValidCount := 0
 	chargeTimes := 0
 	dischargeTimes := 0
 	todayChargeTimes := 0
@@ -534,7 +546,6 @@ func (s *statisticsService) EnergyStorageInfo(ctx context.Context, userMrid stri
 	chargePowerTotal := 0.0
 	dischargePowerTotal := 0.0
 	status := 0
-	socGreaterThanZeroCount := 0
 
 	// 5. 遍历设备累加数据
 	for _, equipment := range equipmentList {
@@ -592,12 +603,11 @@ func (s *statisticsService) EnergyStorageInfo(ctx context.Context, userMrid stri
 			monthDischarge = *monthDischargeValue
 		}
 
-		// SOC统计
-		socCount := s.countSocGreaterThanZero(ycMap, DT_YC_KEY+equipment.Mrid)
-		socGreaterThanZeroCount += socCount
-
-		socSum := s.calculateSocSum(ycMap, DT_YC_KEY+equipment.Mrid)
-		soc += socSum
+		// SOC统计：按单台储能计算（主SOC优先、模块SOC兜底），不可用的设备不参与平均
+		if equipmentSOC, ok := s.calcStorageSOC(ycMap, yxMap, equipment.Mrid); ok {
+			socSum += equipmentSOC
+			socValidCount++
+		}
 
 		// 状态
 		statusValue := s.getDtIntegerValuePlus(iotMap, IOT_KEY+equipment.Mrid, status)
@@ -712,11 +722,9 @@ func (s *statisticsService) EnergyStorageInfo(ctx context.Context, userMrid stri
 		energyStorageUserVO.WeekDischarge = energyStorageUserVO.MonthDischarge
 	}
 
-	// 11. 设置SOC平均值
-	if socGreaterThanZeroCount > 0 {
-		energyStorageUserVO.Soc = soc / float64(socGreaterThanZeroCount)
-	} else {
-		energyStorageUserVO.Soc = soc
+	// 11. 设置SOC平均值：各台储能 SOC 的算术平均，SOC 不可用的设备不计入分母
+	if socValidCount > 0 {
+		energyStorageUserVO.Soc = socSum / float64(socValidCount)
 	}
 	return energyStorageUserVO, nil
 }
@@ -865,6 +873,63 @@ func (s *statisticsService) calculateSocSum(ycMap map[string]map[string]string, 
 
 	return sum
 }
+
+// 储能 SOC 口径常量：与自平衡服务保持一致（SOCValidMin/SOCValidMax、SOC_BMS1~5 模块点）
+const (
+	storageSocValidMin  = 0.0
+	storageSocValidMax  = 100.0
+	storageBmsModuleNum = 5
+)
+
+// calcStorageSOC 按自平衡 / 并网SOC维护的口径计算单台储能的 SOC（纯内存解析，不访问 Redis）：
+//
+//	① 通讯失败（{mrid}:Comm_Failure quality==1 且 value==1）→ 不可用
+//	② 主 SOC（{mrid}:SOC）quality==1 且取值在 0~100          → 直接采用
+//	③ 否则回退模块平均：仅统计本次上送、quality==1、取值在 0~100 的 SOC_BMS1~5；
+//	   未上送、质量码无效、取值越界的模块既不进分子也不进分母
+//	④ 无任何有效值 → 不可用
+//
+// 与自平衡 probeStorageData 保持同一结论：模块故障遥信为 1 的模块，只要其 SOC 数值有效仍计入平均
+// （该模块电量仍属于整台储能，剔除会让 SOC 虚高/虚低），因此这里无需额外读取模块故障遥信。
+// 返回值 ok=false 表示该设备 SOC 不可信，调用方应将其排除在平均值之外。
+func (s *statisticsService) calcStorageSOC(ycMap, yxMap map[string]map[string]string, mrid string) (float64, bool) {
+	if commFailed, ok := utils.ParseYxIntValue(yxMap, DT_YX_KEY+mrid+":Comm_Failure"); ok && commFailed == 1 {
+		log.Warnf("储能SOC统计:储能设备%s通讯失败,不参与SOC平均", mrid)
+		return 0, false
+	}
+
+	// 主 SOC 优先
+	if mainSOC, ok := utils.ParseYcFloatValue(ycMap, DT_YC_KEY+mrid+":SOC"); ok {
+		if mainSOC >= storageSocValidMin && mainSOC <= storageSocValidMax {
+			return mainSOC, true
+		}
+		log.Warnf("储能SOC统计:储能设备%s主SOC值异常,soc=%.2f,有效范围%.0f-%.0f,改用模块SOC平均",
+			mrid, mainSOC, storageSocValidMin, storageSocValidMax)
+	}
+
+	// 回退模块平均：分母只数本次确实上送有效 SOC 的模块
+	var sum float64
+	validCount := 0
+	for i := 1; i <= storageBmsModuleNum; i++ {
+		moduleSOC, ok := utils.ParseYcFloatValue(ycMap, DT_YC_KEY+mrid+":SOC_BMS"+strconv.Itoa(i))
+		if !ok {
+			continue
+		}
+		if moduleSOC < storageSocValidMin || moduleSOC > storageSocValidMax {
+			log.Warnf("储能SOC统计:储能设备%s的SOC_BMS%d值异常,soc=%.2f,有效范围%.0f-%.0f,不计入平均",
+				mrid, i, moduleSOC, storageSocValidMin, storageSocValidMax)
+			continue
+		}
+		sum += moduleSOC
+		validCount++
+	}
+	if validCount == 0 {
+		log.Warnf("储能SOC统计:储能设备%s主SOC与模块SOC均不可用,不参与SOC平均", mrid)
+		return 0, false
+	}
+	return sum / float64(validCount), true
+}
+
 func (s *statisticsService) getDtIntegerValue(dtMap map[string]map[string]string, key string, result *int) *int {
 	if data, exists := dtMap[key]; exists && data != nil {
 		if valueStr, ok := data["value"]; ok && valueStr != "" {

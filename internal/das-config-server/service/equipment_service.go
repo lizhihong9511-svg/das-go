@@ -91,6 +91,79 @@ func (s *equipmentService) QueryPTFList(c *gin.Context, mrid string) ([]*equipme
 	return specificPowerTransformerList, nil
 }
 
+// QueryRadioAreaPTFList 获取已关联台区的变压器列表
+func (s *equipmentService) QueryRadioAreaPTFList(c *gin.Context, feederMridList []string) ([]*equipment.SpecificPowerTransformer, error) {
+	if len(feederMridList) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "馈线id列表不能为空")
+	}
+	var equipmentType *tbaseequipmenttype.TBaseEquipmentType
+	s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipmenttype.TBaseEquipmentType{}).Where("alias_name = ?", "PowerTransformer").Find(&equipmentType)
+	if equipmentType == nil || equipmentType.ID == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "变压器类型不存在！")
+	}
+	var equipmentList []*tbaseequipment.TBaseEquipment
+	err := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+		Where("equipment_type = ?", equipmentType.ID).
+		Where("feeder_mrid IN ?", feederMridList).
+		Where("radio_area_mrid IS NOT NULL").
+		Where("radio_area_mrid <> ?", "").
+		Find(&equipmentList).Error
+	if err != nil {
+		return nil, err
+	}
+	specificPowerTransformerList := make([]*equipment.SpecificPowerTransformer, 0, len(equipmentList))
+	for _, equipmentEntity := range equipmentList {
+		radioAreaMrid := ""
+		if equipmentEntity.RadioAreaMrid != nil {
+			radioAreaMrid = *equipmentEntity.RadioAreaMrid
+		}
+		specificPowerTransformerList = append(specificPowerTransformerList, &equipment.SpecificPowerTransformer{
+			PowerTransformerId:   equipmentEntity.Mrid,
+			PowerTransformerName: equipmentEntity.Name,
+			RadioAreaMrid:        radioAreaMrid,
+		})
+	}
+	return specificPowerTransformerList, nil
+}
+
+// QuerySpecificPTFList 根据馈线获取具备上级单元设备的专变，以及专变下面的台区信息
+func (s *equipmentService) QuerySpecificPTFList(c *gin.Context, feederMrid string) ([]*equipment.SpecificPTFInfo, error) {
+	db := s.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).
+		Select("t_base_equipment.mrid, t_base_equipment.name, t_base_equipment.ledger_case, "+
+			"t_base_equipment.superior_unit_equip_id, superior.name AS superior_unit_equip_name, "+
+			"t_base_equipment.radio_area_mrid, radio.name AS radio_area_name").
+		Joins("LEFT JOIN t_base_equipment superior ON superior.mrid = t_base_equipment.superior_unit_equip_id").
+		Joins("LEFT JOIN t_base_radio_area radio ON radio.mrid = t_base_equipment.radio_area_mrid").
+		Where("t_base_equipment.superior_unit_equip_id IS NOT NULL").
+		Where("t_base_equipment.superior_unit_equip_id <> ?", "")
+	if feederMrid != "" {
+		db = db.Where("t_base_equipment.feeder_mrid = ?", feederMrid)
+	}
+	specificPTFInfoList := make([]*equipment.SpecificPTFInfo, 0)
+	if err := db.Scan(&specificPTFInfoList).Error; err != nil {
+		return nil, err
+	}
+	for _, specificPTFInfo := range specificPTFInfoList {
+		if specificPTFInfo.LedgerCase == "" {
+			continue
+		}
+		var xmlTypeDto common.XmlTypeDto
+		if err := s.xmlUtil.ParseXMLToModel(specificPTFInfo.LedgerCase, &xmlTypeDto); err != nil {
+			log.Warnf("解析变压器%s台账模型失败: %v", specificPTFInfo.PowerTransformerId, err)
+			specificPTFInfo.LedgerCase = ""
+			continue
+		}
+		for _, ledger := range xmlTypeDto.ObjectModelLedger {
+			if ledger.Name == "RatedCapacity" && ledger.Mrid != "" {
+				specificPTFInfo.PowerTransformerCapacity = ledger.Mrid
+				break
+			}
+		}
+		specificPTFInfo.LedgerCase = ""
+	}
+	return specificPTFInfoList, nil
+}
+
 func (s *equipmentService) ListLedgerCaseByEquipmentMrid(c *gin.Context, mrid string) (*equipment.BaseEquipmentSmalltypeDTO, error) {
 	equipmentEntity, _ := s.repo.GetById(c, mrid)
 	var baseEquipmentSmalltypeDto equipment.BaseEquipmentSmalltypeDTO

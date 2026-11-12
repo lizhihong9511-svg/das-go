@@ -158,6 +158,11 @@ const (
 	// StorageRestartYK 储能复位(重启)遥控点号
 	StorageRestartYK = "Restart"
 
+	// StorageSynEnableYK 储能同步使能遥控点号（0=关同步使能，1=开同步使能）
+	// 与 constant.StorageSynEnableCmd 为同一物理点：该文件未引入 constant 包，
+	// 故在此重复声明，值必须保持一致。
+	StorageSynEnableYK = "BlackStart_Syn_Enable"
+
 	// AutoBalanceOperator 自平衡服务遥控操作人标识
 	AutoBalanceOperator = "@@AUTO_BALANCE@@"
 
@@ -242,6 +247,14 @@ func getPVLimSwitchIsYK() bool {
 	return viper.GetBool("auto-balance.pv-lim-switch-is-yk")
 }
 
+// getIgnoreGridStatusInAutoBalance 获取自平衡调控期间是否忽略并网点状态
+// 配置项：auto-balance.ignore-grid-status-in-auto-balance
+// 用于现场并网开关无法实际动作、长期合位的场景：开启后调控周期不再读取并网点遥信，
+// 不因"合闸"切换 SOC 维护，也不因"遥信不可用"停止自平衡。
+func getIgnoreGridStatusInAutoBalance() bool {
+	return viper.GetBool("auto-balance.ignore-grid-status-in-auto-balance")
+}
+
 // getAutoRecoverOnRestart 获取服务启动时是否按并网点状态自动恢复微网服务
 // 配置项：auto-balance.auto-recover-on-restart
 func getAutoRecoverOnRestart() bool {
@@ -302,6 +315,10 @@ type autoBalanceService struct {
 	// 与 cancelFuncs 同由 s.mutex 保护：保证"服务是否运行"与"当前模式"两个视图原子一致，
 	// 避免出现 cancelFuncs 已删除而 mode 仍残留（或反之）的瞬时不一致
 	modes map[string]AutoBalanceMode
+	// ignoreGridStatusInAutoBalance 自平衡调控期间是否忽略并网点状态
+	// 现场并网开关无法实际动作（长期合位）时开启：调控周期不再读取并网点遥信，
+	// 不因"合闸/遥信不可用"停止自平衡或切换 SOC 维护
+	ignoreGridStatusInAutoBalance bool
 	// autoRecoverOnRestart 是否在服务启动时按并网点状态自动恢复微网服务（从配置读取，运维显式开启）
 	autoRecoverOnRestart bool
 	// recoverStartupDelay 启动恢复延迟，等待 SCADA/并网点服务就绪（避免服务未就绪时查询失败）
@@ -372,36 +389,37 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		log.Warnf("自平衡服务获取NATS客户端失败: %v，告警推送功能将不可用", err)
 	}
 	svc := &autoBalanceService{
-		srv:                       srv,
-		controllerService:         ctrlSvc,
-		redisCli:                  redisCli,
-		ctx:                       svcCtx,
-		cancel:                    svcCancel,
-		cancelFuncs:               make(map[string]context.CancelFunc),
-		doneFuncs:                 make(map[string]chan struct{}),
-		states:                    make(map[string]AutoBalanceState),
-		executing:                 make(map[string]bool),
-		ledgerCache:               make(map[string]float64),
-		ledgerCacheTime:           make(map[string]time.Time),
-		transformerPowerCache:     make(map[string]float64),
-		transformerPowerCacheTime: make(map[string]time.Time),
-		modes:                     make(map[string]AutoBalanceMode),
-		gridYxLostCount:           make(map[string]int),
-		skipCount:                 make(map[string]int),
-		pvLimitedDevices:          make(map[string]map[string]bool),
-		pvSwitchEnabledDevices:    make(map[string]map[string]bool),
-		pvReConfirmDevices:        make(map[string]map[string]bool),
-		pvLimitedLevels:           make(map[string]map[string]int),
-		pvEquipmentCache:          make(map[string][]*tbaseequipment.TBaseEquipment),
-		pvEquipmentCacheTime:      make(map[string]time.Time),
-		pvLimSwitchIsYK:           getPVLimSwitchIsYK(),
-		autoRecoverOnRestart:      getAutoRecoverOnRestart(),
-		recoverStartupDelay:       getRecoverStartupDelay(),
-		storageSocSoftStates:      make(map[string]string),
-		natsCli:                   client,
-		historyCh:                 make(chan *tautobalancehistory.TAutoBalanceHistory, 64),
-		processMrid:               make(map[string]string),
-		sessionMrid:               make(map[string]string),
+		srv:                           srv,
+		controllerService:             ctrlSvc,
+		redisCli:                      redisCli,
+		ctx:                           svcCtx,
+		cancel:                        svcCancel,
+		cancelFuncs:                   make(map[string]context.CancelFunc),
+		doneFuncs:                     make(map[string]chan struct{}),
+		states:                        make(map[string]AutoBalanceState),
+		executing:                     make(map[string]bool),
+		ledgerCache:                   make(map[string]float64),
+		ledgerCacheTime:               make(map[string]time.Time),
+		transformerPowerCache:         make(map[string]float64),
+		transformerPowerCacheTime:     make(map[string]time.Time),
+		modes:                         make(map[string]AutoBalanceMode),
+		gridYxLostCount:               make(map[string]int),
+		skipCount:                     make(map[string]int),
+		pvLimitedDevices:              make(map[string]map[string]bool),
+		pvSwitchEnabledDevices:        make(map[string]map[string]bool),
+		pvReConfirmDevices:            make(map[string]map[string]bool),
+		pvLimitedLevels:               make(map[string]map[string]int),
+		pvEquipmentCache:              make(map[string][]*tbaseequipment.TBaseEquipment),
+		pvEquipmentCacheTime:          make(map[string]time.Time),
+		pvLimSwitchIsYK:               getPVLimSwitchIsYK(),
+		autoRecoverOnRestart:          getAutoRecoverOnRestart(),
+		ignoreGridStatusInAutoBalance: getIgnoreGridStatusInAutoBalance(),
+		recoverStartupDelay:           getRecoverStartupDelay(),
+		storageSocSoftStates:          make(map[string]string),
+		natsCli:                       client,
+		historyCh:                     make(chan *tautobalancehistory.TAutoBalanceHistory, 64),
+		processMrid:                   make(map[string]string),
+		sessionMrid:                   make(map[string]string),
 	}
 
 	// 启动定时清理缓存的 goroutine，防止已下线设备的缓存永久残留
@@ -1332,6 +1350,16 @@ func (s *autoBalanceService) collectBalancePowerSnapshot(microgridMrid string, h
 //
 // StartGridSOCMaintenance 幂等：模式相同时直接返回，不会与正常并网流程重复启动。
 func (s *autoBalanceService) checkGridConnectionAndHandleExit(microgridMrid string) (stopReason string, exit bool) {
+	// 配置开启：现场并网开关无法实际动作（长期合位），调控期间忽略并网点状态。
+	// 直接放行本轮调控，避免"检测到合闸"切换 SOC 维护、"遥信不可用"停止自平衡。
+	// 仅作用于自平衡自身运行期，并网SOC维护自检与黑启动判断不受影响。
+	if s.ignoreGridStatusInAutoBalance {
+		s.gridYxMutex.Lock()
+		delete(s.gridYxLostCount, microgridMrid)
+		s.gridYxMutex.Unlock()
+		log.Debugf("微网%s已配置忽略并网点状态(ignore-grid-status-in-auto-balance=true),本轮调控跳过并网点自检", microgridMrid)
+		return "", false
+	}
 	connected, reliable, switchEntity := s.checkGridConnection(microgridMrid)
 	if !reliable {
 		s.gridYxMutex.Lock()
@@ -2455,6 +2483,20 @@ type storageRestartItem struct {
 // SOC 维护每周期最多针对"本轮需要下发功率"的储能下发一次 Restart,避免无谓复位。
 // 返回逐点结果：key 为完整 MRID(含点号后缀),value 为是否成功。
 func (s *autoBalanceService) sendStorageRestartBatch(items []storageRestartItem) map[string]bool {
+	return s.sendStorageYkValueBatch(items, 1, "储能复位")
+}
+
+// sendStorageSynDisableBatch 批量下发多台储能"关同步使能"遥控（单请求一次,Value=0）。
+// 并网SOC维护下发顺序要求：先关同步使能 → 再复位 → 最后下发调控值(PhW_Set)。
+// 返回逐点结果：key 为完整 MRID(含点号后缀),value 为是否成功。
+func (s *autoBalanceService) sendStorageSynDisableBatch(items []storageRestartItem) map[string]bool {
+	return s.sendStorageYkValueBatch(items, CtrlValueClose, "储能关同步使能")
+}
+
+// sendStorageYkValueBatch 批量下发同一种遥控点（所有点同一 Value），单请求一次。
+// value 语义由调用方决定：复位脉冲=1(CtrlValueOpen)，关同步使能=0(CtrlValueClose)。
+// 返回逐点结果：key 为完整 MRID(含点号后缀),value 为是否成功。
+func (s *autoBalanceService) sendStorageYkValueBatch(items []storageRestartItem, value float64, desc string) map[string]bool {
 	result := make(map[string]bool, len(items))
 	if len(items) == 0 {
 		return result
@@ -2467,7 +2509,7 @@ func (s *autoBalanceService) sendStorageRestartBatch(items []storageRestartItem)
 		}
 		data = append(data, model.CtrlReqData{
 			MRID:         it.MRID,
-			Value:        1, // 复位脉冲值:1=触发复位
+			Value:        value,
 			Type:         3, // 直接控制(预置+执行一次完成)
 			BatchGroupID: batchGroupID,
 		})
@@ -2485,7 +2527,7 @@ func (s *autoBalanceService) sendStorageRestartBatch(items []storageRestartItem)
 	}
 	results, err := s.controllerService.SendYkCmdSynDetail(req)
 	if err != nil {
-		log.Errorf("储能复位遥控命令批量下发失败: %v", err)
+		log.Errorf("%s遥控命令批量下发失败: %v", desc, err)
 		for _, it := range items {
 			if it.MRID != "" {
 				result[it.MRID] = false
@@ -3091,7 +3133,41 @@ func (s *autoBalanceService) computeGridSOCActions(ctx context.Context, healthyS
 			}
 		}
 
-		// 3.5 SOC 维护前置：先批量下发复位遥控,仅针对本轮需要下发功率的储能。
+		// 3.4 SOC 维护前置：先批量下发"关同步使能"遥控(Value=0),仅针对本轮需要下发功率的储能。
+		// 下发顺序要求：关同步使能 → 复位(Restart) → 调控值(PhW_Set)。
+		// 关同步使能失败的设备从 cmdItems 中剔除,不再复位、不下发功率,标记为 Failed 便于汇总上报。
+		if len(cmdItems) > 0 {
+			suffix := ":" + StoragePowerCmd
+			synItems := make([]storageRestartItem, 0, len(cmdItems))
+			for _, it := range cmdItems {
+				baseMRID := strings.TrimSuffix(it.MRID, suffix)
+				synItems = append(synItems, storageRestartItem{
+					MRID: baseMRID + ":" + StorageSynEnableYK,
+				})
+			}
+			synResults := s.sendStorageSynDisableBatch(synItems)
+			filtered := cmdItems[:0]
+			for _, it := range cmdItems {
+				baseMRID := strings.TrimSuffix(it.MRID, suffix)
+				synMRID := baseMRID + ":" + StorageSynEnableYK
+				if ok := synResults[synMRID]; ok {
+					filtered = append(filtered, it)
+				} else {
+					log.Errorf("并网SOC维护:储能设备%s 关同步使能遥控失败, 本轮不复位且不下发功率", baseMRID)
+					for i := range decisions {
+						if decisions[i].storage != nil && decisions[i].storage.Mrid == baseMRID {
+							decisions[i].action = GridSOCActionFailed
+							decisions[i].errMsg = "syn_disable_failed, power skipped"
+							decisions[i].sendState = "" // 防止后续功率失败处理逻辑再次覆盖 errMsg
+							break
+						}
+					}
+				}
+			}
+			cmdItems = filtered
+		}
+
+		// 3.5 SOC 维护前置：再批量下发复位遥控,仅针对本轮需要下发功率的储能。
 		// 复位失败的设备从 cmdItems 中剔除,本轮不下发功率,标记为 Failed 便于汇总上报。
 		if len(cmdItems) > 0 {
 			suffix := ":" + StoragePowerCmd

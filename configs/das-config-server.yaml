@@ -188,14 +188,14 @@ redis:
     enable: true           # 是否开启
     host: ${REDIS_HOST:192.168.59.165}   # redis 地址
     port: ${REDIS_PORT:6379}             # redis 端口
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
+    password: ${REDIS_PASSWORD:Unitech@1998}  # redis 密码
     username: ""              # redis 登录用户名
     database: 0            # redis 数据库
   - name: DB4           # 实例名称，用于代码中获取对应实例
     enable: true           # 是否开启
     host: ${REDIS_HOST:192.168.59.165}   # redis 地址
     port: ${REDIS_PORT:6379}             # redis 端口
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
+    password: ${REDIS_PASSWORD:Unitech@1998}  # redis 密码
     username: ""              # redis 登录用户名
     database: 4            # redis 数据库
 
@@ -203,7 +203,7 @@ redis:
     enable: true
     host: ${REDIS_HOST:192.168.59.165}
     port: ${REDIS_PORT:6379}
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}
+    password: ${REDIS_PASSWORD:Unitech@1998}
     username: ""
     database: 5
 
@@ -345,6 +345,17 @@ auto-balance:
   # true:  开关启停通过遥控接口（SendYkCmdSyn）下发
   # false: 开关启停通过设点接口（SendSetCmdSyn）下发
   pv-lim-switch-is-yk: false
+  # 自平衡调控期间是否忽略并网点状态（现场并网开关无法实际动作、长期合位时使用）
+  # true:  自平衡调控周期不再读取并网点遥信，不因"检测到合闸"切换到并网SOC维护，
+  #        也不因"并网遥信不可用(quality无效/读不到)"停止自平衡；
+  #        调控策略按离网假设继续执行（配变交换功率归零、离网SOC软边界、光伏限功率）。
+  # false: 每个调控周期先做并网点自检（默认，生产环境必须为 false）。
+  # 作用范围仅限"自平衡"自身运行期：
+  #   - 不影响并网SOC维护的自检（分闸/遥信不可用仍会停止SOC维护）；
+  #   - 不影响黑启动离网流程对并网开关分闸、并网点电压的判断；
+  #   - 不影响服务重启恢复时 bs_state 缺失场景下按遥信选择模式。
+  # 开启风险：真实发生并网/离网变化时自平衡不会自动退出，需由黑启动链路或人工停止。
+  ignore-grid-status-in-auto-balance: false
   # 服务重启时是否按并网点状态自动恢复微网的自平衡/SOC维护服务
   # true:  启动时自动查询每个微网并网点事实状态（connected/reliable），
   #       已并网 → 启动 SOC 维护；离网 → 启动自平衡；遥信不可用 → 跳过
