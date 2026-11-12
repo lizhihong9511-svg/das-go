@@ -76,6 +76,8 @@ const (
 // 储能自平衡相关常量
 const (
 	// AutoBalanceCycle 自平衡调控周期（1分钟）
+	// Deprecated: 调控周期已改为配置项 auto-balance.control.cycle-interval-sec（默认 60s），
+	// 该常量仅作为历史默认值的说明保留，运行逻辑不再引用。
 	AutoBalanceCycle = 1 * time.Minute
 
 	// MinSOCThreshold SOC下限阈值（50%），并网SOC维护路径"SOC过低需充电"触发阈值
@@ -247,6 +249,77 @@ func getPVLimSwitchIsYK() bool {
 	return viper.GetBool("auto-balance.pv-lim-switch-is-yk")
 }
 
+// getPVLimSwitchSkip 获取是否跳过光伏限功率开关(SE_LimCtl)控制。
+// 配置项：auto-balance.pv-lim-switch-skip
+// true：限功率与取消限功率都只下发 P_LimVal，完全不下发 SE_LimCtl，
+// 适用于装置侧"限功率总使能常开、P_LimVal 可独立写入"的现场；
+// 此时"开关已启用"中间态不再使用，也不参与 Redis 恢复。
+func getPVLimSwitchSkip() bool {
+	return viper.GetBool("auto-balance.pv-lim-switch-skip")
+}
+
+// getPVStageBudget 获取光伏阶段最长执行时长。
+// 配置项：auto-balance.control.pv-stage-budget-sec，默认 25s。
+// 从进入光伏阶段开始计时，每台发送前检查；超时即截止，剩余光伏留待下一轮补发
+// （状态机按"已应用档位"判定，未完成的台本轮不写完成标记，下轮自然重发）。
+func getPVStageBudget() time.Duration {
+	sec := viper.GetInt("auto-balance.control.pv-stage-budget-sec")
+	if sec <= 0 {
+		sec = pvStageBudgetDefaultSec
+	}
+	if sec < pvStageBudgetMinSec {
+		log.Warnf("配置 auto-balance.control.pv-stage-budget-sec=%d 小于最小值%d，已按最小值生效", sec, pvStageBudgetMinSec)
+		sec = pvStageBudgetMinSec
+	}
+	if sec > pvStageBudgetMaxSec {
+		log.Warnf("配置 auto-balance.control.pv-stage-budget-sec=%d 大于最大值%d，已按最大值生效", sec, pvStageBudgetMaxSec)
+		sec = pvStageBudgetMaxSec
+	}
+	return time.Duration(sec) * time.Second
+}
+
+// getCycleInterval 获取目标调控周期。
+// 配置项：auto-balance.control.cycle-interval-sec，默认 60s。
+// 调控循环采用"执行后补偿等待"：本轮耗时不超过该值时严格按此周期执行；
+// 超过时实际周期被拉长（并打告警），不会丢轮。
+func getCycleInterval() time.Duration {
+	sec := viper.GetInt("auto-balance.control.cycle-interval-sec")
+	if sec <= 0 {
+		sec = cycleIntervalDefaultSec
+	}
+	if sec < cycleIntervalMinSec {
+		log.Warnf("配置 auto-balance.control.cycle-interval-sec=%d 小于最小值%d，已按最小值生效", sec, cycleIntervalMinSec)
+		sec = cycleIntervalMinSec
+	}
+	if sec > cycleIntervalMaxSec {
+		log.Warnf("配置 auto-balance.control.cycle-interval-sec=%d 大于最大值%d，已按最大值生效", sec, cycleIntervalMaxSec)
+		sec = cycleIntervalMaxSec
+	}
+	return time.Duration(sec) * time.Second
+}
+
+// 光伏下发时间参数默认值与取值范围
+const (
+	// pvStageBudgetDefaultSec 光伏阶段预算默认值(秒)
+	pvStageBudgetDefaultSec = 25
+	// pvStageBudgetMinSec 光伏阶段预算最小值(秒)：至少能发出 1 台(pvPointWaitTimeoutSec)
+	pvStageBudgetMinSec = 10
+	// pvStageBudgetMaxSec 光伏阶段预算最大值(秒)
+	pvStageBudgetMaxSec = 600
+	// cycleIntervalDefaultSec 目标调控周期默认值(秒)
+	cycleIntervalDefaultSec = 60
+	// cycleIntervalMinSec 目标调控周期最小值(秒)
+	cycleIntervalMinSec = 30
+	// cycleIntervalMaxSec 目标调控周期最大值(秒)
+	cycleIntervalMaxSec = 600
+	// pvPointWaitTimeoutSec 光伏单点等待结果超时(秒)
+	// 逐台下发后单点超时直接决定"一台最多占用多久"；
+	// 必须小于遥控点锁 TTL(23s)，取 5s 给正常数采留足余量
+	pvPointWaitTimeoutSec = 5
+	// minCycleGap 本轮耗时超过调控周期时，下一轮开始前的最小空档
+	minCycleGap = 5 * time.Second
+)
+
 // getIgnoreGridStatusInAutoBalance 获取自平衡调控期间是否忽略并网点状态
 // 配置项：auto-balance.ignore-grid-status-in-auto-balance
 // 用于现场并网开关无法实际动作、长期合位的场景：开启后调控周期不再读取并网点遥信，
@@ -355,6 +428,13 @@ type autoBalanceService struct {
 	pvEquipmentMutex     sync.RWMutex
 	// pvLimSwitchIsYK 光伏限功率开关是否为遥控点（从配置文件读取，缓存避免重复读viper）
 	pvLimSwitchIsYK bool
+	// pvLimSwitchSkip 是否跳过光伏限功率开关(SE_LimCtl)控制（从配置文件读取）
+	// true 时限功率/取消限功率都只下发 P_LimVal，不写开关，也不使用"开关已启用"中间态
+	pvLimSwitchSkip bool
+	// pvStageBudget 光伏阶段最长执行时长，从进入光伏阶段开始计时，超时即截止留待下轮
+	pvStageBudget time.Duration
+	// cycleInterval 目标调控周期：本轮耗时不超过该值时严格按此周期执行，超过时实际周期被拉长
+	cycleInterval time.Duration
 	// storageSocSoftStates 各储能SOC软边界滞环状态机（仅自平衡储能调控路径使用）
 	// 状态依赖上一周期结果实现滞环（进入90/20、退出82/28），避免SOC在临界点抖动反复闭锁
 	// key=storageMrid, value=storageSocSoftNormal/storageSocSoftHigh/storageSocSoftLow
@@ -412,6 +492,9 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		pvEquipmentCache:              make(map[string][]*tbaseequipment.TBaseEquipment),
 		pvEquipmentCacheTime:          make(map[string]time.Time),
 		pvLimSwitchIsYK:               getPVLimSwitchIsYK(),
+		pvLimSwitchSkip:               getPVLimSwitchSkip(),
+		pvStageBudget:                 getPVStageBudget(),
+		cycleInterval:                 getCycleInterval(),
 		autoRecoverOnRestart:          getAutoRecoverOnRestart(),
 		ignoreGridStatusInAutoBalance: getIgnoreGridStatusInAutoBalance(),
 		recoverStartupDelay:           getRecoverStartupDelay(),
@@ -422,6 +505,9 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		sessionMrid:                   make(map[string]string),
 	}
 
+	// 打印实际生效的下发时间参数，便于现场核对（配置项较多且互相约束）
+	svc.logControlConfig()
+
 	// 启动定时清理缓存的 goroutine，防止已下线设备的缓存永久残留
 	go svc.startCacheCleaner()
 	// 启动调控历史单 worker 异步落库（Shutdown 时统一 flush）
@@ -431,12 +517,36 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 	// 从 Redis 恢复上次运行残留的光伏限功率记录（进程重启后继续跟踪）
 	go svc.recoverPanicSafe(func() { svc.restorePVLimitedDevices() })
 	// 从 Redis 恢复"开关已启用"中间态（进程重启后避免重复下发第一步开关命令）
-	go svc.recoverPanicSafe(func() { svc.restorePVSwitchEnabledDevices() })
+	// 跳过开关控制时不使用该中间态，不恢复，避免残留中间态干扰本轮分类
+	if !svc.pvLimSwitchSkip {
+		go svc.recoverPanicSafe(func() { svc.restorePVSwitchEnabledDevices() })
+	}
 
 	// 服务启动时按并网点状态自动恢复各微网的自平衡/SOC维护服务（需配置 AutoRecoverOnRestart=true）
 	go svc.recoverPanicSafe(func() { svc.recoverMicrogridsOnStartup(svc.ctx) })
 
 	return svc, nil
+}
+
+// logControlConfig 打印实际生效的下发时间参数与互相约束，便于现场核对。
+// 只做告警不做拒绝启动：调控周期允许被本轮耗时拉长，属于设计内行为。
+func (s *autoBalanceService) logControlConfig() {
+	mode := "sequential(逐台单点下发)"
+	if s.pvLimSwitchSkip {
+		log.Infof("自平衡下发配置: 光伏跳过开关控制=是(仅下发P_LimVal), 模式=%s, 单点等待=%v, 光伏阶段预算=%v, 调控周期=%v",
+			mode, pvPointWaitTimeoutSec*time.Second, s.pvStageBudget, s.cycleInterval)
+	} else {
+		log.Infof("自平衡下发配置: 光伏跳过开关控制=否(开关+功率两步, 开关为%s), 模式=%s, 单点等待=%v, 光伏阶段预算=%v, 调控周期=%v",
+			map[bool]string{true: "遥控点", false: "设点点"}[s.pvLimSwitchIsYK],
+			mode, pvPointWaitTimeoutSec*time.Second, s.pvStageBudget, s.cycleInterval)
+	}
+	log.Infof("调控周期语义: 本轮耗时<=%v 时严格按该周期执行; 超过时实际周期=本轮耗时+%v(不丢轮)", s.cycleInterval, minCycleGap)
+
+	// 预算与周期的可行性提示：储能阶段不受预算约束，需额外留出储能耗时与决策耗时
+	if s.pvStageBudget > s.cycleInterval {
+		log.Warnf("光伏阶段预算(%v)大于调控周期(%v)：本轮必然超周期，实际周期将被拉长；"+
+			"如需保持周期稳定，请调小 auto-balance.control.pv-stage-budget-sec", s.pvStageBudget, s.cycleInterval)
+	}
 }
 
 // Shutdown 释放服务后台资源（停止缓存清理定时器等），供上层优雅关停时调用
@@ -790,7 +900,7 @@ func (s *autoBalanceService) startMicrogridService(
 		runFunc(microCtx, microgridMrid)
 	}()
 
-	log.Infof("微网%s的%s已启动,调控周期: %v", microgridMrid, serviceName, AutoBalanceCycle)
+	log.Infof("微网%s的%s已启动,调控周期: %v", microgridMrid, serviceName, s.cycleInterval)
 	return nil
 }
 
@@ -980,29 +1090,49 @@ func (s *autoBalanceService) runCycle(ctx context.Context, microgridMrid string)
 		return
 	}
 
-	log.Infof("微网%s的自平衡定时任务已启动,每%v执行一次", microgridMrid, AutoBalanceCycle)
+	log.Infof("微网%s的自平衡定时任务已启动,目标调控周期%v(本轮耗时超过该值时实际周期被拉长)", microgridMrid, s.cycleInterval)
 
 	// 立即执行一次调控；模式切换瞬间旧任务可能仍在执行而被守卫跳过，短时重试避免首个周期空窗
+	start := time.Now()
 	s.executeOnceWithRetry(ctx, microgridMrid)
 
+	// 采用"执行后补偿等待"：以本轮开始时刻为基准补足到周期整点，
+	// 保证本轮耗时不超过周期时，相邻两轮开始时刻的间隔严格等于 cycleInterval。
 	for {
-		// 根据跳过计数动态决定下次触发间隔：连续跳过≥3次时延长到2分钟，给通信阻塞恢复时间
-		interval := s.getNextCycleInterval(microgridMrid)
-
-		select {
-		case <-ctx.Done():
+		if !s.waitNextCycle(ctx, start, microgridMrid) {
 			log.Infof("微网%s的自平衡服务已完全停止(goroutine退出)", microgridMrid)
 			return
-		case <-time.After(interval):
-			// 使用守卫机制确保同一微网不会并发执行调控周期
-			s.executeBalanceCycleWithGuard(microgridMrid)
 		}
+		start = time.Now()
+		// 使用守卫机制确保同一微网不会并发执行调控周期
+		s.executeBalanceCycleWithGuard(microgridMrid)
+	}
+}
+
+// waitNextCycle 补偿等待到下一轮开始时刻，使调控周期在耗时未超限时严格成立。
+// 本轮耗时 T <= cycleInterval 时等待 cycleInterval-T（相邻轮次开始时刻间隔恰为周期）；
+// T > cycleInterval 时只保留 minCycleGap，实际周期被拉长但不会丢轮，并打印告警便于定位。
+// 返回 false 表示 ctx 已取消，调用方应退出循环。
+func (s *autoBalanceService) waitNextCycle(ctx context.Context, cycleStart time.Time, microgridMrid string) bool {
+	elapsed := time.Since(cycleStart)
+	wait := s.cycleInterval - elapsed
+	if wait < minCycleGap {
+		log.Warnf("微网%s本轮调控耗时%v已达到或超过目标周期%v,实际周期被拉长到约%v(如需保持周期稳定请调小光伏阶段预算)",
+			microgridMrid, elapsed, s.cycleInterval, elapsed+minCycleGap)
+		wait = minCycleGap
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(wait):
+		return true
 	}
 }
 
 // executeBalanceCycleWithGuard 确保同一微网的调控周期不会并发执行。
 // 返回是否实际执行了调控周期；被并发守卫跳过时返回 false，供启动后首次执行的重试判断（C1）。
-// 跳过计数机制：当周期被跳过时累加 skipCount，供 runCycle/runGridSOCMaintenance 动态延长触发间隔。
+// 跳过计数机制：当周期被跳过时累加 skipCount，仅用于告警定位（调控循环采用执行后补偿等待，
+// 不会因单轮耗时超过周期而丢轮，因此不再依据 skipCount 延长触发间隔）。
 func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) (executed bool) {
 	s.execMutex.Lock()
 	if s.executing[microgridMrid] {
@@ -1049,30 +1179,16 @@ func (s *autoBalanceService) executeBalanceCycleWithGuard(microgridMrid string) 
 	default:
 		s.executeBalanceCycle(microgridMrid)
 	}
-	// 周期执行成功，清零跳过计数，恢复标准触发间隔
+	// 周期执行成功，清零跳过计数
 	s.skipMutex.Lock()
 	delete(s.skipCount, microgridMrid)
 	s.skipMutex.Unlock()
 	return true
 }
 
-// getNextCycleInterval 根据跳过计数动态决定下次调控周期触发间隔。
-// 连续跳过 < SkipThreshold 时保持标准周期；≥ SkipThreshold 时延长到 2 倍周期，
-// 给通信阻塞中的系统更多恢复时间，避免无意义的 tick 持续丢失。
-func (s *autoBalanceService) getNextCycleInterval(microgridMrid string) time.Duration {
-	s.skipMutex.Lock()
-	skipped := s.skipCount[microgridMrid]
-	s.skipMutex.Unlock()
-	if skipped >= SkipThreshold {
-		log.Warnf("微网%s连续跳过%d次周期,下次触发间隔延长到%v", microgridMrid, skipped, AutoBalanceCycle*2)
-		return AutoBalanceCycle * 2
-	}
-	return AutoBalanceCycle
-}
-
 // executeOnceWithRetry 服务启动后的首次调控执行（C1）。
 // 模式切换瞬间旧任务可能仍在执行（executing 置位中）而被并发守卫跳过，
-// 这里最多重试3次（间隔1秒），避免新模式下首个调控周期空窗一个 AutoBalanceCycle。
+// 这里最多重试3次（间隔1秒），避免新模式下首个调控周期空窗一个完整调控周期。
 func (s *autoBalanceService) executeOnceWithRetry(ctx context.Context, microgridMrid string) {
 	if s.executeBalanceCycleWithGuard(microgridMrid) {
 		return
@@ -1164,7 +1280,9 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 
 	// 2. 对微网下全部光伏按"系统加权SOC"下发限功率档位（先确认有健康储能才限功率）
 	//    档位：80%非全限 / 0%全限；进入全限 SOC≥85%，全限下需 SOC≤80% 才恢复（滞环）；
-	//    已按目标档位限功率的光伏跳过，档位切换时对该类光伏重发功率限制值
+	//    已按目标档位限功率的光伏跳过，档位切换时对该类光伏重发功率限制值；
+	//    逐台单点串行下发，并受 auto-balance.control.pv-stage-budget-sec 约束，
+	//    超预算即截止，剩余台留待下一轮补发（储能阶段不受该预算约束，会完整执行）
 	log.Infof("微网%s触发光伏限功率: 自平衡调控", microgridMrid)
 	s.limitPVPowerForBalanceCycle(microgridMrid, healthyStorages, socMap)
 
@@ -2826,22 +2944,20 @@ func (s *autoBalanceService) runGridSOCMaintenance(ctx context.Context, microgri
 		return
 	}
 
-	log.Infof("微网%s的并网SOC维护定时任务已启动,每%v执行一次", microgridMrid, AutoBalanceCycle)
+	log.Infof("微网%s的并网SOC维护定时任务已启动,目标调控周期%v(本轮耗时超过该值时实际周期被拉长)", microgridMrid, s.cycleInterval)
 
 	// 立即执行一次；模式切换瞬间旧任务可能仍在执行而被守卫跳过，短时重试避免首个周期空窗
+	start := time.Now()
 	s.executeOnceWithRetry(ctx, microgridMrid)
 
+	// 与自平衡调控保持一致：执行后补偿等待，耗时未超限时周期严格成立
 	for {
-		// 根据跳过计数动态决定下次触发间隔：连续跳过≥3次时延长到2分钟，给通信阻塞恢复时间
-		interval := s.getNextCycleInterval(microgridMrid)
-
-		select {
-		case <-ctx.Done():
+		if !s.waitNextCycle(ctx, start, microgridMrid) {
 			log.Infof("微网%s的并网SOC维护服务已完全停止(goroutine退出)", microgridMrid)
 			return
-		case <-time.After(interval):
-			s.executeBalanceCycleWithGuard(microgridMrid)
 		}
+		start = time.Now()
+		s.executeBalanceCycleWithGuard(microgridMrid)
 	}
 }
 
@@ -3921,91 +4037,46 @@ type pvParamItem struct {
 	paramValue any    // 参数值
 }
 
-// sendPVParamBatch 批量下发多台光伏的设点命令（单请求含多个点）
-func (s *autoBalanceService) sendPVParamBatch(items []pvParamItem) map[string]bool {
-	result := make(map[string]bool, len(items))
-	if len(items) == 0 {
-		return result
+// sendPVParamOne 单点下发一台光伏的设点命令（单请求仅含一个点）。
+// 逐台下发的原因：单台通信异常只影响该台，不会让整批一起等超时；
+// 同时使光伏阶段预算可以按"台"粒度截断。等待超时取 pvPointWaitTimeoutSec。
+func (s *autoBalanceService) sendPVParamOne(it pvParamItem) bool {
+	if it.MRID == "" {
+		return false
 	}
-
-	batchGroupID := utils.GenerateSnowflakeIDStr()
-	data := make([]model.SetpointReqData, 0, len(items))
-	for _, it := range items {
-		if it.MRID == "" {
-			continue
-		}
-		data = append(data, model.SetpointReqData{
-			BaseData: model.BaseData{
-				MRID: it.MRID,
-				Type: 2,
-			},
-			FloatValue:   float32(cast.ToFloat64(it.paramValue)),
-			BatchGroupID: batchGroupID,
-		})
-	}
-	if len(data) == 0 {
-		return result
-	}
-
 	req := model.SetpointReqInfo{
 		ReqInfo: model.ReqInfo{
 			Operator: AutoBalanceOperator,
 			UUID:     utils.GenerateSnowflakeIDStr(),
 			Time:     time.Now().UnixMilli(),
 		},
-		Data: data,
+		Data: []model.SetpointReqData{{
+			BaseData: model.BaseData{
+				MRID: it.MRID,
+				Type: 2,
+			},
+			FloatValue:   float32(cast.ToFloat64(it.paramValue)),
+			BatchGroupID: utils.GenerateSnowflakeIDStr(),
+		}},
 	}
-
-	results, err := s.controllerService.SendSetCmdSynDetail(req)
+	results, err := s.controllerService.SendSetCmdSynDetailWithTimeout(req, pvPointWaitTimeoutSec)
 	if err != nil {
-		log.Errorf("设点命令批量下发失败: %v", err)
-		// 全部标记失败
-		for _, it := range items {
-			if it.MRID != "" {
-				result[it.MRID] = false
-			}
-		}
-		return result
+		log.Errorf("设点命令单点下发失败(mrid=%s): %v", it.MRID, err)
+		return false
 	}
-
-	// 逐点统计结果
 	for _, r := range results {
-		result[r.Mrid] = r.Result == conf.YKRspResultSuccess
-	}
-	// 未返回结果的 mrid 视为失败（采集未应答）
-	for _, it := range items {
-		if it.MRID == "" {
-			continue
-		}
-		if _, ok := result[it.MRID]; !ok {
-			result[it.MRID] = false
+		if r.Mrid == it.MRID {
+			return r.Result == conf.YKRspResultSuccess
 		}
 	}
-	return result
+	// 未返回结果视为失败（采集未应答）
+	return false
 }
 
-// sendPVYkBatch 批量下发多台光伏的遥控命令（单请求含多个点）
-// 注意：底层使用 SendYkCmdSynDetail 而非 SendYkCmdSyn，后者在成功时会丢弃逐点结果
-func (s *autoBalanceService) sendPVYkBatch(items []pvParamItem) map[string]bool {
-	result := make(map[string]bool, len(items))
-	if len(items) == 0 {
-		return result
-	}
-	batchGroupID := utils.GenerateSnowflakeIDStr()
-	data := make([]model.CtrlReqData, 0, len(items))
-	for _, it := range items {
-		if it.MRID == "" {
-			continue
-		}
-		data = append(data, model.CtrlReqData{
-			MRID:         it.MRID,
-			Value:        cast.ToFloat64(it.paramValue),
-			Type:         3, // Directctrl: 直接控制
-			BatchGroupID: batchGroupID,
-		})
-	}
-	if len(data) == 0 {
-		return result
+// sendPVYkOne 单点下发一台光伏的遥控命令，语义与 sendPVParamOne 一致。
+func (s *autoBalanceService) sendPVYkOne(it pvParamItem) bool {
+	if it.MRID == "" {
+		return false
 	}
 	req := model.CtrlReqInfo{
 		ReqInfo: model.ReqInfo{
@@ -4013,35 +4084,49 @@ func (s *autoBalanceService) sendPVYkBatch(items []pvParamItem) map[string]bool 
 			UUID:     utils.GenerateSnowflakeIDStr(),
 			Time:     time.Now().UnixMilli(),
 		},
-		Data: data,
+		Data: []model.CtrlReqData{{
+			MRID:         it.MRID,
+			Value:        cast.ToFloat64(it.paramValue),
+			Type:         3, // Directctrl: 直接控制
+			BatchGroupID: utils.GenerateSnowflakeIDStr(),
+		}},
 	}
-
-	results, err := s.controllerService.SendYkCmdSynDetail(req)
+	results, err := s.controllerService.SendYkCmdSynDetailWithTimeout(req, pvPointWaitTimeoutSec)
 	if err != nil {
-		log.Errorf("遥控命令批量下发失败: %v", err)
-		// 全部标记失败
-		for _, it := range items {
-			if it.MRID != "" {
-				result[it.MRID] = false
-			}
-		}
-		return result
+		log.Errorf("遥控命令单点下发失败(mrid=%s): %v", it.MRID, err)
+		return false
 	}
-
-	// 逐点统计结果
 	for _, r := range results {
-		result[r.Mrid] = r.Result == conf.YKRspResultSuccess
-	}
-	// 未返回结果的 mrid 视为失败（采集未应答）
-	for _, it := range items {
-		if it.MRID == "" {
-			continue
-		}
-		if _, ok := result[it.MRID]; !ok {
-			result[it.MRID] = false
+		if r.Mrid == it.MRID {
+			return r.Result == conf.YKRspResultSuccess
 		}
 	}
-	return result
+	return false
+}
+
+// sendPVSwitchOne 单台下发"限功率开关启用"命令（遥控点/设点点按配置选择通道）
+func (s *autoBalanceService) sendPVSwitchOne(pvMrid string) bool {
+	it := pvParamItem{MRID: pvMrid + ":" + PVLimSwitchCtl, paramValue: PVLimEnabledValue}
+	if s.pvLimSwitchIsYK {
+		return s.sendPVYkOne(it)
+	}
+	return s.sendPVParamOne(it)
+}
+
+// sendPVPowerOne 单台下发限功率档位值（P_LimVal）
+func (s *autoBalanceService) sendPVPowerOne(pvMrid string, level int) bool {
+	return s.sendPVParamOne(pvParamItem{MRID: pvMrid + ":" + PVLimPowerValue, paramValue: level})
+}
+
+// clearPVReConfirm 清除单台光伏的"待确认"标记。
+// 逐台清除而非整表删除：阶段预算截断时，本轮未处理到的台必须保留该标记，
+// 否则它们会带着旧记录被误判为"已按目标档位"而永久跳过。
+func (s *autoBalanceService) clearPVReConfirm(microgridMrid, pvMrid string) {
+	s.pvLimMutex.Lock()
+	if m := s.pvReConfirmDevices[microgridMrid]; m != nil {
+		delete(m, pvMrid)
+	}
+	s.pvLimMutex.Unlock()
 }
 
 // markPVLimited 标记某台光伏为"已限功率"状态（仅更新内存映射；Redis 持久化由周期末统一批量完成）
@@ -4143,7 +4228,8 @@ func (s *autoBalanceService) getPVEquipments(microgridMrid string) ([]*tbaseequi
 }
 
 // limitPVPowerForBalanceCycle 对微网下全部光伏下发限功率
-// 逐台跟踪成功状态：已成功的跳过，失败的重试
+// 逐台单点串行下发：已按目标档位完成的跳过，失败或档位变化的按需补发；
+// 整体受 pvStageBudget 约束，超时即截止，剩余台不写完成标记，由下一轮自动补发。
 // pvCmdMutex 保证与 cancelAllPVLimPower 命令时序互斥，消除并发命令交错竞态
 func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, healthyStorages []*tbaseequipment.TBaseEquipment, socMap map[string]float64) {
 	pvs, err := s.getPVEquipments(microgridMrid)
@@ -4160,7 +4246,7 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, h
 		log.Warnf("微网%s无健康储能，跳过光伏限功率", microgridMrid)
 		return
 	}
-	log.Infof("微网%s光伏限功率开始，共%d台光伏", microgridMrid, len(pvs))
+	log.Infof("微网%s光伏限功率开始，共%d台光伏，逐台单点下发，阶段预算%v", microgridMrid, len(pvs), s.pvStageBudget)
 	// 命令时序锁：保证与 cancelAllPVLimPower 互斥，消除并发命令交错竞态
 	s.pvCmdMutex.Lock()
 	defer s.pvCmdMutex.Unlock()
@@ -4188,111 +4274,96 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, h
 	if s.pvLimitedDevices[microgridMrid] == nil {
 		s.pvLimitedDevices[microgridMrid] = make(map[string]bool)
 	}
-	if s.pvSwitchEnabledDevices[microgridMrid] == nil {
-		s.pvSwitchEnabledDevices[microgridMrid] = make(map[string]bool)
-	}
 	if s.pvLimitedLevels[microgridMrid] == nil {
 		s.pvLimitedLevels[microgridMrid] = make(map[string]int)
 	}
+	// 跳过开关控制时不使用"开关已启用"中间态，也不再维护该映射
+	if !s.pvLimSwitchSkip && s.pvSwitchEnabledDevices[microgridMrid] == nil {
+		s.pvSwitchEnabledDevices[microgridMrid] = make(map[string]bool)
+	}
 	s.pvLimMutex.Unlock()
 
-	// 限功率分两步执行，按"两步进度+已应用档位"对光伏分类，实现"已按目标档位限功率的下轮跳过、
-	// 失败或档位变化的下轮重发"：
-	//   needSwitch    - 第一步未完成（开关未启用），本轮需先下发开关启用
-	//   needPowerOnly - 开关已启用（已限功率但已应用档位≠目标档位需切换，或上轮第二步失败），只需补发功率限制值
-	//   skipCount     - 两步已完成且已应用档位=目标档位，本轮直接跳过，不再重复下发
-	var needSwitch, needPowerOnly []*tbaseequipment.TBaseEquipment
-	var skipCount int
-	var reconfirmCount int
-	for _, pv := range pvs {
+	// 逐台单点下发（串行），并受光伏阶段预算约束：
+	//   - 单点而非批量：单台通信异常只影响该台，不会让整批一起等超时；
+	//   - 预算：每台发送前检查，超时即截止剩余台，改为下一轮补发；
+	//   - 已按目标档位完成的台直接跳过，因此截断后下一轮能快速推进到未完成的台。
+	stageStart := time.Now()
+	successCount, failCount, skipCount, reconfirmCount, deferredCount := 0, 0, 0, 0, 0
+
+	for i, pv := range pvs {
 		if pv == nil {
 			continue
 		}
+		// 已在途的那一台不中断（中断无法确认结果），故单轮最长约为 预算+单点等待
+		if time.Since(stageStart) >= s.pvStageBudget {
+			deferredCount = len(pvs) - i
+			log.Warnf("微网%s光伏阶段耗时已达预算%v，本轮截止，%d台留待下一轮补发",
+				microgridMrid, s.pvStageBudget, deferredCount)
+			break
+		}
+
 		s.pvLimMutex.RLock()
 		needReconfirm := s.pvReConfirmDevices[microgridMrid][pv.Mrid]
 		alreadyLimited := s.pvLimitedDevices[microgridMrid][pv.Mrid]
 		switchEnabled := s.pvSwitchEnabledDevices[microgridMrid][pv.Mrid]
 		appliedDevLevel := s.pvLimitedLevels[microgridMrid][pv.Mrid]
 		s.pvLimMutex.RUnlock()
-		switch {
-		case needReconfirm:
-			// 重启恢复出来的待确认设备：不信任旧记录，强制从第一步按目标档位重发，
-			// 以设备实际状态为准重新对齐（限功率命令幂等，重复下发无副作用）
-			reconfirmCount++
-			needSwitch = append(needSwitch, pv)
-		case alreadyLimited && appliedDevLevel == targetLevel:
-			// 两步已完成且已按目标档位下发，本轮无需重复下发
+
+		// 已完成且已按目标档位下发，且非重启恢复台：本轮无需重复下发
+		if !needReconfirm && alreadyLimited && appliedDevLevel == targetLevel {
 			skipCount++
-		case alreadyLimited || switchEnabled:
-			// 已限功率但已应用档位≠目标档位（重发新档位完成切换），或开关已启用待补发功率值
-			needPowerOnly = append(needPowerOnly, pv)
-		default:
-			// 开关尚未启用，需从第一步开始
-			needSwitch = append(needSwitch, pv)
+			continue
 		}
-	}
+		if needReconfirm {
+			// 重启恢复出来的待确认设备：不信任旧记录，强制按目标档位重发
+			//（限功率命令幂等，重复下发无副作用）
+			reconfirmCount++
+		}
 
-	successCount, failCount := 0, 0
-
-	// 第一步：批量下发限功率开关启用（仅针对开关尚未启用的台，已启用的台不再重复下发）
-	// 遥控点与设点点均返回逐点结果，两者逻辑统一：只有成功的台才允许进入第二步
-	if len(needSwitch) > 0 {
-		switchItems := make([]pvParamItem, 0, len(needSwitch))
-		for _, pv := range needSwitch {
-			switchItems = append(switchItems, pvParamItem{
-				MRID:       pv.Mrid + ":" + PVLimSwitchCtl,
-				paramValue: PVLimEnabledValue,
-			})
-		}
-		var switchResults map[string]bool
-		if s.pvLimSwitchIsYK {
-			switchResults = s.sendPVYkBatch(switchItems)
-		} else {
-			switchResults = s.sendPVParamBatch(switchItems)
-		}
-		for _, pv := range needSwitch {
-			if switchResults[pv.Mrid+":"+PVLimSwitchCtl] {
-				// 记录第一步成功：下一轮跳过开关下发
-				s.markPVSwitchEnabled(microgridMrid, pv.Mrid)
-				needPowerOnly = append(needPowerOnly, pv)
-			} else {
-				// 第一步失败：不记录，且不允许下发功率值（开关未开时功率值无效）。
-				// 若该台为重启恢复(re-confirm)台残留"已限"标记，摘除之，使下一轮回到
-				// 默认分支重试两步流程，避免被误判为"已按目标档位"而永久跳过
+		// 是否需要先下发开关：跳过开关控制时恒不需要；
+		// 否则"待确认"台强制重开开关，开关尚未启用过的台从第一步开始
+		needSwitchCmd := !s.pvLimSwitchSkip && (needReconfirm || (!switchEnabled && !alreadyLimited))
+		if needSwitchCmd {
+			if !s.sendPVSwitchOne(pv.Mrid) {
+				// 开关未启用时功率值无效，本轮不下发功率；摘除残留"已限"标记与待确认标记，
+				// 使下一轮回到默认分支重试，避免被误判为"已按目标档位"而永久跳过
 				s.unmarkPVLimited(microgridMrid, pv.Mrid)
+				s.clearPVReConfirm(microgridMrid, pv.Mrid)
 				log.Errorf("微网%s光伏%s限功率开关启用失败，本轮不下发功率限制值", microgridMrid, pv.Mrid)
 				failCount++
+				continue
 			}
+			// 记录第一步成功：下一轮跳过开关下发
+			s.markPVSwitchEnabled(microgridMrid, pv.Mrid)
 		}
-	}
 
-	// 第二步：仅对"开关已启用"的台批量下发目标档位功率限制值 P_LimVal=80/0
-	if len(needPowerOnly) > 0 {
-		powerItems := make([]pvParamItem, 0, len(needPowerOnly))
-		for _, pv := range needPowerOnly {
-			powerItems = append(powerItems, pvParamItem{
-				MRID:       pv.Mrid + ":" + PVLimPowerValue,
-				paramValue: targetLevel,
-			})
-		}
-		powerResults := s.sendPVParamBatch(powerItems)
-		for _, pv := range needPowerOnly {
-			if powerResults[pv.Mrid+":"+PVLimPowerValue] {
-				// 两步均成功：标记为已限功率（下轮直接跳过）并记录已应用档位，清除第一步中间态
-				s.markPVLimited(microgridMrid, pv.Mrid)
-				s.setPVLimitedLevel(microgridMrid, pv.Mrid, targetLevel)
+		if s.sendPVPowerOne(pv.Mrid, targetLevel) {
+			// 全部成功：标记已限功率并记录已应用档位，清除第一步中间态从而下轮直接跳过
+			s.markPVLimited(microgridMrid, pv.Mrid)
+			s.setPVLimitedLevel(microgridMrid, pv.Mrid, targetLevel)
+			if !s.pvLimSwitchSkip {
 				s.unmarkPVSwitchEnabled(microgridMrid, pv.Mrid)
-				successCount++
-			} else {
-				// 第二步失败：保留第一步中间态，下一轮跳过开关直接补发功率值
-				log.Errorf("微网%s光伏%s功率限制值%d%%下发失败，保留开关启用状态待下轮补发",
-					microgridMrid, pv.Mrid, targetLevel)
-				failCount++
 			}
+			s.clearPVReConfirm(microgridMrid, pv.Mrid)
+			successCount++
+			continue
 		}
+
+		// 功率下发失败：摘除"已限"标记（否则重启恢复台可能带着旧档位被误判为完成），
+		// 非跳过模式下保留"开关已启用"中间态，下一轮跳过开关直接补发功率值
+		s.unmarkPVLimited(microgridMrid, pv.Mrid)
+		s.clearPVReConfirm(microgridMrid, pv.Mrid)
+		if s.pvLimSwitchSkip {
+			log.Errorf("微网%s光伏%s功率限制值%d%%下发失败，下一轮重发", microgridMrid, pv.Mrid, targetLevel)
+		} else {
+			log.Errorf("微网%s光伏%s功率限制值%d%%下发失败，保留开关启用状态待下轮补发",
+				microgridMrid, pv.Mrid, targetLevel)
+		}
+		failCount++
 	}
 
 	// 本轮命令完成后，按微网统一将最终内存状态批量持久化到 Redis。
+	// 跳过开关模式不维护"开关已启用"映射，但传入空集以清掉历史残留 key。
 	persistCtx, persistCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	limitedForRedis := make(map[string]map[string]bool)
 	switchEnabledForRedis := make(map[string]map[string]bool)
@@ -4302,8 +4373,10 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, h
 		limitedForRedis[microgridMrid][pvMrid] = true
 	}
 	switchEnabledForRedis[microgridMrid] = make(map[string]bool)
-	for pvMrid := range s.pvSwitchEnabledDevices[microgridMrid] {
-		switchEnabledForRedis[microgridMrid][pvMrid] = true
+	if !s.pvLimSwitchSkip {
+		for pvMrid := range s.pvSwitchEnabledDevices[microgridMrid] {
+			switchEnabledForRedis[microgridMrid][pvMrid] = true
+		}
 	}
 	s.pvLimMutex.RUnlock()
 	if err := s.persistPVRedisStateBatch(persistCtx, limitedForRedis, switchEnabledForRedis); err != nil {
@@ -4311,14 +4384,8 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, h
 	}
 	persistCancel()
 
-	// 清理本微网的"待确认"标记：本轮已对恢复出来的设备强制重发，
-	// 真实状态已由 markPVLimited/markPVSwitchEnabled 或失败重试逻辑接管，无需再强制重发
-	s.pvLimMutex.Lock()
-	delete(s.pvReConfirmDevices, microgridMrid)
-	s.pvLimMutex.Unlock()
-
-	log.Infof("微网%s光伏限功率结果: 成功%d台, 失败%d台, 跳过%d台, 仅发功率%d台, 需开开关%d台, 待确认重发%d台, 总计%d台",
-		microgridMrid, successCount, failCount, skipCount, len(needPowerOnly), len(needSwitch), reconfirmCount, len(pvs))
+	log.Infof("微网%s光伏限功率结果: 成功%d台, 失败%d台, 跳过%d台, 待确认重发%d台, 预算截止留待下轮%d台, 阶段耗时%v, 总计%d台",
+		microgridMrid, successCount, failCount, skipCount, reconfirmCount, deferredCount, time.Since(stageStart), len(pvs))
 }
 
 // judgePVLimitLevel 由系统加权SOC结合上一轮已应用档位，用滞环确定本轮光伏限功率目标档位。
@@ -4444,80 +4511,42 @@ func (s *autoBalanceService) cancelAllPVLimPower(microgridMrid string) {
 		}
 	}
 
+	// 取消限功率属于恢复满发的安全操作，逐台单点下发且不设阶段预算：
+	// 一旦因预算截断，未处理到的光伏会一直保持在限功率状态。
 	if len(todo) > 0 {
-		if s.pvLimSwitchIsYK {
-			// 遥控点：批量下发（单请求含多个点），返回逐点结果，与设点点逻辑统一
-			// 第一步：批量下发限功率开关分闸
-			switchItems := make([]pvParamItem, 0, len(todo))
+		if s.pvLimSwitchSkip {
+			// 跳过开关控制：只恢复功率值，完全不下发 SE_LimCtl
 			for _, pv := range todo {
-				switchItems = append(switchItems, pvParamItem{
-					MRID:       pv.Mrid + ":" + PVLimSwitchCtl,
-					paramValue: 0,
-				})
-			}
-			switchResults := s.sendPVYkBatch(switchItems)
-
-			// 第二步：仅对第一步成功的台下发功率恢复值
-			var powerTodo []*tbaseequipment.TBaseEquipment
-			for _, pv := range todo {
-				if switchResults[pv.Mrid+":"+PVLimSwitchCtl] {
-					powerTodo = append(powerTodo, pv)
+				if s.sendPVPowerOne(pv.Mrid, PVLimRestoreValue) {
+					log.Infof("微网%s光伏%s取消限功率成功(跳过开关控制,仅恢复功率值)", microgridMrid, pv.Mrid)
 				} else {
-					log.Errorf("微网%s光伏%s取消限功率失败: 限功率开关分闸失败", microgridMrid, pv.Mrid)
+					log.Errorf("微网%s光伏%s取消限功率失败: 功率恢复值下发失败", microgridMrid, pv.Mrid)
 				}
 			}
-			if len(powerTodo) > 0 {
-				powerItems := make([]pvParamItem, 0, len(powerTodo))
-				for _, pv := range powerTodo {
-					powerItems = append(powerItems, pvParamItem{
-						MRID:       pv.Mrid + ":" + PVLimPowerValue,
-						paramValue: PVLimRestoreValue,
-					})
+		} else if s.pvLimSwitchIsYK {
+			// 遥控点：第一步开关分闸，第二步仅对第一步成功的台恢复功率值
+			for _, pv := range todo {
+				if !s.sendPVYkOne(pvParamItem{MRID: pv.Mrid + ":" + PVLimSwitchCtl, paramValue: 0}) {
+					log.Errorf("微网%s光伏%s取消限功率失败: 限功率开关分闸失败", microgridMrid, pv.Mrid)
+					continue
 				}
-				powerResults := s.sendPVParamBatch(powerItems)
-				for _, pv := range powerTodo {
-					powerMrid := pv.Mrid + ":" + PVLimPowerValue
-					if powerResults[powerMrid] {
-						log.Infof("微网%s光伏%s取消限功率成功", microgridMrid, pv.Mrid)
-					} else {
-						log.Errorf("微网%s光伏%s取消限功率失败: 功率恢复值下发失败", microgridMrid, pv.Mrid)
-					}
+				if s.sendPVPowerOne(pv.Mrid, PVLimRestoreValue) {
+					log.Infof("微网%s光伏%s取消限功率成功", microgridMrid, pv.Mrid)
+				} else {
+					log.Errorf("微网%s光伏%s取消限功率失败: 功率恢复值下发失败", microgridMrid, pv.Mrid)
 				}
 			}
 		} else {
-			// 设点点：批量下发（单请求含多个点），逐点统计成功/失败
-			// 第一步：批量下发限功率开关保持启用 SE_LimCtl=1
-			switchItems := make([]pvParamItem, 0, len(todo))
+			// 设点点：第一步开关保持启用 SE_LimCtl=1，第二步恢复功率值
 			for _, pv := range todo {
-				switchItems = append(switchItems, pvParamItem{
-					MRID:       pv.Mrid + ":" + PVLimSwitchCtl,
-					paramValue: PVLimEnabledValue,
-				})
-			}
-			switchResults := s.sendPVParamBatch(switchItems)
-
-			// 第二步：仅对第一步成功的台下发功率恢复值 P_LimVal=100
-			powerItems := make([]pvParamItem, 0, len(todo))
-			for _, pv := range todo {
-				switchMrid := pv.Mrid + ":" + PVLimSwitchCtl
-				if switchResults[switchMrid] {
-					powerItems = append(powerItems, pvParamItem{
-						MRID:       pv.Mrid + ":" + PVLimPowerValue,
-						paramValue: PVLimRestoreValue,
-					})
+				if !s.sendPVParamOne(pvParamItem{MRID: pv.Mrid + ":" + PVLimSwitchCtl, paramValue: PVLimEnabledValue}) {
+					log.Errorf("微网%s光伏%s取消限功率失败: 限功率开关保持启用失败", microgridMrid, pv.Mrid)
+					continue
 				}
-			}
-			powerResults := s.sendPVParamBatch(powerItems)
-
-			// 逐台记录取消限功率结果
-			for _, pv := range todo {
-				switchMrid := pv.Mrid + ":" + PVLimSwitchCtl
-				powerMrid := pv.Mrid + ":" + PVLimPowerValue
-				if switchResults[switchMrid] && powerResults[powerMrid] {
+				if s.sendPVPowerOne(pv.Mrid, PVLimRestoreValue) {
 					log.Infof("微网%s光伏%s取消限功率成功", microgridMrid, pv.Mrid)
 				} else {
-					log.Errorf("微网%s光伏%s取消限功率失败: 开关=%v, 功率恢复值=%v",
-						microgridMrid, pv.Mrid, switchResults[switchMrid], powerResults[powerMrid])
+					log.Errorf("微网%s光伏%s取消限功率失败: 功率恢复值下发失败", microgridMrid, pv.Mrid)
 				}
 			}
 		}

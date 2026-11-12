@@ -171,6 +171,14 @@ func (s *ControlService) SendYkCmdSyn(req model.CtrlReqInfo) *model.SyncCmdResul
 // 本方法保留逐点结果列表，便于调用方统计部分成功/部分失败。
 // 与 SendSetCmdSynDetail 保持一致的"逐点明细"模型（两者共用 waitForControlResults）。
 func (s *ControlService) SendYkCmdSynDetail(req model.CtrlReqInfo) ([]model.TmpControlResult, error) {
+	return s.SendYkCmdSynDetailWithTimeout(req, syncWaitTimeoutSec)
+}
+
+// SendYkCmdSynDetailWithTimeout 发送遥控请求（同步执行），并返回每个 MRID 的明细结果。
+// timeoutSec 为本次等待结果的超时秒数，供"逐台单点下发"场景按点收敛耗时；
+// 小于等于 0 时回落到 syncWaitTimeoutSec，且不允许超过 syncWaitTimeoutSec
+// （遥控点锁 TTL 为 23 秒，超过会让锁先过期并被 CheckTaskStatus 误判为超时）。
+func (s *ControlService) SendYkCmdSynDetailWithTimeout(req model.CtrlReqInfo, timeoutSec int) ([]model.TmpControlResult, error) {
 	if len(req.Data) == 0 {
 		return nil, fmt.Errorf("遥控数据不能为空")
 	}
@@ -186,7 +194,7 @@ func (s *ControlService) SendYkCmdSynDetail(req model.CtrlReqInfo) ([]model.TmpC
 		return nil, err
 	}
 	// 复用与设点一致的逐点等待逻辑：轮询 t_tmp_control_result:{uuid}:{mrid}
-	results, _ := s.waitForControlResults(req.UUID, mrids, syncWaitTimeoutSec)
+	results, _ := s.waitForControlResults(req.UUID, mrids, clampSyncWaitTimeout(timeoutSec))
 	return results, nil
 }
 
@@ -623,6 +631,13 @@ func (s *ControlService) SendSetCmdSyn(req model.SetpointReqInfo) *model.SyncCmd
 // SendSetCmdSynDetail 发送设置点请求命令（同步执行），并返回每个 MRID 的明细结果
 // 与 SendSetCmdSyn 的区别：返回逐点的结果列表，便于调用方统计部分成功/部分失败。
 func (s *ControlService) SendSetCmdSynDetail(req model.SetpointReqInfo) ([]model.TmpControlResult, error) {
+	return s.SendSetCmdSynDetailWithTimeout(req, syncWaitTimeoutSec)
+}
+
+// SendSetCmdSynDetailWithTimeout 发送设置点请求命令（同步执行），并返回每个 MRID 的明细结果。
+// timeoutSec 语义同 SendYkCmdSynDetailWithTimeout：<=0 回落到 syncWaitTimeoutSec，
+// 且不允许超过该值（避免超过遥控点锁 TTL 被误判超时）。
+func (s *ControlService) SendSetCmdSynDetailWithTimeout(req model.SetpointReqInfo, timeoutSec int) ([]model.TmpControlResult, error) {
 	if len(req.Data) == 0 {
 		return nil, fmt.Errorf("设置点数据不能为空")
 	}
@@ -643,8 +658,16 @@ func (s *ControlService) SendSetCmdSynDetail(req model.SetpointReqInfo) ([]model
 	}
 
 	// 等待结果（与配网遥控共用同一套等待逻辑）
-	results, _ := s.waitForControlResults(req.UUID, mrids, syncWaitTimeoutSec)
+	results, _ := s.waitForControlResults(req.UUID, mrids, clampSyncWaitTimeout(timeoutSec))
 	return results, nil
+}
+
+// clampSyncWaitTimeout 收敛同步等待超时：<=0 取默认值，且不超过 syncWaitTimeoutSec（锁 TTL 约束）。
+func clampSyncWaitTimeout(timeoutSec int) int {
+	if timeoutSec <= 0 || timeoutSec > syncWaitTimeoutSec {
+		return syncWaitTimeoutSec
+	}
+	return timeoutSec
 }
 
 // waitForControlResults 轮询 Redis 等待控制命令（遥控/设点）执行结果
