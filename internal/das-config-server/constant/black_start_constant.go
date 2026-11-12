@@ -27,7 +27,7 @@ const (
 	BreakerOffCmd       = "CSWI_OpOpn"            //塑壳分闸遥控点
 	BreakerOnCmd        = "CSWI_OpCls"            //塑壳合闸遥控点
 	PvShutdownCmd       = "SE_Sw"                 //光伏关机遥控点
-	PVLimSwitchCtl      = "SE_LimCtl"             //光伏限流开关遥调点
+	PVLimSwitchCtl      = "SE_LimCtl"             //光伏限流开关遥控点
 	PVLimPowerValue     = "P_LimVal"              //光伏限流功率值遥调点
 	StorageConstructCmd = "RunMode"               //储能构网设置点
 	StoragePSet         = "PhW_Set"               //储能构网有功设置点

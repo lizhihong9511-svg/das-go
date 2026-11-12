@@ -2396,9 +2396,7 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 	//给光伏下发遥调指令让其光伏发电功率为0
 	if equipPv != nil && len(equipPv) > 0 {
 		//组装调压指令遥调参数
-		var ytLimCtlInfo model.SetpointReqInfo
 		var ytLimValInfo model.SetpointReqInfo
-		var limCtlDatas []model.SetpointReqData
 		var limValDatas []model.SetpointReqData
 		var value float64
 		// 切除：0.0 恢复：50.0
@@ -2412,32 +2410,34 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 			UUID:     utils.GenerateSnowflakeIDStr(),
 			Time:     time.Now().UnixMilli(),
 		}
-		ytLimCtlInfo.ReqInfo = reqInfo
+		var ykReq model.CtrlReqInfo
+		ykReq.Code = YkCode
+		ykReq.Operator = Operator
+		ykReq.UUID = utils.GenerateSnowflakeIDStr()
+		ykReq.Time = time.Now().UnixMilli()
+		var ctrlDatas []model.CtrlReqData
+		for _, eq := range breaker {
+			ctrlDatas = append(ctrlDatas, model.CtrlReqData{
+				MRID:         eq.Mrid + COLON + constant.PVLimSwitchCtl,
+				Value:        float64(1),
+				BatchGroupID: ykReq.UUID,
+				Type:         CtrlTypeYK,
+			})
+		}
+		ykReq.Data = ctrlDatas
+		log.Infof("用户:%s下发光伏功率遥控指令:%v", user.ElectricityUserName, ykReq)
+		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 		ytLimValInfo.ReqInfo = reqInfo
 		for _, eq := range equipPv {
-			var limCtlData model.SetpointReqData
 			var limValData model.SetpointReqData
-			limCtlData.MRID = eq.Mrid + COLON + constant.PVLimSwitchCtl
-			limCtlData.Value = 1
-			limCtlData.BatchGroupID = ytLimCtlInfo.ReqInfo.UUID
-			limCtlData.Type = CtrlTypeYT
 			limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
 			limValData.DecValue = value
 			limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
 			limValData.Type = CtrlTypeYTFloat
-			limCtlDatas = append(limCtlDatas, limCtlData)
 			limValDatas = append(limValDatas, limValData)
 		}
-		ytLimCtlInfo.Data = limCtlDatas
 		ytLimValInfo.Data = limValDatas
 		//发送调压指令
-		syn := b.controllerService.SendSetCmdSyn(ytLimCtlInfo)
-		if syn == nil {
-			return false, "遥控无响应", power
-		}
-		if !syn.Success {
-			return false, syn.Reason, power
-		}
 		syn = b.controllerService.SendSetCmdSyn(ytLimValInfo)
 		if syn == nil {
 			return false, "遥控无响应", power
