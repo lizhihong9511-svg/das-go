@@ -1339,6 +1339,15 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
 		log.Infof("发送储能复归遥控指令 %v", ykfgInfos)
 		_ = b.controllerService.SendPwYkCmdSyn(c, ykfgReq)
+		//等待3s
+		// 等待TimeOut（提前配置的时间）
+		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
+		waitDur := time.Duration(1) * time.Second
+		log.Infof("等待储能启动%s", waitDur)
+		// 使用安全的延迟处理，支持上下文取消
+		if !SafeSleepWithCancel(c, waitDur) {
+			return false, *cngwReqType, cngwReq
+		}
 		log.Infof("开始分批下发微网:%s 储能构网遥调指令", microgridMrid)
 		// 第 1 批：VSG 构网模式
 		if ok, reason := orderedSetCmd("VSG 构网模式", tyVSGDatas, reqVSGInfo); !ok {
@@ -1397,7 +1406,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		syn := b.controllerService.SendPwYkCmdSyn(c, yksnReq)
 		// 等待TimeOut（提前配置的时间）
 		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
-		waitDur := time.Duration(b.setWaitTime) * time.Second
+		waitDur = time.Duration(b.setWaitTime) * time.Second
 		log.Infof("等待储能启动%s", waitDur)
 		// 使用安全的延迟处理，支持上下文取消
 		if !SafeSleepWithCancel(c, waitDur) {

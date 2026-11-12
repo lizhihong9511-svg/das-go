@@ -26,8 +26,39 @@ func (a acqTransmitCchRepository) Add(context *gin.Context, channel tacqtransmit
 	return res.Error == nil, res.Error
 }
 
+// Update 更新转发通道。
+// 用 map 形式的 Updates 而非结构体：结构体 Updates 会跳过零值字段（空字符串/0），
+// 导致 type=0、use_flag=0、description="" 等清空/置零操作无法落库。
+// 指针字段（local_ip/local_port/remote_ip/remote_port/com_param）为 nil 表示本次未携带该字段，
+// 此时保持原值不动；非 nil 时按传入值写入（传 "" 或 0 同样可以清空）。
 func (a acqTransmitCchRepository) Update(context *gin.Context, channel tacqtransmitchannel.TTransmitCch) (bool, error) {
-	res := a.db.WithContext(context).Updates(&channel)
+	updateMap := map[string]interface{}{
+		tacqtransmitchannel.ColName:          channel.Name,
+		tacqtransmitchannel.ColDescription:   channel.Description,
+		tacqtransmitchannel.ColType:          channel.Type,
+		tacqtransmitchannel.ColNodeMrid:      channel.NodeMrid,
+		tacqtransmitchannel.ColProtocolId:    channel.ProtocolId,
+		tacqtransmitchannel.ColProtocolParam: channel.ProtocolParam,
+		tacqtransmitchannel.ColUseFlag:       channel.UseFlag,
+		tacqtransmitchannel.ColExtend:        channel.Extend,
+	}
+	if channel.LocalIp != nil {
+		updateMap[tacqtransmitchannel.ColLocalIp] = *channel.LocalIp
+	}
+	if channel.LocalPort != nil {
+		updateMap[tacqtransmitchannel.ColLocalPort] = *channel.LocalPort
+	}
+	if channel.RemoteIp != nil {
+		updateMap[tacqtransmitchannel.ColRemoteIp] = *channel.RemoteIp
+	}
+	if channel.RemotePort != nil {
+		updateMap[tacqtransmitchannel.ColRemotePort] = *channel.RemotePort
+	}
+	if channel.ComParam != nil {
+		updateMap[tacqtransmitchannel.ColComParam] = *channel.ComParam
+	}
+	res := a.db.WithContext(context).Model(&tacqtransmitchannel.TTransmitCch{}).
+		Where("mrid = ?", channel.Mrid).Updates(updateMap)
 	return res.Error == nil, res.Error
 }
 
