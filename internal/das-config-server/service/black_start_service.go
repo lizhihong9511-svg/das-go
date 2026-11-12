@@ -1605,6 +1605,26 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		}
 		return false, cntyInfo
 	}
+	//下发黑启动遥控使能遥控点
+	var yksnReq model.CtrlReqInfo
+	yksnReq.Code = YkCode
+	yksnReq.Operator = Operator
+	yksnReq.UUID = utils.GenerateSnowflakeIDStr()
+	yksnReq.Time = time.Now().UnixMilli()
+	var yksnOnInfos []model.CtrlReqData
+	for _, storageEquipment := range storageEquipments {
+		yksnOnInfos = append(yksnOnInfos, model.CtrlReqData{
+			MRID:         storageEquipment.Mrid + COLON + constant.StorageSynEnableCmd,
+			BatchGroupID: yksnReq.UUID,
+			Value:        CtrlValueClose,
+			Type:         CtrlTypeYK,
+		})
+	}
+	yksnReq.Data = yksnOnInfos
+	// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+	// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+	log.Infof("发送储能同步使能关闭遥控指令 %v", yksnReq)
+	b.controllerService.SendPwYkCmdSyn(c, yksnReq)
 	tyInfo.ReqInfo = reqInfo
 	tyInfo.Data = tyDatas
 	//发送遥调请求
