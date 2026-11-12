@@ -1355,8 +1355,16 @@ func (s *faLoadTransferService) SingleAreaTransferCalc(ctx context.Context, faLo
 
 		// 遍历Map并写入Redis
 		for key, loadTransferAnalysisDTO := range loadTransferAnalysisDTOMap {
+			dtoBytes, err := json.Marshal(loadTransferAnalysisDTO)
+			if err != nil {
+				log.Error("转供方案序列化失败", zap.String("key", key), zap.Error(err))
+				continue
+			}
+			if err := redisClient.Set(ctx, key, dtoBytes, 0).Err(); err != nil {
+				log.Error("转供方案写入Redis失败", zap.String("key", key), zap.Error(err))
+				continue
+			}
 			redisClient.SAdd(ctx, schemeSetKey, key)
-			redisClient.Set(ctx, key, loadTransferAnalysisDTO, 0)
 			log.Info("转供方案已写入Redis", zap.String("key", key))
 		}
 		log.Info("可转供设备可进行负荷转供", zap.Any("devices", strRoutedevid))
@@ -2072,8 +2080,16 @@ func (s *faLoadTransferService) GenerateAggregatedTransferSchemes(ctx context.Co
 	}
 
 	for key, loadTransferAnalysisDTO := range loadTransferAnalysisDTOMap {
+		dtoBytes, err := json.Marshal(loadTransferAnalysisDTO)
+		if err != nil {
+			log.Error("转供方案序列化失败", zap.String("key", key), zap.Error(err))
+			continue
+		}
+		if err := redisClient.Set(ctx, key, dtoBytes, 0).Err(); err != nil {
+			log.Error("转供方案写入Redis失败", zap.String("key", key), zap.Error(err))
+			continue
+		}
 		redisClient.SAdd(ctx, schemeSetKey, key)
-		redisClient.Set(ctx, key, loadTransferAnalysisDTO, 0)
 		log.Info("转供方案已写入Redis", zap.String("key", key))
 	}
 

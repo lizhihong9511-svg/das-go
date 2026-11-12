@@ -779,8 +779,13 @@ func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList [
 			log.Error("删除Redis旧方案失败", zap.Error(delErr), zap.String("planNo", planNo))
 			continue
 		}
-		// 重新写入
-		setErr := redisClient.Set(ctx, planNo, frontDto, 0).Err()
+		redisDto.IsSelected = frontSelected
+		frontDtoBytes, marshalErr := json.Marshal(redisDto)
+		if marshalErr != nil {
+			log.Error("方案序列化失败", zap.Error(marshalErr), zap.String("planNo", planNo))
+			continue
+		}
+		setErr := redisClient.Set(ctx, planNo, frontDtoBytes, 0).Err()
 		if setErr != nil {
 			log.Error("写入Redis新方案失败", zap.Error(setErr), zap.String("planNo", planNo))
 			continue
