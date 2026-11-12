@@ -359,12 +359,12 @@ func (s *faultRecoveryStepService) conBeforeBranchFaultSingle(ctx context.Contex
 	termMrid := constant.FA_TERMINAL_ACTIVE + parentMrid
 	exists, err := redisClientDB0.Exists(ctx, termMrid).Result()
 	if err != nil || exists == 0 {
-		log.Info("开关设备" + switchDTO.Name + parentMrid + "终端不在线，不进行区间判定")
+		log.Info("开关设备" + switchDTO.Name + "[" + parentMrid + "]终端不在线，不进行区间判定")
 		return false
 	}
 	value, err := redisClientDB0.Get(ctx, termMrid).Result()
 	if err != nil || value == "0" {
-		log.Info("开关设备" + switchDTO.Name + parentMrid + "终端不在线，不进行隔离")
+		log.Info("开关设备" + switchDTO.Name + " [" + parentMrid + "]终端不在线，不进行隔离")
 		return false
 	}
 

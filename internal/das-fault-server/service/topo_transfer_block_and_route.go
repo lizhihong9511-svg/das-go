@@ -374,7 +374,6 @@ func (t *TopoTransferBlockAndRoute) getIsOkInStatus(devId string) int {
 	}
 	deviceInfo, err := t.EquipmentService.ListVo(context.Background(), devId)
 	if err != nil {
-		log.Error("TopTransferBlockAndRoute: 查询设备信息失败", zap.String("devId", devId), zap.Error(err))
 		return 1
 	}
 	if deviceInfo == nil || deviceInfo.ParentMrid == "" {
