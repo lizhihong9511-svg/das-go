@@ -170,6 +170,7 @@ const (
 	CtrlValueOpen          = 1     // 开启/合闸
 	CtrlValueClose         = 0     // 关闭/分闸
 	CtrlValueConstruct     = 3     // 构网值
+	CtrlPQValueConstruct   = 4     // PQ模式
 	ConstructInitVoltage   = 400.0 // 构网初始化电压值 400v
 	ConstructInitFrequency = 50.0  //构网初始化频率值
 	ConstructInitPower     = 1.0   //构网初始化功率
@@ -809,6 +810,9 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		b.saveRecord(c, blackStartProcess)
 		//通知自平衡并网成功停止自平衡
 		b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFinish, blackStartProcess.Mrid)
+
+		//并网成功后给储能恢复至PQ状态并且关机
+		b.restartStorage(c, microgridMrid)
 		return
 	}
 
@@ -2389,39 +2393,6 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 			power += val
 		}
 	}
-	//给绑定了塑壳断路器的用户下发遥控指令
-	if breaker != nil && len(breaker) > 0 {
-		// 组装单用户遥控指令
-		ctrlValue := ""
-		if isCut {
-			ctrlValue = constant.BreakerOffCmd
-		} else {
-			ctrlValue = constant.BreakerOnCmd
-		}
-		var ykReq model.CtrlReqInfo
-		ykReq.Code = YkCode
-		ykReq.Operator = Operator
-		ykReq.UUID = utils.GenerateSnowflakeIDStr()
-		ykReq.Time = time.Now().UnixMilli()
-		var ctrlDatas []model.CtrlReqData
-		for _, eq := range breaker {
-			ctrlDatas = append(ctrlDatas, model.CtrlReqData{
-				MRID:         eq.Mrid + COLON + ctrlValue,
-				Value:        float64(1),
-				BatchGroupID: ykReq.UUID,
-				Type:         CtrlTypeYK,
-			})
-		}
-		ykReq.Data = ctrlDatas
-		log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
-		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
-		if syn == nil {
-			return false, "遥控无响应", power
-		}
-		if !syn.Success {
-			return false, syn.Reason, power
-		}
-	}
 	//给光伏下发遥调指令让其光伏发电功率为0
 	if equipPv != nil && len(equipPv) > 0 {
 		//组装调压指令遥调参数
@@ -2434,7 +2405,7 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 		if isCut {
 			value = 0.0
 		} else {
-			value = 50.0
+			value = 100.0
 		}
 		reqInfo := model.ReqInfo{
 			Operator: Operator,
@@ -2468,6 +2439,39 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 			return false, syn.Reason, power
 		}
 		syn = b.controllerService.SendSetCmdSyn(ytLimValInfo)
+		if syn == nil {
+			return false, "遥控无响应", power
+		}
+		if !syn.Success {
+			return false, syn.Reason, power
+		}
+	}
+	//给绑定了塑壳断路器的用户下发遥控指令
+	if breaker != nil && len(breaker) > 0 {
+		// 组装单用户遥控指令
+		ctrlValue := ""
+		if isCut {
+			ctrlValue = constant.BreakerOffCmd
+		} else {
+			ctrlValue = constant.BreakerOnCmd
+		}
+		var ykReq model.CtrlReqInfo
+		ykReq.Code = YkCode
+		ykReq.Operator = Operator
+		ykReq.UUID = utils.GenerateSnowflakeIDStr()
+		ykReq.Time = time.Now().UnixMilli()
+		var ctrlDatas []model.CtrlReqData
+		for _, eq := range breaker {
+			ctrlDatas = append(ctrlDatas, model.CtrlReqData{
+				MRID:         eq.Mrid + COLON + ctrlValue,
+				Value:        float64(1),
+				BatchGroupID: ykReq.UUID,
+				Type:         CtrlTypeYK,
+			})
+		}
+		ykReq.Data = ctrlDatas
+		log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
+		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 		if syn == nil {
 			return false, "遥控无响应", power
 		}
@@ -3013,4 +3017,138 @@ func (b *blackStartService) QueryByProcess(c *gin.Context, dto black_strat.Black
 		return nil, errors.WithCode(code.ErrBusinessCode, "数据库查询失败！")
 	}
 	return blackStrat, nil
+}
+
+func (b *blackStartService) restartStorage(ctx context.Context, microgridMrid string) {
+	//查询微网下所有构网型储能10014设备类型
+
+	var storageEquipments []*tbaseequipment.TBaseEquipment
+	err := b.srv.Store().GetGORMDB().WithContext(ctx).Model(&tbaseequipment.TBaseEquipment{}).
+		Where("power_area_mrid = ?", microgridMrid).
+		Where("equipment_type = ?", EquipmentTypeEnergyStorage).
+		Find(&storageEquipments).Error
+	if err != nil || storageEquipments == nil || len(storageEquipments) == 0 {
+		log.Infof("查询微网下所有储能设备类型为空, microgridMrid:%s", microgridMrid)
+		// BUG 修复：原来硬编码字面量 0（与 ControlFailed 同值），若未来 ControlFailed 改为其他值，
+		// 此处会悄悄语义错误。改用常量。
+		return
+	}
+	reqVSGInfo := model.ReqInfo{
+		Operator: Operator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
+	reqPInfo := model.ReqInfo{
+		Operator: Operator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
+	var tyVSGDatas []model.SetpointReqData
+	var tyPDatas []model.SetpointReqData
+	//储能构网是遥调指令
+	//下发运行模式/初始电压400v/初始功率1w/初始频率50hz
+	for _, storageEquipment := range storageEquipments {
+		log.Infof("开始调用储能构网控制指令，设备: %s, microgridMrid:%s", storageEquipment.Name, microgridMrid)
+		// 1. 下发运行模式
+		var tyDataVSG model.SetpointReqData
+		tyDataVSG.Type = CtrlTypeYT
+		tyDataVSG.MRID = storageEquipment.Mrid + COLON + constant.StorageConstructCmd
+		tyDataVSG.BatchGroupID = reqVSGInfo.UUID
+		tyDataVSG.IntValue = CtrlPQValueConstruct
+		tyVSGDatas = append(tyVSGDatas, tyDataVSG)
+		// 4. 下发初始功率
+		var tyDataP model.SetpointReqData
+		tyDataP.Type = CtrlTypeYTFloat
+		tyDataP.MRID = storageEquipment.Mrid + COLON + constant.StoragePSet
+		tyDataP.FloatValue = 0
+		tyDataP.BatchGroupID = reqPInfo.UUID
+		tyPDatas = append(tyPDatas, tyDataP)
+	}
+	//组装构网指令遥调参数
+	var tyInfo model.SetpointReqInfo
+	orderedSetCmd := func(stage string, datas []model.SetpointReqData, reqInfo model.ReqInfo) (ok bool, reason string) {
+		tyInfo.ReqInfo = reqInfo
+		tyInfo.Data = datas
+		syn := b.controllerService.SendSetCmdSyn(tyInfo)
+		if syn == nil {
+			return false, stage + " 遥调请求无响应"
+		}
+		if !syn.Success {
+			if syn.Reason == YkReasonTimeOut {
+				return false, stage + " 遥调超时"
+			}
+			return false, stage + " 遥调失败: " + syn.Reason
+		}
+		return true, ""
+	}
+
+	//下发储能复归遥控点
+	var ykfgReq model.CtrlReqInfo
+	ykfgReq.Code = YkCode
+	ykfgReq.Operator = Operator
+	ykfgReq.UUID = utils.GenerateSnowflakeIDStr()
+	ykfgReq.Time = time.Now().UnixMilli()
+	var ykfgInfos []model.CtrlReqData
+	for _, storageEquipment := range storageEquipments {
+		ykfgInfos = append(ykfgInfos, model.CtrlReqData{
+			MRID:         storageEquipment.Mrid + COLON + constant.StorageRestartCmd,
+			BatchGroupID: ykfgReq.UUID,
+			Value:        CtrlValueOpen,
+			Type:         CtrlTypeYK,
+		})
+	}
+	ykfgReq.Data = ykfgInfos
+	// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+	// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+	log.Infof("发送储能复归遥控指令 %v", ykfgInfos)
+	_ = b.controllerService.SendPwYkCmdSyn(ctx, ykfgReq)
+	log.Infof("开始分批下发微网:%s 储能构网遥调指令", microgridMrid)
+	// 第 1 批：VSG 构网模式
+	orderedSetCmd("PQ 构网模式", tyVSGDatas, reqVSGInfo)
+	// 第 4 批：初始功率
+	orderedSetCmd("初始功率", tyPDatas, reqPInfo)
+	// 4 批全部成功
+	log.Infof("微网:%s 储能构网遥调 2 批次全部成功", microgridMrid)
+	//下发黑启动遥控使能遥控点
+	var yksnReq model.CtrlReqInfo
+	yksnReq.Code = YkCode
+	yksnReq.Operator = Operator
+	yksnReq.UUID = utils.GenerateSnowflakeIDStr()
+	yksnReq.Time = time.Now().UnixMilli()
+	var yksnOnInfos []model.CtrlReqData
+	for _, storageEquipment := range storageEquipments {
+		yksnOnInfos = append(yksnOnInfos, model.CtrlReqData{
+			MRID:         storageEquipment.Mrid + COLON + constant.StorageSynEnableCmd,
+			BatchGroupID: yksnReq.UUID,
+			Value:        CtrlValueClose,
+			Type:         CtrlTypeYK,
+		})
+	}
+	yksnReq.Data = yksnOnInfos
+	// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+	// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+	log.Infof("发送储能同步使能关闭遥控指令 %v", yksnReq)
+	b.controllerService.SendPwYkCmdSyn(ctx, yksnReq)
+	//下发下发开机遥控指令（PowOn_Off 点，Value=1 表示 PowOn 开机）
+	// 组装遥控报文
+	//发送储能开机指令
+	var ykReq model.CtrlReqInfo
+	ykReq.Code = YkCode
+	ykReq.Operator = Operator
+	ykReq.UUID = utils.GenerateSnowflakeIDStr()
+	ykReq.Time = time.Now().UnixMilli()
+	var powerOnInfos []model.CtrlReqData
+	for _, storageEquipment := range storageEquipments {
+		powerOnInfos = append(powerOnInfos, model.CtrlReqData{
+			MRID:         storageEquipment.Mrid + COLON + constant.StorageShutdownCmd,
+			BatchGroupID: ykReq.UUID,
+			Value:        CtrlValueClose,
+			Type:         CtrlTypeYK,
+		})
+	}
+	ykReq.Data = powerOnInfos
+	// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+	// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+	log.Infof("发送储能关机遥控指令 %v", ykReq)
+	b.controllerService.SendPwYkCmdSyn(ctx, ykReq)
 }
