@@ -664,12 +664,15 @@ func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.Swi
 		Page:          &pageNum,
 		Rows:          &pageSize,
 		Type:          &ykType,
-		EquipmentMrid: switchDTO.MRID,
+		EquipmentMrid: switchDTO.ID,
 	}
 
 	ykPage, _ := f.ykfHttpClient.ScadaYkService().Page(ctx, dto)
 	if ykPage == nil {
 		log.Error("获取遥控点信息失败", zap.String("equipmentId", switchDTO.ID))
+		if f.operationService != nil {
+			f.operationService.FailOperation(ctx, operationId, "获取遥控点信息失败, 设备ID: "+switchDTO.ID)
+		}
 		return errors.New("获取遥控点信息失败")
 	}
 	YkPageVo := ykPage[0]
@@ -680,6 +683,9 @@ func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.Swi
 
 	if reMid == "" {
 		log.Error("获取不到设备ID的遥控点", zap.String("deviceId", switchDTO.ID))
+		if f.operationService != nil {
+			f.operationService.FailOperation(ctx, operationId, "获取不到设备ID的遥控点, 设备ID: "+switchDTO.ID)
+		}
 		return errors.New("获取不到设备ID的遥控点")
 	}
 
@@ -703,6 +709,9 @@ func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.Swi
 	result, err := f.ykfHttpClient.RemoteControlService().SendYkCmd(ctx, ctrlReqInfo)
 	if err != nil {
 		log.Error("下发遥控命令失败", zap.String("deviceName", switchDTO.Name), zap.Error(err))
+		if f.operationService != nil {
+			f.operationService.FailOperation(ctx, operationId, "下发遥控命令失败, 设备: "+switchDTO.Name+", err: "+err.Error())
+		}
 		return err
 	}
 
