@@ -2436,7 +2436,7 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 		ykReq.UUID = utils.GenerateSnowflakeIDStr()
 		ykReq.Time = time.Now().UnixMilli()
 		var ctrlDatas []model.CtrlReqData
-		for _, eq := range breaker {
+		for _, eq := range equipPv {
 			ctrlDatas = append(ctrlDatas, model.CtrlReqData{
 				MRID:         eq.Mrid + COLON + constant.PVLimSwitchCtl,
 				Value:        float64(1),
