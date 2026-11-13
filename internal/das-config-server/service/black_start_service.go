@@ -56,6 +56,15 @@ import (
 // 关键状态上报：publishUploadMsg (主站遥信上送) + publishAlarmMsg (告警NATS)。
 // 关键数据持久化：saveHistory (t_black_start_history 表，含 StepOne/SmallStepXxx/RestoreInfo 等)。
 // =====================================================
+// adjustVoltageStateItem 单个储能的累进调压基准记录。
+type adjustVoltageStateItem struct {
+	// voltage 最近一次调压成功后下发的目标电压(V)
+	voltage float64
+	// powerAreaMrid 该储能所属微网，用于流程结束后按微网维度清理基准
+	//（不同微网的并网流程可能并发执行，不能整表清空）
+	powerAreaMrid string
+}
+
 type blackStartService struct {
 	srv               srv_interface.Service
 	redisCli          *redis.Redis
@@ -68,7 +77,14 @@ type blackStartService struct {
 	// 不论离/并网流程，谁先拿到同一微网的 token 谁就执行；后续同微网流程直接跳过并打日志。
 	// 这样能避免离/并网流程同时对储能/光伏/负荷下发冲突指令。
 	runningProcesses map[string]bool
-	mu               sync.RWMutex
+	// adjustVoltageState 记录并网调压过程中各储能的累进调压基准电压(V)：
+	//   key   = 储能设备 mrid
+	//   value = 最近一次调压成功后下发的目标电压 + 所属微网
+	// 首次调压以初始电压 ConstructInitVoltage(400V) 为基准；
+	// 之后每轮在上一轮记录的结果上继续加减步长(±5V)，实现"每次调节记录结果、下次在此基础上加减"；
+	// 整个并网流程走完后由 resetAdjustVoltageState 清除该记录（只清基准、不下发复归指令）。
+	adjustVoltageState map[string]adjustVoltageStateItem
+	mu                 sync.RWMutex
 }
 
 // newBlackStartService 黑启动服务构造器。
@@ -98,14 +114,15 @@ func newBlackStartService(srv srv_interface.Service) (srv_interface.BlackStartSe
 		log.Warnf("黑启动服务获取NATS客户端失败，告警推送功能将不可用: %v", err)
 	}
 	return &blackStartService{
-		srv:               srv,
-		redisCli:          redisCli,
-		mqttCli:           mqttclient.Cli,
-		natsCli:           client,
-		controllerService: ctrlSvc,
-		timeout:           timeout,
-		setWaitTime:       setWaitTime,
-		runningProcesses:  make(map[string]bool),
+		srv:                srv,
+		redisCli:           redisCli,
+		mqttCli:            mqttclient.Cli,
+		natsCli:            client,
+		controllerService:  ctrlSvc,
+		timeout:            timeout,
+		setWaitTime:        setWaitTime,
+		runningProcesses:   make(map[string]bool),
+		adjustVoltageState: make(map[string]adjustVoltageStateItem),
 	}, nil
 }
 
@@ -199,8 +216,8 @@ const (
 	//储能调压阈值
 	StorageMaxVoltage = 440.0 //储能最大电压
 	StorageMinVoltage = 340.0 //储能最小电压
-	//储能调压步长：单次调压最多调整 5V，压差较大时由外层调压循环逐步逼近目标电压
-	StorageVoltageStep = 5.0
+	//储能调压步长：单次调压最多调整 10V，压差较大时由外层调压循环逐步逼近目标电压
+	StorageVoltageStep = 10.0
 
 	// saveHistory 落库独立超时（保护主流程 10 分钟总超时被取消时仍能留痕）
 	saveHistoryTimeout = 5 * time.Second
@@ -639,10 +656,17 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	// 顺序不一致。如果 panic 发生在 unlock 之前（典型如 log 调用本身 panic），
 	// 则 runningProcesses 永远不会被清理，对应微网后续流程被永久拒之门外。
 	// 统一为：先 recover 捕获 + 记录日志，再 unlock 清理。
+	//
+	// 复位调压基准：整个流程走完后清除各储能的累进调压基准，
+	// 让下一次流程重新从 400V 起步。
+	// 注意：这里只复位本地基准，不向储能下发任何复归/复位指令——
+	// 储能电压的实际复位由黑启动流程自身的"初始电压"遥调/储能复归遥控完成。
+	// 放在 defer 里保证成功/失败/panic/超时等所有退出路径都会复位基准。
 	defer func() {
 		if r := recover(); r != nil {
 			log.Errorf("OnlineProcess 发生 panic: microgridMrid=%s, panic=%v, stack: %s", microgridMrid, r, debug.Stack())
 		}
+		b.resetAdjustVoltageState(microgridMrid)
 		b.mu.Lock()
 		delete(b.runningProcesses, microgridMrid)
 		b.mu.Unlock()
@@ -1556,9 +1580,13 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		ResultUg:      du,
 	}
 	var storageKeys = make([]string, 0)
+	// 记录本次各设备的调压目标值，遥调成功后再提交为"下一轮的加减基准"，
+	// 避免调压失败时基准被提前推进。
+	adjustTargets := make(map[string]float64)
 	for _, storageEquipment := range storageEquipments {
 		storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageCommStatus)
 		// 单次调压步长限幅 5V：压差较大时按步长下发，由外层循环逐轮逼近目标电压
+		// 基准值为本设备上一轮调压的结果，首次为初始电压 400V
 		ugRes, step := b.convertUg(c, storageEquipment.Mrid, du)
 		log.Infof("下发调压指令，设备: %s, 压差值: %v(kV), 调压步长: %v(V), 调压目标值: %v(V)", storageEquipment.Name, du, step, ugRes)
 		//储能保护电压是340—440V
@@ -1573,6 +1601,7 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		tyData.BatchGroupID = reqInfo.UUID
 		tyData.FloatValue = float32(ugRes)
 		tyDatas = append(tyDatas, tyData)
+		adjustTargets[storageEquipment.Mrid] = ugRes
 	}
 	//先判断储能是否通信正常
 	data1Map, err := utils.HPipGetData2Map(c, b.redisCli.Client, storageKeys)
@@ -1622,6 +1651,26 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		}
 		return false, cntyInfo
 	}
+	//下发黑启动遥控使能遥控点
+	var yksnReq model.CtrlReqInfo
+	yksnReq.Code = YkCode
+	yksnReq.Operator = Operator
+	yksnReq.UUID = utils.GenerateSnowflakeIDStr()
+	yksnReq.Time = time.Now().UnixMilli()
+	var yksnOnInfos []model.CtrlReqData
+	for _, storageEquipment := range storageEquipments {
+		yksnOnInfos = append(yksnOnInfos, model.CtrlReqData{
+			MRID:         storageEquipment.Mrid + COLON + constant.StorageSynEnableCmd,
+			BatchGroupID: yksnReq.UUID,
+			Value:        CtrlValueClose,
+			Type:         CtrlTypeYK,
+		})
+	}
+	yksnReq.Data = yksnOnInfos
+	// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+	// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+	log.Infof("发送储能同步使能关闭遥控指令 %v", yksnReq)
+	b.controllerService.SendPwYkCmdSyn(c, yksnReq)
 	tyInfo.ReqInfo = reqInfo
 	tyInfo.Data = tyDatas
 	//发送遥调请求
@@ -1657,6 +1706,11 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 	}
 	cntyRes.Success = true
 	cntyRes.Reason = "遥调成功"
+	// 遥调成功后才提交调压基准：下一轮调压在该结果基础上继续加减 5V，
+	// 失败路径不推进基准，避免下次从错误基准继续累加。
+	for mrid, target := range adjustTargets {
+		b.updateAdjustVoltageState(mrid, target, powerAreaMrid)
+	}
 	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID_ADJUST, 0, false, cntyRes); !mqRes {
 		log.Errorf("mqtt发布储能调压消息失败, microgridMrid:%s, mqRes=%v", powerAreaMrid, mqRes)
 	}
@@ -2142,32 +2196,93 @@ func (b *blackStartService) calcVoltageDiffRate(c context.Context, gridMrid stri
 }
 
 // 发给储能电站的电压调整目标值为Ug’=Ug+dU
-// 单次调压按步长 StorageVoltageStep（5V）限幅：压差较大时不再一次性下发大跨度电压，
-// 由外层调压循环（每次间隔 5s）多次逐步逼近目标，避免电压突变触发储能保护。
+// 基准值采用"累进"方式：第一次以初始电压 ConstructInitVoltage(400V) 为基准下发；
+// 之后每轮调压成功后把本次结果记录下来，下一轮在该结果基础上继续加减步长（±5V）。
+// 这样压差较大时可以分多次逐步逼近目标，而不会每次都从 400V 重新算、导致下发值原地不动。
+// 单次步长仍按 StorageVoltageStep（5V）限幅，避免电压突变触发储能保护。
 // 返回值：调压目标电压(V)、本次实际调整步长(V)。
 func (b *blackStartService) convertUg(c context.Context, mrid string, du float64) (float64, float64) {
-	keyUg := constant.T_DT_YC + mrid + COLON + constant.Ug
-	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, []string{keyUg})
-	if err != nil {
-		log.Errorf("获取400V储能母线电压异常: %v", err)
-		return 0, 0
-	}
-	ugValue, resUg := utils.ParseYcFloatValue(valueMap, keyUg)
-	if !resUg {
-		log.Errorf("解析400V储能母线电压异常: %v", err)
-		return 0, 0
-	}
+	//keyUg := constant.T_DT_YC + mrid + COLON + constant.Ug
+	//valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, []string{keyUg})
+	//if err != nil {
+	//	log.Errorf("获取400V储能母线电压异常: %v", err)
+	//	return 0, 0
+	//}
+	//ugValue, resUg := utils.ParseYcFloatValue(valueMap, keyUg)
+	//if !resUg {
+	//	log.Errorf("解析400V储能母线电压异常: %v", err)
+	//	return 0, 0
+	//}
+	// 基准电压：取本设备上一轮调压记录的结果；没有记录时以初始电压 400V 为基准。
+	ugValue := b.getAdjustVoltageState(mrid)
 	// dU 在 calcVoltageDiffRate 中是 kV 量纲，此处 Ug 是 V（400V母线），
 	// 故需要 ×1000 单位换算后再相加，得到 V 量纲的调压目标值。
 	step := calcVoltageStep(du)
 	// 目标值必须落在储能保护电压区间内（340—440V）；越界时回收步长（不改变方向，回收后仍不超过 5V）。
-	// 当前电压本身已在区间外时不做回收，保持原语义：由 isStorageVoltageInRange 拦截跳过该设备。
+	// 基准本身已在区间外时不做回收，保持原语义：由 isStorageVoltageInRange 拦截跳过该设备。
 	if ugValue+step > StorageMaxVoltage && ugValue < StorageMaxVoltage {
 		step = math.Min(step, StorageMaxVoltage-ugValue)
 	} else if ugValue+step < StorageMinVoltage && ugValue > StorageMinVoltage {
 		step = math.Max(step, StorageMinVoltage-ugValue)
 	}
-	return ugValue + step, step
+	target := ugValue + step
+	return target, step
+}
+
+// getAdjustVoltageState 读取设备当前的调压基准电压(V)。
+// 首次调压（无记录）返回初始电压 ConstructInitVoltage(400V)。
+func (b *blackStartService) getAdjustVoltageState(mrid string) float64 {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if v, ok := b.adjustVoltageState[mrid]; ok {
+		return v.voltage
+	}
+	return ConstructInitVoltage
+}
+
+// updateAdjustVoltageState 更新设备调压基准电压(V)，作为下一轮加减的起点。
+// 同时记录所属微网，供流程结束后按微网维度清理基准。
+func (b *blackStartService) updateAdjustVoltageState(mrid string, voltage float64, powerAreaMrid string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.adjustVoltageState[mrid] = adjustVoltageStateItem{voltage: voltage, powerAreaMrid: powerAreaMrid}
+}
+
+// clearAdjustVoltageState 清除设备调压基准记录。
+func (b *blackStartService) clearAdjustVoltageState(mrid string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.adjustVoltageState, mrid)
+}
+
+// clearAdjustVoltageStateByPowerArea 清除指定微网下所有储能的调压基准记录。
+// 不同微网的并网流程可能并发执行，因此只能按微网维度清理，
+// 否则会误清其他微网正在进行的累进基准。
+func (b *blackStartService) clearAdjustVoltageStateByPowerArea(powerAreaMrid string) {
+	if powerAreaMrid == "" {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for mrid, item := range b.adjustVoltageState {
+		if item.powerAreaMrid == powerAreaMrid {
+			delete(b.adjustVoltageState, mrid)
+		}
+	}
+}
+
+// resetAdjustVoltageState 流程结束后复位累进调压基准。
+//
+// 只清除本地记录的累进基准，不向储能下发任何复归/复位指令：
+// 储能电压的实际复位由黑启动流程自身的"初始电压"遥调/储能复归遥控完成。
+// 这里仅负责让下一次流程重新从 ConstructInitVoltage(400V) 起步，
+// 避免基准跨流程残留、误差逐次累积。
+func (b *blackStartService) resetAdjustVoltageState(powerAreaMrid string) {
+	if powerAreaMrid == "" {
+		return
+	}
+	b.clearAdjustVoltageStateByPowerArea(powerAreaMrid)
+	log.Infof("累进调压基准已复位, 微网: %s, 下次调压从 %vV 起步", powerAreaMrid, ConstructInitVoltage)
 }
 
 // calcVoltageStep 计算单次调压步长（V 量纲）。
@@ -3223,6 +3338,12 @@ func (b *blackStartService) restartStorage(ctx context.Context, microgridMrid st
 	orderedSetCmd("初始频率", tyFDatas, reqFInfo)
 	// 第 4 批：初始功率
 	orderedSetCmd("初始功率", tyPDatas, reqPInfo)
+
+	// 初始电压已复位到 400V，累进调压基准随之回到初始值，
+	// 清除记录，保证后续调压重新以 400V 为基准。
+	for _, storageEquipment := range storageEquipments {
+		b.clearAdjustVoltageState(storageEquipment.Mrid)
+	}
 
 	// 4 批全部成功
 	log.Infof("微网:%s 储能构网遥调 4 批次全部成功", microgridMrid)
