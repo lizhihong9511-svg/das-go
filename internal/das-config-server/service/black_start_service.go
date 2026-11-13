@@ -199,6 +199,8 @@ const (
 	//储能调压阈值
 	StorageMaxVoltage = 440.0 //储能最大电压
 	StorageMinVoltage = 340.0 //储能最小电压
+	//储能调压步长：单次调压最多调整 5V，压差较大时由外层调压循环逐步逼近目标电压
+	StorageVoltageStep = 5.0
 
 	// saveHistory 落库独立超时（保护主流程 10 分钟总超时被取消时仍能留痕）
 	saveHistoryTimeout = 5 * time.Second
@@ -1506,6 +1508,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 }
 
 // CntyControl 储能调压控制方法
+// 调压步长：单次调压最多调整 5V（StorageVoltageStep），压差较大时由外层调压循环逐步逼近目标电压。
 func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbaseequipment.TBaseEquipment, i int, cntyType *int, processMrid string) (bool, []black_strat.CntyReq) {
 	var cntyInfo []black_strat.CntyReq
 	// 显式 nil 检查，并先解引用出 powerAreaMrid 再传入 Where；history：传指针由 database/sql 兼容才不报错，对人不友好。
@@ -1555,8 +1558,9 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 	var storageKeys = make([]string, 0)
 	for _, storageEquipment := range storageEquipments {
 		storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageCommStatus)
-		ugRes := b.convertUg(c, storageEquipment.Mrid, du)
-		log.Infof("下发调压指令，设备: %s, 压差值: %v, 调压值: %v", storageEquipment.Name, du, ugRes)
+		// 单次调压步长限幅 5V：压差较大时按步长下发，由外层循环逐轮逼近目标电压
+		ugRes, step := b.convertUg(c, storageEquipment.Mrid, du)
+		log.Infof("下发调压指令，设备: %s, 压差值: %v(kV), 调压步长: %v(V), 调压目标值: %v(V)", storageEquipment.Name, du, step, ugRes)
 		//储能保护电压是340—440V
 		inRange := b.isStorageVoltageInRange(ugRes)
 		if !inRange {
@@ -1618,26 +1622,6 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		}
 		return false, cntyInfo
 	}
-	//下发黑启动遥控使能遥控点
-	var yksnReq model.CtrlReqInfo
-	yksnReq.Code = YkCode
-	yksnReq.Operator = Operator
-	yksnReq.UUID = utils.GenerateSnowflakeIDStr()
-	yksnReq.Time = time.Now().UnixMilli()
-	var yksnOnInfos []model.CtrlReqData
-	for _, storageEquipment := range storageEquipments {
-		yksnOnInfos = append(yksnOnInfos, model.CtrlReqData{
-			MRID:         storageEquipment.Mrid + COLON + constant.StorageSynEnableCmd,
-			BatchGroupID: yksnReq.UUID,
-			Value:        CtrlValueClose,
-			Type:         CtrlTypeYK,
-		})
-	}
-	yksnReq.Data = yksnOnInfos
-	// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
-	// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
-	log.Infof("发送储能同步使能关闭遥控指令 %v", yksnReq)
-	b.controllerService.SendPwYkCmdSyn(c, yksnReq)
 	tyInfo.ReqInfo = reqInfo
 	tyInfo.Data = tyDatas
 	//发送遥调请求
@@ -2158,21 +2142,46 @@ func (b *blackStartService) calcVoltageDiffRate(c context.Context, gridMrid stri
 }
 
 // 发给储能电站的电压调整目标值为Ug’=Ug+dU
-func (b *blackStartService) convertUg(c context.Context, mrid string, du float64) float64 {
+// 单次调压按步长 StorageVoltageStep（5V）限幅：压差较大时不再一次性下发大跨度电压，
+// 由外层调压循环（每次间隔 5s）多次逐步逼近目标，避免电压突变触发储能保护。
+// 返回值：调压目标电压(V)、本次实际调整步长(V)。
+func (b *blackStartService) convertUg(c context.Context, mrid string, du float64) (float64, float64) {
 	keyUg := constant.T_DT_YC + mrid + COLON + constant.Ug
 	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, []string{keyUg})
 	if err != nil {
 		log.Errorf("获取400V储能母线电压异常: %v", err)
-		return 0
+		return 0, 0
 	}
 	ugValue, resUg := utils.ParseYcFloatValue(valueMap, keyUg)
 	if !resUg {
 		log.Errorf("解析400V储能母线电压异常: %v", err)
-		return 0
+		return 0, 0
 	}
 	// dU 在 calcVoltageDiffRate 中是 kV 量纲，此处 Ug 是 V（400V母线），
 	// 故需要 ×1000 单位换算后再相加，得到 V 量纲的调压目标值。
-	return ugValue + du*1000
+	step := calcVoltageStep(du)
+	// 目标值必须落在储能保护电压区间内（340—440V）；越界时回收步长（不改变方向，回收后仍不超过 5V）。
+	// 当前电压本身已在区间外时不做回收，保持原语义：由 isStorageVoltageInRange 拦截跳过该设备。
+	if ugValue+step > StorageMaxVoltage && ugValue < StorageMaxVoltage {
+		step = math.Min(step, StorageMaxVoltage-ugValue)
+	} else if ugValue+step < StorageMinVoltage && ugValue > StorageMinVoltage {
+		step = math.Max(step, StorageMinVoltage-ugValue)
+	}
+	return ugValue + step, step
+}
+
+// calcVoltageStep 计算单次调压步长（V 量纲）。
+// du 为压差（kV 量纲），×1000 换算为 V 后按 StorageVoltageStep（5V）限幅：
+// 单次调压最多调整 5V；du 为负表示需要降压，同样按 5V 限幅。
+func calcVoltageStep(du float64) float64 {
+	step := du * 1000
+	switch {
+	case step > StorageVoltageStep:
+		return StorageVoltageStep
+	case step < -StorageVoltageStep:
+		return -StorageVoltageStep
+	}
+	return step
 }
 
 // 判断压差是否符合正常区间，正负AllowedVoltageDiff 之间为正常压差
