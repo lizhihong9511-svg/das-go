@@ -2,6 +2,7 @@ package mqtthandler
 
 import (
 	"encoding/json"
+	"strings"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/service"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -16,17 +17,20 @@ import (
  */
 
 const (
-	// RemoteControlResultTopic 遥控结果MQTT主题
-	RemoteControlResultTopic = "/Yk/Response"
+	// RemoteControlResultTopic 遥控结果MQTT主题默认值（未配置时兜底），
+	RemoteControlResultTopic = "/UIOT/Yk/Response/+"
 )
 
 // SubscribeRemoteControlResult 订阅遥控结果MQTT消息
-func SubscribeRemoteControlResult(client mt.Client) error {
+// topic 优先取配置（mqtt.topics.remote-control-result），空则用默认值
+func SubscribeRemoteControlResult(client mt.Client, topic string) error {
 	if client == nil {
 		return nil
 	}
 
-	topic := RemoteControlResultTopic
+	if strings.TrimSpace(topic) == "" {
+		topic = RemoteControlResultTopic
+	}
 	log.Info("订阅遥控结果MQTT主题: " + topic)
 
 	token := client.Subscribe(topic, 0, func(c mt.Client, msg mt.Message) {
