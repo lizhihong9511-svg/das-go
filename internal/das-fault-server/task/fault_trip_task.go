@@ -310,8 +310,11 @@ func (t *TripTask) Run() {
 		tripProtectTime = lineCfg.FaStartDTO.TripProtectTime
 		currentFaultIntervalJudgeTime = lineCfg.FaPositionDTO.CurrentFaultIntervalJudgeTime
 		//faultStage = lineCfg.FaStage.String()
+		if lineCfg.FaStage == enums.FaultStageClose {
+			log.Info("线路配置为不启动FA，任务终止", zap.String("馈线", lineCfg.LineName), zap.String("faultId", strFaultRecordId))
+			return
+		}
 	}
-
 	queryDevId := equipmentMrid
 	if equipmentMrid != fcbDevId {
 		queryDevId = parentMrid
