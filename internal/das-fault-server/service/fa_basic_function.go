@@ -706,7 +706,7 @@ func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.Swi
 	}
 
 	// 通过config服务的sendYkCmd接口下发（mrid已换算为遥控点mrid）
-	result, err := f.ykfHttpClient.RemoteControlService().SendYkCmd(ctx, ctrlReqInfo)
+	result, err := f.ykfHttpClient.RemoteControlService().SendPwYkCmd(ctx, ctrlReqInfo)
 	if err != nil {
 		log.Error("下发遥控命令失败", zap.String("deviceName", switchDTO.Name), zap.Error(err))
 		if f.operationService != nil {
@@ -901,17 +901,16 @@ func (f *FaBasicFunction) GetFaProTripMrid(ctx context.Context, tripTime int64,
 	var proYx []int
 	allYx := make(map[string]int)
 
-	// 最大允许时间差（毫秒）
-	maxDiffMs := int64(protectTripTime) * 1000
-
 	for _, item := range yxList {
 		if item == nil {
 			continue
 		}
 		proTime := item.LastTime
-		timeDiff := proTime - tripTime
+		timeDiff := tripTime - proTime
+		log.Info("tripTime", zap.Int64("tripTime", tripTime),
+			zap.Int64("proTime", proTime), zap.Int64("timeDiff", timeDiff))
 
-		if timeDiff <= maxDiffMs {
+		if timeDiff <= int64(protectTripTime)*1000 {
 			proYx = append(proYx, item.Type)
 			allYx[item.Mrid] = item.Type
 		} else {

@@ -58,6 +58,7 @@ type faLoadTransferService struct {
 	allFeedSwitchDTOMap       map[string]*graphapi.SwitchDTO
 	isDelayRetry              bool
 	tripEquipId               string
+	faultAreaAllDevIds        map[string]struct{}
 }
 
 func newFaLoadTransferService(
@@ -430,6 +431,8 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 	}
 	mapRouteBlock = s.AdjustBlockNumbers(mapRouteBlock)
 
+	s.faultAreaAllDevIds = faultAreaAllDevIds
+
 	// 获取FA自动隔离参数配置
 	faIsolateDTO := lineCfg.FaIsolateDTO
 	// 判断是否等于MANUAL（手动模式）
@@ -444,6 +447,7 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 	if faLoadTransferDTO.NReqKind == 1 {
 		log.Info("请求类型为1，执行隔离操作票编制")
 		if err := s.MakeFaultInsulate(ctx, faLoadTransferDTO, mapRouteBlock, s.graphFaData, faultAreaAllDevIds, s.allFeederSwitchDTOMap); err != nil {
+			log.Error("编制隔离操作票失败", zap.String("faultId", faultId), zap.Error(err))
 			return err
 		}
 		// 编制完隔离操作票，退出当前流程
@@ -874,14 +878,14 @@ func (s *faLoadTransferService) MakeFaultInsulate(ctx context.Context, faLoadTra
 	loadSideInsulate := make(map[string]struct{})  // 负荷侧隔离设备
 
 	for blockNo, routeAndBlock := range mapRouteBlock {
-		setRouteEquip := routeAndBlock.RouteEquipIds
-		_ = routeAndBlock.BlockEquipIds // 原Java中提取但未使用
+		//setRouteEquip := routeAndBlock.RouteEquipIds
+		//_ = routeAndBlock.BlockEquipIds // 原Java中提取但未使用
 		mapRouteInfo := routeAndBlock.MapRouteInfo
 		setInsEquip := routeAndBlock.InsEquipIds
 
-		if len(setRouteEquip) == 0 {
-			continue
-		}
+		//if len(setRouteEquip) == 0 {
+		//	continue
+		//}
 
 		// 判断是否存在电源侧转供路径
 		hasPowerSideRoute := false
@@ -1276,6 +1280,10 @@ func (s *faLoadTransferService) SingleAreaTransferCalc(ctx context.Context, faLo
 			log.Info("无满足条件的单条转供设备")
 			s.isDelayRetry = true
 			if s.isDelayRetry {
+				singleBlockMap := map[int]*dto.RouteAndBlock{routeAndBlock.BlockNo: routeAndBlock}
+				if insulateErr := s.MakeFaultInsulate(ctx, faLoadTransferDto, singleBlockMap, s.graphFaData, s.faultAreaAllDevIds, s.allFeederSwitchDTOMap); insulateErr != nil {
+					log.Error("延迟重试编制故障隔离操作票失败", zap.String("faultId", faultId), zap.Error(insulateErr))
+				}
 				faultRecordTable, tblErr := s.faBasicFunction.GetSingleFaultRecordTable(faultId)
 				if tblErr != nil {
 					faultRecordTable = nil
