@@ -840,7 +840,7 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		b.saveRecord(c, blackStartProcess)
 		//通知自平衡并网成功停止自平衡
 		b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFinish, blackStartProcess.Mrid)
-
+		log.Infof("并网成功开始恢复默认储能配置")
 		//并网成功后给储能恢复至PQ状态并且关机
 		b.restartStorage(c, microgridMrid)
 		return
@@ -914,7 +914,7 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			// BUG 51 修复：原代码仅 i==1 才推送"压差已达标，跳过调压"消息给前端；
 			// i>1 循环里 skipAdjust 时静默等待，前端"调压中"状态机会卡死。
 			// 改为：每一轮 skipAdjust 都推送"本轮已达标，进入延时"消息，前端动画才能持续推进。
-			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, newRate, processMrid)
+			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, dU, processMrid)
 			cntyMsg.Success = true
 			history.SmallStepTwo = b.marshalMust(cntyMsg)
 			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, history); !mqRes {
@@ -924,7 +924,7 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			log.Infof("压差未超过允许范围，进入延时等待,switchMrid:%s", switchMrid)
 		} else {
 			//压差超出允许范围，执行调压操作
-			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, newRate, processMrid)
+			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, dU, processMrid)
 			cntyRes, cntyReq := b.CntyControl(c, equipmentEntity, i, &cntyType, processMrid)
 			cntyInfos = append(cntyInfos, cntyReq...)
 			if cntyRes {
@@ -941,7 +941,7 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			}
 		}
 
-		delayMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartDelay, constant.BlackStartJudge, true, i, newRate, processMrid)
+		delayMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartDelay, constant.BlackStartJudge, true, i, dU, processMrid)
 		// 等待5s
 		waitDur := 5 * time.Second
 		log.Infof("等待%s", waitDur)
@@ -969,7 +969,7 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			log.Errorf("mqtt发布并网延迟消息失败,switchMrid:%s", switchMrid)
 		}
 		swPos := b.getSwitchPosition(c, switchMrid)
-		judgeMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartJudge, "", false, i, newRate, processMrid)
+		judgeMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartJudge, "", false, i, dU, processMrid)
 		judgeMsg.ResultI = i
 		judgeMsg.ResultYc = dU
 		// BUG 修复：getSwitchPosition 在 redis 读取失败时返回 -1，原代码 -1 != SwitchOn 会进入"分闸未合"分支继续重试，
@@ -2022,6 +2022,10 @@ func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switc
 	keySwitchPos := constant.T_DT_YX + switchMrid + COLON + constant.SwitchPos
 	keySwitchVoltage := constant.T_DT_YC + switchMrid + COLON + constant.Um //微网侧电压
 	keys := []string{keySwitchPos, keySwitchVoltage}
+	//等待遥信上送
+
+	waitDur := time.Duration(5) * time.Second
+	log.Infof("等待7405遥信上送%s", waitDur)
 	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, keys)
 	if err != nil {
 		log.Errorf("获取遥信遥测数据异常: %v", err)
