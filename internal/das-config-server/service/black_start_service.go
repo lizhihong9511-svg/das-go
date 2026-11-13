@@ -2048,7 +2048,7 @@ func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switc
 		return false
 	}
 	if switchVoltage > 0.5 { //无电压阈值
-		log.Infof("%s设备电压正常,请检查故障是否恢复", switchMrid)
+		log.Infof("%s设备电压正常值为%s,请检查故障是否恢复", switchMrid, switchVoltage)
 		return false
 	}
 	return true
