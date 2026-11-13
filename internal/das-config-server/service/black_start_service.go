@@ -586,7 +586,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	}
 	log.Infof("调用储能构网控制指令成功")
 	//等待储能启动
-	waitDur = time.Duration(5) * time.Second
+	waitDur = time.Duration(150) * time.Second
 	log.Infof("等待储能开机%s", waitDur)
 	SafeSleepWithCancel(c, waitDur)
 	// ========== 步骤4：恢复负荷与光伏 ==========
@@ -2433,34 +2433,7 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 		var value float64
 		// 切除：0.0 恢复：50.0
 		if isCut {
-			//切除后切塑壳
-			value = 0.0
-			for _, eq := range equipPv {
-				reqInfo := model.ReqInfo{
-					Operator: Operator,
-					UUID:     utils.GenerateSnowflakeIDStr(),
-					Time:     time.Now().UnixMilli(),
-				}
-				var ytLimValInfo model.SetpointReqInfo
-				var limValDatas []model.SetpointReqData
-				ytLimValInfo.ReqInfo = reqInfo
-				var limValData model.SetpointReqData
-				limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
-				limValData.DecValue = value
-				limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
-				limValData.Type = CtrlTypeYTFloat
-				limValDatas = append(limValDatas, limValData)
-				ytLimValInfo.Data = limValDatas
-				//发送调压指令
-				syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
-				if syn == nil {
-					return false, "遥控无响应", power
-				}
-				if !syn.Success {
-					return false, syn.Reason, power
-				}
-			}
-			//给绑定了塑壳断路器的用户下发遥控指令
+			//给绑定了塑壳断路器的用户下发遥控指令；如果有塑壳直接切塑壳不处理光伏
 			if breaker != nil && len(breaker) > 0 {
 				// 组装单用户遥控指令
 				ctrlValue := ""
@@ -2492,9 +2465,35 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 						return false, syn.Reason, power
 					}
 				}
+			} else {
+				value = 0.0
+				for _, eq := range equipPv {
+					reqInfo := model.ReqInfo{
+						Operator: Operator,
+						UUID:     utils.GenerateSnowflakeIDStr(),
+						Time:     time.Now().UnixMilli(),
+					}
+					var ytLimValInfo model.SetpointReqInfo
+					var limValDatas []model.SetpointReqData
+					ytLimValInfo.ReqInfo = reqInfo
+					var limValData model.SetpointReqData
+					limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
+					limValData.DecValue = value
+					limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
+					limValData.Type = CtrlTypeYTFloat
+					limValDatas = append(limValDatas, limValData)
+					ytLimValInfo.Data = limValDatas
+					//发送调压指令
+					syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
+					if syn == nil {
+						return false, "遥控无响应", power
+					}
+					if !syn.Success {
+						return false, syn.Reason, power
+					}
+				}
 			}
 		} else {
-			//恢复先合塑壳
 			value = 100.0
 			//给绑定了塑壳断路器的用户下发遥控指令
 			if breaker != nil && len(breaker) > 0 {
@@ -2528,34 +2527,31 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 						return false, syn.Reason, power
 					}
 				}
-			}
-			//等待塑壳动作
-			waitDur := time.Duration(1) * time.Second
-			log.Infof("等待储能开机%s", waitDur)
-			SafeSleepWithCancel(c, waitDur)
-			for _, eq := range equipPv {
-				reqInfo := model.ReqInfo{
-					Operator: Operator,
-					UUID:     utils.GenerateSnowflakeIDStr(),
-					Time:     time.Now().UnixMilli(),
-				}
-				var ytLimValInfo model.SetpointReqInfo
-				var limValDatas []model.SetpointReqData
-				ytLimValInfo.ReqInfo = reqInfo
-				var limValData model.SetpointReqData
-				limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
-				limValData.DecValue = value
-				limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
-				limValData.Type = CtrlTypeYTFloat
-				limValDatas = append(limValDatas, limValData)
-				ytLimValInfo.Data = limValDatas
-				//发送调压指令
-				syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
-				if syn == nil {
-					return false, "遥控无响应", power
-				}
-				if !syn.Success {
-					return false, syn.Reason, power
+			} else {
+				for _, eq := range equipPv {
+					reqInfo := model.ReqInfo{
+						Operator: Operator,
+						UUID:     utils.GenerateSnowflakeIDStr(),
+						Time:     time.Now().UnixMilli(),
+					}
+					var ytLimValInfo model.SetpointReqInfo
+					var limValDatas []model.SetpointReqData
+					ytLimValInfo.ReqInfo = reqInfo
+					var limValData model.SetpointReqData
+					limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
+					limValData.DecValue = value
+					limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
+					limValData.Type = CtrlTypeYTFloat
+					limValDatas = append(limValDatas, limValData)
+					ytLimValInfo.Data = limValDatas
+					//发送调压指令
+					syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
+					if syn == nil {
+						return false, "遥控无响应", power
+					}
+					if !syn.Success {
+						return false, syn.Reason, power
+					}
 				}
 			}
 		}
