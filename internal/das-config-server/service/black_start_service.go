@@ -585,6 +585,10 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		log.Errorf("mqtt发布储能构网控制指令消息失败:%v", mqRes)
 	}
 	log.Infof("调用储能构网控制指令成功")
+	//等待储能启动
+	waitDur = time.Duration(5) * time.Second
+	log.Infof("等待储能开机%s", waitDur)
+	SafeSleepWithCancel(c, waitDur)
 	// ========== 步骤4：恢复负荷与光伏 ==========
 	restoreInfo, restoreSuccess := b.RestorePowerAndPv(c, *equipmentEntity.PowerAreaMrid, BlackStartOffGrid, blackStartProcess.Mrid, history)
 	restoreMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartRecover, "", restoreSuccess, blackStartProcess.Mrid)
@@ -1339,6 +1343,15 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
 		log.Infof("发送储能复归遥控指令 %v", ykfgInfos)
 		_ = b.controllerService.SendPwYkCmdSyn(c, ykfgReq)
+		//等待3s
+		// 等待TimeOut（提前配置的时间）
+		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
+		waitDur := time.Duration(1) * time.Second
+		log.Infof("等待储能启动%s", waitDur)
+		// 使用安全的延迟处理，支持上下文取消
+		if !SafeSleepWithCancel(c, waitDur) {
+			return false, *cngwReqType, cngwReq
+		}
 		log.Infof("开始分批下发微网:%s 储能构网遥调指令", microgridMrid)
 		// 第 1 批：VSG 构网模式
 		if ok, reason := orderedSetCmd("VSG 构网模式", tyVSGDatas, reqVSGInfo); !ok {
@@ -1397,7 +1410,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		syn := b.controllerService.SendPwYkCmdSyn(c, yksnReq)
 		// 等待TimeOut（提前配置的时间）
 		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
-		waitDur := time.Duration(b.setWaitTime) * time.Second
+		waitDur = time.Duration(b.setWaitTime) * time.Second
 		log.Infof("等待储能启动%s", waitDur)
 		// 使用安全的延迟处理，支持上下文取消
 		if !SafeSleepWithCancel(c, waitDur) {
@@ -2420,84 +2433,130 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 		var value float64
 		// 切除：0.0 恢复：50.0
 		if isCut {
+			//切除后切塑壳
 			value = 0.0
+			for _, eq := range equipPv {
+				reqInfo := model.ReqInfo{
+					Operator: Operator,
+					UUID:     utils.GenerateSnowflakeIDStr(),
+					Time:     time.Now().UnixMilli(),
+				}
+				var ytLimValInfo model.SetpointReqInfo
+				var limValDatas []model.SetpointReqData
+				ytLimValInfo.ReqInfo = reqInfo
+				var limValData model.SetpointReqData
+				limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
+				limValData.DecValue = value
+				limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
+				limValData.Type = CtrlTypeYTFloat
+				limValDatas = append(limValDatas, limValData)
+				ytLimValInfo.Data = limValDatas
+				//发送调压指令
+				syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
+				if syn == nil {
+					return false, "遥控无响应", power
+				}
+				if !syn.Success {
+					return false, syn.Reason, power
+				}
+			}
+			//给绑定了塑壳断路器的用户下发遥控指令
+			if breaker != nil && len(breaker) > 0 {
+				// 组装单用户遥控指令
+				ctrlValue := ""
+				if isCut {
+					ctrlValue = constant.BreakerOffCmd
+				} else {
+					ctrlValue = constant.BreakerOnCmd
+				}
+				for _, eq := range breaker {
+					var ykReq model.CtrlReqInfo
+					ykReq.Code = YkCode
+					ykReq.Operator = Operator
+					ykReq.UUID = utils.GenerateSnowflakeIDStr()
+					ykReq.Time = time.Now().UnixMilli()
+					var ctrlDatas []model.CtrlReqData
+					ctrlDatas = append(ctrlDatas, model.CtrlReqData{
+						MRID:         eq.Mrid + COLON + ctrlValue,
+						Value:        float64(1),
+						BatchGroupID: ykReq.UUID,
+						Type:         CtrlTypeYK,
+					})
+					ykReq.Data = ctrlDatas
+					log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
+					syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
+					if syn == nil {
+						return false, "遥控无响应", power
+					}
+					if !syn.Success {
+						return false, syn.Reason, power
+					}
+				}
+			}
 		} else {
+			//恢复先合塑壳
 			value = 100.0
-		}
-		reqInfo := model.ReqInfo{
-			Operator: Operator,
-			UUID:     utils.GenerateSnowflakeIDStr(),
-			Time:     time.Now().UnixMilli(),
-		}
-		//无需发光伏遥控，可以直接发
-		//var ykReq model.CtrlReqInfo
-		//ykReq.Code = YkCode
-		//ykReq.Operator = Operator
-		//ykReq.UUID = utils.GenerateSnowflakeIDStr()
-		//ykReq.Time = time.Now().UnixMilli()
-		//var ctrlDatas []model.CtrlReqData
-		//for _, eq := range equipPv {
-		//	ctrlDatas = append(ctrlDatas, model.CtrlReqData{
-		//		MRID:         eq.Mrid + COLON + constant.PVLimSwitchCtl,
-		//		Value:        float64(1),
-		//		BatchGroupID: ykReq.UUID,
-		//		Type:         CtrlTypeYK,
-		//	})
-		//}
-		//ykReq.Data = ctrlDatas
-		//log.Infof("用户:%s下发光伏功率遥控指令:%v", user.ElectricityUserName, ykReq)
-		//syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
-		for _, eq := range equipPv {
-			var ytLimValInfo model.SetpointReqInfo
-			var limValDatas []model.SetpointReqData
-			ytLimValInfo.ReqInfo = reqInfo
-			var limValData model.SetpointReqData
-			limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
-			limValData.DecValue = value
-			limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
-			limValData.Type = CtrlTypeYTFloat
-			limValDatas = append(limValDatas, limValData)
-			ytLimValInfo.Data = limValDatas
-			//发送调压指令
-			syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
-			if syn == nil {
-				return false, "遥控无响应", power
+			//给绑定了塑壳断路器的用户下发遥控指令
+			if breaker != nil && len(breaker) > 0 {
+				// 组装单用户遥控指令
+				ctrlValue := ""
+				if isCut {
+					ctrlValue = constant.BreakerOffCmd
+				} else {
+					ctrlValue = constant.BreakerOnCmd
+				}
+				for _, eq := range breaker {
+					var ykReq model.CtrlReqInfo
+					ykReq.Code = YkCode
+					ykReq.Operator = Operator
+					ykReq.UUID = utils.GenerateSnowflakeIDStr()
+					ykReq.Time = time.Now().UnixMilli()
+					var ctrlDatas []model.CtrlReqData
+					ctrlDatas = append(ctrlDatas, model.CtrlReqData{
+						MRID:         eq.Mrid + COLON + ctrlValue,
+						Value:        float64(1),
+						BatchGroupID: ykReq.UUID,
+						Type:         CtrlTypeYK,
+					})
+					ykReq.Data = ctrlDatas
+					log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
+					syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
+					if syn == nil {
+						return false, "遥控无响应", power
+					}
+					if !syn.Success {
+						return false, syn.Reason, power
+					}
+				}
 			}
-			if !syn.Success {
-				return false, syn.Reason, power
-			}
-		}
-	}
-	//给绑定了塑壳断路器的用户下发遥控指令
-	if breaker != nil && len(breaker) > 0 {
-		// 组装单用户遥控指令
-		ctrlValue := ""
-		if isCut {
-			ctrlValue = constant.BreakerOffCmd
-		} else {
-			ctrlValue = constant.BreakerOnCmd
-		}
-		for _, eq := range breaker {
-			var ykReq model.CtrlReqInfo
-			ykReq.Code = YkCode
-			ykReq.Operator = Operator
-			ykReq.UUID = utils.GenerateSnowflakeIDStr()
-			ykReq.Time = time.Now().UnixMilli()
-			var ctrlDatas []model.CtrlReqData
-			ctrlDatas = append(ctrlDatas, model.CtrlReqData{
-				MRID:         eq.Mrid + COLON + ctrlValue,
-				Value:        float64(1),
-				BatchGroupID: ykReq.UUID,
-				Type:         CtrlTypeYK,
-			})
-			ykReq.Data = ctrlDatas
-			log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
-			syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
-			if syn == nil {
-				return false, "遥控无响应", power
-			}
-			if !syn.Success {
-				return false, syn.Reason, power
+			//等待塑壳动作
+			waitDur := time.Duration(1) * time.Second
+			log.Infof("等待储能开机%s", waitDur)
+			SafeSleepWithCancel(c, waitDur)
+			for _, eq := range equipPv {
+				reqInfo := model.ReqInfo{
+					Operator: Operator,
+					UUID:     utils.GenerateSnowflakeIDStr(),
+					Time:     time.Now().UnixMilli(),
+				}
+				var ytLimValInfo model.SetpointReqInfo
+				var limValDatas []model.SetpointReqData
+				ytLimValInfo.ReqInfo = reqInfo
+				var limValData model.SetpointReqData
+				limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
+				limValData.DecValue = value
+				limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
+				limValData.Type = CtrlTypeYTFloat
+				limValDatas = append(limValDatas, limValData)
+				ytLimValInfo.Data = limValDatas
+				//发送调压指令
+				syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
+				if syn == nil {
+					return false, "遥控无响应", power
+				}
+				if !syn.Success {
+					return false, syn.Reason, power
+				}
 			}
 		}
 	}
@@ -3065,8 +3124,20 @@ func (b *blackStartService) restartStorage(ctx context.Context, microgridMrid st
 		UUID:     utils.GenerateSnowflakeIDStr(),
 		Time:     time.Now().UnixMilli(),
 	}
+	reqFInfo := model.ReqInfo{
+		Operator: Operator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
+	reqVInfo := model.ReqInfo{
+		Operator: Operator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
 	var tyVSGDatas []model.SetpointReqData
 	var tyPDatas []model.SetpointReqData
+	var tyVDatas []model.SetpointReqData
+	var tyFDatas []model.SetpointReqData
 	//储能构网是遥调指令
 	//下发运行模式/初始电压400v/初始功率1w/初始频率50hz
 	for _, storageEquipment := range storageEquipments {
@@ -3078,6 +3149,20 @@ func (b *blackStartService) restartStorage(ctx context.Context, microgridMrid st
 		tyDataVSG.BatchGroupID = reqVSGInfo.UUID
 		tyDataVSG.IntValue = CtrlPQValueConstruct
 		tyVSGDatas = append(tyVSGDatas, tyDataVSG)
+		// 2. 下发初始电压
+		var tyDataV model.SetpointReqData
+		tyDataV.Type = CtrlTypeYTFloat
+		tyDataV.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
+		tyDataV.FloatValue = ConstructInitVoltage
+		tyDataV.BatchGroupID = reqVInfo.UUID
+		tyVDatas = append(tyVDatas, tyDataV)
+		// 3. 下发初始频率
+		var tyDataF model.SetpointReqData
+		tyDataF.Type = CtrlTypeYTFloat
+		tyDataF.MRID = storageEquipment.Mrid + COLON + constant.StorageFSet
+		tyDataF.FloatValue = ConstructInitFrequency
+		tyDataF.BatchGroupID = reqFInfo.UUID
+		tyFDatas = append(tyFDatas, tyDataF)
 		// 4. 下发初始功率
 		var tyDataP model.SetpointReqData
 		tyDataP.Type = CtrlTypeYTFloat
@@ -3127,10 +3212,15 @@ func (b *blackStartService) restartStorage(ctx context.Context, microgridMrid st
 	log.Infof("开始分批下发微网:%s 储能构网遥调指令", microgridMrid)
 	// 第 1 批：VSG 构网模式
 	orderedSetCmd("PQ 构网模式", tyVSGDatas, reqVSGInfo)
+	// 第 2 批：初始电压
+	orderedSetCmd("初始电压", tyVDatas, reqVInfo)
+	// 第 3 批：初始频率
+	orderedSetCmd("初始频率", tyFDatas, reqFInfo)
 	// 第 4 批：初始功率
 	orderedSetCmd("初始功率", tyPDatas, reqPInfo)
+
 	// 4 批全部成功
-	log.Infof("微网:%s 储能构网遥调 2 批次全部成功", microgridMrid)
+	log.Infof("微网:%s 储能构网遥调 4 批次全部成功", microgridMrid)
 	//下发黑启动遥控使能遥控点
 	var yksnReq model.CtrlReqInfo
 	yksnReq.Code = YkCode
