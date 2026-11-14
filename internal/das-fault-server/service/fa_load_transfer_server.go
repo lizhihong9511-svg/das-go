@@ -59,6 +59,7 @@ type faLoadTransferService struct {
 	isDelayRetry              bool
 	tripEquipId               string
 	faultAreaAllDevIds        map[string]struct{}
+	faultAreaCriticalDevIds   map[string]struct{}
 }
 
 func newFaLoadTransferService(
@@ -432,6 +433,8 @@ func (s *faLoadTransferService) MainLoadTransfer(ctx context.Context, faLoadTran
 	mapRouteBlock = s.AdjustBlockNumbers(mapRouteBlock)
 
 	s.faultAreaAllDevIds = faultAreaAllDevIds
+	// 缓存临界开关（已剔除首开关），供故障隔离补充未被拓扑搜索覆盖的边界开关
+	s.faultAreaCriticalDevIds = faultAreaCriticalDevIds
 
 	// 获取FA自动隔离参数配置
 	faIsolateDTO := lineCfg.FaIsolateDTO
@@ -855,6 +858,84 @@ func (s *faLoadTransferService) GetFeederCurrentFromRedis(lineName string, power
 	return fblockfuk
 }
 
+// canRemoteIsolate 判断开关是否具备遥控隔离条件。
+// 校验口径对齐 FaultAreaLoadSideSearcher.checkStopCondition：
+// 遥控失败 / 挂牌闭锁 / 非自动化(无终端) / 终端不在线 / 退运，任一命中即不可出票。
+// 台账查询失败时保守返回 false，避免为不可控设备生成无法执行的分闸票。
+func (s *faLoadTransferService) canRemoteIsolate(ctx context.Context, devId, devName string) bool {
+	// 1. 遥控失败设备
+	for _, failId := range s.controlFailDevIds {
+		if failId == devId {
+			log.Info("补充隔离跳过：开关为遥控失败设备", zap.String("devId", devId), zap.String("deviceName", devName))
+			return false
+		}
+	}
+
+	if s.yfkHttpClient == nil || s.yfkHttpClient.EquipmentService() == nil {
+		log.Warn("补充隔离跳过：设备服务未注入，无法确认可遥控性", zap.String("devId", devId))
+		return false
+	}
+	device, err := s.yfkHttpClient.EquipmentService().ListVo(ctx, devId)
+	if err != nil || device == nil {
+		log.Warn("补充隔离跳过：设备台账查询失败", zap.String("devId", devId), zap.Error(err))
+		return false
+	}
+
+	// 2. 挂牌闭锁（闭锁遥控/禁止分/禁止合，或牌类型在禁止隔离列表中）
+	if s.faBasicFunction != nil {
+		tagsMap := s.faBasicFunction.GetDeviceTagsByDeviceIds(ctx, []string{devId}, constant.REAL_TIME_STATE)
+		for _, tag := range tagsMap[devId] {
+			if tag == nil {
+				continue
+			}
+			if tag.LockRemoteControl == 1 || tag.LockOpening == 1 || tag.LockClosing == 1 {
+				log.Info("补充隔离跳过：挂牌具有闭锁属性",
+					zap.String("devId", devId), zap.String("deviceName", devName), zap.String("牌类型", tag.TypeName))
+				return false
+			}
+			if containsString(faTagList, tag.TypeName) {
+				log.Info("补充隔离跳过：挂牌在禁止隔离列表中",
+					zap.String("devId", devId), zap.String("deviceName", devName), zap.String("牌类型", tag.TypeName))
+				return false
+			}
+		}
+	}
+
+	// 3. 是否自动化开关（有上级终端 ParentMrid）
+	parentID := device.ParentMrid
+	if parentID == "" {
+		log.Info("补充隔离跳过：开关非自动化设备", zap.String("devId", devId), zap.String("deviceName", devName))
+		return false
+	}
+
+	// 4. 终端（二次设备）是否在线
+	if s.redisClientDB0 != nil {
+		val, rErr := s.redisClientDB0.Get(ctx, constant.FA_TERMINAL_ACTIVE+parentID).Result()
+		if rErr != nil || val == "0" {
+			log.Info("补充隔离跳过：开关终端不在线",
+				zap.String("devId", devId), zap.String("deviceName", devName), zap.String("终端", parentID))
+			return false
+		}
+	}
+
+	// 5. 退投运状态：OperationStatus!=1 时，本体与终端需至少一个已投运(DEBUGGED)
+	if device.OperationStatus != 1 {
+		parentDev, pErr := s.yfkHttpClient.EquipmentService().ListVo(ctx, parentID)
+		if pErr != nil || parentDev == nil {
+			log.Warn("补充隔离跳过：父设备台账查询失败",
+				zap.String("devId", devId), zap.String("父设备", parentID), zap.Error(pErr))
+			return false
+		}
+		if device.DebugState != putdevstatus && parentDev.DebugState != putdevstatus {
+			log.Info("补充隔离跳过：开关设备已退运",
+				zap.String("devId", devId), zap.String("deviceName", devName))
+			return false
+		}
+	}
+
+	return true
+}
+
 func (s *faLoadTransferService) MakeFaultInsulate(ctx context.Context, faLoadTransferDto *api.FaLoadTransferDTO,
 	mapRouteBlock map[int]*dto.RouteAndBlock, graphFaData *graphapi.GraphFaData,
 	faultAreaAllDevIds map[string]struct{}, allFeedSwitchDTOMap map[string]*graphapi.SwitchDTO) error {
@@ -909,6 +990,41 @@ func (s *faLoadTransferService) MakeFaultInsulate(ctx context.Context, faLoadTra
 				loadSideInsulate[id] = struct{}{}
 			}
 			log.Info("转供块为负荷侧转供", zap.Int("blockNo", blockNo), zap.Any("insEquip", setInsEquip))
+		}
+	}
+
+	// 2.1 故障隔离(NReqKind=1)：补充未被拓扑搜索覆盖的故障区间临界开关。
+	// 拓扑搜索从外侧负荷区出发，撞到外层边界(如7405/7406)即停，夹在其间的临界开关(如DL10)
+	// 不会进入任何块的 InsEquipIds，导致故障区间边界隔离不完整。此处按临界开关集合补齐。
+	// 仅对故障隔离生效，负荷转供的隔离范围仍由转供块决定。
+	if faLoadTransferDto.NReqKind == 1 {
+		for devId := range s.faultAreaCriticalDevIds {
+			if devId == "" || devId == tripDevId {
+				continue
+			}
+			// 已在电源侧/负荷侧集合中的不重复添加
+			if _, ok := powerSideInsulate[devId]; ok {
+				continue
+			}
+			if _, ok := loadSideInsulate[devId]; ok {
+				continue
+			}
+			// 仅补充可操作的开关类设备（断路器/负荷开关），与 conchk 记录隔离开关的类型口径一致
+			switchDTO := s.graphFaData.Nodes[devId]
+			if switchDTO == nil {
+				continue
+			}
+			if switchDTO.Type != constant.EQUIPMENT_BK && switchDTO.Type != constant.EQUIPMENT_SW {
+				continue
+			}
+			// 可遥控性校验：非自动化/终端离线/退运/挂牌闭锁/遥控失败的开关不得出票，
+			// 否则会生成无法执行的分闸票。校验口径与 FaultAreaLoadSideSearcher.checkStopCondition 一致。
+			if !s.canRemoteIsolate(ctx, devId, switchDTO.Name) {
+				continue
+			}
+			loadSideInsulate[devId] = struct{}{}
+			log.Info("补充故障区间临界开关至隔离集合",
+				zap.String("devId", devId), zap.String("deviceName", switchDTO.Name))
 		}
 	}
 

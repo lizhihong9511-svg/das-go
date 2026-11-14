@@ -349,13 +349,33 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 		expandIsolation = faultRecordTable.ExpandIsolation
 	}
 
+	// ================== 独立供电（低压侧独立供电台区） ==================
+	// 参照 FaultSimulationLogInfoByFaultId：graphId 取自故障记录，deviceId 取判定依据首个设备（故障设备）
+	var independentPowerSupplyList *api.FaultMonitorItemDTO
+	if len(judgeBasisItemDTOList) > 0 {
+		graphId := strconv.FormatUint(faultRecoveryRecord.GraphId, 10)
+		deviceId := judgeBasisItemDTOList[0].DeviceId
+		lowVoltageSwitches, lvErr := s.topoService.QueryLowVoltageSwitchByFaultAreaSwitchId(ctx, deviceId, graphId)
+		if lvErr != nil {
+			log.Warnf("查询低压开关失败: %v", lvErr)
+		}
+		if len(lowVoltageSwitches) > 0 {
+			children := make([]*api.FaultMonitorItemDTO, 0, len(lowVoltageSwitches))
+			for _, n := range lowVoltageSwitches {
+				children = append(children, &api.FaultMonitorItemDTO{ID: n.ID, Desc: n.Name})
+			}
+			independentPowerSupplyList = &api.FaultMonitorItemDTO{Children: children}
+		}
+	}
+
 	return &api.FaultMonitorRespDTO{
-		FaultOccur:            faultOccur,
-		Isolation:             isolation,
-		LoadShift:             loadShift,
-		FaultRecovery:         faultRecovery,
-		IsolationAndLoadShift: isolationAndLoadShiftDTOS,
-		ExpandIsolation:       expandIsolation,
+		FaultOccur:                 faultOccur,
+		Isolation:                  isolation,
+		LoadShift:                  loadShift,
+		FaultRecovery:              faultRecovery,
+		IndependentPowerSupplyList: independentPowerSupplyList,
+		IsolationAndLoadShift:      isolationAndLoadShiftDTOS,
+		ExpandIsolation:            expandIsolation,
 	}, nil
 }
 

@@ -140,8 +140,8 @@ func (r *OperationRepository) SaveFaultOperation(
 		DeviceID:       deviceId,
 		DeviceName:     devName,
 		OperateContent: operateContent,
-		OperateArea:    enums.OperateAreaFaultArea,   // 对应 FAULT_AREA
-		OperateResult:  enums.OperateResultUnExecute, // 对应 UN_EXECUTE
+		OperateArea:    enums.OperateAreaFaultArea,  // 对应 FAULT_AREA
+		OperateResult:  enums.OperateResultExecuted, // 对应 EXECUTED
 		WarnMessage:    "warnMessage",
 		ProcessType:    processType,
 		BaseModel: api.BaseModel{

@@ -580,8 +580,7 @@ func (s *faultProcessRecordService) LoadTransfer(ctx context.Context, faultId st
 	// 2. 过滤出未执行(UN_EXECUTE) 且非故障概述(FAULT_OVERVIEW) 的操作票
 	var unExecuteOperations []*api.Operation
 	for _, op := range operationList {
-		if op != nil && op.OperateResult == enums.OperateResultUnExecute &&
-			op.ProcessType != enums.ProcessTypeFaultOverview {
+		if op != nil && op.OperateResult == enums.OperateResultUnExecute {
 			unExecuteOperations = append(unExecuteOperations, op)
 		}
 	}

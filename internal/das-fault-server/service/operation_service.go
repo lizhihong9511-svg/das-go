@@ -52,7 +52,7 @@ func (s *operationService) WriteOneOnOffRecord(ctx context.Context, faultId, dev
 		SubType:        "",
 		OperateContent: operateContent,
 		OperateArea:    enums.OperateAreaFaultArea,
-		OperateResult:  enums.OperateResultUnExecute,
+		OperateResult:  enums.OperateResultExecuted,
 		IntervalType:   "",
 		FeederID:       "",
 		WarnMessage:    "warnMessage",
