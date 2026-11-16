@@ -88,6 +88,9 @@ func GetSingleFaultRecordTable(ctx context.Context, faultId string, redisClient 
 	faultRecordTable.GraphID = getStrData("graphId")
 	faultRecordTable.SubregionAreaMrid = getStrData("subregionAreaMrid")
 	faultRecordTable.ExpandIsolation = getIntData("expandIsolation")
+	faultRecordTable.PtNums = getIntData("ptNums")
+	faultRecordTable.PublicPtNums = getIntData("publicPtNums")
+	faultRecordTable.PrivatePtNums = getIntData("privatePtNums")
 
 	return faultRecordTable
 }
