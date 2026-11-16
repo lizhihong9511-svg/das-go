@@ -240,6 +240,15 @@ func (r *SectionDeviceHangTagRepositoryImpl) SaveBatch(ctx context.Context, tagL
 	return r.db.WithContext(ctx).CreateInBatches(tagList, 100).Error
 }
 
+// GetBySectionIdAndEquipmentMrid 按断面id+设备mrid查询挂牌数据（对齐Java getSectionDeviceHangTagList查询条件）
+func (r *SectionDeviceHangTagRepositoryImpl) GetBySectionIdAndEquipmentMrid(ctx context.Context, sectionId, equipmentMrid string) ([]*api.SectionDeviceHangTag, error) {
+	var list []*api.SectionDeviceHangTag
+	err := r.db.WithContext(ctx).
+		Where("section_id = ? AND equipment_mrid = ?", sectionId, equipmentMrid).
+		Find(&list).Error
+	return list, err
+}
+
 func (r *SectionDeviceHangTagRepositoryImpl) DeleteBySectionId(ctx context.Context, sectionId string) error {
 	return r.db.WithContext(ctx).
 		Where("section_id = ?", sectionId).

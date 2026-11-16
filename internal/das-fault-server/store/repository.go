@@ -150,6 +150,8 @@ type SectionYxDataRepository interface {
 // SectionDeviceHangTagRepository 断面挂牌数据表
 type SectionDeviceHangTagRepository interface {
 	SaveBatch(ctx context.Context, tagList []*api.SectionDeviceHangTag) error
+	// GetBySectionIdAndEquipmentMrid 按断面id+设备mrid查询挂牌数据
+	GetBySectionIdAndEquipmentMrid(ctx context.Context, sectionId, equipmentMrid string) ([]*api.SectionDeviceHangTag, error)
 	// DeleteBySectionId 按断面id删除
 	DeleteBySectionId(ctx context.Context, sectionId string) error
 }
