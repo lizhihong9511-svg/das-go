@@ -28,11 +28,11 @@ type SimulationRespItemDTO struct {
 	Desc           string                   `json:"desc,omitempty"`
 	FaultDesc      string                   `json:"faultDesc,omitempty"`
 	ID             string                   `json:"id,omitempty"`
-	Status         int                      `json:"status,omitempty"`
+	Status         *int                     `json:"status,omitempty"`
 	Children       []*SimulationRespItemDTO `json:"children,omitempty"`
 	FaultAreaIDs   []string                 `json:"faultAreaIds,omitempty"`
 	BranchSwitchID string                   `json:"branchSwitchId,omitempty"`
-	Number         int                      `json:"number,omitempty"`
+	Number         *int                     `json:"number,omitempty"`
 }
 
 // IsolationAndLoadShiftDTO 隔离方案与转供方案的对应关系

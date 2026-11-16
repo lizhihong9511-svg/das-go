@@ -495,23 +495,23 @@ func (f *FaBasicFunction) SetFaultdevProRecord(ctx context.Context, equipmentId,
 
 	redisClient := f.redisClientDB1
 
+	// 对齐 Java：无条件查询设备信息（getDeviceInfo），deviceName 任何分支都要赋值，
+	// 避免 FAULT_PRO 操作票设备名为空
 	queryId := equipmentId
-
-	var device *equipment.EquipmentPageVO
 	deviceName := ""
-	if equipmentId != fcbId {
-		device, _ = f.ykfHttpClient.EquipmentService().ListVo(ctx, equipmentId)
-		if device != nil && device.ParentMrid != "" {
+
+	device, _ := f.ykfHttpClient.EquipmentService().ListVo(ctx, equipmentId)
+	if device != nil {
+		deviceName = device.Name
+		if equipmentId != fcbId && device.ParentMrid != "" {
 			queryId = device.ParentMrid
-			deviceName = device.Name
 		}
-		if device == nil {
-			singleNode, _ := f.topoService.QuerySingleNode(ctx, equipmentId)
-			if singleNode == nil {
-				return errors.WithCode(code.ErrBusinessCode, "设备不存在")
-			}
-			deviceName = singleNode.Name
+	} else if equipmentId != fcbId {
+		singleNode, _ := f.topoService.QuerySingleNode(ctx, equipmentId)
+		if singleNode == nil {
+			return errors.WithCode(code.ErrBusinessCode, "设备不存在")
 		}
+		deviceName = singleNode.Name
 	}
 
 	// 查询遥信变化数据列表
@@ -664,12 +664,15 @@ func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.Swi
 		Page:          &pageNum,
 		Rows:          &pageSize,
 		Type:          &ykType,
-		EquipmentMrid: switchDTO.MRID,
+		EquipmentMrid: switchDTO.ID,
 	}
 
 	ykPage, _ := f.ykfHttpClient.ScadaYkService().Page(ctx, dto)
 	if ykPage == nil {
 		log.Error("获取遥控点信息失败", zap.String("equipmentId", switchDTO.ID))
+		if f.operationService != nil {
+			f.operationService.FailOperation(ctx, operationId, "获取遥控点信息失败, 设备ID: "+switchDTO.ID)
+		}
 		return errors.New("获取遥控点信息失败")
 	}
 	YkPageVo := ykPage[0]
@@ -680,6 +683,9 @@ func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.Swi
 
 	if reMid == "" {
 		log.Error("获取不到设备ID的遥控点", zap.String("deviceId", switchDTO.ID))
+		if f.operationService != nil {
+			f.operationService.FailOperation(ctx, operationId, "获取不到设备ID的遥控点, 设备ID: "+switchDTO.ID)
+		}
 		return errors.New("获取不到设备ID的遥控点")
 	}
 
@@ -700,9 +706,12 @@ func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.Swi
 	}
 
 	// 通过config服务的sendYkCmd接口下发（mrid已换算为遥控点mrid）
-	result, err := f.ykfHttpClient.RemoteControlService().SendYkCmd(ctx, ctrlReqInfo)
+	result, err := f.ykfHttpClient.RemoteControlService().SendPwYkCmd(ctx, ctrlReqInfo)
 	if err != nil {
 		log.Error("下发遥控命令失败", zap.String("deviceName", switchDTO.Name), zap.Error(err))
+		if f.operationService != nil {
+			f.operationService.FailOperation(ctx, operationId, "下发遥控命令失败, 设备: "+switchDTO.Name+", err: "+err.Error())
+		}
 		return err
 	}
 
@@ -892,17 +901,16 @@ func (f *FaBasicFunction) GetFaProTripMrid(ctx context.Context, tripTime int64,
 	var proYx []int
 	allYx := make(map[string]int)
 
-	// 最大允许时间差（毫秒）
-	maxDiffMs := int64(protectTripTime) * 1000
-
 	for _, item := range yxList {
 		if item == nil {
 			continue
 		}
 		proTime := item.LastTime
-		timeDiff := proTime - tripTime
+		timeDiff := tripTime - proTime
+		log.Info("tripTime", zap.Int64("tripTime", tripTime),
+			zap.Int64("proTime", proTime), zap.Int64("timeDiff", timeDiff))
 
-		if timeDiff <= maxDiffMs {
+		if timeDiff <= int64(protectTripTime)*1000 {
 			proYx = append(proYx, item.Type)
 			allYx[item.Mrid] = item.Type
 		} else {

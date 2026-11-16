@@ -127,13 +127,19 @@ func (t *TripTask) Run() {
 			return
 		}
 		feederMrid = feederDTO.ID
+	}
+
+	// 设备名兜底：ListVo 失败/设备为 nil 时 feederMrid 可能已从台账带出，上面分支不会执行，
+	// equipmentName 会保持空串写入操作票。此处统一从拓扑服务补取。
+	if equipmentName == "" {
 		singleNode, err := dasGraphClient.TopoAnalysisService().QuerySingleNode(t.ctx, equipmentMrid)
 		if err != nil {
 			log.Error("调用拓扑分析服务查询单节点信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 			return
 		}
-		equipmentName = singleNode.Name
-
+		if singleNode != nil {
+			equipmentName = singleNode.Name
+		}
 	}
 	baseFeeder, err := yfkHttpClient.BaseFeederService().GetFeeder(t.ctx, feederMrid)
 	if err != nil {
@@ -304,8 +310,11 @@ func (t *TripTask) Run() {
 		tripProtectTime = lineCfg.FaStartDTO.TripProtectTime
 		currentFaultIntervalJudgeTime = lineCfg.FaPositionDTO.CurrentFaultIntervalJudgeTime
 		//faultStage = lineCfg.FaStage.String()
+		if lineCfg.FaStage == enums.FaultStageClose {
+			log.Info("线路配置为不启动FA，任务终止", zap.String("馈线", lineCfg.LineName), zap.String("faultId", strFaultRecordId))
+			return
+		}
 	}
-
 	queryDevId := equipmentMrid
 	if equipmentMrid != fcbDevId {
 		queryDevId = parentMrid

@@ -78,7 +78,7 @@ func (s scadaYk) Page(ctx context.Context, dto *scada_api.ScadaYkPageQueryDTO) (
 	}
 
 	// 2. 拼接完整请求地址
-	fullURL := fmt.Sprintf("%s/getDtYkPage?%s", s.addr, params.Encode())
+	fullURL := fmt.Sprintf("%s/page?%s", s.addr, params.Encode())
 
 	// 3. 构建GET请求
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)

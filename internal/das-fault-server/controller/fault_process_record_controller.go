@@ -40,6 +40,7 @@ func InstallFaultProcessRecordRouter(router *gin.Engine) {
 	g.POST("/executeSchemeOne", faultProcessRecordCtrl.executeSchemeOne)
 	g.POST("/executeScheme", faultProcessRecordCtrl.executeScheme)
 	g.POST("/releaseFaultInterval", faultProcessRecordCtrl.releaseFaultInterval)
+	g.POST("/faultIsolation2", faultProcessRecordCtrl.faultIsolation2)
 	g.POST("/faultIsolation", faultProcessRecordCtrl.faultIsolation)
 	g.POST("/faultRecovery", faultProcessRecordCtrl.faultRecovery)
 	g.POST("/loadTransfer", faultProcessRecordCtrl.loadTransfer)
@@ -267,6 +268,37 @@ func (c *FaultProcessRecordController) releaseFaultInterval(ctx *gin.Context) {
 		faultId = req.FaultId
 	}
 	err := c.faultProcessRecordService.ReleaseFaultInterval(ctx, faultId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, nil)
+}
+
+// faultIsolation 隔离故障2
+// @Summary     隔离故障2
+// @Description 隔离故障2
+// @Tags        故障处理2
+// @Accept      json
+// @Produce     json
+// @Param       faultId query string true "故障ID"
+// @Param       body body object false "请求参数：faultId（query 未传时生效）"
+// @Success     200 {object} response.DasResponse
+// @Router      /faultProcessRecord/faultIsolation [post]
+func (c *FaultProcessRecordController) faultIsolation2(ctx *gin.Context) {
+	// 优先从 URL query 读取 faultId，为空时回退从 JSON body 读取
+	faultId := ctx.Query("faultId")
+	if faultId == "" {
+		var req struct {
+			FaultId string `json:"faultId"`
+		}
+		if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+			core.WriteResponse(ctx, errors.WithCode(code.ErrBind, err.Error()), nil)
+			return
+		}
+		faultId = req.FaultId
+	}
+	err := c.faultProcessRecordService.FaultIsolation2(ctx, faultId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
