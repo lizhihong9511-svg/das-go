@@ -338,6 +338,8 @@ client:
 microgrid:
   blackStart:
     time: 5     #微网黑启动故障自愈超时时间
+    setWaitTime: 1
+    zwWaitTime: 150
 
 # 自平衡服务配置
 auto-balance:

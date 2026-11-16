@@ -73,6 +73,7 @@ type blackStartService struct {
 	controllerService *controlService.ControlService
 	timeout           int64
 	setWaitTime       int64
+	zwWaitTime        int64
 	// runningProcesses 以 powerAreaMrid（微网）作为 key，
 	// 不论离/并网流程，谁先拿到同一微网的 token 谁就执行；后续同微网流程直接跳过并打日志。
 	// 这样能避免离/并网流程同时对储能/光伏/负荷下发冲突指令。
@@ -103,8 +104,9 @@ func newBlackStartService(srv srv_interface.Service) (srv_interface.BlackStartSe
 	if ctrlSvc == nil {
 		return nil, fmt.Errorf("黑启动服务获取ControlService失败: 请先调用InitControlService完成初始化")
 	}
-	timeout := viper.GetInt64("microgrid.blackStart.time")
-	setWaitTime := viper.GetInt64("microgrid.blackStart.setWaitTime")
+	timeout := getBlackStartConfigInt("microgrid.blackStart.time", defaultBlackStartTimeout)
+	setWaitTime := getBlackStartConfigInt("microgrid.blackStart.setWaitTime", defaultBlackStartSetWaitTime)
+	zwWaitTime := getBlackStartConfigInt("microgrid.blackStart.zwWaitTime", defaultBlackStartZwWaitTime)
 	if mqttclient.Cli == nil {
 		return nil, fmt.Errorf("黑启动服务MQTT客户端未初始化")
 	}
@@ -121,6 +123,7 @@ func newBlackStartService(srv srv_interface.Service) (srv_interface.BlackStartSe
 		controllerService:  ctrlSvc,
 		timeout:            timeout,
 		setWaitTime:        setWaitTime,
+		zwWaitTime:         zwWaitTime,
 		runningProcesses:   make(map[string]bool),
 		adjustVoltageState: make(map[string]adjustVoltageStateItem),
 	}, nil
@@ -221,7 +224,29 @@ const (
 
 	// saveHistory 落库独立超时（保护主流程 10 分钟总超时被取消时仍能留痕）
 	saveHistoryTimeout = 5 * time.Second
+
+	// 黑启动配置项默认值（配置文件中未配置或配置为非正数时使用）
+	defaultBlackStartTimeout     int64 = 5   //microgrid.blackStart.time 黑启动故障自愈超时(秒)
+	defaultBlackStartSetWaitTime int64 = 1   //microgrid.blackStart.setWaitTime 储能启动等待(秒)
+	defaultBlackStartZwWaitTime  int64 = 150 //microgrid.blackStart.zwWaitTime 转为等待(秒)
 )
+
+// getBlackStartConfigInt 读取黑启动相关配置项，未配置或配置为非正数时返回默认值。
+//
+// 兜底原因：
+//  1. 部署环境可能缺少 microgrid.blackStart 配置段，此时 viper 读出来是 0；
+//  2. timeout=0 会让主流程 ctx 立即过期，流程刚起就全被取消；
+//     setWaitTime=0 / zwWaitTime=0 会让等待环节完全失效，设备还没动作就下发下一步指令。
+//
+// 因此这里统一按"非正数视为无效配置"处理，回落到默认值并打印日志，便于现场定位。
+func getBlackStartConfigInt(key string, defaultValue int64) int64 {
+	value := viper.GetInt64(key)
+	if value <= 0 {
+		log.Warnf("黑启动配置项 %s 未配置或配置值无效(%d), 使用默认值 %d", key, value, defaultValue)
+		return defaultValue
+	}
+	return value
+}
 
 // HandleMQTTMessage 处理并网开始下发的MQTT消息
 func (b *blackStartService) HandleMQTTMessage(payload string) error {
@@ -400,6 +425,26 @@ func (b *blackStartService) QueryHistory(c context.Context, dto black_strat.Blac
 	return blackStrat, nil
 }
 
+func (b *blackStartService) StartBlackStart(c *gin.Context, microgridMrid string) error {
+	//查询当前微网是否存在并网点
+	log.Warnf("开始手动执行黑启动流程：microgridMrid=%s")
+	var gridConnectedSwitchs []*tbaseequipment.TBaseEquipment
+	//查询所有FTU，是否为聚合体来判断是否是并网开关
+	err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("power_area_mrid = ?", microgridMrid).
+		Where("equipment_type = ?", 10007).Where("aggregate = ?", 1).Find(&gridConnectedSwitchs).Error
+	if err != nil {
+		log.Errorf("查询并网开关失败: %v", err)
+		return err
+	}
+	if gridConnectedSwitchs == nil || len(gridConnectedSwitchs) == 0 {
+		log.Errorf("没有找到并网开关,无法进行储能黑启动！")
+		return nil
+	}
+	for _, dev := range gridConnectedSwitchs {
+		b.OfflineProcess(c, dev.Mrid)
+	}
+	return nil
+}
 func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string) {
 	//离网流程发起
 	if switchMrid == "" {
@@ -630,6 +675,14 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, BlackStartOffGrid, api.StepFinish, blackStartProcess.Mrid)
 	log.Infof("离网流程判断结束")
 }
+
+func (b *blackStartService) StartGridConnection(c *gin.Context, microgridMrid string) error {
+	if microgridMrid == "" {
+		return errors.WithCode(code.ErrBusinessCode, "微网Mrid不能为空")
+	}
+	b.OnlineProcess(c, microgridMrid)
+	return nil
+}
 func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid string) {
 	// BUG 33 修复：原 OnlineProcess 直接用入参 microgridMrid 作为锁 key，
 	// 而 OfflineProcess 用 *equipmentEntity.PowerAreaMrid。
@@ -845,7 +898,6 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		b.restartStorage(c, microgridMrid)
 		return
 	}
-
 	// ========== 调压失败分支：步骤5（报告/上报主站/落库/通知自平衡） ==========
 	// 注：循环内部已经在 history 上写入了 SmallStepTwo/Three/Four（与调压/判断动画同步），
 	//     但 SmallStepSix（报告消息）属于收尾动作，由主方法在此统一写入后再 saveHistory。
@@ -930,6 +982,18 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			if cntyRes {
 				log.Infof("调用储能调压控制指令成功,switchMrid:%s", switchMrid)
 				cntyMsg.Success = true
+				//每次调压完成等待5s等待并网开关遥测数据上送
+				waitDur := 5 * time.Second
+				log.Infof("等待%s", waitDur)
+				if !SafeSleepWithCancel(c, waitDur) {
+					return &black_strat.VoltageAdjustResult{
+						Success:     false,
+						Iter:        i,
+						VoltageRate: newRate,
+						CntyInfos:   cntyInfos,
+						CntyType:    cntyType,
+					}
+				}
 			} else {
 				cntyMsg.Success = false
 				log.Infof("调用储能调压控制指令失败,switchMrid:%s", switchMrid)
