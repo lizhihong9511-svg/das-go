@@ -123,9 +123,23 @@ func (a acqYcRepository) BatchUpdate(context *gin.Context, batch []*tacqyc.TacqY
 		}
 	}()
 
-	// 逐条更新（GORM 批量更新推荐方式）
+	// 逐条更新（只更新指定字段）
+	// 1. 只允许更新 prefix/name/description 三个可编辑字段，
+	//   point_no 属于点位基础信息，批量替换时不允许改动；
+	// 2. 用 map 传值，保证 name/description 被替换为空串时也能落到库（struct 传值会跳过零值）；
+	// 3. Update 不会像 Save 那样在记录不存在时插入新行。
 	for _, item := range batch {
-		if err := tx.Save(item).Error; err != nil {
+		updates := map[string]interface{}{
+			tacqyc.ColPrefix:       item.Prefix,
+			tacqyc.ColRtuMrid:      item.RtuMrid,
+			tacqyc.ColTransmitFlag: item.TransmitFlag,
+			tacqyc.ColName:         item.Name,
+			tacqyc.ColDescription:  item.Description,
+		}
+		if err := tx.Model(&tacqyc.TacqYc{}).
+			Where("mrid = ?", item.Mrid).
+			Select(tacqyc.ColPrefix, tacqyc.ColName, tacqyc.ColDescription, tacqyc.ColRtuMrid, tacqyc.ColTransmitFlag).
+			Updates(updates).Error; err != nil {
 			tx.Rollback()
 			return false, err
 		}
