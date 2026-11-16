@@ -57,7 +57,7 @@ func (s *historyOperateService) GetHistoryOperatePage(ctx context.Context, token
 		vos = append(vos, convertToVO(record))
 	}
 
-	return response.WrapDasResponsePage2(vos, pageIndex, pageSize, int(total)), nil
+	return response.WrapDasResponsePage(vos, pageIndex, pageSize, int(total)), nil
 }
 
 func (s *historyOperateService) GetHistoryOperateList(ctx context.Context, token, status string, dto *api.HistoryOperateQueryDTO) ([]*api.HistoryOperateVO, error) {
