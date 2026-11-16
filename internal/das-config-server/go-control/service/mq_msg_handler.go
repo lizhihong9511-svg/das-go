@@ -792,6 +792,7 @@ func (h *MQMsgHandler) createTaskInfo(ykType model.YKReqType, reqInfo model.ReqI
 	taskInfo.Time = reqInfo.GetTime()
 	taskInfo.Operator = reqInfo.GetOperator()
 	taskInfo.UUID = reqInfo.GetUUID()
+	taskInfo.FaultID = reqInfo.GetFaultID() // 透传 faultId，供响应回带给发起方（如故障自愈）
 	taskInfo.Token = reqInfo.GetToken()
 	taskInfo.YKType = ykType
 	taskInfo.Timeout = timeout
@@ -1063,6 +1064,7 @@ func (h *MQMsgHandler) sendToGWProxy(reqInfo model.ReqInfoInterface, result mode
 			Time:     reqInfo.GetTime(),
 			UUID:     reqInfo.GetUUID(),
 			Operator: reqInfo.GetOperator(),
+			FaultID:  reqInfo.GetFaultID(), // 任务创建前的失败响应同样带回 faultId
 		},
 	}, &model.YKResultReason{
 		YKResult: result,

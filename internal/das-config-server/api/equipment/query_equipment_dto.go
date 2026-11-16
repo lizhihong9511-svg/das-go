@@ -81,3 +81,15 @@ type SpecificPowerTransformer struct {
 	PowerTransformerName string `json:"powerTransformerName" form:"powerTransformerName"`
 	RadioAreaMrid        string `json:"radioAreaMrid" form:"radioAreaMrid"`
 }
+
+// SpecificPTFInfo 具备上级单元设备的专变，及其上级单元设备、下属台区信息
+type SpecificPTFInfo struct {
+	PowerTransformerId       string `json:"powerTransformerId" gorm:"column:mrid" form:"powerTransformerId"`
+	PowerTransformerName     string `json:"powerTransformerName" gorm:"column:name" form:"powerTransformerName"`
+	PowerTransformerCapacity string `json:"powerTransformerCapacity" gorm:"-" form:"powerTransformerCapacity"`
+	SuperiorUnitEquipId      string `json:"superiorUnitEquipId" gorm:"column:superior_unit_equip_id" form:"superiorUnitEquipId"`
+	SuperiorUnitEquipName    string `json:"superiorUnitEquipName" gorm:"column:superior_unit_equip_name" form:"superiorUnitEquipName"`
+	RadioAreaMrid            string `json:"radioAreaMrid" gorm:"column:radio_area_mrid" form:"radioAreaMrid"`
+	RadioAreaName            string `json:"radioAreaName" gorm:"column:radio_area_name" form:"radioAreaName"`
+	LedgerCase               string `json:"ledgerCase,omitempty" gorm:"column:ledger_case" form:"ledgerCase"`
+}

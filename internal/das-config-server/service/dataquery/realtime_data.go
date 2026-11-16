@@ -419,7 +419,8 @@ func (r *realtimeDataQueryService) getRealtimeYxPageStatus(ctx context.Context, 
 			Type: item.Type,
 		}
 
-		if data, exists := dtMap[redisKey]; exists && data != nil {
+		// 注意：HGetAll 对不存在的 key 返回非 nil 空 map，必须用 len 判断
+		if data, exists := dtMap[redisKey]; exists && len(data) > 0 {
 			vo.DtValue = data[YX_FIELD_VALUE]
 			vo.DtQuality = data[YX_FIELD_QUALITY]
 			vo.UpdateTime = data[YX_FIELD_TIME_STAMP]
@@ -443,9 +444,10 @@ func (r *realtimeDataQueryService) getRealtimeYxPageStatus(ctx context.Context, 
 			}
 		}
 
-		// 是否抑制告警
+		// 是否抑制告警：抑制以 key 存在为标志，HGetAll 未命中时返回非 nil 空 map，
+		// 故必须用 len 判断，不能判 nil
 		suppressKey := buildMultiStatusInhibitionKey(status, item.Mrid)
-		vo.Suppress = suppressMap[suppressKey] != nil
+		vo.Suppress = suppressKey != "" && len(suppressMap[suppressKey]) > 0
 
 		result = append(result, vo)
 	}
