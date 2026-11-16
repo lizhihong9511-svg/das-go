@@ -18,13 +18,16 @@ import (
 type ScheduledTaskOptions struct {
 	Enable                bool   `json:"enable"                        mapstructure:"enable"`
 	DelayProcessFaultCron string `json:"delay-process-fault-cron"      mapstructure:"delay-process-fault-cron"`
+	// FaultDirtyDataCleanCron 故障脏数据清理任务 cron 表达式（秒 分 时 日 月 周），默认每日凌晨3点
+	FaultDirtyDataCleanCron string `json:"fault-dirty-data-clean-cron" mapstructure:"fault-dirty-data-clean-cron"`
 }
 
 // NewScheduledTaskOptions 创建默认的定时任务配置
 func NewScheduledTaskOptions() *ScheduledTaskOptions {
 	return &ScheduledTaskOptions{
-		Enable:                true,
-		DelayProcessFaultCron: "0 */30 * * * *", // 默认 每30分钟
+		Enable:                  true,
+		DelayProcessFaultCron:   "0 */30 * * * *", // 默认 每30分钟
+		FaultDirtyDataCleanCron: "0 0 3 * * *",    // 默认 每日凌晨3点
 	}
 }
 

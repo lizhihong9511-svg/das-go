@@ -169,6 +169,8 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 			faultIsolationOperations = append(faultIsolationOperations, o)
 		}
 	}
+	// 重试去重：同一设备+同一操作内容+操作阶段仅保留最新一条（重试成功后剔除之前失败的记录）
+	faultIsolationOperations = dedupLatestOperations(faultIsolationOperations)
 	shouldWriteIsolationDesc := len(faultIsolationOperations) > 0
 
 	var isolationChildren []*api.FaultMonitorItemDTO
