@@ -114,62 +114,62 @@ func (s acqChannelService) ListByDb(context *gin.Context, dto acq.AcqDTO) ([]*ac
 			RemoteIp:   v.RemoteIp,
 			RemotePort: v.RemotePort,
 		}
-
 		// 如果存在CCH状态信息，则更新相关字段
 		if cchStatusKey, exists := cchOrRtuMap[v.CchId]; exists {
-			if statusMap, ok := data2Map[cchStatusKey]; ok {
-				statusStr := statusMap["status"]
-				masterFlagStr := statusMap["master_flag"]
-				connectTimesStr := statusMap["connect_times"]
+			// Redis 中不存在该 key 时，HPipGetData2Map 不会返回该项，取到的是 nil map，
+			// 字段下标同样得到空串，状态按"离线(0)"处理（与 key 存在但无字段时行为一致）。
+			statusMap := data2Map[cchStatusKey]
+			statusStr := statusMap["status"]
+			masterFlagStr := statusMap["master_flag"]
+			connectTimesStr := statusMap["connect_times"]
 
-				// 转换状态值
-				status := 0
-				if statusStr != "" {
-					status, _ = strconv.Atoi(statusStr)
-				}
+			// 转换状态值
+			status := 0
+			if statusStr != "" {
+				status, _ = strconv.Atoi(statusStr)
+			}
 
-				masterFlag := 0
-				if masterFlagStr != "" {
-					masterFlag, _ = strconv.Atoi(masterFlagStr)
-				}
+			masterFlag := 0
+			if masterFlagStr != "" {
+				masterFlag, _ = strconv.Atoi(masterFlagStr)
+			}
 
-				connectTimes := int64(0)
-				if connectTimesStr != "" {
-					connectTimes, _ = strconv.ParseInt(connectTimesStr, 10, 64)
-				}
+			connectTimes := int64(0)
+			if connectTimesStr != "" {
+				connectTimes, _ = strconv.ParseInt(connectTimesStr, 10, 64)
+			}
 
-				vo.MasterFlag = &masterFlag
-				vo.Status = &status
-				vo.ConnectTimes = &connectTimes
-				if status > 0 {
-					vo.StatusName = "在线"
-				} else {
-					vo.StatusName = "离线"
-				}
+			vo.MasterFlag = &masterFlag
+			vo.Status = &status
+			vo.ConnectTimes = &connectTimes
+			if status > 0 {
+				vo.StatusName = "在线"
+			} else {
+				vo.StatusName = "离线"
+			}
 
-				// 根据状态设置上线/下线时间
-				if status == 1 {
-					vo.RecentLinkTime = statusMap["recent_link_time"]
-				} else {
-					vo.RecentUnlinkTime = statusMap["recent_unlink_time"]
-				}
+			// 根据状态设置上线/下线时间
+			if status == 1 {
+				vo.RecentLinkTime = statusMap["recent_link_time"]
+			} else {
+				vo.RecentUnlinkTime = statusMap["recent_unlink_time"]
 			}
 		}
 		// 如果存在RTU状态信息，则更新相关字段
 		if rtuStatusKey, exists := cchOrRtuMap[v.RtuId]; exists {
-			if statusMap, ok := data2Map[rtuStatusKey]; ok {
-				rtuStatusStr := statusMap["status"]
-				rtuStatus := 0
-				if rtuStatusStr != "" {
-					rtuStatus, _ = strconv.Atoi(rtuStatusStr)
-				}
+			// 同上：key 不存在时按"未连接(0)"处理
+			rtuStatusMap := data2Map[rtuStatusKey]
+			rtuStatusStr := rtuStatusMap["status"]
+			rtuStatus := 0
+			if rtuStatusStr != "" {
+				rtuStatus, _ = strconv.Atoi(rtuStatusStr)
+			}
 
-				vo.RtuStatus = &rtuStatus
-				if rtuStatus == 1 {
-					vo.RtuStatusName = "已连接"
-				} else {
-					vo.RtuStatusName = "未连接"
-				}
+			vo.RtuStatus = &rtuStatus
+			if rtuStatus == 1 {
+				vo.RtuStatusName = "已连接"
+			} else {
+				vo.RtuStatusName = "未连接"
 			}
 		}
 		// 检查是否需要根据状态过滤结果

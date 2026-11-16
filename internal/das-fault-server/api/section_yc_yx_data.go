@@ -67,3 +67,30 @@ type SectionYxData struct {
 func (SectionYxData) TableName() string {
 	return "t_section_yx_data"
 }
+
+// SectionYxDataDTO 断面遥信数据查询/修改对象
+// 对应 Java: ut.das.inversion.api.dto.SectionYxDataDTO
+type SectionYxDataDTO struct {
+	// SectionId 断面id
+	SectionId string `json:"sectionId"`
+	// EquipmentId 设备id（模糊匹配mrid）
+	EquipmentId string `json:"equipmentId"`
+	// Mrid 测点mrid
+	Mrid string `json:"mrid"`
+	// MridName 测点名（模糊匹配）
+	MridName string `json:"mridName"`
+	// EquipmentName 设备名称（模糊匹配）
+	EquipmentName string `json:"equipmentName"`
+	// RecoveryStep 自愈步骤
+	RecoveryStep string `json:"recoveryStep"`
+	// Type 类型
+	Type string `json:"type"`
+	// BeginTime 开始时间（yyyy-MM-dd HH:mm:ss）
+	BeginTime string `json:"beginTime"`
+	// EndTime 结束时间（yyyy-MM-dd HH:mm:ss）
+	EndTime string `json:"endTime"`
+	// Value 遥信值
+	Value *float64 `json:"value"`
+	// QualityCode 质量码（指针区分未传与空串，对齐Java null语义）
+	QualityCode *string `json:"qualityCode"`
+}

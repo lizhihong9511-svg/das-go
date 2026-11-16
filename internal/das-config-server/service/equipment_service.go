@@ -2156,7 +2156,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 							BaseEquipmentSmalltypeDto: smalltypeDto,
 							AddPointFlag:              &addPointFlag,
 						}
-						_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentNew.Mrid)
+						//_, _ = s.srv.EquipmentService().DeleteScadaByModelCase(c, equipmentNew.Mrid)
 						resAdd, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCaseOne)
 						if !resAdd {
 							log.Infof("生成设备：%s 设备点表失败 ", equipmentOne.Mrid)
@@ -2178,7 +2178,7 @@ func (s *equipmentService) UpdateEquipmentRPC(c *gin.Context, updateEquipmentDTO
 				AddPointFlag:              &addPointFlag,
 			}
 			go func() {
-				_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentNew.Mrid)
+				//_, _ = s.srv.EquipmentService().DeleteScadaByModelCase(c, equipmentNew.Mrid)
 				resAuto, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
 				if !resAuto {
 					log.Info(equipmentNew.Mrid + "自动添加设备点表失败")
@@ -2326,7 +2326,7 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 							BaseEquipmentSmalltypeDto: updataEquipmentAndCase.BaseEquipmentSmalltypeDto,
 							AddPointFlag:              &addPointFlag,
 						}
-						_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentEntity.Mrid)
+						//_, _ = s.srv.EquipmentService().DeleteScadaByModelCase(c, equipmentEntity.Mrid)
 						resAdd, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCaseOne)
 						if !resAdd {
 							log.Infof("生成设备：%s 设备点表失败 ", equipmentOne.Mrid)
@@ -2353,7 +2353,7 @@ func (s *equipmentService) UpdateEquipmentAndCase(c *gin.Context, updataEquipmen
 		//异步方法
 		go func() {
 			if removeFlag {
-				_, _ = s.srv.EquipmentService().DeletePointByModelCase(c, equipmentEntity.Mrid)
+				_, _ = s.srv.EquipmentService().DeleteScadaByModelCase(c, equipmentEntity.Mrid)
 			}
 			resAdd, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
 			if !resAdd {
@@ -2625,7 +2625,9 @@ func (s *equipmentService) AddEquipmentAndCaseRPC(c *gin.Context, e *equipment.A
 	equipmentEntity.ObjectCase = &objectCase
 	equipmentEntity.LedgerCase = &ledgerCase
 	var addPointFlag bool
-	addPointFlag = *e.AddPointFlag
+	if e.AddPointFlag != nil {
+		addPointFlag = *e.AddPointFlag
+	}
 	// 新增二次设备时，并且二级设备类型为SCU、FTU、DTU时，新增RTU与通道
 	if equipmentClass != nil && *equipmentClass == 2 {
 		if *equipmentType == 20002 || *equipmentType == 20005 || *equipmentType == 20004 {
@@ -2695,6 +2697,7 @@ func (s *equipmentService) AddEquipmentAndCaseRPC(c *gin.Context, e *equipment.A
 		PsrtypeId:      baseEquipmentSmalltype.PsrtypeID,
 		ShapeType:      baseEquipmentSmalltype.ShapeType,
 		AttributeModel: baseEquipmentSmalltype.AttributeModel,
+		EquipmentType:  baseEquipmentSmalltype.EquipmentType,
 	}
 	if baseEquipmentSmalltype.ObjectModel != "" {
 		_ = s.xmlUtil.ParseXMLToModel(baseEquipmentSmalltype.ObjectModel, &baseEquipmentSmalltypeDto.XmlTypeDto)
@@ -2710,7 +2713,7 @@ func (s *equipmentService) AddEquipmentAndCaseRPC(c *gin.Context, e *equipment.A
 	if addPointFlag {
 		//异步方法
 		go func() {
-			_, _ = s.DeleteScadaByMrid(c, e.Mrid)
+			//_, _ = s.DeleteScadaByModelCase(c, e.Mrid)
 			res, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
 			if !res {
 				log.Info("自动添加设备点表失败")
@@ -2834,7 +2837,7 @@ func (s *equipmentService) AddEquipmentAndCase(c *gin.Context, addEquipmentAndCa
 	if *addPointFlag {
 		//异步方法
 		go func() {
-			_, _ = s.DeleteScadaByMrid(c, equipmentEntity.Mrid)
+			//_, _ = s.DeleteScadaByModelCase(c, equipmentEntity.Mrid)
 			res, _ := s.AutoAddAcqScadaSync(c, *addEquipmentAndCase)
 			if !res {
 				log.Info("自动添加设备点表失败")
@@ -2958,6 +2961,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equip
 		PsrtypeId:      baseEquipmentSmalltype.PsrtypeID,
 		ShapeType:      baseEquipmentSmalltype.ShapeType,
 		AttributeModel: baseEquipmentSmalltype.AttributeModel,
+		EquipmentType:  baseEquipmentSmalltype.EquipmentType,
 	}
 	if baseEquipmentSmalltype.ObjectModel != "" {
 		_ = s.xmlUtil.ParseXMLToModel(baseEquipmentSmalltype.ObjectModel, &baseEquipmentSmalltypeDto.XmlTypeDto)
@@ -2973,7 +2977,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equip
 	if addPointFlag {
 		//异步方法
 		go func() {
-			_, _ = s.DeleteScadaByMrid(c, e.Mrid)
+			//_, _ = s.DeleteScadaByModelCase(c, e.Mrid)
 			res, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
 			if !res {
 				log.Info("自动添加设备点表失败")
@@ -3081,7 +3085,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherNew(c *gin.Context, addEquip
 	if addPointFlag {
 		//异步方法
 		go func() {
-			_, _ = s.DeleteScadaByMrid(c, equipmentEntity.Mrid)
+			//_, _ = s.DeleteScadaByModelCase(c, equipmentEntity.Mrid)
 			res, _ := s.AutoAddAcqScadaSync(c, *addEquipmentAndCase)
 			if !res {
 				log.Info("自动添加设备点表失败")
@@ -3333,7 +3337,7 @@ func (s *equipmentService) processYxBatch(c *gin.Context, points []*common.Model
 		// 调用远程服务批量添加
 		resultData, err := s.srv.AcqService().AcqYxService().BatchAdd(c, *batchAcqPoint)
 		if err != nil {
-			log.Errorf("【设备实例-》前置采集点】调用批量添加接口失败: %v", err)
+			log.Errorf("【设备实例-》前置采集点】调用批量添加遥信点接口失败: %v", err)
 			return
 		}
 		if resultData {
@@ -3362,7 +3366,9 @@ func (s *equipmentService) processYxBatch(c *gin.Context, points []*common.Model
 	}
 	// 批量保存或更新
 	if len(yxs) > 0 {
-		s.srv.ScadaYxService().SaveOrUpdateBatch(c, yxs)
+		if _, err := s.srv.ScadaYxService().SaveOrUpdateBatch(c, yxs); err != nil {
+			log.Errorf("【设备实例-%s】批量保存SCADA遥信点失败: %v", equipmentName, err)
+		}
 	}
 
 	// 4. 处理告警配置
@@ -3407,11 +3413,11 @@ func (s *equipmentService) processYcBatch(c *gin.Context, points []*common.Model
 		// 调用远程服务批量添加
 		resultData, err := s.srv.AcqService().AcqYcService().BatchAdd(c, *batchAcqPoint)
 		if err != nil {
-			log.Errorf("【设备实例-》前置采集点】调用批量添加接口失败: %v", err)
+			log.Errorf("【设备实例-》前置采集点】调用批量添加遥测点接口失败: %v", err)
 			return
 		}
 		if resultData {
-			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥信点成功,数量:%d",
+			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥测点成功,数量:%d",
 				stationMrid, equipmentName, len(batchAcqPoint.AcqPointList)))
 		}
 	}
@@ -3454,11 +3460,11 @@ func (s *equipmentService) processYkBatch(c *gin.Context, control []*common.Mode
 		// 调用远程服务批量添加
 		resultData, err := s.srv.AcqService().AcqYkService().BatchAdd(c, *batchAcqPoint)
 		if err != nil {
-			log.Errorf("【设备实例-》前置采集点】调用批量添加接口失败: %v", err)
+			log.Errorf("【设备实例-》前置采集点】调用批量添加遥控点接口失败: %v", err)
 			return
 		}
 		if resultData {
-			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥信点成功,数量:%d",
+			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥控点成功,数量:%d",
 				stationMrid, equipmentName, len(batchAcqPoint.AcqPointList)))
 		}
 	}
@@ -3490,11 +3496,11 @@ func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.Mod
 		// 调用远程服务批量添加
 		resultData, err := s.srv.AcqService().AcqSetService().BatchAdd(c, *batchAcqPoint)
 		if err != nil {
-			log.Errorf("【设备实例-》前置采集点】调用批量添加接口失败: %v", err)
+			log.Errorf("【设备实例-》前置采集点】调用批量添加设置点接口失败: %v", err)
 			return
 		}
 		if resultData {
-			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥信点成功,数量:%d",
+			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集设置点成功,数量:%d",
 				stationMrid, equipmentName, len(batchAcqPoint.AcqPointList)))
 		}
 	}
@@ -3540,11 +3546,11 @@ func (s *equipmentService) processDdBatch(c *gin.Context, accumulate []*common.M
 		// 调用远程服务批量添加
 		resultData, err := s.srv.AcqService().AcqDdService().BatchAdd(c, *batchAcqPoint)
 		if err != nil {
-			log.Errorf("【设备实例-》前置采集点】调用批量添加接口失败: %v", err)
+			log.Errorf("【设备实例-》前置采集点】调用批量添加电镀点接口失败: %v", err)
 			return
 		}
 		if resultData {
-			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集遥信点成功,数量:%d",
+			log.Info(fmt.Sprintf("厂站:%s 设备:%s 同步添加采集电镀点成功,数量:%d",
 				stationMrid, equipmentName, len(batchAcqPoint.AcqPointList)))
 		}
 	}

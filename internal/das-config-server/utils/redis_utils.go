@@ -17,6 +17,8 @@ const SplitCount = 100
 // HPipGetData2Map 批量从Redis获取Hash数据并转换为Map
 // 参数 keys: Redis Key集合
 // 返回: map[key]map[field]value 的嵌套Map
+// 说明: Redis 中不存在的 key（以及字段为空的 hash）不会出现在返回结果中，
+// 调用方可用 map 索引的"是否存在"直接判断该 key 是否有数据，无需再判空 map。
 func HPipGetData2Map(ctx context.Context, client *redis.Client, keys []string) (map[string]map[string]string, error) {
 	if len(keys) == 0 {
 		return make(map[string]map[string]string), nil
@@ -55,7 +57,12 @@ func HPipGetData2Map(ctx context.Context, client *redis.Client, keys []string) (
 				// 检查结果不为空
 				if o != nil {
 					if fieldMap, ok := convertToMapStringString(o); ok {
-						resultMap[key] = fieldMap
+						// key 在 Redis 中不存在时，HGetAll 返回空 map；
+						// 这里直接跳过不赋值，避免调用方拿到"存在但内容为空"的假数据
+						//（与 HGetMultiByKey 的处理方式保持一致）。
+						if len(fieldMap) > 0 {
+							resultMap[key] = fieldMap
+						}
 					}
 				}
 			}

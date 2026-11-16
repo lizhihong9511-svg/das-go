@@ -115,6 +115,18 @@ func buildQueryConditions(status string, dto *api.HistoryOperateQueryDTO) []func
 		})
 	}
 
+	if dto.StationMrid != "" {
+		conds = append(conds, func(db *gorm.DB) *gorm.DB {
+			return db.Where("station_mrid = ?", dto.StationMrid)
+		})
+	}
+
+	if dto.FeederMrid != "" {
+		conds = append(conds, func(db *gorm.DB) *gorm.DB {
+			return db.Where("feeder_id = ?", dto.FeederMrid)
+		})
+	}
+
 	if dto.Operator != "" {
 		conds = append(conds, func(db *gorm.DB) *gorm.DB {
 			return db.Where("operator LIKE ?", "%"+dto.Operator+"%")

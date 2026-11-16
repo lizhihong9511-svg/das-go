@@ -8,6 +8,8 @@ package database
 
 import (
 	"context"
+	"strings"
+	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -146,6 +148,76 @@ func (r *SectionYxDataRepositoryImpl) GetSwitchPosBySectionId(ctx context.Contex
 	return list, err
 }
 
+// ListByCondition 按条件查询断面遥信数据（对齐Java SectionYxDataServiceImpl.buildQueryWrapper）
+func (r *SectionYxDataRepositoryImpl) ListByCondition(ctx context.Context, dto *api.SectionYxDataDTO) ([]*api.SectionYxData, error) {
+	db, err := applySectionYxQueryCondition(r.db.WithContext(ctx), dto)
+	if err != nil {
+		return nil, err
+	}
+	var list []*api.SectionYxData
+	if err := db.Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// UpdateValueAndQuality 按断面id+测点mrid更新遥信值/质量码（仅更新非nil字段，对齐Java LambdaUpdateWrapper）
+func (r *SectionYxDataRepositoryImpl) UpdateValueAndQuality(ctx context.Context, sectionId, mrid string, value *float64, qualityCode *string) (bool, error) {
+	updates := make(map[string]interface{})
+	if value != nil {
+		updates["value"] = *value
+	}
+	if qualityCode != nil {
+		updates["quality_code"] = *qualityCode
+	}
+	if len(updates) == 0 {
+		return false, nil
+	}
+	result := r.db.WithContext(ctx).Model(&api.SectionYxData{}).
+		Where("section_id = ? AND mrid = ?", sectionId, mrid).
+		Updates(updates)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	// 对齐Java this.update返回值：影响行数>=1为true
+	return result.RowsAffected > 0, nil
+}
+
+// applySectionYxQueryCondition 构建遥信断面查询条件（对齐Java buildQueryWrapper：
+// equipmentId模糊匹配mrid、equipmentName/mridName模糊匹配、sectionId/mrid精确匹配、时间范围按time_str）
+func applySectionYxQueryCondition(db *gorm.DB, dto *api.SectionYxDataDTO) (*gorm.DB, error) {
+	if strings.TrimSpace(dto.EquipmentId) != "" {
+		db = db.Where("mrid LIKE ?", "%"+dto.EquipmentId+"%")
+	}
+	if strings.TrimSpace(dto.EquipmentName) != "" {
+		db = db.Where("equipment_name LIKE ?", "%"+dto.EquipmentName+"%")
+	}
+	if strings.TrimSpace(dto.MridName) != "" {
+		db = db.Where("mrid_name LIKE ?", "%"+dto.MridName+"%")
+	}
+	if strings.TrimSpace(dto.SectionId) != "" {
+		db = db.Where("section_id = ?", dto.SectionId)
+	}
+	if strings.TrimSpace(dto.Mrid) != "" {
+		db = db.Where("mrid = ?", dto.Mrid)
+	}
+	if strings.TrimSpace(dto.BeginTime) != "" {
+		beginTime, err := time.ParseInLocation("2006-01-02 15:04:05", dto.BeginTime, time.Local)
+		if err != nil {
+			return nil, err
+		}
+		db = db.Where("time_str >= ?", beginTime)
+	}
+	if strings.TrimSpace(dto.EndTime) != "" {
+		endTime, err := time.ParseInLocation("2006-01-02 15:04:05", dto.EndTime, time.Local)
+		if err != nil {
+			return nil, err
+		}
+		db = db.Where("time_str <= ?", endTime)
+	}
+	return db, nil
+}
+
 func (r *SectionYxDataRepositoryImpl) DeleteBySectionId(ctx context.Context, sectionId string) error {
 	return r.db.WithContext(ctx).
 		Where("section_id = ?", sectionId).
@@ -166,6 +238,15 @@ func (r *SectionDeviceHangTagRepositoryImpl) SaveBatch(ctx context.Context, tagL
 		return nil
 	}
 	return r.db.WithContext(ctx).CreateInBatches(tagList, 100).Error
+}
+
+// GetBySectionIdAndEquipmentMrid 按断面id+设备mrid查询挂牌数据（对齐Java getSectionDeviceHangTagList查询条件）
+func (r *SectionDeviceHangTagRepositoryImpl) GetBySectionIdAndEquipmentMrid(ctx context.Context, sectionId, equipmentMrid string) ([]*api.SectionDeviceHangTag, error) {
+	var list []*api.SectionDeviceHangTag
+	err := r.db.WithContext(ctx).
+		Where("section_id = ? AND equipment_mrid = ?", sectionId, equipmentMrid).
+		Find(&list).Error
+	return list, err
 }
 
 func (r *SectionDeviceHangTagRepositoryImpl) DeleteBySectionId(ctx context.Context, sectionId string) error {

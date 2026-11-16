@@ -10,8 +10,17 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const (
+	// defaultScadaYxType 遥信类型默认值（t_scada_yx_type.id=1 信号状态）
+	defaultScadaYxType = 1
+	// scadaYxBatchSize 批量入库的单批条数
+	scadaYxBatchSize = 200
 )
 
 type scadaYxRepository struct {
@@ -392,41 +401,84 @@ func (r *scadaYxRepository) ListLeftJoin(c *gin.Context, mrid string) ([]string,
 	}
 	return result, nil
 }
+
+// SaveOrUpdateBatch 批量保存或更新遥信
+// SaveOrUpdateBatch 批量保存或更新遥信点
+//
+// 重写说明（原"先 SELECT 再 INSERT/UPDATE"的实现会让遥信点插不进去）：
+//  1. 并发竞态：逐条"先查后写"，两个请求同时判定"不存在"时后一条 INSERT 会撞主键唯一索引，
+//     整批回滚 -> 所有遥信点都插不进去；
+//  2. 一条脏数据出错即整批回滚，且错误被上层 service 吞掉（无任何日志），
+//     现场表现为"遥信点没有插入成功"却查不到原因；
+//  3. defer 里的 recover 只回滚不抛出，panic 时函数会静默返回 (false, nil)，同样表现为没插进去；
+//  4. Updates(struct) 会跳过零值字段，更新结果与预期不一致。
+//
+// 新实现：
+//  - 用 MySQL 的 INSERT ... ON DUPLICATE KEY UPDATE（clause.OnConflict）一次完成插入/更新，
+//    不需要先查，天然幂等，不存在竞态，也不会因为主键重复而失败；
+//  - CreateInBatches 分批下发，一条 SQL 处理多条，比逐条 SELECT + UPDATE 快很多；
+//  - 冲突时只刷新"模型描述类"字段（name/description/所属设备/type/手动标志/模型序号），
+//    不覆盖用户在界面上配置的属性（prefix、告警、正常值等）；
+//  - type 字段做兜底：模型未配置 measType 时为 0，而 type 是指向 t_scada_yx_type(id) 的外键，
+//    0 在字典中不存在会直接导致整批插入失败，这里兜底为默认类型 1（信号状态）；
+//  - 非法数据（mrid 为空）跳过并打印日志，不再让整批数据一起回滚；
+//  - 错误正常向上返回，由上层打印日志，不再被静默吞掉。
 func (r *scadaYxRepository) SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx) (bool, error) {
 	if len(yxs) == 0 {
 		return true, nil
 	}
 
+	// 数据预处理：过滤非法数据 + type 兜底
+	valid := make([]*tscadayx.TScadaYx, 0, len(yxs))
+	for i, yx := range yxs {
+		if yx == nil {
+			log.Errorf("批量保存遥信点: 第%d条数据为空，已跳过", i+1)
+			continue
+		}
+		if yx.Mrid == "" {
+			log.Errorf("批量保存遥信点: 第%d条数据mrid为空，已跳过", i+1)
+			continue
+		}
+		// type 为外键，指向 t_scada_yx_type(id)，0 不存在会直接导致插入失败，兜底成默认类型 1
+		if yx.Type == nil || *yx.Type <= 0 {
+			log.Warnf("批量保存遥信点: mrid=%s 的type无效, 兜底为默认类型%d", yx.Mrid, defaultScadaYxType)
+			defType := int64(defaultScadaYxType)
+			yx.Type = &defType
+		}
+		valid = append(valid, yx)
+	}
+	if len(valid) == 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "批量保存遥信点失败: 无有效数据")
+	}
+
 	tx := r.db.WithContext(c).Begin()
+	if tx.Error != nil {
+		return false, tx.Error
+	}
+	// panic 时回滚并继续抛出，避免静默失败（原来只回滚不抛，函数会返回 (false, nil)）
 	defer func() {
-		if r := recover(); r != nil {
+		if rec := recover(); rec != nil {
 			tx.Rollback()
+			panic(rec)
 		}
 	}()
 
-	for _, yx := range yxs {
-		var existing tscadayx.TScadaYx
-		result := tx.Where("mrid = ?", yx.Mrid).First(&existing)
-
-		if result.Error != nil {
-			if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-				// Record doesn't exist, create new
-				if err := tx.Create(yx).Error; err != nil {
-					tx.Rollback()
-					return false, err
-				}
-			} else {
-				// Other error occurred
-				tx.Rollback()
-				return false, result.Error
-			}
-		} else {
-			// Record exists, update it
-			if err := tx.Model(&existing).Updates(yx).Error; err != nil {
-				tx.Rollback()
-				return false, err
-			}
-		}
+	err := tx.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: tscadayx.ColMrid}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			tscadayx.ColName,
+			tscadayx.ColDescription,
+			tscadayx.ColStationMrid,
+			tscadayx.ColEquipmentMrid,
+			tscadayx.ColType,
+			tscadayx.ColManualFlag,
+			tscadayx.ColControlFlag,
+			tscadayx.ColModelIndex,
+		}),
+	}).CreateInBatches(valid, scadaYxBatchSize).Error
+	if err != nil {
+		tx.Rollback()
+		return false, err
 	}
 
 	if err := tx.Commit().Error; err != nil {

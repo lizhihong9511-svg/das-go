@@ -30,6 +30,9 @@ func InstallBasicSectionRouter(router *gin.Engine) {
 	g.POST("/manualSaveSection", ctrl.manualSaveSection)
 	g.GET("/status", ctrl.status)
 	g.GET("/getYcDataList", ctrl.getYcDataList)
+	g.POST("/updateYxData", ctrl.updateYxData)
+	g.POST("/getYxData", ctrl.getYxData)
+	g.POST("/getSectionDeviceHangTagList", ctrl.getSectionDeviceHangTagList)
 	g.GET("/deleteSection", ctrl.deleteSection)
 	// g.POST("/saveDeviceHangTagSection", ctrl.saveDeviceHangTagSection)
 	// g.POST("/deleteDeviceHangTagSection", ctrl.deleteDeviceHangTagSection)
@@ -94,6 +97,75 @@ func (c *BasicSectionController) status(ctx *gin.Context) {
 func (c *BasicSectionController) getYcDataList(ctx *gin.Context) {
 	sectionId := ctx.Query("sectionId")
 	result, err := c.sectionRecordService.GetYcDataList(ctx, sectionId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// updateYxData 修改遥信数据
+// @Summary     修改遥信数据
+// @Description 按断面id+测点mrid修改遥信值/质量码（对齐Java SectionYxDataController#updateYxData）
+// @Tags        运行操作断面管理
+// @Accept      json
+// @Produce     json
+// @Param       body body api.SectionYxDataDTO true "遥信数据修改参数"
+// @Success     200 {object} response.DasResponse{data=bool} "修改成功返回true"
+// @Router      /basic/section/updateYxData [post]
+func (c *BasicSectionController) updateYxData(ctx *gin.Context) {
+	var req api.SectionYxDataDTO
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	result, err := c.sectionRecordService.UpdateYxData(ctx, &req)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// getYxData 查询遥信数据
+// @Summary     查询遥信数据
+// @Description 按条件查询单条遥信断面数据，结果必须唯一（对齐Java SectionYxDataController#getYxData）
+// @Tags        运行操作断面管理
+// @Accept      json
+// @Produce     json
+// @Param       body body api.SectionYxDataDTO true "遥信数据查询参数"
+// @Success     200 {object} response.DasResponse{data=api.SectionYxData} "遥信断面数据"
+// @Router      /basic/section/getYxData [post]
+func (c *BasicSectionController) getYxData(ctx *gin.Context) {
+	var req api.SectionYxDataDTO
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	result, err := c.sectionRecordService.GetYxData(ctx, &req)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// getSectionDeviceHangTagList 获取设备挂牌断面数据列表
+// @Summary     获取设备挂牌断面数据列表
+// @Description 按断面id+设备mrid查询挂牌断面数据列表（对齐Java SectionDeviceHangTagController#getSectionDeviceHangTagList）
+// @Tags        运行操作断面管理
+// @Accept      json
+// @Produce     json
+// @Param       body body api.DeviceHangTagDTO true "设备挂牌查询参数"
+// @Success     200 {object} response.DasResponse{data=[]api.SectionDeviceHangTag} "设备挂牌断面数据列表"
+// @Router      /basic/section/getSectionDeviceHangTagList [post]
+func (c *BasicSectionController) getSectionDeviceHangTagList(ctx *gin.Context) {
+	var req api.DeviceHangTagDTO
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	result, err := c.sectionRecordService.GetSectionDeviceHangTagList(ctx, &req)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
