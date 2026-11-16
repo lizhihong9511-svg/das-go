@@ -366,6 +366,13 @@ func (s *ControlService) resolvePwYkData(c context.Context, data []model.CtrlReq
 			ykMrid = resolvedID + ":" + parts[1]
 		}
 
+		// 把"改写前的一次设备 mrid"记到 EquipmentMRID 上，随请求透传到任务上下文。
+		// 用途一：响应阶段（BaseTask.handleCtrlRspInfo）据此把二次设备 mrid 还原成一次设备 mrid，
+		//         回填 TmpControlResult.deviceId（对齐 Java ControlMQConsumer 的"二次转一次"）。
+		// 用途二：修正操作记录，GenYKRecordInfo 优先取 EquipmentMRID 作为 equipment_mrid，
+		//         否则回落取 mrid 冒号前半段会记成二次设备（RTU/FTU/DTU）。
+		// 该字段仅在本进程内随 HandleMsg 传递，不会下发到采集服务（采集只收 AcqYKReqData）。
+		ctrlReqData.EquipmentMRID = equipment.Mrid
 		ctrlReqData.MRID = ykMrid
 	}
 
