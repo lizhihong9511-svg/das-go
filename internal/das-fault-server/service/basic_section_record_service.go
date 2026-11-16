@@ -56,6 +56,10 @@ type SectionRecordService interface {
 	Status(ctx context.Context, sectionId string) ([]*dasgraphapi.IslandDTO, error)
 	// GetYcDataList 获取断面遥测数据（对应Java SectionYcDataServiceImpl.getYcDataList）
 	GetYcDataList(ctx context.Context, sectionId string) ([]*api.SectionYcData, error)
+	// UpdateYxData 修改遥信数据（对应Java SectionYxDataServiceImpl.updateYxData）
+	UpdateYxData(ctx context.Context, req *api.SectionYxDataDTO) (bool, error)
+	// GetYxData 查询遥信数据（对应Java SectionYxDataServiceImpl.getYxData）
+	GetYxData(ctx context.Context, req *api.SectionYxDataDTO) (*api.SectionYxData, error)
 	// DeleteSection 删除断面（对应Java deleteSection，仅删除Go侧保存断面涉及的表）
 	DeleteSection(ctx context.Context, sectionId string) (bool, error)
 }
@@ -542,6 +546,50 @@ func (s *sectionRecordService) GetYcDataList(ctx context.Context, sectionId stri
 		return nil, errors.WithCode(code.ErrBusinessCode, "sectionId不能为空")
 	}
 	return s.store.SectionYcDataRepository().GetBySectionId(ctx, sectionId)
+}
+
+// UpdateYxData 修改遥信数据（对应Java SectionYxDataServiceImpl.updateYxData）
+// 校验更新值非空 → 按条件查询确认记录存在 → 按sectionId+mrid更新value/qualityCode
+func (s *sectionRecordService) UpdateYxData(ctx context.Context, req *api.SectionYxDataDTO) (bool, error) {
+	if req == nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "参数不能为空")
+	}
+	if req.Value == nil && req.QualityCode == nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "更新值不能为空")
+	}
+
+	// 先按查询条件确认存在要修改的记录
+	list, err := s.store.SectionYxDataRepository().ListByCondition(ctx, req)
+	if err != nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "查询遥信断面数据失败: %v", err)
+	}
+	if len(list) == 0 {
+		return false, errors.WithCode(code.ErrBusinessCode, "未找到要修改的遥信断面记录")
+	}
+
+	result, err := s.store.SectionYxDataRepository().UpdateValueAndQuality(ctx, req.SectionId, req.Mrid, req.Value, req.QualityCode)
+	if err != nil {
+		return false, errors.WithCode(code.ErrBusinessCode, "修改遥信断面数据失败: %v", err)
+	}
+	return result, nil
+}
+
+// GetYxData 查询遥信数据（对应Java SectionYxDataServiceImpl.getYxData：按条件查询，结果必须唯一）
+func (s *sectionRecordService) GetYxData(ctx context.Context, req *api.SectionYxDataDTO) (*api.SectionYxData, error) {
+	if req == nil || strings.TrimSpace(req.SectionId) == "" || strings.TrimSpace(req.Mrid) == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "参数不能为空")
+	}
+	list, err := s.store.SectionYxDataRepository().ListByCondition(ctx, req)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询遥信断面数据失败: %v", err)
+	}
+	if len(list) > 1 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "该遥信断面查询结果有多条")
+	}
+	if len(list) == 0 {
+		return nil, errors.WithCode(code.ErrBusinessCode, "未找到该遥信断面记录")
+	}
+	return list[0], nil
 }
 
 // DeleteSection 删除断面
