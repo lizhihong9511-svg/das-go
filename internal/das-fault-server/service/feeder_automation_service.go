@@ -1388,36 +1388,54 @@ func (s *feederAutomationService) FaultLogInfoByFaultId(ctx context.Context, fau
 		return nil, errors.WithCode(code.ErrBusinessCode, "获取操作列表失败: %v", err)
 	}
 
-	// 从Redis获取已选转供方案的公变/专变数量，停电数量 = 受影响数量 - 转供数量
-	schemeSetKey := constant.FA_LOAD_TRANSFER_SCHEME + ":" + faultId
-	schemeKeys, err := s.redisClientDB1.SMembers(ctx, schemeSetKey).Result()
-	if err != nil {
-		log.Warn("未查询到故障转供方案，转供用户数为默认", zap.String("faultId", faultId), zap.Error(err))
+	// 停电数量默认等于受影响数量（未转供成功时全部停电，直接按fault_record_table数据返回）
+	faultLogInfoVO.OutagePubTransNum = faultLogInfoVO.AffectedPubTransNum
+	faultLogInfoVO.OutagePriTransNum = faultLogInfoVO.AffectedPriTransNum
+
+	// 转供成功判定：存在LOAD_SHIFT操作票且全部已执行，才做 停电 = 受影响 - 转供 的相减
+	loadShiftCount := 0
+	loadShiftAllExecuted := true
+	for _, operation := range operations {
+		if operation.ProcessType != enums.ProcessTypeLoadShift {
+			continue
+		}
+		loadShiftCount++
+		if operation.OperateResult != enums.OperateResultExecuted {
+			loadShiftAllExecuted = false
+		}
 	}
-	transferPubTransNum := 0
-	transferPriTransNum := 0
-	for _, key := range schemeKeys {
-		valStr, err := s.redisClientDB1.Get(ctx, key).Result()
+	if loadShiftCount > 0 && loadShiftAllExecuted {
+		// 从Redis获取已选转供方案的公变/专变数量
+		schemeSetKey := constant.FA_LOAD_TRANSFER_SCHEME + ":" + faultId
+		schemeKeys, err := s.redisClientDB1.SMembers(ctx, schemeSetKey).Result()
 		if err != nil {
-			log.Warn("不存在该转供方案key: "+key, zap.String("faultId", faultId))
-			continue
+			log.Warn("未查询到故障转供方案，转供用户数为默认", zap.String("faultId", faultId), zap.Error(err))
 		}
-		var dto api.LoadTransferAnalysisDTO
-		if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
-			log.Warn("Redis数据类型转换错误，key: "+key, zap.String("faultId", faultId))
-			continue
+		transferPubTransNum := 0
+		transferPriTransNum := 0
+		for _, key := range schemeKeys {
+			valStr, err := s.redisClientDB1.Get(ctx, key).Result()
+			if err != nil {
+				log.Warn("不存在该转供方案key: "+key, zap.String("faultId", faultId))
+				continue
+			}
+			var dto api.LoadTransferAnalysisDTO
+			if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
+				log.Warn("Redis数据类型转换错误，key: "+key, zap.String("faultId", faultId))
+				continue
+			}
+			// 优先取已选方案，兜底取第一个有数据的方案
+			if dto.IsSelected || (transferPubTransNum == 0 && transferPriTransNum == 0 && (dto.PublicPtNums != 0 || dto.PrivatePtNums != 0)) {
+				transferPubTransNum = dto.PublicPtNums
+				transferPriTransNum = dto.PrivatePtNums
+			}
+			if dto.IsSelected {
+				break
+			}
 		}
-		// 优先取已选方案，兜底取第一个有数据的方案
-		if dto.IsSelected || (transferPubTransNum == 0 && transferPriTransNum == 0 && (dto.PublicPtNums != 0 || dto.PrivatePtNums != 0)) {
-			transferPubTransNum = dto.PublicPtNums
-			transferPriTransNum = dto.PrivatePtNums
-		}
-		if dto.IsSelected {
-			break
-		}
+		faultLogInfoVO.OutagePubTransNum = max(faultLogInfoVO.AffectedPubTransNum-transferPubTransNum, 0)
+		faultLogInfoVO.OutagePriTransNum = max(faultLogInfoVO.AffectedPriTransNum-transferPriTransNum, 0)
 	}
-	faultLogInfoVO.OutagePubTransNum = max(faultLogInfoVO.AffectedPubTransNum-transferPubTransNum, 0)
-	faultLogInfoVO.OutagePriTransNum = max(faultLogInfoVO.AffectedPriTransNum-transferPriTransNum, 0)
 
 	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(ctx, graphId, deviceId)
 	if err != nil {
