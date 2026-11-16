@@ -12,7 +12,9 @@ import (
 	"git.utapp.cn/das-go/internal/das-basic-server/enums"
 	"git.utapp.cn/das-go/internal/das-basic-server/model"
 	"git.utapp.cn/das-go/internal/das-basic-server/store"
+	faultapi "git.utapp.cn/das-go/internal/das-fault-server/api"
 	equipmentapi "git.utapp.cn/das-go/internal/das-config-server/api/equipment"
+	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/das-go/internal/pkg/message"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -23,6 +25,8 @@ import (
 type YxSetService interface {
 	NewManualSetYx(ctx context.Context, token, status string, dto *api.YxSetReqDTO) (chan bool, error)
 	BatchManualSetYx(ctx context.Context, token, status string, list []*api.YxSetReqDTO) (chan bool, error)
+	// SimulateControlWithSnap 断面遥信置位（对齐Java YxServiceImpl#simulateControlWithSnap，同步语义）
+	SimulateControlWithSnap(ctx context.Context, status string, dto *api.YxSetWithSnapDTO) (bool, error)
 }
 
 type yxSetService struct {
@@ -366,4 +370,131 @@ func (s *yxSetService) sendNatsMessage(ctx context.Context, subject string, data
 
 	log.Infof("<==将请求发送到[数据处理服务]: 成功！目标subject=%s, 请求信息:%s", subject, string(jsonData))
 	return nil
+}
+
+// SimulateControlWithSnap 断面遥信置位（对齐Java YxServiceImpl#simulateControlWithSnap）
+// 校验→查断面遥信→断面挂牌禁止合/禁止分校验→修改断面遥信值，同步返回
+func (s *yxSetService) SimulateControlWithSnap(ctx context.Context, status string, dto *api.YxSetWithSnapDTO) (bool, error) {
+	if dto.SectionId == "" {
+		return false, fmt.Errorf("断面ID为空")
+	}
+	if dto.DeviceId == "" {
+		return false, fmt.Errorf("设备ID为空")
+	}
+	if dto.Value == nil {
+		return false, fmt.Errorf("遥控值为空")
+	}
+	if dto.PointId == "" {
+		return false, fmt.Errorf("点位ID为空")
+	}
+
+	faultClient := httpclient.NewFaultClient()
+
+	// 1. 查询断面遥信点数据（对应Java sectionYxDataDubbo.getYxData）
+	sectionYxData, err := faultClient.SectionSnapService().GetYxData(ctx, &faultapi.SectionYxDataDTO{
+		SectionId: dto.SectionId,
+		Mrid:      dto.PointId,
+	})
+	if err != nil {
+		log.Warnf("调用反演服务查询遥信点%s数据异常！: %v", dto.PointId, err)
+		return false, fmt.Errorf("调用反演服务查询遥信点%s数据异常", dto.PointId)
+	}
+	if sectionYxData == nil {
+		log.Warnf("调用反演服务未查询到遥信点%s数据！", dto.PointId)
+		return false, fmt.Errorf("调用反演服务未查询到遥信点%s数据！", dto.PointId)
+	}
+
+	// 2. 获取设备挂牌信息，判断是否挂有禁止分或禁止合属性的牌
+	tagDTOS, err := s.queryTagsByDeviceIdForSnap(ctx, dto.SectionId, dto.DeviceId)
+	if err != nil {
+		return false, err
+	}
+	if len(tagDTOS) > 0 {
+		if *dto.Value == 1 {
+			for _, tagDTO := range tagDTOS {
+				if tagDTO.LockClosing == 1 {
+					return false, fmt.Errorf("%s设备挂有禁止合属性的牌", dto.DeviceName)
+				}
+			}
+		} else if *dto.Value == 0 {
+			for _, tagDTO := range tagDTOS {
+				if tagDTO.LockOpening == 1 {
+					return false, fmt.Errorf("%s设备挂有禁止分属性的牌", dto.DeviceName)
+				}
+			}
+		}
+	}
+
+	// 3. 修改断面遥信值（对应Java sectionYxDataDubbo.updateYxData）
+	log.Infof("%s修改断面遥信值", dto.DeviceName)
+	value := float64(*dto.Value)
+	updated, err := faultClient.SectionSnapService().UpdateYxData(ctx, &faultapi.SectionYxDataDTO{
+		SectionId: dto.SectionId,
+		Mrid:      dto.PointId,
+		Value:     &value,
+	})
+	if err != nil || !updated {
+		return false, fmt.Errorf("%s修改断面遥信值失败", dto.DeviceName)
+	}
+
+	return true, nil
+}
+
+// queryTagsByDeviceIdForSnap 查询断面态设备挂牌信息并组装牌属性
+// （对齐Java TewTagServiceImpl#queryTagsByDeviceIdForSnap：牌属性 + 断面挂牌记录 → TagDTO）
+func (s *yxSetService) queryTagsByDeviceIdForSnap(ctx context.Context, sectionId, deviceId string) ([]*api.TagDTO, error) {
+	tagDTOList := make([]*api.TagDTO, 0)
+
+	// 1. 设备挂牌表中获取设备下挂的牌
+	hangTagList, err := httpclient.NewFaultClient().SectionSnapService().GetSectionDeviceHangTagList(ctx, &faultapi.DeviceHangTagDTO{
+		SectionId:     sectionId,
+		EquipmentMrid: deviceId,
+	})
+	if err != nil {
+		log.Warnf("调用反演服务查询断面上设备挂牌异常: %v", err)
+		return nil, fmt.Errorf("调用反演服务查询断面上设备挂牌异常")
+	}
+	if len(hangTagList) == 0 {
+		return tagDTOList, nil
+	}
+
+	// 2. 根据牌类型id获取牌属性
+	tagTypeIdList := make([]string, 0, len(hangTagList))
+	for _, hangTag := range hangTagList {
+		if hangTag != nil && hangTag.TagTypeId != "" {
+			tagTypeIdList = append(tagTypeIdList, hangTag.TagTypeId)
+		}
+	}
+	if len(tagTypeIdList) == 0 {
+		return tagDTOList, nil
+	}
+	baseTagList, err := yfkclient.NewYfkHttpClient().BaseTagService().GetBatchByIds(ctx, tagTypeIdList)
+	if err != nil {
+		log.Warnf("调用配置服务获取设备绑定的牌类型实体异常: %v", err)
+		return nil, fmt.Errorf("调用配置服务获取设备绑定的牌类型实体异常")
+	}
+	if len(baseTagList) == 0 {
+		return tagDTOList, nil
+	}
+
+	// 3. 牌信息和牌属性信息组合为TagDTO
+	for _, baseTag := range baseTagList {
+		if baseTag == nil {
+			continue
+		}
+		for _, hangTag := range hangTagList {
+			if hangTag != nil && hangTag.TagTypeId != "" && hangTag.TagTypeId == baseTag.Mrid {
+				tagDTO := &api.TagDTO{
+					BaseTagDTO: *baseTag,
+					TagId:      hangTag.Id,
+					TagName:    hangTag.TagName,
+					Reason:     hangTag.Reason,
+					Operator:   hangTag.Operator,
+					SectionId:  hangTag.SectionId,
+				}
+				tagDTOList = append(tagDTOList, tagDTO)
+			}
+		}
+	}
+	return tagDTOList, nil
 }

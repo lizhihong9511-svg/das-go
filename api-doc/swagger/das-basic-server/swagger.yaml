@@ -85,6 +85,9 @@ definitions:
       equipmentMrid:
         description: 设备id
         type: string
+      feederMrid:
+        description: 馈线id
+        type: string
       listLength:
         description: 查询列表长度
         type: integer
@@ -100,6 +103,9 @@ definitions:
       pageSize:
         description: 每页长度(默认为10)
         type: integer
+      stationMrid:
+        description: 厂站id
+        type: string
       subregionMrid:
         description: 子区域id
         type: string
@@ -374,6 +380,36 @@ definitions:
         type: string
       value:
         description: 遥信值
+        type: integer
+    type: object
+  api.YxSetWithSnapDTO:
+    properties:
+      deviceId:
+        description: 设备ID
+        type: string
+      deviceName:
+        description: 设备名称
+        type: string
+      graphId:
+        description: 监视图id
+        type: string
+      name:
+        description: 点名称
+        type: string
+      operator:
+        description: 操作人
+        type: string
+      pointId:
+        description: 点id
+        type: string
+      reason:
+        description: 操作原因
+        type: string
+      sectionId:
+        description: 断面id
+        type: string
+      value:
+        description: 值（指针区分未传与0，对齐Java Integer null语义）
         type: integer
     type: object
   api.YxYcYkLockReqDTO:
@@ -885,6 +921,36 @@ paths:
           schema:
             $ref: '#/definitions/response.ApiResult'
       summary: 遥信置位-送检
+      tags:
+      - 遥信置位管理
+  /yx/simulateControlWithSnap:
+    post:
+      consumes:
+      - application/json
+      description: 断面态遥信置位：校验断面挂牌禁止合/禁止分属性后，直接修改断面遥信值（对齐Java YxController#simulateControlWithSnap）
+      parameters:
+      - description: 认证Token
+        in: header
+        name: X-Token
+        type: string
+      - description: 状态
+        in: header
+        name: Status
+        type: string
+      - description: 断面遥信置位参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.YxSetWithSnapDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.ApiResult'
+      summary: 遥信置位-断面适配
       tags:
       - 遥信置位管理
   /yxLock/yxLock:
