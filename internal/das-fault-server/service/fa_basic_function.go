@@ -779,6 +779,9 @@ func (f *FaBasicFunction) GetSingleFaultRecordTable(faultRecordId string) (*api.
 	table.GraphID = getStrData(rawMap["graphId"])
 	table.SubregionAreaMrid = getStrData(rawMap["subregionAreaMrid"])
 	table.ExpandIsolation = getIntData(rawMap["expandIsolation"])
+	table.PtNums = getIntData(rawMap["ptNums"])
+	table.PublicPtNums = getIntData(rawMap["publicPtNums"])
+	table.PrivatePtNums = getIntData(rawMap["privatePtNums"])
 
 	return table, nil
 }

@@ -22,6 +22,9 @@ func InstallTopoAnalysisRouter(router *gin.Engine, srv *service.Service) {
 	router.GET("/color/getPowerSupplyRangeColor", topoCtrl.getPowerSupplyRangeColor)
 	router.POST("/color/linkGraphIslandColorSimulation", topoCtrl.linkGraphIslandColorSimulation)
 
+	// 合环分析（合环路径着色节点）
+	router.GET("/color/closeRingColor", topoCtrl.analysisCloseRing)
+
 	// 原图形服务
 	router.GET("/graph/getBaseVoltageMap", topoCtrl.getBaseVoltageMap)
 	router.GET("/graph/getPSRTypeMap", topoCtrl.getPSRTypeMap)
@@ -364,6 +367,30 @@ func (c *topoController) queryGraphById(ctx *gin.Context) {
 		graphLevel = enums.LevelOne
 	}
 	result, err := c.srv.TopoToolbox().QueryGraphById(ctx, graphId, graphLevel)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// analysisCloseRing 合环分析
+// @Summary 合环分析（合环路径着色节点）
+// @Description 遍历图中所有出线开关，沿闭合开关搜索至对侧出线开关，返回所有当前处于合环运行状态的路径节点（供前端着色）。对应 Java analysisCloseRing。
+// @Tags 拓扑分析
+// @Accept json
+// @Produce json
+// @Param graphId query string true "图形ID"
+// @Success 200 {object} response.DasResponse{data=[]api.CloseRingNodeDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /color/closeRingColor [get]
+func (c *topoController) analysisCloseRing(ctx *gin.Context) {
+	graphId := ctx.Query("graphId")
+	if graphId == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "graphId不能为空"), nil)
+		return
+	}
+	result, err := c.srv.TopoAnalysisService().AnalysisCloseRing(ctx, graphId)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

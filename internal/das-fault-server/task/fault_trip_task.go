@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
@@ -275,6 +276,23 @@ func (t *TripTask) Run() {
 	// 时间格式化 yyyy/MM/dd HH:mm:ss.SSS
 	strFaHappenTime := time.UnixMilli(tripTime).Format("2006-01-02 15:04:05.000")
 
+	// ptNums：跳闸开关下游所有节点中配电变压器(PT)的数量
+	// publicPtNums/privatePtNums：按名称含"公变"/"专变"区分的公变/专变数量
+	ptNums := 0
+	publicPtNums := 0
+	privatePtNums := 0
+	for _, node := range topoFaData.Nodes {
+		if node == nil || node.Type != constant.EQUIPMENT_PT {
+			continue
+		}
+		ptNums++
+		if strings.Contains(node.Name, "公变") {
+			publicPtNums++
+		} else if strings.Contains(node.Name, "专变") {
+			privatePtNums++
+		}
+	}
+
 	mapFaultRecord := make(map[string]interface{})
 	mapFaultRecord["logintime"] = tripTime
 	mapFaultRecord["recordid"] = strFaultRecordId
@@ -290,6 +308,9 @@ func (t *TripTask) Run() {
 	mapFaultRecord["stationid"] = stationMrid
 	mapFaultRecord["tripequipname"] = equipmentName
 	mapFaultRecord["ziyusuccess"] = 0
+	mapFaultRecord["ptNums"] = ptNums
+	mapFaultRecord["publicPtNums"] = publicPtNums
+	mapFaultRecord["privatePtNums"] = privatePtNums
 
 	// 获取线路配置
 	faultConfigParamDTO := &api.FaultConfigParamDTO{LineID: feederMrid}
