@@ -62,12 +62,15 @@ func newFaultRecoveryRecordService(
 }
 
 // QueryFaultRecoveryRecordPage 分页查询故障自愈记录
+//
+// region 过滤值以 dto.RegionId（请求体业务字段）为准，缺失时回退到传输层 header。
+// 历史实现只认 header，导致调用方在 body 里传 regionId 被静默丢弃。
 func (s *faultRecoveryRecordService) QueryFaultRecoveryRecordPage(
 	ctx context.Context,
 	dto *api.FaultRecoveryRecordPageReqDTO,
 	region string,
 ) ([]*api.FaultRecoveryRecordDTO, int, error) {
-	conds := buildFaultRecoveryRecordQueryConds(dto, region)
+	conds := buildFaultRecoveryRecordQueryConds(dto, resolveRegion(dto.RegionId, region))
 
 	list, total, err := s.faultRecoveryRecordRepo.Page(ctx, dto.PageIndex, dto.PageSize, conds...)
 	if err != nil {
@@ -98,6 +101,19 @@ func (s *faultRecoveryRecordService) QueryExecutingRecoveryRecordList(
 	}
 
 	return dtoList, nil
+}
+
+// resolveRegion 确定区域过滤值：优先请求体中的业务字段 RegionId，
+// 为空时回退到 header（兼容仅透传 header、body 不带 regionId 的既有调用方）。
+//
+// 注意：t_fault_recovery_record.region_id 落库写的是 subregion mrid
+// （见 task/fault_trip_task.go 中 FaultInfoDTO.RegionId = subregionMrid），
+// 所以调用方传进来的 RegionId 语义上就是子区域标识，与本列直接对齐。
+func resolveRegion(dtoRegionId, headerRegion string) string {
+	if v := strings.TrimSpace(dtoRegionId); v != "" {
+		return v
+	}
+	return strings.TrimSpace(headerRegion)
 }
 
 // buildFaultRecoveryRecordQueryConds 构建分页查询条件

@@ -109,18 +109,26 @@ func (s *historyAlarmService) QueryHistoryAlarmPage(c *gin.Context, alarmRequest
 	return s.repo.QueryHistoryAlarmPage(c, alarmRequest)
 }
 
-// GetByConditionForSOE SOE 统一历史专用：不分页，一次拉满 SOEMergeLimitAlarm 条。
+// GetByConditionForSOE SOE 统一历史专用：固定 page=1，取前 limit 条。
 //
-// 为什么不复用 QueryHistoryAlarmPage 让 caller 传 pageSize=10000？
-//  1. 防止其他业务误传超大 pageSize 把内存打爆；
+// limit 由 unifiedHistoryService 按 need = pageIndex*pageSize 传入（已与
+// SOEMergeLimitAlarm 取 min）。为什么不复用 QueryHistoryAlarmPage 让 caller 直接
+// 传 pageSize？
+//  1. 统一收口在此，防止其他业务误传超大 pageSize 把内存打爆；
 //  2. 表达"这是给 SOE 聚合用的内部入口"的意图。
 //
-// 上限常量见 service 包 SOEMergeLimitAlarm。
-func (s *historyAlarmService) GetByConditionForSOE(c *gin.Context, src *api.AlarmRequest) ([]*api.HistoryAlarmVO, int64, error) {
+// 返回的 total 是过滤条件命中的真实总数（用于 SOE 汇总 total），不是拉取条数。
+func (s *historyAlarmService) GetByConditionForSOE(c *gin.Context, src *api.AlarmRequest, limit int64) ([]*api.HistoryAlarmVO, int64, error) {
+	if limit <= 0 {
+		return []*api.HistoryAlarmVO{}, 0, nil
+	}
+	if limit > SOEMergeLimitAlarm {
+		limit = SOEMergeLimitAlarm
+	}
 	// 拷贝一份，避免污染调用方
 	req := *src
 	req.PageIndex = 1
-	req.PageSize = SOEMergeLimitAlarm
+	req.PageSize = int(limit)
 	return s.repo.QueryHistoryAlarmPage(c, &req)
 }
 
