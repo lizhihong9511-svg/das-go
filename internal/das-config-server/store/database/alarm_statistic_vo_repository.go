@@ -2,6 +2,8 @@ package database
 
 import (
 	"fmt"
+	"strings"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"github.com/gin-gonic/gin"
@@ -25,14 +27,19 @@ func (r *alarmStatisticVORepository) AlarmStatistic(c *gin.Context) (*alarm_stat
 	var result alarm_statistic.AlarmStatisticVO
 
 	sql := `
-		SELECT COUNT(*) AS allType,
+		SELECT COUNT(*) AS all_type,
 			   COUNT(CASE WHEN alarm_category LIKE '%1%' THEN 1 END) AS accident,
 			   COUNT(CASE WHEN alarm_category LIKE '%2%' THEN 1 END) AS abnormal,
-			   COUNT(CASE WHEN alarm_category LIKE '%3%' THEN 1 END) AS overLimit,
+			   COUNT(CASE WHEN alarm_category LIKE '%3%' THEN 1 END) AS over_limit,
 			   COUNT(CASE WHEN alarm_category LIKE '%4%' THEN 1 END) AS displacement,
 			   COUNT(CASE WHEN alarm_category LIKE '%5%' THEN 1 END) AS inform
 		FROM "yfk_history"."t_history_alarm"
 	`
+
+	if r.db.Dialector.Name() == "sqlite" {
+		// SQLite 没有 schema 概念，告警历史表在 config 数据源内，不带库名前缀。
+		sql = strings.ReplaceAll(sql, `"yfk_history"."t_history_alarm"`, `"t_history_alarm"`)
+	}
 
 	if err := r.db.WithContext(c).Raw(sql).Scan(&result).Error; err != nil {
 		return nil, fmt.Errorf("查询告警统计数据失败: %w", err)
@@ -46,10 +53,10 @@ func (r *alarmStatisticVORepository) AlarmStatisticQuery(c *gin.Context, subregi
 	var result alarm_statistic.AlarmStatisticVO
 
 	sql := `
-		SELECT COUNT(*) AS allType,
+		SELECT COUNT(*) AS all_type,
 			   COUNT(CASE WHEN alarm_category LIKE '%1%' THEN 1 END) AS accident,
 			   COUNT(CASE WHEN alarm_category LIKE '%2%' THEN 1 END) AS abnormal,
-			   COUNT(CASE WHEN alarm_category LIKE '%3%' THEN 1 END) AS overLimit,
+			   COUNT(CASE WHEN alarm_category LIKE '%3%' THEN 1 END) AS over_limit,
 			   COUNT(CASE WHEN alarm_category LIKE '%4%' THEN 1 END) AS displacement,
 			   COUNT(CASE WHEN alarm_category LIKE '%5%' THEN 1 END) AS inform
 		FROM "yfk_history"."t_history_alarm"
@@ -81,6 +88,11 @@ func (r *alarmStatisticVORepository) AlarmStatisticQuery(c *gin.Context, subregi
 	if endTime != 0 {
 		sql += " AND time <= ?"
 		args = append(args, endTime)
+	}
+
+	if r.db.Dialector.Name() == "sqlite" {
+		// SQLite 没有 schema 概念，告警历史表在 config 数据源内，不带库名前缀。
+		sql = strings.ReplaceAll(sql, `"yfk_history"."t_history_alarm"`, `"t_history_alarm"`)
 	}
 
 	if err := r.db.WithContext(c).Raw(sql, args...).Scan(&result).Error; err != nil {
