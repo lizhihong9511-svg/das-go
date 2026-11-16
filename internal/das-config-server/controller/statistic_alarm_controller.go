@@ -139,20 +139,19 @@ func (ctrl *StatisticAlarmController) AlarmStatisticQuery(context *gin.Context) 
 	// 1. 解析请求参数
 	var req api.AlarmRequest
 	if err := context.ShouldBindJSON(&req); err != nil {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("请求参数解析失败: "+err.Error()))
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
 
 	// 2. 调用服务层获取告警统计数据
 	result, err := ctrl.statisticAlarmService.AlarmStatisticQuery(context, &req)
 	if err != nil {
-		// Service 层返回错误，包装成 ResultData 失败响应
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
 
 	// 3. 返回成功结果
-	response.WriteYfkResponse(context, nil, common.SuccessData(result))
+	response.WriteYfkResponse(context, nil, result)
 }
 
 func (ctrl *StatisticAlarmController) GetZoneAreaErrors(context *gin.Context) {
