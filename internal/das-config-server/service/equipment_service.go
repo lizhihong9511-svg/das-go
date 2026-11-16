@@ -3366,7 +3366,9 @@ func (s *equipmentService) processYxBatch(c *gin.Context, points []*common.Model
 	}
 	// 批量保存或更新
 	if len(yxs) > 0 {
-		s.srv.ScadaYxService().SaveOrUpdateBatch(c, yxs)
+		if _, err := s.srv.ScadaYxService().SaveOrUpdateBatch(c, yxs); err != nil {
+			log.Errorf("【设备实例-%s】批量保存SCADA遥信点失败: %v", equipmentName, err)
+		}
 	}
 
 	// 4. 处理告警配置
