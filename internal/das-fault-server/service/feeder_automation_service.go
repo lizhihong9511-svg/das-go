@@ -1392,19 +1392,8 @@ func (s *feederAutomationService) FaultLogInfoByFaultId(ctx context.Context, fau
 	faultLogInfoVO.OutagePubTransNum = faultLogInfoVO.AffectedPubTransNum
 	faultLogInfoVO.OutagePriTransNum = faultLogInfoVO.AffectedPriTransNum
 
-	// 转供成功判定：存在LOAD_SHIFT操作票且全部已执行，才做 停电 = 受影响 - 转供 的相减
-	loadShiftCount := 0
-	loadShiftAllExecuted := true
-	for _, operation := range operations {
-		if operation.ProcessType != enums.ProcessTypeLoadShift {
-			continue
-		}
-		loadShiftCount++
-		if operation.OperateResult != enums.OperateResultExecuted {
-			loadShiftAllExecuted = false
-		}
-	}
-	if loadShiftCount > 0 && loadShiftAllExecuted {
+	// 转供成功判定：故障自愈记录操作结果为已执行，才做 停电 = 受影响 - 转供 的相减
+	if faultRecoveryRecord.OperateResult == enums.OperateResultExecuted {
 		// 从Redis获取已选转供方案的公变/专变数量
 		schemeSetKey := constant.FA_LOAD_TRANSFER_SCHEME + ":" + faultId
 		schemeKeys, err := s.redisClientDB1.SMembers(ctx, schemeSetKey).Result()
