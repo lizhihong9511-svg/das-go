@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -13,9 +15,12 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	faultapi "git.utapp.cn/das-go/internal/das-fault-server/api"
 	faultenums "git.utapp.cn/das-go/internal/das-fault-server/enums"
+	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+	redisbase "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // soeTimeLayout SOE 时间格式，与 Java DateTimeFormatter "yyyy-MM-dd HH:mm:ss" 一致。
@@ -25,14 +30,18 @@ type unifiedHistoryService struct {
 	historyAlarmService   srv_interface.HistoryAlarmService
 	historyOperateService srv_interface.HistoryOperateService
 	faultClient           httpclient.FaultClient
+	// redisCli 基础数据缓存（DB0），用于批量补齐操作记录的设备名称。
+	redisCli *redisbase.Redis
 }
 
 // newUnifiedHistoryService 构造 SOE 统一历史服务。
 func newUnifiedHistoryService(srv srv_interface.Service) srv_interface.UnifiedHistoryService {
+	redisCli, _ := datasource.GetRedisManager().GetClient("DB0")
 	return &unifiedHistoryService{
 		historyAlarmService:   srv.HistoryAlarmService(),
 		historyOperateService: srv.HistoryOperateService(),
 		faultClient:           httpclient.NewFaultClient(),
+		redisCli:              redisCli,
 	}
 }
 
@@ -130,11 +139,15 @@ func (s *unifiedHistoryService) QuerySOERecord(
 	operateTruncated := operateTotal > int64(len(operateRows))
 
 	// === 5. 三源转统一 DTO ===
+	// 上游未带名称的记录（操作源只落 mrid；告警/故障源部分字段为空）从 Redis 批量补齐：
+	// 设备 / 厂站 / 馈线各一次 pipeline，成本与记录条数无关。
+	names := s.loadSoeNames(ctx.Request.Context(), alarmVOs, operateRows, faultRows)
+
 	all := make([]*history.UnifiedHistoryRecordDTO, 0,
 		len(alarmVOs)+len(operateRows)+len(faultRows))
-	all = append(all, s.convertAlarms(alarmVOs)...)
-	all = append(all, s.convertOperates(operateRows)...)
-	all = append(all, s.convertFaults(faultRows)...)
+	all = append(all, s.convertAlarms(alarmVOs, names)...)
+	all = append(all, s.convertOperates(operateRows, names)...)
+	all = append(all, s.convertFaults(faultRows, names)...)
 
 	// === 6. 内存按 time 全局归并排序（倒序，最新在前；null 排末尾）===
 	sort.SliceStable(all, func(i, j int) bool {
@@ -295,6 +308,7 @@ func (s *unifiedHistoryService) buildFaultRequest(req *history.UnifiedHistoryReq
 // 此处统一做 nil 安全解引用，任一字段为空降级为零值。
 func (s *unifiedHistoryService) convertAlarms(
 	vos []*api.HistoryAlarmVO,
+	names soeNameIndex,
 ) []*history.UnifiedHistoryRecordDTO {
 	out := make([]*history.UnifiedHistoryRecordDTO, 0, len(vos))
 	for _, v := range vos {
@@ -304,7 +318,10 @@ func (s *unifiedHistoryService) convertAlarms(
 		rec := &history.UnifiedHistoryRecordDTO{
 			SourceTypeName: "告警",
 			EquipmentName:  derefStr(v.EquipmentName),
-			Content:        derefStr(v.Content),
+			// 告警源本身带厂站/馈线名称，为空时再用 mrid 回查 Redis 兜底
+			StationName: firstNonEmptyStr(derefStr(v.StationName), names.station[derefStr(v.StationMrid)]),
+			FeederName:  firstNonEmptyStr(derefStr(v.FeederName), names.feeder[derefStr(v.FeederMrid)]),
+			Content:     derefStr(v.Content),
 		}
 		if v.Id != nil {
 			rec.Id = strconv.FormatInt(*v.Id, 10)
@@ -319,9 +336,123 @@ func (s *unifiedHistoryService) convertAlarms(
 	return out
 }
 
+// soeNameIndex SOE 记录展示名称索引（mrid -> name）。
+type soeNameIndex struct {
+	equipment map[string]string
+	station   map[string]string
+	feeder    map[string]string
+}
+
+// loadSoeNames 批量补齐三源记录展示所需的设备 / 厂站 / 馈线名称。
+//
+// 只收集"上游确实没有名称"的 mrid（操作源恒无名称，告警/故障源部分字段可能为空），
+// 三类名称各走一次 pipeline（共 3 次往返），不随记录条数线性增长。
+func (s *unifiedHistoryService) loadSoeNames(
+	ctx context.Context,
+	alarmVOs []*api.HistoryAlarmVO,
+	operateRows []*thistoryoperate.THistoryOperate,
+	faultRows []*faultapi.FaultRecoveryRecordDTO,
+) soeNameIndex {
+	equipmentMrids := make([]string, 0, len(operateRows))
+	stationMrids := make([]string, 0, len(alarmVOs)+len(operateRows)+len(faultRows))
+	feederMrids := make([]string, 0, len(alarmVOs)+len(operateRows)+len(faultRows))
+
+	for _, v := range alarmVOs {
+		if v == nil {
+			continue
+		}
+		if derefStr(v.StationName) == "" {
+			stationMrids = append(stationMrids, derefStr(v.StationMrid))
+		}
+		if derefStr(v.FeederName) == "" {
+			feederMrids = append(feederMrids, derefStr(v.FeederMrid))
+		}
+	}
+	for _, r := range operateRows {
+		if r == nil {
+			continue
+		}
+		equipmentMrids = append(equipmentMrids, r.EquipmentMrid)
+		stationMrids = append(stationMrids, r.StationMrid)
+		feederMrids = append(feederMrids, r.FeederMrid)
+	}
+	for _, f := range faultRows {
+		if f == nil {
+			continue
+		}
+		if f.StationName == "" {
+			stationMrids = append(stationMrids, f.StationId)
+		}
+		if f.FeederName == "" {
+			feederMrids = append(feederMrids, f.FeederId)
+		}
+	}
+
+	return soeNameIndex{
+		equipment: s.loadHashNames(ctx, "t_base_equipment:", equipmentMrids),
+		station:   s.loadHashNames(ctx, "t_base_station:", stationMrids),
+		feeder:    s.loadHashNames(ctx, "t_base_feeder:", feederMrids),
+	}
+}
+
+// loadHashNames 批量读 Redis Hash 的 name 字段（key = keyPrefix + mrid）。
+//
+// 所有 mrid 合成一次 pipeline，避免逐行查库的 N+1；
+// Redis 未初始化 / key 不存在 / 字段为空 一律降级（该 mrid 不出现在返回 map 中），
+// 由调用方回退为 mrid，保证接口不因缓存缺失而失败。
+func (s *unifiedHistoryService) loadHashNames(
+	ctx context.Context,
+	keyPrefix string,
+	mrids []string,
+) map[string]string {
+	names := make(map[string]string, len(mrids))
+	if s.redisCli == nil {
+		return names
+	}
+	targets := dedupNonEmpty(mrids)
+	if len(targets) == 0 {
+		return names
+	}
+
+	pipe := s.redisCli.Client.Pipeline()
+	cmds := make([]*goredis.StringCmd, len(targets))
+	for i, mrid := range targets {
+		cmds[i] = pipe.HGet(ctx, keyPrefix+mrid, "name")
+	}
+	// key/field 不存在时 Exec 返回 redis.Nil，属预期情况，逐条取结果即可
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		log.Warnf("unifiedHistory: 批量获取名称失败（key 前缀 %s），名称降级为 MRID: %v", keyPrefix, err)
+		return names
+	}
+	for i, mrid := range targets {
+		if name, err := cmds[i].Result(); err == nil && name != "" {
+			names[mrid] = name
+		}
+	}
+	return names
+}
+
+// dedupNonEmpty 去重并剔除空串，保持首次出现顺序。
+func dedupNonEmpty(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		if v == "" {
+			continue
+		}
+		if _, ok := seen[v]; ok {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	return out
+}
+
 // convertOperates 操作记录 -> 统一 DTO。
 func (s *unifiedHistoryService) convertOperates(
 	rows []*thistoryoperate.THistoryOperate,
+	names soeNameIndex,
 ) []*history.UnifiedHistoryRecordDTO {
 	out := make([]*history.UnifiedHistoryRecordDTO, 0, len(rows))
 	for _, r := range rows {
@@ -331,9 +462,11 @@ func (s *unifiedHistoryService) convertOperates(
 		rec := &history.UnifiedHistoryRecordDTO{
 			Id:             strconv.FormatInt(r.Id, 10),
 			SourceTypeName: "操作",
-			// Java 调 getEquipmentName(equipmentMrid)；Go 侧该表无名称列，
-			// 回退用 MRID，避免逐行再查设备表（N+1）。
-			EquipmentName: r.EquipmentMrid,
+			// t_history_operate 只存 mrid；设备/厂站/馈线名称由 Redis 批量补齐，
+			// 缓存缺失时回退 mrid（对齐 Java getEquipmentName 的降级行为）。
+			EquipmentName: firstNonEmptyStr(names.equipment[r.EquipmentMrid], r.EquipmentMrid),
+			StationName:   firstNonEmptyStr(names.station[r.StationMrid], r.StationMrid),
+			FeederName:    firstNonEmptyStr(names.feeder[r.FeederMrid], r.FeederMrid),
 			Content: fmt.Sprintf("%s，操作人：%s，控制参数：%s，下发数值：%s",
 				r.Content, r.Operator, r.Params, r.Value),
 		}
@@ -350,6 +483,7 @@ func (s *unifiedHistoryService) convertOperates(
 // convertFaults 故障记录 -> 统一 DTO。
 func (s *unifiedHistoryService) convertFaults(
 	rows []*faultapi.FaultRecoveryRecordDTO,
+	names soeNameIndex,
 ) []*history.UnifiedHistoryRecordDTO {
 	out := make([]*history.UnifiedHistoryRecordDTO, 0, len(rows))
 	for _, f := range rows {
@@ -362,7 +496,10 @@ func (s *unifiedHistoryService) convertFaults(
 			// Java: getEquipmentName(fault.getTripGateId())；Go 侧 DTO 无跳闸开关名字段，
 			// 按可用性优先级回退：线路名 -> 变电站名 -> 跳闸开关MRID。
 			EquipmentName: firstNonEmptyStr(f.FeederName, f.StationName, f.TripGateId),
-			Content:       f.StartCondition,
+			// 故障记录自带厂站/馈线名称，为空时再用 id 回查 Redis 兜底
+			StationName: firstNonEmptyStr(f.StationName, names.station[f.StationId]),
+			FeederName:  firstNonEmptyStr(f.FeederName, names.feeder[f.FeederId]),
+			Content:     f.StartCondition,
 		}
 		if ms, ok := parseFaultCreateTimeMs(f.CreateTime); ok {
 			t := ms
