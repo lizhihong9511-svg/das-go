@@ -60,6 +60,8 @@ type SectionRecordService interface {
 	UpdateYxData(ctx context.Context, req *api.SectionYxDataDTO) (bool, error)
 	// GetYxData 查询遥信数据（对应Java SectionYxDataServiceImpl.getYxData）
 	GetYxData(ctx context.Context, req *api.SectionYxDataDTO) (*api.SectionYxData, error)
+	// GetSectionDeviceHangTagList 获取设备挂牌断面数据列表（对应Java SectionDeviceHangTagImpl.getSectionDeviceHangTagList）
+	GetSectionDeviceHangTagList(ctx context.Context, req *api.DeviceHangTagDTO) ([]*api.SectionDeviceHangTag, error)
 	// DeleteSection 删除断面（对应Java deleteSection，仅删除Go侧保存断面涉及的表）
 	DeleteSection(ctx context.Context, sectionId string) (bool, error)
 }
@@ -590,6 +592,19 @@ func (s *sectionRecordService) GetYxData(ctx context.Context, req *api.SectionYx
 		return nil, errors.WithCode(code.ErrBusinessCode, "未找到该遥信断面记录")
 	}
 	return list[0], nil
+}
+
+// GetSectionDeviceHangTagList 获取设备挂牌断面数据列表
+// 对应Java SectionDeviceHangTagImpl.getSectionDeviceHangTagList：按sectionId+equipmentMrid精确查询
+func (s *sectionRecordService) GetSectionDeviceHangTagList(ctx context.Context, req *api.DeviceHangTagDTO) ([]*api.SectionDeviceHangTag, error) {
+	if req == nil || strings.TrimSpace(req.SectionId) == "" || strings.TrimSpace(req.EquipmentMrid) == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "断面id和设备Mrid不能为空!")
+	}
+	list, err := s.store.SectionDeviceHangTagRepository().GetBySectionIdAndEquipmentMrid(ctx, req.SectionId, req.EquipmentMrid)
+	if err != nil {
+		return nil, errors.WithCode(code.ErrBusinessCode, "查询设备挂牌断面数据失败: %v", err)
+	}
+	return list, nil
 }
 
 // DeleteSection 删除断面

@@ -32,6 +32,7 @@ func InstallBasicSectionRouter(router *gin.Engine) {
 	g.GET("/getYcDataList", ctrl.getYcDataList)
 	g.POST("/updateYxData", ctrl.updateYxData)
 	g.POST("/getYxData", ctrl.getYxData)
+	g.POST("/getSectionDeviceHangTagList", ctrl.getSectionDeviceHangTagList)
 	g.GET("/deleteSection", ctrl.deleteSection)
 	// g.POST("/saveDeviceHangTagSection", ctrl.saveDeviceHangTagSection)
 	// g.POST("/deleteDeviceHangTagSection", ctrl.deleteDeviceHangTagSection)
@@ -142,6 +143,29 @@ func (c *BasicSectionController) getYxData(ctx *gin.Context) {
 		return
 	}
 	result, err := c.sectionRecordService.GetYxData(ctx, &req)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// getSectionDeviceHangTagList 获取设备挂牌断面数据列表
+// @Summary     获取设备挂牌断面数据列表
+// @Description 按断面id+设备mrid查询挂牌断面数据列表（对齐Java SectionDeviceHangTagController#getSectionDeviceHangTagList）
+// @Tags        运行操作断面管理
+// @Accept      json
+// @Produce     json
+// @Param       body body api.DeviceHangTagDTO true "设备挂牌查询参数"
+// @Success     200 {object} response.DasResponse{data=[]api.SectionDeviceHangTag} "设备挂牌断面数据列表"
+// @Router      /basic/section/getSectionDeviceHangTagList [post]
+func (c *BasicSectionController) getSectionDeviceHangTagList(ctx *gin.Context) {
+	var req api.DeviceHangTagDTO
+	if err := ctx.ShouldBindBodyWithJSON(&req); err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	result, err := c.sectionRecordService.GetSectionDeviceHangTagList(ctx, &req)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return
