@@ -2713,7 +2713,7 @@ func (s *equipmentService) AddEquipmentAndCaseRPC(c *gin.Context, e *equipment.A
 	if addPointFlag {
 		//异步方法
 		go func() {
-			_, _ = s.DeleteScadaByMrid(c, e.Mrid)
+			_, _ = s.DeleteScadaByModelCase(c, e.Mrid)
 			res, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
 			if !res {
 				log.Info("自动添加设备点表失败")
@@ -2837,7 +2837,7 @@ func (s *equipmentService) AddEquipmentAndCase(c *gin.Context, addEquipmentAndCa
 	if *addPointFlag {
 		//异步方法
 		go func() {
-			_, _ = s.DeleteScadaByMrid(c, equipmentEntity.Mrid)
+			_, _ = s.DeleteScadaByModelCase(c, equipmentEntity.Mrid)
 			res, _ := s.AutoAddAcqScadaSync(c, *addEquipmentAndCase)
 			if !res {
 				log.Info("自动添加设备点表失败")
@@ -2961,6 +2961,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equip
 		PsrtypeId:      baseEquipmentSmalltype.PsrtypeID,
 		ShapeType:      baseEquipmentSmalltype.ShapeType,
 		AttributeModel: baseEquipmentSmalltype.AttributeModel,
+		EquipmentType:  baseEquipmentSmalltype.EquipmentType,
 	}
 	if baseEquipmentSmalltype.ObjectModel != "" {
 		_ = s.xmlUtil.ParseXMLToModel(baseEquipmentSmalltype.ObjectModel, &baseEquipmentSmalltypeDto.XmlTypeDto)
@@ -2976,7 +2977,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherRPC(c *gin.Context, e *equip
 	if addPointFlag {
 		//异步方法
 		go func() {
-			_, _ = s.DeleteScadaByMrid(c, e.Mrid)
+			_, _ = s.DeleteScadaByModelCase(c, e.Mrid)
 			res, _ := s.AutoAddAcqScadaSync(c, addEquipmentAndCase)
 			if !res {
 				log.Info("自动添加设备点表失败")
@@ -3084,7 +3085,7 @@ func (s *equipmentService) AddEquipmentAndCaseCipherNew(c *gin.Context, addEquip
 	if addPointFlag {
 		//异步方法
 		go func() {
-			_, _ = s.DeleteScadaByMrid(c, equipmentEntity.Mrid)
+			_, _ = s.DeleteScadaByModelCase(c, equipmentEntity.Mrid)
 			res, _ := s.AutoAddAcqScadaSync(c, *addEquipmentAndCase)
 			if !res {
 				log.Info("自动添加设备点表失败")
