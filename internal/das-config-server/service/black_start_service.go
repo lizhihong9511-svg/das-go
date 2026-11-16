@@ -680,6 +680,7 @@ func (b *blackStartService) StartGridConnection(c *gin.Context, microgridMrid st
 	if microgridMrid == "" {
 		return errors.WithCode(code.ErrBusinessCode, "微网Mrid不能为空")
 	}
+	log.Warnf("开始手动执行并网流程：microgridMrid=%s")
 	b.OnlineProcess(c, microgridMrid)
 	return nil
 }

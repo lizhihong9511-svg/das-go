@@ -3792,6 +3792,10 @@ func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.Mod
 		if dto.Modulus != nil {
 			modules = int32(*dto.Modulus)
 		}
+		tempType := int32(1)
+		if dto.Type != nil {
+			tempType = int32(*dto.Type)
+		}
 		set := &tscadaset.TScadaSet{
 			Mrid:            dto.Mrid,
 			Name:            dto.Name,
@@ -3799,7 +3803,7 @@ func (s *equipmentService) processSetBatch(c *gin.Context, setting []*common.Mod
 			Prefix:          &dto.Prefix,
 			StationMrid:     dto.StationMrid,
 			EquipmentMrid:   &dto.EquipmentMrid,
-			Type:            1,
+			Type:            tempType,
 			ManualFlag:      temp,
 			ControlFlag:     temp,
 			ModelIndex:      dto.ModelIndex,
@@ -3852,6 +3856,7 @@ func (s *equipmentService) processDdBatch(c *gin.Context, accumulate []*common.M
 			Accuracy:      &tempAccuracy,
 			Modulus:       dto.Modulus,
 			UnitText:      &dto.UnitText,
+			Type:          dto.Type,
 		}
 		dds = append(dds, dd)
 	}
