@@ -172,6 +172,8 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 			faultIsolationOperations = append(faultIsolationOperations, op)
 		}
 	}
+	// 重试去重：同一设备+同一操作内容仅保留最新一条（重试成功后剔除之前失败的记录）
+	faultIsolationOperations = dedupLatestOperations(faultIsolationOperations)
 
 	shouldWriteIsolation := len(faultIsolationOperations) > 0
 	shouldWriteIsolationDesc := "无隔离开关条件"
@@ -215,6 +217,8 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 			loadShiftOperations = append(loadShiftOperations, op)
 		}
 	}
+	// 重试去重
+	loadShiftOperations = dedupLatestOperations(loadShiftOperations)
 
 	// 上游 / 下游
 	var faultUpstreamOperations []*api.Operation
@@ -300,6 +304,8 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 			faultRecoveryOperations = append(faultRecoveryOperations, op)
 		}
 	}
+	// 重试去重
+	faultRecoveryOperations = dedupLatestOperations(faultRecoveryOperations)
 	if len(faultRecoveryOperations) > 0 {
 		faultStage = make(map[string]struct{})
 		faultStage[constant.ZIYUEND] = struct{}{}
@@ -330,6 +336,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	}
 
 	// ====================== 处理进行中的操作 ======================
+	// 均需重试去重：同一操作只按最新一条记录判定状态，避免残留的旧未执行/执行中记录误标阶段
 	// 上游隔离
 	var upIsolateOperations []*api.Operation
 	for _, o := range operations {
@@ -337,6 +344,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 			upIsolateOperations = append(upIsolateOperations, o)
 		}
 	}
+	upIsolateOperations = dedupLatestOperations(upIsolateOperations)
 	for _, o := range upIsolateOperations {
 		if o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting { // UN_EXECUTE / EXECUTING
 			faultStage[constant.UPINSULATE] = struct{}{}
@@ -350,6 +358,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 			downIsolateOperations = append(downIsolateOperations, o)
 		}
 	}
+	downIsolateOperations = dedupLatestOperations(downIsolateOperations)
 	for _, o := range downIsolateOperations {
 		if o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting { // UN_EXECUTE / EXECUTING
 			faultStage[constant.DOINSULATE] = struct{}{}
@@ -357,9 +366,15 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	}
 
 	// 上游复电存在未执行/执行中操作时，补标UPRECOVER阶段
+	var upRecoverOperations []*api.Operation
 	for _, o := range operations {
-		if o.OperateArea == enums.OperateAreaFaultUpstream && // FAULT_UPSTREAM
-			(o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting) {
+		if o.OperateArea == enums.OperateAreaFaultUpstream { // FAULT_UPSTREAM
+			upRecoverOperations = append(upRecoverOperations, o)
+		}
+	}
+	upRecoverOperations = dedupLatestOperations(upRecoverOperations)
+	for _, o := range upRecoverOperations {
+		if o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting {
 			faultStage[constant.UPRECOVER] = struct{}{}
 		}
 	}
@@ -624,58 +639,77 @@ func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Conte
 		log.Error("faultId为空")
 		return nil, errors.WithCode(code.ErrBusinessCode, "faultId为空")
 	}
-
 	// 查询操作票
 	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
 	if err != nil {
 		log.Error("查询操作票失败", zap.Error(err), zap.String("faultId", faultId))
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询操作票失败: %v", err)
 	}
-
-	// 仅保留已选择(BlockSchemeSelected=1)的操作票，并按创建时间升序
+	// 仅保留已选择(BlockSchemeSelected=1)的操作票
 	selectedList := make([]*api.Operation, 0, len(operationList))
 	for _, op := range operationList {
 		if op != nil && op.BlockSchemeSelected == 1 {
 			selectedList = append(selectedList, op)
 		}
 	}
-	sort.Slice(selectedList, func(i, j int) bool {
-		if selectedList[i].CreateTime == nil || selectedList[j].CreateTime == nil {
-			// 空时间排最后
-			return selectedList[i].CreateTime != nil
-		}
-		return selectedList[i].CreateTime.Before(*selectedList[j].CreateTime)
-	})
-
-	// 按执行状态分组
-	groupedByResult := make(map[enums.OperateResultEnum][]*api.Operation)
+	// 按操作区域(OperateArea)分组
+	groupedByArea := make(map[enums.OperateAreaEnum][]*api.Operation)
 	for _, op := range selectedList {
-		groupedByResult[op.OperateResult] = append(groupedByResult[op.OperateResult], op)
+		groupedByArea[op.OperateArea] = append(groupedByArea[op.OperateArea], op)
 	}
+
+	// 操作区域固定顺序：识别故障区域 → 故障区间隔离 → 上游隔离 → 下游隔离 →
+	// 上游恢复 → 下游恢复 → 故障前状态恢复 → 独立供电
+	areaOrder := []enums.OperateAreaEnum{
+		enums.OperateAreaFaultArea,
+		enums.OperateAreaFaultIsolation,
+		enums.OperateAreaFaultUpIsolation,
+		enums.OperateAreaFaultDownIsolation,
+		enums.OperateAreaFaultUpstream,
+		enums.OperateAreaFaultDownstream,
+		enums.OperateAreaPowerLossInterval,
+		enums.OperateAreaIndependentPowerSupply,
+	}
+
+	// 组内按创建时间升序（空时间排最后），按区域顺序拼接
 	result := make([]*api.Operation, 0, len(selectedList))
+	areaCounts := make([]zap.Field, 0, len(areaOrder)+1)
+	for _, area := range areaOrder {
+		group := groupedByArea[area]
+		if len(group) == 0 {
+			continue
+		}
+		sort.SliceStable(group, func(i, j int) bool {
+			if group[i].CreateTime == nil || group[j].CreateTime == nil {
+				return group[i].CreateTime != nil
+			}
+			return group[i].CreateTime.Before(*group[j].CreateTime)
+		})
+		result = append(result, group...)
+		areaCounts = append(areaCounts, zap.Int(string(area), len(group)))
+		delete(groupedByArea, area)
+	}
 
-	// 1. 已执行的（按transferBlockNo、blockOperationSeq排序）
-	executedList := groupedByResult[enums.OperateResultExecuted]
-	result = append(result, sortByTransferBlockNoAndSeq(executedList)...)
-
-	// 2. 执行失败的（按transferBlockNo、blockOperationSeq排序）
-	failedList := groupedByResult[enums.OperateResultExecuteFail]
-	result = append(result, sortByTransferBlockNoAndSeq(failedList)...)
-
-	// 3. 执行中的（按transferBlockNo、blockOperationSeq排序）
-	executingList := groupedByResult[enums.OperateResultExecuting]
-	result = append(result, sortByTransferBlockNoAndSeq(executingList)...)
-
-	// 4. 未执行的（按transferBlockNo、blockOperationSeq排序，分前合后）
-	unExecuteList := groupedByResult[enums.OperateResultUnExecute]
-	result = append(result, sortByOpenThenCloseWithTransferBlockNo(unExecuteList)...)
+	// 兜底：未知/空操作区域的操作票排在最后，避免丢失
+	unknownList := make([]*api.Operation, 0)
+	for _, group := range groupedByArea {
+		unknownList = append(unknownList, group...)
+	}
+	if len(unknownList) > 0 {
+		sort.SliceStable(unknownList, func(i, j int) bool {
+			if unknownList[i].CreateTime == nil || unknownList[j].CreateTime == nil {
+				return unknownList[i].CreateTime != nil
+			}
+			return unknownList[i].CreateTime.Before(*unknownList[j].CreateTime)
+		})
+		result = append(result, unknownList...)
+		areaCounts = append(areaCounts, zap.Int("unknownArea", len(unknownList)))
+		log.Warn("存在未知操作区域的操作票，已排在序列末尾",
+			zap.String("faultId", faultId), zap.Int("count", len(unknownList)))
+	}
 
 	log.Info("获取操作票顺序",
-		zap.Int("total", len(selectedList)),
-		zap.Int("executed", len(executedList)),
-		zap.Int("failed", len(failedList)),
-		zap.Int("executing", len(executingList)),
-		zap.Int("unExecute", len(unExecuteList)))
+		append([]zap.Field{zap.String("faultId", faultId), zap.Int("total", len(selectedList))}, areaCounts...)...)
 
 	return result, nil
 }
@@ -1527,6 +1561,43 @@ func ProcessOperationTime(operationsList []*api.Operation) string {
 		return ""
 	}
 	return ans.Format("2006-01-02 15:04:05.000")
+}
+
+// isNewerOperation 判断操作记录a是否比b更新（用于重试去重）：
+// 优先比较创建时间，其次操作版本号，最后更新时间
+func isNewerOperation(a, b *api.Operation) bool {
+	if a.CreateTime != nil && b.CreateTime != nil && !a.CreateTime.Equal(*b.CreateTime) {
+		return a.CreateTime.After(*b.CreateTime)
+	}
+	if a.OperationVersion != b.OperationVersion {
+		return a.OperationVersion > b.OperationVersion
+	}
+	if a.UpdateTime != nil && b.UpdateTime != nil {
+		return a.UpdateTime.After(*b.UpdateTime)
+	}
+	return false
+}
+
+// dedupLatestOperations 重试去重：同一设备+同一操作内容+同一操作阶段可能存在多条记录（重试前失败、重试后成功），
+// 仅保留最新一条，保持原列表顺序
+func dedupLatestOperations(list []*api.Operation) []*api.Operation {
+	operationKey := func(o *api.Operation) string {
+		return o.OperateArea.String() + ":" + o.DeviceID + ":" + string(o.OperateContent)
+	}
+	latestMap := make(map[string]*api.Operation)
+	for _, o := range list {
+		key := operationKey(o)
+		if prev, ok := latestMap[key]; !ok || isNewerOperation(o, prev) {
+			latestMap[key] = o
+		}
+	}
+	result := make([]*api.Operation, 0, len(list))
+	for _, o := range list {
+		if latestMap[operationKey(o)] == o {
+			result = append(result, o)
+		}
+	}
+	return result
 }
 
 // sortByTransferBlockNoAndSeq 按 transferBlockNo 升序，再按 blockOperationSeq 升序

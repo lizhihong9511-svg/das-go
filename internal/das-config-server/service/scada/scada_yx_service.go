@@ -9,6 +9,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"strings"
 )
@@ -292,16 +293,19 @@ func (s *scadaYxService) ListByIds(context *gin.Context, list []string) ([]*tsca
 func (s *scadaYxService) ListLeftJoin(c *gin.Context, mrid string) ([]string, error) {
 	return s.repo.ListLeftJoin(c, mrid)
 }
-func (s *scadaYxService) SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx) {
+func (s *scadaYxService) SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx) (bool, error) {
 	var mrids []string
 	for _, yx := range yxs {
 		mrids = append(mrids, yx.Mrid)
 	}
 	res, err := s.repo.SaveOrUpdateBatch(c, yxs)
 	if err != nil {
-		return
+		// 错误必须打印出来：原来这里直接 return，遥信点插不进去时现场查不到任何原因
+		log.Errorf("批量保存或更新遥信点失败, 数量: %d, 错误: %v", len(yxs), err)
+		return false, err
 	}
 	if res {
 		s.srv.BaseScadaService().SetSaveOrUpdateTmpRedis(c, mrids, scada_api.EDIT.GetOperation(), scada_api.UPDATE_YX.GetKey(), scada_api.TABLE_YX.GetTableName())
 	}
+	return res, nil
 }

@@ -19,6 +19,8 @@ type AggregatedTransferBlock struct {
 	TotalLoad         float64
 	UserCount         int
 	MajorUserCount    int
+	PublicPtNums      int // 公变数量
+	PrivatePtNums     int // 专变数量
 	SourceBlocks      []*MinTransferBlock
 }
 

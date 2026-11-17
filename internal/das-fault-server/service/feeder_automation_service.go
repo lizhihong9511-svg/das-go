@@ -169,6 +169,8 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 			faultIsolationOperations = append(faultIsolationOperations, o)
 		}
 	}
+	// 重试去重：同一设备+同一操作内容+操作阶段仅保留最新一条（重试成功后剔除之前失败的记录）
+	faultIsolationOperations = dedupLatestOperations(faultIsolationOperations)
 	shouldWriteIsolationDesc := len(faultIsolationOperations) > 0
 
 	var isolationChildren []*api.FaultMonitorItemDTO
@@ -225,6 +227,11 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 			continue
 		}
 		loadShiftOperations = append(loadShiftOperations, o)
+	}
+	// 重试去重：同一设备+同一操作内容+操作阶段仅保留最新一条（重试成功后剔除之前失败的记录）
+	loadShiftOperations = dedupLatestOperations(loadShiftOperations)
+	// 去重后再按操作区域拆分上下游，保证子节点与整体状态判定口径一致
+	for _, o := range loadShiftOperations {
 		switch o.OperateArea {
 		case enums.OperateAreaFaultUpstream:
 			faultUpstreamOperations = append(faultUpstreamOperations, o)
@@ -312,6 +319,8 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 			faultRecoveryOperations = append(faultRecoveryOperations, o)
 		}
 	}
+	// 重试去重：同一设备+同一操作内容+操作阶段仅保留最新一条（重试成功后剔除之前失败的记录）
+	faultRecoveryOperations = dedupLatestOperations(faultRecoveryOperations)
 	var faultRecovery *api.FaultMonitorItemDTO
 	if len(faultRecoveryOperations) > 0 {
 		var recoveryChildren []*api.FaultMonitorItemDTO
@@ -1367,6 +1376,9 @@ func (s *feederAutomationService) FaultLogInfoByFaultId(ctx context.Context, fau
 	if faultRecordTable != nil {
 		faultLogInfoVO.LineName = faultRecordTable.FeederName
 		faultLogInfoVO.ProcessStartTime = faultRecordTable.HappenTime
+		// 受影响公变/专变数量：取故障记录（跳闸开关下游统计）
+		faultLogInfoVO.AffectedPubTransNum = faultRecordTable.PublicPtNums
+		faultLogInfoVO.AffectedPriTransNum = faultRecordTable.PrivatePtNums
 	}
 
 	graphId := strconv.FormatUint(faultRecoveryRecord.GraphId, 10)
@@ -1385,28 +1397,42 @@ func (s *feederAutomationService) FaultLogInfoByFaultId(ctx context.Context, fau
 		return nil, errors.WithCode(code.ErrBusinessCode, "获取操作列表失败: %v", err)
 	}
 
-	// 从Redis获取转供用户数
-	schemeSetKey := constant.FA_LOAD_TRANSFER_SCHEME + ":" + faultId
-	schemeKeys, err := s.redisClientDB1.SMembers(ctx, schemeSetKey).Result()
-	if err != nil {
-		log.Warn("未查询到故障转供方案，转供用户数为默认", zap.String("faultId", faultId), zap.Error(err))
-	}
-	for _, key := range schemeKeys {
-		valStr, err := s.redisClientDB1.Get(ctx, key).Result()
+	// 停电数量默认等于受影响数量（未转供成功时全部停电，直接按fault_record_table数据返回）
+	faultLogInfoVO.OutagePubTransNum = faultLogInfoVO.AffectedPubTransNum
+	faultLogInfoVO.OutagePriTransNum = faultLogInfoVO.AffectedPriTransNum
+
+	// 转供成功判定：故障自愈记录操作结果为已执行，才做 停电 = 受影响 - 转供 的相减
+	if faultRecoveryRecord.OperateResult == enums.OperateResultExecuted {
+		// 从Redis获取已选转供方案的公变/专变数量
+		schemeSetKey := constant.FA_LOAD_TRANSFER_SCHEME + ":" + faultId
+		schemeKeys, err := s.redisClientDB1.SMembers(ctx, schemeSetKey).Result()
 		if err != nil {
-			log.Warn("不存在该转供方案key: "+key, zap.String("faultId", faultId))
-			continue
+			log.Warn("未查询到故障转供方案，转供用户数为默认", zap.String("faultId", faultId), zap.Error(err))
 		}
-		var dto api.LoadTransferAnalysisDTO
-		if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
-			log.Warn("Redis数据类型转换错误，key: "+key, zap.String("faultId", faultId))
-			continue
+		transferPubTransNum := 0
+		transferPriTransNum := 0
+		for _, key := range schemeKeys {
+			valStr, err := s.redisClientDB1.Get(ctx, key).Result()
+			if err != nil {
+				log.Warn("不存在该转供方案key: "+key, zap.String("faultId", faultId))
+				continue
+			}
+			var dto api.LoadTransferAnalysisDTO
+			if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
+				log.Warn("Redis数据类型转换错误，key: "+key, zap.String("faultId", faultId))
+				continue
+			}
+			// 优先取已选方案，兜底取第一个有数据的方案
+			if dto.IsSelected || (transferPubTransNum == 0 && transferPriTransNum == 0 && (dto.PublicPtNums != 0 || dto.PrivatePtNums != 0)) {
+				transferPubTransNum = dto.PublicPtNums
+				transferPriTransNum = dto.PrivatePtNums
+			}
+			if dto.IsSelected {
+				break
+			}
 		}
-		if dto.TransferUserCount != 0 {
-			faultLogInfoVO.AffectedPriTransNum = dto.TransferUserCount
-			faultLogInfoVO.OutagePriTransNum = dto.TransferUserCount
-			break
-		}
+		faultLogInfoVO.OutagePubTransNum = max(faultLogInfoVO.AffectedPubTransNum-transferPubTransNum, 0)
+		faultLogInfoVO.OutagePriTransNum = max(faultLogInfoVO.AffectedPriTransNum-transferPriTransNum, 0)
 	}
 
 	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(ctx, graphId, deviceId)

@@ -701,7 +701,7 @@ type ScadaYxService interface {
 	GetOneById(context *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
 	ListByIds(context *gin.Context, list []string) ([]*tscadayx.TScadaYx, error)
 	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
-	SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx)
+	SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx) (bool, error)
 	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
 	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 	BatchUpdate(c *gin.Context, attr scada_api.BatchUpdateYcAttr) (bool, error)

@@ -245,6 +245,77 @@ func (g *Graph) FindShortestPath(start string, exclusion Condition, termination 
 	return nil
 }
 
+// FindPaths 深度优先搜索从起始节点出发、满足终止条件的所有简单路径。
+// 对应 Java GraphUtil.findPaths(graphDTO, startNode, breakCondition, endCondition, maxDepth, maxPaths)。
+//
+// 与 FindShortestPaths（BFS 最短路径、全局 visited 剪枝）的区别：
+// 本方法不做全局剪枝，同一节点可出现在多条不同路径中，仅约束单条路径内部不成环。
+//
+// 谓词约定（与 FindShortestPaths 的 Condition 一致）：
+// 候选节点 n 与当前路径 p 一起参与判定，p 的最后一个元素即 n。
+//
+// 参数:
+//
+//	start: 起始节点ID；不存在于图中时返回空结果
+//	exclusion: 排除条件。返回 true 时候选节点被整体剪枝——既不作为终点记录，也不继续向下遍历
+//	termination: 终止条件。返回 true 时当前路径被记录为一条结果，且不再沿该节点继续扩展
+//	maxDepth: 路径最大节点数（含起点）；<=0 表示不限制
+//	maxNum: 最多返回的路径条数；<=0 表示不限制
+//
+// 返回值:
+//
+//	[][]*GraphNode: 所有满足终止条件的路径（含起点与终点）
+func (g *Graph) FindPaths(start string, exclusion Condition, termination Condition, maxDepth int, maxNum int) [][]*GraphNode {
+	startNode, ok := g.GraphNodes[start]
+	if !ok {
+		return [][]*GraphNode{}
+	}
+	allPaths := make([][]*GraphNode, 0)
+	path := []*GraphNode{startNode}
+	onPath := map[string]bool{start: true}
+
+	var dfs func(current *GraphNode)
+	dfs = func(current *GraphNode) {
+		if maxDepth > 0 && len(path) >= maxDepth {
+			return
+		}
+		// 邻接按 id 排序，保证遍历与结果顺序确定（map 迭代顺序随机）
+		neighborIDs := make([]string, 0, len(g.AdjacencyList[current.ID]))
+		for neighborID := range g.AdjacencyList[current.ID] {
+			neighborIDs = append(neighborIDs, neighborID)
+		}
+		sort.Strings(neighborIDs)
+
+		for _, neighborID := range neighborIDs {
+			neighbor, exists := g.GraphNodes[neighborID]
+			if !exists || onPath[neighborID] {
+				continue // 图中不存在，或已在当前路径上（防环）
+			}
+			path = append(path, neighbor)
+			onPath[neighborID] = true
+
+			excluded := exclusion != nil && exclusion(neighbor, path)
+			terminated := !excluded && termination != nil && termination(neighbor, path)
+			if terminated {
+				snapshot := make([]*GraphNode, len(path))
+				copy(snapshot, path)
+				allPaths = append(allPaths, snapshot)
+			} else if !excluded {
+				dfs(neighbor)
+			}
+
+			path = path[:len(path)-1]
+			delete(onPath, neighborID)
+
+			if maxNum > 0 && len(allPaths) >= maxNum {
+				return
+			}
+		}
+	}
+	dfs(startNode)
+	return allPaths
+}
+
 func (g *Graph) ToGraphTree(cond FindNodeCondition) []*GraphTreeNode {
 	// 查找起始节点：类型为BusbarSection且EquipmentContainer以PD_30000000_开头的节点
 	var startNodeList []*GraphNode

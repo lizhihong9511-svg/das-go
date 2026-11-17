@@ -32,6 +32,12 @@ type UnifiedHistoryRecordDTO struct {
 	// EquipmentName 设备名称
 	EquipmentName string `json:"equipmentName"`
 
+	// StationName 厂站名称（Redis t_base_station:<stationMrid> 的 name 字段）
+	StationName string `json:"stationName"`
+
+	// FeederName 馈线名称（Redis t_base_feeder:<feederMrid> 的 name 字段）
+	FeederName string `json:"feederName"`
+
 	// Content 事件内容
 	Content string `json:"content"`
 }
