@@ -361,6 +361,22 @@ func normalizeMultiStatus(status string) string {
 	return status
 }
 
+// buildParentPointRedisKey 组装父设备下同一点的实时 Key。
+// t_scada_yx/t_scada_yc 的 mrid 形如 "{设备mrid}:{点名}"，父设备同一点的实时 Key 为
+// {prefix}{parentMrid}:{点名}。封锁下发入口(basic-server.yxLockService.resolvePointId)也是
+// 按"父设备mrid:点名"下发的，故读取端必须用同样的格式。
+// 不能直接把整段点 mrid 拼上去：会拼成 {prefix}{父}:{子}:{点名}，该 key 永远不存在。
+func buildParentPointRedisKey(prefix, parentMrid, pointMrid string) string {
+	if parentMrid == "" || pointMrid == "" {
+		return ""
+	}
+	pointName := pointMrid
+	if idx := strings.Index(pointMrid, ":"); idx >= 0 && idx+1 < len(pointMrid) {
+		pointName = pointMrid[idx+1:]
+	}
+	return prefix + parentMrid + ":" + pointName
+}
+
 // buildMultiStatusInhibitionKey 按多态状态拼接告警抑制 Key
 // 对应 Java: CombinationInhibitionKey(mrid, YX_TYPE)，最终格式 t_dt_inhibition:{status}:1:{mrid}
 func buildMultiStatusInhibitionKey(status, mrid string) string {
@@ -432,10 +448,11 @@ func (r *realtimeDataQueryService) getRealtimeYxPageStatus(ctx context.Context, 
 			// 遥信封锁
 			lock := data[YX_FIELD_LOCK]
 			if useParentLock {
-				parentKey := DT_YX_KEY + parentMrid + ":" + item.Mrid
-				parentData := utils.HScanAllToMap(ctx, r.redisCli.Client, parentKey)
-				if parentLock, ok := parentData[YX_FIELD_LOCK]; ok {
-					lock = parentLock
+				if parentKey := buildParentPointRedisKey(DT_YX_KEY, parentMrid, item.Mrid); parentKey != "" {
+					parentData := utils.HScanAllToMap(ctx, r.redisCli.Client, parentKey)
+					if parentLock, ok := parentData[YX_FIELD_LOCK]; ok {
+						lock = parentLock
+					}
 				}
 			}
 			if lock != "" {
@@ -1163,10 +1180,11 @@ func (r *realtimeDataQueryService) getRealtimeYcPageStatus(ctx context.Context, 
 			// 遥测封锁
 			lock := data[YX_FIELD_LOCK]
 			if useParentLock {
-				parentKey := DT_YC_KEY + parentMrid + ":" + item.Mrid
-				parentData := utils.HScanAllToMap(ctx, r.redisCli.Client, parentKey)
-				if parentLock, ok := parentData[YX_FIELD_LOCK]; ok {
-					lock = parentLock
+				if parentKey := buildParentPointRedisKey(DT_YC_KEY, parentMrid, item.Mrid); parentKey != "" {
+					parentData := utils.HScanAllToMap(ctx, r.redisCli.Client, parentKey)
+					if parentLock, ok := parentData[YX_FIELD_LOCK]; ok {
+						lock = parentLock
+					}
 				}
 			}
 			if lock != "" {
