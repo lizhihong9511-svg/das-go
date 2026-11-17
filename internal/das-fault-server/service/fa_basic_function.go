@@ -651,8 +651,8 @@ func (f *FaBasicFunction) GetDeviceInfo(ctx context.Context, equipmentId string)
 
 // SendYKCmd 发送遥控命令（对应Java的FaBaiscfunction.sendYKCmd）
 func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.SwitchDTO, cmdType, value int, faultId, operationId string) error {
-	log.Infof("SendYKCmd: 发送遥控命令, device=%s, cmdType=%d, value=%d, faultId=%s, operationId=%s",
-		switchDTO.Name, cmdType, value, faultId, operationId)
+	log.Infof("SendYKCmd: 发送遥控命令, device=%s, deviceId=%s, cmdType=%d, value=%d, faultId=%s, operationId=%s",
+		switchDTO.Name, switchDTO.ID, cmdType, value, faultId, operationId)
 
 	//type遥控类型：0-遥控取消,1-遥控选择,2-遥控执行,3-直接控制,14遥控审批
 	//value 0是控分、1是控合。
@@ -704,6 +704,7 @@ func (f *FaBasicFunction) SendYKCmd(ctx context.Context, switchDTO *graphapi.Swi
 		},
 		Data: data,
 	}
+	log.Info("SendYKCmd: 发送遥控命令", zap.Any("ctrlReqInfo", ctrlReqInfo))
 
 	// 通过config服务的sendYkCmd接口下发（mrid已换算为遥控点mrid）
 	result, err := f.ykfHttpClient.RemoteControlService().SendPwYkCmd(ctx, ctrlReqInfo)

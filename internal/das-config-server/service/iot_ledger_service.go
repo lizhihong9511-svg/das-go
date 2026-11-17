@@ -1581,7 +1581,7 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 		return &iot_api.IotEquipmentInfoVO{}, err
 	}
 	if len(iotEquipmentInfos) == 0 {
-		return &iot_api.IotEquipmentInfoVO{}, errors.WithCode(code.ErrBusinessCode, "No data found")
+		return &iot_api.IotEquipmentInfoVO{}, nil
 	}
 	var keys []string
 	var timeKeys []string
