@@ -1127,8 +1127,8 @@ type BlackStartService interface {
 	DownProcess(c *gin.Context, mrid string) (bool, error)
 	QueryByProcess(c *gin.Context, dto black_strat.BlackHistoryDTO) (*tblackstarthistory.TBlackStartHistory, error)
 	PublishUploadMsg(c context.Context, controller *tbaseequipment.TBaseEquipment, status string)
-	StartBlackStart(c *gin.Context, microgridMrid string) error
-	StartGridConnection(c *gin.Context, microgridMrid string) error
+	StartBlackStart(c context.Context, microgridMrid string) error
+	StartGridConnection(c context.Context, microgridMrid string) error
 }
 
 // AutoBalanceService 储能自平衡服务接口

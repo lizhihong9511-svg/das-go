@@ -225,6 +225,9 @@ const (
 	// saveHistory 落库独立超时（保护主流程 10 分钟总超时被取消时仍能留痕）
 	saveHistoryTimeout = 5 * time.Second
 
+	// blackStartAsyncTimeout 接口触发后台流程的兜底超时，防止 goroutine 卡死泄漏
+	blackStartAsyncTimeout = 30 * time.Minute
+
 	// 黑启动配置项默认值（配置文件中未配置或配置为非正数时使用）
 	defaultBlackStartTimeout     int64 = 5   //microgrid.blackStart.time 黑启动故障自愈超时(秒)
 	defaultBlackStartSetWaitTime int64 = 1   //microgrid.blackStart.setWaitTime 储能启动等待(秒)
@@ -425,9 +428,51 @@ func (b *blackStartService) QueryHistory(c context.Context, dto black_strat.Blac
 	return blackStrat, nil
 }
 
-func (b *blackStartService) StartBlackStart(c *gin.Context, microgridMrid string) error {
-	//查询当前微网是否存在并网点
-	log.Warnf("开始手动执行黑启动流程：microgridMrid=%s")
+// isProcessRunning 判断指定 key（开关 Mrid 或微网 Mrid）的流程是否正在执行。
+// 用于接口层"重复触发"的前置校验，避免同一微网/开关并发跑流程。
+func (b *blackStartService) isProcessRunning(key string) bool {
+	if key == "" {
+		return false
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.runningProcesses[key]
+}
+
+// runAsyncProcess 在后台 goroutine 中执行长耗时流程，调用方立即返回。
+//
+// 关键点：
+//  1. 使用 context.Background() 脱离请求上下文：
+//     gin 的 *gin.Context 在请求结束后会被回收复用，若在 goroutine 中继续使用会读到脏数据；
+//     且客户端断开不应中断已在执行的应急流程（流程内部各步骤已有自己的超时控制）。
+//     同时叠加 30 分钟兜底超时，防止 goroutine 因流程卡死而永久泄漏
+//     （与 uiot_yx_consumer 中黑启动离网流程的既有做法保持一致）。
+//  2. panic 兜底：后台 goroutine 内 panic 若不 recover 会直接导致整个进程崩溃。
+func (b *blackStartService) runAsyncProcess(processName, microgridMrid string, fn func(ctx context.Context)) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), blackStartAsyncTimeout)
+		defer cancel()
+		defer func() {
+			if r := recover(); r != nil {
+				log.Errorf("%s流程后台执行 panic: microgridMrid=%s, panic=%v, stack: %s", processName, microgridMrid, r, debug.Stack())
+			}
+		}()
+		start := time.Now()
+		fn(ctx)
+		log.Infof("%s流程后台执行结束: microgridMrid=%s, 耗时=%s", processName, microgridMrid, time.Since(start))
+	}()
+}
+
+// StartBlackStart 手动触发黑启动（离网）流程，触发后立即返回，流程在后台执行。
+//
+// 说明：黑启动流程是分钟级长流程（跳闸等待、储能构网、恢复负荷/光伏），
+// 若在 HTTP 请求内同步执行会长时间占用连接并可能被网关判定超时，
+// 因此本方法只做"前置校验 + 受理"，真正的流程放到后台 goroutine 中执行。
+func (b *blackStartService) StartBlackStart(c context.Context, microgridMrid string) error {
+	if microgridMrid == "" {
+		return errors.WithCode(code.ErrBusinessCode, "微网Mrid不能为空")
+	}
+	log.Warnf("开始手动执行黑启动流程：microgridMrid=%s", microgridMrid)
 	var gridConnectedSwitchs []*tbaseequipment.TBaseEquipment
 	//查询所有FTU，是否为聚合体来判断是否是并网开关
 	err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("power_area_mrid = ?", microgridMrid).
@@ -436,13 +481,31 @@ func (b *blackStartService) StartBlackStart(c *gin.Context, microgridMrid string
 		log.Errorf("查询并网开关失败: %v", err)
 		return err
 	}
-	if gridConnectedSwitchs == nil || len(gridConnectedSwitchs) == 0 {
-		log.Errorf("没有找到并网开关,无法进行储能黑启动！")
-		return nil
+	if len(gridConnectedSwitchs) == 0 {
+		log.Errorf("没有找到并网开关,无法进行储能黑启动！microgridMrid=%s", microgridMrid)
+		return errors.WithCode(code.ErrBusinessCode, "没有找到并网开关，无法进行储能黑启动")
 	}
+	//过滤脏数据与"流程已在执行中"的开关，避免后台流程启动后被直接跳过
+	switches := make([]string, 0, len(gridConnectedSwitchs))
 	for _, dev := range gridConnectedSwitchs {
-		b.OfflineProcess(c, dev.Mrid)
+		if dev == nil || dev.Mrid == "" {
+			continue
+		}
+		if b.isProcessRunning(dev.Mrid) {
+			log.Warnf("开关 %s 的离网流程已在执行中，本次黑启动触发跳过该开关", dev.Mrid)
+			continue
+		}
+		switches = append(switches, dev.Mrid)
 	}
+	if len(switches) == 0 {
+		return errors.WithCode(code.ErrBusinessCode, "没有可执行的并网开关（流程已在执行中或台账数据无效）")
+	}
+	// 后台执行：多个开关按顺序串行执行（与同步版本行为一致，避免同一微网并发下发冲突指令）
+	b.runAsyncProcess("黑启动", microgridMrid, func(ctx context.Context) {
+		for _, switchMrid := range switches {
+			b.OfflineProcess(ctx, switchMrid)
+		}
+	})
 	return nil
 }
 func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string) {
@@ -676,12 +739,20 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	log.Infof("离网流程判断结束")
 }
 
-func (b *blackStartService) StartGridConnection(c *gin.Context, microgridMrid string) error {
+// StartGridConnection 手动触发并网流程，触发后立即返回，流程在后台执行。
+// 详细说明见 StartBlackStart 注释（同样使用 context.Background() 脱离请求上下文）。
+func (b *blackStartService) StartGridConnection(c context.Context, microgridMrid string) error {
 	if microgridMrid == "" {
 		return errors.WithCode(code.ErrBusinessCode, "微网Mrid不能为空")
 	}
-	log.Warnf("开始手动执行并网流程：microgridMrid=%s")
-	b.OnlineProcess(c, microgridMrid)
+	if b.isProcessRunning(microgridMrid) {
+		log.Warnf("微网 %s 的并网/离网流程已在执行中，本次并网触发跳过", microgridMrid)
+		return errors.WithCode(code.ErrBusinessCode, "并网流程已在执行中，请勿重复触发")
+	}
+	log.Warnf("开始手动执行并网流程：microgridMrid=%s", microgridMrid)
+	b.runAsyncProcess("并网", microgridMrid, func(ctx context.Context) {
+		b.OnlineProcess(ctx, microgridMrid)
+	})
 	return nil
 }
 func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid string) {
