@@ -57,6 +57,8 @@ func (h *MqttConnectHandler) startSubscriptions(ctx context.Context, client mt.C
 
 func (h *MqttConnectHandler) onConnect(client mt.Client) {
 	log.Info("MQTT Connected.")
+	// 记录连接成功状态（含本次断线时长、累计断开次数），供健康检查端点采集
+	healthMonitor.recordConnected()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	// The first connection precedes ControlService initialization. The app
