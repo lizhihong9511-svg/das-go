@@ -1376,6 +1376,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
 				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s, mqRes=%v", microgridMrid, mqRes)
 			}
+			cngwReq = append(cngwReq, gwReq)
 			continue
 		}
 		// 储能构网遥调指令分 4 批次依次下发（VSG 模式 / 初始电压 / 初始频率 / 初始功率），
