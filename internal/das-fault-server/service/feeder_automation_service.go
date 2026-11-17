@@ -227,6 +227,11 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 			continue
 		}
 		loadShiftOperations = append(loadShiftOperations, o)
+	}
+	// 重试去重：同一设备+同一操作内容+操作阶段仅保留最新一条（重试成功后剔除之前失败的记录）
+	loadShiftOperations = dedupLatestOperations(loadShiftOperations)
+	// 去重后再按操作区域拆分上下游，保证子节点与整体状态判定口径一致
+	for _, o := range loadShiftOperations {
 		switch o.OperateArea {
 		case enums.OperateAreaFaultUpstream:
 			faultUpstreamOperations = append(faultUpstreamOperations, o)
@@ -314,6 +319,8 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 			faultRecoveryOperations = append(faultRecoveryOperations, o)
 		}
 	}
+	// 重试去重：同一设备+同一操作内容+操作阶段仅保留最新一条（重试成功后剔除之前失败的记录）
+	faultRecoveryOperations = dedupLatestOperations(faultRecoveryOperations)
 	var faultRecovery *api.FaultMonitorItemDTO
 	if len(faultRecoveryOperations) > 0 {
 		var recoveryChildren []*api.FaultMonitorItemDTO

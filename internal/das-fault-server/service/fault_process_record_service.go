@@ -217,6 +217,8 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 			loadShiftOperations = append(loadShiftOperations, op)
 		}
 	}
+	// 重试去重
+	loadShiftOperations = dedupLatestOperations(loadShiftOperations)
 
 	// 上游 / 下游
 	var faultUpstreamOperations []*api.Operation
@@ -302,6 +304,8 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 			faultRecoveryOperations = append(faultRecoveryOperations, op)
 		}
 	}
+	// 重试去重
+	faultRecoveryOperations = dedupLatestOperations(faultRecoveryOperations)
 	if len(faultRecoveryOperations) > 0 {
 		faultStage = make(map[string]struct{})
 		faultStage[constant.ZIYUEND] = struct{}{}
@@ -332,6 +336,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	}
 
 	// ====================== 处理进行中的操作 ======================
+	// 均需重试去重：同一操作只按最新一条记录判定状态，避免残留的旧未执行/执行中记录误标阶段
 	// 上游隔离
 	var upIsolateOperations []*api.Operation
 	for _, o := range operations {
@@ -339,6 +344,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 			upIsolateOperations = append(upIsolateOperations, o)
 		}
 	}
+	upIsolateOperations = dedupLatestOperations(upIsolateOperations)
 	for _, o := range upIsolateOperations {
 		if o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting { // UN_EXECUTE / EXECUTING
 			faultStage[constant.UPINSULATE] = struct{}{}
@@ -352,6 +358,7 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 			downIsolateOperations = append(downIsolateOperations, o)
 		}
 	}
+	downIsolateOperations = dedupLatestOperations(downIsolateOperations)
 	for _, o := range downIsolateOperations {
 		if o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting { // UN_EXECUTE / EXECUTING
 			faultStage[constant.DOINSULATE] = struct{}{}
@@ -359,9 +366,15 @@ func (s *faultProcessRecordService) QueryFaultStageRecord(ctx context.Context, f
 	}
 
 	// 上游复电存在未执行/执行中操作时，补标UPRECOVER阶段
+	var upRecoverOperations []*api.Operation
 	for _, o := range operations {
-		if o.OperateArea == enums.OperateAreaFaultUpstream && // FAULT_UPSTREAM
-			(o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting) {
+		if o.OperateArea == enums.OperateAreaFaultUpstream { // FAULT_UPSTREAM
+			upRecoverOperations = append(upRecoverOperations, o)
+		}
+	}
+	upRecoverOperations = dedupLatestOperations(upRecoverOperations)
+	for _, o := range upRecoverOperations {
+		if o.OperateResult == enums.OperateResultUnExecute || o.OperateResult == enums.OperateResultExecuting {
 			faultStage[constant.UPRECOVER] = struct{}{}
 		}
 	}
@@ -626,30 +639,79 @@ func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Conte
 		log.Error("faultId为空")
 		return nil, errors.WithCode(code.ErrBusinessCode, "faultId为空")
 	}
-
 	// 查询操作票
 	operationList, err := s.operationRepo.GetOperationListByFaultId(ctx, faultId)
 	if err != nil {
 		log.Error("查询操作票失败", zap.Error(err), zap.String("faultId", faultId))
 		return nil, errors.WithCode(code.ErrBusinessCode, "查询操作票失败: %v", err)
 	}
-
-	// 仅保留已选择(BlockSchemeSelected=1)的操作票，并按创建时间升序
+	// 仅保留已选择(BlockSchemeSelected=1)的操作票
 	selectedList := make([]*api.Operation, 0, len(operationList))
 	for _, op := range operationList {
 		if op != nil && op.BlockSchemeSelected == 1 {
 			selectedList = append(selectedList, op)
 		}
 	}
-	sort.Slice(selectedList, func(i, j int) bool {
-		if selectedList[i].CreateTime == nil || selectedList[j].CreateTime == nil {
-			// 空时间排最后
-			return selectedList[i].CreateTime != nil
-		}
-		return selectedList[i].CreateTime.Before(*selectedList[j].CreateTime)
-	})
+	// 按操作区域(OperateArea)分组
+	groupedByArea := make(map[enums.OperateAreaEnum][]*api.Operation)
+	for _, op := range selectedList {
+		groupedByArea[op.OperateArea] = append(groupedByArea[op.OperateArea], op)
+	}
 
-	return selectedList, nil
+	// 操作区域固定顺序：识别故障区域 → 故障区间隔离 → 上游隔离 → 下游隔离 →
+	// 上游恢复 → 下游恢复 → 故障前状态恢复 → 独立供电
+	areaOrder := []enums.OperateAreaEnum{
+		enums.OperateAreaFaultArea,
+		enums.OperateAreaFaultIsolation,
+		enums.OperateAreaFaultUpIsolation,
+		enums.OperateAreaFaultDownIsolation,
+		enums.OperateAreaFaultUpstream,
+		enums.OperateAreaFaultDownstream,
+		enums.OperateAreaPowerLossInterval,
+		enums.OperateAreaIndependentPowerSupply,
+	}
+
+	// 组内按创建时间升序（空时间排最后），按区域顺序拼接
+	result := make([]*api.Operation, 0, len(selectedList))
+	areaCounts := make([]zap.Field, 0, len(areaOrder)+1)
+	for _, area := range areaOrder {
+		group := groupedByArea[area]
+		if len(group) == 0 {
+			continue
+		}
+		sort.SliceStable(group, func(i, j int) bool {
+			if group[i].CreateTime == nil || group[j].CreateTime == nil {
+				return group[i].CreateTime != nil
+			}
+			return group[i].CreateTime.Before(*group[j].CreateTime)
+		})
+		result = append(result, group...)
+		areaCounts = append(areaCounts, zap.Int(string(area), len(group)))
+		delete(groupedByArea, area)
+	}
+
+	// 兜底：未知/空操作区域的操作票排在最后，避免丢失
+	unknownList := make([]*api.Operation, 0)
+	for _, group := range groupedByArea {
+		unknownList = append(unknownList, group...)
+	}
+	if len(unknownList) > 0 {
+		sort.SliceStable(unknownList, func(i, j int) bool {
+			if unknownList[i].CreateTime == nil || unknownList[j].CreateTime == nil {
+				return unknownList[i].CreateTime != nil
+			}
+			return unknownList[i].CreateTime.Before(*unknownList[j].CreateTime)
+		})
+		result = append(result, unknownList...)
+		areaCounts = append(areaCounts, zap.Int("unknownArea", len(unknownList)))
+		log.Warn("存在未知操作区域的操作票，已排在序列末尾",
+			zap.String("faultId", faultId), zap.Int("count", len(unknownList)))
+	}
+
+	log.Info("获取操作票顺序",
+		append([]zap.Field{zap.String("faultId", faultId), zap.Int("total", len(selectedList))}, areaCounts...)...)
+
+	return result, nil
 }
 
 func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList []api.LoadTransferAnalysisDTO) (*bool, error) {
