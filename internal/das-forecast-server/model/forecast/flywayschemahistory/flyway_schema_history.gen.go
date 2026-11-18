@@ -39,7 +39,7 @@ type FlywaySchemaHistory struct {
 	// Required: true
 	InstalledBy string `gorm:"column:installed_by;not null" json:"installedBy" valid:"installedBy"`
 	// Required: true
-	InstalledOn time.Time `gorm:"column:installed_on;not null;default:CURRENT_TIMESTAMP" json:"installedOn" valid:"installedOn"`
+	InstalledOn *time.Time `gorm:"column:installed_on;not null;default:CURRENT_TIMESTAMP;comment:安装时间" json:"installedOn" valid:"installedOn"`
 	// Required: true
 	ExecutionTime int32 `gorm:"column:execution_time;not null" json:"executionTime" valid:"executionTime"`
 	// Required: true
