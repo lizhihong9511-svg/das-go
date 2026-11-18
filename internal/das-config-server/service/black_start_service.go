@@ -656,7 +656,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		b.saveHistory(c, history)
 		return
 	}
-
+	log.Infof("黑启动校验条件成功,黑启动流程开始")
 	// ========== 步骤1：故障开始推送 ==========
 	//组装故障开始消息并且发送给前端
 	startMsg := b.newOffStartGridMsg(equipmentEntity, constant.FaultBegins, constant.BlackStartCutOff, true)
@@ -730,7 +730,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	log.Infof("调用储能构网控制指令成功")
 	//等待储能启动
 	waitDur = time.Duration(150) * time.Second
-	log.Infof("等待储能开机%s", waitDur)
+	log.Infof("等待组网%s", waitDur)
 	SafeSleepWithCancel(c, waitDur)
 	// ========== 步骤4：恢复负荷与光伏 ==========
 	restoreInfo, restoreSuccess := b.RestorePowerAndPv(c, *equipmentEntity.PowerAreaMrid, BlackStartOffGrid, blackStartProcess.Mrid, history)
@@ -2199,10 +2199,14 @@ func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switc
 	if switchPos == SwitchOn {
 		log.Infof("%s设备已闭合,故障已恢复", switchMrid)
 		return false, 1
+	} else {
+		log.Infof("%s设备已分闸", switchMrid)
 	}
 	if switchVoltage > 0.5 { //无电压阈值
 		log.Infof("%s设备电压正常值为%s,请检查故障是否恢复", switchMrid, switchVoltage)
 		return false, 2
+	} else {
+		log.Infof("%s设备电压值为%s,故障已发送", switchMrid, switchVoltage)
 	}
 	return true, 0
 }
@@ -2710,19 +2714,12 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 	//给光伏下发遥调指令让其光伏发电功率为0
 	if equipPv != nil && len(equipPv) > 0 {
 		//组装调压指令遥调参数
-
-		var value float64
-		// 切除：0.0 恢复：50.0
+		// 切除：0.0 恢复：100.0
 		if isCut {
 			//给绑定了塑壳断路器的用户下发遥控指令；如果有塑壳直接切塑壳不处理光伏
 			if breaker != nil && len(breaker) > 0 {
 				// 组装单用户遥控指令
-				ctrlValue := ""
-				if isCut {
-					ctrlValue = constant.BreakerOffCmd
-				} else {
-					ctrlValue = constant.BreakerOnCmd
-				}
+				ctrlValue := constant.BreakerOffCmd
 				for _, eq := range breaker {
 					var ykReq model.CtrlReqInfo
 					ykReq.Code = YkCode
@@ -2747,7 +2744,6 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 					}
 				}
 			} else {
-				value = 0.0
 				for _, eq := range equipPv {
 					reqInfo := model.ReqInfo{
 						Operator: Operator,
@@ -2759,12 +2755,14 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 					ytLimValInfo.ReqInfo = reqInfo
 					var limValData model.SetpointReqData
 					limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
-					limValData.DecValue = value
+					limValData.DecValue = 0.0
+					limValData.FloatValue = 0.0
 					limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
 					limValData.Type = CtrlTypeYTFloat
 					limValDatas = append(limValDatas, limValData)
 					ytLimValInfo.Data = limValDatas
 					//发送调压指令
+					log.Infof("用户:%s下发光伏设备:%s调节指令:%v", user.ElectricityUserName, eq.Name, ytLimValInfo)
 					syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
 					if syn == nil {
 						return false, "遥控无响应", power
@@ -2775,16 +2773,10 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 				}
 			}
 		} else {
-			value = 100.0
 			//给绑定了塑壳断路器的用户下发遥控指令
 			if breaker != nil && len(breaker) > 0 {
 				// 组装单用户遥控指令
-				ctrlValue := ""
-				if isCut {
-					ctrlValue = constant.BreakerOffCmd
-				} else {
-					ctrlValue = constant.BreakerOnCmd
-				}
+				ctrlValue := constant.BreakerOnCmd
 				for _, eq := range breaker {
 					var ykReq model.CtrlReqInfo
 					ykReq.Code = YkCode
@@ -2799,7 +2791,7 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 						Type:         CtrlTypeYK,
 					})
 					ykReq.Data = ctrlDatas
-					log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
+					log.Infof("用户:%s下发断路器设备:%s遥控指令:%v", user.ElectricityUserName, eq.Name, ykReq)
 					syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
 					if syn == nil {
 						return false, "遥控无响应", power
@@ -2820,12 +2812,14 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 					ytLimValInfo.ReqInfo = reqInfo
 					var limValData model.SetpointReqData
 					limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
-					limValData.DecValue = value
+					limValData.DecValue = 100.0
+					limValData.FloatValue = 100.0
 					limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
 					limValData.Type = CtrlTypeYTFloat
 					limValDatas = append(limValDatas, limValData)
 					ytLimValInfo.Data = limValDatas
-					//发送调压指令
+					//发送限功率指令
+					log.Infof("用户:%s下发光伏设备:%s调节指令:%v", user.ElectricityUserName, eq.Name, ytLimValInfo)
 					syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
 					if syn == nil {
 						return false, "遥控无响应", power
