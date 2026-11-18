@@ -263,6 +263,17 @@ func getPVLimSwitchSkip() bool {
 	return viper.GetBool("auto-balance.pv-lim-switch-skip")
 }
 
+// getPVLimitEnabled 获取自平衡调控是否对光伏下发限功率。
+// 配置项：auto-balance.pv-limit-enabled，未配置时默认 true（保持原有行为）。
+// false：自平衡不再判档/下发限功率；若仍存在该微网的限功率记录（内存或启动时从 Redis 恢复的
+// 待确认台），会执行一次恢复满发并清理记录，避免关闭配置后光伏被永久限制。
+func getPVLimitEnabled() bool {
+	if !viper.IsSet("auto-balance.pv-limit-enabled") {
+		return true
+	}
+	return viper.GetBool("auto-balance.pv-limit-enabled")
+}
+
 // getPVStageBudget 获取光伏阶段最长执行时长。
 // 配置项：auto-balance.control.pv-stage-budget-sec，默认 25s。
 // 从进入光伏阶段开始计时，每台发送前检查；超时即截止，剩余光伏留待下一轮补发
@@ -453,6 +464,11 @@ type autoBalanceService struct {
 	// pvLimSwitchSkip 是否跳过光伏限功率开关(SE_LimCtl)控制（从配置文件读取）
 	// true 时限功率/取消限功率都只下发 P_LimVal，不写开关，也不使用"开关已启用"中间态
 	pvLimSwitchSkip bool
+	// pvLimitEnabled 自平衡调控是否下发光伏限功率（配置 auto-balance.pv-limit-enabled，默认 true）
+	// false 时自平衡完全不参与光伏限功率：不做档位判定、不下发限功率命令；
+	// 若检测到本微网仍存在限功率记录（含重启从 Redis 恢复的待确认台），会先恢复满发并清除记录，
+	// 避免关闭配置后光伏被永久压制在上一次的档位
+	pvLimitEnabled bool
 	// pvStageBudget 光伏阶段最长执行时长，从进入光伏阶段开始计时，超时即截止留待下轮
 	pvStageBudget time.Duration
 	// cycleInterval 目标调控周期：本轮耗时不超过该值时严格按此周期执行，超过时实际周期被拉长
@@ -517,6 +533,7 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		pvEquipmentCacheTime:          make(map[string]time.Time),
 		pvLimSwitchIsYK:               getPVLimSwitchIsYK(),
 		pvLimSwitchSkip:               getPVLimSwitchSkip(),
+		pvLimitEnabled:                getPVLimitEnabled(),
 		pvStageBudget:                 getPVStageBudget(),
 		cycleInterval:                 getCycleInterval(),
 		autoRecoverOnRestart:          getAutoRecoverOnRestart(),
@@ -1349,7 +1366,9 @@ func (s *autoBalanceService) executeBalanceCycle(microgridMrid string) (stopReas
 	//    已按目标档位限功率的光伏跳过，档位切换时对该类光伏重发功率限制值；
 	//    逐台单点串行下发，并受 auto-balance.control.pv-stage-budget-sec 约束，
 	//    超预算即截止，剩余台留待下一轮补发（储能阶段不受该预算约束，会完整执行）
-	log.Infof("微网%s触发光伏限功率: 自平衡调控", microgridMrid)
+	if s.pvLimitEnabled {
+		log.Infof("微网%s触发光伏限功率: 自平衡调控", microgridMrid)
+	}
 	s.limitPVPowerForBalanceCycle(microgridMrid, healthyStorages, socMap)
 
 	// 3. 批量读取健康储能SOC并筛选可参与设备（SOC无效台自动挂网），同时得到平均SOC
@@ -4386,11 +4405,41 @@ func (s *autoBalanceService) getPVEquipments(microgridMrid string) ([]*tbaseequi
 	return pvs, nil
 }
 
+// restorePVIfLimitDisabled 在"自平衡不限制光伏"配置下清理历史限功率状态（恢复光伏满发）。
+// 只有确实存在记录时才下发恢复命令，记录清空后后续每轮在 limitPVPowerForBalanceCycle
+// 入口直接返回，不产生任何命令与查询开销。
+// 记录来源：本轮内存状态 + 进程启动时从 Redis 恢复出来的待确认台（restorePVLimitedDevices）。
+// 这里用 Background 而非微网任务 ctx：配置已明确要求不限光伏，若因 Stop 中途截断，
+// 会留下"部分台仍受限"的中间态，反而更难恢复。
+func (s *autoBalanceService) restorePVIfLimitDisabled(microgridMrid string) {
+	s.pvLimMutex.RLock()
+	hasRecord := len(s.pvLimitedDevices[microgridMrid]) > 0 ||
+		len(s.pvSwitchEnabledDevices[microgridMrid]) > 0 ||
+		len(s.pvReConfirmDevices[microgridMrid]) > 0 ||
+		len(s.pvLimitedLevels[microgridMrid]) > 0 ||
+		len(s.pvFailCounts[microgridMrid]) > 0
+	s.pvLimMutex.RUnlock()
+	if !hasRecord {
+		log.Debugf("微网%s自平衡已配置不限制光伏(auto-balance.pv-limit-enabled=false),无限功率记录,跳过光伏阶段", microgridMrid)
+		return
+	}
+	log.Warnf("微网%s自平衡已配置不限制光伏(auto-balance.pv-limit-enabled=false),但存在残留限功率记录,先恢复光伏满发并清除记录", microgridMrid)
+	s.cancelAllPVLimPower(context.Background(), microgridMrid)
+}
+
 // limitPVPowerForBalanceCycle 对微网下全部光伏下发限功率
 // 逐台单点串行下发：已按目标档位完成的跳过，失败或档位变化的按需补发；
 // 整体受 pvStageBudget 约束，超时即截止，剩余台不写完成标记，由下一轮自动补发。
 // 按微网的命令时序锁保证与 cancelAllPVLimPower 命令时序互斥，消除并发命令交错竞态
 func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, healthyStorages []*tbaseequipment.TBaseEquipment, socMap map[string]float64) {
+	// 配置关闭时自平衡不参与光伏限功率。不能简单 return：上一次运行可能已把光伏限到 0%，
+	// 记录还会在重启时从 Redis 恢复，若只跳过下发，光伏会被永久压制在旧档位。
+	// 因此存在记录时先恢复满发（幂等），记录清空后后续每轮直接返回。
+	if !s.pvLimitEnabled {
+		s.restorePVIfLimitDisabled(microgridMrid)
+		return
+	}
+
 	pvs, err := s.getPVEquipments(microgridMrid)
 	if err != nil {
 		log.Errorf("微网%s获取光伏设备列表失败: %v", microgridMrid, err)
@@ -4426,12 +4475,23 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, h
 	}
 	appliedLevel, hasApplied := s.appliedPVLimitLevel(microgridMrid)
 	targetLevel := judgePVLimitLevel(sysSoc, hasApplied, appliedLevel)
-	if !hasApplied {
-		log.Infof("微网%s首次建立光伏限功率,系统加权SOC=%.2f%%,目标档位=%d%%", microgridMrid, sysSoc, targetLevel)
-	} else if targetLevel != appliedLevel {
-		log.Infof("微网%s光伏限功率档位切换:%d%% -> %d%%(系统加权SOC=%.2f%%)",
-			microgridMrid, appliedLevel, targetLevel, sysSoc)
+	// 每轮打印判档输入与命中分支：现场排查"SOC 已低于 85% 为何仍按 0% 限功率"时，
+	// 可直接看到"上一轮已应用档位"这一滞环状态，无需再翻历史日志推断
+	appliedDesc := "无记录(按首次建限处理)"
+	if hasApplied {
+		appliedDesc = fmt.Sprintf("%d%%", appliedLevel)
 	}
+	levelReason := "非全限档"
+	switch {
+	case sysSoc >= SysSocEnterPVFullRatio:
+		levelReason = "系统加权SOC达到全限进入阈值"
+	case hasApplied && appliedLevel == PVFullLimitPercentage && sysSoc > SysSocExitPVFullRatio:
+		levelReason = "全限档滞环保持(SOC未降至退出阈值)"
+	case hasApplied && appliedLevel == PVFullLimitPercentage:
+		levelReason = "SOC已降至退出阈值,退出全限"
+	}
+	log.Infof("微网%s光伏限功率判档: 系统加权SOC=%.2f%%, 上一轮已应用档位=%s, 目标档位=%d%%(滞环: ≥%.0f%%进入全限, 全限下≤%.0f%%退出), 判定依据=%s",
+		microgridMrid, sysSoc, appliedDesc, targetLevel, SysSocEnterPVFullRatio, SysSocExitPVFullRatio, levelReason)
 
 	// 快速初始化内存映射（短时持锁写）
 	s.pvLimMutex.Lock()
