@@ -74,6 +74,7 @@ type OffGridMQReq struct {
 	TimeOut       int64   `json:"timeOut" form:"timeOut"`
 	TimeStr       string  `json:"timeStr" form:"timeStr"`
 	TimeUnix      int64   `json:"timeUnix" form:"timeUnix"`
+	FailInt       int64   `json:"failInt" form:"failInt"`
 }
 
 type CngwReq struct {

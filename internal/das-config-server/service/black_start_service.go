@@ -636,11 +636,12 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		RecordTimeUnix: now.UnixMilli(),
 	}
 	// 2. 黑启动校验条件：检查并网开关状态是否恢复，以及电压是否正常
-	ok := b.checkSwitchOfflineCondition(c, switchMrid)
+	ok, failInt := b.checkSwitchOfflineCondition(c, switchMrid)
 	if !ok {
 		log.Errorf("黑启动校验条件失败，跳过后续流程")
 		//组装故障开始消息并且发送给前端
 		startMsg := b.newOffStartGridMsg(equipmentEntity, constant.FaultBegins, constant.BlackStartCutOff, false)
+		startMsg.FailInt = failInt
 		startMsg.ProcessMrid = blackStartProcess.Mrid
 		history.StepOne = b.marshalMust(startMsg)
 		//推送整整个断面数据
@@ -649,7 +650,8 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		}
 		blackStartProcess.RecordEndTime = time.Now().Format(time.DateTime)
 		blackStartProcess.ProcessStatus = constant.Finished
-		blackStartProcess.ProcessDownReason = "黑启动校验条件失败，跳过后续流程"
+		blackStartProcess.ProcessDownReason = constant.BlackStartFailedNoReady
+		history.Result = constant.BlackStartFailedNoReady
 		b.saveRecord(c, blackStartProcess)
 		b.saveHistory(c, history)
 		return
@@ -2169,7 +2171,7 @@ func (b *blackStartService) newOnGridMsg(equip *tbaseequipment.TBaseEquipment, s
 }
 
 // checkSwitchOfflineCondition 读取实时遥信遥测，校验是否满足离网触发条件
-func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switchMrid string) bool {
+func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switchMrid string) (bool, int64) {
 	keySwitchPos := constant.T_DT_YX + switchMrid + COLON + constant.SwitchPos
 	keySwitchVoltage := constant.T_DT_YC + switchMrid + COLON + constant.Um //微网侧电压
 	keys := []string{keySwitchPos, keySwitchVoltage}
@@ -2180,29 +2182,29 @@ func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switc
 	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, keys)
 	if err != nil {
 		log.Errorf("获取遥信遥测数据异常: %v", err)
-		return false
+		return false, 1
 	}
 
 	switchPos, res := utils.ParseYxIntValue(valueMap, keySwitchPos)
 	if !res {
 		// BUG 修复：原日志 err 是上层 redis 读取错误，与"解析"失败语义不一致；打印实际开关位置。
 		log.Errorf("解析开关位置遥信异常: switchMrid=%s, err=%v", switchMrid, err)
-		return false
+		return false, 1
 	}
 	switchVoltage, res := utils.ParseYcFloatValue(valueMap, keySwitchVoltage)
 	if !res {
 		log.Errorf("解析开关电压遥测异常: switchMrid=%s, err=%v", switchMrid, err)
-		return false
+		return false, 2
 	}
 	if switchPos == SwitchOn {
 		log.Infof("%s设备已闭合,故障已恢复", switchMrid)
-		return false
+		return false, 1
 	}
 	if switchVoltage > 0.5 { //无电压阈值
 		log.Infof("%s设备电压正常值为%s,请检查故障是否恢复", switchMrid, switchVoltage)
-		return false
+		return false, 2
 	}
-	return true
+	return true, 0
 }
 
 // saveHistory 统一保存黑启动历史记录。
