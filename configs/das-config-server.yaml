@@ -136,7 +136,7 @@ datasource:
 
 # 历史数据存储策略：服务启动时加载，修改后重启生效。
 history-storage:
-  # 引用上面同名数据源；实际使用 SQLite 还是 DM 由其 database-type 决定。
+  # 引用上面同名数据源；实际使用 MySQL、DM 还是 SQLite 由其 database-type 决定。
   datasource-name: history
   # 定时清理该历史数据源中的遥测、计算点、统计点及区域负荷历史。
   # 未配置 retention 时默认不清理；不影响告警和操作历史的原有清理策略。
@@ -155,6 +155,14 @@ history-storage:
     start-date: "2026-07-01"       # 分表时间范围的计算基准日期
     interval-days: 3               # 每个分表覆盖3天；已有数据时不要随意修改分表规则
     precreate-days: 90             # 提前创建未来90天需要的分表
+  # MySQL 按时间范围分表，仅在历史数据源为 MySQL 时生效。
+  # 已有库必须沿用原 table-prefix/start-date/interval-days，避免历史数据路由到不同分表。
+  # 未配置下列对应项时，兼容读取 create-shard-table-job 中的旧分表参数。
+  mysql:
+    table-prefix: record_
+    start-date: "2024-04-18"
+    interval-days: 3
+    precreate-days: 90
 
 # 业务消费链消息中间件类型
 mq:
