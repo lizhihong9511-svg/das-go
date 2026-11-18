@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"git.utapp.cn/das-go/internal/pkg/dbindex"
 	"gorm.io/gorm"
 )
 
@@ -32,7 +33,8 @@ const ForecastWeatherSubTableMonthLayout = "200601"
 // 索引的创建路径由本包 EnsureUniqueIndex(db, yyyymm) 提供：
 //   - 启动期：migrateDatabase 在 AutoMigrate 之后调用，预热当前月 ±1 月；
 //   - 写前：saveWeatherRowsWithAutoMigrate / BatchSave 兜底建表后立即调用；
-//   - 幂等：SQLite 原生 "CREATE UNIQUE INDEX IF NOT EXISTS"，已存在则跳过。
+//   - 幂等：走 dbindex.EnsureUniqueIndex，先查系统目录判断索引是否存在再建，
+//     SQLite / MySQL / 达梦 DM8 / SQL Server 方言均可用。
 //
 // 字段含义：
 //   - DataTime / DataTimeStamp：观测时间点（小时整 15min 边界），用于分表 + 查询。
@@ -84,12 +86,13 @@ func IsValidMonthSuffix(month string) bool {
 	return true
 }
 
-// EnsureUniqueIndex 在指定月份子表上建唯一索引（按月命名避免 SQLite schema-wide 唯一冲突）。
+// EnsureUniqueIndex 在指定月份子表上建唯一索引（按月命名避免索引名跨表冲突）。
 //
 // 索引：(subregion_mrid, data_time_stamp) 联合唯一。
 // 命名：uk_subregion_data_time_YYYYMM（YYYYMM = 202610 这种 6 位字符串）。
 //
-// 幂等：使用 SQLite 原生 "CREATE UNIQUE INDEX IF NOT EXISTS"，已存在则跳过。
+// 幂等：由 dbindex.EnsureUniqueIndex 先查系统目录判断索引是否存在，不存在才建；
+// SQLite / MySQL / 达梦 DM8 / SQL Server 方言均可用。
 //
 // 调用时机（任选其一）：
 //   - 启动期 migrateDatabase 在 AutoMigrate 后对 ±1 月预热；
@@ -102,12 +105,7 @@ func EnsureUniqueIndex(db *gorm.DB, yyyymm string) error {
 		return fmt.Errorf("forecastweatherdata: invalid month suffix %q (want YYYYMM)", yyyymm)
 	}
 	idxName := "uk_subregion_data_time_" + yyyymm
-	tableName := TableNameByMonth(yyyymm)
-	sql := fmt.Sprintf(
-		"CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s(subregion_mrid, data_time_stamp)",
-		idxName, tableName,
-	)
-	return db.Exec(sql).Error
+	return dbindex.EnsureUniqueIndex(db, TableNameByMonth(yyyymm), idxName, "subregion_mrid", "data_time_stamp")
 }
 
 // DeleteBySubregionAndStamps 按 (subregion_mrid, data_time_stamp) 复合键删除子表既有行，

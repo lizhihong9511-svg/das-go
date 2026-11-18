@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"time"
 
+	"git.utapp.cn/das-go/internal/pkg/dbindex"
 	"gorm.io/gorm"
 )
 
@@ -83,12 +84,13 @@ func IsValidMonthSuffix(month string) bool {
 	return true
 }
 
-// EnsureUniqueIndex 在指定月份子表上建唯一索引（按月命名避免 SQLite schema-wide 唯一冲突）。
+// EnsureUniqueIndex 在指定月份子表上建唯一索引（按月命名避免索引名跨表冲突）。
 //
 // 索引：(mrid, record_time) 联合唯一。
 // 命名：uk_history_real_data_mrid_time_YYYYMM（YYYYMM = 202610 这种 6 位字符串）。
 //
-// 幂等：使用 SQLite 原生 "CREATE UNIQUE INDEX IF NOT EXISTS"，已存在则跳过。
+// 幂等：由 dbindex.EnsureUniqueIndex 先查系统目录判断索引是否存在，不存在才建；
+// SQLite / MySQL / 达梦 DM8 / SQL Server 方言均可用。
 //
 // 调用时机（任选其一）：
 //   - 启动期 migrateDatabase 在 AutoMigrate 后对 ±1 月预热；
@@ -101,11 +103,7 @@ func EnsureUniqueIndex(db *gorm.DB, yyyymm string) error {
 		return fmt.Errorf("historyrealdata: invalid month suffix %q (want YYYYMM)", yyyymm)
 	}
 	idxName := "uk_history_real_data_mrid_time_" + yyyymm
-	sql := fmt.Sprintf(
-		"CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s(mrid, record_time)",
-		idxName, TableNameByMonth(yyyymm),
-	)
-	return db.Exec(sql).Error
+	return dbindex.EnsureUniqueIndex(db, TableNameByMonth(yyyymm), idxName, "mrid", "record_time")
 }
 
 // DeleteByMridAndRecordTimes 按 (mrid, record_time) 复合键删除子表中已存在的行，

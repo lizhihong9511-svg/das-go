@@ -74,6 +74,7 @@ type blackStartService struct {
 	timeout           int64
 	setWaitTime       int64
 	zwWaitTime        int64
+	hfWaitTime        int64
 	// runningProcesses 以 powerAreaMrid（微网）作为 key，
 	// 不论离/并网流程，谁先拿到同一微网的 token 谁就执行；后续同微网流程直接跳过并打日志。
 	// 这样能避免离/并网流程同时对储能/光伏/负荷下发冲突指令。
@@ -107,6 +108,7 @@ func newBlackStartService(srv srv_interface.Service) (srv_interface.BlackStartSe
 	timeout := getBlackStartConfigInt("microgrid.blackStart.time", defaultBlackStartTimeout)
 	setWaitTime := getBlackStartConfigInt("microgrid.blackStart.setWaitTime", defaultBlackStartSetWaitTime)
 	zwWaitTime := getBlackStartConfigInt("microgrid.blackStart.zwWaitTime", defaultBlackStartZwWaitTime)
+	hfWaitTime := getBlackStartConfigInt("microgrid.blackStart.hfWaitTime", defaultBlackStartHfWaitTime)
 	if mqttclient.Cli == nil {
 		return nil, fmt.Errorf("黑启动服务MQTT客户端未初始化")
 	}
@@ -124,6 +126,7 @@ func newBlackStartService(srv srv_interface.Service) (srv_interface.BlackStartSe
 		timeout:            timeout,
 		setWaitTime:        setWaitTime,
 		zwWaitTime:         zwWaitTime,
+		hfWaitTime:         hfWaitTime,
 		runningProcesses:   make(map[string]bool),
 		adjustVoltageState: make(map[string]adjustVoltageStateItem),
 	}, nil
@@ -231,7 +234,8 @@ const (
 	// 黑启动配置项默认值（配置文件中未配置或配置为非正数时使用）
 	defaultBlackStartTimeout     int64 = 5   //microgrid.blackStart.time 黑启动故障自愈超时(秒)
 	defaultBlackStartSetWaitTime int64 = 1   //microgrid.blackStart.setWaitTime 储能启动等待(秒)
-	defaultBlackStartZwWaitTime  int64 = 150 //microgrid.blackStart.zwWaitTime 转为等待(秒)
+	defaultBlackStartZwWaitTime  int64 = 150 //microgrid.blackStart.zwWaitTime 转为等待(秒)组网时间
+	defaultBlackStartHfWaitTime  int64 = 5   //microgrid.blackStart.hfWaitTime 转为等待(秒)塑壳指令间隔
 )
 
 // getBlackStartConfigInt 读取黑启动相关配置项，未配置或配置为非正数时返回默认值。
@@ -728,8 +732,8 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		log.Errorf("mqtt发布储能构网控制指令消息失败:%v", mqRes)
 	}
 	log.Infof("调用储能构网控制指令成功")
-	//等待储能启动
-	waitDur = time.Duration(150) * time.Second
+	//等待组网成功
+	waitDur = time.Duration(b.zwWaitTime) * time.Second
 	log.Infof("等待组网%s", waitDur)
 	SafeSleepWithCancel(c, waitDur)
 	// ========== 步骤4：恢复负荷与光伏 ==========
@@ -2539,6 +2543,10 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 		} else {
 			ykRes = syn.Success
 		}
+		//每次控完一个塑壳等待5s
+		waitDur := time.Duration(b.hfWaitTime) * time.Second
+		log.Infof("等待塑壳指令下发%s", waitDur)
+		SafeSleepWithCancel(c, waitDur)
 	}
 	// 推送前端MQ用于展示动画
 	now := time.Now()
@@ -2742,6 +2750,10 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 					if !syn.Success {
 						return false, syn.Reason, power
 					}
+					//每次控完一个塑壳等待5s
+					waitDur := time.Duration(b.hfWaitTime) * time.Second
+					log.Infof("等待塑壳指令下发%s", waitDur)
+					SafeSleepWithCancel(c, waitDur)
 				}
 			} else {
 				for _, eq := range equipPv {
@@ -2799,6 +2811,10 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 					if !syn.Success {
 						return false, syn.Reason, power
 					}
+					//每次控完一个等待5s
+					waitDur := time.Duration(b.hfWaitTime) * time.Second
+					log.Infof("等待塑壳指令下发%s", waitDur)
+					SafeSleepWithCancel(c, waitDur)
 				}
 			} else {
 				for _, eq := range equipPv {

@@ -64,7 +64,8 @@ func migrateDatabase(db *gorm.DB) error {
 			return err
 		}
 		// 手动建唯一索引：避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突
-		// （SQLite 索引名 schema-wide 唯一）。
+		// （SQLite / 达梦 DM8 的索引名是 schema 级唯一）。
+		// 索引 DDL 由 dbindex.EnsureUniqueIndex 统一适配各方言。
 		if err := forecastweatherdata.EnsureUniqueIndex(db, suffix); err != nil {
 			return err
 		}
