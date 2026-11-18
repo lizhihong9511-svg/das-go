@@ -4,8 +4,6 @@
 
 package tbaseline
 
-import "database/sql"
-
 const TableNameTBaseLine = "t_base_line"
 
 const (
@@ -25,17 +23,17 @@ type TBaseLine struct {
 	// Required: true
 	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
-	Name sql.NullString `gorm:"column:name;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName sql.NullString `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName *string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description *string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
 	// 线路类型(0:架空线路,1:埋地线路)
-	Type sql.NullInt64 `gorm:"column:type;comment:线路类型(0:架空线路,1:埋地线路)" json:"type" valid:"type"`
+	Type *int64 `gorm:"column:type;comment:线路类型(0:架空线路,1:埋地线路)" json:"type" valid:"type"`
 	// 所属电压等级,t_base_voltage_base(id)
-	VoltageLevelMrid sql.NullString `gorm:"column:voltage_level_mrid;comment:所属电压等级,t_base_voltage_base(id)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
+	VoltageLevelMrid *string `gorm:"column:voltage_level_mrid;comment:所属电压等级,t_base_voltage_base(id)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
 	// 线路长度
-	LineLength sql.RawBytes `gorm:"column:line_length;default:3.;comment:线路长度" json:"lineLength" valid:"lineLength"`
+	LineLength *float64 `gorm:"column:line_length;comment:线路长度" json:"lineLength" valid:"lineLength"`
 }
 
 // TableName TBaseLine's table name
