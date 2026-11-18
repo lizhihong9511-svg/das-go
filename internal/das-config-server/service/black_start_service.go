@@ -651,6 +651,7 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		blackStartProcess.ProcessStatus = constant.Finished
 		blackStartProcess.ProcessDownReason = "黑启动校验条件失败，跳过后续流程"
 		b.saveRecord(c, blackStartProcess)
+		b.saveHistory(c, history)
 		return
 	}
 

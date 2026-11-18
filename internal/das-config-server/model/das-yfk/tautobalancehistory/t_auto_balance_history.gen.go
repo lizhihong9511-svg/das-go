@@ -86,7 +86,7 @@ type TAutoBalanceHistory struct {
 	Remark string `gorm:"column:remark;comment:备注" json:"remark"`
 
 	// BalanceMode 业务类型：auto_balance(离网自平衡) / grid_soc_maintenance(并网SOC维护)
-	BalanceMode string `gorm:"column:balance_mode;index;default:'';comment:业务类型 auto_balance/grid_soc_maintenance" json:"balanceMode"`
+	BalanceMode string `gorm:"column:balance_mode;index;default:'';comment:业务类型 auto_balance/grid_soc_maintenance;size:256" json:"balanceMode"`
 
 	// 所属整体流程ID
 	ProcessMrid string `gorm:"column:process_mrid;index;comment:所属整体流程ID" json:"processMrid"`
@@ -94,7 +94,7 @@ type TAutoBalanceHistory struct {
 	// SessionMrid 自平衡段ID,StartWithProcess 时生成。
 	// 同一 processMrid 下,自平衡可能多次(重试:离网→自平衡→并网失败→再次自平衡),
 	// 用此字段区分不同段,前端可按段聚合展示。
-	SessionMrid string `gorm:"column:session_mrid;index;default:'';comment:自平衡段ID" json:"sessionMrid"`
+	SessionMrid string `gorm:"column:session_mrid;index;default:'';comment:自平衡段ID;size:256" json:"sessionMrid"`
 
 	// WindPower 预留字段:总风机功率(kW)
 	WindPower float64 `gorm:"column:total_wind_power;comment:总风机功率(kW)" json:"windPower"`

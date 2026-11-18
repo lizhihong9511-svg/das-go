@@ -73,7 +73,7 @@ type TScadaDd struct {
 	// 量程单位编号
 	Unit *int64 `gorm:"column:unit;comment:量程单位编号" json:"unit" valid:"unit"`
 	// 工程值转换系数
-	Modulus *float64 `gorm:"column:modulus;default:1.;comment:工程值转换系数" json:"modulus" valid:"modulus"`
+	Modulus *float64 `gorm:"column:modulus;default:1.0;comment:工程值转换系数" json:"modulus" valid:"modulus"`
 	// 脉冲基数
 	BasicValue *int64 `gorm:"column:basic_value;comment:脉冲基数" json:"basicValue" valid:"basicValue"`
 	// 电量增量统计标志,按年月日统计;0为累计

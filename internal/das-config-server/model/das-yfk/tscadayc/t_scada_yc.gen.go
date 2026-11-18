@@ -62,9 +62,9 @@ type TScadaYc struct {
 	// 量程单位编号
 	Unit *int64 `gorm:"column:unit;comment:量程单位编号" json:"unit" valid:"unit"`
 	// 工程值转换系数
-	Modulus *float64 `gorm:"column:modulus;default:1.;comment:工程值转换系数" json:"modulus" valid:"modulus"`
+	Modulus *float64 `gorm:"column:modulus;default:1.0;comment:工程值转换系数" json:"modulus" valid:"modulus"`
 	// 工程值偏移量
-	Offset *float64 `gorm:"column:offset;default:0.;comment:工程值偏移量" json:"offset" valid:"offset"`
+	Offset *float64 `gorm:"column:offset;default:0.0;comment:工程值偏移量" json:"offset" valid:"offset"`
 	// 绝对值标识,是否取绝对值,0表示不取,1表示取,默认0
 	AbsoluteFlag *int64 `gorm:"column:absolute_flag;comment:绝对值标识,是否取绝对值,0表示不取,1表示取,默认0" json:"absoluteFlag" valid:"absoluteFlag"`
 	// 小数位数
@@ -75,13 +75,13 @@ type TScadaYc struct {
 	// 是否控制点标志
 	ControlFlag *int64 `gorm:"column:control_flag;default:1;comment:是否控制点标志" json:"controlFlag" valid:"controlFlag"`
 	// 最大工程值
-	MaxEnginerrunit *float64 `gorm:"column:max_enginerrunit;default:9999.;comment:最大工程值" json:"maxEnginerrunit" valid:"maxEnginerrunit"`
+	MaxEnginerrunit *float64 `gorm:"column:max_enginerrunit;default:9999.0;comment:最大工程值" json:"maxEnginerrunit" valid:"maxEnginerrunit"`
 	// 最小工程值
-	MinEngineerunit *float64 `gorm:"column:min_engineerunit;default:(-9999.);comment:最小工程值" json:"minEngineerunit" valid:"minEngineerunit"`
+	MinEngineerunit *float64 `gorm:"column:min_engineerunit;default:-9999.0;comment:最小工程值" json:"minEngineerunit" valid:"minEngineerunit"`
 	// 点值来源
 	DataSource string `gorm:"column:data_source;comment:点值来源" json:"dataSource" valid:"dataSource"`
 	// 模拟量死区
-	DacDband *float64 `gorm:"column:dac_dband;default:0.;comment:模拟量死区" json:"dacDband" valid:"dacDband"`
+	DacDband *float64 `gorm:"column:dac_dband;default:0.0;comment:模拟量死区" json:"dacDband" valid:"dacDband"`
 	// 存盘间隔,间隔为0,表示不存盘,单位为分钟
 	// Required: true
 	SavePeriod int32 `gorm:"column:save_period;not null;comment:存盘间隔,间隔为0,表示不存盘,单位为分钟" json:"savePeriod" valid:"savePeriod"`

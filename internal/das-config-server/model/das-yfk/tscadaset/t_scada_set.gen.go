@@ -91,13 +91,13 @@ type TScadaSet struct {
 	// Required: true
 	SavePeriod int32 `gorm:"column:save_period;not null;comment:间隔为0,表示不存盘" json:"savePeriod" valid:"savePeriod"`
 	// 最大工程值
-	MaxEnginerrunit *float64 `gorm:"column:max_enginerrunit;default:0.;comment:最大工程值" json:"maxEnginerrunit" valid:"maxEnginerrunit"`
+	MaxEnginerrunit *float64 `gorm:"column:max_enginerrunit;default:0.0;comment:最大工程值" json:"maxEnginerrunit" valid:"maxEnginerrunit"`
 	// 最小工程值
-	MinEngineerunit *float64 `gorm:"column:min_engineerunit;default:0.;comment:最小工程值" json:"minEngineerunit" valid:"minEngineerunit"`
+	MinEngineerunit *float64 `gorm:"column:min_engineerunit;default:0.0;comment:最小工程值" json:"minEngineerunit" valid:"minEngineerunit"`
 	// 点值来源
 	DataSource *string `gorm:"column:data_source;comment:点值来源" json:"dataSource" valid:"dataSource"`
 	// 模拟量死区
-	DacDband *float64 `gorm:"column:dac_dband;default:0.;comment:模拟量死区" json:"dacDband" valid:"dacDband"`
+	DacDband *float64 `gorm:"column:dac_dband;default:0.0;comment:模拟量死区" json:"dacDband" valid:"dacDband"`
 	// 实时值最大值统计标志,是否统计,0表示不统计,1表示统计,默认0
 	MaxValueFlag *int64 `gorm:"column:max_value_flag;comment:实时值最大值统计标志,是否统计,0表示不统计,1表示统计,默认0" json:"maxValueFlag" valid:"maxValueFlag"`
 	// 实时值最大值出现时间统计标志,是否统计,0表示不统计,1表示统计,默认0

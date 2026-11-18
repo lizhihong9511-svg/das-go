@@ -36,11 +36,11 @@ type TScadaMultiStateYx struct {
 	Description string `gorm:"column:description;not null;comment:点描述" json:"description" valid:"description"`
 	// 所属厂站号
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;uniqueIndex:idx_t_scada_multi_state_yx_station_mrid,priority:1;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;not null;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
 	// 所属设备
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;uniqueIndex:idx_t_scada_multi_state_yx_equipment_mrid,priority:1;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 多态遥信类型,t_scada_multi_state_yx_type(id)
-	Type sql.NullInt64 `gorm:"column:type;default:1;comment:多态遥信类型,t_scada_multi_state_yx_type(id)" json:"type" valid:"type"`
+	Type sql.NullInt64 `gorm:"column:type;comment:多态遥信类型,t_scada_multi_state_yx_type(id)" json:"type" valid:"type"`
 	// 扩展
 	Extend sql.NullString `gorm:"column:extend;comment:扩展" json:"extend" valid:"extend"`
 	// 来源类型,1:遥测,2:逻辑计算模拟量
