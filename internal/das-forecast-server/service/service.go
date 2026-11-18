@@ -40,3 +40,8 @@ func (s *service) WeatherDataService() srv_interface.WeatherDataService {
 func (s *service) HistoryRealDataService() srv_interface.HistoryRealDataService {
 	return newHistoryRealDataService(s)
 }
+
+// ColdStartModelService 返回冷启动模型参数服务实例（光伏 + 负荷同表）。
+func (s *service) ColdStartModelService() srv_interface.ColdStartModelService {
+	return newColdStartModelService(s)
+}

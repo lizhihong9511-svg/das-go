@@ -40,15 +40,15 @@ type TIotEquipmentStatusRecord struct {
 	DeviceSn        sql.NullString `gorm:"column:device_sn" json:"deviceSn" valid:"deviceSn"`
 	DeviceType      sql.NullInt64  `gorm:"column:device_type" json:"deviceType" valid:"deviceType"`
 	DeviceSmallType sql.NullInt64  `gorm:"column:device_small_type" json:"deviceSmallType" valid:"deviceSmallType"`
-	DeviceIP        sql.NullString `gorm:"column:device_ip;uniqueIndex:t_iot_equipment_status_record_device_ip_index,priority:1" json:"deviceIP" valid:"deviceIP"`
+	DeviceIP        sql.NullString `gorm:"column:device_ip" json:"deviceIP" valid:"deviceIP"`
 	ErrCode         sql.NullInt64  `gorm:"column:err_code" json:"errCode" valid:"errCode"`
 	ErrDesc         sql.NullString `gorm:"column:err_desc" json:"errDesc" valid:"errDesc"`
 	Source          sql.NullString `gorm:"column:source" json:"source" valid:"source"`
 	CreateTime      sql.NullInt64  `gorm:"column:create_time;autoCreateTime;<-:create" json:"createTime" valid:"createTime"`
 	ChannelType     sql.NullInt64  `gorm:"column:channel_type" json:"channelType" valid:"channelType"`
-	StationMrid     sql.NullString `gorm:"column:station_mrid;uniqueIndex:t_iot_equipment_status_record_station_mrid_feeder_mrid_radio_area_mrid_index,priority:1" json:"stationMrid" valid:"stationMrid"`
-	FeederMrid      sql.NullString `gorm:"column:feeder_mrid;uniqueIndex:t_iot_equipment_status_record_station_mrid_feeder_mrid_radio_area_mrid_index,priority:2" json:"feederMrid" valid:"feederMrid"`
-	RadioAreaMrid   sql.NullString `gorm:"column:radio_area_mrid;uniqueIndex:t_iot_equipment_status_record_station_mrid_feeder_mrid_radio_area_mrid_index,priority:3" json:"radioAreaMrid" valid:"radioAreaMrid"`
+	StationMrid     sql.NullString `gorm:"column:station_mrid" json:"stationMrid" valid:"stationMrid"`
+	FeederMrid      sql.NullString `gorm:"column:feeder_mrid" json:"feederMrid" valid:"feederMrid"`
+	RadioAreaMrid   sql.NullString `gorm:"column:radio_area_mrid" json:"radioAreaMrid" valid:"radioAreaMrid"`
 }
 
 // TableName TIotEquipmentStatusRecord's table name

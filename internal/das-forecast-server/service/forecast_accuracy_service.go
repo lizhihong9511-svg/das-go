@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"git.utapp.cn/das-go/internal/pkg/code"
@@ -27,6 +28,21 @@ type forecastAccuracyService struct {
 	srv          srv_interface.Server
 	realDataHTTP *httpclient.RealDataClient
 }
+
+// accuracyWriteMutex 准确率记录写入的进程级互斥锁。
+//
+// 背景：forecast_accuracy_record 上的 (stat_date, mrid, model_type, algorithm_type)
+// 复合唯一索引已按需求移除，DB 侧不再对唯一性做兜底。写入侧是"先删后插"
+// （同一事务内），若定时任务与手动触发并发跑同一 statDate，两条事务的
+// DELETE 与 INSERT 一旦交错，就会各自插一条，留下重复行，
+// 进而让台区聚合 SUM(sample_count) / AVG(mae) 被放大。
+//
+// 用法：把"删 + 插"整段事务放在锁内串行执行（见 writeAccuracyRecord），
+// 使同一唯一键的覆盖写入在进程内不会交错。
+//
+// 说明：锁只覆盖毫秒级的写事务，不阻塞前面的指标计算与 HTTP 触发；
+// 多副本部署时跨实例并发仍需靠确定性主键或锁表进一步加固。
+var accuracyWriteMutex sync.Mutex
 
 // NewForecastAccuracyService 工厂方法（带真实数据 HTTP 客户端）。
 func newForecastAccuracyService(srv srv_interface.Server) srv_interface.ForecastAccuracyService {
@@ -147,33 +163,51 @@ func (s *forecastAccuracyService) CalculateDailyAccuracy(ctx context.Context, st
 		//
 		// 为什么不用 ON CONFLICT / UPSERT：该语法依赖方言支持与列匹配，
 		// 在目标数据库上可能静默失效（表现为重复插入或报唯一键冲突），不易排查；
-		// delete + insert 语义直白，跨 SQLite / MySQL 行为一致。
+		// delete + insert 语义直白，跨 SQLite / 达梦 DM8 行为一致。
 		//
 		// 放在事务内保证原子性：若插入失败，已删除的旧记录会随事务回滚，
 		// 不会因"删成功、插失败"导致历史统计数据丢失。
-		// 数据库侧另有 forecast_accuracy_record 上的唯一索引兜底，
-		// 防止应用层判断被绕过时产生重复脏数据。
-		if err := s.srv.Store().GetGORMDB().WithContext(ctx).
-			Transaction(func(tx *gorm.DB) error {
-				deleted, err := forecastaccuracyrecord.DeleteByUniqueKey(
-					tx, rec.StatDate, rec.Mrid, rec.ModelType, rec.AlgorithmType)
-				if err != nil {
-					return fmt.Errorf("删除旧的准确率记录失败: %w", err)
-				}
-				if deleted > 0 {
-					log.Infof("准确率记录已存在并被覆盖: statDate=%s mrid=%s modelType=%s algorithmType=%s, 删除旧 %d 条",
-						rec.StatDate, rec.Mrid, rec.ModelType, rec.AlgorithmType, deleted)
-				}
-				if err := tx.Create(rec).Error; err != nil {
-					return fmt.Errorf("写入准确率记录失败: %w", err)
-				}
-				return nil
-			}); err != nil {
+		//
+		// DB 侧已移除同列复合唯一索引（唯一性不再由数据库兜底），
+		// 故整段"删 + 插"临界区由 accuracyWriteMutex 串行化，
+		// 避免定时任务与手动触发并发时交错插出两条重复行。
+		if err := writeAccuracyRecord(ctx, s.srv.Store().GetGORMDB(), rec); err != nil {
 			return nil, err
 		}
 		out = append(out, rec)
 	}
 	return out, nil
+}
+
+// writeAccuracyRecord 覆盖写入单条准确率记录（"先删后插"，同一事务内）。
+//
+// 并发保护：整段事务在 accuracyWriteMutex 内串行执行。DB 侧的唯一索引已移除，
+// 若不加锁，两条并发事务的 DELETE 与 INSERT 交错执行会各自插一条，
+// 留下同一唯一键的重复行，导致台区聚合 SUM(sample_count) / AVG(mae) 被放大。
+//
+// 锁的粒度：只覆盖"删 + 插"这段毫秒级写事务，不阻塞指标计算与 HTTP 触发。
+func writeAccuracyRecord(ctx context.Context, db *gorm.DB, rec *forecastaccuracyrecord.ForecastAccuracyRecord) error {
+	if rec == nil {
+		return nil
+	}
+	accuracyWriteMutex.Lock()
+	defer accuracyWriteMutex.Unlock()
+
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		deleted, err := forecastaccuracyrecord.DeleteByUniqueKey(
+			tx, rec.StatDate, rec.Mrid, rec.ModelType, rec.AlgorithmType)
+		if err != nil {
+			return fmt.Errorf("删除旧的准确率记录失败: %w", err)
+		}
+		if deleted > 0 {
+			log.Infof("准确率记录已存在并被覆盖: statDate=%s mrid=%s modelType=%s algorithmType=%s, 删除旧 %d 条",
+				rec.StatDate, rec.Mrid, rec.ModelType, rec.AlgorithmType, deleted)
+		}
+		if err := tx.Create(rec).Error; err != nil {
+			return fmt.Errorf("写入准确率记录失败: %w", err)
+		}
+		return nil
+	})
 }
 
 // convertLoadPointsToRealPoints 把历史点（TrainLoadPoint，来自本地历史实时库）

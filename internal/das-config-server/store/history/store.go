@@ -77,6 +77,21 @@ func NewFromConfig(cfg *options.HistoryStorageConfig) (Store, error) {
 	switch string(dsCfg.DatabaseType) {
 	case "sqlite":
 		return NewSQLiteStore(dsCfg, cfg.SQLite, cfg.Retention)
+	case "mysql", "":
+		db, err := datasource.GetDataSourceManager().GetInstance(cfg.DatasourceName)
+		if err != nil {
+			return nil, err
+		}
+		store, err := NewMySQLStore(db, dsCfg.Database, cfg.MySQL, cfg.Retention)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := store.EnsurePartitions(ctx, time.Now(), time.Now()); err != nil {
+			return nil, fmt.Errorf("确保当前MySQL历史分表失败: %w", err)
+		}
+		return store, nil
 	case "dm8", "dm":
 		db, err := datasource.GetDataSourceManager().GetInstance(cfg.DatasourceName)
 		if err != nil {

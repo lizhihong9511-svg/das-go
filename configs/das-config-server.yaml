@@ -74,34 +74,34 @@ datasource:
     log-level: 2
     auto-migrate: false
     sql-migrate: false
-  - name: config
-    database: D:/data/yfk_basedata.db # 系统所用的数据库名
-    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
-    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
-    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
-    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
-    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-    log-level: 2 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-    auto-migrate: true
-    sql-migrate: true
 #  - name: config
-#    database: yfk_basedata # 系统所用的数据库名
-#    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+#    database: D:/data/yfk_basedata.db # 系统所用的数据库名
+#    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
 #    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
 #    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
 #    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
 #    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
 #    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
 #    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-#    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-#    auto-migrate: false
+#    log-level: 2 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+#    auto-migrate: true
+#    sql-migrate: true
+  - name: config
+    database: yfk_basedata # 系统所用的数据库名
+    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    host: ${DM_HOST:192.168.52.152}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
+    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
+    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+    auto-migrate: false
 
   - name: acq
     database: D:/data/yfk_acq.db # 系统所用的数据库名
     database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    host: ${DM_HOST:192.168.59.165}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
@@ -135,14 +135,13 @@ datasource:
     auto-migrate: false               # 自动迁移表结构
 
 # 历史数据存储策略：服务启动时加载，修改后重启生效。
-history-storage:
-  # 引用上面同名数据源；实际使用 SQLite 还是 DM 由其 database-type 决定。
-  datasource-name: history
+history-storage:  # 遥测历史存储配置，放在 YAML 顶层
+  datasource-name: history  # 对应 datasource 中 name: history，后端由其 database-type 决定
   # 定时清理该历史数据源中的遥测、计算点、统计点及区域负荷历史。
   # 未配置 retention 时默认不清理；不影响告警和操作历史的原有清理策略。
-  retention:
-    enabled: true  # 开启后在分区维护任务中直接删除，不在启动时删除
-    months: 24     # 至少保留24个自然月；仅删除完全过期分区，边界分区整体保留
+  retention:  # 历史数据保留策略
+    enabled: true  # 开启过期清理，需开启定时任务总开关和 create-shard-table-job
+    months: 24     # 至少保留 24 个自然月，只删除完全过期的分区
   # SQLite 按季度存放数据库文件，仅在历史数据源为 SQLite 时生效。
   # 开启清理时须由单个服务实例独占该目录，不能多进程共享。
   sqlite:
@@ -155,6 +154,13 @@ history-storage:
     start-date: "2026-07-01"       # 分表时间范围的计算基准日期
     interval-days: 3               # 每个分表覆盖3天；已有数据时不要随意修改分表规则
     precreate-days: 90             # 提前创建未来90天需要的分表
+  # 已有库须沿用原分表规则，避免历史数据路由到不同的表。
+  # 未配置下列对应项时，兼容读取 create-shard-table-job 中的旧分表参数。
+  mysql:  # 仅在历史数据源的 database-type 为 mysql 时生效
+    table-prefix: record_       # 分表名前缀，例如 record_20240418
+    start-date: "2024-04-18"    # 计算分表边界的基准日期
+    interval-days: 3            # 每张分表覆盖 3 天
+    precreate-days: 90          # 定时维护时提前创建未来 90 天所需的分表
 
 # 业务消费链消息中间件类型
 mq:
@@ -212,7 +218,7 @@ redis:
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://${EMQX_HOST:192.168.59.165}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.59.165}:${EMQX_PORT:11883}
   sender:
     clientId: das-config-server-mqttProducer
   receiver:
@@ -339,7 +345,7 @@ microgrid:
   blackStart:
     time: 5     #微网黑启动故障自愈超时时间
     setWaitTime: 1
-    zwWaitTime: 150
+    zwWaitTime: 150 # 等待组网时间
 
 # 自平衡服务配置
 auto-balance:

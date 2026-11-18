@@ -23,6 +23,7 @@ type Server interface {
 	ForecastAccuracyService() ForecastAccuracyService
 	WeatherDataService() WeatherDataService
 	HistoryRealDataService() HistoryRealDataService
+	ColdStartModelService() ColdStartModelService
 }
 type ForecastModelService interface {
 	Add(context *gin.Context, t *tbaseforecastmodel.TBaseForecastModel) (bool, error)
@@ -300,4 +301,39 @@ type HistoryRealDataService interface {
 	// （供定时任务决定"首次回补 7 天 / 非首次只拉 1 天"）。
 	// 子表不存在视为无数据（冷启动场景），其他 DB 错误返回 error。
 	HasAnyData(context *gin.Context, yyyymmList []string, mrid string) (bool, error)
+}
+
+// ColdStartModelService 冷启动模型参数业务接口。
+//
+// 冷启动场景（缺少历史样本）下，预测改用物理 / 统计基线模型：
+//   - 光伏（Photovoltaic）：PVWatts 物理模型，参数含经纬度、装机容量、组件倾角、
+//     方位角、大气透过率、功率温度系数、系统损耗率、基线峰值出力比；
+//   - 负荷（Load）：负荷基线模型，参数含负荷总额定功率、同时系数、工作日系数、
+//     温度敏感系数、温度基线。
+//
+// 两类参数同表存储（t_cold_start_model），按 model_type 分流，专有列互斥。
+type ColdStartModelService interface {
+	// Add 新增冷启动模型参数。
+	//
+	// 行为：
+	//  - 按 modelType 分流校验必填项与取值范围（光伏 / 负荷各一套规则）；
+	//  - 服务端生成雪花 ID 与审计时间；
+	//  - 与另一类型互斥的专有列写 NULL；
+	//  - 返回新记录的 id。
+	Add(context *gin.Context, dto *api.ColdStartModelSaveDTO) (string, error)
+	// Update 修改冷启动模型参数（按 id）。
+	//
+	// 语义：
+	//  - id 必填，且记录必须存在；
+	//  - 以库中原记录为底稿合并入参：入参未传的字段保留原值（部分更新）；
+	//  - 按 modelType 分流构造更新列清单，主键与创建审计列不参与更新。
+	Update(context *gin.Context, dto *api.ColdStartModelSaveDTO) (bool, error)
+	// Delete 按 id 物理删除冷启动模型参数。
+	Delete(context *gin.Context, id string) (bool, error)
+	// Get 按 id 查询单条冷启动模型参数。
+	Get(context *gin.Context, id string) (*api.ColdStartModelVO, error)
+	// List 查询冷启动模型参数列表（不分页）。
+	List(context *gin.Context, dto api.ColdStartModelQueryDTO) ([]*api.ColdStartModelVO, error)
+	// Page 分页查询冷启动模型参数；Page/Rows 为空时按 1/20 兜底。
+	Page(context *gin.Context, dto api.ColdStartModelQueryDTO) ([]*api.ColdStartModelVO, int64, error)
 }

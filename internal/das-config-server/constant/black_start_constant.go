@@ -5,6 +5,7 @@ const (
 	/*============微网协调控制器遥信点===============*/
 
 	BlackStartSuccess       = "BlackStart_SuccessSt"      //黑启动成功告知主站黑启动成功
+	BlackStartFailedNoReady = "BlackStart_NoReady"        //黑启动失败前提条件未准备就绪
 	BlackStartFailed        = "BlackStart_FailRegulateSt" //黑启动失败告知主站黑启动失败（调控失败）
 	BlackStartFailedTimeout = "BlackStart_FailTimeoutSt"  //黑启动失败告知主站黑启动失败（调控超时）
 	GridConnStartReadySt    = "GridConn_StartReadySt"     //控制器通知主站可以启动并网

@@ -74,6 +74,7 @@ type OffGridMQReq struct {
 	TimeOut       int64   `json:"timeOut" form:"timeOut"`
 	TimeStr       string  `json:"timeStr" form:"timeStr"`
 	TimeUnix      int64   `json:"timeUnix" form:"timeUnix"`
+	FailInt       int64   `json:"failInt" form:"failInt"`
 }
 
 type CngwReq struct {
@@ -154,6 +155,21 @@ type VoltageAdjustResult struct {
 	VoltageRate float64   `json:"voltageRate" form:"voltageRate"`
 	CntyInfos   []CntyReq `json:"cntyInfos" form:"cntyInfos"`
 	CntyType    int       `json:"cntyType" form:"cntyType"`
+}
+
+// AsyncProcessResultVO 异步流程触发结果。
+//
+// 黑启动/并网流程是分钟级长流程，接口改为"触发即返回"：
+// 该结构体只表示"任务已被受理并在后台执行"，不代表流程已执行成功，
+// 实际进度需通过 queryProcessNow / queryHistoryPage 等查询接口获取。
+type AsyncProcessResultVO struct {
+	MicrogridMrid string `json:"microgridMrid" form:"microgridMrid"`
+	// ProcessType 流程类型：OFFGRID（黑启动/离网）、ONGRID（并网）
+	ProcessType string `json:"processType" form:"processType"`
+	// Accepted 是否已受理并转入后台执行
+	Accepted bool `json:"accepted" form:"accepted"`
+	// Message 提示信息
+	Message string `json:"message" form:"message"`
 }
 
 type HistoryProcessVO struct {
