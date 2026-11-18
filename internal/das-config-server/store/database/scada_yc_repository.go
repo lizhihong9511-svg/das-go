@@ -45,7 +45,7 @@ func (r *scadaYcRepository) Add(c *gin.Context, yc tscadayc.TScadaYc) (bool, err
 }
 
 func (r *scadaYcRepository) Update(c *gin.Context, yc tscadayc.TScadaYc) (bool, error) {
-	res := r.db.WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid = ?", yc.Mrid).Updates(yc)
+	res := r.db.WithContext(c).Model(&tscadayc.TScadaYc{}).Where("mrid = ?", yc.Mrid).Save(yc)
 	if res.Error != nil {
 		return false, res.Error
 	}

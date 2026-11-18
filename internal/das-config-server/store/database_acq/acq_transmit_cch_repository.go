@@ -15,6 +15,20 @@ type acqTransmitCchRepository struct {
 	db *gorm.DB
 }
 
+// transmitCchUpdatableColumns 透传通道可更新字段列表。
+//
+// 使用 Select 显式指定更新列的原因：
+//  1. Updates 传结构体时 GORM 默认会跳过零值字段，导致 type=0、use_flag=0 等
+//     "被清零"的变更无法落库（Updates(struct) 只更新非零字段）；
+//  2. 显式列表同时限定了可写范围，mrid（主键）不会被误更新。
+var transmitCchUpdatableColumns = []string{
+	tacqtransmitchannel.ColName, tacqtransmitchannel.ColDescription, tacqtransmitchannel.ColType,
+	tacqtransmitchannel.ColNodeMrid, tacqtransmitchannel.ColLocalIp, tacqtransmitchannel.ColLocalPort,
+	tacqtransmitchannel.ColRemoteIp, tacqtransmitchannel.ColRemotePort, tacqtransmitchannel.ColComParam,
+	tacqtransmitchannel.ColProtocolId, tacqtransmitchannel.ColProtocolParam,
+	tacqtransmitchannel.ColUseFlag, tacqtransmitchannel.ColExtend,
+}
+
 func NewAcqTransmitCchRepository(ds *datastore) store.AcqTransmitCchRepository {
 	return &acqTransmitCchRepository{
 		db: ds.db,
@@ -27,7 +41,12 @@ func (a acqTransmitCchRepository) Add(context *gin.Context, channel tacqtransmit
 }
 
 func (a acqTransmitCchRepository) Update(context *gin.Context, channel tacqtransmitchannel.TTransmitCch) (bool, error) {
-	res := a.db.WithContext(context).Updates(&channel)
+	// 使用 Select 指定需要更新的字段，保证零值字段（如 type=0、use_flag=0）也能被更新，
+	// 同时限定可写范围，mrid（主键）不会被误更新
+	res := a.db.WithContext(context).Model(&tacqtransmitchannel.TTransmitCch{}).
+		Where("mrid = ?", channel.Mrid).
+		Select(transmitCchUpdatableColumns).
+		Updates(&channel)
 	return res.Error == nil, res.Error
 }
 

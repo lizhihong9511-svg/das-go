@@ -64,7 +64,7 @@ func (r *scadaYxRepository) Add(c *gin.Context, yx tscadayx.TScadaYx) (bool, err
 }
 
 func (r *scadaYxRepository) Update(c *gin.Context, yx tscadayx.TScadaYx) (bool, error) {
-	res := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid = ?", yx.Mrid).Updates(yx)
+	res := r.db.WithContext(c).Model(&tscadayx.TScadaYx{}).Where("mrid = ?", yx.Mrid).Save(yx)
 	if res.Error != nil {
 		return false, res.Error
 	}
@@ -414,15 +414,15 @@ func (r *scadaYxRepository) ListLeftJoin(c *gin.Context, mrid string) ([]string,
 //  4. Updates(struct) 会跳过零值字段，更新结果与预期不一致。
 //
 // 新实现：
-//  - 用 MySQL 的 INSERT ... ON DUPLICATE KEY UPDATE（clause.OnConflict）一次完成插入/更新，
-//    不需要先查，天然幂等，不存在竞态，也不会因为主键重复而失败；
-//  - CreateInBatches 分批下发，一条 SQL 处理多条，比逐条 SELECT + UPDATE 快很多；
-//  - 冲突时只刷新"模型描述类"字段（name/description/所属设备/type/手动标志/模型序号），
-//    不覆盖用户在界面上配置的属性（prefix、告警、正常值等）；
-//  - type 字段做兜底：模型未配置 measType 时为 0，而 type 是指向 t_scada_yx_type(id) 的外键，
-//    0 在字典中不存在会直接导致整批插入失败，这里兜底为默认类型 1（信号状态）；
-//  - 非法数据（mrid 为空）跳过并打印日志，不再让整批数据一起回滚；
-//  - 错误正常向上返回，由上层打印日志，不再被静默吞掉。
+//   - 用 MySQL 的 INSERT ... ON DUPLICATE KEY UPDATE（clause.OnConflict）一次完成插入/更新，
+//     不需要先查，天然幂等，不存在竞态，也不会因为主键重复而失败；
+//   - CreateInBatches 分批下发，一条 SQL 处理多条，比逐条 SELECT + UPDATE 快很多；
+//   - 冲突时只刷新"模型描述类"字段（name/description/所属设备/type/手动标志/模型序号），
+//     不覆盖用户在界面上配置的属性（prefix、告警、正常值等）；
+//   - type 字段做兜底：模型未配置 measType 时为 0，而 type 是指向 t_scada_yx_type(id) 的外键，
+//     0 在字典中不存在会直接导致整批插入失败，这里兜底为默认类型 1（信号状态）；
+//   - 非法数据（mrid 为空）跳过并打印日志，不再让整批数据一起回滚；
+//   - 错误正常向上返回，由上层打印日志，不再被静默吞掉。
 func (r *scadaYxRepository) SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx) (bool, error) {
 	if len(yxs) == 0 {
 		return true, nil
