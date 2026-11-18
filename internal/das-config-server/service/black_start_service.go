@@ -618,11 +618,6 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		log.Errorf("黑启动延迟被取消，跳过后续流程")
 		return
 	}
-	// 2. 黑启动校验条件：检查并网开关状态是否恢复，以及电压是否正常
-	ok := b.checkSwitchOfflineCondition(c, switchMrid)
-	if !ok {
-		return
-	}
 	b.saveRecord(c, blackStartProcess)
 	//如果达到触发条件开始黑启动流程
 	//初始化黑启动历史记录载体
@@ -639,6 +634,24 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		TaskType:       constant.TaskTypeOffGrid,
 		RecordTime:     now.Format("2006-01-02 15:04:05"),
 		RecordTimeUnix: now.UnixMilli(),
+	}
+	// 2. 黑启动校验条件：检查并网开关状态是否恢复，以及电压是否正常
+	ok := b.checkSwitchOfflineCondition(c, switchMrid)
+	if !ok {
+		log.Errorf("黑启动校验条件失败，跳过后续流程")
+		//组装故障开始消息并且发送给前端
+		startMsg := b.newOffStartGridMsg(equipmentEntity, constant.FaultBegins, constant.BlackStartCutOff, false)
+		startMsg.ProcessMrid = blackStartProcess.Mrid
+		history.StepOne = b.marshalMust(startMsg)
+		//推送整整个断面数据
+		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_OFFGRID, 0, false, history); !mqRes {
+			log.Errorf("mqtt发布黑启动开始消息失败:%v", mqRes)
+		}
+		blackStartProcess.RecordEndTime = time.Now().Format(time.DateTime)
+		blackStartProcess.ProcessStatus = constant.Finished
+		blackStartProcess.ProcessDownReason = "黑启动校验条件失败，跳过后续流程"
+		b.saveRecord(c, blackStartProcess)
+		return
 	}
 
 	// ========== 步骤1：故障开始推送 ==========
