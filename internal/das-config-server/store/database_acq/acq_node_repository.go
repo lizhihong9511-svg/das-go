@@ -17,6 +17,16 @@ type acqNodeRepository struct {
 	db *gorm.DB
 }
 
+// nodeUpdatableColumns 节点可更新字段列表（单条更新与批量更新共用）。
+//
+// 使用 Select 显式指定更新列的原因：
+//  1. Updates 传结构体时 GORM 默认会跳过零值字段，导致 ip=""、online_flag=false 等
+//     "被清零"的变更无法落库（Updates(struct) 只更新非零字段）；
+//  2. 显式列表同时限定了可写范围，mrid（主键）不会被误更新。
+var nodeUpdatableColumns = []string{
+	tacqnode.ColName, tacqnode.ColIp, tacqnode.ColOnlineFlag, tacqnode.ColCjsrvCounts,
+}
+
 func NewAcqNodeRepository(ds *datastore) store.AcqNodeRepository {
 	return &acqNodeRepository{
 		db: ds.db,
@@ -55,7 +65,8 @@ func (r acqNodeRepository) BatchCreateOrUpdate(context *gin.Context, list []tacq
 			}
 		} else {
 			// 记录存在，更新记录
-			if err := tx.Model(&existing).Updates(node).Error; err != nil {
+			// 使用 Select 指定需要更新的字段，保证零值字段也能被更新
+			if err := tx.Model(&existing).Select(nodeUpdatableColumns).Updates(&node).Error; err != nil {
 				tx.Rollback()
 				return false, err
 			}
@@ -77,7 +88,12 @@ func (r acqNodeRepository) Add(context *gin.Context, node tacqnode.TacqNode) (bo
 }
 
 func (r acqNodeRepository) Update(context *gin.Context, node tacqnode.TacqNode) (bool, error) {
-	res := r.db.WithContext(context).Save(&node).Error
+	// 使用 Select 指定需要更新的字段，保证零值字段（如 ip=""、online_flag=false、cjsrv_counts=0）也能被更新，
+	// 同时限定可写范围，mrid（主键）不会被误更新
+	res := r.db.WithContext(context).Model(&tacqnode.TacqNode{}).
+		Where("mrid = ?", node.Mrid).
+		Select(nodeUpdatableColumns).
+		Updates(&node).Error
 	if res != nil {
 		return false, res
 	}

@@ -2,23 +2,6 @@ package tacqtransmitprotocol
 
 const TableNameTTransmitProtocol = "t_transmit_protocol"
 
-const (
-	ColMrid          = "mrid"
-	ColName          = "name"
-	ColDescription   = "description"
-	ColType          = "type"
-	ColNodeMrid      = "node_mrid"
-	ColLocalIp       = "local_ip"
-	ColLocalPort     = "local_port"
-	ColRemoteIp      = "remote_ip"
-	ColRemotePort    = "remote_port"
-	ColComParam      = "com_param"
-	ColProtocolId    = "protocol_id"
-	ColProtocolParam = "protocol_param"
-	ColUseFlag       = "use_flag"
-	ColExtend        = "extend"
-)
-
 // TTransmitProtocol mapped from table <t_transmit_protocol>
 type TTransmitProtocol struct {
 
