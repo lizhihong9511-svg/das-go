@@ -3,7 +3,6 @@ package response
 import (
 	"net/http"
 
-	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/i18n"
 	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/das-go/internal/pkg/messages"
@@ -48,17 +47,7 @@ func WriteDasResponse(c *gin.Context, err error, data interface{}, opts ...DasOp
 		} else {
 			log.Errorf("%s%#+v", err.Error(), err)
 		}
-		resolved, message := resolveError(c, err)
-		if resp.errorMessageKey != nil && resolved.Remote == nil {
-			lang := locale.FromRequest(c.Request)
-			var ok bool
-			message, ok = messages.Business(*resp.errorMessageKey, lang)
-			if !ok {
-				log.Errorf("国际化固定错误提示未注册；key=%q", *resp.errorMessageKey)
-				message, _ = messages.Error(code.ErrUnknown, lang)
-			}
-			resolved.MessageLanguage = lang
-		}
+		resolved, message := resolveResponseError(c, err, resp.errorMessageKey)
 		if policy := resolved.ResponsePolicy; policy != nil {
 			resp.Code, resp.Msg, resp.Success = resolved.Code, message, policy.Success
 			writeErrorHeaders(c, resolved, policy.HTTPStatus)

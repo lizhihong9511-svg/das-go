@@ -5,6 +5,7 @@ import (
 
 	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/i18n"
 	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/das-go/internal/pkg/messages"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -15,6 +16,29 @@ import (
 // message of a remote error, whose numeric code may have a different meaning.
 func resolveError(c *gin.Context, err error) (bizerr.Resolved, string) {
 	return localizeResolved(c, bizerr.Resolve(err))
+}
+
+func resolveResponseError(c *gin.Context, err error, key *messages.Key) (bizerr.Resolved, string) {
+	resolved, message := resolveError(c, err)
+	if resolved.Remote != nil {
+		return resolved, message
+	}
+	if key != nil {
+		lang := locale.FromRequest(c.Request)
+		var ok bool
+		message, ok = messages.Business(*key, lang)
+		if !ok {
+			log.Errorf("国际化固定错误提示未注册；key=%q", *key)
+			message, _ = messages.Error(code.ErrUnknown, lang)
+		}
+		resolved.MessageLanguage = lang
+	} else if resolved.LegacyBusiness {
+		if translated, ok := i18n.TranslateResponseMessage(c, message); ok {
+			message = translated
+			resolved.MessageLanguage = locale.English
+		}
+	}
+	return resolved, message
 }
 
 func localizeResolved(c *gin.Context, resolved bizerr.Resolved) (bizerr.Resolved, string) {

@@ -358,6 +358,7 @@ func (f *Foundation) Bind(router *gin.Engine) {
 	var bindings map[string]map[string]CatalogField
 	compatible := true
 	router.Use(func(c *gin.Context) {
+		c.Set(responseMessageContextKey, f.engine)
 		key := routeKey(f.engine.service, c.Request.Method, c.FullPath())
 		if _, connected := knownRoutes[key]; connected {
 			source := f.engine.current.Load()
