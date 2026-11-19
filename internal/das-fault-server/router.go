@@ -34,6 +34,7 @@ func initRouter(g *gin.Engine, translations ...*i18n.RemoteFoundation) {
 	controller.InstallFaultRecoveryRecordRouter(g)
 	controller.InstallFaultAreaColorRouter(g)
 	controller.InstallFaultRouter(g)
+	controller.InstallFaultDirtyDataCleanRouter(g)
 	basiccontroller.InstallBasicSectionRouter(g)
 
 }

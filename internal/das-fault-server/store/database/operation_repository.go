@@ -123,6 +123,43 @@ func (r *OperationRepository) DeleteOperationByIds(ctx context.Context, operatio
 		Delete(&api.Operation{}).Error
 }
 
+// ListDistinctFaultIds 查询操作票表中所有去重的故障ID（用于与故障记录表比对找出脏数据）
+func (r *OperationRepository) ListDistinctFaultIds(ctx context.Context) ([]string, error) {
+	var ids []string
+	err := r.db.WithContext(ctx).
+		Model(&api.Operation{}).
+		Distinct().
+		Pluck("fault_id", &ids).Error
+	if err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
+// DeleteByFaultIds 按故障ID批量删除操作票，返回删除行数。
+// 分批执行避免 IN 参数过多；faultIds 为空时直接返回，防止误删全表。
+func (r *OperationRepository) DeleteByFaultIds(ctx context.Context, faultIds []string) (int64, error) {
+	if len(faultIds) == 0 {
+		return 0, nil
+	}
+	const batchSize = 500
+	var total int64
+	for start := 0; start < len(faultIds); start += batchSize {
+		end := start + batchSize
+		if end > len(faultIds) {
+			end = len(faultIds)
+		}
+		tx := r.db.WithContext(ctx).
+			Where("fault_id IN (?)", faultIds[start:end]).
+			Delete(&api.Operation{})
+		if tx.Error != nil {
+			return total, tx.Error
+		}
+		total += tx.RowsAffected
+	}
+	return total, nil
+}
+
 // SaveFaultOperation 保存故障操作票记录
 func (r *OperationRepository) SaveFaultOperation(
 	ctx context.Context,
@@ -140,8 +177,8 @@ func (r *OperationRepository) SaveFaultOperation(
 		DeviceID:       deviceId,
 		DeviceName:     devName,
 		OperateContent: operateContent,
-		OperateArea:    enums.OperateAreaFaultArea,   // 对应 FAULT_AREA
-		OperateResult:  enums.OperateResultUnExecute, // 对应 UN_EXECUTE
+		OperateArea:    enums.OperateAreaFaultArea,  // 对应 FAULT_AREA
+		OperateResult:  enums.OperateResultExecuted, // 对应 EXECUTED
 		WarnMessage:    "warnMessage",
 		ProcessType:    processType,
 		BaseModel: api.BaseModel{

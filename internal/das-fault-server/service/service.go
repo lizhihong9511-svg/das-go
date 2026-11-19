@@ -267,6 +267,18 @@ func (s *Service) FaLoadTransferService() FaLoadTransferService {
 
 }
 
+// FaultDirtyDataCleanService 创建故障脏数据清理服务
+func (s *Service) FaultDirtyDataCleanService() FaultDirtyDataCleanService {
+	svc, err := newFaultDirtyDataCleanService(
+		s.store.FaultRecoveryRecordRepository(),
+		s.store.OperationRepository(),
+	)
+	if err != nil {
+		log.Errorf("初始化 FaultDirtyDataCleanService 失败: %v ", err)
+	}
+	return svc
+}
+
 // FaultDelayProcessService 创建故障模拟记录服务
 func (s *Service) FaultDelayProcessService() FaultDelayProcessService {
 	svc, err := newFaultDelayProcessService(

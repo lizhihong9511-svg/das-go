@@ -161,6 +161,7 @@ type YKTaskInfo struct {
 	Time         int64           `json:"time"`
 	Operator     string          `json:"operator"`
 	UUID         string          `json:"uuid"`
+	FaultID      string          `json:"faultId,omitempty"` // 故障ID:外部业务(如故障自愈)发起遥控时透传,响应原样带回
 	Token        string          `json:"token"`
 	YKType       YKReqType       `json:"ykType"`
 	YKData       CtrlReqData     `json:"ykData"`
@@ -239,6 +240,7 @@ type ReqInfoInterface interface {
 	GetTime() int64
 	GetOperator() string
 	GetUUID() string
+	GetFaultID() string
 	GetToken() string
 	GetSignTs() int64
 	GetSignature() string
@@ -261,6 +263,10 @@ func (r *ReqInfo) GetOperator() string {
 
 func (r *ReqInfo) GetUUID() string {
 	return r.UUID
+}
+
+func (r *ReqInfo) GetFaultID() string {
+	return r.FaultID
 }
 
 func (r *ReqInfo) GetToken() string {

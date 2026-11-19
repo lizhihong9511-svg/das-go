@@ -23,7 +23,7 @@ insecure:
   bind-port: 10800 # 提供非安全认证的监听端口，默认为 8080
 
 falkordb:
-  addr: ${FalkorDB_HOST:192.168.59.164}:${FalkorDB_PORT:16380}
+  addr: ${FalkorDB_HOST:192.168.59.165}:${FalkorDB_PORT:16380}
   username: ""
   password: GD5TKExU#Iu2wXm0
 
@@ -33,7 +33,7 @@ datasource:
   - name: graph
     database: F:/data/graph.db # 系统所用的数据库名
     database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.59.164}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
@@ -45,9 +45,9 @@ datasource:
 # Redis 配置
 redis:
   enable: true  # 是否开启
-  host: ${REDIS_HOST:192.168.59.164} # redis 地址，默认 127.0.0.1:6379
+  host: ${REDIS_HOST:192.168.59.165} # redis 地址，默认 127.0.0.1:6379
   port: ${REDIS_PORT:6379} # redis 端口，默认 6379
-  password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1} # redis 密码(无密码则为空
+  password: ${REDIS_PASSWORD:Unitech@1998} # redis 密码(无密码则为空
   username: ""# redis 登录用户名(无用户名则为空)
   database: 0 # redis 数据库
 
@@ -55,7 +55,7 @@ redis:
 mqtt:
   username: platform
   password: ${EMQX_PASSWORD:wW9xziO@0#IsaW1Q}
-  url: tcp://${EMQX_HOST:192.168.59.164}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.59.165}:${EMQX_PORT:11883}
   sender:
     clientId: das-graph-server-mqttProducer
   receiver:
@@ -94,10 +94,10 @@ skywalking:
 client:
   das-config-server:
     http:
-      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.164:41123}
+      base-path: ${DAS_GRAPH_SERVER:http://192.168.59.165:41123}
   yuntu-server:
     http:
-      base-path: ${YUNTU_SERVER:http://192.168.59.164:30110}
+      base-path: ${YUNTU_SERVER:http://192.168.59.165:30110}
 
 file-sync:
   local-directory: D://data/graph

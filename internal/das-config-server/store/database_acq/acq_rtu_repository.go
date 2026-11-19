@@ -15,6 +15,23 @@ type acqRtuRepository struct {
 	db *gorm.DB
 }
 
+// rtuUpdatableColumns RTU 可更新字段列表（批量新增/更新共用）。
+//
+// 使用 Select 显式指定更新列的原因：
+//  1. Updates 传结构体时 GORM 默认会跳过零值字段，导致 type=0、child_rtu_flag=0 等
+//     "被清零"的变更无法落库（Updates(struct) 只更新非零字段）；
+//  2. 显式列表同时限定了可写范围，mrid（主键）不会被误更新。
+//
+// 注意：yx_counts/yc_counts/yk_counts/dd_counts/set_counts/fw_counts 为点表计数字段，
+// RTU 的 Excel 导入模板不含这些列，若纳入更新范围会在导入时把已有计数覆盖成 NULL，
+// 因此这里不列入更新列表（计数由 RTU 编辑接口单独维护）。
+var rtuUpdatableColumns = []string{
+	tacqrtu.ColName, tacqrtu.ColDescription, tacqrtu.ColAddr,
+	tacqrtu.ColMaster, tacqrtu.ColSlave1, tacqrtu.ColSlave2, tacqrtu.ColSlave3,
+	tacqrtu.ColSlave4, tacqrtu.ColSlave5, tacqrtu.ColExtend,
+	tacqrtu.ColType, tacqrtu.ColChildRtuFlag, tacqrtu.ColParentRtu, tacqrtu.ColIdentifyCode,
+}
+
 func NewAcqRtuRepository(ds *datastore) store.AcqRtuRepository {
 	return &acqRtuRepository{
 		db: ds.db,
@@ -125,7 +142,9 @@ func (a acqRtuRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqr
 			}
 		} else {
 			// 记录存在，更新记录
-			if err := tx.Model(&existing).Updates(rtu).Error; err != nil {
+			// 使用 Select 指定需要更新的字段，保证零值字段（如 type=0、child_rtu_flag=0）也能被更新，
+			// 同时限定可写范围，mrid（主键）不会被误更新
+			if err := tx.Model(&existing).Select(rtuUpdatableColumns).Updates(&rtu).Error; err != nil {
 				tx.Rollback()
 				return false, err
 			}
@@ -168,7 +187,7 @@ func (a acqRtuRepository) RemoveById(context *gin.Context, id string) (bool, err
 }
 
 func (a acqRtuRepository) UpdateRtu(context *gin.Context, t *tacqrtu.TacqRtu) (bool, error) {
-	result := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("mrid = ?", t.Mrid).Updates(t)
+	result := a.db.WithContext(context).Model(&tacqrtu.TacqRtu{}).Where("mrid = ?", t.Mrid).Select(rtuUpdatableColumns).Updates(t)
 	if result.Error != nil {
 		return false, result.Error
 	}

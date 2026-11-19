@@ -3,15 +3,21 @@ package service
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-config-server/api/dataquery_api"
 	equipmentapi "git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/api/radio_area"
+	goCtrlConf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
+	goCtrlUtil "git.utapp.cn/das-go/internal/das-config-server/go-control/util"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/api"
 	httpclientApi "git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"log"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // IYfkAdapterService 云辅控适配器服务接口
@@ -84,6 +90,9 @@ func (s *yfkAdapterService) GetTransformerById(ctx context.Context, tokenId, are
 	if err != nil {
 		return nil, err
 	}
+	if len(equipments) == 0 {
+		return nil, fmt.Errorf("台区下未查询到配变设备: areaId=%s", areaId)
+	}
 	return &api.DeviceInfo{
 		Id:          equipments[0].Mrid,
 		Name:        equipments[0].Name,
@@ -137,51 +146,82 @@ func (s *yfkAdapterService) GetAdjustRange(ctx context.Context, tokenId, areaId 
 // GetVoltageOverTime 获取电压合格率
 // 作用：从 yfk-dataquery-service 获取设备的电压合格率
 // 必要性：用于线路平衡计算中的电压合格率分析
+// 返回说明：数据无效（质量码非1、值缺失或解析失败）时返回 (nil, nil)，表示"无有效数据"，
+// 调用方必须按"数据无效"处理（跳本轮平衡判定），不能当作 0 参与计算
 func (s *yfkAdapterService) GetVoltageOverTime(ctx context.Context, tokenId, deviceId string) (*float32, error) {
 	data, err := yfkclient.NewYfkHttpClient().RealtimeDataQueryService().GetRealtimeData(ctx, "data_yc", deviceId+":PhVPassDay_phsA")
 	if err != nil {
 		return nil, err
 	}
-	if data != nil && len(data.Data) > 0 {
-		if item, ok := data.Data[0].(map[string]interface{}); ok {
-			// 判断质量码是否为1（有效数据）
-			if quality, ok := item["quality"].(float64); ok && quality != 1 {
-				return nil, nil
-			}
-			if valueStr, ok := item["value"].(string); ok && valueStr != "" {
-				var value float64
-				if _, err := fmt.Sscanf(valueStr, "%f", &value); err == nil {
-					v := float32(value)
-					return &v, nil
-				}
-			}
-		}
-	}
-	return nil, nil
+	return realtimeDataValue(data), nil
 }
 
 // GetOverLoadValue 获取过载值
+// 返回说明：数据无效时返回 (nil, nil)，含义同 GetVoltageOverTime
 func (s *yfkAdapterService) GetOverLoadValue(ctx context.Context, tokenId, deviceId string) (*float32, error) {
 	data, err := yfkclient.NewYfkHttpClient().RealtimeDataQueryService().GetRealtimeData(ctx, "data_yc", deviceId+":LoadRate")
 	if err != nil {
 		return nil, err
 	}
-	if data != nil && len(data.Data) > 0 {
-		if item, ok := data.Data[0].(map[string]interface{}); ok {
-			// 判断质量码是否为1（有效数据）
-			if quality, ok := item["quality"].(float64); ok && quality != 1 {
-				return nil, nil
-			}
-			if valueStr, ok := item["value"].(string); ok && valueStr != "" {
-				var value float64
-				if _, err := fmt.Sscanf(valueStr, "%f", &value); err == nil {
-					v := float32(value)
-					return &v, nil
-				}
-			}
-		}
+	return realtimeDataValue(data), nil
+}
+
+// realtimeDataValue 取实时数据响应中的第一个有效值
+// 无效场景：响应为空、非对象、质量码非1、值缺失或无法解析，统一返回 nil
+func realtimeDataValue(data *dataquery_api.RealTimeData) *float32 {
+	if data == nil || len(data.Data) == 0 {
+		return nil
 	}
-	return nil, nil
+	item, ok := data.Data[0].(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	if !isQualityValid(item["quality"]) {
+		return nil
+	}
+	value, ok := parseRealtimeValue(item["value"])
+	if !ok {
+		return nil
+	}
+	return &value
+}
+
+// isQualityValid 判断质量码是否有效（==1）
+// 说明：实时数据源为 Redis Hash，字段值统一序列化为字符串（如 "0"），
+// 因此必须按字符串比较；同时兼容数字类型，缺失或未知类型一律判为无效（fail-close）
+func isQualityValid(raw interface{}) bool {
+	switch quality := raw.(type) {
+	case string:
+		return strings.TrimSpace(quality) == "1"
+	case float64:
+		return quality == 1
+	case float32:
+		return quality == 1
+	case int:
+		return quality == 1
+	case int64:
+		return quality == 1
+	default:
+		return false
+	}
+}
+
+// parseRealtimeValue 解析实时数据的值，兼容字符串与数字类型
+func parseRealtimeValue(raw interface{}) (float32, bool) {
+	switch value := raw.(type) {
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if err != nil {
+			return 0, false
+		}
+		return float32(parsed), true
+	case float64:
+		return float32(value), true
+	case float32:
+		return value, true
+	default:
+		return 0, false
+	}
 }
 
 // GetDeviceById 根据ID获取设备信息
@@ -193,7 +233,8 @@ func (s *yfkAdapterService) GetDeviceById(ctx context.Context, tokenId, deviceId
 			{
 				Mrid:    deviceId,
 				Analogs: []string{"A_phsA", "PhV_phsA", "LinV_phsAB", "TotW", "TotVar", "TotPF", "LoadRate"},
-				Ledger:  []string{"RatedVoltage", "RatedCurrent", "RatedPower"},
+				// 配变台账无 RatedPower 属性，容量字段是 RatedCapacity(kVA)，两个都查并互相兜底
+				Ledger: []string{"RatedVoltage", "RatedCurrent", "RatedPower", "RatedCapacity"},
 			},
 		},
 	})
@@ -241,6 +282,14 @@ func (s *yfkAdapterService) GetDeviceById(ctx context.Context, tokenId, deviceId
 			fv := float32(v)
 			dto.RatedCurrent = &fv
 		case "RatedPower":
+			v, _ := strconv.ParseFloat(led.Value, 64)
+			fv := float32(v)
+			dto.RatedPower = &fv
+		case "RatedCapacity":
+			// 配变容量(kVA)：仅当 RatedPower 未取到时回填，供折算取"允许最大有功"上限
+			if dto.RatedPower != nil {
+				break
+			}
 			v, _ := strconv.ParseFloat(led.Value, 64)
 			fv := float32(v)
 			dto.RatedPower = &fv
@@ -367,26 +416,53 @@ func (s *yfkAdapterService) GetStatisticData(ctx context.Context, stationMrid, f
 // 必要性：用于主动平衡时向储能设备下发功率调节命令
 func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, operator, tokenId,
 	propertyName, value string, execType int, execId string) error {
+	// 操作类型：0-参数查询,1-参数设置,2-参数激活,3-撤销参数设置
+	// 必须与 config 侧 SendPWParamCmd 由 Type 推导 Code 的映射保持一致，
+	// 否则 Code 参与 HMAC 签名后收发两侧不一致，验签必然失败。
+	opType := execType
+	if opType < 0 || opType > 3 {
+		opType = 1
+	}
+	code := goCtrlConf.YkCodePwParamSetReq
+	switch opType {
+	case 0:
+		code = goCtrlConf.YkCodePwParamGetReq
+	case 2:
+		code = goCtrlConf.YkCodePwParamActivateReq
+	case 3:
+		code = goCtrlConf.YkCodePwParamCancelReq
+	}
+
 	// 构建参数设置请求
 	paramReq := &model.PWParamReqInfo{
 		ReqInfo: model.ReqInfo{
-			Code:     "PWParamSetReq", // 参数设置请求码
+			Code:     code,
 			Time:     time.Now().UnixMilli(),
 			UUID:     execId, // 使用execId作为UUID
 			Operator: operator,
 			Token:    tokenId,
+			TaskID:   execId, // 业务任务ID：同一控制记录重试时复用，接收方幂等去重按 taskId+nonce
 		},
 		Data: model.PWParamReqData{
 			PWBaseData: model.PWBaseData{
 				DeviceId: controlId,
+				// paras 的值必须是"点号 -> 字符串值"，如 {"SwPos":"1","ImbA_strVal":"5"}：
+				// 参数表点号本身已携带类型语义（_strVal/_intVal/_decVal 等后缀），数采据此编码 104 报文；
+				// 不能下发 {type,decValue,intValue,floatValue,strValue} 类型化对象，否则数采取到的是对象而非值。
 				Paras: map[string]any{
 					propertyName: value,
 				},
 			},
 			Area:       "0",
 			IsActivate: 1, // 1-激活参数
-			Type:       1, // 1-参数设置
+			Type:       opType,
 		},
+	}
+
+	// config 控制入口默认 strict 鉴权：系统身份消息必须自签，否则 401 或验签失败
+	if err := signPWParamReq(paramReq); err != nil {
+		log.Printf("控制命令签名失败: %v, controlId=%s, execId=%s", err, controlId, execId)
+		return fmt.Errorf("控制命令签名失败: %w", err)
 	}
 
 	// 调用HTTP接口发送参数设置命令
@@ -397,6 +473,51 @@ func (s *yfkAdapterService) SendSetParamCmd(ctx context.Context, controlId, oper
 	}
 
 	log.Printf("发送参数设置命令成功: controlId=%s, propertyName=%s, value=%s, execId=%s", controlId, propertyName, value, execId)
+	return nil
+}
+
+// signPWParamReq 为系统身份(@@XXX@@)控制命令补齐 v2 HMAC 签名四件套。
+//
+// 必要性：config 的 /config/gxjc/control/* 默认 AUTH_MODE=strict，
+// checkControlAuth 要求系统身份消息必须携带 signTs + signature + taskId + nonce，
+// 且签名覆盖 operator/uuid/code/time/taskId/nonce 与指令载荷摘要。
+// 缺任一字段会被直接 401，签名内容不一致则会在 HandleMsg 验签阶段被拒。
+//
+// 注意：调用本函数前必须把 Code / Time / UUID / Data 全部填好——它们都参与签名，
+// 签完再改任何一个字段都会导致验签失败。config 侧 SendPWParamCmd 已改为
+// "Time 仅在为 0 时补全"，以保留此处自签的时间戳。
+func signPWParamReq(req *model.PWParamReqInfo) error {
+	if !goCtrlUtil.NewYKCommonUtil().SkipUserCheck(req.Operator) {
+		return nil // 普通用户身份走 token 鉴权，无需签名
+	}
+	// AUTH_MODE=off:config 侧接收方直接放行、不验签,这里也不再自签,
+	// 允许不配置 DAS_GO_CONTROL_SYSTEM_SECRET 跑通下发(仅限本地/联调调试)。
+	// 注意:本开关读的是 dispatch 自己进程的 env,需与 config 保持一致。
+	if goCtrlUtil.GetAuthMode() == goCtrlUtil.AuthModeOff {
+		log.Printf("[AUTH-OFF] 控制命令签名已跳过(AUTH_MODE=off,无需密钥),operator=%s, execId=%s", req.Operator, req.TaskID)
+		return nil
+	}
+	secret, ok := goCtrlUtil.SystemSecret()
+	if !ok {
+		return fmt.Errorf("环境变量 %s 未配置，系统身份控制命令无法签名", goCtrlUtil.EnvSystemSecret)
+	}
+	if req.TaskID == "" {
+		req.TaskID = uuid.New().String()
+	}
+	if req.Nonce == "" {
+		req.Nonce = uuid.New().String()
+	}
+	req.SignTs = time.Now().Unix()
+	req.Signature = goCtrlUtil.SignRequest(secret, goCtrlUtil.SignPayload{
+		Operator:   req.Operator,
+		UUID:       req.UUID,
+		SignTs:     req.SignTs,
+		TaskID:     req.TaskID,
+		Nonce:      req.Nonce,
+		Code:       req.Code,
+		Time:       req.Time,
+		DataDigest: goCtrlUtil.PWParamDataDigest(req.Data),
+	})
 	return nil
 }
 

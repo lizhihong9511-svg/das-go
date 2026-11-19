@@ -49,7 +49,7 @@ type BalanceConfigService interface {
 	GetControlList(ctx context.Context, areaId string, regionId string) ([]*api.ControlAreaVo, error)
 
 	// SendControlValue 下发调节命令值
-	SendControlValue(ctx context.Context, list []*api.ControlAreaVo, regionId string, token string) (bool, error)
+	SendControlValue(ctx context.Context, list []*api.ControlAreaVo, regionId string, token string) (*api.ManualControlResultVo, error)
 
 	// SpecialHandleConfig 特殊处理配置（根据线路ID获取启用的平衡配置）
 	SpecialHandleConfig(ctx context.Context, lineId string) ([]*api.BalanceConfig, error)
@@ -528,22 +528,28 @@ func (s *balanceConfigService) GetCourtsLastParam(ctx context.Context, courtsId 
 		}
 	}
 
+	// usedCalc 标记响应是否来自实算：兜底口径只对实算结果使用，历史回放是既有事实不做改写
+	usedCalc := false
+
 	if queryLast {
 		// 查询最新的 - 调用核心计算方法，但不生成BalanceManager记录
+		usedCalc = true
 		calcResult, err := s.doCalcCourts(ctx, courtsId)
 		if err != nil {
 			return nil, fmt.Errorf("计算台区平衡参数失败: %w", err)
 		}
-		if calcResult != nil {
-			paramVo.AreaName = calcResult.AreaName
-			paramVo.Inputs = calcResult.Inputs
-			paramVo.Counts = calcResult.Counts
-			paramVo.CourtsValue = calcResult.CourtsValue
-			paramVo.Outputs = calcResult.Outputs
+		applyCourtsCalcResult(paramVo, calcResult)
+	} else if !s.getHistoryCourtsParam(ctx, paramVo, balanceManager) {
+		// 该管理器没有任何输入/输出明细：手动下发（DataType=MOCK）只写管理器与控制日志，
+		// 回放只能得到 inputs/outputs 全空的响应。此时回落实时计算，保证前端有数据可显示。
+		log.Printf("台区无历史快照，回落实时计算: courtsId=%s, managerId=%s, dataType=%s, processStatus=%s",
+			courtsId, balanceManager.ID, balanceManager.DataType, balanceManager.ManagerProcessStatus)
+		usedCalc = true
+		calcResult, err := s.doCalcCourts(ctx, courtsId)
+		if err != nil {
+			return nil, fmt.Errorf("计算台区平衡参数失败: %w", err)
 		}
-	} else {
-		// 查询历史数据
-		s.getHistoryCourtsParam(ctx, paramVo, balanceManager)
+		applyCourtsCalcResult(paramVo, calcResult)
 	}
 	// 查询微电网功率数据
 	powerInfo, err := s.yfkAdapter.GetPowerByNetId(ctx, "", courtsId)
@@ -556,11 +562,30 @@ func (s *balanceConfigService) GetCourtsLastParam(ctx context.Context, courtsId 
 		paramVo.LoadValue = float32(powerInfo.LoadPac)
 		paramVo.PhotovoltaicPower = float32(powerInfo.PhotovoltaicPac)
 	}
-	if paramVo.Counts == 0 {
-		paramVo.Counts = paramVo.LoadValue - paramVo.PhotovoltaicPower
-		paramVo.CourtsValue = paramVo.LoadValue - paramVo.PhotovoltaicPower
+	// 兜底口径与 calculateCourtsCounts 保持一致：Counts 为 ΔP_配变，
+	// "光伏 - 负荷"即把配变有功拉回 0 所需的调节量，正值表示配变有功需增大。
+	// 两个限定条件：只对实算结果兜底（回放的 0 就是 0，不能改写历史）；
+	// 至少有一个指标参与（台区没配置指标时没有任何依据，编出调节量会误导现场）。
+	if usedCalc && len(paramVo.Inputs) > 0 && paramVo.Counts == 0 {
+		paramVo.Counts = paramVo.PhotovoltaicPower - paramVo.LoadValue
+		paramVo.CourtsValue = paramVo.PhotovoltaicPower - paramVo.LoadValue
 	}
 	return paramVo, nil
+}
+
+// applyCourtsCalcResult 把核心计算结果回填到接口响应
+// 必要性：实算分支与"回放无快照后的回落实算"共用同一套字段映射，避免两处漏字段
+func applyCourtsCalcResult(paramVo *api.BalanceParamVo, calcResult *api.BalanceParamVo) {
+	if calcResult == nil {
+		return
+	}
+	paramVo.AreaName = calcResult.AreaName
+	paramVo.Inputs = calcResult.Inputs
+	paramVo.Counts = calcResult.Counts
+	paramVo.CourtsValue = calcResult.CourtsValue
+	paramVo.Outputs = calcResult.Outputs
+	paramVo.Allot = calcResult.Allot
+	paramVo.DataInvalid = calcResult.DataInvalid
 }
 
 // doCalcCourts 台区主动平衡核心计算方法
@@ -571,11 +596,15 @@ func (s *balanceConfigService) doCalcCourts(ctx context.Context, courtsId string
 }
 
 // getHistoryCourtsParam 获取台区历史参数
-func (s *balanceConfigService) getHistoryCourtsParam(ctx context.Context, paramVo *api.BalanceParamVo, balanceManager *api.BalanceManager) {
+// 返回值：是否存在可回放的明细（输入或输出任一非空）
+// 必要性：手动下发（DataType=MOCK）只写管理器与控制日志、不写输入输出明细，
+// 调用方依据返回值决定是否回落实时计算，避免返回 inputs/outputs 全空的响应
+func (s *balanceConfigService) getHistoryCourtsParam(ctx context.Context, paramVo *api.BalanceParamVo, balanceManager *api.BalanceManager) bool {
 	// 查询输入参数
 	inputList, err := s.inputRepo.ListByControlManageId(ctx, balanceManager.ID)
 	if err != nil {
-		return
+		log.Printf("查询台区历史输入参数失败: managerId=%s, err=%v", balanceManager.ID, err)
+		return false
 	}
 
 	inputVoList := make([]*api.BalanceInputVo, 0)
@@ -601,13 +630,15 @@ func (s *balanceConfigService) getHistoryCourtsParam(ctx context.Context, paramV
 	// 查询输出参数
 	outputList, err := s.outputRepo.ListByControlManageId(ctx, balanceManager.ID)
 	if err != nil {
-		return
+		log.Printf("查询台区历史输出参数失败: managerId=%s, err=%v", balanceManager.ID, err)
+		return len(inputVoList) > 0
 	}
 	for _, output := range outputList {
 		output.ControlAreaType = output.ControlAreaID
 	}
 	paramVo.CourtsValue = counts
 	paramVo.Outputs = outputList
+	return len(inputVoList) > 0 || len(outputList) > 0
 }
 
 // SpecialHandleConfig 特殊处理配置（根据线路ID获取启用的平衡配置）
@@ -773,31 +804,90 @@ func (s *balanceConfigService) MockBalanceVol(ctx context.Context, loadInfoVo *a
 	if err != nil {
 		return nil, fmt.Errorf("调节功率失败: %w", err)
 	}
-	// 验证 NeedRegulateP 不为空，并推送调节值到前端
-	for _, dto := range balanceDto.ControlEquipments {
-		if dto.NeedRegulateP == 0 {
-			return nil, fmt.Errorf("主动平衡计算错误，返回值为null")
-		}
-		balance := float32(dto.NeedRegulateP / 1000.0)
-		vo := &api.ControlResultVo{
-			Counts:      balance,
-			TargetValue: balance,
-			CourtsValue: balance,
-			LineValue:   0,
-		}
-		topic := fmt.Sprintf("/UIOT/hb/Balance/%s", loadInfoVo.MessageId)
-		msg := api.NewMqttMessageVo(vo)
-		data, _ := json.Marshal(msg)
-		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
-			token := mqttclient.Cli.Publish(topic, 1, false, data)
-			if token.Wait() && token.Error() != nil {
-				log.Printf("MQTT推送调节值失败: %v", token.Error())
-			} else {
-				log.Printf("MQTT推送调节值成功: %s", data)
-			}
-		}
+
+	// 校验并汇总台区总调节值，统一推送一次（台区场景 ControlEquipments 恒为配变一条）
+	total, err := sumCourtsRegulateValue(balanceDto)
+	if err != nil {
+		return nil, err
 	}
+	s.pushMockBalanceResult(ctx, loadInfoVo.AreaId, loadInfoVo.MessageId, total)
+
 	return balanceDto, nil
+}
+
+// sumCourtsRegulateValue 汇总台区总调节值(kW)
+func sumCourtsRegulateValue(balanceDto *api.BalanceDto) (float32, error) {
+	total := float32(0)
+	for _, dto := range balanceDto.ControlEquipments {
+		if dto == nil || dto.NeedRegulateP == 0 {
+			return 0, fmt.Errorf("主动平衡计算错误，返回值为null")
+		}
+		// NeedRegulateP 由 TotW(kW) 推导，单位本就是 kW，与前端功率口径一致，不再换算
+		total += float32(dto.NeedRegulateP)
+	}
+	return total, nil
+}
+
+// pushMockBalanceResult 推送模拟试算结果到前端
+// 方法作用：一次推送"台区总量 + 各设备类型分配明细"
+// 必要性：多类型设备参与调控后，前端设备面板需要按类型取目标值与偏差；
+// 且同一 messageId 的 topic 不能发多条同结构报文（前端无法区分，后到者覆盖先到者）
+func (s *balanceConfigService) pushMockBalanceResult(ctx context.Context, areaId, messageId string, total float32) {
+	if messageId == "" {
+		log.Printf("模拟调节值推送跳过：messageId 为空, areaId=%s", areaId)
+		return
+	}
+
+	vo := &api.ControlResultVo{
+		Counts:      total,
+		TargetValue: total,
+		CourtsValue: total,
+		LineValue:   0,
+		Outputs:     s.buildMockControlOutputs(ctx, areaId, total),
+	}
+	topic := fmt.Sprintf("/UIOT/hb/Balance/%s", messageId)
+	msg := api.NewMqttMessageVo(vo)
+	data, err := json.Marshal(msg)
+	if err != nil {
+		log.Printf("模拟调节值序列化失败: %v", err)
+		return
+	}
+	if mqttclient.Cli == nil || mqttclient.Cli.Client == nil || !mqttclient.Cli.IsConnected() {
+		return
+	}
+	token := mqttclient.Cli.Publish(topic, 1, false, data)
+	if token.Wait() && token.Error() != nil {
+		log.Printf("MQTT推送调节值失败: %v", token.Error())
+	} else {
+		log.Printf("MQTT推送调节值成功: %s", data)
+	}
+}
+
+// buildMockControlOutputs 生成各设备类型的模拟分配明细
+// 说明：复用真实下发链路的跨类型分配逻辑（储能优先 → 充电桩 → 光伏），
+// 试算只读不落库；可调范围查询失败时区间为 0，此时目标值为 0、偏差等于总量
+func (s *balanceConfigService) buildMockControlOutputs(ctx context.Context, areaId string, total float32) []*api.ControlResultOutputVo {
+	result := make([]*api.ControlResultOutputVo, 0, 3)
+	if s.courtsBalanceService == nil || areaId == "" {
+		return result
+	}
+
+	outputs := s.courtsBalanceService.AllocateMockOutputs(ctx, areaId, total)
+	for _, output := range outputs {
+		if output == nil {
+			continue
+		}
+		result = append(result, &api.ControlResultOutputVo{
+			ControlAreaType: output.ControlAreaType,
+			ControlAreaName: output.ControlAreaName,
+			UpValue:         output.UpValue,
+			DownValue:       output.DownValue,
+			TargetValue:     output.TargetValue,
+			RealValue:       output.RealValue,
+			Deviation:       output.Deviation,
+		})
+	}
+	return result
 }
 
 // GetTransformerInfo 查询配变负载信息
@@ -926,91 +1016,71 @@ func (s *balanceConfigService) MockBalance(ctx context.Context, loadInfoVo *api.
 		return nil, fmt.Errorf("调节功率失败: %w", err)
 	}
 
-	// 验证 NeedRegulateP 不为空，并推送调节值到前端
-	for _, dto := range balanceDto.ControlEquipments {
-		if dto.NeedRegulateP == 0 {
-			return nil, fmt.Errorf("主动平衡计算错误，返回值为null")
-		}
-		balance := float32(dto.NeedRegulateP / 1000.0)
-		vo := &api.ControlResultVo{
-			Counts:      balance,
-			TargetValue: balance,
-			CourtsValue: balance,
-			LineValue:   0,
-		}
-		topic := fmt.Sprintf("/UIOT/hb/Balance/%s", loadInfoVo.MessageId)
-		msg := api.NewMqttMessageVo(vo)
-		data, _ := json.Marshal(msg)
-		if mqttclient.Cli != nil && mqttclient.Cli.Client != nil && mqttclient.Cli.IsConnected() {
-			token := mqttclient.Cli.Publish(topic, 1, false, data)
-			if token.Wait() && token.Error() != nil {
-				log.Printf("MQTT推送调节值失败: %v", token.Error())
-			} else {
-				log.Printf("MQTT推送调节值成功: %s", data)
-			}
-		}
+	// 校验并汇总台区总调节值，统一推送一次（台区场景 ControlEquipments 恒为配变一条）
+	total, err := sumCourtsRegulateValue(balanceDto)
+	if err != nil {
+		return nil, err
 	}
+	s.pushMockBalanceResult(ctx, loadInfoVo.AreaId, loadInfoVo.MessageId, total)
 
 	return balanceDto, nil
 }
 
 // GetControlList 查询设备列表
+// 方法作用：返回台区下可手动下发的设备（储能/光伏/充电桩），并带上当前功率、额定容量与可调上下限
+// 必要性：手动下发直接控制设备本体，必须分类型给出设备信息与输入边界
 func (s *balanceConfigService) GetControlList(ctx context.Context, areaId string, regionId string) ([]*api.ControlAreaVo, error) {
 	if areaId == "" {
 		return nil, fmt.Errorf("区域ID不能为空")
 	}
-
-	// 查询台区下的可控设备（储能、光伏、充电桩等）
-	// 设备类型：10006-储能, 10007-光伏, 10013-充电桩
-	equipmentTypes := []string{"10006"}
-	// 同时传入FeederMrid和RadioAreaMrid，底层会根据实际情况查询
-	equipments, err := s.yfkAdapter.GetListByTypes(ctx, "", "", areaId, equipmentTypes)
-	if err != nil {
-		return nil, fmt.Errorf("查询设备列表失败: %w", err)
+	if s.courtsBalanceService == nil {
+		return nil, fmt.Errorf("台区平衡服务未初始化")
 	}
-
-	// 转换为 ControlAreaVo
-	result := make([]*api.ControlAreaVo, 0, len(equipments))
-	for _, eq := range equipments {
-		if eq != nil {
-			vo := &api.ControlAreaVo{
-				ID:            eq.Mrid,
-				Name:          eq.Name,
-				Mrid:          eq.Mrid,
-				EquipmentType: eq.EquipmentType,
-				AreaId:        areaId,
-				MessageId:     areaId,
-				// 当前有功、无功、控制值等需要从实时数据中获取，暂时设为nil
-			}
-			result = append(result, vo)
-		}
-	}
-
-	return result, nil
+	return s.courtsBalanceService.ListManualControlDevices(ctx, areaId)
 }
 
 // SendControlValue 下发调节命令值
-func (s *balanceConfigService) SendControlValue(ctx context.Context, list []*api.ControlAreaVo, regionId string, token string) (bool, error) {
-	if list == nil || len(list) == 0 {
-		return false, fmt.Errorf("控制区域列表不能为空")
+// 方法作用：把手动确认的目标功率逐台直接下发到设备本体，并落控制日志、进入回执闭环
+// 必要性：模拟试算结论需人工确认后落地，且必须留下可查询的控制记录
+func (s *balanceConfigService) SendControlValue(ctx context.Context, list []*api.ControlAreaVo, regionId string, token string) (*api.ManualControlResultVo, error) {
+	if len(list) == 0 {
+		return nil, fmt.Errorf("控制区域列表不能为空")
+	}
+	if s.courtsBalanceService == nil {
+		return nil, fmt.Errorf("台区平衡服务未初始化")
 	}
 
-	// TODO: 实现下发调节命令值的业务逻辑
-	// 这里需要根据实际需求调用相应的设备控制接口
-	// 例如：通过 yfkAdapter 或其他服务下发控制命令到设备
-
-	// 示例：遍历控制区域列表，下发控制值
-	for _, controlArea := range list {
-		if controlArea == nil {
-			continue
+	// 以第一条设备的区域ID作为本次下发的归属台区
+	areaId := ""
+	for _, item := range list {
+		if item != nil && item.AreaId != "" {
+			areaId = item.AreaId
+			break
 		}
-
-		// 根据设备类型和MRID下发控制命令
-		// 这里需要根据实际业务逻辑实现
-		// 例如：调用设备控制API、发送MQTT消息等
+	}
+	if areaId == "" {
+		return nil, fmt.Errorf("区域ID不能为空")
 	}
 
-	return true, nil
+	// 统一回填区域ID，避免前端部分记录缺失导致控制日志分散
+	for _, item := range list {
+		if item != nil && item.AreaId == "" {
+			item.AreaId = areaId
+		}
+	}
+
+	areaName := ""
+	if s.baseRadioAreaService != nil {
+		if radioArea, err := s.baseRadioAreaService.GetRadioAreaById(ctx, areaId); err == nil && radioArea != nil {
+			areaName = radioArea.Name
+		}
+	}
+
+	return s.courtsBalanceService.SendManualControl(ctx, &api.ManualControlReqVo{
+		AreaId:   areaId,
+		AreaName: areaName,
+		Items:    list,
+	}, token)
 }
 
 // handleCourtsOutputList 处理台区输出列表

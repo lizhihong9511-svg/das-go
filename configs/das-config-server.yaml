@@ -252,6 +252,10 @@ control:
   task-worker-count: 20   # 同时执行任务的 worker 数量（默认 20）
   # 注意:鉴权模式不在此配置,由环境变量 DAS_GO_CONTROL_AUTH_MODE 控制
   #   strict(默认,生产用) / legacy(关 HMAC+Nonce,业务方改造期过渡) / off(全关,仅本地调试)
+  # 密钥 env `DAS_GO_CONTROL_SYSTEM_SECRET`:
+  #   strict/legacy —— 必须配置(发送方仍会签名,缺密钥直接报错)
+  #   off          —— 不需要配置(接收方不校验、发送方也不补签)
+  # 注意:dispatch 侧签名读的是 dispatch 自己进程的同名环境变量,两端要一致(都设 off 才免密钥)。
   # 此处不要再添加 auth.mode —— 代码中没有读取点,写了也不生效,只会误导现场。
 # ===== 定时任务配置 =====
 scheduled-tasks:

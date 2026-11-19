@@ -34,6 +34,10 @@ type OperationRepository interface {
 		devName string, actionTime time.Time, operateContent enums.OperateContentEnum, processType enums.ProcessTypeEnum) error
 	// GetByOperationID 根据操作项ID查询操作票
 	GetByOperationID(ctx context.Context, operationId string) (*api.Operation, error)
+	// ListDistinctFaultIds 查询操作票表中所有去重的故障ID（用于脏数据比对）
+	ListDistinctFaultIds(ctx context.Context) ([]string, error)
+	// DeleteByFaultIds 按故障ID批量删除操作票，返回删除行数
+	DeleteByFaultIds(ctx context.Context, faultIds []string) (int64, error)
 }
 
 type FaultRecoveryRecordRepository interface {
@@ -49,6 +53,8 @@ type FaultRecoveryRecordRepository interface {
 	// Update 更新故障自愈记录
 	Update(ctx context.Context, record *api.FaultRecoveryRecord) error
 	CreateFaultRecoveryRecord(ctx context.Context, faultRecoveryRecord *api.FaultRecoveryRecord) error
+	// ListAllFaultIds 查询故障记录表中全部故障ID（脏数据清理的有效基准集合）
+	ListAllFaultIds(ctx context.Context) ([]string, error)
 }
 
 type FaultSimulationRecordRepository interface {
@@ -133,6 +139,10 @@ type SectionYxDataRepository interface {
 	SaveBatch(ctx context.Context, dataList []*api.SectionYxData) error
 	// GetSwitchPosBySectionId 按断面id查询开关位置遥信（mrid含:SwitchPos后缀）
 	GetSwitchPosBySectionId(ctx context.Context, sectionId string) ([]*api.SectionYxData, error)
+	// ListByCondition 按条件查询断面遥信数据（对齐Java buildQueryWrapper）
+	ListByCondition(ctx context.Context, dto *api.SectionYxDataDTO) ([]*api.SectionYxData, error)
+	// UpdateValueAndQuality 按断面id+测点mrid更新遥信值/质量码（仅更新非nil字段），返回是否有记录被更新
+	UpdateValueAndQuality(ctx context.Context, sectionId, mrid string, value *float64, qualityCode *string) (bool, error)
 	// DeleteBySectionId 按断面id删除
 	DeleteBySectionId(ctx context.Context, sectionId string) error
 }
@@ -140,6 +150,8 @@ type SectionYxDataRepository interface {
 // SectionDeviceHangTagRepository 断面挂牌数据表
 type SectionDeviceHangTagRepository interface {
 	SaveBatch(ctx context.Context, tagList []*api.SectionDeviceHangTag) error
+	// GetBySectionIdAndEquipmentMrid 按断面id+设备mrid查询挂牌数据
+	GetBySectionIdAndEquipmentMrid(ctx context.Context, sectionId, equipmentMrid string) ([]*api.SectionDeviceHangTag, error)
 	// DeleteBySectionId 按断面id删除
 	DeleteBySectionId(ctx context.Context, sectionId string) error
 }

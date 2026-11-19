@@ -3183,16 +3183,10 @@ func (t *SensitivityLineBalanceTask) saveControlAndSendCmd(ctx context.Context, 
 			balanceControlLog.HasSendYkCmd = true
 			balanceControlLog.SendTime = &now
 
-			// 三分钟后超时检测，并按该管理器下全部日志聚合回管理器
+			// 回执检测：首次在配置服务结果过期(TTL 120s)前读取，窗口内重试，到截止时间仍未回执才判超时
+			// 并按该管理器下全部日志聚合回管理器
 			managerId := balanceControlLog.ControlManageID
-			scheduler := utils.GetScheduler()
-			scheduler.Schedule(id, 3*time.Minute, func() {
-				log.Printf("三分钟之后对下发的平衡控制指令balanceControlLog进行超时检测：%s", id)
-				timeoutCtx := context.Background()
-				if err := t.balanceControlLogRepo.UpdateControlStatus(timeoutCtx, id); err != nil {
-					log.Printf("更新控制状态失败: %v", err)
-					return
-				}
+			scheduleControlResultCheck(id, id, t.balanceControlLogRepo, func(timeoutCtx context.Context) {
 				t.aggregateLineManagerStatus(timeoutCtx, managerId)
 			})
 		}

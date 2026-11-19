@@ -169,6 +169,8 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 			faultIsolationOperations = append(faultIsolationOperations, o)
 		}
 	}
+	// 重试去重：同一设备+同一操作内容+操作阶段仅保留最新一条（重试成功后剔除之前失败的记录）
+	faultIsolationOperations = dedupLatestOperations(faultIsolationOperations)
 	shouldWriteIsolationDesc := len(faultIsolationOperations) > 0
 
 	var isolationChildren []*api.FaultMonitorItemDTO
@@ -225,6 +227,11 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 			continue
 		}
 		loadShiftOperations = append(loadShiftOperations, o)
+	}
+	// 重试去重：同一设备+同一操作内容+操作阶段仅保留最新一条（重试成功后剔除之前失败的记录）
+	loadShiftOperations = dedupLatestOperations(loadShiftOperations)
+	// 去重后再按操作区域拆分上下游，保证子节点与整体状态判定口径一致
+	for _, o := range loadShiftOperations {
 		switch o.OperateArea {
 		case enums.OperateAreaFaultUpstream:
 			faultUpstreamOperations = append(faultUpstreamOperations, o)
@@ -312,6 +319,8 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 			faultRecoveryOperations = append(faultRecoveryOperations, o)
 		}
 	}
+	// 重试去重：同一设备+同一操作内容+操作阶段仅保留最新一条（重试成功后剔除之前失败的记录）
+	faultRecoveryOperations = dedupLatestOperations(faultRecoveryOperations)
 	var faultRecovery *api.FaultMonitorItemDTO
 	if len(faultRecoveryOperations) > 0 {
 		var recoveryChildren []*api.FaultMonitorItemDTO
@@ -349,13 +358,33 @@ func (s *feederAutomationService) Monitor(ctx context.Context, faultId string) (
 		expandIsolation = faultRecordTable.ExpandIsolation
 	}
 
+	// ================== 独立供电（低压侧独立供电台区） ==================
+	// 参照 FaultSimulationLogInfoByFaultId：graphId 取自故障记录，deviceId 取判定依据首个设备（故障设备）
+	var independentPowerSupplyList *api.FaultMonitorItemDTO
+	if len(judgeBasisItemDTOList) > 0 {
+		graphId := strconv.FormatUint(faultRecoveryRecord.GraphId, 10)
+		deviceId := judgeBasisItemDTOList[0].DeviceId
+		lowVoltageSwitches, lvErr := s.topoService.QueryLowVoltageSwitchByFaultAreaSwitchId(ctx, deviceId, graphId)
+		if lvErr != nil {
+			log.Warnf("查询低压开关失败: %v", lvErr)
+		}
+		if len(lowVoltageSwitches) > 0 {
+			children := make([]*api.FaultMonitorItemDTO, 0, len(lowVoltageSwitches))
+			for _, n := range lowVoltageSwitches {
+				children = append(children, &api.FaultMonitorItemDTO{ID: n.ID, Desc: n.Name})
+			}
+			independentPowerSupplyList = &api.FaultMonitorItemDTO{Children: children}
+		}
+	}
+
 	return &api.FaultMonitorRespDTO{
-		FaultOccur:            faultOccur,
-		Isolation:             isolation,
-		LoadShift:             loadShift,
-		FaultRecovery:         faultRecovery,
-		IsolationAndLoadShift: isolationAndLoadShiftDTOS,
-		ExpandIsolation:       expandIsolation,
+		FaultOccur:                 faultOccur,
+		Isolation:                  isolation,
+		LoadShift:                  loadShift,
+		FaultRecovery:              faultRecovery,
+		IndependentPowerSupplyList: independentPowerSupplyList,
+		IsolationAndLoadShift:      isolationAndLoadShiftDTOS,
+		ExpandIsolation:            expandIsolation,
 	}, nil
 }
 
@@ -424,7 +453,7 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 		faultUpstreamSwitchItemDTOList = append(faultUpstreamSwitchItemDTOList, &api.SimulationRespItemDTO{
 			ID:     brokenSwitchDTO.ID,
 			Desc:   brokenSwitchDTO.Name + "跳闸",
-			Status: enums.OperateContentOpen.Value(),
+			Status: enums.OperateContentOpen.Ptr(),
 		})
 		// 反转列表
 		for i, j := 0, len(faultUpstreamSwitchItemDTOList)-1; i < j; i, j = i+1, j-1 {
@@ -567,9 +596,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 				testValue = append(testValue, &api.SimulationRespItemDTO{
 					ID:     s.ID,
 					Desc:   s.Name + "闭锁",
-					Status: enums.OperateContentShut.Value(),
+					Status: enums.OperateContentShut.Ptr(),
 					Children: []*api.SimulationRespItemDTO{
-						{ID: s.ID, Desc: s.Name + "分闸", Status: enums.OperateContentOpen.Value()},
+						{ID: s.ID, Desc: s.Name + "分闸", Status: enums.OperateContentOpen.Ptr()},
 					},
 				})
 			}
@@ -605,9 +634,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 				{
 					ID:     tripSwitchDTONow.ID,
 					Desc:   tripSwitchDTONow.Name + "闭锁",
-					Status: enums.OperateContentShut.Value(),
+					Status: enums.OperateContentShut.Ptr(),
 					Children: []*api.SimulationRespItemDTO{
-						{ID: tripSwitchDTONow.ID, Desc: tripSwitchDTONow.Name + "合闸", Status: enums.OperateContentClose.Value()},
+						{ID: tripSwitchDTONow.ID, Desc: tripSwitchDTONow.Name + "合闸", Status: enums.OperateContentClose.Ptr()},
 					},
 				},
 			}
@@ -619,9 +648,9 @@ func (s *feederAutomationService) FaultSimulation(ctx context.Context, graphId, 
 					faultDownstreamLinkSwitchItemDTO = append(faultDownstreamLinkSwitchItemDTO, &api.SimulationRespItemDTO{
 						ID:     s.ID,
 						Desc:   s.Name + "闭锁",
-						Status: enums.OperateContentShut.Value(),
+						Status: enums.OperateContentShut.Ptr(),
 						Children: []*api.SimulationRespItemDTO{
-							{ID: s.ID, Desc: s.Name + "合闸", Status: enums.OperateContentClose.Value()},
+							{ID: s.ID, Desc: s.Name + "合闸", Status: enums.OperateContentClose.Ptr()},
 						},
 					})
 				}
@@ -833,7 +862,7 @@ func buildFaultUpstreamItems(faultUpstreamSwitchList []*graphapi.SwitchDTO) []*a
 		items = append(items, &api.SimulationRespItemDTO{
 			ID:     brokenSwitchDTO.ID,
 			Desc:   brokenSwitchDTO.Name + "跳闸",
-			Status: enums.OperateContentOpen.Value(),
+			Status: enums.OperateContentOpen.Ptr(),
 		})
 		for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
 			items[i], items[j] = items[j], items[i]
@@ -981,7 +1010,7 @@ func joinAreaDesc(switchList []*graphapi.SwitchDTO) string {
 //		faultRecoveryChildren = append(faultRecoveryChildren, &api.SimulationRespItemDTO{
 //			ID:     n.ID,
 //			Desc:   "分闸" + n.Name,
-//			Status: enums.OperateContentOpen.Value(),
+//			Status: enums.OperateContentOpen.Ptr(),
 //		})
 //	}
 //	faultRecovery := &api.SimulationRespItemDTO{Desc: "完成故障恢复", Children: faultRecoveryChildren}
@@ -993,7 +1022,7 @@ func joinAreaDesc(switchList []*graphapi.SwitchDTO) string {
 //			ID:   n.ID,
 //			Desc: n.Name + "闭锁",
 //			Children: []*api.SimulationRespItemDTO{
-//				{ID: n.ID, Desc: n.Name + "分闸", Status: enums.OperateContentOpen.Value()},
+//				{ID: n.ID, Desc: n.Name + "分闸", Status: enums.OperateContentOpen.Ptr()},
 //			},
 //		})
 //	}
@@ -1156,9 +1185,9 @@ func (s *feederAutomationService) FaultSimulationLogInfo(ctx context.Context, gr
 			ID:             first.ID,
 			BranchSwitchID: entry.branch.ID,
 			Desc:           first.Name + "闭锁",
-			Status:         enums.OperateContentClose.Value(),
+			Status:         enums.OperateContentClose.Ptr(),
 			Children: []*api.SimulationRespItemDTO{
-				{ID: first.ID, Desc: first.Name + "合闸", Status: enums.OperateContentClose.Value()},
+				{ID: first.ID, Desc: first.Name + "合闸", Status: enums.OperateContentClose.Ptr()},
 			},
 		})
 	}
@@ -1347,6 +1376,9 @@ func (s *feederAutomationService) FaultLogInfoByFaultId(ctx context.Context, fau
 	if faultRecordTable != nil {
 		faultLogInfoVO.LineName = faultRecordTable.FeederName
 		faultLogInfoVO.ProcessStartTime = faultRecordTable.HappenTime
+		// 受影响公变/专变数量：取故障记录（跳闸开关下游统计）
+		faultLogInfoVO.AffectedPubTransNum = faultRecordTable.PublicPtNums
+		faultLogInfoVO.AffectedPriTransNum = faultRecordTable.PrivatePtNums
 	}
 
 	graphId := strconv.FormatUint(faultRecoveryRecord.GraphId, 10)
@@ -1365,28 +1397,42 @@ func (s *feederAutomationService) FaultLogInfoByFaultId(ctx context.Context, fau
 		return nil, errors.WithCode(code.ErrBusinessCode, "获取操作列表失败: %v", err)
 	}
 
-	// 从Redis获取转供用户数
-	schemeSetKey := constant.FA_LOAD_TRANSFER_SCHEME + ":" + faultId
-	schemeKeys, err := s.redisClientDB1.SMembers(ctx, schemeSetKey).Result()
-	if err != nil {
-		log.Warn("未查询到故障转供方案，转供用户数为默认", zap.String("faultId", faultId), zap.Error(err))
-	}
-	for _, key := range schemeKeys {
-		valStr, err := s.redisClientDB1.Get(ctx, key).Result()
+	// 停电数量默认等于受影响数量（未转供成功时全部停电，直接按fault_record_table数据返回）
+	faultLogInfoVO.OutagePubTransNum = faultLogInfoVO.AffectedPubTransNum
+	faultLogInfoVO.OutagePriTransNum = faultLogInfoVO.AffectedPriTransNum
+
+	// 转供成功判定：故障自愈记录操作结果为已执行，才做 停电 = 受影响 - 转供 的相减
+	if faultRecoveryRecord.OperateResult == enums.OperateResultExecuted {
+		// 从Redis获取已选转供方案的公变/专变数量
+		schemeSetKey := constant.FA_LOAD_TRANSFER_SCHEME + ":" + faultId
+		schemeKeys, err := s.redisClientDB1.SMembers(ctx, schemeSetKey).Result()
 		if err != nil {
-			log.Warn("不存在该转供方案key: "+key, zap.String("faultId", faultId))
-			continue
+			log.Warn("未查询到故障转供方案，转供用户数为默认", zap.String("faultId", faultId), zap.Error(err))
 		}
-		var dto api.LoadTransferAnalysisDTO
-		if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
-			log.Warn("Redis数据类型转换错误，key: "+key, zap.String("faultId", faultId))
-			continue
+		transferPubTransNum := 0
+		transferPriTransNum := 0
+		for _, key := range schemeKeys {
+			valStr, err := s.redisClientDB1.Get(ctx, key).Result()
+			if err != nil {
+				log.Warn("不存在该转供方案key: "+key, zap.String("faultId", faultId))
+				continue
+			}
+			var dto api.LoadTransferAnalysisDTO
+			if err := json.Unmarshal([]byte(valStr), &dto); err != nil {
+				log.Warn("Redis数据类型转换错误，key: "+key, zap.String("faultId", faultId))
+				continue
+			}
+			// 优先取已选方案，兜底取第一个有数据的方案
+			if dto.IsSelected || (transferPubTransNum == 0 && transferPriTransNum == 0 && (dto.PublicPtNums != 0 || dto.PrivatePtNums != 0)) {
+				transferPubTransNum = dto.PublicPtNums
+				transferPriTransNum = dto.PrivatePtNums
+			}
+			if dto.IsSelected {
+				break
+			}
 		}
-		if dto.TransferUserCount != 0 {
-			faultLogInfoVO.AffectedPriTransNum = dto.TransferUserCount
-			faultLogInfoVO.OutagePriTransNum = dto.TransferUserCount
-			break
-		}
+		faultLogInfoVO.OutagePubTransNum = max(faultLogInfoVO.AffectedPubTransNum-transferPubTransNum, 0)
+		faultLogInfoVO.OutagePriTransNum = max(faultLogInfoVO.AffectedPriTransNum-transferPriTransNum, 0)
 	}
 
 	faultUpstreamSwitchList, err := s.topoService.SearchFaultUpstreamBreakerById(ctx, graphId, deviceId)
@@ -1591,7 +1637,7 @@ func (s *feederAutomationService) MonitorDriveWithEquipment(ctx context.Context,
 	items = append(items, &api.SimulationRespItemDTO{
 		ID:     brokenSwitchDTO.ID,
 		Desc:   brokenSwitchDTO.Name + "跳闸",
-		Status: enums.OperateContentOpen.Value(),
+		Status: enums.OperateContentOpen.Ptr(),
 	})
 
 	for _, itemDTO := range items {

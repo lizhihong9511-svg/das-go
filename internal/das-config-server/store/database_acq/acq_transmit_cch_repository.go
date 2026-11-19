@@ -15,6 +15,20 @@ type acqTransmitCchRepository struct {
 	db *gorm.DB
 }
 
+// transmitCchUpdatableColumns 透传通道可更新字段列表。
+//
+// 使用 Select 显式指定更新列的原因：
+//  1. Updates 传结构体时 GORM 默认会跳过零值字段，导致 type=0、use_flag=0 等
+//     "被清零"的变更无法落库（Updates(struct) 只更新非零字段）；
+//  2. 显式列表同时限定了可写范围，mrid（主键）不会被误更新。
+var transmitCchUpdatableColumns = []string{
+	tacqtransmitchannel.ColName, tacqtransmitchannel.ColDescription, tacqtransmitchannel.ColType,
+	tacqtransmitchannel.ColNodeMrid, tacqtransmitchannel.ColLocalIp, tacqtransmitchannel.ColLocalPort,
+	tacqtransmitchannel.ColRemoteIp, tacqtransmitchannel.ColRemotePort, tacqtransmitchannel.ColComParam,
+	tacqtransmitchannel.ColProtocolId, tacqtransmitchannel.ColProtocolParam,
+	tacqtransmitchannel.ColUseFlag, tacqtransmitchannel.ColExtend,
+}
+
 func NewAcqTransmitCchRepository(ds *datastore) store.AcqTransmitCchRepository {
 	return &acqTransmitCchRepository{
 		db: ds.db,
@@ -26,39 +40,13 @@ func (a acqTransmitCchRepository) Add(context *gin.Context, channel tacqtransmit
 	return res.Error == nil, res.Error
 }
 
-// Update 更新转发通道。
-// 用 map 形式的 Updates 而非结构体：结构体 Updates 会跳过零值字段（空字符串/0），
-// 导致 type=0、use_flag=0、description="" 等清空/置零操作无法落库。
-// 指针字段（local_ip/local_port/remote_ip/remote_port/com_param）为 nil 表示本次未携带该字段，
-// 此时保持原值不动；非 nil 时按传入值写入（传 "" 或 0 同样可以清空）。
 func (a acqTransmitCchRepository) Update(context *gin.Context, channel tacqtransmitchannel.TTransmitCch) (bool, error) {
-	updateMap := map[string]interface{}{
-		tacqtransmitchannel.ColName:          channel.Name,
-		tacqtransmitchannel.ColDescription:   channel.Description,
-		tacqtransmitchannel.ColType:          channel.Type,
-		tacqtransmitchannel.ColNodeMrid:      channel.NodeMrid,
-		tacqtransmitchannel.ColProtocolId:    channel.ProtocolId,
-		tacqtransmitchannel.ColProtocolParam: channel.ProtocolParam,
-		tacqtransmitchannel.ColUseFlag:       channel.UseFlag,
-		tacqtransmitchannel.ColExtend:        channel.Extend,
-	}
-	if channel.LocalIp != nil {
-		updateMap[tacqtransmitchannel.ColLocalIp] = *channel.LocalIp
-	}
-	if channel.LocalPort != nil {
-		updateMap[tacqtransmitchannel.ColLocalPort] = *channel.LocalPort
-	}
-	if channel.RemoteIp != nil {
-		updateMap[tacqtransmitchannel.ColRemoteIp] = *channel.RemoteIp
-	}
-	if channel.RemotePort != nil {
-		updateMap[tacqtransmitchannel.ColRemotePort] = *channel.RemotePort
-	}
-	if channel.ComParam != nil {
-		updateMap[tacqtransmitchannel.ColComParam] = *channel.ComParam
-	}
+	// 使用 Select 指定需要更新的字段，保证零值字段（如 type=0、use_flag=0）也能被更新，
+	// 同时限定可写范围，mrid（主键）不会被误更新
 	res := a.db.WithContext(context).Model(&tacqtransmitchannel.TTransmitCch{}).
-		Where("mrid = ?", channel.Mrid).Updates(updateMap)
+		Where("mrid = ?", channel.Mrid).
+		Select(transmitCchUpdatableColumns).
+		Updates(&channel)
 	return res.Error == nil, res.Error
 }
 

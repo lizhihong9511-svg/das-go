@@ -66,7 +66,8 @@ func GetRDSFactory() (store.Factory, error) {
 // WithTransaction 封装带事务的操作
 func (ds *datastore) WithTransaction(fn func(store.Factory) error) error {
 	return ds.db.Transaction(func(tx *gorm.DB) error {
-		txDatastore := &datastore{db: tx}
+		// 事务内新建的datastore需要继承redisClient，否则通过事务工厂取到的Repository读不到Redis
+		txDatastore := &datastore{db: tx, redisClient: ds.redisClient}
 		return fn(txDatastore)
 	})
 }

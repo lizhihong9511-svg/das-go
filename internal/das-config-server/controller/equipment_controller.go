@@ -2,6 +2,10 @@ package controller
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
@@ -14,9 +18,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
-	"strconv"
-	"strings"
-	"time"
 )
 
 func InstallEquipmentRouter(router *gin.Engine) {

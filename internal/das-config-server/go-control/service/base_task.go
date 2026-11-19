@@ -539,6 +539,60 @@ func (bt *BaseTask) sendRspInfoToGWProxy(rspInfo model.RspInfoCarrier) {
 	log.Printf("遥控 '%s' 响应结果已准备就绪，待发送到网关代理: dest=%s", bt.TaskInfo.Code, dest)
 }
 
+// resolveDeviceId 把遥控响应中的 mrid（下发时可能已被改写成二次设备 mrid）还原成一次设备 mrid。
+//
+// 与 Java ControlMQConsumer 的"二次转一次"语义等价，但实现不查库、不做 parent_mrid 反查：
+// 下发前 ControlService.resolvePwYkData 已把原始一次设备 mrid 记进 CtrlReqData.EquipmentMRID，
+// 该字段随请求透传到 TaskInfo（YKData / TwoYkData / BatchYKData 中），这里按响应 mrid 匹配取回。
+//
+// 相比 Java 的 eq(parent_mrid, id).get(0) 反查：
+//   - 不会因"一个二次设备挂多台一次设备"而取错（反查只能靠数据库返回顺序猜）；
+//   - SCU 控制自身、一次设备无 parentMrid 的场景也能返回真实一次设备（Java 为 ""）。
+//
+// 回退策略：取响应 mrid 冒号前半段。该值在 SCU/无二次设备场景下本身就是一次设备 mrid，
+// 与改造前行为一致；仅在既有调用方未经过 resolvePwYkData 时才会退回二次设备 mrid。
+func (bt *BaseTask) resolveDeviceId(rspMrid string) string {
+	if rspMrid == "" {
+		return ""
+	}
+
+	if bt.TaskInfo != nil {
+		ykData := bt.TaskInfo.YKData
+		twoYkData := bt.TaskInfo.TwoYkData
+
+		// 单点任务：下发的 mrid 就是 YKData.MRID；双遥控任务的响应 mrid 同样是双遥控点 mrid
+		if rspMrid == ykData.MRID {
+			if ykData.EquipmentMRID != "" {
+				return ykData.EquipmentMRID
+			}
+			// 双遥控点与真实下发的遥控点同属一台一次设备，互为兜底
+			if bt.TaskInfo.IsTwoYk && twoYkData.EquipmentMRID != "" {
+				return twoYkData.EquipmentMRID
+			}
+		}
+		// 双遥控点：真正下发的 mrid 取自双遥控配置，与 YKData.MRID 不同
+		if rspMrid == twoYkData.MRID && rspMrid != "" {
+			if twoYkData.EquipmentMRID != "" {
+				return twoYkData.EquipmentMRID
+			}
+			if ykData.EquipmentMRID != "" {
+				return ykData.EquipmentMRID
+			}
+		}
+		// 批量同发：逐点匹配
+		for _, data := range bt.TaskInfo.BatchYKData {
+			if data.MRID == rspMrid && data.EquipmentMRID != "" {
+				return data.EquipmentMRID
+			}
+		}
+	}
+
+	if idx := strings.Index(rspMrid, ":"); idx > 0 {
+		return rspMrid[:idx]
+	}
+	return rspMrid
+}
+
 // handleCtrlRspInfo 处理遥控响应并推送给前端
 // 参照 Java ControlMQConsumer.handleMsg 实现
 func (bt *BaseTask) handleCtrlRspInfo(rspInfo *model.CtrlRspInfo) {
@@ -550,13 +604,8 @@ func (bt *BaseTask) handleCtrlRspInfo(rspInfo *model.CtrlRspInfo) {
 	/*将结果存放到内存库中,以便随时获取*/
 	tmpControlResultList := make([]model.TmpControlResult, 0)
 	for _, ctrlRspData := range rspInfo.Data {
-		// TODO: 这里将二次设备转一次设备（简化版：取mrid冒号前部分作为deviceId）
-		deviceId := ""
-		if idx := strings.Index(ctrlRspData.MRID, ":"); idx > 0 {
-			deviceId = ctrlRspData.MRID[:idx]
-		} else {
-			deviceId = ctrlRspData.MRID
-		}
+		// 将二次设备转一次设备：从任务上下文取回下发前记录的一次设备 mrid
+		deviceId := bt.resolveDeviceId(ctrlRspData.MRID)
 
 		// 保存临时控制结果到Redis
 		tmpResultKey := fmt.Sprintf("%s:%s:%s", config.RedisKeyTmpControlResult, rspInfo.UUID, ctrlRspData.MRID)
@@ -801,7 +850,10 @@ func (bt *BaseTask) CheckTwoYk(ykCfg *model.TScadaYk, resultReason *model.YKResu
 
 			// 更新任务信息中的数据
 			bt.TaskInfo.YKData.Name = ykCfg.Name
-			bt.TaskInfo.YKData.EquipmentMRID = ykCfg.EquipmentMrid
+			// 仅在配置非空时覆盖，避免冲掉下发前记录的一次设备 mrid（响应阶段回填 deviceId 依赖它）
+			if ykCfg.EquipmentMrid != "" {
+				bt.TaskInfo.YKData.EquipmentMRID = ykCfg.EquipmentMrid
+			}
 
 			realYkMrid := "" // 真正下发的遥控点（控分点或控合点）
 			operDesc := bt.TaskInfo.YKType.String()
@@ -837,7 +889,10 @@ func (bt *BaseTask) CheckTwoYk(ykCfg *model.TScadaYk, resultReason *model.YKResu
 				twoCtrlReqData.AssociateMridType = realYkCfg.AssociateMridType
 				twoCtrlReqData.AssociateMrid = realYkCfg.AssociateMrid
 				twoCtrlReqData.Name = realYkCfg.Name
-				twoCtrlReqData.EquipmentMRID = realYkCfg.EquipmentMrid
+				// 同理：配置为空时保留原值（双遥控点与真实遥控点同属一台一次设备）
+				if realYkCfg.EquipmentMrid != "" {
+					twoCtrlReqData.EquipmentMRID = realYkCfg.EquipmentMrid
+				}
 
 				bt.TaskInfo.TwoYkData = twoCtrlReqData
 				bt.TaskInfo.IsTwoYk = true

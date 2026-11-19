@@ -170,9 +170,9 @@ func (s *courtsBalanceService) buildCourtsDeviceCommands(ctx context.Context, co
 
 		remain := allocateCourtsDeviceTargets(devices, output.TargetValue, paramVo.Allot)
 		if !isZero(remain, 2) {
-			log.Printf("设备级下发：设备可调能力不足，未分配调节量 %.2f 记为偏差: courtsId=%s, type=%s",
+			// 未分配到设备的调节量是设备可调能力缺口，不是下发与反馈之间的误差，不写入 Deviation
+			log.Printf("设备级下发：设备可调能力不足，未分配调节量 %.2f（仅记缺口，不计入误差）: courtsId=%s, type=%s",
 				remain, courtsId, output.ControlAreaType)
-			output.Deviation = remain
 		}
 
 		for _, device := range devices {
@@ -349,12 +349,15 @@ func allocateCourtsDeviceTargets(devices []*courtsDeviceTarget, target float32, 
 	}
 
 	for round := 0; round < len(devices)+1 && len(candidates) > 0 && !isZero(remaining, 2); round++ {
+		// 本轮待分配量快照：权重与份额都必须基于同一份基数，
+		// 若在循环内使用已被扣减的 remaining 计算 share，会造成比例失真且余量无法在有限轮次内收敛
+		roundRemaining := remaining
 		weights := make([]float32, len(candidates))
 		totalWeight := float32(0)
 		for i, device := range candidates {
 			weight := float32(1) // 均分
 			if allot.Key != enums.AllotAdjustMean.Key {
-				weight = courtsDeviceRemain(device, remaining) // 按可调能力
+				weight = courtsDeviceRemain(device, roundRemaining) // 按可调能力
 			}
 			weights[i] = weight
 			totalWeight += weight
@@ -366,8 +369,8 @@ func allocateCourtsDeviceTargets(devices []*courtsDeviceTarget, target float32, 
 		progressed := false
 		next := make([]*courtsDeviceTarget, 0, len(candidates))
 		for i, device := range candidates {
-			share := remaining * weights[i] / totalWeight
-			available := courtsDeviceRemain(device, remaining)
+			share := roundRemaining * weights[i] / totalWeight
+			available := courtsDeviceRemain(device, roundRemaining)
 			amount := float32(share)
 			if math.Abs(float64(amount)) > float64(available) {
 				amount = float32(math.Copysign(float64(available), float64(share)))

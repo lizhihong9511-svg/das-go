@@ -1,0 +1,4 @@
+{
+  "210101": "No device with ID [{{.DeviceID}}] exists in the model.",
+  "210102": "The device [{{.DeviceName}}] is not energized."
+}

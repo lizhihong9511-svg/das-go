@@ -81,8 +81,11 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
-		// MQTT
-		err = initMqtt(opts.MQTTOptions)
+		// MQTT（注入订阅主题配置后初始化，OnConnect 重连回调也会用到）
+		mqtthandler.SetMQTTOptions(opts.MQTTOptions)
+		if err := initMqtt(opts.MQTTOptions); err != nil {
+			return err
+		}
 		// NATS
 		err = initNATS()
 

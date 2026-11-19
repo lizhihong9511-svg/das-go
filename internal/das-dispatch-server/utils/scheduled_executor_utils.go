@@ -53,6 +53,9 @@ type scheduledExecutor struct {
 	taskMap map[string]*delayedTask
 	mu      sync.RWMutex
 	stopCh  chan struct{}
+	// wakeCh 唤醒信号：主循环在等待堆顶任务时会睡眠在 time.After 上，
+	// 期间新增的、比原堆顶更早的任务若不唤醒，就只能在旧堆顶到期后才被处理（空堆时最长延迟 1 小时）
+	wakeCh  chan struct{}
 	wg      sync.WaitGroup
 	started bool
 }
@@ -71,6 +74,7 @@ func getScheduledExecutor() *scheduledExecutor {
 			tasks:   tasks,
 			taskMap: make(map[string]*delayedTask),
 			stopCh:  make(chan struct{}),
+			wakeCh:  make(chan struct{}, 1),
 		}
 		instance.start()
 	})
@@ -123,6 +127,8 @@ func (s *scheduledExecutor) start() {
 			select {
 			case <-s.stopCh:
 				return
+			case <-s.wakeCh:
+				// 有任务新增/取消，立即回到循环顶部按新的堆顶重算等待时间
 			case <-time.After(waitTime):
 				// 继续循环
 			}
@@ -150,6 +156,9 @@ func (s *scheduledExecutor) Schedule(id string, delay time.Duration, handler fun
 	heap.Push(s.tasks, task)
 	s.taskMap[id] = task
 
+	// 唤醒主循环：新任务的到期时间可能早于当前堆顶，不唤醒会一直睡到旧堆顶到期
+	s.signal()
+
 	return &ScheduledTask{
 		ID:    id,
 		Delay: delay,
@@ -164,9 +173,19 @@ func (s *scheduledExecutor) Cancel(id string) bool {
 	if task, exists := s.taskMap[id]; exists {
 		heap.Remove(s.tasks, task.index)
 		delete(s.taskMap, id)
+		// 唤醒主循环：取消堆顶后应按新的堆顶重算等待时间
+		s.signal()
 		return true
 	}
 	return false
+}
+
+// signal 非阻塞唤醒调度循环（缓冲为1，重复信号会被合并）
+func (s *scheduledExecutor) signal() {
+	select {
+	case s.wakeCh <- struct{}{}:
+	default:
+	}
 }
 
 // GetScheduler 获取调度器（类似 Java 的 getScheduler）

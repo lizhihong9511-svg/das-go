@@ -25,7 +25,7 @@ func newScadaYx(c *baseClient) httpclient.ScadaYxService {
 
 func (s scadaYx) FindByMrid(ctx context.Context, mrid string) (*scada_api.YxPageVO, error) {
 	reqBody := map[string]string{
-		"mrids": mrid,
+		"mrid": mrid,
 	}
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {

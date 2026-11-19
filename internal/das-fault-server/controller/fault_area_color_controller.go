@@ -24,7 +24,7 @@ func newFaultAreaColorController(faultAreaColorService service.FaultAreaColorSer
 }
 
 func InstallFaultAreaColorRouter(router *gin.Engine) {
-	g := router.Group("/faultAreaColor")
+	g := router.Group("/fault/areaColor")
 	faultAreaColorCtrl := newFaultAreaColorController(service.NewService().FaultAreaColorService())
 
 	//注册路由，保存控制参数配置

@@ -701,6 +701,52 @@ const docTemplate = `{
                 }
             }
         },
+        "/yx/simulateControlWithSnap": {
+            "post": {
+                "description": "断面态遥信置位：校验断面挂牌禁止合/禁止分属性后，直接修改断面遥信值（对齐Java YxController#simulateControlWithSnap）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "遥信置位管理"
+                ],
+                "summary": "遥信置位-断面适配",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "认证Token",
+                        "name": "X-Token",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "状态",
+                        "name": "Status",
+                        "in": "header"
+                    },
+                    {
+                        "description": "断面遥信置位参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.YxSetWithSnapDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ApiResult"
+                        }
+                    }
+                }
+            }
+        },
         "/yxLock/yxLock": {
             "post": {
                 "description": "遥信封锁操作",
@@ -911,6 +957,10 @@ const docTemplate = `{
                     "description": "设备id",
                     "type": "string"
                 },
+                "feederMrid": {
+                    "description": "馈线id",
+                    "type": "string"
+                },
                 "listLength": {
                     "description": "查询列表长度",
                     "type": "integer"
@@ -930,6 +980,10 @@ const docTemplate = `{
                 "pageSize": {
                     "description": "每页长度(默认为10)",
                     "type": "integer"
+                },
+                "stationMrid": {
+                    "description": "厂站id",
+                    "type": "string"
                 },
                 "subregionMrid": {
                     "description": "子区域id",
@@ -1303,6 +1357,47 @@ const docTemplate = `{
                 },
                 "value": {
                     "description": "遥信值",
+                    "type": "integer"
+                }
+            }
+        },
+        "api.YxSetWithSnapDTO": {
+            "type": "object",
+            "properties": {
+                "deviceId": {
+                    "description": "设备ID",
+                    "type": "string"
+                },
+                "deviceName": {
+                    "description": "设备名称",
+                    "type": "string"
+                },
+                "graphId": {
+                    "description": "监视图id",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "点名称",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "操作人",
+                    "type": "string"
+                },
+                "pointId": {
+                    "description": "点id",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "操作原因",
+                    "type": "string"
+                },
+                "sectionId": {
+                    "description": "断面id",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "值（指针区分未传与0，对齐Java Integer null语义）",
                     "type": "integer"
                 }
             }

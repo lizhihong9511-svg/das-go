@@ -27,6 +27,18 @@ func NewFaultRecoveryRecordRepository(ds *datastore) *FaultRecoveryRecordReposit
 	}
 }
 
+// ListAllFaultIds 查询故障记录表中全部故障ID（脏数据清理的有效基准集合）
+func (r *FaultRecoveryRecordRepository) ListAllFaultIds(ctx context.Context) ([]string, error) {
+	var ids []string
+	err := r.db.WithContext(ctx).
+		Model(&api.FaultRecoveryRecord{}).
+		Pluck("fault_id", &ids).Error
+	if err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
 // GetFaultRecoveryRecordByFaultId 根据故障ID查询故障自愈记录
 func (r *FaultRecoveryRecordRepository) GetFaultRecoveryRecordByFaultId(
 	ctx context.Context,

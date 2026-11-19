@@ -138,6 +138,8 @@ type BlockInfo struct {
 	MinRouteEquipIds        map[string]struct{} // 该小块的联络开关
 	UserCount               int                 // 用户数
 	MajorUserCount          int                 // 重要用户数
+	PublicPtNums            int                 // 公变数量
+	PrivatePtNums           int                 // 专变数量
 	MinBlockLoad            float64             // 块负荷
 	MinBlockEquipIds        map[string]struct{} // 块设备
 	AutoDevIds              map[string]struct{} // 可以遥控的围成设备

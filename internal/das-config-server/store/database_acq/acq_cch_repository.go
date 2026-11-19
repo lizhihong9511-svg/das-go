@@ -16,6 +16,19 @@ type acqCchRepository struct {
 	db *gorm.DB
 }
 
+// cchUpdatableColumns 通道可更新字段列表（单条更新与批量更新共用）。
+//
+// 使用 Select 显式指定更新列的原因：
+//  1. Updates 传结构体时，GORM 默认会跳过零值字段，导致 type=0、use_flag=0 等
+//     "被清零"的变更无法落库（Updates(struct) 只更新非零字段）；
+//  2. 显式列表同时限定了可写范围，mrid（主键）不会被误更新。
+var cchUpdatableColumns = []string{
+	tacqcch.ColName, tacqcch.ColDescription, tacqcch.ColType, tacqcch.ColNodeMrid,
+	tacqcch.ColLocalIp, tacqcch.ColLocalPort, tacqcch.ColRemoteIp, tacqcch.ColRemotePort,
+	tacqcch.ColComParam, tacqcch.ColProtocolId, tacqcch.ColProtocolParam,
+	tacqcch.ColUseFlag, tacqcch.ColExtend, tacqcch.ColWlglFlag,
+}
+
 func NewAcqCchRepository(ds *datastore) store.AcqCchRepository {
 	return &acqCchRepository{
 		db: ds.db,
@@ -110,7 +123,8 @@ func (r acqCchRepository) BatchCreateOrUpdate(context *gin.Context, list []tacqc
 			}
 		} else {
 			// 记录存在，更新记录
-			if err := tx.Model(&existing).Updates(&cch).Error; err != nil {
+			// 使用 Select 指定需要更新的字段，保证零值字段（如 type=0、use_flag=0）也能被更新
+			if err := tx.Model(&existing).Select(cchUpdatableColumns).Updates(&cch).Error; err != nil {
 				tx.Rollback()
 				return false, err
 			}
@@ -272,7 +286,7 @@ func (r acqCchRepository) Update(context *gin.Context, channel tacqcch.TacqCch) 
 	}
 	// 使用Select指定所有需要更新的字段，这样即使字段值为零值也会被更新
 	if err := r.db.WithContext(context).Model(&tacqcch.TacqCch{}).Where("mrid = ?", channel.Mrid).
-		Select("name", "description", "type", "node_mrid", "local_ip", "local_port", "remote_ip", "remote_port", "com_param", "protocol_id", "protocol_param", "use_flag", "extend", "wlgl_flag").
+		Select(cchUpdatableColumns).
 		Updates(&channel).Error; err != nil {
 		return false, err
 	}

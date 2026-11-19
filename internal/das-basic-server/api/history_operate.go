@@ -22,6 +22,10 @@ type HistoryOperateQueryDTO struct {
 	ListLength int `json:"listLength" form:"listLength"`
 	// 设备id
 	EquipmentMrid string `json:"equipmentMrid" form:"equipmentMrid"`
+	// 厂站id
+	StationMrid string `json:"stationMrid" form:"stationMrid"`
+	// 馈线id
+	FeederMrid string `json:"feederMrid" form:"feederMrid"`
 }
 
 // HistoryOperateVO 历史操作记录返回对象，对应 Java THistoryOperateVO

@@ -183,18 +183,26 @@ func (s *historyOperateService) PageByCondition(
 	return s.repo.PageByCondition(c, dto)
 }
 
-// GetByConditionForSOE SOE 统一历史专用：内部固定 page=1, rows=SOEMergeLimitOperate，
-// 一次拉满上限条，避免调用方误传超大 pageSize 打爆内存。
+// GetByConditionForSOE SOE 统一历史专用：内部固定 page=1，取前 limit 条。
 //
-// 上限常量见 service 包 SOEMergeLimitOperate。
+// limit 由 unifiedHistoryService 按 need = pageIndex*pageSize 传入（已与
+// SOEMergeLimitOperate 取 min），避免调用方误传超大 pageSize 打爆内存。
+//
+// 返回的 total 是过滤条件命中的真实总数（用于 SOE 汇总 total），不是拉取条数。
 func (s *historyOperateService) GetByConditionForSOE(
 	c *gin.Context,
 	src history.OperationHistoryDTO,
+	limit int64,
 ) ([]*t_history_operate.THistoryOperate, int64, error) {
+	if limit <= 0 {
+		return []*t_history_operate.THistoryOperate{}, 0, nil
+	}
+	if limit > SOEMergeLimitOperate {
+		limit = SOEMergeLimitOperate
+	}
 	page := int64(1)
-	rows := int64(SOEMergeLimitOperate)
 	dto := src
 	dto.Page = &page
-	dto.Rows = &rows
+	dto.Rows = &limit
 	return s.repo.PageByCondition(c, dto)
 }

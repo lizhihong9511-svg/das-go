@@ -103,6 +103,10 @@ type BalanceParamVo struct {
 
 	// 分配方式（设备级下发时用于类型目标到单台设备的分配：均分/按可调能力）
 	Allot enums.AllotTypeEnum `json:"allot"`
+
+	// 实时数据是否无效：任一输入指标数据无效时为 true
+	// 此时调节值为0不代表台区已平衡，定时任务必须跳过本轮判定与下发
+	DataInvalid bool `json:"dataInvalid"`
 }
 
 // NetWorkBalanceParamVo 微电网主动平衡参数展示数据
@@ -231,6 +235,21 @@ type ControlAreaVo struct {
 
 	// EquipmentType 设备类型
 	EquipmentType int `json:"equipmentType"`
+
+	// ControlAreaType 可控区域类型：StorageDevice-储能 / PhotoVoltaicDevice-光伏 / ChargingGun-充电桩
+	ControlAreaType string `json:"controlAreaType"`
+
+	// ControlAreaName 可控区域类型名称（储能/光伏/充电桩）
+	ControlAreaName string `json:"controlAreaName"`
+
+	// RatedPower 额定功率(kW)；光伏按额定容量折算限功率百分比
+	RatedPower *float32 `json:"ratedPower"`
+
+	// UpValue 可上调容量(kW)
+	UpValue *float32 `json:"upValue"`
+
+	// DownValue 可下调容量(kW，负值)
+	DownValue *float32 `json:"downValue"`
 
 	// AreaId 区域id
 	AreaId string `json:"areaId"`

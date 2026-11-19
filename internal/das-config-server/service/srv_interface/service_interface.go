@@ -701,7 +701,7 @@ type ScadaYxService interface {
 	GetOneById(context *gin.Context, mrid string) (*tscadayx.TScadaYx, error)
 	ListByIds(context *gin.Context, list []string) ([]*tscadayx.TScadaYx, error)
 	ListLeftJoin(c *gin.Context, mrid string) ([]string, error)
-	SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx)
+	SaveOrUpdateBatch(c *gin.Context, yxs []*tscadayx.TScadaYx) (bool, error)
 	RemoveBatchByIds(c *gin.Context, list []string) (bool, error)
 	UpdatePointStation(c *gin.Context, mrid string, station string) (bool, error)
 	BatchUpdate(c *gin.Context, attr scada_api.BatchUpdateYcAttr) (bool, error)
@@ -836,9 +836,9 @@ type HistoryAlarmService interface {
 	GetStatistisc(c *gin.Context, detailDto *api.StatisticsDetailDto) ([]*api.HistoryAlarmVO, int64, error)
 	// QueryHistoryAlarmPage 分页查询历史告警-配网
 	QueryHistoryAlarmPage(c *gin.Context, alarmRequest *api.AlarmRequest) ([]*api.HistoryAlarmVO, int64, error)
-	// GetByConditionForSOE SOE 统一历史专用：忽略入参分页，一次拉满 service.SOEMergeLimitAlarm 条。
-	// 用于 unifiedHistoryService 做 3 源全量预取后内存归并。
-	GetByConditionForSOE(c *gin.Context, src *api.AlarmRequest) ([]*api.HistoryAlarmVO, int64, error)
+	// GetByConditionForSOE SOE 统一历史专用：忽略入参分页，固定 page=1 取前 limit 条
+	// （limit 上限为 service.SOEMergeLimitAlarm）。用于 unifiedHistoryService 按需预取。
+	GetByConditionForSOE(c *gin.Context, src *api.AlarmRequest, limit int64) ([]*api.HistoryAlarmVO, int64, error)
 	// GetAlarmByPowerId 根据电源ID获取告警信息
 	GetAlarmByPowerId(c *gin.Context, pageIndex, pageSize int, id string) ([]*api.HistoryAlarmVO, int64, error)
 	// ConfirmAlarm 告警确认
@@ -985,9 +985,9 @@ type HistoryOperateService interface {
 	GetHisOperateData(c *gin.Context, dto history.OperationHistoryDTO) (*history.IPageTHistoryOperateVO, error)
 	// PageByCondition 按条件分页查询历史操作记录（SOE 统一历史用；返回 ORM 实体 + 总数）
 	PageByCondition(c *gin.Context, dto history.OperationHistoryDTO) ([]*t_history_operate.THistoryOperate, int64, error)
-	// GetByConditionForSOE SOE 统一历史专用：忽略入参分页，一次拉满 service.SOEMergeLimitOperate 条。
-	// 用于 unifiedHistoryService 做 3 源全量预取后内存归并。
-	GetByConditionForSOE(c *gin.Context, src history.OperationHistoryDTO) ([]*t_history_operate.THistoryOperate, int64, error)
+	// GetByConditionForSOE SOE 统一历史专用：忽略入参分页，固定 page=1 取前 limit 条
+	// （limit 上限为 service.SOEMergeLimitOperate）。用于 unifiedHistoryService 按需预取。
+	GetByConditionForSOE(c *gin.Context, src history.OperationHistoryDTO, limit int64) ([]*t_history_operate.THistoryOperate, int64, error)
 }
 
 // UnifiedHistoryService 统一历史记录服务（SOE 聚合查询）。
@@ -997,16 +997,18 @@ type HistoryOperateService interface {
 //   - 操作  t_history_operate        → DB
 //   - 故障  t_fault_recovery_record  → HTTP 调 das-fault-server
 //
-// 行为：3 源分别拉当前页 → 转 UnifiedHistoryRecordDTO → 按 Time 正序 → 裁前 pageSize 条。
+// 行为：3 源并发按需预取（每源 need=pageIndex*pageSize 条）→ 转 UnifiedHistoryRecordDTO
+// → 按 Time 倒序 → 按候选集长度切片返回当前页；total 取三源 Count 之和。
 type UnifiedHistoryService interface {
 	// QuerySOERecord 查询统一历史记录（SOE）。
 	//
 	// 流程：
-	//  1. 告警：调 historyAlarmService.QueryHistoryAlarmPage（已分页）
-	//  2. 操作：调 historyOperateService.PageByCondition（已分页）
-	//  3. 故障：调 faultClient.FaultRecoveryRecordService().QueryFaultRecoveryRecordPage（HTTP）
-	//  4. 3 源转 UnifiedHistoryRecordDTO；按 Time 升序；裁前 pageSize 条
-	//  5. 返回 records + total（三源 total 之和作为近似值）
+	//  1. 归一化 pageIndex/pageSize，计算每源预取量 need（并受单源上限约束）
+	//  2. 告警：historyAlarmService.GetByConditionForSOE(limit)
+	//  3. 操作：historyOperateService.GetByConditionForSOE(limit)
+	//  4. 故障：faultClient 循环物理分页，取到 limit 条为止
+	//  5. 3 源并发执行，单源失败降级为空集
+	//  6. 转 DTO → 按 Time 倒序 → 取第 pageIndex 页返回
 	QuerySOERecord(ctx *gin.Context, req *history.UnifiedHistoryReqDTO) (*history.IPageUnifiedHistoryRecordVO, error)
 }
 

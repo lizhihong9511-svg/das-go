@@ -97,22 +97,22 @@ type BaseEquipmentCaseDTO struct {
 }
 
 type AddEquipmentRpcDTO struct {
-	Mrid               string `json:"mrid" form:"mrid" example:"1234567890"`                               // 唯一标识
-	Name               string `json:"name" form:"name" example:"设备名称"`                                     // 设备名称
-	Description        string `json:"description" form:"description" example:"设备描述"`                       // 设备描述
-	SnId               string `json:"snId,omitempty" form:"snId" example:"ABC123"`                         // 设备SN码
-	EquipmentType      *int64 `json:"equipmentType,omitempty" form:"equipmentType" example:"1"`            // 设备类型:关联设备类型id
-	EquipmentClass     *int   `json:"equipmentClass,omitempty" form:"equipmentClass" example:"1"`          // 设备大类
-	EquipmentSmallType *int64 `json:"equipmentSmallType,omitempty" form:"equipmentSmallType" example:"1"`  // 设备小类类型:关联设备小类类型id
-	SubregionMrid      string `json:"subregionMrid,omitempty" form:"subregionMrid" example:"subregion123"` // 所属子区域
-	StationMrid        string `json:"stationMrid" form:"stationMrid" example:"station123"`                 // 所属变电站
-	FeederMrid         string `json:"feederMrid,omitempty" form:"feederMrid" example:"feeder123"`          // 所属馈线
-	RadioAreaMrid      string `json:"radioAreaMrid,omitempty" form:"radioAreaMrid" example:"radioArea123"` // 所属台区
-	ParentNode         string `json:"parentNode,omitempty" form:"parentNode" example:"parentNode123"`      // 父节点（终端）
-	Model              string `json:"model,omitempty" form:"model" example:"ModelXYZ"`                     // 设备型号
-	DebugState         string `json:"debugState,omitempty" form:"debugState" example:"调试状态"`               // 更新时间
-	RtuMrid            string `json:"rtuMrid,omitempty" form:"rtuMrid" example:"rtu123"`                   // RTUMrid
-	AddPointFlag       *bool  `json:"addPointFlag,omitempty" form:"addPointFlag" example:"true"`
+	Mrid               string `json:"mrid" form:"mrid"`                                       // 唯一标识
+	Name               string `json:"name" form:"name"`                                       // 设备名称
+	Description        string `json:"description" form:"description" example:"设备描述"`          // 设备描述
+	SnId               string `json:"snId,omitempty" form:"snId"`                             // 设备SN码
+	EquipmentType      *int64 `json:"equipmentType,omitempty" form:"equipmentType"`           // 设备类型:关联设备类型id
+	EquipmentClass     *int   `json:"equipmentClass,omitempty" form:"equipmentClass"`         // 设备大类
+	EquipmentSmallType *int64 `json:"equipmentSmallType,omitempty" form:"equipmentSmallType"` // 设备小类类型:关联设备小类类型id
+	SubregionMrid      string `json:"subregionMrid,omitempty" form:"subregionMrid"`           // 所属子区域
+	StationMrid        string `json:"stationMrid" form:"stationMrid"`                         // 所属变电站
+	FeederMrid         string `json:"feederMrid,omitempty" form:"feederMrid"`                 // 所属馈线
+	RadioAreaMrid      string `json:"radioAreaMrid,omitempty" form:"radioAreaMrid"`           // 所属台区
+	ParentNode         string `json:"parentNode,omitempty" form:"parentNode"`                 // 父节点（终端）
+	Model              string `json:"model,omitempty" form:"model"`                           // 设备型号
+	DebugState         string `json:"debugState,omitempty" form:"debugState"`                 // 更新时间
+	RtuMrid            string `json:"rtuMrid,omitempty" form:"rtuMrid"`                       // RTUMrid
+	AddPointFlag       *bool  `json:"addPointFlag,omitempty" form:"addPointFlag"`
 }
 
 type AddEquipmentAndCase struct {

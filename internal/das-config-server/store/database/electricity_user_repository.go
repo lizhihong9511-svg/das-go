@@ -17,6 +17,57 @@ type electricityUserRepository struct {
 	db *gorm.DB
 }
 
+// electricityUserUpdatableColumns 电力用户可更新字段列表（单条更新使用）。
+//
+// 使用 Select 显式指定更新列的原因：
+//  1. Updates 传结构体时 GORM 默认会跳过零值字段，导致 grade=0、object_case_flag=0、
+//     alias_name="" 等"被清零/清空"的变更无法落库；
+//  2. 显式列表同时限定了可写范围，mrid（主键）不会被误更新。
+//
+// 注意：object_case（模型实例 XML）、power_grid_mrid 不在 List/Page 查询返回的字段中，
+// 前端编辑时不一定回传，为空时会在 buildElectricityUserUpdateColumns 中被剔除，
+// 避免把库中已有值清空（详见该函数注释）。
+var electricityUserUpdatableColumns = []string{
+	tbaseelectricityuser.ColName, tbaseelectricityuser.ColAliasName, tbaseelectricityuser.ColDescription,
+	tbaseelectricityuser.ColPrefix, tbaseelectricityuser.ColFeederMrid, tbaseelectricityuser.ColPowerAreaMrid,
+	tbaseelectricityuser.ColPowerGridMrid, tbaseelectricityuser.ColPowerGridUnitMrid,
+	tbaseelectricityuser.ColRadioAreaMrid, tbaseelectricityuser.ColGraphMain, tbaseelectricityuser.ColGraphGf,
+	tbaseelectricityuser.ColGraphCn, tbaseelectricityuser.ColGraphZq, tbaseelectricityuser.ColGraphCd,
+	tbaseelectricityuser.ColGraphFh, tbaseelectricityuser.ColGraphFd, tbaseelectricityuser.ColGrade,
+	tbaseelectricityuser.ColStationMrid, tbaseelectricityuser.ColSubregionMrid, tbaseelectricityuser.ColRegionMrid,
+	tbaseelectricityuser.ColObjectCase, tbaseelectricityuser.ColType, tbaseelectricityuser.ColObjectCaseFlag,
+	tbaseelectricityuser.ColMeterBarcode,
+}
+
+// buildElectricityUserUpdateColumns 根据入参生成实际参与更新的列清单。
+//
+// object_case（模型实例 XML）、object_case_flag（模型模板变化标识）、power_grid_mrid
+// 不在 List/Page 查询返回的字段中，前端编辑时通常不会回传；
+// 这里为空时直接把该列从清单中剔除，
+// 依赖 GORM 的 restricted 机制（Select 非 "*" 时，未列入的列不会进入 SET），
+// 从而保留库中已有值，避免把模型实例 XML 等内容清空。
+func buildElectricityUserUpdateColumns(e tbaseelectricityuser.TBaseElectricityUser) []string {
+	columns := make([]string, 0, len(electricityUserUpdatableColumns))
+	for _, col := range electricityUserUpdatableColumns {
+		switch col {
+		case tbaseelectricityuser.ColObjectCase:
+			if e.ObjectCase == "" {
+				continue
+			}
+		case tbaseelectricityuser.ColObjectCaseFlag:
+			if e.ObjectCaseFlag == 0 {
+				continue
+			}
+		case tbaseelectricityuser.ColPowerGridMrid:
+			if e.PowerGridMrid == "" {
+				continue
+			}
+		}
+		columns = append(columns, col)
+	}
+	return columns
+}
+
 func NewElectricityUserRepository(ds *datastore) store.ElectricityUserRepository {
 	return &electricityUserRepository{db: ds.db}
 }
@@ -72,16 +123,14 @@ func (r *electricityUserRepository) Save(c *gin.Context, e tbaseelectricityuser.
 	return true, nil
 }
 
-// Update 更新电力用户。
-// 注意两点：
-//  1. 必须用 Select 显式列出列，结构体 Updates 才会把零值（空字符串/0）也写进 SET，否则 GORM 会跳过零值字段，导致"清空"不生效；
-//  2. Select 必须按变参/数组形式传列名，不能传逗号串 —— 逗号串会被 GORM 当成一个列名，导致一条字段都更新不到（RowsAffected=0）。
 func (r *electricityUserRepository) Update(c *gin.Context, e tbaseelectricityuser.TBaseElectricityUser) (bool, error) {
-	result := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).Where("mrid = ?", e.Mrid).
-		Select("mrid", "name", "alias_name", "description", "prefix", "feeder_mrid", "power_area_mrid",
-			"power_grid_mrid", "power_grid_unit_mrid", "radio_area_mrid", "graph_main", "graph_gf", "graph_cn",
-			"graph_zq", "graph_cd", "graph_fh", "graph_fd", "grade", "region_mrid", "subregion_mrid",
-			"station_mrid", "type", "object_case", "object_case_flag", "meter_barcode").Updates(&e)
+	// 使用 Select 指定需要更新的字段，保证零值字段（如 grade=0、type=0、alias_name=""）也能被更新，
+	// 同时限定可写范围，mrid（主键）不会被误更新
+	result := r.db.WithContext(c).
+		Model(&tbaseelectricityuser.TBaseElectricityUser{}).
+		Where("mrid = ?", e.Mrid).
+		Select(buildElectricityUserUpdateColumns(e)).
+		Updates(&e)
 	if result.Error != nil {
 		return false, result.Error
 	}
