@@ -39,7 +39,7 @@ func (a acqTransmitProtocolRepository) NextId(context *gin.Context) (int, error)
 	if result.Error != nil {
 		return 0, result.Error
 	}
-	return protocol.Id, nil
+	return int(protocol.Id), nil
 }
 
 func (a acqTransmitProtocolRepository) Add(context *gin.Context, protocol tacqtransmitprotocol.TTransmitProtocol) (bool, error) {

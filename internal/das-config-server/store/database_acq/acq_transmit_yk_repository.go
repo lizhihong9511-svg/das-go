@@ -120,5 +120,5 @@ func (a acqTransmitYkRepository) GetMaxPointNoByRtuId(context *gin.Context, mrid
 	if err != nil {
 		return 0, fmt.Errorf("查询最大点号失败: %w", err)
 	}
-	return result.PointNo, nil
+	return int(result.PointNo), nil
 }

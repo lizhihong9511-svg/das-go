@@ -71,7 +71,8 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 			key := fmt.Sprintf("t_dt_yc:%s:Ia1", switchDTO.ID)
 			val := s.redisCli.Client.HGet(c, key, "quality")
 			res, _ := strconv.Atoi(val.Val())
-			outputEquipment.Active = &res
+			int32res := int32(res)
+			outputEquipment.Active = &int32res
 			oneEquipments = append(oneEquipments, outputEquipment)
 		}
 	}

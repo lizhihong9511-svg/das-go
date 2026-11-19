@@ -1000,8 +1000,8 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 				equipmentEntity.EquipmentType = &eqType
 			}
 			if equipmentType != nil {
-				var eqClass int
-				eqClass = int(equipmentType.EquipmentClass)
+				var eqClass int32
+				eqClass = equipmentType.EquipmentClass
 				equipmentEntity.EquipmentClass = &eqClass
 			}
 			if baseRadioArea != nil {
@@ -1675,7 +1675,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 			equipment.Description = name
 			equipment.Aggregate = 0
 			equipment.NormallyServiceFlag = 1
-			tempClass := 1
+			tempClass := int32(1)
 			equipment.EquipmentClass = &tempClass
 			equipment.SubregionMrid = &subregion.Mrid
 			equipment.RegionMrid = &region.Mrid
@@ -1866,7 +1866,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				equipment.Mrid = id
 				equipment.Name = name
 				equipment.AliasName = &aliasname
-				equipmentClass := 1
+				equipmentClass := int32(1)
 				equipment.EquipmentClass = &equipmentClass
 				equipment.Description = name
 				equipment.Aggregate = 0

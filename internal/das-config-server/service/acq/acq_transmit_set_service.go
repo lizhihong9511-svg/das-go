@@ -37,7 +37,7 @@ func (a acqTransmitSetService) ExcelIncImport(context *gin.Context, list []acq.T
 		tranmitSetList = append(tranmitSetList, &tacqtransmitset.TAcqTransmitSet{
 			Mrid:    v.Mrid,
 			RtuMrid: v.RtuMrid,
-			PointNo: int(v.PointNo),
+			PointNo: v.PointNo,
 		})
 	}
 	res, err := a.repo.BatchInsertOrSave(context, tranmitSetList)
@@ -90,7 +90,7 @@ func (a acqTransmitSetService) SaveTransmitByRtuList(context *gin.Context, dto *
 					acqTransmitSetList = append(acqTransmitSetList, &tacqtransmitset.TAcqTransmitSet{
 						Mrid:    acqSet.Mrid,
 						RtuMrid: dto.TransmitRtuMrid,
-						PointNo: maxPointNo,
+						PointNo: int32(maxPointNo),
 					})
 				}
 				res, err := a.repo.BatchInsert(context, acqTransmitSetList)
@@ -112,7 +112,7 @@ func (a acqTransmitSetService) SaveTransmitByRtuList(context *gin.Context, dto *
 			acqTransmitSetList = append(acqTransmitSetList, &tacqtransmitset.TAcqTransmitSet{
 				Mrid:    point.Mrid,
 				RtuMrid: dto.TransmitRtuMrid,
-				PointNo: maxPointNo,
+				PointNo: int32(maxPointNo),
 			})
 		}
 		res, err := a.repo.BatchInsert(context, acqTransmitSetList)
