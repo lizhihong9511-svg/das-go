@@ -93,9 +93,28 @@ func ensureIndex(db *gorm.DB, table string, index string, unique bool, columns [
 			// 并发下已被其它连接创建，视为幂等成功。
 			return nil
 		}
-		return fmt.Errorf("dbindex: create index %s on %s failed: %w", index, table, err)
+		return fmt.Errorf("dbindex: create index %s on %s failed: %w%s",
+			index, table, err, diagnoseIndexError(err))
 	}
 	return nil
+}
+
+// diagnoseIndexError 针对常见的索引 DDL 失败补充可读诊断信息。
+//
+// 目前覆盖 MySQL 1170：TEXT/BLOB 列不能直接作索引键列。
+// 根因是 GORM 对"未声明 size 的 string"在 MySQL 上会映射成 longtext，
+// 解决办法是给该列声明 size（如 size:191）使其映射为定长 varchar。
+func diagnoseIndexError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "without a key length") || strings.Contains(msg, "error 1170") {
+		return " | 提示: 索引列被映射为 TEXT/BLOB 类型（MySQL 对未声明 size 的 string " +
+			"会生成 longtext），TEXT/BLOB 不能直接作索引键列；请为该列的 GORM 标签补上 " +
+			"size:191（映射为 varchar(191)）后重启，AutoMigrate 会自动 ALTER 修正列类型"
+	}
+	return ""
 }
 
 // createIndexSQL 按当前方言拼装 CREATE INDEX 语句。

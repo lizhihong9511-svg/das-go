@@ -15,6 +15,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastweatherdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/historyrealdata"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/tbaseforecastmodel"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"gorm.io/gorm"
 )
 
@@ -66,8 +67,10 @@ func migrateDatabase(db *gorm.DB) error {
 		// 手动建唯一索引：避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突
 		// （SQLite / 达梦 DM8 的索引名是 schema 级唯一）。
 		// 索引 DDL 由 dbindex.EnsureUniqueIndex 统一适配各方言。
+		// 索引仅作并发兜底（业务语义由"先删后插"保证），
+		// 建不上不应阻断服务启动，记录告警后继续。
 		if err := forecastweatherdata.EnsureUniqueIndex(db, suffix); err != nil {
-			return err
+			log.Warnf("创建唯一索引失败(不影响业务, 建议人工核查) table=%s: %v", tableName, err)
 		}
 	}
 
@@ -82,8 +85,9 @@ func migrateDatabase(db *gorm.DB) error {
 			return err
 		}
 		// 手动建唯一索引（同上，跨月表避免索引名冲突）。
+		// 索引仅作并发兜底，建不上不阻断启动。
 		if err := actualweatherdata.EnsureUniqueIndex(db, suffix); err != nil {
-			return err
+			log.Warnf("创建唯一索引失败(不影响业务, 建议人工核查) table=%s: %v", tableName, err)
 		}
 	}
 
@@ -100,8 +104,9 @@ func migrateDatabase(db *gorm.DB) error {
 			return err
 		}
 		// 手动建唯一索引（同上，跨月表避免索引名冲突）。
+		// 索引仅作并发兜底，建不上不阻断启动。
 		if err := historyrealdata.EnsureUniqueIndex(db, suffix); err != nil {
-			return err
+			log.Warnf("创建唯一索引失败(不影响业务, 建议人工核查) table=%s: %v", tableName, err)
 		}
 	}
 	return nil

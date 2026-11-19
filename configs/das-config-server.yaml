@@ -346,7 +346,7 @@ microgrid:
     time: 5     #微网黑启动故障自愈超时时间
     setWaitTime: 1
     zwWaitTime: 150 # 等待组网时间
-    hfWaitTime: 30 # 等待组网时间
+    hfWaitTime: 5 # 塑壳间隔等待时间
 
 # 自平衡服务配置
 auto-balance:

@@ -9,6 +9,12 @@
 //   - 索引名按月动态命名（SQLite 索引名 schema-wide 唯一，跨月子表同名会冲突）；
 //   - 由本包 EnsureUniqueIndex 在启动预热 / 写入兜底建表后创建（幂等）；
 //   - 手动新增/更新冲突时业务报错，批量导入冲突时"先删后插"覆盖（见 DeleteByMridAndRecordTimes）。
+//
+// Mrid / RecordTime 必须声明 size（定长 varchar）：
+//   - MySQL 对无 size 的 string 会映射成 longtext，而 TEXT/BLOB 列不能直接作索引键列
+//     （报错 1170: BLOB/TEXT column used in key specification without a key length）；
+//   - SQL Server 对无 size 的 string 会映射成 nvarchar(MAX)，同样不能作索引键列；
+//   - 191 是 utf8mb4 下索引键长度 764 字节（<= InnoDB 767 字节旧限制）的安全值。
 package historyrealdata
 
 import (
@@ -45,9 +51,9 @@ type HistoryRealData struct {
 	ID              string  `gorm:"column:id;primaryKey;comment:主键ID" json:"id"`
 	ModelType       string  `gorm:"column:model_type;comment:模型类型" json:"modelType"`
 	RadioAreaMrid   string  `gorm:"column:radio_area_mrid;comment:台区mrid" json:"radioAreaMrid"`
-	Mrid            string  `gorm:"column:mrid;comment:设备台账mrid" json:"mrid"`
+	Mrid            string  `gorm:"column:mrid;size:191;comment:设备台账mrid" json:"mrid"`
 	MonitorMrid     string  `gorm:"column:monitor_mrid;comment:采集点mrid" json:"monitorMrid"`
-	RecordTime      string  `gorm:"column:record_time;comment:记录时间" json:"recordTime"`
+	RecordTime      string  `gorm:"column:record_time;size:191;comment:记录时间" json:"recordTime"`
 	RecordTimeStamp int64   `gorm:"column:record_time_stamp;comment:记录时间戳(秒)" json:"recordTimeStamp"`
 	Value           float64 `gorm:"column:value;comment:功率值" json:"value"`
 	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`

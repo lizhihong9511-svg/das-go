@@ -36,6 +36,12 @@ const ForecastWeatherSubTableMonthLayout = "200601"
 //   - 幂等：走 dbindex.EnsureUniqueIndex，先查系统目录判断索引是否存在再建，
 //     SQLite / MySQL / 达梦 DM8 / SQL Server 方言均可用。
 //
+// SubregionMrid 必须声明 size（定长 varchar）：
+//   - MySQL 对无 size 的 string 会映射成 longtext，而 TEXT/BLOB 列不能直接作索引键列
+//     （报错 1170: BLOB/TEXT column used in key specification without a key length）；
+//   - SQL Server 对无 size 的 string 会映射成 nvarchar(MAX)，同样不能作索引键列；
+//   - 191 是 utf8mb4 下索引键长度 764 字节（<= InnoDB 767 字节旧限制）的安全值。
+//
 // 字段含义：
 //   - DataTime / DataTimeStamp：观测时间点（小时整 15min 边界），用于分表 + 查询。
 //   - Radiation：当前时刻的短波辐射（W/m²）。
@@ -43,7 +49,7 @@ const ForecastWeatherSubTableMonthLayout = "200601"
 //   - Source：数据来源（openmeteo / excel）。
 type ForecastWeatherData struct {
 	ID              string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
-	SubregionMrid   string  `gorm:"column:subregion_mrid;comment:子区域mrid" json:"subregionMrid"`
+	SubregionMrid   string  `gorm:"column:subregion_mrid;size:191;comment:子区域mrid" json:"subregionMrid"`
 	SubregionName   string  `gorm:"column:subregion_name;comment:地区名称" json:"subregionName"`
 	Latitude        float64 `gorm:"column:latitude;comment:纬度" json:"latitude"`
 	Longitude       float64 `gorm:"column:longitude;comment:经度" json:"longitude"`
