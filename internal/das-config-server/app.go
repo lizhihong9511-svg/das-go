@@ -253,7 +253,7 @@ func stopMqtt() {
 	})
 }
 
-//go:embed migrations
+//go:embed migrations migrations_mysql
 var migrationFS embed.FS
 
 func runMigration() error {
