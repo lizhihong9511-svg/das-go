@@ -24,34 +24,27 @@ type TacqTopic struct {
 
 	// 主题号
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:主题号" json:"mrid" valid:"mrid"`
-
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:主题号" json:"mrid" valid:"mrid"`
 	// 路径名称
 	// Required: true
-	PathName string `gorm:"column:path_name;not null;comment:路径名称" json:"pathName" valid:"pathName"`
-
+	PathName string `gorm:"column:path_name;not null;size:128;type:varchar(128);comment:路径名称" json:"pathName" valid:"pathName"`
 	// 主题类型,0表示非透传主题,1表示透传主题,默认为0
 	// Required: true
-	ModeFlag int32 `gorm:"column:mode_flag;not null;default:0;comment:主题类型" json:"modeFlag" valid:"modeFlag"`
-
+	ModeFlag int32 `gorm:"column:mode_flag;not null;type:INT;default:0;comment:主题类型" json:"modeFlag" valid:"modeFlag"`
 	// 发送主题名称
-	SendTopic *string `gorm:"column:send_topic;comment:发送主题名称" json:"sendTopic" valid:"sendTopic"`
-
+	SendTopic *string `gorm:"column:send_topic;size:256;type:varchar(256);comment:发送主题名称" json:"sendTopic" valid:"sendTopic"`
 	// 发送主题描述
-	SendDescription *string `gorm:"column:send_description;comment:发送主题描述" json:"sendDescription" valid:"sendDescription"`
-
+	SendDescription *string `gorm:"column:send_description;size:255;type:varchar(255);comment:发送主题描述" json:"sendDescription" valid:"sendDescription"`
 	// 接收主题名称
-	RecvTopic *string `gorm:"column:recv_topic;comment:接收主题名称" json:"recvTopic" valid:"recvTopic"`
-
+	RecvTopic *string `gorm:"column:recv_topic;size:256;type:varchar(256);comment:接收主题名称" json:"recvTopic" valid:"recvTopic"`
 	// 接收主题描述
-	RecvDescription *string `gorm:"column:recv_description;comment:接收主题描述" json:"recvDescription" valid:"recvDescription"`
-
+	RecvDescription *string `gorm:"column:recv_description;size:255;type:varchar(255);comment:接收主题描述" json:"recvDescription" valid:"recvDescription"`
 	// 关联RTU.透传模式下:只能配置一个RTU;非透传模式下：可配置多个RTU,用逗号分割
 	// Required: true
-	RtuMridList string `gorm:"column:rtu_mrid_list;not null;comment:关联RTU" json:"rtuMridList" valid:"rtuMridList"`
-
+	RtuMridList string `gorm:"column:rtu_mrid_list;not null;size:1024;type:varchar(1024);comment:关联RTU" json:"rtuMridList" valid:"rtuMridList"`
 	// 扩展字段
-	Extend *string `gorm:"column:extend;comment:扩展字段" json:"extend" valid:"extend"`
+	Extend *string `gorm:"column:extend;type:text;comment:扩展字段" json:"extend" valid:"extend"`
+
 }
 
 // TableName TacqTopic's table name

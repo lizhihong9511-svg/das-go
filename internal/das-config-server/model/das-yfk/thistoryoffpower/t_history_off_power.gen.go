@@ -27,27 +27,28 @@ type THistoryOffPower struct {
 
 	// 自增主键
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:自增主键" json:"id" valid:"id"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:自增主键" json:"id" valid:"id"`
 	// 馈线mrid
-	FeederMrid sql.NullString `gorm:"column:feeder_mrid;comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid sql.NullString `gorm:"column:feeder_mrid;size:255;type:varchar(255);comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
 	// 采样时间
-	SampleTime sql.NullInt64 `gorm:"column:sample_time;comment:采样时间" json:"sampleTime" valid:"sampleTime"`
+	SampleTime sql.NullInt64 `gorm:"column:sample_time;type:BIGINT;comment:采样时间" json:"sampleTime" valid:"sampleTime"`
 	// 设备类型
-	EquipmentType sql.NullInt64 `gorm:"column:equipment_type;comment:设备类型" json:"equipmentType" valid:"equipmentType"`
+	EquipmentType sql.NullInt64 `gorm:"column:equipment_type;type:BIGINT;comment:设备类型" json:"equipmentType" valid:"equipmentType"`
 	// 设备小类
-	EquipmentSmalltype sql.NullInt64 `gorm:"column:equipment_smalltype;comment:设备小类" json:"equipmentSmalltype" valid:"equipmentSmalltype"`
+	EquipmentSmalltype sql.NullInt64 `gorm:"column:equipment_smalltype;type:BIGINT;comment:设备小类" json:"equipmentSmalltype" valid:"equipmentSmalltype"`
 	// 设备mrid
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;comment:设备mrid" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;size:255;type:varchar(255);comment:设备mrid" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 馈线台区mrid
-	RadioAreaMrid sql.NullString `gorm:"column:radio_area_mrid;comment:馈线台区mrid" json:"radioAreaMrid" valid:"radioAreaMrid"`
+	RadioAreaMrid sql.NullString `gorm:"column:radio_area_mrid;size:255;type:varchar(255);comment:馈线台区mrid" json:"radioAreaMrid" valid:"radioAreaMrid"`
 	// 所属区域
-	RegionMrid sql.NullString `gorm:"column:region_mrid;comment:所属区域" json:"regionMrid" valid:"regionMrid"`
+	RegionMrid sql.NullString `gorm:"column:region_mrid;size:255;type:varchar(255);comment:所属区域" json:"regionMrid" valid:"regionMrid"`
 	// 所属子区域
-	SubregionMrid sql.NullString `gorm:"column:subregion_mrid;comment:所属子区域" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionMrid sql.NullString `gorm:"column:subregion_mrid;size:255;type:varchar(255);comment:所属子区域" json:"subregionMrid" valid:"subregionMrid"`
 	// 停电类型
-	OffPowerType sql.NullString `gorm:"column:off_power_type;comment:停电类型" json:"offPowerType" valid:"offPowerType"`
+	OffPowerType sql.NullString `gorm:"column:off_power_type;size:255;type:varchar(255);comment:停电类型" json:"offPowerType" valid:"offPowerType"`
 	// 所属父设备
-	ParentMrid sql.NullString `gorm:"column:parent_mrid;comment:所属父设备" json:"parentMrid" valid:"parentMrid"`
+	ParentMrid sql.NullString `gorm:"column:parent_mrid;size:255;type:varchar(255);comment:所属父设备" json:"parentMrid" valid:"parentMrid"`
+
 }
 
 // TableName THistoryOffPower's table name

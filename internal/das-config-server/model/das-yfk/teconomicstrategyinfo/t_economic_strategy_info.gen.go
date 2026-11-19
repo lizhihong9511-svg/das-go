@@ -27,23 +27,24 @@ type TEconomicStrategyInfo struct {
 
 	// 唯一标识
 	// Required: true
-	ID string `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一标识" json:"id" valid:"id"`
+	ID string `gorm:"column:id;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"id" valid:"id"`
 	// 策略id
-	StrategyID *string `gorm:"column:strategy_id;comment:策略id" json:"strategyID" valid:"strategyID"`
+	StrategyID *string `gorm:"column:strategy_id;size:255;type:varchar(255);comment:策略id" json:"strategyID" valid:"strategyID"`
 	// 调控资源
-	RegulationResource *string `gorm:"column:regulation_resource;comment:调控资源" json:"regulationResource" valid:"regulationResource"`
+	RegulationResource *string `gorm:"column:regulation_resource;type:text;comment:调控资源" json:"regulationResource" valid:"regulationResource"`
 	// 目标状态
-	TargetStatus *string `gorm:"column:target_status;comment:目标状态" json:"targetStatus" valid:"targetStatus"`
+	TargetStatus *string `gorm:"column:target_status;type:text;comment:目标状态" json:"targetStatus" valid:"targetStatus"`
 	// 优先级（数字小优先级越高）
-	Priority *int64 `gorm:"column:priority;comment:优先级（数字小优先级越高）" json:"priority" valid:"priority"`
+	Priority *int64 `gorm:"column:priority;type:BIGINT;comment:优先级（数字小优先级越高）" json:"priority" valid:"priority"`
 	// 创建时间
 	CreateTime *time.Time `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
 	// 更新时间
 	UpdateTime *time.Time `gorm:"column:update_time;autoUpdateTime;comment:更新时间" json:"updateTime" valid:"updateTime"`
 	// 创建人
-	CreateUser *string `gorm:"column:create_user;comment:创建人" json:"createUser" valid:"createUser"`
+	CreateUser *string `gorm:"column:create_user;size:255;type:varchar(255);comment:创建人" json:"createUser" valid:"createUser"`
 	// 更新人
-	UpdateUser *string `gorm:"column:update_user;comment:更新人" json:"updateUser" valid:"updateUser"`
+	UpdateUser *string `gorm:"column:update_user;size:255;type:varchar(255);comment:更新人" json:"updateUser" valid:"updateUser"`
+
 }
 
 // TableName TEconomicStrategyInfo's table name

@@ -48,16 +48,26 @@ const (
 // HistoryRealData 历史实时数据。
 // 表名根据 RecordTimeStamp 自动路由到对应月份子表（history_real_data_YYYYMM）。
 type HistoryRealData struct {
-	ID              string  `gorm:"column:id;primaryKey;comment:主键ID" json:"id"`
-	ModelType       string  `gorm:"column:model_type;comment:模型类型" json:"modelType"`
-	RadioAreaMrid   string  `gorm:"column:radio_area_mrid;comment:台区mrid" json:"radioAreaMrid"`
-	Mrid            string  `gorm:"column:mrid;size:191;comment:设备台账mrid" json:"mrid"`
-	MonitorMrid     string  `gorm:"column:monitor_mrid;comment:采集点mrid" json:"monitorMrid"`
-	RecordTime      string  `gorm:"column:record_time;size:191;comment:记录时间" json:"recordTime"`
-	RecordTimeStamp int64   `gorm:"column:record_time_stamp;comment:记录时间戳(秒)" json:"recordTimeStamp"`
-	Value           float64 `gorm:"column:value;comment:功率值" json:"value"`
-	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
-	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳(秒)" json:"createTimeStamp"`
+	// 主键ID
+	ID string `gorm:"column:id;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:主键ID" json:"id"`
+	// 模型类型
+	ModelType string `gorm:"column:model_type;not null;size:32;type:varchar(32);comment:模型类型" json:"modelType"`
+	// 台区mrid
+	RadioAreaMrid string `gorm:"column:radio_area_mrid;size:255;type:varchar(255);comment:台区mrid" json:"radioAreaMrid"`
+	// 设备台账mrid
+	Mrid string `gorm:"column:mrid;not null;size:191;type:varchar(191);comment:设备台账mrid" json:"mrid"`
+	// 采集点mrid
+	MonitorMrid string `gorm:"column:monitor_mrid;size:255;type:varchar(255);comment:采集点mrid" json:"monitorMrid"`
+	// 记录时间
+	RecordTime string `gorm:"column:record_time;not null;size:32;type:varchar(32);comment:记录时间 YYYY-MM-DD HH:mm:ss" json:"recordTime"`
+	// 记录时间戳(秒)
+	RecordTimeStamp int64 `gorm:"column:record_time_stamp;not null;type:BIGINT;comment:记录时间戳(秒)" json:"recordTimeStamp"`
+	// 功率值
+	Value float64 `gorm:"column:value;type:DOUBLE;comment:功率值" json:"value"`
+	// 创建时间
+	CreateTime string `gorm:"column:create_time;size:32;type:varchar(32);comment:创建时间" json:"createTime"`
+	// 创建时间戳(秒)
+	CreateTimeStamp int64 `gorm:"column:create_time_stamp;type:BIGINT;comment:创建时间戳(秒)" json:"createTimeStamp"`
 }
 
 // TableName 根据 RecordTimeStamp 返回对应月份子表名；为空时回退到当前时间。

@@ -20,19 +20,20 @@ type TSysSetting struct {
 
 	// 唯一标识,应用名_字段名
 	// Required: true
-	Code string `gorm:"column:code;primaryKey;autoIncrement:false;comment:唯一标识,应用名_字段名" json:"code" valid:"code"`
+	Code string `gorm:"column:code;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识,应用名_字段名" json:"code" valid:"code"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;size:255;type:varchar(255);comment:名称" json:"name" valid:"name"`
 	// 值
 	// Required: true
-	Value string `gorm:"column:value;not null;comment:值" json:"value" valid:"value"`
+	Value string `gorm:"column:value;not null;size:255;type:varchar(255);comment:值" json:"value" valid:"value"`
 	// 分组
-	Groups string `gorm:"column:groups;default:其他;comment:分组" json:"groups" valid:"groups"`
+	Groups string `gorm:"column:groups;size:255;type:varchar(255);default:其他;comment:分组" json:"groups" valid:"groups"`
 	// 扩展
-	Extend string `gorm:"column:extend;comment:扩展" json:"extend" valid:"extend"`
+	Extend string `gorm:"column:extend;type:text;comment:扩展" json:"extend" valid:"extend"`
 	// 排序
-	Sort int64 `gorm:"column:sort;default:1;comment:排序" json:"sort" valid:"sort"`
+	Sort int64 `gorm:"column:sort;type:BIGINT;default:1;comment:排序" json:"sort" valid:"sort"`
+
 }
 
 // TableName TSysSetting's table name

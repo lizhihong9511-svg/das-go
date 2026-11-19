@@ -17,13 +17,14 @@ type TBaseEquipmentArea struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 责任区名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:责任区名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:责任区名称" json:"name" valid:"name"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description" valid:"description"`
+
 }
 
 // TableName TBaseEquipmentArea's table name

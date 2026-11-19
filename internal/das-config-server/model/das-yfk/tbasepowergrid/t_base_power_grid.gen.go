@@ -22,21 +22,22 @@ type TBasePowerGrid struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:191;type:varchar(191);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
-	Name *string `gorm:"column:name;comment:名称" json:"name" valid:"name"`
+	Name *string `gorm:"column:name;size:255;type:varchar(255);comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName *string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName *string `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
-	Description *string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description *string `gorm:"column:description;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
 	// 前缀
-	Prefix *string `gorm:"column:prefix;comment:前缀" json:"prefix" valid:"prefix"`
+	Prefix *string `gorm:"column:prefix;size:128;type:varchar(128);comment:前缀" json:"prefix" valid:"prefix"`
 	// 所属馈线t_base_freeder(mrid)
-	FeederMrid *string `gorm:"column:feeder_mrid;comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid *string `gorm:"column:feeder_mrid;size:191;type:varchar(191);comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
 	// 所属供区t_base_power_area(mrid)
-	PowerAreaMrid *string `gorm:"column:power_area_mrid;comment:所属供区t_base_power_area(mrid)" json:"powerAreaMrid" valid:"powerAreaMrid"`
+	PowerAreaMrid *string `gorm:"column:power_area_mrid;size:191;type:varchar(191);comment:所属供区t_base_power_area(mrid)" json:"powerAreaMrid" valid:"powerAreaMrid"`
 	// 供电范围(平方公里)
-	Area *float64 `gorm:"column:area;comment:供电范围(平方公里)" json:"area" valid:"area"`
+	Area *float64 `gorm:"column:area;type:DOUBLE;comment:供电范围(平方公里)" json:"area" valid:"area"`
+
 }
 
 // TableName TBasePowerGrid's table name

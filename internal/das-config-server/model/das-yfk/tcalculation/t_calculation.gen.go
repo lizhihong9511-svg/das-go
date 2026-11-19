@@ -27,49 +27,49 @@ const (
 
 // TCalculation mapped from table <t_calculation>
 type TCalculation struct {
-
 	// 唯一id
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一id" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一id" json:"mrid" valid:"mrid"`
 	// 点名
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:点名" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:点名" json:"name" valid:"name"`
 	// 点描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:点描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);not null;comment:点描述" json:"description" valid:"description"`
 	// 表达式
 	// Required: true
-	Expr string `gorm:"column:expr;not null;comment:表达式" json:"expr" valid:"expr"`
+	Expr string `gorm:"column:expr;size:255;type:varchar(255);not null;comment:表达式" json:"expr" valid:"expr"`
 	// 计算类型,0:表达式;1:凝露点计算;2:双遥信;3:自定义函数;4:电量计算
 	// Required: true
-	EvalType int32 `gorm:"column:eval_type;not null;comment:计算类型,0:表达式;1:凝露点计算;2:双遥信;3:自定义函数;4:电量计算" json:"evalType" valid:"evalType"`
+	EvalType int32 `gorm:"column:eval_type;type:INTEGER;not null;comment:计算类型,0:表达式;1:凝露点计算;2:双遥信;3:自定义函数;4:电量计算" json:"evalType" valid:"evalType"`
 	// 触发方式,0:周期;1:变化
 	// Required: true
-	Type int32 `gorm:"column:type;not null;comment:触发方式,0:周期;1:变化" json:"type" valid:"type"`
+	Type int32 `gorm:"column:type;type:INTEGER;not null;comment:触发方式,0:周期;1:变化" json:"type" valid:"type"`
 	// 计算周期
 	// Required: true
-	Period int32 `gorm:"column:period;not null;comment:计算周期" json:"period" valid:"period"`
+	Period int32 `gorm:"column:period;type:INTEGER;not null;comment:计算周期" json:"period" valid:"period"`
 	// 关联厂站
-	StationMrid *string `gorm:"column:station_mrid;comment:关联厂站" json:"stationMrid" valid:"stationMrid"`
+	StationMrid *string `gorm:"column:station_mrid;size:255;type:varchar(255);comment:关联厂站" json:"stationMrid" valid:"stationMrid"`
 	// 关联设备
-	EquipmentMrid *string `gorm:"column:equipment_mrid;comment:关联设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid *string `gorm:"column:equipment_mrid;size:255;type:varchar(255);comment:关联设备" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 启动标志0:不启动 1:启动
 	// Required: true
-	EnableFlag int32 `gorm:"column:enable_flag;not null;default:1;comment:启动标志0:不启动 1:启动" json:"enableFlag" valid:"enableFlag"`
+	EnableFlag int32 `gorm:"column:enable_flag;type:INTEGER;not null;default:1;comment:启动标志0:不启动 1:启动" json:"enableFlag" valid:"enableFlag"`
 	// 结果类型1:数字量 2:模拟量
 	// Required: true
-	MridType int32 `gorm:"column:mrid_type;not null;default:2;comment:结果类型1:数字量 2:模拟量" json:"mridType" valid:"mridType"`
+	MridType int32 `gorm:"column:mrid_type;type:INTEGER;not null;default:2;comment:结果类型1:数字量 2:模拟量" json:"mridType" valid:"mridType"`
 	// 存盘间隔:单位为分钟;为0表示不存盘
 	// Required: true
-	SavePeriod int32 `gorm:"column:save_period;not null;comment:存盘间隔:单位为分钟;为0表示不存盘" json:"savePeriod" valid:"savePeriod"`
+	SavePeriod int32 `gorm:"column:save_period;type:INTEGER;not null;comment:存盘间隔:单位为分钟;为0表示不存盘" json:"savePeriod" valid:"savePeriod"`
 	// 延时判断时长单位:秒
-	Delay int64 `gorm:"column:delay;comment:延时判断时长单位:秒" json:"delay" valid:"delay"`
+	Delay int64 `gorm:"column:delay;type:BIGINT;comment:延时判断时长单位:秒" json:"delay" valid:"delay"`
 	// 是否0点重置
-	Reset int64 `gorm:"column:reset;comment:是否0点重置" json:"reset" valid:"reset"`
+	Reset int64 `gorm:"column:reset;type:BIGINT;comment:是否0点重置" json:"reset" valid:"reset"`
 	// 是否极值统计
-	ExtremeFlag int64 `gorm:"column:extreme_flag;comment:是否极值统计" json:"extremeFlag" valid:"extremeFlag"`
+	ExtremeFlag int64 `gorm:"column:extreme_flag;type:BIGINT;comment:是否极值统计" json:"extremeFlag" valid:"extremeFlag"`
 	// 量测类型
-	MeasureType int64 `gorm:"column:measure_type;comment:量测类型" json:"measureType" valid:"measureType"`
+	MeasureType int64 `gorm:"column:measure_type;type:BIGINT;comment:量测类型" json:"measureType" valid:"measureType"`
+
 }
 
 // TableName TCalculation's table name

@@ -26,17 +26,18 @@ const (
 type TIotEquipmentFixedvalueDifferenceRecord struct {
 
 	// Required: true
-	Mrid              string         `gorm:"column:mrid;primaryKey;autoIncrement:false" json:"mrid" valid:"mrid"`
-	LastCallTime      sql.NullInt64  `gorm:"column:last_call_time" json:"lastCallTime" valid:"lastCallTime"`
-	LastCallValue     sql.NullString `gorm:"column:last_call_value" json:"lastCallValue" valid:"lastCallValue"`
-	LastTimeCallTime  sql.NullInt64  `gorm:"column:last_time_call_time" json:"lastTimeCallTime" valid:"lastTimeCallTime"`
-	LastTimeCallValue sql.NullString `gorm:"column:last_time_call_value" json:"lastTimeCallValue" valid:"lastTimeCallValue"`
-	MonitorStatus     sql.NullInt64  `gorm:"column:monitor_status" json:"monitorStatus" valid:"monitorStatus"`
-	CreatedTime       sql.NullInt64  `gorm:"column:created_time" json:"createdTime" valid:"createdTime"`
-	DeviceMrid        sql.NullString `gorm:"column:device_mrid" json:"deviceMrid" valid:"deviceMrid"`
-	ParentMrid        sql.NullString `gorm:"column:parent_mrid" json:"parentMrid" valid:"parentMrid"`
-	NameCn            sql.NullString `gorm:"column:name_cn" json:"nameCn" valid:"nameCn"`
-	NameEn            sql.NullString `gorm:"column:name_en" json:"nameEn" valid:"nameEn"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
+	LastCallTime sql.NullInt64 `gorm:"column:last_call_time;type:BIGINT;comment:上次调用时间戳" json:"lastCallTime" valid:"lastCallTime"`
+	LastCallValue sql.NullString `gorm:"column:last_call_value;size:255;type:varchar(255);comment:上次调用值" json:"lastCallValue" valid:"lastCallValue"`
+	LastTimeCallTime sql.NullInt64 `gorm:"column:last_time_call_time;type:BIGINT;comment:上上次调用时间戳" json:"lastTimeCallTime" valid:"lastTimeCallTime"`
+	LastTimeCallValue sql.NullString `gorm:"column:last_time_call_value;size:255;type:varchar(255);comment:上上次调用值" json:"lastTimeCallValue" valid:"lastTimeCallValue"`
+	MonitorStatus sql.NullInt64 `gorm:"column:monitor_status;type:BIGINT;comment:监视状态" json:"monitorStatus" valid:"monitorStatus"`
+	CreatedTime sql.NullInt64 `gorm:"column:created_time;type:BIGINT;comment:创建时间戳" json:"createdTime" valid:"createdTime"`
+	DeviceMrid sql.NullString `gorm:"column:device_mrid;size:255;type:varchar(255);comment:设备mrid" json:"deviceMrid" valid:"deviceMrid"`
+	ParentMrid sql.NullString `gorm:"column:parent_mrid;size:255;type:varchar(255);comment:父节点mrid" json:"parentMrid" valid:"parentMrid"`
+	NameCn sql.NullString `gorm:"column:name_cn;size:255;type:varchar(255);comment:中文名称" json:"nameCn" valid:"nameCn"`
+	NameEn sql.NullString `gorm:"column:name_en;size:255;type:varchar(255);comment:英文名称" json:"nameEn" valid:"nameEn"`
+
 }
 
 // TableName TIotEquipmentFixedvalueDifferenceRecord's table name

@@ -17,8 +17,9 @@ const (
 type TIotEquipmentFixedvalueConfig struct {
 
 	// Required: true
-	Mrid        string        `gorm:"column:mrid;primaryKey;autoIncrement:false" json:"mrid" valid:"mrid"`
-	CreatedTime sql.NullInt64 `gorm:"column:created_time" json:"createdTime" valid:"createdTime"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
+	CreatedTime sql.NullInt64 `gorm:"column:created_time;type:BIGINT;comment:创建时间戳" json:"createdTime" valid:"createdTime"`
+
 }
 
 // TableName TIotEquipmentFixedvalueConfig's table name

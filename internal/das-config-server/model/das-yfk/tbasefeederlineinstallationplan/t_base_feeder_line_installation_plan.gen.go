@@ -23,16 +23,17 @@ const (
 type TBaseFeederLineInstallationPlan struct {
 
 	// Required: true
-	ID             int64   `gorm:"column:id;primaryKey;autoIncrement:false" json:"id,string" valid:"id"`
-	FeederLineMrid *string `gorm:"column:feeder_line_mrid" json:"feederLineMrid" valid:"feederLineMrid"`
-	ScuCnt         *int64  `gorm:"column:scu_cnt" json:"scuCnt" valid:"scuCnt"`
-	FtuCnt         *int64  `gorm:"column:ftu_cnt" json:"ftuCnt" valid:"ftuCnt"`
-	DtuCnt         *int64  `gorm:"column:dtu_cnt" json:"dtuCnt" valid:"dtuCnt"`
-	Qy1683Cnt      *int64  `gorm:"column:qy1683_cnt" json:"qy1683Cnt" valid:"qy1683Cnt"`
-	CreatedAt      *int64  `gorm:"column:created_at" json:"createdAt" valid:"createdAt"`
-	CreatedBy      *string `gorm:"column:created_by" json:"createdBy" valid:"createdBy"`
-	UpdatedAt      *int64  `gorm:"column:updated_at" json:"updatedAt" valid:"updatedAt"`
-	UpdatedBy      *string `gorm:"column:updated_by" json:"updatedBy" valid:"updatedBy"`
+	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false;type:BIGINT;comment:编号" json:"id,string" valid:"id"`
+	FeederLineMrid *string `gorm:"column:feeder_line_mrid;size:191;type:varchar(191);comment:馈线mrid" json:"feederLineMrid" valid:"feederLineMrid"`
+	ScuCnt *int64 `gorm:"column:scu_cnt;type:BIGINT;comment:SCU数量" json:"scuCnt" valid:"scuCnt"`
+	FtuCnt *int64 `gorm:"column:ftu_cnt;type:BIGINT;comment:FTU数量" json:"ftuCnt" valid:"ftuCnt"`
+	DtuCnt *int64 `gorm:"column:dtu_cnt;type:BIGINT;comment:DTU数量" json:"dtuCnt" valid:"dtuCnt"`
+	Qy1683Cnt *int64 `gorm:"column:qy1683_cnt;type:BIGINT;comment:QY1683数量" json:"qy1683Cnt" valid:"qy1683Cnt"`
+	CreatedAt *int64 `gorm:"column:created_at;type:BIGINT;comment:创建时间戳" json:"createdAt" valid:"createdAt"`
+	CreatedBy *string `gorm:"column:created_by;size:64;type:varchar(64);comment:创建人" json:"createdBy" valid:"createdBy"`
+	UpdatedAt *int64 `gorm:"column:updated_at;type:BIGINT;comment:更新时间戳" json:"updatedAt" valid:"updatedAt"`
+	UpdatedBy *string `gorm:"column:updated_by;size:64;type:varchar(64);comment:更新人" json:"updatedBy" valid:"updatedBy"`
+
 }
 
 // TableName TBaseFeederLineInstallationPlan's table name

@@ -19,16 +19,17 @@ type TBaseStationType struct {
 
 	// 编号
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:编号" json:"id" valid:"id"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:编号" json:"id" valid:"id"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称" json:"name" valid:"name"`
 	// 说明
-	Description string `gorm:"column:description;comment:说明" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);comment:说明" json:"description" valid:"description"`
 	// 备注
-	Remark string `gorm:"column:remark;comment:备注" json:"remark" valid:"remark"`
+	Remark string `gorm:"column:remark;size:255;type:varchar(255);comment:备注" json:"remark" valid:"remark"`
 	// 同源类型编号
-	PsrtypeID string `gorm:"column:psrtype_id;comment:同源类型编号" json:"psrtypeID" valid:"psrtypeID"`
+	PsrtypeID string `gorm:"column:psrtype_id;size:191;type:varchar(191);comment:同源类型编号" json:"psrtypeID" valid:"psrtypeID"`
+
 }
 
 // TableName TBaseStationType's table name

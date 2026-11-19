@@ -29,38 +29,39 @@ type TBaseSubregion struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName string `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description" valid:"description"`
 	// 路径名,由名称组成的全路径
-	PathName string `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
+	PathName string `gorm:"column:path_name;size:255;type:varchar(255);comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
 	// 路径别名,由别名组成的全路径
-	PathAliasName string `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+	PathAliasName string `gorm:"column:path_alias_name;size:255;type:varchar(255);comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
 	// 所属的地理区域
 	// Required: true
-	RegionMrid string `gorm:"column:region_mrid;not null;comment:所属的地理区域" json:"regionMrid" valid:"regionMrid"`
+	RegionMrid string `gorm:"column:region_mrid;size:255;type:varchar(255);not null;comment:所属的地理区域" json:"regionMrid" valid:"regionMrid"`
 	// 子区域图
-	GraphMain string `gorm:"column:graph_main;comment:子区域图" json:"graphMain" valid:"graphMain"`
+	GraphMain string `gorm:"column:graph_main;size:255;type:varchar(255);comment:子区域图" json:"graphMain" valid:"graphMain"`
 	// 模型实例
-	ObjectCase string `gorm:"column:object_case;comment:模型实例" json:"objectCase" valid:"objectCase"`
-	// 区域类型 t_base_subregion_type)
-	Type int64 `gorm:"column:type;comment:区域类型 t_base_subregion_type)" json:"type" valid:"type"`
+	ObjectCase string `gorm:"column:object_case;type:text;comment:模型实例" json:"objectCase" valid:"objectCase"`
+	// 区域类型 t_base_subregion_type
+	Type int64 `gorm:"column:type;type:BIGINT;comment:区域类型 t_base_subregion_type" json:"type" valid:"type"`
 	// 模型模板变化标识
-	ObjectCaseFlag int64 `gorm:"column:object_case_flag;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
+	ObjectCaseFlag int64 `gorm:"column:object_case_flag;type:BIGINT;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
 	// 维度
-	Latitude float64 `gorm:"column:latitude;comment:维度" json:"latitude" valid:"latitude"`
+	Latitude float64 `gorm:"column:latitude;type:DOUBLE;comment:维度" json:"latitude" valid:"latitude"`
 	// 经度
-	Longitude float64 `gorm:"column:longitude;comment:经度" json:"longitude" valid:"longitude"`
+	Longitude float64 `gorm:"column:longitude;type:DOUBLE;comment:经度" json:"longitude" valid:"longitude"`
 	// 父节点
-	ParentMrid string `gorm:"column:parent_mrid;comment:父节点" json:"parentMrid" valid:"parentMrid"`
+	ParentMrid string `gorm:"column:parent_mrid;size:255;type:varchar(255);comment:父节点" json:"parentMrid" valid:"parentMrid"`
 	// 附图
-	GraphContact string `gorm:"column:graph_contact;comment:附图" json:"graphContact" valid:"graphContact"`
+	GraphContact string `gorm:"column:graph_contact;size:255;type:varchar(255);comment:附图" json:"graphContact" valid:"graphContact"`
+
 }
 
 // TableName TBaseSubregion's table name

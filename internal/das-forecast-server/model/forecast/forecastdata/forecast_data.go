@@ -29,15 +29,24 @@ const (
 // ForecastData 预测数据实体。
 // 表名根据 CreateTimeStamp 自动路由到对应月份子表（forecast_data_YYYYMM）。
 type ForecastData struct {
-	ID              string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
-	ModelName       string  `gorm:"column:model_name;comment:模型名称" json:"modelName"`
-	RadioAreaMrid   string  `gorm:"column:radio_area_mrid;comment:台区mrid" json:"radioAreaMrid"`
-	Mrid            string  `gorm:"column:mrid;comment:台账mrid" json:"mrid"`
-	ModelType       string  `gorm:"column:model_type;comment:模型类型" json:"modelType"`
-	AlgorithmType   string  `gorm:"column:algorithm_type;comment:算法类型" json:"algorithmType"`
-	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
-	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳" json:"createTimeStamp"`
-	Value           float64 `gorm:"column:value;comment:预测值" json:"value"`
+	// 主键
+	ID string `gorm:"column:id;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:主键" json:"id"`
+	// 模型名称
+	ModelName string `gorm:"column:model_name;not null;size:128;type:varchar(128);comment:模型名称" json:"modelName"`
+	// 台区mrid
+	RadioAreaMrid string `gorm:"column:radio_area_mrid;size:255;type:varchar(255);comment:台区mrid" json:"radioAreaMrid"`
+	// 台账mrid
+	Mrid string `gorm:"column:mrid;not null;size:255;type:varchar(255);comment:台账mrid" json:"mrid"`
+	// 模型类型
+	ModelType string `gorm:"column:model_type;not null;size:32;type:varchar(32);comment:模型类型" json:"modelType"`
+	// 算法类型
+	AlgorithmType string `gorm:"column:algorithm_type;not null;size:32;type:varchar(32);comment:算法类型" json:"algorithmType"`
+	// 创建时间
+	CreateTime string `gorm:"column:create_time;not null;size:32;type:varchar(32);comment:创建时间" json:"createTime"`
+	// 创建时间戳
+	CreateTimeStamp int64 `gorm:"column:create_time_stamp;not null;type:BIGINT;comment:创建时间戳" json:"createTimeStamp"`
+	// 预测值
+	Value float64 `gorm:"column:value;type:DOUBLE;comment:预测值" json:"value"`
 }
 
 // TableName 根据 CreateTimeStamp 返回对应月份的子表名；

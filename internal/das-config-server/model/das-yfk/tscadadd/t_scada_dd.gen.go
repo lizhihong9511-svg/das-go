@@ -44,65 +44,66 @@ type TScadaDd struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 点名称前缀
-	Prefix *string `gorm:"column:prefix;comment:点名称前缀" json:"prefix" valid:"prefix"`
+	Prefix *string `gorm:"column:prefix;size:255;type:varchar(255);comment:点名称前缀" json:"prefix" valid:"prefix"`
 	// 点名
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:点名" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;size:255;type:varchar(255);comment:点名" json:"name" valid:"name"`
 	// 点描述
-	Description string `gorm:"column:description;comment:点描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);comment:点描述" json:"description" valid:"description"`
 	// 所属厂站号
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;index;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;not null;size:255;type:varchar(255);index;comment:所属厂站号" json:"stationMrid" valid:"stationMrid"`
 	// 所属设备
-	EquipmentMrid *string `gorm:"column:equipment_mrid;index;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
-	Type          *int64  `gorm:"column:type" json:"type" valid:"type"`
+	EquipmentMrid *string `gorm:"column:equipment_mrid;size:255;type:varchar(255);index;comment:所属设备" json:"equipmentMrid" valid:"equipmentMrid"`
+	Type *int64 `gorm:"column:type;type:BIGINT;comment:类型" json:"type" valid:"type"`
 	// 人工置入标志
-	ManEntryFlag *int64 `gorm:"column:man_entry_flag;comment:人工置入标志" json:"manEntryFlag" valid:"manEntryFlag"`
+	ManEntryFlag *int64 `gorm:"column:man_entry_flag;type:BIGINT;comment:人工置入标志" json:"manEntryFlag" valid:"manEntryFlag"`
 	// 基码
-	BaseData *float64 `gorm:"column:base_data;comment:基码" json:"baseData" valid:"baseData"`
+	BaseData *float64 `gorm:"column:base_data;type:DOUBLE;comment:基码" json:"baseData" valid:"baseData"`
 	// 满码
-	FullData *float64 `gorm:"column:full_data;comment:满码" json:"fullData" valid:"fullData"`
+	FullData *float64 `gorm:"column:full_data;type:DOUBLE;comment:满码" json:"fullData" valid:"fullData"`
 	// 标度
-	Mark *float64 `gorm:"column:mark;comment:标度" json:"mark" valid:"mark"`
+	Mark *float64 `gorm:"column:mark;type:DOUBLE;comment:标度" json:"mark" valid:"mark"`
 	// 倍率
-	Factor *float64 `gorm:"column:factor;comment:倍率" json:"factor" valid:"factor"`
+	Factor *float64 `gorm:"column:factor;type:DOUBLE;comment:倍率" json:"factor" valid:"factor"`
 	// 跳变范围
-	RocLimit *float64 `gorm:"column:roc_limit;comment:跳变范围" json:"rocLimit" valid:"rocLimit"`
+	RocLimit *float64 `gorm:"column:roc_limit;type:DOUBLE;comment:跳变范围" json:"rocLimit" valid:"rocLimit"`
 	// 量程单位编号
-	Unit *int64 `gorm:"column:unit;comment:量程单位编号" json:"unit" valid:"unit"`
+	Unit *int64 `gorm:"column:unit;type:BIGINT;comment:量程单位编号" json:"unit" valid:"unit"`
 	// 工程值转换系数
-	Modulus *float64 `gorm:"column:modulus;default:1.0;comment:工程值转换系数" json:"modulus" valid:"modulus"`
+	Modulus *float64 `gorm:"column:modulus;type:DOUBLE;default:1.0;comment:工程值转换系数" json:"modulus" valid:"modulus"`
 	// 脉冲基数
-	BasicValue *int64 `gorm:"column:basic_value;comment:脉冲基数" json:"basicValue" valid:"basicValue"`
+	BasicValue *int64 `gorm:"column:basic_value;type:BIGINT;comment:脉冲基数" json:"basicValue" valid:"basicValue"`
 	// 电量增量统计标志,按年月日统计;0为累计
-	IncrementFlag *int64 `gorm:"column:increment_flag;comment:电量增量统计标志,按年月日统计;0为累计" json:"incrementFlag" valid:"incrementFlag"`
+	IncrementFlag *int64 `gorm:"column:increment_flag;type:BIGINT;comment:电量增量统计标志,按年月日统计;0为累计" json:"incrementFlag" valid:"incrementFlag"`
 	// 电量增量最大值统计标志.按年月日统计;0为累计
-	MaxIncreFlag *int64 `gorm:"column:max_incre_flag;comment:电量增量最大值统计标志.按年月日统计;0为累计" json:"maxIncreFlag" valid:"maxIncreFlag"`
+	MaxIncreFlag *int64 `gorm:"column:max_incre_flag;type:BIGINT;comment:电量增量最大值统计标志.按年月日统计;0为累计" json:"maxIncreFlag" valid:"maxIncreFlag"`
 	// 电量增量最小值统计标志,按年月日统计;0为累计
-	MinIncreFlag *int64 `gorm:"column:min_incre_flag;comment:电量增量最小值统计标志,按年月日统计;0为累计" json:"minIncreFlag" valid:"minIncreFlag"`
+	MinIncreFlag *int64 `gorm:"column:min_incre_flag;type:BIGINT;comment:电量增量最小值统计标志,按年月日统计;0为累计" json:"minIncreFlag" valid:"minIncreFlag"`
 	// 电量增量最大值出现时间段统计标志,按年月日统计;0为累计
-	MaxTimeFlag *int64 `gorm:"column:max_time_flag;comment:电量增量最大值出现时间段统计标志,按年月日统计;0为累计" json:"maxTimeFlag" valid:"maxTimeFlag"`
+	MaxTimeFlag *int64 `gorm:"column:max_time_flag;type:BIGINT;comment:电量增量最大值出现时间段统计标志,按年月日统计;0为累计" json:"maxTimeFlag" valid:"maxTimeFlag"`
 	// 电量增量最小值出现时间段统计标志,按年月日统计;0为累计
-	MinTimeFlag *int64 `gorm:"column:min_time_flag;comment:电量增量最小值出现时间段统计标志,按年月日统计;0为累计" json:"minTimeFlag" valid:"minTimeFlag"`
+	MinTimeFlag *int64 `gorm:"column:min_time_flag;type:BIGINT;comment:电量增量最小值出现时间段统计标志,按年月日统计;0为累计" json:"minTimeFlag" valid:"minTimeFlag"`
 	// 电量增量平均值统计标志,按年月日统计;0为累计
-	AverageFlag *int64  `gorm:"column:average_flag;comment:电量增量平均值统计标志,按年月日统计;0为累计" json:"averageFlag" valid:"averageFlag"`
-	Extend      *string `gorm:"column:extend" json:"extend" valid:"extend"`
+	AverageFlag *int64 `gorm:"column:average_flag;type:BIGINT;comment:电量增量平均值统计标志,按年月日统计;0为累计" json:"averageFlag" valid:"averageFlag"`
+	Extend *string `gorm:"column:extend;type:text;comment:扩展字段" json:"extend" valid:"extend"`
 	// 一级标签，默认空
-	FirstTag *string `gorm:"column:first_tag;comment:一级标签，默认空" json:"firstTag" valid:"firstTag"`
+	FirstTag *string `gorm:"column:first_tag;size:255;type:varchar(255);comment:一级标签，默认空" json:"firstTag" valid:"firstTag"`
 	// 二级标签，默认空
-	SecondTag *string `gorm:"column:second_tag;comment:二级标签，默认空" json:"secondTag" valid:"secondTag"`
+	SecondTag *string `gorm:"column:second_tag;size:255;type:varchar(255);comment:二级标签，默认空" json:"secondTag" valid:"secondTag"`
 	// 单位
-	UnitText *string `gorm:"column:unit_text;comment:单位" json:"unitText" valid:"unitText"`
+	UnitText *string `gorm:"column:unit_text;size:255;type:varchar(255);comment:单位" json:"unitText" valid:"unitText"`
 	// 小数位数,默认为2
-	Accuracy *int64 `gorm:"column:accuracy;comment:小数位数,默认为2" json:"accuracy" valid:"accuracy"`
+	Accuracy *int64 `gorm:"column:accuracy;type:BIGINT;comment:小数位数,默认为2" json:"accuracy" valid:"accuracy"`
 	// 索引值
-	ModelIndex *int64 `gorm:"column:model_index;comment:索引值" json:"modelIndex" valid:"modelIndex"`
+	ModelIndex *int64 `gorm:"column:model_index;type:BIGINT;comment:索引值" json:"modelIndex" valid:"modelIndex"`
 	// 属性名
-	ProAttr *string `gorm:"column:pro_attr;comment:属性名" json:"proAttr" valid:"proAttr"`
+	ProAttr *string `gorm:"column:pro_attr;size:255;type:varchar(255);comment:属性名" json:"proAttr" valid:"proAttr"`
 	// 属性名称
-	ProAttrName *string `gorm:"column:pro_attr_name;comment:属性名称" json:"proAttrName" valid:"proAttrName"`
+	ProAttrName *string `gorm:"column:pro_attr_name;size:255;type:varchar(255);comment:属性名称" json:"proAttrName" valid:"proAttrName"`
+
 }
 
 // TableName TScadaDd's table name

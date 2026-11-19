@@ -30,7 +30,6 @@ func migrateDatabase(db *gorm.DB) error {
 		&tacqcch.TacqCch{},
 		&tacqdd.TacqDd{},
 		&tacqfw.TacqFw{},
-		&tacqdd.TacqDd{},
 		&tacqnode.TacqNode{},
 		&tacqprotocol.TacqProtocol{},
 		&tacqrtu.TacqRtu{},

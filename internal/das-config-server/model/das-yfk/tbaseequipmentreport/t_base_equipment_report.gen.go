@@ -20,15 +20,16 @@ const (
 type TBaseEquipmentReport struct {
 
 	// Required: true
-	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id,string" valid:"id"`
+	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false;type:BIGINT;comment:编号" json:"id,string" valid:"id"`
 	// 设备id
-	EquipmentMrid *string `gorm:"column:equipment_mrid;comment:设备id" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid *string `gorm:"column:equipment_mrid;size:255;type:varchar(255);comment:设备id" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 报告内容
-	CONTENT   *string `gorm:"column:CONTENT;comment:报告内容" json:"CONTENT" valid:"CONTENT"`
-	CreatedAt *int64 `gorm:"column:created_at" json:"createdAt" valid:"createdAt"`
-	CreatedBy *string `gorm:"column:created_by" json:"createdBy" valid:"createdBy"`
-	UpdatedAt *int64 `gorm:"column:updated_at" json:"updatedAt" valid:"updatedAt"`
-	UpdatedBy *string `gorm:"column:updated_by" json:"updatedBy" valid:"updatedBy"`
+	CONTENT *string `gorm:"column:CONTENT;type:text;comment:报告内容" json:"CONTENT" valid:"CONTENT"`
+	CreatedAt *int64 `gorm:"column:created_at;type:BIGINT;comment:创建时间" json:"createdAt" valid:"createdAt"`
+	CreatedBy *string `gorm:"column:created_by;size:64;type:varchar(64);comment:创建人" json:"createdBy" valid:"createdBy"`
+	UpdatedAt *int64 `gorm:"column:updated_at;type:BIGINT;comment:更新时间" json:"updatedAt" valid:"updatedAt"`
+	UpdatedBy *string `gorm:"column:updated_by;size:64;type:varchar(64);comment:更新人" json:"updatedBy" valid:"updatedBy"`
+
 }
 
 // TableName TBaseEquipmentReport's table name

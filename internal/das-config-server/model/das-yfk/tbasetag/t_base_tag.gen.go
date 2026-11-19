@@ -29,35 +29,35 @@ type TBaseTag struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 标识牌类型名称
-	TypeName *string `gorm:"column:type_name;comment:标识牌类型名称" json:"typeName" valid:"typeName"`
+	TypeName *string `gorm:"column:type_name;size:255;type:varchar(255);comment:标识牌类型名称" json:"typeName" valid:"typeName"`
 	// 标识牌类型编码
-	TypeCode *string `gorm:"column:type_code;comment:标识牌类型编码" json:"typeCode" valid:"typeCode"`
+	TypeCode *string `gorm:"column:type_code;size:64;type:varchar(64);comment:标识牌类型编码" json:"typeCode" valid:"typeCode"`
 	// 标识牌类型描述
-	Description *string `gorm:"column:description;comment:标识牌类型描述" json:"description" valid:"description"`
+	Description *string `gorm:"column:description;size:1024;type:varchar(1024);comment:标识牌类型描述" json:"description" valid:"description"`
 	// 闭锁遥控
-	LockRemoteControl *int32 `gorm:"column:lock_remote_control;comment:闭锁遥控" json:"lockRemoteControl" valid:"lockRemoteControl"`
+	LockRemoteControl *int32 `gorm:"column:lock_remote_control;type:INTEGER;comment:闭锁遥控" json:"lockRemoteControl" valid:"lockRemoteControl"`
 	// 禁止合
-	LockClosing *int32 `gorm:"column:lock_closing;comment:禁止合" json:"lockClosing" valid:"lockClosing"`
+	LockClosing *int32 `gorm:"column:lock_closing;type:INTEGER;comment:禁止合" json:"lockClosing" valid:"lockClosing"`
 	// 禁止分
-	LockOpening *int32 `gorm:"column:lock_opening;comment:禁止分" json:"lockOpening" valid:"lockOpening"`
+	LockOpening *int32 `gorm:"column:lock_opening;type:INTEGER;comment:禁止分" json:"lockOpening" valid:"lockOpening"`
 	// 抑制告警
-	SuppressAlarm *int32 `gorm:"column:suppress_alarm;comment:抑制告警" json:"suppressAlarm" valid:"suppressAlarm"`
+	SuppressAlarm *int32 `gorm:"column:suppress_alarm;type:INTEGER;comment:抑制告警" json:"suppressAlarm" valid:"suppressAlarm"`
 	// 启用试验模式
-	EnableTestMode *int32 `gorm:"column:enable_test_mode;comment:启用试验模式" json:"enableTestMode" valid:"enableTestMode"`
+	EnableTestMode *int32 `gorm:"column:enable_test_mode;type:INTEGER;comment:启用试验模式" json:"enableTestMode" valid:"enableTestMode"`
 	// 状态_接地
-	StateGrounded *int32 `gorm:"column:state_grounded;comment:状态_接地" json:"stateGrounded" valid:"stateGrounded"`
+	StateGrounded *int32 `gorm:"column:state_grounded;type:INTEGER;comment:状态_接地" json:"stateGrounded" valid:"stateGrounded"`
 	// 强制确认
-	ForceConfirm *int32 `gorm:"column:force_confirm;comment:强制确认" json:"forceConfirm" valid:"forceConfirm"`
+	ForceConfirm *int32 `gorm:"column:force_confirm;type:INTEGER;comment:强制确认" json:"forceConfirm" valid:"forceConfirm"`
 	// 缺省自定义提示信息
-	FallbackCustomMsg *string `gorm:"column:fallback_custom_msg;comment:缺省自定义提示信息" json:"fallbackCustomMsg" valid:"fallbackCustomMsg"`
+	FallbackCustomMsg *string `gorm:"column:fallback_custom_msg;size:512;type:varchar(512);comment:缺省自定义提示信息" json:"fallbackCustomMsg" valid:"fallbackCustomMsg"`
 	// 创建时间
-	CreateTime *int64 `gorm:"column:create_time;comment:创建时间" json:"createTime" valid:"createTime"`
+	CreateTime *int64 `gorm:"column:create_time;type:BIGINT;comment:创建时间" json:"createTime" valid:"createTime"`
 	// 创建人
-	CreateUser *string `gorm:"column:create_user;comment:创建人" json:"createUser" valid:"createUser"`
+	CreateUser *string `gorm:"column:create_user;size:64;type:varchar(64);comment:创建人" json:"createUser" valid:"createUser"`
 	// 是否固有标识牌：0-自定义标识牌，1-固有标识牌
-	BuiltIn *int32 `gorm:"column:built_in;comment:是否固有标识牌：0-自定义标识牌，1-固有标识牌" json:"builtIn" valid:"builtIn"`
+	BuiltIn *int32 `gorm:"column:built_in;type:INTEGER;comment:是否固有标识牌：0-自定义标识牌，1-固有标识牌" json:"builtIn" valid:"builtIn"`
 }
 
 // TableName TBaseTag's table name

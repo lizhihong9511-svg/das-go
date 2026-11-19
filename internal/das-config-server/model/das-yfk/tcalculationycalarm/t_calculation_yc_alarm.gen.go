@@ -30,40 +30,41 @@ type TCalculationYcAlarm struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 报警死区
-	AlarmDband int `gorm:"column:alarm_dband;default:0;comment:报警死区" json:"alarmDband" valid:"alarmDband"`
+	AlarmDband int `gorm:"column:alarm_dband;type:INTEGER;default:0;comment:报警死区" json:"alarmDband" valid:"alarmDband"`
 	// 报警延时,缺省为0
 	// Required: true
-	AlarmDelay int32 `gorm:"column:alarm_delay;not null;comment:报警延时,缺省为0" json:"alarmDelay" valid:"alarmDelay"`
+	AlarmDelay int32 `gorm:"column:alarm_delay;type:INTEGER;not null;comment:报警延时,缺省为0" json:"alarmDelay" valid:"alarmDelay"`
 	// 联动触发标志,是否触发联动,1触发,0不触发.缺省为0
 	// Required: true
-	JoinFlag int32 `gorm:"column:join_flag;not null;comment:联动触发标志,是否触发联动,1触发,0不触发.缺省为0" json:"joinFlag" valid:"joinFlag"`
+	JoinFlag int32 `gorm:"column:join_flag;type:INTEGER;not null;comment:联动触发标志,是否触发联动,1触发,0不触发.缺省为0" json:"joinFlag" valid:"joinFlag"`
 	// 抑制告警时长
 	// Required: true
-	ForbitTime int32 `gorm:"column:forbit_time;not null;comment:抑制告警时长" json:"forbitTime" valid:"forbitTime"`
+	ForbitTime int32 `gorm:"column:forbit_time;type:INTEGER;not null;comment:抑制告警时长" json:"forbitTime" valid:"forbitTime"`
 	// 合理越限报警配置,json格式
-	ReasonAlarmCfg *string `gorm:"column:reason_alarm_cfg;comment:合理越限报警配置,json格式" json:"reasonAlarmCfg" valid:"reasonAlarmCfg"`
+	ReasonAlarmCfg *string `gorm:"column:reason_alarm_cfg;type:text;comment:合理越限报警配置,json格式" json:"reasonAlarmCfg" valid:"reasonAlarmCfg"`
 	// 变化率越限报警配置
-	RotAlarmCfg *string `gorm:"column:rot_alarm_cfg;comment:变化率越限报警配置" json:"rotAlarmCfg" valid:"rotAlarmCfg"`
+	RotAlarmCfg *string `gorm:"column:rot_alarm_cfg;type:text;comment:变化率越限报警配置" json:"rotAlarmCfg" valid:"rotAlarmCfg"`
 	// 一级越上限报警配置
-	Limit1HighCfg *string `gorm:"column:limit1_high_cfg;comment:一级越上限报警配置" json:"limit1HighCfg" valid:"limit1HighCfg"`
+	Limit1HighCfg *string `gorm:"column:limit1_high_cfg;type:text;comment:一级越上限报警配置" json:"limit1HighCfg" valid:"limit1HighCfg"`
 	// 一级越下限报警配置
-	Limit1LowCfg *string `gorm:"column:limit1_low_cfg;comment:一级越下限报警配置" json:"limit1LowCfg" valid:"limit1LowCfg"`
+	Limit1LowCfg *string `gorm:"column:limit1_low_cfg;type:text;comment:一级越下限报警配置" json:"limit1LowCfg" valid:"limit1LowCfg"`
 	// 二级越上限报警配置
-	Limit2HighCfg *string `gorm:"column:limit2_high_cfg;comment:二级越上限报警配置" json:"limit2HighCfg" valid:"limit2HighCfg"`
+	Limit2HighCfg *string `gorm:"column:limit2_high_cfg;type:text;comment:二级越上限报警配置" json:"limit2HighCfg" valid:"limit2HighCfg"`
 	// 二级越下限报警配置
-	Limit2LowCfg *string `gorm:"column:limit2_low_cfg;comment:二级越下限报警配置" json:"limit2LowCfg" valid:"limit2LowCfg"`
+	Limit2LowCfg *string `gorm:"column:limit2_low_cfg;type:text;comment:二级越下限报警配置" json:"limit2LowCfg" valid:"limit2LowCfg"`
 	// 三级越上限报警配置
-	Limit3HighCfg *string `gorm:"column:limit3_high_cfg;comment:三级越上限报警配置" json:"limit3HighCfg" valid:"limit3HighCfg"`
+	Limit3HighCfg *string `gorm:"column:limit3_high_cfg;type:text;comment:三级越上限报警配置" json:"limit3HighCfg" valid:"limit3HighCfg"`
 	// 三级越下限报警配置
-	Limit3LowCfg *string `gorm:"column:limit3_low_cfg;comment:三级越下限报警配置" json:"limit3LowCfg" valid:"limit3LowCfg"`
-	// 二级越下限报警配置
-	Extend *string `gorm:"column:extend;comment:二级越下限报警配置" json:"extend" valid:"extend"`
+	Limit3LowCfg *string `gorm:"column:limit3_low_cfg;type:text;comment:三级越下限报警配置" json:"limit3LowCfg" valid:"limit3LowCfg"`
+	// 扩展字段
+	Extend *string `gorm:"column:extend;type:text;comment:扩展字段" json:"extend" valid:"extend"`
 	// 告警详情类型,0是无、1是图形文件、2是照片
-	DetailType int64 `gorm:"column:detail_type;comment:告警详情类型,0是无、1是图形文件、2是照片" json:"detailType" valid:"detailType"`
+	DetailType int64 `gorm:"column:detail_type;type:BIGINT;comment:告警详情类型,0是无、1是图形文件、2是照片" json:"detailType" valid:"detailType"`
 	// 详情内容,如果是图形文件,则存图形文件名,其他两个类型为空
-	DetailContent *string `gorm:"column:detail_content;comment:详情内容,如果是图形文件,则存图形文件名,其他两个类型为空" json:"detailContent" valid:"detailContent"`
+	DetailContent *string `gorm:"column:detail_content;size:255;type:varchar(255);comment:详情内容,如果是图形文件,则存图形文件名,其他两个类型为空" json:"detailContent" valid:"detailContent"`
+
 }
 
 // TableName TCalculationYcAlarm's table name

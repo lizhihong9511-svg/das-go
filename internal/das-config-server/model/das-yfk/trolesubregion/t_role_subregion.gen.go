@@ -24,17 +24,18 @@ const (
 type TRoleSubregion struct {
 
 	// Required: true
-	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id,string" valid:"id"`
+	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false;type:BIGINT;comment:自增主键" json:"id,string" valid:"id"`
 	// Required: true
-	RoleID   int64  `gorm:"column:role_id;not null" json:"roleID,string" valid:"roleID"`
-	RoleName string `gorm:"column:role_name" json:"roleName" valid:"roleName"`
+	RoleID int64 `gorm:"column:role_id;type:BIGINT;not null;comment:角色id" json:"roleID,string" valid:"roleID"`
+	RoleName string `gorm:"column:role_name;size:255;type:varchar(255);comment:角色名称" json:"roleName" valid:"roleName"`
 	// Required: true
-	SubregionMrid string       `gorm:"column:subregion_mrid;not null" json:"subregionMrid" valid:"subregionMrid"`
-	SubregionName string       `gorm:"column:subregion_name" json:"subregionName" valid:"subregionName"`
-	RegionMrid    string       `gorm:"column:region_mrid" json:"regionMrid" valid:"regionMrid"`
-	RegionName    string       `gorm:"column:region_name" json:"regionName" valid:"regionName"`
-	CreateUser    string       `gorm:"column:create_user" json:"createUser" valid:"createUser"`
-	CreateTime    sql.NullTime `gorm:"column:create_time;autoCreateTime;<-:create" json:"createTime" valid:"createTime"`
+	SubregionMrid string `gorm:"column:subregion_mrid;size:255;type:varchar(255);not null;comment:子区域mrid" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionName string `gorm:"column:subregion_name;size:255;type:varchar(255);comment:子区域名称" json:"subregionName" valid:"subregionName"`
+	RegionMrid string `gorm:"column:region_mrid;size:255;type:varchar(255);comment:区域mrid" json:"regionMrid" valid:"regionMrid"`
+	RegionName string `gorm:"column:region_name;size:255;type:varchar(255);comment:区域名称" json:"regionName" valid:"regionName"`
+	CreateUser string `gorm:"column:create_user;size:255;type:varchar(255);comment:创建人" json:"createUser" valid:"createUser"`
+	CreateTime sql.NullTime `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
+
 }
 
 // TableName TRoleSubregion's table name

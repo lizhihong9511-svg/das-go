@@ -21,19 +21,20 @@ type TBaseLine struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:191;type:varchar(191);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
-	Name string `gorm:"column:name;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName *string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName *string `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
-	Description *string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description *string `gorm:"column:description;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
 	// 线路类型(0:架空线路,1:埋地线路)
-	Type *int64 `gorm:"column:type;comment:线路类型(0:架空线路,1:埋地线路)" json:"type" valid:"type"`
+	Type *int64 `gorm:"column:type;type:BIGINT;comment:线路类型(0:架空线路,1:埋地线路)" json:"type" valid:"type"`
 	// 所属电压等级,t_base_voltage_base(id)
-	VoltageLevelMrid *string `gorm:"column:voltage_level_mrid;comment:所属电压等级,t_base_voltage_base(id)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
+	VoltageLevelMrid *string `gorm:"column:voltage_level_mrid;size:191;type:varchar(191);comment:所属电压等级,t_base_voltage_base(id)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
 	// 线路长度
-	LineLength *float64 `gorm:"column:line_length;comment:线路长度" json:"lineLength" valid:"lineLength"`
+	LineLength *float64 `gorm:"column:line_length;type:DOUBLE;comment:线路长度" json:"lineLength" valid:"lineLength"`
+
 }
 
 // TableName TBaseLine's table name

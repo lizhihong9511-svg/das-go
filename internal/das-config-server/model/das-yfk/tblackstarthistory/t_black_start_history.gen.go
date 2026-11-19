@@ -25,46 +25,46 @@ type TBlackStartHistory struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 任务类型
 	// Required: true
-	TaskType string `gorm:"column:task_type;not null;comment:任务类型" json:"taskType" valid:"taskType"`
+	TaskType string `gorm:"column:task_type;not null;size:128;type:varchar(128);comment:任务类型" json:"taskType" valid:"taskType"`
 	// 大步骤1
-	StepOne string `gorm:"column:step_one;comment:大步骤1" json:"stepOne" valid:"stepOne"`
+	StepOne string `gorm:"column:step_one;type:text;comment:大步骤1" json:"stepOne" valid:"stepOne"`
 	// 大步骤2
 	// Required: true
-	StepTwo string `gorm:"column:step_two;comment:大步骤2" json:"stepTwo" valid:"stepTwo"`
+	StepTwo string `gorm:"column:step_two;not null;type:text;comment:大步骤2" json:"stepTwo" valid:"stepTwo"`
 	// 小步骤1
-	SmallStepOne string `gorm:"column:small_step_one;comment:小步骤1" json:"smallStepOne" valid:"smallStepOne"`
+	SmallStepOne string `gorm:"column:small_step_one;type:text;comment:小步骤1" json:"smallStepOne" valid:"smallStepOne"`
 	// 小步骤2
-	SmallStepTwo string `gorm:"column:small_step_two;comment:小步骤2" json:"smallStepTwo" valid:"smallStepTwo"`
+	SmallStepTwo string `gorm:"column:small_step_two;type:text;comment:小步骤2" json:"smallStepTwo" valid:"smallStepTwo"`
 	// 小步骤3
 	// Required: true
-	SmallStepThree string `gorm:"column:small_step_three;comment:小步骤3" json:"smallStepThree" valid:"smallStepThree"`
+	SmallStepThree string `gorm:"column:small_step_three;not null;type:text;comment:小步骤3" json:"smallStepThree" valid:"smallStepThree"`
 	// 小步骤4
-	SmallStepFour string `gorm:"column:small_step_four;comment:小步骤4" json:"smallStepFour" valid:"smallStepFour"`
+	SmallStepFour string `gorm:"column:small_step_four;type:text;comment:小步骤4" json:"smallStepFour" valid:"smallStepFour"`
 	// 小步骤5
-	SmallStepFive string `gorm:"column:small_step_five;comment:小步骤5" json:"smallStepFive" valid:"smallStepFive"`
+	SmallStepFive string `gorm:"column:small_step_five;type:text;comment:小步骤5" json:"smallStepFive" valid:"smallStepFive"`
 	// 小步骤6
-	SmallStepSix string `gorm:"column:small_step_six;comment:小步骤6" json:"smallStepSix" valid:"smallStepSix"`
+	SmallStepSix string `gorm:"column:small_step_six;type:text;comment:小步骤6" json:"smallStepSix" valid:"smallStepSix"`
 	// 切除详情
-	CutOffInfo string `gorm:"column:cut_off_info;comment:切除详情" json:"cutOffInfo" valid:"cutOffInfo"`
+	CutOffInfo string `gorm:"column:cut_off_info;type:text;comment:切除详情" json:"cutOffInfo" valid:"cutOffInfo"`
 	// 构网详情
-	GwInfo string `gorm:"column:gw_info;comment:构网详情" json:"gwInfo" valid:"gwInfo"`
+	GwInfo string `gorm:"column:gw_info;type:text;comment:构网详情" json:"gwInfo" valid:"gwInfo"`
 	// 恢复详情
-	RestoreInfo string `gorm:"column:restore_info;comment:恢复详情" json:"restoreInfo" valid:"restoreInfo"`
+	RestoreInfo string `gorm:"column:restore_info;type:text;comment:恢复详情" json:"restoreInfo" valid:"restoreInfo"`
 	// 记录时间Str
-	RecordTime string `gorm:"column:record_time;comment:记录时间Str" json:"recordTime" valid:"recordTime"`
+	RecordTime string `gorm:"column:record_time;size:64;type:varchar(64);comment:记录时间Str" json:"recordTime" valid:"recordTime"`
 	// 记录时间Unix
-	RecordTimeUnix int64 `gorm:"column:record_time_unix;comment:记录时间Unix" json:"recordTimeUnix" valid:"recordTimeUnix"`
+	RecordTimeUnix int64 `gorm:"column:record_time_unix;type:BIGINT;comment:记录时间Unix" json:"recordTimeUnix" valid:"recordTimeUnix"`
 	// 馈线mrid
-	FeederMrid string `gorm:"column:feeder_mrid;comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid string `gorm:"column:feeder_mrid;size:255;type:varchar(255);comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
 	// 微网mrid
-	MicrogridMrid string `gorm:"column:microgrid_mrid;comment:微网" json:"microgridMrid" valid:"microgridMrid"`
+	MicrogridMrid string `gorm:"column:microgrid_mrid;size:255;type:varchar(255);comment:微网mrid" json:"microgridMrid" valid:"microgridMrid"`
 	//运行结果(success/fail)
-	Result string `gorm:"column:result;comment:微网" json:"result" valid:"result"`
+	Result string `gorm:"column:result;size:32;type:varchar(32);comment:运行结果(success/fail)" json:"result" valid:"result"`
 	// 流程mrid
-	ProcessMrid string `gorm:"column:process_mrid;comment:流程mrid" json:"processMrid" valid:"processMrid"`
+	ProcessMrid string `gorm:"column:process_mrid;size:255;type:varchar(255);comment:流程mrid" json:"processMrid" valid:"processMrid"`
 }
 
 // TableName TBlackStartHistory's table name

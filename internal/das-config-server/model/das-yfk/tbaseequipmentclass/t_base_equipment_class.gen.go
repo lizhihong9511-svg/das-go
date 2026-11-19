@@ -20,19 +20,20 @@ type TBaseEquipmentClass struct {
 
 	// 编号
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:编号" json:"id" valid:"id"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:编号" json:"id" valid:"id"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName string `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description" valid:"description"`
 	// 路径名,由名称组成的全路径
-	PathName string `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
+	PathName string `gorm:"column:path_name;size:255;type:varchar(255);comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
 	// 路径别名,由别名组成的全路径
-	PathAliasName string `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+	PathAliasName string `gorm:"column:path_alias_name;size:255;type:varchar(255);comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+
 }
 
 // TableName TBaseEquipmentClass's table name

@@ -20,11 +20,12 @@ const (
 type TIotEquipmentType struct {
 
 	// Required: true
-	Mrid            string         `gorm:"column:mrid;primaryKey;autoIncrement:false" json:"mrid" valid:"mrid"`
-	EquipmentTypeID sql.NullInt64  `gorm:"column:equipment_type_id" json:"equipmentTypeID" valid:"equipmentTypeID"`
-	Name            sql.NullString `gorm:"column:name" json:"name" valid:"name"`
-	AliasName       sql.NullString `gorm:"column:alias_name" json:"aliasName" valid:"aliasName"`
-	Description     sql.NullString `gorm:"column:description" json:"description" valid:"description"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
+	EquipmentTypeID sql.NullInt64 `gorm:"column:equipment_type_id;type:BIGINT;comment:设备类型ID" json:"equipmentTypeID" valid:"equipmentTypeID"`
+	Name sql.NullString `gorm:"column:name;size:255;type:varchar(255);comment:名称" json:"name" valid:"name"`
+	AliasName sql.NullString `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
+	Description sql.NullString `gorm:"column:description;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
+
 }
 
 // TableName TIotEquipmentType's table name

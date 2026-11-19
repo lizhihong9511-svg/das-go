@@ -18,24 +18,23 @@ const (
 
 // TBaseVoltageBase mapped from table <t_base_voltage_base>
 type TBaseVoltageBase struct {
-
 	// 编号
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:编号" json:"id" valid:"id"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:编号" json:"id" valid:"id"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName *string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName *string `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description" valid:"description"`
 	// 标称电压,电力系统资源的基准电压,单位为V
-	NominalVoltage *float64 `gorm:"column:nominal_voltage;default:0.;comment:标称电压,电力系统资源的基准电压,单位为V" json:"nominalVoltage" valid:"nominalVoltage"`
-	// 是一个直流基准电压,如果为 1, 这是一个直流基准电压并且指定此基准,电压的设备必须有相关的直流处理能力.为0 表示交流、
-	IsDc *int64 `gorm:"column:is_dc;comment:是一个直流基准电压,如果为 1, 这是一个直流基准电压并且指定此基准,电压的设备必须有相关的直流处理能力.为0 表示交流、" json:"isDc" valid:"isDc"`
+	NominalVoltage *float64 `gorm:"column:nominal_voltage;type:DOUBLE;default:0;comment:标称电压,电力系统资源的基准电压,单位为V" json:"nominalVoltage" valid:"nominalVoltage"`
+	// 是一个直流基准电压,如果为 1, 这是一个直流基准电压并且指定此基准,电压的设备必须有相关的直流处理能力.为0 表示交流
+	IsDc *int64 `gorm:"column:is_dc;type:BIGINT;comment:是一个直流基准电压,如果为 1, 这是一个直流基准电压并且指定此基准,电压的设备必须有相关的直流处理能力.为0 表示交流" json:"isDc" valid:"isDc"`
 	// 基准电压资源ID
-	ResID *string `gorm:"column:res_id;default:N/A;comment:基准电压资源ID" json:"resID" valid:"resID"`
+	ResID *string `gorm:"column:res_id;size:255;type:varchar(255);default:N/A;comment:基准电压资源ID" json:"resID" valid:"resID"`
 }
 
 // TableName TBaseVoltageBase's table name

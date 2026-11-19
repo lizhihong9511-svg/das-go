@@ -19,32 +19,26 @@ const (
 
 // TacqSet mapped from table <t_acq_set>
 type TacqSet struct {
-
 	// 点唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:点唯一标识" json:"mrid" valid:"mrid"`
-
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:点唯一标识" json:"mrid" valid:"mrid"`
 	// RTU唯一编号,RTU唯一编号+点序号唯一
 	// Required: true
-	RtuMrid string `gorm:"column:rtu_mrid;not null;comment:RTU唯一编号" json:"rtuMrid" valid:"rtuMrid"`
-
+	RtuMrid string `gorm:"column:rtu_mrid;not null;size:255;type:varchar(255);comment:RTU唯一编号" json:"rtuMrid" valid:"rtuMrid"`
 	// 点序号
 	// Required: true
-	PointNo int32 `gorm:"column:point_no;not null;comment:点序号" json:"pointNo" valid:"pointNo"`
-
+	PointNo int32 `gorm:"column:point_no;not null;type:INT;comment:点序号" json:"pointNo" valid:"pointNo"`
 	// 点名称前缀
-	Prefix *string `gorm:"column:prefix;comment:点名称前缀" json:"prefix" valid:"prefix"`
-
+	Prefix *string `gorm:"column:prefix;size:128;type:varchar(128);comment:点名称前缀" json:"prefix" valid:"prefix"`
 	// 点名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:点名称" json:"name" valid:"name"`
-
+	Name string `gorm:"column:name;not null;size:128;type:varchar(128);comment:点名称" json:"name" valid:"name"`
 	// 点描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:点描述" json:"description" valid:"description"`
-
+	Description string `gorm:"column:description;not null;size:255;type:varchar(255);comment:点描述" json:"description" valid:"description"`
 	// 转发标志:0-不转发,1转发
-	TransmitFlag int32 `gorm:"column:transmit_flag;not null;default:1;comment:转发标志" json:"transmitFlag" valid:"transmitFlag"`
+	TransmitFlag int32 `gorm:"column:transmit_flag;not null;type:INT;default:1;comment:转发标志:0-不转发,1转发" json:"transmitFlag" valid:"transmitFlag"`
+
 }
 
 // TableName TacqSet's table name

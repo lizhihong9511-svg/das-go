@@ -81,132 +81,132 @@ type TBaseEquipment struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称,station_mrid+ name唯一
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称,station_mrid+ name唯一" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称,station_mrid+ name唯一" json:"name" valid:"name"`
 	// 别名
-	AliasName *string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName *string `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description" valid:"description"`
 	// 路径名,由名称组成的全路径
-	PathName *string `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
+	PathName *string `gorm:"column:path_name;size:255;type:varchar(255);comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
 	// 路径别名,由别名组成的全路径
-	PathAliasName  *string `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
-	EquipmentClass *int    `gorm:"column:equipment_class;comment:设备类别（1一次设备2二次设备）" json:"equipmentClass" valid:"equipmentClass"`
+	PathAliasName *string `gorm:"column:path_alias_name;size:255;type:varchar(255);comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+	EquipmentClass *int32 `gorm:"column:equipment_class;type:INTEGER;comment:设备类别（1一次设备2二次设备）" json:"equipmentClass" valid:"equipmentClass"`
 	// 设备类型,关联设备类型id
-	EquipmentType *int64 `gorm:"column:equipment_type;comment:设备类型,关联设备类型id" json:"equipmentType" valid:"equipmentType"`
+	EquipmentType *int64 `gorm:"column:equipment_type;type:BIGINT;comment:设备类型,关联设备类型id" json:"equipmentType" valid:"equipmentType"`
 	// 是否为聚合体,布尔值, 设备的单个实例表示作为一个聚合体而建模在一起的多个设备. 如并列运行的电力变压器或同步电动机建模为一个聚合的变压器或同步电动机. 如果设备是由电网生产计划产生的一组互相依赖的设备的一部分, 那么不用该属性表示默认0
 	// Required: true
-	Aggregate int32 `gorm:"column:aggregate;not null;comment:是否为聚合体,布尔值, 设备的单个实例表示作为一个聚合体而建模在一起的多个设备. 如并列运行的电力变压器或同步电动机建模为一个聚合的变压器或同步电动机. 如果设备是由电网生产计划产生的一组互相依赖的设备的一部分, 那么不用该属性表示默认0" json:"aggregate" valid:"aggregate"`
+	Aggregate int32 `gorm:"column:aggregate;not null;type:INTEGER;comment:是否为聚合体,布尔值, 设备的单个实例表示作为一个聚合体而建模在一起的多个设备. 如并列运行的电力变压器或同步电动机建模为一个聚合的变压器或同步电动机. 如果设备是由电网生产计划产生的一组互相依赖的设备的一部分, 那么不用该属性表示默认0" json:"aggregate" valid:"aggregate"`
 	// 是否正常运行,布尔值, 如为 1(True), 表示设备正常运行,默认1
 	// Required: true
-	NormallyServiceFlag int32 `gorm:"column:normally_service_flag;not null;default:1;comment:是否正常运行,布尔值, 如为 1(True), 表示设备正常运行,默认1" json:"normallyServiceFlag" valid:"normallyServiceFlag"`
+	NormallyServiceFlag int32 `gorm:"column:normally_service_flag;not null;default:1;type:INTEGER;comment:是否正常运行,布尔值, 如为 1(True), 表示设备正常运行,默认1" json:"normallyServiceFlag" valid:"normallyServiceFlag"`
 	// 设备型号
-	Model *string `gorm:"column:model;comment:设备型号" json:"model" valid:"model"`
+	Model *string `gorm:"column:model;size:255;type:varchar(255);comment:设备型号" json:"model" valid:"model"`
 	// 生产厂家
-	Manufacturer *string `gorm:"column:manufacturer;comment:生产厂家" json:"manufacturer" valid:"manufacturer"`
+	Manufacturer *string `gorm:"column:manufacturer;size:255;type:varchar(255);comment:生产厂家" json:"manufacturer" valid:"manufacturer"`
 	// 生产国家
-	Madein *string `gorm:"column:madein;comment:生产国家" json:"madein" valid:"madein"`
+	Madein *string `gorm:"column:madein;size:64;type:varchar(64);comment:生产国家" json:"madein" valid:"madein"`
 	// 出厂编号
-	ProductionNum *string `gorm:"column:production_num;comment:出厂编号" json:"productionNum" valid:"productionNum"`
+	ProductionNum *string `gorm:"column:production_num;size:128;type:varchar(128);comment:出厂编号" json:"productionNum" valid:"productionNum"`
 	// 出厂日期
-	ProductionDate *string `gorm:"column:production_date;comment:出厂日期" json:"productionDate" valid:"productionDate"`
+	ProductionDate *string `gorm:"column:production_date;size:64;type:varchar(64);comment:出厂日期" json:"productionDate" valid:"productionDate"`
 	// 实物ID
-	PhyassetID *string `gorm:"column:phyasset_id;comment:实物ID" json:"phyassetID" valid:"phyassetID"`
+	PhyassetID *string `gorm:"column:phyasset_id;size:128;type:varchar(128);comment:实物ID" json:"phyassetID" valid:"phyassetID"`
 	// 相对空间位置 x
-	PositionX *string `gorm:"column:position_x;comment:相对空间位置 x" json:"positionX" valid:"positionX"`
+	PositionX *string `gorm:"column:position_x;size:128;type:varchar(128);comment:相对空间位置 x" json:"positionX" valid:"positionX"`
 	// 相对空间位置 y
-	PositionY *string `gorm:"column:position_y;comment:相对空间位置 y" json:"positionY" valid:"positionY"`
+	PositionY *string `gorm:"column:position_y;size:128;type:varchar(128);comment:相对空间位置 y" json:"positionY" valid:"positionY"`
 	// 所属变电站,t_base_station (mrid),默认mrid为0的系统站
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;index;comment:所属变电站,t_base_station (mrid),默认mrid为0的系统站" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;size:191;type:varchar(191);not null;index;comment:所属变电站,t_base_station (mrid),默认mrid为0的系统站" json:"stationMrid" valid:"stationMrid"`
 	// 所属电压等级,t_base_voltage_level(mrid)
-	VoltageLevelMrid *string `gorm:"column:voltage_level_mrid;comment:所属电压等级,t_base_voltage_level(mrid)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
+	VoltageLevelMrid *string `gorm:"column:voltage_level_mrid;size:191;type:varchar(191);comment:所属电压等级,t_base_voltage_level(mrid)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
 	// 所属间隔,t_base_bay(mrid)
-	BayMrid *string `gorm:"column:bay_mrid;comment:所属间隔,t_base_bay(mrid)" json:"bayMrid" valid:"bayMrid"`
+	BayMrid *string `gorm:"column:bay_mrid;size:191;type:varchar(191);comment:所属间隔,t_base_bay(mrid)" json:"bayMrid" valid:"bayMrid"`
 	// 所属区域,t_base_region(mrid)
-	RegionMrid *string `gorm:"column:region_mrid;comment:所属区域,t_base_region(mrid)" json:"regionMrid" valid:"regionMrid"`
+	RegionMrid *string `gorm:"column:region_mrid;size:191;type:varchar(191);comment:所属区域,t_base_region(mrid)" json:"regionMrid" valid:"regionMrid"`
 	// 所属屏柜,t_base_cabinet (mrid)
-	CabinetMrid *string `gorm:"column:cabinet_mrid;comment:所属屏柜,t_base_cabinet (mrid)" json:"cabinetMrid" valid:"cabinetMrid"`
+	CabinetMrid *string `gorm:"column:cabinet_mrid;size:191;type:varchar(191);comment:所属屏柜,t_base_cabinet (mrid)" json:"cabinetMrid" valid:"cabinetMrid"`
 	// 业务类型,t_base_porofession(id)
-	ProfessionType *int64 `gorm:"column:profession_type;comment:业务类型,t_base_porofession(id)" json:"professionType" valid:"professionType"`
+	ProfessionType *int64 `gorm:"column:profession_type;type:BIGINT;comment:业务类型,t_base_porofession(id)" json:"professionType" valid:"professionType"`
 	// 子区域,t_base_subregion(mrid)
-	SubregionMrid *string `gorm:"column:subregion_mrid;comment:子区域,t_base_subregion(mrid)" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionMrid *string `gorm:"column:subregion_mrid;size:191;type:varchar(191);comment:子区域,t_base_subregion(mrid)" json:"subregionMrid" valid:"subregionMrid"`
 	// 防误校验标志; 0:不校验,1:校验; 默认为0
-	//FwCheckFlag *int64 `gorm:"column:fw_check_flag;comment:防误校验标志; 0:不校验,1:校验; 默认为0" json:"fwCheckFlag" valid:"fwCheckFlag"`
+	FwCheckFlag *int64 `gorm:"column:fw_check_flag;type:BIGINT;comment:防误校验标志; 0:不校验,1:校验; 默认为0" json:"fwCheckFlag" valid:"fwCheckFlag"`
 	// 前缀,用于匹配采集点
-	Prefix *string `gorm:"column:prefix;comment:前缀,用于匹配采集点" json:"prefix" valid:"prefix"`
+	Prefix *string `gorm:"column:prefix;size:128;type:varchar(128);comment:前缀,用于匹配采集点" json:"prefix" valid:"prefix"`
 	// 所属父设备
-	ParentMrid *string `gorm:"column:parent_mrid;comment:所属父设备" json:"parentMrid" valid:"parentMrid"`
+	ParentMrid *string `gorm:"column:parent_mrid;size:191;type:varchar(191);comment:所属父设备" json:"parentMrid" valid:"parentMrid"`
 	// 系统属性
-	SystemType *int64 `gorm:"column:system_type;comment:系统属性" json:"systemType" valid:"systemType"`
+	SystemType *int64 `gorm:"column:system_type;type:BIGINT;comment:系统属性" json:"systemType" valid:"systemType"`
 	// 防误点唯一标识
-	FwMrid *string `gorm:"column:fw_mrid;comment:防误点唯一标识" json:"fwMrid" valid:"fwMrid"`
+	FwMrid *string `gorm:"column:fw_mrid;size:191;type:varchar(191);comment:防误点唯一标识" json:"fwMrid" valid:"fwMrid"`
 	// 所属责任区
-	AreaMrid *string `gorm:"column:area_mrid;comment:所属责任区" json:"areaMrid" valid:"areaMrid"`
+	AreaMrid *string `gorm:"column:area_mrid;size:191;type:varchar(191);comment:所属责任区" json:"areaMrid" valid:"areaMrid"`
 	// 设备小类
-	EquipmentSmalltype *int64 `gorm:"column:equipment_smalltype;comment:设备小类" json:"equipmentSmalltype" valid:"equipmentSmalltype"`
+	EquipmentSmalltype *int64 `gorm:"column:equipment_smalltype;type:BIGINT;comment:设备小类" json:"equipmentSmalltype" valid:"equipmentSmalltype"`
 	// 所属馈线
-	FeederMrid *string `gorm:"column:feeder_mrid;index;comment:所属馈线" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid *string `gorm:"column:feeder_mrid;size:191;type:varchar(191);index;comment:所属馈线" json:"feederMrid" valid:"feederMrid"`
 	// 所属供区
-	PowerAreaMrid *string `gorm:"column:power_area_mrid;comment:所属供区" json:"powerAreaMrid" valid:"powerAreaMrid"`
+	PowerAreaMrid *string `gorm:"column:power_area_mrid;size:191;type:varchar(191);comment:所属供区" json:"powerAreaMrid" valid:"powerAreaMrid"`
 	// 所属网格
-	PowerGridMrid *string `gorm:"column:power_grid_mrid;comment:所属网格" json:"powerGridMrid" valid:"powerGridMrid"`
+	PowerGridMrid *string `gorm:"column:power_grid_mrid;size:191;type:varchar(191);comment:所属网格" json:"powerGridMrid" valid:"powerGridMrid"`
 	// 所属网格单元
-	PowerGridUnitMrid *string `gorm:"column:power_grid_unit_mrid;comment:所属网格单元" json:"powerGridUnitMrid" valid:"powerGridUnitMrid"`
+	PowerGridUnitMrid *string `gorm:"column:power_grid_unit_mrid;size:191;type:varchar(191);comment:所属网格单元" json:"powerGridUnitMrid" valid:"powerGridUnitMrid"`
 	// 所属台区
-	RadioAreaMrid *string `gorm:"column:radio_area_mrid;comment:所属台区" json:"radioAreaMrid" valid:"radioAreaMrid"`
+	RadioAreaMrid *string `gorm:"column:radio_area_mrid;size:191;type:varchar(191);comment:所属台区;index:idx_radio_area_mrid" json:"radioAreaMrid" valid:"radioAreaMrid"`
 	// 所属用户
-	ElectricityUserMrid *string `gorm:"column:electricity_user_mrid;comment:所属用户" json:"electricityUserMrid" valid:"electricityUserMrid"`
+	ElectricityUserMrid *string `gorm:"column:electricity_user_mrid;size:191;type:varchar(191);comment:所属用户" json:"electricityUserMrid" valid:"electricityUserMrid"`
 	// 基准电压
-	VoltageBaseMrid *int64 `gorm:"column:voltage_base_mrid;comment:基准电压" json:"voltageBaseMrid" valid:"voltageBaseMrid"`
+	VoltageBaseMrid *int64 `gorm:"column:voltage_base_mrid;type:BIGINT;comment:基准电压" json:"voltageBaseMrid" valid:"voltageBaseMrid"`
 	// 关联RTU
-	RtuMrid *string `gorm:"column:rtu_mrid;comment:关联RTU" json:"rtuMrid" valid:"rtuMrid"`
+	RtuMrid *string `gorm:"column:rtu_mrid;size:191;type:varchar(191);comment:关联RTU" json:"rtuMrid" valid:"rtuMrid"`
 	// 投运状态
-	OperationStatus *int64 `gorm:"column:operation_status;comment:投运状态" json:"operationStatus" valid:"operationStatus"`
+	OperationStatus *int64 `gorm:"column:operation_status;type:BIGINT;comment:投运状态" json:"operationStatus" valid:"operationStatus"`
 	// 汇聚模型
-	ConvergenceModel *string `gorm:"column:convergence_model;comment:汇聚模型" json:"convergenceModel" valid:"convergenceModel"`
+	ConvergenceModel *string `gorm:"column:convergence_model;size:1024;type:varchar(1024);comment:汇聚模型" json:"convergenceModel" valid:"convergenceModel"`
 	// 投运时间
-	OperationTime *int64 `gorm:"column:operation_time;comment:投运时间" json:"operationTime" valid:"operationTime"`
+	OperationTime *int64 `gorm:"column:operation_time;type:BIGINT;comment:投运时间" json:"operationTime" valid:"operationTime"`
 	// 停运时间
-	DownTime *int64 `gorm:"column:down_time;comment:停运时间" json:"downTime" valid:"downTime"`
+	DownTime *int64 `gorm:"column:down_time;type:BIGINT;comment:停运时间" json:"downTime" valid:"downTime"`
 	// 模型实例
-	ObjectCase *string `gorm:"column:object_case;comment:模型实例" json:"objectCase" valid:"objectCase"`
+	ObjectCase *string `gorm:"column:object_case;type:text;;comment:模型实例" json:"objectCase" valid:"objectCase"`
 	// 台账实例
-	LedgerCase *string `gorm:"column:ledger_case;comment:台账实例" json:"ledgerCase" valid:"ledgerCase"`
+	LedgerCase *string `gorm:"column:ledger_case;type:text;;comment:台账实例" json:"ledgerCase" valid:"ledgerCase"`
 	// 模型模板变化标识
-	ObjectCaseFlag *int64 `gorm:"column:object_case_flag;default:NULL;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
+	ObjectCaseFlag *int64 `gorm:"column:object_case_flag;type:BIGINT;default:NULL;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
 	// 台账模板变化标识
-	LedgerCaseFlag *int64 `gorm:"column:ledger_case_flag;default:NULL;comment:台账模板变化标识" json:"ledgerCaseFlag" valid:"ledgerCaseFlag"`
+	LedgerCaseFlag *int64 `gorm:"column:ledger_case_flag;type:BIGINT;default:NULL;comment:台账模板变化标识" json:"ledgerCaseFlag" valid:"ledgerCaseFlag"`
 	// 主通道
-	Master *string `gorm:"column:master;default:NULL;comment:主通道" json:"master" valid:"master"`
+	Master *string `gorm:"column:master;size:255;type:varchar(255);default:NULL;comment:主通道" json:"master" valid:"master"`
 	// 终端ip地址
-	IP *string `gorm:"column:ip;default:NULL;comment:终端ip地址" json:"ip" valid:"ip"`
+	IP *string `gorm:"column:ip;size:128;type:varchar(128);default:NULL;comment:终端ip地址" json:"ip" valid:"ip"`
 	// 终端主板厂家
-	MainboardManufacturer *string `gorm:"column:mainboard_manufacturer;default:NULL;comment:终端主板厂家" json:"mainboardManufacturer" valid:"mainboardManufacturer"`
+	MainboardManufacturer *string `gorm:"column:mainboard_manufacturer;size:255;type:varchar(255);default:NULL;comment:终端主板厂家" json:"mainboardManufacturer" valid:"mainboardManufacturer"`
 	// 管辖单位
-	ManageUnit *string `gorm:"column:manage_unit;default:NULL;comment:管辖单位" json:"manageUnit" valid:"manageUnit"`
+	ManageUnit *string `gorm:"column:manage_unit;size:255;type:varchar(255);default:NULL;comment:管辖单位" json:"manageUnit" valid:"manageUnit"`
 	// 安全芯片序列号
-	ChipSerialNum *string `gorm:"column:chip_serial_num;default:NULL;comment:安全芯片序列号" json:"chipSerialNum" valid:"chipSerialNum"`
+	ChipSerialNum *string `gorm:"column:chip_serial_num;size:128;type:varchar(128);default:NULL;comment:安全芯片序列号" json:"chipSerialNum" valid:"chipSerialNum"`
 	// SN编号
-	SnID *string `gorm:"column:sn_id;comment:SN编号" json:"snID" valid:"snID"`
+	SnID *string `gorm:"column:sn_id;size:128;type:varchar(128);comment:SN编号" json:"snID" valid:"snID"`
 	// 设备在线状态:1为在线,0为离线
-	Active *int `gorm:"column:active;comment:设备在线状态:1为在线,0为离线" json:"active" valid:"active"`
+	Active *int32 `gorm:"column:active;type:INTEGER;comment:设备在线状态:1为在线,0为离线" json:"active" valid:"active"`
 	// esn号（SCU专用）
-	Esn        *string `gorm:"column:esn;comment:esn号（SCU专用）" json:"esn" valid:"esn"`
-	CreatedAt  *int64  `gorm:"column:created_at" json:"createdAt" valid:"createdAt"`
-	UpdatedAt  *int64  `gorm:"column:updated_at" json:"updatedAt" valid:"updatedAt"`
-	DebugState *string `gorm:"column:debug_state" json:"debugState" valid:"debugState"`
+	Esn *string `gorm:"column:esn;size:128;type:varchar(128);comment:esn号（SCU专用）" json:"esn" valid:"esn"`
+	CreatedAt *int64 `gorm:"column:created_at;type:BIGINT;comment:创建时间戳" json:"createdAt" valid:"createdAt"`
+	UpdatedAt *int64 `gorm:"column:updated_at;type:BIGINT;comment:更新时间戳" json:"updatedAt" valid:"updatedAt"`
+	DebugState *string `gorm:"column:debug_state;size:128;type:varchar(128);comment:调试状态" json:"debugState" valid:"debugState"`
 	// 父节点（终端需求）
-	ParentNode *string `gorm:"column:parent_node;comment:父节点（终端需求）" json:"parentNode" valid:"parentNode"`
+	ParentNode *string `gorm:"column:parent_node;size:191;type:varchar(191);comment:父节点（终端需求）" json:"parentNode" valid:"parentNode"`
 	// 上级单元设备（供馈线图重新生成模型用）
-	SuperiorUnitEquipID *string `gorm:"column:superior_unit_equip_id;comment:上级单元设备（供馈线图重新生成模型用）" json:"superiorUnitEquipID" valid:"superiorUnitEquipID"`
+	SuperiorUnitEquipID *string `gorm:"column:superior_unit_equip_id;size:191;type:varchar(191);comment:上级单元设备（供馈线图重新生成模型用）" json:"superiorUnitEquipID" valid:"superiorUnitEquipID"`
 	// 主变id
-	MainTransformerID *string `gorm:"column:main_transformer_id;comment:主变id" json:"mainTransformerID" valid:"mainTransformerID"`
+	MainTransformerID *string `gorm:"column:main_transformer_id;size:191;type:varchar(191);comment:主变id" json:"mainTransformerID" valid:"mainTransformerID"`
 	// 资产id
-	AssetID *string `gorm:"column:asset_id;comment:资产id" json:"assetID" valid:"assetID"`
+	AssetID *string `gorm:"column:asset_id;size:255;type:varchar(255);comment:资产id" json:"assetID" valid:"assetID"`
 }
 
 // TableName TBaseEquipment's table name

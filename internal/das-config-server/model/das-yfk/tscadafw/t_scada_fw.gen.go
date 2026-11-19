@@ -22,17 +22,18 @@ type TScadaFw struct {
 
 	// 点唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:点唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:点唯一标识" json:"mrid" valid:"mrid"`
 	// 点前缀
-	Prefix sql.NullString `gorm:"column:prefix;comment:点前缀" json:"prefix" valid:"prefix"`
+	Prefix sql.NullString `gorm:"column:prefix;size:255;type:varchar(255);comment:点前缀" json:"prefix" valid:"prefix"`
 	// 点名称
-	Name sql.NullString `gorm:"column:name;comment:点名称" json:"name" valid:"name"`
+	Name sql.NullString `gorm:"column:name;size:255;type:varchar(255);comment:点名称" json:"name" valid:"name"`
 	// 点描述
-	Description sql.NullString `gorm:"column:description;comment:点描述" json:"description" valid:"description"`
+	Description sql.NullString `gorm:"column:description;size:255;type:varchar(255);comment:点描述" json:"description" valid:"description"`
 	// 所属厂站标识
-	StationMrid sql.NullString `gorm:"column:station_mrid;comment:所属厂站标识" json:"stationMrid" valid:"stationMrid"`
+	StationMrid sql.NullString `gorm:"column:station_mrid;size:255;type:varchar(255);comment:所属厂站标识" json:"stationMrid" valid:"stationMrid"`
 	// 所属设备标识
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;comment:所属设备标识" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;size:255;type:varchar(255);comment:所属设备标识" json:"equipmentMrid" valid:"equipmentMrid"`
+
 }
 
 // TableName TScadaFw's table name

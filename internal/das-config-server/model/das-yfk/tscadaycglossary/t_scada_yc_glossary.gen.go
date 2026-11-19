@@ -17,13 +17,14 @@ const (
 type TScadaYcGlossary struct {
 
 	// Required: true
-	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
+	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false;type:BIGINT;comment:主键ID" json:"id" valid:"id"`
 	// Required: true
-	Type int64 `gorm:"column:type;not null" json:"type" valid:"type"`
+	Type int64 `gorm:"column:type;not null;type:BIGINT;comment:类型" json:"type" valid:"type"`
 	// 告警类型
-	Almtype int64 `gorm:"column:almtype;comment:告警类型" json:"almtype" valid:"almtype"`
+	Almtype int64 `gorm:"column:almtype;type:BIGINT;comment:告警类型" json:"almtype" valid:"almtype"`
 	// Required: true
-	Term string `gorm:"column:term;not null" json:"term" valid:"term"`
+	Term string `gorm:"column:term;not null;size:255;type:varchar(255);comment:条件表达式" json:"term" valid:"term"`
+
 }
 
 // TableName TScadaYcGlossary's table name

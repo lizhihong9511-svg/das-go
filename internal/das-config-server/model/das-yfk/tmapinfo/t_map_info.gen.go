@@ -17,11 +17,12 @@ type TMapInfo struct {
 
 	// 地图编码
 	// Required: true
-	Adcode string `gorm:"column:adcode;primaryKey;comment:地图编码" json:"adcode" valid:"adcode"`
+	Adcode string `gorm:"column:adcode;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:地图编码" json:"adcode" valid:"adcode"`
 	// json值
-	JSONValue string `gorm:"column:json_value;comment:json值" json:"jsonValue" valid:"jsonValue"`
+	JSONValue string `gorm:"column:json_value;type:text;comment:json值" json:"jsonValue" valid:"jsonValue"`
 	// 地区名称
-	Adname string `gorm:"column:adname;comment:地区名称" json:"adname" valid:"adname"`
+	Adname string `gorm:"column:adname;size:255;type:varchar(255);comment:地区名称" json:"adname" valid:"adname"`
+
 }
 
 // TableName TMapInfo's table name

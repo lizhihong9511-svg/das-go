@@ -53,18 +53,30 @@ const ActualWeatherSubTableMonthLayout = "200601"
 //   - Temp：当前时刻的气温（℃）。
 //   - Source：数据来源（archive）。
 type ActualWeatherData struct {
-	ID              string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
-	SubregionMrid   string  `gorm:"column:subregion_mrid;size:191;comment:子区域mrid" json:"subregionMrid"`
-	SubregionName   string  `gorm:"column:subregion_name;comment:地区名称" json:"subregionName"`
-	Latitude        float64 `gorm:"column:latitude;comment:纬度" json:"latitude"`
-	Longitude       float64 `gorm:"column:longitude;comment:经度" json:"longitude"`
-	DataTime        string  `gorm:"column:data_time;comment:观测时间 YYYY-MM-DD HH:mm:ss" json:"dataTime"`
-	DataTimeStamp   int64   `gorm:"column:data_time_stamp;comment:观测时间戳(秒)" json:"dataTimeStamp"`
-	Radiation       float64 `gorm:"column:radiation;comment:短波辐射 W/m2" json:"radiation"`
-	Temp            float64 `gorm:"column:temp;comment:气温 ℃" json:"temp"`
-	Source          string  `gorm:"column:source;comment:数据来源" json:"source"`
-	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
-	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳(秒)" json:"createTimeStamp"`
+	// 主键
+	ID string `gorm:"column:id;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:主键" json:"id"`
+	// 子区域mrid
+	SubregionMrid string `gorm:"column:subregion_mrid;not null;size:191;type:varchar(191);comment:子区域mrid" json:"subregionMrid"`
+	// 地区名称
+	SubregionName string `gorm:"column:subregion_name;not null;size:128;type:varchar(128);comment:地区名称" json:"subregionName"`
+	// 纬度
+	Latitude float64 `gorm:"column:latitude;type:DOUBLE;comment:纬度" json:"latitude"`
+	// 经度
+	Longitude float64 `gorm:"column:longitude;type:DOUBLE;comment:经度" json:"longitude"`
+	// 观测时间 YYYY-MM-DD HH:mm:ss
+	DataTime string `gorm:"column:data_time;not null;size:19;type:varchar(19);comment:观测时间 YYYY-MM-DD HH:mm:ss" json:"dataTime"`
+	// 观测时间戳(秒)
+	DataTimeStamp int64 `gorm:"column:data_time_stamp;type:BIGINT;comment:观测时间戳(秒)" json:"dataTimeStamp"`
+	// 短波辐射 W/m2
+	Radiation float64 `gorm:"column:radiation;type:DOUBLE;comment:短波辐射 W/m2" json:"radiation"`
+	// 气温 ℃
+	Temp float64 `gorm:"column:temp;type:DOUBLE;comment:气温 ℃" json:"temp"`
+	// 数据来源
+	Source string `gorm:"column:source;size:64;type:varchar(64);comment:数据来源" json:"source"`
+	// 创建时间
+	CreateTime string `gorm:"column:create_time;size:19;type:varchar(19);comment:创建时间" json:"createTime"`
+	// 创建时间戳(秒)
+	CreateTimeStamp int64 `gorm:"column:create_time_stamp;type:BIGINT;comment:创建时间戳(秒)" json:"createTimeStamp"`
 }
 
 // TableName 根据 DataTimeStamp 返回对应月份子表名；为空时回退到当前时间。

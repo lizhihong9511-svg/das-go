@@ -25,23 +25,24 @@ type TBaseHousehold struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:191;type:varchar(191);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名字
-	Name sql.NullString `gorm:"column:name;comment:名字" json:"name" valid:"name"`
+	Name sql.NullString `gorm:"column:name;size:255;type:varchar(255);comment:名字" json:"name" valid:"name"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description sql.NullString `gorm:"column:description;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
 	// 关联层mrid
-	LayerMrid sql.NullString `gorm:"column:layer_mrid;comment:关联层mrid" json:"layerMrid" valid:"layerMrid"`
+	LayerMrid sql.NullString `gorm:"column:layer_mrid;size:191;type:varchar(191);comment:关联层mrid" json:"layerMrid" valid:"layerMrid"`
 	// 关联设备mrid
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;comment:关联设备mrid" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;size:191;type:varchar(191);comment:关联设备mrid" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 创建时间
-	CreateTime sql.NullInt64 `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
+	CreateTime sql.NullInt64 `gorm:"column:create_time;type:BIGINT;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
 	// 创建人
-	CreateUser sql.NullString `gorm:"column:create_user;comment:创建人" json:"createUser" valid:"createUser"`
+	CreateUser sql.NullString `gorm:"column:create_user;size:64;type:varchar(64);comment:创建人" json:"createUser" valid:"createUser"`
 	// 关联小区mrid
-	CommunityMrid sql.NullString `gorm:"column:community_mrid;comment:关联小区mrid" json:"communityMrid" valid:"communityMrid"`
+	CommunityMrid sql.NullString `gorm:"column:community_mrid;size:191;type:varchar(191);comment:关联小区mrid" json:"communityMrid" valid:"communityMrid"`
 	// 关联楼栋mrid
-	BuildingMrid sql.NullString `gorm:"column:building_mrid;comment:关联楼栋mrid" json:"buildingMrid" valid:"buildingMrid"`
+	BuildingMrid sql.NullString `gorm:"column:building_mrid;size:191;type:varchar(191);comment:关联楼栋mrid" json:"buildingMrid" valid:"buildingMrid"`
+
 }
 
 // TableName TBaseHousehold's table name

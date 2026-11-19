@@ -30,20 +30,34 @@ import (
 // 该表不保留任何索引：数据量小（每日每台账一行），且写入走"先删后插"，
 // 无需额外的索引来支撑性能；避免索引带来的写入维护成本与并发约束干扰。
 type ForecastAccuracyRecord struct {
-	ID              string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
-	StatDate        string  `gorm:"column:stat_date;comment:统计日期 YYYY-MM-DD" json:"statDate"`
-	Mrid            string  `gorm:"column:mrid;comment:台账mrid" json:"mrid"`
-	RadioAreaMrid   string  `gorm:"column:radio_area_mrid;comment:台区mrid" json:"radioAreaMrid"`
-	ModelType       string  `gorm:"column:model_type;comment:模型类型" json:"modelType"`
-	AlgorithmType   string  `gorm:"column:algorithm_type;comment:算法类型" json:"algorithmType"`
-	SampleCount     int64   `gorm:"column:sample_count;comment:误差指标参与统计的样本数" json:"sampleCount"`
-	Mae             float64 `gorm:"column:mae;comment:MAE=Σ|pred-real|/n" json:"mae"`
-	Mape            float64 `gorm:"column:mape;comment:MAPE(光伏:Σ|pred-real|/(n*|realMax|);负荷:Σ(|pred-real|/|real|)/n)" json:"mape"`
-	Rmse            float64 `gorm:"column:rmse;comment:归一化RMSE=sqrt(Σ((pred-real)/real)²/n)" json:"rmse"`
-	Fit             float64 `gorm:"column:fit;comment:拟合优度/决定系数(1-SS_res/SS_tot,1=完美,<0劣于均值)" json:"fit"`
-	Accuracy        float64 `gorm:"column:accuracy;comment:准确率(光伏:(1-MAPE)*100;负荷:(1-RMSE)*100)" json:"accuracy"`
-	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
-	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳" json:"createTimeStamp"`
+	// 主键
+	ID string `gorm:"column:id;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:主键" json:"id"`
+	// 统计日期 YYYY-MM-DD
+	StatDate string `gorm:"column:stat_date;not null;size:10;type:varchar(10);comment:统计日期 YYYY-MM-DD" json:"statDate"`
+	// 台账mrid
+	Mrid string `gorm:"column:mrid;not null;size:255;type:varchar(255);comment:台账mrid" json:"mrid"`
+	// 台区mrid
+	RadioAreaMrid string `gorm:"column:radio_area_mrid;size:255;type:varchar(255);comment:台区mrid" json:"radioAreaMrid"`
+	// 模型类型
+	ModelType string `gorm:"column:model_type;not null;size:32;type:varchar(32);comment:模型类型" json:"modelType"`
+	// 算法类型
+	AlgorithmType string `gorm:"column:algorithm_type;not null;size:32;type:varchar(32);comment:算法类型" json:"algorithmType"`
+	// 误差指标参与统计的样本数
+	SampleCount int64 `gorm:"column:sample_count;type:BIGINT;comment:误差指标参与统计的样本数" json:"sampleCount"`
+	// MAE=Σ|pred-real|/n
+	Mae float64 `gorm:"column:mae;type:DOUBLE;comment:MAE=Σ|pred-real|/n" json:"mae"`
+	// MAPE(光伏:Σ|pred-real|/(n*|realMax|);负荷:Σ(|pred-real|/|real|)/n)
+	Mape float64 `gorm:"column:mape;type:DOUBLE;comment:MAPE(光伏:Σ|pred-real|/(n*|realMax|);负荷:Σ(|pred-real|/|real|)/n)" json:"mape"`
+	// 归一化RMSE=sqrt(Σ((pred-real)/real)²/n)
+	Rmse float64 `gorm:"column:rmse;type:DOUBLE;comment:归一化RMSE=sqrt(Σ((pred-real)/real)²/n)" json:"rmse"`
+	// 拟合优度/决定系数(1-SS_res/SS_tot,1=完美,<0劣于均值)
+	Fit float64 `gorm:"column:fit;type:DOUBLE;comment:拟合优度/决定系数(1-SS_res/SS_tot,1=完美,<0劣于均值)" json:"fit"`
+	// 准确率(光伏:(1-MAPE)*100;负荷:(1-RMSE)*100)
+	Accuracy float64 `gorm:"column:accuracy;type:DOUBLE;comment:准确率(光伏:(1-MAPE)*100;负荷:(1-RMSE)*100)" json:"accuracy"`
+	// 创建时间
+	CreateTime string `gorm:"column:create_time;size:19;type:varchar(19);comment:创建时间" json:"createTime"`
+	// 创建时间戳
+	CreateTimeStamp int64 `gorm:"column:create_time_stamp;type:BIGINT;comment:创建时间戳" json:"createTimeStamp"`
 }
 
 // TableNameForecastAccuracyRecord 表名。

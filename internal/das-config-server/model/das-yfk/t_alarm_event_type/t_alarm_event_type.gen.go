@@ -19,15 +19,15 @@ type TAlarmEventType struct {
 	// Required: true
 	EventType string `gorm:"column:event_type;primaryKey;type:varchar(255);not null;comment:事件类型" json:"eventType" valid:"eventType"`
 	// 事件类型
-	EventTypeName string `gorm:"column:event_type_name;comment:事件类型" json:"eventTypeName" valid:"eventTypeName"`
+	EventTypeName string `gorm:"column:event_type_name;type:varchar(255);comment:事件类型" json:"eventTypeName" valid:"eventTypeName"`
 	// 事件分类
-	EventClass string `gorm:"column:event_class;comment:事件分类" json:"eventClass" valid:"eventClass"`
+	EventClass string `gorm:"column:event_class;type:varchar(64);comment:事件分类" json:"eventClass" valid:"eventClass"`
 	// 事件分类
-	EventClassName string `gorm:"column:event_class_name;comment:事件分类" json:"eventClassName" valid:"eventClassName"`
+	EventClassName string `gorm:"column:event_class_name;type:varchar(255);comment:事件分类" json:"eventClassName" valid:"eventClassName"`
 	// 事件等级id
-	EventLevelId string `gorm:"column:event_level_id;comment:事件等级id" json:"eventLevelId" valid:"eventLevelId"`
+	EventLevelId string `gorm:"column:event_level_id;type:varchar(255);comment:事件等级id" json:"eventLevelId" valid:"eventLevelId"`
 	// 事件等级
-	EventLevel string `gorm:"column:event_level;comment:事件等级" json:"eventLevel" valid:"eventLevel"`
+	EventLevel string `gorm:"column:event_level;type:varchar(64);comment:事件等级" json:"eventLevel" valid:"eventLevel"`
 	// 事件等级方式
 	EventLevelMode int `gorm:"column:event_level_mode;comment:事件等级方式" json:"eventLevelMode" valid:"eventLevelMode"`
 	// 是否启用

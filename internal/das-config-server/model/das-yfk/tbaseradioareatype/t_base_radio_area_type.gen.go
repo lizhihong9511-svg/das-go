@@ -19,26 +19,26 @@ const (
 
 // TBaseRadioAreaType mapped from table <t_base_radio_area_type>
 type TBaseRadioAreaType struct {
-
 	// 唯一标识
 	// Required: true
-	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一标识" json:"id" valid:"id"`
+	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false;type:BIGINT;comment:唯一标识" json:"id" valid:"id"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称" json:"name" valid:"name"`
 	// 别名(模板名)
-	AliasName string `gorm:"column:alias_name;default:NULL;comment:别名(模板名)" json:"aliasName" valid:"aliasName"`
+	AliasName string `gorm:"column:alias_name;size:255;type:varchar(255);default:NULL;comment:别名(模板名)" json:"aliasName" valid:"aliasName"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description" valid:"description"`
 	// 路径名
-	PathName string `gorm:"column:path_name;default:NULL;comment:路径名" json:"pathName" valid:"pathName"`
+	PathName string `gorm:"column:path_name;size:255;type:varchar(255);default:NULL;comment:路径名" json:"pathName" valid:"pathName"`
 	// 路径别名
-	PathAliasName string `gorm:"column:path_alias_name;default:NULL;comment:路径别名" json:"pathAliasName" valid:"pathAliasName"`
+	PathAliasName string `gorm:"column:path_alias_name;size:255;type:varchar(255);default:NULL;comment:路径别名" json:"pathAliasName" valid:"pathAliasName"`
 	// 对象模型(xml)
-	ObjectModel *string `gorm:"column:object_model;default:NULL;comment:对象模型(xml)" json:"objectModel" valid:"objectModel"`
+	ObjectModel *string `gorm:"column:object_model;type:text;default:NULL;comment:对象模型(xml)" json:"objectModel" valid:"objectModel"`
 	// 同源类型编号
-	PsrtypeID string `gorm:"column:psrtype_id;default:NULL;comment:同源类型编号" json:"psrtypeID" valid:"psrtypeID"`
+	PsrtypeID string `gorm:"column:psrtype_id;size:191;type:varchar(191);default:NULL;comment:同源类型编号" json:"psrtypeID" valid:"psrtypeID"`
+
 }
 
 // TableName TBaseRadioAreaType's table name

@@ -28,52 +28,52 @@ const (
 type TBasicAlarm struct {
 	// 告警 id
 	// Required: true
-	Id string `gorm:"column:id;primaryKey;autoIncrement:false;comment:告警 id" json:"id" valid:"id"`
+	Id string `gorm:"column:id;primaryKey;autoIncrement:false;type:varchar(255);comment:告警 id" json:"id" valid:"id"`
 	// 告警等级
 	// Required: true
-	AlarmLevel int `gorm:"column:alarm_level;not null;comment:告警等级" json:"alarmLevel" valid:"alarmLevel"`
+	AlarmLevel int `gorm:"column:alarm_level;not null;type:INTEGER;comment:告警等级" json:"alarmLevel" valid:"alarmLevel"`
 	// 告警状态
 	// Required: true
-	AlarmState int `gorm:"column:alarm_state;not null;comment:告警状态" json:"alarmState" valid:"alarmState"`
+	AlarmState int `gorm:"column:alarm_state;not null;type:INTEGER;comment:告警状态" json:"alarmState" valid:"alarmState"`
 	// 告警类型
 	// Required: true
-	AlarmType int `gorm:"column:alarm_type;not null;comment:告警类型" json:"alarmType" valid:"alarmType"`
+	AlarmType int `gorm:"column:alarm_type;not null;type:INTEGER;comment:告警类型" json:"alarmType" valid:"alarmType"`
 	// 告警值
 	// Required: true
-	AlarmValue int `gorm:"column:alarm_value;not null;comment:告警值" json:"alarmValue" valid:"alarmValue"`
+	AlarmValue int `gorm:"column:alarm_value;not null;type:INTEGER;comment:告警值" json:"alarmValue" valid:"alarmValue"`
 	// 设备 id
 	// Required: true
-	EquipmentMrid string `gorm:"column:equipment_mrid;not null;comment:设备 id" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid string `gorm:"column:equipment_mrid;not null;type:varchar(255);comment:设备 id" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 设备名称
-	EquipmentName string `gorm:"column:equipment_name;comment:设备名称" json:"equipmentName" valid:"equipmentName"`
+	EquipmentName string `gorm:"column:equipment_name;type:varchar(255);comment:设备名称" json:"equipmentName" valid:"equipmentName"`
 	// 馈线 id
-	FeederMrid string `gorm:"column:feeder_mrid;comment:馈线 id" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid string `gorm:"column:feeder_mrid;type:varchar(255);comment:馈线 id" json:"feederMrid" valid:"feederMrid"`
 	// 厂站 id
-	StationMrid string `gorm:"column:station_mrid;comment:厂站 id" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;type:varchar(255);comment:厂站 id" json:"stationMrid" valid:"stationMrid"`
 	// 图形 id
-	GraphId string `gorm:"column:graph_id;comment:图形 id" json:"graphId" valid:"graphId"`
+	GraphId string `gorm:"column:graph_id;type:varchar(255);comment:图形 id" json:"graphId" valid:"graphId"`
 	// 操作告警类型
 	// Required: true
-	OperationType int `gorm:"column:operation_type;not null;comment:操作告警类型" json:"operationType" valid:"operationType"`
+	OperationType int `gorm:"column:operation_type;not null;type:INTEGER;comment:操作告警类型" json:"operationType" valid:"operationType"`
 	// 操作人名字
-	OperatorName string `gorm:"column:operator_name;comment:操作人名字" json:"operatorName" valid:"operatorName"`
+	OperatorName string `gorm:"column:operator_name;type:varchar(255);comment:操作人名字" json:"operatorName" valid:"operatorName"`
 	// 是否发布
 	// Required: true
-	PublishFlag int `gorm:"column:publish_flag;not null;comment:是否发布" json:"publishFlag" valid:"publishFlag"`
+	PublishFlag int `gorm:"column:publish_flag;not null;type:INTEGER;comment:是否发布" json:"publishFlag" valid:"publishFlag"`
 	// 台区 id
-	RadioAreaMrid string `gorm:"column:radio_area_mrid;comment:台区 id" json:"radioAreaMrid" valid:"radioAreaMrid"`
+	RadioAreaMrid string `gorm:"column:radio_area_mrid;type:varchar(255);comment:台区 id" json:"radioAreaMrid" valid:"radioAreaMrid"`
 	// 子区域 id
-	SubregionMrid string `gorm:"column:subregion_mrid;comment:子区域 id" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionMrid string `gorm:"column:subregion_mrid;type:varchar(255);comment:子区域 id" json:"subregionMrid" valid:"subregionMrid"`
 	// 操作告警时间
 	// Required: true
-	AlarmTime string `gorm:"column:alarm_time;not null;comment:操作告警时间" json:"alarmTime" valid:"alarmTime"`
+	AlarmTime string `gorm:"column:alarm_time;not null;type:varchar(255);comment:操作告警时间" json:"alarmTime" valid:"alarmTime"`
 	// 操作告警复归时间
-	AlarmEndTime string `gorm:"column:alarm_end_time;comment:操作告警复归时间" json:"alarmEndTime" valid:"alarmEndTime"`
+	AlarmEndTime string `gorm:"column:alarm_end_time;type:varchar(255);comment:操作告警复归时间" json:"alarmEndTime" valid:"alarmEndTime"`
 	// 来源
-	Source string `gorm:"column:source;comment:来源" json:"source" valid:"source"`
+	Source string `gorm:"column:source;type:varchar(255);comment:来源" json:"source" valid:"source"`
 	// 告警描述
 	// Required: true
-	AlarmDesc string `gorm:"column:alarm_desc;not null;comment:告警描述" json:"alarmDesc" valid:"alarmDesc"`
+	AlarmDesc string `gorm:"column:alarm_desc;not null;type:varchar(255);comment:告警描述" json:"alarmDesc" valid:"alarmDesc"`
 }
 
 // TableName TBasicAlarm's table name
