@@ -1404,7 +1404,7 @@ func (s *conventionLoadService) GetUserInfoByRadio(ctx context.Context, radioAre
 		var equipmentListUser []*tbaseequipment.TBaseEquipment
 		err := s.dasConfigSrv.Store().GetGORMDB().WithContext(ctx).
 			Model(&tbaseequipment.TBaseEquipment{}).
-			Select("mrid", "equipment_type", "equipment_small_type", "ledger_case").
+			Select("mrid", "equipment_type", "equipment_smalltype", "ledger_case").
 			Where("electricity_user_mrid = ?", baseElectricityUser.Mrid).
 			Find(&equipmentListUser).Error
 		if err != nil {
