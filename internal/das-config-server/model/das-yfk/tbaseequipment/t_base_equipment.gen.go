@@ -93,8 +93,8 @@ type TBaseEquipment struct {
 	// 路径名,由名称组成的全路径
 	PathName *string `gorm:"column:path_name;size:255;type:varchar(255);comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
 	// 路径别名,由别名组成的全路径
-	PathAliasName *string `gorm:"column:path_alias_name;size:255;type:varchar(255);comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
-	EquipmentClass *int32 `gorm:"column:equipment_class;type:INTEGER;comment:设备类别（1一次设备2二次设备）" json:"equipmentClass" valid:"equipmentClass"`
+	PathAliasName  *string `gorm:"column:path_alias_name;size:255;type:varchar(255);comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+	EquipmentClass *int32  `gorm:"column:equipment_class;type:INTEGER;comment:设备类别（1一次设备2二次设备）" json:"equipmentClass" valid:"equipmentClass"`
 	// 设备类型,关联设备类型id
 	EquipmentType *int64 `gorm:"column:equipment_type;type:BIGINT;comment:设备类型,关联设备类型id" json:"equipmentType" valid:"equipmentType"`
 	// 是否为聚合体,布尔值, 设备的单个实例表示作为一个聚合体而建模在一起的多个设备. 如并列运行的电力变压器或同步电动机建模为一个聚合的变压器或同步电动机. 如果设备是由电网生产计划产生的一组互相依赖的设备的一部分, 那么不用该属性表示默认0
@@ -173,9 +173,9 @@ type TBaseEquipment struct {
 	// 停运时间
 	DownTime *int64 `gorm:"column:down_time;type:BIGINT;comment:停运时间" json:"downTime" valid:"downTime"`
 	// 模型实例
-	ObjectCase *string `gorm:"column:object_case;type:text;;comment:模型实例" json:"objectCase" valid:"objectCase"`
+	ObjectCase *string `gorm:"column:object_case;comment:模型实例" json:"objectCase" valid:"objectCase"`
 	// 台账实例
-	LedgerCase *string `gorm:"column:ledger_case;type:text;;comment:台账实例" json:"ledgerCase" valid:"ledgerCase"`
+	LedgerCase *string `gorm:"column:ledger_case;comment:台账实例" json:"ledgerCase" valid:"ledgerCase"`
 	// 模型模板变化标识
 	ObjectCaseFlag *int64 `gorm:"column:object_case_flag;type:BIGINT;default:NULL;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
 	// 台账模板变化标识
@@ -195,9 +195,9 @@ type TBaseEquipment struct {
 	// 设备在线状态:1为在线,0为离线
 	Active *int32 `gorm:"column:active;type:INTEGER;comment:设备在线状态:1为在线,0为离线" json:"active" valid:"active"`
 	// esn号（SCU专用）
-	Esn *string `gorm:"column:esn;size:128;type:varchar(128);comment:esn号（SCU专用）" json:"esn" valid:"esn"`
-	CreatedAt *int64 `gorm:"column:created_at;type:BIGINT;comment:创建时间戳" json:"createdAt" valid:"createdAt"`
-	UpdatedAt *int64 `gorm:"column:updated_at;type:BIGINT;comment:更新时间戳" json:"updatedAt" valid:"updatedAt"`
+	Esn        *string `gorm:"column:esn;size:128;type:varchar(128);comment:esn号（SCU专用）" json:"esn" valid:"esn"`
+	CreatedAt  *int64  `gorm:"column:created_at;type:BIGINT;comment:创建时间戳" json:"createdAt" valid:"createdAt"`
+	UpdatedAt  *int64  `gorm:"column:updated_at;type:BIGINT;comment:更新时间戳" json:"updatedAt" valid:"updatedAt"`
 	DebugState *string `gorm:"column:debug_state;size:128;type:varchar(128);comment:调试状态" json:"debugState" valid:"debugState"`
 	// 父节点（终端需求）
 	ParentNode *string `gorm:"column:parent_node;size:191;type:varchar(191);comment:父节点（终端需求）" json:"parentNode" valid:"parentNode"`
