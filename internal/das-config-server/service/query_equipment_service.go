@@ -62,7 +62,7 @@ func (s queryEquipmentService) ListSwitch(c *gin.Context, vo equipment.SwitchQue
 	switchDTO, err := dasclient.NewDasGraphHttpClient().TopoAnalysisService().QueryOutputSwitchByFeederId(c, feederMrid)
 	if err != nil || switchDTO == nil {
 		log.Info("查询馈线下的出线开关失败")
-		return []*equipment.SwitchEquipmentVO{}, err
+		return []*equipment.SwitchEquipmentVO{}, errors.WithCode(code.ErrBusinessCode, "调用topo接口异常")
 	}
 	containSwitch := s.containSwitch(oneEquipments, switchDTO)
 	if !containSwitch {

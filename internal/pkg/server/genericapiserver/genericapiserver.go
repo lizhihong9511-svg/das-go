@@ -73,6 +73,12 @@ func (s *GenericAPIServer) InstallAPIs() {
 		})
 	}
 
+	// 存活探针：进程存活即返回 200（不依赖 DB/Redis 等外部依赖），
+	// 供 K8s livenessProbe 使用，避免探针路径未注册导致持续 404。
+	s.GET("/livez", func(c *gin.Context) {
+		core.WriteResponse(c, nil, map[string]string{"status": "ok"})
+	})
+
 	// 可视化监控平台健康检查接口
 	s.GET("/actuator/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, map[string]string{"status": "UP"})
