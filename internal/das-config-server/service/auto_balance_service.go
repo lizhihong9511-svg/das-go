@@ -314,6 +314,28 @@ func getCycleInterval() time.Duration {
 	return time.Duration(sec) * time.Second
 }
 
+// getPVCmdInterval 获取光伏逐台下发时两台命令之间的等待间隔。
+// 配置项：auto-balance.control.pv-cmd-interval-sec，默认 2s，取值 [0,10]；
+// 配置为 0 表示不等待（保持连续下发行为）。
+// 限功率与取消限功率（恢复满发）两条逐台下发流程共用该间隔；
+// 限功率流程仅在"确有命令下发成功"后等待，跳过/失败不额外等待（失败本身已吃满单点超时）。
+// 限功率路径的等待计入 pv-stage-budget，台数多时需同步调大 pv-stage-budget-sec，
+// 否则会出现"预算在倒数几台处截止、留待下一轮补发"。
+func getPVCmdInterval() time.Duration {
+	sec := pvCmdIntervalDefaultSec
+	if viper.IsSet("auto-balance.control.pv-cmd-interval-sec") {
+		sec = viper.GetInt("auto-balance.control.pv-cmd-interval-sec")
+	}
+	if sec <= 0 {
+		return 0
+	}
+	if sec > pvCmdIntervalMaxSec {
+		log.Warnf("配置 auto-balance.control.pv-cmd-interval-sec=%d 大于最大值%d，已按最大值生效", sec, pvCmdIntervalMaxSec)
+		sec = pvCmdIntervalMaxSec
+	}
+	return time.Duration(sec) * time.Second
+}
+
 // 光伏下发时间参数默认值与取值范围
 const (
 	// pvStageBudgetDefaultSec 光伏阶段预算默认值(秒)
@@ -322,6 +344,10 @@ const (
 	pvStageBudgetMinSec = 10
 	// pvStageBudgetMaxSec 光伏阶段预算最大值(秒)
 	pvStageBudgetMaxSec = 600
+	// pvCmdIntervalDefaultSec 光伏逐台下发时，两台命令之间的默认间隔(秒)
+	pvCmdIntervalDefaultSec = 2
+	// pvCmdIntervalMaxSec 光伏命令间隔最大值(秒)：配置更大值按该值生效
+	pvCmdIntervalMaxSec = 10
 	// cycleIntervalDefaultSec 目标调控周期默认值(秒)
 	cycleIntervalDefaultSec = 60
 	// cycleIntervalMinSec 目标调控周期最小值(秒)
@@ -471,6 +497,8 @@ type autoBalanceService struct {
 	pvLimitEnabled bool
 	// pvStageBudget 光伏阶段最长执行时长，从进入光伏阶段开始计时，超时即截止留待下轮
 	pvStageBudget time.Duration
+	// pvCmdInterval 光伏逐台下发时两台命令之间的等待间隔（0 表示不等待）
+	pvCmdInterval time.Duration
 	// cycleInterval 目标调控周期：本轮耗时不超过该值时严格按此周期执行，超过时实际周期被拉长
 	cycleInterval time.Duration
 	// storageSocSoftStates 各储能SOC软边界滞环状态机（仅自平衡储能调控路径使用）
@@ -535,6 +563,7 @@ func newAutoBalanceService(srv srv_interface.Service) (srv_interface.AutoBalance
 		pvLimSwitchSkip:               getPVLimSwitchSkip(),
 		pvLimitEnabled:                getPVLimitEnabled(),
 		pvStageBudget:                 getPVStageBudget(),
+		pvCmdInterval:                 getPVCmdInterval(),
 		cycleInterval:                 getCycleInterval(),
 		autoRecoverOnRestart:          getAutoRecoverOnRestart(),
 		ignoreGridStatusInAutoBalance: getIgnoreGridStatusInAutoBalance(),
@@ -582,6 +611,8 @@ func (s *autoBalanceService) logControlConfig() {
 			mode, pvPointWaitTimeoutSec*time.Second, s.pvStageBudget, s.cycleInterval)
 	}
 	log.Infof("调控周期语义: 本轮耗时<=%v 时严格按该周期执行; 超过时实际周期=本轮耗时+%v(不丢轮)", s.cycleInterval, minCycleGap)
+
+	log.Infof("光伏逐台下发间隔: %v(0 表示不等待; 限功率与取消限功率共用; 限功率路径的间隔计入阶段预算, 台数多时需同步调大 pv-stage-budget-sec)", s.pvCmdInterval)
 
 	// 预算与周期的可行性提示：储能阶段不受预算约束，需额外留出储能耗时与决策耗时
 	if s.pvStageBudget > s.cycleInterval {
@@ -4591,6 +4622,8 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, h
 			s.clearPVReConfirm(microgridMrid, pv.Mrid)
 			s.clearPVFail(microgridMrid, pv.Mrid)
 			successCount++
+			// 成功一台后按配置间隔等待再发下一台（失败台已吃满单点超时，不再额外等待）
+			s.waitPVCmdIntervalBeforeNext(s.ctx, microgridMrid, i+1, len(pvs))
 			continue
 		}
 
@@ -4633,6 +4666,29 @@ func (s *autoBalanceService) limitPVPowerForBalanceCycle(microgridMrid string, h
 
 	log.Infof("微网%s光伏限功率结果: 成功%d台, 失败%d台, 跳过%d台, 待确认重发%d台, 预算截止留待下轮%d台, 阶段耗时%v, 总计%d台",
 		microgridMrid, successCount, failCount, skipCount, reconfirmCount, deferredCount, time.Since(stageStart), len(pvs))
+}
+
+// waitPVCmdIntervalBeforeNext 在"本台命令下发完成"后等待配置的固定间隔，再下发下一台。
+// 目的：逐台串行下发时给装置侧留出处理与通讯恢复时间，避免连续命令挤占同一通道。
+// 限功率与取消限功率（恢复满发）两条流程共用本方法。
+// 约束：
+//   - 仅在两台之间等待（最后一台不再等）；
+//   - 限功率流程只在成功分支调用（失败台本就要吃满单点超时，无需再等）；
+//     取消流程对每台处理完都等待（含未确认台，其命令已下发）；
+//   - 等待计入光伏阶段预算：循环顶部的预算检查会据此截止，剩余台留待下一轮补发；
+//   - ctx 取消（服务关停/模式切换中断）时提前返回，避免拖长收尾时间。
+func (s *autoBalanceService) waitPVCmdIntervalBeforeNext(ctx context.Context, microgridMrid string, done, total int) {
+	if s.pvCmdInterval <= 0 || done >= total {
+		return
+	}
+	timer := time.NewTimer(s.pvCmdInterval)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		return
+	}
+	log.Debugf("微网%s光伏命令间隔等待%s(已完成%d/%d台)", microgridMrid, s.pvCmdInterval, done, total)
 }
 
 // judgePVLimitLevel 由系统加权SOC结合上一轮已应用档位，用滞环确定本轮光伏限功率目标档位。
@@ -4805,6 +4861,8 @@ func (s *autoBalanceService) cancelAllPVLimPower(ctx context.Context, microgridM
 	// 一旦因预算截断，未处理到的光伏会一直保持在限功率状态。
 	// 单点等待取更短的 pvCancelWaitTimeoutSec：命令发出即生效，不依赖应答做后续动作，
 	// 超时只影响本次"是否确认成功"的日志判定，不会漏发。
+	// 每台成功后按 pv-cmd-interval-sec 等待再发下一台（与限功率路径共用同一配置），
+	// 等待受 ctx 中断约束，不会拖慢模式切换/停机的收尾。
 	// 中断判定：模式切换清理已异步化，执行期间该微网可能被 Stop（进入并网/离网流程，
 	// 要求光伏保持受限）。此时立即停止后续下发，已下发的台在函数末尾按中断语义处理。
 	interrupted := false
@@ -4829,6 +4887,7 @@ func (s *autoBalanceService) cancelAllPVLimPower(ctx context.Context, microgridM
 				processed++
 				if s.sendPVPowerOneWithWait(pv.Mrid, PVLimRestoreValue, pvCancelWaitTimeoutSec) {
 					log.Infof("微网%s光伏%s取消限功率成功(跳过开关控制,仅恢复功率值)", microgridMrid, pv.Mrid)
+					s.waitPVCmdIntervalBeforeNext(ctx, microgridMrid, processed, len(todo))
 				} else {
 					log.Errorf("微网%s光伏%s取消限功率未确认: 功率恢复值%d秒内未收到成功应答(命令已下发)",
 						microgridMrid, pv.Mrid, pvCancelWaitTimeoutSec)
@@ -4848,6 +4907,7 @@ func (s *autoBalanceService) cancelAllPVLimPower(ctx context.Context, microgridM
 				}
 				if s.sendPVPowerOneWithWait(pv.Mrid, PVLimRestoreValue, pvCancelWaitTimeoutSec) {
 					log.Infof("微网%s光伏%s取消限功率成功", microgridMrid, pv.Mrid)
+					s.waitPVCmdIntervalBeforeNext(ctx, microgridMrid, processed, len(todo))
 				} else {
 					log.Errorf("微网%s光伏%s取消限功率未确认: 功率恢复值%d秒内未收到成功应答(命令已下发)",
 						microgridMrid, pv.Mrid, pvCancelWaitTimeoutSec)
@@ -4867,6 +4927,7 @@ func (s *autoBalanceService) cancelAllPVLimPower(ctx context.Context, microgridM
 				}
 				if s.sendPVPowerOneWithWait(pv.Mrid, PVLimRestoreValue, pvCancelWaitTimeoutSec) {
 					log.Infof("微网%s光伏%s取消限功率成功", microgridMrid, pv.Mrid)
+					s.waitPVCmdIntervalBeforeNext(ctx, microgridMrid, processed, len(todo))
 				} else {
 					log.Errorf("微网%s光伏%s取消限功率未确认: 功率恢复值%d秒内未收到成功应答(命令已下发)",
 						microgridMrid, pv.Mrid, pvCancelWaitTimeoutSec)
