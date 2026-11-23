@@ -263,6 +263,19 @@ type TreeNodeDTO struct {
 	Children   []*TreeNodeDTO    `json:"children"`   // 子节点对象集合
 }
 
+// TopoTreeResponseDTO 出线开关拓扑树查询响应
+//
+// 包裹一组树。每棵树的根是一个出线开关（Breaker 且 EquipmentContainer 以
+// PD_30000000_ 开头）。树只包含下游分支（馈线侧），不含站内母线侧。
+type TopoTreeResponseDTO struct {
+	// 回显请求中的图形ID
+	GraphID string `json:"graphId"`
+	// 图中出线开关的数量（即树的棵数）
+	TreeCount int `json:"treeCount"`
+	// 树列表，每个出线开关对应一棵树
+	Trees []*TreeNodeDTO `json:"trees"`
+}
+
 // GenerateDedicatedAreaDiagramReq 生成专变台区图请求参数
 type GenerateDedicatedAreaDiagramReq struct {
 	RadioName       string `json:"radioName"`
