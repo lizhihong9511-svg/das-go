@@ -19,18 +19,19 @@ type TBaseAlarmType struct {
 
 	// 编号
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:编号" json:"id" valid:"id"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:编号" json:"id" valid:"id"`
 	// 关联点类型
 	// Required: true
-	MridType int32 `gorm:"column:mrid_type;not null;comment:关联点类型" json:"mridType" valid:"mridType"`
+	MridType int32 `gorm:"column:mrid_type;not null;type:INTEGER;comment:关联点类型" json:"mridType" valid:"mridType"`
 	// 告警类型
 	// Required: true
-	AlarmType int32 `gorm:"column:alarm_type;not null;comment:告警类型" json:"alarmType" valid:"alarmType"`
+	AlarmType int32 `gorm:"column:alarm_type;not null;type:INTEGER;comment:告警类型" json:"alarmType" valid:"alarmType"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:128;type:varchar(128);not null;comment:名称" json:"name" valid:"name"`
 	// 描述
-	Description string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:1024;type:varchar(1024);comment:描述" json:"description" valid:"description"`
+
 }
 
 // TableName TBaseAlarmType's table name

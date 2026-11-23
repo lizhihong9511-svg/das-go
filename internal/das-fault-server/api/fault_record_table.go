@@ -49,4 +49,7 @@ type FaultRecordTable struct {
 	GraphID           string `json:"graphId"`
 	SubregionAreaMrid string `json:"subregionAreaMrid"`
 	ExpandIsolation   int    `json:"expandIsolation"`
+	PtNums            int    `json:"ptNums"`        // 跳闸开关下游配变总数
+	PublicPtNums      int    `json:"publicPtNums"`  // 公变数量
+	PrivatePtNums     int    `json:"privatePtNums"` // 专变数量
 }

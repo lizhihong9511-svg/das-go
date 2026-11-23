@@ -24,26 +24,27 @@ type TSysTable struct {
 
 	// 表英文名
 	// Required: true
-	Name string `gorm:"column:name;primaryKey;autoIncrement:false;comment:表英文名" json:"name" valid:"name"`
+	Name string `gorm:"column:name;primaryKey;autoIncrement:false;size:128;type:varchar(128);comment:表英文名" json:"name" valid:"name"`
 	// 表中文名
 	// Required: true
-	AliasName string `gorm:"column:alias_name;not null;comment:表中文名" json:"aliasName" valid:"aliasName"`
+	AliasName string `gorm:"column:alias_name;not null;size:128;type:varchar(128);comment:表中文名" json:"aliasName" valid:"aliasName"`
 	// 表版本
-	Version int64 `gorm:"column:version;comment:表版本" json:"version" valid:"version"`
+	Version int64 `gorm:"column:version;type:BIGINT;comment:表版本" json:"version" valid:"version"`
 	// 所属数据库
-	DbName string `gorm:"column:db_name;comment:所属数据库" json:"dbName" valid:"dbName"`
+	DbName string `gorm:"column:db_name;size:128;type:varchar(128);comment:所属数据库" json:"dbName" valid:"dbName"`
 	// 删除标志
-	DelFlag int64 `gorm:"column:del_flag;comment:删除标志" json:"delFlag" valid:"delFlag"`
+	DelFlag int64 `gorm:"column:del_flag;type:BIGINT;comment:删除标志" json:"delFlag" valid:"delFlag"`
 	// 表结构修改时间
-	ModifyTime int64 `gorm:"column:modify_time;comment:表结构修改时间" json:"modifyTime" valid:"modifyTime"`
+	ModifyTime int64 `gorm:"column:modify_time;type:BIGINT;comment:表结构修改时间" json:"modifyTime" valid:"modifyTime"`
 	// 表结构修改人
-	Modifier string `gorm:"column:modifier;comment:表结构修改人" json:"modifier" valid:"modifier"`
+	Modifier string `gorm:"column:modifier;size:64;type:varchar(64);comment:表结构修改人" json:"modifier" valid:"modifier"`
 	// 发布标志
-	PublishFlag int64 `gorm:"column:publish_flag;comment:发布标志" json:"publishFlag" valid:"publishFlag"`
+	PublishFlag int64 `gorm:"column:publish_flag;type:BIGINT;comment:发布标志" json:"publishFlag" valid:"publishFlag"`
 	// 发布时间
-	PublishTime int64 `gorm:"column:publish_time;comment:发布时间" json:"publishTime" valid:"publishTime"`
+	PublishTime int64 `gorm:"column:publish_time;type:BIGINT;comment:发布时间" json:"publishTime" valid:"publishTime"`
 	// 内存库生成标志
-	MemCreateFlag int64 `gorm:"column:mem_create_flag;comment:内存库生成标志" json:"memCreateFlag" valid:"memCreateFlag"`
+	MemCreateFlag int64 `gorm:"column:mem_create_flag;type:BIGINT;comment:内存库生成标志" json:"memCreateFlag" valid:"memCreateFlag"`
+
 }
 
 // TableName TSysTable's table name

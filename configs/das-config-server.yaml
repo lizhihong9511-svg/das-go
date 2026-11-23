@@ -74,34 +74,34 @@ datasource:
     log-level: 2
     auto-migrate: false
     sql-migrate: false
-  - name: config
-    database: D:/data/yfk_basedata.db # 系统所用的数据库名
-    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
-    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
-    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
-    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
-    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
-    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-    log-level: 2 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-    auto-migrate: true
-    sql-migrate: true
 #  - name: config
-#    database: yfk_basedata # 系统所用的数据库名
-#    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+#    database: D:/data/yfk_basedata.db # 系统所用的数据库名
+#    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
 #    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
 #    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
 #    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
 #    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
 #    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
 #    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
-#    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
-#    auto-migrate: false
+#    log-level: 2 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+#    auto-migrate: true
+#    sql-migrate: true
+  - name: config
+    database: yfk_basedata # 系统所用的数据库名
+    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    host: ${DM_HOST:192.168.52.152}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
+    password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
+    max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
+    max-open-connections: 100 # MySQL 最大打开的连接数，默认 100
+    max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
+    log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
+    auto-migrate: false
 
   - name: acq
     database: D:/data/yfk_acq.db # 系统所用的数据库名
     database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
-    host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
+    host: ${DM_HOST:192.168.59.165}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
     max-idle-connections: 100 # MySQL 最大空闲连接数，默认 100
@@ -135,14 +135,13 @@ datasource:
     auto-migrate: false               # 自动迁移表结构
 
 # 历史数据存储策略：服务启动时加载，修改后重启生效。
-history-storage:
-  # 引用上面同名数据源；实际使用 SQLite 还是 DM 由其 database-type 决定。
-  datasource-name: history
+history-storage:  # 遥测历史存储配置，放在 YAML 顶层
+  datasource-name: history  # 对应 datasource 中 name: history，后端由其 database-type 决定
   # 定时清理该历史数据源中的遥测、计算点、统计点及区域负荷历史。
   # 未配置 retention 时默认不清理；不影响告警和操作历史的原有清理策略。
-  retention:
-    enabled: true  # 开启后在分区维护任务中直接删除，不在启动时删除
-    months: 24     # 至少保留24个自然月；仅删除完全过期分区，边界分区整体保留
+  retention:  # 历史数据保留策略
+    enabled: true  # 开启过期清理，需开启定时任务总开关和 create-shard-table-job
+    months: 24     # 至少保留 24 个自然月，只删除完全过期的分区
   # SQLite 按季度存放数据库文件，仅在历史数据源为 SQLite 时生效。
   # 开启清理时须由单个服务实例独占该目录，不能多进程共享。
   sqlite:
@@ -155,6 +154,13 @@ history-storage:
     start-date: "2026-07-01"       # 分表时间范围的计算基准日期
     interval-days: 3               # 每个分表覆盖3天；已有数据时不要随意修改分表规则
     precreate-days: 90             # 提前创建未来90天需要的分表
+  # 已有库须沿用原分表规则，避免历史数据路由到不同的表。
+  # 未配置下列对应项时，兼容读取 create-shard-table-job 中的旧分表参数。
+  mysql:  # 仅在历史数据源的 database-type 为 mysql 时生效
+    table-prefix: record_       # 分表名前缀，例如 record_20240418
+    start-date: "2024-04-18"    # 计算分表边界的基准日期
+    interval-days: 3            # 每张分表覆盖 3 天
+    precreate-days: 90          # 定时维护时提前创建未来 90 天所需的分表
 
 # 业务消费链消息中间件类型
 mq:
@@ -188,14 +194,14 @@ redis:
     enable: true           # 是否开启
     host: ${REDIS_HOST:192.168.59.165}   # redis 地址
     port: ${REDIS_PORT:6379}             # redis 端口
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
+    password: ${REDIS_PASSWORD:Unitech@1998}  # redis 密码
     username: ""              # redis 登录用户名
     database: 0            # redis 数据库
   - name: DB4           # 实例名称，用于代码中获取对应实例
     enable: true           # 是否开启
     host: ${REDIS_HOST:192.168.59.165}   # redis 地址
     port: ${REDIS_PORT:6379}             # redis 端口
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}  # redis 密码
+    password: ${REDIS_PASSWORD:Unitech@1998}  # redis 密码
     username: ""              # redis 登录用户名
     database: 4            # redis 数据库
 
@@ -203,7 +209,7 @@ redis:
     enable: true
     host: ${REDIS_HOST:192.168.59.165}
     port: ${REDIS_PORT:6379}
-    password: ${REDIS_PASSWORD:RD5TKExE#Id2wXs1}
+    password: ${REDIS_PASSWORD:Unitech@1998}
     username: ""
     database: 5
 
@@ -212,7 +218,7 @@ redis:
 mqtt:
   username: admin
   password: wW9xziO@0#IsaW1Q
-  url: tcp://${EMQX_HOST:192.168.59.165}:${EMQX_PORT:1883}
+  url: tcp://${EMQX_HOST:192.168.59.165}:${EMQX_PORT:11883}
   sender:
     clientId: das-config-server-mqttProducer
   receiver:
@@ -246,6 +252,10 @@ control:
   task-worker-count: 20   # 同时执行任务的 worker 数量（默认 20）
   # 注意:鉴权模式不在此配置,由环境变量 DAS_GO_CONTROL_AUTH_MODE 控制
   #   strict(默认,生产用) / legacy(关 HMAC+Nonce,业务方改造期过渡) / off(全关,仅本地调试)
+  # 密钥 env `DAS_GO_CONTROL_SYSTEM_SECRET`:
+  #   strict/legacy —— 必须配置(发送方仍会签名,缺密钥直接报错)
+  #   off          —— 不需要配置(接收方不校验、发送方也不补签)
+  # 注意:dispatch 侧签名读的是 dispatch 自己进程的同名环境变量,两端要一致(都设 off 才免密钥)。
   # 此处不要再添加 auth.mode —— 代码中没有读取点,写了也不生效,只会误导现场。
 # ===== 定时任务配置 =====
 scheduled-tasks:
@@ -338,13 +348,35 @@ client:
 microgrid:
   blackStart:
     time: 5     #微网黑启动故障自愈超时时间
+    setWaitTime: 1
+    zwWaitTime: 150 # 等待组网时间
+    hfWaitTime: 5 # 塑壳间隔等待时间
 
 # 自平衡服务配置
 auto-balance:
+  # 自平衡调控是否对光伏下发限功率（默认 true，保持原有行为）
+  # true:  按"系统加权SOC"判档下发限功率（≥85% 全限 0%，全限下≤80% 退出到 80%）
+  # false: 自平衡完全不参与光伏限功率：不做档位判定、不下发任何限功率命令；
+  #        若检测到该微网仍存在限功率记录（含重启时从 Redis 恢复的待确认台），
+  #        会先执行一次恢复满发(P_LimVal=100)并清除记录，避免光伏被永久压制在旧档位。
+  #        仅影响自平衡自身；并网SOC维护、黑启动离网流程不读取该配置。
+  # 注意：与 pv-lim-switch-is-yk / pv-lim-switch-skip 无关，那两个只决定限功率命令怎么发。
+  pv-limit-enabled: true
   # 光伏限功率开关是否为遥控/设点点（YK/Setpoint）
   # true:  开关启停通过遥控接口（SendYkCmdSyn）下发
   # false: 开关启停通过设点接口（SendSetCmdSyn）下发
   pv-lim-switch-is-yk: false
+  # 自平衡调控期间是否忽略并网点状态（现场并网开关无法实际动作、长期合位时使用）
+  # true:  自平衡调控周期不再读取并网点遥信，不因"检测到合闸"切换到并网SOC维护，
+  #        也不因"并网遥信不可用(quality无效/读不到)"停止自平衡；
+  #        调控策略按离网假设继续执行（配变交换功率归零、离网SOC软边界、光伏限功率）。
+  # false: 每个调控周期先做并网点自检（默认，生产环境必须为 false）。
+  # 作用范围仅限"自平衡"自身运行期：
+  #   - 不影响并网SOC维护的自检（分闸/遥信不可用仍会停止SOC维护）；
+  #   - 不影响黑启动离网流程对并网开关分闸、并网点电压的判断；
+  #   - 不影响服务重启恢复时 bs_state 缺失场景下按遥信选择模式。
+  # 开启风险：真实发生并网/离网变化时自平衡不会自动退出，需由黑启动链路或人工停止。
+  ignore-grid-status-in-auto-balance: false
   # 服务重启时是否按并网点状态自动恢复微网的自平衡/SOC维护服务
   # true:  启动时自动查询每个微网并网点事实状态（connected/reliable），
   #       已并网 → 启动 SOC 维护；离网 → 启动自平衡；遥信不可用 → 跳过
@@ -353,6 +385,31 @@ auto-balance:
   auto-recover-on-restart: true
   # 启动恢复延迟，等待 SCADA/并网点服务就绪（避免服务未就绪时查询失败）
   recover-startup-delay: 5s
+  # 是否跳过光伏限功率开关(SE_LimCtl)控制
+  # true:  限功率与取消限功率都只下发 P_LimVal，完全不下发 SE_LimCtl，
+  #        适用于装置侧"限功率总使能常开、P_LimVal 可独立写入"的现场；
+  #        此模式下不再使用"开关已启用"中间态，也不从 Redis 恢复该中间态。
+  # false: 保持"先开开关、再下功率值"的两步流程（默认）。
+  pv-lim-switch-skip: false
+  control:
+    # 光伏阶段最长执行时长(秒)，默认 25，取值 [10,600]
+    # 光伏按台串行单点下发，每台发送前检查该预算：超时即截止本轮剩余台，
+    # 未完成的台不写完成标记，由下一轮按"已应用档位"重新分类后自动补发。
+    # 已在途的那一台不会中断，故单轮实际耗时上限约为 预算+5s(单点等待)。
+    # 现场装置响应慢、希望本轮尽快结束并优先执行储能时，调小此值。
+    pv-stage-budget-sec: 25
+    # 光伏逐台下发时，两台命令之间的等待间隔(秒)，默认 2，取值 [0,10]；0 表示不等待
+    # 限功率与取消限功率(恢复满发)两条逐台下发流程共用该间隔；
+    # 用于成功下发一台后留出装置处理/通讯恢复时间，再发下一台，降低连续命令挤占通道导致的失败。
+    # 限功率流程只在"命令下发成功"后等待，跳过与失败的台不额外等待（失败本身已吃满单点超时）。
+    # 注意：该等待计入 pv-stage-budget-sec（本轮最长执行时长），台数多时需同步调大预算，
+    # 例如 13 台 × 2s = 26s，预算需大于 26s + 单点耗时，否则末尾几台会顺延到下一轮补发。
+    pv-cmd-interval-sec: 2
+    # 目标调控周期(秒)，默认 60，取值 [30,600]
+    # 采用"执行后补偿等待"：本轮耗时不超过该值时，相邻两轮开始时刻间隔严格等于该周期；
+    # 本轮耗时超过该值时，实际周期被拉长到 本轮耗时+5s（不丢轮，并打印告警）。
+    # 注意：该值同时作用于自平衡调控与并网SOC维护（两者互斥运行）。
+    cycle-interval-sec: 60
 
 # swagger 接口文档路由开关
 # 判定规则：

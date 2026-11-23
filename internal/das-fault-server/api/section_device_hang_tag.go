@@ -37,3 +37,12 @@ type SectionDeviceHangTag struct {
 func (SectionDeviceHangTag) TableName() string {
 	return "t_section_device_hang_tag"
 }
+
+// DeviceHangTagDTO 设备挂牌查询对象
+// 对应 Java: ut.das.inversion.api.dto.basic.DeviceHangTagDTO
+type DeviceHangTagDTO struct {
+	// SectionId 断面id
+	SectionId string `json:"sectionId"`
+	// EquipmentMrid 设备mrid
+	EquipmentMrid string `json:"equipmentMrid"`
+}

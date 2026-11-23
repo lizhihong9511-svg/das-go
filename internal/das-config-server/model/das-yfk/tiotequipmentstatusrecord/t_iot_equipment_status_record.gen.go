@@ -30,25 +30,25 @@ const (
 
 // TIotEquipmentStatusRecord mapped from table <t_iot_equipment_status_record>
 type TIotEquipmentStatusRecord struct {
-
 	// Required: true
-	Mrid            string         `gorm:"column:mrid;primaryKey;autoIncrement:false" json:"mrid" valid:"mrid"`
-	DeviceMrid      sql.NullString `gorm:"column:device_mrid" json:"deviceMrid" valid:"deviceMrid"`
-	RtuMrid         sql.NullString `gorm:"column:rtu_mrid" json:"rtuMrid" valid:"rtuMrid"`
-	Status          sql.NullInt64  `gorm:"column:status" json:"status" valid:"status"`
-	DeviceName      sql.NullString `gorm:"column:device_name" json:"deviceName" valid:"deviceName"`
-	DeviceSn        sql.NullString `gorm:"column:device_sn" json:"deviceSn" valid:"deviceSn"`
-	DeviceType      sql.NullInt64  `gorm:"column:device_type" json:"deviceType" valid:"deviceType"`
-	DeviceSmallType sql.NullInt64  `gorm:"column:device_small_type" json:"deviceSmallType" valid:"deviceSmallType"`
-	DeviceIP        sql.NullString `gorm:"column:device_ip;uniqueIndex:t_iot_equipment_status_record_device_ip_index,priority:1" json:"deviceIP" valid:"deviceIP"`
-	ErrCode         sql.NullInt64  `gorm:"column:err_code" json:"errCode" valid:"errCode"`
-	ErrDesc         sql.NullString `gorm:"column:err_desc" json:"errDesc" valid:"errDesc"`
-	Source          sql.NullString `gorm:"column:source" json:"source" valid:"source"`
-	CreateTime      sql.NullInt64  `gorm:"column:create_time;autoCreateTime;<-:create" json:"createTime" valid:"createTime"`
-	ChannelType     sql.NullInt64  `gorm:"column:channel_type" json:"channelType" valid:"channelType"`
-	StationMrid     sql.NullString `gorm:"column:station_mrid;uniqueIndex:t_iot_equipment_status_record_station_mrid_feeder_mrid_radio_area_mrid_index,priority:1" json:"stationMrid" valid:"stationMrid"`
-	FeederMrid      sql.NullString `gorm:"column:feeder_mrid;uniqueIndex:t_iot_equipment_status_record_station_mrid_feeder_mrid_radio_area_mrid_index,priority:2" json:"feederMrid" valid:"feederMrid"`
-	RadioAreaMrid   sql.NullString `gorm:"column:radio_area_mrid;uniqueIndex:t_iot_equipment_status_record_station_mrid_feeder_mrid_radio_area_mrid_index,priority:3" json:"radioAreaMrid" valid:"radioAreaMrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
+	DeviceMrid sql.NullString `gorm:"column:device_mrid;size:255;type:varchar(255);comment:设备mrid" json:"deviceMrid" valid:"deviceMrid"`
+	RtuMrid sql.NullString `gorm:"column:rtu_mrid;size:255;type:varchar(255);comment:RTU mrid" json:"rtuMrid" valid:"rtuMrid"`
+	Status sql.NullInt64 `gorm:"column:status;type:BIGINT;comment:状态" json:"status" valid:"status"`
+	DeviceName sql.NullString `gorm:"column:device_name;size:255;type:varchar(255);comment:设备名称" json:"deviceName" valid:"deviceName"`
+	DeviceSn sql.NullString `gorm:"column:device_sn;size:255;type:varchar(255);comment:设备序列号" json:"deviceSn" valid:"deviceSn"`
+	DeviceType sql.NullInt64 `gorm:"column:device_type;type:BIGINT;comment:设备类型" json:"deviceType" valid:"deviceType"`
+	DeviceSmallType sql.NullInt64 `gorm:"column:device_small_type;type:BIGINT;comment:设备小类" json:"deviceSmallType" valid:"deviceSmallType"`
+	DeviceIP sql.NullString `gorm:"column:device_ip;size:255;type:varchar(255);comment:设备IP" json:"deviceIP" valid:"deviceIP"`
+	ErrCode sql.NullInt64 `gorm:"column:err_code;type:BIGINT;comment:错误码" json:"errCode" valid:"errCode"`
+	ErrDesc sql.NullString `gorm:"column:err_desc;size:255;type:varchar(255);comment:错误描述" json:"errDesc" valid:"errDesc"`
+	Source sql.NullString `gorm:"column:source;size:255;type:varchar(255);comment:来源" json:"source" valid:"source"`
+	CreateTime sql.NullInt64 `gorm:"column:create_time;autoCreateTime;<-:create;type:BIGINT;comment:创建时间戳" json:"createTime" valid:"createTime"`
+	ChannelType sql.NullInt64 `gorm:"column:channel_type;type:BIGINT;comment:通道类型" json:"channelType" valid:"channelType"`
+	StationMrid sql.NullString `gorm:"column:station_mrid;size:255;type:varchar(255);comment:厂站mrid" json:"stationMrid" valid:"stationMrid"`
+	FeederMrid sql.NullString `gorm:"column:feeder_mrid;size:255;type:varchar(255);comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
+	RadioAreaMrid sql.NullString `gorm:"column:radio_area_mrid;size:255;type:varchar(255);comment:台区mrid" json:"radioAreaMrid" valid:"radioAreaMrid"`
+
 }
 
 // TableName TIotEquipmentStatusRecord's table name

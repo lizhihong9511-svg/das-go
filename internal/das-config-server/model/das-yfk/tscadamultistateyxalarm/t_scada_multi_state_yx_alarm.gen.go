@@ -19,12 +19,13 @@ type TScadaMultiStateYxAlarm struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 报警配置,json格式([{"alarmValue":1,"alarmType":3,"alarmLevel":0,"alarmSoundFlag":0,"alarmSaveFlag":1,"alarmIntervalFlag":0},{}...])
 	// Required: true
-	AlarmCfg string `gorm:"column:alarm_cfg;not null;comment:报警配置,json格式([{"alarmValue":1,"alarmType":3,"alarmLevel":0,"alarmSoundFlag":0,"alarmSaveFlag":1,"alarmIntervalFlag":0},{}...])" json:"alarmCfg" valid:"alarmCfg"`
+	AlarmCfg string `gorm:"column:alarm_cfg;not null;type:text;comment:报警配置,json格式([{"alarmValue":1,"alarmType":3,"alarmLevel":0,"alarmSoundFlag":0,"alarmSaveFlag":1,"alarmIntervalFlag":0},{}...])" json:"alarmCfg" valid:"alarmCfg"`
 	// 拓展字段
-	Extend sql.NullString `gorm:"column:extend;comment:拓展字段" json:"extend" valid:"extend"`
+	Extend sql.NullString `gorm:"column:extend;type:text;comment:拓展字段" json:"extend" valid:"extend"`
+
 }
 
 // TableName TScadaMultiStateYxAlarm's table name

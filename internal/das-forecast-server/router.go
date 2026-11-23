@@ -29,6 +29,7 @@ func initRouter(g *gin.Engine, translations ...*i18n.RemoteFoundation) {
 	controller.InstallForecastWeatherRouter(g)
 	controller.InstallForecastAccuracyRouter(g)
 	controller.InstallHistoryRealDataRouter(g)
+	controller.InstallColdStartModelRouter(g)
 }
 
 func installMiddleware(g *gin.Engine) {

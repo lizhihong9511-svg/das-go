@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"git.utapp.cn/das-go/internal/pkg/dbindex"
 	"gorm.io/gorm"
 )
 
@@ -37,7 +38,14 @@ const ActualWeatherSubTableMonthLayout = "200601"
 // 索引的创建路径由本包 EnsureUniqueIndex(db, yyyymm) 提供：
 //   - 启动期：migrateDatabase 在 AutoMigrate 之后调用，预热当前月 ±1 月；
 //   - 写前：saveActualWeatherRowsWithAutoMigrate / BatchSaveActual 兜底建表后立即调用；
-//   - 幂等：SQLite 原生 "CREATE UNIQUE INDEX IF NOT EXISTS"，已存在则跳过。
+//   - 幂等：走 dbindex.EnsureUniqueIndex，先查系统目录判断索引是否存在再建，
+//     SQLite / MySQL / 达梦 DM8 / SQL Server 方言均可用。
+//
+// SubregionMrid 必须声明 size（定长 varchar）：
+//   - MySQL 对无 size 的 string 会映射成 longtext，而 TEXT/BLOB 列不能直接作索引键列
+//     （报错 1170: BLOB/TEXT column used in key specification without a key length）；
+//   - SQL Server 对无 size 的 string 会映射成 nvarchar(MAX)，同样不能作索引键列；
+//   - 191 是 utf8mb4 下索引键长度 764 字节（<= InnoDB 767 字节旧限制）的安全值。
 //
 // 字段含义：
 //   - DataTime / DataTimeStamp：观测时间点（小时整 15min 边界），用于分表 + 查询。
@@ -45,18 +53,30 @@ const ActualWeatherSubTableMonthLayout = "200601"
 //   - Temp：当前时刻的气温（℃）。
 //   - Source：数据来源（archive）。
 type ActualWeatherData struct {
-	ID              string  `gorm:"column:id;primaryKey;comment:主键" json:"id"`
-	SubregionMrid   string  `gorm:"column:subregion_mrid;comment:子区域mrid" json:"subregionMrid"`
-	SubregionName   string  `gorm:"column:subregion_name;comment:地区名称" json:"subregionName"`
-	Latitude        float64 `gorm:"column:latitude;comment:纬度" json:"latitude"`
-	Longitude       float64 `gorm:"column:longitude;comment:经度" json:"longitude"`
-	DataTime        string  `gorm:"column:data_time;comment:观测时间 YYYY-MM-DD HH:mm:ss" json:"dataTime"`
-	DataTimeStamp   int64   `gorm:"column:data_time_stamp;comment:观测时间戳(秒)" json:"dataTimeStamp"`
-	Radiation       float64 `gorm:"column:radiation;comment:短波辐射 W/m2" json:"radiation"`
-	Temp            float64 `gorm:"column:temp;comment:气温 ℃" json:"temp"`
-	Source          string  `gorm:"column:source;comment:数据来源" json:"source"`
-	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
-	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳(秒)" json:"createTimeStamp"`
+	// 主键
+	ID string `gorm:"column:id;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:主键" json:"id"`
+	// 子区域mrid
+	SubregionMrid string `gorm:"column:subregion_mrid;not null;size:191;type:varchar(191);comment:子区域mrid" json:"subregionMrid"`
+	// 地区名称
+	SubregionName string `gorm:"column:subregion_name;not null;size:128;type:varchar(128);comment:地区名称" json:"subregionName"`
+	// 纬度
+	Latitude float64 `gorm:"column:latitude;type:DOUBLE;comment:纬度" json:"latitude"`
+	// 经度
+	Longitude float64 `gorm:"column:longitude;type:DOUBLE;comment:经度" json:"longitude"`
+	// 观测时间 YYYY-MM-DD HH:mm:ss
+	DataTime string `gorm:"column:data_time;not null;size:19;type:varchar(19);comment:观测时间 YYYY-MM-DD HH:mm:ss" json:"dataTime"`
+	// 观测时间戳(秒)
+	DataTimeStamp int64 `gorm:"column:data_time_stamp;type:BIGINT;comment:观测时间戳(秒)" json:"dataTimeStamp"`
+	// 短波辐射 W/m2
+	Radiation float64 `gorm:"column:radiation;type:DOUBLE;comment:短波辐射 W/m2" json:"radiation"`
+	// 气温 ℃
+	Temp float64 `gorm:"column:temp;type:DOUBLE;comment:气温 ℃" json:"temp"`
+	// 数据来源
+	Source string `gorm:"column:source;size:64;type:varchar(64);comment:数据来源" json:"source"`
+	// 创建时间
+	CreateTime string `gorm:"column:create_time;size:19;type:varchar(19);comment:创建时间" json:"createTime"`
+	// 创建时间戳(秒)
+	CreateTimeStamp int64 `gorm:"column:create_time_stamp;type:BIGINT;comment:创建时间戳(秒)" json:"createTimeStamp"`
 }
 
 // TableName 根据 DataTimeStamp 返回对应月份子表名；为空时回退到当前时间。
@@ -89,12 +109,13 @@ func IsValidMonthSuffix(month string) bool {
 	return true
 }
 
-// EnsureUniqueIndex 在指定月份子表上建唯一索引（按月命名避免 SQLite schema-wide 唯一冲突）。
+// EnsureUniqueIndex 在指定月份子表上建唯一索引（按月命名避免索引名跨表冲突）。
 //
 // 索引：(subregion_mrid, data_time_stamp) 联合唯一。
 // 命名：uk_actual_subregion_data_time_YYYYMM（YYYYMM = 202610 这种 6 位字符串）。
 //
-// 幂等：使用 SQLite 原生 "CREATE UNIQUE INDEX IF NOT EXISTS"，已存在则跳过。
+// 幂等：由 dbindex.EnsureUniqueIndex 先查系统目录判断索引是否存在，不存在才建；
+// SQLite / MySQL / 达梦 DM8 / SQL Server 方言均可用。
 //
 // 调用时机（任选其一）：
 //   - 启动期 migrateDatabase 在 AutoMigrate 后对 ±1 月预热；
@@ -107,12 +128,7 @@ func EnsureUniqueIndex(db *gorm.DB, yyyymm string) error {
 		return fmt.Errorf("actualweatherdata: invalid month suffix %q (want YYYYMM)", yyyymm)
 	}
 	idxName := "uk_actual_subregion_data_time_" + yyyymm
-	tableName := TableNameByMonth(yyyymm)
-	sql := fmt.Sprintf(
-		"CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s(subregion_mrid, data_time_stamp)",
-		idxName, tableName,
-	)
-	return db.Exec(sql).Error
+	return dbindex.EnsureUniqueIndex(db, TableNameByMonth(yyyymm), idxName, "subregion_mrid", "data_time_stamp")
 }
 
 // DeleteBySubregionAndStamps 按 (subregion_mrid, data_time_stamp) 复合键删除子表既有行，

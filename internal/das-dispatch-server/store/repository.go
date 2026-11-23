@@ -41,11 +41,23 @@ type BalanceControlLogRepository interface {
 	// SaveOrUpdateBatch 批量保存或更新控制记录
 	SaveOrUpdateBatch(ctx context.Context, logs []*api.BalanceControlLog) error
 
-	// UpdateControlStatus 更新控制状态（用于超时检测）
+	// UpdateControlStatus 更新控制状态（立即判超时版本，等价于 deadline=now 的 SyncControlResult）
 	UpdateControlStatus(ctx context.Context, logId string) error
+
+	// SyncControlResult 同步一次数采回执
+	// 取到结果：按 result 落 SUCCESS/FAIL/TIME_OUT 并写 ReceiveTime、Reason；
+	// 未取到结果且未到 deadline：返回 settled=false，不落库，由调用方稍后重试（避免把"尚未回执"误判为超时）；
+	// 未取到结果且已过 deadline：落 TIME_OUT 并写明原因，返回 settled=true。
+	// settled=true 表示该记录已进入终态，调用方可以继续做管理器状态聚合
+	SyncControlResult(ctx context.Context, logId string, deadline time.Time) (settled bool, err error)
 
 	// UpdateById 根据ID更新控制记录
 	UpdateById(ctx context.Context, log *api.BalanceControlLog) error
+
+	// UpdateControlSample 回写一次遥测采样结果
+	// value 为 nil 表示本次未采到有效值（遥测未刷新/无数据），此时只更新采样时间与状态，保留原有控制值
+	// 必要性：采样与回执检测并发进行，只更新采样相关的列，避免整行 Save 覆盖对方刚写入的状态
+	UpdateControlSample(ctx context.Context, logId string, value *float32, sampleTime time.Time, status string) error
 
 	// DeleteByManageIds 根据管理ID集合删除控制记录
 	DeleteByManageIds(ctx context.Context, manageIds []string) error

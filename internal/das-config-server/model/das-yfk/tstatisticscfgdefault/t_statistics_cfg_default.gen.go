@@ -36,50 +36,51 @@ type TStatisticsCfgDefault struct {
 
 	// 唯一id
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一id" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一id" json:"mrid" valid:"mrid"`
 	// 统计类型1:厂站个数,2设备个数 3:实时告警点个数,4:逻辑计算数字量点个数,5:遥信个数,6:历史告警个数,默认2
 	// Required: true
-	Type int16 `gorm:"column:type;not null;default:2;comment:统计类型1:厂站个数,2设备个数 3:实时告警点个数,4:逻辑计算数字量点个数,5:遥信个数,6:历史告警个数,默认2" json:"type" valid:"type"`
+	Type int16 `gorm:"column:type;not null;type:SMALLINT;default:2;comment:统计类型1:厂站个数,2设备个数 3:实时告警点个数,4:逻辑计算数字量点个数,5:遥信个数,6:历史告警个数,默认2" json:"type" valid:"type"`
 	// 主类型为3时:告警级别(0-5),可根据主类型扩展
-	Subtype sql.NullInt64 `gorm:"column:subtype;default:(-99);comment:主类型为3时:告警级别(0-5),可根据主类型扩展" json:"subtype" valid:"subtype"`
+	Subtype sql.NullInt64 `gorm:"column:subtype;type:BIGINT;default:-99;comment:主类型为3时:告警级别(0-5),可根据主类型扩展" json:"subtype" valid:"subtype"`
 	// 所属区域t_base_region(mrid)
-	RegionMrid sql.NullString `gorm:"column:region_mrid;comment:所属区域t_base_region(mrid)" json:"regionMrid" valid:"regionMrid"`
+	RegionMrid sql.NullString `gorm:"column:region_mrid;size:255;type:varchar(255);comment:所属区域t_base_region(mrid)" json:"regionMrid" valid:"regionMrid"`
 	// 子区域t_base_subregion(mrid)
-	SubregionMrid sql.NullString `gorm:"column:subregion_mrid;comment:子区域t_base_subregion(mrid)" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionMrid sql.NullString `gorm:"column:subregion_mrid;size:255;type:varchar(255);comment:子区域t_base_subregion(mrid)" json:"subregionMrid" valid:"subregionMrid"`
 	// 所属厂站t_base_station (mrid)
-	StationMrid sql.NullString `gorm:"column:station_mrid;comment:所属厂站t_base_station (mrid)" json:"stationMrid" valid:"stationMrid"`
+	StationMrid sql.NullString `gorm:"column:station_mrid;size:255;type:varchar(255);comment:所属厂站t_base_station (mrid)" json:"stationMrid" valid:"stationMrid"`
 	// 业务类型t_base_profession_type(id)
-	ProfessionType sql.NullInt64 `gorm:"column:profession_type;comment:业务类型t_base_profession_type(id)" json:"professionType" valid:"professionType"`
+	ProfessionType sql.NullInt64 `gorm:"column:profession_type;type:BIGINT;comment:业务类型t_base_profession_type(id)" json:"professionType" valid:"professionType"`
 	// 设备t_base_equipment(mrid)
-	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;comment:设备t_base_equipment(mrid)" json:"equipmentMrid" valid:"equipmentMrid"`
+	EquipmentMrid sql.NullString `gorm:"column:equipment_mrid;size:255;type:varchar(255);comment:设备t_base_equipment(mrid)" json:"equipmentMrid" valid:"equipmentMrid"`
 	// 计算周期,单位为秒
 	// Required: true
-	Period int32 `gorm:"column:period;not null;comment:计算周期,单位为秒" json:"period" valid:"period"`
+	Period int32 `gorm:"column:period;not null;type:INT;comment:计算周期,单位为秒" json:"period" valid:"period"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;not null;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
 	// 是否启用
 	// Required: true
-	Enable int8 `gorm:"column:enable;not null;default:1;comment:是否启用" json:"enable" valid:"enable"`
+	Enable int8 `gorm:"column:enable;not null;type:TINYINT;default:1;comment:是否启用" json:"enable" valid:"enable"`
 	// 母线电压t_base_voltage_level(mrid)
-	VoltageLevelMrid sql.NullString `gorm:"column:voltage_level_mrid;comment:母线电压t_base_voltage_level(mrid)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
+	VoltageLevelMrid sql.NullString `gorm:"column:voltage_level_mrid;size:255;type:varchar(255);comment:母线电压t_base_voltage_level(mrid)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
 	// 基准电压t_base_voltage_base(mrid)
-	VoltageBaseMrid sql.NullString `gorm:"column:voltage_base_mrid;comment:基准电压t_base_voltage_base(mrid)" json:"voltageBaseMrid" valid:"voltageBaseMrid"`
+	VoltageBaseMrid sql.NullString `gorm:"column:voltage_base_mrid;size:255;type:varchar(255);comment:基准电压t_base_voltage_base(mrid)" json:"voltageBaseMrid" valid:"voltageBaseMrid"`
 	// 设备小类t_base_equipment_type(id)
-	EquipmentType sql.NullInt64 `gorm:"column:equipment_type;comment:设备小类t_base_equipment_type(id)" json:"equipmentType" valid:"equipmentType"`
+	EquipmentType sql.NullInt64 `gorm:"column:equipment_type;type:BIGINT;comment:设备小类t_base_equipment_type(id)" json:"equipmentType" valid:"equipmentType"`
 	// 设备大类t_base_equipment_class(id)
-	EquipmentClass sql.NullInt64 `gorm:"column:equipment_class;comment:设备大类t_base_equipment_class(id)" json:"equipmentClass" valid:"equipmentClass"`
+	EquipmentClass sql.NullInt64 `gorm:"column:equipment_class;type:BIGINT;comment:设备大类t_base_equipment_class(id)" json:"equipmentClass" valid:"equipmentClass"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;size:255;type:varchar(255);comment:名称" json:"name" valid:"name"`
 	// 告警分类(点类型_告警类型_量测类型)三种类型可以独立
-	AlarmCategory sql.NullString `gorm:"column:alarm_category;comment:告警分类(点类型_告警类型_量测类型)三种类型可以独立" json:"alarmCategory" valid:"alarmCategory"`
+	AlarmCategory sql.NullString `gorm:"column:alarm_category;size:255;type:varchar(255);comment:告警分类(点类型_告警类型_量测类型)三种类型可以独立" json:"alarmCategory" valid:"alarmCategory"`
 	// 统计周期(1:月;2:年)
-	HistoryPeriod sql.NullInt64 `gorm:"column:history_period;comment:统计周期(1:月;2:年)" json:"historyPeriod" valid:"historyPeriod"`
+	HistoryPeriod sql.NullInt64 `gorm:"column:history_period;type:BIGINT;comment:统计周期(1:月;2:年)" json:"historyPeriod" valid:"historyPeriod"`
 	// 点值,全部(null)、0、1或其他(2)
-	PointValue sql.NullString `gorm:"column:point_value;comment:点值,全部(null)、0、1或其他(2)" json:"pointValue" valid:"pointValue"`
+	PointValue sql.NullString `gorm:"column:point_value;size:255;type:varchar(255);comment:点值,全部(null)、0、1或其他(2)" json:"pointValue" valid:"pointValue"`
 	// 量测类型,遥信个数使用
-	MeasureType sql.NullInt64 `gorm:"column:measure_type;comment:量测类型,遥信个数使用" json:"measureType" valid:"measureType"`
+	MeasureType sql.NullInt64 `gorm:"column:measure_type;type:BIGINT;comment:量测类型,遥信个数使用" json:"measureType" valid:"measureType"`
+
 }
 
 // TableName TStatisticsCfgDefault's table name

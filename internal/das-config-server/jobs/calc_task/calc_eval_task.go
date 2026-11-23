@@ -242,7 +242,6 @@ func (t *CalcEvalTask) loadActiveCalcs(ctx context.Context) ([]*tcalculation.TCa
 func (t *CalcEvalTask) evalGroup(ctx context.Context, period int32, calcs []*tcalculation.TCalculation) {
 	now := time.Now()
 	log.Debugf("calc_eval_task: 开始计算 period=%d 逻辑点数=%d", period, len(calcs))
-
 	for _, calc := range calcs {
 		if err := t.evalOne(ctx, calc, now); err != nil {
 			log.Warnf("calc_eval_task: 计算逻辑点 %s 失败: %v", calc.Mrid, err)

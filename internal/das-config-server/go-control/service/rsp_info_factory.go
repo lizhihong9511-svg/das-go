@@ -20,11 +20,12 @@ func NewRspInfoFactory() *RspInfoFactory {
 func (f *RspInfoFactory) CreateCtrlRspInfo(reqInfo *model.CtrlReqInfo, resultReason *model.YKResultReason) *model.CtrlRspInfo {
 	rspInfo := &model.CtrlRspInfo{
 		RspInfo: model.RspInfo{
-			Result: resultReason.YKResult.Value(),
-			Reason: resultReason.Reason,
-			Code:   reqInfo.Code,
-			Time:   reqInfo.Time,
-			UUID:   reqInfo.UUID,
+			Result:  resultReason.YKResult.Value(),
+			Reason:  resultReason.Reason,
+			Code:    reqInfo.Code,
+			Time:    reqInfo.Time,
+			UUID:    reqInfo.UUID,
+			FaultId: reqInfo.FaultID,
 		},
 	}
 
@@ -226,7 +227,7 @@ func (f *RspInfoFactory) fillRspInfoCommonFields(rspInfo model.RspInfoCarrier, t
 		r.Operator = taskInfo.Operator
 		r.UUID = taskInfo.UUID
 		r.Token = taskInfo.Token
-		r.FaultId = ""
+		r.FaultId = taskInfo.FaultID // 原样带回请求中的 faultId（此前硬编码空串导致前端拿不到）
 		r.Time = now
 		r.Result = config.YKRspResultSuccess
 		r.Reason = ""

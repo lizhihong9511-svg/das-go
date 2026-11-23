@@ -21,24 +21,25 @@ const (
 
 // TControlTicket mapped from table <t_control_ticket>
 type TControlTicket struct {
-
 	// 程并控票id
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:程并控票id" json:"id" valid:"id"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:程并控票id" json:"id" valid:"id"`
 	// 程并控票名
-	Name sql.NullString `gorm:"column:name;comment:程并控票名" json:"name" valid:"name"`
+	Name sql.NullString `gorm:"column:name;size:255;type:varchar(255);comment:程并控票名" json:"name" valid:"name"`
 	// 程并控票描述
-	Description sql.NullString `gorm:"column:description;comment:程并控票描述" json:"description" valid:"description"`
+	Description sql.NullString `gorm:"column:description;size:255;type:varchar(255);comment:程并控票描述" json:"description" valid:"description"`
 	// 票类型,1:并控;2:程控:3:群控;默认1
 	// Required: true
-	Type int32 `gorm:"column:type;not null;default:1;comment:票类型,1:并控;2:程控:3:群控;默认1" json:"type" valid:"type"`
+	Type int32 `gorm:"column:type;type:INTEGER;not null;default:1;comment:票类型,1:并控;2:程控:3:群控;默认1" json:"type" valid:"type"`
 	// 所属厂站标识
-	StationMrid sql.NullString `gorm:"column:station_mrid;comment:所属厂站标识" json:"stationMrid" valid:"stationMrid"`
+	StationMrid sql.NullString `gorm:"column:station_mrid;size:255;type:varchar(255);comment:所属厂站标识" json:"stationMrid" valid:"stationMrid"`
 	// 子区域标识
-	SubRegionMrid sql.NullString `gorm:"column:sub_region_mrid;comment:子区域标识" json:"subRegionMrid" valid:"subRegionMrid"`
-	Conditions    sql.NullString `gorm:"column:conditions" json:"conditions" valid:"conditions"`
+	SubRegionMrid sql.NullString `gorm:"column:sub_region_mrid;size:255;type:varchar(255);comment:子区域标识" json:"subRegionMrid" valid:"subRegionMrid"`
+	// 条件
+	Conditions sql.NullString `gorm:"column:conditions;type:text;json:"conditions" valid:"conditions"`
 	// 票关联遥控点(yk1=1;yk2=1;yk3=0)
-	Content sql.NullString `gorm:"column:content;comment:票关联遥控点(yk1=1;yk2=1;yk3=0)" json:"content" valid:"content"`
+	Content sql.NullString `gorm:"column:content;type:text;comment:票关联遥控点(yk1=1;yk2=1;yk3=0)" json:"content" valid:"content"`
+
 }
 
 // TableName TControlTicket's table name

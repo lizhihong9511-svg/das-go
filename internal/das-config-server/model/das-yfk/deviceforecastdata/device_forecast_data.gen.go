@@ -24,13 +24,13 @@ type DeviceForecastData struct {
 
 	// Required: true
 	ID             int64          `gorm:"column:id;primaryKey;autoIncrement:false" json:"id,string" valid:"id"`
-	DeviceID       sql.NullString `gorm:"column:device_id" json:"deviceID" valid:"deviceID"`
+	DeviceID       sql.NullString `gorm:"column:device_id;size:256" json:"deviceID" valid:"deviceID"`
 	PredictedTime  sql.NullTime   `gorm:"column:predicted_time" json:"predictedTime" valid:"predictedTime"`
 	PredictedValue sql.RawBytes   `gorm:"column:predicted_value" json:"predictedValue" valid:"predictedValue"`
 	CreatedAt      sql.NullInt64  `gorm:"column:created_at" json:"createdAt" valid:"createdAt"`
-	CreatedBy      sql.NullString `gorm:"column:created_by" json:"createdBy" valid:"createdBy"`
+	CreatedBy      sql.NullString `gorm:"column:created_by;size:256" json:"createdBy" valid:"createdBy"`
 	UpdatedAt      sql.NullInt64  `gorm:"column:updated_at" json:"updatedAt" valid:"updatedAt"`
-	UpdatedBy      sql.NullString `gorm:"column:updated_by" json:"updatedBy" valid:"updatedBy"`
+	UpdatedBy      sql.NullString `gorm:"column:updated_by;size:256" json:"updatedBy" valid:"updatedBy"`
 }
 
 // TableName DeviceForecastData's table name

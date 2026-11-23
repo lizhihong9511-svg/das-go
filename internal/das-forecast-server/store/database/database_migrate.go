@@ -5,10 +5,10 @@
 package database
 
 import (
-	"fmt"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/actualweatherdata"
+	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/coldstartmodel"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/flywayschemahistory"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastaccuracyrecord"
 	"git.utapp.cn/das-go/internal/das-forecast-server/model/forecast/forecastdata"
@@ -30,29 +30,13 @@ import (
 //
 // 冷启动写入路径：其他历史月可由定时任务 / Import 触发 AutoMigrate 兜底建表。
 func migrateDatabase(db *gorm.DB) error {
-	// forecast_accuracy_record 在 AutoMigrate 之前先清理历史重复行。
-	//
-	// 背景：该表新增了 (stat_date, mrid, model_type, algorithm_type) 复合唯一索引，
-	// 而旧版本写入侧用的是普通 Create（无 ON CONFLICT），任务重跑 / 补数重算会留下重复行。
-	// GORM AutoMigrate 为已有表补建唯一索引时，若库中已存在违反唯一约束的数据，
-	// 会直接报错并导致整个迁移失败（进而服务启动失败）。
-	// 因此必须先按唯一键去重（保留每组 id 最大、即最新写入的一条），再建索引。
-	if err := dedupForecastAccuracyRecord(db); err != nil {
-		return err
-	}
 
 	if err := db.AutoMigrate(
 		&flywayschemahistory.FlywaySchemaHistory{},
 		&tbaseforecastmodel.TBaseForecastModel{},
 		&forecastaccuracyrecord.ForecastAccuracyRecord{},
+		&coldstartmodel.ColdStartModel{},
 	); err != nil {
-		return err
-	}
-
-	// 手动建唯一索引：保证 (stat_date, mrid, model_type, algorithm_type) 唯一，
-	// 同一模型 + 台账 + 日期只允许一条准确率记录。
-	// 必须在上面的去重清理之后执行，否则重复数据会导致建索引失败。
-	if err := forecastaccuracyrecord.EnsureUniqueIndex(db); err != nil {
 		return err
 	}
 
@@ -81,9 +65,12 @@ func migrateDatabase(db *gorm.DB) error {
 			return err
 		}
 		// 手动建唯一索引：避开 GORM hardcoded uniqueIndex tag 跨月表同名冲突
-		// （SQLite 索引名 schema-wide 唯一）。
+		// （SQLite / 达梦 DM8 的索引名是 schema 级唯一）。
+		// 索引 DDL 由 dbindex.EnsureUniqueIndex 统一适配各方言。
+		// 索引仅作并发兜底（业务语义由"先删后插"保证），
+		// 建不上不应阻断服务启动，记录告警后继续。
 		if err := forecastweatherdata.EnsureUniqueIndex(db, suffix); err != nil {
-			return err
+			log.Warnf("创建唯一索引失败(不影响业务, 建议人工核查) table=%s: %v", tableName, err)
 		}
 	}
 
@@ -98,8 +85,9 @@ func migrateDatabase(db *gorm.DB) error {
 			return err
 		}
 		// 手动建唯一索引（同上，跨月表避免索引名冲突）。
+		// 索引仅作并发兜底，建不上不阻断启动。
 		if err := actualweatherdata.EnsureUniqueIndex(db, suffix); err != nil {
-			return err
+			log.Warnf("创建唯一索引失败(不影响业务, 建议人工核查) table=%s: %v", tableName, err)
 		}
 	}
 
@@ -116,57 +104,10 @@ func migrateDatabase(db *gorm.DB) error {
 			return err
 		}
 		// 手动建唯一索引（同上，跨月表避免索引名冲突）。
+		// 索引仅作并发兜底，建不上不阻断启动。
 		if err := historyrealdata.EnsureUniqueIndex(db, suffix); err != nil {
-			return err
+			log.Warnf("创建唯一索引失败(不影响业务, 建议人工核查) table=%s: %v", tableName, err)
 		}
 	}
-	return nil
-}
-
-// dedupForecastAccuracyRecord 清理 forecast_accuracy_record 表内的历史重复行。
-//
-// 唯一键：(stat_date, mrid, model_type, algorithm_type)。
-// 保留策略：每组保留 create_time_stamp 最大的一条（最新计算结果）；
-// create_time_stamp 相同时保留 id 字典序最大的一条，保证结果确定、可重复执行。
-//
-// 存在的原因：加唯一索引前，写入侧用普通 Create，任务重跑会留下重复行；
-// 而 AutoMigrate 建唯一索引时遇到重复数据会直接失败，进而阻塞服务启动。
-// 故必须在 AutoMigrate 之前先清理。
-func dedupForecastAccuracyRecord(db *gorm.DB) error {
-	table := forecastaccuracyrecord.TableNameForecastAccuracyRecord
-
-	// 表不存在时无需清理（首次启动会由 AutoMigrate 建表）。
-	if !db.Migrator().HasTable(table) {
-		return nil
-	}
-
-	// 探测是否存在重复组；无重复则直接返回，避免不必要的写操作与锁竞争。
-	var dupCount int64
-	if err := db.Table(table).
-		Select("COUNT(*)").
-		Group("stat_date, mrid, model_type, algorithm_type").
-		Having("COUNT(*) > 1").
-		Count(&dupCount).Error; err != nil {
-		return fmt.Errorf("检查 %s 重复数据失败: %w", table, err)
-	}
-	if dupCount == 0 {
-		return nil
-	}
-	log.Warnf("%s 存在 %d 组重复数据（唯一键: stat_date + mrid + model_type + algorithm_type），"+
-		"建唯一索引前先保留每组最新一条并删除其余", table, dupCount)
-
-	// SQLite / MySQL 通用写法：借助子查询保留每组最大行，其余删除。
-	// 用 id 做兜底排序键，保证同一组内 create_time_stamp 相同时结果稳定。
-	keepCond := fmt.Sprintf(
-		"%s NOT IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER ("+
-			"PARTITION BY stat_date, mrid, model_type, algorithm_type "+
-			"ORDER BY create_time_stamp DESC, id DESC) AS rn FROM %s) t WHERE t.rn = 1)",
-		"id", table)
-
-	res := db.Exec(fmt.Sprintf("DELETE FROM %s WHERE %s", table, keepCond))
-	if res.Error != nil {
-		return fmt.Errorf("清理 %s 重复数据失败: %w", table, res.Error)
-	}
-	log.Infof("%s 重复数据清理完成, 删除 %d 条", table, res.RowsAffected)
 	return nil
 }

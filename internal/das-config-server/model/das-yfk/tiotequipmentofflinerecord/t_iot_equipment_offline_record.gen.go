@@ -19,10 +19,11 @@ const (
 type TIotEquipmentOfflineRecord struct {
 
 	// Required: true
-	Mrid         string         `gorm:"column:mrid;primaryKey;autoIncrement:false" json:"mrid" valid:"mrid"`
-	DeviceMrid   sql.NullString `gorm:"column:device_mrid" json:"deviceMrid" valid:"deviceMrid"`
-	OfflineStart sql.NullTime   `gorm:"column:offline_start" json:"offlineStart" valid:"offlineStart"`
-	OfflineEnd   sql.NullTime   `gorm:"column:offline_end" json:"offlineEnd" valid:"offlineEnd"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
+	DeviceMrid sql.NullString `gorm:"column:device_mrid;size:255;type:varchar(255);comment:设备mrid" json:"deviceMrid" valid:"deviceMrid"`
+	OfflineStart sql.NullTime `gorm:"column:offline_start;comment:离线开始时间" json:"offlineStart" valid:"offlineStart"`
+	OfflineEnd sql.NullTime `gorm:"column:offline_end;comment:离线结束时间" json:"offlineEnd" valid:"offlineEnd"`
+
 }
 
 // TableName TIotEquipmentOfflineRecord's table name

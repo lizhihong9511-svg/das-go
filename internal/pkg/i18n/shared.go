@@ -511,6 +511,7 @@ func (s *SharedServer) Bind(router *gin.Engine) {
 		c.Next()
 	})
 	group.Use(dasmiddleware.RequestIDMiddleware())
+	group.POST("/json/translate", s.translateJSON)
 	group.GET("/rules", func(c *gin.Context) {
 		service := c.Query("serviceCode")
 		if !s.allowService(c, service) {

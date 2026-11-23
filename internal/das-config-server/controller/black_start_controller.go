@@ -3,6 +3,7 @@ package controller
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/black_strat"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/das-config-server/constant"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/pkg/response"
@@ -27,6 +28,10 @@ func InstallBlackStartRouter(router *gin.Engine) {
 	g.GET("/queryProcessPage", blackStartCtrl.QueryProcessPage)
 	g.GET("/queryHistoryByProcess", blackStartCtrl.queryHistoryByProcess)
 	g.GET("/downProcess", blackStartCtrl.DownProcess)
+	//手动开启黑启动流程避免出现通讯异常
+	g.GET("/startBlackStart", blackStartCtrl.StartBlackStart)
+	//手动开启并网流程
+	g.GET("/startGridConnection", blackStartCtrl.StartGridConnection)
 }
 
 type BlackStartController struct {
@@ -219,4 +224,38 @@ func (c BlackStartController) DownProcess(context *gin.Context) {
 		return
 	}
 	response.WriteYfkResponse(context, nil, res)
+}
+
+// StartBlackStart 手动触发黑启动流程。
+// 流程本身耗时较长（分钟级），接口只做"受理 + 立即返回"，实际执行在后台进行。
+func (c BlackStartController) StartBlackStart(context *gin.Context) {
+	microgridMrid := context.Query("microgridMrid")
+	err := c.blackStartService.StartBlackStart(context.Request.Context(), microgridMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, false)
+		return
+	}
+	response.WriteYfkResponse(context, nil, &black_strat.AsyncProcessResultVO{
+		MicrogridMrid: microgridMrid,
+		ProcessType:   constant.TaskTypeOffGrid,
+		Accepted:      true,
+		Message:       "黑启动流程已受理，正在后台执行",
+	})
+}
+
+// StartGridConnection 手动触发并网流程。
+// 流程本身耗时较长（分钟级），接口只做"受理 + 立即返回"，实际执行在后台进行。
+func (c BlackStartController) StartGridConnection(context *gin.Context) {
+	microgridMrid := context.Query("microgridMrid")
+	err := c.blackStartService.StartGridConnection(context.Request.Context(), microgridMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, false)
+		return
+	}
+	response.WriteYfkResponse(context, nil, &black_strat.AsyncProcessResultVO{
+		MicrogridMrid: microgridMrid,
+		ProcessType:   constant.TaskTypeOnGrid,
+		Accepted:      true,
+		Message:       "并网流程已受理，正在后台执行",
+	})
 }

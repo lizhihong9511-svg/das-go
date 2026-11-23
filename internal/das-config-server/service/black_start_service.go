@@ -56,6 +56,15 @@ import (
 // 关键状态上报：publishUploadMsg (主站遥信上送) + publishAlarmMsg (告警NATS)。
 // 关键数据持久化：saveHistory (t_black_start_history 表，含 StepOne/SmallStepXxx/RestoreInfo 等)。
 // =====================================================
+// adjustVoltageStateItem 单个储能的累进调压基准记录。
+type adjustVoltageStateItem struct {
+	// voltage 最近一次调压成功后下发的目标电压(V)
+	voltage float64
+	// powerAreaMrid 该储能所属微网，用于流程结束后按微网维度清理基准
+	//（不同微网的并网流程可能并发执行，不能整表清空）
+	powerAreaMrid string
+}
+
 type blackStartService struct {
 	srv               srv_interface.Service
 	redisCli          *redis.Redis
@@ -64,11 +73,20 @@ type blackStartService struct {
 	controllerService *controlService.ControlService
 	timeout           int64
 	setWaitTime       int64
+	zwWaitTime        int64
+	hfWaitTime        int64
 	// runningProcesses 以 powerAreaMrid（微网）作为 key，
 	// 不论离/并网流程，谁先拿到同一微网的 token 谁就执行；后续同微网流程直接跳过并打日志。
 	// 这样能避免离/并网流程同时对储能/光伏/负荷下发冲突指令。
 	runningProcesses map[string]bool
-	mu               sync.RWMutex
+	// adjustVoltageState 记录并网调压过程中各储能的累进调压基准电压(V)：
+	//   key   = 储能设备 mrid
+	//   value = 最近一次调压成功后下发的目标电压 + 所属微网
+	// 首次调压以初始电压 ConstructInitVoltage(400V) 为基准；
+	// 之后每轮在上一轮记录的结果上继续加减步长(±5V)，实现"每次调节记录结果、下次在此基础上加减"；
+	// 整个并网流程走完后由 resetAdjustVoltageState 清除该记录（只清基准、不下发复归指令）。
+	adjustVoltageState map[string]adjustVoltageStateItem
+	mu                 sync.RWMutex
 }
 
 // newBlackStartService 黑启动服务构造器。
@@ -87,8 +105,10 @@ func newBlackStartService(srv srv_interface.Service) (srv_interface.BlackStartSe
 	if ctrlSvc == nil {
 		return nil, fmt.Errorf("黑启动服务获取ControlService失败: 请先调用InitControlService完成初始化")
 	}
-	timeout := viper.GetInt64("microgrid.blackStart.time")
-	setWaitTime := viper.GetInt64("microgrid.blackStart.setWaitTime")
+	timeout := getBlackStartConfigInt("microgrid.blackStart.time", defaultBlackStartTimeout)
+	setWaitTime := getBlackStartConfigInt("microgrid.blackStart.setWaitTime", defaultBlackStartSetWaitTime)
+	zwWaitTime := getBlackStartConfigInt("microgrid.blackStart.zwWaitTime", defaultBlackStartZwWaitTime)
+	hfWaitTime := getBlackStartConfigInt("microgrid.blackStart.hfWaitTime", defaultBlackStartHfWaitTime)
 	if mqttclient.Cli == nil {
 		return nil, fmt.Errorf("黑启动服务MQTT客户端未初始化")
 	}
@@ -98,14 +118,17 @@ func newBlackStartService(srv srv_interface.Service) (srv_interface.BlackStartSe
 		log.Warnf("黑启动服务获取NATS客户端失败，告警推送功能将不可用: %v", err)
 	}
 	return &blackStartService{
-		srv:               srv,
-		redisCli:          redisCli,
-		mqttCli:           mqttclient.Cli,
-		natsCli:           client,
-		controllerService: ctrlSvc,
-		timeout:           timeout,
-		setWaitTime:       setWaitTime,
-		runningProcesses:  make(map[string]bool),
+		srv:                srv,
+		redisCli:           redisCli,
+		mqttCli:            mqttclient.Cli,
+		natsCli:            client,
+		controllerService:  ctrlSvc,
+		timeout:            timeout,
+		setWaitTime:        setWaitTime,
+		zwWaitTime:         zwWaitTime,
+		hfWaitTime:         hfWaitTime,
+		runningProcesses:   make(map[string]bool),
+		adjustVoltageState: make(map[string]adjustVoltageStateItem),
 	}, nil
 }
 
@@ -170,6 +193,7 @@ const (
 	CtrlValueOpen          = 1     // 开启/合闸
 	CtrlValueClose         = 0     // 关闭/分闸
 	CtrlValueConstruct     = 3     // 构网值
+	CtrlPQValueConstruct   = 4     // PQ模式
 	ConstructInitVoltage   = 400.0 // 构网初始化电压值 400v
 	ConstructInitFrequency = 50.0  //构网初始化频率值
 	ConstructInitPower     = 1.0   //构网初始化功率
@@ -198,10 +222,38 @@ const (
 	//储能调压阈值
 	StorageMaxVoltage = 440.0 //储能最大电压
 	StorageMinVoltage = 340.0 //储能最小电压
+	//储能调压步长：单次调压最多调整 10V，压差较大时由外层调压循环逐步逼近目标电压
+	StorageVoltageStep = 10.0
 
 	// saveHistory 落库独立超时（保护主流程 10 分钟总超时被取消时仍能留痕）
 	saveHistoryTimeout = 5 * time.Second
+
+	// blackStartAsyncTimeout 接口触发后台流程的兜底超时，防止 goroutine 卡死泄漏
+	blackStartAsyncTimeout = 30 * time.Minute
+
+	// 黑启动配置项默认值（配置文件中未配置或配置为非正数时使用）
+	defaultBlackStartTimeout     int64 = 5   //microgrid.blackStart.time 黑启动故障自愈超时(秒)
+	defaultBlackStartSetWaitTime int64 = 1   //microgrid.blackStart.setWaitTime 储能启动等待(秒)
+	defaultBlackStartZwWaitTime  int64 = 150 //microgrid.blackStart.zwWaitTime 转为等待(秒)组网时间
+	defaultBlackStartHfWaitTime  int64 = 5   //microgrid.blackStart.hfWaitTime 转为等待(秒)塑壳指令间隔
 )
+
+// getBlackStartConfigInt 读取黑启动相关配置项，未配置或配置为非正数时返回默认值。
+//
+// 兜底原因：
+//  1. 部署环境可能缺少 microgrid.blackStart 配置段，此时 viper 读出来是 0；
+//  2. timeout=0 会让主流程 ctx 立即过期，流程刚起就全被取消；
+//     setWaitTime=0 / zwWaitTime=0 会让等待环节完全失效，设备还没动作就下发下一步指令。
+//
+// 因此这里统一按"非正数视为无效配置"处理，回落到默认值并打印日志，便于现场定位。
+func getBlackStartConfigInt(key string, defaultValue int64) int64 {
+	value := viper.GetInt64(key)
+	if value <= 0 {
+		log.Warnf("黑启动配置项 %s 未配置或配置值无效(%d), 使用默认值 %d", key, value, defaultValue)
+		return defaultValue
+	}
+	return value
+}
 
 // HandleMQTTMessage 处理并网开始下发的MQTT消息
 func (b *blackStartService) HandleMQTTMessage(payload string) error {
@@ -380,6 +432,86 @@ func (b *blackStartService) QueryHistory(c context.Context, dto black_strat.Blac
 	return blackStrat, nil
 }
 
+// isProcessRunning 判断指定 key（开关 Mrid 或微网 Mrid）的流程是否正在执行。
+// 用于接口层"重复触发"的前置校验，避免同一微网/开关并发跑流程。
+func (b *blackStartService) isProcessRunning(key string) bool {
+	if key == "" {
+		return false
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.runningProcesses[key]
+}
+
+// runAsyncProcess 在后台 goroutine 中执行长耗时流程，调用方立即返回。
+//
+// 关键点：
+//  1. 使用 context.Background() 脱离请求上下文：
+//     gin 的 *gin.Context 在请求结束后会被回收复用，若在 goroutine 中继续使用会读到脏数据；
+//     且客户端断开不应中断已在执行的应急流程（流程内部各步骤已有自己的超时控制）。
+//     同时叠加 30 分钟兜底超时，防止 goroutine 因流程卡死而永久泄漏
+//     （与 uiot_yx_consumer 中黑启动离网流程的既有做法保持一致）。
+//  2. panic 兜底：后台 goroutine 内 panic 若不 recover 会直接导致整个进程崩溃。
+func (b *blackStartService) runAsyncProcess(processName, microgridMrid string, fn func(ctx context.Context)) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), blackStartAsyncTimeout)
+		defer cancel()
+		defer func() {
+			if r := recover(); r != nil {
+				log.Errorf("%s流程后台执行 panic: microgridMrid=%s, panic=%v, stack: %s", processName, microgridMrid, r, debug.Stack())
+			}
+		}()
+		start := time.Now()
+		fn(ctx)
+		log.Infof("%s流程后台执行结束: microgridMrid=%s, 耗时=%s", processName, microgridMrid, time.Since(start))
+	}()
+}
+
+// StartBlackStart 手动触发黑启动（离网）流程，触发后立即返回，流程在后台执行。
+//
+// 说明：黑启动流程是分钟级长流程（跳闸等待、储能构网、恢复负荷/光伏），
+// 若在 HTTP 请求内同步执行会长时间占用连接并可能被网关判定超时，
+// 因此本方法只做"前置校验 + 受理"，真正的流程放到后台 goroutine 中执行。
+func (b *blackStartService) StartBlackStart(c context.Context, microgridMrid string) error {
+	if microgridMrid == "" {
+		return errors.WithCode(code.ErrBusinessCode, "微网Mrid不能为空")
+	}
+	log.Warnf("开始手动执行黑启动流程：microgridMrid=%s", microgridMrid)
+	var gridConnectedSwitchs []*tbaseequipment.TBaseEquipment
+	//查询所有FTU，是否为聚合体来判断是否是并网开关
+	err := b.srv.Store().GetGORMDB().WithContext(c).Model(&tbaseequipment.TBaseEquipment{}).Where("power_area_mrid = ?", microgridMrid).
+		Where("equipment_type = ?", 10007).Where("aggregate = ?", 1).Find(&gridConnectedSwitchs).Error
+	if err != nil {
+		log.Errorf("查询并网开关失败: %v", err)
+		return err
+	}
+	if len(gridConnectedSwitchs) == 0 {
+		log.Errorf("没有找到并网开关,无法进行储能黑启动！microgridMrid=%s", microgridMrid)
+		return errors.WithCode(code.ErrBusinessCode, "没有找到并网开关，无法进行储能黑启动")
+	}
+	//过滤脏数据与"流程已在执行中"的开关，避免后台流程启动后被直接跳过
+	switches := make([]string, 0, len(gridConnectedSwitchs))
+	for _, dev := range gridConnectedSwitchs {
+		if dev == nil || dev.Mrid == "" {
+			continue
+		}
+		if b.isProcessRunning(dev.Mrid) {
+			log.Warnf("开关 %s 的离网流程已在执行中，本次黑启动触发跳过该开关", dev.Mrid)
+			continue
+		}
+		switches = append(switches, dev.Mrid)
+	}
+	if len(switches) == 0 {
+		return errors.WithCode(code.ErrBusinessCode, "没有可执行的并网开关（流程已在执行中或台账数据无效）")
+	}
+	// 后台执行：多个开关按顺序串行执行（与同步版本行为一致，避免同一微网并发下发冲突指令）
+	b.runAsyncProcess("黑启动", microgridMrid, func(ctx context.Context) {
+		for _, switchMrid := range switches {
+			b.OfflineProcess(ctx, switchMrid)
+		}
+	})
+	return nil
+}
 func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string) {
 	//离网流程发起
 	if switchMrid == "" {
@@ -490,11 +622,6 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		log.Errorf("黑启动延迟被取消，跳过后续流程")
 		return
 	}
-	// 2. 黑启动校验条件：检查并网开关状态是否恢复，以及电压是否正常
-	ok := b.checkSwitchOfflineCondition(c, switchMrid)
-	if !ok {
-		return
-	}
 	b.saveRecord(c, blackStartProcess)
 	//如果达到触发条件开始黑启动流程
 	//初始化黑启动历史记录载体
@@ -512,7 +639,28 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		RecordTime:     now.Format("2006-01-02 15:04:05"),
 		RecordTimeUnix: now.UnixMilli(),
 	}
-
+	// 2. 黑启动校验条件：检查并网开关状态是否恢复，以及电压是否正常
+	ok, failInt := b.checkSwitchOfflineCondition(c, switchMrid)
+	if !ok {
+		log.Errorf("黑启动校验条件失败，跳过后续流程")
+		//组装故障开始消息并且发送给前端
+		startMsg := b.newOffStartGridMsg(equipmentEntity, constant.FaultBegins, constant.BlackStartCutOff, false)
+		startMsg.FailInt = failInt
+		startMsg.ProcessMrid = blackStartProcess.Mrid
+		history.StepOne = b.marshalMust(startMsg)
+		//推送整整个断面数据
+		if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_OFFGRID, 0, false, history); !mqRes {
+			log.Errorf("mqtt发布黑启动开始消息失败:%v", mqRes)
+		}
+		blackStartProcess.RecordEndTime = time.Now().Format(time.DateTime)
+		blackStartProcess.ProcessStatus = constant.Finished
+		blackStartProcess.ProcessDownReason = constant.BlackStartFailedNoReady
+		history.Result = constant.BlackStartFailedNoReady
+		b.saveRecord(c, blackStartProcess)
+		b.saveHistory(c, history)
+		return
+	}
+	log.Infof("黑启动校验条件成功,黑启动流程开始")
 	// ========== 步骤1：故障开始推送 ==========
 	//组装故障开始消息并且发送给前端
 	startMsg := b.newOffStartGridMsg(equipmentEntity, constant.FaultBegins, constant.BlackStartCutOff, true)
@@ -584,6 +732,10 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 		log.Errorf("mqtt发布储能构网控制指令消息失败:%v", mqRes)
 	}
 	log.Infof("调用储能构网控制指令成功")
+	//等待组网成功
+	waitDur = time.Duration(b.zwWaitTime) * time.Second
+	log.Infof("等待组网%s", waitDur)
+	SafeSleepWithCancel(c, waitDur)
 	// ========== 步骤4：恢复负荷与光伏 ==========
 	restoreInfo, restoreSuccess := b.RestorePowerAndPv(c, *equipmentEntity.PowerAreaMrid, BlackStartOffGrid, blackStartProcess.Mrid, history)
 	restoreMsg := b.newOffGridMsg(equipmentEntity, constant.BlackStartRecover, "", restoreSuccess, blackStartProcess.Mrid)
@@ -605,6 +757,23 @@ func (b *blackStartService) OfflineProcess(c context.Context, switchMrid string)
 	//离网成功,黑启动完成，通知自平衡开启
 	b.PublishBlackStartState(*equipmentEntity.PowerAreaMrid, BlackStartOffGrid, api.StepFinish, blackStartProcess.Mrid)
 	log.Infof("离网流程判断结束")
+}
+
+// StartGridConnection 手动触发并网流程，触发后立即返回，流程在后台执行。
+// 详细说明见 StartBlackStart 注释（同样使用 context.Background() 脱离请求上下文）。
+func (b *blackStartService) StartGridConnection(c context.Context, microgridMrid string) error {
+	if microgridMrid == "" {
+		return errors.WithCode(code.ErrBusinessCode, "微网Mrid不能为空")
+	}
+	if b.isProcessRunning(microgridMrid) {
+		log.Warnf("微网 %s 的并网/离网流程已在执行中，本次并网触发跳过", microgridMrid)
+		return errors.WithCode(code.ErrBusinessCode, "并网流程已在执行中，请勿重复触发")
+	}
+	log.Warnf("开始手动执行并网流程：microgridMrid=%s", microgridMrid)
+	b.runAsyncProcess("并网", microgridMrid, func(ctx context.Context) {
+		b.OnlineProcess(ctx, microgridMrid)
+	})
+	return nil
 }
 func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid string) {
 	// BUG 33 修复：原 OnlineProcess 直接用入参 microgridMrid 作为锁 key，
@@ -632,10 +801,17 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 	// 顺序不一致。如果 panic 发生在 unlock 之前（典型如 log 调用本身 panic），
 	// 则 runningProcesses 永远不会被清理，对应微网后续流程被永久拒之门外。
 	// 统一为：先 recover 捕获 + 记录日志，再 unlock 清理。
+	//
+	// 复位调压基准：整个流程走完后清除各储能的累进调压基准，
+	// 让下一次流程重新从 400V 起步。
+	// 注意：这里只复位本地基准，不向储能下发任何复归/复位指令——
+	// 储能电压的实际复位由黑启动流程自身的"初始电压"遥调/储能复归遥控完成。
+	// 放在 defer 里保证成功/失败/panic/超时等所有退出路径都会复位基准。
 	defer func() {
 		if r := recover(); r != nil {
 			log.Errorf("OnlineProcess 发生 panic: microgridMrid=%s, panic=%v, stack: %s", microgridMrid, r, debug.Stack())
 		}
+		b.resetAdjustVoltageState(microgridMrid)
 		b.mu.Lock()
 		delete(b.runningProcesses, microgridMrid)
 		b.mu.Unlock()
@@ -809,9 +985,11 @@ func (b *blackStartService) OnlineProcess(c context.Context, microgridMrid strin
 		b.saveRecord(c, blackStartProcess)
 		//通知自平衡并网成功停止自平衡
 		b.PublishBlackStartState(powerAreaMrid, BlackStartOnGrid, api.StepFinish, blackStartProcess.Mrid)
+		log.Infof("并网成功开始恢复默认储能配置")
+		//并网成功后给储能恢复至PQ状态并且关机
+		b.restartStorage(c, microgridMrid)
 		return
 	}
-
 	// ========== 调压失败分支：步骤5（报告/上报主站/落库/通知自平衡） ==========
 	// 注：循环内部已经在 history 上写入了 SmallStepTwo/Three/Four（与调压/判断动画同步），
 	//     但 SmallStepSix（报告消息）属于收尾动作，由主方法在此统一写入后再 saveHistory。
@@ -880,7 +1058,7 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			// BUG 51 修复：原代码仅 i==1 才推送"压差已达标，跳过调压"消息给前端；
 			// i>1 循环里 skipAdjust 时静默等待，前端"调压中"状态机会卡死。
 			// 改为：每一轮 skipAdjust 都推送"本轮已达标，进入延时"消息，前端动画才能持续推进。
-			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, newRate, processMrid)
+			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, dU, processMrid)
 			cntyMsg.Success = true
 			history.SmallStepTwo = b.marshalMust(cntyMsg)
 			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID, 0, false, history); !mqRes {
@@ -890,12 +1068,24 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			log.Infof("压差未超过允许范围，进入延时等待,switchMrid:%s", switchMrid)
 		} else {
 			//压差超出允许范围，执行调压操作
-			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, newRate, processMrid)
+			cntyMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartTiaoYa, constant.BlackStartDelay, false, i, dU, processMrid)
 			cntyRes, cntyReq := b.CntyControl(c, equipmentEntity, i, &cntyType, processMrid)
 			cntyInfos = append(cntyInfos, cntyReq...)
 			if cntyRes {
 				log.Infof("调用储能调压控制指令成功,switchMrid:%s", switchMrid)
 				cntyMsg.Success = true
+				//每次调压完成等待5s等待并网开关遥测数据上送
+				waitDur := 5 * time.Second
+				log.Infof("等待%s", waitDur)
+				if !SafeSleepWithCancel(c, waitDur) {
+					return &black_strat.VoltageAdjustResult{
+						Success:     false,
+						Iter:        i,
+						VoltageRate: newRate,
+						CntyInfos:   cntyInfos,
+						CntyType:    cntyType,
+					}
+				}
 			} else {
 				cntyMsg.Success = false
 				log.Infof("调用储能调压控制指令失败,switchMrid:%s", switchMrid)
@@ -907,7 +1097,7 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			}
 		}
 
-		delayMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartDelay, constant.BlackStartJudge, true, i, newRate, processMrid)
+		delayMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartDelay, constant.BlackStartJudge, true, i, dU, processMrid)
 		// 等待5s
 		waitDur := 5 * time.Second
 		log.Infof("等待%s", waitDur)
@@ -935,7 +1125,7 @@ func (b *blackStartService) runVoltageAdjustLoop(c context.Context, equipmentEnt
 			log.Errorf("mqtt发布并网延迟消息失败,switchMrid:%s", switchMrid)
 		}
 		swPos := b.getSwitchPosition(c, switchMrid)
-		judgeMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartJudge, "", false, i, newRate, processMrid)
+		judgeMsg := b.newOnGridMsg(equipmentEntity, constant.BlackStartJudge, "", false, i, dU, processMrid)
 		judgeMsg.ResultI = i
 		judgeMsg.ResultYc = dU
 		// BUG 修复：getSwitchPosition 在 redis 读取失败时返回 -1，原代码 -1 != SwitchOn 会进入"分闸未合"分支继续重试，
@@ -1277,6 +1467,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_Construct, 0, false, gwReq); !mqRes {
 				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s, mqRes=%v", microgridMrid, mqRes)
 			}
+			cngwReq = append(cngwReq, gwReq)
 			continue
 		}
 		// 储能构网遥调指令分 4 批次依次下发（VSG 模式 / 初始电压 / 初始频率 / 初始功率），
@@ -1315,7 +1506,35 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 				log.Errorf("mqtt发布储能构网消息失败, microgridMrid:%s, mqRes=%v", microgridMrid, mqRes)
 			}
 		}
-
+		//下发储能复归遥控点
+		var ykfgReq model.CtrlReqInfo
+		ykfgReq.Code = YkCode
+		ykfgReq.Operator = Operator
+		ykfgReq.UUID = utils.GenerateSnowflakeIDStr()
+		ykfgReq.Time = time.Now().UnixMilli()
+		var ykfgInfos []model.CtrlReqData
+		for _, storageEquipment := range storageEquipments {
+			ykfgInfos = append(ykfgInfos, model.CtrlReqData{
+				MRID:         storageEquipment.Mrid + COLON + constant.StorageRestartCmd,
+				BatchGroupID: ykfgReq.UUID,
+				Value:        CtrlValueOpen,
+				Type:         CtrlTypeYK,
+			})
+		}
+		ykfgReq.Data = ykfgInfos
+		// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+		// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+		log.Infof("发送储能复归遥控指令 %v", ykfgInfos)
+		_ = b.controllerService.SendPwYkCmdSyn(c, ykfgReq)
+		//等待3s
+		// 等待TimeOut（提前配置的时间）
+		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
+		waitDur := time.Duration(1) * time.Second
+		log.Infof("等待储能启动%s", waitDur)
+		// 使用安全的延迟处理，支持上下文取消
+		if !SafeSleepWithCancel(c, waitDur) {
+			return false, *cngwReqType, cngwReq
+		}
 		log.Infof("开始分批下发微网:%s 储能构网遥调指令", microgridMrid)
 		// 第 1 批：VSG 构网模式
 		if ok, reason := orderedSetCmd("VSG 构网模式", tyVSGDatas, reqVSGInfo); !ok {
@@ -1374,7 +1593,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 		syn := b.controllerService.SendPwYkCmdSyn(c, yksnReq)
 		// 等待TimeOut（提前配置的时间）
 		// 1. 等待预设遥信上送时间避免间隔太短遥信未上送
-		waitDur := time.Duration(b.setWaitTime) * time.Second
+		waitDur = time.Duration(b.setWaitTime) * time.Second
 		log.Infof("等待储能启动%s", waitDur)
 		// 使用安全的延迟处理，支持上下文取消
 		if !SafeSleepWithCancel(c, waitDur) {
@@ -1447,6 +1666,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 			vsg, res := utils.ParseYxIntValue(data2Map, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageVSGMOD)
 			if vsg != SwitchOn || !res {
 				ykRes = false
+				log.Infof("微网:%s 储能：%s构网遥信检查失败, 跳过本轮检查等待下次重试", microgridMrid, storageEquipment.Mrid)
 				if *cngwReqType == ControlSuccess {
 					*cngwReqType = ControlFailed
 				}
@@ -1469,6 +1689,7 @@ func (b *blackStartService) CngwControl(c context.Context, microgridMrid string,
 }
 
 // CntyControl 储能调压控制方法
+// 调压步长：单次调压最多调整 5V（StorageVoltageStep），压差较大时由外层调压循环逐步逼近目标电压。
 func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbaseequipment.TBaseEquipment, i int, cntyType *int, processMrid string) (bool, []black_strat.CntyReq) {
 	var cntyInfo []black_strat.CntyReq
 	// 显式 nil 检查，并先解引用出 powerAreaMrid 再传入 Where；history：传指针由 database/sql 兼容才不报错，对人不友好。
@@ -1516,10 +1737,15 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		ResultUg:      du,
 	}
 	var storageKeys = make([]string, 0)
+	// 记录本次各设备的调压目标值，遥调成功后再提交为"下一轮的加减基准"，
+	// 避免调压失败时基准被提前推进。
+	adjustTargets := make(map[string]float64)
 	for _, storageEquipment := range storageEquipments {
 		storageKeys = append(storageKeys, common_config.T_DT_YX+storageEquipment.Mrid+COLON+constant.StorageCommStatus)
-		ugRes := b.convertUg(c, storageEquipment.Mrid, du)
-		log.Infof("下发调压指令，设备: %s, 压差值: %v, 调压值: %v", storageEquipment.Name, du, ugRes)
+		// 单次调压步长限幅 5V：压差较大时按步长下发，由外层循环逐轮逼近目标电压
+		// 基准值为本设备上一轮调压的结果，首次为初始电压 400V
+		ugRes, step := b.convertUg(c, storageEquipment.Mrid, du)
+		log.Infof("下发调压指令，设备: %s, 压差值: %v(kV), 调压步长: %v(V), 调压目标值: %v(V)", storageEquipment.Name, du, step, ugRes)
 		//储能保护电压是340—440V
 		inRange := b.isStorageVoltageInRange(ugRes)
 		if !inRange {
@@ -1532,6 +1758,7 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		tyData.BatchGroupID = reqInfo.UUID
 		tyData.FloatValue = float32(ugRes)
 		tyDatas = append(tyDatas, tyData)
+		adjustTargets[storageEquipment.Mrid] = ugRes
 	}
 	//先判断储能是否通信正常
 	data1Map, err := utils.HPipGetData2Map(c, b.redisCli.Client, storageKeys)
@@ -1581,6 +1808,26 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 		}
 		return false, cntyInfo
 	}
+	//下发黑启动遥控使能遥控点
+	var yksnReq model.CtrlReqInfo
+	yksnReq.Code = YkCode
+	yksnReq.Operator = Operator
+	yksnReq.UUID = utils.GenerateSnowflakeIDStr()
+	yksnReq.Time = time.Now().UnixMilli()
+	var yksnOnInfos []model.CtrlReqData
+	for _, storageEquipment := range storageEquipments {
+		yksnOnInfos = append(yksnOnInfos, model.CtrlReqData{
+			MRID:         storageEquipment.Mrid + COLON + constant.StorageSynEnableCmd,
+			BatchGroupID: yksnReq.UUID,
+			Value:        CtrlValueClose,
+			Type:         CtrlTypeYK,
+		})
+	}
+	yksnReq.Data = yksnOnInfos
+	// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+	// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+	log.Infof("发送储能同步使能关闭遥控指令 %v", yksnReq)
+	b.controllerService.SendPwYkCmdSyn(c, yksnReq)
 	tyInfo.ReqInfo = reqInfo
 	tyInfo.Data = tyDatas
 	//发送遥调请求
@@ -1616,6 +1863,11 @@ func (b *blackStartService) CntyControl(c context.Context, equipmentEntity *tbas
 	}
 	cntyRes.Success = true
 	cntyRes.Reason = "遥调成功"
+	// 遥调成功后才提交调压基准：下一轮调压在该结果基础上继续加减 5V，
+	// 失败路径不推进基准，避免下次从错误基准继续累加。
+	for mrid, target := range adjustTargets {
+		b.updateAdjustVoltageState(mrid, target, powerAreaMrid)
+	}
 	if mqRes := utils.MqttPublishJSON(b.mqttCli, constant.UBLACKSTART_ONGRID_ADJUST, 0, false, cntyRes); !mqRes {
 		log.Errorf("mqtt发布储能调压消息失败, microgridMrid:%s, mqRes=%v", powerAreaMrid, mqRes)
 	}
@@ -1923,36 +2175,44 @@ func (b *blackStartService) newOnGridMsg(equip *tbaseequipment.TBaseEquipment, s
 }
 
 // checkSwitchOfflineCondition 读取实时遥信遥测，校验是否满足离网触发条件
-func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switchMrid string) bool {
+func (b *blackStartService) checkSwitchOfflineCondition(c context.Context, switchMrid string) (bool, int64) {
 	keySwitchPos := constant.T_DT_YX + switchMrid + COLON + constant.SwitchPos
 	keySwitchVoltage := constant.T_DT_YC + switchMrid + COLON + constant.Um //微网侧电压
 	keys := []string{keySwitchPos, keySwitchVoltage}
+	//等待遥信上送
+
+	waitDur := time.Duration(5) * time.Second
+	log.Infof("等待7405遥信上送%s", waitDur)
 	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, keys)
 	if err != nil {
 		log.Errorf("获取遥信遥测数据异常: %v", err)
-		return false
+		return false, 1
 	}
 
 	switchPos, res := utils.ParseYxIntValue(valueMap, keySwitchPos)
 	if !res {
 		// BUG 修复：原日志 err 是上层 redis 读取错误，与"解析"失败语义不一致；打印实际开关位置。
 		log.Errorf("解析开关位置遥信异常: switchMrid=%s, err=%v", switchMrid, err)
-		return false
+		return false, 1
 	}
 	switchVoltage, res := utils.ParseYcFloatValue(valueMap, keySwitchVoltage)
 	if !res {
 		log.Errorf("解析开关电压遥测异常: switchMrid=%s, err=%v", switchMrid, err)
-		return false
+		return false, 2
 	}
 	if switchPos == SwitchOn {
 		log.Infof("%s设备已闭合,故障已恢复", switchMrid)
-		return false
+		return false, 1
+	} else {
+		log.Infof("%s设备已分闸", switchMrid)
 	}
 	if switchVoltage > 0.5 { //无电压阈值
-		log.Infof("%s设备电压正常,请检查故障是否恢复", switchMrid)
-		return false
+		log.Infof("%s设备电压正常值为%s,请检查故障是否恢复", switchMrid, switchVoltage)
+		return false, 2
+	} else {
+		log.Infof("%s设备电压值为%s,故障已发送", switchMrid, switchVoltage)
 	}
-	return true
+	return true, 0
 }
 
 // saveHistory 统一保存黑启动历史记录。
@@ -2091,7 +2351,7 @@ func (b *blackStartService) calcVoltageDiffRate(c context.Context, gridMrid stri
 	}
 	//压差
 
-	diff := convertedUmValue - convertedUxValue
+	diff := convertedUxValue - convertedUmValue
 	dU := diff / TransformerRatio
 	var rate float64
 	if convertedUxValue != 0 { //系统侧电压不为0
@@ -2101,21 +2361,107 @@ func (b *blackStartService) calcVoltageDiffRate(c context.Context, gridMrid stri
 }
 
 // 发给储能电站的电压调整目标值为Ug’=Ug+dU
-func (b *blackStartService) convertUg(c context.Context, mrid string, du float64) float64 {
-	keyUg := constant.T_DT_YC + mrid + COLON + constant.Ug
-	valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, []string{keyUg})
-	if err != nil {
-		log.Errorf("获取400V储能母线电压异常: %v", err)
-		return 0
-	}
-	ugValue, resUg := utils.ParseYcFloatValue(valueMap, keyUg)
-	if !resUg {
-		log.Errorf("解析400V储能母线电压异常: %v", err)
-		return 0
-	}
+// 基准值采用"累进"方式：第一次以初始电压 ConstructInitVoltage(400V) 为基准下发；
+// 之后每轮调压成功后把本次结果记录下来，下一轮在该结果基础上继续加减步长（±5V）。
+// 这样压差较大时可以分多次逐步逼近目标，而不会每次都从 400V 重新算、导致下发值原地不动。
+// 单次步长仍按 StorageVoltageStep（5V）限幅，避免电压突变触发储能保护。
+// 返回值：调压目标电压(V)、本次实际调整步长(V)。
+func (b *blackStartService) convertUg(c context.Context, mrid string, du float64) (float64, float64) {
+	//keyUg := constant.T_DT_YC + mrid + COLON + constant.Ug
+	//valueMap, err := utils.HPipGetData2Map(c, b.redisCli.Client, []string{keyUg})
+	//if err != nil {
+	//	log.Errorf("获取400V储能母线电压异常: %v", err)
+	//	return 0, 0
+	//}
+	//ugValue, resUg := utils.ParseYcFloatValue(valueMap, keyUg)
+	//if !resUg {
+	//	log.Errorf("解析400V储能母线电压异常: %v", err)
+	//	return 0, 0
+	//}
+	// 基准电压：取本设备上一轮调压记录的结果；没有记录时以初始电压 400V 为基准。
+	ugValue := b.getAdjustVoltageState(mrid)
 	// dU 在 calcVoltageDiffRate 中是 kV 量纲，此处 Ug 是 V（400V母线），
 	// 故需要 ×1000 单位换算后再相加，得到 V 量纲的调压目标值。
-	return ugValue + du*1000
+	step := calcVoltageStep(du)
+	// 目标值必须落在储能保护电压区间内（340—440V）；越界时回收步长（不改变方向，回收后仍不超过 5V）。
+	// 基准本身已在区间外时不做回收，保持原语义：由 isStorageVoltageInRange 拦截跳过该设备。
+	if ugValue+step > StorageMaxVoltage && ugValue < StorageMaxVoltage {
+		step = math.Min(step, StorageMaxVoltage-ugValue)
+	} else if ugValue+step < StorageMinVoltage && ugValue > StorageMinVoltage {
+		step = math.Max(step, StorageMinVoltage-ugValue)
+	}
+	target := ugValue + step
+	return target, step
+}
+
+// getAdjustVoltageState 读取设备当前的调压基准电压(V)。
+// 首次调压（无记录）返回初始电压 ConstructInitVoltage(400V)。
+func (b *blackStartService) getAdjustVoltageState(mrid string) float64 {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if v, ok := b.adjustVoltageState[mrid]; ok {
+		return v.voltage
+	}
+	return ConstructInitVoltage
+}
+
+// updateAdjustVoltageState 更新设备调压基准电压(V)，作为下一轮加减的起点。
+// 同时记录所属微网，供流程结束后按微网维度清理基准。
+func (b *blackStartService) updateAdjustVoltageState(mrid string, voltage float64, powerAreaMrid string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.adjustVoltageState[mrid] = adjustVoltageStateItem{voltage: voltage, powerAreaMrid: powerAreaMrid}
+}
+
+// clearAdjustVoltageState 清除设备调压基准记录。
+func (b *blackStartService) clearAdjustVoltageState(mrid string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.adjustVoltageState, mrid)
+}
+
+// clearAdjustVoltageStateByPowerArea 清除指定微网下所有储能的调压基准记录。
+// 不同微网的并网流程可能并发执行，因此只能按微网维度清理，
+// 否则会误清其他微网正在进行的累进基准。
+func (b *blackStartService) clearAdjustVoltageStateByPowerArea(powerAreaMrid string) {
+	if powerAreaMrid == "" {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for mrid, item := range b.adjustVoltageState {
+		if item.powerAreaMrid == powerAreaMrid {
+			delete(b.adjustVoltageState, mrid)
+		}
+	}
+}
+
+// resetAdjustVoltageState 流程结束后复位累进调压基准。
+//
+// 只清除本地记录的累进基准，不向储能下发任何复归/复位指令：
+// 储能电压的实际复位由黑启动流程自身的"初始电压"遥调/储能复归遥控完成。
+// 这里仅负责让下一次流程重新从 ConstructInitVoltage(400V) 起步，
+// 避免基准跨流程残留、误差逐次累积。
+func (b *blackStartService) resetAdjustVoltageState(powerAreaMrid string) {
+	if powerAreaMrid == "" {
+		return
+	}
+	b.clearAdjustVoltageStateByPowerArea(powerAreaMrid)
+	log.Infof("累进调压基准已复位, 微网: %s, 下次调压从 %vV 起步", powerAreaMrid, ConstructInitVoltage)
+}
+
+// calcVoltageStep 计算单次调压步长（V 量纲）。
+// du 为压差（kV 量纲），×1000 换算为 V 后按 StorageVoltageStep（5V）限幅：
+// 单次调压最多调整 5V；du 为负表示需要降压，同样按 5V 限幅。
+func calcVoltageStep(du float64) float64 {
+	step := du * 1000
+	switch {
+	case step > StorageVoltageStep:
+		return StorageVoltageStep
+	case step < -StorageVoltageStep:
+		return -StorageVoltageStep
+	}
+	return step
 }
 
 // 判断压差是否符合正常区间，正负AllowedVoltageDiff 之间为正常压差
@@ -2164,13 +2510,14 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 		UCode = constant.UBLACKSTART_Recover
 		MainStep = stepPrefix + "_" + constant.BlackStartRestoreHeavyLoads
 	}
-	// 组装遥控报文
-	var ykReq model.CtrlReqInfo
-	ykReq.Code = YkCode
-	ykReq.Operator = Operator
-	ykReq.UUID = utils.GenerateSnowflakeIDStr()
-	ykReq.Time = time.Now().UnixMilli()
+	ykRes := true
 	for _, user := range area.ElectricityUser {
+		// 组装遥控报文
+		var ykReq model.CtrlReqInfo
+		ykReq.Code = YkCode
+		ykReq.Operator = Operator
+		ykReq.UUID = utils.GenerateSnowflakeIDStr()
+		ykReq.Time = time.Now().UnixMilli()
 		if user.BreakerMrid == "" {
 			continue
 		}
@@ -2187,16 +2534,19 @@ func (b *blackStartService) execCutLoadArea(c context.Context, area *black_strat
 			Value:        float64(ctrlValue),
 			Type:         CtrlTypeYK,
 		})
-	}
-	ykReq.Data = ctrlDatas
-	log.Infof("切除遥控报文：%v", ykReq)
-	syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
-	log.Infof("切除遥控结果：%v", syn)
-	ykRes := true
-	if syn == nil {
-		ykRes = false
-	} else {
-		ykRes = syn.Success
+		ykReq.Data = ctrlDatas
+		log.Infof("切除遥控报文：%v", ykReq)
+		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
+		log.Infof("切除遥控结果：%v", syn)
+		if syn == nil {
+			ykRes = false
+		} else {
+			ykRes = syn.Success
+		}
+		//每次控完一个塑壳等待5s
+		waitDur := time.Duration(b.hfWaitTime) * time.Second
+		log.Infof("等待塑壳指令下发%s", waitDur)
+		SafeSleepWithCancel(c, waitDur)
 	}
 	// 推送前端MQ用于展示动画
 	now := time.Now()
@@ -2369,90 +2719,132 @@ func (b *blackStartService) execUserPvCut(c context.Context, user *black_strat.B
 			power += val
 		}
 	}
-	//给绑定了塑壳断路器的用户下发遥控指令
-	if breaker != nil && len(breaker) > 0 {
-		// 组装单用户遥控指令
-		ctrlValue := ""
-		if isCut {
-			ctrlValue = constant.BreakerOffCmd
-		} else {
-			ctrlValue = constant.BreakerOnCmd
-		}
-		var ykReq model.CtrlReqInfo
-		ykReq.Code = YkCode
-		ykReq.Operator = Operator
-		ykReq.UUID = utils.GenerateSnowflakeIDStr()
-		ykReq.Time = time.Now().UnixMilli()
-		var ctrlDatas []model.CtrlReqData
-		for _, eq := range breaker {
-			ctrlDatas = append(ctrlDatas, model.CtrlReqData{
-				MRID:         eq.Mrid + COLON + ctrlValue,
-				Value:        float64(1),
-				BatchGroupID: ykReq.UUID,
-				Type:         CtrlTypeYK,
-			})
-		}
-		ykReq.Data = ctrlDatas
-		log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
-		syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
-		if syn == nil {
-			return false, "遥控无响应", power
-		}
-		if !syn.Success {
-			return false, syn.Reason, power
-		}
-	}
 	//给光伏下发遥调指令让其光伏发电功率为0
 	if equipPv != nil && len(equipPv) > 0 {
 		//组装调压指令遥调参数
-		var ytLimCtlInfo model.SetpointReqInfo
-		var ytLimValInfo model.SetpointReqInfo
-		var limCtlDatas []model.SetpointReqData
-		var limValDatas []model.SetpointReqData
-		var value float64
-		// 切除：0.0 恢复：50.0
+		// 切除：0.0 恢复：100.0
 		if isCut {
-			value = 0.0
+			//给绑定了塑壳断路器的用户下发遥控指令；如果有塑壳直接切塑壳不处理光伏
+			if breaker != nil && len(breaker) > 0 {
+				// 组装单用户遥控指令
+				ctrlValue := constant.BreakerOffCmd
+				for _, eq := range breaker {
+					var ykReq model.CtrlReqInfo
+					ykReq.Code = YkCode
+					ykReq.Operator = Operator
+					ykReq.UUID = utils.GenerateSnowflakeIDStr()
+					ykReq.Time = time.Now().UnixMilli()
+					var ctrlDatas []model.CtrlReqData
+					ctrlDatas = append(ctrlDatas, model.CtrlReqData{
+						MRID:         eq.Mrid + COLON + ctrlValue,
+						Value:        float64(1),
+						BatchGroupID: ykReq.UUID,
+						Type:         CtrlTypeYK,
+					})
+					ykReq.Data = ctrlDatas
+					log.Infof("用户:%s下发断路器遥控指令:%v", user.ElectricityUserName, ykReq)
+					syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
+					if syn == nil {
+						return false, "遥控无响应", power
+					}
+					if !syn.Success {
+						return false, syn.Reason, power
+					}
+					//每次控完一个塑壳等待5s
+					waitDur := time.Duration(b.hfWaitTime) * time.Second
+					log.Infof("等待塑壳指令下发%s", waitDur)
+					SafeSleepWithCancel(c, waitDur)
+				}
+			} else {
+				for _, eq := range equipPv {
+					reqInfo := model.ReqInfo{
+						Operator: Operator,
+						UUID:     utils.GenerateSnowflakeIDStr(),
+						Time:     time.Now().UnixMilli(),
+					}
+					var ytLimValInfo model.SetpointReqInfo
+					var limValDatas []model.SetpointReqData
+					ytLimValInfo.ReqInfo = reqInfo
+					var limValData model.SetpointReqData
+					limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
+					limValData.DecValue = 0.0
+					limValData.FloatValue = 0.0
+					limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
+					limValData.Type = CtrlTypeYTFloat
+					limValDatas = append(limValDatas, limValData)
+					ytLimValInfo.Data = limValDatas
+					//发送调压指令
+					log.Infof("用户:%s下发光伏设备:%s调节指令:%v", user.ElectricityUserName, eq.Name, ytLimValInfo)
+					syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
+					if syn == nil {
+						return false, "遥控无响应", power
+					}
+					if !syn.Success {
+						return false, syn.Reason, power
+					}
+				}
+			}
 		} else {
-			value = 50.0
-		}
-		reqInfo := model.ReqInfo{
-			Operator: Operator,
-			UUID:     utils.GenerateSnowflakeIDStr(),
-			Time:     time.Now().UnixMilli(),
-		}
-		ytLimCtlInfo.ReqInfo = reqInfo
-		ytLimValInfo.ReqInfo = reqInfo
-		for _, eq := range equipPv {
-			var limCtlData model.SetpointReqData
-			var limValData model.SetpointReqData
-			limCtlData.MRID = eq.Mrid + COLON + constant.PVLimSwitchCtl
-			limCtlData.Value = 1
-			limCtlData.BatchGroupID = ytLimCtlInfo.ReqInfo.UUID
-			limCtlData.Type = CtrlTypeYT
-			limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
-			limValData.DecValue = value
-			limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
-			limValData.Type = CtrlTypeYTFloat
-			limCtlDatas = append(limCtlDatas, limCtlData)
-			limValDatas = append(limValDatas, limValData)
-		}
-		ytLimCtlInfo.Data = limCtlDatas
-		ytLimValInfo.Data = limValDatas
-		//发送调压指令
-		syn := b.controllerService.SendSetCmdSyn(ytLimCtlInfo)
-		if syn == nil {
-			return false, "遥控无响应", power
-		}
-		if !syn.Success {
-			return false, syn.Reason, power
-		}
-		syn = b.controllerService.SendSetCmdSyn(ytLimValInfo)
-		if syn == nil {
-			return false, "遥控无响应", power
-		}
-		if !syn.Success {
-			return false, syn.Reason, power
+			//给绑定了塑壳断路器的用户下发遥控指令
+			if breaker != nil && len(breaker) > 0 {
+				// 组装单用户遥控指令
+				ctrlValue := constant.BreakerOnCmd
+				for _, eq := range breaker {
+					var ykReq model.CtrlReqInfo
+					ykReq.Code = YkCode
+					ykReq.Operator = Operator
+					ykReq.UUID = utils.GenerateSnowflakeIDStr()
+					ykReq.Time = time.Now().UnixMilli()
+					var ctrlDatas []model.CtrlReqData
+					ctrlDatas = append(ctrlDatas, model.CtrlReqData{
+						MRID:         eq.Mrid + COLON + ctrlValue,
+						Value:        float64(1),
+						BatchGroupID: ykReq.UUID,
+						Type:         CtrlTypeYK,
+					})
+					ykReq.Data = ctrlDatas
+					log.Infof("用户:%s下发断路器设备:%s遥控指令:%v", user.ElectricityUserName, eq.Name, ykReq)
+					syn := b.controllerService.SendPwYkCmdSyn(c, ykReq)
+					if syn == nil {
+						return false, "遥控无响应", power
+					}
+					if !syn.Success {
+						return false, syn.Reason, power
+					}
+					//每次控完一个等待5s
+					waitDur := time.Duration(b.hfWaitTime) * time.Second
+					log.Infof("等待塑壳指令下发%s", waitDur)
+					SafeSleepWithCancel(c, waitDur)
+				}
+			} else {
+				for _, eq := range equipPv {
+					reqInfo := model.ReqInfo{
+						Operator: Operator,
+						UUID:     utils.GenerateSnowflakeIDStr(),
+						Time:     time.Now().UnixMilli(),
+					}
+					var ytLimValInfo model.SetpointReqInfo
+					var limValDatas []model.SetpointReqData
+					ytLimValInfo.ReqInfo = reqInfo
+					var limValData model.SetpointReqData
+					limValData.MRID = eq.Mrid + COLON + constant.PVLimPowerValue
+					limValData.DecValue = 100.0
+					limValData.FloatValue = 100.0
+					limValData.BatchGroupID = ytLimValInfo.ReqInfo.UUID
+					limValData.Type = CtrlTypeYTFloat
+					limValDatas = append(limValDatas, limValData)
+					ytLimValInfo.Data = limValDatas
+					//发送限功率指令
+					log.Infof("用户:%s下发光伏设备:%s调节指令:%v", user.ElectricityUserName, eq.Name, ytLimValInfo)
+					syn := b.controllerService.SendSetCmdSyn(ytLimValInfo)
+					if syn == nil {
+						return false, "遥控无响应", power
+					}
+					if !syn.Success {
+						return false, syn.Reason, power
+					}
+				}
+			}
 		}
 	}
 	return true, "", power
@@ -2993,4 +3385,175 @@ func (b *blackStartService) QueryByProcess(c *gin.Context, dto black_strat.Black
 		return nil, errors.WithCode(code.ErrBusinessCode, "数据库查询失败！")
 	}
 	return blackStrat, nil
+}
+
+func (b *blackStartService) restartStorage(ctx context.Context, microgridMrid string) {
+	//查询微网下所有构网型储能10014设备类型
+
+	var storageEquipments []*tbaseequipment.TBaseEquipment
+	err := b.srv.Store().GetGORMDB().WithContext(ctx).Model(&tbaseequipment.TBaseEquipment{}).
+		Where("power_area_mrid = ?", microgridMrid).
+		Where("equipment_type = ?", EquipmentTypeEnergyStorage).
+		Find(&storageEquipments).Error
+	if err != nil || storageEquipments == nil || len(storageEquipments) == 0 {
+		log.Infof("查询微网下所有储能设备类型为空, microgridMrid:%s", microgridMrid)
+		// BUG 修复：原来硬编码字面量 0（与 ControlFailed 同值），若未来 ControlFailed 改为其他值，
+		// 此处会悄悄语义错误。改用常量。
+		return
+	}
+	reqVSGInfo := model.ReqInfo{
+		Operator: Operator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
+	reqPInfo := model.ReqInfo{
+		Operator: Operator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
+	reqFInfo := model.ReqInfo{
+		Operator: Operator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
+	reqVInfo := model.ReqInfo{
+		Operator: Operator,
+		UUID:     utils.GenerateSnowflakeIDStr(),
+		Time:     time.Now().UnixMilli(),
+	}
+	var tyVSGDatas []model.SetpointReqData
+	var tyPDatas []model.SetpointReqData
+	var tyVDatas []model.SetpointReqData
+	var tyFDatas []model.SetpointReqData
+	//储能构网是遥调指令
+	//下发运行模式/初始电压400v/初始功率1w/初始频率50hz
+	for _, storageEquipment := range storageEquipments {
+		log.Infof("开始调用储能构网控制指令，设备: %s, microgridMrid:%s", storageEquipment.Name, microgridMrid)
+		// 1. 下发运行模式
+		var tyDataVSG model.SetpointReqData
+		tyDataVSG.Type = CtrlTypeYT
+		tyDataVSG.MRID = storageEquipment.Mrid + COLON + constant.StorageConstructCmd
+		tyDataVSG.BatchGroupID = reqVSGInfo.UUID
+		tyDataVSG.IntValue = CtrlPQValueConstruct
+		tyVSGDatas = append(tyVSGDatas, tyDataVSG)
+		// 2. 下发初始电压
+		var tyDataV model.SetpointReqData
+		tyDataV.Type = CtrlTypeYTFloat
+		tyDataV.MRID = storageEquipment.Mrid + COLON + constant.StorageTiaoYaCmd
+		tyDataV.FloatValue = ConstructInitVoltage
+		tyDataV.BatchGroupID = reqVInfo.UUID
+		tyVDatas = append(tyVDatas, tyDataV)
+		// 3. 下发初始频率
+		var tyDataF model.SetpointReqData
+		tyDataF.Type = CtrlTypeYTFloat
+		tyDataF.MRID = storageEquipment.Mrid + COLON + constant.StorageFSet
+		tyDataF.FloatValue = ConstructInitFrequency
+		tyDataF.BatchGroupID = reqFInfo.UUID
+		tyFDatas = append(tyFDatas, tyDataF)
+		// 4. 下发初始功率
+		var tyDataP model.SetpointReqData
+		tyDataP.Type = CtrlTypeYTFloat
+		tyDataP.MRID = storageEquipment.Mrid + COLON + constant.StoragePSet
+		tyDataP.FloatValue = 0
+		tyDataP.BatchGroupID = reqPInfo.UUID
+		tyPDatas = append(tyPDatas, tyDataP)
+	}
+	//组装构网指令遥调参数
+	var tyInfo model.SetpointReqInfo
+	orderedSetCmd := func(stage string, datas []model.SetpointReqData, reqInfo model.ReqInfo) (ok bool, reason string) {
+		tyInfo.ReqInfo = reqInfo
+		tyInfo.Data = datas
+		syn := b.controllerService.SendSetCmdSyn(tyInfo)
+		if syn == nil {
+			return false, stage + " 遥调请求无响应"
+		}
+		if !syn.Success {
+			if syn.Reason == YkReasonTimeOut {
+				return false, stage + " 遥调超时"
+			}
+			return false, stage + " 遥调失败: " + syn.Reason
+		}
+		return true, ""
+	}
+
+	//下发储能复归遥控点
+	var ykfgReq model.CtrlReqInfo
+	ykfgReq.Code = YkCode
+	ykfgReq.Operator = Operator
+	ykfgReq.UUID = utils.GenerateSnowflakeIDStr()
+	ykfgReq.Time = time.Now().UnixMilli()
+	var ykfgInfos []model.CtrlReqData
+	for _, storageEquipment := range storageEquipments {
+		ykfgInfos = append(ykfgInfos, model.CtrlReqData{
+			MRID:         storageEquipment.Mrid + COLON + constant.StorageRestartCmd,
+			BatchGroupID: ykfgReq.UUID,
+			Value:        CtrlValueOpen,
+			Type:         CtrlTypeYK,
+		})
+	}
+	ykfgReq.Data = ykfgInfos
+	// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+	// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+	log.Infof("发送储能复归遥控指令 %v", ykfgInfos)
+	_ = b.controllerService.SendPwYkCmdSyn(ctx, ykfgReq)
+	log.Infof("开始分批下发微网:%s 储能构网遥调指令", microgridMrid)
+	// 第 1 批：VSG 构网模式
+	orderedSetCmd("PQ 构网模式", tyVSGDatas, reqVSGInfo)
+	// 第 2 批：初始电压
+	orderedSetCmd("初始电压", tyVDatas, reqVInfo)
+	// 第 3 批：初始频率
+	orderedSetCmd("初始频率", tyFDatas, reqFInfo)
+	// 第 4 批：初始功率
+	orderedSetCmd("初始功率", tyPDatas, reqPInfo)
+
+	// 初始电压已复位到 400V，累进调压基准随之回到初始值，
+	// 清除记录，保证后续调压重新以 400V 为基准。
+	for _, storageEquipment := range storageEquipments {
+		b.clearAdjustVoltageState(storageEquipment.Mrid)
+	}
+
+	// 4 批全部成功
+	log.Infof("微网:%s 储能构网遥调 4 批次全部成功", microgridMrid)
+	//下发黑启动遥控使能遥控点
+	var yksnReq model.CtrlReqInfo
+	yksnReq.Code = YkCode
+	yksnReq.Operator = Operator
+	yksnReq.UUID = utils.GenerateSnowflakeIDStr()
+	yksnReq.Time = time.Now().UnixMilli()
+	var yksnOnInfos []model.CtrlReqData
+	for _, storageEquipment := range storageEquipments {
+		yksnOnInfos = append(yksnOnInfos, model.CtrlReqData{
+			MRID:         storageEquipment.Mrid + COLON + constant.StorageSynEnableCmd,
+			BatchGroupID: yksnReq.UUID,
+			Value:        CtrlValueClose,
+			Type:         CtrlTypeYK,
+		})
+	}
+	yksnReq.Data = yksnOnInfos
+	// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+	// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+	log.Infof("发送储能同步使能关闭遥控指令 %v", yksnReq)
+	b.controllerService.SendPwYkCmdSyn(ctx, yksnReq)
+	//下发下发开机遥控指令（PowOn_Off 点，Value=1 表示 PowOn 开机）
+	// 组装遥控报文
+	//发送储能开机指令
+	var ykReq model.CtrlReqInfo
+	ykReq.Code = YkCode
+	ykReq.Operator = Operator
+	ykReq.UUID = utils.GenerateSnowflakeIDStr()
+	ykReq.Time = time.Now().UnixMilli()
+	var powerOnInfos []model.CtrlReqData
+	for _, storageEquipment := range storageEquipments {
+		powerOnInfos = append(powerOnInfos, model.CtrlReqData{
+			MRID:         storageEquipment.Mrid + COLON + constant.StorageShutdownCmd,
+			BatchGroupID: ykReq.UUID,
+			Value:        CtrlValueClose,
+			Type:         CtrlTypeYK,
+		})
+	}
+	ykReq.Data = powerOnInfos
+	// 重新声明 syn：4 批次遥调的 helper 函数将 syn 隐藏到了闭包内，
+	// 这里再次接收遥控结果。遥控失败同样 continue 重试，不进入回查 VSG。
+	log.Infof("发送储能关机遥控指令 %v", ykReq)
+	b.controllerService.SendPwYkCmdSyn(ctx, ykReq)
 }

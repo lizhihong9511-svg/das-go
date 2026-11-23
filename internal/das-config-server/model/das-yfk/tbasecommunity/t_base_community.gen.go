@@ -26,25 +26,26 @@ type TBaseCommunity struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:191;type:varchar(191);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名字
-	Name sql.NullString `gorm:"column:name;comment:名字" json:"name" valid:"name"`
+	Name sql.NullString `gorm:"column:name;size:255;type:varchar(255);comment:名字" json:"name" valid:"name"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description sql.NullString `gorm:"column:description;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
 	// 区域mrid
-	RegionMrid sql.NullString `gorm:"column:region_mrid;comment:区域mrid" json:"regionMrid" valid:"regionMrid"`
+	RegionMrid sql.NullString `gorm:"column:region_mrid;size:191;type:varchar(191);comment:区域mrid" json:"regionMrid" valid:"regionMrid"`
 	// 子区域mrid
-	SubregionMrid sql.NullString `gorm:"column:subregion_mrid;comment:子区域mrid" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionMrid sql.NullString `gorm:"column:subregion_mrid;size:191;type:varchar(191);comment:子区域mrid" json:"subregionMrid" valid:"subregionMrid"`
 	// 厂站mrid
-	StationMrid sql.NullString `gorm:"column:station_mrid;comment:厂站mrid" json:"stationMrid" valid:"stationMrid"`
+	StationMrid sql.NullString `gorm:"column:station_mrid;size:191;type:varchar(191);comment:厂站mrid" json:"stationMrid" valid:"stationMrid"`
 	// 馈线mrid
-	FeederMrid sql.NullString `gorm:"column:feeder_mrid;comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid sql.NullString `gorm:"column:feeder_mrid;size:191;type:varchar(191);comment:馈线mrid" json:"feederMrid" valid:"feederMrid"`
 	// 关联小区mrid
-	ParentMrid sql.NullString `gorm:"column:parent_mrid;comment:关联小区mrid" json:"parentMrid" valid:"parentMrid"`
+	ParentMrid sql.NullString `gorm:"column:parent_mrid;size:191;type:varchar(191);comment:关联小区mrid" json:"parentMrid" valid:"parentMrid"`
 	// 创建时间
-	CreateTime sql.NullInt64 `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
+	CreateTime sql.NullInt64 `gorm:"column:create_time;type:BIGINT;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
 	// 创建人
-	CreateUser sql.NullString `gorm:"column:create_user;comment:创建人" json:"createUser" valid:"createUser"`
+	CreateUser sql.NullString `gorm:"column:create_user;size:64;type:varchar(64);comment:创建人" json:"createUser" valid:"createUser"`
+
 }
 
 // TableName TBaseCommunity's table name

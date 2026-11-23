@@ -320,14 +320,16 @@ func (c *Client) getYKAcqRspResultWithTaskID(mrid, taskId string) (*model.AcqCtr
 		return nil, nil
 	}
 	// 兜底:旧键里有结果即返回。
-	// 注：数采暂未复制 Go 端 TaskID，精确键 miss 后回退旧键时，若因 TaskID 不一致而拒绝，
-	//     会导致正常响应无法读取。标准流程有 YKPointLocker 锁定保护，同点不会并发，
-	//     旧键被覆盖的 M2 风险可控。数采修复 TaskID 复制后，优先走精确键，不会走到此处。
-	// (#11) taskId 非空却落到旧键兜底 = 返回的结果可能属于其它任务,必须 WARN 留痕,
-	// 便于运维/测试发现该不确定路径(数采补齐 TaskID 复制后此路径应消失)。
+	// 注：AcqService 已在消息入口剥离数采的 "MQTT_" taskId 前缀（normalizeAcqTaskID），
+	//     数采回显正常时精确键必命中，不会走到此处；走到这里只可能是
+	//     (a)数采回显的 taskId 与下发值不同(中间层改写/非本端生成)，
+	//     (b)精确键已过 TTL 或历史脏数据。
+	//     标准流程有 YKPointLocker 锁定保护，同点不会并发，旧键被覆盖的 M2 风险可控，
+	//     因此仍返回结果而不是拒绝（拒绝会导致正常响应读不到）。
+	// (#11) taskId 非空却落到旧键兜底 = 返回的结果可能属于其它任务,必须 WARN 留痕。
 	if taskId != "" {
 		if r.TaskID != "" && r.TaskID != taskId {
-			log.Printf("WARN [acq-rsp-legacy-fallback] 旧键命中但 TaskID 不一致,仍返回结果（数采未复制TaskID）。mrid=%s, expectedTaskID=%s, gotTaskID=%s",
+			log.Printf("WARN [acq-rsp-legacy-fallback] 旧键命中但 TaskID 不一致,仍返回结果（数采回显的 taskId 与下发值不同）。mrid=%s, expectedTaskID=%s, gotTaskID=%s",
 				mrid, taskId, r.TaskID)
 		} else {
 			log.Printf("WARN [acq-rsp-legacy-fallback] 精确键未命中,按mrid旧键兜底返回,结果可能属于其它任务。mrid=%s, expectedTaskID=%s, gotTaskID=%q",

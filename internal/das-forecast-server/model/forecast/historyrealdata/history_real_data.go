@@ -9,12 +9,19 @@
 //   - 索引名按月动态命名（SQLite 索引名 schema-wide 唯一，跨月子表同名会冲突）；
 //   - 由本包 EnsureUniqueIndex 在启动预热 / 写入兜底建表后创建（幂等）；
 //   - 手动新增/更新冲突时业务报错，批量导入冲突时"先删后插"覆盖（见 DeleteByMridAndRecordTimes）。
+//
+// Mrid / RecordTime 必须声明 size（定长 varchar）：
+//   - MySQL 对无 size 的 string 会映射成 longtext，而 TEXT/BLOB 列不能直接作索引键列
+//     （报错 1170: BLOB/TEXT column used in key specification without a key length）；
+//   - SQL Server 对无 size 的 string 会映射成 nvarchar(MAX)，同样不能作索引键列；
+//   - 191 是 utf8mb4 下索引键长度 764 字节（<= InnoDB 767 字节旧限制）的安全值。
 package historyrealdata
 
 import (
 	"fmt"
 	"time"
 
+	"git.utapp.cn/das-go/internal/pkg/dbindex"
 	"gorm.io/gorm"
 )
 
@@ -41,16 +48,26 @@ const (
 // HistoryRealData 历史实时数据。
 // 表名根据 RecordTimeStamp 自动路由到对应月份子表（history_real_data_YYYYMM）。
 type HistoryRealData struct {
-	ID              string  `gorm:"column:id;primaryKey;comment:主键ID" json:"id"`
-	ModelType       string  `gorm:"column:model_type;comment:模型类型" json:"modelType"`
-	RadioAreaMrid   string  `gorm:"column:radio_area_mrid;comment:台区mrid" json:"radioAreaMrid"`
-	Mrid            string  `gorm:"column:mrid;comment:设备台账mrid" json:"mrid"`
-	MonitorMrid     string  `gorm:"column:monitor_mrid;comment:采集点mrid" json:"monitorMrid"`
-	RecordTime      string  `gorm:"column:record_time;comment:记录时间" json:"recordTime"`
-	RecordTimeStamp int64   `gorm:"column:record_time_stamp;comment:记录时间戳(秒)" json:"recordTimeStamp"`
-	Value           float64 `gorm:"column:value;comment:功率值" json:"value"`
-	CreateTime      string  `gorm:"column:create_time;comment:创建时间" json:"createTime"`
-	CreateTimeStamp int64   `gorm:"column:create_time_stamp;comment:创建时间戳(秒)" json:"createTimeStamp"`
+	// 主键ID
+	ID string `gorm:"column:id;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:主键ID" json:"id"`
+	// 模型类型
+	ModelType string `gorm:"column:model_type;not null;size:32;type:varchar(32);comment:模型类型" json:"modelType"`
+	// 台区mrid
+	RadioAreaMrid string `gorm:"column:radio_area_mrid;size:255;type:varchar(255);comment:台区mrid" json:"radioAreaMrid"`
+	// 设备台账mrid
+	Mrid string `gorm:"column:mrid;not null;size:191;type:varchar(191);comment:设备台账mrid" json:"mrid"`
+	// 采集点mrid
+	MonitorMrid string `gorm:"column:monitor_mrid;size:255;type:varchar(255);comment:采集点mrid" json:"monitorMrid"`
+	// 记录时间
+	RecordTime string `gorm:"column:record_time;not null;size:32;type:varchar(32);comment:记录时间 YYYY-MM-DD HH:mm:ss" json:"recordTime"`
+	// 记录时间戳(秒)
+	RecordTimeStamp int64 `gorm:"column:record_time_stamp;not null;type:BIGINT;comment:记录时间戳(秒)" json:"recordTimeStamp"`
+	// 功率值
+	Value float64 `gorm:"column:value;type:DOUBLE;comment:功率值" json:"value"`
+	// 创建时间
+	CreateTime string `gorm:"column:create_time;size:32;type:varchar(32);comment:创建时间" json:"createTime"`
+	// 创建时间戳(秒)
+	CreateTimeStamp int64 `gorm:"column:create_time_stamp;type:BIGINT;comment:创建时间戳(秒)" json:"createTimeStamp"`
 }
 
 // TableName 根据 RecordTimeStamp 返回对应月份子表名；为空时回退到当前时间。
@@ -83,12 +100,13 @@ func IsValidMonthSuffix(month string) bool {
 	return true
 }
 
-// EnsureUniqueIndex 在指定月份子表上建唯一索引（按月命名避免 SQLite schema-wide 唯一冲突）。
+// EnsureUniqueIndex 在指定月份子表上建唯一索引（按月命名避免索引名跨表冲突）。
 //
 // 索引：(mrid, record_time) 联合唯一。
 // 命名：uk_history_real_data_mrid_time_YYYYMM（YYYYMM = 202610 这种 6 位字符串）。
 //
-// 幂等：使用 SQLite 原生 "CREATE UNIQUE INDEX IF NOT EXISTS"，已存在则跳过。
+// 幂等：由 dbindex.EnsureUniqueIndex 先查系统目录判断索引是否存在，不存在才建；
+// SQLite / MySQL / 达梦 DM8 / SQL Server 方言均可用。
 //
 // 调用时机（任选其一）：
 //   - 启动期 migrateDatabase 在 AutoMigrate 后对 ±1 月预热；
@@ -101,11 +119,7 @@ func EnsureUniqueIndex(db *gorm.DB, yyyymm string) error {
 		return fmt.Errorf("historyrealdata: invalid month suffix %q (want YYYYMM)", yyyymm)
 	}
 	idxName := "uk_history_real_data_mrid_time_" + yyyymm
-	sql := fmt.Sprintf(
-		"CREATE UNIQUE INDEX IF NOT EXISTS %s ON %s(mrid, record_time)",
-		idxName, TableNameByMonth(yyyymm),
-	)
-	return db.Exec(sql).Error
+	return dbindex.EnsureUniqueIndex(db, TableNameByMonth(yyyymm), idxName, "mrid", "record_time")
 }
 
 // DeleteByMridAndRecordTimes 按 (mrid, record_time) 复合键删除子表中已存在的行，

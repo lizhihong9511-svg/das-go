@@ -5,8 +5,12 @@
 // 端点：
 //   - POST /faultRecoveryRecord/queryFaultRecoveryRecordPage
 //   - GET  /faultRecoveryRecord/queryExecutingRecoveryRecordList
+//   - POST /basic/section/getYxData                   （断面遥信查询）
+//   - POST /basic/section/updateYxData                （断面遥信修改）
+//   - POST /basic/section/getSectionDeviceHangTagList （断面设备挂牌查询）
 //
-// 用途：das-config-server 调 fault 服务的故障自愈记录（实现 SOE 统一查询的第三源）。
+// 用途：das-config-server 调 fault 服务的故障自愈记录（实现 SOE 统一查询的第三源）；
+//       das-basic-server 调 fault 服务运行操作断面数据（断面遥信置位 simulateControlWithSnap）。
 //
 // 对照：dasclient/topo.go（das-graph-server 客户端）；yfkclient/yfk.go（yfk-config-server 客户端）。
 //
@@ -33,6 +37,28 @@ import (
 // FaultClient das-fault-server HTTP 客户端。
 type FaultClient interface {
 	FaultRecoveryRecordService() FaultRecoveryRecordService
+	SectionSnapService() SectionSnapService
+}
+
+// SectionSnapService 运行操作断面数据服务（与 das-fault-server 的
+// controller/basic/basic_section_controller 端点对齐，供 das-basic-server
+// 断面遥信置位 simulateControlWithSnap 调用）。
+type SectionSnapService interface {
+	// GetYxData 查询遥信断面数据。
+	//
+	// 端点：POST /basic/section/getYxData（对齐Java SectionYxDataController#getYxData）
+	//
+	// 返回：
+	//   - data: 遥信断面数据；服务端业务报错（多条/未找到等）时返回 error
+	GetYxData(ctx context.Context, req *api.SectionYxDataDTO) (*api.SectionYxData, error)
+	// UpdateYxData 修改遥信断面值/质量码。
+	//
+	// 端点：POST /basic/section/updateYxData（对齐Java SectionYxDataController#updateYxData）
+	UpdateYxData(ctx context.Context, req *api.SectionYxDataDTO) (bool, error)
+	// GetSectionDeviceHangTagList 按断面id+设备mrid查询断面挂牌列表。
+	//
+	// 端点：POST /basic/section/getSectionDeviceHangTagList（对齐Java SectionDeviceHangTagController#getSectionDeviceHangTagList）
+	GetSectionDeviceHangTagList(ctx context.Context, req *api.DeviceHangTagDTO) ([]*api.SectionDeviceHangTag, error)
 }
 
 // FaultRecoveryRecordService 故障自愈记录服务（与 das-fault-server.controller.fault_recovery_record_controller 端点对齐）。
@@ -88,6 +114,10 @@ func NewFaultClient() FaultClient {
 
 func (c *faultClient) FaultRecoveryRecordService() FaultRecoveryRecordService {
 	return &faultRecoveryRecordService{client: c}
+}
+
+func (c *faultClient) SectionSnapService() SectionSnapService {
+	return &sectionSnapService{client: c}
 }
 
 // faultRecoveryRecordService 故障自愈记录服务实现。
@@ -215,4 +245,87 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// sectionSnapService 运行操作断面数据服务实现。
+type sectionSnapService struct {
+	client *faultClient
+}
+
+// postDas 向 das-fault-server 发送 POST 请求，解析 das 通用响应并把 data 内层反序列化到 out。
+func (c *faultClient) postDas(ctx context.Context, path string, reqBody interface{}, out interface{}) error {
+	jsonData, err := json.Marshal(reqBody)
+	if err != nil {
+		return errors.Wrapf(err, "fault: marshal request body")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.addr+path, bytes.NewBuffer(jsonData))
+	if err != nil {
+		return errors.Wrapf(err, "fault: build request")
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return errors.Wrapf(err, "fault: http do")
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return errors.Wrapf(err, "fault: read body")
+	}
+
+	var dasResp dasFaultResponse
+	if err := json.Unmarshal(respBody, &dasResp); err != nil {
+		return errors.Wrapf(err, "fault: unmarshal response: %s", string(respBody))
+	}
+	if !dasResp.Success || (dasResp.StatusCode != 200 && dasResp.Code != 200) {
+		return errors.Errorf("fault: response statusCode=%d code=%d success=%v msg=%q",
+			dasResp.StatusCode, dasResp.Code, dasResp.Success, firstNonEmpty(dasResp.Message, dasResp.Msg))
+	}
+
+	dataBytes, err := json.Marshal(dasResp.Data)
+	if err != nil {
+		return errors.Wrapf(err, "fault: marshal data")
+	}
+	if err := json.Unmarshal(dataBytes, out); err != nil {
+		return errors.Wrapf(err, "fault: unmarshal data: %s", string(dataBytes))
+	}
+	return nil
+}
+
+// GetYxData 调 das-fault-server POST /basic/section/getYxData 查询遥信断面数据。
+func (s *sectionSnapService) GetYxData(ctx context.Context, req *api.SectionYxDataDTO) (*api.SectionYxData, error) {
+	if req == nil {
+		return nil, errors.New("fault: req is nil")
+	}
+	var data *api.SectionYxData
+	if err := s.client.postDas(ctx, "/basic/section/getYxData", req, &data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// UpdateYxData 调 das-fault-server POST /basic/section/updateYxData 修改遥信断面值/质量码。
+func (s *sectionSnapService) UpdateYxData(ctx context.Context, req *api.SectionYxDataDTO) (bool, error) {
+	if req == nil {
+		return false, errors.New("fault: req is nil")
+	}
+	var data bool
+	if err := s.client.postDas(ctx, "/basic/section/updateYxData", req, &data); err != nil {
+		return false, err
+	}
+	return data, nil
+}
+
+// GetSectionDeviceHangTagList 调 das-fault-server POST /basic/section/getSectionDeviceHangTagList 查询断面挂牌列表。
+func (s *sectionSnapService) GetSectionDeviceHangTagList(ctx context.Context, req *api.DeviceHangTagDTO) ([]*api.SectionDeviceHangTag, error) {
+	if req == nil {
+		return nil, errors.New("fault: req is nil")
+	}
+	var data []*api.SectionDeviceHangTag
+	if err := s.client.postDas(ctx, "/basic/section/getSectionDeviceHangTagList", req, &data); err != nil {
+		return nil, err
+	}
+	return data, nil
 }

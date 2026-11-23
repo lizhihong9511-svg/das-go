@@ -203,7 +203,7 @@ func (s *alarmCategoryConfigService) convertName(
 			vo.AlarmTypeName = "全部"
 		}
 		// 量测类型：遥信/YE 或 遥测/YC
-		if measureType == 1 { // 遥信
+		if mridType == 1 { // 遥信
 			vo.MeasureTypeName = yxTypeMap[measureType]
 		} else { // 遥测
 			vo.MeasureTypeName = ycTypeMap[measureType]

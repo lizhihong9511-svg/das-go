@@ -25,28 +25,28 @@ const (
 
 // TEconomicStrategy mapped from table <t_economic_strategy>
 type TEconomicStrategy struct {
-
 	// 唯一id
 	// Required: true
-	ID string `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一id" json:"id" valid:"id"`
+	ID string `gorm:"column:id;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一id" json:"id" valid:"id"`
 	// 所属微网（台区）
-	MicrogridMrid *string `gorm:"column:microgrid_mrid;comment:所属微网（台区）" json:"microgridMrid" valid:"microgridMrid"`
+	MicrogridMrid *string `gorm:"column:microgrid_mrid;size:255;type:varchar(255);comment:所属微网（台区）" json:"microgridMrid" valid:"microgridMrid"`
 	// 开始时间
-	StartTime *string `gorm:"column:start_time;comment:开始时间" json:"startTime" valid:"startTime"`
+	StartTime *string `gorm:"column:start_time;size:255;type:varchar(255);comment:开始时间" json:"startTime" valid:"startTime"`
 	// 结束时间
-	EndTime *string `gorm:"column:end_time;comment:结束时间" json:"endTime" valid:"endTime"`
+	EndTime *string `gorm:"column:end_time;size:255;type:varchar(255);comment:结束时间" json:"endTime" valid:"endTime"`
 	// 调控目标
-	RegulationTarget *string `gorm:"column:regulation_target;comment:调控目标" json:"regulationTarget" valid:"regulationTarget"`
+	RegulationTarget *string `gorm:"column:regulation_target;type:text;comment:调控目标" json:"regulationTarget" valid:"regulationTarget"`
 	// 实时电价
-	ElectricityPrice *float64 `gorm:"column:electricity_price;comment:实时电价" json:"electricityPrice" valid:"electricityPrice"`
+	ElectricityPrice *float64 `gorm:"column:electricity_price;type:DOUBLE;comment:实时电价" json:"electricityPrice" valid:"electricityPrice"`
 	// 创建时间
 	CreateTime *time.Time `gorm:"column:create_time;autoCreateTime;<-:create;comment:创建时间" json:"createTime" valid:"createTime"`
 	// 更新时间
 	UpdateTime *time.Time `gorm:"column:update_time;autoUpdateTime;comment:更新时间" json:"updateTime" valid:"updateTime"`
 	// 创建人
-	CreateUser *string `gorm:"column:create_user;comment:创建人" json:"createUser" valid:"createUser"`
+	CreateUser *string `gorm:"column:create_user;size:255;type:varchar(255);comment:创建人" json:"createUser" valid:"createUser"`
 	// 更新人
-	UpdateUser *string `gorm:"column:update_user;comment:更新人" json:"updateUser" valid:"updateUser"`
+	UpdateUser *string `gorm:"column:update_user;size:255;type:varchar(255);comment:更新人" json:"updateUser" valid:"updateUser"`
+
 }
 
 // TableName TEconomicStrategy's table name

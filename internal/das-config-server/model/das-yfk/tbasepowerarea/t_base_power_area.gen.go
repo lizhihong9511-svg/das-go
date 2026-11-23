@@ -28,33 +28,34 @@ type TBasePowerArea struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
-	Name string `gorm:"column:name;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName string `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
-	Description string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
 	// 所属馈线t_base_freeder(mrid)
-	FeederMrid string `gorm:"column:feeder_mrid;comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid string `gorm:"column:feeder_mrid;size:255;type:varchar(255);comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
 	// 供电范围
-	Area int `gorm:"column:area;comment:供电范围" json:"area" valid:"area"`
+	Area int `gorm:"column:area;type:INTEGER;comment:供电范围" json:"area" valid:"area"`
 	// 前缀
-	Prefix string `gorm:"column:prefix;comment:前缀" json:"prefix" valid:"prefix"`
+	Prefix string `gorm:"column:prefix;size:128;type:varchar(128);comment:前缀" json:"prefix" valid:"prefix"`
 	// 模型实例
-	ObjectCase *string `gorm:"column:object_case;comment:模型实例" json:"objectCase" valid:"objectCase"`
+	ObjectCase *string `gorm:"column:object_case;type:text;comment:模型实例" json:"objectCase" valid:"objectCase"`
 	// 类型(t_base_power_area_type)
-	Type int64 `gorm:"column:type;comment:类型(t_base_power_area_type)" json:"type" valid:"type"`
+	Type int64 `gorm:"column:type;type:BIGINT;comment:类型(t_base_power_area_type)" json:"type" valid:"type"`
 	// 模型模板变化标识
-	ObjectCaseFlag int64 `gorm:"column:object_case_flag;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
+	ObjectCaseFlag int64 `gorm:"column:object_case_flag;type:BIGINT;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
 	// 总览图
-	OverviewGraph string `gorm:"column:overview_graph;comment:总览图" json:"overviewGraph" valid:"overviewGraph"`
+	OverviewGraph string `gorm:"column:overview_graph;size:255;type:varchar(255);comment:总览图" json:"overviewGraph" valid:"overviewGraph"`
 	// 单线图
-	SingleGraph string `gorm:"column:single_graph;comment:单线图" json:"singleGraph" valid:"singleGraph"`
+	SingleGraph string `gorm:"column:single_graph;size:255;type:varchar(255);comment:单线图" json:"singleGraph" valid:"singleGraph"`
 	// 子区域
-	SubregionMrid string `gorm:"column:subregion_mrid;comment:子区域" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionMrid string `gorm:"column:subregion_mrid;size:255;type:varchar(255);comment:子区域" json:"subregionMrid" valid:"subregionMrid"`
 	// 所属台区
-	RadioAreaMrid string `gorm:"column:radio_area_mrid;comment:所属台区" json:"radioAreaMrid" valid:"radioAreaMrid"`
+	RadioAreaMrid string `gorm:"column:radio_area_mrid;size:255;type:varchar(255);comment:所属台区" json:"radioAreaMrid" valid:"radioAreaMrid"`
+
 }
 
 // TableName TBasePowerArea's table name

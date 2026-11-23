@@ -19,19 +19,20 @@ type TBaseEquipmentAttribute struct {
 
 	// 设备ID
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:设备ID" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:191;type:varchar(191);comment:设备ID" json:"mrid" valid:"mrid"`
 	// 名称,mrid+ name唯一
 	// Required: true
-	Name string `gorm:"column:name;primaryKey;autoIncrement:false;comment:名称,mrid+ name唯一" json:"name" valid:"name"`
+	Name string `gorm:"column:name;primaryKey;autoIncrement:false;size:128;type:varchar(128);comment:名称,mrid+ name唯一" json:"name" valid:"name"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description" valid:"description"`
 	// 属性类型,类型有:string;int;float;boolean
 	// Required: true
-	Type string `gorm:"column:type;not null;comment:属性类型,类型有:string;int;float;boolean" json:"type" valid:"type"`
+	Type string `gorm:"column:type;size:32;type:varchar(32);not null;comment:属性类型,类型有:string;int;float;boolean" json:"type" valid:"type"`
 	// 属性值
 	// Required: true
-	Value string `gorm:"column:value;not null;comment:属性值" json:"value" valid:"value"`
+	Value string `gorm:"column:value;size:255;type:varchar(255);not null;comment:属性值" json:"value" valid:"value"`
+
 }
 
 // TableName TBaseEquipmentAttribute's table name

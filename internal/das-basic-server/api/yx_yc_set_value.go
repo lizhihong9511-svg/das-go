@@ -111,3 +111,17 @@ type YxChangeWrapper2Item struct {
 	Value   int    `json:"value"`   // 值
 	Quality int    `json:"quality"` // 质量码，默认1
 }
+
+// YxSetWithSnapDTO 断面遥信置位请求DTO
+// 对齐Java ut.pw.das.basic.api.dto.YxSetWithSnapDTO
+type YxSetWithSnapDTO struct {
+	DeviceId   string `json:"deviceId"`   // 设备ID
+	DeviceName string `json:"deviceName"` // 设备名称
+	Value      *int   `json:"value"`      // 值（指针区分未传与0，对齐Java Integer null语义）
+	PointId    string `json:"pointId"`    // 点id
+	SectionId  string `json:"sectionId"`  // 断面id
+	GraphId    string `json:"graphId"`    // 监视图id
+	Operator   string `json:"operator"`   // 操作人
+	Reason     string `json:"reason"`     // 操作原因
+	Name       string `json:"name"`       // 点名称
+}

@@ -5,6 +5,7 @@ const (
 	/*============微网协调控制器遥信点===============*/
 
 	BlackStartSuccess       = "BlackStart_SuccessSt"      //黑启动成功告知主站黑启动成功
+	BlackStartFailedNoReady = "BlackStart_NoReady"        //黑启动失败前提条件未准备就绪
 	BlackStartFailed        = "BlackStart_FailRegulateSt" //黑启动失败告知主站黑启动失败（调控失败）
 	BlackStartFailedTimeout = "BlackStart_FailTimeoutSt"  //黑启动失败告知主站黑启动失败（调控超时）
 	GridConnStartReadySt    = "GridConn_StartReadySt"     //控制器通知主站可以启动并网
@@ -27,13 +28,14 @@ const (
 	BreakerOffCmd       = "CSWI_OpOpn"            //塑壳分闸遥控点
 	BreakerOnCmd        = "CSWI_OpCls"            //塑壳合闸遥控点
 	PvShutdownCmd       = "SE_Sw"                 //光伏关机遥控点
-	PVLimSwitchCtl      = "SE_LimCtl"             //光伏限流开关遥调点
+	PVLimSwitchCtl      = "SE_LimCtl"             //光伏限流开关遥控点
 	PVLimPowerValue     = "P_LimVal"              //光伏限流功率值遥调点
 	StorageConstructCmd = "RunMode"               //储能构网设置点
 	StoragePSet         = "PhW_Set"               //储能构网有功设置点
 	StorageFSet         = "HzVSet_OffGrid"        //储能构网频率设置点
 	StorageShutdownCmd  = "PowOn_Off"             //储能关机遥控点
-	StorageSynEnableCmd = "BlackStart_Syn_Enable" //储能关机遥控点
+	StorageSynEnableCmd = "BlackStart_Syn_Enable" //储能同步使能遥控点
+	StorageRestartCmd   = "Restart"               //储能复归遥控点
 	StorageVSGMOD       = "VSGMod_Center"         //储能VSG运行模式遥信点
 	StorageCommStatus   = "Comm_Failure"          //储能通信状态遥信点
 	StorageTiaoYaCmd    = "PhVSet_OffGrid"        //储能调压点:离网交流输出电压定值

@@ -39,6 +39,8 @@ func initRouter(g *gin.Engine, translations ...*i18n.Foundation) {
 	}
 	controller.InstallTextTranslationRouter(g, textTranslations)
 	installController(g)
+	// 健康检查（MQTT 连接状态），独立于业务路由，便于探针/监控直接采集
+	controller.InstallHealthRouter(g)
 	//配置相关
 	controller.InstallEquipmentRouter(g)
 	controller.InstallStationRouter(g)

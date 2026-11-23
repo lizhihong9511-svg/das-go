@@ -87,3 +87,6 @@ client:
   das-graph-server:
     http:
       base-path: http://192.168.59.164:10800
+  das-fault-server:
+    http:
+      base-path: http://192.168.59.164:21006

@@ -50,6 +50,10 @@ type courtsControlCommand struct {
 	planValue float32
 	// realValue 实际值（落控制日志）
 	realValue float32
+	// targetPower 目标有功功率绝对值(kW)（落控制日志）
+	// 必要性：planValue 对储能/充电桩是调节量、对光伏是百分比，口径不统一；
+	// 记下绝对目标值后，"调控偏差 = 实测功率 - targetPower"才能对所有类型统一计算
+	targetPower float32
 	// percent 光伏限功率百分比（0-100，仅光伏指令使用）
 	percent float32
 }
@@ -121,20 +125,25 @@ func buildCourtsAreaCommand(s *courtsBalanceService, output *api.BalanceOutput,
 }
 
 // buildCourtsDefaultDeviceCommand 通用设备级指令构建（储能/充电桩等直接下发功率值的类型）
+// 下发值为绝对设定功率 = 当前功率 + 分得调节量：设备属性（TotW_Set_StorageD / PhW_Set）
+// 语义是"设定功率"而非"调节增量"，与手动下发（manualSendValue + realValue）口径一致；
+// 同时把该绝对值落到 targetPower，遥测采样后才能按"实测 - 目标"算偏差
 func buildCourtsDefaultDeviceCommand(output *api.BalanceOutput, device *courtsDeviceTarget, propertyName string) *courtsControlCommand {
 	name := device.DeviceName
 	if name == "" {
 		name = output.ControlAreaName
 	}
+	targetPower := roundCourtsValue(device.CurrentPower + device.AllocValue)
 	return &courtsControlCommand{
 		controlId:       device.DeviceID,
 		controlName:     name,
 		controlAreaID:   output.ControlAreaID,
 		controlAreaType: output.ControlAreaType,
 		propertyName:    propertyName,
-		value:           fmt.Sprintf("%.2f", device.AllocValue),
+		value:           fmt.Sprintf("%.2f", targetPower),
 		planValue:       device.AllocValue,
 		realValue:       device.CurrentPower,
+		targetPower:     targetPower,
 	}
 }
 
@@ -211,7 +220,7 @@ func (pvCourtsDispatchStrategy) BuildCommand(ctx context.Context, s *courtsBalan
 
 	// 钳位到光伏可调范围（改动量为负，下限为-当前发电功率）
 	targetValue := clampCourtsTarget(target, output.UpValue, output.DownValue)
-	percent, ok := courtsPvLimitPercent(output.BaseValue, output.RatedValue, targetValue)
+	targetPower, percent, ok := courtsPvLimitPercent(output.BaseValue, output.RatedValue, targetValue)
 	if !ok {
 		log.Printf("光伏限功率百分比换算失败，跳过下发: courtsId=%s, current=%.2f, rated=%.2f, target=%.2f",
 			output.AreaID, output.BaseValue, output.RatedValue, targetValue)
@@ -240,6 +249,7 @@ func (pvCourtsDispatchStrategy) BuildCommand(ctx context.Context, s *courtsBalan
 		value:           fmt.Sprintf("%.2f", percent),
 		planValue:       percent,
 		realValue:       output.BaseValue,
+		targetPower:     targetPower,
 		percent:         percent,
 	}, nil
 }
@@ -256,17 +266,17 @@ func (pvCourtsDispatchStrategy) BuildDeviceCommand(ctx context.Context, s *court
 		return nil, nil
 	}
 
-	percent, ok := courtsPvLimitPercent(device.CurrentPower, device.RatedPower, device.AllocValue)
+	targetPower, percent, ok := courtsPvLimitPercent(device.CurrentPower, device.RatedPower, device.AllocValue)
 	if !ok {
 		log.Printf("光伏设备限功率百分比换算失败，跳过下发: courtsId=%s, deviceId=%s, current=%.2f, rated=%.2f, alloc=%.2f",
 			output.AreaID, device.DeviceID, device.CurrentPower, device.RatedPower, device.AllocValue)
 		return nil, nil
 	}
 
-	log.Printf("光伏设备限功率换算: courtsId=%s, deviceId=%s, current=%.2fkW, rated=%.2fkW, alloc=%.2fkW, percent=%.2f%%",
-		output.AreaID, device.DeviceID, device.CurrentPower, device.RatedPower, device.AllocValue, percent)
+	log.Printf("光伏设备限功率换算: courtsId=%s, deviceId=%s, current=%.2fkW, rated=%.2fkW, alloc=%.2fkW, percent=%.2f%%, target=%.2fkW",
+		output.AreaID, device.DeviceID, device.CurrentPower, device.RatedPower, device.AllocValue, percent, targetPower)
 
-	return newCourtsPvDeviceCommand(output, device, percent), nil
+	return newCourtsPvDeviceCommand(output, device, targetPower, percent), nil
 }
 
 // BuildRestoreCommand 构建光伏恢复满出力指令

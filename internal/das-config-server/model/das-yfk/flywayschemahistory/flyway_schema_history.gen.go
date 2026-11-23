@@ -29,16 +29,16 @@ type FlywaySchemaHistory struct {
 
 	// Required: true
 	InstalledRank int32          `gorm:"column:installed_rank;primaryKey;autoIncrement:false" json:"installedRank" valid:"installedRank"`
-	Version       sql.NullString `gorm:"column:version" json:"version" valid:"version"`
+	Version       sql.NullString `gorm:"column:version;size:64" json:"version" valid:"version"`
 	// Required: true
 	Description string `gorm:"column:description;not null" json:"description" valid:"description"`
 	// Required: true
-	Type string `gorm:"column:type;not null" json:"type" valid:"type"`
+	Type string `gorm:"column:type;not null;size:64" json:"type" valid:"type"`
 	// Required: true
 	Script   string        `gorm:"column:script;not null" json:"script" valid:"script"`
 	Checksum sql.NullInt64 `gorm:"column:checksum" json:"checksum" valid:"checksum"`
 	// Required: true
-	InstalledBy string `gorm:"column:installed_by;not null" json:"installedBy" valid:"installedBy"`
+	InstalledBy string `gorm:"column:installed_by;not null;size:64" json:"installedBy" valid:"installedBy"`
 	// Required: true
 	InstalledOn time.Time `gorm:"column:installed_on;not null;default:CURRENT_TIMESTAMP" json:"installedOn" valid:"installedOn"`
 	// Required: true

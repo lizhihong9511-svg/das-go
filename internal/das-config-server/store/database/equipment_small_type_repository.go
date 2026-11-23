@@ -56,7 +56,7 @@ func (r *equipmentSmallTypeRepository) GetMaxId(ctx *gin.Context) (*tbaseequipme
 
 func (r *equipmentSmallTypeRepository) GetOneById(ctx *gin.Context, id int64) (*tbaseequipmentsmalltype.TBaseEquipmentSmalltype, error) {
 	var equipmentSmallType *tbaseequipmentsmalltype.TBaseEquipmentSmalltype
-	result := r.db.WithContext(ctx).First(&equipmentSmallType, id)
+	result := r.db.WithContext(ctx).Where("id = ?", id).First(&equipmentSmallType)
 	if result.Error != nil {
 		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
 			return nil, nil

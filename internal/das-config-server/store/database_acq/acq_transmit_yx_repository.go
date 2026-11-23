@@ -57,7 +57,7 @@ func (a acqTransmitYxRepository) BatchInsert(context *gin.Context, list []*tacqt
 }
 
 func (a acqTransmitYxRepository) Update(context *gin.Context, t *tacqtransmityx.TAcqTransmitYx) (bool, error) {
-	res := a.db.WithContext(context).Updates(t)
+	res := a.db.WithContext(context).Save(t)
 	return res.Error == nil, res.Error
 }
 
@@ -120,5 +120,5 @@ func (a acqTransmitYxRepository) GetMaxPointNoByRtuId(context *gin.Context, mrid
 	if err != nil {
 		return 0, fmt.Errorf("查询最大点号失败: %w", err)
 	}
-	return result.PointNo, nil
+	return int(result.PointNo), nil
 }

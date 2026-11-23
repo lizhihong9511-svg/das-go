@@ -2,6 +2,10 @@ package controller
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
@@ -14,9 +18,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
-	"strconv"
-	"strings"
-	"time"
 )
 
 func InstallEquipmentRouter(router *gin.Engine) {
@@ -58,6 +59,8 @@ func InstallEquipmentRouter(router *gin.Engine) {
 	g.GET("/listByBays", equipmentCtrl.ListByBays)
 	g.GET("/queryMainPTF", equipmentCtrl.QueryMainPTF)
 	g.GET("/queryPTFList", equipmentCtrl.QueryPTFList)
+	g.POST("/queryRadioAreaPTFList", equipmentCtrl.QueryRadioAreaPTFList)
+	g.GET("/querySpecificPTFList", equipmentCtrl.QuerySpecificPTFList)
 	g.POST("/queryEquipmentRatedCurrent", equipmentCtrl.QueryEquipmentRatedCurrent)
 	g.GET("/listLedgerCaseByEquipmentMrid", equipmentCtrl.ListLedgerCaseByEquipmentMrid)
 	g.GET("/updateEquipmentOperationStatus", equipmentCtrl.UpdateEquipmentOperationStatus)
@@ -1112,6 +1115,48 @@ func (ctrl *EquipmentController) QueryPTFList(context *gin.Context) {
 	list, err := ctrl.equipmentService.QueryPTFList(context, feederMrid)
 	if err != nil {
 		response.WriteYfkResponse(context, nil, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, list)
+}
+
+// QueryRadioAreaPTFList godoc
+// @Summary      获取已关联台区的变压器列表
+// @Description  获取已关联台区的变压器列表
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param        feederMridList body []string true "馈线Mrid列表"
+// @Success      200 {object} core.Response{data=[]equipment.SpecificPowerTransformer} "查询成功"
+// @Router       /config/base/equipment/queryRadioAreaPTFList [post]
+func (ctrl *EquipmentController) QueryRadioAreaPTFList(context *gin.Context) {
+	var feederMridList []string
+	if err := context.ShouldBindBodyWithJSON(&feederMridList); err != nil {
+		response.WriteYfkResponse(context, errors.WithCode(code.ErrBind, err.Error()), nil)
+		return
+	}
+	list, err := ctrl.equipmentService.QueryRadioAreaPTFList(context, feederMridList)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
+		return
+	}
+	response.WriteYfkResponse(context, nil, list)
+}
+
+// QuerySpecificPTFList godoc
+// @Summary      根据馈线获取具备上级单元设备的专变，以及专变下面的台区信息
+// @Description  根据馈线获取具备上级单元设备的专变，以及专变下面的台区信息
+// @Tags         设备管理
+// @Accept       json
+// @Produce      json
+// @param        feederMrid query string false "馈线Mrid"
+// @Success      200 {object} core.Response{data=[]equipment.SpecificPTFInfo} "查询成功"
+// @Router       /config/base/equipment/querySpecificPTFList [get]
+func (ctrl *EquipmentController) QuerySpecificPTFList(context *gin.Context) {
+	feederMrid := context.Query("feederMrid")
+	list, err := ctrl.equipmentService.QuerySpecificPTFList(context, feederMrid)
+	if err != nil {
+		response.WriteYfkResponse(context, err, nil)
 		return
 	}
 	response.WriteYfkResponse(context, nil, list)

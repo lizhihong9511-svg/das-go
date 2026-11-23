@@ -16,10 +16,11 @@ type TBaseEquipmentAreaUser struct {
 
 	// 责任区id
 	// Required: true
-	AreaMrid string `gorm:"column:area_mrid;not null;comment:责任区id" json:"areaMrid" valid:"areaMrid"`
+	AreaMrid string `gorm:"column:area_mrid;size:191;type:varchar(191);not null;comment:责任区id" json:"areaMrid" valid:"areaMrid"`
 	// 用户id
 	// Required: true
-	UserID string `gorm:"column:user_id;primaryKey;autoIncrement:false;comment:用户id" json:"userID" valid:"userID"`
+	UserID string `gorm:"column:user_id;primaryKey;autoIncrement:false;size:191;type:varchar(191);comment:用户id" json:"userID" valid:"userID"`
+
 }
 
 // TableName TBaseEquipmentAreaUser's table name

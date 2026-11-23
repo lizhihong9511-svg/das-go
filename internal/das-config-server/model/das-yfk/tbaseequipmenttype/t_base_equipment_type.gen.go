@@ -25,21 +25,21 @@ const (
 type TBaseEquipmentType struct {
 
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:编号" json:"id" valid:"id"`
 	// Required: true
-	Name      string `gorm:"column:name;not null" json:"name" valid:"name"`
-	AliasName string `gorm:"column:alias_name" json:"aliasName" valid:"aliasName"`
+	Name      string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称" json:"name" valid:"name"`
+	AliasName string `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
 	// Required: true
-	Description    string `gorm:"column:description;not null" json:"description" valid:"description"`
-	PathName       string `gorm:"column:path_name" json:"pathName" valid:"pathName"`
-	PathAliasName  string `gorm:"column:path_alias_name" json:"pathAliasName" valid:"pathAliasName"`
-	AttributeModel string `gorm:"column:attribute_model" json:"attributeModel" valid:"attributeModel"`
+	Description    string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description" valid:"description"`
+	PathName       string `gorm:"column:path_name;size:255;type:varchar(255);comment:路径名" json:"pathName" valid:"pathName"`
+	PathAliasName  string `gorm:"column:path_alias_name;size:255;type:varchar(255);comment:路径别名" json:"pathAliasName" valid:"pathAliasName"`
+	AttributeModel string `gorm:"column:attribute_model;type:text;comment:属性模型" json:"attributeModel" valid:"attributeModel"`
 	// Required: true
-	EquipmentClass int32   `gorm:"column:equipment_class;not null" json:"equipmentClass" valid:"equipmentClass"`
-	ObjectModel    *string `gorm:"column:object_model" json:"objectModel" valid:"objectModel"`
-	LedgerModel    *string `gorm:"column:ledger_model" json:"ledgerModel" valid:"ledgerModel"`
-	PsrtypeID      string  `gorm:"column:psrtype_id" json:"psrtypeID" valid:"psrtypeID"`
-	ShapeType      int64   `gorm:"column:shape_type" json:"shapeType" valid:"shapeType"`
+	EquipmentClass int32   `gorm:"column:equipment_class;type:INTEGER;not null;comment:设备类别" json:"equipmentClass" valid:"equipmentClass"`
+	ObjectModel    *string `gorm:"column:object_model;comment:对象模型" json:"objectModel" valid:"objectModel"`
+	LedgerModel    *string `gorm:"column:ledger_model;comment:台账模型" json:"ledgerModel" valid:"ledgerModel"`
+	PsrtypeID      string  `gorm:"column:psrtype_id;size:191;type:varchar(191);comment:PSR类型ID" json:"psrtypeID" valid:"psrtypeID"`
+	ShapeType      int64   `gorm:"column:shape_type;type:BIGINT;comment:图形样式类型" json:"shapeType" valid:"shapeType"`
 }
 
 // TableName TBaseEquipmentType's table name

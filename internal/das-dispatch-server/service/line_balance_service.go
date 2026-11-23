@@ -2074,7 +2074,8 @@ func (s *lineBalanceService) SendLbYkCmd(ctx context.Context, param *api.LbYkCmd
 		log.Printf("对台区的scu：【%s】发送指令，类型：储能,下发平衡值：%s,调节指令：%s",
 			controlLog.ControlID, sendValueStr, controlLog.ID)
 
-		if GetAutoSendYk() {
+		// 馈线手动下发受线路开关控制（与台区自动/手动开关均无关）
+		if GetLineAutoSendYk() {
 			// 4. 发送控制命令（暂时只有储能下发）
 			err := s.iYfkAdapterService.SendSetParamCmd(
 				ctx,

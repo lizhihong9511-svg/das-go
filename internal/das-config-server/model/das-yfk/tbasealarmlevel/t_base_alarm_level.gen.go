@@ -21,21 +21,22 @@ type TBaseAlarmLevel struct {
 
 	// 编号
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:编号" json:"id" valid:"id"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:编号" json:"id" valid:"id"`
 	// 告警级别
 	// Required: true
-	AlarmLevel int32 `gorm:"column:alarm_level;not null;comment:告警级别" json:"alarmLevel" valid:"alarmLevel"`
+	AlarmLevel int32 `gorm:"column:alarm_level;not null;type:INTEGER;comment:告警级别" json:"alarmLevel" valid:"alarmLevel"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:64;type:varchar(64);not null;comment:名称" json:"name" valid:"name"`
 	// 描述
-	Description string `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:512;type:varchar(512);comment:描述" json:"description" valid:"description"`
 	// 声音文件
-	VoiceFile string `gorm:"column:voice_file;comment:声音文件" json:"voiceFile" valid:"voiceFile"`
+	VoiceFile string `gorm:"column:voice_file;size:255;type:varchar(255);comment:声音文件" json:"voiceFile" valid:"voiceFile"`
 	// 告警颜色
-	AlarmColor string `gorm:"column:alarm_color;comment:告警颜色" json:"alarmColor" valid:"alarmColor"`
+	AlarmColor string `gorm:"column:alarm_color;size:32;type:varchar(32);comment:告警颜色" json:"alarmColor" valid:"alarmColor"`
 	// 默认告警颜色
-	DefaultAlarmColor string `gorm:"column:default_alarm_color;comment:默认告警颜色" json:"defaultAlarmColor" valid:"defaultAlarmColor"`
+	DefaultAlarmColor string `gorm:"column:default_alarm_color;size:32;type:varchar(32);comment:默认告警颜色" json:"defaultAlarmColor" valid:"defaultAlarmColor"`
+
 }
 
 // TableName TBaseAlarmLevel's table name

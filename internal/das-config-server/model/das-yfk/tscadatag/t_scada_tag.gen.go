@@ -28,27 +28,28 @@ type TScadaTag struct {
 
 	// 挂牌唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:挂牌唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:挂牌唯一标识" json:"mrid" valid:"mrid"`
 	// 禁止控制标志
-	CtrlForbitFlag sql.NullInt64 `gorm:"column:ctrl_forbit_flag;comment:禁止控制标志" json:"ctrlForbitFlag" valid:"ctrlForbitFlag"`
+	CtrlForbitFlag sql.NullInt64 `gorm:"column:ctrl_forbit_flag;type:BIGINT;comment:禁止控制标志" json:"ctrlForbitFlag" valid:"ctrlForbitFlag"`
 	// 禁止告警标志
-	AlarmForbitFlag sql.NullInt64 `gorm:"column:alarm_forbit_flag;comment:禁止告警标志" json:"alarmForbitFlag" valid:"alarmForbitFlag"`
+	AlarmForbitFlag sql.NullInt64 `gorm:"column:alarm_forbit_flag;type:BIGINT;comment:禁止告警标志" json:"alarmForbitFlag" valid:"alarmForbitFlag"`
 	// 刷新标志位
-	FRESHForbitFlag sql.NullInt64 `gorm:"column:FRESH_forbit_flag;comment:刷新标志位" json:"freshForbitFlag" valid:"freshForbitFlag"`
+	FRESHForbitFlag sql.NullInt64 `gorm:"column:FRESH_forbit_flag;type:BIGINT;comment:刷新标志位" json:"freshForbitFlag" valid:"freshForbitFlag"`
 	// 检修牌标志
-	JXPFlag sql.NullInt64 `gorm:"column:JXP_flag;comment:检修牌标志" json:"jxpFlag" valid:"jxpFlag"`
+	JXPFlag sql.NullInt64 `gorm:"column:JXP_flag;type:BIGINT;comment:检修牌标志" json:"jxpFlag" valid:"jxpFlag"`
 	// 不统计开关变位标志
-	STATForbitFlag sql.NullInt64 `gorm:"column:STAT_forbit_flag;comment:不统计开关变位标志" json:"statForbitFlag" valid:"statForbitFlag"`
+	STATForbitFlag sql.NullInt64 `gorm:"column:STAT_forbit_flag;type:BIGINT;comment:不统计开关变位标志" json:"statForbitFlag" valid:"statForbitFlag"`
 	// 只允许带电操作
-	WITHpowerOPERFlag sql.NullInt64 `gorm:"column:WITHpower_OPER_flag;comment:只允许带电操作" json:"withpowerOPERFlag" valid:"withpowerOPERFlag"`
+	WITHpowerOPERFlag sql.NullInt64 `gorm:"column:WITHpower_OPER_flag;type:BIGINT;comment:只允许带电操作" json:"withpowerOPERFlag" valid:"withpowerOPERFlag"`
 	// 只允许失电操作
-	NOpowerOPERFlag sql.NullInt64 `gorm:"column:NOpower_OPER_flag;comment:只允许失电操作" json:"nopowerOPERFlag" valid:"nopowerOPERFlag"`
+	NOpowerOPERFlag sql.NullInt64 `gorm:"column:NOpower_OPER_flag;type:BIGINT;comment:只允许失电操作" json:"nopowerOPERFlag" valid:"nopowerOPERFlag"`
 	// 接地牌标志位
-	JDPFlag     sql.NullInt64  `gorm:"column:JDP_flag;comment:接地牌标志位" json:"jdpFlag" valid:"jdpFlag"`
-	Name        sql.NullString `gorm:"column:name" json:"name" valid:"name"`
-	Description sql.NullString `gorm:"column:description" json:"description" valid:"description"`
+	JDPFlag sql.NullInt64 `gorm:"column:JDP_flag;type:BIGINT;comment:接地牌标志位" json:"jdpFlag" valid:"jdpFlag"`
+	Name sql.NullString `gorm:"column:name;size:255;type:varchar(255);comment:名称" json:"name" valid:"name"`
+	Description sql.NullString `gorm:"column:description;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
 	// 牌名称
-	TagName sql.NullString `gorm:"column:tag_name;comment:牌名称" json:"tagName" valid:"tagName"`
+	TagName sql.NullString `gorm:"column:tag_name;size:255;type:varchar(255);comment:牌名称" json:"tagName" valid:"tagName"`
+
 }
 
 // TableName TScadaTag's table name

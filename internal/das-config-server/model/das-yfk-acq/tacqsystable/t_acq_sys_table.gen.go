@@ -25,35 +25,27 @@ type TSysTable struct {
 
 	// 表英文名
 	// Required: true
-	Name string `gorm:"column:name;primaryKey;autoIncrement:false;comment:表英文名" json:"name" valid:"name"`
-
+	Name string `gorm:"column:name;primaryKey;autoIncrement:false;size:128;type:varchar(128);comment:表英文名" json:"name" valid:"name"`
 	// 表中文名
 	// Required: true
-	AliasName string `gorm:"column:alias_name;not null;comment:表中文名" json:"aliasName" valid:"aliasName"`
-
+	AliasName string `gorm:"column:alias_name;not null;size:128;type:varchar(128);comment:表中文名" json:"aliasName" valid:"aliasName"`
 	// 表版本
-	Version *int32 `gorm:"column:version;comment:表版本" json:"version" valid:"version"`
-
+	Version *int32 `gorm:"column:version;type:INT;comment:表版本" json:"version" valid:"version"`
 	// 所属数据库
-	DbName *string `gorm:"column:db_name;comment:所属数据库" json:"dbName" valid:"dbName"`
-
+	DbName *string `gorm:"column:db_name;size:64;type:varchar(64);comment:所属数据库" json:"dbName" valid:"dbName"`
 	// 删除标志,0-正常；1-删除
-	DelFlag *bool `gorm:"column:del_flag;comment:删除标志" json:"delFlag" valid:"delFlag"`
-
+	DelFlag *bool `gorm:"column:del_flag;type:TINYINT;comment:删除标志" json:"delFlag" valid:"delFlag"`
 	// 表结构修改时间,时间戳
-	ModifyTime *int64 `gorm:"column:modify_time;comment:修改时间" json:"modifyTime" valid:"modifyTime"`
-
+	ModifyTime *int64 `gorm:"column:modify_time;type:BIGINT;comment:修改时间" json:"modifyTime" valid:"modifyTime"`
 	// 表结构修改人
-	Modifier *string `gorm:"column:modifier;comment:修改人" json:"modifier" valid:"modifier"`
-
+	Modifier *string `gorm:"column:modifier;size:64;type:varchar(64);comment:修改人" json:"modifier" valid:"modifier"`
 	// 发布标志:0-未发布；1-已发布
-	PublishFlag *bool `gorm:"column:publish_flag;comment:发布标志" json:"publishFlag" valid:"publishFlag"`
-
+	PublishFlag *bool `gorm:"column:publish_flag;type:TINYINT;comment:发布标志" json:"publishFlag" valid:"publishFlag"`
 	// 发布时间,时间戳
-	PublishTime *int64 `gorm:"column:publish_time;comment:发布时间" json:"publishTime" valid:"publishTime"`
-
+	PublishTime *int64 `gorm:"column:publish_time;type:BIGINT;comment:发布时间" json:"publishTime" valid:"publishTime"`
 	// 内存库生成标志
-	MemCreateFlag *bool `gorm:"column:mem_create_flag;comment:内存库生成标志" json:"memCreateFlag" valid:"memCreateFlag"`
+	MemCreateFlag *bool `gorm:"column:mem_create_flag;type:TINYINT;comment:内存库生成标志" json:"memCreateFlag" valid:"memCreateFlag"`
+
 }
 
 // TableName TSysTable's table name

@@ -22,20 +22,21 @@ type TBaseNode struct {
 
 	// 节点号
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:节点号" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:191;type:varchar(191);comment:节点号" json:"mrid" valid:"mrid"`
 	// 服务名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:服务名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:服务名称" json:"name" valid:"name"`
 	// 描述
-	Description sql.NullString `gorm:"column:description;comment:描述" json:"description" valid:"description"`
+	Description sql.NullString `gorm:"column:description;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
 	// 服务器IP
 	// Required: true
-	IP string `gorm:"column:ip;not null;comment:服务器IP" json:"ip" valid:"ip"`
+	IP string `gorm:"column:ip;size:128;type:varchar(128);not null;comment:服务器IP" json:"ip" valid:"ip"`
 	// 服务器类型,0:一体机;1:SCADA服务器;2:数据库服务器;3:前置数采服务器;4:无线数采服务器
 	// Required: true
-	Type int32 `gorm:"column:type;not null;comment:服务器类型,0:一体机;1:SCADA服务器;2:数据库服务器;3:前置数采服务器;4:无线数采服务器" json:"type" valid:"type"`
+	Type int32 `gorm:"column:type;type:INTEGER;not null;comment:服务器类型,0:一体机;1:SCADA服务器;2:数据库服务器;3:前置数采服务器;4:无线数采服务器" json:"type" valid:"type"`
 	// 扩展
-	Extend sql.NullString `gorm:"column:extend;comment:扩展" json:"extend" valid:"extend"`
+	Extend sql.NullString `gorm:"column:extend;type:text;comment:扩展" json:"extend" valid:"extend"`
+
 }
 
 // TableName TBaseNode's table name

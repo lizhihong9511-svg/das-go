@@ -19,26 +19,23 @@ type TBaseAlarmCategory struct {
 
 	// 唯一标识,告警类别id
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一标识,告警类别id" json:"id" valid:"id"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:唯一标识,告警类别id" json:"id" valid:"id"`
 	// 告警类别名称
-	Name string `gorm:"column:name;comment:告警类别名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);comment:告警类别名称" json:"name" valid:"name"`
 	/*
-		告警类别:
-		mrid_type+"_"+alarm_type+"_"+measure_type
-		其中mrid_type和alarm_type分别为t_base_alarm_type表中的mrid_typ和ealarm_type,
-		measure_type为遥信t_scada_yx_typeb(mrid_type为1时)或遥测点类型t_scada_yc_type(mrid_type为2时)表中的id
+	   告警类别:
+	   mrid_type+"_"+alarm_type+"_"+measure_type
+	   其中mrid_type和alarm_type分别为t_base_alarm_type表中的mrid_typ和ealarm_type,
+	   measure_type为遥信t_scada_yx_typeb(mrid_type为1时)或遥测点类型t_scada_yc_type(mrid_type为2时)表中的id
 	*/
-
-	Category string `gorm:"column:category;comment:告警类别:
-mrid_type+"_"+alarm_type+"_"+measure_type
-其中mrid_type和alarm_type分别为t_base_alarm_type表中的mrid_typ和ealarm_type,
-measure_type为遥信t_scada_yx_typeb(mrid_type为1时)或遥测点类型t_scada_yc_type(mrid_type为2时)表中的id" json:"category" valid:"category"`
+	Category string `gorm:"column:category;size:128;type:varchar(128);comment:告警类别" json:"category" valid:"category"`
 	// C端使用标志(0-不使用,1-使用)
 	// Required: true
-	ClientUseFlag int32 `gorm:"column:c_use_flag;not null;comment:C端使用标志(0-不使用,1-使用)" json:"clientUseFlag" valid:"clientUseFlag"`
+	ClientUseFlag int32 `gorm:"column:c_use_flag;not null;type:INTEGER;comment:C端使用标志(0-不使用,1-使用)" json:"clientUseFlag" valid:"clientUseFlag"`
 	// WEB端使用标志(0-不使用,1-使用)
 	// Required: true
-	WebUseFlag int32 `gorm:"column:web_use_flag;not null;comment:WEB端使用标志(0-不使用,1-使用)" json:"webUseFlag" valid:"webUseFlag"`
+	WebUseFlag int32 `gorm:"column:web_use_flag;not null;type:INTEGER;comment:WEB端使用标志(0-不使用,1-使用)" json:"webUseFlag" valid:"webUseFlag"`
+
 }
 
 // TableName TBaseAlarmCategory's table name

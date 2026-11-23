@@ -81,11 +81,6 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
-		// Redis客户端设置到store层（供Repository使用）
-		if service.GetGlobalRedisClient() != nil {
-			storeIns.SetRedisClient(service.GetGlobalRedisClient())
-		}
-
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")
 		err = sky.New(&sky.Options{
@@ -109,6 +104,13 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 
+		// Redis客户端注入store层（供Repository使用）
+		// 必要性：必须放在 initRedis 之后，此前放在 initRedis 之前，此时全局客户端恒为 nil，
+		// 导致 datastore.redisClient 一直为空，Repository 读取数采回执时报"redis客户端未初始化"
+		if redisCli := service.GetGlobalRedisClient(); redisCli != nil {
+			storeIns.SetRedisClient(redisCli)
+		}
+
 		// MQTT
 		err = initMqtt(opts.MQTTOptions)
 
@@ -130,8 +132,15 @@ func run(opts *options.Options) app.RunFunc {
 		service.SetQueryElectricityProp(opts.BalanceOptions.Line.QueryElectricityProp)
 		// 设置过载计算时间范围（分钟）
 		service.SetCalcOverLoadedMinutes(opts.BalanceOptions.Line.CalcOverLoadedMinutes)
-		// 设置是否自动发送遥控指令
-		service.SetAutoSendYk(opts.BalanceOptions.Line.AutoSendYk)
+		// 设置线路（馈线）是否自动发送遥控指令
+		service.SetLineAutoSendYk(opts.BalanceOptions.Line.AutoSendYk)
+		// 设置台区是否自动发送遥控指令（与线路开关独立）
+		service.SetCourtsAutoSendYk(opts.BalanceOptions.Line.CourtsAutoSendYk)
+		// 设置是否允许台区手动下发遥控指令（与自动下发开关独立）
+		service.SetManualSendYk(opts.BalanceOptions.Line.ManualSendYk)
+		// 启动时打印三个遥控开关的实际取值，避免配置层级/键名写错导致静默使用默认值
+		log.Info(fmt.Sprintf("遥控下发开关: 线路(馈线)autoSendYk=%v, 台区courtsAutoSendYk=%v, 台区手动manualSendYk=%v",
+			opts.BalanceOptions.Line.AutoSendYk, opts.BalanceOptions.Line.CourtsAutoSendYk, opts.BalanceOptions.Line.ManualSendYk))
 		// 设置台区下发模式（SCU聚合下发 / DEVICE设备级下发）
 		service.SetCourtsDispatchMode(opts.BalanceOptions.Line.CourtsDispatchMode)
 		// 设置设备级下发属性名覆盖（云辅控确认设备本体属性名后按需配置）

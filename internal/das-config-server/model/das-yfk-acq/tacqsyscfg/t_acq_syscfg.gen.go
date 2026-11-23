@@ -19,18 +19,16 @@ type TAcqSyscfg struct {
 
 	// 采集系统号
 	// Required: true
-	Id int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:采集系统号" json:"id" valid:"id"`
-
+	Id int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INT;comment:采集系统号" json:"id" valid:"id"`
 	// 采集系统名
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:采集系统名" json:"name" valid:"name"`
-
+	Name string `gorm:"column:name;not null;size:128;type:varchar(128);comment:采集系统名" json:"name" valid:"name"`
 	// 采集系统描述
-	Description *string `gorm:"column:description;comment:采集系统描述" json:"description" valid:"description"`
-
+	Description *string `gorm:"column:description;size:255;type:varchar(255);comment:采集系统描述" json:"description" valid:"description"`
 	// MQTT信息
 	// Required: true
-	MqttAddr string `gorm:"column:mqtt_addr;not null;comment:MQTT信息" json:"mqttAddr" valid:"mqttAddr"`
+	MqttAddr string `gorm:"column:mqtt_addr;not null;size:512;type:varchar(512);comment:MQTT信息" json:"mqttAddr" valid:"mqttAddr"`
+
 }
 
 // TableName TacqSyscfg's table name

@@ -40,8 +40,10 @@ const (
 	YX_FIELD_QUALITY = "quality"
 	// YX_FIELD_TIME_STAMP 遥信更新时间
 	YX_FIELD_TIME_STAMP = "time_stamp"
-	// YX_FIELD_LOCK 遥信封锁标志
+	// YX_FIELD_LOCK 遥信封锁标志(历史字段名，部分环境仍可能写入)
 	YX_FIELD_LOCK = "lock"
+	// YX_FIELD_RT_LOCK_FLAG 遥信实时封锁标志(数据处理服务实际写入的字段名)
+	YX_FIELD_RT_LOCK_FLAG = "rt_lock_flag"
 )
 
 // 配置相关 Key 模式

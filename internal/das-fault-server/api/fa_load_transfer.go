@@ -186,6 +186,10 @@ type LoadTransferAnalysisDTO struct {
 	TransferLoad float64 `json:"transferLoad"`
 	// 转供用户数
 	TransferUserCount int `json:"transferUserCount"`
+	// 转供公变数量
+	PublicPtNums int `json:"publicPtNums"`
+	// 转供专变数量
+	PrivatePtNums int `json:"privatePtNums"`
 	// 转代线路
 	ReplacementFeeder string `json:"replacementFeeder"`
 	// 联络开关

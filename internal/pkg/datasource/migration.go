@@ -1,7 +1,7 @@
 package datasource
 
 import (
-	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -43,7 +43,7 @@ type SQLMigration struct {
 // MultiDataSourceMigrationManager 多数据源SQL迁移管理器
 type MultiDataSourceMigrationManager struct {
 	dbInstances map[string]*DataSourceMigrationConfig
-	embedFS     embed.FS
+	embedFS     fs.FS
 	basePath    string
 }
 
@@ -52,10 +52,13 @@ type DataSourceMigrationConfig struct {
 	Name    string
 	DB      *gorm.DB
 	Enabled bool
+	// DatabaseType 数据源对应的数据库类型（sqlite/mysql/dm8/mssql），
+	// 用于按方言选择不同的 SQL 迁移目录。
+	DatabaseType string
 }
 
 // NewMultiDataSourceMigrationManager 创建多数据源迁移管理器
-func NewMultiDataSourceMigrationManager(embedFS embed.FS, basePath string) *MultiDataSourceMigrationManager {
+func NewMultiDataSourceMigrationManager(embedFS fs.FS, basePath string) *MultiDataSourceMigrationManager {
 	return &MultiDataSourceMigrationManager{
 		dbInstances: make(map[string]*DataSourceMigrationConfig),
 		embedFS:     embedFS,
@@ -64,7 +67,7 @@ func NewMultiDataSourceMigrationManager(embedFS embed.FS, basePath string) *Mult
 }
 
 // RunMigrationsWithFS 通用迁移执行函数（供各服务调用）
-func RunMigrationsWithFS(embedFS embed.FS, basePath string) error {
+func RunMigrationsWithFS(embedFS fs.FS, basePath string) error {
 	log.Info("开始执行多数据源SQL迁移...")
 
 	// 获取数据源管理器
@@ -100,9 +103,9 @@ func RunMigrationsWithFS(embedFS embed.FS, basePath string) error {
 		enabled := config.SqlMigrate
 
 		// 注册数据源
-		manager.RegisterDataSource(dsName, db, enabled)
+		manager.RegisterDataSource(dsName, db, enabled, string(config.DatabaseType))
 
-		log.Infof("注册数据源 [%s] SQL迁移，启用: %v", dsName, enabled)
+		log.Infof("注册数据源 [%s] SQL迁移，启用: %v, 数据库类型: %s", dsName, enabled, config.DatabaseType)
 	}
 
 	// 执行所有迁移
@@ -110,11 +113,12 @@ func RunMigrationsWithFS(embedFS embed.FS, basePath string) error {
 }
 
 // RegisterDataSource 注册数据源
-func (m *MultiDataSourceMigrationManager) RegisterDataSource(name string, db *gorm.DB, enabled bool) {
+func (m *MultiDataSourceMigrationManager) RegisterDataSource(name string, db *gorm.DB, enabled bool, databaseType string) {
 	m.dbInstances[name] = &DataSourceMigrationConfig{
-		Name:    name,
-		DB:      db,
-		Enabled: enabled,
+		Name:         name,
+		DB:           db,
+		Enabled:      enabled,
+		DatabaseType: databaseType,
 	}
 }
 
@@ -160,10 +164,90 @@ func (m *MultiDataSourceMigrationManager) MigrateAll() error {
 	return nil
 }
 
+// 迁移目录命名约定：基础目录 + "_" + 数据库类型。
+//
+// 例如 basePath = "migrations" 时：
+//
+//	mysql  -> migrations_mysql
+//	dm8    -> migrations_dm8
+//	mssql  -> migrations_mssql
+//	sqlite -> migrations_sqlite（不存在时回退到 migrations）
+const migrationDirTypeSeparator = "_"
+
+// dbTypeAliases 数据库类型别名归一化，屏蔽配置与驱动之间的写法差异
+var dbTypeAliases = map[string]string{
+	"mysql":     "mysql",
+	"maria":     "mysql",
+	"mariadb":   "mysql",
+	"sqlite":    "sqlite",
+	"sqlite3":   "sqlite",
+	"dm":        "dm8",
+	"dm8":       "dm8",
+	"dameng":    "dm8",
+	"mssql":     "mssql",
+	"sqlserver": "mssql",
+}
+
+// resolveMigrationBasePath 按数据库类型解析该数据源使用的迁移根目录。
+//
+// 优先使用方言专属目录（如 migrations_mysql），不存在时回退到默认目录（migrations），
+// 保证只提供一套 SQL 的服务仍可正常迁移。
+func (m *MultiDataSourceMigrationManager) resolveMigrationBasePath(config *DataSourceMigrationConfig) string {
+	dbType := normalizeDBType(config.DatabaseType)
+	if dbType == "" && config.DB != nil {
+		dbType = normalizeDBType(config.DB.Dialector.Name())
+	}
+	if dbType == "" {
+		return m.basePath
+	}
+
+	specific := m.basePath + migrationDirTypeSeparator + dbType
+	if m.dirExists(specific) {
+		log.Infof("数据源 [%s] 数据库类型 [%s]，使用迁移目录: %s", config.Name, dbType, specific)
+		return specific
+	}
+
+	if dbType == "sqlite" {
+		// SQLite 迁移脚本即默认目录内容，无需告警
+		return m.basePath
+	}
+
+	log.Warnf("数据源 [%s] 数据库类型 [%s] 未找到专属迁移目录 [%s]，回退到默认目录: %s",
+		config.Name, dbType, specific, m.basePath)
+	return m.basePath
+}
+
+// normalizeDBType 归一化数据库类型名称
+func normalizeDBType(dbType string) string {
+	dbType = strings.ToLower(strings.TrimSpace(dbType))
+	if dbType == "" {
+		return ""
+	}
+	if normalized, ok := dbTypeAliases[dbType]; ok {
+		return normalized
+	}
+	return dbType
+}
+
+// dirExists 判断嵌入文件系统中的目录是否存在
+func (m *MultiDataSourceMigrationManager) dirExists(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	entries, err := fs.ReadDir(m.embedFS, dir)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			log.Debugf("读取迁移目录 [%s] 失败: %v", dir, err)
+		}
+		return false
+	}
+	return len(entries) > 0
+}
+
 // executeSingleDataSource 执行单个数据源的迁移
 func (m *MultiDataSourceMigrationManager) executeSingleDataSource(config *DataSourceMigrationConfig) error {
-	// 构建此数据源的迁移路径
-	migrationPath := path.Join(m.basePath, config.Name)
+	// 构建此数据源的迁移路径（按数据库类型选择不同的 SQL 目录）
+	migrationPath := path.Join(m.resolveMigrationBasePath(config), config.Name)
 
 	// 读取迁移文件
 	migrations, err := m.loadMigrations(migrationPath)
@@ -227,8 +311,8 @@ func (m *MultiDataSourceMigrationManager) executeSingleDataSource(config *DataSo
 func (m *MultiDataSourceMigrationManager) loadMigrations(migrationPath string) ([]*SQLMigration, error) {
 	var migrations []*SQLMigration
 
-	if _, err := m.embedFS.ReadDir(migrationPath); err != nil {
-		if strings.Contains(err.Error(), "no such file") {
+	if _, err := fs.ReadDir(m.embedFS, migrationPath); err != nil {
+		if errors.Is(err, fs.ErrNotExist) || strings.Contains(err.Error(), "no such file") {
 			log.Warnf("迁移目录不存在: %s", migrationPath)
 			return nil, nil
 		}
@@ -275,7 +359,7 @@ func (m *MultiDataSourceMigrationManager) loadMigrations(migrationPath string) (
 
 // readMigrationFile 读取嵌入的SQL文件
 func (m *MultiDataSourceMigrationManager) readMigrationFile(filePath string) (string, error) {
-	content, err := m.embedFS.ReadFile(filePath)
+	content, err := fs.ReadFile(m.embedFS, filePath)
 	if err != nil {
 		return "", fmt.Errorf("读取嵌入文件失败 [%s]: %w", filePath, err)
 	}
@@ -408,12 +492,20 @@ func (m *MultiDataSourceMigrationManager) executeMigration(db *gorm.DB, migratio
 }
 
 // splitSQLStatements 分割SQL语句
+//
+// 按行累积，遇到"字符串字面量之外"出现 ';' 的行收尾。
+//
+// 必须识别字符串字面量：基础数据里存在中文描述含 ASCII 分号的情况
+// （例如 '0:未投运;1:备投;2:运行状态'），若按行盲切会把一条 INSERT
+// 从字符串中间截断，产出未闭合的引号，导致整条迁移报语法错误。
 func (m *MultiDataSourceMigrationManager) splitSQLStatements(sqlContent string) []string {
 	var statements []string
 	var current strings.Builder
+	// 字符串字面量状态需跨行保持（XML/JSON 内容可能跨多行）
+	inSingleQuote := false
+	inDoubleQuote := false
 
-	lines := strings.Split(sqlContent, "\n")
-	for _, line := range lines {
+	for _, line := range strings.Split(sqlContent, "\n") {
 		line = strings.TrimSpace(line)
 
 		if line == "" || strings.HasPrefix(line, "--") || strings.HasPrefix(line, "//") {
@@ -423,7 +515,7 @@ func (m *MultiDataSourceMigrationManager) splitSQLStatements(sqlContent string) 
 		current.WriteString(line)
 		current.WriteString(" ")
 
-		if strings.Contains(line, ";") {
+		if scanSQLLine(line, &inSingleQuote, &inDoubleQuote) {
 			statements = append(statements, current.String())
 			current.Reset()
 		}
@@ -434,4 +526,59 @@ func (m *MultiDataSourceMigrationManager) splitSQLStatements(sqlContent string) 
 	}
 
 	return statements
+}
+
+// scanSQLLine 扫描一行 SQL 并更新字符串字面量状态，
+// 返回该行是否出现了"字符串字面量之外"的分号（即语句终止符）。
+//
+// 单引号：标准 SQL 字符串，'' 表示转义单引号；
+// 双引号：MySQL 默认 sql_mode 下是字符串字面量，SQLite 下是标识符引号，
+//
+//	两者都需要整体跳过，避免其中的 ';' 被误判为语句终止符。
+func scanSQLLine(line string, inSingleQuote *bool, inDoubleQuote *bool) bool {
+	terminated := false
+
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+
+		switch {
+		case *inSingleQuote:
+			if c == '\\' && i+1 < len(line) {
+				i++ // 反斜杠转义，连同下一个字符一起跳过
+				continue
+			}
+			if c == '\'' {
+				if i+1 < len(line) && line[i+1] == '\'' {
+					i++ // '' 表示转义单引号
+					continue
+				}
+				*inSingleQuote = false
+			}
+
+		case *inDoubleQuote:
+			if c == '\\' && i+1 < len(line) {
+				i++
+				continue
+			}
+			if c == '"' {
+				if i+1 < len(line) && line[i+1] == '"' {
+					i++
+					continue
+				}
+				*inDoubleQuote = false
+			}
+
+		default:
+			switch c {
+			case '\'':
+				*inSingleQuote = true
+			case '"':
+				*inDoubleQuote = true
+			case ';':
+				terminated = true
+			}
+		}
+	}
+
+	return terminated
 }

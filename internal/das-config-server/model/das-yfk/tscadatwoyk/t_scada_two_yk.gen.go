@@ -20,26 +20,26 @@ const (
 
 // TScadaTwoYk mapped from table <t_scada_two_yk>
 type TScadaTwoYk struct {
-
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 点名称前缀
-	Prefix sql.NullString `gorm:"column:prefix;comment:点名称前缀" json:"prefix" valid:"prefix"`
+	Prefix sql.NullString `gorm:"column:prefix;size:255;type:varchar(255);comment:点名称前缀" json:"prefix" valid:"prefix"`
 	// 点名
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:点名" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;size:255;type:varchar(255);comment:点名" json:"name" valid:"name"`
 	// 点描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:点描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;not null;size:255;type:varchar(255);comment:点描述" json:"description" valid:"description"`
 	// 合(1)遥控点
 	// Required: true
-	OnMrid string `gorm:"column:on_mrid;not null;comment:合(1)遥控点" json:"onMrid" valid:"onMrid"`
+	OnMrid string `gorm:"column:on_mrid;not null;size:255;type:varchar(255);comment:合(1)遥控点" json:"onMrid" valid:"onMrid"`
 	// 分(0)遥控点
 	// Required: true
-	OffMrid string `gorm:"column:off_mrid;not null;comment:分(0)遥控点" json:"offMrid" valid:"offMrid"`
+	OffMrid string `gorm:"column:off_mrid;not null;size:255;type:varchar(255);comment:分(0)遥控点" json:"offMrid" valid:"offMrid"`
 	// 扩展
-	Extend sql.NullString `gorm:"column:extend;comment:扩展" json:"extend" valid:"extend"`
+	Extend sql.NullString `gorm:"column:extend;type:text;comment:扩展" json:"extend" valid:"extend"`
+
 }
 
 // TableName TScadaTwoYk's table name

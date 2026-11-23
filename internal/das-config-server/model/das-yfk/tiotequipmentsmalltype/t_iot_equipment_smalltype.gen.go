@@ -21,12 +21,13 @@ const (
 type TIotEquipmentSmalltype struct {
 
 	// Required: true
-	Mrid                 string         `gorm:"column:mrid;primaryKey;autoIncrement:false" json:"mrid" valid:"mrid"`
-	EquipmentTypeMrid    sql.NullString `gorm:"column:equipment_type_mrid" json:"equipmentTypeMrid" valid:"equipmentTypeMrid"`
-	EquipmentSmalltypeID sql.NullInt64  `gorm:"column:equipment_smalltype_id" json:"equipmentSmalltypeID" valid:"equipmentSmalltypeID"`
-	Name                 sql.NullString `gorm:"column:name" json:"name" valid:"name"`
-	AliasName            sql.NullString `gorm:"column:alias_name" json:"aliasName" valid:"aliasName"`
-	Description          sql.NullString `gorm:"column:description" json:"description" valid:"description"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
+	EquipmentTypeMrid sql.NullString `gorm:"column:equipment_type_mrid;size:255;type:varchar(255);comment:设备类型mrid" json:"equipmentTypeMrid" valid:"equipmentTypeMrid"`
+	EquipmentSmalltypeID sql.NullInt64 `gorm:"column:equipment_smalltype_id;type:BIGINT;comment:设备小类ID" json:"equipmentSmalltypeID" valid:"equipmentSmalltypeID"`
+	Name sql.NullString `gorm:"column:name;size:255;type:varchar(255);comment:名称" json:"name" valid:"name"`
+	AliasName sql.NullString `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
+	Description sql.NullString `gorm:"column:description;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
+
 }
 
 // TableName TIotEquipmentSmalltype's table name

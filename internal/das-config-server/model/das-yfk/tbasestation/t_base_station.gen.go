@@ -29,39 +29,40 @@ type TBaseStation struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName string `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description" valid:"description"`
 	// 路径名,由名称组成的全路径
-	PathName string `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
+	PathName string `gorm:"column:path_name;size:255;type:varchar(255);comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
 	// 路径别名,由别名组成的全路径
-	PathAliasName string `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+	PathAliasName string `gorm:"column:path_alias_name;size:255;type:varchar(255);comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
 	// 变电站类型;t_base_station_type的id:1:火电厂;2:水电厂;3:变电站(默认);4:核电厂;5:风电厂;6:光伏厂;7:抽蓄电厂;8:虚拟站;9:线端连接站
 	// Required: true
-	StationType int32 `gorm:"column:station_type;not null;default:3;comment:变电站类型;t_base_station_type的id:1:火电厂;2:水电厂;3:变电站(默认);4:核电厂;5:风电厂;6:光伏厂;7:抽蓄电厂;8:虚拟站;9:线端连接站" json:"stationType" valid:"stationType"`
+	StationType int32 `gorm:"column:station_type;type:INTEGER;not null;default:3;comment:变电站类型;t_base_station_type的id:1:火电厂;2:水电厂;3:变电站(默认);4:核电厂;5:风电厂;6:光伏厂;7:抽蓄电厂;8:虚拟站;9:线端连接站" json:"stationType" valid:"stationType"`
 	// 所属的子地理区域,t_base_subregion (mrid)
 	// Required: true
-	SubregionMrid string `gorm:"column:subregion_mrid;not null;comment:所属的子地理区域,t_base_subregion (mrid)" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionMrid string `gorm:"column:subregion_mrid;size:255;type:varchar(255);not null;comment:所属的子地理区域,t_base_subregion (mrid)" json:"subregionMrid" valid:"subregionMrid"`
 	// 电压等级,t_base_voltage_base(id)
-	VoltageLevel int64 `gorm:"column:voltage_level;comment:电压等级,t_base_voltage_base(id)" json:"voltageLevel" valid:"voltageLevel"`
+	VoltageLevel int64 `gorm:"column:voltage_level;type:BIGINT;comment:电压等级,t_base_voltage_base(id)" json:"voltageLevel" valid:"voltageLevel"`
 	// 系统属性:0,表示云辅控;1,表示二次系统
-	SystemType int64 `gorm:"column:system_type;comment:系统属性:0,表示云辅控;1,表示二次系统" json:"systemType" valid:"systemType"`
+	SystemType int64 `gorm:"column:system_type;type:BIGINT;comment:系统属性:0,表示云辅控;1,表示二次系统" json:"systemType" valid:"systemType"`
 	// 变电容量(兆伏安)
-	Capacity float64 `gorm:"column:capacity;comment:变电容量(兆伏安)" json:"capacity" valid:"capacity"`
+	Capacity float64 `gorm:"column:capacity;type:DOUBLE;comment:变电容量(兆伏安)" json:"capacity" valid:"capacity"`
 	// 主接线图名称
-	MainPicture string `gorm:"column:main_picture;comment:主接线图名称" json:"mainPicture" valid:"mainPicture"`
+	MainPicture string `gorm:"column:main_picture;size:255;type:varchar(255);comment:主接线图名称" json:"mainPicture" valid:"mainPicture"`
 	// 来源，默认空，代表web页面手动创建
-	Source string `gorm:"column:source;comment:来源，默认空，代表web页面手动创建" json:"source" valid:"source"`
+	Source string `gorm:"column:source;size:255;type:varchar(255);comment:来源，默认空，代表web页面手动创建" json:"source" valid:"source"`
 	// 子区域的子区域（供区）id
-	SubregionChildMrid string `gorm:"column:subregion_child_mrid;comment:子区域的子区域（供区）id" json:"subregionChildMrid" valid:"subregionChildMrid"`
+	SubregionChildMrid string `gorm:"column:subregion_child_mrid;size:255;type:varchar(255);comment:子区域的子区域（供区）id" json:"subregionChildMrid" valid:"subregionChildMrid"`
 	// 资产id
-	AssetID string `gorm:"column:asset_id;comment:资产id" json:"assetID" valid:"assetID"`
+	AssetID string `gorm:"column:asset_id;size:191;type:varchar(191);comment:资产id" json:"assetID" valid:"assetID"`
+
 }
 
 // TableName TBaseStation's table name

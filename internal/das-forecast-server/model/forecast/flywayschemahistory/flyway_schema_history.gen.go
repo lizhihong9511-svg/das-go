@@ -27,23 +27,23 @@ const (
 type FlywaySchemaHistory struct {
 
 	// Required: true
-	InstalledRank int32  `gorm:"column:installed_rank;primaryKey;autoIncrement:false" json:"installedRank" valid:"installedRank"`
-	Version       string `gorm:"column:version" json:"version" valid:"version"`
+	InstalledRank int32  `gorm:"column:installed_rank;primaryKey;autoIncrement:false;type:INT;comment:安装序号" json:"installedRank" valid:"installedRank"`
+	Version       string `gorm:"column:version;size:128;type:varchar(128);comment:版本号" json:"version" valid:"version"`
 	// Required: true
-	Description string `gorm:"column:description;not null" json:"description" valid:"description"`
+	Description string `gorm:"column:description;not null;size:512;type:varchar(512);comment:描述" json:"description" valid:"description"`
 	// Required: true
-	Type string `gorm:"column:type;not null" json:"type" valid:"type"`
+	Type string `gorm:"column:type;not null;size:64;type:varchar(64);comment:类型" json:"type" valid:"type"`
 	// Required: true
-	Script   string `gorm:"column:script;not null" json:"script" valid:"script"`
-	Checksum int64  `gorm:"column:checksum" json:"checksum" valid:"checksum"`
+	Script   string `gorm:"column:script;not null;type:text;comment:脚本内容" json:"script" valid:"script"`
+	Checksum int64  `gorm:"column:checksum;type:BIGINT;comment:校验和" json:"checksum" valid:"checksum"`
 	// Required: true
-	InstalledBy string `gorm:"column:installed_by;not null" json:"installedBy" valid:"installedBy"`
+	InstalledBy string `gorm:"column:installed_by;not null;size:64;type:varchar(64);comment:安装人" json:"installedBy" valid:"installedBy"`
 	// Required: true
-	InstalledOn time.Time `gorm:"column:installed_on;not null;default:CURRENT_TIMESTAMP" json:"installedOn" valid:"installedOn"`
+	InstalledOn *time.Time `gorm:"column:installed_on;type:datetime(3);not null;default:CURRENT_TIMESTAMP(3);comment:安装时间" json:"installedOn" valid:"installedOn"`
 	// Required: true
-	ExecutionTime int32 `gorm:"column:execution_time;not null" json:"executionTime" valid:"executionTime"`
+	ExecutionTime int32 `gorm:"column:execution_time;not null;type:INT;comment:执行耗时ms" json:"executionTime" valid:"executionTime"`
 	// Required: true
-	Success int `gorm:"column:success;not null;" json:"success" valid:"success"`
+	Success int32 `gorm:"column:success;not null;type:INT;comment:是否成功 1成功 0失败" json:"success" valid:"success"`
 }
 
 // TableName FlywaySchemaHistory's table name

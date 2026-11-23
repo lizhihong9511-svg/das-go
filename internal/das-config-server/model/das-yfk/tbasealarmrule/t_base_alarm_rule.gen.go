@@ -19,10 +19,10 @@ const (
 type TBaseAlarmRule struct {
 
 	// Required: true
-	ID          int32          `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
-	Pointtype   sql.NullInt64  `gorm:"column:pointtype" json:"pointtype" valid:"pointtype"`
-	Description sql.NullString `gorm:"column:description" json:"description" valid:"description"`
-	Rule        sql.NullString `gorm:"column:rule" json:"rule" valid:"rule"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:编号" json:"id" valid:"id"`
+	Pointtype sql.NullInt64 `gorm:"column:pointtype;type:BIGINT;comment:点类型" json:"pointtype" valid:"pointtype"`
+	Description sql.NullString `gorm:"column:description;size:1024;type:varchar(1024);comment:描述" json:"description" valid:"description"`
+	Rule sql.NullString `gorm:"column:rule;size:2048;type:varchar(2048);comment:规则" json:"rule" valid:"rule"`
 }
 
 // TableName TBaseAlarmRule's table name

@@ -3,14 +3,17 @@ package service
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
+	"git.utapp.cn/das-go/internal/das-graph-server/errcode"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/converter"
 	dasmiddleware "git.utapp.cn/das-go/internal/pkg/middleware"
@@ -658,7 +661,9 @@ func (t *topoAnalysisService) PowerTrace(ctx context.Context, id string, graphId
 	startNode, exists := graph.GraphNodes[id]
 	if !exists {
 		dasmiddleware.WarnfCtx(ctx, "[拓扑分析] 模型中不存在设备 ID id=%s graphId=%s", id, graphId)
-		return nil, errors.WithCode(code.ErrBusinessCode, "模型中不存在ID为[%s]的设备", id)
+		return nil, errcode.New(errcode.GraphErrDeviceNotFound,
+			bizerr.ResponsePolicy{HTTPStatus: http.StatusOK, Success: false},
+			bizerr.Params{"DeviceID": id})
 	}
 	path := graph.FindShortestPath(
 		id,
@@ -673,7 +678,9 @@ func (t *topoAnalysisService) PowerTrace(ctx context.Context, id string, graphId
 
 	if path == nil {
 		dasmiddleware.WarnfCtx(ctx, "[拓扑分析] PowerTrace 未找到供电路径 id=%s graphId=%s", id, graphId)
-		return nil, errors.WithCode(code.ErrBusinessCode, "设备[%s]不带电", startNode.Name)
+		return nil, errcode.New(errcode.GraphErrDeviceNotEnergized,
+			bizerr.ResponsePolicy{HTTPStatus: http.StatusOK, Success: false},
+			bizerr.Params{"DeviceName": startNode.Name})
 	}
 
 	resultSet := make(map[*model.GraphNode]bool)

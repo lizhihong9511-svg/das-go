@@ -226,6 +226,10 @@ func initMqtt(opts *genericoptions.MQTTOptions) error {
 		return err
 	}
 
+	// 启动 MQTT 连接健康监控：周期巡检连接状态，断线超阈值打印告警日志，
+	// 并为 /health/mqtt 端点提供连接状态数据
+	mqtthandler.StartHealthMonitor(ins.Client)
+
 	log.Info("MQTT客户端初始化完成")
 
 	return nil
@@ -235,6 +239,8 @@ var mqttStopOnce sync.Once
 
 func stopMqtt() {
 	mqttStopOnce.Do(func() {
+		// 先停止健康监控巡检，避免关停过程中继续打连接告警日志
+		mqtthandler.StopHealthMonitor()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := mqtthandler.StopSubscriptions(ctx); err != nil {
@@ -247,7 +253,7 @@ func stopMqtt() {
 	})
 }
 
-//go:embed migrations
+//go:embed migrations migrations_mysql
 var migrationFS embed.FS
 
 func runMigration() error {

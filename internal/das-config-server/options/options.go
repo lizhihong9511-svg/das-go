@@ -67,8 +67,6 @@ func NewOptions() *Options {
 		ScheduledTasks:          NewScheduledTaskConfig(),
 		HistoryStorage:          &HistoryStorageConfig{},
 	}
-	o.HistoryStorage.FillDefaults()
-
 	return &o
 }
 
@@ -87,6 +85,9 @@ func (o *Options) String() string {
 func (o *Options) Complete() error {
 	if o.HistoryStorage == nil {
 		o.HistoryStorage = &HistoryStorageConfig{}
+	}
+	if o.ScheduledTasks != nil {
+		o.HistoryStorage.ApplyLegacyMySQLConfig(o.ScheduledTasks.CreateShardTableJob)
 	}
 	o.HistoryStorage.FillDefaults()
 	// F10: mq.type 缺省时默认 nats(兜底,保证行为可预期)

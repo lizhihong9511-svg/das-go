@@ -21,16 +21,17 @@ type TBaseConfig struct {
 
 	// 分组,配置文件中的组名
 	// Required: true
-	CGroup string `gorm:"column:c_group;primaryKey;autoIncrement:false;comment:分组,配置文件中的组名" json:"cGroup" valid:"cGroup"`
+	CGroup string `gorm:"column:c_group;primaryKey;autoIncrement:false;size:128;type:varchar(128);comment:分组,配置文件中的组名" json:"cGroup" valid:"cGroup"`
 	// 关键字
 	// Required: true
-	CKey string `gorm:"column:c_key;primaryKey;autoIncrement:false;comment:关键字" json:"cKey" valid:"cKey"`
+	CKey string `gorm:"column:c_key;primaryKey;autoIncrement:false;size:128;type:varchar(128);comment:关键字" json:"cKey" valid:"cKey"`
 	// 值
-	CValue sql.NullString `gorm:"column:c_value;comment:值" json:"cValue" valid:"cValue"`
+	CValue sql.NullString `gorm:"column:c_value;size:255;type:varchar(255);comment:值" json:"cValue" valid:"cValue"`
 	// 所属主机
-	CHost sql.NullString `gorm:"column:c_host;comment:所属主机" json:"cHost" valid:"cHost"`
+	CHost sql.NullString `gorm:"column:c_host;size:128;type:varchar(128);comment:所属主机" json:"cHost" valid:"cHost"`
 	// 配置文件名
-	CFileName sql.NullString `gorm:"column:c_file_name;comment:配置文件名" json:"cFileName" valid:"cFileName"`
+	CFileName sql.NullString `gorm:"column:c_file_name;size:255;type:varchar(255);comment:配置文件名" json:"cFileName" valid:"cFileName"`
+
 }
 
 // TableName TBaseConfig's table name

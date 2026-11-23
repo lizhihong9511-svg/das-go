@@ -17,13 +17,14 @@ type TScadaYkType struct {
 
 	// 唯一标识
 	// Required: true
-	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;comment:唯一标识" json:"id" valid:"id"`
+	ID int32 `gorm:"column:id;primaryKey;autoIncrement:false;type:INT;comment:唯一标识" json:"id" valid:"id"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;not null;size:255;type:varchar(255);comment:名称" json:"name" valid:"name"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;not null;size:255;type:varchar(255);comment:描述" json:"description" valid:"description"`
+
 }
 
 // TableName TScadaYkType's table name

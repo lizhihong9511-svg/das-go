@@ -101,16 +101,47 @@ func GetCalcOverLoadedMinutes() int {
 	return calcOverLoadedMinutes
 }
 
-var autoSendYk bool
+var lineAutoSendYk bool
 
-// SetAutoSendYk 设置是否自动发送遥控指令
-func SetAutoSendYk(v bool) {
-	autoSendYk = v
+// SetLineAutoSendYk 设置线路（馈线）是否自动发送遥控指令
+// 作用范围：线路平衡定时任务的自动下发，以及馈线手动下发（SendLbYkCmd）
+// 与台区开关 courtsAutoSendYk 相互独立，避免"只想开台区"时被迫连带开线路下发
+func SetLineAutoSendYk(v bool) {
+	lineAutoSendYk = v
 }
 
-// GetAutoSendYk 获取是否自动发送遥控指令
-func GetAutoSendYk() bool {
-	return autoSendYk
+// GetLineAutoSendYk 获取线路（馈线）是否自动发送遥控指令
+func GetLineAutoSendYk() bool {
+	return lineAutoSendYk
+}
+
+var courtsAutoSendYk bool
+
+// SetCourtsAutoSendYk 设置台区是否自动发送遥控指令
+// 作用范围：仅台区平衡定时任务的自动下发（sendCourtsControlCmd），SCU/设备级模式均受控
+// 台区人工下发不受本开关控制，由 manualSendYk 把关
+func SetCourtsAutoSendYk(v bool) {
+	courtsAutoSendYk = v
+}
+
+// GetCourtsAutoSendYk 获取台区是否自动发送遥控指令
+func GetCourtsAutoSendYk() bool {
+	return courtsAutoSendYk
+}
+
+var manualSendYk bool
+
+// SetManualSendYk 设置是否允许台区手动下发遥控指令
+// 与自动下发开关相互独立：courtsAutoSendYk 管台区自动平衡流程的下发，
+// lineAutoSendYk 管线路平衡自动下发与馈线手动下发（SendLbYkCmd），
+// manualSendYk 只管台区人工触发的下发（SendManualControl）。
+func SetManualSendYk(v bool) {
+	manualSendYk = v
+}
+
+// GetManualSendYk 获取是否允许台区手动下发遥控指令
+func GetManualSendYk() bool {
+	return manualSendYk
 }
 
 var balanceNodeNum int
@@ -277,7 +308,7 @@ func (s *Service) SensitivityLineBalanceTask() LineBalanceTask {
 		GetQueryVoltageProp(),
 		GetQueryElectricityProp(),
 		GetCalcOverLoadedMinutes(),
-		GetAutoSendYk(),
+		GetLineAutoSendYk(),
 		GetBalanceNodeNum(),
 		GetToCloseStorageTag(),
 		GetQueryToCloseStorageManagerMinutes(),

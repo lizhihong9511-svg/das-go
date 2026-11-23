@@ -27,36 +27,37 @@ type TBaseBay struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:191;type:varchar(191);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName *string `gorm:"column:alias_name;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName *string `gorm:"column:alias_name;size:255;type:varchar(255);comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
 	// Required: true
-	Description string `gorm:"column:description;not null;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:1024;type:varchar(1024);not null;comment:描述" json:"description" valid:"description"`
 	// 路径名,由名称组成的全路径
-	PathName *string `gorm:"column:path_name;comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
+	PathName *string `gorm:"column:path_name;size:1024;type:varchar(1024);comment:路径名,由名称组成的全路径" json:"pathName" valid:"pathName"`
 	// 路径别名,由别名组成的全路径
-	PathAliasName *string `gorm:"column:path_alias_name;comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
+	PathAliasName *string `gorm:"column:path_alias_name;size:1024;type:varchar(1024);comment:路径别名,由别名组成的全路径" json:"pathAliasName" valid:"pathAliasName"`
 	// 有无电量量测,默认0
 	// Required: true
-	BayEnergyMeasFlag int32 `gorm:"column:bay_energy_meas_flag;not null;comment:有无电量量测,默认0" json:"bayEnergyMeasFlag" valid:"bayEnergyMeasFlag"`
+	BayEnergyMeasFlag int32 `gorm:"column:bay_energy_meas_flag;not null;type:INTEGER;comment:有无电量量测,默认0" json:"bayEnergyMeasFlag" valid:"bayEnergyMeasFlag"`
 	// 有无功率量测,默认0
 	// Required: true
-	BayPowerMeasFlag int32 `gorm:"column:bay_power_meas_flag;not null;comment:有无功率量测,默认0" json:"bayPowerMeasFlag" valid:"bayPowerMeasFlag"`
+	BayPowerMeasFlag int32 `gorm:"column:bay_power_meas_flag;not null;type:INTEGER;comment:有无功率量测,默认0" json:"bayPowerMeasFlag" valid:"bayPowerMeasFlag"`
 	// 断路器配置,枚举型:singleBreaker: 单断路器;breakerAndAHalf: 一个半断路器;doubleBreaker: 双断路器;noBreaker: 无断路器
-	BreakerConfiguration *int64 `gorm:"column:breaker_configuration;comment:断路器配置,枚举型:singleBreaker: 单断路器;breakerAndAHalf: 一个半断路器;doubleBreaker: 双断路器;noBreaker: 无断路器" json:"breakerConfiguration" valid:"breakerConfiguration"`
+	BreakerConfiguration *int64 `gorm:"column:breaker_configuration;type:BIGINT;comment:断路器配置,枚举型:singleBreaker: 单断路器;breakerAndAHalf: 一个半断路器;doubleBreaker: 双断路器;noBreaker: 无断路器" json:"breakerConfiguration" valid:"breakerConfiguration"`
 	// 母线接线方式,枚举型:singleBus: 单母线;doubleBus: 双母线;mainWithTransfer: 主母线带旁路母线;ringBus: 环形母线
-	BusBarConfiguration *int64 `gorm:"column:bus_bar_configuration;comment:母线接线方式,枚举型:singleBus: 单母线;doubleBus: 双母线;mainWithTransfer: 主母线带旁路母线;ringBus: 环形母线" json:"busBarConfiguration" valid:"busBarConfiguration"`
+	BusBarConfiguration *int64 `gorm:"column:bus_bar_configuration;type:BIGINT;comment:母线接线方式,枚举型:singleBus: 单母线;doubleBus: 双母线;mainWithTransfer: 主母线带旁路母线;ringBus: 环形母线" json:"busBarConfiguration" valid:"busBarConfiguration"`
 	// 所属变电站,t_base_station (mrid),默认mrid为0的系统站
 	// Required: true
-	StationMrid string `gorm:"column:station_mrid;not null;default:0;comment:所属变电站,t_base_station (mrid),默认mrid为0的系统站" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;size:191;type:varchar(191);not null;default:0;comment:所属变电站,t_base_station (mrid),默认mrid为0的系统站" json:"stationMrid" valid:"stationMrid"`
 	// 所属电压等级,t_base-voltage_level(mrid)
-	VoltageLevelMrid *string `gorm:"column:voltage_level_mrid;comment:所属电压等级,t_base-voltage_level(mrid)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
+	VoltageLevelMrid *string `gorm:"column:voltage_level_mrid;size:191;type:varchar(191);comment:所属电压等级,t_base-voltage_level(mrid)" json:"voltageLevelMrid" valid:"voltageLevelMrid"`
 	// 系统属性
-	SystemType *int64 `gorm:"column:system_type;comment:系统属性" json:"systemType" valid:"systemType"`
+	SystemType *int64 `gorm:"column:system_type;type:BIGINT;comment:系统属性" json:"systemType" valid:"systemType"`
+
 }
 
 // TableName TBaseBay's table name

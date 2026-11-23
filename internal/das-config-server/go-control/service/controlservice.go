@@ -171,6 +171,14 @@ func (s *ControlService) SendYkCmdSyn(req model.CtrlReqInfo) *model.SyncCmdResul
 // 本方法保留逐点结果列表，便于调用方统计部分成功/部分失败。
 // 与 SendSetCmdSynDetail 保持一致的"逐点明细"模型（两者共用 waitForControlResults）。
 func (s *ControlService) SendYkCmdSynDetail(req model.CtrlReqInfo) ([]model.TmpControlResult, error) {
+	return s.SendYkCmdSynDetailWithTimeout(req, syncWaitTimeoutSec)
+}
+
+// SendYkCmdSynDetailWithTimeout 发送遥控请求（同步执行），并返回每个 MRID 的明细结果。
+// timeoutSec 为本次等待结果的超时秒数，供"逐台单点下发"场景按点收敛耗时；
+// 小于等于 0 时回落到 syncWaitTimeoutSec，且不允许超过 syncWaitTimeoutSec
+// （遥控点锁 TTL 为 23 秒，超过会让锁先过期并被 CheckTaskStatus 误判为超时）。
+func (s *ControlService) SendYkCmdSynDetailWithTimeout(req model.CtrlReqInfo, timeoutSec int) ([]model.TmpControlResult, error) {
 	if len(req.Data) == 0 {
 		return nil, fmt.Errorf("遥控数据不能为空")
 	}
@@ -186,7 +194,7 @@ func (s *ControlService) SendYkCmdSynDetail(req model.CtrlReqInfo) ([]model.TmpC
 		return nil, err
 	}
 	// 复用与设点一致的逐点等待逻辑：轮询 t_tmp_control_result:{uuid}:{mrid}
-	results, _ := s.waitForControlResults(req.UUID, mrids, syncWaitTimeoutSec)
+	results, _ := s.waitForControlResults(req.UUID, mrids, clampSyncWaitTimeout(timeoutSec))
 	return results, nil
 }
 
@@ -366,6 +374,13 @@ func (s *ControlService) resolvePwYkData(c context.Context, data []model.CtrlReq
 			ykMrid = resolvedID + ":" + parts[1]
 		}
 
+		// 把"改写前的一次设备 mrid"记到 EquipmentMRID 上，随请求透传到任务上下文。
+		// 用途一：响应阶段（BaseTask.handleCtrlRspInfo）据此把二次设备 mrid 还原成一次设备 mrid，
+		//         回填 TmpControlResult.deviceId（对齐 Java ControlMQConsumer 的"二次转一次"）。
+		// 用途二：修正操作记录，GenYKRecordInfo 优先取 EquipmentMRID 作为 equipment_mrid，
+		//         否则回落取 mrid 冒号前半段会记成二次设备（RTU/FTU/DTU）。
+		// 该字段仅在本进程内随 HandleMsg 传递，不会下发到采集服务（采集只收 AcqYKReqData）。
+		ctrlReqData.EquipmentMRID = equipment.Mrid
 		ctrlReqData.MRID = ykMrid
 	}
 
@@ -476,8 +491,12 @@ func (s *ControlService) SendPWParamCmd(req model.PWParamReqInfo) (string, error
 		return "", fmt.Errorf("传入的操作类型(type)不支持！")
 	}
 
-	// 设置时间戳
-	req.Time = time.Now().UnixMilli()
+	// 设置时间戳：仅在调用方未提供时补全。
+	// Time 参与 v2 HMAC 签名，HTTP 客户端若已按原始 Time 自签，这里必须保留其值，
+	// 否则服务端覆盖后验签必然失败（SendSetCmd 已是"仅补零"口径，此处对齐）。
+	if req.Time == 0 {
+		req.Time = time.Now().UnixMilli()
+	}
 
 	// F2:系统身份消息统一 HMAC 签名
 	if err := s.signSystemMsgIfNeeded(&req.ReqInfo, util2.PWParamDataDigest(req.Data)); err != nil {
@@ -545,6 +564,13 @@ func (s *ControlService) SendSetCmd(req model.SetpointReqInfo) error {
 func (s *ControlService) signSystemMsgIfNeeded(reqInfo *model.ReqInfo, dataDigest string) error {
 	if !util2.NewYKCommonUtil().SkipUserCheck(reqInfo.Operator) {
 		return nil // 普通用户消息,无需签名
+	}
+	// AUTH_MODE=off:接收方(checkControlAuth/HandleMsg)已整体跳过鉴权与验签,
+	// 发送方也不再补签 —— 该模式下允许完全不配置 DAS_GO_CONTROL_SYSTEM_SECRET。
+	// 仅限本地/联调调试,日志会在降级时打 ERROR 告警(见 util.GetAuthMode)。
+	if util2.GetAuthMode() == util2.AuthModeOff {
+		log.Printf("[AUTH-OFF] 系统身份消息签名已跳过(AUTH_MODE=off,无需密钥),operator=%s, uuid=%s", reqInfo.Operator, reqInfo.UUID)
+		return nil
 	}
 	// 已有签名(外部 HTTP 客户端自带),不覆盖,留给接收方验签。
 	// 注意:v2 的 taskId/nonce 也参与签名,所以客户端必须自己把这两个字段
@@ -623,6 +649,13 @@ func (s *ControlService) SendSetCmdSyn(req model.SetpointReqInfo) *model.SyncCmd
 // SendSetCmdSynDetail 发送设置点请求命令（同步执行），并返回每个 MRID 的明细结果
 // 与 SendSetCmdSyn 的区别：返回逐点的结果列表，便于调用方统计部分成功/部分失败。
 func (s *ControlService) SendSetCmdSynDetail(req model.SetpointReqInfo) ([]model.TmpControlResult, error) {
+	return s.SendSetCmdSynDetailWithTimeout(req, syncWaitTimeoutSec)
+}
+
+// SendSetCmdSynDetailWithTimeout 发送设置点请求命令（同步执行），并返回每个 MRID 的明细结果。
+// timeoutSec 语义同 SendYkCmdSynDetailWithTimeout：<=0 回落到 syncWaitTimeoutSec，
+// 且不允许超过该值（避免超过遥控点锁 TTL 被误判超时）。
+func (s *ControlService) SendSetCmdSynDetailWithTimeout(req model.SetpointReqInfo, timeoutSec int) ([]model.TmpControlResult, error) {
 	if len(req.Data) == 0 {
 		return nil, fmt.Errorf("设置点数据不能为空")
 	}
@@ -643,8 +676,16 @@ func (s *ControlService) SendSetCmdSynDetail(req model.SetpointReqInfo) ([]model
 	}
 
 	// 等待结果（与配网遥控共用同一套等待逻辑）
-	results, _ := s.waitForControlResults(req.UUID, mrids, syncWaitTimeoutSec)
+	results, _ := s.waitForControlResults(req.UUID, mrids, clampSyncWaitTimeout(timeoutSec))
 	return results, nil
+}
+
+// clampSyncWaitTimeout 收敛同步等待超时：<=0 取默认值，且不超过 syncWaitTimeoutSec（锁 TTL 约束）。
+func clampSyncWaitTimeout(timeoutSec int) int {
+	if timeoutSec <= 0 || timeoutSec > syncWaitTimeoutSec {
+		return syncWaitTimeoutSec
+	}
+	return timeoutSec
 }
 
 // waitForControlResults 轮询 Redis 等待控制命令（遥控/设点）执行结果

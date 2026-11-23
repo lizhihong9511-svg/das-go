@@ -139,7 +139,14 @@ func (s *controlAssessService) calculateDailyCounts(logs []*api.BalanceControlLo
 // 根据控制记录统计：
 // 1. 准确响应率 = 成功响应次数 / 控制总次数 * 100%
 // 2. 响应延迟时间 = 平均(控制结果反馈时间 - 控制命令下发时间)
-// 3. 控制精度 = 平均(调控后的实际值 / 目标值) * 100%
+// 3. 控制精度 = (1 - 平均相对偏差率) * 100%，相对偏差率 = |实测功率 - 目标功率| / |目标功率|
+//
+// 控制精度说明（重要）：
+//  1. ControlValue 是实测有功功率(kW)，而 PlanValue 对储能/充电桩是调节量、对光伏是限功率百分比，
+//     两者口径不同，不能相除；只有下发时落库的 TargetPower（绝对目标功率）才是同量纲基准。
+//  2. 参与统计的记录与 fillCourtsControlDeviation 共用 courtsLogSampledWithTarget 判定，
+//     保证"调控偏差"与"控制精度"始终基于同一批记录，避免采样无效的初始值被当作响应值。
+//  3. 分母是参与统计的记录数而非 success，否则目标为 0 或采样失败的记录会被算进分母稀释精度。
 func (s *controlAssessService) calculateStatics(logs []*api.BalanceControlLog, vo *api.ControlAssess) {
 	if len(logs) == 0 {
 		return
@@ -147,23 +154,36 @@ func (s *controlAssessService) calculateStatics(logs []*api.BalanceControlLog, v
 
 	var noResponses int64 // 未响应次数
 	var delayTime int64   // 延迟时间总和（秒）
-	var accuracy float32  // 控制精度总和
+
+	var accuracyCount int64      // 参与控制精度统计的记录数
+	var accuracyRatioSum float64 // 相对偏差率之和
 
 	for _, controlLog := range logs {
+		if controlLog == nil {
+			noResponses++
+			continue
+		}
+
 		// 判断控制状态是否为成功
 		if controlLog.ControlStatus != enums.ControlStatusSuccess {
 			noResponses++
-		} else {
+		} else if controlLog.SendTime != nil && controlLog.ReceiveTime != nil {
 			// 计算延迟时间：接收时间 - 发送时间
-			if controlLog.SendTime != nil && controlLog.ReceiveTime != nil {
-				delay := controlLog.ReceiveTime.Sub(*controlLog.SendTime).Seconds()
-				delayTime += int64(delay)
-			}
-			// 计算控制精度：控制值 / 计划值
-			if controlLog.PlanValue != 0 {
-				accuracy += controlLog.ControlValue / controlLog.PlanValue
-			}
+			delayTime += int64(controlLog.ReceiveTime.Sub(*controlLog.SendTime).Seconds())
 		}
+
+		// 控制精度：与调控偏差共用同一套有效记录判定
+		if !courtsLogSampledWithTarget(controlLog) {
+			continue
+		}
+		// 目标功率接近 0 时相对偏差率会被放大到无意义，故不计入统计
+		if isZero(controlLog.TargetPower, 2) {
+			continue
+		}
+		// 用已取整的偏差参与计算，保证与前端展示的 deviation 自洽
+		deviation := roundCourtsValue(controlLog.ControlValue - controlLog.TargetPower)
+		accuracyRatioSum += math.Abs(float64(deviation)) / math.Abs(float64(controlLog.TargetPower))
+		accuracyCount++
 	}
 
 	// 成功的次数
@@ -173,19 +193,31 @@ func (s *controlAssessService) calculateStatics(logs []*api.BalanceControlLog, v
 	vo.ResponseRate = float32(success) * 100.0 / float32(len(logs))
 
 	if success == 0 {
-		// 没有成功记录时，延迟时间和精度为0
+		// 没有成功记录时，延迟时间置 0
 		vo.DelayTime = 0
-		vo.Accuracy = 0
 	} else {
 		// 响应延迟时间 = 总延迟时间 / 成功次数
 		vo.DelayTime = delayTime / success
-		// 控制精度 = 精度总和 / 成功次数 * 100%
-		vo.Accuracy = (accuracy / float32(success)) * 100.0
+	}
+
+	// 控制精度 = (1 - 平均相对偏差率) * 100%，限定在 [0, 100]
+	if accuracyCount == 0 {
+		vo.Accuracy = 0
+	} else {
+		accuracy := (1 - accuracyRatioSum/float64(accuracyCount)) * 100.0
+		if accuracy < 0 {
+			accuracy = 0
+		}
+		if accuracy > 100 {
+			accuracy = 100
+		}
+		vo.Accuracy = float32(accuracy)
 	}
 
 	// TODO: 投入率和在线率需要根据业务逻辑计算，目前暂设为0
 	vo.InvestRate = 0
 	vo.OnlineRate = 0
 
-	log.Infof("ControlAssess: %+v", vo)
+	log.Infof("ControlAssess: counts=%d, success=%d, accuracyCount=%d, %+v",
+		len(logs), success, accuracyCount, vo)
 }

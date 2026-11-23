@@ -4,7 +4,6 @@
 
 package tacqnode
 
-
 const TableNameTAcqNode = "t_acq_node"
 
 const (
@@ -20,20 +19,16 @@ type TacqNode struct {
 
 	// 唯一编号
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一编号" json:"mrid" valid:"mrid"`
-
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一编号" json:"mrid" valid:"mrid"`
 	// 节点名
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:节点名" json:"name" valid:"name"`
-
+	Name string `gorm:"column:name;not null;size:128;type:varchar(128);comment:节点名" json:"name" valid:"name"`
 	// 节点IP地址
-	Ip *string `gorm:"column:ip;comment:节点IP地址" json:"ip" valid:"ip"`
-
+	Ip *string `gorm:"column:ip;size:64;type:varchar(64);comment:节点IP地址" json:"ip" valid:"ip"`
 	// 是否在线
-	OnlineFlag *bool `gorm:"column:online_flag;comment:是否在线" json:"onlineFlag" valid:"onlineFlag"`
-
+	OnlineFlag *bool `gorm:"column:online_flag;type:TINYINT;comment:是否在线" json:"onlineFlag" valid:"onlineFlag"`
 	// 采集服务个数
-	CjsrvCounts *int32 `gorm:"column:cjsrv_counts;comment:采集服务个数" json:"cjsrvCounts" valid:"cjsrvCounts"`
+	CjsrvCounts *int32 `gorm:"column:cjsrv_counts;type:INT;comment:采集服务个数" json:"cjsrvCounts" valid:"cjsrvCounts"`
 }
 
 // TableName TacqNode's table name

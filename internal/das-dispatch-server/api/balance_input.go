@@ -81,6 +81,10 @@ type BalanceInputVo struct {
 	// 实际值（数值类型，不序列化到JSON）
 	RealNumValue float32 `json:"-"`
 
+	// 实时数据是否无效：质量码非1、值缺失或查询失败时为 true
+	// 无效时 RealValue 为 "--"、ControlValue 为 0，但 0 不代表已平衡，不能据此判定平衡
+	DataInvalid bool `json:"dataInvalid"`
+
 	// 调节命令值
 	ControlValue float32 `json:"controlValue"`
 

@@ -8,6 +8,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"strings"
 )
@@ -46,31 +47,14 @@ func (s *calculationService) GetOneById(context *gin.Context, mrid string) (*tca
 }
 
 func (s *calculationService) Check(context *gin.Context, dto scada_api.CheckExpressionDTO) (bool, error) {
-	var check bool
-	expression := dto.Expression
+	expression := strings.TrimSpace(dto.Expression)
 
-	// 检查表达式中是否包含if或else关键字
-	if strings.Contains(strings.ToLower(expression), "if") || strings.Contains(strings.ToLower(expression), "else") {
-		// 检查if-else表达式
-		check = utils.CheckIfExpression(expression)
-	} else {
-		// 处理普通表达式
-		// 提取方括号中的参数
-		paramList := utils.GetParamListFromExpressionBySquareBrackets(expression, true)
-		if len(paramList) > 0 {
-			// 替换表达式中的参数为数值，以便进行语法检查
-			for _, param := range paramList {
-				expression = strings.Replace(expression, param, "1.0", -1)
-			}
-		}
-
-		// 验证表达式中的括号是否匹配
-		if utils.CheckBrackets(expression) {
-			// 这里我们可以尝试简单计算表达式来验证，但目前只检查语法
-			check = true
-		} else {
-			check = false
-		}
+	// 统一走 utils.CheckExpressionSyntax：校验口径与运行时求值引擎（utils/expr）一致，
+	// 避免"前端检查通过、运行时报错"或"合法表达式被误判"的问题。
+	check, err := utils.CheckExpressionSyntax(expression)
+	if err != nil {
+		log.Warnf("表达式校验不通过: expression=%s, reason=%v", expression, err)
+		return false, nil
 	}
 	return check, nil
 }

@@ -18,6 +18,48 @@ type feederRepository struct {
 	db *gorm.DB
 }
 
+// feederUpdatableColumns 馈线可更新字段列表（单条更新使用）。
+//
+// 使用 Select 显式指定更新列的原因：
+//  1. Updates 传结构体时 GORM 默认会跳过零值字段，导致 type=0、object_case_flag=0、
+//     alias_name="" 等"被清零/清空"的变更无法落库；
+//  2. 显式列表同时限定了可写范围，mrid（主键）不会被误更新。
+//
+// 注意：object_case（模型实例 XML）体积大且由模型模板生成，前端编辑时不一定回传，
+// 为空时会在 buildFeederUpdateColumns 中被剔除，避免把库中已有值清空
+// （详见该函数注释）。
+var feederUpdatableColumns = []string{
+	tbasefeeder.ColName, tbasefeeder.ColAliasName, tbasefeeder.ColDescription,
+	tbasefeeder.ColPrefix, tbasefeeder.ColStationMrid, tbasefeeder.ColVoltageBaseMrid,
+	tbasefeeder.ColBusMrid, tbasefeeder.ColMonitorGraph, tbasefeeder.ColActiveBalanceGraph,
+	tbasefeeder.ColReactivePowerControlGraph, tbasefeeder.ColSubregionMrid, tbasefeeder.ColRegionMrid,
+	tbasefeeder.ColObjectCase, tbasefeeder.ColType, tbasefeeder.ColObjectCaseFlag,
+}
+
+// buildFeederUpdateColumns 根据入参生成实际参与更新的列清单。
+//
+// object_case（模型实例 XML）为空、object_case_flag（模型模板变化标识）为 0 时，
+// 直接把该列从清单中剔除，
+// 依赖 GORM 的 restricted 机制（Select 非 "*" 时，未列入的列不会进入 SET），
+// 从而保留库中已有值，避免把模型实例 XML、模板变化标识清空。
+func buildFeederUpdateColumns(t *tbasefeeder.TBaseFeeder) []string {
+	columns := make([]string, 0, len(feederUpdatableColumns))
+	for _, col := range feederUpdatableColumns {
+		switch col {
+		case tbasefeeder.ColObjectCase:
+			if t == nil || t.ObjectCase == "" {
+				continue
+			}
+		case tbasefeeder.ColObjectCaseFlag:
+			if t == nil || t.ObjectCaseFlag == 0 {
+				continue
+			}
+		}
+		columns = append(columns, col)
+	}
+	return columns
+}
+
 func NewFeederRepository(ds *datastore) store.FeederRepository {
 	return &feederRepository{
 		db: ds.db,
@@ -120,7 +162,13 @@ func (r *feederRepository) Add(context *gin.Context, i *tbasefeeder.TBaseFeeder)
 }
 
 func (r *feederRepository) Update(context *gin.Context, t *tbasefeeder.TBaseFeeder) (bool, error) {
-	result := r.db.WithContext(context).Model(&tbasefeeder.TBaseFeeder{}).Where("mrid = ?", t.Mrid).Updates(t)
+	// 使用 Select 指定需要更新的字段，保证零值字段（如 type=0、object_case_flag=0、alias_name=""）也能被更新，
+	// 同时限定可写范围，mrid（主键）不会被误更新
+	result := r.db.WithContext(context).
+		Model(&tbasefeeder.TBaseFeeder{}).
+		Where("mrid = ?", t.Mrid).
+		Select(buildFeederUpdateColumns(t)).
+		Updates(t)
 	if result.Error != nil {
 		return false, result.Error
 	}

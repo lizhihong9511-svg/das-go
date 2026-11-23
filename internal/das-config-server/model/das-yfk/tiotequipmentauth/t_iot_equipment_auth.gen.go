@@ -24,15 +24,16 @@ const (
 type TIotEquipmentAuth struct {
 
 	// Required: true
-	Mrid          string         `gorm:"column:mrid;primaryKey;autoIncrement:false" json:"mrid" valid:"mrid"`
-	Name          sql.NullString `gorm:"column:name" json:"name" valid:"name"`
-	ClientIP      sql.NullString `gorm:"column:client_ip" json:"clientIP" valid:"clientIP"`
-	ClientID      sql.NullString `gorm:"column:client_id" json:"clientID" valid:"clientID"`
-	ConnectResult sql.NullInt64  `gorm:"column:connect_result" json:"connectResult" valid:"connectResult"`
-	HandleStatus  sql.NullInt64  `gorm:"column:handle_status" json:"handleStatus" valid:"handleStatus"`
-	Reason        sql.NullInt64  `gorm:"column:reason" json:"reason" valid:"reason"`
-	CreateTime    sql.NullInt64  `gorm:"column:create_time;autoCreateTime;<-:create" json:"createTime" valid:"createTime"`
-	DeviceMrid    sql.NullString `gorm:"column:device_mrid" json:"deviceMrid" valid:"deviceMrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
+	Name sql.NullString `gorm:"column:name;size:255;type:varchar(255);comment:名称" json:"name" valid:"name"`
+	ClientIP sql.NullString `gorm:"column:client_ip;size:255;type:varchar(255);comment:客户端IP" json:"clientIP" valid:"clientIP"`
+	ClientID sql.NullString `gorm:"column:client_id;size:255;type:varchar(255);comment:客户端ID" json:"clientID" valid:"clientID"`
+	ConnectResult sql.NullInt64 `gorm:"column:connect_result;type:BIGINT;comment:连接结果" json:"connectResult" valid:"connectResult"`
+	HandleStatus sql.NullInt64 `gorm:"column:handle_status;type:BIGINT;comment:处理状态" json:"handleStatus" valid:"handleStatus"`
+	Reason sql.NullInt64 `gorm:"column:reason;type:BIGINT;comment:原因码" json:"reason" valid:"reason"`
+	CreateTime sql.NullInt64 `gorm:"column:create_time;autoCreateTime;<-:create;type:BIGINT;comment:创建时间戳" json:"createTime" valid:"createTime"`
+	DeviceMrid sql.NullString `gorm:"column:device_mrid;size:255;type:varchar(255);comment:设备mrid" json:"deviceMrid" valid:"deviceMrid"`
+
 }
 
 // TableName TIotEquipmentAuth's table name

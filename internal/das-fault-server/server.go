@@ -72,7 +72,7 @@ func createAPIServer(cfg *config.Config) (*apiServer, error) {
 	// 创建定时任务
 	scheduledTask := task.NewScheduledTask(
 		srv.FaultDelayProcessService(),
-
+		srv.FaultDirtyDataCleanService(),
 		cfg.ScheduledTaskOptions,
 	)
 

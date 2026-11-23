@@ -39,56 +39,57 @@ type TBaseElectricityUser struct {
 
 	// 唯一标识
 	// Required: true
-	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;comment:唯一标识" json:"mrid" valid:"mrid"`
+	Mrid string `gorm:"column:mrid;primaryKey;autoIncrement:false;size:255;type:varchar(255);comment:唯一标识" json:"mrid" valid:"mrid"`
 	// 名称
 	// Required: true
-	Name string `gorm:"column:name;not null;comment:名称" json:"name" valid:"name"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称" json:"name" valid:"name"`
 	// 别名
-	AliasName string `gorm:"column:alias_name;default:NULL;comment:别名" json:"aliasName" valid:"aliasName"`
+	AliasName string `gorm:"column:alias_name;size:255;type:varchar(255);default:NULL;comment:别名" json:"aliasName" valid:"aliasName"`
 	// 描述
-	Description string `gorm:"column:description;default:NULL;comment:描述" json:"description" valid:"description"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);default:NULL;comment:描述" json:"description" valid:"description"`
 	// 前缀
-	Prefix string `gorm:"column:prefix;default:NULL;comment:前缀" json:"prefix" valid:"prefix"`
+	Prefix string `gorm:"column:prefix;size:128;type:varchar(128);default:NULL;comment:前缀" json:"prefix" valid:"prefix"`
 	// 所属馈线t_base_freeder(mrid)
-	FeederMrid string `gorm:"column:feeder_mrid;default:NULL;comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
+	FeederMrid string `gorm:"column:feeder_mrid;size:191;type:varchar(191);default:NULL;comment:所属馈线t_base_freeder(mrid)" json:"feederMrid" valid:"feederMrid"`
 	// 所属供区t_base_power_area(mrid)
-	PowerAreaMrid string `gorm:"column:power_area_mrid;default:NULL;comment:所属供区t_base_power_area(mrid)" json:"powerAreaMrid" valid:"powerAreaMrid"`
+	PowerAreaMrid string `gorm:"column:power_area_mrid;size:191;type:varchar(191);default:NULL;comment:所属供区t_base_power_area(mrid)" json:"powerAreaMrid" valid:"powerAreaMrid"`
 	// 所属网格t_base_power_grid(mrid)
-	PowerGridMrid string `gorm:"column:power_grid_mrid;default:NULL;comment:所属网格t_base_power_grid(mrid)" json:"powerGridMrid" valid:"powerGridMrid"`
+	PowerGridMrid string `gorm:"column:power_grid_mrid;size:191;type:varchar(191);default:NULL;comment:所属网格t_base_power_grid(mrid)" json:"powerGridMrid" valid:"powerGridMrid"`
 	// 所属网格单元t_base_power_grid_unit(mrid)
-	PowerGridUnitMrid string `gorm:"column:power_grid_unit_mrid;default:NULL;comment:所属网格单元t_base_power_grid_unit(mrid)" json:"powerGridUnitMrid" valid:"powerGridUnitMrid"`
+	PowerGridUnitMrid string `gorm:"column:power_grid_unit_mrid;size:191;type:varchar(191);default:NULL;comment:所属网格单元t_base_power_grid_unit(mrid)" json:"powerGridUnitMrid" valid:"powerGridUnitMrid"`
 	// 所属台区t_base_radio_area (mrid)
-	RadioAreaMrid string `gorm:"column:radio_area_mrid;default:NULL;comment:所属台区t_base_radio_area (mrid)" json:"radioAreaMrid" valid:"radioAreaMrid"`
+	RadioAreaMrid string `gorm:"column:radio_area_mrid;size:191;type:varchar(191);default:NULL;comment:所属台区t_base_radio_area (mrid)" json:"radioAreaMrid" valid:"radioAreaMrid"`
 	// 台区总览图
-	GraphMain string `gorm:"column:graph_main;default:NULL;comment:台区总览图" json:"graphMain" valid:"graphMain"`
+	GraphMain string `gorm:"column:graph_main;size:255;type:varchar(255);default:NULL;comment:台区总览图" json:"graphMain" valid:"graphMain"`
 	// 光伏图
-	GraphGf string `gorm:"column:graph_gf;default:NULL;comment:光伏图" json:"graphGf" valid:"graphGf"`
+	GraphGf string `gorm:"column:graph_gf;size:255;type:varchar(255);default:NULL;comment:光伏图" json:"graphGf" valid:"graphGf"`
 	// 储能图
-	GraphCn string `gorm:"column:graph_cn;default:NULL;comment:储能图" json:"graphCn" valid:"graphCn"`
+	GraphCn string `gorm:"column:graph_cn;size:255;type:varchar(255);default:NULL;comment:储能图" json:"graphCn" valid:"graphCn"`
 	// 沼气图
-	GraphZq string `gorm:"column:graph_zq;default:NULL;comment:沼气图" json:"graphZq" valid:"graphZq"`
+	GraphZq string `gorm:"column:graph_zq;size:255;type:varchar(255);default:NULL;comment:沼气图" json:"graphZq" valid:"graphZq"`
 	// 充电桩图
-	GraphCd string `gorm:"column:graph_cd;default:NULL;comment:充电桩图" json:"graphCd" valid:"graphCd"`
+	GraphCd string `gorm:"column:graph_cd;size:255;type:varchar(255);default:NULL;comment:充电桩图" json:"graphCd" valid:"graphCd"`
 	// 常规负荷图
-	GraphFh string `gorm:"column:graph_fh;default:NULL;comment:常规负荷图" json:"graphFh" valid:"graphFh"`
+	GraphFh string `gorm:"column:graph_fh;size:255;type:varchar(255);default:NULL;comment:常规负荷图" json:"graphFh" valid:"graphFh"`
 	// 用户等级(用户等级:1:重要用户,2:敏感用户,3普通用户)
-	Grade int64 `gorm:"column:grade;comment:用户等级(用户等级:1:重要用户,2:敏感用户,3普通用户,4特级用户,5一级重要用户,6二级重要用户,7大负荷用户)" json:"grade" valid:"grade"`
+	Grade int64 `gorm:"column:grade;type:BIGINT;comment:用户等级(用户等级:1:重要用户,2:敏感用户,3普通用户,4特级用户,5一级重要用户,6二级重要用户,7大负荷用户)" json:"grade" valid:"grade"`
 	// 所属厂站
-	StationMrid string `gorm:"column:station_mrid;comment:所属厂站" json:"stationMrid" valid:"stationMrid"`
+	StationMrid string `gorm:"column:station_mrid;size:191;type:varchar(191);comment:所属厂站" json:"stationMrid" valid:"stationMrid"`
 	// 所属子区域
-	SubregionMrid string `gorm:"column:subregion_mrid;comment:所属子区域" json:"subregionMrid" valid:"subregionMrid"`
+	SubregionMrid string `gorm:"column:subregion_mrid;size:191;type:varchar(191);comment:所属子区域" json:"subregionMrid" valid:"subregionMrid"`
 	// 所属区域
-	RegionMrid string `gorm:"column:region_mrid;comment:所属区域" json:"regionMrid" valid:"regionMrid"`
+	RegionMrid string `gorm:"column:region_mrid;size:191;type:varchar(191);comment:所属区域" json:"regionMrid" valid:"regionMrid"`
 	// 模型实例
-	ObjectCase string `gorm:"column:object_case;comment:模型实例" json:"objectCase" valid:"objectCase"`
+	ObjectCase string `gorm:"column:object_case;type:text;comment:模型实例" json:"objectCase" valid:"objectCase"`
 	// 类型(t_base_electricity_user_type)
-	Type int64 `gorm:"column:type;index;comment:类型(t_base_electricity_user_type)" json:"type" valid:"type"`
+	Type int64 `gorm:"column:type;type:BIGINT;index;comment:类型(t_base_electricity_user_type)" json:"type" valid:"type"`
 	// 模型模板变化标识
-	ObjectCaseFlag int64 `gorm:"column:object_case_flag;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
+	ObjectCaseFlag int64 `gorm:"column:object_case_flag;type:BIGINT;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
 	// 风力发电图形
-	GraphFd string `gorm:"column:graph_fd;default:NULL;comment:风力发电图形" json:"graphFd" valid:"graphFd"`
+	GraphFd string `gorm:"column:graph_fd;size:255;type:varchar(255);default:NULL;comment:风力发电图形" json:"graphFd" valid:"graphFd"`
 	// 电能表条形码
-	MeterBarcode string `gorm:"column:meter_barcode;comment:电能表条形码" json:"meterBarcode" valid:"meterBarcode"`
+	MeterBarcode string `gorm:"column:meter_barcode;size:255;type:varchar(255);comment:电能表条形码" json:"meterBarcode" valid:"meterBarcode"`
+
 }
 
 // TableName TBaseElectricityUser's table name

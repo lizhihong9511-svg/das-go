@@ -7,6 +7,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-fault-server/api"
@@ -22,6 +23,8 @@ import (
 type OperationService interface {
 	// WriteOneOnOffRecord 写入单条开关操作记录（对应Java的writeoneonoffRecord）
 	WriteOneOnOffRecord(ctx context.Context, faultId, deviceId, devName string, onoff int, actionTime time.Time, operateContent enums.OperateContentEnum, processType enums.ProcessTypeEnum) error
+	// FailOperation 将操作票标记为执行失败并记录失败原因（operationId 为空或查无此票时仅记日志）
+	FailOperation(ctx context.Context, operationId, reason string)
 }
 
 type operationService struct {
@@ -49,7 +52,7 @@ func (s *operationService) WriteOneOnOffRecord(ctx context.Context, faultId, dev
 		SubType:        "",
 		OperateContent: operateContent,
 		OperateArea:    enums.OperateAreaFaultArea,
-		OperateResult:  enums.OperateResultUnExecute,
+		OperateResult:  enums.OperateResultExecuted,
 		IntervalType:   "",
 		FeederID:       "",
 		WarnMessage:    "warnMessage",
@@ -61,4 +64,24 @@ func (s *operationService) WriteOneOnOffRecord(ctx context.Context, faultId, dev
 		return errors.WithCode(code.ErrBusinessCode, "WriteOneOnOffRecord,faultId:%s, deviceId:%s 保存操作票失败:%v", faultId, deviceId, err)
 	}
 	return nil
+}
+
+// FailOperation 将操作票标记为执行失败并记录失败原因
+func (s *operationService) FailOperation(ctx context.Context, operationId, reason string) {
+	if strings.TrimSpace(operationId) == "" {
+		log.Warnf("FailOperation: operationId为空，跳过更新")
+		return
+	}
+	operation, err := s.operationRepo.GetByOperationID(ctx, operationId)
+	if err != nil || operation == nil {
+		log.Errorf("FailOperation: 查询操作票失败, operationId=%s, err=%v", operationId, err)
+		return
+	}
+	operation.OperateResult = enums.OperateResultExecuteFail
+	operation.WarnMessage = reason
+	if err := s.operationRepo.UpdateOperationList(ctx, []*api.Operation{operation}); err != nil {
+		log.Errorf("FailOperation: 更新操作票失败, operationId=%s, err=%v", operationId, err)
+	} else {
+		log.Infof("FailOperation: 操作票已标记为执行失败, operationId=%s, reason=%s", operationId, reason)
+	}
 }

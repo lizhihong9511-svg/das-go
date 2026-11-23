@@ -219,7 +219,7 @@ func (c scadaYxController) FindByMrid(context *gin.Context) {
 		response.WriteYfkResponse(context, err, nil)
 		return
 	}
-	res, err := c.scadaYxService.FindByMrid(context, idDTO.Mrids)
+	res, err := c.scadaYxService.FindByMrid(context, idDTO.Mrid)
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
 		return

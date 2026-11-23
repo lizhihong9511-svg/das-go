@@ -20,15 +20,16 @@ const (
 type TBaseElectricityUserType struct {
 
 	// Required: true
-	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false" json:"id" valid:"id"`
+	ID int64 `gorm:"column:id;primaryKey;autoIncrement:false;type:BIGINT;comment:编号" json:"id" valid:"id"`
 	// Required: true
-	Name      string `gorm:"column:name;not null" json:"name" valid:"name"`
-	AliasName string `gorm:"column:alias_name;default:NULL" json:"aliasName" valid:"aliasName"`
+	Name string `gorm:"column:name;size:255;type:varchar(255);not null;comment:名称" json:"name" valid:"name"`
+	AliasName string `gorm:"column:alias_name;size:255;type:varchar(255);default:NULL;comment:别名" json:"aliasName" valid:"aliasName"`
 	// Required: true
-	Description   string `gorm:"column:description;not null" json:"description" valid:"description"`
-	PathName      string `gorm:"column:path_name;default:NULL" json:"pathName" valid:"pathName"`
-	PathAliasName string `gorm:"column:path_alias_name;default:NULL" json:"pathAliasName" valid:"pathAliasName"`
-	ObjectModel   string `gorm:"column:object_model;default:NULL" json:"objectModel" valid:"objectModel"`
+	Description string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description"`
+	PathName string `gorm:"column:path_name;size:255;type:varchar(255);default:NULL;comment:路径名" json:"pathName" valid:"pathName"`
+	PathAliasName string `gorm:"column:path_alias_name;size:255;type:varchar(255);default:NULL;comment:路径别名" json:"pathAliasName" valid:"pathAliasName"`
+	ObjectModel string `gorm:"column:object_model;type:text;default:NULL;comment:对象模型" json:"objectModel" valid:"objectModel"`
+
 }
 
 // TableName TBaseElectricityUserType's table name
