@@ -49,4 +49,5 @@ type TopoAnalysisService interface {
 	QueryAssetKindMapByGraphId(ctx context.Context, graphId string) (map[string]string, error)
 	QueryRelationShipMapByGraphId(ctx context.Context, graphId string) (map[string][]map[string]string, error)
 	QueryDownStreamACLineSegmentBySwitchId(ctx context.Context, graphId, switchId string) (*api.NodeDTO, error)
+	QueryOutputSwitchTopoTree(ctx context.Context, graphId string) (*api.TopoTreeResponseDTO, error)
 }
