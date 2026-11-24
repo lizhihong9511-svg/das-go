@@ -10,6 +10,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	historystore "git.utapp.cn/das-go/internal/das-config-server/store/history"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/dbutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 )
@@ -78,12 +79,15 @@ func (h *historyService) GetYxStatisticData(c *gin.Context, ids, cycle, beginTim
 	}
 	idsArray := strings.Split(ids, ",")
 	var data []dataquery_api.StatisticsDigitalVO
-	query := h.dasConfigSrv.Store().GetGORMDB().WithContext(c).
+	db := h.dasConfigSrv.Store().GetGORMDB().WithContext(c)
+	// date 是 SQL 关键字，必须按方言加引号，否则 MySQL 会把它当成字符串常量 'date'。
+	dateCol := dbutil.Quote(db, "date")
+	query := db.
 		Table("t_statistics_digital_day").
-		Where("\"date\" BETWEEN ? AND ?", start, end).
+		Where(dateCol+" BETWEEN ? AND ?", start, end).
 		Where("mrid IN ?", idsArray).
 		Limit(10000).
-		Order("\"date\" ASC")
+		Order(dateCol + " ASC")
 	if err := query.Find(&data).Error; err != nil {
 		return nil, err
 	}

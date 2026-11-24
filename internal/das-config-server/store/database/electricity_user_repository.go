@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/dbutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -37,6 +38,20 @@ var electricityUserUpdatableColumns = []string{
 	tbaseelectricityuser.ColStationMrid, tbaseelectricityuser.ColSubregionMrid, tbaseelectricityuser.ColRegionMrid,
 	tbaseelectricityuser.ColObjectCase, tbaseelectricityuser.ColType, tbaseelectricityuser.ColObjectCaseFlag,
 	tbaseelectricityuser.ColMeterBarcode,
+}
+
+// electricityUserSelectColumns 生成用电户列表查询的列清单。
+//
+// type 是 SQL 关键字，必须按方言加引号后才能作为标识符使用：
+// MySQL / SQLite 用反引号 `type`，达梦 DM8 用双引号 "type"，SQL Server 用中括号 [type]。
+//
+// 早期版本硬编码了双引号 "type"，在 MySQL 默认 sql_mode（不含 ANSI_QUOTES）下
+// 会被解析成字符串常量 'type'，条件永远不成立 / 扫描报 invalid syntax。
+func electricityUserSelectColumns(db *gorm.DB) string {
+	return "mrid, name, alias_name, description, prefix, feeder_mrid, power_area_mrid," +
+		"power_grid_unit_mrid, radio_area_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, graph_fh," +
+		"graph_fd, grade, region_mrid, subregion_mrid, station_mrid, " +
+		dbutil.Quote(db, tbaseelectricityuser.ColType) + ", object_case_flag, meter_barcode"
 }
 
 // buildElectricityUserUpdateColumns 根据入参生成实际参与更新的列清单。
@@ -156,9 +171,7 @@ func (r *electricityUserRepository) BatchDelete(c *gin.Context, list []string) (
 func (r *electricityUserRepository) List(c *gin.Context, dto electricity_user.BaseElectricityUserQueryDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, error) {
 	var list []*tbaseelectricityuser.TBaseElectricityUser
 	query := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).
-		Select("mrid, name, alias_name, description, prefix, feeder_mrid, power_area_mrid," +
-			"power_grid_unit_mrid, radio_area_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, graph_fh," +
-			"graph_fd, grade, region_mrid, subregion_mrid, station_mrid, \"type\", object_case_flag, meter_barcode")
+		Select(electricityUserSelectColumns(r.db))
 	if dto.RegionMrid != "" {
 		query = query.Where("region_mrid = ?", dto.RegionMrid)
 	}
@@ -178,10 +191,10 @@ func (r *electricityUserRepository) List(c *gin.Context, dto electricity_user.Ba
 		query = query.Where("radio_area_mrid = ?", dto.RadioAreaMrid)
 	}
 	if dto.Type != nil && *dto.Type != 0 {
-		query = query.Where("\"type\" = ?", *dto.Type)
+		query = query.Where(dbutil.Quote(r.db, tbaseelectricityuser.ColType)+" = ?", *dto.Type)
 	}
 	if dto.TypeList != nil && len(*dto.TypeList) > 0 {
-		query = query.Where("\"type\" in ? ", *dto.TypeList)
+		query = query.Where(dbutil.Quote(r.db, tbaseelectricityuser.ColType)+" in ? ", *dto.TypeList)
 	}
 	if dto.MridSet != nil && len(*dto.MridSet) > 0 {
 		query = query.Where("mrid in ? ", *dto.MridSet)
@@ -200,9 +213,7 @@ func (r *electricityUserRepository) List(c *gin.Context, dto electricity_user.Ba
 func (r *electricityUserRepository) Page(c *gin.Context, dto electricity_user.BaseElectricityUserPageDTO) ([]*tbaseelectricityuser.TBaseElectricityUser, int, error) {
 	var list []*tbaseelectricityuser.TBaseElectricityUser
 	query := r.db.WithContext(c).Model(&tbaseelectricityuser.TBaseElectricityUser{}).
-		Select("mrid, name, alias_name, description, prefix, feeder_mrid, power_area_mrid," +
-			"power_grid_unit_mrid, radio_area_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, graph_fh," +
-			"graph_fd, grade, region_mrid, subregion_mrid, station_mrid, \"type\", object_case_flag, meter_barcode")
+		Select(electricityUserSelectColumns(r.db))
 	if dto.RegionMrid != "" {
 		query = query.Where("region_mrid = ?", dto.RegionMrid)
 	}
@@ -222,7 +233,7 @@ func (r *electricityUserRepository) Page(c *gin.Context, dto electricity_user.Ba
 		query = query.Where("radio_area_mrid = ?", dto.RadioAreaMrid)
 	}
 	if dto.Type != nil && *dto.Type != 0 {
-		query = query.Where("\"type\" = ?", dto.Type)
+		query = query.Where(dbutil.Quote(r.db, tbaseelectricityuser.ColType)+" = ?", dto.Type)
 	}
 	if dto.Keyword != "" {
 		keyword := "%" + dto.Keyword + "%"

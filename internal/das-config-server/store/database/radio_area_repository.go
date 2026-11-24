@@ -7,6 +7,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseradioarea"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 	"git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/dbutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
@@ -57,6 +58,21 @@ func buildRadioAreaUpdateColumns(area tbaseradioarea.TBaseRadioArea) []string {
 		columns = append(columns, col)
 	}
 	return columns
+}
+
+// radioAreaSelectColumns 生成台区列表查询的列清单。
+//
+// type 是 SQL 关键字，必须按方言加引号后才能作为标识符使用：
+// MySQL / SQLite 用反引号 `type`，达梦 DM8 用双引号 "type"，SQL Server 用中括号 [type]。
+//
+// 早期版本硬编码了双引号 "type"，在 MySQL 默认 sql_mode（不含 ANSI_QUOTES）下
+// 会被解析成字符串常量 'type'，扫描到 int64 字段时报
+// "converting driver.Value type []uint8 to a int64: invalid syntax"。
+func radioAreaSelectColumns(db *gorm.DB) string {
+	return "mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
+		"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
+		"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
+		"power_grid_unit_mrid, area, " + dbutil.Quote(db, tbaseradioarea.ColType)
 }
 
 func NewRadioAreaRepository(ds *datastore) store.RadioAreaRepository {
@@ -110,10 +126,7 @@ func (r *radioAreaRepository) GetAllMrid(c *gin.Context) []*string {
 func (r *radioAreaRepository) ListAll(c *gin.Context) ([]*tbaseradioarea.TBaseRadioArea, error) {
 	var radioAreas []*tbaseradioarea.TBaseRadioArea
 	query := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).
-		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
-			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
-			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
-			"power_grid_unit_mrid, area, type")
+		Select(radioAreaSelectColumns(r.db))
 	result := query.Find(&radioAreas)
 	if result.Error != nil {
 		return nil, result.Error
@@ -169,10 +182,7 @@ func (r *radioAreaRepository) BatchDelete(c *gin.Context, list []string) (bool, 
 func (r *radioAreaRepository) List(c *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error) {
 	var radioAreas []*tbaseradioarea.TBaseRadioArea
 	query := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).
-		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
-			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
-			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
-			"power_grid_unit_mrid, area, \"type\"")
+		Select(radioAreaSelectColumns(r.db))
 	if dto.RegionMrid != "" {
 		query = query.Where("region_mrid = ?", dto.RegionMrid)
 	}
@@ -199,7 +209,8 @@ func (r *radioAreaRepository) List(c *gin.Context, dto radio_area.RadioAreaQuery
 		query = query.Where("name like ? or mrid like ? or alias_name like ? or description like ?", keyword, keyword, keyword, keyword)
 	}
 	if dto.TypeList != nil && len(dto.TypeList) > 0 {
-		query = query.Where(" type is null or type not in ? ", dto.TypeList)
+		typeCol := dbutil.Quote(r.db, tbaseradioarea.ColType)
+		query = query.Where(typeCol+" is null or "+typeCol+" not in ? ", dto.TypeList)
 	}
 	result := query.Find(&radioAreas)
 	if result.Error != nil {
@@ -211,10 +222,7 @@ func (r *radioAreaRepository) List(c *gin.Context, dto radio_area.RadioAreaQuery
 func (r *radioAreaRepository) Page(c *gin.Context, dto radio_area.RadioAreaPageDTO) ([]*tbaseradioarea.TBaseRadioArea, int, error) {
 	var radioAreas []*tbaseradioarea.TBaseRadioArea
 	query := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).
-		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
-			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
-			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
-			"power_grid_unit_mrid, area, \"type\"")
+		Select(radioAreaSelectColumns(r.db))
 	if dto.RegionMrid != "" {
 		query = query.Where("region_mrid = ?", dto.RegionMrid)
 	}
@@ -336,10 +344,7 @@ func (r *radioAreaRepository) BatchCreateOrUpdate(c *gin.Context, areas []tbaser
 func (r *radioAreaRepository) ListByMridList(c *gin.Context, dto radio_area.RadioAreaQueryDTO) ([]*tbaseradioarea.TBaseRadioArea, error) {
 	var radioAreas []*tbaseradioarea.TBaseRadioArea
 	query := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).
-		Select("mrid, name, alias_name, description, graph_fh, prefix, region_mrid, " +
-			"subregion_mrid, graph_main, graph_gf, graph_cn, graph_zq, graph_cd, " +
-			"station_mrid, feeder_mrid, power_area_mrid, power_grid_mrid, " +
-			"power_grid_unit_mrid, area, \"type\"")
+		Select(radioAreaSelectColumns(r.db))
 	if dto.MridSet != nil && len(dto.MridSet) > 0 {
 		query = query.Where("mrid in (?) ", dto.MridSet)
 	}
