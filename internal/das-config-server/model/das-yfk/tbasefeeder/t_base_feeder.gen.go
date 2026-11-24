@@ -56,12 +56,11 @@ type TBaseFeeder struct {
 	// 所属区域
 	RegionMrid string `gorm:"column:region_mrid;size:191;type:varchar(191);comment:所属区域" json:"regionMrid" valid:"regionMrid"`
 	// 模型实例
-	ObjectCase string `gorm:"column:object_case;type:text;comment:模型实例" json:"objectCase" valid:"objectCase"`
+	ObjectCase string `gorm:"column:object_case;comment:模型实例" json:"objectCase" valid:"objectCase"`
 	// 类型(t_base_feeder_type)
 	Type int64 `gorm:"column:type;type:BIGINT;comment:类型(t_base_feeder_type)" json:"type" valid:"type"`
 	// 模型模板变化标识
 	ObjectCaseFlag int64 `gorm:"column:object_case_flag;type:BIGINT;comment:模型模板变化标识" json:"objectCaseFlag" valid:"objectCaseFlag"`
-
 }
 
 // TableName TBaseFeeder's table name
