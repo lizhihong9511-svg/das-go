@@ -3,20 +3,20 @@
 -- "Data too long for column"。SQLite 的 TEXT 无长度限制，故仅 MySQL 侧需要扩容。
 -- 表由 GORM AutoMigrate 依据模型创建（模型中声明的是 type:text），
 -- 因此在插入初始数据前统一把相关列扩容为 MEDIUMTEXT（16MB）。
-alter table `t_map_info` modify column `json_value` mediumtext comment 'json值';
-alter table `t_base_equipment_type` modify column `object_model` mediumtext comment '对象模型';
-alter table `t_base_equipment_smalltype` modify column `object_model` mediumtext comment '对象模型';
-alter table `t_base_radio_area_type` modify column `object_model` mediumtext comment '对象模型(xml)';
+-- alter table `t_map_info` modify column `json_value` mediumtext comment 'json值';
+-- alter table `t_base_equipment_type` modify column `object_model` mediumtext comment '对象模型';
+-- alter table `t_base_equipment_smalltype` modify column `object_model` mediumtext comment '对象模型';
+-- alter table `t_base_radio_area_type` modify column `object_model` mediumtext comment '对象模型(xml)';
 
 -- 告警类别初始数据
-insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (0, '实时告警', '2_*_*,1_*_*,6_*_*', 1, 1);
-insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (1, '事故(I类)', '1_1_10006,1_2_2,1_2_5,1_5_10006,1_5_10008,1_5_10009,1_2_10004,1_2_18,1_5_10004,1_5_5,1_5_10013,1_1_10013', 1, 1);
-insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (2, '异常(II类)', '1_*_3,1_*_4,1_*_5,1_*_11,1_*_10007', 1, 1);
-insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (3, '越限(III类)', '2_*_19,2_*_23,2_*_18,2_*_17,2_*_20,2_*_10008,2_*_13,1_*_11,1_*_10,1_*_10010', 1, 1);
-insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (4, '变位(IV类)', '1_*_5,1_3_10004,1_2_18,1_2_2,1_2_3', 1, 1);
-insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (5, '告知(V类)', '1_*_1,1_3_10033,1_2_5', 1, 1);
-insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (6, 'SOE', '1_6_*', 1, 1);
-insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (7, '系统事件', '0_1_*', 1, 1);
+insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (1, '实时告警', '2_*_*,1_*_*,6_*_*', 1, 1);
+insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (2, '事故(I类)', '1_1_10006,1_2_2,1_2_5,1_5_10006,1_5_10008,1_5_10009,1_2_10004,1_2_18,1_5_10004,1_5_5,1_5_10013,1_1_10013', 1, 1);
+insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (3, '异常(II类)', '1_*_3,1_*_4,1_*_5,1_*_11,1_*_10007', 1, 1);
+insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (4, '越限(III类)', '2_*_19,2_*_23,2_*_18,2_*_17,2_*_20,2_*_10008,2_*_13,1_*_11,1_*_10,1_*_10010', 1, 1);
+insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (5, '变位(IV类)', '1_*_5,1_3_10004,1_2_18,1_2_2,1_2_3', 1, 1);
+insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (6, '告知(V类)', '1_*_1,1_3_10033,1_2_5', 1, 1);
+insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (7, 'SOE', '1_6_*', 1, 1);
+insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (8, '系统事件', '0_1_*', 1, 1);
 
 -- 告警等级初始数据
 insert into `t_base_alarm_level` (`id`, `alarm_level`, `name`, `description`, `voice_file`, `alarm_color`, `default_alarm_color`) values (1, 0, '复归', '复归', '', '#74C91E', '#74C91E');
