@@ -3,10 +3,15 @@
 -- "Data too long for column"。SQLite 的 TEXT 无长度限制，故仅 MySQL 侧需要扩容。
 -- 表由 GORM AutoMigrate 依据模型创建（模型中声明的是 type:text），
 -- 因此在插入初始数据前统一把相关列扩容为 MEDIUMTEXT（16MB）。
--- alter table `t_map_info` modify column `json_value` mediumtext comment 'json值';
--- alter table `t_base_equipment_type` modify column `object_model` mediumtext comment '对象模型';
--- alter table `t_base_equipment_smalltype` modify column `object_model` mediumtext comment '对象模型';
--- alter table `t_base_radio_area_type` modify column `object_model` mediumtext comment '对象模型(xml)';
+alter table `t_map_info` modify column `json_value` mediumtext comment 'json值';
+alter table `t_base_equipment` modify column `object_case` mediumtext comment '模型实例';
+alter table `t_base_equipment` modify column `ledger_case` mediumtext comment '台账实例';
+alter table `t_base_equipment_type` modify column `object_model` mediumtext comment '对象模型';
+alter table `t_base_equipment_type` modify column `ledger_model` mediumtext comment '台账模型';
+alter table `t_base_equipment_smalltype` modify column `object_model` mediumtext comment '对象模型';
+alter table `t_base_equipment_smalltype` modify column `ledger_model` mediumtext comment '台账模型';
+alter table `t_base_radio_area_type` modify column `object_model` mediumtext comment '对象模型(xml)';
+alter table `t_base_feeder_type` modify column `object_model` mediumtext comment '对象模型(xml)';
 
 -- 告警类别初始数据
 insert into `t_base_alarm_category` (`id`, `name`, `category`, `c_use_flag`, `web_use_flag`) values (1, '实时告警', '2_*_*,1_*_*,6_*_*', 1, 1);
