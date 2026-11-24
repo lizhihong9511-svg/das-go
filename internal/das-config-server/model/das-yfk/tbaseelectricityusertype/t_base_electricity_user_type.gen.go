@@ -28,7 +28,7 @@ type TBaseElectricityUserType struct {
 	Description   string `gorm:"column:description;size:255;type:varchar(255);not null;comment:描述" json:"description"`
 	PathName      string `gorm:"column:path_name;size:255;type:varchar(255);default:NULL;comment:路径名" json:"pathName" valid:"pathName"`
 	PathAliasName string `gorm:"column:path_alias_name;size:255;type:varchar(255);default:NULL;comment:路径别名" json:"pathAliasName" valid:"pathAliasName"`
-	ObjectModel   string `gorm:"column:object_model;default:NULL;comment:对象模型" json:"objectModel" valid:"objectModel"`
+	ObjectModel   string `gorm:"column:object_model;comment:对象模型" json:"objectModel" valid:"objectModel"`
 }
 
 // TableName TBaseElectricityUserType's table name
