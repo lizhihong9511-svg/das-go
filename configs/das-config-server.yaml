@@ -16,8 +16,12 @@ i18n:
   display:
     enabled: false # 响应展示开关：仅英文请求按已发布规则翻译已启用字段
     max-response-bytes: 8388608 # 本地完整展示响应上限8MiB；未配置时2MiB，独立于内部翻译请求限制
+  json-translation:
+    max-request-bytes: 8388608 # 整包JSON翻译请求上限8MiB；未配置时2MiB，修改后重启
+    max-nodes: 262144 # 整包JSON的值节点上限；未配置时65536，修改后重启
   redis:
     enabled: false
+    ttl: 168h # 译文缓存基准7天，保留约±1分钟浮动；未配置时10分钟，修改后重启
     address: i18n-redis:6379 # 专用缓存容器，不复用遥控或实时告警Redis
     database: 0
     password-env: DAS_I18N_REDIS_PASSWORD

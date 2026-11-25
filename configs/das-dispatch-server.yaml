@@ -6,6 +6,7 @@ i18n:
     enabled: true
   remote:
     enabled: true
+    rules-refresh-interval: 30s # 每 30 秒从 Config 拉取一次国际化规则
 
 # RESTful 服务配置
 server:

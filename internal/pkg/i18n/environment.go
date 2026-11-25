@@ -14,6 +14,7 @@ func BindEnvironment(config *viper.Viper) {
 		"i18n.sqlite.read-pool.connections":    "DAS_I18N_SQLITE_READ_POOL_CONNECTIONS",
 		"i18n.display.enabled":                 "DAS_I18N_DISPLAY_ENABLED",
 		"i18n.redis.enabled":                   "DAS_I18N_REDIS_ENABLED",
+		"i18n.redis.ttl":                       "DAS_I18N_REDIS_TTL",
 		"i18n.redis.address":                   "DAS_I18N_REDIS_ADDRESS",
 		"i18n.redis.password":                  "DAS_I18N_REDIS_PASSWORD",
 		"i18n.internal.enabled":                "DAS_I18N_INTERNAL_ENABLED",
@@ -38,6 +39,9 @@ func BindEnvironment(config *viper.Viper) {
 		"i18n.remote.enabled":                  "DAS_I18N_REMOTE_ENABLED",
 		"i18n.remote.base-url":                 "DAS_I18N_REMOTE_BASE_URL",
 		"i18n.remote.rules-refresh-interval":   "DAS_I18N_REMOTE_RULES_REFRESH_INTERVAL",
+
+		"i18n.json-translation.max-request-bytes": "DAS_I18N_JSON_TRANSLATION_MAX_REQUEST_BYTES",
+		"i18n.json-translation.max-nodes":         "DAS_I18N_JSON_TRANSLATION_MAX_NODES",
 	} {
 		_ = config.BindEnv(key, name)
 	}
