@@ -33,7 +33,7 @@ func (s *SharedServer) translateJSON(c *gin.Context) {
 		writeSharedError(c, sharedError(400, "INVALID_LANGUAGE"))
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, JSONTranslationMaxBody))
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, int64(s.resolver.engine.jsonTranslationLimits.MaxRequestBytes)))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {

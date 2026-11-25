@@ -112,8 +112,8 @@ func jsonOpaqueText(text string) bool {
 
 // Keep byte spans rather than reserializing a map. This preserves object keys,
 // ordering, numeric lexemes (including integers beyond 2^53), and empty arrays.
-func parseTranslationJSON(ctx context.Context, body []byte, source, target string) (*jsonTranslationDocument, error) {
-	if len(body) > JSONTranslationMaxBody {
+func parseTranslationJSON(ctx context.Context, body []byte, source, target string, limits JSONTranslationLimits) (*jsonTranslationDocument, error) {
+	if len(body) > limits.MaxRequestBytes {
 		return nil, sharedError(413, "REQUEST_TOO_LARGE")
 	}
 	if !utf8.Valid(body) || !json.Valid(body) {
@@ -129,7 +129,7 @@ func parseTranslationJSON(ctx context.Context, body []byte, source, target strin
 			return err
 		}
 		visited++
-		if depth > jsonTranslationMaxDepth || visited > jsonTranslationMaxNodes {
+		if depth > jsonTranslationMaxDepth || visited > limits.MaxNodes {
 			return sharedError(413, "JSON_TRAVERSAL_LIMIT")
 		}
 		before := int(decoder.InputOffset())
@@ -245,7 +245,7 @@ func (e *Engine) ResolveJSON(parent context.Context, body []byte, source, target
 	if e.ctx.Err() != nil {
 		return JSONTranslationResult{}, sharedError(503, "UNAVAILABLE")
 	}
-	doc, err := parseTranslationJSON(ctx, body, source, target)
+	doc, err := parseTranslationJSON(ctx, body, source, target, e.jsonTranslationLimits)
 	if err != nil {
 		return JSONTranslationResult{}, err
 	}
