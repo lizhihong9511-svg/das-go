@@ -276,7 +276,7 @@ func (i iotLedgerService) GetEdgeEquipmentDetail(c *gin.Context, mrid string) (*
 		Select(`
 			equipment.mrid, equipment.name, equipment.region_mrid, equipment.subregion_mrid, equipment.feeder_mrid, 
 			equipment.alias_name, equipment.description, equipment.path_name, equipment.path_alias_name, equipment.equipment_type, 
-			equipment.aggregate, equipment.normally_service_flag, equipment."model", equipment.manufacturer, equipment.madein, 
+			equipment.aggregate, equipment.normally_service_flag, equipment.manufacturer, equipment.madein, 
 			equipment.production_num, equipment.production_date, equipment.phyasset_id, equipment.position_x, equipment.position_y, 
 			equipment.station_mrid, equipment.voltage_level_mrid, equipment.bay_mrid, equipment.cabinet_mrid, 
 			equipment.profession_type, equipment.fw_check_flag, equipment.prefix, equipment.parent_mrid, equipment.system_type, 
@@ -503,7 +503,7 @@ func (i iotLedgerService) ListPageEquipments(c *gin.Context, dto iot_api.ListEdg
 	query := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
 		Select(`
 			equipment.mrid,equipment.name,equipment.region_mrid,equipment.subregion_mrid,equipment.feeder_mrid,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,
-			equipment.normally_service_flag,equipment."model",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
+			equipment.normally_service_flag,equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
 			equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.cabinet_mrid,
 			equipment.profession_type,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,
 			equipment.area_mrid,equipment.equipment_smalltype,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,
@@ -624,7 +624,7 @@ func (i iotLedgerService) ListTerminalEquipments(c *gin.Context, dto iot_api.Lis
 	query := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
 		Select(`
 			equipment.mrid,equipment.name,equipment.region_mrid,equipment.subregion_mrid,equipment.feeder_mrid,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,
-			equipment.normally_service_flag,equipment."model",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
+			equipment.normally_service_flag,equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
 			equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.cabinet_mrid,
 			equipment.profession_type,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,
 			equipment.area_mrid,equipment.equipment_smalltype,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,
@@ -1052,7 +1052,7 @@ func (i iotLedgerService) TerminalAccountExportExcel(c *gin.Context, dto iot_api
 	query := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
 		Select(`
 			equipment.mrid,equipment.name,equipment.region_mrid,equipment.subregion_mrid,equipment.feeder_mrid,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,
-			equipment.normally_service_flag,equipment."model",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
+			equipment.normally_service_flag,equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
 			equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.cabinet_mrid,
 			equipment.profession_type,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,
 			equipment.area_mrid,equipment.equipment_smalltype,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,
@@ -1455,7 +1455,7 @@ func (i iotLedgerService) EdgeEquipmentsByMrid(c *gin.Context, mrid string) (iot
 	err := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
 		Select(`
 			equipment.mrid,equipment.name,equipment.region_mrid,equipment.subregion_mrid,equipment.feeder_mrid,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,
-			equipment.normally_service_flag,equipment."model",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
+			equipment.normally_service_flag,equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
 			equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.cabinet_mrid,
 			equipment.profession_type,equipment.fw_check_flag,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,
 			equipment.area_mrid,equipment.equipment_smalltype,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,
@@ -1514,7 +1514,7 @@ func (i iotLedgerService) ListEdgeEquipmentsByFilter(c *gin.Context, dto iot_api
 	query := i.srv.Store().GetGORMDB().WithContext(c).Table("t_base_equipment as equipment").
 		Select(`
 			equipment.mrid,equipment.name,equipment.region_mrid,equipment.subregion_mrid,equipment.feeder_mrid,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,
-			equipment.normally_service_flag,equipment."model",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
+			equipment.normally_service_flag,equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id,
 			equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.cabinet_mrid,
 			equipment.profession_type,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,
 			equipment.area_mrid,equipment.equipment_smalltype,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,
