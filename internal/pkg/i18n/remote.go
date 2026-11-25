@@ -72,6 +72,12 @@ func (r *HTTPResolver) request(ctx context.Context, method, path string, request
 	return r.requestChecked(ctx, method, path, request, result, nil)
 }
 
+func (r *HTTPResolver) resolveResponseMessage(ctx context.Context, message string) (string, error) {
+	var translated string
+	err := r.request(locale.WithLanguage(ctx, locale.English), http.MethodPost, jsonTranslationRoute, message, &translated)
+	return translated, err
+}
+
 func (r *HTTPResolver) requestChecked(ctx context.Context, method, path string, request, result any, checkResponse func(*http.Response) error) error {
 	return r.requestCheckedPrefix(ctx, SharedPrefix, method, path, request, result, checkResponse)
 }
@@ -556,10 +562,17 @@ func (f *RemoteFoundation) Close() {
 }
 
 func (f *RemoteFoundation) Bind(router *gin.Engine) {
-	if f == nil || !f.display || !f.hasDisplayBindings() {
+	if f == nil || !f.display {
+		return
+	}
+	translator, hasMessageTranslator := f.resolver.(responseMessageTranslator)
+	if !hasMessageTranslator && !f.hasDisplayBindings() {
 		return
 	}
 	router.Use(func(c *gin.Context) {
+		if hasMessageTranslator {
+			c.Set(responseMessageContextKey, translator)
+		}
 		if _, bound := f.boundRoutes[routeKey(f.service, c.Request.Method, c.FullPath())]; bound {
 			c.Set(remoteContextKey, f)
 		}

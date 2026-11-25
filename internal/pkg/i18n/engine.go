@@ -82,6 +82,8 @@ type Engine struct {
 	catalogMu           sync.Mutex
 
 	displayMaxResponseBytes int
+	jsonTranslationLimits   JSONTranslationLimits
+	translationCacheTTL     time.Duration
 }
 
 var processEngine *Engine
@@ -109,6 +111,8 @@ func Install(router *gin.Engine, service string) error {
 func New(db *gorm.DB, client *redis.Client, service string) *Engine {
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &Engine{db: db, redis: client, cacheNamespace: newCacheNamespace(), service: service, ctx: ctx, cancel: cancel, usage: make(map[uint64]time.Time)}
+	e.jsonTranslationLimits = JSONTranslationLimits{MaxRequestBytes: JSONTranslationMaxBody, MaxNodes: jsonTranslationMaxNodes}
+	e.translationCacheTTL = translationCacheTTL
 	e.usageRunner = newUsageScheduler(service, "provider", e.pendingUsage, e.persistUsage, &e.usageDropped)
 	e.current.Store(&snapshot{Routes: make(map[string][]Rule)})
 	return e

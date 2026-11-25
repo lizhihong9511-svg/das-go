@@ -43,7 +43,7 @@ func (r scadaSetRepository) Add(c *gin.Context, set tscadaset.TScadaSet) (bool, 
 }
 
 func (r scadaSetRepository) Update(c *gin.Context, set tscadaset.TScadaSet) (bool, error) {
-	res := r.db.WithContext(c).Model(&tscadaset.TScadaSet{}).Where("mrid = ?", set.Mrid).Updates(set)
+	res := r.db.WithContext(c).Model(&tscadaset.TScadaSet{}).Where("mrid = ?", set.Mrid).Save(set)
 	if res.Error != nil {
 		return false, res.Error
 	}

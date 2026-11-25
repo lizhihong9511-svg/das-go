@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"github.com/gin-gonic/gin"
@@ -35,6 +36,8 @@ type FoundationOptions struct {
 	DefaultSourceLang     string
 	RedisEnabled          bool
 	RedisOptions          *redis.Options
+	RedisTTL              time.Duration
+	RedisConfigError      error
 	SharedEnabled         bool
 	SharedServices        []string
 	SharedAllowedCIDRs    []string
@@ -51,6 +54,8 @@ type FoundationOptions struct {
 
 	DisplayMaxResponseBytes int
 	DisplayConfigError      error
+	JSONTranslationLimits   JSONTranslationLimits
+	JSONTranslationError    error
 }
 
 func ReadFoundationOptions(config *viper.Viper) FoundationOptions {
@@ -69,9 +74,13 @@ func ReadFoundationOptions(config *viper.Viper) FoundationOptions {
 		err = clientErr
 	}
 	displayMaxBytes, displayErr := readDisplayMaxResponseBytes(config)
+	jsonLimits, jsonLimitsErr := readJSONTranslationLimits(config)
+	redisTTL, redisErr := readTranslationCacheTTL(config)
 	options := FoundationOptions{
 		Enabled: config.GetBool("i18n.enabled"), DisplayEnabled: config.GetBool("i18n.display.enabled"),
 		DisplayMaxResponseBytes: displayMaxBytes, DisplayConfigError: displayErr,
+		JSONTranslationLimits: jsonLimits, JSONTranslationError: jsonLimitsErr,
+		RedisTTL: redisTTL, RedisConfigError: redisErr,
 		Datasource: config.GetString("i18n.datasource"), DefaultSourceLang: config.GetString("i18n.default-source-lang"),
 		CatalogCandidateDir: strings.TrimSpace(config.GetString("i18n.catalog.candidate-dir")), CatalogSyncEnabled: config.GetBool("i18n.catalog.sync-enabled"),
 		SQLiteReadPoolEnabled: config.GetBool("i18n.sqlite.read-pool.enabled"), SQLiteReadConnections: defaultSQLiteReadConnections,
@@ -116,6 +125,22 @@ func ReadFoundationOptions(config *viper.Viper) FoundationOptions {
 		}
 	}
 	return options
+}
+
+func readTranslationCacheTTL(config *viper.Viper) (time.Duration, error) {
+	const key = "i18n.redis.ttl"
+	if !config.IsSet(key) {
+		return translationCacheTTL, nil
+	}
+	value, ok := config.Get(key).(string)
+	if !ok {
+		return 0, fmt.Errorf("%s must be a positive duration such as 168h", key)
+	}
+	ttl, err := time.ParseDuration(strings.TrimSpace(value))
+	if err != nil || ttl <= 0 {
+		return 0, fmt.Errorf("%s must be a positive duration such as 168h", key)
+	}
+	return ttl, nil
 }
 
 func readDisplayMaxResponseBytes(config *viper.Viper) (int, error) {
@@ -236,11 +261,27 @@ func PrepareFoundation(options FoundationOptions, resolve func(string) (*gorm.DB
 	if options.DisplayMaxResponseBytes < minDisplayMaxResponseBytes || options.DisplayMaxResponseBytes > maxDisplayMaxResponseBytes {
 		return nil, fmt.Errorf("i18n.display.max-response-bytes must be an integer between %d and %d", minDisplayMaxResponseBytes, maxDisplayMaxResponseBytes)
 	}
+	if options.JSONTranslationError != nil {
+		return nil, options.JSONTranslationError
+	}
+	jsonLimits, err := options.JSONTranslationLimits.normalized()
+	if err != nil {
+		return nil, err
+	}
 	if options.WorkerEnabled {
 		return nil, fmt.Errorf("i18n.worker.enabled must remain false; missing translations are resolved synchronously")
 	}
 	if options.RedisEnabled && (options.RedisOptions == nil || strings.TrimSpace(options.RedisOptions.Addr) == "" || options.RedisOptions.DB < 0) {
 		return nil, fmt.Errorf("i18n.redis.address and a nonnegative database are required when the cache is enabled")
+	}
+	if options.RedisConfigError != nil {
+		return nil, options.RedisConfigError
+	}
+	if options.RedisTTL == 0 {
+		options.RedisTTL = translationCacheTTL
+	}
+	if options.RedisTTL < 0 {
+		return nil, fmt.Errorf("i18n.redis.ttl must be a positive duration such as 168h")
 	}
 	if options.ModelConfigError != nil {
 		return nil, options.ModelConfigError
@@ -301,6 +342,8 @@ func PrepareFoundation(options FoundationOptions, resolve func(string) (*gorm.DB
 	e := New(db, nil, "das-config-server")
 	e.defaultSourceLang = options.DefaultSourceLang
 	e.displayMaxResponseBytes = options.DisplayMaxResponseBytes
+	e.jsonTranslationLimits = jsonLimits
+	e.translationCacheTTL = options.RedisTTL
 	if options.SQLiteReadPoolEnabled && name == "i18n" {
 		if err := e.configureSQLiteReadPool(options.SQLiteReadConnections); err != nil {
 			e.Close()
@@ -358,6 +401,7 @@ func (f *Foundation) Bind(router *gin.Engine) {
 	var bindings map[string]map[string]CatalogField
 	compatible := true
 	router.Use(func(c *gin.Context) {
+		c.Set(responseMessageContextKey, f.engine)
 		key := routeKey(f.engine.service, c.Request.Method, c.FullPath())
 		if _, connected := knownRoutes[key]; connected {
 			source := f.engine.current.Load()

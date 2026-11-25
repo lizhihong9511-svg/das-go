@@ -28,11 +28,10 @@ type interfaceWithMethods struct {
 var godocAuditTargets = []interfaceWithMethods{
 	{File: "balance.go", InterfaceName: "BalanceService", ExpectedMethod: 5},
 	{File: "topo_graph.go", InterfaceName: "TopoGraphService", ExpectedMethod: 21},
-	{File: "fault_recovery.go", InterfaceName: "FaultRecoveryService", ExpectedMethod: 17},
+	{File: "fault_recovery.go", InterfaceName: "FaultRecoveryService", ExpectedMethod: 23},
 	{File: "file_directory.go", InterfaceName: "FileDirectoryService", ExpectedMethod: 4},
 	{File: "topo_file.go", InterfaceName: "TopoFileService", ExpectedMethod: 8},
-	{File: "topo_analysis_service.go", InterfaceName: "TopoAnalysisService", ExpectedMethod: 15},
-	{File: "topo_analysis_service.go", InterfaceName: "TopoAnalysisService", ExpectedMethod: 13},
+	{File: "topo_analysis_service.go", InterfaceName: "TopoAnalysisService", ExpectedMethod: 16},
 	{File: "graph_model.go", InterfaceName: "GraphModelService", ExpectedMethod: 4},
 	{File: "topo_toolbox.go", InterfaceName: "TopoToolbox", ExpectedMethod: 7},
 }

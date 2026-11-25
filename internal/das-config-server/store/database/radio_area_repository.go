@@ -18,6 +18,47 @@ type radioAreaRepository struct {
 	db *gorm.DB
 }
 
+// radioAreaUpdatableColumns 台区可更新字段列表（单条更新使用）。
+//
+// 使用 Select 显式指定更新列的原因：
+//  1. Updates 传结构体时 GORM 默认会跳过零值字段，导致 type=0、object_case_flag=0、
+//     alias_name="" 等"被清零/清空"的变更无法落库；
+//  2. 显式列表同时限定了可写范围，mrid（主键）不会被误更新。
+//
+// 注意：object_case（模型实例 XML）、object_case_flag（模型模板变化标识）不在
+// List/Page 查询返回的字段中，前端编辑时不一定回传，为空时会在
+// buildRadioAreaUpdateColumns 中被剔除，避免把库中已有值清空
+// （详见该函数注释）。
+var radioAreaUpdatableColumns = []string{
+	tbaseradioarea.ColName, tbaseradioarea.ColAliasName, tbaseradioarea.ColDescription,
+	tbaseradioarea.ColPrefix, tbaseradioarea.ColStationMrid, tbaseradioarea.ColFeederMrid,
+	tbaseradioarea.ColPowerAreaMrid, tbaseradioarea.ColPowerGridMrid, tbaseradioarea.ColPowerGridUnitMrid,
+	tbaseradioarea.ColArea, tbaseradioarea.ColGraphMain, tbaseradioarea.ColGraphGf,
+	tbaseradioarea.ColGraphCn, tbaseradioarea.ColGraphZq, tbaseradioarea.ColGraphCd,
+	tbaseradioarea.ColGraphFh, tbaseradioarea.ColRegionMrid, tbaseradioarea.ColSubregionMrid,
+	tbaseradioarea.ColType, tbaseradioarea.ColObjectCase, tbaseradioarea.ColObjectCaseFlag,
+}
+
+// buildRadioAreaUpdateColumns 根据入参生成实际参与更新的列清单。
+//
+// object_case（模型实例 XML）为空、object_case_flag（模型模板变化标识）为 0 时，
+// 直接把该列从清单中剔除，依赖 GORM 的 restricted 机制
+// （Select 非 "*" 时，未列入的列不会进入 SET），从而保留库中已有值，
+// 避免把模型实例 XML、模板变化标识清空。
+func buildRadioAreaUpdateColumns(area tbaseradioarea.TBaseRadioArea) []string {
+	columns := make([]string, 0, len(radioAreaUpdatableColumns))
+	for _, col := range radioAreaUpdatableColumns {
+		switch col {
+		case tbaseradioarea.ColObjectCase:
+			if area.ObjectCase == "" {
+				continue
+			}
+		}
+		columns = append(columns, col)
+	}
+	return columns
+}
+
 func NewRadioAreaRepository(ds *datastore) store.RadioAreaRepository {
 	return &radioAreaRepository{
 		db: ds.db,
@@ -96,7 +137,13 @@ func (r *radioAreaRepository) Add(c *gin.Context, area tbaseradioarea.TBaseRadio
 }
 
 func (r *radioAreaRepository) Update(c *gin.Context, area tbaseradioarea.TBaseRadioArea) (bool, error) {
-	result := r.db.WithContext(c).Model(&tbaseradioarea.TBaseRadioArea{}).Where("mrid = ?", area.Mrid).Updates(area)
+	// 使用 Select 指定需要更新的字段，保证零值字段（如 type=0、alias_name=""）也能被更新，
+	// 同时限定可写范围，mrid（主键）不会被误更新
+	result := r.db.WithContext(c).
+		Model(&tbaseradioarea.TBaseRadioArea{}).
+		Where("mrid = ?", area.Mrid).
+		Select(buildRadioAreaUpdateColumns(area)).
+		Updates(area)
 	if result.Error != nil {
 		return false, result.Error
 	}

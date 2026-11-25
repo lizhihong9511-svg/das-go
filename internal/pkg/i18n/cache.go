@@ -116,6 +116,19 @@ func cacheable(t Translation) bool {
 		strings.TrimSpace(t.TargetText) != "" && len(t.TargetText) <= 16384 && utf8.ValidString(t.TargetText)
 }
 
+func (e *Engine) translationCacheExpiration() time.Duration {
+	ttl := e.translationCacheTTL
+	if ttl == 0 {
+		ttl = translationCacheTTL
+	}
+	// Preserve the original spread, keeping short and near-overflow TTLs valid.
+	jitter := min(translationCacheJitter, ttl/10, time.Duration(1<<63-1)-ttl)
+	if jitter > 0 {
+		ttl += time.Duration(rand.Int63n(int64(2*jitter)+1)) - jitter
+	}
+	return ttl
+}
+
 func (e *Engine) readTranslationCache(ctx context.Context, snapshot translationCacheSnapshot, want map[string]Translation) (map[string]Translation, time.Duration) {
 	result := make(map[string]Translation)
 	if snapshot.client == nil || len(want) == 0 || ctx.Err() != nil {
@@ -179,8 +192,7 @@ func (e *Engine) fillTranslationCache(ctx context.Context, snapshot translationC
 		if err != nil {
 			continue
 		}
-		ttl := translationCacheTTL - translationCacheJitter + time.Duration(rand.Int63n(int64(2*translationCacheJitter)+1))
-		pipe.Set(cacheCtx, snapshot.key(id), data, ttl)
+		pipe.Set(cacheCtx, snapshot.key(id), data, e.translationCacheExpiration())
 	}
 	if pipe.Len() == 0 {
 		return

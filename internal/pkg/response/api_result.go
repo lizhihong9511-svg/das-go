@@ -3,9 +3,7 @@ package response
 import (
 	"net/http"
 
-	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/i18n"
-	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/das-go/internal/pkg/messages"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -80,17 +78,7 @@ func failApiResult(c *gin.Context, err error, key *messages.Key) {
 		Data:    nil,
 	}
 
-	resolved, message := resolveError(c, err)
-	if key != nil && resolved.Remote == nil {
-		lang := locale.FromRequest(c.Request)
-		var ok bool
-		message, ok = messages.Business(*key, lang)
-		if !ok {
-			log.Errorf("国际化固定错误提示未注册；key=%q", *key)
-			message, _ = messages.Error(code.ErrUnknown, lang)
-		}
-		resolved.MessageLanguage = lang
-	}
+	resolved, message := resolveResponseError(c, err, key)
 	writeErrorHeaders(c, resolved, http.StatusOK)
 	if resolved.LegacyBusiness {
 		apiResult.StatusCode = 500

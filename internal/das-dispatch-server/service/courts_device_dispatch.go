@@ -12,25 +12,12 @@ import (
 )
 
 // 台区可控设备类型（与 BalanceOutput.ControlAreaType 取值一致）
+// 其余元信息（台账编码、遥测点、别名、展示顺序）统一在 courts_resource_registry.go 维护
 const (
 	courtsAreaStorage  = "StorageDevice"
 	courtsAreaPV       = "PhotoVoltaicDevice"
 	courtsAreaCharging = "ChargingGun"
 )
-
-// courtsEquipmentTypeLabel 设备类型 -> 云辅控台账设备类型编码
-var courtsEquipmentTypeLabel = map[string]string{
-	courtsAreaStorage:  "10014",
-	courtsAreaPV:       "10012",
-	courtsAreaCharging: "10017",
-}
-
-// courtsDevicePowerProp 设备类型 -> 实时功率遥测点（与 das-config-server 聚合口径一致）
-var courtsDevicePowerProp = map[string]string{
-	courtsAreaStorage:  "TotW_SE",
-	courtsAreaPV:       "TotW",
-	courtsAreaCharging: "ChaW",
-}
 
 // courtsDevicePowerTimeout 单台设备实时功率读取超时
 const courtsDevicePowerTimeout = 2 * time.Second
@@ -305,6 +292,26 @@ func courtsDeviceCapability(controlAreaType string, power, rated float32) (float
 			return rated - power, -power
 		}
 		return rated, 0
+	case courtsAreaDiesel:
+		// 油机：功率区间 [0, 额定]，上调为增发、下调为降出力（最低到0停机）。
+		// 与储能的区别：下限不会比 -当前出力 更负，即油机不能当负荷吸收有功，
+		// 口径与 das-config-server utils.GetDieselAdjustRange 保持一致
+		if rated == 0 && power == 0 {
+			return 0, 0
+		}
+		if power < 0 {
+			// 遥测异常（如停机瞬间反向计量）：按 0 处理，避免算出负的出力上限
+			power = 0
+		}
+		if rated <= 0 {
+			// 台账缺额定容量：只允许下调，不允许增发
+			return 0, -power
+		}
+		up := rated - power
+		if up < 0 {
+			up = 0
+		}
+		return up, -power
 	}
 	return 0, 0
 }

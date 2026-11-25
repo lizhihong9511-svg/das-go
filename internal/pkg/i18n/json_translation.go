@@ -5,17 +5,87 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"git.utapp.cn/das-go/internal/pkg/locale"
+	"github.com/gin-gonic/gin"
 )
 
 const (
-	JSONTranslationPath     = SharedPrefix + "/json/translate"
-	JSONTranslationMaxBody  = 2 << 20
-	jsonTranslationMaxDepth = 64
-	jsonTranslationMaxNodes = 65536
+	jsonTranslationRoute      = "/json/translate"
+	JSONTranslationPath       = SharedPrefix + jsonTranslationRoute
+	JSONTranslationMaxBody    = 2 << 20
+	jsonTranslationMaxDepth   = 64
+	jsonTranslationMaxNodes   = 65536
+	responseMessageContextKey = "das.i18n.response-message"
+	responseMessageBudget     = 3 * time.Second
+	responseMessageIDPrefix   = "[DAS_ID_"
 )
+
+var responseMessageID = regexp.MustCompile(`\[[A-Za-z0-9][A-Za-z0-9_.:@%/-]*\]`)
+
+type responseMessageTranslator interface {
+	resolveResponseMessage(context.Context, string) (string, error)
+}
+
+// TranslateResponseMessage resolves only the Chinese text of a legacy business
+// prompt for an English request. Translation failures keep the original prompt.
+func TranslateResponseMessage(c *gin.Context, message string) (string, bool) {
+	bound, _ := c.Get(responseMessageContextKey)
+	translator, ok := bound.(responseMessageTranslator)
+	if !ok || len(message) > sharedMaxText || !hasChinese(message) {
+		return message, false
+	}
+	c.Writer.Header().Add("Vary", "Accept-Language, "+locale.HeaderLanguage)
+	if locale.FromRequest(c.Request) != locale.English || strings.Contains(message, responseMessageIDPrefix) {
+		return message, false
+	}
+	// Replace IDs with stable markers so messages differing only by device ID
+	// share a translation cache entry and send no device ID to the model.
+	var replacements []string
+	masked := responseMessageID.ReplaceAllStringFunc(message, func(id string) string {
+		marker := responseMessageIDPrefix + strconv.Itoa(len(replacements)/2+1) + "]"
+		replacements = append(replacements, marker, id)
+		return marker
+	})
+	ctx, cancel := context.WithTimeout(c.Request.Context(), responseMessageBudget)
+	defer cancel()
+	translated, err := translator.resolveResponseMessage(ctx, masked)
+	if err != nil || translated == masked || strings.TrimSpace(translated) == "" || len(translated) > sharedMaxText {
+		return message, false
+	}
+	for index := 0; index < len(replacements); index += 2 {
+		if strings.Count(translated, replacements[index]) != 1 {
+			return message, false
+		}
+	}
+	if len(replacements) > 0 {
+		translated = strings.NewReplacer(replacements...).Replace(translated)
+	}
+	if strings.Contains(translated, responseMessageIDPrefix) {
+		return message, false
+	}
+	return translated, true
+}
+
+func (e *Engine) resolveResponseMessage(ctx context.Context, message string) (string, error) {
+	encoded, err := json.Marshal(message)
+	if err != nil {
+		return "", err
+	}
+	result, err := e.ResolveJSON(ctx, encoded, locale.Chinese, locale.English)
+	if err != nil {
+		return "", err
+	}
+	var translated string
+	err = json.Unmarshal(result.Body, &translated)
+	return translated, err
+}
 
 type jsonTextSpan struct {
 	start, end int
@@ -42,8 +112,8 @@ func jsonOpaqueText(text string) bool {
 
 // Keep byte spans rather than reserializing a map. This preserves object keys,
 // ordering, numeric lexemes (including integers beyond 2^53), and empty arrays.
-func parseTranslationJSON(ctx context.Context, body []byte, source, target string) (*jsonTranslationDocument, error) {
-	if len(body) > JSONTranslationMaxBody {
+func parseTranslationJSON(ctx context.Context, body []byte, source, target string, limits JSONTranslationLimits) (*jsonTranslationDocument, error) {
+	if len(body) > limits.MaxRequestBytes {
 		return nil, sharedError(413, "REQUEST_TOO_LARGE")
 	}
 	if !utf8.Valid(body) || !json.Valid(body) {
@@ -59,7 +129,7 @@ func parseTranslationJSON(ctx context.Context, body []byte, source, target strin
 			return err
 		}
 		visited++
-		if depth > jsonTranslationMaxDepth || visited > jsonTranslationMaxNodes {
+		if depth > jsonTranslationMaxDepth || visited > limits.MaxNodes {
 			return sharedError(413, "JSON_TRAVERSAL_LIMIT")
 		}
 		before := int(decoder.InputOffset())
@@ -175,7 +245,7 @@ func (e *Engine) ResolveJSON(parent context.Context, body []byte, source, target
 	if e.ctx.Err() != nil {
 		return JSONTranslationResult{}, sharedError(503, "UNAVAILABLE")
 	}
-	doc, err := parseTranslationJSON(ctx, body, source, target)
+	doc, err := parseTranslationJSON(ctx, body, source, target, e.jsonTranslationLimits)
 	if err != nil {
 		return JSONTranslationResult{}, err
 	}

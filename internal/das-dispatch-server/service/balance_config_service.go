@@ -1083,40 +1083,8 @@ func (s *balanceConfigService) SendControlValue(ctx context.Context, list []*api
 	}, token)
 }
 
-// handleCourtsOutputList 处理台区输出列表
-func (s *balanceConfigService) handleCourtsOutputList(ctx context.Context, areaId string) []*api.BalanceOutput {
-	balanceOutputs := make([]*api.BalanceOutput, 0)
-
-	// 创建储能、光伏、充电桩输出
-	storage := s.genBalanceOutput("StorageDevice", areaId)
-	photoVoltaicDevice := s.genBalanceOutput("PhotoVoltaicDevice", areaId)
-	chotoVoltaicDevice := s.genBalanceOutput("ChargingGun", areaId)
-
-	balanceOutputs = append(balanceOutputs, storage, photoVoltaicDevice, chotoVoltaicDevice)
-
-	// 获取调节范围信息
-	rangeInfo, err := s.yfkAdapter.GetRangeById(ctx, "", areaId)
-	if err != nil || rangeInfo == nil {
-		return balanceOutputs
-	}
-
-	// StorageDevice 储能
-	storage.UpValue = rangeInfo.StorageUpper
-	storage.DownValue = rangeInfo.StorageLower
-	storage.ControlAreaType = "StorageDevice"
-
-	// 光伏发电 PhotoVoltaicDevice
-	photoVoltaicDevice.UpValue = rangeInfo.PhotovoltaicUpper
-	photoVoltaicDevice.DownValue = rangeInfo.PhotovoltaicLower
-	photoVoltaicDevice.ControlAreaType = "PhotoVoltaicDevice"
-
-	// 充电桩 ChargingGun
-	chotoVoltaicDevice.UpValue = rangeInfo.ChargingPileGunUpper
-	chotoVoltaicDevice.DownValue = rangeInfo.ChargingPileGunLower
-	chotoVoltaicDevice.ControlAreaType = "ChargingGun"
-
-	return balanceOutputs
-}
+// 台区输出列表统一由 courtsBalanceService.handleCourtsOutputList 生成（见 courts_balance_service.go），
+// 资源元信息由 courts_resource_registry.go 维护，此处不再保留重复实现
 
 // genBalanceOutput 生成平衡输出
 func (s *balanceConfigService) genBalanceOutput(xnyType string, areaId string) *api.BalanceOutput {

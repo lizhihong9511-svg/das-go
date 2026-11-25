@@ -107,7 +107,7 @@ func (s scadaYcAlarmRepository) Update(c *gin.Context, alarm tscadaycalarm.TScad
 	}
 	if err := s.db.WithContext(c).Model(&tscadaycalarm.TScadaYcAlarm{}).
 		Where("mrid = ?", alarm.Mrid).
-		Updates(alarm).Error; err != nil {
+		Save(alarm).Error; err != nil {
 		return false, err
 	}
 	return true, nil

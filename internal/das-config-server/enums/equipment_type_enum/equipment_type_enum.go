@@ -25,6 +25,10 @@ const (
 	// CHARGING 充电枪
 	CHARGING EquipmentTypeEnum = "CHARGING"
 
+	// DIESEL 油机（柴油发电机）
+	// TODO 台账模板尚未上线，10019 为临时编码，正式编码确认后仅需修改 allTypes 中的取值
+	DIESEL EquipmentTypeEnum = "DIESEL"
+
 	// QYCOMMBOARD 柔直装置
 	QYCOMMBOARD EquipmentTypeEnum = "QYCOMMBOARD"
 
@@ -46,6 +50,7 @@ var allTypes = map[EquipmentTypeEnum]int{
 	BIOGAS:       10013,
 	STORAGE:      10014,
 	CHARGING:     10017,
+	DIESEL:       10019,
 	QYCOMMBOARD:  100002,
 	WIND:         10011,
 	SCU_APP:      100090,

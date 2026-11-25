@@ -58,7 +58,7 @@ func (a acqTransmitDdRepository) BatchInsert(context *gin.Context, list []*tacqt
 }
 
 func (a acqTransmitDdRepository) Update(context *gin.Context, t *tacqtransmitdd.TAcqTransmitDd) (bool, error) {
-	res := a.db.WithContext(context).Updates(t)
+	res := a.db.WithContext(context).Save(t)
 	return res.Error == nil, res.Error
 }
 

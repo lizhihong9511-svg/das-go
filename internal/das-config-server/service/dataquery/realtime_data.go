@@ -361,6 +361,57 @@ func normalizeMultiStatus(status string) string {
 	return status
 }
 
+// pickLockFlag 从实时库 Hash 中取封锁标志。
+// 数据处理服务实际写入的字段名是 rt_lock_flag（1=封锁，0=未封锁），
+// 早期实现按 "lock" 读取，字段名不匹配导致 lock 恒为 false，故两者都兼容。
+func pickLockFlag(data map[string]string) (string, bool) {
+	if v, ok := data[YX_FIELD_RT_LOCK_FLAG]; ok {
+		return v, true
+	}
+	if v, ok := data[YX_FIELD_LOCK]; ok {
+		return v, true
+	}
+	return "", false
+}
+
+// resolveRealtimeEquipmentMrid 计算实时库 Key 中应使用的设备 mrid(二次设备)。
+// t_scada_yx/t_scada_yc 的点 mrid 形如 "{设备mrid}:{点名}"，其中的设备在配网场景下通常是一次设备；
+// 而实时库 t_dt_yx/t_dt_yc 的数据由采集侧按二次设备(RTU/FTU/DTU)写入，
+// 因此读取时设备前缀必须换成二次设备 mrid，否则取不到实时值(表现为 value 为空、lock 恒 false)。
+// 规则与二次设备封锁适配一致：父设备存在且不是配电融合终端(20002)时取父设备，否则取自身。
+func (r *realtimeDataQueryService) resolveRealtimeEquipmentMrid(ctx context.Context, equipmentMrid string, cache map[string]string) string {
+	if equipmentMrid == "" {
+		return ""
+	}
+	if resolved, ok := cache[equipmentMrid]; ok {
+		return resolved
+	}
+
+	resolved := equipmentMrid
+	repo := r.dasConfigSrv.Store().EquipmentRepository()
+	if equipment, err := repo.GetByIdContext(ctx, equipmentMrid); err == nil && equipment != nil &&
+		equipment.ParentMrid != nil && *equipment.ParentMrid != "" {
+		parentMrid := *equipment.ParentMrid
+		// 父设备是配电融合终端时说明自身就是二次设备，仍用自身；否则取父设备(二次设备)
+		if parent, pErr := repo.GetByIdContext(ctx, parentMrid); pErr != nil || parent == nil ||
+			parent.EquipmentType == nil || *parent.EquipmentType != int64(alarm_equipment_type_enum.TerminalUnit.Label) {
+			resolved = parentMrid
+		}
+	}
+	cache[equipmentMrid] = resolved
+	return resolved
+}
+
+// buildRealtimePointKey 组装实时库 Key：{prefix}{设备mrid}:{点名}。
+// pointMrid 形如 "{原设备mrid}:{点名}"，点名部分保持不变，仅把设备前缀替换为实时库实际使用的设备 mrid。
+func buildRealtimePointKey(prefix, equipmentMrid, pointMrid string) string {
+	idx := strings.Index(pointMrid, ":")
+	if equipmentMrid == "" || idx < 0 || idx+1 >= len(pointMrid) {
+		return prefix + pointMrid
+	}
+	return prefix + equipmentMrid + ":" + pointMrid[idx+1:]
+}
+
 // buildMultiStatusInhibitionKey 按多态状态拼接告警抑制 Key
 // 对应 Java: CombinationInhibitionKey(mrid, YX_TYPE)，最终格式 t_dt_inhibition:{status}:1:{mrid}
 func buildMultiStatusInhibitionKey(status, mrid string) string {
@@ -383,9 +434,14 @@ func (r *realtimeDataQueryService) getRealtimeYxPageStatus(ctx context.Context, 
 	}
 
 	// 批量取实时遥信数据
+	// 实时库按二次设备组织，Key 中的设备前缀必须换成二次设备 mrid，
+	// 否则用配置点的一次设备前缀取不到实时值(value、rt_lock_flag 均为空)
+	secMrids := make(map[string]string, len(list))
+	mridCache := make(map[string]string, len(list))
 	ids := make([]string, 0, len(list))
 	for _, item := range list {
-		ids = append(ids, DT_YX_KEY+item.Mrid)
+		secMrids[item.Mrid] = r.resolveRealtimeEquipmentMrid(ctx, item.EquipmentMrid, mridCache)
+		ids = append(ids, buildRealtimePointKey(DT_YX_KEY, secMrids[item.Mrid], item.Mrid))
 	}
 	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
 	if err != nil {
@@ -407,12 +463,9 @@ func (r *realtimeDataQueryService) getRealtimeYxPageStatus(ctx context.Context, 
 		return nil, 0, err
 	}
 
-	// 二次设备封锁适配：父设备不是终端时，封锁状态取父设备的
-	parentMrid, useParentLock := r.resolveParentLockMrid(ctx, dto.EquipmentMrid)
-
 	result := make([]*dataquery_api.YxPageStatusVo, 0, len(list))
 	for _, item := range list {
-		redisKey := DT_YX_KEY + item.Mrid
+		redisKey := buildRealtimePointKey(DT_YX_KEY, secMrids[item.Mrid], item.Mrid)
 		vo := &dataquery_api.YxPageStatusVo{
 			Mrid: item.Mrid,
 			Name: item.Name,
@@ -429,15 +482,8 @@ func (r *realtimeDataQueryService) getRealtimeYxPageStatus(ctx context.Context, 
 			key := fmt.Sprintf("%d:%s", item.Type, vo.DtValue)
 			vo.GlossaryName = yxGlossaryMap[key]
 
-			// 遥信封锁
-			lock := data[YX_FIELD_LOCK]
-			if useParentLock {
-				parentKey := DT_YX_KEY + parentMrid + ":" + item.Mrid
-				parentData := utils.HScanAllToMap(ctx, r.redisCli.Client, parentKey)
-				if parentLock, ok := parentData[YX_FIELD_LOCK]; ok {
-					lock = parentLock
-				}
-			}
+			// 遥信封锁：Key 已定位到二次设备，封锁标志就在同一个 hash 中
+			lock, _ := pickLockFlag(data)
 			if lock != "" {
 				lockValue, convErr := strconv.Atoi(lock)
 				vo.Lock = convErr == nil && lockValue == 1
@@ -453,30 +499,6 @@ func (r *realtimeDataQueryService) getRealtimeYxPageStatus(ctx context.Context, 
 	}
 
 	return result, total, nil
-}
-
-// resolveParentLockMrid 判定封锁是否需要取父设备
-// 设备存在父设备、且父设备不是配电融合终端(20002)时，封锁状态以父设备为准。
-// 遥信、遥测共用该规则(pointsStatus 多态接口)。
-func (r *realtimeDataQueryService) resolveParentLockMrid(ctx context.Context, equipmentMrid string) (string, bool) {
-	if equipmentMrid == "" {
-		return "", false
-	}
-	equipment, err := r.dasConfigSrv.Store().EquipmentRepository().GetByIdContext(ctx, equipmentMrid)
-	if err != nil || equipment == nil || equipment.ParentMrid == nil || *equipment.ParentMrid == "" {
-		return "", false
-	}
-	parentMrid := *equipment.ParentMrid
-
-	parentEquipment, err := r.dasConfigSrv.Store().EquipmentRepository().GetByIdContext(ctx, parentMrid)
-	if err != nil || parentEquipment == nil || parentEquipment.EquipmentType == nil {
-		return "", false
-	}
-	// 父设备是配电融合终端(20002)时，封锁状态取自身
-	if *parentEquipment.EquipmentType == int64(alarm_equipment_type_enum.TerminalUnit.Label) {
-		return "", false
-	}
-	return parentMrid, true
 }
 
 func (r *realtimeDataQueryService) GetDtYx(ctx context.Context, dto *dataquery_api.YxPageQueryDTO) ([]*dataquery_api.YxPageVo, error) {
@@ -730,6 +752,8 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW"] = struct{}{}
 		ycKeys[DT_YC_KEY+equipment.Mrid+":ChaW"] = struct{}{}
 		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW_SE"] = struct{}{}
+		// 油机出力点（临时点表，台账模板上线后替换）
+		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW_DG"] = struct{}{}
 	}
 
 	ycKeyList := make([]string, 0, len(ycKeys))
@@ -801,6 +825,24 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 			rangeDataVO.ChargingUp = rangeDO.UpValue
 			rangeDataVO.ChargingDown = rangeDO.DownValue
 			rangeDataVO.Charging = converter.Float64Ptr(power)
+
+		// 油机（柴油发电机）：上调=额定-当前出力，下调=-当前出力（最低到0停机）
+		case equipment_type_enum.DIESEL.GetEquipmentTypeLabel():
+			var power, rated float64
+			for _, equipment := range equipments {
+				ratedPower := extractRatedPower(equipment, xmlUtil)
+				rated += ratedPower
+
+				keyValue := DT_YC_KEY + equipment.Mrid + ":TotW_DG"
+				if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+					power += value
+				}
+			}
+			rangeDO := utils.GetDieselAdjustRange(power, rated)
+			rangeDataVO.DieselUp = rangeDO.UpValue
+			rangeDataVO.DieselDown = rangeDO.DownValue
+			rangeDataVO.Diesel = converter.Float64Ptr(power)
+			rangeDataVO.DieselRated = converter.Float64Ptr(rated)
 		}
 	}
 	return rangeDataVO, nil
@@ -826,6 +868,8 @@ func (r *realtimeDataQueryService) GetRangeDataList(ctx context.Context, radioAr
 		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW"] = struct{}{}
 		ycKeys[DT_YC_KEY+equipment.Mrid+":ChaW"] = struct{}{}
 		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW_SE"] = struct{}{}
+		// 油机出力点（临时点表，台账模板上线后替换）
+		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW_DG"] = struct{}{}
 	}
 	ycKeyList := make([]string, 0, len(ycKeys))
 	for key := range ycKeys {
@@ -911,6 +955,24 @@ func (r *realtimeDataQueryService) GetRangeDataList(ctx context.Context, radioAr
 				rangeDataVO.ChargingUp = rangeDO.UpValue
 				rangeDataVO.ChargingDown = rangeDO.DownValue
 				rangeDataVO.Charging = &power
+
+			// 油机（柴油发电机）：上调=额定-当前出力，下调=-当前出力（最低到0停机）
+			case equipment_type_enum.DIESEL.GetEquipmentTypeLabel():
+				var power, rated float64
+				for _, equipment := range equipList {
+					ratedPower := extractRatedPower(equipment, xmlUtil)
+					rated += ratedPower
+
+					keyValue := DT_YC_KEY + equipment.Mrid + ":TotW_DG"
+					if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+						power += value
+					}
+				}
+				rangeDO := utils.GetDieselAdjustRange(power, rated)
+				rangeDataVO.DieselUp = rangeDO.UpValue
+				rangeDataVO.DieselDown = rangeDO.DownValue
+				rangeDataVO.Diesel = &power
+				rangeDataVO.DieselRated = &rated
 			}
 		}
 
@@ -1119,9 +1181,13 @@ func (r *realtimeDataQueryService) getRealtimeYcPageStatus(ctx context.Context, 
 	}
 
 	// 批量取实时遥测数据
+	// 同遥信：Key 前缀必须是二次设备 mrid，否则取不到实时值
+	secMrids := make(map[string]string, len(list))
+	mridCache := make(map[string]string, len(list))
 	ids := make([]string, 0, len(list))
 	for _, item := range list {
-		ids = append(ids, DT_YC_KEY+item.Mrid)
+		secMrids[item.Mrid] = r.resolveRealtimeEquipmentMrid(ctx, item.EquipmentMrid, mridCache)
+		ids = append(ids, buildRealtimePointKey(DT_YC_KEY, secMrids[item.Mrid], item.Mrid))
 	}
 	dtMap, err := utils.HPipGetData2Map(ctx, r.redisCli.Client, ids)
 	if err != nil {
@@ -1138,12 +1204,9 @@ func (r *realtimeDataQueryService) getRealtimeYcPageStatus(ctx context.Context, 
 		ycTypeUnitMap[ycType.ID] = ycType.Unit
 	}
 
-	// 二次设备封锁适配：父设备不是终端时，封锁状态取父设备的
-	parentMrid, useParentLock := r.resolveParentLockMrid(ctx, dto.EquipmentMrid)
-
 	result := make([]*dataquery_api.YcPageStatusVo, 0, len(list))
 	for _, item := range list {
-		redisKey := DT_YC_KEY + item.Mrid
+		redisKey := buildRealtimePointKey(DT_YC_KEY, secMrids[item.Mrid], item.Mrid)
 		vo := &dataquery_api.YcPageStatusVo{
 			Mrid: item.Mrid,
 			Name: item.Name,
@@ -1160,15 +1223,8 @@ func (r *realtimeDataQueryService) getRealtimeYcPageStatus(ctx context.Context, 
 			vo.DtQuality = data[YX_FIELD_QUALITY]
 			vo.UpdateTime = data[YX_FIELD_TIME_STAMP]
 
-			// 遥测封锁
-			lock := data[YX_FIELD_LOCK]
-			if useParentLock {
-				parentKey := DT_YC_KEY + parentMrid + ":" + item.Mrid
-				parentData := utils.HScanAllToMap(ctx, r.redisCli.Client, parentKey)
-				if parentLock, ok := parentData[YX_FIELD_LOCK]; ok {
-					lock = parentLock
-				}
-			}
+			// 遥测封锁：Key 已定位到二次设备，封锁标志就在同一个 hash 中
+			lock, _ := pickLockFlag(data)
 			if lock != "" {
 				lockValue, convErr := strconv.Atoi(lock)
 				vo.Lock = convErr == nil && lockValue == 1
