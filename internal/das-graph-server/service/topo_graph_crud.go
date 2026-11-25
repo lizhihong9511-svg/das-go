@@ -65,8 +65,10 @@ func (s *topoGraphService) QueryGraphInfoByFeeder(ctx context.Context, feederId 
 	}
 	var graphFileInfos []*topoGraphFileInfo
 	if err := s.store.GetGORMDB().Table("t_topo_graph as t1").
-		Joins(`left join t_topo_file as t2 on t1."id" = t2."graph_id" AND t1."current_version" = t2."version" AND t2."file_type"='XML_CIM'`).
-		Joins(`left join t_topo_file as t3 on t1."id" = t3."graph_id" AND t1."current_version" = t3."version" AND t3."file_type"='SVG'`).
+		// 列名不加引号：PG 的 "xxx" 是标识符引用，MySQL 默认当字符串字面量（ON 恒假），
+		// 裸列名两个库都兼容
+		Joins(`left join t_topo_file as t2 on t1.id = t2.graph_id AND t1.current_version = t2.version AND t2.file_type='XML_CIM'`).
+		Joins(`left join t_topo_file as t3 on t1.id = t3.graph_id AND t1.current_version = t3.version AND t3.file_type='SVG'`).
 		Where("t1.id in ?", graphIds).
 		Select("t1.id, t1.graph_name, t1.current_version,t1.directory_id, t1.draw_Type, t1.update_time, t1.update_by, t2.id as cim_file_id, t3.id as svg_file_id").
 		Scan(&graphFileInfos).Error; err != nil {
