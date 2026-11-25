@@ -248,6 +248,7 @@ func (s *Service) SimulationLogService() SimulationLogService {
 		s.store.SimulationLogRepository(),
 		NewYfkAdapterService(),
 		NewCalculationService(s.store.FeederImpedanceRepository(), dasclient.NewDasGraphHttpClient().TopoAnalysisService()),
+		s.store.FeederImpedanceRepository(),
 	)
 }
 

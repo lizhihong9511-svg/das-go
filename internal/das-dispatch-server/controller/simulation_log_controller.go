@@ -24,6 +24,8 @@ func InstallSimulationLogRouter(router *gin.Engine) {
 	g.GET("/saveSimulationLog", ctrl.SaveSimulationLog)
 	g.POST("/saveSimulationLogPlus", ctrl.SaveSimulationLogPlus)
 	g.GET("/queryStatisticsLog", ctrl.QueryStatisticsLog)
+	g.POST("/calcPowerFlow", ctrl.CalcPowerFlow)
+	g.POST("/calcHostCapacity", ctrl.CalcHostCapacity)
 }
 
 // newSimulationLogController 创建控制器
@@ -237,4 +239,32 @@ func (c *SimulationLogController) QueryStatisticsLog(ctx *gin.Context) {
 	}
 
 	response.OkWithData(ctx, result)
+}
+
+func (c *SimulationLogController) CalcPowerFlow(context *gin.Context) {
+	var reqDTO api.CalcReqDTO
+	if err := context.ShouldBindBodyWithJSON(&reqDTO); err != nil {
+		response.FailWithMessage(context, 400, "参数绑定失败")
+		return
+	}
+	result, err := c.simulationLogService.CalcPowerFlow(context, &reqDTO)
+	if err != nil {
+		response.Fail(context, err)
+		return
+	}
+	response.OkWithData(context, result)
+}
+
+func (c *SimulationLogController) CalcHostCapacity(context *gin.Context) {
+	var calcReqHostDTO api.CalcReqHostDTO
+	if err := context.ShouldBindBodyWithJSON(&calcReqHostDTO); err != nil {
+		response.FailWithMessage(context, 400, "参数绑定失败")
+		return
+	}
+	result, err := c.simulationLogService.CalcHostCapacity(context, &calcReqHostDTO)
+	if err != nil {
+		response.Fail(context, err)
+		return
+	}
+	response.OkWithData(context, result)
 }

@@ -80,7 +80,7 @@ type TBaseElectricityUser struct {
 	// 所属区域
 	RegionMrid string `gorm:"column:region_mrid;size:191;type:varchar(191);comment:所属区域" json:"regionMrid" valid:"regionMrid"`
 	// 模型实例
-	ObjectCase string `gorm:"column:object_case;type:text;comment:模型实例" json:"objectCase" valid:"objectCase"`
+	ObjectCase string `gorm:"column:object_case;comment:模型实例" json:"objectCase" valid:"objectCase"`
 	// 类型(t_base_electricity_user_type)
 	Type int64 `gorm:"column:type;type:BIGINT;index;comment:类型(t_base_electricity_user_type)" json:"type" valid:"type"`
 	// 模型模板变化标识
@@ -89,7 +89,6 @@ type TBaseElectricityUser struct {
 	GraphFd string `gorm:"column:graph_fd;size:255;type:varchar(255);default:NULL;comment:风力发电图形" json:"graphFd" valid:"graphFd"`
 	// 电能表条形码
 	MeterBarcode string `gorm:"column:meter_barcode;size:255;type:varchar(255);comment:电能表条形码" json:"meterBarcode" valid:"meterBarcode"`
-
 }
 
 // TableName TBaseElectricityUser's table name

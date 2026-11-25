@@ -13,6 +13,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/dbutil"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -785,7 +786,7 @@ func (r *equipmentRepository) PageSecondNew(c *gin.Context, dto *equipment.Equip
 		Joins("LEFT JOIN t_base_equipment AS equipment_parent ON equipment.parent_mrid = equipment_parent.mrid " +
 			"LEFT JOIN t_base_equipment_type et ON equipment.equipment_type = et.id " +
 			"LEFT JOIN t_base_profession_type AS profession_type ON equipment.profession_type = profession_type.id")
-	query = query.Select("equipment.mrid,equipment.name,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,equipment.normally_service_flag,equipment.\"model\",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id," +
+	query = query.Select("equipment.mrid,equipment.name,equipment.alias_name,equipment.description,equipment.path_name,equipment.path_alias_name,equipment.equipment_type,equipment.aggregate,equipment.normally_service_flag,equipment." + dbutil.Quote(r.db, "model") + ",equipment.manufacturer,equipment.madein,equipment.production_num,equipment.production_date,equipment.phyasset_id," +
 		"equipment.position_x,equipment.position_y,equipment.station_mrid,equipment.voltage_level_mrid,equipment.bay_mrid,equipment.region_mrid,equipment.cabinet_mrid,equipment.profession_type,equipment.subregion_mrid,equipment.prefix,equipment.parent_mrid,equipment.system_type,equipment.fw_mrid,equipment.area_mrid," +
 		"equipment.equipment_smalltype as equipment_small_type,equipment.feeder_mrid,equipment.power_area_mrid,equipment.power_grid_mrid,equipment.power_grid_unit_mrid,equipment.radio_area_mrid,equipment.electricity_user_mrid,equipment.voltage_base_mrid,equipment.rtu_mrid,equipment.operation_status,equipment.convergence_model,equipment.operation_time,equipment.down_time," +
 		"equipment.object_case_flag,equipment.ledger_case_flag,equipment.master,equipment.ip,equipment.mainboard_manufacturer,equipment.manage_unit,equipment.chip_serial_num,equipment.sn_id,equipment.active,equipment.esn,equipment.created_at,equipment.updated_at,equipment.debug_state,equipment.parent_node,equipment.superior_unit_equip_id,equipment.main_transformer_id,equipment.asset_id," +
@@ -1156,7 +1157,9 @@ func (r *equipmentRepository) UpdateEquipmentRPC(c *gin.Context, equipmentNew tb
 		updates["esn"] = equipmentNew.Esn
 	}
 	if equipmentNew.Model != nil && *equipmentNew.Model != "" {
-		updates["\"model\""] = equipmentNew.Model
+		// map key 必须是裸列名：GORM 会把它当作列名再按方言加引号，
+		// 写成 "model" 会变成 """model""" 这样的非法标识符。
+		updates["model"] = equipmentNew.Model
 	}
 	if equipmentNew.DebugState != nil {
 		updates["debug_state"] = equipmentNew.DebugState

@@ -612,6 +612,24 @@ func (c *dasGraphClient) QueryDownStreamACLineSegmentBySwitchId(ctx context.Cont
 	return data, nil
 }
 
+// QueryOutputSwitchTopoTree 查询出线开关拓扑树
+func (c *dasGraphClient) QueryOutputSwitchTopoTree(ctx context.Context, graphId string) (*api.TopoTreeResponseDTO, error) {
+	params := url.Values{}
+	params.Set("graphId", graphId)
+	fullURL := fmt.Sprintf("%s/topoTree/queryDownStreamACLineSegmentBySwitchId?%s", c.addr, params.Encode())
+	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	data, err := executeHttpRequest[*api.TopoTreeResponseDTO](c.httpClient, req)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
+}
+
 // executeHttpRequest 发送HTTP请求并根据泛型类型序列化响应数据
 // 使用 json.Decoder 流式解析，减少大 JSON 的内存占用
 func executeHttpRequest[T any](c *http.Client, req *http.Request) (T, error) {
