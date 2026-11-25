@@ -1,4 +1,6 @@
 {
   "210101": "No device with ID [{{.DeviceID}}] exists in the model.",
-  "210102": "The device [{{.DeviceName}}] is not energized."
+  "210102": "The device [{{.DeviceName}}] is not energized.",
+  "210103": "The graph has no substation; unable to determine the fault upstream.",
+  "210104": "No busbar under substation [{{.SubstationID}}]; unable to determine the fault upstream."
 }

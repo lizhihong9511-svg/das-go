@@ -33,6 +33,7 @@ func InstallFaultRecoveryRouter(router *gin.Engine, srv *service.Service) {
 		faultRecoveryGroup.GET("/getDeviceElectricSides", faultRecoveryCtrl.GetDeviceElectricSides)
 		faultRecoveryGroup.GET("/searchFaultUpstreamSwitchListById", faultRecoveryCtrl.SearchFaultUpstreamSwitchListById)
 		faultRecoveryGroup.GET("/searchFaultAreaSwitchListById", faultRecoveryCtrl.SearchFaultAreaSwitchListById)
+		faultRecoveryGroup.GET("/searchAroundSwitchById", faultRecoveryCtrl.SearchAroundSwitchById)
 		faultRecoveryGroup.GET("/searchFaultDownstreamLinkSwitchListById", faultRecoveryCtrl.SearchFaultDownstreamLinkSwitchListById)
 		faultRecoveryGroup.GET("/queryDownStreamACLineSegmentBySwitchId", faultRecoveryCtrl.QueryDownStreamACLineSegmentBySwitchId)
 		faultRecoveryGroup.POST("/queryNodeByIds", faultRecoveryCtrl.QueryNodeByIds)
@@ -632,6 +633,31 @@ func (f *FaultRecoveryController) QueryDownStreamACLineSegmentBySwitchId(ctx *gi
 	graphId := ctx.Query("graphId")
 	switchId := ctx.Query("switchId")
 	result, err := f.faultSrv.QueryDownStreamACLineSegmentBySwitchId(ctx, graphId, switchId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// SearchAroundSwitchById 根据设备ID搜索周边开关
+// @Summary 根据设备ID搜索周边开关
+// @Description 从目标设备出发沿拓扑连接 BFS 扩散，碰到开关即收进结果且不穿过开关继续扩散（开关截停分支）；起点自身是开关时返回起点。对应Java FaultServiceImpl.searchAroundSwitchById
+// @Tags 故障恢复
+// @Accept json
+// @Produce json
+// @Param id query string true "设备ID"
+// @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO} "成功"
+// @Failure 400 {object} response.DasResponse "请求参数错误"
+// @Failure 500 {object} response.DasResponse "内部服务器错误"
+// @Router /faultRecovery/searchAroundSwitchById [get]
+func (f *FaultRecoveryController) SearchAroundSwitchById(ctx *gin.Context) {
+	id := ctx.Query("id")
+	if id == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "id不能为空"), nil)
+		return
+	}
+	result, err := f.faultSrv.SearchAroundSwitchById(ctx, id)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

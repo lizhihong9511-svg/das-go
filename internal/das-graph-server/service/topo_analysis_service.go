@@ -88,6 +88,18 @@ type TopoAnalysisService interface {
 	// 差异说明：Java 版多一个 status 参数用于查询研究态图形快照；
 	// Go 当前图查询（QueryGraphById）仅支持实时图库，该参数暂未承接。
 	AnalysisCloseRing(ctx context.Context, graphId string) ([]*api.CloseRingNodeDTO, error)
+
+	// FaultColor 故障着色：定位故障点并划分上游/下游着色节点集合。
+	//
+	// 从变电站母线段出发 DFS，找到故障点即停：
+	//   - FaultPoint：故障点节点（图中未命中该 ID 时为空，不报错）；
+	//   - FaultUpstream：到达故障点之前已访问的节点（不含故障点）；
+	//   - FaultDownstream：同图其余节点（含故障点，与 Java 行为一致）。
+	//
+	// 对应 Java ColorServiceImpl.faultColor(fileName, id)。
+	// 差异说明：Java 版另有 status/snapName 断面参数；
+	// Go 当前图查询（QueryGraphById）仅支持实时图库，该参数暂未承接。
+	FaultColor(ctx context.Context, fileName string, id string) (*api.FaultColorRespDTO, error)
 }
 
 // TopoAnalysisService 拓扑分析服务
@@ -758,6 +770,145 @@ func (t *topoAnalysisService) GetSubstationList(ctx context.Context, fileName st
 		nodes = append(nodes, nodeDTO)
 	}
 	return nodes, nil
+}
+
+// FaultColor 故障着色（对应 Java ColorServiceImpl.faultColor(fileName, id)）。
+//
+// 以变电站母线段为上游起点，沿拓扑连接 DFS 定位故障点并划分着色范围，
+// 详见 TopoAnalysisService.FaultColor 注释。
+func (t *topoAnalysisService) FaultColor(ctx context.Context, fileName string, id string) (*api.FaultColorRespDTO, error) {
+	if fileName == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "文件名为空")
+	}
+	if id == "" {
+		return nil, errors.WithCode(code.ErrBusinessCode, "Id为空")
+	}
+	// 1) 变电站列表（复用 GetSubstationList，等价 Java getSubstationList）
+	substations, err := t.GetSubstationList(ctx, fileName)
+	if err != nil {
+		return nil, err
+	}
+	if len(substations) == 0 {
+		return nil, errcode.New(errcode.GraphErrNoSubstation,
+			bizerr.ResponsePolicy{HTTPStatus: http.StatusOK, Success: false})
+	}
+	// 2) 变电站下母线段（等价 Java (n:BusbarSection)-[:EquipmentContainer]->(m:Substation{id}) 取第一条）
+	busbarID, err := t.querySubstationBusbarID(ctx, substations[0].ID)
+	if err != nil {
+		return nil, err
+	}
+	// 3) 本图全量邻接（等价 Java queryRelationship(:Connect, fileName=X)），DFS 划分上/下游
+	graph, err := t.srv.TopoToolbox().QueryGraphById(ctx, fileName, enums.LevelOne)
+	if err != nil {
+		return nil, err
+	}
+	return partitionFaultColor(graph, busbarID, id), nil
+}
+
+// querySubstationBusbarID 查询变电站下的母线段 ID（取第一条）。
+func (t *topoAnalysisService) querySubstationBusbarID(ctx context.Context, substationID string) (string, error) {
+	query := "MATCH (n:BusbarSection)-[:EquipmentContainer]->(m:Substation {id: $substationId}) RETURN n"
+	result, err := t.srv.graphdb.SelectGraph(graphdatabase.REAL_TIME_GRAPH).Query(query, map[string]interface{}{"substationId": substationID}, nil)
+	if err != nil {
+		return "", err
+	}
+	if !result.Next() {
+		return "", errcode.New(errcode.GraphErrSubstationNoBusbar,
+			bizerr.ResponsePolicy{HTTPStatus: http.StatusOK, Success: false},
+			bizerr.Params{"SubstationID": substationID})
+	}
+	n, _ := result.Record().Get("n")
+	node, err := convertToGraphNode(n)
+	if err != nil {
+		return "", err
+	}
+	return node.ID, nil
+}
+
+// partitionFaultColor 在图邻接上从母线段出发 DFS 定位故障点并划分上/下游（纯图算法，便于单测）。
+//
+// 对齐 Java ColorServiceImpl.faultColor 的遍历语义：
+//   - DFS 找到故障点即停，故障点自身不进已访问集合（对齐 Java break 时机）；
+//   - FaultUpstream = 已访问集合中的非 ConnectivityNode 节点；
+//   - FaultDownstream = 邻接表全部键（等价 Java map.keySet()）减已访问集合，
+//     再滤掉 ConnectivityNode——故障点自身会出现在下游中（与 Java 行为一致）；
+//   - 故障点未命中时 FaultPoint 为空，上游为全部可达节点。
+//
+// 邻居按 ID 排序入栈，保证结果可复现（Java 依赖图库返回顺序，不保证稳定）。
+func partitionFaultColor(graph *model.Graph, busbarID, faultID string) *api.FaultColorRespDTO {
+	resp := &api.FaultColorRespDTO{
+		FaultUpstream:   make([]*api.NodeDTO, 0),
+		FaultDownstream: make([]*api.NodeDTO, 0),
+	}
+	visited := make(map[string]struct{})
+	stack := []string{busbarID}
+	for len(stack) > 0 {
+		currentID := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if currentID == faultID {
+			if node := graph.GraphNodes[currentID]; node != nil {
+				resp.FaultPoint = graphNodeToNodeDTO(node)
+			}
+			break // 故障点不进 visited（对齐 Java break 时机）
+		}
+		visited[currentID] = struct{}{}
+		for _, neighborID := range sortedAdjIDs(graph, currentID) {
+			if _, seen := visited[neighborID]; !seen {
+				stack = append(stack, neighborID)
+			}
+		}
+	}
+	// 上游：已访问集合中的非 ConnectivityNode
+	for _, nodeID := range sortedSetIDs(visited) {
+		node := graph.GraphNodes[nodeID]
+		if node == nil || node.Type == "ConnectivityNode" {
+			continue
+		}
+		resp.FaultUpstream = append(resp.FaultUpstream, graphNodeToNodeDTO(node))
+	}
+	// 下游：邻接表全部键（等价 Java map.keySet()）减已访问集合，滤掉 ConnectivityNode
+	for _, nodeID := range sortedAdjKeys(graph) {
+		if _, seen := visited[nodeID]; seen {
+			continue
+		}
+		node := graph.GraphNodes[nodeID]
+		if node == nil || node.Type == "ConnectivityNode" {
+			continue
+		}
+		resp.FaultDownstream = append(resp.FaultDownstream, graphNodeToNodeDTO(node))
+	}
+	return resp
+}
+
+// graphNodeToNodeDTO 图节点 → NodeDTO（对齐 Java NodeConverter.nodeToNodeDTO：id/mRID/type/name/graphId）。
+func graphNodeToNodeDTO(node *model.GraphNode) *api.NodeDTO {
+	return &api.NodeDTO{
+		ID:      node.ID,
+		MRID:    node.GetProperty("mRID"),
+		Type:    node.Type,
+		Name:    node.Name,
+		GraphID: node.GetProperty("fileName"),
+	}
+}
+
+// sortedSetIDs 返回集合元素的有序切片。
+func sortedSetIDs(set map[string]struct{}) []string {
+	ids := make([]string, 0, len(set))
+	for id := range set {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// sortedAdjKeys 返回邻接表全部键的有序切片（等价 Java queryRelationship 结果的 map.keySet()）。
+func sortedAdjKeys(graph *model.Graph) []string {
+	ids := make([]string, 0, len(graph.AdjacencyList))
+	for id := range graph.AdjacencyList {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 // 根据设备id查找馈线id

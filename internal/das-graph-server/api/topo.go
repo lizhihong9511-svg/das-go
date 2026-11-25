@@ -38,6 +38,22 @@ type NodeDTO struct {
 	GraphID string `json:"graphId"`
 }
 
+// FaultColorRespDTO 故障着色响应（对应 Java FaultColorRespDTO）。
+//
+// 上/下游以"故障点是否已被 DFS 访问"为界：
+//   - FaultUpstream：从变电站母线段出发、到达故障点之前已访问的节点（不含故障点本身）；
+//   - FaultDownstream：同图内其余未访问节点（含故障点本身，与 Java 行为一致）。
+//
+// 两者均不包含 ConnectivityNode 类型节点。
+type FaultColorRespDTO struct {
+	// FaultPoint 故障点节点（图中未命中该 ID 时为空）
+	FaultPoint *NodeDTO `json:"faultPoint"`
+	// FaultUpstream 故障上游着色节点集合
+	FaultUpstream []*NodeDTO `json:"faultUpstream"`
+	// FaultDownstream 故障下游着色节点集合
+	FaultDownstream []*NodeDTO `json:"faultDownstream"`
+}
+
 // CloseRingNodeDTO 合环分析结果节点（对应 Java analysisCloseRing 返回的 NodeDTO 元素）。
 type CloseRingNodeDTO struct {
 	ID                      string `json:"id"`
