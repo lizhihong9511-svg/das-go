@@ -43,7 +43,7 @@ func (r *scadaDdRepository) PageByEquipmentMRID(ctx context.Context, page int64,
 
 	// 2. 应用筛选条件
 	if keyword != "" {
-		query = query.Where("(dd.name LIKE ? ESCAPE '\\' OR dd.description LIKE ? ESCAPE '\\' OR dd.mrid LIKE ? ESCAPE '\\')", keyword, keyword, keyword)
+		query = query.Where(likeAny(r.db, keyword, "dd.name", "dd.description", "dd.mrid"))
 	}
 
 	if equipmentMrid != "" {
@@ -53,7 +53,7 @@ func (r *scadaDdRepository) PageByEquipmentMRID(ctx context.Context, page int64,
 	// 3. 统计总数
 	countQuery := r.db.WithContext(ctx).Table("t_scada_dd AS dd")
 	if keyword != "" {
-		countQuery = countQuery.Where("(dd.name LIKE ? ESCAPE '\\' OR dd.description LIKE ? ESCAPE '\\' OR dd.mrid LIKE ? ESCAPE '\\')", keyword, keyword, keyword)
+		countQuery = countQuery.Where(likeAny(r.db, keyword, "dd.name", "dd.description", "dd.mrid"))
 	}
 	if equipmentMrid != "" {
 		countQuery = countQuery.Where("dd.equipment_mrid = ?", equipmentMrid)

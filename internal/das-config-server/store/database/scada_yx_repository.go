@@ -287,7 +287,7 @@ func (r *scadaYxRepository) ListQuery(ctx context.Context, stationMrid string, e
 
 	if keyword != "" {
 		kw := "%" + keyword + "%"
-		query = query.Where("(yx.name LIKE ? ESCAPE '\\' OR yx.mrid LIKE ? ESCAPE '\\')", kw, kw)
+		query = query.Where(likeAny(r.db, kw, "yx.name", "yx.mrid"))
 	}
 	query = query.Where("source_type = ?", sourceType)
 	var yxPageVos []*dataquery_api.YxPageVo
@@ -323,7 +323,7 @@ func (r *scadaYxRepository) PageQuery(ctx context.Context, page int, rows int, s
 
 	if keyword != "" {
 		kw := keyword + "%"
-		query = query.Where("(yx.name LIKE ? ESCAPE '\\' OR yx.mrid LIKE ? ESCAPE '\\')", kw, kw)
+		query = query.Where(likeAny(r.db, kw, "yx.name", "yx.mrid"))
 	}
 	query = query.Where("source_type = ?", sourceType)
 	var total int64
@@ -355,7 +355,7 @@ func (r *scadaYxRepository) PageQueryByEquipment(ctx context.Context, page int, 
 	if keyword != "" {
 		// 括号包裹 OR 条件，避免与上面的等值条件相互拆散
 		kw := "%" + keyword + "%"
-		query = query.Where("(yx.name LIKE ? ESCAPE '\\' OR yx.mrid LIKE ? ESCAPE '\\')", kw, kw)
+		query = query.Where(likeAny(r.db, kw, "yx.name", "yx.mrid"))
 	}
 
 	var total int64

@@ -205,7 +205,7 @@ func (r scadaYkRepository) PageQueryByEquipment(ctx context.Context, page int, r
 	if keyword != "" {
 		// 括号包裹 OR 条件，避免与其他条件相互拆散
 		kw := "%" + keyword + "%"
-		query = query.Where("(yk.name LIKE ? ESCAPE '\\' OR yk.mrid LIKE ? ESCAPE '\\')", kw, kw)
+		query = query.Where(likeAny(r.db, kw, "yk.name", "yk.mrid"))
 	}
 
 	var total int64

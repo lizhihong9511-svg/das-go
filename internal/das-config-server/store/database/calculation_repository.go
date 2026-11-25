@@ -82,7 +82,7 @@ func (r *calculationRepository) PageQuery(c context.Context, page *int64, rows *
 
 	if keyword != "" {
 		kw := "%" + keyword + "%"
-		query = query.Where("(calc.name LIKE ? ESCAPE '\\' OR calc.mrid LIKE ? ESCAPE '\\')", kw, kw)
+		query = query.Where(likeAny(r.db, kw, "calc.name", "calc.mrid"))
 	}
 
 	var total int64
@@ -101,7 +101,7 @@ func (r *calculationRepository) PageQuery(c context.Context, page *int64, rows *
 	}
 	if keyword != "" {
 		kw := "%" + keyword + "%"
-		countQuery = countQuery.Where("(calc.name LIKE ? ESCAPE '\\' OR calc.mrid LIKE ? ESCAPE '\\')", kw, kw)
+		countQuery = countQuery.Where(likeAny(r.db, kw, "calc.name", "calc.mrid"))
 	}
 	countQuery.Count(&total)
 

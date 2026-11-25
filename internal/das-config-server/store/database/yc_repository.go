@@ -98,7 +98,7 @@ func (r *ycRepository) PageQueryByEquipment(ctx context.Context, page int, rows 
 	if keyword != "" {
 		// 括号包裹 OR 条件，避免与上面的等值条件相互拆散
 		kw := "%" + keyword + "%"
-		query = query.Where("(yc.name LIKE ? ESCAPE '\\' OR yc.mrid LIKE ? ESCAPE '\\')", kw, kw)
+		query = query.Where(likeAny(r.db, kw, "yc.name", "yc.mrid"))
 	}
 
 	var total int64
@@ -138,7 +138,7 @@ func (r *ycRepository) applyFilters(query *gorm.DB, stationMrid string, equipmen
 
 	if keyword != "" {
 		kw := "%" + keyword + "%"
-		query = query.Where("(yc.name LIKE ? ESCAPE '\\' OR yc.mrid LIKE ? ESCAPE '\\')", kw, kw)
+		query = query.Where(likeAny(r.db, kw, "yc.name", "yc.mrid"))
 	}
 
 	return query

@@ -40,7 +40,7 @@ func (r *statisticsCfgRepository) PageQuery(c context.Context, page int64, rows 
 
 	if keyword != "" {
 		kw := "%" + keyword + "%"
-		query = query.Where("(stat.name LIKE ? ESCAPE '\\' OR stat.mrid LIKE ? ESCAPE '\\')", kw, kw)
+		query = query.Where(likeAny(r.db, kw, "stat.name", "stat.mrid"))
 	}
 
 	var total int64
@@ -60,7 +60,7 @@ func (r *statisticsCfgRepository) PageQuery(c context.Context, page int64, rows 
 	}
 	if keyword != "" {
 		kw := "%" + keyword + "%"
-		countQuery = countQuery.Where("(stat.name LIKE ? ESCAPE '\\' OR stat.mrid LIKE ? ESCAPE '\\')", kw, kw)
+		countQuery = countQuery.Where(likeAny(r.db, kw, "stat.name", "stat.mrid"))
 	}
 	countQuery.Count(&total)
 
