@@ -15,18 +15,14 @@ package service
 // 与 Java 版 UNIFIED_HISTORY_MAX_PER_SOURCE 语义保持 1:1 对齐。
 const (
 	// SOEMergeLimitAlarm 告警源单次预取上限（t_history_alarm）
-	SOEMergeLimitAlarm = 10000
+	SOEMergeLimitAlarm = 20000
 
 	// SOEMergeLimitOperate 操作源单次预取上限（t_history_operate）
-	SOEMergeLimitOperate = 10000
+	SOEMergeLimitOperate = 20000
 
 	// SOEMergeLimitFault 故障源循环翻页累计上限（t_fault_recovery_record）
 	SOEMergeLimitFault = 10000
 )
 
 // faultPageSize 故障源单页拉取条数（HTTP 物理分页的 pageSize）。
-//
-// 取 1000 与 Java 版一致：既能压住单次响应体大小（1w 行的 JSON 序列化/反序列化
-// 本身就是主要耗时），又能减少往返次数。实际请求时还会与"剩余额度"取较小值，
-// 不会出现"为取 10 条要求对方返回 1000 条"。
-const faultPageSize = 1000
+const faultPageSize = 2000

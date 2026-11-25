@@ -361,14 +361,21 @@ func (s *courtsBalanceService) getHistoryCourtsParam(ctx context.Context, paramV
 
 // handleCourtsOutputList 处理台区输出列表
 func (s *courtsBalanceService) handleCourtsOutputList(ctx context.Context, areaId string) []*api.BalanceOutput {
-	balanceOutputs := make([]*api.BalanceOutput, 0)
+	balanceOutputs := make([]*api.BalanceOutput, 0, len(courtsResourceSpecs))
 
 	// 创建储能、光伏、充电桩输出
-	storage := s.genBalanceOutput("StorageDevice", areaId)
-	photoVoltaicDevice := s.genBalanceOutput("PhotoVoltaicDevice", areaId)
-	chotoVoltaicDevice := s.genBalanceOutput("ChargingGun", areaId)
+	storage := s.genBalanceOutput(courtsAreaStorage, areaId)
+	photoVoltaicDevice := s.genBalanceOutput(courtsAreaPV, areaId)
+	chotoVoltaicDevice := s.genBalanceOutput(courtsAreaCharging, areaId)
 
 	balanceOutputs = append(balanceOutputs, storage, photoVoltaicDevice, chotoVoltaicDevice)
+
+	// 油机：开关关闭时不生成输出，从而不参与分配、不下发、不展示
+	var diesel *api.BalanceOutput
+	if courtsResourceEnabled(courtsAreaDiesel) {
+		diesel = s.genBalanceOutput(courtsAreaDiesel, areaId)
+		balanceOutputs = append(balanceOutputs, diesel)
+	}
 
 	// 获取调节范围信息
 	rangeInfo, err := s.yfkAdapter.GetRangeById(ctx, "", areaId)
@@ -379,7 +386,7 @@ func (s *courtsBalanceService) handleCourtsOutputList(ctx context.Context, areaI
 	// StorageDevice 储能
 	storage.UpValue = rangeInfo.StorageUpper
 	storage.DownValue = rangeInfo.StorageLower
-	storage.ControlAreaType = "StorageDevice"
+	storage.ControlAreaType = courtsAreaStorage
 
 	// 光伏发电 PhotoVoltaicDevice
 	// 光伏物理约束：只能降低出力，不能增加出力，因此上调能力强制为0
@@ -387,12 +394,22 @@ func (s *courtsBalanceService) handleCourtsOutputList(ctx context.Context, areaI
 	photoVoltaicDevice.DownValue = rangeInfo.PhotovoltaicLower
 	photoVoltaicDevice.BaseValue = rangeInfo.Photovoltaic
 	photoVoltaicDevice.RatedValue = rangeInfo.PhotovoltaicRated
-	photoVoltaicDevice.ControlAreaType = "PhotoVoltaicDevice"
+	photoVoltaicDevice.ControlAreaType = courtsAreaPV
 
 	// 充电桩 ChargingGun
 	chotoVoltaicDevice.UpValue = rangeInfo.ChargingPileGunUpper
 	chotoVoltaicDevice.DownValue = rangeInfo.ChargingPileGunLower
-	chotoVoltaicDevice.ControlAreaType = "ChargingGun"
+	chotoVoltaicDevice.ControlAreaType = courtsAreaCharging
+
+	// 油机 DieselGenerator
+	// 与光伏相反：上下限均可调（增发/降出力），BaseValue 记当前出力供绝对设定功率换算
+	if diesel != nil {
+		diesel.UpValue = rangeInfo.DieselUpper
+		diesel.DownValue = rangeInfo.DieselLower
+		diesel.BaseValue = rangeInfo.Diesel
+		diesel.RatedValue = rangeInfo.DieselRated
+		diesel.ControlAreaType = courtsAreaDiesel
+	}
 
 	return balanceOutputs
 }
@@ -411,14 +428,12 @@ func (s *courtsBalanceService) genBalanceOutput(xnyType string, areaId string) *
 }
 
 // getXnyTypeDescription 获取新能源类型描述
+// 可控资源的名称取自 courts_resource_registry.go（单一来源），其余为未接入调管的展示名
 func getXnyTypeDescription(xnyType string) string {
+	if name, ok := courtsResourceDisplayName[xnyType]; ok {
+		return name
+	}
 	switch xnyType {
-	case "StorageDevice":
-		return "储能"
-	case "PhotoVoltaicDevice":
-		return "光伏"
-	case "ChargingGun":
-		return "充电桩"
 	case "BiogasDevice":
 		return "沼气"
 	case "LoadDevice":
@@ -442,10 +457,12 @@ func getXnyTypeDescription(xnyType string) string {
 // 会因 TargetValue 为0且 pvLimited 为真补发恢复指令（恢复满出力），效果等价于增出力。
 // 第二层（同一类型内多台设备）由 allocateCourtsDeviceTargets 按各设备可调能力比例水填充。
 var (
-	// courtsDispatchPriorityLoadDown counts<0（需减小配变有功）：储能放电 → 充电桩降充电功率
-	courtsDispatchPriorityLoadDown = []string{courtsAreaStorage, courtsAreaCharging}
-	// courtsDispatchPriorityLoadUp counts>0（需增大配变有功）：储能充电 → 充电桩增充电功率 → 光伏弃光兜底
-	courtsDispatchPriorityLoadUp = []string{courtsAreaStorage, courtsAreaCharging, courtsAreaPV}
+	// courtsDispatchPriorityLoadDown counts<0（需减小配变有功）：储能放电 → 充电桩降充电功率 → 油机增发兜底
+	// 油机排最后：燃油成本最高，仅在储能/充电桩能力耗尽后承担剩余调节量
+	courtsDispatchPriorityLoadDown = []string{courtsAreaStorage, courtsAreaCharging, courtsAreaDiesel}
+	// courtsDispatchPriorityLoadUp counts>0（需增大配变有功）：油机降出力 → 储能充电 → 充电桩增充电功率 → 光伏弃光兜底
+	// 油机排最前：降出力/停机零成本且不弃光，比让储能充电、弃光更经济
+	courtsDispatchPriorityLoadUp = []string{courtsAreaDiesel, courtsAreaStorage, courtsAreaCharging, courtsAreaPV}
 )
 
 // courtsDispatchPriorityByDirection 按 ΔP_配变 方向选取第一层跨类型分配顺序
