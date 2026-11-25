@@ -105,6 +105,10 @@ type RangeInfo struct {
 	PhotovoltaicRated    float32 `json:"photovoltaicRated"`    // 光伏额定容量（kW）
 	ChargingPileGunUpper float32 `json:"chargingPileGunUpper"` // 充电桩上限
 	ChargingPileGunLower float32 `json:"chargingPileGunLower"` // 充电桩下限
+	DieselUpper          float32 `json:"dieselUpper"`          // 油机上限
+	DieselLower          float32 `json:"dieselLower"`          // 油机下限
+	Diesel               float32 `json:"diesel"`               // 油机当前出力（kW）
+	DieselRated          float32 `json:"dieselRated"`          // 油机额定容量（kW）
 	BiogasUpper          float32 `json:"biogasUpper"`          // 沼气上限
 	BiogasLower          float32 `json:"biogasLower"`          // 沼气下限
 	LoadUpper            float32 `json:"loadUpper"`            // 负荷上限

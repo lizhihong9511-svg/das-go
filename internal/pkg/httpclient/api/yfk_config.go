@@ -244,6 +244,14 @@ type RangeDataVO struct {
 	ChargingUp float64 `json:"chargingUp"`
 	// ChargingDown 充电桩下调能力
 	ChargingDown float64 `json:"chargingDown"`
+	// DieselUp 油机上调能力
+	DieselUp float64 `json:"dieselUp"`
+	// DieselDown 油机下调能力
+	DieselDown float64 `json:"dieselDown"`
+	// Diesel 油机当前出力（kW）
+	Diesel float64 `json:"diesel"`
+	// DieselRated 油机额定容量（kW）
+	DieselRated float64 `json:"dieselRated"`
 	// BiogasUp 沼气上调能力
 	BiogasUp float64 `json:"biogasUp"`
 	// BiogasDown 沼气下调能力

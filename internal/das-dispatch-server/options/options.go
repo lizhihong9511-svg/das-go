@@ -33,6 +33,10 @@ type BalanceLineOptions struct {
 	CourtsPvPercentProp           string            `json:"courts-pv-percent-prop" mapstructure:"courtsPvPercentProp"`                               // 光伏限功率百分比控制属性名（云辅控确认后配置）
 	CourtsPvRestorePercent        float64           `json:"courts-pv-restore-percent" mapstructure:"courtsPvRestorePercent"`                         // 光伏恢复限功率时下发的百分比（100=满出力）
 	CourtsPvLimitMaxMinutes       int               `json:"courts-pv-limit-max-minutes" mapstructure:"courtsPvLimitMaxMinutes"`                      // 光伏限功率最长保持分钟数（超时兜底恢复，0=不启用）
+	// 油机是否参与调管（默认启用，已确认允许远程调功率）
+	// 必要性：油机属发电设备，检修/验收期需要一键摘除，避免自动流程误动；
+	// 用指针区分"未配置"与"显式配置为 false"
+	CourtsDieselEnabled *bool `json:"courts-diesel-enabled" mapstructure:"courtsDieselEnabled"`
 }
 
 // BalanceScheduledTaskOptions 定时任务配置
