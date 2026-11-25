@@ -33,7 +33,8 @@ func InstallFaultRecoveryRouter(router *gin.Engine, srv *service.Service) {
 		faultRecoveryGroup.GET("/getDeviceElectricSides", faultRecoveryCtrl.GetDeviceElectricSides)
 		faultRecoveryGroup.GET("/searchFaultUpstreamSwitchListById", faultRecoveryCtrl.SearchFaultUpstreamSwitchListById)
 		faultRecoveryGroup.GET("/searchFaultAreaSwitchListById", faultRecoveryCtrl.SearchFaultAreaSwitchListById)
-		faultRecoveryGroup.GET("/searchAroundSwitchById", faultRecoveryCtrl.SearchAroundSwitchById)
+		// 对齐 Java FaultController（@RequestMapping("/fault")）原路由，客户端无需改动
+		router.GET("/fault/searchAroundSwitchById", faultRecoveryCtrl.SearchAroundSwitchById)
 		faultRecoveryGroup.GET("/searchFaultDownstreamLinkSwitchListById", faultRecoveryCtrl.SearchFaultDownstreamLinkSwitchListById)
 		faultRecoveryGroup.GET("/queryDownStreamACLineSegmentBySwitchId", faultRecoveryCtrl.QueryDownStreamACLineSegmentBySwitchId)
 		faultRecoveryGroup.POST("/queryNodeByIds", faultRecoveryCtrl.QueryNodeByIds)
@@ -650,7 +651,7 @@ func (f *FaultRecoveryController) QueryDownStreamACLineSegmentBySwitchId(ctx *gi
 // @Success 200 {object} response.DasResponse{data=[]api.SwitchDTO} "成功"
 // @Failure 400 {object} response.DasResponse "请求参数错误"
 // @Failure 500 {object} response.DasResponse "内部服务器错误"
-// @Router /faultRecovery/searchAroundSwitchById [get]
+// @Router /fault/searchAroundSwitchById [get]
 func (f *FaultRecoveryController) SearchAroundSwitchById(ctx *gin.Context) {
 	id := ctx.Query("id")
 	if id == "" {
