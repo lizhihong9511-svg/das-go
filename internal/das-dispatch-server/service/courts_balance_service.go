@@ -1512,14 +1512,21 @@ func (s *courtsBalanceService) getDeviceInfo(ctx context.Context, deviceId, tena
 	var count float32 = 0
 
 	if config.Identifier.Key == enums.IdentifyTransformerNotOver.Key {
-		// 限值电流的基准改取"等效额定电流"：越限判定用的是负载率(LoadRate)，而台账额定电流
-		// 与实测电流往往不同源（现场存在台账150A与负载率92%并存，此时0.8×150A=120A 远超实测
-		// 54.2A，会把"正向过载"算成"仍有65A裕度"，最终输出 +71kW 的反向结论）。
-		// 用同一时刻的 (实测电流, 实测负载率) 反算 Ie = I/(LoadRate/100)，与判越限同口径。
-		ratedValue = courtsEffectiveRatedCurrent(ratedValue, currentValue, equipmentDTO.LoadRate)
-		// 模拟试算：只替换"当前电流"，基准仍取实测对反算值，保证试算与定时任务同口径
+		// 限值电流的基准按"两条路径两种口径"刻意分开：
+		//
+		// 1) 定时调控（current == nil）：用同一时刻的实测 (电流, 负载率) 反算等效额定电流
+		//    Ie = I/(LoadRate/100)。越限判定用的就是负载率，而台账额定电流与实测数据常不同源
+		//    （现场存在台账150A与负载率92%并存，此时0.8×150A=120A 远超实测54.2A，会把
+		//    "正向过载"算成"仍有65A裕度"，最终输出 +71kW 的反向结论），故必须与判越限同口径。
+		//
+		// 2) 模拟试算（current != nil）：直接用台账额定电流。试算结果需要与界面展示的
+		//    "额定电流 / 目标电流"可对账（GetTransformerInfo: TargetCurrent = LimitValue×RatedCurrent/100，
+		//    其 RatedCurrent 同样取自 GetDeviceById 的台账值）。若试算也走负载率反算，
+		//    会出现界面显示"目标70A"、而试算输入80A 却判定"未越限"的矛盾结论。
 		if current != nil {
 			currentValue = *current
+		} else {
+			ratedValue = courtsEffectiveRatedCurrent(ratedValue, currentValue, equipmentDTO.LoadRate)
 		}
 		deviceInfoDto.Current = currentValue
 		value = currentValue

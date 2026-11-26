@@ -816,14 +816,25 @@ func (s *balanceConfigService) MockBalanceVol(ctx context.Context, loadInfoVo *a
 }
 
 // sumCourtsRegulateValue 汇总台区总调节值(kW)
+// NeedRegulateP 为 0 属于合法结果：配变不重过载/电压合格时本就无需调节
+// （见 currentToPower 的"未越限不做有功调节"分支），不能当作计算失败；
+// 只有控制元素缺失才说明组装环节出了问题。
 func sumCourtsRegulateValue(balanceDto *api.BalanceDto) (float32, error) {
+	if balanceDto == nil {
+		return 0, fmt.Errorf("主动平衡计算错误，返回值为null")
+	}
 	total := float32(0)
 	for _, dto := range balanceDto.ControlEquipments {
-		if dto == nil || dto.NeedRegulateP == 0 {
+		if dto == nil {
 			return 0, fmt.Errorf("主动平衡计算错误，返回值为null")
 		}
 		// NeedRegulateP 由 TotW(kW) 推导，单位本就是 kW，与前端功率口径一致，不再换算
 		total += float32(dto.NeedRegulateP)
+	}
+	if total == 0 {
+		// 无需调节时仍要返回 0 并推送，前端展示"调节量 0"，而不是报错
+		log.Printf("主动平衡无需调节，总量为0（控制元素数=%d，标识=%s）",
+			len(balanceDto.ControlEquipments), balanceDto.IdentifyType.Desc)
 	}
 	return total, nil
 }
