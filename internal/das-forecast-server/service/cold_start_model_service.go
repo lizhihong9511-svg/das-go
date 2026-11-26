@@ -365,7 +365,7 @@ func coldStartModelToVO(m *coldstartmodel.ColdStartModel) *api.ColdStartModelVO 
 		Mrid:          m.Mrid,
 		RadioAreaMrid: m.RadioAreaMrid,
 		Description:   m.Description,
-		Available:     m.Available,
+		Available:     int(m.Available),
 
 		Longitude:                m.Longitude,
 		Latitude:                 m.Latitude,

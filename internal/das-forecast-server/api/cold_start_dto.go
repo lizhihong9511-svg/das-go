@@ -36,7 +36,7 @@ type ColdStartModelSaveDTO struct {
 	// Description 描述；指针语义：nil 表示不更新（保留原值），传 "" 表示显式清空。
 	Description *string `json:"description" form:"description"`
 	// Available 是否可用：1 可用 / 0 不可用；为空时新增默认可用（1）、修改时保留原值。
-	Available *int `json:"available" form:"available"`
+	Available *int32 `json:"available" form:"available"`
 
 	// ---------- 光伏（PVWatts 物理模型）参数 ----------
 

@@ -800,8 +800,8 @@ func (f forecastDataService) populateModelMatched(
 	}
 	if modelRow.ID != "" || modelRow.ModelName != "" {
 		vo.ModelMatched = true
-		vo.TrainingDataSize = modelRow.TrainingDataSize
-		vo.TrainingDataMonths = trainingSizeToMonths(modelRow.TrainingDataSize)
+		vo.TrainingDataSize = int(modelRow.TrainingDataSize)
+		vo.TrainingDataMonths = trainingSizeToMonths(vo.TrainingDataSize)
 		vo.TrainingDataQuality = modelRow.TrainingDataQuality
 	}
 	return nil
