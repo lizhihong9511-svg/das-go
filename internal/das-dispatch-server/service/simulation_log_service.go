@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/dasclient"
+	"github.com/spf13/viper"
 	"io"
 	"log"
 	"math"
@@ -135,6 +136,8 @@ const (
 
 	// calcTimeout 潮流计算服务调用超时时间
 	calcTimeout = 60 * time.Second
+
+	defaultCalcUrlNew = "http://loacalhost:5000/api/v1/feeder/calcNew"
 )
 
 // SimulationLogService 仿真日志服务接口
@@ -166,17 +169,29 @@ type simulationLogService struct {
 	iYfkAdapterService  IYfkAdapterService
 	calculationService  CalculationService
 	feederImpedanceRepo store.FeederImpedanceRepository
+	calcUrlNew          string
 }
 
 // newSimulationLogService 创建仿真日志服务
 func newSimulationLogService(repo store.SimulationLogRepository, iYfkAdapterService IYfkAdapterService,
 	calculationService CalculationService, feederImpedanceRepo store.FeederImpedanceRepository) SimulationLogService {
+	calcUrlNew := getConfigString("calc-url-new", defaultCalcUrlNew)
 	return &simulationLogService{
 		repo:                repo,
 		iYfkAdapterService:  iYfkAdapterService,
 		calculationService:  calculationService,
 		feederImpedanceRepo: feederImpedanceRepo,
+		calcUrlNew:          calcUrlNew,
 	}
+}
+
+func getConfigString(key string, defaultValue string) string {
+	value := viper.GetString(key)
+	if value == "" {
+		log.Printf("黑启动配置项 %s 未配置或配置值无效(%s), 使用默认值 %s", key, value, defaultValue)
+		return defaultValue
+	}
+	return value
 }
 
 // SaveSimulationLog 保存仿真日志
@@ -879,7 +894,7 @@ func (s *simulationLogService) CalcPowerFlow(ctx context.Context, calcReqDTO *ap
 	switchMap := make(map[string]string)
 	transformerMap := make(map[string]string)
 	powerNetworkDTO := s.convertTopoTreeToPowerFlowParams(ctx, topoTreeResponseDTO, calcReqDTO, switchMap, transformerMap)
-	powerFlowResultVO, err := calc(ctx, powerNetworkDTO, calcUrl)
+	powerFlowResultVO, err := calc(ctx, powerNetworkDTO, s.calcUrlNew)
 	if err != nil {
 		log.Printf("calc err: %v", err)
 		return nil, err

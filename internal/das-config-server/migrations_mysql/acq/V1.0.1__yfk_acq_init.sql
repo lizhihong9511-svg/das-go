@@ -27,12 +27,12 @@ VALUES(1, '1号采集系统', '1号采集系统', '');
 
 -- 系统表基础数据
 
-insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_ied', '61850装置', 0, '', 0, 0, '', 0, 0, 1);
-insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_rpt', '61850报告控制块', 0, '', 0, 0, '', 0, 0, 1);
-insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_set', '61850设置点表', 0, '', 0, 0, '', 0, 0, 1);
-insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_yc', '61850遥测点表', 0, '', 0, 0, '', 0, 0, 1);
-insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_yk', '61850遥控点表', 0, '', 0, 0, '', 0, 0, 1);
-insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_yx', '61850遥信点表', 0, '', 0, 0, '', 0, 0, 1);
+-- insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_ied', '61850装置', 0, '', 0, 0, '', 0, 0, 1);
+-- insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_rpt', '61850报告控制块', 0, '', 0, 0, '', 0, 0, 1);
+-- insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_set', '61850设置点表', 0, '', 0, 0, '', 0, 0, 1);
+-- insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_yc', '61850遥测点表', 0, '', 0, 0, '', 0, 0, 1);
+-- insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_yk', '61850遥控点表', 0, '', 0, 0, '', 0, 0, 1);
+-- insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_61850_yx', '61850遥信点表', 0, '', 0, 0, '', 0, 0, 1);
 insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_acq_cch', '通道表', 0, '', 0, 0, '', 0, 0, 1);
 insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_acq_dd', '采集电度配置表', 0, '', 0, 0, '', 0, 0, 1);
 insert into `t_sys_table` (`name`, `alias_name`, `version`, `db_name`, `del_flag`, `modify_time`, `modifier`, `publish_flag`, `publish_time`, `mem_create_flag`) values ('t_acq_fw', '采集防误配置表', 0, '', 0, 0, '', 0, 0, 1);

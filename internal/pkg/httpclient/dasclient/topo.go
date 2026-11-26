@@ -616,7 +616,7 @@ func (c *dasGraphClient) QueryDownStreamACLineSegmentBySwitchId(ctx context.Cont
 func (c *dasGraphClient) QueryOutputSwitchTopoTree(ctx context.Context, graphId string) (*api.TopoTreeResponseDTO, error) {
 	params := url.Values{}
 	params.Set("graphId", graphId)
-	fullURL := fmt.Sprintf("%s/topoTree/queryDownStreamACLineSegmentBySwitchId?%s", c.addr, params.Encode())
+	fullURL := fmt.Sprintf("%s/topoTree/queryOutputSwitchTopoTree?%s", c.addr, params.Encode())
 	req, err := http.NewRequestWithContext(ctx, "GET", fullURL, nil)
 	if err != nil {
 		return nil, err
