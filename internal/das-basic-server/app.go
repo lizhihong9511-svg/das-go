@@ -15,11 +15,13 @@ import (
 	"git.utapp.cn/das-go/internal/das-basic-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/message"
+	"git.utapp.cn/das-go/internal/pkg/messageconfig"
 	"git.utapp.cn/das-go/internal/pkg/messages"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/sky"
+	"github.com/spf13/viper"
 	mt "github.com/eclipse/paho.mqtt.golang"
 )
 
@@ -53,6 +55,10 @@ func run(opts *options.Options) app.RunFunc {
 		log.Info("初始化日志...")
 		log.Init(opts.Log)
 		defer log.Flush()
+
+		if _, err := messageconfig.Initialize(viper.GetViper()); err != nil {
+			return err
+		}
 
 		// 初始化数据源
 		log.Info("初始化多数据源")

@@ -3,6 +3,10 @@
 # 公共国际化：复用共享环境变量 DAS_CONFIG_SERVER（或已有 client.das-config-server.http.base-path）。
 # 数据查询地址不是翻译中心地址；字段规则由 config 统一管理。
 i18n:
+  default-source-lang: ""
+  errors:
+    default-language: zh-CN # 未指定请求语言时的固定提示语言
+  resource-dir: "" # 留空使用内嵌文案
   display:
     enabled: true
   remote:

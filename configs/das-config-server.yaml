@@ -6,6 +6,9 @@ i18n:
   enabled: false # 总开关：初始化独立译文库、管理接口、规则加载和使用记录
   datasource: i18n # 仅允许独立i18n数据源；旧config库须先通过迁移工具迁出
   default-source-lang: ""
+  errors:
+    default-language: zh-CN # 未指定请求语言时的固定提示语言
+  resource-dir: "" # 留空使用内嵌文案
   catalog:
     sync-enabled: false # 目录同步默认关闭；开启前准备六服务候选文件和独立国际化SQLite
     candidate-dir: "" # Docker中只读挂载至 /app/i18n/catalogs；目录变化须在管理页预览并确认应用

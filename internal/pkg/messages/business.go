@@ -221,9 +221,5 @@ func validateBusiness(entries map[Key]string) error {
 
 // Business returns the fixed prompt without choosing or changing a numeric code.
 func Business(key Key, lang string) (string, bool) {
-	if lang != locale.English {
-		lang = locale.Chinese
-	}
-	message, ok := businessCatalog[lang][key]
-	return message, ok
+	return fixedPrompt(key, lang)
 }

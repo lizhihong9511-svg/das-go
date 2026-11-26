@@ -31,6 +31,7 @@ import (
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/i18n"
 	"git.utapp.cn/das-go/internal/pkg/message"
+	"git.utapp.cn/das-go/internal/pkg/messageconfig"
 	"git.utapp.cn/das-go/internal/pkg/messages"
 	genericoptions "git.utapp.cn/das-go/internal/pkg/options"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
@@ -81,6 +82,10 @@ func run(opts *options.Options) app.RunFunc {
 		if _, err := buildGenericConfig(cfg); err != nil {
 			return err
 		}
+		if _, err := messageconfig.Initialize(viper.GetViper()); err != nil {
+			return err
+		}
+
 		// 初始化数据源
 		log.Info("初始化多数据源...")
 		if err := datasource.GetDataSourceManager().InitFromViper(); err != nil {

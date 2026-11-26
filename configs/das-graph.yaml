@@ -3,6 +3,10 @@ DM_HOST: "192.168.52.184"
 
 # 公共国际化：地址复用 client.das-config-server.http.base-path 或 DAS_CONFIG_SERVER，字段规则由 config 统一管理。
 i18n:
+  default-source-lang: ""
+  errors:
+    default-language: zh-CN # 未指定请求语言时的固定提示语言
+  resource-dir: "" # 留空使用内嵌文案
   display:
     enabled: true
   remote:

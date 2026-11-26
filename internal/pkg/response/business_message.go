@@ -14,7 +14,7 @@ import (
 // FailWithMessageKey selects a fixed prompt while preserving FailWithMessage's
 // HTTP 200, success=false, caller-supplied statusCode, and null data contract.
 func FailWithMessageKey(c *gin.Context, statusCode int, key messages.Key) {
-	lang := locale.FromRequest(c.Request)
+	lang := locale.FixedFromRequest(c.Request)
 	message, ok := messages.Business(key, lang)
 	if !ok {
 		log.Errorf("unknown business message key: %q", key)

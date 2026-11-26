@@ -30,7 +30,7 @@ type DasResponse struct {
 func WriteDasResponse(c *gin.Context, err error, data interface{}, opts ...DasOption) {
 	resp := &DasResponse{
 		Code:    200,
-		Msg:     messages.Success(locale.FromRequest(c.Request)),
+		Msg:     messages.Success(locale.FixedFromRequest(c.Request)),
 		Success: true,
 	}
 	// 添加可选参数

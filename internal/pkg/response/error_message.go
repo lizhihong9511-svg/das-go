@@ -24,7 +24,7 @@ func resolveResponseError(c *gin.Context, err error, key *messages.Key) (bizerr.
 		return resolved, message
 	}
 	if key != nil {
-		lang := locale.FromRequest(c.Request)
+		lang := locale.FixedFromRequest(c.Request)
 		var ok bool
 		message, ok = messages.Business(*key, lang)
 		if !ok {
@@ -42,7 +42,7 @@ func resolveResponseError(c *gin.Context, err error, key *messages.Key) (bizerr.
 }
 
 func localizeResolved(c *gin.Context, resolved bizerr.Resolved) (bizerr.Resolved, string) {
-	lang := locale.FromRequest(c.Request)
+	lang := locale.FixedFromRequest(c.Request)
 	message := resolved.Message
 	if resolved.Remote == nil && !resolved.LegacyBusiness {
 		if translated, found, err := messages.RenderService(resolved.Code, lang, resolved.Params); found {
@@ -89,10 +89,5 @@ func writeErrorHeaders(c *gin.Context, resolved bizerr.Resolved, status int) {
 }
 
 func apiSuccessMessage(c *gin.Context) string {
-	lang := locale.FromRequest(c.Request)
-	if lang == "en" {
-		return messages.Success(lang)
-	}
-	// ApiResult historically uses an English literal even for Chinese requests.
-	return "success"
+	return messages.APISuccess(locale.FixedFromRequest(c.Request))
 }

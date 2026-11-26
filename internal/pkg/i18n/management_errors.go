@@ -22,8 +22,8 @@ const (
 	ManagementCatalogPreviewChanged = 201511
 )
 
-// The management module uses the existing immutable bilingual resource compiler.
-// Its local registry does not replace a service's already installed business codes.
+// The management module contributes its fixed codes to the same startup catalog
+// as the primary Config service, including external language resources.
 //
 //go:embed management_resources/zh-CN.json
 var managementChinese []byte
@@ -31,9 +31,9 @@ var managementChinese []byte
 //go:embed management_resources/en.json
 var managementEnglish []byte
 
-var managementMessages = func() *messages.Registry {
-	r, err := messages.CompileServices(messages.ServiceResources{
-		Owner: "das-config-server", Chinese: managementChinese, English: managementEnglish,
+func init() {
+	messages.MustRegisterServiceModule(messages.ServiceResources{
+		Owner: "das-config-server", Languages: map[string][]byte{"zh-CN": managementChinese, "en": managementEnglish},
 		Definitions: []messages.Definition{
 			{Code: ManagementVersionConflict, HTTPStatus: 409},
 			{Code: ManagementGone, HTTPStatus: 410},
@@ -44,11 +44,7 @@ var managementMessages = func() *messages.Registry {
 			{Code: ManagementCatalogPreviewChanged, HTTPStatus: 409},
 		},
 	})
-	if err != nil {
-		panic(err)
-	}
-	return r
-}()
+}
 
 var (
 	errManagementGone     = errors.New("history is no longer available; use current configuration")
@@ -70,7 +66,7 @@ func managementText(value int, lang string) string {
 	if value == 200 {
 		return messages.Success(lang)
 	}
-	if text, found, err := managementMessages.Render(value, lang, nil); found && err == nil {
+	if text, found, err := messages.RenderService(value, lang, nil); found && err == nil {
 		return text
 	}
 	text, _ := messages.Error(value, lang)
@@ -81,10 +77,10 @@ func managementResponse(c *gin.Context, status, value int, data, details any) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Vary", "lang, Accept-Language")
 	if status >= 400 {
-		c.JSON(status, gin.H{"code": value, "msg": managementText(value, locale.FromRequest(c.Request)), "requestId": c.Writer.Header().Get("X-Request-ID"), "data": nil, "details": details})
+		c.JSON(status, gin.H{"code": value, "msg": managementText(value, locale.FixedFromRequest(c.Request)), "requestId": c.Writer.Header().Get("X-Request-ID"), "data": nil, "details": details})
 		return
 	}
-	c.JSON(status, managementEnvelope{Code: value, Msg: managementText(value, locale.FromRequest(c.Request)), RequestID: c.Writer.Header().Get("X-Request-ID"), Data: data, Details: details})
+	c.JSON(status, managementEnvelope{Code: value, Msg: managementText(value, locale.FixedFromRequest(c.Request)), RequestID: c.Writer.Header().Get("X-Request-ID"), Data: data, Details: details})
 }
 
 func managementFailure(c *gin.Context, err error) {

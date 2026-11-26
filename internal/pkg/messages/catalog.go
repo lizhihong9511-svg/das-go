@@ -49,10 +49,9 @@ func MustLoad() {
 			catalog[lang] = entries
 		}
 		businessCatalog, loadErr = loadBusinessCatalog()
-		if loadErr != nil {
-			return
+		if loadErr == nil {
+			faultTemplates, loadErr = loadFaultTemplates()
 		}
-		faultTemplates, loadErr = loadFaultTemplates()
 	})
 	if loadErr != nil {
 		panic(loadErr)
@@ -119,6 +118,14 @@ func validate(entries map[int]string, lang string) error {
 }
 
 func Error(value int, lang string) (string, bool) {
+	if current := configuredResources.Load(); current != nil {
+		tag, err := businessLanguageTag(lang)
+		if err != nil {
+			return "", false
+		}
+		text, ok := current.public[tag.String()][value]
+		return text, ok
+	}
 	if lang != locale.English {
 		lang = locale.Chinese
 	}
@@ -127,8 +134,6 @@ func Error(value int, lang string) (string, bool) {
 }
 
 func Success(lang string) string {
-	if lang == locale.English {
-		return "Success"
-	}
-	return "成功"
+	text, _ := fixedPrompt(successKey, lang)
+	return text
 }

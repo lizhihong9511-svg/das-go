@@ -5,6 +5,8 @@ import (
 
 	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/i18n"
+	"git.utapp.cn/das-go/internal/pkg/locale"
+	"git.utapp.cn/das-go/internal/pkg/messages"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	baseerrors "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
@@ -15,7 +17,7 @@ import (
 // It preserves code/msg/data/meta, options and success text; success is never
 // added. In particular core's unregistered 9999 remains HTTP 500/code 1.
 func WriteCoreResponse(c *gin.Context, err error, data interface{}, opts ...core.Option) {
-	resp := &core.Response{Code: 200, Msg: "ok"}
+	resp := &core.Response{Code: 200, Msg: messages.CoreSuccess(locale.FixedFromRequest(c.Request))}
 	for _, option := range opts {
 		option(resp)
 	}

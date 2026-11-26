@@ -32,7 +32,7 @@ type YfkResponse struct {
 func WriteYfkResponse(c *gin.Context, err error, data interface{}, opts ...YfkOption) {
 	resp := &YfkResponse{
 		Code:    200,
-		Msg:     messages.Success(locale.FromRequest(c.Request)),
+		Msg:     messages.Success(locale.FixedFromRequest(c.Request)),
 		Success: true,
 	}
 	// 添加可选参数

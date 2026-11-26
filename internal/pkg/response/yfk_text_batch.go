@@ -48,7 +48,7 @@ func WriteYfkTextBatch(c *gin.Context, err error, data any, confirm func()) {
 	}
 	started := time.Now()
 	body, marshalErr := json.Marshal(YfkResponse{
-		Code: 200, Msg: messages.Success(locale.FromRequest(c.Request)), Success: true, Data: data,
+		Code: 200, Msg: messages.Success(locale.FixedFromRequest(c.Request)), Success: true, Data: data,
 	})
 	observation.SerializationNanos = uint64(time.Since(started))
 	if marshalErr != nil || len(body) > YfkTextBatchMaxResponseBytes {

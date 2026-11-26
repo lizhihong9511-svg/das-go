@@ -30,7 +30,7 @@ func MustLoad() {
 			panic(err)
 		}
 		messages.MustRegisterServices(messages.ServiceResources{
-			Owner: "das-graph-server", Definitions: definitions, Chinese: zh, English: en,
+			Owner: "das-graph-server", Definitions: definitions, Languages: map[string][]byte{"zh-CN": zh, "en": en},
 		})
 	})
 }

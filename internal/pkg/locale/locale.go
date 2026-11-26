@@ -25,6 +25,7 @@ const (
 	languageKey contextKey = iota
 	serviceKey
 	rawKey
+	fixedLanguageKey
 )
 
 func supported(value string) (string, bool) {
@@ -113,6 +114,7 @@ func IsRaw(ctx context.Context) bool {
 func Middleware(service string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := WithLanguage(c.Request.Context(), Negotiate(c.Request.Header))
+		ctx = WithFixedLanguage(ctx, FixedNegotiate(c.Request.Header))
 		ctx = context.WithValue(ctx, serviceKey, service)
 		ctx = context.WithValue(ctx, rawKey, strings.EqualFold(strings.TrimSpace(c.GetHeader(HeaderResponseMode)), "raw"))
 		c.Request = c.Request.WithContext(ctx)
@@ -120,22 +122,29 @@ func Middleware(service string) gin.HandlerFunc {
 	}
 }
 
-// PrepareInternalRequest changes presentation headers only. Unwrapping a Gin
-// context keeps the incoming request's actual cancellation and deadline.
-// 该函数同时是全部内部 HTTP 客户端（yfkclient/yuntuclient/dasclient）的统一出口，
-// 故在此顺附服务间永久 token（未配置时不附加，零影响）。
+// PrepareInternalRequest forwards the caller’s language preferences and the service token.
+// Unwrapping a Gin context preserves cancellation and deadlines.
 func PrepareInternalRequest(req *http.Request) {
 	ctx := RequestContext(req.Context())
 	lang, ok := ctx.Value(languageKey).(string)
 	if !ok {
 		lang = Negotiate(req.Header)
 	}
-	*req = *req.WithContext(WithLanguage(ctx, lang))
+	fixedLang, hasFixed := ctx.Value(fixedLanguageKey).(string)
+	if !hasFixed {
+		if _, hasDataLanguage := ctx.Value(languageKey).(string); hasDataLanguage {
+			fixedLang = FixedFromContext(ctx)
+		} else {
+			fixedLang = FixedNegotiate(req.Header)
+		}
+	}
+	*req = *req.WithContext(WithFixedLanguage(WithLanguage(ctx, lang), fixedLang))
 	if req.Header == nil {
 		req.Header = make(http.Header)
 	}
 	req.Header.Set(HeaderLanguage, lang)
 	req.Header.Set("Accept-Language", lang)
+	req.Header.Set(HeaderFixedLanguage, fixedLang)
 	req.Header.Set(HeaderResponseMode, "raw")
 	auth.ApplyServiceToken(req)
 }
