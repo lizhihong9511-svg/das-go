@@ -27,8 +27,25 @@ func (r *BalanceInputRepository) FindByAreaId(ctx context.Context, areaId string
 	return inputs, err
 }
 
+// normalizeZeroControlTime 把零值控制时间指针置为 nil。
+// 零值 time.Time 是非 nil 指针时，MySQL 驱动会序列化成 '0000-00-00 00:00:00'，
+// 严格模式下报 Error 1292；置 nil 后写入 NULL，与 sqlite 零值时间的排序行为一致。
+func normalizeZeroControlTime(input *api.BalanceInput) {
+	if input != nil && input.ControlTime != nil && input.ControlTime.IsZero() {
+		input.ControlTime = nil
+	}
+}
+
+// normalizeZeroControlTimes 批量清洗
+func normalizeZeroControlTimes(inputs []*api.BalanceInput) {
+	for _, input := range inputs {
+		normalizeZeroControlTime(input)
+	}
+}
+
 // Save 保存输入记录
 func (r *BalanceInputRepository) Save(ctx context.Context, input *api.BalanceInput) error {
+	normalizeZeroControlTime(input)
 	return r.db.WithContext(ctx).Save(input).Error
 }
 
@@ -65,6 +82,7 @@ func (r *BalanceInputRepository) BatchSave(ctx context.Context, inputs []*api.Ba
 	if len(inputs) == 0 {
 		return nil
 	}
+	normalizeZeroControlTimes(inputs)
 	return r.db.WithContext(ctx).Create(inputs).Error
 }
 
@@ -73,6 +91,7 @@ func (r *BalanceInputRepository) SaveOrUpdateBatch(ctx context.Context, inputs [
 	if len(inputs) == 0 {
 		return nil
 	}
+	normalizeZeroControlTimes(inputs)
 	// 使用 GORM 的 Save 方法批量保存（根据主键判断是插入还是更新）
 	return r.db.WithContext(ctx).Save(inputs).Error
 }

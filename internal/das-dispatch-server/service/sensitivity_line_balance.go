@@ -349,13 +349,18 @@ func (t *SensitivityLineBalanceTask) genInput(response *api.CalculateResponse, b
 		ID:              utils.GenerateUUID(),
 		Identifier:      balanceConfig.Identifier,
 		AreaID:          balanceConfig.AreaId,
-		ControlTime:     &response.Now,
 		LimitCondition:  balanceConfig.LimitCondition,
 		PriorityLevel:   balanceConfig.PriorityLevel,
 		LimitValue:      balanceConfig.LimitValue,
 		LimitUnit:       balanceConfig.LimitUnit,
 		ControlManageID: balanceManager.ID,
 		ControlValue:    0.0,
+	}
+
+	// response.Now 在部分补全路径下是零值，若直接取地址会让 MySQL 写入 '0000-00-00'
+	// 触发 1292 错误；零值时保持 NULL，与 sqlite 下零值时间排在最末的语义一致。
+	if !response.Now.IsZero() {
+		input.ControlTime = &response.Now
 	}
 
 	// 设置实际值
