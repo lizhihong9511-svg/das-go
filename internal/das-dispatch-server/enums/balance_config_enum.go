@@ -52,7 +52,7 @@ func (a *AreaTypeEnum) Scan(value interface{}) error {
 	if value == nil {
 		return nil
 	}
-	label, ok := value.(string)
+	label, ok := scanString(value)
 	if !ok {
 		return fmt.Errorf("无法扫描 AreaTypeEnum: %v", value)
 	}
@@ -150,7 +150,7 @@ func (i *IdentifyTypeEnum) Scan(value interface{}) error {
 	if value == nil {
 		return nil
 	}
-	key, ok := value.(string)
+	key, ok := scanString(value)
 	if !ok {
 		return fmt.Errorf("无法扫描 IdentifyTypeEnum: %v", value)
 	}
@@ -288,19 +288,18 @@ func (p *PriorityTypeEnum) Scan(value interface{}) error {
 	if value == nil {
 		return nil
 	}
-	switch v := value.(type) {
-	case string:
-		if v == "" {
-			return nil
-		}
-		if enum, exists := priorityTypeEnumsByString[v]; exists {
-			*p = enum
-			return nil
-		}
-		return fmt.Errorf("无效的 PriorityTypeEnum string: %s", v)
-	default:
+	key, ok := scanString(value)
+	if !ok {
 		return fmt.Errorf("无法扫描 PriorityTypeEnum: %v", value)
 	}
+	if key == "" {
+		return nil
+	}
+	if enum, exists := priorityTypeEnumsByString[key]; exists {
+		*p = enum
+		return nil
+	}
+	return fmt.Errorf("无效的 PriorityTypeEnum string: %s", key)
 }
 
 func (p PriorityTypeEnum) Value() (driver.Value, error) {
@@ -724,7 +723,7 @@ func (a *AssessTypeEnum) Scan(value interface{}) error {
 	if value == nil {
 		return nil
 	}
-	name, ok := value.(string)
+	name, ok := scanString(value)
 	if !ok {
 		return fmt.Errorf("无法扫描 AssessTypeEnum: %v", value)
 	}
@@ -779,7 +778,7 @@ func (c *ControlStatusEnum) Scan(value interface{}) error {
 	if value == nil {
 		return nil
 	}
-	name, ok := value.(string)
+	name, ok := scanString(value)
 	if !ok {
 		return fmt.Errorf("无法扫描 ControlStatusEnum: %v", value)
 	}
@@ -828,7 +827,7 @@ func (b *BalanceDispatchType) Scan(value interface{}) error {
 	if value == nil {
 		return nil
 	}
-	name, ok := value.(string)
+	name, ok := scanString(value)
 	if !ok {
 		return fmt.Errorf("无法扫描 BalanceDispatchType: %v", value)
 	}

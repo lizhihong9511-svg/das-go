@@ -14,7 +14,7 @@ type CourtsPvLimit struct {
 	ID string `json:"id" gorm:"column:id;primaryKey"`
 
 	// 台区id（一个台区一条记录）
-	CourtsID string `json:"courtsId" gorm:"column:courts_id;uniqueIndex"`
+	CourtsID string `json:"courtsId" gorm:"column:courts_id;size:64;uniqueIndex"`
 
 	// 台区名称（恢复下发时落控制日志用）
 	AreaName string `json:"areaName" gorm:"column:area_name"`

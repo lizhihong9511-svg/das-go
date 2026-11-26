@@ -30,7 +30,7 @@ import (
 
 const commandDesc = `this is a server `
 
-//go:embed migrations
+//go:embed migrations migrations_mysql
 var migrationFS embed.FS
 
 // NewApp 创建一个包含默认值的App对象
