@@ -374,11 +374,16 @@ func (t *TopoTransferBlockAndRoute) getIsOkInStatus(devId string) int {
 	}
 	deviceInfo, err := t.EquipmentService.ListVo(context.Background(), devId)
 	if err != nil {
+		log.Error("TopTransferBlockAndRoute: 查询配置服务->查询设备台账失败", zap.String("devId", devId), zap.Error(err))
 		return 1
 	}
-	if deviceInfo == nil || deviceInfo.ParentMrid == "" {
+	if deviceInfo == nil {
+		log.Debug("TopTransferBlockAndRoute: 查询配置服务->设备台账信息为空", zap.String("devId", devId))
+		return 1
+	}
+	if deviceInfo.ParentMrid == "" {
 		// 该联络开关不是自动化开关
-		log.Debug("TopTransferBlockAndRoute: 联络开关设备不是自动化开关", zap.String("devId", devId))
+		log.Debug("TopTransferBlockAndRoute: 联络开关设备不是自动化开关", zap.String("devId", devId), zap.String("devName", deviceInfo.Name))
 		return 1
 	}
 	return 0

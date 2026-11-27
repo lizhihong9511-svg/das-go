@@ -221,6 +221,10 @@ func (s *faultDirtyDataCleanService) cleanRedisKeys(ctx context.Context, validSe
 		}
 	}
 
+	// 引用清理：转供方案主 key（FA_LOAD_TRANSFER_SCHEME:{faultId}）的 value 指向明细 key
+	// （FA_LOAD_TRANSFER_SCHEME:{uuid}，uuid 形态非 faultId，形态校验会跳过），主 key 判脏时一并删除
+	dirtyKeys = s.appendLoadTransferSchemeRefs(ctx, dirtyKeys, resp)
+
 	resp.RedisDirtyKeys = dirtyKeys
 	resp.RedisDirtyKeyCount = len(dirtyKeys)
 	if len(dirtyKeys) == 0 {
@@ -252,6 +256,51 @@ func (s *faultDirtyDataCleanService) cleanRedisKeys(ctx context.Context, validSe
 	}
 	resp.RedisDeletedCount = deleted
 	log.Infof("脏数据清理：已删除Redis key %d个", deleted)
+}
+
+// appendLoadTransferSchemeRefs 引用清理：转供方案主 key 的 value 存的是明细 key 名
+// （形如 FA_LOAD_TRANSFER_SCHEME:<uuid>）。明细 key 自身因 uuid 形态无法通过 faultId 形态校验，
+// 主流程扫描会跳过，主 key 被删除后将残留为孤儿。此处在主 key 判脏时读取其 value，
+// 将指向的明细 key 一并加入待删列表（去重），避免孤儿累积。
+// 仅对 FA_LOAD_TRANSFER_SCHEME: 前缀的脏 key 处理；value 非该前缀形态（普通业务值）则不动。
+func (s *faultDirtyDataCleanService) appendLoadTransferSchemeRefs(
+	ctx context.Context, dirtyKeys []string, resp *api.FaultDirtyDataCleanRespDTO) []string {
+
+	const schemePrefix = constant.FA_LOAD_TRANSFER_SCHEME + ":"
+
+	seen := make(map[string]struct{}, len(dirtyKeys))
+	for _, k := range dirtyKeys {
+		seen[k] = struct{}{}
+	}
+
+	refCount := 0
+	for _, key := range dirtyKeys {
+		if !strings.HasPrefix(key, schemePrefix) {
+			continue
+		}
+		val, err := s.redisClientDB1.Get(ctx, key).Result()
+		if err != nil {
+			if !errors.Is(err, redis.Nil) {
+				log.Warnf("脏数据清理：读取转供方案key引用失败, key=%s, err=%v", key, err)
+				resp.Warnings = append(resp.Warnings, "读取方案引用失败 "+key+": "+err.Error())
+			}
+			continue
+		}
+		// value 必须形如 FA_LOAD_TRANSFER_SCHEME:<非空后缀> 才视为明细 key 引用
+		if !strings.HasPrefix(val, schemePrefix) || len(val) <= len(schemePrefix) {
+			continue
+		}
+		if _, ok := seen[val]; ok {
+			continue
+		}
+		seen[val] = struct{}{}
+		dirtyKeys = append(dirtyKeys, val)
+		refCount++
+	}
+	if refCount > 0 {
+		log.Infof("脏数据清理：转供方案引用清理，新增明细key %d个", refCount)
+	}
+	return dirtyKeys
 }
 
 // extractFaultIdFromKey 从 key 中截取 faultId。
