@@ -289,9 +289,9 @@ func (i iotLedgerService) GetEdgeEquipmentDetail(c *gin.Context, mrid string) (*
 			equipment.parent_node, equipment.superior_unit_equip_id, equipment.main_transformer_id, equipment.asset_id, 
 			equipment_parent.name as parent_name,
 			et.name as equipment_type_description,
-			station."name" AS station_name,
-			feeder."name" AS feeder_name,
-			base_radio_area."name" AS radio_area_name,
+			station.name AS station_name,
+			feeder.name AS feeder_name,
+			base_radio_area.name AS radio_area_name,
 			est.alias_name as equipment_small_type_alias_name,
 			est.name as equipment_small_type_description
 		`).
