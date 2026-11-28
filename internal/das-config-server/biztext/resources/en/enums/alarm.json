@@ -1,0 +1,11 @@
+{
+  "config.alarm.type.frequent_alarm": "Trip fault",
+  "config.alarm.type.grounding_fault": "Ground fault",
+  "config.alarm.type.line_distribution_heavy_load": "Line/distribution transformer heavy load",
+  "config.alarm.type.yx_jitter": "Teleindication chatter",
+  "config.alarm.type.abnormal_protection_action_signal": "Abnormal protection operation signal",
+  "config.alarm.zone_error.type.power_off": "Power outage",
+  "config.alarm.zone_error.type.imbalance": "Three-phase imbalance",
+  "config.alarm.zone_error.type.low_voltage": "Undervoltage",
+  "config.alarm.zone_error.type.over_voltage": "Overvoltage"
+}

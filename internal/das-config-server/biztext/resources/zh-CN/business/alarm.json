@@ -1,0 +1,5 @@
+{
+  "config.alarm.zone_error.occurrences": "{{.Count}}次",
+  "config.alarm.zone_error.duration_minutes": "{{.Minutes}}分钟",
+  "config.alarm.category.all": "全部"
+}

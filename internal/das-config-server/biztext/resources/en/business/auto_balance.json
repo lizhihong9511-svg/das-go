@@ -1,0 +1,8 @@
+{
+  "config.alarm.producer.auto_balance.invalid_soc": "Storage unit {{.DeviceName}} has invalid SOC; this automatic balancing cycle is skipped.",
+  "config.alarm.producer.auto_balance.grid_signal_unavailable": "The grid-connection indication for {{.DeviceName}} was unavailable {{.Count}} consecutive times; automatic balancing stopped and full PV output was restored.",
+  "config.alarm.producer.auto_balance.grid_connected": "{{.DeviceName}} is grid connected; automatic balancing stopped and switched to grid-connected SOC maintenance.",
+  "config.alarm.producer.auto_balance.no_eligible_storage": "All storage units in the microgrid are at the SOC {{.Limit}}; no unit is available for {{.State}} in this cycle.",
+  "config.alarm.producer.auto_balance.maintenance_grid_signal_unavailable": "The grid-connection indication for {{.DeviceName}} was unavailable {{.Count}} consecutive times; grid-connected SOC maintenance stopped.",
+  "config.alarm.producer.auto_balance.maintenance_islanded": "{{.DeviceName}} is islanded; grid-connected SOC maintenance stopped and is waiting for black-start grid formation before control resumes."
+}

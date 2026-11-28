@@ -4,7 +4,6 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqcch"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqdd"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqfw"
-	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqnode"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqprotocol"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqrtu"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqset"
@@ -25,12 +24,12 @@ import (
 	"gorm.io/gorm"
 )
 
-func migrateDatabase(db *gorm.DB) error {
-	if err := db.AutoMigrate(
+func MigrationModels() []interface{} {
+	return []interface{}{
 		&tacqcch.TacqCch{},
 		&tacqdd.TacqDd{},
 		&tacqfw.TacqFw{},
-		&tacqnode.TacqNode{},
+		&nodeSeedSchema{},
 		&tacqprotocol.TacqProtocol{},
 		&tacqrtu.TacqRtu{},
 		&tacqset.TacqSet{},
@@ -48,8 +47,9 @@ func migrateDatabase(db *gorm.DB) error {
 		&tacqtransmityk.TAcqTransmitYk{},
 		&tacqtransmitset.TAcqTransmitSet{},
 		&tacqtransmitdd.TAcqTransmitDd{},
-	); err != nil {
-		return err
 	}
-	return nil
+}
+
+func migrateDatabase(db *gorm.DB) error {
+	return db.AutoMigrate(MigrationModels()...)
 }

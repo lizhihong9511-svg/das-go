@@ -8,6 +8,7 @@ package das_fault_server
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-fault-server/biztext"
 	"git.utapp.cn/das-go/internal/pkg/messageconfig"
 	"git.utapp.cn/das-go/internal/pkg/messages"
 
@@ -56,6 +57,9 @@ func run(opts *options.Options) app.RunFunc {
 		log.Init(opts.Log)
 		defer log.Flush()
 
+		if err := biztext.Register(); err != nil {
+			return err
+		}
 		if _, err := messageconfig.Initialize(viper.GetViper()); err != nil {
 			return err
 		}

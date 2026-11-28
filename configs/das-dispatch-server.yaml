@@ -36,7 +36,7 @@ insecure:
 datasource:
   - name: dispatch
     database: D:/data/dispatch.db # 系统所用的数据库名(SQLite为文件路径)
-    database-type: sqlite  # 数据库类型，支持 sqlite, mysql, mssql, dm8
+    database-type: sqlite  # 基础数据按本数据源类型与 i18n.default-source-lang 选择
     host: ${DM_HOST:192.168.59.165}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: SYSDBA # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:Unitech@1998} # MySQL 用户密码

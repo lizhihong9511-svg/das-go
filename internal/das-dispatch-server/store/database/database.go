@@ -4,7 +4,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
+
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"gorm.io/gorm"
 	"sync"
@@ -38,6 +38,7 @@ func (ds *datastore) GetGORMDB() *gorm.DB {
 var (
 	// 数据库实例(单例)
 	rdsFactory store.Factory
+	factoryErr error
 	once       sync.Once
 )
 
@@ -46,7 +47,8 @@ func GetRDSFactory() (store.Factory, error) {
 	once.Do(func() {
 		db, err := datasource.GetDataSourceManager().GetInstance("dispatch")
 		if err != nil {
-			panic("dispatch db instance not found")
+			factoryErr = err
+			return
 		}
 
 		// 读取配置，按需执行迁移
@@ -54,13 +56,14 @@ func GetRDSFactory() (store.Factory, error) {
 		if config != nil && config.AutoMigrate {
 			migrateErr := migrateDatabase(db)
 			if migrateErr != nil {
-				log.Errorf("数据库自动迁移错误: %v", migrateErr)
+				factoryErr = migrateErr
+				return
 			}
 		}
 
 		rdsFactory = &datastore{db: db}
 	})
-	return rdsFactory, nil
+	return rdsFactory, factoryErr
 }
 
 // WithTransaction 封装带事务的操作

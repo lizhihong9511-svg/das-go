@@ -8,7 +8,7 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
-	"strings"
+	"gorm.io/gorm/clause"
 )
 
 type sysSettingConfigRepository struct {
@@ -61,7 +61,11 @@ func (r *sysSettingConfigRepository) Page(c *gin.Context, dto common_config.Sett
 		query = query.Where("code like ?", "%"+dto.Code+"%")
 	}
 	if dto.Groups != "" {
-		query = query.Where("groups like ?", "%"+dto.Groups+"%")
+		group, err := tsyssetting.DefaultGroupName()
+		if err != nil {
+			return nil, 0, err
+		}
+		query = query.Where(clause.Expr{SQL: "(CASE WHEN TRIM(COALESCE(?, '')) = '' THEN ? ELSE ? END) LIKE ?", Vars: []interface{}{clause.Column{Name: "groups"}, group, clause.Column{Name: "groups"}, "%" + dto.Groups + "%"}})
 	}
 	if dto.Name != "" {
 		query = query.Where("name like ?", "%"+dto.Name+"%")
@@ -96,12 +100,16 @@ func (r *sysSettingConfigRepository) ListGroups(c *gin.Context) ([]*tsyssetting.
 		return nil, result.Error
 	}
 
-	// ===================== 在这里加：空组赋值为 "其他" =====================
+	// AfterFind resolves blank groups. Deduplicate again because raw blank values
+	// and an explicit deployment-language default can represent the same group.
+	seen := map[string]bool{}
+	unique := make([]*tsyssetting.TSysSetting, 0, len(list))
 	for _, setting := range list {
-		if setting != nil && strings.TrimSpace(setting.Groups) == "" {
-			setting.Groups = "其他"
+		if setting != nil && !seen[setting.Groups] {
+			seen[setting.Groups] = true
+			unique = append(unique, setting)
 		}
 	}
-
+	list = unique
 	return list, nil
 }

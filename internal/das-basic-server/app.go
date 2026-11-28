@@ -8,6 +8,7 @@ package das_basic_server
 import (
 	"fmt"
 
+	"git.utapp.cn/das-go/internal/das-basic-server/biztext"
 	"git.utapp.cn/das-go/internal/das-basic-server/config"
 	"git.utapp.cn/das-go/internal/das-basic-server/mqhandler"
 	"git.utapp.cn/das-go/internal/das-basic-server/options"
@@ -21,8 +22,8 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/app"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/sky"
-	"github.com/spf13/viper"
 	mt "github.com/eclipse/paho.mqtt.golang"
+	"github.com/spf13/viper"
 )
 
 const commandDesc = `this is a server `
@@ -56,6 +57,9 @@ func run(opts *options.Options) app.RunFunc {
 		log.Init(opts.Log)
 		defer log.Flush()
 
+		if err := biztext.Register(); err != nil {
+			return err
+		}
 		if _, err := messageconfig.Initialize(viper.GetViper()); err != nil {
 			return err
 		}

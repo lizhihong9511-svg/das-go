@@ -28,12 +28,11 @@ type TSysSetting struct {
 	// Required: true
 	Value string `gorm:"column:value;not null;size:255;type:varchar(255);comment:值" json:"value" valid:"value"`
 	// 分组
-	Groups string `gorm:"column:groups;size:255;type:varchar(255);default:其他;comment:分组" json:"groups" valid:"groups"`
+	Groups string `gorm:"column:groups;size:255;type:varchar(255);default:'';comment:分组" json:"groups" valid:"groups"`
 	// 扩展
 	Extend string `gorm:"column:extend;type:text;comment:扩展" json:"extend" valid:"extend"`
 	// 排序
 	Sort int64 `gorm:"column:sort;type:BIGINT;default:1;comment:排序" json:"sort" valid:"sort"`
-
 }
 
 // TableName TSysSetting's table name

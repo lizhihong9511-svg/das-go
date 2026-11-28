@@ -9,8 +9,8 @@ import (
 	"gorm.io/gorm"
 )
 
-func migrateDatabase(db *gorm.DB) error {
-	if err := db.AutoMigrate(
+func MigrationModels() []interface{} {
+	return []interface{}{
 		&api.BalanceConfig{},
 		&api.BalanceInput{},
 		&api.BalanceOutput{},
@@ -22,8 +22,9 @@ func migrateDatabase(db *gorm.DB) error {
 		&api.SimulationLog{},
 		&api.FeederImpedance{},
 		&api.CourtsPvLimit{},
-	); err != nil {
-		return err
 	}
-	return nil
+}
+
+func migrateDatabase(db *gorm.DB) error {
+	return db.AutoMigrate(MigrationModels()...)
 }

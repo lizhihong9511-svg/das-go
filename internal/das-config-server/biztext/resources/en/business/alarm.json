@@ -1,0 +1,5 @@
+{
+  "config.alarm.zone_error.occurrences": "Count: {{.Count}}",
+  "config.alarm.zone_error.duration_minutes": "{{.Minutes}} min",
+  "config.alarm.category.all": "All"
+}

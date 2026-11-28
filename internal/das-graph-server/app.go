@@ -8,6 +8,7 @@ package das_graph_server
 import (
 	"context"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-graph-server/biztext"
 	"git.utapp.cn/das-go/internal/das-graph-server/config"
 	"git.utapp.cn/das-go/internal/das-graph-server/mqhandler/consumer"
 	"git.utapp.cn/das-go/internal/das-graph-server/mqtthandler"
@@ -59,6 +60,9 @@ func run(opts *options.Options) app.RunFunc {
 		log.Init(opts.Log)
 		defer log.Flush()
 
+		if err := biztext.Register(); err != nil {
+			return err
+		}
 		if _, err := messageconfig.Initialize(viper.GetViper()); err != nil {
 			return err
 		}

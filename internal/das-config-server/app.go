@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"git.utapp.cn/das-go/internal/das-config-server/biztext"
 	"git.utapp.cn/das-go/internal/das-config-server/config"
 	"git.utapp.cn/das-go/internal/das-config-server/errcode"
 	goControlMqtt "git.utapp.cn/das-go/internal/das-config-server/go-control/mqtt"
@@ -80,6 +81,9 @@ func run(opts *options.Options) app.RunFunc {
 			return err
 		}
 		if _, err := buildGenericConfig(cfg); err != nil {
+			return err
+		}
+		if err := biztext.Register(); err != nil {
 			return err
 		}
 		if _, err := messageconfig.Initialize(viper.GetViper()); err != nil {
@@ -258,7 +262,7 @@ func stopMqtt() {
 	})
 }
 
-//go:embed migrations migrations_mysql
+//go:embed migrations
 var migrationFS embed.FS
 
 func runMigration() error {
@@ -270,10 +274,6 @@ func runMigration() error {
 	if configDb == nil {
 		return fmt.Errorf("获取配置库 RDS Factory 失败: 返回 nil")
 	}
-	if err := configDb.AutoMigrate(); err != nil {
-		return err
-	}
-	// acq 表的迁移（之前此处吞 err 现已修复:迁移失败比启动失败更危险,必须 fail-fast）
 	acqDb, err := database_acq.GetRDSFactory()
 	if err != nil {
 		return fmt.Errorf("获取 acq 库 RDS Factory 失败(迁移将中止): %w", err)
@@ -281,14 +281,36 @@ func runMigration() error {
 	if acqDb == nil {
 		return fmt.Errorf("获取 acq 库 RDS Factory 失败: 返回 nil")
 	}
+	seedGuard, configSQL, err := loadSQLSeeds("config")
+	if err != nil {
+		return err
+	}
+	acqSeeds, acqSQL, err := loadSQLSeeds("acq")
+	if err != nil {
+		return err
+	}
+	if err = seedGuard.Prepare(configDb.GetGORMDB(), configSQL, database.MigrationModelsFor(configDb.GetGORMDB())); err != nil {
+		return err
+	}
+	defer seedGuard.Close()
+	if err = acqSeeds.Prepare(acqDb.GetGORMDB(), acqSQL, database_acq.MigrationModels()); err != nil {
+		return err
+	}
+	defer acqSeeds.Close()
+	if err = configDb.AutoMigrate(); err != nil {
+		return err
+	}
 	if err := acqDb.AutoMigrate(); err != nil {
 		return err
 	}
 	// 执行sql迁移
-	if err := datasource.RunMigrationsWithFS(migrationFS, "migrations"); err != nil {
+	if err := datasource.RunMigrationsWithFS(migrationFS, "migrations", append(seedGuard.Options(), acqSeeds.Options()...)...); err != nil {
 		return err
 	}
-	return nil
+	if err := seedGuard.Verify(configDb.GetGORMDB()); err != nil {
+		return err
+	}
+	return acqSeeds.Verify(acqDb.GetGORMDB())
 }
 
 // initControlService 初始化 ControlService 单例

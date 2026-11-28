@@ -7,13 +7,43 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
+	"sync"
 )
+
+// NewBusinessRegistrar returns a service's one-time startup hook. A service may
+// start with an empty catalog until its first enum label or template is added.
+func NewBusinessRegistrar(owner string, files fs.FS, enums func() ([]BusinessDefinition, error), templates func() []BusinessDefinition) func() error {
+	return sync.OnceValue(func() error {
+		enumDefinitions, err := enums()
+		if err != nil {
+			return fmt.Errorf("%s business enums: %w", owner, err)
+		}
+		definitions := slices.Concat(enumDefinitions, templates())
+		empty := len(definitions) == 0
+		bundle, err := loadBusinessResources(owner, definitions, files, "resources", empty)
+		if err != nil {
+			return fmt.Errorf("%s business catalog: %w", owner, err)
+		}
+		if empty {
+			return nil
+		}
+		if err := RegisterBusiness(bundle); err != nil {
+			return fmt.Errorf("%s business catalog: %w", owner, err)
+		}
+		return nil
+	})
+}
 
 // LoadBusinessResources recursively aggregates JSON from language directories.
 // It checks JSON shape/duplicates, but does not compile or register templates.
 // RegisterBusiness performs semantic validation once before consumers start.
 func LoadBusinessResources(owner string, definitions []BusinessDefinition, files fs.FS, root string) (BusinessResources, error) {
+	return loadBusinessResources(owner, definitions, files, root, false)
+}
+
+func loadBusinessResources(owner string, definitions []BusinessDefinition, files fs.FS, root string, expectEmpty bool) (BusinessResources, error) {
 	if files == nil {
 		return BusinessResources{}, fmt.Errorf("business resource filesystem is nil")
 	}
@@ -37,9 +67,16 @@ func LoadBusinessResources(owner string, definitions []BusinessDefinition, files
 		if _, exists := bundle.Languages[lang]; exists {
 			return BusinessResources{}, fmt.Errorf("duplicate business language directory %s", lang)
 		}
-		data, err := loadBusinessLanguage(files, path.Join(root, directory.Name()))
+		directoryPath := path.Join(root, directory.Name())
+		data, err := loadBusinessLanguage(files, directoryPath)
 		if err != nil {
 			return BusinessResources{}, fmt.Errorf("%s %s business resources: %w", owner, lang, err)
+		}
+		if expectEmpty && data != nil {
+			return BusinessResources{}, fmt.Errorf("%s has business messages in %s but no definitions", owner, directoryPath)
+		}
+		if !expectEmpty && data == nil {
+			return BusinessResources{}, fmt.Errorf("%s: no business messages found below %s", owner, directoryPath)
 		}
 		bundle.Languages[lang] = data
 	}
@@ -82,7 +119,7 @@ func loadBusinessLanguage(files fs.FS, directory string) ([]byte, error) {
 		return nil, err
 	}
 	if len(entries) == 0 {
-		return nil, fmt.Errorf("no business messages found below %s", directory)
+		return nil, nil
 	}
 	return json.Marshal(entries)
 }

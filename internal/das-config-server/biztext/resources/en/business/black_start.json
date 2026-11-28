@@ -1,0 +1,8 @@
+{
+  "config.alarm.producer.black_start.microgrid_required": "Black-start error for {{.MRID}}. No microgrid is configured. Check the configuration.",
+  "config.alarm.producer.black_start.feeder_required": "Black-start error for {{.MRID}}. No feeder is configured. Check the configuration.",
+  "config.alarm.producer.black_start.grid_controller_required": "Grid-connection startup error for {{.MRID}}. No coordination controller is configured. Check the configuration.",
+  "config.alarm.producer.black_start.grid_microgrid_required": "Grid-connection startup error for {{.MRID}}. No microgrid is configured. Check the configuration.",
+  "config.alarm.producer.black_start.grid_feeder_required": "Grid-connection startup error for {{.MRID}}. No feeder is configured. Check the configuration.",
+  "config.alarm.producer.black_start.point_fallback": "{{.DeviceName}}({{.Status}})"
+}

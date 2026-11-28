@@ -124,7 +124,7 @@ client:
 datasource:
   - name: config
     database: F:/data/config.db # 系统所用的数据库名
-    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    database-type: sqlite  # 基础数据支持 sqlite、mysql、dm8，留空使用 mysql
     host: ${DM_HOST:192.168.59.161}:${DM_PORT:5236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
@@ -150,55 +150,16 @@ datasource:
 | auto-migrate | sql-migrate | 说明 |
 |--------------|-------------|------|
 | true | true | 混合模式（推荐）：自动建表 + 插入初始数据 |
-| true | false | 仅建表：只创建表结构，不插入数据 |
-| false | true | 仅插入数据：依赖已有表结构，只执行 SQL |
-| false | false | 完全禁用：不执行任何迁移操作 |
+| true | false | 对已有且符合语言检查的库，仅执行模型迁移 |
+| false | true | 对已有且符合语言检查的库，在现有表结构上执行待迁移版本 |
+| false | false | 跳过模型和 SQL 迁移，仍核对适用的语言绑定 |
 
-```  
-#### 代码实现
+#### 基础数据目录和语言
 
-使用版本化SQL文件管理初始数据，类似Flyway。
+Config 服务初始化 config、acq 两个数据源，Dispatch 服务初始化 dispatch。每个数据源使用自己的 `database-type`，留空按 `mysql` 连接。部署语言由 `i18n.default-source-lang` 决定，留空使用 `zh-CN`。
 
-**代码实现**：
+服务将 `migrations/<数据源>/<数据库类型>/<部署语言>/` 下的 SQL 嵌入可执行文件。英文部署可以同时使用 `config/dm8/en/` 和 `acq/sqlite/en/`。脚本按版本执行。已完成初始化的库会核对语言和迁移记录，重启时保留现场数据。切换语言进行验收时使用独立的空库。
 
-```go
-//go:embed migrations
-var migrationFS embed.FS
-
-func runMigration() error {
-  // 数据库表迁移
-  configDb, _ := database.GetRDSFactory()
-  if err := configDb.AutoMigrate(); err != nil {
-  return err
-  }
-  // TODO acq表的迁移
-  // 执行sql迁移
-  if err := datasource.RunMigrationsWithFS(migrationFS, "migrations"); err != nil {
-  return err
-  }
-  return nil
-}
-
-```  
-#### 关键说明
-
-1. **执行顺序**：先 AutoMigration 建表，后 SQL Migration 插入数据
-2. **Embed 要求**：
-  - `//go:embed` 将 SQL 文件内嵌到可执行程序中
-  - 不支持绝对路径，仅支持相对路径（当前文件的子目录）
-  - 嵌入的目录不能为空，必须至少包含一个文件
-
-```text
-F:\das-go/
-├── internal/
-│   ├── das-config-server/
-│   │   ├── migrations/
-│   │   │   ├── config/
-│   │   │   │   └── V1.0.2__yfk_basedata_init.sql
-│   │   ├── app.go
-
-
-```  
 **SQL文件命名规范**：
 - 格式：`V{版本号}__{描述}.sql`
 - 版本号支持：`V1`、`V1.0`、`V1.0.2` 等
@@ -245,7 +206,7 @@ CREATE TABLE schema_migrations (
 2. **依赖关系**：SQL 文件依赖 AutoMigration 先完成建表
 3. **空目录问题**：`migrations` 目录不能为空，必须至少包含一个 SQL 文件，否则编译失败
 4. **版本管理**：SQL 版本号建议与 AutoMigration 的模型变更保持同步
-5. **多数据源**：每个数据源的 SQL 文件放在对应子目录下（`migrations/{datasource-name}/`）
+5. **多数据源**：每个数据源的 SQL 文件放在对应子目录下（`migrations/{datasource-name}/{database-type}/{language}/`）
 
 #### 最佳实践
 

@@ -1,0 +1,3 @@
+{
+  "config.alarm.soe.operation_summary": "{{.Content}}, operator: {{.Operator}}, control parameters: {{.Params}}, issued value: {{.Value}}"
+}

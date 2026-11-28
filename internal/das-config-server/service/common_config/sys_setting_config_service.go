@@ -27,6 +27,9 @@ func NewSysSettingConfigService(srv srv_interface.Service) srv_interface.SysSett
 const key = "t_sys_setting:"
 
 func (s *sysSettingConfigService) Add(context *gin.Context, setting tsyssetting.TSysSetting) (bool, error) {
+	if err := setting.FillDefaultGroup(); err != nil {
+		return false, err
+	}
 	res, err := s.repo.Add(context, setting)
 	if err != nil {
 		return false, err
@@ -36,6 +39,9 @@ func (s *sysSettingConfigService) Add(context *gin.Context, setting tsyssetting.
 }
 
 func (s *sysSettingConfigService) Update(context *gin.Context, setting tsyssetting.TSysSetting) (bool, error) {
+	if err := setting.FillDefaultGroup(); err != nil {
+		return false, err
+	}
 	res, err := s.repo.Update(context, setting)
 	if err != nil {
 		return false, err

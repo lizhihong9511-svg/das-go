@@ -1,0 +1,5 @@
+{
+  "config.alarm.soe.source.alarm": "Alarm",
+  "config.alarm.soe.source.operation": "Operation",
+  "config.alarm.soe.source.fault": "Fault"
+}

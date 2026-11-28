@@ -330,7 +330,7 @@ func (s *FaultAreaLoadSideSearcher) checkStopCondition(devID string) (*StopReaso
 					Reason: "挂牌设备:" + devTagInfo.TypeName,
 				}, nil
 			}
-			if containsString(faTagList, devTagInfo.TypeName) {
+			if isolationBlockingTag(devTagInfo.TypeCode, devTagInfo.TypeName) {
 				log.Info("设备挂牌在禁止列表中，不启动故障",
 					zap.String("devId", devID), zap.String("牌类型", devTagInfo.TypeName))
 				return &StopReason{

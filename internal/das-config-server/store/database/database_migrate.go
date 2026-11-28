@@ -103,8 +103,11 @@ import (
 	"gorm.io/gorm"
 )
 
-func migrateDatabase(db *gorm.DB) error {
-	if err := db.AutoMigrate(
+func migrateDatabase(db *gorm.DB) error { return MigrateSchema(db) }
+
+// MigrationModels is also the allowlist for resuming interrupted empty-database initialization.
+func MigrationModels() []interface{} {
+	return []interface{}{
 		&t_alarm_event_level.TAlarmEventLevel{},
 		&t_alarm_event_type.TAlarmEventType{},
 		&t_basic_alarm.TBasicAlarm{},
@@ -203,9 +206,5 @@ func migrateDatabase(db *gorm.DB) error {
 		// 自平衡调控历史记录表
 		&tautobalancehistory.TAutoBalanceHistory{},
 		&tblackstartprocess.TBlackStartProcess{},
-	); err != nil {
-		return err
 	}
-
-	return nil
 }

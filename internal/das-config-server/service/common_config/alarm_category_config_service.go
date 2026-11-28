@@ -3,9 +3,12 @@ package common_config
 import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
+	businesstext "git.utapp.cn/das-go/internal/das-config-server/biztext/business"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/businesslang"
+	"git.utapp.cn/das-go/internal/pkg/messages"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"strconv"
@@ -139,14 +142,16 @@ func (s *alarmCategoryConfigService) ListAlarmCategoryById(context *gin.Context,
 	categoryStr := res.Category
 	if categoryStr != "" {
 		// 调用 convertName 解析
-		s.convertName(
+		if err := s.convertName(
 			&alarmCategoryVOList,
 			mridTypeMap,
 			alarmTypeMap,
 			yxTypeMap,
 			ycTypeMap,
 			categoryStr,
-		)
+		); err != nil {
+			return nil, err
+		}
 	}
 
 	// 赋值到VO
@@ -162,9 +167,16 @@ func (s *alarmCategoryConfigService) convertName(
 	yxTypeMap map[int]string,
 	ycTypeMap map[int]string,
 	categoryStr string,
-) {
+) error {
 	if categoryStr == "" {
-		return
+		return nil
+	}
+	allLabel, found, err := messages.RenderBusiness(businesstext.AlarmCategoryAllLabel, businesslang.Current(), nil)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("alarm category all label is not registered")
 	}
 
 	// 按逗号切割
@@ -196,11 +208,11 @@ func (s *alarmCategoryConfigService) convertName(
 		//如果没有找到对应的使用"全部"
 		vo.MridTypeName = mridTypeMap[mridType]
 		if vo.MridTypeName == "" {
-			vo.MridTypeName = "全部"
+			vo.MridTypeName = allLabel
 		}
 		vo.AlarmTypeName = alarmTypeMap[strconv.Itoa(mridType)+":"+alarmType]
 		if vo.AlarmTypeName == "" {
-			vo.AlarmTypeName = "全部"
+			vo.AlarmTypeName = allLabel
 		}
 		// 量测类型：遥信/YE 或 遥测/YC
 		if mridType == 1 { // 遥信
@@ -209,10 +221,11 @@ func (s *alarmCategoryConfigService) convertName(
 			vo.MeasureTypeName = ycTypeMap[measureType]
 		}
 		if vo.MeasureTypeName == "" {
-			vo.MeasureTypeName = "全部"
+			vo.MeasureTypeName = allLabel
 		}
 		*alarmCategoryVOList = append(*alarmCategoryVOList, vo)
 	}
+	return nil
 }
 
 func (s *alarmCategoryConfigService) ListAlarmCategoryByCategory(context *gin.Context, category string) ([]*common_config.CategoryVO, error) {
@@ -233,7 +246,7 @@ func (s *alarmCategoryConfigService) ListAlarmCategoryByCategory(context *gin.Co
 	alarmTypeList, _ := s.srv.Store().AlarmTypeConfigRepository().List(context)
 	alarmTypeMap := make(map[string]string)
 	for _, item := range alarmTypeList {
-		key := fmt.Sprintf("%d:%s", item.MridType, item.AlarmType)
+		key := fmt.Sprintf("%d:%d", item.MridType, item.AlarmType)
 		alarmTypeMap[key] = item.Name
 	}
 
@@ -252,7 +265,9 @@ func (s *alarmCategoryConfigService) ListAlarmCategoryByCategory(context *gin.Co
 	}
 
 	// ===================== 调用 convertName 解析 =====================
-	s.convertName(&alarmCategoryVOList, mridTypeMap, alarmTypeMap, yxTypeMap, ycTypeMap, category)
+	if err := s.convertName(&alarmCategoryVOList, mridTypeMap, alarmTypeMap, yxTypeMap, ycTypeMap, category); err != nil {
+		return nil, err
+	}
 
 	return alarmCategoryVOList, nil
 }
@@ -455,7 +470,7 @@ func (s *alarmCategoryConfigService) getAlarmCategoryNameByCategory(context *gin
 	alarmTypeList, _ := s.srv.Store().AlarmTypeConfigRepository().List(context)
 	alarmTypeMap := make(map[string]string)
 	for _, item := range alarmTypeList {
-		key := fmt.Sprintf("%d:%s", item.MridType, item.AlarmType)
+		key := fmt.Sprintf("%d:%d", item.MridType, item.AlarmType)
 		alarmTypeMap[key] = item.Name
 	}
 
@@ -474,7 +489,9 @@ func (s *alarmCategoryConfigService) getAlarmCategoryNameByCategory(context *gin
 	}
 
 	// ===================== 转换名称 =====================
-	s.convertName(&categoryVOList, mridTypeMap, alarmTypeMap, yxTypeMap, ycTypeMap, category)
+	if err := s.convertName(&categoryVOList, mridTypeMap, alarmTypeMap, yxTypeMap, ycTypeMap, category); err != nil {
+		return nil, err
+	}
 
 	return categoryVOList, nil
 }

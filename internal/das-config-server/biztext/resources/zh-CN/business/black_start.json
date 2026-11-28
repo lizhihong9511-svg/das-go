@@ -1,0 +1,9 @@
+{
+  "config.alarm.producer.black_start.microgrid_required": "{{.MRID}}黑启动异常：微网未配置！请检查配置！",
+  "config.alarm.producer.black_start.feeder_required": "{{.MRID}}黑启动异常：馈线未配置！请检查配置！",
+  "config.alarm.producer.black_start.grid_controller_required": "{{.MRID}}并网启动异常：协调控制器未配置！请检查配置！",
+  "config.alarm.producer.black_start.grid_microgrid_required": "{{.MRID}}并网启动异常：微网未配置！请检查配置！",
+  "config.alarm.producer.black_start.grid_feeder_required": "{{.MRID}}并网启动异常：馈线未配置！请检查配置！",
+  "config.alarm.producer.black_start.point_fallback": "{{.DeviceName}}({{.Status}})"
+}
+

@@ -95,7 +95,7 @@ datasource:
 #    sql-migrate: true
   - name: config
     database: yfk_basedata # 系统所用的数据库名
-    database-type: dm8  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    database-type: dm8  # 基础数据按本数据源类型与 i18n.default-source-lang 选择
     host: ${DM_HOST:192.168.52.152}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码
@@ -104,10 +104,11 @@ datasource:
     max-connection-life-time: 10s # 空闲连接最大存活时间，默认 10s
     log-level: 4 # GORM log level, 1: silent, 2:error, 3:warn, 4:info
     auto-migrate: false
+    sql-migrate: false  # 此配置使用已预置的配置库
 
   - name: acq
     database: D:/data/yfk_acq.db # 系统所用的数据库名
-    database-type: sqlite  # 数据库类型，支持 database, , mssql, dm8, 默认为 database
+    database-type: sqlite  # 基础数据按本数据源类型与 i18n.default-source-lang 选择
     host: ${DM_HOST:192.168.59.165}:${DM_PORT:15236} # MySQL 机器 ip 和端口，默认 127.0.0.1:3306
     username: ${DM_USERNAME:SYSDBA} # MySQL 用户名(建议授权最小权限集)
     password: ${DM_PASSWORD:DM3tKExa#Iu3wAi0} # MySQL 用户密码

@@ -1,0 +1,11 @@
+{
+  "config.alarm.producer.auto_balance.state.free": "idle",
+  "config.alarm.producer.auto_balance.state.discharging": "discharging",
+  "config.alarm.producer.auto_balance.state.charging": "charging",
+  "config.alarm.producer.auto_balance.state.fault": "fault",
+  "config.alarm.producer.auto_balance.state.grid_soc_maintenance": "grid-connected SOC maintenance",
+  "config.alarm.producer.auto_balance.soc_limit.low": "lower limit",
+  "config.alarm.producer.auto_balance.soc_limit.high": "upper limit",
+  "config.alarm.producer.auto_balance.soc_limit.mixed": "upper or lower limits",
+  "config.alarm.producer.auto_balance.soc_limit.unknown": "limit (upper or lower)"
+}

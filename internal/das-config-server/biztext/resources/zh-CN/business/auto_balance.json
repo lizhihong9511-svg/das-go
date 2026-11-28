@@ -1,0 +1,8 @@
+{
+  "config.alarm.producer.auto_balance.invalid_soc": "微网下储能{{.DeviceName}} SOC无效,本轮自平衡调控跳过",
+  "config.alarm.producer.auto_balance.grid_signal_unavailable": "{{.DeviceName}}并网遥信连续{{.Count}}次不可用,自平衡服务自动停止并恢复光伏满发",
+  "config.alarm.producer.auto_balance.grid_connected": "检测到{{.DeviceName}}状态已并网,自平衡服务自动停止并切换为并网SOC维护",
+  "config.alarm.producer.auto_balance.no_eligible_storage": "微网下全部储能处于SOC{{.Limit}}状态,本轮{{.State}}无设备参与调控",
+  "config.alarm.producer.auto_balance.maintenance_grid_signal_unavailable": "{{.DeviceName}}并网遥信连续{{.Count}}次不可用,并网SOC维护自动停止",
+  "config.alarm.producer.auto_balance.maintenance_islanded": "检测到{{.DeviceName}}状态已离网,并网SOC维护已自动停止,等待黑启动构网完成后接管调控"
+}

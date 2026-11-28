@@ -26,6 +26,38 @@ type statisticAlarmService struct {
 	radioAreaErrorService     srv_interface.RadioAreaErrorService
 }
 
+// These identities are seeded by config migration V1.0.2__yfk_basedata_init.sql.
+// Names and aliases are editable/localizable; they must not select business data.
+// Deployments with independently assigned dictionary IDs must align that contract.
+const (
+	alarmSmallTypeSCM1A int64 = 33
+	alarmSmallTypeSCM2A int64 = 100055
+	alarmSmallTypeDTU   int64 = 35
+	alarmSmallTypeFTU   int64 = 100018
+)
+
+func alarmRecordGroup(smallTypeID int64) (string, bool) {
+	switch smallTypeID {
+	case alarmSmallTypeSCM1A:
+		return "SCU", true
+	case alarmSmallTypeFTU:
+		return "FTU", true
+	case alarmSmallTypeDTU:
+		return "DTU", true
+	default:
+		return "", false
+	}
+}
+
+func isAlarmPageSmallType(smallTypeID int64) bool {
+	switch smallTypeID {
+	case alarmSmallTypeSCM1A, alarmSmallTypeSCM2A, alarmSmallTypeDTU:
+		return true
+	default:
+		return false
+	}
+}
+
 func newStatisticAlarmService(srv srv_interface.Service) srv_interface.StatisticAlarmService {
 	return &statisticAlarmService{
 		repo:                      srv.Store().AlarmStatisticVORepository(),
@@ -52,17 +84,13 @@ func (s statisticAlarmService) RecordStatistic(c *gin.Context, equipmenttypeId s
 	// 3. 初始化统计结果 map
 	smallTypeStatistic := make(map[string]int64)
 
-	// 4. 定义需要统计的设备小类名称
-	smalltypeNames := map[string]bool{
-		"SCU": true,
-		"FTU": true,
-		"DTU": true,
-	}
-
-	// 5. 遍历设备小类列表
+	// Select seeded identities while preserving the public SCU/FTU/DTU group keys.
 	for _, equipmentSmalltypeDto := range equipmentTypes {
-		// 检查名称是否为空或不在指定列表中
-		if equipmentSmalltypeDto.Name == "" || !smalltypeNames[equipmentSmalltypeDto.Name] {
+		if equipmentSmalltypeDto == nil {
+			continue
+		}
+		group, selected := alarmRecordGroup(equipmentSmalltypeDto.Id)
+		if !selected {
 			continue
 		}
 
@@ -71,7 +99,7 @@ func (s statisticAlarmService) RecordStatistic(c *gin.Context, equipmenttypeId s
 		smalltypeId := equipmentSmalltypeDto.Id
 
 		// 初始化该设备类型的统计值为0
-		smallTypeStatistic[equipmentSmalltypeDto.Name] = 0
+		smallTypeStatistic[group] = 0
 
 		// 如果 equipmentType 或 smalltypeId 为 nil，跳过
 		if equipmentType == 0 || smalltypeId == 0 {
@@ -119,7 +147,7 @@ func (s statisticAlarmService) RecordStatistic(c *gin.Context, equipmenttypeId s
 		}
 
 		// 11. 更新统计结果
-		smallTypeStatistic[equipmentSmalltypeDto.Name] = count
+		smallTypeStatistic[group] = count
 	}
 
 	// 12. 返回统计结果
@@ -141,17 +169,8 @@ func (s statisticAlarmService) PageRecord(c *gin.Context, page, rows int64, equi
 	// 3. 收集所有符合条件的设备列表
 	allEquipmentList := make([]*tbaseequipment.TBaseEquipment, 0)
 
-	// 4. 定义需要统计的设备小类名称
-	smalltypeNames := map[string]bool{
-		"台区智能融合终端SCM-1A": true,
-		"台区智能融合终端SCM-2A": true,
-		"DTU":            true,
-	}
-
-	// 5. 遍历设备小类列表
 	for _, equipmentSmalltypeDto := range equipmentTypes {
-		// 检查名称是否为空或不在指定列表中
-		if equipmentSmalltypeDto.Name == "" || !smalltypeNames[equipmentSmalltypeDto.Name] {
+		if equipmentSmalltypeDto == nil || !isAlarmPageSmallType(equipmentSmalltypeDto.Id) {
 			continue
 		}
 

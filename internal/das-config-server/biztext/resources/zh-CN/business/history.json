@@ -1,0 +1,3 @@
+{
+  "config.alarm.soe.operation_summary": "{{.Content}}，操作人：{{.Operator}}，控制参数：{{.Params}}，下发数值：{{.Value}}"
+}

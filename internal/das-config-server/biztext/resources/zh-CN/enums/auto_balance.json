@@ -1,0 +1,11 @@
+{
+  "config.alarm.producer.auto_balance.state.free": "自由",
+  "config.alarm.producer.auto_balance.state.discharging": "放电",
+  "config.alarm.producer.auto_balance.state.charging": "充电",
+  "config.alarm.producer.auto_balance.state.fault": "故障",
+  "config.alarm.producer.auto_balance.state.grid_soc_maintenance": "并网SOC维护",
+  "config.alarm.producer.auto_balance.soc_limit.low": "低限",
+  "config.alarm.producer.auto_balance.soc_limit.high": "高限",
+  "config.alarm.producer.auto_balance.soc_limit.mixed": "高/低限",
+  "config.alarm.producer.auto_balance.soc_limit.unknown": "极限状态(高限/低限)"
+}

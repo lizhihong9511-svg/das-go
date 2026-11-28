@@ -9,13 +9,13 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"git.utapp.cn/das-go/internal/das-dispatch-server/biztext"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/config"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/mqtthandler"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/natsconsumer"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/options"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/service"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store"
-	"git.utapp.cn/das-go/internal/das-dispatch-server/store/database"
 	"git.utapp.cn/das-go/internal/das-dispatch-server/store/mqttclient"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/message"
@@ -32,7 +32,7 @@ import (
 
 const commandDesc = `this is a server `
 
-//go:embed migrations migrations_mysql
+//go:embed migrations
 var migrationFS embed.FS
 
 // NewApp 创建一个包含默认值的App对象
@@ -64,6 +64,9 @@ func run(opts *options.Options) app.RunFunc {
 		log.Init(opts.Log)
 		defer log.Flush()
 
+		if err := biztext.Register(); err != nil {
+			return err
+		}
 		if _, err := messageconfig.Initialize(viper.GetViper()); err != nil {
 			return err
 		}
@@ -76,16 +79,11 @@ func run(opts *options.Options) app.RunFunc {
 
 		// 初始化数据库
 		log.Info("初始化数据库...")
-		storeIns, err := database.GetRDSFactory()
+		storeIns, err := initializeSQLDatabase()
 		if err != nil {
 			return err
 		}
 		store.SetClient(storeIns)
-
-		// 执行 SQL 迁移
-		if err := datasource.RunMigrationsWithFS(migrationFS, "migrations"); err != nil {
-			return err
-		}
 
 		// 初始化链路追踪
 		log.Info("初始化链路追踪...")

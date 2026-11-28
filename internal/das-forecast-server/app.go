@@ -8,6 +8,7 @@ package das_forecast_server
 import (
 	"fmt"
 
+	"git.utapp.cn/das-go/internal/das-forecast-server/biztext"
 	"git.utapp.cn/das-go/internal/das-forecast-server/config"
 	"git.utapp.cn/das-go/internal/das-forecast-server/httpclient"
 	"git.utapp.cn/das-go/internal/das-forecast-server/mqtthandler"
@@ -57,6 +58,9 @@ func run(opts *options.Options) app.RunFunc {
 		log.Init(opts.Log)
 		defer log.Flush()
 
+		if err := biztext.Register(); err != nil {
+			return err
+		}
 		if _, err := messageconfig.Initialize(viper.GetViper()); err != nil {
 			return err
 		}

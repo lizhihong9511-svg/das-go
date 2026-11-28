@@ -93,17 +93,15 @@ func CompileBusiness(bundles ...BusinessResources) (*BusinessRegistry, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s %s business resources: %w", input.Owner, lang, err)
 			}
-			if len(decoded) != len(input.Definitions) {
-				return nil, fmt.Errorf("%s %s business text resources and definitions differ", input.Owner, lang)
-			}
 			parser := make(businessParser)
 			pluralKeys := make(map[Key]bool)
 			bundle := goi18n.NewBundle(tag)
 			for _, definition := range input.Definitions {
 				forms, exists := decoded[definition.Key]
 				if !exists {
-					return nil, fmt.Errorf("missing %s business text for key %q", lang, definition.Key)
+					return nil, fmt.Errorf("%s is missing %s business text for key %q", input.Owner, lang, definition.Key)
 				}
+				delete(decoded, definition.Key)
 				parameters := make(map[string]bool)
 				for _, form := range slices.Sorted(maps.Keys(forms)) {
 					source := forms[form]
@@ -129,6 +127,10 @@ func CompileBusiness(bundles ...BusinessResources) (*BusinessRegistry, error) {
 				if err := bundle.AddMessages(tag, message); err != nil {
 					return nil, fmt.Errorf("%s %s business resources: %w", input.Owner, lang, err)
 				}
+			}
+			if len(decoded) != 0 {
+				unregistered := slices.Sorted(maps.Keys(decoded))
+				return nil, fmt.Errorf("%s %s business text has no definition for key %q", input.Owner, lang, unregistered[0])
 			}
 			catalog[lang] = &businessLanguage{tag: tag, localizer: goi18n.NewLocalizer(bundle, lang), parser: parser, plurals: pluralKeys}
 		}

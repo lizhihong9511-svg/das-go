@@ -1,0 +1,11 @@
+{
+  "config.alarm.type.frequent_alarm": "跳闸故障",
+  "config.alarm.type.grounding_fault": "接地故障",
+  "config.alarm.type.line_distribution_heavy_load": "线路配重载",
+  "config.alarm.type.yx_jitter": "遥信抖动",
+  "config.alarm.type.abnormal_protection_action_signal": "保护动作信号异常",
+  "config.alarm.zone_error.type.power_off": "停电",
+  "config.alarm.zone_error.type.imbalance": "三相不平衡",
+  "config.alarm.zone_error.type.low_voltage": "低电压",
+  "config.alarm.zone_error.type.over_voltage": "过电压"
+}

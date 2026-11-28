@@ -93,24 +93,17 @@ func (m *DataSourceManager) initSingleDataSource(index int, opt *options.MySQLOp
 		return nil
 	}
 
-	// 构建 MySQLOptions
-	opts := &options.MySQLOptions{
-		Name:                  opt.Name,
-		Database:              opt.Database,
-		Host:                  opt.Host,
-		Username:              opt.Username,
-		Password:              opt.Password,
-		MaxIdleConnections:    opt.MaxIdleConnections,
-		MaxConnectionLifeTime: opt.MaxConnectionLifeTime,
-		MaxOpenConnections:    opt.MaxOpenConnections,
-		LogLevel:              opt.LogLevel,
-		DatabaseType:          opt.DatabaseType,
+	opts := effectiveOptions(opt)
+	switch opts.DatabaseType {
+	case db.MySQL, db.MsSQL, db.DM8, db.Sqlite:
+	default:
+		return fmt.Errorf("数据源 [%s] 不支持数据库类型 %q", opts.Name, opts.DatabaseType)
 	}
 
 	// SQLite history storage is a directory containing quarterly database files,
 	// so it is registered here and opened by the history store instead of as one
 	// ordinary SQLite connection.
-	if opt.Name == "history" && string(opt.DatabaseType) == "sqlite" {
+	if opts.Name == "history" && opts.DatabaseType == db.Sqlite {
 		m.dataSources[opt.Name] = opts
 		log.Infof("数据源 [%s] 注册为季度SQLite数据源: dir=%s", opt.Name, opt.Database)
 		return nil
@@ -121,11 +114,11 @@ func (m *DataSourceManager) initSingleDataSource(index int, opt *options.MySQLOp
 	log.Debugf("     - Name: %s", opt.Name)
 	log.Debugf("     - Database: %s", opt.Database)
 	log.Debugf("     - Host: %s", opt.Host)
-	log.Debugf("     - Type: %s", opt.DatabaseType)
+	log.Debugf("     - Type: %s", opts.DatabaseType)
 	log.Debugf("     - Connections: idle=%d, open=%d", opt.MaxIdleConnections, opt.MaxOpenConnections)
 
 	// 创建数据库连接
-	if err := m.createDBInstance(opt.Name, opt); err != nil {
+	if err := m.createDBInstance(opts.Name, opts); err != nil {
 		return fmt.Errorf("创建数据源 [%s] 连接失败: %w", opt.Name, err)
 	}
 
@@ -288,4 +281,13 @@ func (m *DataSourceManager) GetAllDataSourceConfigs() map[string]*options.MySQLO
 	}
 
 	return configs
+}
+
+// effectiveOptions preserves migration flags while resolving the same default used by the driver.
+func effectiveOptions(opt *options.MySQLOptions) *options.MySQLOptions {
+	result := *opt
+	if result.DatabaseType == "" {
+		result.DatabaseType = db.MySQL
+	}
+	return &result
 }

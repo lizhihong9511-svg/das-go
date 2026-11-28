@@ -228,6 +228,14 @@ func (u *XmlModelUtil) addJSONAttr(attrs *[]xml.Attr, name string, value interfa
 // ParseXMLToModel XML 转换为 Model
 func (u *XmlModelUtil) ParseXMLToModel(xmlStr string, result *XmlTypeDto) error {
 	decoder := xml.NewDecoder(strings.NewReader(xmlStr))
+	// Legacy seed templates also use the UTF-8 alias "utf8". Their bytes are
+	// already UTF-8; accepting this alias preserves the original SQL content.
+	decoder.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
+		if strings.EqualFold(label, "utf8") {
+			return input, nil
+		}
+		return nil, fmt.Errorf("unsupported XML encoding: %s", label)
+	}
 
 	var currentList []*ModelXML
 	var currentNodeName string
