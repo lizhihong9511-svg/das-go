@@ -420,3 +420,54 @@ func (g *Graph) buildTreeDFS(currentNode *GraphNode, currentTreeNode *GraphTreeN
 		}
 	}
 }
+
+// FeederPowerCheckResult 馈线图电源点校验结果
+type FeederPowerCheckResult struct {
+	// HasPowerSource 图上是否存在电源点（BusbarSection 且 EquipmentContainer 以 PD_30000000_ 开头）
+	HasPowerSource bool
+	// MismatchedSwitches EquipmentContainer 校验不通过的出线开关 ID 列表（无相邻母线，或相邻母线的 EquipmentContainer 与开关不一致）
+	MismatchedSwitches []string
+}
+
+// ValidateFeederPowerSource 馈线图拓扑校验：
+// 1. 图上必须存在电源点（站内母线），否则供电路径相关的拓扑分析无法进行；
+// 2. 每个出线开关（站内间隔 Breaker）需与相邻母线的 EquipmentContainer 一致。
+// 注意：无电源点时不再继续出线开关校验（HasPowerSource=false 且 MismatchedSwitches 为空）。
+func (g *Graph) ValidateFeederPowerSource() FeederPowerCheckResult {
+	result := FeederPowerCheckResult{MismatchedSwitches: []string{}}
+
+	// ① 电源点存在性校验：任一节点满足 IsPowerSource 即可
+	for _, node := range g.GraphNodes {
+		if node.IsPowerSource() {
+			result.HasPowerSource = true
+			break
+		}
+	}
+	if !result.HasPowerSource {
+		return result
+	}
+
+	// ② 出线开关与相邻母线的 EquipmentContainer 一致性校验
+	for _, node := range g.GraphNodes {
+		if !node.IsOutputSwitch() {
+			continue
+		}
+		switchContainer := node.GetProperty("EquipmentContainer")
+		matched := false
+		if neighborIDs, exists := g.AdjacencyList[node.ID]; exists {
+			for neighborID := range neighborIDs {
+				neighbor := g.GraphNodes[neighborID]
+				if neighbor != nil && neighbor.Type == "BusbarSection" &&
+					neighbor.GetProperty("EquipmentContainer") == switchContainer {
+					matched = true
+					break
+				}
+			}
+		}
+		if !matched {
+			result.MismatchedSwitches = append(result.MismatchedSwitches, node.ID)
+		}
+	}
+	sort.Strings(result.MismatchedSwitches)
+	return result
+}

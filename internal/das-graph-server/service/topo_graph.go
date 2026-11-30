@@ -242,6 +242,15 @@ func (s *topoGraphService) BindUsfFileToLedger(ctx context.Context, req *api.Bin
 			if err != nil {
 				return err
 			}
+			// 馈线图校验：① 图上必须存在电源点 ② 出线开关与相邻母线的 EquipmentContainer 一致
+			check := graph.ValidateFeederPowerSource()
+			if !check.HasPowerSource {
+				return errors.WithCode(code.ErrBusinessCode, "图上没有电源点")
+			}
+			if len(check.MismatchedSwitches) > 0 {
+				return errors.WithCode(code.ErrBusinessCode, "出线开关与相邻母线的 EquipmentContainer 不一致: %s",
+					strings.Join(check.MismatchedSwitches, ", "))
+			}
 			msg := formatIsolatedIslandsMessage(graph.DetectIsolatedIslands(), graph.GraphNodes)
 			if msg != "" {
 				return errors.WithCode(code.ErrBusinessCode, "拓扑模型存在孤立岛: %s", msg)
