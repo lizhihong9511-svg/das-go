@@ -50,7 +50,7 @@ func MigrateWithCause(original, cause error, value int, policy ResponsePolicy, p
 
 func unclassifiedCode(value int) bool {
 	switch value {
-	case 1, 400, 500, code.ErrBusinessCode, code.ErrUnknown, code.ErrBind,
+	case 1, 400, 500, code.ErrUnknown, code.ErrBind,
 		code.ErrValidation, code.ErrRecordNotFound, code.ErrCallApi,
 		code.ErrDatabase, code.ErrInvalidJSON, code.ErrDecodingJSON:
 		return true
