@@ -19,6 +19,7 @@ import (
 	pkg_api "git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yuntuclient"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/utilx/idutil"
@@ -1244,6 +1245,23 @@ func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart
 	})
 }
 
+// localizeGraphSrcName 请求语言为英文时，将云图返回的源文件名中的
+// "台区图"/"馈线图"后缀译为英文（词汇与 business/en.json 保持一致）：
+// xxx台区图 → xxx Transformer Area Diagram，xxx馈线图 → xxx Feeder Diagram；
+// 默认中文或不含上述后缀时原样返回。
+func localizeGraphSrcName(ctx context.Context, name string) string {
+	if locale.FromContext(ctx) != locale.English {
+		return name
+	}
+	switch {
+	case strings.HasSuffix(name, "台区图"):
+		return strings.TrimSuffix(name, "台区图") + "Transformer Area Diagram"
+	case strings.HasSuffix(name, "馈线图"):
+		return strings.TrimSuffix(name, "馈线图") + "Feeder Diagram"
+	}
+	return name
+}
+
 // GenerateDedicatedAreaDiagram 生成专变台区拓扑图
 func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req *api.GenerateDedicatedAreaDiagramReq) error {
 	args, err := s.buildDedicatedAreaDiagramParams(ctx, req)
@@ -1262,11 +1280,13 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 	return s.store.WithTransaction(func(tx store.Factory) error {
 		for idx := range responseList {
 			graphData := responseList[idx]
+			// 图名/文件名按请求语言处理：lang=en 时"台区图"/"馈线图"后缀译为英文
+			graphName := localizeGraphSrcName(ctx, graphData.SrcName)
 			var graphIdStr string
 			var nodeType string
 			var graphRecord = &ttopograph.TTopoGraph{
 				ID:             int64(idutil.GetIntID()),
-				GraphName:      graphData.SrcName,
+				GraphName:      graphName,
 				CurrentVersion: converter.IntPtr(1),
 				DelTag:         converter.IntPtr(0),
 				UpdateTime:     converter.TimePtr(now),
@@ -1315,8 +1335,8 @@ func (s *topoGraphService) GenerateDedicatedAreaDiagram(ctx context.Context, req
 			usfData, _ := decodeBase64AndUnzip(graphData.Output)
 			svgData, _ := decodeBase64AndUnzip(graphData.SvgGzipBase64)
 
-			usfFile, _ := createMultipartFileCtx(ctx, graphData.SrcName, ".usf", usfData)
-			svgFile, _ := createMultipartFileCtx(ctx, graphData.SrcName, ".svg", svgData)
+			usfFile, _ := createMultipartFileCtx(ctx, graphName, ".usf", usfData)
+			svgFile, _ := createMultipartFileCtx(ctx, graphName, ".svg", svgData)
 
 			usfFileTmp, _ := s.storeFileLocally(ctx, usfFile, enums.TopoFileTypeUSF)
 			svgFileTmp, _ := s.storeFileLocally(ctx, svgFile, enums.TopoFileTypeSVG)
