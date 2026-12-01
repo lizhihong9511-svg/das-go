@@ -10,6 +10,7 @@ import (
 	api2 "git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yuntuclient"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/utilx/idutil"
@@ -669,10 +670,15 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(ctx
 
 	// 添加常规负荷集合
 	if loadSetFlag && len(electricityUserGroupDTOs) > 0 && electricityUserGroupDTOs[0] != nil && electricityUserGroupDTOs[0].PureEnergy != "1" {
+		// 名称按请求语言输出（请求头 lang=en 时用英文，默认中文）；其余字段保持中文
+		normalLoadUserName := "其他常规负荷集合"
+		if locale.FromContext(ctx) == locale.English {
+			normalLoadUserName = "Other Regular Load Group"
+		}
 		normalLoadUser := &api2.ElectricityUserGroupDTO{
 			Mrid:         lowVoltageAreasInfo.LowVoltageAreaId + "_normalLoad",
 			Box:          "",
-			Name:         "其他常规负荷集合",
+			Name:         normalLoadUserName,
 			PsrId:        psrId,
 			PsrName:      psrName,
 			PsrType:      10001,
