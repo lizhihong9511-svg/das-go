@@ -31,6 +31,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	pkgCommon "git.utapp.cn/das-go/internal/pkg/common"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
@@ -355,6 +356,39 @@ func pickEquipmentByName(candidates []*tbaseequipment.TBaseEquipment, stationMri
 	return nil
 }
 
+// importText 选择导入流程写入业务数据的中文 / 英文文案。
+// 导入会把前缀、兜底名称等写进数据库，必须跟随请求语言，避免英文界面落中文数据。
+func importText(c *gin.Context, zh, en string) string {
+	if strings.EqualFold(locale.FromContext(c), locale.English) {
+		return en
+	}
+	return zh
+}
+
+// graphImportPrefix 生成自动成图导入写入台区 / 馈线 / 设备 / 变电站的前缀：
+// 中文界面为“自动成图-文件名”，英文界面为“AutoGraph-FileName”。
+func graphImportPrefix(c *gin.Context, fileName string) string {
+	return importText(c, PREFIX, "AutoGraph") + "-" + fileName
+}
+
+// assetImportPrefix 生成收资导入写入台区 / 用电用户 / 设备的前缀，跟随请求语言：
+// 中文界面为“收资导入-台区名”，英文界面为“DataCollection-RadioAreaName”。
+// radioAreaName 为空表示变压器尚未关联台区，用占位名兜底。
+func assetImportPrefix(c *gin.Context, radioAreaName string) string {
+	en := strings.EqualFold(locale.FromContext(c), locale.English)
+	name := strings.TrimSpace(radioAreaName)
+	if name == "" {
+		name = "缺失台区"
+		if en {
+			name = "MissingRadioArea"
+		}
+	}
+	if en {
+		return "DataCollection-" + name
+	}
+	return "收资导入-" + name
+}
+
 func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, assets []equipment.PowerTransformerAsset) (bool, error) {
 	if assets == nil || len(assets) == 0 {
 		return false, errors.WithCode(code.ErrBusinessCode, "资产列表为空")
@@ -619,7 +653,7 @@ func (s *equipmentService) ImportPowerTransformerAssetFile(c *gin.Context, asset
 				radioArea = candidate
 			}
 		}
-		prefix := "收资导入-" + transformerName
+		prefix := assetImportPrefix(c, transformerName)
 		if radioArea != nil {
 			// 台区已存在：更新其归属的变电站、馈线、区域、子区域、供区
 			radioArea.StationMrid = topo.stationMrid
@@ -891,13 +925,11 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 					baseElectricityUser.RegionMrid = baseRadioArea.RegionMrid
 					baseElectricityUser.FeederMrid = baseRadioArea.FeederMrid
 				}
-				prefix := "收资导入-" + func() string {
-					if baseRadioArea != nil {
-						return baseRadioArea.Name
-					}
-					return "缺失台区"
-				}()
-				baseElectricityUser.Prefix = prefix
+				userAreaName := ""
+				if baseRadioArea != nil {
+					userAreaName = baseRadioArea.Name
+				}
+				baseElectricityUser.Prefix = assetImportPrefix(c, userAreaName)
 				baseElectricityUser.Grade = 3
 				if baseRadioArea != nil {
 					baseElectricityUser.RadioAreaMrid = baseRadioArea.Mrid
@@ -1016,12 +1048,11 @@ func (s *equipmentService) ImportRadioAssetFile(c *gin.Context, assets []equipme
 					equipmentEntity.SnID = &asset.Sn
 				}
 			}
-			prefixTmp := "收资导入-" + func() string {
-				if baseRadioArea != nil {
-					return baseRadioArea.Name
-				}
-				return "缺失台区"
-			}()
+			equipmentAreaName := ""
+			if baseRadioArea != nil {
+				equipmentAreaName = baseRadioArea.Name
+			}
+			prefixTmp := assetImportPrefix(c, equipmentAreaName)
 			equipmentEntity.Prefix = &prefixTmp
 			// 获取设备所属的线路，优先继承变压器，否则继承台区
 			if powerTransformer != nil {
@@ -1614,7 +1645,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				RegionMrid:    region.Mrid,
 				FeederMrid:    lowVoltageAreasFeederId,
 				GraphMain:     graphId,
-				Prefix:        PREFIX + "-" + fileName,
+				Prefix:        graphImportPrefix(c, fileName),
 			}
 
 			// 查询台区类型
@@ -1681,7 +1712,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 			equipment.RegionMrid = &region.Mrid
 			equipment.RadioAreaMrid = &lowVoltageAreasId
 			equipment.FeederMrid = &lowVoltageAreasFeederId
-			temp := PREFIX + "-" + fileName
+			temp := graphImportPrefix(c, fileName)
 			equipment.Prefix = &temp
 			//现在成图不需要生成点表，不用默认设置系统rtu
 			// 表箱特殊名称
@@ -1689,7 +1720,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				if name != "" {
 					equipment.Name = name
 				} else {
-					equipment.Name = "用户计量箱-" + id
+					equipment.Name = importText(c, "用户计量箱-", "User Meter Box-") + id
 				}
 			}
 			// 设备类型匹配
@@ -1749,7 +1780,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 					if !okI {
 						nameIndex[name] = 0
 					} else {
-						equipment.Name = name + "_重名设备_" + strconv.Itoa(nameIndex[name])
+						equipment.Name = name + importText(c, "_重名设备_", "_Duplicate_") + strconv.Itoa(nameIndex[name])
 						nameIndex[name]++
 					}
 				} else {
@@ -1807,7 +1838,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				baseFeeder.SubregionMrid = subregion.Mrid
 				baseFeeder.RegionMrid = region.Mrid
 				baseFeeder.StationMrid = normalEnergizingSubstation
-				baseFeeder.Prefix = PREFIX + "-" + fileName
+				baseFeeder.Prefix = graphImportPrefix(c, fileName)
 				if isCurrentFeeder == "true" {
 					baseFeeder.ActiveBalanceGraph = graphId
 					baseFeeder.MonitorGraph = graphId
@@ -1842,7 +1873,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				station.Name = name
 				station.Mrid = id
 				station.AssetID = assets
-				station.Description = PREFIX + "-" + fileName
+				station.Description = graphImportPrefix(c, fileName)
 				station.SubregionMrid = subregion.Mrid
 				station.StationType = 1 // 固定写死
 
@@ -1874,7 +1905,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 				equipment.SubregionMrid = &subregion.Mrid
 				equipment.RegionMrid = &region.Mrid
 				equipment.AssetID = &assets
-				tempPre := PREFIX + "-" + fileName
+				tempPre := graphImportPrefix(c, fileName)
 				equipment.Prefix = &tempPre
 				// 匹配设备类型
 				typeHasFlag := false
@@ -1956,7 +1987,7 @@ func (s *equipmentService) ImportEquipment(c *gin.Context, dto equipment.ImportE
 						if !okI {
 							nameIndex[name] = 0
 						} else {
-							equipment.Name = name + "_重名设备_" + strconv.Itoa(nameIndex[name])
+							equipment.Name = name + importText(c, "_重名设备_", "_Duplicate_") + strconv.Itoa(nameIndex[name])
 							nameIndex[name]++
 						}
 					} else {

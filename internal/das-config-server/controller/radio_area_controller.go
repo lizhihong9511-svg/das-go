@@ -221,8 +221,6 @@ func (ctrl RadioAreaController) PageNew(context *gin.Context) {
 // @Success      200 {object} "导出成功"
 // @Router       /config/base/baseRadioArea/excelExport [get]
 func (ctrl RadioAreaController) ExcelExport(context *gin.Context) {
-	fileName := context.Query("fileName")
-	fileType := context.Query("fileType")
 	list, err := ctrl.radioAreaService.List(context, radio_area.RadioAreaQueryDTO{})
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
@@ -260,15 +258,11 @@ func (ctrl RadioAreaController) ExcelExport(context *gin.Context) {
 
 	// 导出
 	excelUtil := utils.NewExcelUtil(config)
-	if fileName == "" {
-		fileName = fmt.Sprintf("台区_%s.xlsx", time.Now().Format("20060102"))
-	} else {
-		if fileType != "" {
-			fileName = fileName + "." + fileType
-		} else {
-			fileName = fileName + ".xlsx" // 默认使用 xlsx 格式
-		}
-	}
+	fileName := utils.ResolveExportFileName(
+		context,
+		fmt.Sprintf("台区_%s.xlsx", time.Now().Format("20060102")),
+		fmt.Sprintf("RadioArea_%s.xlsx", time.Now().Format("20060102")),
+	)
 	if err := excelUtil.Export(context, list, fileName); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
 		return

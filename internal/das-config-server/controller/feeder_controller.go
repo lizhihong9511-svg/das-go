@@ -285,18 +285,12 @@ func (ctrl FeederController) ExcelExport(context *gin.Context) {
 	}
 
 	// 导出
-	fileName := feederDTO.FileName
-	fileType := feederDTO.FileType
 	excelUtil := utils.NewExcelUtil(config)
-	if fileName == "" {
-		fileName = fmt.Sprintf("馈线_%s.xlsx", time.Now().Format("20060102"))
-	} else {
-		if fileType != "" {
-			fileName = fileName + "." + fileType
-		} else {
-			fileName = fileName + ".xlsx" // 默认使用 xlsx 格式
-		}
-	}
+	fileName := utils.ResolveExportFileName(
+		context,
+		fmt.Sprintf("馈线_%s.xlsx", time.Now().Format("20060102")),
+		fmt.Sprintf("Feeder_%s.xlsx", time.Now().Format("20060102")),
+	)
 	if err := excelUtil.Export(context, list, fileName); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
 		return

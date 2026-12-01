@@ -131,10 +131,8 @@ func (c EquipmentImportController) ExportRadioAssetFile(context *gin.Context) {
 		},
 	}
 	// 导出
-	fileName := "台区收资导入模板"
-	fileType := "xlsx"
 	excelUtil := utils.NewExcelUtil(config)
-	fileName = fileName + "." + fileType
+	fileName := utils.ResolveExportFileName(context, "台区收资导入模板.xlsx", "RadioAreaDataCollectionTemplate.xlsx")
 	if err := excelUtil.Export(context, asset, fileName); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return
@@ -391,10 +389,8 @@ func (c EquipmentImportController) ExportPowerTransformerAssetFile(context *gin.
 		},
 	}
 	// 导出
-	fileName := "专变收资导入模板"
-	fileType := "xlsx"
 	excelUtil := utils.NewExcelUtil(config)
-	fileName = fileName + "." + fileType
+	fileName := utils.ResolveExportFileName(context, "专变收资导入模板.xlsx", "PowerTransformerDataCollectionTemplate.xlsx")
 	if err := excelUtil.Export(context, asset, fileName); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)
 		return

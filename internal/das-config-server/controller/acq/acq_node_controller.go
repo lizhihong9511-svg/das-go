@@ -207,8 +207,11 @@ func (ctrl AcqNodeController) ExcelExport(context *gin.Context) {
 	}
 	// 导出
 	excelUtil := utils.NewExcelUtil(config)
-	fileName := fmt.Sprintf("acqNode_%s.xlsx", time.Now().Format("20060102"))
-	fileName = fileName + ".xlsx" // 默认使用 xlsx 格式
+	fileName := utils.ResolveExportFileName(
+		context,
+		fmt.Sprintf("acqNode_%s.xlsx", time.Now().Format("20060102")),
+		fmt.Sprintf("AcqNode_%s.xlsx", time.Now().Format("20060102")),
+	)
 	if err := excelUtil.Export(context, list, fileName); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
 		return
