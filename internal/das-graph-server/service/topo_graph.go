@@ -1247,7 +1247,8 @@ func (s *topoGraphService) UpdateUSFFile(ctx context.Context, usfFile *multipart
 
 // localizeGraphSrcName 请求语言为英文时，将云图返回的源文件名中的
 // "台区图"/"馈线图"后缀译为英文（词汇与 business/en.json 保持一致）：
-// xxx台区图 → xxx Transformer Area Diagram，xxx馈线图 → xxx Feeder Diagram；
+// xxx台区图 → xxx Transformer Area Diagram，xxx馈线图 → xxx Feeder Diagram
+// （中英拼接处以空格分隔，纯后缀无前缀时不出首空格）；
 // 默认中文或不含上述后缀时原样返回。
 func localizeGraphSrcName(ctx context.Context, name string) string {
 	if locale.FromContext(ctx) != locale.English {
@@ -1255,9 +1256,9 @@ func localizeGraphSrcName(ctx context.Context, name string) string {
 	}
 	switch {
 	case strings.HasSuffix(name, "台区图"):
-		return strings.TrimSuffix(name, "台区图") + "Transformer Area Diagram"
+		return strings.TrimSpace(strings.TrimSuffix(name, "台区图") + " Transformer Area Diagram")
 	case strings.HasSuffix(name, "馈线图"):
-		return strings.TrimSuffix(name, "馈线图") + "Feeder Diagram"
+		return strings.TrimSpace(strings.TrimSuffix(name, "馈线图") + " Feeder Diagram")
 	}
 	return name
 }
