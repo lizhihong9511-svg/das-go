@@ -48,6 +48,17 @@ func LocalizedExportFileName(lang, zhName, enName, fileType string) string {
 	return fmt.Sprintf("%s-%s.%s", base, time.Now().Format("20060102150405"), NormalizeExportFileType(fileType))
 }
 
+// DatedExportFileName 生成带日期戳的默认导出文件名（中文界面 zhBase_日期，英文界面 enBase_日期）。
+//
+// 前端传了 fileName 时仍以前端为准，扩展名取 fileType，见 ResolveExportFileName。
+// 供各 excelExport 接口替换“if fileName == \"\" 就写中文名”的旧写法。
+func DatedExportFileName(c *gin.Context, zhBase, enBase string) string {
+	date := time.Now().Format("20060102")
+	return ResolveExportFileName(c,
+		fmt.Sprintf("%s_%s.xlsx", zhBase, date),
+		fmt.Sprintf("%s_%s.xlsx", enBase, date))
+}
+
 // NormalizeExportFileNameExtension 修正导出文件名的扩展名：
 // 空名给出带时间戳的默认名，缺扩展名补 .xlsx，纠正 xslx / xsl 拼写。
 func NormalizeExportFileNameExtension(fileName string) string {

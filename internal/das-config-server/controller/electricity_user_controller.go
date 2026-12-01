@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/electricity_user"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseelectricityuser"
@@ -15,7 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"reflect"
 	"strconv"
-	"time"
 )
 
 type ElectricityUserController struct {
@@ -269,7 +267,7 @@ func (ctrl ElectricityUserController) ExcelExport(context *gin.Context) {
 	// 导出
 	excelUtil := utils.NewExcelUtil(config)
 	if dto.FileName == "" {
-		dto.FileName = fmt.Sprintf("用户_%s.xlsx", time.Now().Format("20060102"))
+		dto.FileName = utils.DatedExportFileName(context, "用户", "ElectricityUser")
 	} else {
 		if dto.FileType != "" {
 			dto.FileName = dto.FileName + "." + dto.FileType

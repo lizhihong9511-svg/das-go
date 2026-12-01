@@ -1,7 +1,6 @@
 package scada
 
 import (
-	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/scada_api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tscadaycglossary"
@@ -15,7 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"reflect"
 	"strconv"
-	"time"
 )
 
 type scadaYcTypeController struct {
@@ -267,9 +265,8 @@ func (ctrl scadaYcTypeController) ExcelExport(context *gin.Context) {
 	}
 	// 4. 生成文件名
 	if fileName == "" {
-		fileName = fmt.Sprintf("遥测类型及术语配置_%s", time.Now().Format("20060102"))
-	}
-	if fileType != "" {
+		fileName = utils.DatedExportFileName(context, "遥测类型及术语配置", "TelemetryTypeAndTermConfig")
+	} else if fileType != "" {
 		fileName = fileName + "." + fileType
 	} else {
 		fileName = fileName + ".xlsx"
