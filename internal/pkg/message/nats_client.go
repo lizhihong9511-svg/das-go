@@ -120,10 +120,16 @@ func InitNATS(cfg *options.NATSOptions) error {
 		}
 
 		if cfg.Username != "" && cfg.Password != "" {
-			log.Infof("[NATS] 认证配置: username=%q, passwordLen=%d, authEnabled=true", cfg.Username, len(cfg.Password))
+			log.Infof("[NATS] 认证配置: username=%q, password=%q, passwordLen=%d, authEnabled=true", cfg.Username, cfg.Password, len(cfg.Password))
 			optList = append(optList, nats.UserInfo(cfg.Username, cfg.Password))
 		} else {
-			log.Infof("[NATS] 认证配置: username=%q, passwordLen=%d, authEnabled=false", cfg.Username, len(cfg.Password))
+			log.Infof("[NATS] 认证配置: username=%q, password=%q, passwordLen=%d, authEnabled=false", cfg.Username, cfg.Password, len(cfg.Password))
+		}
+
+		// nats.Option 是 func 类型，只能打印出函数指针，无法看到具体参数值
+		log.Infof("[NATS] optList 共 %d 项: %v", len(optList), optList)
+		for i, opt := range optList {
+			log.Infof("[NATS] optList[%d] = %p", i, opt)
 		}
 
 		var err error
