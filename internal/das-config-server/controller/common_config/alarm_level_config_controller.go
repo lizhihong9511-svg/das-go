@@ -65,7 +65,7 @@ func (ctrl alarmLevelConfigController) Page(context *gin.Context) {
 	rows := context.Query("rows")
 	name := context.Query("name")
 	if page == "" || rows == "" {
-		response.WriteYfkResponse(context, errors.New("参数错误"), nil)
+		response.WriteYfkResponse(context, errors.New("参数错误"), nil, response.WithYfkErrorCode(code.ErrBind))
 		return
 	}
 	newRows, _ := strconv.Atoi(rows)

@@ -2,11 +2,12 @@ package controller
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/basicAlarm"
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
-	_ "git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	_ "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 )
@@ -40,7 +41,7 @@ func (ctrl BasicAlarmController) Page(context *gin.Context) {
 	var req basicAlarm.BasicAlarmReqPage
 	err := context.ShouldBindQuery(&req)
 	if err != nil {
-		response.WriteDasResponse(context, err, nil)
+		response.WriteDasResponse(context, configerr.Wrap(err, code.ErrBind, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true}), nil)
 		return
 	}
 
@@ -97,7 +98,7 @@ func (ctrl *BasicAlarmController) BasicAlarmInfo(context *gin.Context) {
 	var req basicAlarm.BasicAlarmReqPage
 	err := context.ShouldBindQuery(&req)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteCoreResponse(context, configerr.Wrap(err, code.ErrBind, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true}), nil)
 		return
 	}
 
@@ -125,7 +126,7 @@ func (ctrl *BasicAlarmController) BasicAlarmInfo(context *gin.Context) {
 		req.Keyword,
 	)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteCoreResponse(context, err, nil)
 		return
 	}
 	response.WriteYfkResponse(context, nil, res)

@@ -2,8 +2,11 @@ package common_config
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	"github.com/gin-gonic/gin"
 )
@@ -61,7 +64,7 @@ func (c alarmCategoryConfigController) List(context *gin.Context) {
 func (c alarmCategoryConfigController) Save(context *gin.Context) {
 	var alarmCategoryConfigDTO common_config.AlarmCategoryDTO
 	if err := context.ShouldBindBodyWithJSON(&alarmCategoryConfigDTO); err != nil {
-		response.WriteYfkResponse(context, err, nil)
+		response.WriteYfkResponse(context, configerr.Wrap(err, code.ErrBind, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true}), nil)
 		return
 	}
 	res, err := c.alarmCategoryConfigService.Save(context, alarmCategoryConfigDTO)
@@ -144,7 +147,7 @@ func (c alarmCategoryConfigController) ListAlarmCategoryByCategory(context *gin.
 func (c alarmCategoryConfigController) UpdateWebUseFlag(context *gin.Context) {
 	var updateAlarmCategoryWebUserFlagDTO common_config.UpdateAlarmCategoryWebUserFlagDTO
 	if err := context.ShouldBindQuery(&updateAlarmCategoryWebUserFlagDTO); err != nil {
-		response.WriteYfkResponse(context, err, nil)
+		response.WriteYfkResponse(context, configerr.Wrap(err, code.ErrBind, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true}), nil)
 		return
 	}
 	res, err := c.alarmCategoryConfigService.UpdateWebUseFlag(context, updateAlarmCategoryWebUserFlagDTO)
@@ -167,7 +170,7 @@ func (c alarmCategoryConfigController) UpdateWebUseFlag(context *gin.Context) {
 func (c alarmCategoryConfigController) UpdateCUseFlag(context *gin.Context) {
 	var updateAlarmCategoryClientUserFlagDTO common_config.UpdateAlarmCategoryClientUserFlagDTO
 	if err := context.ShouldBindQuery(&updateAlarmCategoryClientUserFlagDTO); err != nil {
-		response.WriteYfkResponse(context, err, nil)
+		response.WriteYfkResponse(context, configerr.Wrap(err, code.ErrBind, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true}), nil)
 		return
 	}
 	res, err := c.alarmCategoryConfigService.UpdateCUseFlag(context, updateAlarmCategoryClientUserFlagDTO)

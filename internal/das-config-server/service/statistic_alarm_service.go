@@ -2,9 +2,10 @@ package service
 
 import (
 	"errors"
-	"fmt"
+	"net/http"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
 
@@ -14,6 +15,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"github.com/gin-gonic/gin"
 )
 
@@ -78,7 +80,7 @@ func (s statisticAlarmService) RecordStatistic(c *gin.Context, equipmenttypeId s
 
 	// 2. 如果equipmentTypes为空，返回错误
 	if equipmentTypes == nil || len(equipmentTypes) == 0 {
-		return nil, errors.New("设备小类列表为空")
+		return nil, configerr.New(configerr.AlarmErrEquipmentSmallTypesRequired, bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true})
 	}
 
 	// 3. 初始化统计结果 map
@@ -163,7 +165,7 @@ func (s statisticAlarmService) PageRecord(c *gin.Context, page, rows int64, equi
 
 	// 2. 如果equipmentTypes为空，返回错误
 	if equipmentTypes == nil || len(equipmentTypes) == 0 {
-		return nil, 0, 0, errors.New("设备小类列表为空")
+		return nil, 0, 0, configerr.New(configerr.AlarmErrEquipmentSmallTypesRequired, bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true})
 	}
 
 	// 3. 收集所有符合条件的设备列表
@@ -311,14 +313,14 @@ func (s statisticAlarmService) AlarmStatisticQuery(c *gin.Context, request *api.
 	if request.StartTime != "" {
 		startTime, err = utils.ParseDateTimeStringToLong(request.StartTime)
 		if err != nil {
-			return nil, fmt.Errorf("开始时间格式错误: %w", err)
+			return nil, configerr.Wrap(err, configerr.HistoryErrStartTimeInvalid, bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true})
 		}
 	}
 
 	if request.EndTime != "" {
 		endTime, err = utils.ParseDateTimeStringToLong(request.EndTime)
 		if err != nil {
-			return nil, fmt.Errorf("结束时间格式错误: %w", err)
+			return nil, configerr.Wrap(err, configerr.HistoryErrEndTimeInvalid, bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true})
 		}
 	}
 

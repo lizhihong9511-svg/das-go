@@ -2,11 +2,12 @@ package controller
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/api"
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
-	_ "git.utapp.cn/das-go/internal/pkg/code"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
 	_ "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 )
@@ -47,7 +48,7 @@ func (ctrl *FrequentAlarmController) Page(context *gin.Context) {
 	var req api.FrequentAlarmQuery
 	err := context.ShouldBindJSON(&req)
 	if err != nil {
-		response.WriteDasResponse(context, err, nil)
+		response.WriteDasResponse(context, configerr.Wrap(err, code.ErrBind, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true}), nil)
 		return
 	}
 
@@ -86,14 +87,14 @@ func (ctrl *FrequentAlarmController) RestoreAlarm(context *gin.Context) {
 	var ids []string
 	err := context.ShouldBindJSON(&ids)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteCoreResponse(context, configerr.Wrap(err, code.ErrBind, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true}), nil)
 		return
 	}
 
 	// 调用Service层恢复告警
 	res, err := ctrl.frequentAlarmService.RestoreAlarm(context, ids)
 	if err != nil {
-		core.WriteResponse(context, err, nil)
+		response.WriteCoreResponse(context, err, nil)
 		return
 	}
 

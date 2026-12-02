@@ -15,6 +15,7 @@ const (
 	ImportErrFieldRequired                            = 200719
 	ImportErrFieldTooLong                             = 200720
 	AlarmErrStatisticsQueryFailed                     = 200123
+	AlarmErrEquipmentSmallTypesRequired               = 200124
 	AlarmErrCalculationMeasurementAlarmDuplicate      = 200101
 	AlarmErrCalculationStatusAlarmDuplicate           = 200102
 	AlarmErrCategoryConflict                          = 200103
@@ -209,6 +210,8 @@ const (
 	HistoryErrPowerSourceIDRequired                   = 200605
 	HistoryErrStartTimestampInvalid                   = 200607
 	HistoryErrTimeRangeRequired                       = 200610
+	HistoryErrStartTimeInvalid                        = 200611
+	HistoryErrEndTimeInvalid                          = 200612
 	ImportErrFileFormatInvalid                        = 200702
 	ImportErrFileRequired                             = 200703
 	ImportErrFileUploadFailed                         = 200704
@@ -313,6 +316,8 @@ var definitions = []messages.Definition{
 	{Code: HistoryErrPowerSourceIDRequired, Owner: "das-config-server", HTTPStatus: 400},
 	{Code: HistoryErrStartTimestampInvalid, Owner: "das-config-server", HTTPStatus: 400},
 	{Code: HistoryErrTimeRangeRequired, Owner: "das-config-server", HTTPStatus: 400},
+	{Code: HistoryErrStartTimeInvalid, Owner: "das-config-server", HTTPStatus: 400},
+	{Code: HistoryErrEndTimeInvalid, Owner: "das-config-server", HTTPStatus: 400},
 	{Code: ImportErrFileFormatInvalid, Owner: "das-config-server", HTTPStatus: 400},
 	{Code: ImportErrFileRequired, Owner: "das-config-server", HTTPStatus: 400},
 	{Code: ImportErrFileUploadFailed, Owner: "das-config-server", HTTPStatus: 500},
@@ -535,4 +540,5 @@ var definitions = []messages.Definition{
 	{Code: ImportErrFieldRequired, Owner: "das-config-server", HTTPStatus: 400, Params: map[string]messages.ParamType{"Field": messages.StringParam}},
 	{Code: ImportErrFieldTooLong, Owner: "das-config-server", HTTPStatus: 400, Params: map[string]messages.ParamType{"Field": messages.StringParam, "Limit": messages.IntParam}},
 	{Code: AlarmErrStatisticsQueryFailed, Owner: "das-config-server", HTTPStatus: 500},
+	{Code: AlarmErrEquipmentSmallTypesRequired, Owner: "das-config-server", HTTPStatus: 400},
 }

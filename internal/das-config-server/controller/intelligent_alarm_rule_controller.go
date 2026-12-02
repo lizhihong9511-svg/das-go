@@ -57,18 +57,20 @@ func (ctrl *IntelligentAlarmRuleController) ListRule(c *gin.Context) {
 		return
 	}
 
-	// 调用service进行分页查询
-	res, total, err := ctrl.intelligentAlarmRuleService.PageRule(
-		c,
-		*req.PageNo,
-		*req.PageSize,
-	)
+	page, rows := int64(1), int64(10)
+	if req.PageNo != nil && *req.PageNo > 0 {
+		page = *req.PageNo
+	}
+	if req.PageSize != nil && *req.PageSize > 0 {
+		rows = *req.PageSize
+	}
+	res, total, err := ctrl.intelligentAlarmRuleService.PageRule(c, page, rows)
 	if err != nil {
 		response.WriteDasResponse(c, err, nil)
 		return
 	}
 
-	response.WriteDasResponse(c, nil, response.WrapDasResponsePage2(res, int(*req.PageNo), int(*req.PageSize), int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage2(res, int(page), int(rows), int(total)))
 }
 
 // SaveOrUpdate 新增或更新规则

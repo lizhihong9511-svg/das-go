@@ -2,9 +2,11 @@ package common_config
 
 import (
 	"errors"
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"github.com/gin-gonic/gin"
 	"strconv"
 )
@@ -45,5 +47,5 @@ func (s *alarmLevelConfigService) ResetColor(context *gin.Context, id string) (s
 	if res != nil && res.DefaultAlarmColor != "" {
 		return res.DefaultAlarmColor, nil
 	}
-	return "", errors.New("根据id(" + id + ")查找不到对应的记录")
+	return "", configerr.Migrate(errors.New("根据id("+id+")查找不到对应的记录"), configerr.AlarmErrLevelRecordNotFound, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true}, bizerr.Params{"ID": id})
 }

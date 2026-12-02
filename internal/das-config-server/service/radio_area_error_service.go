@@ -5,13 +5,17 @@ import (
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/alarm_statistic"
+	businesstext "git.utapp.cn/das-go/internal/das-config-server/biztext/business"
+	enumtext "git.utapp.cn/das-go/internal/das-config-server/biztext/enums"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/error_type_enum"
-	"git.utapp.cn/das-go/internal/das-config-server/enums/unit_enum"
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_radio_area_error"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
+	"git.utapp.cn/das-go/internal/pkg/businesslang"
+	"git.utapp.cn/das-go/internal/pkg/messages"
 	"github.com/gin-gonic/gin"
-	"strconv"
 	"time"
 )
 
@@ -109,45 +113,48 @@ func (s *RadioAreaErrorService) GetZoneErrorStaticsByTime(c *gin.Context, dto *a
 			}
 		}
 
-		// 停电
-		powerCut := &alarm_statistic.ZoneAreaErrorVO{
-			ID:              error_type_enum.POWEROFF_ALM.Label,
-			Desc:            error_type_enum.POWEROFF_ALM.Name,
-			OccurrenceTimes: strconv.Itoa(powerCutTotalTimes) + unit_enum.TIMES.Desc(),
-			ContinuousTime:  strconv.FormatInt(powerCutTotalTime, 10) + unit_enum.MINUTES.Desc(),
-			RadioAreaMrid:   key,
+		// Keep the legacy result order and identity; localize only display fields.
+		statistics := []struct {
+			label   string
+			count   int
+			minutes int64
+		}{
+			{error_type_enum.POWEROFF_ALM.Label, powerCutTotalTimes, powerCutTotalTime},
+			{error_type_enum.IMBNGA_ALM.Label, threePhaseUnbalanceTotalTimes, threePhaseUnbalanceTotalTime},
+			{error_type_enum.PTUV_ALM.Label, lowVoltageTotalTimes, lowVoltageTotalTime},
+			{error_type_enum.PTOV_ALM.Label, overVoltageTotalTimes, overVoltageTotalTime},
 		}
-		zoneAreaErrorVos = append(zoneAreaErrorVos, powerCut)
-
-		// 三相不平衡
-		threePhaseUnbalance := &alarm_statistic.ZoneAreaErrorVO{
-			ID:              error_type_enum.IMBNGA_ALM.Label,
-			Desc:            error_type_enum.IMBNGA_ALM.Name,
-			OccurrenceTimes: strconv.Itoa(threePhaseUnbalanceTotalTimes) + unit_enum.TIMES.Desc(),
-			ContinuousTime:  strconv.FormatInt(threePhaseUnbalanceTotalTime, 10) + unit_enum.MINUTES.Desc(),
-			RadioAreaMrid:   key,
+		lang := businesslang.Current()
+		for _, statistic := range statistics {
+			description, found, err := enumtext.ZoneErrorTypes.Label(statistic.label, lang)
+			if err != nil {
+				return nil, err
+			}
+			if !found {
+				return nil, fmt.Errorf("zone error label is not registered: %s", statistic.label)
+			}
+			occurrences, found, err := messages.RenderBusiness(businesstext.ZoneErrorOccurrences, lang, map[string]any{"Count": statistic.count})
+			if err != nil {
+				return nil, err
+			}
+			if !found {
+				return nil, fmt.Errorf("business text is not registered: %s", businesstext.ZoneErrorOccurrences)
+			}
+			duration, found, err := messages.RenderBusiness(businesstext.ZoneErrorDurationMinutes, lang, map[string]any{"Minutes": statistic.minutes})
+			if err != nil {
+				return nil, err
+			}
+			if !found {
+				return nil, fmt.Errorf("business text is not registered: %s", businesstext.ZoneErrorDurationMinutes)
+			}
+			zoneAreaErrorVos = append(zoneAreaErrorVos, &alarm_statistic.ZoneAreaErrorVO{
+				ID:              statistic.label,
+				Desc:            description,
+				OccurrenceTimes: occurrences,
+				ContinuousTime:  duration,
+				RadioAreaMrid:   key,
+			})
 		}
-		zoneAreaErrorVos = append(zoneAreaErrorVos, threePhaseUnbalance)
-
-		// 低电压
-		lowVoltage := &alarm_statistic.ZoneAreaErrorVO{
-			ID:              error_type_enum.PTUV_ALM.Label,
-			Desc:            error_type_enum.PTUV_ALM.Name,
-			OccurrenceTimes: strconv.Itoa(lowVoltageTotalTimes) + unit_enum.TIMES.Desc(),
-			ContinuousTime:  strconv.FormatInt(lowVoltageTotalTime, 10) + unit_enum.MINUTES.Desc(),
-			RadioAreaMrid:   key,
-		}
-		zoneAreaErrorVos = append(zoneAreaErrorVos, lowVoltage)
-
-		// 过电压
-		overVoltage := &alarm_statistic.ZoneAreaErrorVO{
-			ID:              error_type_enum.PTOV_ALM.Label,
-			Desc:            error_type_enum.PTOV_ALM.Name,
-			OccurrenceTimes: strconv.Itoa(overVoltageTotalTimes) + unit_enum.TIMES.Desc(),
-			ContinuousTime:  strconv.FormatInt(overVoltageTotalTime, 10) + unit_enum.MINUTES.Desc(),
-			RadioAreaMrid:   key,
-		}
-		zoneAreaErrorVos = append(zoneAreaErrorVos, overVoltage)
 	}
 
 	return zoneAreaErrorVos, nil
@@ -156,7 +163,7 @@ func (s *RadioAreaErrorService) GetZoneErrorStaticsByTime(c *gin.Context, dto *a
 // GetZoneAreaErrorsByTime 根据时间范围和类型获取台区错误信息
 func (s *RadioAreaErrorService) GetZoneAreaErrorsByTime(c *gin.Context, zoneAreaIds []string, startTime, endTime, errorType string) ([]*t_radio_area_error.TRadioAreaError, error) {
 	if len(zoneAreaIds) == 0 {
-		return nil, fmt.Errorf("台区ID列表不能为空")
+		return nil, configerr.New(configerr.AlarmErrDistributionAreaIDListRequired, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true})
 	}
 
 	// 调用仓储层查询

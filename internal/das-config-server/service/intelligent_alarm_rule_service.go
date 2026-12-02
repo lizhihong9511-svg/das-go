@@ -7,10 +7,12 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
-	"git.utapp.cn/das-go/internal/das-config-server/enums/Interval_unit_enum"
-	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_type_enum"
+	enumtext "git.utapp.cn/das-go/internal/das-config-server/biztext/enums"
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
+	"git.utapp.cn/das-go/internal/pkg/businesslang"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 )
@@ -34,7 +36,7 @@ func (s *intelligentAlarmRuleService) Enabled(c *gin.Context, dto *api.EnableRul
 		return fmt.Errorf("查询规则失败: %w", err)
 	}
 	if entity == nil {
-		return errors.New("规则不存在")
+		return configerr.Migrate(errors.New("规则不存在"), configerr.AlarmErrRuleNotFound, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true})
 	}
 
 	// 2. 更新启用状态
@@ -52,7 +54,7 @@ func (s *intelligentAlarmRuleService) Enabled(c *gin.Context, dto *api.EnableRul
 func (s *intelligentAlarmRuleService) SaveOrUpdateRule(c *gin.Context, rule *t_intelligent_alarm_rule.TIntelligentAlarmRule) error {
 	// 1. 验证关联点告警类型
 	if rule.RelatedPointAlarmType == "" {
-		return errors.New("请选择关联点告警类型")
+		return configerr.Migrate(errors.New("请选择关联点告警类型"), configerr.AlarmErrRelatedPointAlarmTypeRequired, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true})
 	}
 
 	id := rule.Id
@@ -65,7 +67,7 @@ func (s *intelligentAlarmRuleService) SaveOrUpdateRule(c *gin.Context, rule *t_i
 
 	// 3. 检查是否存在冲突的规则
 	if s.checkExist(existRules, rule) {
-		return errors.New("规则已经存在，请刷新再试！")
+		return configerr.Migrate(errors.New("规则已经存在，请刷新再试！"), configerr.AlarmErrRuleDuplicate, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true})
 	}
 
 	// 4. 如果是更新操作，验证记录是否存在
@@ -107,15 +109,24 @@ func (s *intelligentAlarmRuleService) PageRule(c *gin.Context, page, rows int64)
 		return nil, 0, fmt.Errorf("分页查询规则失败: %w", err)
 	}
 
-	// 注意：Java中在这里设置了relatedPointAlarmTypeDesc
-	// 在Go中使用枚举转换告警类型描述和时间间隔单位描述
+	// These computed labels follow the business database language; request
+	// presentation preferences must not change the underlying enum identity.
+	lang := businesslang.Current()
 	for _, rule := range rules {
 		if rule.RelatedPointAlarmType != "" {
-			rule.RelatedPointAlarmTypeDesc = alarm_type_enum.GetDescByCode(rule.RelatedPointAlarmType)
+			label, _, err := enumtext.AlarmTypes.Label(rule.RelatedPointAlarmType, lang)
+			if err != nil {
+				return nil, 0, fmt.Errorf("render alarm type label: %w", err)
+			}
+			rule.RelatedPointAlarmTypeDesc = label
 		}
 		if rule.IntervalUnit != "" {
-			if unit, ok := Interval_unit_enum.GetByValue(rule.IntervalUnit); ok {
-				rule.IntervalUnitDesc = unit.GetDesc()
+			label, found, err := enumtext.IntervalUnits.Label(rule.IntervalUnit, lang)
+			if err != nil {
+				return nil, 0, fmt.Errorf("render alarm interval unit label: %w", err)
+			}
+			if found {
+				rule.IntervalUnitDesc = label
 			}
 		}
 	}
@@ -162,7 +173,7 @@ func (s *intelligentAlarmRuleService) Delete(c *gin.Context, id string) error {
 // BatchDelete 批量删除规则
 func (s *intelligentAlarmRuleService) BatchDelete(c *gin.Context, ids []string) error {
 	if len(ids) == 0 {
-		return errors.New("删除ID列表不能为空")
+		return configerr.Migrate(errors.New("删除ID列表不能为空"), configerr.AlarmErrRuleDeleteIDListRequired, bizerr.ResponsePolicy{HTTPStatus: 500, Success: true})
 	}
 	if err := s.repo.BatchDelete(c, ids); err != nil {
 		return fmt.Errorf("批量删除规则失败: %w", err)

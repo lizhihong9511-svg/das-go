@@ -2,8 +2,12 @@ package database
 
 import (
 	"fmt"
+	"net/http"
+
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmlevel"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/gormutil"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -55,7 +59,7 @@ func (r *alarmLevelConfigRepository) Update(c *gin.Context, config tbasealarmlev
 		return false, err
 	}
 	if count > 0 {
-		return false, fmt.Errorf("告警级别已存在")
+		return false, configerr.New(configerr.AlarmErrLevelDuplicate, bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true})
 	}
 	result := r.db.WithContext(c).Model(&tbasealarmlevel.TBaseAlarmLevel{}).Where("id = ?", config.ID).Updates(&config)
 	if result.Error != nil {

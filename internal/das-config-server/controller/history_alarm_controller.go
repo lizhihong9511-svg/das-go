@@ -1,13 +1,16 @@
 package controller
 
 import (
+	"net/http"
 	"strconv"
 	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/history"
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
 	_ "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/core"
@@ -98,20 +101,20 @@ func (ctrl HistoryAlarmController) Page(c *gin.Context) {
 
 	// 参数校验
 	if beginTimeStr == "" || endTimeStr == "" {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "beginTime和endTime不能为空"), nil)
+		writeHistoryAlarmValidation(c, configerr.HistoryErrTimeRangeRequired)
 		return
 	}
 
 	// 解析时间戳参数（支持秒级或毫秒级时间戳）
 	beginTimestamp, err := strconv.ParseInt(beginTimeStr, 10, 64)
 	if err != nil {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "beginTime格式错误，应为时间戳"), nil)
+		writeHistoryAlarmValidation(c, configerr.HistoryErrStartTimestampInvalid)
 		return
 	}
 
 	endTimestamp, err := strconv.ParseInt(endTimeStr, 10, 64)
 	if err != nil {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "endTime格式错误，应为时间戳"), nil)
+		writeHistoryAlarmValidation(c, configerr.HistoryErrEndTimestampInvalid)
 		return
 	}
 
@@ -176,7 +179,7 @@ func (ctrl HistoryAlarmController) QueryHistoryAlarmByDeviceMrid(c *gin.Context)
 	}
 
 	if len(deviceMridList) == 0 {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "设备mrids不能为空"), nil)
+		writeHistoryAlarmValidation(c, configerr.HistoryErrDeviceMRIDListRequired)
 		return
 	}
 
@@ -193,7 +196,7 @@ func (ctrl HistoryAlarmController) QueryHistoryAlarmByDeviceMrid(c *gin.Context)
 func (ctrl HistoryAlarmController) QueryHistoryAlarmListByFeederId(c *gin.Context) {
 	feederId := c.Query("feederId")
 	if feederId == "" {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "feederId不能为空"), nil)
+		writeHistoryAlarmValidation(c, configerr.HistoryErrFeederIDRequired)
 		return
 	}
 
@@ -201,7 +204,7 @@ func (ctrl HistoryAlarmController) QueryHistoryAlarmListByFeederId(c *gin.Contex
 	endTime := c.Query("endTime")
 	// 参数校验
 	if beginTime == "" || endTime == "" {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "时间范围不能为空"), nil)
+		writeHistoryAlarmValidation(c, configerr.HistoryErrTimeRangeRequired)
 		return
 	}
 
@@ -385,7 +388,7 @@ func (ctrl *HistoryAlarmController) GetAlarmByPowerId(c *gin.Context) {
 
 	// 参数校验
 	if req.Id == "" {
-		response.WriteYfkResponse(c, errors.WithCode(code.ErrValidation, "电源ID不能为空"), nil)
+		writeHistoryAlarmValidation(c, configerr.HistoryErrPowerSourceIDRequired)
 		return
 	}
 
@@ -404,4 +407,9 @@ func (ctrl *HistoryAlarmController) GetAlarmByPowerId(c *gin.Context) {
 	}
 
 	response.WriteYfkResponse(c, nil, res, response.WithYfkResponsePage(req.PageSize, int(total)))
+}
+
+func writeHistoryAlarmValidation(c *gin.Context, value int) {
+	err := configerr.New(value, bizerr.ResponsePolicy{HTTPStatus: http.StatusBadRequest, Success: true})
+	response.WriteYfkResponse(c, err, nil)
 }

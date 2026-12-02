@@ -1,18 +1,23 @@
 package common_config
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api/common_config"
 	businesstext "git.utapp.cn/das-go/internal/das-config-server/biztext/business"
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasealarmcategory"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/store"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/businesslang"
 	"git.utapp.cn/das-go/internal/pkg/messages"
-	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
-	"strconv"
-	"strings"
+	"gorm.io/gorm"
 )
 
 type alarmCategoryConfigService struct {
@@ -32,6 +37,7 @@ func (s *alarmCategoryConfigService) List(context *gin.Context) ([]*tbasealarmca
 }
 
 func (s *alarmCategoryConfigService) Save(context *gin.Context, dto common_config.AlarmCategoryDTO) (bool, error) {
+	policy := bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true}
 	// 1. 构建实体
 	alarmCategory := &tbasealarmcategory.TBaseAlarmCategory{}
 	alarmCategory.ID = dto.Id
@@ -46,36 +52,40 @@ func (s *alarmCategoryConfigService) Save(context *gin.Context, dto common_confi
 	if alarmCategory != nil && strings.TrimSpace(alarmCategory.Category) != "" {
 		success, err := s.repo.SaveOrUpdate(context, alarmCategory)
 		if err != nil {
-			return false, err
+			return false, configerr.Migrate(err, configerr.AlarmErrCategorySaveFailed, policy)
 		}
 		if success {
 			return true, nil
 		}
 	}
 
-	return false, errors.New("保存告警分类失败")
+	return false, configerr.New(configerr.AlarmErrCategorySaveFailed, policy)
 }
 
 func (s *alarmCategoryConfigService) Delete(context *gin.Context, id string, category string) (bool, error) {
+	policy := bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true}
 	newId, _ := strconv.Atoi(id)
 	res, err := s.repo.GetById(context, newId)
-	if err != nil || res == nil {
-		return false, errors.New("记录不存在")
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, configerr.Migrate(err, configerr.AlarmErrCategoryDeleteFailed, policy)
+	}
+	if res == nil {
+		return false, configerr.New(configerr.AlarmErrCategoryNotFound, policy)
 	}
 
 	// 3. 判断 category 是否非空
 	if category == "" {
-		return false, errors.New("删除告警分类失败")
+		return false, configerr.New(configerr.AlarmErrCategoryDeleteFailed, policy)
 	}
 	if res.Category == "" {
-		return false, errors.New("删除告警分类失败")
+		return false, configerr.New(configerr.AlarmErrCategoryDeleteFailed, policy)
 	}
 
 	categoryStr := res.Category
 
 	// 4. 判断是否包含要删除的 category
 	if !strings.Contains(categoryStr, category) {
-		return false, errors.New("此告警分类不存在")
+		return false, configerr.New(configerr.AlarmErrCategoryNotFound, policy)
 	}
 
 	// 5. 按 Java 逻辑替换字符串
@@ -92,8 +102,11 @@ func (s *alarmCategoryConfigService) Delete(context *gin.Context, id string, cat
 
 	// 6. 执行更新：只更新 category 字段
 	success, err := s.repo.UpdateCategoryById(context, newId, categoryStr)
-	if err != nil || !success {
-		return false, errors.New("删除告警分类失败")
+	if err != nil {
+		return false, configerr.Migrate(err, configerr.AlarmErrCategoryDeleteFailed, policy)
+	}
+	if !success {
+		return false, configerr.New(configerr.AlarmErrCategoryDeleteFailed, policy)
 	}
 	return true, nil
 }
@@ -102,8 +115,11 @@ func (s *alarmCategoryConfigService) ListAlarmCategoryById(context *gin.Context,
 	newId, _ := strconv.Atoi(id)
 	alarmCategoryVO := &common_config.AlarmCategoryVO{}
 	res, err := s.repo.GetById(context, newId)
-	if err != nil || res == nil {
-		return alarmCategoryVO, errors.New("记录不存在")
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return alarmCategoryVO, err
+	}
+	if res == nil {
+		return alarmCategoryVO, configerr.New(configerr.AlarmErrCategoryNotFound, bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true})
 	}
 	alarmCategoryVOList := make([]*common_config.CategoryVO, 0)
 	alarmCategoryVO.Id = int32(newId)
@@ -231,7 +247,7 @@ func (s *alarmCategoryConfigService) convertName(
 func (s *alarmCategoryConfigService) ListAlarmCategoryByCategory(context *gin.Context, category string) ([]*common_config.CategoryVO, error) {
 	alarmCategoryVOList := make([]*common_config.CategoryVO, 0)
 	if category == "" {
-		return alarmCategoryVOList, errors.New("分类不能为空")
+		return alarmCategoryVOList, configerr.New(configerr.AlarmErrCategoryRequired, bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true})
 	}
 	// ===================== 加载所有字典并转 Map =====================
 
@@ -284,6 +300,7 @@ const AlarmCategoryAll = "*" // AlarmCategoryConstant 告警分类常量
 
 // ===================== 你要补全的 convert 方法 =====================
 func (s *alarmCategoryConfigService) convert(context *gin.Context, dto *common_config.AlarmCategoryDTO, alarmCategory *tbasealarmcategory.TBaseAlarmCategory) error {
+	policy := bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true}
 	if dto == nil {
 		return nil
 	}
@@ -299,7 +316,7 @@ func (s *alarmCategoryConfigService) convert(context *gin.Context, dto *common_c
 
 	// 2. 非空校验
 	if mridType == "" || alarmType == "" || measureType == "" {
-		return fmt.Errorf("传入参数存在空值,点类型:%s,告警类型:%s,量测类型:%s", mridType, alarmType, measureType)
+		return configerr.Migrate(fmt.Errorf("传入参数存在空值,点类型:%s,告警类型:%s,量测类型:%s", mridType, alarmType, measureType), configerr.AlarmErrCategoryDimensionsRequired, policy)
 	}
 
 	// 3. 生成 category 字符串
@@ -374,7 +391,7 @@ func (s *alarmCategoryConfigService) convert(context *gin.Context, dto *common_c
 
 	// ===================== 核心业务判断（完全和Java一致） =====================
 	if hasAllAlarmTypeAndMeasureTypeStart {
-		return fmt.Errorf("已存在记录(%s),因此(%s)不能添加", allAlarmTypeAndMeasureTypeName, resultName)
+		return configerr.Migrate(fmt.Errorf("已存在记录(%s),因此(%s)不能添加", allAlarmTypeAndMeasureTypeName, resultName), configerr.AlarmErrCategoryConflict, policy)
 	}
 
 	if hasAllAlarmTypeStart && alarmType == AlarmCategoryAll && measureType == AlarmCategoryAll {
@@ -388,15 +405,15 @@ func (s *alarmCategoryConfigService) convert(context *gin.Context, dto *common_c
 	}
 
 	if strings.Contains(categoryFromDb, result) {
-		return fmt.Errorf("此记录(%s)已经存在", resultName)
+		return configerr.Migrate(fmt.Errorf("此记录(%s)已经存在", resultName), configerr.AlarmErrCategoryDuplicate, policy)
 	}
 
 	if hasAllMeasureTypeEnd && alarmType != AlarmCategoryAll && measureType != AlarmCategoryAll {
-		return fmt.Errorf("已存在记录(%s),因此(%s)不能添加", allMeasureTypeName, resultName)
+		return configerr.Migrate(fmt.Errorf("已存在记录(%s),因此(%s)不能添加", allMeasureTypeName, resultName), configerr.AlarmErrCategoryConflict, policy)
 	}
 
 	if hasAllAlarmTypeStart && alarmType != AlarmCategoryAll && hasMeasureTypeEnd {
-		return fmt.Errorf("已存在记录(%s),因此(%s)不能添加", allAlarmTypeName, resultName)
+		return configerr.Migrate(fmt.Errorf("已存在记录(%s),因此(%s)不能添加", allAlarmTypeName, resultName), configerr.AlarmErrCategoryConflict, policy)
 	}
 
 	if !hasAllAlarmTypeStart && hasMridTypeStart && alarmType == AlarmCategoryAll {
@@ -413,7 +430,7 @@ func (s *alarmCategoryConfigService) convert(context *gin.Context, dto *common_c
 	if !strings.Contains(categoryFromDb, result) {
 		alarmCategory.Category = categoryFromDb + "," + result
 	} else {
-		return fmt.Errorf("此记录(%s)已经存在", resultName)
+		return configerr.Migrate(fmt.Errorf("此记录(%s)已经存在", resultName), configerr.AlarmErrCategoryDuplicate, policy)
 	}
 	return nil
 }

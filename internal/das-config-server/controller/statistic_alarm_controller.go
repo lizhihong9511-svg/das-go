@@ -1,13 +1,19 @@
 package controller
 
 import (
+	"net/http"
+	"strconv"
+
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	configerr "git.utapp.cn/das-go/internal/das-config-server/errcode"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/response"
+	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
-	"strconv"
 )
 
 /**
@@ -57,7 +63,7 @@ func (ctrl *StatisticAlarmController) RecordStatistic(context *gin.Context) {
 
 	// 参数校验
 	if equipmenttypeIdStr == "" {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]int64]("设备类型ID不能为空"))
+		writeAlarmStatisticsFailure(context, nil, configerr.AlarmErrEquipmentTypeIDRequired)
 		return
 	}
 
@@ -65,7 +71,7 @@ func (ctrl *StatisticAlarmController) RecordStatistic(context *gin.Context) {
 	result, err := ctrl.statisticAlarmService.RecordStatistic(context, equipmenttypeIdStr, subRegionMrid)
 	if err != nil {
 		// Service 层返回错误，包装成 ResultData 失败响应
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]int64](err.Error()))
+		writeAlarmStatisticsFailure(context, err, configerr.AlarmErrStatisticsQueryFailed)
 		return
 	}
 
@@ -94,27 +100,26 @@ func (ctrl *StatisticAlarmController) PageRecord(context *gin.Context) {
 
 	// 参数校验
 	if pageStr == "" || rowsStr == "" || equipmenttypeIdStr == "" {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("分页参数和设备类型ID不能为空"))
+		writeAlarmStatisticsFailure(context, nil, configerr.AlarmErrPaginationAndEquipmentTypeRequired)
 		return
 	}
 
 	page, err := strconv.ParseInt(pageStr, 10, 64)
 	if err != nil {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("页码格式错误"))
+		writeAlarmStatisticsFailure(context, nil, configerr.AlarmErrPageFormatInvalid)
 		return
 	}
 
 	rows, err := strconv.ParseInt(rowsStr, 10, 64)
 	if err != nil {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("每页条数格式错误"))
+		writeAlarmStatisticsFailure(context, nil, configerr.AlarmErrPageSizeFormatInvalid)
 		return
 	}
 
 	// 调用服务层
 	alarmDtoList, total, _, err := ctrl.statisticAlarmService.PageRecord(context, page, rows, equipmenttypeIdStr, subRegionMrid)
 	if err != nil {
-		// Service 层返回错误，包装成 ResultData 失败响应
-		response.WriteDasResponse(context, err, nil)
+		response.WriteDasResponse(context, err, nil, response.WithDasErrorCode(configerr.AlarmErrStatisticsQueryFailed))
 		return
 	}
 
@@ -127,7 +132,7 @@ func (ctrl *StatisticAlarmController) AlarmStatistic(context *gin.Context) {
 	result, err := ctrl.statisticAlarmService.AlarmStatistic(context)
 	if err != nil {
 		// Service 层返回错误，包装成 ResultData 失败响应
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		writeAlarmStatisticsFailure(context, err, configerr.AlarmErrStatisticsQueryFailed)
 		return
 	}
 
@@ -139,14 +144,14 @@ func (ctrl *StatisticAlarmController) AlarmStatisticQuery(context *gin.Context) 
 	// 1. 解析请求参数
 	var req api.AlarmRequest
 	if err := context.ShouldBindJSON(&req); err != nil {
-		response.WriteYfkResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil, response.WithYfkErrorCode(code.ErrBind))
 		return
 	}
 
 	// 2. 调用服务层获取告警统计数据
 	result, err := ctrl.statisticAlarmService.AlarmStatisticQuery(context, &req)
 	if err != nil {
-		response.WriteYfkResponse(context, err, nil)
+		response.WriteYfkResponse(context, err, nil, response.WithYfkErrorCode(configerr.AlarmErrStatisticsQueryFailed))
 		return
 	}
 
@@ -160,7 +165,7 @@ func (ctrl *StatisticAlarmController) GetZoneAreaErrors(context *gin.Context) {
 
 	// 2. 参数校验
 	if zoneAreaId == "" {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("台区ID不能为空"))
+		writeAlarmStatisticsFailure(context, nil, configerr.AlarmErrDistributionAreaIDRequired)
 		return
 	}
 
@@ -168,7 +173,7 @@ func (ctrl *StatisticAlarmController) GetZoneAreaErrors(context *gin.Context) {
 	result, err := ctrl.statisticAlarmService.GetZoneAreaErrors(context, zoneAreaId)
 	if err != nil {
 		// Service 层返回错误，包装成 ResultData 失败响应
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		writeAlarmStatisticsFailure(context, err, configerr.AlarmErrStatisticsQueryFailed)
 		return
 	}
 
@@ -180,7 +185,7 @@ func (ctrl *StatisticAlarmController) GetZoneErrorStaticsByTime(context *gin.Con
 	// 1. 解析请求参数
 	var req api.ZoneErrorDTO
 	if err := context.ShouldBindJSON(&req); err != nil {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("请求参数解析失败: "+err.Error()))
+		writeAlarmStatisticsFailure(context, err, code.ErrBind)
 		return
 	}
 
@@ -188,7 +193,7 @@ func (ctrl *StatisticAlarmController) GetZoneErrorStaticsByTime(context *gin.Con
 	result, err := ctrl.statisticAlarmService.GetZoneErrorStaticsByTime(context, &req)
 	if err != nil {
 		// Service 层返回错误，包装成 ResultData 失败响应
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		writeAlarmStatisticsFailure(context, err, configerr.AlarmErrStatisticsQueryFailed)
 		return
 	}
 
@@ -205,7 +210,7 @@ func (ctrl *StatisticAlarmController) GetZoneAreaErrorsByTime(context *gin.Conte
 
 	// 2. 参数校验
 	if len(zoneAreaIds) == 0 {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("台区ID列表不能为空"))
+		writeAlarmStatisticsFailure(context, nil, configerr.AlarmErrDistributionAreaIDListRequired)
 		return
 	}
 
@@ -213,7 +218,7 @@ func (ctrl *StatisticAlarmController) GetZoneAreaErrorsByTime(context *gin.Conte
 	result, err := ctrl.statisticAlarmService.GetZoneAreaErrorsByTime(context, zoneAreaIds, startTime, endTime, errorType)
 	if err != nil {
 		// Service 层返回错误，包装成失败响应
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		writeAlarmStatisticsFailure(context, err, configerr.AlarmErrStatisticsQueryFailed)
 		return
 	}
 
@@ -225,7 +230,7 @@ func (ctrl *StatisticAlarmController) GetRealTimeAlarm(context *gin.Context) {
 	// 1. 解析请求参数
 	var req api.RealTimeDTO
 	if err := context.ShouldBindJSON(&req); err != nil {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("请求参数解析失败: "+err.Error()))
+		writeAlarmStatisticsFailure(context, err, code.ErrBind)
 		return
 	}
 
@@ -238,7 +243,7 @@ func (ctrl *StatisticAlarmController) GetRealTimeAlarm(context *gin.Context) {
 	// 3. 调用服务层获取实时告警数据（带分页）
 	result, err := ctrl.statisticAlarmService.GetRealTimeAlarm(context, &req)
 	if err != nil {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		writeAlarmStatisticsFailure(context, err, configerr.AlarmErrStatisticsQueryFailed)
 		return
 	}
 
@@ -250,23 +255,36 @@ func (ctrl *StatisticAlarmController) GetRealTimeAlarmTotal(context *gin.Context
 	// 1. 解析请求参数
 	var req api.RealTimeDTO
 	if err := context.ShouldBindJSON(&req); err != nil {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("请求参数解析失败: "+err.Error()))
+		writeAlarmStatisticsFailure(context, err, code.ErrBind)
 		return
 	}
 
 	// 2. 校验mridList是否为空
 	if len(req.MridList) == 0 {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}]("查询用户实时告警统计数据失败, mridList为空!"))
+		writeAlarmStatisticsFailure(context, nil, configerr.AlarmErrCustomerMRIDListRequired)
 		return
 	}
 
 	// 3. 调用服务层获取实时告警统计数据
 	result, err := ctrl.statisticAlarmService.GetRealTimeAlarmTotal(context, req.MridList)
 	if err != nil {
-		response.WriteYfkResponse(context, nil, common.Failure[map[string]interface{}](err.Error()))
+		writeAlarmStatisticsFailure(context, err, configerr.AlarmErrStatisticsQueryFailed)
 		return
 	}
 
 	// 4. 返回成功结果
 	response.WriteYfkResponse(context, nil, result)
+}
+
+// Localize failures carried in data while keeping the legacy YFK envelope.
+func writeAlarmStatisticsFailure(c *gin.Context, cause error, fallbackCode int) {
+	err := cause
+	if err == nil {
+		err = bizerr.New(fallbackCode)
+	} else {
+		log.Errorf("alarm statistics failed: %+v", cause)
+		err = configerr.Migrate(cause, fallbackCode, bizerr.ResponsePolicy{HTTPStatus: http.StatusOK})
+	}
+	_, message := response.LocalizedError(c, err, http.StatusOK)
+	response.WriteYfkResponse(c, nil, common.Failure[any](message))
 }
