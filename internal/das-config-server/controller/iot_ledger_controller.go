@@ -194,7 +194,7 @@ func (c IotLedgerController) TerminalAccountExportExcel(context *gin.Context) {
 	}
 
 	// 导出
-	fileName := "台账导出.xlsx"
+	fileName := utils.ResolveExportFileName(context, "台账导出.xlsx", "TerminalLedger.xlsx")
 	excelUtil := utils.NewExcelUtil(config)
 	if err := excelUtil.Export(context, result, fileName); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(code.ErrBusinessCode, err.Error()), nil)

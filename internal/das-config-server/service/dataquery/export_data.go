@@ -6,6 +6,7 @@ import (
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbaseequipment"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	"git.utapp.cn/das-go/internal/das-config-server/utils"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"strings"
@@ -329,7 +330,9 @@ func (s *exportDataService) ExportExcel(ctx context.Context, w http.ResponseWrit
 		return fmt.Errorf("操作失败！原因：导出数据量过大，总数:%d，最大允许:%d", total, 250000)
 	}
 	// 构建文件名
-	fileName := fmt.Sprintf("遥测点历史数据(%s至%s)", exportDataDTO.BeginTime, exportDataDTO.EndTime)
+	zhName := fmt.Sprintf("遥测点历史数据(%s至%s)", exportDataDTO.BeginTime, exportDataDTO.EndTime)
+	enName := fmt.Sprintf("TelemetryPointHistory(%s to %s)", exportDataDTO.BeginTime, exportDataDTO.EndTime)
+	fileName := utils.LocalizedExportFileName(locale.FromContext(ctx), zhName, enName, "xlsx")
 	// Windows 下文件不能有冒号，需要将冒号替换为下划线
 	fileName = strings.ReplaceAll(fileName, ":", "_")
 	excel := utils.NewExcelUtil(&utils.ExcelConfig{Headers: []utils.ExcelHeader{

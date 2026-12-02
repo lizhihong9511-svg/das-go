@@ -1,7 +1,6 @@
 package baseType
 
 import (
-	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/tbasestationtype"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
@@ -14,7 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"reflect"
 	"strconv"
-	"time"
 )
 
 type stationTypeController struct {
@@ -192,7 +190,7 @@ func (ctrl *stationTypeController) ExcelExport(context *gin.Context) {
 	// 导出
 	excelUtil := utils.NewExcelUtil(config)
 	if fileName == "" {
-		fileName = fmt.Sprintf("变电站类型_%s.xlsx", time.Now().Format("20060102"))
+		fileName = utils.DatedExportFileName(context, "变电站类型", "SubstationType")
 	} else {
 		if fileType != "" {
 			fileName = fileName + "." + fileType

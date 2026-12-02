@@ -1,10 +1,8 @@
 package controller
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/equipment"
@@ -776,7 +774,7 @@ func (ctrl *EquipmentController) ExcelExportOne(context *gin.Context) {
 	// 导出
 	excelUtil := utils.NewExcelUtil(config)
 	if fileName == "" {
-		fileName = fmt.Sprintf("一次设备_%s.xlsx", time.Now().Format("20060102"))
+		fileName = utils.DatedExportFileName(context, "一次设备", "PrimaryEquipment")
 	} else {
 		if fileType != "" {
 			fileName = fileName + "." + fileType
@@ -881,7 +879,7 @@ func (ctrl *EquipmentController) ExcelExportSecond(context *gin.Context) {
 	// 导出
 	excelUtil := utils.NewExcelUtil(config)
 	if fileName == "" {
-		fileName = fmt.Sprintf("二次设备_%s.xlsx", time.Now().Format("20060102"))
+		fileName = utils.DatedExportFileName(context, "二次设备", "SecondaryEquipment")
 	} else {
 		if fileType != "" {
 			fileName = fileName + "." + fileType

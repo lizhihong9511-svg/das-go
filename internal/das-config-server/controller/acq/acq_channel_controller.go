@@ -444,7 +444,7 @@ func (ctrl AcqChannelController) ExcelExportCCH(context *gin.Context) {
 	// 导出
 	excelUtil := utils.NewExcelUtil(config)
 	if fileName == "" {
-		fileName = fmt.Sprintf("通道在线数据_%s.xlsx", time.Now().Format("20060102"))
+		fileName = utils.DatedExportFileName(context, "通道在线数据", "ChannelOnlineData")
 	} else {
 		if fileType != "" {
 			fileName = fileName + "." + fileType

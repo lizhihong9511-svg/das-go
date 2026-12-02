@@ -236,9 +236,7 @@ func (ctr StationController) GetStationList(context *gin.Context) {
 // @Success      200 {object}  "导出成功"
 // @Router       /config/base/station/excelExport [get]
 func (ctr StationController) ExcelExport(context *gin.Context) {
-	fileName := context.Query("fileName")
 	subregionMrid := context.Query("subregionMrid")
-	//fileType := context.Query("fileType")
 	list, total, err := ctr.stationService.List(context, subregionMrid, 0, "")
 	if err != nil {
 		response.WriteYfkResponse(context, err, nil)
@@ -268,11 +266,11 @@ func (ctr StationController) ExcelExport(context *gin.Context) {
 
 	// 导出
 	excelUtil := utils.NewExcelUtil(config)
-	if fileName == "" {
-		fileName = fmt.Sprintf("变电站_%s.xlsx", time.Now().Format("20060102"))
-	} else {
-		fileName = fileName + ".xlsx"
-	}
+	fileName := utils.ResolveExportFileName(
+		context,
+		fmt.Sprintf("变电站_%s.xlsx", time.Now().Format("20060102")),
+		fmt.Sprintf("Substation_%s.xlsx", time.Now().Format("20060102")),
+	)
 	if err := excelUtil.Export(context, list, fileName); err != nil {
 		response.WriteYfkResponse(context, errors.WithCode(500, err.Error()), nil)
 		return

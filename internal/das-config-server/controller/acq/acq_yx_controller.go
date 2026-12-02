@@ -577,7 +577,7 @@ func (ctrl AcqYxController) AcqYxDtExcelExport(context *gin.Context) {
 	// 导出
 	excelUtil := utils.NewExcelUtil(config)
 	if fileName == "" {
-		fileName = fmt.Sprintf("acqYx_%s.xlsx", time.Now().Format("20060102"))
+		fileName = utils.DatedExportFileName(context, "acqYx实时数据", "acqYxRealTimeData")
 	} else {
 		if fileType != "" {
 			fileName = fileName + "." + fileType

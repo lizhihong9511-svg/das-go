@@ -10,6 +10,7 @@ import (
 	api2 "git.utapp.cn/das-go/internal/pkg/httpclient/api"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yfkclient"
 	"git.utapp.cn/das-go/internal/pkg/httpclient/yuntuclient"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/utilx/idutil"
@@ -22,6 +23,26 @@ import (
 	"strings"
 	"unicode"
 )
+
+// newEnergyTypeNameEn2Zh 台账新能源类型英文名 → 成图服务接受的中文类型名。
+// 成图服务按中文名匹配（风机/光伏/储能/充电枪/沼气），台账中文化改造后
+// NewEnergyTypeName 存英文，出图前需映射回中文。
+var newEnergyTypeNameEn2Zh = map[string]string{
+	"Wind turbine":                "风机",
+	"Photovoltaics":               "光伏",
+	"Biogas generation equipment": "沼气",
+	"Energy storage":              "储能",
+	"EV charging connector":       "充电枪",
+}
+
+// mapNewEnergyTypeName 将台账新能源类型名映射为成图服务接受的中文类型名；
+// 映射表之外的名称（含存量中文数据）原样透传，由成图服务侧按未知类型兜底跳过。
+func mapNewEnergyTypeName(name string) string {
+	if v, ok := newEnergyTypeNameEn2Zh[strings.TrimSpace(name)]; ok {
+		return v
+	}
+	return name
+}
 
 func (s *topoGraphService) buildDrawBatchApiRequestArgs(ctx context.Context, req *api.BatchUploadCIMFileReq) ([]*api2.DrawBatchReq, error) {
 	var svgFiles []*multipart.FileHeader
@@ -649,10 +670,15 @@ func (s *topoGraphService) buildGraphicsUserInfoConfigsByLowVoltageAreasInfo(ctx
 
 	// 添加常规负荷集合
 	if loadSetFlag && len(electricityUserGroupDTOs) > 0 && electricityUserGroupDTOs[0] != nil && electricityUserGroupDTOs[0].PureEnergy != "1" {
+		// 名称按请求语言输出（请求头 lang=en 时用英文，默认中文）；其余字段保持中文
+		normalLoadUserName := "其他常规负荷集合"
+		if locale.FromContext(ctx) == locale.English {
+			normalLoadUserName = "Other Regular Load Group"
+		}
 		normalLoadUser := &api2.ElectricityUserGroupDTO{
 			Mrid:         lowVoltageAreasInfo.LowVoltageAreaId + "_normalLoad",
 			Box:          "",
-			Name:         "其他常规负荷集合",
+			Name:         normalLoadUserName,
 			PsrId:        psrId,
 			PsrName:      psrName,
 			PsrType:      10001,
@@ -876,7 +902,7 @@ func (s *topoGraphService) buildNewEnergyInfoConfigs(ctx context.Context, id str
 		for _, groupDTO := range dto.NewEnergyGroups {
 			newEnergyGroup := &api2.NewEnergyGroup{
 				NewEnergyTypeId:   groupDTO.NewEnergyTypeId,
-				NewEnergyTypeName: groupDTO.NewEnergyTypeName,
+				NewEnergyTypeName: mapNewEnergyTypeName(groupDTO.NewEnergyTypeName),
 			}
 
 			var newEnergies []*api2.NewEnergy

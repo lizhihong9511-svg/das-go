@@ -1,7 +1,6 @@
 package acq
 
 import (
-	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/api/acq"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk-acq/tacqtransmityc"
 	"git.utapp.cn/das-go/internal/das-config-server/service"
@@ -13,7 +12,6 @@ import (
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"github.com/gin-gonic/gin"
 	"reflect"
-	"time"
 )
 
 type TransmitYcController struct {
@@ -138,7 +136,7 @@ func (c TransmitYcController) ExcelExport(context *gin.Context) {
 	// 导出
 	excelUtil := utils.NewExcelUtil(config)
 	if excelDTO.FileName == "" {
-		excelDTO.FileName = fmt.Sprintf("转发Yc_%s.xlsx", time.Now().Format("20060102"))
+		excelDTO.FileName = utils.DatedExportFileName(context, "转发Yc", "ForwardYc")
 	} else {
 		if excelDTO.FileType != "" {
 			excelDTO.FileName = excelDTO.FileName + "." + excelDTO.FileType

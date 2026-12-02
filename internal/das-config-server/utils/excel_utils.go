@@ -3,11 +3,13 @@ package utils
 import (
 	"encoding/json"
 	"fmt"
+	"git.utapp.cn/das-go/internal/pkg/locale"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 	"math"
 	"mime/multipart"
+	"net/url"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -55,6 +57,9 @@ func NewExcelUtil(config *ExcelConfig) *ExcelUtil {
 
 // Export 导出 Excel 文件
 func (u *ExcelUtil) Export(c *gin.Context, data interface{}, filename string) error {
+	// 英文请求：表头与 sheet 名切换为英文（不影响中文请求）
+	u.config = localizeExcelConfig(c, u.config)
+
 	// 创建 Excel 文件
 	f := excelize.NewFile()
 	defer f.Close()
@@ -90,12 +95,10 @@ func (u *ExcelUtil) Export(c *gin.Context, data interface{}, filename string) er
 		})
 	}
 
-	// 设置响应头
-	if filename == "" {
-		filename = fmt.Sprintf("export_%s.xlsx", time.Now().Format("20060102_150405"))
-	}
+	// 设置响应头（统一修正扩展名：缺省补 .xlsx，纠正 xslx/xsl 等前端拼写）
+	filename = NormalizeExportFileNameExtension(filename)
 	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%s", filename))
+	c.Header("Content-Disposition", BuildAttachmentDisposition(filename))
 	c.Header("Content-Transfer-Encoding", "binary")
 
 	// 写入响应
@@ -104,6 +107,34 @@ func (u *ExcelUtil) Export(c *gin.Context, data interface{}, filename string) er
 	}
 
 	return nil
+}
+
+// BuildAttachmentDisposition 生成兼容中英文文件名的 Content-Disposition 头。
+//
+// HTTP 头部按 RFC 7230 只允许 ASCII，直接把中文文件名裸写进 header 会被
+// 浏览器按 ISO-8859-1 解释成乱码。这里同时给出两种形式：
+//   - filename="..."：剔除中文后的 ASCII 回退名；
+//   - filename* 带 UTF-8 百分号编码：RFC 5987 形式，浏览器优先采用。
+func BuildAttachmentDisposition(fileName string) string {
+	encoded := url.PathEscape(fileName)
+	if asciiName := sanitizeASCIIFileName(fileName); asciiName != "" {
+		return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, asciiName, encoded)
+	}
+	return fmt.Sprintf(`attachment; filename*=UTF-8''%s`, encoded)
+}
+
+// sanitizeASCIIFileName 剔除文件名中的非 ASCII 字符及头部非法字符，得到安全回退名。
+func sanitizeASCIIFileName(fileName string) string {
+	var b strings.Builder
+	for _, r := range fileName {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '.' || r == '-' || r == '_' || r == ' ':
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // 写入表头
@@ -279,8 +310,8 @@ func (u *ExcelUtil) Import(file *multipart.FileHeader, targetType reflect.Type) 
 	}
 	defer f.Close()
 
-	// 获取工作表
-	rows, err := f.GetRows(u.config.SheetName)
+	// 获取工作表（英文模板的 sheet 名已翻译，这里做一次容错）
+	rows, err := f.GetRows(pickSheetName(f, u.config.SheetName))
 	if err != nil {
 		return nil, fmt.Errorf("获取工作表失败: %w", err)
 	}
@@ -369,7 +400,7 @@ func (u *ExcelUtil) validateHeaders(headerRow []string) error {
 	}
 
 	for i, header := range u.config.Headers {
-		if headerRow[i] != header.Title {
+		if !HeaderTitleMatched(headerRow[i], header.Title) {
 			return fmt.Errorf("表头[%d]不匹配: 期望 '%s', 实际 '%s'",
 				i+1, header.Title, headerRow[i])
 		}
@@ -711,6 +742,8 @@ func (u *ExcelUtil) isEmptyRow(row []string) bool {
 
 // BatchExport 批量导出（支持流式写入）
 func (u *ExcelUtil) BatchExport(c *gin.Context, dataChan <-chan interface{}, filename string) error {
+	u.config = localizeExcelConfig(c, u.config)
+
 	f := excelize.NewFile()
 	defer f.Close()
 
@@ -754,12 +787,10 @@ func (u *ExcelUtil) BatchExport(c *gin.Context, dataChan <-chan interface{}, fil
 		return err
 	}
 
-	// 设置响应头
-	if filename == "" {
-		filename = fmt.Sprintf("export_%s.xlsx", time.Now().Format("20060102_150405"))
-	}
+	// 设置响应头（统一修正扩展名：缺省补 .xlsx，纠正 xslx/xsl 等前端拼写）
+	filename = NormalizeExportFileNameExtension(filename)
 	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%s", filename))
+	c.Header("Content-Disposition", BuildAttachmentDisposition(filename))
 
 	return f.Write(c.Writer)
 }
@@ -800,7 +831,18 @@ func ExportMultiSheetWithConfig(c *gin.Context, configs []MultiSheetExportConfig
 	f := excelize.NewFile()
 	defer f.Close()
 
+	lang := ExcelLang(c)
 	for i, config := range configs {
+		// 英文请求：sheet 名与表头一并翻译
+		config.SheetName = LocalizeExcelText(config.SheetName, lang)
+		if len(config.Titles) > 0 {
+			titles := make([]string, len(config.Titles))
+			for j := range config.Titles {
+				titles[j] = LocalizeExcelText(config.Titles[j], lang)
+			}
+			config.Titles = titles
+		}
+
 		// 第一个 sheet 使用默认名称，后续创建新 sheet
 		if i == 0 {
 			f.SetSheetName("Sheet1", config.SheetName)
@@ -822,12 +864,10 @@ func ExportMultiSheetWithConfig(c *gin.Context, configs []MultiSheetExportConfig
 		}
 	}
 
-	// 设置响应头
-	if filename == "" {
-		filename = fmt.Sprintf("export_%s.xlsx", time.Now().Format("20060102_150405"))
-	}
+	// 设置响应头（统一修正扩展名：缺省补 .xlsx，纠正 xslx/xsl 等前端拼写）
+	filename = NormalizeExportFileNameExtension(filename)
 	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%s", filename))
+	c.Header("Content-Disposition", BuildAttachmentDisposition(filename))
 	c.Header("Content-Transfer-Encoding", "binary")
 
 	return f.Write(c.Writer)
@@ -934,8 +974,8 @@ func ImportMultiSheetWithValidation(file *multipart.FileHeader, configs []MultiS
 			SheetName: config.SheetName,
 		}
 
-		// 获取工作表数据
-		rows, err := f.GetRows(config.SheetName)
+		// 获取工作表数据（英文模板的 sheet 名已翻译，这里做一次容错）
+		rows, err := f.GetRows(pickSheetName(f, config.SheetName))
 		if err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("获取工作表失败: %v", err))
 			results = append(results, result)
@@ -1005,7 +1045,7 @@ func validateImportHeaders(headerRow []string, expectedTitles []string) error {
 	}
 
 	for i, title := range expectedTitles {
-		if i < len(headerRow) && headerRow[i] != title {
+		if i < len(headerRow) && !HeaderTitleMatched(headerRow[i], title) {
 			return fmt.Errorf("表头[%d]不匹配: 期望 '%s', 实际 '%s'", i+1, title, headerRow[i])
 		}
 	}
@@ -1038,6 +1078,20 @@ func isEmptyRow(row []string) bool {
 		}
 	}
 	return true
+}
+
+// pickSheetName 返回实际存在的工作表名。
+// 英文界面导出的模板会把 sheet 名翻译成英文，导入时需按英文名找回，否则会报“获取工作表失败”。
+func pickSheetName(f *excelize.File, wanted string) string {
+	if idx, err := f.GetSheetIndex(wanted); err == nil && idx >= 0 {
+		return wanted
+	}
+	if en := LocalizeExcelText(wanted, locale.English); en != wanted {
+		if idx, err := f.GetSheetIndex(en); err == nil && idx >= 0 {
+			return en
+		}
+	}
+	return wanted
 }
 
 // validateFileType 验证文件类型
