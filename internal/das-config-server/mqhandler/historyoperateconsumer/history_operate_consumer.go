@@ -122,6 +122,10 @@ func addHistoryOperate(ctx context.Context, srv srv_interface.Service, message s
 	idGenerator := utils.NewSnowflake52Generator(0)
 
 	for _, tHistoryOperate := range historyOperateMqReqInfo.Data {
+		// 操作人存法收敛：系统身份一律落标识（@@DISPATCH@@），真实用户名原样保留。
+		// 上游可能发中文名或标识，这里统一；存量数据仍是中文名，读取侧双兼容即可共存。
+		tHistoryOperate.Operator = common.CanonicalSystemOperator(tHistoryOperate.Operator)
+
 		// 生成ID
 		id, err := idGenerator.NextID()
 		if err != nil {

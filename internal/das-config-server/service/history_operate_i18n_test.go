@@ -115,3 +115,28 @@ func TestLocalizeOperateContent(t *testing.T) {
 		}
 	}
 }
+
+// TestLocalizeOperator 操作人：系统身份中文/原始标识都输出英文，真实用户名原样返回。
+func TestLocalizeOperator(t *testing.T) {
+	cases := []struct {
+		name     string
+		operator string
+		wantEN   string
+	}{
+		{"落库中文-智能调度", "智能调度服务", "Intelligent dispatch service"},
+		{"原始标识-智能调度", "@@DISPATCH@@", "Intelligent dispatch service"},
+		{"落库中文-联动", "联动操作", "Linkage operation"},
+		{"落库中文-黑启动", "黑启动服务", "Black start service"},
+		{"真实用户名", "Admin", "Admin"},
+		{"空操作人", "", ""},
+	}
+	for _, c := range cases {
+		// 中文界面不改写，操作系统用户名与系统身份均保持库中值
+		if got := localizeOperator(locale.Chinese, c.operator); got != c.operator {
+			t.Errorf("%s 中文 = %q, want %q", c.name, got, c.operator)
+		}
+		if got := localizeOperator(locale.English, c.operator); got != c.wantEN {
+			t.Errorf("%s 英文 = %q, want %q", c.name, got, c.wantEN)
+		}
+	}
+}

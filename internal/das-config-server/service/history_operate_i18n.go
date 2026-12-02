@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"git.utapp.cn/das-go/internal/das-config-server/api/history"
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	"git.utapp.cn/das-go/internal/pkg/locale"
 )
 
@@ -74,4 +75,19 @@ func localizeOperateGlossary(rest string) string {
 		return rest
 	}
 	return rest[:idx+1] + en
+}
+
+// localizeOperator 按语言返回操作人。
+//
+// 系统身份（"@@DISPATCH@@" 或其中文名"智能调度服务"）输出英文展示名，
+// 真实用户名（Admin 等）保持原样，避免误改用户输入。
+// 词典收敛到 common.SystemOperators，与落库归一化、查询筛选共用一份数据源。
+func localizeOperator(lang, operator string) string {
+	if lang != locale.English || operator == "" {
+		return operator
+	}
+	if en, ok := common.SystemOperatorEnglish(operator); ok {
+		return en
+	}
+	return operator
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"sync"
 
+	"git.utapp.cn/das-go/internal/das-config-server/common"
 	conf "git.utapp.cn/das-go/internal/das-config-server/go-control/config"
 	"git.utapp.cn/das-go/internal/das-config-server/go-control/model"
 )
@@ -263,26 +264,8 @@ func (u *YKCommonUtil) GetProcessId() int {
 	return u.processID
 }
 
-// GetOperator 处理特殊操作用户，将系统标识转换为可读名称
+// GetOperator 处理特殊操作用户，将系统标识转换为可读名称。
+// 名称词典统一在 common.SystemOperators 维护，避免与历史操作展示/筛选口径漂移。
 func (u *YKCommonUtil) GetOperator(operator string) string {
-	switch operator {
-	case operatorJoinCtrl:
-		return "联动操作"
-	case operatorScheduledTask:
-		return "定时任务操作"
-	case operatorDispatch:
-		return "智能调度服务"
-	case operatorFault:
-		return "故障自愈服务"
-	case operatorTerminal:
-		return "终端管理服务"
-	case operatorTopo:
-		return "拓扑服务"
-	case operatorAutoBalance:
-		return "自平衡服务"
-	case operatorBlackStart:
-		return "黑启动服务"
-	default:
-		return operator
-	}
+	return common.SystemOperatorChineseByCode(operator)
 }

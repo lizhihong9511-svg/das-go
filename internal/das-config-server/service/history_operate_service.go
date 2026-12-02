@@ -68,7 +68,10 @@ func (s *historyOperateService) GetHisOperateData(c *gin.Context, dto history.Op
 		query = query.Where("station_mrid IN ?", stationMrids)
 	}
 	if dto.Operator != "" {
-		query = query.Where("operator like ?", "%"+dto.Operator+"%")
+		// 库里可能同时存在存量中文名（"智能调度服务"）与收敛后的系统标识（"@@DISPATCH@@"），
+		// 关键词能对应到系统身份时用 OR 同时覆盖两种存法；真实用户名仍走纯 LIKE。
+		cond, args := operatorFilter(dto.Operator)
+		query = query.Where(cond, args...)
 	}
 	if dto.AreaMrid != "" {
 		AreaMrids := strings.Split(dto.AreaMrid, ",")
@@ -118,7 +121,8 @@ func (s *historyOperateService) GetHisOperateData(c *gin.Context, dto history.Op
 		// 类型/结果/操作详情按请求语言输出（英文界面不再出现中文枚举与 "直控预置-失败" 这类拼接串）
 		vo.Type = operateTypeDesc(lang, record.Type)
 		vo.Result = operateResultDesc(lang, record.Result)
-		vo.Operator = record.Operator
+		// 操作人与类型/结果同口径：系统身份（智能调度服务等）按请求语言输出英文
+		vo.Operator = localizeOperator(lang, record.Operator)
 		vo.Value = record.Value
 		vo.Content = localizeOperateContent(lang, record.Content, record.Type, record.Result)
 		vo.EquipmentMrid = record.EquipmentMrid
