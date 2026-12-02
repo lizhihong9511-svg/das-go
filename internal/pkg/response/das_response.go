@@ -55,12 +55,7 @@ func WriteDasResponse(c *gin.Context, err error, data interface{}, opts ...DasOp
 			return
 		}
 		if resolved.LegacyBusiness {
-			writeErrorHeaders(c, resolved, http.StatusOK)
 			resp.Success = false
-			resp.Code = 500
-			resp.Msg = message
-			c.JSON(http.StatusOK, resp)
-			return
 		}
 		resp.Code = resolved.Code
 		resp.Msg = message

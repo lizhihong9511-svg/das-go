@@ -15,7 +15,7 @@ import (
 
 // WriteCoreResponse is an opt-in adapter for selected legacy core call sites.
 // It preserves code/msg/data/meta, options and success text; success is never
-// added. In particular core's unregistered 9999 remains HTTP 500/code 1.
+// added. Explicit business failures carry their public code and detail.
 func WriteCoreResponse(c *gin.Context, err error, data interface{}, opts ...core.Option) {
 	resp := &core.Response{Code: 200, Msg: messages.CoreSuccess(locale.FixedFromRequest(c.Request))}
 	for _, option := range opts {
@@ -32,13 +32,12 @@ func WriteCoreResponse(c *gin.Context, err error, data interface{}, opts ...core
 	}
 	log.Errorf("%#+v", err)
 	resolved := bizerr.Resolve(err)
-	if resolved.Owner == "" && resolved.ResponsePolicy == nil && resolved.Remote == nil {
-		// Unmigrated core paths used only the top-level ParseCoder result;
-		// importing YFK's 9999 or wrapped-code behavior would change them.
+	if !resolved.LegacyBusiness && resolved.Owner == "" && resolved.ResponsePolicy == nil && resolved.Remote == nil {
+		// Other unmigrated core paths use the top-level ParseCoder result.
 		coder := baseerrors.ParseCoder(err)
 		resolved = bizerr.Resolved{Code: coder.Code(), HTTPStatus: coder.HTTPStatus(), Message: coder.String()}
 	}
-	resolved, message := localizeResolved(c, resolved)
+	resolved, message := responseErrorMessage(c, resolved, nil)
 	status := resolved.HTTPStatus
 	if policy := resolved.ResponsePolicy; policy != nil {
 		status = policy.HTTPStatus

@@ -1,8 +1,6 @@
 package response
 
 import (
-	"net/http"
-
 	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"github.com/gin-gonic/gin"
@@ -26,9 +24,6 @@ func recodeLocalFailure(err error, selected *fixedErrorCode) error {
 		return err
 	}
 	policy := bizerr.ResponsePolicy{HTTPStatus: old.HTTPStatus, Success: true}
-	if old.LegacyBusiness {
-		policy = bizerr.ResponsePolicy{HTTPStatus: http.StatusOK, Success: false}
-	}
 	if old.ResponsePolicy != nil {
 		policy = *old.ResponsePolicy
 	}
@@ -37,7 +32,7 @@ func recodeLocalFailure(err error, selected *fixedErrorCode) error {
 
 func genericFailureCode(value int) bool {
 	switch value {
-	case 1, 400, 500, code.ErrBusinessCode, code.ErrUnknown, code.ErrBind,
+	case 1, 400, 500, code.ErrUnknown, code.ErrBind,
 		code.ErrValidation, code.ErrRecordNotFound, code.ErrCallApi,
 		code.ErrDatabase, code.ErrInvalidJSON, code.ErrDecodingJSON:
 		return true

@@ -79,19 +79,13 @@ func failApiResult(c *gin.Context, err error, key *messages.Key) {
 	}
 
 	resolved, message := resolveResponseError(c, err, key)
-	if resolved.LegacyBusiness {
-		apiResult.StatusCode = 500
-		apiResult.Message = message
-	} else {
-		apiResult.StatusCode = resolved.Code
-		// 未知本地错误继续使用原始错误文本，保留原接口行为。
-		if key == nil && resolved.Remote == nil && resolved.Owner == "" && (resolved.Message == "An internal server error occurred" || resolved.Code == 1) {
-			apiResult.Message = err.Error()
-			// Raw legacy diagnostics have no proven language.
-			resolved.MessageLanguage = ""
-		} else {
-			apiResult.Message = message
-		}
+	apiResult.StatusCode = resolved.Code
+	apiResult.Message = message
+	// 未知本地错误继续使用原始错误文本，保留原接口行为。
+	if !resolved.LegacyBusiness && key == nil && resolved.Remote == nil && resolved.Owner == "" && (resolved.Message == "An internal server error occurred" || resolved.Code == 1) {
+		apiResult.Message = err.Error()
+		// Raw legacy diagnostics have no proven language.
+		resolved.MessageLanguage = ""
 	}
 
 	writeErrorHeaders(c, resolved, http.StatusOK)

@@ -93,7 +93,6 @@ type Resolved struct {
 	MessageLanguage string
 	ResponsePolicy  *ResponsePolicy
 	native          bool
-	legacyCode      bool
 }
 
 func fromCoder(coder baseerrors.Coder) Resolved {
@@ -105,18 +104,11 @@ func Resolve(err error) Resolved {
 		return Resolved{Code: http.StatusOK, HTTPStatus: http.StatusOK}
 	}
 	if found, ok := resolve(err, 0); ok {
-		// Recovering a code through fmt/WithMessage must not change the old
-		// writer's HTTP/success classification, which inspected the top layer.
-		if !found.native {
-			found.HTTPStatus = baseerrors.ParseCoder(err).HTTPStatus()
-		}
-		if found.legacyCode {
-			found.Code = http.StatusInternalServerError
-		}
-		found.LegacyBusiness = false
-		if custom, ok := err.(baseerrors.CustomError); ok && custom.GetErrCode() == code.ErrBusinessCode {
+		if found.Code == code.ErrBusinessCode {
 			found.LegacyBusiness = true
 			found.HTTPStatus = http.StatusOK
+		} else if !found.native {
+			found.HTTPStatus = baseerrors.ParseCoder(err).HTTPStatus()
 		}
 		return found
 	}
@@ -148,12 +140,15 @@ func resolve(err error, depth int) (Resolved, bool) {
 		if e == nil {
 			return Resolved{}, false
 		}
-		return Resolved{Code: e.Code, Message: e.Message, Remote: e, legacyCode: e.LegacyBusiness && e.Code == code.ErrBusinessCode}, true
+		return Resolved{Code: e.Code, Message: e.Message, Remote: e}, true
 	case *Error:
 		if e == nil {
 			return Resolved{}, false
 		}
 		found := fromCoder(registered(e.BusinessCode))
+		if e.BusinessCode == code.ErrBusinessCode {
+			found.Code = e.BusinessCode
+		}
 		if definition, ok := messages.LookupService(e.BusinessCode); ok {
 			// Service codes belong to our immutable registry, not the external
 			// legacy registry. Do not let ParseCoder turn them into unknown code 1.
@@ -172,12 +167,12 @@ func resolve(err error, depth int) (Resolved, bool) {
 	}
 	if custom, ok := err.(baseerrors.CustomError); ok {
 		if custom.GetErrCode() == code.ErrBusinessCode {
-			found := Resolved{Code: code.ErrBusinessCode, Message: custom.GetErrMessage(), legacyCode: true}
+			found := Resolved{Code: code.ErrBusinessCode, Message: custom.GetErrMessage()}
 			// The generic YFK client retains its old 9999 shell while carrying
 			// provenance in the cause. An outer replacement message is produced
 			// locally and must not inherit the downstream text's language/owner.
 			// Its unchanged cause remains available to errors.As for diagnostics.
-			if inner, ok := resolveCause(err, depth); ok && inner.Remote != nil && inner.Remote.LegacyBusiness && inner.Remote.Code == code.ErrBusinessCode && found.Message == inner.Remote.Message {
+			if inner, ok := resolveCause(err, depth); ok && inner.Remote != nil && inner.Remote.Code == code.ErrBusinessCode && found.Message == inner.Remote.Message {
 				found.Remote = inner.Remote
 			}
 			return found, true
