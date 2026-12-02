@@ -120,7 +120,10 @@ func InitNATS(cfg *options.NATSOptions) error {
 		}
 
 		if cfg.Username != "" && cfg.Password != "" {
+			log.Infof("[NATS] 认证配置: username=%q, passwordLen=%d, authEnabled=true", cfg.Username, len(cfg.Password))
 			optList = append(optList, nats.UserInfo(cfg.Username, cfg.Password))
+		} else {
+			log.Infof("[NATS] 认证配置: username=%q, passwordLen=%d, authEnabled=false", cfg.Username, len(cfg.Password))
 		}
 
 		var err error
