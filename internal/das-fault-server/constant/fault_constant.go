@@ -81,3 +81,6 @@ const (
 	FaultYxChangeTopic = "ZNYFK_DTCHG.YXCHG" // 遥信变位消息监听topic
 
 )
+
+// FaTagList 禁止故障启动/隔离的挂牌类型名称列表（对齐 Java FaConstants.taglist）
+var FaTagList = []string{"检修牌", "接地牌", "禁止操作牌", "试验牌", "故障牌", "警告牌", "危险牌"}

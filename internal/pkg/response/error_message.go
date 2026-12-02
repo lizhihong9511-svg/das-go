@@ -19,7 +19,11 @@ func resolveError(c *gin.Context, err error) (bizerr.Resolved, string) {
 }
 
 func resolveResponseError(c *gin.Context, err error, key *messages.Key) (bizerr.Resolved, string) {
-	resolved, message := resolveError(c, err)
+	return responseErrorMessage(c, bizerr.Resolve(err), key)
+}
+
+func responseErrorMessage(c *gin.Context, resolved bizerr.Resolved, key *messages.Key) (bizerr.Resolved, string) {
+	resolved, message := localizeResolved(c, resolved)
 	if resolved.Remote != nil {
 		return resolved, message
 	}

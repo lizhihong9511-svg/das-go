@@ -36,7 +36,7 @@ type FaultProcessRecordService interface {
 	QueryFaultStageRecord(ctx context.Context, faultId string) (*api.FaultMonitorRespDTO, error)
 	LoadTransferAnalysis(ctx context.Context, faultId string) ([]*api.LoadTransferAnalysisDTO, error)
 	LoadTransfer(ctx context.Context, faultId string) error
-	GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.Operation, error)
+	GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.OperationTicketSequenceVO, error)
 	ConfirmScheme(ctx context.Context, list []api.LoadTransferAnalysisDTO) (*bool, error)
 	ExecuteSchemeOne(ctx context.Context, operation api.Operation) (*bool, error)
 	ExecuteScheme(ctx context.Context, faultId string, executeMethod int) (*bool, error)
@@ -633,7 +633,7 @@ func (s *faultProcessRecordService) LoadTransfer(ctx context.Context, faultId st
 	return nil
 }
 
-func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.Operation, error) {
+func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Context, faultId string) ([]*api.OperationTicketSequenceVO, error) {
 
 	if strings.TrimSpace(faultId) == "" {
 		log.Error("faultId为空")
@@ -711,7 +711,12 @@ func (s *faultProcessRecordService) GetOperationTicketSequence(ctx context.Conte
 	log.Info("获取操作票顺序",
 		append([]zap.Field{zap.String("faultId", faultId), zap.Int("total", len(selectedList))}, areaCounts...)...)
 
-	return result, nil
+	// 返回 VO：时间字段统一格式化为 yyyy-MM-dd HH:mm:ss.SSS
+	voList := make([]*api.OperationTicketSequenceVO, 0, len(result))
+	for _, op := range result {
+		voList = append(voList, api.NewOperationTicketSequenceVO(op))
+	}
+	return voList, nil
 }
 
 func (s *faultProcessRecordService) ConfirmScheme(ctx context.Context, dtoList []api.LoadTransferAnalysisDTO) (*bool, error) {

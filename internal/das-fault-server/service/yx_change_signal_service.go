@@ -60,6 +60,10 @@ func (s *Service) HandleYxChangeSignal(
 				log.Error("调用配置服务查询设备信息失败", zap.Error(err), zap.String("equipmentMrid", equipmentMrid))
 				continue
 			}
+			if equipment == nil {
+				log.Info("设备查询不到信息", zap.String("equipmentMrid", equipmentMrid))
+				continue
+			}
 			equipmentType := equipment.EquipmentType
 			if constant.BreakerType != equipmentType {
 				log.Info("设备类型不属于断路器", zap.String("equipmentMrid", equipmentMrid), zap.Int("equipmentType", equipmentType))

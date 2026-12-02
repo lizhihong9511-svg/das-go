@@ -48,6 +48,55 @@
                 }
             }
         },
+        "/basic/section/getSectionDeviceHangTagList": {
+            "post": {
+                "description": "按断面id+设备mrid查询挂牌断面数据列表（对齐Java SectionDeviceHangTagController#getSectionDeviceHangTagList）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "运行操作断面管理"
+                ],
+                "summary": "获取设备挂牌断面数据列表",
+                "parameters": [
+                    {
+                        "description": "设备挂牌查询参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.DeviceHangTagDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "设备挂牌断面数据列表",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/api.SectionDeviceHangTag"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/basic/section/getYcDataList": {
             "get": {
                 "description": "根据断面id查询断面遥测数据列表（对齐Java SectionYcDataController#getYcDataList）",
@@ -86,6 +135,52 @@
                                             "items": {
                                                 "$ref": "#/definitions/api.SectionYcData"
                                             }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/basic/section/getYxData": {
+            "post": {
+                "description": "按条件查询单条遥信断面数据，结果必须唯一（对齐Java SectionYxDataController#getYxData）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "运行操作断面管理"
+                ],
+                "summary": "查询遥信数据",
+                "parameters": [
+                    {
+                        "description": "遥信数据查询参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.SectionYxDataDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "遥信断面数据",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.SectionYxData"
                                         }
                                     }
                                 }
@@ -194,6 +289,52 @@
                 }
             }
         },
+        "/basic/section/updateYxData": {
+            "post": {
+                "description": "按断面id+测点mrid修改遥信值/质量码（对齐Java SectionYxDataController#updateYxData）",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "运行操作断面管理"
+                ],
+                "summary": "修改遥信数据",
+                "parameters": [
+                    {
+                        "description": "遥信数据修改参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.SectionYxDataDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "修改成功返回true",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/fault/faultYKCmd": {
             "post": {
                 "description": "根据faultId和faultStepType下发遥控命令",
@@ -288,6 +429,53 @@
                 }
             }
         },
+        "/fault/getDownstreamTerminalByDeviceId": {
+            "get": {
+                "description": "根据设备ID（开关ID）查询其下游交流线段。graphId可选，缺省时通过图形服务按设备ID反查所属图；HTTP调用graph服务 queryDownStreamACLineSegmentBySwitchId",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障处理"
+                ],
+                "summary": "根据设备ID查询下游终端（交流线段）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "设备ID（开关ID）",
+                        "name": "deviceId",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "图ID，缺省时自动反查",
+                        "name": "graphId",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.DasResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.NodeDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/faultAreaColor/getAreaColor": {
             "get": {
                 "description": "根据故障id和着色类型获取区域着色结果",
@@ -322,6 +510,83 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/response.DasResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/faultDirtyData/clean": {
+            "post": {
+                "description": "以 t_fault_recovery_record 为基准，删除 t_operation 中无对应故障记录的操作票，\n以及 Redis DB1 中后缀 faultId 已失效的key。默认预览模式，需显式传 dryRun=false 才真正删除。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障脏数据清理"
+                ],
+                "summary": "清理故障脏数据",
+                "parameters": [
+                    {
+                        "description": "清理参数（不传则默认预览全部）",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/api.FaultDirtyDataCleanReqDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "清理成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.FaultDirtyDataCleanRespDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/faultDirtyData/preview": {
+            "get": {
+                "description": "统计 t_operation 与 Redis DB1 中的脏数据，不执行任何删除，用于清理前确认。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "故障脏数据清理"
+                ],
+                "summary": "预览故障脏数据",
+                "responses": {
+                    "200": {
+                        "description": "预览成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/core.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/api.FaultDirtyDataCleanRespDTO"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     }
                 }
@@ -924,7 +1189,7 @@
                                         "data": {
                                             "type": "array",
                                             "items": {
-                                                "$ref": "#/definitions/api.Operation"
+                                                "$ref": "#/definitions/api.OperationTicketSequenceVO"
                                             }
                                         }
                                     }
@@ -1685,6 +1950,19 @@
                 }
             }
         },
+        "api.DeviceHangTagDTO": {
+            "type": "object",
+            "properties": {
+                "equipmentMrid": {
+                    "description": "EquipmentMrid 设备mrid",
+                    "type": "string"
+                },
+                "sectionId": {
+                    "description": "SectionId 断面id",
+                    "type": "string"
+                }
+            }
+        },
         "api.FaDownRecoveryDTO": {
             "type": "object",
             "properties": {
@@ -1927,6 +2205,77 @@
                 },
                 "substationName": {
                     "type": "string"
+                }
+            }
+        },
+        "api.FaultDirtyDataCleanReqDTO": {
+            "type": "object",
+            "properties": {
+                "cleanOperation": {
+                    "description": "CleanOperation 是否清理操作票表脏数据，默认 true",
+                    "type": "boolean"
+                },
+                "cleanRedis": {
+                    "description": "CleanRedis 是否清理 Redis DB1 脏数据，默认 true",
+                    "type": "boolean"
+                },
+                "dryRun": {
+                    "description": "DryRun 为 true 时只统计不删除（预览模式），默认 true，需显式传 false 才真正删除",
+                    "type": "boolean"
+                }
+            }
+        },
+        "api.FaultDirtyDataCleanRespDTO": {
+            "type": "object",
+            "properties": {
+                "dryRun": {
+                    "description": "DryRun 本次是否为预览模式（true 表示未实际删除）",
+                    "type": "boolean"
+                },
+                "operationDeletedCount": {
+                    "description": "OperationDeletedCount 实际删除的操作票行数（预览模式为待删除行数）",
+                    "type": "integer"
+                },
+                "operationDirtyFaultCount": {
+                    "description": "OperationDirtyFaultCount 操作票脏数据涉及的故障数",
+                    "type": "integer"
+                },
+                "operationDirtyFaultIds": {
+                    "description": "OperationDirtyFaultIds 操作票表中不存在于故障记录表的故障ID列表",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "redisDeletedCount": {
+                    "description": "RedisDeletedCount 实际删除的 key 数量（预览模式为待删除数量）",
+                    "type": "integer"
+                },
+                "redisDirtyKeyCount": {
+                    "description": "RedisDirtyKeyCount 脏 key 数量",
+                    "type": "integer"
+                },
+                "redisDirtyKeys": {
+                    "description": "RedisDirtyKeys 判定为脏数据的 Redis key 列表",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "redisScannedKeyCount": {
+                    "description": "RedisScannedKeyCount Redis DB1 扫描到的带故障ID的key总数",
+                    "type": "integer"
+                },
+                "validFaultCount": {
+                    "description": "ValidFaultCount 故障记录表中的有效故障数",
+                    "type": "integer"
+                },
+                "warnings": {
+                    "description": "Warnings 清理过程中的告警信息（如某前缀扫描失败）",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -2453,6 +2802,14 @@
                     "description": "待转区域",
                     "type": "string"
                 },
+                "privatePtNums": {
+                    "description": "转供专变数量",
+                    "type": "integer"
+                },
+                "publicPtNums": {
+                    "description": "转供公变数量",
+                    "type": "integer"
+                },
                 "replacementFeeder": {
                     "description": "转代线路",
                     "type": "string"
@@ -2488,6 +2845,26 @@
                 "transferUserCount": {
                     "description": "转供用户数",
                     "type": "integer"
+                }
+            }
+        },
+        "api.NodeDTO": {
+            "type": "object",
+            "properties": {
+                "graphId": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "mRID": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
                 }
             }
         },
@@ -2609,6 +2986,83 @@
                 }
             }
         },
+        "api.OperationTicketSequenceVO": {
+            "type": "object",
+            "properties": {
+                "blockOperationSeq": {
+                    "type": "integer"
+                },
+                "blockSchemeNo": {
+                    "type": "string"
+                },
+                "blockSchemeSelected": {
+                    "type": "integer"
+                },
+                "controlResults": {
+                    "type": "integer"
+                },
+                "createBy": {
+                    "type": "string"
+                },
+                "createTime": {
+                    "type": "string"
+                },
+                "deviceId": {
+                    "type": "string"
+                },
+                "deviceName": {
+                    "type": "string"
+                },
+                "faultId": {
+                    "type": "string"
+                },
+                "feederId": {
+                    "type": "string"
+                },
+                "intervalType": {
+                    "$ref": "#/definitions/enums.IntervalTypeEnum"
+                },
+                "mainType": {
+                    "type": "string"
+                },
+                "operateArea": {
+                    "$ref": "#/definitions/enums.OperateAreaEnum"
+                },
+                "operateContent": {
+                    "$ref": "#/definitions/enums.OperateContentEnum"
+                },
+                "operateResult": {
+                    "$ref": "#/definitions/enums.OperateResultEnum"
+                },
+                "operationId": {
+                    "type": "string"
+                },
+                "operationVersion": {
+                    "type": "integer"
+                },
+                "processType": {
+                    "$ref": "#/definitions/enums.ProcessTypeEnum"
+                },
+                "subType": {
+                    "type": "string"
+                },
+                "transferBlockNo": {
+                    "type": "integer"
+                },
+                "tryTimes": {
+                    "type": "integer"
+                },
+                "updateBy": {
+                    "type": "string"
+                },
+                "updateTime": {
+                    "type": "string"
+                },
+                "warnMessage": {
+                    "type": "string"
+                }
+            }
+        },
         "api.SaveSectionDTO": {
             "type": "object",
             "properties": {
@@ -2621,6 +3075,47 @@
                 },
                 "graphId": {
                     "description": "GraphId 图id",
+                    "type": "string"
+                }
+            }
+        },
+        "api.SectionDeviceHangTag": {
+            "type": "object",
+            "properties": {
+                "equipmentMrid": {
+                    "description": "EquipmentMrid 设备",
+                    "type": "string"
+                },
+                "equipmentName": {
+                    "description": "EquipmentName 设备名称",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "Id 牌id",
+                    "type": "string"
+                },
+                "operateTime": {
+                    "description": "OperateTime 操作时间",
+                    "type": "string"
+                },
+                "operator": {
+                    "description": "Operator 操作人",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason 操作理由",
+                    "type": "string"
+                },
+                "sectionId": {
+                    "description": "SectionId 牌所属的断面",
+                    "type": "string"
+                },
+                "tagName": {
+                    "description": "TagName 牌名称",
+                    "type": "string"
+                },
+                "tagTypeId": {
+                    "description": "TagTypeId 牌类型id",
                     "type": "string"
                 }
             }
@@ -2662,6 +3157,100 @@
                 },
                 "value": {
                     "description": "Value 采集值",
+                    "type": "number"
+                }
+            }
+        },
+        "api.SectionYxData": {
+            "type": "object",
+            "properties": {
+                "equipmentName": {
+                    "description": "EquipmentName 设备名称",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "Id 唯一标识",
+                    "type": "string"
+                },
+                "mrid": {
+                    "description": "Mrid 点id",
+                    "type": "string"
+                },
+                "mridName": {
+                    "description": "MridName 测点名",
+                    "type": "string"
+                },
+                "qualityCode": {
+                    "description": "QualityCode 质量码",
+                    "type": "string"
+                },
+                "sectionId": {
+                    "description": "SectionId 断面id",
+                    "type": "string"
+                },
+                "time": {
+                    "description": "Time 时间戳（毫秒）",
+                    "type": "integer"
+                },
+                "timeStr": {
+                    "description": "TimeStr 时间格式",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value 采集值",
+                    "type": "number"
+                },
+                "yxDtStatus": {
+                    "description": "YxDtStatus 是否遥信封锁（\"true\"/\"false\"）",
+                    "type": "string"
+                }
+            }
+        },
+        "api.SectionYxDataDTO": {
+            "type": "object",
+            "properties": {
+                "beginTime": {
+                    "description": "BeginTime 开始时间（yyyy-MM-dd HH:mm:ss）",
+                    "type": "string"
+                },
+                "endTime": {
+                    "description": "EndTime 结束时间（yyyy-MM-dd HH:mm:ss）",
+                    "type": "string"
+                },
+                "equipmentId": {
+                    "description": "EquipmentId 设备id（模糊匹配mrid）",
+                    "type": "string"
+                },
+                "equipmentName": {
+                    "description": "EquipmentName 设备名称（模糊匹配）",
+                    "type": "string"
+                },
+                "mrid": {
+                    "description": "Mrid 测点mrid",
+                    "type": "string"
+                },
+                "mridName": {
+                    "description": "MridName 测点名（模糊匹配）",
+                    "type": "string"
+                },
+                "qualityCode": {
+                    "description": "QualityCode 质量码（指针区分未传与空串，对齐Java null语义）",
+                    "type": "string"
+                },
+                "recoveryStep": {
+                    "description": "RecoveryStep 自愈步骤",
+                    "type": "string"
+                },
+                "sectionId": {
+                    "description": "SectionId 断面id",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "Type 类型",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value 遥信值",
                     "type": "number"
                 }
             }

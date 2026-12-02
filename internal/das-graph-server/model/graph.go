@@ -32,6 +32,15 @@ type IsolatedIslandInfo struct {
 
 // DetectIsolatedIslands 检测孤岛
 // 检测方式：通过BFS遍历所有连通区域，如果某个连通区域不存在电源点，则为孤岛
+//
+// 特殊场景兜底：整张图不存在任何电源点，但所有导电设备彼此连通
+// （BFS 只划分出 1 个区域，该区域恰好是"无电源点"的孤岛）。此时这个"孤岛"
+// 覆盖了全图，说明区域本身就是连通的，并未出现被割裂的孤立部分，
+// 因此不认为是孤岛问题，返回空列表。
+//
+// 反之，若无电源点但划分出 ≥2 个区域，说明图被切成互不相连的多块，
+// 属于真实的孤立岛问题，仍需如实上报。
+//
 // 返回值：
 //   - []IsolatedIslandInfo: 孤岛区域列表（不含电源点的连通区域）
 //   - error: 错误信息
@@ -118,6 +127,16 @@ func (g *Graph) DetectIsolatedIslands() []IsolatedIslandInfo {
 	visitedCount := 0
 	for _, region := range isolatedIslands {
 		visitedCount += len(region.NodeIDs)
+	}
+
+	// 步骤5: 特殊场景兜底 —— 全图无电源点 且 仅存在 1 个连通区域
+	//
+	// 此时唯一的连通区域必然是孤岛（无电源点），且它覆盖了全图所有导电设备，
+	// 说明整个区域本身就是连通的，不存在被割裂的孤立部分，判定为非孤岛。
+	if len(powerSourceSet) == 0 && len(isolatedIslands) == 1 {
+		log.Infof("孤岛检测完成: 全图无电源点且仅存在1个连通区域(设备数=%d), 判定为整体连通, 不视为孤岛",
+			len(isolatedIslands[0].NodeIDs))
+		return nil
 	}
 
 	log.Infof("孤岛检测完成: 发现孤岛数=%d, 总导电节点数=%d",
@@ -400,4 +419,55 @@ func (g *Graph) buildTreeDFS(currentNode *GraphNode, currentTreeNode *GraphTreeN
 			g.buildTreeDFS(neighbor, currentTreeNode, visited, keyNodeCondition)
 		}
 	}
+}
+
+// FeederPowerCheckResult 馈线图电源点校验结果
+type FeederPowerCheckResult struct {
+	// HasPowerSource 图上是否存在电源点（BusbarSection 且 EquipmentContainer 以 PD_30000000_ 开头）
+	HasPowerSource bool
+	// MismatchedSwitches EquipmentContainer 校验不通过的出线开关 ID 列表（无相邻母线，或相邻母线的 EquipmentContainer 与开关不一致）
+	MismatchedSwitches []string
+}
+
+// ValidateFeederPowerSource 馈线图拓扑校验：
+// 1. 图上必须存在电源点（站内母线），否则供电路径相关的拓扑分析无法进行；
+// 2. 每个出线开关（站内间隔 Breaker）需与相邻母线的 EquipmentContainer 一致。
+// 注意：无电源点时不再继续出线开关校验（HasPowerSource=false 且 MismatchedSwitches 为空）。
+func (g *Graph) ValidateFeederPowerSource() FeederPowerCheckResult {
+	result := FeederPowerCheckResult{MismatchedSwitches: []string{}}
+
+	// ① 电源点存在性校验：任一节点满足 IsPowerSource 即可
+	for _, node := range g.GraphNodes {
+		if node.IsPowerSource() {
+			result.HasPowerSource = true
+			break
+		}
+	}
+	if !result.HasPowerSource {
+		return result
+	}
+
+	// ② 出线开关与相邻母线的 EquipmentContainer 一致性校验
+	for _, node := range g.GraphNodes {
+		if !node.IsOutputSwitch() {
+			continue
+		}
+		switchContainer := node.GetProperty("EquipmentContainer")
+		matched := false
+		if neighborIDs, exists := g.AdjacencyList[node.ID]; exists {
+			for neighborID := range neighborIDs {
+				neighbor := g.GraphNodes[neighborID]
+				if neighbor != nil && neighbor.Type == "BusbarSection" &&
+					neighbor.GetProperty("EquipmentContainer") == switchContainer {
+					matched = true
+					break
+				}
+			}
+		}
+		if !matched {
+			result.MismatchedSwitches = append(result.MismatchedSwitches, node.ID)
+		}
+	}
+	sort.Strings(result.MismatchedSwitches)
+	return result
 }

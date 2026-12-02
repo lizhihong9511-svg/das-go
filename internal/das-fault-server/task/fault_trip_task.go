@@ -263,6 +263,40 @@ func (t *TripTask) Run() {
 		FeederID:  feederMrid,
 	}
 
+	// 检查是否挂牌（对齐 Java TripTask 5.4）：跳闸设备与出线开关，任一命中阻止性挂牌则不启动故障
+	deviceIds := []string{equipmentMrid, fcbDevId}
+	deviceTagsMap := t.faBasic.GetDeviceTagsByDeviceIds(t.ctx, deviceIds, constant.REAL_TIME_STATE)
+	for _, devId := range deviceIds {
+		devTagList := deviceTagsMap[devId]
+		if len(devTagList) == 0 {
+			continue
+		}
+		log.Info("设备挂牌信息", zap.String("devId", devId), zap.Any("tagList", devTagList))
+		for _, tag := range devTagList {
+			if tag == nil {
+				continue
+			}
+			// 判断牌的属性是否阻止故障启动
+			// enableTestMode=1: 启用试验模式; lockRemoteControl=1: 闭锁遥控; lockClosing=1: 禁止合; lockOpening=1: 禁止分
+			if tag.EnableTestMode == 1 || tag.LockRemoteControl == 1 || tag.LockClosing == 1 || tag.LockOpening == 1 {
+				log.Info("设备挂牌具有阻止故障属性(试验模式)，不启动故障",
+					zap.String("devId", devId),
+					zap.String("牌类型", tag.TypeName),
+					zap.Int("试验模式", tag.EnableTestMode),
+					zap.Int("闭锁遥控", tag.LockRemoteControl),
+					zap.Int("禁止合", tag.LockClosing),
+					zap.Int("禁止分", tag.LockOpening))
+				return
+			}
+			// 检查是否在禁止列表中（检修牌、接地牌、禁止操作牌、试验牌、故障牌、警告牌、危险牌）
+			if containsFaTag(tag.TypeName) {
+				log.Info("设备挂牌在禁止列表中，不启动故障",
+					zap.String("devId", devId), zap.String("牌类型", tag.TypeName))
+				return
+			}
+		}
+	}
+
 	// 判定故障是否新故障记录
 
 	// 判定故障是否具有保护信号
@@ -446,16 +480,10 @@ func (t *TripTask) Run() {
 			return
 		}
 
-		// 获取设备关系
-		idPropertyMap, err := dasGraphClient.TopoAnalysisService().QuerySwitchByGraphId(t.ctx, graphId)
-		if err != nil {
-			log.Error("调用拓扑查询设备关系失败", zap.Error(err), zap.String("graphId", graphId))
-			return
-		}
-
-		// 提取所有设备ID key集合
+		// allDevIdSet 取事故前状态表（t_fa_keep_before）的 BK/SW 设备集合
+		// 对齐 Java 主流程：querySwitchByGraphId 已被注释，改用 mapFaultBef.keySet()（TripTask.java:435-436）
 		var allDevIdSet []string
-		for devID := range idPropertyMap {
+		for devID := range faultBeforeState {
 			allDevIdSet = append(allDevIdSet, devID)
 		}
 
@@ -512,10 +540,11 @@ func (t *TripTask) Run() {
 		log.Info("推送事故反演成功", zap.String("faultId", strFaultRecordId))
 
 	} else {
-		// 对齐 Java delayLoginJudge：
+		// 对齐 Java delayLoginJudge（新版）：
 		// 1) 未收到保护，登录临时故障件名（TEMP 记录落 hash）
 		// 2) sleep(tripProtectTime) 后重新获取保护信号
-		// 3) 收到保护信号 → 登录正式故障并走完整流程（Java 该分支推送顺序与主流程不同）
+		// 3) 收到保护信号 → 登录正式故障并走完整流程：写跳闸操作记录、
+		//    创建故障自愈记录（createFaultRecoveryRecord2 + 兜底），与主流程一致
 		// 4) 仍未收到且 isformal != "1" → 删除临时故障记录
 		if err := t.faBasic.SetFaultRecordTable(strFaultRecordId, mapFaultRecord); err != nil {
 			log.Error("保存临时故障记录数据失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
@@ -575,8 +604,61 @@ func (t *TripTask) Run() {
 			log.Error("保存故障记录数据失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
 			return
 		}
+		// 写入跳闸合分操作记录（对齐 Java delayLoginJudge setTripdevOperationRecord）
+		err = operationRepo.SaveFaultOperation(t.ctx, strFaultRecordId, equipmentMrid,
+			equipmentName, time.UnixMilli(tripTime), enums.OperateContentOpen, enums.ProcessTypeFaultOverview)
+		if err != nil {
+			log.Error("保存故障跳闸操作票记录失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
+			return
+		}
 
-		// 对齐 Java delayLoginJudge 顺序：sleep → run → 推刷新 → 推 JUMP(waitTime=区间判定时间) → 推事故反演
+		// 获取设备关系
+		idPropertyMap, err := dasGraphClient.TopoAnalysisService().QuerySwitchByGraphId(t.ctx, graphId)
+		if err != nil {
+			log.Error("调用拓扑查询设备关系失败", zap.Error(err), zap.String("graphId", graphId))
+			return
+		}
+		// 提取所有设备ID key集合
+		var allDevIdSet []string
+		for devID := range idPropertyMap {
+			allDevIdSet = append(allDevIdSet, devID)
+		}
+
+		// 创建故障自愈记录：优先使用真实信号时间的新方法，失败则兜底原方法（对齐 Java createFaultRecoveryRecord2 + 兜底）
+		recordCreated := false
+		yxDataList, yxErr := t.faBasic.GetYxDataList(t.ctx, faultInfoDto.FcbID, allDevIdSet)
+		if yxErr != nil {
+			log.Error("获取设备保护信号信息失败", zap.Error(yxErr), zap.String("faultId", strFaultRecordId))
+		} else {
+			if err := t.faultRecoveryRecordService.CreateFaultRecoveryRecord2(t.ctx, graphId, equipmentMrid,
+				faultInfoDto, yxDataList, enums.FaultRecoveryTypeReal); err != nil {
+				log.Error("createFaultRecoveryRecord2失败，采用原方法兜底", zap.Error(err), zap.String("faultId", strFaultRecordId))
+			} else {
+				recordCreated = true
+				log.Info("createFaultRecoveryRecord2:success", zap.String("faultId", strFaultRecordId))
+			}
+		}
+		if !recordCreated {
+			// 兜底：采用原方法创建
+			proTripTypeDevs, err := t.faBasic.GetAllDevFaProTripType(t.ctx, faultInfoDto.FcbID, allDevIdSet)
+			if err != nil {
+				log.Error("获取保护设备列表失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
+				return
+			}
+			if err := t.faultRecoveryRecordService.CreateFaultRecoveryRecord(t.ctx, graphId, equipmentMrid,
+				faultInfoDto, proTripTypeDevs, enums.FaultRecoveryTypeReal); err != nil {
+				log.Error("创建故障恢复记录失败", zap.Error(err), zap.String("faultId", strFaultRecordId))
+				return
+			}
+			log.Info("createFaultRecoveryRecord:success", zap.String("faultId", strFaultRecordId))
+		}
+
+		// 推送跳转监视界面（对齐 Java delayLoginJudge：sleep 之前推送，faultExecWaitTime 固定为 "0"）
+		t.publishMQTTMsg("/UIOT/JUMP_TO_PROCESS_MONITORING",
+			fmt.Sprintf(`{"faultExecWaitTime":"0","subregionId":"%s"}`, subregionMrid))
+		log.Info("推送前端成功", zap.String("faultId", strFaultRecordId))
+
+		// 故障区间判定时间
 		time.Sleep(time.Duration(currentFaultIntervalJudgeTime) * time.Second)
 		result, err := t.faultRecoveryProcessService.FaultRecoveryProcessRun(t.ctx, faultInfoDto)
 		if err != nil {
@@ -585,12 +667,21 @@ func (t *TripTask) Run() {
 		}
 		log.Info("调用故障服务FaultRecoveryProcessRun结果:", zap.Bool("result", result))
 		t.publishMQTTMsg("/UIOT/FAULT_RECOVERY/"+enums.MsgTypeRefreshProcessMonitoring.String(), "刷新故障监视界面")
-		t.publishMQTTMsg("/UIOT/JUMP_TO_PROCESS_MONITORING",
-			fmt.Sprintf(`{"faultExecWaitTime":"%d","subregionId":"%s"}`, currentFaultIntervalJudgeTime, subregionMrid))
-		//t.publishMQTTMsg("/UIOT/FAULT_RECOVERY", fmt.Sprintf(`{"faultId":"%s"}`, strFaultRecordId))
-		//log.Info("推送事故反演成功", zap.String("faultId", strFaultRecordId))
+		// 推送事故反演（对应 Java /UIOT/FAULT_RECOVERY）
+		t.publishMQTTMsg("/UIOT/FAULT_RECOVERY", fmt.Sprintf(`{"faultId":"%s"}`, strFaultRecordId))
+		log.Info("推送事故反演成功", zap.String("faultId", strFaultRecordId))
 	}
 
+}
+
+// containsFaTag 判断挂牌类型是否在禁止列表（对齐 Java taglist.contains）
+func containsFaTag(typeName string) bool {
+	for _, s := range constant.FaTagList {
+		if s == typeName {
+			return true
+		}
+	}
+	return false
 }
 
 // publishMQTTMsg 发布MQTT消息（对应 Java mqttServiceWrapSyncProxy.publishMQTTMsg）
