@@ -9,6 +9,7 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/Interval_unit_enum"
+	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_status"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_frequent_alarm"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_intelligent_alarm_rule"
@@ -370,7 +371,7 @@ func handleYxInfo(info *api.YxInfo, equipmentMap map[string]*tbaseequipment.TBas
 			JitterCountLimit:     int(alarmRule.ActionCount),
 			JitterStartTime:      timestampToString(firstJitterTime),
 			JitterLastUpdateTime: timestampToString(timeStamp),
-			AlarmStatus:          1, // 1表示告警中，对应Java的AlarmStatus.IN_ALARMING
+			AlarmStatus:          alarm_status.IN_ALARMING,
 		}
 
 		// 获取遥信名称

@@ -1,5 +1,7 @@
 package t_frequent_alarm
 
+import "git.utapp.cn/das-go/internal/das-config-server/enums/alarm_status"
+
 const TableNameTFrequentAlarm = "t_frequent_alarm"
 
 const (
@@ -27,7 +29,7 @@ const (
 type TFrequentAlarm struct {
 	// 记录编号
 	// Required: true
-	Id int64 `gorm:"column:id;primaryKey;autoIncrement:false;type:INTEGER;comment:记录编号" json:"id" valid:"id"`
+	Id int64 `gorm:"column:id;primaryKey;autoIncrement:false;comment:记录编号" json:"id" valid:"id"`
 	// 变电站
 	SubstationId string `gorm:"column:substation_id;type:varchar(255);comment:变电站" json:"substationId" valid:"substationId"`
 	// 变电站名称（非数据库字段，关联查询返回）
@@ -50,8 +52,8 @@ type TFrequentAlarm struct {
 	ScadaYxId string `gorm:"column:scada_yx_id;type:varchar(255);comment:遥信配置点的id" json:"scadaYxId" valid:"scadaYxId"`
 	// 当前状态：1-合，0-分
 	CurrentStatus int `gorm:"column:current_status;type:INTEGER;comment:当前状态：1-合，0-分" json:"currentStatus" valid:"currentStatus"`
-	// 当前状态
-	AlarmStatus int `gorm:"column:alarm_status;type:INTEGER;comment:当前状态" json:"alarmStatus" valid:"alarmStatus"`
+	// 告警状态
+	AlarmStatus alarm_status.AlarmStatus `gorm:"column:alarm_status;type:varchar(46);comment:告警状态" json:"alarmStatus" valid:"alarmStatus"`
 	// 遥信动作次数（次）
 	ActionCount int64 `gorm:"column:action_count;type:INTEGER;comment:遥信动作次数（次）" json:"actionCount" valid:"actionCount"`
 	// 抖动时间限值（秒s）

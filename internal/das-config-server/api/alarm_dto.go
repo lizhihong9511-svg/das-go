@@ -2,6 +2,7 @@ package api
 
 import (
 	"git.utapp.cn/das-go/internal/das-config-server/enums/Interval_unit_enum"
+	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_status"
 	"git.utapp.cn/das-go/internal/das-config-server/enums/alarm_type_enum"
 	"git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_basic_alarm"
 	matev1 "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/meta/v1"
@@ -209,8 +210,8 @@ type FrequentAlarmDTO struct {
 	ScadaYxId *string `json:"scadaYxId"`
 	// 当前状态：1-合，0-分
 	CurrentStatus *int `json:"currentStatus"`
-	// 当前状态
-	AlarmStatus *int `json:"alarmStatus"`
+	// 告警状态
+	AlarmStatus *alarm_status.AlarmStatus `json:"alarmStatus"`
 	// 遥信动作次数（次）
 	ActionCount *int64 `json:"actionCount"`
 	// 抖动时间限值（秒s）

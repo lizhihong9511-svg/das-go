@@ -34,7 +34,7 @@ func (r *frequentAlarmRepository) PageFrequentAlarm(c *gin.Context, query *api.F
 	}
 
 	if query.AlarmStatus != nil {
-		db = db.Where("alarm_status = ?", *query.AlarmStatus)
+		db = db.Where("alarm_status IN ?", query.AlarmStatus.StorageValues())
 	}
 
 	if query.SubregionMrid != "" {
@@ -193,10 +193,14 @@ func (r *frequentAlarmRepository) UpdateById(c *gin.Context, alarm *t_frequent_a
 		return false, fmt.Errorf("ID不能为0")
 	}
 
-	// 使用Updates方法更新非零值字段
+	// 频繁动作仅更新计数、时间和开关位，手动恢复状态由 RestoreAlarm 更新。
 	result := r.db.WithContext(c).Model(&t_frequent_alarm.TFrequentAlarm{}).
 		Where("id = ?", alarm.Id).
-		Updates(alarm)
+		Updates(map[string]interface{}{
+			"current_status":          alarm.CurrentStatus,
+			"action_count":            alarm.ActionCount,
+			"jitter_last_update_time": alarm.JitterLastUpdateTime,
+		})
 
 	if result.Error != nil {
 		return false, fmt.Errorf("根据ID更新频繁告警失败: %w", result.Error)
