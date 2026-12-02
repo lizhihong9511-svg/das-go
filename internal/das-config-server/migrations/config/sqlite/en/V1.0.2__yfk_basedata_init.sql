@@ -1,12 +1,11 @@
 -- 告警类别初始数据
-insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (1, 'Real-time alarms', '2_*_*,1_*_*,6_*_*', 1, 1);
-insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (2, 'Incident (Class I)', '1_1_10006,1_2_2,1_2_5,1_5_10006,1_5_10008,1_5_10009,1_2_10004,1_2_18,1_5_10004,1_5_5,1_5_10013,1_1_10013', 1, 1);
-insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (3, 'Abnormal condition (Class II)', '1_*_3,1_*_4,1_*_5,1_*_11,1_*_10007', 1, 1);
-insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (4, 'Limit violation (Class III)', '2_*_19,2_*_23,2_*_18,2_*_17,2_*_20,2_*_10008,2_*_13,1_*_11,1_*_10,1_*_10010', 1, 1);
-insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (5, 'Status change (Class IV)', '1_*_5,1_3_10004,1_2_18,1_2_2,1_2_3', 1, 1);
-insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (6, 'Notification (Class V)', '1_*_1,1_3_10033,1_2_5', 1, 1);
-insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (7, 'SOE', '1_6_*', 1, 1);
-insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (8, 'System events', '0_1_*', 1, 1);
+insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (1, 'Incident (Class I)', '1_1_10006,1_2_2,1_2_5,1_5_10006,1_5_10008,1_5_10009,1_2_10004,1_2_18,1_5_10004,1_5_5,1_5_10013,1_1_10013', 1, 1);
+insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (2, 'Abnormal condition (Class II)', '1_*_3,1_*_4,1_*_5,1_*_11,1_*_10007', 1, 1);
+insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (3, 'Limit violation (Class III)', '2_*_19,2_*_23,2_*_18,2_*_17,2_*_20,2_*_10008,2_*_13,1_*_11,1_*_10,1_*_10010', 1, 1);
+insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (4, 'Status change (Class IV)', '1_*_5,1_3_10004,1_2_18,1_2_2,1_2_3', 1, 1);
+insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (5, 'Notification (Class V)', '1_*_1,1_3_10033,1_2_5', 1, 1);
+insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (6, 'SOE', '1_6_*', 1, 1);
+insert into "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") values (7, 'System events', '0_1_*', 1, 1);
 
 -- 告警等级初始数据
 insert into "t_base_alarm_level" ("id", "alarm_level", "name", "description", "voice_file", "alarm_color", "default_alarm_color") values (1, 0, 'Returned to normal', 'Returned to normal', '', '#74C91E', '#74C91E');

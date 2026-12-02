@@ -1,12 +1,11 @@
 -- 告警类别初始数据
-INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (1, '实时告警', '2_*_*,1_*_*,6_*_*', 1, 1);
-INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (2, '事故(I类)', '1_1_10006,1_2_2,1_2_5,1_5_10006,1_5_10008,1_5_10009,1_2_10004,1_2_18,1_5_10004,1_5_5,1_5_10013,1_1_10013', 1, 1);
-INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (3, '异常(II类)', '1_*_3,1_*_4,1_*_5,1_*_11,1_*_10007', 1, 1);
-INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (4, '越限(III类)', '2_*_19,2_*_23,2_*_18,2_*_17,2_*_20,2_*_10008,2_*_13,1_*_11,1_*_10,1_*_10010', 1, 1);
-INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (5, '变位(IV类)', '1_*_5,1_3_10004,1_2_18,1_2_2,1_2_3', 1, 1);
-INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (6, '告知(V类)', '1_*_1,1_3_10033,1_2_5', 1, 1);
-INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (7, 'SOE', '1_6_*', 1, 1);
-INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (8, '系统事件', '0_1_*', 1, 1);
+INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (1, '事故(I类)', '1_1_10006,1_2_2,1_2_5,1_5_10006,1_5_10008,1_5_10009,1_2_10004,1_2_18,1_5_10004,1_5_5,1_5_10013,1_1_10013', 1, 1);
+INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (2, '异常(II类)', '1_*_3,1_*_4,1_*_5,1_*_11,1_*_10007', 1, 1);
+INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (3, '越限(III类)', '2_*_19,2_*_23,2_*_18,2_*_17,2_*_20,2_*_10008,2_*_13,1_*_11,1_*_10,1_*_10010', 1, 1);
+INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (4, '变位(IV类)', '1_*_5,1_3_10004,1_2_18,1_2_2,1_2_3', 1, 1);
+INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (5, '告知(V类)', '1_*_1,1_3_10033,1_2_5', 1, 1);
+INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (6, 'SOE', '1_6_*', 1, 1);
+INSERT INTO "t_base_alarm_category" ("id", "name", "category", "c_use_flag", "web_use_flag") VALUES (7, '系统事件', '0_1_*', 1, 1);
 
 -- 告警等级初始数据
 INSERT INTO "t_base_alarm_level" ("id", "alarm_level", "name", "description", "voice_file", "alarm_color", "default_alarm_color") VALUES (1, 0, '复归', '复归', '', '#74C91E', '#74C91E');
