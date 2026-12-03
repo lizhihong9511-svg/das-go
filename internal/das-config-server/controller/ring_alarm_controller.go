@@ -58,6 +58,14 @@ func (ctrl RingAlarmController) Page(c *gin.Context) {
 		keyword = ""
 	}
 
+	page, rows := int64(1), int64(10)
+	if req.PageNo != nil {
+		page = *req.PageNo
+	}
+	if req.PageSize != nil {
+		rows = *req.PageSize
+	}
+
 	// 调用service进行分页查询
 	res, total, err := ctrl.ringAlarmService.Page(
 		c,
@@ -67,13 +75,13 @@ func (ctrl RingAlarmController) Page(c *gin.Context) {
 		keyword,
 		req.StartTime,
 		req.EndTime,
-		*req.PageNo,
-		*req.PageSize,
+		page,
+		rows,
 	)
 	if err != nil {
 		response.WriteDasResponse(c, err, nil)
 		return
 	}
 
-	response.WriteDasResponse(c, nil, response.WrapDasResponsePage2(res, int(*req.PageNo), int(*req.PageSize), int(total)))
+	response.WriteDasResponse(c, nil, response.WrapDasResponsePage2(res, int(page), int(rows), int(total)))
 }

@@ -10,6 +10,7 @@ func Definitions() ([]messages.BusinessDefinition, error) {
 		IntervalUnits.Definitions(),
 		ZoneErrorTypes.Definitions(),
 		SOESources.Definitions(),
+		SOEOperationTypes.Definitions(),
 		AutoBalanceStates.Definitions(),
 		AutoBalanceSOCLimits.Definitions(),
 	)

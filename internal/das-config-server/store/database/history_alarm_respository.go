@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"git.utapp.cn/das-go/internal/das-config-server/common"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
+	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
@@ -361,11 +363,15 @@ func (r *historyAlarmRepository) QueryHistoryAlarm(c *gin.Context, page, size in
 	// 将时间字符串转换为时间戳
 	startTimeStamp, err := utils.ParseDateTimeStringToLong(startTime)
 	if err != nil {
-		return nil, fmt.Errorf("开始时间格式错误: %w", err)
+		return nil, bizerr.Wrap(err, code.ErrValidation)
 	}
 	endTimeStamp, err := utils.ParseDateTimeStringToLong(endTime)
 	if err != nil {
-		return nil, fmt.Errorf("结束时间格式错误: %w", err)
+		return nil, bizerr.Wrap(err, code.ErrValidation)
+	}
+
+	if startTimeStamp > endTimeStamp {
+		return nil, bizerr.New(code.ErrValidation)
 	}
 
 	query := r.db.WithContext(c).Model(&t_history_alarm.THistoryAlarm{}).
@@ -1090,7 +1096,7 @@ func buildHistoryAlarmPageQuery(db *gorm.DB, alarmRequest *api.AlarmRequest) (*g
 
 	startTime, endTime, err := parseHistoryAlarmTimeRange(alarmRequest.StartTime, alarmRequest.EndTime)
 	if err != nil {
-		return nil, err
+		return nil, bizerr.Wrap(err, code.ErrValidation)
 	}
 	if startTime != nil {
 		query = query.Where("time >= ?", *startTime)

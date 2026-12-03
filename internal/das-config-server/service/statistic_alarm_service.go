@@ -313,15 +313,19 @@ func (s statisticAlarmService) AlarmStatisticQuery(c *gin.Context, request *api.
 	if request.StartTime != "" {
 		startTime, err = utils.ParseDateTimeStringToLong(request.StartTime)
 		if err != nil {
-			return nil, configerr.Wrap(err, configerr.HistoryErrStartTimeInvalid, bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true})
+			return nil, configerr.Wrap(err, configerr.HistoryErrStartTimeInvalid, bizerr.ResponsePolicy{HTTPStatus: http.StatusBadRequest, Success: true})
 		}
 	}
 
 	if request.EndTime != "" {
 		endTime, err = utils.ParseDateTimeStringToLong(request.EndTime)
 		if err != nil {
-			return nil, configerr.Wrap(err, configerr.HistoryErrEndTimeInvalid, bizerr.ResponsePolicy{HTTPStatus: http.StatusInternalServerError, Success: true})
+			return nil, configerr.Wrap(err, configerr.HistoryErrEndTimeInvalid, bizerr.ResponsePolicy{HTTPStatus: http.StatusBadRequest, Success: true})
 		}
+	}
+
+	if request.StartTime != "" && request.EndTime != "" && startTime > endTime {
+		return nil, configerr.New(configerr.HistoryErrTimeOrderInvalid, bizerr.ResponsePolicy{HTTPStatus: http.StatusBadRequest, Success: true})
 	}
 
 	// 2. 调用仓储层查询
@@ -347,13 +351,12 @@ func (s statisticAlarmService) GetRealTimeAlarm(c *gin.Context, realTimeDTO *api
 	}
 
 	// 2. 强制页码和页面大小合法
-	page := int64(*realTimeDTO.Page)
-	rows := int64(*realTimeDTO.Rows)
-	if page < 1 {
-		page = 1
+	page, rows := int64(1), int64(10)
+	if realTimeDTO.Page != nil {
+		page = max(1, int64(*realTimeDTO.Page))
 	}
-	if rows < 1 {
-		rows = 1
+	if realTimeDTO.Rows != nil {
+		rows = max(1, int64(*realTimeDTO.Rows))
 	}
 
 	// 3. 调用historyAlarmService分页查询（DAO层直接分页）

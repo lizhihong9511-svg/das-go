@@ -11,12 +11,16 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-config-server/api"
 	"git.utapp.cn/das-go/internal/das-config-server/api/history"
+	"git.utapp.cn/das-go/internal/das-config-server/biztext/business"
+	"git.utapp.cn/das-go/internal/das-config-server/biztext/enums"
 	thistoryoperate "git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
 	"git.utapp.cn/das-go/internal/das-config-server/service/srv_interface"
 	faultapi "git.utapp.cn/das-go/internal/das-fault-server/api"
 	faultenums "git.utapp.cn/das-go/internal/das-fault-server/enums"
+	"git.utapp.cn/das-go/internal/pkg/businesslang"
 	"git.utapp.cn/das-go/internal/pkg/datasource"
 	"git.utapp.cn/das-go/internal/pkg/httpclient"
+	"git.utapp.cn/das-go/internal/pkg/messages"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 	redisbase "git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/redis"
 	"github.com/gin-gonic/gin"
@@ -145,9 +149,22 @@ func (s *unifiedHistoryService) QuerySOERecord(
 
 	all := make([]*history.UnifiedHistoryRecordDTO, 0,
 		len(alarmVOs)+len(operateRows)+len(faultRows))
-	all = append(all, s.convertAlarms(alarmVOs, names)...)
-	all = append(all, s.convertOperates(operateRows, names)...)
-	all = append(all, s.convertFaults(faultRows, names)...)
+	lang := businesslang.Current()
+	alarms, err := s.convertAlarms(alarmVOs, names, lang)
+	if err != nil {
+		return nil, err
+	}
+	all = append(all, alarms...)
+	operations, err := s.convertOperates(operateRows, names, lang)
+	if err != nil {
+		return nil, err
+	}
+	all = append(all, operations...)
+	faults, err := s.convertFaults(faultRows, names, lang)
+	if err != nil {
+		return nil, err
+	}
+	all = append(all, faults...)
 
 	// === 6. 内存按 time 全局归并排序（倒序，最新在前；null 排末尾）===
 	sort.SliceStable(all, func(i, j int) bool {
@@ -302,6 +319,17 @@ func (s *unifiedHistoryService) buildFaultRequest(req *history.UnifiedHistoryReq
 	}
 }
 
+func soeSourceLabel(source enumtext.SOESource, lang string) (string, error) {
+	label, found, err := enumtext.SOESources.Label(source, lang)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", fmt.Errorf("missing SOE source label: %s", source)
+	}
+	return label, nil
+}
+
 // convertAlarms 告警 -> 统一 DTO。
 //
 // 注意：api.HistoryAlarmVO 字段全为指针类型（*int64 / *string），
@@ -309,14 +337,19 @@ func (s *unifiedHistoryService) buildFaultRequest(req *history.UnifiedHistoryReq
 func (s *unifiedHistoryService) convertAlarms(
 	vos []*api.HistoryAlarmVO,
 	names soeNameIndex,
-) []*history.UnifiedHistoryRecordDTO {
+	lang string,
+) ([]*history.UnifiedHistoryRecordDTO, error) {
+	source, err := soeSourceLabel(enumtext.SOEAlarm, lang)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*history.UnifiedHistoryRecordDTO, 0, len(vos))
 	for _, v := range vos {
 		if v == nil {
 			continue
 		}
 		rec := &history.UnifiedHistoryRecordDTO{
-			SourceTypeName: "告警",
+			SourceTypeName: source,
 			EquipmentName:  derefStr(v.EquipmentName),
 			// 告警源本身带厂站/馈线名称，为空时再用 mrid 回查 Redis 兜底
 			StationName: firstNonEmptyStr(derefStr(v.StationName), names.station[derefStr(v.StationMrid)]),
@@ -333,7 +366,7 @@ func (s *unifiedHistoryService) convertAlarms(
 		}
 		out = append(out, rec)
 	}
-	return out
+	return out, nil
 }
 
 // soeNameIndex SOE 记录展示名称索引（mrid -> name）。
@@ -453,22 +486,38 @@ func dedupNonEmpty(values []string) []string {
 func (s *unifiedHistoryService) convertOperates(
 	rows []*thistoryoperate.THistoryOperate,
 	names soeNameIndex,
-) []*history.UnifiedHistoryRecordDTO {
+	lang string,
+) ([]*history.UnifiedHistoryRecordDTO, error) {
+	source, err := soeSourceLabel(enumtext.SOEOperation, lang)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*history.UnifiedHistoryRecordDTO, 0, len(rows))
 	for _, r := range rows {
 		if r == nil {
 			continue
 		}
+		content, found, err := messages.RenderBusiness(businesstext.SOEOperationSummary, lang, map[string]any{
+			"Content":  localizeOperateContent(lang, r.Content, r.Type, r.Result),
+			"Operator": localizeOperator(lang, r.Operator),
+			"Params":   r.Params,
+			"Value":    r.Value,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, fmt.Errorf("missing SOE operation summary template")
+		}
 		rec := &history.UnifiedHistoryRecordDTO{
 			Id:             strconv.FormatInt(r.Id, 10),
-			SourceTypeName: "操作",
+			SourceTypeName: source,
 			// t_history_operate 只存 mrid；设备/厂站/馈线名称由 Redis 批量补齐，
 			// 缓存缺失时回退 mrid（对齐 Java getEquipmentName 的降级行为）。
 			EquipmentName: firstNonEmptyStr(names.equipment[r.EquipmentMrid], r.EquipmentMrid),
 			StationName:   firstNonEmptyStr(names.station[r.StationMrid], r.StationMrid),
 			FeederName:    firstNonEmptyStr(names.feeder[r.FeederMrid], r.FeederMrid),
-			Content: fmt.Sprintf("%s，操作人：%s，控制参数：%s，下发数值：%s",
-				r.Content, r.Operator, r.Params, r.Value),
+			Content:       content,
 		}
 		if r.Time != 0 {
 			t := r.Time
@@ -477,14 +526,19 @@ func (s *unifiedHistoryService) convertOperates(
 		}
 		out = append(out, rec)
 	}
-	return out
+	return out, nil
 }
 
 // convertFaults 故障记录 -> 统一 DTO。
 func (s *unifiedHistoryService) convertFaults(
 	rows []*faultapi.FaultRecoveryRecordDTO,
 	names soeNameIndex,
-) []*history.UnifiedHistoryRecordDTO {
+	lang string,
+) ([]*history.UnifiedHistoryRecordDTO, error) {
+	source, err := soeSourceLabel(enumtext.SOEFault, lang)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*history.UnifiedHistoryRecordDTO, 0, len(rows))
 	for _, f := range rows {
 		if f == nil {
@@ -492,7 +546,7 @@ func (s *unifiedHistoryService) convertFaults(
 		}
 		rec := &history.UnifiedHistoryRecordDTO{
 			Id:             f.FaultId,
-			SourceTypeName: "故障",
+			SourceTypeName: source,
 			// Java: getEquipmentName(fault.getTripGateId())；Go 侧 DTO 无跳闸开关名字段，
 			// 按可用性优先级回退：线路名 -> 变电站名 -> 跳闸开关MRID。
 			EquipmentName: firstNonEmptyStr(f.FeederName, f.StationName, f.TripGateId),
@@ -508,7 +562,7 @@ func (s *unifiedHistoryService) convertFaults(
 		}
 		out = append(out, rec)
 	}
-	return out
+	return out, nil
 }
 
 // parseFaultCreateTimeMs 解析故障创建时间。

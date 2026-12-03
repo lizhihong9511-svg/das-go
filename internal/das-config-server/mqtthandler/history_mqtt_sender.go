@@ -3,9 +3,12 @@ package mqtthandler
 import (
 	"context"
 
+	"git.utapp.cn/das-go/internal/das-config-server/api/history"
 	"git.utapp.cn/das-go/internal/das-config-server/api/mqtt"
+	"git.utapp.cn/das-go/internal/das-config-server/biztext/enums"
 	"git.utapp.cn/das-go/internal/das-config-server/enums"
 	thistoryoperate "git.utapp.cn/das-go/internal/das-config-server/model/das-yfk/t_history_operate"
+	"git.utapp.cn/das-go/internal/pkg/businesslang"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/log"
 )
 
@@ -45,19 +48,31 @@ func (s *HistoryMQTTSender) SendHistoryOperate(ctx context.Context, operateList 
 // SendSoeAlarm 发送 SOE 告警消息（对应 Java 的 sendSoeAlarm）
 func (s *HistoryMQTTSender) SendSoeAlarm(ctx context.Context, operateList []*thistoryoperate.THistoryOperate) error {
 	topic := "/UIOT/HB/DEVICE/SOE"
+	lang := businesslang.Current()
 
 	for _, operate := range operateList {
 		log.Infof("发送 SOE：mqtt.topic=%s, mqtt.data=%+v", topic, operate)
 
+		if operate == nil {
+			continue
+		}
+		payload := *operate
+		label, found, err := enumtext.SOEOperationTypes.Label(history.OperateType(payload.Type), lang)
+		if err != nil {
+			return err
+		}
+		if found {
+			payload.TypeText = label
+		}
 		// 创建 SOE 消息
 		universalMsg := mqtt.Create(
 			enums.MsgTypeSOE,
 			"", // title = null
-			operate,
+			&payload,
 		)
 
 		// 使用通用生产者发送
-		err := Publish(ctx, topic, 1, universalMsg)
+		err = Publish(ctx, topic, 1, universalMsg)
 		if err != nil {
 			log.Errorf("发送 SOE 告警失败：topic=%s, error=%v", topic, err)
 			continue

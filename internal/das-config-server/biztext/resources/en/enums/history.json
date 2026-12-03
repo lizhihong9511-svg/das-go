@@ -1,4 +1,5 @@
 {
+  "config.alarm.soe.operation_type.manual_set": "Manual set",
   "config.alarm.soe.source.alarm": "Alarm",
   "config.alarm.soe.source.operation": "Operation",
   "config.alarm.soe.source.fault": "Fault"

@@ -1,4 +1,5 @@
 {
+  "config.alarm.soe.operation_type.manual_set": "人工置数",
   "config.alarm.soe.source.alarm": "告警",
   "config.alarm.soe.source.operation": "操作",
   "config.alarm.soe.source.fault": "故障"
