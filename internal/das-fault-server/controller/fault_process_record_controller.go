@@ -118,7 +118,7 @@ func (c *FaultProcessRecordController) loadTransferAnalysis(ctx *gin.Context) {
 // @Produce     json
 // @Param       faultId query string true "故障ID"
 // @Param       body body object false "请求参数：faultId（query 未传时生效）"
-// @Success     200 {object} response.DasResponse{data=[]api.Operation}
+// @Success     200 {object} response.DasResponse{data=[]api.OperationTicketSequenceVO}
 // @Router      /faultProcessRecord/getOperationTicketSequence [post]
 func (c *FaultProcessRecordController) getOperationTicketSequence(ctx *gin.Context) {
 	// 优先从 URL query 读取 faultId，为空时回退从 JSON body 读取

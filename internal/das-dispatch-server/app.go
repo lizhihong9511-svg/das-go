@@ -155,6 +155,11 @@ func run(opts *options.Options) app.RunFunc {
 		service.SetCourtsPvRestorePercent(float32(opts.BalanceOptions.Line.CourtsPvRestorePercent))
 		// 设置光伏限功率最长保持分钟数（超时兜底恢复）
 		service.SetCourtsPvLimitMaxMinutes(opts.BalanceOptions.Line.CourtsPvLimitMaxMinutes)
+		// 设置油机是否参与调管（未配置时默认启用，已确认允许远程调功率）
+		dieselEnabled := opts.BalanceOptions.Line.CourtsDieselEnabled == nil ||
+			*opts.BalanceOptions.Line.CourtsDieselEnabled
+		service.SetCourtsDieselEnabled(dieselEnabled)
+		log.Info(fmt.Sprintf("台区油机调管开关: courtsDieselEnabled=%v", dieselEnabled))
 		// 设置需要几个台区进行馈线平衡
 		service.SetBalanceNodeNum(opts.BalanceOptions.Line.BalanceNodeNum)
 		// 设置是否关闭储能标志

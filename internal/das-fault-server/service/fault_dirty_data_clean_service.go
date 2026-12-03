@@ -221,6 +221,10 @@ func (s *faultDirtyDataCleanService) cleanRedisKeys(ctx context.Context, validSe
 		}
 	}
 
+	// 引用清理：转供方案主 key（FA_LOAD_TRANSFER_SCHEME:{faultId}，Set 类型）的成员是明细 key
+	// （FA_LOAD_TRANSFER_SCHEME:{uuid}，uuid 形态非 faultId，形态校验会跳过），主 key 判脏时一并删除
+	dirtyKeys = s.appendLoadTransferSchemeRefs(ctx, dirtyKeys, resp)
+
 	resp.RedisDirtyKeys = dirtyKeys
 	resp.RedisDirtyKeyCount = len(dirtyKeys)
 	if len(dirtyKeys) == 0 {
@@ -252,6 +256,53 @@ func (s *faultDirtyDataCleanService) cleanRedisKeys(ctx context.Context, validSe
 	}
 	resp.RedisDeletedCount = deleted
 	log.Infof("脏数据清理：已删除Redis key %d个", deleted)
+}
+
+// appendLoadTransferSchemeRefs 引用清理：转供方案主 key（FA_LOAD_TRANSFER_SCHEME:{faultId}）
+// 是 Set（成员为明细 key 名，形如 FA_LOAD_TRANSFER_SCHEME:<uuid>）。明细 key 自身因 uuid 形态
+// 无法通过 faultId 形态校验，主流程扫描会跳过，主 key 被删除后将残留为孤儿。
+// 此处在主 key 判脏时 SMembers 读取其成员（与业务侧删除逻辑 fault_process_record_service 一致），
+// 将成员指向的明细 key 一并加入待删列表（去重），避免孤儿累积。
+// 仅对 FA_LOAD_TRANSFER_SCHEME: 前缀的脏 key 处理；成员非该前缀形态则不动。
+func (s *faultDirtyDataCleanService) appendLoadTransferSchemeRefs(
+	ctx context.Context, dirtyKeys []string, resp *api.FaultDirtyDataCleanRespDTO) []string {
+
+	const schemePrefix = constant.FA_LOAD_TRANSFER_SCHEME + ":"
+
+	seen := make(map[string]struct{}, len(dirtyKeys))
+	for _, k := range dirtyKeys {
+		seen[k] = struct{}{}
+	}
+
+	refCount := 0
+	for _, key := range dirtyKeys {
+		if !strings.HasPrefix(key, schemePrefix) {
+			continue
+		}
+		// 主 key 是 Set，用 SMembers 取明细 key 名；类型不符（如 string）记告警跳过
+		members, err := s.redisClientDB1.SMembers(ctx, key).Result()
+		if err != nil {
+			log.Warnf("脏数据清理：读取转供方案key集合失败, key=%s, err=%v", key, err)
+			resp.Warnings = append(resp.Warnings, "读取方案集合失败 "+key+": "+err.Error())
+			continue
+		}
+		for _, member := range members {
+			// 成员必须形如 FA_LOAD_TRANSFER_SCHEME:<非空后缀> 才视为明细 key 名
+			if !strings.HasPrefix(member, schemePrefix) || len(member) <= len(schemePrefix) {
+				continue
+			}
+			if _, ok := seen[member]; ok {
+				continue
+			}
+			seen[member] = struct{}{}
+			dirtyKeys = append(dirtyKeys, member)
+			refCount++
+		}
+	}
+	if refCount > 0 {
+		log.Infof("脏数据清理：转供方案引用清理，新增明细key %d个", refCount)
+	}
+	return dirtyKeys
 }
 
 // extractFaultIdFromKey 从 key 中截取 faultId。

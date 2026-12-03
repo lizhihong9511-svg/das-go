@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -11,8 +13,10 @@ import (
 
 	"git.utapp.cn/das-go/internal/das-graph-server/api"
 	"git.utapp.cn/das-go/internal/das-graph-server/enums"
+	"git.utapp.cn/das-go/internal/das-graph-server/errcode"
 	"git.utapp.cn/das-go/internal/das-graph-server/model"
 	"git.utapp.cn/das-go/internal/das-graph-server/store/graphdatabase"
+	"git.utapp.cn/das-go/internal/pkg/bizerr"
 	"git.utapp.cn/das-go/internal/pkg/code"
 	"git.utapp.cn/das-go/internal/pkg/collection"
 	"git.utapp.cn/gdbds1a-team/gdbds1a-go/pkg-base/errors"
@@ -86,6 +90,13 @@ type FaultRecoveryService interface {
 
 	// SearchFaultDownstreamLinkSwitchListById 查找下游联络开关列表（无需图ID，按同图约束定位，返回全部）。
 	SearchFaultDownstreamLinkSwitchListById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
+
+	// SearchAroundSwitchById 搜索指定设备周边的开关。
+	//
+	// 从目标设备出发沿拓扑连接 BFS 扩散：碰到开关节点即收进结果且不再穿过它继续
+	// 扩散（开关截停分支）；起点自身是开关时结果只有起点。
+	// 对应 Java FaultServiceImpl.searchAroundSwitchById。
+	SearchAroundSwitchById(ctx context.Context, id string) ([]*api.SwitchDTO, error)
 
 	// QueryDownStreamACLineSegmentBySwitchId 查询指定开关下游的交流线段（终端）。
 	// 对应Java: GraphOperationServiceImpl.queryDownStreamACLineSegmentBySwitchId
@@ -615,6 +626,72 @@ func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchListById(ctx c
 		result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
 	}
 	return result, nil
+}
+
+// SearchAroundSwitchById 搜索指定设备周边的开关（对齐 Java FaultServiceImpl.searchAroundSwitchById）。
+func (f *faultRecoveryServiceImpl) SearchAroundSwitchById(ctx context.Context, id string) ([]*api.SwitchDTO, error) {
+	// 查起点节点取 fileName（同图约束，等价 Java querySingleNode + node.get("fileName")）
+	nodes, err := f.srv.TopoToolbox().GetGraphNodeByIds(ctx, []string{id})
+	if err != nil {
+		return nil, err
+	}
+	startNode, exists := nodes[id]
+	if !exists {
+		return nil, errcode.New(errcode.GraphErrDeviceNotFound,
+			bizerr.ResponsePolicy{HTTPStatus: http.StatusOK, Success: false},
+			bizerr.Params{"DeviceID": id})
+	}
+	// 本图全量邻接（等价 Java queryRelationship(:Connect, fileName=X)）
+	graph, err := f.srv.TopoToolbox().QueryGraphById(ctx, startNode.GetProperty("fileName"), enums.LevelOne)
+	if err != nil {
+		return nil, err
+	}
+	return searchAroundSwitchesInGraph(graph, id), nil
+}
+
+// searchAroundSwitchesInGraph 在图邻接上 BFS 搜索起点周边的开关（纯图算法，便于单测）。
+//
+// 从 startID 出发扩散：碰到开关节点即收进结果且不再穿过它继续扩散（开关截停分支）。
+// 起点不在邻接表中（无任何 Connect 连接）时返回空列表，
+// 对齐 Java 的 map.containsKey(startNode) 判断（AdjacencyList 只含有连接关系的节点）。
+// 邻居按 ID 排序扩散，保证结果顺序可复现（Java 依赖图库返回顺序，不保证稳定）。
+func searchAroundSwitchesInGraph(graph *model.Graph, startID string) []*api.SwitchDTO {
+	result := make([]*api.SwitchDTO, 0)
+	if _, hasEdge := graph.AdjacencyList[startID]; !hasEdge {
+		return result
+	}
+	visited := map[string]struct{}{startID: {}}
+	queue := []string{startID}
+	for len(queue) > 0 {
+		currentID := queue[0]
+		queue = queue[1:]
+		if node := graph.GraphNodes[currentID]; node != nil && node.HasLabel("Switch") {
+			result = append(result, (&api.SwitchDTO{}).FromMap(node.Properties))
+			continue // 开关截停，不继续扩散
+		}
+		for _, neighborID := range sortedAdjIDs(graph, currentID) {
+			if _, seen := visited[neighborID]; seen {
+				continue
+			}
+			visited[neighborID] = struct{}{}
+			queue = append(queue, neighborID)
+		}
+	}
+	return result
+}
+
+// sortedAdjIDs 返回节点邻接 ID 的有序切片（保证遍历顺序可复现）。
+func sortedAdjIDs(graph *model.Graph, nodeID string) []string {
+	neighbors, ok := graph.AdjacencyList[nodeID]
+	if !ok {
+		return nil
+	}
+	ids := make([]string, 0, len(neighbors))
+	for id := range neighbors {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 func (f *faultRecoveryServiceImpl) SearchFaultDownstreamLinkSwitchMapBySwitchDTOList(ctx context.Context, graphId string, ids []string) (*api.TopoRelationshipDTO, error) {

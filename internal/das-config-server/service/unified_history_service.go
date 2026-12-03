@@ -134,7 +134,7 @@ func (s *unifiedHistoryService) QuerySOERecord(
 		faultRows, faultTotal, faultTrunc = nil, 0, false
 	}
 
-	// 截断 = 本源命中数超过实际拉取条数（total 恒为真实命中数，不受截断影响）
+	// 截断 = 本源命中数超过本次实际拉取条数（仅用于判断是否触及上限并打日志）
 	alarmTruncated := alarmTotal > int64(len(alarmVOs))
 	operateTruncated := operateTotal > int64(len(operateRows))
 
@@ -161,10 +161,20 @@ func (s *unifiedHistoryService) QuerySOERecord(
 	})
 
 	// === 7. 真实分页 ===
-	// total 取三源 Count 之和（真实命中数），与"候选集长度"解耦：
-	// total 可以远大于候选集（例如第 1 页时 total=50 万、候选集只有 30 条），
-	// 因此切片边界必须用 available，否则会越界 panic。
-	total := alarmTotal + operateTotal + faultTotal
+	// realTotal = 三源 Count 之和，是数据库里符合条件的真实总数，但"翻不到"：
+	// 每源最多只有 min(命中数, 单源预取上限) 条参与合并，超出的取不出来。
+	//
+	// total 取"可翻页上限"，即上面这个 min 求和：
+	//   - 若 total 直接用 realTotal，分页器会按一个取不到的总数算页数，
+	//     出现"有页码、点进去是空页"（例：realTotal=18247 算出 37 页，实际只能翻 27 页）。
+	//   - 但 total 也不能取 len(all)：len(all) 随 need=pageIndex*pageSize 增长，
+	//     第 1 页每源只有 10 条，会把页数算成 1 页。必须用与页码无关的上限。
+	//
+	// 切片边界仍用 available（= len(all)），它才是本次真正拿到的条数，否则会越界 panic。
+	realTotal := alarmTotal + operateTotal + faultTotal
+	total := minInt64(alarmTotal, SOEMergeLimitAlarm) +
+		minInt64(operateTotal, SOEMergeLimitOperate) +
+		minInt64(faultTotal, SOEMergeLimitFault)
 	offset := int64(pageIndex-1) * int64(pageSize)
 	available := int64(len(all))
 	records := make([]*history.UnifiedHistoryRecordDTO, 0, pageSize)
@@ -186,13 +196,15 @@ func (s *unifiedHistoryService) QuerySOERecord(
 			len(faultRows), faultTotal, need, req,
 		)
 	}
-	log.Debugf("queryUnifiedHistory 耗时 %dms, total=%d, available=%d, page=%d/%d",
-		time.Now().UnixMilli()-startMs, total, available, pageIndex, pageSize)
+	log.Debugf("queryUnifiedHistory 耗时 %dms, total=%d, realTotal=%d, available=%d, page=%d/%d",
+		time.Now().UnixMilli()-startMs, total, realTotal, available, pageIndex, pageSize)
 
 	// === 9. 返回 ===
 	return &history.IPageUnifiedHistoryRecordVO{
-		Records: records,
-		Total:   total,
+		Records:   records,
+		Total:     total,
+		RealTotal: realTotal,
+		Truncated: realTotal > total,
 	}, nil
 }
 
