@@ -15,8 +15,8 @@ import (
 	"go.uber.org/zap"
 )
 
-// faTagList 禁止隔离的挂牌类型名称列表（对齐Java FaConstants.taglist）
-var faTagList = []string{"检修牌", "接地牌", "禁止操作牌", "试验牌", "故障牌", "警告牌", "危险牌"}
+// faTagList 禁止隔离的挂牌类型名称列表（对齐Java FaConstants.taglist，统一定义在 constant.FaTagList）
+var faTagList = constant.FaTagList
 
 // StopType 停止类型枚举
 type StopType string

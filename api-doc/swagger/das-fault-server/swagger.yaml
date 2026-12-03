@@ -45,6 +45,15 @@ definitions:
         description: 类型
         type: string
     type: object
+  api.DeviceHangTagDTO:
+    properties:
+      equipmentMrid:
+        description: EquipmentMrid 设备mrid
+        type: string
+      sectionId:
+        description: SectionId 断面id
+        type: string
+    type: object
   api.FaDownRecoveryDTO:
     properties:
       distributePowerEnable:
@@ -197,6 +206,57 @@ definitions:
         type: string
       substationName:
         type: string
+    type: object
+  api.FaultDirtyDataCleanReqDTO:
+    properties:
+      cleanOperation:
+        description: CleanOperation 是否清理操作票表脏数据，默认 true
+        type: boolean
+      cleanRedis:
+        description: CleanRedis 是否清理 Redis DB1 脏数据，默认 true
+        type: boolean
+      dryRun:
+        description: DryRun 为 true 时只统计不删除（预览模式），默认 true，需显式传 false 才真正删除
+        type: boolean
+    type: object
+  api.FaultDirtyDataCleanRespDTO:
+    properties:
+      dryRun:
+        description: DryRun 本次是否为预览模式（true 表示未实际删除）
+        type: boolean
+      operationDeletedCount:
+        description: OperationDeletedCount 实际删除的操作票行数（预览模式为待删除行数）
+        type: integer
+      operationDirtyFaultCount:
+        description: OperationDirtyFaultCount 操作票脏数据涉及的故障数
+        type: integer
+      operationDirtyFaultIds:
+        description: OperationDirtyFaultIds 操作票表中不存在于故障记录表的故障ID列表
+        items:
+          type: string
+        type: array
+      redisDeletedCount:
+        description: RedisDeletedCount 实际删除的 key 数量（预览模式为待删除数量）
+        type: integer
+      redisDirtyKeyCount:
+        description: RedisDirtyKeyCount 脏 key 数量
+        type: integer
+      redisDirtyKeys:
+        description: RedisDirtyKeys 判定为脏数据的 Redis key 列表
+        items:
+          type: string
+        type: array
+      redisScannedKeyCount:
+        description: RedisScannedKeyCount Redis DB1 扫描到的带故障ID的key总数
+        type: integer
+      validFaultCount:
+        description: ValidFaultCount 故障记录表中的有效故障数
+        type: integer
+      warnings:
+        description: Warnings 清理过程中的告警信息（如某前缀扫描失败）
+        items:
+          type: string
+        type: array
     type: object
   api.FaultFeedConfigDTO:
     properties:
@@ -554,6 +614,12 @@ definitions:
       pendingTransferArea:
         description: 待转区域
         type: string
+      privatePtNums:
+        description: 转供专变数量
+        type: integer
+      publicPtNums:
+        description: 转供公变数量
+        type: integer
       replacementFeeder:
         description: 转代线路
         type: string
@@ -581,6 +647,19 @@ definitions:
       transferUserCount:
         description: 转供用户数
         type: integer
+    type: object
+  api.NodeDTO:
+    properties:
+      graphId:
+        type: string
+      id:
+        type: string
+      mRID:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
     type: object
   api.Operation:
     properties:
@@ -661,6 +740,57 @@ definitions:
         description: 图id
         type: string
     type: object
+  api.OperationTicketSequenceVO:
+    properties:
+      blockOperationSeq:
+        type: integer
+      blockSchemeNo:
+        type: string
+      blockSchemeSelected:
+        type: integer
+      controlResults:
+        type: integer
+      createBy:
+        type: string
+      createTime:
+        type: string
+      deviceId:
+        type: string
+      deviceName:
+        type: string
+      faultId:
+        type: string
+      feederId:
+        type: string
+      intervalType:
+        $ref: '#/definitions/enums.IntervalTypeEnum'
+      mainType:
+        type: string
+      operateArea:
+        $ref: '#/definitions/enums.OperateAreaEnum'
+      operateContent:
+        $ref: '#/definitions/enums.OperateContentEnum'
+      operateResult:
+        $ref: '#/definitions/enums.OperateResultEnum'
+      operationId:
+        type: string
+      operationVersion:
+        type: integer
+      processType:
+        $ref: '#/definitions/enums.ProcessTypeEnum'
+      subType:
+        type: string
+      transferBlockNo:
+        type: integer
+      tryTimes:
+        type: integer
+      updateBy:
+        type: string
+      updateTime:
+        type: string
+      warnMessage:
+        type: string
+    type: object
   api.SaveSectionDTO:
     properties:
       equipmentIds:
@@ -670,6 +800,36 @@ definitions:
         type: array
       graphId:
         description: GraphId 图id
+        type: string
+    type: object
+  api.SectionDeviceHangTag:
+    properties:
+      equipmentMrid:
+        description: EquipmentMrid 设备
+        type: string
+      equipmentName:
+        description: EquipmentName 设备名称
+        type: string
+      id:
+        description: Id 牌id
+        type: string
+      operateTime:
+        description: OperateTime 操作时间
+        type: string
+      operator:
+        description: Operator 操作人
+        type: string
+      reason:
+        description: Reason 操作理由
+        type: string
+      sectionId:
+        description: SectionId 牌所属的断面
+        type: string
+      tagName:
+        description: TagName 牌名称
+        type: string
+      tagTypeId:
+        description: TagTypeId 牌类型id
         type: string
     type: object
   api.SectionYcData:
@@ -700,6 +860,75 @@ definitions:
         type: string
       value:
         description: Value 采集值
+        type: number
+    type: object
+  api.SectionYxData:
+    properties:
+      equipmentName:
+        description: EquipmentName 设备名称
+        type: string
+      id:
+        description: Id 唯一标识
+        type: string
+      mrid:
+        description: Mrid 点id
+        type: string
+      mridName:
+        description: MridName 测点名
+        type: string
+      qualityCode:
+        description: QualityCode 质量码
+        type: string
+      sectionId:
+        description: SectionId 断面id
+        type: string
+      time:
+        description: Time 时间戳（毫秒）
+        type: integer
+      timeStr:
+        description: TimeStr 时间格式
+        type: string
+      value:
+        description: Value 采集值
+        type: number
+      yxDtStatus:
+        description: YxDtStatus 是否遥信封锁（"true"/"false"）
+        type: string
+    type: object
+  api.SectionYxDataDTO:
+    properties:
+      beginTime:
+        description: BeginTime 开始时间（yyyy-MM-dd HH:mm:ss）
+        type: string
+      endTime:
+        description: EndTime 结束时间（yyyy-MM-dd HH:mm:ss）
+        type: string
+      equipmentId:
+        description: EquipmentId 设备id（模糊匹配mrid）
+        type: string
+      equipmentName:
+        description: EquipmentName 设备名称（模糊匹配）
+        type: string
+      mrid:
+        description: Mrid 测点mrid
+        type: string
+      mridName:
+        description: MridName 测点名（模糊匹配）
+        type: string
+      qualityCode:
+        description: QualityCode 质量码（指针区分未传与空串，对齐Java null语义）
+        type: string
+      recoveryStep:
+        description: RecoveryStep 自愈步骤
+        type: string
+      sectionId:
+        description: SectionId 断面id
+        type: string
+      type:
+        description: Type 类型
+        type: string
+      value:
+        description: Value 遥信值
         type: number
     type: object
   api.SimulationRespDTO:
@@ -1250,6 +1479,35 @@ paths:
       summary: 删除断面
       tags:
       - 运行操作断面管理
+  /basic/section/getSectionDeviceHangTagList:
+    post:
+      consumes:
+      - application/json
+      description: 按断面id+设备mrid查询挂牌断面数据列表（对齐Java SectionDeviceHangTagController#getSectionDeviceHangTagList）
+      parameters:
+      - description: 设备挂牌查询参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.DeviceHangTagDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 设备挂牌断面数据列表
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/api.SectionDeviceHangTag'
+                  type: array
+              type: object
+      summary: 获取设备挂牌断面数据列表
+      tags:
+      - 运行操作断面管理
   /basic/section/getYcDataList:
     get:
       consumes:
@@ -1276,6 +1534,33 @@ paths:
                   type: array
               type: object
       summary: 获取断面遥测数据
+      tags:
+      - 运行操作断面管理
+  /basic/section/getYxData:
+    post:
+      consumes:
+      - application/json
+      description: 按条件查询单条遥信断面数据，结果必须唯一（对齐Java SectionYxDataController#getYxData）
+      parameters:
+      - description: 遥信数据查询参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.SectionYxDataDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 遥信断面数据
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.SectionYxData'
+              type: object
+      summary: 查询遥信数据
       tags:
       - 运行操作断面管理
   /basic/section/manualSaveSection:
@@ -1335,6 +1620,33 @@ paths:
                   type: array
               type: object
       summary: 断面状态
+      tags:
+      - 运行操作断面管理
+  /basic/section/updateYxData:
+    post:
+      consumes:
+      - application/json
+      description: 按断面id+测点mrid修改遥信值/质量码（对齐Java SectionYxDataController#updateYxData）
+      parameters:
+      - description: 遥信数据修改参数
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.SectionYxDataDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 修改成功返回true
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  type: boolean
+              type: object
+      summary: 修改遥信数据
       tags:
       - 运行操作断面管理
   /fault/faultYKCmd:
@@ -1398,6 +1710,35 @@ paths:
       summary: 实时获取故障设备实时着色
       tags:
       - 故障处理
+  /fault/getDownstreamTerminalByDeviceId:
+    get:
+      description: 根据设备ID（开关ID）查询其下游交流线段。graphId可选，缺省时通过图形服务按设备ID反查所属图；HTTP调用graph服务
+        queryDownStreamACLineSegmentBySwitchId
+      parameters:
+      - description: 设备ID（开关ID）
+        in: query
+        name: deviceId
+        required: true
+        type: string
+      - description: 图ID，缺省时自动反查
+        in: query
+        name: graphId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.DasResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.NodeDTO'
+              type: object
+      summary: 根据设备ID查询下游终端（交流线段）
+      tags:
+      - 故障处理
   /faultAreaColor/getAreaColor:
     get:
       consumes:
@@ -1424,6 +1765,52 @@ paths:
       summary: 获取区域着色
       tags:
       - 故障区域着色
+  /faultDirtyData/clean:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        以 t_fault_recovery_record 为基准，删除 t_operation 中无对应故障记录的操作票，
+        以及 Redis DB1 中后缀 faultId 已失效的key。默认预览模式，需显式传 dryRun=false 才真正删除。
+      parameters:
+      - description: 清理参数（不传则默认预览全部）
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/api.FaultDirtyDataCleanReqDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 清理成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.FaultDirtyDataCleanRespDTO'
+              type: object
+      summary: 清理故障脏数据
+      tags:
+      - 故障脏数据清理
+  /faultDirtyData/preview:
+    get:
+      description: 统计 t_operation 与 Redis DB1 中的脏数据，不执行任何删除，用于清理前确认。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 预览成功
+          schema:
+            allOf:
+            - $ref: '#/definitions/core.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/api.FaultDirtyDataCleanRespDTO'
+              type: object
+      summary: 预览故障脏数据
+      tags:
+      - 故障脏数据清理
   /faultLineCfg/delLineCfg:
     get:
       consumes:
@@ -1788,7 +2175,7 @@ paths:
             - properties:
                 data:
                   items:
-                    $ref: '#/definitions/api.Operation'
+                    $ref: '#/definitions/api.OperationTicketSequenceVO'
                   type: array
               type: object
       summary: 操作票序列返回

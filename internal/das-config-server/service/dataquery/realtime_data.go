@@ -752,6 +752,8 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW"] = struct{}{}
 		ycKeys[DT_YC_KEY+equipment.Mrid+":ChaW"] = struct{}{}
 		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW_SE"] = struct{}{}
+		// 油机出力点（临时点表，台账模板上线后替换）
+		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW_DG"] = struct{}{}
 	}
 
 	ycKeyList := make([]string, 0, len(ycKeys))
@@ -823,6 +825,24 @@ func (r *realtimeDataQueryService) GetRangeData(ctx context.Context, stationMrid
 			rangeDataVO.ChargingUp = rangeDO.UpValue
 			rangeDataVO.ChargingDown = rangeDO.DownValue
 			rangeDataVO.Charging = converter.Float64Ptr(power)
+
+		// 油机（柴油发电机）：上调=额定-当前出力，下调=-当前出力（最低到0停机）
+		case equipment_type_enum.DIESEL.GetEquipmentTypeLabel():
+			var power, rated float64
+			for _, equipment := range equipments {
+				ratedPower := extractRatedPower(equipment, xmlUtil)
+				rated += ratedPower
+
+				keyValue := DT_YC_KEY + equipment.Mrid + ":TotW_DG"
+				if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+					power += value
+				}
+			}
+			rangeDO := utils.GetDieselAdjustRange(power, rated)
+			rangeDataVO.DieselUp = rangeDO.UpValue
+			rangeDataVO.DieselDown = rangeDO.DownValue
+			rangeDataVO.Diesel = converter.Float64Ptr(power)
+			rangeDataVO.DieselRated = converter.Float64Ptr(rated)
 		}
 	}
 	return rangeDataVO, nil
@@ -848,6 +868,8 @@ func (r *realtimeDataQueryService) GetRangeDataList(ctx context.Context, radioAr
 		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW"] = struct{}{}
 		ycKeys[DT_YC_KEY+equipment.Mrid+":ChaW"] = struct{}{}
 		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW_SE"] = struct{}{}
+		// 油机出力点（临时点表，台账模板上线后替换）
+		ycKeys[DT_YC_KEY+equipment.Mrid+":TotW_DG"] = struct{}{}
 	}
 	ycKeyList := make([]string, 0, len(ycKeys))
 	for key := range ycKeys {
@@ -933,6 +955,24 @@ func (r *realtimeDataQueryService) GetRangeDataList(ctx context.Context, radioAr
 				rangeDataVO.ChargingUp = rangeDO.UpValue
 				rangeDataVO.ChargingDown = rangeDO.DownValue
 				rangeDataVO.Charging = &power
+
+			// 油机（柴油发电机）：上调=额定-当前出力，下调=-当前出力（最低到0停机）
+			case equipment_type_enum.DIESEL.GetEquipmentTypeLabel():
+				var power, rated float64
+				for _, equipment := range equipList {
+					ratedPower := extractRatedPower(equipment, xmlUtil)
+					rated += ratedPower
+
+					keyValue := DT_YC_KEY + equipment.Mrid + ":TotW_DG"
+					if value, ok := utils.ParseYcFloatValue(ycMap, keyValue); ok {
+						power += value
+					}
+				}
+				rangeDO := utils.GetDieselAdjustRange(power, rated)
+				rangeDataVO.DieselUp = rangeDO.UpValue
+				rangeDataVO.DieselDown = rangeDO.DownValue
+				rangeDataVO.Diesel = &power
+				rangeDataVO.DieselRated = &rated
 			}
 		}
 

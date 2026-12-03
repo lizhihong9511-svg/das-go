@@ -39,21 +39,11 @@ const (
 // 多设备只能逐台发；用有界并发把"逐台"从串行等待变成并行等待，避免设备多时接口拖到超时。
 const manualSendConcurrency = 8
 
-// manualAreaTypeAlias 可控区域类型别名：兼容前端传 Java 枚举名
-var manualAreaTypeAlias = map[string]string{
-	"STORAGE":       courtsAreaStorage,
-	"ENERGYSTORAGE": courtsAreaStorage,
-	"PHOTOVOLTAIC":  courtsAreaPV,
-	"SOLARPOWER":    courtsAreaPV,
-	"CHARGING":      courtsAreaCharging,
-	"CHARGINGGUN":   courtsAreaCharging,
-}
+// manualAreaTypeAlias（前端枚举别名）与 manualControlAreaOrder（清单展示顺序）
+// 均由 courts_resource_registry.go 的 courtsResourceSpecs 派生，此处不再单独维护
 
-// manualControlAreaOrder 手动下发设备清单的类型展示顺序
-var manualControlAreaOrder = []string{courtsAreaStorage, courtsAreaPV, courtsAreaCharging}
-
-// ListManualControlDevices 查询台区可手动下发的设备清单（储能/光伏/充电桩）
-// 方法作用：一次性把三类可控设备的当前功率、额定容量、可调上下限返回给前端，作为手动下发界面的初值与输入边界
+// ListManualControlDevices 查询台区可手动下发的设备清单（按资源注册表的展示顺序）
+// 方法作用：一次性把各类可控设备的当前功率、额定容量、可调上下限返回给前端，作为手动下发界面的初值与输入边界
 // 必要性：手动下发面向设备本体，必须给出每台设备的分类型信息，前端才能按类型限制可填范围
 func (s *courtsBalanceService) ListManualControlDevices(ctx context.Context, areaId string) ([]*api.ControlAreaVo, error) {
 	if areaId == "" {
@@ -62,6 +52,10 @@ func (s *courtsBalanceService) ListManualControlDevices(ctx context.Context, are
 
 	result := make([]*api.ControlAreaVo, 0, 16)
 	for _, controlAreaType := range manualControlAreaOrder {
+		// 资源开关关闭（如油机检修）时不展示该类设备，避免前端给出无法下发的入口
+		if !courtsResourceEnabled(controlAreaType) {
+			continue
+		}
 		devices, err := s.loadCourtsDevices(ctx, areaId, controlAreaType)
 		if err != nil {
 			// 单一类型查询失败不影响其他类型展示

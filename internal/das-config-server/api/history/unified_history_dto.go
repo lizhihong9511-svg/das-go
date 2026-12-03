@@ -79,5 +79,13 @@ type UnifiedHistoryReqDTO struct {
 // 与 Java IPage<UnifiedHistoryRecordDTO> 兼容。
 type IPageUnifiedHistoryRecordVO struct {
 	Records []*UnifiedHistoryRecordDTO `json:"records"`
-	Total   int64                      `json:"total"`
+	// Total 当前"翻得到"的记录总数：每源最多贡献 min(命中数, 单源预取上限) 条，
+	// 超出部分后端取不出来。分页器必须用它算页数，否则会出现"有页码但翻出来是空页"。
+	Total int64 `json:"total"`
+	// RealTotal 三源 Count 命中的真实总数（数据库里符合条件的全部记录）。
+	// RealTotal > Total 说明结果集已触及单源预取上限，多出的记录无法翻到，
+	// 前端可据此提示用户缩小时间范围。不参与分页器计算。
+	RealTotal int64 `json:"realTotal"`
+	// Truncated 是否存在单源被预取上限截断（等价于 RealTotal > Total）。
+	Truncated bool `json:"truncated"`
 }

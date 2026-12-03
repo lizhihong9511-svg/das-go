@@ -25,6 +25,9 @@ func InstallTopoAnalysisRouter(router *gin.Engine, srv *service.Service) {
 	// 合环分析（合环路径着色节点）
 	router.GET("/color/closeRingColor", topoCtrl.analysisCloseRing)
 
+	// 故障着色
+	router.GET("/color/faultColor", topoCtrl.faultColor)
+
 	// 原图形服务
 	router.GET("/graph/getBaseVoltageMap", topoCtrl.getBaseVoltageMap)
 	router.GET("/graph/getPSRTypeMap", topoCtrl.getPSRTypeMap)
@@ -391,6 +394,37 @@ func (c *topoController) analysisCloseRing(ctx *gin.Context) {
 		return
 	}
 	result, err := c.srv.TopoAnalysisService().AnalysisCloseRing(ctx, graphId)
+	if err != nil {
+		response.WriteDasResponse(ctx, err, nil)
+		return
+	}
+	response.WriteDasResponse(ctx, nil, result)
+}
+
+// faultColor 故障着色
+// @Summary 故障着色
+// @Description 以变电站母线段为上游起点定位故障点，返回故障点及其上游/下游着色节点集合。对应Java ColorServiceImpl.faultColor；snapName 断面参数 Go 当前仅支持实时图库，暂未承接（预留对齐契约）
+// @Tags 拓扑分析
+// @Accept json
+// @Produce json
+// @Param fileName query string true "图形文件名"
+// @Param id query string true "故障设备ID"
+// @Param snapName query string false "断面名称（预留对齐 Java 契约，当前未承接）"
+// @Success 200 {object} response.DasResponse{data=api.FaultColorRespDTO}
+// @Failure 400 {object} response.DasResponse
+// @Router /color/faultColor [get]
+func (c *topoController) faultColor(ctx *gin.Context) {
+	fileName := ctx.Query("fileName")
+	if fileName == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "fileName不能为空"), nil)
+		return
+	}
+	id := ctx.Query("id")
+	if id == "" {
+		response.WriteDasResponse(ctx, errors.WithCode(code.ErrBusinessCode, "id不能为空"), nil)
+		return
+	}
+	result, err := c.srv.TopoAnalysisService().FaultColor(ctx, fileName, id)
 	if err != nil {
 		response.WriteDasResponse(ctx, err, nil)
 		return

@@ -82,6 +82,18 @@ type RangeDataVO struct {
 	// Charging 充电桩功率
 	Charging *float64 `json:"charging"`
 
+	// DieselUp 油机上调能力
+	DieselUp *float64 `json:"dieselUp"`
+
+	// DieselDown 油机下调能力
+	DieselDown *float64 `json:"dieselDown"`
+
+	// Diesel 油机功率
+	Diesel *float64 `json:"diesel"`
+
+	// DieselRated 油机额定容量
+	DieselRated *float64 `json:"dieselRated"`
+
 	// WindUp 风电上调能力
 	WindUp *float64 `json:"windUp"`
 

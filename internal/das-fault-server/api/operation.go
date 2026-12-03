@@ -1,6 +1,10 @@
 package api
 
-import "git.utapp.cn/das-go/internal/das-fault-server/enums"
+import (
+	"time"
+
+	"git.utapp.cn/das-go/internal/das-fault-server/enums"
+)
 
 /**
  * @author wangshuo1
@@ -40,4 +44,77 @@ type Operation struct {
 // TableName 表名
 func (Operation) TableName() string {
 	return "t_operation"
+}
+
+// OperationTicketSequenceTimeFormat 操作票序列返回时的时间格式
+const OperationTicketSequenceTimeFormat = "2006-01-02 15:04:05.000"
+
+// OperationTicketSequenceVO 操作票序列返回 VO
+// 字段与 Operation 的 JSON 输出保持一致，仅 createTime/updateTime 改为字符串，格式：yyyy-MM-dd HH:mm:ss.SSS
+type OperationTicketSequenceVO struct {
+	CreateBy            string                   `json:"createBy,omitempty"`
+	CreateTime          string                   `json:"createTime,omitempty"`
+	UpdateTime          string                   `json:"updateTime,omitempty"`
+	UpdateBy            string                   `json:"updateBy,omitempty"`
+	OperationID         string                   `json:"operationId,omitempty"`
+	FaultID             string                   `json:"faultId,omitempty"`
+	DeviceID            string                   `json:"deviceId,omitempty"`
+	DeviceName          string                   `json:"deviceName,omitempty"`
+	MainType            string                   `json:"mainType,omitempty"`
+	SubType             string                   `json:"subType,omitempty"`
+	OperateContent      enums.OperateContentEnum `json:"operateContent,omitempty"`
+	OperateArea         enums.OperateAreaEnum    `json:"operateArea,omitempty"`
+	OperateResult       enums.OperateResultEnum  `json:"operateResult,omitempty"`
+	IntervalType        enums.IntervalTypeEnum   `json:"intervalType,omitempty"`
+	FeederID            string                   `json:"feederId,omitempty"`
+	WarnMessage         string                   `json:"warnMessage,omitempty"`
+	ProcessType         enums.ProcessTypeEnum    `json:"processType,omitempty"`
+	TryTimes            int                      `json:"tryTimes,omitempty"`
+	OperationVersion    int                      `json:"operationVersion,omitempty"`
+	ControlResults      int                      `json:"controlResults,omitempty"`
+	TransferBlockNo     int                      `json:"transferBlockNo,omitempty"`
+	BlockOperationSeq   int                      `json:"blockOperationSeq,omitempty"`
+	BlockSchemeNo       string                   `json:"blockSchemeNo,omitempty"`
+	BlockSchemeSelected int                      `json:"blockSchemeSelected,omitempty"`
+}
+
+// FormatOperationTicketSequenceTime 按 OperationTicketSequenceTimeFormat 格式化时间，nil 时返回空串
+func FormatOperationTicketSequenceTime(t *time.Time) string {
+	if t == nil || t.IsZero() {
+		return ""
+	}
+	return t.Format(OperationTicketSequenceTimeFormat)
+}
+
+// NewOperationTicketSequenceVO 由 Operation 转换为操作票序列 VO
+func NewOperationTicketSequenceVO(op *Operation) *OperationTicketSequenceVO {
+	if op == nil {
+		return nil
+	}
+	return &OperationTicketSequenceVO{
+		CreateBy:            op.CreateBy,
+		CreateTime:          FormatOperationTicketSequenceTime(op.CreateTime),
+		UpdateTime:          FormatOperationTicketSequenceTime(op.UpdateTime),
+		UpdateBy:            op.UpdateBy,
+		OperationID:         op.OperationID,
+		FaultID:             op.FaultID,
+		DeviceID:            op.DeviceID,
+		DeviceName:          op.DeviceName,
+		MainType:            op.MainType,
+		SubType:             op.SubType,
+		OperateContent:      op.OperateContent,
+		OperateArea:         op.OperateArea,
+		OperateResult:       op.OperateResult,
+		IntervalType:        op.IntervalType,
+		FeederID:            op.FeederID,
+		WarnMessage:         op.WarnMessage,
+		ProcessType:         op.ProcessType,
+		TryTimes:            op.TryTimes,
+		OperationVersion:    op.OperationVersion,
+		ControlResults:      op.ControlResults,
+		TransferBlockNo:     op.TransferBlockNo,
+		BlockOperationSeq:   op.BlockOperationSeq,
+		BlockSchemeNo:       op.BlockSchemeNo,
+		BlockSchemeSelected: op.BlockSchemeSelected,
+	}
 }
